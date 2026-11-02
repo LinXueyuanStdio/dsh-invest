@@ -39,8 +39,9 @@
 - venue 段**小写**；ticker 大小写**保留交易所语义**（Binance 是大写，Coinbase 常见
   `BTC-USD`，Kraken 可能是 `XBTUSD`）。
 - `.HOST` 只表示“走宿主缓存/宿主 provider”，不是交易所名的一部分。
-- `direct:` 前缀只用于浏览器直连 Vela provider，与宿主 `.HOST` 是两条路
-  （`shared/settings.ts` 的 `DIRECT_PREFIX`）。新市场如果只有宿主源，不要加 direct。
+- 不带 `.HOST` 的 provider 段是**浏览器直连**(由数据源插件通过 `ctx.invest.charts`
+  注册);设置里没有 `direct` 字段,也没有 `direct:` 前缀 —— 端点只由标的携带。
+  新市场默认只提供宿主源,标的一律写 `<VENUE>.HOST`。
 
 ## 3. 市场规则模型（当前实现的边界）
 

@@ -1,14 +1,16 @@
 /**
- * Run 目录的 append-only journal profile。
+ * Run 目录的 journal profile。
  *
- * `append` 只做三件事：分配 per-kind `seq`、补 `runId/at`、把一行 JSON 交给
- * `FileStore.append`。`FileStore` 的 resolve 就是“已 fsync”，所以订单门可以把
- * 它当成发单前的屏障。读侧容忍最后一行被截断，但不会跳过中间损坏的记录。
+ * `events` / `audit` 是 append-only JSONL；`transactions` / `positions` 是
+ * 人读 CSV(订单行重写、持仓快照追加)。两种写都经过 `FileStore` 的 fsync/原子
+ * 替换,所以订单门仍把它当成发单前的屏障。
  *
  * @module dsh-invest/host/trading/journal
  */
 
 import type { FileStore } from './file-store.ts';
+import { createOrderLedger, type OrderLedger } from './order-ledger.ts';
+import { createPositionLedger, type PositionLedger, type PositionSnapshot } from './position-ledger.ts';
 
 /** 四类事实流水。 */
 export type JournalKind = 'events' | 'transactions' | 'positions' | 'audit';
@@ -26,8 +28,14 @@ export interface JournalRead {
 
 /** Run journal。 */
 export interface RunJournal {
-  /** 追加一行；resolve 前已 fsync。 */
+  /** 建齐 journal 文件(events/audit 空文件 + 两张 CSV 表头)。 */
+  initialize(): Promise<void>;
+  /** 追加一条事实；transactions/positions 走 CSV 台账，其余走 JSONL。 */
   append(kind: JournalKind, record: Record<string, unknown>): Promise<number>;
+  /** 写一次 position.csv 快照(持仓 + Cash)。 */
+  snapshotPositions(snapshot: PositionSnapshot): Promise<number>;
+  /** 读 position.csv 的持仓快照(权益由调用方按当时价格重算)。 */
+  readPositionSnapshots(): Promise<readonly PositionSnapshot[]>;
   /** 读一段；坏尾行容忍，中间损坏抛错。 */
   read(kind: JournalKind, fromSeq?: number, limit?: number): Promise<JournalRead>;
   /** 原子替换 checkpoint/result。 */
@@ -46,6 +54,8 @@ export interface RunJournalOptions {
   readonly runId: string;
   /** 相对 store 根目录的 Run 目录；缺省 `runs/<runId>`。 */
   readonly dir?: string;
+  /** 回测没有账户；paper/testnet/live 用来给合成 fill 带 accountId。 */
+  readonly accountId?: string;
   readonly now?: () => number;
 }
 
@@ -84,6 +94,16 @@ export function createRunJournal(options: RunJournalOptions): RunJournal {
   const base = options.dir ?? `runs/${runId}`;
   const seqs = new Map<JournalKind, number>();
   let queue: Promise<unknown> = Promise.resolve();
+  const orders: OrderLedger = createOrderLedger({
+    store,
+    path: `${base}/transaction.csv`,
+    runId,
+    ...(options.accountId === undefined ? {} : { accountId: options.accountId }),
+  });
+  const positions: PositionLedger = createPositionLedger({
+    store,
+    path: `${base}/position.csv`,
+  });
 
   const enqueue = <T>(task: () => Promise<T>): Promise<T> => {
     const run = queue.then(task);
@@ -103,7 +123,7 @@ export function createRunJournal(options: RunJournalOptions): RunJournal {
     }
   }
 
-  /** 解析一整份 journal；返回记录、最后 seq、坏尾标记。 */
+  /** 解析一整份 JSONL journal；返回记录、最后 seq、坏尾标记。 */
   function parse(text: string): JournalRead {
     const lines = text.split('\n');
     const ended = text.endsWith('\n');
@@ -129,7 +149,7 @@ export function createRunJournal(options: RunJournalOptions): RunJournal {
     return { records, lastSeq, badTail };
   }
 
-  /** 惰性拿到某类 journal 的当前 seq。 */
+  /** 惰性拿到某类 JSONL journal 的当前 seq。 */
   async function ensureSeq(kind: JournalKind): Promise<number> {
     const cached = seqs.get(kind);
     if (cached !== undefined) return cached;
@@ -139,8 +159,49 @@ export function createRunJournal(options: RunJournalOptions): RunJournal {
     return last;
   }
 
+  /** 一次 append 的事件时间:fill 的 K 线时刻优先,intent 用落盘时刻。 */
+  function eventAt(record: Record<string, unknown>): number {
+    for (const key of ['fill', 'intent'] as const) {
+      const nested = typeof record[key] === 'object' && record[key] !== null
+        ? (record[key] as Record<string, unknown>)['at']
+        : undefined;
+      if (typeof nested === 'number' && Number.isFinite(nested) && nested > 0) return nested;
+    }
+    return now();
+  }
+
   return {
+    initialize() {
+      return enqueue(async () => {
+        for (const kind of ['events', 'audit'] as const) {
+          if (await textOf(pathOf(kind)) === undefined) await store.append(pathOf(kind), '');
+        }
+        await orders.initialize();
+        await positions.initialize();
+      });
+    },
+
     append(kind, record) {
+      if (kind === 'transactions') {
+        return enqueue(async () => {
+          const seq = await orders.apply(record, eventAt(record));
+          seqs.set(kind, seq);
+          return seq;
+        });
+      }
+      if (kind === 'positions') {
+        return enqueue(async () => {
+          const raw = record['positions'];
+          const snapshot: PositionSnapshot = {
+            at: typeof record['at'] === 'number' && Number.isFinite(record['at']) ? record['at'] : now(),
+            cash: typeof record['cash'] === 'number' && Number.isFinite(record['cash']) ? record['cash'] : 0,
+            positions: Array.isArray(raw) ? raw as PositionSnapshot['positions'] : [],
+          };
+          const seq = await positions.append(snapshot);
+          seqs.set(kind, seq);
+          return seq;
+        });
+      }
       return enqueue(async () => {
         const seq = (await ensureSeq(kind)) + 1;
         const line = `${JSON.stringify({ ...record, seq, at: now(), runId })}\n`;
@@ -150,7 +211,42 @@ export function createRunJournal(options: RunJournalOptions): RunJournal {
       });
     },
 
+    snapshotPositions(snapshot) {
+      return enqueue(async () => {
+        const seq = await positions.append(snapshot);
+        seqs.set('positions', seq);
+        return seq;
+      });
+    },
+
+    readPositionSnapshots() {
+      return enqueue(async () => positions.readSnapshots());
+    },
+
     read(kind, fromSeq = 0, limit) {
+      if (kind === 'transactions') {
+        return enqueue(async () => {
+          const next = await orders.readTransactions();
+          const filtered = next.records.filter((record) => (seqOf(record) ?? 0) >= fromSeq);
+          return {
+            records: limit === undefined ? filtered : filtered.slice(0, limit),
+            lastSeq: next.lastSeq,
+            badTail: false,
+          };
+        });
+      }
+      if (kind === 'positions') {
+        return enqueue(async () => {
+          const equity = await positions.readEquity();
+          const records = equity.map((point, index) => ({ ...point, type: 'equity', seq: index + 1, runId }));
+          const filtered = records.filter((record) => (seqOf(record) ?? 0) >= fromSeq);
+          return {
+            records: limit === undefined ? filtered : filtered.slice(0, limit),
+            lastSeq: records.length,
+            badTail: false,
+          };
+        });
+      }
       return enqueue(async () => {
         const text = await textOf(pathOf(kind));
         if (text === undefined) return { records: [], lastSeq: 0, badTail: false };
@@ -179,6 +275,8 @@ export function createRunJournal(options: RunJournalOptions): RunJournal {
     },
 
     async lastSeq(kind) {
+      if (kind === 'transactions') return orders.lastSeq();
+      if (kind === 'positions') return positions.lastSeq();
       return ensureSeq(kind);
     },
   };

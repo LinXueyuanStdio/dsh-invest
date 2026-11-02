@@ -42,6 +42,7 @@ import type {
 } from '@luxalgo/vela';
 import { withSessionHeader } from '../session.ts';
 import { sharedMarketStream, type MarketStream } from './market-stream.ts';
+import { clientChartProviderOf } from './provider-registry.ts';
 
 /** fetch 响应的最小切面。 */
 export interface FetchResponseLike {
@@ -97,23 +98,31 @@ const FALLBACK_POLL_MS = 3_000;
 /** 加密资产的图标 CDN(与 Vela 内置 provider 同一家;CORS 干净,不会污染导出画布)。 */
 const CRYPTO_ICON_BASE = 'https://crypto-icons.ledger.com';
 
-/** 各内置 venue 的规范周期。宿主侧是唯一真源,这里只声明「可被 Vela 展示」的那一份。 */
-const SUPPORTED_TIMEFRAMES: Record<string, readonly string[]> = {
-  binance: ['1', '5', '15', '30', '60', '240', 'D', 'W', 'M'],
-  // 永续与现货共用 Binance 的 interval 字母表(见 host/feed/venues 的映射表)。
-  binancefutures: ['1', '5', '15', '30', '60', '240', 'D', 'W', 'M'],
-  coinbase: ['1', '5', '15', '60', '360', 'D'],
-  hyperliquid: ['1', '5', '15', '30', '60', '240', 'D', 'W', 'M'],
-};
-
 /**
- * 插件 venue 的周期表(由 `/sources` 的 venue 元数据填)。
+ * 插件 venue 的周期表(由 `/sources` 的 venue 元数据或 `ctx.invest.charts` 填)。
  *
- * 内置表优先:一个插件不该覆盖 `binance` 这类核心自己知道能力的源。表是模块级
- * 的,因为 `createHostProvider` 可能在设置/sources 到达之前就被页面造好了 ——
+ * 核心不再自带任何交易所(微内核),所以这张表是产物层面**唯一**的周期来源;
+ * 表是模块级的,因为 `createHostProvider` 可能在 sources 到达之前就被页面造好了 ——
  * `info()` 读的是**当下**的表,不是构造那一刻的快照。
  */
 const HOST_TIMEFRAMES = new Map<string, readonly string[]>();
+
+/**
+ * 按最长 id 前缀找周期表。
+ *
+ * 派生源是同一个上游的多个身份(`binance_spot_*`),频道与周期都与 base 相同。
+ * 只认 `_` 边界,避免 `coinbasex` 误吃 `coinbase`。
+ * @param venueId - 派生源 id(小写)。
+ * @returns 前缀命中的周期表,或 undefined。
+ */
+function longestPrefixOf(venueId: string): readonly string[] | undefined {
+  let best: { readonly id: string; readonly timeframes: readonly string[] } | undefined;
+  for (const [id, timeframes] of HOST_TIMEFRAMES) {
+    if (!venueId.startsWith(`${id}_`)) continue;
+    if (best === undefined || id.length > best.id.length) best = { id, timeframes };
+  }
+  return best?.timeframes;
+}
 
 /**
  * 登记一个插件 venue 的周期表。
@@ -283,7 +292,7 @@ function errorText(body: Record<string, unknown> | null, status: number): string
 
 /**
  * 造一个指向宿主行情路由的 provider。
- * @param venueId - venue id(`binance` / `coinbase` / `hyperliquid`,以及派生/自定义源)。
+ * @param venueId - venue id(`coinbase` / `hyperliquid` / 插件源,以及派生/自定义源)。
  * @param fetchImpl - 注入的 fetch;缺省用全局 `fetch`。
  * @param options - 注入的推送连接(测试用);缺省用页面级单例。
  * @returns 可注册进 Vela 的 provider。
@@ -493,19 +502,17 @@ export function createHostProvider(
 
     info() {
       /*
-       * 交易所 Key 派生的源(`binance_spot_*` / `binance_perp_*`)与内置源共用
-       * 同一套周期表;派生 id 不在表里,不回落的话 Vela 会认为它不支持任何周期。
+       * 交易所 Key 派生的源(`<venue>_spot_<连接>` / `<venue>_perp_<连接>`)与
+       * base venue 共用同一套周期表。派生 id 不在表里,按**最长 id 前缀**回退 ——
+       * 这条规则不认识任何具体交易所,插件注册什么 id 就覆盖什么前缀。
        */
-      const derived = venueId.startsWith('binance_perp_')
-        ? 'binancefutures'
-        : venueId.startsWith('binance_spot_') ? 'binance' : undefined;
+      const exact = HOST_TIMEFRAMES.get(venueId)
+        ?? clientChartProviderOf(venueId)?.timeframes;
+      const derived = exact ?? longestPrefixOf(venueId);
       return {
         name: venueId,
         displayName: venueId,
-        supportedTimeframes: SUPPORTED_TIMEFRAMES[venueId]
-          ?? (derived === undefined ? undefined : SUPPORTED_TIMEFRAMES[derived])
-          ?? HOST_TIMEFRAMES.get(venueId)
-          ?? [],
+        supportedTimeframes: derived ?? [],
         // 每一项都报"实现了这个方法":某个 venue 到底能不能枚举/取元数据由宿主回答
         // (取不到时 Vela 只把那个源的索引/元数据留空,手写 `VENUE:TICKER` 仍然可用)。
         capabilities: { enumerate: true, stream: true, symbolInfo: true },

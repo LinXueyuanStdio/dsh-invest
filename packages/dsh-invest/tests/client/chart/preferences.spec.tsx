@@ -322,59 +322,24 @@ describe('代理页', () => {
 });
 
 describe('金融数据页', () => {
-  it('列出内置源与自定义源,并标出当前源', async () => {
+  it('只列自定义源(内置预设随微内核清空)', async () => {
     const { view } = render();
     await tab(DICT_ZH['prefs.tab.data']);
     const rows = providerRows();
-    expect(rows).toHaveLength(9);
-    expect(rows[0]?.textContent).toContain('Binance');
-    expect(rows[0]?.textContent).toContain(DICT_ZH['prefs.data.builtin']);
-    expect(rows[0]?.getAttribute('data-active')).toBe('true');
-    expect(rows[0]?.textContent).toContain(DICT_ZH['prefs.data.active']);
-    // 永续是第 3 行,标的写法不能带连字符(Vela 的 provider 段只认 [A-Za-z0-9_.])。
-    expect(rows[2]?.textContent).toContain('Binance 永续合约');
-    expect(rows[2]?.textContent).toContain('BINANCEFUTURES.HOST');
-    const custom = rows[5]!;
+    expect(rows).toHaveLength(1);
+    const custom = rows[0]!;
     expect(custom.textContent).toContain('myapi');
     expect(custom.textContent).toContain(DICT_ZH['prefs.data.custom']);
+    expect(custom.getAttribute('data-active')).toBeNull();
+    expect(custom.querySelector('.dsh-invest-dialog-use')).toBeNull();
     // 契约说明在面板里。
     expect(q('.dsh-invest-dialog-panel').textContent).toContain(DICT_ZH['prefs.data.contract']);
     view.unmount();
   });
 
-  it('改内置源的名称 / baseUrl / 启用状态,保存时带上', async () => {
-    const { view, onSave } = render();
-    await tab(DICT_ZH['prefs.tab.data']);
-    const row = providerRows()[0]!;
-    const [checkbox, label, baseUrl] = [...row.querySelectorAll('input')] as HTMLInputElement[];
-    await type(label!, 'Mirror');
-    await type(baseUrl!, 'https://mirror.test');
-    await click(checkbox!);
-    await save();
-    const saved = onSave.mock.calls[0]![0] as InvestSettings;
-    expect(saved.builtins[0]).toMatchObject({
-      id: 'binance',
-      label: 'Mirror',
-      baseUrl: 'https://mirror.test',
-      enabled: false,
-    });
-    // 当前源被禁用 → 宿主会重选;对话框不改写草稿里的 active(保存结果以宿主为准)。
-    view.unmount();
-  });
-
-  it('设为当前:把另一项标成当前', async () => {
-    const { view, onSave } = render();
-    await tab(DICT_ZH['prefs.tab.data']);
-    const coinbase = providerRows()[3]!;
-    await click(coinbase.querySelector('.dsh-invest-dialog-use'));
-    await save();
-    expect((onSave.mock.calls[0]![0] as InvestSettings).activeProvider).toBe('coinbase');
-    view.unmount();
-  });
-
   it('显示其他 DSH 插件注册的数据源(只读)', async () => {
     const { view } = render({
-      loadSources: async () => [{ id: 'plugin-x', label: 'Plugin X', description: '插件自己的行情' }],
+      loadSources: async () => [{ id: 'plugin-x', label: { zh: 'Plugin X', en: 'Plugin X' }, description: { zh: '插件自己的行情', en: '插件自己的行情' } }],
     });
     await tab(DICT_ZH['prefs.tab.data']);
     const text = q('.dsh-invest-dialog-panel').textContent ?? '';
@@ -387,7 +352,7 @@ describe('金融数据页', () => {
 
   it('插件数据源可以没有说明文字', async () => {
     const { view } = render({
-      loadSources: async () => [{ id: 'plugin-x', label: 'Plugin X' }],
+      loadSources: async () => [{ id: 'plugin-x', label: { zh: 'Plugin X', en: 'Plugin X' } }],
     });
     await tab(DICT_ZH['prefs.tab.data']);
     expect(qa('.dsh-invest-dialog-plugin')).toHaveLength(1);
@@ -400,7 +365,7 @@ describe('金融数据页', () => {
       loadSources: async () => {
         calls += 1;
         if (calls === 1) throw new Error('插件还没就绪');
-        return [{ id: 'plugin-x', label: 'Plugin X' }];
+        return [{ id: 'plugin-x', label: { zh: 'Plugin X', en: 'Plugin X' } }];
       },
     });
     await flush(async () => { await Promise.resolve(); });
@@ -412,41 +377,19 @@ describe('金融数据页', () => {
     view.unmount();
   });
 
-  it('宿主源可选跟随全局 / 不使用 / 专用代理,保存时带上 proxy', async () => {
+  it('自定义源可选跟随全局 / 不使用 / 专用代理,保存时带上 proxy', async () => {
     const { view, onSave } = render();
     await tab(DICT_ZH['prefs.tab.data']);
     const row = providerRows()[0]!;
     const select = row.querySelector('select') as HTMLSelectElement;
     await choose(select, 'custom');
     const inputs = [...row.querySelectorAll('input')] as HTMLInputElement[];
-    // 启用开关 / label / baseUrl / 专用代理地址
+    // 启用开关 / label / 模板 / 专用代理地址
     expect(inputs).toHaveLength(4);
     await type(inputs[3]!, 'http://127.0.0.1:7891');
     await save();
     const saved = onSave.mock.calls[0]![0] as InvestSettings;
-    expect(saved.builtins[0]!.proxy).toEqual({ mode: 'custom', url: 'http://127.0.0.1:7891' });
-    view.unmount();
-  });
-
-  it('浏览器直连源的启用开关能改并保存', async () => {
-    const { view, onSave } = render();
-    await tab(DICT_ZH['prefs.tab.data']);
-    const direct = providerRows()[6]!;
-    await click(direct.querySelector('input[type="checkbox"]'));
-    await save();
-    const saved = onSave.mock.calls[0]![0] as InvestSettings;
-    expect(saved.direct[0]).toMatchObject({ id: 'binance', enabled: false });
-    view.unmount();
-  });
-
-  it('浏览器直连源也能设为当前,activeProvider 用 direct: 前缀', async () => {
-    const { view, onSave } = render();
-    await tab(DICT_ZH['prefs.tab.data']);
-    // 5 个宿主内置 + 1 个自定义 + 3 个直连;直连从第 6 个卡片开始。
-    const direct = providerRows()[6]!;
-    await click(direct.querySelector('.dsh-invest-dialog-use'));
-    await save();
-    expect((onSave.mock.calls[0]![0] as InvestSettings).activeProvider).toBe('direct:binance');
+    expect(saved.custom[0]!.proxy).toEqual({ mode: 'custom', url: 'http://127.0.0.1:7891' });
     view.unmount();
   });
 
@@ -459,7 +402,7 @@ describe('金融数据页', () => {
     await type(label!, 'Extra');
     await type(template!, 'https://extra.test/bars?symbol={ticker}');
     await click(add.querySelector('.dsh-invest-dialog-button'));
-    expect(providerRows()).toHaveLength(10);
+    expect(providerRows()).toHaveLength(2);
     expect(q('.dsh-invest-dialog-add').textContent).not.toContain(DICT_ZH['prefs.data.invalidId']);
 
     await save();
@@ -492,11 +435,6 @@ describe('金融数据页', () => {
     expect(q('.dsh-invest-dialog-add .dsh-invest-dialog-error').textContent)
       .toBe(DICT_ZH['prefs.data.invalidId']);
 
-    await type(id!, 'binance');
-    await click(addButton);
-    expect(q('.dsh-invest-dialog-add .dsh-invest-dialog-error').textContent)
-      .toBe(interpolate(DICT_ZH['prefs.data.duplicateId'], { id: 'binance' }));
-
     await type(id!, 'fresh');
     await type(template!, 'not a url');
     await click(addButton);
@@ -508,21 +446,32 @@ describe('金融数据页', () => {
     expect(q('.dsh-invest-dialog-add .dsh-invest-dialog-error').textContent)
       .toBe(interpolate(DICT_ZH['prefs.data.tooMany'], { max: MAX_CUSTOM_PROVIDERS }));
     // 名称留空时用 id(与宿主规整一致)。
-    expect(providerRows()).toHaveLength(5 + MAX_CUSTOM_PROVIDERS + 3);
+    expect(providerRows()).toHaveLength(MAX_CUSTOM_PROVIDERS);
     view.unmount();
   });
 
-  it('编辑自定义源的名称 / 模板,并把自定义源设为当前', async () => {
+  it('添加表单:重复 id 被拦下', async () => {
+    const { view } = render();
+    await tab(DICT_ZH['prefs.tab.data']);
+    const add = q('.dsh-invest-dialog-add');
+    const [id, , template] = [...add.querySelectorAll('input')] as HTMLInputElement[];
+    await type(template!, 'https://example.test/bars');
+    await type(id!, 'myapi');
+    await click(add.querySelector('.dsh-invest-dialog-button'));
+    expect(q('.dsh-invest-dialog-add .dsh-invest-dialog-error').textContent)
+      .toBe(interpolate(DICT_ZH['prefs.data.duplicateId'], { id: 'myapi' }));
+    view.unmount();
+  });
+
+  it('编辑自定义源的名称 / 模板', async () => {
     const { view, onSave } = render();
     await tab(DICT_ZH['prefs.tab.data']);
-    const row = providerRows()[5]!;
+    const row = providerRows()[0]!;
     const [, label, template] = [...row.querySelectorAll('input')] as HTMLInputElement[];
     await type(label!, 'Renamed');
     await type(template!, 'https://example.test/bars?symbol={ticker}');
-    await click(row.querySelector('.dsh-invest-dialog-use'));
     await save();
     const saved = onSave.mock.calls[0]![0] as InvestSettings;
-    expect(saved.activeProvider).toBe('myapi');
     expect(saved.custom[0]).toEqual({
       id: 'myapi',
       label: 'Renamed',
@@ -536,7 +485,7 @@ describe('金融数据页', () => {
   it('自定义源模板非法时保存被拦下', async () => {
     const { view, onSave } = render();
     await tab(DICT_ZH['prefs.tab.data']);
-    const template = [...providerRows()[5]!.querySelectorAll('input')][2] as HTMLInputElement;
+    const template = [...providerRows()[0]!.querySelectorAll('input')][2] as HTMLInputElement;
     await type(template, 'nope');
     await save();
     expect(onSave).not.toHaveBeenCalled();
@@ -548,31 +497,17 @@ describe('金融数据页', () => {
   it('删除自定义源', async () => {
     const { view, onSave } = render();
     await tab(DICT_ZH['prefs.tab.data']);
-    await click(providerRows()[5]!.querySelector('.dsh-invest-dialog-remove'));
-    expect(providerRows()).toHaveLength(8);
+    await click(providerRows()[0]!.querySelector('.dsh-invest-dialog-remove'));
+    expect(providerRows()).toHaveLength(0);
     await save();
     expect((onSave.mock.calls[0]![0] as InvestSettings).custom).toEqual([]);
-    view.unmount();
-  });
-
-  it('宿主内置源的专用代理非法时保存被拦下', async () => {
-    const { view, onSave } = render();
-    await tab(DICT_ZH['prefs.tab.data']);
-    const row = providerRows()[0]!;
-    await choose(row.querySelector('select') as HTMLSelectElement, 'custom');
-    const inputs = [...row.querySelectorAll('input')] as HTMLInputElement[];
-    await type(inputs[3]!, 'socks5://127.0.0.1:1080');
-    await save();
-    expect(onSave).not.toHaveBeenCalled();
-    expect(q('.dsh-invest-dialog-error').textContent)
-      .toBe(interpolate(DICT_ZH['prefs.invalidProviderProxy'], { id: 'binance' }));
     view.unmount();
   });
 
   it('自定义源的专用代理非法时保存被拦下', async () => {
     const { view, onSave } = render();
     await tab(DICT_ZH['prefs.tab.data']);
-    const row = providerRows()[5]!;
+    const row = providerRows()[0]!;
     await choose(row.querySelector('select') as HTMLSelectElement, 'custom');
     const inputs = [...row.querySelectorAll('input')] as HTMLInputElement[];
     await type(inputs[3]!, 'socks5://127.0.0.1:1080');
@@ -583,25 +518,61 @@ describe('金融数据页', () => {
     view.unmount();
   });
 
-  it('内置源的地址非法时保存被拦下', async () => {
-    const { view, onSave } = render();
+  it('一个可用源都没有时才给出「没有可用数据源」的说明', async () => {
+    const { view } = render({ settings: normalizeSettings({ custom: [] }) });
     await tab(DICT_ZH['prefs.tab.data']);
-    const baseUrl = [...providerRows()[0]!.querySelectorAll('input')][2] as HTMLInputElement;
-    await type(baseUrl, 'ftp://nope');
-    await save();
-    expect(onSave).not.toHaveBeenCalled();
-    expect(q('.dsh-invest-dialog-error').textContent)
-      .toBe(interpolate(DICT_ZH['prefs.invalidProvider'], { id: 'binance' }));
+    await flush(async () => { await Promise.resolve(); });
+    expect(q('.dsh-invest-dialog-panel').textContent).toContain(DICT_ZH['prefs.data.empty']);
     view.unmount();
   });
 
-  it('全部禁用时给出「拿不到行情」的说明', async () => {
-    const allOff = normalizeSettings({
-      builtins: [{ id: 'binance', enabled: false }, { id: 'binance-testnet', enabled: false }, { id: 'binancefutures', enabled: false }, { id: 'coinbase', enabled: false }, { id: 'hyperliquid', enabled: false }],
+  it('插件 venue 没有开关,但算「有源」,不该被报成没有数据源', async () => {
+    const { view } = render({
+      settings: normalizeSettings({ custom: [] }),
+      loadSources: async () => [{
+        id: 'binance',
+        label: 'Binance',
+        venue: { id: 'binance', timeframes: ['1', '60'], maxLimit: 1000 },
+      }],
     });
-    const { view } = render({ settings: allOff });
     await tab(DICT_ZH['prefs.tab.data']);
-    expect(q('.dsh-invest-dialog-panel').textContent).toContain(DICT_ZH['prefs.data.empty']);
+    await flush(async () => { await Promise.resolve(); });
+    expect(q('.dsh-invest-dialog-panel').textContent).not.toContain(DICT_ZH['prefs.data.empty']);
+    view.unmount();
+  });
+
+  it('交易所 Key 派生的启用源也算可用源', async () => {
+    const connection = {
+      id: 'binance-live-abc123',
+      exchangeId: 'binance',
+      mode: 'live' as const,
+      label: '主账户',
+      createdAt: 1,
+      updatedAt: 2,
+      proxy: { mode: 'global' as const, url: '' },
+      capabilities: [],
+      accountIds: [],
+      sourceIds: ['binance_spot_livex'],
+    };
+    const settings = normalizeSettings({
+      custom: [],
+      exchanges: [connection],
+      exchangeSources: [{
+        id: 'binance_spot_livex',
+        label: '主账户 · Spot',
+        baseUrl: 'https://data-api.binance.vision',
+        enabled: true,
+        proxy: { mode: 'global', url: '' },
+        connectionId: connection.id,
+        exchangeId: 'binance',
+        market: 'spot',
+      }],
+    });
+    expect(settings.exchangeSources).toHaveLength(1);
+    const { view } = render({ settings });
+    await tab(DICT_ZH['prefs.tab.data']);
+    await flush(async () => { await Promise.resolve(); });
+    expect(q('.dsh-invest-dialog-panel').textContent).not.toContain(DICT_ZH['prefs.data.empty']);
     view.unmount();
   });
 });

@@ -50,18 +50,17 @@
 `tests/client/chart/mount.spec.tsx`
 
 - `createVelaProviders` 含 `<venue>.host`。
-- `tickerForProvider` 的映射（尤其 BTC→XBT 这类）。
 - `.HOST` 文档标的解析/切图/保存。
 
 `tests/client/chart/page.spec.tsx`
 
 - 设置加载后 `ensureProviders` 被调用。
-- 当前数据源文案/状态行。
-- 切换失败有可见错误（不是空白）。
+- 状态行（`asOf`/stale）。
+- 保存设置不改变当前标的。
 
 `tests/client/apply.spec.tsx` / preferences
 
-- 设置页出现新 provider 行；开关/baseUrl/代理/设为当前不破版。
+- 设置页出现新 provider 行；开关/baseUrl/代理不破版。
 
 ### 2.4 自选
 

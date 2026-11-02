@@ -14,10 +14,12 @@
  * @module dsh-invest/client/session
  */
 
-import { LOCALE_HEADER, SESSION_HEADER } from '../shared/session.ts';
+import { LOCALE_HEADER, SESSION_HEADER, WORKSPACE_HEADER } from '../shared/session.ts';
 
 /** 当前页面的会话 id;没有声明时 undefined。 */
 let currentSessionId: string | undefined;
+/** 当前页面工作区(绝对路径);Host 在会话服务不可用时用它。 */
+let currentWorkspace: string | undefined;
 /**
  * 当前页面语言(发给 Host 的审批文案用)。
  *
@@ -25,6 +27,7 @@ let currentSessionId: string | undefined;
  */
 let currentLocale: string | undefined;
 const listeners = new Set<() => void>();
+const workspaceListeners = new Set<() => void>();
 
 /**
  * 记录当前页面的会话 id。
@@ -49,6 +52,58 @@ export function subscribeSessionId(listener: () => void): () => void {
 /** 当前页面的会话 id(测试与诊断用)。 */
 export function getSessionId(): string | undefined {
   return currentSessionId;
+}
+
+/**
+ * 记录当前页面的工作区路径。
+ * @param value - `useSession` 里的 cwd;空值表示不知道。
+ */
+export function setRequestWorkspace(value: unknown): void {
+  const next = typeof value === 'string' && value.trim() !== '' ? value : undefined;
+  if (next === currentWorkspace) return;
+  currentWorkspace = next;
+  for (const listener of workspaceListeners) listener();
+}
+
+/** 当前页面工作区(测试与诊断用)。 */
+export function getRequestWorkspace(): string | undefined {
+  return currentWorkspace;
+}
+
+/** 工作区变化订阅;页面在它晚到时重读,不能一直等下一次 10 秒轮询。 */
+export function subscribeWorkspace(listener: () => void): () => void {
+  workspaceListeners.add(listener);
+  return () => { workspaceListeners.delete(listener); };
+}
+
+/** agent session → workspace 的本地缓存键。 */
+const SESSION_WORKSPACE_PREFIX = 'dsh-invest:session-workspace:';
+
+/**
+ * 记住某个 agent session 的工作区。
+ *
+ * 切换 session 的那一帧,宿主的 `useSession` 可能还停在上一个 session;先读这
+ * 份缓存,就不会拿 B 的 workspace 去请求 A 的路径。
+ * @param sessionId - agent session id。
+ * @param workspace - 绝对路径。
+ */
+export function rememberSessionWorkspace(sessionId: string | undefined, workspace: string | undefined): void {
+  if (sessionId === undefined || workspace === undefined || workspace.trim() === '') return;
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(`${SESSION_WORKSPACE_PREFIX}${sessionId}`, workspace);
+  } catch {
+    // 隐私模式/配额:记不住工作区时仍可按会话头解析。
+  }
+}
+
+/** 读某个 agent session 缓存的工作区。 */
+export function workspaceOfSession(sessionId: string | undefined): string | undefined {
+  if (sessionId === undefined) return undefined;
+  try {
+    return typeof localStorage === 'undefined' ? undefined : (localStorage.getItem(`${SESSION_WORKSPACE_PREFIX}${sessionId}`) ?? undefined);
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -77,10 +132,12 @@ export function withSessionHeader(
 ): Record<string, string> {
   const sessionId = getSessionId();
   const locale = currentLocale;
-  if (sessionId === undefined && locale === undefined) return headers;
+  const workspace = currentWorkspace;
+  if (sessionId === undefined && locale === undefined && workspace === undefined) return headers;
   return {
     ...headers,
     ...(sessionId === undefined ? {} : { [SESSION_HEADER]: sessionId }),
     ...(locale === undefined ? {} : { [LOCALE_HEADER]: locale }),
+    ...(workspace === undefined ? {} : { [WORKSPACE_HEADER]: workspace }),
   };
 }

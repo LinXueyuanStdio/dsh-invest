@@ -41,7 +41,7 @@ import {
 } from './venues.ts';
 import { hostProviderOf, providerProxyOf } from '../../shared/settings.ts';
 
-export { BINANCE, BINANCE_FUTURES, COINBASE, HYPERLIQUID, VENUES } from './venues.ts';
+export { VENUES } from './venues.ts';
 export type { Venue, VenueInit, VenueQuery } from './venues.ts';
 
 /** 一根 K 线。`time` 是开盘时间的 epoch 毫秒(与 Vela 的 `OHLCV` 一致)。 */
@@ -533,11 +533,41 @@ async function fetchBars(
   fetchJson: FetchJson,
   now: () => number,
 ): Promise<FeedResult> {
+  /*
+   * SDK 型源(ccxt 这类有状态客户端)走这里:它拿核心的出站面自己发请求,
+   * 核心只负责排序去重与错误分类。纯 REST 源继续走 request/parse。
+   */
+  if (request.venue.bars !== undefined) {
+    let sdkBars: readonly FeedBar[];
+    try {
+      sdkBars = await request.venue.bars({
+        ticker: request.ticker,
+        timeframe: request.timeframe,
+        from: request.from,
+        to: request.to,
+        limit: request.limit,
+      }, { fetchJson });
+    } catch (error) {
+      // SDK 源自己知道限速/未知标的;核心保留它给的分类,不一律折成 upstream-error。
+      const code = request.venue.classifyError?.(error) ?? 'upstream-error';
+      throw new FeedError(code, `${request.venue.id} 取数失败:${describeError(error)}`);
+    }
+    try {
+      return { bars: normalizeBars(sdkBars), asOf: now() };
+    } catch (error) {
+      throw new FeedError('upstream-error', `${request.venue.id} 响应解析失败:${describeError(error)}`);
+    }
+  }
+  const requestOf = request.venue.request;
+  const parseOf = request.venue.parse;
+  if (requestOf === undefined || parseOf === undefined) {
+    throw new FeedError('upstream-error', `${request.venue.id} 既没有 request/parse,也没有 bars。`);
+  }
   let response: { status: number; body: unknown };
   try {
     // 构造请求也算这一步:超大日期会让 `Date#toISOString` 抛 RangeError,
     // 那同样是上游层失败,不该以裸异常冒到路由。
-    const upstream = request.venue.request({
+    const upstream = requestOf({
       ticker: request.ticker,
       timeframe: request.timeframe,
       from: request.from,
@@ -569,7 +599,7 @@ async function fetchBars(
   }
   let bars: FeedBar[];
   try {
-    bars = normalizeBars(request.venue.parse(response.body));
+    bars = normalizeBars(parseOf(response.body));
   } catch (error) {
     throw new FeedError(
       'upstream-error',
@@ -659,6 +689,32 @@ async function fetchSymbols(
 }
 
 /**
+ * 打一次 SDK 型源的标的枚举。
+ * @param venue - 目标 venue。
+ * @param symbols - 源自己的枚举函数。
+ * @param now - 时钟。
+ * @returns 标的列表与缓存时刻。
+ */
+async function fetchSymbolsSdk(
+  venue: Venue,
+  symbols: (ports: { readonly fetchJson: FetchJson }) => Promise<readonly VenueSymbol[]>,
+  fetchJson: FetchJson,
+  now: () => number,
+): Promise<FeedSymbolsResult> {
+  let list: readonly VenueSymbol[];
+  try {
+    list = await symbols({ fetchJson });
+  } catch (error) {
+    const code = venue.classifyError?.(error) ?? 'upstream-error';
+    throw new FeedError(code, `${venue.id} 取标的列表失败:${describeError(error)}`);
+  }
+  if (!Array.isArray(list)) {
+    throw new FeedError('upstream-error', `${venue.id} 的标的列表不是数组。`);
+  }
+  return { symbols: cloneSymbols(list), asOf: now() };
+}
+
+/**
  * 造一个宿主行情缓存。
  * @param options - 上游读取面、venue 集合、时钟与容量。
  * @returns 缓存面。
@@ -691,18 +747,21 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
     if (venue === undefined) {
       throw new FeedError('not-covered', `没有这个 venue:${String(venueId)}。`);
     }
-    if (venue.symbolsRequest === undefined || venue.parseSymbols === undefined) {
+    const sdkSymbols = venue.symbols;
+    if (sdkSymbols === undefined && (venue.symbolsRequest === undefined || venue.parseSymbols === undefined)) {
       throw new FeedError('not-covered', `${venue.id} 不提供标的列表。`);
     }
-    const request = venue.symbolsRequest();
-    const key = symbolKeyOf(request);
+    const request = sdkSymbols === undefined ? venue.symbolsRequest!() : undefined;
+    const key = request === undefined ? `sdk:${venue.id}` : symbolKeyOf(request);
     const cached = symbolCache.get(key);
     if (cached !== undefined && now() < cached.expiresAt) {
       return { symbols: cloneSymbols(cached.symbols), asOf: cached.asOf };
     }
     const existing = symbolFlights.get(key);
     if (existing !== undefined) return existing;
-    const flight = fetchSymbols(venue, request, fetchJsonFor(venue.id), now)
+    const flight = (request === undefined
+      ? fetchSymbolsSdk(venue, sdkSymbols!, fetchJsonFor(venue.id), now)
+      : fetchSymbols(venue, request, fetchJsonFor(venue.id), now))
       .then((result) => {
         // 失败不进缓存:上游恢复后下一次查询就该拿到列表。
         symbolCache.set(key, {

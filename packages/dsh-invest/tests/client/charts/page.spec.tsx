@@ -67,7 +67,7 @@ function fakeServer(
     const body = typeof init?.body === 'string' ? init.body : undefined;
     calls.push({ url: input, method, ...(body === undefined ? {} : { body }) });
     if (input === '/dsh-invest/settings') {
-      return response(200, { settings: { activeProvider: 'binance', proxies: {} } });
+      return response(200, { settings: { proxy: { enabled: false, url: '' }, builtins: [], custom: [] } });
     }
     if (input.includes('/sources')) return response(200, { sources: [] });
     if (input === '/dsh-invest/charts') {

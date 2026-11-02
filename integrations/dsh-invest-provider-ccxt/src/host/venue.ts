@@ -1,0 +1,394 @@
+/**
+ * CCXT venue:把「一个 ccxt 交易所有状态客户端」折成核心的 `Venue`。
+ *
+ * 核心的纯 REST 契约是 `request`/`parse`;ccxt 不适合拆成这两个纯函数(它自己
+ * 维护 markets、签名与分页)。所以这里走核心的另一条接缝:`bars(query, ports)` /
+ * `symbols()` —— 端口只给**唯一出站面**,源不许自己造第二个。
+ *
+ * ccxt 是**动态加载**的可选 peer:没装时首次取数得到一条可读的失败说明,插件本身
+ * 照常加载。
+ *
+ * @module dsh-invest-provider-ccxt/host/venue
+ */
+
+import type { FeedBar, FetchJson, Venue, VenueSymbol } from 'dsh-invest';
+
+/** ccxt 的一个市场。 */
+export interface CcxtMarket {
+  readonly symbol: string;
+  readonly base?: string;
+  readonly quote?: string;
+  readonly spot?: boolean;
+  readonly swap?: boolean;
+  readonly contract?: boolean;
+  readonly active?: boolean;
+  /**
+   * ccxt 的精度表。`price` 的含义由交易所的 `precisionMode` 决定 —— 是「小数位数」
+   * 还是「tick 本身」;ccxt 里两种写法都存在(number 或数字字符串)。
+   */
+  readonly precision?: { readonly price?: number | string };
+  /** ccxt 的数量/名义下限;只读最小值,用来填 `InstrumentFile`。 */
+  readonly limits?: {
+    readonly amount?: { readonly min?: number };
+    readonly cost?: { readonly min?: number };
+  };
+}
+
+/** 我们真正用到的那一面(其余方法不声明,避免把 ccxt 的类型面拖进来)。 */
+export interface CcxtExchangeLike {
+  readonly markets?: Record<string, CcxtMarket>;
+  /**
+   * ccxt 的 `DECIMAL_PLACES`(2)或 `TICK_SIZE`(4);其它模式不映射。
+   *
+   * 这是**交易所级**的常量,不是市场级的:同一个交易所的所有市场共用一套解释方式。
+   */
+  readonly precisionMode?: number;
+  /** ccxt 的节流间隔(ms);0/缺省表示未知。 */
+  readonly rateLimit?: number;
+  readonly has?: Readonly<Record<string, unknown>>;
+  readonly urls?: unknown;
+  /** testnet 开关;只有 `has.sandbox` 的交易所会用到。 */
+  setSandboxMode?(enabled: boolean): void;
+  /** 账户探针;没有凭据能力时不会调用。 */
+  fetchBalance?(params?: Readonly<Record<string, unknown>>): Promise<unknown>;
+  /** 下单/查单/撤单/挂单(账户面;M4 用)。 */
+  createOrder?(
+    symbol: string,
+    type: string,
+    side: string,
+    amount: number,
+    price?: number,
+    params?: Readonly<Record<string, unknown>>,
+  ): Promise<unknown>;
+  fetchOrder?(
+    id: string,
+    symbol?: string,
+    params?: Readonly<Record<string, unknown>>,
+  ): Promise<unknown>;
+  fetchOpenOrders?(symbol?: string, since?: number, limit?: number): Promise<readonly unknown[]>;
+  cancelOrder?(id: string, symbol?: string): Promise<unknown>;
+  fetchPositions?(symbols?: readonly string[]): Promise<readonly unknown[]>;
+  fetchFundingRate?(symbol: string): Promise<unknown>;
+  fetchTicker?(symbol: string): Promise<unknown>;
+  setLeverage?(leverage: number, symbol?: string): Promise<unknown>;
+  amountToPrecision?(symbol: string, amount: number): string;
+  priceToPrecision?(symbol: string, price: number): string;
+  loadMarkets?(): Promise<unknown>;
+  fetchOHLCV(symbol: string, timeframe?: string, since?: number, limit?: number): Promise<readonly unknown[][]>;
+}
+
+/** ccxt 期望的 fetch 形状(只需要 `ok/status/json/text`)。 */
+export type CcxtFetch = (
+  url: string,
+  init?: Record<string, unknown>,
+) => Promise<{
+  ok: boolean;
+  status: number;
+  json(): Promise<unknown>;
+  text(): Promise<string>;
+  headers?: unknown;
+}>;
+
+/** 交易所加载器(测试注入;缺省动态加载 ccxt)。 */
+export type CcxtLoader = (
+  exchange: string,
+  fetchImpl: CcxtFetch,
+  config?: Readonly<Record<string, unknown>>,
+) => Promise<CcxtExchangeLike>;
+
+/** Vela 周期 → ccxt unified timeframe。 */
+export const CCXT_TIMEFRAMES: Record<string, string> = {
+  '1': '1m',
+  '5': '5m',
+  '15': '15m',
+  '30': '30m',
+  '60': '1h',
+  '240': '4h',
+  D: '1d',
+  W: '1w',
+  M: '1M',
+};
+
+/** 默认加载器:按交易所 id 取 ccxt 的类,并把出站面换掉。 */
+export async function loadCcxtExchange(
+  exchange: string,
+  fetchImpl: CcxtFetch,
+  config: Readonly<Record<string, unknown>> = {},
+): Promise<CcxtExchangeLike> {
+  /*
+   * 说明符用变量:TypeScript 不为它解析类型、esbuild 也不会去 pack 里找 ccxt。
+   * 没装 ccxt 时这里抛一句话,由 HostFeed 折成 upstream-error 的可读说明。
+   * E2E 用 DSH_INVEST_CCXT_MODULE 指向 mock 模块,这样不碰真实网络也能走完整条链。
+   */
+  const specifier = process.env.DSH_INVEST_CCXT_MODULE ?? 'ccxt';
+  const module = await import(specifier) as { default?: unknown };
+  const table = (module.default ?? module) as Record<string, unknown>;
+  const Constructor = table[exchange];
+  if (typeof Constructor !== 'function') {
+    throw new Error(`ccxt 没有交易所 ${exchange}(是否已安装 ccxt?)`);
+  }
+  return new (Constructor as new (options: Record<string, unknown>) => CcxtExchangeLike)({
+    /*
+     * 必须开:宿主是一个进程,104 个交易所共用同一条出站链路,只能按**各家自己的**
+     * rateLimit 节流。关掉它等于让长尾交易所替我们限速 —— 第一次打满就被封。
+     * ccxt 抛的限速异常由 classifyError 折成 rate-limited,宿主据此退避。
+     */
+    enableRateLimit: true,
+    // ccxt 的 `fetch` 是它自己的方法(四参);要换底层 HTTP 用 `fetchImplementation`。
+    // 把 `fetch` 覆盖成两参函数会让 ccxt 把 `'GET'` 当成 init 展开。
+    fetchImplementation: fetchImpl,
+    ...config,
+  });
+}
+
+/**
+ * 把核心的出站面折成 ccxt 期望的 fetch。
+ *
+ * ccxt 的调用约定是 `fetch(url, method, headers, body)`（**四参**，不是 WHATWG 的
+ * `(url, init)`）。按两参写会把 `'GET'` 当成 init 展开，所有真实请求都会在
+ * undici 那一层炸掉 —— mock 交易所不经过这个函数，所以只有真实 ccxt 才暴露。
+ * @param fetchJson - 核心出站面。
+ * @returns ccxt 的四参 fetch。
+ */
+export function fetchImplOf(fetchJson: FetchJson): CcxtFetch {
+  return async (url, init) => {
+    const response = await fetchJson(url, init as { method?: string; headers?: Record<string, string>; body?: string });
+    return {
+      ok: response.status >= 200 && response.status < 300,
+      status: response.status,
+      json: async () => response.body,
+      text: async () => (typeof response.body === 'string' ? response.body : JSON.stringify(response.body)),
+      headers: {},
+    };
+  };
+}
+
+/** 有限数;非数抛错(一根 NaN 的 K 线画不出来,0 会被当成真实价格)。 */
+function numberOf(value: unknown, where: string): number {
+  const parsed = typeof value === 'number'
+    ? value
+    : typeof value === 'string' && value.trim() !== '' ? Number(value) : Number.NaN;
+  if (!Number.isFinite(parsed)) throw new Error(`${where} 不是数字:${String(value)}`);
+  return parsed;
+}
+
+/*
+ * ccxt 的异常类名在各交易所之间是一致的(它们都继承同一套 ExchangeError 族)。
+ * 不用 instanceof:ccxt 是动态加载的可选 peer,静态拿不到这些类。
+ */
+const RATE_LIMITED_ERRORS: ReadonlySet<string> = new Set([
+  'RateLimitExceeded',
+  'DDoSProtection',
+  'TooManyRequests',
+]);
+const NOT_COVERED_ERRORS: ReadonlySet<string> = new Set(['BadSymbol', 'MarketNotFound']);
+
+/** 一个异常身上所有可用的类名:constructor.name 与 name(可能是普通对象)。 */
+function errorNamesOf(error: unknown): readonly string[] {
+  if (typeof error !== 'object' || error === null) return [];
+  const record = error as { readonly name?: unknown; readonly constructor?: { readonly name?: unknown } };
+  const names: string[] = [];
+  const constructorName = record.constructor?.name;
+  if (typeof constructorName === 'string' && constructorName !== '') names.push(constructorName);
+  const ownName = record.name;
+  if (typeof ownName === 'string' && ownName !== '') names.push(ownName);
+  return names;
+}
+
+/** 异常的 message;不是对象时,字符串本身当 message。 */
+function errorMessageOf(error: unknown): string | undefined {
+  if (typeof error === 'string') return error;
+  if (typeof error !== 'object' || error === null) return undefined;
+  const message = (error as { readonly message?: unknown }).message;
+  return typeof message === 'string' ? message : undefined;
+}
+
+/**
+ * ccxt 异常 → 核心的三个错误码。
+ *
+ * 先认类名(最可靠,ccxt 的异常名字跨交易所稳定);名字对不上再看 message —— 有些
+ * 交易所把限速错误包成普通的 ExchangeError,类名已经丢了,只剩一句话。
+ * @param error - `bars()`/`symbols()` 抛出来的东西。
+ * @returns 核心的错误码;认不出来时是 `upstream-error`。
+ */
+export function isRateLimitedError(error: unknown): boolean {
+  const names = errorNamesOf(error);
+  if (names.some((name) => RATE_LIMITED_ERRORS.has(name))) return true;
+  const message = errorMessageOf(error);
+  return message !== undefined && /429|too many requests|rate limit|ddos/i.test(message);
+}
+
+export function isNotCoveredError(error: unknown): boolean {
+  const names = errorNamesOf(error);
+  if (names.some((name) => NOT_COVERED_ERRORS.has(name))) return true;
+  const message = errorMessageOf(error);
+  return message !== undefined
+    && /does not have market symbol|unknown symbol|invalid symbol|market .* not found/i.test(message);
+}
+
+function classifyCcxtError(error: unknown): 'rate-limited' | 'not-covered' | 'upstream-error' {
+  if (isRateLimitedError(error)) return 'rate-limited';
+  if (isNotCoveredError(error)) return 'not-covered';
+  return 'upstream-error';
+}
+
+/** ccxt 的 precisionMode 常量。 */
+const DECIMAL_PLACES = 2;
+const TICK_SIZE = 4;
+
+/** ccxt 的 precision 字段:number 或数字字符串;非有限数当作没给。 */
+function precisionNumberOf(value: unknown): number | undefined {
+  const parsed = typeof value === 'number'
+    ? value
+    : typeof value === 'string' && value.trim() !== '' ? Number(value) : Number.NaN;
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+/**
+ * 一个市场的最小价格变动。
+ *
+ * `precision.price` 的两种含义由交易所的 `precisionMode` 决定:同一个数在
+ * DECIMAL_PLACES 下是「小数位数」,在 TICK_SIZE 下是「tick 本身」。分不清模式就会
+ * 把 2 读成 0.01 或把 0.01 读成 1e-2 —— 差 100 倍,所以其它模式宁可不给。
+ * @param market - ccxt 市场。
+ * @param precisionMode - 交易所级的 `precisionMode`。
+ * @returns 最小价格变动;取不到合法值时 `undefined`(调用方不写这个字段)。
+ */
+function mintickOf(market: CcxtMarket, precisionMode: number | undefined): number | undefined {
+  const price = precisionNumberOf(market.precision?.price);
+  if (price === undefined) return undefined;
+  if (precisionMode === TICK_SIZE) return price > 0 ? price : undefined;
+  if (precisionMode === DECIMAL_PLACES) {
+    // 小数位数只能是非负整数;18 位已到价格精度可表示的边界,再大就没有意义。
+    if (!Number.isInteger(price) || price < 0 || price > 18) return undefined;
+    return 10 ** -price;
+  }
+  return undefined;
+}
+
+/** 造 venue 的参数。 */
+export interface CcxtVenueOptions {
+  /** venue id(派生源时是 `okx_spot_<connection>` 这类 id)。 */
+  readonly id: string;
+  /** ccxt 交易所 id;缺省等于 `id`。派生源必须显式给。 */
+  readonly exchange?: string;
+  /** `provider` 段;缺省等于交易所 id。 */
+  readonly provider?: string;
+  /**
+   * 标的枚举只看这个市场类型;缺省 spot。
+   *
+   * 'any' 是给长尾交易所用的:ccxt 的大部分交易所混着现货与衍生品,而且只有
+   * loadMarkets() 之后才知道某家有没有永续 —— 静态写死 spot 会漏掉永续,写死
+   * perp 会漏掉现货。'any' 因此不按市场类型过滤,type 交给每个市场自己的旗标决定。
+   */
+  readonly market?: 'spot' | 'perp' | 'any';
+  /** Vela 周期表;缺省 ccxt 全集。 */
+  readonly timeframes?: readonly string[];
+  /** 单页上限;缺省 1000。 */
+  readonly maxLimit?: number;
+  /**
+   * 把文档里的 ticker 折成 ccxt 的 unified symbol(可选)。
+   *
+   * 老文档写的是核心原来的写法(Coinbase `BTC-USD`、Hyperliquid `BTC`);ccxt 认
+   * `BTC/USD` / `BTC/USDC:USDC`。这条映射只在**请求**时用,`symbols()` 仍返回
+   * ccxt 自己的写法。
+   */
+  readonly ticker?: (raw: string) => string;
+  /** 加载器;缺省动态加载 ccxt。 */
+  readonly load?: CcxtLoader;
+}
+
+/**
+ * 把一个 ccxt 交易所折成 venue。
+ * @param options - venue id 与加载器。
+ * @returns 走 `bars`/`symbols` 接缝的 venue。
+ */
+export function ccxtVenue(options: CcxtVenueOptions): Venue {
+  const load = options.load ?? loadCcxtExchange;
+  const exchangeId = options.exchange ?? options.id;
+  /** 每个 venue 一份客户端:markets 与连接池复用才有意义。 */
+  let client: Promise<CcxtExchangeLike> | undefined;
+  const clientOf = (fetchJson: FetchJson): Promise<CcxtExchangeLike> => {
+    client ??= load(exchangeId, fetchImplOf(fetchJson));
+    // 加载失败不缓存:下次取数可以重试。
+    client = client.catch((error: unknown) => {
+      client = undefined;
+      throw error;
+    });
+    return client;
+  };
+
+  return {
+    id: options.id,
+    provider: options.provider ?? exchangeId,
+    timeframes: options.timeframes ?? Object.keys(CCXT_TIMEFRAMES),
+    // ccxt 统一层不声明单页上限;各源可以覆盖(Coinbase 300 / Hyperliquid 5000)。
+    maxLimit: options.maxLimit ?? 1000,
+    notCoveredStatus: [],
+    accepts(ticker) {
+      return typeof ticker === 'string' && ticker.trim() !== '';
+    },
+
+    classifyError: classifyCcxtError,
+
+    async bars(query, ports) {
+      const exchange = await clientOf(ports.fetchJson);
+      const timeframe = CCXT_TIMEFRAMES[query.timeframe];
+      if (timeframe === undefined) throw new Error(`${options.id} 不支持周期 ${query.timeframe}`);
+      const symbol = options.ticker === undefined ? query.ticker : options.ticker(query.ticker);
+      /*
+       * 图表刚打开时 `from` 可能是 0(表示「给我最近的一段」)。部分交易所(如 Gate)
+       * 会把 0 当成「一万根以前」并直接拒绝;不传 since 才能拿到最近 N 根。
+       */
+      const since = Number.isFinite(query.from) && query.from > 0 ? query.from : undefined;
+      const rows = await exchange.fetchOHLCV(symbol, timeframe, since, query.limit);
+      if (!Array.isArray(rows)) throw new Error(`${options.id} 的 K 线响应不是数组`);
+      return rows.map((row, index) => {
+        if (!Array.isArray(row)) throw new Error(`${options.id} 第 ${index} 根不是数组`);
+        const where = `${options.id} 第 ${index} 根`;
+        return {
+          time: numberOf(row[0], `${where}的 time`),
+          open: numberOf(row[1], `${where}的 open`),
+          high: numberOf(row[2], `${where}的 high`),
+          low: numberOf(row[3], `${where}的 low`),
+          close: numberOf(row[4], `${where}的 close`),
+          ...(row[5] === undefined ? {} : { volume: numberOf(row[5], `${where}的 volume`) }),
+        } satisfies FeedBar;
+      });
+    },
+
+    async symbols(ports) {
+      const exchange = await clientOf(ports.fetchJson);
+      if (exchange.markets === undefined && typeof exchange.loadMarkets === 'function') {
+        await exchange.loadMarkets();
+      }
+      const markets = exchange.markets ?? {};
+      const wanted = options.market ?? 'spot';
+      const precisionMode = exchange.precisionMode;
+      const isDerivative = (market: CcxtMarket): boolean =>
+        market.contract === true || market.swap === true;
+      /*
+       * 'any' 不过滤市场类型:长尾交易所的现货与永续混在同一张市场表里,而类型要等
+       * loadMarkets() 之后才知道 —— 静态写死任一边都会漏掉另一半。此时 type 只能逐条
+       * 按该市场自己的旗标决定,不能沿用 venue 的选项。
+       */
+      return Object.values(markets)
+        .filter((market) => market.active !== false
+          && (wanted === 'any'
+            || (wanted === 'perp' ? isDerivative(market) : market.spot === true)))
+        .map((market): VenueSymbol => {
+          const mintick = mintickOf(market, precisionMode);
+          return {
+            ticker: market.symbol,
+            ...(market.base === undefined || market.quote === undefined
+              ? {}
+              : { description: `${market.base} / ${market.quote}` }),
+            type: wanted === 'perp' || (wanted === 'any' && isDerivative(market))
+              ? 'futures'
+              : 'crypto',
+            ...(mintick === undefined ? {} : { mintick }),
+          };
+        });
+    },
+  };
+}

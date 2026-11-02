@@ -611,10 +611,13 @@ describe('正文席位的组件形态', () => {
       'sidebar.right.pane.tab',
     );
     const useSession = (): string => 'from-hook';
-    const outer = component!({ sessionId: 'session-a', useSession });
-    const props = outer.props as { sessionId?: unknown; useSession?: unknown };
+    const useSessions = (): string => 'from-list-hook';
+    const outer = component!({ sessionId: 'session-a', useSession, useSessions });
+    const props = outer.props as { sessionId?: unknown; useSession?: unknown; useSessions?: unknown };
     expect(props.sessionId).toBe('session-a');
     expect(props.useSession).toBe(useSession);
+    // 工作区只能从会话列表读到(useSession 的 snapshot 没有 header)。
+    expect(props.useSessions).toBe(useSessions);
     // 旧宿主/测试可能整个省掉 props:不能抛错,只是没有会话。
     expect(component!().type).toBe(InvestTab);
   });

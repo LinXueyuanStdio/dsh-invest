@@ -1,0 +1,95 @@
+# dsh-invest-provider-ccxt
+
+DSH 应用插件:用 [CCXT](https://github.com/ccxt/ccxt) 把多个加密交易所的公开 K 线
+注册进 [`dsh-invest`](../../packages/dsh-invest) 的微内核。
+
+它是微内核拆分后的**第二个**应用插件 —— 证明核心的接缝不只服务纯 REST 源:
+CCXT 是有状态客户端(自己维护 markets、分页、节流),所以本包走核心的
+`Venue.bars(query, ports)` / `Venue.symbols(ports)` 那条 **SDK 接缝**,
+出站面仍由核心提供(代理/超时/上限一处生效)。
+
+## 默认源
+
+| venue | 市场 | 说明 |
+| --- | --- | --- |
+| `coinbase` | 现货 | Coinbase USD 公开 K 线(原核心自带,现由 ccxt 提供) |
+| `hyperliquid` | 永续 | Hyperliquid 永续公开 K 线 + WS 推送(原核心自带) |
+| `okx` | 现货 | OKX 公开 K 线 |
+| `bybit` | 现货 | Bybit 公开 K 线 |
+| `kraken` | 现货 | Kraken 公开 K 线 |
+
+加一个交易所 = 在 `src/shared/descriptor.ts` 多一条记录;核心不用动。
+
+### 覆盖范围:ccxt 的全部交易所
+
+`ccxt.exchanges`(4.5.89 是 104 个)在插件启动后**运行时发现**:curated 五个先同步
+注册,其余 99 个在动态 `import('ccxt')` 成功后逐个注册为长尾源(`market: 'any'`,
+标的表按 ccxt 的市场类型过滤,`type` 由每个市场自己决定)。
+
+- **全部注册,不做静态排除**:104 个全部进入注册尝试(5 curated + 99 长尾)。
+  `binance` 与原生 `dsh-invest-provider-binance` 撞 venue id 时,注册表会拒绝那一条
+  —— 这是**运行时让位**,不是从清单里删掉:没装原生插件时 ccxt 的 `binance` 照常可用。
+- **失败隔离**:一条源注册撞车只让那一条缺席,不会把同批其它源一起废掉。
+- **能力来自 ccxt 元数据**:发现阶段会实例化每个交易所、读 `has` / `timeframes` /
+  `requiredCredentials`(不联网)。长尾源的周期表是 ccxt 认的档位;`has.fetchOHLCV`
+  为 false 的交易所仍然注册,但周期表是空的 —— 取数会被明确判成 not-covered。
+- **错误三分类**:ccxt 的限速/未知标的异常折成 `rate-limited` / `not-covered`,
+  其余 `upstream-error`;核心不再一律当成上游故障。
+- **限速**:ccxt 构造时 `enableRateLimit: true`,按交易所自己的 rateLimit 节流。
+- **标的精度**:`precisionMode` + `precision.price` 能安全换算时给 `mintick`。
+- **行情湖**:每个 `has.fetchOHLCV` 的交易所注册一条 `BarSource`(同时服务 spot/perp):
+  `listInstruments` 把 ccxt markets 折成 `InstrumentFile`,`fetchBars` 走 `fetchOHLCV`,
+  权重来自 ccxt 的 `rateLimit`,错误折成 `rate-limit` / `transient` / `fatal`。
+  湖里的符号是 `encodeURIComponent(unified symbol)`(路径安全,请求时解回)。
+- **交易所 Key 适配器**:每个交易所注册一个 `ExchangeAdapter`。凭据字段来自 ccxt
+  `requiredCredentials`(`apiKey` / `secret` / `password` / `uid` / `token`);`probe`
+  用 `loadMarkets` 判行情、用 `fetchBalance` 判账户;`cards` 把可用能力折成 spot/perp
+  账户卡与数据源卡;`venue` 把派生源变成 ccxt venue。`has.sandbox` 为真时才有 testnet。
+- **交易执行器**:每个交易所 × 市场注册 `ccxt:<id>:spot` / `ccxt:<id>:perp` 工厂。
+  `place` 走 `createOrder`(限价未成交返回挂单,成交返回流水;perp 先 `setLeverage`),
+  `orderStatus` 走 `fetchOrder`,`openOrders`/`cancel` 走 `fetchOpenOrders`/`cancelOrder`,
+  `snapshot` 现货走 `fetchBalance`+`fetchTicker`、永续走 `fetchPositions`,
+  `funding` 走 `fetchFundingRate`,`reconcile`/`probe` 走 `fetchBalance`。
+  与 adapter 的 `executorIds` 用同一个拼法,账户卡指得到执行器。
+- **长尾是尽力而为**:curated 五个有请求/解析测试,其余只保证「能注册、取数失败时
+  给可读错误」。需要 API Key 的交易所会报凭据缺失,这是预期结果。
+- **E2E(真实 DSH 页面点击+截图)**:`e2e/ccxt/` 的 mock 故事覆盖 ccxt 图表、
+  交易所 Key 探针/卡片、账户与下单;`scripts/network-smoke.mjs` 对全部
+  OHLCV-capable 交易所跑真实公网可达性报告。
+- **功能缺口是下一阶段的目标**:交易执行器、交易所 Key 适配器、行情湖驱动、全量
+  WS 推送、按交易所的能力元数据尚未做到与 Binance 接入等价 —— 见
+  [`docs/market/12-ccxt-parity.md`](../../docs/market/12-ccxt-parity.md)。
+- **不做动态选股**:长尾源的 `dynamicScreen` 为 false,只有 curated 的现货源参与
+  动态分组,避免一次筛股打 100 个端点。
+
+`coinbase` / `hyperliquid` 还各自带浏览器直连 provider(`COINBASE:` /
+`HYPERLIQUID:`),由 `ctx.invest.charts` 注册;核心不再 import Vela 的这两个 provider。
+
+## 安装与 ccxt
+
+```bash
+pnpm add dsh-invest-provider-ccxt ccxt
+```
+
+`ccxt` 是**动态加载**的依赖:本包不静态 import 它,所以没装时插件照常加载,
+第一次取数会得到一条可读的失败说明(「ccxt 没有交易所 X(是否已安装 ccxt?)」),
+而不是整条启动链挂掉。
+
+## 边界
+
+- **零运行期依赖**:`ccxt` 不进本包产物,也不进 `dependencies`。
+- **不持有凭据**:只接公开 K 线;需要 Key 的私有接口不在本包范围。
+- **只有 host 半**:界面由核心按 `/sources` 的投影渲染。
+
+## 开发
+
+```bash
+pnpm --filter dsh-invest-provider-ccxt test
+pnpm --filter dsh-invest-provider-ccxt check:all
+```
+
+测试注入一个假的 ccxt 客户端,不装 ccxt、不碰网络。
+
+## License
+
+MIT

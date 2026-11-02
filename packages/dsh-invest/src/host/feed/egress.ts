@@ -58,10 +58,15 @@ export function createEgressFetch(proxy: ProxySettings, options: EgressOptions =
   return createProxyFetch(endpoint) as EgressFetch;
 }
 
-/** 代理测试的目标:固定的公开端点,不接受任何入参(SSRF 边界)。 */
+/**
+ * 代理测试的目标:固定的公开端点,不接受任何入参(SSRF 边界)。
+ *
+ * 刻意**不是**交易所端点:核心不再知道任何交易所(微内核),而这条测试只回答
+ * 「CONNECT → TLS → HTTP 通不通」。两个目标互为备份,一个被墙/被代理拒绝就试下一个。
+ */
 const PROXY_TEST_TARGETS = [
-  'https://data-api.binance.vision/api/v3/ping',
-  'https://fapi.binance.com/fapi/v1/ping',
+  'https://www.gstatic.com/generate_204',
+  'https://api.github.com/zen',
 ] as const;
 
 /** 一次代理测试的结论。 */

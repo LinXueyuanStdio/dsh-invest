@@ -16,8 +16,9 @@
  */
 
 import { BUILTIN_PROVIDERS } from '../../shared/settings.ts';
-import type { PluginSourceInfo, ProviderVenueInfo } from '../../shared/sources.ts';
+import { sanitizePluginIcon, type PluginSourceInfo, type ProviderVenueInfo } from '../../shared/sources.ts';
 import type { Venue } from '../feed/venues.ts';
+import type { VenueStream } from '../feed/streams.ts';
 
 /**
  * 注册一条插件源的入参。
@@ -25,9 +26,19 @@ import type { Venue } from '../feed/venues.ts';
  * `venue` 是 host-only 的:它不仅带元数据,还带 `request` / `parse` / `accepts`。
  * 类型上把 wire 的 `venue` 排除掉,是为了让「把元数据当 venue 传进来」变成编译错误。
  */
-export type SourceRegistration = Omit<PluginSourceInfo, 'venue'> & {
+export interface SourceRegistration {
+  /** 纯数据;wire 直接发它。 */
+  readonly descriptor: Omit<PluginSourceInfo, 'venue'>;
+  /** host-only 的行为;与描述符同一份 id。 */
   readonly venue?: Venue;
-};
+  /**
+   * 这个源的 WebSocket 推送描述(可选)。
+   *
+   * 与 `venue` 同一份 id:没有它时 HostFeed 只走 HTTP 轮询 —— 猜一个频道比慢
+   * 一拍更坏,所以推送必须由源的作者明确声明。
+   */
+  readonly stream?: VenueStream;
+}
 
 /** 注册表面;插件通过 `ctx.investSources` 拿到它。 */
 export interface InvestSourcesRegistry {
@@ -41,6 +52,8 @@ export interface InvestSourcesRegistry {
   list(): readonly PluginSourceInfo[];
   /** 当前的插件 venue(host 内部取数用,含函数)。 */
   venues(): readonly Venue[];
+  /** 当前的插件推送描述(与 `venues()` 同一批注册)。 */
+  streams(): readonly VenueStream[];
   /** 注册表版本;每次注册/注销都变,HostFeed 的缓存签名读它。 */
   signature(): string;
 }
@@ -49,6 +62,7 @@ export interface InvestSourcesRegistry {
 interface Entry {
   readonly info: PluginSourceInfo;
   readonly venue?: Venue;
+  readonly stream?: VenueStream;
 }
 
 /**
@@ -68,12 +82,24 @@ export function createSourceRegistry(): InvestSourcesRegistry {
 
   return {
     register(source) {
-      if (source.id.trim() === '') throw new Error('数据源 id 不能为空');
-      if (entries.has(source.id)) throw new Error(`数据源 ${source.id} 已经注册`);
-
-      const { venue, ...wire } = source;
+      const { descriptor, venue, stream } = source;
+      const id = descriptor.id.trim();
+      if (id === '') throw new Error('数据源 id 不能为空');
+      if (entries.has(id)) throw new Error(`数据源 ${id} 已经注册`);
+      const label = descriptor.label;
+      if (label === undefined || typeof label.zh !== 'string' || typeof label.en !== 'string'
+        || label.zh.trim() === '' || label.en.trim() === '') {
+        throw new Error(`数据源 ${id} 的 label 必须双语且非空`);
+      }
+      if (stream !== undefined) {
+        if (venue === undefined) throw new Error(`数据源 ${id} 注册了推送却没有 venue`);
+        if (stream.id !== venue.id) {
+          throw new Error(`数据源 ${id} 的推送 id '${stream.id}' 与 venue id '${venue.id}' 不一致`);
+        }
+      }
       if (venue !== undefined) {
         if (venue.id.trim() === '') throw new Error('venue id 不能为空');
+        if (venue.id !== id) throw new Error(`数据源 ${id} 的 venue id '${venue.id}' 与描述符 id 不一致`);
         if (BUILTIN_PROVIDERS.some((preset) => preset.id === venue.id)) {
           throw new Error(`venue id '${venue.id}' 与内置 provider 撞名`);
         }
@@ -84,21 +110,21 @@ export function createSourceRegistry(): InvestSourcesRegistry {
         }
       }
 
+      const { icon: rawIcon, ...rest } = descriptor;
+      const icon = sanitizePluginIcon(rawIcon);
       const info: PluginSourceInfo = {
-        id: wire.id,
-        label: wire.label.trim() === '' ? wire.id : wire.label,
-        ...(wire.description === undefined || wire.description.trim() === ''
-          ? {}
-          : { description: wire.description }),
-        ...(wire.builtin === true ? { builtin: true } : {}),
-        ...(wire.dynamicScreen === true ? { dynamicScreen: true } : {}),
-        ...(wire.assetClass === undefined ? {} : { assetClass: wire.assetClass }),
-        ...(wire.marketType === undefined ? {} : { marketType: wire.marketType }),
-        ...(wire.order === undefined ? {} : { order: wire.order }),
+        ...rest,
+        id,
+        label,
+        ...(icon === undefined ? {} : { icon }),
         ...(venue === undefined ? {} : { venue: venueInfoOf(venue) }),
       };
-      const entry: Entry = { info, ...(venue === undefined ? {} : { venue }) };
-      entries.set(source.id, entry);
+      const entry: Entry = {
+        info,
+        ...(venue === undefined ? {} : { venue }),
+        ...(stream === undefined ? {} : { stream }),
+      };
+      entries.set(id, entry);
       revision += 1;
 
       /*
@@ -107,8 +133,8 @@ export function createSourceRegistry(): InvestSourcesRegistry {
        * 这样 A 的 disposer 也绝不会删掉 B 后来注册的同 id 条目。
        */
       return () => {
-        if (entries.get(source.id) !== entry) return;
-        entries.delete(source.id);
+        if (entries.get(id) !== entry) return;
+        entries.delete(id);
         revision += 1;
       };
     },
@@ -119,6 +145,10 @@ export function createSourceRegistry(): InvestSourcesRegistry {
 
     venues() {
       return [...entries.values()].flatMap((entry) => (entry.venue === undefined ? [] : [entry.venue]));
+    },
+
+    streams() {
+      return [...entries.values()].flatMap((entry) => (entry.stream === undefined ? [] : [entry.stream]));
     },
 
     signature() {

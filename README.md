@@ -84,7 +84,8 @@ dsh-invest 就是一个完整的交易台，面向个人交易用户，数据存
 | 多市场 · 多账户 · 多策略 | 一个工作区里并存；一个 Run 绑多个市场、多个账户 |
 | 第三方数据源 / 交易所 / 执行器 | 七个注册面，腾讯 A 股是现成示例 |
 
-## 📦 装上
+
+## 📦 安装
 
 ```bash
 # npm 包名就是无 scope 的 dsh-invest
@@ -100,8 +101,8 @@ dsh plugin --profile web add /path/to/dsh-invest/packages/dsh-invest
 > 🖥️ **DSH Desktop**：`desktop` profile 由 Electron 应用独占管理，命令行改不了。
 > 用应用内的**插件**页 → 添加插件 → 填 `dsh-invest` 或本**包目录的绝对路径**。
 
-行情内置 Binance 现货 / 永续。腾讯 A 股、Pine 指标与自选主表在另外三个包里
-（`dsh-invest-provider-tencent`、`dsh-invest-pine`、`dsh-invest-watchlist`），装在同一个 profile 里即可。
+交易所接入是应用插件:Binance(行情 / 执行器 / 交易所适配器)由 `dsh-invest-provider-binance` 提供。腾讯 A 股、Pine 指标与自选主表在另外几个包里
+（`dsh-invest-provider-binance`、`dsh-invest-provider-ccxt`、`dsh-invest-provider-tencent-finance`、`dsh-invest-pine`、`dsh-invest-watchlist`），装在同一个 profile 里即可。
 
 **要求 DSH ≥ 0.2.0-rc.2。** 更低版本上本插件会**静默不加载**（宿主跳过整个 bundle，界面上没有任何提示）——
 理由与残余风险见 [COMPATIBILITY.md](./COMPATIBILITY.md) §1。
@@ -127,12 +128,12 @@ dsh plugin --profile web add /path/to/dsh-invest/packages/dsh-invest
 
 | 注册面 | 挂什么 | 现成示例 |
 |---|---|---|
-| `investSources` | 数据源 | 腾讯 A 股（`dsh-invest-provider-tencent`） |
+| `investSources` | 数据源 | 腾讯 A 股（`dsh-invest-provider-tencent-finance`） |
 | `investExchanges` | 交易所适配器 | Binance 现货 / 永续 |
-| `investExecutors` | 执行器 | paper / testnet / live |
-| `investRiskRules` | 风控规则 | `full-access` / `human-approval` |
+| `investExecutors` | 执行器 | paper / testnet / live  / dsh 插件可注册新的执行器 |
+| `investRiskRules` | 风控规则 | `full-access` / `human-approval` / dsh 插件自定义风控规则 |
 | `investIndicatorEngines` | 指标引擎 | Pine（`dsh-invest-pine`） |
-| `investBacktestEngines` | 回测引擎 | 核心内置的确定性引擎 |
+| `investBacktestEngines` | 回测引擎 | 核心内置的确定性引擎，dsh 插件可注册新的回测引擎 |
 | `investWatchlist` | 自选视图 | 自选主表（`dsh-invest-watchlist`） |
 
 账户不是单独一类东西，而是「执行器 × 交易所」：一次交易所连接会同时派生出只读的账户卡与数据源卡，密钥只进 `credentials.json`。
@@ -147,7 +148,9 @@ dsh plugin --profile web add /path/to/dsh-invest/packages/dsh-invest
 | [`dsh-invest`](./packages/dsh-invest) | 核心：路由 / 行情 / 存储 / 订单门 / 执行器 + 窗口管理器 / 图表 / 工作台 | MIT |
 | [`dsh-invest-watchlist`](./packages/dsh-invest-watchlist) | 自选主表、分组与动态分组 | MIT |
 | [`dsh-invest-pine`](./packages/dsh-invest-pine) | Pine 脚本引擎，分开分发 | AGPL-3.0-only |
-| [`dsh-invest-provider-tencent`](./packages/dsh-invest-provider-tencent) | 腾讯 A 股 / 指数 K 线 | MIT |
+| [`dsh-invest-provider-binance`](./integrations/dsh-invest-provider-binance) | Binance 行情 / 执行器 / 交易所适配器 / 湖驱动 / 图表 provider | MIT |
+| [`dsh-invest-provider-ccxt`](./integrations/dsh-invest-provider-ccxt) | CCXT 全部交易所(curated 5 + 运行时发现)公开 K 线 | MIT |
+| [`dsh-invest-provider-tencent-finance`](./integrations/dsh-invest-provider-tencent-finance) | 腾讯 A 股 / 指数 K 线 | MIT |
 
 ## ❓ 常见问题
 
@@ -181,7 +184,7 @@ dsh plugin --profile web add /path/to/dsh-invest/packages/dsh-invest
 
 <details>
 <summary>6. 支持哪些市场？</summary>
-内置 Binance 现货与永续；腾讯 A 股 / 指数由 `dsh-invest-provider-tencent` 提供。再加一个市场，就是往 `investSources` 注册一个数据源。
+Binance 由 `dsh-invest-provider-binance` 提供（现货 / 永续 / 执行器 / 交易所适配器），CCXT 多交易所由 `dsh-invest-provider-ccxt`，腾讯 A 股 / 指数由 `dsh-invest-provider-tencent-finance`。核心是微内核：再加一个市场，就是往 `investSources` 等注册表注册一个数据源（或执行器 / 适配器 / 湖驱动），不改核心。
 </details>
 
 ## 🛠️ 开发

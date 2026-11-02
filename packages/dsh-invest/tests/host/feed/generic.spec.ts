@@ -51,47 +51,11 @@ function settingsWith(patch: Record<string, unknown>): InvestSettings {
 }
 
 describe('createVenues', () => {
-  it('出厂设置 → 五个内置 venue(顺序即设置顺序)', () => {
-    expect(createVenues(DEFAULT_SETTINGS).map((venue) => venue.id))
-      .toEqual(['binance', 'binance-testnet', 'binancefutures', 'coinbase', 'hyperliquid']);
+  it('出厂设置没有内置 venue:微内核把交易所实现全部交给插件', () => {
+    expect(createVenues(DEFAULT_SETTINGS)).toEqual([]);
   });
 
-  it('Binance 永续走 USDⓈ-M 的 fapi klines,单页上限 1500', () => {
-    const venue = createVenues(DEFAULT_SETTINGS).find((one) => one.id === 'binancefutures')!;
-    expect(venue.provider).toBe('binancefutures');
-    expect(venue.maxLimit).toBe(1500);
-    expect(venue.timeframes).toContain('60');
-    const request = venue.request({ ticker: 'BTCUSDT', timeframe: '60', from: 1, to: 2, limit: 10 });
-    expect(request.url.startsWith('https://fapi.binance.com/fapi/v1/klines?')).toBe(true);
-    const query = new URL(request.url).searchParams;
-    expect(query.get('symbol')).toBe('BTCUSDT');
-    expect(query.get('interval')).toBe('1h');
-    expect(venue.parse([[1, '60000', '60100', '59900', '60050', '12', 2, '720600']])).toEqual([
-      { time: 1, open: 60000, high: 60100, low: 59900, close: 60050, volume: 12, quoteVolume: 720600 },
-    ]);
-  });
 
-  it('Binance Testnet 使用 testnet origin', () => {
-    const venue = createVenues(DEFAULT_SETTINGS).find((one) => one.id === 'binance-testnet')!;
-    expect(venue.provider).toBe('binance-testnet');
-    const request = venue.request({ ticker: 'BTCUSDT', timeframe: '60', from: 1, to: 2, limit: 10 });
-    expect(request.url.startsWith('https://testnet.binance.vision/api/v3/klines?')).toBe(true);
-  });
-
-  it('内置 baseUrl 被配置覆盖(只换 origin,路径不变)', () => {
-    const settings = settingsWith({
-      builtins: [{ id: 'binance', baseUrl: 'https://mirror.test' }],
-    });
-    const binance = createVenues(settings).find((venue) => venue.id === 'binance')!;
-    const request = binance.request({
-      ticker: 'BTCUSDT',
-      timeframe: '60',
-      from: 1,
-      to: 2,
-      limit: 10,
-    });
-    expect(request.url.startsWith('https://mirror.test/api/v3/klines?')).toBe(true);
-  });
 
   it('交易所 Key 派生的源是独立 venue,请求走自己的 origin', () => {
     const settings = normalizeSettings({
@@ -118,13 +82,21 @@ describe('createVenues', () => {
         },
       ],
     });
-    const spot = createVenues(settings).find((venue) => venue.id === 'binance_spot_test1')!;
-    const perp = createVenues(settings).find((venue) => venue.id === 'binance_perp_test1')!;
-    expect(spot.request({ ticker: 'BTCUSDT', timeframe: '60', from: 1, to: 2, limit: 10 }).url)
-      .toMatch(/^https:\/\/spot\.mirror\.test\/api\/v3\/klines\?/);
-    expect(perp.request({ ticker: 'BTCUSDT', timeframe: '60', from: 1, to: 2, limit: 10 }).url)
-      .toMatch(/^https:\/\/fapi\.mirror\.test\/fapi\/v1\/klines\?/);
-    expect(perp.maxLimit).toBe(1500);
+    // 微内核不内置任何交易所适配器:没有工厂时派生源不可取数。
+    expect(createVenues(settings).find((venue) => venue.id === 'binance_spot_test1')).toBeUndefined();
+    // 工厂由适配器提供;核心只负责把它拼进 venue 列表,id 与 origin 都跟着设置走。
+    const factory = (source: { id: string; baseUrl: string }) => ({
+      id: source.id,
+      provider: 'binance',
+      timeframes: ['60'],
+      maxLimit: 1000,
+      notCoveredStatus: [400],
+      request: () => ({ url: source.baseUrl }),
+      parse: () => [],
+    });
+    const spot = createVenues(settings, [], factory as never).find((venue) => venue.id === 'binance_spot_test1')!;
+    expect(spot.request!({ ticker: 'BTCUSDT', timeframe: '60', from: 1, to: 2, limit: 10 }).url)
+      .toBe('https://spot.mirror.test');
   });
 
   it('插件交易所的 venue 工厂接管派生源;缺省工厂不认非 Binance 源', () => {
@@ -150,14 +122,7 @@ describe('createVenues', () => {
         parse: () => [],
       }
       : undefined).find((item) => item.id === 'okx_spot_x');
-    expect(venue?.request({ ticker: 'BTC', timeframe: '60', from: 1, to: 2, limit: 10 }).url).toBe('https://okx.test');
-  });
-
-  it('禁用的内置源不出现(关掉之后路由上也没有它)', () => {
-    const settings = settingsWith({
-      builtins: [{ id: 'coinbase', enabled: false }],
-    });
-    expect(createVenues(settings).map((venue) => venue.id)).toEqual(['binance', 'binance-testnet', 'binancefutures', 'hyperliquid']);
+    expect(venue!.request!({ ticker: 'BTC', timeframe: '60', from: 1, to: 2, limit: 10 }).url).toBe('https://okx.test');
   });
 
   it('启用的自定义源出现在列表里,时间周期是全集', () => {
@@ -184,9 +149,9 @@ describe('每个源自己的代理', () => {
     const endpoints: string[] = [];
     const settings = normalizeSettings({
       proxy: { enabled: true, url: 'http://global.test:7890' },
-      builtins: [
-        { id: 'binance', proxy: { mode: 'custom', url: 'http://binance.test:1111' } },
-        { id: 'coinbase', proxy: { mode: 'none' } },
+      custom: [
+        { id: 'a', urlTemplate: 'https://a.test/bars', proxy: { mode: 'custom', url: 'http://a.test:1111' } },
+        { id: 'b', urlTemplate: 'https://b.test/bars', proxy: { mode: 'none' } },
       ],
     });
     const feed = createHostFeedFor(settings, {
@@ -196,10 +161,10 @@ describe('每个源自己的代理', () => {
         return async () => ({ status: 200, json: async () => [] });
       },
     });
-    for (const venue of ['binance', 'coinbase', 'hyperliquid']) {
+    for (const venue of ['a', 'b']) {
       await feed.bars({ venue, ticker: 'BTC', timeframe: '60', limit: 2 }).catch(() => undefined);
     }
-    expect(endpoints).toEqual(['binance.test:1111', 'global.test:7890']);
+    expect(endpoints).toEqual(['a.test:1111']);
   });
 });
 
@@ -247,24 +212,6 @@ describe('parseGenericBars', () => {
 });
 
 describe('createHostFeedFor:配置真的进了请求', () => {
-  it('内置源的 baseUrl 来自设置', async () => {
-    const { fetchImpl, calls } = recorder();
-    const feed = createHostFeedFor(
-      settingsWith({ builtins: [{ id: 'binance', baseUrl: 'https://mirror.test' }] }),
-      { fetchImpl },
-    );
-    const result = await feed.bars({
-      venue: 'binance',
-      ticker: 'BTCUSDT',
-      timeframe: '60',
-      from: 1_600_000_000_000,
-      to: 1_600_100_000_000,
-      limit: 2,
-    });
-    expect(calls[0]?.url.startsWith('https://mirror.test/api/v3/klines?')).toBe(true);
-    expect(result.bars).toHaveLength(1);
-  });
-
   it('自定义源:模板 + 解析 + 通过 /data 的 venue id', async () => {
     const { fetchImpl, calls } = recorder({ bars: [row(1_600_000_000_000)] });
     const feed = createHostFeedFor(

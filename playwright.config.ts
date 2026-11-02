@@ -12,6 +12,14 @@ export default defineConfig({
   retries: process.env.CI === 'true' ? 1 : 0,
   timeout: 90_000,
   expect: { timeout: 15_000 },
+  /*
+   * CCXT 故事会建交易所连接/账户/策略并留在共享工作区;它们必须**最后**跑,
+   * 否则后面依赖「干净工作区」的故事(US-4/US-5)会看到残留卡片。
+   */
+  projects: [
+    { name: 'main', testIgnore: 'ccxt/**' },
+    { name: 'ccxt', testMatch: 'ccxt/**' },
+  ],
   reporter: [
     ['list'],
     ['html', { outputFolder: 'artifacts/e2e/html', open: 'never' }],

@@ -1,8 +1,8 @@
 /**
  * 交易所 Key → 账户卡 + 数据源卡(与具体交易所无关)。
  *
- * 具体协议在 `ExchangeAdapter` 里(见 `exchange-registry.ts`,内置实现是
- * `binance-exchange.ts`)。这一层只负责**通用生命周期**:
+ * 具体协议在 `ExchangeAdapter` 里(见 `exchange-registry.ts`;实现由应用层插件提供,
+ * 例如 `integrations/dsh-invest-provider-binance`)。这一层只负责**通用生命周期**:
  *
  *   Key → adapter.probe 能力 → adapter.cards 派生卡片 → 落盘/补偿/刷新/移除
  *
@@ -240,7 +240,6 @@ export function createExchangeService(options: ExchangeServiceOptions): Exchange
         connectionId: id,
         exchangeId: adapter.id,
         market: spec.market,
-        ...(spec.symbolHint === undefined ? {} : { symbolHint: spec.symbolHint }),
       }));
       const connection: ExchangeConnectionSettings = {
         id,
@@ -340,7 +339,6 @@ export function createExchangeService(options: ExchangeServiceOptions): Exchange
         connectionId: connection.id,
         exchangeId: adapter.id,
         market: spec.market,
-        ...(spec.symbolHint === undefined ? {} : { symbolHint: spec.symbolHint }),
       }));
       for (const source of wanted) {
         const index = nextSources.findIndex((item) => item.id === source.id);
@@ -350,7 +348,6 @@ export function createExchangeService(options: ExchangeServiceOptions): Exchange
           baseUrl: source.baseUrl,
           proxy: source.proxy,
           label: source.label,
-          symbolHint: source.symbolHint,
         };
       }
       const merged: ExchangeConnectionSettings = {

@@ -60,16 +60,19 @@ describe('apply', () => {
     apply(ctx);
 
     expect(sources.entries).toHaveLength(1);
-    expect(sources.entries[0]).toMatchObject({
+    const entry = sources.entries[0] as {
+      descriptor: { id: string; label: { zh: string; en: string }; assetClass?: string; marketType?: string; order?: number };
+      venue?: { id?: string; timeframes?: readonly string[] };
+    };
+    expect(entry.descriptor).toMatchObject({
       id: 'tencent',
-      label: '腾讯行情',
+      label: { zh: '腾讯行情', en: 'Tencent Finance' },
       assetClass: 'equity',
       marketType: 'stock',
       order: 10,
     });
-    const venue = sources.entries[0]?.['venue'] as { id?: string; timeframes?: readonly string[] };
-    expect(venue.id).toBe('tencent');
-    expect(venue.timeframes).toContain('D');
+    expect(entry.venue?.id).toBe('tencent');
+    expect(entry.venue?.timeframes).toContain('D');
 
     expect(lake.entries).toHaveLength(1);
   });

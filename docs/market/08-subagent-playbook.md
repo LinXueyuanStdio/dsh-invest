@@ -33,7 +33,6 @@ T1 数据层（每市场 1 agent，可并行）
         │
 T2 图表接线（串行，1 agent）
   ├─ HostVenue/hostProviders/createVelaProviders
-  ├─ tickerForProvider
   └─ 设置/normalize/默认值测试
         │
 T3 自选接线（可并行，每市场 1 agent）
@@ -118,10 +117,9 @@ T5 评审/合并（1 agent）
 ```text
 把 `<venue>` 接到图表 `.HOST` provider。只改：
 - client/chart/vela-controller.ts（HostVenue/hostProviders/createVelaProviders）
-- client/components/chart-page.tsx（tickerForProvider）
 - tests/client/chart/*
 不要改 host/feed（已由 T1 完成）。
-验证设置启用/禁用、`.HOST` 切图、ticker 映射；跑 check:all + 相关 e2e。
+验证设置启用/禁用、`.HOST` 解析；跑 check:all + 相关 e2e。
 ```
 
 ### 4.4 T3 自选 agent

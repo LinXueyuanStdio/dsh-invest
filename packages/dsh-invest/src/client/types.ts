@@ -30,13 +30,13 @@ export interface TabTypeDefinition {
 /**
  * 会话快照里我们用到的字段。
  *
- * `sidebar.right.pane.tab` 的标准 prop `useSession` 是一个选择器 hook;本插件要
- * **两样**东西:会话 id(请求头 + WS 绑定)与会话工作区(`session.header.cwd`,
- * ready 帧里报给宿主)。
+ * `sidebar.right.pane.tab` 的标准 prop `useSession` 是一个选择器 hook;本插件从
+ * 它读会话 id(请求头 + WS 绑定)。
  *
  * `session` 是**可选**的:宿主当前公开的 `SessionSnapshot` 声明里只有 `sessionId`,
- * 没有 header —— 所以这里按「可能有」声明,读不到就只报会话 id,工作区留空。
- * 把缺字段当成错误会让新老宿主的升级顺序被卡住。
+ * 没有 header —— 所以这里按「可能有」声明,读不到就只报会话 id,工作区由
+ * {@link SessionsSnapshotLike} 那条路补上。把缺字段当成错误会让新老宿主的升级
+ * 顺序被卡住。
  */
 export interface SessionSnapshotLike {
   readonly sessionId?: unknown;
@@ -53,14 +53,35 @@ export type SessionSelectorLike = (
 ) => unknown;
 
 /**
+ * 会话**列表**快照里我们用到的字段。
+ *
+ * 工作区的真源是这里,不是 `useSession`:后者的 snapshot 是客户端会话控制器
+ * 持有的 `Session` 对象(只有 `sessionId` 与投影,没有 `header`)。宿主自己的界面
+ * 一律用 `useSessions((s) => s.byId[id]?.cwd)` 读 cwd —— 我们跟着这条走。
+ *
+ * 这也是「自选面板读不到数据」的成因:`useSession` 那条路永远读不到 cwd,
+ * 请求既不带 workspace 头,面板也拿不到工作区,于是退回全局自选。
+ */
+export interface SessionsSnapshotLike {
+  readonly byId?: Record<string, { readonly cwd?: unknown } | undefined>;
+}
+
+/** `useSessions(selector)` 的结构类型。 */
+export type SessionsSelectorLike = (
+  selector: (snapshot: SessionsSnapshotLike) => unknown,
+) => unknown;
+
+/**
  * `sidebar.right.pane.tab` 正文组件收到的会话面。
  *
- * 宿主同时给 `sessionId`(直接值)与 `useSession`(选择器 hook);前者优先,后者只作
- * 兜底。两者都缺时请求不带会话头,Host 回退到环境变量/cwd 并告警。
+ * 宿主同时给 `sessionId`(直接值)、`useSession`(单个会话的选择器 hook)与
+ * `useSessions`(会话列表的选择器 hook);前者优先,列表那份补工作区。
+ * 全缺时请求不带会话头,Host 回退到环境变量/cwd 并告警。
  */
 export interface TabSessionProps {
   readonly sessionId?: unknown;
   readonly useSession?: SessionSelectorLike;
+  readonly useSessions?: SessionsSelectorLike;
 }
 
 /** 右侧栏 tab 注册表。 */

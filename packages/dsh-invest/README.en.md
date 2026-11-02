@@ -26,7 +26,7 @@ stages on one page in the right sidebar:
 | 3 | 交易 `trade` | Buy or not, how much, at what price — and when do you admit you were wrong? | thesis and invalidation, target weight, tranche plan, fills and cost basis, tracking list, rebalancing log |
 
 **There is deliberately no `review` stage** ([11 §1](../../docs/architecture/11-layering.md),
-decision D-14): review is not a stage you enter, it is a kind of task the user does — and doing it
+decision [D-14](../../docs/architecture/11-layering.md#d-14)): review is not a stage you enter, it is a kind of task the user does — and doing it
 uses the actions and artifacts of the three stages above. Backtesting, paper trading and live
 trading are all **execution modes inside the trade stage**, not sibling stages. (The 0.1.0 preview
 shipped `review` as a fourth stage; it has since been withdrawn.)

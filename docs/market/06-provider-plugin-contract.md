@@ -11,11 +11,11 @@
 > [`02`](./02-host-feed-venue.md) + [`03`](./03-settings-and-client-wiring.md) 的路线 A，
 > 或走已经落地的**窄缝**路线 B：`ctx.investSources.register({ …, venue })`。
 >
-> **2026-10-20 更新**：`packages/dsh-invest-provider-tencent` 已用这条窄缝落地
+> **2026-10-20 更新**：`integrations/dsh-invest-provider-tencent-finance` 已用这条窄缝落地
 > （host-only venue / `/sources` 投影 / `createVenues` 合并 / HostFeed 缓存签名）。
 > 本文 §3 的 `kind` / `freshness` / `credentials` / `limits` / `coverage` 字段、
 > per-venue 启停与凭据面**仍然没有实现**；需要 API_KEY 的源还不能照这个包接。
-> 设计记录见 `docs/superpowers/specs/2026-10-20-dsh-invest-provider-tencent-design.md`。
+> 设计记录见 `docs/superpowers/specs/2026-10-20-dsh-invest-provider-tencent-finance-design.md`。
 
 ## 1. 为什么需要独立插件
 

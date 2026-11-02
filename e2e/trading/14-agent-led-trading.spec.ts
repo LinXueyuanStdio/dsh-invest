@@ -18,7 +18,7 @@
  * 「没配数据源 → 引导用户」这一支在这套 e2e 里**造不出来**：settings 在宿主进程里
  * 按工作区缓存（`host/settings/runtime.ts` 的 store），测试再写文件也读不到；
  * 而 `source.configure` 只能改已存在的源，不能新增。所以这里只要求 agent 把
- * binance 设为当前源（已设时它是 no-op），不假装工作区是冷的。
+ * binance 启用（已启用时它是 no-op），不假装工作区是冷的。
  * 账户与策略不搬动：它们可能属于前面的故事，本用例用自己的 uuid 前缀认领自己那一份。
  */
 
@@ -259,10 +259,11 @@ async function waitForOutcome(page: Page, token: string): Promise<{
             if (accountId === undefined) continue;
             const account = accounts?.accounts.find((item) => item.id === accountId);
             if (account === undefined) continue;
-            const journal = existsSync(join(runDir, 'transactions.jsonl'))
-              ? readFileSync(join(runDir, 'transactions.jsonl'), 'utf8')
+            const ledger = existsSync(join(runDir, 'transaction.csv'))
+              ? readFileSync(join(runDir, 'transaction.csv'), 'utf8')
               : '';
-            if (journal.includes('"type":"fill"')) return { account, strategy, runDir, checkpoint };
+            // 表头 + 至少一行已成交订单;CSV 没有 JSON 的 `"type":"fill"`。
+            if (ledger.trim().split('\n').length > 1) return { account, strategy, runDir, checkpoint };
           }
         }
       }
@@ -327,15 +328,17 @@ test.describe('US-14 一句话开仓', () => {
       { timeout: 20_000 },
     ).toMatch(/BTC\/?USDT/i);
 
-    // R7/R8：paper Run 里有一对 intent/fill，标的是我们的 BTC/USDT。
-    const journal = readFileSync(join(outcome.runDir, 'transactions.jsonl'), 'utf8');
-    const records = journal.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>);
-    const intent = records.find((record) => record['type'] === 'intent');
-    const fill = records.find((record) => record['type'] === 'fill');
-    expect(intent).toBeDefined();
-    expect(fill).toBeDefined();
-    expect((intent?.['intent'] as { instrumentId?: string } | undefined)?.instrumentId).toBe('BTC/USDT');
-    expect((fill?.['fill'] as { qty?: number } | undefined)?.qty).toBeCloseTo(0.001, 6);
+    // R7/R8：paper Run 的 transaction.csv 里有一笔 BTC/USDT 成交。
+    const ledger = readFileSync(join(outcome.runDir, 'transaction.csv'), 'utf8').trim().split('\n');
+    const header = ledger[0]!.split(',');
+    const instrumentAt = header.indexOf('标的');
+    const qtyAt = header.indexOf('成交数量');
+    expect(instrumentAt).toBeGreaterThanOrEqual(0);
+    expect(qtyAt).toBeGreaterThanOrEqual(0);
+    const trade = ledger.slice(1).map((line) => line.split(','))
+      .find((row) => row[instrumentAt] === 'BTCUSDT');
+    expect(trade).toBeDefined();
+    expect(Number(trade?.[qtyAt])).toBeCloseTo(0.001, 6);
 
     // 这条 Run 绑的是本会话创建的那条策略：决策权在 agent，不在别的页面。
     expect(outcome.checkpoint.strategyId).toBe(outcome.strategy.id);

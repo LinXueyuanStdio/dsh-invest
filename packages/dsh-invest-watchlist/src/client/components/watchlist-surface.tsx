@@ -185,6 +185,13 @@ export interface WatchlistSurfaceProps {
   readonly scope: InvestScope;
   readonly visible: boolean;
   readonly sessionId?: string;
+  /**
+   * 当前工作区的绝对路径。
+   *
+   * 有它请求就带 `x-dsh-invest-workspace`:桌面的 `ctx.sessions` 不一定能给出
+   * 会话 cwd,只带会话头时 Host 会退回 `process.cwd()`(home),读到的是空的自选。
+   */
+  readonly workspace?: string;
   readonly invest?: InvestWorkbenchServiceLike;
   readonly localeSource: LocaleSource;
   readonly settings: WatchlistSettingsStore;
@@ -622,8 +629,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 路径都只要一次误触。确认弹层出现,取消/移除各一个按钮。
    */
   const [pendingRemove, setPendingRemove] = useState<string | null>(null);
-  /** 裸代码补 venue:与服务面/图表同一份 `activeProvider`。 */
-  const [activeVenue, setActiveVenue] = useState('binance');
   const searchRef = useRef<HTMLInputElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   /** 弹层关掉后焦点回到哪里(打开前的活动元素,没了就回网格)。 */
@@ -703,25 +708,14 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const api = useMemo(() => createWatchlistApi({
     fetcher: browserFetch,
     sessionId: () => props.sessionId,
-  }), [props.sessionId]);
+    workspace: () => props.workspace,
+  }), [props.sessionId, props.workspace]);
   const store = useMemo(() => createWatchlistStore({ api, refreshSec: prefs.refreshSec }), [api]);
   const dynamicApi = useMemo(() => createDynamicApi({
     fetcher: browserFetch,
     sessionId: () => props.sessionId,
   }), [props.sessionId]);
 
-  useEffect(() => {
-    let cancelled = false;
-    void api.settings().then((settings) => {
-      if (cancelled || settings?.activeProvider === undefined) return;
-      const venue = settings.activeProvider
-        .toLowerCase()
-        .replace(/^direct:/, '')
-        .replace(/\.host$/, '');
-      if (venue !== '') setActiveVenue(venue);
-    });
-    return () => { cancelled = true; };
-  }, [api]);
   useEffect(() => () => store.dispose(), [store]);
   /*
    * 可见性 = 窗口可见 **且** 在线。离线时与最小化同一条路径:停表、无动画;

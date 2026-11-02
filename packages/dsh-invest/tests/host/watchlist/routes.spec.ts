@@ -168,6 +168,18 @@ describe('GET /watchlist', () => {
     expect(seen).toEqual({ wantsGlobal: false });
   });
 
+  it('工作区头原样交给作用域解析(会话服务给不出 cwd 时的兜底)', async () => {
+    let seen: { wantsGlobal: boolean; sessionId?: string; workspace?: string } | undefined;
+    const res = response();
+    await handleWatchlistRoute(
+      request({ headers: { 'x-dsh-invest-session': 's-1', 'x-dsh-invest-workspace': '/ws/a' } }),
+      res,
+      '/watchlist',
+      { service: service(), resolveScope: async (hints) => { seen = hints; return { kind: 'global' }; } },
+    );
+    expect(seen).toEqual({ wantsGlobal: false, sessionId: 's-1', workspace: '/ws/a' });
+  });
+
   it('作用域解析失败 → 503', async () => {
     const res = response();
     await handleWatchlistRoute(request(), res, '/watchlist', {

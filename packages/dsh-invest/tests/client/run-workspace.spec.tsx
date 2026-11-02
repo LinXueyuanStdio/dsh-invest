@@ -1,9 +1,11 @@
 import { describe, expect, test, vi } from 'vitest';
 import { RunContext } from '../../src/client/components/run-context.tsx';
-import { RunWorkspace } from '../../src/client/components/run-workspace.tsx';
+import { RunWorkspace, mergeEquityPoints } from '../../src/client/components/run-workspace.tsx';
 import { DICT_ZH, fallbackTranslate, interpolate } from '../../src/client/i18n.ts';
 import { DEFAULT_RISK_LIMITS, type TradingRun } from '../../src/shared/trading/index.ts';
 import type { PendingApproval, TradingApi } from '../../src/client/trading-api.ts';
+import { setSessionId } from '../../src/client/session.ts';
+import { setSidebarResourceFace, setUiWorkspace } from '../../src/client/navigation.ts';
 import { flush, mount } from './helpers/kit.ts';
 
 const t = (key: string, params?: Record<string, string | number>): string => params === undefined ? key : `${key}:${Object.values(params).join(':')}`;
@@ -11,6 +13,11 @@ const t = (key: string, params?: Record<string, string | number>): string => par
 /** 真字典(中文)的翻译:断言用户看到的文案,而不是回显的 key。 */
 const zh = (key: string, params?: Record<string, string | number>): string =>
   interpolate(DICT_ZH[key as keyof typeof DICT_ZH] ?? key, params);
+
+/** 通知走宿主 Toast(portal 到 body),所以在容器 text() 之外读 alert。 */
+function toastText(): string {
+  return [...document.body.querySelectorAll('[role="alert"]')].map((node) => node.textContent ?? '').join('\n');
+}
 
 const run: TradingRun = { id: 'r1', name: 'Run 1', slug: 'r1', strategyId: 'p1', execution: { kind: 'paper', accountId: 'a1' }, sessionId: '', status: 'running', riskRuleId: 'full-access',  createdAt: 1, startedAt: Date.UTC(2026, 9, 19, 8, 2) };
 
@@ -79,6 +86,46 @@ function api(overrides: Record<string, unknown> = {}): TradingApi {
   } as unknown as TradingApi;
 }
 
+describe('mergeEquityPoints', () => {
+  test('keeps backfilled history and lets the latest page overwrite the same instant', () => {
+    const point = (at: number, equity: number) => ({ at, equity, cash: equity, positionsValue: 0 });
+    const merged = mergeEquityPoints(
+      [point(1, 100), point(2, 101), point(3, 102)],
+      [point(3, 999), point(4, 103)],
+    );
+    expect(merged.map((entry) => entry.at)).toEqual([1, 2, 3, 4]);
+    // 同一时刻以最新页为准;旧的历史点不能被整段替换掉。
+    expect(merged.find((entry) => entry.at === 3)?.equity).toBe(999);
+    expect(merged).toHaveLength(4);
+  });
+
+  test('每轮新来的「现在」点替换上一帧,不累积', () => {
+    /*
+     * host 每次请求都现算一个 `at = now()` 的合成点。若按 at 去重累积，
+     * 开着的页面每轮会多留一个点、永不回收 —— 这正是长时间运行后卡顿的来源。
+     */
+    const point = (at: number, equity: number, live?: boolean) => ({
+      at, equity, cash: equity, positionsValue: 0, ...(live === true ? { live: true } : {}),
+    });
+    let series = mergeEquityPoints([], [point(1, 100), point(2, 101)]);
+    for (let round = 0; round < 50; round += 1) {
+      series = mergeEquityPoints(series, [point(3 + round, 200 + round, true)]);
+    }
+    // 历史点只留那两个，合成点始终只有最后一个。
+    expect(series.map((entry) => entry.at)).toEqual([1, 2, 52]);
+    expect(series.at(-1)?.live).toBe(true);
+  });
+
+  test('点数有上限,超出时保留最近的', () => {
+    const point = (at: number) => ({ at, equity: at, cash: at, positionsValue: 0 });
+    const many = Array.from({ length: 3_000 }, (_, index) => point(index + 1));
+    const merged = mergeEquityPoints([], many);
+    expect(merged).toHaveLength(2_000);
+    expect(merged[0]?.at).toBe(1_001);
+    expect(merged.at(-1)?.at).toBe(3_000);
+  });
+});
+
 describe('RunWorkspace', () => {
   test('renders the identity bar, positions, orders and drives run controls', async () => {
     const view = mount(<RunWorkspace t={t} api={api()} runId="r1" />);
@@ -133,18 +180,19 @@ describe('RunWorkspace', () => {
     expect(view.text()).toContain('trading.trigger.fired');
     await clickTab(view, 'run-tab-trades');
     expect(view.text()).toContain('c1');
-    // 控制组 = 一个启动/暂停开关 + 停止 + 对账 + 熔断;运行中不画 Start。
-    for (const id of ['run-pause', 'run-stop', 'run-reconcile', 'run-kill']) expect(view.query(`[data-testid="${id}"]`)).not.toBeNull();
+    // 控制组只有对账与停止;暂停/熔断已经删掉(输入:没用)。运行中不画 Start。
+    for (const id of ['run-stop', 'run-reconcile']) expect(view.query(`[data-testid="${id}"]`)).not.toBeNull();
     expect(view.query('[data-testid="run-start"]')).toBeNull();
-    await flush(() => { (view.query('[data-testid="run-pause"]') as HTMLButtonElement).click(); });
+    expect(view.query('[data-testid="run-pause"]')).toBeNull();
+    expect(view.query('[data-testid="run-kill"]')).toBeNull();
     await flush(() => { (view.query('[data-testid="run-stop"]') as HTMLButtonElement).click(); });
+    expect(toastText()).toContain('trading.run.stop');
     await flush(() => { (view.query('[data-testid="run-reconcile"]') as HTMLButtonElement).click(); });
-    await flush(() => { (view.query('[data-testid="run-kill"]') as HTMLButtonElement).click(); });
-    expect(view.text()).toContain('trading.run.pause');
+    expect(toastText()).toContain('trading.reconcile.done');
     const created = mount(<RunWorkspace t={t} api={api({ async readState() { return { accounts: { revision: 1, items: [] }, strategies: { revision: 1, items: [] }, runs: [{ ...run, status: 'created' }] } as never; } })} runId="r1" />);
     await flush(() => {});
     await flush(() => { (created.query('[data-testid="run-start"]') as HTMLButtonElement).click(); });
-    expect(created.text()).toContain('trading.run.start');
+    expect(toastText()).toContain('trading.run.start');
     created.unmount();
     // 右栏记录页签:默认 decisions,切到日志才画 transactions。
     const decisionsTab = view.query('[data-testid="feed-tab-decisions"]')!;
@@ -430,7 +478,7 @@ describe('RunWorkspace', () => {
     expect(view.text()).toContain('trading.unknownOrder');
     const buttons = view.queryAll('.dsh-invest-trade-unknown-actions button') as HTMLButtonElement[];
     await flush(() => { buttons[0]!.click(); });
-    expect(view.text()).toContain('trading.reconcile.done');
+    expect(toastText()).toContain('trading.reconcile.done');
     await flush(() => { (view.queryAll('.dsh-invest-trade-unknown-actions button')[1] as HTMLButtonElement).click(); });
     expect(view.text()).toContain('trading.unknown.confirm');
     await flush(() => { (view.queryAll('.dsh-invest-trade-unknown-actions button')[1] as HTMLButtonElement).click(); });
@@ -466,8 +514,8 @@ describe('RunWorkspace', () => {
     expect(place).toHaveBeenCalled();
     expect(view.text()).toContain('buy 1');
     // 需要人工审批时不能先说「订单已提交」:这时只提交了审批请求。
-    expect(view.text()).toContain('trading.order.pendingSubmitted');
-    expect(view.text()).not.toContain('trading.order.placed');
+    expect(toastText()).toContain('trading.order.pendingSubmitted');
+    expect(toastText()).not.toContain('trading.order.placed');
     const buttons = view.queryAll('.dsh-invest-trade-pending button') as HTMLButtonElement[];
     await flush(() => { buttons[0]!.click(); });
     expect(decide).toHaveBeenCalledWith('ap1', 'allowed-once');
@@ -478,7 +526,9 @@ describe('RunWorkspace', () => {
     const paused = mount(<RunWorkspace t={t} api={api({ async readState() { return { accounts: { revision: 1, items: [] }, strategies: { revision: 1, items: [] }, runs: [{ ...run, status: 'paused', riskRuleId: 'human-approval', killSwitch: true }] } as never; } })} runId="r1" />);
     await flush(() => {});
     expect(paused.text()).toContain('trading.risk.human');
-    expect(paused.text()).toContain('trading.kill.reset');
+    expect(paused.text()).toContain('trading.run.startTrading');
+    expect(paused.query('[data-testid="run-kill"]')).toBeNull();
+    expect(paused.query('[data-testid="run-pause"]')).toBeNull();
     await flush(() => { (paused.query('[data-testid="run-start"]') as HTMLButtonElement).click(); });
     paused.unmount();
 
@@ -575,7 +625,7 @@ describe('RunWorkspace', () => {
     expect(view.text()).toContain('trading.openOrders.empty');
     await acknowledgeManualRisk();
     await flush(() => { drawerField<HTMLButtonElement>('[data-testid="order-place"]').click(); });
-    expect(view.text()).toContain('trading.order.placed');
+    expect(toastText()).toContain('trading.order.placed');
     view.unmount();
   });
 
@@ -593,7 +643,7 @@ describe('RunWorkspace', () => {
     expect(cancel.textContent).toContain('trading.openOrders.cancel');
     await flush(() => { cancel.click(); });
     expect(cancelled).toEqual(['o1']);
-    expect(view.text()).toContain('trading.openOrders.cancelled');
+    expect(toastText()).toContain('trading.openOrders.cancelled');
     view.unmount();
   });
 
@@ -606,8 +656,8 @@ describe('RunWorkspace', () => {
     await flush(() => {});
     await acknowledgeManualRisk();
     await flush(() => { drawerField<HTMLButtonElement>('[data-testid="order-place"]').click(); });
-    expect(view.text()).toContain('trading.order.resting');
-    expect(view.text()).not.toContain('trading.order.placed');
+    expect(toastText()).toContain('trading.order.resting');
+    expect(toastText()).not.toContain('trading.order.placed');
     view.unmount();
   });
 
@@ -648,7 +698,6 @@ describe('RunWorkspace', () => {
     expect(positions).toHaveBeenCalledTimes(2);
     expect(summary).toHaveBeenCalledTimes(2);
     expect(view.text()).toContain('ETH/USDT');
-    expect(view.queryAll('.dsh-invest-run-kpis > div')[2]!.textContent).toContain('$900.00');
     expect(drawerField('[data-testid="order-available"]').textContent).toContain('$900.00');
     // 只有 facts 变化才重读:多等几帧,次数不能自己往上涨(N+1 循环)。
     await flush(() => {});
@@ -685,7 +734,7 @@ describe('RunWorkspace', () => {
     expect(place).toHaveBeenCalledWith(expect.objectContaining({
       runId: 'r1', instrumentId: 'ETH/USDT', side: 'buy', qty: 2, type: 'market', referencePrice: 9, reduceOnly: true,
     }));
-    expect(view.text()).toContain('trading.positions.closeAllDone');
+    expect(toastText()).toContain('trading.positions.closeAllDone');
     // 两笔都是人点的:决策流里各有一条「你」的帖子。
     expect(view.queryAll('.dsh-invest-decision-post[data-author="you"]')).toHaveLength(2);
     view.unmount();
@@ -738,8 +787,8 @@ describe('RunWorkspace', () => {
     await flush(() => { (queued.query('[data-testid="positions-close-all"]') as HTMLButtonElement).click(); });
     await flush(() => { (queued.query('[data-testid="positions-close-all"]') as HTMLButtonElement).click(); });
     // 审批模式:先排队,不能说「已平仓」,也不能插一条「你已提交」的成交帖。
-    expect(queued.text()).toContain('trading.positions.closeAllPending');
-    expect(queued.text()).not.toContain('trading.positions.closeAllDone');
+    expect(toastText()).toContain('trading.positions.closeAllPending');
+    expect(toastText()).not.toContain('trading.positions.closeAllDone');
     expect(queued.queryAll('.dsh-invest-decision-post[data-author="you"]')).toHaveLength(0);
     expect(queued.text()).toContain('close BTC/USDT');
     queued.unmount();
@@ -818,7 +867,7 @@ describe('RunWorkspace', () => {
     missing.unmount();
   });
 
-  test('renders the run identity bar and the seven KPIs', async () => {
+  test('renders the run identity card and four aggregated KPIs', async () => {
     const view = mount(<RunWorkspace t={t} api={api({
       async accountSummary() { return { startingEquity: 1000, cash: 1000, positionsValue: 110, equity: 1110, pnl: 110, dayPnl: 86.12 }; },
       async readRunReport() { return { metrics: { returnPct: 2.48, exposurePct: 14.2, fees: 1.84, trades: 1 } }; },
@@ -826,29 +875,50 @@ describe('RunWorkspace', () => {
     await flush(() => {});
     const context = view.query('.dsh-invest-run-context')!;
     expect(context.getAttribute('data-status')).toBe('running');
-    expect(context.textContent).toContain('strategies/main/runs/r1');
+    // 路径不在这张卡里:它和文件清单一起画在 Files 卡上,只出现一次。
+    expect(context.textContent).not.toContain('strategies/main/runs/r1');
     expect(context.querySelector('.dsh-invest-status')?.getAttribute('data-tone')).toBe('ok');
-    expect(context.textContent).toContain('trading.risk.fullAccess');
     expect(context.textContent).toContain('trading.mode.paper');
     expect(context.textContent).toContain('trading.run.startedAt:2026-10-19 08:02');
-    expect(context.textContent).toContain('trading.run.meta.account:Paper');
-    // 实盘 Run 的引擎就是账户执行器:画人话名字,不画注册表 id。
-    expect(context.textContent).toContain('trading.run.meta.engine:trading.provider.name.paper');
+    // 账户/引擎/风控是带图标的事实,不再拼「账户 {x}」这种前缀。
+    expect(context.textContent).toContain('Paper');
+    expect(context.textContent).toContain('trading.provider.name.paper');
+    expect(context.textContent).toContain('trading.risk.fullAccess');
+    expect(context.querySelectorAll('.dsh-invest-run-fact')).toHaveLength(4);
+    // 四张 KPI:每张都是「图标标签 / 数值 / 同源附加信息」三行。
     const cells = view.queryAll('.dsh-invest-run-kpis > div');
-    expect(cells).toHaveLength(7);
-    expect(cells[0]!.textContent).toContain('trading.metric.startingEquity');
-    expect(cells[0]!.textContent).toContain('$1,000.00');
-    expect(cells[1]!.textContent).toContain('trading.metric.equity');
-    expect(cells[1]!.textContent).toContain('$1,110.00');
-    expect(cells[2]!.textContent).toContain('trading.account.cash');
-    expect(cells[2]!.textContent).toContain('$1,000.00');
-    expect(cells[3]!.textContent).toContain('+$110.00');
-    expect(cells[3]!.textContent).toContain('+2.48%');
-    expect(cells[3]!.querySelector('[data-tone]')?.getAttribute('data-tone')).toBe('up');
-    expect(cells[4]!.textContent).toContain('+$86.12');
-    expect(cells[4]!.querySelector('[data-tone]')?.getAttribute('data-tone')).toBe('up');
-    expect(cells[5]!.textContent).toContain('14.2%');
-    expect(cells[6]!.textContent).toContain('$1.84');
+    expect(cells).toHaveLength(4);
+    expect(cells[0]!.textContent).toContain('trading.metric.equity');
+    expect(cells[0]!.textContent).toContain('$1,110.00');
+    expect(cells[0]!.textContent).toContain('trading.kpi.sub.startingEquity:$1,000.00');
+    // 权益高于启动资金 → 整张卡的文字按「赚」着色;敞口是中性量,不染红绿。
+    expect(cells[0]!.getAttribute('data-tone')).toBe('up');
+    expect(cells[3]!.getAttribute('data-tone')).toBe('flat');
+    expect(cells[1]!.textContent).toContain('+$110.00');
+    expect(cells[1]!.textContent).toContain('trading.kpi.sub.returnPct:+2.48%');
+    expect(cells[1]!.querySelector('.dsh-invest-run-kpi-value')?.getAttribute('data-tone')).toBe('up');
+    expect(cells[1]!.querySelector('.dsh-invest-run-kpi-sub')?.getAttribute('data-tone')).toBe('up');
+    expect(cells[2]!.textContent).toContain('+$86.12');
+    expect(cells[2]!.textContent).toContain('trading.kpi.sub.fees:$1.84');
+    expect(cells[2]!.querySelector('.dsh-invest-run-kpi-value')?.getAttribute('data-tone')).toBe('up');
+    expect(cells[3]!.textContent).toContain('14.2%');
+    expect(cells[3]!.textContent).toContain('trading.kpi.sub.positionsValue:$110.00');
+    // 三行是真的三层结构,不是把三段文本挤在一行。
+    expect(cells[0]!.querySelector('.dsh-invest-run-kpi-head')).not.toBeNull();
+    expect(cells[0]!.querySelector('.dsh-invest-run-kpi-value')).not.toBeNull();
+    expect(cells[0]!.querySelector('.dsh-invest-run-kpi-sub')).not.toBeNull();
+    view.unmount();
+  });
+
+  test('colors an equity below starting capital red', async () => {
+    const view = mount(<RunWorkspace t={t} api={api({
+      async accountSummary() { return { startingEquity: 1000, cash: 900, positionsValue: 0, equity: 900, pnl: -100, dayPnl: -100 }; },
+      async readRunReport() { return { metrics: { returnPct: -10, exposurePct: 0 } }; },
+    })} runId="r1" />);
+    await flush(() => {});
+    const card = view.queryAll('.dsh-invest-run-kpis > div')[0]!;
+    expect(card.getAttribute('data-tone')).toBe('down');
+    expect(card.querySelector('.dsh-invest-run-kpi-value')?.getAttribute('data-tone')).toBe('down');
     view.unmount();
   });
 
@@ -867,15 +937,38 @@ describe('RunWorkspace', () => {
     ] as const) {
       const view = mount(<RunWorkspace t={t} api={api({ async readState() { return stateWith(executorId); } })} runId="r1" />);
       await flush(() => {});
-      expect(view.query('.dsh-invest-run-meta')?.textContent).toContain(`trading.run.meta.engine:${expected}`);
+      expect(view.query('[data-kind="engine"]')?.textContent).toBe(expected);
       view.unmount();
     }
 
     // 账户读不到时引擎仍是「不知道」,不猜一个。
     const missing = mount(<RunWorkspace t={t} api={api({ async readState() { return stateWith(undefined); } })} runId="r1" />);
     await flush(() => {});
-    expect(missing.query('.dsh-invest-run-meta')?.textContent).toContain('trading.run.meta.engine:—');
+    expect(missing.query('[data-kind="engine"]')?.textContent).toBe('—');
     missing.unmount();
+  });
+
+  test('folds a canceled order into its single decision post with canceled status', async () => {
+    const view = mount(<RunWorkspace t={t} api={api({
+      async readRunJournal(_id: string, kind: string) {
+        if (kind !== 'transactions') return { records: [], lastSeq: 0, badTail: false };
+        return {
+          records: [
+            { type: 'intent', at: 2, intent: { clientOrderId: 'c1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 100, status: 'canceled' } },
+            { type: 'order-closed', at: 3, clientOrderId: 'c1', resolution: 'canceled', intent: { clientOrderId: 'c1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 100, status: 'canceled' } },
+          ],
+          lastSeq: 2,
+          badTail: false,
+        };
+      },
+    })} runId="r1" />);
+    await flush(() => {});
+    await clickTab(view, 'feed-tab-decisions');
+    const posts = view.queryAll('.dsh-invest-decision-post');
+    // intent 一条决策;order-closed 是日志事实,不再变成第二张决策卡。
+    expect(posts).toHaveLength(1);
+    expect(posts[0]!.textContent).toContain('trading.feed.status.canceled');
+    view.unmount();
   });
 
   test('tags a manual order in the log as manual and adds a you post', async () => {
@@ -912,9 +1005,12 @@ describe('RunWorkspace', () => {
     await clickTab(view, 'feed-tab-log');
     const rows = view.queryAll('.dsh-invest-trade-log-row');
     expect(rows.some((row) => row.getAttribute('data-kind') === 'manual')).toBe(true);
-    // 决策流顶部同时有「你」的帖子。
+    // 决策流顶部同时有「你」的帖子;成交摘要补进这条帖,而不是再画一条 agent 帖。
     await clickTab(view, 'feed-tab-decisions');
-    expect(view.queryAll('.dsh-invest-decision-post[data-author="you"]')).toHaveLength(1);
+    const you = view.queryAll('.dsh-invest-decision-post[data-author="you"]');
+    expect(you).toHaveLength(1);
+    expect(you[0]!.textContent).toContain('trading.feed.status.filled');
+    expect(you[0]!.textContent).toContain('trading.feed.fillPct100%');
     view.unmount();
   });
 
@@ -950,7 +1046,7 @@ describe('RunWorkspace', () => {
       },
     })} runId="r1" manualOrderOpen />);
     await flush(() => {});
-    // 身份条上的执行方式 tag 走统一的 `trading.mode.*` 家族:backtest 也在其中,
+    // 身份卡上的执行方式 tag 走统一的 `trading.mode.*` 家族:backtest 也在其中,
     // 所以「这条 Run 不是实盘」一眼可辨,且不需要一套回测专用 tag key。
     expect(view.query('.dsh-invest-run-context')?.textContent).toContain('trading.mode.backtest');
     // 引擎显示人话 label,不显示注册表 id(输入 74)。
@@ -960,10 +1056,15 @@ describe('RunWorkspace', () => {
     expect(cells).toHaveLength(4);
     expect(cells[0]!.textContent).toContain('trading.backtest.finalEquity');
     expect(cells[0]!.textContent).toContain('$10,967.05');
+    expect(cells[0]!.textContent).toContain('trading.kpi.sub.startingEquity:$10,000.00');
     expect(cells[1]!.textContent).toContain('+$967.05');
-    expect(cells[1]!.textContent).toContain('+9.67%');
+    expect(cells[1]!.textContent).toContain('trading.kpi.sub.returnPct:+9.67%');
     expect(cells[2]!.textContent).toContain('1.23%');
+    expect(cells[2]!.textContent).toContain('trading.kpi.sub.fromPeak');
+    expect(cells[2]!.getAttribute('data-tone')).toBe('down');
+    expect(cells[2]!.querySelector('.dsh-invest-run-kpi-sub')?.getAttribute('data-tone')).toBe('down');
     expect(cells[3]!.textContent).toContain('2');
+    expect(cells[3]!.textContent).toContain('trading.kpi.sub.fees');
     // 页签计数与 KPI 的成交数一致:History=订单 2、Trades=成交 2。
     expect(view.query('[data-testid="run-tab-history"] .dsh-invest-run-tab-count')?.textContent).toBe('2');
     expect(view.query('[data-testid="run-tab-trades"] .dsh-invest-run-tab-count')?.textContent).toBe('2');
@@ -976,8 +1077,8 @@ describe('RunWorkspace', () => {
     await clickTab(view, 'run-tab-history');
     expect(view.queryAll('[data-testid="run-panel-history"] li')).toHaveLength(2);
     expect(view.text()).toContain('trading.run.backtest.finished');
-    // 回测已经结束:控制组整组不画(不是画五个灰按钮让人猜)。
-    for (const id of ['run-start', 'run-pause', 'run-stop', 'run-reconcile', 'run-kill']) {
+    // 回测已经结束:控制组整组不画(不是画一排灰按钮让人猜)。
+    for (const id of ['run-start', 'run-stop', 'run-reconcile']) {
       expect(view.query(`[data-testid="${id}"]`), id).toBeNull();
     }
     // 持仓是账户事实,不属于回测:整张卡不出现。
@@ -1033,10 +1134,10 @@ describe('RunWorkspace', () => {
   });
 
   test('reads the run equity series and explains when there are not two points yet', async () => {
-    const readRunEquity = vi.fn(async () => ({ runId: 'r1', points: [{ at: 1, equity: 1000, cash: 1000, positionsValue: 0 }] }));
+    const readRunEquity = vi.fn(async () => ({ runId: 'r1', points: [{ at: 1, equity: 1000, cash: 1000, positionsValue: 0 }], hasMore: false }));
     const view = mount(<RunWorkspace t={t} api={api({ readRunEquity })} runId="r1" />);
     await flush(() => {});
-    expect(readRunEquity).toHaveBeenCalledWith('r1');
+    expect(readRunEquity).toHaveBeenCalledWith('r1', { limit: 500 });
     expect(view.query('[data-testid="run-equity"]')).not.toBeNull();
     expect(view.text()).toContain('trading.run.equity.empty');
     view.unmount();
@@ -1074,20 +1175,33 @@ describe('RunWorkspace', () => {
     view.unmount();
   });
 
-  test('always marks the kill switch dangerous and still toggles it', async () => {
-    const setKill = vi.fn(async () => undefined);
-    const view = mount(<RunWorkspace t={t} api={api({ setKillSwitch: setKill })} runId="r1" />);
+  test('swaps a red stop for a green start trading action', async () => {
+    const view = mount(<RunWorkspace t={t} api={api()} runId="r1" />);
     await flush(() => {});
-    const kill = view.query('[data-testid="run-kill"]') as HTMLButtonElement;
-    expect(kill.className).toContain('is-danger');
-    await flush(() => { kill.click(); });
-    expect(setKill).toHaveBeenCalledWith('r1', true);
+    const stop = view.query('[data-testid="run-stop"]') as HTMLButtonElement;
+    expect(stop.className).toContain('dsh-invest-run-stop');
+    // 停止带图标;对账不带(普通按钮)。
+    expect(stop.querySelector('svg')).not.toBeNull();
+    expect(view.query('[data-testid="run-reconcile"]')?.querySelector('svg')).toBeNull();
+    expect(view.query('[data-testid="run-pause"]')).toBeNull();
+    expect(view.query('[data-testid="run-kill"]')).toBeNull();
     view.unmount();
-    const latched = mount(<RunWorkspace t={t} api={api({ async readState() { return { accounts: { revision: 1, items: [] }, strategies: { revision: 1, items: [] }, runs: [{ ...run, killSwitch: true }] } as never; } })} runId="r1" />);
+
+    const paused = mount(<RunWorkspace t={t} api={api({ async readState() { return { accounts: { revision: 1, items: [] }, strategies: { revision: 1, items: [] }, runs: [{ ...run, status: 'paused' }] } as never; } })} runId="r1" />);
     await flush(() => {});
-    expect((latched.query('[data-testid="run-kill"]') as HTMLButtonElement).className).toContain('is-danger');
-    expect(latched.text()).toContain('trading.kill.reset');
-    latched.unmount();
+    const start = paused.query('[data-testid="run-start"]') as HTMLButtonElement;
+    expect(start.className).toContain('dsh-invest-run-start');
+    expect(start.querySelector('svg')).not.toBeNull();
+    expect(paused.text()).toContain('trading.run.startTrading');
+    paused.unmount();
+
+    // 已停止是终态:绿色按钮仍在,但禁用并说明原因,不让用户点了才收到拒绝。
+    const stopped = mount(<RunWorkspace t={t} api={api({ async readState() { return { accounts: { revision: 1, items: [] }, strategies: { revision: 1, items: [] }, runs: [{ ...run, status: 'stopped' }] } as never; } })} runId="r1" />);
+    await flush(() => {});
+    const stoppedStart = stopped.query('[data-testid="run-start"]') as HTMLButtonElement;
+    expect(stoppedStart.disabled).toBe(true);
+    expect(stoppedStart.getAttribute('title')).toBe('trading.run.stoppedNoRestart');
+    stopped.unmount();
   });
 
   test('shows a dash for unknown metrics and omits an unknown strategy path', async () => {
@@ -1101,25 +1215,113 @@ describe('RunWorkspace', () => {
     expect(view.text()).toContain('trading.run.startedAt:—');
     const cells = view.queryAll('.dsh-invest-run-kpis > div');
     // 没有手续费这条数据时是 —,不能画成 $0.00。
-    expect(cells[6]!.textContent).toContain('—');
-    expect(cells[6]!.textContent).not.toContain('$0.00');
+    expect(cells[2]!.textContent).toContain('trading.kpi.sub.fees:—');
+    expect(cells[2]!.textContent).not.toContain('trading.kpi.sub.fees:$0.00');
     // Exposure 也没有数据:不能画成 0%。
-    expect(cells[5]!.textContent).toContain('—');
-    expect(cells[3]!.querySelector('[data-tone]')?.getAttribute('data-tone')).toBe('flat');
+    expect(cells[3]!.textContent).toContain('—');
+    expect(cells[1]!.querySelector('.dsh-invest-run-kpi-value')?.getAttribute('data-tone')).toBe('flat');
     view.unmount();
   });
 
   test('RunContext dashes missing props instead of inventing them', () => {
     const dashed = mount(<RunContext t={t} run={{ ...run, name: 'lowercase run' }} startedAt={Number.NaN} />);
     expect(dashed.query('.dsh-invest-run-mark')?.textContent).toBe('L');
+    // 路径不属于这张卡:有没有都画不出来。
     expect(dashed.query('.dsh-invest-run-path')).toBeNull();
     expect(dashed.text()).toContain('trading.run.startedAt:—');
-    expect(dashed.text()).toContain('trading.run.meta.account:—');
+    expect(dashed.text()).not.toContain('trading.run.meta.account');
+    // 账户/引擎缺失画 —;风控来自 run.riskRuleId,不缺失。
+    expect(dashed.query('[data-kind="account"]')?.textContent).toBe('—');
+    expect(dashed.query('[data-kind="engine"]')?.textContent).toBe('—');
     dashed.unmount();
-    const zero = mount(<RunContext t={t} run={run} path="strategies/main/runs/r1" startedAt={0} />);
+    const zero = mount(<RunContext t={t} run={run} startedAt={0} />);
     expect(zero.text()).toContain('trading.run.startedAt:—');
-    expect(zero.text()).toContain('strategies/main/runs/r1');
     zero.unmount();
+  });
+
+  test('shows the three agent connection states and copies a prompt when disconnected', async () => {
+    const clipboard = { writeText: vi.fn(async (_value: string) => undefined) };
+    Object.defineProperty(navigator, 'clipboard', { value: clipboard, configurable: true });
+    const openSession = vi.fn();
+    setUiWorkspace({ openSession });
+    try {
+      // 1) 就是当前会话:显示「已连接」,点击没有动作。
+      setSessionId('s1');
+      const current = mount(<RunWorkspace t={t} api={api({ async readState() { return { accounts: { revision: 1, items: [] }, strategies: { revision: 1, items: [] }, runs: [{ ...run, sessionId: 's1' }] } as never; } })} runId="r1" />);
+      await flush(() => {});
+      const currentChip = current.query('[data-kind="agent"]') as HTMLButtonElement;
+      expect(currentChip.textContent).toContain('trading.agent.connectedCurrent');
+      expect(currentChip.getAttribute('data-state')).toBe('current');
+      await flush(() => { currentChip.click(); });
+      expect(openSession).not.toHaveBeenCalled();
+      expect(clipboard.writeText).not.toHaveBeenCalled();
+      current.unmount();
+
+      // 2) 挂在别的会话:显示「其他会话」,点击经过宿主跳过去。
+      setSessionId('s1');
+      const other = mount(<RunWorkspace t={t} api={api({ async readState() { return { accounts: { revision: 1, items: [] }, strategies: { revision: 1, items: [] }, runs: [{ ...run, sessionId: 's2' }] } as never; } })} runId="r1" />);
+      await flush(() => {});
+      const otherChip = other.query('[data-kind="agent"]') as HTMLButtonElement;
+      expect(otherChip.textContent).toContain('trading.agent.connectedOther');
+      expect(otherChip.getAttribute('data-state')).toBe('other');
+      await flush(() => { otherChip.click(); });
+      expect(openSession).toHaveBeenCalledWith('s2');
+      other.unmount();
+
+      // 3) 没挂:显示「未连接」,悬停提示要说明点击会复制提示词。
+      setSessionId('s1');
+      const none = mount(<RunWorkspace t={t} api={api()} runId="r1" />);
+      await flush(() => {});
+      const noneChip = none.query('[data-kind="agent"]') as HTMLButtonElement;
+      expect(noneChip.textContent).toContain('trading.agent.disconnected');
+      expect(noneChip.getAttribute('data-state')).toBe('none');
+      expect(noneChip.getAttribute('title')).toContain('trading.agent.disconnectedHint');
+      await flush(() => { noneChip.click(); });
+      expect(clipboard.writeText).toHaveBeenCalledTimes(1);
+      expect(String(clipboard.writeText.mock.calls[0]![0])).toContain('Run 1');
+      expect(toastText()).toContain('trading.agent.promptCopied');
+      none.unmount();
+    } finally {
+      setUiWorkspace(undefined);
+      setSessionId(undefined);
+      Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    }
+  });
+
+  test('opens run files and the run folder through the sidebar host', async () => {
+    const clipboard = { writeText: vi.fn(async (_value: string) => undefined) };
+    Object.defineProperty(navigator, 'clipboard', { value: clipboard, configurable: true });
+    const openResource = vi.fn();
+    setSidebarResourceFace({ openResource });
+    // 文件地址按「当前会话 + .dsh-invest 数据根下的相对路径」拼:换会话不会指到盘上的绝对路径。
+    setSessionId('s1');
+    try {
+      const view = mount(<RunWorkspace t={t} api={api({
+        async readRunFiles() { return [{ name: 'run.log', size: 12, updatedAt: 1 }]; },
+      })} runId="r1" />);
+      await flush(() => {});
+      const file = view.query('[data-testid="run-file-run.log"]') as HTMLButtonElement;
+      expect(file).not.toBeNull();
+      await flush(() => { file.click(); });
+      expect(openResource).toHaveBeenCalledWith('dsh-resource://file/session/s1/.dsh-invest/strategies/main/runs/r1/run.log', undefined);
+
+      await flush(() => { (view.query('[data-testid="run-files-open"]') as HTMLButtonElement).click(); });
+      expect(openResource).toHaveBeenLastCalledWith(
+        'dsh-resource://file/session/s1/.dsh-invest/strategies/main/runs/r1',
+        { kind: 'files', params: { path: '.dsh-invest/strategies/main/runs/r1' } },
+      );
+
+      await flush(() => { (view.query('[data-testid="run-files-copy"]') as HTMLButtonElement).click(); });
+      // copy 是异步写剪贴板;等一拍再断言提示。
+      await flush(() => {});
+      expect(clipboard.writeText).toHaveBeenCalledWith('strategies/main/runs/r1');
+      expect(toastText()).toContain('trading.files.pathCopied');
+      view.unmount();
+    } finally {
+      setSessionId(undefined);
+      setSidebarResourceFace(undefined);
+      Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    }
   });
 
   test('the empty position row spans all seven columns', async () => {
@@ -1229,6 +1431,54 @@ describe('RunWorkspace', () => {
     expect(logs.textContent).toContain('08:16:00');
     expect(logs.textContent).toContain(DICT_ZH['trading.feed.type.fill']);
     expect(logs.textContent).toContain(`BTC/USDT ${DICT_ZH['trading.buy']} 0.01`);
+    view.unmount();
+  });
+
+  test('aggregates fills into the order decision, with reason, exit plan and fill percentage', async () => {
+    const view = mount(<RunWorkspace t={t} api={api({
+      async readRunJournal(_id: string, kind: string) {
+        if (kind === 'transactions') {
+          return {
+            records: [
+              {
+                type: 'intent',
+                at: Date.UTC(2026, 9, 19, 9, 0, 0),
+                intent: {
+                  clientOrderId: 'c1', instrumentId: 'BTC/USDT', side: 'buy', qty: 10, limitPrice: 100,
+                  basis: '4h 突破前高，趋势延续', exitPlan: '跌破 95 离场',
+                },
+              },
+              {
+                type: 'fill',
+                fill: { clientOrderId: 'c1', instrumentId: 'BTC/USDT', side: 'buy', qty: 4, price: 100, feeNotional: 0.4, at: Date.UTC(2026, 9, 19, 9, 0, 1) },
+              },
+            ],
+            lastSeq: 2,
+            badTail: false,
+          };
+        }
+        return { records: [], lastSeq: 0, badTail: false };
+      },
+      async accountPositions() { return [{ instrumentId: 'BTC/USDT', qty: 4, avgPrice: 100, markPrice: 110, notional: 440 }]; },
+    })} runId="r1" />);
+    await flush(() => {});
+    const feed = view.query('[data-testid="decision-feed"]')!;
+    // 开仓理由与退出计划都是 agent 写下的自然语言,不是机器 token。
+    expect(feed.textContent).toContain('4h 突破前高，趋势延续');
+    expect(feed.textContent).toContain('trading.feed.exitPlan');
+    expect(feed.textContent).toContain('跌破 95 离场');
+    expect(feed.textContent).toContain('trading.feed.role.open');
+    // 成交 4 / 委托 10:状态与进度条都不能说成「已成交」。
+    expect(feed.textContent).toContain('trading.feed.status.partial:40');
+    expect(feed.textContent).toContain('trading.feed.fillPct40%');
+    expect(feed.textContent).toContain('trading.feed.avgFill$100.00');
+    expect(feed.textContent).toContain('trading.metric.fees$0.40');
+    // 标记价 110:浮动盈亏 (110-100)*4 = 40。
+    expect(feed.textContent).toContain('trading.feed.pnl.unrealized+$40.00');
+    const progress = feed.querySelector('[role="progressbar"]')!;
+    expect(progress.getAttribute('aria-valuenow')).toBe('40');
+    // 成交信号不另开一帖;决策只有这一条。
+    expect(view.query('[data-testid="feed-tab-decisions"] .dsh-invest-run-tab-count')?.textContent).toBe('1');
     view.unmount();
   });
 
@@ -1352,9 +1602,11 @@ describe('RunWorkspace', () => {
     const view = mount(<RunWorkspace t={t} api={api({ async readRunJournal(_id: string, kind: string) { return { records: kind === 'events' ? events : [{ type: 'intent' }, { type: 'intent', intent: { side: 'buy', qty: 2 } }], lastSeq: 7, badTail: false }; } })} runId="r1" />);
     await flush(() => {});
     const feed = view.query('[data-testid="decision-feed"]')!;
-    for (const label of ['trading.trigger.kind.priceCross', 'trading.trigger.kind.pctChange', 'trading.signal.kind.barClose', 'trading.signal.kind.accountRisk', 'trading.signal.kind.orderFill', 'trading.signal.kind.orderRejected']) {
+    for (const label of ['trading.trigger.kind.priceCross', 'trading.trigger.kind.pctChange', 'trading.signal.kind.barClose', 'trading.signal.kind.accountRisk', 'trading.signal.kind.orderRejected']) {
       expect(feed.textContent).toContain(label);
     }
+    // order.fill 是成交通知,不是第二条决策:它已经聚合进对应的 intent 卡。
+    expect(feed.textContent).not.toContain('trading.signal.kind.orderFill');
     expect(feed.textContent).toContain('mystery.kind');
     // severity 的已知值走字典,未知值原样保留。
     expect(feed.textContent).toContain('trading.signal.severity.info');
@@ -1432,5 +1684,34 @@ describe('RunWorkspace', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('refreshNonce:外部要求重读时,状态徽标必须跟着变', () => {
+  test('run 从 interrupted 变 running,只靠 refreshNonce 就能显示出来', async () => {
+    /*
+     * 详情页显示的 `run.status` 来自本组件自己的 `state`。若它的读只发生在挂载时，
+     * agent `run.start` 之后徽标会一直停在 interrupted —— 而那条 5 秒轮询正好被
+     * `run.status === 'running'` 挡着，在 interrupted 时不会跑。
+     */
+    let status = 'interrupted';
+    const client = api({
+      async readState() {
+        return {
+          accounts: { revision: 1, items: [] },
+          strategies: { revision: 1, items: [{ id: 'main', slug: 'main', name: 'Main', createdAt: 1, updatedAt: 10 }] },
+          runs: [{ ...run, status }],
+        } as never;
+      },
+    });
+    const view = mount(<RunWorkspace t={t} api={client} runId="r1" refreshNonce={0} />);
+    await flush(() => {});
+    expect(view.text()).toContain('interrupted');
+
+    status = 'running';
+    view.rerender(<RunWorkspace t={t} api={client} runId="r1" refreshNonce={1} />);
+    await flush(() => {});
+    expect(view.text()).toContain('running');
+    view.unmount();
   });
 });

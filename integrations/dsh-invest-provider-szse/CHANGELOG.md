@@ -1,0 +1,11 @@
+# Changelog
+
+## 0.1.0
+
+- 首个版本：向核心 `investSources` 注册 venue `szse`（深交所 ETF）。
+- 目录：深交所「ETF列表」（`CATALOGID=1945`），77 页 / 约 770 只串行读完，
+  按 `type: etf` 上报；单元格 HTML 取代码与简称，坏行只丢那一行。
+- K 线：深交所 `getHistoryData`（`cycleType=32` 日线），时间戳为该交易日
+  `00:00 UTC`；周/月由日线按 ISO 周 / 自然月聚合。
+- 形状不对的 ticker（沪市股票/ETF、深市 LOF）在请求前折成 `not-covered`，不打上游。
+- 没有分钟线、没有 WebSocket 推送：`timeframes` 只声明 `D/W/M`。

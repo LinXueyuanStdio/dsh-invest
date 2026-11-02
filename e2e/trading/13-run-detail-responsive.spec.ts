@@ -59,6 +59,16 @@ test.describe('US-13 Run 详情版式与响应式', () => {
     const equity = runPage.getByTestId('run-equity');
     await expect(equity).toBeVisible();
     await expect(equity.getByTestId('run-equity-canvas')).toBeVisible({ timeout: 15_000 });
+    // 初始资金/回本线以横线 + 图例出现;自适应按钮把视口拉回全部采样点。
+    await expect(equity.getByTestId('run-equity-guides')).toContainText(/初始资金|Initial capital/);
+    await equity.getByTestId('run-equity-fit').click();
+
+    // 决策卡聚合成交:手动下单已成交时,决策里应看到「已成交 / Filled」而不是
+    // 一条孤立的 fill 日志。fill 百分比与均价同属这张卡。
+    const decisions = page.getByTestId('decision-feed');
+    await expect(decisions).toContainText(/已成交|Filled/);
+    await expect(decisions).toContainText(/%/);
+    await page.screenshot({ path: testInfo.outputPath('us13-run-decisions.png') });
 
     /*
      * Run 面包屑下拉:锚点是触发按钮本身,弹层在按钮下方、左缘对齐且不超出视口。
@@ -197,5 +207,13 @@ test.describe('US-13 Run 详情版式与响应式', () => {
     // 退出全屏,别把布局留给同一工作区的下一个故事。
     await page.getByRole('button', { name: /Fullscreen|全屏/i }).first().click();
     await page.waitForTimeout(400);
+
+    /*
+     * 文件名是动作:点击经 sidebar 宿主打开文档预览。断言 **预览 DOM**
+     * (data-document-markdown),而不是「右边栏里多了一行字」—— 后者在文件
+     * 列表里本来就有,证明不了任何事。
+     */
+    await runPage.getByTestId('run-file-README.md').click();
+    await expect(page.locator('[data-document-markdown]')).toBeVisible({ timeout: 15_000 });
   });
 });

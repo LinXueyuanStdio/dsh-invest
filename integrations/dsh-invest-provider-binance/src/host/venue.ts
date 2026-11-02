@@ -1,0 +1,158 @@
+/**
+ * Binance 公开 K 线 venue(现货 / 测试网 / USDⓈ-M 永续)。
+ *
+ * 这一份原本在核心的 `host/feed/venues.ts` 里。移到本包之后,核心只认识
+ * `Venue` 契约与 `investSources` 注册表,不再知道 `klines`、`exchangeInfo` 或
+ * `PERPETUAL` 这些字段名 —— 这就是「微内核」的具体含义。
+ *
+ * @module dsh-invest-provider-binance/host/venue
+ */
+
+import type { Venue } from 'dsh-invest';
+import {
+  exchangeEntriesOf,
+  normalizeBars,
+  numberOf,
+  pairOf,
+  positiveOf,
+  rowsOf,
+  softRecord,
+  symbolText,
+  type VenueSymbol,
+} from './parse.ts';
+
+/** Binance interval 映射(Vela 分钟 → Binance 写法)。 */
+export const BINANCE_INTERVALS: Record<string, string> = {
+  '1': '1m',
+  '5': '5m',
+  '15': '15m',
+  '30': '30m',
+  '60': '1h',
+  '240': '4h',
+  D: '1d',
+  W: '1w',
+  M: '1M',
+};
+
+/** Binance 的 `PRICE_FILTER.tickSize`。 */
+function binanceTickOf(entry: Record<string, unknown>): number | undefined {
+  const filters = entry['filters'];
+  if (!Array.isArray(filters)) return undefined;
+  for (const filter of filters) {
+    const row = softRecord(filter);
+    if (row?.['filterType'] === 'PRICE_FILTER') return positiveOf(row['tickSize']);
+  }
+  return undefined;
+}
+
+/**
+ * Binance `exchangeInfo` → 标的列表。
+ *
+ * 只留 `TRADING` 的;永续再限定 `PERPETUAL` 或 `TRADIFI_PERPETUAL`(2026 年上的
+ * 股票/ETF/商品永续与加密永续共用同一个 `fapi` K 线端点)。
+ */
+function binanceSymbols(payload: unknown, perpetual: boolean): VenueSymbol[] {
+  return exchangeEntriesOf(payload)
+    .filter((entry) => entry['status'] === 'TRADING'
+      && (!perpetual || entry['contractType'] === 'PERPETUAL' || entry['contractType'] === 'TRADIFI_PERPETUAL'))
+    .map((entry) => {
+      const ticker = symbolText(entry['symbol'], 'symbol');
+      const pair = pairOf(entry['baseAsset'], entry['quoteAsset'], ticker);
+      const mintick = binanceTickOf(entry);
+      const base = perpetual
+        ? { ticker, description: `${pair} Perpetual`, type: 'futures' }
+        : { ticker, description: pair, type: 'crypto' };
+      return mintick === undefined ? base : { ...base, mintick };
+    });
+}
+
+/**
+ * Binance 现货 K 线。
+ * @param baseUrl - 接口 origin(设置页可改,默认公共数据端点)。
+ */
+export function binanceVenue(baseUrl: string): Venue {
+  return {
+    id: 'binance',
+    provider: 'binance',
+    timeframes: Object.keys(BINANCE_INTERVALS),
+    maxLimit: 1000,
+    // 参数已校验;Binance 对不认识的 symbol 回 400。
+    notCoveredStatus: [400],
+
+    request(query) {
+      const params = new URLSearchParams({
+        symbol: query.ticker,
+        interval: BINANCE_INTERVALS[query.timeframe] ?? query.timeframe,
+        limit: String(query.limit),
+        startTime: String(query.from),
+        endTime: String(query.to),
+      });
+      /*
+       * 默认用 Binance 的**公共数据端点**而不是 api.binance.com:
+       * 后者的地域限制/风控更严,在本机与部分 VPN 下会直接超时;前者是 Binance
+       * 官方给公开行情用的镜像,同样的 klines 形状。
+       */
+      return { url: `${baseUrl}/api/v3/klines?${params.toString()}` };
+    },
+
+    symbolsRequest() {
+      return { url: `${baseUrl}/api/v3/exchangeInfo` };
+    },
+
+    parseSymbols(payload) {
+      return binanceSymbols(payload, false);
+    },
+
+    parse(payload) {
+      return normalizeBars(rowsOf(payload).map((row, index) => {
+        const where = `Binance 第 ${index} 行`;
+        return {
+          time: numberOf(row[0], `${where}的 openTime`),
+          open: numberOf(row[1], `${where}的 open`),
+          high: numberOf(row[2], `${where}的 high`),
+          low: numberOf(row[3], `${where}的 low`),
+          close: numberOf(row[4], `${where}的 close`),
+          volume: numberOf(row[5], `${where}的 volume`),
+          // 老 fixture / 非现货源可能只给 6 列;有第 8 列时才是真实计价成交额。
+          ...(row.length > 7 ? { quoteVolume: numberOf(row[7], `${where}的 quoteVolume`) } : {}),
+        };
+      }));
+    },
+  };
+}
+
+/** Binance Spot Testnet 的 K 线。 */
+export function binanceTestnetVenue(baseUrl: string): Venue {
+  const venue = binanceVenue(baseUrl);
+  return { ...venue, id: 'binance-testnet', provider: 'binance-testnet' };
+}
+
+/** Binance USDⓈ-M 永续的 K 线。 */
+export function binanceFuturesVenue(baseUrl: string): Venue {
+  const spot = binanceVenue(baseUrl);
+  return {
+    ...spot,
+    id: 'binancefutures',
+    provider: 'binancefutures',
+    maxLimit: 1500,
+
+    request(query) {
+      const params = new URLSearchParams({
+        symbol: query.ticker,
+        interval: BINANCE_INTERVALS[query.timeframe] ?? query.timeframe,
+        limit: String(query.limit),
+        startTime: String(query.from),
+        endTime: String(query.to),
+      });
+      return { url: `${baseUrl}/fapi/v1/klines?${params.toString()}` };
+    },
+
+    symbolsRequest() {
+      return { url: `${baseUrl}/fapi/v1/exchangeInfo` };
+    },
+
+    parseSymbols(payload) {
+      return binanceSymbols(payload, true);
+    },
+  };
+}

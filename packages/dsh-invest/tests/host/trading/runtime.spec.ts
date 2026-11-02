@@ -21,6 +21,9 @@ let runtime: TradingRuntime;
 
 const TEST_LIMITS = { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] };
 
+/** 外部账户的最小快照:测试用的假执行器没有真实venue,但不能退到 paper 的 10_000。 */
+const SNAPSHOT = async () => ({ cash: 10_000, positions: [] });
+
 function account(id = 'a1', mode: TradingAccount['mode'] = 'paper', balance = 1000): TradingAccount {
   const parsed = parseAccount({
     id, label: id, executorId: mode === 'paper' ? 'paper' : 'hyperliquid', mode, balance, defaultRiskRuleId: 'full-access',
@@ -63,7 +66,7 @@ describe('trading runtime', () => {
     expect(run.status).toBe('created');
     const dir = join(root, 'strategies', 'main', 'runs', 'btc-breakout');
     expect((await readdir(dir)).sort()).toEqual([
-      'README.md', 'audit.jsonl', 'checkpoint.json', 'events.jsonl', 'positions.jsonl', 'result.json', 'run.log', 'transactions.jsonl',
+      'README.md', 'audit.jsonl', 'checkpoint.json', 'events.jsonl', 'position.csv', 'result.json', 'run.log', 'transaction.csv',
     ]);
     const checkpoint = await runtime.readSnapshot(run.id, 'checkpoint.json');
     expect(checkpoint).toMatchObject({ status: 'created', riskRuleId: 'full-access' });
@@ -87,6 +90,12 @@ describe('trading runtime', () => {
     })).resolves.toMatchObject({ ok: true });
     await expect(runtime.accountSummary('a1')).resolves.toMatchObject({ cash: 9400, equity: 10000, pnl: 0 });
     await expect(runtime.accountSummary('missing')).rejects.toThrow('account-not-found');
+  });
+
+  it('非 paper 账户缺执行器时失败,不拿 paper 的 10_000 充当真实权益', async () => {
+    await runtime.accounts.create(external('live1', 'missing-executor', 'live'), 0);
+    await expect(runtime.accountSummary('live1')).rejects.toThrow(/executor-missing/);
+    await expect(runtime.accountPositions('live1')).rejects.toThrow(/executor-missing/);
   });
 
   it('enforces position and daily limits with live paper exposure', async () => {
@@ -223,7 +232,6 @@ describe('trading runtime', () => {
     const report = await runtime.readSnapshot(run.id, 'result.json') as { metrics: { winRate: number; trades: number } };
     expect(report.metrics).toMatchObject({ winRate: 100, trades: 2 });
   });
-
   it('keeps a partial position open after a losing close', async () => {
     await seed(account(), { limits: { ...TEST_LIMITS, maxDrawdownPct: 100, maxDailyLoss: 1000 } });
     const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'partial', slug: 'partial' });
@@ -542,7 +550,7 @@ describe('trading runtime', () => {
     // 第二个账户上放一条**坏 journal** 的 Run:读取它会抛,序列只该丢这一条。
     await runtime.accounts.create(account('a2'), 1);
     const bad = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a2' }, name: 'Bad', slug: 'bad' });
-    await writeFile(join(root, 'strategies', 'main', 'runs', 'bad', 'transactions.jsonl'), '{"seq":1,"type":"fill","at":1}\n{ bad\n', 'utf8');
+    await writeFile(join(root, 'strategies', 'main', 'runs', 'bad', 'transaction.csv'), '{not a csv header}\n', 'utf8');
     const { points } = await runtime.strategyNav('pf1');
     expect(points.map((point) => point.at)).toEqual([1000]);
     expect(bad.id).toBeTruthy();
@@ -701,6 +709,7 @@ describe('trading runtime', () => {
       wakeup: () => ({ status: () => 'idle', async deliver(_s, _r, signal) { delivered.push(signal.kind); return true; } }),
     });
     rt.executors.register({
+      snapshot: SNAPSHOT,
       id: 'restsim', modes: ['testnet'], market: 'perp',
       async place(intent) {
         return {
@@ -1161,6 +1170,7 @@ describe('trading runtime', () => {
   it('策略的逐标的杠杆优先于账户建议值，并落到订单意图上', async () => {
     const seen: Array<number | undefined> = [];
     runtime.executors.register({
+      snapshot: SNAPSHOT,
       id: 'levsim', modes: ['testnet'], market: 'perp',
       async place(intent) {
         seen.push(intent.leverage);
@@ -1222,6 +1232,7 @@ describe('trading runtime', () => {
   it('does not resend an unknown order after a restart', async () => {
     let calls = 0;
     runtime.executors.register({
+      snapshot: SNAPSHOT,
       id: 'flaky', modes: ['testnet'],
       async place() { calls += 1; throw new Error('fetch failed'); },
     });
@@ -1241,7 +1252,7 @@ describe('trading runtime', () => {
 
     const restarted = createTradingRuntime({ root, now: () => 1000 });
     await restarted.recover();
-    restarted.executors.register({ id: 'flaky', modes: ['testnet'], async place() { calls += 1; throw new Error('fetch failed'); } });
+    restarted.executors.register({ id: 'flaky', modes: ['testnet'], snapshot: SNAPSHOT, async place() { calls += 1; throw new Error('fetch failed'); } });
     await restarted.startRun(run.id);
     await expect(restarted.placeOrder(intentInput)).resolves.toMatchObject({ ok: false, code: 'order-unknown' });
     expect(calls).toBe(1);
@@ -1305,6 +1316,20 @@ describe('trading runtime', () => {
     const before = history.points.length;
     const again = await rt.runEquity(run.id, { sample: false });
     expect(again.points).toHaveLength(before);
+    /*
+     * 回填分页:限一页时先拿最近一条,hasMore 告诉页面还有更早的;再用 before
+     * 往前读,读完 hasMore 变 false。回填请求不采样(不会多写一个当前点)。
+     */
+    const latestPage = await rt.runEquity(run.id, { sample: false, limit: 1 });
+    expect(latestPage.points).toHaveLength(1);
+    expect(latestPage.hasMore).toBe(true);
+    expect(latestPage.points[0]!.at).toBe(history.points.at(-1)!.at);
+    const olderPage = await rt.runEquity(run.id, { sample: false, limit: 10, before: latestPage.points[0]!.at });
+    expect(olderPage.points.length).toBeGreaterThan(0);
+    expect(olderPage.points.every((point) => point.at < latestPage.points[0]!.at)).toBe(true);
+    expect(olderPage.hasMore).toBe(false);
+    const total = await rt.runEquity(run.id, { sample: false });
+    expect(total.hasMore).toBe(false);
     // 回测没有账户权益。
     const backtest = await rt.createBacktestRun({
       strategyId: 'pfeq', name: 'backtest-eq', initialCash: 1000, bars: [],
@@ -1314,11 +1339,43 @@ describe('trading runtime', () => {
         cost: { feeBps: 0, slippageBps: 0, fundingBps: 0, asOf: 1 },
       },
     });
-    await expect(rt.runEquity(backtest.run.id)).resolves.toEqual({ runId: backtest.run.id, points: [] });
+    await expect(rt.runEquity(backtest.run.id)).resolves.toEqual({ runId: backtest.run.id, points: [], hasMore: false });
+  });
+
+  it('recomputes equity from position snapshots and historical marks', async () => {
+    let clock = 1000;
+    const rt = createTradingRuntime({
+      root,
+      now: () => clock,
+      marks: async () => [{ at: 2500, price: 120 }],
+    });
+    rt.executors.register({
+      id: 'sim-mark', modes: ['testnet'],
+      async place() { return {}; },
+      async snapshot() { return { cash: 500, positions: [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 100, notional: 100 }] }; },
+    });
+    const external = parseAccount({ ...account(), id: 'mark1', executorId: 'sim-mark', mode: 'testnet', balance: 1000 });
+    if (!external.ok) throw new Error(external.message);
+    await rt.accounts.create(external.value, 0);
+    const strategy = parseStrategy({ id: 'pfmark', name: 'MARK', slug: 'marks', riskRuleConfig: { limits: TEST_LIMITS } });
+    if (!strategy.ok) throw new Error(strategy.message);
+    await rt.strategies.create(strategy.value, 0);
+    const run = await rt.createRun({ strategyId: 'pfmark', execution: { kind: 'testnet', accountId: 'mark1' }, name: 'mark', slug: 'mark-run' });
+    clock = 2000;
+    await rt.startRun(run.id);
+    clock = 3000;
+    const history = await rt.runEquity(run.id);
+    // 3000 的持仓 1 个,价格取 2500 的历史 mark 120 → 500 + 120,不是快照里的 110。
+    expect(history.points.at(-1)).toMatchObject({ at: 3000, cash: 500, positionsValue: 120, equity: 620 });
+    // 持仓没变、台账不再写新行:4000 的当前点仍要用行情 + 最后持仓算出来。
+    clock = 4000;
+    const live = await rt.runEquity(run.id, { minIntervalMs: 999_999 });
+    expect(live.points.at(-1)).toMatchObject({ at: 4000, cash: 500, positionsValue: 120, equity: 620 });
   });
 
   it('refuses to start a testnet run when reconciliation fails', async () => {
     runtime.executors.register({
+      snapshot: SNAPSHOT,
       id: 'badrec', modes: ['testnet'],
       async place() { return {}; },
       async reconcile() { return { ok: false, message: 'venue mismatch' }; },
@@ -1412,6 +1469,7 @@ describe('trading runtime', () => {
   it('keeps a resting order across a restart and syncs only the delta', async () => {
     let status: 'partial' | 'filled' = 'partial';
     runtime.executors.register({
+      snapshot: SNAPSHOT,
       id: 'sim', modes: ['testnet', 'live'],
       async place() {
         return {
@@ -1441,18 +1499,18 @@ describe('trading runtime', () => {
     expect(placed).toMatchObject({ ok: true, order: { clientOrderId: 'c1', filledQty: 0.004 } });
     expect(await runtime.openOrders(run.id)).toMatchObject([{ clientOrderId: 'c1', filledQty: 0.004, status: 'partial' }]);
 
-    // 同步只写差额：0.006 - 0.004 = 0.002，而不是把 0.006 再记一次。
+    // CSV 一行一单:同步只更新这张单的累计成交量(0.006),不是把 0.006 再叠一次。
     await expect(runtime.syncOrder(run.id, 'c1')).resolves.toMatchObject({ clientOrderId: 'c1', filledQty: 0.006, status: 'partial' });
     let fills = (await runtime.readJournal(run.id, 'transactions')).records.filter((record) => record['type'] === 'fill');
-    expect(fills.map((record) => (record['fill'] as Record<string, unknown>)['qty'])).toEqual([0.004, 0.002]);
+    expect(fills.map((record) => (record['fill'] as Record<string, unknown>)['qty'])).toEqual([0.006]);
     await expect(runtime.syncOrder(run.id, 'c1')).resolves.toMatchObject({ filledQty: 0.006 });
     fills = (await runtime.readJournal(run.id, 'transactions')).records.filter((record) => record['type'] === 'fill');
-    expect(fills).toHaveLength(2);
+    expect(fills).toHaveLength(1);
 
     status = 'filled';
     await expect(runtime.syncRun(run.id)).resolves.toEqual({ synced: 1, failures: [] });
     expect(await runtime.openOrders(run.id)).toEqual([]);
-    expect((await runtime.readJournal(run.id, 'transactions')).records.some((record) => record['type'] === 'order-closed')).toBe(true);
+    expect((await runtime.readJournal(run.id, 'transactions')).records.some((record) => record['type'] === 'fill')).toBe(true);
     // 终态之后再同步是空操作：不再问交易所，也不重复写账。
     await expect(runtime.syncRun(run.id)).resolves.toEqual({ synced: 0, failures: [] });
     await expect(runtime.syncOrder(run.id, 'c1')).resolves.toMatchObject({ status: 'filled' });
@@ -1470,6 +1528,7 @@ describe('trading runtime', () => {
 
   it('counts resting notional against the daily limit', async () => {
     runtime.executors.register({
+      snapshot: SNAPSHOT,
       id: 'sim', modes: ['testnet'],
       async place(intent) {
         return {
@@ -1514,6 +1573,7 @@ describe('trading runtime', () => {
   it('reports sync failures per order and cancels a resting order into the journal', async () => {
     let failing = false;
     runtime.executors.register({
+      snapshot: SNAPSHOT,
       id: 'sim', modes: ['testnet'],
       async place() {
         return {
@@ -1560,6 +1620,7 @@ describe('trading runtime', () => {
   it('keeps local open orders when the exchange list fails, and skips executors without a status query', async () => {
     let listFails = false;
     runtime.executors.register({
+      snapshot: SNAPSHOT,
       id: 'sim', modes: ['testnet'],
       async place() {
         return {

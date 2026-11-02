@@ -311,3 +311,43 @@ describe('trading actions', () => {
     expect(snapshot.items.find((item) => item.slug === 'policy')?.riskRuleId).toBe('deny:test');
   });
 });
+
+describe('display 通知:交易动作必须让前端刷新', () => {
+  /*
+   * agent 用 invest_action 改了 Run 状态之后，用户眼前那一页要自己重读 ——
+   * 否则会一直停在 `interrupted`，明明已经 run.start 成功。这条链的上游是
+   * 「动作被标成 display」：broker 只对 `class === 'display'` 的成功动作推通知。
+   */
+  it('run 生命周期与下单动作都标了 display', () => {
+    const registry = createActionRegistry();
+    registerTradingActions(registry, () => ({} as never));
+    const want = [
+      'run.start', 'run.pause', 'run.resume', 'run.stop', 'run.kill_switch', 'run.create',
+      'trade.place', 'trade.cancel', 'trade.sync',
+      'protective.add', 'protective.cancel',
+      'trigger.add', 'trigger.remove', 'trigger.observe',
+      'strategy.create', 'strategy.update', 'strategy.remove', 'strategy.document.set',
+      'account.create', 'account.update', 'account.remove', 'approval.cancel',
+    ];
+    const infos = registry.list();
+    for (const name of want) {
+      const info = infos.find((entry) => entry.name === name);
+      expect([name, info?.class]).toEqual([name, 'display']);
+    }
+  });
+
+  it('纯读动作不标 display：它们推通知只会让页面白读一遍', () => {
+    const registry = createActionRegistry();
+    registerTradingActions(registry, () => ({} as never));
+    const infos = registry.list();
+    for (const name of [
+      'account.summary', 'account.positions', 'account.list', 'trade.open_orders', 'trade.history',
+      'protective.list', 'trigger.list', 'run.status', 'run.list', 'strategy.list', 'strategy.status',
+    ]) {
+      const info = infos.find((entry) => entry.name === name);
+      if (info === undefined) continue;
+      // 显式 headless 与缺省都算"不推通知"，只要不是 display。
+      expect([name, info.class === 'display']).toEqual([name, false]);
+    }
+  });
+});

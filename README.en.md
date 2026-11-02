@@ -82,6 +82,111 @@ We hope 大烧货投资 helps you keep iterating on your own trading strategy, s
 | Multi-market · multi-account · multi-strategy | They coexist in one workspace; a Run binds several markets and accounts |
 | Third-party data sources / exchanges / executors | Seven registries; Tencent A-shares ships as a working example |
 
+## 🔌 Integrations
+
+The goal is **every market**. Split by asset class below; for each venue we answer three separate questions — **data**
+(quotes are readable), **account** (you can connect, see balances and positions) and **trading** (you can place orders).
+`✅ shipped` · `◻ planned` · `— not applicable`.
+
+### Crypto
+
+| Venue | Instrument | Data | Account | Trading |
+| :--- | :--- | :-: | :-: | :-: |
+| Binance spot | Spot | ✅ | ✅ | ✅ |
+| Binance futures | Perpetual | ✅ | ✅ | ✅ |
+| Binance Testnet | Testnet | ✅ | ✅ | ✅ |
+| Coinbase | Spot | ✅ | ◻ | ◻ |
+| OKX | Spot / perpetual | ◻ | ◻ | ◻ |
+| Bybit | Spot / perpetual | ◻ | ◻ | ◻ |
+| Kraken | Spot | ◻ | ◻ | ◻ |
+| Deribit | Options / perpetual | ◻ | ◻ | ◻ |
+| AX Exchange | Derivatives | ◻ | ◻ | ◻ |
+| Hyperliquid | Perpetual | ✅ | ◻ | ◻ |
+| dYdX | Perpetual | ◻ | ◻ | ◻ |
+| Derive | Options | ◻ | ◻ | ◻ |
+| Lighter | Perpetual | ◻ | ◻ | ◻ |
+
+### A-shares
+
+| Venue | Data | Account | Trading |
+| :--- | :-: | :-: | :-: |
+| Tencent | ✅ | ◻ | ◻ |
+| Eastmoney | ◻ | ◻ | ◻ |
+| THS (10jqka) | ◻ | ◻ | ◻ |
+| AkShare | ◻ | ◻ | ◻ |
+| Tushare | ◻ | ◻ | ◻ |
+
+### Hong Kong
+
+| Venue | Data | Account | Trading |
+| :--- | :-: | :-: | :-: |
+| Eastmoney | ◻ | ◻ | ◻ |
+| Futu | ◻ | ◻ | ◻ |
+| Tiger Brokers | ◻ | ◻ | ◻ |
+| AkShare | ◻ | ◻ | ◻ |
+
+### US
+
+| Venue | Data | Account | Trading |
+| :--- | :-: | :-: | :-: |
+| Polygon | ◻ | — | — |
+| Yahoo Finance | ◻ | — | — |
+| Finnhub | ◻ | — | — |
+| Alpaca | ◻ | ◻ | ◻ |
+| AkShare | ◻ | ◻ | ◻ |
+
+### Multi-market brokers
+
+| Venue | Coverage | Data | Account | Trading |
+| :--- | :--- | :-: | :-: | :-: |
+| Interactive Brokers | A-shares / HK / US / futures | ◻ | ◻ | ◻ |
+
+### Futures · options · FX · bonds · indices
+
+| Instrument | Venue | Data | Account | Trading |
+| :--- | :--- | :-: | :-: | :-: |
+| Commodity / index futures | TBD | ◻ | ◻ | ◻ |
+| Options | TBD | ◻ | ◻ | ◻ |
+| FX | TBD | ◻ | ◻ | ◻ |
+| Bonds | TBD | ◻ | ◻ | ◻ |
+| Indices / ETFs / funds | TBD | ◻ | ◻ | ◻ |
+
+`TBD` = no venue chosen yet.
+
+### Prediction markets · sports betting
+
+| Venue | Instrument | Data | Account | Trading |
+| :--- | :--- | :-: | :-: | :-: |
+| Polymarket | Prediction market | ◻ | ◻ | ◻ |
+| Kalshi | Prediction market | ◻ | ◻ | ◻ |
+| Betfair | Sports betting | ◻ | ◻ | ◻ |
+
+### Market-data services
+
+| Venue | Coverage | Data | Account | Trading |
+| :--- | :--- | :-: | :-: | :-: |
+| Databento | US equities / futures | ◻ | — | — |
+| Tardis | Crypto | ◻ | — | — |
+| CoinAPI | Crypto | ◻ | — | — |
+| FinFeed | Multi-market | ◻ | — | — |
+| Blockchain | DeFi | ◻ | — | — |
+
+Engines and rules that already work (they live on the same registries):
+
+| Component | Status | Source |
+| :--- | :--- | :--- |
+| Executors | `paper` simulated ledger; `testnet` / `live` derived from exchange adapters | built in |
+| Indicator engine | Pine scripts | [`dsh-invest-pine`](./packages/dsh-invest-pine) |
+| Backtest engine | deterministic engine in the core; standalone `dsh-invest-backtest` plugin planned | built in |
+| Risk rules | `full-access` / `human-approval`; plugins can register more | built in |
+| Watchlist view | main table, groups and dynamic groups | [`dsh-invest-watchlist`](./packages/dsh-invest-watchlist) |
+
+**Venue** is the exchange, broker or data vendor; **instrument** is the `AssetClass`
+(`crypto` / `equity` / `future` / `option` / `fx` / `bond` / `index` / `etf` / `fund`), which decides the normalisation rules
+(adjustments, settlement, price limits, contract multipliers) — that is why it is a closed enum, not free text.
+Tencent A-shares comes from [`dsh-invest-provider-tencent-finance`](./integrations/dsh-invest-provider-tencent-finance); the provider segment of a chart symbol
+such as `BINANCE.HOST:BTCUSDT` comes from the venue id (from the Binance plugin: `binance` / `binancefutures` / `binance-testnet`; from the CCXT plugin: `coinbase` / `hyperliquid` / `okx` / `bybit` / `kraken`; `tencent` for A-shares). The core ships no exchange implementation of its own.
+
 ## 📦 Install
 
 ```bash
@@ -97,7 +202,7 @@ After installing, **restart DSH and hard-reload the page** (the Node half is not
 
 > 🖥️ **DSH Desktop**: the `desktop` profile is owned exclusively by the Electron app and cannot be changed from the CLI. Use the app's **Plugins** page → add plugin → enter `dsh-invest` or the absolute path of this **package directory**.
 
-Binance spot / futures are built in. Tencent A-shares, Pine indicators and the watchlist table live in the other three packages (`dsh-invest-provider-tencent`, `dsh-invest-pine`, `dsh-invest-watchlist`) — install them into the same profile.
+Exchange integrations are application plugins: Binance (market data / executors / exchange adapter) comes from `dsh-invest-provider-binance`. Tencent A-shares, Pine indicators and the watchlist table live in the other packages (`dsh-invest-provider-binance`, `dsh-invest-provider-ccxt`, `dsh-invest-provider-tencent-finance`, `dsh-invest-pine`, `dsh-invest-watchlist`) — install them into the same profile.
 
 **Requires DSH ≥ 0.2.0-rc.2.** On older versions this plugin **fails to load silently** (the host skips the whole bundle with no hint in the UI) — rationale and residual risk in [COMPATIBILITY.md](./COMPATIBILITY.md) §1.
 
@@ -119,7 +224,7 @@ The core does two things: **data plumbing** (host half: routes, quotes, storage,
 
 | Registry | What it carries | Working example |
 |---|---|---|
-| `investSources` | Data sources | Tencent A-shares (`dsh-invest-provider-tencent`) |
+| `investSources` | Data sources | Tencent A-shares (`dsh-invest-provider-tencent-finance`) |
 | `investExchanges` | Exchange adapters | Binance spot / futures |
 | `investExecutors` | Executors | paper / testnet / live |
 | `investRiskRules` | Risk rules | `full-access` / `human-approval` |
@@ -138,7 +243,9 @@ Four packages live in this repository:
 | [`dsh-invest`](./packages/dsh-invest) | Core: routing / quotes / storage / order gate / executors + window manager / charts / workbench | MIT |
 | [`dsh-invest-watchlist`](./packages/dsh-invest-watchlist) | Main watchlist table, groups and dynamic groups | MIT |
 | [`dsh-invest-pine`](./packages/dsh-invest-pine) | Pine script engine, shipped separately | AGPL-3.0-only |
-| [`dsh-invest-provider-tencent`](./packages/dsh-invest-provider-tencent) | Tencent A-shares / index candles | MIT |
+| [`dsh-invest-provider-binance`](./integrations/dsh-invest-provider-binance) | Binance market data / executors / exchange adapter / lake driver / chart provider | MIT |
+| [`dsh-invest-provider-ccxt`](./integrations/dsh-invest-provider-ccxt) | All CCXT exchanges (5 curated + runtime discovery) public candles | MIT |
+| [`dsh-invest-provider-tencent-finance`](./integrations/dsh-invest-provider-tencent-finance) | Tencent A-shares / index candles | MIT |
 
 ## ❓ FAQ
 
@@ -171,7 +278,7 @@ A failed write cannot corrupt it: writes are atomic, and a main file that fails 
 
 <details>
 <summary>6. Which markets are supported?</summary>
-Binance spot and futures are built in; Tencent A-shares / indices come from `dsh-invest-provider-tencent`. Adding a market means registering a data source with `investSources`.
+Binance (spot / futures / executors / exchange adapter / lake driver) lives in `dsh-invest-provider-binance`; CCXT-backed exchanges in `dsh-invest-provider-ccxt`; Tencent A-shares / indices in `dsh-invest-provider-tencent-finance`. The core is a microkernel: adding a market means registering a data source (or executor / adapter / lake driver) with the registry, not editing the core.
 </details>
 
 ## 🛠️ Development

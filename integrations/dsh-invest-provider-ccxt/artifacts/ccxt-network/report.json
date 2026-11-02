@@ -1,0 +1,642 @@
+{
+  "summary": {
+    "at": "2026-11-01T16:54:40.890Z",
+    "total": 104,
+    "ok": 19,
+    "fail": 71,
+    "skip": 14
+  },
+  "results": [
+    {
+      "id": "alpaca",
+      "status": "fail",
+      "reason": "AuthenticationError: alpaca requires \"apiKey\" credential",
+      "ms": 60
+    },
+    {
+      "id": "apex",
+      "status": "ok",
+      "symbol": "BTC/USDT:USDT",
+      "bars": 5,
+      "ms": 1239
+    },
+    {
+      "id": "aster",
+      "status": "ok",
+      "symbol": "TEST/USDT",
+      "bars": 5,
+      "ms": 3593
+    },
+    {
+      "id": "backpack",
+      "status": "ok",
+      "symbol": "SOL/USDC",
+      "bars": 5,
+      "ms": 2813
+    },
+    {
+      "id": "bequant",
+      "status": "fail",
+      "symbol": "XDC/USDT",
+      "bars": 0,
+      "ms": 3233
+    },
+    {
+      "id": "bigone",
+      "status": "fail",
+      "reason": "Error: timeout 12000ms",
+      "ms": 12002
+    },
+    {
+      "id": "binance",
+      "status": "fail",
+      "reason": "NetworkError: binance GET https://dapi.binance.com/dapi/v1/exchangeInfo fetch failed: Connect Timeout Error (attempted address: dapi.binance.com:443, timeout: 10000ms)",
+      "ms": 10642
+    },
+    {
+      "id": "binancecoinm",
+      "status": "fail",
+      "reason": "NetworkError: binancecoinm GET https://dapi.binance.com/dapi/v1/exchangeInfo fetch failed: Connect Timeout Error (attempted address: dapi.binance.com:443, timeout: 10000ms)",
+      "ms": 10640
+    },
+    {
+      "id": "binanceus",
+      "status": "fail",
+      "reason": "NetworkError: binanceus GET https://api.binance.us/api/v3/exchangeInfo fetch failed: Connect Timeout Error (attempted address: api.binance.us:443, timeout: 10000ms)",
+      "ms": 10642
+    },
+    {
+      "id": "binanceusdm",
+      "status": "fail",
+      "reason": "NetworkError: binanceusdm GET https://fapi.binance.com/fapi/v1/exchangeInfo fetch failed: Connect Timeout Error (attempted address: fapi.binance.com:443, timeout: 10000ms)",
+      "ms": 10632
+    },
+    {
+      "id": "bingx",
+      "status": "ok",
+      "symbol": "XPL/USDT",
+      "bars": 5,
+      "ms": 2568
+    },
+    {
+      "id": "bit2c",
+      "status": "skip",
+      "reason": "fetchOHLCV unsupported"
+    },
+    {
+      "id": "bitbank",
+      "status": "fail",
+      "reason": "NetworkError: bitbank GET https://api.bitbank.cc/spot/pairs fetch failed: Connect Timeout Error (attempted address: api.bitbank.cc:443, timeout: 10000ms)",
+      "ms": 10410
+    },
+    {
+      "id": "bitbns",
+      "status": "skip",
+      "reason": "fetchOHLCV unsupported"
+    },
+    {
+      "id": "bitfinex",
+      "status": "fail",
+      "reason": "NetworkError: bitfinex GET https://api-pub.bitfinex.com/v2/conf/pub:list:currency,pub:map:currency:sym,pub:map:currency:label,pub:map:currency:unit,pub:map:currency:undl,pub:map:currency:pool,pub:map:",
+      "ms": 10028
+    },
+    {
+      "id": "bitflyer",
+      "status": "skip",
+      "reason": "fetchOHLCV unsupported"
+    },
+    {
+      "id": "bitget",
+      "status": "fail",
+      "reason": "NetworkError: bitget GET https://api.bitget.com/api/v2/spot/public/coins fetch failed: read ECONNRESET",
+      "ms": 527
+    },
+    {
+      "id": "bithumb",
+      "status": "fail",
+      "reason": "NetworkError: bithumb GET https://api.bithumb.com/v1/market/all?isDetails=true fetch failed: Connect Timeout Error (attempted address: api.bithumb.com:443, timeout: 10000ms)",
+      "ms": 10411
+    },
+    {
+      "id": "bitopro",
+      "status": "fail",
+      "reason": "NetworkError: bitopro GET https://api.bitopro.com/v3/provisioning/currencies fetch failed: Connect Timeout Error (attempted address: api.bitopro.com:443, timeout: 10000ms)",
+      "ms": 10310
+    },
+    {
+      "id": "bitrue",
+      "status": "fail",
+      "reason": "Error: timeout 12000ms",
+      "ms": 12005
+    },
+    {
+      "id": "bitso",
+      "status": "fail",
+      "reason": "NetworkError: bitso GET https://bitso.com/api/v3/catalogues fetch failed: read ECONNRESET",
+      "ms": 1679
+    },
+    {
+      "id": "bitstamp",
+      "status": "fail",
+      "reason": "NetworkError: bitstamp GET https://www.bitstamp.net/api/v2/markets/ fetch failed: Connect Timeout Error (attempted address: www.bitstamp.net:443, timeout: 10000ms)",
+      "ms": 10488
+    },
+    {
+      "id": "bitteam",
+      "status": "ok",
+      "symbol": "BTC/RUB",
+      "bars": 5,
+      "ms": 2372
+    },
+    {
+      "id": "bittrade",
+      "status": "fail",
+      "reason": "ExchangeNotAvailable: bittrade GET https://api-cloud.bittrade.co.jp/v1/settings/currencys?language=en-US 403 Forbidden <!DOCTYPE html>\n<!--[if lt IE 7]> <html class=\"no-js ie6 oldie\" lang=\"en-US\"> <![",
+      "ms": 755
+    },
+    {
+      "id": "bitvavo",
+      "status": "fail",
+      "reason": "NetworkError: bitvavo GET https://api.bitvavo.com/v2/assets fetch failed: Connect Timeout Error (attempted address: api.bitvavo.com:443, timeout: 10000ms)",
+      "ms": 10225
+    },
+    {
+      "id": "blockchaincom",
+      "status": "skip",
+      "reason": "fetchOHLCV unsupported"
+    },
+    {
+      "id": "blofin",
+      "status": "fail",
+      "reason": "ExchangeNotAvailable: blofin GET https://openapi.blofin.com/api/v1/market/instruments 403 Forbidden <!DOCTYPE html>\n<html>\n  <head>\n    <meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-",
+      "ms": 882
+    },
+    {
+      "id": "btcbox",
+      "status": "skip",
+      "reason": "fetchOHLCV unsupported"
+    },
+    {
+      "id": "btcmarkets",
+      "status": "fail",
+      "reason": "NetworkError: btcmarkets GET https://api.btcmarkets.net/v3/markets fetch failed: Connect Timeout Error (attempted address: api.btcmarkets.net:443, timeout: 10000ms)",
+      "ms": 10133
+    },
+    {
+      "id": "btcturk",
+      "status": "fail",
+      "reason": "NetworkError: btcturk GET https://api.btcturk.com/api/v2/server/exchangeinfo fetch failed: Connect Timeout Error (attempted address: api.btcturk.com:443, timeout: 10000ms)",
+      "ms": 10320
+    },
+    {
+      "id": "btse",
+      "status": "fail",
+      "reason": "NetworkError: btse GET https://api.btse.com/public-api/market/v1/markets fetch failed: Connect Timeout Error (attempted address: api.btse.com:443, timeout: 10000ms)",
+      "ms": 10112
+    },
+    {
+      "id": "bullish",
+      "status": "fail",
+      "reason": "NetworkError: bullish GET https://api.exchange.bullish.com/trading-api/v1/assets fetch failed: read ECONNRESET",
+      "ms": 722
+    },
+    {
+      "id": "bybit",
+      "status": "fail",
+      "reason": "NetworkError: bybit GET https://api.bybit.com/v5/market/instruments-info?category=linear&limit=1000 fetch failed: Connect Timeout Error (attempted address: api.bybit.com:443, timeout: 10000ms)",
+      "ms": 10111
+    },
+    {
+      "id": "bybiteu",
+      "status": "ok",
+      "symbol": "BTC/USDC",
+      "bars": 5,
+      "ms": 677
+    },
+    {
+      "id": "bybitid",
+      "status": "ok",
+      "symbol": "BTC/USDT",
+      "bars": 5,
+      "ms": 1538
+    },
+    {
+      "id": "bydfi",
+      "status": "fail",
+      "reason": "NetworkError: bydfi GET https://api.bydfi.com/api/v1/fapi/market/exchange_info fetch failed: read ECONNRESET",
+      "ms": 312
+    },
+    {
+      "id": "cex",
+      "status": "fail",
+      "reason": "NetworkError: cex POST https://trade.cex.io/api/spot/rest-public/get_currencies_info fetch failed: Connect Timeout Error (attempted address: trade.cex.io:443, timeout: 10000ms)",
+      "ms": 10185
+    },
+    {
+      "id": "coinbase",
+      "status": "fail",
+      "reason": "NetworkError: coinbase GET https://api.coinbase.com/v2/currencies fetch failed: Connect Timeout Error (attempted address: api.coinbase.com:443, timeout: 10000ms)",
+      "ms": 10097
+    },
+    {
+      "id": "coinbaseexchange",
+      "status": "fail",
+      "reason": "NetworkError: coinbaseexchange GET https://api.exchange.coinbase.com/currencies fetch failed: Connect Timeout Error (attempted address: api.exchange.coinbase.com:443, timeout: 10000ms)",
+      "ms": 10456
+    },
+    {
+      "id": "coinbaseinternational",
+      "status": "fail",
+      "reason": "NetworkError: coinbaseinternational GET https://drb.coinbase.com/api/v2/public/get_currencies fetch failed: Connect Timeout Error (attempted address: drb.coinbase.com:443, timeout: 10000ms)",
+      "ms": 10051
+    },
+    {
+      "id": "coincheck",
+      "status": "skip",
+      "reason": "fetchOHLCV unsupported"
+    },
+    {
+      "id": "coinmate",
+      "status": "skip",
+      "reason": "fetchOHLCV unsupported"
+    },
+    {
+      "id": "coinone",
+      "status": "skip",
+      "reason": "fetchOHLCV unsupported"
+    },
+    {
+      "id": "coinsph",
+      "status": "fail",
+      "reason": "NetworkError: coinsph GET https://api.pro.coins.ph/openapi/v1/exchangeInfo fetch failed: Connect Timeout Error (attempted address: api.pro.coins.ph:443, timeout: 10000ms)",
+      "ms": 10488
+    },
+    {
+      "id": "coinspot",
+      "status": "skip",
+      "reason": "fetchOHLCV unsupported"
+    },
+    {
+      "id": "cryptocom",
+      "status": "fail",
+      "reason": "NetworkError: cryptocom GET https://api.crypto.com/exchange/v1/public/get-instruments fetch failed: Connect Timeout Error (attempted address: api.crypto.com:443, timeout: 10000ms)",
+      "ms": 10494
+    },
+    {
+      "id": "cryptomus",
+      "status": "skip",
+      "reason": "fetchOHLCV unsupported"
+    },
+    {
+      "id": "deepcoin",
+      "status": "fail",
+      "reason": "Error: 8030210402000000:error:0A000460:SSL routines:ssl3_read_bytes:tlsv1 alert no application protocol:../deps/openssl/openssl/ssl/record/rec_layer_s3.c:916:SSL alert number 120\n",
+      "ms": 228
+    },
+    {
+      "id": "delta",
+      "status": "fail",
+      "reason": "NetworkError: delta GET https://api.delta.exchange/v2/assets fetch failed: Connect Timeout Error (attempted address: api.delta.exchange:443, timeout: 10000ms)",
+      "ms": 10268
+    },
+    {
+      "id": "deribit",
+      "status": "fail",
+      "reason": "NetworkError: deribit GET https://www.deribit.com/api/v2/public/get_currencies fetch failed: Connect Timeout Error (attempted address: www.deribit.com:443, timeout: 10000ms)",
+      "ms": 10497
+    },
+    {
+      "id": "derive",
+      "status": "fail",
+      "reason": "NetworkError: derive GET https://api.derive.xyz/v3/public/get_all_currencies fetch failed: Connect Timeout Error (attempted address: api.derive.xyz:443, timeout: 10000ms)",
+      "ms": 10502
+    },
+    {
+      "id": "digifinex",
+      "status": "fail",
+      "reason": "NetworkError: digifinex GET https://openapi.digifinex.com/v3/currencies fetch failed: Connect Timeout Error (attempted address: openapi.digifinex.com:443, timeout: 10000ms)",
+      "ms": 10496
+    },
+    {
+      "id": "dydx",
+      "status": "fail",
+      "reason": "NetworkError: dydx GET https://indexer.dydx.trade/v4/perpetualMarkets fetch failed: Connect Timeout Error (attempted address: indexer.dydx.trade:443, timeout: 10000ms)",
+      "ms": 10495
+    },
+    {
+      "id": "extended",
+      "status": "ok",
+      "symbol": "ETH/USDC",
+      "bars": 5,
+      "ms": 2030
+    },
+    {
+      "id": "fmfwio",
+      "status": "fail",
+      "reason": "NetworkError: fmfwio GET https://api.fmfw.io/api/3/public/currency fetch failed: read ECONNRESET",
+      "ms": 311
+    },
+    {
+      "id": "foxbit",
+      "status": "fail",
+      "reason": "NetworkError: foxbit GET https://api.foxbit.com.br/rest/v3/currencies fetch failed: read ECONNRESET",
+      "ms": 299
+    },
+    {
+      "id": "gate",
+      "status": "fail",
+      "reason": "Error: timeout 12000ms",
+      "ms": 12007
+    },
+    {
+      "id": "gateeu",
+      "status": "ok",
+      "symbol": "ID/EUR",
+      "bars": 4,
+      "ms": 3846
+    },
+    {
+      "id": "gemini",
+      "status": "fail",
+      "reason": "Error: timeout 12000ms",
+      "ms": 12004
+    },
+    {
+      "id": "grvt",
+      "status": "ok",
+      "symbol": "AAOI/USDT:USDT",
+      "bars": 5,
+      "ms": 2523
+    },
+    {
+      "id": "hashkey",
+      "status": "fail",
+      "reason": "NetworkError: hashkey GET https://api-glb.hashkey.com/api/v1/exchangeInfo fetch failed: Connect Timeout Error (attempted address: api-glb.hashkey.com:443, timeout: 10000ms)",
+      "ms": 10489
+    },
+    {
+      "id": "hibachi",
+      "status": "ok",
+      "symbol": "ETH/USDT:USDT",
+      "bars": 5,
+      "ms": 1429
+    },
+    {
+      "id": "hitbtc",
+      "status": "fail",
+      "reason": "NetworkError: hitbtc GET https://api.hitbtc.com/api/3/public/currency fetch failed: Connect Timeout Error (attempted address: api.hitbtc.com:443, timeout: 10000ms)",
+      "ms": 10310
+    },
+    {
+      "id": "hollaex",
+      "status": "fail",
+      "reason": "Error: timeout 12000ms",
+      "ms": 12003
+    },
+    {
+      "id": "htx",
+      "status": "fail",
+      "reason": "NetworkError: htx GET https://api.huobi.pro/v2/reference/currencies fetch failed: Connect Timeout Error (attempted address: api.huobi.pro:443, timeout: 10000ms)",
+      "ms": 10492
+    },
+    {
+      "id": "hyperliquid",
+      "status": "ok",
+      "symbol": "PURR/USDC",
+      "bars": 5,
+      "ms": 7932
+    },
+    {
+      "id": "independentreserve",
+      "status": "skip",
+      "reason": "fetchOHLCV unsupported"
+    },
+    {
+      "id": "indodax",
+      "status": "fail",
+      "reason": "NetworkError: indodax GET https://indodax.com/api/pairs fetch failed: Connect Timeout Error (attempted address: indodax.com:443, timeout: 10000ms)",
+      "ms": 10055
+    },
+    {
+      "id": "kraken",
+      "status": "fail",
+      "reason": "NetworkError: kraken GET https://api.kraken.com/0/public/Assets fetch failed: Connect Timeout Error (attempted address: api.kraken.com:443, timeout: 10000ms)",
+      "ms": 10489
+    },
+    {
+      "id": "krakenfutures",
+      "status": "fail",
+      "reason": "NetworkError: krakenfutures GET https://futures.kraken.com/derivatives/api/v3/instruments fetch failed: Connect Timeout Error (attempted address: futures.kraken.com:443, timeout: 10000ms)",
+      "ms": 10488
+    },
+    {
+      "id": "kucoin",
+      "status": "fail",
+      "reason": "NetworkError: kucoin GET https://api.kucoin.com/api/v3/currencies fetch failed: Connect Timeout Error (attempted address: api.kucoin.com:443, timeout: 10000ms)",
+      "ms": 10182
+    },
+    {
+      "id": "kucoinfutures",
+      "status": "fail",
+      "reason": "NetworkError: kucoinfutures GET https://api.kucoin.com/api/v3/currencies fetch failed: Connect Timeout Error (attempted address: api.kucoin.com:443, timeout: 10000ms)",
+      "ms": 10452
+    },
+    {
+      "id": "latoken",
+      "status": "skip",
+      "reason": "fetchOHLCV unsupported"
+    },
+    {
+      "id": "lbank",
+      "status": "fail",
+      "reason": "Error: Hostname/IP does not match certificate's altnames: Host: api.lbank.info. is not in the cert's altnames: DNS:*.facebook.com, DNS:*.facebook.net, DNS:*.fbcdn.net, DNS:*.fbsbx.com, DNS:*.m.faceboo",
+      "ms": 590
+    },
+    {
+      "id": "lighter",
+      "status": "ok",
+      "symbol": "XAUT/USDC",
+      "bars": 5,
+      "ms": 4190
+    },
+    {
+      "id": "luno",
+      "status": "fail",
+      "reason": "NetworkError: luno GET https://api.luno.com/api/exchange/1/markets fetch failed: Connect Timeout Error (attempted address: api.luno.com:443, timeout: 10000ms)",
+      "ms": 10675
+    },
+    {
+      "id": "mercado",
+      "status": "fail",
+      "reason": "ExchangeNotAvailable: mercado GET https://www.mercadobitcoin.net/api/coins 403 Forbidden error code: 1009\n",
+      "ms": 804
+    },
+    {
+      "id": "mexc",
+      "status": "fail",
+      "reason": "NetworkError: mexc GET https://api.mexc.com/api/v3/exchangeInfo fetch failed: Connect Timeout Error (attempted address: api.mexc.com:443, timeout: 10000ms)",
+      "ms": 10370
+    },
+    {
+      "id": "modetrade",
+      "status": "fail",
+      "reason": "AuthenticationError: modetrade requires \"apiKey\" credential",
+      "ms": 656
+    },
+    {
+      "id": "mudrex",
+      "status": "fail",
+      "reason": "AuthenticationError: mudrex requires \"secret\" credential",
+      "ms": 3
+    },
+    {
+      "id": "myokx",
+      "status": "fail",
+      "reason": "NetworkError: myokx GET https://eea.okx.com/api/v5/public/instruments?instType=SWAP fetch failed: Connect Timeout Error (attempted address: eea.okx.com:443, timeout: 10000ms)",
+      "ms": 10668
+    },
+    {
+      "id": "nado",
+      "status": "ok",
+      "symbol": "KBTC/USDT0",
+      "bars": 5,
+      "ms": 5180
+    },
+    {
+      "id": "ndax",
+      "status": "fail",
+      "reason": "NetworkError: ndax GET https://api.ndax.io:8443/AP/GetProducts?omsId=1 fetch failed: read ECONNRESET",
+      "ms": 294
+    },
+    {
+      "id": "okx",
+      "status": "fail",
+      "reason": "NetworkError: okx GET https://www.okx.com/api/v5/public/instruments?instType=SPOT fetch failed: Connect Timeout Error (attempted address: www.okx.com:443, timeout: 10000ms)",
+      "ms": 10228
+    },
+    {
+      "id": "okxus",
+      "status": "fail",
+      "reason": "NetworkError: okxus GET https://us.okx.com/api/v5/public/instruments?instType=SPOT fetch failed: Connect Timeout Error (attempted address: us.okx.com:443, timeout: 10000ms)",
+      "ms": 10662
+    },
+    {
+      "id": "onetrading",
+      "status": "ok",
+      "symbol": "BTC/USDC",
+      "bars": 4,
+      "ms": 3731
+    },
+    {
+      "id": "p2b",
+      "status": "fail",
+      "reason": "NetworkError: p2b GET https://api.p2pb2b.com/api/v2/public/markets fetch failed: Connect Timeout Error (attempted address: api.p2pb2b.com:443, timeout: 10000ms)",
+      "ms": 10440
+    },
+    {
+      "id": "pacifica",
+      "status": "ok",
+      "symbol": "SOL/USDC",
+      "bars": 5,
+      "ms": 1856
+    },
+    {
+      "id": "paradex",
+      "status": "fail",
+      "symbol": "AAVE/USD:USDC",
+      "bars": 0,
+      "ms": 817
+    },
+    {
+      "id": "paymium",
+      "status": "skip",
+      "reason": "fetchOHLCV unsupported"
+    },
+    {
+      "id": "phemex",
+      "status": "ok",
+      "symbol": "BTC/USDT",
+      "bars": 5,
+      "ms": 4184
+    },
+    {
+      "id": "poloniex",
+      "status": "fail",
+      "reason": "NetworkError: poloniex GET https://api.poloniex.com/v2/currencies fetch failed: Connect Timeout Error (attempted address: api.poloniex.com:443, timeout: 10000ms)",
+      "ms": 10506
+    },
+    {
+      "id": "polymarket",
+      "status": "fail",
+      "reason": "NetworkError: polymarket GET https://api.perpetuals.polymarket.com/v1/info/instruments fetch failed: Connect Timeout Error (attempted address: api.perpetuals.polymarket.com:443, timeout: 10000ms)",
+      "ms": 10362
+    },
+    {
+      "id": "revolutx",
+      "status": "ok",
+      "symbol": "LINK/USD",
+      "bars": 5,
+      "ms": 4339
+    },
+    {
+      "id": "tokocrypto",
+      "status": "fail",
+      "reason": "NetworkError: tokocrypto GET https://www.tokocrypto.com/open/v1/common/symbols fetch failed: Connect Timeout Error (attempted address: www.tokocrypto.com:443, timeout: 10000ms)",
+      "ms": 10509
+    },
+    {
+      "id": "toobit",
+      "status": "fail",
+      "reason": "ExchangeNotAvailable: toobit GET https://api.toobit.com/api/v1/exchangeInfo 403 Forbidden <!DOCTYPE html>\n<html lang=\"en\" data-display-lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport",
+      "ms": 5519
+    },
+    {
+      "id": "upbit",
+      "status": "fail",
+      "reason": "NetworkError: upbit GET https://api.upbit.com/v1/market/all fetch failed: Connect Timeout Error (attempted address: api.upbit.com:443, timeout: 10000ms)",
+      "ms": 10514
+    },
+    {
+      "id": "weex",
+      "status": "fail",
+      "reason": "Error: Hostname/IP does not match certificate's altnames: Host: api-spot.weex.com. is not in the cert's altnames: DNS:kadastr38.ru",
+      "ms": 707
+    },
+    {
+      "id": "whitebit",
+      "status": "fail",
+      "reason": "NetworkError: whitebit GET https://whitebit.com/api/v4/public/assets fetch failed: Connect Timeout Error (attempted address: whitebit.com:443, timeout: 10000ms)",
+      "ms": 10489
+    },
+    {
+      "id": "woo",
+      "status": "ok",
+      "symbol": "XLM/USDT",
+      "bars": 5,
+      "ms": 746
+    },
+    {
+      "id": "woofipro",
+      "status": "fail",
+      "reason": "AuthenticationError: woofipro requires \"apiKey\" credential",
+      "ms": 867
+    },
+    {
+      "id": "xt",
+      "status": "fail",
+      "reason": "NetworkError: xt GET https://sapi.xt.com/v4/public/wallet/support/currency fetch failed: Connect Timeout Error (attempted address: sapi.xt.com:443, timeout: 10000ms)",
+      "ms": 10509
+    },
+    {
+      "id": "zaif",
+      "status": "skip",
+      "reason": "fetchOHLCV unsupported"
+    },
+    {
+      "id": "zebpay",
+      "status": "fail",
+      "reason": "NetworkError: zebpay GET https://sapi.zebpay.com/api/v2/ex/currencies fetch failed: Connect Timeout Error (attempted address: sapi.zebpay.com:443, timeout: 10000ms)",
+      "ms": 10260
+    }
+  ]
+}

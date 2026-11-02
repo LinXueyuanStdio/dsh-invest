@@ -446,8 +446,8 @@ check(json(updateNoWire)?.code === 'not-implemented', '无接线的 update-check
     const settingsFirst = await callAsync(registered[0].handler, { url: '/settings' });
     check(settingsFirst.statusCode === 200, '经 apply 的 GET /settings → 200',
       String(settingsFirst.statusCode));
-    check(json(settingsFirst)?.settings?.activeProvider === 'binance',
-      'GET /settings 回出厂当前源(binance)', JSON.stringify(json(settingsFirst)?.settings));
+    check(json(settingsFirst)?.settings !== undefined, 'GET /settings 回出厂设置',
+      JSON.stringify(json(settingsFirst)?.settings));
     let settingsCreatedEarly = true;
     try {
       await readFile(join(workspace, '.dsh-invest', 'settings.json'), 'utf8');

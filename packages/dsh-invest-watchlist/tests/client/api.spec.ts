@@ -22,23 +22,6 @@ function fakeFetch(handler: (url: string, init?: FetchInitLike) => FetchResponse
   };
 }
 
-describe('设置', () => {
-  it('读 activeProvider;失败/缺字段返回 undefined', async () => {
-    const ok = fakeFetch(() => response(200, { settings: { activeProvider: 'coinbase' } }));
-    const api = createWatchlistApi({ fetcher: ok.fetcher, sessionId: () => 's' });
-    expect(await api.settings()).toEqual({ activeProvider: 'coinbase' });
-    expect(ok.calls[0]?.url).toBe('/dsh-invest/settings');
-    expect(ok.calls[0]?.init?.headers).toMatchObject({ 'x-dsh-invest-session': 's' });
-
-    const missing = fakeFetch(() => response(200, { settings: {} }));
-    expect(await createWatchlistApi({ fetcher: missing.fetcher }).settings()).toBeUndefined();
-    const failed = fakeFetch(() => response(503, {}));
-    expect(await createWatchlistApi({ fetcher: failed.fetcher }).settings()).toBeUndefined();
-    const broken = fakeFetch(() => response(200, {}));
-    expect(await createWatchlistApi({ fetcher: broken.fetcher }).settings()).toBeUndefined();
-  });
-});
-
 describe('读文档', () => {
   it('工作区 + 会话头;返回 document/revision/source', async () => {
     const fetch = fakeFetch(() => response(200, {
@@ -60,6 +43,25 @@ describe('读文档', () => {
     expect(result.ok).toBe(true);
     expect(fetch.calls[0]?.url).toBe('/dsh-invest/watchlist?scope=global');
     expect(fetch.calls[0]?.init?.headers).not.toHaveProperty('x-dsh-invest-session');
+  });
+
+  it('有工作区就带 x-dsh-invest-workspace(会话服务给不出 cwd 时的兜底)', async () => {
+    const fetch = fakeFetch(() => response(200, { document: { revision: 0 }, source: 'default' }));
+    const api = createWatchlistApi({
+      fetcher: fetch.fetcher,
+      sessionId: () => 's-1',
+      workspace: () => '/ws/a',
+    });
+    await api.read('workspace');
+    expect(fetch.calls[0]?.init?.headers).toMatchObject({
+      'x-dsh-invest-session': 's-1',
+      'x-dsh-invest-workspace': '/ws/a',
+    });
+
+    // 空串按缺席处理:不写空头让 Host 去解析一个空路径。
+    const empty = fakeFetch(() => response(200, { document: { revision: 0 }, source: 'default' }));
+    await createWatchlistApi({ fetcher: empty.fetcher, workspace: () => '' }).read('workspace');
+    expect(empty.calls[0]?.init?.headers).not.toHaveProperty('x-dsh-invest-workspace');
   });
 
   it('revision 缺失时从 document 取;未知 source 归为 file', async () => {

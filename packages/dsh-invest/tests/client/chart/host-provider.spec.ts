@@ -176,11 +176,12 @@ describe('成功映射', () => {
 });
 
 describe('info', () => {
-  it('能列标的,但不声明流式与标的元数据', () => {
-    const info = createHostProvider('binance', stubFetch().fetchImpl).info();
-    expect(info.name).toBe('binance');
-    expect(info.displayName).toBe('binance');
-    expect(info.supportedTimeframes).toEqual(['1', '5', '15', '30', '60', '240', 'D', 'W', 'M']);
+  it('周期表来自源注册(核心没有静态表)', () => {
+    registerHostTimeframes('coinbase', ['1', '5', '15', '60', '360', 'D']);
+    const info = createHostProvider('coinbase', stubFetch().fetchImpl).info();
+    expect(info.name).toBe('coinbase');
+    expect(info.displayName).toBe('coinbase');
+    expect(info.supportedTimeframes).toEqual(['1', '5', '15', '60', '360', 'D']);
     // 三项都报"实现了这个方法";某个 venue 到底有没有目录/元数据由宿主回答。
     expect(info.capabilities).toEqual({ enumerate: true, stream: true, symbolInfo: true });
   });
@@ -190,18 +191,17 @@ describe('info', () => {
     expect(info.supportedTimeframes).toEqual([]);
   });
 
-  it('Binance 永续声明与现货相同的周期表', () => {
-    const info = createHostProvider('binancefutures', stubFetch().fetchImpl).info();
-    expect(info.name).toBe('binancefutures');
-    expect(info.supportedTimeframes).toEqual(['1', '5', '15', '30', '60', '240', 'D', 'W', 'M']);
+  it('插件注册的周期表能被读到,派生源按最长前缀回退', () => {
+    registerHostTimeframes('binance', ['1', '5', '60', 'D']);
+    const info = createHostProvider('binance', stubFetch().fetchImpl).info();
+    expect(info.supportedTimeframes).toEqual(['1', '5', '60', 'D']);
+    // `<base>_spot_*` / `<base>_perp_*` 与 base 共用周期表。
+    expect(createHostProvider('binance_spot_abc', stubFetch().fetchImpl).info().supportedTimeframes)
+      .toEqual(['1', '5', '60', 'D']);
   });
 
-  it('三个 venue 的周期表与宿主一致(跨半漂移守卫)', () => {
-    expect(VENUES.map((venue) => venue.id)).toEqual(['binance', 'coinbase', 'hyperliquid']);
-    for (const venue of VENUES) {
-      const info = createHostProvider(venue.id, stubFetch().fetchImpl).info();
-      expect(info.supportedTimeframes, venue.id).toEqual([...venue.timeframes]);
-    }
+  it('核心不再自带 venue:VENUES 为空(周期表只能来自注册)', () => {
+    expect(VENUES).toEqual([]);
   });
 });
 
@@ -614,9 +614,9 @@ describe('插件 venue 的周期表', () => {
     expect(info.supportedTimeframes).toEqual(['1', 'D']);
   });
 
-  it('内置表优先:插件登记不能覆盖 binance 的能力', () => {
-    registerHostTimeframes('binance', ['D']);
-    const info = createHostProvider('binance', stubFetch().fetchImpl).info();
-    expect(info.supportedTimeframes).toEqual(['1', '5', '15', '30', '60', '240', 'D', 'W', 'M']);
+  it('后登记覆盖先生效(同一 venue 以最后一次注册为准)', () => {
+    registerHostTimeframes('coinbase', ['D']);
+    const info = createHostProvider('coinbase', stubFetch().fetchImpl).info();
+    expect(info.supportedTimeframes).toEqual(['D']);
   });
 });

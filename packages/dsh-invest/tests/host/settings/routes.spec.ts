@@ -209,13 +209,11 @@ describe('PUT /settings', () => {
       method: 'PUT',
       chunks: [JSON.stringify({
         proxy: { enabled: true, url: 'http://127.0.0.1:7890' },
-        activeProvider: 'COINBASE',
         custom: [{ id: 'myapi', urlTemplate: 'https://example.test/bars' }],
       })],
     });
     expect(res.statusCode).toBe(200);
     const saved = json(res)['settings'] as Record<string, unknown>;
-    expect(saved['activeProvider']).toBe('coinbase');
     expect(saved['proxy']).toEqual({ enabled: true, url: 'http://127.0.0.1:7890' });
     expect(saved['custom']).toEqual([
       { id: 'myapi', label: 'myapi', urlTemplate: 'https://example.test/bars', enabled: true, proxy: { mode: 'global', url: '' } },

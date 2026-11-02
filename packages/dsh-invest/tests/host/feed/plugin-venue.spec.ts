@@ -89,3 +89,36 @@ describe('createHostFeedFor 接插件 venue', () => {
     expect(calls[0]).toBe('https://example.test/sh600519');
   });
 });
+
+describe('SDK 型源的错误分类', () => {
+  /** 一个只有 `bars`/`symbols`、并且按异常分类的 venue。 */
+  function sdkVenue(code: 'rate-limited' | 'not-covered' | 'upstream-error' | undefined): Venue {
+    return {
+      id: 'sdk',
+      provider: 'sdk',
+      timeframes: ['60'],
+      maxLimit: 1000,
+      notCoveredStatus: [],
+      ...(code === undefined ? {} : { classifyError: () => code }),
+      async bars() { throw new Error('429 too many requests'); },
+      async symbols() { throw new Error('does not have market symbol BTC'); },
+    };
+  }
+
+  it('bars 抛出的异常按 venue 的分类保留', async () => {
+    const feed = createHostFeed({ venues: [sdkVenue('rate-limited')] });
+    await expect(feed.bars({ venue: 'sdk', ticker: 'BTC', timeframe: '60' }))
+      .rejects.toMatchObject({ code: 'rate-limited' });
+  });
+
+  it('没有 classifyError 时仍是 upstream-error', async () => {
+    const feed = createHostFeed({ venues: [sdkVenue(undefined)] });
+    await expect(feed.bars({ venue: 'sdk', ticker: 'BTC', timeframe: '60' }))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+  });
+
+  it('标的枚举也走同一套分类', async () => {
+    const feed = createHostFeed({ venues: [sdkVenue('not-covered')] });
+    await expect(feed.symbols('sdk')).rejects.toMatchObject({ code: 'not-covered' });
+  });
+});

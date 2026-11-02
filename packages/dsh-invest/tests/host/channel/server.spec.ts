@@ -21,6 +21,7 @@ import {
   type HostFrame,
 } from '../../../src/host/channel/frames.ts';
 import { apply, isLoopback } from '../../../src/index.ts';
+import { MARKET_STREAM_PATH } from '../../../src/shared/market-stream.ts';
 import type { InvestActionInfo } from '../../../src/shared/actions.ts';
 import type { IndicatorEngineInfo } from '../../../src/shared/indicator/engine.ts';
 
@@ -753,7 +754,7 @@ describe('broadcast 与 navigate', () => {
 });
 
 describe('notifyDisplay(后台做完之后顺手让前端刷新)', () => {
-  test('只发给自报过该会话的页面,别的会话与还没自报的都不收', () => {
+  test('发给该会话的页面;还没自报的也发(否则 agent 改完状态页面不动)', () => {
     const channel = createChannel();
     const pageA = new FakeSocket();
     const pageB = new FakeSocket();
@@ -768,8 +769,16 @@ describe('notifyDisplay(后台做完之后顺手让前端刷新)', () => {
 
     expect(pageA.frames()).toEqual([{ ch: 'evt', topic: 'display', action: 'chart.set_symbol' }]);
     expect(pageB.frames()).toEqual([]);
-    // 还没自报的页面挂载时本来就会读到最新文档,不需要这条通知。
-    expect(unbound.frames()).toEqual([]);
+    /*
+     * 还没自报 ready 的连接**也要发**。2026-11-01 实测:agent `run.start` 成功、
+     * 页面却一直显示 interrupted,只有手动刷新才变;而当时 `list_actions` 报的是
+     * `connected: true, paths: []` —— 连接在、ready 没到,`entry.sessionId` 还是
+     * undefined。严格相等把它跳过,通知就打在空处。
+     *
+     * 「页面挂载时本来就会读到最新数据」这个理由只对图表成立(它挂载即读文档);
+     * 对一条**开着但还没握手完**的 Run 详情页不成立 —— 它已经画完了,不会自己再读。
+     */
+    expect(unbound.frames()).toEqual([{ ch: 'evt', topic: 'display', action: 'chart.set_symbol' }]);
     channel.dispose();
   });
 
@@ -1341,20 +1350,24 @@ describe('apply 的 upgrade 接线', () => {
     };
   }
 
-  test('registerUpgrade 在场时注册 /dsh-invest/ws,清理时撤销', () => {
+  test('registerUpgrade 在场时注册 /dsh-invest/ws 与行情升级路由,清理时撤销', () => {
     vi.spyOn(console, 'info').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const host = fakeHost({ withUpgrade: true });
     apply(host.ctx);
 
     expect(host.routes.map((route) => route.path)).toEqual(['/dsh-invest']);
-    expect(host.upgrades).toHaveLength(1);
-    expect(host.upgrades[0]?.path).toBe('/dsh-invest/ws');
-    expect(typeof host.upgrades[0]?.handler).toBe('function');
+    // 两条升级路由:动作通道与会话绑定,行情要跨工作区复用订阅,混在一条上会互相牵制。
+    expect(host.upgrades.map((route) => route.path)).toEqual([
+      '/dsh-invest/ws',
+      MARKET_STREAM_PATH,
+    ]);
+    for (const route of host.upgrades) expect(typeof route.handler).toBe('function');
 
     // 清理链是最后注册的那条 effect(回测动作的注册在它前面)。
     host.cleanups.at(-1)?.();
-    expect(host.disposed()).toBe(2);
+    // HTTP 前缀 + 两条升级路由,各一条 disposer。
+    expect(host.disposed()).toBe(3);
   });
 
   test('registerUpgrade 缺席时不抛错,HTTP 路由照常', () => {

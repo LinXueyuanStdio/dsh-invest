@@ -52,10 +52,19 @@ docs/architecture/         架构文档 —— **动手前先读 08-engineering 
                            (`D-xx` / `U-xx` 是跨篇锚点:裁定与待裁项就落在各自主题篇里)
 AGENTS.md / COMPATIBILITY.md / CONTRIBUTING.md
                            仓库级文档,不进 npm 包
-packages/dsh-invest/       ★ 核心包(npm 包名仍是 dsh-invest)
+packages/dsh-invest/       ★ 核心包(微内核;npm 包名仍是 dsh-invest)
   ├─ src/ tests/ scripts/ locale/ cordis.patch.yml icon.svg
   ├─ tsconfig*.json vitest.config.ts package.json
   └─ README*.md CHANGELOG.md LICENSE THIRD-PARTY-NOTICES.md   ← 这些随包发布
+packages/dsh-invest-pine/       引擎子插件(AGPL,独立版本节奏)
+packages/dsh-invest-watchlist/  自选视图子插件
+integrations/              ★ 应用插件:外部数据源 / 交易所接入,只依赖核心的服务面
+  ├─ dsh-invest-provider-binance/          Binance 行情 / 执行器 / 交易所适配器 / 湖驱动 / 图表 provider
+  ├─ dsh-invest-provider-ccxt/             CCXT 全部交易所(curated 5 个 + 运行时发现 99 个长尾;`bars`/`symbols` SDK 接缝)
+  ├─ dsh-invest-provider-tencent-finance/  腾讯 A 股 / 指数 K 线
+  ├─ dsh-invest-provider-eastmoney/        东方财富场内 ETF(目录 + 前复权 K 线)
+  ├─ dsh-invest-provider-sse/              上交所 ETF(目录 + 日线;周/月由日线聚合)
+  └─ dsh-invest-provider-szse/             深交所 ETF(目录 + 日线;周/月由日线聚合)
 references/                8 个参照项目的 symlink(只读)
 ```
 
@@ -67,6 +76,12 @@ CI 的 `pnpm/action-setup` 从那里读)。与 npm workspaces 的两处实际差
   对应声明 —— 哪怕根目录"恰好也有"。
 - **依赖的安装脚本默认不执行**(供应链保护)。需要跑脚本的依赖要显式列进
   `pnpm-workspace.yaml` 的 `allowBuilds`(现在只有 esbuild)。
+
+**微内核的判据**:核心里出现某个交易所的**协议知识**(字段名、签名、频道拼法)就是缺陷。
+一个交易所的全部实现应该落在 `integrations/dsh-invest-provider-*` 里,通过四张注册表接入:
+`investSources`(venue + 推送)、`investExecutors`(执行器工厂)、`investExchanges`(交易所适配器)、
+`investLakeVenues`(行情湖驱动)与 `ctx.invest.charts`(浏览器直连 provider + 周期表)。
+核心只认识契约与空表 —— `BUILTIN_PROVIDERS` / `VENUES` / `VENUE_STREAMS` 都是空的。
 
 两条**不要碰**的约束:
 

@@ -1,0 +1,122 @@
+import { describe, expect, it } from 'vitest';
+import { apply, name } from '../src/index.ts';
+import type { CtxLike, InjectedCtxLike } from '../src/shared/register.ts';
+
+/** 一张只记账的注册表。 */
+function table<T>() {
+  const entries: T[] = [];
+  return {
+    entries,
+    register(entry: T) {
+      entries.push(entry);
+      return () => {
+        const index = entries.indexOf(entry);
+        if (index >= 0) entries.splice(index, 1);
+      };
+    },
+    registerFactory(entry: T) {
+      entries.push(entry);
+      return () => {
+        const index = entries.indexOf(entry);
+        if (index >= 0) entries.splice(index, 1);
+      };
+    },
+  };
+}
+
+/** 造一个替身宿主:四个服务都在,effect 立即执行并记住 disposer。 */
+function host() {
+  const sources = table<Record<string, unknown>>();
+  const executors = table<Record<string, unknown>>();
+  const exchanges = table<Record<string, unknown>>();
+  const lake = table<Record<string, unknown>>();
+  const registries = new Map<string, unknown>([
+    ['investSources', sources],
+    ['investExecutors', executors],
+    ['investExchanges', exchanges],
+    ['investLakeVenues', lake],
+  ]);
+  const disposers: (() => void)[] = [];
+  const ctx: CtxLike = {
+    inject(_deps: readonly string[], fn: (injected: InjectedCtxLike) => void) {
+      fn({
+        get: (key: string) => registries.get(key),
+        effect: (callback: () => (() => void) | void) => {
+          const dispose = callback();
+          if (typeof dispose === 'function') disposers.push(dispose);
+        },
+      });
+    },
+    effect: (callback: () => (() => void) | void) => {
+      const dispose = callback();
+      if (typeof dispose === 'function') disposers.push(dispose);
+    },
+  };
+  return { ctx, sources, executors, exchanges, lake, disposers };
+}
+
+describe('apply', () => {
+  it('插件名与宿主 loader 的诊断名一致', () => {
+    expect(name).toBe('dsh-invest-provider-binance');
+  });
+
+  it('四个面都注册了,且每条都带得上实现', () => {
+    const { ctx, sources, executors, exchanges, lake } = host();
+    apply(ctx);
+
+    expect(sources.entries.map((entry) => (entry as { descriptor: { id: string } }).descriptor.id)).toEqual([
+      'binance',
+      'binancefutures',
+      'binance-testnet',
+    ]);
+    for (const source of sources.entries) {
+      const entry = source as { descriptor: { id: string }; venue?: unknown; stream?: { id?: string } };
+      expect(entry.venue).toBeDefined();
+      expect(entry.stream?.id).toBe(entry.descriptor.id);
+    }
+
+    expect(executors.entries.map((entry) => entry['id'])).toEqual(['binance', 'binancefutures']);
+    expect(executors.entries.map((entry) => entry['venue'])).toEqual(['binance', 'binancefutures']);
+
+    expect(exchanges.entries.map((entry) => entry['id'])).toEqual(['binance']);
+    expect((exchanges.entries[0] as { executorIds?: readonly string[] }).executorIds)
+      .toEqual(['binance', 'binancefutures']);
+
+    expect(lake.entries).toHaveLength(1);
+  });
+
+  it('工厂真的能造出执行器与湖驱动(出站面按调用点解析)', async () => {
+    const { ctx, executors, lake } = host();
+    apply(ctx);
+
+    const scope = {
+      root: '/tmp/ws',
+      now: () => 1_700_000_000_000,
+      egress: async () => async () => ({ ok: true, status: 200, json: async () => ({}) }),
+    };
+    const spot = (executors.entries[0] as { create: (s: typeof scope) => { id: string } }).create(scope);
+    expect(spot.id).toBe('binance');
+    const futures = (executors.entries[1] as { create: (s: typeof scope) => { id: string } }).create(scope);
+    expect(futures.id).toBe('binancefutures');
+
+    const driver = (lake.entries[0] as unknown as (http: unknown) => { id: string; marketTypes: readonly string[] })(
+      async () => ({ status: 200, body: { symbols: [] } }),
+    );
+    expect(driver.id).toBe('binance');
+    expect(driver.marketTypes).toEqual(['usdm']);
+  });
+
+  it('卸载时四个面的注册都被撤销', () => {
+    const { ctx, sources, executors, exchanges, lake, disposers } = host();
+    apply(ctx);
+    for (const dispose of disposers) dispose();
+    expect(sources.entries).toEqual([]);
+    expect(executors.entries).toEqual([]);
+    expect(exchanges.entries).toEqual([]);
+    expect(lake.entries).toEqual([]);
+  });
+
+  it('服务缺席时只告警,不抛', () => {
+    apply({ inject: (_deps, fn) => fn({ get: () => undefined }) });
+  });
+});

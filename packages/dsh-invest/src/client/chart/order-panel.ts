@@ -23,6 +23,7 @@ import {
 import { ArrowLeftRight, ChevronDown, Gem, Info, Minus, Percent, Plus, RefreshCw, Settings, X, createElement as lucideElement } from 'lucide';
 import { sharedBarStore } from '@luxalgo/vela';
 import type { ExecutorInfo, PendingApproval, PlaceOrderInput, TradingApi, TradingState } from '../trading-api.ts';
+import { clientChartProviders } from './provider-registry.ts';
 
 /** 面板语言。 */
 export type OrderPanelLocale = 'zh' | 'en';
@@ -886,7 +887,13 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
         const symbols = [currentSymbol, marketSymbol, ctx.symbol, instrumentId.replace(/\//g, ''), instrumentId]
           .filter((symbol): symbol is string => typeof symbol === 'string' && symbol !== '');
         const ticker = instrumentId.replace(/\//g, '');
-        const providerNames = [...new Set(['binance', venueOfSymbol(currentSymbol), 'coinbase', 'hyperliquid'])];
+        // 候选 provider:当前标的的宿主源 + 核心自带的两个 + 插件注册的直连源。
+        const providerNames = [...new Set([
+          venueOfSymbol(currentSymbol),
+          'coinbase',
+          'hyperliquid',
+          ...clientChartProviders().map((provider) => provider.id),
+        ])];
         const attempts: Array<{ provider: string; ticker: string }> = [];
         for (const symbol of symbols) {
           const resolved = data.resolve(symbol);

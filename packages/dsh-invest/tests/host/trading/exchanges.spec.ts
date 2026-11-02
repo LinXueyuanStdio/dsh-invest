@@ -79,7 +79,7 @@ function fakeAdapter(): ExchangeAdapter {
       const sources = input.capabilities.flatMap((capability) => {
         if (!capability.available || capability.kind !== 'data') return [];
         const market = capability.market === 'perp' ? 'perp' : 'spot';
-        return [{ market, label: `${input.label} · ${market}`, baseUrl: `https://${market}.fake.test`, symbolHint: 'keep' as const }];
+        return [{ market, label: `${input.label} · ${market}`, baseUrl: `https://${market}.fake.test` }];
       });
       return { accounts, sources };
     },

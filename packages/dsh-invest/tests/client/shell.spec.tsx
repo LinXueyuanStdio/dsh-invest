@@ -26,6 +26,7 @@ import {
   setSessionId,
   type Shell,
 } from '../../src/client/shell.ts';
+import { getRequestWorkspace } from '../../src/client/session.ts';
 import { apply } from '../../src/client/index.ts';
 import type { FetchResponseLike, FetchLike } from '../../src/client/shell.ts';
 import { DEFAULT_CHART_DOCUMENT } from '../../src/shared/document.ts';
@@ -136,10 +137,16 @@ interface TestSessionSnapshot {
   session?: { header?: { cwd?: unknown } };
 }
 
+/** 会话列表快照(真实宿主的形状:`byId[id].cwd`)。 */
+interface TestSessionsSnapshot {
+  byId?: Record<string, { cwd?: unknown } | undefined>;
+}
+
 /** tab 正文的会话 props 替身。 */
 interface TestSessionProps {
   sessionId?: unknown;
   useSession?: (selector: (snapshot: TestSessionSnapshot) => unknown) => unknown;
+  useSessions?: (selector: (snapshot: TestSessionsSnapshot) => unknown) => unknown;
 }
 
 /** 渲染 tab 正文(真的 React)。 */
@@ -471,6 +478,49 @@ describe('会话绑定(P0a)', () => {
 
     const ready = socket.frames().find((frame) => frame.topic === 'ready');
     expect(ready).toMatchObject({ sessionId: 'session-a', workspace: '/ws/session-a' });
+    view.unmount();
+  });
+
+  test('真实宿主形状:useSession 没有 header,工作区来自 useSessions 列表', () => {
+    const shell = mountTestShell();
+    const socket = lastSocket();
+    socket.open();
+    shell.setPage('chart', () => createElement('div', null, 'ready'));
+
+    /*
+     * 宿主 0.2 的 `useSession` snapshot 只有 sessionId/投影,没有 session.header;
+     * cwd 只存在于会话列表。这条用例钉住那份形状 —— 否则工作区永远是 undefined,
+     * 图表侧栏的自选面板会被判成 global scope。
+     */
+    const useSession = (selector: (snapshot: TestSessionSnapshot) => unknown): unknown =>
+      selector({ sessionId: 'session-a' });
+    const useSessions = (selector: (snapshot: TestSessionsSnapshot) => unknown): unknown =>
+      selector({ byId: { 'session-a': { cwd: '/ws/session-a' } } });
+
+    const view = renderTab({ useSession, useSessions });
+
+    const ready = socket.frames().find((frame) => frame.topic === 'ready');
+    expect(ready).toMatchObject({ sessionId: 'session-a', workspace: '/ws/session-a' });
+    expect(getRequestWorkspace()).toBe('/ws/session-a');
+    view.unmount();
+  });
+
+  test('两个选择器都在时,工作区以会话列表为准', () => {
+    const shell = mountTestShell();
+    const socket = lastSocket();
+    socket.open();
+    shell.setPage('chart', () => createElement('div', null, 'ready'));
+
+    const useSessions = (selector: (snapshot: TestSessionsSnapshot) => unknown): unknown =>
+      selector({ byId: { 'session-a': { cwd: '/ws/listed' } } });
+    const view = renderTab({
+      sessionId: 'session-a',
+      useSession: sessionHook('session-a'),
+      useSessions,
+    });
+
+    const ready = socket.frames().find((frame) => frame.topic === 'ready');
+    expect(ready).toMatchObject({ sessionId: 'session-a', workspace: '/ws/listed' });
     view.unmount();
   });
 

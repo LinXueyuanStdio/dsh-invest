@@ -1,0 +1,50 @@
+# Changelog
+
+## 0.2.0
+
+- **真实 ccxt 与 E2E**:devDependency 钉 `ccxt@4.5.90`(104 所),新增 104 所真实构造
+  矩阵;E2E 用 `DSH_INVEST_CCXT_MODULE` 注入 mock,Playwright 真实点击+截图覆盖
+  ccxt 图表、交易所 Key、账户卡与下单。
+- **真实公网烟测**:新增 `scripts/network-smoke.mjs`，对 104 所逐个 `loadMarkets` +
+  `fetchOHLCV`，产出 `artifacts/ccxt-network/report.json`（本机 19 ok / 71 fail /
+  14 skip；失败绝大多数是出网超时/403，不是代码异常）。
+- **真实 ccxt 出站修复（关键）**:之前把 `fetch` 覆盖成两参函数，而 ccxt 的
+  `fetch` 是四参方法；所有真实请求都把 `'GET'` 当成 init 展开。现在改用 ccxt 的
+  `fetchImplementation`（两参 WHATWG）注入核心出站面。真实 Gate 已能取 6670 个市场
+  与 K 线，真实公网图表 e2e 通过。
+- **真实公网图表扩展到 Coinbase / Hyperliquid**:本机直连超时,但 E2E 通过
+  `HTTP_PROXY` 写进全局代理设置后可取数;三个交易所的 `*.HOST` 图表 e2e 全部通过。
+- **E2E 扩展**:新增 CCXT 自选故事（gate:BTC/USDT → GATE.HOST 图表）、真实 Gate 图表
+  （API 播种，绕过 Vela 导入 worker）、挂单撤销/对账/资金费率断言；`e2e:lake` 加入
+  ccxt gate 驱动，验证回填真的落盘。
+- **`from=0` 健壮性**:图表首屏可能请求 `from=0`；Gate 会把它当成「一万根以前」
+  拒绝。venue 现在对 `from<=0` 不传 `since`，按 limit 取最近 N 根。
+- **执行器工厂注册修正**:`investExecutors` 必须用 `registerFactory`;之前误用
+  `register` 让 `/executors` 只有 id、没有 modes,交易账户页看不到 ccxt 提供商。
+
+- **覆盖 ccxt 的全部交易所**:curated 五个(Coinbase / Hyperliquid / OKX / Bybit /
+  Kraken)之外,其余 99 个在 `import('ccxt')` 成功后由 `discoverExchangeIds()` 运行时
+  发现并注册成长尾源。**不做静态排除**:`binance` 与原生插件撞 id 时由注册表逐条
+  拒绝(运行时让位),`binanceusdm` / `coinbaseexchange` 等全部保留。
+- **长尾源是尽力而为**:`market: 'any'` 按 ccxt 市场表过滤标的,`type` 由每个市场
+  自己决定;不参与动态选股,避免一次筛股打 100 个端点。
+- **注册逐条隔离**:一条源撞车只让那一条缺席,不会废掉同批其它源。
+- 长尾只走宿主 `.HOST`;浏览器直连 provider 仍只有 Coinbase / Hyperliquid。
+- **M4 交易执行器**:每个交易所 × 市场一个工厂(`ccxt:<id>:spot` / `:perp`),
+  覆盖 place / orderStatus / openOrders / cancel / snapshot / funding / reconcile /
+  probe;限价未成交返回挂单、成交返回流水;perp 先设杠杆;testnet 走沙箱。
+- **M3 交易所 Key**:每个交易所一个通用 `ExchangeAdapter`；凭据字段来自
+  `requiredCredentials`，probe 用 `loadMarkets`/`fetchBalance` 判行情与账户，
+  cards 派生 spot/perp 账户卡与数据源卡，testnet 由 `has.sandbox` 决定。
+- **M2 行情湖**:每个 `has.fetchOHLCV` 的交易所注册一条 `BarSource`(spot/perp),
+  名录来自 ccxt markets、K 线走 `fetchOHLCV`、权重来自 `rateLimit`、错误三分类;
+  湖符号用 percent-encoding 保证路径安全。
+- **M1 能力对齐**:发现阶段读 ccxt 的 `has` / `timeframes` / `requiredCredentials`;
+  周期表按交易所映射,`has.fetchOHLCV=false` 的源周期表为空;错误按
+  `rate-limited` / `not-covered` / `upstream-error` 三分类;启用 ccxt 限速;
+  标的表在 `precisionMode` 可判定时带 `mintick`。
+
+## 0.1.0
+
+- 首个版本:curated 五个源(Coinbase / Hyperliquid / OKX / Bybit / Kraken)的公开 K 线、
+  Hyperliquid WS 推送与浏览器直连 provider;ccxt 动态加载、零运行期依赖。

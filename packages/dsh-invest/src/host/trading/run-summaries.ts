@@ -19,7 +19,7 @@ export interface RunSummaryInput {
   readonly run: TradingRun;
   /** `result.json` 原文；文件不存在时 undefined。 */
   readonly result: unknown;
-  /** `transactions.jsonl` 的记录（按 seq 顺序）。 */
+  /** `transaction.csv` 折回的记录（按顺序）。 */
   readonly transactions: readonly Record<string, unknown>[];
   readonly now: number;
 }

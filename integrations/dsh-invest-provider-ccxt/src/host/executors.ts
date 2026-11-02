@@ -1,0 +1,451 @@
+/**
+ * 通用 ccxt 交易执行器：一个「交易所 × 市场类型」一个工厂。
+ *
+ * 只走 ccxt 的 unified 面：`createOrder` / `fetchOrder` / `fetchOpenOrders` /
+ * `cancelOrder` / `fetchBalance` / `fetchPositions` / `fetchFundingRate`。交易所的
+ * 私有字段差异由 ccxt 自己吸收；ccxt 没统一的，报可读错误而不是猜。
+ *
+ * 执行器 id 与 M3 适配器声明的 `executorIds` 共用 {@link executorIdFor}。
+ *
+ * @module dsh-invest-provider-ccxt/host/executors
+ */
+
+import type {
+  AccountState,
+  CredentialField,
+  ExecutorFactory,
+  ExecutorScope,
+  FundingView,
+  HoldingView,
+  OrderIntent,
+  OrderStatusView,
+  RestingOrder,
+  TradingAccount,
+  TradingExecutor,
+} from 'dsh-invest';
+import type { CcxtExchangeInfo } from './discovery.ts';
+import { credentialFieldsOf, ccxtFetchOf, executorIdFor } from './exchange.ts';
+import { loadCcxtExchange, type CcxtExchangeLike, type CcxtLoader } from './venue.ts';
+
+/** 稳定币集合：现货快照把它们当现金。 */
+const STABLES = new Set(['USDT', 'USDC', 'USD', 'BUSD', 'FDUSD', 'DAI', 'TUSD']);
+
+/** 执行器工厂的可注入面(测试用)。 */
+export interface CcxtExecutorOptions {
+  readonly info: CcxtExchangeInfo;
+  readonly market: 'spot' | 'perp';
+  readonly scope: ExecutorScope;
+  readonly load?: CcxtLoader;
+}
+
+/** 订单的参考价(与核心 `shared/trading` 同义)。 */
+function orderPrice(intent: OrderIntent): number {
+  return intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
+}
+
+/** 把 `venue:ticker` 折回 ccxt 的 unified symbol。 */
+function symbolOf(instrumentId: string): string {
+  const colon = instrumentId.indexOf(':');
+  return colon === -1 ? instrumentId : instrumentId.slice(colon + 1);
+}
+
+/** 只留非空凭据。 */
+function credentialsOf(supplied?: Readonly<Record<string, string>>): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const [key, value] of Object.entries(supplied ?? {})) {
+    if (typeof value === 'string' && value.trim() !== '') values[key] = value.trim();
+  }
+  return values;
+}
+
+/** 记录形状。 */
+function recordOf(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : {};
+}
+
+/** 数值字段;非有限数返回 undefined。 */
+function numberOf(record: Record<string, unknown>, key: string): number | undefined {
+  const value = record[key];
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  return undefined;
+}
+
+/** 必填数值字段。 */
+function requiredNumber(record: Record<string, unknown>, key: string): number {
+  const value = numberOf(record, key);
+  if (value === undefined) throw new Error(`ccxt: 响应缺少 ${key}`);
+  return value;
+}
+
+/** 字符串字段。 */
+function stringOf(record: Record<string, unknown>, key: string): string | undefined {
+  const value = record[key];
+  return typeof value === 'string' && value !== '' ? value : typeof value === 'number' ? String(value) : undefined;
+}
+
+/** 一张单的费用(折计价币;ccxt 只给单条 fee 时用它)。 */
+function feeOf(record: Record<string, unknown>): number | undefined {
+  const fee = recordOf(record['fee']);
+  return numberOf(fee, 'cost');
+}
+
+/** ccxt 状态 → 核心状态。 */
+function statusOf(status: unknown, filled: number, amount: number): OrderStatusView['status'] {
+  if (status === 'closed' || status === 'filled') return 'filled';
+  if (status === 'canceled' || status === 'cancelled') return 'canceled';
+  if (status === 'expired') return 'expired';
+  if (status === 'rejected') return 'rejected';
+  if (status === 'open' || status === 'new') return filled > 0 || (amount > 0 && filled >= amount) ? 'partial' : 'open';
+  return filled > 0 ? 'partial' : 'open';
+}
+
+/** 认证类失败。 */
+function isAuthError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /api.?key|signature|unauthori[sz]ed|authentication|permission|invalid key|401|403/i.test(message);
+}
+
+/**
+ * 造一个执行器。
+ * @param options - 能力、市场、作用域与加载器。
+ * @returns `TradingExecutor`。
+ */
+export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecutor {
+  const { info, market, scope } = options;
+  const load = options.load ?? loadCcxtExchange;
+  const now = scope.now;
+  /** 每个账户/模式/Key 尾号一份客户端:markets 与 ccxt 限速器复用才有意义。 */
+  const clients = new Map<string, Promise<CcxtExchangeLike>>();
+
+  function credentialsChecked(supplied?: Readonly<Record<string, string>>): Record<string, string> {
+    const credentials = credentialsOf(supplied);
+    for (const key of info.requiredCredentials) {
+      if ((credentials[key] ?? '') === '') throw new Error('ccxt-credentials-missing');
+    }
+    return credentials;
+  }
+
+  function exchangeOf(account: TradingAccount, credentials: Record<string, string>): Promise<CcxtExchangeLike> {
+    const key = `${account.id}:${account.mode}:${(credentials['apiKey'] ?? '').slice(-4)}`;
+    let pending = clients.get(key);
+    if (pending === undefined) {
+      pending = (async () => {
+        const egress = await scope.egress(account.connectionId);
+        const exchange = await load(info.id, ccxtFetchOf(egress), {
+          ...credentials,
+          ...(account.mode === 'testnet' ? { sandbox: true } : {}),
+        });
+        if (account.mode === 'testnet' && typeof exchange.setSandboxMode === 'function') {
+          exchange.setSandboxMode(true);
+        }
+        return exchange;
+      })();
+      // 加载失败不缓存:下一次可以重试。
+      pending = pending.catch((error: unknown) => {
+        clients.delete(key);
+        throw error;
+      });
+      clients.set(key, pending);
+    }
+    return pending;
+  }
+
+  const executor: TradingExecutor = {
+    id: executorIdFor(info.id, market),
+    modes: info.sandbox ? ['testnet', 'live'] : ['live'],
+    market,
+    orderTypes: ['limit', 'market'],
+    credentialFields: credentialFieldsOf(info),
+
+    async place(intent: OrderIntent, account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<unknown> {
+      const credentials = credentialsChecked(supplied);
+      const exchange = await exchangeOf(account, credentials);
+      if (typeof exchange.createOrder !== 'function') throw new Error(`ccxt: ${info.id} 不支持 createOrder`);
+      const symbol = symbolOf(intent.instrumentId);
+      if (market === 'perp' && intent.leverage !== undefined && typeof exchange.setLeverage === 'function') {
+        // 杠杆设置失败不该挡住下单:交易所可能沿用账户当前档位。
+        await exchange.setLeverage(intent.leverage, symbol).catch(() => undefined);
+      }
+
+      const amount = typeof exchange.amountToPrecision === 'function'
+        ? Number(exchange.amountToPrecision(symbol, intent.qty))
+        : intent.qty;
+      const price = intent.type === 'limit'
+        ? (typeof exchange.priceToPrecision === 'function'
+          ? Number(exchange.priceToPrecision(symbol, intent.limitPrice))
+          : intent.limitPrice)
+        : undefined;
+      const params: Record<string, unknown> = { clientOrderId: intent.clientOrderId };
+      if (intent.type === 'limit' && intent.stopPrice !== undefined && intent.stopPrice > 0) {
+        params['stopPrice'] = intent.stopPrice;
+      }
+      if (intent.reduceOnly === true) params['reduceOnly'] = true;
+
+      const raw = await exchange.createOrder(symbol, intent.type, intent.side, amount, price, params);
+      const order = recordOf(raw);
+      const filled = numberOf(order, 'filled') ?? 0;
+      const total = numberOf(order, 'amount') ?? amount;
+      const average = numberOf(order, 'average') ?? numberOf(order, 'price') ?? orderPrice(intent);
+      const cost = numberOf(order, 'cost') ?? filled * average;
+      const feeNotional = feeOf(order);
+      const venueOrderId = stringOf(order, 'id');
+      const status = statusOf(order['status'], filled, total);
+      const common = {
+        clientOrderId: intent.clientOrderId,
+        accountId: account.id,
+        instrumentId: intent.instrumentId,
+        side: intent.side,
+      } as const;
+
+      if (intent.type === 'limit' && filled < total && (status === 'open' || status === 'partial')) {
+        const resting: RestingOrder = {
+          resting: true,
+          ...common,
+          type: 'limit',
+          qty: intent.qty,
+          price: intent.limitPrice,
+          filledQty: filled,
+          ...(filled > 0 ? { filledNotional: cost } : {}),
+          ...(feeNotional === undefined ? {} : { feeNotional }),
+          ...(venueOrderId === undefined ? {} : { venueOrderId }),
+          createdAt: now(),
+        };
+        return resting;
+      }
+
+      if (filled <= 0) throw new Error('ccxt-order-not-filled');
+      return {
+        ...common,
+        qty: filled,
+        price: filled > 0 ? cost / filled : average,
+        notional: cost,
+        ...(feeNotional === undefined ? {} : { feeNotional }),
+        at: now(),
+        ...(venueOrderId === undefined ? {} : { venueOrderId }),
+      };
+    },
+
+    async orderStatus(account: TradingAccount, order: RestingOrder, supplied?: Readonly<Record<string, string>>): Promise<OrderStatusView> {
+      const credentials = credentialsChecked(supplied);
+      const exchange = await exchangeOf(account, credentials);
+      if (typeof exchange.fetchOrder !== 'function') throw new Error(`ccxt: ${info.id} 不支持 fetchOrder`);
+      const symbol = symbolOf(order.instrumentId);
+      const id = order.venueOrderId ?? order.clientOrderId;
+      const raw = await exchange.fetchOrder(id, symbol, { clientOrderId: order.clientOrderId });
+      const record = recordOf(raw);
+      const filled = numberOf(record, 'filled') ?? 0;
+      const average = numberOf(record, 'average') ?? numberOf(record, 'price') ?? order.price;
+      const cost = numberOf(record, 'cost') ?? filled * average;
+      const feeNotional = feeOf(record);
+      const venueOrderId = stringOf(record, 'id');
+      return {
+        status: statusOf(record['status'], filled, order.qty),
+        filledQty: filled,
+        filledNotional: cost,
+        ...(feeNotional === undefined ? {} : { feeNotional }),
+        ...(venueOrderId === undefined ? {} : { venueOrderId }),
+      };
+    },
+
+    async openOrders(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<readonly unknown[]> {
+      const credentials = credentialsChecked(supplied);
+      const exchange = await exchangeOf(account, credentials);
+      if (typeof exchange.fetchOpenOrders !== 'function') return [];
+      const rows = await exchange.fetchOpenOrders();
+      if (!Array.isArray(rows)) return [];
+      return rows.map((row) => {
+        const order = recordOf(row);
+        const id = stringOf(order, 'id');
+        return {
+          ...(id === undefined ? {} : { id, orderId: id }),
+          clientOrderId: stringOf(order, 'clientOrderId') ?? id ?? '',
+          ...(stringOf(order, 'side') === undefined ? {} : { side: stringOf(order, 'side') }),
+          ...(numberOf(order, 'amount') === undefined ? {} : { qty: numberOf(order, 'amount') }),
+          ...(numberOf(order, 'price') === undefined ? {} : { price: numberOf(order, 'price') }),
+          filledQty: numberOf(order, 'filled') ?? 0,
+          ...(stringOf(order, 'status') === undefined ? {} : { status: stringOf(order, 'status') }),
+        };
+      });
+    },
+
+    async cancel(account: TradingAccount, clientOrderId: string, supplied?: Readonly<Record<string, string>>): Promise<boolean> {
+      const credentials = credentialsChecked(supplied);
+      const exchange = await exchangeOf(account, credentials);
+      if (typeof exchange.fetchOpenOrders !== 'function' || typeof exchange.cancelOrder !== 'function') return false;
+      const rows = await exchange.fetchOpenOrders();
+      const open = rows.map(recordOf);
+      const target = open.find((row) =>
+        stringOf(row, 'clientOrderId') === clientOrderId || stringOf(row, 'id') === clientOrderId);
+      if (target === undefined) return false;
+      const id = stringOf(target, 'id') ?? clientOrderId;
+      const symbol = stringOf(target, 'symbol');
+      await exchange.cancelOrder(id, symbol);
+      return true;
+    },
+
+    async snapshot(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<{
+      readonly cash: number;
+      readonly positions: readonly HoldingView[];
+      readonly equity?: number;
+    }> {
+      const credentials = credentialsChecked(supplied);
+      const exchange = await exchangeOf(account, credentials);
+      if (typeof exchange.fetchBalance !== 'function') throw new Error(`ccxt: ${info.id} 不支持 fetchBalance`);
+      const balance = recordOf(await exchange.fetchBalance());
+      const total = recordOf(balance['total']);
+      let cash = 0;
+      for (const stable of STABLES) {
+        const value = numberOf(total, stable);
+        if (value !== undefined && value > 0) cash += value;
+      }
+
+      if (market === 'perp') {
+        const positions: HoldingView[] = [];
+        if (typeof exchange.fetchPositions === 'function') {
+          for (const row of await exchange.fetchPositions()) {
+            const position = recordOf(row);
+            const contracts = numberOf(position, 'contracts') ?? 0;
+            if (contracts === 0) continue;
+            const contractSize = numberOf(position, 'contractSize') ?? 1;
+            const markPrice = numberOf(position, 'markPrice') ?? 0;
+            const side = stringOf(position, 'side');
+            const qty = contracts * contractSize * (side === 'short' ? -1 : 1);
+            const notional = Math.abs(numberOf(position, 'notional') ?? qty * markPrice);
+            const symbol = stringOf(position, 'symbol') ?? '';
+            if (symbol === '') continue;
+            positions.push({
+              instrumentId: symbol,
+              qty,
+              avgPrice: numberOf(position, 'entryPrice') ?? markPrice,
+              markPrice,
+              notional,
+              ...(numberOf(position, 'liquidationPrice') === undefined
+                ? {}
+                : { liquidationPrice: numberOf(position, 'liquidationPrice') }),
+              ...(numberOf(position, 'leverage') === undefined
+                ? {}
+                : { leverage: numberOf(position, 'leverage') }),
+              ...(stringOf(position, 'marginMode') === 'cross' || stringOf(position, 'marginMode') === 'isolated'
+                ? { marginMode: stringOf(position, 'marginMode') as 'cross' | 'isolated' }
+                : {}),
+            });
+          }
+        }
+        return { cash, positions, equity: cash };
+      }
+
+      const positions: HoldingView[] = [];
+      for (const asset of Object.keys(total)) {
+        if (STABLES.has(asset)) continue;
+        const qty = numberOf(total, asset) ?? 0;
+        if (qty <= 0) continue;
+        let markPrice = 0;
+        if (typeof exchange.fetchTicker === 'function') {
+          try {
+            const ticker = recordOf(await exchange.fetchTicker(`${asset}/USDT`));
+            markPrice = numberOf(ticker, 'last') ?? numberOf(ticker, 'close') ?? 0;
+          } catch {
+            // 拿不到价格就不把这项当持仓;0 会把组合估值拉错。
+          }
+        }
+        if (markPrice <= 0) continue;
+        positions.push({
+          instrumentId: `${asset}/USDT`,
+          qty,
+          avgPrice: markPrice,
+          markPrice,
+          notional: qty * markPrice,
+        });
+      }
+      return { cash, positions };
+    },
+
+    async reconcile(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<{ ok: boolean; message?: string }> {
+      try {
+        const credentials = credentialsChecked(supplied);
+        const exchange = await exchangeOf(account, credentials);
+        if (typeof exchange.fetchBalance !== 'function') return { ok: false, message: 'ccxt 不支持 fetchBalance' };
+        await exchange.fetchBalance();
+        if (typeof exchange.fetchOpenOrders === 'function') await exchange.fetchOpenOrders();
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, message: error instanceof Error ? error.message : String(error) };
+      }
+    },
+
+    async probe(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<{ state: AccountState; message?: string }> {
+      try {
+        const credentials = credentialsChecked(supplied);
+        const exchange = await exchangeOf(account, credentials);
+        if (typeof exchange.fetchBalance !== 'function') {
+          return { state: 'unauthorized', message: 'ccxt 不支持 fetchBalance' };
+        }
+        await exchange.fetchBalance();
+        return { state: 'connected' };
+      } catch (error) {
+        return {
+          state: isAuthError(error) ? 'unauthorized' : 'unreachable',
+          message: error instanceof Error ? error.message : String(error),
+        };
+      }
+    },
+  };
+
+  if (market === 'perp') {
+    executor.funding = async (
+      account: TradingAccount,
+      instrumentId: string,
+      supplied?: Readonly<Record<string, string>>,
+    ): Promise<FundingView> => {
+      const credentials = credentialsChecked(supplied);
+      const exchange = await exchangeOf(account, credentials);
+      if (typeof exchange.fetchFundingRate !== 'function') {
+        throw new Error(`ccxt: ${info.id} 不支持 fetchFundingRate`);
+      }
+      const symbol = symbolOf(instrumentId);
+      const raw = recordOf(await exchange.fetchFundingRate(symbol));
+      const rate = numberOf(raw, 'fundingRate');
+      if (rate === undefined) throw new Error(`ccxt: ${info.id} 没有返回资金费率`);
+      const markPrice = numberOf(raw, 'markPrice');
+      const nextFundingTime = numberOf(raw, 'nextFundingTime');
+      return {
+        instrumentId,
+        rate,
+        ...(markPrice === undefined ? {} : { markPrice }),
+        ...(nextFundingTime === undefined ? {} : { nextFundingTime }),
+      };
+    };
+  }
+
+  return executor;
+}
+
+/**
+ * 造一个执行器工厂。
+ * @param info - 交易所能力。
+ * @param market - 现货还是永续。
+ * @param options - 加载器(测试注入)。
+ * @returns `ExecutorFactory`。
+ */
+export function createCcxtExecutorFactory(
+  info: CcxtExchangeInfo,
+  market: 'spot' | 'perp',
+  options: { readonly load?: CcxtLoader } = {},
+): ExecutorFactory {
+  return {
+    id: executorIdFor(info.id, market),
+    venue: info.id,
+    create(scope: ExecutorScope): TradingExecutor {
+      return createCcxtExecutor({
+        info,
+        market,
+        scope,
+        ...(options.load === undefined ? {} : { load: options.load }),
+      });
+    },
+  };
+}

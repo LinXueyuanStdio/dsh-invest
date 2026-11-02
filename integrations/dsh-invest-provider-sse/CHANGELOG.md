@@ -1,0 +1,10 @@
+# Changelog
+
+## 0.1.0
+
+- 首个版本：向核心 `investSources` 注册 venue `sse`（上交所场内 ETF）。
+- 目录：`commonQuery.do` 的「ETF 基金列表」分页（一页 100 条，串行读完），
+  `type: etf`，只收沪市 ETF 代码段。
+- K 线：`yunhq` 的 `dayk` 日线，`D / W / M`；周/月由日线按 ISO 周与自然月聚合。
+- 带 Referer 请求（目录端点的硬门槛）；形状不对的 ticker 在请求前折成
+  `not-covered`，不打上游。

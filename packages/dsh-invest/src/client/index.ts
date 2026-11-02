@@ -307,8 +307,9 @@ export function apply(ctx: ClientCtx): void {
       });
 
       /*
-       * 正文组件收下宿主的会话标准 props(`sessionId` / `useSession`)并原样传给
-       * `InvestTab` —— 它据此把会话 id 放进请求头,Host 才能选中这个会话的工作区。
+       * 正文组件收下宿主的会话标准 props(`sessionId` / `useSession` /
+       * `useSessions`)并原样传给 `InvestTab` —— 它据此把会话 id 放进请求头、
+       * 从会话列表拿到工作区,Host 才能选中这个会话的工作区。
        * props 在测试/旧宿主里可能整个缺席,所以参数是可选的。
        */
       const disposeBody = slots.inject(BODY_SLOT, () => slots.register(
@@ -317,6 +318,7 @@ export function apply(ctx: ClientCtx): void {
           localeSource,
           sessionId: props?.sessionId,
           useSession: props?.useSession,
+          useSessions: props?.useSessions,
           ...(spec.page === undefined ? {} : { page: spec.page }),
         }),
       ));

@@ -8,9 +8,9 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { createBinanceExchange, probeBinance, type BinanceBases } from '../../../src/host/trading/binance-exchange.ts';
-import type { EgressFetch } from '../../../src/host/feed/egress.ts';
-import type { ExchangeSourceSettings } from '../../../src/shared/settings.ts';
+import { createBinanceExchange, probeBinance, type BinanceBases } from '../src/host/binance-exchange.ts';
+import type { EgressFetch } from 'dsh-invest';
+import type { ExchangeSourceSettings } from 'dsh-invest';
 
 const BASES: BinanceBases = {
   spot: 'https://spot.test',
@@ -70,8 +70,8 @@ describe('Binance exchange adapter', () => {
     });
     expect(cards.accounts.map((account) => account.executorId)).toEqual(['binance', 'binancefutures']);
     expect(cards.sources).toEqual([
-      { market: 'spot', label: 'Main · Spot', baseUrl: 'https://spot-data.test', symbolHint: 'binance' },
-      { market: 'perp', label: 'Main · Futures', baseUrl: 'https://futures-data.test', symbolHint: 'binance' },
+      { market: 'spot', label: 'Main · Spot', baseUrl: 'https://spot-data.test' },
+      { market: 'perp', label: 'Main · Futures', baseUrl: 'https://futures-data.test' },
     ]);
   });
 
@@ -108,11 +108,10 @@ describe('Binance exchange adapter', () => {
       connectionId: 'binance-live-a1',
       exchangeId: 'binance',
       market: 'spot',
-      symbolHint: 'binance',
     };
     const venue = adapter.venue(source)!;
     expect(venue.id).toBe('binance_spot_x');
-    const request = venue.request({ ticker: 'BTCUSDT', timeframe: '60', from: 1, to: 2, limit: 10 });
+    const request = venue.request!({ ticker: 'BTCUSDT', timeframe: '60', from: 1, to: 2, limit: 10 });
     expect(request.url.startsWith('https://spot.mirror.test/api/v3/klines?')).toBe(true);
   });
 });

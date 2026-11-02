@@ -18,12 +18,22 @@ afterEach(async () => {
 });
 
 describe('RunJournal', () => {
-  it('allocates monotonic per-kind seq and stamps runId/at', async () => {
-    await expect(journal.append('transactions', { type: 'intent' })).resolves.toBe(1);
-    await expect(journal.append('transactions', { type: 'submit' })).resolves.toBe(2);
+  it('folds transaction.csv rows back into intent/fill records with seq', async () => {
+    await expect(journal.append('transactions', {
+      type: 'intent',
+      intent: {
+        clientOrderId: 'c1', runId: 'run_1', accountId: 'a1', instrumentId: 'BTC/USDT',
+        side: 'buy', type: 'limit', qty: 1, limitPrice: 100, basis: 'breakout', exitPlan: 'stop 95',
+      },
+    })).resolves.toBe(2);
+    await expect(journal.append('transactions', {
+      type: 'fill',
+      fill: { clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, price: 100, notional: 100, feeNotional: 0.1, at: 1000 },
+    })).resolves.toBe(2);
     const read = await journal.read('transactions');
     expect(read.records.map((record) => record.seq)).toEqual([1, 2]);
-    expect(read.records[0]).toMatchObject({ runId: 'run_1', at: 1000 });
+    expect(read.records[0]).toMatchObject({ runId: 'run_1', at: 1000, type: 'intent' });
+    expect(read.records[1]).toMatchObject({ type: 'fill', fill: { clientOrderId: 'c1', qty: 1, price: 100 } });
   });
 
   it('tolerates one bad tail line and reports it', async () => {

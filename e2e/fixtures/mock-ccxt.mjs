@@ -1,0 +1,158 @@
+/**
+ * E2E 用的 mock ccxt:104 个交易所 id、公开行情、账户、订单生命周期都在本地。
+ *
+ * 只被 `DSH_INVEST_CCXT_MODULE` 指到时加载,生产路径永远走真 ccxt。目的不是替代
+ * 真实交易所,而是让「点一遍界面」不依赖公网、API Key 或地区。
+ */
+
+const IDS = [
+  'alpaca', 'apex', 'aster', 'backpack', 'bequant', 'bigone', 'binance', 'binancecoinm',
+  'binanceus', 'binanceusdm', 'bingx', 'bit2c', 'bitbank', 'bitbns', 'bitfinex', 'bitflyer',
+  'bitget', 'bithumb', 'bitopro', 'bitrue', 'bitso', 'bitstamp', 'bitteam', 'bittrade',
+  'bitvavo', 'blockchaincom', 'blofin', 'btcbox', 'btcmarkets', 'btcturk', 'btse', 'bullish',
+  'bybit', 'bybiteu', 'bybitid', 'bydfi', 'cex', 'coinbase', 'coinbaseexchange',
+  'coinbaseinternational', 'coincheck', 'coinmate', 'coinone', 'coinsph', 'coinspot',
+  'cryptocom', 'cryptomus', 'deepcoin', 'delta', 'deribit', 'derive', 'digifinex', 'dydx',
+  'extended', 'fmfwio', 'foxbit', 'gate', 'gateeu', 'gemini', 'grvt', 'hashkey', 'hibachi',
+  'hitbtc', 'hollaex', 'htx', 'hyperliquid', 'independentreserve', 'indodax', 'kraken',
+  'krakenfutures', 'kucoin', 'kucoinfutures', 'latoken', 'lbank', 'lighter', 'luno', 'mercado',
+  'mexc', 'modetrade', 'mudrex', 'myokx', 'nado', 'ndax', 'okx', 'okxus', 'onetrading', 'p2b',
+  'pacifica', 'paradex', 'paymium', 'phemex', 'poloniex', 'polymarket', 'revolutx',
+  'tokocrypto', 'toobit', 'upbit', 'weex', 'whitebit', 'woo', 'woofipro', 'xt', 'zaif', 'zebpay',
+];
+
+const TF_MS = {
+  '1m': 60_000, '5m': 300_000, '15m': 900_000, '30m': 1_800_000,
+  '1h': 3_600_000, '4h': 14_400_000, '1d': 86_400_000,
+};
+
+const BASE_PRICE = { 'BTC/USDT': 60_000, 'ETH/USDT': 3_000, 'SOL/USDT': 150, 'DOGE/USDT': 0.12 };
+
+function priceOf(symbol) {
+  const base = symbol.toUpperCase();
+  for (const [key, value] of Object.entries(BASE_PRICE)) {
+    if (base.startsWith(key.split('/')[0] + '/')) return value;
+  }
+  return 100;
+}
+
+class MockExchange {
+  constructor(id, config = {}) {
+    this.id = id;
+    this.config = config;
+    this.has = {
+      fetchOHLCV: true, sandbox: true, fetchBalance: true, fetchOrder: true,
+      fetchOpenOrders: true, cancelOrder: true, fetchPositions: true,
+      fetchFundingRate: true, createOrder: true,
+    };
+    this.timeframes = { '1m': 1, '5m': 1, '15m': 1, '30m': 1, '1h': 1, '4h': 1, '1d': 1 };
+    this.requiredCredentials = { apiKey: true, secret: true };
+    this.rateLimit = 100;
+    this.precisionMode = 2;
+    this.urls = { api: { public: `https://mock-${id}.ccxt.invalid/api` } };
+    this.markets = undefined;
+    this.orders = new Map();
+    this.nextOrder = 1;
+  }
+
+  async loadMarkets() {
+    this.markets = {
+      'BTC/USDT': { symbol: 'BTC/USDT', base: 'BTC', quote: 'USDT', spot: true, active: true, precision: { price: 2 }, limits: { amount: { min: 0.0001 }, cost: { min: 10 } } },
+      'ETH/USDT': { symbol: 'ETH/USDT', base: 'ETH', quote: 'USDT', spot: true, active: true, precision: { price: 2 }, limits: { amount: { min: 0.001 }, cost: { min: 10 } } },
+      'SOL/USDT': { symbol: 'SOL/USDT', base: 'SOL', quote: 'USDT', spot: true, active: true, precision: { price: 2 } },
+      'BTC/USDT:USDT': { symbol: 'BTC/USDT:USDT', base: 'BTC', quote: 'USDT', spot: false, contract: true, swap: true, active: true, precision: { price: 1 }, limits: { amount: { min: 0.001 } } },
+      'ETH/USDT:USDT': { symbol: 'ETH/USDT:USDT', base: 'ETH', quote: 'USDT', spot: false, contract: true, swap: true, active: true, precision: { price: 2 } },
+    };
+    return this.markets;
+  }
+
+  setSandboxMode() {}
+
+  amountToPrecision(_symbol, amount) { return String(amount); }
+  priceToPrecision(_symbol, price) { return String(price); }
+
+  async fetchOHLCV(symbol, timeframe = '1h', since, limit = 200) {
+    const step = TF_MS[timeframe] ?? 3_600_000;
+    const count = Math.min(Number(limit) || 200, 500);
+    const end = Math.floor(Date.now() / step) * step;
+    const start = end - (count - 1) * step;
+    const base = priceOf(symbol);
+    const skip = since === undefined ? 0 : Math.max(0, Math.ceil((since - start) / step));
+    const rows = [];
+    for (let index = skip; index < count; index += 1) {
+      const time = start + index * step;
+      const wave = Math.sin(index / 7) * 0.01;
+      const open = base * (1 + wave);
+      const close = base * (1 + Math.sin((index + 1) / 7) * 0.01);
+      rows.push([time, open, Math.max(open, close) * 1.002, Math.min(open, close) * 0.998, close, 10 + index]);
+    }
+    return rows;
+  }
+
+  async fetchTicker(symbol) { return { symbol, last: priceOf(symbol), close: priceOf(symbol) }; }
+
+  async fetchBalance() {
+    if (this.config.apiKey === undefined || this.config.apiKey === '') {
+      throw new Error('AuthenticationError: apiKey is required');
+    }
+    return {
+      total: { USDT: 10_000, BTC: 0.001, ETH: 0.01 },
+      free: { USDT: 10_000, BTC: 0.001, ETH: 0.01 },
+      used: { USDT: 0, BTC: 0, ETH: 0 },
+    };
+  }
+
+  async createOrder(symbol, type, side, amount, price, params = {}) {
+    const id = `mock-${this.nextOrder++}`;
+    const filled = type === 'market' ? amount : 0;
+    const average = type === 'market' ? (price ?? priceOf(symbol)) : (price ?? priceOf(symbol));
+    const order = {
+      id, clientOrderId: params.clientOrderId ?? id, symbol, type, side,
+      status: filled > 0 ? 'closed' : 'open', amount, filled,
+      price: average, average, cost: filled * average,
+      fee: { cost: filled * average * 0.001, currency: 'USDT' },
+      timestamp: Date.now(),
+    };
+    this.orders.set(id, order);
+    return { ...order };
+  }
+
+  async fetchOrder(id) {
+    const found = this.orders.get(id);
+    // 挂单在被撤/成交前必须保持 open;之前这里固定回 filled,导致 UI 永远没有挂单可撤。
+    if (found === undefined) return { id, status: 'open', filled: 0, amount: 1, cost: 0 };
+    return { ...found };
+  }
+
+  async fetchOpenOrders() {
+    return [...this.orders.values()].filter((order) => order.status === 'open').map((order) => ({ ...order }));
+  }
+
+  async cancelOrder(id) {
+    const found = this.orders.get(id);
+    if (found !== undefined) found.status = 'canceled';
+    return { ...(found ?? {}) };
+  }
+
+  async fetchPositions() {
+    return [{
+      symbol: 'BTC/USDT:USDT', contracts: 0.1, contractSize: 1, side: 'long',
+      entryPrice: 58_000, markPrice: 60_000, notional: 6_000,
+      liquidationPrice: 40_000, leverage: 3, marginMode: 'cross',
+    }];
+  }
+
+  async fetchFundingRate() {
+    return { fundingRate: 0.0001, markPrice: 60_000, nextFundingTime: Date.now() + 8 * 3_600_000 };
+  }
+}
+
+const table = { exchanges: IDS };
+for (const id of IDS) {
+  table[id] = class extends MockExchange {
+    constructor(config) { super(id, config); }
+  };
+}
+
+export default table;
+export const exchanges = IDS;

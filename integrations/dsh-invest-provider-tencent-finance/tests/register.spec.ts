@@ -12,12 +12,14 @@ import { registerSource, type CtxLike, type SourceRegistrationLike } from '../sr
 
 /** 一个最小的源描述。 */
 const source: SourceRegistrationLike = {
-  id: 'tencent',
-  label: '腾讯行情',
-  description: '腾讯 A 股 / 指数公开 K 线(前复权)',
-  assetClass: 'equity',
-  marketType: 'stock',
-  order: 10,
+  descriptor: {
+    id: 'tencent',
+    label: { zh: '腾讯行情', en: 'Tencent Finance' },
+    description: { zh: '腾讯 A 股 / 指数公开 K 线(前复权)', en: 'Tencent A-share / index public K-lines' },
+    assetClass: 'equity',
+    marketType: 'stock',
+    order: 10,
+  },
   venue: tencentVenue(),
 };
 

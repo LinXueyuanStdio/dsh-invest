@@ -20,7 +20,10 @@ export { DICT_EN } from './i18nEn.ts';
  * 这个签名,把这里收紧只会让每个调用点都需要一次断言,而收益是零(key 的完整性
  * 已经由两份字典之间的 `satisfies` 关系守住了)。
  */
-export type Translate = (key: string, params?: Record<string, string | number>) => string;
+export type Translate = ((key: string, params?: Record<string, string | number>) => string) & {
+  /** 当前语言;没有语言服务时缺省(调用方按 `DEFAULT_LOCALE` 处理)。 */
+  readonly locale?: LocaleId;
+};
 
 /** 按语言 id 索引的字典。 */
 const DICTS: Record<LocaleId, Record<string, string>> = { zh: DICT_ZH, en: DICT_EN };

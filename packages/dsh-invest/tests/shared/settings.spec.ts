@@ -10,8 +10,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   BUILTIN_PROVIDERS,
-  DIRECT_PROVIDERS,
-  providerSymbol,
   DEFAULT_SETTINGS,
   MAX_CUSTOM_PROVIDERS,
   SETTINGS_SCHEMA_VERSION,
@@ -26,22 +24,21 @@ import {
 } from '../../src/shared/settings.ts';
 
 describe('出厂设置', () => {
-  it('三个内置源默认启用,当前源是第一个', () => {
+  it('两个内置源默认启用', () => {
     expect(DEFAULT_SETTINGS.schemaVersion).toBe(SETTINGS_SCHEMA_VERSION);
     expect(DEFAULT_SETTINGS.builtins.map((one) => one.id))
       .toEqual(BUILTIN_PROVIDERS.map((one) => one.id));
     expect(DEFAULT_SETTINGS.builtins.every((one) => one.enabled)).toBe(true);
-    expect(DEFAULT_SETTINGS.activeProvider).toBe('binance');
     expect(DEFAULT_SETTINGS.custom).toEqual([]);
     expect(DEFAULT_SETTINGS.proxy.enabled).toBe(false);
   });
 
   it('每次规整都给新数组(表单原地改不能污染下一份)', () => {
     const first = normalizeSettings(undefined);
-    first.builtins[0]!.label = '改了';
+    first.proxy.url = 'http://changed.test:1';
     first.custom.push({ id: 'x', label: 'X', urlTemplate: 'https://x.test', enabled: true, proxy: { mode: 'global', url: '' } });
     const second = normalizeSettings(undefined);
-    expect(second.builtins[0]!.label).not.toBe('改了');
+    expect(second.proxy.url).not.toBe('http://changed.test:1');
     expect(second.custom).toEqual([]);
   });
 });
@@ -55,52 +52,16 @@ describe('非对象输入', () => {
 });
 
 describe('内置源', () => {
-  it('合法覆盖值原样保留', () => {
-    const settings = normalizeSettings({
-      builtins: [
-        { id: 'binance', label: '  我的 Binance  ', baseUrl: 'https://proxy.test/  ', enabled: false },
-        { id: 'coinbase', label: '', baseUrl: 'http://localhost:1234', enabled: true },
-      ],
-    });
-    const binance = settings.builtins.find((one) => one.id === 'binance')!;
-    expect(binance.label).toBe('我的 Binance');
-    expect(binance.baseUrl).toBe('https://proxy.test');
-    expect(binance.enabled).toBe(false);
-    const coinbase = settings.builtins.find((one) => one.id === 'coinbase')!;
-    // 空 label 退回出厂名,而不是留下一个空按钮。
-    expect(coinbase.label).toBe('Coinbase');
-    expect(coinbase.baseUrl).toBe('http://localhost:1234');
-  });
-
-  it('非法 baseUrl / 非布尔 enabled / 未知 id 都退回默认', () => {
-    const settings = normalizeSettings({
-      builtins: [
-        { id: 'binance', baseUrl: 'ftp://nope', enabled: 'yes' },
-        { id: 'kraken', baseUrl: 'https://kraken.test', enabled: true },
-        { id: 'coinbase', baseUrl: '', label: 42 },
-        'not-an-object',
-      ],
-    });
-    expect(settings.builtins.map((one) => one.id)).toEqual(['binance', 'binance-testnet', 'binancefutures', 'coinbase', 'hyperliquid']);
-    for (const provider of settings.builtins) {
-      expect(provider.baseUrl).toBe(BUILTIN_PROVIDERS.find((one) => one.id === provider.id)!.baseUrl);
-      expect(provider.enabled).toBe(true);
-      expect(provider.label).toBe(BUILTIN_PROVIDERS.find((one) => one.id === provider.id)!.label);
+  it('微内核之后预设为空:手改的 builtins 项一律丢弃', () => {
+    for (const builtins of [
+      [{ id: 'coinbase', label: '我的', baseUrl: 'https://proxy.test', enabled: false }],
+      [{ id: 'kraken', baseUrl: 'ftp://nope', enabled: 'yes' }, 'not-an-object'],
+      'nope',
+    ]) {
+      expect(normalizeSettings({ builtins }).builtins).toEqual([]);
     }
-  });
-
-  it('builtins 不是数组 → 全部出厂值', () => {
-    expect(normalizeSettings({ builtins: 'nope' }).builtins).toEqual(DEFAULT_SETTINGS.builtins);
-  });
-
-  it('同一 id 出现多次时取第一条', () => {
-    const settings = normalizeSettings({
-      builtins: [
-        { id: 'binance', label: '第一条' },
-        { id: 'binance', label: '第二条' },
-      ],
-    });
-    expect(settings.builtins[0]!.label).toBe('第一条');
+    expect(BUILTIN_PROVIDERS).toEqual([]);
+    expect(DEFAULT_SETTINGS.builtins).toEqual([]);
   });
 });
 
@@ -121,7 +82,6 @@ describe('自定义源', () => {
   it('非法 id / 与内置重名 / 重复 id / 非法 URL / 非对象全部丢弃', () => {
     const settings = normalizeSettings({
       custom: [
-        { id: 'Binance', urlTemplate: 'https://a.test' },       // 与内置重名(大小写无关)
         { id: 'bad id', urlTemplate: 'https://a.test' },        // 含空格
         { id: '1abc', urlTemplate: 'https://a.test' },          // 不以字母开头
         { id: 'x'.repeat(25), urlTemplate: 'https://a.test' },  // 超长
@@ -154,45 +114,6 @@ describe('自定义源', () => {
       custom: [{ id: 'a', urlTemplate: 'https://example.test/bars//' }],
     });
     expect(settings.custom[0]!.urlTemplate).toBe('https://example.test/bars');
-  });
-});
-
-describe('当前数据源', () => {
-  const custom = [{ id: 'myapi', label: 'Mine', urlTemplate: 'https://a.test', enabled: true }];
-
-  it('合法的已启用 id 原样保留(含自定义源)', () => {
-    expect(normalizeSettings({ activeProvider: 'myapi', custom }).activeProvider).toBe('myapi');
-    expect(normalizeSettings({ activeProvider: 'COINBASE', custom }).activeProvider).toBe('coinbase');
-    expect(normalizeSettings({ activeProvider: 'binance-testnet', custom }).activeProvider).toBe('binance-testnet');
-  });
-
-  it('指向已禁用的源 → 第一个启用的源', () => {
-    const settings = normalizeSettings({
-      activeProvider: 'binance',
-      builtins: [{ id: 'binance', enabled: false }],
-      custom,
-    });
-    expect(settings.activeProvider).toBe('binance-testnet');
-  });
-
-  it('指向不存在的源 → 第一个启用的源', () => {
-    expect(normalizeSettings({ activeProvider: 'nope' }).activeProvider).toBe('binance');
-  });
-
-  it('全部禁用时保留一个合法 id(界面仍能显示「当前」)', () => {
-    const settings = normalizeSettings({
-      activeProvider: 'binance',
-      builtins: BUILTIN_PROVIDERS.map((preset) => ({ id: preset.id, enabled: false })),
-    });
-    expect(settings.activeProvider).toBe('direct:binance');
-  });
-
-  it('全部禁用且指认一个不存在的 id → 内置第一个', () => {
-    const settings = normalizeSettings({
-      activeProvider: 'nope',
-      builtins: BUILTIN_PROVIDERS.map((preset) => ({ id: preset.id, enabled: false })),
-    });
-    expect(settings.activeProvider).toBe('direct:binance');
   });
 });
 
@@ -236,34 +157,6 @@ describe('isHttpUrl / isCustomProviderId / hostProviderLabel', () => {
   it('provider 标签是 `<ID>.HOST`', () => {
     expect(hostProviderLabel('binance')).toBe('BINANCE.HOST');
     expect(hostProviderLabel('myapi')).toBe('MYAPI.HOST');
-  });
-});
-
-
-describe('providerSymbol', () => {
-  it('host 加 .HOST,direct 不加', () => {
-    expect(providerSymbol('binance')).toBe('BINANCE.HOST');
-    expect(providerSymbol('direct:binance')).toBe('BINANCE');
-  });
-});
-
-describe('全部源(含直连)都禁用', () => {
-  it('保留请求的那个合法 id', () => {
-    const settings = normalizeSettings({
-      activeProvider: 'coinbase',
-      builtins: BUILTIN_PROVIDERS.map((preset) => ({ id: preset.id, enabled: false })),
-      direct: DIRECT_PROVIDERS.map((preset) => ({ id: preset.id, enabled: false })),
-    });
-    expect(settings.activeProvider).toBe('coinbase');
-  });
-
-  it('全部禁用且 id 不存在 → 回内置第一个', () => {
-    const settings = normalizeSettings({
-      activeProvider: 'nope',
-      builtins: BUILTIN_PROVIDERS.map((preset) => ({ id: preset.id, enabled: false })),
-      direct: DIRECT_PROVIDERS.map((preset) => ({ id: preset.id, enabled: false })),
-    });
-    expect(settings.activeProvider).toBe('binance');
   });
 });
 
@@ -348,9 +241,8 @@ describe('交易所 Key 派生的数据源', () => {
     expect(settings.exchangeSources[0]!.market).toBe('perp');
   });
 
-  it('当前源可以指向派生源;标的用它的 id 作 provider 段', () => {
+  it('派生源的代理按源解析', () => {
     const settings = normalizeSettings({
-      activeProvider: 'binance_spot_liveliveabc123',
       exchanges: [connection],
       exchangeSources: [{
         id: 'binance_spot_liveliveabc123',
@@ -360,8 +252,6 @@ describe('交易所 Key 派生的数据源', () => {
         enabled: true,
       }],
     });
-    expect(settings.activeProvider).toBe('binance_spot_liveliveabc123');
-    expect(providerSymbol(settings.activeProvider)).toBe('BINANCE_SPOT_LIVELIVEABC123.HOST');
     expect(providerProxyOf(settings, hostProviderOf(settings, 'binance_spot_liveliveabc123')!))
       .toEqual(settings.proxy);
   });

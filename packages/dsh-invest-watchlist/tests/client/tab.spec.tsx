@@ -161,6 +161,32 @@ describe('正文', () => {
     expect(view.query('[data-testid="watchlist-surface"]')).not.toBeNull();
     view.unmount();
   });
+
+  it('工作区来自会话列表:请求带 x-dsh-invest-workspace', async () => {
+    /*
+     * 真实宿主的 `useSession` snapshot 没有 session.header,cwd 只在不 `useSessions`
+     * 的 byId 里。少这个头,Host 会退回 process.cwd()(桌面端是 home),读到空的
+     * 那份自选 —— 面板「数据不加载」就是这么来的。
+     */
+    const fetch = stubFetch(0);
+    const host = makeHost();
+    apply(host.ctx as never);
+    const Body = host.bodies.get(WATCHLIST_TAB_ID)?.[0]?.value as (props?: unknown) => unknown;
+    const view = mount(createElement(Body as never, {
+      sessionId: 's-1',
+      useSession: (selector: (snapshot: { sessionId: string }) => unknown) => selector({ sessionId: 's-1' }),
+      useSessions: (selector: (snapshot: { byId: Record<string, { cwd: string }> }) => unknown) =>
+        selector({ byId: { 's-1': { cwd: '/ws/a' } } }),
+    }));
+    await flush(async () => { await Promise.resolve(); });
+    const calls = fetch.mock.calls as unknown as Array<[string, { headers?: Record<string, string> } | undefined]>;
+    const read = calls.find(([url]) => url.includes('/dsh-invest/watchlist'));
+    expect(read?.[1]?.headers).toMatchObject({
+      'x-dsh-invest-session': 's-1',
+      'x-dsh-invest-workspace': '/ws/a',
+    });
+    view.unmount();
+  });
 });
 
 describe('其它 Cordis 能力', () => {

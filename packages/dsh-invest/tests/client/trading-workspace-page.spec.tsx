@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { TradingWorkspacePage } from '../../src/client/components/trading-workspace-page.tsx';
+import { TradingWorkspacePage, refreshesTradingPage } from '../../src/client/components/trading-workspace-page.tsx';
 import type { TradingApi } from '../../src/client/trading-api.ts';
 import type { RunSummary, TradingRun } from '../../src/shared/trading/index.ts';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings.ts';
 import type { SettingsApi } from '../../src/client/settings-api.ts';
 import { flush, mount } from './helpers/kit.ts';
+import { setRequestWorkspace, setSessionId } from '../../src/client/session.ts';
 
 const t = (key: string, params?: Record<string, string | number>): string => params === undefined ? key : `${key}:${String(params['count'])}:${String(params['runs'])}`;
 const strategy = { id: 'main', slug: 'main', name: 'Main', createdAt: 1, updatedAt: 10 };
@@ -40,7 +41,7 @@ function api(runs: readonly TradingRun[] = [run(), run({ id: 'r2', slug: 'r2', n
 }
 
 /* 免责确认记在 sessionStorage,弹层 portal 在 body:两条都要在用例之间清掉。 */
-afterEach(() => { document.body.innerHTML = ''; sessionStorage.clear(); });
+afterEach(() => { document.body.innerHTML = ''; sessionStorage.clear(); localStorage.clear(); setSessionId(undefined); setRequestWorkspace(undefined); });
 
 /** 走一次会话级免责门:勾选并确认。 */
 async function passDisclaimer(): Promise<void> {
@@ -79,6 +80,149 @@ describe('TradingWorkspacePage', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  test('retries an empty first projection instead of showing an empty list', async () => {
+    vi.useFakeTimers();
+    try {
+      const client = api();
+      const full = await client.readState();
+      let calls = 0;
+      const readState = vi.fn(async () => {
+        calls += 1;
+        return calls === 1
+          ? { ...full, strategies: { ...full.strategies, items: [] } }
+          : full;
+      });
+      (client as unknown as { readState: typeof readState }).readState = readState;
+      const view = mount(<TradingWorkspacePage t={t} api={client} />);
+      await flush(() => {});
+      expect(readState).toHaveBeenCalledTimes(1);
+      // 第一次空投影不落成「没有策略」;150ms 后自动重试。
+      expect(view.query('[data-testid="strategy-row-main"]')).toBeNull();
+      await flush(() => { vi.advanceTimersByTime(150); });
+      expect(readState).toHaveBeenCalledTimes(2);
+      expect(view.query('[data-testid="strategy-row-main"]')).not.toBeNull();
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('coalesces concurrent loads for the same session', async () => {
+    const client = api();
+    const state = await client.readState();
+    let release: (() => void) | undefined;
+    const readState = vi.fn(() => new Promise<Awaited<ReturnType<typeof client.readState>>>((resolve) => {
+      release = () => { resolve(state); };
+    }));
+    (client as unknown as { readState: typeof readState }).readState = readState;
+    const view = mount(<TradingWorkspacePage t={t} api={client} />);
+    await flush(() => {});
+    expect(readState).toHaveBeenCalledTimes(1);
+    // 打开 tab / 窗口 focus 同时触发:同身份的请求合并,不会打第二枪。
+    window.dispatchEvent(new Event('focus'));
+    window.dispatchEvent(new Event('focus'));
+    await flush(() => {});
+    expect(readState).toHaveBeenCalledTimes(1);
+    await flush(() => { release?.(); });
+    view.unmount();
+  });
+
+  test('reloads when the workspace arrives after the first mount', async () => {
+    const client = api();
+    const readState = vi.spyOn(client, 'readState');
+    const view = mount(<TradingWorkspacePage t={t} api={client} />);
+    await flush(() => {});
+    expect(readState).toHaveBeenCalledTimes(1);
+    await flush(() => { setRequestWorkspace('/Users/lxy/project'); });
+    expect(readState).toHaveBeenCalledTimes(2);
+    view.unmount();
+  });
+
+  test('reloads when the session id arrives after the first mount', async () => {
+    setSessionId(undefined);
+    const client = api();
+    const readState = vi.spyOn(client, 'readState');
+    const view = mount(<TradingWorkspacePage t={t} api={client} />);
+    await flush(() => {});
+    expect(readState).toHaveBeenCalledTimes(1);
+    // tab 正文晚到的会话 id:第一次没带会话头,不能把那份空结果当成答案。
+    await flush(() => { setSessionId('session-a'); });
+    expect(readState).toHaveBeenCalledTimes(2);
+    view.unmount();
+    setSessionId(undefined);
+  });
+
+  test('restores the strategy/run path when the tab remounts', async () => {
+    setSessionId('session-a');
+    const first = mount(<TradingWorkspacePage t={t} api={api()} />);
+    await flush(() => {});
+    await flush(() => { (first.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
+    await flush(() => { (first.query('[data-testid="detail-run-r1"]') as HTMLButtonElement).click(); });
+    expect(first.query('.dsh-invest-run-page')).not.toBeNull();
+    first.unmount();
+
+    // 侧栏 tab 被关掉再打开:同一个会话应回到 Run 详情,而不是列表。
+    const second = mount(<TradingWorkspacePage t={t} api={api()} />);
+    await flush(() => {});
+    expect(second.query('.dsh-invest-run-page')).not.toBeNull();
+    second.unmount();
+    setSessionId(undefined);
+  });
+
+  test('重启后第一帧投影还没装进这个 Run 时,等它补齐路径仍在', async () => {
+    /*
+     * 重启后的第一帧策略投影可能还是「有策略、没有 Run」。旧行为是：`resolveView`
+     * 判「这个 Run 不存在」→ 降级成列表 → persist 把列表写回存储 → 用户记住的
+     * 路径被永久抹掉，表现就是「记忆没恢复」。
+     *
+     * 这里断言的是**它没有被抹掉**：第一帧渲染不出详情页是必然的（Run 不在
+     * state 里），但投影补齐之后必须自己回到 Run 详情，而不是停在列表。
+     */
+    setSessionId('session-a');
+    const first = mount(<TradingWorkspacePage t={t} api={api()} />);
+    await flush(() => {});
+    await flush(() => { (first.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
+    await flush(() => { (first.query('[data-testid="detail-run-r1"]') as HTMLButtonElement).click(); });
+    expect(first.query('.dsh-invest-run-page')).not.toBeNull();
+    first.unmount();
+
+    const partial = api();
+    const full = await partial.readState();
+    let calls = 0;
+    vi.spyOn(partial, 'readState').mockImplementation(async () => {
+      calls += 1;
+      return (calls === 1 ? { ...full, runs: [] } : full) as never;
+    });
+
+    vi.useFakeTimers();
+    try {
+      const second = mount(<TradingWorkspacePage t={t} api={partial} />);
+      await flush(() => {});
+      // 第一帧：Run 不在投影里，画不出详情页；但**路径不能被写死成列表**。
+      await flush(() => { vi.advanceTimersByTime(10_000); });
+      expect(second.query('.dsh-invest-run-page')).not.toBeNull();
+      second.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+    setSessionId(undefined);
+  });
+
+  test('does not leak one agent session path into another', async () => {
+    setSessionId('session-a');
+    const first = mount(<TradingWorkspacePage t={t} api={api()} />);
+    await flush(() => {});
+    await flush(() => { (first.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
+    first.unmount();
+
+    setSessionId('session-b');
+    const second = mount(<TradingWorkspacePage t={t} api={api()} />);
+    await flush(() => {});
+    expect(second.query('.dsh-invest-strategy-detail')).toBeNull();
+    expect(second.query('[data-testid="strategy-row-main"]')).not.toBeNull();
+    second.unmount();
   });
 
   test('starts on the strategy list and opens detail, then run workspace', async () => {
@@ -418,5 +562,23 @@ describe('TradingWorkspacePage / 对话框接线', () => {
     expect(document.body.querySelector('[data-testid="strategy-wizard"]')).not.toBeNull();
     view.unmount();
     document.body.innerHTML = '';
+  });
+});
+
+describe('display 通知:agent 改了 Run 状态时页面要自动刷新', () => {
+  test('只认交易类动作;图表类由图表页自己订阅', () => {
+    // 本页画了 Run/订单/保护单/触发器/策略/账户/审批徽标 —— 这些动作要重读。
+    for (const action of [
+      'run.start', 'run.pause', 'run.resume', 'run.kill_switch', 'run.create', 'run.stop',
+      'trade.place', 'trade.cancel', 'protective.add', 'protective.cancel',
+      'trigger.add', 'trigger.remove', 'strategy.create', 'strategy.update',
+      'account.update', 'approval.cancel',
+    ]) {
+      expect([action, refreshesTradingPage(action)]).toEqual([action, true]);
+    }
+    // 图表页自己订阅 chart.;本页不画分配与信号;设置/自选是别的页。
+    for (const action of ['chart.set_symbol', 'chart.apply_script', 'allocation.replace', 'signal.emit', 'settings.write', 'watchlist.add']) {
+      expect([action, refreshesTradingPage(action)]).toEqual([action, false]);
+    }
   });
 });

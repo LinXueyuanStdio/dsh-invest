@@ -9,6 +9,8 @@
  */
 
 import type { AccountState, CredentialField, ExecutionMode, FundingView, OrderIntent, OrderStatusView, OrderType, HoldingView, RestingOrder, TradingAccount } from '../../shared/trading/index.ts';
+import { describeError } from '../../shared/errors.ts';
+import type { EgressFetch } from '../feed/egress.ts';
 
 /** 执行器最小面。 */
 export interface TradingExecutor {
@@ -40,7 +42,9 @@ export interface TradingExecutor {
    */
   orderStatus?(account: TradingAccount, order: RestingOrder, credentials?: Readonly<Record<string, string>>): Promise<OrderStatusView>;
   /**
-   * 可选：真实账户的现金与持仓；testnet/live 插件实现后，账户页与风控使用同一视图。
+   * 真实账户的现金与持仓。testnet/live **必须**实现它：账户页、组合与风控都读
+   * 这一份。不实现时 `snapshotOf` 会明确失败（`snapshot-unavailable`），而不会
+   * 回落到 paper 的 10_000。
    *
    * `equity` 是给**衍生品**账户的口子：它们的权益不等于 `cash + Σ notional`（仓位是
    * 敞口，不是买下的资产）。缺省时运行时按现货口径 `cash + Σ notional` 汇总。
@@ -56,9 +60,44 @@ export interface TradingExecutor {
   probe?(account: TradingAccount, credentials?: Readonly<Record<string, string>>): Promise<{ state: AccountState; message?: string }>;
 }
 
+/**
+ * 一个工作区的执行器作用域。
+ *
+ * 代理是用户随时会改的设置,而执行器按工作区常驻 —— 所以出站面必须是**函数**,
+ * 每次请求时按该工作区当前设置解析,不能在建执行器时定死。
+ */
+export interface ExecutorScope {
+  readonly root: string;
+  /** 按账户所属连接(或全局)解析出站面。 */
+  egress(connectionId?: string): Promise<EgressFetch>;
+  readonly now: () => number;
+}
+
+/**
+ * 执行器工厂。
+ *
+ * 微内核只认识这张表:核心在自己每个工作区的 registry 里用 {@link ExecutorScope}
+ * 调用工厂,插件因此不需要知道工作区、设置或代理怎么读。
+ */
+export interface ExecutorFactory {
+  /** 与 `TradingExecutor.id` 同一份取值(注册表用它去重)。 */
+  readonly id: string;
+  /** 行情 venue;见 {@link TradingExecutor.venue}。 */
+  readonly venue?: string;
+  create(scope: ExecutorScope): TradingExecutor;
+}
+
 /** 注册表。 */
 export interface ExecutorRegistry {
   register(executor: TradingExecutor): () => void;
+  /**
+   * 注册一个按工作区实例化的执行器工厂。
+   * @param factory - 工厂;核心在每次建工作区 registry 时调用它。
+   * @returns 撤销注册。
+   */
+  registerFactory(factory: ExecutorFactory): () => void;
+  /** 当前注册的工厂(快照)。 */
+  factories(): readonly ExecutorFactory[];
   get(id: string): TradingExecutor | undefined;
   list(): readonly TradingExecutor[];
 }
@@ -82,6 +121,7 @@ export interface ExecutorRegistryOptions {
  */
 export function createExecutorRegistry(options: ExecutorRegistryOptions = {}): ExecutorRegistry {
   const entries = new Map<string, TradingExecutor>();
+  const factoryEntries = new Map<string, ExecutorFactory>();
   const fallback = options.fallback;
   return {
     register(executor) {
@@ -92,6 +132,18 @@ export function createExecutorRegistry(options: ExecutorRegistryOptions = {}): E
         if (entries.get(executor.id) === executor) entries.delete(executor.id);
       };
     },
+    registerFactory(factory) {
+      if (factory.id.trim() === '') throw new Error('executor factory id is required');
+      if (factoryEntries.has(factory.id)) throw new Error(`duplicate executor factory: ${factory.id}`);
+      factoryEntries.set(factory.id, factory);
+      return () => {
+        if (factoryEntries.get(factory.id) === factory) factoryEntries.delete(factory.id);
+      };
+    },
+    factories() {
+      // 插件工厂挂在全局表上;工作区表只做实例化,不复制工厂。
+      return [...factoryEntries.values(), ...(fallback?.factories() ?? [])];
+    },
     get: (id) => entries.get(id) ?? fallback?.get(id),
     list: () => {
       const merged = new Map<string, TradingExecutor>();
@@ -101,5 +153,68 @@ export function createExecutorRegistry(options: ExecutorRegistryOptions = {}): E
       }
       return [...merged.values()];
     },
+  };
+}
+
+
+/** 懒实例化执行器注册表的构造面。 */
+export interface LazyExecutorRegistryOptions {
+  readonly scope: ExecutorScope;
+  /** 工厂来源（通常是全局插件表）；每次 get/list 都重新读，晚到的工厂也能生效。 */
+  readonly factories: () => readonly ExecutorFactory[];
+  readonly fallback?: ExecutorRegistry;
+  /** 外部持有的失败表（factory id → message）；缺省内部新建。 */
+  readonly failures?: Map<string, string>;
+  readonly warn?: (message: string) => void;
+}
+
+/** 懒实例化注册表；额外暴露失败表供 `/health` 与 `executor-missing` 使用。 */
+export interface LazyExecutorRegistry extends ExecutorRegistry {
+  failures(): ReadonlyMap<string, string>;
+}
+
+/**
+ * 造一个**按需实例化**的执行器注册表。
+ *
+ * 为什么不能构造时只实例化一次：插件可能在工作区 runtime 建好之后才 apply 或
+ * 重新 apply。那样后到的工厂永远进不了实例表，`get()` 返回 undefined，界面只看到
+ * `executor-missing`，而日志里只有一行没人看得见的 warn。这里在每次 `get`/`list`
+ * 前按工厂签名补实例化；工厂集合变了（注册/卸载/重载）才清掉失败并重试。
+ * @param options - 构造面。
+ * @returns 注册表。
+ */
+export function createLazyExecutorRegistry(options: LazyExecutorRegistryOptions): LazyExecutorRegistry {
+  const registry = createExecutorRegistry(options.fallback === undefined ? {} : { fallback: options.fallback });
+  const failures = options.failures ?? new Map<string, string>();
+  /*
+   * 用**工厂对象身份**而不是 id 记录「试过」：provider 重新 apply 时会注册一个新的
+   * 工厂对象，即使 id 不变也要重试；同一个失败对象不会被每次 get 反复实例化。
+   */
+  const attempted = new WeakSet<ExecutorFactory>();
+  const instantiate = (factory: ExecutorFactory): void => {
+    attempted.add(factory);
+    try {
+      registry.register(factory.create(options.scope));
+      failures.delete(factory.id);
+    } catch (error) {
+      const message = describeError(error);
+      failures.set(factory.id, message);
+      options.warn?.(`执行器工厂 ${factory.id} 实例化失败:${message}`);
+    }
+  };
+  const ensure = (onlyId?: string): void => {
+    for (const factory of options.factories()) {
+      if (onlyId !== undefined && factory.id !== onlyId) continue;
+      if (attempted.has(factory)) continue;
+      if (registry.get(factory.id) !== undefined) continue;
+      instantiate(factory);
+    }
+  };
+  ensure();
+  return {
+    ...registry,
+    get: (id) => { ensure(id); return registry.get(id); },
+    list: () => { ensure(); return registry.list(); },
+    failures: () => failures,
   };
 }

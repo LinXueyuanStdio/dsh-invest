@@ -27,10 +27,10 @@ beforeEach(async () => {
   dispose = registerSettingsActions(registry, runtime, {
     // 两条插件源：一条带资产类别/市场类型，一条不带（缺字段时不该被伪造）。
     pluginSources: () => [{
-      id: 'plugin-bare', label: 'Plugin Bare', description: 'b', builtin: false,
+      id: 'plugin-bare', label: { zh: 'Plugin Bare', en: 'Plugin Bare' }, description: { zh: 'b', en: 'b' }, builtin: false,
       dynamicScreen: false, order: 100,
     }, {
-      id: 'plugin-x', label: 'Plugin X', description: 'x', builtin: false,
+      id: 'plugin-x', label: { zh: 'Plugin X', en: 'Plugin X' }, description: { zh: 'x', en: 'x' }, builtin: false,
       dynamicScreen: false, assetClass: 'equity', marketType: 'spot', order: 99,
     }],
   });
@@ -55,31 +55,35 @@ describe('settings actions', () => {
   it('写设置只改提到的那几项', async () => {
     const before = await runtime.read();
     await expect(broker.dispatch('settings.set', {
-      settings: { activeProvider: 'binance-testnet' },
-    }, { cwd: root })).resolves.toMatchObject({ ok: true, result: { activeProvider: 'binance-testnet' } });
+      settings: { proxy: { enabled: true, url: 'http://127.0.0.1:7890' } },
+    }, { cwd: root })).resolves.toMatchObject({ ok: true, result: { proxy: { enabled: true } } });
     const after = await runtime.read();
     // 没提到的那部分必须原样留着（否则 agent 改一项会把代理清掉）。
     expect(after.builtins).toEqual(before.builtins);
   });
 
-  it('单点启用一个源，并把它切成当前源', async () => {
-    await expect(broker.dispatch('source.configure', { id: 'binance', enabled: true }, { cwd: root })).resolves.toMatchObject({
+  it('单点启用一个源（不碰开关以外的任何东西）', async () => {
+    await runtime.write({
+      ...await runtime.read(),
+      custom: [{ id: 'mine', label: 'Mine', urlTemplate: 'https://mine.example/{ticker}', enabled: true, proxy: { mode: 'inherit' } }],
+    });
+    await expect(broker.dispatch('source.configure', { id: 'mine', enabled: true }, { cwd: root })).resolves.toMatchObject({
       ok: true,
-      result: { activeProvider: 'binance', source: { id: 'binance', enabled: true } },
+      result: { source: { id: 'mine', enabled: true } },
     });
-    await expect(broker.dispatch('source.configure', { id: 'binance', enabled: false }, { cwd: root })).resolves.toMatchObject({
-      ok: true, result: { source: { enabled: false } },
-    });
-    // 只切当前源、不动开关。
-    await expect(broker.dispatch('source.configure', { id: 'binance', active: false }, { cwd: root })).resolves.toMatchObject({
+    await expect(broker.dispatch('source.configure', { id: 'mine', enabled: false }, { cwd: root })).resolves.toMatchObject({
       ok: true, result: { source: { enabled: false } },
     });
     await expect(broker.dispatch('source.configure', { id: 'nope', enabled: true }, { cwd: root })).resolves.toMatchObject({
       ok: false, code: 'script-error',
     });
+    // 内置预设已随微内核清空:旧 id 现在就是「未知源」。
+    await expect(broker.dispatch('source.configure', { id: 'coinbase', enabled: true }, { cwd: root })).resolves.toMatchObject({
+      ok: false, code: 'script-error',
+    });
   });
 
-  it('自定义源用 urlTemplate 改地址，内置源用 baseUrl', async () => {
+  it('自定义源用 urlTemplate 改地址', async () => {
     await runtime.write({
       ...await runtime.read(),
       custom: [{ id: 'mine', label: 'Mine', urlTemplate: 'https://old.example/{ticker}', enabled: true, proxy: { mode: 'inherit' } }],
@@ -87,12 +91,9 @@ describe('settings actions', () => {
     await expect(broker.dispatch('source.configure', { id: 'mine', urlTemplate: 'https://new.example/{ticker}' }, { cwd: root })).resolves.toMatchObject({
       ok: true, result: { source: { id: 'mine', urlTemplate: 'https://new.example/{ticker}' } },
     });
-    await expect(broker.dispatch('source.configure', { id: 'binance', baseUrl: 'https://mirror.example' }, { cwd: root })).resolves.toMatchObject({
-      ok: true, result: { source: { id: 'binance', baseUrl: 'https://mirror.example' } },
-    });
-    // 只切当前源时两份表都不动（patch 为空）。
+    // 只给 id 的调用是空 patch：两份表都不动。
     const before = await runtime.read();
-    await expect(broker.dispatch('source.configure', { id: 'mine', active: false }, { cwd: root })).resolves.toMatchObject({ ok: true });
+    await expect(broker.dispatch('source.configure', { id: 'mine' }, { cwd: root })).resolves.toMatchObject({ ok: true });
     expect((await runtime.read()).custom).toEqual(before.custom);
   });
 
@@ -113,32 +114,64 @@ describe('settings actions', () => {
     await expect(broker.dispatch('settings.get', {}, { cwd: root, sessionId: 's1' })).resolves.toMatchObject({ ok: true });
   });
 
-  it('没有插件数据源时只列内置的，且缺字段不伪造', async () => {
+  it('没有插件数据源时列表就是空的（核心没有内置源）', async () => {
     const local = createActionRegistry();
     const off = registerSettingsActions(local, runtime);
     const localBroker = createBroker({ hostActions: local, clientActions: () => [], indicatorEngines: () => [] });
     try {
       const listed = await localBroker.dispatch('source.list', {}, {});
       if (!listed.ok) throw new Error(listed.message);
-      const list = listed.result as Array<Record<string, unknown>>;
-      expect(list.every((item) => item['builtin'] === true)).toBe(true);
-      expect(list.every((item) => !('marketType' in item) || typeof item['marketType'] === 'string')).toBe(true);
+      expect(listed.result).toEqual([]);
     } finally {
       off();
     }
   });
 
-  it('列数据源：内置在前、插件在后', async () => {
+  it('列数据源：只列插件源，且缺字段不伪造', async () => {
     const result = await broker.dispatch('source.list', {}, {});
     if (!result.ok) throw new Error(result.message);
     const list = result.result as Array<{ id: string; builtin: boolean }>;
-    expect(list.length).toBeGreaterThan(1);
-    expect(list[0]?.builtin).toBe(true);
+    expect(list.map((item) => item.id)).toEqual(['plugin-bare', 'plugin-x']);
+    expect(list.every((item) => item.builtin === false)).toBe(true);
     expect(list.find((item) => item.id === 'plugin-x')).toMatchObject({ builtin: false, assetClass: 'equity' });
     // 缺 assetClass / marketType 的源不补假值。
     const bare = list.find((item) => item.id === 'plugin-bare') as unknown as Record<string, unknown>;
     expect(bare).toBeDefined();
     expect('assetClass' in bare).toBe(false);
     expect('marketType' in bare).toBe(false);
+  });
+
+  /*
+   * 过滤参数存在的理由就是「长尾把结果撑到被渲染层截断」:按 id 排在中后段的源
+   * 只有窄查询才能稳定读到。所以这里断言的是**命中与排除**,不是数量。
+   */
+  it('列数据源：query 按 id / 双语 label 子串命中', async () => {
+    const byId = await broker.dispatch('source.list', { query: 'PLUGIN-x' }, {});
+    if (!byId.ok) throw new Error(byId.message);
+    expect((byId.result as Array<{ id: string }>).map((item) => item.id)).toEqual(['plugin-x']);
+
+    const byEnLabel = await broker.dispatch('source.list', { query: 'bare' }, {});
+    if (!byEnLabel.ok) throw new Error(byEnLabel.message);
+    expect((byEnLabel.result as Array<{ id: string }>).map((item) => item.id)).toEqual(['plugin-bare']);
+  });
+
+  it('列数据源：assetClass / marketType / builtin 各自过滤，且未声明类别的源不被算进去', async () => {
+    const equity = await broker.dispatch('source.list', { assetClass: 'equity' }, {});
+    if (!equity.ok) throw new Error(equity.message);
+    expect((equity.result as Array<{ id: string }>).map((item) => item.id)).toEqual(['plugin-x']);
+
+    const spot = await broker.dispatch('source.list', { marketType: 'spot' }, {});
+    if (!spot.ok) throw new Error(spot.message);
+    expect((spot.result as Array<{ id: string }>).map((item) => item.id)).toEqual(['plugin-x']);
+
+    // 核心没有内置源,所以「只要内置」是空结果 —— 而不是把插件源当成内置。
+    const builtin = await broker.dispatch('source.list', { builtin: true }, {});
+    if (!builtin.ok) throw new Error(builtin.message);
+    expect(builtin.result).toEqual([]);
+
+    // 多个条件是与关系:assetClass 命中、marketType 不命中就没有结果。
+    const both = await broker.dispatch('source.list', { assetClass: 'equity', marketType: 'perp' }, {});
+    if (!both.ok) throw new Error(both.message);
+    expect(both.result).toEqual([]);
   });
 });

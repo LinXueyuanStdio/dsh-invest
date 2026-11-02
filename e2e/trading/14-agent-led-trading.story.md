@@ -169,7 +169,7 @@ testnet/live 的表单去问 —— 那样等于在没确认之前就把真实�
 | | |
 |---|---|
 | agent | `invest_action {"name":"source.configure","args":{"id":"binance","enabled":true}}`（`host/actions/settings.ts:72`） |
-| 期望 | 把该源启用并设为当前源；`source.list` / `settings.get` 立刻能读回 |
+| 期望 | 把该源启用；`source.list` / `settings.get` 立刻能读回（没有「当前源」可设） |
 | 要改代理/通用项 | `settings.set`（整份合并写，只给要改的项），不要手拼整份设置 |
 
 **边界：paper 下单不依赖数据源。** 没有数据源时，账户、策略、Run、下单、成交全都
@@ -326,7 +326,7 @@ HTTP/UI 下单仍走 `approval.list` 队列；agent 能做的只有「撤」队�
 | 右侧栏被打开且停在「投资策略」 | tab 的 `aria-selected` + `.dsh-invest-strategy-list`（或 `.dsh-invest-trade-root`）可见 | 「打开」没有 aria 属性；侧栏宽度也不是稳定判据 |
 | 用户没碰过界面 | 会话历史里只有 R1 那一条指令与 R3 的问答；日志页签里这笔单不是 `manual`（`manual` 只标本页手动提交的 intent） | 这是故事的唯一卖点。DOM 证明不了「没人点过」，只能靠「用户只说了那几句话」+「成交标记不是 manual」两件事合并 |
 | agent 建的三样东西真的落盘 | `$DSH_E2E_WORKSPACE/.dsh-invest/accounts.json`、`strategies.json`、`strategies/<slug>/runs/<run>/` | 界面可能渲染缓存；文件才是权威 |
-| 成交是同一对 intent/fill | `transactions.jsonl` | 界面只显示 digest |
+| 成交落在 `transaction.csv` 的一行订单里 | `transaction.csv` | 界面只显示 digest |
 | 拒绝码 | `trade.history` / `trade.status` 的返回 | agent 可能自己「解释」成成功 |
 | 面板没开时发现仍然成功 | `list_actions` 返回 `ok:true` + `result.reminder`（不是 `失败(...)`） | 一次「侧栏打不开」不该被读成「不能交易」 |
 | 策略被占时说清下一步 | `失败(strategy-in-use)` 的 message 里有 `ask_user_question` 与 `detach`/`resume` | 光有码，模型仍可能去新建一条策略绕开 |

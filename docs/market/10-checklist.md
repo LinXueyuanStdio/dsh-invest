@@ -30,10 +30,9 @@
 ## C. 图表（03）
 
 - [ ] `HostVenue`、`hostProviders`、`createVelaProviders` 加 `.host`
-- [ ] `tickerForProvider` 映射 + 测试
 - [ ] `.HOST` 文档标的、路由 venue、自选 venue 三处一致
-- [ ] 设置页可开关/改 baseUrl/代理/设为当前
-- [ ] 禁用后不注册 `.host`；切图/保存/状态行正常
+- [ ] 设置页可开关/改 baseUrl/代理
+- [ ] 禁用后不注册 `.host`；保存/状态行正常
 
 ## D. 自选（04）
 

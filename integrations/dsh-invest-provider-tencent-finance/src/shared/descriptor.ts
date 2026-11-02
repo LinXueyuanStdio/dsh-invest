@@ -10,11 +10,14 @@
 /** 注册表 / venue id。不能带连字符:Vela 的 provider 段只认 `[A-Za-z0-9_.]`。 */
 export const SOURCE_ID = 'tencent';
 
-/** 设置页显示名。 */
-export const SOURCE_LABEL = '腾讯行情';
+/** 设置页显示名(双语)。 */
+export const SOURCE_LABEL = { zh: '腾讯行情', en: 'Tencent Finance' } as const;
 
 /** 一句话说明(设置页的插件数据源列表读它)。 */
-export const SOURCE_DESCRIPTION = '腾讯 A 股 / 指数公开 K 线(前复权)';
+export const SOURCE_DESCRIPTION = {
+  zh: '腾讯 A 股 / 指数公开 K 线(前复权)',
+  en: 'Tencent A-share / index public K-lines (forward-adjusted)',
+} as const;
 
 /**
  * 两个端点共用的 origin。

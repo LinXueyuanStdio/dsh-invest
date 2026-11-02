@@ -5,6 +5,57 @@
 
 ## [Unreleased]
 
+### Changed (breaking)
+
+- **核心收敛为微内核:Binance 实现整体搬到 `dsh-invest-provider-binance`。**
+  公开 K 线 venue、WebSocket 推送描述、交易执行器、交易所适配器与行情湖驱动
+  不再由核心持有;核心只保留四张注册表(`investSources` / `investExecutors` /
+  `investExchanges` / `investLakeVenues`)与契约。
+  **升级注意**:只装 `dsh-invest` 时,`BINANCE.HOST`、Binance 交易账户与
+  `binance:usdm` 湖驱动都不存在 —— 需要同时装
+  `dsh-invest-provider-binance`。
+- **`activeProvider` 退役:没有全局「当前数据源」。** 端点由标的自己携带
+  (`BINANCE.HOST:BTCUSDT` / `binance:BTCUSDT`)。删除的内容:
+  - 设置字段 `activeProvider` 与 `normalizeActive`(旧 `settings.json` 里的该字段
+    被忽略,不会让设置加载失败);
+  - 设置页每行的「设为当前」按钮与 `data-active` 标记;
+  - 保存设置时「把当前 ticker 折成目标源写法」并 `setSymbol` 的行为
+    (`tickerForProvider` / `providerSymbol` / `direct:` 前缀一并删除);
+  - 设置字段 `direct` 与设置页的「浏览器直连」分区(浏览器直连 provider 改由
+    数据源插件的 `ctx.invest.charts` 注册,设置里不再有开关);
+  - `ExchangeSourceSettings.symbolHint`(切源折 ticker 的最后一个消费者随之上移);
+  - `source.configure` 的 `active` 参数;
+  - 自选裸 ticker(`BTCUSDT`)的读取期补 venue:现在直接报
+    「instrumentId 不合法(应写成 venue:ticker)」;写入路径本来就绑定 venue。
+  **盯盘**:行情 venue 改为账户执行器声明或 Run 绑定的数据源
+  (`provenance.providerId`);两者都没有的 Run 跳过订阅并告警 —— 创建 paper Run
+  时请在策略里绑定数据源,或给账户用会声明 venue 的执行器。
+  **为什么**:所有写入路径本来就绑定 venue;全局默认值每次猜错都是静默的(换源后
+  裸 `BTCUSDT` 指向另一个交易所),还会让保存设置变成切换图表标的的副作用。
+- **核心不再自带任何交易所。** Coinbase / Hyperliquid 的宿主 venue、Hyperliquid 的
+  WS 推送、浏览器直连 provider 全部搬到 `dsh-invest-provider-ccxt`(用 ccxt 的
+  `fetchOHLCV` 供数)。`BUILTIN_PROVIDERS` / `BUILTIN_SOURCES` / `VENUES` /
+  `VENUE_STREAMS` 现在都是空表;**升级注意**:只装 `dsh-invest` 时没有任何行情源,
+  需要装 `dsh-invest-provider-ccxt`(并安装 `ccxt`)才有 Coinbase / Hyperliquid /
+  OKX / Bybit / Kraken。
+- **湖同步按 `marketType` 过滤名录**:一个 `BarSource` 可以同时服务 spot/perp
+  (`BarRequest.marketType` 决定取哪类);之前名录整份塞进每个 `(venue, marketType)`
+  键,会让现货符号出现在永续序列里。
+- **代理测试目标不再指向交易所**:`testProxyConnection` 改用两个通用公开端点
+  (`gstatic` / GitHub),核心不再知道任何交易所域名。
+- **策略向导重新认识插件源**:微内核之后 `InvestSettings` 里不再有 binance/hyperliquid
+  等内置源,向导第 3 步只读设置会显示「没有数据源」。现在并读 `/sources`,把
+  binance / tencent / ccxt 等插件公开源一起列出;读不到时退回设置源,不阻塞建策略。
+- **`Venue` 新增 SDK 接缝**:`request`/`parse` 变为可选;`bars(query, ports)` /
+  `symbols(ports)` 让 ccxt 这类有状态客户端也能接入,出站面仍由核心提供。
+  同一条接缝新增可选 `classifyError(error)`：SDK 源可以把异常折成
+  `rate-limited` / `not-covered`,核心保留这个分类而不是一律 `upstream-error`。
+- **`ExecutorRegistry` 新增 `registerFactory`**:执行器按工作区拿 `ExecutorScope`
+  (root + 按连接解析的 `egress` + now),插件不再需要知道代理设置怎么读。
+- **客户端新增 `ctx.invest.charts` 注册面**:浏览器直连 provider 与周期表改由
+  数据源插件注册(能力名 `chartProvider`);核心不再 import Vela 的任何交易所
+  provider(`BinanceProvider` / `CoinbaseProvider` / `HyperliquidProvider`)。
+
 ### Fixed
 
 - **图表外观配置不再把宿主主题钉死**:`renderer.getConfig()` 会把主题颜色解析成具体
@@ -15,6 +66,76 @@
   这些字段回到 Vela 的「继承主题」;非调色板值的用户定制原样保留。
 
 ### Changed
+
+- **期货行情 venue 按账户选**:盯盘不再用全局 `activeProvider` 给永续账户订阅现货
+  代码;执行器是 `binancefutures` 时用 `binancefutures` 写行情缓存，MUUSDT/
+  SPCXUSDT 这类持仓才会有 parquet，权益曲线直接用现有行情缓存。
+- **仓位不变的采样只更新最后一帧**:同一段持仓最多两帧，后续更新
+  `Cash/总资产/仓位 mark`，不追加新行；行情 parquet 没覆盖的标的回退到
+  最后一次持仓快照的 mark。
+- **账户市值曲线改为轻量 SVG**:x 轴按整齐时间间隔对齐（短 Run 显示秒，不再重复
+  `HH:mm`），y 轴按权益范围裁剪并用紧凑金额，去掉品种水印/重复当前价标签；
+  曲线仍由 host 采样，不在前端拿成交重放。
+- **position.csv 不再因行情/现金变化追加行**:同一段持仓最多两帧，后续只更新最后
+  一帧的 `Cash/总资产`；仓位没变时曲线用持仓 + 行情重算。`runEquity` 在最新
+  台账之后用最新 mark 补当前点，不依赖最后一次写盘时间。
+- **期货权益口径修正**:`position.csv` 的 `Cash` 改为**可用现金**(钱包余额 -
+  保证金),`Cash + 保证金 + 浮盈` 与账户权益/KPI 一致;之前把已含保证金的钱包
+  余额又加一次保证金,总资产偏高。新增 `现金口径=可用` 列区分旧文件,旧头
+  读入时自动把保证金从 Cash 扣掉;Run 曲线、`runEquity`、`position.csv` 三处
+  统一按此口径计算。
+- **切 session 首屏立即可读**:每个 agent session 缓存自己的 workspace;切回时
+  不等 `useSession` 更新,直接用该 session 的路径/工作区发请求。`load` 带上
+  会话+工作区依赖,旧会话的迟到响应丢弃,同身份并发请求合并。
+- **按 agent session 记住投资策略路径**:策略列表/详情/Run 详情从 sessionStorage
+  改存 localStorage,客户端重启后仍能恢复;切换 session 时先清掉上一份状态再读,
+  不会短暂显示上一个会话的列表。会话/工作区晚到、tab 重新可见/聚焦都会立即重读,
+  同身份的并发 load 合并,旧会话的迟到响应不会覆盖新会话。
+- **撤单在 Run 里可见**:`transaction.csv` 的订单状态会折回 synthetic intent 的
+  `status`,Run 的订单历史/日志显示「已撤销」;`order-closed` 记录带上 intent,
+  撤单发生时刻那一行不再只有 clientOrderId。`已确认未成交` 与 `已撤销` 分开,
+  避免把人工确认未成交误显示成撤单。
+- **投资策略 tab 记住路径**:策略列表/详情/Run 详情按会话存进 sessionStorage,
+  关掉侧栏 tab 再打开会回到上次的页面,不再退回列表。
+- **position.csv 合并重复帧**:同一账本连续采样最多保留两帧;第三帧相同只把
+  第二帧的时间推到最新,历史文件里的重复段也会在下次写入时合并。
+- **权益回填后视口跟着扩展**:回填更早的点时,如果视口原来框住的是「当时的最老
+  点」,重新用 ALL 框住新历史,不再只停在最近 500 点。
+- **Run 台账改为人读 CSV**:`positions.jsonl` → `position.csv`(每个采样时刻的持仓行 +
+  Cash 行),`transactions.jsonl` → `transaction.csv`(一行一笔订单,状态变化重写该行)。
+  `transaction.csv` 在你给的 16 列之外扩展出 `委托编号`/`账户编号`/`交易所订单号`/
+  `只减仓`/`退出计划`/`成交时间`,机器恢复需要的字段不再另存旁路文件。
+- **旧台账已迁移**:工作区里的旧 `positions.jsonl` / `transactions.jsonl` 已一次性转成
+  `position.csv` / `transaction.csv` 并删除;新代码不再读旧格式。
+- **CSV 数值列全精度**:现金/市值/浮盈/保证金/总资产/成交额/平仓盈亏/手续费等
+  数值按 double 的最短可回读表示写入,不做 2/4 位舍入;读回来是同一个数,去重
+  不再因舍入误判。
+- **权益不落盘**:`position.csv` 的 `总资产` 只给人复核;Run 页的权益曲线用
+  `cash + Σ(现货市值)` / `cash + Σ(保证金 + 浮盈)` 恢复,价格优先取行情缓存的历史序列,缺失才回退
+  快照价。
+- **Run 页通知改走宿主 Toast**:复制提示词/路径、下单提交、对账/停止/开始结果等
+  瞬时通知不再在页面里占一行,而是用宿主 `Toast` 浮层;错误仍保留页内可重试告警。
+- **KPI 文字按含义着色**:权益相对启动资金、盈亏/今日盈亏、收益率、回撤与相对峰值
+  染绿/红;图标与第三行同色,标签保持灰色;敞口/成交数保持中性。
+- **账户市值曲线先回填历史再跟随最新**:`GET /runs/:id/equity` 支持 `before` / `limit`
+  分页,页面先从 `position.csv` 一页页回填更早的持仓快照并重算权益,再每 5 秒读最新页;
+  视口贴着右端时自动平移跟随,用户拖到中间时不抢视口。
+- **账户市值卡片标出初始资金与回本线**:权益图新增两条参考横线(初始资金、初始资金
+  + 已付手续费),右上角新增「自适应」按钮把视口拉回第一个采样点到最新点;标题下方
+  给出两条线的文字图例。
+- **决策流聚合成交与 agent 理由**:`trade.place` / HTTP 下单新增可选 `exitPlan`;
+  决策卡显示 agent 写的 `basis`(开仓理由)与 `exitPlan`(退出计划)、开仓/平仓角色、
+  成交进度条、`已成交 / 委托`、成交均价、手续费与这笔决策的盈亏。系统 `order.fill`
+  信号按 `clientOrderId` 聚合进 intent 决策,不再单独成帖;部分成交显示真实百分比。
+- **Run 详情页的身份卡与 KPI 改版**:左侧大字母块垂直居中,右侧依次是名称/状态/执行
+  方式、启动时间、账户/引擎/风控/Agent 四枚带图标的事实;目录路径不再出现在身份卡
+  (只在 Files 卡画一次)。控制组只留「对账」和「停止/开始交易」:停止带图标、红色
+  实底且比对账大一号,未运行时换成绿色;暂停与熔断开关从界面移除。
+- **Run 详情页的 KPI 聚合为四张三行卡**:图标 + 标签 / 数值 / 同源附加信息(权益↔
+  启动资金、盈亏↔收益率、今日↔手续费、敞口↔持仓市值;回测为期末权益/盈亏/最大
+  回撤/成交数)。
+- **Files 卡的文件名可直接在侧栏打开**:点击文件名经 sidebar 宿主打开对应文件;路径
+  右边新增「复制路径」与「在文件树中打开」两个图标按钮。
 
 - **指标引擎注册面改名**（子插件需要同步）:服务 `investEngines` → `investIndicatorEngines`;
   契约类型 `InvestEngine` → `IndicatorEngine`、`EngineInfo` → `IndicatorEngineInfo`、
@@ -122,7 +243,7 @@
   - **量不到帧就不夹**:帧尺寸来自本层自己的 `clientWidth/Height`,量到 0 时若照样夹取,
     每个窗口都会被甩到角上。
   - **最小化 = 收成一条标题栏,而不是消失** —— 没有任务栏时消失就再也拿不回来
-    (真正的任务栏是 09 U-09 的待决项)。
+    (真正的任务栏是 [U-09](../../docs/architecture/04-window-manager.md#u-09) 的待决项)。
   - **每个窗口一个错误边界**:一个子插件的渲染异常只弄坏它自己那一格。
   - 调度器是**必填 prop**(与 `frame-batch.ts` 同一条理由:默认值会把"每帧最多写一次"
     这条性质从单元测试里搬走)。
@@ -168,7 +289,7 @@
     ③ **无操作不提交**(重复聚焦已置顶的窗口、把活动标的设成同一个值,都不自增版本 ——
     否则一次点击会让整个工作台重渲染);
     ④ 描述符可声明 `requires`,由核心在注册时兜底拒绝 —— 在 `features` 探测之外的第二道防护。
-  - 联动位的语义直接照搬 OpenTerminal 的 `useWidgetSymbol`(见 [10 §1](</Users/lxy/Documents/GitHub/LinXueyuanStdio/dsh-invest/docs/architecture/10-reference-review.md>)):
+  - 联动位的语义直接照搬 OpenTerminal 的 `useWidgetSymbol`(见 [10 §1](../../docs/architecture/10-reference-review.md)):
     `link ? 活动标的 : 自己绑定的 ?? 活动标的`。
   - `InstrumentScope` 从 host 服务层**上提到契约层**(`shared/market/coverage.ts`):
     两半都要用它(host 选源、client 构造 `DataRequest`)。
@@ -376,7 +497,7 @@
   **没有意见**，也仍然能在任何 dsh 版本上加载。唯一的 `@deepseek-ai/*` 依赖是
   `schemastery`（设置 schema 必需），而它不在预检审查的那两族 peer 里。
   这是一个**知情的取舍**，理由与「要加门禁时该怎么做」写在
-  [COMPATIBILITY.md](./COMPATIBILITY.md)。
+  [COMPATIBILITY.md](../../COMPATIBILITY.md)。
 - 刻意**不做**：跳转设置的 DOM 驱动、更新提示、兼容矩阵测试、类型产物、投影单元。
   逐条理由见 COMPATIBILITY.md 的「已接受的限制」。
 

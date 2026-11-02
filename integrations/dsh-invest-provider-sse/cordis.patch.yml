@@ -1,0 +1,7 @@
+# dsh-invest-provider-sse:把上交所的场内 ETF 数据面注册进 dsh-invest。
+#
+# 本包只有 host 半(没有浏览器半):它向核心的 investSources 登记一条 venue,
+# 目录与 K 线都经宿主的 `/dsh-invest/data/sse/*` 取。
+- insert:
+    - id: dsh-invest-provider-sse
+      name: dsh-invest-provider-sse

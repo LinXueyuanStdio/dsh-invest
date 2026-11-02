@@ -4,7 +4,7 @@
 `scripts/e2e.mjs` 会：
 
 1. 建一个**临时 DSH_HOME** 和临时工作区；
-2. 把 `packages/dsh-invest`、`packages/dsh-invest-provider-tencent` 与
+2. 把 `packages/dsh-invest`、`integrations/dsh-invest-provider-tencent-finance` 与
    `packages/dsh-invest-watchlist` 注册进 `web` profile；
 3. 临时工作区的 `settings.json` 直接指向 **Binance 公共行情端点**
    （`https://data-api.binance.vision`）；A 股故事则走真实腾讯公开端点

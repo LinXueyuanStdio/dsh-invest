@@ -1,0 +1,242 @@
+/**
+ * 通用行情湖驱动：一个「交易所 × 市场类型」一条 `BarSource`。
+ *
+ * 一个驱动服务该交易所的 spot 与 perp 两类市场：`BarRequest.marketType` 决定这次
+ * 取的是哪一类,名录则按每条市场自己的 `marketType` 落盘。同步器会按 marketType
+ * 过滤名录(见 `host/lake/sync.ts`),所以一个驱动服务多类市场不会串味。
+ *
+ * ccxt 的 unified symbol 带 `/` 与 `:`，而湖把它当**单个路径段**（`paths.ts` 的
+ * `isPortableSegment`）。所以进湖前 `encodeURIComponent`，出站请求时再解回来。
+ *
+ * @module dsh-invest-provider-ccxt/host/lake
+ */
+
+import type {
+  BarPage,
+  BarRequest,
+  BarSource,
+  FetchJson,
+  InstrumentFile,
+  VenueErrorKind,
+} from 'dsh-invest';
+import { bar, instrumentFileOf, TF_MS, type Bar, type Timeframe } from './lake-types.ts';
+import {
+  fetchImplOf,
+  isNotCoveredError,
+  isRateLimitedError,
+  loadCcxtExchange,
+  type CcxtExchangeLike,
+  type CcxtLoader,
+  type CcxtMarket,
+} from './venue.ts';
+
+/** 湖里只区分现货与永续;`future`/`option` 不在 v1 的覆盖范围。 */
+export type CcxtLakeMarketType = 'spot' | 'perp';
+
+/**
+ * ccxt unified symbol → 湖里的路径安全写法。
+ * @param symbol - `BTC/USDT` / `BTC/USDC:USDC`。
+ * @returns 单段、可移植的符号。
+ */
+export function encodeLakeSymbol(symbol: string): string {
+  return encodeURIComponent(symbol);
+}
+
+/**
+ * 湖里的符号 → ccxt unified symbol。
+ * @param symbol - `encodeLakeSymbol` 的结果。
+ * @returns unified symbol;解码失败时原样返回(不把坏符号变成异常)。
+ */
+export function decodeLakeSymbol(symbol: string): string {
+  try {
+    return decodeURIComponent(symbol);
+  } catch {
+    return symbol;
+  }
+}
+
+/** 没有 rateLimit 信息时的保守权重(每分钟)。 */
+const DEFAULT_WEIGHT_PER_MINUTE = 60;
+
+/**
+ * ccxt 的 rateLimit(两次请求的最小间隔)→ 湖的每分钟权重。
+ * @param rateLimitMs - ccxt `rateLimit`;0/undefined 表示未知。
+ * @returns 每分钟允许的请求数。
+ */
+export function weightPerMinuteOf(rateLimitMs: number | undefined): number {
+  if (rateLimitMs === undefined || !Number.isFinite(rateLimitMs) || rateLimitMs <= 0) {
+    return DEFAULT_WEIGHT_PER_MINUTE;
+  }
+  return Math.max(1, Math.floor(60_000 / rateLimitMs));
+}
+
+/** ccxt 的衍生品市场。 */
+function isDerivative(market: CcxtMarket): boolean {
+  return market.contract === true || market.swap === true;
+}
+
+/** ccxt 的 precisionMode 常量。 */
+const DECIMAL_PLACES = 2;
+const TICK_SIZE = 4;
+
+/**
+ * `precision.price` → tickSize。
+ * @param market - ccxt 市场。
+ * @param precisionMode - 交易所级精度模式。
+ * @returns tick;模式不可判定时 undefined(不猜)。
+ */
+function tickSizeOf(market: CcxtMarket, precisionMode: number | undefined): number | undefined {
+  const raw = market.precision?.price;
+  const price = typeof raw === 'number'
+    ? raw
+    : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : Number.NaN;
+  if (!Number.isFinite(price)) return undefined;
+  if (precisionMode === TICK_SIZE) return price > 0 ? price : undefined;
+  if (precisionMode === DECIMAL_PLACES) {
+    if (!Number.isInteger(price) || price < 0 || price > 18) return undefined;
+    return 10 ** -price;
+  }
+  return undefined;
+}
+
+/** 一列 ccxt OHLCV → Bar;列数/数值不对返回 undefined。 */
+function toBar(row: readonly unknown[]): Bar | undefined {
+  const number = (value: unknown): number | undefined => {
+    const parsed = typeof value === 'number'
+      ? value
+      : typeof value === 'string' && value.trim() !== '' ? Number(value) : Number.NaN;
+    return Number.isFinite(parsed) ? parsed : undefined;
+  };
+  const time = number(row[0]);
+  const open = number(row[1]);
+  const high = number(row[2]);
+  const low = number(row[3]);
+  const close = number(row[4]);
+  if (time === undefined || open === undefined || high === undefined || low === undefined || close === undefined) {
+    return undefined;
+  }
+  if (time <= 0) return undefined;
+  const volume = number(row[5]);
+  return bar(time, open, high, low, close, volume);
+}
+
+/** 造一个湖驱动。 */
+export interface CcxtBarSourceOptions {
+  /** venue id(同时是 ccxt 交易所 id)。 */
+  readonly id: string;
+  /** 核心的出站面(注册时由湖运行时给出)。 */
+  readonly http: FetchJson;
+  /** ccxt 的 rateLimit(ms);发现阶段从交易所实例读到。 */
+  readonly rateLimitMs?: number;
+  readonly now?: () => number;
+  /** 加载器;缺省动态加载 ccxt。 */
+  readonly load?: CcxtLoader;
+}
+
+/**
+ * 造一个交易所 × 市场类型的湖驱动。
+ * @param options - venue、市场类型、出站面与节流信息。
+ * @returns `BarSource`。
+ */
+export function createCcxtBarSource(options: CcxtBarSourceOptions): BarSource {
+  const now = options.now ?? (() => Date.now());
+  const load = options.load ?? loadCcxtExchange;
+  /** 每个驱动一份客户端:markets 与 ccxt 自己的限速器复用才有意义。 */
+  let client: Promise<CcxtExchangeLike> | undefined;
+  const clientOf = (): Promise<CcxtExchangeLike> => {
+    client ??= load(options.id, fetchImplOf(options.http));
+    // 加载失败不缓存:下次同步可以重试。
+    client = client.catch((error: unknown) => {
+      client = undefined;
+      throw error;
+    });
+    return client;
+  };
+
+  return {
+    id: options.id,
+    marketTypes: ['spot', 'perp'],
+    kinds: ['trade'],
+    limits: {
+      weightPerMinute: weightPerMinuteOf(options.rateLimitMs),
+      // ccxt 自己按交易所节流;这里一次请求记一次,不再按根数加价。
+      cost: () => 1,
+    },
+
+    async listInstruments(): Promise<readonly InstrumentFile[]> {
+      const exchange = await clientOf();
+      if (exchange.markets === undefined && typeof exchange.loadMarkets === 'function') {
+        await exchange.loadMarkets();
+      }
+      const markets = exchange.markets ?? {};
+      const precisionMode = exchange.precisionMode;
+      const files: InstrumentFile[] = [];
+      for (const market of Object.values(markets)) {
+        if (market.active === false) continue;
+        const marketType: CcxtLakeMarketType | undefined = market.spot === true
+          ? 'spot'
+          : isDerivative(market) ? 'perp' : undefined;
+        if (marketType === undefined) continue;
+
+        const symbol = encodeLakeSymbol(market.symbol);
+        const tickSize = tickSizeOf(market, precisionMode);
+        const minQty = market.limits?.amount?.min;
+        const minNotional = market.limits?.cost?.min;
+        const file = instrumentFileOf({
+          schemaVersion: 1,
+          instrumentId: `${options.id}:${marketType}:${symbol}`,
+          venue: options.id,
+          marketType,
+          symbol,
+          status: 'TRADING',
+          ...(tickSize === undefined ? {} : { tickSize }),
+          ...(typeof minQty === 'number' && Number.isFinite(minQty) ? { minQty } : {}),
+          ...(typeof minNotional === 'number' && Number.isFinite(minNotional) ? { minNotional } : {}),
+          listings: [{ validFrom: 0 }],
+        });
+        // 校验失败只丢这一条:一个坏市场不该让整份名录作废。
+        if (file !== undefined) files.push(file);
+      }
+      return files;
+    },
+
+    async fetchBars(request: BarRequest): Promise<BarPage> {
+      if (request.kind !== 'trade') throw new TypeError(`${options.id}: 湖驱动只支持 trade`);
+      if (request.marketType !== 'spot' && request.marketType !== 'perp') {
+        throw new TypeError(`${options.id}: 湖驱动只服务 spot/perp,收到 ${request.marketType}`);
+      }
+      const exchange = await clientOf();
+      const symbol = decodeLakeSymbol(request.symbol);
+      const limit = Math.max(1, Math.min(1500, Math.floor(request.limit)));
+      const rows = await exchange.fetchOHLCV(symbol, request.tf, request.from, limit);
+      if (!Array.isArray(rows)) throw new TypeError(`${options.id}: K 线响应不是数组`);
+
+      const tfMs = TF_MS[request.tf as Timeframe];
+      const records: Bar[] = [];
+      for (const row of rows) {
+        if (!Array.isArray(row)) continue;
+        const value = toBar(row);
+        if (value === undefined) continue;
+        // 形成中的那根不要:湖只存已收盘的 bar。
+        if (value.eventTime + tfMs > now()) continue;
+        if (value.eventTime < request.from || value.eventTime > request.to) continue;
+        records.push(value);
+      }
+      const last = records.at(-1);
+      return {
+        records,
+        ...(last === undefined ? {} : { nextFrom: last.eventTime + tfMs }),
+      };
+    },
+
+    classifyError(error: unknown): VenueErrorKind {
+      if (isRateLimitedError(error)) return { kind: 'rate-limit', retryAfterMs: 60_000 };
+      if (isNotCoveredError(error)) return { kind: 'fatal' };
+      const message = error instanceof Error ? error.message : String(error);
+      if (/timeout|ETIMEDOUT|ESOCKETTIMEDOUT|EAI_AGAIN|network|ECONN|ENOTFOUND|fetch failed|socket/i.test(message)) {
+        return { kind: 'transient' };
+      }
+      return { kind: 'fatal' };
+    },
+  };
+}

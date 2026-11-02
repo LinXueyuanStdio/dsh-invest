@@ -1,0 +1,255 @@
+import { describe, expect, it } from 'vitest';
+import { ccxtVenue, type CcxtExchangeLike } from '../src/host/venue.ts';
+import { coinbaseTicker, hyperliquidTicker } from '../src/host/ticker.ts';
+
+/** 一个假的 ccxt 客户端:只记调用、回固定数据。 */
+function fakeExchange(overrides: Partial<CcxtExchangeLike> = {}): CcxtExchangeLike & {
+  readonly calls: { symbol: string; timeframe?: string; since?: number; limit?: number }[];
+} {
+  const calls: { symbol: string; timeframe?: string; since?: number; limit?: number }[] = [];
+  return {
+    calls,
+    markets: {
+      'BTC/USDT': { symbol: 'BTC/USDT', base: 'BTC', quote: 'USDT', spot: true, active: true },
+      'ETH/USDT': { symbol: 'ETH/USDT', base: 'ETH', quote: 'USDT', spot: true },
+      'BTC/USDT:USDT': { symbol: 'BTC/USDT:USDT', base: 'BTC', quote: 'USDT', spot: false },
+      'OLD/USDT': { symbol: 'OLD/USDT', base: 'OLD', quote: 'USDT', spot: true, active: false },
+      // 长尾交易所的市场表两类并存,且类型要等 loadMarkets() 之后才知道;'any' 用例需要纯 spot 与纯 perp 各一行。
+      'DOGE/USDT': { symbol: 'DOGE/USDT', base: 'DOGE', quote: 'USDT', spot: true },
+      'SOL/USDT:USDT': { symbol: 'SOL/USDT:USDT', base: 'SOL', quote: 'USDT', spot: false, contract: true, swap: true },
+      // 下架的衍生品:用来钉住 'any' 的 active 过滤对 perp 同样生效。
+      'DEAD/USDT:USDT': { symbol: 'DEAD/USDT:USDT', base: 'DEAD', quote: 'USDT', contract: true, swap: true, active: false },
+    },
+    async loadMarkets() { return this.markets; },
+    async fetchOHLCV(symbol, timeframe, since, limit) {
+      calls.push({ symbol, ...(timeframe === undefined ? {} : { timeframe }), ...(since === undefined ? {} : { since }), ...(limit === undefined ? {} : { limit }) });
+      return [
+        [1_600_000_000_000, 1, 2, 0.5, 1.5, 100],
+        ['1600003600000', '1.1', '2.1', '0.6', '1.6', '110'],
+      ];
+    },
+    ...overrides,
+  };
+}
+
+/** 固定出站面。 */
+const ports = { fetchJson: async () => ({ status: 200, body: {} }) };
+
+describe('ccxtVenue', () => {
+  it('把 Vela 周期映射成 ccxt timeframe,并把行读成 FeedBar', async () => {
+    const exchange = fakeExchange();
+    const venue = ccxtVenue({ id: 'okx', load: async () => exchange });
+
+    expect(venue.id).toBe('okx');
+    expect(venue.provider).toBe('okx');
+    expect(venue.timeframes).toContain('60');
+
+    const bars = await venue.bars!(
+      { ticker: 'BTC/USDT', timeframe: '60', from: 1_600_000_000_000, to: 1_600_100_000_000, limit: 200 },
+      ports,
+    );
+    expect(exchange.calls).toEqual([{ symbol: 'BTC/USDT', timeframe: '1h', since: 1_600_000_000_000, limit: 200 }]);
+    expect(bars).toEqual([
+      { time: 1_600_000_000_000, open: 1, high: 2, low: 0.5, close: 1.5, volume: 100 },
+      { time: 1_600_003_600_000, open: 1.1, high: 2.1, low: 0.6, close: 1.6, volume: 110 },
+    ]);
+  });
+
+  it('支持的周期之外抛错(调用方回退别的源)', async () => {
+    const venue = ccxtVenue({ id: 'okx', load: async () => fakeExchange() });
+    await expect(venue.bars!(
+      { ticker: 'BTC/USDT', timeframe: '2', from: 1, to: 2, limit: 10 },
+      ports,
+    )).rejects.toThrow(/不支持周期/);
+  });
+
+  it('标的枚举只留 spot 且未下架的市场', async () => {
+    const venue = ccxtVenue({ id: 'kraken', load: async () => fakeExchange() });
+    await expect(venue.symbols!(ports)).resolves.toEqual([
+      { ticker: 'BTC/USDT', description: 'BTC / USDT', type: 'crypto' },
+      { ticker: 'ETH/USDT', description: 'ETH / USDT', type: 'crypto' },
+      { ticker: 'DOGE/USDT', description: 'DOGE / USDT', type: 'crypto' },
+    ]);
+  });
+
+  it("market: 'any' 时现货与永续都枚举,type 按每个市场自己的旗标决定", async () => {
+    const venue = ccxtVenue({ id: 'kraken', market: 'any', load: async () => fakeExchange() });
+    const symbols = await venue.symbols!(ports);
+    const tickers = symbols.map((symbol) => symbol.ticker);
+    const typeOf = (ticker: string): string | undefined =>
+      symbols.find((symbol) => symbol.ticker === ticker)?.type;
+
+    // 长尾交易所的现货与永续混在同一张表里,两边都不能被过滤掉。
+    expect(typeOf('BTC/USDT')).toBe('crypto');
+    expect(typeOf('SOL/USDT:USDT')).toBe('futures');
+
+    // active 过滤仍在:下架的现货与下架的永续一视同仁。
+    expect(tickers).not.toContain('OLD/USDT');
+    expect(tickers).not.toContain('DEAD/USDT:USDT');
+  });
+
+  it('第一次加载失败不缓存,下一次可以重试', async () => {
+    let attempt = 0;
+    const venue = ccxtVenue({
+      id: 'bybit',
+      load: async () => {
+        attempt += 1;
+        if (attempt === 1) throw new Error('没装 ccxt');
+        return fakeExchange();
+      },
+    });
+    await expect(venue.bars!(
+      { ticker: 'BTC/USDT', timeframe: '60', from: 1, to: 2, limit: 10 },
+      ports,
+    )).rejects.toThrow(/没装 ccxt/);
+    const bars = await venue.bars!(
+      { ticker: 'BTC/USDT', timeframe: '60', from: 1, to: 2, limit: 10 },
+      ports,
+    );
+    expect(bars).toHaveLength(2);
+  });
+
+  it('ccxt 的坏行(非数字/非数组)抛错,不把 0 当价格', async () => {
+    const venue = ccxtVenue({
+      id: 'okx',
+      load: async () => fakeExchange({ fetchOHLCV: async () => [['x', 1, 2, 3, 4, 5]] }),
+    });
+    await expect(venue.bars!(
+      { ticker: 'BTC/USDT', timeframe: '60', from: 1, to: 2, limit: 10 },
+      ports,
+    )).rejects.toThrow(/不是数字/);
+
+    const nested = ccxtVenue({ id: 'okx', load: async () => fakeExchange({ fetchOHLCV: async () => [1] as unknown as readonly unknown[][] }) });
+    await expect(nested.bars!(
+      { ticker: 'BTC/USDT', timeframe: '60', from: 1, to: 2, limit: 10 },
+      ports,
+    )).rejects.toThrow(/不是数组/);
+  });
+});
+
+describe('ccxt 的永续与老 ticker 写法', () => {
+  it('perp 只枚举 contract/swap 市场,type=futures', async () => {
+    const venue = ccxtVenue({
+      id: 'hyperliquid',
+      market: 'perp',
+      load: async () => ({
+        markets: {
+          'BTC/USDC:USDC': { symbol: 'BTC/USDC:USDC', base: 'BTC', quote: 'USDC', contract: true, swap: true },
+          'ETH/USDC:USDC': { symbol: 'ETH/USDC:USDC', base: 'ETH', quote: 'USDC', swap: true },
+          'BTC/USDC': { symbol: 'BTC/USDC', base: 'BTC', quote: 'USDC', spot: true },
+          'OLD/USDC:USDC': { symbol: 'OLD/USDC:USDC', base: 'OLD', quote: 'USDC', contract: true, active: false },
+        },
+        async fetchOHLCV() { return []; },
+      }),
+    });
+    await expect(venue.symbols!(ports)).resolves.toEqual([
+      { ticker: 'BTC/USDC:USDC', description: 'BTC / USDC', type: 'futures' },
+      { ticker: 'ETH/USDC:USDC', description: 'ETH / USDC', type: 'futures' },
+    ]);
+  });
+
+  it('ticker 映射只在请求时用:老写法折成 ccxt unified symbol', async () => {
+    const calls: string[] = [];
+    const venue = ccxtVenue({
+      id: 'hyperliquid',
+      ticker: (raw) => (raw.includes('/') ? raw : `${raw}/USDC:USDC`),
+      load: async () => ({
+        markets: {},
+        async fetchOHLCV(symbol) {
+          calls.push(symbol);
+          return [];
+        },
+      }),
+    });
+    await venue.bars!({ ticker: 'BTC', timeframe: '60', from: 1, to: 2, limit: 10 }, ports);
+    await venue.bars!({ ticker: 'ETH/USDC:USDC', timeframe: '60', from: 1, to: 2, limit: 10 }, ports);
+    expect(calls).toEqual(['BTC/USDC:USDC', 'ETH/USDC:USDC']);
+  });
+
+  it('timeframes / maxLimit 可以由源覆盖', () => {
+    const venue = ccxtVenue({
+      id: 'coinbase',
+      timeframes: ['1', '5', 'D'],
+      maxLimit: 300,
+      load: async () => ({ markets: {}, async fetchOHLCV() { return []; } }),
+    });
+    expect(venue.timeframes).toEqual(['1', '5', 'D']);
+    expect(venue.maxLimit).toBe(300);
+  });
+});
+
+describe('Ticker 映射函数', () => {
+  it('coinbase: `BTC-USD` / `btcusd` → `BTC/USD`', () => {
+    expect(coinbaseTicker('BTC-USD')).toBe('BTC/USD');
+    expect(coinbaseTicker('btc/usd')).toBe('BTC/USD');
+  });
+
+  it('hyperliquid: 裸 ticker → `/USDC:USDC`,已带分隔符原样', () => {
+    expect(hyperliquidTicker('BTC')).toBe('BTC/USDC:USDC');
+    expect(hyperliquidTicker('BTC/USDC:USDC')).toBe('BTC/USDC:USDC');
+  });
+});
+
+describe('错误三分类', () => {
+  const classify = (error: unknown): string | undefined =>
+    ccxtVenue({ id: 'okx', load: async () => fakeExchange() }).classifyError?.(error);
+
+  it('ccxt 的限速类折成 rate-limited', () => {
+    expect(classify(Object.assign(new Error('slow down'), { name: 'RateLimitExceeded' })))
+      .toBe('rate-limited');
+    expect(classify(new Error('HTTP 429 too many requests'))).toBe('rate-limited');
+    expect(classify(new Error('rate limit exceeded'))).toBe('rate-limited');
+  });
+
+  it('没有这个标的折成 not-covered', () => {
+    expect(classify(Object.assign(new Error('bad'), { name: 'BadSymbol' }))).toBe('not-covered');
+    expect(classify(new Error('binance does not have market symbol BTCUSDT')))
+      .toBe('not-covered');
+    expect(classify(new Error('market BTC/USDT not found'))).toBe('not-covered');
+  });
+
+  it('其余一律 upstream-error', () => {
+    expect(classify(new Error('boom'))).toBe('upstream-error');
+    expect(classify(new Error('authentication failed'))).toBe('upstream-error');
+  });
+});
+
+describe('最小价格变动', () => {
+  function precisionExchange(precisionMode: number | undefined, price: unknown): CcxtExchangeLike {
+    return fakeExchange({
+      ...(precisionMode === undefined ? {} : { precisionMode }),
+      markets: {
+        'BTC/USDT': {
+          symbol: 'BTC/USDT', base: 'BTC', quote: 'USDT', spot: true,
+          precision: { price: price as number },
+        },
+      },
+    });
+  }
+
+  it('TICK_SIZE: precision.price 就是 tick', async () => {
+    const venue = ccxtVenue({ id: 'okx', load: async () => precisionExchange(4, 0.01) });
+    await expect(venue.symbols!(ports)).resolves.toEqual([
+      { ticker: 'BTC/USDT', description: 'BTC / USDT', type: 'crypto', mintick: 0.01 },
+    ]);
+  });
+
+  it('DECIMAL_PLACES: precision.price 是小数位数', async () => {
+    const venue = ccxtVenue({ id: 'okx', load: async () => precisionExchange(2, 2) });
+    await expect(venue.symbols!(ports)).resolves.toEqual([
+      { ticker: 'BTC/USDT', description: 'BTC / USDT', type: 'crypto', mintick: 0.01 },
+    ]);
+  });
+
+  it('未知 precisionMode / 非数 / 缺失都不写 mintick', async () => {
+    for (const exchange of [
+      precisionExchange(3, 2),
+      precisionExchange(4, 'nope'),
+      precisionExchange(undefined, 0.01),
+    ]) {
+      const venue = ccxtVenue({ id: 'okx', load: async () => exchange });
+      const [symbol] = await venue.symbols!(ports);
+      expect(symbol).not.toHaveProperty('mintick');
+    }
+  });
+});

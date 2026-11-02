@@ -54,13 +54,12 @@ describe('读', () => {
     await mkdir(join(root, '.dsh-invest'), { recursive: true });
     await writeFile(file(), JSON.stringify({
       schemaVersion: 1,
-      activeProvider: 'myapi',
       custom: [{ id: 'myapi', urlTemplate: 'https://example.test/bars' }],
       proxy: { enabled: true, url: 'http://127.0.0.1:7890' },
     }), 'utf8');
     const { store } = makeStore();
     const settings = await store.read();
-    expect(settings.activeProvider).toBe('myapi');
+    expect(settings.custom[0]!.id).toBe('myapi');
     expect(settings.custom).toHaveLength(1);
     expect(settings.proxy).toEqual({ enabled: true, url: 'http://127.0.0.1:7890' });
   });
@@ -87,7 +86,7 @@ describe('读', () => {
     const { store } = makeStore();
     await store.read();
     await mkdir(join(root, '.dsh-invest'), { recursive: true });
-    await writeFile(file(), JSON.stringify({ activeProvider: 'coinbase' }), 'utf8');
+    await writeFile(file(), JSON.stringify({ proxy: { enabled: true, url: 'http://127.0.0.1:7890' } }), 'utf8');
     // 内存是权威:第一次读之后的文件变化不会在本进程内被看见。
     await expect(store.read()).resolves.toEqual(DEFAULT_SETTINGS);
   });
@@ -98,13 +97,12 @@ describe('写', () => {
     const { store } = makeStore();
     const input = {
       proxy: { enabled: true, url: ' http://127.0.0.1:7890 ' },
-      activeProvider: 'COINBASE',
-      builtins: [{ id: 'binance', enabled: false, baseUrl: 'https://mirror.test' }],
+      custom: [{ id: 'mine', label: 'Mine', urlTemplate: 'https://mirror.test/{ticker}', enabled: false }],
     };
     const saved = await store.write(input);
     expect(saved).toEqual(normalizeSettings(input));
-    expect(saved.activeProvider).toBe('coinbase');
-    expect(saved.builtins[0]).toMatchObject({ enabled: false, baseUrl: 'https://mirror.test' });
+    expect(saved.proxy).toEqual({ enabled: true, url: 'http://127.0.0.1:7890' });
+    expect(saved.custom[0]).toMatchObject({ id: 'mine', enabled: false, urlTemplate: 'https://mirror.test/{ticker}' });
     // 磁盘上是同一份(带缩进与结尾换行,便于人读 diff)。
     const onDisk = await readFile(file(), 'utf8');
     expect(onDisk.endsWith('\n')).toBe(true);
@@ -139,10 +137,10 @@ describe('写', () => {
 
   it('并发写按调用顺序落盘', async () => {
     const { store } = makeStore();
-    const first = store.write({ activeProvider: 'coinbase' });
-    const second = store.write({ activeProvider: 'hyperliquid' });
+    const first = store.write({ proxy: { enabled: true, url: 'http://127.0.0.1:7891' } });
+    const second = store.write({ proxy: { enabled: true, url: 'http://127.0.0.1:7892' } });
     await Promise.all([first, second]);
-    expect(JSON.parse(await readFile(file(), 'utf8')).activeProvider).toBe('hyperliquid');
-    await expect(store.read()).resolves.toMatchObject({ activeProvider: 'hyperliquid' });
+    expect(JSON.parse(await readFile(file(), 'utf8')).proxy.url).toBe('http://127.0.0.1:7892');
+    await expect(store.read()).resolves.toMatchObject({ proxy: { url: 'http://127.0.0.1:7892' } });
   });
 });

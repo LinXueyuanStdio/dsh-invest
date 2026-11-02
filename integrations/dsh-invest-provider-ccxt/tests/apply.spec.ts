@@ -1,0 +1,269 @@
+import { describe, expect, it } from 'vitest';
+import { applyWith, name } from '../src/index.ts';
+import type { ExchangeAdapter, ExecutorFactory, LakeDriverFactory } from 'dsh-invest';
+import { CURATED_IDS } from '../src/shared/catalog.ts';
+import type { CtxLike, InjectedCtxLike } from '../src/shared/register.ts';
+
+interface Entry {
+  readonly descriptor: {
+    readonly id: string;
+    readonly order?: number;
+    readonly dynamicScreen?: boolean;
+    readonly marketType?: string;
+  };
+  readonly venue?: { readonly timeframes?: readonly string[] };
+}
+
+/** 只记账的数据源注册表。 */
+function sourceTable() {
+  const entries: Entry[] = [];
+  return {
+    entries,
+    register(entry: Entry) {
+      if (entries.some((one) => one.descriptor.id === entry.descriptor.id)) throw new Error(`duplicate source ${entry.descriptor.id}`);
+      entries.push(entry);
+      return () => {
+        const index = entries.indexOf(entry);
+        if (index >= 0) entries.splice(index, 1);
+      };
+    },
+  };
+}
+
+function host() {
+  const sources = sourceTable();
+  const lakes: LakeDriverFactory[] = [];
+  const lake = {
+    entries: lakes,
+    register(factory: LakeDriverFactory) {
+      lakes.push(factory);
+      return () => {
+        const index = lakes.indexOf(factory);
+        if (index >= 0) lakes.splice(index, 1);
+      };
+    },
+  };
+  const exchanges: ExchangeAdapter[] = [];
+  const exchangeTable = {
+    entries: exchanges,
+    register(adapter: ExchangeAdapter) {
+      if (exchanges.some((one) => one.id === adapter.id)) throw new Error(`duplicate adapter ${adapter.id}`);
+      exchanges.push(adapter);
+      return () => {
+        const index = exchanges.indexOf(adapter);
+        if (index >= 0) exchanges.splice(index, 1);
+      };
+    },
+  };
+  const executors: ExecutorFactory[] = [];
+  const executorTable = {
+    entries: executors,
+    register(factory: ExecutorFactory) {
+      if (executors.some((one) => one.id === factory.id)) throw new Error(`duplicate executor ${factory.id}`);
+      executors.push(factory);
+      return () => {
+        const index = executors.indexOf(factory);
+        if (index >= 0) executors.splice(index, 1);
+      };
+    },
+    registerFactory(factory: ExecutorFactory) {
+      if (executors.some((one) => one.id === factory.id)) throw new Error(`duplicate executor ${factory.id}`);
+      executors.push(factory);
+      return () => {
+        const index = executors.indexOf(factory);
+        if (index >= 0) executors.splice(index, 1);
+      };
+    },
+  };
+  const disposers: (() => void)[] = [];
+  const ctx: CtxLike = {
+    inject(_deps, fn: (injected: InjectedCtxLike) => void) {
+      fn({
+        get: (key: string) => {
+          if (key === 'investSources') return sources;
+          if (key === 'investLakeVenues') return lake;
+          if (key === 'investExchanges') return exchangeTable;
+          if (key === 'investExecutors') return executorTable;
+          return undefined;
+        },
+        effect: (callback) => {
+          const dispose = callback();
+          if (typeof dispose === 'function') disposers.push(dispose);
+        },
+      });
+    },
+    effect: (callback) => {
+      const dispose = callback();
+      if (typeof dispose === 'function') disposers.push(dispose);
+    },
+  };
+  return { ctx, sources, lakes, exchanges, executors, disposers };
+}
+
+/** 等到发现链的微任务/下一拍结束。 */
+async function flush(): Promise<void> {
+  await new Promise((resolve) => { setTimeout(resolve, 0); });
+}
+
+describe('applyWith', () => {
+  it('插件名与包名一致', () => {
+    expect(name).toBe('dsh-invest-provider-ccxt');
+  });
+
+  it('curated 五个同步注册,长尾在发现完成后补注册', async () => {
+    const { ctx, sources } = host();
+    applyWith(ctx, { loadExchanges: async () => ({ exchanges: ['gate', 'mexc', 'binance', ...CURATED_IDS] }) });
+    // 同步阶段只有 curated:发现还没回来。
+    expect(sources.entries.map((entry) => entry.descriptor.id)).toEqual([...CURATED_IDS]);
+    await flush();
+    expect(sources.entries.map((entry) => entry.descriptor.id)).toEqual([
+      ...CURATED_IDS, 'gate', 'mexc', 'binance',
+    ]);
+    const gate = sources.entries.find((entry) => entry.descriptor.id === 'gate')!;
+    expect(gate.descriptor.order).toBe(100);
+    expect(gate.descriptor.dynamicScreen).toBeUndefined();
+  });
+
+  it('长尾源带上 ccxt 的能力周期;不支持的交易所周期表为空', async () => {
+    const { ctx, sources } = host();
+    applyWith(ctx, {
+      loadExchanges: async () => ({
+        exchanges: ['gate', 'no-ohlcv'],
+        gate: class {
+          readonly has = { fetchOHLCV: true };
+          readonly timeframes = { '1m': 1, '1h': 1, '1d': 1 };
+          readonly requiredCredentials = {};
+        },
+        'no-ohlcv': class {
+          readonly has = { fetchOHLCV: false };
+          readonly timeframes = { '1h': 1 };
+          readonly requiredCredentials = {};
+        },
+      }),
+    });
+    await flush();
+    expect(sources.entries.find((entry) => entry.descriptor.id === 'gate')?.venue?.timeframes)
+      .toEqual(['1', '60', 'D']);
+    expect(sources.entries.find((entry) => entry.descriptor.id === 'no-ohlcv')?.venue?.timeframes)
+      .toEqual([]);
+  });
+
+  it('发现失败时只告警,curated 仍然可用', async () => {
+    const { ctx, sources } = host();
+    const warnings: string[] = [];
+    applyWith(ctx, {
+      loadExchanges: async () => { throw new Error('ccxt 未安装'); },
+      warn: (message) => warnings.push(message),
+    });
+    await flush();
+    expect(sources.entries.map((entry) => entry.descriptor.id)).toEqual([...CURATED_IDS]);
+    expect(warnings.join('\n')).toContain('ccxt 未安装');
+  });
+
+  it('卸载后到达的发现结果不再注册', async () => {
+    const { ctx, sources, lakes, exchanges, executors, disposers } = host();
+    let release: (value: unknown) => void = () => {};
+    const pending = new Promise<unknown>((resolve) => { release = resolve; });
+    applyWith(ctx, { loadExchanges: () => pending });
+    expect(sources.entries.map((entry) => entry.descriptor.id)).toEqual([...CURATED_IDS]);
+
+    for (const dispose of disposers) dispose();
+    release({ exchanges: ['gate'] });
+    await flush();
+    expect(sources.entries).toEqual([]);
+    expect(lakes).toEqual([]);
+    expect(exchanges).toEqual([]);
+    expect(executors).toEqual([]);
+  });
+
+  it('发现后每个交易所注册一条湖驱动(服务 spot/perp);无 OHLCV 的跳过', async () => {
+    const { ctx, lakes } = host();
+    applyWith(ctx, {
+      loadExchanges: async () => ({
+        exchanges: ['gate', 'no-ohlcv'],
+        gate: class {
+          readonly has = { fetchOHLCV: true };
+          readonly timeframes = { '1h': 1 };
+          readonly requiredCredentials = {};
+          readonly rateLimit = 200;
+        },
+        'no-ohlcv': class {
+          readonly has = { fetchOHLCV: false };
+          readonly timeframes = { '1h': 1 };
+          readonly requiredCredentials = {};
+          readonly rateLimit = 0;
+        },
+      }),
+    });
+    await flush();
+    expect(lakes).toHaveLength(1);
+    const drivers = lakes.map((factory) => factory(async () => ({ status: 200, body: {} })));
+    expect(drivers.map((driver) => [driver.id, driver.marketTypes]))
+      .toEqual([['gate', ['spot', 'perp']]]);
+    expect(drivers[0]?.kinds).toEqual(['trade']);
+    expect(drivers[0]?.limits.weightPerMinute).toBe(300);
+  });
+
+  it('发现后为每个交易所注册适配器(含不支持的行情能力者)', async () => {
+    const { ctx, exchanges } = host();
+    applyWith(ctx, {
+      loadExchanges: async () => ({
+        exchanges: ['gate', 'no-ohlcv'],
+        gate: class {
+          readonly has = { fetchOHLCV: true, sandbox: true };
+          readonly timeframes = { '1h': 1 };
+          readonly requiredCredentials = { apiKey: true, secret: true };
+          readonly rateLimit = 200;
+          readonly urls = { api: 'https://gate.test/api' };
+        },
+        'no-ohlcv': class {
+          readonly has = { fetchOHLCV: false };
+          readonly timeframes = { '1h': 1 };
+          readonly requiredCredentials = {};
+          readonly rateLimit = 0;
+        },
+      }),
+    });
+    await flush();
+    expect(exchanges.map((adapter) => adapter.id)).toEqual(['gate', 'no-ohlcv']);
+    expect(exchanges[0]?.modes).toEqual(['live', 'testnet']);
+    expect(exchanges[0]?.executorIds).toEqual(['ccxt:gate:spot', 'ccxt:gate:perp']);
+    expect(exchanges[0]?.credentialFields.map((field) => field.key)).toEqual(['apiKey', 'secret']);
+  });
+
+  it('发现后每个交易所 × 市场注册执行器工厂', async () => {
+    const { ctx, executors } = host();
+    applyWith(ctx, {
+      loadExchanges: async () => ({
+        exchanges: ['gate', 'no-ohlcv'],
+        gate: class {
+          readonly has = { fetchOHLCV: true };
+          readonly timeframes = { '1h': 1 };
+          readonly requiredCredentials = {};
+        },
+        'no-ohlcv': class {
+          readonly has = { fetchOHLCV: false };
+          readonly timeframes = {};
+          readonly requiredCredentials = {};
+        },
+      }),
+    });
+    await flush();
+    expect(executors.map((factory) => [factory.id, factory.venue])).toEqual([
+      ['ccxt:gate:spot', 'gate'],
+      ['ccxt:gate:perp', 'gate'],
+      ['ccxt:no-ohlcv:spot', 'no-ohlcv'],
+      ['ccxt:no-ohlcv:perp', 'no-ohlcv'],
+    ]);
+  });
+
+  it('重复 apply 不会把 curated 注册两遍', async () => {
+    const { ctx, sources } = host();
+    applyWith(ctx, { loadExchanges: async () => ({ exchanges: ['gate'] }) });
+    applyWith(ctx, { loadExchanges: async () => ({ exchanges: ['gate'] }) });
+    await flush();
+    // 第二次的每一条都会被注册表按 id 拒绝,但不会影响已有条目;
+    // 第一次发现到的 gate 仍然在表里。
+    expect(sources.entries.map((entry) => entry.descriptor.id)).toEqual([...CURATED_IDS, 'gate']);
+  });
+});

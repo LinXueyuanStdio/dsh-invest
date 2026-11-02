@@ -35,6 +35,7 @@
 
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { appendFile, mkdir } from 'node:fs/promises';
 import { WebSocket as WsWebSocket, WebSocketServer } from 'ws';
 import { type ConfigInput, resolvePrefs, type InvestPrefs } from './config.ts';
 import { createBroker } from './host/actions/broker.ts';
@@ -54,6 +55,8 @@ import type { HostFeed } from './host/feed/index.ts';
 import { handleBarsRoute } from './host/feed/route.ts';
 import { createFetchJsonFor } from './host/feed/index.ts';
 import { createLakeRuntime } from './host/lake/index.ts';
+import { createVenueRegistry } from './host/lake/venues/registry.ts';
+import { createLakeVenueService, type InvestLakeVenues } from './host/lake/venues/service.ts';
 import { handleLakeRoute, type LakeRouteDeps } from './host/lake/routes.ts';
 import { createBarsDiskCache, type BarsDiskCache } from './host/feed/bars-cache.ts';
 import { tickerOf } from './host/feed/streams.ts';
@@ -62,7 +65,7 @@ import { createSourceRegistry } from './host/sources/registry.ts';
 import { ChartsError, createChartsStore, type ChartsStore } from './host/charts/index.ts';
 import { CLOUD_CAPABILITIES, CLOUD_UNAVAILABLE, type CloudProvider } from './host/cloud/index.ts';
 import { BUILTIN_SOURCES } from './shared/sources.ts';
-import { DIRECT_PREFIX } from './shared/settings.ts';
+import { BUILTIN_PROVIDERS } from './shared/settings.ts';
 import { registerSettingsActions } from './host/actions/settings.ts';
 import { registerChartDocumentActions } from './host/charts/actions.ts';
 import { registerInvestSkill } from './host/skill.ts';
@@ -72,6 +75,7 @@ import { createTradingRuntime, type TradingRuntime } from './host/trading/runtim
 import { createMarketWatch } from './host/trading/market-watch.ts';
 import { createWebSocketAgent, parseProxyUrl } from './host/feed/proxy.ts';
 import { createLiveBars, type LiveBars, type LiveSocket } from './host/feed/live.ts';
+import { VENUE_STREAMS } from './host/feed/streams.ts';
 import { createMarketStreams } from './host/feed/market-stream.ts';
 import { MARKET_STREAM_PATH } from './shared/market-stream.ts';
 import { selectSignalPlot } from './host/trading/signal-script.ts';
@@ -79,15 +83,11 @@ import { handleTradingRoute } from './host/trading/routes.ts';
 import { createAgentWakeup } from './host/trading/wakeup.ts';
 import { createHostApproval } from './host/trading/approval.ts';
 import type { ApprovalBroker } from './host/trading/actions.ts';
-import { createExecutorRegistry, type ExecutorRegistry } from './host/trading/executors.ts';
-import { createBinanceExecutor } from './host/trading/binance.ts';
-import { createBinanceFuturesExecutor } from './host/trading/binance-futures.ts';
+import { createExecutorRegistry, createLazyExecutorRegistry, type ExecutorRegistry, type ExecutorScope } from './host/trading/executors.ts';
 import { createExchangeService, type ExchangeService } from './host/trading/exchanges.ts';
 import { createExchangeRegistry, type InvestExchanges } from './host/trading/exchange-registry.ts';
-import { createBinanceExchange } from './host/trading/binance-exchange.ts';
-import type { BinanceFetch } from './host/trading/binance-rest.ts';
-import type { TradingAccount } from './shared/trading/index.ts';
-import { createEgressFetch } from './host/feed/egress.ts';
+import type { TradingAccount, TradingRun } from './shared/trading/index.ts';
+import { createEgressFetch, type EgressFetch } from './host/feed/egress.ts';
 import type { WakeupSink } from './host/trading/admission.ts';
 import { createFeedQuoteSource } from './host/watchlist/feed-quotes.ts';
 import { handleWatchlistRoute, type WatchlistScopeHints } from './host/watchlist/routes.ts';
@@ -111,7 +111,7 @@ import type { ChartDocument, ChartOrigin } from './shared/document.ts';
 import type { WatchlistHostService, WatchlistScope } from './shared/watchlist.ts';
 import { describeError } from './shared/errors.ts';
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from './shared/locale.ts';
-import { SESSION_HEADER } from './shared/session.ts';
+import { SESSION_HEADER, WORKSPACE_HEADER } from './shared/session.ts';
 import { INVEST_IDENTITY, LIFECYCLE_STAGES } from './shared/stages.ts';
 import type { PluginSourceInfo } from './shared/sources.ts';
 
@@ -153,15 +153,13 @@ export type {
  * 本文件,所以契约类型必须从这里 re-export。**只导出类型**:值仍在 host 半,
  * 插件产物里不会因此出现一行运行期 `import 'dsh-invest'`。
  */
-export type { FeedBar } from './host/feed/index.ts';
+export type { FeedBar, VenueSymbol } from './host/feed/index.ts';
 export type { Venue, VenueInit, VenueQuery } from './host/feed/venues.ts';
-import { streamVenueOf } from './host/feed/venues.ts';
 export type { PluginSourceInfo, ProviderVenueInfo } from './shared/sources.ts';
 export type {
   ExchangeDescriptor,
   ExchangeCapabilityDescriptor,
   ExchangeCredentialField,
-  ExchangeSymbolHint,
 } from './shared/exchanges.ts';
 export type {
   ExchangeCapabilitySettings,
@@ -178,6 +176,29 @@ export type {
   ExchangeSourceSpec,
   InvestExchanges,
 } from './host/trading/exchange-registry.ts';
+export type { ExecutorFactory, ExecutorRegistry, ExecutorScope, TradingExecutor } from './host/trading/executors.ts';
+export type {
+  AccountState,
+  CredentialField,
+  ExecutionMode,
+  FundingView,
+  HoldingView,
+  OrderIntent,
+  OrderStatusView,
+  OrderType,
+  RestingOrder,
+  TradingAccount,
+  TradingRun,
+} from './shared/trading/index.ts';
+export type { InvestSourcesRegistry, SourceRegistration as SourceRegistrationLike } from './host/sources/registry.ts';
+export type { StreamBar, VenueStream } from './host/feed/streams.ts';
+export type { EgressFetch, EgressResponse } from './host/feed/egress.ts';
+export type { FetchImpl, FetchJson, FetchJsonInit } from './host/feed/index.ts';
+export type { BarSource, BarPage, BarRequest, VenueErrorKind } from './host/lake/venues/types.ts';
+export type { VenueRegistry } from './host/lake/venues/registry.ts';
+export type { InvestLakeVenues, LakeDriverFactory } from './host/lake/venues/service.ts';
+export type { Bar, DataKind, Timeframe } from './host/lake/types.ts';
+export type { InstrumentFile } from './host/lake/instrument.ts';
 
 
 /** 宿主 webServer 的最小结构切面(只用到 register / registerUpgrade)。 */
@@ -300,11 +321,66 @@ function observesPrice(rawUrl: string): boolean {
  * @param req - 请求面。
  * @returns 只含本次真的声明了的字段。
  */
+/**
+ * 读 `/client-log` 的 JSON 请求体。
+ *
+ * 上限 64KB：这是一个诊断口，不是上传通道；没有上限时一次误发就能把内存吃掉。
+ * @param req - 请求。
+ * @returns 解析后的 JSON。
+ */
+function readClientLogBody(req: HttpRequestLike): Promise<unknown> {
+  const on = typeof req.on === 'function' ? req.on.bind(req) : undefined;
+  if (on === undefined) return Promise.reject(new Error('这个请求没有可读的请求体'));
+  return new Promise((resolve, reject) => {
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    let done = false;
+    const fail = (message: string): void => {
+      if (done) return;
+      done = true;
+      reject(new Error(message));
+    };
+    on('data', (chunk) => {
+      if (done) return;
+      const bytes = chunk instanceof Uint8Array ? chunk : new TextEncoder().encode(String(chunk));
+      size += bytes.byteLength;
+      if (size > 64 * 1024) {
+        fail('请求体过大');
+        return;
+      }
+      chunks.push(bytes);
+    });
+    on('end', () => {
+      if (done) return;
+      const total = chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
+      const merged = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) { merged.set(chunk, offset); offset += chunk.byteLength; }
+      const text = new TextDecoder().decode(merged);
+      done = true;
+      if (text.trim() === '') {
+        resolve({});
+        return;
+      }
+      try {
+        resolve(JSON.parse(text));
+      } catch (error) {
+        reject(error);
+      }
+    });
+    on('error', (error) => fail(error instanceof Error ? error.message : String(error)));
+  });
+}
+
 function sessionHintOf(req: HttpRequestLike): WorkspaceHints {
   const value = firstHeader(req.headers?.[SESSION_HEADER]);
-  if (typeof value !== 'string') return {};
-  const sessionId = value.trim();
-  return sessionId === '' ? {} : { sessionId };
+  const workspaceValue = firstHeader(req.headers?.[WORKSPACE_HEADER]);
+  const sessionId = typeof value === 'string' ? value.trim() : '';
+  const workspace = typeof workspaceValue === 'string' ? workspaceValue.trim() : '';
+  return {
+    ...(sessionId === '' ? {} : { sessionId }),
+    ...(workspace === '' ? {} : { workspace }),
+  };
 }
 
 /**
@@ -377,6 +453,15 @@ function readCommitArgs(
 /** 处理器需要的额外依赖。全部可选:缺席时对应路由降级,而不是让插件装不上。 */
 export interface InvestHandlerExtras {
   /**
+   * 客户端诊断日志的落盘口。
+   *
+   * 浏览器里的 `console.warn` 在这套部署里没人看得见 —— 通道连不上时，唯一能
+   * 拿到的证据就是「页面自己说它试过什么」。所以客户端把诊断 POST 到
+   * `/dsh-invest/client-log`，这里负责按会话落到 `<workspace>/.dsh-invest/client.log`。
+   * 返回 undefined 表示本部署不接（路由回 503，不假装写过）。
+   */
+  clientLog?: (hints: WorkspaceHints, line: unknown) => Promise<void>;
+  /**
    * 图库（多张图 + 索引）的按工作区懒获取。
    *
    * 入参是本次请求的工作区线索(`x-dsh-invest-session`)。**懒**是刻意的:apply
@@ -399,6 +484,17 @@ export interface InvestHandlerExtras {
   lake?: (hints: WorkspaceHints) => LakeRouteDeps | undefined | Promise<LakeRouteDeps | undefined>;
   /** 回测引擎注册表;缺席时回测路由回 503。 */
   backtestEngines?: import('./host/backtest/engines.ts').BacktestEngineRegistry;
+  /**
+   * 执行器工厂实例化失败（按工作区）。`/health` 用它回答「为什么 executor-missing」——
+   * 否则只有一行 console.warn，而部署里没人看得到。
+   */
+  executorHealth?: () => readonly {
+    readonly root: string;
+    readonly executor: string;
+    readonly message: string;
+  }[];
+  /** 当前已注册的执行器工厂 id；空数组是「provider 没接上」的最直接证据。 */
+  executorFactories?: () => readonly string[];
   /**
    * 行情缓存。没接上时 `/data/...` 落到既有的 404,而不是让插件装不上 ——
    * 行情是**可选能力**,与 `/chart` 的文档存储同一套降级策略。
@@ -1058,6 +1154,39 @@ export function createInvestHandler(
       sendError(res, route, 403, 'forbidden', 'dsh-invest 路由只允许本机访问。');
       return;
     }
+
+    /*
+     * 客户端诊断落盘:`POST /client-log`。
+     *
+     * 排在鉴权门之后、其它分派之前 —— 它必须是最早能用的那条，因为它要记录的
+     * 恰恰是「其它东西还没跑起来」的场景（WS 连不上、ready 没到、display 没收到）。
+     * 没有 `clientLog` 就回 503，不假装写过 —— 一个说谎的诊断口比没有更糟。
+     */
+    if (route === '/client-log') {
+      if (method !== 'POST') {
+        sendError(res, route, 405, 'method-not-allowed', '只接受 POST。');
+        return;
+      }
+      if (extras?.clientLog === undefined) {
+        sendError(res, route, 503, 'not-implemented', '这个部署没有接客户端日志。');
+        return;
+      }
+      let payload: unknown;
+      try {
+        payload = await readClientLogBody(req);
+      } catch (error) {
+        sendError(res, route, 400, 'bad-request', `读不到请求体:${describeError(error)}`);
+        return;
+      }
+      try {
+        await extras.clientLog(sessionHintOf(req), payload);
+      } catch (error) {
+        sendError(res, route, 500, 'internal', `写日志失败:${describeError(error)}`);
+        return;
+      }
+      sendJson(res, 200, { ok: true });
+      return;
+    }
     /*
      * 行情路由在方法门之前分派,但**只在 data 路径上 await**:把它对每个请求都
      * `await` 一次,连 `/health` 都会晚一个微任务才写响应 —— 而同步调用本处理器的
@@ -1265,6 +1394,8 @@ export function createInvestHandler(
         //   · `ready`         —— 打开了。
         // 消费方因此不需要"字段在不在"这种分支,而那正是最容易写错的一种分支。
         ...(storageStatus === undefined ? {} : { storage: storageStatus() }),
+        ...(extras?.executorHealth === undefined ? {} : { executorHealth: extras.executorHealth() }),
+        ...(extras?.executorFactories === undefined ? {} : { executorFactories: extras.executorFactories() }),
         note: '预览版本:阶段模型 + 宿主行情缓存(/data/:venue/bars,进程内、不落盘)。',
       });
       return;
@@ -1350,6 +1481,23 @@ function provideExchanges(ctx: HostCtx, registry: InvestExchanges): void {
     ctx.provide('investExchanges', registry);
   } catch (error) {
     console.warn(`[dsh-invest] investExchanges 未提供(可能已被提供):${describeError(error)}`);
+  }
+}
+
+/**
+ * 把行情湖驱动注册面作为 `investLakeVenues` 服务提供出去。
+ * @param ctx - 宿主上下文。
+ * @param service - 注册面。
+ */
+function provideLakeVenues(ctx: HostCtx, service: InvestLakeVenues): void {
+  if (typeof ctx.provide !== 'function') {
+    console.warn('[dsh-invest] ctx.provide 不可用,investLakeVenues 未提供(湖驱动插件无法注册)。');
+    return;
+  }
+  try {
+    ctx.provide('investLakeVenues', service);
+  } catch (error) {
+    console.warn(`[dsh-invest] investLakeVenues 未提供(可能已被提供):${describeError(error)}`);
   }
 }
 
@@ -1466,7 +1614,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   provideBacktestEngines(ctx, backtestEngines);
   const sourceRegistry = createSourceRegistry();
   // 内置源与插件源同一份注册表:动态分组只认这里的 dynamicScreen,不再维护第二份清单。
-  for (const source of BUILTIN_SOURCES) sourceRegistry.register(source);
+  for (const source of BUILTIN_SOURCES) sourceRegistry.register({ descriptor: source });
   provideSources(ctx, sourceRegistry);
   if (typeof ctx.inject !== 'function') {
     console.info('[dsh-invest] ctx.inject 不可用,/dsh-invest 路由未注册(右侧栏界面不受影响)。');
@@ -1536,12 +1684,18 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * Run 与 agent session 同进程；没有 ctx.jobs/子进程/IPC。
    */
   const tradingRuntimes = new Map<string, TradingRuntime>();
+  /** 工作区根 → 执行器工厂 id → 实例化失败原因。/health 与 executor-missing 都读它。 */
+  const executorFailures = new Map<string, Map<string, string>>();
   const tradingExecutors: ExecutorRegistry = createExecutorRegistry();
-  tradingExecutors.register(createBinanceExecutor());
-  tradingExecutors.register(createBinanceFuturesExecutor());
-  /** 交易所适配器:核心只内置 Binance,其余由插件 `ctx.investExchanges` 注册。 */
+  /** 交易所适配器:核心不内置任何实现,全部由插件 `ctx.investExchanges` 注册。 */
   const exchangeRegistry = createExchangeRegistry();
-  exchangeRegistry.register(createBinanceExchange());
+  /*
+   * 行情湖驱动表:核心不内置任何交易所。插件注册进同一张表,所以「晚到」的驱动
+   * 在湖运行时下一次取数时就生效(registry 是活引用,不是快照)。
+   */
+  const lakeVenueRegistry = createVenueRegistry();
+  let lakeHttp: import('./host/feed/index.ts').FetchJson | undefined;
+  const lakeVenues: InvestLakeVenues = createLakeVenueService(lakeVenueRegistry, () => lakeHttp);
   let wakeupSink: WakeupSink | undefined;
   let approvalBroker: ApprovalBroker | undefined;
   let userQuestions: unknown;
@@ -1595,28 +1749,28 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 插件执行器仍在全局表里;这张按工作区的表用 fallback 挂上去,所以插件后注册
    * 也看得见。
    */
-  const egressForRoot = async (root: string): Promise<import('./host/feed/egress.ts').EgressFetch> => {
+  const egressForRoot = async (root: string, connectionId?: string): Promise<EgressFetch> => {
     const settings = await (await runtime.settings({ cwd: root })).read();
-    return createEgressFetch(settings.proxy, { warn: (message) => console.warn(message) });
-  };
-  const binanceFetchForRoot = (root: string) => async (account: TradingAccount): Promise<BinanceFetch> => {
-    const settings = await (await runtime.settings({ cwd: root })).read();
-    const connection = account.connectionId === undefined
+    const connection = connectionId === undefined
       ? undefined
-      : settings.exchanges.find((item) => item.id === account.connectionId);
+      : settings.exchanges.find((item) => item.id === connectionId);
     const proxy = connection === undefined ? settings.proxy : providerProxyOf(settings, connection);
-    const egress = createEgressFetch(proxy, { warn: (message) => console.warn(message) });
-    return async (url, init) => {
-      const response = await egress(url, init);
-      return { ok: response.ok, status: response.status, json: () => response.json() };
-    };
+    return createEgressFetch(proxy, { warn: (message) => console.warn(message) });
   };
   const executorsForRoot = (root: string): ExecutorRegistry => {
-    const registry = createExecutorRegistry({ fallback: tradingExecutors });
-    const fetchOf = binanceFetchForRoot(root);
-    registry.register(createBinanceExecutor({ fetchOf }));
-    registry.register(createBinanceFuturesExecutor({ fetchOf }));
-    return registry;
+    const failures = new Map<string, string>();
+    executorFailures.set(root, failures);
+    return createLazyExecutorRegistry({
+      scope: {
+        root,
+        egress: (connectionId) => egressForRoot(root, connectionId),
+        now: () => Date.now(),
+      },
+      factories: () => tradingExecutors.factories(),
+      fallback: tradingExecutors,
+      failures,
+      warn: (message) => console.warn(`[dsh-invest] ${message}`),
+    });
   };
   /*
    * 设置/行情运行时在下面才创建，而价格轮询在拿到 Run 之后才需要它：用 getter
@@ -1658,6 +1812,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     let live = liveBarsByRoot.get(root);
     if (live === undefined) {
       live = createLiveBars({
+        streams: [...VENUE_STREAMS, ...sourceRegistry.streams()],
         bars: async ({ venue, ticker, timeframe, limit }) => {
           const settings = settingsRuntime;
           if (settings === undefined) return [];
@@ -1671,8 +1826,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           const provider = hostProviderOf(current, query.venue);
           return openLiveSocket(url, provider === undefined ? current.proxy : providerProxyOf(current, provider));
         },
-        // 交易所 Key 派生源共用 base venue 的频道表(频道 URL 与产品无关)。
-        venueForStream: streamVenueOf,
         warn: (message) => console.warn(`[dsh-invest] ${message}`),
       });
       liveBarsByRoot.set(root, live);
@@ -1684,12 +1837,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     resolveRoot: async (sessionId) => resolveWorkspace.resolve(sessionId === undefined ? {} : { sessionId }),
     warn: (message) => console.warn(`[dsh-invest] ${message}`),
   });
-
-  /** `direct:binance` → `binance`；空串表示没有可用的行情源。 */
-  const venueOfActive = (activeProvider: string): string | undefined => {
-    const id = activeProvider.startsWith(DIRECT_PREFIX) ? activeProvider.slice(DIRECT_PREFIX.length) : activeProvider;
-    return id.trim() === '' ? undefined : id.trim();
-  };
 
   /**
    * 按根缓存的行情落盘实例。
@@ -1719,6 +1866,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         executors: executorsForRoot(root),
         riskRules,
         egress: () => egressForRoot(root),
+        executorFailure: (executorId) => {
+          const failure = executorFailures.get(root)?.get(executorId);
+          if (failure !== undefined) return failure;
+          if (!tradingExecutors.factories().some((factory) => factory.id === executorId)) {
+            return `没有注册执行器工厂 ${executorId}（插件未加载或已卸载）`;
+          }
+          return undefined;
+        },
         warn: (message) => console.warn(`[dsh-invest] ${message}`),
         // NAV 的 mark 来自行情缓存:和 K 线是同一份事实,不再另写一份观测流水。
         marks: (instrumentId) => barsCacheFor(root).marks(tickerOf(instrumentId)),
@@ -1726,6 +1881,39 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       tradingRuntimes.set(path, runtime);
       // 收窄到 const：下面的闭包在 `if` 之外执行，拿不到 let 的收窄。
       const created = runtime;
+      /**
+       * 一条 Run 的行情 venue。
+       *
+       * 顺序是刻意的:执行器声明的优先 —— 永续账户的代码不在现货源上存在,拿账户
+       * 绑定的现货源去订阅只会得到一串 not-covered。执行器没声明时才用 Run 创建时
+       * 绑定的数据源(源 id 与 venue id 是同一个字符串:内置源、交易所派生源、插件
+       * venue 都遵守这条约定)。都没有就是 undefined,由盯盘循环跳过并告警 ——
+       * 不再回退到某个全局默认源。
+       */
+      const venueForRun = async (run: TradingRun): Promise<string | undefined> => {
+        const accountId = run.execution.kind === 'backtest' ? undefined : run.execution.accountId;
+        if (accountId !== undefined) {
+          const executor = await runtime?.accountExecutor(accountId).catch(() => undefined);
+          const declared = executor === undefined
+            ? undefined
+            : tradingExecutors.factories().find((factory) => factory.id === executor)?.venue;
+          if (declared !== undefined) return declared;
+        }
+        const providerId = run.provenance?.providerId;
+        if (providerId === undefined || providerId.trim() === '') return undefined;
+        const id = providerId.trim().toLowerCase();
+        // 内置源的 id 就是 venue;插件源的 id 与 venue id 可以不同,要经注册表取。
+        if (BUILTIN_PROVIDERS.some((provider) => provider.id === id)) return id;
+        const pluginVenue = sourceRegistry.list().find((source) => source.id === id)?.venue?.id;
+        if (pluginVenue !== undefined) return pluginVenue;
+        const settings = settingsRuntime;
+        if (settings !== undefined) {
+          const current = await settings.read({ cwd: root }).catch(() => undefined);
+          // 交易所 Key 派生的源:id 同时就是 venue。
+          if (current?.exchangeSources.some((source) => source.id === id) === true) return id;
+        }
+        return undefined;
+      };
       /*
        * 盯盘：WebSocket 优先（建不起来时由 feed/live 自己回退到 HTTP 轮询），把价格
        * 喂给运行时；每根新收盘的 K 线再跑一次策略的 Pine 信号脚本，状态切换时叫醒
@@ -1734,12 +1922,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       const watch = createMarketWatch({
         runs: () => created.listRuns(),
         positionsOf: (accountId) => created.accountPositions(accountId),
-        venue: async () => {
-          const settings = settingsRuntime;
-          if (settings === undefined) return undefined;
-          const current = await settings.read({ cwd: root });
-          return venueOfActive(current.activeProvider);
-        },
+        venue: (run) => venueForRun(run),
         bars: async ({ venue, ticker, timeframe, limit }) => {
           const settings = settingsRuntime;
           if (settings === undefined) return [];
@@ -1805,6 +1988,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const root = await resolveWorkspace.resolve({
       ...(hints.sessionId === undefined ? {} : { sessionId: hints.sessionId as string }),
       ...(hints.cwd === undefined ? {} : { cwd: hints.cwd }),
+      ...(hints.workspace === undefined ? {} : { workspace: hints.workspace }),
     });
     const runtime = tradingRuntimeFor(root);
     await runtime.recover();
@@ -1817,6 +2001,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   provideRiskRules(ctx, riskRules);
   provideExecutors(ctx, tradingExecutors);
   provideExchanges(ctx, exchangeRegistry);
+  provideLakeVenues(ctx, lakeVenues);
   ctx.effect(() => registerTradingActions(hostActions, async (context) => {
     const root = await resolveWorkspace.resolve({
       ...(context?.cwd === undefined ? {} : { cwd: context.cwd }),
@@ -1867,10 +2052,21 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     warn: (message) => console.warn(`[dsh-invest] ${message}`),
   });
   provideWatchlist(ctx, watchlist);
-  /** 服务端解析自选作用域:客户端只声明会话/global,从不发路径。 */
+  /**
+   * 服务端解析自选作用域:客户端声明会话与/或工作区路径,从不自己挑目录。
+   *
+   * 工作区头排在会话之后 —— 会话服务能给出 cwd 时会话仍是真源;给不出时(桌面端
+   * 常见)客户端从 `useSessions` 读到的路径比 `process.cwd()`(home)可靠得多。
+   */
   const watchlistScope = async (hints: WatchlistScopeHints): Promise<WatchlistScope> => {
     if (hints.wantsGlobal) return { kind: 'global' };
-    return { kind: 'workspace', workspace: await resolveWorkspace.resolve({ sessionId: hints.sessionId }) };
+    return {
+      kind: 'workspace',
+      workspace: await resolveWorkspace.resolve({
+        ...(hints.sessionId === undefined ? {} : { sessionId: hints.sessionId }),
+        ...(hints.workspace === undefined ? {} : { workspace: hints.workspace }),
+      }),
+    };
   };
   /*
    * 图库**按工作区**缓存:第一次 `/charts*` 请求（或第一次 host 工具取用）才建,
@@ -1936,8 +2132,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     indicatorEngines: hostIndicatorEngines,
   }), 'dsh-invest: chart document actions');
   /*
-   * 自选的行情来自宿主真实数据面:与图表共用 settings(activeProvider / 代理 /
-   * 启用的 venue)和同一个按根缓存的 HostFeed。`cn:600519` 这类没有对应 venue 的
+   * 自选的行情来自宿主真实数据面:与图表共用 settings(代理 / 启用的 venue)
+   * 和同一个按根缓存的 HostFeed。`cn:600519` 这类没有对应 venue 的
    * instrument 会在 `/quotes` 里得到明确的失败,而不是一串看起来像价格的模拟数字。
    */
   watchlist.registerQuoteSource(createFeedQuoteSource({
@@ -2039,12 +2235,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         console.info('[dsh-invest] webServer 不可用,/dsh-invest 路由未注册(右侧栏界面不受影响)。');
         return;
       }
+      lakeHttp = async (url, init) => {
+        const settingsStore = await runtime.settings(undefined);
+        return createFetchJsonFor(await settingsStore.read(), { warn: console.warn })(url, init);
+      };
       const lakeRuntime = createLakeRuntime({
         workspace: () => process.env.DSH_INVEST_WORKSPACE ?? process.cwd(),
-        http: async (url, init) => {
-          const settingsStore = await runtime.settings(undefined);
-          return createFetchJsonFor(await settingsStore.read(), { warn: console.warn })(url, init);
-        },
+        http: lakeHttp,
+        registry: lakeVenueRegistry,
         warn: console.warn,
       });
       // 测试进程不启动后台湖：apply 在单测里会被调用几十次，真的往 ~/.dsh 写会污染用户目录。
@@ -2064,8 +2262,21 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           exchanges: exchangesFor,
           updateCheck: (hints) => runtime.updateCheck(hints),
           pluginSources: () => sourceRegistry.list(),
+          executorHealth: () => [...executorFailures.entries()].flatMap(([root, failures]) =>
+            [...failures.entries()].map(([executor, message]) => ({ root, executor, message }))),
+          executorFactories: () => tradingExecutors.factories().map((factory) => factory.id),
           watchlist,
           watchlistScope,
+          /*
+           * 客户端诊断落盘。按会话解析工作区，落到 `<workspace>/.dsh-invest/client.log`。
+           * 目录不存在就建 —— 这个口子要能在「别的什么都没跑起来」时也能写。
+           */
+          clientLog: async (hints, line) => {
+            const root = await resolveWorkspace.resolve(hints);
+            const dir = join(root, '.dsh-invest');
+            await mkdir(dir, { recursive: true });
+            await appendFile(join(dir, 'client.log'), `${JSON.stringify({ at: Date.now(), ...(typeof line === 'object' && line !== null ? line : { line }) })}\n`, 'utf8');
+          },
         }),
       });
       if (typeof dispose === 'function') {

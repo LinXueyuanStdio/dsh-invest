@@ -7,10 +7,11 @@
 
 文件：`host/watchlist/feed-quotes.ts`
 
-- 文档里的 `BINANCE.HOST:BTCUSDT`、自选里的 `binance:BTCUSDT`、裸 `BTCUSDT`
-  都经 `parseInstrument(raw, defaultVenue)` 折成 `{ venue, ticker }`：
-  - venue 小写、去掉 `.host` / `direct:`；
-  - ticker 原样（上游语义）。
+- 文档里的 `BINANCE.HOST:BTCUSDT`、自选里的 `binance:BTCUSDT` 都经
+  `parseInstrument(raw)` 折成 `{ venue, ticker }`：
+  - venue 小写、去掉 `.host`；
+  - ticker 原样（上游语义）；
+  - **裸 `BTCUSDT` 不合法**：端点必须由标的携带，没有全局默认源可以补。
 - 行情读取走 `runtime.feed.bars`（HostFeed），不是浏览器 fetch。
 - 读 1m + D；D 必须给显式窗口 `[today-DAY, today+DAY]`、`limit:3`，用来拿
   今日 OHLC/volume 与 D-1 前收。

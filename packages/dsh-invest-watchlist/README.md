@@ -147,9 +147,9 @@ pnpm dev:web                                       # 重启 dsh web
   （8 根蜡烛），**不是日 K**，界面与文案都这么写。
   **没有**合成的五档盘口 —— 不会画出行情里没有的挂单。
 - 行情来自核心的 **`dsh-invest:feed`**：`venue:ticker`（如 `binance:BTCUSDT`）走宿主
-  已有的数据面（settings 的 `activeProvider` / 代理 / 启用 venue + `HostFeed` 缓存）。
-  裸代码（如 `BTCUSDT`）用当前 `activeProvider` 补 venue；`cn:600519` 这类没有对应
-  venue 的 instrument 会明确报错，不会显示模拟价格。
+  已有的数据面（settings 的代理 / 启用 venue + `HostFeed` 缓存）。
+  标的必须写成 `venue:ticker`（如 `binance:BTCUSDT`）；裸代码不再用某个全局默认源
+  补 venue，会直接报「instrumentId 不合法(应写成 venue:ticker)」，不会显示模拟价格。
 - 分组只支持**两级**；UI 不提供新建/重命名分组（文件里可以手写，工具可移动 membership）。
 - 列的顺序/宽度/显隐写回 `view.columns`；未知列 id 会保留（插件卸载后不丢），但不渲染。
 - 导入/导出的 JSON 只含用户意图；导入在客户端做结构校验，服务端再做一次。

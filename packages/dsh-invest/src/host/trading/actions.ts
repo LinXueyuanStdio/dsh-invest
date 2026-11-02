@@ -238,7 +238,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   });
   add({
     name: 'account.create', side: 'host', title: '创建交易账户',
-    idempotency: 'mutable',
+    idempotency: 'mutable', class: 'display',
     args: {
       type: 'object', required: ['label', 'mode'],
       properties: {
@@ -307,7 +307,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   });
   add({
     name: 'strategy.create', side: 'host', title: '创建策略',
-    idempotency: 'mutable',
+    idempotency: 'mutable', class: 'display',
     args: {
       type: 'object', required: ['name'],
       properties: {
@@ -365,7 +365,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   });
   add({
     name: 'run.create', side: 'host', title: '创建一个 Run',
-    idempotency: 'mutable',
+    idempotency: 'mutable', class: 'display',
     args: {
       type: 'object', required: ['strategyId', 'name'],
       properties: {
@@ -422,7 +422,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   });
   add({
-    name: 'run.start', side: 'host', title: '启动一个 Run', idempotency: 'mutable',
+    name: 'run.start', side: 'host', title: '启动一个 Run', idempotency: 'mutable', class: 'display',
     args: {
       type: 'object', required: ['runId'],
       properties: { runId: { type: 'string' }, riskRuleId: { type: 'string' } },
@@ -445,7 +445,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   });
   add({
-    name: 'run.pause', side: 'host', title: '暂停一个 Run', idempotency: 'mutable',
+    name: 'run.pause', side: 'host', title: '暂停一个 Run', idempotency: 'mutable', class: 'display',
     args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' } } },
     run: async (args, context) => {
       const value = args as { runId: string };
@@ -455,7 +455,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   });
   add({
-    name: 'run.stop', side: 'host', title: '停止一个 Run', idempotency: 'mutable',
+    name: 'run.stop', side: 'host', title: '停止一个 Run', idempotency: 'mutable', class: 'display',
     args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' } } },
     run: async (args, context) => {
       const value = args as { runId: string };
@@ -484,7 +484,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     run: async (args, context) => (await runtime(context)).readLog((args as { runId: string }).runId),
   });
   add({
-    name: 'trigger.add', side: 'host', title: '给 Run 加一条价格触发器', idempotency: 'mutable',
+    name: 'trigger.add', side: 'host', title: '给 Run 加一条价格触发器', idempotency: 'mutable', class: 'display',
     args: {
       type: 'object', required: ['runId', 'instrumentId', 'kind', 'threshold'],
       properties: {
@@ -509,7 +509,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   });
   add({
-    name: 'trigger.remove', side: 'host', title: '删除触发器', idempotency: 'mutable',
+    name: 'trigger.remove', side: 'host', title: '删除触发器', idempotency: 'mutable', class: 'display',
     args: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
     run: async (args, context) => {
       const id = (args as { id: string }).id;
@@ -543,7 +543,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   });
   add({
-    name: 'trigger.observe', side: 'host', title: '喂一次价格观察', idempotency: 'mutable',
+    name: 'trigger.observe', side: 'host', title: '喂一次价格观察', idempotency: 'mutable', class: 'display',
     args: { type: 'object', required: ['instrumentId', 'price'], properties: { instrumentId: { type: 'string' }, price: { type: 'number' }, at: { type: 'number' } } },
     run: async (args, context) => {
       const value = args as { instrumentId: string; price: number; at?: number };
@@ -551,7 +551,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   });
   add({
-    name: 'signal.emit', side: 'host', title: '发一条信号给准入门', idempotency: 'mutable',
+    name: 'signal.emit', side: 'host', title: '发一条信号给准入门', idempotency: 'mutable', class: 'display',
     args: {
       type: 'object', required: ['runId', 'instrumentId', 'kind', 'digest', 'severity'],
       properties: {
@@ -576,13 +576,15 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   });
   add({
-    name: 'trade.place', side: 'host', title: '下一张订单', idempotency: 'mutable',
+    name: 'trade.place', side: 'host', title: '下一张订单', idempotency: 'mutable', class: 'display',
     args: {
       type: 'object', required: ['runId', 'instrumentId', 'side', 'qty'],
       properties: {
         runId: { type: 'string' }, instrumentId: { type: 'string' }, side: { type: 'string', enum: ['buy', 'sell'] },
         type: { type: 'string', enum: ['limit', 'market'] },
         qty: { type: 'number' }, limitPrice: { type: 'number' }, referencePrice: { type: 'number' }, basis: { type: 'string' },
+        stopPrice: { type: 'number' },
+        exitPlan: { type: 'string' },
         clientOrderId: { type: 'string' },
         dryRun: { type: 'boolean' }, reduceOnly: { type: 'boolean' },
       },
@@ -590,8 +592,8 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     run: async (args, context) => {
       const value = args as {
         runId: string; instrumentId: string; side: 'buy' | 'sell'; qty: number;
-        type?: 'limit' | 'market'; limitPrice?: number; referencePrice?: number;
-        basis?: string; clientOrderId?: string; dryRun?: boolean; reduceOnly?: boolean;
+        type?: 'limit' | 'market'; limitPrice?: number; referencePrice?: number; stopPrice?: number;
+        basis?: string; exitPlan?: string; clientOrderId?: string; dryRun?: boolean; reduceOnly?: boolean;
       };
       const type: 'limit' | 'market' = value.type === 'market' ? 'market' : 'limit';
       if (type === 'limit' && (typeof value.limitPrice !== 'number' || value.limitPrice <= 0)) {
@@ -629,11 +631,23 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         side: value.side,
         qty: value.qty,
         basis: value.basis ?? '',
+        ...(typeof value.exitPlan === 'string' && value.exitPlan.trim() !== '' ? { exitPlan: value.exitPlan } : {}),
         ...(value.reduceOnly === true ? { reduceOnly: true } : {}),
       };
+      // `stopPrice` 只对限价单有意义：它把这张单变成交易所侧止损限价单（币安 STOP）。
+      // 市价单带 stopPrice 没有对应语义，直接拒绝，而不是静默忽略。
+      if (type === 'market' && typeof value.stopPrice === 'number') {
+        return { ok: false, code: 'bad-args', message: 'stopPrice only applies to limit orders' };
+      }
+      if (typeof value.stopPrice === 'number' && (!Number.isFinite(value.stopPrice) || value.stopPrice <= 0)) {
+        return { ok: false, code: 'bad-args', message: 'stopPrice must be positive' };
+      }
       const intent: OrderIntent = type === 'market'
         ? { ...common, type: 'market', referencePrice: value.referencePrice as number }
-        : { ...common, type: 'limit', limitPrice: value.limitPrice as number };
+        : {
+          ...common, type: 'limit', limitPrice: value.limitPrice as number,
+          ...(typeof value.stopPrice === 'number' ? { stopPrice: value.stopPrice } : {}),
+        };
       /*
        * 审批只在订单门真的返回 ask 时才请求（human-approval，或插件规则按单 ask）。
        * 判 deny 的单不骚扰人；预先算好结论还会让插件规则永远拿不到人批。
@@ -666,7 +680,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     run: async (args, context) => (await runtime(context)).openOrders((args as { runId: string }).runId),
   });
   add({
-    name: 'trade.sync', side: 'host', title: '与交易所同步挂单成交', idempotency: 'mutable',
+    name: 'trade.sync', side: 'host', title: '与交易所同步挂单成交', idempotency: 'mutable', class: 'display',
     args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' } } },
     run: async (args, context) => {
       const value = args as { runId: string };
@@ -681,7 +695,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     run: async (args, context) => (await runtime(context)).readJournal((args as { runId: string }).runId, 'transactions'),
   });
   add({
-    name: 'trade.cancel', side: 'host', title: '撤单', idempotency: 'mutable',
+    name: 'trade.cancel', side: 'host', title: '撤单', idempotency: 'mutable', class: 'display',
     args: { type: 'object', required: ['runId', 'clientOrderId'], properties: { runId: { type: 'string' }, clientOrderId: { type: 'string' } } },
     run: async (args, context) => {
       const value = args as { runId: string; clientOrderId: string };
@@ -719,7 +733,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     })),
   });
   add({
-    name: 'run.reconcile', side: 'host', title: '与执行器对账一个 Run', idempotency: 'pure',
+    name: 'run.reconcile', side: 'host', title: '与执行器对账一个 Run', idempotency: 'pure', class: 'display',
     args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' } } },
     run: async (args, context) => {
       const value = args as { runId: string };
@@ -734,7 +748,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
    * 写 `strategy.md`、挂到自己的会话上，否则「创建」只是一个存不进去的空壳。
    */
   add({
-    name: 'strategy.update', side: 'host', title: '改一个策略的元数据', idempotency: 'mutable',
+    name: 'strategy.update', side: 'host', title: '改一个策略的元数据', idempotency: 'mutable', class: 'display',
     args: {
       type: 'object', required: ['strategyId'],
       properties: {
@@ -773,7 +787,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   });
   add({
-    name: 'strategy.remove', side: 'host', title: '删一个还没有 Run 的策略', idempotency: 'mutable',
+    name: 'strategy.remove', side: 'host', title: '删一个还没有 Run 的策略', idempotency: 'mutable', class: 'display',
     args: {
       type: 'object', required: ['strategyId'],
       properties: { strategyId: { type: 'string' }, baseRevision: { type: 'number' } },
@@ -792,7 +806,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     run: async (args, context) => (await runtime(context)).readStrategyDocument((args as { strategyId: string }).strategyId),
   });
   add({
-    name: 'strategy.document.set', side: 'host', title: '写 strategy.md（交易的决策依据）', idempotency: 'mutable',
+    name: 'strategy.document.set', side: 'host', title: '写 strategy.md（交易的决策依据）', idempotency: 'mutable', class: 'display',
     args: {
       type: 'object', required: ['strategyId', 'markdown'],
       properties: { strategyId: { type: 'string' }, markdown: { type: 'string' } },
@@ -818,7 +832,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   });
   add({
-    name: 'strategy.signal.set', side: 'host', title: '写策略的 Pine 信号脚本（>0 多、<0 空、0 平）', idempotency: 'mutable',
+    name: 'strategy.signal.set', side: 'host', title: '写策略的 Pine 信号脚本（>0 多、<0 空、0 平）', idempotency: 'mutable', class: 'display',
     args: {
       type: 'object', required: ['strategyId', 'script'],
       properties: {
@@ -837,7 +851,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   });
   add({
-    name: 'strategy.signal.remove', side: 'host', title: '删策略的 Pine 信号脚本', idempotency: 'mutable',
+    name: 'strategy.signal.remove', side: 'host', title: '删策略的 Pine 信号脚本', idempotency: 'mutable', class: 'display',
     args: { type: 'object', required: ['strategyId'], properties: { strategyId: { type: 'string' } } },
     run: async (args, context) => ({
       removed: await (await runtime(context)).removeSignalScript((args as { strategyId: string }).strategyId),
@@ -849,7 +863,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     run: async (args, context) => (await runtime(context)).listStrategyFiles((args as { strategyId: string }).strategyId),
   });
   add({
-    name: 'strategy.attach', side: 'host', title: '把策略挂到一个会话（默认调用方会话）', idempotency: 'mutable',
+    name: 'strategy.attach', side: 'host', title: '把策略挂到一个会话（默认调用方会话）', idempotency: 'mutable', class: 'display',
     args: {
       type: 'object', required: ['strategyId'],
       properties: { strategyId: { type: 'string' }, sessionId: { type: 'string' } },
@@ -866,7 +880,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   });
   add({
-    name: 'strategy.detach', side: 'host', title: '把策略从会话上摘下来', idempotency: 'mutable',
+    name: 'strategy.detach', side: 'host', title: '把策略从会话上摘下来', idempotency: 'mutable', class: 'display',
     args: { type: 'object', required: ['strategyId'], properties: { strategyId: { type: 'string' } } },
     run: async (args, context) => (await runtime(context)).detachStrategy((args as { strategyId: string }).strategyId),
   });
@@ -894,7 +908,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
    * 只有设置对话框能做，agent 只能看着一个建错的账户。
    */
   add({
-    name: 'account.update', side: 'host', title: '改一个交易账户', idempotency: 'mutable',
+    name: 'account.update', side: 'host', title: '改一个交易账户', idempotency: 'mutable', class: 'display',
     args: {
       type: 'object', required: ['accountId'],
       properties: {
@@ -921,12 +935,12 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   });
   add({
-    name: 'account.remove', side: 'host', title: '移除一个交易账户（连它的密钥）', idempotency: 'mutable',
+    name: 'account.remove', side: 'host', title: '移除一个交易账户（连它的密钥）', idempotency: 'mutable', class: 'display',
     args: { type: 'object', required: ['accountId'], properties: { accountId: { type: 'string' } } },
     run: async (args, context) => (await runtime(context)).removeAccount((args as { accountId: string }).accountId),
   });
   add({
-    name: 'account.test', side: 'host', title: '测一个账户的连接', idempotency: 'pure',
+    name: 'account.test', side: 'host', title: '测一个账户的连接', idempotency: 'pure', class: 'display',
     args: { type: 'object', required: ['accountId'], properties: { accountId: { type: 'string' } } },
     run: async (args, context) => (await runtime(context)).testAccount((args as { accountId: string }).accountId),
   });
@@ -947,7 +961,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
    * 看到失控），所以它必须能拉闸，也必须能读到拉闸后的事实。
    */
   add({
-    name: 'run.kill_switch', side: 'host', title: '拉下 / 复位一个 Run 的总闸', idempotency: 'mutable',
+    name: 'run.kill_switch', side: 'host', title: '拉下 / 复位一个 Run 的总闸', idempotency: 'mutable', class: 'display',
     args: {
       type: 'object', required: ['runId', 'latched'],
       properties: { runId: { type: 'string' }, latched: { type: 'boolean' } },
@@ -990,7 +1004,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     run: async (args, context) => (await runtime(context)).summarizeRuns((args as { runIds: string[] }).runIds),
   });
   add({
-    name: 'run.unknown.resolve', side: 'host', title: '把一张状态未知的单标记为未成交', idempotency: 'mutable',
+    name: 'run.unknown.resolve', side: 'host', title: '把一张状态未知的单标记为未成交', idempotency: 'mutable', class: 'display',
     args: {
       type: 'object', required: ['runId', 'clientOrderId'],
       properties: { runId: { type: 'string' }, clientOrderId: { type: 'string' } },
@@ -1016,7 +1030,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     run: async (_args, context) => (await runtime(context)).approvals.list(),
   });
   add({
-    name: 'approval.cancel', side: 'host', title: '撤掉一张待审批订单（不是批准）', idempotency: 'mutable',
+    name: 'approval.cancel', side: 'host', title: '撤掉一张待审批订单（不是批准）', idempotency: 'mutable', class: 'display',
     args: { type: 'object', required: ['approvalId'], properties: { approvalId: { type: 'string' } } },
     run: async (args, context) => {
       const approvalId = (args as { approvalId: string }).approvalId;
@@ -1031,7 +1045,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
 
   /* ── 保护单 ───────────────────────────────────────────────────────── */
   add({
-    name: 'protective.add', side: 'host', title: '给持仓挂一张保护单（止损）', idempotency: 'mutable',
+    name: 'protective.add', side: 'host', title: '给持仓挂一张保护单（止损）', idempotency: 'mutable', class: 'display',
     args: {
       type: 'object', required: ['runId', 'instrumentId', 'qty', 'triggerPrice', 'direction'],
       properties: {
@@ -1065,7 +1079,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     run: async (args, context) => (await runtime(context)).listProtectiveOrders((args as { runId?: string }).runId),
   });
   add({
-    name: 'protective.cancel', side: 'host', title: '取消一张保护单', idempotency: 'mutable',
+    name: 'protective.cancel', side: 'host', title: '取消一张保护单', idempotency: 'mutable', class: 'display',
     args: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
     run: async (args, context) => (await runtime(context)).cancelProtectiveOrder((args as { id: string }).id),
   });
@@ -1091,7 +1105,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     run: async (_args, context) => (await runtime(context)).allocations.read(),
   });
   add({
-    name: 'allocation.replace', side: 'host', title: '整表替换归因', idempotency: 'mutable',
+    name: 'allocation.replace', side: 'host', title: '整表替换归因', idempotency: 'mutable', class: 'display',
     args: {
       type: 'object', required: ['allocations', 'baseRevision'],
       properties: { allocations: { type: 'array' }, baseRevision: { type: 'number' } },
@@ -1115,7 +1129,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   });
 
   add({
-    name: 'run.resume', side: 'host', title: '恢复一个 Run', idempotency: 'mutable',
+    name: 'run.resume', side: 'host', title: '恢复一个 Run', idempotency: 'mutable', class: 'display',
     args: {
       type: 'object', required: ['runId'],
       properties: { runId: { type: 'string' }, riskRuleId: { type: 'string' } },

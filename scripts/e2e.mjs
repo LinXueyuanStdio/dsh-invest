@@ -25,7 +25,9 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CORE_DIR = join(ROOT, 'packages', 'dsh-invest');
-const PROVIDER_DIR = join(ROOT, 'packages', 'dsh-invest-provider-tencent');
+const PROVIDER_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-tencent-finance');
+const BINANCE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-binance');
+const CCXT_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-ccxt');
 const PLUGIN_DIR = join(ROOT, 'packages', 'dsh-invest-watchlist');
 
 /** 本机/CI 的 dsh 命令是否存在。 */
@@ -172,7 +174,9 @@ async function main() {
     await writeFile(
       join(workspace, '.dsh-invest', 'settings.json'),
       `${JSON.stringify({
-        activeProvider: 'binance',
+        ...(process.env.HTTP_PROXY ?? process.env.http_proxy) === undefined
+          ? {}
+          : { proxy: { enabled: true, url: process.env.HTTP_PROXY ?? process.env.http_proxy } },
         builtins: [
           {
             id: 'binance',
@@ -196,12 +200,19 @@ async function main() {
     // 注册必须是“包目录”，不是仓库根（仓库根没有 dsh 元数据）。
     const env = { ...process.env, DSH_HOME: home };
     runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-watchlist'], { env });
-    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-tencent'], { env });
+    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-tencent-finance'], { env });
+    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-binance'], { env });
+    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-ccxt'], { env });
     runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest'], { env });
     run('dsh', ['plugin', '--profile', 'web', 'add', CORE_DIR], { env });
     // 数据源插件只有 host 半:它必须比图表/自选的 e2e 先装进同一个 profile,
     // 否则 /sources 里没有 tencent,故事里的 tencent:600519 只会得到一行失败。
     run('dsh', ['plugin', '--profile', 'web', 'add', PROVIDER_DIR], { env });
+    // Binance 也已经是应用插件:图表故事里的 BINANCE.HOST / 交易账户都靠它注册,
+    // 不装的话核心只剩 coinbase / hyperliquid 两个内置源。
+    run('dsh', ['plugin', '--profile', 'web', 'add', BINANCE_DIR], { env });
+    // CCXT 插件:默认用 mock 模块(104 所本地可点),真实公网烟测用 DSH_E2E_REAL_CCXT=1。
+    run('dsh', ['plugin', '--profile', 'web', 'add', CCXT_DIR], { env });
     run('dsh', ['plugin', '--profile', 'web', 'add', PLUGIN_DIR], { env });
     // 覆盖 workspace-controller 的默认 Documents 位置；patch 替换整行 config。
     await writeFile(
@@ -210,6 +221,13 @@ async function main() {
       'utf8',
     );
 
+    if (process.env.DSH_E2E_REAL_CCXT !== '1') {
+      const mock = join(ROOT, 'e2e', 'fixtures', 'mock-ccxt.mjs');
+      process.env.DSH_INVEST_CCXT_MODULE = mock;
+      console.info(`[e2e] CCXT mock: ${mock}`);
+    } else {
+      delete process.env.DSH_INVEST_CCXT_MODULE;
+    }
     dsh = startDsh({ home, workspace });
     const appUrl = await dsh.url;
     console.log(`\n[e2e] DSH: ${appUrl}`);

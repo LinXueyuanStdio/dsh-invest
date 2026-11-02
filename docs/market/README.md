@@ -21,24 +21,30 @@
 
 | venue | provider | 类型 | 数据层 | 图表 `.HOST` | 自选 | 交易 |
 |---|---|---|---|---|---|---|
-| `binance` | Binance | crypto spot | ✅ HostFeed | ✅ | ✅ | ✅（Binance executor） |
-| `binance-testnet` | Binance Testnet | crypto spot | ✅ HostFeed | ✅ | ✅ | ✅ testnet |
-| `coinbase` | Coinbase | crypto spot | ✅ HostFeed | ✅ | ✅ | ❌ |
-| `hyperliquid` | Hyperliquid | crypto perp | ✅ HostFeed | ✅ | ✅ | ❌ |
-| `tencent` | 腾讯行情（`dsh-invest-provider-tencent`） | A 股 / 指数 | ✅ 插件 venue | ✅ | ✅（手动/导入） | ❌ |
+| `binance` | Binance（`dsh-invest-provider-binance`） | crypto spot | ✅ 插件 venue | ✅ | ✅ | ✅（Binance executor） |
+| `binance-testnet` | Binance Testnet（插件） | crypto spot | ✅ 插件 venue | ✅ | ✅ | ✅ testnet |
+| `coinbase` | Coinbase（`dsh-invest-provider-ccxt`） | crypto spot | ✅ 插件 venue | ✅ | ✅ | ❌ |
+| `hyperliquid` | Hyperliquid（`dsh-invest-provider-ccxt`） | crypto perp | ✅ 插件 venue | ✅ | ✅ | ❌ |
+| `tencent` | 腾讯行情（`dsh-invest-provider-tencent-finance`） | A 股 / 指数 | ✅ 插件 venue | ✅ | ✅（手动/导入） | ❌ |
+| `eastmoney` | 东方财富 ETF（`dsh-invest-provider-eastmoney`） | 场内 ETF | ✅ 插件 venue | ✅ | ✅（手动/导入） | ❌ |
+| `sse` | 上交所 ETF（`dsh-invest-provider-sse`） | 场内 ETF | ✅ 插件 venue | ✅ | ✅（手动/导入） | ❌ |
+| `szse` | 深交所 ETF（`dsh-invest-provider-szse`） | 场内 ETF | ✅ 插件 venue | ✅ | ✅（手动/导入） | ❌ |
 | 其它 | — | — | 需新增 Venue | 需接线 | 需目录/类别 | 需 executor |
 
-**核心仍没有内置股票/期货/外汇/宏观数据源**；A 股来自独立的 provider 插件
-`dsh-invest-provider-tencent`（装上才有 `TENCENT.HOST`）。自选“添加标的”的目录目前
+**核心是微内核**：交易所实现全部在 `integrations/dsh-invest-provider-*`，核心**不带任何**
+交易所。A 股来自 `dsh-invest-provider-tencent-finance`（装上才有 `TENCENT.HOST`），
+Binance 来自 `dsh-invest-provider-binance`，Coinbase / Hyperliquid / OKX / Bybit / Kraken
+来自 `dsh-invest-provider-ccxt`。自选“添加标的”的目录目前
 固定请求 Binance `exchangeInfo`（只覆盖 crypto）；A 股靠“按代码加入”手动输入或
 TradingView 导入（`SSE:600519`），不要把它当成目录搜索已经支持股票。
 
 ## 1. 两条实现路线（先选路线，再动手）
 
-### 路线 A：核心内置市场（今天就能做，默认路线）
+### 路线 A：核心内置市场（当前不适用）
 
-适用于：Binance、Coinbase、Hyperliquid、Kraken、OKX 这类**公开行情端点**，
-或者公司内部希望随核心一起发布的源。
+微内核之后核心**不带任何交易所**，`BUILTIN_PROVIDERS` / `VENUES` 都是空表。
+这条路线只留给「公司内部希望随核心一起发布」的源；公网交易所一律走路线 B。
+下面的改法是这条缝还在时的样子，新增核心自带源时照着补。
 
 要改的位置是核心 + 自选插件：
 
@@ -47,7 +53,7 @@ shared/settings.ts          BUILTIN_PROVIDERS / DEFAULT_SETTINGS
 host/feed/venues.ts         Venue 工厂 + BUILTIN_FACTORIES + VENUES
 host/feed/index.ts          HostFeed 的 venue 表（通常不用改）
 client/chart/vela-controller.ts  hostProviders / createVelaProviders
-client/components/chart-page.tsx tickerForProvider / providerIdsOf
+client/components/chart-page.tsx providerIdsOf
 watchlist add-symbol + grouping   市场元数据、资产类别、交易所列表
 tests + e2e                见 07
 ```
@@ -67,7 +73,9 @@ tests + e2e                见 07
    进缓存签名（晚注册也会在下次取数生效）。
 3. 图表页从 `/sources` 读周期表并注册 `TENCENT.HOST` 这类 provider；
    自选靠“按代码加入”/TradingView 导入加入 `tencent:600519`。
-4. 参考实现：`packages/dsh-invest-provider-tencent`。
+4. 参考实现：`integrations/dsh-invest-provider-tencent-finance`（纯 REST）、
+   `integrations/dsh-invest-provider-binance`（四张注册表全用）、
+   `integrations/dsh-invest-provider-ccxt`（SDK 型 `bars`/`symbols` 接缝）。
 
 **仍然没有**：插件级启停、按 venue 的代理设置、凭据面、限速/许可/coverage 声明。
 所以路线 B 目前只适合 `credentials: 'none'` 的公开 K 线源；需要 API_KEY 的源还要先
@@ -80,7 +88,7 @@ tests + e2e                见 07
 |---|---|---|
 | [`01-domain-model.md`](./01-domain-model.md) | 市场、标的、挂牌、覆盖率、身份字符串；哪些是契约，哪些是当前实现 | 动手前 |
 | [`02-host-feed-venue.md`](./02-host-feed-venue.md) | 怎样写一个 `Venue`：request/parse/周期/限速/错误/quoteVolume；HostFeed 的不变量 | 写数据层 |
-| [`03-settings-and-client-wiring.md`](./03-settings-and-client-wiring.md) | 设置里的 provider、图表 `.HOST` provider、activeProvider、ticker 映射 | 接图表 |
+| [`03-settings-and-client-wiring.md`](./03-settings-and-client-wiring.md) | 设置里的 provider、图表 `.HOST` provider、标的的 `VENUE:TICKER` 写法 | 接图表 |
 | [`04-watchlist-and-catalog.md`](./04-watchlist-and-catalog.md) | 自选如何读新市场；symbol 目录、筛选、分组、资产类别、图标 | 接自选 |
 | [`05-trading-execution.md`](./05-trading-execution.md) | 行情市场 ≠ 交易通道；什么时候要做 executor、风控、凭据、审批 | 需要下单时 |
 | [`06-provider-plugin-contract.md`](./06-provider-plugin-contract.md) | 独立 provider 插件的目标契约与核心缺口 | 要做第三方源时 |
@@ -125,10 +133,9 @@ tests + e2e                见 07
 1. `shared/settings.ts`：加 `BUILTIN_PROVIDERS` 一项。
 2. `host/feed/venues.ts`：写 `xxxVenue(baseUrl)`，加入 `BUILTIN_FACTORIES` 与 `VENUES`。
 3. `client/chart/vela-controller.ts`：`hostProviders` + `createVelaProviders` 加 `.host`。
-4. `client/components/chart-page.tsx`：`tickerForProvider` 加映射。
-5. `watchlist`：`parseInstrument` 通常已支持 `venue:ticker`；补 asset class/venue 展示与
+4. `watchlist`：`parseInstrument` 通常已支持 `venue:ticker`；补 asset class/venue 展示与
    add-symbol 目录。
-6. 测试与 e2e。
+5. 测试与 e2e。
 
 具体逐文件顺序见 [`02-host-feed-venue.md`](./02-host-feed-venue.md) 与
 [`03-settings-and-client-wiring.md`](./03-settings-and-client-wiring.md)。

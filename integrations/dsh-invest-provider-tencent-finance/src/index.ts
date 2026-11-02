@@ -33,12 +33,14 @@ export const name = 'dsh-invest-provider-tencent-finance';
 export function apply(ctx: CtxLike): void {
   registerAll(ctx, {
     sources: [{
-      id: SOURCE_ID,
-      label: SOURCE_LABEL,
-      description: SOURCE_DESCRIPTION,
-      assetClass: 'equity',
-      marketType: 'stock',
-      order: 10,
+      descriptor: {
+        id: SOURCE_ID,
+        label: SOURCE_LABEL,
+        description: SOURCE_DESCRIPTION,
+        assetClass: 'equity',
+        marketType: 'stock',
+        order: 10,
+      },
       venue: tencentVenue(),
     }],
     lakeDrivers: [(http) => createTencentStockDriver(http)],

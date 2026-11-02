@@ -24,17 +24,36 @@ export interface EquityBar {
   readonly close: number;
 }
 
+/**
+ * 图上的水平参考线(初始资金 / 回本线)。
+ *
+ * 用 Vela 的 hline 用户画线来画:权益图没有指标引擎,这是唯一能「一条横线 + 一行
+ * 标签」的公开接口。线会被锁定,只能看不能拖。
+ */
+export interface EquityGuide {
+  readonly price: number;
+  readonly label: string;
+  readonly color: string;
+  /** 缺省虚线:参考线不该比权益曲线更抢眼。 */
+  readonly dashed?: boolean;
+}
+
 /** 挂载参数。 */
 export interface EquityChartOptions {
   readonly points: readonly EquityPoint[];
   /** 缺省读宿主明暗主题。 */
   readonly theme?: VelaThemeName;
+  readonly guides?: readonly EquityGuide[];
 }
 
 /** 一个已挂载的曲线。 */
 export interface EquityChartHandle {
   /** 用新点替换曲线数据:不销毁实例,缩放/十字光标留在原处。 */
   setPoints(points: readonly EquityPoint[]): Promise<void>;
+  /** 换参考线(初始资金/回本线);值没变时调用也安全。 */
+  setGuides(guides: readonly EquityGuide[]): void;
+  /** 把视口拉回「从第一个点到最新点」:用户拖走之后的一键还原。 */
+  fitToAll(): void;
   destroy(): void;
 }
 
@@ -75,6 +94,8 @@ export async function mountEquityChart(
   if (data.length < 2) {
     return {
       async setPoints() { /* 还画不出一条线;等调用方补到两个点 */ },
+      setGuides() { /* 没有图可挂参考线 */ },
+      fitToAll() { /* 没有视口可还原 */ },
       destroy() { /* 没有图可拆 */ },
     };
   }
@@ -104,13 +125,158 @@ export async function mountEquityChart(
     chart.destroy();
     throw error;
   }
+  /*
+   * Vela 的构造参数只覆盖数据/主题;网格、十字光标、面积配色和边距属于
+   * ChartConfig。这里一次性配细,避免默认的竖网格、当前价标签和粗面积把
+   * 一张只有几千美元波动的权益图画得很吵。
+   */
+  try {
+    chart.renderer.applyConfig({
+      grid: {
+        vertLines: { visible: false, color: 'rgba(127,127,127,0.12)' },
+        horzLines: { visible: true, color: 'rgba(127,127,127,0.14)' },
+      },
+      priceScale: {
+        labelsVisible: true,
+        currentPriceLine: true,
+        priceLabel: true,
+        countdown: true,
+        animateLastPrice: false,
+        log: false,
+        invert: false,
+        mode: 'price',
+      },
+      crosshair: {
+        color: 'rgba(127,127,127,0.65)',
+        width: 1,
+        style: 'dashed',
+        opacity: 0.9,
+        labelBackground: 'rgba(76,141,255,0.9)',
+      },
+      area: {
+        lineColor: '#4c8dff',
+        width: 1.5,
+        topColor: 'rgba(76,141,255,0.20)',
+        bottomColor: 'rgba(76,141,255,0)',
+      },
+      series: { style: 'area' },
+      margins: { top: 0.08, bottom: 0.12, right: 5 },
+      animations: { zoom: true, pan: true, autoscale: true, intro: false },
+    });
+  } catch {
+    // 旧 renderer 没有 applyConfig / 不认某个字段时,保留构造参数里的默认值。
+  }
+  // 价格轴/当前价线是运行时 feature,applyConfig 之后再显式打开一次。
+  try { chart.renderer.set({ currentPriceLine: true }); } catch { /* 旧 renderer */ }
+  const firstTime = data[0]?.time ?? Date.now();
+  const guideIds: string[] = [];
+  let currentGuides: readonly EquityGuide[] = options.guides ?? [];
+  let latestAt = data[data.length - 1]!.time;
+  let oldestAt = data[0]!.time;
+
+  /*
+   * 参考线是「用户画线」:引擎不在这里,只能走 hline。画完立刻锁定,否则用户
+   * 一次误拖就会把「初始资金」拖到别的价格上,数字从此不可信。
+   * 任何一步失败都吞掉 —— 画线是辅助信息,不该让整张曲线报错。
+   */
+  const applyGuides = (guides: readonly EquityGuide[]): void => {
+    for (const id of guideIds.splice(0)) {
+      try { chart.drawings.remove(id); } catch { /* 已经不在图上 */ }
+    }
+    for (const guide of guides) {
+      if (!Number.isFinite(guide.price)) continue;
+      try {
+        const drawing = chart.drawings.add('hline', {
+          anchors: [{ time: firstTime, price: guide.price }],
+          style: { lineColor: guide.color, lineWidth: 1, lineStyle: guide.dashed === false ? 'solid' : 'dashed' },
+          text: { value: guide.label, size: 'small', hAlign: 'left', vAlign: 'bottom', place: 'start', color: guide.color },
+        });
+        if (drawing === null) continue;
+        chart.drawings.update(drawing.id, { locked: true });
+        guideIds.push(drawing.id);
+      } catch { /* renderer 不支持用户画线时,标题行的图例仍在 */ }
+    }
+  };
+
+  /*
+   * 本地十字的横线跟着鼠标 y 走,不是曲线上的点。把本地横线关掉,用一条
+   * hover hline 画在「当前 bar 的权益值」上;hline 的右对齐文本就是右侧价格。
+   * 竖线仍由本地十字提供,时间 chip 不变。
+   */
+  const renderer = chart.renderer;
+  let hoverLineId: string | undefined;
+  let clearCrosshair = (): void => undefined;
+  const dropHoverLine = (): void => {
+    if (hoverLineId === undefined) return;
+    try { chart.drawings.remove(hoverLineId); } catch { /* 已卸载 */ }
+    hoverLineId = undefined;
+  };
+  try {
+    renderer.set({ crosshairOverride: { horizontal: false } });
+    if (typeof renderer.onCrosshairMove === 'function') {
+      const unsubscribe = renderer.onCrosshairMove((event) => {
+        if (event.time === null || event.ohlc === null) {
+          dropHoverLine();
+          return;
+        }
+        const price = event.ohlc.close;
+        const anchors = [{ time: event.time, price }];
+        const text = { value: formatMoney(price), size: 'small', hAlign: 'right', vAlign: 'bottom', place: 'end', color: '#4c8dff' } as const;
+        if (hoverLineId === undefined) {
+          const drawing = chart.drawings.add('hline', {
+            anchors,
+            style: { lineColor: '#4c8dff', lineWidth: 1, lineStyle: 'dashed' },
+            text,
+          });
+          if (drawing !== null) {
+            hoverLineId = drawing.id;
+            try { chart.drawings.update(drawing.id, { locked: true }); } catch { /* 旧 renderer */ }
+          }
+        } else {
+          try { chart.drawings.update(hoverLineId, { anchors, text }); } catch { /* 已卸载 */ }
+        }
+      });
+      clearCrosshair = () => { unsubscribe(); dropHoverLine(); };
+    }
+  } catch { /* 旧 renderer 不支持 crosshairOverride 时保留本地横线 */ }
+
+  applyGuides(currentGuides);
+  // 首帧就框住全部点:离线数据默认也应「从开始到现在」,而不是留下空白右轴。
+  try { chart.setVisibleRangePreset('ALL'); } catch { /* 旧 renderer 没有这个入口 */ }
+
   return {
     async setPoints(points) {
       const next = equityBarsOf(points);
       // 少于两个点时保留上一帧:曲线突然消失比停在上一帧更像「坏了」。
       if (next.length < 2) return;
+      /*
+       * 跟随最新:只有视口原来就贴着右端时才平移。用户拖到中间/放大看某一段时
+       * 不动他的视口;而「看全部」的视口在回填更早的点后重新框住全部,历史因此
+       * 会一段段向左长出来。
+       */
+      const view = chart.getVisibleRange();
+      const nextAt = next[next.length - 1]!.time;
+      const oldest = next[0]!.time;
       await chart.setMarket({ data: next });
+      if (view !== null) {
+        const span = view.to - view.from;
+        if (span > 0) {
+          const slack = span * 0.02;
+          // 回填前视口已经框住「当时的最老点」:新增更早的点后要重新框住全部,
+          // 否则历史点虽然读到了,却一直留在视口左侧看不见。
+          const coversAll = view.from <= oldestAt + slack;
+          const atLatest = view.to >= latestAt - slack;
+          try {
+            if (coversAll) chart.setVisibleRangePreset('ALL');
+            else if (atLatest && nextAt > latestAt) chart.setVisibleRange({ from: nextAt - span, to: nextAt });
+          } catch { /* 旧 renderer 不支持显式视口时保持原状 */ }
+        }
+      }
+      latestAt = nextAt;
+      oldestAt = oldest;
     },
-    destroy: () => { chart.destroy(); },
+    setGuides(guides) { currentGuides = guides; applyGuides(guides); },
+    fitToAll() { chart.setVisibleRangePreset('ALL'); },
+    destroy: () => { clearCrosshair(); chart.destroy(); },
   };
 }

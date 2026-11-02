@@ -15,7 +15,6 @@
  * @module dsh-invest/shared/settings
  */
 
-import type { ExchangeSymbolHint } from './exchanges.ts';
 
 /** 设置的 schema 版本。读到的旧版本一律按当前版本规整(只增不改的字段才有意义)。 */
 export const SETTINGS_SCHEMA_VERSION = 1;
@@ -30,64 +29,15 @@ export interface BuiltinProviderPreset {
   readonly baseUrl: string;
 }
 
-/** 内置数据源 —— 顺序即设置页里的顺序。 */
-export const BUILTIN_PROVIDERS: readonly BuiltinProviderPreset[] = [
-  {
-    id: 'binance',
-    label: 'Binance',
-    // 公共数据端点而不是 api.binance.com:后者地域限制更严(见 host/feed/venues)。
-    baseUrl: 'https://data-api.binance.vision',
-  },
-  {
-    id: 'binance-testnet',
-    label: 'Binance Testnet',
-    baseUrl: 'https://testnet.binance.vision',
-  },
-  {
-    /*
-     * id 里没有连字符是**硬约束**,不是风格:`BINANCEFUTURES.HOST:BTCUSDT` 要经过
-     * Vela 的标的解析,而它的 provider 段只认 `[A-Za-z0-9_.]`(见
-     * `@luxalgo/vela` 的 parseSymbol)。带连字符的 id 会让整串被当成 ticker,图直接
-     * 取不到数。执行器用同一个 id,免得账户卡片与设置页指的不是同一个源。
-     */
-    id: 'binancefutures',
-    label: 'Binance 永续合约',
-    // USDⓈ-M 永续的公开行情;spot 的 data-api 镜像不提供 fapi。
-    baseUrl: 'https://fapi.binance.com',
-  },
-  {
-    id: 'coinbase',
-    label: 'Coinbase',
-    baseUrl: 'https://api.exchange.coinbase.com',
-  },
-  {
-    id: 'hyperliquid',
-    label: 'Hyperliquid',
-    baseUrl: 'https://api.hyperliquid.xyz',
-  },
-];
-
 /**
- * 浏览器直连(Vela 自带 provider)的出厂项。
+ * 内置宿主源 —— 顺序即设置页里的顺序。
  *
- * 它们与内置宿主源**同名但不同路**:`binance` 是宿主 `BINANCE.HOST`,这里是
- * 浏览器直连 `BINANCE`。设置里用 `direct:` 前缀把两者分开,图表标的不带 `.HOST`。
+ * 微内核之后**为空**:每一个交易所(Coinbase / Hyperliquid / Binance …)都由
+ * `integrations/dsh-invest-provider-*` 通过 `investSources` 注册。这里保留空数组,
+ * 是因为设置模型、规整器与设置页都按「可能有一个核心自带源」写;新增核心自带源时
+ * 只需补这一处。
  */
-export const DIRECT_PROVIDERS: readonly BuiltinProviderPreset[] = [
-  { id: 'binance', label: 'Binance', baseUrl: 'https://api.binance.com' },
-  { id: 'coinbase', label: 'Coinbase', baseUrl: 'https://api.exchange.coinbase.com' },
-  { id: 'hyperliquid', label: 'Hyperliquid', baseUrl: 'https://api.hyperliquid.xyz' },
-];
-
-/** 一个浏览器直连源。 */
-export interface DirectProviderSettings {
-  id: string;
-  label: string;
-  enabled: boolean;
-}
-
-/** 直连 provider 的 activeProvider 前缀。 */
-export const DIRECT_PREFIX = 'direct:';
+export const BUILTIN_PROVIDERS: readonly BuiltinProviderPreset[] = [];
 
 /** 自定义 provider id 的形状:小写字母开头,便于直接当 URL 段与标的段。 */
 const CUSTOM_ID = /^[a-z][a-z0-9_-]{0,23}$/;
@@ -207,7 +157,6 @@ export interface ExchangeSourceSettings {
   readonly exchangeId: string;
   readonly market: string;
   /** 浏览器换源时怎么折 ticker;缺省 `keep`。 */
-  readonly symbolHint?: ExchangeSymbolHint;
 }
 
 /** 通用界面偏好。 */
@@ -226,17 +175,21 @@ export interface ReplaySettings {
   watermark: boolean;
 }
 
-/** 一份完整的设置。 */
+/**
+ * 一份完整的设置。
+ *
+ * **没有「当前数据源」字段**:取数端点由标的自己携带(`VENUE.HOST:TICKER` /
+ * `venue:ticker`);自选在写入时绑定 venue,盯盘用账户执行器声明的 venue 或 Run
+ * 绑定的数据源。一个全局默认值只会让裸代码在别处设置变化时静默指向另一个交易所,
+ * 还会把「保存设置」变成「切换当前图表标的」的副作用。
+ */
 export interface InvestSettings {
   general: GeneralSettings;
   replay: ReplaySettings;
   schemaVersion: number;
   proxy: ProxySettings;
-  /** 当前数据源的 provider id(不是标的里的 `BINANCE.HOST` 写法)。 */
-  activeProvider: string;
   builtins: BuiltinProviderSettings[];
   custom: CustomProviderSettings[];
-  direct: DirectProviderSettings[];
   /** 交易所 API Key 连接;账户卡与数据源卡由它的探针结果派生。 */
   exchanges: ExchangeConnectionSettings[];
   /** 交易所 Key 派生出的数据源卡;不能在数据源页单独编辑。 */
@@ -264,7 +217,6 @@ export const DEFAULT_SETTINGS: InvestSettings = {
   general: { ...DEFAULT_GENERAL },
   replay: { ...DEFAULT_REPLAY },
   proxy: { enabled: false, url: 'http://127.0.0.1:7890' },
-  activeProvider: BUILTIN_PROVIDERS[0]!.id,
   builtins: BUILTIN_PROVIDERS.map((preset) => ({
     id: preset.id,
     label: preset.label,
@@ -273,11 +225,6 @@ export const DEFAULT_SETTINGS: InvestSettings = {
     proxy: { mode: 'global', url: '' },
   })),
   custom: [],
-  direct: DIRECT_PROVIDERS.map((preset) => ({
-    id: preset.id,
-    label: preset.label,
-    enabled: true,
-  })),
   exchanges: [],
   exchangeSources: [],
 };
@@ -379,22 +326,6 @@ function normalizeCustom(raw: unknown): CustomProviderSettings[] {
     });
   }
   return custom;
-}
-
-/** 规整浏览器直连源:只认三个内置 id;其余手改项丢弃。 */
-function normalizeDirect(raw: unknown): DirectProviderSettings[] {
-  const entries = Array.isArray(raw) ? raw : [];
-  return DIRECT_PROVIDERS.map((preset) => {
-    const item = entries
-      .map((entry) => asRecord(entry))
-      .find((entry) => entry !== undefined && textOf(entry['id']).toLowerCase() === preset.id);
-    const label = item === undefined ? '' : textOf(item['label']);
-    return {
-      id: preset.id,
-      label: label === '' ? preset.label : label,
-      enabled: flagOf(item?.['enabled'], true),
-    };
-  });
 }
 
 /** 交易所连接 id 的形状(可以带连字符;它不是 venue/标的段)。 */
@@ -514,7 +445,6 @@ function normalizeExchangeSources(
     if (baseUrl === '') continue;
     seen.add(id);
     const label = textOf(item['label']);
-    const symbolHint = item['symbolHint'];
     sources.push({
       id,
       label: label === '' ? id : label,
@@ -524,7 +454,6 @@ function normalizeExchangeSources(
       connectionId,
       exchangeId,
       market,
-      ...(symbolHint === 'binance' || symbolHint === 'keep' ? { symbolHint } : {}),
     });
   }
   return sources;
@@ -562,49 +491,16 @@ function normalizeProxy(raw: unknown): ProxySettings {
 }
 
 /**
- * 选择当前数据源。
- *
- * 规则只有一条:**当前数据源必须是已启用的**。宿主源用裸 id,浏览器直连用
- * `direct:<id>`;两者同名但不同路,不能混。全部禁用时保留一个合法 id,让界面
- * 仍能显示「当前」并提示没有可用数据源。
- * @param raw - 请求的 provider id。
- * @param builtins - 规整后的宿主内置源。
- * @param custom - 规整后的自定义宿主源。
- * @param direct - 规整后的浏览器直连源。
- * @returns 生效的 provider id。
+ * 深拷贝出厂设置(设置对象会被表单原地改,共享常量不能交给调用方)。
  */
-function normalizeActive(
-  raw: unknown,
-  builtins: readonly BuiltinProviderSettings[],
-  custom: readonly CustomProviderSettings[],
-  direct: readonly DirectProviderSettings[],
-  exchangeSources: readonly ExchangeSourceSettings[],
-): string {
-  const requested = textOf(raw).toLowerCase();
-  const host = [...builtins, ...custom, ...exchangeSources];
-  const directIds = direct.map((provider) => `${DIRECT_PREFIX}${provider.id}`);
-  const allIds = [...host.map((provider) => provider.id), ...directIds];
-  const enabledIds = [
-    ...host.filter((provider) => provider.enabled).map((provider) => provider.id),
-    ...direct.filter((provider) => provider.enabled).map((provider) => `${DIRECT_PREFIX}${provider.id}`),
-  ];
-  if (enabledIds.includes(requested)) return requested;
-  if (enabledIds.length > 0) return enabledIds[0]!;
-  if (allIds.includes(requested)) return requested;
-  return builtins[0]!.id;
-}
-
-/** 深拷贝出厂设置/** 深拷贝出厂设置(设置对象会被表单原地改,共享常量不能交给调用方)。 */
 function defaultSettings(): InvestSettings {
   return {
     schemaVersion: SETTINGS_SCHEMA_VERSION,
     general: { ...DEFAULT_GENERAL },
-  replay: { ...DEFAULT_REPLAY },
+    replay: { ...DEFAULT_REPLAY },
     proxy: { ...DEFAULT_SETTINGS.proxy },
-    activeProvider: DEFAULT_SETTINGS.activeProvider,
     builtins: DEFAULT_SETTINGS.builtins.map((provider) => ({ ...provider })),
     custom: [],
-    direct: DEFAULT_SETTINGS.direct.map((provider) => ({ ...provider })),
     exchanges: [],
     exchangeSources: [],
   };
@@ -620,7 +516,6 @@ export function normalizeSettings(raw: unknown): InvestSettings {
   if (record === undefined) return defaultSettings();
   const builtins = normalizeBuiltins(record['builtins']);
   const custom = normalizeCustom(record['custom']);
-  const direct = normalizeDirect(record['direct']);
   const exchanges = normalizeExchanges(record['exchanges']);
   const exchangeSources = normalizeExchangeSources(record['exchangeSources'], exchanges, custom);
   return {
@@ -629,10 +524,8 @@ export function normalizeSettings(raw: unknown): InvestSettings {
     general: normalizeGeneral(record['general']),
     replay: normalizeReplay(record['replay'], asRecord(record['general'])?.['replayIntervalMs']),
     proxy: normalizeProxy(record['proxy']),
-    activeProvider: normalizeActive(record['activeProvider'], builtins, custom, direct, exchangeSources),
     builtins,
     custom,
-    direct,
     exchanges,
     exchangeSources,
   };
@@ -645,24 +538,6 @@ export function normalizeSettings(raw: unknown): InvestSettings {
  */
 export function hostProviderLabel(providerId: string): string {
   return `${providerId.toUpperCase()}.HOST`;
-}
-
-/** activeProvider 是不是浏览器直连。 */
-export function isDirectProvider(providerId: string): boolean {
-  return providerId.startsWith(DIRECT_PREFIX);
-}
-
-/**
- * 把 activeProvider 变成图表标的的 provider 段。
- *
- * `binance` → `BINANCE.HOST`(宿主),`direct:binance` → `BINANCE`(浏览器直连)。
- * @param providerId - 设置里的 activeProvider。
- * @returns 标的的 provider 段。
- */
-export function providerSymbol(providerId: string): string {
-  return isDirectProvider(providerId)
-    ? providerId.slice(DIRECT_PREFIX.length).toUpperCase()
-    : hostProviderLabel(providerId);
 }
 
 /** 一个宿主源最终使用的代理(解析 global/none/custom)。 */

@@ -14,9 +14,11 @@ import { handleBarsRoute, type BarsRequest } from '../../../src/host/feed/route.
 import {
   FeedError,
   createHostFeed,
+  VENUES,
   type FeedQuery,
   type FeedResult,
   type HostFeed,
+  type Venue,
 } from '../../../src/host/feed/index.ts';
 import { createInvestHandler, ROUTE_PREFIX } from '../../../src/index.ts';
 import { DEFAULT_PREFS } from '../../../src/shared/prefs.ts';
@@ -52,6 +54,61 @@ function kline(time: number): unknown[] {
   return [time, '1', '2', '0.5', '1.5', '100'];
 }
 
+
+/**
+ * 本地 venue 固定件。
+ *
+ * 核心已不内置 Binance(实现搬到 `dsh-invest-provider-binance`);这条路由的
+ * 用例只关心「路径/参数 → 上游 URL 与响应」,所以用一份最小的 `binance` 形状
+ * 固定件,而不是依赖某个真实交易所。
+ */
+const TEST_VENUE: Venue = {
+  id: 'binance',
+  provider: 'binance',
+  timeframes: ['1', '5', '15', '30', '60', '240', 'D', 'W', 'M'],
+  maxLimit: 1000,
+  notCoveredStatus: [400],
+  request(query) {
+    const params = new URLSearchParams({
+      symbol: query.ticker,
+      interval: query.timeframe,
+      limit: String(query.limit),
+      startTime: String(query.from),
+      endTime: String(query.to),
+    });
+    return { url: `https://data-api.binance.vision/api/v3/klines?${params.toString()}` };
+  },
+  parse(payload) {
+    return (payload as unknown[][]).map((row) => ({
+      time: Number(row[0]),
+      open: Number(row[1]),
+      high: Number(row[2]),
+      low: Number(row[3]),
+      close: Number(row[4]),
+      volume: Number(row[5]),
+    }));
+  },
+  symbolsRequest() {
+    return { url: 'https://data-api.binance.vision/api/v3/exchangeInfo' };
+  },
+  parseSymbols(payload) {
+    const body = payload as {
+      symbols: { symbol: string; status: string; baseAsset: string; quoteAsset: string; filters?: { filterType: string; tickSize: string }[] }[];
+    };
+    return body.symbols
+      .filter((item) => item.status === 'TRADING')
+      .map((item) => {
+        const tick = item.filters?.find((filter) => filter.filterType === 'PRICE_FILTER')?.tickSize;
+        return {
+          ticker: item.symbol,
+          description: `${item.baseAsset} / ${item.quoteAsset}`,
+          type: 'crypto',
+          ...(tick === undefined ? {} : { mintick: Number(tick) }),
+        };
+      });
+  },
+};
+
 /** 真实 HostFeed + 一个记录上游调用的替身。 */
 function realFeed(options: {
   readonly status?: number;
@@ -60,6 +117,7 @@ function realFeed(options: {
   const calls: string[] = [];
   const feed = createHostFeed({
     now: () => 1_700_000_000_000,
+    venues: [...VENUES, TEST_VENUE],
     fetchJson: async (url) => {
       calls.push(url);
       return { status: options.status ?? 200, body: options.body ?? [kline(1_600_000_000_000)] };
@@ -125,6 +183,7 @@ function feedWithSymbols(): { feed: HostFeed; calls: string[] } {
   const calls: string[] = [];
   const feed = createHostFeed({
     now: () => 1_700_000_000_000,
+    venues: [...VENUES, TEST_VENUE],
     fetchJson: async (url) => {
       calls.push(url);
       if (url.endsWith('/exchangeInfo')) {

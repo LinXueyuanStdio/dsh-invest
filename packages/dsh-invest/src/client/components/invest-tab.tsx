@@ -19,6 +19,7 @@
 import {
   createElement,
   useEffect,
+  useMemo,
   useSyncExternalStore,
   type ComponentType,
   type ReactElement,
@@ -27,9 +28,15 @@ import { NAMESPACE } from '../constants.ts';
 import type { LocaleId } from '../../shared/locale.ts';
 import type { Translate } from '../i18n.ts';
 import type { LocaleSource } from '../locale-source.ts';
-import { setSessionId } from '../session.ts';
+import { rememberSessionWorkspace, setRequestWorkspace, setSessionId, workspaceOfSession } from '../session.ts';
 import { getShell, type Shell } from '../shell.ts';
-import type { SessionSelectorLike, SessionSnapshotLike, TabSessionProps } from '../types.ts';
+import type {
+  SessionSelectorLike,
+  SessionSnapshotLike,
+  SessionsSelectorLike,
+  SessionsSnapshotLike,
+  TabSessionProps,
+} from '../types.ts';
 import { useInvestKit } from '../viewkit.ts';
 import { InvestErrorBoundary } from './error-boundary.tsx';
 import { InvestPage } from './invest-page.tsx';
@@ -38,8 +45,8 @@ import { InvestPage } from './invest-page.tsx';
  * tab 正文根的入参。
  *
  * 除本插件自己的两样依赖外,其余是 `sidebar.right.pane.tab` 的标准会话面:
- * 宿主给 `sessionId`(直接值)与 `useSession`(选择器 hook)。两者都缺也能渲染 ——
- * 只是请求不带会话头,Host 会回退到环境变量/cwd。
+ * 宿主给 `sessionId`(直接值)、`useSession`(单个会话)与 `useSessions`(会话
+ * 列表)。全缺也能渲染 —— 只是请求不带会话头,Host 会回退到环境变量/cwd。
  */
 export interface InvestTabProps extends TabSessionProps {
   /** 语言面持有者(语言服务可能晚到)。 */
@@ -65,6 +72,40 @@ function nonEmpty(value: unknown): string | undefined {
  */
 const selectSessionId = (snapshot: SessionSnapshotLike): unknown => snapshot.sessionId;
 const selectWorkspace = (snapshot: SessionSnapshotLike): unknown => snapshot.session?.header?.cwd;
+
+/** 会话列表里的 cwd。选择器要 stable,所以由 {@link sessionWorkspace} 按会话 id 记忆。 */
+function cwdOfSession(
+  snapshot: SessionsSnapshotLike,
+  sessionId: string | undefined,
+): unknown {
+  return sessionId === undefined ? undefined : snapshot.byId?.[sessionId]?.cwd;
+}
+
+/**
+ * 从 `useSessions` 读当前会话的工作区。
+ *
+ * 这是**唯一**在真实宿主上能读到 cwd 的路:`useSession` 的 snapshot 是客户端
+ * 会话对象,没有 `session.header`。老宿主可能不给 `useSessions`,那就只能退回
+ * 空值(其余线索在调用点继续兜底)。
+ *
+ * 选择器闭包按 sessionId 缓存 identity:宿主把它当订阅键,每次渲染新建函数
+ * 会让它反复判定「变了」。
+ * @param useSessions - 宿主给的会话列表选择器 hook。
+ * @param sessionId - 当前会话 id。
+ * @returns 工作区绝对路径;拿不到就是 undefined。
+ */
+function sessionWorkspace(
+  useSessions: SessionsSelectorLike | undefined,
+  sessionId: string | undefined,
+): string | undefined {
+  const selector = useMemo(
+    () => (snapshot: SessionsSnapshotLike) => cwdOfSession(snapshot, sessionId),
+    [sessionId],
+  );
+  // 旧宿主可能没有这个 hook;给了个非函数的值时也按「没有」处理,别让它把整页带走。
+  if (typeof useSessions !== 'function') return undefined;
+  return nonEmpty(useSessions(selector));
+}
 
 /** 选择器读到的会话面。 */
 interface SelectedSession {
@@ -101,11 +142,12 @@ export function InvestTab({
   page,
   sessionId,
   useSession,
+  useSessions,
 }: InvestTabProps): ReactElement {
   /*
    * 会话 id 在**渲染期**写进持有者,不能等 useEffect:子组件的 effect(图表页读
    * 文档、行情适配器取 bars)先于父组件运行,放晚了第一次请求就没有会话头。
-   * `sessionId` 优先;选择器只作兜底(某些部署只给 hook),但工作区只能来自选择器。
+   * `sessionId` 优先;选择器只作兜底(某些部署只给 hook)。
    */
   const direct = nonEmpty(sessionId);
   // 选择器每次渲染都调(只要宿主给了它):hook 的调用秩序不能随 `sessionId`
@@ -115,12 +157,36 @@ export function InvestTab({
   setSessionId(currentSessionId);
   const kit = useInvestKit(localeSource, NAMESPACE);
   const shell = getShell();
+  const binding = shell?.getBinding();
+  /*
+   * 工作区要读**会话列表**(`useSessions`),不是 `useSession` 的 snapshot ——
+   * 后者没有 `header`,`selectWorkspace` 在真实宿主上永远是 undefined。读不到
+   * 工作区的后果不只是 ready 帧少一个字段:请求不会带 workspace 头,Host 只能
+   * 退回 `process.cwd()`(桌面端是 home),图表侧栏的自选面板于是读到 home 下
+   * 那份通常为空的自选 —— 表现就是「打开面板,数据没加载」。
+   */
+  const listedWorkspace = sessionWorkspace(useSessions, currentSessionId);
+  /*
+   * 宿主切 session 时,props 的 sessionId 可能先到,而选择器的 workspace
+   * 还停在上一个 session。不要把 B 的目录拿去请求 A:只接受与当前 session 对得
+   * 上的 workspace,否则读该 session 自己的缓存(上一次打开时记下的)。
+   */
+  const selectedWorkspace = selected.sessionId === currentSessionId ? selected.workspace : undefined;
+  const boundWorkspace = currentSessionId === undefined || binding?.sessionId === currentSessionId
+    ? binding?.workspace
+    : undefined;
+  const workspace = listedWorkspace ?? selectedWorkspace ?? workspaceOfSession(currentSessionId) ?? boundWorkspace;
+  const freshWorkspace = listedWorkspace ?? selectedWorkspace;
+  if (currentSessionId !== undefined && freshWorkspace !== undefined) {
+    rememberSessionWorkspace(currentSessionId, freshWorkspace);
+  }
+  setRequestWorkspace(workspace);
   /*
    * 壳在**渲染期**绑定会话,早于 ShellBody 的 effect —— 页面组件第一次 ready 就
    * 带着 sessionId/workspace。一个页面只有一个壳:同页出现第二个会话时后绑定者
    * 胜出(限制见 shell.ts 文件头)。
    */
-  const bound = { sessionId: currentSessionId, workspace: selected.workspace };
+  const bound = { sessionId: currentSessionId, workspace };
   shell?.bindSession(bound);
   /*
    * 身份跟着**实例**活着:这个 tab 正文没了,本页就不该再自称是它的会话。
@@ -132,7 +198,7 @@ export function InvestTab({
     if (shell === undefined) return undefined;
     return () => shell.releaseSession(bound);
     // bound 每次渲染都是新对象;身份由这两个值决定,不能拿对象身份当依赖。
-  }, [shell, currentSessionId, selected.workspace]);
+  }, [shell, currentSessionId, workspace]);
   return (
     <InvestErrorBoundary t={kit.t}>
       {page !== undefined
