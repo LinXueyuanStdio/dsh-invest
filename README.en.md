@@ -184,7 +184,7 @@ Engines and rules that already work (they live on the same registries):
 **Venue** is the exchange, broker or data vendor; **instrument** is the `AssetClass`
 (`crypto` / `equity` / `future` / `option` / `fx` / `bond` / `index` / `etf` / `fund`), which decides the normalisation rules
 (adjustments, settlement, price limits, contract multipliers) — that is why it is a closed enum, not free text.
-Tencent A-shares comes from [`dsh-invest-provider-tencent-finance`](./integrations/dsh-invest-provider-tencent-finance); the provider segment of a chart symbol
+Tencent A-shares comes from [`dsh-invest-provider-tencent-finance`](./integrations/dsh-invest-provider-tencent-finance); Longbridge HK/US quotes, account and trading from [`dsh-invest-provider-longbridge`](./integrations/dsh-invest-provider-longbridge); the provider segment of a chart symbol
 such as `BINANCE.HOST:BTCUSDT` comes from the venue id (from the Binance plugin: `binance` / `binancefutures` / `binance-testnet`; from the CCXT plugin: `coinbase` / `hyperliquid` / `okx` / `bybit` / `kraken`; `tencent` for A-shares). The core ships no exchange implementation of its own.
 
 ## 📦 Install
@@ -202,7 +202,7 @@ After installing, **restart DSH and hard-reload the page** (the Node half is not
 
 > 🖥️ **DSH Desktop**: the `desktop` profile is owned exclusively by the Electron app and cannot be changed from the CLI. Use the app's **Plugins** page → add plugin → enter `dsh-invest` or the absolute path of this **package directory**.
 
-Exchange integrations are application plugins: Binance (market data / executors / exchange adapter) comes from `dsh-invest-provider-binance`. Tencent A-shares, Pine indicators and the watchlist table live in the other packages (`dsh-invest-provider-binance`, `dsh-invest-provider-ccxt`, `dsh-invest-provider-tencent-finance`, `dsh-invest-pine`, `dsh-invest-watchlist`) — install them into the same profile.
+Exchange integrations are application plugins: Binance (market data / executors / exchange adapter) comes from `dsh-invest-provider-binance`. Tencent A-shares, Longbridge HK/US quotes and trading, Pine indicators and the watchlist table live in the other packages (`dsh-invest-provider-binance`, `dsh-invest-provider-ccxt`, `dsh-invest-provider-tencent-finance`, `dsh-invest-provider-longbridge`, `dsh-invest-pine`, `dsh-invest-watchlist`) — install them into the same profile.
 
 **Requires DSH ≥ 0.2.0-rc.2.** On older versions this plugin **fails to load silently** (the host skips the whole bundle with no hint in the UI) — rationale and residual risk in [COMPATIBILITY.md](./COMPATIBILITY.md) §1.
 
@@ -246,6 +246,7 @@ Four packages live in this repository:
 | [`dsh-invest-provider-binance`](./integrations/dsh-invest-provider-binance) | Binance market data / executors / exchange adapter / lake driver / chart provider | MIT |
 | [`dsh-invest-provider-ccxt`](./integrations/dsh-invest-provider-ccxt) | All CCXT exchanges (5 curated + runtime discovery) public candles | MIT |
 | [`dsh-invest-provider-tencent-finance`](./integrations/dsh-invest-provider-tencent-finance) | Tencent A-shares / index candles | MIT |
+| [`dsh-invest-provider-longbridge`](./integrations/dsh-invest-provider-longbridge) | Longbridge HK/US market data, account and trading executor | MIT |
 
 ## ❓ FAQ
 
@@ -278,7 +279,7 @@ A failed write cannot corrupt it: writes are atomic, and a main file that fails 
 
 <details>
 <summary>6. Which markets are supported?</summary>
-Binance (spot / futures / executors / exchange adapter / lake driver) lives in `dsh-invest-provider-binance`; CCXT-backed exchanges in `dsh-invest-provider-ccxt`; Tencent A-shares / indices in `dsh-invest-provider-tencent-finance`. The core is a microkernel: adding a market means registering a data source (or executor / adapter / lake driver) with the registry, not editing the core.
+Binance (spot / futures / executors / exchange adapter / lake driver) lives in `dsh-invest-provider-binance`; CCXT-backed exchanges in `dsh-invest-provider-ccxt`; Tencent A-shares / indices in `dsh-invest-provider-tencent-finance`; Longbridge HK/US quotes, account and trading in `dsh-invest-provider-longbridge`. The core is a microkernel: adding a market means registering a data source (or executor / adapter / lake driver) with the registry, not editing the core.
 </details>
 
 ## 🛠️ Development

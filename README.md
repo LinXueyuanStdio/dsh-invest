@@ -151,6 +151,7 @@ dsh plugin --profile web add /path/to/dsh-invest/packages/dsh-invest
 | [`dsh-invest-provider-binance`](./integrations/dsh-invest-provider-binance) | Binance 行情 / 执行器 / 交易所适配器 / 湖驱动 / 图表 provider | MIT |
 | [`dsh-invest-provider-ccxt`](./integrations/dsh-invest-provider-ccxt) | CCXT 全部交易所(curated 5 + 运行时发现)公开 K 线 | MIT |
 | [`dsh-invest-provider-tencent-finance`](./integrations/dsh-invest-provider-tencent-finance) | 腾讯 A 股 / 指数 K 线 | MIT |
+| [`dsh-invest-provider-longbridge`](./integrations/dsh-invest-provider-longbridge) | 长桥港股 / 美股行情、账户与交易执行器 | MIT |
 
 ## ❓ 常见问题
 
@@ -184,7 +185,7 @@ dsh plugin --profile web add /path/to/dsh-invest/packages/dsh-invest
 
 <details>
 <summary>6. 支持哪些市场？</summary>
-Binance 由 `dsh-invest-provider-binance` 提供（现货 / 永续 / 执行器 / 交易所适配器），CCXT 多交易所由 `dsh-invest-provider-ccxt`，腾讯 A 股 / 指数由 `dsh-invest-provider-tencent-finance`。核心是微内核：再加一个市场，就是往 `investSources` 等注册表注册一个数据源（或执行器 / 适配器 / 湖驱动），不改核心。
+Binance 由 `dsh-invest-provider-binance` 提供（现货 / 永续 / 执行器 / 交易所适配器），CCXT 多交易所由 `dsh-invest-provider-ccxt`，腾讯 A 股 / 指数由 `dsh-invest-provider-tencent-finance`，长桥港股 / 美股行情与交易由 `dsh-invest-provider-longbridge`。核心是微内核：再加一个市场，就是往 `investSources` 等注册表注册一个数据源（或执行器 / 适配器 / 湖驱动），不改核心。
 </details>
 
 ## 🛠️ 开发
