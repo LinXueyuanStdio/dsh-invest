@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createSyncer } from '../../../src/host/lake/sync.ts';
 import { createVenueRegistry } from '../../../src/host/lake/venues/registry.ts';
-import type { BarSource } from '../../../src/host/lake/venues/types.ts';
+import type { BarSource, VenueDriver } from '../../../src/host/lake/venues/types.ts';
 import { DEFAULT_SCOPE } from '../../../src/host/lake/scope.ts';
 import { bar, type LakeCache } from '../../../src/host/lake/types.ts';
 
@@ -19,8 +19,8 @@ function fakeCache(): LakeCache {
   return { seriesState: vi.fn(() => undefined) } as unknown as LakeCache;
 }
 
-function driver(overrides: Partial<BarSource> = {}): BarSource {
-  return {
+function driver(overrides: Partial<BarSource> = {}): VenueDriver {
+  const bars: BarSource = {
     id: 'binance',
     marketTypes: ['usdm'],
     kinds: ['trade'],
@@ -30,6 +30,7 @@ function driver(overrides: Partial<BarSource> = {}): BarSource {
     classifyError: () => ({ kind: 'fatal' }),
     ...overrides,
   };
+  return { id: bars.id, marketTypes: bars.marketTypes, kinds: bars.kinds, bars };
 }
 
 async function setup(scope = DEFAULT_SCOPE): Promise<void> {
@@ -77,6 +78,39 @@ describe('lake sync', () => {
     await syncer.tick();
     expect(record).toHaveBeenCalled();
     expect(syncer.status().state).toBe('live');
+  });
+
+  it('一个驱动服务多类市场时,名录按 marketType 过滤', async () => {
+    await setup({
+      version: 1,
+      revision: 1,
+      subscriptions: [
+        { venue: 'gate', marketType: 'spot', symbols: '*', kinds: ['trade'], tf: ['1h'], since: '-1d' },
+        { venue: 'gate', marketType: 'perp', symbols: '*', kinds: ['trade'], tf: ['1h'], since: '-1d' },
+      ],
+    });
+    const fetchBars = vi.fn(async () => ({ records: [bar(T0, 1, 1, 1, 1)] }));
+    const registry = createVenueRegistry();
+    registry.register(driver({
+      id: 'gate',
+      marketTypes: ['spot', 'perp'],
+      fetchBars,
+      listInstruments: async () => [
+        { schemaVersion: 1, instrumentId: 'gate:spot:BTCUSDT', venue: 'gate', marketType: 'spot', symbol: 'BTCUSDT', status: 'TRADING', listings: [{ validFrom: 1 }] },
+        { schemaVersion: 1, instrumentId: 'gate:perp:ETHUSDT', venue: 'gate', marketType: 'perp', symbol: 'ETHUSDT', status: 'TRADING', listings: [{ validFrom: 1 }] },
+      ],
+    }));
+    const syncer = createSyncer({
+      root, cache: fakeCache(), registry, warn: () => {},
+      now: () => T0 + 3_600_000, record: vi.fn(async () => ({ accepted: 1 })),
+    });
+    await syncer.tick();
+    const calls = (fetchBars.mock.calls as unknown as Array<[ { marketType: string; symbol: string } ]>)
+      .map(([request]) => [request.marketType, request.symbol]);
+    expect(calls).toContainEqual(['spot', 'BTCUSDT']);
+    expect(calls).toContainEqual(['perp', 'ETHUSDT']);
+    expect(calls).not.toContainEqual(['spot', 'ETHUSDT']);
+    expect(calls).not.toContainEqual(['perp', 'BTCUSDT']);
   });
 
   it('回填队列可入队与取消', async () => {

@@ -37,7 +37,7 @@ function deps(): LakeRouteDeps {
   return {
     root: '/lake',
     cache: { dbBytes: () => 10, seriesCount: () => 1 } as never,
-    registry: { list: () => [{ id: 'binance', marketTypes: ['usdm'], kinds: ['trade'], limits: { weightPerMinute: 2400, cost: () => 1 } }] } as never,
+    registry: { list: () => [{ id: 'binance', marketTypes: ['usdm'], kinds: ['trade'], bars: { limits: { weightPerMinute: 2400, cost: () => 1 } } }] } as never,
     syncer: {
       status: () => ({ state: 'idle', readOnly: false, pendingJobs: 0 }),
       pause: vi.fn(), resume: vi.fn(),

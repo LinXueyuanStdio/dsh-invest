@@ -20,9 +20,8 @@ import { createSyncer, type SyncStatus } from './sync.ts';
 import { sweepCompaction } from './sweep.ts';
 import { handleLakeRoute, type LakeRouteDeps } from './routes.ts';
 import type { HttpRequestLike, HttpResponseLike } from './http.ts';
-import { createVenueRegistry } from './venues/registry.ts';
-import { createBinanceUsdmDriver } from './venues/binance-usdm.ts';
-import type { BarSource } from './venues/types.ts';
+import { createVenueRegistry, type VenueRegistry } from './venues/registry.ts';
+import type { VenueDriver } from './venues/types.ts';
 
 const TICK_MS = 60_000;
 const SWEEP_MS = 300_000;
@@ -34,7 +33,12 @@ export interface LakeRuntimeOptions {
   readonly http: FetchJson;
   readonly now?: () => number;
   readonly warn?: (message: string) => void;
-  readonly drivers?: readonly BarSource[];
+  /**
+   * 驱动表。插件注册的驱动写进同一张表,所以湖运行时读得到**晚到**的驱动。
+   * 给了它就不再读 `drivers`。
+   */
+  readonly registry?: VenueRegistry;
+  readonly drivers?: readonly VenueDriver[];
   /** 工作区根（存在 `.dsh/invest/lake` 时优先用它）。 */
   readonly workspace?: () => string | undefined;
 }
@@ -57,8 +61,8 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
   const cachePath = join(root, '_cache', 'lake.sqlite');
 
   let cache: LakeCache | undefined;
-  const registry = createVenueRegistry();
-  for (const driver of options.drivers ?? [createBinanceUsdmDriver(options.http, now)]) registry.register(driver);
+  const registry = options.registry ?? createVenueRegistry();
+  for (const driver of options.drivers ?? []) registry.register(driver);
 
   let lock: WriterLock | undefined;
   let readOnly = false;

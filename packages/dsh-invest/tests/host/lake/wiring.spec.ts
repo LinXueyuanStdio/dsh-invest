@@ -63,7 +63,7 @@ describe('lake runtime rebuild', () => {
       fetchBars: async () => ({ records: [bar(T, 1, 1, 1, 1)] }),
       classifyError: () => ({ kind: 'fatal' as const }),
     };
-    const runtime = createLakeRuntime({ root, http, warn: () => {}, drivers: [driver], now: () => T + 3_600_000 });
+    const runtime = createLakeRuntime({ root, http, warn: () => {}, drivers: [{ id: driver.id, marketTypes: driver.marketTypes, kinds: driver.kinds, bars: driver }], now: () => T + 3_600_000 });
     await runtime.start();
     await runtime.tick();
     const before = runtime.deps();
