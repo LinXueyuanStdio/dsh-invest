@@ -99,7 +99,7 @@ ReplaySession（一个 from/to、一个 timeframe、一个 cursor、一个 now�
 | **PD-06** | **缺数据默认报错**：`dataPolicy` 默认 `require-complete`；`backfill` 是显式选项。 | 用户裁定。 |
 | **PD-07** | **一个 session 一个 state 文件**（含各市场切片），`advance` 原子写。 | 共享时钟的一次推进不能出现“spot 已走、perp 没走”的半帧。 |
 | **PD-08** | **投影是只读视图**：合成账户 + 只读 executor + 投影 Run；`place/cancel` 直接抛 `replay-order-entry`。 | 满足 Run/Portfolio 可见，又不把统一订单入口带回来。 |
-| **PD-09** | **core 加四个接缝**：`investActions`、`investLake`、`investLakeFunding`、`investRunProjection`。 | 动作注册、读湖（bar+funding）、funding 驱动注册、Run/Portfolio 投影。 |
+| **PD-09** | **core 加三个接缝**：`investActions`、`investLake`、`investRunProjection`。`investLake` 同时承担**驱动注册**（bar + funding 的 `VenueDriver`）与**读取**；不再有 `investLakeFunding`。 | 湖只有一个面；funding 是湖的一种 kind，不是第二个服务。 |
 | **PD-10** | **共享的只有纯函数**：`ReplayClock` / `MarketWindow` / `Matching` / `Filters`；账户数学在 `SpotAccount` / `PerpAccount` 两个模块。 | 复用撮合与窗口，不揉账户。 |
 | **PD-11** | **手续费不是共享的**：spot 与 perp 各有自己的 `FeeModel` / `FeeConfig` / `FeeResult`，扣费资产、取整、返佣、最低费都可以不同；共享层不出现 `makerBps/takerBps` 这种“通用手续费”类型。 | 不同品种的手续费算法差别很大；一个共享的 bps 模型会逼着两边互相将就。 |
 | **PD-12** | **perp 交易费固定；资金费从本地 funding 序列读**，按 `eventTime` 结算，进 `funding` 现金流而不是 `fee`。 | Binance 永续交易费是固定档；资金费是时变数据，必须本地化才能回放。 |
@@ -387,7 +387,7 @@ ensureFunding(key: FundingSeriesKey, range: { from: number; to: number }, option
 
 **覆盖判断**：资金费没有“每 tf 一根”的概念；用记录本身的间隔判断。`maxGapMs` 默认取最近记录间隔的 1.5 倍（或 config）；`[from,to]` 内出现大于 `maxGapMs` 的空洞 → `funding-data-incomplete`（默认报错）。`fundingDataPolicy` 与 bar 的 `dataPolicy` 同义：默认 `require-complete`，`backfill` 是显式选项。
 
-**驱动**：湖的 `BarSource` 是 OHLCV 专用的，不能硬塞 funding；新增一个独立的 `FundingSource` 注册面（与 `investLakeVenues` 并列，或把 `VenueDriver` 扩成 `{ bars?: BarSource; funding?: FundingSource }`）。provider 的 `binance-usdm` 驱动同时提供：
+**驱动**：湖的 `BarSource` 是 OHLCV 专用的，不能硬塞 funding；`FundingSource` 是 `VenueDriver` 的 `funding` 字段，通过唯一的 `investLake.registerVenue` 注册，**没有第二个注册表**。provider 的 `binance-usdm` 驱动同时提供：
 
 - bar：现有的 `/fapi/v1/klines`；
 - funding：`/fapi/v1/fundingRate`（`symbol/startTime/endTime/limit`，翻页）；`fundingTime` 映射成 `eventTime`。
@@ -732,7 +732,7 @@ export interface ReplayRunProjection {
 - `run.list`/`portfolio.list` 通过 runtime 在启动时读取；新建的 Run 需要 runtime 的 `recover`/刷新才能出现在列表里 —— `investRunProjection.ensure` 负责把 Run 加进当前 runtime 的内存表（或者写盘后触发一次 `recover`）。这是 P5 的实现细节（Q-16）。
 - 投影 Run 的 `trade.place` 失败是**设计行为**；它把“视图”和“订单入口”分开。
 
-## 8 · core 需要的四个接缝
+## 8 · core 需要的三个接缝
 
 ### 8.1 `investActions`
 
@@ -742,36 +742,55 @@ export interface ReplayRunProjection {
 - `list_actions`/`dispatch` 自然看到；不需要改 broker；
 - 动作 `run` 拿 `context.cwd`（工作区）与 `context.sessionId`。
 
-### 8.2 `investLake`
+### 8.2 `investLake`（唯一的湖服务：注册 + 读取）
+
+**没有 `investLakeVenues` / `investLakeFunding` 两个面**：`investLake` 同时承担驱动注册与读取。它替代现有的 `investLakeVenues` 注册面，并新增 funding 读取。
 
 ```ts
 export interface LakeReader {
   readonly root: string;
   listSeries(query: { venue?: string; symbol?: string }): Promise<readonly SeriesSummary[]>;
   readSeries(key: SeriesKey, range: RangeSpec): Promise<readonly Bar[]>;
+  readFunding(key: FundingSeriesKey, range: { from: number; to: number }): Promise<readonly FundingRecord[]>;
   readInstrument(key: Pick<SeriesKey, 'venue' | 'marketType' | 'symbol'>): Promise<InstrumentFile | undefined>;
   coverage(key: SeriesKey): Promise<SeriesCoverage | undefined>;
+  fundingCoverage(key: FundingSeriesKey): Promise<{ firstTime: number; lastTime: number; records: number } | undefined>;
   ensure(key: SeriesKey, range: { from: number; to: number }, options?: { backfill?: boolean }): Promise<{
     readonly complete: boolean;
     readonly missing: readonly { readonly from: number; readonly to: number }[];
     readonly jobId?: number;
   }>;
-  /** 资金费：独立序列，不是 Bar。 */
-  readFunding(key: FundingSeriesKey, range: { from: number; to: number }): Promise<readonly FundingRecord[]>;
-  fundingCoverage(key: FundingSeriesKey): Promise<{ firstTime: number; lastTime: number; records: number } | undefined>;
   ensureFunding(key: FundingSeriesKey, range: { from: number; to: number }, options?: { backfill?: boolean }): Promise<{
     readonly complete: boolean;
     readonly missing: readonly { readonly from: number; readonly to: number }[];
     readonly jobId?: number;
   }>;
 }
+
+/** 一个交易所的一个 marketType：bar 与 funding 同属一个驱动。 */
+export interface VenueDriver {
+  readonly id: string;              // 'binance'
+  readonly marketTypes: readonly string[]; // ['spot'] / ['usdm']
+  readonly kinds: readonly string[];       // bar kinds
+  readonly bars: BarSource;          // 现有 BarSource
+  readonly funding?: FundingSource;  // 仅 usdm；spot 没有
+}
+
+export interface InvestLake extends LakeReader {
+  registerVenue(factory: (http: FetchJson) => VenueDriver): () => void;
+  listVenues(): readonly VenueDriver[];
+}
 ```
 
-- core 在湖运行时之上 `ctx.provide('investLake', lakeService)`；**开放**给其他插件（用户裁定）；
+- core `ctx.provide('investLake', lakeService)`；**开放**给其他插件（用户裁定）；原来的 `investLakeVenues` 被它取代（provider 的 `lakeDrivers` 注册改成 `lake.registerVenue(() => ({ bars, funding }))`）；
+- `VenueDriver` 的 `bars` 是现有 `BarSource`，`funding` 是 `FundingSource`；湖的 syncer 用 `.bars`，funding 队列用 `.funding`；两者共用同一个 `(venue, marketType)` 键，不再有第二个注册表；
+- provider 的 `binance-usdm` 驱动返回 `{ id:'binance', marketTypes:['usdm'], kinds:['trade'], bars: createBinanceUsdmDriver(http), funding: createBinanceUsdmFunding(http) }`；funding 用 `/fapi/v1/fundingRate`，`fundingTime` 映射成 `eventTime`；
+- funding 写进湖的 fundingRate 序列（`recordFunding` 复用湖的写编排），不是 sidecar JSONL；
 - 晚绑定：湖未就绪时抛 `lake-unavailable`，不返回空数据；
-- `ensure` 用 `coverageOf` + `syncer.enqueue`；`dataPolicy: 'require-complete'`（默认）只检查，`backfill` 才排队；
-- `ensureFunding` 走湖的 **fundingRate 序列**队列（不是 bar 的队列）；它写/读湖的 fundingRate series（parquet/tail/coverage），不改 bar 的 parquet/压实；
+- `ensure`/`ensureFunding` 各自走湖的 bar/funding 队列；`dataPolicy` 默认 `require-complete`，`backfill` 才排队；
 - 湖是机器一份（`~/.dsh/invest/lake`；工作区有 `.dsh/invest/lake` 时优先，[`paths.ts:39-46`](../../../packages/dsh-invest/src/host/lake/paths.ts)）；`LakeReader.root` 让 `state`/`catalog` 显示读的是哪一份。
+- provider 的 `binance-usdm-funding.ts`（或 `binance-usdm.ts` 内导出）实现 `FundingSource`：`id: 'binance'`、`marketTypes: ['usdm']`、`GET /fapi/v1/fundingRate?symbol=&startTime=&endTime=&limit=`，翻页用最后一条 `eventTime + 1`；
+- `FundingRecord` / `FundingSeriesKey` / `FundingSource` / `FundingPage` 要出现在 core 的公开类型面；没有 funding 驱动时，perp 市场报 `funding-data-unavailable`，不回落到固定费率。
 
 ### 8.3 `investRunProjection`
 
@@ -788,32 +807,10 @@ core 提供 `ReplayRunProjection`（见 §7.4）；provider 在 `*.create`/`*.or
 - `/api/v3/klines` + `/api/v3/exchangeInfo`；
 - `instrumentId: 'binance:spot:<symbol>'`；
 - filters：`PRICE_FILTER.tickSize`、`LOT_SIZE.stepSize/minQty`、`NOTIONAL/MIN_NOTIONAL.minNotional`；
-- 注册进 `lakeDrivers`；`binance:spot` 与 `binance:usdm` 不冲突。
+- 注册进 `investLake.registerVenue`；`binance:spot` 与 `binance:usdm` 不冲突。
 
 没有它，`binance-spot-paper.catalog` 为空、`create` 报 `no-series`，不会偷偷出网。
 
-### 8.5 provider 的 P0.6：funding 驱动 + 湖的 fundingRate 序列
-
-湖的 `BarSource` 是 OHLCV 专用的，**不能**把 funding 塞进 `fetchBars`。新增一个与 `investLakeVenues` 并列的注册面：
-
-```ts
-export type FundingDriverFactory = (http: FetchJson) => FundingSource;
-
-export interface InvestLakeFunding {
-  register(factory: FundingDriverFactory): () => void;
-  list(): readonly FundingSource[];
-}
-```
-
-- core `ctx.provide('investLakeFunding', service)`；
-- provider 的 `binance-usdm-funding.ts`（或 `binance-usdm.ts` 中导出）实现 `FundingSource`：
-  - `id: 'binance'`、`marketTypes: ['usdm']`；
-  - `GET /fapi/v1/fundingRate?symbol=&startTime=&endTime=&limit=`；
-  - 翻页用最后一条 `eventTime + 1`；返回 `FundingRecord[]`；
-- 湖的 funding writer 把记录写进 fundingRate 序列（复用湖的 `recordFunding`/写编排），去重 `eventTime`；
-- `ensureFunding` 走独立的 funding 队列；bar 的同步/压实完全不变；
-- `FundingRecord` / `FundingSeriesKey` / `FundingSource` / `FundingPage` 要出现在 core 的公开类型面；
-- 没有 funding 驱动时，perp 市场报 `funding-data-unavailable`，不回落到固定费率。
 
 ## 9 · 日志、自动化与确定性
 
@@ -854,7 +851,7 @@ export interface InvestLakeFunding {
 | 湖没有 spot 序列 | `no-series` | 补 `binance-spot-lake.ts` + 订阅/回填 |
 | 缺段（默认） | `data-incomplete` + `missing` | 放宽窗口，或显式 `dataPolicy: 'backfill'` |
 | perp 本地缺 funding 记录 | `funding-data-incomplete` + `missing` | `fundingDataPolicy: 'backfill'` 或先补 funding |
-| 没有 funding 驱动/序列 | `funding-data-unavailable` | 注册 `investLakeFunding` 并回填 |
+| 没有 funding 驱动/序列 | `funding-data-unavailable` | 把 funding 驱动挂到 `investLake` 的 `VenueDriver.funding` 并回填 |
 | 回填排队/超时 | `backfill-queued` / `backfill-timeout` | 看 `catalog.firstTs/lastTs`，稍后重试 |
 | 缺 `instrument.json` | `instrument-missing` | 触发名录同步 |
 | 窗口超过护栏 | `window-too-large` | 缩小窗口或换更大 `tf` |
@@ -912,9 +909,9 @@ export interface InvestLakeFunding {
 
 | 阶段 | 内容 | 验收 |
 |---|---|---|
-| **P0** | core：`investActions`；`investLake`（开放，含 funding 读取）；`investLakeFunding`；`LakeReader` 类型公开 | 插件动作能注册/派发；`LakeReader`/funding 单测；旧路径不受影响 |
+| **P0** | core：`investActions`；`investLake`（唯一湖服务：`registerVenue` + bar/funding 读取）；`LakeReader` 类型公开 | 插件动作能注册/派发；`LakeReader`/funding 单测；旧路径不受影响 |
 | **P0.5** | provider：`binance-spot-lake.ts` 湖驱动 | fixture 测 spot 解析；`binance-spot-paper.catalog` 可见 |
-| **P0.6** | core + provider：湖 fundingRate 序列存储、`FundingSource` 注册、`binance-usdm` 的 `/fapi/v1/fundingRate` 驱动、`ensureFunding` 队列 | fixture 测 funding 解析/覆盖/回填；bar 路径不变 |
+| **P0.6** | core + provider：湖 fundingRate 序列存储、`VenueDriver.funding`、`binance-usdm` 的 `/fapi/v1/fundingRate` 驱动、`ensureFunding` 队列 | fixture 测 funding 解析/覆盖/回填；bar 路径不变 |
 | **P1** | provider 纯函数：`replay-clock` / `filters` / `matching` / `spot-account` + `spot-fee` / `perp-account` + `perp-fee` + `perp-funding`（两个 fee 模型分开，funding 独立） | 单测覆盖 §11；spot/perp fee 互不 import |
 | **P2** | `ReplaySession` + 两个市场状态机 + `store`（一个 state 文件、原子写、指纹、`ensure`） | 共享时钟/两市场/缺段/回填单测；确定性 |
 | **P3** | 动作注册：`replay.*` + 两个市场的 `create/state/order/cancel/positions` | `list_actions` 16 个；两市场互不影响；spot 拒绝 perp 字段 |
@@ -937,6 +934,7 @@ export interface InvestLakeFunding {
 8. 资金费结算：`markPrice` 优先用记录值，缺失回落帧 mark；按帧撮合前持仓结算，同帧有成交写近似 warning。
 9. perp 固定交易费默认 maker 2 bps / taker 5 bps，强平费可配；不做 tiers。
 10. funding 缺段默认报错；`fundingDataPolicy: 'backfill'` 仅显式。
+11. funding 记录在湖边用 `eventTime`（湖的惯例）；Binance 的 `fundingTime` 映射成 `eventTime`。
 
 ### 我代拍的
 
@@ -952,17 +950,12 @@ export interface InvestLakeFunding {
 | **Q-08** | 市价立即按 mark ± 滑点 | 不改 `RestingOrder` |
 | **Q-09** | 全成/不成 | v1 简化 |
 | **Q-10** | 指标预热只预热 bar | 不写第二份指标 |
-
-### 还需要你确认
-
-| # | 问题 | 我的建议 |
-|---|---|---|
-| **Q-11** | 投影的 Run 用哪个策略？`replay.create` 传 `strategyId`，还是自动建合成策略？ | 传了用传的；没传自动建 `Replay <replayId>`；Run 名用市场 id。 |
-| **Q-12** | 投影 Run 的 `status`：`replay.connect` 后 `running`、`replay.close` 后 `stopped`？ | 是；`pause` 不映射（回放没有 wall-clock pause）。 |
-| **Q-13** | 同一工作区多个 `replayId` 是否允许？ | 允许；每个 session 独立共享时钟；投影 Run 按 replayId 分组。 |
-| **Q-14** | 无 `webServer` 的部署要不要支持？ | v1 假定 Web/Desktop；headless 要先把湖运行时移出 `webServer` 回调。 |
-| **Q-15** | 投影写 Run 的时机：每次 `order`/`advance` 同步写，还是只在 `advance` 批量写？ | 每次状态变化都 `sync`（幂等）；保证 UI 及时。 |
-| **Q-16** | 新建的投影 Run 如何进入当前 runtime 的 `run.list`（runtime 启动时已扫描）？ | `investRunProjection.ensure` 写盘后调用 runtime 的刷新/`recover`；这是 P4 的实现细节。 |
+| **Q-11** | 投影 Run：传了 `strategyId` 就用它；没传自动建 `Replay <replayId>` 合成策略；Run 名用市场 id。 | 视图要能落到 Run 页，但不强制用户先建策略。 |
+| **Q-12** | 投影 Run 状态：`replay.connect` → `running`，`replay.close` → `stopped`；不回放 `pause`。 | 回放没有 wall-clock 暂停。 |
+| **Q-13** | 同一工作区允许多个 `replayId`；每个 session 独立共享时钟；投影 Run 按 replayId 分组。 | 不同复盘/不同配置互不干扰。 |
+| **Q-14** | v1 假定 Web/Desktop（有 `webServer`）；headless 不支持。 | 湖运行时目前建在 `webServer` 回调里；移出去是单独的基础设施改动。 |
+| **Q-15** | 投影在每个状态变化（`*.order` / `replay.advance` / `replay.close`）同步写，`ensure/sync/close` 幂等。 | UI 及时；幂等保证重试安全。 |
+| **Q-16** | 投影用 runtime 的 `createAccount` / `createRun` 进入内存表，不另写文件后等 `recover`。 | 新建 Run 立即出现在 `run.list`。 |
 
 
 ## 14 · 证据索引
