@@ -376,7 +376,8 @@ describe('TradingWorkspacePage + ManualOrderDrawer', () => {
     expect(inBody('[role="dialog"]')).toBeNull();
     // 成功提交后 facts 重新读一次(不是只改界面上的数字):transactions / events / audit 三份。
     expect(client.readRunJournal.mock.calls.length).toBe(before + 3);
-    expect(view.text()).toContain('trading.order.placed');
+    // 成功提示走宿主 Toast(portal 到 body):页面内的 notice 出现/消失会把下面的卡片推上推下。
+    expect(document.body.textContent).toContain('trading.order.placed');
     // feed 顶部多一条「你」的决策,并计入决策数。
     const you = view.query('[data-author="you"]');
     expect(you).not.toBeNull();
