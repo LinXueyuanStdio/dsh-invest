@@ -13,6 +13,7 @@ const vela = vi.hoisted(() => ({
     markets: unknown[];
     guides: Array<{ id: string; type: string; init: Record<string, unknown> }>;
     updated: string[];
+    configs: unknown[];
     preset?: string;
     range: { from: number; to: number };
     ranges: Array<{ from: number; to: number }>;

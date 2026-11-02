@@ -30,7 +30,10 @@ permissions:
 jobs:
   user-stories:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 这里的上限不是「正常要跑多久」，而是「全红时还能不能拿到报告」：故事串行、
+    # CI 带 1 次重试、单条上限 90s。故事一多，全红必然超过 30 分钟 —— 而被超时
+    # 砍掉的运行是 cancelled 且不打印失败详情，现场只剩截图，判读全靠猜。
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
 

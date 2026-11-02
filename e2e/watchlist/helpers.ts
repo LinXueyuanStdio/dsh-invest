@@ -21,44 +21,83 @@ export function surface(page: Page): Locator {
   return page.getByTestId('watchlist-surface').last();
 }
 
+/**
+ * 过首启模态门：登录模态 → API key 引导 → 预览提示。
+ *
+ * 登录模态（`Get started`）是干净 DSH_HOME 的第一屏，也是唯一**不点掉就永远在**的一个：
+ * 它的遮罩会拦下之后每一次点击，Playwright 会一直重试到测试超时（90s），界面上
+ * 什么都断言不到。所以它排在最前面，而且循环到门全关为止。
+ */
+export async function passStartupGates(page: Page): Promise<void> {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const login = page.getByRole('dialog', { name: /Get started|开始使用/ });
+    if (await login.count()) {
+      const close = login.getByRole('button', { name: /^Close$|^关闭$/ }).first();
+      if (await close.count()) await close.click({ timeout: 4_000 }).catch(() => {});
+      else await page.keyboard.press('Escape');
+      // 关闭有动画；遮罩没散尽就点下一处仍是白等。
+      await page.waitForTimeout(600);
+      continue;
+    }
+    // ProviderEditor 的取消按钮；模态有遮罩/动画，文案定位 + force。
+    const configureLater = page.getByText(/^Configure later$|^稍后配置$/).first();
+    if (await configureLater.count()) {
+      await configureLater.click({ force: true, timeout: 4_000 }).catch(() => {});
+      await page.waitForTimeout(900);
+      continue;
+    }
+    const preview = page.getByRole('button', { name: /^Continue$|^继续$/ });
+    if (await preview.count()) {
+      // 预览的 Continue 可能被更后面的模态压住而一直是 disabled，点它会等到超时。
+      if (await preview.first().isEnabled().catch(() => false)) {
+        await preview.first().click({ timeout: 4_000 }).catch(() => {});
+      }
+      await page.waitForTimeout(900);
+      continue;
+    }
+    break;
+  }
+}
+
 /** 先看右栏是否已经开着；没有就点“打开右侧边栏”，再点“自选股”。 */
 export async function openWatchlist(page: Page): Promise<Locator> {
   await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
   // 首屏会先画欢迎页/预览提示；等编辑器出现，避免在 React 挂载前点空。
   await expect(page.locator('body')).toContainText(/探索|DeepSeek|Harness/, { timeout: 20_000 });
-
-  // 干净 profile 的首启弹窗：预览提示 → API key 引导（两步先后出现）。
-  const preview = page.getByRole('button', { name: /^Continue$|^继续$/ });
-  if (await preview.count()) {
-    await preview.first().click();
-    await page.waitForTimeout(1_200);
-  }
-  // ProviderEditor 的取消按钮；模态有遮罩/动画，文案定位 + force。
-  const configureLater = page.getByText(/^Configure later$|^稍后配置$/).first();
-  if (await configureLater.count()) {
-    await configureLater.click({ force: true });
-    await page.waitForTimeout(900);
-  }
-
-  // 预置的临时 workspace 需要一个会话；干净首启会先让用户选工作区。
-  const chooseHint = page.getByText(/Choose a workspace to start|选择一个工作区/);
-  if (await chooseHint.count()) {
-    await page.getByRole('button', { name: /Choose workspace|选择工作区/ }).first().click();
-    await page.waitForTimeout(500);
-    const menuItem = page.getByRole('menuitem', { name: /^e2e$/ }).first();
-    if (await menuItem.count()) {
-      await menuItem.click();
-      await page.waitForTimeout(1_000);
-    }
-  }
-  await page.waitForTimeout(400);
+  // 首启模态在首屏之后才挂上 DOM：等一拍再关门，否则第一次探测必然落空。
+  await page.waitForTimeout(600);
 
   const panel = surface(page);
-  if (await panel.isVisible().catch(() => false)) return panel;
+  /*
+   * 首启模态一个接一个地来（登录 → 预览 → …），而且关掉一个可能又冒下一个。每一轮
+   * 先关门，再选工作区、点右栏；哪一步被遮罩吞掉就再来一轮。不重试就只能等满 90s。
+   */
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await passStartupGates(page);
+    if (await panel.isVisible().catch(() => false)) return panel;
 
-  const openSidebar = page.getByLabel(/打开右侧边栏|Open right sidebar/);
-  if (await openSidebar.count()) await openSidebar.first().click();
-  await page.getByText(/自选股|Watchlist/).first().click();
+    // 预置的临时 workspace 需要一个会话；干净首启会先让用户选工作区。
+    const chooseHint = page.getByText(/Choose a workspace to start|选择一个工作区/);
+    if (await chooseHint.count()) {
+      await page.getByRole('button', { name: /Choose workspace|选择工作区/ }).first()
+        .click({ timeout: 5_000 }).catch(() => {});
+      await page.waitForTimeout(500);
+      const menuItem = page.getByRole('menuitem', { name: /^e2e$/ }).first();
+      if (await menuItem.count()) {
+        await menuItem.click({ timeout: 5_000 }).catch(() => {});
+        await page.waitForTimeout(1_000);
+      }
+    }
+
+    const openSidebar = page.getByLabel(/打开右侧边栏|Open right sidebar/);
+    if (await openSidebar.count()) {
+      await openSidebar.first().click({ timeout: 5_000 }).catch(() => {});
+    }
+    const tab = page.getByText(/自选股|Watchlist/).first();
+    if (await tab.count()) await tab.click({ timeout: 5_000 }).catch(() => {});
+    if (await panel.isVisible().catch(() => false)) return panel;
+    await page.waitForTimeout(400);
+  }
   await expect(panel).toBeVisible({ timeout: 20_000 });
   return panel;
 }
