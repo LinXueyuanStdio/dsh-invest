@@ -35,7 +35,7 @@ export interface LakeRuntimeOptions {
   readonly warn?: (message: string) => void;
   /**
    * 驱动表。插件注册的驱动写进同一张表,所以湖运行时读得到**晚到**的驱动。
-   * 给了它就不再读 `drivers`。
+   * 给了它就把 `drivers` 注册进同一张表;没有 registry 时新建一张。
    */
   readonly registry?: VenueRegistry;
   readonly drivers?: readonly VenueDriver[];

@@ -67,7 +67,9 @@ describe('lake routes', () => {
   it('GET /lake/venues 与 /lake/series', async () => {
     const res = fakeRes();
     await handleLakeRoute(req('GET', '/lake/venues'), res, '/lake/venues', deps());
-    expect(JSON.parse(res.body).drivers[0].id).toBe('binance');
+    const drivers = JSON.parse(res.body).drivers;
+    expect(drivers[0].id).toBe('binance');
+    expect(drivers[0].weightPerMinute).toBe(2400);
     const series = fakeRes();
     await handleLakeRoute(req('GET', '/lake/series?venue=binance'), series, '/lake/series', deps());
     expect(JSON.parse(series.body).series).toHaveLength(1);
