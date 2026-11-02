@@ -1,0 +1,68 @@
+{
+  "name": "dsh-invest-workbench",
+  "description": "DSH 组合包:一次装好投资核心与全部内置数据源(腾讯、东财、上交所、深交所、FMP、Binance、CCXT、长桥) | DSH bundle: the invest core plus every built-in data source in one install.",
+  "version": "0.1.0",
+  "icon": "icon.svg",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    "./locale/*.json": "./locale/*.json",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "files": [
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "author": {
+    "name": "兮尘",
+    "url": "https://github.com/LinXueyuanStdio"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "invest",
+    "bundle",
+    "all-in-one"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/LinXueyuanStdio/dsh-invest.git"
+  },
+  "homepage": "https://github.com/LinXueyuanStdio/dsh-invest#readme",
+  "bugs": {
+    "url": "https://github.com/LinXueyuanStdio/dsh-invest/issues"
+  },
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "verify": "node scripts/verify.mjs",
+    "check:all": "pnpm run verify",
+    "prepublishOnly": "pnpm run check:all"
+  },
+  "dependencies": {
+    "dsh-invest": "workspace:^",
+    "dsh-invest-provider-binance": "workspace:^",
+    "dsh-invest-provider-ccxt": "workspace:^",
+    "dsh-invest-provider-eastmoney": "workspace:^",
+    "dsh-invest-provider-fmp": "workspace:^",
+    "dsh-invest-provider-longbridge": "workspace:^",
+    "dsh-invest-provider-sse": "workspace:^",
+    "dsh-invest-provider-szse": "workspace:^",
+    "dsh-invest-provider-tencent-finance": "workspace:^"
+  }
+}
