@@ -1,0 +1,105 @@
+/**
+ * 读打包好的 tarball,以及伴生的上传顺序文件。
+ *
+ * 发布链的后面每一步都以**目录里那些 tarball**为单位工作,读的是 tarball 自己声明的
+ * 东西,而不是当前 checkout 说了什么 —— 否则"打包之后有人又改了清单"会静默通过。
+ *
+ * 照 references/deepseek-harness 的 `scripts/release/tarball.ts`(该 checkout 的
+ * `@deepseek-ai/dsh-base` = 0.2.1-rc.3)。
+ */
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { capture } from './process.mjs';
+
+/** 记录一次打包里各 tarball 上传次序的文件名。 */
+export const PUBLISH_ORDER_FILE = 'publish-order.txt';
+
+/**
+ * 一个包打出来的 tarball 文件名。
+ * @param member - 成员(取 name 与 version)。
+ * @returns 例如 `dsh-invest-0.1.0.tgz`;带 scope 时 `scope-name-1.0.0.tgz`。
+ */
+export function tarballName(member) {
+  return `${member.name.replace(/^@/u, '').replace(/\//gu, '-')}-${member.version}.tgz`;
+}
+
+/**
+ * 列出 tarball 里的所有路径。
+ * @param tarball - 绝对路径。
+ * @returns 包内路径。
+ */
+export function tarballFiles(tarball) {
+  // tar 会把 Windows 盘符里的冒号当远程主机分隔符,所以切到 tarball 所在目录再跑。
+  return capture('tar', ['-tzf', basename(tarball)], { cwd: dirname(tarball) })
+    .split(/\r?\n/u).filter((line) => line !== '');
+}
+
+/**
+ * 读 tarball 里的清单,不读 checkout。
+ * @param tarball - 绝对路径。
+ * @returns 打包后的 package.json。
+ */
+export function packedManifest(tarball) {
+  const manifest = JSON.parse(capture('tar', ['-xOzf', basename(tarball), 'package/package.json'], { cwd: dirname(tarball) }));
+  if (manifest === null || typeof manifest !== 'object' || Array.isArray(manifest)) {
+    throw new Error(`${tarball} 里没有清单`);
+  }
+  return manifest;
+}
+
+/**
+ * 读 tarball 自称的身份。
+ * @param tarball - 绝对路径。
+ * @returns 名字与版本。
+ */
+export function packedIdentity(tarball) {
+  const { name, version } = packedManifest(tarball);
+  if (typeof name !== 'string' || typeof version !== 'string') throw new Error(`${tarball} 的清单缺 name/version`);
+  return { name, version };
+}
+
+/**
+ * 读一个打包目录的上传次序。
+ * @param directory - 打包输出目录。
+ * @returns tarball 文件名,按上传次序。
+ */
+export function readPublishOrder(directory) {
+  return readFileSync(join(directory, PUBLISH_ORDER_FILE), 'utf8').split('\n').filter((line) => line !== '');
+}
+
+/**
+ * npm 记录在 packument 里的 subresource integrity。
+ * @param tarball - 绝对路径。
+ * @returns `sha512-<base64>`。
+ */
+export function integrityOf(tarball) {
+  return `sha512-${createHash('sha512').update(readFileSync(tarball)).digest('base64')}`;
+}
+
+/** 允许出现在 tarball 里的包内路径形态 —— 别的都是"把源码/测试/脚本发出去"。 */
+const SHIPPABLE = [
+  /^package\//u,
+];
+
+/**
+ * 检查一个 tarball 的内容是不是"可以发出去的东西"。
+ *
+ * 判据照 harness 的 `publication-payload.ts`(它拒收源码与声明映射):
+ * 发出去的东西应该正好是 `files` 选中的那些,源码、测试、构建脚本、sourcemap
+ * 都不该在里面 —— 它们不进判据,就只会变成"发完才发现"。
+ * @param files - tarball 内的路径。
+ * @param name - 包名,用于报错。
+ */
+export function validatePayload(files, name) {
+  if (files.length === 0) throw new Error(`${name} 打出了空 tarball`);
+  if (!files.includes('package/package.json')) throw new Error(`${name} 的 tarball 里没有 package.json`);
+  const leaked = files.filter((one) => {
+    if (!SHIPPABLE.some((pattern) => pattern.test(one))) return true;
+    const inside = one.slice('package/'.length);
+    return /^(?:src|tests|scripts|node_modules)\//u.test(inside) || inside.endsWith('.map');
+  });
+  if (leaked.length > 0) {
+    throw new Error(`${name} 的 tarball 里有不该发出去的东西:\n${leaked.map((one) => `    ${one}`).join('\n')}`);
+  }
+}

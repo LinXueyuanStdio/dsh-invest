@@ -15,6 +15,11 @@ on:
         description: '要发布的 tag（vX.Y.Z）；留空则用当前 ref 名（在 tag 上手动运行时就是那个 tag）'
         required: false
         type: string
+      dry_run:
+        description: '只报告会发什么、不上传（第一次跑或换版本号之后建议先开）'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   # 建 GitHub Release 要写 contents；npm 的 --provenance 要 id-token。
@@ -65,6 +70,8 @@ jobs:
           esac
           want="${tag#v}"
           # 版本号的真源是**核心包**的清单,不是 workspace 根(根是 private,没有版本)。
+          # 其余包(pine / watchlist / 八个 provider / 组合包)各有版本、不参与这个比较;
+          # 它们之间谁先谁后由 `pnpm run release:order` 管,不看 tag。
           pkg="$(node -p "require('./packages/dsh-invest/package.json').version")"
           if [ "$want" != "$pkg" ]; then
             echo "::error::tag v${want} 与 package.json 的 ${pkg} 不一致 —— 先对齐版本号再发布"
@@ -72,27 +79,42 @@ jobs:
           fi
           echo "tag v${want} 与 package.json 一致，继续。"
 
-      # `--provenance` 需要上面的 id-token: write 与**公开**仓库。
-      # 本包没有 scope，`--access public` 在语义上是多余的 —— 但对 pnpm + provenance
-      # 不是：它内部会走 libnpmpublish 的一条检查
-      # （`provenance === true && access !== 'public'` ⇒ 去 registry 查 visibility，
-      # 查不到就抛 "Can't generate provenance for new or private package"）。
-      # 显式写上，就把「这个包在 registry 上恰好已经可见」这个前提去掉了。
+      # 一次发布 = 12 个包(核心 + pine + watchlist + 八个 provider + 开箱装组合包)。
+      # 顺序不是人记的:`pnpm run release:order`(已经跑在 check:all 里)按**安装边**
+      # 做拓扑排序,组合包必然排在它的九个组件之后 —— 反过来发,用户装它时直接失败。
+      - name: 打包(按发布顺序)
+        run: pnpm run release:pack
+
+      # 唯一能证明"用户装得上"的一步:把刚打出来的 tarball 装进一个一次性消费者,
+      # 再验每个包解析得到、每个 workspace 内部依赖也解析得到。
+      # 打包目录自洽、publish 三态都对,都推不出这一条。
+      - name: 装一遍(证明用户装得上)
+        run: pnpm run release:verify-installed
+
+      # 上传只认 `dist/npm/` 里那些字节:pack 之后 checkout 再怎么变都不影响发出去的东西。
       #
-      # ⚠️ 如果 npm 把这次发布转成**暂存发布**（账号侧要求 proof-of-presence 时会发生），
-      # 这一步会成功但版本不会立刻对外可见 —— 需要本机用 npm 12 批准：
-      #     npm stage list dsh-invest
+      # 所以这里刻意**不用** pnpm 的 publish —— 无论 `-C <包目录>` 还是 `--filter`,
+      # 它都会自己再打一次包,于是"发出去的"和"装过一遍的"不是同一份。
+      # (旧版本用 `--filter` 还踩过另一个坑:递归发布把"版本已发过"当无事可做,退出 0
+      #   —— 把版本撞车从一个红灯变成假绿灯。现在撞车由 publish 的三态判定明确失败。)
+      #
+      # `--provenance` 需要上面的 id-token: write 与**公开**仓库。
+      # `publishConfig.access: public` 由 `release:order` 逐个检查(缺了直接失败),
+      # 所以命令行不再传 `--access`。
+      #
+      # ⚠️ 如果 npm 把这次发布转成**暂存发布**(账号侧要求 proof-of-presence 时会发生),
+      # 这一步会成功但版本不会立刻对外可见 —— 需要本机用 npm 12 批准:
+      #     npm stage list <包名>
       #     npm stage approve <stage-id>      # 会提示 2FA
       #
-      # ⚠️ 用 `-C <包目录>` 而**不是** `--filter`：pnpm 的 `--filter` 会走
-      # "递归发布"那条路，它把"这个版本已经发过了"当作**无事可做**（打一行
-      # "There are no new packages that should be published" 然后退出 0）。
-      # 那正好把"版本号撞车"从一个红灯变成一次假绿灯 —— 而撞车是这个 workflow
-      # 最想拦住的事。`-C` 走的是普通 publish 路径，撞车与 npm 一样报错。
-      # `--no-git-checks`：CI 里 checkout 出来的是 detached HEAD 且工作区可能有
-      # 构建产物，pnpm 的洁净度检查在这里没有判别力（`files` 白名单才是）。
+      # ⚠️ 版本已发布但内容不同会**直接失败**,不覆盖 —— 那正是"改了东西没升版本号"的
+      # 报警(见 scripts/release/publish.mjs 顶部的三种状态)。升版本号再来。
       - name: 发布到 npm
-        run: pnpm -C packages/dsh-invest publish --provenance --access public --no-git-checks
+        run: |
+          set -euo pipefail
+          dry=""
+          if [ "${{ inputs.dry_run }}" = "true" ]; then dry="--dry-run"; fi
+          node scripts/release.mjs publish --require-tag v --provenance $dry
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 

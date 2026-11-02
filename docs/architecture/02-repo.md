@@ -147,13 +147,16 @@ packages/
 一致（漏一行 = 装了但没有那个市场，且**不报错**）、发布顺序必须**先组件后组合包**、这里
 **不放任何 provider 实现**（放下就失去"单独装一个源"的能力）。
 
-发布顺序不靠人记：`pnpm run release:order`（`scripts/release-order.mjs`）按**安装时会解析的段**
+发布顺序不靠人记：`pnpm run release:order`（`scripts/release/`）按**安装时会解析的段**
 （`dependencies` / `optionalDependencies`）做拓扑排序，`peerDependencies` 只在不与安装边矛盾时
 参与 —— 判据抄自 `references/deepseek-harness` 的 `scripts/release/families.ts` 的 `publishOrder`
 （`:165`，该 checkout 的 `@deepseek-ai/dsh-base` = 0.2.1-rc.3），它的注释逐字写着 *"npm never
 installs a peer on the package's behalf — an unmet peer is a warning, not a resolution failure"*。
-同一个脚本还守住了 AGENTS.md 那条「包间依赖一律 `workspace:`」：写成普通 semver 会让 pnpm 去
-registry 找已发布的旧版。
+同一层还守住了 AGENTS.md 那条「包间依赖一律 `workspace:`」：写成普通 semver 会让 pnpm 去
+registry 找已发布的旧版。整条链是 `order → pack → verify-installed → publish`
+（`scripts/release.mjs`）：打包产出 `dist/npm/` 与 `publish-order.txt`，上传只认那个目录里的
+字节，对 registry 分「没有就发 / 同 integrity 就跳过 / 不同就失败」三态决定 —— 所以重跑安全，
+而"改了东西没升版本号"是一次红灯。
 
 ### 为什么 `portfolio` 与 `order` 分开
 

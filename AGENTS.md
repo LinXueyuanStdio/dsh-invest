@@ -297,10 +297,14 @@ pnpm run check:all   # pine 构建 → 核心 check:all(含 build/typecheck/veri
 根 `check:all` 是 CI 用的那条链;核心包的 `prepublishOnly` 仍只跑**核心自己**的
 `check:all`("先 pine"只是为了核心的跨包 verify 能看到 pine 产物)。
 
-`check:all` 末尾还有一环 `pnpm run release:order`(`scripts/release-order.mjs`):按
-**npm 安装时会解析的段**算出「谁必须先上 registry」,顺带守住「包间依赖一律 `workspace:`」。
-发版前单独跑它读顺序即可 —— 顺序错了的症状是用户 `pnpm add` **直接失败**,
-而那个错报在 registry 那一侧,和我们自己的代码没有关系。
+`check:all` 末尾还有两环:`pnpm run release:order` 与 `pnpm run release:test`
+(都在 `scripts/release/`)。前者按 **npm 安装时会解析的段**算出「谁必须先上 registry」,
+顺带守住「包间依赖一律 `workspace:`」;后者用 node 自带的 test runner 钉住它的判据。
+
+要真发版时走同一条链的另外三步(`pack` → `verify-installed` → `publish`)。
+四步的分工、各步要什么、凭据放在哪,见 [CONTRIBUTING.md](CONTRIBUTING.md#-发布)。
+顺序错了的症状是用户 `pnpm add` **直接失败**,而那个错报在 registry 那一侧,
+和我们自己的代码没有关系。
 
 单独迭代时:
 

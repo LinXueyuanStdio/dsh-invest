@@ -86,13 +86,31 @@ pnpm --filter dsh-invest exec vitest run -t "服务到达时序"              # 
 
 ## 📦 发布
 
-- **只有核心 `dsh-invest` 发到 npm**，三个子插件随仓库分发。
-- 发版三步：改 `packages/dsh-invest/package.json` 的 `version` → 在 `CHANGELOG.md` 顶部加同一版本的一节 →
-  `pnpm -C packages/dsh-invest publish`（`prepublishOnly` 会自动跑核心的 `check:all`）。
-- 或者打一个与版本一致的 tag 推到远端，再到 Actions 手动跑
-  [`release.yml`](./.github/workflows/release.yml)（它**不监听 tag push**，理由写在该文件头部）。
-- `publishConfig.registry` 已指向 `https://registry.npmjs.org/`，本机 `~/.npmrc` 的镜像源不影响发布；
-  CI 那条路需要仓库里配好 `secrets.NPM_TOKEN`。同一个版本发过就别再发，`pnpm publish` 会撞「版本已存在」。
+发到 npm 的是**十二个包**：核心 `dsh-invest`、引擎 `dsh-invest-pine`、自选
+`dsh-invest-watchlist`、八个 `dsh-invest-provider-*`，以及开箱装组合包
+`dsh-invest-workbench`。**顺序不是人记的,是算出来的。**
+
+一条链四步（`scripts/release.mjs`，判据抄自
+`references/deepseek-harness` 的 `scripts/release/`）：
+
+| 命令 | 做什么 | 要什么 |
+|---|---|---|
+| `pnpm run release:order` | 谁必须先上 registry；清单层面的全部否决项（`workspace:` 协议、`publishConfig.access`、private 包被依赖、安装边成环） | 只读 checkout |
+| `pnpm run release:pack` | 按那个次序打包进 `dist/npm/`，写下 `publish-order.txt` | 已构建的 `lib/` |
+| `pnpm run release:verify-installed` | 把刚打的 tarball 装进一次性消费者，证明用户装得上 | 网络 |
+| `pnpm run release:publish` | 按次序上传；对着 registry 三态决定发还是跳过 | npm 凭据 |
+
+- **顺序为什么是硬的**：`dsh-invest-workbench` 的 `dependencies` 指着九个组件。它先发，
+  用户 `pnpm add` 就会失败 —— 而那个错报在 registry 那一侧，和我们自己的代码无关。
+  拓扑排序让组合包必然排在最后。
+- **重跑是安全的**：registry 上已有这个版本、且 tarball 的 sha512 与 `dist.integrity` 相同就跳过；
+  不同则**失败**——那说明改了东西没升版本号。发到一半断了，重跑会从断点继续。
+- **本机发**：`npm login` 一次（凭据落在 `~/.npmrc`）。`release:publish` 调的是
+  `npm publish <tarball>`，所以 PATH 里要有 npm —— 只有 pnpm 不够（`pnpm publish` 会自己
+  再打一次包，发出去的就不是验过的那份字节）。
+- **CI 发**：Actions 手动跑 [`release.yml`](./.github/workflows/release.yml)。它比本地多三件事：
+  完整 `check:all`、`--require-tag v` 要求 HEAD 正好打在 `v<核心版本>` tag 上、`--provenance`
+  （要 `secrets.NPM_TOKEN` 与公开仓库）。**第一次跑把 `dry_run` 打开**，先看它打算发什么。
 - **profile 里装的插件不会自动更新**：升级要先卸载再装。
 
 ## 🕳️ 会咬人的坑
