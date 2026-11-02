@@ -1,11 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="dsh-invest-workbench">
-  <rect width="128" height="128" rx="26" fill="#0f172a"/>
-  <!-- 三层叠在一起:开箱装装的是一组包,不是一个包。最上面那层实心,是用户最先看见的那个面。 -->
-  <path d="M64 24 104 45 64 66 24 45Z" fill="#4d6bfe"/>
-  <g fill="none" stroke="#4d6bfe" stroke-width="8" stroke-linejoin="round" opacity="0.72">
-    <path d="M24 60 64 81 104 60"/>
-  </g>
-  <g fill="none" stroke="#7dd3a0" stroke-width="8" stroke-linejoin="round">
-    <path d="M24 78 64 99 104 78"/>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" aria-label="dsh-invest-workbench" role="img" viewBox="0 0 128 128"><rect width="128" height="128" fill="#0f172a" rx="26"/><path fill="#4d6bfe" d="M64 24 104 45 64 66 24 45Z"/><g fill="none" stroke="#4d6bfe" stroke-linejoin="round" stroke-width="8" opacity=".72"><path d="M24 60 64 81 104 60"/></g><g fill="none" stroke="#7dd3a0" stroke-linejoin="round" stroke-width="8"><path d="M24 78 64 99 104 78"/></g></svg>
