@@ -15,7 +15,7 @@ import { parseSeriesId, seriesIdOf } from './paths.ts';
 import { TF_MS } from './types.ts';
 import { planBackfill, expandScope, type PlannedSeries, type Universe } from './planner.ts';
 import { readScope, sinceToMs, type ScopeFile } from './scope.ts';
-import { writeIndex, writeInstrument } from './instrument.ts';
+import { readIndex, writeIndex, writeInstrument } from './instrument.ts';
 import { recordBars } from './record.ts';
 import type { Bar, LakeCache, SeriesKey } from './types.ts';
 import type { VenueRegistry } from './venues/registry.ts';
@@ -153,7 +153,12 @@ export function createSyncer(options: SyncerOptions): {
     const files = await driver.bars.listInstruments();
     instruments.set(key, { at, files });
     for (const file of files) await writeInstrument(options.root, file);
-    await writeIndex(options.root, { fetchedAt: at, instruments: files });
+    // 同一 venue 的 spot/usdm 是两个驱动，各自刷新一次；索引必须按 instrumentId 合并，
+    // 否则后刷新的那类市场会把另一类的名录整个覆盖掉。
+    const existing = await readIndex(options.root);
+    const merged = new Map((existing?.instruments ?? []).map((file) => [file.instrumentId, file]));
+    for (const file of files) merged.set(file.instrumentId, file);
+    await writeIndex(options.root, { fetchedAt: at, instruments: [...merged.values()] });
     return files;
   }
 
