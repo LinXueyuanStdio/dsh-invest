@@ -1,0 +1,130 @@
+/**
+ * `investLake` 的读面：把湖运行时的 `LakeRouteDeps` 折成一组读取方法。
+ *
+ * 依赖是**晚绑定**的：`deps()` 在 webServer 注入回调里才有值，插件在 `apply` 时
+ * 拿不到它。所以这里不缓存 deps，每次调用现取；取不到就抛 `lake-unavailable`，
+ * 与「返回空数组」严格区分 —— 空数组是在说「湖里没有数据」，而这时湖根本还没起来。
+ *
+ * `ensureFunding` 要写盘、要碰 registry，只有服务面有那些依赖；读面留一个会抛错的
+ * 占位实现，由 `createLakeService` 覆盖。
+ *
+ * @module dsh-invest/host/lake/venues/reader
+ */
+
+import type { RangeSpec } from '../../../shared/market/series.ts';
+import { coverageOf } from '../coverage.ts';
+import { fundingCoverage, readFunding } from '../funding.ts';
+import { readInstrument } from '../instrument.ts';
+import { seriesIdOf } from '../paths.ts';
+import { readSeries } from '../read.ts';
+import { TF_MS } from '../types.ts';
+import type { LakeRouteDeps } from '../routes.ts';
+import type { LakeReader, LakeReadResult, MissingSegment } from './service.ts';
+
+/** bar 覆盖的容差：允许缺一根（边界对齐/收盘延迟），缺两根才算缺口。 */
+const BAR_GAP_FACTOR = 1.5;
+
+/**
+ * 在 `[range.from, range.to]` 内找覆盖缺口。
+ *
+ * `times` 是已覆盖的记录时刻（bar 传空数组，只看首尾）。容差用于吸收边界抖动：
+ * 恰好缺一根 bar / 资金费间隔略大于上一个间隔都不该被当成「数据不全」。
+ *
+ * @param range - 请求区间（两端闭）。
+ * @param covered - 已有覆盖的首尾；`undefined` 表示完全没有数据。
+ * @param times - 覆盖内的记录时刻，升序。
+ * @param toleranceMs - 允许的最大空洞。
+ * @returns 缺失段；空数组表示完整。
+ */
+export function missingSegments(
+  range: { readonly from: number; readonly to: number },
+  covered: { readonly first: number; readonly last: number } | undefined,
+  times: readonly number[],
+  toleranceMs: number,
+): MissingSegment[] {
+  if (range.to < range.from) return [];
+  if (covered === undefined) return [{ from: range.from, to: range.to }];
+
+  const missing: MissingSegment[] = [];
+  if (range.from < covered.first && covered.first - range.from > toleranceMs) {
+    missing.push({ from: range.from, to: covered.first });
+  }
+
+  const start = Math.max(range.from, covered.first);
+  const end = Math.min(range.to, covered.last);
+  let previous = start;
+  for (const time of times) {
+    if (time < start || time > end) continue;
+    if (time - previous > toleranceMs) missing.push({ from: previous, to: time });
+    if (time > previous) previous = time;
+  }
+
+  if (range.to > covered.last && range.to - covered.last > toleranceMs) {
+    missing.push({ from: covered.last, to: range.to });
+  }
+  return missing;
+}
+
+/**
+ * 造读面。
+ * @param deps - 湖运行时依赖的读取器；运行时起来之前返回 `undefined`。
+ * @returns 读面；任何调用在依赖未就绪时抛 `lake-unavailable`。
+ */
+export function createLakeReader(deps: () => LakeRouteDeps | undefined): LakeReader {
+  const required = (): LakeRouteDeps => {
+    const current = deps();
+    if (current === undefined) throw new Error('lake-unavailable');
+    return current;
+  };
+
+  return {
+    get root(): string {
+      return required().root;
+    },
+
+    async listSeries(query) {
+      return await required().listSeries(query);
+    },
+
+    async readSeries(key, range: RangeSpec) {
+      const current = required();
+      return await readSeries({ root: current.root, cache: current.cache }, key, range);
+    },
+
+    async readFunding(key, range) {
+      return await readFunding({ root: required().root }, key, range);
+    },
+
+    async readInstrument(key) {
+      // instrument.json 的路径只由 venue/marketType/symbol 决定；kind/tf 是 SeriesKey 的结构占位。
+      return await readInstrument(required().root, { ...key, kind: 'trade', tf: '5m' });
+    },
+
+    async coverage(key) {
+      return await coverageOf(required().root, key);
+    },
+
+    async fundingCoverage(key) {
+      return await fundingCoverage(required().root, key);
+    },
+
+    async ensure(key, range, options): Promise<LakeReadResult> {
+      const current = required();
+      const covered = await coverageOf(current.root, key);
+      const missing = missingSegments(
+        range,
+        covered === undefined ? undefined : { first: covered.firstTs, last: covered.lastTs },
+        [],
+        TF_MS[key.tf] * BAR_GAP_FACTOR,
+      );
+      const jobId = options?.backfill === true && missing.length > 0
+        ? current.syncer.enqueue({ seriesIds: [seriesIdOf(key)], from: range.from, to: range.to })
+        : undefined;
+      return { complete: missing.length === 0, missing, ...(jobId === undefined ? {} : { jobId }) };
+    },
+
+    async ensureFunding(): Promise<LakeReadResult> {
+      throw new Error('lake: ensureFunding 由 investLake 服务提供，读面不实现');
+    },
+  };
+}
