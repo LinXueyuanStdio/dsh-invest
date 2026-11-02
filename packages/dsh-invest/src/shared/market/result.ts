@@ -15,7 +15,6 @@
  */
 
 import { asOfKey, type AsOf } from './time.ts';
-import type { ProviderId } from '../ids.ts';
 
 /**
  * 失败的原因分类。
@@ -173,89 +172,4 @@ export function requestKey(parts: RequestKeyParts): string {
     asOfKey(parts.asOf),
     [...parts.fields].sort().join(','),
   ].join('|');
-}
-
-/*
- * ── 插件面的统一失败模型 ──────────────────────────────────────────────
- *
- * `DataError` 是数据面已有的形状（`code` 是封闭的 `DataErrorCode`）。插件契约
- * 需要更宽的失败面：凭据缺失、下单被拒、结果未知、湖驱动坏了。它们共享同一套
- * `Result`，但**分类**必须比数据面多。所以这里加的是 `Failure` / `Result`，
- * 不改既有 `DataError` —— 迁移期两者并存，数据面逐步把 `code` 换成 `kind`。
- */
-
-/** 失败分类。`kind` 决定「要不要重试」，`code` 只是机器码。 */
-export type FailureKind =
-  | 'bad-request'
-  | 'no-provider'
-  | 'not-covered'
-  | 'rate-limited'
-  | 'upstream'
-  | 'malformed'
-  | 'unavailable'
-  | 'not-implemented'
-  | 'rejected'
-  | 'unknown';
-
-/** 一次失败的完整说明。 */
-export interface Failure {
-  readonly kind: FailureKind;
-  /**
-   * 机器码。插件自己的码必须带命名空间（`binance/order-too-small`）；
-   * 核心只按 `kind` 决定重试与文案分组，不解析这个字符串。
-   */
-  readonly code: string;
-  /** 给人看的一句话。界面不解析它。 */
-  readonly message: string;
-  /** 由 {@link retryableOf} 推导，不允许调用方自己填。 */
-  readonly retryable: boolean;
-  readonly providerId?: import('../ids.ts').ProviderId;
-  readonly retryAfterMs?: number;
-  readonly detail?: unknown;
-}
-
-/** 插件面的结果：成功带值，失败带说明。 */
-export type Result<T> =
-  | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly error: Failure };
-
-/**
- * 构造一次失败；`retryable` 从 `kind` 推导。
- * @param kind - 失败分类。
- * @param code - 机器码（插件码必须命名空间化）。
- * @param message - 人读说明。
- * @param detail - 可选的 provider / 重试建议 / 细节。
- * @returns 失败说明。
- */
-export function failure(
-  kind: FailureKind,
-  code: string,
-  message: string,
-  detail: {
-    readonly providerId?: Failure['providerId'];
-    readonly retryAfterMs?: number;
-    readonly detail?: unknown;
-  } = {},
-): Failure {
-  return {
-    kind,
-    code,
-    message,
-    retryable: retryableOf(kind),
-    ...(detail.providerId === undefined ? {} : { providerId: detail.providerId }),
-    ...(detail.retryAfterMs === undefined ? {} : { retryAfterMs: detail.retryAfterMs }),
-    ...(detail.detail === undefined ? {} : { detail: detail.detail }),
-  };
-}
-
-/**
- * 哪些分类值得自动重试。
- *
- * `not-covered` 与 `no-provider` **刻意不在**：重试一万次也还是同一个答案，
- * 只会把真正的故障埋进日志。
- * @param kind - 失败分类。
- * @returns 可重试时为 true。
- */
-export function retryableOf(kind: FailureKind): boolean {
-  return kind === 'rate-limited' || kind === 'upstream' || kind === 'unavailable';
 }

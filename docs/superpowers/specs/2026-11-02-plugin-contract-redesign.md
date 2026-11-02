@@ -5,6 +5,10 @@
 - 关联：[11 层级](../../architecture/11-layering.md)、[17 数据源插件](../../architecture/17-data-source-plugins.md)、[05 数据](../../architecture/05-data.md)、[2026-10-26 行情湖](../specs/2026-10-26-market-data-lake-design.md)
 - 范围：`dsh-invest` 对子插件暴露的**类型契约**。不改宿主 API，不改 npm 包名，不改路由前缀。
 
+> ⚠️ **未采用（2026-11-02 复审）。** 本稿的 `Facet` 泛型、全品牌化、`Result` 全局化
+> 与 `SourceConfig` 判别联合被判定为**过度设计**；P0 与 Facet 两个 commit 已回滚。
+> **现行方案见文末「附录 A：最小方案」**，本文只保留为设计记录，不要按它改代码。
+
 ## 0 · 一句话
 
 现有插件契约不是「一套原子类型 + 组合」，而是**同一概念在四层里各定义一次**：契约层（`shared/market`）、feed 层（`host/feed`）、交易层（`host/trading`）、湖层（`host/lake`），再加上三份插件包内的本地副本。重设计的做法是：
@@ -123,25 +127,15 @@ export function idOf<K extends string>(kind: K, raw: string): Id<K> {
 
 **全品牌化的边界**：插件面与领域契约里**不再出现裸 `string` id**。`TradingAccount.id`、`OrderIntent.runId`、`ApprovalRequest.strategyId` 等全部换成上面的别名；`InstrumentId` / `ListingId` / `EpochMs` 沿用 `shared/market` 已有的品牌。宿主服务的会话 id、路由参数等**宿主侧**标识不强行品牌化，只在进入插件契约的那一层转换。
 
-**id 形状：任意非空字符串。**
+**id 形状**（`define*()` 注册时校验，不合法就抛可读错误）：
 
-`idOf(kind, raw)` 只 trim + 拒绝空串。交易所的 id 可能带冒号（`ccxt:okx:spot`）、
-下划线（`binance_spot_<connection>`）或空格，**把形状写进 id 最后会变成「为了不改
-id 而改核心」**。由此派生三条规则：
-
-| 场景 | 规则 |
-|---|---|
-| 路由 `/data/:venue` | `encodeURIComponent(venue)`；路由参数解码后再 `idOf('venue', ...)` |
-| 文件系统（湖目录、缓存） | `slug(id)`：小写 + 非 `[a-z0-9._-]` 折成 `-`；有损时追加 8 位哈希防碰撞 |
-| Vela provider 段 | `ProviderName` 仍是外部格式，只认 `[A-Za-z0-9_.]`；由插件显式声明，不从 id 推导 |
-
-```ts
-export function idOf<K extends string>(kind: K, raw: string): Id<K>;
-export function slug(raw: string, maxLength?: number): string;
-//   slug('binance')            -> 'binance'
-//   slug('binance:spot:ab12')  -> 'binance-spot-ab12-<hash8>'
-//   slug('a:b') !== slug('a-b')
-```
+| 类型 | 规则 | 例 |
+|---|---|---|
+| `VenueId` | `[a-z0-9][a-z0-9-]{0,47}`（连字符合法） | `binance-futures-usdm-perp` |
+| `ProviderName` | `[A-Za-z0-9_.]{1,32}`（Vela 段，无连字符） | `binancefutures` |
+| `ExchangeId` / `ExecutorId` / `EngineId` / `CapabilityId` | `[a-z][a-z0-9_-]{0,31}` | `binance` / `ccxt-okx-spot` |
+| `AccountId` / `ConnectionId` | `[a-z][a-z0-9-]{1,47}` | `binance-live-a1b2c3d4-spot` |
+| `Ticker` | 非空，由 venue 的 `TickerCodec` 决定 | `BTCUSDT` / `600519` |
 
 ```ts
 // src/shared/plugin/atom.ts —— 组合原语
@@ -393,26 +387,13 @@ export interface DataPorts {
 
 ## 5 · 组合面
 
-六个面全部是**同一个泛型**：
+六个面全部遵循同一个三段式：
 
 ```ts
-interface Facet<D, B> {
-  readonly descriptor: D;   // 纯数据，过 wire
-  readonly behavior: B;     // 函数，只在 host
-}
+interface XDescriptor { /* 纯数据 */ }
+interface XBehavior  { /* 函数 */ }
+interface XContribution { readonly descriptor: XDescriptor; readonly behavior: XBehavior; }
 ```
-
-```ts
-type Source     = Facet<SourceDescriptor, SourceBehavior>;
-type Exchange   = Facet<ExchangeDescriptor, ExchangeBehavior>;
-type Executor   = Facet<ExecutorDescriptor, ExecutorBehavior>;
-type LakeDriver = Facet<LakeDescriptor, LakeBehavior>;
-type Engine     = Facet<EngineDescriptor, EngineBehavior>;
-type Chart      = Facet<ChartDescriptor, ChartBehavior>;
-```
-
-不再有 `*Contribution` / `*Registration` / `*Info`：它们是同一件事的不同阶段，
-各造一个接口只会让“注册一个源”需要同时理解三四个名词。
 
 ### 5.1 Source（`investSources`）
 
@@ -476,55 +457,15 @@ export interface StreamPlane {
   readonly subscribe?: (query: DataQuery) => Result<unknown>;
 }
 
-/** 一条源“能做什么”。 */
-export interface SourceBehavior {
+export interface SourceContribution {
+  readonly descriptor: SourceDescriptor;
   readonly data: SourceDataPlane;
+  /** 标的代码编解码是**行为**，不放进描述符。 */
   readonly ticker?: TickerCodec;
   readonly symbols?: SymbolPlane;
   readonly stream?: StreamPlane;
 }
-
-/** 插件注册的一条静态源。 */
-export type Source = Facet<SourceDescriptor, SourceBehavior>;
-
-/** 用户对静态源的覆盖（设置里只存改过的字段）。 */
-export interface SourceOverride {
-  readonly kind: 'override';
-  readonly id: VenueId;
-  readonly enabled?: boolean;
-  readonly proxy?: ProxyConfig;
-  readonly baseUrl?: string;
-}
-
-/** 一条连接派生源 —— 它是**配置**，不是插件贡献。 */
-export interface SourceBinding {
-  readonly kind: 'binding';
-  readonly id: VenueId;
-  readonly base: VenueId;
-  readonly connectionId: ConnectionId;
-  readonly marketType: MarketType;
-  readonly baseUrl: string;
-  readonly provider: ProviderName;
-  readonly enabled?: boolean;
-  readonly proxy?: ProxyConfig;
-}
-
-/** 设置里的源配置：静态源覆盖，或连接派生源。 */
-export type SourceConfig = SourceOverride | SourceBinding;
 ```
-
-**四个名字，四件事**：
-
-| 名字 | 角色 | 位置 |
-|---|---|---|
-| `SourceDescriptor` | 它是什么 | wire / 目录 |
-| `SourceBehavior` | 它能做什么 | host |
-| `Source` | 注册单位 = `Facet<descriptor, behavior>` | `investSources` |
-| `SourceConfig` | 用户覆盖或连接派生源 | `InvestSettings.sources` |
-
-**派生源不是“源”**：它不需要 plugin descriptor、不进 `investSources`、不参与
-`FacetRegistry`。它只是设置里的一条 `SourceBinding`，用 `base` 指回静态源；
-`venueViews` 在视图层 join，湖/图表/默认标的都从 base 取。
 
 ```ts
 export interface DataQuery {
@@ -547,9 +488,9 @@ export interface BarEvent { readonly bar: Bar; readonly closed: boolean; }
 
 **消灭的东西**：feed 的 `Venue`（全部 14 个字段）、`VenueStream`、`VenueSymbol`、`FeedBar`、`ProviderVenueInfo`、`PluginSourceInfo`。
 
-`coverageOf(source)` 把一条源投影成一格 `CoverageCell`，于是 `planProvider()` / `cellCovers()` 第一次真正接在同一个源目录上（[17 §6 缺口 1](../../architecture/17-data-source-plugins.md)）。不再有 `ProviderDescriptor` 这个“第二个源描述符”。
+`ProviderDescriptor` 现在由 `providerOf()` 派生，于是 `planProvider()` / `cellCovers()` 第一次真正接在同一个源目录上（[17 §6 缺口 1](../../architecture/17-data-source-plugins.md)）。
 
-**一条规则**：**一个 `SourceDescriptor` = 一个端点 = 一格覆盖**。一个插件要覆盖两个市场，就注册两条 source（这正是 Binance 今天的 `binance` / `binance-futures-usdm-perp` / `binance-testnet`，provider 段分别是 `binance` / `binancefutures` / `binance`）；不要在一个描述符里塞多个 `CoverageCell`。这样 `coverageOf()` 是单射，覆盖层与取数层永远对得上。
+**一条规则**：**一个 `SourceDescriptor` = 一个端点 = 一格覆盖**。一个插件要覆盖两个市场，就注册两条 source（这正是 Binance 今天的 `binance` / `binance-futures-usdm-perp` / `binance-testnet`，provider 段分别是 `binance` / `binancefutures` / `binance`）；不要在一个描述符里塞多个 `CoverageCell`。这样 `providerOf()` 是单射，覆盖层与取数层永远对得上。
 
 ### 5.2 Exchange（`investExchanges`）
 
@@ -601,8 +542,6 @@ export interface CardsInput {
 
 export interface SourceInstance {
   readonly id: VenueId;
-  /** 它属于哪个静态源；适配器据此选协议。 */
-  readonly base: VenueId;
   readonly connectionId: ConnectionId;
   readonly marketType: MarketType;
   readonly baseUrl: string;
@@ -611,12 +550,13 @@ export interface SourceInstance {
 export interface ExchangeBehavior {
   readonly probe: (input: ProbeInput) => Promise<Result<ProbeReport>>;
   readonly cards: (input: CardsInput) => Result<{ readonly accounts: readonly AccountCard[]; readonly sources: readonly SourceCard[] }>;
-  /** 只返回**行为**；展示面来自 `base` 指向的静态源与连接名。 */
-  readonly source: (instance: SourceInstance) => Result<SourceBehavior | undefined>;
+  readonly source: (instance: SourceInstance) => Result<SourceContribution | undefined>;
 }
 
-/** 插件注册的一个交易所面。 */
-export type Exchange = Facet<ExchangeDescriptor, ExchangeBehavior>;
+export interface ExchangeContribution {
+  readonly descriptor: ExchangeDescriptor;
+  readonly behavior: ExchangeBehavior;
+}
 ```
 
 `ExchangeDescriptor` 直接就是 `/trading/exchanges` 的 wire 形状。`descriptorOf()` 删除。
@@ -661,8 +601,10 @@ export interface ExecutorBehavior {
   readonly probe?: (account: TradingAccount, credentials?: Credentials) => Promise<Result<ProbeState>>;
 }
 
-/** 插件注册的一个执行器面。 */
-export type Executor = Facet<ExecutorDescriptor, ExecutorBehavior>;
+export interface ExecutorContribution {
+  readonly descriptor: ExecutorDescriptor;
+  readonly behavior: ExecutorBehavior;
+}
 ```
 
 `place()` 不再返回 `unknown`，`openOrders()` 不再返回 `readonly unknown[]`。`status: 'unknown'` 把 11 §2.1 的「结果未知」变成类型里的一支，而不是调用方去猜。
@@ -726,8 +668,10 @@ export interface LakeBehavior {
   readonly fetch: (request: SeriesRequest) => Promise<Result<SeriesPage>>;
 }
 
-/** 插件注册的一个湖驱动面。 */
-export type LakeDriver = Facet<LakeDescriptor, LakeBehavior>;
+export interface LakeContribution {
+  readonly descriptor: LakeDescriptor;
+  readonly behavior: LakeBehavior;
+}
 ```
 
 ```ts
@@ -769,12 +713,10 @@ export interface ChartDescriptor extends Identified<'venue'>, Presentable {
 
 ```ts
 // client/chart/contract.ts（客户端部分，允许 Vela 类型）
-export interface ChartBehavior {
+export interface ChartContribution {
+  readonly descriptor: ChartDescriptor;
   readonly create?: () => DataProvider;
 }
-
-/** 插件注册的一个图表 provider 面。 */
-export type Chart = Facet<ChartDescriptor, ChartBehavior>;
 ```
 
 `ctx.invest.charts.register(contribution)`。核心不再有 `HOST_VENUES` / `hostProviders` 三件套；`.host` 适配器按 `VenueId` 懒建，表从目录来。
@@ -838,8 +780,10 @@ export interface EngineBehavior {
   readonly run: (input: BacktestRequest) => Promise<Result<RunResult>>;
 }
 
-/** 插件注册的一个回测引擎面。 */
-export type Engine = Facet<EngineDescriptor, EngineBehavior>;
+export interface EngineContribution {
+  readonly descriptor: EngineDescriptor;
+  readonly behavior: EngineBehavior;
+}
 
 export function engineCovers(
   engine: EngineDescriptor,
@@ -854,11 +798,11 @@ export function engineCovers(
 ```ts
 // shared/plugin/contribution.ts
 export interface PluginContribution {
-  readonly sources?: readonly Source[];
-  readonly exchanges?: readonly Exchange[];
-  readonly executors?: readonly Executor[];
-  readonly lake?: readonly LakeDriver[];
-  readonly engines?: readonly Engine[];
+  readonly sources?: readonly SourceContribution[];
+  readonly exchanges?: readonly ExchangeContribution[];
+  readonly executors?: readonly ExecutorContribution[];
+  readonly lake?: readonly LakeContribution[];
+  readonly engines?: readonly EngineContribution[];
 }
 ```
 
@@ -888,7 +832,7 @@ export interface CatalogEntry<D extends { readonly id: string }> {
 
 export interface PluginCatalog {
   readonly revision: number;
-  readonly sources: readonly CatalogEntry<SourceDescriptor>[];
+  readonly venues: readonly CatalogEntry<SourceDescriptor>[];
   readonly lake: readonly CatalogEntry<LakeDescriptor>[];
   readonly exchanges: readonly CatalogEntry<ExchangeDescriptor>[];
   readonly executors: readonly CatalogEntry<ExecutorDescriptor>[];
@@ -901,24 +845,22 @@ export interface CatalogSnapshot {
 }
 ```
 
-**静态源的 join key 是 `VenueId`**：行情源、湖驱动、图表 provider 三件事天然落在同一行。**派生源不在目录里**，它在 `InvestSettings.sources` 里用 `base` 指回静态源，视图层 join。
+**join key 就是 `VenueId`**。一个 venue 的行情源、湖驱动、图表 provider 三件事天然落在同一行；交易所派生源用新 `VenueId`，但 `connectionId` 指回连接。
 
 ### 6.2 唯一的客户端视图
 
 ```ts
 export interface VenueView {
-  /** 生效的 id：静态源是 descriptor.id，派生源是 binding.id。 */
   readonly id: VenueId;
   readonly label: string;
   readonly description?: string;
   readonly origin: OriginKind;
   readonly enabled: boolean;
-  /** 静态源；派生源时是它的 base。 */
-  readonly descriptor?: SourceDescriptor;
-  /** 用户的覆盖或连接派生源。 */
-  readonly config?: SourceConfig;
+  readonly endpoint?: SourceEndpoint;
+  readonly source?: SourceDescriptor;
   readonly lake?: LakeDescriptor;
   readonly chart?: ChartDescriptor;
+  readonly binding?: SourceBinding;
 }
 
 export function venueViews(snapshot: CatalogSnapshot, locale: LocaleId): readonly VenueView[];
@@ -939,17 +881,17 @@ GET /dsh-invest/catalog -> { catalog, settings }
 ### 6.4 注册表原语
 
 ```ts
-export interface FacetRegistry<F extends Facet<{ readonly id: string }, unknown>> {
-  register(facet: F): Disposer;
-  get(id: F['descriptor']['id']): F | undefined;
-  list(): readonly F[];
-  descriptors(): readonly F['descriptor'][];
+export interface CatalogRegistry<T extends { readonly descriptor: { readonly id: string } }> {
+  register(entry: T): Disposer;
+  get(id: T['descriptor']['id']): T | undefined;
+  list(): readonly T[];
+  descriptors(): readonly T['descriptor'][];
   subscribe(listener: () => void): Disposer;
   revision(): number;
 }
 ```
 
-实现直接复用 [`shared/registry.ts`](../../../packages/dsh-invest/src/shared/registry.ts) 的三条纪律（同 id 拒绝 / disposer 身份检查 / 通知隔离），加一个 `validate` 与 `revision`。六个面都只是 `FacetRegistry<Source | Exchange | Executor | LakeDriver | Engine>` 的别名。
+实现直接复用 [`shared/registry.ts`](../../../packages/dsh-invest/src/shared/registry.ts) 的三条纪律（同 id 拒绝 / disposer 身份检查 / 通知隔离），加一个 `validate` 与 `revision`。六个面都只是 `CatalogRegistry<XContribution>` 的别名。
 
 ## 7 · 设置：只存引用与用户配置
 
@@ -963,11 +905,16 @@ export interface ConnectionConfig extends Identified<'connection'> {
   readonly proxy: ProxyConfig;
 }
 
+export interface SourceBinding extends Identified<'venue'> {
+  readonly connectionId: ConnectionId;
+  readonly marketType: MarketType;
+  readonly baseUrl: string;
+}
+
 export interface ConnectionState extends Identified<'connection'> {
   readonly probes: readonly CapabilityProbe[];
   readonly accounts: readonly AccountId[];
-  /** 指向 `InvestSettings.sources` 里的连接派生源 id。 */
-  readonly sourceIds: readonly VenueId[];
+  readonly bindings: readonly SourceBinding[];
   readonly credentialHint?: string;
   readonly createdAt: EpochMs;
   readonly updatedAt: EpochMs;
@@ -981,6 +928,12 @@ export type ExchangeConnection = ConnectionConfig & Omit<ConnectionState, 'id'>;
 ### 7.2 源
 
 ```ts
+export interface SourceOverride {
+  readonly enabled?: boolean;
+  readonly proxy?: ProxyConfig;
+  readonly baseUrl?: string;
+}
+
 export interface CustomSourceConfig extends Identified<'venue'> {
   readonly label: string;          // 用户输入，属于用户数据
   readonly urlTemplate: string;
@@ -994,13 +947,12 @@ export interface InvestSettings {
   readonly replay: ReplaySettings;
   readonly proxy: ProxyConfig;
   readonly customSources: readonly CustomSourceConfig[];
-  /** 静态源覆盖 + 连接派生源，按 id 索引。 */
-  readonly sources: Readonly<Record<string, SourceConfig>>;
+  readonly sourceOverrides: Readonly<Partial<Record<VenueId, SourceOverride>>>;
   readonly connections: readonly ExchangeConnection[];
 }
 ```
 
-`builtins` / `custom` / `exchangeSources` 三个数组合并成「目录 + `SourceConfig` + 自定义 URL 源」三件事。静态源清单不再复制进设置文件；用户改过的启用/代理/baseUrl 与连接派生源都落在同一个 `sources` 表里。这是 §2 第 4 条的直接落地。
+`builtins` / `custom` / `exchangeSources` 三个数组合并成「目录 + 覆盖 + 自定义」三件事。内置源清单不再复制进设置文件；用户改过的启用/代理/baseUrl 以覆盖形式存在。这是 §2 第 4 条的直接落地。
 
 ## 8 · 剩余三件横切
 
@@ -1065,35 +1017,35 @@ export { instrumentRecord, listingWindow } from './shared/plugin/lake.ts';
 
 | 现在 | 新 | 处置 |
 |---|---|---|
-| `host/feed/venues.ts#Venue` | `SourceDescriptor` + `SourceBehavior` | 接口删除 |
+| `host/feed/venues.ts#Venue` | `SourceDescriptor` + `SourceDataPlane` | 接口删除 |
 | `PluginSourceInfo` / `ProviderVenueInfo` | `SourceDescriptor` | 合并，wire 直接用描述符 |
-| `SourceRegistration` | `Source = Facet<SourceDescriptor, SourceBehavior>` | 注册单位只剩一个 |
 | `VenueStream` | `StreamPlane` | 改名 + 组合 |
 | `VenueSymbol` | `SymbolInfo` | 改名，字段用 `AssetClass` / `MarketType` |
 | `FeedBar` | `Bar` | 删除 |
 | `FeedQuery` / `VenueQuery` | `DataQuery` | 用 `InstrumentKey` + `Resolution` + `RangeSpec` |
-| `ExchangeAdapter` | `Exchange` | 描述符/行为分离 |
+| `ExchangeAdapter` | `ExchangeContribution` | 描述符/行为分离 |
 | `ExchangeDescriptor` | 同名 | 纯数据，无函数 |
 | `ExchangeCapabilityDescriptor` + `ExchangeCapabilitySettings` | `CapabilityRef` + `CapabilityProbe` | 静态/动态分离 |
 | `ExchangeCredentialField` + `CredentialField` | `CredentialField` | 合并 |
-| `TradingExecutor` | `Executor` | 描述符/行为分离 |
+| `TradingExecutor` | `ExecutorContribution` | 描述符/行为分离 |
 | `ExecutorInfo` | `ExecutorDescriptor` | 投影删除 |
 | `FeedError` / `VenueErrorKind` / `ExchangeError` / 执行器字符串码 | `Failure` / `Result` | 统一 |
 | `DataError` | `Failure`（别名保留一版） | `kind` 替代 `code`，`retryable` 由 kind 推导 |
 | `OrderIntent.instrumentId` / 自选 `instrumentId` / `Strategy.sourceIds` | `InstrumentKey` / `venue: VenueId` | 删掉无 venue 的 `BTC/USDT` 比较 |
 | `TradingAccount.id/executorId/connectionId` | `AccountId` / `ExecutorId` / `ConnectionId` | 品牌化 + `extensions` |
-| `host/lake/venues/types.ts#BarSource` | `LakeDriver` | 描述符/行为分离 |
+| `host/lake/venues/types.ts#BarSource` | `LakeContribution` | 描述符/行为分离 |
 | lake `BarRequest` / `BarPage` | `SeriesRequest` / `SeriesPage` | 用统一原子 |
 | lake `Timeframe` / `TF_MS` | `Resolution` / `resolutionMs` | 删除第三套编码 |
 | `InstrumentFile` | `InstrumentRecord` | 身份只留 `InstrumentKey` |
 | `BacktestEngineInfo` | `EngineDescriptor` | `sources` → 市场分类 |
-| `ClientChartProvider` | `Chart` | 描述符 + 行为 |
-| `InvestSettings.builtins/custom/exchangeSources` | `sources: SourceConfig` + `customSources` | schemaVersion 2 迁移 |
+| `ClientChartProvider` | `ChartContribution` | 描述符 + 工厂 |
+| `InvestSettings.builtins/custom/exchangeSources` | `sourceOverrides` + `customSources` | schemaVersion 2 迁移 |
 | `ExchangeConnectionSettings` | `ConnectionConfig & ConnectionState` | 拆分 |
 | `shared/sources.ts` 内联 `assetClass` 联合 | `AssetClass` | 复用契约层 |
-| `BUILTIN_SOURCES` / `BUILTIN_PROVIDERS` / `VENUE_STREAMS` | `BUILTIN_FACETS` | 一张空表 |
+| `BUILTIN_SOURCES` / `BUILTIN_PROVIDERS` / `VENUE_STREAMS` | `BUILTIN_CONTRIBUTIONS` | 一张空表 |
 | venue `binancefutures` / 湖 `binance:usdm` | `binance-futures-usdm-perp` + provider `binancefutures` | 目录 alias + 湖目录重命名 |
 | 图表文档 `timeframe: '60'` / `'240'` / `'D'` | `'1h'` / `'4h'` / `'1d'` | `normalizeResolution` 读时迁移 |
+| ccxt executor id `ccxt:okx:spot` | `ccxt-okx-spot` | 冒号不在 id 形状内；账本里的 `executorId` 做一次映射 |
 
 **Binance 永续的最终形状**（裁定 3）：
 
@@ -1148,8 +1100,6 @@ export { instrumentRecord, listingWindow } from './shared/plugin/lake.ts';
 | 3 | **湖 venue 重命名为 `binance-futures-usdm-perp`** | §4.1 / §5.1 / §10：`VenueId` 与 `ProviderName` 拆开；provider 段仍是 `binancefutures`，图表写法不变；旧 id 走 alias |
 | 4 | **全部改成 `Result`** | §4.4：所有插件面操作返回 `Result`；纯投影豁免，异常只表示 bug |
 | 5 | **图标以自带为基础，允许 SVG** | §3：`BuiltinIconId` 闭集 + `SvgIcon`（几何子集 + sanitizer） |
-| 6 | **id 允许任意非空字符串** | §3：`idOf` 只 trim + 非空；文件系统用 `slug()`；只有 Vela provider 段单独校验 |
-| 7 | **源抽象收敛为 `Facet` + `SourceConfig`** | §5：`SourceDescriptor` / `SourceBehavior` / `Source` / `SourceConfig` 四个名字；删除 `SourceContribution`、`SourceRegistration`、`PluginSourceInfo`、`SourceRuntime` |
 
 ### 剩余待裁
 
@@ -1160,4 +1110,4 @@ export { instrumentRecord, listingWindow } from './shared/plugin/lake.ts';
 5. **`ProviderName` 冲突策略。** 两个插件声明同一个 Vela provider 段时，建议后到者拒绝注册（与 venue id 同一条纪律），而不是静默覆盖。
 6. **图表文档在目录到达前的解析。** `parseInstrument('BINANCEFUTURES.HOST:BTCUSDT')` 需要目录把 provider 段映射回 `VenueId`。目录未到时建议**保留原始字符串并显示只读/加载态**，不要猜一个 venue；目录到达后再解析。这与「永远不落进永恒转圈」的数据态约定需要一起验收。
 7. **品牌化的迁移成本。** `RunId` / `StrategyId` / `OrderId` 品牌化会改 `shared/trading/**`、`host/trading/**`、`client/trading-api.ts` 与大量测试夹具；建议单独一个 commit，不与 facet 迁移混在一起，便于回滚。
-8. **`SourceConfig` 的迁移。** 设置 schemaVersion 2 要把 `builtins/custom/exchangeSources` 折成 `sources: Record<VenueId, SourceConfig>`；连接派生源从 `connections[].bindings` 移到同一张表。需要一次读写迁移。
+8. **ccxt 的 executor id。** 全品牌化的 id 形状不允许 `:`，所以 `ccxt:okx:spot` 要改成 `ccxt-okx-spot`。账本里已存的 `executorId` 需要一次映射；ccxt 包也要同步改 `executorIdFor()`。确认后我把它列进 P2 的迁移清单。

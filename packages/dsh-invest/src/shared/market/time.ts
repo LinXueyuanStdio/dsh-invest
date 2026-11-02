@@ -52,12 +52,7 @@ export const RESOLUTIONS = [
   '5m',
   '15m',
   '30m',
-  '1h',
-  '2h',
-  '4h',
-  '6h',
-  '8h',
-  '12h',
+  '60m',
   '1d',
   '1w',
   '1M',
@@ -67,59 +62,6 @@ export const RESOLUTIONS = [
 
 /** 频率。 */
 export type Resolution = (typeof RESOLUTIONS)[number];
-
-/**
- * 旧写法 / Vela 写法 → 规范 `Resolution`。
- *
- * `60m` 与 `1h` 是**同一个频率**的两种写法:保留两套的唯一后果是某处忘记转换,
- * 于是界面上有档位、点了报错。所以只允许规范值进入类型,读旧值时在这里折一次。
- * `1m` / `1M` 的大小写敏感是刻意的 —— 一分钟与一个月不能互相归一化。
- * @param input - 旧文档、路由参数或 Vela 周期。
- * @returns 规范频率;不认识时 undefined。
- */
-export function normalizeResolution(input: string): Resolution | undefined {
-  const text = input.trim();
-  if (text === '') return undefined;
-  const direct = RESOLUTION_ALIASES[text];
-  if (direct !== undefined) return direct;
-  // Vela 的日/周/月是大写单字母;其它大小写不做归一化。
-  const upper = text.toUpperCase();
-  return upper === 'D' || upper === 'W' || upper === 'M' ? RESOLUTION_ALIASES[upper] : undefined;
-}
-
-/** 旧写法与 Vela 写法的别名表;键区分大小写。 */
-const RESOLUTION_ALIASES: Readonly<Record<string, Resolution>> = {
-  tick: 'tick',
-  '1': '1m',
-  '1m': '1m',
-  '5': '5m',
-  '5m': '5m',
-  '15': '15m',
-  '15m': '15m',
-  '30': '30m',
-  '30m': '30m',
-  '60': '1h',
-  '60m': '1h',
-  '1h': '1h',
-  '120': '2h',
-  '2h': '2h',
-  '240': '4h',
-  '4h': '4h',
-  '360': '6h',
-  '6h': '6h',
-  '480': '8h',
-  '8h': '8h',
-  '720': '12h',
-  '12h': '12h',
-  D: '1d',
-  '1d': '1d',
-  W: '1w',
-  '1w': '1w',
-  M: '1M',
-  '1M': '1M',
-  '1q': '1q',
-  '1y': '1y',
-};
 
 /**
  * 判断一个值是不是已知频率。
@@ -142,12 +84,7 @@ const FIXED_RESOLUTION_MS: Partial<Record<Resolution, number>> = {
   '5m': 300_000,
   '15m': 900_000,
   '30m': 1_800_000,
-  '1h': 3_600_000,
-  '2h': 7_200_000,
-  '4h': 14_400_000,
-  '6h': 21_600_000,
-  '8h': 28_800_000,
-  '12h': 43_200_000,
+  '60m': 3_600_000,
   '1d': 86_400_000,
   '1w': 604_800_000,
 };
