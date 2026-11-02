@@ -8,8 +8,10 @@
  *
  * ## 作用域由**服务端**解析
  *
- * 客户端只发 `x-dsh-invest-session`(或 `?scope=global`),从不发路径。路径一旦由
- * 客户端决定,任何页面都能读写任意工作区的自选 —— 而本机路由没有更强的授权面。
+ * 客户端只发 `x-dsh-invest-session` / `x-dsh-invest-workspace`(或 `?scope=global`),
+ * 从不发路径。路径一旦由客户端决定,任何页面都能读写任意工作区的自选 —— 而本机
+ * 路由没有更强的授权面。工作区头只是**提示**:解析顺序仍是会话 cwd → 工作区头 →
+ * 环境变量 → `process.cwd()`(见 `host/workspace.ts`)。
  *
  * ## 为什么写操作是 `{ ops }` 而不是「把整份 items PUT 回来」
  *
@@ -21,7 +23,7 @@
  * @module dsh-invest/host/watchlist/routes
  */
 
-import { SESSION_HEADER } from '../../shared/session.ts';
+import { SESSION_HEADER, WORKSPACE_HEADER } from '../../shared/session.ts';
 import type {
   WatchlistDocument,
   WatchlistHostService,
@@ -51,6 +53,8 @@ export interface WatchlistResponseLike {
 export interface WatchlistScopeHints {
   /** 请求头声明的会话 id(空串按缺席处理)。 */
   readonly sessionId?: string;
+  /** 请求头声明的工作区绝对路径(会话服务给不出 cwd 时用)。 */
+  readonly workspace?: string;
   /** 客户端显式要全局自选。 */
   readonly wantsGlobal: boolean;
 }
@@ -91,8 +95,13 @@ function firstHeader(value: string | string[] | undefined): string | undefined {
 function hintsOf(req: WatchlistRequestLike, url: URL): WatchlistScopeHints {
   const raw = firstHeader(req.headers?.[SESSION_HEADER]);
   const sessionId = typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : undefined;
+  const rawWorkspace = firstHeader(req.headers?.[WORKSPACE_HEADER]);
+  const workspace = typeof rawWorkspace === 'string' && rawWorkspace.trim() !== ''
+    ? rawWorkspace.trim()
+    : undefined;
   return {
     ...(sessionId === undefined ? {} : { sessionId }),
+    ...(workspace === undefined ? {} : { workspace }),
     wantsGlobal: url.searchParams.get('scope') === 'global',
   };
 }

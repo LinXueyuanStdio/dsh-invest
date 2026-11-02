@@ -150,10 +150,17 @@ export interface NotificationsLike {
   notify(input: { title: string; body?: string; level?: 'info' | 'success' | 'warning' | 'error' }): unknown;
 }
 
+/** 会话列表快照(宿主 0.2 的真实形状;工作区只在这里)。 */
+export interface SessionsSnapshotLike {
+  readonly byId?: Record<string, { readonly cwd?: unknown } | undefined>;
+}
+
 /** 会话 prop(`sidebar.right.pane.tab` 的标准面)。 */
 export interface TabSessionProps {
   readonly sessionId?: unknown;
   readonly useSession?: (selector: (snapshot: { sessionId?: unknown; session?: { header?: { cwd?: unknown } } }) => unknown) => unknown;
+  /** 会话列表选择器;工作区 cwd 的唯一真源(useSession 的 snapshot 没有 header)。 */
+  readonly useSessions?: (selector: (snapshot: SessionsSnapshotLike) => unknown) => unknown;
 }
 
 /** 浏览器插件 context 的最小切面。 */

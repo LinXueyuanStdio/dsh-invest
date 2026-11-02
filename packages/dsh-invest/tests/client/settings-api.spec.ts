@@ -42,10 +42,10 @@ function fail(status: number, body: unknown): FetchResponseLike {
 
 describe('read', () => {
   it('GET /dsh-invest/settings,带会话头与时限,返回规整后的设置', async () => {
-    const { fetch, calls } = fakeFetch(ok({ settings: { activeProvider: 'COINBASE' } }));
+    const { fetch, calls } = fakeFetch(ok({ settings: { ...DEFAULT_SETTINGS, proxy: { enabled: true, url: 'http://127.0.0.1:7890' } } }));
     const api = createSettingsApi({ fetchImpl: fetch });
     const settings = await api.read();
-    expect(settings.activeProvider).toBe('coinbase');
+    expect(settings.proxy.enabled).toBe(true);
     expect(calls[0]?.url).toBe('/dsh-invest/settings');
     expect(calls[0]?.init?.method).toBe('GET');
     expect(calls[0]?.init?.signal).toBeInstanceOf(AbortSignal);
@@ -90,13 +90,14 @@ describe('read', () => {
 
 describe('write', () => {
   it('PUT 整份设置,返回宿主规整后的那份', async () => {
-    const { fetch, calls } = fakeFetch(ok({ settings: { ...DEFAULT_SETTINGS, activeProvider: 'coinbase' } }));
+    const { fetch, calls } = fakeFetch(ok({ settings: { ...DEFAULT_SETTINGS, proxy: { enabled: true, url: 'http://127.0.0.1:7890' } } }));
     const api = createSettingsApi({ fetchImpl: fetch });
-    const saved = await api.write(normalizeSettings({ activeProvider: 'nope' }));
-    expect(saved.activeProvider).toBe('coinbase');
+    const sent = normalizeSettings({ proxy: { enabled: false, url: '' } });
+    const saved = await api.write(sent);
+    expect(saved.proxy.enabled).toBe(true);
     expect(calls[0]?.init?.method).toBe('PUT');
     expect(calls[0]?.init?.headers?.['content-type']).toBe('application/json');
-    expect(JSON.parse(String(calls[0]?.init?.body))).toEqual(DEFAULT_SETTINGS);
+    expect(JSON.parse(String(calls[0]?.init?.body))).toEqual(sent);
   });
 
   it('保存失败 → 一句可读的 Error', async () => {
@@ -182,18 +183,18 @@ describe('listSources', () => {
   it('GET /dsh-invest/sources,过滤坏条目', async () => {
     const { fetch, calls } = fakeFetch(ok({
       sources: [
-        { id: 'plugin-x', label: 'Plugin X', description: '插件行情' },
-        { id: 'binance', label: 'Binance', builtin: true, dynamicScreen: true, assetClass: 'crypto', marketType: 'spot', order: 0 },
-        { id: '', label: 'bad' },
+        { id: 'plugin-x', label: { zh: 'Plugin X', en: 'Plugin X' }, description: { zh: '插件行情', en: 'Plugin quote' } },
+        { id: 'binance', label: { zh: 'Binance', en: 'Binance' }, builtin: true, dynamicScreen: true, assetClass: 'crypto', marketType: 'spot', order: 0 },
+        { id: '', label: { zh: 'bad', en: 'bad' } },
         { id: 123, label: null },
         null,
       ],
     }));
     const api = createSettingsApi({ fetchImpl: fetch });
     await expect(api.listSources()).resolves.toEqual([
-      { id: 'plugin-x', label: 'Plugin X', description: '插件行情' },
+      { id: 'plugin-x', label: { zh: 'Plugin X', en: 'Plugin X' }, description: { zh: '插件行情', en: 'Plugin quote' } },
       {
-        id: 'binance', label: 'Binance', builtin: true, dynamicScreen: true,
+        id: 'binance', label: { zh: 'Binance', en: 'Binance' }, builtin: true, dynamicScreen: true,
         assetClass: 'crypto', marketType: 'spot', order: 0,
       },
     ]);

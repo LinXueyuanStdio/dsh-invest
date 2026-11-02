@@ -36,7 +36,7 @@ export const DICT_EN = {
   'surface.groups': 'Groups',
   'surface.close': 'Close',
   'surface.selected': 'Selected {name}',
-  'surface.addHint': 'Bare symbols use the active data source; quotes come from the host provider.',
+  'surface.addHint': 'Symbols are venue:code (e.g. binance:BTCUSDT); quotes come from the host provider.',
 
   'group.new': 'New group',
   'group.namePlaceholder': 'Group name',

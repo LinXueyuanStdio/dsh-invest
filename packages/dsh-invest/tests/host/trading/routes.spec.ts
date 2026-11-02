@@ -402,6 +402,18 @@ describe('trading routes', () => {
     expect(equity.body.points.length).toBeGreaterThanOrEqual(1);
     expect(equity.body.points.at(-1)).toMatchObject({ equity: 1000, cash: 400, positionsValue: 600 });
     await expect(call(`/trading/runs/${runId}/equity?sample=0`)).resolves.toMatchObject({ status: 200 });
+    /*
+     * 缺 `before` 必须是「最新页」,不能因为 `Number(null) === 0` 被当成回填游标;
+     * 分页参数才走历史页。这是长 Run 回填的入口判据。
+     */
+    const latestPage = await call(`/trading/runs/${runId}/equity?sample=0&limit=1`);
+    expect(latestPage.status).toBe(200);
+    expect(latestPage.body.points).toHaveLength(1);
+    expect(latestPage.body.hasMore).toBe(false);
+    // 显式 before=0 才是「比 0 更早」:一条都不该有(缺参数不等于 0)。
+    const beforeZero = await call(`/trading/runs/${runId}/equity?sample=0&before=0`);
+    expect(beforeZero.status).toBe(200);
+    expect(beforeZero.body.points).toHaveLength(0);
     await expect(call(`/trading/runs/${runId}/equity`, { method: 'POST' })).resolves.toMatchObject({ status: 405 });
     const positions = await call('/trading/accounts/a1/positions');
     expect(positions).toMatchObject({ status: 200, body: { positions: [{ instrumentId: 'BTC/USDT', qty: 0.01 }] } });

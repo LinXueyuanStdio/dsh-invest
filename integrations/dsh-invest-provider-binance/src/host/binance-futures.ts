@@ -20,8 +20,15 @@
  * @module dsh-invest/host/trading/binance-futures
  */
 
-import { orderPrice } from '../../shared/trading/index.ts';
-import type { FundingView, OrderIntent, OrderStatusView, HoldingView, RestingOrder, TradingAccount } from '../../shared/trading/index.ts';
+import type {
+  FundingView,
+  HoldingView,
+  OrderIntent,
+  OrderStatusView,
+  RestingOrder,
+  TradingAccount,
+  TradingExecutor,
+} from 'dsh-invest';
 import {
   binanceSymbol,
   createBinanceRest,
@@ -32,7 +39,10 @@ import {
   type BinanceFetch,
   type CredentialPrefixDefaults,
 } from './binance-rest.ts';
-import type { TradingExecutor } from './executors.ts';
+
+/** 订单的参考价(与核心 `shared/trading` 的同类函数同义)。 */
+const orderPrice = (intent: OrderIntent): number =>
+  intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
 
 /** 构造参数。 */
 export interface BinanceFuturesExecutorOptions {
@@ -236,9 +246,21 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
         ...(positionSide === undefined ? {} : { positionSide }),
         ...(intent.reduceOnly === true && positionSide === undefined ? { reduceOnly: 'true' } : {}),
       };
+      /*
+       * 带 `stopPrice` 的限价单发成币安的 `STOP`（止损限价）：价格穿过 stopPrice
+       * 之后，这张限价单才进撮合。**它仍然是限价单**，所以 D-25（live 禁市价）
+       * 依然成立 —— 区别只在「谁来盯着触发价」：宿主侧保护单需要 agent 的进程与
+       * 网络活着，交易所侧 STOP 单托管在币安，与 agent 无关。
+       */
+      const stopPrice = intent.type === 'limit' && Number.isFinite(intent.stopPrice) && (intent.stopPrice ?? 0) > 0
+        ? formatStep(intent.stopPrice!, filters.tickSize)
+        : undefined;
       const body = await rest.request(account, 'POST', '/fapi/v1/order', intent.type === 'market'
         ? { ...common, type: 'MARKET' }
-        : { ...common, type: 'LIMIT', timeInForce: 'GTC', price }, credentials);
+        : stopPrice === undefined
+          ? { ...common, type: 'LIMIT', timeInForce: 'GTC', price }
+          : { ...common, type: 'STOP', timeInForce: 'GTC', price, stopPrice, workingType: 'MARK_PRICE' },
+        credentials);
       const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
       const qty = rest.numberField(record, 'executedQty') ?? 0;
       const averagePrice = rest.numberField(record, 'avgPrice');

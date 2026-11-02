@@ -574,9 +574,19 @@ export function createChannel(options: ChannelOptions = {}): Channel {
     notifyDisplay(sessionId, action) {
       const key = sessionKey(sessionId);
       const frame: HostFrame = { ch: 'evt', topic: 'display', action };
-      for (const entry of entries.values()) {
-        if (sessionKey(entry.sessionId) === key) send(entry, frame);
-      }
+      /*
+       * 用 `candidateEntries` 而不是严格的 key 相等：**还没自报 ready 的连接也要算**。
+       *
+       * 这是 2026-11-01 实测出来的：agent 已经 `run.start` 成功，页面却是旧状态，
+       * 只有手动刷新才变。原因就是那条连接 `connected: true` 但 `paths: []` ——
+       * 页面开着、ready 还没到，`entry.sessionId` 仍是 undefined，严格相等直接把它
+       * 跳过，通知打在空处。而同一个函数族的 `navigate` 早就用了宽松匹配，两者的
+       * 「能到哪」不该不一样。
+       *
+       * 失败开放是对的：多发给一个还没自报的连接，代价是它按自己的绑定过滤、也许
+       * 白读一次；少发则用户盯着一个说谎的界面。
+       */
+      for (const entry of candidateEntries(key)) send(entry, frame);
     },
 
     clients() {

@@ -238,6 +238,7 @@ import {
   toVela,
 } from '../../../src/client/chart/vela-controller.ts';
 import { isActionErrorCode } from '../../../src/shared/actions.ts';
+import { registerClientChartProvider } from '../../../src/client/chart/provider-registry.ts';
 import type { Drawing } from '../../../src/shared/document.ts';
 import type { IndicatorBar, IndicatorOutput, IndicatorEngine } from '../../../src/shared/indicator/engine.ts';
 import type { SerializedDrawing } from '@luxalgo/vela';
@@ -589,16 +590,28 @@ describe('外观配置持久化', () => {
 });
 
 describe('providers', () => {
-  it('六个键:三个内置 + 三个宿主适配器', () => {
+  it('核心只自带宿主适配器;直连 provider 全部由插件注册', () => {
     const providers = createVelaProviders();
     expect(Object.keys(providers).sort()).toEqual([
-      'binance',
       'binance.host',
-      'coinbase',
       'coinbase.host',
-      'hyperliquid',
       'hyperliquid.host',
     ]);
+  });
+
+  it('插件注册的直连 provider 进表;注销后消失', () => {
+    const off = registerClientChartProvider({
+      id: 'binance',
+      create: () => ({ kind: 'fake' }),
+      timeframes: ['60'],
+    });
+    try {
+      const providers = createVelaProviders();
+      expect(providers['binance']?.()).toEqual({ kind: 'fake' });
+    } finally {
+      off();
+    }
+    expect(createVelaProviders()['binance']).toBeUndefined();
   });
 
   it('宿主适配器是**同一个实例**(否则 lastAsOf 永远读到 undefined)', () => {
@@ -624,19 +637,21 @@ describe('providers', () => {
     controller.destroy();
   });
 
-  it('内置 provider 每次造新的(它们各自持有交易所缓存)', () => {
-    const providers = createVelaProviders();
-    expect(providers['binance']?.()).not.toBe(providers['binance']?.());
+  it('插件注册的直连 provider 每次造新的(它们各自持有交易所缓存)', () => {
+    const off = registerClientChartProvider({ id: 'coinbase', create: () => ({}) });
+    try {
+      const providers = createVelaProviders();
+      expect(providers['coinbase']?.()).not.toBe(providers['coinbase']?.());
+    } finally {
+      off();
+    }
   });
 
   it('自定义 provider id 进表:注册名是 `<id>.host`,实例唯一', () => {
     const providers = createVelaProviders(['myapi', 'BINANCE']);
     expect(Object.keys(providers).sort()).toEqual([
-      'binance',
       'binance.host',
-      'coinbase',
       'coinbase.host',
-      'hyperliquid',
       'hyperliquid.host',
       'myapi.host',
     ]);

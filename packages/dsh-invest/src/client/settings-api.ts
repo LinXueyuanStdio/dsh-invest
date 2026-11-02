@@ -3,8 +3,8 @@
  *
  * 与 `shell.ts` 里的文档客户端同一条纪律:请求头里的会话 id 在**调用时**读(不是
  * 构造时),响应先做形状再证、失败折成一句可读的 Error。区别是这里**不**做回滚或
- * 乐观回显 —— 设置对话框是「保存后以宿主返回的为准」:宿主会规整(非法值退回默认、
- * 当前源必须启用),客户端不重复实现那套规则,否则两边迟早分叉。
+ * 乐观回显 —— 设置对话框是「保存后以宿主返回的为准」:宿主会规整(非法值退回默认),
+ * 客户端不重复实现那套规则,否则两边迟早分叉。
  *
  * `normalizeSettings` 仍然在读取时再跑一次:它只保证「客户端拿到的永远是一份完整
  * 设置」,不改变宿主已经做出的决定。
@@ -15,7 +15,8 @@
 import type { UpdateCheckResult } from '../shared/about.ts';
 import { normalizeSettings, type InvestSettings, type ProxySettings } from '../shared/settings.ts';
 import type { ProxyTestResult } from '../host/feed/egress.ts';
-import type { PluginSourceInfo, ProviderVenueInfo } from '../shared/sources.ts';
+import type { PluginIcon, PluginLink, PluginSourceInfo, ProviderVenueInfo } from '../shared/sources.ts';
+import type { LocalizedText } from '../shared/locale.ts';
 import { withSessionHeader } from './session.ts';
 import type { FetchLike, FetchResponseLike } from './shell.ts';
 
@@ -40,6 +41,48 @@ function venueInfoOf(value: unknown): ProviderVenueInfo | undefined {
     ? record['maxLimit']
     : 0;
   return { id, timeframes, maxLimit };
+}
+
+/** 读一段双语文案；两语都非空才收。 */
+function localizedOf(value: unknown): LocalizedText | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const record = value as Record<string, unknown>;
+  const zh = record['zh'];
+  const en = record['en'];
+  return typeof zh === 'string' && typeof en === 'string' && zh.trim() !== '' && en.trim() !== ''
+    ? { zh, en }
+    : undefined;
+}
+
+/** 读一个图标；不认的形状丢掉（图标是展示面，不该拖垮整条源）。 */
+function iconOf(value: unknown): PluginIcon | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const record = value as Record<string, unknown>;
+  if (record['kind'] === 'builtin' && typeof record['id'] === 'string' && record['id'].trim() !== '') {
+    return { kind: 'builtin', id: record['id'] };
+  }
+  if (record['kind'] === 'svg' && typeof record['viewBox'] === 'string' && typeof record['body'] === 'string') {
+    return { kind: 'svg', viewBox: record['viewBox'], body: record['body'] };
+  }
+  return undefined;
+}
+
+/** 读外链列表；坏项逐条丢弃。 */
+function linksOf(value: unknown): readonly PluginLink[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const links: PluginLink[] = [];
+  for (const one of value) {
+    if (typeof one !== 'object' || one === null) continue;
+    const record = one as Record<string, unknown>;
+    const rel = record['rel'];
+    const url = record['url'];
+    if (rel !== 'homepage' && rel !== 'docs' && rel !== 'api-key' && rel !== 'support' && rel !== 'status') continue;
+    if (typeof url !== 'string' || url.trim() === '') continue;
+    const mode = record['mode'] === 'live' || record['mode'] === 'testnet' ? record['mode'] : undefined;
+    const label = localizedOf(record['label']);
+    links.push({ rel, url, ...(mode === undefined ? {} : { mode }), ...(label === undefined ? {} : { label }) });
+  }
+  return links.length === 0 ? undefined : links;
 }
 
 /** 设置面的读取/保存/更新检查。 */
@@ -181,10 +224,25 @@ export function createSettingsApi(options: SettingsApiOptions = {}): SettingsApi
         .filter((value): value is Record<string, unknown> => typeof value === 'object' && value !== null)
         .map((value): PluginSourceInfo => {
           const venue = venueInfoOf(value['venue']);
+          const id = typeof value['id'] === 'string' ? value['id'] : '';
+          const label = localizedOf(value['label']);
+          const description = localizedOf(value['description']);
+          const icon = iconOf(value['icon']);
+          const links = linksOf(value['links']);
+          const defaultInstrument = typeof value['defaultInstrument'] === 'string' && value['defaultInstrument'].trim() !== ''
+            ? value['defaultInstrument']
+            : undefined;
+          const aliases = Array.isArray(value['aliases'])
+            ? value['aliases'].filter((one): one is string => typeof one === 'string' && one.trim() !== '')
+            : [];
           return {
-            id: typeof value['id'] === 'string' ? value['id'] : '',
-            label: typeof value['label'] === 'string' ? value['label'] : '',
-            ...(typeof value['description'] === 'string' ? { description: value['description'] } : {}),
+            id,
+            label: label ?? { zh: id, en: id },
+            ...(description === undefined ? {} : { description }),
+            ...(icon === undefined ? {} : { icon }),
+            ...(links === undefined ? {} : { links }),
+            ...(defaultInstrument === undefined ? {} : { defaultInstrument }),
+            ...(aliases.length === 0 ? {} : { aliases }),
             ...(value['builtin'] === true ? { builtin: true } : {}),
             ...(value['dynamicScreen'] === true ? { dynamicScreen: true } : {}),
             ...(typeof value['assetClass'] === 'string' ? { assetClass: value['assetClass'] as PluginSourceInfo['assetClass'] } : {}),

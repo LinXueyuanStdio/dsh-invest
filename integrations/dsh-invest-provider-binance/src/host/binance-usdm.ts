@@ -7,10 +7,8 @@
  * @module dsh-invest/host/lake/venues/binance-usdm
  */
 
-import type { FetchJson } from '../../feed/index.ts';
-import { instrumentFileOf } from '../instrument.ts';
-import { bar, TF_MS, type Bar, type DataKind, type Timeframe } from '../types.ts';
-import type { BarPage, BarRequest, BarSource, VenueErrorKind } from './types.ts';
+import type { BarPage, BarRequest, BarSource, DataKind, FetchJson, VenueErrorKind } from 'dsh-invest';
+import { bar, instrumentFileOf, TF_MS, type Bar, type Timeframe } from './lake-types.ts';
 
 const BASE = 'https://fapi.binance.com';
 const MAX_LIMIT = 1500;

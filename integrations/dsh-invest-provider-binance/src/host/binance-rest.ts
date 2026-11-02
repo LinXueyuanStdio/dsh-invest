@@ -12,7 +12,7 @@
  */
 
 import { createHmac } from 'node:crypto';
-import type { OrderStatusView, TradingAccount } from '../../shared/trading/index.ts';
+import type { OrderStatusView, TradingAccount } from 'dsh-invest';
 
 /** 最小 fetch 面,便于测试注入。 */
 export interface BinanceFetchResponse {

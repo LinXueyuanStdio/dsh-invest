@@ -18,6 +18,7 @@
 
 import { describeError } from '../../shared/errors.ts';
 import { createRegistry, type Registry } from '../../shared/registry.ts';
+import { chartProviderRegistry } from '../chart/provider-registry.ts';
 import type { InstrumentId } from '../../shared/market/ids.ts';
 import { cascadeGeometry } from './geometry.ts';
 import { scopeKey, type InvestScope } from './scope.ts';
@@ -63,6 +64,8 @@ export const INVEST_FEATURES = [
   'scopeGlobal',
   /** `ctx.invest.watchlist`:自选列/行动作/详情页扩展面。 */
   'watchlist',
+  /** `ctx.invest.charts`:浏览器直连 provider 与 ticker 映射。 */
+  'chartProvider',
 ] as const;
 
 /** 窗口的默认几何。 */
@@ -297,6 +300,7 @@ export function createInvestWorkbenchService(
     version: options.version ?? INVEST_SERVICE_VERSION,
     features: INVEST_FEATURES,
     watchlist,
+    charts: chartProviderRegistry,
     registerWindowType: (descriptor) => windowTypes.register(descriptor),
     registerWidget: (descriptor) => widgets.register(descriptor),
     registerDataView: (descriptor) => dataViews.register(descriptor),

@@ -6,7 +6,7 @@
  * → 图表切到 TENCENT.HOST:600519 → 设置 → 金融数据里看见插件源。
  *
  * 这条故事同时回答三件事：
- *  1. `dsh-invest-provider-tencent` 真的被 `dsh plugin add` 装进了隔离 profile；
+ *  1. `dsh-invest-provider-tencent-finance` 真的被 `dsh plugin add` 装进了隔离 profile；
  *  2. 手动输入行真的能把 A 股加入自选，行情走 HostFeed → 腾讯；
  *  3. 图表页从 `/sources` 注册了插件 venue，并能画出来。
  *
@@ -70,8 +70,8 @@ test.describe('US-13 腾讯 A 股数据源', () => {
 
     const chart = page.locator('.dsh-invest-chart-root');
     await expect(chart).toBeVisible({ timeout: 30_000 });
-    await expect(page.locator('.dsh-invest-chart-provider'))
-      .toContainText('TENCENT.HOST', { timeout: 20_000 });
+    // 标的段在图表头/状态行里;不再依赖某个具体的徽标元素(它随版式改过名)。
+    await expect(chart).toContainText('TENCENT.HOST', { timeout: 20_000 });
     await expect(chart).toContainText('600519');
     // 前一条故事可能把图表的「自选」侧栏留在打开状态：它会把画布挤没。
     // 用户要看的也是行情本身，所以先把侧栏收起来。

@@ -11,6 +11,15 @@
 export const SESSION_HEADER = 'x-dsh-invest-session';
 
 /**
+ * 请求头名:页面所在工作区的绝对路径。
+ *
+ * 会话服务偶尔比 apply 晚到/不可用,只有 session id 时 Host 会退回 process.cwd
+ * (桌面端是 home,不是当前工作区)。客户端把 `useSession` 拿到的 workspace 直接
+ * 带过来,Host 才能在缺会话服务时仍然选中正确目录。
+ */
+export const WORKSPACE_HEADER = 'x-dsh-invest-workspace';
+
+/**
  * 请求头名:页面当前语言。
  *
  * 宿主的问题/审批面板由 Host 侧发起,那里没有 `ctx.locale`(语言是客户端服务)。

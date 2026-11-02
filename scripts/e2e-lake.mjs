@@ -21,6 +21,8 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CORE_DIR = join(ROOT, 'packages', 'dsh-invest');
+const BINANCE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-binance');
+const CCXT_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-ccxt');
 
 const failures = [];
 const skipped = [];
@@ -139,7 +141,12 @@ async function main() {
     const workspaceLake = join(workspace, '.dsh', 'invest', 'lake');
     await mkdir(workspaceLake, { recursive: true });
     runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest'], env);
+    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-ccxt'], env);
+    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-binance'], env);
     run('dsh', ['plugin', '--profile', 'web', 'add', CORE_DIR], env);
+    run('dsh', ['plugin', '--profile', 'web', 'add', BINANCE_DIR], env);
+    run('dsh', ['plugin', '--profile', 'web', 'add', CCXT_DIR], env);
+    process.env.DSH_INVEST_CCXT_MODULE = join(ROOT, 'e2e', 'fixtures', 'mock-ccxt.mjs');
     await writeFile(
       join(home, 'profiles', 'web', 'cordis.patch.yml'),
       `- id: workspace-controller\n  config:\n    documentsDirectory: ${JSON.stringify(documents)}\n    documentsLookupTimeoutMs: 10000\n`,
@@ -172,6 +179,8 @@ async function main() {
     const drivers = Array.isArray(venuesRes.body?.drivers) ? venuesRes.body.drivers : [];
     check(drivers.some((d) => d.id === 'binance' && d.kinds.includes('trade') && d.weightPerMinute === 2400),
       '/lake/venues 报告 binance 驱动', JSON.stringify(venuesRes.body));
+    check(drivers.some((d) => d.id === 'gate' && d.kinds.includes('trade') && d.marketTypes?.includes('spot')),
+      '/lake/venues 报告 ccxt gate 驱动', JSON.stringify(venuesRes.body));
 
     const scopeRes = await api.call('/dsh-invest/lake/subscriptions');
     check(scopeRes.status === 200 && typeof scopeRes.body?.revision === 'number', 'GET /lake/subscriptions', JSON.stringify(scopeRes.body).slice(0, 120));
@@ -179,15 +188,34 @@ async function main() {
     const scope = {
       version: 1,
       revision: scopeRes.body?.revision ?? 1,
-      subscriptions: [{
-        venue: 'binance', marketType: 'usdm', symbols: ['BTCUSDT'], kinds: ['trade'], tf: ['5m'], since: '-2d',
-      }],
+      subscriptions: [
+        { venue: 'binance', marketType: 'usdm', symbols: ['BTCUSDT'], kinds: ['trade'], tf: ['5m'], since: '-2d' },
+        { venue: 'gate', marketType: 'spot', symbols: ['BTC%2FUSDT'], kinds: ['trade'], tf: ['5m'], since: '-2d' },
+      ],
     };
     const putRes = await api.call('/dsh-invest/lake/subscriptions', { method: 'PUT', body: JSON.stringify(scope) });
     check(putRes.status === 200 && putRes.body?.revision === scope.revision + 1, 'PUT 订阅成功且 revision+1', JSON.stringify(putRes.body).slice(0, 200));
 
     const stale = await api.call('/dsh-invest/lake/subscriptions', { method: 'PUT', body: JSON.stringify(scope) });
     check(stale.status === 409, '旧 revision 写入被拒（409）', `HTTP ${stale.status}`);
+
+    // CCXT 用 mock 模块,回填完全本地;这条不依赖公网。
+    const gateNow = Date.now();
+    const gateEnqueue = await api.call('/dsh-invest/lake/backfill', {
+      method: 'POST',
+      body: JSON.stringify({ seriesIds: ['gate:spot:BTC%2FUSDT:trade:5m'], from: gateNow - 12 * 3_600_000, to: gateNow }),
+    });
+    check(gateEnqueue.status === 202, 'POST /lake/backfill（gate）入队', JSON.stringify(gateEnqueue.body));
+    const gateDir = join(workspaceLake, 'gate', 'spot', 'BTC%2FUSDT', 'trade', '5m');
+    let gateFiles = [];
+    const gateDirDeadline = Date.now() + 90_000;
+    while (Date.now() < gateDirDeadline) {
+      gateFiles = await readdir(gateDir).catch(() => []);
+      if (gateFiles.some((name) => name === 'tail.jsonl' || name.endsWith('.parquet'))) break;
+      await new Promise((resolveWait) => { setTimeout(resolveWait, 2_000); });
+    }
+    check(gateFiles.some((name) => name === 'tail.jsonl' || name.endsWith('.parquet')),
+      'gate 磁盘上真的出现 tail/part', `${gateDir}: ${JSON.stringify(gateFiles)}`);
 
     const network = await reachable('https://fapi.binance.com/fapi/v1/ping');
     if (!network) {

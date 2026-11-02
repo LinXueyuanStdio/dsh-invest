@@ -8,22 +8,24 @@
  * @module dsh-invest/host/trading/binance-exchange
  */
 
-import type { TradingAccount } from '../../shared/trading/index.ts';
-import type { ExchangeCapabilitySettings, ExchangeSourceSettings } from '../../shared/settings.ts';
-import type { ExchangeCapabilityDescriptor, ExchangeCredentialField } from '../../shared/exchanges.ts';
-import type { Venue } from '../feed/venues.ts';
-import { binanceFuturesVenue, binanceVenue } from '../feed/venues.ts';
-import type { EgressFetch } from '../feed/egress.ts';
-import { createBinanceRest, type BinanceFetch } from './binance-rest.ts';
 import type {
+  EgressFetch,
   ExchangeAccountSpec,
   ExchangeAdapter,
+  ExchangeCapabilityDescriptor,
+  ExchangeCapabilitySettings,
   ExchangeCardsInput,
+  ExchangeCredentialField,
   ExchangeProbeCapability,
   ExchangeProbeInput,
   ExchangeProbeResult,
+  ExchangeSourceSettings,
   ExchangeSourceSpec,
-} from './exchange-registry.ts';
+  TradingAccount,
+  Venue,
+} from 'dsh-invest';
+import { binanceFuturesVenue, binanceVenue } from './venue.ts';
+import { createBinanceRest, type BinanceFetch } from './binance-rest.ts';
 
 /** 探针用到的四个 origin。 */
 export interface BinanceBases {
@@ -318,10 +320,10 @@ export function createBinanceExchange(): ExchangeAdapter {
       }
       const sources: ExchangeSourceSpec[] = [];
       if (available(input.capabilities, BINANCE_CAPABILITIES.spotData)) {
-        sources.push({ market: 'spot', label: `${input.label} · Spot`, baseUrl: bases.spotData, symbolHint: 'binance' as const });
+        sources.push({ market: 'spot', label: `${input.label} · Spot`, baseUrl: bases.spotData });
       }
       if (available(input.capabilities, BINANCE_CAPABILITIES.futuresData)) {
-        sources.push({ market: 'perp', label: `${input.label} · Futures`, baseUrl: bases.futuresData, symbolHint: 'binance' as const });
+        sources.push({ market: 'perp', label: `${input.label} · Futures`, baseUrl: bases.futuresData });
       }
       return { accounts, sources };
     },

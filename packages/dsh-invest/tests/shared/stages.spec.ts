@@ -30,7 +30,7 @@ describe('阶段 id 序列', () => {
     ]);
   });
 
-  test('已收回的 review 不再出现(D-12:生命周期是三段)', () => {
+  test('已收回的 review 不再出现(生命周期是三段)', () => {
     expect(LIFECYCLE_STAGES.map((one) => one.id)).not.toContain('review');
   });
 

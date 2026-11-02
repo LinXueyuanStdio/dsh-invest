@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  */
 vi.mock('../../../src/client/chart/vela-controller.ts', () => import('./fake-vela.ts'));
 
-import { ChartPage, tickerForProvider } from '../../../src/client/components/chart-page.tsx';
+import { ChartPage } from '../../../src/client/components/chart-page.tsx';
 import { createHostProvider } from '../../../src/client/chart/host-provider.ts';
 import { OPEN_CHART_SETTINGS_EVENT, OPEN_LAYOUT_EVENT, OPEN_TRADING_SETTINGS_EVENT } from '../../../src/client/chart/extensions.ts';
 import type { WorkspaceInfo } from '../../../src/client/chart/controller.ts';
@@ -421,7 +421,8 @@ describe('数据源信息不再占一行', () => {
       footer.at(-1)?.click();
       await new Promise((resolve) => { setTimeout(resolve, 0); });
     });
-    expect(put?.activeProvider).toBe('myapi');
+    expect(put?.custom.map((provider) => provider.id)).toEqual(['myapi']);
+    expect(controller().getState().symbol).toBe('MYAPI.HOST:BTC');
     view.unmount();
   });
 });
@@ -939,7 +940,7 @@ describe('设置对话框:打开、读取失败与保存', () => {
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
-    // fail open:框架、画布与降级前的当前源都在。
+    // fail open:框架、画布与降级前的标的都在。
     expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
     expect(controller().options['symbol']).toBe('COINBASE.HOST:BTC-USD');
 
@@ -953,7 +954,7 @@ describe('设置对话框:打开、读取失败与保存', () => {
     view.unmount();
   });
 
-  it('保存:PUT 整份设置,图表切到当前源并把 ticker 折成该源写法', async () => {
+  it('保存只写设置:不碰图表标的,也不会出现「当前源」字段', async () => {
     let put: InvestSettings | undefined;
     mountTestShell(
       [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE.HOST:BTCUSDT' })],
@@ -970,48 +971,11 @@ describe('设置对话框:打开、读取失败与保存', () => {
     await settle();
 
     await openSettings();
-    const tabs = [...document.querySelectorAll('.dsh-invest-dialog-tab')] as HTMLElement[];
-    await press(tabs[3] ?? null);
-    // 第四行(Coinbase)的「设为当前」:前三行是 binance / testnet / 永续。
-    const use = [...document.querySelectorAll('.dsh-invest-dialog-use')] as HTMLElement[];
-    await press(use[3] ?? null);
     const footer = [...document.querySelectorAll('.dsh-invest-dialog-footer .dsh-invest-dialog-button')] as HTMLElement[];
     await press(footer.at(-1) ?? null);
 
-    expect(put?.activeProvider).toBe('coinbase');
     expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect(controller().getState().symbol).toBe('COINBASE.HOST:BTC-USD');
-    view.unmount();
-  });
-
-  it('保存成功但切图失败:设置已存,错误在状态行可见', async () => {
-    let put = false;
-    mountTestShell(
-      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE.HOST:BTCUSDT' })],
-      undefined,
-      (init) => {
-        if ((init?.method ?? 'GET') === 'PUT') put = true;
-        return okSettings(put
-          ? normalizeSettings({ activeProvider: 'coinbase' })
-          : DEFAULT_SETTINGS);
-      },
-    );
-    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
-    await settle();
-    fake.failSetSymbol = true;
-
-    await openSettings();
-    const tabs = [...document.querySelectorAll('.dsh-invest-dialog-tab')] as HTMLElement[];
-    await press(tabs[3] ?? null);
-    const use = [...document.querySelectorAll('.dsh-invest-dialog-use')] as HTMLElement[];
-    await press(use[3] ?? null);
-    const footer = [...document.querySelectorAll('.dsh-invest-dialog-footer .dsh-invest-dialog-button')] as HTMLElement[];
-    await press(footer.at(-1) ?? null);
-
-    expect(put).toBe(true);
-    // 设置已经保存,所以对话框关闭;切图失败折成状态行上的一条可读告警。
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect(view.text()).toContain('交易所拒绝了这个标的');
+    expect(controller().getState().symbol).toBe('BINANCE.HOST:BTCUSDT');
     view.unmount();
   });
 
@@ -1053,21 +1017,8 @@ describe('设置对话框:打开、读取失败与保存', () => {
       release?.(okSettings(custom));
       await new Promise((resolve) => { setTimeout(resolve, 0); });
     });
-    expect(controller().calls.ensureProviders.at(-1)).toEqual(['binance', 'binance-testnet', 'binancefutures', 'coinbase', 'hyperliquid', 'myapi']);
+    expect(controller().calls.ensureProviders.at(-1)).toEqual(['myapi']);
     view.unmount();
-  });
-});
-
-
-describe('tickerForProvider', () => {
-  it('把主流 ticker 折成各数据源写法;自定义源保持原样', () => {
-    expect(tickerForProvider('binance', 'BTC')).toBe('BTCUSDT');
-    expect(tickerForProvider('binancefutures', 'BTC-USD')).toBe('BTCUSDT');
-    expect(tickerForProvider('direct:binance', 'BTC-USD')).toBe('BTCUSDT');
-    expect(tickerForProvider('coinbase', 'BTCUSDT')).toBe('BTC-USD');
-    expect(tickerForProvider('hyperliquid', 'BTC-USD')).toBe('BTC');
-    expect(tickerForProvider('myapi', 'BTC-USD')).toBe('BTC-USD');
-    expect(tickerForProvider('binance', '')).toBe('');
   });
 });
 
@@ -1112,7 +1063,7 @@ describe('插件 venue', () => {
     view.unmount();
   });
 
-  it('保存时没有显式换源:标的仍是 TENCENT,不会被改写成 BINANCE.HOST', async () => {
+  it('保存不动标的:TENCENT 文档原样留着', async () => {
     let put: InvestSettings | undefined;
     mountTestShell(
       [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'TENCENT.HOST:600519' })],
@@ -1136,7 +1087,6 @@ describe('插件 venue', () => {
       await new Promise((resolve) => { setTimeout(resolve, 0); });
     });
 
-    expect(put?.activeProvider).toBe('binance');
     expect(controller().getState().symbol).toBe('TENCENT.HOST:600519');
     view.unmount();
   });

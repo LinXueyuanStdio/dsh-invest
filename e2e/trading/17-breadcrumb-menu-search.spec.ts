@@ -164,7 +164,8 @@ test.describe('US-17 面包屑下拉的长列表', () => {
     const strategySearch = page.getByTestId('trading-menu-search');
     await expect(strategySearch).toBeVisible();
     await expect(strategySearch).toBeFocused();
-    await expect(strategyMenu.getByRole('menuitem')).toHaveCount(21);
+    // 故事共享工作区:前面故事可能已经留下策略;这里只要求「至少 21 条」。
+    await expect.poll(async () => strategyMenu.getByRole('menuitem').count()).toBeGreaterThanOrEqual(21);
     // 先截未滚动的顶部(搜索框 + 前几项),再滚到底证明 sticky 与内部滚动。
     await page.screenshot({ path: testInfo.outputPath('us17-strategy-menu.png') });
     await expectCappedAndScrollable(strategyMenu, strategySearch);

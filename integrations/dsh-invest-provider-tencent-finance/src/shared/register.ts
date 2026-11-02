@@ -23,9 +23,10 @@
 import type { LakeDriverFactory, PluginSourceInfo, Venue } from 'dsh-invest';
 
 /** 注册一条源的形状(与核心 `SourceRegistration` 结构一致)。 */
-export type SourceRegistrationLike = Omit<PluginSourceInfo, 'venue'> & {
+export interface SourceRegistrationLike {
+  readonly descriptor: Omit<PluginSourceInfo, 'venue'>;
   readonly venue: Venue;
-};
+}
 
 /** 注册表里我们真正用到的那一面。 */
 export interface DisposableRegistry<T> {

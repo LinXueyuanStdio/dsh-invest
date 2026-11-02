@@ -62,6 +62,7 @@ import { createApprovalQueue, type ApprovalQueue, type StoredApproval } from './
 import { createCollectionStore, type CollectionStore } from './collection-store.ts';
 import { createExecutorRegistry, type ExecutorRegistry } from './executors.ts';
 import { createFileStore, listDirsOrEmpty, type FileStore } from './file-store.ts';
+import { replayFills } from './fill-replay.ts';
 import { createRunJournal, type JournalKind, type RunJournal } from './journal.ts';
 import { listRunFiles as listRunFilesIn, type RunFile } from './run-files.ts';
 import { readRunSummary } from './run-summaries.ts';
@@ -70,6 +71,7 @@ import { isOrderOpen, reduceOrderState, type OrderRecord } from './order-state.t
 import { createOrderGate, type ApprovalOutcome, type OrderResult } from './order-gate.ts';
 import { createPaperExecutor, type PaperAccountSnapshot, type PaperExecutor, type PaperFill, type PaperPosition } from './paper.ts';
 import { protectiveLimitPrice, protectiveOrderType } from '../../shared/trading/protective.ts';
+import type { PositionSnapshot } from './position-ledger.ts';
 import { createProtectiveOrderStore } from './protective.ts';
 import { createFullAccessRule, createHumanApprovalRule, createRiskRuleRegistry, type RiskRuleRegistry } from './risk.ts';
 import { createSecretStore, type SecretStore, type SecretValues } from './secret-store.ts';
@@ -241,12 +243,25 @@ export interface TradingRuntime {
    * 页面就能看到「启动时 → 现在」两段,而不是等下一个下单动作。回测不描述账户
    * 现状:它的点来源于引擎成交重放,和账户权益不是同一个东西,这里返回空。
    */
-  runEquity(runId: string, options?: { readonly sample?: boolean; readonly minIntervalMs?: number }): Promise<{ readonly runId: string; readonly points: readonly EquityPoint[] }>;
+  /**
+   * Run 的账户权益曲线。
+   *
+   * `before` 是**回填游标**:只返回比它更早的一页点数。页面先拿最新一页,再按
+   * `hasMore` 一页页往前读 `position.csv`,读完才进入跟随最新点的轮询。
+   */
+  runEquity(runId: string, options?: {
+    readonly sample?: boolean;
+    readonly minIntervalMs?: number;
+    readonly before?: number;
+    readonly limit?: number;
+  }): Promise<{ readonly runId: string; readonly points: readonly EquityPoint[]; readonly hasMore: boolean }>;
   /**
    * 账户聚合。带 `runId` 时 PnL 以那条 Run 的初始资金为基线;不带时只按账户
    * 自己配置的起始现金算,读不到就报 `startingEquity` 缺失而不是编一个 10_000。
    */
   accountSummary(accountId: string, runId?: string): Promise<AccountSummary>;
+  /** 账户的执行器 id;行情订阅需要它区分 spot / futures。 */
+  accountExecutor(accountId: string): Promise<string | undefined>;
   /** 读一个标的的资金费率；没有指定账户时用第一个声明了该能力的账户。 */
   funding(instrumentId: string, accountId?: string): Promise<FundingView>;
   addProtectiveOrder(input: ProtectiveOrderInput): Promise<ProtectiveOrder>;
@@ -281,6 +296,11 @@ export interface TradingRuntimeOptions {
    * 成交点 —— 那是**诚实的降级**,而不是拿某个假价格把曲线补齐。
    */
   readonly marks?: (instrumentId: string) => Promise<readonly { at: number; price: number }[]>;
+  /**
+   * 执行器工厂实例化失败的原因。`snapshotOf` 用它把 `executor-missing` 变成
+   * 可读的失败说明,而不是静默回落到 paper。
+   */
+  readonly executorFailure?: (executorId: string) => string | undefined;
   /** 诊断出口(读 mark 失败等旁路故障);缺省静默。 */
   readonly warn?: (message: string) => void;
 }
@@ -383,7 +403,7 @@ function readmeOf(run: TradingRun): string {
   const where = run.execution.kind === 'backtest'
     ? `backtest (sim:${run.id})`
     : `${run.execution.accountId} (${run.execution.kind})`;
-  return `# Run: ${run.name}\nslug: ${run.slug}   status: ${run.status}   book: ${where}\nriskRuleId: ${run.riskRuleId}\n\n## 先读什么\n1. checkpoint.json  —— 只放 resume 元信息，不是状态快照\n2. result.json      —— 当前绩效快照；历史在 positions.jsonl\n3. transactions.jsonl —— 资金/订单事实，最高权威\n4. events.jsonl     —— 行情/信号/准入/订单状态；用于还原“为什么”\n5. run.log          —— 人读日志；不参与恢复\n\n## 常用 jq\njq -c 'select(.type=="fill")' transactions.jsonl | tail -5\njq -c 'select(.type=="signal")' events.jsonl | tail -5\njq '.metrics' result.json\n\n## 不变量\n- 不要手改 .jsonl 或 checkpoint；只追加、不重排。\n- 恢复只信 transactions.jsonl 的重放 + 交易所对账。\n- 宿主重启后 Run 先 interrupted；先对账，再由人 resume。\n`;
+  return `# Run: ${run.name}\nslug: ${run.slug}   status: ${run.status}   book: ${where}\nriskRuleId: ${run.riskRuleId}\n\n## 先读什么\n1. checkpoint.json  —— 只放 resume 元信息，不是状态快照\n2. result.json      —— 当前绩效快照\n3. position.csv     —— 持仓 + Cash 快照；权益按现货市值 / 期货保证金+浮盈恢复\n4. transaction.csv  —— 订单/成交事实（一行一单，含委托编号），最高权威\n5. events.jsonl     —— 行情/信号/准入/订单状态；用于还原“为什么”\n6. run.log          —— 人读日志；不参与恢复\n\n## 常用查看\ncolumn -s, -t < position.csv | tail -20\ncolumn -s, -t < transaction.csv | tail -20\njq -c 'select(.type=="signal")' events.jsonl | tail -5\njq '.metrics' result.json\n\n## 不变量\n- position.csv / transaction.csv 用中文表头；transaction.csv 额外带委托编号用于定位。\n- 不要手改 checkpoint 或 events；恢复只信 transaction.csv 的重放 + 交易所对账。\n- 宿主重启后 Run 先 interrupted；先对账，再由人 resume。\n`;
 }
 
 /**
@@ -471,6 +491,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   const warn = options.warn ?? (() => { /* 没有诊断出口时静默 */ });
   // 先收窄:`strategyNav` 的同名形参(options = 区间/降采样选项)会遮住构造参数。
   const marksSource = options.marks;
+  const executorFailureOf = options.executorFailure;
   if (!riskRules.list().some((rule) => rule.id === 'full-access')) riskRules.register(createFullAccessRule());
   if (!riskRules.list().some((rule) => rule.id === 'human-approval')) riskRules.register(createHumanApprovalRule());
   const executors = options.executors ?? createExecutorRegistry();
@@ -563,7 +584,13 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   function journalOf(run: TradingRun): RunJournal {
     const existing = journals.get(run.id);
     if (existing !== undefined) return existing;
-    const journal = createRunJournal({ store, runId: run.id, dir: pathOf(run), now });
+    const journal = createRunJournal({
+      store,
+      runId: run.id,
+      dir: pathOf(run),
+      now,
+      ...(run.execution.kind === 'backtest' ? {} : { accountId: run.execution.accountId }),
+    });
     journals.set(run.id, journal);
     return journal;
   }
@@ -719,10 +746,15 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       },
     });
     /*
-     * positions.jsonl 是权益历史(设计 D-40):result.json 只是当前快照。点放在
-     * 这里追加,成交、启动、页面采样都走同一条写路径,曲线与 KPI 不可能各说各话。
+     * position.csv 是持仓历史:每次采样写一行每个持仓 + 一行 Cash,不写聚合权益。
+     * 曲线读的时候用 cash + 数量 × 当时价格恢复,所以权益不是另一份会漂移的事实。
      */
-    await journal.append('positions', { type: 'equity', equity, cash, positionsValue: cost });
+    await journal.snapshotPositions({
+      at: now(),
+      cash,
+      equity,
+      positions: accountSnapshot.positions,
+    });
   }
 
   interface FillRow {
@@ -758,6 +790,18 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   async function snapshotOf(account: TradingAccount): Promise<AccountSnapshot> {
     const executor = executors.get(account.executorId);
     if (executor?.snapshot !== undefined) return await executor.snapshot(account, await credentialsOf(account));
+    /*
+     * paper 用本地账本是对的;testnet/live 缺执行器时**绝不能**回落到 paper ——
+     * 那会用 10_000 的纸面默认值冒充真实权益,而界面上看不出任何异常。
+     * 失败必须抛出去,让账户页 / 组合 / 风控都停在「读不到」而不是「看起来正常」。
+     */
+    if (account.mode !== 'paper') {
+      if (executor === undefined) {
+        const reason = executorFailureOf?.(account.executorId);
+        throw new Error(reason === undefined ? 'executor-missing' : `executor-missing: ${reason}`);
+      }
+      throw new Error(`snapshot-unavailable: executor ${account.executorId} has no snapshot`);
+    }
     const positions = paper.positions(account.id).map((position) => {
       const markPrice = marks.get(position.instrumentId) ?? position.avgPrice;
       return { ...position, markPrice, notional: position.qty * markPrice };
@@ -802,61 +846,15 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       }
     }
     fills.sort((a, b) => a.at - b.at);
-    let cash = account.balance ?? 10_000;
-    const open = new Map<string, { qty: number; avgPrice: number }>();
-    const last = new Map<string, number>();
-    let peak = cash;
-    let dayStartEquity = cash;
-    let maxDrawdownPct = 0;
-    let consecutiveLosses = 0;
-    let wins = 0;
-    let losses = 0;
-    for (const fill of fills) {
-      const current = open.get(fill.instrumentId);
-      if (fill.side === 'buy') {
-        cash -= fill.notional;
-        const qty = (current?.qty ?? 0) + fill.qty;
-        const avgPrice = current === undefined
-          ? fill.price
-          : (current.qty * current.avgPrice + fill.notional) / qty;
-        open.set(fill.instrumentId, { qty, avgPrice });
-      } else {
-        cash += fill.notional;
-        if (current !== undefined && current.qty >= fill.qty) {
-          const realized = (fill.price - current.avgPrice) * fill.qty;
-          consecutiveLosses = realized < 0 ? consecutiveLosses + 1 : 0;
-          if (realized > 0) wins += 1;
-          if (realized < 0) losses += 1;
-          const qty = current.qty - fill.qty;
-          if (qty === 0) open.delete(fill.instrumentId);
-          else open.set(fill.instrumentId, { ...current, qty });
-        }
-      }
-      last.set(fill.instrumentId, fill.price);
-      let value = 0;
-      for (const [instrumentId, position] of open) {
-        value += position.qty * (last.get(instrumentId) ?? position.avgPrice);
-      }
-      const equity = cash + value;
-      if (fill.at < since) dayStartEquity = equity;
-      peak = Math.max(peak, equity);
-      if (peak > 0) maxDrawdownPct = Math.max(maxDrawdownPct, ((peak - equity) / peak) * 100);
-    }
-    let currentValue = 0;
-    for (const [instrumentId, position] of open) {
-      currentValue += position.qty * (marks.get(instrumentId) ?? last.get(instrumentId) ?? position.avgPrice);
-    }
-    const equity = cash + currentValue;
-    peak = Math.max(peak, equity);
-    if (peak > 0) maxDrawdownPct = Math.max(maxDrawdownPct, ((peak - equity) / peak) * 100);
+    const replay = replayFills(fills, account.balance ?? 10_000, since, marks);
     return {
-      drawdownPct: maxDrawdownPct,
-      consecutiveLosses,
+      drawdownPct: replay.drawdownPct,
+      consecutiveLosses: replay.consecutiveLosses,
       filledNotional,
       acceptedOrders,
-      pnl: equity - dayStartEquity,
-      wins,
-      losses,
+      pnl: replay.pnl,
+      wins: replay.wins,
+      losses: replay.losses,
     };
   }
 
@@ -1140,9 +1138,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       runDir = runDirOf(strategy.slug, run.slug);
       paths.set(run.id, runDir);
       const journal = journalOf(run);
-      for (const name of ['events', 'transactions', 'positions', 'audit'] as const) {
-        await store.append(`${pathOf(run)}/${name}.jsonl`, '');
-      }
+      await journal.initialize();
       // journal 先写：result 与 checkpoint 一旦可见，里面的绩效和成交数就必须已经对得上。
       if (seed.recordTransactions !== undefined) await seed.recordTransactions(run);
       const lastTransactionSeq = await journal.lastSeq('transactions');
@@ -2291,23 +2287,64 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     async runEquity(runId, options = {}) {
       const run = runOrThrow(runId);
       // 回测没有账户,也没有「账户市值」这回事;空序列比拿模拟账本冒充账户更诚实。
-      if (run.execution.kind === 'backtest') return { runId, points: [] };
+      if (run.execution.kind === 'backtest') return { runId, points: [], hasMore: false };
       const accountId = run.execution.accountId;
       const snapshot = await accounts.read();
       const account = snapshot.items.find((item) => item.id === accountId);
       if (account === undefined) throw new Error('account-not-found');
       const journal = journalOf(run);
+      /*
+       * position.csv 只存持仓与 cash。权益在这里用「数量 × 当时价格」恢复:
+       * 价格优先取行情缓存的历史序列,取不到才退回快照里记录的 mark —— 快照
+       * 里的价格是写入那一刻的估算,不是曲线的事实源。
+       */
+      const priceSeries = new Map<string, readonly { at: number; price: number }[]>();
+      const priceAt = async (instrumentId: string, at: number, fallback: number): Promise<number> => {
+        if (marksSource !== undefined) {
+          let series = priceSeries.get(instrumentId);
+          if (series === undefined) {
+            try {
+              series = [...await marksSource(instrumentId)].sort((left, right) => left.at - right.at);
+            } catch (error) {
+              warn(`读 ${instrumentId} 的历史价格失败,回退快照价:${String(error)}`);
+              series = [];
+            }
+            priceSeries.set(instrumentId, series);
+          }
+          for (let index = series.length - 1; index >= 0; index -= 1) {
+            const point = series[index]!;
+            if (point.at <= at && Number.isFinite(point.price)) return point.price;
+          }
+        }
+        return Number.isFinite(fallback) ? fallback : 0;
+      };
+      /*
+       * 记住这次读到的快照：下面算「当前点」还要用最后一帧，别为同一份 CSV
+       * 再读一遍（每读一次都是整文件解析）。
+       */
+      let lastSnapshots: readonly PositionSnapshot[] = [];
       const readPoints = async (): Promise<EquityPoint[]> => {
-        const records = (await journal.read('positions')).records;
+        const snapshots = await journal.readPositionSnapshots();
+        lastSnapshots = snapshots;
         const points: EquityPoint[] = [];
-        for (const record of records) {
-          if (record['type'] !== 'equity') continue;
-          const at = numberOrUndefined(record['at']);
-          const equity = numberOrUndefined(record['equity']);
-          const cash = numberOrUndefined(record['cash']);
-          const positionsValue = numberOrUndefined(record['positionsValue']);
-          if (at === undefined || equity === undefined || cash === undefined || positionsValue === undefined) continue;
-          points.push({ at, equity, cash, positionsValue });
+        for (const snapshot of snapshots) {
+          let positionsValue = 0;
+          for (const position of snapshot.positions) {
+            const fallback = Number.isFinite(position.markPrice) ? position.markPrice : position.avgPrice;
+            const price = await priceAt(position.instrumentId, snapshot.at, fallback);
+            const value = position.qty * price;
+            const pnl = (price - position.avgPrice) * position.qty;
+            const leverage = position.leverage;
+            const margin = position.margin ?? (leverage !== undefined && leverage > 0 ? Math.abs(value) / leverage : undefined);
+            // 期货 cash 是钱包余额(已含保证金):权益只加浮盈;现货才加市值。
+            positionsValue += margin === undefined ? value : margin + pnl;
+          }
+          points.push({
+            at: snapshot.at,
+            cash: snapshot.cash,
+            positionsValue,
+            equity: snapshot.cash + positionsValue,
+          });
         }
         return points.sort((left, right) => left.at - right.at);
       };
@@ -2316,9 +2353,16 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
        * 页面每 5 秒读一次;默认 2 秒内不重复采样,避免一次打开写两三条重复点。
        * 采样失败不回滚已有曲线:读不到「现在」时,过去那段仍然是事实。
        */
-      const minInterval = options.minIntervalMs ?? 2_000;
+      /*
+       * 这个间隔决定**多久向交易所打一次账户接口**（`refreshResult`），是这条链上
+       * 最贵的一步。曲线是给人看的趋势，秒级分辨率没有意义：2 秒时一个开着的
+       * 页面每天要打四万多次账户接口。留 30 秒，够画出一条会动的线。
+       */
+      const minInterval = options.minIntervalMs ?? 30_000;
       const lastAt = points.at(-1)?.at ?? 0;
-      if (options.sample !== false && (lastAt === 0 || now() - lastAt >= minInterval)) {
+      const backfilling = typeof options.before === 'number' && Number.isFinite(options.before);
+      // 回填请求只读历史,不顺手采样:否则每翻一页都会多写一个「现在」的点。
+      if (!backfilling && options.sample !== false && (lastAt === 0 || now() - lastAt >= minInterval)) {
         try {
           await refreshResult(run, account);
           points = await readPoints();
@@ -2326,13 +2370,65 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           warn(`采样 ${run.id} 的账户权益失败:${String(error)}`);
         }
       }
+      /*
+       * 行情每秒都在变,但 position.csv 只在仓位变化时写。最新一段持仓必须用
+       * **行情 + 台账里的持仓**再算一个当前点,否则曲线会停在最后一次写盘的价格。
+       */
+      if (options.sample !== false && points.length > 0) {
+        const latestAt = points[points.length - 1]!.at;
+        const liveAt = run.status === 'stopped' ? (run.stoppedAt ?? latestAt) : now();
+        if (liveAt > latestAt) {
+          const latestSnapshot = lastSnapshots[lastSnapshots.length - 1];
+          if (latestSnapshot !== undefined) {
+            let positionsValue = 0;
+            for (const position of latestSnapshot.positions) {
+              const fallback = Number.isFinite(position.markPrice) ? position.markPrice : position.avgPrice;
+              const price = await priceAt(position.instrumentId, liveAt, fallback);
+              const value = position.qty * price;
+              const pnl = (price - position.avgPrice) * position.qty;
+              const leverage = position.leverage;
+              const margin = position.margin ?? (leverage !== undefined && leverage > 0 ? Math.abs(value) / leverage : undefined);
+              positionsValue += margin === undefined ? value : margin + pnl;
+            }
+            points.push({
+              at: liveAt,
+              cash: latestSnapshot.cash,
+              positionsValue,
+              equity: latestSnapshot.cash + positionsValue,
+              // 客户端据此把上一帧的合成点替换掉，而不是每轮再追加一个。
+              live: true,
+            });
+          }
+        }
+      }
       const startAt = run.startedAt ?? run.createdAt;
       if (points.length === 0 || points[0]!.at > startAt) {
         const startingEquity = await recordedStartingEquity(run) ?? await startingEquityFor(run, account);
         points.unshift({ at: startAt, equity: startingEquity, cash: startingEquity, positionsValue: 0 });
       }
-      // 曲线只画最近的窗口;更早的点仍在文件里,由 agent 直接读 journal。
-      return { runId, points: points.slice(-5_000) };
+      /*
+       * position.csv 会跳过「账本完全没变」的重复采样;整段只有一个点时补一个
+       * 当前时刻的派生点,让平盘也有一条可读的线。分页请求不补,避免一页变两页。
+       */
+      if (points.length === 1 && options.before === undefined && (options.limit === undefined || options.limit > 1) && !backfilling) {
+        const currentAt = run.stoppedAt ?? now();
+        points.push({ ...points[0]!, at: Math.max(currentAt, points[0]!.at + 1), live: true });
+      }
+      /*
+       * 回填:页面先拿最新一页,再按 `before` 一页页往前读 position.csv。
+       * 每次只读一页,不在一个响应里塞五千个点 —— 长 Run 的曲线因此先出现
+       * 「最近一段」,历史在后台补齐,而不是等所有文件读完才画。
+       */
+      const limit = Math.max(1, Math.min(options.limit ?? 5_000, 5_000));
+      const before = typeof options.before === 'number' && Number.isFinite(options.before) ? options.before : undefined;
+      const older = before === undefined ? points : points.filter((point) => point.at < before);
+      const page = older.slice(-limit);
+      return { runId, points: page, hasMore: older.length > page.length };
+    },
+
+    async accountExecutor(accountId) {
+      const snapshot = await accounts.read();
+      return snapshot.items.find((item) => item.id === accountId)?.executorId;
     },
 
     async accountSummary(accountId, runId) {

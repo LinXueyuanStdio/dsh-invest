@@ -38,7 +38,6 @@ import {
   OPEN_TRADING_SETTINGS_EVENT,
   type DshInvestExtensions,
 } from '../chart/extensions.ts';
-import { DEFAULT_SETTINGS, DIRECT_PREFIX, providerSymbol } from '../../shared/settings.ts';
 import type { ScriptingEngine } from '@luxalgo/vela';
 import { DEFAULT_CHART_DOCUMENT, type ChartDocument, type Study } from '../../shared/document.ts';
 import { describeError } from '../../shared/errors.ts';
@@ -47,6 +46,7 @@ import { STRATEGY_TAB_ID } from '../constants.ts';
 import type { ChartController, ChartStatus, WorkspaceInfo } from '../chart/controller.ts';
 import { createDrawingSync, type DrawingSync } from '../chart/drawings.ts';
 import { registerHostTimeframes } from '../chart/host-provider.ts';
+import { clientChartProviderOf } from '../chart/provider-registry.ts';
 import { fallbackTranslate, type Translate } from '../i18n.ts';
 import type { LocaleId } from '../../shared/locale.ts';
 import type { SettingsApi } from '../settings-api.ts';
@@ -104,18 +104,7 @@ const INITIAL_DOCUMENT: PageDocument = {
   degraded: false,
 };
 
-/** 宿主标的的后缀。文档里的 `BINANCE.HOST:BTCUSDT` 表示"数据来自本地文件"。 */
 /** 标的的 provider 段(`BINANCE.HOST:BTCUSDT` → `BINANCE.HOST`)。 */
-function providerOf(symbol: string): string {
-  const at = symbol.indexOf(':');
-  return at < 0 ? symbol : symbol.slice(0, at);
-}
-
-/** 标的的 ticker 段。 */
-function tickerOf(symbol: string): string {
-  const at = symbol.indexOf(':');
-  return at < 0 ? '' : symbol.slice(at + 1);
-}
 
 /**
  * 把文档顶层的标的/周期盖回持久化的 workspace 状态。
@@ -188,53 +177,6 @@ async function applyDocumentStudies(
 const FLUSH_TIMEOUT_MS = 1000;
 
 /**
- * 标的里的 provider id(`BINANCE.HOST:BTCUSDT` → `binance`)。
- *
- * 与 {@link hostVenueOf} 的区别:直连标的(`BINANCE:BTCUSDT`)也要给出一个 id ——
- * 设置还没读到时,工具栏的「切换」得知道该用哪个宿主源。
- * @param symbol - 文档里的标的。
- * @returns 小写 provider id。
- */
-function providerIdOf(symbol: string): string {
-  const provider = providerOf(symbol).toUpperCase();
-  if (provider === '') return DEFAULT_SETTINGS.activeProvider;
-  if (provider.endsWith('.HOST')) {
-    const host = provider.slice(0, provider.length - '.HOST'.length);
-    return host === '' ? DEFAULT_SETTINGS.activeProvider : host.toLowerCase();
-  }
-  // 没有 .HOST 的是浏览器直连;activeProvider 用 direct: 前缀与同名宿主源区分。
-  return provider === '' ? DEFAULT_SETTINGS.activeProvider : `${DIRECT_PREFIX}${provider.toLowerCase()}`;
-}
-
-/**
- * 换数据源时把当前 ticker 折成目标源能认的写法。
- *
- * 同一枚币在不同源的符号不同(Binance `BTCUSDT`、Coinbase `BTC-USD`、
- * Hyperliquid `BTC`)。直接把 `BTC` 带进 `BINANCE.HOST` 会得到一个不存在的
- * 标的,表现是「设为当前后图没变」。
- * @param providerId - 设置里的 activeProvider(host 或 direct: 前缀)。
- * @param current - 当前 ticker。
- * @param symbolHint - 交易所派生源的符号提示(来自适配器);缺省按 id 回退。
- * @returns 目标源的 ticker。
- */
-export function tickerForProvider(providerId: string, current: string, symbolHint?: 'binance' | 'keep'): string {
-  const ticker = current.trim().toUpperCase();
-  if (ticker === '') return ticker;
-  const base = ticker
-    .replace(/-USD$/, '')
-    .replace(/USDT$/, '')
-    .replace(/-USDC$/, '');
-  const id = providerId.replace(/^direct:/, '').toLowerCase();
-  // 永续与现货的 ticker 写法相同(都是 `BTCUSDT`),只是端点不同。
-  // 交易所 Key 派生的源沿用适配器给的符号提示;旧设置没有提示时按 id 前缀回退。
-  if (symbolHint === 'binance' || id === 'binance' || id === 'binancefutures' || id.startsWith('binance_')) return `${base}USDT`;
-  if (symbolHint === 'keep') return current;
-  if (id === 'coinbase') return `${base}-USD`;
-  if (id === 'hyperliquid') return base;
-  return current;
-}
-
-/**
  * 设置里**启用**的数据源 id,加上 `/sources` 里的插件 venue —— 要注册进 Vela 的
  * 就是这一组。
  *
@@ -257,25 +199,6 @@ function providerIdsOf(
     ...settings.exchangeSources.filter((provider) => provider.enabled).map((provider) => provider.id),
     ...pluginVenueIds,
   ];
-}
-
-/**
- * 这个 provider 是否在设置里(内置/自定义/直连)。
- *
- * 插件 venue 故意不在这里:它没有设置项,`activeProvider` 的规整也不认它。
- * 文档同步回设置时跳过它,才不会在下一次保存里被规整成 `binance`。
- * @param settings - 已读到的设置。
- * @param provider - `providerIdOf` 的结果(可能带 `direct:` 前缀)。
- * @returns 设置里有这个源时为 true。
- */
-function isKnownProvider(settings: InvestSettings, provider: string): boolean {
-  if (provider.startsWith(DIRECT_PREFIX)) {
-    const id = provider.slice(DIRECT_PREFIX.length);
-    return settings.direct.some((one) => one.id === id);
-  }
-  return settings.builtins.some((one) => one.id === provider)
-    || settings.custom.some((one) => one.id === provider)
-    || settings.exchangeSources.some((one) => one.id === provider);
 }
 
 /**
@@ -329,11 +252,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
   const { t = fallbackTranslate, locale: pageLocale } = props;
   const [status, setStatus] = useState<ChartStatus>({ kind: 'loading' });
   const [documentState, setDocumentState] = useState<PageDocument>(INITIAL_DOCUMENT);
-  /**
-   * 文档真的读过(成功或降级到默认)之后才允许把它的 provider 同步进设置。
-   * `INITIAL_DOCUMENT` 是直连的 `BINANCE:BTCUSDT`,只是占位符。
-   */
-  const [documentReady, setDocumentReady] = useState(false);
   /** 数据源设置;未读到(加载中/失败)时 undefined —— 界面 fail open 到文档里的标的。 */
   const localeRef = useRef(pageLocale);
   localeRef.current = pageLocale;
@@ -416,28 +334,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     sync();
     return off;
   }, [status.kind]);
-
-  /*
-   * 让设置里的「当前数据源」跟着图走,而不是反过来。
-   *
-   * 用户打开一份 `HYPERLIQUID.HOST` 的文档、只改代理就保存时,如果 active 还是
-   * 出厂的 `binance`,保存会把图切到 BINANCE.HOST —— 一个与设置页操作完全无关的
-   * 副作用。这里只改本地草稿(不写盘),用户显式点「设为当前」再保存才会真正换源。
-   */
-  useEffect(() => {
-    // `INITIAL_DOCUMENT` 是直连的 `BINANCE:BTCUSDT`。文档还没读到时它只是占位符,
-    // 拿它同步会把 activeProvider 写成 `direct:binance` —— 之后真正的
-    // `TENCENT.HOST` 文档到达,这个假偏好就会在保存时把图切走。
-    if (settings === undefined || !documentReady) return;
-    const provider = providerIdOf(documentState.symbol);
-    if (settings.activeProvider === provider) return;
-    // 插件 venue 不在设置里:写进草稿只会被 normalizeActive 规整掉,并在下一次保存时
-    // 把图切回内置源。它在文档里的身份已经足够,不需要一个假的 activeProvider。
-    if (!isKnownProvider(settings, provider)) return;
-    const next = { ...settings, activeProvider: provider };
-    settingsRef.current = next;
-    setSettings(next);
-  }, [documentState.symbol, settings, documentReady]);
 
   /*
    * 设置读取独立于文档:两者都失败时页面仍然要能画(各自 fail open)。重新读取
@@ -801,7 +697,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           degraded,
         };
         setDocumentState(documentStateRef.current);
-        setDocumentReady(true);
 
         // 容器由本组件同步渲染,effect 运行时一定在。
         const canvas = canvasRef.current!;
@@ -1057,51 +952,18 @@ export function ChartPage(props: ChartPageProps): ReactElement {
   };
 
   /**
-   * 保存设置,并把图表切到选中的数据源。
+   * 保存设置。
    *
-   * 顺序是刻意的:先 PUT(宿主规整后的那份才是准),再登记 provider,最后才
-   * `setSymbol` —— 反过来的话,切到一个刚加的自定义源会在 provider 还没登记时
-   * 解析失败,而那次失败看起来像「保存把图弄坏了」。
+   * 设置里没有「当前源」:标的的取数端点在文档里,所以保存**不碰**标的 ——
+   * 只把宿主规整后的那份写回本地并按它重登记 provider。
    */
-  const saveSettings = async (
-    next: InvestSettings,
-    options?: { readonly switchProvider?: boolean },
-  ): Promise<InvestSettings> => {
-    /*
-     * 这次保存是不是一次**显式换源**?
-     *
-     * `activeProvider` 装不下插件 venue(它没有设置项),所以不能拿
-     * `saved.activeProvider` 无条件重算标的 —— 打开 `TENCENT.HOST:600519` 只改代理
-     * 会把图切成 `BINANCE.HOST:600519USDT`。判据是「用户选的源 != 当前文档的源」:
-     * 相等 = 只是改设置,保留文档;不等 = 用户在设置页点了「设为当前」。
-     */
-    const documentProvider = providerIdOf(documentStateRef.current.symbol);
+  const saveSettings = async (next: InvestSettings): Promise<InvestSettings> => {
     // 对话框只有在设置读到之后才允许保存,而设置只能经壳读到 —— 这里一定有实例。
     const saved = await settingsApiRef.current!.write(next);
     settingsRef.current = saved;
     setSettings(saved);
     setSettingsError(undefined);
-    const target = controllerRef.current;
-    if (target !== undefined) {
-      target.ensureProviders(providerIdsOf(saved, pluginVenueIdsRef.current));
-      const provider = options?.switchProvider === true ? saved.activeProvider : documentProvider;
-      // 保留当前 ticker:设置页换的是数据源,不是标的。
-      const sourceHint = saved.exchangeSources.find((source) => source.id === provider)?.symbolHint;
-      const ticker = tickerForProvider(provider, tickerOf(documentStateRef.current.symbol), sourceHint);
-      const symbol = `${providerSymbol(provider)}:${ticker}`;
-      if (ticker !== '' && symbol !== documentStateRef.current.symbol) {
-        try {
-          await target.setSymbol(symbol);
-          // 真实 Vela 会随后发 market:changed 落盘;先把页面身份更新掉,第一行
-          // 不必等下一帧。失败时保留旧身份。
-          const nextDocument = { ...documentStateRef.current, symbol };
-          documentStateRef.current = nextDocument;
-          setDocumentState(nextDocument);
-        } catch (error) {
-          setNotice(t('chart.notice.switchFailed', { reason: describeError(error) }));
-        }
-      }
-    }
+    controllerRef.current?.ensureProviders(providerIdsOf(saved, pluginVenueIdsRef.current));
     return saved;
   };
 

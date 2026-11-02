@@ -18,7 +18,7 @@
  * @module dsh-invest-watchlist/client
  */
 
-import { createElement, useSyncExternalStore, type ReactElement } from 'react';
+import { createElement, useMemo, useSyncExternalStore, type ReactElement } from 'react';
 import { ListChecks } from 'lucide-react';
 import { createRoot } from 'react-dom/client';
 import type {
@@ -61,6 +61,7 @@ import type {
   NotificationsLike,
   SidebarRightTabsLike,
   SlotsLike,
+  SessionsSnapshotLike,
   TabSessionProps,
 } from './types.ts';
 
@@ -413,7 +414,14 @@ export function apply(ctx: ClientCtx): void {
                 root = createRoot(container);
                 root.render(createElement(WatchlistSurface, {
                   ctx,
-                  scope: api.workspace === undefined
+                  /*
+                   * 有会话 id 就是「这个会话的工作区」,即使 `api.workspace` 还没到
+                   * (面板先建 DOM、绑定后到,或者宿主拿不到 workspace)。添加/动态
+                   * 分组弹层按 scope 决定写哪一份;有会话却判成 global,会把新标的
+                   * 写进全局自选,而表格读的是工作区那份 —— 看起来就像「加了没反应」。
+                   * 只有连会话都没有时才按全局自选。
+                   */
+                  scope: api.workspace === undefined && api.sessionId === undefined
                     ? { kind: 'global', workspaceId: null, sessionId: null }
                     : { kind: 'workspace', workspaceId: null, sessionId: api.sessionId ?? null },
                   visible: true,
@@ -421,6 +429,8 @@ export function apply(ctx: ClientCtx): void {
                   settings,
                   invest,
                   ...(api.sessionId === undefined ? {} : { sessionId: api.sessionId }),
+                  // 请求带上它,Host 才能在会话服务给不出 cwd 时仍选中本工作区。
+                  ...(api.workspace === undefined ? {} : { workspace: api.workspace }),
                   showAddBar: false,
                   showDetailHint: false,
                   showDetail: detailHost === undefined,
@@ -509,6 +519,20 @@ export function apply(ctx: ClientCtx): void {
       const sessionId = typeof props?.sessionId === 'string'
         ? props.sessionId
         : typeof fromHook === 'string' ? fromHook : undefined;
+      /*
+       * 工作区只能从**会话列表**读: `useSession` 的 snapshot 是客户端会话对象,
+       * 没有 `session.header`。读不到时只带会话头,Host 会按会话 id 解析(有时能成)。
+       * 选择器按 sessionId 缓存 identity,宿主把它当订阅键。
+       */
+      const workspaceSelector = useMemo(
+        () => (snapshot: SessionsSnapshotLike) =>
+          sessionId === undefined ? undefined : snapshot.byId?.[sessionId]?.cwd,
+        [sessionId],
+      );
+      const listed = typeof props?.useSessions === 'function'
+        ? props.useSessions(workspaceSelector)
+        : undefined;
+      const workspace = typeof listed === 'string' && listed.trim() !== '' ? listed : undefined;
       const scope: InvestScope = { kind: 'session', workspaceId: null, sessionId: sessionId ?? null };
       return createElement(WatchlistSurface, {
         ctx,
@@ -517,6 +541,7 @@ export function apply(ctx: ClientCtx): void {
         localeSource,
         settings,
         ...(sessionId === undefined ? {} : { sessionId }),
+        ...(workspace === undefined ? {} : { workspace }),
         ...(invest === undefined ? {} : { invest }),
         onNotify: (message) => {
           try {

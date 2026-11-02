@@ -312,6 +312,7 @@ export function parseOrderIntent(raw: unknown): Parsed<OrderIntent> {
     side,
     qty,
     basis: text(value.basis) ?? '',
+    ...(text(value.exitPlan) === undefined ? {} : { exitPlan: text(value.exitPlan) }),
     ...(value.reduceOnly === true ? { reduceOnly: true } : {}),
     ...(leverage === undefined ? {} : { leverage }),
   };

@@ -38,7 +38,7 @@ test.describe('US-9 交易工作区在投资策略 tab 里', () => {
     await expect(strategyChip).toHaveCount(0);
     await expect(investChip).toBeVisible();
 
-    await chart.locator('.dsh-invest-chart-trade').click();
+    await page.locator('.dsh-invest-chart-trade').first().click();
 
     // 交易工作区出现在**新的** tab 里，并且它是当前选中的那个。
     const trading = page.locator('.dsh-invest-trade-root');
@@ -58,7 +58,7 @@ test.describe('US-9 交易工作区在投资策略 tab 里', () => {
     await page.screenshot({ path: testInfo.outputPath('us9-back-to-chart.png'), fullPage: true });
 
     // 再点钱包：同一个 tab 被激活，不会开出第二个。
-    await chart.locator('.dsh-invest-chart-trade').click();
+    await page.locator('.dsh-invest-chart-trade').first().click();
     await expect(trading).toBeVisible({ timeout: 20_000 });
     await expect(strategyChip).toHaveCount(1);
     await expect(strategyChip).toHaveAttribute('aria-selected', 'true');

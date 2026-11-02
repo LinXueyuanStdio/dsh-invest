@@ -161,6 +161,23 @@ describe('trading contracts', () => {
     }
   });
 
+  it('keeps the agent-written reason and exit plan on the intent', () => {
+    const base = {
+      clientOrderId: 'c1', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000,
+      basis: '4h 突破前高后追多', exitPlan: '跌破 4h EMA20 离场',
+    };
+    const parsed = parseOrderIntent(base);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.value.basis).toBe('4h 突破前高后追多');
+    expect(parsed.value.exitPlan).toBe('跌破 4h EMA20 离场');
+    // 空白退出计划是「没写」,不是一条空字符串。
+    const blank = parseOrderIntent({ ...base, exitPlan: '   ' });
+    expect(blank.ok).toBe(true);
+    if (blank.ok) expect(blank.value.exitPlan).toBeUndefined();
+  });
+
   it('treats an omitted type as a limit order', () => {
     const base = {
       clientOrderId: 'c1', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',

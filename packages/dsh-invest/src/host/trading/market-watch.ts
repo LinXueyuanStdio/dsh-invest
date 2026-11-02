@@ -66,8 +66,8 @@ export interface MarketWatchDeps {
   runs(): readonly TradingRun[];
   /** 某个账户的持仓。 */
   positionsOf(accountId: string): Promise<readonly { readonly instrumentId: string }[]>;
-  /** 当前工作区选中的行情 venue;undefined 表示没配数据源。 */
-  venue(): Promise<string | undefined>;
+  /** 这条 Run 应该订阅的行情 venue;undefined 表示它没有绑定数据源。 */
+  venue(run: TradingRun): Promise<string | undefined>;
   /** 取一段行情:首次补历史与轮询回退都走它。 */
   bars(input: {
     readonly venue: string;
@@ -137,8 +137,19 @@ export interface MarketWatch {
 
 /** 缺省保留的窗口。 */
 const DEFAULT_HISTORY = 200;
-/** 缺省一次 tick 的标的上限。 */
-const DEFAULT_MAX_INSTRUMENTS = 12;
+/**
+ * 缺省一次 tick 的标的上限。
+ *
+ * 这个上限本来是为了约束订阅数量（每条订阅一个 WebSocket，建不起来时退化成轮询，
+ * 轮询会吃交易所的请求配额）。但 12 这个值**小于现实里的 allowlist**，后果不是
+ * 「少盯几个标的」，而是**被截掉的标的没有 tick → 挂在它上面的保护单永远不触发**：
+ * 2026-10-29 的 SPCX 空单就是这样在 144.46 越过了 143.70 的止损还显示 `armed`。
+ *
+ * 保护单是本地构造、靠 `observePrice` 触发的（见 runtime 的 `observePrice`），
+ * 所以「有没有被盯」等于「有没有保护」。上限必须足以覆盖 allowlist 全量，
+ * 否则风控会出现静默空洞。64 够容纳任何现实的 allowlist，又仍然是个有界的数。
+ */
+const DEFAULT_MAX_INSTRUMENTS = 64;
 /** 把盯到的 K 线写进缓存的最小间隔。 */
 const PERSIST_INTERVAL_MS = 60_000;
 
@@ -326,27 +337,41 @@ export function createMarketWatch(deps: MarketWatchDeps): MarketWatch {
       for (const watch of [...watches.values()]) removeWatch(watch);
       return;
     }
-    let venue: string | undefined;
-    try {
-      venue = await deps.venue();
-    } catch (error) {
-      warnOnce('venue', `读取行情源失败:${String(error)}`);
-      return;
-    }
-    if (venue === undefined || venue === '') {
-      for (const watch of [...watches.values()]) removeWatch(watch);
-      return;
-    }
-
     /** key → 这次 tick 期望的订阅。 */
     const desired = new Map<string, { query: WatchQuery; entries: WatchRun[] }>();
     for (const run of running) {
       const execution = run.execution;
       if (execution.kind === 'backtest') continue;
-      const positions = await deps.positionsOf(execution.accountId).catch((error: unknown) => {
-        warnOnce(`positions:${execution.accountId}`, `读取持仓失败(${execution.accountId}):${String(error)}`);
-        return [] as const;
-      });
+      let venue: string | undefined;
+      try {
+        /*
+         * 行情 venue 是**这条 Run 的绑定**:账户执行器声明了就用它(永续账户不在
+         * 现货源上取数),否则用 Run 创建时绑定的数据源。没有绑定就跳过:一个全局
+         * 默认源会让 `BTCUSDT` 因为用户改了别处的设置而指向另一个交易所。
+         */
+        venue = await deps.venue(run);
+      } catch (error) {
+        warnOnce(`venue:${run.id}`, `读取行情源失败(${run.id}):${String(error)}`);
+        continue;
+      }
+      if (venue === undefined || venue === '') {
+        warnOnce(`venue-missing:${run.id}`, `Run ${run.id} 没有绑定数据源,行情订阅跳过`);
+        continue;
+      }
+      /*
+       * 读持仓失败就退化成「空持仓」会让这个 tick 的订阅集合缩水 —— 保护单靠 tick 触发,
+       * 所以缩水等于给持仓撤掉保护。至少要重试一次;两次都失败才降级,并且降级时要
+       * 把 warnOnce 的那次静默丢掉换成「仍在盯着原先那些标的」的语义:
+       * 下面的订阅合并逻辑不会 removeWatch 已经存在的 key(只要它在 desired 里),
+       * 所以真正的保底是 allowlist 全量都在上限内 —— 见 DEFAULT_MAX_INSTRUMENTS 的注释。
+       */
+      let positions = await deps.positionsOf(execution.accountId).catch(() => undefined);
+      if (positions === undefined) {
+        positions = await deps.positionsOf(execution.accountId).catch((error: unknown) => {
+          warnOnce(`positions:${execution.accountId}`, `读取持仓失败(${execution.accountId}):${String(error)}`);
+          return [] as const;
+        });
+      }
       let timeframe = '1';
       try {
         const script = await deps.signalScript(run.strategyId);

@@ -62,6 +62,8 @@ export interface WorkspaceHints {
   readonly cwd?: unknown;
   /** HTTP 请求头 `x-dsh-invest-session` 的会话 id。 */
   readonly sessionId?: unknown;
+  /** HTTP 请求头 `x-dsh-invest-workspace` 的绝对路径。 */
+  readonly workspace?: unknown;
 }
 
 /** 解析器依赖。全部做成 getter:两个宿主服务都可能比 `apply` 晚到。 */
@@ -185,6 +187,14 @@ export function createWorkspaceResolver(deps: WorkspaceResolverDeps = {}): Works
         // 「为什么文件落在 home」只能靠猜。
         warn(`[dsh-invest] session ${sessionId} 没有可用的 cwd,继续回退(检查 ctx.sessions)。`);
       }
+
+      /*
+       * 请求头里的 workspace 是客户端从 `useSession` 直接拿到的路径。它排在
+       * 会话 cwd 之后、env 之前:会话服务可用时会话才是真源;会话服务缺席时,
+       * 这条比进程 cwd 可靠得多。
+       */
+      const headerWorkspace = absolutePath(hints.workspace, '客户端 workspace 头', warn);
+      if (headerWorkspace !== undefined) return canonical(headerWorkspace);
 
       const configured = absolutePath(envOf(), 'DSH_INVEST_WORKSPACE', warn);
       if (configured !== undefined) return configured;

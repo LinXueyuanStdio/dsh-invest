@@ -14,8 +14,14 @@
  * @module dsh-invest/host/trading/binance
  */
 
-import { orderPrice } from '../../shared/trading/index.ts';
-import type { OrderIntent, OrderStatusView, HoldingView, RestingOrder, TradingAccount } from '../../shared/trading/index.ts';
+import type {
+  HoldingView,
+  OrderIntent,
+  OrderStatusView,
+  RestingOrder,
+  TradingAccount,
+  TradingExecutor,
+} from 'dsh-invest';
 import {
   binanceSymbol,
   createBinanceRest,
@@ -26,7 +32,10 @@ import {
   type BinanceFetch,
   type CredentialPrefixDefaults,
 } from './binance-rest.ts';
-import type { TradingExecutor } from './executors.ts';
+
+/** 订单的参考价(与核心 `shared/trading` 的同类函数同义)。 */
+const orderPrice = (intent: OrderIntent): number =>
+  intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
 
 export { binanceSymbol, type BinanceFetch, type BinanceFetchResponse } from './binance-rest.ts';
 

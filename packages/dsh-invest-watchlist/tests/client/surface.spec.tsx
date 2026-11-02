@@ -199,8 +199,6 @@ function applyOps(doc: WatchlistDocument, ops: Array<Record<string, unknown>>): 
 
 /** 一次 fetch 的选项。 */
 interface FetchOptions {
-  /** 设置面的 activeProvider(裸代码补 venue 用)。 */
-  readonly activeProvider?: string;
   /** 每条行情的覆盖字段(market/stale/providerId…)。 */
   readonly quote?: Record<string, unknown>;
   /** 按 instrumentId 覆盖字段(不同行有不同 pct 时用)。 */
@@ -219,15 +217,11 @@ function makeFetch(initial: WatchlistDocument = baseDocument(), options: FetchOp
   /** 下一次读挂住,直到 release()(用来观察「刷新中」那一帧)。 */
   let holdNext = false;
   let releaseRead: (() => void) | undefined;
-  const activeProvider = options.activeProvider ?? 'binance';
   const quotePatch = options.quote ?? {};
   let quoteCalls = 0;
   const fetch = vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
     const method = init?.method ?? 'GET';
     calls.push({ url, method, ...(init?.body === undefined ? {} : { body: JSON.parse(init.body) }) });
-    if (url.includes('/settings')) {
-      return { ok: true, status: 200, json: async () => ({ settings: { activeProvider } }) };
-    }
     if (method === 'GET' && url.includes('/watchlist') && holdNext) {
       holdNext = false;
       return new Promise((resolve) => {

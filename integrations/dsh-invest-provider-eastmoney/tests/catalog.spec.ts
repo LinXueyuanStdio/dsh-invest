@@ -1,0 +1,144 @@
+/** 目录:分页、两种 `diff` 形状、列序与标的上报。 */
+
+import { describe, expect, it } from 'vitest';
+import {
+  CATALOG_PAGE_SIZE,
+  catalogUrl,
+  fetchCatalog,
+  parseCatalogPage,
+  venueSymbolOf,
+} from '../src/host/catalog.ts';
+
+/** 造一页 clist 响应。 */
+function page(rows: Array<{ f12: string; f13: number; f14: string }>, total?: number): unknown {
+  return {
+    rc: 0,
+    data: {
+      ...(total === undefined ? {} : { total }),
+      diff: rows,
+    },
+  };
+}
+
+describe('catalog', () => {
+  it('解析一页:代码/市场/名称,缺名退回代码', () => {
+    const parsed = parseCatalogPage(page([
+      { f12: '510050', f13: 1, f14: '上证50ETF华夏' },
+      { f12: '159915', f13: 0, f14: '' },
+    ], 2));
+    expect(parsed.total).toBe(2);
+    expect(parsed.rows).toBe(2);
+    expect(parsed.instruments).toEqual([
+      { code: '510050', market: 1, name: '上证50ETF华夏' },
+      { code: '159915', market: 0, name: '159915' },
+    ]);
+  });
+
+  it('diff 是按序号作键的对象时也解析(上游两种形状)', () => {
+    const parsed = parseCatalogPage({
+      rc: 0,
+      data: { total: 1, diff: { 0: { f12: '510300', f13: 1, f14: '沪深300ETF' } } },
+    });
+    expect(parsed.instruments).toEqual([{ code: '510300', market: 1, name: '沪深300ETF' }]);
+  });
+
+  it('坏行只丢那一行,不整页作废', () => {
+    const parsed = parseCatalogPage(page([
+      { f12: '510050', f13: 1, f14: '好的' },
+      { f12: 'abc', f13: 1, f14: '代码坏了' },
+      { f12: '510300', f13: 9 as unknown as number, f14: '市场坏了' },
+      // 代码段不是场内基金:目录与 accepts 共用同一只筛子,这种行不能上报 ——
+      // 否则搜索里会出现一只点开必然 not-covered 的标的。
+      { f12: '600519', f13: 1, f14: '股票不是这个源' },
+    ]));
+    expect(parsed.instruments.map((item) => item.code)).toEqual(['510050']);
+    // 原始行数用于推进游标:坏的也要算进去,否则漏页。
+    expect(parsed.rows).toBe(4);
+  });
+
+  it('rc 非 0 是上游自己的错', () => {
+    expect(() => parseCatalogPage({ rc: 102, data: null })).toThrow(/rc=102/);
+  });
+
+  it('URL 带上固定参数与分页', () => {
+    const url = new URL(catalogUrl(3, CATALOG_PAGE_SIZE));
+    expect(url.pathname).toBe('/api/qt/clist/get');
+    expect(url.searchParams.get('pn')).toBe('3');
+    expect(url.searchParams.get('pz')).toBe(String(CATALOG_PAGE_SIZE));
+    expect(url.searchParams.get('fs')).toContain('MK0021');
+    expect(url.searchParams.get('fields')).toBe('f12,f13,f14');
+  });
+
+  it('逐页读完:短页即停,重复代码按市场去重', async () => {
+    const urls: string[] = [];
+    const pages = [
+      page([
+        { f12: '510050', f13: 1, f14: '上证50ETF' },
+        { f12: '159915', f13: 0, f14: '创业板ETF' },
+      ], 3),
+      page([
+        // 同一个代码在两个市场是两只标的;同一市场重复只留一条。
+        { f12: '510050', f13: 1, f14: '上证50ETF(重复)' },
+        { f12: '510050', f13: 0, f14: '同代码另一市场' },
+      ], 3),
+    ];
+    const http = async (url: string): Promise<{ status: number; body: unknown }> => {
+      urls.push(url);
+      return { status: 200, body: pages[urls.length - 1] };
+    };
+    const instruments = await fetchCatalog(http, { pageSize: 2 });
+    expect(urls).toHaveLength(2);
+    expect(instruments.map((one) => `${one.market}.${one.code}`)).toEqual([
+      '1.510050',
+      '0.159915',
+      '0.510050',
+    ]);
+  });
+
+  it('HTTP 非 2xx 折成可读错误', async () => {
+    const http = async (): Promise<{ status: number; body: unknown }> => ({ status: 503, body: null });
+    await expect(fetchCatalog(http, { pageSize: 2 })).rejects.toThrow(/HTTP 503/);
+  });
+
+  /*
+   * 目录主站(push2)在部分网络下**连接直接失败**,而东财的编号镜像回同一份数据
+   * (实测 2026-11-02:push2 空回复、84.push2 回 total=1657)。回退必须换到那台,
+   * 而且要**记住**它,不能每页都把失败的主站再试一遍。
+   */
+  it('主机回退:主站连不上时退到镜像,并在后续页沿用镜像', async () => {
+    const hosts: string[] = [];
+    const http = async (url: string): Promise<{ status: number; body: unknown }> => {
+      hosts.push(new URL(url).origin);
+      if (hosts.length === 1) throw new Error('fetch failed');
+      return {
+        status: 200,
+        body: page([
+          { f12: '510050', f13: 1, f14: '上证50ETF' },
+          { f12: '159915', f13: 0, f14: '创业板ETF' },
+        ], 4),
+      };
+    };
+    const instruments = await fetchCatalog(http, { pageSize: 2 });
+    expect(instruments).toHaveLength(2);
+    expect(hosts[0]).toBe('https://push2.eastmoney.com');
+    // 后续页直接从镜像开始:主站只被试过一次。
+    expect(hosts).toHaveLength(3);
+    expect(hosts.filter((one) => one === 'https://push2.eastmoney.com')).toHaveLength(1);
+    expect(hosts.slice(1).every((one) => one === 'https://84.push2.eastmoney.com')).toBe(true);
+  });
+
+  it('所有主机都失败:错误说清试了几台', async () => {
+    const http = async (): Promise<{ status: number; body: unknown }> => {
+      throw new Error('fetch failed');
+    };
+    await expect(fetchCatalog(http, { pageSize: 2 })).rejects.toThrow(/已试 4 台主机.*fetch failed/);
+  });
+
+  it('上报给核心的标的带 type: etf(Vela 的 ETFs 页签只认这个值)', () => {
+    expect(venueSymbolOf({ code: '510050', market: 1, name: '上证50ETF' })).toEqual({
+      ticker: '510050',
+      description: '上证50ETF',
+      type: 'etf',
+    });
+  });
+});

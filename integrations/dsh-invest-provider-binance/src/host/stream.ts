@@ -1,0 +1,113 @@
+/**
+ * Binance 现货 / 测试网 / 永续的 WebSocket 推送描述。
+ *
+ * 与 `venue.ts` 同一条纪律:核心只保留「推送描述」这个契约(`VenueStream`)与
+ * 连接/重连/轮询回退的通用实现,频道怎么拼、帧怎么读留在本包。
+ *
+ * @module dsh-invest-provider-binance/host/stream
+ */
+
+import type { FeedBar, VenueStream } from 'dsh-invest';
+
+/** 上游帧解析结果(与核心 `StreamBar` 同形)。 */
+export interface StreamBar {
+  readonly bar: FeedBar;
+  readonly closed?: boolean;
+}
+
+/** Binance 周期映射(Vela 分钟写法 → Binance interval)。 */
+const BINANCE_STREAM_INTERVALS: Record<string, string> = {
+  '1': '1m',
+  '3': '3m',
+  '5': '5m',
+  '15': '15m',
+  '30': '30m',
+  '60': '1h',
+  '120': '2h',
+  '240': '4h',
+  '360': '6h',
+  '480': '8h',
+  '720': '12h',
+  D: '1d',
+  W: '1w',
+  M: '1M',
+};
+
+/** 有限数;字符串数字也认。 */
+function numberOf(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  return undefined;
+}
+
+/** 上游把一根 K 线放在 `k` 里(Binance)或直接给出。 */
+function recordOf(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined;
+}
+
+/** `BTC/USDT` / `BINANCE:BTCUSDT` → `BTCUSDT`(频道名只认这种写法)。 */
+function tickerOf(ticker: string): string {
+  return ticker
+    .replace(/^[^:]*:/, '')
+    .replace(/[^A-Za-z0-9]/gu, '')
+    .toUpperCase();
+}
+
+/**
+ * 读 Binance 的 kline 帧。
+ *
+ * 单个流是 `{e:'kline',k:{…}}`;组合流多包一层 `{stream,data}`。`x` 是上游
+ * 自己的「这根已收盘」,比按时间猜可靠。
+ */
+export function parseBinanceFrame(payload: unknown): StreamBar[] {
+  const outer = recordOf(payload);
+  if (outer === undefined) return [];
+  const frame = recordOf(outer['data']) ?? outer;
+  const k = recordOf(frame['k']);
+  if (k === undefined) return [];
+  const time = numberOf(k['t']);
+  const open = numberOf(k['o']);
+  const high = numberOf(k['h']);
+  const low = numberOf(k['l']);
+  const close = numberOf(k['c']);
+  if (time === undefined || open === undefined || high === undefined || low === undefined || close === undefined) {
+    return [];
+  }
+  const volume = numberOf(k['v']);
+  return [{
+    bar: { time, open, high, low, close, ...(volume === undefined ? {} : { volume }) },
+    closed: k['x'] === true,
+  }];
+}
+
+/**
+ * 造一个 Binance 现货/永续的推送描述。
+ * @param id - venue id。
+ * @param origin - WebSocket origin(不含 `/ws`)。
+ * @param path - 频道路径前缀;现货与永续都是 `/ws`。
+ */
+export function binanceStream(id: string, origin: string, path = '/ws'): VenueStream {
+  return {
+    id,
+    url(query) {
+      const interval = BINANCE_STREAM_INTERVALS[query.timeframe];
+      if (interval === undefined) return undefined;
+      return `${origin}${path}/${tickerOf(query.ticker).toLowerCase()}@kline_${interval}`;
+    },
+    parse: parseBinanceFrame,
+  };
+}
+
+/** 三个 Binance venue 的推送描述。 */
+export function binanceStreams(): VenueStream[] {
+  return [
+    binanceStream('binance', 'wss://data-stream.binance.vision'),
+    binanceStream('binance-testnet', 'wss://stream.testnet.binance.vision'),
+    binanceStream('binancefutures', 'wss://fstream.binance.com'),
+  ];
+}

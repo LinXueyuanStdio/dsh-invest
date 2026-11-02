@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createHmac } from 'node:crypto';
-import { binanceCredentialPrefix, binanceSymbol, createBinanceExecutor, type BinanceFetch } from '../../../src/host/trading/binance.ts';
-import { DEFAULT_RISK_LIMITS, type TradingAccount } from '../../../src/shared/trading/index.ts';
+import { binanceCredentialPrefix, binanceSymbol, createBinanceExecutor, type BinanceFetch } from '../src/host/binance-spot.ts';
+import { DEFAULT_RISK_LIMITS, type TradingAccount } from '../../../packages/dsh-invest/src/shared/trading/index.ts';
 
 function account(mode: TradingAccount['mode'] = 'testnet', credentialRef?: { testnet?: string; live?: string }): TradingAccount {
   return {

@@ -25,6 +25,7 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { Bitcoin, Database, History, Info, Network, SlidersHorizontal, Wallet, X } from 'lucide-react';
 import type { UpdateCheckResult } from '../../shared/about.ts';
+import { DEFAULT_LOCALE, resolveText, type LocalizedText } from '../../shared/locale.ts';
 import type { PluginSourceInfo } from '../../shared/sources.ts';
 import {
   PLUGIN_AUTHOR,
@@ -39,14 +40,11 @@ import { describeError } from '../../shared/errors.ts';
 import {
   DEFAULT_PROVIDER_PROXY,
   DEFAULT_SETTINGS,
-  DIRECT_PREFIX,
-  DIRECT_PROVIDERS,
   isCustomProviderId,
   isHttpUrl,
   MAX_CUSTOM_PROVIDERS,
   type BuiltinProviderSettings,
   type CustomProviderSettings,
-  type DirectProviderSettings,
   type ExchangeSourceSettings,
   type InvestSettings,
   type ProviderProxySettings,
@@ -104,10 +102,7 @@ export interface PreferencesDialogProps {
   /** 关闭(Esc / 遮罩 / 取消)。 */
   readonly onClose: () => void;
   /** 保存;resolve 宿主规整后的设置,reject 时对话框留在原地显示原因。 */
-  readonly onSave: (
-    next: InvestSettings,
-    options?: { readonly switchProvider?: boolean },
-  ) => Promise<InvestSettings>;
+  readonly onSave: (next: InvestSettings) => Promise<InvestSettings>;
   /** 检查更新;网络失败会 reject。 */
   readonly checkUpdate: () => Promise<UpdateCheckResult>;
   /** 用尚未保存的代理草稿测一次出站;网络失败会 reject。 */
@@ -122,6 +117,11 @@ export interface PreferencesDialogProps {
   readonly version: string;
   /** 构建时间戳(构建注入)。 */
   readonly build: string;
+}
+
+/** 把插件给的 LocalizedText 折成当前语言。 */
+function localTextOf(t: Translate, value: LocalizedText): string {
+  return resolveText(value, t.locale ?? DEFAULT_LOCALE);
 }
 
 /**
@@ -159,6 +159,7 @@ export function PreferencesDialog({
   const [addError, setAddError] = useState<string | undefined>(undefined);
   const [pluginSources, setPluginSources] = useState<readonly PluginSourceInfo[]>([]);
   const [pluginError, setPluginError] = useState<string | undefined>(undefined);
+  const [pluginLoaded, setPluginLoaded] = useState(false);
   const [pluginReload, setPluginReload] = useState(0);
   const firstControl = useRef<HTMLButtonElement | null>(null);
   // 重新读取成功后把草稿换成宿主给的那份(失败时不会走到这里)。
@@ -167,6 +168,7 @@ export function PreferencesDialog({
   // 插件数据源由别的插件异步注册:打开对话框时读一次,失败给可重试说明。
   useEffect(() => {
     let cancelled = false;
+    setPluginLoaded(false);
     void (async () => {
       try {
         const sources = await loadSources();
@@ -177,6 +179,8 @@ export function PreferencesDialog({
       } catch (failure) {
         if (cancelled) return;
         setPluginError(describeError(failure));
+      } finally {
+        if (!cancelled) setPluginLoaded(true);
       }
     })();
     return () => { cancelled = true; };
@@ -207,16 +211,13 @@ export function PreferencesDialog({
    * 开关类改动立即落盘(对齐 dsh-git 的偏好行为:开关不是草稿,改了就生效)。
    * 文本框仍然留在草稿里,由底部「保存」统一提交;否则每敲一个字符就发一次 PUT。
    */
-  const autoSave = async (
-    next: InvestSettings,
-    switchProvider = false,
-  ): Promise<void> => {
+  const autoSave = async (next: InvestSettings): Promise<void> => {
     setDraft(next);
     if (saving) return;
     setSaving(true);
     setSaveError(undefined);
     try {
-      const saved = await onSave(next, switchProvider ? { switchProvider } : undefined);
+      const saved = await onSave(next);
       setDraft(saved);
     } catch (failure) {
       setSaveError(t('prefs.saveFailed', { message: describeError(failure) }));
@@ -225,22 +226,7 @@ export function PreferencesDialog({
     }
   };
 
-  /** 选当前源:与开关一样立即落盘,图表马上切过去。 */
-  const chooseActive = (providerId: string): void => {
-    if (draft === undefined) return;
-    void autoSave({ ...draft, activeProvider: providerId }, true);
-  };
-
-  /** 只改一项浏览器直连源。 */
-  const patchDirect = (id: string, patch: Partial<DirectProviderSettings>): void => {
-    setDraft((current) => current === undefined ? current : {
-      ...current,
-      direct: current.direct.map((provider) =>
-        provider.id === id ? { ...provider, ...patch } : provider),
-    });
-  };
-
-  /** 删除一项自定义源;如果它正好是当前源,交给宿主在保存时重新选。 */
+  /** 删除一项自定义源;没有全局「当前源」需要跟着重选。 */
   const removeCustom = (id: string): void => {
     setDraft((current) => current === undefined ? current : {
       ...current,
@@ -597,7 +583,6 @@ export function PreferencesDialog({
     <div
       className="dsh-invest-dialog-provider"
       key={`builtin:${provider.id}`}
-      data-active={provider.id === draft?.activeProvider}
     >
       <div className="dsh-invest-dialog-provider-head">
         <label className="dsh-invest-dialog-check">
@@ -612,16 +597,6 @@ export function PreferencesDialog({
         </label>
         <span className="dsh-invest-dialog-kind">{t('prefs.data.builtin')}</span>
         <code className="dsh-invest-dialog-provider-code">{provider.id.toUpperCase()}.HOST</code>
-        <div className="dsh-invest-dialog-provider-actions">
-          <button
-            type="button"
-            className="dsh-invest-dialog-use"
-            aria-pressed={provider.id === draft?.activeProvider}
-            onClick={() => { chooseActive(provider.id); }}
-          >
-            {provider.id === draft?.activeProvider ? t('prefs.data.active') : t('prefs.data.setActive')}
-          </button>
-        </div>
       </div>
       <div className="dsh-invest-dialog-provider-fields">
         <label className="dsh-invest-dialog-field">
@@ -651,7 +626,6 @@ export function PreferencesDialog({
     <div
       className="dsh-invest-dialog-provider"
       key={`custom:${provider.id}`}
-      data-active={provider.id === draft?.activeProvider}
     >
       <div className="dsh-invest-dialog-provider-head">
         <label className="dsh-invest-dialog-check">
@@ -667,14 +641,6 @@ export function PreferencesDialog({
         <span className="dsh-invest-dialog-kind">{t('prefs.data.custom')}</span>
         <code className="dsh-invest-dialog-provider-code">{provider.id.toUpperCase()}.HOST</code>
         <div className="dsh-invest-dialog-provider-actions">
-          <button
-            type="button"
-            className="dsh-invest-dialog-use"
-            aria-pressed={provider.id === draft?.activeProvider}
-            onClick={() => { chooseActive(provider.id); }}
-          >
-            {provider.id === draft?.activeProvider ? t('prefs.data.active') : t('prefs.data.setActive')}
-          </button>
           <button
             type="button"
             className="dsh-invest-dialog-remove"
@@ -708,43 +674,6 @@ export function PreferencesDialog({
     </div>
   );
 
-  /** 一项浏览器直连源。 */
-  const directRow = (provider: DirectProviderSettings): ReactElement => (
-    <div
-      className="dsh-invest-dialog-provider"
-      key={`direct:${provider.id}`}
-      data-active={`${DIRECT_PREFIX}${provider.id}` === draft?.activeProvider}
-    >
-      <div className="dsh-invest-dialog-provider-head">
-        <label className="dsh-invest-dialog-check">
-          <input
-            type="checkbox"
-            className="dsh-invest-dialog-switch dsh-invest-dialog-provider-switch"
-            checked={provider.enabled}
-            aria-label={`${provider.label} ${t('prefs.data.enabled')}`}
-            onChange={(event) => { patchDirect(provider.id, { enabled: event.currentTarget.checked }); }}
-          />
-          <span className="dsh-invest-dialog-provider-name">{provider.label}</span>
-        </label>
-        <span className="dsh-invest-dialog-kind">{t('prefs.data.direct')}</span>
-        <code className="dsh-invest-dialog-provider-code">{provider.id.toUpperCase()}</code>
-        <div className="dsh-invest-dialog-provider-actions">
-          <button
-            type="button"
-            className="dsh-invest-dialog-use"
-            aria-pressed={`${DIRECT_PREFIX}${provider.id}` === draft?.activeProvider}
-            onClick={() => { chooseActive(`${DIRECT_PREFIX}${provider.id}`); }}
-          >
-            {`${DIRECT_PREFIX}${provider.id}` === draft?.activeProvider
-              ? t('prefs.data.active')
-              : t('prefs.data.setActive')}
-          </button>
-        </div>
-      </div>
-      <p className="dsh-invest-dialog-hint">{t('prefs.data.directHint')}</p>
-    </div>
-  );
-
   /**
    * 交易所操作写回了设置:只合并 `exchanges` / `exchangeSources`,其余草稿保留。
    *
@@ -755,29 +684,10 @@ export function PreferencesDialog({
     readonly exchanges: readonly import('../../shared/settings.ts').ExchangeConnectionSettings[];
     readonly exchangeSources: readonly ExchangeSourceSettings[];
   }): void => {
-    setDraft((current) => {
-      if (current === undefined) return current;
-      /*
-       * 只在新卡片出现/消失时修 `activeProvider`。新建一把 Key 不自动把图表切到
-       * 它的源:那是用户点「设为当前」的动作,静默切换会让人以为图自己变了。
-       */
-      const alive = new Set([
-        ...current.builtins.filter((provider) => provider.enabled).map((provider) => provider.id),
-        ...current.custom.filter((provider) => provider.enabled).map((provider) => provider.id),
-        ...current.direct.filter((provider) => provider.enabled).map((provider) => `${DIRECT_PREFIX}${provider.id}`),
-        ...cards.exchangeSources.map((source) => source.id),
-      ]);
-      const nextActive = alive.has(current.activeProvider)
-        ? current.activeProvider
-        : current.builtins.find((provider) => provider.enabled)?.id
-          ?? cards.exchangeSources[0]?.id
-          ?? current.activeProvider;
-      return {
-        ...current,
-        exchanges: [...cards.exchanges],
-        exchangeSources: [...cards.exchangeSources],
-        activeProvider: nextActive,
-      };
+    setDraft((current) => current === undefined ? current : {
+      ...current,
+      exchanges: [...cards.exchanges],
+      exchangeSources: [...cards.exchangeSources],
     });
   };
 
@@ -794,7 +704,7 @@ export function PreferencesDialog({
     </div>
   );
 
-  /** 一张由交易所 Key 派生的数据源卡(只读,可设为当前源)。 */
+  /** 一张由交易所 Key 派生的数据源卡(只读;端点由标的自己选)。 */
   const exchangeSourceRow = (source: ExchangeSourceSettings, current: InvestSettings): ReactElement => {
     const connection = current.exchanges.find((item) => item.id === source.connectionId);
     const marketKind = exchangeMarketKind(source.market);
@@ -802,23 +712,12 @@ export function PreferencesDialog({
       <div
         className="dsh-invest-dialog-provider"
         key={`exchange:${source.id}`}
-        data-active={source.id === current.activeProvider}
         data-managed="true"
       >
         <div className="dsh-invest-dialog-provider-head">
           <span className="dsh-invest-dialog-provider-name">{source.label}</span>
           <span className="dsh-invest-dialog-kind">{t('prefs.data.exchange')}</span>
           <code className="dsh-invest-dialog-provider-code">{source.id.toUpperCase()}.HOST</code>
-          <div className="dsh-invest-dialog-provider-actions">
-            <button
-              type="button"
-              className="dsh-invest-dialog-use"
-              aria-pressed={source.id === current.activeProvider}
-              onClick={() => { chooseActive(source.id); }}
-            >
-              {source.id === current.activeProvider ? t('prefs.data.active') : t('prefs.data.setActive')}
-            </button>
-          </div>
         </div>
         <p className="dsh-invest-dialog-hint">
           {connection === undefined ? source.connectionId : connection.label}
@@ -833,19 +732,28 @@ export function PreferencesDialog({
   };
 
   /** 金融数据页。 */
-  const dataPanel = (current: InvestSettings): ReactElement => (
+  const dataPanel = (current: InvestSettings): ReactElement => {
+    const enabledHost = current.builtins.filter((provider) => provider.enabled).length
+      + current.custom.filter((provider) => provider.enabled).length;
+    const enabledExchange = current.exchangeSources.filter((source) => source.enabled).length;
+    // 插件 venue 没有开关:装了就可用,所以「有没有源」要把它们算进来。
+    const pluginVenues = pluginSources.filter((source) => source.venue !== undefined).length;
+    const hostRows = current.builtins.length + current.custom.length;
+    const usable = enabledHost + enabledExchange + pluginVenues > 0;
+    return (
     <div className="dsh-invest-dialog-panel">
       {sectionHead(t('prefs.tab.data'), t('prefs.data.desc'))}
       <p className="dsh-invest-dialog-hint">{t('prefs.data.intro')}</p>
-      <div className="dsh-invest-dialog-list-head">
-        <span>{t('prefs.data.hostTitle')}</span>
-        <span className="dsh-invest-dialog-count">
-          {current.builtins.filter((provider) => provider.enabled).length
-            + current.custom.filter((provider) => provider.enabled).length}
-        </span>
-      </div>
-      {current.builtins.map(builtinRow)}
-      {current.custom.map(customRow)}
+      {hostRows === 0 ? null : (
+        <>
+          <div className="dsh-invest-dialog-list-head">
+            <span>{t('prefs.data.hostTitle')}</span>
+            <span className="dsh-invest-dialog-count">{enabledHost}</span>
+          </div>
+          {current.builtins.map(builtinRow)}
+          {current.custom.map(customRow)}
+        </>
+      )}
       <div className="dsh-invest-dialog-list-head">
         <span>{t('prefs.data.exchangeTitle')}</span>
         <span className="dsh-invest-dialog-count">{current.exchangeSources.length}</span>
@@ -879,25 +787,16 @@ export function PreferencesDialog({
       {pluginSources.map((source) => (
         <div className="dsh-invest-dialog-plugin" key={source.id}>
           <div className="dsh-invest-dialog-provider-head">
-            <span className="dsh-invest-dialog-provider-name">{source.label}</span>
+            <span className="dsh-invest-dialog-provider-name">{localTextOf(t, source.label)}</span>
             <span className="dsh-invest-dialog-kind">{t('prefs.data.plugin')}</span>
             <code className="dsh-invest-dialog-provider-code">{source.id}</code>
           </div>
           {source.description === undefined ? null : (
-            <p className="dsh-invest-dialog-hint">{source.description}</p>
+            <p className="dsh-invest-dialog-hint">{localTextOf(t, source.description)}</p>
           )}
         </div>
       ))}
-      <div className="dsh-invest-dialog-list-head">
-        <span>{t('prefs.data.directTitle')}</span>
-        <span className="dsh-invest-dialog-count">
-          {current.direct.filter((provider) => provider.enabled).length}
-        </span>
-      </div>
-      <p className="dsh-invest-dialog-hint">{t('prefs.data.directDesc')}</p>
-      {current.direct.map(directRow)}
-      {current.builtins.every((provider) => !provider.enabled)
-        && current.custom.every((provider) => !provider.enabled)
+      {pluginLoaded && pluginError === undefined && !usable
         ? <p className="dsh-invest-dialog-error">{t('prefs.data.empty')}</p>
         : null}
       <div className="dsh-invest-dialog-add">
@@ -949,7 +848,8 @@ export function PreferencesDialog({
         {addError === undefined ? null : <p className="dsh-invest-dialog-error">{addError}</p>}
       </div>
     </div>
-  );
+    );
+  };
 
   /** 关于页。 */
   const aboutPanel = (): ReactElement => (

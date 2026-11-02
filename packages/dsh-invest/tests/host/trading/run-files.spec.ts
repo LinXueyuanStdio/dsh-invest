@@ -61,7 +61,7 @@ describe('run files', () => {
     const dir = join(root, 'strategies', 'main', 'runs', 'btc-breakout');
     expect(files.map((file) => file.name)).toEqual([
       'README.md', 'audit.jsonl', 'checkpoint.json', 'events.jsonl',
-      'positions.jsonl', 'result.json', 'run.log', 'transactions.jsonl',
+      'position.csv', 'result.json', 'run.log', 'transaction.csv',
     ]);
     const checkpoint = files.find((file) => file.name === 'checkpoint.json') as RunFile;
     expect(checkpoint.size).toBe((await readFile(join(dir, 'checkpoint.json'))).byteLength);
@@ -126,7 +126,7 @@ describe('run files', () => {
     expect(listed.status).toBe(200);
     const files = listed.body.files as RunFile[];
     expect(files.map((file) => file.name)).toEqual(expect.arrayContaining([
-      'checkpoint.json', 'result.json', 'transactions.jsonl',
+      'checkpoint.json', 'result.json', 'transaction.csv',
     ]));
     expect(files[0]!.updatedAt).toBeGreaterThan(0);
     await expect(call(`/trading/runs/${runId}/files`, 'HEAD')).resolves.toMatchObject({ status: 200 });

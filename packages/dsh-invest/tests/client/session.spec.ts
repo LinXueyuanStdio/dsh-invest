@@ -10,14 +10,19 @@ import { afterEach, describe, expect, test } from 'vitest';
 import {
   getSessionId,
   setRequestLocale,
+  rememberSessionWorkspace,
+  setRequestWorkspace,
   setSessionId,
   withSessionHeader,
+  workspaceOfSession,
 } from '../../src/client/session.ts';
-import { LOCALE_HEADER, SESSION_HEADER } from '../../src/shared/session.ts';
+import { LOCALE_HEADER, SESSION_HEADER, WORKSPACE_HEADER } from '../../src/shared/session.ts';
 
 afterEach(() => {
   setSessionId(undefined);
   setRequestLocale(undefined);
+  setRequestWorkspace(undefined);
+  localStorage.clear();
 });
 
 describe('setSessionId / getSessionId', () => {
@@ -36,6 +41,20 @@ describe('setSessionId / getSessionId', () => {
     }
     setSessionId('   ');
     expect(getSessionId()).toBeUndefined();
+  });
+});
+
+describe('session workspace cache', () => {
+  test('remembers per session and ignores empty values', () => {
+    rememberSessionWorkspace('session-a', '/ws/a');
+    rememberSessionWorkspace('session-b', '/ws/b');
+    expect(workspaceOfSession('session-a')).toBe('/ws/a');
+    expect(workspaceOfSession('session-b')).toBe('/ws/b');
+    expect(workspaceOfSession('missing')).toBeUndefined();
+    rememberSessionWorkspace('session-a', '');
+    rememberSessionWorkspace(undefined, '/ws/x');
+    expect(workspaceOfSession('session-a')).toBe('/ws/a');
+    expect(workspaceOfSession(undefined)).toBeUndefined();
   });
 });
 
@@ -67,6 +86,19 @@ describe('withSessionHeader', () => {
     });
     setRequestLocale(undefined);
     expect(withSessionHeader()).toEqual({ [SESSION_HEADER]: 'session-a' });
+  });
+
+  test('工作区头只在有值时才带:会话服务缺席时 Host 仍能选对目录', () => {
+    setRequestWorkspace('/Users/lxy/project');
+    expect(withSessionHeader()).toEqual({ [WORKSPACE_HEADER]: '/Users/lxy/project' });
+    setSessionId('session-a');
+    expect(withSessionHeader()).toEqual({
+      [SESSION_HEADER]: 'session-a',
+      [WORKSPACE_HEADER]: '/Users/lxy/project',
+    });
+    setRequestWorkspace('');
+    setSessionId(undefined);
+    expect(withSessionHeader()).toEqual({});
   });
 
   test('空白/非字符串语言不写头', () => {

@@ -11,10 +11,10 @@ import { describe, expect, it } from 'vitest';
 import {
   binanceFuturesCredentialPrefix,
   createBinanceFuturesExecutor,
-} from '../../../src/host/trading/binance-futures.ts';
-import { binanceSymbol, type BinanceFetch } from '../../../src/host/trading/binance.ts';
-import type { BinanceFetchResponse } from '../../../src/host/trading/binance-rest.ts';
-import { DEFAULT_RISK_LIMITS, type TradingAccount } from '../../../src/shared/trading/index.ts';
+} from '../src/host/binance-futures.ts';
+import { binanceSymbol, type BinanceFetch } from '../src/host/binance-spot.ts';
+import type { BinanceFetchResponse } from '../src/host/binance-rest.ts';
+import { DEFAULT_RISK_LIMITS, type TradingAccount } from '../../../packages/dsh-invest/src/shared/trading/index.ts';
 
 function account(
   mode: TradingAccount['mode'] = 'testnet',
@@ -745,5 +745,47 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     const bare = exchange({ '/fapi/v1/premiumIndex': () => reply({ lastFundingRate: '0.0001' }) });
     const minimal = createBinanceFuturesExecutor({ env: creds, fetch: bare.fetch, now: () => 1 });
     await expect(minimal.funding?.(account('testnet'), 'BTC/USDT')).resolves.toEqual({ instrumentId: 'BTC/USDT', rate: 0.0001 });
+  });
+
+  /*
+   * 交易所侧止损限价单（币安 STOP）。
+   *
+   * 与宿主侧保护单的区别是**谁来盯触发价**：宿主侧靠 observePrice（网络断了就
+   * 不触发，2026-11-01 实测断了 8.5 小时），交易所侧托管在币安，与 agent 无关。
+   * 它仍然是限价单，所以 D-25（live 禁市价）依然成立 —— 这条测试钉住的正是
+   * 「带 stopPrice 时发的是 STOP 而不是 LIMIT，但字段仍然全是限价单那一套」。
+   */
+  it('带 stopPrice 的限价单发成 STOP(止损限价),而不是 LIMIT', async () => {
+    const { fetch, calls } = exchange({
+      '/fapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),
+      '/fapi/v1/order': () => reply({ orderId: 21, status: 'NEW', executedQty: '0' }),
+    });
+    const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 1 });
+    await expect(executor.place({ ...intent, qty: 0.01, limitPrice: 60_100, stopPrice: 60_000 }, account('testnet')))
+      .resolves.toMatchObject({ resting: true, clientOrderId: 'c1', type: 'limit', price: 60_100 });
+
+    const post = calls.find((call) => call.init?.method === 'POST')!;
+    const query = new URL(post.url).searchParams;
+    expect(query.get('type')).toBe('STOP');
+    expect(query.get('stopPrice')).toBe('60000.0');
+    expect(query.get('price')).toBe('60100.0');
+    // 仍然是限价单那一套：带 price、带 GTC、带 workingType，且不是市价。
+    expect(query.get('timeInForce')).toBe('GTC');
+    expect(query.get('workingType')).toBe('MARK_PRICE');
+    // 数量按 stepSize 补齐（0.01 会被格式化成 0.010），这里比数值而不是字面量。
+    expect(Number(query.get('quantity'))).toBe(0.01);
+  });
+
+  it('没有 stopPrice 的限价单仍然是普通 LIMIT(不误发 STOP)', async () => {
+    const { fetch, calls } = exchange({
+      '/fapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),
+      '/fapi/v1/order': () => reply({ orderId: 22, status: 'NEW', executedQty: '0' }),
+    });
+    const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 1 });
+    await executor.place({ ...intent, stopPrice: 0 }, account('testnet'));
+    const post = calls.find((call) => call.init?.method === 'POST')!;
+    const query = new URL(post.url).searchParams;
+    expect(query.get('type')).toBe('LIMIT');
+    expect(query.get('stopPrice')).toBeNull();
   });
 });

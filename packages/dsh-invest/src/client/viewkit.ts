@@ -30,10 +30,12 @@ import type { LocaleFace } from './types.ts';
 export function boundTranslate(face: LocaleFace | undefined, namespace: string): Translate {
   if (face === undefined) return fallbackTranslate;
   const bound = face.bind(namespace);
-  return (key, params) => {
+  const active = face.getSnapshot().active;
+  const translate = (key: string, params?: Record<string, string | number>): string => {
     const translated = bound(key, params);
     return translated === key ? fallbackTranslate(key, params) : translated;
   };
+  return isLocaleId(active) ? Object.assign(translate, { locale: active }) : translate;
 }
 
 /**

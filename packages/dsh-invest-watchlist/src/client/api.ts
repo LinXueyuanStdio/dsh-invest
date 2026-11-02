@@ -62,14 +62,20 @@ export interface WatchlistApiOptions {
   readonly fetcher: FetchLike;
   /** 当前页面的会话 id(宿主解析工作区用;不是凭据)。 */
   readonly sessionId?: () => string | undefined;
+  /**
+   * 当前工作区的绝对路径。
+   *
+   * 会话服务在部分部署(桌面端)拿不到会话的 cwd,core 的解析器会退回
+   * `process.cwd()` —— 那是 home,不是用户在看的工作区。客户端从会话列表/绑定
+   * 拿到路径后随请求带过去,Host 才不会读错文件。
+   */
+  readonly workspace?: () => string | undefined;
   /** 路由前缀(测试可覆盖)。 */
   readonly basePath?: string;
 }
 
 /** 客户端 API。 */
 export interface WatchlistApi {
-  /** 读宿主设置里的 `activeProvider`(裸代码补 venue 用);读不到返回 undefined。 */
-  settings(): Promise<{ readonly activeProvider?: string } | undefined>;
   read(scope: WatchlistScopeKind): Promise<ReadResult>;
   write(scope: WatchlistScopeKind, body: {
     readonly baseRevision: number;
@@ -116,9 +122,11 @@ export function createWatchlistApi(options: WatchlistApiOptions): WatchlistApi {
   const base = options.basePath ?? '/dsh-invest/watchlist';
   const headersOf = (extra: Record<string, string> = {}): Record<string, string> => {
     const sessionId = options.sessionId?.();
+    const workspace = options.workspace?.();
     return {
       ...extra,
       ...(sessionId === undefined || sessionId === '' ? {} : { 'x-dsh-invest-session': sessionId }),
+      ...(workspace === undefined || workspace === '' ? {} : { 'x-dsh-invest-workspace': workspace }),
     };
   };
   const query = (scope: WatchlistScopeKind, extra = ''): string =>
@@ -143,16 +151,6 @@ export function createWatchlistApi(options: WatchlistApiOptions): WatchlistApi {
   };
 
   return {
-    async settings() {
-      const response = await send('/dsh-invest/settings', { method: 'GET', headers: headersOf() });
-      if (!response.ok) return undefined;
-      const payload = response.payload as { settings?: { activeProvider?: unknown } };
-      const activeProvider = payload?.settings?.activeProvider;
-      return typeof activeProvider === 'string' && activeProvider !== ''
-        ? { activeProvider }
-        : undefined;
-    },
-
     async read(scope) {
       const response = await send(query(scope), { method: 'GET', headers: headersOf() });
       if (!response.ok) {

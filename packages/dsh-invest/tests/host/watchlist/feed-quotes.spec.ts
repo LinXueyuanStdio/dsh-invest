@@ -19,7 +19,6 @@ import {
   parseInstrument,
 } from '../../../src/host/watchlist/feed-quotes.ts';
 import type { FeedBar, FeedQuery, FeedResult, HostFeed } from '../../../src/host/feed/index.ts';
-import type { InvestSettings } from '../../../src/shared/settings.ts';
 
 /** 一次固定的时间轴:UTC 日界 `BASE` 就是「今天」,分钟线都落在这一天里。 */
 const DAY = 86_400_000;
@@ -131,23 +130,15 @@ function makeFeed(options: {
   };
 }
 
-/** 造一个运行时替身。 */
-function makeRuntime(options: {
-  readonly activeProvider?: string;
-  readonly feed?: HostFeed;
-  readonly settings?: Partial<InvestSettings>;
-} = {}) {
-  const seen: Array<{ kind: 'read' | 'feed'; cwd: string }> = [];
+/** 造一个运行时替身。报价只走 `feed`,不读设置。 */
+function makeRuntime(options: { readonly feed?: HostFeed } = {}) {
+  const seen: string[] = [];
   const feed = options.feed ?? makeFeed();
   return {
     seen,
     runtime: {
-      async read(hints: { cwd?: string }): Promise<InvestSettings> {
-        seen.push({ kind: 'read', cwd: hints.cwd ?? '' });
-        return { ...(options.settings ?? {}), activeProvider: options.activeProvider ?? 'binance' } as InvestSettings;
-      },
       async feed(hints: { cwd?: string }): Promise<HostFeed> {
-        seen.push({ kind: 'feed', cwd: hints.cwd ?? '' });
+        seen.push(hints.cwd ?? '');
         return feed;
       },
     },
@@ -157,14 +148,14 @@ function makeRuntime(options: {
 const scope = { kind: 'workspace' as const, workspace: '/tmp/w' };
 
 describe('instrumentId 解析', () => {
-  it('venue:ticker / 图表写法 / 裸 ticker', () => {
-    expect(parseInstrument('binance:BTCUSDT', 'coinbase')).toEqual({ venue: 'binance', ticker: 'BTCUSDT' });
-    expect(parseInstrument('BINANCE.HOST:BTCUSDT', 'coinbase')).toEqual({ venue: 'binance', ticker: 'BTCUSDT' });
-    expect(parseInstrument('coinbase:BTC-USD', 'binance')).toEqual({ venue: 'coinbase', ticker: 'BTC-USD' });
-    expect(parseInstrument('BTCUSDT', 'coinbase')).toEqual({ venue: 'coinbase', ticker: 'BTCUSDT' });
-    expect(parseInstrument('   ', 'binance')).toBeUndefined();
-    expect(parseInstrument('binance:', 'binance')).toBeUndefined();
-    expect(parseInstrument(':BTC', 'binance')).toBeUndefined();
+  it('venue:ticker / 图表写法;裸 ticker 不再猜 venue', () => {
+    expect(parseInstrument('binance:BTCUSDT')).toEqual({ venue: 'binance', ticker: 'BTCUSDT' });
+    expect(parseInstrument('BINANCE.HOST:BTCUSDT')).toEqual({ venue: 'binance', ticker: 'BTCUSDT' });
+    expect(parseInstrument('coinbase:BTC-USD')).toEqual({ venue: 'coinbase', ticker: 'BTC-USD' });
+    expect(parseInstrument('BTCUSDT')).toBeUndefined();
+    expect(parseInstrument('   ')).toBeUndefined();
+    expect(parseInstrument('binance:')).toBeUndefined();
+    expect(parseInstrument(':BTC')).toBeUndefined();
   });
 });
 
@@ -348,13 +339,13 @@ describe('真实行情', () => {
     expect(quote.amount).toBeUndefined();
   });
 
-  it('裸 ticker 用 settings.activeProvider 补 venue', async () => {
+  it('裸 ticker 直接给出可读失败,不猜一个全局默认源', async () => {
     const calls: FeedQuery[] = [];
-    const { runtime } = makeRuntime({ activeProvider: 'coinbase', feed: makeFeed({ calls }) });
+    const { runtime } = makeRuntime({ feed: makeFeed({ calls }) });
     const source = createFeedQuoteSource({ runtime, now: () => FRESH });
-    const quotes = await source.quote({ scope, instrumentIds: ['BTC-USD'] as never });
-    expect(quotes[0]?.instrumentId).toBe('BTC-USD');
-    expect(calls[0]).toMatchObject({ venue: 'coinbase', ticker: 'BTC-USD' });
+    await expect(source.quote({ scope, instrumentIds: ['BTC-USD'] as never }))
+      .rejects.toThrow('instrumentId 不合法(应写成 venue:ticker)');
+    expect(calls).toHaveLength(0);
   });
 
   it('单只失败不拖垮整批;全部失败才抛(带上游原因)', async () => {
@@ -380,28 +371,14 @@ describe('真实行情', () => {
     await expect(createFeedQuoteSource({ runtime: good.runtime }).quote({
       scope,
       instrumentIds: ['binance:'] as never,
-    })).rejects.toThrow('instrumentId 不合法');
+    })).rejects.toThrow('instrumentId 不合法(应写成 venue:ticker)');
   });
 
-  it('全局作用域用 ~ 下的设置', async () => {
+  it('全局作用域用 ~ 下的行情面', async () => {
     const { runtime, seen } = makeRuntime({ feed: makeFeed() });
     const source = createFeedQuoteSource({ runtime, now: () => FRESH });
     await source.quote({ scope: { kind: 'global' }, instrumentIds: ['binance:BTCUSDT'] as never });
-    expect(seen[0]).toEqual({ kind: 'read', cwd: homedir() });
-    expect(seen[1]).toEqual({ kind: 'feed', cwd: homedir() });
-  });
-
-  it('设置读失败仍试默认 venue', async () => {
-    const feed = makeFeed();
-    const source = createFeedQuoteSource({
-      runtime: {
-        async read() { throw new Error('settings unreadable'); },
-        async feed() { return feed; },
-      },
-      now: () => FRESH,
-    });
-    const quotes = await source.quote({ scope, instrumentIds: ['BTCUSDT'] as never });
-    expect(quotes[0]?.instrumentId).toBe('BTCUSDT');
+    expect(seen).toEqual([homedir()]);
   });
 });
 

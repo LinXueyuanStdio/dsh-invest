@@ -4,8 +4,9 @@
  * 这里不是另造一条取数链路,而是把「自选要的行情」翻译成宿主行情缓存认识的一次
  * 读取:
  *
- *  · venue / ticker 来自 `instrumentId`(`binance:BTCUSDT`);没有冒号时用当前
- *    工作区 settings 里的 `activeProvider` 补上 —— 与服务面/图表用的是同一份设置。
+ *  · venue / ticker 来自 `instrumentId`(`binance:BTCUSDT` / `BINANCE.HOST:BTCUSDT`)。
+ *    没有冒号的裸 ticker 不合法:取数端点是标的自己的属性,读取期拿某个全局值去补
+ *    只会猜错 —— 用户改了别处的设置,`BTCUSDT` 就指向另一个交易所。
  *  · 最新价 = 最近一根 **1 分钟** 收盘价(日线收盘是「昨天的价」,标成最新价就是
  *    在骗人);前收 = **上一交易日**日线收盘价,所以涨跌幅是相对昨收的当日涨跌
  *    (不是 24 小时滑动窗口)。开高低与量来自**今天正在形成的那根**日线。
@@ -27,7 +28,6 @@
 
 import { homedir } from 'node:os';
 import { describeError } from '../../shared/errors.ts';
-import type { InvestSettings } from '../../shared/settings.ts';
 import type { FeedBar, HostFeed } from '../feed/index.ts';
 import type { InvestRuntime } from '../settings/runtime.ts';
 import type {
@@ -86,7 +86,7 @@ const DAILY_LIMIT = 40;
 /** 构造参数。 */
 export interface FeedQuoteSourceOptions {
   /** 同一个工作区运行时(设置 + feed 按根缓存)。 */
-  readonly runtime: Pick<InvestRuntime, 'read' | 'feed'>;
+  readonly runtime: Pick<InvestRuntime, 'feed'>;
   /** 时钟(测试)。 */
   readonly now?: () => number;
   /** 诊断出口。 */
@@ -102,25 +102,23 @@ export interface ParsedInstrument {
 /**
  * 把 `instrumentId` 解析成 venue + ticker。
  *
- * 支持三种写法:`binance:BTCUSDT`、图表里的 `BINANCE.HOST:BTCUSDT`、以及裸
- * ticker(用当前 activeProvider 补 venue)。venue 统一小写、去掉 `.host` /
- * `direct:` 前缀 —— 这三种写法在宿主里指的是同一个源。
+ * 支持两种写法:`binance:BTCUSDT` 与图表里的 `BINANCE.HOST:BTCUSDT`。venue 统一
+ * 小写、去掉 `.host` 前缀 —— 两种写法在宿主里指的是同一个源。**没有冒号的一律
+ * 不合法**:端点必须由标的自己携带,不在读取期补一个全局默认值。
  * @param raw - 文档里的 instrumentId。
- * @param defaultVenue - 没有冒号时用的 venue。
- * @returns 解析结果;空串返回 undefined。
+ * @returns 解析结果;空串或缺 venue 时 undefined。
  */
-export function parseInstrument(raw: string, defaultVenue: string): ParsedInstrument | undefined {
+export function parseInstrument(raw: string): ParsedInstrument | undefined {
   const text = raw.trim();
   if (text === '') return undefined;
   const colon = text.indexOf(':');
-  const rawVenue = colon < 0 ? defaultVenue : text.slice(0, colon);
-  const ticker = (colon < 0 ? text : text.slice(colon + 1)).trim();
+  if (colon < 0) return undefined;
+  const ticker = text.slice(colon + 1).trim();
   if (ticker === '') return undefined;
-  const venue = rawVenue
+  const venue = text.slice(0, colon)
     .trim()
     .toLowerCase()
-    .replace(/\.host$/, '')
-    .replace(/^direct:/, '');
+    .replace(/\.host$/, '');
   if (venue === '') return undefined;
   return { venue, ticker: ticker.toUpperCase() };
 }
@@ -274,19 +272,11 @@ export function createFeedQuoteSource(options: FeedQuoteSourceOptions): Watchlis
     async quote(query: WatchlistQuoteQuery): Promise<readonly WatchlistQuote[]> {
       if (query.instrumentIds.length === 0) return [];
       const hints = hintsFor(query.scope);
-      let settings: InvestSettings;
-      try {
-        settings = await options.runtime.read(hints);
-      } catch {
-        // 设置读不到时仍然可以试默认 venue;真正的失败会由 feed 的 not-covered 说出。
-        settings = { activeProvider: 'binance' } as InvestSettings;
-      }
-      const defaultVenue = settings.activeProvider;
       const feed = await options.runtime.feed(hints);
       const fetchedAt = now();
       const settled = await Promise.allSettled(query.instrumentIds.map(async (raw) => {
-        const parsed = parseInstrument(String(raw), defaultVenue);
-        if (parsed === undefined) throw new Error(`instrumentId 不合法:${String(raw)}`);
+        const parsed = parseInstrument(String(raw));
+        if (parsed === undefined) throw new Error(`instrumentId 不合法(应写成 venue:ticker):${String(raw)}`);
         return quoteOf(feed, parsed, String(raw), fetchedAt, warn);
       }));
       const quotes: WatchlistQuote[] = [];

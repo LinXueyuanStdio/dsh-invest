@@ -1,7 +1,8 @@
 /**
  * `ctx.investExchanges` 的注册表与适配器契约。
  *
- * 核心只内置 Binance;其他交易所由应用层插件注册。注册表是**唯一**知道「怎么探针、
+ * 核心不内置任何交易所;实现由应用层插件注册(`integrations/dsh-invest-provider-*`)。
+ * 注册表是**唯一**知道「怎么探针、
  * 怎么派生卡片、怎么把数据源变成 venue」的地方 —— 设置页看到的目录与 host 取数看到
  * 的 venue 都从同一份适配器投影出来,插件卸载后旧连接仍然画得出来(目录字段跟着
  * 连接落盘)。
@@ -17,7 +18,6 @@ import type {
   ExchangeCapabilityDescriptor,
   ExchangeCredentialField,
   ExchangeDescriptor,
-  ExchangeSymbolHint,
 } from '../../shared/exchanges.ts';
 import type { ExchangeCapabilitySettings, ExchangeSourceSettings } from '../../shared/settings.ts';
 import type { EgressFetch } from '../feed/egress.ts';
@@ -61,7 +61,6 @@ export interface ExchangeSourceSpec {
   readonly market: string;
   readonly label: string;
   readonly baseUrl: string;
-  readonly symbolHint?: ExchangeSymbolHint;
 }
 
 /** `cards()` 的输入:能力结果 + 探针 meta。 */

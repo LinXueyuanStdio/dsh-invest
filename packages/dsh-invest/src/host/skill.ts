@@ -74,7 +74,7 @@ invest_action { "name": "source.list" }
 - **有没有未结束的 Run**：\`run.list\` 里 \`created\` / \`running\` / \`paused\` /
   \`interrupted\` 都算「还在」，第 2 步要用它问用户。
 - **数据源配没配**：只在真的取不到行情时才处理（第 6 步）。
-- 读完把结论用一句话告诉用户（「现在没有账户，也没有策略；数据源是 binance」），
+- 读完把结论用一句话告诉用户（「现在没有账户，也没有策略；启用的数据源是 X」），
   不要让他替你去查。
 
 ## 2. 先定「新建策略，还是接着用已有的」
@@ -232,13 +232,16 @@ invest_action { "name": "strategy.signal.set",
 
 ## 6. 数据源（只在真的取不到行情时）
 
-判据：\`settings.get\` 里 \`activeProvider\` 为空，或当前启用的源里没有它 → 需要配。
-\`source.list\` 看有哪些 venue 可选；它列的是**已注册**的源，所以「列表里没有」时先问
-用户要装哪个插件，不要自己编一个 id。
-单点开关用 \`source.configure\`，不要手拼整份设置：
+判据：\`settings.get\` 的 \`builtins\` / \`custom\` / \`exchangeSources\` 里一个启用的源
+都没有，**且** \`source.list\` 里也没有带 venue 的插件源 → 需要配。没有「当前源」这种
+全局选择：取数端点由标的（\`VENUE.HOST:TICKER\` / \`venue:ticker\`）自己带，Run 的行情源
+来自账户执行器或它绑定的数据源。
+\`source.list\` 列的是**已注册**的源：插件源（装了就有、没有开关）与内置/自定义源都在里面；
+「列表里没有」时先问用户要装哪个插件，不要自己编一个 id。
+单点开关只对**内置/自定义**源有意义，用 \`source.configure\`，不要手拼整份设置：
 
 \`\`\`
-invest_action { "name": "source.configure", "args": { "id": "binance", "enabled": true } }
+invest_action { "name": "source.configure", "args": { "id": "<源 id>", "enabled": true } }
 \`\`\`
 
 要改代理/通用项才用 \`settings.set\`（整份合并写，只需要给你要改的那几项）：
@@ -296,11 +299,14 @@ invest_action { "name": "run.start", "args": { "runId": "run_7f2a" } }
 \`\`\`
 invest_action { "name": "trade.place", "args": {
   "runId": "run_7f2a", "instrumentId": "BTC/USDT", "side": "buy",
-  "type": "limit", "qty": 0.01, "limitPrice": 60000, "basis": "price.cross"
+  "type": "limit", "qty": 0.01, "limitPrice": 60000,
+  "basis": "4h 收盘站上 82,500、突破前高后追多;止损 80,900",
+  "exitPlan": "跌破 4h EMA20 或触及 86,000 离场"
 } }
 \`\`\`
 
 - limit 必须给 \`limitPrice\`；market 必须给 \`referencePrice\`。
+- \`basis\` 是**人读的开仓/平仓理由**,不是机器 token(不要写 \`price.cross\`);\`exitPlan\` 是**何时退出**(止损位 / 目标位 / 失效条件)。两段都会进 Run 页的决策流,并原样回放给之后接手的人;写不清就不要下单。
 - 大单/参数没把握时先 \`dryRun: true\`：它只跑前置与风控链，不落盘、不消耗 clientOrderId。
 - \`human-approval\` 的 Run：\`trade.place\` 会**停在等人** —— 会话里出现一张「批准 / 拒绝」
   问题卡（和 \`ask_user_question\` 同一套面板，但**由订单门发起，不是你问的**）。

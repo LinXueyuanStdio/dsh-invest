@@ -58,6 +58,8 @@ function harness(options: {
   runs?: readonly TradingRun[];
   positions?: readonly string[];
   venue?: string | undefined;
+  /** true = 这条 Run 没有绑定数据源(venue 解析为 undefined)。 */
+  noVenue?: boolean;
   history?: readonly FeedBar[];
   /** null = 明确「没有脚本/引擎跑不了」。 */
   script?: StrategySignalScript | null;
@@ -73,7 +75,7 @@ function harness(options: {
   const deps: MarketWatchDeps = {
     runs: () => options.runs ?? [run()],
     positionsOf: async () => (options.positions ?? []).map((instrumentId) => ({ instrumentId })),
-    venue: async () => (options.venue === undefined ? 'binance' : options.venue),
+    venue: async () => (options.noVenue === true ? undefined : options.venue === undefined ? 'binance' : options.venue),
     bars: async (query) => {
       polled.push(query);
       return options.history ?? [bar(1000, 10), bar(2000, 11), bar(3000, 12)];
@@ -107,6 +109,17 @@ describe('订阅集合', () => {
       { venue: 'binance', ticker: 'ETHUSDT', timeframe: '1' },
     ]);
     expect(polled.map((query) => query.limit)).toEqual([200, 200]);
+  });
+
+  it('Run 没有绑定数据源:不订阅、不补历史,只告警一次', async () => {
+    const { deps, subscriptions, polled, warnings } = harness({ noVenue: true });
+    const watch = createMarketWatch(deps);
+    await watch.tick();
+    await watch.tick();
+    await flush();
+    expect(subscriptions).toHaveLength(0);
+    expect(polled).toHaveLength(0);
+    expect(warnings.filter((line) => line.includes('没有绑定数据源'))).toHaveLength(1);
   });
 
   it('回测、已停止的 Run、以及没有数据源时一条订阅都不建', async () => {
@@ -320,5 +333,34 @@ describe('诊断', () => {
     expect(subscriptions).toHaveLength(1);
     stop();
     expect(subscriptions[0]?.stopped).toBe(true);
+  });
+});
+
+describe('订阅覆盖', () => {
+  /*
+   * 保护单是本地构造、靠 observePrice 触发的（交易所侧没有这张单）。所以
+   * 「标的是否被订阅」等于「这个标的是否有保护」—— 被上限截掉的标的会静默裸奔：
+   * 2026-10-29 的 SPCX 空单在 144.46 越过 143.70 的止损后仍显示 armed。
+   * 上限默认值必须容得下一份现实的 allowlist。
+   */
+  it('allowlist 超过 12 个标的时全部订阅，一个都不漏', async () => {
+    const tickers = [
+      'BTC', 'ETH', 'SOL', 'BNB', 'XRP', 'DOGE',
+      'SOXL', 'SNDK', 'SKHYNIX', 'XAU', 'SKHY', 'CL',
+      'KORU', 'SPCX', 'MU', 'XAG', 'BZ', 'SNXX',
+    ];
+    const { deps, subscriptions } = harness({
+      runs: [run({
+        riskRuleConfigSnapshot: {
+          limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: tickers.map((ticker) => `${ticker}/USDT`) },
+        },
+      })],
+    });
+    const watch = createMarketWatch(deps);
+    await watch.tick();
+    expect(subscriptions).toHaveLength(tickers.length);
+    expect(watch.transports().map((entry) => entry.ticker).sort()).toEqual(
+      tickers.map((ticker) => `${ticker}USDT`).sort(),
+    );
   });
 });

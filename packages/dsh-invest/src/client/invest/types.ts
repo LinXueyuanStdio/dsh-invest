@@ -238,6 +238,13 @@ export interface WindowTypeDescriptor extends DescriptorBase {
 export interface InvestWorkbenchServiceLike {
   /** 版本(诊断用;能力探测请用 `features`)。 */
   readonly version: string;
+  /**
+   * 图表 provider 的注册面。
+   *
+   * 交易所插件用自己的 client 半登记「浏览器直连 provider」与「切源时的 ticker
+   * 写法」;核心只读这张表。
+   */
+  readonly charts: import('../chart/provider-registry.ts').ChartProviderRegistry;
   /** **单调不减**的能力清单。子插件按它探测,不比较版本号。 */
   readonly features: readonly string[];
   /**

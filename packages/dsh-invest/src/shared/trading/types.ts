@@ -296,16 +296,42 @@ export interface OrderIntentBase {
   readonly side: OrderSide;
   readonly qty: number;
   readonly basis: string;
+  /**
+   * 人读的退出计划(何时止损/止盈/离场);缺省表示这一笔没写。
+   *
+   * 与 `basis` 分开:开仓理由回答「为什么现在做」,退出计划回答「什么条件下不再持有」。
+   * 两者都进决策流;机器触发原因不该挤占这两段自然语言。
+   */
+  readonly exitPlan?: string;
   readonly reduceOnly?: boolean;
   /** 这张单实际用的杠杆（策略的逐标的设置已经解析并收敛过）。 */
   readonly leverage?: number;
 }
 
-/** 订单意图：限价带限价，市价带参考价。 */
+/**
+ * 订单意图：限价带限价，市价带参考价。
+ *
+ * `stopPrice` 把限价单变成**交易所侧的止损限价单**（币安 `type: 'STOP'`）：
+ * 价格穿过 `stopPrice` 后，这张限价单才在交易所撮合。它仍然是**限价单**，
+ * 因此不违反 D-25（live 禁市价）—— 但它与「宿主侧保护单」有本质区别：
+ *
+ * - 宿主侧保护单靠 `observePrice` 触发，**网络断了就不触发**（2026-11-01 实测
+ *   断了 8.5 小时，恢复后 8 秒才成交，滑点 0.123%）。
+ * - 交易所侧止损单**托管在币安**，与 agent 的进程和网络都无关。
+ */
 export type OrderIntent = OrderIntentBase & (
-  | { readonly type: 'limit'; readonly limitPrice: number }
+  | { readonly type: 'limit'; readonly limitPrice: number; readonly stopPrice?: number }
   | { readonly type: 'market'; readonly referencePrice: number }
 );
+
+/**
+ * 这张限价单是不是「等价格穿过 stopPrice 才生效」的止损限价单。
+ * @param intent - 订单意图。
+ * @returns 带合法 `stopPrice` 的限价单返回 true。
+ */
+export function isStopLimit(intent: OrderIntent): intent is Extract<OrderIntent, { type: 'limit' }> & { stopPrice: number } {
+  return intent.type === 'limit' && Number.isFinite(intent.stopPrice) && (intent.stopPrice ?? 0) > 0;
+}
 
 /** 执行/风控使用的价格：限价取限价，市价取参考价。 */
 export function orderPrice(intent: OrderIntent): number {
@@ -476,6 +502,16 @@ export interface EquityPoint {
   readonly cash: number;
   /** 当时的持仓市值。 */
   readonly positionsValue: number;
+  /**
+   * 这一条是**每次请求现算的"现在"**，不是台账里写下的采样。
+   *
+   * 它存在的理由是：`position.csv` 只在仓位变化时写，曲线否则会停在最后一次
+   * 写盘的价格上。但它每被请求一次 `at` 就是新的 `now()`，客户端若按 `at`
+   * 去重就会**每轮多留一个点、永不回收** —— 长时间挂着的页面里那条曲线会
+   * 以每 5 秒一个点的速度无限长下去。所以它必须带这个标记：客户端在合并新
+   * 一帧前先丢掉上一帧的合成点，同一个时刻只留一份。
+   */
+  readonly live?: boolean;
 }
 
 /**

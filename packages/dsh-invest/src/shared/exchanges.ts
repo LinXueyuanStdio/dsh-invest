@@ -47,14 +47,6 @@ export interface ExchangeDescriptor {
 }
 
 /**
- * 派生数据源的符号写法提示。
- *
- * `binance` 表示「把 BTC/USD 折成 BTCUSDT」;`keep` 表示 adapter 自己认当前 ticker。
- * 浏览器只知道 source 设置,不知道 adapter 的函数,所以这条提示必须落在设置里。
- */
-export type ExchangeSymbolHint = 'binance' | 'keep';
-
-/**
  * 把适配器的市场 id 折成界面字典的两档;不认识的原样显示。
  * @param market - 适配器市场 id。
  * @returns `spot` / `perp`,或 undefined。

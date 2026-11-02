@@ -50,17 +50,53 @@ export function registerSettingsActions(
     disposers.push(registry.register(action));
   };
 
+  /*
+   * 过滤参数不是「锦上添花」:一个插件可以注册上百条长尾源(ccxt 一次发现就把
+   * ~100 个交易所全登记进来),而工具结果在渲染层有字符上限 —— 「全部列出」既
+   * 撑上下文,又把按 id 排在字母表尾部的源截掉(表现是「tencent 好像没注册」)。
+   * 于是这一条动作只回答**被问到的那一截**。
+   */
   add({
     name: 'source.list', side: 'host', title: '列出可选的数据源（内置 + 插件）', idempotency: 'pure',
-    args: { type: 'object' },
-    run: async () => {
+    args: {
+      type: 'object',
+      properties: {
+        /** id / 双语 label 的子串匹配(大小写不敏感)。 */
+        query: { type: 'string' },
+        /** 只要这一类资产(`crypto` / `equity` / `etf` …)。 */
+        assetClass: { type: 'string' },
+        /** 只要这一种市场(`spot` / `perp` / `stock` …)。 */
+        marketType: { type: 'string' },
+        /** true 只看核心内置源,false 只看插件源。 */
+        builtin: { type: 'boolean' },
+      },
+    },
+    run: async (args) => {
+      const value = (args ?? {}) as {
+        query?: unknown; assetClass?: unknown; marketType?: unknown; builtin?: unknown;
+      };
+      const needle = typeof value.query === 'string' ? value.query.trim().toLowerCase() : '';
+      const assetClass = typeof value.assetClass === 'string' ? value.assetClass : undefined;
+      const marketType = typeof value.marketType === 'string' ? value.marketType : undefined;
+      const builtin = typeof value.builtin === 'boolean' ? value.builtin : undefined;
       const plugin = options.pluginSources?.() ?? [];
       // 内置在前、插件在后:与设置页的分组顺序一致,agent 读到的顺序和人看到的一样。
-      return [...BUILTIN_SOURCES, ...plugin].map((source) => ({
-        id: source.id, label: source.label, builtin: source.builtin === true,
-        ...(source.assetClass === undefined ? {} : { assetClass: source.assetClass }),
-        ...(source.marketType === undefined ? {} : { marketType: source.marketType }),
-      }));
+      return [...BUILTIN_SOURCES, ...plugin]
+        .filter((source) => {
+          if (builtin !== undefined && (source.builtin === true) !== builtin) return false;
+          // 未声明类别的源不匹配任何具体类别 —— 缺字段不伪造,也不能被当成「全都算」。
+          if (assetClass !== undefined && source.assetClass !== assetClass) return false;
+          if (marketType !== undefined && source.marketType !== marketType) return false;
+          if (needle === '') return true;
+          return source.id.toLowerCase().includes(needle)
+            || source.label.zh.toLowerCase().includes(needle)
+            || source.label.en.toLowerCase().includes(needle);
+        })
+        .map((source) => ({
+          id: source.id, label: source.label, builtin: source.builtin === true,
+          ...(source.assetClass === undefined ? {} : { assetClass: source.assetClass }),
+          ...(source.marketType === undefined ? {} : { marketType: source.marketType }),
+        }));
     },
   });
 
@@ -69,7 +105,7 @@ export function registerSettingsActions(
    * 拼一份整表（拼错一次就把别的源关了）。这条是它真正会用的那个动作。
    */
   add({
-    name: 'source.configure', side: 'host', title: '启用/停用一个数据源（并把它设为当前源）', idempotency: 'mutable',
+    name: 'source.configure', side: 'host', title: '启用/停用一个数据源', idempotency: 'mutable',
     args: {
       type: 'object', required: ['id'],
       properties: {
@@ -78,12 +114,10 @@ export function registerSettingsActions(
         baseUrl: { type: 'string' },
         /** 只对自定义源有意义（内置源用它取数会拼错地址）。 */
         urlTemplate: { type: 'string' },
-        /** 只切当前源，不改开关。 */
-        active: { type: 'boolean' },
       },
     },
     run: async (args, context) => {
-      const value = args as { id: string; enabled?: boolean; baseUrl?: string; urlTemplate?: string; active?: boolean };
+      const value = args as { id: string; enabled?: boolean; baseUrl?: string; urlTemplate?: string };
       const current = await runtime.read(hintsOf(context));
       const builtin = current.builtins.find((item) => item.id === value.id);
       const custom = current.custom.find((item) => item.id === value.id);
@@ -100,8 +134,6 @@ export function registerSettingsActions(
         ...current,
         builtins: apply(current.builtins, { ...enabled, ...(value.baseUrl === undefined ? {} : { baseUrl: value.baseUrl }) }),
         custom: apply(current.custom, { ...enabled, ...(value.urlTemplate === undefined ? {} : { urlTemplate: value.urlTemplate }) }),
-        // 启用一个源却不让它成为当前源，等于改了开关什么都没发生。
-        ...(value.active === false ? {} : { activeProvider: value.id }),
       };
       const saved = await runtime.write(next, hintsOf(context));
       const savedBuiltin = saved.builtins.find((item) => item.id === value.id);
@@ -109,7 +141,6 @@ export function registerSettingsActions(
       return {
         settings: saved,
         source: savedBuiltin ?? savedCustom,
-        activeProvider: saved.activeProvider,
       };
     },
   });

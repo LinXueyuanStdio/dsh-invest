@@ -7,11 +7,17 @@
  * @module dsh-invest/client/components/run-workspace
  */
 
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
+import { Toast } from '@deepseek-ai/dsh-client-ui-primitives';
+import { CalendarDays, Copy, FolderOpen, Gauge, Play, Receipt, Square, TrendingDown, TrendingUp, Wallet } from 'lucide-react';
 import { accountIdOfRun, riskLimitsOf, type AccountSummary, type EquityPoint, type HoldingView, type TradingRun, type TriggerSpec, type TriggerState } from '../../shared/trading/index.ts';
 import type { BacktestEngineInfo } from '../../shared/backtest/engines.ts';
 import type { Translate } from '../i18n.ts';
-import { getShell } from '../shell.ts';
+import { getSessionId, getShell } from '../shell.ts';
+import { getOpenSession, openSidebarResource } from '../navigation.ts';
+import { sessionFileAddress } from '../file-address.ts';
+import { fillSummariesOf, type FillSummary } from '../trading-decisions.ts';
+import type { RunAgentLink } from './run-context.tsx';
 import type { PendingApproval, PlaceOrderInput, RunFile, TradingApi, TradingState } from '../trading-api.ts';
 import { messageOf } from '../trading-errors.ts';
 import { RiskRuleMissingDialog, isRiskRuleMissing } from './risk-rule-missing.tsx';
@@ -41,6 +47,22 @@ export interface RunWorkspaceProps {
 
 /** 缺失数据的占位符。 */
 const MISSING = '—';
+
+/** 交易数据在工作区里的根目录(界面只画它下面的 `strategies/...`)。 */
+const INVEST_DIR = '.dsh-invest';
+
+/**
+ * 权益曲线每页点数。回填一页 = 一次 `position.csv` 读取;太大首屏会等文件,
+ * 太小长 Run 会翻十几页。500 在「首屏快」与「翻页少」之间。
+ */
+const EQUITY_PAGE = 500;
+/**
+ * 客户端最多保留的权益点数。
+ *
+ * 2000 点对一条面积线已经远超可分辨范围，而它同时是内存上限：合成的「现在」
+ * 点每轮一个，没有这个上限时数组会随页面存活时长线性增长。
+ */
+const EQUITY_MAX_POINTS = 2_000;
 
 /**
  * `result.json` 的 metrics 是按 key 读的未知对象:只有有限数字才算「有值」。
@@ -289,6 +311,8 @@ function feedDetailOf(record: Record<string, unknown>, t: Translate): string {
   const price = textOf(fill?.['price'] ?? intent?.['limitPrice']);
   const parts = [instrumentId, side, qty].filter((part): part is string => part !== undefined);
   if (price !== undefined && parts.length > 0) parts.push(`@ ${price}`);
+  const status = textOf(intent?.['status']);
+  if (status !== undefined && parts.length > 0) parts.push(`· ${t(`chart.trading.orderStatus.${status}`)}`);
   if (parts.length > 0) return parts.join(' ');
   return textOf(objectOf(record['approval'])?.['summary'])
     ?? textOf(objectOf(record['signal'])?.['digest'])
@@ -369,6 +393,23 @@ function auditEntryOf(record: Record<string, unknown>, key: string, t: Translate
 }
 
 /**
+ * 一张 KPI 卡。
+ *
+ * 三行是刻意的:标签(带图标)/ 数值 / 附加信息。附加信息必须和这个指标同源
+ * (总收益 ↔ 收益率、敞口 ↔ 持仓市值),不能拿一条无关的数字凑第三行。
+ */
+interface RunKpi {
+  readonly key: string;
+  readonly label: string;
+  readonly value: string;
+  readonly sub: string;
+  readonly icon: ReactNode;
+  readonly tone?: 'up' | 'down' | 'flat';
+  /** 第三行的颜色:收益率跟涨跌走,「相对峰值」跟回撤走,其余中性。 */
+  readonly subTone?: 'up' | 'down' | 'flat';
+}
+
+/**
  * 决策操作卡的一行。
  *
  * 只放**记录里已经有**的字段:读不到就画 `—`,不补一个看起来合理的数字。
@@ -376,7 +417,7 @@ function auditEntryOf(record: Record<string, unknown>, key: string, t: Translate
 interface FeedTicketRow {
   readonly label: string;
   readonly value: string;
-  readonly tone?: 'up' | 'down';
+  readonly tone?: 'up' | 'down' | 'flat';
 }
 
 /**
@@ -391,6 +432,13 @@ interface FeedTicket {
   readonly instrument?: string;
   readonly status: string;
   readonly rows: readonly FeedTicketRow[];
+  /** 订单的成交聚合;`hold` 卡没有。 */
+  readonly fill?: FillSummary;
+  /** 这一笔在开仓/平仓里的角色;没有成交时缺省。 */
+  readonly role?: 'open' | 'close' | 'mixed';
+  /** 手动帖保留委托数量/价格,成交摘要晚到时才能重算行。 */
+  readonly orderQty?: number;
+  readonly orderPrice?: number;
 }
 
 /** 一帖决策:理由在上,操作卡在下。 */
@@ -399,6 +447,10 @@ interface FeedPost {
   readonly at: number;
   readonly author: 'agent' | 'you';
   readonly reason: string;
+  /** agent 写下的退出计划;缺省不画这一段。 */
+  readonly exitPlan?: string;
+  /** 手动帖按这个 id 找成交摘要;intent 帖自己已经聚合过。 */
+  readonly clientOrderId?: string;
   readonly ticket?: FeedTicket;
 }
 
@@ -431,13 +483,84 @@ function moneyOrDash(value: number | undefined): string {
   return value === undefined ? MISSING : formatMoney(value);
 }
 
-/** 金额行的三件套。 */
-function orderRows(qty: number | undefined, price: number | undefined, t: Translate): readonly FeedTicketRow[] {
-  return [
-    { label: t('trading.order.qty'), value: qty === undefined ? MISSING : quantityOf(qty) },
-    { label: t('trading.order.price'), value: moneyOrDash(price) },
-    { label: t('trading.order.orderValue'), value: qty === undefined || price === undefined ? MISSING : formatMoney(qty * price) },
-  ];
+/** 成交百分比:整数百分比;读不到数量时 0。 */
+function fillPctText(fill: FillSummary | undefined): string {
+  return `${Math.round(fill?.fillPct ?? 0)}%`;
+}
+
+/**
+ * 订单状态:以成交聚合成一句话,而不是只看 intent。
+ *
+ * 委托在、一笔没成交时是「挂单中」;成交一部分是「部分成交 40%」;全成交才是
+ * 「已成交」。market 单没有 fill 记录时也落「挂单中」—— 它至少说明页面没拿到
+ * 成交事实,而不是假装成交。
+ */
+function fillStatusOf(fill: FillSummary | undefined, t: Translate): string {
+  if (fill === undefined) return t('trading.feed.status.submitted');
+  if (fill.count === 0 || fill.fillPct <= 0) return t('trading.feed.status.open');
+  if (fill.fillPct >= 99.999) return t('trading.feed.status.filled');
+  return t('trading.feed.status.partial', { pct: Math.round(fill.fillPct) });
+}
+
+/** 一笔决策在开/平仓里的角色。 */
+function roleLabelOf(t: Translate, role: 'open' | 'close' | 'mixed'): string {
+  if (role === 'open') return t('trading.feed.role.open');
+  if (role === 'close') return t('trading.feed.role.close');
+  return t('trading.feed.role.mixed');
+}
+
+/** 盈亏口径的标签。 */
+function pnlLabelOf(t: Translate, kind: FillSummary['pnlKind']): string {
+  if (kind === 'unrealized') return t('trading.feed.pnl.unrealized');
+  if (kind === 'mixed') return t('trading.feed.pnl.mixed');
+  return t('trading.feed.pnl.realized');
+}
+
+/**
+ * 订单明细行。
+ *
+ * 有成交摘要时,数量写成「已成交 / 委托」并补上均价、成交比例、手续费和这份
+ * 决策的盈亏;没有成交摘要(待审批、手动帖)时退回原来的三件套,不伪造 0%。
+ * @param qty - intent 的委托数量。
+ * @param price - intent 的限价/参考价。
+ * @param t - 翻译函数。
+ * @param fill - 同一 clientOrderId 的成交聚合。
+ * @returns 明细行。
+ */
+function orderRows(qty: number | undefined, price: number | undefined, t: Translate, fill?: FillSummary): readonly FeedTicketRow[] {
+  if (fill === undefined) {
+    return [
+      { label: t('trading.order.qty'), value: qty === undefined ? MISSING : quantityOf(qty) },
+      { label: t('trading.order.price'), value: moneyOrDash(price) },
+      { label: t('trading.order.orderValue'), value: qty === undefined || price === undefined ? MISSING : formatMoney(qty * price) },
+    ];
+  }
+  const rows: FeedTicketRow[] = [];
+  const ordered = fill.orderQty > 0 ? fill.orderQty : qty;
+  rows.push({
+    label: t('trading.order.qty'),
+    value: ordered === undefined || ordered <= 0
+      ? quantityOf(fill.filledQty)
+      : `${quantityOf(fill.filledQty)} / ${quantityOf(ordered)}`,
+  });
+  rows.push({
+    label: fill.count === 0 ? t('trading.order.price') : t('trading.feed.avgFill'),
+    value: fill.avgPrice === undefined ? moneyOrDash(price) : formatMoney(fill.avgPrice),
+  });
+  rows.push({
+    label: t('trading.order.orderValue'),
+    value: fill.avgPrice === undefined ? MISSING : formatMoney(fill.avgPrice * fill.filledQty),
+  });
+  rows.push({ label: t('trading.feed.fillPct'), value: fillPctText(fill) });
+  if (fill.fee !== undefined) rows.push({ label: t('trading.metric.fees'), value: formatMoney(fill.fee) });
+  if (fill.pnl !== undefined) {
+    rows.push({
+      label: pnlLabelOf(t, fill.pnlKind),
+      value: formatSignedMoney(fill.pnl),
+      tone: pnlTone(fill.pnl),
+    });
+  }
+  return rows;
 }
 
 /** signal 事件 → 一帖 hold 决策(理由就是 digest)。 */
@@ -472,29 +595,56 @@ function eventPostOf(record: Record<string, unknown>, t: Translate, key: string,
 }
 
 /** 订单意图 → 一帖下单决策。 */
-function intentPostOf(record: Record<string, unknown>, t: Translate, index: number): FeedPost | undefined {
+function intentPostOf(
+  record: Record<string, unknown>,
+  t: Translate,
+  index: number,
+  fills: ReadonlyMap<string, FillSummary>,
+  manualIds: ReadonlySet<string>,
+): FeedPost | undefined {
   const intent = objectOf(record['intent']);
   if (intent === undefined) return undefined;
   const side = textOf(intent['side']);
   const qty = finiteOf(intent['qty']);
   const price = finiteOf(intent['limitPrice']) ?? finiteOf(intent['referencePrice']);
   const basis = textOf(intent['basis']) ?? '';
+  const id = textOf(intent['clientOrderId']) ?? textOf(record['clientOrderId']);
+  /*
+   * 人手动下的单已经有一条 author=you 的帖子;再画一条 author=agent 的 intent 帖
+   * 会变成同一笔决策两行,而且会让「没有记录开仓理由」挂在 agent 头上。
+   */
+  if (id !== undefined && manualIds.has(id)) return undefined;
+  const fill = id === undefined ? undefined : fills.get(id);
   /*
    * 回测引擎把 `backtest:<engine id>` 写进 basis —— 那是注册表标识符,不是给人读的
    * 决策理由(输入 74)。换成一句人话;真实 Agent 的 basis 原样保留。
    */
-  const reason = basis.startsWith('backtest:') ? t('trading.feed.backtestReason') : basis;
+  const reason = basis.startsWith('backtest:')
+    ? t('trading.feed.backtestReason')
+    : basis === 'protective' ? t('trading.feed.protectiveReason') : basis;
+  const exitPlan = textOf(intent['exitPlan']);
+  const intentStatus = textOf(intent['status']);
+  const status = intentStatus === 'canceled'
+    ? t('trading.feed.status.canceled')
+    : intentStatus === 'resolved'
+      ? t('trading.feed.status.resolved')
+      : intentStatus === 'unknown'
+        ? t('trading.feed.status.unknown')
+        : fillStatusOf(fill, t);
   return {
     key: `intent-${index}`,
     at: feedAtOf(record),
     author: 'agent',
     reason,
+    ...(exitPlan === undefined ? {} : { exitPlan }),
     ticket: {
       kind: 'order',
       ...(side === 'buy' || side === 'sell' ? { side } : {}),
       instrument: textOf(intent['instrumentId']) ?? MISSING,
-      status: t('trading.feed.status.submitted'),
-      rows: orderRows(qty, price, t),
+      status,
+      rows: orderRows(qty, price, t, fill),
+      ...(fill === undefined ? {} : { fill }),
+      ...(fill?.role === undefined ? {} : { role: fill.role }),
     },
   };
 }
@@ -506,6 +656,7 @@ function pendingPostOf(pending: { approval: PendingApproval; order: PlaceOrderIn
     at: pending.approval.createdAt,
     author: 'agent',
     reason: pending.approval.summary,
+    ...(pending.order.exitPlan === undefined || pending.order.exitPlan.trim() === '' ? {} : { exitPlan: pending.order.exitPlan }),
     ticket: {
       kind: 'order',
       side: pending.order.side,
@@ -531,12 +682,37 @@ function manualPostOf(order: PlaceOrderInput, t: Translate, at: number, key: str
       side: t(order.side === 'buy' ? 'trading.buy' : 'trading.sell'),
       instrument: order.instrumentId,
     }),
+    ...(order.clientOrderId === undefined ? {} : { clientOrderId: order.clientOrderId }),
     ticket: {
       kind: 'order',
       side: order.side,
       instrument: order.instrumentId,
       status: t('trading.feed.status.submitted'),
       rows: orderRows(order.qty, price, t),
+      orderQty: order.qty,
+      ...(price === undefined ? {} : { orderPrice: price }),
+    },
+  };
+}
+
+/**
+ * 手动帖的成交摘要晚于帖子到达:成交写在 journal 里,帖子在点击那一刻就插进
+ * 决策流了。渲染时按 `clientOrderId` 补一次,否则「你」的帖子永远停在「已提交」。
+ * @param post - 页面持有的手动决策帖。
+ * @param fill - 同一 clientOrderId 的成交聚合。
+ * @param t - 翻译函数。
+ * @returns 补上成交状态/行/进度后的帖子;没有摘要时原样返回。
+ */
+function withManualFill(post: FeedPost, fill: FillSummary | undefined, t: Translate): FeedPost {
+  if (fill === undefined || post.ticket === undefined || post.ticket.kind !== 'order') return post;
+  return {
+    ...post,
+    ticket: {
+      ...post.ticket,
+      status: fillStatusOf(fill, t),
+      rows: orderRows(post.ticket.orderQty, post.ticket.orderPrice, t, fill),
+      fill,
+      ...(fill.role === undefined ? {} : { role: fill.role }),
     },
   };
 }
@@ -553,6 +729,35 @@ function sizeOf(size: number): string {
   return `${(size / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+
+/**
+ * 合并两批权益点(按时刻去重、升序)。
+ *
+ * 最新页会覆盖同刻的旧值;回填页只补更早的点。不能用「后到的数组替换旧数组」:
+ * 最新页只有最近 500 个点,替换会把刚回填好的历史整段丢掉。
+ * @param current - 已经持有的点(含回填)。
+ * @param next - 新读到的一页。
+ * @returns 合并后的升序序列。
+ */
+export function mergeEquityPoints(current: readonly EquityPoint[], next: readonly EquityPoint[]): EquityPoint[] {
+  /*
+   * 上一帧的「合成点」必须先丢掉。
+   *
+   * host 每次请求都会现算一个 `at = now()` 的点（`live: true`），它的时刻每次
+   * 都不同。若只按 `at` 去重，这个点会**每轮多留一个、永不回收** —— 页面挂几
+   * 小时，曲线数组就以每轮一个点的速度无限长，Vela 每轮还要重画整条，这就是
+   * 长时间运行后卡顿的来源。合成点的语义是「现在」，同一时刻只该有一份。
+   */
+  const byAt = new Map<number, EquityPoint>();
+  for (const point of current) if (point.live !== true) byAt.set(point.at, point);
+  for (const point of next) byAt.set(point.at, point);
+  const merged = [...byAt.values()].sort((left, right) => left.at - right.at);
+  /*
+   * 兜底上限：即使将来又有某条路径往这里塞新时刻，数组也不会无限长。
+   * 超出时丢最老的 —— 曲线关心的是最近的形状，不是全部历史。
+   */
+  return merged.length <= EQUITY_MAX_POINTS ? merged : merged.slice(-EQUITY_MAX_POINTS);
+}
 
 /**
  * Run 工作区。
@@ -573,13 +778,22 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   const feedPanelId = (id: FeedTab): string => `feed-panel-${uid}-${id}`;
   const [state, setState] = useState<TradingState | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
-  const [notice, setNotice] = useState<string | undefined>(undefined);
+  /*
+   * 通知走宿主 Toast(portal 到 body,不占页面高度),不再用页面内的一行
+   * 页面内 notice:那条通知出现/消失会把下面的卡片推上推下。
+   */
+  const [toast, setToast] = useState<{ readonly seq: number; readonly text: string; readonly tone?: 'success' } | null>(null);
+  const toastSeq = useRef(0);
+  const notify = useCallback((text: string, tone?: 'success'): void => {
+    toastSeq.current += 1;
+    setToast({ seq: toastSeq.current, text, ...(tone === undefined ? {} : { tone }) });
+  }, []);
   const [busy, setBusy] = useState(false);
   const [missingRule, setMissingRule] = useState<{ readonly ruleId: string; readonly retry: () => Promise<unknown>; readonly okKey: string } | undefined>(undefined);
   const [positions, setPositions] = useState<readonly HoldingView[]>([]);
   const [summary, setSummary] = useState<AccountSummary | undefined>(undefined);
   /*
-   * 账户市值曲线由 host 采样(positions.jsonl)。这里只持有最近一帧;旧 host 没有
+   * 账户市值曲线由 host 采样(position.csv)。这里只持有最近一帧;旧 host 没有
    * 这条路由时画「没有这个能力」,不拿成交重算一条看起来像权益的线。
    */
   const [equityPoints, setEquityPoints] = useState<readonly EquityPoint[]>([]);
@@ -587,6 +801,12 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   const [equityUnsupported, setEquityUnsupported] = useState(false);
   const [equityLoading, setEquityLoading] = useState(false);
   const [equityAttempt, setEquityAttempt] = useState(0);
+  /** 还有更早的一页没读;`hasMore` 由 host 的 `before` 分页回答。 */
+  const [equityHasMore, setEquityHasMore] = useState(false);
+  const [equityBackfilling, setEquityBackfilling] = useState(false);
+  const equityBackfillBusy = useRef(false);
+  /** 这一条 Run 的历史已经读完:之后的「最新页」还会说 hasMore,不能因此重新回填。 */
+  const equityBackfillDone = useRef(false);
   /*
    * 账户事实(权益/持仓)的读取失败单独记:表与 KPI 是同一对请求的产物,失败时
    * 该画「读不到 + 重试」,而不是把空数组画成「这个账户没有持仓」。
@@ -605,7 +825,6 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   const [triggerThreshold, setTriggerThreshold] = useState('');
   const [triggerKind, setTriggerKind] = useState<'price.cross' | 'pct.change'>('price.cross');
   const [triggerDirection, setTriggerDirection] = useState<'above' | 'below'>('above');
-  const [killed, setKilled] = useState(false);
   const [tab, setTab] = useState<RunTab>('orders');
   const [feedTab, setFeedTab] = useState<FeedTab>('decisions');
   const [files, setFiles] = useState<FilesState>({ kind: 'loading' });
@@ -653,7 +872,17 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
     }
   }, [client, runId, t]);
 
-  useEffect(() => { void load(); }, [load]);
+  /*
+   * `refreshNonce` 必须在这里也生效。
+   *
+   * 这一份 `state` 才是详情页显示的 `run.status`。只依赖 `load` 的话它**只在挂载
+   * 时读一次** —— 于是 agent `run.start` 之后，徽标会一直停在 `interrupted`，直到
+   * 人手动刷新（2026-11-01 实测，日志已证明通知到达、处理器也跑了）。
+   *
+   * 页面里还有一个 5 秒轮询，但它被 `run.status === 'running'` 挡着 —— **正好在
+   * run 是 interrupted 时不会跑**，也就是最需要它的那一刻它不在。
+   */
+  useEffect(() => { void load(); }, [load, refreshNonce]);
 
   const run: TradingRun | undefined = state?.runs.find((item) => item.id === runId);
   const isBacktest = run?.execution.kind === 'backtest';
@@ -671,14 +900,16 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   }, [firstTradable, triggerInstrument]);
 
   useEffect(() => {
-    setKilled(run?.killSwitch === true);
-  }, [run?.killSwitch, runId]);
-
-  useEffect(() => {
     setManualPosts([]);
     setManualOrderIds([]);
     setRiskAcknowledged(false);
     setConfirmingCloseAll(false);
+    // 权益是 Run 级历史:换 Run 时不能把上一条的曲线留在屏幕上。
+    setEquityPoints([]);
+    setEquityHasMore(false);
+    setEquityBackfilling(false);
+    equityBackfillBusy.current = false;
+    equityBackfillDone.current = false;
   }, [runId]);
 
   useEffect(() => {
@@ -742,9 +973,11 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
     }
     let cancelled = false;
     setEquityLoading(true);
-    void read.call(client, runId).then((next) => {
+    void read.call(client, runId, { limit: EQUITY_PAGE }).then((next) => {
       if (cancelled) return;
-      setEquityPoints(next.points);
+      setEquityPoints((current) => mergeEquityPoints(current, next.points));
+      // 历史读完之后,最新页仍会报 hasMore;不要让 5 秒轮询把它重新点着。
+      if (!equityBackfillDone.current) setEquityHasMore(next.hasMore);
       setEquityError(undefined);
       setEquityUnsupported(false);
     }).catch((caught: unknown) => {
@@ -755,12 +988,52 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
     return () => { cancelled = true; };
   }, [client, run?.execution.kind, runId, factsNonce, refreshNonce, equityAttempt, t]);
 
+  /*
+   * 历史回填:从当前最老的点往前一页页读 position.csv,直到 host 说没有更早的
+   * 点。读完这一段才进入「每 5 秒读最新页」的跟随;回填失败只停回填,不清掉已经
+   * 画出来的曲线 —— 过去的点仍然是事实。
+   */
+  useEffect(() => {
+    if (client === undefined || run === undefined || run.execution.kind === 'backtest') return undefined;
+    if (!equityHasMore || equityBackfillBusy.current || equityPoints.length === 0) return undefined;
+    const read = client.readRunEquity;
+    if (read === undefined) return undefined;
+    const before = equityPoints[0]!.at;
+    let cancelled = false;
+    equityBackfillBusy.current = true;
+    setEquityBackfilling(true);
+    void read.call(client, runId, { before, limit: EQUITY_PAGE }).then((next) => {
+      if (cancelled) return;
+      // 空页但 hasMore=true 是 host 侧异常:停,不无限翻同一页。
+      if (next.points.length === 0) {
+        equityBackfillDone.current = true;
+        setEquityHasMore(false);
+        return;
+      }
+      setEquityPoints((current) => mergeEquityPoints(current, next.points));
+      setEquityHasMore(next.hasMore);
+      if (!next.hasMore) equityBackfillDone.current = true;
+    }).catch(() => {
+      if (!cancelled) {
+        equityBackfillDone.current = true;
+        setEquityHasMore(false);
+      }
+    }).finally(() => {
+      equityBackfillBusy.current = false;
+      if (!cancelled) setEquityBackfilling(false);
+    });
+    return () => {
+      cancelled = true;
+      equityBackfillBusy.current = false;
+    };
+  }, [client, run?.execution.kind, runId, equityHasMore, equityPoints]);
+
   useEffect(() => {
     if (client === undefined) return undefined;
     let cancelled = false;
     void Promise.all([
       client.readRunReport(runId),
-      client.readRunJournal(runId, 'transactions', 20),
+      client.readRunJournal(runId, 'transactions', 200),
       client.readRunJournal(runId, 'events', 20),
       /*
        * Run 审计是**时间线的一半**(run.created / kill_switch / order_resolved)。
@@ -850,10 +1123,9 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
     /* v8 ignore next -- 渲染出按钮后 client 必在;保留防御分支避免回调里非空断言。 */
     if (client === undefined) return;
     setBusy(true);
-    setNotice(undefined);
     try {
       await task();
-      setNotice(t(okKey));
+      notify(t(okKey), 'success');
       await load();
       setFactsNonce((value) => value + 1);
     } catch (caught) {
@@ -903,7 +1175,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
       const result = await client.placeOrder(placed) as { approval?: PendingApproval; order?: unknown };
       setPending(result.approval === undefined ? undefined : { approval: result.approval, order: placed });
       // 需要审批时只提交了审批请求；挂单还没成交，两者都不能说成「已成交」。
-      setNotice(t(result.approval !== undefined
+      notify(t(result.approval !== undefined
         ? 'trading.order.pendingSubmitted'
         : result.order === undefined ? 'trading.order.placed' : 'trading.order.resting'));
       // 直接成交/提交时,feed 顶部插一条「你」的帖子;等审批的不算完成,不插。
@@ -944,15 +1216,6 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
     }), 'trading.trigger.added');
   }
 
-  function toggleKill(): void {
-    /* v8 ignore next -- 按钮只在 run 存在时渲染。 */
-    if (run === undefined) return;
-    void perform(async () => {
-      await client!.setKillSwitch(run.id, !killed);
-      setKilled((current) => !current);
-    }, killed ? 'trading.kill.resetDone' : 'trading.kill.latched');
-  }
-
   /**
    * 一键平仓:对每个持仓提交一笔**只减仓市价单**。
    *
@@ -968,7 +1231,6 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
     if (client === undefined || positions.length === 0) return;
     setClosingAll(true);
     setError(undefined);
-    setNotice(undefined);
     const placedAt = Date.now();
     const ordered: Array<{ id: string; post?: FeedPost }> = [];
     let pendingOrder: PlaceOrderInput | undefined;
@@ -1002,7 +1264,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
       setManualOrderIds((current) => [...current, ...ids]);
       if (posts.length > 0) setManualPosts((current) => [...posts, ...current]);
       if (approval !== undefined && pendingOrder !== undefined) setPending({ approval, order: pendingOrder });
-      setNotice(t(approval === undefined ? 'trading.positions.closeAllDone' : 'trading.positions.closeAllPending'));
+      notify(t(approval === undefined ? 'trading.positions.closeAllDone' : 'trading.positions.closeAllPending'), 'success');
       await load();
       setFactsNonce((value) => value + 1);
     } catch (caught) {
@@ -1065,18 +1327,34 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
    * 日志:交易记录、事件流与 Run 审计三本 journal 合成一条时间线,同样倒序
    * (输入 39:Activity 就是交易记录,和决策一起构成两档)。
    */
-  const recordPosts = events.map((record, index) => (
+  /*
+   * 成交聚合:决策卡上的「成交了多少 / 均价 / 盈亏」全部从这本 journal 重放,
+   * 不读账户快照(快照是当前事实,不是某一笔决策的事实)。标记价只用来算开仓
+   * 组合的浮动盈亏,读不到时退回最后一笔成交价。
+   */
+  const manualIds = new Set(manualOrderIds);
+  const marks = new Map(positions.map((position) => [position.instrumentId, position.markPrice] as const));
+  const fills = fillSummariesOf(transactions, marks);
+  /*
+   * `order.fill` 信号是成交的**通知**,不是第二条决策:它已经聚合进对应的
+   * intent 卡里了。日志侧也不重复(见 derivedFillSignal),决策侧同理。
+   */
+  const recordPosts = events.filter((record) => !derivedFillSignal(record)).map((record, index) => (
     record['type'] === 'signal' ? signalPostOf(record, t, 'event', index) : eventPostOf(record, t, 'event', index)
   ));
   const intentPosts = transactions.flatMap((record, index) => {
     if (record['type'] !== 'intent') return [];
-    const post = intentPostOf(record, t, index);
+    const post = intentPostOf(record, t, index, fills, manualIds);
     return post === undefined ? [] : [post];
   });
   const pendingPosts = pending === undefined ? [] : [pendingPostOf(pending, t)];
-  const decisionPosts = [...manualPosts, ...pendingPosts, ...recordPosts, ...intentPosts]
+  const manualDecisionPosts = manualPosts.map((post) => withManualFill(
+    post,
+    post.clientOrderId === undefined ? undefined : fills.get(post.clientOrderId),
+    t,
+  ));
+  const decisionPosts = [...manualDecisionPosts, ...pendingPosts, ...recordPosts, ...intentPosts]
     .sort((left, right) => right.at - left.at);
-  const manualIds = new Set(manualOrderIds);
   // 三本 journal 的序号各自编号,所以 key 必须带来源前缀。
   const logItems: LogEntry[] = [
     ...transactions.map((record, index): LogEntry => ({ key: `tx-${index}`, ...feedItemOf(record, t, manualIds) })),
@@ -1095,17 +1373,204 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   const orderTotal = Math.max(metricNumber(metrics, 'orders') ?? 0, orderRecords.length);
   const tradeTotal = Math.max(metricNumber(metrics, 'trades') ?? 0, tradeRecords.length);
 
+  /*
+   * KPI 从七张压到四张:每张的第三行必须是同一件事的另一个口径,而不是凑数。
+   * 权益配启动资金、盈亏配收益率、今日配手续费、敞口配持仓市值 —— 这样一眼看
+   * 的是「这个数字从哪来」,不是七张互不相干的黄页。
+   */
+  const startingEquity = run === undefined
+    ? undefined
+    : run.execution.kind === 'backtest' ? run.execution.initialCash : summary?.startingEquity;
+  const returnPct = metricNumber(metrics, 'returnPct');
+  const fees = metricNumber(metrics, 'fees');
+  /*
+   * 数值颜色必须和数字的含义一致:权益高于启动资金是赚(绿)、低于它是亏(红);
+   * 收益率跟盈亏同色;回撤/相对峰值是风险(红);敞口与成交数是中性量,不染红绿。
+   */
+  const equityTone = (equity: number | undefined): 'up' | 'down' | 'flat' =>
+    equity === undefined || startingEquity === undefined ? 'flat' : pnlTone(equity - startingEquity);
+  const returnTone = pnlTone(returnPct ?? Number.NaN);
+  const kpis: readonly RunKpi[] = run === undefined ? [] : isBacktest ? [
+    {
+      key: 'equity',
+      label: t('trading.backtest.finalEquity'),
+      value: formatMoney(metricNumber(metrics, 'equity')),
+      sub: t('trading.kpi.sub.startingEquity', { value: formatMoney(startingEquity) }),
+      icon: <Wallet size={11} aria-hidden="true" />,
+      tone: equityTone(metricNumber(metrics, 'equity')),
+    },
+    {
+      key: 'pnl',
+      label: t('trading.metric.pnl'),
+      value: backtestPnl === undefined ? MISSING : formatSignedMoney(backtestPnl),
+      sub: t('trading.kpi.sub.returnPct', { value: formatPct(returnPct) }),
+      icon: <TrendingUp size={11} aria-hidden="true" />,
+      tone: pnlTone(backtestPnl ?? Number.NaN),
+      subTone: returnTone,
+    },
+    {
+      key: 'drawdown',
+      label: t('trading.backtest.maxDrawdown'),
+      value: backtestDrawdown === undefined ? MISSING : `${backtestDrawdown.toFixed(2)}%`,
+      sub: t('trading.kpi.sub.fromPeak'),
+      icon: <TrendingDown size={11} aria-hidden="true" />,
+      tone: backtestDrawdown === undefined ? 'flat' : 'down',
+      subTone: 'down',
+    },
+    {
+      key: 'trades',
+      label: t('trading.backtest.trades'),
+      value: String(metricNumber(metrics, 'trades') ?? MISSING),
+      sub: t('trading.kpi.sub.fees', { value: formatMoney(fees) }),
+      icon: <Receipt size={11} aria-hidden="true" />,
+      subTone: 'flat',
+    },
+  ] : [
+    {
+      key: 'equity',
+      label: t('trading.metric.equity'),
+      value: formatMoney(summary?.equity),
+      sub: t('trading.kpi.sub.startingEquity', { value: formatMoney(startingEquity) }),
+      icon: <Wallet size={11} aria-hidden="true" />,
+      tone: equityTone(summary?.equity),
+    },
+    {
+      key: 'pnl',
+      label: t('trading.metric.pnl'),
+      value: summary === undefined ? MISSING : formatSignedMoney(summary.pnl),
+      sub: t('trading.kpi.sub.returnPct', { value: formatPct(returnPct) }),
+      icon: <TrendingUp size={11} aria-hidden="true" />,
+      tone: pnlTone(summary?.pnl ?? Number.NaN),
+      subTone: returnTone,
+    },
+    {
+      key: 'today',
+      label: t('trading.metric.dayPnl'),
+      value: summary === undefined ? MISSING : formatSignedMoney(summary.dayPnl),
+      sub: t('trading.kpi.sub.fees', { value: formatMoney(fees) }),
+      icon: <CalendarDays size={11} aria-hidden="true" />,
+      tone: pnlTone(summary?.dayPnl ?? Number.NaN),
+      subTone: 'flat',
+    },
+    {
+      key: 'exposure',
+      label: t('trading.metric.exposure'),
+      value: percentOf(metricNumber(metrics, 'exposurePct')),
+      sub: t('trading.kpi.sub.positionsValue', { value: formatMoney(summary?.positionsValue) }),
+      icon: <Gauge size={11} aria-hidden="true" />,
+      tone: 'flat',
+      subTone: 'flat',
+    },
+  ];
+
+  /** 写剪贴板;没有 clipboard 时返回 false,由调用方决定说什么(不弹假成功)。 */
+  async function copyText(value: string): Promise<boolean> {
+    const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
+    if (clipboard === undefined) return false;
+    try {
+      await clipboard.writeText(value);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Agent 会话事实。
+   *
+   * 判据是 **Run 自己的 `sessionId`**,不是策略的 `attachedSessionId`:它记录的是
+   * 「谁在操作这条 Run」,和 host 的 `not-operator` 判定同源。为空就是没连上。
+   */
+  const agent: RunAgentLink | undefined = run === undefined ? undefined : run.sessionId === '' ? {
+    state: 'none',
+    label: t('trading.agent.disconnected'),
+    hint: t('trading.agent.disconnectedHint'),
+    onActivate: () => {
+      void copyText(t('trading.agent.prompt', { name: run.name, runId: run.id, strategyId: run.strategyId })).then((ok) => {
+        if (ok) notify(t('trading.agent.promptCopied'), 'success');
+        else setError(t('trading.agent.copyPromptFailed'));
+      });
+    },
+  } : run.sessionId === getSessionId() ? {
+    state: 'current',
+    label: t('trading.agent.connectedCurrent'),
+    hint: t('trading.agent.connectedCurrentHint'),
+  } : {
+    state: 'other',
+    label: t('trading.agent.connectedOther'),
+    hint: t('trading.agent.otherHint'),
+    onActivate: () => {
+      const open = getOpenSession();
+      if (open === undefined) {
+        notify(t('trading.agent.cannotSwitch'));
+        return;
+      }
+      open(run.sessionId);
+    },
+  };
+
+  /**
+   * 走 sidebar 宿主打开一个资源。
+   *
+   * 文件交给文档预览认领;目录显式给 `files`,否则会被预览当成一个读不出来的
+   * 文件。没有会话就没有地址可拼 —— 说「这个宿主打不开」,而不是静默。
+   */
+  function openRunResource(relative: string, directory: boolean): void {
+    const sessionId = getSessionId();
+    if (sessionId === undefined) {
+      setError(t('trading.files.openUnavailable'));
+      return;
+    }
+    /*
+     * 物理路径比页面上的逻辑路径多一层 `.dsh-invest`:交易数据根是
+     * `<workspace>/.dsh-invest`,而界面只画 `strategies/...`(见 ui.md「路径显示」)。
+     * 侧栏读的是文件系统,所以这里必须补上数据根,否则预览会报「文件不存在」。
+     */
+    const physical = `${INVEST_DIR}/${relative}`;
+    const result = openSidebarResource(
+      sessionFileAddress(sessionId, physical),
+      directory ? { kind: 'files', params: { path: physical } } : undefined,
+    );
+    if (result.ok) return;
+    setError(result.cause === 'unavailable'
+      ? t('trading.files.openUnavailable')
+      : t('trading.files.openFailed', { message: result.message ?? '' }));
+  }
+
+  function openRunFile(name: string): void {
+    if (runPath === undefined) return;
+    openRunResource(`${runPath}/${name}`, false);
+  }
+
+  function openRunFolder(): void {
+    if (runPath === undefined) return;
+    openRunResource(runPath, true);
+  }
+
+  function copyRunPath(): void {
+    if (runPath === undefined) return;
+    void copyText(runPath).then((ok) => {
+      if (ok) notify(t('trading.files.pathCopied'), 'success');
+      else setError(t('trading.files.copyFailed'));
+    });
+  }
+
   /** 复制理由:没有 clipboard 就什么都不做(不弹一个假成功)。 */
   function copyReason(reason: string): void {
-    const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
-    if (clipboard === undefined) return;
-    void clipboard.writeText(reason).catch(() => undefined);
+    void copyText(reason);
   }
 
   return (
     <div className="dsh-invest-run-page">
+      {toast === null ? null : (
+        <Toast
+          key={toast.seq}
+          text={toast.text}
+          {...(toast.tone === 'success' ? { tone: 'success' as const } : {})}
+          onDone={() => { setToast(null); }}
+        />
+      )}
       {error === undefined ? null : <p className="dsh-invest-trade-error" role="alert">{error}</p>}
-      {notice === undefined ? null : <p className="dsh-invest-trade-notice" role="status">{notice}</p>}
       {unknownOrder === undefined ? null : (
         <div className="dsh-invest-trade-unknown" role="alert">
           <span>{t('trading.unknownOrder', { id: unknownOrderId ?? '—' })}</span>
@@ -1129,24 +1594,38 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
           <div className="dsh-invest-run-columns">
             <div className="dsh-invest-run-main">
               <div ref={contextRef}>
-                <RunContext t={t} run={run} account={account?.label ?? accountIdOfRun(run)} path={runPath} startedAt={run.startedAt} {...(engineLabel === undefined ? {} : { engine: engineLabel })}>
+                <RunContext
+                  t={t}
+                  run={run}
+                  account={account?.label ?? accountIdOfRun(run)}
+                  startedAt={run.startedAt}
+                  {...(engineLabel === undefined ? {} : { engine: engineLabel })}
+                  {...(agent === undefined ? {} : { agent })}
+                >
                   {/*
-                    * 回测是只读 Run:连禁用的控制组都不画 —— 五个灰按钮只会让人
-                    * 猜「是不是坏了」。控制组 = Reconcile / Pause-Resume / Stop /
-                    * Kill switch,起始按钮与暂停合并成一个(输入 44 要的是控制组，
-                    * 不是一排同义按钮)。
+                    * 回测是只读 Run:连禁用的控制组都不画 —— 灰按钮只会让人猜「是不是坏了」。
+                    * 实盘只有两个动作:对账(普通按钮)与停止/开始交易(带图标、按状态换主题)。
                     */}
                   {isBacktest ? undefined : (
                     <>
                       <button type="button" data-testid="run-reconcile" disabled={busy} onClick={() => { void perform(async () => { const result = await client!.reconcileRun(run.id); if (!result.ok) throw new Error(result.message ?? t('trading.reconcile.failed')); }, 'trading.reconcile.done'); }}>{t('trading.reconcile')}</button>
                       {run.status === 'running' ? (
-                        <button type="button" data-testid="run-pause" disabled={busy} onClick={() => { void perform(() => client!.pauseRun(run.id), 'trading.run.pause'); }}>{t('trading.run.pause')}</button>
+                        <button type="button" data-testid="run-stop" data-action="stop" className="dsh-invest-run-stop" disabled={busy} onClick={() => { void perform(() => client!.stopRun(run.id), 'trading.run.stop'); }}>
+                          <Square size={11} fill="currentColor" aria-hidden="true" />{t('trading.run.stop')}
+                        </button>
                       ) : (
-                        <button type="button" data-testid="run-start" disabled={busy || run.status === 'stopped'} onClick={doStart}>{t(run.status === 'paused' || run.status === 'interrupted' ? 'trading.run.resume' : 'trading.run.start')}</button>
+                        <button
+                          type="button"
+                          data-testid="run-start"
+                          data-action="start"
+                          className="dsh-invest-run-start"
+                          disabled={busy || run.status === 'stopped'}
+                          title={run.status === 'stopped' ? t('trading.run.stoppedNoRestart') : undefined}
+                          onClick={doStart}
+                        >
+                          <Play size={11} fill="currentColor" aria-hidden="true" />{t('trading.run.startTrading')}
+                        </button>
                       )}
-                      <button type="button" data-testid="run-stop" disabled={busy || run.status === 'stopped'} onClick={() => { void perform(() => client!.stopRun(run.id), 'trading.run.stop'); }}>{t('trading.run.stop')}</button>
-                      {/* 危险色是常驻的:熔断按钮不是「已经出事了才红」,它本身就是那个动作。 */}
-                      <button type="button" data-testid="run-kill" className="is-danger" disabled={busy} onClick={toggleKill}>{t(killed ? 'trading.kill.reset' : 'trading.kill.switch')}</button>
                     </>
                   )}
                 </RunContext>
@@ -1154,36 +1633,19 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
               {/* 回测已完成:没有控制组,用一句话说明这里为什么不能操作。 */}
               {isBacktest ? <p className="dsh-invest-trade-muted">{t('trading.run.backtest.finished')}</p> : null}
 
-              {isBacktest ? (
-                <section className="dsh-invest-run-kpis" aria-label={t('trading.run.backtest.result')}>
-                  <div><span>{t('trading.backtest.finalEquity')}</span><strong>{formatMoney(metricNumber(metrics, 'equity'))}</strong></div>
-                  <div>
-                    <span>{t('trading.metric.pnl')}</span>
-                    <strong data-tone={pnlTone(backtestPnl ?? Number.NaN)}>
-                      {backtestPnl === undefined ? MISSING : formatSignedMoney(backtestPnl)}
-                      <small>{formatPct(metricNumber(metrics, 'returnPct'))}</small>
-                    </strong>
+              <section className="dsh-invest-run-kpis" aria-label={t(isBacktest ? 'trading.run.backtest.result' : 'trading.run.accountSummary')}>
+                {kpis.map((kpi) => (
+                  <div key={kpi.key} className="dsh-invest-run-kpi" data-kpi={kpi.key} data-tone={kpi.tone ?? 'flat'}>
+                    <div className="dsh-invest-run-kpi-head">
+                      <span className="dsh-invest-run-kpi-icon" aria-hidden="true">{kpi.icon}</span>
+                      <span className="dsh-invest-run-kpi-label">{kpi.label}</span>
+                      <span className="dsh-invest-run-kpi-dot" data-tone={kpi.tone ?? 'flat'} aria-hidden="true" />
+                    </div>
+                    <strong className="dsh-invest-run-kpi-value" data-tone={kpi.tone}>{kpi.value}</strong>
+                    <span className="dsh-invest-run-kpi-sub" data-tone={kpi.subTone ?? 'flat'}>{kpi.sub}</span>
                   </div>
-                  <div><span>{t('trading.backtest.maxDrawdown')}</span><strong>{backtestDrawdown === undefined ? MISSING : `${backtestDrawdown.toFixed(2)}%`}</strong></div>
-                  <div><span>{t('trading.backtest.trades')}</span><strong>{metricNumber(metrics, 'trades') ?? MISSING}</strong></div>
-                </section>
-              ) : (
-                <section className="dsh-invest-run-kpis" aria-label={t('trading.run.accountSummary')}>
-                  <div><span>{t('trading.metric.startingEquity')}</span><strong>{formatMoney(summary?.startingEquity)}</strong></div>
-                  <div><span>{t('trading.metric.equity')}</span><strong>{formatMoney(summary?.equity)}</strong></div>
-                  <div><span>{t('trading.account.cash')}</span><strong>{formatMoney(summary?.cash)}</strong></div>
-                  <div>
-                    <span>{t('trading.metric.pnl')}</span>
-                    <strong data-tone={pnlTone(summary?.pnl ?? Number.NaN)}>
-                      {summary === undefined ? MISSING : formatSignedMoney(summary.pnl)}
-                      <small>{formatPct(metricNumber(metrics, 'returnPct'))}</small>
-                    </strong>
-                  </div>
-                  <div><span>{t('trading.account.dayPnl')}</span><strong data-tone={pnlTone(summary?.dayPnl ?? Number.NaN)}>{summary === undefined ? MISSING : formatSignedMoney(summary.dayPnl)}</strong></div>
-                  <div><span>{t('trading.metric.exposure')}</span><strong>{percentOf(metricNumber(metrics, 'exposurePct'))}</strong></div>
-                  <div><span>{t('trading.metric.fees')}</span><strong>{formatMoney(metricNumber(metrics, 'fees'))}</strong></div>
-                </section>
-              )}
+                ))}
+              </section>
 
               {/*
                 * 账户市值曲线:live/testnet/paper 才有账户。回测的账本是引擎模拟的,
@@ -1194,8 +1656,11 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                   t={t}
                   points={equityPoints}
                   loading={equityLoading}
+                  backfilling={equityBackfilling}
                   unsupported={equityUnsupported}
                   {...(equityError === undefined ? {} : { error: equityError })}
+                  {...(startingEquity === undefined ? {} : { startingEquity })}
+                  {...(fees === undefined ? {} : { fees })}
                   onRetry={() => { setEquityAttempt((value) => value + 1); }}
                 />
               )}
@@ -1368,7 +1833,34 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
               <section className="dsh-invest-run-card" data-testid="run-files">
                 <div className="dsh-invest-card-head dsh-invest-run-card-head">
                   <h3>{t('trading.files.title')}</h3>
-                  {runPath === undefined ? null : <span className="dsh-invest-run-path">{runPath}</span>}
+                  {runPath === undefined ? null : (
+                    <>
+                      <span className="dsh-invest-run-path">{runPath}</span>
+                      {/* 路径不是可复制的文本块:两个小按钮把「复制」与「打开」做成明确动作。 */}
+                      <span className="dsh-invest-run-path-actions">
+                        <button
+                          type="button"
+                          className="dsh-invest-run-icon-button"
+                          data-testid="run-files-copy"
+                          title={t('trading.files.copyPath')}
+                          aria-label={t('trading.files.copyPath')}
+                          onClick={copyRunPath}
+                        >
+                          <Copy size={12} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          className="dsh-invest-run-icon-button"
+                          data-testid="run-files-open"
+                          title={t('trading.files.openFolder')}
+                          aria-label={t('trading.files.openFolder')}
+                          onClick={openRunFolder}
+                        >
+                          <FolderOpen size={12} aria-hidden="true" />
+                        </button>
+                      </span>
+                    </>
+                  )}
                   {/* GitHub 式的「Go to file」:只过滤这张清单,不重新请求。 */}
                   {files.kind === 'ready' ? (
                     <input
@@ -1396,7 +1888,18 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                         <tbody>
                           {visibleRunFiles.map((file) => (
                             <tr key={file.name}>
-                              <td data-col="name"><span className="dsh-invest-run-file-name">{file.name}</span></td>
+                              <td data-col="name">
+                                <button
+                                  type="button"
+                                  className="dsh-invest-run-file-link"
+                                  data-testid={`run-file-${file.name}`}
+                                  title={t('trading.files.openFile')}
+                                  aria-label={`${t('trading.files.openFile')}: ${file.name}`}
+                                  onClick={() => { openRunFile(file.name); }}
+                                >
+                                  {file.name}
+                                </button>
+                              </td>
                               <td data-col="size">{sizeOf(file.size)}</td>
                               <td data-col="updated">{formatDateTime(file.updatedAt, locale)}</td>
                             </tr>
@@ -1456,7 +1959,15 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                             <strong>{t(post.author === 'you' ? 'trading.feed.author.you' : 'trading.feed.author.agent')}</strong>
                             <time className="dsh-invest-decision-time">{timeOf(post.at)}</time>
                           </div>
-                          {post.reason === '' ? null : <p className="dsh-invest-decision-text">{post.reason}</p>}
+                          {post.reason === '' ? (
+                            <p className="dsh-invest-decision-text dsh-invest-decision-missing">{t('trading.feed.noReason')}</p>
+                          ) : <p className="dsh-invest-decision-text">{post.reason}</p>}
+                          {post.exitPlan === undefined ? null : (
+                            <div className="dsh-invest-decision-plan">
+                              <span className="dsh-invest-decision-plan-label">{t('trading.feed.exitPlan')}</span>
+                              <p>{post.exitPlan}</p>
+                            </div>
+                          )}
                           {post.ticket === undefined ? null : (
                             <div className="dsh-invest-decision-ticket">
                               <div className="dsh-invest-decision-ticket-head">
@@ -1466,8 +1977,25 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                                   <span className="dsh-invest-decision-side" data-side="hold">{t('trading.feed.hold')}</span>
                                 )}
                                 {post.ticket.instrument === undefined ? null : <span className="dsh-invest-decision-symbol">{post.ticket.instrument}</span>}
+                                {post.ticket.role === undefined ? null : (
+                                  <span className="dsh-invest-decision-role" data-role={post.ticket.role}>{roleLabelOf(t, post.ticket.role)}</span>
+                                )}
                                 <span className="dsh-invest-decision-status">{post.ticket.status}</span>
                               </div>
+                              {post.ticket.fill === undefined || post.ticket.fill.orderQty <= 0 ? null : (
+                                <div
+                                  className="dsh-invest-decision-fill"
+                                  data-state={post.ticket.fill.fillPct >= 99.999 ? 'complete' : post.ticket.fill.fillPct > 0 ? 'partial' : 'none'}
+                                  role="progressbar"
+                                  aria-valuemin={0}
+                                  aria-valuemax={100}
+                                  aria-valuenow={Math.round(post.ticket.fill.fillPct)}
+                                  aria-label={t('trading.feed.fillProgress', { pct: Math.round(post.ticket.fill.fillPct) })}
+                                  data-testid={`decision-fill-${post.key}`}
+                                >
+                                  <span className="dsh-invest-decision-fill-bar" style={{ width: `${Math.max(0, Math.min(100, post.ticket.fill.fillPct))}%` }} />
+                                </div>
+                              )}
                               {post.ticket.rows.length === 0 ? null : (
                                 <dl className="dsh-invest-decision-rows">
                                   {post.ticket.rows.map((row) => (

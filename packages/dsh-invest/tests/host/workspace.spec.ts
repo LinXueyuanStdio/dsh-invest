@@ -18,6 +18,7 @@ import {
 const EXEC_CWD = '/exec/ws';
 const SESSION_CWD = '/session/ws';
 const CANONICAL_CWD = '/canonical/ws';
+const WORKSPACE_WS = '/header/ws';
 const ENV_WS = '/env/ws';
 const FALLBACK = '/fallback';
 
@@ -67,6 +68,16 @@ describe('优先级', () => {
     expect(warnings).toEqual([]);
   });
 
+  test('没有会话服务时,客户端 workspace 头压过 env 与进程 cwd', async () => {
+    const { resolve } = make();
+    expect(await resolve({ workspace: WORKSPACE_WS })).toBe(WORKSPACE_WS);
+  });
+
+  test('会话 cwd 仍然压过 workspace 头', async () => {
+    const { resolve } = make();
+    expect(await resolve({ sessionId: 's1', workspace: WORKSPACE_WS })).toBe(SESSION_CWD);
+  });
+
   test('没有会话时用显式的 env 覆盖', async () => {
     const { resolve } = make();
     expect(await resolve({})).toBe(ENV_WS);
@@ -98,6 +109,12 @@ describe('优先级', () => {
 });
 
 describe('相对路径', () => {
+  test('workspace 头是相对路径:告警、跳过,改用 env', async () => {
+    const { resolve, warnings } = make();
+    expect(await resolve({ workspace: 'relative/ws' })).toBe(ENV_WS);
+    expect(warnings.join('\n')).toContain('忽略相对路径');
+  });
+
   test('exec cwd 是相对路径:告警、跳过,改用会话 cwd', async () => {
     const { resolve, warnings } = make();
     expect(await resolve({ cwd: 'relative/ws', sessionId: 's1' })).toBe(SESSION_CWD);

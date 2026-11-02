@@ -31,7 +31,7 @@ export function unique(prefix: string): string {
  * 先处理 API key 引导：预览对话框的 Continue 在它后面可能已经存在但一直 disabled，
  * 先点它会一直等到测试超时。每个点击都带短超时，门关不上时交给后面的断言报错。
  */
-async function passModalGates(page: Page): Promise<void> {
+export async function passModalGates(page: Page): Promise<void> {
   for (let attempt = 0; attempt < 12; attempt += 1) {
     const later = page.getByRole('button', { name: /Configure later|稍后配置/ });
     if (await later.count()) {
@@ -201,6 +201,19 @@ export async function openExchangeTab(page: Page): Promise<Locator> {
   await expect(tab).toBeVisible({ timeout: 20_000 });
   await tab.click();
   await expect(panel).toBeVisible({ timeout: 20_000 });
+  /*
+   * 真实 ccxt 的发现是异步的(104 个构造函数 + 适配器)。页面可能在注册完成前就
+   * 打开了交易所页,此时只有「No exchange is registered」和 Retry。等表单出现;
+   * 出现错误态就点一次 Retry。
+   */
+  const form = panel.getByTestId('exchange-id');
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    if (await form.isVisible().catch(() => false)) break;
+    const retry = panel.getByTestId('exchanges-retry');
+    if (await retry.count()) await retry.first().click().catch(() => {});
+    await page.waitForTimeout(2_000);
+  }
+  await expect(form).toBeVisible({ timeout: 30_000 });
   return panel;
 }
 
@@ -351,8 +364,8 @@ export async function startRun(page: Page): Promise<void> {
       await root.getByRole('button', { name: /^(启动|Start)$/i }).first().click({ timeout: 8000 });
     }
   }
-  // running 的唯一可靠标志是 Pause 出现；Stop 在 created 状态就已经在 DOM 里。
-  await expect(page.locator('[data-testid$="-pause"]').first()).toBeVisible({ timeout: 15_000 });
+  // running 的唯一可靠标志是 Stop 出现:未运行时它换成 Start trading(已停止则禁用)。
+  await expect(page.locator('[data-testid$="-stop"]').first()).toBeVisible({ timeout: 15_000 });
 }
 
 /** 在手工下单里选中新 Run（故事共享工作区时，默认选中的可能是上一个 Run）。 */

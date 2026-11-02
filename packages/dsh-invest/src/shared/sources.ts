@@ -8,6 +8,8 @@
  * @module dsh-invest/shared/sources
  */
 
+import type { LocalizedText } from './locale.ts';
+
 /**
  * 插件 venue 的可过 wire 元数据。
  *
@@ -28,10 +30,10 @@ export interface ProviderVenueInfo {
 export interface PluginSourceInfo {
   /** 稳定 id;同一插件重复注册由注册表拒绝。 */
   readonly id: string;
-  /** 展示名。 */
-  readonly label: string;
-  /** 一句话说明(可选)。 */
-  readonly description?: string;
+  /** 展示名(双语;两种语言都必填)。 */
+  readonly label: LocalizedText;
+  /** 一句话说明(可选,双语)。 */
+  readonly description?: LocalizedText;
   /** 核心内置源。设置页的「插件数据源」不重复列它。 */
   readonly builtin?: boolean;
   /** 是否允许动态分组用它筛股;默认 false。 */
@@ -43,6 +45,14 @@ export interface PluginSourceInfo {
   readonly marketType?: 'spot' | 'perp' | 'future' | 'option' | 'stock' | 'fx';
   /** 排序(小的在前);缺省按 label。 */
   readonly order?: number;
+  /** 图标。核心自带 id 或插件 SVG;见 {@link sanitizePluginIcon}。 */
+  readonly icon?: PluginIcon;
+  /** 外链:官网 / 文档 / 申请 API Key / 状态页。 */
+  readonly links?: readonly PluginLink[];
+  /** 新工作区的默认标的(`VENUE:TICKER`);缺省不猜。 */
+  readonly defaultInstrument?: string;
+  /** 旧 venue id / 旧 provider 段;只用于读迁移期数据。 */
+  readonly aliases?: readonly string[];
   /**
    * 有它 = 这条源能取数。wire 上只有 {@link ProviderVenueInfo} 那份投影;
    * host 半注册时传的是完整的 `Venue`(带 request/parse),投影由注册表完成。
@@ -56,50 +66,64 @@ export interface PluginSourceInfo {
  * 它们和插件源走同一个 `ctx.investSources` 注册表,所以动态分组不需要再维护
  * 第二份「可用数据源」清单。
  */
-export const BUILTIN_SOURCES: readonly Omit<PluginSourceInfo, 'venue'>[] = [
-  {
-    id: 'binance',
-    label: 'Binance',
-    description: 'Binance USDT spot public data',
-    builtin: true,
-    dynamicScreen: true,
-    assetClass: 'crypto',
-    marketType: 'spot',
-    order: 0,
-  },
-  {
-    id: 'coinbase',
-    label: 'Coinbase',
-    description: 'Coinbase USD spot public data',
-    builtin: true,
-    dynamicScreen: true,
-    assetClass: 'crypto',
-    marketType: 'spot',
-    order: 1,
-  },
-  {
-    id: 'hyperliquid',
-    label: 'Hyperliquid',
-    description: 'Hyperliquid perpetual public data',
-    builtin: true,
-    dynamicScreen: true,
-    assetClass: 'crypto',
-    marketType: 'perp',
-    order: 2,
-  },
-  {
-    // id 与 `BUILTIN_PROVIDERS` 一致(不能带连字符,原因见那里的注释)。
-    id: 'binancefutures',
-    label: 'Binance 永续合约',
-    description: 'Binance USDⓈ-M perpetual public data',
-    builtin: true,
-    /*
-     * 不标 dynamicScreen:自选插件的候选目录仍是现货的(exchangeInfo + 现货 ticker),
-     * 给它一个「能动态选股」的开关会得到一个点了没有结果的假开关。等那条目录能按
-     * 市场类型取数时再打开。
-     */
-    assetClass: 'crypto',
-    marketType: 'perp',
-    order: 3,
-  },
+export const BUILTIN_SOURCES: readonly Omit<PluginSourceInfo, 'venue'>[] = [];
+
+
+/** 一条源可用的图标。 */
+export type PluginIcon =
+  | { readonly kind: 'builtin'; readonly id: string }
+  | { readonly kind: 'svg'; readonly viewBox: string; readonly body: string };
+
+/** 一条外链。 */
+export interface PluginLink {
+  readonly rel: 'homepage' | 'docs' | 'api-key' | 'support' | 'status';
+  readonly url: string;
+  /** 只对 `api-key` 有意义:实盘与测试网不是同一个站。 */
+  readonly mode?: 'live' | 'testnet';
+  /** 可选的覆盖文案。 */
+  readonly label?: LocalizedText;
+}
+
+/** SVG 里允许的几何元素。 */
+const ICON_TAGS = new Set([
+  'path', 'circle', 'rect', 'line', 'polyline', 'polygon',
+  'g', 'defs', 'lineargradient', 'stop',
+]);
+
+/** `viewBox` 必须是四个有限数。 */
+const VIEW_BOX = /^\s*(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s*$/;
+
+/** 不允许出现在 SVG 里的模式。 */
+const ICON_FORBIDDEN = [
+  /<\s*\/?(script|foreignObject|image|use|style|animate|animateTransform|animateMotion|set|iframe|object|embed|audio|video|canvas|text|tspan|textPath|filter|mask|pattern|marker|symbol|switch|a|svg)\b/i,
+  /\son[a-z]+\s*=/i,
+  /(?:xlink:)?href\s*=/i,
+  /(?:javascript|data|https?|ftp):/i,
+  /@import|expression\s*\(|behavior\s*:/i,
+  /<!--|<!\[cdata\[|<!doctype/i,
 ];
+
+/**
+ * 校验插件图标。**失败开放**:坏图标只让图标缺席,不让整条源注册不上。
+ *
+ * 只接受几何子集,拒绝脚本、事件属性、外链与超大片段;`viewBox` 必须是四个
+ * 有限数且宽高为正。
+ * @param icon - 插件声明的图标。
+ * @returns 可渲染的图标;不合法时 undefined。
+ */
+export function sanitizePluginIcon(icon: PluginIcon | undefined): PluginIcon | undefined {
+  if (icon === undefined) return undefined;
+  if (icon.kind === 'builtin') return icon.id.trim() === '' ? undefined : icon;
+  const viewBox = icon.viewBox.trim();
+  const match = VIEW_BOX.exec(viewBox);
+  if (match === null) return undefined;
+  if (!(Number(match[3]) > 0) || !(Number(match[4]) > 0)) return undefined;
+  const body = icon.body.trim();
+  if (body === '' || new TextEncoder().encode(body).length > 8 * 1024) return undefined;
+  if (ICON_FORBIDDEN.some((pattern) => pattern.test(body))) return undefined;
+  for (const tag of body.matchAll(/<\s*\/?\s*([a-zA-Z][\w:-]*)/g)) {
+    const name = tag[1]?.toLowerCase();
+    if (name === undefined || !ICON_TAGS.has(name)) return undefined;
+  }
+  return { kind: 'svg', viewBox, body };
+}

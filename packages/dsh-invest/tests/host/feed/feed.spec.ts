@@ -13,19 +13,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  BINANCE,
-  BINANCE_FUTURES,
-  COINBASE,
-  HYPERLIQUID,
   VENUES,
   createFetchJson,
   createHostFeed,
   type FeedQuery,
   type FeedResult,
   type FetchJson,
+  type Venue,
 } from '../../../src/host/feed/index.ts';
 import { createBarsDiskCache } from '../../../src/host/feed/bars-cache.ts';
-import { binanceVenue } from '../../../src/host/feed/venues.ts';
 
 /** 一次上游调用的记录。 */
 interface Call {
@@ -50,11 +46,73 @@ function makeFeed(options: {
   const clock = options.now;
   const feed = createHostFeed({
     fetchJson,
+    venues: [...VENUES, TEST_VENUE],
     ...(options.capacity === undefined ? {} : { capacity: options.capacity }),
     now: () => (typeof clock === 'function' ? clock() : (clock ?? 1_700_000_000_000)),
   });
   return { feed, calls };
 }
+
+
+/**
+ * 一份**本地** venue 固定件。
+ *
+ * 核心不再内置 Binance(Binance 实现已搬到 `dsh-invest-provider-binance`),而
+ * 这里测的是 HostFeed 的缓存/单飞/错误映射 —— 它们只跟 `Venue` 契约有关,不该
+ * 依赖某个真实交易所。形状保留 Binance 的 klines/exchangeInfo,只是为了复用
+ * 既有的 6 列行与 `EXCHANGE_INFO` 固定件。
+ */
+const TEST_VENUE: Venue = {
+  id: 'binance',
+  provider: 'binance',
+  timeframes: ['1', '5', '15', '30', '60', '240', 'D', 'W', 'M'],
+  maxLimit: 1000,
+  notCoveredStatus: [400],
+  request(query) {
+    const params = new URLSearchParams({
+      symbol: query.ticker,
+      interval: query.timeframe,
+      limit: String(query.limit),
+      startTime: String(query.from),
+      endTime: String(query.to),
+    });
+    return { url: `https://data-api.binance.vision/api/v3/klines?${params.toString()}` };
+  },
+  parse(payload) {
+    return (payload as unknown[][]).map((row) => ({
+      time: Number(row[0]),
+      open: Number(row[1]),
+      high: Number(row[2]),
+      low: Number(row[3]),
+      close: Number(row[4]),
+      volume: Number(row[5]),
+    }));
+  },
+  symbolsRequest() {
+    return { url: 'https://data-api.binance.vision/api/v3/exchangeInfo' };
+  },
+  parseSymbols(payload) {
+    const body = payload as {
+      symbols: {
+        symbol: string;
+        status: string;
+        baseAsset: string;
+        quoteAsset: string;
+        filters?: { filterType: string; tickSize: string }[];
+      }[];
+    };
+    return body.symbols.filter((item) => item.status === 'TRADING').map((item) => {
+      if (typeof item.symbol !== 'string' || item.symbol === '') throw new Error('symbol 缺失');
+      const tick = item.filters?.find((filter) => filter.filterType === 'PRICE_FILTER')?.tickSize;
+      return {
+        ticker: item.symbol,
+        description: `${item.baseAsset} / ${item.quoteAsset}`,
+        type: 'crypto',
+        ...(tick === undefined ? {} : { mintick: Number(tick) }),
+      };
+    });
+  },
+};
 
 /** 一个固定的查询:窗口显式给出,免得默认窗口把缓存键变得不可预测。 */
 function query(patch: Partial<FeedQuery> = {}): FeedQuery {
@@ -78,229 +136,6 @@ function kline(time: number, close: string | number = '1.5'): unknown[] {
 function paramsOf(url: string): URLSearchParams {
   return new URL(url).searchParams;
 }
-
-describe('venue 元数据', () => {
-  it('三个 venue 的 id 与 Vela provider 名一致', () => {
-    expect(BINANCE.id).toBe('binance');
-    expect(BINANCE.provider).toBe('binance');
-    expect(COINBASE.id).toBe('coinbase');
-    expect(COINBASE.provider).toBe('coinbase');
-    expect(HYPERLIQUID.id).toBe('hyperliquid');
-    expect(HYPERLIQUID.provider).toBe('hyperliquid');
-    expect(VENUES.map((venue) => venue.id)).toEqual(['binance', 'coinbase', 'hyperliquid']);
-  });
-
-  it('timeframes 是 Vela 的规范字符串', () => {
-    expect(BINANCE.timeframes).toContain('60');
-    expect(BINANCE.timeframes).toContain('D');
-    expect(COINBASE.timeframes).toEqual(['1', '5', '15', '60', '360', 'D']);
-    expect(HYPERLIQUID.timeframes).toContain('240');
-  });
-});
-
-describe('venue 请求构造', () => {
-  it('BINANCE:把 Vela 周期映射成 interval,并带上 startTime/endTime', () => {
-    const request = BINANCE.request({
-      ticker: 'BTCUSDT',
-      timeframe: '240',
-      from: 1_600_000_000_000,
-      to: 1_600_100_000_000,
-      limit: 200,
-    });
-    const url = new URL(request.url);
-    expect(url.origin).toBe('https://data-api.binance.vision');
-    expect(url.pathname).toBe('/api/v3/klines');
-    expect(url.searchParams.get('symbol')).toBe('BTCUSDT');
-    expect(url.searchParams.get('interval')).toBe('4h');
-    expect(url.searchParams.get('limit')).toBe('200');
-    expect(url.searchParams.get('startTime')).toBe('1600000000000');
-    expect(url.searchParams.get('endTime')).toBe('1600100000000');
-    expect(request.init).toBeUndefined();
-  });
-
-  it('COINBASE:period 转成秒级 granularity,时间转 ISO', () => {
-    const request = COINBASE.request({
-      ticker: 'BTC-USD',
-      timeframe: '60',
-      from: 1_600_000_000_000,
-      to: 1_600_100_000_000,
-      limit: 300,
-    });
-    const url = new URL(request.url);
-    expect(url.origin).toBe('https://api.exchange.coinbase.com');
-    expect(url.pathname).toBe('/products/BTC-USD/candles');
-    // Vela 的 '60' 是 60 分钟,Coinbase 要 3600 秒 —— 不是 60 秒。
-    expect(url.searchParams.get('granularity')).toBe('3600');
-    expect(url.searchParams.get('start')).toBe(new Date(1_600_000_000_000).toISOString());
-    expect(url.searchParams.get('end')).toBe(new Date(1_600_100_000_000).toISOString());
-  });
-
-  it('HYPERLIQUID:POST candleSnapshot,interval 用 Vela 名', () => {
-    const request = HYPERLIQUID.request({
-      ticker: 'BTC',
-      timeframe: '240',
-      from: 1_600_000_000_000,
-      to: 1_600_100_000_000,
-      limit: 300,
-    });
-    expect(request.url).toBe('https://api.hyperliquid.xyz/info');
-    expect(request.init?.method).toBe('POST');
-    expect(request.init?.headers?.['content-type']).toBe('application/json');
-    expect(JSON.parse(request.init?.body ?? '{}')).toEqual({
-      type: 'candleSnapshot',
-      req: { coin: 'BTC', interval: '4h', startTime: 1_600_000_000_000, endTime: 1_600_100_000_000 },
-    });
-  });
-});
-
-describe('venue 解析', () => {
-  it('BINANCE:字符串数字转成 number,时间戳原样(毫秒)', () => {
-    expect(BINANCE.parse([kline(1_600_000_000_000, '1.5')])).toEqual([{
-      time: 1_600_000_000_000,
-      open: 1,
-      high: 2,
-      low: 0.5,
-      close: 1.5,
-      volume: 100,
-    }]);
-  });
-
-  it('BINANCE:有第 8 列时读出真实计价成交额', () => {
-    const row = [...kline(1_600_000_000_000), 1_600_000_059_999, '1234.5', 7, '600', '700', '0'];
-    expect(BINANCE.parse([row])[0]?.quoteVolume).toBe(1_234.5);
-  });
-
-  it('COINBASE:秒转毫秒,并统一升序', () => {
-    const bars = COINBASE.parse([
-      [1_600_000_120, 0.5, 2, 1, 1.5, 100],
-      [1_600_000_060, 0.5, 2, 1, 1.4, 90],
-    ]);
-    expect(bars.map((bar) => bar.time)).toEqual([1_600_000_060_000, 1_600_000_120_000]);
-    expect(bars[0]?.close).toBe(1.4);
-  });
-
-  it('HYPERLIQUID:对象字段 t/o/h/l/c/v', () => {
-    expect(HYPERLIQUID.parse([
-      { t: 1_600_000_000_000, o: '1', h: '2', l: '0.5', c: '1.5', v: '100' },
-    ])).toEqual([{
-      time: 1_600_000_000_000,
-      open: 1,
-      high: 2,
-      low: 0.5,
-      close: 1.5,
-      volume: 100,
-    }]);
-  });
-
-  it('响应不是数组 / 行不是数组 / 字段不是数字都抛错', () => {
-    expect(() => BINANCE.parse({})).toThrow();
-    expect(() => BINANCE.parse([1])).toThrow();
-    expect(() => BINANCE.parse([['not-a-number', 1, 2, 0.5, 1.5, 100]])).toThrow();
-    expect(() => HYPERLIQUID.parse([[]])).toThrow();
-    expect(() => COINBASE.parse([['t', 1, 2, 0.5, 1.5, 100]])).toThrow();
-  });
-
-  it('null / 空串 / 布尔 / 数组字段抛错,不把 0 当价格', () => {
-    for (const bad of [null, '', false, []]) {
-      expect(() => BINANCE.parse([[1, bad, '2', '0.5', '1.5', '100']]), String(bad)).toThrow();
-    }
-  });
-});
-
-describe('venue 标的枚举', () => {
-  it('BINANCE 现货:只留 TRADING,description 是 BASE / QUOTE', () => {
-    expect(BINANCE.symbolsRequest?.().url).toBe('https://data-api.binance.vision/api/v3/exchangeInfo');
-    expect(BINANCE.parseSymbols?.({
-      symbols: [
-        { symbol: 'BTCUSDT', status: 'TRADING', baseAsset: 'BTC', quoteAsset: 'USDT' },
-        { symbol: 'OLDUSDT', status: 'BREAK', baseAsset: 'OLD', quoteAsset: 'USDT' },
-      ],
-    })).toEqual([{ ticker: 'BTCUSDT', description: 'BTC / USDT', type: 'crypto' }]);
-  });
-
-  it('BINANCE 永续:走 fapi,只留 PERPETUAL/TRADING,type=futures', () => {
-    expect(BINANCE_FUTURES.symbolsRequest?.().url).toBe('https://fapi.binance.com/fapi/v1/exchangeInfo');
-    expect(BINANCE_FUTURES.parseSymbols?.({
-      symbols: [
-        { symbol: 'BTCUSDT', contractType: 'PERPETUAL', status: 'TRADING', baseAsset: 'BTC', quoteAsset: 'USDT' },
-        { symbol: 'BTCUSDT_240628', contractType: 'CURRENT_QUARTER', status: 'TRADING', baseAsset: 'BTC', quoteAsset: 'USDT' },
-        { symbol: 'ETHUSDT', contractType: 'PERPETUAL', status: 'SETTLING', baseAsset: 'ETH', quoteAsset: 'USDT' },
-        // 2026 年上的 TradFi 永续(股票/ETF/商品):同一个 fapi 端点,必须能出现在标的表里。
-        { symbol: 'AAPLUSDT', contractType: 'TRADIFI_PERPETUAL', status: 'TRADING', baseAsset: 'AAPL', quoteAsset: 'USDT' },
-      ],
-    })).toEqual([
-      { ticker: 'BTCUSDT', description: 'BTC / USDT Perpetual', type: 'futures' },
-      { ticker: 'AAPLUSDT', description: 'AAPL / USDT Perpetual', type: 'futures' },
-    ]);
-  });
-
-  it('COINBASE:online 且未禁用,走 /products', () => {
-    expect(COINBASE.symbolsRequest?.().url).toBe('https://api.exchange.coinbase.com/products');
-    expect(COINBASE.parseSymbols?.([
-      { id: 'BTC-USD', status: 'online', base_currency: 'BTC', quote_currency: 'USD' },
-      { id: 'ETH-USD', status: 'online', base_currency: 'ETH', quote_currency: 'USD', trading_disabled: true },
-      { id: 'OLD-USD', status: 'delisted', base_currency: 'OLD', quote_currency: 'USD' },
-    ])).toEqual([{ ticker: 'BTC-USD', description: 'BTC / USD', type: 'crypto' }]);
-  });
-
-  it('HYPERLIQUID:POST meta,跳过 isDelisted', () => {
-    const request = HYPERLIQUID.symbolsRequest?.();
-    expect(request?.url).toBe('https://api.hyperliquid.xyz/info');
-    expect(request?.init?.method).toBe('POST');
-    expect(JSON.parse(request?.init?.body ?? '{}')).toEqual({ type: 'meta' });
-    expect(HYPERLIQUID.parseSymbols?.({
-      universe: [{ name: 'BTC' }, { name: 'OLD', isDelisted: true }],
-    })).toEqual([{ ticker: 'BTC', description: 'BTC / USD Perpetual', type: 'futures' }]);
-  });
-
-  it('最小价格变动:Binance PRICE_FILTER / Coinbase quote_increment / HL szDecimals', () => {
-    const binance = BINANCE.parseSymbols?.({
-      symbols: [{
-        symbol: 'BTCUSDT',
-        status: 'TRADING',
-        baseAsset: 'BTC',
-        quoteAsset: 'USDT',
-        filters: [
-          { filterType: 'LOT_SIZE', stepSize: '0.0001' },
-          { filterType: 'PRICE_FILTER', tickSize: '0.01000000' },
-        ],
-      }],
-    });
-    expect(binance?.[0]?.mintick).toBe(0.01);
-
-    const coinbase = COINBASE.parseSymbols?.([
-      { id: 'BTC-USD', status: 'online', base_currency: 'BTC', quote_currency: 'USD', quote_increment: '0.01' },
-    ]);
-    expect(coinbase?.[0]?.mintick).toBe(0.01);
-
-    const hyperliquid = HYPERLIQUID.parseSymbols?.({ universe: [{ name: 'BTC', szDecimals: 5 }] });
-    // 与 Vela 内置 provider 同一公式:10^-(6 - szDecimals)。
-    expect(hyperliquid?.[0]?.mintick).toBeCloseTo(0.1, 10);
-  });
-
-  it('tick 读不出来只是缺席,不该毁掉整份列表', () => {
-    const parsed = BINANCE.parseSymbols?.({
-      symbols: [{
-        symbol: 'ETHUSDT',
-        status: 'TRADING',
-        baseAsset: 'ETH',
-        quoteAsset: 'USDT',
-        filters: [{ filterType: 'PRICE_FILTER', tickSize: 'not-a-number' }],
-      }],
-    });
-    expect(parsed).toEqual([{ ticker: 'ETHUSDT', description: 'ETH / USDT', type: 'crypto' }]);
-  });
-
-  it('形状不对/缺字段 → 整份列表作废(抛错,由 HostFeed 折成 upstream-error)', () => {
-    expect(() => BINANCE.parseSymbols?.({})).toThrow();
-    // 缺 symbol 的 TRADING 行不会被状态过滤掉,它会整份作废 —— 静默丢掉才是坏的。
-    expect(() => BINANCE.parseSymbols?.({ symbols: [{ status: 'TRADING' }] })).toThrow();
-    expect(() => COINBASE.parseSymbols?.({})).toThrow();
-    expect(() => HYPERLIQUID.parseSymbols?.({})).toThrow();
-    expect(() => HYPERLIQUID.parseSymbols?.({ universe: [{}] })).toThrow();
-  });
-
-});
 
 describe('createHostFeed:缓存与单飞', () => {
   it('同一个 key 连续两次只打一次上游,并返回同一份 asOf', async () => {
@@ -374,6 +209,7 @@ describe('createHostFeed:缓存与单飞', () => {
       },
       now: () => now,
       liveTtlMs: 0,
+      venues: [...VENUES, TEST_VENUE],
     });
     const poll: FeedQuery = { venue: 'binance', ticker: 'BTCUSDT', timeframe: '60', limit: 2 };
     await feed.bars(poll);
@@ -483,6 +319,7 @@ describe('createHostFeed:标的列表', () => {
         calls.push(url);
         return { status: options.status ?? 200, body: options.body ?? EXCHANGE_INFO };
       },
+      venues: [...VENUES, TEST_VENUE],
       now: options.now ?? (() => 1_700_000_000_000),
     });
     return { feed, calls };
@@ -516,7 +353,7 @@ describe('createHostFeed:标的列表', () => {
 
   it('缓存键按请求 URL 归一:同一个上游的多个派生源只拉一次', async () => {
     const calls: string[] = [];
-    const spot = binanceVenue('https://data-api.binance.vision');
+    const spot = TEST_VENUE;
     // 交易所 Key 派生源:同一个 baseUrl、不同的 venue id(每张 Key 一张卡)。
     const derivedA = { ...spot, id: 'binance_spot_a', provider: spot.provider };
     const derivedB = { ...spot, id: 'binance_spot_b', provider: spot.provider };
@@ -539,6 +376,7 @@ describe('createHostFeed:标的列表', () => {
     const calls: string[] = [];
     const feed = createHostFeed({
       fetchJson: async (url) => { calls.push(url); return pending; },
+      venues: [...VENUES, TEST_VENUE],
     });
     const first = feed.symbols('binance');
     const second = feed.symbols('binance');
@@ -589,6 +427,7 @@ describe('createHostFeed:标的列表', () => {
   it('上游请求抛错(网络/超时)→ upstream-error', async () => {
     const feed = createHostFeed({
       fetchJson: async () => { throw new Error('offline'); },
+      venues: [...VENUES, TEST_VENUE],
     });
     await expect(feed.symbols('binance'))
       .rejects.toMatchObject({ code: 'upstream-error', message: expect.stringContaining('offline') });
@@ -625,7 +464,7 @@ describe('createHostFeed:标的列表', () => {
 
 describe('createHostFeed:错误映射', () => {
   it('既没有缺省读取面、也没有 per-venue 时,折成 upstream-error 而不是裸异常', async () => {
-    const feed = createHostFeed({ now: () => 1_700_000_000_000 });
+    const feed = createHostFeed({ now: () => 1_700_000_000_000, venues: [...VENUES, TEST_VENUE] });
     await expect(feed.bars(query())).rejects.toMatchObject({
       code: 'upstream-error',
       message: expect.stringContaining('没有配置上游读取面'),
@@ -653,24 +492,25 @@ describe('createHostFeed:错误映射', () => {
   });
 
   it('venue 判定为「没有这个标的」的 4xx → not-covered', async () => {
-    for (const [venue, ticker, status] of [
-      ['binance', 'NOPE', 400],
-      ['coinbase', 'NOPE', 404],
-    ] as const) {
-      const { feed } = makeFeed({ handler: async () => ({ status, body: {} }) });
-      await expect(feed.bars(query({ venue, ticker })))
-        .rejects.toMatchObject({ code: 'not-covered' });
-    }
+    const { feed } = makeFeed({ handler: async () => ({ status: 400, body: {} }) });
+    await expect(feed.bars(query({ ticker: 'NOPE' })))
+      .rejects.toMatchObject({ code: 'not-covered' });
   });
 
-  it('venue 构造请求时抛错(超大日期)也折成 upstream-error', async () => {
-    const { feed, calls } = makeFeed();
-    await expect(feed.bars(query({
-      venue: 'coinbase',
-      ticker: 'BTC-USD',
-      from: 8_640_000_000_000_001,
-      to: 8_640_000_000_000_002,
-    }))).rejects.toMatchObject({ code: 'upstream-error' });
+  it('venue 构造请求时抛错也折成 upstream-error', async () => {
+    const throwing = {
+      ...TEST_VENUE,
+      id: 'throwing',
+      request: () => { throw new RangeError('bad date'); },
+    };
+    const calls: string[] = [];
+    const feed = createHostFeed({
+      venues: [throwing],
+      fetchJson: async (url) => { calls.push(url); return { status: 200, body: [] }; },
+      now: () => 1_700_000_000_000,
+    });
+    await expect(feed.bars(query({ venue: 'throwing' })))
+      .rejects.toMatchObject({ code: 'upstream-error' });
     expect(calls).toHaveLength(0);
   });
 
@@ -688,8 +528,6 @@ describe('createHostFeed:错误映射', () => {
     const { feed, calls } = makeFeed();
     await expect(feed.bars(query({ venue: 'kraken' }))).rejects.toMatchObject({ code: 'not-covered' });
     await expect(feed.bars(query({ timeframe: '2' }))).rejects.toMatchObject({ code: 'not-covered' });
-    await expect(feed.bars(query({ venue: 'coinbase', timeframe: '240' })))
-      .rejects.toMatchObject({ code: 'not-covered' });
     expect(calls).toHaveLength(0);
   });
 });
@@ -723,27 +561,22 @@ describe('createHostFeed:参数校验与窗口', () => {
     expect(paramsOf(calls[2]?.url ?? '').get('limit')).toBe('1000');
   });
 
-  it('limit 夹到 venue 自己的上限:Binance 1000 / Coinbase 300 / Hyperliquid 5000', async () => {
-    const { feed, calls } = makeFeed();
+  it('limit 夹到 venue 自己的上限', async () => {
+    const calls: Call[] = [];
+    const small = { ...TEST_VENUE, id: 'small', maxLimit: 300 };
+    const feed = createHostFeed({
+      venues: [TEST_VENUE, small],
+      fetchJson: async (url) => {
+        calls.push({ url });
+        return { status: 200, body: [kline(1_600_000_000_000)] };
+      },
+      now: () => 1_700_000_000_000,
+    });
     await feed.bars(query({ limit: 1001 }));
     expect(paramsOf(calls[0]?.url ?? '').get('limit')).toBe('1000');
 
-    // Coinbase 的端点没有 limit 参数,夹紧体现在默认窗口的起点上。
-    const to = 1_700_000_000_000;
-    await feed.bars({ venue: 'coinbase', ticker: 'BTC-USD', timeframe: '60', to, limit: 5000 });
-    const coinbaseStart = new Date(paramsOf(calls[1]?.url ?? '').get('start') ?? 0).getTime();
-    expect(coinbaseStart).toBe(to - 300 * 3_600_000);
-
-    // Hyperliquid 的解析器要对象形状,所以这一条单独造一个 feed。
-    const hl = makeFeed({
-      handler: async () => ({
-        status: 200,
-        body: [{ t: 1_600_000_000_000, o: '1', h: '2', l: '0.5', c: '1.5', v: '100' }],
-      }),
-    });
-    await hl.feed.bars({ venue: 'hyperliquid', ticker: 'BTC', timeframe: '60', to, limit: 5000 });
-    const body = JSON.parse(hl.calls[0]?.init?.body ?? '{}') as { req: { startTime: number } };
-    expect(body.req.startTime).toBe(to - 5000 * 3_600_000);
+    await feed.bars(query({ venue: 'small', limit: 5000 }));
+    expect(paramsOf(calls[1]?.url ?? '').get('limit')).toBe('300');
   });
 
   it('缺省窗口的 to 是当前 bar 的最后一毫秒(否则形成中的那根不在响应里)', async () => {
@@ -801,6 +634,7 @@ describe('createHostFeed:落盘缓存', () => {
     const fetchJson: FetchJson = (url) => handler(url);
     return createHostFeed({
       fetchJson,
+      venues: [...VENUES, TEST_VENUE],
       now: () => 1_700_000_000_000,
       diskCache: createBarsDiskCache({ root }),
     });

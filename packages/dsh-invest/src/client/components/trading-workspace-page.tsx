@@ -10,13 +10,15 @@
  * @module dsh-invest/client/components/trading-workspace-page
  */
 
-import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import type { RunSummary } from '../../shared/trading/index.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
 import type { SettingsApi } from '../settings-api.ts';
 import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
+import { reportToHost } from '../diagnostics.ts';
+import { getRequestWorkspace, getSessionId, subscribeSessionId, subscribeWorkspace, withSessionHeader } from '../session.ts';
 import type { PendingApproval, TradingApi, TradingState } from '../trading-api.ts';
 import { findRun, findStrategy, listStrategies, resolveView, type TradingWorkspaceView } from '../trading-workspace.ts';
 import { ActivityDialog } from './activity-dialog.tsx';
@@ -30,6 +32,48 @@ import { SettingsDialog, type SettingsDialogTab } from './settings-dialog.tsx';
 import { StrategyList } from './strategy-list.tsx';
 import { StrategyWizard } from './strategy-wizard.tsx';
 import { TradingHeader } from './trading-header.tsx';
+
+/** 本页路径的 sessionStorage 前缀;关掉侧栏 tab 再回来不该退回策略列表。 */
+const VIEW_KEY_PREFIX = 'dsh-invest:workspace-view:';
+
+/** 读回上次停的页面;非法/形状不对一律当没有。 */
+function restoreView(sessionId: string | undefined): TradingWorkspaceView | undefined {
+  if (sessionId === undefined) return undefined;
+  try {
+    const key = `${VIEW_KEY_PREFIX}${sessionId}`;
+    // localStorage 跨客户端重启存活;sessionStorage 只用于迁移上一版留下的路径。
+    let raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(key);
+    if (raw === null && typeof sessionStorage !== 'undefined') {
+      raw = sessionStorage.getItem(key);
+      if (raw !== null && typeof localStorage !== 'undefined') {
+        localStorage.setItem(key, raw);
+        sessionStorage.removeItem(key);
+      }
+    }
+    if (raw === null) return undefined;
+    const value = JSON.parse(raw) as Partial<TradingWorkspaceView>;
+    if (value.kind === 'list') return { kind: 'list' };
+    if (value.kind === 'strategy' && typeof value.strategyId === 'string') return { kind: 'strategy', strategyId: value.strategyId };
+    if (value.kind === 'run' && typeof value.strategyId === 'string' && typeof value.runId === 'string') {
+      return { kind: 'run', strategyId: value.strategyId, runId: value.runId };
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** 记住本页停在哪个策略/Run;按 agent session 隔离。 */
+function persistView(sessionId: string | undefined, view: TradingWorkspaceView): void {
+  if (sessionId === undefined) return;
+  try {
+    const key = `${VIEW_KEY_PREFIX}${sessionId}`;
+    const store = typeof localStorage === 'undefined' ? sessionStorage : localStorage;
+    store.setItem(key, JSON.stringify(view));
+  } catch {
+    // 配额满/隐私模式:记不住路径不该影响页面。
+  }
+}
 
 /** 页面入参。 */
 export interface TradingWorkspacePageProps {
@@ -51,13 +95,41 @@ export interface TradingWorkspacePageProps {
  * @param props - 见 {@link TradingWorkspacePageProps}。
  * @returns 工作区页面。
  */
+/**
+ * 这条 `display` 通知是否该让本页重读。
+ *
+ * 名单按**这一页实际画了什么**来定,而不是按「动作改没改状态」:
+ * - `run.` / `trade.` / `protective.` / `trigger.` —— Run 详情里的事实
+ * - `strategy.` —— 左侧策略列表与目录
+ * - `account.` —— 账户段
+ * - `approval.` —— 面包屑上的待处理徽标
+ *
+ * 刻意**不含** `chart.`(图表页自己订阅同一个事件)、`allocation.`(本页不画)、
+ * `signal.`(本页不画)。多认一个前缀的代价是每次动作白读一遍本页状态。
+ * @param action - 动作名,例如 `run.start`。
+ * @returns 是否属于本页关心的一类。
+ */
+export function refreshesTradingPage(action: string): boolean {
+  return [
+    'run.', 'trade.', 'protective.', 'trigger.', 'strategy.', 'account.', 'approval.',
+  ].some((prefix) => action.startsWith(prefix));
+}
+
 export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSettings }: TradingWorkspacePageProps): ReactElement {
   const client = api ?? getShell()?.trading;
+  /*
+   * 会话 id 可能晚于 tab 正文到达。第一次 load 若不带会话头,Host 会回退到默认
+   * 工作区,读出一份空策略列表;之后 id 到了,页面却不知道该重读。订阅它,并把
+   * 它放进 load 的依赖里。
+   */
+  const sessionId = useSyncExternalStore(subscribeSessionId, getSessionId, getSessionId);
+  const workspace = useSyncExternalStore(subscribeWorkspace, getRequestWorkspace, getRequestWorkspace);
   /* 设置面:图表页与这里共用同一个壳客户端;没有它就不画「去设置添加」按钮。 */
   const settingsApi = injectedSettings ?? getShell()?.settings;
   const [state, setState] = useState<TradingState | undefined>(undefined);
   const [summaries, setSummaries] = useState<Readonly<Record<string, RunSummary>>>({});
-  const [view, setView] = useState<TradingWorkspaceView>({ kind: 'list' });
+  const [view, setView] = useState<TradingWorkspaceView>(() => restoreView(sessionId) ?? { kind: 'list' });
+  const skipPersist = useRef(false);
   const [legacy, setLegacy] = useState(false);
   const [wizard, setWizard] = useState(false);
   /*
@@ -70,6 +142,8 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
    * 没有设置客户端(测试注入 / 旧宿主)时退回「账户声明的源」,至少不是空的。
    */
   const [configuredSources, setConfiguredSources] = useState<readonly string[]>([]);
+  /** `/sources` 里的插件源(公开行情);微内核之后它们不在 `InvestSettings` 里。 */
+  const [pluginSources, setPluginSources] = useState<ReadonlyArray<{ id: string; label: string }>>([]);
   /** 数据源 id → 设置里的名字;缺失时界面退回 id(旧账户没有 label)。 */
   const [configuredSourceLabels, setConfiguredSourceLabels] = useState<Readonly<Record<string, string>>>({});
   /** 设置对话框停在哪一页;undefined = 关着。 */
@@ -95,6 +169,33 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   const [pendingApprovals, setPendingApprovals] = useState(0);
   /* 对话框里处理完审批后,Run 页的事实要跟着重读 —— 这个计数就是信号。 */
   const [refreshNonce, setRefreshNonce] = useState(0);
+  /*
+   * 是否已经有过一次「可信」的加载。重启之后 host 的策略投影可能还没把 Run
+   * 装进 strategies，此时用 `resolveView` 判「这个 Run 不存在」会把它降级成
+   * 列表 —— 而紧接着的 persist 会把列表写回 localStorage，用户记住的路径就
+   * 被永久抹掉了。首次加载不据此降级，之后的加载才按事实纠正。
+   */
+  const resolvedOnce = useRef(false);
+
+  /*
+   * 会话 id 晚到时恢复该会话的路径;换会话则退回列表,不能把上一个会话的
+   * Run 详情带过来。恢复这一帧的 setView 不应再写回存储。
+   */
+  useEffect(() => {
+    const saved = restoreView(sessionId);
+    const next = saved ?? { kind: 'list' as const };
+    skipPersist.current = true;
+    setView(next);
+  }, [sessionId]);
+
+  // 每次导航后记住路径;恢复的那一帧跳过。
+  useEffect(() => {
+    if (skipPersist.current) {
+      skipPersist.current = false;
+      return;
+    }
+    persistView(sessionId, view);
+  }, [sessionId, view]);
 
   /** 「新建策略」:先过会话级免责门,再打开向导。 */
   const openWizard = useCallback((): void => {
@@ -108,54 +209,206 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     manualOrderButton.current?.focus();
   }, []);
 
-  const load = useCallback(async (): Promise<TradingState | undefined> => {
-    if (client === undefined) {
-      setError(t('trading.unavailable'));
-      return undefined;
-    }
-    try {
-      /*
-       * 审批计数与状态同一轮读:徽标是「现在有几条要我处理」,不能等下一次
-       * 手动刷新。审批读失败只让徽标停在上一轮,不该把整页压成错误。
-       */
-      const readApprovals = client.listApprovals;
-      const [next, approvals] = await Promise.all([
-        client.readState(),
-        readApprovals === undefined
-          ? Promise.resolve([] as readonly PendingApproval[])
-          : readApprovals.call(client).catch(() => [] as readonly PendingApproval[]),
-      ]);
-      setState(next);
-      setView((current) => resolveView(next, current));
-      setPendingApprovals(approvals.filter((entry) => entry.status === 'pending').length);
-      setError(undefined);
-      const readSummaries = client.readRunSummaries;
-      if (readSummaries === undefined) {
-        setSummaries({});
-        return next;
-      }
-      const known = new Set(next.strategies.items.map((strategy) => strategy.id));
-      // 孤儿 Run 不进列表,也就不该进这次请求。
-      const ids = next.runs.filter((run) => known.has(run.strategyId)).map((run) => run.id);
-      if (ids.length === 0) {
-        setSummaries({});
-        return next;
+  const loadSeq = useRef(0);
+  const inFlight = useRef<{ key: string; promise: Promise<TradingState | undefined> } | null>(null);
+  const emptyRetries = useRef(0);
+  const emptyRetryTimer = useRef<number | undefined>(undefined);
+  /** 空投影重试期间暂时退回列表;拿到真实数据后把原来的详情页恢复回来。 */
+  const pendingView = useRef<TradingWorkspaceView | undefined>(undefined);
+  const loadKey = `${sessionId ?? ''}|${workspace ?? ''}`;
+  const load = useCallback(async (options?: { readonly force?: boolean }): Promise<TradingState | undefined> => {
+    // 请求真正带的会话/工作区必须以模块持有者为准(调用时读),不能只看 React state:
+    // tab 正文可能还没收到新 props,而模块已经被当前可见的 tab 设成正确值。
+    const requestKey = `${getSessionId() ?? ''}|${getRequestWorkspace() ?? ''}`;
+    /*
+     * 合并在途请求是对的:两处同时要同一份状态时只该打一枪。
+     *
+     * 但**推送通知不能合并**。agent 刚 `run.start`，若此刻正好有一轮 10 秒轮询在飞，
+     * 直接复用它的 promise 拿到的是**动作之前**的状态 —— 界面于是原地不动，看上去
+     * 和「通知没送到」一模一样（2026-11-01 实测：日志证明处理器跑了，页面却没变）。
+     * 所以通知走 `force`：新开一轮，靠 `loadSeq` 让那一轮旧的自然作废。
+     */
+    if (options?.force !== true && inFlight.current?.key === requestKey) return inFlight.current.promise;
+    const seq = ++loadSeq.current;
+    const run = async (): Promise<TradingState | undefined> => {
+      if (client === undefined) {
+        if (seq === loadSeq.current) setError(t('trading.unavailable'));
+        return undefined;
       }
       try {
-        setSummaries(await readSummaries.call(client, ids));
+        /*
+         * 审批计数与状态同一轮读:徽标是「现在有几条要我处理」,不能等下一次
+         * 手动刷新。审批读失败只让徽标停在上一轮,不该把整页压成错误。
+         */
+        const readApprovals = client.listApprovals;
+        const [next, approvals] = await Promise.all([
+          client.readState(),
+          readApprovals === undefined
+            ? Promise.resolve([] as readonly PendingApproval[])
+            : readApprovals.call(client).catch(() => [] as readonly PendingApproval[]),
+        ]);
+        // 会话/工作区在请求途中变了:旧响应不能盖掉新会话的状态,立刻补一轮。
+        if (seq !== loadSeq.current) return undefined;
+        const currentKey = `${getSessionId() ?? ''}|${getRequestWorkspace() ?? ''}`;
+        if (requestKey !== currentKey) {
+          window.setTimeout(() => { void load(); }, 0);
+          return undefined;
+        }
+        /*
+         * 空列表先不落成「没有策略」:切 session/工作区的那一帧,host 可能还没把
+         * 新会话的列表投影出来。自动退避重试几次,效果等同于用户立刻点刷新。
+         */
+        if (next.strategies.items.length === 0 && emptyRetries.current < 20) {
+          emptyRetries.current += 1;
+          /*
+           * 先落一个可交互的空列表(工具条/「更多」/刷新都在),同时保存原来的
+           * 详情页。重试拿到非空数据后恢复详情,不让路径在空投影里丢掉。
+           */
+          setView((current) => {
+            if (current.kind !== 'list') pendingView.current = current;
+            return { kind: 'list' };
+          });
+          setState(next);
+          setPendingApprovals(approvals.filter((entry) => entry.status === 'pending').length);
+          setError(undefined);
+          if (emptyRetryTimer.current !== undefined) window.clearTimeout(emptyRetryTimer.current);
+          const delay = Math.min(150 * 2 ** (emptyRetries.current - 1), 1_000);
+          emptyRetryTimer.current = window.setTimeout(() => {
+            emptyRetryTimer.current = undefined;
+            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+            void load();
+          }, delay);
+          return next;
+        }
+        emptyRetries.current = 0;
+        const saved = pendingView.current;
+        pendingView.current = undefined;
+        setState(next);
+        if (resolvedOnce.current) {
+          setView((current) => resolveView(next, saved ?? current));
+        } else {
+          resolvedOnce.current = true;
+          // 首次：只把「因空投影而暂存的路径」放回来，不因为没找到 Run 就降级。
+          if (saved !== undefined) setView(saved);
+        }
+        setPendingApprovals(approvals.filter((entry) => entry.status === 'pending').length);
+        setError(undefined);
+        const readSummaries = client.readRunSummaries;
+        if (readSummaries === undefined) {
+          setSummaries({});
+          return next;
+        }
+        const known = new Set(next.strategies.items.map((strategy) => strategy.id));
+        // 孤儿 Run 不进列表,也就不该进这次请求。
+        const ids = next.runs.filter((run) => known.has(run.strategyId)).map((run) => run.id);
+        if (ids.length === 0) {
+          setSummaries({});
+          return next;
+        }
+        try {
+          const value = await readSummaries.call(client, ids);
+          if (seq === loadSeq.current) setSummaries(value);
+        } catch (caught) {
+          // 读不到指标就明说,并把上一批数字收起来:旧数字配新状态比空白更误导。
+          if (seq === loadSeq.current) {
+            setSummaries({});
+            setError(caught instanceof Error ? caught.message : String(caught));
+          }
+        }
+        return next;
       } catch (caught) {
-        // 读不到指标就明说,并把上一批数字收起来:旧数字配新状态比空白更误导。
-        setSummaries({});
-        setError(caught instanceof Error ? caught.message : String(caught));
+        if (seq === loadSeq.current) setError(caught instanceof Error ? caught.message : String(caught));
+        return undefined;
       }
-      return next;
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
-      return undefined;
+    };
+    const promise = run();
+    inFlight.current = { key: requestKey, promise };
+    try {
+      return await promise;
+    } finally {
+      if (inFlight.current?.promise === promise) inFlight.current = null;
     }
-  }, [client, t]);
+  }, [client, loadKey, t]);
+
+  /*
+   * agent 通过 `invest_action` 改了 Run 的状态(启动/暂停/总闸/恢复/下单)时,
+   * host 会向本会话的页面推一条 `display` 通知。不接住它,用户眼前这一页就会
+   * 一直停在「interrupted」:agent 已经 run.start 成功,屏幕上却还是旧的,
+   * 要等下一次 10 秒轮询,而页面在后台时那一轮还会被跳过。
+   *
+   * 只认交易类的动作前缀:图表类动作由图表页自己订阅同一个事件,不该让这里
+   * 多一次无意义的重读。
+   */
+  useEffect(() => {
+    const shell = getShell();
+    if (shell === undefined) return undefined;
+    reportToHost('trading.subscribed', {});
+    return shell.onDisplayApplied((action) => {
+      reportToHost('trading.display', { action, refresh: refreshesTradingPage(action) });
+      if (!refreshesTradingPage(action)) return;
+      setRefreshNonce((value) => value + 1);
+      // 必须 force：复用一轮在途轮询就会把「动作之前」的状态画回来。
+      void load({ force: true });
+    });
+  }, [load]);
+
+  /*
+   * 切换 agent session/工作区时先把上一份状态收起:否则新会话的首屏会短暂
+   * 显示上一个会话的策略列表(看起来像「空/错数据」),等新请求回来才换。
+   */
+  useEffect(() => {
+    emptyRetries.current = 0;
+    pendingView.current = undefined;
+    if (emptyRetryTimer.current !== undefined) {
+      window.clearTimeout(emptyRetryTimer.current);
+      emptyRetryTimer.current = undefined;
+    }
+    setState(undefined);
+    setSummaries({});
+    setError(undefined);
+  }, [loadKey]);
 
   useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => () => {
+    if (emptyRetryTimer.current !== undefined) window.clearTimeout(emptyRetryTimer.current);
+  }, []);
+
+  /*
+   * 模块里的会话/工作区可能被另一个 tab 正文改写,而 React 的 session/workspace
+   * 订阅晚一帧才到。每 250ms 对一次身份:变了就立刻 load,不靠 10 秒轮询兜底。
+   */
+  useEffect(() => {
+    let seen = `${getSessionId() ?? ''}|${getRequestWorkspace() ?? ''}`;
+    const timer = window.setInterval(() => {
+      const key = `${getSessionId() ?? ''}|${getRequestWorkspace() ?? ''}`;
+      if (key === seen) return;
+      seen = key;
+      emptyRetries.current = 0;
+      setState(undefined);
+      setSummaries({});
+      setError(undefined);
+      void load();
+    }, 250);
+    return () => { window.clearInterval(timer); };
+  }, [load]);
+
+  /*
+   * tab 从后台切回/窗口重新聚焦时立刻重读,不等下一次 10 秒轮询;同一身份
+   * 的并发 load 由 inFlight 合并,不会重复打两枪。
+   */
+  useEffect(() => {
+    const wake = (): void => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void load();
+    };
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('focus', wake);
+    return () => {
+      document.removeEventListener('visibilitychange', wake);
+      window.removeEventListener('focus', wake);
+    };
+  }, [load]);
 
   /*
    * 投资策略页每 10 秒自己重读一次。状态与审批计数是外部世界的事实(agent 可能在
@@ -174,7 +427,13 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
 
   /** 把一份设置投影成向导第 3 步的数据源列表与名字。 */
   const applySettings = useCallback((value: InvestSettings): void => {
-    const providers = [...value.builtins, ...value.custom, ...value.direct].filter((provider) => provider.enabled);
+    // 交易所 Key 派生的源也是可绑定的 venue —— 它们只在这里(settings.exchangeSources),
+    // 不在插件注册表里。
+    const providers = [
+      ...value.builtins.filter((provider) => provider.enabled),
+      ...value.custom.filter((provider) => provider.enabled),
+      ...value.exchangeSources.filter((source) => source.enabled),
+    ];
     setConfiguredSources([...new Set(providers.map((provider) => provider.id))]);
     setConfiguredSourceLabels(Object.fromEntries(providers.map((provider) => [provider.id, provider.label.trim() === '' ? provider.id : provider.label])));
   }, []);
@@ -187,6 +446,33 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     }).catch(() => undefined);
     return () => { cancelled = true; };
   }, [applySettings, settingsApi, settingsReload]);
+
+  /*
+   * 插件源(binance / tencent / ccxt 的公开行情)不在 `InvestSettings` 里 —— 微内核之后
+   * 设置只存用户可编辑的 builtins/custom 与交易所派生源。向导第 3 步要能把插件源也
+   * 列出来,所以额外读一次 `/sources`;读不到就只显示设置里的源,不阻塞建策略。
+   */
+  useEffect(() => {
+    let cancelled = false;
+    void fetch('/dsh-invest/sources', { headers: withSessionHeader() })
+      .then((response) => response.ok ? response.json() : undefined)
+      .then((body: unknown) => {
+        if (cancelled) return;
+        const list = typeof body === 'object' && body !== null && Array.isArray((body as { sources?: unknown }).sources)
+          ? (body as { sources: Array<Record<string, unknown>> }).sources
+          : [];
+        // 只收**能取数**的插件源:metadata-only 的目录条目没有 venue,绑给策略也取不到行情。
+        setPluginSources(list.flatMap((entry) => {
+          const id = entry['id'];
+          if (typeof id !== 'string' || id === '') return [];
+          if (typeof entry['venue'] !== 'object' || entry['venue'] === null) return [];
+          const label = typeof entry['label'] === 'string' && entry['label'] !== '' ? entry['label'] : id;
+          return [{ id, label }];
+        }));
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [settingsReload]);
 
   /** 第 3 步的「添加数据源 / 添加交易账户」:打开同一份设置对话框。 */
   const openSettings = useCallback((tab: SettingsDialogTab): void => { setSettingsTab(tab); }, []);
@@ -202,8 +488,15 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   }, [load]);
 
   const strategies = state === undefined ? [] : listStrategies(state);
-  // 数据源只来自设置（数据平面）；账户不再携带数据源，见 18 §2.5。
-  const sources = configuredSources;
+  // 可绑定源 = 设置里的 builtins/custom/exchangeSources + 插件 venue；账户不再携带数据源（18 §2.5）。
+  const sources = [...new Set([
+    ...configuredSources,
+    ...pluginSources.map((one) => one.id),
+  ])];
+  const sourceLabels: Readonly<Record<string, string>> = {
+    ...Object.fromEntries(pluginSources.map((one) => [one.id, one.label])),
+    ...configuredSourceLabels,
+  };
   const strategy = state === undefined || view.kind === 'list' ? undefined : findStrategy(state, view.strategyId);
   const found = state === undefined || view.kind !== 'run' ? undefined : findRun(state, view.runId);
 
@@ -348,7 +641,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
           t={t}
           api={client}
           sources={sources}
-          sourceLabels={configuredSourceLabels}
+          sourceLabels={sourceLabels}
           templates={strategies}
           {...(settingsApi === undefined ? {} : { onOpenSettings: openSettings })}
           onClose={() => { setWizard(false); }}

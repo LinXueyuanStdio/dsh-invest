@@ -41,15 +41,16 @@ import type {
   SerializedDrawing,
   ScriptingEngine,
 } from '@luxalgo/vela';
-import { BinanceProvider } from '@luxalgo/vela/providers/binance';
-import { CoinbaseProvider } from '@luxalgo/vela/providers/coinbase';
-import { HyperliquidProvider } from '@luxalgo/vela/providers/hyperliquid';
 import { VelaWorkspace, registerLayout } from '@luxalgo/vela/workspace';
 import type { ChartCell, LayoutDefinition } from '@luxalgo/vela/workspace';
 import type { Drawing, Study } from '../../shared/document.ts';
 import type { IndicatorBar, IndicatorOutput, IndicatorEngine } from '../../shared/indicator/engine.ts';
 import { describeError } from '../../shared/errors.ts';
 import { actionError } from './actions.ts';
+import {
+  clientChartProviders,
+  type ClientChartProvider,
+} from './provider-registry.ts';
 import type { ChartController, ChartState, ChartStatus } from './controller.ts';
 import { createHostProvider, type HostProvider } from './host-provider.ts';
 import { installVelaExtensions } from './extensions.ts';
@@ -97,7 +98,13 @@ const DEEPEN_TIMEOUT_MS = 20_000;
 /** 画线没有颜色时的落笔色。与宿主主色接近,但不依赖主题令牌(画在 canvas 里)。 */
 const DEFAULT_DRAWING_COLOR = '#2962ff';
 
-/** 宿主的三个 venue —— 也是宿主适配器注册名的前缀。 */
+/**
+ * 宿主适配器的**兼容名单**(注册名 `<id>.host` 的前缀)。
+ *
+ * `binance` 的实现已经搬到 `dsh-invest-provider-binance`;它留在这里是因为这张表
+ * 按名字建唯一实例,而文档里既有的 `BINANCE.HOST` 标的仍要能解析。插件缺席时
+ * 它只是一个没有数据的适配器,不会让页面起不来。
+ */
 export const HOST_VENUES = ['binance', 'coinbase', 'hyperliquid'] as const;
 
 /** 一个宿主 venue。 */
@@ -142,7 +149,7 @@ export function hostProviderFor(providerId: string): HostProvider {
   return provider;
 }
 
-/** 三个内置宿主适配器的兼容导出(状态行与既有测试都按名字读)。 */
+/** 宿主适配器的兼容导出(状态行与既有测试都按名字读)。 */
 export const hostProviders: Record<HostVenue, HostProvider> = {
   binance: hostProviderFor('binance'),
   coinbase: hostProviderFor('coinbase'),
@@ -163,29 +170,37 @@ export function lastAsOfOf(providerId: string): number | undefined {
 }
 
 /**
- * Vela 的数据源表:三个公共数据源 + 宿主适配器。
+ * Vela 的数据源表:核心自带的直连源 + 插件注册的直连源 + 宿主适配器。
  *
  * 注册名刻意取小写并带 `.host` 后缀:文档里的标的写作 `BINANCE.HOST:BTCUSDT`,
  * Vela 按 `:` 前面的段匹配 provider(大小写不敏感),`.host` 让人一眼看出这份数据
  * 来自本地文件而不是交易所。
- * @param providerIds - 设置里启用的 provider id(含自定义);缺省只有内置三个。
+ * @param providerIds - 设置里启用的 provider id(含自定义);缺省是兼容名单。
+ * @param registered - 插件注册的直连 provider;缺省读模块级注册表。
  * @returns provider 工厂表(交给 `VelaWorkspace` 的 `providers` 选项)。
  */
 export function createVelaProviders(
   providerIds: readonly string[] = HOST_VENUES,
+  registered: readonly ClientChartProvider[] = clientChartProviders(),
 ): Record<string, () => DataProvider> {
   const providers: Record<string, () => DataProvider> = {
-    binance: () => new BinanceProvider(),
-    coinbase: () => new CoinbaseProvider(),
-    hyperliquid: () => new HyperliquidProvider(),
-    'binance.host': () => hostProviders.binance,
     'coinbase.host': () => hostProviders.coinbase,
     'hyperliquid.host': () => hostProviders.hyperliquid,
   };
+  /*
+   * 插件注册的浏览器直连 provider。核心自带的源(现在为空)优先:一个插件不该用
+   * 同名 key 换掉核心自己实现的源。
+   */
+  for (const provider of registered) {
+    const id = provider.id.toLowerCase();
+    if (provider.create === undefined || providers[id] !== undefined) continue;
+    const create = provider.create;
+    providers[id] = () => create() as DataProvider;
+  }
   for (const providerId of providerIds) {
     const id = providerId.toLowerCase();
     const key = `${id}.host`;
-    // 内置三个已经在表里;重复赋值没有意义,而覆盖会换掉它们的唯一实例。
+    // 内置/插件直连已经在表里;重复赋值没有意义,而覆盖会换掉它们的唯一实例。
     if (providers[key] !== undefined) continue;
     providers[key] = () => hostProviderFor(id);
   }

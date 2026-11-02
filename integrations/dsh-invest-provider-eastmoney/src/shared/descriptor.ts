@@ -1,0 +1,71 @@
+/**
+ * 东方财富源的身份与出厂参数。
+ *
+ * 这些字符串同时出现在三处:注册表 id、`/data/:venue/bars` 的 venue、
+ * 图表标的 `EASTMONEY.HOST` 的前半段。只留一份字面量。
+ *
+ * @module dsh-invest-provider-eastmoney/shared/descriptor
+ */
+
+/** 注册表 / venue id。不能带连字符:Vela 的 provider 段只认 `[A-Za-z0-9_.]`。 */
+export const SOURCE_ID = 'eastmoney';
+
+/** 设置页显示名(双语)。 */
+export const SOURCE_LABEL = { zh: '东方财富 ETF', en: 'Eastmoney ETFs' } as const;
+
+/** 一句话说明(设置页的插件数据源列表读它)。 */
+export const SOURCE_DESCRIPTION = {
+  zh: '场内 ETF 目录 + 前复权 K 线(日/周/月/分钟)',
+  en: 'Listed-ETF catalog + forward-adjusted K-lines (daily/weekly/monthly/intraday)',
+} as const;
+
+/** 支持的 Vela 周期。东财的 `klt` 覆盖分钟到月线,所以这里给满。 */
+export const TIMEFRAMES = ['1', '5', '15', '30', '60', 'D', 'W', 'M'] as const;
+
+/**
+ * 单次请求的根数上限。
+ *
+ * 这是给核心的「我最多要多少根」,不是上游的保证:东财的 `lmt` 实测被忽略
+ * (2026-11-02:`lmt=1` 仍回全量 5271 根),所以真正限住响应的是 `from/to` 折出的
+ * `beg/end` 窗口。上限对齐核心的传输层 5000,避免调用方以为能一次要更多。
+ */
+export const MAX_LIMIT = 5000;
+
+/** K 线端点 origin(行情数据)。 */
+export const KLINE_BASE = 'https://push2his.eastmoney.com';
+
+/**
+ * 目录端点 origin(与 K 线不同主机,别合并)。
+ *
+ * 主站 `push2` 在部分网络下会**连接直接失败**(实测本机 `curl (52) Empty reply`),
+ * 而东财的编号镜像回的是同一份数据 —— 所以目录按 {@link CATALOG_HOSTS} 顺序退,
+ * 退成功的那台在本次进程内记住(见 `host/catalog.ts` 的 `fetchCatalog`)。
+ */
+export const CATALOG_BASE = 'https://push2.eastmoney.com';
+
+/** 目录主机候选:主站在前,镜像在后。顺序即回退顺序。 */
+export const CATALOG_HOSTS = [
+  CATALOG_BASE,
+  'https://84.push2.eastmoney.com',
+  'https://82.push2.eastmoney.com',
+  'https://1.push2.eastmoney.com',
+] as const;
+
+/**
+ * 目录端点固定参数里的 `ut`:东财各个前端写死的公开令牌。
+ *
+ * 缺它时接口回空 JSON(200 + 没有 `data`),表现是「列表能拉到、一条也没有」——
+ * 所以它和路径一样是常量,不是可选参数。
+ */
+export const CATALOG_UT = 'bd1d9ddb04089700cf9c27f6f7426281';
+
+/** K 线端点固定参数里的 `ut`(与目录那个不是同一个)。 */
+export const KLINE_UT = 'fa5fd1943c7b386f172d6893dbfba10b';
+
+/**
+ * 场内 ETF 的板块过滤器(`fs`)。
+ *
+ * 四个 `MK` 板块分别是沪市 ETF、深市 ETF、沪市 LOF、深市 LOF。只认这四个,
+ * 是因为本包只承诺「场内 ETF」;把 `fs` 放给用户改会让 `type` 与目录不一致。
+ */
+export const CATALOG_FS = 'b:MK0021,b:MK0022,b:MK0023,b:MK0024';

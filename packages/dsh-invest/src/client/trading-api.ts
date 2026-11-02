@@ -207,6 +207,8 @@ export interface PlaceOrderInputBase {
   readonly side: 'buy' | 'sell';
   readonly qty: number;
   readonly basis?: string;
+  /** 人读的退出计划;手动下单通常不填,agent 的 `trade.place` 会填。 */
+  readonly exitPlan?: string;
   readonly clientOrderId?: string;
   readonly approval?: 'allowed-once' | 'rejected' | 'unavailable';
   readonly approvalId?: string;
@@ -323,7 +325,11 @@ export interface TradingApi {
   /** 策略切片的 NAV/PnL 序列；旧 host 没有这条路由。 */
   readStrategyNav?(strategyId: string, options?: { readonly from?: number; readonly to?: number; readonly maxPoints?: number }): Promise<{ readonly strategyId: string; readonly points: readonly NavPoint[] }>;
   /** Run 的账户权益曲线(读时按需采样);旧 host 没有这条路由。 */
-  readRunEquity?(runId: string): Promise<{ readonly runId: string; readonly points: readonly EquityPoint[] }>;
+  readRunEquity?(runId: string, options?: { readonly before?: number; readonly limit?: number }): Promise<{
+    readonly runId: string;
+    readonly points: readonly EquityPoint[];
+    readonly hasMore: boolean;
+  }>;
   startRun(runId: string, approval?: 'allowed-once' | 'rejected' | 'unavailable', riskRuleId?: string): Promise<TradingRun>;
   pauseRun(runId: string): Promise<TradingRun>;
   stopRun(runId: string): Promise<TradingRun>;
@@ -778,8 +784,12 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       return summary as unknown as AccountSummary;
     },
 
-    async readRunEquity(runId) {
-      const body = await request(`/runs/${encodeURIComponent(runId)}/equity`);
+    async readRunEquity(runId, options = {}) {
+      const query = new URLSearchParams();
+      if (options.before !== undefined) query.set('before', String(options.before));
+      if (options.limit !== undefined) query.set('limit', String(options.limit));
+      const suffix = query.toString() === '' ? '' : `?${query.toString()}`;
+      const body = await request(`/runs/${encodeURIComponent(runId)}/equity${suffix}`);
       if (typeof body['runId'] !== 'string' || !Array.isArray(body['points'])) throw new Error('Run 权益曲线响应形状不符。');
       const points = body['points'].filter((entry): entry is EquityPoint => {
         const point = recordOf(entry);
@@ -789,7 +799,7 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
           && typeof point['cash'] === 'number'
           && typeof point['positionsValue'] === 'number';
       });
-      return { runId: body['runId'], points };
+      return { runId: body['runId'], points, hasMore: body['hasMore'] === true };
     },
 
     async accountPositions(accountId) {

@@ -102,8 +102,8 @@ test.describe('US-7 策略回测', () => {
     // 期末权益 = 10,967.05;PnL 967.05 在同一个数字块里。
     await expect(runPage).toContainText(/10,?967\.05/);
     await expect(runPage).toContainText(/967\.05/);
-    // 回测 Run 在身份条上有自己的 tag,而不是被读成一条 paper 实盘 Run。
-    await expect(runPage.locator('[data-tag="backtest"]')).toBeVisible();
+    // 回测 Run 的身份由「回测已完成」这段说明承担(旧版的身份 tag 已被移除)。
+    await expect(runPage).toContainText(/回测已完成|Backtest finished/i);
     await page.screenshot({ path: testInfo.outputPath('us7-backtest-run.png'), fullPage: true });
 
     // 回到策略详情,从 Runs 表里打开同一条 Run:结果来自 result.json,不是弹窗里的临时值。

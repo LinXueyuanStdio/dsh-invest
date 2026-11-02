@@ -56,6 +56,7 @@ import {
   type IndicatorEngineRegistry,
 } from '../shared/indicator/registry.ts';
 import { describeError } from '../shared/errors.ts';
+import { reportToHost } from './diagnostics.ts';
 import {
   createClientChannel,
   type ClientChannel,
@@ -69,7 +70,7 @@ import { createChartsApi, type ChartsClient } from './charts-api.ts';
 import { createSettingsApi, type SettingsApi } from './settings-api.ts';
 import { createTradingApi, type TradingApi } from './trading-api.ts';
 import { withSessionHeader } from './session.ts';
-import { getOpenSession } from './navigation.ts';
+import { getOpenSession, setSidebarResourceFace } from './navigation.ts';
 import { isDeclined, requestApproval, resetApproval } from './invest/approval.ts';
 import type { PanelSwitch } from '../shared/prefs.ts';
 import type { ClientCtx } from './types.ts';
@@ -689,11 +690,13 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
           : {}),
       };
       sidebarFace = face;
+      setSidebarResourceFace(service);
       flushPendingOpen();
       // 晚到的服务立刻兑现正在等的壳级请求,不让它们白等满超时。
       for (const finish of [...sidebarWaiters]) finish(face);
       return () => {
         if (sidebarFace === face) sidebarFace = undefined;
+        setSidebarResourceFace(undefined);
       };
     });
     if (injection !== undefined && typeof injection.dispose === 'function') {
@@ -887,8 +890,9 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
     activateTab(TAB_ID);
   }
 
+  const channelUrl = options.url ?? defaultChannelUrl();
   const channel = createClientChannel({
-    url: options.url ?? defaultChannelUrl(),
+    url: channelUrl,
     ...(options.WebSocketImpl === undefined ? {} : { WebSocketImpl: options.WebSocketImpl }),
     onRequest: handleRequest,
     onNavigate: handleNavigate,
@@ -898,6 +902,8 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
      * 别的页面也停在旧数据上。
      */
     onDisplay: (action) => {
+      // 收到什么帧、有没有监听者 —— 这两条能直接分开「帧没到」和「到了没人接」。
+      reportToHost('display.received', { action, listeners: displayListeners.size });
       for (const listener of [...displayListeners]) {
         try {
           listener(action);

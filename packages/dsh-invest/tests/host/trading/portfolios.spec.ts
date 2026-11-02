@@ -4,7 +4,7 @@
  * 这里钉住的是「组合是视图」的三条：没有文件、每次重算、失败不静默。
  */
 
-import { mkdtemp, rm, appendFile } from 'node:fs/promises';
+import { mkdtemp, rm, appendFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -130,19 +130,22 @@ describe('组合视图', () => {
   it('形状不对的成交行被跳过，而不是被猜成某个标的', async () => {
     await seed();
     await fillOnce();
-    const journal = join(root, 'strategies', 'main', 'runs', 'paper-book', 'transactions.jsonl');
+    const journal = join(root, 'strategies', 'main', 'runs', 'paper-book', 'transaction.csv');
+    /*
+     * 形状不对的 CSV 行被跳过,不猜成某个标的/某个方向;最后一行只是手续费缺失,
+     * 仍是一笔真实成交。
+     */
     const lines = [
-      { type: 'fill', fill: null },
-      { type: 'fill', fill: { instrumentId: '', side: 'buy', qty: 1, price: 1 } },
-      { type: 'fill', fill: { instrumentId: 'BTC/USDT', side: 'hold', qty: 1, price: 1 } },
-      { type: 'fill', fill: { instrumentId: 'BTC/USDT', side: 'buy', qty: 0, price: 1 } },
-      { type: 'fill', fill: { instrumentId: 'BTC/USDT', side: 'buy', qty: 1, price: 0 } },
-      { type: 'fill', fill: { instrumentId: 'BTC/USDT', side: 'buy', qty: 1, price: 1, feeNotional: 'x' } },
+      ',,,,,,,,,,,,,,,,',
+      '2026-01-01,00:00:00,加密货币,,买,市价单,1,1,1,1,-,0,0,,全部成交,2026-01-01 00:00:00,bad1',
+      '2026-01-01,00:00:00,加密货币,BTC/USDT,hold,市价单,1,1,1,1,-,0,0,,全部成交,2026-01-01 00:00:00,bad2',
+      '2026-01-01,00:00:00,加密货币,BTC/USDT,买,市价单,0,1,0,0,-,0,0,,全部成交,2026-01-01 00:00:00,bad3',
+      '2026-01-01,00:00:00,加密货币,BTC/USDT,买,市价单,1,0,0,1,-,0,0,,全部成交,2026-01-01 00:00:00,bad4',
+      '2026-01-01,00:00:00,加密货币,BTC/USDT,买,市价单,1,1,1,1,-,0,x,,全部成交,2026-01-01 00:00:00,c2',
     ];
-    await appendFile(journal, `${lines.map((line) => JSON.stringify(line)).join('\n')}\n`);
+    await appendFile(journal, `${lines.join('\n')}\n`);
     const { portfolios, failures } = await runtime.portfolioViews();
     expect(failures).toEqual([]);
-    // 最后一行只是手续费缺失（按 0），仍然是一笔真实成交。
     const strategyView = portfolios.find((view) => view.id === 'strat:pf1')!;
     expect(strategyView.positions).toMatchObject([{ instrumentId: 'BTC/USDT', qty: 1.1 }]);
   });
@@ -151,7 +154,7 @@ describe('组合视图', () => {
     await seed();
     await fillOnce();
     const run = runtime.listRuns()[0]!;
-    await appendFile(join(root, 'strategies', 'main', 'runs', 'paper-book', 'transactions.jsonl'), '{not json}\n');
+    await writeFile(join(root, 'strategies', 'main', 'runs', 'paper-book', 'transaction.csv'), '{not json}\n');
     const { portfolios, failures } = await runtime.portfolioViews();
     expect(failures).toMatchObject([{ id: `run:${run.id}` }]);
     // 策略切片拿不到这笔成交，但账户切片仍按场所快照给出持仓。

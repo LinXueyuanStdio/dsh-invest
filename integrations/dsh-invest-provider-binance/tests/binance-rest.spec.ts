@@ -15,8 +15,8 @@ import {
   numberText,
   orderStatusOf,
   type BinanceFetchResponse,
-} from '../../../src/host/trading/binance-rest.ts';
-import { DEFAULT_RISK_LIMITS, type TradingAccount } from '../../../src/shared/trading/index.ts';
+} from '../src/host/binance-rest.ts';
+import { DEFAULT_RISK_LIMITS, type TradingAccount } from '../../../packages/dsh-invest/src/shared/trading/index.ts';
 
 function account(
   mode: TradingAccount['mode'] = 'testnet',

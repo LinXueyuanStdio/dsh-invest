@@ -20,7 +20,27 @@ export interface UiWorkspaceFace {
 
 /** 当前可用的「切会话」函数;`undefined` = 这个部署没有这个能力。 */
 let openSessionFn: ((sessionId: string) => void) | undefined;
+
+/**
+ * 打开一个右侧栏资源(文件 / 目录)的函数。
+ *
+ * 与 `openSession` 同一类能力、同一个理由绕一层:它是可选服务,而且**晚于**壳到达。
+ * 页面拿到的是「当前有没有这条路」,不是一个可能为 undefined 的 `ctx`。
+ */
+let openResourceFn: ((address: string, options?: SidebarResourceOptions) => void) | undefined;
 const listeners = new Set<() => void>();
+
+/** 打开资源时宿主要的落位参数(这里只声明本插件用到的两项)。 */
+export interface SidebarResourceOptions {
+  /** 指定 tab 类型;目录用 `files` 才能进文件树,而不是被文档预览认领。 */
+  readonly kind?: string;
+  readonly params?: Readonly<Record<string, unknown>>;
+}
+
+/** 一次打开的结果。失败要能区分「没有这个能力」与「调用炸了」。 */
+export type SidebarResourceOpenResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly cause: 'unavailable' | 'failed'; readonly message?: string };
 
 /** 通知订阅者能力面变了(壳与批准框都要跟着刷新可用性)。 */
 function notify(): void {
@@ -47,6 +67,50 @@ export function setUiWorkspace(face: UiWorkspaceFace | undefined): void {
 /** 当前的「切会话」函数;没有能力时 `undefined`。 */
 export function getOpenSession(): ((sessionId: string) => void) | undefined {
   return openSessionFn;
+}
+
+/**
+ * 收下宿主 `sidebarRight` 的资源导航面。
+ *
+ * 只认 `openResource` 一个成员:这一条足够打开文件与目录,而 `openTab` 由壳自己
+ * 持有(它要按 kind 打开本插件的 tab)。形状不符时当作没有,不让一个只会抛错的
+ * 面把页面卡住。
+ * @param face - `ctx.sidebarRight`(形状不明);`undefined` = 服务走了。
+ */
+export function setSidebarResourceFace(face: unknown): void {
+  const open = typeof face === 'object' && face !== null
+    ? (face as { openResource?: unknown }).openResource
+    : undefined;
+  if (typeof open !== 'function') {
+    openResourceFn = undefined;
+    notify();
+    return;
+  }
+  openResourceFn = (address, options) => {
+    // 真实实现是类方法,内部还要用 this。拆成裸函数再调用会让 this 变成 undefined。
+    (open as (this: unknown, address: string, options?: SidebarResourceOptions) => void).call(face, address, options);
+  };
+  notify();
+}
+
+/**
+ * 在右侧栏打开一个资源地址。
+ *
+ * 不抛错:调用方是点击处理器,一个宿主异常不该把整页的 React 树带走。失败原因
+ * 折成结果,页面据此说「这个宿主打不开」或「这次打开失败了」。
+ * @param address - `dsh-resource://file/…` 地址。
+ * @param options - 落位参数(目录要显式给 `kind: 'files'`)。
+ * @returns 是否打开成功。
+ */
+export function openSidebarResource(address: string, options?: SidebarResourceOptions): SidebarResourceOpenResult {
+  const open = openResourceFn;
+  if (open === undefined) return { ok: false, cause: 'unavailable' };
+  try {
+    open(address, options);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, cause: 'failed', message: error instanceof Error ? error.message : String(error) };
+  }
 }
 
 /**

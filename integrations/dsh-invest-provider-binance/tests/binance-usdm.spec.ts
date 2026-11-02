@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   classifyBinanceError, createBinanceUsdmDriver, fromExchangeInfo, klinesUrl, toBar,
-} from '../../../src/host/lake/venues/binance-usdm.ts';
-import type { FetchJson } from '../../../src/host/feed/index.ts';
-import type { BarRequest } from '../../../src/host/lake/venues/types.ts';
-import type { Timeframe } from '../../../src/host/lake/types.ts';
+} from '../src/host/binance-usdm.ts';
+import type { FetchJson } from 'dsh-invest';
+import type { BarRequest } from 'dsh-invest';
+import type { Timeframe } from 'dsh-invest';
 
 const T0 = Date.UTC(2026, 9, 26, 0, 0, 0);
 const request: BarRequest = {

@@ -103,7 +103,7 @@ export interface WatchlistDetailTabContribution {
 export interface WatchlistPanelApi {
   /** 当前会话 id(面板里的请求带同一个会话头)。 */
   readonly sessionId?: string;
-  /** 当前会话工作区;缺席时面板按全局自选处理。 */
+  /** 当前会话工作区;缺席时会话头仍能定位工作区,只有连会话都没有才按全局自选。 */
   readonly workspace?: string;
   /** 点击一行时切换图表标的(完整 Vela 写法,如 `BINANCE.HOST:BTCUSDT`)。 */
   onSelectSymbol(symbol: string): void;

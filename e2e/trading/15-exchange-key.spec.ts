@@ -86,6 +86,8 @@ test.describe('US-15 交易所 Key 派生卡片', () => {
       await openExchangeTab(page);
     }
 
+    // 装上 ccxt 后适配器不再只有 Binance;必须显式选它,否则默认项可能是另一个交易所。
+    await panel.getByTestId('exchange-id').selectOption('binance');
     await panel.getByTestId('exchange-label').fill(`E2E Exchange ${Date.now().toString(36)}`);
     await panel.getByTestId('exchange-api-key').fill(key.apiKey);
     await panel.getByTestId('exchange-api-secret').fill(key.apiSecret);

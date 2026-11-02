@@ -18,6 +18,7 @@
 import type { ActionResult, InvestActionInfo } from '../../shared/actions.ts';
 import type { IndicatorEngineInfo } from '../../shared/indicator/engine.ts';
 import { describeError } from '../../shared/errors.ts';
+import { reportToHost } from '../diagnostics.ts';
 import {
   parseHostFrame,
   serializeClientFrame,
@@ -237,6 +238,8 @@ export function createClientChannel(options: ClientChannelOptions): ClientChanne
       if (disposed || socket !== next) return;
       opened = true;
       attempts = 0;
+      // 连上 / 断开 / 出错都落一条：通道到底通没通，看这个文件就够了。
+      reportToHost('ws.open', { url });
       if (lastReady !== undefined) {
         sendFrame(lastReady);
       } else if (notReadyOnOpen) {
@@ -249,12 +252,14 @@ export function createClientChannel(options: ClientChannelOptions): ClientChanne
       if (disposed || socket !== next) return;
       handleMessage(event);
     });
-    next.addEventListener('close', () => {
+    next.addEventListener('close', (event: { code?: number; reason?: string }) => {
+      reportToHost('ws.close', { code: event?.code, reason: event?.reason });
       if (socket !== next) return;
       dropSocket();
       scheduleReconnect();
     });
     next.addEventListener('error', () => {
+      reportToHost('ws.error', { url });
       // 主动关闭坏连接,让 close 路径统一负责 drop + 重连;有的实现只发 error
       // 不发 close,所以 close 不生效时这里再兜一次(两个分支只安排一个定时器)。
       if (socket !== next) return;

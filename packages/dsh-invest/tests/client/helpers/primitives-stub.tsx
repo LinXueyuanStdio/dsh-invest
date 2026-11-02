@@ -201,3 +201,24 @@ export function useModalLayer(_dialog: { readonly current: HTMLElement | null },
     return () => { document.removeEventListener('keydown', onKey); };
   }, [open, onClose]);
 }
+
+/**
+ * 宿主 `Toast` 的最小替身:portal 到 body + `role="alert"`。
+ *
+ * 真身的自动消失计时、淡出与 `onDone` 属于上游;这里只保留「通知不占页面布局、
+ * 测试能从 body 上读到它」这一条契约。
+ */
+export function Toast({ text, tone }: {
+  readonly text: string;
+  readonly tone?: 'success';
+  readonly onDone?: () => void;
+  readonly icon?: ReactNode;
+  readonly anchor?: HTMLElement | null;
+  readonly holdMs?: number;
+  readonly actions?: readonly { readonly prefix?: string; readonly label: string; readonly onClick: () => void }[];
+}) {
+  return createPortal(
+    createElement('div', { role: 'alert', 'data-tone': tone }, text),
+    document.body,
+  );
+}
