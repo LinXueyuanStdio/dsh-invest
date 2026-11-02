@@ -1,0 +1,537 @@
+/**
+ * 长桥交易执行器(港股/美股真实账户)。
+ *
+ * 直接走 HTTP(不引入 `longbridge` 原生 SDK):签名、限速、错误映射都在本包,
+ * 产物保持零运行期依赖。用户在下单前看到的仍是核心的风控/审批链 —— 执行器只
+ * 负责「把一张单翻译成长桥的 body,再把结果翻译回核心的形状」。
+ *
+ * 两个关键取舍:
+ *
+ * 1. **订单 id 从原文提取**。`POST /v1/trade/order` 的 `order_id` 是 int64
+ *    (官方 docs 的响应示例 `683615454870679600`),`JSON.parse` 会静默截断;
+ *    这里用正则从原文取字符串,再交给后续查询。
+ * 2. **本地 clientOrderId 写进 `remark`**。核心的撤单只给本地 id,而长桥撤单
+ *    要的是 `order_id`;`remark` 是唯一能双向核对又不伪造字段的位置。
+ *
+ * @module dsh-invest-provider-longbridge/host/executor
+ */
+
+import type {
+  HoldingView,
+  OrderIntent,
+  OrderStatusView,
+  RestingOrder,
+  TradingAccount,
+  TradingExecutor,
+} from 'dsh-invest';
+import {
+  CREDENTIAL_FIELDS,
+  EXECUTOR_ID,
+  REMARK_PREFIX,
+} from '../shared/descriptor.ts';
+import {
+  asRecord,
+  baseUrlOf,
+  buildSignedRequest,
+  decimalText,
+  isUnauthorized,
+  LongbridgeApiError,
+  MISSING_CREDENTIALS_MESSAGE,
+  numberOf,
+  parseEnvelopeText,
+  resolveCredentials,
+  textOf,
+  type EnvLike,
+  type LongbridgeCredentials,
+  type LongbridgeFetch,
+  type RequestSpec,
+} from './rest.ts';
+import { normalizeLongbridgeSymbol } from './symbol.ts';
+import { createTradeThrottle, type TradeThrottle } from './throttle.ts';
+
+/** 构造参数。 */
+export interface LongbridgeExecutorOptions {
+  /** 按账户取一次出站面(代理设置随时可改)。 */
+  readonly fetchOf?: (account: TradingAccount) => Promise<LongbridgeFetch>;
+  /** 注入的固定出站面(测试;与 `fetchOf` 二选一)。 */
+  readonly fetch?: LongbridgeFetch;
+  readonly env?: EnvLike;
+  readonly now?: () => number;
+  readonly baseUrl?: string;
+  /** 交易节流;测试传 `throttle.ts` 的 `NOOP_THROTTLE`。 */
+  readonly throttle?: TradeThrottle;
+  /** 快照里最多回多少条持仓。 */
+  readonly maxPositions?: number;
+}
+
+/** 一次请求的上下文(已解析好凭据与出站面)。 */
+interface Client {
+  readonly request: (method: RequestSpec['method'], path: string, spec?: Omit<RequestSpec, 'method' | 'path'>) => Promise<{ data: unknown; text: string; status: number }>;
+  readonly credentials: LongbridgeCredentials;
+}
+
+/** 订单状态映射:认不出来的标 `unknown`,绝不猜成成交。 */
+export function orderStatusOf(raw: unknown): OrderStatusView['status'] {
+  if (typeof raw !== 'string') return 'unknown';
+  switch (raw.trim().toLowerCase()) {
+    case 'filledstatus':
+      return 'filled';
+    case 'partialfilledstatus':
+    case 'partialwithdrawal':
+      return 'partial';
+    case 'notreported':
+    case 'replacednotreported':
+    case 'protectednotreported':
+    case 'varietiesnotreported':
+    case 'waittonew':
+    case 'newstatus':
+    case 'waittoreplace':
+    case 'pendingreplacestatus':
+    case 'replacedstatus':
+    case 'waittocancel':
+    case 'pendingcancelstatus':
+      return 'open';
+    case 'canceledstatus':
+      return 'canceled';
+    case 'expiredstatus':
+      return 'expired';
+    case 'rejectedstatus':
+      return 'rejected';
+    default:
+      return 'unknown';
+  }
+}
+
+/** 本地 clientOrderId → `remark`(≤255;两端用同一个函数,截断也一致)。 */
+export function remarkOf(clientOrderId: string): string {
+  return `${REMARK_PREFIX}${clientOrderId}`.slice(0, 255);
+}
+
+/** `remark` → 本地 clientOrderId;不是我们写的返回 undefined。 */
+export function clientOrderIdOfRemark(remark: unknown): string | undefined {
+  const text = textOf(remark);
+  if (text === undefined || !text.startsWith(REMARK_PREFIX)) return undefined;
+  const id = text.slice(REMARK_PREFIX.length);
+  return id === '' ? undefined : id;
+}
+
+/**
+ * 从下单响应的**原文**取 order_id。
+ *
+ * 响应是 `{"code":0,"data":{"order_id":683615454870679600}}`;先按 JSON 解析
+ * 会把 64 位整数截成 683615454870679600 的近似值,撤单/查单就对不上了。
+ * @param text - 响应原文。
+ * @returns 十进制字符串。
+ */
+export function orderIdOf(text: string): string {
+  const match = /"order_id"\s*:\s*"?(\d+)"?/.exec(text);
+  if (match === null || match[1] === undefined) throw new Error('长桥下单响应里没有 order_id');
+  return match[1];
+}
+
+/** 一个账户快照。 */
+interface AccountSnapshot {
+  readonly cash: number;
+  readonly positions: readonly HoldingView[];
+  readonly equity?: number;
+}
+
+/**
+ * 多币种账户里选一个「主币种」。
+ *
+ * 核心的 `cash` 是**一个数**,而长桥的账户按币种分列(HKD/USD/CNH/…)。把
+ * 不同币种相加是错的(没有汇率),所以取主币种并把这一点写进 README:
+ * **先在有余额的币种里**按 HKD → USD → CNH → SGD 选,全为零时再退回列表第一项。
+ * 少了「有余额」这一层,只有美元余额的账户会因为 HKD 行存在而报出 0 现金。
+ * @param list - `GET /v1/asset/account` 的 `data.list`。
+ * @returns 现金、净资产与币种。
+ */
+export function primaryBalanceOf(list: readonly Record<string, unknown>[]): { cash: number; equity?: number; currency?: string } {
+  if (list.length === 0) return { cash: 0 };
+  const funded = list.filter((row) => (numberOf(row['total_cash']) ?? 0) > 0
+    || (numberOf(row['net_assets']) ?? 0) > 0);
+  const pool = funded.length > 0 ? funded : list;
+  const preferred = ['HKD', 'USD', 'CNH', 'SGD'];
+  const chosen = preferred
+    .map((currency) => pool.find((row) => textOf(row['currency'])?.toUpperCase() === currency))
+    .find((row) => row !== undefined) ?? pool[0]!;
+  const cash = numberOf(chosen['total_cash']) ?? 0;
+  const equity = numberOf(chosen['net_assets']);
+  const currency = textOf(chosen['currency']);
+  return {
+    cash,
+    ...(equity === undefined ? {} : { equity }),
+    ...(currency === undefined ? {} : { currency }),
+  };
+}
+
+/** 持仓行 → HoldingView(没有行情时 mark = cost)。 */
+function holdingOf(row: Record<string, unknown>, marks: ReadonlyMap<string, number>): HoldingView | undefined {
+  const symbol = textOf(row['symbol']);
+  if (symbol === undefined) return undefined;
+  const qty = numberOf(row['quantity']) ?? 0;
+  if (qty === 0) return undefined;
+  const cost = numberOf(row['cost_price']) ?? 0;
+  const mark = marks.get(symbol) ?? cost;
+  return {
+    instrumentId: symbol,
+    qty,
+    avgPrice: cost,
+    markPrice: mark,
+    notional: qty * mark,
+  };
+}
+
+/** 把今天的挂单行折成核心的挂单视图(字段名是核心的约定)。 */
+function openOrderRowOf(row: Record<string, unknown>): Record<string, unknown> | undefined {
+  const orderId = textOf(row['order_id']);
+  if (orderId === undefined) return undefined;
+  const symbol = textOf(row['symbol']);
+  const side = textOf(row['side'])?.toLowerCase();
+  const status = orderStatusOf(row['status']);
+  // 已终结的单不该出现在「挂单」里;核心再同步一次也只是多看一行。
+  if (status === 'filled' || status === 'canceled' || status === 'expired' || status === 'rejected') return undefined;
+  return {
+    // 优先用我们写进 remark 的本地 id;不是本插件下的单就退回交易所 id。
+    clientOrderId: clientOrderIdOfRemark(row['remark']) ?? orderId,
+    id: orderId,
+    ...(symbol === undefined ? {} : { instrumentId: symbol }),
+    ...(side === 'buy' || side === 'sell' ? { side } : {}),
+    ...(numberOf(row['quantity']) === undefined ? {} : { qty: numberOf(row['quantity']) }),
+    ...(numberOf(row['price']) === undefined ? {} : { price: numberOf(row['price']) }),
+    filledQty: numberOf(row['executed_quantity']) ?? 0,
+    status,
+    orderId,
+  };
+}
+
+/**
+ * 造长桥交易执行器。
+ * @param options - 出站面、时钟与节流。
+ * @returns 执行器。
+ */
+export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}): TradingExecutor {
+  const now = options.now ?? (() => Date.now());
+  const env = options.env ?? process.env;
+  const throttle = options.throttle ?? createTradeThrottle();
+  const maxPositions = options.maxPositions ?? 50;
+
+  const fetchFor = async (account: TradingAccount): Promise<LongbridgeFetch> => {
+    if (options.fetchOf !== undefined) return await options.fetchOf(account);
+    if (options.fetch !== undefined) return options.fetch;
+    throw new Error('longbridge-fetch-missing: 执行器没有出站面');
+  };
+
+  async function clientFor(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<Client> {
+    const credentials = resolveCredentials(supplied, env);
+    if (credentials === undefined) throw new Error(MISSING_CREDENTIALS_MESSAGE);
+    const fetchImpl = await fetchFor(account);
+    const baseUrl = options.baseUrl ?? baseUrlOf(env);
+    // testnet 在执行器里就是长桥的模拟盘(paper):SDK 的 enable_papertrading
+    // 就是给请求加 `x-papertrading: true`,HTTP 路径完全一样。
+    const paper = account.mode === 'testnet';
+    const request: Client['request'] = async (method, path, spec = {}) => {
+      // 30/30s 的预算只约束交易端点;行情快照走 `/quote/*`,不该占用这张配额。
+      if (path.startsWith('/v1/')) await throttle.acquire();
+      const signed = buildSignedRequest({
+        baseUrl,
+        credentials,
+        method,
+        path,
+        ...(spec.query === undefined ? {} : { query: spec.query }),
+        ...(spec.body === undefined ? {} : { body: spec.body }),
+        timestamp: Math.floor(now() / 1000),
+        paper,
+      });
+      let response;
+      try {
+        response = await fetchImpl(signed.url, signed.init);
+      } catch (error) {
+        // 保留原文:核心按 network/timeout 之类的字样决定「unknown,不重发」。
+        throw new Error(`longbridge-request-failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      const text = await response.text();
+      if (response.status === 429) throw new Error('longbridge-rate-limited: HTTP 429');
+      let data: unknown;
+      try {
+        data = parseEnvelopeText(text);
+      } catch (error) {
+        // 网关的 401004 之类是结构化错误:保留 code,probe 才能把它归成 unauthorized。
+        if (error instanceof LongbridgeApiError) throw error;
+        if (response.status >= 400) {
+          throw new Error(`longbridge-http-${String(response.status)}: ${text.slice(0, 200)}`);
+        }
+        throw error;
+      }
+      return { data, text, status: response.status };
+    };
+    return { request, credentials };
+  }
+
+  async function orderDetail(client: Client, orderId: string): Promise<Record<string, unknown> | undefined> {
+    const { data } = await client.request('GET', '/v1/trade/order', { query: { order_id: orderId } });
+    return asRecord(data);
+  }
+
+  async function todayOrders(client: Client): Promise<Record<string, unknown>[]> {
+    const { data } = await client.request('GET', '/v1/trade/order/today');
+    const orders = asRecord(data)?.['orders'];
+    return Array.isArray(orders)
+      ? orders.map((row) => asRecord(row)).filter((row): row is Record<string, unknown> => row !== undefined)
+      : [];
+  }
+
+  async function quoteMarks(client: Client, symbols: readonly string[]): Promise<Map<string, number>> {
+    const marks = new Map<string, number>();
+    if (symbols.length === 0) return marks;
+    try {
+      const { data } = await client.request('POST', '/quote/quotes', { body: { symbol: symbols } });
+      const rows = asRecord(data)?.['secu_quote'];
+      if (!Array.isArray(rows)) return marks;
+      for (const row of rows) {
+        const record = asRecord(row);
+        if (record === undefined) continue;
+        const symbol = textOf(record['symbol']);
+        const last = numberOf(record['last_done']);
+        if (symbol !== undefined && last !== undefined && last > 0) marks.set(symbol, last);
+      }
+    } catch {
+      // 行情权限可能没开;快照仍应以成本价给出持仓,而不是整条失败。
+    }
+    return marks;
+  }
+
+  async function snapshotOf(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<AccountSnapshot> {
+    const client = await clientFor(account, supplied);
+    const [balanceResponse, positionResponse] = await Promise.all([
+      client.request('GET', '/v1/asset/account'),
+      client.request('GET', '/v1/asset/stock'),
+    ]);
+    const balances = asRecord(balanceResponse.data)?.['list'];
+    const balanceRows = Array.isArray(balances)
+      ? balances.map((row) => asRecord(row)).filter((row): row is Record<string, unknown> => row !== undefined)
+      : [];
+    const primary = primaryBalanceOf(balanceRows);
+
+    const channels = asRecord(positionResponse.data)?.['list'];
+    const positions: Array<Record<string, unknown>> = [];
+    if (Array.isArray(channels)) {
+      for (const channel of channels) {
+        const record = asRecord(channel);
+        if (record === undefined) continue;
+        const rows = record['stock_info'];
+        if (!Array.isArray(rows)) continue;
+        for (const row of rows) {
+          const position = asRecord(row);
+          if (position !== undefined) positions.push(position);
+        }
+      }
+    }
+    const symbols = positions
+      .map((row) => textOf(row['symbol']))
+      .filter((symbol): symbol is string => symbol !== undefined)
+      .slice(0, maxPositions);
+    const marks = await quoteMarks(client, symbols);
+    const holdings = positions
+      .slice(0, maxPositions)
+      .map((row) => holdingOf(row, marks))
+      .filter((holding): holding is HoldingView => holding !== undefined);
+    return {
+      cash: primary.cash,
+      positions: holdings,
+      ...(primary.equity === undefined ? {} : { equity: primary.equity }),
+    };
+  }
+
+  return {
+    id: EXECUTOR_ID,
+    modes: ['testnet', 'live'],
+    market: 'spot',
+    // 只声明核心真能表达的两档;长桥的 ELO/ALO/ODD/条件单不在 OrderIntent 里。
+    orderTypes: ['limit', 'market'],
+    credentialFields: CREDENTIAL_FIELDS,
+
+    async place(
+      intent: OrderIntent,
+      account: TradingAccount,
+      supplied?: Readonly<Record<string, string>>,
+    ): Promise<unknown> {
+      const client = await clientFor(account, supplied);
+      const symbol = normalizeLongbridgeSymbol(intent.instrumentId);
+      if (!Number.isFinite(intent.qty) || intent.qty <= 0) throw new Error('longbridge-order-qty-invalid');
+      const price = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
+      if (!Number.isFinite(price) || price <= 0) throw new Error('longbridge-order-price-invalid');
+      const limit = intent.type === 'limit';
+      const body = {
+        symbol,
+        order_type: limit ? 'LO' : 'MO',
+        side: intent.side === 'buy' ? 'Buy' : 'Sell',
+        submitted_quantity: decimalText(intent.qty),
+        ...(limit ? { submitted_price: decimalText(price) } : {}),
+        time_in_force: 'Day',
+        // 10 分钟内同 id 重放返回原响应,不会重复下单。
+        client_request_id: intent.clientOrderId,
+        remark: remarkOf(intent.clientOrderId),
+      };
+      const submitted = await client.request('POST', '/v1/trade/order', { body });
+      const orderId = orderIdOf(submitted.text);
+
+      let detail: Record<string, unknown> | undefined;
+      try {
+        detail = await orderDetail(client, orderId);
+      } catch {
+        detail = undefined;
+      }
+
+      const filledQty = numberOf(detail?.['executed_quantity']) ?? 0;
+      const executedPrice = numberOf(detail?.['executed_price']);
+      const status = orderStatusOf(detail?.['status']);
+      const message = textOf(detail?.['msg']);
+
+      if (status === 'rejected') {
+        throw new Error(`longbridge-order-rejected${message === undefined ? '' : `: ${message}`}`);
+      }
+      if (filledQty >= intent.qty && executedPrice !== undefined && executedPrice > 0) {
+        return {
+          clientOrderId: intent.clientOrderId,
+          venueOrderId: orderId,
+          accountId: account.id,
+          instrumentId: intent.instrumentId,
+          side: intent.side,
+          qty: filledQty,
+          price: executedPrice,
+          notional: filledQty * executedPrice,
+          at: now(),
+        };
+      }
+      if (limit) {
+        /*
+         * 挂单是实盘的正常状态。已终结(撤/过期)但**有部分成交**时仍返回挂单快照:
+         * 成交额必须进 journal,而「已终结」由下一次同步按交易所的状态收口 ——
+         * 直接抛错会把那笔真实成交丢掉。
+         */
+        if ((status === 'canceled' || status === 'expired') && filledQty === 0) {
+          throw new Error(`longbridge-order-${status}${message === undefined ? '' : `: ${message}`}`);
+        }
+        return {
+          resting: true,
+          clientOrderId: intent.clientOrderId,
+          accountId: account.id,
+          instrumentId: intent.instrumentId,
+          side: intent.side,
+          type: 'limit',
+          qty: intent.qty,
+          price,
+          filledQty,
+          ...(filledQty > 0 && executedPrice !== undefined
+            ? { filledNotional: filledQty * executedPrice }
+            : {}),
+          venueOrderId: orderId,
+          createdAt: now(),
+        } satisfies RestingOrder;
+      }
+      if (status === 'canceled' || status === 'expired') {
+        throw new Error(`longbridge-order-${status}${message === undefined ? '' : `: ${message}`}`);
+      }
+      if (filledQty > 0) {
+        // 市价单只成交了一部分:能记的只有已成交部分;剩下的部分无法用
+        // RestingOrder 表达(type 必须是 limit),交给后续同步/对账。
+        const fillPrice = executedPrice ?? price;
+        return {
+          clientOrderId: intent.clientOrderId,
+          venueOrderId: orderId,
+          accountId: account.id,
+          instrumentId: intent.instrumentId,
+          side: intent.side,
+          qty: filledQty,
+          price: fillPrice,
+          notional: filledQty * fillPrice,
+          at: now(),
+        };
+      }
+      if (detail === undefined) {
+        // 单已经提交成功,只是读不到明细。用 timeout 字样让核心记 order-unknown
+        // (而不是 rejected)—— 前者不会自动重发,后者会。
+        throw new Error('longbridge-order-unknown: timeout reading order detail');
+      }
+      throw new Error('longbridge-order-not-filled');
+    },
+
+    async orderStatus(
+      account: TradingAccount,
+      order: RestingOrder,
+      supplied?: Readonly<Record<string, string>>,
+    ): Promise<OrderStatusView> {
+      const client = await clientFor(account, supplied);
+      const orderId = order.venueOrderId ?? order.clientOrderId;
+      const detail = await orderDetail(client, orderId);
+      const filledQty = numberOf(detail?.['executed_quantity']) ?? 0;
+      const executedPrice = numberOf(detail?.['executed_price']);
+      const filledNotional = filledQty > 0 && executedPrice !== undefined
+        ? filledQty * executedPrice
+        : filledQty * order.price;
+      return {
+        status: orderStatusOf(detail?.['status']),
+        filledQty,
+        filledNotional,
+        venueOrderId: orderId,
+      };
+    },
+
+    async snapshot(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<AccountSnapshot> {
+      return await snapshotOf(account, supplied);
+    },
+
+    async openOrders(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<readonly unknown[]> {
+      const client = await clientFor(account, supplied);
+      return (await todayOrders(client))
+        .map((row) => openOrderRowOf(row))
+        .filter((row): row is Record<string, unknown> => row !== undefined);
+    },
+
+    async cancel(
+      account: TradingAccount,
+      clientOrderId: string,
+      supplied?: Readonly<Record<string, string>>,
+    ): Promise<boolean> {
+      const client = await clientFor(account, supplied);
+      const orders = await todayOrders(client);
+      const target = orders.find((row) => row['order_id'] === clientOrderId
+        || clientOrderIdOfRemark(row['remark']) === clientOrderId);
+      const orderId = textOf(target?.['order_id']) ?? (/^\d+$/.test(clientOrderId) ? clientOrderId : undefined);
+      if (orderId === undefined) return false;
+      try {
+        await client.request('DELETE', '/v1/trade/order', { query: { order_id: orderId } });
+        return true;
+      } catch (error) {
+        // 「找不到这张单」不是异常:核心据此把本地账本留成未撤销。
+        if (error instanceof LongbridgeApiError && /not.?found|不存在|无效/i.test(error.message)) return false;
+        throw error;
+      }
+    },
+
+    async reconcile(account: TradingAccount, supplied?: Readonly<Record<string, string>>) {
+      try {
+        const client = await clientFor(account, supplied);
+        await client.request('GET', '/v1/asset/account');
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, message: error instanceof Error ? error.message : 'longbridge reconcile failed' };
+      }
+    },
+
+    async probe(account: TradingAccount, supplied?: Readonly<Record<string, string>>) {
+      try {
+        const client = await clientFor(account, supplied);
+        await client.request('GET', '/v1/asset/account');
+        return { state: 'connected' as const };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return {
+          state: isUnauthorized(error) ? 'unauthorized' as const : 'unreachable' as const,
+          message,
+        };
+      }
+    },
+  };
+}

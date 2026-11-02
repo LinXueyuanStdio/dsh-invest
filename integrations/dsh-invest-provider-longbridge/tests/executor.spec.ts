@@ -1,0 +1,412 @@
+import { describe, expect, it } from 'vitest';
+import type { OrderIntent, RestingOrder, TradingAccount } from 'dsh-invest';
+import { createLongbridgeExecutor, orderIdOf, orderStatusOf, primaryBalanceOf } from '../src/host/executor.ts';
+import { MISSING_CREDENTIALS_MESSAGE } from '../src/host/rest.ts';
+import { NOOP_THROTTLE } from '../src/host/throttle.ts';
+import { fakeTransport, jsonBody, type Call } from './helpers.ts';
+
+const NOW = Date.parse('2024-01-02T14:35:00Z');
+const CREDENTIALS = { appKey: 'ap_key', appSecret: 'secret', accessToken: 'ap_token' };
+const ACCOUNT: TradingAccount = {
+  id: 'acct-1',
+  label: '长桥实盘',
+  executorId: 'longbridge',
+  mode: 'live',
+  defaultRiskRuleId: 'human-approval',
+  createdAt: 0,
+  updatedAt: 0,
+};
+const PAPER: TradingAccount = { ...ACCOUNT, id: 'acct-paper', mode: 'testnet', defaultRiskRuleId: 'full-access' };
+
+const BIG_ORDER_ID = '683615454870679600';
+
+type Routes = Record<string, (call: Call, url: URL) => { status: number; body: string }>;
+
+function routes(overrides: Routes = {}): Routes {
+  return {
+    'POST /v1/trade/order': () => ({
+      status: 200,
+      body: JSON.stringify({ code: 0, message: 'success', data: { order_id: Number(BIG_ORDER_ID) } }),
+    }),
+    'GET /v1/trade/order': () => ({
+      status: 200,
+      body: JSON.stringify({
+        code: 0,
+        data: {
+          order_id: BIG_ORDER_ID,
+          symbol: '700.HK',
+          status: 'FilledStatus',
+          quantity: '100',
+          executed_quantity: '100',
+          price: '300',
+          executed_price: '300',
+          side: 'Buy',
+          msg: '',
+        },
+      }),
+    }),
+    'GET /v1/asset/account': () => ({
+      status: 200,
+      body: JSON.stringify({
+        code: 0,
+        data: {
+          list: [
+            { currency: 'USD', total_cash: '50', net_assets: '80' },
+            { currency: 'HKD', total_cash: '1000.5', net_assets: '2000' },
+          ],
+        },
+      }),
+    }),
+    'GET /v1/asset/stock': () => ({
+      status: 200,
+      body: JSON.stringify({
+        code: 0,
+        data: {
+          list: [
+            { account_channel: 'hk', stock_info: [{ symbol: '700.HK', quantity: '100', cost_price: '300', currency: 'HKD' }] },
+            { account_channel: 'us', stock_info: [] },
+          ],
+        },
+      }),
+    }),
+    'POST /quote/quotes': () => ({
+      status: 200,
+      body: JSON.stringify({ code: 0, data: { secu_quote: [{ symbol: '700.HK', last_done: '350' }] } }),
+    }),
+    'GET /v1/trade/order/today': () => ({ status: 200, body: JSON.stringify({ code: 0, data: { orders: [] } }) }),
+    'DELETE /v1/trade/order': () => ({ status: 200, body: JSON.stringify({ code: 0, data: {} }) }),
+    ...overrides,
+  };
+}
+
+function makeExecutor(overrides: Routes = {}, options: { account?: TradingAccount; env?: Record<string, string | undefined> } = {}) {
+  const table = routes(overrides);
+  const transport = fakeTransport((call) => {
+    const url = new URL(call.url);
+    const key = `${call.method} ${url.pathname}`;
+    const handler = table[key];
+    if (handler === undefined) throw new Error(`没有为 ${key} 配置响应`);
+    return handler(call, url);
+  });
+  const executor = createLongbridgeExecutor({
+    fetch: transport.fetch,
+    env: options.env ?? {},
+    now: () => NOW,
+    baseUrl: 'https://openapi.test',
+    throttle: NOOP_THROTTLE,
+  });
+  return { executor, ...transport, account: options.account ?? ACCOUNT };
+}
+
+/** 一张限价单。 */
+function limitIntent(overrides: Partial<OrderIntent> = {}): OrderIntent {
+  return {
+    clientOrderId: 'co-1',
+    runId: 'run-1',
+    accountId: ACCOUNT.id,
+    instrumentId: '700.HK',
+    side: 'buy',
+    qty: 100,
+    limitPrice: 300,
+    type: 'limit',
+    basis: 'test',
+    ...overrides,
+  } as OrderIntent;
+}
+
+describe('订单 id 与状态映射', () => {
+  it('从原文提取 int64,不经过 JSON.parse', () => {
+    expect(orderIdOf('{"code":0,"data":{"order_id":683615454870679600}}')).toBe(BIG_ORDER_ID);
+    expect(orderIdOf('{"code":0,"data":{"order_id":"683615454870679600"}}')).toBe(BIG_ORDER_ID);
+    expect(() => orderIdOf('{"code":0,"data":{}}')).toThrow(/没有 order_id/);
+  });
+
+  it('长桥的 *Status 字面量折成核心的七档', () => {
+    expect(orderStatusOf('FilledStatus')).toBe('filled');
+    expect(orderStatusOf('PartialFilledStatus')).toBe('partial');
+    expect(orderStatusOf('PartialWithdrawal')).toBe('partial');
+    expect(orderStatusOf('NewStatus')).toBe('open');
+    expect(orderStatusOf('WaitToNew')).toBe('open');
+    expect(orderStatusOf('PendingCancelStatus')).toBe('open');
+    expect(orderStatusOf('CanceledStatus')).toBe('canceled');
+    expect(orderStatusOf('ExpiredStatus')).toBe('expired');
+    expect(orderStatusOf('RejectedStatus')).toBe('rejected');
+    expect(orderStatusOf('SomethingNew')).toBe('unknown');
+    expect(orderStatusOf(undefined)).toBe('unknown');
+  });
+});
+
+describe('下单', () => {
+  it('限价单:body 是 LO + 价格,remark 带本地 id,返回成交', async () => {
+    const { executor, calls, account } = makeExecutor();
+    const result = await executor.place(limitIntent(), account, CREDENTIALS) as Record<string, unknown>;
+
+    const submit = calls.find((call) => call.method === 'POST' && call.url.endsWith('/v1/trade/order'))!;
+    const body = jsonBody(submit);
+    expect(body).toMatchObject({
+      symbol: '700.HK',
+      order_type: 'LO',
+      side: 'Buy',
+      submitted_quantity: '100',
+      submitted_price: '300',
+      time_in_force: 'Day',
+      client_request_id: 'co-1',
+      remark: 'dsh-invest:co-1',
+    });
+    expect(submit.headers['x-papertrading']).toBeUndefined();
+    expect(result).toMatchObject({
+      clientOrderId: 'co-1',
+      venueOrderId: BIG_ORDER_ID,
+      instrumentId: '700.HK',
+      side: 'buy',
+      qty: 100,
+      price: 300,
+      notional: 30_000,
+      at: NOW,
+    });
+  });
+
+  it('未完全成交的限价单返回 RestingOrder,而不是伪装成成交', async () => {
+    const { executor, account } = makeExecutor({
+      'GET /v1/trade/order': () => ({
+        status: 200,
+        body: JSON.stringify({
+          code: 0,
+          data: { order_id: BIG_ORDER_ID, status: 'NewStatus', executed_quantity: '0', msg: '' },
+        }),
+      }),
+    });
+    const result = await executor.place(limitIntent(), account, CREDENTIALS) as RestingOrder;
+    expect(result.resting).toBe(true);
+    expect(result.qty).toBe(100);
+    expect(result.price).toBe(300);
+    expect(result.filledQty).toBe(0);
+    expect(result.venueOrderId).toBe(BIG_ORDER_ID);
+    expect(result.createdAt).toBe(NOW);
+  });
+
+  it('已撤/过期但已有部分成交:仍返回挂单快照,不丢那笔真实成交', async () => {
+    const { executor, account } = makeExecutor({
+      'GET /v1/trade/order': () => ({
+        status: 200,
+        body: JSON.stringify({
+          code: 0,
+          data: { status: 'CanceledStatus', executed_quantity: '30', executed_price: '299', msg: 'canceled by user' },
+        }),
+      }),
+    });
+    const result = await executor.place(limitIntent(), account, CREDENTIALS) as RestingOrder;
+    expect(result.resting).toBe(true);
+    expect(result.filledQty).toBe(30);
+    expect(result.filledNotional).toBe(8_970);
+  });
+
+  it('被交易所拒绝时抛错,由订单门记成 rejected', async () => {
+    const { executor, account } = makeExecutor({
+      'GET /v1/trade/order': () => ({
+        status: 200,
+        body: JSON.stringify({ code: 0, data: { status: 'RejectedStatus', executed_quantity: '0', msg: 'no buying power' } }),
+      }),
+    });
+    await expect(executor.place(limitIntent(), account, CREDENTIALS)).rejects.toThrow(/longbridge-order-rejected: no buying power/);
+  });
+
+  it('市价单:MO 且不带价格;成交后返回成交', async () => {    const { executor, calls, account } = makeExecutor();
+    const intent = {
+      ...limitIntent(),
+      type: 'market',
+      referencePrice: 300,
+    } as unknown as OrderIntent;
+    const result = await executor.place(intent, account, CREDENTIALS) as Record<string, unknown>;
+    const submit = calls.find((call) => call.method === 'POST' && call.url.endsWith('/v1/trade/order'))!;
+    const body = jsonBody(submit);
+    expect(body['order_type']).toBe('MO');
+    expect(body).not.toHaveProperty('submitted_price');
+    expect(result['qty']).toBe(100);
+  });
+
+  it('模拟盘(testnet)带 x-papertrading,路径与实盘相同', async () => {
+    const { executor, calls, account } = makeExecutor({}, { account: PAPER });
+    await executor.place(limitIntent(), account, CREDENTIALS);
+    expect(calls.every((call) => call.headers['x-papertrading'] === 'true')).toBe(true);
+  });
+
+  it('凭据缺失时拒绝,并说清两套来源', async () => {
+    const { executor, account } = makeExecutor();
+    await expect(executor.place(limitIntent(), account)).rejects.toThrow(MISSING_CREDENTIALS_MESSAGE);
+  });
+
+  it('标的写法不合法时在发请求前拒绝', async () => {
+    const { executor, calls, account } = makeExecutor();
+    await expect(executor.place(limitIntent({ instrumentId: '700' }), account, CREDENTIALS))
+      .rejects.toThrow(/代码\.市场/);
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe('查单', () => {
+  it('PartialFilledStatus + executed 字段折成累计成交量/成交额', async () => {
+    const { executor, account } = makeExecutor({
+      'GET /v1/trade/order': () => ({
+        status: 200,
+        body: JSON.stringify({
+          code: 0,
+          data: { status: 'PartialFilledStatus', executed_quantity: '40', executed_price: '299' },
+        }),
+      }),
+    });
+    const order: RestingOrder = {
+      resting: true,
+      clientOrderId: 'co-1',
+      accountId: account.id,
+      instrumentId: '700.HK',
+      side: 'buy',
+      type: 'limit',
+      qty: 100,
+      price: 300,
+      filledQty: 0,
+      venueOrderId: BIG_ORDER_ID,
+      createdAt: NOW,
+    };
+    const status = await executor.orderStatus!(account, order, CREDENTIALS);
+    expect(status).toEqual({
+      status: 'partial',
+      filledQty: 40,
+      filledNotional: 11_960,
+      venueOrderId: BIG_ORDER_ID,
+    });
+  });
+});
+
+describe('账户快照', () => {
+  it('主币种只在有余额的币种里选:HKD 行存在不会把美元账户报成 0', () => {
+    expect(primaryBalanceOf([
+      { currency: 'HKD', total_cash: '0', net_assets: '0' },
+      { currency: 'USD', total_cash: '1200', net_assets: '1500' },
+    ])).toEqual({ cash: 1200, equity: 1500, currency: 'USD' });
+    expect(primaryBalanceOf([
+      { currency: 'USD', total_cash: '10', net_assets: '12' },
+      { currency: 'HKD', total_cash: '500', net_assets: '600' },
+    ])).toEqual({ cash: 500, equity: 600, currency: 'HKD' });
+    expect(primaryBalanceOf([])).toEqual({ cash: 0 });
+  });
+
+  it('现金取主币种(HKD),持仓用 last_done 作标记价', async () => {
+    const { executor, account } = makeExecutor();
+    const snapshot = await executor.snapshot!(account, CREDENTIALS);
+    expect(snapshot.cash).toBe(1000.5);
+    expect(snapshot.equity).toBe(2000);
+    expect(snapshot.positions).toEqual([{
+      instrumentId: '700.HK',
+      qty: 100,
+      avgPrice: 300,
+      markPrice: 350,
+      notional: 35_000,
+    }]);
+  });
+
+  it('行情权限不可用时退回成本价,快照仍然成功', async () => {
+    const { executor, account } = makeExecutor({
+      'POST /quote/quotes': () => ({
+        status: 200,
+        body: JSON.stringify({ code: 401, message: 'quote permission required' }),
+      }),
+    });
+    const snapshot = await executor.snapshot!(account, CREDENTIALS);
+    expect(snapshot.positions[0]).toMatchObject({ markPrice: 300, notional: 30_000 });
+  });
+});
+
+describe('挂单与撤单', () => {
+  const today = [
+    {
+      order_id: '1',
+      symbol: '700.HK',
+      status: 'NewStatus',
+      side: 'Buy',
+      quantity: '100',
+      price: '300',
+      executed_quantity: '0',
+      remark: 'dsh-invest:co-1',
+    },
+    {
+      order_id: '2',
+      symbol: 'AAPL.US',
+      status: 'FilledStatus',
+      side: 'Sell',
+      quantity: '10',
+      price: '190',
+      executed_quantity: '10',
+      remark: 'dsh-invest:co-2',
+    },
+  ];
+
+  it('只回未终结的单,clientOrderId 从 remark 反查', async () => {
+    const { executor, account } = makeExecutor({
+      'GET /v1/trade/order/today': () => ({
+        status: 200,
+        body: JSON.stringify({ code: 0, data: { orders: today } }),
+      }),
+    });
+    const rows = await executor.openOrders!(account, CREDENTIALS) as Record<string, unknown>[];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      clientOrderId: 'co-1',
+      id: '1',
+      instrumentId: '700.HK',
+      side: 'buy',
+      qty: 100,
+      price: 300,
+      filledQty: 0,
+      orderId: '1',
+    });
+  });
+
+  it('撤单按 remark 找回 order_id,再 DELETE', async () => {
+    const { executor, calls, account } = makeExecutor({
+      'GET /v1/trade/order/today': () => ({
+        status: 200,
+        body: JSON.stringify({ code: 0, data: { orders: today } }),
+      }),
+    });
+    expect(await executor.cancel!(account, 'co-1', CREDENTIALS)).toBe(true);
+    const remove = calls.find((call) => call.method === 'DELETE')!;
+    expect(new URL(remove.url).searchParams.get('order_id')).toBe('1');
+  });
+
+  it('找不到本地 id 对应的单时返回 false,不盲删', async () => {
+    const { executor, calls, account } = makeExecutor({
+      'GET /v1/trade/order/today': () => ({
+        status: 200,
+        body: JSON.stringify({ code: 0, data: { orders: today } }),
+      }),
+    });
+    expect(await executor.cancel!(account, 'co-unknown', CREDENTIALS)).toBe(false);
+    expect(calls.some((call) => call.method === 'DELETE')).toBe(false);
+  });
+});
+
+describe('对账与探测', () => {
+  it('能读账户即 connected;权限错误单独归类', async () => {
+    const ok = makeExecutor();
+    expect(await ok.executor.probe!(ok.account, CREDENTIALS)).toEqual({ state: 'connected' });
+
+    const denied = makeExecutor({
+      'GET /v1/asset/account': () => ({
+        status: 401,
+        body: JSON.stringify({ code: 401, message: 'unauthorized token' }),
+      }),
+    });
+    const result = await denied.executor.probe!(denied.account, CREDENTIALS);
+    expect(result.state).toBe('unauthorized');
+  });
+
+  it('reconcile 读不到账户时 ok=false,不抛', async () => {
+    const { executor, account } = makeExecutor({
+      'GET /v1/asset/account': () => ({ status: 500, body: 'boom' }),
+    });
+    const result = await executor.reconcile!(account, CREDENTIALS);
+    expect(result.ok).toBe(false);
+    expect(result.message).toContain('longbridge-http-500');
+  });
+});

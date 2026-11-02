@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest';
+import { apply, name } from '../src/index.ts';
+import type { InjectedCtxLike } from '../src/shared/register.ts';
+import { host } from './helpers.ts';
+
+describe('apply', () => {
+  it('插件名与宿主 loader 的诊断名一致', () => {
+    expect(name).toBe('dsh-invest-provider-longbridge');
+  });
+
+  it('三个面都注册了,且每条都带得上实现', () => {
+    const { ctx, sources, executors, exchanges } = host();
+    apply(ctx);
+
+    expect(sources.entries).toHaveLength(1);
+    const source = sources.entries[0] as {
+      descriptor: { id: string; defaultInstrument?: string; label?: { zh?: string; en?: string } };
+      venue?: { id?: string };
+    };
+    expect(source.descriptor.id).toBe('longbridge');
+    expect(source.descriptor.defaultInstrument).toBe('LONGBRIDGE.HOST:700.HK');
+    expect(source.descriptor.label?.zh).toBeTruthy();
+    expect(source.descriptor.label?.en).toBeTruthy();
+    expect(source.venue?.id).toBe('longbridge');
+
+    expect(executors.entries).toHaveLength(1);
+    const factory = executors.entries[0] as {
+      id: string;
+      venue?: string;
+      create: (scope: unknown) => { id: string; modes: readonly string[]; snapshot?: unknown };
+    };
+    expect(factory.id).toBe('longbridge');
+    expect(factory.venue).toBe('longbridge');
+    const executor = factory.create({
+      root: '/tmp/work',
+      now: () => 0,
+      egress: async () => {
+        throw new Error('not used');
+      },
+    });
+    expect(executor.id).toBe('longbridge');
+    expect(executor.modes).toContain('live');
+    // 真实账户必须能给出快照;缺了它核心会报 snapshot-unavailable。
+    expect(typeof executor.snapshot).toBe('function');
+
+    expect(exchanges.entries).toHaveLength(1);
+    expect((exchanges.entries[0] as { id: string }).id).toBe('longbridge');
+  });
+
+  it('卸载时撤销全部注册', () => {
+    const { ctx, sources, executors, exchanges, disposers } = host();
+    apply(ctx);
+    expect(disposers).toHaveLength(3);
+    for (const dispose of disposers) dispose();
+    expect(sources.entries).toEqual([]);
+    expect(executors.entries).toEqual([]);
+    expect(exchanges.entries).toEqual([]);
+  });
+
+  it('没有 ctx.inject 时只告警,不抛(宿主启动链不被拖下去)', () => {
+    expect(() => apply({})).not.toThrow();
+  });
+
+  it('注册表形状不符时只告警', () => {
+    const warn = console.warn;
+    const messages: string[] = [];
+    console.warn = (message: string) => { messages.push(String(message)); };
+    try {
+      apply({
+        inject(_deps: readonly string[], fn: (injected: InjectedCtxLike) => void) {
+          fn({ get: () => undefined, effect: (callback: () => (() => void) | void) => { callback(); } });
+        },
+      });
+    } finally {
+      console.warn = warn;
+    }
+    expect(messages.length).toBeGreaterThanOrEqual(3);
+    expect(messages.every((message) => message.includes('dsh-invest-provider-longbridge'))).toBe(true);
+  });
+});
