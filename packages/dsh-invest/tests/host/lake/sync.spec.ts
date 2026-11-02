@@ -153,6 +153,11 @@ describe('lake sync', () => {
       .map(([request]) => `${request.marketType}:${request.symbol}`);
     expect(requests(usdmFetch)).toEqual(['usdm:BTCUSDT']);
     expect(requests(spotFetch)).toEqual(['spot:ETHUSDT']);
+
+    const { readIndex } = await import('../../../src/host/lake/instrument.ts');
+    const index = await readIndex(root);
+    expect(index?.instruments.map((file) => file.instrumentId).sort())
+      .toEqual(['binance:spot:ETHUSDT', 'binance:usdm:BTCUSDT']);
   });
 
   it('限额桶按 venue:marketType 分开，一类市场吃不到另一类的令牌', async () => {
