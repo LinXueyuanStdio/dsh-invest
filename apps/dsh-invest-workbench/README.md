@@ -52,7 +52,9 @@ DSH 的 bundle 形态允许一个包**只由清单和 patch 组成**:
    `scripts/verify.mjs` 拿两边的集合做双向比对,并把「磁盘上有、这里没有」的 provider 判成失败。
 3. **发布顺序:先组件,后 workbench。** `workspace:^` 在 `pnpm publish` 时会被改写成
    `^0.1.0` 这样的真实范围;如果 registry 上还没有对应版本的 provider,用户装 workbench
-   会直接装不上。当前九个组件里只有 `dsh-invest` 已发布。
+   会直接装不上。顺序不用记 —— 根目录的 `pnpm run release:order` 从安装边算出来,
+   workbench 必然排在九个组件之后(它同时跑在 `check:all` 里)。当前九个组件里只有
+   `dsh-invest` 已发布。
 
 ## 和"已经单独装了核心"的关系
 
