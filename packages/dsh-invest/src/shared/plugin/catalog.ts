@@ -11,6 +11,7 @@ import type { EngineDescriptor } from './engine.ts';
 import type { ExchangeDescriptor } from './exchange.ts';
 import type { ExecutorDescriptor } from './executor.ts';
 import type { LakeDescriptor } from './lake.ts';
+import type { Facet } from './atom.ts';
 import type { SourceDescriptor } from './source.ts';
 
 /** 目录条目的来源。 */
@@ -23,10 +24,10 @@ export interface CatalogEntry<D extends { readonly id: string }> {
   readonly enabled: boolean;
 }
 
-/** 一份完整的插件目录。 */
+/** 一份完整的插件目录。派生源不在这里：它们是设置里的 `SourceConfig`。 */
 export interface PluginCatalog {
   readonly revision: number;
-  readonly venues: readonly CatalogEntry<SourceDescriptor>[];
+  readonly sources: readonly CatalogEntry<SourceDescriptor>[];
   readonly lake: readonly CatalogEntry<LakeDescriptor>[];
   readonly exchanges: readonly CatalogEntry<ExchangeDescriptor>[];
   readonly executors: readonly CatalogEntry<ExecutorDescriptor>[];
@@ -42,11 +43,12 @@ export type Disposer = () => void;
  * 实现复用 `shared/registry.ts` 的三条纪律：同 id 拒绝、disposer 身份检查、
  * 通知逐 listener 隔离；再加一个 `revision()` 供缓存签名。
  */
-export interface CatalogRegistry<T extends { readonly descriptor: { readonly id: string } }> {
-  register(entry: T): Disposer;
-  get(id: T['descriptor']['id']): T | undefined;
-  list(): readonly T[];
-  descriptors(): readonly T['descriptor'][];
+/** 六个面共用的注册表：存 `Facet`，wire 只取 `descriptor`。 */
+export interface FacetRegistry<F extends Facet<{ readonly id: string }, unknown>> {
+  register(facet: F): Disposer;
+  get(id: F['descriptor']['id']): F | undefined;
+  list(): readonly F[];
+  descriptors(): readonly F['descriptor'][];
   subscribe(listener: () => void): Disposer;
   revision(): number;
 }

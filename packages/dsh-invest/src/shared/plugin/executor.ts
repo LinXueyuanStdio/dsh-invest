@@ -25,7 +25,7 @@ import type {
   RestingOrder,
   TradingAccount,
 } from '../trading/index.ts';
-import type { Identified, Featured, Owned, Presentable } from './atom.ts';
+import type { Facet, Featured, Identified, Owned, Presentable } from './atom.ts';
 import type { CredentialField, Credentials } from './credential.ts';
 import type { MarketType } from './kinds.ts';
 
@@ -95,8 +95,5 @@ export interface ExecutorBehavior {
   ) => Promise<Result<AccountState>>;
 }
 
-/** 一次注册的执行器贡献。 */
-export interface ExecutorContribution {
-  readonly descriptor: ExecutorDescriptor;
-  readonly behavior: ExecutorBehavior;
-}
+/** 插件注册的一个执行器面。 */
+export type Executor = Facet<ExecutorDescriptor, ExecutorBehavior>;

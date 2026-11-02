@@ -13,7 +13,7 @@ import type { Result } from '../market/result.ts';
 import type { Bar, RangeSpec } from '../market/series.ts';
 import type { EpochMs, Resolution } from '../market/time.ts';
 import type { ProviderLimits } from '../market/coverage.ts';
-import type { Identified, Ordered, Owned, Presentable } from './atom.ts';
+import type { Facet, Identified, Ordered, Owned, Presentable } from './atom.ts';
 import type { DataKind, MarketType, Settlement } from './kinds.ts';
 
 /** 一个相对时间窗。`-90d` 这种字符串不再进契约。 */
@@ -101,8 +101,5 @@ export interface LakeBehavior {
   readonly fetch: (request: SeriesRequest) => Promise<Result<SeriesPage>>;
 }
 
-/** 一次注册的湖贡献。 */
-export interface LakeContribution {
-  readonly descriptor: LakeDescriptor;
-  readonly behavior: LakeBehavior;
-}
+/** 插件注册的一个湖驱动面。 */
+export type LakeDriver = Facet<LakeDescriptor, LakeBehavior>;

@@ -7,17 +7,18 @@
  * @module dsh-invest/shared/plugin/contribution
  */
 
-import type { EngineContribution } from './engine.ts';
-import type { ExchangeContribution } from './exchange.ts';
-import type { ExecutorContribution } from './executor.ts';
-import type { LakeContribution } from './lake.ts';
-import type { SourceContribution } from './source.ts';
+import type { Engine } from './engine.ts';
+import type { Exchange } from './exchange.ts';
+import type { Executor } from './executor.ts';
+import type { LakeDriver } from './lake.ts';
+import type { Source } from './source.ts';
 
 /** 一个插件的贡献清单。 */
+/** 一个插件的贡献清单；每一项都是 `Facet<descriptor, behavior>`。 */
 export interface PluginContribution {
-  readonly sources?: readonly SourceContribution[];
-  readonly exchanges?: readonly ExchangeContribution[];
-  readonly executors?: readonly ExecutorContribution[];
-  readonly lake?: readonly LakeContribution[];
-  readonly engines?: readonly EngineContribution[];
+  readonly sources?: readonly Source[];
+  readonly exchanges?: readonly Exchange[];
+  readonly executors?: readonly Executor[];
+  readonly lake?: readonly LakeDriver[];
+  readonly engines?: readonly Engine[];
 }

@@ -2,7 +2,7 @@
  * 注册前的校验与冻结。
  *
  * 为什么放在这里而不是每个注册表各写一遍：六个面的校验规则如果分散，新增一个面
- * 就会忘记其中一条（例如「label 双语非空」「id 形状」「描述符不能含函数」），
+ * 就会忘记其中一条（例如「label 双语非空」「id 非空」「描述符不能含函数」），
  * 而漏掉的表现是装上了但界面上永远空白。这里一次说清。
  *
  * 失败抛 `TypeError`：这是**编程错误**，不是可恢复的运行时失败；插件的装配层
@@ -11,22 +11,22 @@
  * @module dsh-invest/shared/plugin/guard
  */
 
-import { idOf, ID_SHAPES } from '../ids.ts';
+import { idOf, isProviderName } from '../ids.ts';
 import type { LocalizedText } from '../locale.ts';
-import type { EngineContribution } from './engine.ts';
-import type { ExchangeContribution } from './exchange.ts';
-import type { ExecutorContribution } from './executor.ts';
+import type { Engine } from './engine.ts';
+import type { Exchange } from './exchange.ts';
+import type { Executor } from './executor.ts';
 import { sanitizeIcon } from './icon.ts';
 import type { IconRef } from './atom.ts';
-import type { LakeContribution } from './lake.ts';
-import type { SourceContribution } from './source.ts';
+import type { LakeDriver } from './lake.ts';
+import type { Source, SourceBehavior } from './source.ts';
 
-/** 校验并冻结一条数据源贡献。 */
-export function defineSource(contribution: SourceContribution): SourceContribution {
-  const d = contribution.descriptor;
+/** 校验并冻结一个数据源面。 */
+export function defineSource(facet: Source): Source {
+  const d = facet.descriptor;
   assertId('venue', d.id, 'source.id');
   assertId('provider', d.providerId, 'source.providerId');
-  assertId('provider-name', d.endpoint.provider, 'source.endpoint.provider');
+  assertProviderName(d.endpoint.provider, 'source.endpoint.provider');
   requireLabel(d.label, 'source.label');
   requireText(d.description, 'source.description');
   assertIcon(d.icon, 'source.icon');
@@ -52,14 +52,14 @@ export function defineSource(contribution: SourceContribution): SourceContributi
     assertUnique(d.aliases, (value) => value, 'source.aliases');
     for (const alias of d.aliases) if (alias.trim() === '') throw new TypeError('source.aliases 不能含空串');
   }
-  assertSourceBehavior(contribution);
+  assertSourceBehavior(facet.behavior);
   assertJsonSafe(d, 'source.descriptor');
-  return deepFreeze(contribution);
+  return deepFreeze(facet);
 }
 
-/** 校验并冻结一条交易所贡献。 */
-export function defineExchange(contribution: ExchangeContribution): ExchangeContribution {
-  const d = contribution.descriptor;
+/** 校验并冻结一个交易所面。 */
+export function defineExchange(facet: Exchange): Exchange {
+  const d = facet.descriptor;
   assertId('exchange', d.id, 'exchange.id');
   assertId('provider', d.providerId, 'exchange.providerId');
   requireLabel(d.label, 'exchange.label');
@@ -77,12 +77,12 @@ export function defineExchange(contribution: ExchangeContribution): ExchangeCont
     requireLabel(capability.label, 'exchange.capabilities[].label');
   }
   assertJsonSafe(d, 'exchange.descriptor');
-  return deepFreeze(contribution);
+  return deepFreeze(facet);
 }
 
-/** 校验并冻结一条执行器贡献。 */
-export function defineExecutor(contribution: ExecutorContribution): ExecutorContribution {
-  const d = contribution.descriptor;
+/** 校验并冻结一个执行器面。 */
+export function defineExecutor(facet: Executor): Executor {
+  const d = facet.descriptor;
   assertId('executor', d.id, 'executor.id');
   assertId('provider', d.providerId, 'executor.providerId');
   requireLabel(d.label, 'executor.label');
@@ -94,14 +94,14 @@ export function defineExecutor(contribution: ExecutorContribution): ExecutorCont
   assertUnique(d.orderTypes, (value) => value, 'executor.orderTypes');
   if (d.venue !== undefined) assertId('venue', d.venue, 'executor.venue');
   assertCredentialFields(d.credentials, 'executor.credentials');
-  if (typeof contribution.behavior.place !== 'function') throw new TypeError('executor.behavior.place 必须是函数');
+  if (typeof facet.behavior.place !== 'function') throw new TypeError('executor.behavior.place 必须是函数');
   assertJsonSafe(d, 'executor.descriptor');
-  return deepFreeze(contribution);
+  return deepFreeze(facet);
 }
 
-/** 校验并冻结一条湖贡献。 */
-export function defineLake(contribution: LakeContribution): LakeContribution {
-  const d = contribution.descriptor;
+/** 校验并冻结一个湖驱动面。 */
+export function defineLake(facet: LakeDriver): LakeDriver {
+  const d = facet.descriptor;
   assertId('venue', d.id, 'lake.id');
   assertId('provider', d.providerId, 'lake.providerId');
   requireLabel(d.label, 'lake.label');
@@ -121,16 +121,16 @@ export function defineLake(contribution: LakeContribution): LakeContribution {
   if (d.defaultScope !== undefined && d.defaultScope.venue !== d.id) {
     throw new TypeError('lake.defaultScope.venue 必须等于 lake.id');
   }
-  if (typeof contribution.behavior.listInstruments !== 'function' || typeof contribution.behavior.fetch !== 'function') {
+  if (typeof facet.behavior.listInstruments !== 'function' || typeof facet.behavior.fetch !== 'function') {
     throw new TypeError('lake.behavior 缺少 listInstruments / fetch');
   }
   assertJsonSafe(d, 'lake.descriptor');
-  return deepFreeze(contribution);
+  return deepFreeze(facet);
 }
 
-/** 校验并冻结一条引擎贡献。 */
-export function defineEngine(contribution: EngineContribution): EngineContribution {
-  const d = contribution.descriptor;
+/** 校验并冻结一个引擎面。 */
+export function defineEngine(facet: Engine): Engine {
+  const d = facet.descriptor;
   assertId('engine', d.id, 'engine.id');
   assertId('provider', d.providerId, 'engine.providerId');
   requireLabel(d.label, 'engine.label');
@@ -147,12 +147,12 @@ export function defineEngine(contribution: EngineContribution): EngineContributi
     for (const venue of d.venues) assertId('venue', venue, 'engine.venues[]');
   }
   assertJsonSafe(d, 'engine.descriptor');
-  return deepFreeze(contribution);
+  return deepFreeze(facet);
 }
 
 /** 一条数据源的行为必须二选一，且函数齐全。 */
-function assertSourceBehavior(contribution: SourceContribution): void {
-  const data = contribution.data;
+function assertSourceBehavior(behavior: SourceBehavior): void {
+  const data = behavior.data;
   if (data.kind === 'rest') {
     if (typeof data.request !== 'function' || typeof data.parse !== 'function') {
       throw new TypeError('source.data(rest) 需要 request / parse');
@@ -160,10 +160,10 @@ function assertSourceBehavior(contribution: SourceContribution): void {
   } else if (typeof data.fetch !== 'function') {
     throw new TypeError('source.data(sdk) 需要 fetch');
   }
-  if (contribution.ticker !== undefined && (typeof contribution.ticker.parse !== 'function' || typeof contribution.ticker.format !== 'function')) {
+  if (behavior.ticker !== undefined && (typeof behavior.ticker.parse !== 'function' || typeof behavior.ticker.format !== 'function')) {
     throw new TypeError('source.ticker 需要 parse / format');
   }
-  const symbols = contribution.symbols;
+  const symbols = behavior.symbols;
   if (symbols !== undefined) {
     if (symbols.kind === 'rest') {
       if (typeof symbols.request !== 'function' || typeof symbols.parse !== 'function') {
@@ -173,7 +173,7 @@ function assertSourceBehavior(contribution: SourceContribution): void {
       throw new TypeError('source.symbols(sdk) 需要 list');
     }
   }
-  const stream = contribution.stream;
+  const stream = behavior.stream;
   if (stream !== undefined) {
     if (typeof stream.url !== 'function' || typeof stream.decode !== 'function') {
       throw new TypeError('source.stream 需要 url / decode');
@@ -181,11 +181,14 @@ function assertSourceBehavior(contribution: SourceContribution): void {
   }
 }
 
-/** 校验 id 形状。 */
-function assertId(kind: string, value: string, path: string): void {
-  const shape = ID_SHAPES[kind];
+/** id 只校验非空：形状是存储层的事，文件系统用 `slug()`。 */
+function assertId(_kind: string, value: string, path: string): void {
   if (typeof value !== 'string' || value.trim() === '') throw new TypeError(`${path}: 空 id`);
-  if (shape !== undefined && !shape.test(value)) throw new TypeError(`${path}: id 形状不合法（${shape.source}）：${value}`);
+}
+
+/** Vela 的 provider 段是外部格式，单独校验。 */
+function assertProviderName(value: string, path: string): void {
+  if (!isProviderName(value)) throw new TypeError(`${path}: Vela provider 段只认 [A-Za-z0-9_.]：${value}`);
 }
 
 /** 双语文案必须两份都非空。 */

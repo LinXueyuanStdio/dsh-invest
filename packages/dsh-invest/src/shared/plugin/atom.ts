@@ -19,6 +19,20 @@ export interface Identified<K extends string> {
   readonly id: Id<K>;
 }
 
+/**
+ * 一个插件面 = **描述符**（纯数据）+ **行为**（函数）。
+ *
+ * 六个面全部是这个形状，所以注册表、目录、wire 投影都只写一次：
+ *   · `descriptor` 过 wire，可 JSON 序列化；
+ *   · `behavior` 只在 host，函数不进 wire；
+ *   · `Source` / `Exchange` / `Executor` / `LakeDriver` / `Engine` / `Chart`
+ *     都是 `Facet<...>` 的别名，不再各造一个 `*Contribution`。
+ */
+export interface Facet<D, B> {
+  readonly descriptor: D;
+  readonly behavior: B;
+}
+
 /** 归属的插件包。 */
 export interface Owned {
   readonly providerId: ProviderId;

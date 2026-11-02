@@ -12,8 +12,9 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { LocalizedText } from '../../src/shared/locale.ts';
 import {
-  ID_SHAPES,
   idOf,
+  isProviderName,
+  slug,
   type Ticker,
   type VenueId,
 } from '../../src/shared/ids.ts';
@@ -36,23 +37,24 @@ import {
   defineExecutor,
   defineLake,
   defineSource,
+  coverageOf,
   engineCovers,
   fromVelaInterval,
-  providerOf,
   resolveIcon,
   sanitizeSvgIcon,
   toVelaInterval,
   type ChartDescriptor,
-  type EngineContribution,
+  type Engine,
   type EngineDescriptor,
-  type ExchangeContribution,
+  type Exchange,
   type ExchangeDescriptor,
   type ExecutorBehavior,
-  type ExecutorContribution,
+  type Executor,
   type ExecutorDescriptor,
-  type LakeContribution,
+  type LakeDriver,
   type LakeDescriptor,
-  type SourceContribution,
+  type Source,
+  type SourceBinding,
   type SourceDescriptor,
   type TradeReceipt,
 } from '../../src/shared/plugin/index.ts';
@@ -85,7 +87,7 @@ type _LakeJson = Assert<JsonSafeAssert<LakeDescriptor>>;
 type _EngineJson = Assert<JsonSafeAssert<EngineDescriptor>>;
 type _ChartJson = Assert<JsonSafeAssert<ChartDescriptor>>;
 
-const sourceContribution: SourceContribution = {
+const binanceSource: Source = {
   descriptor: {
     id: idOf('venue', 'binance'),
     providerId,
@@ -103,14 +105,16 @@ const sourceContribution: SourceContribution = {
     freshness: 'realtime',
     credentials: 'none',
   },
-  data: {
-    kind: 'rest',
-    request: () => ({ ok: true, value: { url: 'https://example.test/klines' } }),
-    parse: () => ({ ok: true, value: [] }),
+  behavior: {
+    data: {
+      kind: 'rest',
+      request: () => ({ ok: true, value: { url: 'https://example.test/klines' } }),
+      parse: () => ({ ok: true, value: [] }),
+    },
   },
 };
 
-const exchangeContribution: ExchangeContribution = {
+const binanceExchange: Exchange = {
   descriptor: {
     id: idOf('exchange', 'binance'),
     providerId,
@@ -129,7 +133,7 @@ const exchangeContribution: ExchangeContribution = {
   },
 };
 
-const executorContribution: ExecutorContribution = {
+const binanceExecutor: Executor = {
   descriptor: {
     id: idOf('executor', 'binance'),
     providerId,
@@ -145,7 +149,7 @@ const executorContribution: ExecutorContribution = {
   },
 };
 
-const lakeContribution: LakeContribution = {
+const binanceLake: LakeDriver = {
   descriptor: {
     id: idOf('venue', 'binance-futures-usdm-perp'),
     providerId,
@@ -162,7 +166,7 @@ const lakeContribution: LakeContribution = {
   },
 };
 
-const engineContribution: EngineContribution = {
+const binanceEngine: Engine = {
   descriptor: {
     id: idOf('engine', 'builtin-simple'),
     providerId,
@@ -195,11 +199,15 @@ describe('身份原子', () => {
     expectTypeOf<SourceDescriptor['id']>().toEqualTypeOf<VenueId>();
   });
 
-  it('形状校验在构造时发生', () => {
-    expect(idOf('venue', 'binance-futures-usdm-perp')).toBe('binance-futures-usdm-perp');
-    expect(() => idOf('venue', 'Binance')).toThrow(/形状/);
-    expect(() => idOf('provider-name', 'binance-futures')).toThrow(/形状/);
-    expect(ID_SHAPES['venue']?.test('binance-futures-usdm-perp')).toBe(true);
+  it('id 只校验非空，形状交给 slug 与 provider 段', () => {
+    expect(idOf('venue', 'binance:spot:ab12')).toBe('binance:spot:ab12');
+    expect(idOf('venue', 'Binance')).toBe('Binance');
+    expect(() => idOf('venue', '  ')).toThrow(/空 id/);
+    expect(slug('binance:spot:ab12')).toMatch(/^[a-z0-9._-]+$/);
+    expect(slug('binance')).toBe('binance');
+    expect(slug('a:b')).not.toBe(slug('a-b'));
+    expect(isProviderName('binancefutures')).toBe(true);
+    expect(isProviderName('binance-futures')).toBe(false);
   });
 });
 
@@ -264,24 +272,38 @@ describe('图标', () => {
 
 describe('组合与守门', () => {
   it('六个面都能通过 define 并冻结', () => {
-    const source = defineSource(sourceContribution);
-    const exchange = defineExchange(exchangeContribution);
-    const executor = defineExecutor(executorContribution);
-    const lake = defineLake(lakeContribution);
-    const engine = defineEngine(engineContribution);
+    const source = defineSource(binanceSource);
+    const exchange = defineExchange(binanceExchange);
+    const executor = defineExecutor(binanceExecutor);
+    const lake = defineLake(binanceLake);
+    const engine = defineEngine(binanceEngine);
     for (const contribution of [source, exchange, executor, lake, engine]) {
       expect(Object.isFrozen(contribution)).toBe(true);
     }
     expect(Object.isFrozen(source.descriptor)).toBe(true);
   });
 
+  it('连接派生源与静态源分开', () => {
+    const binding: SourceBinding = {
+      kind: 'binding',
+      id: idOf('venue', 'binance:spot:ab12'),
+      base: idOf('venue', 'binance'),
+      connectionId: idOf('connection', 'binance-live-ab12'),
+      marketType: 'spot',
+      baseUrl: 'https://example.test',
+      provider: idOf('provider-name', 'binance_spot_ab12'),
+    };
+    expect(binding.base).toBe('binance');
+    expect(JSON.parse(JSON.stringify(binding))).toEqual(binding);
+  });
+
   it('描述符 JSON 往返不丢字段', () => {
     for (const descriptor of [
-      sourceContribution.descriptor,
-      exchangeContribution.descriptor,
-      executorContribution.descriptor,
-      lakeContribution.descriptor,
-      engineContribution.descriptor,
+      binanceSource.descriptor,
+      binanceExchange.descriptor,
+      binanceExecutor.descriptor,
+      binanceLake.descriptor,
+      binanceEngine.descriptor,
     ]) {
       expect(JSON.parse(JSON.stringify(descriptor))).toEqual(descriptor);
     }
@@ -289,44 +311,44 @@ describe('组合与守门', () => {
 
   it('描述符里混进函数当场报错', () => {
     const bad = {
-      ...sourceContribution,
-      descriptor: { ...sourceContribution.descriptor, handler: () => undefined },
-    } as unknown as SourceContribution;
+      ...binanceSource,
+      descriptor: { ...binanceSource.descriptor, handler: () => undefined },
+    } as unknown as Source;
     expect(() => defineSource(bad)).toThrow(/JSON/);
   });
 
   it('重复项与默认标的错配都拒绝', () => {
     const duplicate = {
-      ...sourceContribution,
+      ...binanceSource,
       descriptor: {
-        ...sourceContribution.descriptor,
-        endpoint: { ...sourceContribution.descriptor.endpoint, resolutions: ['1h', '1h'] as const },
+        ...binanceSource.descriptor,
+        endpoint: { ...binanceSource.descriptor.endpoint, resolutions: ['1h', '1h'] as const },
       },
-    } as unknown as SourceContribution;
+    } as unknown as Source;
     expect(() => defineSource(duplicate)).toThrow(/重复/);
 
     const wrongFallback = {
-      ...sourceContribution,
+      ...binanceSource,
       descriptor: {
-        ...sourceContribution.descriptor,
+        ...binanceSource.descriptor,
         endpoint: {
-          ...sourceContribution.descriptor.endpoint,
+          ...binanceSource.descriptor.endpoint,
           defaultInstrument: instrumentKey(idOf('venue', 'binance-testnet'), 'BTCUSDT'),
         },
       },
-    } as unknown as SourceContribution;
+    } as unknown as Source;
     expect(() => defineSource(wrongFallback)).toThrow(/属于这个端点/);
   });
 
-  it('providerOf 派生覆盖格与标的过滤', () => {
-    const provider = providerOf(sourceContribution.descriptor);
-    expect(provider.capabilities).toHaveLength(1);
-    expect(provider.capabilities[0]?.venue).toBe('binance');
-    expect(provider.instruments).toBeUndefined();
+  it('coverageOf 派生覆盖格', () => {
+    const coverage = coverageOf(binanceSource.descriptor);
+    expect(coverage).toHaveLength(1);
+    expect(coverage[0]?.venue).toBe('binance');
+    expect(coverage[0]?.fields).toContain('close');
   });
 
   it('引擎按市场分类覆盖，而不是按源名', () => {
-    const engine = engineContribution.descriptor;
+    const engine = binanceEngine.descriptor;
     expect(engineCovers(engine, { venue: idOf('venue', 'binance-futures-usdm-perp'), assetClass: 'crypto', marketType: 'perp' })).toBe(true);
     expect(engineCovers(engine, { venue: idOf('venue', 'binance'), assetClass: 'equity', marketType: 'spot' })).toBe(false);
     expect(engineCovers(engine, { venue: idOf('venue', 'binance'), assetClass: 'crypto', marketType: 'option' })).toBe(false);
