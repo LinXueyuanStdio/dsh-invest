@@ -113,6 +113,86 @@ describe('lake sync', () => {
     expect(calls).not.toContainEqual(['perp', 'BTCUSDT']);
   });
 
+  it('两个 id 相同的驱动各管一类市场：名录互不串，两类市场都排到 series', async () => {
+    await setup({
+      version: 1,
+      revision: 1,
+      subscriptions: [
+        { venue: 'binance', marketType: 'usdm', symbols: '*', kinds: ['trade'], tf: ['1h'], since: '-1d' },
+        { venue: 'binance', marketType: 'spot', symbols: '*', kinds: ['trade'], tf: ['1h'], since: '-1d' },
+      ],
+    });
+    const usdmFetch = vi.fn(async () => ({ records: [bar(T0, 1, 1, 1, 1)] }));
+    const spotFetch = vi.fn(async () => ({ records: [bar(T0, 1, 1, 1, 1)] }));
+    const registry = createVenueRegistry();
+    registry.register(driver({
+      id: 'binance',
+      marketTypes: ['usdm'],
+      fetchBars: usdmFetch,
+      listInstruments: async () => [{
+        schemaVersion: 1, instrumentId: 'binance:usdm:BTCUSDT', venue: 'binance', marketType: 'usdm',
+        symbol: 'BTCUSDT', status: 'TRADING', listings: [{ validFrom: 1 }],
+      }],
+    }));
+    registry.register(driver({
+      id: 'binance',
+      marketTypes: ['spot'],
+      fetchBars: spotFetch,
+      listInstruments: async () => [{
+        schemaVersion: 1, instrumentId: 'binance:spot:ETHUSDT', venue: 'binance', marketType: 'spot',
+        symbol: 'ETHUSDT', status: 'TRADING', listings: [{ validFrom: 1 }],
+      }],
+    }));
+    const syncer = createSyncer({
+      root, cache: fakeCache(), registry, warn: () => {},
+      now: () => T0 + 3_600_000, record: vi.fn(async () => ({ accepted: 1 })),
+    });
+    await syncer.tick();
+
+    const requests = (fetch: typeof usdmFetch) => (fetch.mock.calls as unknown as Array<[ { marketType: string; symbol: string } ]>)
+      .map(([request]) => `${request.marketType}:${request.symbol}`);
+    expect(requests(usdmFetch)).toEqual(['usdm:BTCUSDT']);
+    expect(requests(spotFetch)).toEqual(['spot:ETHUSDT']);
+  });
+
+  it('限额桶按 venue:marketType 分开，一类市场吃不到另一类的令牌', async () => {
+    await setup({
+      version: 1,
+      revision: 1,
+      subscriptions: [
+        { venue: 'binance', marketType: 'usdm', symbols: '*', kinds: ['trade'], tf: ['1h'], since: '-1d' },
+        { venue: 'binance', marketType: 'spot', symbols: '*', kinds: ['trade'], tf: ['1h'], since: '-1d' },
+      ],
+    });
+    const usdmFetch = vi.fn(async () => ({ records: [bar(T0, 1, 1, 1, 1)] }));
+    const spotFetch = vi.fn(async () => ({ records: [bar(T0, 1, 1, 1, 1)] }));
+    const registry = createVenueRegistry();
+    registry.register(driver({
+      id: 'binance', marketTypes: ['usdm'], fetchBars: usdmFetch,
+      limits: { weightPerMinute: 1, cost: () => 1 },
+      listInstruments: async () => [{
+        schemaVersion: 1, instrumentId: 'binance:usdm:BTCUSDT', venue: 'binance', marketType: 'usdm',
+        symbol: 'BTCUSDT', status: 'TRADING', listings: [{ validFrom: 1 }],
+      }],
+    }));
+    registry.register(driver({
+      id: 'binance', marketTypes: ['spot'], fetchBars: spotFetch,
+      limits: { weightPerMinute: 1, cost: () => 1 },
+      listInstruments: async () => [{
+        schemaVersion: 1, instrumentId: 'binance:spot:ETHUSDT', venue: 'binance', marketType: 'spot',
+        symbol: 'ETHUSDT', status: 'TRADING', listings: [{ validFrom: 1 }],
+      }],
+    }));
+    const syncer = createSyncer({
+      root, cache: fakeCache(), registry, warn: () => {},
+      now: () => T0 + 3_600_000, record: vi.fn(async () => ({ accepted: 1 })),
+    });
+    await syncer.tick();
+
+    expect(usdmFetch).toHaveBeenCalledTimes(1);
+    expect(spotFetch).toHaveBeenCalledTimes(1);
+  });
+
   it('回填队列可入队与取消', async () => {
     await setup();
     const registry = createVenueRegistry();

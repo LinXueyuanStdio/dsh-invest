@@ -10,7 +10,7 @@
 
 import type { Bar, BarPage, BarRequest, BarSource, FetchJson, InstrumentFile } from 'dsh-invest';
 import { SPOT_DATA_BASE } from '../shared/descriptor.ts';
-import { classifyBinanceError, toBar } from './binance-usdm.ts';
+import { assertHttpOk, classifyBinanceError, toBar } from './binance-usdm.ts';
 import { instrumentFileOf, TF_MS, type Timeframe } from './lake-types.ts';
 import { positiveOf, softRecord } from './parse.ts';
 
@@ -106,6 +106,7 @@ export function createBinanceSpotLakeDriver(
     },
     async listInstruments(): Promise<readonly InstrumentFile[]> {
       const response = await http(`${SPOT_DATA_BASE}/api/v3/exchangeInfo`);
+      assertHttpOk(response);
       const body = softRecord(response.body);
       const symbols = Array.isArray(body?.['symbols']) ? body['symbols'] : [];
       const out: InstrumentFile[] = [];
@@ -121,6 +122,7 @@ export function createBinanceSpotLakeDriver(
       const response = await http(
         spotKlinesUrl(request.symbol, request.tf, request.from, request.to, limit),
       );
+      assertHttpOk(response);
       const rows = Array.isArray(response.body) ? response.body : [];
       const tfMs = TF_MS[request.tf];
       const clock = now();

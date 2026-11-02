@@ -132,31 +132,37 @@ export function createSyncer(options: SyncerOptions): {
     return state;
   };
 
-  function universeOf(instrumentsByDriver: Map<string, string[]>) {
+  function universeOf(instrumentsByMarket: Map<string, string[]>) {
     return (venue: string, marketType: string): Universe | undefined => {
       const driver = options.registry.get(venue, marketType);
       if (driver === undefined) return undefined;
-      const symbols = instrumentsByDriver.get(`${venue}:${marketType}`) ?? [];
+      const symbols = instrumentsByMarket.get(`${venue}:${marketType}`) ?? [];
       return { venue, marketType, symbols };
     };
   }
 
-  async function loadInstruments(driver: VenueDriver, at: number): Promise<readonly import('./instrument.ts').InstrumentFile[]> {
-    const cached = instruments.get(driver.id);
+  // 名录与令牌桶都按 (venue, marketType) 键，不能按 driver.id：同一家交易所的
+  // usdm 与 spot 是两个驱动、两个上游配额，只共享一个 id。
+  async function loadInstruments(
+    key: string,
+    driver: VenueDriver,
+    at: number,
+  ): Promise<readonly import('./instrument.ts').InstrumentFile[]> {
+    const cached = instruments.get(key);
     if (cached !== undefined && at - cached.at < INSTRUMENT_TTL) return cached.files;
     const files = await driver.bars.listInstruments();
-    instruments.set(driver.id, { at, files });
+    instruments.set(key, { at, files });
     for (const file of files) await writeInstrument(options.root, file);
     await writeIndex(options.root, { fetchedAt: at, instruments: files });
     return files;
   }
 
   async function runPlan(state: VenueState, driver: VenueDriver, plan: PlannedSeries): Promise<boolean> {
-    const bucket = buckets.get(driver.id) ?? { tokens: driver.bars.limits.weightPerMinute, last: now() };
+    const bucket = buckets.get(state.key) ?? { tokens: driver.bars.limits.weightPerMinute, last: now() };
     const at = now();
     bucket.tokens = Math.min(driver.bars.limits.weightPerMinute, bucket.tokens + ((at - bucket.last) / 60_000) * driver.bars.limits.weightPerMinute);
     bucket.last = at;
-    buckets.set(driver.id, bucket);
+    buckets.set(state.key, bucket);
 
     const limit = Math.min(1500, Math.max(1, Math.ceil((plan.to - plan.from) / 60_000)));
     const request = {
@@ -243,7 +249,7 @@ export function createSyncer(options: SyncerOptions): {
       }
 
       const scope = await (options.scopeReader ?? (() => readScope(options.root)))();
-      const instrumentsByDriver = new Map<string, string[]>();
+      const instrumentsByMarket = new Map<string, string[]>();
       for (const entry of scope.subscriptions) {
         const driver = options.registry.get(entry.venue, entry.marketType);
         const state = stateOf(entry.venue, entry.marketType);
@@ -266,18 +272,18 @@ export function createSyncer(options: SyncerOptions): {
 
         let files: readonly import('./instrument.ts').InstrumentFile[];
         try {
-          files = await loadInstruments(driver, at);
+          files = await loadInstruments(state.key, driver, at);
         } catch (error) {
           state.state = 'error';
           state.lastError = error instanceof Error ? error.message : String(error);
           continue;
         }
         // 一个驱动可以同时服务 spot/perp;名录按 marketType 过滤,不能整份塞进每个键。
-        instrumentsByDriver.set(
+        instrumentsByMarket.set(
           state.key,
           files.filter((file) => file.marketType === state.marketType).map((file) => file.symbol),
         );
-        const entryUniverse = universeOf(instrumentsByDriver);
+        const entryUniverse = universeOf(instrumentsByMarket);
         const expanded = expandScope({ version: 1, revision: scope.revision, subscriptions: [entry] }, entryUniverse);
         for (const warning of expanded.warnings) options.warn(`[lake] ${warning}`);
         const keys = expanded.series.filter((key) => driver.kinds.includes(key.kind));

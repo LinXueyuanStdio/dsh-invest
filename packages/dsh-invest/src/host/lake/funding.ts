@@ -156,21 +156,29 @@ async function truncateTornLine(path: string): Promise<void> {
   }
 }
 
-/** 读覆盖；缺失/损坏时扫 tail 重算（只读，不回写）。 */
+/**
+ * 读覆盖；缺失/损坏时扫 tail 重算（只读，不回写）。
+ *
+ * `coverage.json` 有效也要和 tail 对一遍：崩溃或外部截断能留下「覆盖说得通、tail
+ * 却少了尾部」的组合，而覆盖是 ensure 判断「还缺哪段」的输入 —— 信它就会在零条
+ * 记录时报告完整。资金费一天几条，重扫的代价远小于漏掉一段。
+ */
 export async function fundingCoverage(root: string, key: FundingSeriesKey): Promise<FundingCoverage | undefined> {
   const dir = fundingDir(root, key);
   const raw = await readFile(coveragePath(dir), 'utf8').catch(() => undefined);
-  if (raw !== undefined) {
-    const stored = coverageOf(raw);
-    if (stored !== undefined) return stored;
-  }
+  const stored = raw === undefined ? undefined : coverageOf(raw);
   const records = await scanTail(tailPath(dir));
   if (records.length === 0) return undefined;
-  return {
+  const actual: FundingCoverage = {
     firstTime: records[0]!.eventTime,
     lastTime: records[records.length - 1]!.eventTime,
     records: records.length,
   };
+  if (stored !== undefined
+    && stored.firstTime === actual.firstTime
+    && stored.lastTime === actual.lastTime
+    && stored.records === actual.records) return stored;
+  return actual;
 }
 
 function coverageOf(raw: string): FundingCoverage | undefined {
