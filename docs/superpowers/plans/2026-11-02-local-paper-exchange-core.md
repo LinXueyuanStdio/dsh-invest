@@ -55,6 +55,7 @@ provider 侧的 `fakeHttp(routes: Record<string, unknown>)` 放在各自的 `tes
 - Modify: `packages/dsh-invest/src/host/lake/venues/registry.ts`
 - Modify: `packages/dsh-invest/src/host/lake/sync.ts:137-283`
 - Modify: `packages/dsh-invest/src/host/lake/routes.ts:65-95`
+- Modify: `packages/dsh-invest/src/host/lake/venues/service.ts`（临时把旧 `InvestLakeVenues` 的 `BarSource` 工厂包成 `VenueDriver`，保持 provider 未迁移前可编译）
 - Test: `packages/dsh-invest/tests/host/lake/venues.spec.ts`
 
 **Interfaces:**
@@ -109,7 +110,7 @@ Expected: FAIL — `VenueDriver`/`funding` 类型或注册参数不匹配。
 
 - [ ] **Step 3: Implement the types and registry**
 
-在 `venues/types.ts` 增加 `FundingRecord`/`FundingSeriesKey`/`FundingPage`/`FundingSource`/`VenueDriver`；`VenueRegistry` 的 `register/get/list` 改为 `VenueDriver`，键仍是 `${id}:${marketType}`；`register` 校验 `driver.bars`（缺了抛 `lake: driver 没有 bars`）、`marketTypes`、`kinds`，重复键抛 `lake: driver 重复注册`，disposer 身份检查不变。`sync.ts`/`routes.ts` 里所有 `driver.fetchBars`/`driver.listInstruments`/`driver.classifyError`/`driver.limits` 改成 `driver.bars.*`；`driver.kinds` 保留在 `VenueDriver` 上。
+在 `venues/types.ts` 增加 `FundingRecord`/`FundingSeriesKey`/`FundingPage`/`FundingSource`/`VenueDriver`；`VenueRegistry` 的 `register/get/list` 改为 `VenueDriver`，键仍是 `${id}:${marketType}`；`register` 校验 `driver.bars`（缺了抛 `lake: driver 没有 bars`）、`marketTypes`、`kinds`，重复键抛 `lake: driver 重复注册`，disposer 身份检查不变。`sync.ts`/`routes.ts` 里所有 `driver.fetchBars`/`driver.listInstruments`/`driver.classifyError`/`driver.limits` 改成 `driver.bars.*`；`driver.kinds` 保留在 `VenueDriver` 上。`venues/service.ts` 的旧 `register(factory)` 暂时把 `factory(http)` 包成 `{ id, marketTypes, kinds, bars: factory(http) }` 再交给 registry，`list` 映射回 `BarSource[]`；Task 3 再把服务换成 `investLake`，Task 4 迁移 provider。
 
 - [ ] **Step 4: Run tests**
 
@@ -281,7 +282,7 @@ Expected: FAIL — `createLakeService`/`ensureFunding` 不存在。
 
 - [ ] **Step 3: Implement `investLake` and wire it**
 
-`service.ts` 用 `InvestLake` 替换 `InvestLakeVenues`：`registerVenue` 调 `registry.register(factory(http()))`；`listVenues` 调 `registry.list()`；读方法委托 `reader()`，`reader()` 为 `undefined` 时抛 `new Error('lake-unavailable')`。`ensureFunding`：`fundingCoverage` 判缺段（1.5×最近记录间隔，默认 8h）；`backfill` 时取 `registry.get(key.venue, key.marketType)?.funding`，没有就抛 `funding-data-unavailable`；有就按 `[from,to]` 翻页 `fetchFunding`，`recordFunding`，重查 coverage，返回 `{complete, missing, jobId}`。`index.ts` 的 `provideLakeVenues` 改成 `provideLake`（`ctx.provide('investLake', lakeService)`）；`lakeReader` 从 `lakeRuntime.deps()` 组装（`readSeries` 用 root+cache；`readFunding`/`fundingCoverage` 用 Task 2；`ensure` 用 coverage + syncer；`ensureFunding` 由服务实现）。
+`service.ts` 用 `InvestLake` 替换 `InvestLakeVenues`：`registerVenue` 调 `registry.register(factory(http()))`；`listVenues` 调 `registry.list()`；读方法委托 `reader()`，`reader()` 为 `undefined` 时抛 `new Error('lake-unavailable')`。`ensureFunding`：`fundingCoverage` 判缺段（1.5×最近记录间隔，默认 8h）；`backfill` 时取 `registry.get(key.venue, key.marketType)?.funding`，没有就抛 `funding-data-unavailable`；有就按 `[from,to]` 翻页 `fetchFunding`，`recordFunding`，重查 coverage，返回 `{complete, missing, jobId}`。`index.ts` 的 `provideLakeVenues` 改成 `provideLake`（`ctx.provide('investLake', lakeService)`）；**同时保留一个临时兼容别名 `ctx.provide('investLakeVenues', legacyLakeVenues)`**：`legacyLakeVenues.register(factory)` 接旧的 `(http) => BarSource` 工厂，内部包成 `{ id, marketTypes, kinds, bars: factory(http) }` 交给 `registry.register`；`legacyLakeVenues.list()` 返回 `registry.list().map(d => d.bars)`。Task 4 迁完三个 provider 后删除别名。`lakeReader` 从 `lakeRuntime.deps()` 组装（`readSeries` 用 root+cache；`readFunding`/`fundingCoverage` 用 Task 2；`ensure` 用 coverage + syncer；`ensureFunding` 由服务实现）。
 
 - [ ] **Step 4: Run tests + typecheck**
 
@@ -343,7 +344,7 @@ Expected: FAIL — 仍找 `investLakeVenues`/`register`。
 
 - [ ] **Step 3: Migrate the three providers**
 
-三个 `shared/register.ts` 的 `wire` 增加方法名参数（默认 `register`）：`wire(ctx, 'investLake', '行情湖驱动', registrations.lakeVenues ?? [], 'registerVenue')`；`isRegistry` 检查 `typeof value[method] === 'function'`。`Registrations` 的 `lakeDrivers` 改名 `lakeVenues`，类型 `LakeVenueFactory = (http: FetchJson) => VenueDriver`。三个 `index.ts` 把原 `create*Driver(http)` 包成 `{ id, marketTypes, kinds, bars: create*Driver(http) }`；binance 的 usdm 先只包 `bars`（funding 在 Task 6 加），ccxt/tencent 同样只包 `bars`。`Act`/`apply` 的 `lakeVenues` 数组保持原有数量与顺序。
+三个 `shared/register.ts` 的 `wire` 增加方法名参数（默认 `register`）：`wire(ctx, 'investLake', '行情湖驱动', registrations.lakeVenues ?? [], 'registerVenue')`；`isRegistry` 检查 `typeof value[method] === 'function'`。`Registrations` 的 `lakeDrivers` 改名 `lakeVenues`，类型 `LakeVenueFactory = (http: FetchJson) => VenueDriver`。三个 `index.ts` 把原 `create*Driver(http)` 包成 `{ id, marketTypes, kinds, bars: create*Driver(http) }`；binance 的 usdm 先只包 `bars`（funding 在 Task 6 加），ccxt/tencent 同样只包 `bars`。`Act`/`apply` 的 `lakeVenues` 数组保持原有数量与顺序。三个 provider 迁完后，删除 Task 3 的 `investLakeVenues` 临时兼容别名（`ctx.provide('investLakeVenues', ...)` 那一小段）。
 
 - [ ] **Step 4: Run tests + typecheck**
 
