@@ -137,23 +137,20 @@ describe('许可证边界', () => {
     expect(core.peerDependencies?.['dsh-invest-pine']).toBeUndefined();
   });
 
-  it('根 README 有「许可证边界」一节,讲清两个包分开分发', async () => {
+  it('根 README 有「许可证」一节,讲清两个包分开分发', async () => {
     const readme = await readFile(new URL('../../../README.md', import.meta.url), 'utf8');
-    expect(readme).toContain('## 许可证边界');
+    expect(readme).toContain('## ⚖️ 许可证');
     /*
-     * 逐行钉住「包 → 许可证」的**配对**,而不是只查 MIT / AGPL 两个字面量:
-     * 两个词都在页面上时,把两行对调(核心 AGPL、pine MIT)同样会通过。
+     * 钉住「包 → 许可证」的**配对**,而不是只查 MIT / AGPL 两个字面量:
+     * 两个词都在页面上时,把两处对调(核心 AGPL、pine MIT)同样会通过。
      */
-    expect(readme).toMatch(/\|\s*\[`packages\/dsh-invest`\]\([^)]*\)\(核心\)\s*\|\s*MIT\s*\|/);
-    expect(readme).toMatch(
-      /\|\s*\[`packages\/dsh-invest-pine`\]\([^)]*\)\(Pine 引擎\)\s*\|\s*AGPL-3\.0-only\s*\|/,
-    );
+    expect(readme).toMatch(/核心 `dsh-invest` 是 MIT,?，?`dsh-invest-pine` 是 AGPL-3\.0-only/);
+    expect(readme).toContain('分开分发');
     // 连接方式是**服务面**,不是代码依赖 —— 这句话是「核心不认识 Pine」的对外说法。
     expect(readme).toContain('investIndicatorEngines');
     expect(readme).toContain('dsh-invest-pine');
-    // 第三方清单补全后,README 不能再说「只有 Vela」:MIT 依赖也要点名。
-    expect(readme).toContain('@zag-js/*');
-    expect(readme).toContain('acorn');
-    expect(readme).toMatch(/MIT \/ Apache-2\.0/);
+    // 第三方清单要点名:核心只带 MIT 依赖与 Apache-2.0 的 Vela,AGPL 只随 pine。
+    expect(readme).toContain('Apache-2.0');
+    expect(readme).toContain('THIRD-PARTY-NOTICES.md');
   });
 });
