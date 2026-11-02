@@ -1,0 +1,48 @@
+# dsh-invest-workbench:把核心与各数据源装成一份开箱即用的组合。
+#
+# 这个包没有运行期代码 —— 它全部的内容就是这份 patch 加一份 `dependencies` 清单。
+# 每一行都指向**另一个包**,组件靠依赖边传递:
+#
+#   · `dependencies` 让 pnpm 在装 workbench 时把九个包一并装上;
+#   · DSH 的 profile 解析会把「被选中 bundle 的依赖闭包」交给 Loader
+#     (app-boot 的 collectProfileScopePackages → dependencyClosure),
+#     所以这些行名在装了 workbench 的机器上都能解析,不需要用户再逐个装;
+#   · 插件页把这些行显示成 workbench 的组件(BundleRowInfo = "one row a
+#     bundle's patch declares"),这就是"provider 是它的组件"的落点。
+#
+# 行 id 一律等于包名,不另起名。已经单独装过核心或某个 provider 的用户不会被
+# 双重挂载:Loader 的 entry tree 按 id 建表(group.ts 的 oldMap/newMap),
+# 同 id 后写的赢 —— 两层的行内容在这里是同一个包,谁赢都一样。
+#
+# ⚠️ 新增/删除一行时必须同步 package.json 的 dependencies,反之亦然:
+# `scripts/verify.mjs` 拿两边的集合做双向比对,并把「磁盘上有、这里没有」的
+# provider 判成失败(开箱装漏一个源,用户看到的是"装了但没有这个市场")。
+
+- insert:
+    # 内核:路由、数据服务面、窗口管理器、图表与工作台外壳。
+    - id: dsh-invest
+      name: dsh-invest
+
+    # ── A 股 / 场内 ETF:交易所官方与公开行情 ────────────────────────────────
+    - id: dsh-invest-provider-tencent-finance
+      name: dsh-invest-provider-tencent-finance
+    - id: dsh-invest-provider-eastmoney
+      name: dsh-invest-provider-eastmoney
+    - id: dsh-invest-provider-sse
+      name: dsh-invest-provider-sse
+    - id: dsh-invest-provider-szse
+      name: dsh-invest-provider-szse
+
+    # ── 美股:需要自己在插件配置里填凭据引用名(fmp 的 FMP_API_KEY)──────────
+    - id: dsh-invest-provider-fmp
+      name: dsh-invest-provider-fmp
+
+    # ── 加密:Binance 现货/永续、CCXT 全交易所 ───────────────────────────────
+    - id: dsh-invest-provider-binance
+      name: dsh-invest-provider-binance
+    - id: dsh-invest-provider-ccxt
+      name: dsh-invest-provider-ccxt
+
+    # ── 券商:长桥(行情 + 交易执行器)──────────────────────────────────────
+    - id: dsh-invest-provider-longbridge
+      name: dsh-invest-provider-longbridge

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Invest workbench",
+    "description": "The invest core plus every built-in data source, installed as one bundle: Tencent, Eastmoney, SSE, SZSE, FMP, Binance, CCXT and Longbridge."
+  }
+}

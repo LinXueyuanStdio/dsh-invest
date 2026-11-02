@@ -65,7 +65,12 @@ integrations/              ★ 应用插件:外部数据源 / 交易所接入,�
   ├─ dsh-invest-provider-eastmoney/        东方财富场内 ETF(目录 + 前复权 K 线)
   ├─ dsh-invest-provider-sse/              上交所 ETF(目录 + 日线;周/月由日线聚合)
   ├─ dsh-invest-provider-szse/             深交所 ETF(目录 + 日线;周/月由日线聚合)
+  ├─ dsh-invest-provider-longbridge/       长桥(行情 + 交易执行器)
   └─ dsh-invest-provider-fmp/              FMP 美股 EOD(需 API Key;目录两级降级;周/月由日线聚合)
+apps/                      ★ 组合包:把内核与若干组件装成一个开箱即用的东西
+  └─ dsh-invest-workbench/ 开箱装:内核 + 八个 provider。**没有运行期代码**,
+                           全部内容是 cordis.patch.yml 与 dependencies;
+                           改法(行 ↔ 依赖双向一致、发布顺序)见该包 README
 references/                8 个参照项目的 symlink(只读)
 ```
 

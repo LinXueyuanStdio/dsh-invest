@@ -131,6 +131,22 @@ packages/
 | **v1 发布** | 只发布核心；内置插件 workspace-only（[U-05](#u-05)）。**代价**：用户装核心不会自动得到自选表——见 §7 的待裁决 |
 | **每个包自带** | `package.json` / `cordis.patch.yml` / `locale/*.json` / `icon.svg` / `src/{index.ts,client/index.ts}` / `tests/` —— 与核心同构，因为它是同一类东西 |
 
+### 组合包：把已有包再装一遍，不是第五类插件
+
+`apps/dsh-invest-workbench` 是**唯一一个不含运行期代码的包**：它由 `cordis.patch.yml`
+（九行 `insert`，每行的 `name` 都是**别的包**）与 `dependencies` 组成，装它就等于把核心与
+八个数据源逐个装上。DSH 管这个叫 **bundle**，形状照 `references/deepseek-harness` 的
+`packages/bundle/web-app`（依赖上百个包、零行胶水）与 `packages/experimental/plugin-market-bundle`。
+
+它不推翻上表，因为它不属于"核心 / 子插件 / 引擎 / 数据源"里的任何一类，而是**发布形态**：
+组件仍是各自独立的包（可单独安装、单独发版），workbench 只声明"这几个一起装"。
+装它以后，插件页把这份 patch 的每一行显示成它的一个组件 —— 那是宿主 `BundleRowInfo` 的定义，
+不是我们另画的界面。
+
+三条代价写在该包 [`README`](../../apps/dsh-invest-workbench/README.md)：行与依赖必须**双向**
+一致（漏一行 = 装了但没有那个市场，且**不报错**）、发布顺序必须**先组件后组合包**、这里
+**不放任何 provider 实现**（放下就失去"单独装一个源"的能力）。
+
 ### 为什么 `portfolio` 与 `order` 分开
 
 它们的**认识论地位**不同（见 [12](./12-user-data.md)）：`portfolio` 是**视图**（把 `fill` 与

@@ -12,6 +12,36 @@ importers:
         specifier: 1.59.1
         version: 1.59.1
 
+  apps/dsh-invest-workbench:
+    dependencies:
+      dsh-invest:
+        specifier: workspace:^
+        version: link:../../packages/dsh-invest
+      dsh-invest-provider-binance:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-binance
+      dsh-invest-provider-ccxt:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-ccxt
+      dsh-invest-provider-eastmoney:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-eastmoney
+      dsh-invest-provider-fmp:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-fmp
+      dsh-invest-provider-longbridge:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-longbridge
+      dsh-invest-provider-sse:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-sse
+      dsh-invest-provider-szse:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-szse
+      dsh-invest-provider-tencent-finance:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-tencent-finance
+
   integrations/dsh-invest-provider-binance:
     devDependencies:
       '@luxalgo/vela':
