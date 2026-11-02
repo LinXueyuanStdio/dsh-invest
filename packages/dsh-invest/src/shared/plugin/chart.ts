@@ -8,16 +8,18 @@
  */
 
 import type { Resolution } from '../market/time.ts';
-import type { Identified, Presentable } from './atom.ts';
+import type { Facet, Identified, Presentable } from './atom.ts';
 
 /** 图表 provider 目录。id 是 venue id。 */
 export interface ChartDescriptor extends Identified<'venue'>, Presentable {
   readonly resolutions: readonly Resolution[];
 }
 
-/** 一次注册的图表 provider 贡献。 */
-export interface ChartContribution {
-  readonly descriptor: ChartDescriptor;
+/** 图表 provider 的行为。 */
+export interface ChartBehavior {
   /** 浏览器直连的工厂；不给表示只登记周期，数据仍走宿主的 `.HOST`。 */
   readonly create?: () => unknown;
 }
+
+/** 插件注册的一个图表 provider 面。 */
+export type Chart = Facet<ChartDescriptor, ChartBehavior>;

@@ -14,7 +14,7 @@ import type { AssetClass, InstrumentKey } from '../market/ids.ts';
 import type { Result } from '../market/result.ts';
 import type { Bar } from '../market/series.ts';
 import type { EpochMs, Resolution } from '../market/time.ts';
-import type { Identified, Ordered, Owned, Presentable } from './atom.ts';
+import type { Facet, Identified, Ordered, Owned, Presentable } from './atom.ts';
 import type { CostKind, MarketType } from './kinds.ts';
 
 /** 引擎目录。 */
@@ -77,11 +77,8 @@ export interface EngineBehavior {
   readonly run: (input: BacktestRequest) => Promise<Result<RunResult>>;
 }
 
-/** 一次注册的引擎贡献。 */
-export interface EngineContribution {
-  readonly descriptor: EngineDescriptor;
-  readonly behavior: EngineBehavior;
-}
+/** 插件注册的一个回测引擎面。 */
+export type Engine = Facet<EngineDescriptor, EngineBehavior>;
 
 /** 一次回测需要覆盖的市场。 */
 export interface EngineNeed {

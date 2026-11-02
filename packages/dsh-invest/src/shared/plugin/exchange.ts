@@ -13,12 +13,12 @@ import type { EpochMs } from '../market/time.ts';
 import type { Result } from '../market/result.ts';
 import type { AccountState } from '../trading/index.ts';
 import type { LocalizedText } from '../locale.ts';
-import type { Identified, Featured, Owned, Presentable } from './atom.ts';
+import type { Facet, Featured, Identified, Owned, Presentable } from './atom.ts';
 import type { CapabilityProbe, CapabilityRef } from './capability.ts';
 import type { CredentialField, Credentials } from './credential.ts';
 import type { ConnectionMode, MarketType } from './kinds.ts';
 import type { DataPorts, ProxyConfig } from './ports.ts';
-import type { SourceContribution } from './source.ts';
+import type { SourceBehavior } from './source.ts';
 
 /** 交易所目录。 */
 export interface ExchangeDescriptor
@@ -80,6 +80,8 @@ export interface ExchangeCards {
 /** 把一条派生数据源变成取数贡献所需的输入。 */
 export interface SourceInstance {
   readonly id: VenueId;
+  /** 它属于哪个静态源。 */
+  readonly base: VenueId;
   readonly connectionId: ConnectionId;
   readonly marketType: MarketType;
   readonly baseUrl: string;
@@ -89,11 +91,8 @@ export interface SourceInstance {
 export interface ExchangeBehavior {
   readonly probe: (input: ProbeInput) => Promise<Result<ProbeReport>>;
   readonly cards: (input: CardsInput) => Result<ExchangeCards>;
-  readonly source: (instance: SourceInstance) => Result<SourceContribution | undefined>;
+  readonly source: (instance: SourceInstance) => Result<SourceBehavior | undefined>;
 }
 
-/** 一次注册的交易所贡献。 */
-export interface ExchangeContribution {
-  readonly descriptor: ExchangeDescriptor;
-  readonly behavior: ExchangeBehavior;
-}
+/** 插件注册的一个交易所面。 */
+export type Exchange = Facet<ExchangeDescriptor, ExchangeBehavior>;
