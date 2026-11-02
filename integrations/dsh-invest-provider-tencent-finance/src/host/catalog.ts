@@ -172,8 +172,60 @@ export function catalogUrl(offset: number, count = CATALOG_PAGE_SIZE, base = CAT
 /**
  * 逐页读完整个 A 股目录。
  *
- * 串行而不是并发:这是借用的公开端点,一次打开图表搜索就并发 28 枪更容易被
- * 限速;宿主还会把结果缓存一小时。
+ * 为什么不是「串行 + 一次性」:整份目录是 28 页(5576 只 / 每页 200),而**宿主
+ * 出站每页约 1.7s**(实测经全局代理)。串行读完要 50s 上下,而且任意一页撞上核心
+ * 那条 10s 单请求超时,**整份目录就作废** —— Vela 的标的索引会留空,表现正是
+ * 「Stocks 页签里什么都没有」。所以这里两件事:
+ *
+ *  · **每页可重试**(一次超时不该让整份目录消失);
+ *  · 首页拿到 `total` 之后,其余页**有界并发**(8 路),把 28 次串行往返压成
+ *    几轮。8 仍远低于「一次并发 28 枪」那个会被限速的量级,而实测在全局代理下
+ *    整份目录从 50s 量级降到 8~25s。
+ *
+ * `total` 缺席时退回串行早停:不知道有多少页,并发只会打空枪。
+ * @param http - 核心的出站面。
+ * @param options - 分页/端点覆盖(测试用)。
+ * @returns 去重后的目录(顺序与上游一致)。
+ */
+/** 单页的重试次数(含首次)。 */
+export const CATALOG_ATTEMPTS = 2;
+
+/** 首页之后最多几页同时在飞。 */
+export const CATALOG_CONCURRENCY = 8;
+
+/**
+ * 读一页,失败重试一次。
+ * @param http - 核心的出站面。
+ * @param offset - 从第几条开始。
+ * @param pageSize - 一页条数。
+ * @param base - 端点 origin。
+ * @returns 解析后的一页。
+ */
+async function fetchPage(
+  http: (url: string) => Promise<{ status: number; body: unknown }>,
+  offset: number,
+  pageSize: number,
+  base: string,
+): Promise<CatalogPage> {
+  let failure: unknown;
+  for (let attempt = 0; attempt < CATALOG_ATTEMPTS; attempt += 1) {
+    try {
+      const response = await http(catalogUrl(offset, pageSize, base));
+      if (response.status < 200 || response.status >= 300) {
+        throw httpStatusError(response.status, '腾讯排行榜');
+      }
+      return parseCatalogPage(response.body);
+    } catch (error) {
+      failure = error;
+    }
+  }
+  throw failure instanceof Error
+    ? failure
+    : new Error(`腾讯排行榜 offset=${offset} 读不到:${String(failure)}`);
+}
+
+/**
+ * 读完整个目录(见文件头:首页定页数,其余页有界并发 + 每页重试)。
  * @param http - 核心的出站面。
  * @param options - 分页/端点覆盖(测试用)。
  * @returns 去重后的目录(顺序与上游一致)。
@@ -189,25 +241,49 @@ export async function fetchCatalog(
   const pageSize = Math.max(1, Math.floor(options.pageSize ?? CATALOG_PAGE_SIZE));
   const maxPages = Math.max(1, Math.floor(options.maxPages ?? CATALOG_MAX_PAGES));
   const base = options.base ?? CATALOG_BASE;
+  const first = await fetchPage(http, 0, pageSize, base);
+  const pages: CatalogPage[] = [first];
+
+  if (first.rows >= pageSize && first.total !== undefined) {
+    const wanted = Math.min(maxPages, Math.ceil(first.total / pageSize));
+    // 上游每页给的都是整页,所以第 n 页的起点就是 rows × n;末页不足一页也落在同一个起点上。
+    const offsets = Array.from({ length: Math.max(0, wanted - 1) }, (_, index) => first.rows * (index + 1));
+    const results = new Array<CatalogPage | undefined>(offsets.length);
+    let next = 0;
+    const worker = async (): Promise<void> => {
+      for (;;) {
+        const index = next;
+        next += 1;
+        if (index >= offsets.length) return;
+        results[index] = await fetchPage(http, offsets[index]!, pageSize, base);
+      }
+    };
+    await Promise.all(Array.from(
+      { length: Math.min(CATALOG_CONCURRENCY, offsets.length) },
+      worker,
+    ));
+    for (const page of results) if (page !== undefined) pages.push(page);
+  } else if (first.rows >= pageSize) {
+    // 不知道总页数:只能串行早停(并发只会打空枪,还容易被限速)。
+    let offset = first.rows;
+    for (let index = 1; index < maxPages; index += 1) {
+      const page = await fetchPage(http, offset, pageSize, base);
+      pages.push(page);
+      offset += page.rows;
+      if (page.rows === 0 || page.rows < pageSize) break;
+      if (page.total !== undefined && offset >= page.total) break;
+    }
+  }
+
   const seen = new Set<string>();
   const out: TencentInstrument[] = [];
-  let offset = 0;
-
-  for (let page = 0; page < maxPages; page += 1) {
-    const response = await http(catalogUrl(offset, pageSize, base));
-    if (response.status < 200 || response.status >= 300) {
-      throw httpStatusError(response.status, '腾讯排行榜');
-    }
-    const parsed = parseCatalogPage(response.body);
-    for (const instrument of parsed.instruments) {
+  for (const page of pages) {
+    for (const instrument of page.instruments) {
       if (seen.has(instrument.ticker)) continue;
       seen.add(instrument.ticker);
       out.push(instrument);
     }
-    offset += parsed.rows;
-    if (parsed.rows === 0) break;
-    if (parsed.rows < pageSize) break;
-    if (parsed.total !== undefined && offset >= parsed.total) break;
+    if (page.rows < pageSize) break;
   }
   return out;
 }

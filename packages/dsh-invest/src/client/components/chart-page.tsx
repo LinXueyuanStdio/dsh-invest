@@ -755,7 +755,15 @@ export function ChartPage(props: ChartPageProps): ReactElement {
              * 真正的那份。所以只有"确实换了市场"才提交。
              */
             if (previous.symbol === symbol && previous.timeframe === timeframe) return;
-            if (!workspaceReadyRef.current) void persistMarket(symbol, timeframe);
+            /*
+             * 有 workspace 时也要写顶层 `symbol/timeframe`。
+             *
+             * workspace 里存的是**每个 cell** 的标的,而恢复时 `withDocumentMarket`
+             * 用文档顶层的 `symbol/timeframe` 覆盖活动 cell —— 也就是说顶层才是
+             * 恢复的权威。只写 workspace 的话,搜索框里换一只票(或者手输一个
+             * `TENCENT.HOST:600519`),画布会换、刷新一次却回到旧标的。
+             */
+            void persistMarket(symbol, timeframe);
           },
         });
         /*
