@@ -14,9 +14,11 @@
 
 import {
   BASE_ENV_NAMES,
+  CLIENT_ID_ENV_NAMES,
   CN_BASE,
   CREDENTIAL_ENV_NAMES,
   DEFAULT_BASE,
+  OAUTH_ENV_NAMES,
 } from '../shared/descriptor.ts';
 import { signatureHeader } from './sign.ts';
 
@@ -103,11 +105,20 @@ export function baseUrlOf(env: EnvLike = process.env): string {
 }
 
 /**
- * 从环境变量解析凭据;缺任何一项返回 undefined。
+ * 从环境变量解析凭据。
+ *
+ * OAuth 优先:设了 `LONGBRIDGE_OAUTH_TOKEN` 就只走 Bearer,不再要求 app secret。
+ * 否则按 Legacy API Key 的三项齐全判定。
  * @param env - 环境变量面。
- * @returns 三项凭据或 undefined。
+ * @returns 凭据或 undefined。
  */
 export function credentialsFromEnv(env: EnvLike = process.env): LongbridgeCredentials | undefined {
+  const oauthToken = firstEnv(env, OAUTH_ENV_NAMES);
+  if (oauthToken !== undefined) {
+    const clientId = firstEnv(env, CLIENT_ID_ENV_NAMES) ?? firstEnv(env, CREDENTIAL_ENV_NAMES.appKey);
+    if (clientId === undefined) return undefined;
+    return { appKey: clientId, appSecret: '', accessToken: bearerOf(oauthToken) };
+  }
   const appKey = firstEnv(env, CREDENTIAL_ENV_NAMES.appKey);
   const appSecret = firstEnv(env, CREDENTIAL_ENV_NAMES.appSecret);
   const accessToken = firstEnv(env, CREDENTIAL_ENV_NAMES.accessToken);
@@ -115,21 +126,51 @@ export function credentialsFromEnv(env: EnvLike = process.env): LongbridgeCreden
   return { appKey, appSecret, accessToken };
 }
 
+/** 统一 OAuth token 的 `Bearer ` 前缀。 */
+export function bearerOf(token: string): string {
+  return token.startsWith('Bearer ') ? token : `Bearer ${token}`;
+}
+
+/**
+ * 一份 UI/secret-store 里的凭据记录 → 凭据。
+ *
+ * `accessToken` 以 `Bearer ` 开头表示 OAuth 模式(此时 appSecret 可为空);
+ * 否则三项必须齐全。设置页把 OAuth token 填进 Access Token 字段即可。
+ * @param values - 字段记录。
+ * @returns 凭据或 undefined。
+ */
+export function credentialsFromRecord(values: Readonly<Record<string, string>> | undefined): LongbridgeCredentials | undefined {
+  const appKey = values?.['appKey']?.trim();
+  const appSecret = values?.['appSecret']?.trim() ?? '';
+  const accessToken = values?.['accessToken']?.trim();
+  if (appKey === undefined || appKey === '' || accessToken === undefined || accessToken === '') return undefined;
+  if (accessToken.startsWith('Bearer ')) return { appKey, appSecret: '', accessToken };
+  if (appSecret === '') return undefined;
+  return { appKey, appSecret, accessToken };
+}
+
 /**
  * 账户注入的凭据优先,环境变量只补缺。
  *
- * 之所以是**逐项**兜底而不是整组:设置页连接的三个字段在写入时就被 core 校验过
- * 全在,缺一项通常意味着手工账户/环境变量模式;逐项兜底让「只把 secret 放进环境」
- * 也能工作,而不会因为 appKey 在环境里就整体忽略已存的 secret。
+ * 先认**完整**的 OAuth/legacy 记录;剩下的 legacy 缺项再按字段从环境变量补
+ * (让「只把 secret 放进环境」也能工作)。环境里的 `LONGBRIDGE_OAUTH_TOKEN`
+ * 是最后一道兜底。
  * @param supplied - 执行器拿到的账户密钥。
  * @param env - 环境变量面。
- * @returns 三项齐全时返回凭据,否则 undefined。
+ * @returns 凭据或 undefined。
  */
 export function resolveCredentials(
   supplied: Readonly<Record<string, string>> | undefined,
   env: EnvLike = process.env,
 ): LongbridgeCredentials | undefined {
-  // 逐项读环境变量(而不是先要求三项齐全):只把 secret 放进环境的部署也能工作。
+  const suppliedToken = supplied?.['accessToken']?.trim();
+  const suppliedKey = supplied?.['appKey']?.trim();
+  if (suppliedToken !== undefined && suppliedToken.startsWith('Bearer ')) {
+    const clientId = (suppliedKey === undefined || suppliedKey === '')
+      ? (firstEnv(env, CLIENT_ID_ENV_NAMES) ?? firstEnv(env, CREDENTIAL_ENV_NAMES.appKey))
+      : suppliedKey;
+    return clientId === undefined ? undefined : { appKey: clientId, appSecret: '', accessToken: suppliedToken };
+  }
   const read = (key: keyof typeof CREDENTIAL_ENV_NAMES): string | undefined => {
     const value = supplied?.[key]?.trim();
     if (value !== undefined && value !== '') return value;
@@ -138,26 +179,36 @@ export function resolveCredentials(
   const appKey = read('appKey');
   const appSecret = read('appSecret');
   const accessToken = read('accessToken');
-  if (appKey === undefined || appSecret === undefined || accessToken === undefined) return undefined;
-  return { appKey, appSecret, accessToken };
+  if (appKey !== undefined && appSecret !== undefined && accessToken !== undefined) {
+    return { appKey, appSecret, accessToken };
+  }
+  return credentialsFromEnv(env);
 }
 
 /** 缺失凭据时给人看的一句话(行情/交易都复用它)。 */
 export const MISSING_CREDENTIALS_MESSAGE = '长桥 OpenAPI 凭据未配置:'
-  + '行情需要环境变量 LONGBRIDGE_APP_KEY / LONGBRIDGE_APP_SECRET / LONGBRIDGE_ACCESS_TOKEN;'
-  + '账户与交易请在 设置 → 交易所连接 里填 App Key / App Secret / Access Token。';
+  + '行情用 Legacy API Key 的 LONGBRIDGE_APP_KEY / APP_SECRET / ACCESS_TOKEN,'
+  + '或 OAuth 2.0 的 LONGBRIDGE_OAUTH_TOKEN + LONGBRIDGE_CLIENT_ID;'
+  + '账户与交易请在 设置 → 交易所连接 里填 App Key / Client ID 与 Access Token'
+  + '(OAuth token 以 Bearer 开头,App Secret 留空)。';
 
 /**
  * 数据中心的 `x-dc-region`。
  *
  * 官方 SDK 从凭据前缀推(`us_` → us,其余 → ap);网关缺省就是 ap。它不参与
  * 签名,所以这里只需要在请求里带上正确的值。
- * @param credentials - 三项凭据。
+ * @param credentials - 凭据。
  * @returns `us` 或 `ap`。
  */
 export function dcRegionOf(credentials: LongbridgeCredentials): 'us' | 'ap' {
-  return [credentials.appKey, credentials.appSecret, credentials.accessToken]
-    .some((value) => value.startsWith('us_')) ? 'us' : 'ap';
+  const token = credentials.accessToken.replace(/^Bearer /, '');
+  return [credentials.appKey, credentials.appSecret, token]
+    .some((value) => (value ?? '').startsWith('us_')) ? 'us' : 'ap';
+}
+
+/** 这份凭据走 OAuth 2.0(Bearer)还是 Legacy API Key(HMAC)。 */
+export function isOAuth(credentials: LongbridgeCredentials): boolean {
+  return credentials.accessToken.startsWith('Bearer ');
 }
 
 /** query 序列化:与官方 qs 一致(空格 → `+`,`* - . _` 不编码)。 */
@@ -191,21 +242,24 @@ export function buildSignedRequest(options: {
 }): { readonly url: string; readonly init: { method: string; headers: Record<string, string>; body?: string } } {
   const query = serializeQuery(options.query);
   const body = options.body === undefined ? undefined : JSON.stringify(options.body);
+  const oauth = isOAuth(options.credentials);
   const headers: Record<string, string> = {
     'user-agent': 'dsh-invest-provider-longbridge',
     'x-api-key': options.credentials.appKey,
     authorization: options.credentials.accessToken,
     'x-timestamp': String(options.timestamp),
     'x-dc-region': dcRegionOf(options.credentials),
-    'x-api-signature': signatureHeader({
-      method: options.method,
-      path: options.path,
-      query,
-      appKey: options.credentials.appKey,
-      appSecret: options.credentials.appSecret,
-      accessToken: options.credentials.accessToken,
-      timestamp: options.timestamp,
-      ...(body === undefined ? {} : { body }),
+    ...(oauth ? {} : {
+      'x-api-signature': signatureHeader({
+        method: options.method,
+        path: options.path,
+        query,
+        appKey: options.credentials.appKey,
+        appSecret: options.credentials.appSecret,
+        accessToken: options.credentials.accessToken,
+        timestamp: options.timestamp,
+        ...(body === undefined ? {} : { body }),
+      }),
     }),
   };
   if (body !== undefined) headers['content-type'] = 'application/json; charset=utf-8';
