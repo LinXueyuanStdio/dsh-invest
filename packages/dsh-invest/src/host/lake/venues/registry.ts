@@ -6,35 +6,50 @@
  * @module dsh-invest/host/lake/venues/registry
  */
 
-import type { BarSource } from './types.ts';
+import type { VenueDriver } from './types.ts';
 
 /** 驱动注册表。 */
 export interface VenueRegistry {
-  register(driver: BarSource): void;
-  get(venue: string, marketType: string): BarSource | undefined;
-  list(): readonly BarSource[];
+  /**
+   * 注册一个驱动。
+   * @param driver - 实现契约的驱动。
+   * @returns 撤销注册(身份检查:不会删掉后来注册的同键驱动)。
+   */
+  register(driver: VenueDriver): () => void;
+  get(venue: string, marketType: string): VenueDriver | undefined;
+  list(): readonly VenueDriver[];
 }
 
 /** 造一个空注册表。 */
 export function createVenueRegistry(): VenueRegistry {
-  const drivers: BarSource[] = [];
-  const byKey = new Map<string, BarSource>();
+  const drivers: VenueDriver[] = [];
+  const byKey = new Map<string, VenueDriver>();
   return {
-    register(driver: BarSource): void {
+    register(driver: VenueDriver): () => void {
       if (driver.id === '') throw new TypeError('lake: driver id 不能为空');
+      if (driver.bars === undefined) throw new TypeError(`lake: driver ${driver.id} 没有 bars`);
       if (driver.marketTypes.length === 0) throw new TypeError(`lake: driver ${driver.id} 没有 marketTypes`);
       if (driver.kinds.length === 0) throw new TypeError(`lake: driver ${driver.id} 没有 kinds`);
+      const keys: string[] = [];
       for (const marketType of driver.marketTypes) {
         const key = `${driver.id}:${marketType}`;
         if (byKey.has(key)) throw new TypeError(`lake: driver 重复注册 ${key}`);
-        byKey.set(key, driver);
+        keys.push(key);
       }
+      for (const key of keys) byKey.set(key, driver);
       drivers.push(driver);
+      return () => {
+        for (const key of keys) {
+          if (byKey.get(key) === driver) byKey.delete(key);
+        }
+        const index = drivers.indexOf(driver);
+        if (index >= 0) drivers.splice(index, 1);
+      };
     },
-    get(venue: string, marketType: string): BarSource | undefined {
+    get(venue: string, marketType: string): VenueDriver | undefined {
       return byKey.get(`${venue}:${marketType}`);
     },
-    list(): readonly BarSource[] {
+    list(): readonly VenueDriver[] {
       return drivers;
     },
   };

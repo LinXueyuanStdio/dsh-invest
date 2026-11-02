@@ -90,7 +90,7 @@ export async function handleLakeRoute(
         id: driver.id,
         marketTypes: driver.marketTypes,
         kinds: driver.kinds,
-        weightPerMinute: driver.limits.weightPerMinute,
+        weightPerMinute: driver.bars.limits.weightPerMinute,
       })),
     });
     return true;

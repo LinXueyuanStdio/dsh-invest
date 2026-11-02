@@ -19,7 +19,7 @@ import { writeIndex, writeInstrument } from './instrument.ts';
 import { recordBars } from './record.ts';
 import type { Bar, LakeCache, SeriesKey } from './types.ts';
 import type { VenueRegistry } from './venues/registry.ts';
-import type { BarSource } from './venues/types.ts';
+import type { VenueDriver } from './venues/types.ts';
 
 /** 一个 venue 的状态。 */
 export interface SyncStatus {
@@ -34,6 +34,8 @@ export interface SyncStatus {
 
 interface VenueState extends SyncStatus {
   readonly key: string;
+  /** 这个状态对应的市场类型;名录按它过滤(一个驱动可以服务多类市场)。 */
+  readonly marketType: string;
   diskFullUntil?: number;
 }
 
@@ -124,7 +126,7 @@ export function createSyncer(options: SyncerOptions): {
     const key = `${venue}:${marketType}`;
     let state = states.get(key);
     if (state === undefined) {
-      state = { key, state: 'idle', readOnly, pendingJobs: 0 };
+      state = { key, marketType, state: 'idle', readOnly, pendingJobs: 0 };
       states.set(key, state);
     }
     return state;
@@ -139,20 +141,20 @@ export function createSyncer(options: SyncerOptions): {
     };
   }
 
-  async function loadInstruments(driver: BarSource, at: number): Promise<readonly import('./instrument.ts').InstrumentFile[]> {
+  async function loadInstruments(driver: VenueDriver, at: number): Promise<readonly import('./instrument.ts').InstrumentFile[]> {
     const cached = instruments.get(driver.id);
     if (cached !== undefined && at - cached.at < INSTRUMENT_TTL) return cached.files;
-    const files = await driver.listInstruments();
+    const files = await driver.bars.listInstruments();
     instruments.set(driver.id, { at, files });
     for (const file of files) await writeInstrument(options.root, file);
     await writeIndex(options.root, { fetchedAt: at, instruments: files });
     return files;
   }
 
-  async function runPlan(state: VenueState, driver: BarSource, plan: PlannedSeries): Promise<boolean> {
-    const bucket = buckets.get(driver.id) ?? { tokens: driver.limits.weightPerMinute, last: now() };
+  async function runPlan(state: VenueState, driver: VenueDriver, plan: PlannedSeries): Promise<boolean> {
+    const bucket = buckets.get(driver.id) ?? { tokens: driver.bars.limits.weightPerMinute, last: now() };
     const at = now();
-    bucket.tokens = Math.min(driver.limits.weightPerMinute, bucket.tokens + ((at - bucket.last) / 60_000) * driver.limits.weightPerMinute);
+    bucket.tokens = Math.min(driver.bars.limits.weightPerMinute, bucket.tokens + ((at - bucket.last) / 60_000) * driver.bars.limits.weightPerMinute);
     bucket.last = at;
     buckets.set(driver.id, bucket);
 
@@ -167,12 +169,12 @@ export function createSyncer(options: SyncerOptions): {
       to: plan.to,
       limit,
     };
-    const cost = driver.limits.cost(request);
+    const cost = driver.bars.limits.cost(request);
     if (bucket.tokens < cost) return false;
     bucket.tokens -= cost;
 
     try {
-      const page = await driver.fetchBars(request);
+      const page = await driver.bars.fetchBars(request);
       if (page.records.length > 0) {
         const latest = page.records[page.records.length - 1]!.eventTime;
         state.lastClosedBar = Math.max(state.lastClosedBar ?? 0, latest);
@@ -190,7 +192,7 @@ export function createSyncer(options: SyncerOptions): {
         state.diskFullUntil = now() + 60_000;
         return true;
       }
-      const classified = driver.classifyError(error);
+      const classified = driver.bars.classifyError(error);
       state.state = 'error';
       state.lastError = error instanceof Error ? error.message : String(error);
       if (classified.kind === 'rate-limit') {
@@ -270,7 +272,11 @@ export function createSyncer(options: SyncerOptions): {
           state.lastError = error instanceof Error ? error.message : String(error);
           continue;
         }
-        instrumentsByDriver.set(state.key, files.map((file) => file.symbol));
+        // 一个驱动可以同时服务 spot/perp;名录按 marketType 过滤,不能整份塞进每个键。
+        instrumentsByDriver.set(
+          state.key,
+          files.filter((file) => file.marketType === state.marketType).map((file) => file.symbol),
+        );
         const entryUniverse = universeOf(instrumentsByDriver);
         const expanded = expandScope({ version: 1, revision: scope.revision, subscriptions: [entry] }, entryUniverse);
         for (const warning of expanded.warnings) options.warn(`[lake] ${warning}`);
