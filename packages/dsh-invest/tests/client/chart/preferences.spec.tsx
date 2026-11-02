@@ -531,7 +531,7 @@ describe('金融数据页', () => {
       settings: normalizeSettings({ custom: [] }),
       loadSources: async () => [{
         id: 'binance',
-        label: 'Binance',
+        label: { zh: 'Binance', en: 'Binance' },
         venue: { id: 'binance', timeframes: ['1', '60'], maxLimit: 1000 },
       }],
     });

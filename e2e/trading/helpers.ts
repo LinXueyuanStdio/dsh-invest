@@ -26,13 +26,22 @@ export function unique(prefix: string): string {
 }
 
 /**
- * 过启动模态门：API key 引导 / 预览说明。
+ * 过启动模态门：登录模态 / API key 引导 / 预览说明。
  *
- * 先处理 API key 引导：预览对话框的 Continue 在它后面可能已经存在但一直 disabled，
+ * 登录模态（`Get started`）是干净 DSH_HOME 的第一屏，不点掉就一直开着，遮罩会吃掉
+ * 之后每一次点击。先处理它：预览对话框的 Continue 在它后面可能已经存在但一直 disabled，
  * 先点它会一直等到测试超时。每个点击都带短超时，门关不上时交给后面的断言报错。
  */
 export async function passModalGates(page: Page): Promise<void> {
   for (let attempt = 0; attempt < 12; attempt += 1) {
+    const login = page.getByRole('dialog', { name: /Get started|开始使用/ });
+    if (await login.count()) {
+      const close = login.getByRole('button', { name: /^Close$|^关闭$/ }).first();
+      if (await close.count()) await close.click({ timeout: 4000 }).catch(() => {});
+      else await page.keyboard.press('Escape');
+      await page.waitForTimeout(600);
+      continue;
+    }
     const later = page.getByRole('button', { name: /Configure later|稍后配置/ });
     if (await later.count()) {
       await later.first().click({ timeout: 4000 }).catch(() => {});
