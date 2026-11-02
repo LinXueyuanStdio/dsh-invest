@@ -224,7 +224,7 @@ The core does two things: **data plumbing** (host half: routes, quotes, storage,
 
 | Registry | What it carries | Working example |
 |---|---|---|
-| `investSources` | Data sources | Tencent A-shares (`dsh-invest-provider-tencent-finance`) |
+| `investSources` | Data sources | Tencent A-shares (`dsh-invest-provider-tencent-finance`), FMP US equities (`dsh-invest-provider-fmp`) |
 | `investExchanges` | Exchange adapters | Binance spot / futures |
 | `investExecutors` | Executors | paper / testnet / live |
 | `investRiskRules` | Risk rules | `full-access` / `human-approval` |
@@ -246,6 +246,7 @@ Four packages live in this repository:
 | [`dsh-invest-provider-binance`](./integrations/dsh-invest-provider-binance) | Binance market data / executors / exchange adapter / lake driver / chart provider | MIT |
 | [`dsh-invest-provider-ccxt`](./integrations/dsh-invest-provider-ccxt) | All CCXT exchanges (5 curated + runtime discovery) public candles | MIT |
 | [`dsh-invest-provider-tencent-finance`](./integrations/dsh-invest-provider-tencent-finance) | Tencent A-shares / index candles | MIT |
+| [`dsh-invest-provider-fmp`](./integrations/dsh-invest-provider-fmp) | FMP US-equity EOD candles (API key required; weekly/monthly aggregated) | MIT |
 | [`dsh-invest-provider-longbridge`](./integrations/dsh-invest-provider-longbridge) | Longbridge HK/US market data, account and trading executor | MIT |
 
 ## ❓ FAQ

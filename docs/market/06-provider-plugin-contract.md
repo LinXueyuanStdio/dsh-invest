@@ -14,7 +14,13 @@
 > **2026-10-20 更新**：`integrations/dsh-invest-provider-tencent-finance` 已用这条窄缝落地
 > （host-only venue / `/sources` 投影 / `createVenues` 合并 / HostFeed 缓存签名）。
 > 本文 §3 的 `kind` / `freshness` / `credentials` / `limits` / `coverage` 字段、
-> per-venue 启停与凭据面**仍然没有实现**；需要 API_KEY 的源还不能照这个包接。
+> per-venue 启停与凭据面**仍然没有实现**。
+>
+> **2026-11-02 更新**：需要 API_KEY 的源已经有了一条可照抄的落地路径 ——
+> `integrations/dsh-invest-provider-fmp`。它没有新增清单字段，而是用配置里
+> `role('secret')` 的 `apiKey`（逃生口）+ `role('credential-ref')` 的 `apiKeyEnv`
+> （默认 `FMP_API_KEY`）声明凭据，值在**每次请求**经 `ctx.credentials.resolve(ref)`
+> 解析、缺席时退回启动环境；Key 只进请求头，不进 URL/日志。
 > 设计记录见 `docs/superpowers/specs/2026-10-20-dsh-invest-provider-tencent-finance-design.md`。
 
 ## 1. 为什么需要独立插件

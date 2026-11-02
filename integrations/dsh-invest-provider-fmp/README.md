@@ -1,0 +1,199 @@
+# dsh-invest-provider-fmp
+
+把 **Financial Modeling Prep(FMP)** 的美股行情注册进核心 `dsh-invest` 的微内核。
+
+装上它,核心就多出三样东西:
+
+```text
+图表:  FMP.HOST:AAPL          (设置页显示为「FMP 美股」)
+自选:  fmp:AAPL
+行情湖: fmp / stock / trade / 1d
+```
+
+同时,图表的选择器多出一份**标的目录**:付费订阅读 FMP 的全量名录
+(`stock-list` + `etf-list`),免费订阅自动降级到三个「活跃榜」
+(`most-actives` / `biggest-gainers` / `biggest-losers`,各 50 条)。
+
+卸掉它,图表里就没有 `FMP.HOST`,`fmp:AAPL` 只会得到一条明确的失败说明,湖里
+也没有 `fmp/stock` 这一格 —— 不会留下一个永远空白的价。
+
+## 安装
+
+```bash
+pnpm add dsh-invest-provider-fmp
+```
+
+然后把下面的 patch 插进 profile(包内 `cordis.patch.yml` 就是它,`dsh.bundle.patch`
+已声明):
+
+```yaml
+- insert:
+    - id: dsh-invest-provider-fmp
+      name: dsh-invest-provider-fmp
+```
+
+本包只有 **host** 半:不带浏览器界面,不注册 tab,也不需要 React。
+
+## API Key(本包与其它 provider 的唯一差别)
+
+FMP 的每个端点都要 Key。三种给法,优先级从高到低:
+
+| 方式 | 怎么配 | 适合 |
+|---|---|---|
+| 明文 `apiKey` | 插件配置里的 `apiKey`(`role('secret')`,设置页是密码框) | 没有凭据服务的部署、临时调试 |
+| 凭据引用 `apiKeyEnv` | 插件配置里的 `apiKeyEnv`,**默认 `FMP_API_KEY`**;值由宿主 `ctx.credentials` 持有 | 正常用法 |
+| 启动环境 | 启动 dsh 的进程里有同名环境变量 | CI / e2e / 容器 |
+
+```bash
+# 启动环境(与 e2e 用的同一条路径)
+FMP_API_KEY=你的key dsh web
+```
+
+```yaml
+# profile 的 cordis.patch.yml:改引用名(不写值)
+- id: dsh-invest-provider-fmp
+  config:
+    apiKeyEnv: MY_FMP_KEY
+```
+
+三条纪律:
+
+- **Key 不进 URL**:FMP 同时支持 `apikey` 头,所以本包把它放在**请求头**里 ——
+  URL 会进代理日志、错误消息与「最近请求」这类诊断。
+- **每次操作解析一次**:改引用名/换 Key 不需要重启插件;值只活在这一次调用里,
+  不落字段、不打日志。
+- **缺 Key 是一条可重试的说明**:图表/自选上会是
+  `FMP 缺少 API Key:在插件设置里填 apiKey,或把 FMP_API_KEY 放进启动环境/凭据服务。`
+  下一次请求就会成功。
+
+## 能取到什么(2026-11-02 用**免费**订阅实测)
+
+| 能力 | 免费订阅 | 付费订阅 | 本包的处理 |
+|---|---|---|---|
+| 日线 EOD(`historical-price-eod/full`) | ✅ | ✅ | `D` 周期的唯一来源 |
+| 周 / 月线 | — | — | 由日线**聚合**(ISO 周 / 自然月) |
+| 盘中(`historical-chart/1min…4hour`) | ❌ 402 | ✅ | 周期恒声明;配置 `intraday: false` 时**本地拒绝**,不发请求 |
+| 全量名录(`stock-list` / `etf-list`) | ❌ 402 | ✅ | 402 时自动降级到活跃榜 |
+| 活跃榜(成交额/涨幅/跌幅各 50) | ✅ | ✅ | 免费订阅的目录来源 |
+| 行情湖 `1d` 回填 | ✅ | ✅ | `fetchBars` 只承诺 `1d` |
+
+免费订阅的**代码覆盖是 FMP 自己划的**:同为大蓝筹,`AAPL`/`MSFT`/`NVDA` 能取,
+`VOO`/`QQQ`/`BRK.B` 会回 402。本包不猜这份名单,也不硬编码任何「免费标的种子」——
+402 会折成一句 `not-covered`(`FMP 免费订阅不覆盖它…`),用户换标的或升级订阅即可。
+
+**日线按 ≤500 天分块读取**(`host/daily.ts`):FMP 的 EOD 响应越宽越慢 —— 实测
+250 天约 1.1s、500 天约 2.4s,而 1000 天会飘到 9.6~13.5s,正好撞上核心出站面的
+**10s 单请求超时**(表现是图表状态行一句 `上游请求超时`)。分块后一次 1000 根的
+读取变成 2 次小请求(合计 3~4s),2000 根 4 次(约 5.5s)。代价是配额:一次读取
+的请求数 = 窗口天数 / 500(封顶 24 块),湖驱动的 `limits.cost` 也按块计费。
+
+> 免费订阅的配额是 **250 请求/天**。行情湖的驱动按 20 请求/分钟保守限速
+> (`BarSource.limits`),但真正决定额度的是「订阅了多少只票」—— 一次 200 只的
+> 全量回填会吃掉大半天配额。
+
+## 标的写法
+
+| 输入 | 归一化 | 说明 |
+|---|---|---|
+| `aapl` | `AAPL` | 大小写不敏感 |
+| `BRK.B` / `BRK-B` | 原样大写 | 点号与连字符都是合法代码 |
+| `000001.SZ` | 原样大写 | 国际代码允许数字开头 |
+| `fmp:AAPL` | — | 带冒号的写法留给自选/路由,`accepts` 会拒绝它 |
+
+形状不对的 ticker 在**请求前**折成 `not-covered`,不打上游。
+
+## 周期
+
+周期表**恒为全集**:`1/5/15/30/60/240/D/W/M`(D 是 FMP 原生周期,周/月由日线
+聚合,其余走 `historical-chart/*`)。
+
+为什么不是「免费订阅就少声明几档」:核心的数据源注册表把 `venue.timeframes` 的投影
+**冻结在注册那一刻**,而 `intraday` 是可以在线改的 volatile 配置(改它不会重挂
+插件)。按配置少声明的话,用户打开开关、刷新页面,周期菜单里依然没有 5 分钟 ——
+只有重启 dsh 才会「突然出现」。所以**声明恒为全集,由请求时读配置来把关**:
+
+| 配置 | 请求 1/5/15/30/60/240 时 |
+|---|---|
+| `intraday: false`(默认) | **本地拒绝,不打上游**:`FMP 盘中 K 线(周期 60)未启用:…付费订阅请在插件配置里设 intraday: true;否则把图表周期切到 1D/1W/1M。` |
+| `intraday: true` | 真的去 FMP 的 `historical-chart/*` 取数(付费订阅才有数据) |
+
+本地拒绝这一条是刻意的:免费订阅的配额是 **250 次/天**,而自选每几秒就会问一次
+分钟线 —— 把这些请求打到上游再收 402,既烧配额又只能得到同一个状态码。
+
+⚠️ 图表的**新建默认周期是 `60`**(核心的默认文档),所以用免费订阅第一次点开
+FMP 标的时,会先看到上面那句说明 —— 在图表头部把周期切到 **1D** 即可。这不是
+缺省配置的 bug:核心不会替用户改周期,而 FMP 的日线(它免费档唯一交付的东西)
+本来就该由用户明确选择。
+
+盘中响应的 `date` **不带时区**。本包按 **America/New_York** 解释(证据:FMP 文档
+的示例里,4 小时周期第一根是 `09:30:00`、30 分钟周期有 `13:00:00` —— 若按 UTC 读,
+两者都会落在开盘前)。夏令时按美国规则换算(3 月第二个周日 / 11 月第一个周日),
+不依赖 ICU。
+
+## 契约
+
+两条注册面,各自动态注入、各自失败开放:
+
+```ts
+// 行情 / 目录
+interface Venue {
+  id: 'fmp'; provider: 'fmp';
+  timeframes: ['D', 'W', 'M'] | ['1','5','15','30','60','240','D','W','M']; // getter
+  maxLimit: 5000;
+  accepts(ticker): boolean;
+  bars(query, ports): Promise<FeedBar[]>;    // 日线 / 聚合 / 盘中
+  symbols(ports): Promise<VenueSymbol[]>;    // 全量名录 → 活跃榜
+  classifyError(error): 'rate-limited' | 'not-covered' | 'upstream-error' | undefined;
+}
+
+// 行情湖(历史)
+interface BarSource {
+  id: 'fmp'; marketTypes: ['stock']; kinds: ['trade'];
+  listInstruments(): Promise<InstrumentFile[]>;
+  fetchBars(request): Promise<BarPage>;      // 只承诺 1d
+}
+```
+
+插件通过核心的注册表登记它们:
+
+```ts
+ctx.inject(['investSources'], (injected) => {
+  injected.get('investSources').register({ descriptor, venue });
+});
+ctx.inject(['investLakeVenues'], (injected) => {
+  injected.get('investLakeVenues').register((http) => createFmpDriver(http, { auth }));
+});
+```
+
+`dsh-invest` 只在 `peerDependencies`——**绝不**进 `dependencies`,否则 profile 里会装出
+第二份核心(两份注册表、两套状态)。`@deepseek-ai/schemastery` 是 `Config` 的运行时
+依赖,同样走 peer(由宿主解析),构建时留成外部 import。
+
+## 失败怎么读
+
+| 现象 | 含义 | 用户动作 |
+|---|---|---|
+| `FMP 缺少 API Key…` | 三级来源都没有值 | 填 `apiKey` / `apiKeyEnv`,或设环境变量 |
+| `FMP 认证失败(HTTP 401):API Key 无效。` | Key 拼错/被吊销 | 换 Key |
+| `…FMP 免费订阅不覆盖它(HTTP 402)…` | 这个标的或名单要付费 | 换标的 / 升级订阅 |
+| `FMP 盘中 K 线需要付费订阅(HTTP 402)…` | 打了盘中周期 | 切到 1D/1W/1M,或升级订阅 |
+| `FMP 限速(HTTP 429)…` | 撞到配额/分钟限速 | 等一会;湖驱动会退避 |
+
+## 开发
+
+```bash
+pnpm --filter dsh-invest-provider-fmp run check:all   # build → typecheck → check → verify:pack → test
+```
+
+真实端点的快速自检(会消耗配额):
+
+```bash
+FMP_API_KEY=… node -e "
+import('./lib/index.js').then((m) => console.log(Object.keys(m)));
+"
+```
+
+## 许可
+
+MIT。数据来自 Financial Modeling Prep 的公开 API,使用前请自行确认其服务条款与
+配额;本包与 FMP 没有隶属或合作关系。详见 `THIRD-PARTY-NOTICES.md`。

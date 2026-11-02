@@ -128,7 +128,7 @@ dsh plugin --profile web add /path/to/dsh-invest/packages/dsh-invest
 
 | 注册面 | 挂什么 | 现成示例 |
 |---|---|---|
-| `investSources` | 数据源 | 腾讯 A 股（`dsh-invest-provider-tencent-finance`） |
+| `investSources` | 数据源 | 腾讯 A 股（`dsh-invest-provider-tencent-finance`）、FMP 美股（`dsh-invest-provider-fmp`） |
 | `investExchanges` | 交易所适配器 | Binance 现货 / 永续 |
 | `investExecutors` | 执行器 | paper / testnet / live  / dsh 插件可注册新的执行器 |
 | `investRiskRules` | 风控规则 | `full-access` / `human-approval` / dsh 插件自定义风控规则 |
@@ -151,6 +151,7 @@ dsh plugin --profile web add /path/to/dsh-invest/packages/dsh-invest
 | [`dsh-invest-provider-binance`](./integrations/dsh-invest-provider-binance) | Binance 行情 / 执行器 / 交易所适配器 / 湖驱动 / 图表 provider | MIT |
 | [`dsh-invest-provider-ccxt`](./integrations/dsh-invest-provider-ccxt) | CCXT 全部交易所(curated 5 + 运行时发现)公开 K 线 | MIT |
 | [`dsh-invest-provider-tencent-finance`](./integrations/dsh-invest-provider-tencent-finance) | 腾讯 A 股 / 指数 K 线 | MIT |
+| [`dsh-invest-provider-fmp`](./integrations/dsh-invest-provider-fmp) | FMP 美股 EOD（需 API Key；周/月由日线聚合） | MIT |
 | [`dsh-invest-provider-longbridge`](./integrations/dsh-invest-provider-longbridge) | 长桥港股 / 美股行情、账户与交易执行器 | MIT |
 
 ## ❓ 常见问题

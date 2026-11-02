@@ -28,6 +28,7 @@ const CORE_DIR = join(ROOT, 'packages', 'dsh-invest');
 const PROVIDER_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-tencent-finance');
 const BINANCE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-binance');
 const CCXT_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-ccxt');
+const FMP_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-fmp');
 const LONGBRIDGE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-longbridge');
 const PLUGIN_DIR = join(ROOT, 'packages', 'dsh-invest-watchlist');
 
@@ -204,6 +205,7 @@ async function main() {
     runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-tencent-finance'], { env });
     runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-binance'], { env });
     runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-ccxt'], { env });
+    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-fmp'], { env });
     runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-longbridge'], { env });
     runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest'], { env });
     run('dsh', ['plugin', '--profile', 'web', 'add', CORE_DIR], { env });
@@ -215,6 +217,9 @@ async function main() {
     run('dsh', ['plugin', '--profile', 'web', 'add', BINANCE_DIR], { env });
     // CCXT 插件:默认用 mock 模块(104 所本地可点),真实公网烟测用 DSH_E2E_REAL_CCXT=1。
     run('dsh', ['plugin', '--profile', 'web', 'add', CCXT_DIR], { env });
+    // FMP 需要真实 Key(免费档即可):e2e/fmp 的故事走公网,没有 Key 会跳过。
+    // Key 只经启动环境传给宿主,不写进 profile/设置文件。
+    run('dsh', ['plugin', '--profile', 'web', 'add', FMP_DIR], { env });
     // 长桥:OAuth token 或 Legacy API Key 只经启动环境传给宿主,不写进 profile/设置文件。
     run('dsh', ['plugin', '--profile', 'web', 'add', LONGBRIDGE_DIR], { env });
     run('dsh', ['plugin', '--profile', 'web', 'add', PLUGIN_DIR], { env });
@@ -231,6 +236,9 @@ async function main() {
       console.info(`[e2e] CCXT mock: ${mock}`);
     } else {
       delete process.env.DSH_INVEST_CCXT_MODULE;
+    }
+    if ((process.env.FMP_API_KEY ?? '') === '') {
+      console.warn('[e2e] 没有 FMP_API_KEY:e2e/fmp 的故事会被跳过(需要 Financial Modeling Prep 的 Key)');
     }
     if ((process.env.LONGBRIDGE_OAUTH_TOKEN ?? '') === ''
       && (process.env.LONGBRIDGE_ACCESS_TOKEN ?? '') === '') {

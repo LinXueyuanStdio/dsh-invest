@@ -29,12 +29,14 @@
 | `eastmoney` | 东方财富 ETF（`dsh-invest-provider-eastmoney`） | 场内 ETF | ✅ 插件 venue | ✅ | ✅（手动/导入） | ❌ |
 | `sse` | 上交所 ETF（`dsh-invest-provider-sse`） | 场内 ETF | ✅ 插件 venue | ✅ | ✅（手动/导入） | ❌ |
 | `szse` | 深交所 ETF（`dsh-invest-provider-szse`） | 场内 ETF | ✅ 插件 venue | ✅ | ✅（手动/导入） | ❌ |
+| `fmp` | Financial Modeling Prep（`dsh-invest-provider-fmp`） | 美股 EOD | ✅ 插件 venue（**需 API Key**） | ✅ | ✅（手动/导入） | ❌ |
 | 其它 | — | — | 需新增 Venue | 需接线 | 需目录/类别 | 需 executor |
 
 **核心是微内核**：交易所实现全部在 `integrations/dsh-invest-provider-*`，核心**不带任何**
 交易所。A 股来自 `dsh-invest-provider-tencent-finance`（装上才有 `TENCENT.HOST`），
 Binance 来自 `dsh-invest-provider-binance`，Coinbase / Hyperliquid / OKX / Bybit / Kraken
-来自 `dsh-invest-provider-ccxt`。自选“添加标的”的目录目前
+来自 `dsh-invest-provider-ccxt`；美股 EOD 来自 `dsh-invest-provider-fmp`（需要 API Key，
+目录按订阅能力降级：付费读全量名录，免费退到三个活跃榜）。自选“添加标的”的目录目前
 固定请求 Binance `exchangeInfo`（只覆盖 crypto）；A 股靠“按代码加入”手动输入或
 TradingView 导入（`SSE:600519`），不要把它当成目录搜索已经支持股票。
 
@@ -75,11 +77,16 @@ tests + e2e                见 07
    自选靠“按代码加入”/TradingView 导入加入 `tencent:600519`。
 4. 参考实现：`integrations/dsh-invest-provider-tencent-finance`（纯 REST）、
    `integrations/dsh-invest-provider-binance`（四张注册表全用）、
-   `integrations/dsh-invest-provider-ccxt`（SDK 型 `bars`/`symbols` 接缝）。
+   `integrations/dsh-invest-provider-ccxt`（SDK 型 `bars`/`symbols` 接缝）、
+   `integrations/dsh-invest-provider-fmp`（**需要 API Key**：config 里的
+   `apiKey`/`apiKeyEnv` + 每次请求 `ctx.credentials.resolve`）。
 
-**仍然没有**：插件级启停、按 venue 的代理设置、凭据面、限速/许可/coverage 声明。
-所以路线 B 目前只适合 `credentials: 'none'` 的公开 K 线源；需要 API_KEY 的源还要先
-补 §3 的凭据与 descriptor 字段。`ctx.investProviders` 这个**应用层派生视图**也还没做
+**仍然没有**：插件级启停、按 venue 的代理设置、**清单级**的凭据/限速/许可/coverage
+声明（凭据今天只有插件自己 Config 里的引用名，见
+[architecture/17 §5.3](../architecture/17-data-source-plugins.md)）。
+所以路线 B 对**需要 API_KEY 的源**已经通了（`fmp` 是活样本），代价是凭据引用名与
+本地开关都得由插件自己的 `Config` 承载，而不是清单里的 `credentials` 字段。
+`ctx.investProviders` 这个**应用层派生视图**也还没做
 （注册面是拆开的：数据源 `investSources`、执行器 `investExecutors`）。
 
 ## 2. 文档地图

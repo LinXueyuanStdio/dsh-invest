@@ -64,7 +64,8 @@ integrations/              ★ 应用插件:外部数据源 / 交易所接入,�
   ├─ dsh-invest-provider-tencent-finance/  腾讯 A 股 / 指数 K 线
   ├─ dsh-invest-provider-eastmoney/        东方财富场内 ETF(目录 + 前复权 K 线)
   ├─ dsh-invest-provider-sse/              上交所 ETF(目录 + 日线;周/月由日线聚合)
-  └─ dsh-invest-provider-szse/             深交所 ETF(目录 + 日线;周/月由日线聚合)
+  ├─ dsh-invest-provider-szse/             深交所 ETF(目录 + 日线;周/月由日线聚合)
+  └─ dsh-invest-provider-fmp/              FMP 美股 EOD(需 API Key;目录两级降级;周/月由日线聚合)
 references/                8 个参照项目的 symlink(只读)
 ```
 

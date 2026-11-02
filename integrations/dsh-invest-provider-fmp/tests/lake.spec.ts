@@ -1,0 +1,157 @@
+/**
+ * 湖驱动:只回填已收线的日线,错误按湖的三分类回答。
+ * @module tests/lake
+ */
+
+import { describe, expect, it } from 'vitest';
+import { createFmpDriver } from '../src/host/lake.ts';
+import { classifyFmpLakeError, FmpError } from '../src/host/errors.ts';
+import { API_BASE } from '../src/shared/descriptor.ts';
+import { activeRow, eodRow, fakeHttp, fixedAuth } from './helpers.ts';
+
+/** 一次 1d 请求。 */
+const request = {
+  venue: 'fmp',
+  marketType: 'stock',
+  symbol: 'AAPL',
+  kind: 'trade' as const,
+  tf: '1d' as const,
+  from: Date.parse('2026-10-01T00:00:00Z'),
+  to: Date.parse('2026-10-30T00:00:00Z'),
+  limit: 500,
+};
+
+/** 2026-11-02T15:00:00Z(10-30 这根已收线)。 */
+const NOW = Date.parse('2026-11-02T15:00:00Z');
+
+describe('createFmpDriver', () => {
+  it('id/marketTypes/kinds/limits', () => {
+    const driver = createFmpDriver(fakeHttp(() => ({ status: 200, body: [] })).http, {
+      auth: fixedAuth(),
+      now: () => NOW,
+    });
+    expect(driver.id).toBe('fmp');
+    expect(driver.marketTypes).toEqual(['stock']);
+    expect(driver.kinds).toEqual(['trade']);
+    expect(driver.limits.weightPerMinute).toBe(20);
+    expect(driver.limits.cost(request)).toBe(1);
+  });
+
+  it('只接受 trade + 1d', async () => {
+    const driver = createFmpDriver(fakeHttp(() => ({ status: 200, body: [] })).http, {
+      auth: fixedAuth(),
+      now: () => NOW,
+    });
+    await expect(driver.fetchBars({ ...request, kind: 'markPrice' }))
+      .rejects.toThrow(/只支持 trade/);
+    await expect(driver.fetchBars({ ...request, tf: '1h' }))
+      .rejects.toThrow(/只支持日线/);
+  });
+
+  it('cost 按上游分块数计费(限速器要看见真实请求数)', () => {
+    const driver = createFmpDriver(fakeHttp(() => ({ status: 200, body: [] })).http, {
+      auth: fixedAuth(),
+      now: () => NOW,
+    });
+    const oneDay = 86_400_000;
+    expect(driver.limits.cost({ ...request, from: NOW - 400 * oneDay, to: NOW })).toBe(1);
+    expect(driver.limits.cost({ ...request, from: NOW - 1200 * oneDay, to: NOW })).toBe(3);
+  });
+
+  it('打 EOD、裁窗口、跳过未收线的那根', async () => {
+    const fake = fakeHttp(() => ({
+      status: 200,
+      body: [
+        eodRow('2026-10-30', 10),
+        eodRow('2026-10-29', 9),
+      ],
+    }));
+    const driver = createFmpDriver(fake.http, { auth: fixedAuth(), now: () => NOW });
+    const page = await driver.fetchBars(request);
+    expect(page.records.map((one) => one.close)).toEqual([9, 10]);
+    expect(fake.calls[0]?.url).toBe(
+      `${API_BASE}/historical-price-eod/full?symbol=AAPL&from=2026-10-01&to=2026-10-30`,
+    );
+    expect(page.nextFrom).toBe(Date.parse('2026-10-31T00:00:00Z'));
+    expect(page.records[1]).toMatchObject({ volume: 1_000, amount: 10_000 });
+  });
+
+  it('当天收盘前的那根不进湖(避免把还在形成的日线写进去)', async () => {
+    const fake = fakeHttp(() => ({
+      status: 200,
+      body: [eodRow('2026-10-30', 10)],
+    }));
+    // 2026-10-30T20:30Z = 16:30 EDT,已收盘 → 应收;20:30 EST 之前都不会有 10-30 的 EOD。
+    const driver = createFmpDriver(fake.http, {
+      auth: fixedAuth(),
+      now: () => Date.parse('2026-10-30T21:30:00Z'),
+    });
+    const page = await driver.fetchBars(request);
+    expect(page.records).toHaveLength(1);
+  });
+
+  it('窗口内全未收线时返回空页且没有 nextFrom', async () => {
+    const fake = fakeHttp(() => ({ status: 200, body: [eodRow('2026-10-30', 10)] }));
+    const driver = createFmpDriver(fake.http, {
+      auth: fixedAuth(),
+      now: () => Date.parse('2026-10-30T12:00:00Z'),
+    });
+    const page = await driver.fetchBars(request);
+    expect(page.records).toEqual([]);
+    expect(page.nextFrom).toBeUndefined();
+  });
+
+  it('上游失败折成分类错误(402 → fatal,5xx → transient,429 → rate-limit)', async () => {
+    const make = (status: number) => createFmpDriver(
+      fakeHttp(() => ({ status, body: undefined })).http,
+      { auth: fixedAuth(), now: () => NOW },
+    );
+    for (const [status, kind] of [[402, 'fatal'], [401, 'fatal'], [500, 'transient'], [429, 'rate-limit']] as const) {
+      const error = await make(status).fetchBars(request).catch((one: unknown) => one);
+      expect(classifyFmpLakeError(error), `HTTP ${status}`).toMatchObject({ kind });
+    }
+  });
+
+  it('listInstruments 从目录建 instrument.json,instrumentId 是 fmp:stock:<symbol>', async () => {
+    const fake = fakeHttp((url) => {
+      if (url.endsWith('/stock-list')) {
+        return { status: 200, body: [{ symbol: 'AAPL', companyName: 'Apple Inc.' }] };
+      }
+      if (url.endsWith('/etf-list')) return { status: 200, body: [{ symbol: 'VOO', name: 'Vanguard 500' }] };
+      return { status: 404, body: undefined };
+    });
+    const driver = createFmpDriver(fake.http, { auth: fixedAuth(), now: () => NOW });
+    const instruments = await driver.listInstruments();
+    expect(instruments.map((one) => one.instrumentId)).toEqual(['fmp:stock:AAPL', 'fmp:stock:VOO']);
+    expect(instruments[0]).toMatchObject({
+      schemaVersion: 1,
+      venue: 'fmp',
+      marketType: 'stock',
+      symbol: 'AAPL',
+      status: 'TRADING',
+      tickSize: 0.01,
+    });
+  });
+
+  it('免费订阅下目录降级到活跃榜,listInstruments 仍然给出一份', async () => {
+    const fake = fakeHttp((url) => {
+      if (url.endsWith('/stock-list') || url.endsWith('/etf-list')) return { status: 402, body: 'Restricted' };
+      return { status: 200, body: [activeRow('INTC')] };
+    });
+    const driver = createFmpDriver(fake.http, { auth: fixedAuth(), now: () => NOW });
+    const instruments = await driver.listInstruments();
+    expect(instruments.map((one) => one.symbol)).toEqual(['INTC']);
+  });
+});
+
+describe('classifyFmpLakeError', () => {
+  it('非本包异常按消息形状判 transient', () => {
+    expect(classifyFmpLakeError(new Error('fetch failed'))).toEqual({ kind: 'transient' });
+    expect(classifyFmpLakeError(new Error('上游请求超时(10000ms)'))).toEqual({ kind: 'transient' });
+  });
+
+  it('未知错误按 fatal(重试不会变)', () => {
+    expect(classifyFmpLakeError(new Error('形状不对'))).toEqual({ kind: 'fatal' });
+    expect(classifyFmpLakeError(new FmpError('upstream-error', 'x'))).toEqual({ kind: 'fatal' });
+  });
+});
