@@ -18,7 +18,17 @@
  */
 import { join } from 'node:path';
 import { attempt, attemptEchoed, npmCommand } from './process.mjs';
-import { integrityOf, packedIdentity, readPublishOrder } from './tarball.mjs';
+import { integrityOf, packedManifest, readPublishOrder } from './tarball.mjs';
+
+/**
+ * 三态查询问哪个 registry。
+ *
+ * 必须显式指定:开发机的 ~/.npmrc 常把默认源指向镜像(npmjs 的镜像滞后),
+ * 用默认源问"这个版本在不在"会把已发布的版本判成没有,于是真去发一次、
+ * 换来 403。判定口径要与上传口径一致 —— 上传时 npm 读的是包自己的
+ * `publishConfig.registry`。
+ */
+export const DEFAULT_REGISTRY = 'https://registry.npmjs.org/';
 
 /**
  * registry 表示"这次写入没落地"而不是"拒绝了你发的东西"的退出码。
@@ -68,8 +78,8 @@ export function validateDistTag(distTag) {
  * @param version - 版本。
  * @returns `absent`,或 `present` 及其 integrity。
  */
-export function registryState(npm, name, version) {
-  const result = attempt(npm, ['view', `${name}@${version}`, 'dist.integrity', '--json']);
+export function registryState(npm, name, version, registry = DEFAULT_REGISTRY) {
+  const result = attempt(npm, ['view', `${name}@${version}`, 'dist.integrity', '--json', '--registry', registry]);
   if (result.status !== 0) {
     const output = `${result.stdout}${result.stderr}`;
     if (output.includes('E404') || output.includes('404 Not Found')) return { kind: 'absent' };
@@ -86,8 +96,8 @@ export function registryState(npm, name, version) {
  * @param name - 包名。
  * @returns tag → 版本;包还没发布过时为空表。
  */
-export function registryDistTags(npm, name) {
-  const result = attempt(npm, ['dist-tag', 'ls', name]);
+export function registryDistTags(npm, name, registry = DEFAULT_REGISTRY) {
+  const result = attempt(npm, ['dist-tag', 'ls', name, '--registry', registry]);
   if (result.status !== 0) {
     const output = `${result.stdout}${result.stderr}`;
     if (output.includes('E404') || output.includes('404 Not Found')) return new Map();
@@ -143,7 +153,7 @@ async function publishTarball(member, distTag, deps) {
     if (result.status === 0) return;
 
     const output = `${result.stdout}${result.stderr}`;
-    const settled = deps.registry(member.name, member.version);
+    const settled = deps.registry(member.name, member.version, member.registry);
     if (settled.kind === 'present' && settled.integrity === deps.integrity(member.tarball)) {
       deps.log(`  ${member.name}@${member.version} 报了失败但其实已落地,继续`);
       return;
@@ -172,8 +182,8 @@ export async function publishRelease(directory, overrides = {}) {
   const sleep = overrides.sleep ?? ((ms) => new Promise((resolveSleep) => { setTimeout(resolveSleep, ms); }));
   const npm = overrides.npm ?? npmCommand();
   const integrity = overrides.integrity ?? integrityOf;
-  const registry = overrides.registry ?? ((name, version) => registryState(npm, name, version));
-  const tags = overrides.tags ?? ((name) => registryDistTags(npm, name));
+  const registry = overrides.registry ?? ((name, version, target) => registryState(npm, name, version, target));
+  const tags = overrides.tags ?? ((name, target) => registryDistTags(npm, name, target));
   const deps = {
     npm, registry, integrity, log, sleep,
     provenance: overrides.provenance === true,
@@ -184,20 +194,29 @@ export async function publishRelease(directory, overrides = {}) {
   // 测试可以注入一份,这样三态与重试的判据不必先造真 tarball 才能验。
   const members = overrides.members ?? readPublishOrder(directory).map((filename) => {
     const tarball = join(directory, filename);
-    return { tarball, ...packedIdentity(tarball) };
+    const manifest = packedManifest(tarball);
+    // 查询与上传问同一个源:包自己声明的 publishConfig.registry。
+    return {
+      tarball,
+      name: String(manifest.name),
+      version: String(manifest.version),
+      registry: typeof manifest.publishConfig?.registry === 'string' ? manifest.publishConfig.registry : DEFAULT_REGISTRY,
+    };
   });
 
   // tag 的归属要在任何上传之前一次性问清 —— 发到一半才发现 tag 冲突,已经发出去的
   // 那几个版本是收不回来的。
   if (distTag !== undefined) {
-    for (const member of members) verifyDistTag(member, distTag, tags(member.name), registry(member.name, member.version));
+    for (const member of members) {
+      verifyDistTag(member, distTag, tags(member.name, member.registry), registry(member.name, member.version, member.registry));
+    }
   }
 
   let published = 0;
   let skipped = 0;
   for (const [index, member] of members.entries()) {
     const progress = `[${index + 1}/${members.length}]`;
-    const state = registry(member.name, member.version);
+    const state = registry(member.name, member.version, member.registry);
 
     if (state.kind === 'present') {
       const local = integrity(member.tarball);
