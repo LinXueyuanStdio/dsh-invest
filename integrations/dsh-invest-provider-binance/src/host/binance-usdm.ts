@@ -71,6 +71,19 @@ export function classifyBinanceError(error: unknown): VenueErrorKind {
   return { kind: 'fatal' };
 }
 
+/**
+ * 非 2xx → 抛带 `status` 的错误。
+ *
+ * `FetchJson` 不因状态码抛错；不在这里挡，429/5xx 会被当成「上游这一页没数据」
+ * 折成空页 —— `classifyBinanceError` 就永远收不到它们，限流与瞬时故障都会被
+ * 误判成「区间已经取完」。
+ */
+export function assertHttpOk(response: { readonly status: number }): void {
+  if (response.status < 200 || response.status >= 300) {
+    throw Object.assign(new Error(`binance: HTTP ${response.status}`), { status: response.status });
+  }
+}
+
 /** weight 成本。 */
 function costOf(limit: number): number {
   if (limit <= 100) return 1;
@@ -88,6 +101,7 @@ export function createBinanceUsdmDriver(http: FetchJson, now: () => number = Dat
     limits: { weightPerMinute: 2400, cost: (request: BarRequest) => costOf(request.limit) },
     async listInstruments() {
       const response = await http(`${BASE}/fapi/v1/exchangeInfo`);
+      assertHttpOk(response);
       const body = response.body as { symbols?: unknown } | undefined;
       const symbols = Array.isArray(body?.symbols) ? body!.symbols : [];
       const out = [];
@@ -101,6 +115,7 @@ export function createBinanceUsdmDriver(http: FetchJson, now: () => number = Dat
       if (request.kind !== 'trade') throw new TypeError('binance-usdm: 只支持 trade');
       const limit = Math.max(1, Math.min(MAX_LIMIT, Math.floor(request.limit)));
       const response = await http(klinesUrl(request.symbol, request.tf, request.from, limit));
+      assertHttpOk(response);
       const rows = Array.isArray(response.body) ? response.body : [];
       const tfMs = TF_MS[request.tf];
       const records: Bar[] = [];

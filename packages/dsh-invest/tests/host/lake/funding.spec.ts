@@ -109,6 +109,23 @@ describe('lake funding', () => {
     expect(await fundingCoverage(root, fundingKey)).toEqual({ firstTime: 1000, lastTime: 2000, records: 2 });
   });
 
+  it('recomputes coverage when a valid coverage.json disagrees with the tail', async () => {
+    const root = await tempLake();
+    const dir = fundingDir(root, fundingKey);
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      join(dir, 'tail.jsonl'),
+      '{"eventTime":1000,"fundingRate":0.1}\n{"eventTime":2000,"fundingRate":0.2}\n',
+      'utf8',
+    );
+    await writeFile(
+      join(dir, 'coverage.json'),
+      JSON.stringify({ schemaVersion: 1, firstTime: 1000, lastTime: 1000, records: 1 }),
+      'utf8',
+    );
+    expect(await fundingCoverage(root, fundingKey)).toEqual({ firstTime: 1000, lastTime: 2000, records: 2 });
+  });
+
   it('writes coverage.json atomically and keeps only known fields in the tail', async () => {
     const root = await tempLake();
     await recordFunding({ root, now: () => 42 }, fundingKey, [
