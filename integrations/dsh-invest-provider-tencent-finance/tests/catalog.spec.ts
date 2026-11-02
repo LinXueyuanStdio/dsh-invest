@@ -132,6 +132,45 @@ describe('fetchCatalog', () => {
     expect(calls).toBe(1);
   });
 
+  /*
+   * 这两条盯的是「宿主出站每页 ~1.7s、单请求 10s 超时」这个现实:一次超时不该让
+   * 整份目录消失(否则 Vela 的 Stocks 页签就是空的),并发也必须保持上游顺序。
+   */
+  it('一页超时一次会重试,整份目录不失败', async () => {
+    let calls = 0;
+    const http = async (url: string) => {
+      calls += 1;
+      const offset = Number(new URL(url).searchParams.get('offset'));
+      if (offset === 0 && calls === 1) throw new Error('上游请求超时(10000ms)');
+      if (offset === 0) return { status: 200, body: page([row('sh600519', '贵州茅台'), row('sz000001', '平安银行')], 3) };
+      return { status: 200, body: page([row('bj430047', '诺思兰德')], 3) };
+    };
+    const all = await fetchCatalog(http, { pageSize: 2 });
+    expect(all.map((one) => one.ticker)).toEqual(['600519', '000001', '430047']);
+    // 首页两次(失败 + 重试),第二页一次。
+    expect(calls).toBe(3);
+  });
+
+  it('剩余页并发读取,但结果顺序仍按 offset', async () => {
+    const started: number[] = [];
+    const http = async (url: string) => {
+      const offset = Number(new URL(url).searchParams.get('offset'));
+      started.push(offset);
+      // 后面的页先回、前面的页后回:合并结果仍必须是 offset 升序。
+      await new Promise((resolve) => setTimeout(resolve, offset === 2 ? 30 : 1));
+      const rows = offset === 0
+        ? [row('sh600519', '贵州茅台'), row('sz000001', '平安银行')]
+        : offset === 2
+          ? [row('sh601398', '工商银行'), row('sz000002', '万科A')]
+          : [row('bj430047', '诺思兰德')];
+      return { status: 200, body: page(rows, 5) };
+    };
+    const all = await fetchCatalog(http, { pageSize: 2 });
+    expect(all.map((one) => one.ticker)).toEqual(['600519', '000001', '601398', '000002', '430047']);
+    expect(started.slice(0, 1)).toEqual([0]);
+    expect(new Set(started.slice(1))).toEqual(new Set([2, 4]));
+  });
+
   it('HTTP 429 / 5xx 折成带 status 的错误', async () => {
     await expect(fetchCatalog(async () => ({ status: 429, body: page([]) })))
       .rejects.toSatisfy((error: unknown) => statusOf(error) === 429);
