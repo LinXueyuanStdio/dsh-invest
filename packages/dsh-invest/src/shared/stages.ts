@@ -126,9 +126,12 @@ export const LIFECYCLE_STAGES: readonly LifecycleStage[] = [
   },
 ];
 
-/** 本预览版本的对外身份(界面与 health 都用它,避免两处各写一遍)。 */
+/**
+ * 包的对外身份。`version` 是**回退值**:构建产物读的是 esbuild 从 package.json 注入的
+ * `__PLUGIN_VERSION__`(见 shared/about.ts),这里只在没注入的运行环境与测试里生效。
+ */
 export const INVEST_IDENTITY = {
   name: 'dsh-invest',
-  version: '0.1.0',
+  version: '0.2.0',
   tagline: { zh: '投资全生命周期', en: 'Investment lifecycle' },
 } as const;

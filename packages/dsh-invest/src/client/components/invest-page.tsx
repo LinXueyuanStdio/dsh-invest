@@ -14,6 +14,7 @@
  */
 
 import type { ReactElement } from 'react';
+import { PLUGIN_VERSION } from '../../shared/about.ts';
 import { INVEST_IDENTITY, LIFECYCLE_STAGES } from '../../shared/stages.ts';
 import type { LocalizedText } from '../../shared/locale.ts';
 import type { Translate } from '../i18n.ts';
@@ -36,7 +37,7 @@ export function InvestPage({ t, text }: InvestPageProps): ReactElement {
     <div className="dsh-invest-root">
       <header className="dsh-invest-header">
         <h2 className="dsh-invest-title">{text(INVEST_IDENTITY.tagline)}</h2>
-        <span className="dsh-invest-chip">{t('page.chip', { v: INVEST_IDENTITY.version })}</span>
+        <span className="dsh-invest-chip">{t('page.chip', { v: PLUGIN_VERSION })}</span>
       </header>
 
       <p className="dsh-invest-intro">{t('page.intro')}</p>
@@ -76,7 +77,7 @@ export function InvestPage({ t, text }: InvestPageProps): ReactElement {
       </ol>
 
       <p className="dsh-invest-footer">
-        {t('page.footer', { name: INVEST_IDENTITY.name, v: INVEST_IDENTITY.version })}
+        {t('page.footer', { name: INVEST_IDENTITY.name, v: PLUGIN_VERSION })}
       </p>
     </div>
   );

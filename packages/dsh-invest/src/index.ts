@@ -1383,7 +1383,7 @@ export function createInvestHandler(
       sendJson(res, 200, {
         ok: true,
         name: INVEST_IDENTITY.name,
-        version: INVEST_IDENTITY.version,
+        version: PLUGIN_VERSION,
         build: BUILD_STAMP,
         stages: LIFECYCLE_STAGES.length,
         locales: SUPPORTED_LOCALES,
