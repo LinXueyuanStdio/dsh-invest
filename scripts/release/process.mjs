@@ -126,7 +126,13 @@ export function npmCommand() {
   const explicit = process.env.RELEASE_NPM;
   if (explicit !== undefined && explicit !== '') return explicit;
   for (const candidate of ['npm', join(dirname(process.execPath), process.platform === 'win32' ? 'npm.cmd' : 'npm')]) {
-    if (attempt(candidate, ['--version']).status === 0) return candidate;
+    // attempt() 在 ENOENT 时**抛**而不是返回非零,所以这里必须自己接住 ——
+    // 否则"探下一个候选"根本走不到。
+    try {
+      if (attempt(candidate, ['--version']).status === 0) return candidate;
+    } catch {
+      // 这个候选不可执行,试下一个
+    }
   }
   throw new Error(
     '找不到 npm(PATH 里没有,当前 node 同级目录里也没有)。上传必须用 npm:'
