@@ -1,0 +1,119 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { LakeRouteDeps } from '../../../src/host/lake/routes.ts';
+import type { LakeCache, SeriesKey } from '../../../src/host/lake/types.ts';
+import { createLakeReader } from '../../../src/host/lake/venues/reader.ts';
+import { createVenueRegistry } from '../../../src/host/lake/venues/registry.ts';
+import { createLakeService, type LakeReader } from '../../../src/host/lake/venues/service.ts';
+import { cleanupTempLakes, fakeBars, fundingKey, tempLake } from './helpers.ts';
+
+afterEach(cleanupTempLakes);
+
+const key: SeriesKey = {
+  venue: 'binance',
+  marketType: 'usdm',
+  symbol: 'BTCUSDT',
+  kind: 'trade',
+  tf: '5m',
+};
+
+/** 读面替身：每个方法都是 vi.fn，返回空/undefined；service 只该委托、不该自己读盘。 */
+function fakeReader(): LakeReader {
+  return {
+    root: '/tmp/lake',
+    listSeries: vi.fn(async () => []),
+    readSeries: vi.fn(async () => []),
+    readFunding: vi.fn(async () => []),
+    readInstrument: vi.fn(async () => undefined),
+    coverage: vi.fn(async () => undefined),
+    fundingCoverage: vi.fn(async () => undefined),
+    ensure: vi.fn(async () => ({ complete: true, missing: [] })),
+    ensureFunding: vi.fn(async () => ({ complete: true, missing: [] })),
+  };
+}
+
+describe('investLake 服务', () => {
+  it('一个服务同时做驱动注册与读取', async () => {
+    const registry = createVenueRegistry();
+    const reader = fakeReader();
+    const service = createLakeService(registry, () => undefined, () => reader, () => 1);
+    const bars = fakeBars('binance', ['usdm']);
+    const dispose = service.registerVenue(() => ({ id: 'binance', marketTypes: ['usdm'], kinds: ['trade'], bars }));
+
+    expect(service.listVenues()).toHaveLength(1);
+    await service.readSeries(key, { last: 1 });
+    expect(reader.readSeries).toHaveBeenCalledWith(key, { last: 1 });
+
+    dispose();
+    expect(service.listVenues()).toEqual([]);
+  });
+
+  it('湖运行时未就绪时抛 lake-unavailable，而不是返回空数据', async () => {
+    const service = createLakeService(createVenueRegistry(), () => undefined, () => undefined, () => 1);
+    await expect(service.readSeries(key, { last: 1 })).rejects.toThrow('lake-unavailable');
+    await expect(service.fundingCoverage({ venue: key.venue, marketType: key.marketType, symbol: key.symbol }))
+      .rejects.toThrow('lake-unavailable');
+  });
+
+  it('root 也走同一个读取面', () => {
+    const reader = fakeReader();
+    const service = createLakeService(createVenueRegistry(), () => undefined, () => reader, () => 1);
+    expect(service.root).toBe(reader.root);
+  });
+});
+
+/** 只实现 ensure 会碰到的字段：读面其余方法要么没被调用，要么自己 catch 掉 ENOENT。 */
+function fakeDeps(root: string, enqueue: LakeRouteDeps['syncer']['enqueue']): LakeRouteDeps {
+  return {
+    root,
+    cache: { readBars: () => [], seriesState: () => undefined } as unknown as LakeCache,
+    registry: createVenueRegistry(),
+    syncer: {
+      status: () => ({ state: 'idle', readOnly: false, pendingJobs: 0 }),
+      pause: () => undefined,
+      resume: () => undefined,
+      enqueue,
+      cancel: () => false,
+    },
+    readScope: async () => ({ version: 1, revision: 0, subscriptions: [] }),
+    writeScope: async (scope) => scope,
+    rebuildCache: async () => undefined,
+    listSeries: async () => [],
+  };
+}
+
+describe('createLakeReader', () => {
+  it('deps 未就绪时抛 lake-unavailable；就绪后把读取交给运行时', async () => {
+    expect(() => createLakeReader(() => undefined).root).toThrow('lake-unavailable');
+    await expect(createLakeReader(() => undefined).readFunding(fundingKey, { from: 0, to: 1 }))
+      .rejects.toThrow('lake-unavailable');
+
+    const root = await tempLake();
+    const enqueue = vi.fn(() => 7);
+    const reader = createLakeReader(() => fakeDeps(root, enqueue));
+
+    expect(reader.root).toBe(root);
+    expect(await reader.readSeries(key, { last: 1 })).toEqual([]);
+    expect(await reader.readFunding(fundingKey, { from: 0, to: 1 })).toEqual([]);
+    expect(await reader.coverage(key)).toBeUndefined();
+
+    const result = await reader.ensure(key, { from: 0, to: 60_000 }, { backfill: true });
+    expect(result).toEqual({ complete: false, missing: [{ from: 0, to: 60_000 }], jobId: 7 });
+    expect(enqueue).toHaveBeenCalledWith({
+      seriesIds: ['binance:usdm:BTCUSDT:trade:5m'],
+      from: 0,
+      to: 60_000,
+    });
+  });
+
+  it('不要求 backfill 时只报缺段，不排队列', async () => {
+    const root = await tempLake();
+    const enqueue = vi.fn(() => 7);
+    const reader = createLakeReader(() => fakeDeps(root, enqueue));
+
+    expect(await reader.ensure(key, { from: 0, to: 60_000 })).toEqual({
+      complete: false,
+      missing: [{ from: 0, to: 60_000 }],
+    });
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+});
