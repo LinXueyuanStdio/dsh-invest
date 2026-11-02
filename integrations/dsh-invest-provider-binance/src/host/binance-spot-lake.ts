@@ -1,0 +1,146 @@
+/**
+ * Binance 现货行情湖驱动。
+ *
+ * 与 usdm 驱动平行的第二个 `(venue, marketType)` 所有者：现货没有资金费、没有
+ * `contractType`，所以它只有 `bars`，且 exchangeInfo 的判据不同（现货不用
+ * `PERPETUAL` 筛）。
+ *
+ * @module dsh-invest-provider-binance/host/binance-spot-lake
+ */
+
+import type { Bar, BarPage, BarRequest, BarSource, FetchJson, InstrumentFile } from 'dsh-invest';
+import { SPOT_DATA_BASE } from '../shared/descriptor.ts';
+import { classifyBinanceError, toBar } from './binance-usdm.ts';
+import { instrumentFileOf, TF_MS, type Timeframe } from './lake-types.ts';
+import { positiveOf, softRecord } from './parse.ts';
+
+const MAX_LIMIT = 1000;
+
+/** 现货 K 线 URL。 */
+export function spotKlinesUrl(symbol: string, tf: Timeframe, from: number, to: number, limit: number): string {
+  const capped = Math.max(1, Math.min(MAX_LIMIT, Math.floor(limit)));
+  const params = new URLSearchParams({
+    symbol,
+    interval: tf,
+    startTime: String(Math.floor(from)),
+    endTime: String(Math.floor(to)),
+    limit: String(capped),
+  });
+  return `${SPOT_DATA_BASE}/api/v3/klines?${params.toString()}`;
+}
+
+/** `exchangeInfo.symbols[]` 里按 `filterType` 找一条 filter。 */
+function filterOf(entry: Record<string, unknown>, ...types: readonly string[]): Record<string, unknown> | undefined {
+  const filters = entry['filters'];
+  if (!Array.isArray(filters)) return undefined;
+  for (const filter of filters) {
+    const row = softRecord(filter);
+    if (row !== undefined && types.includes(String(row['filterType']))) return row;
+  }
+  return undefined;
+}
+
+/**
+ * 现货 `exchangeInfo.symbols[]` 的一条 → `InstrumentFile`。
+ *
+ * 不按 `status` 筛：名录要留下已下架/暂停的标的，`status` 本身就是给湖判断有效期
+ * 的字段（usdm 驱动同样只丢掉非对象和缺 symbol 的行）。`NOTIONAL` 是新 filter 名，
+ * 老接口叫 `MIN_NOTIONAL`，两个都认。
+ */
+export function fromSpotExchangeInfo(item: unknown): InstrumentFile | undefined {
+  const entry = softRecord(item);
+  if (entry === undefined) return undefined;
+  const symbol = entry['symbol'];
+  if (typeof symbol !== 'string' || symbol === '') return undefined;
+
+  const price = filterOf(entry, 'PRICE_FILTER');
+  const lot = filterOf(entry, 'LOT_SIZE');
+  const notional = filterOf(entry, 'NOTIONAL', 'MIN_NOTIONAL');
+  const optional: { tickSize?: number; stepSize?: number; minQty?: number; minNotional?: number } = {};
+  const tick = positiveOf(price?.['tickSize']);
+  const step = positiveOf(lot?.['stepSize']);
+  const minQty = positiveOf(lot?.['minQty']);
+  const minNotional = positiveOf(notional?.['minNotional']);
+  if (tick !== undefined) optional.tickSize = tick;
+  if (step !== undefined) optional.stepSize = step;
+  if (minQty !== undefined) optional.minQty = minQty;
+  if (minNotional !== undefined) optional.minNotional = minNotional;
+
+  return instrumentFileOf({
+    schemaVersion: 1,
+    instrumentId: `binance:spot:${symbol}`,
+    venue: 'binance',
+    marketType: 'spot',
+    symbol,
+    status: typeof entry['status'] === 'string' ? entry['status'] : 'UNKNOWN',
+    ...optional,
+    listings: [{ validFrom: 0 }],
+  });
+}
+
+/** 现货驱动（核心 `VenueDriver` 的同形副本；只有 bars）。 */
+export interface BinanceSpotLakeDriverLike {
+  readonly id: 'binance';
+  readonly marketTypes: readonly ['spot'];
+  readonly kinds: readonly ['trade'];
+  readonly bars: BarSource;
+}
+
+/**
+ * 造现货湖驱动。
+ * @param http - 出站面（注入而不是直接用 fetch）。
+ * @param now - 时钟；用来丢掉还没收线的 K 线。
+ */
+export function createBinanceSpotLakeDriver(
+  http: FetchJson,
+  now: () => number = Date.now,
+): BinanceSpotLakeDriverLike {
+  const bars: BarSource = {
+    id: 'binance',
+    marketTypes: ['spot'],
+    kinds: ['trade'],
+    limits: {
+      weightPerMinute: 1200,
+      // 现货 klines 在 limit ≤ 1000 时固定 weight 2。
+      cost: () => 2,
+    },
+    async listInstruments(): Promise<readonly InstrumentFile[]> {
+      const response = await http(`${SPOT_DATA_BASE}/api/v3/exchangeInfo`);
+      const body = softRecord(response.body);
+      const symbols = Array.isArray(body?.['symbols']) ? body['symbols'] : [];
+      const out: InstrumentFile[] = [];
+      for (const item of symbols) {
+        const file = fromSpotExchangeInfo(item);
+        if (file !== undefined) out.push(file);
+      }
+      return out;
+    },
+    async fetchBars(request: BarRequest): Promise<BarPage> {
+      if (request.kind !== 'trade') throw new TypeError('binance-spot: 只支持 trade');
+      const limit = Math.max(1, Math.min(MAX_LIMIT, Math.floor(request.limit)));
+      const response = await http(
+        spotKlinesUrl(request.symbol, request.tf, request.from, request.to, limit),
+      );
+      const rows = Array.isArray(response.body) ? response.body : [];
+      const tfMs = TF_MS[request.tf];
+      const clock = now();
+      const records: Bar[] = [];
+      for (const row of rows) {
+        if (!Array.isArray(row)) continue;
+        const value = toBar(row);
+        if (value === undefined) continue;
+        if (value.eventTime + tfMs > clock) continue;
+        if (value.eventTime < request.from || value.eventTime > request.to) continue;
+        records.push(value);
+      }
+      const last = records.at(-1);
+      return {
+        records,
+        ...(last === undefined ? {} : { nextFrom: last.eventTime + tfMs }),
+      };
+    },
+    classifyError: classifyBinanceError,
+  };
+
+  return { id: 'binance', marketTypes: ['spot'], kinds: ['trade'], bars };
+}
