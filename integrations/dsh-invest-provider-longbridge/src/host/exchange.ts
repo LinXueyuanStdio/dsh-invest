@@ -36,6 +36,7 @@ import {
 import {
   baseUrlOf,
   buildSignedRequest,
+  credentialsFromRecord,
   isUnauthorized,
   parseEnvelopeText,
   type EnvLike,
@@ -64,17 +65,16 @@ export interface LongbridgeExchangeOptions {
   readonly baseUrl?: string;
 }
 
-/** 从探针输入里取三项凭据;缺任何一项返回 undefined。 */
+/**
+ * 从探针输入里取凭据。
+ *
+ * 支持两种填法:Legacy API Key 的三项,或 OAuth 2.0 的
+ * `appKey = client id` + `accessToken = Bearer <token>`(secret 留空)。
+ * @param input - 探针输入。
+ * @returns 凭据或 undefined。
+ */
 function credentialsOf(input: ExchangeProbeInput): LongbridgeCredentials | undefined {
-  const read = (key: string): string | undefined => {
-    const value = input.credentials[key]?.trim();
-    return value === undefined || value === '' ? undefined : value;
-  };
-  const appKey = read('appKey');
-  const appSecret = read('appSecret');
-  const accessToken = read('accessToken');
-  if (appKey === undefined || appSecret === undefined || accessToken === undefined) return undefined;
-  return { appKey, appSecret, accessToken };
+  return credentialsFromRecord(input.credentials);
 }
 
 /** 一次读账户的探针结论。 */

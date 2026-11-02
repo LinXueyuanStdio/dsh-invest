@@ -37,11 +37,16 @@ export const BASE_ENV_NAMES = ['DSH_INVEST_LONGBRIDGE_BASE', 'LONGBRIDGE_HTTP_UR
 /**
  * 凭据的环境变量名。
  *
- * 官方 SDK 用 `LONGBRIDGE_APP_KEY` / `LONGBRIDGE_APP_SECRET` / `LONGBRIDGE_ACCESS_TOKEN`
- * (旧名 `LONGPORT_*` 仍兼容;见 `rust/crates/httpclient/src/config.rs` 的 `env_var`)。
+ * 两种认证方式都要支持:
  *
- * 行情 venue 没有凭据端口(核心的 `Venue` 契约不传账户),所以它只读这一组环境
- * 变量;账户/交易走设置页连接里的凭据(core 的 secret store)。
+ * - **Legacy API Key**:`LONGBRIDGE_APP_KEY` / `APP_SECRET` / `ACCESS_TOKEN`
+ *   (旧名 `LONGPORT_*` 仍兼容;见 `rust/crates/httpclient/src/config.rs` 的 `env_var`);
+ * - **OAuth 2.0**:`LONGBRIDGE_OAUTH_TOKEN` + `LONGBRIDGE_CLIENT_ID`。官方 SDK 的
+ *   OAuth 模式发 `Authorization: Bearer <token>`,不签名、`X-Api-Key` 用 client id
+ *   (见 `rust/crates/httpclient/src/request.rs` 的 `AuthConfig::OAuth` 分支)。
+ *
+ * 行情 venue 没有凭据端口(核心的 `Venue` 契约不传账户),所以它只读环境变量;
+ * 账户/交易走设置页连接里的凭据(core 的 secret store)。
  */
 export const CREDENTIAL_ENV_NAMES = {
   appKey: ['LONGBRIDGE_APP_KEY', 'LONGPORT_APP_KEY'],
@@ -49,11 +54,27 @@ export const CREDENTIAL_ENV_NAMES = {
   accessToken: ['LONGBRIDGE_ACCESS_TOKEN', 'LONGPORT_ACCESS_TOKEN'],
 } as const;
 
+/** OAuth 2.0 的 token 与 client id 环境变量。 */
+export const OAUTH_ENV_NAMES = ['LONGBRIDGE_OAUTH_TOKEN', 'LONGPORT_OAUTH_TOKEN'] as const;
+export const CLIENT_ID_ENV_NAMES = ['LONGBRIDGE_CLIENT_ID', 'LONGPORT_CLIENT_ID'] as const;
+
 /** 设置页/账户页渲染的凭据字段。 */
 export const CREDENTIAL_FIELDS = [
-  { key: 'appKey', label: 'App Key', required: true },
-  { key: 'appSecret', label: 'App Secret', secret: true, required: true },
-  { key: 'accessToken', label: 'Access Token', secret: true, required: true },
+  { key: 'appKey', label: 'App Key / Client ID', required: true },
+  {
+    key: 'appSecret',
+    label: 'App Secret',
+    secret: true,
+    required: false,
+    placeholder: 'OAuth 2.0 模式留空',
+  },
+  {
+    key: 'accessToken',
+    label: 'Access Token',
+    secret: true,
+    required: true,
+    placeholder: 'Legacy token 或 Bearer <OAuth token>',
+  },
 ] as const;
 
 /** 设置页显示名(双语,两种语言都必填)。 */
@@ -61,8 +82,8 @@ export const SOURCE_LABEL = { zh: '长桥 港股/美股', en: 'Longbridge HK/US'
 
 /** 一句话说明。行情需要环境变量里的 OpenAPI 凭据 —— 这句话必须让用户看见。 */
 export const SOURCE_DESCRIPTION = {
-  zh: '长桥 OpenAPI 港股/美股 K 线(需环境变量 LONGBRIDGE_APP_KEY / APP_SECRET / ACCESS_TOKEN)',
-  en: 'Longbridge OpenAPI HK/US candles (needs LONGBRIDGE_APP_KEY / APP_SECRET / ACCESS_TOKEN)',
+  zh: '长桥 OpenAPI 港股/美股 K 线(需 LONGBRIDGE_APP_KEY / APP_SECRET / ACCESS_TOKEN,或 OAuth 的 LONGBRIDGE_OAUTH_TOKEN + LONGBRIDGE_CLIENT_ID)',
+  en: 'Longbridge OpenAPI HK/US candles (needs LONGBRIDGE_APP_KEY / APP_SECRET / ACCESS_TOKEN, or OAuth LONGBRIDGE_OAUTH_TOKEN + LONGBRIDGE_CLIENT_ID)',
 } as const;
 
 /**

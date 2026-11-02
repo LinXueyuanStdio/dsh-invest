@@ -24,10 +24,12 @@ DSH 应用插件:把 **长桥(Longbridge)** 的港股/美股行情、账户与�
 
 | 面 | 凭据从哪里来 | 为什么 |
 | --- | --- | --- |
-| 行情(K 线 / 自选报价) | **环境变量** `LONGBRIDGE_APP_KEY` / `LONGBRIDGE_APP_SECRET` / `LONGBRIDGE_ACCESS_TOKEN` | 核心的 `Venue` 契约(`packages/dsh-invest/src/host/feed/venues.ts` 的 `Venue`)没有账户参数;交易所 Key 派生的 venue 也拿不到 secret。插件不越过服务面去读 core 的 secret 文件。 |
-| 账户 / 交易 | 设置 → 交易所连接里填 App Key / App Secret / Access Token(core 的 secret store) | 执行器由 core 按账户注入密钥(`ExecutorScope` / `credentialsOf`),这是它的正常路径。 |
+| 行情(K 线 / 自选报价) | **环境变量** | 核心的 `Venue` 契约(`packages/dsh-invest/src/host/feed/venues.ts` 的 `Venue`)没有账户参数;交易所 Key 派生的 venue 也拿不到 secret。插件不越过服务面去读 core 的 secret 文件。 |
+| 账户 / 交易 | 设置 → 交易所连接里填凭据(core 的 secret store) | 执行器由 core 按账户注入密钥(`ExecutorScope` / `credentialsOf`),这是它的正常路径。 |
 
-也就是说:
+两种认证方式都支持:
+
+**Legacy API Key**(User Center → application credential 的三项):
 
 ```bash
 export LONGBRIDGE_APP_KEY=...
@@ -35,10 +37,27 @@ export LONGBRIDGE_APP_SECRET=...
 export LONGBRIDGE_ACCESS_TOKEN=...
 ```
 
+**OAuth 2.0**(官方 CLI `longbridge auth login` 或 Agent Auth Code 换到的 token;
+发给网关的是 `Authorization: Bearer <token>`,不再做 HMAC 签名):
+
+```bash
+export LONGBRIDGE_OAUTH_TOKEN=...    # 不要自带 Bearer,插件会加
+export LONGBRIDGE_CLIENT_ID=...      # OAuth client id,作 X-Api-Key
+```
+
+设置页连接里的字段与之一一对应:`App Key / Client ID`、`App Secret`(OAuth 模式
+留空)、`Access Token`(OAuth token 必须以 `Bearer ` 开头;Legacy token 直接填)。
+**OAuth token 是按 scope 授权的**:行情 scope 的 token 在 `/v1/asset/account` 上会
+回 `403308 Target API's scope is not in authorized scopes`,账户/交易要在授权页勾上
+对应 scope。
+
 然后图表/自选就能取港股美股 K 线;设置页的连接只影响账户与下单。两边可以是
 **同一组**凭据,但必须各填一次。环境变量在宿主进程启动时读取,改完要**重启 dsh**
 (Node 半不参与页面刷新)。行情缺环境变量时的报错会原样出现在图表状态行里
 (`长桥 OpenAPI 凭据未配置:…`),不会静默坐在转圈上。
+
+> OAuth token 会过期;当前插件不自动 refresh(没有把 refresh token 写盘)。过期后
+> 重新 `longbridge auth login`,把新 token 填回环境变量/设置页即可。
 
 可选的覆盖:
 
@@ -47,6 +66,7 @@ export LONGBRIDGE_ACCESS_TOKEN=...
 | `DSH_INVEST_LONGBRIDGE_BASE` / `LONGBRIDGE_HTTP_URL` | 网关 origin(默认 `https://openapi.longbridge.com`) |
 | `LONGBRIDGE_REGION=cn` | 用 `https://openapi.longbridge.cn` |
 | `LONGPORT_APP_KEY` / `LONGPORT_APP_SECRET` / `LONGPORT_ACCESS_TOKEN` | 官方 SDK 的旧变量名,作为兜底 |
+| `LONGPORT_OAUTH_TOKEN` / `LONGPORT_CLIENT_ID` | 同上,OAuth 的旧变量名兜底 |
 
 ## 实盘与模拟盘
 

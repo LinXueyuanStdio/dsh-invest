@@ -3,6 +3,7 @@ import {
   baseUrlOf,
   buildSignedRequest,
   credentialsFromEnv,
+  credentialsFromRecord,
   isRateLimited,
   isUnauthorized,
   LongbridgeApiError,
@@ -38,6 +39,20 @@ describe('网关与凭据', () => {
       LONGPORT_APP_SECRET: 's',
       LONGPORT_ACCESS_TOKEN: 't',
     })).toEqual({ appKey: 'k', appSecret: 's', accessToken: 't' });
+  });
+
+  it('OAuth 2.0:token + client id,不需要 app secret', () => {
+    expect(credentialsFromEnv({
+      LONGBRIDGE_OAUTH_TOKEN: 'tok',
+      LONGBRIDGE_CLIENT_ID: 'client-uuid',
+    })).toEqual({ appKey: 'client-uuid', appSecret: '', accessToken: 'Bearer tok' });
+    expect(credentialsFromRecord({
+      appKey: 'client-uuid',
+      appSecret: '',
+      accessToken: 'Bearer tok',
+    })).toEqual({ appKey: 'client-uuid', appSecret: '', accessToken: 'Bearer tok' });
+    // 没有 Bearer 前缀又没 secret:不把它猜成 OAuth。
+    expect(credentialsFromRecord({ appKey: 'k', accessToken: 't' })).toBeUndefined();
   });
 
   it('账户注入的密钥逐项优先,环境变量只补缺', () => {
@@ -85,6 +100,20 @@ describe('签名的请求形状', () => {
     });
     expect(signed.init.headers['content-type']).toBe('application/json; charset=utf-8');
     expect(signed.init.body).toBe('{"symbol":"700.HK","submitted_quantity":"100"}');
+  });
+
+  it('OAuth 模式:发 Bearer、不加签名头,X-Api-Key 用 client id', () => {
+    const signed = buildSignedRequest({
+      baseUrl: 'https://openapi.test',
+      credentials: { appKey: 'client-uuid', appSecret: '', accessToken: 'Bearer tok' },
+      method: 'POST',
+      path: '/quote/quotes',
+      body: { symbol: ['700.HK'] },
+      timestamp: 1_700_000_000,
+    });
+    expect(signed.init.headers['authorization']).toBe('Bearer tok');
+    expect(signed.init.headers['x-api-key']).toBe('client-uuid');
+    expect(signed.init.headers['x-api-signature']).toBeUndefined();
   });
 
   it('us_ 前缀的凭据走 us 数据中心;模拟盘加 x-papertrading', () => {

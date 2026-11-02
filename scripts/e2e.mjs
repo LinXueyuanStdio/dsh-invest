@@ -28,6 +28,7 @@ const CORE_DIR = join(ROOT, 'packages', 'dsh-invest');
 const PROVIDER_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-tencent-finance');
 const BINANCE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-binance');
 const CCXT_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-ccxt');
+const LONGBRIDGE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-longbridge');
 const PLUGIN_DIR = join(ROOT, 'packages', 'dsh-invest-watchlist');
 
 /** 本机/CI 的 dsh 命令是否存在。 */
@@ -203,6 +204,7 @@ async function main() {
     runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-tencent-finance'], { env });
     runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-binance'], { env });
     runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-ccxt'], { env });
+    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-longbridge'], { env });
     runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest'], { env });
     run('dsh', ['plugin', '--profile', 'web', 'add', CORE_DIR], { env });
     // 数据源插件只有 host 半:它必须比图表/自选的 e2e 先装进同一个 profile,
@@ -213,6 +215,8 @@ async function main() {
     run('dsh', ['plugin', '--profile', 'web', 'add', BINANCE_DIR], { env });
     // CCXT 插件:默认用 mock 模块(104 所本地可点),真实公网烟测用 DSH_E2E_REAL_CCXT=1。
     run('dsh', ['plugin', '--profile', 'web', 'add', CCXT_DIR], { env });
+    // 长桥:OAuth token 或 Legacy API Key 只经启动环境传给宿主,不写进 profile/设置文件。
+    run('dsh', ['plugin', '--profile', 'web', 'add', LONGBRIDGE_DIR], { env });
     run('dsh', ['plugin', '--profile', 'web', 'add', PLUGIN_DIR], { env });
     // 覆盖 workspace-controller 的默认 Documents 位置；patch 替换整行 config。
     await writeFile(
@@ -227,6 +231,10 @@ async function main() {
       console.info(`[e2e] CCXT mock: ${mock}`);
     } else {
       delete process.env.DSH_INVEST_CCXT_MODULE;
+    }
+    if ((process.env.LONGBRIDGE_OAUTH_TOKEN ?? '') === ''
+      && (process.env.LONGBRIDGE_ACCESS_TOKEN ?? '') === '') {
+      console.warn('[e2e] 没有 LONGBRIDGE_OAUTH_TOKEN / LONGBRIDGE_ACCESS_TOKEN:e2e/longbridge 的故事会失败');
     }
     dsh = startDsh({ home, workspace });
     const appUrl = await dsh.url;
