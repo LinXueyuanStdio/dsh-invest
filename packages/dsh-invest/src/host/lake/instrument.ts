@@ -97,7 +97,8 @@ function instrumentPath(root: string, key: SeriesKey): string {
   return join(root, key.venue, key.marketType, key.symbol, 'instrument.json');
 }
 
-async function writeJsonAtomic(path: string, value: unknown): Promise<void> {
+/** 写一份 JSON：`.tmp` + fsync + rename（读者永远看不到半份）。 */
+export async function writeJsonAtomic(path: string, value: unknown): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   const tmp = `${path}.tmp`;
   await writeFile(tmp, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
