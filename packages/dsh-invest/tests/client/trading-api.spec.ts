@@ -333,7 +333,7 @@ it('posts account/strategy/run and reads the run back', async () => {
       { at: 3, equity: 'bad', cash: 1000, positionsValue: 10 },
     ];
     const equity = apiWith({ runId: 'r1', points });
-    await expect(equity.api.readRunEquity?.('r1')).resolves.toEqual({ runId: 'r1', points: points.slice(0, 2) });
+    await expect(equity.api.readRunEquity?.('r1')).resolves.toEqual({ runId: 'r1', points: points.slice(0, 2), hasMore: false });
     expect(equity.calls[0]?.url).toBe('/dsh-invest/trading/runs/r1/equity');
     await expect(apiWith({ runId: 'r1', points: null }).api.readRunEquity?.('r1')).rejects.toThrow('权益曲线响应形状不符');
   });
