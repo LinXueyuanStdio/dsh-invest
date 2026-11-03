@@ -375,8 +375,8 @@ describe('getSymbolInfo / resolveSymbolIcon / getCalendar / configure', () => {
     expect(url.searchParams.get('ticker')).toBe('BTCUSDT');
     expect(info).toEqual({
       ticker: 'BTCUSDT',
-      tickerid: 'binance.host:BTCUSDT',
-      prefix: 'binance.host',
+      tickerid: 'binance:BTCUSDT',
+      prefix: 'binance',
       description: 'BTC / USDT',
       type: 'crypto',
       basecurrency: 'BTC',

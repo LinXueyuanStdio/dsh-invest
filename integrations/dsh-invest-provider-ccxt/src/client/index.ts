@@ -10,8 +10,6 @@
  * @module dsh-invest-provider-ccxt/client
  */
 
-import { CoinbaseProvider } from '@luxalgo/vela/providers/coinbase';
-import { HyperliquidProvider } from '@luxalgo/vela/providers/hyperliquid';
 import type { CtxLike, InjectedCtxLike } from '../shared/register.ts';
 
 /** 插件名(宿主 loader 诊断用,必须与包名一致)。 */
@@ -38,9 +36,17 @@ interface InvestLike {
 
 /** 要注册的 provider:只有 Coinbase / Hyperliquid 有浏览器直连实现。 */
 function registrations(): Parameters<ChartRegistryLike['register']>[0][] {
+  /*
+   * **只声明周期,不注册浏览器直连实现**。
+   *
+   * 原先 `coinbase` / `hyperliquid` 用的是 Vela 自带 provider,它们在浏览器里直接
+   * 打交易所(Vela 建索引时逐个拉整份目录,页面开着就每分钟一次)。规矩改成「前端
+   * 不取数」之后,这两个源的数据一律走宿主的 `/data/:venue/*`(宿主有代理、gzip、
+   * 行情湖与计量);这里只留下周期表,让宿主的同一个源报同样的周期。
+   */
   return [
-    { id: 'coinbase', create: () => new CoinbaseProvider(), timeframes: TIMEFRAMES.coinbase },
-    { id: 'hyperliquid', create: () => new HyperliquidProvider(), timeframes: TIMEFRAMES.hyperliquid },
+    { id: 'coinbase', timeframes: TIMEFRAMES.coinbase },
+    { id: 'hyperliquid', timeframes: TIMEFRAMES.hyperliquid },
     { id: 'okx', timeframes: TIMEFRAMES.default },
     { id: 'bybit', timeframes: TIMEFRAMES.default },
     { id: 'kraken', timeframes: TIMEFRAMES.default },

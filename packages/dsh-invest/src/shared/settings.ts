@@ -532,12 +532,27 @@ export function normalizeSettings(raw: unknown): InvestSettings {
 }
 
 /**
- * 数据源在图表里的 provider 名:`binance` → `BINANCE.HOST`。
+ * 数据源在图表里的 provider 名:`binance` → `BINANCE`。
+ *
+ * **只有一种写法**:裸 provider id。数据全部由宿主取(`hostProviderFor`),所以
+ * 不再需要 `.HOST` 后缀来区分「本地」与「直连」—— 前端不再直连任何交易所。
  * @param providerId - 设置里的 provider id。
  * @returns 标的的 provider 段。
  */
 export function hostProviderLabel(providerId: string): string {
-  return `${providerId.toUpperCase()}.HOST`;
+  return providerId.toUpperCase();
+}
+
+/**
+ * 把历史写法 `VENUE.HOST:TICKER` 归一成 `VENUE:TICKER`。
+ *
+ * 老图文档、旧 skill 提示与外部脚本里都出现过 `.HOST`。读进来时一律归一,写出去
+ * 只有裸写法 —— 「只认一种写法」不能靠调用方记得。
+ * @param symbol - 可能带 `.HOST` 的标的。
+ * @returns 不含 `.HOST` 的标的(其余原样)。
+ */
+export function bareSymbol(symbol: string): string {
+  return symbol.replace(/\.host(?=:|$)/i, '');
 }
 
 /** 一个宿主源最终使用的代理(解析 global/none/custom)。 */

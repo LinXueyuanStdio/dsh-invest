@@ -214,10 +214,10 @@ describe('自选联动', () => {
     active = 'binance:SOLUSDT';
     for (const listener of [...listeners]) listener();
     await settle();
-    expect(lastController().getState().symbol).toBe('BINANCE.HOST:SOLUSDT');
+    expect(lastController().getState().symbol).toBe('BINANCE:SOLUSDT');
     for (const listener of [...listeners]) listener();
     await settle();
-    expect(lastController().getState().symbol).toBe('BINANCE.HOST:SOLUSDT');
+    expect(lastController().getState().symbol).toBe('BINANCE:SOLUSDT');
     active = null;
     for (const listener of [...listeners]) listener();
     await settle();
@@ -225,7 +225,7 @@ describe('自选联动', () => {
     active = 'binance:XRPUSDT';
     for (const listener of [...listeners]) listener();
     await settle();
-    expect(lastController().getState().symbol).toBe('BINANCE.HOST:SOLUSDT');
+    expect(lastController().getState().symbol).toBe('BINANCE:SOLUSDT');
     fake.failSetSymbol = false;
     view.unmount();
     setPageInvest(undefined);
@@ -381,7 +381,7 @@ describe('文档来源与降级', () => {
 
 describe('数据源信息不再占一行', () => {
   it('页面里没有 provider 文案，也没有设置/交易按钮（它们在标签条 header 里）', async () => {
-    mountTestShell([okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE.HOST:BTCUSDT' })]);
+    mountTestShell([okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE:BTCUSDT' })]);
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
@@ -400,7 +400,7 @@ describe('数据源信息不再占一行', () => {
       custom: [{ id: 'myapi', label: 'My API', urlTemplate: 'https://example.test/bars' }],
     });
     mountTestShell(
-      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'MYAPI.HOST:BTC' })],
+      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'MYAPI:BTC' })],
       undefined,
       async (init) => {
         if (init?.method === 'PUT') {
@@ -422,7 +422,7 @@ describe('数据源信息不再占一行', () => {
       await new Promise((resolve) => { setTimeout(resolve, 0); });
     });
     expect(put?.custom.map((provider) => provider.id)).toEqual(['myapi']);
-    expect(controller().getState().symbol).toBe('MYAPI.HOST:BTC');
+    expect(controller().getState().symbol).toBe('MYAPI:BTC');
     view.unmount();
   });
 });
@@ -430,7 +430,7 @@ describe('数据源信息不再占一行', () => {
 describe('第一行的状态与引导', () => {
   it('宿主标的也不显示「宿主缓存」/asOf —— 实现细节只在设置里', async () => {
     fake.asOf = 1729000000000;
-    mountTestShell([okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE.HOST:BTCUSDT' })]);
+    mountTestShell([okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE:BTCUSDT' })]);
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
@@ -930,7 +930,7 @@ describe('设置对话框:打开、读取失败与保存', () => {
   it('设置读取失败:图表照常画,对话框给出可读错误;重试后恢复', async () => {
     let settingsCalls = 0;
     mountTestShell(
-      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'COINBASE.HOST:BTC-USD' })],
+      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'COINBASE:BTC-USD' })],
       undefined,
       () => {
         settingsCalls += 1;
@@ -942,7 +942,7 @@ describe('设置对话框:打开、读取失败与保存', () => {
 
     // fail open:框架、画布与降级前的标的都在。
     expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
-    expect(controller().options['symbol']).toBe('COINBASE.HOST:BTC-USD');
+    expect(controller().options['symbol']).toBe('COINBASE:BTC-USD');
 
     await openSettings();
     expect(q('.dsh-invest-dialog-state').textContent)
@@ -957,7 +957,7 @@ describe('设置对话框:打开、读取失败与保存', () => {
   it('保存只写设置:不碰图表标的,也不会出现「当前源」字段', async () => {
     let put: InvestSettings | undefined;
     mountTestShell(
-      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE.HOST:BTCUSDT' })],
+      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE:BTCUSDT' })],
       undefined,
       (init) => {
         if ((init?.method ?? 'GET') === 'PUT') {
@@ -975,13 +975,13 @@ describe('设置对话框:打开、读取失败与保存', () => {
     await press(footer.at(-1) ?? null);
 
     expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect(controller().getState().symbol).toBe('BINANCE.HOST:BTCUSDT');
+    expect(controller().getState().symbol).toBe('BINANCE:BTCUSDT');
     view.unmount();
   });
 
   it('保存失败:对话框留在原地显示原因,图表不切换', async () => {
     mountTestShell(
-      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE.HOST:BTCUSDT' })],
+      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE:BTCUSDT' })],
       undefined,
       (init) => ((init?.method ?? 'GET') === 'PUT' ? failed() : okSettings(DEFAULT_SETTINGS)),
     );
@@ -994,7 +994,7 @@ describe('设置对话框:打开、读取失败与保存', () => {
 
     expect(q('.dsh-invest-dialog-error').textContent).toContain('保存失败');
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
-    expect(controller().getState().symbol).toBe('BINANCE.HOST:BTCUSDT');
+    expect(controller().getState().symbol).toBe('BINANCE:BTCUSDT');
     view.unmount();
   });
 
@@ -1004,7 +1004,7 @@ describe('设置对话框:打开、读取失败与保存', () => {
       custom: [{ id: 'myapi', label: 'My API', urlTemplate: 'https://example.test/bars' }],
     });
     mountTestShell(
-      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'MYAPI.HOST:BTC' })],
+      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'MYAPI:BTC' })],
       undefined,
       () => new Promise<FetchResponseLike>((resolve) => { release = resolve; }),
     );
@@ -1035,7 +1035,7 @@ describe('插件 venue', () => {
 
   it('/sources 的 venue 进 provider 表,周期表进 host adapter', async () => {
     mountTestShell(
-      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'TENCENT.HOST:600519' })],
+      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'TENCENT:600519' })],
       undefined,
       undefined,
       [tencent, { id: 'meta-only', label: '元数据源' }],
@@ -1066,7 +1066,7 @@ describe('插件 venue', () => {
   it('保存不动标的:TENCENT 文档原样留着', async () => {
     let put: InvestSettings | undefined;
     mountTestShell(
-      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'TENCENT.HOST:600519' })],
+      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'TENCENT:600519' })],
       undefined,
       (init) => {
         if ((init?.method ?? 'GET') === 'PUT') {
@@ -1087,7 +1087,7 @@ describe('插件 venue', () => {
       await new Promise((resolve) => { setTimeout(resolve, 0); });
     });
 
-    expect(controller().getState().symbol).toBe('TENCENT.HOST:600519');
+    expect(controller().getState().symbol).toBe('TENCENT:600519');
     view.unmount();
   });
 });

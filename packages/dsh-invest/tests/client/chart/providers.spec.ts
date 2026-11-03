@@ -13,26 +13,22 @@ import { describe, expect, it } from 'vitest';
 import { createVelaProviders, hostProviderFor } from '../../../src/client/chart/vela-controller.ts';
 
 describe('createVelaProviders', () => {
-  it('每个启用源都有 <id>.host 与裸 <id>,且裸 id 也指向宿主', () => {
+  it('每个启用源只有一个裸 id,而且全部来自宿主', () => {
     const sentinel = { sentinel: true, listSymbols: async () => [] };
     const providers = createVelaProviders(['binance', 'binancefutures', 'coinbase'], [
-      // 插件注册的浏览器直连实现:同名时不能把宿主挤掉(宿主才有代理/gzip/湖)。
+      // 插件的浏览器直连实现:不再进表(前端不取数)。
       { id: 'coinbase', create: () => sentinel as never },
     ]);
+    expect(Object.keys(providers).sort()).toEqual(['binance', 'binancefutures', 'coinbase']);
     for (const id of ['binance', 'binancefutures', 'coinbase']) {
-      expect(providers[`${id}.host`], id).toBeTypeOf('function');
-      expect(providers[`${id}.host`]!(), `${id}.host 是宿主`).toBe(hostProviderFor(id));
-      expect(providers[id], `${id} 必须有裸 key`).toBeTypeOf('function');
-      expect(providers[id]!(), `${id} 的裸 key 也是宿主`).toBe(hostProviderFor(id));
+      expect(providers[id]!(), id).toBe(hostProviderFor(id));
       expect(providers[id]!()).not.toBe(sentinel);
     }
+    expect(providers['binance.host']).toBeUndefined();
   });
 
-  it('没有列进 providerIds 的直连插件源保持原样', () => {
-    const sentinel = { sentinel: true, listSymbols: async () => [] };
-    const providers = createVelaProviders(['binance'], [
-      { id: 'kraken', create: () => sentinel as never },
-    ]);
-    expect(providers['kraken']?.()).toBe(sentinel);
+  it('没有列进 providerIds 的源不在表里', () => {
+    const providers = createVelaProviders(['binance'], []);
+    expect(Object.keys(providers)).toEqual(['binance']);
   });
 });

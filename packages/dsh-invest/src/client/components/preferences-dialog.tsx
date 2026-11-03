@@ -596,7 +596,7 @@ export function PreferencesDialog({
           <span className="dsh-invest-dialog-provider-name">{provider.label}</span>
         </label>
         <span className="dsh-invest-dialog-kind">{t('prefs.data.builtin')}</span>
-        <code className="dsh-invest-dialog-provider-code">{provider.id.toUpperCase()}.HOST</code>
+        <code className="dsh-invest-dialog-provider-code">{provider.id.toUpperCase()}</code>
       </div>
       <div className="dsh-invest-dialog-provider-fields">
         <label className="dsh-invest-dialog-field">
@@ -639,7 +639,7 @@ export function PreferencesDialog({
           <span className="dsh-invest-dialog-provider-name">{provider.id}</span>
         </label>
         <span className="dsh-invest-dialog-kind">{t('prefs.data.custom')}</span>
-        <code className="dsh-invest-dialog-provider-code">{provider.id.toUpperCase()}.HOST</code>
+        <code className="dsh-invest-dialog-provider-code">{provider.id.toUpperCase()}</code>
         <div className="dsh-invest-dialog-provider-actions">
           <button
             type="button"
@@ -717,7 +717,7 @@ export function PreferencesDialog({
         <div className="dsh-invest-dialog-provider-head">
           <span className="dsh-invest-dialog-provider-name">{source.label}</span>
           <span className="dsh-invest-dialog-kind">{t('prefs.data.exchange')}</span>
-          <code className="dsh-invest-dialog-provider-code">{source.id.toUpperCase()}.HOST</code>
+          <code className="dsh-invest-dialog-provider-code">{source.id.toUpperCase()}</code>
         </div>
         <p className="dsh-invest-dialog-hint">
           {connection === undefined ? source.connectionId : connection.label}
