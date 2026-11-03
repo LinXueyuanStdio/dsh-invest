@@ -74,9 +74,10 @@ import { createFullAccessRule, createHumanApprovalRule, createRiskRuleRegistry, 
 import { createTradingRuntime, type TradingRuntime } from './host/trading/runtime.ts';
 import { createMarketWatch } from './host/trading/market-watch.ts';
 import { createWebSocketAgent, parseProxyUrl } from './host/feed/proxy.ts';
-import { createLiveBars, type LiveBars, type LiveSocket } from './host/feed/live.ts';
+import { createLiveBars, type LiveBars, type LiveBarEvent, type LiveSocket, type LiveTransport } from './host/feed/live.ts';
 import { VENUE_STREAMS } from './host/feed/streams.ts';
 import { createMarketStreams } from './host/feed/market-stream.ts';
+import { createLiveRegistry } from './host/feed/live-registry.ts';
 import { MARKET_STREAM_PATH } from './shared/market-stream.ts';
 import { selectSignalPlot } from './host/trading/signal-script.ts';
 import { handleTradingRoute } from './host/trading/routes.ts';
@@ -1837,8 +1838,32 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     }
     return live;
   };
-  const marketStreams = createMarketStreams({
+  /*
+   * 共享实时订阅:盯盘(给 Run 喂价、触发保护单)与浏览器推送要的是**同一份**数据,
+   * 各自建一条上游等于两条 WS + 两套轮询回退。注册表把 `(root, venue, ticker, tf)`
+   * 收成一条,两个消费者都是它的监听者。
+   */
+  const liveRegistry = createLiveRegistry({
     liveFor: liveForRoot,
+    warn: (message) => console.warn(`[dsh-invest] ${message}`),
+  });
+  disposers.push(() => { liveRegistry.stop(); });
+  /** 把注册表适配成 `LiveBars` 的形状:两个消费方的契约都不用动。 */
+  const liveSourceFor = (root: string) => ({
+    subscribe: (
+      query: { venue: string; ticker: string; timeframe: string },
+      onBar: (event: LiveBarEvent) => void,
+    ) => {
+      const handle = liveRegistry.subscribe({ root, ...query }, onBar);
+      return {
+        query,
+        transport: () => handle.transport() as LiveTransport,
+        stop: () => { handle.stop(); },
+      };
+    },
+  });
+  const marketStreams = createMarketStreams({
+    liveFor: (root) => liveSourceFor(root),
     resolveRoot: async (sessionId) => resolveWorkspace.resolve(sessionId === undefined ? {} : { sessionId }),
     warn: (message) => console.warn(`[dsh-invest] ${message}`),
   });
@@ -1935,6 +1960,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           const result = await feed.bars({ venue, ticker, timeframe, limit });
           return result.bars;
         },
+        // 盯盘与浏览器推送共用一条上游:同一个 (venue, ticker, tf) 只订一次。
+        live: liveSourceFor(root),
         observe: (input) => created.observePrice(input),
         connect: async (url, query) => {
           const settings = settingsRuntime;
