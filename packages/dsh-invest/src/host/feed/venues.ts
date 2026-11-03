@@ -55,8 +55,40 @@ export interface VenueLakeMap {
   readonly timeframe: (timeframe: string) => string | undefined;
 }
 
+/**
+ * 一行 24 小时快照。字段是筛选最小集:自选的动态分组只用这三个数。
+ *
+ * 为什么由宿主提供:这些数以前是浏览器直连交易所的 `ticker/24hr` 拿的 ——
+ * 「前端不取数」之后一律走宿主(代理、gzip、60 秒缓存、计量都在这一侧)。
+ */
+export interface VenueTicker {
+  /** 上游写法(与 `symbols` 的 ticker 同一套)。 */
+  readonly ticker: string;
+  readonly price: number;
+  /** 24 小时涨跌幅(百分数,`1.5` 表示 +1.5%)。 */
+  readonly changePct?: number;
+  /** 24 小时计价成交额。 */
+  readonly quoteVolume?: number;
+}
+
+/** 一次快照的读取结果。 */
+export interface FeedTickersResult {
+  readonly tickers: VenueTicker[];
+  /** 宿主拿到这份快照的时刻。 */
+  readonly asOf: number;
+}
+
 /** 一个交易所的接入配置。 */
 export interface Venue {
+  /**
+   * 24 小时快照(可选)。不声明时 `/data/:venue/tickers` 回 `not-covered`。
+   *
+   * 与 `request`/`parse` 同一条纪律:怎么拼 URL、怎么读字段都在 provider 里。
+   */
+  readonly tickers?: {
+    request(): { url: string; init?: VenueInit };
+    parse(payload: unknown): VenueTicker[];
+  };
   /**
    * 这个源在行情湖里的身份;不声明就表示「不参与湖」,读取永远走上游(旧行为)。
    */

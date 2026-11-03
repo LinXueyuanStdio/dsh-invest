@@ -139,3 +139,37 @@ describe('Binance venue 标的枚举', () => {
     expect(() => BINANCE.parseSymbols?.({ symbols: [{ status: 'TRADING' }] })).toThrow();
   });
 });
+
+describe('24 小时快照', () => {
+  it('现货与永续各用自己的端点,解析同一份形状', () => {
+    const row = { symbol: 'BTCUSDT', lastPrice: '100.5', priceChangePercent: '1.25', quoteVolume: '9999' };
+    for (const [venue, path] of [
+      [binanceVenue('https://data-api.binance.vision'), '/api/v3/ticker/24hr'],
+      [binanceFuturesVenue('https://fapi.binance.com'), '/fapi/v1/ticker/24hr'],
+    ] as const) {
+      expect(venue.tickers?.request().url).toBe(`https://${venue.id === 'binance' ? 'data-api.binance.vision' : 'fapi.binance.com'}${path}`);
+      expect(venue.tickers?.parse([row])).toEqual([
+        { ticker: 'BTCUSDT', price: 100.5, changePct: 1.25, quoteVolume: 9999 },
+      ]);
+    }
+  });
+
+  it('坏行丢掉,不让一行毁掉整份', () => {
+    const venue = binanceVenue('https://data-api.binance.vision');
+    expect(venue.tickers?.parse([
+      { symbol: 'BTCUSDT', lastPrice: '1' },
+      { symbol: '', lastPrice: '1' },
+      { lastPrice: '1' },
+      { symbol: 'ETHUSDT', lastPrice: 'not-a-number' },
+      null,
+      'x',
+    ])).toEqual([{ ticker: 'BTCUSDT', price: 1 }]);
+  });
+
+  it('测试网的快照打测试网端点,不会串到线上', () => {
+    const venue = binanceTestnetVenue('https://testnet.binance.vision');
+    expect(venue.tickers?.request().url).toBe('https://testnet.binance.vision/api/v3/ticker/24hr');
+    // 湖是线上行情:测试网必须摘掉,快照则用自己那个 base。
+    expect(venue.lake).toBeUndefined();
+  });
+});

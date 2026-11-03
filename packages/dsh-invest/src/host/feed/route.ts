@@ -133,13 +133,14 @@ export async function handleBarsRoute(
   if (method !== 'GET' && method !== 'HEAD') return false;
   const barsMatch = /^\/data\/([^/]+)\/bars$/.exec(path);
   const symbolsMatch = /^\/data\/([^/]+)\/symbols$/.exec(path);
+  const tickersMatch = /^\/data\/([^/]+)\/tickers$/.exec(path);
   const symbolMatch = /^\/data\/([^/]+)\/symbol$/.exec(path);
-  if (barsMatch === null && symbolsMatch === null && symbolMatch === null) return false;
+  if (barsMatch === null && symbolsMatch === null && symbolMatch === null && tickersMatch === null) return false;
 
   try {
     let venue: string;
     try {
-      venue = decodeURIComponent((barsMatch ?? symbolsMatch ?? symbolMatch)![1] ?? '');
+      venue = decodeURIComponent((barsMatch ?? symbolsMatch ?? symbolMatch ?? tickersMatch)![1] ?? '');
     } catch {
       throw new FeedError('bad-args', 'venue 不是合法的 URL 编码。');
     }
@@ -158,6 +159,14 @@ export async function handleBarsRoute(
           ...(one.type === undefined ? {} : { type: one.type }),
         })),
       }, false);
+      return true;
+    }
+    if (tickersMatch !== null) {
+      if (feed.tickers === undefined) {
+        throw new FeedError('not-covered', `${venue} 不提供 24 小时快照。`);
+      }
+      // 紧凑输出:一份全市场快照几百到上千行,缩进会翻倍。
+      sendJson(res, 200, await feed.tickers(venue), false);
       return true;
     }
     if (symbolMatch !== null) {

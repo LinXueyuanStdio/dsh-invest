@@ -8,7 +8,7 @@
  * @module dsh-invest-provider-binance/host/venue
  */
 
-import type { Venue } from 'dsh-invest';
+import type { Venue, VenueTicker } from 'dsh-invest';
 import {
   exchangeEntriesOf,
   normalizeBars,
@@ -40,6 +40,33 @@ const LAKE_TIMEFRAMES: Readonly<Record<string, string>> = {
   '720': '12h',
   D: '1d',
 };
+
+/**
+ * `ticker/24hr` 的一行 → 宿主快照行。
+ *
+ * 现货与永续的响应形状一样(`symbol` / `lastPrice` / `priceChangePercent` /
+ * `quoteVolume`,都是字符串),所以两个 venue 共用这一个解析器。
+ * @param payload - 上游 JSON。
+ * @returns 快照行;坏行丢掉,不让一行毁掉整份。
+ */
+export function binanceTickers(payload: unknown): VenueTicker[] {
+  if (!Array.isArray(payload)) return [];
+  return payload.flatMap((row): VenueTicker[] => {
+    if (typeof row !== 'object' || row === null) return [];
+    const item = row as Record<string, unknown>;
+    const ticker = typeof item['symbol'] === 'string' ? item['symbol'] : '';
+    const price = Number(item['lastPrice']);
+    if (ticker === '' || !Number.isFinite(price)) return [];
+    const pct = Number(item['priceChangePercent']);
+    const volume = Number(item['quoteVolume']);
+    return [{
+      ticker,
+      price,
+      ...(Number.isFinite(pct) ? { changePct: pct } : {}),
+      ...(Number.isFinite(volume) ? { quoteVolume: volume } : {}),
+    }];
+  });
+}
 
 /** 行情面的 ticker → 湖里的 symbol。Binance 两边同写法,只做大小写归一。 */
 function lakeTicker(ticker: string): string {
@@ -141,6 +168,15 @@ export function binanceVenue(baseUrl: string): Venue {
       return binanceSymbols(payload, false);
     },
 
+    /*
+     * 24 小时快照(全市场一次请求)。动态分组要按「价 + 涨跌幅 + 成交额」筛全市场,
+     * 逐标的去问是几百次请求;交易所自己就有这份单请求快照。
+     */
+    tickers: {
+      request: () => ({ url: `${baseUrl}/api/v3/ticker/24hr` }),
+      parse: (payload) => binanceTickers(payload),
+    },
+
     parse(payload) {
       return normalizeBars(rowsOf(payload).map((row, index) => {
         const where = `Binance 第 ${index} 行`;
@@ -189,6 +225,11 @@ export function binanceFuturesVenue(baseUrl: string): Venue {
 
     symbolsRequest() {
       return { url: `${baseUrl}/fapi/v1/exchangeInfo` };
+    },
+
+    tickers: {
+      request: () => ({ url: `${baseUrl}/fapi/v1/ticker/24hr` }),
+      parse: (payload) => binanceTickers(payload),
     },
 
     parseSymbols(payload) {
