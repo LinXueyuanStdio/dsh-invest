@@ -16,6 +16,7 @@
  * @module dsh-invest/host/document/shape
  */
 
+import { bareSymbol } from '../../shared/settings.ts';
 import { viewIsUsable } from '../../shared/timeframe.ts';
 import type {
   ChartDocument,
@@ -304,6 +305,25 @@ function parseOrigin(raw: unknown, path: string): Checked<ChartOrigin> {
  * @param raw - `JSON.parse` 的结果(或任何值 —— 调用方不必先自证输入)。
  * @returns 成功时给文档;失败时给封闭的失败码与可读的消息。
  */
+/**
+ * 递归把对象里所有 `symbol` 字符串归一成裸写法。
+ *
+ * `workspace` 是 Vela 的整块状态(多 cell / 布局 / 每格指标),我们只对**名为
+ * `symbol` 的字符串**动手:其余字段原样保留,不做结构假设。
+ * @param value - 任意 JSON 值。
+ * @returns 归一后的副本。
+ */
+export function normalizeSymbolsDeep(value: unknown): unknown {
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value)) return value.map((item) => normalizeSymbolsDeep(item));
+  if (typeof value !== 'object' || value === null) return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    out[key] = key === 'symbol' && typeof item === 'string' ? bareSymbol(item) : normalizeSymbolsDeep(item);
+  }
+  return out;
+}
+
 export function parseDocument(raw: unknown): DocumentParseResult {
   if (!isRecord(raw)) {
     return { ok: false, code: 'malformed-source', message: '文档必须是 JSON 对象' };
@@ -348,7 +368,16 @@ export function parseDocument(raw: unknown): DocumentParseResult {
       ...raw,
       schemaVersion: 1,
       revision: revision.value,
-      symbol: symbol.value,
+      /*
+       * 标的一律归一成裸写法(`BINANCE.HOST:BTCUSDT` → `BINANCE:BTCUSDT`)。
+       * `.HOST` 是浏览器直连时代的后缀,现在所有源都走宿主,一个源只有一个名字;
+       * 老文档读进来就地归一,下次保存写出去的就是裸写法。
+       */
+      symbol: bareSymbol(symbol.value),
+      // `workspace` 是 Vela 的整块状态,多 cell 的标的藏在里面:同一套归一。
+      ...(raw['workspace'] === undefined
+        ? {}
+        : { workspace: normalizeSymbolsDeep(raw['workspace']) }),
       timeframe: timeframe.value,
       view: view.value,
       studies: studies.value,
