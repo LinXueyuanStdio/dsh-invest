@@ -14,7 +14,7 @@
 import type { RangeSpec } from '../../../shared/market/series.ts';
 import { coverageOf } from '../coverage.ts';
 import { fundingCoverage, readFunding } from '../funding.ts';
-import { readInstrument } from '../instrument.ts';
+import { readIndex, readInstrument } from '../instrument.ts';
 import { seriesIdOf } from '../paths.ts';
 import { readSeries } from '../read.ts';
 import { recordBars } from '../record.ts';
@@ -119,6 +119,13 @@ export function createLakeReader(deps: () => LakeRouteDeps | undefined): LakeRea
 
     autoKeys() {
       return required().autoKeys();
+    },
+
+    async instruments(venue, marketType) {
+      const index = await readIndex(required().root).catch(() => undefined);
+      if (index === undefined) return undefined;
+      return index.instruments.filter((file) => file.venue === venue
+        && (marketType === undefined || file.marketType === marketType));
     },
 
     async record(key, bars): Promise<void> {

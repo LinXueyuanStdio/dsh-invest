@@ -348,6 +348,9 @@ export interface HostFeedBuildOptions extends FeedTransportOptions {
    * 不给则完全不碰磁盘(测试默认如此)。
    */
   readonly symbolsDisk?: SymbolsDiskCache;
+  /** 湖里的标的目录(见 `HostFeedOptions.lakeIndex`)。 */
+  readonly lakeIndex?: (query: { readonly venue: string; readonly marketType: string })
+    => Promise<readonly LakeInstrumentRow[] | undefined>;
 }
 
 /**
@@ -385,6 +388,7 @@ export function createHostFeedFor(
     venues,
     ...(options.diskCache === undefined ? {} : { diskCache: options.diskCache }),
     ...(options.symbolsDisk === undefined ? {} : { symbolsDisk: options.symbolsDisk }),
+    ...(options.lakeIndex === undefined ? {} : { lakeIndex: options.lakeIndex }),
   });
 }
 
@@ -469,6 +473,24 @@ export interface HostFeedOptions {
   readonly diskCache?: BarsDiskCache;
   /** 标的目录的落盘副本;不给则完全不碰磁盘。 */
   readonly symbolsDisk?: SymbolsDiskCache;
+  /**
+   * 湖里的标的目录(`_meta/instruments.index.json`)。
+   *
+   * 给了就**先读它**(目录与 K 线同一个来源),空/失败才落回磁盘与上游 —— 否则会
+   * 出现「图上能画、选择器里搜不到」的两份缓存。
+   */
+  readonly lakeIndex?: (query: {
+    readonly venue: string;
+    readonly marketType: string;
+  }) => Promise<readonly LakeInstrumentRow[] | undefined>;
+}
+
+/** 湖里的一行标的(只取目录需要的字段)。 */
+export interface LakeInstrumentRow {
+  readonly symbol: string;
+  readonly marketType: string;
+  readonly status: string;
+  readonly tickSize?: number;
 }
 
 /** `limit` 的缺省值与上限;路由也按上限校验。 */
@@ -866,6 +888,21 @@ async function fetchSymbolsSdk(
  * @param options - 上游读取面、venue 集合、时钟与容量。
  * @returns 缓存面。
  */
+/**
+ * 湖里的 symbol → 行情面的 ticker。
+ *
+ * `encodeLakeSymbol` 的反向操作;不是合法编码时原样返回(坏行不该让整份目录失败)。
+ * @param symbol - 湖里存的 symbol。
+ * @returns 解码后的 ticker。
+ */
+function decodeLakeSymbolText(symbol: string): string {
+  try {
+    return decodeURIComponent(symbol);
+  } catch {
+    return symbol;
+  }
+}
+
 /** 24 小时快照的复用期:一分钟一次足够筛选,而一份快照是几百 KB。 */
 const TICKERS_TTL_MS = 60_000;
 
@@ -918,6 +955,34 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
     const cached = symbolCache.get(key);
     if (cached !== undefined && now() < cached.expiresAt) {
       return { symbols: cloneSymbols(cached.symbols), asOf: cached.asOf };
+    }
+    /*
+     * 湖里那份目录优先:它与 K 线是同一次采集写下的,所以「选择器里有的」与
+     * 「图能画的」天然一致;空或失败才落回磁盘/上游。
+     */
+    const lakeMap = venue.lake;
+    if (lakeMap !== undefined && options.lakeIndex !== undefined) {
+      try {
+        const rows = await options.lakeIndex({ venue: lakeMap.venue, marketType: lakeMap.marketType });
+        if (rows !== undefined && rows.length > 0) {
+          const symbols = rows
+            .filter((row) => row.status === '' || row.status === 'TRADING')
+            .map((row): VenueSymbol => ({
+              // 湖存的是编码过的 symbol(ccxt 的 `BTC/USDT` → `BTC%2FUSDT`);解回来
+              // 才是行情面的 ticker。Binance 那种裸写法解码后不变。
+              ticker: decodeLakeSymbolText(row.symbol),
+              description: decodeLakeSymbolText(row.symbol),
+              type: lakeMap.marketType === 'spot' ? 'crypto' : 'futures',
+              ...(row.tickSize === undefined ? {} : { mintick: row.tickSize }),
+            }));
+          if (symbols.length > 0) {
+            symbolCache.set(key, { symbols: cloneSymbols(symbols), asOf: now(), expiresAt: now() + symbolsTtlMs });
+            return { symbols: cloneSymbols(symbols), asOf: now() };
+          }
+        }
+      } catch {
+        // 湖还没起来/索引坏了:落回磁盘与上游,不让目录读失败。
+      }
     }
     /*
      * 内存过期之后先看磁盘:目录是「一天变几次」的东西,而重下一份是几 MB ——

@@ -53,6 +53,7 @@ function makeService(root: string, funding?: FundingSource): InvestLake {
   touch: async () => undefined,
   sweep: async () => undefined,
   autoKeys: () => [],
+  instruments: async () => undefined,
     root,
     listSeries: async () => [],
     readSeries: async () => [],
