@@ -30,6 +30,7 @@ import { describeError } from '../../shared/errors.ts';
 import type { InvestSettings, ProxySettings } from '../../shared/settings.ts';
 import type { BarsDiskCache } from './bars-cache.ts';
 import { createLru } from './lru.ts';
+import type { TrafficMeter } from './meter.ts';
 import { createProxyFetch, parseProxyUrl, type ProxyEndpoint } from './proxy.ts';
 import {
   createVenues,
@@ -104,7 +105,15 @@ export interface FetchJsonInit {
 export type FetchImpl = (
   input: string,
   init?: FetchJsonInit & { signal?: AbortSignal },
-) => Promise<{ readonly status: number; json(): Promise<unknown> }>;
+) => Promise<{
+  readonly status: number;
+  json(): Promise<unknown>;
+  /**
+   * 原始响应体。**可选**:它是公开类型,第三方 provider 的替身只实现了 `json()`。
+   * 缺它时计量按 `JSON.stringify(body)` 估算字节,读语义不变。
+   */
+  text?(): Promise<string>;
+}>;
 
 /** 上游 JSON 读取面。注入而不是直接用 `fetch`,于是单测不碰网络。 */
 export type FetchJson = (
@@ -139,28 +148,76 @@ function isAbortError(error: unknown): boolean {
 export function createFetchJson(
   doFetch: FetchImpl = (input, init) => fetch(input, init),
   timeoutMs = DEFAULT_TIMEOUT_MS,
+  options: { readonly meter?: TrafficMeter } = {},
 ): FetchJson {
+  const meter = options.meter;
   return async (url, init) => {
     const signal = AbortSignal.timeout(timeoutMs);
+    let status = 0;
+    let raw: string | undefined;
+    let body: unknown;
     try {
       const response = await doFetch(url, { ...init, signal });
-      let body: unknown;
-      try {
-        body = await response.json();
-      } catch (error) {
-        // 读 body 时也可能被同一个 signal 打断 —— 那同样要说「超时」,
-        // 而不是被当成坏 JSON 降级成 undefined。
-        if (isAbortError(error)) throw error;
-        body = undefined;
+      status = response.status;
+      if (typeof response.text === 'function') {
+        try {
+          raw = await response.text();
+        } catch (error) {
+          // 读 body 时也可能被同一个 signal 打断 —— 那同样要说「超时」,
+          // 而不是被当成坏 JSON 降级成 undefined。
+          if (isAbortError(error)) throw error;
+          raw = '';
+        }
+        try {
+          body = raw === '' ? undefined : JSON.parse(raw);
+        } catch {
+          body = undefined;
+        }
+      } else {
+        try {
+          body = await response.json();
+        } catch (error) {
+          if (isAbortError(error)) throw error;
+          body = undefined;
+        }
       }
-      return { status: response.status, body };
     } catch (error) {
       if (isAbortError(error)) {
         throw new Error(`上游请求超时(${timeoutMs}ms),请稍后重试。`);
       }
       throw error;
+    } finally {
+      meter?.record({
+        host: hostOf(url),
+        route: routeOf(url, init?.method),
+        requestBytes: typeof init?.body === 'string' ? Buffer.byteLength(init.body, 'utf8') : 0,
+        responseBytes: raw === undefined
+          // 替身没有 `text()`:只能按序列化后的长度估,量级对了就够诊断。
+          ? (body === undefined ? 0 : Buffer.byteLength(JSON.stringify(body), 'utf8'))
+          : Buffer.byteLength(raw, 'utf8'),
+        ok: status >= 200 && status < 300,
+      });
     }
+    return { status, body };
   };
+}
+
+/** `URL` 出错不该让一次成功的读取变成异常:计量只是旁路。 */
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return '';
+  }
+}
+
+/** 路由 = 方法 + pathname;query 丢掉(它是基数炸弹,见 meter 的文件头)。 */
+function routeOf(url: string, method: string | undefined): string {
+  try {
+    return `${(method ?? 'GET').toUpperCase()} ${new URL(url).pathname}`;
+  } catch {
+    return `${(method ?? 'GET').toUpperCase()} ${url}`;
+  }
 }
 
 /**
@@ -178,6 +235,11 @@ export interface FeedTransportOptions {
   readonly warn?: (message: string) => void;
   /** 测试接缝:用给定代理造一个出站读取面。 */
   readonly createProxy?: (endpoint: ProxyEndpoint) => FetchImpl;
+  /**
+   * 出站计量。**每个工作区一份**(见 `meter.ts` 的 `trafficMeterFor`) ——
+   * 用同一个实例,`/health` 才答得出「这个工作区刚拉了多少」。
+   */
+  readonly meter?: TrafficMeter;
 }
 
 /**
@@ -190,6 +252,11 @@ export interface FeedTransportOptions {
  * @param options - 注入面。
  * @returns 上游读取面。
  */
+/** 只有给了 meter 才多传一个对象:旧调用方的三参形态保持不变。 */
+function meterOption(options: FeedTransportOptions): { meter?: TrafficMeter } {
+  return options.meter === undefined ? {} : { meter: options.meter };
+}
+
 export function createFetchJsonForProxy(
   proxy: ProxySettings,
   options: FeedTransportOptions = {},
@@ -199,10 +266,10 @@ export function createFetchJsonForProxy(
     if (proxy.enabled) {
       options.warn?.(`[dsh-invest] 代理地址不可用(只支持 http://),已回退直连:${proxy.url}`);
     }
-    return createFetchJson(options.fetchImpl, options.timeoutMs);
+    return createFetchJson(options.fetchImpl, options.timeoutMs, meterOption(options));
   }
   const proxied = (options.createProxy ?? createProxyFetch)(endpoint);
-  return createFetchJson(proxied, options.timeoutMs);
+  return createFetchJson(proxied, options.timeoutMs, meterOption(options));
 }
 
 export function createFetchJsonFor(

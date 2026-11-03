@@ -53,6 +53,7 @@ import type { CommitResult, DocumentStore, LoadResult } from './host/document/in
 import { createIndicatorEngineRegistry } from './shared/indicator/registry.ts';
 import type { HostFeed } from './host/feed/index.ts';
 import { handleBarsRoute } from './host/feed/route.ts';
+import { trafficTotal } from './host/feed/meter.ts';
 import { createFetchJsonFor } from './host/feed/index.ts';
 import { createLakeRuntime } from './host/lake/index.ts';
 import { createVenueRegistry } from './host/lake/venues/registry.ts';
@@ -1395,6 +1396,11 @@ export function createInvestHandler(
         // 消费方因此不需要"字段在不在"这种分支,而那正是最容易写错的一种分支。
         ...(storageStatus === undefined ? {} : { storage: storageStatus() }),
         ...(extras?.executorHealth === undefined ? {} : { executorHealth: extras.executorHealth() }),
+        /*
+         * 出站流量：最近一分钟这个工作区打了多少、打到哪。缺了它，「为什么我的流量
+         * 没了」只能靠抓包回答；有了它，一行 `curl /health` 就能看出是哪条 route。
+         */
+        traffic: trafficTotal(),
         ...(extras?.executorFactories === undefined ? {} : { executorFactories: extras.executorFactories() }),
         note: '预览版本:阶段模型 + 宿主行情缓存(/data/:venue/bars,进程内、不落盘)。',
       });
