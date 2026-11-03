@@ -57,8 +57,14 @@ describe('lake planner', () => {
     expect(plans[1]?.to).toBe(now - 200 * DAY - 1);
   });
 
-  it('DEFAULT_SCOPE 能被展开', () => {
-    expect(DEFAULT_SCOPE.subscriptions[0]?.symbols).toBe('*');
-    expect(expandScope(DEFAULT_SCOPE, () => universe).series).toHaveLength(4);
+  it('缺省订阅是空的(读即订阅),而显式的全市场订阅仍能展开', () => {
+    // 默认什么都不采:1000 条常驻序列正是把链路占满的那个旧默认值。
+    expect(DEFAULT_SCOPE.subscriptions).toEqual([]);
+    const all: ScopeFile = {
+      version: 1,
+      revision: 1,
+      subscriptions: [{ venue: 'binance', marketType: 'usdm', symbols: '*', kinds: ['trade'], tf: ['5m', '1h'], since: '-90d' }],
+    };
+    expect(expandScope(all, () => universe).series).toHaveLength(4);
   });
 });

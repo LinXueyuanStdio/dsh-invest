@@ -109,6 +109,18 @@ export function createLakeReader(deps: () => LakeRouteDeps | undefined): LakeRea
       return await fundingCoverage(required().root, key);
     },
 
+    async touch(key, sinceMs): Promise<void> {
+      return await required().touch(key, sinceMs);
+    },
+
+    async sweep(): Promise<void> {
+      return await required().sweep();
+    },
+
+    autoKeys() {
+      return required().autoKeys();
+    },
+
     async record(key, bars): Promise<void> {
       const current = required();
       await recordBars(
