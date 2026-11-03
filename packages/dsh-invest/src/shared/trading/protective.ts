@@ -31,6 +31,16 @@ export interface ProtectiveOrder {
   readonly status: ProtectiveStatus;
   readonly triggeredAt?: number;
   readonly failureCode?: string;
+  /**
+   * 交易所侧那张条件单的 id（下成功才有）。
+   *
+   * 保护单原来是**纯本地**的：它只在 `observePrice` 收到价格时才发平仓单，
+   * 所以 agent 的进程或网络一断，止损就没人盯（2026-11-03 实测断了 9 次、
+   * 累计 12 小时）。补上交易所侧条件单之后，这一条既是冗余也是撤单依据。
+   */
+  readonly venueClientOrderId?: string;
+  /** 交易所侧是否真的挂上了。`false` 表示只有本地兜底。 */
+  readonly venueArmed?: boolean;
 }
 
 /** 挂保护单的入参。 */
@@ -103,12 +113,21 @@ export function protectiveLimitPrice(price: number, side: 'buy' | 'sell', slippa
  */
 export function protectiveCrossed(
   order: Pick<ProtectiveOrder, 'triggerPrice' | 'direction'>,
-  previous: number | undefined,
   price: number,
 ): boolean {
-  if (previous === undefined || !Number.isFinite(previous) || !Number.isFinite(price)) return false;
-  if (!Number.isFinite(order.triggerPrice)) return false;
+  if (!Number.isFinite(price) || !Number.isFinite(order.triggerPrice)) return false;
+  /*
+   * 判据是「价格是否已经到了那条线之外」，**不是「是否从另一侧穿过来」**。
+   *
+   * 旧口径要求 `previous` 在触发价另一侧，于是观测一旦有缺口就永远不触发：
+   * 2026-11-03 的 SOXL 多单就是这样 — 保护单 armed 在 75.2862，WS 反复断开
+   * （client.log 里一串 `ws.close 1005`），等第一笔可用的报价到达时价格已经在
+   * 75 下方，`previous > trigger` 从此恒假，止损**静默失效**。
+   *
+   * 止损的语义本来就该是「比阈值更差就出」。让它依赖一次观测到的穿越，等于
+   * 把保护建立在「报价恰好连续」这个前提上 —— 而报价从来不保证连续。
+   */
   return order.direction === 'above'
-    ? previous < order.triggerPrice && price >= order.triggerPrice
-    : previous > order.triggerPrice && price <= order.triggerPrice;
+    ? price >= order.triggerPrice
+    : price <= order.triggerPrice;
 }

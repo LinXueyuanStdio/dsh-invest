@@ -12,7 +12,12 @@ export interface ProtectiveOrderStore {
   list(runId?: string): readonly ProtectiveOrder[];
   get(id: string): ProtectiveOrder | undefined;
   cancel(id: string): boolean;
-  mark(id: string, status: ProtectiveStatus, patch?: { triggeredAt?: number; failureCode?: string }): ProtectiveOrder | undefined;
+  mark(id: string, status: ProtectiveStatus, patch?: {
+    triggeredAt?: number;
+    failureCode?: string;
+    venueClientOrderId?: string;
+    venueArmed?: boolean;
+  }): ProtectiveOrder | undefined;
   cancelGroup(group: string, exceptId: string): number;
   restore(orders: readonly ProtectiveOrder[]): void;
   snapshot(): readonly ProtectiveOrder[];
@@ -71,6 +76,8 @@ export function createProtectiveOrderStore(): ProtectiveOrderStore {
         status,
         ...(patch.triggeredAt === undefined ? {} : { triggeredAt: patch.triggeredAt }),
         ...(patch.failureCode === undefined ? {} : { failureCode: patch.failureCode }),
+        ...(patch.venueClientOrderId === undefined ? {} : { venueClientOrderId: patch.venueClientOrderId }),
+        ...(patch.venueArmed === undefined ? {} : { venueArmed: patch.venueArmed }),
       };
       entries.set(id, next);
       return next;

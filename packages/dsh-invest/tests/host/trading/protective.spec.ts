@@ -34,17 +34,19 @@ describe('protectiveSellLimit', () => {
 });
 
 describe('protectiveCrossed', () => {
-  it('needs a baseline and finite numbers', () => {
+  it('fires on level breach, not on a crossing', () => {
     const up = { triggerPrice: 120, direction: 'above' as const };
-    expect(protectiveCrossed(up, undefined, 121)).toBe(false);
-    expect(protectiveCrossed(up, Number.NaN, 121)).toBe(false);
-    expect(protectiveCrossed(up, 110, Number.NaN)).toBe(false);
-    expect(protectiveCrossed({ triggerPrice: Number.NaN, direction: 'above' }, 110, 121)).toBe(false);
-    expect(protectiveCrossed(up, 110, 121)).toBe(true);
-    expect(protectiveCrossed(up, 121, 121)).toBe(false);
+    expect(protectiveCrossed(up, 121)).toBe(true);
+    expect(protectiveCrossed(up, 120)).toBe(true);
+    expect(protectiveCrossed(up, 119)).toBe(false);
+    // 非有限值仍然拒绝：NaN 不是「到达了某个价位」。
+    expect(protectiveCrossed(up, Number.NaN)).toBe(false);
+    expect(protectiveCrossed({ triggerPrice: Number.NaN, direction: 'above' }, 121)).toBe(false);
     const down = { triggerPrice: 80, direction: 'below' as const };
-    expect(protectiveCrossed(down, 90, 79)).toBe(true);
-    expect(protectiveCrossed(down, 79, 79)).toBe(false);
+    // 已经在线下方就该触发 —— 旧口径在这里答 false，正是 SOXL 那次静默失效的形状。
+    expect(protectiveCrossed(down, 79)).toBe(true);
+    expect(protectiveCrossed(down, 80)).toBe(true);
+    expect(protectiveCrossed(down, 81)).toBe(false);
   });
 });
 
@@ -234,7 +236,7 @@ describe('runtime protective orders', () => {
     ]);
   });
 
-  it('arms a live protective order and submits a marketable sell limit', async () => {
+  it('live 保护单在**挂的那一刻**就把真条件单挂到交易所,触发时不再本地下单', async () => {
     const placed: OrderIntent[] = [];
     const liveRuntime = createTradingRuntime({ root: join(root, 'live'), now: () => 1000 });
     liveRuntime.executors.register({
@@ -257,12 +259,71 @@ describe('runtime protective orders', () => {
     expect(armed.status).toBe('armed');
     await liveRuntime.observePrice({ instrumentId: 'BTC/USDT', price: 100, at: 1000 });
     await liveRuntime.observePrice({ instrumentId: 'BTC/USDT', price: 130, at: 2000 });
+    /*
+     * 挂上保护单的**当下**就该去交易所挂一张带 stopPrice 的条件单 —— 那才是
+     * 「断网也有止损」的来源。它按触发价 120 让滑点：120 × (1 - 50/10000) = 119.4。
+     */
     expect(placed).toHaveLength(1);
-    const intent = placed[0]!;
-    expect(intent).toMatchObject({ type: 'limit', side: 'sell', reduceOnly: true, qty: 1, basis: 'protective' });
-    // 卖单按滑点上限往下让价：130 × (1 - 50/10000) = 129.35。
-    expect(intent.type === 'limit' ? intent.limitPrice : 0).toBeCloseTo(129.35, 6);
+    const armedIntent = placed[0]!;
+    expect(armedIntent).toMatchObject({ type: 'limit', side: 'sell', reduceOnly: true, qty: 1, basis: 'protective', stopPrice: 120 });
+    expect(armedIntent.type === 'limit' ? armedIntent.limitPrice : 0).toBeCloseTo(119.4, 6);
+    expect(liveRuntime.listProtectiveOrders(run.id)[0]).toMatchObject({ venueArmed: true });
+
+    /*
+     * 价格穿过之后**不再**本地下一张平仓单：交易所那张条件单会自己撮合，
+     * 本地再下一张同 clientOrderId 的单只会在账本里撞成重复。数量仍然是 1。
+     */
+    await liveRuntime.observePrice({ instrumentId: 'BTC/USDT', price: 100, at: 1000 });
+    await liveRuntime.observePrice({ instrumentId: 'BTC/USDT', price: 130, at: 2000 });
+    expect(placed).toHaveLength(1);
     expect(liveRuntime.listProtectiveOrders(run.id)[0]?.status).toBe('triggered');
+  });
+
+  it('交易所挂不上时退回纯本地兜底,并把 venueArmed 记成 false', async () => {
+    const placed: OrderIntent[] = [];
+    const flaky = createTradingRuntime({ root: join(root, 'flaky'), now: () => 1000 });
+    flaky.executors.register({
+      id: 'sim-flaky', modes: ['live'], orderTypes: ['limit', 'market'],
+      place: async (intent) => {
+        /*
+         * 执行器是用**抛错**表达失败的：`gate.place` 把 `error.message` 当失败码。
+         * 只拒带 stopPrice 的那张，模拟交易所不支持条件单。
+         */
+        if (intent.type === 'limit' && intent.stopPrice !== undefined) throw new Error('stop-unsupported');
+        placed.push(intent);
+        return { ok: true };
+      },
+      snapshot: async () => ({ cash: 1000, positions: [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 100, notional: 100 }] }),
+    });
+    const acct = account({ id: 'flaky', executorId: 'sim-flaky', mode: 'live' });
+    await flaky.accounts.create(acct, 0);
+    const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main', riskRuleId: 'full-access', riskRuleConfig: { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] } } });
+    if (!strategy.ok) throw new Error(strategy.message);
+    await flaky.strategies.create(strategy.value, 0);
+    const run = await flaky.createRun({ strategyId: 'pf1', execution: { kind: 'live', accountId: 'flaky' }, name: 'Flaky', slug: 'flaky' });
+    await flaky.startRun(run.id, 'allowed-once');
+    const armed = await flaky.addProtectiveOrder({
+      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 1, triggerPrice: 120, direction: 'above',
+    });
+    // 挂不上交易所**不是**错误：本地兜底仍然 armed，但必须如实记成 false。
+    expect(armed.status).toBe('armed');
+    expect(flaky.listProtectiveOrders(run.id)[0]).toMatchObject({ venueArmed: false, failureCode: 'stop-unsupported' });
+    // 兜底路径必须照旧工作：穿过时本地下一张平仓单。
+    await flaky.observePrice({ instrumentId: 'BTC/USDT', price: 100, at: 1000 });
+    await flaky.observePrice({ instrumentId: 'BTC/USDT', price: 130, at: 2000 });
+    expect(placed).toHaveLength(1);
+    expect(placed[0]).toMatchObject({ type: 'limit', side: 'sell', reduceOnly: true });
+  });
+
+  it('paper 账户不会去交易所挂条件单', async () => {
+    const run = await seed();
+    // 保护单要求有持仓；`seed()` 本身不建仓。
+    await runtime.placeOrder({ runId: run.id, intent: buyIntent(run.id, 0.5), approval: 'allowed-once' });
+    const armed = await runtime.addProtectiveOrder({
+      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.1, triggerPrice: 120, direction: 'above',
+    });
+    // paper 没有真正的交易所侧：`venueArmed` 保持缺省，不假装挂上了。
+    expect(armed.venueArmed).toBeUndefined();
   });
 
   it('rejects stopped, flat and limit-only cases', async () => {
@@ -317,17 +378,34 @@ describe('runtime protective orders', () => {
     expect(runtime.listProtectiveOrders(run.id).filter((o) => o.status === 'triggered')).toHaveLength(1);
   });
 
-  it('uses a first observation as the baseline', async () => {
+  /*
+   * 第一笔观测就**落在线上**时必须立刻触发，不能只拿它建基线。
+   *
+   * 2026-11-03 的 SOXL 多单：保护单 armed 在 75.2862，WS 反复断开，等第一笔
+   * 可用报价到达时价格已经在 75 下方。旧口径要求「上一笔在另一侧」，于是止损
+   * 一次都没触发，仓位一路滑到 74.96 才被我手动平掉。
+   */
+  it('fires on the very first observation when price is already past the trigger', async () => {
     const run = await seed();
     await runtime.placeOrder({ runId: run.id, intent: buyIntent(run.id), approval: 'allowed-once' });
     await runtime.addProtectiveOrder({
       runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
       triggerPrice: 120, direction: 'above',
     });
-    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 120, at: 1 });
+    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 121, at: 1 });
+    expect(runtime.listProtectiveOrders(run.id)[0]?.status).toBe('triggered');
+  });
+
+  it('stays armed while price is still on the safe side', async () => {
+    const run = await seed();
+    await runtime.placeOrder({ runId: run.id, intent: buyIntent(run.id), approval: 'allowed-once' });
+    await runtime.addProtectiveOrder({
+      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
+      triggerPrice: 120, direction: 'above',
+    });
+    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 100, at: 1 });
     expect(runtime.listProtectiveOrders(run.id)[0]?.status).toBe('armed');
-    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 100, at: 2 });
-    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 121, at: 3 });
+    await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 121, at: 2 });
     expect(runtime.listProtectiveOrders(run.id)[0]?.status).toBe('triggered');
   });
 
@@ -387,7 +465,8 @@ describe('runtime protective orders', () => {
   });
 
   it('reports a corrupt protective snapshot', async () => {
-    await writeFile(join(root, 'protective-orders.json'), '{bad', 'utf8');
+    await seed();
+    await writeFile(join(root, 'strategies', 'main', 'runs', 'protective', 'protective-orders.json'), '{bad', 'utf8');
     const next = createTradingRuntime({ root, now: () => 1000 });
     await expect(next.recover()).rejects.toThrow('protective-corrupt');
   });
