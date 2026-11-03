@@ -335,6 +335,41 @@ tests/                       vitest（host / client 两个项目）
 cordis.patch.yml             在 profile 里插入插件行的 bundle patch
 ```
 
+## 诊断：我怎么知道它在烧流量
+
+行情出站是这个插件唯一会持续花流量的地方。两条自查路径：
+
+```bash
+# 1) 从**代理**那一侧看:按 host 汇总最近 60 秒的下载量(下限,0.4s 内的短连接会漏计)
+node scripts/measure-egress.mjs --host fapi.binance.com --seconds 60
+
+# 2) 从**插件自己**那一侧看:最近一分钟经过我们出站面的请求数与响应字节,按 host/route 分组
+curl -s http://127.0.0.1:<port>/dsh-invest/health | jq .traffic
+```
+
+`traffic.byRoute` 里 `GET /fapi/v1/exchangeInfo` 的 `responseBytes / requests` 应该
+在 **50 KB 量级**(gzip 之后)。如果它是 1 MB 量级,说明代理通道没有协商压缩 ——
+`proxy.ts` 的 `decodeBody` 与 `requestWithAcceptEncoding` 那条链断了。
+
+改完之后各场景的参考值(同一条代理、同一个工作区):
+
+| 场景 | 目标 |
+|---|---|
+| 投资面板关闭、没有 Run | ≈0 |
+| 打开一张图 | ≤2 MB/min |
+| 一个 Run 在跑(26 标的) | ≤5 MB/min |
+
+### 为什么会失控(2026-11 实测的三条)
+
+1. **代理通道没有 gzip**。`requestOver` 原先不带头,永续的 `exchangeInfo` 一次
+   1.17 MB;补上 `accept-encoding: gzip` 后同一份 52 KB。
+2. **10 秒超时 + 失败不缓存**。大包在慢链路上必然超时,而失败不进缓存、没有退避,
+   5 秒一轮的调用方于是把它变成永久重试。现在是「失败负缓存 + 指数退避(2s→60s)
+   + 每 host 并发 6」。
+3. **同一序列被订阅两遍、读四五遍**。盯盘与浏览器推送各建一条 WS;图表/自选/盯盘
+   各读一次上游。现在一条序列一条上游(`live-registry.ts`),读走共享面
+   (`shared-feed.ts`):内存 → 实时尾巴 → 行情湖 → 上游,只有最后一档花流量。
+
 ## 设计取舍
 
 - **`sidebarRightTabs` 走动态 `ctx.inject`，不写进静态 `inject`。** cordis 的静态
