@@ -532,7 +532,7 @@ export function normalizeSettings(raw: unknown): InvestSettings {
 }
 
 /**
- * 数据源在图表里的 provider 名:`binance` → `BINANCE`。
+ * 数据源在图表里的 provider 名:就是设置里的 id 本身(`binance`),不改大小写。
  *
  * **只有一种写法**:裸 provider id。数据全部由宿主取(`hostProviderFor`),所以
  * 不再需要 `.HOST` 后缀来区分「本地」与「直连」—— 前端不再直连任何交易所。
@@ -540,7 +540,7 @@ export function normalizeSettings(raw: unknown): InvestSettings {
  * @returns 标的的 provider 段。
  */
 export function hostProviderLabel(providerId: string): string {
-  return providerId.toUpperCase();
+  return providerId;
 }
 
 /**

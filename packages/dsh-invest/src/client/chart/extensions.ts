@@ -278,8 +278,10 @@ async function readWatchlistSymbols(): Promise<WatchlistSymbol[]> {
     const raw = typeof item.instrumentId === 'string' ? item.instrumentId.trim() : '';
     if (raw === '') continue;
     const colon = raw.indexOf(':');
-    const ticker = (colon < 0 ? raw : raw.slice(colon + 1)).trim().toUpperCase();
-    const venue = colon < 0 ? '' : raw.slice(0, colon).replace(/\.host$/i, '').toUpperCase();
+    // 原样:venue 是 provider 的注册名,ticker 是上游写法;这里改大小写就会和
+    // 设置里的 id 对不上(而且界面上会显示第三种写法)。
+    const ticker = (colon < 0 ? raw : raw.slice(colon + 1)).trim();
+    const venue = colon < 0 ? '' : raw.slice(0, colon).replace(/\.host$/i, '');
     const key = `${venue}:${ticker}`;
     if (ticker === '' || seen.has(key)) continue;
     seen.add(key);

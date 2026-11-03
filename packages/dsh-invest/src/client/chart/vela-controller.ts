@@ -141,11 +141,17 @@ const HOST_PROVIDERS = new Map<string, HostProvider>();
  * @returns 该 provider 的唯一适配器。
  */
 export function hostProviderFor(providerId: string): HostProvider {
-  const id = providerId.toLowerCase();
-  let provider = HOST_PROVIDERS.get(id);
+  /*
+   * **原样用**这个 id:不转小写/大写。
+   *
+   * id 是设置里的那个字符串,标的前缀也是它;我们改一次大小写,同一个源就会变成
+   * 两个 key(两份实例、两份 lastAsOf),而界面上又会显示第三种写法。Vela 匹配
+   * provider 段本身是大小写不敏感的,老文档里的 `BINANCE:` 仍然能认领到 `binance`。
+   */
+  let provider = HOST_PROVIDERS.get(providerId);
   if (provider === undefined) {
-    provider = createHostProvider(id);
-    HOST_PROVIDERS.set(id, provider);
+    provider = createHostProvider(providerId);
+    HOST_PROVIDERS.set(providerId, provider);
   }
   return provider;
 }
@@ -167,7 +173,7 @@ export const hostProviders: Record<HostVenue, HostProvider> = {
  * @returns asOf;没有这个 provider 或还没成功过时 undefined。
  */
 export function lastAsOfOf(providerId: string): number | undefined {
-  return HOST_PROVIDERS.get(providerId.toLowerCase())?.lastAsOf();
+  return HOST_PROVIDERS.get(providerId)?.lastAsOf();
 }
 
 /**
@@ -206,8 +212,8 @@ export function createVelaProviders(
    */
   const providers: Record<string, () => DataProvider> = {};
   for (const providerId of providerIds) {
-    const id = providerId.toLowerCase();
-    providers[id] = () => hostProviderFor(id);
+    // 原样作 key:注册名、标的前缀、设置里的 id 是同一个字符串。
+    providers[providerId] = () => hostProviderFor(providerId);
   }
   return providers;
 }
@@ -868,7 +874,7 @@ export function createVelaController(
       if (destroyed) return;
       for (const providerId of providerIds) {
         // 注册名 = 裸 id:一个源一个名字,全部由宿主取数(`bareSymbol` 归一历史写法)。
-        const key = providerId.toLowerCase();
+        const key = providerId;
         if (registeredProviders.has(key)) continue;
         registeredProviders.add(key);
         currentCell().chart.data.registerProvider(key, hostProviderFor(providerId));

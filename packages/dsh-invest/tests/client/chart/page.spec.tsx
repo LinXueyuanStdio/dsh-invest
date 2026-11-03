@@ -194,7 +194,7 @@ afterEach(() => {
 });
 
 describe('自选联动', () => {
-  it('工作台活动标的切换时,图表用 .HOST 写法切图', async () => {
+  it('工作台活动标的切换时,图表用裸 provider 写法切图', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
     setSessionId('s-link');
     let active: string | null = 'binance:ETHUSDT';
@@ -214,10 +214,10 @@ describe('自选联动', () => {
     active = 'binance:SOLUSDT';
     for (const listener of [...listeners]) listener();
     await settle();
-    expect(lastController().getState().symbol).toBe('BINANCE:SOLUSDT');
+    expect(lastController().getState().symbol).toBe('binance:SOLUSDT');
     for (const listener of [...listeners]) listener();
     await settle();
-    expect(lastController().getState().symbol).toBe('BINANCE:SOLUSDT');
+    expect(lastController().getState().symbol).toBe('binance:SOLUSDT');
     active = null;
     for (const listener of [...listeners]) listener();
     await settle();
@@ -225,7 +225,7 @@ describe('自选联动', () => {
     active = 'binance:XRPUSDT';
     for (const listener of [...listeners]) listener();
     await settle();
-    expect(lastController().getState().symbol).toBe('BINANCE:SOLUSDT');
+    expect(lastController().getState().symbol).toBe('binance:SOLUSDT');
     fake.failSetSymbol = false;
     view.unmount();
     setPageInvest(undefined);

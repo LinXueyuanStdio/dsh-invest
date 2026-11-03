@@ -131,7 +131,7 @@ function longestPrefixOf(venueId: string): readonly string[] | undefined {
  * @param timeframes - 该源支持的 Vela 周期。
  */
 export function registerHostTimeframes(venueId: string, timeframes: readonly string[]): void {
-  HOST_TIMEFRAMES.set(venueId.toLowerCase(), [...timeframes]);
+  HOST_TIMEFRAMES.set(venueId, [...timeframes]);
 }
 
 /** 把任意值收成普通对象;不是对象时 null。 */
@@ -204,7 +204,7 @@ function symbolOf(value: unknown, index: number): SymbolDescriptor {
  * @returns 注册名(裸 id)。
  */
 export function providerNameOf(venueId: string): string {
-  return venueId.toLowerCase();
+  return venueId;
 }
 
 /**
