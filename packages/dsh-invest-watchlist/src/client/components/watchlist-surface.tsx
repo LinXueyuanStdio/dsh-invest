@@ -89,6 +89,7 @@ import type {
 } from 'dsh-invest/client/service';
 import { WATCHLIST_WINDOW_ID } from '../constants.ts';
 import { createWatchlistApi, type FetchLike } from '../api.ts';
+import { observePanelVisibility } from '../visibility.ts';
 import { createWatchlistStore } from '../store.ts';
 import {
   builtInColumns,
@@ -643,6 +644,23 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     rootRef.current = node;
     panelRef(node);
   }, [panelRef]);
+  /*
+   * 面板**自己**在不在视口里。
+   *
+   * `props.visible` 从来都不是它:两个挂载点都传 `true`(窗口最小化、tab 切走都
+   * 不算),于是「窗口隐藏时暂停」这句话一直是假的。观察根元素才是可靠的信号 ——
+   * tab 切走后容器是 0×0,浮动窗口收起后不在视口里。
+   */
+  const [panelVisible, setPanelVisible] = useState(true);
+  useEffect(() => {
+    const visibility = observePanelVisibility(() => rootRef.current);
+    setPanelVisible(visibility.isVisible());
+    const off = visibility.subscribe(setPanelVisible);
+    return () => {
+      off();
+      visibility.dispose();
+    };
+  }, []);
   /**
    * 窄宽折叠:面板放不下时工具栏只留分组/搜索/添加/更多,其余控件进「更多」菜单。
    *
@@ -723,7 +741,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    */
   useEffect(() => {
     const online = (): boolean => globalThis.navigator?.onLine !== false;
-    const update = (): void => { store.setVisible(props.visible && online()); };
+    const update = (): void => { store.setVisible(props.visible && panelVisible && online()); };
     update();
     if (typeof window === 'undefined') return undefined;
     window.addEventListener('online', update);
@@ -732,7 +750,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       window.removeEventListener('online', update);
       window.removeEventListener('offline', update);
     };
-  }, [store, props.visible]);
+  }, [store, props.visible, panelVisible]);
   useEffect(() => {
     store.setRefreshSec(prefs.refreshSec);
   }, [store, prefs.refreshSec]);

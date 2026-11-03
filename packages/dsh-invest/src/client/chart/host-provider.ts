@@ -450,6 +450,8 @@ export function createHostProvider(
       let stopped = false;
       const poll = async (): Promise<void> => {
         if (stopped) return;
+        // 页面隐藏时不发这一拍:图表回退轮询是 3 秒一次的 REST。
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
         try {
           const bars = await getBars(ticker, timeframe, { limit: 2 });
           if (stopped) return;

@@ -381,6 +381,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   useEffect(() => {
     let seen = `${getSessionId() ?? ''}|${getRequestWorkspace() ?? ''}`;
     const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       const key = `${getSessionId() ?? ''}|${getRequestWorkspace() ?? ''}`;
       if (key === seen) return;
       seen = key;
