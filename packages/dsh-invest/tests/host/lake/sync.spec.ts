@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createSyncer } from '../../../src/host/lake/sync.ts';
 import { createVenueRegistry } from '../../../src/host/lake/venues/registry.ts';
 import type { BarSource, VenueDriver } from '../../../src/host/lake/venues/types.ts';
-import { DEFAULT_SCOPE } from '../../../src/host/lake/scope.ts';
+
 import { bar, type LakeCache } from '../../../src/host/lake/types.ts';
 
 const T0 = Date.UTC(2026, 9, 26, 0, 0, 0);
@@ -33,7 +33,19 @@ function driver(overrides: Partial<BarSource> = {}): VenueDriver {
   return { id: bars.id, marketTypes: bars.marketTypes, kinds: bars.kinds, bars };
 }
 
-async function setup(scope = DEFAULT_SCOPE): Promise<void> {
+/**
+ * 同步用例的订阅。
+ *
+ * 缺省订阅现在是**空**(读即订阅,见 `auto-subscribe.ts`),而这些用例测的是
+ * 「拿到一条全市场订阅之后同步器怎么跑」—— 所以订阅得显式写进去。
+ */
+const SYNC_SCOPE = {
+  version: 1 as const,
+  revision: 1,
+  subscriptions: [{ venue: 'binance', marketType: 'usdm', symbols: '*' as const, kinds: ['trade' as const], tf: ['5m' as const], since: '-90d' }],
+};
+
+async function setup(scope: unknown = SYNC_SCOPE): Promise<void> {
   root = await mkdtemp(join(tmpdir(), 'lake-sync-'));
   await mkdir(join(root, '_meta'), { recursive: true });
   await writeFile(join(root, '_meta', 'subscriptions.json'), JSON.stringify(scope));

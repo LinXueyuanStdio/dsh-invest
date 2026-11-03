@@ -128,6 +128,12 @@ export interface LakeReader {
    * 两条路各写各的会把覆盖算错。
    */
   record(key: SeriesKey, bars: readonly Bar[]): Promise<void>;
+  /** 读即订阅:记一次读,必要时把它加进订阅文件。 */
+  touch(key: SeriesKey, sinceMs: number): Promise<void>;
+  /** 淘汰长时间没读的自动订阅。 */
+  sweep(): Promise<void>;
+  /** 当前自动订阅的序列(诊断)。 */
+  autoKeys(): readonly SeriesKey[];
   ensure(
     key: SeriesKey,
     range: { from: number; to: number },
@@ -303,6 +309,15 @@ export function createLakeService(
     },
     async record(key, bars) {
       return await required().record(key, bars);
+    },
+    async touch(key, sinceMs) {
+      return await required().touch(key, sinceMs);
+    },
+    async sweep() {
+      return await required().sweep();
+    },
+    autoKeys() {
+      return required().autoKeys();
     },
     async fundingCoverage(key) {
       return await required().fundingCoverage(key);

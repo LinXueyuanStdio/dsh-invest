@@ -17,6 +17,7 @@ import { lakeRoot } from './paths.ts';
 import { listSeries, reconcileAll, rebuildCache as rebuildCacheDb } from './reconcile.ts';
 import { readScope, writeScope } from './scope.ts';
 import { createSyncer, type SyncStatus } from './sync.ts';
+import { createAutoSubscriptions } from './auto-subscribe.ts';
 import { sweepCompaction } from './sweep.ts';
 import { handleLakeRoute, type LakeRouteDeps } from './routes.ts';
 import type { HttpRequestLike, HttpResponseLike } from './http.ts';
@@ -70,6 +71,8 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
   let closed = false;
   const timers: NodeJS.Timeout[] = [];
 
+  /** 读即订阅:谁被读过谁才进订阅文件,十分钟不读就退。 */
+  const auto = createAutoSubscriptions({ root, now });
   const syncer = createSyncer({
     root,
     cache: () => {
@@ -101,6 +104,9 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
     cache: current,
     registry,
     syncer,
+    touch: (key, sinceMs) => auto.touch(key, sinceMs),
+    sweep: () => auto.sweep(),
+    autoKeys: () => auto.list(),
     readScope: () => readScope(root),
     writeScope: (scope, expected) => writeScope(root, scope, expected),
     rebuildCache: async () => {
@@ -136,7 +142,13 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
           await sweepCompaction({ root, cache: ensureCache() as LakeCache, warn, now, force: true });
         }
         if (closed) return;
-        const tick = setInterval(() => { void syncer.tick().catch((error: unknown) => warn(`[lake] 同步失败: ${String(error)}`)); }, TICK_MS);
+        const tick = setInterval(() => {
+          // 先退订再同步:十分钟没人读的序列这一轮就不用再拉了。
+          void auto.sweep()
+            .catch((error: unknown) => warn(`[lake] 自动退订失败: ${String(error)}`))
+            .then(() => syncer.tick())
+            .catch((error: unknown) => warn(`[lake] 同步失败: ${String(error)}`));
+        }, TICK_MS);
         const sweep = setInterval(() => {
           if (readOnly) return;
           void sweepCompaction({ root, cache: ensureCache() as LakeCache, warn, now }).catch((error: unknown) => warn(`[lake] 压实失败: ${String(error)}`));

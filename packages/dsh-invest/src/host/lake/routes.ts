@@ -8,7 +8,7 @@
  */
 
 import { sendError, sendJson, readBody, type HttpRequestLike, type HttpResponseLike } from './http.ts';
-import type { LakeCache, SeriesSummary } from './types.ts';
+import type { LakeCache, SeriesKey, SeriesSummary } from './types.ts';
 import type { ScopeFile } from './scope.ts';
 import { ScopeConflictError } from './scope.ts';
 import type { SyncStatus } from './sync.ts';
@@ -28,6 +28,12 @@ export interface LakeRouteDeps {
     enqueue(request: { seriesIds: readonly string[]; from: number; to: number }): number;
     cancel(id: number): boolean;
   };
+  /** 读即订阅:记一次「这条序列被读过」(见 auto-subscribe.ts)。 */
+  touch(key: SeriesKey, sinceMs: number): Promise<void>;
+  /** 淘汰十分钟没读的自动订阅(同步周期里跑)。 */
+  sweep(): Promise<void>;
+  /** 当前自动订阅的序列(诊断)。 */
+  autoKeys(): readonly SeriesKey[];
   readScope(): Promise<ScopeFile>;
   writeScope(scope: ScopeFile, expectedRevision?: number): Promise<ScopeFile>;
   rebuildCache(): Promise<void>;

@@ -33,7 +33,9 @@ describe('lake scope', () => {
     expect((await readScope(root)).revision).toBe(1);
     await mkdir(join(root, '_meta'), { recursive: true });
     await writeFile(join(root, '_meta', 'subscriptions.json'), '{bad json');
-    expect((await readScope(root)).subscriptions.length).toBeGreaterThan(0);
+    // 缺省订阅现在是**空**(读即订阅):损坏的文件回落成「什么都不采」,
+    // 而不是回落到「全市场常驻」—— 后者正是那个把链路占满的旧默认值。
+    expect((await readScope(root)).subscriptions).toEqual([]);
   });
 
   it('写入 revision+1，冲突抛 ScopeConflictError', async () => {

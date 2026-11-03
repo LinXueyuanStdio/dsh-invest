@@ -246,6 +246,13 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
             }
           }
         }
+        /*
+         * 这条序列被读过 → 让湖把它订阅上(读即订阅)。串行 await 会拖慢这次读,
+         * 失败也只是少一条自动订阅,所以 fire-and-forget。
+         */
+        if (reader !== undefined && key !== undefined) {
+          void reader.touch?.(key, Math.max(0, at - window.from)).catch(() => undefined);
+        }
         // 推送比这次 REST 更新时,把那一根并进来(否则图表最后一根会落后一拍)。
         if (liveFresh) return { ...result, bars: mergeBars(result.bars, [liveBar.bar], window.limit) };
         return result;

@@ -21,6 +21,11 @@ export interface ScopeEntry {
   readonly tf: readonly Timeframe[];
   readonly since: string;
   readonly order?: 'quoteVolume';
+  /**
+   * `true` = 这条是「读即订阅」自动加的(`auto-subscribe.ts`),不是用户在界面上
+   * 写的。自动条目会被整条重建,用户条目永远不碰 —— 所以这个标记必须落盘。
+   */
+  readonly auto?: true;
 }
 
 /** 订阅文件。 */
@@ -38,13 +43,17 @@ export class ScopeConflictError extends Error {
   }
 }
 
-/** 默认订阅：trade 的 5m + 1h，全市场，最近 90 天。 */
+/**
+ * 缺省订阅:**空**。
+ *
+ * 原先是「binance/usdm 全市场 × 5m + 1h × 最近 90 天」—— 那是 ≈1000 条序列的常驻
+ * 采集,而实际被读的只有个位数。现在改成「读即订阅」(见 `auto-subscribe.ts`):
+ * 默认什么都不采,谁被读到谁才进来,十分钟不读就退。
+ */
 export const DEFAULT_SCOPE: ScopeFile = {
   version: 1,
   revision: 1,
-  subscriptions: [
-    { venue: 'binance', marketType: 'usdm', symbols: '*', kinds: ['trade'], tf: ['5m', '1h'], since: '-90d' },
-  ],
+  subscriptions: [],
 };
 
 const RELATIVE = /^-(\d+)([dwy])$/;
@@ -102,6 +111,7 @@ export function validateScope(value: unknown): ScopeFile | undefined {
       tf: tf as readonly Timeframe[],
       since: entry['since'],
       ...(order === undefined ? {} : { order }),
+      ...(entry['auto'] === true ? { auto: true as const } : {}),
     });
   }
   return { version: 1, revision: file['revision'], subscriptions };
