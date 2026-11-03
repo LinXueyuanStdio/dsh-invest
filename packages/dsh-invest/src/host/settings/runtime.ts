@@ -19,10 +19,11 @@ import { join } from 'node:path';
 import type { UpdateCheckResult } from '../../shared/about.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
 import type { ExchangeVenueFactory, Venue } from '../feed/venues.ts';
-import type { FetchImpl, HostFeed } from '../feed/index.ts';
+import type { FetchImpl, FetchJson, HostFeed } from '../feed/index.ts';
 import { createFetchJsonFor, createHostFeedFor } from '../feed/index.ts';
 import { createBarsDiskCache, type BarsDiskCache } from '../feed/bars-cache.ts';
 import { trafficMeterFor } from '../feed/meter.ts';
+import { createOutboundGuard, createSemaphore, type OutboundGuard, type Semaphore } from '../feed/guard.ts';
 import { checkUpdate } from '../update/index.ts';
 import type { WorkspaceHints } from '../workspace.ts';
 import { createSettingsStore, type SettingsStore } from './store.ts';
@@ -62,6 +63,13 @@ export interface InvestRuntime {
   write(raw: unknown, hints?: WorkspaceHints): Promise<InvestSettings>;
   /** 按当前设置造好的行情缓存(设置变了就重建)。 */
   feed(hints?: WorkspaceHints): Promise<HostFeed>;
+  /**
+   * 这个工作区的出站读取面(与行情**共用**同一份计量、退避与并发闸)。
+   *
+   * 给「不走行情读路径」的调用方用:湖的采集、检查更新、探针。它们各自造一个
+   * `createFetchJsonFor` 的话,退避与计量就各记各的 —— 那正是要消掉的东西。
+   */
+  fetchJson(hints?: WorkspaceHints): Promise<FetchJson>;
   /** 用当前设置的代理检查更新。 */
   updateCheck(hints?: WorkspaceHints): Promise<UpdateCheckResult>;
 }
@@ -70,6 +78,7 @@ export interface InvestRuntime {
 interface FeedEntry {
   readonly signature: string;
   readonly feed: HostFeed;
+  readonly fetchJson: FetchJson;
 }
 
 /**
@@ -90,6 +99,20 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
       stores.set(root, store);
     }
     return store;
+  };
+
+  /*
+   * 退避与并发闸**按根**、比 feed 活得久:换设置会重建 feed(RLS 属于旧配置),
+   * 但「这个端点刚失败过」是链路事实,不该因为改了一次代理就忘掉。
+   */
+  const guards = new Map<string, { guard: OutboundGuard; semaphore: Semaphore }>();
+  const guardFor = (root: string): { guard: OutboundGuard; semaphore: Semaphore } => {
+    let entry = guards.get(root);
+    if (entry === undefined) {
+      entry = { guard: createOutboundGuard(), semaphore: createSemaphore(6) };
+      guards.set(root, entry);
+    }
+    return entry;
   };
 
   const settingsOf = async (hints: WorkspaceHints = {}): Promise<SettingsStore> =>
@@ -118,6 +141,15 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
       const signature = `${JSON.stringify(settings)}\u0000${options.venueSignature?.() ?? ''}`;
       const cached = feeds.get(root);
       if (cached !== undefined && cached.signature === signature) return cached.feed;
+      const { guard, semaphore } = guardFor(root);
+      const meter = trafficMeterFor(root);
+      const fetchJson = createFetchJsonFor(settings, {
+        ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+        guard,
+        semaphore,
+        meter,
+        warn,
+      });
       // 旧实例没有需要释放的定时器(超时是每次请求的 AbortSignal),直接换掉即可;
       // 它的 LRU 随对象一起回收。
       const feed = createHostFeedFor(settings, {
@@ -133,12 +165,22 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
          */
         diskCache: options.diskCacheFor?.(root)
           ?? createBarsDiskCache({ root: join(root, '.dsh-invest', 'cache'), warn }),
-        // 计量按根共享:即使 feed 因为设置变化重建,`/health` 看到的还是同一份窗口。
-        meter: trafficMeterFor(root),
+        // 计量/退避/并发按根共享:即使 feed 因为设置变化重建,状态也还在。
+        meter,
+        guard,
+        semaphore,
         warn,
       });
-      feeds.set(root, { signature, feed });
+      feeds.set(root, { signature, feed, fetchJson });
       return feed;
+    },
+
+    async fetchJson(hints = {}) {
+      // 先确保 feed 建好(它按设置签名重建),再交回同一个出站面。
+      await this.feed(hints);
+      const entry = feeds.get(await options.resolveRoot(hints));
+      if (entry === undefined) throw new Error('runtime: 出站面尚未就绪');
+      return entry.fetchJson;
     },
 
     async updateCheck(hints = {}) {

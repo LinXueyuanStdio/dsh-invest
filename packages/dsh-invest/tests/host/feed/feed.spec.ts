@@ -22,6 +22,7 @@ import {
   type Venue,
 } from '../../../src/host/feed/index.ts';
 import { createBarsDiskCache } from '../../../src/host/feed/bars-cache.ts';
+import { createOutboundGuard } from '../../../src/host/feed/guard.ts';
 
 /** 一次上游调用的记录。 */
 interface Call {
@@ -779,5 +780,31 @@ describe('createFetchJson', () => {
     } finally {
       vi.stubGlobal('fetch', original);
     }
+  });
+});
+
+describe('失败负缓存与退避', () => {
+  it('同一个端点连续失败后不再拨号,错误里说得出还要等多久', async () => {
+    let now = 1_700_000_000_000;
+    const guard = createOutboundGuard({ now: () => now, baseTtlMs: 2_000 });
+    let calls = 0;
+    const fetchJson = createFetchJson(
+      async () => { calls += 1; throw new Error('ETIMEDOUT'); },
+      10_000,
+      { guard },
+    );
+    const feed = createHostFeed({ fetchJson, venues: [...VENUES, TEST_VENUE], now: () => now });
+    const query: FeedQuery = { venue: 'binance', ticker: 'BTCUSDT', timeframe: '1', limit: 5 };
+
+    await expect(feed.bars(query)).rejects.toThrow(/ETIMEDOUT/);
+    expect(calls).toBe(1);
+
+    // 第二枪在冷却里:请求根本不发出去。
+    await expect(feed.bars(query)).rejects.toThrow(/退避/);
+    expect(calls).toBe(1);
+
+    now += 2_000;
+    await expect(feed.bars(query)).rejects.toThrow(/ETIMEDOUT/);
+    expect(calls).toBe(2);
   });
 });
