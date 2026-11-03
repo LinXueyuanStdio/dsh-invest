@@ -155,7 +155,12 @@ describe('订阅集合', () => {
   });
 
   it('从轮询回到推送时补一次历史（断线期间漏的 bar）', async () => {
-    const { deps, subscriptions, polled } = harness();
+    /*
+     * 时钟必须走一段:补历史有一分钟节流(见 SEED_MIN_INTERVAL_MS),而「同一瞬间
+     * 抖动一次」既不是真实断线,也不该补 —— 那时一根 bar 都没漏。
+     */
+    let now = 10_000;
+    const { deps, subscriptions, polled } = harness({ now: () => now });
     const watch = createMarketWatch(deps);
     await watch.tick();
     await flush();
@@ -163,6 +168,7 @@ describe('订阅集合', () => {
     const entry = subscriptions[0];
     if (entry === undefined) throw new Error('no subscription');
     entry.transport = 'polling';
+    now += 61_000;
     await watch.tick();
     expect(polled).toHaveLength(1);
     entry.transport = 'websocket';
@@ -362,5 +368,37 @@ describe('订阅覆盖', () => {
     expect(watch.transports().map((entry) => entry.ticker).sort()).toEqual(
       tickers.map((ticker) => `${ticker}USDT`).sort(),
     );
+  });
+});
+
+describe('抖动与退避', () => {
+  it('WS 抖动(cp→polling→ws→polling→ws)不会每次都重下 200 根', async () => {
+    let now = 10_000;
+    const { deps, polled, subscriptions } = harness({ now: () => now });
+    const watch = createMarketWatch(deps);
+    await watch.tick();
+    await flush();
+    expect(polled).toHaveLength(1);
+    expect(subscriptions).toHaveLength(1);
+
+    // 三次抖动:每次回到 websocket 都会触发一次「补历史」的机会。
+    for (const transport of ['polling', 'websocket', 'polling', 'websocket'] as const) {
+      subscriptions[0]!.transport = transport;
+      now += 5_000;
+      await watch.tick();
+      await flush();
+    }
+    // 一分钟内只允许补一次:重复补历史在慢链路上就是重复的 200 根请求。
+    expect(polled).toHaveLength(1);
+
+    // 过了节流窗口,回到 websocket 才真的再补一次。
+    now += 61_000;
+    subscriptions[0]!.transport = 'polling';
+    await watch.tick();
+    await flush();
+    subscriptions[0]!.transport = 'websocket';
+    await watch.tick();
+    await flush();
+    expect(polled).toHaveLength(2);
   });
 });
