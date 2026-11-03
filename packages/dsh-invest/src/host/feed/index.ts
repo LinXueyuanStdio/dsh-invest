@@ -32,6 +32,7 @@ import type { BarsDiskCache } from './bars-cache.ts';
 import { createLru } from './lru.ts';
 import type { TrafficMeter } from './meter.ts';
 import type { OutboundGuard, Semaphore } from './guard.ts';
+import type { SymbolsDiskCache, SymbolsDiskEntry } from './symbols-cache.ts';
 import { createProxyFetch, parseProxyUrl, type ProxyEndpoint } from './proxy.ts';
 import {
   createVenues,
@@ -323,6 +324,11 @@ export interface HostFeedBuildOptions extends FeedTransportOptions {
   readonly exchangeVenueFor?: ExchangeVenueFactory;
   /** 落盘缓存;不给则不碰磁盘(测试默认不碰)。 */
   readonly diskCache?: BarsDiskCache;
+  /**
+   * 标的目录的落盘副本。给了就「成功时写、内存过期后先读它、上游失败时拿它兜底」;
+   * 不给则完全不碰磁盘(测试默认如此)。
+   */
+  readonly symbolsDisk?: SymbolsDiskCache;
 }
 
 /**
@@ -359,6 +365,7 @@ export function createHostFeedFor(
     fetchJsonForVenue: transportFor,
     venues,
     ...(options.diskCache === undefined ? {} : { diskCache: options.diskCache }),
+    ...(options.symbolsDisk === undefined ? {} : { symbolsDisk: options.symbolsDisk }),
   });
 }
 
@@ -432,6 +439,8 @@ export interface HostFeedOptions {
    * 不给则完全不碰磁盘。缓存永远不是权威,所以它的失败只走 `warn`。
    */
   readonly diskCache?: BarsDiskCache;
+  /** 标的目录的落盘副本;不给则完全不碰磁盘。 */
+  readonly symbolsDisk?: SymbolsDiskCache;
 }
 
 /** `limit` 的缺省值与上限;路由也按上限校验。 */
@@ -822,6 +831,9 @@ async function fetchSymbolsSdk(
  * @param options - 上游读取面、venue 集合、时钟与容量。
  * @returns 缓存面。
  */
+/** 磁盘上的标的目录在多久之内算新鲜(与 `exchangeInfo` 的日级变化对齐)。 */
+const SYMBOLS_DISK_TTL_MS = 24 * 60 * 60 * 1000;
+
 export function createHostFeed(options: HostFeedOptions): HostFeed {
   const fallbackFetchJson = options.fetchJson;
   const fetchJsonFor = options.fetchJsonForVenue
@@ -836,6 +848,15 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
   /** 标的列表按 venue 各一份(不进 LRU:venue 就那么多,而列表体积不该挤掉 K 线)。 */
   const symbolCache = new Map<string, SymbolCacheEntry>();
   const symbolFlights = new Map<string, Promise<FeedSymbolsResult>>();
+  /** 读磁盘副本;没接落盘时恒为 undefined。 */
+  const readSymbolsDisk = async (venueId: string): Promise<SymbolsDiskEntry | undefined> => {
+    if (options.symbolsDisk === undefined) return undefined;
+    try {
+      return await options.symbolsDisk.read(venueId);
+    } catch {
+      return undefined;
+    }
+  };
 
   /**
    * 列某个 venue 的标的(带缓存与单飞)。
@@ -860,19 +881,43 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
     if (cached !== undefined && now() < cached.expiresAt) {
       return { symbols: cloneSymbols(cached.symbols), asOf: cached.asOf };
     }
+    /*
+     * 内存过期之后先看磁盘:目录是「一天变几次」的东西,而重下一份是几 MB ——
+     * 重启/刷新/换会话都不该把它变成一次上游读。24 小时内就当它新鲜。
+     */
+    const disk = await readSymbolsDisk(venueId);
+    if (disk !== undefined && now() - disk.fetchedAt < SYMBOLS_DISK_TTL_MS) {
+      symbolCache.set(key, {
+        symbols: cloneSymbols(disk.symbols),
+        asOf: disk.fetchedAt,
+        expiresAt: now() + symbolsTtlMs,
+      });
+      return { symbols: cloneSymbols(disk.symbols), asOf: disk.fetchedAt };
+    }
     const existing = symbolFlights.get(key);
     if (existing !== undefined) return existing;
     const flight = (request === undefined
       ? fetchSymbolsSdk(venue, sdkSymbols!, fetchJsonFor(venue.id), now)
       : fetchSymbols(venue, request, fetchJsonFor(venue.id), now))
-      .then((result) => {
-        // 失败不进缓存:上游恢复后下一次查询就该拿到列表。
+      .then(async (result) => {
         symbolCache.set(key, {
           symbols: cloneSymbols(result.symbols),
           asOf: result.asOf,
           expiresAt: result.asOf + symbolsTtlMs,
         });
+        if (options.symbolsDisk !== undefined) {
+          // 写失败只 warn(在 symbols-cache 内部吞掉);等它写完,「成功一次就落盘」才成立。
+          await options.symbolsDisk.write(venueId, result.symbols, result.asOf);
+        }
         return result;
+      }, (error: unknown) => {
+        /*
+         * 上游挂了也先把「上次那份目录」交出去:它比一条错误有用,新鲜度由 `asOf`
+         * 表达(与 K 线的 `stale` 回退同一条纪律)。**重试节奏不在这里管** ——
+         * 退避属于出站层(`guard.ts`),在这里再记一层会让 429 的语义被吞掉。
+         */
+        if (disk !== undefined) return { symbols: cloneSymbols(disk.symbols), asOf: disk.fetchedAt };
+        throw error;
       })
       .finally(() => {
         symbolFlights.delete(key);
