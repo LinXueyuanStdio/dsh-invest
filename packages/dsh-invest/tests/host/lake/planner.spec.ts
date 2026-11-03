@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { ScopeFile } from '../../../src/host/lake/scope.ts';
 import { expandScope, planBackfill } from '../../../src/host/lake/planner.ts';
 import { DEFAULT_SCOPE } from '../../../src/host/lake/scope.ts';
 import type { Universe } from '../../../src/host/lake/planner.ts';

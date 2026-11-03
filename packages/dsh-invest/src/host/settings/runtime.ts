@@ -128,15 +128,11 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
   const read = async (hints: WorkspaceHints = {}): Promise<InvestSettings> =>
     (await settingsOf(hints)).read();
 
-  return {
-    settings: settingsOf,
-    read,
-
-    async write(raw, hints = {}) {
-      return (await settingsOf(hints)).write(raw);
-    },
-
-    async feed(hints = {}) {
+  /*
+   * `feed` 提到返回对象外面:返回对象里的 `fetchJson` 要用它,而 `this` 一旦被
+   * 解构(`const { fetchJson } = runtime`)就丢了。闭包没有这个问题。
+   */
+  const feedOf = async (hints: WorkspaceHints = {}): Promise<HostFeed> => {
       const root = await options.resolveRoot(hints);
       const store = storeFor(root);
       const settings = await store.read();
@@ -193,11 +189,20 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
       });
       feeds.set(root, { signature, feed: shared, fetchJson });
       return shared;
+  };
+
+  return {
+    settings: settingsOf,
+    read,
+    feed: feedOf,
+
+    async write(raw, hints = {}) {
+      return (await settingsOf(hints)).write(raw);
     },
 
     async fetchJson(hints = {}) {
       // 先确保 feed 建好(它按设置签名重建),再交回同一个出站面。
-      await this.feed(hints);
+      await feedOf(hints);
       const entry = feeds.get(await options.resolveRoot(hints));
       if (entry === undefined) throw new Error('runtime: 出站面尚未就绪');
       return entry.fetchJson;

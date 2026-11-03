@@ -48,6 +48,11 @@ function makeService(root: string, funding?: FundingSource): InvestLake {
     ...(funding === undefined ? {} : { funding }),
   });
   const reader: LakeReader = {
+  // Task 6/10 之后 LakeReader 多了写面与自动订阅口子;替身只需要「存在且不做事」。
+  record: async () => undefined,
+  touch: async () => undefined,
+  sweep: async () => undefined,
+  autoKeys: () => [],
     root,
     listSeries: async () => [],
     readSeries: async () => [],

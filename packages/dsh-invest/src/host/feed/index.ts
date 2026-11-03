@@ -175,12 +175,22 @@ export function createFetchJson(
     if (wait !== undefined) {
       throw new FeedError('rate-limited', `上游请求被退避(${Math.ceil(wait / 1_000)} 秒后重试)。`);
     }
-    const signal = AbortSignal.timeout(timeoutMs);
+    let signal: AbortSignal | undefined;
     let status = 0;
     let raw: string | undefined;
     let body: unknown;
     try {
-      const dial = (): Promise<Awaited<ReturnType<FetchImpl>>> => doFetch(url, { ...init, signal });
+      /*
+       * 超时**从真正拨号那一刻**开始算,不是从排队那一刻。
+       *
+       * 并发闸里排队的请求还没有发出任何一个字节;让它们的计时器先跑,排队超过
+       * 十秒的那批就会「还没发出去就超时」—— 而它们还会把这条端点推进 60 秒冷却,
+       * 于是慢链路上图表会整分钟不动。这正是要消灭的那种假失败。
+       */
+      const dial = (): Promise<Awaited<ReturnType<FetchImpl>>> => {
+        signal = AbortSignal.timeout(timeoutMs);
+        return doFetch(url, { ...init, signal });
+      };
       const response = await (semaphore === undefined ? dial() : semaphore.run(dial));
       status = response.status;
       if (typeof response.text === 'function') {

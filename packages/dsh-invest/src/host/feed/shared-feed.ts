@@ -28,7 +28,7 @@ import type {
   HostFeed,
   VenueSymbol,
 } from './index.ts';
-import { DEFAULT_LIMIT, MAX_LIMIT, timeframeMs } from './index.ts';
+import { DEFAULT_LIMIT, FeedError, MAX_LIMIT, timeframeMs } from './index.ts';
 import type { LiveRegistry } from './live-registry.ts';
 import type { Venue } from './venues.ts';
 import type { RangeSpec } from '../../shared/market/series.ts';
@@ -84,10 +84,6 @@ interface CachedWindow {
   readonly at: number;
 }
 
-interface SeriesHistory {
-  bars: FeedBar[];
-}
-
 /**
  * 造共享行情面。
  * @param options - 内层 feed、湖、实时注册表与时间参数。
@@ -101,10 +97,8 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
   const warn = options.warn ?? (() => { /* 没有诊断出口时静默 */ });
   const windows = new Map<string, CachedWindow>();
   const flights = new Map<string, Promise<FeedResult>>();
-  const failures = new Map<string, number>();
-  /** 每个序列最近一次读到的 bar,给「实时尾巴」当历史用。 */
-  const history = new Map<string, SeriesHistory>();
-
+  /** 失败负缓存:存**错误本身**(不是一句话),重抛时调用方还看得见 FeedError 的码。 */
+  const failures = new Map<string, { at: number; error: FeedError }>();
   const venueOf = (venueId: string): Venue | undefined =>
     options.inner.venues?.find((venue) => venue.id === venueId);
 
@@ -164,13 +158,6 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
     return merged.length > limit ? merged.slice(-limit) : merged;
   }
 
-  const remember = (query: FeedQuery, bars: readonly FeedBar[]): void => {
-    if (bars.length === 0) return;
-    const key = `${query.venue}\u0000${query.ticker}\u0000${query.timeframe}`;
-    const previous = history.get(key)?.bars ?? [];
-    history.set(key, { bars: mergeBars(previous, bars, 1_500) });
-  };
-
   return {
     async bars(query) {
       const at = now();
@@ -207,21 +194,26 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
        * 整段已收盘的窗口优先读湖:湖里那份是共享的,读它既不花流量也不占并发。
        * (`to` 必须严格早于「现在这一根的结束」,否则最后那根可能还在形成。)
        */
-      if (reader !== undefined && key !== undefined && window.to <= at) {
+      const lakeTo = Math.min(window.to, at);
+      if (reader !== undefined && key !== undefined && lakeTo > window.from) {
         try {
-          const bars = await reader.readSeries(key, { from: window.from as EpochMs, to: window.to as EpochMs, last: window.limit });
+          const bars = await reader.readSeries(key, { from: window.from as EpochMs, to: lakeTo as EpochMs, last: window.limit });
           /*
            * **只接受能覆盖整个窗口的那一份**。湖是按需采集的,一条序列完全可能只有
            * 半段(刚开始读、或者历史还没补到);拿半段答题会让图表比改动前少一大截,
            * 而少掉的那一截用户是看不见的。宁可回退一次上游,也不要静默变短。
            */
-          const expected = Math.min(window.limit, Math.max(1, Math.ceil((window.to - window.from) / tfMs)));
+          const expected = Math.min(window.limit, Math.max(1, Math.ceil((lakeTo - window.from) / tfMs)));
           const covers = bars.length >= expected
             && bars[0]!.eventTime <= window.from + 1.5 * tfMs
-            && bars[bars.length - 1]!.eventTime >= window.to - 2 * tfMs;
+            && bars[bars.length - 1]!.eventTime >= lakeTo - 2 * tfMs;
           if (covers) {
             const feedBars = bars.map(toFeedBar);
-            remember(query, feedBars);
+            if (liveFresh) {
+              const merged = mergeBars(feedBars, [liveBar.bar], window.limit);
+              windows.set(window.key, { bars: merged, asOf: merged[merged.length - 1]!.time, at });
+              return { bars: merged, asOf: merged[merged.length - 1]!.time };
+            }
             windows.set(window.key, { bars: feedBars, asOf: bars[bars.length - 1]!.eventTime, at });
             return { bars: feedBars, asOf: bars[bars.length - 1]!.eventTime };
           }
@@ -232,9 +224,11 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
         }
       }
 
-      const failedAt = failures.get(window.key);
-      if (failedAt !== undefined && at - failedAt < negativeTtlMs) {
-        throw new Error(`上游刚才失败过,${Math.ceil((negativeTtlMs - (at - failedAt)) / 1_000)} 秒后重试。`);
+      const failed = failures.get(window.key);
+      if (failed !== undefined && at - failed.at < negativeTtlMs) {
+        // 重抛**原来那条** FeedError:错误码(not-covered / rate-limited …)是路由
+        // 决定 404 / 429 / 502 的依据,换成一句新话就把语义丢了。
+        throw failed.error;
       }
 
       const inFlight = flights.get(window.key);
@@ -242,7 +236,6 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
 
       const flight = options.inner.bars(query).then(async (result) => {
         failures.delete(window.key);
-        remember(query, result.bars);
         windows.set(window.key, { bars: [...result.bars], asOf: result.asOf, at });
         if (reader !== undefined && key !== undefined && reader.record !== undefined) {
           const closed = result.bars.filter((bar) => bar.time + tfMs <= at);
@@ -266,7 +259,13 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
         if (liveFresh) return { ...result, bars: mergeBars(result.bars, [liveBar.bar], window.limit) };
         return result;
       }, (error: unknown) => {
-        failures.set(window.key, now());
+        /*
+         * 只缓存**暂时性**失败。参数/标的不对是永久的,缓存它只会把一个立刻可诊断
+         * 的错藏成「稍后重试」(与 `guard.ts` 的 4xx 决定同一条理由)。
+         */
+        if (error instanceof FeedError && (error.code === 'upstream-error' || error.code === 'rate-limited')) {
+          failures.set(window.key, { at: now(), error });
+        }
         throw error;
       }).finally(() => {
         flights.delete(window.key);

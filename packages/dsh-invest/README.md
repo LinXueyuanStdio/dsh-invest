@@ -347,9 +347,15 @@ node scripts/measure-egress.mjs --host fapi.binance.com --seconds 60
 curl -s http://127.0.0.1:<port>/dsh-invest/health | jq .traffic
 ```
 
-`traffic.byRoute` 里 `GET /fapi/v1/exchangeInfo` 的 `responseBytes / requests` 应该
-在 **50 KB 量级**(gzip 之后)。如果它是 1 MB 量级,说明代理通道没有协商压缩 ——
-`proxy.ts` 的 `decodeBody` 与 `requestWithAcceptEncoding` 那条链断了。
+**这两个数字量的不是同一样东西,别拿它们对账**:`/health` 的 `traffic` 记的是
+**解压之后**的字节(它回答「我们读进内存多少」,所以 `GET /fapi/v1/exchangeInfo`
+在那里依然是 1.17 MB 量级,这是对的);代理侧的 `measure-egress.mjs` 记的是**线上**
+字节(gzip 之后,52 KB 量级)。要看「省了多少」看代理那一侧;要看「我们在读什么」
+看 `/health` 按 route 的分布。
+
+代理通道的压缩链断了的判据是:**代理侧**同一条 route 的字节数回到 1 MB 量级
+(说明 `accept-encoding` 没发出去或响应没解压,见 `proxy.ts` 的 `withAcceptEncoding`
+与 `decodeBody`)。
 
 改完之后各场景的参考值(同一条代理、同一个工作区):
 

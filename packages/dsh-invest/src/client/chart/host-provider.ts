@@ -40,6 +40,7 @@ import type {
   SymbolDescriptor,
   SymbolInfo,
 } from '@luxalgo/vela';
+import { shouldPollNow } from '../panel-visibility.ts';
 import { withSessionHeader } from '../session.ts';
 import { sharedMarketStream, type MarketStream } from './market-stream.ts';
 import { clientChartProviderOf } from './provider-registry.ts';
@@ -451,7 +452,7 @@ export function createHostProvider(
       const poll = async (): Promise<void> => {
         if (stopped) return;
         // 页面隐藏时不发这一拍:图表回退轮询是 3 秒一次的 REST。
-        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        if (!shouldPollNow()) return;
         try {
           const bars = await getBars(ticker, timeframe, { limit: 2 });
           if (stopped) return;
