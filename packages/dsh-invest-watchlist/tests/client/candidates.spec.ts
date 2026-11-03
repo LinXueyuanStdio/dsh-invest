@@ -91,6 +91,9 @@ describe('动态候选池', () => {
   });
 
   it('quotes 失败时返回空池', async () => {
+    // 不传 sources 时走默认源(含 binance),那里会**真联网**取目录与 24h 快照。
+    // 不断网的话,这条断言只在"开发机连不上交易所"时成立 —— CI 有网就红。
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); }));
     const { loadDynamicCandidates } = await import('../../src/client/candidates.ts');
     const result = await loadDynamicCandidates({
       quotes: async () => ({ ok: false, code: 'x', message: 'no' }),
