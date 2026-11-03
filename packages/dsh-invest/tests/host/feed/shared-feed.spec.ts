@@ -113,3 +113,24 @@ describe('shared feed', () => {
     expect(calls).toBe(2);
   });
 });
+
+describe('湖里的数据不完整时', () => {
+  it('不拿半段答题,回退上游', async () => {
+    const rows = Array.from({ length: 10 }, (_, index) => ({
+      time: 60_000 + index * 60_000,
+      open: 1, high: 1, low: 1, close: 1,
+    }));
+    const { calls, inner } = fakeInner(rows);
+    const lake = {
+      ensure: async () => ({ complete: false, missing: [] }),
+      // 湖里只有最早两根:窗口是 10 根,拿它答题会让图表少一大截。
+      readSeries: async () => [rows[0]!, rows[1]!],
+      coverage: async () => undefined,
+      record: async () => undefined,
+    };
+    const feed = createSharedFeed({ inner, lake: () => lake as never, now: () => 700_000 });
+    const result = await feed.bars({ ...QUERY, from: 60_000, to: 660_000, limit: 10 });
+    expect(result.bars).toHaveLength(10);
+    expect(calls).toHaveLength(1);
+  });
+});
