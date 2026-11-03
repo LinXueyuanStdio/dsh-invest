@@ -103,8 +103,13 @@ export interface MarketWatchDeps {
     query: { readonly venue: string; readonly ticker: string; readonly timeframe: string },
     bars: readonly FeedBar[],
   ) => void;
-  /** 注入实时行情源(测试);缺省用 {@link createLiveBars}。 */
-  readonly live?: LiveBars;
+  /**
+   * 注入实时行情源;缺省用 {@link createLiveBars}。
+   *
+   * 只要 `subscribe`:注入进来的源可能是**共享**的(宿主把盯盘与浏览器推送接在同
+   * 一张注册表上),对它调 `stopAll()` 会连别人的订阅一起拆掉。
+   */
+  readonly live?: Pick<LiveBars, 'subscribe'>;
   /**
    * WebSocket 工厂;缺省直连。宿主用它按设置决定走哪个代理(异步读设置)。
    */
@@ -163,7 +168,9 @@ export function createMarketWatch(deps: MarketWatchDeps): MarketWatch {
   const warn = deps.warn ?? (() => {});
   const warned = new Set<string>();
   const watches = new Map<string, Watch>();
-  const live = deps.live ?? createLiveBars({
+  /** 自己建的才自己拆:注入进来的可能是共享注册表。 */
+  const ownsLive = deps.live === undefined;
+  const live: Pick<LiveBars, 'subscribe'> = deps.live ?? createLiveBars({
     bars: deps.bars,
     warn,
     ...(deps.connect === undefined ? {} : { connect: deps.connect }),
@@ -447,9 +454,14 @@ export function createMarketWatch(deps: MarketWatchDeps): MarketWatch {
         clearInterval(timer);
         timer = undefined;
         for (const watch of [...watches.values()]) removeWatch(watch);
-        live.stopAll();
+        if (ownsLive) (live as LiveBars).stopAll();
       };
     },
-    transports: () => live.transports(),
+    transports: () => [...watches.values()].map((watch) => ({
+      venue: watch.query.venue,
+      ticker: watch.query.ticker,
+      timeframe: watch.query.timeframe,
+      transport: String(watch.subscription.transport()),
+    })),
   };
 }
