@@ -170,26 +170,22 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
 
   useEffect(() => {
     let cancelled = false;
-    void fetch('https://data-api.binance.vision/api/v3/exchangeInfo', {
-      headers: { accept: 'application/json' },
-    })
-      .then((response) => response.json())
-      .then((body: unknown) => {
+    /*
+     * 目录从**宿主**取:前端不直连交易所(代理、gzip、24 小时目录缓存与计量都在
+     * 宿主那一侧;浏览器直连还会把 IP 暴露给交易所)。
+     */
+    void props.api.symbols('binance')
+      .then((rows) => {
         if (cancelled) return;
-        const rows = (body as { symbols?: unknown[] }).symbols;
-        if (!Array.isArray(rows)) return;
         const parsed = rows.flatMap((row): CatalogSymbol[] => {
-          if (typeof row !== 'object' || row === null) return [];
-          const one = row as Record<string, unknown>;
-          if (one.status !== 'TRADING' || one.quoteAsset !== 'USDT') return [];
-          const ticker = typeof one.symbol === 'string' ? one.symbol : '';
-          const base = typeof one.baseAsset === 'string' ? one.baseAsset : '';
-          const quote = typeof one.quoteAsset === 'string' ? one.quoteAsset : '';
-          return ticker === '' || base === '' ? [] : [{ ticker, base, quote }];
+          // 宿主已经按「可交易 + USDT 计价」筛过;这里从描述里取 base/quote
+          // (`BTC / USDT`),取不到就丢掉这一行。
+          const [base = '', quote = ''] = (row.description ?? '').split('/').map((part) => part.trim());
+          return base === '' || quote === '' ? [] : [{ ticker: row.ticker, base, quote }];
         });
         if (parsed.length > 0) setCatalog(parsed);
       })
-      .catch(() => { /* 保留真实代码的最小目录 */ });
+      .catch(() => { /* 保留真实代码的最小目录(宿主不可用时不只是空列表) */ });
     return () => { cancelled = true; };
   }, []);
 
