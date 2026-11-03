@@ -50,6 +50,14 @@ async function seed(acct = account(), config: RiskRuleConfig = { limits: TEST_LI
   await seedInto(runtime, acct, config);
 }
 
+/** 把 checkpoint 的当前状态拿掉，模拟升级前写下的旧 checkpoint。 */
+async function dropCheckpointState(slug: string): Promise<void> {
+  const path = join(root, 'strategies', 'main', 'runs', slug, 'checkpoint.json');
+  const checkpoint = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
+  delete checkpoint['state'];
+  await writeFile(path, `${JSON.stringify(checkpoint)}\n`);
+}
+
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-runtime-'));
   runtime = createTradingRuntime({ root, now: () => 1000 });
@@ -60,7 +68,7 @@ afterEach(async () => {
 });
 
 describe('trading runtime', () => {
-  it('creates a run with the eight persistent files and resume-only checkpoint', async () => {
+  it('creates a paper run with its own files and current state in the checkpoint', async () => {
     await seed();
     const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'BTC 突破', slug: 'btc-breakout' });
     expect(run.status).toBe('created');
@@ -69,7 +77,11 @@ describe('trading runtime', () => {
       'README.md', 'audit.jsonl', 'checkpoint.json', 'events.jsonl', 'position.csv', 'result.json', 'run.log', 'transaction.csv',
     ]);
     const checkpoint = await runtime.readSnapshot(run.id, 'checkpoint.json');
-    expect(checkpoint).toMatchObject({ status: 'created', riskRuleId: 'full-access' });
+    expect(checkpoint).toMatchObject({
+      status: 'created',
+      riskRuleId: 'full-access',
+      state: { cash: 1000, positions: [], positionsValue: 0, equity: 1000 },
+    });
     expect(checkpoint).not.toHaveProperty('positions');
     expect(checkpoint).not.toHaveProperty('orders');
   });
@@ -346,7 +358,7 @@ describe('trading runtime', () => {
     expect(next.positions('a1')).toEqual([]);
   });
 
-  it('rebuilds paper state from journals when the snapshot is missing', async () => {
+  it('replays paper state from journals when the checkpoint has no state', async () => {
     await seed();
     const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'rebuild', slug: 'rebuild' });
     await runtime.startRun(run.id);
@@ -358,7 +370,7 @@ describe('trading runtime', () => {
       runId: run.id, approval: 'allowed-once',
       intent: { clientOrderId: 'c2', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 0.004, limitPrice: 50000, basis: '' },
     });
-    await rm(join(root, 'paper.json'));
+    await dropCheckpointState('rebuild');
     const next = createTradingRuntime({ root, now: () => 2000 });
     await next.recover();
     expect(next.positions('a1')).toMatchObject([{ instrumentId: 'BTC/USDT', qty: 0.006, avgPrice: 60000 }]);
@@ -370,7 +382,7 @@ describe('trading runtime', () => {
     expect(duplicate).toMatchObject({ ok: true, duplicate: true });
   });
 
-  it('rebuilds a flat account from journals', async () => {
+  it('replays a flat account from journals when the checkpoint has no state', async () => {
     await seed();
     const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'flat', slug: 'flat' });
     await runtime.startRun(run.id);
@@ -386,14 +398,19 @@ describe('trading runtime', () => {
       runId: run.id, approval: 'allowed-once',
       intent: { clientOrderId: 'c3', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     });
-    await rm(join(root, 'paper.json'));
+    await dropCheckpointState('flat');
     const next = createTradingRuntime({ root, now: () => 2000 });
     await next.recover();
     expect(next.positions('a1')).toEqual([]);
   });
 
-  it('rejects a corrupt paper snapshot', async () => {
-    await writeFile(join(root, 'paper.json'), '{bad');
+  it('rejects a corrupt paper state in the checkpoint', async () => {
+    await seed();
+    await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'corrupt', slug: 'corrupt' });
+    const path = join(root, 'strategies', 'main', 'runs', 'corrupt', 'checkpoint.json');
+    const checkpoint = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
+    checkpoint['state'] = { cash: 'bad', positions: [] };
+    await writeFile(path, `${JSON.stringify(checkpoint)}\n`);
     const next = createTradingRuntime({ root, now: () => 2000 });
     await expect(next.recover()).rejects.toThrow('paper-corrupt');
   });
@@ -821,7 +838,9 @@ describe('trading runtime', () => {
   });
 
   it('persists pending approvals across a restart', async () => {
-    const pending = runtime.approvals.open({ runId: 'r1', summary: 'buy BTC', order: { runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 2 } });
+    await seed();
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'appr', slug: 'appr' });
+    const pending = runtime.approvals.open({ runId: run.id, summary: 'buy BTC', order: { runId: run.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 2 } });
     await new Promise((resolve) => { setTimeout(resolve, 50); });
     const restarted = createTradingRuntime({ root, now: () => 3000 });
     await restarted.recover();
@@ -1063,7 +1082,7 @@ describe('trading runtime', () => {
     await runtime.setKillSwitch(run.id, true);
     const order = { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' };
     await expect(runtime.placeOrder({ runId: run.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'kill-switch' });
-    expect((await runtime.readJournal(run.id, 'audit')).records.some((record) => record.type === 'kill_switch')).toBe(true);
+    expect((await runtime.readJournal(run.id, 'audit')).records.some((record) => record.type === 'run.kill_switch')).toBe(true);
     expect((await runtime.readAudit()).some((entry) => entry.type === 'run.kill_switch')).toBe(true);
     const restarted = createTradingRuntime({ root, now: () => 2000 });
     await restarted.recover();

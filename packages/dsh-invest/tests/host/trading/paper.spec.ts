@@ -23,9 +23,9 @@ describe('paper executor', () => {
   it('fills a buy deterministically and updates cash/position', async () => {
     const paper = createPaperExecutor({ now: () => 1000 });
     const fill = await paper.place(intent(), account());
-    expect(fill).toMatchObject({ clientOrderId: 'c1', qty: 0.01, price: 60000, notional: 600 });
-    expect(paper.cash('a1')).toBe(400);
-    expect(paper.positions('a1')).toEqual([{ instrumentId: 'BTC/USDT', qty: 0.01, avgPrice: 60000 }]);
+    expect(fill).toMatchObject({ clientOrderId: 'c1', runId: 'r1', qty: 0.01, price: 60000, notional: 600 });
+    expect(paper.cash('r1')).toBe(400);
+    expect(paper.positions('r1')).toEqual([{ instrumentId: 'BTC/USDT', qty: 0.01, avgPrice: 60000 }]);
   });
 
   it('fills a market order at the reference price', async () => {
@@ -42,15 +42,27 @@ describe('paper executor', () => {
     const paper = createPaperExecutor();
     await paper.place(intent(), account());
     await paper.place(intent({ clientOrderId: 'c2', qty: 0.01, limitPrice: 30000 }), account());
-    expect(paper.positions('a1')).toEqual([{ instrumentId: 'BTC/USDT', qty: 0.02, avgPrice: 45000 }]);
+    expect(paper.positions('r1')).toEqual([{ instrumentId: 'BTC/USDT', qty: 0.02, avgPrice: 45000 }]);
     expect(paper.cash('missing')).toBe(10000);
+  });
+
+  it('keeps two runs apart even when they share an account', async () => {
+    const paper = createPaperExecutor();
+    await paper.place(intent(), account());
+    await paper.place(intent({ clientOrderId: 'c2', runId: 'r2' }), account());
+    expect(paper.cash('r1')).toBe(400);
+    expect(paper.cash('r2')).toBe(400);
+    expect(paper.positions('r1')).toEqual([{ instrumentId: 'BTC/USDT', qty: 0.01, avgPrice: 60000 }]);
+    // 同一个 clientOrderId 在另一条 Run 里是另一笔成交，不能被去重掉。
+    await paper.place(intent({ clientOrderId: 'c1', runId: 'r3' }), account());
+    expect(paper.positions('r3')).toHaveLength(1);
   });
 
   it('sells the whole position and removes it', async () => {
     const paper = createPaperExecutor();
     await paper.place(intent(), account());
     await paper.place(intent({ clientOrderId: 'c2', side: 'sell', qty: 0.01 }), account());
-    expect(paper.positions('a1')).toEqual([]);
+    expect(paper.positions('r1')).toEqual([]);
   });
 
   it('returns the first fill for a duplicate clientOrderId', async () => {
@@ -58,8 +70,8 @@ describe('paper executor', () => {
     const first = await paper.place(intent(), account());
     const second = await paper.place(intent(), account());
     expect(second).toEqual(first);
-    expect(paper.cash('a1')).toBe(400);
-    expect(paper.positions('a1')).toHaveLength(1);
+    expect(paper.cash('r1')).toBe(400);
+    expect(paper.positions('r1')).toHaveLength(1);
   });
 
   it('rejects a reduce-only buy because paper has no shorts', async () => {
@@ -77,59 +89,49 @@ describe('paper executor', () => {
     await paper.place(intent(), account());
     const sell = await paper.place(intent({ clientOrderId: 'c2', side: 'sell', qty: 0.004 }), account());
     expect(sell.notional).toBe(240);
-    expect(paper.positions('a1')).toEqual([{ instrumentId: 'BTC/USDT', qty: 0.006, avgPrice: 60000 }]);
+    expect(paper.positions('r1')).toEqual([{ instrumentId: 'BTC/USDT', qty: 0.006, avgPrice: 60000 }]);
     await expect(paper.place(intent({ clientOrderId: 'c3', side: 'sell', qty: 1 }), account())).rejects.toThrow('insufficient-position');
     await expect(paper.place(intent({ clientOrderId: 'c4', side: 'sell', qty: 0.01 }), account('a2', null))).rejects.toThrow('insufficient-position');
   });
 
-  it('cancel is false for immediately filled paper orders; reset clears state', async () => {
+  it('cancel is false for immediately filled paper orders; reset clears one run', async () => {
     const paper = createPaperExecutor();
     await paper.place(intent(), account());
     await expect(paper.cancel('c1')).resolves.toBe(false);
     await expect(paper.cancel('missing')).resolves.toBe(false);
-    paper.reset('a1', 2000);
-    expect(paper.cash('a1')).toBe(2000);
-    expect(paper.positions('a1')).toEqual([]);
+    paper.reset('r1', 2000);
+    expect(paper.cash('r1')).toBe(2000);
+    expect(paper.positions('r1')).toEqual([]);
   });
 
-  it('round-trips a snapshot', () => {
+  it('restores one run state without touching another run', () => {
     const paper = createPaperExecutor({ now: () => 1 });
-    void paper.place(intent(), account());
-    const snapshot = paper.snapshot();
-    const restored = createPaperExecutor({ now: () => 2 });
-    restored.restore(snapshot);
-    expect(restored.positions('a1')).toEqual([{ instrumentId: 'BTC/USDT', qty: 0.01, avgPrice: 60000 }]);
-    expect(restored.cash('a1')).toBe(400);
+    expect(paper.has('r1')).toBe(false);
+    paper.restore('r1', { cash: 400, positions: [{ instrumentId: 'BTC/USDT', qty: 0.01, avgPrice: 60000 }] });
+    expect(paper.has('r1')).toBe(true);
+    expect(paper.cash('r1')).toBe(400);
+    expect(paper.positions('r1')).toEqual([{ instrumentId: 'BTC/USDT', qty: 0.01, avgPrice: 60000 }]);
+    expect(paper.positions('r2')).toEqual([]);
   });
 
-  it('rejects malformed snapshots', () => {
+  it('rejects malformed states', () => {
     const paper = createPaperExecutor();
-    const bad: unknown[] = [
-      null, [], { schemaVersion: 2, accounts: [] }, { schemaVersion: 1 },
-      { schemaVersion: 1, accounts: [null] },
-      { schemaVersion: 1, accounts: [{ accountId: 1, cash: 1, positions: [], fills: [] }] },
-      { schemaVersion: 1, accounts: [{ accountId: 'a', cash: 1, positions: [null], fills: [] }] },
-      { schemaVersion: 1, accounts: [{ accountId: 'a', cash: 1, positions: null, fills: [] }] },
-      { schemaVersion: 1, accounts: [{ accountId: 'a', cash: 1, positions: [{ instrumentId: 'x', qty: -1, avgPrice: 1 }], fills: [] }] },
-      { schemaVersion: 1, accounts: [{ accountId: 'a', cash: 1, positions: [], fills: [null] }] },
-      { schemaVersion: 1, accounts: [{ accountId: 'a', cash: 1, positions: [], fills: [{ clientOrderId: 'x' }] }] },
-      { schemaVersion: 1, accounts: [{ accountId: 'a', cash: 1, positions: [], fills: [{ clientOrderId: 'x', accountId: 'a', instrumentId: 'x', side: 'hold', qty: 1, price: 1, notional: 1, at: 1 }] }] },
-    ];
-    for (const value of bad) expect(() => paper.restore(value)).toThrow('corrupt');
+    expect(() => paper.restore(' ', { cash: 1, positions: [] })).toThrow('paper state invalid');
+    expect(() => paper.restore('r1', { cash: Number.NaN, positions: [] })).toThrow('paper state invalid');
+    expect(() => paper.restore('r1', { cash: 1, positions: [{ instrumentId: 'x', qty: -1, avgPrice: 1 }] })).toThrow('paper state invalid');
+    expect(() => paper.restore('r1', { cash: 1, positions: [{ instrumentId: 'x', qty: Number.NaN, avgPrice: 1 }] })).toThrow('paper state invalid');
   });
 
-  it('snapshots empty state and forgets an account', () => {
+  it('forgets a run and can restore it again', () => {
     const paper = createPaperExecutor();
-    expect(paper.snapshot()).toEqual({ schemaVersion: 1, accounts: [] });
     void paper.place(intent(), account());
-    paper.forget('a1');
-    expect(paper.positions('a1')).toEqual([]);
-    expect(paper.cash('a1')).toBe(10000);
-    paper.restore({ schemaVersion: 1, accounts: [{ accountId: 'b', cash: 5, positions: [], fills: [] }] });
-    expect(paper.snapshot().accounts).toEqual([{ accountId: 'b', cash: 5, positions: [], fills: [] }]);
-    expect(() => paper.restore({ schemaVersion: 1, accounts: [{ accountId: 'c', cash: 1, positions: [], fills: [
-      { clientOrderId: 'd', accountId: 'c', instrumentId: 'x', side: 'buy', qty: 1, price: 1, notional: 1, at: 1 },
-      { clientOrderId: 'd', accountId: 'c', instrumentId: 'x', side: 'buy', qty: 1, price: 1, notional: 1, at: 1 },
-    ] }] })).toThrow('corrupt');
+    paper.forget('r1');
+    expect(paper.has('r1')).toBe(false);
+    expect(paper.positions('r1')).toEqual([]);
+    expect(paper.cash('r1')).toBe(10000);
+    paper.restore('r2', { cash: 5, positions: [] });
+    expect(paper.cash('r2')).toBe(5);
+    paper.restore('r2', { cash: 7, positions: [] });
+    expect(paper.cash('r2')).toBe(7);
   });
 });

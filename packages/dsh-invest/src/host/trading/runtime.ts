@@ -69,7 +69,7 @@ import { readRunSummary } from './run-summaries.ts';
 import { createTriggerEngine } from './triggers.ts';
 import { isOrderOpen, reduceOrderState, type OrderRecord } from './order-state.ts';
 import { createOrderGate, type ApprovalOutcome, type OrderResult } from './order-gate.ts';
-import { createPaperExecutor, type PaperAccountSnapshot, type PaperExecutor, type PaperFill, type PaperPosition } from './paper.ts';
+import { createPaperExecutor, type PaperExecutor, type PaperFill, type PaperPosition } from './paper.ts';
 import { protectiveLimitPrice, protectiveOrderType } from '../../shared/trading/protective.ts';
 import type { PositionSnapshot } from './position-ledger.ts';
 import { createProtectiveOrderStore } from './protective.ts';
@@ -305,8 +305,8 @@ export interface TradingRuntimeOptions {
   readonly warn?: (message: string) => void;
 }
 
-/** Run 的 resume 元信息。 */
-function checkpointOf(run: TradingRun, lastSeq: Record<string, number>): Record<string, unknown> {
+/** Run 的 resume 元信息 + paper 的当前状态。 */
+function checkpointOf(run: TradingRun, lastSeq: Record<string, number>, state?: Record<string, unknown>): Record<string, unknown> {
   return {
     schemaVersion: 1,
     runId: run.id,
@@ -323,6 +323,7 @@ function checkpointOf(run: TradingRun, lastSeq: Record<string, number>): Record<
     createdAt: run.createdAt,
     startedAt: run.startedAt,
     stoppedAt: run.stoppedAt,
+    ...(state === undefined ? {} : { state }),
     lastSeq,
   };
 }
@@ -403,7 +404,7 @@ function readmeOf(run: TradingRun): string {
   const where = run.execution.kind === 'backtest'
     ? `backtest (sim:${run.id})`
     : `${run.execution.accountId} (${run.execution.kind})`;
-  return `# Run: ${run.name}\nslug: ${run.slug}   status: ${run.status}   book: ${where}\nriskRuleId: ${run.riskRuleId}\n\n## 先读什么\n1. checkpoint.json  —— 只放 resume 元信息，不是状态快照\n2. result.json      —— 当前绩效快照\n3. position.csv     —— 持仓 + Cash 快照；权益按现货市值 / 期货保证金+浮盈恢复\n4. transaction.csv  —— 订单/成交事实（一行一单，含委托编号），最高权威\n5. events.jsonl     —— 行情/信号/准入/订单状态；用于还原“为什么”\n6. run.log          —— 人读日志；不参与恢复\n\n## 常用查看\ncolumn -s, -t < position.csv | tail -20\ncolumn -s, -t < transaction.csv | tail -20\njq -c 'select(.type=="signal")' events.jsonl | tail -5\njq '.metrics' result.json\n\n## 不变量\n- position.csv / transaction.csv 用中文表头；transaction.csv 额外带委托编号用于定位。\n- 不要手改 checkpoint 或 events；恢复只信 transaction.csv 的重放 + 交易所对账。\n- 宿主重启后 Run 先 interrupted；先对账，再由人 resume。\n`;
+  return `# Run: ${run.name}\nslug: ${run.slug}   status: ${run.status}   book: ${where}\nriskRuleId: ${run.riskRuleId}\n\n## 先读什么\n1. checkpoint.json  —— resume 元信息 + paper 的当前状态（现金/持仓/总市值）\n2. result.json      —— 当前绩效快照\n3. position.csv     —— 持仓 + Cash 历史；权益按现货市值 / 期货保证金+浮盈恢复\n4. transaction.csv  —— 订单/成交历史（一行一单，含委托编号），最高权威\n5. events.jsonl     —— 行情/信号/准入/订单状态；用于还原“为什么”\n6. audit.jsonl      —— 这次 Run 的审计流水；与工作区级审计分开\n7. protective-orders.json / approvals.json —— 这个 Run 的止盈止损与待批单\n8. run.log          —— 人读日志；不参与恢复\n\n## 常用查看\ncolumn -s, -t < position.csv | tail -20\ncolumn -s, -t < transaction.csv | tail -20\njq -c 'select(.type=="signal")' events.jsonl | tail -5\njq '.metrics' result.json\n\n## 不变量\n- checkpoint.json 是**当前状态**（paper 的现金/持仓/总市值）；position.csv / transaction.csv 是**历史**。\n- position.csv / transaction.csv 用中文表头；transaction.csv 额外带委托编号用于定位。\n- 这个目录里的文件都属于这一次 Run：没有跨 Run 共用的 paper.json / protective-orders.json / approvals.json。\n- 不要手改 checkpoint 或 events；恢复只信 checkpoint 的当前状态 + transaction.csv 的重放 + 交易所对账。\n- 宿主重启后 Run 先 interrupted；先对账，再由人 resume。\n`;
 }
 
 /**
@@ -476,16 +477,28 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     idOf: allocationKey,
   });
   const paper: PaperExecutor = createPaperExecutor({ now });
+  /*
+   * 待审批属于某条 Run，`approvals.json` 落在那个 Run 的目录里；队列本身仍是
+   * 工作区级的（inbox 要跨 Run 列出「现在有什么等人处理」）。
+   */
   const approvals = createApprovalQueue({
     now,
     onEvent: (event) => {
-      void store.append('audit.jsonl', `${JSON.stringify({ ...event, at: now() })}\n`).catch(() => undefined);
-      void saveApprovals().catch(() => undefined);
+      /*
+       * 审批事件是队列同步回调；落盘是旁路，失败不能反过来影响审批本身。
+       * 测试/宿主退出时 Run 目录可能已经被删，这里必须吞掉，否则就是一个
+       * unhandled rejection。
+       */
+      void auditRun(event.runId, event).catch(() => undefined);
+      void saveApprovals(event.runId).catch(() => undefined);
     },
   });
 
-  async function saveApprovals(): Promise<void> {
-    await store.replace('approvals.json', `${JSON.stringify({ schemaVersion: 1, entries: approvals.snapshot() }, null, 2)}\n`);
+  async function saveApprovals(runId: string): Promise<void> {
+    const run = runs.get(runId);
+    if (run === undefined) return;
+    const entries = approvals.snapshot().filter((entry) => entry.runId === runId);
+    await store.replace(`${pathOf(run)}/approvals.json`, `${JSON.stringify({ schemaVersion: 1, entries }, null, 2)}\n`);
   }
   const riskRules = options.riskRules ?? createRiskRuleRegistry();
   const warn = options.warn ?? (() => { /* 没有诊断出口时静默 */ });
@@ -599,25 +612,31 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     return { ...run, status, ...extra };
   }
 
-  async function save(run: TradingRun, lastSeq: Record<string, number> = {}): Promise<void> {
-    await journalOf(run).replaceSnapshot('checkpoint.json', checkpointOf(run, lastSeq));
+  async function save(run: TradingRun, lastSeq?: Record<string, number>): Promise<void> {
+    const journal = journalOf(run);
+    const seqs = lastSeq ?? {
+      events: await journal.lastSeq('events'),
+      transactions: await journal.lastSeq('transactions'),
+      positions: await journal.lastSeq('positions'),
+      audit: await journal.lastSeq('audit'),
+    };
+    await journal.replaceSnapshot('checkpoint.json', checkpointOf(run, seqs, paperStateOf(run)));
   }
 
   async function saveTriggers(run: TradingRun): Promise<void> {
     await store.replace(`${pathOf(run)}/triggers.json`, `${JSON.stringify({ schemaVersion: 1, triggers: triggers.list(run.id), states: triggers.states(run.id) }, null, 2)}\n`);
   }
 
-  async function savePaper(): Promise<void> {
-    await store.replace('paper.json', `${JSON.stringify(paper.snapshot(), null, 2)}\n`);
-  }
-
   let protectiveSave: Promise<void> = Promise.resolve();
 
-  /** 串行写保护单快照,避免两次并发 add 互相覆盖。 */
-  function saveProtective(): Promise<void> {
+  /** 串行写**一条 Run** 的保护单快照；文件在该 Run 自己的目录里。 */
+  function saveProtective(runId: string): Promise<void> {
+    const run = runs.get(runId);
+    if (run === undefined) return protectiveSave;
+    const orders = protective.list(runId);
     protectiveSave = protectiveSave.catch(() => undefined).then(() => store.replace(
-      'protective-orders.json',
-      `${JSON.stringify({ schemaVersion: 1, orders: protective.snapshot() }, null, 2)}\n`,
+      `${pathOf(run)}/protective-orders.json`,
+      `${JSON.stringify({ schemaVersion: 1, orders }, null, 2)}\n`,
     ));
     return protectiveSave;
   }
@@ -653,15 +672,9 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     if (stale.length === 0) return;
     for (const order of stale) {
       if (!protective.cancel(order.id)) continue;
-      await store.append('audit.jsonl', `${JSON.stringify({
-        type: 'protective.cancelled',
-        id: order.id,
-        runId: run.id,
-        reason: 'position-closed',
-        at: now(),
-      })}\n`);
+      await auditRun(run.id, { type: 'protective.cancelled', id: order.id, reason: 'position-closed' });
     }
-    await saveProtective();
+    await saveProtective(run.id);
   }
 
   /** 读 result.json 里已经定下来的初始资金;旧/坏文件返回 undefined。 */
@@ -720,7 +733,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const fill = record['fill'] as Record<string, unknown> | undefined;
       return sum + (typeof fill?.['feeNotional'] === 'number' ? fill['feeNotional'] : 0);
     }, 0);
-    const accountSnapshot = await snapshotOf(account);
+    const accountSnapshot = await snapshotOf(account, run);
     const cost = accountSnapshot.positions.reduce((sum, position) => sum + position.notional, 0);
     const cash = accountSnapshot.cash;
     // 期货/永续的仓位是敞口:权益由执行器给,不能拿现货口径相加。
@@ -755,6 +768,11 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       equity,
       positions: accountSnapshot.positions,
     });
+    /*
+     * checkpoint 的 state 跟着这次采样走：现金/持仓是当前事实，markPrice 是刚用过
+     * 的价格。行情 tick 只更新这一块，不动 transaction.csv / position.csv 的历史。
+     */
+    if (run.execution.kind === 'paper') await save(run);
   }
 
   interface FillRow {
@@ -787,7 +805,14 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     return await secrets.get(account.id, account.mode);
   }
 
-  async function snapshotOf(account: TradingAccount): Promise<AccountSnapshot> {
+  /**
+   * 账户快照。
+   *
+   * 传入 `explicit` 时读那条 Run 的 paper 账本（`refreshResult` 用），否则读账户
+   * 当前账本（活动 Run，全部停止时是最近一条）。没有任何 Run 的 paper 账户就是
+   * 「起始资金 + 空仓」。
+   */
+  async function snapshotOf(account: TradingAccount, explicit?: TradingRun): Promise<AccountSnapshot> {
     const executor = executors.get(account.executorId);
     if (executor?.snapshot !== undefined) return await executor.snapshot(account, await credentialsOf(account));
     /*
@@ -802,11 +827,15 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       }
       throw new Error(`snapshot-unavailable: executor ${account.executorId} has no snapshot`);
     }
-    const positions = paper.positions(account.id).map((position) => {
+    const run = explicit?.execution.kind === 'paper' ? explicit : paperRunOf(account.id);
+    if (run === undefined) return { cash: account.balance ?? 10_000, positions: [] };
+    const positions = paper.positions(run.id).map((position) => {
       const markPrice = marks.get(position.instrumentId) ?? position.avgPrice;
       return { ...position, markPrice, notional: position.qty * markPrice };
     });
-    return { cash: paper.cash(account.id, account.balance ?? 10_000), positions };
+    // 初始资金冻结在 result.json：账户余额后来变了也不该让同一段 PnL 的基线漂移。
+    const initial = await recordedStartingEquity(run) ?? (account.balance ?? 10_000);
+    return { cash: paper.cash(run.id, initial), positions };
   }
 
   async function positionsOfAccount(account: TradingAccount): Promise<readonly HoldingView[]> {
@@ -1013,55 +1042,125 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     return run;
   }
 
-  async function rebuildPaperFromJournals(): Promise<void> {
-      const accountsSnapshot = await accounts.read();
-      const byAccount = new Map<string, { cash: number; positions: Map<string, { qty: number; avgPrice: number }>; fills: PaperFill[] }>();
-      for (const account of accountsSnapshot.items) {
-        byAccount.set(account.id, { cash: account.balance ?? 10_000, positions: new Map(), fills: [] });
+  /**
+   * Run 级审计：写进这条 Run 自己的 `audit.jsonl`。
+   *
+   * 工作区级 `audit.jsonl` 只留账户/策略/密钥这类不属于任何 Run 的事件；
+   * `readAudit` 读取时把两边合起来，所以 inbox 仍是一份完整轨迹。
+   */
+  function auditRun(runId: string, record: Record<string, unknown>): Promise<void> {
+    const run = runs.get(runId);
+    if (run === undefined) return Promise.resolve();
+    return journalOf(run).append('audit', record).then(() => undefined);
+  }
+
+  /**
+   * 一个 paper 账户的「当前账本」：优先未停止的 Run，都停了就用最近创建的那条。
+   *
+   * paper 账本按 Run 存，而账户页/组合读的是账户现状。同一账户一次只能有一条
+   * 未停止的 Run（`run-active` 约束），它就是活动账本；全部停止后仍显示最后一条，
+   * 是为了让「停掉之后还持着仓」在删账户/看组合时依然可见。
+   */
+  function paperRunOf(accountId: string): TradingRun | undefined {
+    let latest: TradingRun | undefined;
+    for (const run of runs.values()) {
+      if (run.execution.kind !== 'paper' || run.execution.accountId !== accountId) continue;
+      if (run.status !== 'stopped') return run;
+      if (latest === undefined || run.createdAt > latest.createdAt) latest = run;
+    }
+    return latest;
+  }
+
+  /**
+   * paper Run 的当前状态，写进 checkpoint.json。
+   *
+   * `state` 是**现在**（现金 / 持仓 / 总市值 / 权益），CSV 里是**历史**。markPrice
+   * 取最近一次行情观测；没有观测时退回开仓均价 —— 重启后账户页不必先等行情才能
+   * 画出持仓。非 paper Run 返回 undefined：外部账户的状态只能问交易所。
+   */
+  function paperStateOf(run: TradingRun): Record<string, unknown> | undefined {
+    if (run.execution.kind !== 'paper' || !paper.has(run.id)) return undefined;
+    const positions = paper.positions(run.id).map((position) => {
+      const markPrice = marks.get(position.instrumentId) ?? position.avgPrice;
+      return { ...position, markPrice, notional: position.qty * markPrice };
+    });
+    const positionsValue = positions.reduce((sum, position) => sum + position.notional, 0);
+    const cash = paper.cash(run.id, 0);
+    return { cash, positions, positionsValue, equity: cash + positionsValue, asOf: now() };
+  }
+
+  /** 把 checkpoint 里的标记价承接为内存里的最近一次观测。 */
+  function rememberPaperMarks(state: unknown): void {
+    if (typeof state !== 'object' || state === null) return;
+    const positions = (state as { positions?: unknown }).positions;
+    if (!Array.isArray(positions)) return;
+    for (const position of positions) {
+      if (typeof position !== 'object' || position === null) continue;
+      const record = position as Record<string, unknown>;
+      const instrumentId = record['instrumentId'];
+      const markPrice = record['markPrice'];
+      if (typeof instrumentId === 'string' && typeof markPrice === 'number' && Number.isFinite(markPrice) && markPrice > 0) {
+        marks.set(instrumentId, markPrice);
       }
-      const fills: PaperFill[] = [];
-      for (const run of runs.values()) {
-        // 回测成交只属于结果文件,不能重放成 paper 账户的真实持仓。
-        if (run.execution.kind === 'backtest') continue;
-        const transactions = await journalOf(run).read('transactions');
-        for (const record of transactions.records) {
-          if (record['type'] !== 'fill') continue;
-          const fill = record['fill'] as Record<string, unknown> | undefined;
-          if (fill === undefined || typeof fill['accountId'] !== 'string' || typeof fill['instrumentId'] !== 'string'
-            || (fill['side'] !== 'buy' && fill['side'] !== 'sell') || typeof fill['qty'] !== 'number'
-            || typeof fill['price'] !== 'number' || typeof fill['notional'] !== 'number' || typeof fill['at'] !== 'number'
-            || typeof fill['clientOrderId'] !== 'string') continue;
-          fills.push(fill as unknown as PaperFill);
-        }
-      }
-      fills.sort((a, b) => a.at - b.at);
-      for (const fill of fills) {
-        const account = byAccount.get(fill.accountId);
-        if (account === undefined) continue;
-        account.fills.push(fill);
-        const current = account.positions.get(fill.instrumentId);
-        if (fill.side === 'buy') {
-          account.cash -= fill.notional;
-          const qty = (current?.qty ?? 0) + fill.qty;
-          const avgPrice = current === undefined ? fill.price : (current.qty * current.avgPrice + fill.notional) / qty;
-          account.positions.set(fill.instrumentId, { qty, avgPrice });
+    }
+  }
+
+  /**
+   * 从各 Run 自己的 `transaction.csv` 重放 paper 账本。
+   *
+   * 只给**旧 checkpoint**（没有 `state`）做一次性补齐：之后每次启动都直接读
+   * checkpoint 的当前状态。起点是 result.json 冻结的初始资金（缺省回退账户
+   * 余额/10_000）。不同 Run 的成交不会互相串账 —— 那正是把账本按 Run 切开要保证的事。
+   */
+  async function rebuildPaperFromJournals(runsToRebuild: readonly string[]): Promise<void> {
+    const accountsSnapshot = await accounts.read();
+    for (const runId of runsToRebuild) {
+      /*
+       * 从 runs 取当前对象：循环里可能刚把 running 改写成 interrupted，不能拿
+       * 改状态之前的副本去写 checkpoint。
+       */
+      const run = runs.get(runId);
+      if (run === undefined) continue;
+      const execution = run.execution;
+      if (execution.kind !== 'paper') continue;
+      const account = accountsSnapshot.items.find((item) => item.id === execution.accountId);
+      let cash = await recordedStartingEquity(run)
+        ?? (account?.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0 ? account.balance : 10_000);
+      const positions = new Map<string, { qty: number; avgPrice: number }>();
+      const transactions = await journalOf(run).read('transactions');
+      for (const record of transactions.records) {
+        if (record['type'] !== 'fill') continue;
+        const raw = record['fill'] as Record<string, unknown> | undefined;
+        if (raw === undefined) continue;
+        const instrumentId = raw['instrumentId'];
+        const side = raw['side'];
+        const qty = raw['qty'];
+        const price = raw['price'];
+        const notional = raw['notional'];
+        if (typeof instrumentId !== 'string' || (side !== 'buy' && side !== 'sell')
+          || typeof qty !== 'number' || typeof price !== 'number' || typeof notional !== 'number') continue;
+        const current = positions.get(instrumentId);
+        if (side === 'buy') {
+          cash -= notional;
+          const nextQty = (current?.qty ?? 0) + qty;
+          const avgPrice = current === undefined ? price : (current.qty * current.avgPrice + notional) / nextQty;
+          positions.set(instrumentId, { qty: nextQty, avgPrice });
         } else {
-          account.cash += fill.notional;
+          cash += notional;
           if (current !== undefined) {
-            const qty = current.qty - fill.qty;
-            if (qty <= 0) account.positions.delete(fill.instrumentId);
-            else account.positions.set(fill.instrumentId, { ...current, qty });
+            const nextQty = current.qty - qty;
+            if (nextQty <= 0) positions.delete(instrumentId);
+            else positions.set(instrumentId, { ...current, qty: nextQty });
           }
         }
       }
-      const rebuilt: PaperAccountSnapshot[] = [...byAccount.entries()].map(([accountId, account]) => ({
-        accountId,
-        cash: account.cash,
-        positions: [...account.positions.entries()].map(([instrumentId, position]) => ({ instrumentId, ...position })),
-        fills: account.fills,
-      }));
-      paper.restore({ schemaVersion: 1, accounts: rebuilt });
-      await savePaper();
+      paper.restore(run.id, {
+        cash,
+        positions: [...positions.entries()].map(([instrumentId, position]) => ({ instrumentId, ...position })),
+      });
+      // 重放结果立刻写回 checkpoint，下一次启动就直接读 state，不必再重放。
+      await save(run);
+    }
   }
 
   /**
@@ -1152,6 +1251,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         : account === undefined ? 0 : await startingEquityFor(run, account);
       await journal.replaceSnapshot('result.json', seed.resultOf === undefined ? emptyResult(run, startingEquity) : seed.resultOf(run, startingEquity, lastTransactionSeq));
       await store.replace(`${pathOf(run)}/README.md`, readmeOf(run));
+      // paper 的内存账本先按起始资金立起来；checkpoint 的 state 从这一刻起就有值。
+      if (execution.kind === 'paper') paper.cash(run.id, startingEquity);
       await journal.append('audit', { type: 'run.created', runId: run.id, book: account?.id ?? `sim:${run.id}` });
       await journal.log(`run.created run=${run.id} book=${account?.id ?? `sim:${run.id}`}`);
       // checkpoint 的 lastSeq 必须是真的 seq：它同时是「恢复时从哪继续」的依据。
@@ -1168,6 +1269,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       if (runId !== undefined) {
         paths.delete(runId);
         journals.delete(runId);
+        // paper 的内存账本也一起撤掉；目录已删，不能留下一条没有 Run 的账。
+        paper.forget(runId);
       }
       if (runDir !== undefined) {
         // 清理是旁路：目录可能已经不在，删不掉也不能掩盖原始失败。
@@ -1413,7 +1516,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       }
       if (rule === undefined) throw new Error('risk-rule-missing');
       if (fallback !== undefined) {
-        await store.append('audit.jsonl', `${JSON.stringify({ type: 'run.risk-rule-fallback', runId: run.id, from: run.riskRuleId, to: fallback, at: now() })}\n`);
+        await auditRun(run.id, { type: 'run.risk-rule-fallback', from: run.riskRuleId, to: fallback });
       }
       /*
        * 谁发起 resume/start,谁就是操作者:进程重启后原来的会话 id 不再存在,
@@ -1425,20 +1528,27 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         ...(operator === undefined || operator === '' ? {} : { sessionId: operator }),
       });
       runs.set(next.id, next);
-      await save(next);
       const journal = journalOf(next);
       /*
        * 首次启动时重新确认初始资金:创建 Run 与真正开始之间账户可能已入金/出金。
        * resume 不动它 —— 中途改基线会让同一段 PnL 前后不可比。
        */
       if (run.status === 'created') {
-        await journal.replaceSnapshot('result.json', emptyResult(next, await startingEquityFor(next, account)));
+        const startingEquity = await startingEquityFor(next, account);
+        await journal.replaceSnapshot('result.json', emptyResult(next, startingEquity));
+        /*
+         * 创建 Run 与真正开始之间账户可能已入金/出金：paper 的内存账本按重新
+         * 确认过的本金重置一次（此时还没有任何成交）。
+         */
+        if (execution.kind === 'paper') paper.reset(next.id, startingEquity);
       }
+      // checkpoint 要写重置后的 paper 状态，所以放在 created 分支之后。
+      await save(next);
       const transactions = await journal.read('transactions');
       const orders = reduceOrderState(transactions.records);
       gates.set(next.id, createOrderGate({ rule, executor: boundExecutor, journal, now, orders }));
       await journalOf(next).log(`run.started run=${next.id}`);
-      await store.append('audit.jsonl', `${JSON.stringify({ type: run.status === 'paused' ? 'run.resumed' : 'run.started', runId: next.id, at: now() })}\n`);
+      await auditRun(next.id, { type: run.status === 'paused' ? 'run.resumed' : 'run.started' });
       return next;
     },
 
@@ -1449,7 +1559,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       runs.set(next.id, next);
       await save(next);
       await journalOf(next).log(`run.paused run=${next.id}`);
-      await store.append('audit.jsonl', `${JSON.stringify({ type: 'run.paused', runId: next.id, at: now() })}\n`);
+      await auditRun(next.id, { type: 'run.paused' });
       return next;
     },
 
@@ -1466,7 +1576,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       gates.delete(next.id);
       await save(next);
       await journalOf(next).log(`run.stopped run=${next.id}`);
-      await store.append('audit.jsonl', `${JSON.stringify({ type: 'run.stopped', runId: next.id, at: now() })}\n`);
+      await auditRun(next.id, { type: 'run.stopped' });
       return next;
     },
 
@@ -1478,7 +1588,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const journal = journalOf(run);
       await journal.append('transactions', { type: 'order-resolved', clientOrderId, resolution: 'not-filled' });
       await journal.append('audit', { type: 'order_resolved', clientOrderId, runId: run.id });
-      await store.append('audit.jsonl', `${JSON.stringify({ type: 'order.resolved', runId: run.id, clientOrderId, at: now() })}\n`);
+      await auditRun(run.id, { type: 'order.resolved', clientOrderId });
       return run;
     },
 
@@ -1531,7 +1641,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         killSwitch: killSwitches.has(run.id) || run.killSwitch === true || input.killSwitch === true,
       });
       if (input.dryRun !== true && result.ok) {
-        await savePaper();
+        // paper 的当前状态写回 checkpoint；CSV 只记历史。
+        if (run.execution.kind === 'paper') await save(run);
         // 平掉最后一手之后,这条 Run 还挂着的保护单已经没有保护对象了。
         await cancelProtectivesWhenFlat(run, account, input.intent.instrumentId);
         /*
@@ -1608,7 +1719,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const run = runOrThrow(spec.runId);
       const added = triggers.add(spec);
       await saveTriggers(run);
-      await store.append('audit.jsonl', `${JSON.stringify({ type: 'trigger.added', runId: run.id, triggerId: added.id, at: now() })}\n`);
+      await auditRun(run.id, { type: 'trigger.added', triggerId: added.id });
       return added;
     },
 
@@ -1618,7 +1729,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       if (removed && spec !== undefined) {
         const run = runOrThrow(spec.runId);
         await saveTriggers(run);
-        await store.append('audit.jsonl', `${JSON.stringify({ type: 'trigger.removed', runId: run.id, triggerId: id, at: now() })}\n`);
+        await auditRun(run.id, { type: 'trigger.removed', triggerId: id });
       }
       return removed;
     },
@@ -1688,8 +1799,13 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       if (openPositions.length > 0) throw new Error('position-open');
       const result = await accounts.remove(accountId, snapshot.revision);
       await secrets.remove(accountId);
-      paper.forget(accountId);
-      await savePaper();
+      /*
+       * 只清内存里的 paper 账本；Run 目录里的 checkpoint 与 CSV 是历史，不跟着
+       * 账户删。账户可以重建，但一次已发生的 Run 不该被抹掉。
+       */
+      for (const run of runs.values()) {
+        if (run.execution.kind === 'paper' && run.execution.accountId === accountId) paper.forget(run.id);
+      }
       await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.removed', accountId, unverified, at: now() })}\n`);
       return result;
     },
@@ -1715,20 +1831,37 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     },
 
     async readAudit(limit = 100) {
-      let text: string;
+      /*
+       * 审计分两级落盘：Run 事件在各 Run 的 `audit.jsonl`，工作区事件（账户/策略/
+       * 密钥）在工作区根那一份。inbox 要的是一份完整轨迹，所以读的时候合并；
+       * 单条 Run 的审计坏了只丢它，不把整份轨迹变成空。
+       */
+      const entries: Array<Record<string, unknown>> = [];
       try {
-        text = await store.readText('audit.jsonl');
-      } catch {
-        return [];
-      }
-      return text.split('\n').filter((line) => line.trim() !== '').slice(-limit).flatMap((line) => {
-        try {
-          const value: unknown = JSON.parse(line);
-          return typeof value === 'object' && value !== null ? [value as Record<string, unknown>] : [];
-        } catch {
-          return [];
+        const text = await store.readText('audit.jsonl');
+        for (const line of text.split('\n')) {
+          if (line.trim() === '') continue;
+          try {
+            const value: unknown = JSON.parse(line);
+            if (typeof value === 'object' && value !== null) entries.push(value as Record<string, unknown>);
+          } catch {
+            // 坏行只丢这一行；审计文件本来就是「只追加」的，没有整体失败的必要。
+          }
         }
-      });
+      } catch {
+        // 没有工作区级审计不是错误：新工作区第一次打开时它还不存在。
+      }
+      for (const run of runs.values()) {
+        try {
+          entries.push(...(await journalOf(run).read('audit')).records);
+        } catch {
+          // 单条 Run 的审计不可读只丢它。
+        }
+      }
+      const atOf = (entry: Record<string, unknown>): number =>
+        typeof entry['at'] === 'number' && Number.isFinite(entry['at']) ? entry['at'] : 0;
+      entries.sort((left, right) => atOf(left) - atOf(right));
+      return limit <= 0 ? [] : entries.slice(-limit);
     },
 
     async attachStrategy(strategyId, sessionId) {
@@ -1761,27 +1894,43 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const next = { ...run, killSwitch: latched };
       runs.set(run.id, next);
       await save(next);
-      await journalOf(run).append('audit', { type: 'kill_switch', latched });
-      await store.append('audit.jsonl', `${JSON.stringify({ type: 'run.kill_switch', runId: run.id, latched, at: now() })}\n`);
+      await journalOf(run).append('audit', { type: 'run.kill_switch', latched });
       await journalOf(run).log(`kill_switch latched=${String(latched)}`);
     },
 
     async observePrice(input) {
       marks.set(input.instrumentId, input.price);
       const acks: AdmissionAck[] = [];
-      const previous = protectivePrevious.get(input.instrumentId);
       if (Number.isFinite(input.price) && input.price > 0) {
+        /*
+         * 不再要求「先有一个 previous 才能判断」。
+         *
+         * 旧口径下第一笔报价只用来建基线、不参与判断 —— 于是「挂上保护单之后
+         * WS 就断了」这种情形会让保护单一直等一个永远不来的穿越。2026-11-03 的
+         * SOXL 多单正是这样静默失效的。现在每一笔报价都会就地对一遍触发价。
+         */
         protectivePrevious.set(input.instrumentId, input.price);
-        if (previous !== undefined) {
+        {
           for (const order of protective.list().filter((item) => item.status === 'armed' && sameInstrument(item.instrumentId, input.instrumentId))) {
-            if (!protectiveCrossed(order, previous, input.price)) continue;
+            if (!protectiveCrossed(order, input.price)) continue;
             const current = protective.get(order.id);
             if (current === undefined || current.status !== 'armed') continue;
             const activeRun = runs.get(order.runId);
             if (activeRun === undefined || activeRun.status !== 'running') continue;
             protective.mark(order.id, 'triggered', { triggeredAt: input.at });
             protective.cancelGroup(order.ocoGroup ?? '', order.id);
-            await saveProtective();
+            await saveProtective(order.runId);
+            /*
+             * 交易所侧已经挂着真条件单时，**平仓由它做**。
+             *
+             * 本地再下一张同 `clientOrderId` 的平仓单只会在账本里撞成重复单，
+             * 而交易所那张本来就更可靠（不依赖我们的进程与网络）。这里只记状态，
+             * 真实成交由 `trade.sync` 按交易所回报对齐。
+             */
+            if (order.venueArmed === true) {
+              await auditRun(order.runId, { type: 'protective.deferred-to-venue', id: order.id });
+              continue;
+            }
             let failureCode: string | undefined;
             try {
               const protectiveAccount = (await accounts.read()).items.find((item) => item.id === order.accountId);
@@ -1808,12 +1957,12 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
               failureCode = error instanceof Error ? error.message : 'protective-failed';
             }
             if (failureCode === undefined) {
-              await store.append('audit.jsonl', `${JSON.stringify({ type: 'protective.triggered', id: order.id, runId: order.runId, at: now() })}\n`);
+              await auditRun(order.runId, { type: 'protective.triggered', id: order.id });
             } else {
               protective.mark(order.id, 'failed', { failureCode });
-              await store.append('audit.jsonl', `${JSON.stringify({ type: 'protective.failed', id: order.id, runId: order.runId, code: failureCode, at: now() })}\n`);
+              await auditRun(order.runId, { type: 'protective.failed', id: order.id, code: failureCode });
             }
-            await saveProtective();
+            await saveProtective(order.runId);
           }
         }
       }
@@ -1862,35 +2011,13 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     async recover() {
       if (recovered) return;
       recovered = true;
-      let paperMissing = false;
-      try {
-        const paperText = await store.readText('paper.json');
-        try {
-          paper.restore(JSON.parse(paperText));
-        } catch (error) {
-          throw new Error(`paper-corrupt: ${error instanceof Error ? error.message : String(error)}`);
-        }
-      } catch (error) {
-        if (errorCodeOf(error) !== 'ENOENT') throw error;
-        paperMissing = true;
-      }
-      try {
-        const text = await store.readText('approvals.json');
-        const parsed = JSON.parse(text) as { entries?: unknown };
-        if (Array.isArray(parsed.entries)) approvals.restore(parsed.entries as StoredApproval[]);
-      } catch {
-        // 没有/损坏的审批快照不阻止 Run 恢复。
-      }
-      try {
-        const text = await store.readText('protective-orders.json');
-        const parsed = JSON.parse(text) as { schemaVersion?: unknown; orders?: unknown };
-        if (parsed.schemaVersion !== 1 || !Array.isArray(parsed.orders)) throw new Error('protective snapshot corrupt');
-        protective.restore(parsed.orders as ProtectiveOrder[]);
-      } catch (error) {
-        if (errorCodeOf(error) !== 'ENOENT') {
-          throw new Error(`protective-corrupt: ${error instanceof Error ? error.message : String(error)}`);
-        }
-      }
+      /*
+       * paper / protective / approvals 都是 **Run 自己的状态**，文件在各自的 Run
+       * 目录里；扫描 Run 目录时一份份读回来。工作区根不再有这几份文件。
+       */
+      const paperMissing: string[] = [];
+      const protectiveOrders: ProtectiveOrder[] = [];
+      const approvalEntries: StoredApproval[] = [];
       /*
        * Run 目录在策略目录之下。旧版本把 Run 放在与 `strategies/` 平级的
        * `runs/<strategy>/<run>`;那些数据不能丢,所以扫到就**搬到新位置**,
@@ -1961,14 +2088,54 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         let run = parsed.value;
         paths.set(run.id, dir);
         if (run.killSwitch === true) killSwitches.add(run.id);
+        /*
+         * paper 的**当前**状态在 checkpoint.json 的 `state` 里；CSV 是历史。
+         * 旧 checkpoint 没有 state 时退回从 transaction.csv 重放（一次性补齐）。
+         */
+        if (run.execution.kind === 'paper') {
+          const state = rawRecord?.['state'];
+          if (state === undefined) {
+            paperMissing.push(run.id);
+          } else {
+            try {
+              paper.restore(run.id, state as { cash: number; positions: readonly PaperPosition[] });
+            } catch (error) {
+              throw new Error(`paper-corrupt: ${error instanceof Error ? error.message : String(error)}`);
+            }
+            rememberPaperMarks(state);
+          }
+        }
         const journal = journalOf(run);
         if (run.status === 'running') {
           // 操作者会话属于进程生命周期:重启后它已经不在了,留着只会把 Run 锁死。
           run = { ...run, status: 'interrupted', sessionId: '' };
           const lastSeq = (raw as { lastSeq?: Record<string, number> }).lastSeq ?? {};
-          await journal.replaceSnapshot('checkpoint.json', checkpointOf(run, lastSeq));
+          await journal.replaceSnapshot('checkpoint.json', checkpointOf(run, lastSeq, paperStateOf(run)));
         }
         runs.set(run.id, run);
+        /*
+         * Run 自己的状态。文件不存在是正常的（还没挂保护单 / 没有待审批）；
+         * 坏文件明确报错，与之前工作区级那份同一判据。
+         */
+        try {
+          const protectiveText = await store.readText(`${dir}/protective-orders.json`);
+          const protectiveDoc = JSON.parse(protectiveText) as { schemaVersion?: unknown; orders?: unknown };
+          if (protectiveDoc.schemaVersion !== 1 || !Array.isArray(protectiveDoc.orders)) {
+            throw new Error('protective snapshot corrupt');
+          }
+          protectiveOrders.push(...(protectiveDoc.orders as ProtectiveOrder[]));
+        } catch (error) {
+          if (errorCodeOf(error) !== 'ENOENT') {
+            throw new Error(`protective-corrupt: ${error instanceof Error ? error.message : String(error)}`);
+          }
+        }
+        try {
+          const approvalText = await store.readText(`${dir}/approvals.json`);
+          const approvalDoc = JSON.parse(approvalText) as { entries?: unknown };
+          if (Array.isArray(approvalDoc.entries)) approvalEntries.push(...(approvalDoc.entries as StoredApproval[]));
+        } catch {
+          // 没有/损坏的审批快照不阻止 Run 恢复。
+        }
         try {
           const triggerText = await store.readText(`${dir}/triggers.json`);
           const triggerDoc = JSON.parse(triggerText) as { schemaVersion?: unknown; triggers?: unknown; states?: unknown };
@@ -1984,11 +2151,25 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           if (errorCodeOf(error) !== 'ENOENT') throw error;
         }
       }
-      if (paperMissing) await rebuildPaperFromJournals();
+      /*
+       * 保护单与审批队列在内存里仍是工作区级（inbox 跨 Run），落盘却按 Run 切开：
+       * 先把所有 Run 的条目收齐再一次性装载。id 冲突说明两个 Run 目录撞了，
+       * 属于损坏而不是「后一份覆盖前一份」。
+       */
+      if (protectiveOrders.length > 0) {
+        try {
+          protective.restore(protectiveOrders);
+        } catch (error) {
+          throw new Error(`protective-corrupt: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+      if (approvalEntries.length > 0) approvals.restore(approvalEntries);
+      if (paperMissing.length > 0) await rebuildPaperFromJournals(paperMissing);
     },
 
     positions(accountId) {
-      return paper.positions(accountId);
+      const run = paperRunOf(accountId);
+      return run === undefined ? [] : paper.positions(run.id);
     },
 
     async addProtectiveOrder(input) {
@@ -2039,9 +2220,62 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         status: 'armed',
       };
       const stored = protective.add(order);
-      await saveProtective();
-      await store.append('audit.jsonl', `${JSON.stringify({ type: 'protective.armed', id: stored.id, runId: stored.runId, at: now() })}\n`);
-      return stored;
+      await saveProtective(order.runId);
+      /*
+       * 本地记录先落地，再去交易所挂一张真的条件单。
+       *
+       * 顺序不能反：先挂交易所再写本地的话，本地写失败就会在交易所留下一张
+       * **没人认领**的止损单 —— 它会在某个时刻自己平掉仓位，而账本里没有任何
+       * 东西解释这件事。反过来最坏是「只有本地兜底」，那和改动前一样。
+       */
+      /*
+       * 交易所侧再挂一张**真**条件单。保护单原来只在 `observePrice` 收到价格时
+       * 才动手，所以 agent 的进程或网络一断，止损就没人盯（2026-11-03 实测代理
+       * 断了 9 次、累计 12 小时）。挂在币安的那张与 agent 是否活着无关。
+       *
+       * 只有 live 才挂：paper/testnet 没有真正的交易所侧。挂不上**不是**错误 ——
+       * 本地兜底仍然有效，但必须记下 `venueArmed: false`，让「有没有真保护」
+       * 可被看见，而不是静默地以为已经挂好了。
+       */
+      let venue: { venueArmed: boolean; venueClientOrderId?: string; failureCode?: string } | undefined;
+      if (account.mode === 'live') {
+        try {
+          const result = await this.placeOrder({
+            runId: order.runId,
+            approval: 'unavailable',
+            intent: {
+              clientOrderId: order.clientOrderId,
+              runId: order.runId,
+              accountId: order.accountId,
+              instrumentId: order.instrumentId,
+              side: order.side,
+              qty: order.qty,
+              basis: 'protective',
+              reduceOnly: true,
+              type: 'limit',
+              /* 触发价是这张条件单的基准：价格到 triggerPrice 才进撮合。 */
+              limitPrice: protectiveLimitPrice(order.triggerPrice, order.side, riskConfigOf(run).limits.maxSlippageBps),
+              stopPrice: order.triggerPrice,
+            },
+          });
+          venue = result.ok
+            ? { venueArmed: true, venueClientOrderId: order.clientOrderId }
+            : { venueArmed: false, failureCode: result.code };
+        } catch (error) {
+          venue = { venueArmed: false, failureCode: error instanceof Error ? error.message : 'protective-venue-failed' };
+        }
+      }
+      if (venue !== undefined) {
+        protective.mark(order.id, 'armed', venue);
+        await saveProtective(order.runId);
+      }
+      await auditRun(stored.runId, {
+        type: 'protective.armed',
+        id: stored.id,
+        venueArmed: venue?.venueArmed === true,
+        ...(venue?.failureCode === undefined ? {} : { venueFailure: venue.failureCode }),
+      });
+      return protective.get(order.id) ?? stored;
     },
 
     listProtectiveOrders(runId) {
@@ -2049,11 +2283,32 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     },
 
     async cancelProtectiveOrder(id) {
-      const cancelled = protective.cancel(id);
-      if (!cancelled) return false;
-      await saveProtective();
       const order = protective.get(id);
-      await store.append('audit.jsonl', `${JSON.stringify({ type: 'protective.cancelled', id, runId: order?.runId, at: now() })}\n`);
+      const cancelled = protective.cancel(id);
+      if (!cancelled || order === undefined) return false;
+      await saveProtective(order.runId);
+      /*
+       * 交易所那张条件单必须一起撤：只撤本地记录的话，它会在触发价上自己平掉
+       * 仓位 —— 而账本里已经没有任何东西能解释这笔平仓。
+       */
+      let venueCanceled: boolean | undefined;
+      if (order?.venueArmed === true && order.venueClientOrderId !== undefined) {
+        try {
+          const account = (await accounts.read()).items.find((item) => item.id === order.accountId);
+          const executor = account === undefined ? undefined : executors.get(account.executorId);
+          if (account !== undefined && executor?.cancel !== undefined) {
+            venueCanceled = await executor.cancel(account, order.venueClientOrderId, await credentialsOf(account));
+          }
+        } catch {
+          /* 撤不掉要让本地照常结束，但必须留痕 —— 这是一张可能还在的止损单。 */
+          venueCanceled = false;
+        }
+      }
+      await auditRun(order.runId, {
+        type: 'protective.cancelled',
+        id,
+        ...(venueCanceled === undefined ? {} : { venueCanceled }),
+      });
       return true;
     },
 
@@ -2123,7 +2378,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const journal = journalOf(run);
       await journal.append('transactions', { type: 'order-closed', clientOrderId, resolution: 'canceled' });
       await journal.append('audit', { type: 'order_canceled', clientOrderId });
-      await store.append('audit.jsonl', `${JSON.stringify({ type: 'order.canceled', runId: run.id, clientOrderId, at: now() })}\n`);
+      await auditRun(run.id, { type: 'order.canceled', clientOrderId });
       return true;
     },
 
@@ -2136,7 +2391,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       if (account === undefined) return { ok: false, message: 'account missing' };
       const executor = executors.get(account.executorId);
       const result = executor?.reconcile === undefined ? { ok: true } : await executor.reconcile(account, await credentialsOf(account));
-      await store.append('audit.jsonl', `${JSON.stringify({ type: 'run.reconciled', runId: run.id, ok: result.ok, at: now() })}\n`);
+      await auditRun(run.id, { type: 'run.reconciled', ok: result.ok });
       return result;
     },
 
@@ -2435,11 +2690,13 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const snapshot = await accounts.read();
       const account = snapshot.items.find((item) => item.id === accountId);
       if (account === undefined) throw new Error('account-not-found');
+      // 指定了 Run 就看那条 Run 的账本；paper 的现金/持仓按 Run 存。
+      const run = runId === undefined ? undefined : runs.get(runId);
       /*
        * 现金/持仓/权益只从组合构建器取一份:账户汇总与 `/portfolios` 各算一次的话,
        * 迟早会出现「页头权益」与「组合权益」对不上,而没人能说哪个对。
        */
-      const accountSnapshot = await snapshotOf(account);
+      const accountSnapshot = await snapshotOf(account, run?.execution.kind === 'paper' ? run : undefined);
       const positionsValue = accountSnapshot.positions.reduce((sum, position) => sum + position.notional, 0);
       // 期货/永续的仓位是敞口:权益由执行器给,不能拿现货口径相加。
       const equity = accountSnapshot.equity ?? accountSnapshot.cash + positionsValue;
@@ -2458,7 +2715,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
        * 起始现金可作基线。两者都没有就不编 10_000 —— live 账户的真实权益就是它的
        * 当前权益,PnL 只能报 0,`startingEquity` 留空让界面画 `—`。
        */
-      const run = runId === undefined ? undefined : runs.get(runId);
       let startingEquity = run === undefined || accountIdOf(run) !== account.id
         ? undefined
         : await recordedStartingEquity(run);
