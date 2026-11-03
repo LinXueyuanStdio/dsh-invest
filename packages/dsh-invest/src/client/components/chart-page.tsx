@@ -187,18 +187,78 @@ const FLUSH_TIMEOUT_MS = 1000;
  * @param pluginVenueIds - `/sources` 里带 venue 的源 id。
  * @returns provider id 列表。
  */
+/**
+ * 从标的里取 provider 段(`binance:BTCUSDT` → `binance`)。
+ * @param symbol - 图表里的标的(可能是历史写法,`.HOST` 在读取时已归一)。
+ * @returns provider 段;没有冒号时空串。
+ */
+function venueOfSymbol(symbol: string): string {
+  const colon = symbol.indexOf(':');
+  return colon < 0 ? '' : symbol.slice(0, colon).replace(/\.host$/i, '').trim();
+}
+
+/**
+ * 从文档的 `workspace` 块里收集所有 cell 的标的。
+ *
+ * 那块是 Vela 的整块状态(多 cell / 布局),我们只认**名为 `symbol` 的字符串**,
+ * 不对结构做假设。
+ * @param document - 图表文档。
+ * @returns 去重后的标的。
+ */
+function workspaceSymbols(document: ChartDocument): string[] {
+  const found: string[] = [];
+  const walk = (value: unknown): void => {
+    if (Array.isArray(value)) { for (const item of value) walk(item); return; }
+    if (typeof value !== 'object' || value === null) return;
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      if (key === 'symbol' && typeof item === 'string' && item !== '') found.push(item);
+      else walk(item);
+    }
+  };
+  walk(document.workspace);
+  return [...new Set(found)];
+}
+
+/**
+ * 这张图**真正用到**的 venue。
+ *
+ * 为什么不是「所有启用的源」:Vela 会为**每一个注册过的 provider** 建标的索引
+ * (`listSymbols()`),而那份目录动辄几百 KB 到 1 MB。用户没看 Coinbase,就不该为
+ * 它付一次目录请求 —— 实测「全注册」让页面每隔一分钟打三个交易所,合计 ~1.9 MB。
+ *
+ * 用到 = 文档里出现过的标的 + 当前活动标的 + 兜底 `binance`;切到别的源时
+ * `setSymbol` 会把它补登记(`ensureProviders`)。
+ * @param settings - 当前设置。
+ * @param pluginVenueIds - 插件注册的 venue id。
+ * @param symbols - 这张图已知的标的。
+ * @returns 去重后的 venue id。
+ */
 function providerIdsOf(
   settings: InvestSettings | undefined,
   pluginVenueIds: readonly string[] = [],
+  symbols: readonly string[] = [],
 ): string[] {
-  if (settings === undefined) return [...pluginVenueIds];
-  return [
-    ...settings.builtins.filter((provider) => provider.enabled).map((provider) => provider.id),
-    ...settings.custom.filter((provider) => provider.enabled).map((provider) => provider.id),
-    // 交易所 Key 派生的数据源卡也是宿主 venue;不注册的话 `<id>.HOST` 无人认领。
-    ...settings.exchangeSources.filter((provider) => provider.enabled).map((provider) => provider.id),
+  const known = new Set<string>([
+    ...(settings?.builtins ?? []).filter((provider) => provider.enabled).map((provider) => provider.id),
+    ...(settings?.custom ?? []).filter((provider) => provider.enabled).map((provider) => provider.id),
+    ...(settings?.exchangeSources ?? []).filter((provider) => provider.enabled).map((provider) => provider.id),
     ...pluginVenueIds,
-  ];
+  ]);
+  /*
+   * 标的里的 provider 段与设置里的 id **按名字对上**,不按大小写对上:表里的 key
+   * 永远是设置里那个字符串(不改写),但老文档里的 `BINANCE:` 仍要能认领到 `binance`。
+   */
+  const knownByName = new Map([...known].map((id) => [id.toLowerCase(), id]));
+  const used: string[] = [];
+  const push = (id: string): void => {
+    const canonical = knownByName.get(id.toLowerCase());
+    if (canonical === undefined || used.includes(canonical)) return;
+    used.push(canonical);
+  };
+  for (const symbol of symbols) push(venueOfSymbol(symbol));
+  // 一张图都没有的时候仍然要能画默认视图。
+  if (used.length === 0 && known.has('binance')) used.push('binance');
+  return used;
 }
 
 /**
@@ -293,6 +353,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
    * 同一帧里连续到达 —— 用它比较"这次事件是不是真的换了市场",而不是拿 state 闭包。
    */
   const documentStateRef = useRef<PageDocument>(INITIAL_DOCUMENT);
+  /** 这张图已知的标的(文档的 + 活动 cell 的)。provider 只按这些源的 venue 登记。 */
+  const symbolsRef = useRef<string[]>([]);
   /**
    * 最近一次读到的设置。控制器在 effect 里创建,而设置可能比它晚到(两条独立的
    * 请求),所以创建时读 ref 而不是 state 闭包;晚到的设置再补注册 provider。
@@ -325,6 +387,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       const [venue = '', ticker = ''] = String(active).split(':');
       if (ticker === '') return;
       const symbol = `${venue}:${ticker}`;
+      if (!symbolsRef.current.includes(symbol)) symbolsRef.current = [...symbolsRef.current, symbol];
       const controller = controllerRef.current;
       if (controller === undefined || controller.getState().symbol === symbol) return;
       /* v8 ignore next -- 图表尚未 ready 的防御分支;下一条 ready 会重新同步。 */
@@ -378,7 +441,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       setSettings(loaded);
       setSettingsError(undefined);
       // 只注册不重设标的 —— 注册本身会解开「provider 还没到」的挂起加载。
-      controllerRef.current?.ensureProviders(providerIdsOf(loaded, pluginIds));
+      controllerRef.current?.ensureProviders(providerIdsOf(loaded, pluginIds, symbolsRef.current));
     })();
     return () => { cancelled = true; };
   }, [settingsReload]);
@@ -689,6 +752,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       try {
         const vela = await import('../chart/vela-controller.ts');
         if (disposed) return;
+        symbolsRef.current = [...new Set([document.symbol, ...workspaceSymbols(document), ...symbolsRef.current])];
         documentStateRef.current = {
           symbol: document.symbol,
           timeframe: document.timeframe,
@@ -703,7 +767,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         created = vela.createVelaController(canvas, {
           theme: vela.readDocumentTheme(),
           // 自定义数据源也要进 provider 表,否则保存之后图上的 `<id>.HOST` 无人认领。
-          providers: vela.createVelaProviders(providerIdsOf(settingsRef.current, pluginVenueIdsRef.current)),
+          providers: vela.createVelaProviders(providerIdsOf(settingsRef.current, pluginVenueIdsRef.current, [document.symbol, ...workspaceSymbols(document)])),
           engines: engineFactories(indicatorEngines),
           initialLayout: '1',
           ...(savedCustomLayout === undefined ? {} : { registerLayouts: [savedCustomLayout] }),
@@ -971,7 +1035,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     settingsRef.current = saved;
     setSettings(saved);
     setSettingsError(undefined);
-    controllerRef.current?.ensureProviders(providerIdsOf(saved, pluginVenueIdsRef.current));
+    controllerRef.current?.ensureProviders(providerIdsOf(saved, pluginVenueIdsRef.current, symbolsRef.current));
     return saved;
   };
 
