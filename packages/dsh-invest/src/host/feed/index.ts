@@ -67,6 +67,13 @@ export interface FeedQuery {
   from?: number;
   to?: number;
   limit?: number;
+  /**
+   * 这份快照可以旧多久(毫秒)。缺省按 `liveTtlMs`(1 秒)。
+   *
+   * 自选日线这种「已收盘、只是拿来算前收」的读可以要 60 秒;图表要实时尾巴,不传。
+   * 它只影响**共享层与这一层的内存复用**,不影响上游返回什么。
+   */
+  ttlMs?: number;
 }
 
 /** 一次读取结果。`asOf` 是这次**真正打到上游**的时刻,缓存命中时保持原值。 */
@@ -416,6 +423,8 @@ export interface HostFeed {
    * 这个标的」同一个状态码,引擎在两种情况下都自己兜底。
    */
   symbolInfo?(venue: string, ticker: string): Promise<VenueSymbol>;
+  /** 这个实例认识的 venue(含 `lake` 映射);共享层据此把读请求翻成湖里的序列键。 */
+  readonly venues?: readonly Venue[];
 }
 
 /** 构造参数。 */
@@ -474,7 +483,7 @@ const UNIT_MS: Record<string, number> = {
 };
 
 /** 一个周期大约多长,只用于「没给 from」时反推默认窗口。 */
-function timeframeMs(timeframe: string): number {
+export function timeframeMs(timeframe: string): number {
   const unit = UNIT_MS[timeframe];
   return unit ?? (Number.isFinite(Number(timeframe)) ? Number(timeframe) * 60_000 : 60_000);
 }
@@ -515,6 +524,7 @@ interface NormalizedQuery {
   readonly barEnd: number;
   readonly cacheKey: string;
   readonly windowKey: string;
+  readonly ttlMs?: number;
 }
 
 /** 校验参数;任何不合规都折成 `FeedError`。 */
@@ -587,6 +597,10 @@ function normalizeQuery(
     barEnd: bucketOf(to, barMs) + barMs,
     // 缓存键:**不含窗口**。窗口记在缓存值上(见文件头不变量 3)。
     cacheKey: [venue.id, ticker, query.timeframe].join('\u0000'),
+    // 调用方声明的「可以旧多久」;非法值忽略(不因为一个提示字段把读打回 400)。
+    ...(typeof query.ttlMs === 'number' && Number.isFinite(query.ttlMs) && query.ttlMs >= 0
+      ? { ttlMs: query.ttlMs }
+      : {}),
     // 键用**生效窗口**:缺省窗口已按 bar 取整,显式窗口原样。limit 也进键,
     // 所以「只改 limit」同样会重拉,而不是把宽窗口的答案当窄窗口的。
     windowKey: `${from}:${to}:${limit}`,
@@ -636,7 +650,9 @@ interface CacheEntry {
  */
 function freshUntilOf(request: NormalizedQuery, asOf: number, liveTtlMs: number): number {
   if (request.barEnd <= asOf) return Number.POSITIVE_INFINITY;
-  return Math.min(asOf + liveTtlMs, request.barEnd);
+  // 调用方能声明「这份快照可以旧多久」;形成中的那根仍然只新鲜到它结束。
+  const ttl = Math.max(liveTtlMs, request.ttlMs ?? 0);
+  return Math.min(asOf + ttl, request.barEnd);
 }
 
 /** 打一次上游并把一切失败折成 `FeedError`。 */
@@ -1008,5 +1024,11 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
     symbols(venueId) {
       return symbolsOf(venueId);
     },
+
+    /*
+     * 这颗 feed 认识的 venue 列表(含插件与交易所派生源)。共享层要用它查
+     * `venue.lake` —— 没有它,`binancefutures` 就没法映射到湖里的 `binance/usdm`。
+     */
+    venues,
   };
 }

@@ -17,6 +17,7 @@ import { fundingCoverage, readFunding } from '../funding.ts';
 import { readInstrument } from '../instrument.ts';
 import { seriesIdOf } from '../paths.ts';
 import { readSeries } from '../read.ts';
+import { recordBars } from '../record.ts';
 import { TF_MS } from '../types.ts';
 import type { LakeRouteDeps } from '../routes.ts';
 import type { LakeReader, LakeReadResult, MissingSegment } from './service.ts';
@@ -106,6 +107,15 @@ export function createLakeReader(deps: () => LakeRouteDeps | undefined): LakeRea
 
     async fundingCoverage(key) {
       return await fundingCoverage(required().root, key);
+    },
+
+    async record(key, bars): Promise<void> {
+      const current = required();
+      await recordBars(
+        { root: current.root, cache: current.cache, warn: () => { /* 写湖的诊断走调用方 */ }, now: () => Date.now() },
+        key,
+        bars,
+      );
     },
 
     async ensure(key, range, options): Promise<LakeReadResult> {

@@ -57,6 +57,7 @@ import { trafficTotal } from './host/feed/meter.ts';
 import { createLakeRuntime } from './host/lake/index.ts';
 import { createVenueRegistry } from './host/lake/venues/registry.ts';
 import { createLakeVenueService, type InvestLakeVenues } from './host/lake/venues/service.ts';
+import { createLakeReader } from './host/lake/venues/reader.ts';
 import { handleLakeRoute, type LakeRouteDeps } from './host/lake/routes.ts';
 import { createBarsDiskCache, type BarsDiskCache } from './host/feed/bars-cache.ts';
 import { tickerOf } from './host/feed/streams.ts';
@@ -2124,8 +2125,15 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 设置/行情/更新检查共用一个运行时:三者都必须落在**同一个工作区根**上,
    * 否则会出现「设置存到 A、行情读 B」这种只在一台机器多会话时出现的错配。
    */
+  /*
+   * 湖的读面是**晚绑定**的:湖运行时要等 webServer 注入回调才建好,而设置/行情
+   * 运行时在那之前就得建。共享行情面通过这个闭包拿它 —— 拿不到时原样走上游。
+   */
+  let lakeReader: ReturnType<typeof createLakeReader> | undefined;
   const runtime = createInvestRuntime({
     resolveRoot: (hints) => resolveWorkspace.resolve(hints),
+    lake: () => lakeReader,
+    live: () => liveRegistry,
     currentVersion: PLUGIN_VERSION,
     warn: (message) => console.warn(message),
     // 插件 venue 是注册表的活视图:每次造 feed 时现读,注册表版本进缓存签名。
@@ -2281,6 +2289,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         registry: lakeVenueRegistry,
         warn: console.warn,
       });
+      // 共享行情面从这里拿到湖:只读面,写面仍归同步器。
+      lakeReader = createLakeReader(() => lakeRuntime.deps());
       // 测试进程不启动后台湖：apply 在单测里会被调用几十次，真的往 ~/.dsh 写会污染用户目录。
       if (process.env['VITEST'] !== 'true') void lakeRuntime.start();
       disposers.push(() => { void lakeRuntime.stop(); });
