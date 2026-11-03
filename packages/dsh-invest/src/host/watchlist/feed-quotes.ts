@@ -53,6 +53,23 @@ export const QUOTE_LIVE_WINDOW_MS = 5 * 60_000;
 /** 分时取多少根。 */
 const SPARK_BARS = 48;
 
+/**
+ * 分钟线快照可以旧多久。
+ *
+ * 自选是**按行**读的:同一轮刷新里不同消费者会各要一次(主表、分组汇总、详情卡),
+ * 这里声明 5 秒,共享层就让它们复用同一次上游 —— 与 store 的 `refreshSec` 同量级,
+ * 不会让界面看到更旧的价格。
+ */
+const MINUTE_TTL_MS = 5_000;
+
+/**
+ * 日线快照可以旧多久。
+ *
+ * 前收/开高低量来自**已收盘**的日线,一分钟内不会变;60 秒的代价是「今天那根的
+ * 实时更新最多晚一分钟」,而收益是四分之三的日线读被复用掉。
+ */
+const DAILY_TTL_MS = 60_000;
+
 /** 最新价与分时先从 1 分钟线取;它比日线更接近「现在」。 */
 const MINUTE = '1';
 
@@ -142,6 +159,7 @@ async function readBars(
   label: string,
   warn: (message: string) => void,
   window?: { readonly from: number; readonly to: number },
+  ttlMs?: number,
 ): Promise<BarRead> {
   try {
     const result = await feed.bars({
@@ -149,6 +167,7 @@ async function readBars(
       ticker: parsed.ticker,
       timeframe,
       limit,
+      ...(ttlMs === undefined ? {} : { ttlMs }),
       ...(window ?? {}),
     });
     return { ok: true, bars: result.bars };
@@ -186,11 +205,11 @@ async function quoteOf(
    */
   const today = Math.floor(fetchedAt / DAY) * DAY;
   const [minuteRead, dailyRead] = await Promise.all([
-    readBars(feed, parsed, MINUTE, SPARK_BARS, '分钟线', warn),
+    readBars(feed, parsed, MINUTE, SPARK_BARS, '分钟线', warn, undefined, MINUTE_TTL_MS),
     readBars(feed, parsed, DAILY, DAILY_LIMIT, '日线', warn, {
       from: today - DAILY_LOOKBACK_DAYS * DAY,
       to: today + DAY,
-    }),
+    }, DAILY_TTL_MS),
   ]);
   if (!dailyRead.ok) throw new Error(dailyRead.message);
   const dailyBars = dailyRead.bars;

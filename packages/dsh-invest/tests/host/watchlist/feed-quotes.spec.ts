@@ -224,7 +224,9 @@ describe('真实行情', () => {
     await source.quote({ scope, instrumentIds: ['binance:BTCUSDT'] as never });
     expect(calls).toHaveLength(2);
     expect(calls).toEqual(expect.arrayContaining([
-      expect.objectContaining({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1', limit: 48 }),
+      // 分时要点(48)不能省,但两次读都要带 ttlMs:共享层据此复用同一份快照,
+      // 而不是每个消费者各打一次上游(见 host/feed/shared-feed.ts)。
+      expect.objectContaining({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1', limit: 48, ttlMs: 5_000 }),
       expect.objectContaining({
         venue: 'binance',
         ticker: 'BTCUSDT',
@@ -232,6 +234,8 @@ describe('真实行情', () => {
         from: BASE - 30 * DAY,
         to: BASE + DAY,
         limit: 40,
+        // 日线是已收盘数据:一分钟之内不会变,60 秒新鲜期能省掉四分之三的读。
+        ttlMs: 60_000,
       }),
     ]));
   });
