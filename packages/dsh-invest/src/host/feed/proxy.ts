@@ -28,6 +28,7 @@
  */
 
 import { Agent, request as httpRequest } from 'node:http';
+import { gunzipSync, inflateSync } from 'node:zlib';
 import { Agent as HttpsAgent } from 'node:https';
 import { isIP, type Socket } from 'node:net';
 import { connect as tlsConnect } from 'node:tls';
@@ -133,6 +134,38 @@ function oneShotAgent(socket: Socket): Agent {
 }
 
 /**
+ * 请求头里没有 `accept-encoding` 时补上 `gzip`。
+ * @param headers - 调用方给的头。
+ * @returns 原头或补过的新头。
+ */
+function withAcceptEncoding(headers: Record<string, string>): Record<string, string> {
+  const has = Object.keys(headers).some((name) => name.toLowerCase() === 'accept-encoding');
+  return has ? headers : { ...headers, 'accept-encoding': 'gzip' };
+}
+
+/**
+ * 按 `content-encoding` 解出文本。
+ *
+ * **只认头,不猜体**:头说 gzip 就 gunzip,不说就原样当文本。头与实际不符(中间层
+ * 改写、半截响应)时抛一句可重试的说明 —— zlib 的 `Z_DATA_ERROR` 对调用方毫无意义。
+ * @param encoding - 响应头里的 `content-encoding`。
+ * @param payload - 原始字节。
+ * @returns 解码后的文本。
+ */
+export function decodeBody(encoding: string | undefined, payload: Buffer): string {
+  const value = (encoding ?? '').trim().toLowerCase();
+  if (value === '' || value === 'identity') return payload.toString('utf8');
+  try {
+    if (value === 'gzip' || value === 'x-gzip') return gunzipSync(payload).toString('utf8');
+    if (value === 'deflate') return inflateSync(payload).toString('utf8');
+  } catch {
+    throw new Error(`上游响应解压失败(${value}),已丢弃这次读取,请稍后重试。`);
+  }
+  // 没要过的编码(例如 br):如实说不知道,而不是把二进制当文本喂给 JSON.parse。
+  throw new Error(`上游响应用了不支持的压缩编码(${value})。`);
+}
+
+/**
  * 在已连通的 socket 上发一次 HTTP 请求。
  * @param socket - 隧道(https 目标时已是 TLS)。
  * @param target - 目标 URL。
@@ -152,17 +185,29 @@ function requestOver(
       host: target.hostname,
       port: target.port === '' ? (secure ? 443 : 80) : Number(target.port),
       path: `${target.pathname}${target.search}`,
-      headers: { ...init.headers, host: target.host },
+      /*
+       * 主动要 gzip。直连时 undici 的 `fetch` 自己带这个头并自己解压,而这条隧道
+       * 是我们自己拿 `http.request` 写的 —— 不给头,上游就回**未压缩**实体。
+       * 实测:`/fapi/v1/exchangeInfo` 不压缩是 1.17 MB / 67 秒,压缩后 52 KB / 2.9 秒
+       * (同一代理节点)。调用方显式给了就尊重它,不覆盖。
+       */
+      headers: withAcceptEncoding({ ...init.headers, host: target.host }),
       agent,
       ...(init.signal === undefined ? {} : { signal: init.signal }),
     }, (response) => {
-      const chunks: string[] = [];
-      response.setEncoding('utf8');
-      response.on('data', (chunk: string) => { chunks.push(chunk); });
+      const chunks: Buffer[] = [];
+      // 不设 encoding:gzip 是二进制,按 utf8 解码会在解压前就把字节毁掉。
+      response.on('data', (chunk: Buffer) => { chunks.push(chunk); });
       response.on('end', () => {
         agent.destroy();
-        const text = chunks.join('');
         const status = response.statusCode ?? 0;
+        let text: string;
+        try {
+          text = decodeBody(response.headers['content-encoding'], Buffer.concat(chunks));
+        } catch (error) {
+          reject(error);
+          return;
+        }
         resolve({
           ok: status >= 200 && status < 300,
           status,
