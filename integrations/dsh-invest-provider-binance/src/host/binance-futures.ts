@@ -36,6 +36,7 @@ import {
   feesFromTrades,
   formatStep,
   orderStatusOf,
+  type BinanceCredentials,
   type BinanceFetch,
   type CredentialPrefixDefaults,
 } from './binance-rest.ts';
@@ -79,6 +80,51 @@ export function binanceFuturesInstrument(symbol: string): string {
     }
   }
   return symbol;
+}
+
+/**
+ * 条件单（`algoStatus`）折成核心认的状态。
+ *
+ * `TRIGGERED` 不等于成交：触发之后真正撮合的是它派生出的那张普通单
+ * （`actualOrderId`）。所以这里只把「还没触发」和「已失去」两类说清楚，
+ * `TRIGGERED` 交给调用方按 `actualOrderId` 去查真实成交 —— 猜一个 `filled`
+ * 会在触发但没成交时把账本提前关掉。
+ */
+function algoStatusOf(raw: unknown): OrderStatusView['status'] {
+  switch (raw) {
+    case 'NEW':
+      return 'open';
+    case 'CANCELED':
+      return 'canceled';
+    case 'EXPIRED':
+      return 'expired';
+    case 'REJECTED':
+      return 'rejected';
+    default:
+      return 'unknown';
+  }
+}
+
+/**
+ * 把一条条件单映射成「交易所挂单行」的形状。
+ *
+ * 核心的 `venueOrderViewOf` 只认 `clientOrderId` / `side` / `origQty` / `price` /
+ * `executedQty` / `orderId`，而条件单用的是 `clientAlgoId` / `quantity` /
+ * `triggerPrice` / `algoId`。不归一化的话，**交易所侧真实存在的止损单在界面上
+ * 是隐形的**，而账本会把它当成从未存在过的鬼单。
+ */
+function algoOrderRow(row: Record<string, unknown>): Record<string, unknown> {
+  return {
+    ...row,
+    clientOrderId: row['clientAlgoId'],
+    orderId: row['algoId'],
+    status: 'NEW',
+    type: row['orderType'],
+    origQty: row['quantity'],
+    price: row['price'],
+    stopPrice: row['triggerPrice'],
+    executedQty: '0',
+  };
 }
 
 /**
@@ -195,6 +241,28 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
     }
   }
 
+  /**
+   * 按 `clientAlgoId` 查一条条件单。
+   *
+   * `-2013`（Order does not exist）等价于「这条不在条件单账上」，折成 undefined，
+   * 让调用方决定是回落还是继续抛错；其余错误照原样抛出 —— 把网络故障也当成
+   * 「不存在」会让账本把真实挂单判死。
+   */
+  const algoOrderOf = async (
+    account: TradingAccount,
+    clientAlgoId: string,
+    credentials: BinanceCredentials,
+  ): Promise<Record<string, unknown> | undefined> => {
+    try {
+      const body = await rest.request(account, 'GET', '/fapi/v1/algoOrder', { clientAlgoId }, credentials);
+      return typeof body === 'object' && body !== null ? body as Record<string, unknown> : undefined;
+    } catch (error) {
+      const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
+      if (code === -2013 || String(error).includes('-2013')) return undefined;
+      throw error;
+    }
+  };
+
   return {
     id: 'binancefutures',
     modes: ['testnet', 'live'],
@@ -247,19 +315,60 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
         ...(intent.reduceOnly === true && positionSide === undefined ? { reduceOnly: 'true' } : {}),
       };
       /*
-       * 带 `stopPrice` 的限价单发成币安的 `STOP`（止损限价）：价格穿过 stopPrice
-       * 之后，这张限价单才进撮合。**它仍然是限价单**，所以 D-25（live 禁市价）
-       * 依然成立 —— 区别只在「谁来盯着触发价」：宿主侧保护单需要 agent 的进程与
-       * 网络活着，交易所侧 STOP 单托管在币安，与 agent 无关。
+       * 带 `stopPrice` 的限价单发成**交易所侧条件单**：价格穿过 triggerPrice 之后，
+       * 这张限价单才进撮合。**它仍然是限价单**，所以 D-25（live 禁市价）依然成立 ——
+       * 区别只在「谁来盯着触发价」：宿主侧保护单需要 agent 的进程与网络都活着，
+       * 交易所侧条件单托管在币安，与 agent 无关。
+       *
+       * 2026-11-01 的 `-4120`（Order type not supported for this endpoint）说明
+       * `/fapi/v1/order` 已经不再接受 `type: STOP`。条件单只能走 `/fapi/v1/algoOrder`
+       * （`algoType=CONDITIONAL`），参数名也从 `stopPrice` 换成 `triggerPrice`、
+       * `newClientOrderId` 换成 `clientAlgoId` —— 但两边串的是**同一个 id**，
+       * 所以账本那头仍然按 `clientOrderId` 对得上。
        */
-      const stopPrice = intent.type === 'limit' && Number.isFinite(intent.stopPrice) && (intent.stopPrice ?? 0) > 0
+      const triggerPrice = intent.type === 'limit' && Number.isFinite(intent.stopPrice) && (intent.stopPrice ?? 0) > 0
         ? formatStep(intent.stopPrice!, filters.tickSize)
         : undefined;
+      if (triggerPrice !== undefined) {
+        const accepted = await rest.request(account, 'POST', '/fapi/v1/algoOrder', {
+          algoType: 'CONDITIONAL',
+          symbol,
+          side: intent.side.toUpperCase(),
+          type: 'STOP',
+          timeInForce: 'GTC',
+          quantity,
+          price,
+          triggerPrice,
+          workingType: 'MARK_PRICE',
+          clientAlgoId: intent.clientOrderId,
+          newOrderRespType: 'ACK',
+          ...(positionSide === undefined ? {} : { positionSide }),
+          ...(intent.reduceOnly === true && positionSide === undefined ? { reduceOnly: 'true' } : {}),
+        }, credentials);
+        const algo = typeof accepted === 'object' && accepted !== null ? accepted as Record<string, unknown> : {};
+        const algoId = typeof algo['algoId'] === 'number' ? String(algo['algoId']) : undefined;
+        /*
+         * 条件单是**挂单**，不是成交：它要等价格穿过 triggerPrice 才进撮合。
+         * 这里必须报 `resting`，否则核心会把它当成已经成交 —— 那会让账本先记一笔
+         * 不存在的成交，再把真实持仓当成没有保护。
+         */
+        return {
+          resting: true,
+          clientOrderId: intent.clientOrderId,
+          accountId: account.id,
+          instrumentId: intent.instrumentId,
+          side: intent.side,
+          type: 'limit',
+          qty: intent.qty,
+          price: referencePrice,
+          filledQty: 0,
+          ...(algoId === undefined ? {} : { venueOrderId: algoId }),
+          createdAt: now(),
+        };
+      }
       const body = await rest.request(account, 'POST', '/fapi/v1/order', intent.type === 'market'
         ? { ...common, type: 'MARKET' }
-        : stopPrice === undefined
-          ? { ...common, type: 'LIMIT', timeInForce: 'GTC', price }
-          : { ...common, type: 'STOP', timeInForce: 'GTC', price, stopPrice, workingType: 'MARK_PRICE' },
+        : { ...common, type: 'LIMIT', timeInForce: 'GTC', price },
         credentials);
       const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
       const qty = rest.numberField(record, 'executedQty') ?? 0;
@@ -314,11 +423,34 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       const credentials = rest.credentialsOf(account, supplied);
       if (credentials === undefined) throw new Error('binance-credentials-missing');
       const symbol = binanceSymbol(order.instrumentId);
-      const body = await rest.request(account, 'GET', '/fapi/v1/order', {
-        symbol,
-        origClientOrderId: order.clientOrderId,
-      }, credentials);
-      const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
+      let record: Record<string, unknown>;
+      try {
+        const body = await rest.request(account, 'GET', '/fapi/v1/order', {
+          symbol,
+          origClientOrderId: order.clientOrderId,
+        }, credentials);
+        record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
+      } catch (error) {
+        /*
+         * 条件单不在普通订单账上，`/fapi/v1/order` 会答「不存在」。这时必须去
+         * 条件单账上找 —— 否则 `trade.sync` 会把一张**真实存在**的交易所止损单
+         * 报成失败（`-4120` 那次留下的 `coid_543f5c4a34e5` 就是这么一直脏着的）。
+         */
+        const algo = await algoOrderOf(account, order.clientOrderId, credentials).catch(() => undefined);
+        if (algo === undefined) throw error;
+        /*
+         * `TRIGGERED` 只说明触发价到过，真正成交的是它派生出的那张普通单。
+         * 必须拿 `actualOrderId` 回头查一次才能报出真实成交量；查不到就如实
+         * 报 open —— 猜 `filled` 会让账本在还没成交时就把这条腿关掉。
+         */
+        if (algo['algoStatus'] !== 'TRIGGERED') {
+          return { status: algoStatusOf(algo['algoStatus']), filledQty: 0, filledNotional: 0 };
+        }
+        const actualOrderId = typeof algo['actualOrderId'] === 'string' ? algo['actualOrderId'] : '';
+        if (actualOrderId === '') return { status: 'open', filledQty: 0, filledNotional: 0 };
+        const actual = await rest.request(account, 'GET', '/fapi/v1/order', { symbol, orderId: actualOrderId }, credentials);
+        record = typeof actual === 'object' && actual !== null ? actual as Record<string, unknown> : {};
+      }
       const filledQty = rest.numberField(record, 'executedQty') ?? 0;
       const averagePrice = rest.numberField(record, 'avgPrice');
       const filledNotional = rest.numberField(record, 'cumQuote')
@@ -409,7 +541,20 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       const credentials = rest.credentialsOf(account, supplied);
       if (credentials === undefined) throw new Error('binance-credentials-missing');
       // 永续的 openOrders 是裸数组,不是现货/测试替身那种 `{ openOrders: [] }`。
-      return rest.arrayOf(await rest.request(account, 'GET', '/fapi/v1/openOrders', {}, credentials));
+      const plain = rest.arrayOf(await rest.request(account, 'GET', '/fapi/v1/openOrders', {}, credentials));
+      /*
+       * 条件单（止损/止盈）不在 `/fapi/v1/openOrders` 里 —— 它们在另一本账上。
+       * 不合并的话，交易所侧正挂着的止损单在界面与账本里都「不存在」，而这正是
+       * 「以为有保护、其实没有」的来路。
+       */
+      let algo: Record<string, unknown>[] = [];
+      try {
+        algo = rest.arrayOf(await rest.request(account, 'GET', '/fapi/v1/openAlgoOrders', { algoType: 'CONDITIONAL' }, credentials));
+      } catch {
+        // 读不到条件单不该让普通挂单也一起消失。
+        algo = [];
+      }
+      return [...plain, ...algo.map(algoOrderRow)];
     },
 
     async cancel(account: TradingAccount, clientOrderId: string, supplied?: Readonly<Record<string, string>>): Promise<boolean> {
@@ -417,11 +562,25 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       if (credentials === undefined) throw new Error('binance-credentials-missing');
       const open = rest.arrayOf(await rest.request(account, 'GET', '/fapi/v1/openOrders', {}, credentials));
       const order = open.find((row) => row['clientOrderId'] === clientOrderId);
-      if (order === undefined || typeof order['symbol'] !== 'string') return false;
-      await rest.request(account, 'DELETE', '/fapi/v1/order', {
-        symbol: order['symbol'],
-        origClientOrderId: clientOrderId,
-      }, credentials);
+      if (order !== undefined && typeof order['symbol'] === 'string') {
+        await rest.request(account, 'DELETE', '/fapi/v1/order', {
+          symbol: order['symbol'],
+          origClientOrderId: clientOrderId,
+        }, credentials);
+        return true;
+      }
+      /*
+       * 条件单要按 `clientAlgoId` 撤：它在 `/fapi/v1/order` 那边根本查不到，
+       * 少这一步的话撤单会永远返回 false，而单子其实还挂在交易所上。
+       */
+      let algo: Record<string, unknown>[] = [];
+      try {
+        algo = rest.arrayOf(await rest.request(account, 'GET', '/fapi/v1/openAlgoOrders', { algoType: 'CONDITIONAL' }, credentials));
+      } catch {
+        return false;
+      }
+      if (!algo.some((row) => row['clientAlgoId'] === clientOrderId)) return false;
+      await rest.request(account, 'DELETE', '/fapi/v1/algoOrder', { clientAlgoId: clientOrderId }, credentials);
       return true;
     },
 
