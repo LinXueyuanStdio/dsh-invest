@@ -2,7 +2,7 @@
 
 <p align="center">
   <img src="./assets/readme/hero.png" width="100%"
-       alt="dsh-invest（大烧货投资）：左边是项目名、中文名与一句话说明，右边是 DSH 右侧栏里的真实图表 —— BTC/USDT 1h，叠加 BB 通道、BOP 与 MACD 三个指标">
+       alt="dsh-invest（大烧货投资）：让 DeepSeek Harness 创造财富">
 </p>
 
 <p align="center">
@@ -11,11 +11,9 @@
   <a href="./packages/dsh-invest/LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-4d6bfe.svg"></a>
 </p>
 
-<p align="center"><strong>看盘一句话，交易一句话。</strong></p>
+<p align="center"><strong>让 DeepSeek Harness 创造财富</strong></p>
 
-**dsh-invest（大烧货投资）** 是 [DSH（DeepSeek Harness）](https://github.com/deepseek-ai/deepseek-harness) 的插件：**看盘、研究、交易**，都在右侧栏里。
-
-dsh-invest 就是一个完整的交易台，面向个人交易用户，数据存本地，模型自己选，插件可选配，图表和策略都是可分享的文件，可随时备份与迁移。
+**dsh-invest（大烧货投资）** 是 [DSH（DeepSeek Harness）](https://github.com/deepseek-ai/deepseek-harness) 的投资插件，面向个人交易用户，数据存本地，模型自己选，插件可选配，图表和策略都是可分享的文件，可随时备份与迁移。
 
 希望大烧货投资能辅助你，持续迭代你的个人交易策略，让每一次交易都更智能、更高效。
 
@@ -24,6 +22,11 @@ dsh-invest 就是一个完整的交易台，面向个人交易用户，数据存
 > ⚠️ 行情、图表、账户与交易接的都是真实数据与真实接口。这不是投资建议。
 
 ## 📈 看盘：画指标、画线、看多图
+
+<p align="center">
+  <img src="./assets/readme/chart.png" width="640"
+       alt="K 线图示例">
+</p>
 
 - **指标**：一段 Pine 脚本就能挂到图上。上面那张图的 BB / BOP / MACD 就是这么来的 —— 一句话让 agent 写，它调 `chart.apply_script` 挂上去。
 - **线、通道、形态与标注**：趋势线、斐波那契、矩形、文字标注用画图工具画，全部落在 `chart.json` 的 `drawings` 里 —— 备份、迁移就是拷文件；脚本画出来的线与指标一起渲染。
@@ -87,6 +90,27 @@ dsh-invest 就是一个完整的交易台，面向个人交易用户，数据存
 
 ## 📦 安装
 
+你可以直接安装整合包：
+
+```bash
+# 整合包的包名是 dsh-invest-workbench 而不是 dsh-invest（后者是核心包）
+dsh plugin --profile web add dsh-invest-workbench
+```
+
+装完**重启 DSH 并刷新页面**，右侧栏会出现 `投资` tab。
+
+数据源、代理、账户与偏好都在界面里配，或者让 agent 帮你改。你不需要手改文件。
+
+> 🖥️ **DSH Desktop**：`desktop` profile 由 Electron 应用独占管理，命令行改不了。
+> 用应用内的**插件**页 → 添加插件 → 填 `dsh-invest` 或本**包目录的绝对路径**。
+
+如果你不想安装多余的数据源插件 -- 比如你只投资 A 股，不炒币 -- 可以安装一个核心包 + 数据源插件包
+
+- 核心包（必装）：[`dsh-invest`](./packages/dsh-invest)
+- 供应商插件包（选装）：[`dsh-invest-provider-*`](./integrations)
+
+安装核心包：
+
 ```bash
 # npm 包名就是无 scope 的 dsh-invest
 dsh plugin --profile web add dsh-invest
@@ -95,26 +119,193 @@ dsh plugin --profile web add dsh-invest
 dsh plugin --profile web add /path/to/dsh-invest/packages/dsh-invest
 ```
 
-装完**重启 DSH 并硬刷新页面**（Node 那一半不随页面刷新重新加载），右侧栏会出现 `invest` tab。
-数据源、代理、账户与偏好都在界面里配，不需要手改文件。
+安装供应商插件包：
 
-> 🖥️ **DSH Desktop**：`desktop` profile 由 Electron 应用独占管理，命令行改不了。
-> 用应用内的**插件**页 → 添加插件 → 填 `dsh-invest` 或本**包目录的绝对路径**。
+从以下 [**整合包支持的数据源和交易所**](#整合包支持的数据源和交易所) 章节中选装。
 
-交易所接入是应用插件:Binance(行情 / 执行器 / 交易所适配器)由 `dsh-invest-provider-binance` 提供。腾讯 A 股、Pine 指标与自选主表在另外几个包里
-（`dsh-invest-provider-binance`、`dsh-invest-provider-ccxt`、`dsh-invest-provider-tencent-finance`、`dsh-invest-pine`、`dsh-invest-watchlist`），装在同一个 profile 里即可。
+以 dsh-invest-provider-ccxt 为例：
 
-**要求 DSH ≥ 0.2.0-rc.2。** 更低版本上本插件会**静默不加载**（宿主跳过整个 bundle，界面上没有任何提示）——
-理由与残余风险见 [COMPATIBILITY.md](./COMPATIBILITY.md) §1。
+```bash
+dsh plugin --profile web add dsh-invest-provider-ccxt
+# 或
+dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provider-ccxt
+```
 
-## 🗂️ 你的数据在哪
+## 整合包支持的数据源和交易所
 
-- 图表、自选、设置、账户、策略、Run 都在工作区的 `.dsh-invest/` 里；跨工作区共用的自选在 `~/.dsh-invest/`。
-  备份、迁移、删除都是普通的文件操作。
-- 落盘是原子的：写到一半断电也不会留下半份文件；主文件坏了**不会被覆盖**，会先回退到上一份备份，等你修好。
-- 密钥只存在工作区的 `credentials.json`（`0600`），接口**永远不返回**它。它是本地文件而不是系统钥匙串 ——
-  **能读你工作区文件的人就能读它**，界面里也这么写。
-- 这些接口只对**本机**开放，非本机一律 `403`。
+### 🇨🇳 A 股
+
+| 名称  | 供应商插件包 | 功能支持 |
+| ---- | ------------ | --- |
+| 腾讯财经 | [dsh-invest-provider-tencent-finance](./integrations/dsh-invest-provider-tencent-finance) |||
+| 东方财富 | [dsh-invest-provider-eastmoney](./integrations/dsh-invest-provider-eastmoney) |||
+<!-- | AkShare | ◻ | ◻ | ◻ |
+| Tushare | ◻ | ◻ | ◻ | -->
+
+### 🇭🇰 港股
+
+| 名称  | 供应商插件包 | 功能支持 |
+| ---- | ------------ | --- |
+| [长桥](longbridge.com) | [dsh-invest-provider-longbridge](./integrations/dsh-invest-provider-longbridge) | - |
+| 东方财富 | [dsh-invest-provider-eastmoney](./integrations/dsh-invest-provider-eastmoney) |||
+<!-- | Futu | ◻ | ◻ | ◻ |
+| Tiger Brokers | ◻ | ◻ | ◻ |
+| AkShare | ◻ | ◻ | ◻ | -->
+
+### 🇺🇸 美股
+
+| 名称  | 供应商插件包 | 功能支持 |
+| ---- | ------------ | --- |
+| [FMP]() | [dsh-invest-provider-fmp](./integrations/dsh-invest-provider-fmp) | - |
+<!-- | Polygon | ◻ | — | — |
+| Yahoo Finance | ◻ | — | — |
+| Finnhub | ◻ | — | — |
+| Alpaca | ◻ | ◻ | ◻ |
+| AkShare | ◻ | ◻ | ◻ | -->
+
+
+### 🪙 加密货币
+<!--- init list -->
+
+`dsh-invest-workbench` 目前支持以下 104 个加密货币市场和交易所：
+
+| 名称                                                                                        | logo                                                                                                                                                                                                | id                    | 供应商插件包                                                          | API 版本                                                                                |
+| ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | --------------------------------------------------------------------- | :-------------------------------------------------------------------------------------- |
+| [Alpaca](https://alpaca.markets)                                                            | [![alpaca](https://github.com/user-attachments/assets/e9476df8-a450-4c3e-ab9a-1a7794219e1b)](https://alpaca.markets)                                                                                | alpaca                | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [*](https://alpaca.markets/docs/)                                                       |
+| [Apex](https://omni.apex.exchange/trade)                                                    | [![apex](https://github.com/user-attachments/assets/8ba7fbfa-0dd0-4ab9-8b72-ff60abe08ac6)](https://omni.apex.exchange/trade)                                                                        | apex                  | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [3](https://api-docs.omni.apex.exchange)                                                |
+| [Aster](https://www.asterdex.com/en/referral/aA1c2B)                                        | [![aster](https://github.com/user-attachments/assets/5e5909d6-c4de-4435-992f-4339c80edbd7)](https://www.asterdex.com/en/referral/aA1c2B)                                                            | aster                 | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://github.com/asterdex/api-docs)                                               |
+| [Backpack](https://backpack.exchange/join/ccxt)                                             | [![backpack](https://github.com/user-attachments/assets/7f682234-3eb1-48ab-a5ec-250a3227c985)](https://backpack.exchange/join/ccxt)                                                                 | backpack              | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://docs.backpack.exchange/)                                                    |
+| [Bequant](https://bequant.io/referral/dd104e3bee7634ec)                                     | [![bequant](https://github.com/user-attachments/assets/01e199a6-5c65-4b03-83ab-7f9827c140f9)](https://bequant.io/referral/dd104e3bee7634ec)                                                         | bequant               | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [3](https://api.bequant.io/)                                                            |
+| [BigONE](https://b1.run/users/new?code=D3LLBVFT)                                            | [![bigone](https://github.com/user-attachments/assets/4e5cfd53-98cc-4b90-92cd-0d7b512653d1)](https://b1.run/users/new?code=D3LLBVFT)                                                                | bigone                | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [3](https://open.big.one/docs/api.html)                                                 |
+| [Binance](https://accounts.binance.com/register?ref=CCXTCOM)                                | [![binance](https://github.com/user-attachments/assets/e9419b93-ccb0-46aa-9bff-c883f096274b)](https://accounts.binance.com/register?ref=CCXTCOM)                                                    | binance               | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [*](https://developers.binance.com/en)                                                  |
+| [Binance COIN-M](https://accounts.binance.com/register?ref=CCXTCOM)                         | [![binancecoinm](https://github.com/user-attachments/assets/387cfc4e-5f33-48cd-8f5c-cd4854dabf0c)](https://accounts.binance.com/register?ref=CCXTCOM)                                               | binancecoinm          | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [*](https://binance-docs.github.io/apidocs/delivery/en/)                                |
+| [Binance US](https://www.binance.us/?ref=35005074)                                          | [![binanceus](https://github.com/user-attachments/assets/a9667919-b632-4d52-a832-df89f8a35e8c)](https://www.binance.us/?ref=35005074)                                                               | binanceus             | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [*](https://github.com/binance-us/binance-official-api-docs)                            |
+| [Binance USDⓈ-M](https://accounts.binance.com/register?ref=CCXTCOM)                         | [![binanceusdm](https://github.com/user-attachments/assets/871cbea7-eebb-4b28-b260-c1c91df0487a)](https://accounts.binance.com/register?ref=CCXTCOM)                                                | binanceusdm           | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [*](https://binance-docs.github.io/apidocs/futures/en/)                                 |
+| [BingX](https://bingx.com/invite/OHETOM)                                                    | [![bingx](https://github-production-user-asset-6210df.s3.amazonaws.com/1294454/253675376-6983b72e-4999-4549-b177-33b374c195e3.jpg)](https://bingx.com/invite/OHETOM)                                | bingx                 | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://bingx-api.github.io/docs/)                                                  |
+| [Bit2C](https://bit2c.co.il/Aff/63bfed10-e359-420c-ab5a-ad368dab0baf)                       | [![bit2c](https://github.com/user-attachments/assets/db0bce50-6842-4c09-a1d5-0c87d22118aa)](https://bit2c.co.il/Aff/63bfed10-e359-420c-ab5a-ad368dab0baf)                                           | bit2c                 | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [*](https://www.bit2c.co.il/home/api)                                                   |
+| [bitbank](https://bitbank.cc/)                                                              | [![bitbank](https://github.com/user-attachments/assets/9d616de0-8a88-4468-8e38-d269acab0348)](https://bitbank.cc/)                                                                                  | bitbank               | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://docs.bitbank.cc/)                                                           |
+| [Bitbns](https://ref.bitbns.com/1090961)                                                    | [![bitbns](https://github.com/user-attachments/assets/a5b9a562-cdd8-4bea-9fa7-fd24c1dad3d9)](https://ref.bitbns.com/1090961)                                                                        | bitbns                | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [2](https://bitbns.com/trade/#/api-trading/)                                            |
+| [Bitfinex](https://www.bitfinex.com)                                                        | [![bitfinex](https://github.com/user-attachments/assets/4a8e947f-ab46-481a-a8ae-8b20e9b03178)](https://www.bitfinex.com)                                                                            | bitfinex              | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [2](https://docs.bitfinex.com/v2/docs/)                                                 |
+| [bitFlyer](https://bitflyer.com)                                                            | [![bitflyer](https://github.com/user-attachments/assets/d0217747-e54d-4533-8416-0d553dca74bb)](https://bitflyer.com)                                                                                | bitflyer              | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://lightning.bitflyer.com/docs?lang=en)                                        |
+| [Bitget](https://www.bitget.com/expressly?languageType=0&channelCode=ccxt&vipCode=tg9j)     | [![bitget](https://github.com/user-attachments/assets/b54bb4c2-416d-4231-8968-85a77748ba45)](https://www.bitget.com/expressly?languageType=0&channelCode=ccxt&vipCode=tg9j)                         | bitget                | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [2](https://www.bitget.com/docs/uta/Introduction)                                       |
+| [Bithumb](https://www.bithumb.com)                                                          | [![bithumb](https://github.com/user-attachments/assets/c9e0eefb-4777-46b9-8f09-9d7f7c4af82d)](https://www.bithumb.com)                                                                              | bithumb               | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [*](https://apidocs.bithumb.com)                                                        |
+| [BitoPro](https://www.bitopro.com)                                                          | [![bitopro](https://github.com/user-attachments/assets/affc6337-b95a-44bf-aacd-04f9722364f6)](https://www.bitopro.com)                                                                              | bitopro               | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [3](https://github.com/bitoex/bitopro-offical-api-docs/blob/master/v3-1/rest-1/rest.md) |
+| [Bitrue](https://www.bitrue.com/affiliate/landing?cn=600000&inviteCode=EZWETQE)             | [![bitrue](https://github.com/user-attachments/assets/67abe346-1273-461a-bd7c-42fa32907c8e)](https://www.bitrue.com/affiliate/landing?cn=600000&inviteCode=EZWETQE)                                 | bitrue                | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://github.com/Bitrue-exchange/bitrue-official-api-docs)                        |
+| [Bitso](https://bitso.com/?ref=itej)                                                        | [![bitso](https://github.com/user-attachments/assets/3d0c1e5e-8aaa-419f-968a-2b7409381ce4)](https://bitso.com/?ref=itej)                                                                            | bitso                 | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [3](https://bitso.com/api_info)                                                         |
+| [Bitstamp](https://www.bitstamp.net)                                                        | [![bitstamp](https://github.com/user-attachments/assets/d5480572-1fee-43cb-b900-d38c522d0024)](https://www.bitstamp.net)                                                                            | bitstamp              | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [2](https://www.bitstamp.net/api)                                                       |
+| [BIT.TEAM](https://bit.team/auth/sign-up?ref=bitboy2023)                                    | [![bitteam](https://github.com/user-attachments/assets/b41b5e0d-98e5-4bd3-8a6e-aeb230a4a135)](https://bit.team/auth/sign-up?ref=bitboy2023)                                                         | bitteam               | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [2.0.6](https://bit.team/trade/api/documentation)                                       |
+| [BitTrade](https://www.bittrade.co.jp/register/?invite_code=znnq3)                          | [![bittrade](https://github.com/user-attachments/assets/c5996ed2-0d56-42d8-ac40-7eaf8116dbae)](https://www.bittrade.co.jp/register/?invite_code=znnq3)                                              | bittrade              | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://api-doc.bittrade.co.jp)                                                     |
+| [Bitvavo](https://bitvavo.com/?a=24F34952F7)                                                | [![bitvavo](https://github.com/user-attachments/assets/35d690b1-5710-47f6-86e9-d638ce38685a)](https://bitvavo.com/?a=24F34952F7)                                                                    | bitvavo               | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [2](https://docs.bitvavo.com/)                                                          |
+| [Blockchain.com](https://blockchain.com)                                                    | [![blockchaincom](https://github.com/user-attachments/assets/975e3054-3399-4363-bcee-ec3c6d63d4e8)](https://blockchain.com)                                                                         | blockchaincom         | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [3](https://api.blockchain.com/v3)                                                      |
+| [BloFin](https://blofin.com/register?referral_code=f79EsS)                                  | [![blofin](https://github.com/user-attachments/assets/67edf117-6217-4cb8-95e7-9b03f314b1b1)](https://blofin.com/register?referral_code=f79EsS)                                                      | blofin                | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://blofin.com/docs)                                                            |
+| [BtcBox](https://www.btcbox.co.jp/)                                                         | [![btcbox](https://github.com/user-attachments/assets/1e2cb499-8d0f-4f8f-9464-3c015cfbc76b)](https://www.btcbox.co.jp/)                                                                             | btcbox                | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://blog.btcbox.jp/en/archives/8762)                                            |
+| [BTC Markets](https://btcmarkets.net)                                                       | [![btcmarkets](https://github.com/user-attachments/assets/8c8d6907-3873-4cc4-ad20-e22fba28247e)](https://btcmarkets.net)                                                                            | btcmarkets            | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [3](https://api.btcmarkets.net/doc/v3)                                                  |
+| [BTCTurk](https://www.btcturk.com)                                                          | [![btcturk](https://github.com/user-attachments/assets/710711ff-1278-4e7a-9b03-b5503dd85b59)](https://www.btcturk.com)                                                                              | btcturk               | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [*](https://github.com/BTCTrader/broker-api-docs)                                       |
+| [BTSE](https://www.btse.com/referral/o2tjIXx5)                                              | [![btse](https://github.com/user-attachments/assets/879ce771-6db1-4d8f-868a-77c9621635dc)](https://www.btse.com/referral/o2tjIXx5)                                                                  | btse                  | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [3](https://support.btse.com/en/support/solutions/articles/43000044751-btse-api)        |
+| [Bullish](https://bullish.com/)                                                             | [![bullish](https://github.com/user-attachments/assets/68f0686b-84f0-4da9-a751-f7089af3a9ed)](https://bullish.com/)                                                                                 | bullish               | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [3](https://api.exchange.bullish.com/docs/api/rest/)                                    |
+| [Bybit](https://www.bybit.com/invite?ref=XDK12WP)                                           | [![bybit](https://github.com/user-attachments/assets/97a5d0b3-de10-423d-90e1-6620960025ed)](https://www.bybit.com/invite?ref=XDK12WP)                                                               | bybit                 | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [5](https://bybit-exchange.github.io/docs/inverse/)                                     |
+| [Bybit EU](https://www.bybit.com/invite?ref=XDK12WP)                                        | [![bybiteu](https://github.com/user-attachments/assets/97a5d0b3-de10-423d-90e1-6620960025ed)](https://www.bybit.com/invite?ref=XDK12WP)                                                             | bybiteu               | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [5](https://bybit-exchange.github.io/docs/inverse/)                                     |
+| [Bybit Indonesia](https://www.bybit.id)                                                     | [![bybitid](https://github.com/user-attachments/assets/97a5d0b3-de10-423d-90e1-6620960025ed)](https://www.bybit.id)                                                                                 | bybitid               | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [5](https://bybit-exchange.github.io/docs/v5/intro)                                     |
+| [BYDFi](https://partner.bydfi.com/j/DilWutCI)                                               | [![bydfi](https://github.com/user-attachments/assets/0e9319dc-b5f5-458b-bcfd-b21b50e162ea)](https://partner.bydfi.com/j/DilWutCI)                                                                   | bydfi                 | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://developers.bydfi.com/en/)                                                   |
+| [CEX.IO](https://cex.io/r/0/up105393824/0/)                                                 | [![cex](https://github.com/user-attachments/assets/6105a195-3bae-4a08-a1bd-b2a86e3e8f99)](https://cex.io/r/0/up105393824/0/)                                                                        | cex                   | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [*](https://trade.cex.io/docs/)                                                         |
+| [Coinbase Advanced](https://www.coinbase.com/join/58cbe25a355148797479dbd2)                 | [![coinbase](https://user-images.githubusercontent.com/1294454/40811661-b6eceae2-653a-11e8-829e-10bfadb078cf.jpg)](https://www.coinbase.com/join/58cbe25a355148797479dbd2)                          | coinbase              | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [2](https://docs.cdp.coinbase.com/coinbase-app/introduction/welcome)                    |
+| [Coinbase Exchange](https://coinbase.com/)                                                  | [![coinbaseexchange](https://github.com/user-attachments/assets/a99ef849-a4b2-4dd4-87fe-458ef17db7fd)](https://coinbase.com/)                                                                       | coinbaseexchange      | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [*](https://docs.cloud.coinbase.com/exchange/docs/)                                     |
+| [Coinbase International](https://international.coinbase.com)                                | [![coinbaseinternational](https://github.com/ccxt/ccxt/assets/43336371/866ae638-6ab5-4ebf-ab2c-cdcce9545625)](https://international.coinbase.com)                                                   | coinbaseinternational | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://docs.cloud.coinbase.com/intx/docs)                                          |
+| [Coincheck](https://coincheck.com)                                                          | [![coincheck](https://user-images.githubusercontent.com/51840849/87182088-1d6d6380-c2ec-11ea-9c64-8ab9f9b289f5.jpg)](https://coincheck.com)                                                         | coincheck             | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [*](https://coincheck.com/documents/exchange/api)                                       |
+| [CoinMate](https://coinmate.io?referral=YTFkM1RsOWFObVpmY1ZjMGREQmpTRnBsWjJJNVp3PT0)        | [![coinmate](https://user-images.githubusercontent.com/51840849/87460806-1c9f3f00-c616-11ea-8c46-a77018a8f3f4.jpg)](https://coinmate.io?referral=YTFkM1RsOWFObVpmY1ZjMGREQmpTRnBsWjJJNVp3PT0)       | coinmate              | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [*](https://coinmate.docs.apiary.io)                                                    |
+| [CoinOne](https://coinone.co.kr)                                                            | [![coinone](https://user-images.githubusercontent.com/1294454/38003300-adc12fba-323f-11e8-8525-725f53c4a659.jpg)](https://coinone.co.kr)                                                            | coinone               | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [2](https://doc.coinone.co.kr)                                                          |
+| [Coins.ph](https://www.coins.ph/en-ph/register?invite_code=1371062463303277512&broker=9001) | [![coinsph](https://user-images.githubusercontent.com/1294454/225719995-48ab2026-4ddb-496c-9da7-0d7566617c9b.jpg)](https://www.coins.ph/en-ph/register?invite_code=1371062463303277512&broker=9001) | coinsph               | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://coins-docs.github.io/rest-api)                                              |
+| [CoinSpot](https://www.coinspot.com.au/register?code=PJURCU)                                | [![coinspot](https://user-images.githubusercontent.com/1294454/28208429-3cacdf9a-6896-11e7-854e-4c79a772a30f.jpg)](https://www.coinspot.com.au/register?code=PJURCU)                                | coinspot              | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [*](https://www.coinspot.com.au/api)                                                    |
+| [Crypto.com](https://crypto.com/exch/kdacthrnxt)                                            | [![cryptocom](https://user-images.githubusercontent.com/1294454/147792121-38ed5e36-c229-48d6-b49a-48d05fc19ed4.jpeg)](https://crypto.com/exch/kdacthrnxt)                                           | cryptocom             | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [2](https://exchange-docs.crypto.com/exchange/v1/rest-ws/index.html)                    |
+| [Cryptomus](https://app.cryptomus.com/signup/?ref=JRP4yj)                                   | [![cryptomus](https://github.com/user-attachments/assets/cce42038-d22e-49bc-8a9a-b9c92a2859a0)](https://app.cryptomus.com/signup/?ref=JRP4yj)                                                       | cryptomus             | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [2](https://doc.cryptomus.com/personal)                                                 |
+| [DeepCoin](https://s.deepcoin.com/UzkyODgy)                                                 | [![deepcoin](https://github.com/user-attachments/assets/ddf3e178-c3b6-409d-8f9f-af8b7cf80454)](https://s.deepcoin.com/UzkyODgy)                                                                     | deepcoin              | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://www.deepcoin.com/docs)                                                      |
+| [Delta Exchange](https://www.delta.exchange/app/signup/?code=IULYNB)                        | [![delta](https://user-images.githubusercontent.com/1294454/99450025-3be60a00-2931-11eb-9302-f4fd8d8589aa.jpg)](https://www.delta.exchange/app/signup/?code=IULYNB)                                 | delta                 | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [2](https://docs.delta.exchange)                                                        |
+| [Deribit](https://www.deribit.com/reg-1189.4038)                                            | [![deribit](https://user-images.githubusercontent.com/1294454/41933112-9e2dd65a-798b-11e8-8440-5bab2959fcb8.jpg)](https://www.deribit.com/reg-1189.4038)                                            | deribit               | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [2](https://docs.deribit.com/v2)                                                        |
+| [Derive](https://www.derive.xyz/invite/3VB0B)                                               | [![derive](https://github.com/user-attachments/assets/9e640700-c870-41f9-8907-fba58e120fed)](https://www.derive.xyz/invite/3VB0B)                                                                   | derive                | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [3](https://docs.derive.xyz/)                                                           |
+| [DigiFinex](https://www.digifinex.com/en-ww/from/DhOzBg?channelCode=ljaUPp)                 | [![digifinex](https://user-images.githubusercontent.com/51840849/87443315-01283a00-c5fe-11ea-8628-c2a0feaf07ac.jpg)](https://www.digifinex.com/en-ww/from/DhOzBg?channelCode=ljaUPp)                | digifinex             | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [3](https://docs.digifinex.com)                                                         |
+| [dYdX](https://dydx.trade?ref=ccxt)                                                         | [![dydx](https://github.com/user-attachments/assets/def0a54a-020a-4286-ba95-0f84e50a944d)](https://dydx.trade?ref=ccxt)                                                                             | dydx                  | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [4](https://docs.dydx.xyz)                                                              |
+| [Extended](https://app.extended.exchange)                                                   | [![extended](https://github.com/user-attachments/assets/e2fe2bdf-6b28-4af8-b30f-38db496dc079)](https://app.extended.exchange)                                                                       | extended              | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [2](https://api.docs.extended.exchange)                                                 |
+| [FMFW.io](https://fmfw.io/referral/da948b21d6c92d69)                                        | [![fmfwio](https://user-images.githubusercontent.com/1294454/159177712-b685b40c-5269-4cea-ac83-f7894c49525d.jpg)](https://fmfw.io/referral/da948b21d6c92d69)                                        | fmfwio                | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [3](https://api.fmfw.io/)                                                               |
+| [Foxbit](https://app.foxbit.com.br)                                                         | [![foxbit](https://github.com/user-attachments/assets/1f8faca2-ae2f-4222-b33e-5671e7d873dd)](https://app.foxbit.com.br)                                                                             | foxbit                | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://docs.foxbit.com.br)                                                         |
+| [Gate](https://www.gate.com/share/CCXTGATE)                                                 | [![gate](https://github.com/user-attachments/assets/b4fd9d41-eaed-46fe-8a7b-b2677edface0)](https://www.gate.com/share/CCXTGATE)                                                                     | gate                  | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [4](https://www.gate.com/docs/developers/apiv4/en)                                      |
+| [Gate EU](https://www.gate.com/share/CCXTGATE)                                              | [![gateeu](https://github.com/user-attachments/assets/b4fd9d41-eaed-46fe-8a7b-b2677edface0)](https://www.gate.com/share/CCXTGATE)                                                                   | gateeu                | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [4](https://www.gate.com/docs/developers/apiv4/en)                                      |
+| [Gemini](https://gemini.com/)                                                               | [![gemini](https://user-images.githubusercontent.com/1294454/27816857-ce7be644-6096-11e7-82d6-3c257263229c.jpg)](https://gemini.com/)                                                               | gemini                | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://docs.gemini.com/rest-api)                                                   |
+| [GRVT](https://grvt.io/?ref=WBLS9D1)                                                        | [![grvt](https://github.com/user-attachments/assets/cff0d37c-e594-40cb-88b3-90650ddadc18)](https://grvt.io/?ref=WBLS9D1)                                                                            | grvt                  | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://api-docs.grvt.io/)                                                          |
+| [HashKey Global](https://global.hashkey.com/en-US/register/invite?invite_code=82FQUN)       | [![hashkey](https://github.com/user-attachments/assets/3dd65db2-5da9-4ecc-93ac-6d420f36261c)](https://global.hashkey.com/en-US/register/invite?invite_code=82FQUN)                                  | hashkey               | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://hashkeyglobal-apidoc.readme.io/)                                            |
+| [Hibachi](https://hibachi.xyz/r/ZBL2YFWIHU)                                                 | [![hibachi](https://github.com/user-attachments/assets/f267bf5b-5c6c-45e2-9ce4-fb0af8a9d9ab)](https://hibachi.xyz/r/ZBL2YFWIHU)                                                                     | hibachi               | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [*](https://api-doc.hibachi.xyz/)                                                       |
+| [HitBTC](https://hitbtc.com/?ref_id=5a5d39a65d466)                                          | [![hitbtc](https://user-images.githubusercontent.com/1294454/27766555-8eaec20e-5edc-11e7-9c5b-6dc69fc42f5e.jpg)](https://hitbtc.com/?ref_id=5a5d39a65d466)                                          | hitbtc                | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [3](https://api.hitbtc.com)                                                             |
+| [HollaEx](https://pro.hollaex.com/signup?affiliation_code=QSWA6G)                           | [![hollaex](https://user-images.githubusercontent.com/1294454/75841031-ca375180-5ddd-11ea-8417-b975674c23cb.jpg)](https://pro.hollaex.com/signup?affiliation_code=QSWA6G)                           | hollaex               | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [2](https://apidocs.hollaex.com)                                                        |
+| [HTX](https://www.htx.com/invite/en-us/1h?invite_code=6rmm2223)                             | [![htx](https://user-images.githubusercontent.com/1294454/76137448-22748a80-604e-11ea-8069-6e389271911d.jpg)](https://www.htx.com/invite/en-us/1h?invite_code=6rmm2223)                             | htx                   | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://huobiapi.github.io/docs/spot/v1/en/)                                        |
+| [Hyperliquid](https://app.hyperliquid.xyz/)                                                 | [![hyperliquid](https://github.com/user-attachments/assets/550769b3-d270-461e-9e02-8e8b8c0210b8)](https://app.hyperliquid.xyz/)                                                                     | hyperliquid           | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api)                 |
+| [Independent Reserve](https://www.independentreserve.com)                                   | [![independentreserve](https://user-images.githubusercontent.com/51840849/87182090-1e9e9080-c2ec-11ea-8e49-563db9a38f37.jpg)](https://www.independentreserve.com)                                   | independentreserve    | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [*](https://www.independentreserve.com/API)                                             |
+| [INDODAX](https://indodax.com/ref/testbitcoincoid/1)                                        | [![indodax](https://user-images.githubusercontent.com/51840849/87070508-9358c880-c221-11ea-8dc5-5391afbbb422.jpg)](https://indodax.com/ref/testbitcoincoid/1)                                       | indodax               | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [2.0](https://github.com/btcid/indodax-official-api-docs)                               |
+| [Kraken](https://www.kraken.com)                                                            | [![kraken](https://user-images.githubusercontent.com/51840849/76173629-fc67fb00-61b1-11ea-84fe-f2de582f58a3.jpg)](https://www.kraken.com)                                                           | kraken                | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [0](https://docs.kraken.com/api-reference/)                                             |
+| [Kraken Futures](https://futures.kraken.com/)                                               | [![krakenfutures](https://user-images.githubusercontent.com/24300605/81436764-b22fd580-9172-11ea-9703-742783e6376d.jpg)](https://futures.kraken.com/)                                               | krakenfutures         | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [3](https://docs.kraken.com/exchange/guides/futures/rest)                               |
+| [KuCoin](https://www.kucoin.com/ucenter/signup?rcode=E5wkqe)                                | [![kucoin](https://user-images.githubusercontent.com/51840849/87295558-132aaf80-c50e-11ea-9801-a2fb0c57c799.jpg)](https://www.kucoin.com/ucenter/signup?rcode=E5wkqe)                               | kucoin                | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [2](https://docs.kucoin.com)                                                            |
+| [KuCoin Futures](https://futures.kucoin.com/?rcode=E5wkqe)                                  | [![kucoinfutures](https://user-images.githubusercontent.com/1294454/147508995-9e35030a-d046-43a1-a006-6fabd981b554.jpg)](https://futures.kucoin.com/?rcode=E5wkqe)                                  | kucoinfutures         | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [2](https://docs.kucoin.com)                                                            |
+| [Latoken](https://latoken.com/invite?r=mvgp2djk)                                            | [![latoken](https://user-images.githubusercontent.com/1294454/61511972-24c39f00-aa01-11e9-9f7c-471f1d6e5214.jpg)](https://latoken.com/invite?r=mvgp2djk)                                            | latoken               | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [2](https://api.latoken.com)                                                            |
+| [LBank](https://www.lbank.com/login/?icode=7QCY)                                            | [![lbank](https://user-images.githubusercontent.com/1294454/38063602-9605e28a-3302-11e8-81be-64b1e53c4cfb.jpg)](https://www.lbank.com/login/?icode=7QCY)                                            | lbank                 | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [2](https://www.lbank.com/en-US/docs/index.html)                                        |
+| [Lighter](https://app.lighter.xyz/?referral=715955W9)                                       | [![lighter](https://github.com/user-attachments/assets/5aa1158d-0734-49fc-9155-501d94b76a0b)](https://app.lighter.xyz/?referral=715955W9)                                                           | lighter               | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://apidocs.lighter.xyz/)                                                       |
+| [Luno](https://www.luno.com/invite/44893A)                                                  | [![luno](https://user-images.githubusercontent.com/1294454/27766607-8c1a69d8-5ede-11e7-930c-540b5eb9be24.jpg)](https://www.luno.com/invite/44893A)                                                  | luno                  | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://www.luno.com/en/developers/api)                                             |
+| [Mercado Bitcoin](https://www.mercadobitcoin.com.br)                                        | [![mercado](https://user-images.githubusercontent.com/1294454/27837060-e7c58714-60ea-11e7-9192-f05e86adb83f.jpg)](https://www.mercadobitcoin.com.br)                                                | mercado               | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [3](https://www.mercadobitcoin.com.br/api-doc)                                          |
+| [MEXC Global](https://www.mexc.com/register?inviteCode=mexc-1FQ1GNu1)                       | [![mexc](https://user-images.githubusercontent.com/1294454/137283979-8b2a818d-8633-461b-bfca-de89e8c446b2.jpg)](https://www.mexc.com/register?inviteCode=mexc-1FQ1GNu1)                             | mexc                  | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [3](https://www.mexc.com/api-docs/spot-v3/introduction)                                 |
+| [Mode Trade](https://trade.mode.network?ref=MODETRADE)                                      | [![modetrade](https://github.com/user-attachments/assets/bbde7d00-6e40-404f-8f34-8fb15893eb24)](https://trade.mode.network?ref=MODETRADE)                                                           | modetrade             | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://orderly.network/docs/build-on-omnichain/building-on-omnichain)              |
+| [Mudrex](https://mudrex.com)                                                                | [![mudrex](https://github.com/user-attachments/assets/72368864-84ed-43eb-8c75-d4fb77023b42)](https://mudrex.com)                                                                                    | mudrex                | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://docs.trade.mudrex.com/docs)                                                 |
+| [MyOKX (EEA)](https://www.my.okx.com/join/CCXT2023)                                         | [![myokx](https://user-images.githubusercontent.com/1294454/152485636-38b19e4a-bece-4dec-979a-5982859ffc04.jpg)](https://www.my.okx.com/join/CCXT2023)                                              | myokx                 | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [5](https://my.okx.com/docs-v5/en/#overview)                                            |
+| [Nado](https://nado.xyz)                                                                    | [![nado](https://github.com/user-attachments/assets/811f4e1a-a8b5-4b9e-84c2-0f88997bd274)](https://nado.xyz)                                                                                        | nado                  | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://docs.nado.xyz/)                                                             |
+| [NDAX](https://one.ndax.io/bfQiSL)                                                          | [![ndax](https://user-images.githubusercontent.com/1294454/108623144-67a3ef00-744e-11eb-8140-75c6b851e945.jpg)](https://one.ndax.io/bfQiSL)                                                         | ndax                  | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [*](https://apidoc.ndax.io/)                                                            |
+| [OKX](https://www.okx.com/join/CCXTCOM)                                                     | [![okx](https://user-images.githubusercontent.com/1294454/152485636-38b19e4a-bece-4dec-979a-5982859ffc04.jpg)](https://www.okx.com/join/CCXTCOM)                                                    | okx                   | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [5](https://www.okx.com/docs-v5/en/)                                                    |
+| [OKX (US)](https://www.app.okx.com/join/CCXT2023)                                           | [![okxus](https://user-images.githubusercontent.com/1294454/152485636-38b19e4a-bece-4dec-979a-5982859ffc04.jpg)](https://www.app.okx.com/join/CCXT2023)                                             | okxus                 | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [5](https://app.okx.com/docs-v5/en/#overview)                                           |
+| [One Trading](https://onetrading.com/)                                                      | [![onetrading](https://github.com/user-attachments/assets/341a1b01-7660-402a-9a2b-876391e52f15)](https://onetrading.com/)                                                                           | onetrading            | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://docs.onetrading.com)                                                        |
+| [p2b](https://p2pb2b.com?referral=ee784c53)                                                 | [![p2b](https://github.com/user-attachments/assets/122f0c86-f3a6-4334-910f-4d8edc865696)](https://p2pb2b.com?referral=ee784c53)                                                                     | p2b                   | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [2](https://github.com/P2B-team/p2b-api-docs/blob/master/api-doc.md)                    |
+| [Pacifica](https://app.pacifica.fi?referral=ccxt)                                           | [![pacifica](https://github.com/user-attachments/assets/03ed021f-cdec-43c8-acb4-941f1282f610)](https://app.pacifica.fi?referral=ccxt)                                                               | pacifica              | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://docs.pacifica.fi/api-documentation/api/rest-api)                            |
+| [Paradex](https://app.paradex.trade/r/ccxt24)                                               | [![paradex](https://github.com/user-attachments/assets/84628770-784e-4ec4-a759-ec2fbb2244ea)](https://app.paradex.trade/r/ccxt24)                                                                   | paradex               | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://docs.api.testnet.paradex.trade/)                                            |
+| [Paymium](https://www.paymium.com/page/sign-up?referral=eDAzPoRQFMvaAB8sf-qj)               | [![paymium](https://user-images.githubusercontent.com/51840849/87153930-f0f02200-c2c0-11ea-9c0a-40337375ae89.jpg)](https://www.paymium.com/page/sign-up?referral=eDAzPoRQFMvaAB8sf-qj)              | paymium               | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://github.com/Paymium/api-documentation)                                       |
+| [Phemex](https://phemex.com/register?referralCode=EDNVJ)                                    | [![phemex](https://user-images.githubusercontent.com/1294454/85225056-221eb600-b3d7-11ea-930d-564d2690e3f6.jpg)](https://phemex.com/register?referralCode=EDNVJ)                                    | phemex                | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://phemex-docs.github.io/#overview)                                            |
+| [Poloniex](https://poloniex.com/signup?c=UBFZJRPJ)                                          | [![poloniex](https://user-images.githubusercontent.com/1294454/27766817-e9456312-5ee6-11e7-9b3c-b628ca5626a5.jpg)](https://poloniex.com/signup?c=UBFZJRPJ)                                          | poloniex              | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [*](https://api-docs.poloniex.com/spot/)                                                |
+| [Polymarket](https://polymarket.com/perps)                                                  | [![polymarket](https://github.com/user-attachments/assets/89e1a2c4-a682-44e7-ad50-9fb15b534437)](https://polymarket.com/perps)                                                                      | polymarket            | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://docs.polymarket.com/perps/overview)                                         |
+| [Revolut X](https://exchange.revolut.com)                                                   | [![revolutx](https://github.com/user-attachments/assets/594ab1a5-3985-4f79-89f4-c40ef7c33867)](https://exchange.revolut.com)                                                                        | revolutx              | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [*](https://developer.revolut.com/docs/api/revolut-x-crypto-exchange)                   |
+| [Tokocrypto](https://tokocrypto.com)                                                        | [![tokocrypto](https://user-images.githubusercontent.com/1294454/183870484-d3398d0c-f6a1-4cce-91b8-d58792308716.jpg)](https://tokocrypto.com)                                                       | tokocrypto            | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://www.tokocrypto.com/apidocs/)                                                |
+| [Toobit](https://www.toobit.com/en-US/r?i=dvCpJj)                                           | [![toobit](https://github.com/user-attachments/assets/58e1b718-c6fd-49e2-8a49-797da6b9c008)](https://www.toobit.com/en-US/r?i=dvCpJj)                                                               | toobit                | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://api-docs.toobit.com/)                                                       |
+| [Upbit](https://upbit.com)                                                                  | [![upbit](https://user-images.githubusercontent.com/1294454/49245610-eeaabe00-f423-11e8-9cba-4b0aed794799.jpg)](https://upbit.com)                                                                  | upbit                 | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://docs.upbit.com/kr)                                                          |
+| [Weex](https://www.weex.com/register?vipCode=qfyh)                                          | [![weex](https://github.com/user-attachments/assets/bc67b9f2-75d2-4b8d-963a-18f2fcd9d13c)](https://www.weex.com/register?vipCode=qfyh)                                                              | weex                  | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [3](https://www.weex.com/api-doc)                                                       |
+| [WhiteBit](https://whitebit.com/referral/d9bdf40e-28f2-4b52-b2f9-cd1415d82963)              | [![whitebit](https://user-images.githubusercontent.com/1294454/66732963-8eb7dd00-ee66-11e9-849b-10d9282bb9e0.jpg)](https://whitebit.com/referral/d9bdf40e-28f2-4b52-b2f9-cd1415d82963)              | whitebit              | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [4](https://github.com/whitebit-exchange/api-docs)                                      |
+| [WOO X](https://woox.io/register?ref=DIJT0CNL)                                              | [![woo](https://user-images.githubusercontent.com/1294454/150730761-1a00e5e0-d28c-480f-9e65-089ce3e6ef3b.jpg)](https://woox.io/register?ref=DIJT0CNL)                                               | woo                   | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://developer.woox.io/)                                                         |
+| [WOOFI PRO](https://dex.woo.org/en/trade?ref=CCXT)                                          | [![woofipro](https://github.com/user-attachments/assets/9ba21b8a-a9c7-4770-b7f1-ce3bcbde68c1)](https://dex.woo.org/en/trade?ref=CCXT)                                                               | woofipro              | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://orderly.network/docs/build-on-omnichain/building-on-omnichain)              |
+| [XT](https://www.xt.com/en/accounts/register?ref=9PTM9VW)                                   | [![xt](https://github.com/user-attachments/assets/1f916564-6507-4549-af96-22837bb0a0c7)](https://www.xt.com/en/accounts/register?ref=9PTM9VW)                                                       | xt                    | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [4](https://doc.xt.com/)                                                                |
+| [Zaif](https://zaif.jp)                                                                     | [![zaif](https://github.com/user-attachments/assets/c6c97d18-5bde-46ed-8eb1-85404d36150e)](https://zaif.jp)                                                                                         | zaif                  | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://techbureau-api-document.readthedocs.io/ja/latest/index.html)                |
+| [Zebpay](https://www.zebpay.com)                                                            | [![zebpay](https://github.com/user-attachments/assets/0e88d86a-a1cd-49df-a826-054cd8caafa6)](https://www.zebpay.com)                                                                                | zebpay                | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://github.com/zebpay/zebpay-api-references)                                    |
+<!--- end list -->
+
+上述列表会频繁更新，会定期新增加密货币市场、交易所，进行漏洞修复以及新增 API 接口。
+如果你在上面的列表中找不到某家加密货币交易所并希望将其加入，可以在 GitHub 上提交 issue 附上该交易所链接，或者给我们发送邮件。
+
+这些插件都是 [MIT 许可](https://github.com/ccxt/ccxt/blob/master/LICENSE.txt)，这意味着任何开发者都完全可以基于它开发商业软件和开源软件，但使用时风险自担，本项目不附带任何保证。
+
+### 🎯 预测市场
+
+<!--- init prediction list -->
+`dsh-invest-workbench` 目前支持以下 9 家预测市场和交易所:
+
+| 名称                                                     | logo                                                                                                                                         | id          | 供应商插件包                                                        | API 版本                                                                           |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ------------------------------------------------------------------- | :--------------------------------------------------------------------------------- |
+| [Binance](https://www.binance.com/en/markets/prediction) | [![binance](https://github.com/user-attachments/assets/e9419b93-ccb0-46aa-9bff-c883f096274b)](https://www.binance.com/en/markets/prediction) | binance     | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://developers.binance.com/en/docs/catalog/web3-wallet-prediction-trading) |
+| [Hyperliquid](https://app.hyperliquid.xyz/)              | [![hyperliquid](https://github.com/user-attachments/assets/550769b3-d270-461e-9e02-8e8b8c0210b8)](https://app.hyperliquid.xyz/)              | hyperliquid | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api)            |
+| [Kalshi](https://kalshi.com)                             | [![kalshi](https://github.com/user-attachments/assets/74fc2acb-58d0-4db0-b316-3124e7dc24db)](https://kalshi.com)                             | kalshi      | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [*](https://trading-api.readme.io/reference/getting-started)                       |
+| [Limitless](https://limitless.exchange)                  | [![limitless](https://github.com/user-attachments/assets/bb10c8b4-7b97-49f5-927c-057709dbaf7e)](https://limitless.exchange)                  | limitless   | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://docs.limitless.exchange)                                               |
+| [Myriad](https://myriad.markets)                         | [![myriad](https://github.com/user-attachments/assets/a393c885-99e8-4943-897d-ebc0555c3773)](https://myriad.markets)                         | myriad      | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [*](https://docs.myriad.markets)                                                   |
+| [Opinion](https://opinion.trade)                         | [![opinion](https://github.com/user-attachments/assets/9905d9d4-3eb3-48d2-bdb3-551a9ddc7559)](https://opinion.trade)                         | opinion     | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://docs.opinion.trade)                                                    |
+| [Polymarket](https://polymarket.com)                     | [![polymarket](https://github.com/user-attachments/assets/89e1a2c4-a682-44e7-ad50-9fb15b534437)](https://polymarket.com)                     | polymarket  | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://docs.polymarket.com)                                                   |
+| [predict.fun](https://predict.fun)                       | [![predictfun](https://github.com/user-attachments/assets/9fb5dccf-faa3-4b5a-b144-81d6994bc598)](https://predict.fun)                        | predictfun  | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://docs.predict.fun)                                                      |
+| [SX Bet](https://sx.bet)                                 | [![sxbet](https://github.com/user-attachments/assets/6d1d1e37-2b9c-4011-93c6-c9c25cd2c2f7)](https://sx.bet)                                  | sxbet       | [dsh-invest-provider-ccxt](./integrations/dsh-invest-provider-ccxt) | [1](https://docs.sx.bet)                                                           |
+<!--- end prediction list -->
+
+### 🏦 多市场聚合数据提供商
+
+| 名称 | 供应商插件包 | API 版本 |
+| ---- | ---- | --- |
+| [长桥](longbridge.com) | [dsh-invest-provider-longbridge](./integrations/dsh-invest-provider-longbridge) | - |
+| [FMP]() | [dsh-invest-provider-fmp](./integrations/dsh-invest-provider-fmp) | - |
 
 ## 🏗️ 架构：核心很小，能力都是注册进来的
 
@@ -141,18 +332,103 @@ dsh plugin --profile web add /path/to/dsh-invest/packages/dsh-invest
 多市场、多标的、多账户、多策略不是七套开关，而是同一份工作区文件上的几组目录：`accounts.json`、`strategies/<slug>/`、`charts/<slug>/`、`watchlist.json`。
 动态分组也不是内置规则引擎 —— 它调用你配置的模型，周期到点就重跑一次。
 
-这个仓库里一共四个包：
+## 🗂️ 你的数据在哪
 
-| 包 | 角色 | 许可证 |
-|---|---|---|
-| [`dsh-invest`](./packages/dsh-invest) | 核心：路由 / 行情 / 存储 / 订单门 / 执行器 + 窗口管理器 / 图表 / 工作台 | MIT |
-| [`dsh-invest-watchlist`](./packages/dsh-invest-watchlist) | 自选主表、分组与动态分组 | MIT |
-| [`dsh-invest-pine`](./packages/dsh-invest-pine) | Pine 脚本引擎，分开分发 | AGPL-3.0-only |
-| [`dsh-invest-provider-binance`](./integrations/dsh-invest-provider-binance) | Binance 行情 / 执行器 / 交易所适配器 / 湖驱动 / 图表 provider | MIT |
-| [`dsh-invest-provider-ccxt`](./integrations/dsh-invest-provider-ccxt) | CCXT 全部交易所(curated 5 + 运行时发现)公开 K 线 | MIT |
-| [`dsh-invest-provider-tencent-finance`](./integrations/dsh-invest-provider-tencent-finance) | 腾讯 A 股 / 指数 K 线 | MIT |
-| [`dsh-invest-provider-fmp`](./integrations/dsh-invest-provider-fmp) | FMP 美股 EOD（需 API Key；周/月由日线聚合） | MIT |
-| [`dsh-invest-provider-longbridge`](./integrations/dsh-invest-provider-longbridge) | 长桥港股 / 美股行情、账户与交易执行器 | MIT |
+投资数据只落在**普通文件**里：不经过宿主的 storage domain，权威就是磁盘上的这些文件；
+行情缓存也只是可随手删的派生文件。备份、迁移、删除都只是文件操作。
+（窗口布局、图表收藏这类**本机偏好**仍放在浏览器的 `localStorage`：丢了只是回到默认，不会丢数据。）
+
+**跟着项目走的，全在工作区的 `.dsh-invest/`：**
+
+```text
+<你的项目>/                       ← 工作区（DSH 里的一个 Workspace）
+├─ .dsh-invest/                   ← ★ 本插件的数据目录，跟着项目走
+│  ├─ settings.json               ← 数据源 / 代理 / 执行器偏好
+│  ├─ accounts.json               ← 账户配置（不存密钥）
+│  ├─ credentials.json            ← 交易所密钥（0600；接口永不返回）
+│  ├─ strategies.json             ← 策略索引
+│  ├─ allocations.json            ← 仓位归因（一笔持仓拆给多个策略）
+│  ├─ strategies/<slug>/          ← 一条策略一个目录
+│  │  ├─ strategy.md              ← 人读的策略说明
+│  │  ├─ signal.pine              ← 信号脚本（Pine）
+│  │  ├─ signal.json              ← 信号脚本（JSON）
+│  │  └─ runs/<runSlug>/          ← 一次 Run 一个目录；这次 Run 的状态全在这里
+│  │     ├─ checkpoint.json       ← 断点 + 当前状态（paper 的现金/持仓/总市值）
+│  │     ├─ result.json           ← 期末权益与汇总
+│  │     ├─ events.jsonl          ← 事件流水（只追加）
+│  │     ├─ audit.jsonl           ← 这次 Run 的审计流水（只追加）
+│  │     ├─ transaction.csv       ← 成交
+│  │     ├─ position.csv          ← 持仓
+│  │     ├─ protective-orders.json  ← 止盈止损
+│  │     ├─ approvals.json        ← 等你批准的单
+│  │     └─ run.log
+│  ├─ charts/                     ← 一张图一个目录
+│  │  ├─ index.json               ← 开着哪些 tab、当前是哪张
+│  │  └─ <slug>/chart.json        ← 图文档（旁边是 chart.json.bak）
+│  ├─ watchlist.json              ← 这个工作区的自选（旁边是 .bak）
+│  ├─ audit.jsonl                 ← 工作区级审计（账户/策略/密钥；Run 的审计在上面的 Run 目录里）
+│  ├─ cache/                      ← 行情落盘缓存（可随手删，上游重拉）
+│  │  ├─ <source>/<SYMBOL>/<SYMBOL>_<tf>.parquet
+│  │  ├─ <source>/<SYMBOL>/<SYMBOL>_info.json
+│  │  └─ symbols/                 ← 标的目录缓存
+│  ├─ screenshots/                ← 截图（可随手删）
+│  └─ client.log                  ← 客户端诊断
+├─ .dsh/                          ← DSH 自己的命名空间（宿主也往这里放东西）
+│  ├─ skills/                     ← 项目级技能（宿主读，本插件不写）
+│  └─ invest/lake/                ← 行情湖：只在这个目录已经存在时启用
+│     ├─ _meta/                   ← 标的索引 / 订阅 / schema
+│     ├─ _cache/lake.sqlite       ← 查询热缓存（可重建）
+│     └─ <venue>/<market>/<symbol>/<kind>/<tf>/
+│        ├─ instrument.json
+│        ├─ tail.jsonl            ← 热尾
+│        └─ part-*.parquet        ← 压实后的行情段
+└─ ...                            ← 你的代码，原样不动
+```
+
+**一次 Run 的状态跟着 Run 走。** paper 的**当前**现金/持仓/总市值在
+`checkpoint.json`，订单与持仓的**历史**在 `transaction.csv` / `position.csv`；
+保护单、待审批、审计也都在 `runs/<runSlug>/` 里，不在工作区根。同一账户上的两次
+paper Run 因此各自有独立的现金/持仓，互不继承。工作区根没有 `paper.json`，也没有
+`portfolios.json` —— 组合是 `GET /trading/portfolios` 的**派生视图**，没有文件、
+没有 CRUD。
+`audit.jsonl` 因此有两级：账户/策略/密钥这类不属于任何 Run 的事件在工作区根，
+Run 自己的事件在该 Run 目录；界面上的 inbox 读取时合并两级。
+
+**跨工作区共用的在 home 下：**
+
+```text
+~/.dsh/                           ← DSH 的家（$DSH_HOME 可改；宿主所有）
+├─ sessions/                      ← 会话记录
+├─ profiles/                      ← 已装的 profile
+├─ skills/                        ← 全局技能
+├─ storages/                      ← 宿主的 storage domain（本插件不用）
+├─ cache/                         ← 宿主缓存
+└─ invest/lake/                   ← ★ 行情湖的默认位置（跨项目共享）
+   └─ …                           ← 结构与上面的 .dsh/invest/lake 相同
+
+~/.dsh-invest/                    ← ★ 跨工作区共用的数据
+├─ watchlist.json                 ← 全局自选
+└─ settings.json                  ← 全局自选拉行情用的设置（可选）
+```
+
+**两个命名空间的分工：**
+
+- **`.dsh/` 是宿主的**：项目里的 `.dsh/skills/`、家目录里的 `sessions/`、`profiles/` 都归 DSH；
+  我们只借用 `invest/lake` 这一层。工作区里的行情湖**只在它已经存在时**才用 ——
+  "让行情数据随项目走"是你在项目里显式建目录换来的，我们不会为了一次只读打开就往你的仓库里造目录；
+  默认始终回落到 `~/.dsh/invest/lake/`。
+- **`.dsh-invest/` 是本插件的**：工作区一份、home 一份，名字一致。工作区那份跟着项目走
+  （删项目 = 删数据，拷走 = 迁移）；home 那份只放跨工作区的东西（自选与它拉行情用的设置）。
+  它和 `.dsh/` 平级而不是塞进去，所以删掉 `.dsh/` 不会丢投资数据（行情湖只是可重建的缓存）。
+
+**三条落盘纪律：**
+
+- **原子写**：写到一半断电不会留下半份文件；主文件坏了**不会被覆盖**，会先回退到 `.bak`，等你修好。
+  `chart.json` 与 `watchlist.json` 有备份链；`settings.json` 坏掉直接回默认值。
+- **密钥只存在 `credentials.json`**（`0600`），接口**永远不返回**它。它是本地文件而不是系统钥匙串 ——
+  **能读你工作区文件的人就能读它**，界面里也这么写。备份或提交整个 `.dsh-invest/` 时记得把它排除。
+- 这些接口只对**本机**开放，非本机一律 `403`。
+
 
 ## ❓ 常见问题
 
@@ -213,16 +489,23 @@ pnpm run e2e            # Playwright 端到端
 - 图表与指标：`@luxalgo/vela`（Apache-2.0）与 `PineTS`（打包在 `dsh-invest-pine` 里）。
 - 行情缓存：`hyparquet`。
 
+## 更新日志
+见 [CHANGELOG.md](CHANGELOG.md)。
+
 ## ⚖️ 许可证
 
-核心 `dsh-invest` 是 MIT，`dsh-invest-pine` 是 AGPL-3.0-only —— 两个包**分开分发**，许可证不同。
+核心 `dsh-invest` 是 MIT（自由使用，注明出处即可），`dsh-invest-pine` 是 AGPL-3.0-only —— 两个包**分开分发**，许可证不同。
 
 - **MIT 核心从不打包 AGPL 代码。** 核心产物 = MIT 源码 + Apache-2.0 的 `@luxalgo/vela` + 它的 MIT 依赖；
   逐项声明见 [`THIRD-PARTY-NOTICES.md`](./packages/dsh-invest/THIRD-PARTY-NOTICES.md)。
 - **AGPL 只随 pine 走。** `dsh-invest-pine` 打包了同样 AGPL 的 `pinets` 与 `@luxalgo/vela-pinets`；
   逐项声明见 [`THIRD-PARTY-NOTICES.md`](./packages/dsh-invest-pine/THIRD-PARTY-NOTICES.md)。
-- **两个包只通过服务面连接。** pine 通过 `investIndicatorEngines` 注册指标引擎，核心不 import 它，pine 只
-  `import type` 核心的契约类型。不装 pine 的 profile 里核心照常工作，只是没有 Pine 指标。
+
+作者：[LinXueyuanStdio](https://linxueyuan.online) · 邮箱：linxy59@mail2.sysu.edu.cn
+
+## 免责声明
+
+本项目仅提供数据获取工具，不构成任何投资建议。股市有风险，投资需谨慎。
 
 <p align="center">
   <a href="https://github.com/LinXueyuanStdio/dsh-invest"><strong>⭐ 如果它对你的看盘或交易流程有用，点个 star 是最好的鼓励。</strong></a>

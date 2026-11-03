@@ -11,7 +11,7 @@
   <a href="./packages/dsh-invest/LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-4d6bfe.svg"></a>
 </p>
 
-<p align="center"><strong>Chart in one sentence. Trade in one sentence.</strong></p>
+<p align="center"><strong>Let DeepSeek Harness create wealth.</strong></p>
 
 **dsh-invest (大烧货投资)** is a plugin for [DSH (DeepSeek Harness)](https://github.com/deepseek-ai/deepseek-harness): **charting, research and trading**, all inside the right sidebar.
 
@@ -88,7 +88,7 @@ The goal is **every market**. Split by asset class below; for each venue we answ
 (quotes are readable), **account** (you can connect, see balances and positions) and **trading** (you can place orders).
 `✅ shipped` · `◻ planned` · `— not applicable`.
 
-### Crypto
+### 🪙 Crypto
 
 | Venue | Instrument | Data | Account | Trading |
 | :--- | :--- | :-: | :-: | :-: |
@@ -106,7 +106,7 @@ The goal is **every market**. Split by asset class below; for each venue we answ
 | Derive | Options | ◻ | ◻ | ◻ |
 | Lighter | Perpetual | ◻ | ◻ | ◻ |
 
-### A-shares
+### 🇨🇳 A-shares
 
 | Venue | Data | Account | Trading |
 | :--- | :-: | :-: | :-: |
@@ -116,7 +116,7 @@ The goal is **every market**. Split by asset class below; for each venue we answ
 | AkShare | ◻ | ◻ | ◻ |
 | Tushare | ◻ | ◻ | ◻ |
 
-### Hong Kong
+### 🇭🇰 Hong Kong
 
 | Venue | Data | Account | Trading |
 | :--- | :-: | :-: | :-: |
@@ -125,7 +125,7 @@ The goal is **every market**. Split by asset class below; for each venue we answ
 | Tiger Brokers | ◻ | ◻ | ◻ |
 | AkShare | ◻ | ◻ | ◻ |
 
-### US
+### 🇺🇸 US
 
 | Venue | Data | Account | Trading |
 | :--- | :-: | :-: | :-: |
@@ -135,13 +135,13 @@ The goal is **every market**. Split by asset class below; for each venue we answ
 | Alpaca | ◻ | ◻ | ◻ |
 | AkShare | ◻ | ◻ | ◻ |
 
-### Multi-market brokers
+### 🏦 Multi-market brokers
 
 | Venue | Coverage | Data | Account | Trading |
 | :--- | :--- | :-: | :-: | :-: |
 | Interactive Brokers | A-shares / HK / US / futures | ◻ | ◻ | ◻ |
 
-### Futures · options · FX · bonds · indices
+### 📊 Futures · options · FX · bonds · indices
 
 | Instrument | Venue | Data | Account | Trading |
 | :--- | :--- | :-: | :-: | :-: |
@@ -153,7 +153,7 @@ The goal is **every market**. Split by asset class below; for each venue we answ
 
 `TBD` = no venue chosen yet.
 
-### Prediction markets · sports betting
+### 🎯 Prediction markets · sports betting
 
 | Venue | Instrument | Data | Account | Trading |
 | :--- | :--- | :-: | :-: | :-: |
@@ -161,7 +161,7 @@ The goal is **every market**. Split by asset class below; for each venue we answ
 | Kalshi | Prediction market | ◻ | ◻ | ◻ |
 | Betfair | Sports betting | ◻ | ◻ | ◻ |
 
-### Market-data services
+### 🛰️ Market-data services
 
 | Venue | Coverage | Data | Account | Trading |
 | :--- | :--- | :-: | :-: | :-: |
@@ -208,9 +208,108 @@ Exchange integrations are application plugins: Binance (market data / executors 
 
 ## 🗂️ Where your data lives
 
-- Charts, watchlists, settings, accounts, strategies and Runs all live under `.dsh-invest/` in your workspace; the watchlist shared across workspaces lives in `~/.dsh-invest/`. Backing up, migrating or deleting is just file work.
-- Writes are atomic: losing power halfway never leaves half a file, and a corrupt main file is **never overwritten** — it falls back to the previous backup and waits for you to fix it.
-- API secrets live only in the workspace's `credentials.json` (`0600`), and the API **never returns them**. It is a local file, not the system keychain — **anyone who can read your workspace files can read it**, and the UI says so too.
+Investment data lives only in **plain files**: no host storage domain — the files on disk are the
+authority, and the market cache is just derived data you can delete. Backup, migration and deletion are
+just file operations.
+(Window layout and chart favorites are local preferences kept in the browser's `localStorage`:
+losing them only resets a default, never loses data.)
+
+**Per workspace, inside the project directory:**
+
+```text
+<your project>/                   ← a workspace (Workspace in DSH)
+├─ .dsh-invest/                   ← ★ this plugin's data directory, travels with the project
+│  ├─ settings.json               ← data source / proxy / executor preferences
+│  ├─ accounts.json               ← accounts (configuration only, no secrets)
+│  ├─ credentials.json            ← exchange secrets (0600; never returned by the API)
+│  ├─ strategies.json             ← strategy index
+│  ├─ allocations.json            ← position attribution (one position split across strategies)
+│  ├─ strategies/<slug>/          ← one directory per strategy
+│  │  ├─ strategy.md              ← human-readable strategy notes
+│  │  ├─ signal.pine              ← signal script (Pine)
+│  │  ├─ signal.json              ← signal script (JSON)
+│  │  └─ runs/<runSlug>/          ← one directory per Run; everything this Run owns lives here
+│  │     ├─ checkpoint.json       ← checkpoint + current state (paper cash/positions/value)
+│  │     ├─ result.json           ← ending equity and summary
+│  │     ├─ events.jsonl          ← event log (append-only)
+│  │     ├─ audit.jsonl           ← this Run's audit trail (append-only)
+│  │     ├─ transaction.csv       ← fills
+│  │     ├─ position.csv          ← positions
+│  │     ├─ protective-orders.json  ← take-profit / stop-loss
+│  │     ├─ approvals.json        ← orders waiting for your approval
+│  │     └─ run.log
+│  ├─ charts/                     ← one directory per chart
+│  │  ├─ index.json               ← open tabs and the active one
+│  │  └─ <slug>/chart.json        ← chart document (next to chart.json.bak)
+│  ├─ watchlist.json              ← this workspace's watchlist (next to .bak)
+│  ├─ audit.jsonl                 ← workspace-level audit (accounts/strategies/secrets; Run audits live in the Run directories above)
+│  ├─ cache/                      ← on-disk market cache (delete freely; refetched upstream)
+│  │  ├─ <source>/<SYMBOL>/<SYMBOL>_<tf>.parquet
+│  │  ├─ <source>/<SYMBOL>/<SYMBOL>_info.json
+│  │  └─ symbols/                 ← instrument catalog cache
+│  ├─ screenshots/                ← screenshots (delete freely)
+│  └─ client.log                  ← client diagnostics
+├─ .dsh/                          ← DSH's own namespace (the host writes here too)
+│  ├─ skills/                     ← project-level skills (read by DSH; we never write)
+│  └─ invest/lake/                ← market lake: only used when this directory already exists
+│     ├─ _meta/                   ← instrument index / subscriptions / schemas
+│     ├─ _cache/lake.sqlite       ← hot query cache (rebuildable)
+│     └─ <venue>/<market>/<symbol>/<kind>/<tf>/
+│        ├─ instrument.json
+│        ├─ tail.jsonl            ← hot tail
+│        └─ part-*.parquet        ← compacted data parts
+└─ ...                            ← your code, untouched
+```
+
+**A Run's state travels with the Run.** Paper's **current** cash/positions/value live in
+`checkpoint.json`; order and position **history** live in `transaction.csv` /
+`position.csv`. Protective orders, pending approvals and the audit trail also stay under
+`runs/<runSlug>/`, not at the workspace root: two paper Runs on the same account therefore
+start from their own cash/positions and do not inherit each other's. There is no
+`paper.json` and no `portfolios.json` at all — a portfolio is the **derived view**
+returned by `GET /trading/portfolios`, with no file and no CRUD. `audit.jsonl` has two
+levels for the same reason: account/strategy/secret events (which belong to no Run) stay
+at the workspace root, while a Run's events live in that Run's directory; the inbox
+merges both when it reads.
+
+**Shared across workspaces, under your home directory:**
+
+```text
+~/.dsh/                           ← the DSH home ($DSH_HOME can move it; owned by the host)
+├─ sessions/                      ← session logs
+├─ profiles/                      ← installed profiles
+├─ skills/                        ← global skills
+├─ storages/                      ← the host's storage domain (unused by this plugin)
+├─ cache/                         ← host cache
+└─ invest/lake/                   ← ★ default location of the market lake (shared across projects)
+   └─ …                           ← same layout as .dsh/invest/lake above
+
+~/.dsh-invest/                    ← ★ data shared across workspaces
+├─ watchlist.json                 ← the global watchlist
+└─ settings.json                  ← settings used to fetch quotes for it (optional)
+```
+
+**How the two namespaces split up:**
+
+- **`.dsh/` belongs to the host**: `.dsh/skills/` in a project, `sessions/` and `profiles/` under the home
+  are all DSH's. We only borrow the `invest/lake` level. A workspace lake is used **only when it already
+  exists** — "market data travels with the project" is something you opt into by creating that directory;
+  we never create it just to open a file read-only, and the default always falls back to
+  `~/.dsh/invest/lake/`.
+- **`.dsh-invest/` belongs to this plugin**: one per workspace, one under the home, same name. The
+  workspace copy travels with the project (delete the project = delete the data; copy it = migrate);
+  the home copy only holds things shared across workspaces (the watchlist and the settings used to fetch
+  its quotes). It sits **next to** `.dsh/` rather than inside it, so deleting `.dsh/` never loses
+  investment data (the lake is just a rebuildable cache).
+
+**Three write rules:**
+
+- **Atomic writes**: losing power halfway never leaves half a file, and a corrupt main file is
+  **never overwritten** — it falls back to `.bak` and waits for you to fix it. `chart.json` and
+  `watchlist.json` keep a backup chain; a corrupt `settings.json` simply falls back to defaults.
+- **Secrets live only in `credentials.json`** (`0600`), and the API **never returns them**. It is a local
+  file, not the system keychain — **anyone who can read your workspace files can read it**, and the UI
+  says so too. Exclude it when you back up or commit the whole `.dsh-invest/`.
 - These endpoints listen on **loopback only**; anything off-machine gets a `403`.
 
 ## 🏗️ Architecture: a small core, everything else registers in
