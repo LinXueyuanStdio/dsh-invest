@@ -194,9 +194,17 @@ function symbolOf(value: unknown, index: number): SymbolDescriptor {
   return descriptor;
 }
 
-/** provider 的注册名(workspace 用 `<venue>.host` 注册,标的的前缀也用它)。 */
+/**
+ * provider 的注册名 = venue id 本身。
+ *
+ * 曾经是 `<venue>.host`(用来和 Vela 自带的直连 provider 区分)。规矩改成「前端
+ * 不取数、所有源都走宿主」之后不再需要那个后缀,一个源只有一个名字;历史写法由
+ * `bareSymbol()` 在读入时归一。
+ * @param venueId - venue id。
+ * @returns 注册名(裸 id)。
+ */
 export function providerNameOf(venueId: string): string {
-  return `${venueId}.host`;
+  return venueId.toLowerCase();
 }
 
 /**

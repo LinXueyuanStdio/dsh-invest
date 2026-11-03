@@ -253,7 +253,7 @@ function replayOf(ctx: WidgetContext): ReplayContext {
 interface WatchlistSymbol {
   readonly ticker: string;
   readonly venue: string;
-  /** Vela 认的完整标的:`VENUE.HOST:TICKER`。 */
+  /** Vela 认的完整标的:`VENUE:TICKER`(裸 provider id;数据一律由宿主给)。 */
   readonly symbol: string;
 }
 
@@ -286,7 +286,7 @@ async function readWatchlistSymbols(): Promise<WatchlistSymbol[]> {
     symbols.push({
       ticker,
       venue,
-      symbol: venue === '' ? ticker : `${venue}.HOST:${ticker}`,
+      symbol: venue === '' ? ticker : `${venue}:${ticker}`,
     });
   }
   return symbols;

@@ -147,7 +147,7 @@ describe('installVelaExtensions', () => {
     const watch = byId(VELA_PANELS.watchlist)!.mount(ctx, watchBody, {});
     await new Promise((resolve) => setTimeout(resolve, 0));
     (watchBody.querySelector('.dsh-invest-ext-list-row') as HTMLButtonElement).click();
-    expect(ctx.setSymbol).toHaveBeenCalledWith('BINANCE.HOST:BTCUSDT');
+    expect(ctx.setSymbol).toHaveBeenCalledWith('BINANCE:BTCUSDT');
     watch?.onChart?.({});
 
     const orderBody = document.createElement('div');
@@ -526,7 +526,7 @@ describe('installVelaExtensions', () => {
     ctx.chart = {
       data: {
         ready: async () => {},
-        resolve: () => ({ provider: 'binance.host', ticker: 'BTCUSDT' }),
+        resolve: () => ({ provider: 'binance', ticker: 'BTCUSDT' }),
         symbols: () => [{ ticker: 'ETHUSDT' }, { ticker: 'SOLUSDT' }],
       },
     };
@@ -576,7 +576,7 @@ describe('富自选视图宿主', () => {
     const dispose = vi.fn();
     const mount = vi.fn((host: HTMLElement, api: { onSelectSymbol(symbol: string): void }) => {
       host.dataset['rich'] = 'yes';
-      api.onSelectSymbol('BINANCE.HOST:ETHUSDT');
+      api.onSelectSymbol('BINANCE:ETHUSDT');
       return dispose;
     });
     const off = setWatchlistPanelProvider(() => ({ id: 'test:panel', mount }));
@@ -590,7 +590,7 @@ describe('富自选视图宿主', () => {
     handle?.onOpen?.();
     expect(setMaximized).toHaveBeenCalledTimes(1);
     expect(body.querySelector('[data-rich="yes"]')).not.toBeNull();
-    expect(ctx.setSymbol).toHaveBeenCalledWith('BINANCE.HOST:ETHUSDT');
+    expect(ctx.setSymbol).toHaveBeenCalledWith('BINANCE:ETHUSDT');
     // Vela 的 .vela-panel-body 默认 8px 内边距 + overflow:auto;富表要铺满、自己滚动。
     expect(body.style.padding).toBe('0px');
     expect(body.style.overflow).toBe('hidden');

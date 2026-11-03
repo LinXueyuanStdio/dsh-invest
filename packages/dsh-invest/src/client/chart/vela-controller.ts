@@ -46,6 +46,7 @@ import type { ChartCell, LayoutDefinition } from '@luxalgo/vela/workspace';
 import type { Drawing, Study } from '../../shared/document.ts';
 import type { IndicatorBar, IndicatorOutput, IndicatorEngine } from '../../shared/indicator/engine.ts';
 import { describeError } from '../../shared/errors.ts';
+import { bareSymbol } from '../../shared/settings.ts';
 import { actionError } from './actions.ts';
 import {
   clientChartProviders,
@@ -181,40 +182,31 @@ export function lastAsOfOf(providerId: string): number | undefined {
  */
 export function createVelaProviders(
   providerIds: readonly string[] = HOST_VENUES,
+  /*
+   * 保留这个参数是为了不打断既有调用方与插件注册面,但**它已经不参与建表**:
+   * 浏览器直连的 provider 一律不再接(见下)。
+   */
   registered: readonly ClientChartProvider[] = clientChartProviders(),
 ): Record<string, () => DataProvider> {
-  const providers: Record<string, () => DataProvider> = {
-    'coinbase.host': () => hostProviders.coinbase,
-    'hyperliquid.host': () => hostProviders.hyperliquid,
-  };
+  void registered;
   /*
-   * 插件注册的浏览器直连 provider。核心自带的源(现在为空)优先:一个插件不该用
-   * 同名 key 换掉核心自己实现的源。
+   * 每个启用的源**只有一个** key:裸 id(`binance` / `binancefutures` / `coinbase` …),
+   * 且**全部指向宿主适配器**。
+   *
+   * 两条理由:
+   *  1. 前端不再直连任何交易所。Vela 自带 Binance/Coinbase/Hyperliquid provider,
+   *     它们是浏览器直连 —— 实测 `api.binance.com` ≈1 MB、`api.hyperliquid.xyz`
+   *     ≈0.8 MB,而且 Vela 建索引时按 provider 逐个拉,页面开着就每分钟重来一遍。
+   *     走宿主才有代理、gzip、行情湖与 `/health` 计量。
+   *  2. 一个源只该有一个名字。同时给 `binance` 与 `binance.host` 会让 Vela 把同一个
+   *     源索引两遍(它按 key 建索引)。
+   *
+   * 历史写法(文档里的 `BINANCE.HOST:BTCUSDT`)由 `bareSymbol()` 在读入时归一,
+   * 不需要第二个 key 去认领。
    */
-  for (const provider of registered) {
-    const id = provider.id.toLowerCase();
-    if (provider.create === undefined || providers[id] !== undefined) continue;
-    const create = provider.create;
-    providers[id] = () => create() as DataProvider;
-  }
+  const providers: Record<string, () => DataProvider> = {};
   for (const providerId of providerIds) {
     const id = providerId.toLowerCase();
-    const key = `${id}.host`;
-    // 内置/插件直连已经在表里;重复赋值没有意义,而覆盖会换掉它们的唯一实例。
-    if (providers[key] === undefined) providers[key] = () => hostProviderFor(id);
-    /*
-     * **裸 id 也必须指向宿主**。
-     *
-     * 老图文档里的标的写作 `BINANCE:BTCUSDT`(没有 `.HOST`)。表里缺这个 key 时,
-     * Vela 会回落到它**自带的** provider —— 那是从浏览器直连交易所:实测
-     * `api.binance.com` ≈1 MB、`api.hyperliquid.xyz` ≈0.8 MB,而且 Vela 在建索引
-     * 时按 provider 逐个拉,页面开着就每分钟重来一遍。绕开宿主 = 没有代理、没有
-     * gzip、没有行情湖、`/health` 也看不见。
-     *
-     * 宿主对这些 id 都有 venue(设置里的 providers 与插件 venue),所以裸 id 交给
-     * 宿主永远是对的那一边;插件注册的浏览器直连实现只保留「不在 providerIds 里」
-     * 的那些(见上面的循环与本函数末尾)。
-     */
     providers[id] = () => hostProviderFor(id);
   }
   return providers;
@@ -856,7 +848,8 @@ export function createVelaController(
     },
 
     async setSymbol(symbol) {
-      currentCell().setSymbol(symbol);
+      // 历史写法(`BINANCE.HOST:BTCUSDT`)读进来就归一,写出去只有裸写法。
+      currentCell().setSymbol(bareSymbol(symbol));
     },
 
     async setTimeframe(timeframe) {
@@ -874,7 +867,8 @@ export function createVelaController(
        */
       if (destroyed) return;
       for (const providerId of providerIds) {
-        const key = `${providerId.toLowerCase()}.host`;
+        // 注册名 = 裸 id:一个源一个名字,全部由宿主取数(`bareSymbol` 归一历史写法)。
+        const key = providerId.toLowerCase();
         if (registeredProviders.has(key)) continue;
         registeredProviders.add(key);
         currentCell().chart.data.registerProvider(key, hostProviderFor(providerId));

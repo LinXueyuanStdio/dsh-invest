@@ -590,26 +590,19 @@ describe('外观配置持久化', () => {
 });
 
 describe('providers', () => {
-  it('核心只自带宿主适配器;直连 provider 全部由插件注册', () => {
+  it('每个启用的源只有一个裸 key,而且全部来自宿主', () => {
     const providers = createVelaProviders();
     /*
-     * 裸 id **也**在表里,而且指向宿主:老图文档写 `BINANCE:BTCUSDT`(没有 `.HOST`),
-     * 缺这个 key 时 Vela 会回落它自带的内置 provider —— 从浏览器直连交易所,绕开
-     * 宿主(实测每分钟 ~1.9 MB,见 providers.spec.ts)。
+     * 只有裸 id:一个源一个名字。Vela 按 provider 建标的索引,同一源注册两次
+     * (`binance` 与 `binance.host`)就会索引两遍;而 `binance.host` 那种后缀是
+     * 浏览器直连时代的产物 —— 现在前端不取数。
      */
-    expect(Object.keys(providers).sort()).toEqual([
-      'binance',
-      'binance.host',
-      'coinbase',
-      'coinbase.host',
-      'hyperliquid',
-      'hyperliquid.host',
-    ]);
+    expect(Object.keys(providers).sort()).toEqual(['binance', 'coinbase', 'hyperliquid']);
     expect(providers['binance']?.()).toBe(hostProviders.binance);
+    expect(providers['coinbase']?.()).toBe(hostProviders.coinbase);
   });
 
-  it('插件注册的直连 provider 进表;注销后消失', () => {
-    // 用**不在** providerIds 里的 id:kraken 这类没有宿主 venue 的源,直连实现才有意义。
+  it('插件注册的浏览器直连 provider **不**进表(前端不取数)', () => {
     const off = registerClientChartProvider({
       id: 'kraken',
       create: () => ({ kind: 'fake' }),
@@ -617,19 +610,18 @@ describe('providers', () => {
     });
     try {
       const providers = createVelaProviders();
-      expect(providers['kraken']?.()).toEqual({ kind: 'fake' });
+      expect(providers['kraken']).toBeUndefined();
     } finally {
       off();
     }
-    expect(createVelaProviders()['kraken']).toBeUndefined();
   });
 
   it('宿主适配器是**同一个实例**(否则 lastAsOf 永远读到 undefined)', () => {
     const providers = createVelaProviders();
-    expect(providers['binance.host']?.()).toBe(hostProviders.binance);
-    expect(providers['binance.host']?.()).toBe(providers['binance.host']?.());
-    expect(providers['coinbase.host']?.()).toBe(hostProviders.coinbase);
-    expect(providers['hyperliquid.host']?.()).toBe(hostProviders.hyperliquid);
+    expect(providers['binance']?.()).toBe(hostProviders.binance);
+    expect(providers['binance']?.()).toBe(providers['binance']?.());
+    expect(providers['coinbase']?.()).toBe(hostProviders.coinbase);
+    expect(providers['hyperliquid']?.()).toBe(hostProviders.hyperliquid);
   });
 
   it('screenshot 透传 workspace 的 PNG;未挂载时返回 null', () => {
@@ -647,31 +639,13 @@ describe('providers', () => {
     controller.destroy();
   });
 
-  it('插件注册的直连 provider 每次造新的(它们各自持有交易所缓存)', () => {
-    const off = registerClientChartProvider({ id: 'bybit', create: () => ({}) });
-    try {
-      const providers = createVelaProviders();
-      expect(providers['bybit']?.()).not.toBe(providers['bybit']?.());
-    } finally {
-      off();
-    }
-  });
-
   it('自定义 provider id 进表:注册名是 `<id>.host`,实例唯一', () => {
     const providers = createVelaProviders(['myapi', 'BINANCE']);
-    // 裸 id 只给**启用的**源(这里只有 binance 与 myapi);coinbase/hyperliquid 没在
-    // providerIds 里,只剩核心预置的 `.host`。
-    expect(Object.keys(providers).sort()).toEqual([
-      'binance',
-      'binance.host',
-      'coinbase.host',
-      'hyperliquid.host',
-      'myapi',
-      'myapi.host',
-    ]);
-    expect(providers['myapi.host']?.()).toBe(providers['myapi.host']?.());
+    // 只有裸 id:启用几个源就有几个 key,没有 `.host` 那一份。
+    expect(Object.keys(providers).sort()).toEqual(['binance', 'myapi']);
+    expect(providers['myapi']?.()).toBe(providers['myapi']?.());
     // 内置宿主适配器不能被自定义 id 覆盖(它就是那条唯一实例的承诺)。
-    expect(providers['binance.host']?.()).toBe(hostProviders.binance);
+    expect(providers['binance']?.()).toBe(hostProviders.binance);
   });
 
   it('lastAsOfOf 只读已存在的适配器:未知 id 是 undefined', () => {
@@ -685,15 +659,15 @@ describe('providers', () => {
     vela.registered.length = 0;
     const { controller } = mounted();
     controller.ensureProviders(['myapi', 'binance']);
-    expect(vela.registered.map((one) => one.name)).toEqual(['myapi.host']);
+    expect(vela.registered.map((one) => one.name)).toEqual(['myapi']);
     // 内置三个已经在构造时进了表,重复传不会重复注册。
     controller.ensureProviders(['myapi', 'coinbase']);
-    expect(vela.registered.map((one) => one.name)).toEqual(['myapi.host']);
-    expect(vela.registered[0]?.provider).toBe(createVelaProviders(['myapi'])['myapi.host']?.());
+    expect(vela.registered.map((one) => one.name)).toEqual(['myapi']);
+    expect(vela.registered[0]?.provider).toBe(createVelaProviders(['myapi'])['myapi']?.());
     // 销毁之后设置请求可能才回来:不能碰已经拆掉的 workspace。
     controller.destroy();
     expect(() => { controller.ensureProviders(['extra']); }).not.toThrow();
-    expect(vela.registered.map((one) => one.name)).toEqual(['myapi.host']);
+    expect(vela.registered.map((one) => one.name)).toEqual(['myapi']);
   });
 });
 
