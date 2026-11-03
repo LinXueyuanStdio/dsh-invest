@@ -22,6 +22,7 @@ import type { ExchangeVenueFactory, Venue } from '../feed/venues.ts';
 import type { FetchImpl, HostFeed } from '../feed/index.ts';
 import { createFetchJsonFor, createHostFeedFor } from '../feed/index.ts';
 import { createBarsDiskCache, type BarsDiskCache } from '../feed/bars-cache.ts';
+import { trafficMeterFor } from '../feed/meter.ts';
 import { checkUpdate } from '../update/index.ts';
 import type { WorkspaceHints } from '../workspace.ts';
 import { createSettingsStore, type SettingsStore } from './store.ts';
@@ -132,6 +133,8 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
          */
         diskCache: options.diskCacheFor?.(root)
           ?? createBarsDiskCache({ root: join(root, '.dsh-invest', 'cache'), warn }),
+        // 计量按根共享:即使 feed 因为设置变化重建,`/health` 看到的还是同一份窗口。
+        meter: trafficMeterFor(root),
         warn,
       });
       feeds.set(root, { signature, feed });

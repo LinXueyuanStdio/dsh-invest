@@ -104,6 +104,12 @@ describe('GET /health', () => {
     expect(json(call(custom, { url: '/health' })).prefs).toEqual({ panelSwitch: 'ask' });
   });
 
+  test('health 报出最近一分钟的出站流量', () => {
+    const body = json(call(handler, { url: '/health' }));
+    expect(body.traffic).toMatchObject({ windowMs: 60_000, requests: expect.any(Number) });
+    expect(body.traffic.byRoute).toEqual(expect.any(Array));
+  });
+
   test('执行器工厂实例化失败在 health 里可见', () => {
     const custom = createInvestHandler(DEFAULT_PREFS, undefined, {
       executorHealth: () => [{ root: '/w', executor: 'binance', message: 'boom' }],
