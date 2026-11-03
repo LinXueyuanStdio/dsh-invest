@@ -2,38 +2,172 @@ name: E2E
 
 # 这条 workflow 只回答一个问题：**把包装进一台干净的 DSH 之后，用户真的点得动吗？**
 #
-# 它跑的是 e2e/watchlist/ 下按用户故事分组的 Playwright 轨迹：
-#   US-1 打开自选并浏览行情 → US-2 管理自选（重复/确认删除）→ US-3 排序/列/详情
-#   → US-4 刷新持久化与工作台 → US-5 窄屏/深色/英文 → US-6 一万行长列表
-#   → US-7 投资 tab 里的富自选表。
+# 结构：**一个套件 = `e2e/` 下的一个文件夹 = 矩阵里的一个 job。**
+#   · 套件清单只有一份，在下面 `plan` job 的 `SUITES` 里；改它就等于改矩阵；
+#   · 每个 job 只跑自己那一个文件夹（`DSH_E2E_PATH`），各自一套 DSH_HOME /
+#     临时工作区 / 随机端口 / artifact，所以**能真正并行**；
+#   · `fail-fast: false` —— 一个套件红了不影响其它套件跑完，一次看全。
 #
-# 行情由 e2e/watchlist/market-server.mjs 在本地提供，但走的是**生产同一条链**：
-# 临时工作区 settings.json 把 binance 的 baseUrl 指到本地服务 → 核心 HostFeed →
-# `/api/v3/klines` → 自选行情源。不 mock 浏览器 fetch，也不依赖公网交易所。
+# 手动跑：Actions → E2E → Run workflow → `suites` 填 `all`，或 `watchlist,trading`。
+# push / PR 只跑默认集（现在是 watchlist），耗时与改动前一样。
 #
-# 每次运行都用全新的 DSH_HOME + 临时工作区；截图和 Playwright HTML 报告以
-# artifact 上传，失败也能拿到现场。
+# 隔离：每个 job 都是全新 DSH_HOME + 临时工作区；行情由各套件自己的本地服务或
+# mock 提供，走生产同一条链（settings.json → HostFeed → provider），不 mock 浏览器
+# fetch。截图与 Playwright HTML 报告按套件分别上传，失败也能拿到现场。
 on:
   push:
     branches: [master, main]
   pull_request:
   workflow_dispatch:
-
-# 同一条 ref 只留最新一次：判的是当前提交，过时的运行只会烧额度。
-concurrency:
-  group: e2e-${{ github.ref }}
-  cancel-in-progress: true
+    inputs:
+      suites:
+        description: '套件，逗号分隔（watchlist,charts,trading,ccxt,fmp,longbridge）；all = 全部；留空 = 默认集'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
 
 jobs:
-  user-stories:
+  # 选哪些套件、去掉哪些（缺凭据），都在这里定；矩阵由它的输出喂给下面的 job。
+  plan:
     runs-on: ubuntu-latest
-    # 这里的上限不是「正常要跑多久」，而是「全红时还能不能拿到报告」：故事串行、
-    # CI 带 1 次重试、单条上限 90s。故事一多，全红必然超过 30 分钟 —— 而被超时
-    # 砍掉的运行是 cancelled 且不打印失败详情，现场只剩截图，判读全靠猜。
-    timeout-minutes: 60
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+      count: ${{ steps.select.outputs.count }}
+    steps:
+      # 只为核对「磁盘上有哪些套件」——避免新增一个 e2e/xxx/ 之后忘了登记，
+      # 结果它静静地不进矩阵。
+      - uses: actions/checkout@v7
+
+      - name: 选套件
+        id: select
+        env:
+          # 手动输入的套件列表；push/PR 时为空。
+          REQUESTED: ${{ inputs.suites }}
+          EVENT_NAME: ${{ github.event_name }}
+          # 需要凭据的套件：值为空就当它不存在，而不是让 job 红在「没有 Key」上。
+          # 注意：fork 来的 PR 拿不到 secrets，所以这条也是 fork PR 能跑的原因。
+          FMP_API_KEY: ${{ secrets.FMP_API_KEY }}
+          LONGBRIDGE_OAUTH_TOKEN: ${{ secrets.LONGBRIDGE_OAUTH_TOKEN }}
+          LONGBRIDGE_CLIENT_ID: ${{ secrets.LONGBRIDGE_CLIENT_ID }}
+          LONGBRIDGE_ACCESS_TOKEN: ${{ secrets.LONGBRIDGE_ACCESS_TOKEN }}
+        run: |
+          node --input-type=module -e '
+            /*
+             * 套件清单：唯一事实源。
+             *   id     —— 矩阵里显示的 job 名、artifact 名的一部分
+             *   path   —— 传给 DSH_E2E_PATH 的目录（一个文件夹 = 一簇用户故事）
+             *   needs  —— 这些环境变量必须非空，否则这个套件跳过（凭据不在公开 PR 里）
+             *   env    —— 该套件额外需要注入运行器的环境变量
+             */
+            const SUITES = [
+              { id: "watchlist", path: "e2e/watchlist", needs: [] },
+              { id: "charts", path: "e2e/charts", needs: [] },
+              // 交易故事里的 agent 那条走**脚本化模型**：只替换模型那一层，
+              // 工具与订单门都是真的，因此不需要真实模型凭据。
+              { id: "trading", path: "e2e/trading", needs: [], env: { DSH_E2E_SCRIPTED_MODEL: "1" } },
+              { id: "ccxt", path: "e2e/ccxt", needs: [] },
+              { id: "fmp", path: "e2e/fmp", needs: ["FMP_API_KEY"] },
+              { id: "longbridge", path: "e2e/longbridge", needs: ["LONGBRIDGE_OAUTH_TOKEN", "LONGBRIDGE_ACCESS_TOKEN"] },
+            ];
+            // push / PR 的默认集：只跑一个套件，保持改动前的耗时。
+            const DEFAULT_IDS = ["watchlist"];
+            const ALL_IDS = SUITES.map((one) => one.id);
+
+            const fs = await import("node:fs");
+            // 磁盘上的套件 = e2e/ 下至少含一个 *.spec.ts 的文件夹。
+            const onDisk = fs.readdirSync("e2e", { withFileTypes: true })
+              .filter((entry) => entry.isDirectory())
+              .map((entry) => entry.name)
+              .filter((name) => fs.readdirSync(`e2e/${name}`).some((file) => file.endsWith(".spec.ts")));
+            const registered = new Set(SUITES.map((one) => one.id));
+            const unregistered = onDisk.filter((id) => !registered.has(id));
+            const missingDir = SUITES.filter((one) => !fs.existsSync(one.path));
+            if (unregistered.length > 0 || missingDir.length > 0) {
+              if (unregistered.length > 0) console.error(`e2e/ 下有未登记的套件: ${unregistered.join(", ")} —— 加进上面的 SUITES`);
+              if (missingDir.length > 0) console.error(`清单里的套件没有对应目录: ${missingDir.map((one) => one.path).join(", ")}`);
+              process.exit(1);
+            }
+
+            const requested = (process.env.REQUESTED ?? "").trim();
+            const ids = requested === ""
+              ? (process.env.EVENT_NAME === "workflow_dispatch" ? ALL_IDS : DEFAULT_IDS)
+              : (requested === "all" ? ALL_IDS : requested.split(",").map((one) => one.trim()).filter(Boolean));
+
+            const unknown = ids.filter((id) => !SUITES.some((one) => one.id === id));
+            if (unknown.length > 0) {
+              console.error(`不认识的套件: ${unknown.join(", ")}。可用: ${ALL_IDS.join(", ")}`);
+              process.exit(1);
+            }
+            // Longbridge 有两条凭据路径：OAuth（token + client id）或 Legacy（access token）。
+            // 任意一条齐了就认为这个套件能跑。
+            const hasLongbridgeCredentials = () => {
+              const filled = (name) => (process.env[name] ?? "") !== "";
+              return (filled("LONGBRIDGE_OAUTH_TOKEN") && filled("LONGBRIDGE_CLIENT_ID")) || filled("LONGBRIDGE_ACCESS_TOKEN");
+            };
+            const missingOf = (suite) => {
+              if (suite.id === "longbridge") {
+                return hasLongbridgeCredentials() ? [] : ["LONGBRIDGE_OAUTH_TOKEN+CLIENT_ID | LONGBRIDGE_ACCESS_TOKEN"];
+              }
+              return (suite.needs ?? []).filter((name) => (process.env[name] ?? "") === "");
+            };
+
+            const include = [];
+            const skipped = [];
+            for (const suite of SUITES) {
+              if (!ids.includes(suite.id)) continue;
+              const missing = missingOf(suite);
+              if (missing.length > 0) { skipped.push(`${suite.id}(缺 ${missing.join(" + ")})`); continue; }
+              include.push({
+                id: suite.id,
+                path: suite.path,
+                scripted: (suite.env ?? {}).DSH_E2E_SCRIPTED_MODEL ?? "",
+              });
+            }
+
+            const matrix = JSON.stringify({ include });
+            const lines = [
+              `事件: ${process.env.EVENT_NAME}`,
+              `将运行: ${include.map((one) => one.id).join(", ") || "(无)"}`,
+              ...(skipped.length > 0 ? [`跳过: ${skipped.join(", ")}`] : []),
+            ];
+            console.log(lines.join("\n"));
+            await import("node:fs").then((fs) => {
+              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### E2E 套件\n\n${lines.map((one) => `- ${one}`).join("\n")}\n`);
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${matrix}\ncount=${include.length}\n`);
+            });
+          '
+
+  # 矩阵：一个套件一个 job，互不等待。
+  e2e:
+    needs: plan
+    if: needs.plan.outputs.count != '0'
+    name: e2e / ${{ matrix.id }}
+    runs-on: ubuntu-latest
+    # 正常一条套件几分钟；上限是「全红时还能拿到报告」的余量，不是正常耗时。
+    timeout-minutes: 40
+    strategy:
+      # 一个套件红不该掐掉其它套件：矩阵的意义就是一次看全。
+      fail-fast: false
+      max-parallel: 6
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    # 并发键必须带套件 id：放在 workflow 级会让矩阵里的 job 互相取消。
+    concurrency:
+      group: e2e-${{ github.ref }}-${{ matrix.id }}
+      cancel-in-progress: true
+    # 这些只在对应套件被选中时才有意义；运行器从启动环境把它们传给宿主，
+    # 不写进 profile 或设置文件。没有凭据的套件在 `plan` 里就被去掉了。
+    env:
+      FMP_API_KEY: ${{ secrets.FMP_API_KEY }}
+      LONGBRIDGE_OAUTH_TOKEN: ${{ secrets.LONGBRIDGE_OAUTH_TOKEN }}
+      LONGBRIDGE_CLIENT_ID: ${{ secrets.LONGBRIDGE_CLIENT_ID }}
+      LONGBRIDGE_ACCESS_TOKEN: ${{ secrets.LONGBRIDGE_ACCESS_TOKEN }}
+      LONGBRIDGE_APP_KEY: ${{ secrets.LONGBRIDGE_APP_KEY }}
+      LONGBRIDGE_APP_SECRET: ${{ secrets.LONGBRIDGE_APP_SECRET }}
+      # 账户那条故事要求显式开关；缺 scope 时它不是红灯，是 skip。
+      LONGBRIDGE_E2E_ACCOUNT: '1'
     steps:
       - uses: actions/checkout@v7
 
@@ -60,21 +194,22 @@ jobs:
       - name: 确认 runner 自带 Chrome
         run: google-chrome --version
 
-      # 先构建三个包，再启动隔离的 DSH + 本地行情源 + Playwright。
-      # 脚本会注册 core/watchlist 到临时 web profile，完成后清理 DSH_HOME/工作区。
-      - name: 真实 DSH 用户故事点击验证
+      # `pnpm run e2e` = 先构建全部包，再起隔离的 DSH + 本地行情源 + Playwright。
+      # 每个 job 各自构建：矩阵的隔离来自 job 边界，不共享构建产物。
+      - name: 用户故事（${{ matrix.id }}）
         run: pnpm run e2e
         env:
           CI: 'true'
-          # 本 workflow 只负责自选用户故事；交易故事由同一 runner 的另一条入口跑。
-          DSH_E2E_PATH: e2e/watchlist
+          # 只跑这一个文件夹；逗号列表也支持，但矩阵里一个 job 只放一个套件。
+          DSH_E2E_PATH: ${{ matrix.path }}
+          DSH_E2E_SCRIPTED_MODEL: ${{ matrix.scripted }}
 
       # 截图是这次运行唯一“给人看”的证据（界面出得来、插件在跑），
       # 失败时更要拿到现场，所以 always()。
-      - name: 上传截图与报告
+      - name: 上传截图与报告（${{ matrix.id }}）
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-user-stories
+          name: e2e-${{ matrix.id }}
           path: artifacts/e2e/
           if-no-files-found: warn
