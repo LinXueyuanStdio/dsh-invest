@@ -388,4 +388,8 @@ function InvestTabTitle(localeSource: LocaleSource, titleKey: string, icon: Reac
   translateWith(localeSource, NAMESPACE, titleKey));
 }
 
-
+/*
+ * 面板可见性:子插件(自选视窗)与核心自己的定时器都该按它停表。放在公开入口是
+ * 因为「隐藏就停」这条纪律必须只有一处实现。
+ */
+export { observePanelVisibility, type PanelVisibility } from './panel-visibility.ts';

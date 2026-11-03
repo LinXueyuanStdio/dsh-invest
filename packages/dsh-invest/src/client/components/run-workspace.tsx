@@ -1064,6 +1064,8 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
     if (client === undefined || run === undefined) return undefined;
     if (run.execution.kind === 'backtest' || run.status !== 'running') return undefined;
     const timer = window.setInterval(() => {
+      // 页面在后台就跳过这一拍:5 秒一次的账户/挂单读不该为看不见的页面打上游。
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       void load();
       setFactsNonce((value) => value + 1);
     }, 5_000);
