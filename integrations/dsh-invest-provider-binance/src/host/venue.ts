@@ -21,6 +21,42 @@ import {
   type VenueSymbol,
 } from './parse.ts';
 
+/**
+ * Vela 周期 → 行情湖的周期。
+ *
+ * 不是全映射:`3` / `W` / `M` 在湖的 `Timeframe` 里没有对应值,那些读继续走上游
+ * (返回 `undefined` 就是「这条不参与湖」,而不是猜一个近似的)。
+ */
+const LAKE_TIMEFRAMES: Readonly<Record<string, string>> = {
+  '1': '1m',
+  '5': '5m',
+  '15': '15m',
+  '30': '30m',
+  '60': '1h',
+  '120': '2h',
+  '240': '4h',
+  '360': '6h',
+  '480': '8h',
+  '720': '12h',
+  D: '1d',
+};
+
+/** 行情面的 ticker → 湖里的 symbol。Binance 两边同写法,只做大小写归一。 */
+function lakeTicker(ticker: string): string {
+  return ticker.trim().toUpperCase();
+}
+
+/** 现货:湖里的 `binance/spot`。 */
+const SPOT_LAKE = {
+  venue: 'binance',
+  marketType: 'spot',
+  ticker: lakeTicker,
+  timeframe: (timeframe: string) => LAKE_TIMEFRAMES[timeframe],
+} as const;
+
+/** 永续:湖里的 `binance/usdm`。 */
+const USDM_LAKE = { ...SPOT_LAKE, marketType: 'usdm' } as const;
+
 /** Binance interval 映射(Vela 分钟 → Binance 写法)。 */
 export const BINANCE_INTERVALS: Record<string, string> = {
   '1': '1m',
@@ -76,6 +112,8 @@ export function binanceVenue(baseUrl: string): Venue {
     provider: 'binance',
     timeframes: Object.keys(BINANCE_INTERVALS),
     maxLimit: 1000,
+    // 共享行情面据此把读翻成湖里的序列键(见 host/feed/shared-feed.ts)。
+    lake: SPOT_LAKE,
     // 参数已校验;Binance 对不认识的 symbol 回 400。
     notCoveredStatus: [400],
 
@@ -123,7 +161,8 @@ export function binanceVenue(baseUrl: string): Venue {
 
 /** Binance Spot Testnet 的 K 线。 */
 export function binanceTestnetVenue(baseUrl: string): Venue {
-  const venue = binanceVenue(baseUrl);
+  /* 测试网的数据不能与湖(线上)混用:这里必须把 `lake` 摘掉。 */
+  const { lake: _lake, ...venue } = binanceVenue(baseUrl);
   return { ...venue, id: 'binance-testnet', provider: 'binance-testnet' };
 }
 
@@ -135,6 +174,7 @@ export function binanceFuturesVenue(baseUrl: string): Venue {
     id: 'binancefutures',
     provider: 'binancefutures',
     maxLimit: 1500,
+    lake: USDM_LAKE,
 
     request(query) {
       const params = new URLSearchParams({

@@ -36,8 +36,31 @@ export interface VenueQuery {
   readonly limit: number;
 }
 
+/**
+ * 一个 venue 在行情湖里的身份。
+ *
+ * 为什么由 provider 声明而不是核心推导:湖的驱动键是交易所自己的一套
+ * (`binance/usdm/5m`),行情面用的是另一套(`binancefutures` + Vela 的 `'1'`);两边
+ * 的符号写法也可能不同(ccxt 是 `BTC/USDT` 再编码,usdm 是 `BTCUSDT`)。这段知识
+ * 属于交易所,核心只把它当三个函数用。
+ */
+export interface VenueLakeMap {
+  /** 湖里的 venue(驱动 id)。 */
+  readonly venue: string;
+  /** 湖里的市场类型(`usdm` / `spot` / `perp` …)。 */
+  readonly marketType: string;
+  /** 行情面的 ticker → 湖里落盘的 symbol。 */
+  readonly ticker: (ticker: string) => string;
+  /** Vela 周期 → 湖的周期;不支持的返回 `undefined`(该读直接走上游)。 */
+  readonly timeframe: (timeframe: string) => string | undefined;
+}
+
 /** 一个交易所的接入配置。 */
 export interface Venue {
+  /**
+   * 这个源在行情湖里的身份;不声明就表示「不参与湖」,读取永远走上游(旧行为)。
+   */
+  readonly lake?: VenueLakeMap;
   /** venue id,也是路由里的 `:venue`。 */
   readonly id: string;
   /** Vela 的 provider 名(`coinbase` / `hyperliquid`,或插件注册的任意 id)。 */

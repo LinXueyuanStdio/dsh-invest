@@ -121,6 +121,13 @@ export interface LakeReader {
   readInstrument(key: Pick<SeriesKey, 'venue' | 'marketType' | 'symbol'>): Promise<InstrumentFile | undefined>;
   coverage(key: SeriesKey): Promise<SeriesCoverage | undefined>;
   fundingCoverage(key: FundingSeriesKey): Promise<FundingCoverage | undefined>;
+  /**
+   * 写一批 bar(共享行情面把「已收盘的那几根」写回湖)。
+   *
+   * 与同步器走**同一个** `recordBars`:湖的 part/tail/覆盖只有一条写路径,否则
+   * 两条路各写各的会把覆盖算错。
+   */
+  record(key: SeriesKey, bars: readonly Bar[]): Promise<void>;
   ensure(
     key: SeriesKey,
     range: { from: number; to: number },
@@ -293,6 +300,9 @@ export function createLakeService(
     },
     async coverage(key) {
       return await required().coverage(key);
+    },
+    async record(key, bars) {
+      return await required().record(key, bars);
     },
     async fundingCoverage(key) {
       return await required().fundingCoverage(key);

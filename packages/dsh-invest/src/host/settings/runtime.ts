@@ -24,6 +24,8 @@ import { createFetchJsonFor, createHostFeedFor } from '../feed/index.ts';
 import { createBarsDiskCache, type BarsDiskCache } from '../feed/bars-cache.ts';
 import { trafficMeterFor } from '../feed/meter.ts';
 import { createSymbolsDiskCache } from '../feed/symbols-cache.ts';
+import { createSharedFeed, type LakeReaderLike } from '../feed/shared-feed.ts';
+import type { LiveRegistry } from '../feed/live-registry.ts';
 import { createOutboundGuard, createSemaphore, type OutboundGuard, type Semaphore } from '../feed/guard.ts';
 import { checkUpdate } from '../update/index.ts';
 import type { WorkspaceHints } from '../workspace.ts';
@@ -39,6 +41,10 @@ export interface InvestRuntimeOptions {
   readonly warn?: (message: string) => void;
   /** 注入的出站读取面(测试);代理生效时不用它。 */
   readonly fetchImpl?: FetchImpl;
+  /** 行情湖的读面(晚绑定:湖在 webServer 注入回调里才建好)。 */
+  readonly lake?: () => LakeReaderLike | undefined;
+  /** 实时订阅注册表(共享订阅);没有它共享层就不省那几条「只取一根」的读。 */
+  readonly live?: () => LiveRegistry | undefined;
   /** 时钟(测试)。 */
   readonly now?: () => number;
   /** 当前注册表里的插件 venue(每次造 feed 时读)。 */
@@ -174,8 +180,19 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
         semaphore,
         warn,
       });
-      feeds.set(root, { signature, feed, fetchJson });
-      return feed;
+      /*
+       * 共享层包住内层:消费者(图表/自选/盯盘/agent)一律拿到这一层 —— 它们不用
+       * 知道湖与实时订阅的存在,而「一份数据一次读」的规则只有一处。
+       */
+      const shared = createSharedFeed({
+        inner: feed,
+        ...(options.lake === undefined ? {} : { lake: options.lake }),
+        ...(options.live === undefined ? {} : { live: options.live }),
+        root,
+        warn,
+      });
+      feeds.set(root, { signature, feed: shared, fetchJson });
+      return shared;
     },
 
     async fetchJson(hints = {}) {

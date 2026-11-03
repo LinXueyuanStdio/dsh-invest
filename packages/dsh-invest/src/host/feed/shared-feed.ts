@@ -1,0 +1,273 @@
+/**
+ * 共享行情面:所有消费者(图表、自选、盯盘、agent)共用的那一条读路径。
+ *
+ * 它解决的是一条实测出来的浪费:同一个序列在 5 秒里被读了四五遍 —— 图表一次、自选
+ * 报价两次、盯盘补历史一次 —— 每一遍都打一次上游,每一遍都在慢链路上超时,然后
+ * 下一轮 5 秒再来一遍。这一层把「一份数据」收成一次读:
+ *
+ *  1. **内存**里新鲜就够了(`ttlMs`,默认 5 秒;调用方可以用 `query.ttlMs` 要更长)。
+ *  2. **实时尾巴**:注册表里已有这个序列的推送且够新 → 那根 bar 不用 REST。
+ *  3. **行情湖**:窗口整段已收盘 → 直接读盘(湖里那份是共享的,不是这条读的私有缓存)。
+ *  4. 都没有才**打一次上游**,单飞,失败进几秒的负缓存。
+ *  5. 成功之后把**已收盘**的 bar 写回湖:下一轮同一条序列就有盘可读。
+ *
+ * 三条边界:
+ *  1. 湖不可用 / venue 没声明 `lake` / 读盘失败 → 原样走上游(旧行为),界面不许变空。
+ *  2. **形成中的那根永不写湖**:湖只存收盘 bar,半根写进去会变成一根长不大的蜡烛,
+ *     第二天的「前收」也会跟着错。
+ *  3. 目录(`symbols`/`symbolInfo`)不在这里管:它的缓存与落盘在 `HostFeed` 内部
+ *     (见 Task 4),这一层只做透传,免得两份缓存各说各话。
+ *
+ * @module dsh-invest/host/feed/shared-feed
+ */
+
+import type {
+  FeedBar,
+  FeedQuery,
+  FeedResult,
+  HostFeed,
+  VenueSymbol,
+} from './index.ts';
+import { DEFAULT_LIMIT, MAX_LIMIT, timeframeMs } from './index.ts';
+import type { LiveRegistry } from './live-registry.ts';
+import type { Venue } from './venues.ts';
+import type { RangeSpec } from '../../shared/market/series.ts';
+import type { EpochMs } from '../../shared/market/time.ts';
+import type { Bar as LakeBar, SeriesKey } from '../lake/types.ts';
+
+/** 共享层真正用到的那一面湖(其余方法留在 `InvestLake` 上)。 */
+export interface LakeReaderLike {
+  readSeries(key: SeriesKey, range: RangeSpec): Promise<readonly LakeBar[]>;
+  ensure(
+    key: SeriesKey,
+    range: { from: number; to: number },
+    options?: { backfill?: boolean },
+  ): Promise<{ complete: boolean; missing: readonly unknown[] }>;
+  coverage(key: SeriesKey): Promise<unknown>;
+  /** 写一批 bar(已收盘的);湖没接上时这里是 undefined。 */
+  record?(key: SeriesKey, bars: readonly LakeBar[]): Promise<void>;
+  /** 读一下就订阅(Task 10);没有它也行。 */
+  touch?(key: SeriesKey, sinceMs: number): Promise<void>;
+}
+
+/** 构造参数。 */
+export interface SharedFeedOptions {
+  /** 内层 feed:真正打上游的那一个(带自己的 LRU 与落盘回退)。 */
+  readonly inner: HostFeed;
+  /** 湖的读取器;返回 undefined 表示这次部署没有湖。 */
+  readonly lake?: () => LakeReaderLike | undefined;
+  /** 实时订阅注册表;有它就能省掉「只取最后一根」的那些 REST。 */
+  readonly live?: () => LiveRegistry | undefined;
+  /** 这条共享面所属的工作区根(实时订阅的键里要它)。 */
+  readonly root?: string;
+  readonly now?: () => number;
+  /** 内存新鲜期;缺省 5 秒。 */
+  readonly ttlMs?: number;
+  /** 上游失败后的负缓存;缺省 5 秒。 */
+  readonly negativeTtlMs?: number;
+  readonly warn?: (message: string) => void;
+}
+
+const DEFAULT_TTL_MS = 5_000;
+const DEFAULT_NEGATIVE_TTL_MS = 5_000;
+/**
+ * 只用实时尾巴回答的 `limit` 上限。
+ *
+ * `limit: 2` 是「给我最后一根」的意思(轮询回退、自选报价、盯盘喂价都是这个形状);
+ * 更大的窗口要的是历史,不能拿一根 bar 交差。
+ */
+const LIVE_TAIL_MAX_LIMIT = 3;
+
+interface CachedWindow {
+  readonly bars: FeedBar[];
+  readonly asOf: number;
+  readonly at: number;
+}
+
+interface SeriesHistory {
+  bars: FeedBar[];
+}
+
+/**
+ * 造共享行情面。
+ * @param options - 内层 feed、湖、实时注册表与时间参数。
+ * @returns 与内层同形的 `HostFeed`。
+ */
+export function createSharedFeed(options: SharedFeedOptions): HostFeed {
+  const now = options.now ?? Date.now;
+  const ttlMs = options.ttlMs ?? DEFAULT_TTL_MS;
+  const negativeTtlMs = options.negativeTtlMs ?? DEFAULT_NEGATIVE_TTL_MS;
+  const root = options.root ?? '';
+  const warn = options.warn ?? (() => { /* 没有诊断出口时静默 */ });
+  const windows = new Map<string, CachedWindow>();
+  const flights = new Map<string, Promise<FeedResult>>();
+  const failures = new Map<string, number>();
+  /** 每个序列最近一次读到的 bar,给「实时尾巴」当历史用。 */
+  const history = new Map<string, SeriesHistory>();
+
+  const venueOf = (venueId: string): Venue | undefined =>
+    options.inner.venues?.find((venue) => venue.id === venueId);
+
+  /** 一次读的窗口与稳定键(没给 `to` 时按周期对齐,同一根 bar 内共享)。 */
+  function windowOf(query: FeedQuery): { from: number; to: number; limit: number; key: string } {
+    const at = now();
+    const tfMs = timeframeMs(query.timeframe);
+    const limit = Math.max(1, Math.min(MAX_LIMIT, Math.floor(query.limit ?? DEFAULT_LIMIT)));
+    // 没给 to:对齐到「这一根结束」,否则每一毫秒都是新窗口,缓存永远命中不了。
+    const to = query.to ?? Math.floor(at / tfMs) * tfMs + tfMs;
+    const from = query.from ?? to - limit * tfMs;
+    const key = [query.venue, query.ticker, query.timeframe, from, to, limit].join('\u0000');
+    return { from, to, limit, key };
+  }
+
+  /** venue 在湖里的序列键;没声明映射或不支持这个周期就 undefined。 */
+  function lakeKeyOf(venue: Venue | undefined, query: FeedQuery): SeriesKey | undefined {
+    const map = venue?.lake;
+    if (map === undefined) return undefined;
+    const tf = map.timeframe(query.timeframe);
+    if (tf === undefined) return undefined;
+    return {
+      venue: map.venue,
+      marketType: map.marketType,
+      symbol: map.ticker(query.ticker),
+      kind: 'trade',
+      tf,
+    } as SeriesKey;
+  }
+
+  const toFeedBar = (bar: LakeBar): FeedBar => ({
+    time: bar.eventTime,
+    open: bar.open,
+    high: bar.high,
+    low: bar.low,
+    close: bar.close,
+    ...(bar.volume === undefined ? {} : { volume: bar.volume }),
+    ...(bar.amount === undefined ? {} : { quoteVolume: bar.amount }),
+  });
+
+  const toLakeBar = (bar: FeedBar): LakeBar => ({
+    eventTime: bar.time,
+    open: bar.open,
+    high: bar.high,
+    low: bar.low,
+    close: bar.close,
+    ...(bar.volume === undefined ? {} : { volume: bar.volume }),
+    ...(bar.quoteVolume === undefined ? {} : { amount: bar.quoteVolume }),
+  } as LakeBar);
+
+  /** 按时间合并、后者覆盖同刻、升序。 */
+  function mergeBars(base: readonly FeedBar[], extra: readonly FeedBar[], limit: number): FeedBar[] {
+    const byTime = new Map<number, FeedBar>();
+    for (const bar of base) byTime.set(bar.time, bar);
+    for (const bar of extra) byTime.set(bar.time, bar);
+    const merged = [...byTime.values()].sort((left, right) => left.time - right.time);
+    return merged.length > limit ? merged.slice(-limit) : merged;
+  }
+
+  const remember = (query: FeedQuery, bars: readonly FeedBar[]): void => {
+    if (bars.length === 0) return;
+    const key = `${query.venue}\u0000${query.ticker}\u0000${query.timeframe}`;
+    const previous = history.get(key)?.bars ?? [];
+    history.set(key, { bars: mergeBars(previous, bars, 1_500) });
+  };
+
+  return {
+    async bars(query) {
+      const at = now();
+      const tfMs = timeframeMs(query.timeframe);
+      const window = windowOf(query);
+
+      const cached = windows.get(window.key);
+      if (cached !== undefined && at - cached.at < Math.max(ttlMs, query.ttlMs ?? 0)) {
+        return { bars: [...cached.bars], asOf: cached.asOf };
+      }
+
+      const venue = venueOf(query.venue);
+      const key = lakeKeyOf(venue, query);
+      const reader = options.lake?.();
+      const liveBar = options.live?.()?.last({
+        root,
+        venue: query.venue,
+        ticker: query.ticker,
+        timeframe: query.timeframe,
+      });
+      const liveFresh = liveBar !== undefined && at - liveBar.bar.time < 3 * tfMs;
+
+      /*
+       * 「只取最后一根」的读(轮询回退、自选报价、盯盘喂价)直接用推送里的那一根:
+       * 它比一次 REST 新,而且不花流量。
+       */
+      if (liveFresh && window.limit <= LIVE_TAIL_MAX_LIMIT) {
+        const bars = [liveBar.bar];
+        windows.set(window.key, { bars, asOf: at, at });
+        return { bars, asOf: at };
+      }
+
+      /*
+       * 整段已收盘的窗口优先读湖:湖里那份是共享的,读它既不花流量也不占并发。
+       * (`to` 必须严格早于「现在这一根的结束」,否则最后那根可能还在形成。)
+       */
+      if (reader !== undefined && key !== undefined && window.to <= at) {
+        try {
+          const bars = await reader.readSeries(key, { from: window.from as EpochMs, to: window.to as EpochMs, last: window.limit });
+          if (bars.length > 0) {
+            const feedBars = bars.map(toFeedBar);
+            remember(query, feedBars);
+            windows.set(window.key, { bars: feedBars, asOf: bars[bars.length - 1]!.eventTime, at });
+            return { bars: feedBars, asOf: bars[bars.length - 1]!.eventTime };
+          }
+          // 湖里没有这段:记一笔「有人在读」,让同步循环去补(Task 10)。
+          void reader.touch?.(key, Math.max(0, at - window.from)).catch(() => undefined);
+        } catch (error) {
+          warn(`[dsh-invest] 读行情湖失败,回退上游:${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+
+      const failedAt = failures.get(window.key);
+      if (failedAt !== undefined && at - failedAt < negativeTtlMs) {
+        throw new Error(`上游刚才失败过,${Math.ceil((negativeTtlMs - (at - failedAt)) / 1_000)} 秒后重试。`);
+      }
+
+      const inFlight = flights.get(window.key);
+      if (inFlight !== undefined) return inFlight;
+
+      const flight = options.inner.bars(query).then(async (result) => {
+        failures.delete(window.key);
+        remember(query, result.bars);
+        windows.set(window.key, { bars: [...result.bars], asOf: result.asOf, at });
+        if (reader !== undefined && key !== undefined && reader.record !== undefined) {
+          const closed = result.bars.filter((bar) => bar.time + tfMs <= at);
+          if (closed.length > 0) {
+            try {
+              await reader.record(key, closed.map(toLakeBar));
+            } catch (error) {
+              // 写湖是旁路:失败只影响下一轮能不能读盘,不影响这次读。
+              warn(`[dsh-invest] 写行情湖失败(已忽略):${error instanceof Error ? error.message : String(error)}`);
+            }
+          }
+        }
+        // 推送比这次 REST 更新时,把那一根并进来(否则图表最后一根会落后一拍)。
+        if (liveFresh) return { ...result, bars: mergeBars(result.bars, [liveBar.bar], window.limit) };
+        return result;
+      }, (error: unknown) => {
+        failures.set(window.key, now());
+        throw error;
+      }).finally(() => {
+        flights.delete(window.key);
+      });
+      flights.set(window.key, flight);
+      return flight;
+    },
+
+    symbols(venueId) {
+      return options.inner.symbols(venueId);
+    },
+
+    ...(options.inner.symbolInfo === undefined ? {} : {
+      symbolInfo(venueId: string, ticker: string): Promise<VenueSymbol> {
+        return options.inner.symbolInfo!(venueId, ticker);
+      },
+    }),
+    ...(options.inner.venues === undefined ? {} : { venues: options.inner.venues }),
+  };
+}

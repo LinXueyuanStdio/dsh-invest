@@ -1,0 +1,115 @@
+/**
+ * 共享行情面:读穿行情湖、实时尾巴、单飞与 `ttlMs`。
+ *
+ * @module tests/host/feed/shared-feed
+ */
+
+import { describe, expect, it } from 'vitest';
+import { createSharedFeed } from '../../../src/host/feed/shared-feed.ts';
+import type { FeedBar, FeedQuery, HostFeed, Venue } from '../../../src/host/feed/index.ts';
+
+const VENUE: Venue = {
+  id: 'binancefutures',
+  provider: 'binancefutures',
+  timeframes: ['1'],
+  maxLimit: 1500,
+  notCoveredStatus: [400],
+  lake: { venue: 'binance', marketType: 'usdm', ticker: (ticker) => ticker, timeframe: (tf) => (tf === '1' ? '1m' : undefined) },
+};
+
+const QUERY: FeedQuery = { venue: 'binancefutures', ticker: 'BTCUSDT', timeframe: '1' };
+
+/** 一个记账用的内层 feed。 */
+function fakeInner(rows: readonly FeedBar[] = []) {
+  const calls: FeedQuery[] = [];
+  const inner = {
+    bars: async (query: FeedQuery) => { calls.push(query); return { bars: [...rows], asOf: 1_000 }; },
+    symbols: async () => ({ symbols: [], asOf: 0 }),
+    symbolInfo: async () => { throw new Error('n/a'); },
+    venues: [VENUE],
+  } as unknown as HostFeed;
+  return { calls, inner };
+}
+
+describe('shared feed', () => {
+  it('ttl 内同一个窗口只打一次上游', async () => {
+    let now = 10_000;
+    const { calls, inner } = fakeInner([{ time: 9_940, open: 1, high: 2, low: 1, close: 1.5 }]);
+    const feed = createSharedFeed({ inner, lake: () => undefined, now: () => now });
+    await feed.bars({ ...QUERY, limit: 2 });
+    now = 12_000;
+    await feed.bars({ ...QUERY, limit: 2 });
+    expect(calls).toHaveLength(1);
+    now = 16_000;
+    await feed.bars({ ...QUERY, limit: 2 });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('已收盘的窗口优先读湖,不打上游', async () => {
+    const { calls, inner } = fakeInner();
+    const recorded: unknown[] = [];
+    const lake = {
+      ensure: async () => ({ complete: true, missing: [] }),
+      readSeries: async () => [{ eventTime: 60_000, open: 1, high: 1, low: 1, close: 1 }],
+      coverage: async () => undefined,
+      record: async (key: unknown, bars: unknown) => { recorded.push([key, bars]); },
+    };
+    const feed = createSharedFeed({ inner, lake: () => lake as never, now: () => 200_000 });
+    const result = await feed.bars({ ...QUERY, from: 60_000, to: 120_000, limit: 10 });
+    expect(result.bars).toHaveLength(1);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('形成中的那根不写湖', async () => {
+    const { inner } = fakeInner([
+      { time: 60_000, open: 1, high: 1, low: 1, close: 1 },
+      { time: 120_000, open: 1, high: 1, low: 1, close: 2 },
+    ]);
+    const recorded: Array<{ eventTime: number }> = [];
+    const lake = {
+      ensure: async () => ({ complete: false, missing: [] }),
+      readSeries: async () => [],
+      coverage: async () => undefined,
+      record: async (_key: unknown, bars: readonly { eventTime: number }[]) => { recorded.push(...bars); },
+    };
+    const feed = createSharedFeed({ inner, lake: () => lake as never, now: () => 120_500 });
+    await feed.bars({ ...QUERY, limit: 2 });
+    expect(recorded.map((bar) => bar.eventTime)).toEqual([60_000]);
+  });
+
+  it('实时尾巴在,就不为那一根打上游', async () => {
+    let now = 100_000;
+    const { calls, inner } = fakeInner();
+    const feed = createSharedFeed({
+      inner,
+      lake: () => undefined,
+      now: () => now,
+      live: () => ({
+        last: () => ({ bar: { time: 99_960, open: 1, high: 2, low: 1, close: 1.25 }, closed: false, transport: 'websocket' }),
+        subscribe: () => ({ stop: () => {}, transport: () => 'websocket' }),
+        stats: () => ({ keys: 1, listeners: 1 }),
+        stop: () => {},
+      }),
+    });
+    const result = await feed.bars({ ...QUERY, limit: 2 });
+    expect(result.bars.at(-1)?.close).toBe(1.25);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('上游失败时,下一次读在负缓存里不再拨号', async () => {
+    let now = 10_000;
+    let calls = 0;
+    const inner = {
+      bars: async () => { calls += 1; throw new Error('ETIMEDOUT'); },
+      symbols: async () => ({ symbols: [], asOf: 0 }),
+      venues: [VENUE],
+    } as unknown as HostFeed;
+    const feed = createSharedFeed({ inner, lake: () => undefined, now: () => now, negativeTtlMs: 5_000 });
+    await expect(feed.bars({ ...QUERY, limit: 2 })).rejects.toThrow(/ETIMEDOUT/);
+    await expect(feed.bars({ ...QUERY, limit: 2 })).rejects.toThrow();
+    expect(calls).toBe(1);
+    now += 6_000;
+    await expect(feed.bars({ ...QUERY, limit: 2 })).rejects.toThrow(/ETIMEDOUT/);
+    expect(calls).toBe(2);
+  });
+});
