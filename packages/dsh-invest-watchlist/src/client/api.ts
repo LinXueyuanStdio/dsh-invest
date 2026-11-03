@@ -76,6 +76,15 @@ export interface WatchlistApiOptions {
 
 /** 客户端 API。 */
 export interface WatchlistApi {
+  /**
+   * 从**宿主**读某个 venue 的标的目录。
+   *
+   * 「前端不取数」之后,浏览器不再直连交易所:代理、gzip、24 小时目录缓存与计量
+   * 都在宿主那一侧(`/dsh-invest/data/:venue/symbols`)。
+   * @param venue - venue id(设置里的源 id)。
+   * @returns 目录行;失败时抛错(调用方自行降级)。
+   */
+  symbols(venue: string): Promise<ReadonlyArray<{ ticker: string; description?: string; type?: string }>>;
   read(scope: WatchlistScopeKind): Promise<ReadResult>;
   write(scope: WatchlistScopeKind, body: {
     readonly baseRevision: number;
@@ -222,6 +231,30 @@ export function createWatchlistApi(options: WatchlistApiOptions): WatchlistApi {
         return { ok: false, code: 'invalid-response', message: '核心返回的行情形状不对' };
       }
       return { ok: true, quotes: payload.quotes as readonly WatchlistQuote[] };
+    },
+
+    async symbols(venue) {
+      // 宿主路由的目录形状:`{ symbols: [{ ticker, description, type, mintick? }] }`。
+      const response = await send(
+        `/dsh-invest/data/${encodeURIComponent(venue)}/symbols`,
+        { headers: headersOf({ accept: 'application/json' }) },
+      );
+      if (!response.ok) {
+        throw new Error(messageOf(response.payload, `读取标的目录失败(HTTP ${response.status})`));
+      }
+      const rows = (response.payload as { symbols?: unknown })?.symbols;
+      if (!Array.isArray(rows)) throw new Error('标的目录形状不对');
+      return rows.flatMap((row): Array<{ ticker: string; description?: string; type?: string }> => {
+        if (typeof row !== 'object' || row === null) return [];
+        const item = row as Record<string, unknown>;
+        const ticker = typeof item['ticker'] === 'string' ? item['ticker'] : '';
+        if (ticker === '') return [];
+        return [{
+          ticker,
+          ...(typeof item['description'] === 'string' ? { description: item['description'] } : {}),
+          ...(typeof item['type'] === 'string' ? { type: item['type'] } : {}),
+        }];
+      });
     },
   };
 }
