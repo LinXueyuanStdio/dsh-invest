@@ -12,6 +12,7 @@
  */
 
 import type { FeedBar, FetchJson, Venue, VenueSymbol } from 'dsh-invest';
+import { encodeLakeSymbol } from './lake.ts';
 
 /** ccxt 的一个市场。 */
 export interface CcxtMarket {
@@ -107,6 +108,22 @@ export const CCXT_TIMEFRAMES: Record<string, string> = {
   D: '1d',
   W: '1w',
   M: '1M',
+};
+
+/**
+ * Vela 周期 → 湖的周期。
+ *
+ * 只列湖的 `Timeframe` 真有的档位(`1w`/`1M` 与 `3m` 都不在里面)。映射不到就返回
+ * `undefined`,那条读走上游 —— 猜一个近似的周期会把不同粒度的数据写进同一条序列。
+ */
+const LAKE_TIMEFRAMES: Readonly<Record<string, string>> = {
+  '1': '1m',
+  '5': '5m',
+  '15': '15m',
+  '30': '30m',
+  '60': '1h',
+  '240': '4h',
+  D: '1d',
 };
 
 /** 默认加载器:按交易所 id 取 ccxt 的类,并把出站面换掉。 */
@@ -325,6 +342,26 @@ export function ccxtVenue(options: CcxtVenueOptions): Venue {
     // ccxt 统一层不声明单页上限;各源可以覆盖(Coinbase 300 / Hyperliquid 5000)。
     maxLimit: options.maxLimit ?? 1000,
     notCoveredStatus: [],
+    /*
+     * 湖映射:读会先查盘(K 线历史),盘上没有才回源。
+     *
+     * 两条边界:
+     *  1. `market: 'any'` 不声明。ccxt 的长尾交易所混着现货与永续,湖是按
+     *     `(venue, marketType, symbol, tf)` 分序列的 —— 猜一个 marketType 会把现货
+     *     数据写进永续序列,读出来是「有数据但不对」,比 miss 更难查。
+     *  2. symbol 必须用 `encodeLakeSymbol` 编:湖把它当单个路径段,ccxt 的
+     *     `BTC/USDT` 直接拼进路径会变成两级目录。
+     */
+    ...(options.market === undefined || options.market === 'any'
+      ? {}
+      : {
+        lake: {
+          venue: exchangeId,
+          marketType: options.market,
+          ticker: (ticker: string) => encodeLakeSymbol(ticker),
+          timeframe: (timeframe: string) => LAKE_TIMEFRAMES[timeframe],
+        },
+      }),
     accepts(ticker) {
       return typeof ticker === 'string' && ticker.trim() !== '';
     },

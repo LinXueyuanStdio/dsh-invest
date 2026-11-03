@@ -253,3 +253,25 @@ describe('最小价格变动', () => {
     }
   });
 });
+
+describe('湖映射', () => {
+  it('现货/永续各自声明,any 不声明', async () => {
+    const { ccxtVenue } = await import('../src/host/venue.ts');
+    const { encodeLakeSymbol } = await import('../src/host/lake.ts');
+    const spot = ccxtVenue({ id: 'okx', market: 'spot', load: async () => ({}) as never });
+    expect(spot.lake).toMatchObject({ venue: 'okx', marketType: 'spot' });
+    expect(spot.lake?.ticker('BTC/USDT')).toBe(encodeLakeSymbol('BTC/USDT'));
+    expect(spot.lake?.timeframe('1')).toBe('1m');
+    // 湖没有 `3m`:那条读继续走上游,而不是猜一个近似的。
+    expect(spot.lake?.timeframe('3')).toBeUndefined();
+    expect(ccxtVenue({ id: 'okx', market: 'perp', load: async () => ({}) as never }).lake?.marketType).toBe('perp');
+    // 长尾交易所混着现货与永续:猜一个 marketType 会把数据写进错的序列。
+    expect(ccxtVenue({ id: 'okx', market: 'any', load: async () => ({}) as never }).lake).toBeUndefined();
+  });
+
+  it('派生源的湖 venue 用交易所 id,不是派生 id', async () => {
+    const { ccxtVenue } = await import('../src/host/venue.ts');
+    const derived = ccxtVenue({ id: 'okx_spot_abc123', exchange: 'okx', market: 'spot', load: async () => ({}) as never });
+    expect(derived.lake?.venue).toBe('okx');
+  });
+});
