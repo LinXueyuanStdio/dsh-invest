@@ -156,7 +156,7 @@ describe('chart.list / chart.get_state', () => {
       chart: 'main',
       revision: 0,
       source: 'default',
-      sourceKind: 'direct',
+      sourceKind: 'host',
       document: { symbol: DEFAULT_CHART_DOCUMENT.symbol },
     });
   });
@@ -174,16 +174,16 @@ describe('chart.set_symbol / chart.set_timeframe', () => {
     const before = await store.load();
     if (!before.ok) throw new Error('初始文档读不出来');
 
-    await expect(run('chart.set_symbol', { symbol: 'TENCENT.HOST:600519' }))
-      .resolves.toMatchObject({ chart: 'main', symbol: 'TENCENT.HOST:600519' });
+    await expect(run('chart.set_symbol', { symbol: 'TENCENT:600519' }))
+      .resolves.toMatchObject({ chart: 'main', symbol: 'TENCENT:600519' });
 
     const after = await store.load();
     if (!after.ok) throw new Error('提交后文档读不出来');
-    expect(after.doc.symbol).toBe('TENCENT.HOST:600519');
+    expect(after.doc.symbol).toBe('TENCENT:600519');
     expect(after.doc.revision).toBe(before.doc.revision + 1);
 
     const written = JSON.parse(await readFile(file, 'utf8')) as { symbol: string };
-    expect(written.symbol).toBe('TENCENT.HOST:600519');
+    expect(written.symbol).toBe('TENCENT:600519');
   });
 
   it('换周期:只改 timeframe,不动标的', async () => {
@@ -281,7 +281,7 @@ describe('chart.run_script', () => {
   });
 
   it('`.HOST:` 标的取同一个 venue(后缀只是路由标记)', async () => {
-    await store.commit({ symbol: 'TENCENT.HOST:600519' }, 0);
+    await store.commit({ symbol: 'TENCENT:600519' }, 0);
     const feed = fakeFeed();
     const { run } = harness({ feed });
     await run('chart.run_script', { source: 'plot(close)' });

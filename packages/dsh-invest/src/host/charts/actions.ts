@@ -385,9 +385,11 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
           document: loaded.doc,
           revision: loaded.doc.revision,
           source: loaded.source,
-          // 宿主适配器的标的带 `.HOST:`(数据来自本地文件/宿主路由);大小写不敏感,
-          // 因为文档里可以是 `BINANCE.HOST:` 也可以是小写。
-          sourceKind: loaded.doc.symbol.toUpperCase().includes('.HOST:') ? 'host' : 'direct',
+          /*
+           * 前端不取数之后,文档里的标的一律由宿主提供(`.HOST` 后缀在读文档时已
+           * 归一掉),所以来源恒为 `host`。
+           */
+          sourceKind: 'host',
         };
       },
     },
