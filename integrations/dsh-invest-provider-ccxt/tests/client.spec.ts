@@ -44,15 +44,14 @@ describe('client apply', () => {
     expect(name).toBe('dsh-invest-provider-ccxt');
   });
 
-  it('Coinbase / Hyperliquid 有直连 provider,其余只登记周期', () => {
+  it('只登记周期,不再注册浏览器直连 provider(前端不取数)', () => {
     const { ctx, charts } = host();
     apply(ctx);
     expect(charts.entries.map((entry) => entry.id)).toEqual([
       'coinbase', 'hyperliquid', 'okx', 'bybit', 'kraken',
     ]);
-    expect(typeof charts.entries[0]?.create).toBe('function');
-    expect(typeof charts.entries[1]?.create).toBe('function');
-    expect(charts.entries[2]?.create).toBeUndefined();
+    // 数据一律由宿主的 `/data/:venue/*` 提供:这里只声明周期。
+    expect(charts.entries.every((entry) => entry.create === undefined)).toBe(true);
     expect(charts.entries[0]?.timeframes).toEqual(['1', '5', '15', '60', '360', 'D']);
   });
 
