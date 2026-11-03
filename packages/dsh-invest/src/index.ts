@@ -156,7 +156,7 @@ export type {
  * 插件产物里不会因此出现一行运行期 `import 'dsh-invest'`。
  */
 export type { FeedBar, VenueSymbol } from './host/feed/index.ts';
-export type { Venue, VenueInit, VenueQuery } from './host/feed/venues.ts';
+export type { FeedTickersResult, Venue, VenueInit, VenueQuery, VenueTicker } from './host/feed/venues.ts';
 export type { PluginSourceInfo, ProviderVenueInfo } from './shared/sources.ts';
 export type {
   ExchangeDescriptor,

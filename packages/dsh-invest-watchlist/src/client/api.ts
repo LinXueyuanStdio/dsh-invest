@@ -85,6 +85,12 @@ export interface WatchlistApi {
    * @returns 目录行;失败时抛错(调用方自行降级)。
    */
   symbols(venue: string): Promise<ReadonlyArray<{ ticker: string; description?: string; type?: string }>>;
+  /**
+   * 从**宿主**读某个 venue 的 24 小时快照(价 / 涨跌幅 / 成交额)。
+   * @param venue - venue id。
+   * @returns 快照行;失败时抛错。
+   */
+  tickers(venue: string): Promise<ReadonlyArray<{ ticker: string; price: number; changePct?: number; quoteVolume?: number }>>;
   read(scope: WatchlistScopeKind): Promise<ReadResult>;
   write(scope: WatchlistScopeKind, body: {
     readonly baseRevision: number;
@@ -253,6 +259,33 @@ export function createWatchlistApi(options: WatchlistApiOptions): WatchlistApi {
           ticker,
           ...(typeof item['description'] === 'string' ? { description: item['description'] } : {}),
           ...(typeof item['type'] === 'string' ? { type: item['type'] } : {}),
+        }];
+      });
+    },
+
+    async tickers(venue) {
+      const response = await send(
+        `/dsh-invest/data/${encodeURIComponent(venue)}/tickers`,
+        { headers: headersOf({ accept: 'application/json' }) },
+      );
+      if (!response.ok) {
+        throw new Error(messageOf(response.payload, `读取 24 小时快照失败(HTTP ${response.status})`));
+      }
+      const rows = (response.payload as { tickers?: unknown })?.tickers;
+      if (!Array.isArray(rows)) throw new Error('24 小时快照形状不对');
+      return rows.flatMap((row): Array<{ ticker: string; price: number; changePct?: number; quoteVolume?: number }> => {
+        if (typeof row !== 'object' || row === null) return [];
+        const item = row as Record<string, unknown>;
+        const ticker = typeof item['ticker'] === 'string' ? item['ticker'] : '';
+        const price = Number(item['price']);
+        if (ticker === '' || !Number.isFinite(price)) return [];
+        const pct = Number(item['changePct']);
+        const volume = Number(item['quoteVolume']);
+        return [{
+          ticker,
+          price,
+          ...(Number.isFinite(pct) ? { changePct: pct } : {}),
+          ...(Number.isFinite(volume) ? { quoteVolume: volume } : {}),
         }];
       });
     },

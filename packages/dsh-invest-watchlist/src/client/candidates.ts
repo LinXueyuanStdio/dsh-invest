@@ -52,108 +52,49 @@ const FALLBACK: Readonly<Record<string, readonly CatalogEntry[]>> = {
   ].map(([ticker, base, quote]) => ({ venue: 'hyperliquid' as const, ticker: ticker!, base: base!, quote: quote! })),
 };
 
-/** 读取一个 JSON 端点；失败由调用方回退。 */
-async function getJson(url: string, init?: RequestInit): Promise<unknown> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5_000);
-  try {
-    const response = await fetch(url, { ...init, signal: controller.signal });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return await response.json();
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/** Binance USDT 现货目录。 */
-async function loadBinance(): Promise<readonly CatalogEntry[]> {
-  const body = await getJson('https://data-api.binance.vision/api/v3/exchangeInfo', {
-    headers: { accept: 'application/json' },
-  }) as { symbols?: unknown[] };
-  if (!Array.isArray(body.symbols)) throw new Error('exchangeInfo 形状不对');
-  return body.symbols.flatMap((row): CatalogEntry[] => {
-    if (typeof row !== 'object' || row === null) return [];
-    const item = row as Record<string, unknown>;
-    if (item.status !== 'TRADING' || item.quoteAsset !== 'USDT') return [];
-    const ticker = typeof item.symbol === 'string' ? item.symbol : '';
-    const base = typeof item.baseAsset === 'string' ? item.baseAsset : '';
-    return ticker === '' || base === '' ? [] : [{ venue: 'binance', ticker, base, quote: 'USDT' }];
+/**
+ * 从**宿主**读一个源的目录(`/dsh-invest/data/:venue/symbols`)。
+ *
+ * 前端不直连交易所:代理、gzip、24 小时目录缓存与计量都在宿主那一侧。描述字段
+ * 形如 `BTC / USDT`,从里面拆 base/quote;拆不出来就丢掉这一行。
+ * @param api - 自选 API(带会话头的宿主客户端)。
+ * @param venue - venue id。
+ * @returns 目录行。
+ */
+async function loadFromHost(api: WatchlistApi, venue: string): Promise<readonly CatalogEntry[]> {
+  const rows = await api.symbols(venue);
+  return rows.flatMap((row): CatalogEntry[] => {
+    const [base = '', quote = ''] = (row.description ?? '').split('/').map((part) => part.trim());
+    if (base === '' || quote === '') return [];
+    return [{ venue, ticker: row.ticker, base, quote }];
   });
 }
 
 /**
- * Binance 全市场 24h 快照。
+ * 宿主 24 小时快照:全市场一次请求 → `{price, pct, amount}`。
  *
- * 逐个标的走核心 `watchlist/quotes` 要 500 多次 1m/日线请求,永远覆盖不了全市场;
- * 这里用交易所自己的 24h ticker 快照(一次请求)作为**筛选指标**,选中后仍由
- * 核心 quote 读取价格/走势。拿不到快照时退回核心 quotes。
+ * **空快照按"没有"处理**(返回 `undefined`):上游偶尔会回空数组,而把它当成
+ * 「全市场零行情」会让候选池直接变空 —— 宁可退回逐只 quotes。
  */
-async function loadBinanceMetrics(): Promise<Map<string, { price: number; pct: number; amount: number }>> {
-  const body = await getJson('https://data-api.binance.vision/api/v3/ticker/24hr', {
-    headers: { accept: 'application/json' },
-  });
-  if (!Array.isArray(body)) throw new Error('ticker/24hr 形状不对');
+async function loadMetricsFromHost(
+  api: WatchlistApi,
+  venue: string,
+): Promise<Map<string, { price: number; pct: number; amount: number }> | undefined> {
+  const rows = await api.tickers(venue);
+  if (rows.length === 0) return undefined;
   const map = new Map<string, { price: number; pct: number; amount: number }>();
-  for (const row of body) {
-    if (typeof row !== 'object' || row === null) continue;
-    const item = row as Record<string, unknown>;
-    const symbol = typeof item.symbol === 'string' ? item.symbol : '';
-    const price = Number(item.lastPrice);
-    const pct = Number(item.priceChangePercent);
-    const amount = Number(item.quoteVolume);
-    if (symbol === '' || !Number.isFinite(price) || !Number.isFinite(pct) || !Number.isFinite(amount)) continue;
-    map.set(symbol, { price, pct, amount });
+  for (const row of rows) {
+    map.set(row.ticker, { price: row.price, pct: row.changePct ?? 0, amount: row.quoteVolume ?? 0 });
   }
   return map;
 }
 
-/** Coinbase USD 现货目录。 */
-async function loadCoinbase(): Promise<readonly CatalogEntry[]> {
-  const body = await getJson('https://api.exchange.coinbase.com/products', {
-    headers: { accept: 'application/json' },
-  }) as unknown;
-  if (!Array.isArray(body)) throw new Error('products 形状不对');
-  return body.flatMap((row): CatalogEntry[] => {
-    if (typeof row !== 'object' || row === null) return [];
-    const item = row as Record<string, unknown>;
-    if (item.status !== 'online' || item.quote_currency !== 'USD' || item.trading_disabled === true) return [];
-    const base = typeof item.base_currency === 'string' ? item.base_currency : '';
-    const ticker = typeof item.id === 'string' ? item.id : '';
-    return base === '' || ticker === '' ? [] : [{ venue: 'coinbase', ticker, base, quote: 'USD' }];
-  });
-}
-
-/** Hyperliquid perp 目录（meta 的 universe）。 */
-async function loadHyperliquid(): Promise<readonly CatalogEntry[]> {
-  const body = await getJson('https://api.hyperliquid.xyz/info', {
-    method: 'POST',
-    headers: { accept: 'application/json', 'content-type': 'application/json' },
-    body: JSON.stringify({ type: 'meta' }),
-  }) as { universe?: unknown[] };
-  if (!Array.isArray(body.universe)) throw new Error('meta 形状不对');
-  return body.universe.flatMap((row): CatalogEntry[] => {
-    if (typeof row !== 'object' || row === null) return [];
-    const item = row as Record<string, unknown>;
-    if (item.isDelisted === true) return [];
-    const ticker = typeof item.name === 'string' ? item.name : '';
-    return ticker === '' ? [] : [{ venue: 'hyperliquid', ticker, base: ticker, quote: 'USD' }];
-  });
-}
-
-const LOADERS: Readonly<Record<string, () => Promise<readonly CatalogEntry[]>>> = {
-  binance: loadBinance,
-  coinbase: loadCoinbase,
-  hyperliquid: loadHyperliquid,
-};
-
-/** 读一个源的目录，带 5 分钟缓存与真实 fallback。 */
-async function loadCatalog(source: string, adapter: string): Promise<readonly CatalogEntry[]> {
+/** 读一个源的目录,带 5 分钟缓存与真实 fallback(目录本身由宿主给)。 */
+async function loadCatalog(api: WatchlistApi, source: string, adapter: string): Promise<readonly CatalogEntry[]> {
   const cached = catalogs.get(`${source}|${adapter}`);
   if (cached !== undefined && Date.now() - cached.at < 5 * 60_000) return cached.entries;
-  const loader = LOADERS[adapter];
-  if (loader === undefined) return [];
   try {
-    const entries = await loader();
+    const entries = await loadFromHost(api, adapter);
     if (entries.length > 0) {
       catalogs.set(`${source}|${adapter}`, { at: Date.now(), entries });
       return entries;
@@ -196,7 +137,7 @@ export async function loadDynamicCandidates(
   adapters: Readonly<Record<string, string>> = {},
 ): Promise<readonly DynamicCandidateInput[]> {
   const sources = selected.length === 0 ? [...DEFAULT_DYNAMIC_SOURCES] : [...new Set(selected)];
-  const lists = await Promise.all(sources.map((source) => loadCatalog(source, adapters[source] ?? source)));
+  const lists = await Promise.all(sources.map((source) => loadCatalog(api, source, adapters[source] ?? source)));
   // 只有**真的有目录**的源参与预算；某个源挂了不会把可用源的候选数减半。
   const available = lists.filter((list) => list.length > 0).length;
   const perSource = Math.max(PER_SOURCE_LIMIT, Math.ceil(TOTAL_LIMIT / Math.max(1, available)));
@@ -207,7 +148,7 @@ export async function loadDynamicCandidates(
   // Binance 用一次 24h 快照覆盖全市场;其它源仍走核心 quotes。
   let binanceMetrics: Map<string, { price: number; pct: number; amount: number }> | undefined;
   if (sources.includes('binance')) {
-    try { binanceMetrics = await loadBinanceMetrics(); } catch { binanceMetrics = undefined; }
+    try { binanceMetrics = await loadMetricsFromHost(api, 'binance'); } catch { binanceMetrics = undefined; }
   }
   const metrics = new Map<string, { name?: string; price?: number; pct?: number; amount?: number }>();
   if (binanceMetrics !== undefined) {

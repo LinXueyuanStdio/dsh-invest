@@ -39,13 +39,15 @@ import {
   normalizeBars,
   VENUES,
   type ExchangeVenueFactory,
+  type FeedTickersResult,
   type Venue,
   type VenueInit,
+  type VenueTicker,
 } from './venues.ts';
 import { hostProviderOf, providerProxyOf } from '../../shared/settings.ts';
 
 export { VENUES } from './venues.ts';
-export type { Venue, VenueInit, VenueQuery } from './venues.ts';
+export type { FeedTickersResult, Venue, VenueInit, VenueQuery, VenueTicker } from './venues.ts';
 
 /** 一根 K 线。`time` 是开盘时间的 epoch 毫秒(与 Vela 的 `OHLCV` 一致)。 */
 export interface FeedBar {
@@ -435,6 +437,13 @@ export interface HostFeed {
   symbolInfo?(venue: string, ticker: string): Promise<VenueSymbol>;
   /** 这个实例认识的 venue(含 `lake` 映射);共享层据此把读请求翻成湖里的序列键。 */
   readonly venues?: readonly Venue[];
+  /**
+   * 一个 venue 的 24 小时快照(可选能力)。
+   *
+   * 60 秒缓存 + 单飞:一份全市场快照是几百 KB 到 2 MB,而页面上的筛选一分钟只
+   * 需要一次。「前端不取数」之后这就是唯一的来源。
+   */
+  tickers?(venue: string): Promise<FeedTickersResult>;
 }
 
 /** 构造参数。 */
@@ -857,6 +866,9 @@ async function fetchSymbolsSdk(
  * @param options - 上游读取面、venue 集合、时钟与容量。
  * @returns 缓存面。
  */
+/** 24 小时快照的复用期:一分钟一次足够筛选,而一份快照是几百 KB。 */
+const TICKERS_TTL_MS = 60_000;
+
 /** 磁盘上的标的目录在多久之内算新鲜(与 `exchangeInfo` 的日级变化对齐)。 */
 const SYMBOLS_DISK_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -952,6 +964,56 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
     return flight;
   };
 
+  /** 24 小时快照的缓存(按 venue);TTL 60 秒,单飞。 */
+  const tickerCache = new Map<string, { result: FeedTickersResult; expiresAt: number }>();
+  const tickerFlights = new Map<string, Promise<FeedTickersResult>>();
+
+  /**
+   * 读一个 venue 的 24 小时快照。
+   * @param venueId - venue id。
+   * @returns 快照与拿到它的时刻。
+   */
+  const tickersOf = async (venueId: string): Promise<FeedTickersResult> => {
+    const venue = venues.find((candidate) => candidate.id === venueId);
+    if (venue === undefined) throw new FeedError('not-covered', `没有这个 venue:${String(venueId)}。`);
+    if (venue.tickers === undefined) {
+      throw new FeedError('not-covered', `${venue.id} 不提供 24 小时快照。`);
+    }
+    const cached = tickerCache.get(venue.id);
+    if (cached !== undefined && now() < cached.expiresAt) return cached.result;
+    const existing = tickerFlights.get(venue.id);
+    if (existing !== undefined) return existing;
+    const flight = (async (): Promise<FeedTickersResult> => {
+      const request = venue.tickers!.request();
+      let response: { status: number; body: unknown };
+      try {
+        response = await fetchJsonFor(venue.id)(request.url, request.init);
+      } catch (error) {
+        throw new FeedError('upstream-error', `${venue.id} 请求 24 小时快照失败:${describeError(error)}`);
+      }
+      if (response.status === 429) {
+        throw new FeedError('rate-limited', `${venue.id} 上游限速(HTTP 429),请稍后再试。`);
+      }
+      if (venue.notCoveredStatus.includes(response.status)) {
+        throw new FeedError('not-covered', `${venue.id} 没有 24 小时快照(HTTP ${response.status})。`);
+      }
+      if (response.status < 200 || response.status >= 300) {
+        throw new FeedError('upstream-error', `${venue.id} 上游返回 HTTP ${response.status}。`);
+      }
+      let tickers: VenueTicker[];
+      try {
+        tickers = venue.tickers!.parse(response.body);
+      } catch (error) {
+        throw new FeedError('upstream-error', `${venue.id} 快照解析失败:${describeError(error)}`);
+      }
+      const result: FeedTickersResult = { tickers, asOf: now() };
+      tickerCache.set(venue.id, { result, expiresAt: now() + TICKERS_TTL_MS });
+      return result;
+    })().finally(() => { tickerFlights.delete(venue.id); });
+    tickerFlights.set(venue.id, flight);
+    return flight;
+  };
+
   /**
    * 一个标的的元数据:从标的列表缓存里查,不额外打上游。
    * @param venueId - venue id。
@@ -1040,5 +1102,6 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
      * `venue.lake` —— 没有它,`binancefutures` 就没法映射到湖里的 `binance/usdm`。
      */
     venues,
+    tickers: tickersOf,
   };
 }

@@ -874,3 +874,76 @@ describe('标的目录:落盘 + 负缓存', () => {
     await rm(root, { recursive: true, force: true });
   });
 });
+
+describe('24 小时快照(/data/:venue/tickers)', () => {
+  /** 一个带 tickers 能力的 venue。 */
+  function tickerVenue(calls: { count: number }): Venue {
+    return {
+      ...TEST_VENUE,
+      tickers: {
+        request: () => ({ url: 'https://example.test/api/v3/ticker/24hr' }),
+        parse: (payload) => (Array.isArray(payload) ? payload : []).flatMap((row) => {
+          if (typeof row !== 'object' || row === null) return [];
+          const item = row as Record<string, unknown>;
+          const ticker = typeof item['symbol'] === 'string' ? item['symbol'] : '';
+          const price = Number(item['lastPrice']);
+          if (ticker === '' || !Number.isFinite(price)) return [];
+          const pct = Number(item['priceChangePercent']);
+          const volume = Number(item['quoteVolume']);
+          return [{
+            ticker,
+            price,
+            ...(Number.isFinite(pct) ? { changePct: pct } : {}),
+            ...(Number.isFinite(volume) ? { quoteVolume: volume } : {}),
+          }];
+        }),
+      },
+    };
+  }
+
+  it('一分钟内只打一次上游(一份快照几百 KB)', async () => {
+    let now = 1_700_000_000_000;
+    const calls: string[] = [];
+    const feed = createHostFeed({
+      fetchJson: async (url) => {
+        calls.push(url);
+        return { status: 200, body: [{ symbol: 'BTCUSDT', lastPrice: '100', priceChangePercent: '1.5', quoteVolume: '999' }] };
+      },
+      venues: [tickerVenue({ count: 0 })],
+      now: () => now,
+    });
+    const first = await feed.tickers!('binance');
+    expect(first.tickers).toEqual([{ ticker: 'BTCUSDT', price: 100, changePct: 1.5, quoteVolume: 999 }]);
+    now += 59_000;
+    await feed.tickers!('binance');
+    expect(calls).toHaveLength(1);
+    now += 2_000;
+    await feed.tickers!('binance');
+    expect(calls).toHaveLength(2);
+  });
+
+  it('并发读共享同一个请求', async () => {
+    let release: ((value: { status: number; body: unknown }) => void) | undefined;
+    const pending = new Promise<{ status: number; body: unknown }>((resolve) => { release = resolve; });
+    const calls: string[] = [];
+    const feed = createHostFeed({
+      fetchJson: async (url) => { calls.push(url); return pending; },
+      venues: [tickerVenue({ count: 0 })],
+    });
+    const first = feed.tickers!('binance');
+    const second = feed.tickers!('binance');
+    expect(calls).toHaveLength(1);
+    release?.({ status: 200, body: [{ symbol: 'BTCUSDT', lastPrice: '1' }] });
+    const [a, b] = await Promise.all([first, second]);
+    expect(a).toEqual(b);
+  });
+
+  it('没有这个能力 / 没有这个 venue 都是 not-covered', async () => {
+    const feed = createHostFeed({
+      fetchJson: async () => ({ status: 200, body: [] }),
+      venues: [TEST_VENUE],
+    });
+    await expect(feed.tickers!('binance')).rejects.toMatchObject({ code: 'not-covered' });
+    await expect(feed.tickers!('nope')).rejects.toMatchObject({ code: 'not-covered' });
+  });
+});
