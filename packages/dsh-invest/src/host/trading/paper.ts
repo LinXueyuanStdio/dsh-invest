@@ -1,6 +1,12 @@
 /**
  * 内置 paper 执行器：确定性、无 IO、立即成交。
  *
+ * 状态按 **Run** 记账，不按账户：一次 paper Run 就是一次独立的模拟。账本**不落
+ * 单独的 paper.json** —— 当前现金/持仓写在 `checkpoint.json` 的 `state` 里，
+ * 历史成交在 `transaction.csv`；旧 checkpoint 没有 `state` 时才由 runtime 重放
+ * 成交补齐。同一个 paper 账户上的两次 Run 因此互不继承现金/持仓 —— 账户只是
+ * 起始资金与限额的配置，不是一本跨 Run 的模拟账。
+ *
  * 它只做“本地撮合”这一件事：限价单按 `limitPrice` 成交，买卖更新现金与持仓。
  * 重复的 `clientOrderId` 返回第一次的成交，不产生第二笔。
  *
@@ -13,6 +19,7 @@ import type { OrderIntent, TradingAccount } from '../../shared/trading/index.ts'
 /** 一笔成交。 */
 export interface PaperFill {
   readonly clientOrderId: string;
+  readonly runId: string;
   readonly accountId: string;
   readonly instrumentId: string;
   readonly side: 'buy' | 'sell';
@@ -29,35 +36,51 @@ export interface PaperPosition {
   readonly avgPrice: number;
 }
 
-/** 账户的 paper 状态（现金、持仓、成交）。 */
-export interface PaperAccountSnapshot {
-  readonly accountId: string;
+/**
+ * 从 `transaction.csv` 重放出来的内存状态；**不落盘**。
+ *
+ * 只有现金与持仓：成交本身就是 journal 里的记录，执行器不再保留第二份。
+ */
+export interface PaperRunState {
   readonly cash: number;
   readonly positions: readonly PaperPosition[];
-  readonly fills: readonly PaperFill[];
-}
-
-/** paper 全量快照。 */
-export interface PaperSnapshot {
-  readonly schemaVersion: 1;
-  readonly accounts: readonly PaperAccountSnapshot[];
 }
 
 /** 执行器。 */
 export interface PaperExecutor {
   place(intent: OrderIntent, account: TradingAccount): Promise<PaperFill>;
   cancel(clientOrderId: string): Promise<boolean>;
-  positions(accountId: string): readonly PaperPosition[];
-  cash(accountId: string, initial?: number): number;
-  reset(accountId: string, cash: number): void;
-  forget(accountId: string): void;
-  snapshot(): PaperSnapshot;
-  restore(value: unknown): void;
+  positions(runId: string): readonly PaperPosition[];
+  cash(runId: string, initial?: number): number;
+  reset(runId: string, cash: number): void;
+  forget(runId: string): void;
+  /** 这条 Run 是否已经有内存账本（新建但还没装载过时为 false）。 */
+  has(runId: string): boolean;
+  /** 装载重放结果；覆盖该 Run 之前的内存状态，其它 Run 不受影响。 */
+  restore(runId: string, state: PaperRunState): void;
 }
 
 /** 构造参数。 */
 export interface PaperExecutorOptions {
   readonly now?: () => number;
+}
+
+interface RunState {
+  cash: number;
+  readonly positions: Map<string, PaperPosition>;
+  readonly fills: Map<string, PaperFill>;
+}
+
+function assertState(runId: string, state: PaperRunState): PaperRunState {
+  if (runId.trim() === '') throw new Error('paper state invalid');
+  if (!Number.isFinite(state.cash)) throw new Error('paper state invalid');
+  const positions: PaperPosition[] = [];
+  for (const position of state.positions) {
+    if (typeof position.instrumentId !== 'string' || !Number.isFinite(position.qty) || position.qty < 0
+      || !Number.isFinite(position.avgPrice)) throw new Error('paper state invalid');
+    positions.push({ instrumentId: position.instrumentId, qty: position.qty, avgPrice: position.avgPrice });
+  }
+  return { cash: state.cash, positions };
 }
 
 /**
@@ -67,83 +90,42 @@ export interface PaperExecutorOptions {
  */
 export function createPaperExecutor(options: PaperExecutorOptions = {}): PaperExecutor {
   const now = options.now ?? (() => Date.now());
+  const runs = new Map<string, RunState>();
   const fills = new Map<string, PaperFill>();
-  const cash = new Map<string, number>();
-  const positions = new Map<string, Map<string, PaperPosition>>();
 
-  const cashOf = (account: TradingAccount): number => {
-    const existing = cash.get(account.id);
-    if (existing !== undefined) return existing;
-    const initial = account.balance ?? 10_000;
-    cash.set(account.id, initial);
-    return initial;
-  };
-
-  const positionsOf = (accountId: string): Map<string, PaperPosition> => {
-    let map = positions.get(accountId);
-    if (map === undefined) {
-      map = new Map();
-      positions.set(accountId, map);
+  const stateOf = (runId: string): RunState => {
+    let state = runs.get(runId);
+    if (state === undefined) {
+      state = { cash: 0, positions: new Map(), fills: new Map() };
+      runs.set(runId, state);
     }
-    return map;
-  };
-
-  const accountsOf = (): string[] => {
-    const ids = new Set<string>([...cash.keys(), ...positions.keys()]);
-    for (const fill of fills.values()) ids.add(fill.accountId);
-    return [...ids];
-  };
-
-  const assertSnapshot = (value: unknown): PaperSnapshot => {
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('paper snapshot corrupt');
-    const record = value as Record<string, unknown>;
-    if (record['schemaVersion'] !== 1 || !Array.isArray(record['accounts'])) throw new Error('paper snapshot corrupt');
-    const accounts: PaperAccountSnapshot[] = [];
-    for (const item of record['accounts']) {
-      if (typeof item !== 'object' || item === null) throw new Error('paper snapshot corrupt');
-      const entry = item as Record<string, unknown>;
-      if (typeof entry['accountId'] !== 'string' || typeof entry['cash'] !== 'number' || !Number.isFinite(entry['cash'])) {
-        throw new Error('paper snapshot corrupt');
-      }
-      if (!Array.isArray(entry['positions']) || !Array.isArray(entry['fills'])) throw new Error('paper snapshot corrupt');
-      const positions: PaperPosition[] = [];
-      for (const position of entry['positions']) {
-        if (typeof position !== 'object' || position === null) throw new Error('paper snapshot corrupt');
-        const p = position as Record<string, unknown>;
-        if (typeof p['instrumentId'] !== 'string' || typeof p['qty'] !== 'number' || typeof p['avgPrice'] !== 'number'
-          || !Number.isFinite(p['qty']) || !Number.isFinite(p['avgPrice']) || p['qty'] < 0) throw new Error('paper snapshot corrupt');
-        positions.push({ instrumentId: p['instrumentId'], qty: p['qty'], avgPrice: p['avgPrice'] });
-      }
-      const entryFills: PaperFill[] = [];
-      for (const fill of entry['fills']) {
-        if (typeof fill !== 'object' || fill === null) throw new Error('paper snapshot corrupt');
-        const f = fill as Record<string, unknown>;
-        if (typeof f['clientOrderId'] !== 'string' || typeof f['accountId'] !== 'string' || typeof f['instrumentId'] !== 'string'
-          || (f['side'] !== 'buy' && f['side'] !== 'sell') || typeof f['qty'] !== 'number' || typeof f['price'] !== 'number'
-          || typeof f['notional'] !== 'number' || typeof f['at'] !== 'number') throw new Error('paper snapshot corrupt');
-        entryFills.push({ clientOrderId: f['clientOrderId'], accountId: f['accountId'], instrumentId: f['instrumentId'], side: f['side'], qty: f['qty'], price: f['price'], notional: f['notional'], at: f['at'] });
-      }
-      accounts.push({ accountId: entry['accountId'], cash: entry['cash'], positions, fills: entryFills });
-    }
-    return { schemaVersion: 1, accounts };
+    return state;
   };
 
   return {
     async place(intent, account) {
-      const existing = fills.get(intent.clientOrderId);
+      // 去重按 (Run, clientOrderId)：同一个 id 在两条 Run 里是两笔互不相干的成交。
+      const key = `${intent.runId}:${intent.clientOrderId}`;
+      const existing = fills.get(key);
       if (existing !== undefined) return existing;
+      const state = stateOf(intent.runId);
+      // 第一笔成交前还没有现金概念：账户的起始资金就是这条 Run 的本金。
+      if (state.fills.size === 0 && state.positions.size === 0 && state.cash === 0) {
+        state.cash = account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0
+          ? account.balance
+          : 10_000;
+      }
       const price = orderPrice(intent);
       const notional = intent.qty * price;
-      const before = cashOf(account);
-      if (intent.side === 'buy' && notional > before) throw new Error('insufficient-funds');
-      const map = positionsOf(account.id);
-      const current = map.get(intent.instrumentId);
+      if (intent.side === 'buy' && notional > state.cash) throw new Error('insufficient-funds');
+      const current = state.positions.get(intent.instrumentId);
       if (intent.reduceOnly === true && intent.side === 'buy') throw new Error('reduce-only-no-short');
       if (intent.side === 'sell' && (current === undefined || current.qty < intent.qty)) {
         throw new Error('insufficient-position');
       }
       const fill: PaperFill = {
         clientOrderId: intent.clientOrderId,
+        runId: intent.runId,
         accountId: account.id,
         instrumentId: intent.instrumentId,
         side: intent.side,
@@ -152,18 +134,19 @@ export function createPaperExecutor(options: PaperExecutorOptions = {}): PaperEx
         notional,
         at: now(),
       };
-      fills.set(intent.clientOrderId, fill);
-      cash.set(account.id, intent.side === 'buy' ? before - notional : before + notional);
+      fills.set(key, fill);
+      state.fills.set(intent.clientOrderId, fill);
+      state.cash = intent.side === 'buy' ? state.cash - notional : state.cash + notional;
       if (intent.side === 'buy') {
         const qty = (current?.qty ?? 0) + intent.qty;
         const avgPrice = current === undefined
           ? price
           : (current.qty * current.avgPrice + notional) / qty;
-        map.set(intent.instrumentId, { instrumentId: intent.instrumentId, qty, avgPrice });
+        state.positions.set(intent.instrumentId, { instrumentId: intent.instrumentId, qty, avgPrice });
       } else {
         const qty = (current?.qty ?? 0) - intent.qty;
-        if (qty === 0) map.delete(intent.instrumentId);
-        else if (current !== undefined) map.set(intent.instrumentId, { ...current, qty });
+        if (qty === 0) state.positions.delete(intent.instrumentId);
+        else if (current !== undefined) state.positions.set(intent.instrumentId, { ...current, qty });
       }
       return fill;
     },
@@ -173,60 +156,50 @@ export function createPaperExecutor(options: PaperExecutorOptions = {}): PaperEx
       return false;
     },
 
-    positions(accountId) {
-      return [...positionsOf(accountId).values()];
+    positions(runId) {
+      return [...(runs.get(runId)?.positions.values() ?? [])];
     },
 
-    cash(accountId, initial = 10_000) {
-      const value = cash.get(accountId);
-      if (value !== undefined) return value;
-      cash.set(accountId, initial);
-      return initial;
+    cash(runId, initial = 10_000) {
+      const state = stateOf(runId);
+      /*
+       * 还没有任何成交的 Run 第一次取现金时落初始资金，重放/首次下单前都有正确
+       * 的本金。已经成交过的 Run 即使现金恰好为 0 也不再重置。
+       */
+      if (state.fills.size === 0 && state.positions.size === 0 && state.cash === 0) state.cash = initial;
+      return state.cash;
     },
 
-    forget(accountId) {
-      cash.delete(accountId);
-      positions.delete(accountId);
+    forget(runId) {
+      runs.delete(runId);
       for (const [id, fill] of fills) {
-        if (fill.accountId === accountId) fills.delete(id);
+        if (fill.runId === runId) fills.delete(id);
       }
     },
 
-    snapshot() {
-      return {
-        schemaVersion: 1,
-        accounts: accountsOf().map((accountId) => ({
-          accountId,
-          cash: cash.get(accountId) ?? 0,
-          positions: [...(positions.get(accountId)?.values() ?? [])],
-          fills: [...fills.values()].filter((fill) => fill.accountId === accountId),
-        })),
-      };
+    has(runId) {
+      return runs.has(runId);
     },
 
-    restore(value) {
-      const next = assertSnapshot(value);
-      cash.clear();
-      positions.clear();
-      fills.clear();
-      for (const account of next.accounts) {
-        cash.set(account.accountId, account.cash);
-        if (account.positions.length > 0) {
-          positions.set(account.accountId, new Map(account.positions.map((position) => [position.instrumentId, position])));
-        }
-        for (const fill of account.fills) {
-          if (fills.has(fill.clientOrderId)) throw new Error('paper snapshot corrupt');
-          fills.set(fill.clientOrderId, fill);
-        }
+    restore(runId, value) {
+      const next = assertState(runId, value);
+      // 重放覆盖这条 Run 的内存状态；它的成交去重键也一起清掉（journal 才是权威）。
+      for (const [key, fill] of fills) {
+        if (fill.runId === runId) fills.delete(key);
       }
+      runs.set(runId, {
+        cash: next.cash,
+        positions: new Map(next.positions.map((position) => [position.instrumentId, position])),
+        fills: new Map(),
+      });
     },
 
-    reset(accountId, amount) {
-      cash.set(accountId, amount);
-      positions.delete(accountId);
-      for (const [id, fill] of fills) {
-        if (fill.accountId === accountId) fills.delete(id);
+    reset(runId, amount) {
+      const existing = runs.get(runId);
+      if (existing !== undefined) {
+        for (const clientOrderId of existing.fills.keys()) fills.delete(`${runId}:${clientOrderId}`);
       }
+      runs.set(runId, { cash: amount, positions: new Map(), fills: new Map() });
     },
   };
 }
