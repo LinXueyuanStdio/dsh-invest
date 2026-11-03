@@ -23,6 +23,7 @@ import type { FetchImpl, FetchJson, HostFeed } from '../feed/index.ts';
 import { createFetchJsonFor, createHostFeedFor } from '../feed/index.ts';
 import { createBarsDiskCache, type BarsDiskCache } from '../feed/bars-cache.ts';
 import { trafficMeterFor } from '../feed/meter.ts';
+import { createSymbolsDiskCache } from '../feed/symbols-cache.ts';
 import { createOutboundGuard, createSemaphore, type OutboundGuard, type Semaphore } from '../feed/guard.ts';
 import { checkUpdate } from '../update/index.ts';
 import type { WorkspaceHints } from '../workspace.ts';
@@ -165,6 +166,8 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
          */
         diskCache: options.diskCacheFor?.(root)
           ?? createBarsDiskCache({ root: join(root, '.dsh-invest', 'cache'), warn }),
+        // 标的目录也落盘:重启/刷新之后不必再重下那份几 MB 的 exchangeInfo。
+        symbolsDisk: createSymbolsDiskCache({ root, warn }),
         // 计量/退避/并发按根共享:即使 feed 因为设置变化重建,状态也还在。
         meter,
         guard,

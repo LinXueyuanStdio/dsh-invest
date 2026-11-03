@@ -23,6 +23,7 @@ import {
 } from '../../../src/host/feed/index.ts';
 import { createBarsDiskCache } from '../../../src/host/feed/bars-cache.ts';
 import { createOutboundGuard } from '../../../src/host/feed/guard.ts';
+import { createSymbolsDiskCache } from '../../../src/host/feed/symbols-cache.ts';
 
 /** 一次上游调用的记录。 */
 interface Call {
@@ -381,6 +382,8 @@ describe('createHostFeed:标的列表', () => {
     });
     const first = feed.symbols('binance');
     const second = feed.symbols('binance');
+    // 读盘要先跑一拍(没接落盘时立刻返回),请求在下一个宏任务才发出去。
+    await new Promise((resolve) => { setImmediate(resolve); });
     expect(calls).toHaveLength(1);
     release({ status: 200, body: EXCHANGE_INFO });
     const [a, b] = await Promise.all([first, second]);
@@ -806,5 +809,68 @@ describe('失败负缓存与退避', () => {
     now += 2_000;
     await expect(feed.bars(query)).rejects.toThrow(/ETIMEDOUT/);
     expect(calls).toBe(2);
+  });
+});
+
+describe('标的目录:落盘 + 负缓存', () => {
+  const EXCHANGE_INFO = {
+    symbols: [
+      { symbol: 'BTCUSDT', status: 'TRADING', baseAsset: 'BTC', quoteAsset: 'USDT' },
+      { symbol: 'ETHUSDT', status: 'TRADING', baseAsset: 'ETH', quoteAsset: 'USDT' },
+    ],
+  };
+
+  it('成功一次就落盘;内存 TTL 过期后从磁盘读,不再打上游', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-symbols-'));
+    let now = 1_700_000_000_000;
+    let calls = 0;
+    const feed = createHostFeed({
+      fetchJson: async () => {
+        calls += 1;
+        return { status: 200, body: EXCHANGE_INFO };
+      },
+      venues: [...VENUES, TEST_VENUE],
+      now: () => now,
+      symbolsTtlMs: 1_000,
+      symbolsDisk: createSymbolsDiskCache({ root }),
+    });
+    expect((await feed.symbols('binance')).symbols).toHaveLength(2);
+    now += 5_000;
+    expect((await feed.symbols('binance')).symbols).toHaveLength(2);
+    expect(calls).toBe(1);
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it('上游挂了也拿磁盘那一份回答(新鲜度靠 asOf 表达),失败照样重试', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-symbols-'));
+    let now = 1_700_000_000_000;
+    let calls = 0;
+    let broken = false;
+    const feed = createHostFeed({
+      fetchJson: async () => {
+        calls += 1;
+        if (broken) throw new Error('ETIMEDOUT');
+        return { status: 200, body: EXCHANGE_INFO };
+      },
+      venues: [...VENUES, TEST_VENUE],
+      now: () => now,
+      symbolsTtlMs: 1_000,
+      symbolsDisk: createSymbolsDiskCache({ root }),
+    });
+    await feed.symbols('binance');
+
+    broken = true;
+    // 让内存 TTL 与磁盘 24 小时都过期,逼它去上游(然后失败)。
+    now += 25 * 86_400_000;
+    const stale = await feed.symbols('binance');
+    expect(stale.symbols).toHaveLength(2);
+    expect(stale.asOf).toBe(1_700_000_000_000);
+    expect(calls).toBe(2);
+
+    // 失败**不进缓存**:下一次仍然会试上游(退避是出站层 guard 的事,不在这里)。
+    now += 60_000;
+    expect((await feed.symbols('binance')).asOf).toBe(1_700_000_000_000);
+    expect(calls).toBe(3);
+    await rm(root, { recursive: true, force: true });
   });
 });
