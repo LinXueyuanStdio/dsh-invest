@@ -230,6 +230,7 @@ vi.mock('@luxalgo/vela/providers/hyperliquid', () => ({
 import {
   createVelaController,
   createVelaProviders,
+  hostProviderFor,
   fromVela,
   hostProviders,
   lastAsOfOf,
@@ -639,13 +640,14 @@ describe('providers', () => {
     controller.destroy();
   });
 
-  it('自定义 provider id 进表:注册名是 `<id>.host`,实例唯一', () => {
+  it('自定义 provider id 进表:注册名就是 id 本身(不改大小写),实例唯一', () => {
     const providers = createVelaProviders(['myapi', 'BINANCE']);
-    // 只有裸 id:启用几个源就有几个 key,没有 `.host` 那一份。
-    expect(Object.keys(providers).sort()).toEqual(['binance', 'myapi']);
+    // 只有裸 id,且原样保留调用方给的写法:启用几个源就有几个 key。
+    expect(Object.keys(providers).sort()).toEqual(['BINANCE', 'myapi']);
     expect(providers['myapi']?.()).toBe(providers['myapi']?.());
+    expect(providers['BINANCE']?.()).toBe(hostProviderFor('BINANCE'));
     // 内置宿主适配器不能被自定义 id 覆盖(它就是那条唯一实例的承诺)。
-    expect(providers['binance']?.()).toBe(hostProviders.binance);
+    expect(providers['binance']).toBeUndefined();
   });
 
   it('lastAsOfOf 只读已存在的适配器:未知 id 是 undefined', () => {

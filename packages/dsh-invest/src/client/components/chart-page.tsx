@@ -324,7 +324,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       if (active === null) return;
       const [venue = '', ticker = ''] = String(active).split(':');
       if (ticker === '') return;
-      const symbol = `${venue.toUpperCase()}:${ticker.toUpperCase()}`;
+      const symbol = `${venue}:${ticker}`;
       const controller = controllerRef.current;
       if (controller === undefined || controller.getState().symbol === symbol) return;
       /* v8 ignore next -- 图表尚未 ready 的防御分支;下一条 ready 会重新同步。 */

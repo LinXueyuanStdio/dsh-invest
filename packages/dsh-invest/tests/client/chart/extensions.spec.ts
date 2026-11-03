@@ -64,7 +64,7 @@ function fakeContext(overrides: Record<string, unknown> = {}) {
     },
   };
   const ctx = {
-    symbol: 'BINANCE:BTCUSDT',
+    symbol: 'binance:BTCUSDT',
     host: document.createElement('div'),
     pointer: { time: 123 },
     replay,
@@ -147,7 +147,7 @@ describe('installVelaExtensions', () => {
     const watch = byId(VELA_PANELS.watchlist)!.mount(ctx, watchBody, {});
     await new Promise((resolve) => setTimeout(resolve, 0));
     (watchBody.querySelector('.dsh-invest-ext-list-row') as HTMLButtonElement).click();
-    expect(ctx.setSymbol).toHaveBeenCalledWith('BINANCE:BTCUSDT');
+    expect(ctx.setSymbol).toHaveBeenCalledWith('binance:BTCUSDT');
     watch?.onChart?.({});
 
     const orderBody = document.createElement('div');

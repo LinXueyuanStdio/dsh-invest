@@ -154,9 +154,9 @@ describe('isHttpUrl / isCustomProviderId / hostProviderLabel', () => {
     expect(isCustomProviderId('a'.repeat(25))).toBe(false);
   });
 
-  it('provider 标签是裸 `<ID>`(前端不直连,一个源只有一个名字)', () => {
-    expect(hostProviderLabel('binance')).toBe('BINANCE');
-    expect(hostProviderLabel('myapi')).toBe('MYAPI');
+  it('provider 标签就是 id 本身(不转大小写)', () => {
+    expect(hostProviderLabel('binance')).toBe('binance');
+    expect(hostProviderLabel('myapi')).toBe('myapi');
   });
 });
 
