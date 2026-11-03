@@ -121,23 +121,52 @@ describe('shared feed', () => {
 });
 
 describe('湖里的数据不完整时', () => {
-  it('不拿半段答题,回退上游', async () => {
+  it('只用盘上那几根,缺的那段单独补(而不是整段重下)', async () => {
+    // 内层(网络)与湖(盘上)的 bar 形状不同:一个 `time`,一个 `eventTime`。
     const rows = Array.from({ length: 10 }, (_, index) => ({
       time: 60_000 + index * 60_000,
       open: 1, high: 1, low: 1, close: 1,
     }));
     const { calls, inner } = fakeInner(rows);
+    const lakeRows = Array.from({ length: 2 }, (_, index) => ({
+      eventTime: 60_000 + index * 60_000,
+      open: 1, high: 1, low: 1, close: 1,
+    }));
+    const written: number[] = [];
     const lake = {
       ensure: async () => ({ complete: false, missing: [] }),
-      // 湖里只有最早两根:窗口是 10 根,拿它答题会让图表少一大截。
-      readSeries: async () => [rows[0]!, rows[1]!],
+      // 湖里只有最早两根:缺的是后面 8 根。
+      readSeries: async () => lakeRows,
       coverage: async () => undefined,
-      record: async () => undefined,
+      record: async (_key: unknown, bars: readonly { eventTime: number }[]) => { written.push(...bars.map((bar) => bar.eventTime)); },
     };
     const feed = createSharedFeed({ inner, lake: () => lake as never, now: () => 700_000 });
     const result = await feed.bars({ ...QUERY, from: 60_000, to: 660_000, limit: 10 });
-    expect(result.bars).toHaveLength(10);
+    expect(result.bars.map((bar) => bar.time)).toEqual(rows.map((bar) => bar.time));
+    // 只补一次,而且只补缺口那一窗(从第三根开始),不是整段。
     expect(calls).toHaveLength(1);
+    expect(calls[0]?.from).toBe(180_000);
+    expect(written).toHaveLength(10);
+  });
+
+  it('盘上够、只差形成中的那一根时打一次上游补尾巴', async () => {
+    const lakeRows = Array.from({ length: 3 }, (_, index) => ({
+      eventTime: 60_000 + index * 60_000,
+      open: 1, high: 1, low: 1, close: 1,
+    }));
+    const tail = { time: 240_000, open: 1, high: 1, low: 1, close: 2 };
+    const { calls, inner } = fakeInner([tail]);
+    const lake = {
+      ensure: async () => ({ complete: true, missing: [] }),
+      readSeries: async () => lakeRows,
+      coverage: async () => undefined,
+      record: async () => undefined,
+    };
+    const feed = createSharedFeed({ inner, lake: () => lake as never, now: () => 300_000 });
+    const result = await feed.bars({ ...QUERY, from: 60_000, to: 300_000, limit: 5 });
+    expect(result.bars.map((bar) => bar.time)).toEqual([60_000, 120_000, 180_000, 240_000]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.from).toBe(240_000);
   });
 });
 
