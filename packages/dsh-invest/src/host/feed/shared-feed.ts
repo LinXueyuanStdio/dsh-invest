@@ -199,26 +199,50 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
         try {
           const bars = await reader.readSeries(key, { from: window.from as EpochMs, to: lakeTo as EpochMs, last: window.limit });
           /*
-           * **只接受能覆盖整个窗口的那一份**。湖是按需采集的,一条序列完全可能只有
-           * 半段(刚开始读、或者历史还没补到);拿半段答题会让图表比改动前少一大截,
-           * 而少掉的那一截用户是看不见的。宁可回退一次上游,也不要静默变短。
+           * **湖就是默认的缓存**:盘上有几根先用几根,只有缺的那几段才去网络补。
+           *
+           * 之前这里是「必须覆盖整个窗口才用,否则整段重下」—— 那等于让湖白建:
+           * 形成中的那一根永远不在盘上,于是每一次实时读都整段回源。现在按段补:
+           * 缺尾巴补尾巴、缺脑袋补脑袋,补不到就用盘上那份(而不是让读失败)。
            */
-          const expected = Math.min(window.limit, Math.max(1, Math.ceil((lakeTo - window.from) / tfMs)));
-          const covers = bars.length >= expected
-            && bars[0]!.eventTime <= window.from + 1.5 * tfMs
-            && bars[bars.length - 1]!.eventTime >= lakeTo - 2 * tfMs;
-          if (covers) {
-            const feedBars = bars.map(toFeedBar);
-            if (liveFresh) {
-              const merged = mergeBars(feedBars, [liveBar.bar], window.limit);
-              windows.set(window.key, { bars: merged, asOf: merged[merged.length - 1]!.time, at });
-              return { bars: merged, asOf: merged[merged.length - 1]!.time };
+          if (bars.length > 0) {
+            const cached = bars.map(toFeedBar);
+            const first = cached[0]!;
+            const last = cached[cached.length - 1]!;
+            const segments: Array<{ from: number; to: number }> = [];
+            // `to` 是窗口右界(闭):最后一根的收盘正好等于它时**不缺**。
+            if (last.time + tfMs < lakeTo) segments.push({ from: last.time + tfMs, to: lakeTo });
+            if (first.time > window.from + tfMs) segments.push({ from: window.from, to: first.time - tfMs });
+            const fetched: FeedBar[] = [];
+            for (const segment of segments) {
+              try {
+                const page = await options.inner.bars({
+                  ...query,
+                  from: segment.from,
+                  to: segment.to,
+                  limit: Math.max(1, Math.min(MAX_LIMIT, Math.ceil((segment.to - segment.from + 1) / tfMs))),
+                });
+                fetched.push(...page.bars);
+              } catch (error) {
+                // 补不到就用盘上那份:盘上的数据是「旧」,不是「错」。
+                warn(`[dsh-invest] 行情湖缺口补取失败,先用盘上那份:${error instanceof Error ? error.message : String(error)}`);
+              }
             }
-            windows.set(window.key, { bars: feedBars, asOf: bars[bars.length - 1]!.eventTime, at });
-            return { bars: feedBars, asOf: bars[bars.length - 1]!.eventTime };
+            const merged = mergeBars([...cached, ...fetched], liveFresh ? [liveBar.bar] : [], window.limit);
+            if (fetched.length > 0 && reader.record !== undefined) {
+              const closed = fetched.filter((bar) => bar.time + tfMs <= at);
+              if (closed.length > 0) {
+                try {
+                  await reader.record(key, closed.map(toLakeBar));
+                } catch {
+                  // 写湖是旁路。
+                }
+              }
+            }
+            const asOf = merged[merged.length - 1]!.time;
+            windows.set(window.key, { bars: merged, asOf, at });
+            return { bars: merged, asOf };
           }
-          // 湖里没有这段(或只有半段):记一笔「有人在读」,让同步循环去补。
-          void reader.touch?.(key, Math.max(0, at - window.from)).catch(() => undefined);
         } catch (error) {
           warn(`[dsh-invest] 读行情湖失败,回退上游:${error instanceof Error ? error.message : String(error)}`);
         }
