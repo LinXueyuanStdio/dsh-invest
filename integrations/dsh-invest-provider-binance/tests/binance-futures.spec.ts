@@ -422,6 +422,67 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     await expect(executor.cancel?.(account('testnet'), 'missing')).resolves.toBe(false);
   });
 
+  /*
+   * 条件单在**另一本账**上：`/fapi/v1/openOrders` 与 `/fapi/v1/order` 都看不见它。
+   * 下面三条钉住的是「两边都要认」—— 少任何一条，交易所侧真实存在的止损单都会
+   * 在账本里变成隐形（`-4120` 那次留下的 `coid_543f5c4a34e5` 就是这样一直脏着的）。
+   */
+  it('挂单列表把条件单一起列出来,并归一化成账本认的字段', async () => {
+    const { fetch } = exchange({
+      '/fapi/v1/openOrders': () => reply([{ clientOrderId: 'c1', symbol: 'BTCUSDT' }]),
+      '/fapi/v1/openAlgoOrders': () => reply([{
+        algoId: 77, clientAlgoId: 'stop1', orderType: 'STOP', side: 'SELL',
+        quantity: '0.010', price: '60100.0', triggerPrice: '60000.0', symbol: 'BTCUSDT',
+      }]),
+    });
+    const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 1 });
+    const rows = await executor.openOrders?.(account('testnet'));
+    expect(rows).toHaveLength(2);
+    // 条件单必须带上核心读的那几个字段：clientOrderId / origQty / executedQty / orderId。
+    expect(rows?.[1]).toMatchObject({
+      clientOrderId: 'stop1', orderId: 77, status: 'NEW', type: 'STOP',
+      origQty: '0.010', executedQty: '0', stopPrice: '60000.0',
+    });
+  });
+
+  it('条件单能撤:普通挂单里没有时按 clientAlgoId 走撤单端点', async () => {
+    const { fetch, calls } = exchange({
+      '/fapi/v1/openOrders': () => reply([]),
+      '/fapi/v1/openAlgoOrders': () => reply([{ algoId: 77, clientAlgoId: 'stop1', symbol: 'BTCUSDT' }]),
+      '/fapi/v1/algoOrder': (_url, init) => init?.method === 'DELETE' ? reply({ code: '200', msg: 'success' }) : reply({}),
+    });
+    const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 1 });
+    await expect(executor.cancel?.(account('testnet'), 'stop1')).resolves.toBe(true);
+    const del = calls.find((call) => call.init?.method === 'DELETE')!;
+    expect(new URL(del.url).pathname).toBe('/fapi/v1/algoOrder');
+    expect(new URL(del.url).searchParams.get('clientAlgoId')).toBe('stop1');
+    // 不在任何一边的单子仍然要如实返回 false，不能假装撤成功。
+    await expect(executor.cancel?.(account('testnet'), 'nope')).resolves.toBe(false);
+  });
+
+  it('查条件单状态:普通订单报 -2013 时回落到条件单账', async () => {
+    const order = {
+      resting: true as const, clientOrderId: 'stop1', accountId: 'fut1', instrumentId: 'BTC/USDT',
+      side: 'sell' as const, type: 'limit' as const, qty: 0.01, price: 60000, filledQty: 0, createdAt: 1,
+    };
+    const armed = createBinanceFuturesExecutor({
+      env: creds, now: () => 1,
+      fetch: async (url) => new URL(url).pathname === '/fapi/v1/algoOrder'
+        ? reply({ algoId: 77, clientAlgoId: 'stop1', algoStatus: 'NEW' })
+        : reply({ code: -2013, msg: 'Order does not exist.' }, 400),
+    });
+    // 还没触发 → 仍算挂着的单。报 filled 会让账本提前把这条腿关掉。
+    await expect(armed.orderStatus?.(account('testnet'), order)).resolves.toMatchObject({ status: 'open', filledQty: 0 });
+
+    const canceled = createBinanceFuturesExecutor({
+      env: creds, now: () => 1,
+      fetch: async (url) => new URL(url).pathname === '/fapi/v1/algoOrder'
+        ? reply({ algoId: 77, clientAlgoId: 'stop1', algoStatus: 'CANCELED' })
+        : reply({ code: -2013, msg: 'Order does not exist.' }, 400),
+    });
+    await expect(canceled.orderStatus?.(account('testnet'), order)).resolves.toMatchObject({ status: 'canceled' });
+  });
+
   it('探活:缺凭据、只读 key、开启提现的 key、不可达', async () => {
     const missing = createBinanceFuturesExecutor({ env: {}, fetch: async () => reply({}) });
     await expect(missing.probe?.(account('testnet'))).resolves.toMatchObject({ state: 'unauthorized' });
@@ -755,24 +816,36 @@ describe('Binance USDⓈ-M 永续执行器', () => {
    * 它仍然是限价单，所以 D-25（live 禁市价）依然成立 —— 这条测试钉住的正是
    * 「带 stopPrice 时发的是 STOP 而不是 LIMIT，但字段仍然全是限价单那一套」。
    */
-  it('带 stopPrice 的限价单发成 STOP(止损限价),而不是 LIMIT', async () => {
+  it('带 stopPrice 的限价单走 Algo Order 端点(而不是 /fapi/v1/order)', async () => {
+    /*
+     * 2026-11-01 实测：`/fapi/v1/order` 带 `type: STOP` 会被 `-4120`
+     * （Order type not supported for this endpoint）直接拒掉，并指路 Algo Order API。
+     * 所以这条测试钉住的是**端点归属**，不只是参数名 —— 参数名换了（stopPrice →
+     * triggerPrice、newClientOrderId → clientAlgoId），端点换了（/fapi/v1/algoOrder）。
+     */
     const { fetch, calls } = exchange({
       '/fapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),
-      '/fapi/v1/order': () => reply({ orderId: 21, status: 'NEW', executedQty: '0' }),
+      '/fapi/v1/algoOrder': () => reply({ algoId: 21, clientAlgoId: 'c1', algoStatus: 'NEW' }),
     });
     const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 1 });
     await expect(executor.place({ ...intent, qty: 0.01, limitPrice: 60_100, stopPrice: 60_000 }, account('testnet')))
       .resolves.toMatchObject({ resting: true, clientOrderId: 'c1', type: 'limit', price: 60_100 });
 
     const post = calls.find((call) => call.init?.method === 'POST')!;
+    expect(new URL(post.url).pathname).toBe('/fapi/v1/algoOrder');
     const query = new URL(post.url).searchParams;
+    // 条件单必须声明 algoType，否则端点不知道这是哪本账。
+    expect(query.get('algoType')).toBe('CONDITIONAL');
     expect(query.get('type')).toBe('STOP');
-    expect(query.get('stopPrice')).toBe('60000.0');
+    // 参数改名：stopPrice → triggerPrice。
+    expect(query.get('triggerPrice')).toBe('60000.0');
+    expect(query.get('stopPrice')).toBeNull();
+    // id 改名，但**串的是同一个值** —— 账本那头仍按 clientOrderId 对账。
+    expect(query.get('clientAlgoId')).toBe('c1');
+    expect(query.get('newClientOrderId')).toBeNull();
     expect(query.get('price')).toBe('60100.0');
-    // 仍然是限价单那一套：带 price、带 GTC、带 workingType，且不是市价。
     expect(query.get('timeInForce')).toBe('GTC');
     expect(query.get('workingType')).toBe('MARK_PRICE');
-    // 数量按 stepSize 补齐（0.01 会被格式化成 0.010），这里比数值而不是字面量。
     expect(Number(query.get('quantity'))).toBe(0.01);
   });
 
