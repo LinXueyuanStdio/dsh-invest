@@ -352,3 +352,44 @@ describe('握手阶段的关闭不该把宿主炸掉', () => {
     }
   });
 });
+
+describe('轮询回退的退避', () => {
+  it('连续失败后间隔翻倍,成功一次回到原节奏', async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    const live = createLiveBars({
+      // 前三次失败,第四次成功。
+      bars: async () => {
+        calls += 1;
+        if (calls <= 3) throw new Error('boom');
+        return [{ time: 1, open: 1, high: 1, low: 1, close: 1 }];
+      },
+      // 没有推送描述 = 直接轮询。
+      streams: [],
+      pollIntervalMs: 1_000,
+      warn: () => { /* 失败是预期内的 */ },
+    });
+    const subscription = live.subscribe({ venue: 'x', ticker: 'T', timeframe: '1' }, () => {});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls).toBe(1);
+
+    // 第 1 次失败后:下一次仍是 1 秒(2^0)。
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(calls).toBe(2);
+
+    // 第 2 次失败后:2 秒。1 秒时不该有第三枪。
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(calls).toBe(2);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(calls).toBe(3);
+
+    // 第 3 次失败后:4 秒;第 4 枪成功,随后回到 1 秒。
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(calls).toBe(3);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(calls).toBe(4);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(calls).toBe(5);
+    subscription.stop();
+  });
+});

@@ -148,6 +148,10 @@ export function createLiveBars(options: LiveBarsOptions): LiveBars {
     let reconnectTimer: Timer | undefined;
     let connectTimer: Timer | undefined;
     let attempt = 0;
+    /** 轮询是不是开着(setTimeout 链的开关;WS 一好就关)。 */
+    let polling = false;
+    /** 连续失败次数:退避按它翻倍,成功一次清零。 */
+    let pollFailures = 0;
     /** 每次 stop/重连都会推进它:异步 connect 回来时用它判断这一枪是否已经作废。 */
     let generation = 0;
     const warned = new Set<string>();
@@ -165,8 +169,9 @@ export function createLiveBars(options: LiveBarsOptions): LiveBars {
     };
 
     const clearPollTimer = (): void => {
+      polling = false;
       if (pollTimer === undefined) return;
-      clearInterval(pollTimer);
+      clearTimeout(pollTimer);
       pollTimer = undefined;
     };
 
@@ -214,22 +219,47 @@ export function createLiveBars(options: LiveBarsOptions): LiveBars {
       }
     };
 
+    /**
+     * 下一拍等多久。
+     *
+     * 失败后按 2 的幂拉长(上限 60 秒)。为什么不用固定间隔:一次失败通常意味着
+     * 链路已经不行了(代理断了、节点在切),而 5 秒一拍的重试只会把同一条坏链路
+     * 挤得更死 —— 实测时这里每一拍都在超时,却又每 5 秒再来一次。
+     */
+    const pollDelay = (): number => {
+      if (pollFailures === 0) return pollIntervalMs;
+      return Math.min(60_000, pollIntervalMs * 2 ** (pollFailures - 1));
+    };
+
+    const schedulePoll = (): void => {
+      if (stopped || !polling) return;
+      pollTimer = setTimeout(() => {
+        pollTimer = undefined;
+        void pollOnce();
+      }, pollDelay());
+    };
+
     const pollOnce = async (): Promise<void> => {
-      if (stopped) return;
+      if (stopped || !polling) return;
       try {
         const rows = await options.bars({ ...query, limit: 1 });
         const last = rows.at(-1);
         if (last !== undefined) emit({ bar: last, closed: false, transport: 'polling' });
+        pollFailures = 0;
       } catch (error) {
+        pollFailures = Math.min(pollFailures + 1, 8);
         warnOnce('poll', `轮询 ${query.venue}/${query.ticker} 失败:${String(error)}`);
+      } finally {
+        schedulePoll();
       }
     };
 
     const startPolling = (): void => {
-      if (stopped || pollTimer !== undefined) return;
+      if (stopped || polling) return;
+      polling = true;
       transport = 'polling';
+      // 立刻拉一次(新订阅者不该等满一个间隔),之后按退避链走。
       void pollOnce();
-      pollTimer = setInterval(() => { void pollOnce(); }, pollIntervalMs);
     };
 
     const startReconnect = (): void => {

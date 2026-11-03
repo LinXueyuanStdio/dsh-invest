@@ -49,6 +49,8 @@ interface Watch {
   lastObserveAt: number;
   /** 上一次把缓冲写进行情缓存的时刻;落盘按分钟粒度就够,不必每 tick 都写。 */
   lastPersistAt: number;
+  /** 上一次补历史的时刻(`0` = 还没补过);与 SEED_MIN_INTERVAL_MS 一起做节流。 */
+  lastSeedAt: number;
   /** 每个 Run 已经评估到哪个 bar 时间(只报它之后的切换)。 */
   readonly evaluated: Map<string, number>;
   /** 串行化评估:同一根 bar 的两次推送不能各算一遍并各发一条信号。 */
@@ -157,6 +159,13 @@ const DEFAULT_HISTORY = 200;
 const DEFAULT_MAX_INSTRUMENTS = 64;
 /** 把盯到的 K 线写进缓存的最小间隔。 */
 const PERSIST_INTERVAL_MS = 60_000;
+/**
+ * 两次「补历史」之间至少隔多久。
+ *
+ * 补历史只在 WS 抖动后才有意义,而抖动是常态(代理断一下、节点切一次)。没有这个
+ * 节流,每一次「回到推送」都会重下 200 根 —— 一条慢链路上这是几百 KB 的白烧。
+ */
+const SEED_MIN_INTERVAL_MS = 60_000;
 
 /** 造一个盯盘循环。 */
 export function createMarketWatch(deps: MarketWatchDeps): MarketWatch {
@@ -296,6 +305,9 @@ export function createMarketWatch(deps: MarketWatchDeps): MarketWatch {
 
   /** 首次补历史:脚本需要 warmup,不能从一根 bar 开始算。 */
   const seed = async (watch: Watch): Promise<void> => {
+    // 0 = 还没补过;否则一分钟内不再补(见 SEED_MIN_INTERVAL_MS)。
+    if (watch.lastSeedAt > 0 && now() - watch.lastSeedAt < SEED_MIN_INTERVAL_MS) return;
+    watch.lastSeedAt = now();
     try {
       const rows = await deps.bars({ ...watch.query, limit: historyLimit });
       for (const bar of rows) upsert(watch, bar);
@@ -322,6 +334,7 @@ export function createMarketWatch(deps: MarketWatchDeps): MarketWatch {
       latest: 0,
       lastObserveAt: 0,
       lastPersistAt: 0,
+      lastSeedAt: 0,
       evaluated: new Map(),
       queue: Promise.resolve(),
       instruments: new Set(entries.map((entry) => entry.instrumentId)),
