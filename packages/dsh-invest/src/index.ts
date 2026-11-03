@@ -54,6 +54,7 @@ import { createIndicatorEngineRegistry } from './shared/indicator/registry.ts';
 import type { HostFeed } from './host/feed/index.ts';
 import { handleBarsRoute } from './host/feed/route.ts';
 import { trafficTotal } from './host/feed/meter.ts';
+import { lakeStats } from './host/feed/lake-stats.ts';
 import { createLakeRuntime } from './host/lake/index.ts';
 import { createVenueRegistry } from './host/lake/venues/registry.ts';
 import { createLakeVenueService, type InvestLakeVenues } from './host/lake/venues/service.ts';
@@ -1402,6 +1403,11 @@ export function createInvestHandler(
          * 没了」只能靠抓包回答；有了它，一行 `curl /health` 就能看出是哪条 route。
          */
         traffic: trafficTotal(),
+        /*
+         * 行情湖的命中率:一次读是内存/实时推送/盘上/上游哪一层给的。湖如果是空转的,
+         * 这个数会一直是 0 —— 那正是上一轮靠抓包才发现的问题。
+         */
+        lake: lakeStats().snapshot(),
         ...(extras?.executorFactories === undefined ? {} : { executorFactories: extras.executorFactories() }),
         note: '预览版本:阶段模型 + 宿主行情缓存(/data/:venue/bars,进程内、不落盘)。',
       });

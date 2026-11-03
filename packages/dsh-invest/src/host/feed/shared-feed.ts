@@ -30,6 +30,7 @@ import type {
 } from './index.ts';
 import { DEFAULT_LIMIT, FeedError, MAX_LIMIT, timeframeMs } from './index.ts';
 import type { LiveRegistry } from './live-registry.ts';
+import { lakeStats, type FeedSource } from './lake-stats.ts';
 import type { Venue } from './venues.ts';
 import type { RangeSpec } from '../../shared/market/series.ts';
 import type { EpochMs } from '../../shared/market/time.ts';
@@ -129,6 +130,14 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
     } as SeriesKey;
   }
 
+  /** 计数是旁路:它抛错不该把一次读打断。 */
+  const count = (source: FeedSource): void => {
+    try { lakeStats().record(source); } catch { /* 忽略 */ }
+  };
+  const countGap = (bars: number): void => {
+    try { lakeStats().recordGap(bars); } catch { /* 忽略 */ }
+  };
+
   const toFeedBar = (bar: LakeBar): FeedBar => ({
     time: bar.eventTime,
     open: bar.open,
@@ -166,6 +175,7 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
 
       const cached = windows.get(window.key);
       if (cached !== undefined && at - cached.at < Math.max(ttlMs, query.ttlMs ?? 0)) {
+        count('memory');
         return { bars: [...cached.bars], asOf: cached.asOf };
       }
 
@@ -185,6 +195,7 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
        * 它比一次 REST 新,而且不花流量。
        */
       if (liveFresh && window.limit <= LIVE_TAIL_MAX_LIMIT) {
+        count('live');
         const bars = [liveBar.bar];
         windows.set(window.key, { bars, asOf: at, at });
         return { bars, asOf: at };
@@ -240,6 +251,9 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
               }
             }
             const asOf = merged[merged.length - 1]!.time;
+            // 盘上那份算一次湖命中;缺口补取单独计数(它才是额外的流量)。
+            count('lake');
+            if (fetched.length > 0) countGap(fetched.length);
             windows.set(window.key, { bars: merged, asOf, at });
             return { bars: merged, asOf };
           }
@@ -259,6 +273,7 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
       if (inFlight !== undefined) return inFlight;
 
       const flight = options.inner.bars(query).then(async (result) => {
+        count('upstream');
         failures.delete(window.key);
         windows.set(window.key, { bars: [...result.bars], asOf: result.asOf, at });
         if (reader !== undefined && key !== undefined && reader.record !== undefined) {

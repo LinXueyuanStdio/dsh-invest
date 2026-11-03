@@ -10,6 +10,7 @@
 import { sendError, sendJson, readBody, type HttpRequestLike, type HttpResponseLike } from './http.ts';
 import type { LakeCache, SeriesKey, SeriesSummary } from './types.ts';
 import type { ScopeFile } from './scope.ts';
+import { lakeStats } from '../feed/lake-stats.ts';
 import { ScopeConflictError } from './scope.ts';
 import type { SyncStatus } from './sync.ts';
 import type { VenueRegistry } from './venues/registry.ts';
@@ -86,6 +87,11 @@ export async function handleLakeRoute(
       readOnly: global.readOnly,
       venues,
       cache: { bytes: deps.cache.dbBytes(), series: deps.cache.seriesCount() },
+      /*
+       * 读侧的命中率:与 `/health` 同一个快照函数,口径只能有一份。湖如果空转,
+       * 这里 `hits.lake` 会一直是 0 —— 排查时先看这个数,再看 `venues` 的 pendingJobs。
+       */
+      stats: lakeStats().snapshot(),
     });
     return true;
   }

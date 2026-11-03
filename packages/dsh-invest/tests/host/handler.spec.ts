@@ -109,6 +109,8 @@ describe('GET /health', () => {
     expect(body.traffic).toMatchObject({ windowMs: 60_000, requests: expect.any(Number) });
     const traffic = (body as { traffic?: { byRoute?: unknown } }).traffic;
     expect(traffic?.byRoute).toEqual(expect.any(Array));
+    // 湖的命中率也在 health 里:一次都没读过时 hitRate 是 0,不是 NaN。
+    expect(body.lake).toMatchObject({ hitRate: expect.any(Number), gapFetches: expect.any(Number) });
   });
 
   test('执行器工厂实例化失败在 health 里可见', () => {

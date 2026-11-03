@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { createSharedFeed } from '../../../src/host/feed/shared-feed.ts';
+import { lakeStats } from '../../../src/host/feed/lake-stats.ts';
 import { FeedError } from '../../../src/host/feed/index.ts';
 import type { FeedBar, FeedQuery, HostFeed, Venue } from '../../../src/host/feed/index.ts';
 
@@ -216,5 +217,25 @@ describe('负缓存的错误语义', () => {
     await expect(feed.bars({ ...QUERY, limit: 2 })).rejects.toBeInstanceOf(FeedError);
     // 参数/标的类的错不该被缓存:两次都该打到上游。
     expect(calls).toBe(2);
+  });
+});
+
+describe('湖命中率', () => {
+  it('盘上命中记 lake,缺口补取单独记,全空走上游记 upstream', async () => {
+    lakeStats().reset();
+    const lakeRows = [{ eventTime: 60_000, open: 1, high: 1, low: 1, close: 1 }];
+    const { inner } = fakeInner([{ time: 120_000, open: 1, high: 1, low: 1, close: 2 }]);
+    const lake = {
+      ensure: async () => ({ complete: true, missing: [] }),
+      readSeries: async () => lakeRows,
+      coverage: async () => undefined,
+      record: async () => undefined,
+    };
+    const feed = createSharedFeed({ inner, lake: () => lake as never, now: () => 200_000 });
+    await feed.bars({ ...QUERY, from: 60_000, to: 180_000, limit: 3 });
+    const snapshot = lakeStats().snapshot();
+    expect(snapshot.hits.lake).toBe(1);
+    expect(snapshot.gapFetches).toBe(1);
+    expect(snapshot.gapBars).toBe(1);
   });
 });
