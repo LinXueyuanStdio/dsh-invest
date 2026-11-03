@@ -14,9 +14,10 @@ import { readFile } from 'node:fs/promises';
 import http from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import net from 'node:net';
+import { deflateSync, gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
-import { createProxyFetch, createWebSocketAgent, parseProxyUrl } from '../../../src/host/feed/proxy.ts';
+import { createProxyFetch, createWebSocketAgent, decodeBody, parseProxyUrl } from '../../../src/host/feed/proxy.ts';
 
 /** 一个本机回环服务器。 */
 interface Server {
@@ -448,6 +449,74 @@ describe('WebSocket 经 HTTP 代理', () => {
       });
       expect(outcome).not.toBe('open');
       client.terminate();
+    } finally {
+      await proxy.close();
+      await target.close();
+    }
+  });
+});
+
+
+describe('decodeBody', () => {
+  it('gzip 头就 gunzip', () => {
+    const payload = Buffer.from(JSON.stringify({ symbols: [{ symbol: 'BTCUSDT' }] }));
+    expect(decodeBody('gzip', gzipSync(payload))).toBe(payload.toString('utf8'));
+  });
+
+  it('deflate 头就 inflate', () => {
+    expect(decodeBody('deflate', deflateSync(Buffer.from('[1,2,3]')))).toBe('[1,2,3]');
+  });
+
+  it('缺头或 identity 原样返回', () => {
+    expect(decodeBody(undefined, Buffer.from('{"a":1}'))).toBe('{"a":1}');
+    expect(decodeBody('identity', Buffer.from('{"a":1}'))).toBe('{"a":1}');
+  });
+
+  it('头说 gzip 但体不是 gzip:折成一句可重试的说明,而不是把 zlib 的错误冒出去', () => {
+    expect(() => decodeBody('gzip', Buffer.from('not-gzip'))).toThrow(/解压失败/);
+  });
+});
+
+describe('createProxyFetch 的压缩', () => {
+  it('请求带 accept-encoding: gzip,响应按头解压', async () => {
+    const seen: string[] = [];
+    const payload = JSON.stringify({ symbols: Array.from({ length: 50 }, () => ({ symbol: 'BTCUSDT' })) });
+    const target = await listen(http.createServer((request, response) => {
+      seen.push(String(request.headers['accept-encoding'] ?? ''));
+      const compressed = gzipSync(Buffer.from(payload));
+      response.writeHead(200, {
+        'content-type': 'application/json',
+        'content-encoding': 'gzip',
+        'content-length': String(compressed.length),
+      });
+      response.end(compressed);
+    }));
+    const proxy = await proxyServer();
+    try {
+      const fetch = createProxyFetch(parseProxyUrl(`http://127.0.0.1:${proxy.port}`)!);
+      const response = await fetch(`http://127.0.0.1:${target.port}/fapi/v1/exchangeInfo`);
+      expect(await response.text()).toBe(payload);
+      expect(seen[0]).toContain('gzip');
+      // 计的是解压后的长度:调用方拿到的是完整 JSON。
+      expect(await response.json()).toMatchObject({ symbols: expect.any(Array) });
+    } finally {
+      await proxy.close();
+      await target.close();
+    }
+  });
+
+  it('调用方自己给了 accept-encoding 就不覆盖', async () => {
+    const seen: string[] = [];
+    const target = await listen(http.createServer((request, response) => {
+      seen.push(String(request.headers['accept-encoding'] ?? ''));
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ ok: true }));
+    }));
+    const proxy = await proxyServer();
+    try {
+      const fetch = createProxyFetch(parseProxyUrl(`http://127.0.0.1:${proxy.port}`)!);
+      await fetch(`http://127.0.0.1:${target.port}/x`, { headers: { 'accept-encoding': 'identity' } });
+      expect(seen[0]).toBe('identity');
     } finally {
       await proxy.close();
       await target.close();
