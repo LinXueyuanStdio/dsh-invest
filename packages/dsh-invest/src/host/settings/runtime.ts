@@ -170,6 +170,26 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
           ?? createBarsDiskCache({ root: join(root, '.dsh-invest', 'cache'), warn }),
         // 标的目录也落盘:重启/刷新之后不必再重下那份几 MB 的 exchangeInfo。
         symbolsDisk: createSymbolsDiskCache({ root, warn }),
+        /*
+         * 目录先问湖:与 K 线同一个来源,才不会「图能画、选择器搜不到」。
+         * 湖没起来 / 索引没有 —— 一律 undefined,由磁盘与上游兜底。
+         */
+        lakeIndex: async ({ venue, marketType }) => {
+          const reader = options.lake?.();
+          if (reader?.instruments === undefined) return undefined;
+          try {
+            const files = await reader.instruments(venue, marketType);
+            if (files === undefined || files.length === 0) return undefined;
+            return files.map((file) => ({
+              symbol: file.symbol,
+              marketType: file.marketType,
+              status: file.status,
+              ...(file.tickSize === undefined ? {} : { tickSize: file.tickSize }),
+            }));
+          } catch {
+            return undefined;
+          }
+        },
         // 计量/退避/并发按根共享:即使 feed 因为设置变化重建,状态也还在。
         meter,
         guard,

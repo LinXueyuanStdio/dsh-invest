@@ -32,6 +32,7 @@ function fakeReader(): LakeReader {
     touch: vi.fn(async () => undefined),
     sweep: vi.fn(async () => undefined),
     autoKeys: () => [],
+    instruments: async () => undefined,
   };
 }
 

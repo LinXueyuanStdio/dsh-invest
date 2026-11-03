@@ -947,3 +947,56 @@ describe('24 小时快照(/data/:venue/tickers)', () => {
     await expect(feed.tickers!('nope')).rejects.toMatchObject({ code: 'not-covered' });
   });
 });
+
+describe('标的目录先读湖', () => {
+  const INFO = {
+    symbols: [
+      { symbol: 'BTCUSDT', status: 'TRADING', baseAsset: 'BTC', quoteAsset: 'USDT' },
+      { symbol: 'ETHUSDT', status: 'TRADING', baseAsset: 'ETH', quoteAsset: 'USDT' },
+    ],
+  };
+  const LAKE_VENUE: Venue = {
+    ...TEST_VENUE,
+    lake: { venue: 'binance', marketType: 'usdm', ticker: (ticker) => ticker, timeframe: () => undefined },
+  };
+
+  it('湖里有目录就不打上游(与 K 线同一个来源)', async () => {
+    const calls: string[] = [];
+    const feed = createHostFeed({
+      fetchJson: async (url) => { calls.push(url); return { status: 200, body: INFO } },
+      venues: [LAKE_VENUE],
+      now: () => 1_700_000_000_000,
+      lakeIndex: async ({ marketType }) => [
+        { symbol: 'BTCUSDT', marketType, status: 'TRADING', tickSize: 0.1 },
+        { symbol: 'ETHUSDT', marketType, status: 'SETTLING' },
+        { symbol: 'SOLUSDT', marketType, status: 'TRADING' },
+      ],
+    });
+    const result = await feed.symbols('binance');
+    expect(result.symbols.map((one) => one.ticker)).toEqual(['BTCUSDT', 'SOLUSDT']);
+    expect(result.symbols[0]?.mintick).toBe(0.1);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('湖里没有(或读失败)时落回磁盘/上游', async () => {
+    const calls: string[] = [];
+    const feed = createHostFeed({
+      fetchJson: async (url) => { calls.push(url); return { status: 200, body: INFO } },
+      venues: [LAKE_VENUE],
+      lakeIndex: async () => { throw new Error('lake-unavailable'); },
+    });
+    expect((await feed.symbols('binance')).symbols).toHaveLength(2);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('目录行里编码过的 symbol 会被解回 ticker', async () => {
+    const feed = createHostFeed({
+      fetchJson: async () => { throw new Error('不该打上游'); },
+      venues: [LAKE_VENUE],
+      lakeIndex: async ({ marketType }) => [
+        { symbol: encodeURIComponent('BTC/USDT'), marketType, status: 'TRADING' },
+      ],
+    });
+    expect((await feed.symbols('binance')).symbols[0]?.ticker).toBe('BTC/USDT');
+  });
+});

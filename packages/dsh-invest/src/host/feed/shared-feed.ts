@@ -49,6 +49,11 @@ export interface LakeReaderLike {
   record?(key: SeriesKey, bars: readonly LakeBar[]): Promise<void>;
   /** 读一下就订阅(Task 10);没有它也行。 */
   touch?(key: SeriesKey, sinceMs: number): Promise<void>;
+  /** 湖里的标的目录(目录与 K 线同一个来源);没有它也行。 */
+  instruments?(
+    venue: string,
+    marketType?: string,
+  ): Promise<readonly { symbol: string; marketType: string; status: string; tickSize?: number }[] | undefined>;
 }
 
 /** 构造参数。 */

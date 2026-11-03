@@ -128,6 +128,13 @@ export interface LakeReader {
    * 两条路各写各的会把覆盖算错。
    */
   record(key: SeriesKey, bars: readonly Bar[]): Promise<void>;
+  /**
+   * 湖里某个 venue 的标的目录(`_meta/instruments.index.json`,同步器写的那一份)。
+   *
+   * 让 `/data/:venue/symbols` 先读它:目录与 K 线用**同一个**来源,才不会出现
+   * 「图上能画、选择器里搜不到」的两份缓存。
+   */
+  instruments(venue: string, marketType?: string): Promise<readonly InstrumentFile[] | undefined>;
   /** 读即订阅:记一次读,必要时把它加进订阅文件。 */
   touch(key: SeriesKey, sinceMs: number): Promise<void>;
   /** 淘汰长时间没读的自动订阅。 */
@@ -309,6 +316,9 @@ export function createLakeService(
     },
     async record(key, bars) {
       return await required().record(key, bars);
+    },
+    async instruments(venue, marketType) {
+      return await required().instruments(venue, marketType);
     },
     async touch(key, sinceMs) {
       return await required().touch(key, sinceMs);
