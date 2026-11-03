@@ -10,6 +10,7 @@
  * @module dsh-invest/client/components/trading-workspace-page
  */
 
+import { shouldPollNow } from '../panel-visibility.ts';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import type { RunSummary } from '../../shared/trading/index.ts';
@@ -275,7 +276,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
           const delay = Math.min(150 * 2 ** (emptyRetries.current - 1), 1_000);
           emptyRetryTimer.current = window.setTimeout(() => {
             emptyRetryTimer.current = undefined;
-            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+            if (!shouldPollNow()) return;
             void load();
           }, delay);
           return next;
@@ -381,7 +382,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   useEffect(() => {
     let seen = `${getSessionId() ?? ''}|${getRequestWorkspace() ?? ''}`;
     const timer = window.setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (!shouldPollNow()) return;
       const key = `${getSessionId() ?? ''}|${getRequestWorkspace() ?? ''}`;
       if (key === seen) return;
       seen = key;
@@ -400,7 +401,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
    */
   useEffect(() => {
     const wake = (): void => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (!shouldPollNow()) return;
       void load();
     };
     document.addEventListener('visibilitychange', wake);
@@ -420,7 +421,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
    */
   useEffect(() => {
     const timer = window.setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (!shouldPollNow()) return;
       void load();
     }, 10_000);
     return () => { window.clearInterval(timer); };

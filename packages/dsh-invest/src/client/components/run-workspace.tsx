@@ -7,6 +7,7 @@
  * @module dsh-invest/client/components/run-workspace
  */
 
+import { shouldPollNow } from '../panel-visibility.ts';
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { Toast } from '@deepseek-ai/dsh-client-ui-primitives';
 import { CalendarDays, Copy, FolderOpen, Gauge, Play, Receipt, Square, TrendingDown, TrendingUp, Wallet } from 'lucide-react';
@@ -1065,7 +1066,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
     if (run.execution.kind === 'backtest' || run.status !== 'running') return undefined;
     const timer = window.setInterval(() => {
       // 页面在后台就跳过这一拍:5 秒一次的账户/挂单读不该为看不见的页面打上游。
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (!shouldPollNow()) return;
       void load();
       setFactsNonce((value) => value + 1);
     }, 5_000);

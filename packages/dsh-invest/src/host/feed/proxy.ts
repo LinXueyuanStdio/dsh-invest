@@ -153,7 +153,13 @@ function withAcceptEncoding(headers: Record<string, string>): Record<string, str
  * @returns 解码后的文本。
  */
 export function decodeBody(encoding: string | undefined, payload: Buffer): string {
-  const value = (encoding ?? '').trim().toLowerCase();
+  /*
+   * 空体不是错误:204/304 本来没有 body,中间层也可能把 gzip 头留在一条空响应上。
+   * 在这里抛「解压失败」会把一次成功的读变成错误。
+   */
+  if (payload.length === 0) return '';
+  // 多值编码(`gzip, br`)取第一个:我们请求的只有 gzip,剩下的不是我们谈下来的。
+  const value = ((encoding ?? '').trim().toLowerCase().split(',')[0] ?? '').trim();
   if (value === '' || value === 'identity') return payload.toString('utf8');
   try {
     if (value === 'gzip' || value === 'x-gzip') return gunzipSync(payload).toString('utf8');

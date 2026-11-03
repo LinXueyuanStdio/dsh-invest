@@ -28,6 +28,10 @@ function fakeReader(): LakeReader {
     fundingCoverage: vi.fn(async () => undefined),
     ensure: vi.fn(async () => ({ complete: true, missing: [] })),
     ensureFunding: vi.fn(async () => ({ complete: true, missing: [] })),
+    record: vi.fn(async () => undefined),
+    touch: vi.fn(async () => undefined),
+    sweep: vi.fn(async () => undefined),
+    autoKeys: () => [],
   };
 }
 
@@ -78,6 +82,10 @@ function fakeDeps(root: string, enqueue: LakeRouteDeps['syncer']['enqueue']): La
     writeScope: async (scope) => scope,
     rebuildCache: async () => undefined,
     listSeries: async () => [],
+    // 读即订阅的三个口子(Task 10);这个替身只关心 ensure 的入队。
+    touch: async () => undefined,
+    sweep: async () => undefined,
+    autoKeys: () => [],
   };
 }
 

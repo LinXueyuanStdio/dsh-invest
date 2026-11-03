@@ -523,3 +523,14 @@ describe('createProxyFetch 的压缩', () => {
     }
   });
 });
+
+describe('decodeBody 的边界', () => {
+  it('空体不报错(204/304 或中间层改写了头)', () => {
+    expect(decodeBody('gzip', Buffer.alloc(0))).toBe('');
+  });
+
+  it('多值编码取第一个(我们只要 gzip)', () => {
+    const payload = Buffer.from('{"a":1}');
+    expect(decodeBody('gzip, br', gzipSync(payload))).toBe('{"a":1}');
+  });
+});

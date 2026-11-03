@@ -64,6 +64,14 @@ export function createAutoSubscriptions(options: AutoSubscriptionOptions): AutoS
   const idleMs = options.idleMs ?? DEFAULT_IDLE_MS;
   /** 被读过的序列 → 最后读的时刻与跨度。 */
   const touched = new Map<string, { key: SeriesKey; at: number; sinceMs: number }>();
+  /**
+   * 第一次 sweep 无条件写一次。
+   *
+   * 进程重启后内存里没有任何 touch 记录,而磁盘上还留着上一次会话写下的 auto
+   * 条目 —— 只在「删到了东西」时才写的话,那些条目永远不会被清掉,于是「关掉面板
+   * 再重启」仍然在后台采集。第一次 sweep 就是清账的时机。
+   */
+  let settled = false;
 
   /** 从内存重建 auto 条目(按 venue+marketType 分组)。 */
   const autoEntries = (): ScopeEntry[] => {
@@ -130,7 +138,10 @@ export function createAutoSubscriptions(options: AutoSubscriptionOptions): AutoS
         touched.delete(id);
         changed = true;
       }
-      if (changed) await persist();
+      if (changed || !settled) {
+        settled = true;
+        await persist();
+      }
     },
     list() {
       return [...touched.values()].map((entry) => entry.key);

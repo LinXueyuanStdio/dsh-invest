@@ -256,3 +256,15 @@ describe('插件 venue 的晚注册', () => {
     expect(await runtime.feed()).toBe(await runtime.feed());
   });
 });
+
+describe('runtime.fetchJson', () => {
+  it('解构出来也能用(不依赖 this),而且与行情共用同一个出站面', async () => {
+    const { fetchJson } = makeRuntime(async () => ({
+      status: 200,
+      text: async () => '{"ok":true}',
+      json: async () => ({ ok: true }),
+    }));
+    const transport = await fetchJson();
+    await expect(transport('https://example.test/x')).resolves.toMatchObject({ status: 200 });
+  });
+});

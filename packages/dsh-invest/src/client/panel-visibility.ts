@@ -13,6 +13,18 @@
  * @module dsh-invest/client/panel-visibility
  */
 
+/**
+ * 现在这一拍该不该发请求。
+ *
+ * 定时器**不拆**,只跳过这一拍:隐藏时拆、恢复时重建会让「多久刷新一次」取决于你
+ * 什么时候切回来。没有 document 时算该发(失败开放,与可见性同一套纪律)。
+ * @returns 文档可见时为 true。
+ */
+export function shouldPollNow(): boolean {
+  if (typeof document === 'undefined') return true;
+  return document.visibilityState !== 'hidden';
+}
+
 /** 可见性面。 */
 export interface PanelVisibility {
   isVisible(): boolean;

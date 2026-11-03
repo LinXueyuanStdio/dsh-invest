@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { createSharedFeed } from '../../../src/host/feed/shared-feed.ts';
+import { FeedError } from '../../../src/host/feed/index.ts';
 import type { FeedBar, FeedQuery, HostFeed, Venue } from '../../../src/host/feed/index.ts';
 
 const VENUE: Venue = {
@@ -14,7 +15,12 @@ const VENUE: Venue = {
   timeframes: ['1'],
   maxLimit: 1500,
   notCoveredStatus: [400],
-  lake: { venue: 'binance', marketType: 'usdm', ticker: (ticker) => ticker, timeframe: (tf) => (tf === '1' ? '1m' : undefined) },
+  lake: {
+    venue: 'binance',
+    marketType: 'usdm',
+    ticker: (ticker) => ticker,
+    timeframe: (tf) => (tf === '1' ? '1m' : tf === 'D' ? '1d' : undefined),
+  },
 };
 
 const QUERY: FeedQuery = { venue: 'binancefutures', ticker: 'BTCUSDT', timeframe: '1' };
@@ -100,7 +106,7 @@ describe('shared feed', () => {
     let now = 10_000;
     let calls = 0;
     const inner = {
-      bars: async () => { calls += 1; throw new Error('ETIMEDOUT'); },
+      bars: async () => { calls += 1; throw new FeedError('upstream-error', 'ETIMEDOUT'); },
       symbols: async () => ({ symbols: [], asOf: 0 }),
       venues: [VENUE],
     } as unknown as HostFeed;
@@ -132,5 +138,54 @@ describe('湖里的数据不完整时', () => {
     const result = await feed.bars({ ...QUERY, from: 60_000, to: 660_000, limit: 10 });
     expect(result.bars).toHaveLength(10);
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe('窗口落在未来时(自选日线的 today+DAY)', () => {
+  it('湖仍然可用,并且把实时那一根并进来', async () => {
+    // 湖里存的是 LakeBar(`eventTime`),不是 FeedBar(`time`)。
+    const rows = Array.from({ length: 3 }, (_, index) => ({
+      eventTime: index * 86_400_000,
+      open: 1, high: 1, low: 1, close: 1,
+    }));
+    const { calls, inner } = fakeInner();
+    const lake = {
+      ensure: async () => ({ complete: true, missing: [] }),
+      readSeries: async () => rows,
+      coverage: async () => undefined,
+      record: async () => undefined,
+    };
+    const now = 2 * 86_400_000 + 1_000;
+    const feed = createSharedFeed({
+      inner,
+      lake: () => lake as never,
+      now: () => now,
+      live: () => ({
+        last: () => ({ bar: { time: now - 1_000, open: 1, high: 1, low: 1, close: 9 }, closed: false, transport: 'websocket' }),
+        subscribe: () => ({ stop: () => {}, transport: () => 'websocket' }),
+        stats: () => ({ keys: 1, listeners: 1 }),
+        stop: () => {},
+      }),
+    });
+    // to 在未来(今天 + 一天):湖里只有已收盘的日线,实时那根来自推送。
+    const result = await feed.bars({ ...QUERY, timeframe: 'D', from: 0, to: now + 86_400_000, limit: 10 });
+    expect(calls).toHaveLength(0);
+    expect(result.bars.at(-1)?.close).toBe(9);
+  });
+});
+
+describe('负缓存的错误语义', () => {
+  it('not-covered 不进负缓存,而且原样抛出 FeedError(不是裸 Error)', async () => {
+    let calls = 0;
+    const inner = {
+      bars: async () => { calls += 1; throw new FeedError('not-covered', '没有这个标的'); },
+      symbols: async () => ({ symbols: [], asOf: 0 }),
+      venues: [VENUE],
+    } as unknown as HostFeed;
+    const feed = createSharedFeed({ inner, lake: () => undefined, now: () => 10_000 });
+    await expect(feed.bars({ ...QUERY, limit: 2 })).rejects.toBeInstanceOf(FeedError);
+    await expect(feed.bars({ ...QUERY, limit: 2 })).rejects.toBeInstanceOf(FeedError);
+    // 参数/标的类的错不该被缓存:两次都该打到上游。
+    expect(calls).toBe(2);
   });
 });

@@ -69,3 +69,22 @@ describe('auto subscriptions', () => {
     expect(scope.subscriptions[0]?.symbols).toEqual(['SOLUSDT']);
   });
 });
+
+describe('重启之后的残留', () => {
+  it('新进程第一次 sweep 会清掉上一次会话留下的 auto 条目', async () => {
+    const root = await tempRoot();
+    await writeScope(root, {
+      version: 1,
+      revision: 5,
+      subscriptions: [
+        { venue: 'binance', marketType: 'usdm', symbols: ['BTCUSDT'], kinds: ['trade'], tf: ['5m'], since: '-90d', auto: true },
+        { venue: 'binance', marketType: 'spot', symbols: ['ETHUSDT'], kinds: ['trade'], tf: ['1h'], since: '-30d' },
+      ],
+    });
+    const auto = createAutoSubscriptions({ root, now: () => 0 });
+    await auto.sweep();
+    const scope = await readScope(root);
+    expect(scope.subscriptions).toHaveLength(1);
+    expect(scope.subscriptions[0]?.symbols).toEqual(['ETHUSDT']);
+  });
+});

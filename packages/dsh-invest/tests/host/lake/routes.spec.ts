@@ -44,6 +44,10 @@ function deps(): LakeRouteDeps {
       enqueue: () => 7, cancel: (id: number) => id === 7,
     } as never,
     readScope: async () => scope,
+    // 读即订阅的三个口子(Task 10):控制面不碰它们,但要满足依赖形状。
+    touch: async () => undefined,
+    sweep: async () => undefined,
+    autoKeys: () => [],
     writeScope: async (next, expected) => {
       if (expected !== undefined && expected !== scope.revision) throw new ScopeConflictError(expected, scope.revision);
       return { ...next, revision: scope.revision + 1 };

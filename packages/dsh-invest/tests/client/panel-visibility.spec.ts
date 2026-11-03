@@ -5,7 +5,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { observePanelVisibility } from '../../src/client/panel-visibility.ts';
+import { observePanelVisibility, shouldPollNow } from '../../src/client/panel-visibility.ts';
 
 /** 一个可手动驱动的 IntersectionObserver。 */
 function stubIntersectionObserver() {
@@ -62,5 +62,15 @@ describe('observePanelVisibility', () => {
     fire(false);
     expect(seen).toEqual([true]);
     expect(() => { visibility.dispose(); }).not.toThrow();
+  });
+});
+
+describe('shouldPollNow', () => {
+  it('页面在后台就不该发这一拍(定时器不拆,恢复后自然续上)', () => {
+    const spy = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    expect(shouldPollNow()).toBe(false);
+    spy.mockReturnValue('visible');
+    expect(shouldPollNow()).toBe(true);
+    spy.mockRestore();
   });
 });
