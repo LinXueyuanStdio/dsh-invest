@@ -210,13 +210,22 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
       if (reader !== undefined && key !== undefined && window.to <= at) {
         try {
           const bars = await reader.readSeries(key, { from: window.from as EpochMs, to: window.to as EpochMs, last: window.limit });
-          if (bars.length > 0) {
+          /*
+           * **只接受能覆盖整个窗口的那一份**。湖是按需采集的,一条序列完全可能只有
+           * 半段(刚开始读、或者历史还没补到);拿半段答题会让图表比改动前少一大截,
+           * 而少掉的那一截用户是看不见的。宁可回退一次上游,也不要静默变短。
+           */
+          const expected = Math.min(window.limit, Math.max(1, Math.ceil((window.to - window.from) / tfMs)));
+          const covers = bars.length >= expected
+            && bars[0]!.eventTime <= window.from + 1.5 * tfMs
+            && bars[bars.length - 1]!.eventTime >= window.to - 2 * tfMs;
+          if (covers) {
             const feedBars = bars.map(toFeedBar);
             remember(query, feedBars);
             windows.set(window.key, { bars: feedBars, asOf: bars[bars.length - 1]!.eventTime, at });
             return { bars: feedBars, asOf: bars[bars.length - 1]!.eventTime };
           }
-          // 湖里没有这段:记一笔「有人在读」,让同步循环去补(Task 10)。
+          // 湖里没有这段(或只有半段):记一笔「有人在读」,让同步循环去补。
           void reader.touch?.(key, Math.max(0, at - window.from)).catch(() => undefined);
         } catch (error) {
           warn(`[dsh-invest] 读行情湖失败,回退上游:${error instanceof Error ? error.message : String(error)}`);
