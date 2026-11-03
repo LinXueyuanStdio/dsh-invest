@@ -592,26 +592,36 @@ describe('外观配置持久化', () => {
 describe('providers', () => {
   it('核心只自带宿主适配器;直连 provider 全部由插件注册', () => {
     const providers = createVelaProviders();
+    /*
+     * 裸 id **也**在表里,而且指向宿主:老图文档写 `BINANCE:BTCUSDT`(没有 `.HOST`),
+     * 缺这个 key 时 Vela 会回落它自带的内置 provider —— 从浏览器直连交易所,绕开
+     * 宿主(实测每分钟 ~1.9 MB,见 providers.spec.ts)。
+     */
     expect(Object.keys(providers).sort()).toEqual([
+      'binance',
       'binance.host',
+      'coinbase',
       'coinbase.host',
+      'hyperliquid',
       'hyperliquid.host',
     ]);
+    expect(providers['binance']?.()).toBe(hostProviders.binance);
   });
 
   it('插件注册的直连 provider 进表;注销后消失', () => {
+    // 用**不在** providerIds 里的 id:kraken 这类没有宿主 venue 的源,直连实现才有意义。
     const off = registerClientChartProvider({
-      id: 'binance',
+      id: 'kraken',
       create: () => ({ kind: 'fake' }),
       timeframes: ['60'],
     });
     try {
       const providers = createVelaProviders();
-      expect(providers['binance']?.()).toEqual({ kind: 'fake' });
+      expect(providers['kraken']?.()).toEqual({ kind: 'fake' });
     } finally {
       off();
     }
-    expect(createVelaProviders()['binance']).toBeUndefined();
+    expect(createVelaProviders()['kraken']).toBeUndefined();
   });
 
   it('宿主适配器是**同一个实例**(否则 lastAsOf 永远读到 undefined)', () => {
@@ -638,10 +648,10 @@ describe('providers', () => {
   });
 
   it('插件注册的直连 provider 每次造新的(它们各自持有交易所缓存)', () => {
-    const off = registerClientChartProvider({ id: 'coinbase', create: () => ({}) });
+    const off = registerClientChartProvider({ id: 'bybit', create: () => ({}) });
     try {
       const providers = createVelaProviders();
-      expect(providers['coinbase']?.()).not.toBe(providers['coinbase']?.());
+      expect(providers['bybit']?.()).not.toBe(providers['bybit']?.());
     } finally {
       off();
     }
@@ -649,10 +659,14 @@ describe('providers', () => {
 
   it('自定义 provider id 进表:注册名是 `<id>.host`,实例唯一', () => {
     const providers = createVelaProviders(['myapi', 'BINANCE']);
+    // 裸 id 只给**启用的**源(这里只有 binance 与 myapi);coinbase/hyperliquid 没在
+    // providerIds 里,只剩核心预置的 `.host`。
     expect(Object.keys(providers).sort()).toEqual([
+      'binance',
       'binance.host',
       'coinbase.host',
       'hyperliquid.host',
+      'myapi',
       'myapi.host',
     ]);
     expect(providers['myapi.host']?.()).toBe(providers['myapi.host']?.());

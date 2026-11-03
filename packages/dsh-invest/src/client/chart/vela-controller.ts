@@ -201,8 +201,21 @@ export function createVelaProviders(
     const id = providerId.toLowerCase();
     const key = `${id}.host`;
     // 内置/插件直连已经在表里;重复赋值没有意义,而覆盖会换掉它们的唯一实例。
-    if (providers[key] !== undefined) continue;
-    providers[key] = () => hostProviderFor(id);
+    if (providers[key] === undefined) providers[key] = () => hostProviderFor(id);
+    /*
+     * **裸 id 也必须指向宿主**。
+     *
+     * 老图文档里的标的写作 `BINANCE:BTCUSDT`(没有 `.HOST`)。表里缺这个 key 时,
+     * Vela 会回落到它**自带的** provider —— 那是从浏览器直连交易所:实测
+     * `api.binance.com` ≈1 MB、`api.hyperliquid.xyz` ≈0.8 MB,而且 Vela 在建索引
+     * 时按 provider 逐个拉,页面开着就每分钟重来一遍。绕开宿主 = 没有代理、没有
+     * gzip、没有行情湖、`/health` 也看不见。
+     *
+     * 宿主对这些 id 都有 venue(设置里的 providers 与插件 venue),所以裸 id 交给
+     * 宿主永远是对的那一边;插件注册的浏览器直连实现只保留「不在 providerIds 里」
+     * 的那些(见上面的循环与本函数末尾)。
+     */
+    providers[id] = () => hostProviderFor(id);
   }
   return providers;
 }
