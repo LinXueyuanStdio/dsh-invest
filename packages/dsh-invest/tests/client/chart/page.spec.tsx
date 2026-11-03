@@ -1010,7 +1010,10 @@ describe('设置对话框:打开、读取失败与保存', () => {
     );
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
-    // 控制器已经建好,但设置还没到:provider 列表里还没有自定义源。
+    /*
+     * 只注册「这张图用到的 venue」之后,建控制器时表里只有文档里的源;文档写的是
+     * `MYAPI:BTC`,而 `myapi` 还不存在于设置里(设置还没到),所以这里为空。
+     */
     expect(providerIdsSeen.at(-1)).toEqual([]);
 
     await flush(async () => {

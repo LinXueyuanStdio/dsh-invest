@@ -376,6 +376,24 @@ export function createVelaController(
   let destroyed = false;
   /** 已经交给 Vela 的 provider 键(小写,含 `.host` 后缀);避免重复注册。 */
   const registeredProviders = new Set<string>();
+  /** 把一个 provider 登记进 Vela(幂等;已销毁时是空操作)。 */
+  const registerAll = (providerIds: readonly string[]): void => {
+    /*
+     * 设置是页面打开之后才到的(两条独立请求),所以自定义数据源可能在 workspace
+     * 已经建好之后才出现。`data.registerProvider` 支持运行时登记,并且登记本身会
+     * 解开「provider 还没到」而挂起的加载 —— 不需要重设标的。
+     *
+     * 已销毁就什么都不做:设置请求可能比页面卸载晚一拍,而那时 workspace 已经
+     * 拆掉了(在拆掉的图上注册 provider 会碰到已释放的内部表)。
+     */
+    if (destroyed) return;
+    for (const providerId of providerIds) {
+      const key = providerId.trim();
+      if (key === '' || registeredProviders.has(key)) continue;
+      registeredProviders.add(key);
+      currentCell().chart.data.registerProvider(key, hostProviderFor(key));
+    }
+  };
   /** 正在加深深度的市场(`cell|symbol|timeframe`),防止连续拖动重复下发。 */
   const deepening = new Set<string>();
   /** 已经确认"再往左也没有了"的市场;不记住就会在创世点反复打空请求。 */
@@ -686,7 +704,8 @@ export function createVelaController(
       // 单图/多图都以 active cell 为端口的作用对象;`c1` 只是首个槽位的名字。
       cell = workspace.active ?? workspace.cell(CELL_ID)!;
       mounted = true;
-      for (const key of Object.keys(options.providers)) registeredProviders.add(key.toLowerCase());
+      // 注册名原样入账(与 `ensureProviders` 同一个键):改大小写会让同一个源被登记两次。
+      for (const key of Object.keys(options.providers)) registeredProviders.add(key);
 
       if (options.drawings !== undefined) applyDrawings(options.drawings);
       if (options.studies !== undefined) {
@@ -855,7 +874,11 @@ export function createVelaController(
 
     async setSymbol(symbol) {
       // 历史写法(`BINANCE.HOST:BTCUSDT`)读进来就归一,写出去只有裸写法。
-      currentCell().setSymbol(bareSymbol(symbol));
+      const bare = bareSymbol(symbol);
+      // 只注册「用到的源」之后,切到一个还没登记的源要先把它补上,否则解析不到。
+      const colon = bare.indexOf(':');
+      if (colon > 0) registerAll([bare.slice(0, colon)]);
+      currentCell().setSymbol(bare);
     },
 
     async setTimeframe(timeframe) {
@@ -863,22 +886,7 @@ export function createVelaController(
     },
 
     ensureProviders(providerIds) {
-      /*
-       * 设置是页面打开之后才到的(两条独立请求),所以自定义数据源可能在 workspace
-       * 已经建好之后才出现。`data.registerProvider` 支持运行时登记,并且登记本身会
-       * 解开「provider 还没到」而挂起的加载 —— 不需要重设标的。
-       *
-       * 已销毁就什么都不做:设置请求可能比页面卸载晚一拍,而那时 workspace 已经
-       * 拆掉了(在拆掉的图上注册 provider 会碰到已释放的内部表)。
-       */
-      if (destroyed) return;
-      for (const providerId of providerIds) {
-        // 注册名 = 裸 id:一个源一个名字,全部由宿主取数(`bareSymbol` 归一历史写法)。
-        const key = providerId;
-        if (registeredProviders.has(key)) continue;
-        registeredProviders.add(key);
-        currentCell().chart.data.registerProvider(key, hostProviderFor(providerId));
-      }
+      registerAll(providerIds);
     },
 
     async runScript(source): Promise<IndicatorOutput> {
