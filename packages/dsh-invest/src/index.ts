@@ -54,7 +54,6 @@ import { createIndicatorEngineRegistry } from './shared/indicator/registry.ts';
 import type { HostFeed } from './host/feed/index.ts';
 import { handleBarsRoute } from './host/feed/route.ts';
 import { trafficTotal } from './host/feed/meter.ts';
-import { createFetchJsonFor } from './host/feed/index.ts';
 import { createLakeRuntime } from './host/lake/index.ts';
 import { createVenueRegistry } from './host/lake/venues/registry.ts';
 import { createLakeVenueService, type InvestLakeVenues } from './host/lake/venues/service.ts';
@@ -2241,9 +2240,13 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         console.info('[dsh-invest] webServer 不可用,/dsh-invest 路由未注册(右侧栏界面不受影响)。');
         return;
       }
+      /*
+       * 湖的出站面必须与行情**共用同一个实例**:每次请求新建一个 `createFetchJsonFor`
+       * 会让退避与计量各记各的(旧实现就是那样,还把设置按 cwd 回退读了一遍)。
+       */
       lakeHttp = async (url, init) => {
-        const settingsStore = await runtime.settings(undefined);
-        return createFetchJsonFor(await settingsStore.read(), { warn: console.warn })(url, init);
+        const fetchJson = await runtime.fetchJson();
+        return fetchJson(url, init);
       };
       const lakeRuntime = createLakeRuntime({
         workspace: () => process.env.DSH_INVEST_WORKSPACE ?? process.cwd(),

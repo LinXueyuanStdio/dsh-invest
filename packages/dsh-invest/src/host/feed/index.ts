@@ -31,6 +31,7 @@ import type { InvestSettings, ProxySettings } from '../../shared/settings.ts';
 import type { BarsDiskCache } from './bars-cache.ts';
 import { createLru } from './lru.ts';
 import type { TrafficMeter } from './meter.ts';
+import type { OutboundGuard, Semaphore } from './guard.ts';
 import { createProxyFetch, parseProxyUrl, type ProxyEndpoint } from './proxy.ts';
 import {
   createVenues,
@@ -148,16 +149,31 @@ function isAbortError(error: unknown): boolean {
 export function createFetchJson(
   doFetch: FetchImpl = (input, init) => fetch(input, init),
   timeoutMs = DEFAULT_TIMEOUT_MS,
-  options: { readonly meter?: TrafficMeter } = {},
+  options: {
+    readonly meter?: TrafficMeter;
+    readonly guard?: OutboundGuard;
+    readonly semaphore?: Semaphore;
+  } = {},
 ): FetchJson {
   const meter = options.meter;
+  const guard = options.guard;
+  const semaphore = options.semaphore;
   return async (url, init) => {
+    /*
+     * 退避在**拨号之前**:上一次读这个端点是超时/5xx,这一次连请求都不发。
+     * 这是打断「慢链路 → 超时 → 立刻重试 → 更慢」那条死循环的唯一一刀。
+     */
+    const wait = guard?.admit(url);
+    if (wait !== undefined) {
+      throw new FeedError('rate-limited', `上游请求被退避(${Math.ceil(wait / 1_000)} 秒后重试)。`);
+    }
     const signal = AbortSignal.timeout(timeoutMs);
     let status = 0;
     let raw: string | undefined;
     let body: unknown;
     try {
-      const response = await doFetch(url, { ...init, signal });
+      const dial = (): Promise<Awaited<ReturnType<FetchImpl>>> => doFetch(url, { ...init, signal });
+      const response = await (semaphore === undefined ? dial() : semaphore.run(dial));
       status = response.status;
       if (typeof response.text === 'function') {
         try {
@@ -182,6 +198,8 @@ export function createFetchJson(
         }
       }
     } catch (error) {
+      // 超时与网络错误都是「暂时性」:退避它,别让 5 秒一轮的调用方把它变成风暴。
+      guard?.fail(url);
       if (isAbortError(error)) {
         throw new Error(`上游请求超时(${timeoutMs}ms),请稍后重试。`);
       }
@@ -198,6 +216,12 @@ export function createFetchJson(
         ok: status >= 200 && status < 300,
       });
     }
+    /*
+     * 状态码也是失败的一种:429 是交易所明说「别来了」,5xx 是它自己坏了。
+     * 4xx 里的其余(400/404)是调用方的错 —— 退避它只会把参数错误藏起来。
+     */
+    if (status >= 200 && status < 300) guard?.succeed(url);
+    else if (status === 429 || status >= 500) guard?.fail(url);
     return { status, body };
   };
 }
@@ -240,6 +264,10 @@ export interface FeedTransportOptions {
    * 用同一个实例,`/health` 才答得出「这个工作区刚拉了多少」。
    */
   readonly meter?: TrafficMeter;
+  /** 失败退避;每个工作区一份(与 meter 同生命周期)。 */
+  readonly guard?: OutboundGuard;
+  /** 并发闸;一次 tick 里 26 个标的各一条请求,必须先排队再拨号。 */
+  readonly semaphore?: Semaphore;
 }
 
 /**
@@ -253,8 +281,16 @@ export interface FeedTransportOptions {
  * @returns 上游读取面。
  */
 /** 只有给了 meter 才多传一个对象:旧调用方的三参形态保持不变。 */
-function meterOption(options: FeedTransportOptions): { meter?: TrafficMeter } {
-  return options.meter === undefined ? {} : { meter: options.meter };
+function meterOption(options: FeedTransportOptions): {
+  meter?: TrafficMeter;
+  guard?: OutboundGuard;
+  semaphore?: Semaphore;
+} {
+  return {
+    ...(options.meter === undefined ? {} : { meter: options.meter }),
+    ...(options.guard === undefined ? {} : { guard: options.guard }),
+    ...(options.semaphore === undefined ? {} : { semaphore: options.semaphore }),
+  };
 }
 
 export function createFetchJsonForProxy(
