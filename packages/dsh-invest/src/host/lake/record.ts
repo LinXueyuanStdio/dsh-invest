@@ -2,7 +2,7 @@
  * 写入编排：唯一把 bar 落到 tail + 热缓存的入口。
  *
  * 顺序固定：校验/去重 → 追加 tail（fsync 后才继续）→ 一个事务写热行与水位。
- * `append` 抛错原样上抛（磁盘满是不能吞的事实）；库失败由缓存内部折成 warn。
+ * `append` 抛错原样上抛（磁盘满是不能吞的事实）；缓存写失败只 warn（它是派生副本）。
  *
  * @module dsh-invest/host/lake/record
  */
@@ -12,8 +12,7 @@ import { coverageOf, type SeriesCoverage } from './coverage.ts';
 import { mkdir, stat } from 'node:fs/promises';
 import { seriesDir, seriesIdOf, tailPath } from './paths.ts';
 import { readSeries } from './read.ts';
-import { segmentsOf } from './segments.ts';
-import { appendTail, readTail } from './tail.ts';
+import { appendTail, tailIndexOf } from './tail.ts';
 import { withSeriesLock } from './serial.ts';
 import { TF_MS, validateBar, type LakeCache, type SeriesKey } from './types.ts';
 
@@ -47,14 +46,13 @@ export async function recordBars(
     await (deps.append ?? appendTail)(path, list);
 
     // tail 才是事实：索引按**整条 tail** 重算（新追加的那几根会把相邻的旧段连起来）。
-    const tail = await readTail(path);
     const info = await stat(path).catch(() => undefined);
-    deps.cache.setTailIndex(seriesIdOf(key), {
-      segments: segmentsOf(tail.map((value) => value.eventTime), TF_MS[key.tf]),
-      rows: tail.length,
-      bytes: info?.size ?? 0,
-      mtime: info?.mtimeMs ?? 0,
-    });
+    try {
+      deps.cache.setTailIndex(seriesIdOf(key), await tailIndexOf(path, TF_MS[key.tf]));
+    } catch (error) {
+      // 缓存是派生副本：写不进去不能让一次已经 fsync 的追加变成失败。
+      deps.warn(`[lake] tail 索引写入失败（tail 已是事实）: ${error instanceof Error ? error.message : String(error)}`);
+    }
 
     const coverage = await coverageOf(deps.root, key);
     if (coverage !== undefined) {

@@ -1,7 +1,8 @@
-import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, open as openFile, readFile, rename, rm, stat, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { parquetWriteFile } from 'hyparquet-writer';
 import { openLakeCache } from '../../../src/host/lake/cache.ts';
 import { compactSeries, thresholdReached, type CompactIO } from '../../../src/host/lake/compact.ts';
 import { listParts, seriesDir, seriesIdOf, tailPath } from '../../../src/host/lake/paths.ts';
@@ -116,5 +117,61 @@ describe('lake compaction', () => {
       indexedAt: expect.any(Number),
     }]);
     expect(lake.tailIndex(seriesId)?.rows).toBe(0);
+  });
+
+  it('tail 全在 part 中时也刷新 covered 的索引行（崩溃窗口不留旧段）', async () => {
+    await setup();
+    const lake = openCache();
+    const seriesId = seriesIdOf(key);
+    const first = await compactSeries({ root, cache: lake }, key);
+    // 模拟「part 已落盘、索引行还没写」的崩溃窗口。
+    lake.removePart(seriesId, first!.name);
+    expect(lake.partsOf(seriesId)).toEqual([]);
+
+    // 同样的两根又回到 tail：整批都已在 part 里，走「只清 tail」分支。
+    await appendTail(tailPath(root, key), [bar(T0, 1, 2, 0, 1.5), bar(T0 + TF, 2, 3, 1, 2.5)]);
+    const again = await compactSeries({ root, cache: lake }, key);
+    expect(again?.name).toBe(first?.name);
+    const info = await stat(join(seriesDir(root, key), first!.name));
+    expect(lake.partsOf(seriesId)).toEqual([{
+      file: first!.name,
+      segments: [[T0, T0 + TF]],
+      rows: 2,
+      bytes: info.size,
+      mtime: info.mtimeMs,
+      indexedAt: expect.any(Number),
+    }]);
+    expect(lake.tailIndex(seriesId)?.rows).toBe(0);
+  });
+
+  it('同名覆盖写不会 unlink 刚写的 part（unlinkOverlapping 跳过 final）', async () => {
+    root = await mkdtemp(join(tmpdir(), 'lake-compact-'));
+    await mkdir(seriesDir(root, key), { recursive: true });
+    await appendTail(tailPath(root, key), [bar(T0, 1, 2, 0, 1.5), bar(T0 + 2 * TF, 2, 3, 1, 2.5)]);
+    const lake = openCache();
+    const unlinked: string[] = [];
+    const io: CompactIO = {
+      writeParquet: (file, cols) => parquetWriteFile({ filename: file, columnData: cols as never }),
+      syncFile: async (file) => {
+        const handle = await openFile(file, 'r+');
+        try { await handle.sync(); } finally { await handle.close(); }
+      },
+      rename,
+      unlink: async (file) => { unlinked.push(file); await unlink(file); },
+    };
+    const first = await compactSeries({ root, cache: lake, io }, key);
+    await appendTail(tailPath(root, key), [
+      bar(T0, 1, 2, 0, 7),
+      bar(T0 + TF, 2, 3, 1, 8),
+      bar(T0 + 2 * TF, 3, 4, 2, 9),
+    ]);
+    const again = await compactSeries({ root, cache: lake, io }, key);
+
+    // 同名覆盖写时 overlapping 里包含 final 自己：它绝不能被当成旧 part 删掉。
+    expect(again?.path).toBe(first?.path);
+    expect(unlinked).not.toContain(first!.path);
+    expect((await listParts(seriesDir(root, key))).map((part) => part.name)).toEqual([first!.name]);
+    expect((await stat(first!.path)).size).toBeGreaterThan(0);
+    expect(lake.partsOf(seriesIdOf(key))).toHaveLength(1);
   });
 });

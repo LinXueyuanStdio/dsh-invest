@@ -94,4 +94,19 @@ describe('lake record', () => {
       mtime: second.mtimeMs,
     });
   });
+
+  it('tail 索引写入失败只 warn，不能让已 fsync 的追加变成失败', async () => {
+    const cache = await setup();
+    vi.mocked(cache.setTailIndex).mockImplementation(() => { throw new Error('SQLITE_FULL: database or disk is full'); });
+    const warned: string[] = [];
+    const result = await recordBars({ root, cache, warn: (message) => warned.push(message), now: () => 1 }, key, [
+      bar(T0, 1, 1, 1, 1),
+    ]);
+    expect(result.accepted).toBe(1);
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toContain('SQLITE_FULL');
+    // tail 是事实：索引写不进去，热行与 bar 都不受影响。
+    expect((await readTail(tailPath(root, key))).map((value) => value.eventTime)).toEqual([T0]);
+    expect(cache.recordBarsTx).toHaveBeenCalledTimes(1);
+  });
 });

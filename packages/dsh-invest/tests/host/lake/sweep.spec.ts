@@ -1,9 +1,10 @@
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { openLakeCache } from '../../../src/host/lake/cache.ts';
 import { compactSeries } from '../../../src/host/lake/compact.ts';
-import { seriesDir, seriesIdOf, tailPath } from '../../../src/host/lake/paths.ts';
+import { listParts, seriesDir, seriesIdOf, tailPath } from '../../../src/host/lake/paths.ts';
 import { sweepCompaction } from '../../../src/host/lake/sweep.ts';
 import { appendTail, readTail } from '../../../src/host/lake/tail.ts';
 import { bar, type LakeCache, type SeriesKey } from '../../../src/host/lake/types.ts';
@@ -24,6 +25,10 @@ function fakeCache(state: { lastCompactedAt: number } = { lastCompactedAt: 0 }):
     })),
     setFacts: vi.fn(),
     markCompacted: vi.fn((_: string, at: number) => { state.lastCompactedAt = at; }),
+    // 压实/合并现在会把 cache 传下去并维护覆盖索引。
+    putPart: vi.fn(),
+    removePart: vi.fn(),
+    setTailIndex: vi.fn(),
   } as unknown as LakeCache;
 }
 
@@ -73,6 +78,38 @@ describe('lake compaction sweep', () => {
     });
     expect(result.compacted).toBe(1);
     expect(warned.some((message) => message.includes('BTCUSDT'))).toBe(true);
+  });
+
+  it('压实把覆盖索引进真实缓存，且与磁盘一致', async () => {
+    await seed(key, 2000);
+    const lake = openLakeCache({ path: join(root, '_cache', 'lake.sqlite'), lakeRoot: root, now: () => 1, warn: () => {} });
+    try {
+      const result = await sweepCompaction({
+        root,
+        cache: lake,
+        now: () => T0 + 2000 * 300_000,
+        warn: () => {},
+        force: true,
+      });
+      expect(result.compacted).toBe(1);
+
+      const parts = await listParts(seriesDir(root, key));
+      expect(parts).toHaveLength(1);
+      const part = parts[0]!;
+      const info = await stat(part.path);
+      expect(lake.partsOf(seriesIdOf(key))).toEqual([{
+        file: part.name,
+        segments: [[T0, T0 + 1999 * 300_000]],
+        rows: 2000,
+        bytes: info.size,
+        mtime: info.mtimeMs,
+        // sweep 把 now 一路传给 compact，索引行也用同一个时钟。
+        indexedAt: T0 + 2000 * 300_000,
+      }]);
+      expect(lake.tailIndex(seriesIdOf(key))?.rows).toBe(0);
+    } finally {
+      lake.close();
+    }
   });
 });
 

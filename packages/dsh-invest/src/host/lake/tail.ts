@@ -12,7 +12,8 @@
 
 import { open, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import type { Bar } from '../../shared/market/series.ts';
-import { barFromJson } from './types.ts';
+import { segmentsOf } from './segments.ts';
+import { barFromJson, type SeriesTailIndex } from './types.ts';
 
 /** 追加一批 bar（先截断半行）。 */
 export async function appendTail(path: string, bars: readonly Bar[]): Promise<void> {
@@ -45,6 +46,25 @@ export async function readTail(path: string): Promise<Bar[]> {
     byTime.set(value.eventTime, value);
   }
   return [...byTime.values()].sort((a, b) => a.eventTime - b.eventTime);
+}
+
+/**
+ * tail 的覆盖索引行。
+ *
+ * 空 tail（含文件不存在）写全零：`segments: []` 表示「tail 已清空」，不是「还没索引过」。
+ * 零值也是 compaction 清 tail 后写的口径，两处必须一致，否则索引器会把清空后的 tail
+ * 当成「与磁盘不符」反复重读。
+ */
+export async function tailIndexOf(path: string, tfMs: number): Promise<SeriesTailIndex> {
+  const bars = await readTail(path);
+  if (bars.length === 0) return { segments: [], rows: 0, bytes: 0, mtime: 0 };
+  const info = await stat(path).catch(() => undefined);
+  return {
+    segments: segmentsOf(bars.map((value) => value.eventTime), tfMs),
+    rows: bars.length,
+    bytes: info?.size ?? 0,
+    mtime: info?.mtimeMs ?? 0,
+  };
 }
 
 /** tail 的事实：首尾、行数、字节、mtime。 */

@@ -17,13 +17,13 @@
  * @module dsh-invest/host/lake/indexer
  */
 
-import { rename, stat } from 'node:fs/promises';
+import { rename } from 'node:fs/promises';
 import { readPartBars } from './compact.ts';
 import { listPartsDetailed, listSeriesDirs, seriesDir, seriesIdOf, tailPath, type PartFile } from './paths.ts';
 import { mergeSegments, segmentsOf, type Segment } from './segments.ts';
 import { withSeriesLock } from './serial.ts';
-import { readTail } from './tail.ts';
-import { TF_MS, type Bar, type LakeCache, type SeriesKey, type SeriesTailIndex } from './types.ts';
+import { tailIndexOf } from './tail.ts';
+import { TF_MS, type Bar, type LakeCache, type SeriesKey } from './types.ts';
 
 /** 索引器依赖。 */
 export interface IndexerDeps {
@@ -79,20 +79,6 @@ async function quarantine(part: PartFile): Promise<string> {
   }
 }
 
-async function tailIndexOf(root: string, key: SeriesKey, tfMs: number): Promise<SeriesTailIndex> {
-  const path = tailPath(root, key);
-  const bars = await readTail(path);
-  // 空 tail（含文件不存在）写全零：`segments: []` 表示「tail 已清空」，不是「还没索引过」。
-  if (bars.length === 0) return { segments: [], rows: 0, bytes: 0, mtime: 0 };
-  const info = await stat(path).catch(() => undefined);
-  return {
-    segments: segmentsOf(bars.map((value) => value.eventTime), tfMs),
-    rows: bars.length,
-    bytes: info?.size ?? 0,
-    mtime: info?.mtimeMs ?? 0,
-  };
-}
-
 async function indexUnlocked(deps: IndexerDeps, key: SeriesKey, seriesId: string): Promise<IndexResult> {
   const dir = seriesDir(deps.root, key);
   const listing = await listPartsDetailed(dir);
@@ -136,7 +122,7 @@ async function indexUnlocked(deps: IndexerDeps, key: SeriesKey, seriesId: string
     deps.warn(`[lake] part 目录未读全，保留已有索引 ${dir}: ${listing.error === undefined ? '有文件无法 stat' : describe(listing.error)}`);
   }
 
-  deps.cache.setTailIndex(seriesId, await tailIndexOf(deps.root, key, tfMs));
+  deps.cache.setTailIndex(seriesId, await tailIndexOf(tailPath(deps.root, key), tfMs));
   return { unknown: mergeSegments(unknown), complete: listing.complete };
 }
 
