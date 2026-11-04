@@ -18,7 +18,7 @@
  */
 
 import { execFileSync, spawn } from 'node:child_process';
-import { copyFile, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,6 +31,43 @@ const CCXT_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-ccxt');
 const FMP_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-fmp');
 const LONGBRIDGE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-longbridge');
 const PLUGIN_DIR = join(ROOT, 'packages', 'dsh-invest-watchlist');
+
+/**
+ * 子进程里的 `pnpm` 必须是**仓库钉的那个**（根 `package.json` 的 `packageManager`）。
+ *
+ * profile 的 `pnpm-workspace.yaml` 是 `packages: ['.']`：pnpm 11 允许直接
+ * `pnpm add`，而 pnpm 8 会报 `ERR_PNPM_ADDING_TO_ROOT` 让 e2e 在「注册插件」
+ * 这一步就死 —— 报错还指向 pnpm 的 workspace 规则，看不出是版本问题。
+ * `dsh plugin add` 内部起的是 PATH 上的 pnpm，所以这里写一个 shim 把 PATH 前面占住。
+ *
+ * 用 `corepack pnpm@<钉住的版本>`：它在任何 cwd 下都解析到同一个版本，不读
+ * profile 目录（那里没有 `packageManager`）。
+ *
+ * @param home - 本次运行的临时 DSH_HOME。
+ * @returns 含 pnpm shim 的目录；没有 corepack 时返回 undefined（沿用 PATH）。
+ */
+async function pinnedPnpmDir(home) {
+  if (process.platform === 'win32') return undefined;
+  let version;
+  try {
+    const manifest = JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8'));
+    version = String(manifest.packageManager ?? '').replace(/^pnpm@/u, '');
+  } catch {
+    return undefined;
+  }
+  if (version === '') return undefined;
+  try {
+    execFileSync('corepack', ['--version'], { stdio: 'ignore' });
+  } catch {
+    console.warn('[e2e] 没有 corepack:子进程沿用 PATH 上的 pnpm(版本不一致时 dsh plugin 可能失败)');
+    return undefined;
+  }
+  const dir = join(home, 'bin');
+  await mkdir(dir, { recursive: true });
+  // 双引号包住路径:临时目录名里可能有空格。
+  await writeFile(join(dir, 'pnpm'), `#!/bin/sh\nexec corepack pnpm@${version} "$@"\n`, { mode: 0o755 });
+  return dir;
+}
 
 /** 本机/CI 的 dsh 命令是否存在。 */
 function requireDsh() {
@@ -82,7 +119,7 @@ function runOptional(command, args, options = {}) {
 }
 
 /** 启动 dsh web 并解析带 token 的 URL。 */
-function startDsh({ home, workspace }) {
+function startDsh({ home, workspace, pnpmDir }) {
   const child = spawn('dsh', ['web', '--no-open', '--port', '0'], {
     cwd: workspace,
     env: {
@@ -90,6 +127,7 @@ function startDsh({ home, workspace }) {
       HOME: home,
       DSH_HOME: home,
       DSH_INVEST_WORKSPACE: workspace,
+      ...(pnpmDir === undefined ? {} : { PATH: `${pnpmDir}:${process.env.PATH ?? ''}` }),
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -169,6 +207,9 @@ async function main() {
   // 这样默认工作区自动创建且隔离，不需要用户手选工作区。
   const documents = join(home, 'documents');
   const workspace = join(documents, 'deepseek-harness', 'default-workspace');
+  // 子进程（dsh → 它内部的 pnpm）用仓库钉的那个 pnpm，见 pinnedPnpmDir。
+  const pnpmDir = await pinnedPnpmDir(home);
+  if (pnpmDir !== undefined) console.info(`[e2e] 子进程 pnpm: ${pnpmDir}（corepack 按 packageManager 解析）`);
   let dsh;
   let exitCode = 1;
   try {
@@ -200,7 +241,11 @@ async function main() {
     );
 
     // 注册必须是“包目录”，不是仓库根（仓库根没有 dsh 元数据）。
-    const env = { ...process.env, DSH_HOME: home };
+    const env = {
+      ...process.env,
+      DSH_HOME: home,
+      ...(pnpmDir === undefined ? {} : { PATH: `${pnpmDir}:${process.env.PATH ?? ''}` }),
+    };
     runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-watchlist'], { env });
     runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-tencent-finance'], { env });
     runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-binance'], { env });
@@ -244,7 +289,7 @@ async function main() {
       && (process.env.LONGBRIDGE_ACCESS_TOKEN ?? '') === '') {
       console.warn('[e2e] 没有 LONGBRIDGE_OAUTH_TOKEN / LONGBRIDGE_ACCESS_TOKEN:e2e/longbridge 的故事会失败');
     }
-    dsh = startDsh({ home, workspace });
+    dsh = startDsh({ home, workspace, pnpmDir });
     const appUrl = await dsh.url;
     console.log(`\n[e2e] DSH: ${appUrl}`);
     console.log(`[e2e] workspace: ${workspace}`);
