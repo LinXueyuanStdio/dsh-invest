@@ -26,6 +26,15 @@ export interface ProviderStory {
   readonly ticker: string;
   /** 返回非空字符串就 skip(缺凭据这类环境前提)。 */
   readonly skip?: () => string | undefined;
+  /**
+   * 允许从哪些 venue 拿到 bars,缺省只有 `id`。
+   *
+   * 东财 / 上交所 / 深交所三家共用同一批 ETF 代码(510050、159915 …),选择器里
+   * 同一个 ticker 会出现多行、且**看不到它属于哪一家** —— 点哪一行取决于登记顺序。
+   * 所以这三条故事各自证明「目录在、点得中、图出得来」,具体哪家供的数据由第 1 段的
+   * 目录探测(`/data/<venue>/symbols` 200 且非空)来钉。
+   */
+  readonly acceptBarsFrom?: readonly string[];
 }
 
 /** 一条 `/data/:venue/symbols` 的探测结果。 */
@@ -132,14 +141,17 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
    *                                     与界面无关);
    *   · 压根没有这个源的 bars 请求   → **失败**:点中了却没切过去,是我们的 bug。
    */
-  const barsOf = (): string[] => responses.filter((one) => one.includes(`/data/${story.id}/bars`));
+  const venues = story.acceptBarsFrom ?? [story.id];
+  const barsOf = (): string[] => responses.filter(
+    (one) => venues.some((venue) => one.includes(`/data/${venue}/bars`)),
+  );
   const deadline = Date.now() + 60_000;
   while (Date.now() < deadline && barsOf().length === 0) await page.waitForTimeout(500);
   const bars = barsOf();
   if (bars.length === 0) {
     // eslint-disable-next-line no-console
     console.log(`[e2e] provider/${story.id} 点击后没有发出 bars 请求;最近的 /data/ 响应:`, responses.slice(-5));
-    throw new Error(`点中 ${story.name} 的 ${story.ticker} 之后没有发出 /data/${story.id}/bars 请求`);
+    throw new Error(`点中 ${story.name} 的 ${story.ticker} 之后没有发出 /data/{${venues.join('|')}}/bars 请求`);
   }
   if (!bars.some((one) => one.startsWith('200 '))) {
     const status = bars[bars.length - 1]?.slice(0, 3) ?? '—';
