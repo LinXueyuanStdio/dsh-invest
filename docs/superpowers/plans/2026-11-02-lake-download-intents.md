@@ -462,8 +462,9 @@ git commit -m "feat(lake): 暂停/完成/尝试事实存储"
 
 **Interfaces:**
 - Produces: `interface WorkItem { intentId: string; key: SeriesKey; from: number; to: number }`
-- Produces: `targetEnd(intent, market, completion, now): number`
-- Produces: `planWork(deps: { intents; suppressions; completions; attempts; markets: Map<string, Market>; now; coverage(key, range): Promise<CoverageSegment[]>; maxWindowMs? }): Promise<WorkItem[]>`
+- Produces: `targetEnd(intent, market, completion, now, tf): number`
+- Produces: `planWork(deps: { intents; suppressions; completions; attempts; markets: Map<string, Market>; now; symbolsOf(intent); coverage(key, range): Promise<CoverageSegment[]>; maxWindowMs? }): Promise<WorkItem[]>`
+- Markets are keyed by `marketKeyOf(venue, marketType)`; same symbol in two markets is distinct.
 
 - [ ] **Step 1: 写失败测试**
 
@@ -529,7 +530,7 @@ Expected: FAIL
 
 - [ ] **Step 3: 实现**
 
-`tick`：读 stores → `planWork` → 每项按市场 weight 桶执行 → `driver.fetchBars` → `recordBars` → `appendAttempt`；异常按 `classifyError` 记 attempt/退避；末尾对 once latest 覆盖为 0 时 `setCompletion`。不写队列。
+`tick`：读 stores → 构建 `markets`（key=`marketKeyOf`）→ `planWork` → 每项按市场 weight 桶执行 → `driver.fetchBars` → `recordBars` → `appendAttempt`；异常按 `classifyError` 记 attempt/退避；末尾对 once latest 覆盖为 0 时 `setCompletion`。不写队列。
 
 - [ ] **Step 4: 跑测试确认通过**
 
