@@ -641,7 +641,7 @@ git commit -m "feat(lake): Intent 入口与运行时接线"
 - Test: `tests/host/lake/routes.spec.ts`、`tests/host/lake/storage.spec.ts`
 
 **Interfaces:**
-- `GET /lake/series?venue=&marketType=&symbol=&kind=&tf=&from=&to=` → `{ series: SeriesView[] }`，每行含 `segments` 与 `wantedBy`
+- `GET /lake/series?intentId=&venue=&marketType=&symbol=&kind=&tf=&from=&to=&limit=&cursor=` → `{ series: SeriesView[]; nextCursor }`，每行含 `segments` 与 `wantedBy`；带 `intentId` 时按该 Intent 的 selector 展开、按 symbol 分页
 - `GET /lake/coverage?seriesId=…` → 单序列 `segments`
 - `GET /lake/markets` → `{ markets: MarketView[] }`（`marketOfDriver` + `readIndex` 的标的数 + `health/rate`）
 - `GET /lake/markets/:venue/:marketType/symbols?q=&order=symbol|volume&limit=&cursor=`
@@ -651,7 +651,12 @@ git commit -m "feat(lake): Intent 入口与运行时接线"
 - [ ] **Step 1: 写失败测试**
 
 ```ts
-it('series 返回每个 kind/tf 的 segments 与 wantedBy', async () => { /* ... */ });
+it('series 按 intent 展开并分页，返回每个 kind/tf 的 segments 与 wantedBy', async () => {
+  // intent 覆盖 3 个 symbol、2 个 tf；limit=2 时第一页 2 个 symbol，nextCursor 非空
+  expect(body.series.length).toBe(4);
+  expect(body.series[0].segments[0].status).toBe('covered');
+  expect(body.nextCursor).not.toBeNull();
+});
 it('storage 汇总 part/tail/cache；reindex 后 unknown 变 covered', async () => { /* ... */ });
 ```
 
