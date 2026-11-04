@@ -100,7 +100,7 @@ describe('lake part / tail 覆盖索引', () => {
   it('part 与 tail 索引可写可读可删', async () => {
     const path = await makePath();
     const cache = openLakeCache({ path, lakeRoot: root, now: () => 1, warn: () => {} });
-    cache.putPart(SERIES, { file: FIRST, segments: [[T0, T0 + 900_000]], rows: 4, bytes: 100, indexedAt: T0 });
+    cache.putPart(SERIES, { file: FIRST, segments: [[T0, T0 + 900_000]], rows: 4, bytes: 100, mtime: 11, indexedAt: T0 });
     expect(cache.partsOf(SERIES)[0]?.segments).toEqual([[T0, T0 + 900_000]]);
     cache.setTailIndex(SERIES, { segments: [[T0 + 900_000, T0 + 1_200_000]], rows: 1, bytes: 10, mtime: T0 });
     expect(cache.tailIndex(SERIES)?.rows).toBe(1);
@@ -112,12 +112,12 @@ describe('lake part / tail 覆盖索引', () => {
   it('putPart 按 (series_id, file) 替换，partsOf 按文件名升序且不串序列', async () => {
     const path = await makePath();
     const cache = openLakeCache({ path, lakeRoot: root, now: () => 1, warn: () => {} });
-    cache.putPart(SERIES, { file: FIRST, segments: [[T0, T0 + 900_000]], rows: 4, bytes: 100, indexedAt: 1 });
-    cache.putPart(SERIES, { file: SECOND, segments: [[T0 + 900_000, T0 + 1_800_000]], rows: 4, bytes: 90, indexedAt: 2 });
-    cache.putPart(SERIES, { file: FIRST, segments: [[T0, T0 + 1_800_000]], rows: 8, bytes: 190, indexedAt: 3 });
+    cache.putPart(SERIES, { file: FIRST, segments: [[T0, T0 + 900_000]], rows: 4, bytes: 100, mtime: 1, indexedAt: 1 });
+    cache.putPart(SERIES, { file: SECOND, segments: [[T0 + 900_000, T0 + 1_800_000]], rows: 4, bytes: 90, mtime: 2, indexedAt: 2 });
+    cache.putPart(SERIES, { file: FIRST, segments: [[T0, T0 + 1_800_000]], rows: 8, bytes: 190, mtime: 3, indexedAt: 3 });
     expect(cache.partsOf(SERIES)).toEqual([
-      { file: FIRST, segments: [[T0, T0 + 1_800_000]], rows: 8, bytes: 190, indexedAt: 3 },
-      { file: SECOND, segments: [[T0 + 900_000, T0 + 1_800_000]], rows: 4, bytes: 90, indexedAt: 2 },
+      { file: FIRST, segments: [[T0, T0 + 1_800_000]], rows: 8, bytes: 190, mtime: 3, indexedAt: 3 },
+      { file: SECOND, segments: [[T0 + 900_000, T0 + 1_800_000]], rows: 4, bytes: 90, mtime: 2, indexedAt: 2 },
     ]);
     expect(cache.partsOf('other:spot:ETHUSDT:trade:5m')).toEqual([]);
     cache.close();
@@ -126,8 +126,8 @@ describe('lake part / tail 覆盖索引', () => {
   it('removePart 只删指定文件', async () => {
     const path = await makePath();
     const cache = openLakeCache({ path, lakeRoot: root, now: () => 1, warn: () => {} });
-    cache.putPart(SERIES, { file: FIRST, segments: [[T0, T0 + 900_000]], rows: 4, bytes: 100, indexedAt: 1 });
-    cache.putPart(SERIES, { file: SECOND, segments: [[T0 + 900_000, T0 + 1_800_000]], rows: 4, bytes: 90, indexedAt: 2 });
+    cache.putPart(SERIES, { file: FIRST, segments: [[T0, T0 + 900_000]], rows: 4, bytes: 100, mtime: 1, indexedAt: 1 });
+    cache.putPart(SERIES, { file: SECOND, segments: [[T0 + 900_000, T0 + 1_800_000]], rows: 4, bytes: 90, mtime: 2, indexedAt: 2 });
     cache.removePart(SERIES, FIRST);
     expect(cache.partsOf(SERIES).map((part) => part.file)).toEqual([SECOND]);
     cache.removePart(SERIES, 'missing.parquet');
@@ -150,11 +150,11 @@ describe('lake part / tail 覆盖索引', () => {
     const path = await makePath();
     const segments: [number, number][] = [[T0, T0 + 900_000], [T0 + 1_200_000, T0 + 1_800_000]];
     const first = openLakeCache({ path, lakeRoot: root, now: () => 1, warn: () => {} });
-    first.putPart(SERIES, { file: FIRST, segments, rows: 8, bytes: 100, indexedAt: T0 });
+    first.putPart(SERIES, { file: FIRST, segments, rows: 8, bytes: 100, mtime: 7, indexedAt: T0 });
     first.setTailIndex(SERIES, { segments: [[T0 + 2_100_000, T0 + 2_400_000]], rows: 2, bytes: 20, mtime: T0 + 9 });
     first.close();
     const reopened = openLakeCache({ path, lakeRoot: root, now: () => 2, warn: () => {} });
-    expect(reopened.partsOf(SERIES)).toEqual([{ file: FIRST, segments, rows: 8, bytes: 100, indexedAt: T0 }]);
+    expect(reopened.partsOf(SERIES)).toEqual([{ file: FIRST, segments, rows: 8, bytes: 100, mtime: 7, indexedAt: T0 }]);
     expect(reopened.tailIndex(SERIES)).toEqual({ segments: [[T0 + 2_100_000, T0 + 2_400_000]], rows: 2, bytes: 20, mtime: T0 + 9 });
     reopened.close();
   });
@@ -168,15 +168,34 @@ describe('lake part / tail 覆盖索引', () => {
     legacy.exec('DROP TABLE series_part; DROP TABLE series_tail;');
     legacy.close();
     const reopened = openLakeCache({ path, lakeRoot: root, now: () => 2, warn: () => {} });
-    reopened.putPart(SERIES, { file: FIRST, segments: [[T0, T0]], rows: 1, bytes: 1, indexedAt: 1 });
+    reopened.putPart(SERIES, { file: FIRST, segments: [[T0, T0]], rows: 1, bytes: 1, mtime: 1, indexedAt: 1 });
     expect(reopened.partsOf(SERIES)).toHaveLength(1);
+    reopened.close();
+  });
+
+  it('老库的 series_part 缺 mtime 列时补列，旧行读成 0 且可被覆盖', async () => {
+    const path = await makePath();
+    const first = openLakeCache({ path, lakeRoot: root, now: () => 1, warn: () => {} });
+    first.putPart(SERIES, { file: FIRST, segments: [[T0, T0 + 900_000]], rows: 4, bytes: 100, mtime: 123, indexedAt: 1 });
+    first.close();
+    // 模拟加 mtime 之前建的库：user_version 已是当前版本，但表里没有这一列。
+    const legacy = new DatabaseSync(path);
+    legacy.exec('ALTER TABLE series_part DROP COLUMN mtime');
+    legacy.close();
+    const reopened = openLakeCache({ path, lakeRoot: root, now: () => 2, warn: () => {} });
+    // 旧行照常可读，mtime 为 0 —— 索引器据此判定「与磁盘不一致」并重读一次。
+    expect(reopened.partsOf(SERIES)).toEqual([
+      { file: FIRST, segments: [[T0, T0 + 900_000]], rows: 4, bytes: 100, mtime: 0, indexedAt: 1 },
+    ]);
+    reopened.putPart(SERIES, { file: FIRST, segments: [[T0, T0 + 900_000]], rows: 4, bytes: 100, mtime: 456, indexedAt: 2 });
+    expect(reopened.partsOf(SERIES)[0]?.mtime).toBe(456);
     reopened.close();
   });
 
   it('deleteSeries 一并清掉 part / tail 索引', async () => {
     const path = await makePath();
     const cache = openLakeCache({ path, lakeRoot: root, now: () => 1, warn: () => {} });
-    cache.putPart(SERIES, { file: FIRST, segments: [[T0, T0 + 900_000]], rows: 4, bytes: 100, indexedAt: 1 });
+    cache.putPart(SERIES, { file: FIRST, segments: [[T0, T0 + 900_000]], rows: 4, bytes: 100, mtime: 1, indexedAt: 1 });
     cache.setTailIndex(SERIES, { segments: [[T0, T0]], rows: 1, bytes: 1, mtime: T0 });
     cache.deleteSeries(SERIES);
     expect(cache.partsOf(SERIES)).toEqual([]);

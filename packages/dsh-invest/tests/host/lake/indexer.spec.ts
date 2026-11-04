@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { parquetWriteFile } from 'hyparquet-writer';
@@ -58,27 +58,61 @@ describe('lake 按需索引器', () => {
   it('一个带洞的 part 索引成两段（按真实 eventTime，不按文件名）', async () => {
     const lake = await setup();
     const file = await writePart(key, [bar(T0, 1, 1, 1, 1), bar(T0 + 2 * TF, 2, 2, 2, 2)]);
+    const info = await stat(file);
     const { unknown } = await indexSeries(deps(), key);
     expect(unknown).toEqual([]);
     expect(lake.partsOf(seriesIdOf(key))).toEqual([{
       file: basename(file),
       segments: [[T0, T0], [T0 + 2 * TF, T0 + 2 * TF]],
       rows: 2,
-      bytes: (await stat(file)).size,
+      bytes: info.size,
+      mtime: info.mtimeMs,
       indexedAt: expect.any(Number),
     }]);
   });
 
-  it('已索引的 part 不重读，后出现的 part 会被补扫', async () => {
+  it('同名 part 被覆盖写后会重读，旧覆盖被替换（洞补上了）', async () => {
+    const lake = await setup();
+    const file = await writePart(key, [bar(T0, 1, 1, 1, 1), bar(T0 + 2 * TF, 2, 2, 2, 2)]);
+    await indexSeries(deps(), key);
+    expect(lake.partsOf(seriesIdOf(key))[0]!.segments).toEqual([[T0, T0], [T0 + 2 * TF, T0 + 2 * TF]]);
+    // 压实把中间那根补进同一个文件名：覆盖区间没变，内容变了。
+    await writePart(key, [bar(T0, 1, 1, 1, 1), bar(T0 + TF, 2, 2, 2, 2), bar(T0 + 2 * TF, 3, 3, 3, 3)]);
+    const info = await stat(file);
+    const { unknown } = await indexSeries(deps(), key);
+    expect(unknown).toEqual([]);
+    expect(lake.partsOf(seriesIdOf(key))).toEqual([{
+      file: basename(file),
+      segments: [[T0, T0 + 2 * TF]],
+      rows: 3,
+      bytes: info.size,
+      mtime: info.mtimeMs,
+      indexedAt: expect.any(Number),
+    }]);
+  });
+
+  it('bytes 相同但 mtime 变了也会重读', async () => {
+    const lake = await setup();
+    const file = await writePart(key, [bar(T0, 1, 1, 1, 1), bar(T0 + TF, 2, 2, 2, 2)]);
+    await indexSeries(deps(), key);
+    const info = await stat(file);
+    const seriesId = seriesIdOf(key);
+    // 伪造一行「字节数对得上、mtime 对不上、段是错的」索引：只有比 mtime 才会发现不一致。
+    lake.putPart(seriesId, {
+      file: basename(file), segments: [[T0, T0]], rows: 1, bytes: info.size, mtime: info.mtimeMs - 1, indexedAt: 1,
+    });
+    await indexSeries(deps(), key);
+    expect(lake.partsOf(seriesId)[0]).toMatchObject({
+      segments: [[T0, T0 + TF]], rows: 2, bytes: info.size, mtime: info.mtimeMs,
+    });
+  });
+
+  it('未索引的 part 会被补扫', async () => {
     const lake = await setup();
     const first = await writePart(key, [bar(T0, 1, 1, 1, 1)]);
     await indexSeries(deps(), key);
-    // 已索引的 part 不再重读：这是「只补扫未索引 part」的直接结果，
-    // 代价是 compact 同名覆盖写之后索引可能落后于文件内容（下次全量重建才修）。
-    await writeFile(first, '索引之后才损坏的内容');
     const second = await writePart(key, [bar(T0 + TF, 2, 2, 2, 2)]);
-    const { unknown } = await indexSeries(deps(), key);
-    expect(unknown).toEqual([]);
+    expect((await indexSeries(deps(), key)).unknown).toEqual([]);
     expect(lake.partsOf(seriesIdOf(key)).map((part) => part.file)).toEqual([basename(first), basename(second)]);
   });
 
@@ -93,14 +127,36 @@ describe('lake 按需索引器', () => {
     expect(lake.partsOf(seriesIdOf(key)).map((part) => part.file)).toEqual([basename(second)]);
   });
 
-  it('读不出的 parquet 记为 unknown，不写覆盖索引', async () => {
+  it('读不出的 part 隔离为 .corrupt，unknown 合并不写覆盖索引', async () => {
     const lake = await setup();
     const warnings: string[] = [];
-    const file = await writeUnreadablePart(key, T0, T0 + 4 * TF);
+    const first = await writeUnreadablePart(key, T0, T0 + TF);
+    const second = await writeUnreadablePart(key, T0 + TF, T0 + 2 * TF);
     const { unknown } = await indexSeries(deps((message) => warnings.push(message)), key);
-    expect(unknown).toEqual([[T0, T0 + 4 * TF]]);
+    // 两个相接的文件名区间按段代数并成一段。
+    expect(unknown).toEqual([[T0, T0 + 2 * TF]]);
     expect(lake.partsOf(seriesIdOf(key))).toEqual([]);
-    expect(warnings.some((message) => message.includes(basename(file)))).toBe(true);
+    const names = await readdir(seriesDir(root, key));
+    expect(names.sort()).toEqual([`${basename(first)}.corrupt`, `${basename(second)}.corrupt`].sort());
+    expect(warnings).toHaveLength(2);
+    expect(warnings.every((message) => message.includes('.corrupt'))).toBe(true);
+    // 隔离后它不再是 part：下一次既不再报 unknown，也不会重读。
+    expect((await indexSeries(deps(), key)).unknown).toEqual([]);
+    expect(lake.partsOf(seriesIdOf(key))).toEqual([]);
+  });
+
+  it('part 目录列举失败时保留已有索引行（IO 错误不当成空目录）', async () => {
+    const lake = await setup();
+    await writePart(key, [bar(T0, 1, 1, 1, 1)]);
+    await indexSeries(deps(), key);
+    const dir = seriesDir(root, key);
+    await rm(dir, { recursive: true, force: true });
+    await writeFile(dir, '不是目录');
+    const warnings: string[] = [];
+    const { unknown } = await indexSeries(deps((message) => warnings.push(message)), key);
+    expect(unknown).toEqual([]);
+    expect(lake.partsOf(seriesIdOf(key))).toHaveLength(1);
+    expect(warnings.some((message) => message.includes('保留'))).toBe(true);
   });
 
   it('tail 的覆盖按真实 bar 计算，清空后写零值索引', async () => {

@@ -1,20 +1,25 @@
 /**
  * 按需索引：把 part 与 tail 的**真实覆盖**读进缓存。
  *
- * 只读「还没有索引行」的 part：part 按覆盖区间命名，读一次就够；每次重扫全部 part 会让
- * 一次刷新变成 O(整条序列) 的磁盘读。目录里出现而索引里没有的 part 可能是崩溃窗口
- * （rename 成功、索引未写），所以每次都要补扫。
+ * 只重读「索引行与磁盘不一致」的 part：`bytes` 与 `mtime` 都对得上才跳过。不能只比文件名
+ * —— 压实会用**同名文件覆盖写**（tail 修正过同一区间），只比名字会让旧覆盖永远留在索引里，
+ * 中间的洞也就永远补不上。目录里出现而索引里没有的 part 可能是崩溃窗口（rename 成功、
+ * 索引未写），同样要补扫。
  *
  * 读不出的 part 返回**文件名区间**作为 `unknown`：不知道里面覆盖了什么，就绝不写索引
- * 假装连续。「未知」与「缺失」在下载端是两件事 —— 前者不该被当作可跳过的空洞。
+ * 假装连续。同时把它隔离成 `<name>.corrupt` —— 不隔离的话它每次都会被重读，而且任何
+ * 与它重叠的压实都会在 `readPartBars` 上抛错，那条序列就永远压不了。
+ *
+ * 「未知」与「缺失」在下载端是两件事 —— 前者不该被当作可跳过的空洞。
  *
  * @module dsh-invest/host/lake/indexer
  */
 
-import { stat } from 'node:fs/promises';
+import { rename, stat } from 'node:fs/promises';
 import { readPartBars } from './compact.ts';
-import { listParts, listSeriesDirs, seriesDir, seriesIdOf, tailPath } from './paths.ts';
-import { segmentsOf, type Segment } from './segments.ts';
+import { listPartsDetailed, listSeriesDirs, seriesDir, seriesIdOf, tailPath, type PartFile } from './paths.ts';
+import { mergeSegments, segmentsOf, type Segment } from './segments.ts';
+import { withSeriesLock } from './serial.ts';
 import { readTail } from './tail.ts';
 import { TF_MS, type LakeCache, type SeriesKey, type SeriesTailIndex } from './types.ts';
 
@@ -23,6 +28,26 @@ export interface IndexerDeps {
   readonly root: string;
   readonly cache: LakeCache;
   readonly warn: (message: string) => void;
+}
+
+function describe(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * 隔离读不出的 part：改名到 `<name>.corrupt`（不在 part 命名规则里，`listParts` 会跳过）。
+ *
+ * 不删文件：「这段区间读不出」的证据比空间值钱，用户/后续任务还能拿它排查。
+ *
+ * @returns 供告警拼接的说明（成功时是目标文件名，失败时是失败原因）。
+ */
+async function quarantine(part: PartFile): Promise<string> {
+  try {
+    await rename(part.path, `${part.path}.corrupt`);
+    return `已隔离为 ${part.name}.corrupt`;
+  } catch (error) {
+    return `隔离失败: ${describe(error)}`;
+  }
 }
 
 async function tailIndexOf(root: string, key: SeriesKey, tfMs: number): Promise<SeriesTailIndex> {
@@ -39,24 +64,17 @@ async function tailIndexOf(root: string, key: SeriesKey, tfMs: number): Promise<
   };
 }
 
-/**
- * 索引一个序列。
- *
- * 顺序：补扫未索引 part → 删掉文件已不在的索引行 → 重算 tail 索引。
- * 索引行的存在性只由目录决定：文件不在了就删；读不出的新 part 没有行可删，只报 unknown。
- *
- * @returns `unknown` 是读不出的 part 的**文件名区间**（不写进覆盖索引）。
- */
-export async function indexSeries(deps: IndexerDeps, key: SeriesKey): Promise<{ unknown: Segment[] }> {
-  const seriesId = seriesIdOf(key);
-  const parts = await listParts(seriesDir(deps.root, key));
-  const indexed = new Map(deps.cache.partsOf(seriesId).map((part) => [part.file, part]));
-  const present = new Set(parts.map((part) => part.name));
+async function indexUnlocked(deps: IndexerDeps, key: SeriesKey, seriesId: string): Promise<{ unknown: Segment[] }> {
+  const dir = seriesDir(deps.root, key);
+  const listing = await listPartsDetailed(dir);
+  const cached = new Map(deps.cache.partsOf(seriesId).map((part) => [part.file, part]));
+  const present = new Set(listing.parts.map((part) => part.name));
   const tfMs = TF_MS[key.tf];
   const unknown: Segment[] = [];
 
-  for (const part of parts) {
-    if (indexed.has(part.name)) continue;
+  for (const part of listing.parts) {
+    const indexed = cached.get(part.name);
+    if (indexed !== undefined && indexed.bytes === part.bytes && indexed.mtime === part.mtimeMs) continue;
     try {
       const bars = await readPartBars(part.path);
       deps.cache.putPart(seriesId, {
@@ -64,20 +82,42 @@ export async function indexSeries(deps: IndexerDeps, key: SeriesKey): Promise<{ 
         segments: segmentsOf(bars.map((value) => value.eventTime), tfMs),
         rows: bars.length,
         bytes: part.bytes,
+        mtime: part.mtimeMs,
         indexedAt: Date.now(),
       });
     } catch (error) {
       unknown.push([part.firstTs, part.lastTs]);
-      deps.warn(`[lake] part 读取失败，覆盖记为 unknown ${part.name}: ${error instanceof Error ? error.message : String(error)}`);
+      // 旧行对应的可能正是这个读不出的文件：先删掉，不能让它继续冒充覆盖。
+      deps.cache.removePart(seriesId, part.name);
+      deps.warn(`[lake] part 读取失败（${await quarantine(part)}），覆盖记为 unknown ${part.name}: ${describe(error)}`);
     }
   }
 
-  for (const file of indexed.keys()) {
-    if (!present.has(file)) deps.cache.removePart(seriesId, file);
+  if (listing.complete) {
+    for (const file of cached.keys()) {
+      if (!present.has(file)) deps.cache.removePart(seriesId, file);
+    }
+  } else {
+    // 读不全的目录里「没列出来的文件」不等于「已删除的文件」：保留旧行等下一次列举。
+    deps.warn(`[lake] part 目录未读全，保留已有索引 ${dir}: ${listing.error === undefined ? '有文件无法 stat' : describe(listing.error)}`);
   }
 
   deps.cache.setTailIndex(seriesId, await tailIndexOf(deps.root, key, tfMs));
-  return { unknown };
+  return { unknown: mergeSegments(unknown) };
+}
+
+/**
+ * 索引一个序列。
+ *
+ * 顺序：补扫不一致的 part → 删掉文件已不在的索引行 → 重算 tail 索引。
+ * 索引行的存在性只由目录与可读性决定：文件不在了就删；读不出的 part 也删掉旧行
+ * （旧行可能正好属于这个读不出的文件，不能让它继续冒充覆盖）。
+ *
+ * @returns `unknown` 是读不出的 part 的**文件名区间**（不写进覆盖索引）。
+ */
+export async function indexSeries(deps: IndexerDeps, key: SeriesKey): Promise<{ unknown: Segment[] }> {
+  const seriesId = seriesIdOf(key);
+  return withSeriesLock(seriesId, () => indexUnlocked(deps, key, seriesId));
 }
 
 /**
