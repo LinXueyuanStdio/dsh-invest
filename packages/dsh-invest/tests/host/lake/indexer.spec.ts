@@ -30,10 +30,13 @@ async function setup(): Promise<LakeCache> {
   return cache;
 }
 
-/** 索引器的依赖；`warn` 只在用例关心告警时传入。 */
-function deps(warn: (message: string) => void = () => {}): { root: string; cache: LakeCache; warn: (message: string) => void } {
+/** 索引器的依赖；`warn` 与 `readPart` 只在用例关心/需要注入时传入。 */
+function deps(
+  warn: (message: string) => void = () => {},
+  readPart?: (path: string) => Promise<Bar[]>,
+): { root: string; cache: LakeCache; warn: (message: string) => void; readPart?: (path: string) => Promise<Bar[]> } {
   if (cache === undefined) throw new Error('cache 未初始化');
-  return { root, cache, warn };
+  return { root, cache, warn, ...(readPart === undefined ? {} : { readPart }) };
 }
 
 /** 写一个真 parquet part，返回路径。 */
@@ -143,6 +146,27 @@ describe('lake 按需索引器', () => {
     // 隔离后它不再是 part：下一次既不再报 unknown，也不会重读。
     expect((await indexSeries(deps(), key)).unknown).toEqual([]);
     expect(lake.partsOf(seriesIdOf(key))).toEqual([]);
+  });
+
+  it('part 的 I/O 错误记 unknown 但不隔离文件（瞬态失败不能吃掉数据）', async () => {
+    const lake = await setup();
+    const file = await writePart(key, [bar(T0, 1, 1, 1, 1), bar(T0 + TF, 2, 2, 2, 2)]);
+    const warnings: string[] = [];
+    const ioError = Object.assign(new Error('EIO: i/o error, read'), { code: 'EIO' });
+    const { unknown } = await indexSeries(
+      deps((message) => warnings.push(message), async () => { throw ioError; }),
+      key,
+    );
+    expect(unknown).toEqual([[T0, T0 + TF]]);
+    expect(lake.partsOf(seriesIdOf(key))).toEqual([]);
+    // 文件还在原处：隔离一个完好的文件会让这段数据永远消失。
+    expect(await readdir(seriesDir(root, key))).toEqual([basename(file)]);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).not.toContain('.corrupt');
+    expect(warnings[0]).toContain('I/O');
+    // 下一次索引重试成功，覆盖回来（不是被永久隔离）。
+    expect((await indexSeries(deps(), key)).unknown).toEqual([]);
+    expect(lake.partsOf(seriesIdOf(key))).toHaveLength(1);
   });
 
   it('part 目录列举失败时保留已有索引行（IO 错误不当成空目录）', async () => {

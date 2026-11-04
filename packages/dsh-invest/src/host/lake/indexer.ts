@@ -7,8 +7,10 @@
  * 索引未写），同样要补扫。
  *
  * 读不出的 part 返回**文件名区间**作为 `unknown`：不知道里面覆盖了什么，就绝不写索引
- * 假装连续。同时把它隔离成 `<name>.corrupt` —— 不隔离的话它每次都会被重读，而且任何
- * 与它重叠的压实都会在 `readPartBars` 上抛错，那条序列就永远压不了。
+ * 假装连续。**解码/解析失败**（文件内容坏了）才隔离成 `<name>.corrupt` —— 不隔离的话它
+ * 每次都会被重读，而且任何与它重叠的压实都会在 `readPartBars` 上抛错，那条序列就永远
+ * 压不了。I/O 失败（EACCES/EMFILE/EIO…）是瞬态的，只记 unknown 并保留文件，否则一次
+ * 读忙就会把一段完好的数据改名成「坏文件」。
  *
  * 「未知」与「缺失」在下载端是两件事 —— 前者不该被当作可跳过的空洞。
  *
@@ -21,17 +23,30 @@ import { listPartsDetailed, listSeriesDirs, seriesDir, seriesIdOf, tailPath, typ
 import { mergeSegments, segmentsOf, type Segment } from './segments.ts';
 import { withSeriesLock } from './serial.ts';
 import { readTail } from './tail.ts';
-import { TF_MS, type LakeCache, type SeriesKey, type SeriesTailIndex } from './types.ts';
+import { TF_MS, type Bar, type LakeCache, type SeriesKey, type SeriesTailIndex } from './types.ts';
 
 /** 索引器依赖。 */
 export interface IndexerDeps {
   readonly root: string;
   readonly cache: LakeCache;
   readonly warn: (message: string) => void;
+  /** 测试注入；缺省读真 parquet。 */
+  readonly readPart?: (path: string) => Promise<Bar[]>;
 }
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * 读 part 失败是「文件内容坏了」还是「这次读不出来」。
+ *
+ * Node 的 fs 错误都带 errno `code`（EACCES/EMFILE/EIO/ENOENT…）；parquet 解码/解析失败
+ * 是裸 `Error`。只有后者能证明文件内容不可用 —— 把瞬态 I/O 错误当成坏文件隔离，会让一段
+ * 完好但暂时读不出的数据永远消失。
+ */
+function isIoFailure(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && typeof (error as { code?: unknown }).code === 'string';
 }
 
 /**
@@ -71,12 +86,13 @@ async function indexUnlocked(deps: IndexerDeps, key: SeriesKey, seriesId: string
   const present = new Set(listing.parts.map((part) => part.name));
   const tfMs = TF_MS[key.tf];
   const unknown: Segment[] = [];
+  const readPart = deps.readPart ?? readPartBars;
 
   for (const part of listing.parts) {
     const indexed = cached.get(part.name);
     if (indexed !== undefined && indexed.bytes === part.bytes && indexed.mtime === part.mtimeMs) continue;
     try {
-      const bars = await readPartBars(part.path);
+      const bars = await readPart(part.path);
       deps.cache.putPart(seriesId, {
         file: part.name,
         segments: segmentsOf(bars.map((value) => value.eventTime), tfMs),
@@ -89,7 +105,11 @@ async function indexUnlocked(deps: IndexerDeps, key: SeriesKey, seriesId: string
       unknown.push([part.firstTs, part.lastTs]);
       // 旧行对应的可能正是这个读不出的文件：先删掉，不能让它继续冒充覆盖。
       deps.cache.removePart(seriesId, part.name);
-      deps.warn(`[lake] part 读取失败（${await quarantine(part)}），覆盖记为 unknown ${part.name}: ${describe(error)}`);
+      if (isIoFailure(error)) {
+        deps.warn(`[lake] part 读取失败（I/O，保留文件），覆盖记为 unknown ${part.name}: ${describe(error)}`);
+      } else {
+        deps.warn(`[lake] part 解码失败（${await quarantine(part)}），覆盖记为 unknown ${part.name}: ${describe(error)}`);
+      }
     }
   }
 
