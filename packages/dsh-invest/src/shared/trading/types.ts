@@ -436,6 +436,13 @@ export interface OpenOrderView {
   readonly filledQty: number;
   readonly status: OrderStatusView['status'] | 'venue';
   readonly venueOrderId?: string;
+  /**
+   * 这一行**没有经过交易所核对**：交易所读不到，给出的是本地账本的原样。
+   *
+   * 必须显式标出来。静默返回本地账本，会让一张交易所早已没有的单看起来还在挂着
+   * —— `coid_543f5c4a34e5` 就是这样在挂单表里活了三天。
+   */
+  readonly stale?: boolean;
 }
 
 /**

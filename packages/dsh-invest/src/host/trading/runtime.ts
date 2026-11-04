@@ -1031,6 +1031,16 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     };
   }
 
+  /**
+   * 交易所是否**明确**答"这张单不存在"。
+   *
+   * 只认 `-2013`（Order does not exist）与它的原话。**不要**把网络错误、
+   * 限流、`-1021` 时间戳、认证失败算进来 —— 那些是"没问到"，不是"没有"。
+   */
+  function isOrderAbsent(message: string): boolean {
+    return message.includes('-2013') || /order does not exist/i.test(message);
+  }
+
   /** 实盘类 Run 的账户 id；回测没有账户。 */
   function accountIdOf(run: TradingRun): string | undefined {
     return run.execution.kind === 'backtest' ? undefined : run.execution.accountId;
@@ -2315,28 +2325,61 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     async openOrders(runId) {
       const run = runOrThrow(runId);
       const accountId = accountIdOf(run);
-      const views: OpenOrderView[] = [];
+      const local: OpenOrderView[] = [];
       for (const record of (await orderStateOf(run)).values()) {
         if (!isOrderOpen(record) || record.status === 'intent') continue;
-        views.push(viewOfRecord(record));
+        local.push(viewOfRecord(record));
       }
-      if (accountId === undefined) return views;
+      if (accountId === undefined) return local;
       const snapshot = await accounts.read();
       const account = snapshot.items.find((item) => item.id === accountId);
-      if (account === undefined) return views;
+      if (account === undefined) return local;
       const executor = executors.get(account.executorId);
-      if (executor?.openOrders === undefined) return views;
+      if (executor?.openOrders === undefined) return local;
       let venue: readonly unknown[];
       try {
         venue = await executor.openOrders(account, await credentialsOf(account));
       } catch {
-        // 交易所读不到不该把本地账本也藏起来：界面至少还能看到我们自己的挂单。
-        return views;
+        /*
+         * 读不到交易所时本地账本照常给出，但**每一行都标 `stale`**。
+         *
+         * 从前这里是静默返回本地 —— 于是一张交易所根本没有的单，看起来和真挂着的单
+         * 一模一样。`coid_543f5c4a34e5`（11-01 那次 -4120 硬拒留下的）就是这样在
+         * 挂单表里活了三天：同步每次都报 `-2013 Order does not exist`，而挂单表
+         * 每次都照样把它列出来。**未经核对的读数必须自己说出来。**
+         */
+        return local.map((view) => ({ ...view, stale: true }));
       }
-      const known = new Set(views.map((view) => view.clientOrderId));
+      /*
+       * 实盘/测试网以**交易所为准**：本地记录只有交易所也列出来才算挂着。
+       *
+       * 顺序反过来（先铺本地、再用交易所补）会让本地账本成为事实源 —— 那对 paper
+       * 是对的，因为 paper 的交易所就是本地账本；但对 live/testnet 是错的，
+       * 交易所没有的单，事实就是「它不在那里」。
+       */
+      const onVenue = new Set<string>();
       for (const row of venue) {
         const view = venueOrderViewOf(row);
-        if (view !== undefined && !known.has(view.clientOrderId)) views.push(view);
+        if (view !== undefined) onVenue.add(view.clientOrderId);
+      }
+      const views: OpenOrderView[] = [];
+      const seen = new Set<string>();
+      /*
+       * 先在本地里挑出**交易所也认**的那些 —— 用本地那一行，因为它的
+       * `instrumentId`/`side`/`qty` 比交易所的裸行更完整。交易所没列出来的本地单
+       * 不进结果：事实是「它不在那里」。
+       */
+      for (const view of local) {
+        if (!onVenue.has(view.clientOrderId) || seen.has(view.clientOrderId)) continue;
+        views.push(view);
+        seen.add(view.clientOrderId);
+      }
+      // 再补上只在交易所侧看到的（可能是别的系统下的单），不认领它。
+      for (const row of venue) {
+        const view = venueOrderViewOf(row);
+        if (view === undefined || seen.has(view.clientOrderId)) continue;
+        views.push(view);
+        seen.add(view.clientOrderId);
       }
       return views;
     },
@@ -2359,7 +2402,26 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           const result = await syncRecord(run, record);
           if (result.queried) synced += 1;
         } catch (error) {
-          failures.push({ clientOrderId: record.clientOrderId, message: error instanceof Error ? error.message : 'sync failed' });
+          const message = error instanceof Error ? error.message : 'sync failed';
+          /*
+           * 交易所**明确**答"这张单不存在"时，本地记录必须终止，不能只记一笔失败。
+           *
+           * 只记失败的话它永远停在 resting：挂单表一直报它（`coid_543f5c4a34e5` 活了
+           * 三天），`riskSnapshot` 也一直把它的名义占在当日额度里。
+           *
+           * 判据必须窄到只有"不存在"这一类答复 —— 网络错误、限流、认证失败都可能是
+           * 暂时的，把那些也当成"不存在"会把一张真挂着的单悄悄从账上抹掉。
+           */
+          if (isOrderAbsent(message)) {
+            await journalOf(run).append('transactions', {
+              type: 'order-closed',
+              clientOrderId: record.clientOrderId,
+              resolution: 'rejected',
+            });
+            await auditRun(run.id, { type: 'order.absent-at-venue', clientOrderId: record.clientOrderId, message });
+            continue;
+          }
+          failures.push({ clientOrderId: record.clientOrderId, message });
         }
       }
       return { synced, failures };
