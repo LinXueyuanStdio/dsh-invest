@@ -10,7 +10,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { addSymbol, openWatchlist, resetWatchlist } from './helpers.ts';
+import { addSymbol, openSettings, openWatchlist, resetWatchlist } from './helpers.ts';
 
 test.describe('US-9 行模式与分组', () => {
   test.beforeEach(async ({ page }) => {
@@ -33,7 +33,7 @@ test.describe('US-9 行模式与分组', () => {
      * 参照图是深色面板:切到深色再截菜单,才比得出位置/分区/选中态。
      * 主题是全局设置,点完 Esc 关对话框即可;这个用例之后不再依赖主题。
      */
-    await page.getByRole('button', { name: /^(设置|Settings)$/ }).first().click();
+    await openSettings(page, test);
     await page.getByRole('button', { name: /深色|Dark/ }).click();
     await page.keyboard.press('Escape');
     await page.waitForTimeout(500);

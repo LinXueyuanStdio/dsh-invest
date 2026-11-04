@@ -39,7 +39,7 @@ function dialogOf(page: Page): Locator {
 }
 
 /** 打开设置；已经开着就复用。 */
-async function openSettings(page: Page): Promise<Locator> {
+async function openTableSettings(page: Page): Promise<Locator> {
   const dialog = dialogOf(page);
   if (!(await dialog.isVisible().catch(() => false))) {
     await page.getByTestId('table-settings-button').last().click();
@@ -53,7 +53,7 @@ async function openPane(
   page: Page,
   pane: 'columns' | 'appearance' | 'hotbar' | 'watchlists',
 ): Promise<Locator> {
-  const dialog = await openSettings(page);
+  const dialog = await openTableSettings(page);
   await dialog.getByTestId(`settings-tab-${pane}`).click();
   const body = dialog.getByTestId(`settings-pane-${pane}`);
   await expect(body).toBeVisible();
