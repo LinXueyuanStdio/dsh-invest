@@ -1186,6 +1186,141 @@ describe('trading runtime', () => {
     await expect(runtime.openOrders(run.id)).resolves.toEqual([{ clientOrderId: 'o1', filledQty: 0, status: 'venue' }]);
   });
 
+  /*
+   * 实盘/测试网的挂单表以**交易所**为准。
+   *
+   * 从前这里是「先铺本地账本、再用交易所补」，于是本地账本成了事实源 ——
+   * `coid_543f5c4a34e5`（11-01 的 -4120 硬拒）交易所从来没有过这张单，
+   * 却在挂单表里活了三天。
+   */
+  it('does not list a local order the venue does not have', async () => {
+    let venueRows: unknown[] = [];
+    runtime.executors.register({
+      snapshot: SNAPSHOT,
+      id: 'sim', modes: ['testnet', 'live'],
+      async place() {
+        return {
+          resting: true, clientOrderId: 'c1', accountId: 'sim1', instrumentId: 'BTC/USDT',
+          side: 'buy', type: 'limit', qty: 0.01, price: 60000, filledQty: 0, filledNotional: 0,
+          venueOrderId: 'v1', createdAt: 1000,
+        };
+      },
+      async openOrders() { return venueRows; },
+      async reconcile() { return { ok: true }; },
+      async cancel() { return true; },
+    });
+    const parsed = parseAccount({ ...account(), id: 'sim1', executorId: 'sim', mode: 'testnet' });
+    if (!parsed.ok) throw new Error(parsed.message);
+    await seed(parsed.value);
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
+    await runtime.startRun(run.id);
+    await runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+    });
+    // 本地账本说它挂着，交易所说没有 → 它不该出现在挂单表里。
+    await expect(runtime.openOrders(run.id)).resolves.toEqual([]);
+    // 交易所也列出来时才出现，且用的是本地那一行（信息更全）。
+    venueRows = [{ clientOrderId: 'c1', side: 'buy', origQty: '0.01', price: '60000', executedQty: '0', orderId: 77 }];
+    await expect(runtime.openOrders(run.id)).resolves.toMatchObject([{ clientOrderId: 'c1', instrumentId: 'BTC/USDT', qty: 0.01 }]);
+  });
+
+  it('marks local rows stale when the venue cannot be read', async () => {
+    runtime.executors.register({
+      snapshot: SNAPSHOT,
+      id: 'sim', modes: ['testnet', 'live'],
+      async place() {
+        return {
+          resting: true, clientOrderId: 'c1', accountId: 'sim1', instrumentId: 'BTC/USDT',
+          side: 'buy', type: 'limit', qty: 0.01, price: 60000, filledQty: 0, filledNotional: 0,
+          venueOrderId: 'v1', createdAt: 1000,
+        };
+      },
+      async openOrders() { throw new Error('offline'); },
+      async reconcile() { return { ok: true }; },
+      async cancel() { return true; },
+    });
+    const parsed = parseAccount({ ...account(), id: 'sim1', executorId: 'sim', mode: 'testnet' });
+    if (!parsed.ok) throw new Error(parsed.message);
+    await seed(parsed.value);
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
+    await runtime.startRun(run.id);
+    await runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+    });
+    // 读不到交易所：本地照常给出，但**必须自己说出来**它没核对过。
+    await expect(runtime.openOrders(run.id)).resolves.toMatchObject([{ clientOrderId: 'c1', stale: true }]);
+  });
+
+  it('closes a local order the venue says does not exist', async () => {
+    runtime.executors.register({
+      snapshot: SNAPSHOT,
+      id: 'sim', modes: ['testnet', 'live'],
+      async place() {
+        return {
+          resting: true, clientOrderId: 'c1', accountId: 'sim1', instrumentId: 'BTC/USDT',
+          side: 'buy', type: 'limit', qty: 0.01, price: 60000, filledQty: 0, filledNotional: 0,
+          venueOrderId: 'v1', createdAt: 1000,
+        };
+      },
+      // 交易所从未有过这张单 —— 与 `-4120` 之后再同步的形状一致。
+      async orderStatus() { throw new Error('binance-error--2013: Order does not exist.'); },
+      // 交易所上另有一张别人的单：用它把「c1 被终止」与「交易所列表为空」区分开。
+      async openOrders() { return [{ clientOrderId: 'v2', side: 'sell', origQty: '2', price: '50', executedQty: '0' }]; },
+      async reconcile() { return { ok: true }; },
+      async cancel() { return true; },
+    });
+    const parsed = parseAccount({ ...account(), id: 'sim1', executorId: 'sim', mode: 'testnet' });
+    if (!parsed.ok) throw new Error(parsed.message);
+    await seed(parsed.value);
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
+    await runtime.startRun(run.id);
+    await runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+    });
+    // 交易所明确说"不存在" → 本地记录终止，且**不算同步失败**（那是"没问到"，不是"没有"）。
+    await expect(runtime.syncRun(run.id)).resolves.toEqual({ synced: 0, failures: [] });
+    // c1 消失，交易所上那张 v2 仍在。
+    await expect(runtime.openOrders(run.id)).resolves.toMatchObject([{ clientOrderId: 'v2', status: 'venue' }]);
+    // 再同步一次仍然安静：它已经是终态，不会每轮都报一次失败。
+    await expect(runtime.syncRun(run.id)).resolves.toEqual({ synced: 0, failures: [] });
+  });
+
+  it('keeps a local order open when the venue read merely failed', async () => {
+    runtime.executors.register({
+      snapshot: SNAPSHOT,
+      id: 'sim', modes: ['testnet', 'live'],
+      async place() {
+        return {
+          resting: true, clientOrderId: 'c1', accountId: 'sim1', instrumentId: 'BTC/USDT',
+          side: 'buy', type: 'limit', qty: 0.01, price: 60000, filledQty: 0, filledNotional: 0,
+          venueOrderId: 'v1', createdAt: 1000,
+        };
+      },
+      // 网络/限流这类错误是"没问到"，**不是**"没有"。把这也当成不存在，
+      // 会把一张真挂着的单悄悄从账上抹掉。
+      async orderStatus() { throw new Error('ECONNRESET'); },
+      async openOrders() { return []; },
+      async reconcile() { return { ok: true }; },
+      async cancel() { return true; },
+    });
+    const parsed = parseAccount({ ...account(), id: 'sim1', executorId: 'sim', mode: 'testnet' });
+    if (!parsed.ok) throw new Error(parsed.message);
+    await seed(parsed.value);
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
+    await runtime.startRun(run.id);
+    await runtime.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+    });
+    await expect(runtime.syncRun(run.id)).resolves.toMatchObject({ synced: 0, failures: [{ clientOrderId: 'c1' }] });
+    expect((await runtime.readJournal(run.id, 'transactions')).records.some(
+      (record) => record['type'] === 'order-closed',
+    )).toBe(false);
+  });
+
   it('策略的逐标的杠杆优先于账户建议值，并落到订单意图上', async () => {
     const seen: Array<number | undefined> = [];
     runtime.executors.register({
@@ -1502,7 +1637,15 @@ describe('trading runtime', () => {
           ? { status, filledQty: 0.006, filledNotional: 360, venueOrderId: 'v1' }
           : { status, filledQty: 0.01, filledNotional: 600, feeNotional: 0.06, venueOrderId: 'v1' };
       },
-      async openOrders() { return []; },
+      /*
+       * 真交易所会把它还挂着的单列出来。从前这里是 `return []`，而挂单表以本地
+       * 账本为准，所以测试照样绿 —— 那正好掩盖了"交易所没有的单也会被列出"这个 bug。
+       */
+      async openOrders() {
+        return status === 'partial'
+          ? [{ clientOrderId: 'c1', side: 'buy', origQty: '0.01', price: '60000', executedQty: '0.004', orderId: 1 }]
+          : [];
+      },
       async cancel() { return true; },
     });
     const base = account();
@@ -1591,6 +1734,7 @@ describe('trading runtime', () => {
 
   it('reports sync failures per order and cancels a resting order into the journal', async () => {
     let failing = false;
+    let canceled = false;
     runtime.executors.register({
       snapshot: SNAPSHOT,
       id: 'sim', modes: ['testnet'],
@@ -1604,7 +1748,14 @@ describe('trading runtime', () => {
         if (failing) throw new Error('exchange offline');
         return { status: 'open', filledQty: 0, filledNotional: 0 };
       },
-      async openOrders() { return [{ id: 'v2', side: 'SELL', origQty: '2', price: '50', executedQty: '0.5', orderId: 9 }, null, { id: '' }, { clientOrderId: '' }, { clientOrderId: 'v3', side: 'BUY', qty: '3', price: '1.5', filledQty: '1', orderId: 'abc' }]; },
+      async openOrders() {
+        return [
+          ...(canceled ? [] : [{ clientOrderId: 'c1', side: 'BUY', origQty: '0.01', price: '60000', executedQty: '0', orderId: 1 }]),
+          { id: 'v2', side: 'SELL', origQty: '2', price: '50', executedQty: '0.5', orderId: 9 },
+          null, { id: '' }, { clientOrderId: '' },
+          { clientOrderId: 'v3', side: 'BUY', qty: '3', price: '1.5', filledQty: '1', orderId: 'abc' },
+        ];
+      },
       async cancel() { return true; },
     });
     const base = account();
@@ -1628,6 +1779,8 @@ describe('trading runtime', () => {
     failing = false;
 
     await expect(runtime.cancelOrder(run.id, 'c1')).resolves.toBe(true);
+    // 交易所那边撤掉了：挂单表跟着它走，c1 不再出现。
+    canceled = true;
     expect(await runtime.openOrders(run.id)).toEqual([
       { clientOrderId: 'v2', side: 'sell', qty: 2, price: 50, filledQty: 0.5, status: 'venue', venueOrderId: '9' },
       { clientOrderId: 'v3', side: 'buy', qty: 3, price: 1.5, filledQty: 1, status: 'venue', venueOrderId: 'abc' },
