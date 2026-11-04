@@ -732,7 +732,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const dynamicApi = useMemo(() => createDynamicApi({
     fetcher: browserFetch,
     sessionId: () => props.sessionId,
-  }), [props.sessionId]);
+    // 目录的 label 是双语的,在这个边界上折成当前语言。
+    locale: () => locale,
+  }), [props.sessionId, locale]);
 
   useEffect(() => () => store.dispose(), [store]);
   /*
