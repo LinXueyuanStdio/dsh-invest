@@ -1,0 +1,354 @@
+/**
+ * 市场归一化与市场时钟。
+ *
+ * provider 注册时给的是**可选**元数据（`venues/types.ts` 的 `MarketMeta`），调用点拿到的是
+ * 字段全必填的 {@link Market}：「这个市场有没有日历」不该由每个调用点各判一次。
+ *
+ * {@link lastClosedBar} / {@link openRanges} 是纯函数，不是端口：它们只读
+ * `calendar` 与入参，不碰时钟、不发请求，所以调度器与读接口能对同一时刻得出同一答案。
+ *
+ * @module dsh-invest/host/lake/market
+ */
+
+import { TF_MS, TIMEFRAMES, type DataKind, type Timeframe } from './types.ts';
+import type { MarketCalendar, MarketDriver, MarketSession } from './venues/types.ts';
+
+/** 一个市场（注册边界补齐后，字段全必填）。 */
+export interface Market {
+  readonly venue: string;
+  readonly marketType: string;
+  readonly label: string;
+  readonly kinds: readonly DataKind[];
+  readonly timeframes: readonly Timeframe[];
+  readonly calendar: MarketCalendar;
+  readonly volumeOf?: (symbol: string) => Promise<number | undefined>;
+}
+
+/** 造一个市场所需的输入；只有前三个字段必填。 */
+export interface MarketInput {
+  readonly venue: string;
+  readonly marketType: string;
+  readonly kinds: readonly DataKind[];
+  readonly label?: string;
+  readonly timeframes?: readonly Timeframe[];
+  readonly calendar?: MarketCalendar;
+  readonly volumeOf?: (symbol: string) => Promise<number | undefined>;
+}
+
+/** 闭区间（两端闭）。 */
+export interface TimeRange {
+  readonly from: number;
+  readonly to: number;
+}
+
+const DAY_MINUTES = 24 * 60;
+
+/** 往前找已收盘 bar 的上限。超过一年没有交易日的日历只可能是配置错。 */
+const MAX_LOOKBACK_DAYS = 400;
+
+/** 缺省日历：UTC 全天开门。每次新建一份，避免两个市场共用同一组数组。 */
+function defaultCalendar(): MarketCalendar {
+  return {
+    timezone: 'UTC',
+    sessions: [{ open: '00:00', close: '24:00' }],
+    holidays: [],
+  };
+}
+
+const HOLIDAY = /^\d{4}-\d{2}-\d{2}$/;
+const CLOCK = /^(\d{2}):(\d{2})$/;
+
+/** 当地钟面：`minutes` 是当天的第几分钟。 */
+interface WallClock {
+  readonly year: number;
+  readonly month: number;
+  readonly day: number;
+  readonly minutes: number;
+  readonly seconds: number;
+}
+
+/** 一个当地日期（不含时刻）。 */
+interface LocalDay {
+  readonly year: number;
+  readonly month: number;
+  readonly day: number;
+}
+
+/** session 的当地分钟数（`close` 可以是 1440）。 */
+interface SessionBounds {
+  readonly open: number;
+  readonly close: number;
+}
+
+/**
+ * 归一化一个市场：一次补齐 label / timeframes / calendar。
+ *
+ * 日历在**这里**校验一次（时区、session 形状、假期形状），所以两个纯函数不必对
+ * 每个调用点重证一遍；坏日历是注册期的配置错误，不该等到第一次 tick 才炸。
+ */
+export function createMarket(input: MarketInput): Market {
+  const calendar = normalizeCalendar(input.calendar);
+  return {
+    venue: input.venue,
+    marketType: input.marketType,
+    label: input.label ?? `${input.venue} · ${input.marketType}`,
+    kinds: [...input.kinds],
+    timeframes: [...(input.timeframes ?? TIMEFRAMES)],
+    calendar,
+    ...(input.volumeOf === undefined ? {} : { volumeOf: input.volumeOf }),
+  };
+}
+
+/** 从一个驱动归一化出市场；`driver` 没给的元数据走缺省。 */
+export function marketOfDriver(driver: MarketDriver, marketType: string): Market {
+  return createMarket({
+    venue: driver.id,
+    marketType,
+    kinds: driver.kinds,
+    ...(driver.label === undefined ? {} : { label: driver.label }),
+    ...(driver.timeframes === undefined ? {} : { timeframes: driver.timeframes }),
+    ...(driver.calendar === undefined ? {} : { calendar: driver.calendar }),
+  });
+}
+
+/**
+ * 最后一根**已收盘** bar 的起点。
+ *
+ * 口径是「起点 + 周期 <= now」，与 `Bar.eventTime` 一致（不是收盘时刻）。两点必须记住：
+ *
+ * - 网格锚在 **session 开盘**：09:30 起的 1h 是 09:30 / 10:30，不是 10:00 / 11:00。
+ *   按当地零点取整会让每根 bar 都掉进午休或开盘前。
+ * - 日线标在**交易日 00:00 UTC**（现有 provider 的日线口径），收盘判定用当天最后
+ *   一个 session 的收盘时刻，所以 `eventTime + 1d <= now` 不适用。
+ * - 24x7 的市场没有 session 可锚，按 epoch 整除（UTC 整点）向下取整再退一根。
+ */
+export function lastClosedBar(market: Market, tf: Timeframe, now: number): number {
+  if (!Number.isFinite(now)) throw new TypeError('lake: now 必须是有限数');
+  const tfMs = TF_MS[tf];
+  const calendar = market.calendar;
+  if (isAlwaysOpen(calendar)) return Math.floor(now / tfMs) * tfMs - tfMs;
+
+  const timezone = calendar.timezone;
+  const holidays = new Set(calendar.holidays);
+  const sessions = sortedSessions(calendar);
+  const today = localDayAt(timezone, now);
+
+  if (tf === '1d') {
+    for (let offset = 0; offset <= MAX_LOOKBACK_DAYS; offset += 1) {
+      const day = addLocalDays(today, -offset);
+      if (holidays.has(dayKey(day))) continue;
+      const lastClose = sessions.at(-1);
+      if (lastClose === undefined) break;
+      if (epochOfLocal(timezone, day, lastClose.close) <= now) {
+        return Date.UTC(day.year, day.month - 1, day.day);
+      }
+    }
+    throw new RangeError(`lake: ${market.venue} · ${market.marketType} 在 ${MAX_LOOKBACK_DAYS} 天内没有已收盘的日线`);
+  }
+
+  const span = sessions.at(-1) === undefined
+    ? 0
+    : Math.max(...sessions.map((session) => session.close - session.open));
+  if (tfMs > span * 60_000) {
+    throw new TypeError(`lake: ${market.venue} · ${market.marketType} 的 session 装不下一根 ${tf}`);
+  }
+
+  for (let offset = 0; offset <= MAX_LOOKBACK_DAYS; offset += 1) {
+    const day = addLocalDays(today, -offset);
+    if (holidays.has(dayKey(day))) continue;
+    for (let index = sessions.length - 1; index >= 0; index -= 1) {
+      const session = sessions[index]!;
+      const open = epochOfLocal(timezone, day, session.open);
+      const close = epochOfLocal(timezone, day, session.close);
+      // 只在 session 内、且整根都在 session 内开过的 bar 才算数（最后的残根不存在）。
+      const full = Math.floor((close - open) / tfMs);
+      const closed = Math.floor((Math.min(now, close) - open) / tfMs);
+      const bars = Math.min(full, closed);
+      if (bars <= 0) continue;
+      return open + (bars - 1) * tfMs;
+    }
+  }
+  throw new RangeError(`lake: ${market.venue} · ${market.marketType} 在 ${MAX_LOOKBACK_DAYS} 天内没有已收盘的 ${tf} bar`);
+}
+
+/**
+ * 区间内所有开盘时段（epoch 毫秒，两端闭），已裁到输入区间并按相交/相邻合并。
+ *
+ * 24x7 的市场原样返回输入区间——它没有「时段」，展开只会得到同一段。
+ */
+export function openRanges(market: Market, range: TimeRange): TimeRange[] {
+  if (!Number.isFinite(range.from) || !Number.isFinite(range.to)) {
+    throw new TypeError('lake: 区间端点必须是有限数');
+  }
+  if (range.to <= range.from) return [];
+  const calendar = market.calendar;
+  if (isAlwaysOpen(calendar)) return [{ from: range.from, to: range.to }];
+
+  const timezone = calendar.timezone;
+  const holidays = new Set(calendar.holidays);
+  const sessions = sortedSessions(calendar);
+  const lastDay = localDayAt(timezone, range.to);
+  const out: { from: number; to: number }[] = [];
+  for (let day = localDayAt(timezone, range.from); compareLocalDays(day, lastDay) <= 0; day = addLocalDays(day, 1)) {
+    if (holidays.has(dayKey(day))) continue;
+    for (const session of sessions) {
+      const from = Math.max(range.from, epochOfLocal(timezone, day, session.open));
+      const to = Math.min(range.to, epochOfLocal(timezone, day, session.close));
+      if (to <= from) continue;
+      const previous = out.at(-1);
+      if (previous !== undefined && from <= previous.to) previous.to = Math.max(previous.to, to);
+      else out.push({ from, to });
+    }
+  }
+  return out;
+}
+
+function normalizeCalendar(input: MarketCalendar | undefined): MarketCalendar {
+  if (input === undefined) return defaultCalendar();
+  try {
+    formatterOf(input.timezone);
+  } catch {
+    throw new TypeError(`lake: 未知时区 "${input.timezone}"`);
+  }
+  if (input.sessions.length === 0) throw new TypeError('lake: 日历至少要有 open session');
+  const sessions: MarketSession[] = input.sessions
+    .map((session) => {
+      const bounds = sessionBounds(session);
+      return { bounds, session };
+    })
+    .sort((left, right) => left.bounds.open - right.bounds.open)
+    .map(({ session }) => ({ open: session.open, close: session.close }));
+  const holidays = input.holidays.map((holiday) => {
+    if (!HOLIDAY.test(holiday)) throw new TypeError(`lake: holiday "${holiday}" 不是 YYYY-MM-DD`);
+    return holiday;
+  });
+  return { timezone: input.timezone, sessions, holidays };
+}
+
+function sessionBounds(session: MarketSession): SessionBounds {
+  const open = clockMinutes(session.open);
+  const close = clockMinutes(session.close);
+  if (close <= open) {
+    throw new TypeError(`lake: session ${session.open}–${session.close} 必须当天内收盘`);
+  }
+  return { open, close };
+}
+
+/** `HH:MM`（`24:00` 等于当天最后一刻）→ 当天的第几分钟。 */
+function clockMinutes(value: string): number {
+  const match = CLOCK.exec(value);
+  if (match === null) throw new TypeError(`lake: session 时间 "${value}" 不是 HH:MM`);
+  const minutes = Number(match[1]) * 60 + Number(match[2]);
+  if (Number(match[2]) > 59 || minutes > DAY_MINUTES) {
+    throw new TypeError(`lake: session 时间 "${value}" 越界`);
+  }
+  return minutes;
+}
+
+function sortedSessions(calendar: MarketCalendar): SessionBounds[] {
+  return calendar.sessions
+    .map((session) => sessionBounds(session))
+    .sort((left, right) => left.open - right.open);
+}
+
+function isAlwaysOpen(calendar: MarketCalendar): boolean {
+  if (calendar.holidays.length > 0) return false;
+  if (calendar.sessions.length !== 1) return false;
+  const session = calendar.sessions[0]!;
+  return session.open === '00:00' && session.close === '24:00';
+}
+
+const FORMATTERS = new Map<string, Intl.DateTimeFormat>();
+
+/**
+ * 按 IANA 时区取当地钟面所需的格式化器。
+ *
+ * 每个市场都读同一个时区，而 `Intl.DateTimeFormat` 的构造远贵于格式化，所以缓存；
+ * 它只缓存「解析结果」，不影响两个纯函数的确定性。
+ */
+function formatterOf(timezone: string): Intl.DateTimeFormat {
+  const cached = FORMATTERS.get(timezone);
+  if (cached !== undefined) return cached;
+  const formatter = new Intl.DateTimeFormat('en-US', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  });
+  FORMATTERS.set(timezone, formatter);
+  return formatter;
+}
+
+function wallClockAt(timezone: string, time: number): WallClock {
+  let year = 0;
+  let month = 0;
+  let day = 0;
+  let hour = 0;
+  let minute = 0;
+  let second = 0;
+  for (const part of formatterOf(timezone).formatToParts(time)) {
+    const value = Number(part.value);
+    switch (part.type) {
+      case 'year': year = value; break;
+      case 'month': month = value; break;
+      case 'day': day = value; break;
+      case 'hour': hour = value; break;
+      case 'minute': minute = value; break;
+      case 'second': second = value; break;
+      default: break;
+    }
+  }
+  // h23 下 0 点是 "00"；个别 ICU 数据仍给 "24"，这里一并归一。
+  return { year, month, day, minutes: (hour % 24) * 60 + minute, seconds: second };
+}
+
+function localDayAt(timezone: string, time: number): LocalDay {
+  const wall = wallClockAt(timezone, time);
+  return { year: wall.year, month: wall.month, day: wall.day };
+}
+
+/**
+ * 当地日期 + 当天第几分钟 → epoch 毫秒。
+ *
+ * 先按 UTC 猜一次，再把「当地钟面与目标钟面的差」补回去。跨夏令时的那一天猜一次会
+ * 差一小时，迭代几次就收敛；夏令时**跳过**的当地时刻不存在，迭代到上限就停在最后一步
+ * （市场的 session 开在盘中，不会落进凌晨被跳过的那一小段）。
+ */
+function epochOfLocal(timezone: string, day: LocalDay, minutes: number): number {
+  const shift = Math.floor(minutes / DAY_MINUTES);
+  const wallMinutes = minutes - shift * DAY_MINUTES;
+  const target = Date.UTC(day.year, day.month - 1, day.day + shift, Math.floor(wallMinutes / 60), wallMinutes % 60);
+  let time = target;
+  for (let round = 0; round < 3; round += 1) {
+    const wall = wallClockAt(timezone, time);
+    const seen = Date.UTC(
+      wall.year,
+      wall.month - 1,
+      wall.day,
+      Math.floor(wall.minutes / 60),
+      wall.minutes % 60,
+      wall.seconds,
+    );
+    const diff = seen - target;
+    if (diff === 0) break;
+    time -= diff;
+  }
+  return time;
+}
+
+function addLocalDays(day: LocalDay, count: number): LocalDay {
+  const date = new Date(Date.UTC(day.year, day.month - 1, day.day + count));
+  return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate() };
+}
+
+function compareLocalDays(left: LocalDay, right: LocalDay): number {
+  return Date.UTC(left.year, left.month - 1, left.day) - Date.UTC(right.year, right.month - 1, right.day);
+}
+
+function dayKey(day: LocalDay): string {
+  return `${day.year}-${String(day.month).padStart(2, '0')}-${String(day.day).padStart(2, '0')}`;
+}
