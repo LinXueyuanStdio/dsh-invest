@@ -21,6 +21,11 @@
  * 这里的键集合与文件 `version`。否则旧代码读到新字段会把它抹掉，而版本号又没变，
  * 用户的一条事实就这样消失。宽进严出在这里是错的。
  *
+ * `venue` / `marketType` 是 **Intent 自带的身份**，不是从 selector 或调用点猜的：
+ * 同一个 `BTCUSDT` 在 binance/usdm 与 binance/spot 是两条序列、两套日历、两种权重。
+ * 少了它们，规划器只能按标的代码查市场，跨市场就是歧义（Task 9 的 `work.ts` 已经在
+ * 注释里点名了这个缺口）。
+ *
  * @module dsh-invest/host/lake/intents
  */
 
@@ -59,6 +64,8 @@ export interface Selector {
 export interface Intent {
   readonly id: string;
   readonly requestId?: string;
+  readonly venue: string;
+  readonly marketType: string;
   readonly target: Target;
   readonly selector: Selector;
   readonly kinds: readonly DataKind[];
@@ -129,10 +136,12 @@ function isTimeframe(value: unknown): value is Timeframe {
  */
 const FILE_KEYS: ReadonlySet<string> = new Set(['version', 'revision', 'intents']);
 const INTENT_KEYS: ReadonlySet<string> = new Set([
-  'id', 'requestId', 'target', 'selector', 'kinds', 'tfs', 'createdAt',
+  'id', 'requestId', 'venue', 'marketType', 'target', 'selector', 'kinds', 'tfs', 'createdAt',
 ]);
 /** `createIntent` 的入参：`id` / `createdAt` 由存储分配，不接受调用方给。 */
-const INPUT_KEYS: ReadonlySet<string> = new Set(['requestId', 'target', 'selector', 'kinds', 'tfs']);
+const INPUT_KEYS: ReadonlySet<string> = new Set([
+  'requestId', 'venue', 'marketType', 'target', 'selector', 'kinds', 'tfs',
+]);
 const TARGET_RANGE_KEYS: ReadonlySet<string> = new Set(['kind', 'from', 'to']);
 const TARGET_POINT_KEYS: ReadonlySet<string> = new Set(['kind', 'from']);
 const SELECTOR_KEYS: ReadonlySet<string> = new Set([
@@ -149,6 +158,10 @@ function inputProblem(raw: unknown): string | undefined {
   if (extra !== undefined) return `有多余字段 ${extra}`;
   const requestId = requestIdProblem(raw['requestId']);
   if (requestId !== undefined) return requestId;
+  const venue = labelProblem('venue', raw['venue']);
+  if (venue !== undefined) return venue;
+  const marketType = labelProblem('marketType', raw['marketType']);
+  if (marketType !== undefined) return marketType;
   const target = targetProblem(raw['target']);
   if (target !== undefined) return target;
   const selector = selectorProblem(raw['selector']);
@@ -191,6 +204,9 @@ function selectorProblem(raw: unknown): string | undefined {
   if (!Array.isArray(symbols) || symbols.some((symbol) => typeof symbol !== 'string' || symbol === '')) {
     return 'selector.symbols 必须是字符串数组，且元素非空';
   }
+  // `seriesIdOf` 用 ':' 拼 5 段 id，含冒号的标的会让它抛错，进而中断整轮规划。
+  const colon = symbols.find((symbol) => symbol.includes(':'));
+  if (colon !== undefined) return `selector.symbols 的标的不能含冒号（${colon}）`;
   if (kind === 'list' && symbols.length === 0) return 'selector.kind=list 时 symbols 不能为空';
   if (kind === 'rank') {
     const rank = raw['rank'];
@@ -218,6 +234,12 @@ function requestIdProblem(raw: unknown): string | undefined {
   return undefined;
 }
 
+/** 必填的市场身份字段：`venue` / `marketType` 都是非空字符串。 */
+function labelProblem(label: string, raw: unknown): string | undefined {
+  if (typeof raw !== 'string' || raw === '') return `${label} 不是非空字符串`;
+  return undefined;
+}
+
 function intentProblem(raw: unknown): string | undefined {
   if (!isRecord(raw)) return 'intent 不是对象';
   const extra = extraKey(raw, INTENT_KEYS);
@@ -225,6 +247,10 @@ function intentProblem(raw: unknown): string | undefined {
   if (typeof raw['id'] !== 'string' || raw['id'] === '') return 'intent.id 不是非空字符串';
   const requestId = requestIdProblem(raw['requestId']);
   if (requestId !== undefined) return `intent.${requestId}`;
+  const venue = labelProblem('venue', raw['venue']);
+  if (venue !== undefined) return `intent.${venue}`;
+  const marketType = labelProblem('marketType', raw['marketType']);
+  if (marketType !== undefined) return `intent.${marketType}`;
   const target = targetProblem(raw['target']);
   if (target !== undefined) return `intent.${target}`;
   const selector = selectorProblem(raw['selector']);
@@ -284,6 +310,8 @@ function normalizeIntent(intent: Intent): Intent {
   return {
     id: intent.id,
     ...(intent.requestId === undefined ? {} : { requestId: intent.requestId }),
+    venue: intent.venue,
+    marketType: intent.marketType,
     target: normalizeTarget(intent.target),
     selector: normalizeSelector(intent.selector),
     kinds: [...intent.kinds],
@@ -417,6 +445,8 @@ export async function createIntent(
     const intent = normalizeIntent({
       id: `in_${randomUUID()}`,
       ...(input.requestId === undefined ? {} : { requestId: input.requestId }),
+      venue: input.venue,
+      marketType: input.marketType,
       target: input.target,
       selector: input.selector,
       kinds: input.kinds,

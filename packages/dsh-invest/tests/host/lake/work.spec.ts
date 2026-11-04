@@ -27,6 +27,8 @@ function intent(overrides: {
 } = {}): Intent {
   return {
     id: overrides.id ?? 'in_1',
+    venue: 'binance',
+    marketType: 'usdm',
     target: overrides.target ?? { kind: 'range', from: T0, to: T0 + 200 * DAY },
     selector: overrides.selector ?? { kind: 'list', symbols: [SYMBOL], frozen: true },
     kinds: overrides.kinds ?? ['trade'],
