@@ -13,9 +13,10 @@ import { join } from 'node:path';
 import { parquetReadObjects, asyncBufferFromFile } from 'hyparquet';
 import { parquetWriteFile } from 'hyparquet-writer';
 import { instrumentKeyOf, listParts, partName, seriesDir, seriesIdOf, tailPath, type PartFile } from './paths.ts';
+import { segmentsOf } from './segments.ts';
 import { withSeriesLock } from './serial.ts';
 import { clearTail, readTail } from './tail.ts';
-import { barFromJson, dataFor, type Bar, type SeriesKey } from './types.ts';
+import { barFromJson, dataFor, TF_MS, type Bar, type LakeCache, type SeriesKey, type SeriesTailIndex } from './types.ts';
 
 /** 压实写盘的可注入面（测试制造失败用）。 */
 export interface CompactIO {
@@ -24,6 +25,28 @@ export interface CompactIO {
   rename(from: string, to: string): Promise<void>;
   unlink(file: string): Promise<void>;
 }
+
+/** 压实依赖。`cache` 缺省时只改磁盘，覆盖索引留给按需索引器补。 */
+interface CompactDeps {
+  readonly root: string;
+  readonly now?: () => number;
+  readonly io?: CompactIO;
+  readonly cache?: LakeCache;
+}
+
+/** 合并依赖。 */
+interface MergeDeps {
+  readonly root: string;
+  readonly io?: CompactIO;
+  readonly maxParts?: number;
+  readonly cache?: LakeCache;
+}
+
+/**
+ * 清空 tail 后写的索引行：`segments: []` 表示「tail 已清空」，不是「还没索引过」。
+ * 与索引器对空 tail 的口径一致（零值，不 stat 清空后的文件）。
+ */
+const EMPTY_TAIL: SeriesTailIndex = { segments: [], rows: 0, bytes: 0, mtime: 0 };
 
 const DEFAULT_IO: CompactIO = {
   writeParquet: (file, columnData) => {
@@ -53,17 +76,16 @@ export function thresholdReached(
 
 /** 压实一个序列；空 tail 返回 `null`。 */
 export async function compactSeries(
-  deps: { readonly root: string; readonly now?: () => number; readonly io?: CompactIO },
+  deps: CompactDeps,
   key: SeriesKey,
-): Promise<import('./paths.ts').PartFile | null> {
+): Promise<PartFile | null> {
   return withSeriesLock(seriesIdOf(key), () => compactUnlocked(deps, key));
 }
 
-async function compactUnlocked(
-  deps: { readonly root: string; readonly now?: () => number; readonly io?: CompactIO },
-  key: SeriesKey,
-): Promise<import('./paths.ts').PartFile | null> {
+async function compactUnlocked(deps: CompactDeps, key: SeriesKey): Promise<PartFile | null> {
   const io = deps.io ?? DEFAULT_IO;
+  const now = deps.now ?? Date.now;
+  const seriesId = seriesIdOf(key);
   const path = tailPath(deps.root, key);
   const raw = await readFile(path).catch(() => undefined);
   if (raw === undefined || raw.length === 0) return null;
@@ -85,8 +107,8 @@ async function compactUnlocked(
     if (mergedBars.length === oldBars.length) {
       // tail 里的每一根都已在 part 中：只清 tail，不重写文件（重跑幂等）。
       await clearTail(path);
-      const covered = overlapping[overlapping.length - 1]!;
-      return covered;
+      deps.cache?.setTailIndex(seriesId, EMPTY_TAIL);
+      return overlapping[overlapping.length - 1]!;
     }
   }
   const name = partName(mergedBars[0]!.eventTime, mergedBars[mergedBars.length - 1]!.eventTime);
@@ -97,9 +119,9 @@ async function compactUnlocked(
     if (sameBars(existing, mergedBars)) {
       await verify(final, mergedBars.length, mergedBars[0]!.eventTime, mergedBars[mergedBars.length - 1]!.eventTime);
       await clearTail(path);
-      for (const part of overlapping) if (part.path !== final) await io.unlink(part.path);
-      const info = await stat(final);
-      return { path: final, name, firstTs: mergedBars[0]!.eventTime, lastTs: mergedBars[mergedBars.length - 1]!.eventTime, bytes: info.size, mtimeMs: info.mtimeMs };
+      deps.cache?.setTailIndex(seriesId, EMPTY_TAIL);
+      await unlinkOverlapping(io, deps.cache, seriesId, overlapping, final);
+      return indexPart(deps.cache, seriesId, key, final, name, mergedBars, now());
     }
     // 同名但内容不同（tail 修正过同一区间）：覆盖写，不能跳过。
   }
@@ -116,9 +138,61 @@ async function compactUnlocked(
 
   await verify(final, mergedBars.length, mergedBars[0]!.eventTime, mergedBars[mergedBars.length - 1]!.eventTime);
   await clearTail(path);
-  for (const part of overlapping) if (part.path !== final) await io.unlink(part.path);
-  const info = await stat(final);
-  return { path: final, name, firstTs: mergedBars[0]!.eventTime, lastTs: mergedBars[mergedBars.length - 1]!.eventTime, bytes: info.size, mtimeMs: info.mtimeMs };
+  deps.cache?.setTailIndex(seriesId, EMPTY_TAIL);
+  await unlinkOverlapping(io, deps.cache, seriesId, overlapping, final);
+  return indexPart(deps.cache, seriesId, key, final, name, mergedBars, now());
+}
+
+/**
+ * 删掉被新 part 吞并的旧 part，并同步删索引行。
+ *
+ * 索引行不删的话旧 part 的段会继续冒充覆盖（洞也就永远补不上），直到下一次索引器补扫。
+ */
+async function unlinkOverlapping(
+  io: CompactIO,
+  cache: LakeCache | undefined,
+  seriesId: string,
+  overlapping: readonly PartFile[],
+  final: string,
+): Promise<void> {
+  for (const part of overlapping) {
+    if (part.path === final) continue;
+    await io.unlink(part.path);
+    cache?.removePart(seriesId, part.name);
+  }
+}
+
+/**
+ * 写 part 索引行，并把同一份 stat 结果装成 `PartFile`。
+ *
+ * `bytes`/`mtime` 必须取自同一次 stat：索引器只在两者都与磁盘一致时才跳过重读。
+ */
+async function indexPart(
+  cache: LakeCache | undefined,
+  seriesId: string,
+  key: SeriesKey,
+  file: string,
+  name: string,
+  bars: readonly Bar[],
+  indexedAt: number,
+): Promise<PartFile> {
+  const info = await stat(file);
+  cache?.putPart(seriesId, {
+    file: name,
+    segments: segmentsOf(bars.map((value) => value.eventTime), TF_MS[key.tf]),
+    rows: bars.length,
+    bytes: info.size,
+    mtime: info.mtimeMs,
+    indexedAt,
+  });
+  return {
+    path: file,
+    name,
+    firstTs: bars[0]!.eventTime,
+    lastTs: bars[bars.length - 1]!.eventTime,
+    bytes: info.size,
+    mtimeMs: info.mtimeMs,
+  };
 }
 
 function sameBars(left: Bar[], right: Bar[]): boolean {
@@ -174,17 +248,15 @@ export async function readPartBars(file: string): Promise<Bar[]> {
  * 顺序：写 tmp → fsync → rename → 校验 → unlink 旧。校验失败保留旧文件。
  */
 export async function mergeParts(
-  deps: { readonly root: string; readonly io?: CompactIO; readonly maxParts?: number },
+  deps: MergeDeps,
   key: SeriesKey,
 ): Promise<readonly PartFile[]> {
   return withSeriesLock(seriesIdOf(key), () => mergeUnlocked(deps, key));
 }
 
-async function mergeUnlocked(
-  deps: { readonly root: string; readonly io?: CompactIO; readonly maxParts?: number },
-  key: SeriesKey,
-): Promise<readonly PartFile[]> {
+async function mergeUnlocked(deps: MergeDeps, key: SeriesKey): Promise<readonly PartFile[]> {
   const io = deps.io ?? DEFAULT_IO;
+  const seriesId = seriesIdOf(key);
   const maxParts = deps.maxParts ?? 12;
   const dir = seriesDir(deps.root, key);
   let parts: PartFile[] = [...(await listParts(dir))];
@@ -215,9 +287,10 @@ async function mergeUnlocked(
     }
     await io.unlink(left.path);
     await io.unlink(right.path);
-    const info = await stat(final);
+    deps.cache?.removePart(seriesId, left.name);
+    deps.cache?.removePart(seriesId, right.name);
     parts = parts.filter((part) => part !== left && part !== right);
-    parts.push({ path: final, name, firstTs: bars[0]!.eventTime, lastTs: bars[bars.length - 1]!.eventTime, bytes: info.size, mtimeMs: info.mtimeMs });
+    parts.push(await indexPart(deps.cache, seriesId, key, final, name, bars, Date.now()));
     parts.sort((a, b) => a.firstTs - b.firstTs);
   }
   return parts;

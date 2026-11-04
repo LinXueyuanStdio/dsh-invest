@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +8,7 @@ import { seriesDir, seriesIdOf, tailPath } from '../../../src/host/lake/paths.ts
 import { bar, type Bar, type LakeCache, type SeriesKey } from '../../../src/host/lake/types.ts';
 
 const key: SeriesKey = { venue: 'binance', marketType: 'usdm', symbol: 'BTCUSDT', kind: 'trade', tf: '5m' };
+const TF = 300_000;
 const T0 = Date.UTC(2026, 9, 26, 0, 0, 0);
 let root = '';
 afterEach(async () => {
@@ -16,7 +17,12 @@ afterEach(async () => {
 });
 
 function fakeCache(): LakeCache {
-  return { recordBarsTx: vi.fn(), readBars: vi.fn(() => []), seriesState: vi.fn(() => undefined) } as unknown as LakeCache;
+  return {
+    recordBarsTx: vi.fn(),
+    setTailIndex: vi.fn(),
+    readBars: vi.fn(() => []),
+    seriesState: vi.fn(() => undefined),
+  } as unknown as LakeCache;
 }
 
 async function setup(): Promise<LakeCache> {
@@ -64,5 +70,28 @@ describe('lake record', () => {
     expect((await store.coverage(key))?.lastTs).toBe(T0);
     const read = await store.read(key, { last: 1 });
     expect(read.map((b) => b.eventTime)).toEqual([T0]);
+  });
+
+  it('tail 追加后按整条 tail 重算索引段', async () => {
+    const cache = await setup();
+    const deps = { root, cache, warn: () => {}, now: () => 1 };
+    await recordBars(deps, key, [bar(T0, 1, 1, 1, 1), bar(T0 + 2 * TF, 2, 2, 2, 2)]);
+    const first = await stat(tailPath(root, key));
+    expect(cache.setTailIndex).toHaveBeenLastCalledWith(seriesIdOf(key), {
+      segments: [[T0, T0], [T0 + 2 * TF, T0 + 2 * TF]],
+      rows: 2,
+      bytes: first.size,
+      mtime: first.mtimeMs,
+    });
+
+    // 新追加的只有中间那根：索引必须重算整条 tail，而不是只看本批。
+    await recordBars(deps, key, [bar(T0 + TF, 3, 3, 3, 3)]);
+    const second = await stat(tailPath(root, key));
+    expect(cache.setTailIndex).toHaveBeenLastCalledWith(seriesIdOf(key), {
+      segments: [[T0, T0 + 2 * TF]],
+      rows: 3,
+      bytes: second.size,
+      mtime: second.mtimeMs,
+    });
   });
 });
