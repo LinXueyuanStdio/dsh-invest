@@ -1,15 +1,23 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
+import { parquetWriteFile } from 'hyparquet-writer';
 import { afterEach, describe, expect, it } from 'vitest';
-import { coverageOf } from '../../../src/host/lake/coverage.ts';
-import { partName, seriesDir, tailPath } from '../../../src/host/lake/paths.ts';
+import { openLakeCache } from '../../../src/host/lake/cache.ts';
+import { coverageOf, resolveCoverage } from '../../../src/host/lake/coverage.ts';
+import { instrumentKeyOf, partName, seriesDir, seriesIdOf, tailPath } from '../../../src/host/lake/paths.ts';
 import { appendTail } from '../../../src/host/lake/tail.ts';
-import { bar, type SeriesKey } from '../../../src/host/lake/types.ts';
+import { bar, dataFor, TF_MS, type Bar, type LakeCache, type SeriesKey } from '../../../src/host/lake/types.ts';
 
 const key: SeriesKey = { venue: 'binance', marketType: 'usdm', symbol: 'BTCUSDT', kind: 'trade', tf: '5m' };
+const TF = TF_MS[key.tf];
+const T0 = Date.UTC(2026, 9, 26, 0, 0, 0);
+
 let root = '';
+let cache: LakeCache | undefined;
 afterEach(async () => {
+  cache?.close();
+  cache = undefined;
   if (root !== '') await rm(root, { recursive: true, force: true });
   root = '';
 });
@@ -19,7 +27,34 @@ async function makeRoot(): Promise<void> {
   await mkdir(seriesDir(root, key), { recursive: true });
 }
 
-describe('lake coverage and calendar', () => {
+async function openCache(): Promise<LakeCache> {
+  cache = openLakeCache({ path: join(root, '_cache', 'lake.sqlite'), lakeRoot: root, now: () => 1, warn: () => {} });
+  return cache;
+}
+
+/** 写一个真 parquet part，返回路径。 */
+async function writePart(target: SeriesKey, bars: readonly Bar[]): Promise<string> {
+  const dir = seriesDir(root, target);
+  await mkdir(dir, { recursive: true });
+  const file = join(dir, partName(bars[0]!.eventTime, bars[bars.length - 1]!.eventTime));
+  parquetWriteFile({ filename: file, columnData: dataFor(target.kind, bars, instrumentKeyOf(target)) as never });
+  return file;
+}
+
+function deps(warn: (message: string) => void = () => {}): {
+  root: string;
+  cache: LakeCache;
+  warn: (message: string) => void;
+} {
+  if (cache === undefined) throw new Error('cache 未初始化');
+  return { root, cache, warn };
+}
+
+function statusesOf(segments: readonly { status: string }[]): string[] {
+  return segments.map((segment) => segment.status);
+}
+
+describe('lake coverageOf（record/read 用的首尾摘要）', () => {
   it('没有 part 也没有 tail ⇒ undefined', async () => {
     await makeRoot();
     expect(await coverageOf(root, key)).toBeUndefined();
@@ -46,5 +81,105 @@ describe('lake coverage and calendar', () => {
     expect(coverage?.lastTs).toBe(1_614_643_200_000);
     expect(coverage?.parts).toBe(2);
     expect(coverage?.bytes).toBeGreaterThanOrEqual(31);
+  });
+});
+
+describe('lake resolveCoverage（唯一覆盖规则）', () => {
+  it('索引覆盖的段是 covered，中间洞是 missing', async () => {
+    await makeRoot();
+    await openCache();
+    await writePart(key, [bar(T0, 1, 1, 1, 1), bar(T0 + TF, 2, 2, 2, 2)]);
+    await writePart(key, [bar(T0 + 3 * TF, 3, 3, 3, 3), bar(T0 + 4 * TF, 4, 4, 4, 4)]);
+
+    const segments = await resolveCoverage(deps(), key, { from: T0, to: T0 + 4 * TF });
+
+    expect(statusesOf(segments)).toEqual(['covered', 'missing', 'covered']);
+    expect(segments).toEqual([
+      { from: T0, to: T0 + TF, status: 'covered' },
+      { from: T0 + TF, to: T0 + 3 * TF, status: 'missing' },
+      { from: T0 + 3 * TF, to: T0 + 4 * TF, status: 'covered' },
+    ]);
+  });
+
+  it('tail 的覆盖也算 covered（与 part 取并集）', async () => {
+    await makeRoot();
+    await openCache();
+    await appendTail(tailPath(root, key), [bar(T0, 1, 1, 1, 1), bar(T0 + TF, 2, 2, 2, 2), bar(T0 + 2 * TF, 3, 3, 3, 3)]);
+
+    const segments = await resolveCoverage(deps(), key, { from: T0, to: T0 + 3 * TF });
+
+    expect(segments).toEqual([
+      { from: T0, to: T0 + 2 * TF, status: 'covered' },
+      { from: T0 + 2 * TF, to: T0 + 3 * TF, status: 'missing' },
+    ]);
+  });
+
+  it('相接的同状态段并成一段', async () => {
+    await makeRoot();
+    await openCache();
+    await writePart(key, [bar(T0, 1, 1, 1, 1), bar(T0 + TF, 2, 2, 2, 2)]);
+    await writePart(key, [bar(T0 + TF, 3, 3, 3, 3), bar(T0 + 2 * TF, 4, 4, 4, 4)]);
+
+    const segments = await resolveCoverage(deps(), key, { from: T0, to: T0 + 2 * TF });
+
+    expect(segments).toEqual([{ from: T0, to: T0 + 2 * TF, status: 'covered' }]);
+  });
+
+  it('只报告查询区间内的段（两端裁剪）', async () => {
+    await makeRoot();
+    await openCache();
+    await writePart(key, [
+      bar(T0, 1, 1, 1, 1), bar(T0 + TF, 2, 2, 2, 2), bar(T0 + 2 * TF, 3, 3, 3, 3),
+      bar(T0 + 3 * TF, 4, 4, 4, 4), bar(T0 + 4 * TF, 5, 5, 5, 5),
+    ]);
+
+    const segments = await resolveCoverage(deps(), key, { from: T0 + TF, to: T0 + 3 * TF });
+
+    expect(segments).toEqual([{ from: T0 + TF, to: T0 + 3 * TF, status: 'covered' }]);
+  });
+
+  it('没有任何 part/tail 时整段是 missing', async () => {
+    await makeRoot();
+    await openCache();
+
+    const segments = await resolveCoverage(deps(), key, { from: T0, to: T0 + TF });
+
+    expect(segments).toEqual([{ from: T0, to: T0 + TF, status: 'missing' }]);
+  });
+
+  it('读不出 parquet 的 part 是 unknown 而不是连续', async () => {
+    await makeRoot();
+    const lake = await openCache();
+    const good = await writePart(key, [bar(T0, 1, 1, 1, 1), bar(T0 + TF, 2, 2, 2, 2)]);
+    const corruptName = partName(T0 + 2 * TF, T0 + 3 * TF);
+    await writeFile(join(seriesDir(root, key), corruptName), '这不是 parquet');
+
+    const segments = await resolveCoverage(deps(), key, { from: T0, to: T0 + 3 * TF });
+
+    expect(statusesOf(segments)).toEqual(['covered', 'missing', 'unknown']);
+    expect(segments[2]).toEqual({ from: T0 + 2 * TF, to: T0 + 3 * TF, status: 'unknown' });
+    // 坏 part 不能继续冒充覆盖：索引里只剩读得出的那个。
+    expect(lake.partsOf(seriesIdOf(key))).toHaveLength(1);
+    expect((await readdir(seriesDir(root, key))).sort()).toEqual([basename(good), `${corruptName}.corrupt`].sort());
+  });
+
+  it('unknown 优先于 covered（不知道的区间不拿另一份索引的覆盖去补）', async () => {
+    await makeRoot();
+    await openCache();
+    await appendTail(tailPath(root, key), [bar(T0, 1, 1, 1, 1), bar(T0 + TF, 2, 2, 2, 2), bar(T0 + 2 * TF, 3, 3, 3, 3)]);
+    // 坏 part 的文件名区间压在 tail 已覆盖的同一段时间上：spec §4.3 的优先级是 unknown 在前。
+    await writeFile(join(seriesDir(root, key), partName(T0 + TF, T0 + 2 * TF)), '这不是 parquet');
+
+    const segments = await resolveCoverage(deps(), key, { from: T0, to: T0 + 2 * TF });
+
+    expect(statusesOf(segments)).toEqual(['covered', 'unknown']);
+    expect(segments[1]).toEqual({ from: T0 + TF, to: T0 + 2 * TF, status: 'unknown' });
+  });
+
+  it('from 大于 to 返回空', async () => {
+    await makeRoot();
+    await openCache();
+
+    expect(await resolveCoverage(deps(), key, { from: T0 + TF, to: T0 })).toEqual([]);
   });
 });
