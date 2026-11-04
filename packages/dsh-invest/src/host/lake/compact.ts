@@ -37,6 +37,7 @@ interface CompactDeps {
 /** 合并依赖。 */
 interface MergeDeps {
   readonly root: string;
+  readonly now?: () => number;
   readonly io?: CompactIO;
   readonly maxParts?: number;
   readonly cache?: LakeCache;
@@ -102,13 +103,20 @@ async function compactUnlocked(deps: CompactDeps, key: SeriesKey): Promise<PartF
   let mergedBars = bars;
   if (overlapping.length > 0) {
     const oldBars: Bar[] = [];
-    for (const part of overlapping) oldBars.push(...(await readPartBars(part.path)));
+    const barsByPart = new Map<string, Bar[]>();
+    for (const part of overlapping) {
+      const partBars = await readPartBars(part.path);
+      barsByPart.set(part.path, partBars);
+      oldBars.push(...partBars);
+    }
     mergedBars = dedupe([...oldBars, ...bars]);
     if (mergedBars.length === oldBars.length) {
       // tail 里的每一根都已在 part 中：只清 tail，不重写文件（重跑幂等）。
       await clearTail(path);
       deps.cache?.setTailIndex(seriesId, EMPTY_TAIL);
-      return overlapping[overlapping.length - 1]!;
+      // 顺手刷新 covered 的索引行：tail 已清，崩溃窗口里旧段不能继续冒充覆盖。
+      const covered = overlapping[overlapping.length - 1]!;
+      return indexPart(deps.cache, seriesId, key, covered.path, covered.name, barsByPart.get(covered.path)!, now());
     }
   }
   const name = partName(mergedBars[0]!.eventTime, mergedBars[mergedBars.length - 1]!.eventTime);
@@ -256,6 +264,7 @@ export async function mergeParts(
 
 async function mergeUnlocked(deps: MergeDeps, key: SeriesKey): Promise<readonly PartFile[]> {
   const io = deps.io ?? DEFAULT_IO;
+  const now = deps.now ?? Date.now;
   const seriesId = seriesIdOf(key);
   const maxParts = deps.maxParts ?? 12;
   const dir = seriesDir(deps.root, key);
@@ -290,7 +299,7 @@ async function mergeUnlocked(deps: MergeDeps, key: SeriesKey): Promise<readonly 
     deps.cache?.removePart(seriesId, left.name);
     deps.cache?.removePart(seriesId, right.name);
     parts = parts.filter((part) => part !== left && part !== right);
-    parts.push(await indexPart(deps.cache, seriesId, key, final, name, bars, Date.now()));
+    parts.push(await indexPart(deps.cache, seriesId, key, final, name, bars, now()));
     parts.sort((a, b) => a.firstTs - b.firstTs);
   }
   return parts;

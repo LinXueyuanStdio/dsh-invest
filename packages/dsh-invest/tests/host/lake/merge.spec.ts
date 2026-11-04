@@ -70,7 +70,7 @@ describe('lake merge', () => {
       });
     }
 
-    const merged = await mergeParts({ root, maxParts: 12, cache: lake }, key);
+    const merged = await mergeParts({ root, maxParts: 12, cache: lake, now: () => 123 }, key);
     const added = merged.filter((part) => !before.some((old) => old.name === part.name));
     const removed = before.filter((part) => !merged.some((next) => next.name === part.name));
     expect(added).toHaveLength(1);
@@ -84,6 +84,7 @@ describe('lake merge', () => {
     const row = rows.find((value) => value.file === added[0]!.name);
     expect(row?.segments).toEqual([[added[0]!.firstTs, added[0]!.lastTs]]);
     expect(row?.rows).toBe(2);
+    expect(row?.indexedAt).toBe(123);
     const info = await stat(added[0]!.path);
     expect(row).toMatchObject({ bytes: info.size, mtime: info.mtimeMs });
   });

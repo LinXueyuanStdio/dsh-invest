@@ -59,7 +59,7 @@ async function sweepOnce(deps: SweepDeps): Promise<{ compacted: number; merged: 
       const lastCompactedAt = state?.lastCompactedAt ?? 0;
       if (!deps.force && !thresholdReached({ rows: facts.rows, bytes: facts.bytes }, lastCompactedAt, now())) continue;
 
-      const part = await compact({ root: deps.root, now, ...(deps.io === undefined ? {} : { io: deps.io }) }, key);
+      const part = await compact({ root: deps.root, now, cache: deps.cache, ...(deps.io === undefined ? {} : { io: deps.io }) }, key);
       if (part === null) continue;
       compacted += 1;
       const coverage = await coverageOf(deps.root, key);
@@ -77,7 +77,7 @@ async function sweepOnce(deps: SweepDeps): Promise<{ compacted: number; merged: 
       deps.cache.markCompacted(seriesIdOf(key), now());
 
       const countBefore = (await listParts(seriesDir(deps.root, key))).length;
-      const parts = await mergeParts({ root: deps.root, ...(deps.io === undefined ? {} : { io: deps.io }) }, key);
+      const parts = await mergeParts({ root: deps.root, now, cache: deps.cache, ...(deps.io === undefined ? {} : { io: deps.io }) }, key);
       if (parts.length < countBefore) {
         merged += 1;
         const mergedCoverage = await coverageOf(deps.root, key);
