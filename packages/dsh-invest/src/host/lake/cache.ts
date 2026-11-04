@@ -11,7 +11,11 @@ import { mkdirSync } from 'node:fs';
 import { renameSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { bar, HOT_BARS, LAKE_SCHEMA_VERSION, type Bar, type LakeCache, type SeriesFacts, type SeriesState } from './types.ts';
+import type { Segment } from './segments.ts';
+import {
+  bar, HOT_BARS, LAKE_SCHEMA_VERSION, type Bar, type LakeCache, type SeriesFacts, type SeriesPart,
+  type SeriesState, type SeriesTailIndex,
+} from './types.ts';
 
 interface Options {
   readonly path: string;
@@ -44,7 +48,48 @@ function ddl(): string {
       key TEXT PRIMARY KEY, value BLOB NOT NULL,
       computed_at INTEGER NOT NULL, watermark INTEGER NOT NULL, bytes INTEGER NOT NULL
     ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS series_part(
+      series_id TEXT NOT NULL, file TEXT NOT NULL, segments TEXT NOT NULL,
+      rows INTEGER NOT NULL, bytes INTEGER NOT NULL, indexed_at INTEGER NOT NULL,
+      PRIMARY KEY(series_id, file)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS series_tail(
+      series_id TEXT PRIMARY KEY, segments TEXT NOT NULL, rows INTEGER NOT NULL,
+      bytes INTEGER NOT NULL, mtime INTEGER NOT NULL
+    ) WITHOUT ROWID;
   `;
+}
+
+/**
+ * 段以 JSON 文本整列存：一个 part 可以有多段（中间有洞），展开成多行等于在 SQLite 里
+ * 再做一遍段代数，而段代数只在 `segments.ts` 一处。
+ */
+function segmentsToJson(segments: readonly Segment[]): string {
+  return JSON.stringify(segments.map(([from, to]) => [from, to]));
+}
+
+/**
+ * 坏 JSON / 坏形状一律读成「没有覆盖」：这是派生副本，重算一段覆盖比修一行便宜，
+ * 而抛错会让整条序列读不出。
+ */
+function segmentsFromJson(raw: unknown): Segment[] {
+  if (typeof raw !== 'string') return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  const out: Segment[] = [];
+  for (const entry of parsed) {
+    if (!Array.isArray(entry) || entry.length !== 2) continue;
+    const [from, to] = entry as [unknown, unknown];
+    if (typeof from === 'number' && typeof to === 'number' && Number.isFinite(from) && Number.isFinite(to)) {
+      out.push([from, to]);
+    }
+  }
+  return out;
 }
 
 function bytesOf(database: DatabaseSync): number {
@@ -86,6 +131,25 @@ function rowToState(row: Row): SeriesState {
   };
 }
 
+function rowToPart(row: Row): SeriesPart {
+  return {
+    file: String(row['file']),
+    segments: segmentsFromJson(row['segments']),
+    rows: Number(row['rows']),
+    bytes: Number(row['bytes']),
+    indexedAt: Number(row['indexed_at']),
+  };
+}
+
+function rowToTail(row: Row): SeriesTailIndex {
+  return {
+    segments: segmentsFromJson(row['segments']),
+    rows: Number(row['rows']),
+    bytes: Number(row['bytes']),
+    mtime: Number(row['mtime']),
+  };
+}
+
 /**
  * 打开缓存。
  */
@@ -105,8 +169,10 @@ export function openLakeCache(options: Options): LakeCache {
     database.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000; PRAGMA auto_vacuum=INCREMENTAL;');
     const version = Number((database.prepare('PRAGMA user_version').get() as Row | undefined)?.['user_version'] ?? 0);
     if (version !== 0 && version !== LAKE_SCHEMA_VERSION) return reset(database, opts);
+    // 每次打开都跑一遍：老库的 user_version 已经等于当前版本，不走下面「第一次建库」那一支，
+    // 只在建库时执行 ddl 的话，之后新增的表在存量缓存里永远建不出来。全部 IF NOT EXISTS。
+    database.exec(ddl());
     if (version === 0) {
-      database.exec(ddl());
       database.exec(`PRAGMA user_version = ${LAKE_SCHEMA_VERSION}`);
       const insert = database.prepare('INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)');
       insert.run('schema_version', String(LAKE_SCHEMA_VERSION));
@@ -214,10 +280,34 @@ export function openLakeCache(options: Options): LakeCache {
         .all(seriesId, from, to) as Row[];
       return rows.map(rowToBar);
     },
+    putPart(seriesId: string, part: SeriesPart): void {
+      db.prepare(`INSERT OR REPLACE INTO series_part(series_id, file, segments, rows, bytes, indexed_at)
+        VALUES(?,?,?,?,?,?)`)
+        .run(seriesId, part.file, segmentsToJson(part.segments), part.rows, part.bytes, part.indexedAt);
+    },
+    partsOf(seriesId: string): SeriesPart[] {
+      // part 名里的时间戳定长补零，字典序即时间序；不按插入序，重压缩后顺序才稳定。
+      const rows = db.prepare('SELECT file, segments, rows, bytes, indexed_at FROM series_part WHERE series_id=? ORDER BY file')
+        .all(seriesId) as Row[];
+      return rows.map(rowToPart);
+    },
+    removePart(seriesId: string, file: string): void {
+      db.prepare('DELETE FROM series_part WHERE series_id=? AND file=?').run(seriesId, file);
+    },
+    tailIndex(seriesId: string): SeriesTailIndex | undefined {
+      const row = db.prepare('SELECT segments, rows, bytes, mtime FROM series_tail WHERE series_id=?').get(seriesId) as Row | undefined;
+      return row === undefined ? undefined : rowToTail(row);
+    },
+    setTailIndex(seriesId: string, tail: SeriesTailIndex): void {
+      db.prepare('INSERT OR REPLACE INTO series_tail(series_id, segments, rows, bytes, mtime) VALUES(?,?,?,?,?)')
+        .run(seriesId, segmentsToJson(tail.segments), tail.rows, tail.bytes, tail.mtime);
+    },
     deleteSeries(seriesId: string): void {
       db.exec('BEGIN IMMEDIATE');
       try {
         db.prepare('DELETE FROM hot_bars WHERE series_id=?').run(seriesId);
+        db.prepare('DELETE FROM series_part WHERE series_id=?').run(seriesId);
+        db.prepare('DELETE FROM series_tail WHERE series_id=?').run(seriesId);
         db.prepare('DELETE FROM series_state WHERE series_id=?').run(seriesId);
         db.exec('COMMIT');
       } catch (error) {
