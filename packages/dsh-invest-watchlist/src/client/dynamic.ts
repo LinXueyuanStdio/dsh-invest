@@ -57,6 +57,30 @@ interface Options {
   readonly fetcher: FetchLike;
   readonly sessionId?: () => string | undefined;
   readonly basePath?: string;
+  /** 当前语言;目录里的 `label` 是双语的,渲染层只该拿到字符串。 */
+  readonly locale?: () => string | undefined;
+}
+
+/**
+ * 把宿主给的 `label` 折成一行字符串。
+ *
+ * 宿主的源描述是 `LocalizedText`(`{ zh, en }`)。直接把对象塞进 React 的子节点会抛
+ * `Objects are not valid as a React child` —— 而且是在渲染期抛,表现为**整个右侧栏
+ * 页签崩掉**(2026-11-04 的 US-11 就是这样,截图里面板一片空白)。
+ * @param value - 原始 label。
+ * @param locale - 当前语言,缺省按 en → zh 回退。
+ * @returns 一行字符串;形状不认识时返回空串。
+ */
+function flattenLabel(value: unknown, locale: string | undefined): string {
+  if (typeof value === 'string') return value;
+  if (typeof value !== 'object' || value === null) return '';
+  const record = value as Record<string, unknown>;
+  const order = locale === 'zh' ? ['zh', 'en'] : ['en', 'zh'];
+  for (const key of order) {
+    const text = record[key];
+    if (typeof text === 'string' && text.trim() !== '') return text;
+  }
+  return '';
 }
 
 function messageOf(payload: unknown, fallback: string): string {
@@ -107,7 +131,19 @@ export function createDynamicApi(options: Options): DynamicApi {
       if (!result.ok) return result;
       const sources = (result.payload as { sources?: unknown }).sources;
       if (!Array.isArray(sources)) return { ok: false, message: '数据源列表形状不对' };
-      return { ok: true, sources: sources as DynamicSourceInfo[] };
+      const locale = options.locale?.();
+      // 在这里折平 label:再往里走一步就会有人把它当字符串用。
+      const flat = sources.flatMap((raw) => {
+        if (typeof raw !== 'object' || raw === null) return [];
+        const record = raw as Record<string, unknown>;
+        if (typeof record['id'] !== 'string' || record['id'] === '') return [];
+        return [{
+          ...record,
+          id: record['id'],
+          label: flattenLabel(record['label'], locale) || record['id'],
+        } as DynamicSourceInfo];
+      });
+      return { ok: true, sources: flat };
     },
     async models() {
       const result = await send('/models', { method: 'GET', headers: headers() });
