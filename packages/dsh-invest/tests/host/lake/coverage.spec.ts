@@ -176,6 +176,45 @@ describe('lake resolveCoverage（唯一覆盖规则）', () => {
     expect(segments[1]).toEqual({ from: T0 + TF, to: T0 + 2 * TF, status: 'unknown' });
   });
 
+  it('第二次查询复用索引（bytes/mtime 未变就不再读 parquet）', async () => {
+    await makeRoot();
+    const lake = await openCache();
+    await writePart(key, [bar(T0, 1, 1, 1, 1), bar(T0 + TF, 2, 2, 2, 2)]);
+    await writePart(key, [bar(T0 + 3 * TF, 3, 3, 3, 3), bar(T0 + 4 * TF, 4, 4, 4, 4)]);
+    const first = await resolveCoverage(deps(), key, { from: T0, to: T0 + 4 * TF });
+    const indexedAt = lake.partsOf(seriesIdOf(key)).map((part) => part.indexedAt);
+    // 没有延迟的话「重读」与「跳过」可能落在同一毫秒，分不出是哪条路径。
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    const second = await resolveCoverage(deps(), key, { from: T0, to: T0 + 4 * TF });
+
+    expect(second).toEqual(first);
+    expect(lake.partsOf(seriesIdOf(key)).map((part) => part.indexedAt)).toEqual(indexedAt);
+  });
+
+  it('目录列举不完整时整个查询区间记 unknown（不猜 missing）', async () => {
+    await makeRoot();
+    await openCache();
+    await writePart(key, [bar(T0, 1, 1, 1, 1), bar(T0 + TF, 2, 2, 2, 2)]);
+    expect(await resolveCoverage(deps(), key, { from: T0, to: T0 + 2 * TF })).toEqual([
+      { from: T0, to: T0 + TF, status: 'covered' },
+      { from: T0 + TF, to: T0 + 2 * TF, status: 'missing' },
+    ]);
+    const dir = seriesDir(root, key);
+    await rm(dir, { recursive: true, force: true });
+    await writeFile(dir, '不是目录');
+    const warnings: string[] = [];
+
+    const segments = await resolveCoverage(
+      deps((message) => warnings.push(message)),
+      key,
+      { from: T0, to: T0 + 2 * TF },
+    );
+
+    expect(segments).toEqual([{ from: T0, to: T0 + 2 * TF, status: 'unknown' }]);
+    expect(warnings.some((message) => message.includes('保留'))).toBe(true);
+  });
+
   it('from 大于 to 返回空', async () => {
     await makeRoot();
     await openCache();
