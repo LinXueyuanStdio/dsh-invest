@@ -7,11 +7,10 @@
  *
  * 四处刻意的取舍：
  *
- * 1. **市场按标的代码查**。spec §3 的 `Intent` 没有 `venue` / `marketType` 字段，
- *    序列的市场只能由标的决定，所以 `deps.markets` 的键是**标的代码**（不是
- *    `venue:marketType`）。同名代码跨市场（binance spot 与 usdm 都有 BTCUSDT）时，
- *    调用方必须先按 Intent 所属市场把这张表过滤好，否则会拿错日历算 `lastClosedBar`。
- *    Intent 补上市场字段之前，这是本模块无法自行消除的歧义。
+ * 1. **市场按 Intent 自带的 `venue` / `marketType` 查**。`deps.markets` 的键是
+ *    `venue:marketType`（见 {@link marketKeyOf}），不是标的代码：同一个 `BTCUSDT`
+ *    在 binance/usdm 与 binance/spot 是两条序列、两套日历、两种权重，按代码查会拿错
+ *    日历算 `lastClosedBar`。市场不在映射里（未注册 / 未启用）时整个 Intent 跳过。
  * 2. **`targetEnd` 多一个 `tf`**。latest/follow 的终点是「该 tf 的最后一根已收盘
  *    bar」，一个 Intent 可以带多个 tf，它们不可能共用一个终点。计划里的四参签名
  *    少了这个参数，补成第五参 —— 四参调用无法对混合 tf 给出正确答案。
@@ -20,6 +19,9 @@
  *    区间减法；全程不做 `to + 1` / `to + tfMs`，MAX_SAFE_INTEGER 上不会溢出。
  * 4. **输出 newest first**。同一个 `to` 再按 `from`、`seriesId`、`intentId` 排，保证
  *    同一份事实每次得到同一顺序（调度器的权重桶依赖它做稳定排序）。
+ *
+ * 不按 `market.kinds` / `market.timeframes` 过滤：能力过滤是调度器（Task 10）的事，
+ * 规划器只回答「事实上的缺口在哪」。
  *
  * @module dsh-invest/host/lake/work
  */
@@ -55,7 +57,7 @@ export interface PlanWorkDeps {
   readonly suppressions: SuppressionsFile;
   readonly completions: CompletionsFile;
   readonly attempts: readonly AttemptEvent[];
-  /** 标的代码 → 市场（键的口径见模块注释第 1 条）。 */
+  /** `venue:marketType` → 市场（键见 {@link marketKeyOf}）。 */
   readonly markets: ReadonlyMap<string, Market>;
   readonly now: number;
   /** 覆盖解析；必须在锁外调用（见模块注释）。区间两端闭。 */
@@ -76,6 +78,16 @@ export interface PlanWorkDeps {
 
 const DAY = 86_400_000;
 const DEFAULT_MAX_WINDOW_MS = 90 * DAY;
+
+/**
+ * 市场映射的键：`venue:marketType`，与 `seriesIdOf` / 注册表的同一口径。
+ *
+ * 导出它是为了让组装 `PlanWorkDeps.markets` 的调用点不必再拼一遍分隔符 ——
+ * 拼错的表现是「市场查不到 ⇒ 整个 Intent 静默不排 work」，很难在运行期发现。
+ */
+export function marketKeyOf(venue: string, marketType: string): string {
+  return `${venue}:${marketType}`;
+}
 
 /**
  * 一个 Intent 的目标终点（两端闭区间的 `to`）。
@@ -109,16 +121,23 @@ export async function planWork(deps: PlanWorkDeps): Promise<WorkItem[]> {
   for (const current of intents) {
     // Intent 级暂停最先判：既不必解析 selector，也不必为它的序列查覆盖。
     if (isSuppressed(deps.suppressions, { intentId: current.id })) continue;
+    // 市场是 Intent 自己的身份：同名标的在别的市场不是同一条序列。
+    const market = deps.markets.get(marketKeyOf(current.venue, current.marketType));
+    if (market === undefined) continue;
     const completion = completionOf(deps.completions, current.id);
     const sinceRetry = latestRetryOf(deps.attempts, current.id);
     const symbols = await resolveSymbols(current, deps.symbolsOf);
 
     for (const symbol of symbols) {
-      const market = deps.markets.get(symbol);
-      if (market === undefined) continue;
       for (const kind of current.kinds) {
         for (const tf of current.tfs) {
-          const key: SeriesKey = { venue: market.venue, marketType: market.marketType, symbol, kind, tf };
+          const key: SeriesKey = {
+            venue: current.venue,
+            marketType: current.marketType,
+            symbol,
+            kind,
+            tf,
+          };
           const seriesId = seriesIdOf(key);
           // symbol 作用域要求把 venue/marketType/symbol 一起传进来，只给 seriesId 不命中。
           if (isSuppressed(deps.suppressions, {

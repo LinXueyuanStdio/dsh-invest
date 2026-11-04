@@ -7,7 +7,7 @@ import { createMarket, lastClosedBar, type Market } from '../../../src/host/lake
 import { seriesIdOf } from '../../../src/host/lake/paths.ts';
 import type { SuppressionsFile } from '../../../src/host/lake/suppressions.ts';
 import type { SeriesKey } from '../../../src/host/lake/types.ts';
-import { planWork, targetEnd, type PlanWorkDeps, type WorkItem } from '../../../src/host/lake/work.ts';
+import { planWork, marketKeyOf, targetEnd, type PlanWorkDeps, type WorkItem } from '../../../src/host/lake/work.ts';
 
 const DAY = 86_400_000;
 const T0 = Date.UTC(2026, 0, 1);
@@ -15,11 +15,14 @@ const NOW = T0 + 250 * DAY;
 
 /** 24x7 的市场：`lastClosedBar` 是 UTC floor 减一根，断言好写。 */
 const MARKET: Market = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade', 'markPrice'] });
-const ETH_MARKET: Market = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'] });
+const USDM_KEY = marketKeyOf('binance', 'usdm');
+const USDM_MARKETS: ReadonlyMap<string, Market> = new Map([[USDM_KEY, MARKET]]);
 const SYMBOL = 'BTCUSDT';
 
 function intent(overrides: {
   readonly id?: string;
+  readonly venue?: string;
+  readonly marketType?: string;
   readonly target?: Target;
   readonly selector?: Selector;
   readonly kinds?: readonly ('trade' | 'markPrice')[];
@@ -27,8 +30,8 @@ function intent(overrides: {
 } = {}): Intent {
   return {
     id: overrides.id ?? 'in_1',
-    venue: 'binance',
-    marketType: 'usdm',
+    venue: overrides.venue ?? 'binance',
+    marketType: overrides.marketType ?? 'usdm',
     target: overrides.target ?? { kind: 'range', from: T0, to: T0 + 200 * DAY },
     selector: overrides.selector ?? { kind: 'list', symbols: [SYMBOL], frozen: true },
     kinds: overrides.kinds ?? ['trade'],
@@ -51,7 +54,7 @@ function plan(overrides: Partial<PlanWorkDeps> = {}): Promise<WorkItem[]> {
     suppressions: NO_SUPPRESSIONS,
     completions: NO_COMPLETIONS,
     attempts: [],
-    markets: new Map([[SYMBOL, MARKET]]),
+    markets: USDM_MARKETS,
     now: NOW,
     coverage: missingAll,
     symbolsOf: () => {
@@ -180,11 +183,44 @@ describe('planWork 目标区间', () => {
     expect(work).toEqual([]);
   });
 
-  it('标的不在市场映射里时跳过', async () => {
-    const work = await plan({
-      intents: [intent({ selector: { kind: 'list', symbols: ['NOPE'], frozen: true } })],
-    });
+  it('Intent 自己的市场不在映射里时整条跳过', async () => {
+    const work = await plan({ markets: new Map() });
     expect(work).toEqual([]);
+  });
+
+  it('同名标的在两个市场是两条序列，各自用自己的日历收口', async () => {
+    const spot = createMarket({
+      venue: 'binance',
+      marketType: 'spot',
+      kinds: ['trade'],
+      calendar: {
+        timezone: 'Asia/Shanghai',
+        sessions: [{ open: '09:30', close: '15:00' }],
+        holidays: [],
+      },
+    });
+    // 2026-01-05（周一）16:00 北京：spot 当天已收盘，usdm 是 24x7。
+    const now = Date.UTC(2026, 0, 5, 8, 0);
+    const work = await plan({
+      intents: [
+        intent({ id: 'in_usdm', target: { kind: 'latest', from: T0 } }),
+        intent({ id: 'in_spot', marketType: 'spot', target: { kind: 'latest', from: T0 } }),
+      ],
+      markets: new Map([[USDM_KEY, MARKET], [marketKeyOf('binance', 'spot'), spot]]),
+      now,
+    });
+
+    const usdm = work.filter((item) => item.intentId === 'in_usdm');
+    const spotItems = work.filter((item) => item.intentId === 'in_spot');
+    expect(usdm.length).toBeGreaterThan(0);
+    expect(spotItems.length).toBeGreaterThan(0);
+    expect(usdm.every((item) => item.key.marketType === 'usdm')).toBe(true);
+    expect(spotItems.every((item) => item.key.marketType === 'spot')).toBe(true);
+    expect(maxToOf(usdm, '1d')).toBe(lastClosedBar(MARKET, '1d', now));
+    expect(maxToOf(spotItems, '1d')).toBe(lastClosedBar(spot, '1d', now));
+    expect(maxToOf(usdm, '1d')).not.toBe(maxToOf(spotItems, '1d'));
+    // 同一个 BTCUSDT、同一个 kind/tf，在两个市场是两条不同序列。
+    expect(new Set(work.map((item) => seriesIdOf(item.key))).size).toBe(2);
   });
 });
 
@@ -196,7 +232,7 @@ describe('planWork selector', () => {
         target: { kind: 'follow', from: T0 },
         selector: { kind: 'all', symbols: [SYMBOL], frozen: false },
       })],
-      markets: new Map([[SYMBOL, MARKET], ['ETHUSDT', ETH_MARKET]]),
+      markets: USDM_MARKETS,
       symbolsOf,
     });
 
@@ -214,7 +250,7 @@ describe('planWork selector', () => {
         target: { kind: 'range', from: T0, to: T0 + 2 * DAY },
         selector: { kind: 'rank', symbols: [SYMBOL], rank: 10, frozen: true },
       })],
-      markets: new Map([[SYMBOL, MARKET], ['ETHUSDT', ETH_MARKET]]),
+      markets: USDM_MARKETS,
       symbolsOf,
     });
 
@@ -229,7 +265,7 @@ describe('planWork selector', () => {
         target: { kind: 'follow', from: T0 },
         selector: { kind: 'list', symbols: ['ETHUSDT'], frozen: false },
       })],
-      markets: new Map([['ETHUSDT', ETH_MARKET]]),
+      markets: USDM_MARKETS,
       symbolsOf: () => {
         throw new Error('list 没有可解析的 selector');
       },
@@ -246,7 +282,7 @@ describe('planWork 暂停', () => {
         target: { kind: 'range', from: T0, to: T0 + 5 * DAY },
         selector: { kind: 'list', symbols: [SYMBOL, 'ETHUSDT'], frozen: true },
       })],
-      markets: new Map([[SYMBOL, MARKET], ['ETHUSDT', ETH_MARKET]]),
+      markets: USDM_MARKETS,
       suppressions: {
         version: 1,
         items: [{
@@ -282,7 +318,7 @@ describe('planWork 暂停', () => {
         selector: { kind: 'all', symbols: [], frozen: false },
         tfs: ['1h', '1d'],
       })],
-      markets: new Map([[SYMBOL, MARKET], ['ETHUSDT', ETH_MARKET]]),
+      markets: USDM_MARKETS,
       symbolsOf,
       coverage,
       suppressions: {
@@ -391,7 +427,7 @@ describe('planWork 依赖形状', () => {
       suppressions: NO_SUPPRESSIONS,
       completions: NO_COMPLETIONS,
       attempts: [],
-      markets: new Map([[SYMBOL, MARKET]]),
+      markets: USDM_MARKETS,
       now: NOW,
       coverage: missingAll,
       symbolsOf: () => [],
