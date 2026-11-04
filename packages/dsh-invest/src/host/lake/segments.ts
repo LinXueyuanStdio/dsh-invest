@@ -80,7 +80,9 @@ export function subtractSegments(base: readonly Segment[], cut: readonly Segment
     }
     if (alive && cursor <= to) out.push([cursor, to]);
   }
-  return out;
+  // 闭区间表示不了「只在一根 bar 上留白」：零长切口会留下两段仅共享该点的段。并回一段 ——
+  // 该点本身就在 cut 里（已覆盖），并回不丢数据；代价只是下载端可能重取边界那根 bar。
+  return mergeSegments(out);
 }
 
 /**
