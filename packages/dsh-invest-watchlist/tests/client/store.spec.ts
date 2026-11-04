@@ -65,6 +65,9 @@ function fakeApi(initial: WatchlistDocument = documentOf(1, 3)) {
       state.document = { ...state.document, revision: state.document.revision + 1 };
       return { ok: true, document: state.document, revision: state.document.revision };
     },
+    // 目录与快照这两条不在本文件的判据里,但接口要求它们在。
+    async symbols() { return []; },
+    async tickers() { return []; },
     async quotes(_scope, ids) {
       state.quoteCalls.push([...ids]);
       return state.quoteResult ?? { ok: true, quotes: ids.map((id) => quoteOf(id)) };
