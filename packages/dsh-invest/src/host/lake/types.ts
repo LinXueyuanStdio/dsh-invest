@@ -11,6 +11,7 @@
 import type { Bar } from '../../shared/market/series.ts';
 import type { EpochMs } from '../../shared/market/time.ts';
 import { epochMs } from '../../shared/market/time.ts';
+import type { Segment } from './segments.ts';
 
 /** 湖的文件/表结构版本。 */
 export const LAKE_SCHEMA_VERSION = 1 as const;
@@ -241,6 +242,28 @@ export interface SeriesSummary {
 }
 
 /**
+ * 一个 part 文件的覆盖索引行。
+ *
+ * `segments` 是**开过 parquet 之后**算出来的真实覆盖（不是从文件名反解），段间可以留洞；
+ * 它就是「不写 part 侧车文件」的替代品。
+ */
+export interface SeriesPart {
+  file: string;
+  segments: Segment[];
+  rows: number;
+  bytes: number;
+  indexedAt: number;
+}
+
+/** tail 文件的覆盖索引行。`segments` 为空数组表示 tail 已被清空（不是「还没索引过」）。 */
+export interface SeriesTailIndex {
+  segments: Segment[];
+  rows: number;
+  bytes: number;
+  mtime: number;
+}
+
+/**
  * SQLite 缓存的门面（实现见 T11；类型提前放在这里，避免任务顺序上的前向依赖）。
  */
 export interface LakeCache {
@@ -253,6 +276,11 @@ export interface LakeCache {
   setFacts(seriesId: string, facts: SeriesFacts): void;
   recordBarsTx(seriesId: string, bars: readonly Bar[], facts: SeriesFacts): void;
   readBars(seriesId: string, range: { from?: number; to?: number; last?: number }): Bar[];
+  putPart(seriesId: string, part: SeriesPart): void;
+  partsOf(seriesId: string): SeriesPart[];
+  removePart(seriesId: string, file: string): void;
+  tailIndex(seriesId: string): SeriesTailIndex | undefined;
+  setTailIndex(seriesId: string, tail: SeriesTailIndex): void;
   deleteSeries(seriesId: string): void;
   markCompacted(seriesId: string, at: number): void;
   evict(limitBytes: number): number;
