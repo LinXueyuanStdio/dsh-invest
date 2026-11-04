@@ -7,6 +7,7 @@
  * @module dsh-invest/scripts/esbuild-config
  */
 
+import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 
 /** 包清单(banner id 与日志都要用)。 */
@@ -17,8 +18,32 @@ export const pkg = JSON.parse(await readFile(new URL('../package.json', import.m
  *
  * 加它的直接原因:host 半不参与热重载 —— 刷新页面只换前端,于是「界面是新的、
  * host 是旧的」极难发现。把时间戳打进两边,一眼就能对照。
+ *
+ * 为什么不用 `new Date()`:那样**同一个提交**在两台机器上会构建出不同的字节,
+ * `release:verify-installed` 于是对着 registry 报「已发布,但内容不同 —— 版本号没升
+ * 就改了东西」。那句话在字节确实不同的时候是对的,但在这里它是假的:版本号没动、
+ * 代码也没动,只有构建机的钟在动(2026-11-04 的 Release 演练就是这样红的)。
+ *
+ * 取**提交时间**:同一个提交永远得到同一个字节,而「新旧」这个用途一点没损 ——
+ * 换一个提交就换一个时间戳。`SOURCE_DATE_EPOCH` 仍可覆盖(可复现构建的通行约定)。
  */
-export const BUILD_STAMP = new Date().toISOString().replace('T', ' ').slice(0, 19);
+function stampOf() {
+  const epoch = Number(process.env.SOURCE_DATE_EPOCH);
+  if (Number.isFinite(epoch) && epoch > 0) {
+    return new Date(epoch * 1000).toISOString().replace('T', ' ').slice(0, 19);
+  }
+  try {
+    const iso = execFileSync('git', ['log', '-1', '--format=%cI'], {
+      cwd: import.meta.dirname, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    if (iso !== '') return new Date(iso).toISOString().replace('T', ' ').slice(0, 19);
+  } catch {
+    /* 不在 git 仓库里(打包后的产物、浅克隆):退回当前时间 */
+  }
+  return new Date().toISOString().replace('T', ' ').slice(0, 19);
+}
+
+export const BUILD_STAMP = stampOf();
 
 /**
  * 注入到两半里的 define。
