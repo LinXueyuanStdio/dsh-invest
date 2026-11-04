@@ -34,6 +34,20 @@ export interface IndexerDeps {
   readonly readPart?: (path: string) => Promise<Bar[]>;
 }
 
+/**
+ * 一次索引的结果。
+ *
+ * `complete === false` 表示 part 目录**没读全**（权限、IO、路径不是目录，或有文件 stat
+ * 失败）：此时 `partsOf` 里没有的行不代表文件不存在，覆盖查询不能把区间判成 `missing`，
+ * 只能保守地记 `unknown`。
+ */
+export interface IndexResult {
+  /** 读不出的 part 的文件名区间（不写进覆盖索引）。 */
+  readonly unknown: Segment[];
+  /** 目录是否读全。 */
+  readonly complete: boolean;
+}
+
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -79,7 +93,7 @@ async function tailIndexOf(root: string, key: SeriesKey, tfMs: number): Promise<
   };
 }
 
-async function indexUnlocked(deps: IndexerDeps, key: SeriesKey, seriesId: string): Promise<{ unknown: Segment[] }> {
+async function indexUnlocked(deps: IndexerDeps, key: SeriesKey, seriesId: string): Promise<IndexResult> {
   const dir = seriesDir(deps.root, key);
   const listing = await listPartsDetailed(dir);
   const cached = new Map(deps.cache.partsOf(seriesId).map((part) => [part.file, part]));
@@ -123,7 +137,7 @@ async function indexUnlocked(deps: IndexerDeps, key: SeriesKey, seriesId: string
   }
 
   deps.cache.setTailIndex(seriesId, await tailIndexOf(deps.root, key, tfMs));
-  return { unknown: mergeSegments(unknown) };
+  return { unknown: mergeSegments(unknown), complete: listing.complete };
 }
 
 /**
@@ -133,9 +147,10 @@ async function indexUnlocked(deps: IndexerDeps, key: SeriesKey, seriesId: string
  * 索引行的存在性只由目录与可读性决定：文件不在了就删；读不出的 part 也删掉旧行
  * （旧行可能正好属于这个读不出的文件，不能让它继续冒充覆盖）。
  *
- * @returns `unknown` 是读不出的 part 的**文件名区间**（不写进覆盖索引）。
+ * @returns `unknown` 是读不出的 part 的**文件名区间**（不写进覆盖索引）；`complete` 为
+ * `false` 时目录没读全，调用方不能把索引里没有的区间当成缺失。两者都不可忽略。
  */
-export async function indexSeries(deps: IndexerDeps, key: SeriesKey): Promise<{ unknown: Segment[] }> {
+export async function indexSeries(deps: IndexerDeps, key: SeriesKey): Promise<IndexResult> {
   const seriesId = seriesIdOf(key);
   return withSeriesLock(seriesId, () => indexUnlocked(deps, key, seriesId));
 }

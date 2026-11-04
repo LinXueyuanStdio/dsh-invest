@@ -135,9 +135,11 @@ describe('lake 按需索引器', () => {
     const warnings: string[] = [];
     const first = await writeUnreadablePart(key, T0, T0 + TF);
     const second = await writeUnreadablePart(key, T0 + TF, T0 + 2 * TF);
-    const { unknown } = await indexSeries(deps((message) => warnings.push(message)), key);
+    const { unknown, complete } = await indexSeries(deps((message) => warnings.push(message)), key);
     // 两个相接的文件名区间按段代数并成一段。
     expect(unknown).toEqual([[T0, T0 + 2 * TF]]);
+    // 解码失败不是「目录没读全」：文件名区间已经精确给出了 unknown。
+    expect(complete).toBe(true);
     expect(lake.partsOf(seriesIdOf(key))).toEqual([]);
     const names = await readdir(seriesDir(root, key));
     expect(names.sort()).toEqual([`${basename(first)}.corrupt`, `${basename(second)}.corrupt`].sort());
@@ -153,11 +155,12 @@ describe('lake 按需索引器', () => {
     const file = await writePart(key, [bar(T0, 1, 1, 1, 1), bar(T0 + TF, 2, 2, 2, 2)]);
     const warnings: string[] = [];
     const ioError = Object.assign(new Error('EIO: i/o error, read'), { code: 'EIO' });
-    const { unknown } = await indexSeries(
+    const { unknown, complete } = await indexSeries(
       deps((message) => warnings.push(message), async () => { throw ioError; }),
       key,
     );
     expect(unknown).toEqual([[T0, T0 + TF]]);
+    expect(complete).toBe(true);
     expect(lake.partsOf(seriesIdOf(key))).toEqual([]);
     // 文件还在原处：隔离一个完好的文件会让这段数据永远消失。
     expect(await readdir(seriesDir(root, key))).toEqual([basename(file)]);
@@ -177,8 +180,10 @@ describe('lake 按需索引器', () => {
     await rm(dir, { recursive: true, force: true });
     await writeFile(dir, '不是目录');
     const warnings: string[] = [];
-    const { unknown } = await indexSeries(deps((message) => warnings.push(message)), key);
+    const { unknown, complete } = await indexSeries(deps((message) => warnings.push(message)), key);
     expect(unknown).toEqual([]);
+    // 目录没读全：调用方（resolveCoverage）必须据此把区间记 unknown，而不是当成缺失。
+    expect(complete).toBe(false);
     expect(lake.partsOf(seriesIdOf(key))).toHaveLength(1);
     expect(warnings.some((message) => message.includes('保留'))).toBe(true);
   });
