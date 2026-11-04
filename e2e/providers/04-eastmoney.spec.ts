@@ -11,6 +11,7 @@ const story: ProviderStory = {
   id: 'eastmoney',
   name: '东方财富 ETF',
   query: '510050',
+  acceptBarsFrom: ['eastmoney', 'sse', 'szse'],
   ticker: '510050',
 };
 
