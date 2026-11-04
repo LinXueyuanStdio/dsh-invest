@@ -33,40 +33,87 @@ const LONGBRIDGE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-longbridg
 const PLUGIN_DIR = join(ROOT, 'packages', 'dsh-invest-watchlist');
 
 /**
- * 子进程里的 `pnpm` 必须是**仓库钉的那个**（根 `package.json` 的 `packageManager`）。
+ * 给子进程准备一个 `pnpm`，让它用**启动本脚本的那个**。
  *
  * profile 的 `pnpm-workspace.yaml` 是 `packages: ['.']`：pnpm 11 允许直接
- * `pnpm add`，而 pnpm 8 会报 `ERR_PNPM_ADDING_TO_ROOT` 让 e2e 在「注册插件」
- * 这一步就死 —— 报错还指向 pnpm 的 workspace 规则，看不出是版本问题。
- * `dsh plugin add` 内部起的是 PATH 上的 pnpm，所以这里写一个 shim 把 PATH 前面占住。
+ * `pnpm add`，pnpm 8 会报 `ERR_PNPM_ADDING_TO_ROOT` 让 e2e 在「注册插件」那一步
+ * 就死。它不是"机器上有没有 11"的问题 —— 这台机器上就同时有（harness 的
+ * 11.8.0 与 brew 的 8.7.6），**PATH 决定谁赢**。
  *
- * 用 `corepack pnpm@<钉住的版本>`：它在任何 cwd 下都解析到同一个版本，不读
- * profile 目录（那里没有 `packageManager`）。
+ * `dsh plugin add` 内部起的是 PATH 上的 pnpm，所以不能指望它跟启动脚本一致。
+ * 这里按优先级写一个 shim 放进临时 DSH_HOME 的 bin，把 PATH 前面占住：
+ *
+ *   1. `npm_execpath` —— `pnpm run` 一定会设，它就是启动本脚本的那个 pnpm；
+ *   2. `corepack pnpm@<packageManager>` —— 没有 `npm_execpath` 时（直接
+ *      `node scripts/e2e.mjs`）按仓库钉的版本解析；
+ *   3. 都没有就沿用 PATH，并告警一句 —— 别让版本问题装成"插件注册失败"。
  *
  * @param home - 本次运行的临时 DSH_HOME。
- * @returns 含 pnpm shim 的目录；没有 corepack 时返回 undefined（沿用 PATH）。
+ * @returns 含 pnpm shim 的目录；三个来源都不可用时返回 undefined。
  */
 async function pinnedPnpmDir(home) {
   if (process.platform === 'win32') return undefined;
-  let version;
+
+  /** 跑一下候选、回读版本；拿不到就返回空串。 */
+  const versionOf = (command, args) => {
+    try {
+      return execFileSync(command, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    } catch {
+      return '';
+    }
+  };
+
+  /** 仓库钉的版本（`packageManager`）。 */
+  let wanted = '';
   try {
     const manifest = JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8'));
-    version = String(manifest.packageManager ?? '').replace(/^pnpm@/u, '');
+    wanted = String(manifest.packageManager ?? '').replace(/^pnpm@/u, '');
   } catch {
-    return undefined;
+    /* 读不到就按"没有钉版本"处理 */
   }
-  if (version === '') return undefined;
-  try {
-    execFileSync('corepack', ['--version'], { stdio: 'ignore' });
-  } catch {
-    console.warn('[e2e] 没有 corepack:子进程沿用 PATH 上的 pnpm(版本不一致时 dsh plugin 可能失败)');
-    return undefined;
+
+  /*
+   * 候选按「离仓库的约定有多近」排：
+   *   1. 启动本脚本的那个 pnpm —— 同一个包管理器；
+   *   2. corepack 按 packageManager 解析 —— 与启动者无关。
+   * 谁**真的报出钉的版本**就用谁；都不是就退回 PATH，并说明风险。
+   */
+  const candidates = [];
+  const execpath = process.env.npm_execpath;
+  if (execpath !== undefined && execpath !== '') {
+    const viaNode = /\.[cm]?js$/u.test(execpath);
+    candidates.push({
+      label: '启动本脚本的那个',
+      script: viaNode
+        ? `#!/bin/sh\nexec "${process.execPath}" "${execpath}" "$@"\n`
+        : `#!/bin/sh\nexec "${execpath}" "$@"\n`,
+      version: viaNode ? versionOf(process.execPath, [execpath, '--version']) : versionOf(execpath, ['--version']),
+    });
   }
-  const dir = join(home, 'bin');
-  await mkdir(dir, { recursive: true });
-  // 双引号包住路径:临时目录名里可能有空格。
-  await writeFile(join(dir, 'pnpm'), `#!/bin/sh\nexec corepack pnpm@${version} "$@"\n`, { mode: 0o755 });
-  return dir;
+  if (wanted !== '') {
+    candidates.push({
+      label: `corepack 按 packageManager 解析 ${wanted}`,
+      script: `#!/bin/sh\nexec corepack pnpm@${wanted} "$@"\n`,
+      version: versionOf('corepack', ['pnpm@' + wanted, '--version']),
+    });
+  }
+
+  const usable = candidates.filter((one) => one.version !== '');
+  if (usable.length > 0) {
+    const chosen = usable.find((one) => wanted === '' || one.version === wanted) ?? usable[0];
+    const dir = join(home, 'bin');
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'pnpm'), chosen.script, { mode: 0o755 });
+    const note = wanted !== '' && chosen.version !== wanted
+      ? `；仓库钉的是 ${wanted}，不一致时 dsh plugin add 可能失败`
+      : '';
+    console.info(`[e2e] 子进程 pnpm: ${chosen.version}（${chosen.label}${note}）`);
+    return dir;
+  }
+
+  console.warn('[e2e] 拿不到可用的 pnpm：子进程沿用 PATH；'
+    + '版本不是 11.x 时 `dsh plugin add` 会以 ERR_PNPM_ADDING_TO_ROOT 失败。');
+  return undefined;
 }
 
 /** 本机/CI 的 dsh 命令是否存在。 */
@@ -209,7 +256,7 @@ async function main() {
   const workspace = join(documents, 'deepseek-harness', 'default-workspace');
   // 子进程（dsh → 它内部的 pnpm）用仓库钉的那个 pnpm，见 pinnedPnpmDir。
   const pnpmDir = await pinnedPnpmDir(home);
-  if (pnpmDir !== undefined) console.info(`[e2e] 子进程 pnpm: ${pnpmDir}（corepack 按 packageManager 解析）`);
+
   let dsh;
   let exitCode = 1;
   try {
