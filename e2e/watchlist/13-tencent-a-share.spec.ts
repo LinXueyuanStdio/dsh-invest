@@ -47,8 +47,8 @@ test.describe('US-13 腾讯 A 股数据源', () => {
     await expect(row).toContainText('TENCENT');
     await expect(row).toContainText(/[+-]\d+\.\d{2}%/);
     await expect(row).not.toContainText('—');
-    // 收盘后是 Stale；不把「实时」写成硬要求。
-    await expect(panel).toContainText(/实时|Stale|延迟|过期|Live/);
+    // 收盘后是 Stale、盘前/延迟是 Delay；不把「实时」写成硬要求。
+    await expect(panel).toContainText(/实时|Stale|延迟|Delay|过期|Live/);
 
     // 首启会先写一份空 watchlist.json 并显示一次性状态行。刷新一次：
     // 既让那条提示消失，也顺带证明 tencent:600519 真的落盘了。
@@ -71,7 +71,8 @@ test.describe('US-13 腾讯 A 股数据源', () => {
     const chart = page.locator('.dsh-invest-chart-root');
     await expect(chart).toBeVisible({ timeout: 30_000 });
     // 标的段在图表头/状态行里;不再依赖某个具体的徽标元素(它随版式改过名)。
-    await expect(chart).toContainText('TENCENT.HOST', { timeout: 20_000 });
+    // 图表写出去只有裸写法(`TENCENT:600519`);`.HOST` 只在读取期归一,不再显示。
+    await expect(chart).toContainText('TENCENT', { timeout: 20_000 });
     await expect(chart).toContainText('600519');
     // 前一条故事可能把图表的「自选」侧栏留在打开状态：它会把画布挤没。
     // 用户要看的也是行情本身，所以先把侧栏收起来。
@@ -95,7 +96,9 @@ test.describe('US-13 腾讯 A 股数据源', () => {
     await expect(prefs).toBeVisible({ timeout: 20_000 });
     await prefs.getByRole('tab', { name: /金融数据|Market data/ }).first().click();
     // 插件源在列表下方：先滚到它、断言真的可见，再截图（只 toContainText 会拍到折叠区外）。
-    const pluginRow = prefs.locator('.dsh-invest-dialog-plugin').filter({ hasText: '腾讯行情' }).first();
+    // 界面语言可能是 en —— 源名是双语的,断言要两种都认。
+    const pluginRow = prefs.locator('.dsh-invest-dialog-plugin')
+      .filter({ hasText: /腾讯行情|Tencent Finance/ }).first();
     await expect(pluginRow).toBeVisible({ timeout: 20_000 });
     await pluginRow.scrollIntoViewIfNeeded();
     await expect(pluginRow).toContainText('tencent');
