@@ -387,10 +387,8 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 
 **一次 Run 的状态跟着 Run 走。** paper 的**当前**现金/持仓/总市值在
 `checkpoint.json`，订单与持仓的**历史**在 `transaction.csv` / `position.csv`；
-保护单、待审批、审计也都在 `runs/<runSlug>/` 里，不在工作区根。同一账户上的两次
-paper Run 因此各自有独立的现金/持仓，互不继承。工作区根没有 `paper.json`，也没有
-`portfolios.json` —— 组合是 `GET /trading/portfolios` 的**派生视图**，没有文件、
-没有 CRUD。
+保护单、待审批、审计也都在 `runs/<runSlug>/` 里。同一账户上的两次
+paper Run 因此各自有独立的现金/持仓，互不继承。
 `audit.jsonl` 因此有两级：账户/策略/密钥这类不属于任何 Run 的事件在工作区根，
 Run 自己的事件在该 Run 目录；界面上的 inbox 读取时合并两级。
 
