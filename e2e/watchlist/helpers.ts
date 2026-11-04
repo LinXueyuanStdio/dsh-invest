@@ -165,7 +165,7 @@ export async function setColumn(page: Page, title: string | RegExp, checked: boo
 /** 把界面恢复成干净 profile 的默认：英文 + 浅色（失败时也尽量恢复）。 */
 export async function restorePreferences(page: Page): Promise<void> {
   try {
-    await page.getByText(/设置|Settings/, { exact: true }).first().click();
+    await page.getByRole('button', { name: /^(设置|Settings)$/ }).first().click();
     const dialog = page.getByRole('dialog');
     const lang = dialog.getByRole('button', { name: /中文|English/ }).first();
     if (await lang.count()) {
