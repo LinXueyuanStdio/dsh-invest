@@ -599,7 +599,7 @@ git commit -m "feat(lake): Intent/Task 纯投影"
   - `POST /lake/downloads/static`（body 必须有 `to`）
   - `POST /lake/downloads/latest`（body 禁止 `to`）
   - `POST /lake/subscriptions`（follow，禁止 `to`）
-  - `GET /lake/intents`、`GET /lake/intents/:id`
+  - `GET /lake/intents`、`GET /lake/intents/:id`、`GET /lake/suppressions`
   - `POST /lake/intents/:id/pause|resume|retry`、`POST /lake/intents/:id/extend`（新建 Intent + 暂停旧）、`DELETE /lake/intents/:id`
   - `POST /lake/symbols/:venue/:marketType/:symbol/pause|resume`
 - `index.ts` 用 `createScheduler` 替换 `createSyncer`；60s tick 改为 `scheduler.tick()`。

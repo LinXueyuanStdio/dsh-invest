@@ -39,8 +39,9 @@
 **Interfaces:**
 - Produces: `interface DownloadsApi`
 - Produces: `interface CreateDownloadInput { action:'static'|'latest'|'follow'; venue; marketType; selector; kinds; tfs; from; to? }`
+- Produces: `interface SuppressionView { scope: { kind:'intent'|'symbol'|'series'; intentId?; venue?; marketType?; symbol?; seriesId? }; pausedAt: number }`
 - Produces: `createDownloadsApi(fetch: FetchLike): DownloadsApi`
-- 方法：`listIntents(): Promise<{ readOnly: boolean; intents: IntentView[] }>`、`createStatic(input)`、`createLatest(input)`、`subscribe(input)`、`pauseIntent(id)`、`resumeIntent(id)`、`retryIntent(id)`、`deleteIntent(id)`、`extendIntent(id, patch)`、`listSeries(query): Promise<{ series: SeriesView[]; nextCursor: string | null }>`、`listMarkets()`、`listSymbols(query)`、`getCoverage(seriesId)`、`getStorage()`、`getChecks(query)`、`upsertCheck(row)`、`getCalendar(query)`、`putCalendar(rows)`
+- 方法：`listIntents(): Promise<{ readOnly: boolean; intents: IntentView[] }>`、`listSuppressions(): Promise<SuppressionView[]>`、`createStatic(input)`、`createLatest(input)`、`subscribe(input)`、`pauseIntent(id)`、`resumeIntent(id)`、`retryIntent(id)`、`deleteIntent(id)`、`extendIntent(id, patch)`、`listSeries(query): Promise<{ series: SeriesView[]; nextCursor: string | null }>`、`listMarkets()`、`listSymbols(query)`、`getCoverage(seriesId)`、`getStorage()`、`getChecks(query)`、`upsertCheck(row)`、`getCalendar(query)`、`putCalendar(rows)`
 
 - [ ] **Step 1: 写失败测试**
 
