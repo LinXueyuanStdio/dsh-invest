@@ -75,16 +75,18 @@ describe('readIntents', () => {
     expect((await readIntents(root)).revision).toBe(7);
   });
 
-  it('坏 JSON 抛 IntentsCorruptError，不静默当空文件', async () => {
+  it('坏 JSON 抛 IntentsCorruptError（cause 是解析错误），不静默当空文件', async () => {
     const root = await tempRoot();
     await mkdir(join(root, '_meta'), { recursive: true });
     await writeFile(intentsPath(root), '{not json', 'utf8');
-    await expect(readIntents(root)).rejects.toBeInstanceOf(IntentsCorruptError);
+    const error = await readIntents(root).catch((value: unknown) => value);
+    expect(error).toBeInstanceOf(IntentsCorruptError);
+    expect((error as Error).cause).toBeInstanceOf(SyntaxError);
     // 损坏的内容必须原样留在盘上 —— 静默回空再写一次就是把用户的 Intent 抹掉。
     expect(await readFile(intentsPath(root), 'utf8')).toBe('{not json');
   });
 
-  it('形状不合法按损坏处理（版本/选择器/重复 id/重复 requestId）', async () => {
+  it('形状不合法按损坏处理（版本/选择器/重复 id/重复 requestId/未知字段）', async () => {
     const root = await tempRoot();
     await mkdir(join(root, '_meta'), { recursive: true });
     const cases: unknown[] = [
@@ -92,6 +94,11 @@ describe('readIntents', () => {
       { version: 1, revision: 1, intents: [rawIntent({ selector: { kind: 'vibes', symbols: [], frozen: false } })] },
       { version: 1, revision: 1, intents: [rawIntent(), rawIntent()] },
       { version: 1, revision: 1, intents: [rawIntent({ requestId: 'dup' }), rawIntent({ id: 'in_2', requestId: 'dup' })] },
+      // 未知字段也是损坏：静默丢弃会让旧代码抹掉新版写入的字段（例如 supersedes）。
+      { version: 1, revision: 1, intents: [], supersedes: [] },
+      { version: 1, revision: 1, intents: [rawIntent({ supersedes: 'in_0' })] },
+      { version: 1, revision: 1, intents: [rawIntent({ target: { kind: 'latest', from: T0, to: T0 + TF } })] },
+      { version: 1, revision: 1, intents: [rawIntent({ selector: { kind: 'all', symbols: [], frozen: false, bogus: 1 } })] },
     ];
     for (const bad of cases) {
       await writeFile(intentsPath(root), JSON.stringify(bad), 'utf8');
@@ -150,6 +157,36 @@ describe('writeIntents', () => {
     } as unknown as IntentsFile;
     await expect(writeIntents(root, bad, 0)).rejects.toBeInstanceOf(TypeError);
     await expect(readdir(join(root, '_meta'))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('拒绝重复 id / 重复 requestId / 未知字段，且不落盘', async () => {
+    const root = await tempRoot();
+    const cases: unknown[] = [
+      { version: 1, revision: 0, intents: [rawIntent(), rawIntent()] },
+      { version: 1, revision: 0, intents: [rawIntent({ requestId: 'dup' }), rawIntent({ id: 'in_2', requestId: 'dup' })] },
+      { version: 1, revision: 0, intents: [rawIntent({ supersedes: 'in_0' })] },
+      { version: 1, revision: 0, intents: [rawIntent({ selector: { kind: 'all', symbols: [], frozen: false, bogus: true } })] },
+      { version: 1, revision: 0, intents: [], supersedes: [] },
+    ];
+    for (const bad of cases) {
+      await expect(writeIntents(root, bad as IntentsFile, 0)).rejects.toBeInstanceOf(TypeError);
+    }
+    await expect(readdir(join(root, '_meta'))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('并发直接写只有一次通过 CAS（读-比-写在锁里）', async () => {
+    const root = await tempRoot();
+    const results = await Promise.allSettled(
+      Array.from({ length: 16 }, () => writeIntents(root, emptyFile(), 0)),
+    );
+    const fulfilled = results.filter((result) => result.status === 'fulfilled');
+    expect(fulfilled).toHaveLength(1);
+    const rejected = results.filter((result) => result.status === 'rejected');
+    expect(rejected).toHaveLength(15);
+    for (const result of rejected) {
+      if (result.status === 'rejected') expect(result.reason).toBeInstanceOf(IntentConflictError);
+    }
+    expect((await readIntents(root)).revision).toBe(1);
   });
 
   it('保留 Intent 顺序，并清掉预置的坏 tmp', async () => {
@@ -256,6 +293,24 @@ describe('createIntent', () => {
     );
   });
 
+  it('requestId 先于校验命中：坏 body 的重试返回原 Intent', async () => {
+    const root = await tempRoot();
+    const created = await createIntent(root, listInput(), T0);
+    const retries: unknown[] = [
+      { ...listInput(), selector: { kind: 'list', symbols: [], frozen: true } },
+      { ...listInput(), supersedes: 'in_0' },
+      { ...listInput(), tfs: ['7m'] },
+    ];
+    for (const retry of retries) {
+      const again = await createIntent(root, retry as Omit<Intent, 'id' | 'createdAt'>, T0 + 1);
+      expect(again.intent.id).toBe(created.intent.id);
+      expect(again.revision).toBe(created.revision);
+    }
+    // `now` 也一样：幂等重试不重新校验本次请求。
+    expect((await createIntent(root, listInput(), Number.NaN)).intent.id).toBe(created.intent.id);
+    expect((await readIntents(root)).intents).toHaveLength(1);
+  });
+
   it('store 损坏时拒绝创建，不覆盖坏文件', async () => {
     const root = await tempRoot();
     await mkdir(join(root, '_meta'), { recursive: true });
@@ -277,6 +332,12 @@ describe('createIntent', () => {
       { ...listInput(), target: { kind: 'range', from: T0 + TF, to: T0 } },
       { ...listInput(), target: { kind: 'latest' } },
       { ...listInput(), target: { kind: 'follow', from: Number.NaN } },
+      { ...listInput(), target: { kind: 'latest', from: T0, to: T0 + TF } },
+      { ...listInput(), selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true, bogus: 1 } },
+      { ...listInput(), supersedes: 'in_0' },
+      // id / createdAt 由存储分配，不接受调用方给。
+      { ...listInput(), id: 'in_x' },
+      { ...listInput(), createdAt: T0 },
       { ...listInput(), requestId: '' },
     ];
     for (const input of badInputs) {
