@@ -18,7 +18,7 @@ afterEach(async () => {
 });
 
 function fakeCache(): LakeCache {
-  return { recordBarsTx: () => undefined } as unknown as LakeCache;
+  return { recordBarsTx: () => undefined, setTailIndex: () => undefined } as unknown as LakeCache;
 }
 
 async function seedTail(count: number): Promise<void> {

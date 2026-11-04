@@ -9,12 +9,13 @@
 
 import type { Bar, RangeSpec } from '../../shared/market/series.ts';
 import { coverageOf, type SeriesCoverage } from './coverage.ts';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, stat } from 'node:fs/promises';
 import { seriesDir, seriesIdOf, tailPath } from './paths.ts';
 import { readSeries } from './read.ts';
-import { appendTail, tailFacts } from './tail.ts';
+import { segmentsOf } from './segments.ts';
+import { appendTail, readTail } from './tail.ts';
 import { withSeriesLock } from './serial.ts';
-import { validateBar, type LakeCache, type SeriesKey } from './types.ts';
+import { TF_MS, validateBar, type LakeCache, type SeriesKey } from './types.ts';
 
 /** 写入依赖。 */
 export interface RecordDeps {
@@ -42,17 +43,27 @@ export async function recordBars(
 
   await withSeriesLock(seriesIdOf(key), async () => {
     await mkdir(seriesDir(deps.root, key), { recursive: true });
-    await (deps.append ?? appendTail)(tailPath(deps.root, key), list);
+    const path = tailPath(deps.root, key);
+    await (deps.append ?? appendTail)(path, list);
+
+    // tail 才是事实：索引按**整条 tail** 重算（新追加的那几根会把相邻的旧段连起来）。
+    const tail = await readTail(path);
+    const info = await stat(path).catch(() => undefined);
+    deps.cache.setTailIndex(seriesIdOf(key), {
+      segments: segmentsOf(tail.map((value) => value.eventTime), TF_MS[key.tf]),
+      rows: tail.length,
+      bytes: info?.size ?? 0,
+      mtime: info?.mtimeMs ?? 0,
+    });
 
     const coverage = await coverageOf(deps.root, key);
     if (coverage !== undefined) {
-      const info = await tailFacts(tailPath(deps.root, key));
       deps.cache.recordBarsTx(seriesIdOf(key), list, {
         firstTs: coverage.firstTs,
         lastTs: coverage.lastTs,
         parts: coverage.parts,
         tailRows: coverage.tailRows,
-        tailBytes: info?.bytes ?? 0,
+        tailBytes: info?.size ?? 0,
         tailMtime: info?.mtimeMs ?? 0,
       });
     }
