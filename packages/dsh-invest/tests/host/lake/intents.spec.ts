@@ -1,0 +1,288 @@
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  createIntent,
+  IntentConflictError,
+  IntentsCorruptError,
+  intentsPath,
+  readIntents,
+  writeIntents,
+  type Intent,
+  type IntentsFile,
+} from '../../../src/host/lake/intents.ts';
+
+const T0 = Date.UTC(2026, 10, 2, 0, 0, 0);
+const TF = 300_000;
+
+const roots: string[] = [];
+
+async function tempRoot(): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), 'lake-intents-'));
+  roots.push(root);
+  return root;
+}
+
+afterEach(async () => {
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+/** 一个合法的 range + list 输入；`requestId` 命中幂等。 */
+function listInput(): Omit<Intent, 'id' | 'createdAt'> {
+  return {
+    target: { kind: 'range', from: T0, to: T0 + TF },
+    selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true },
+    kinds: ['trade'],
+    tfs: ['5m'],
+    requestId: 'r1',
+  };
+}
+
+function emptyFile(revision = 0): IntentsFile {
+  return { version: 1, revision, intents: [] };
+}
+
+async function readDisk(root: string): Promise<IntentsFile> {
+  return JSON.parse(await readFile(intentsPath(root), 'utf8')) as IntentsFile;
+}
+
+/** 盘上一份形状合法的 Intent；`overrides` 用来单独弄坏某一处。 */
+function rawIntent(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: 'in_1',
+    target: { kind: 'latest', from: T0 },
+    selector: { kind: 'all', symbols: [], frozen: false },
+    kinds: ['trade'],
+    tfs: ['5m'],
+    createdAt: T0,
+    ...overrides,
+  };
+}
+
+describe('readIntents', () => {
+  it('缺失时返回空文件，且不创建目录', async () => {
+    const root = await tempRoot();
+    expect(await readIntents(root)).toEqual({ version: 1, revision: 0, intents: [] });
+    await expect(readdir(join(root, '_meta'))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('每次都从盘上读，不缓存', async () => {
+    const root = await tempRoot();
+    await writeIntents(root, emptyFile(), 0);
+    // 绕过 store 直接改盘：读函数如果缓存了上一次的结果，这里就看不出来。
+    await writeFile(intentsPath(root), JSON.stringify({ version: 1, revision: 7, intents: [] }), 'utf8');
+    expect((await readIntents(root)).revision).toBe(7);
+  });
+
+  it('坏 JSON 抛 IntentsCorruptError，不静默当空文件', async () => {
+    const root = await tempRoot();
+    await mkdir(join(root, '_meta'), { recursive: true });
+    await writeFile(intentsPath(root), '{not json', 'utf8');
+    await expect(readIntents(root)).rejects.toBeInstanceOf(IntentsCorruptError);
+    // 损坏的内容必须原样留在盘上 —— 静默回空再写一次就是把用户的 Intent 抹掉。
+    expect(await readFile(intentsPath(root), 'utf8')).toBe('{not json');
+  });
+
+  it('形状不合法按损坏处理（版本/选择器/重复 id/重复 requestId）', async () => {
+    const root = await tempRoot();
+    await mkdir(join(root, '_meta'), { recursive: true });
+    const cases: unknown[] = [
+      { version: 2, revision: 1, intents: [] },
+      { version: 1, revision: 1, intents: [rawIntent({ selector: { kind: 'vibes', symbols: [], frozen: false } })] },
+      { version: 1, revision: 1, intents: [rawIntent(), rawIntent()] },
+      { version: 1, revision: 1, intents: [rawIntent({ requestId: 'dup' }), rawIntent({ id: 'in_2', requestId: 'dup' })] },
+    ];
+    for (const bad of cases) {
+      await writeFile(intentsPath(root), JSON.stringify(bad), 'utf8');
+      await expect(readIntents(root)).rejects.toBeInstanceOf(IntentsCorruptError);
+    }
+  });
+
+  it('非 ENOENT 的读错误照实抛出，不当成空文件', async () => {
+    const root = await tempRoot();
+    await mkdir(intentsPath(root), { recursive: true });
+    await expect(readIntents(root)).rejects.toMatchObject({ code: 'EISDIR' });
+  });
+});
+
+describe('writeIntents', () => {
+  it('写入 revision+1，原子落盘且可重开', async () => {
+    const root = await tempRoot();
+    const first = await writeIntents(root, emptyFile(), 0);
+    expect(first.revision).toBe(1);
+    // 路径是契约：`_meta/intents.json`，不是别处。
+    expect(intentsPath(root)).toBe(join(root, '_meta', 'intents.json'));
+    expect(await readDisk(root)).toEqual({ version: 1, revision: 1, intents: [] });
+    expect((await readIntents(root)).revision).toBe(1);
+    // 原子替换不留 tmp；留下它就是「下一次写入会踩到半成品」。
+    expect(await readdir(join(root, '_meta'))).toEqual(['intents.json']);
+
+    const second = await writeIntents(root, emptyFile(), 1);
+    expect(second.revision).toBe(2);
+    expect((await readIntents(root)).revision).toBe(2);
+  });
+
+  it('CAS 冲突抛 IntentConflictError 且进度不动', async () => {
+    const root = await tempRoot();
+    const first = await writeIntents(root, emptyFile(), 0);
+    expect(first.revision).toBe(1);
+    await expect(writeIntents(root, emptyFile(), 0)).rejects.toBeInstanceOf(IntentConflictError);
+    expect((await readIntents(root)).revision).toBe(1);
+  });
+
+  it('不给 expectedRevision 是盲写，仍然 revision+1 且忽略入参 revision', async () => {
+    const root = await tempRoot();
+    await writeIntents(root, emptyFile(), 0);
+    expect((await writeIntents(root, emptyFile())).revision).toBe(2);
+    expect((await writeIntents(root, emptyFile(99))).revision).toBe(3);
+  });
+
+  it('拒绝非法形状且不落盘', async () => {
+    const root = await tempRoot();
+    const bad = {
+      version: 1,
+      revision: 0,
+      intents: [rawIntent({
+        target: { kind: 'range', from: T0 + TF, to: T0 },
+        selector: { kind: 'list', symbols: [], frozen: true },
+      })],
+    } as unknown as IntentsFile;
+    await expect(writeIntents(root, bad, 0)).rejects.toBeInstanceOf(TypeError);
+    await expect(readdir(join(root, '_meta'))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('保留 Intent 顺序，并清掉预置的坏 tmp', async () => {
+    const root = await tempRoot();
+    await mkdir(join(root, '_meta'), { recursive: true });
+    await writeFile(`${intentsPath(root)}.tmp`, 'half-written', 'utf8');
+    const created = await createIntent(root, listInput(), T0);
+    const second = await createIntent(root, {
+      ...listInput(),
+      requestId: 'r2',
+      target: { kind: 'latest', from: T0 },
+    }, T0 + 1);
+    expect((await readIntents(root)).intents.map((intent) => intent.id)).toEqual([
+      created.intent.id,
+      second.intent.id,
+    ]);
+    expect(await readdir(join(root, '_meta'))).toEqual(['intents.json']);
+  });
+});
+
+describe('createIntent', () => {
+  it('相同 requestId 返回同一 Intent，revision 不变', async () => {
+    const root = await tempRoot();
+    const input = {
+      target: { kind: 'range', from: T0, to: T0 + TF },
+      selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true },
+      kinds: ['trade'],
+      tfs: ['5m'],
+      requestId: 'r1',
+    } as const;
+    const a = await createIntent(root, input, T0);
+    const b = await createIntent(root, input, T0 + 1);
+    expect(b.intent.id).toBe(a.intent.id);
+    expect(b.revision).toBe(a.revision);
+    expect(a.revision).toBe(1);
+    expect((await readIntents(root)).intents).toHaveLength(1);
+    // 幂等的返回来自盘上那份，不是内存里的同一个对象。
+    expect(b.intent).toEqual(a.intent);
+    expect(b.intent).not.toBe(a.intent);
+  });
+
+  it('并发同 requestId 只建一条', async () => {
+    const root = await tempRoot();
+    const results = await Promise.all(
+      Array.from({ length: 8 }, (_, index) => createIntent(root, listInput(), T0 + index)),
+    );
+    expect(new Set(results.map((result) => result.intent.id)).size).toBe(1);
+    const file = await readIntents(root);
+    expect(file.intents).toHaveLength(1);
+    expect(file.revision).toBe(1);
+  });
+
+  it('并发不同 requestId 全部落盘，revision 逐个递增', async () => {
+    const root = await tempRoot();
+    const results = await Promise.all(
+      Array.from({ length: 8 }, (_, index) => createIntent(root, { ...listInput(), requestId: `r${index}` }, T0 + index)),
+    );
+    expect(new Set(results.map((result) => result.intent.id)).size).toBe(8);
+    const file = await readIntents(root);
+    expect(file.intents).toHaveLength(8);
+    expect(file.revision).toBe(8);
+  });
+
+  it('没有 requestId 时每次都建新的', async () => {
+    const root = await tempRoot();
+    const input = listInput();
+    const { requestId: _dropped, ...anonymous } = input;
+    const a = await createIntent(root, anonymous, T0);
+    const b = await createIntent(root, anonymous, T0 + 1);
+    expect(a.intent.id).not.toBe(b.intent.id);
+    expect(a.intent.requestId).toBeUndefined();
+    expect(b.revision).toBe(2);
+  });
+
+  it('id 是 in_ 前缀的 UUID', async () => {
+    const root = await tempRoot();
+    const { intent } = await createIntent(root, listInput(), T0);
+    expect(intent.id).toMatch(/^in_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    expect(intent.createdAt).toBe(T0);
+  });
+
+  it('原样保存 Target 与 rank 选择器，且不带 state/paused 字段', async () => {
+    const root = await tempRoot();
+    const created = await createIntent(root, {
+      target: { kind: 'follow', from: T0 },
+      selector: { kind: 'rank', symbols: ['A', 'B'], rank: 2, frozen: false, resolvedAt: T0 },
+      kinds: ['trade', 'markPrice'],
+      tfs: ['5m', '1h'],
+      requestId: 'r9',
+    }, T0);
+    const disk = await readDisk(root);
+    expect(disk.intents).toEqual([created.intent]);
+    expect(created.intent).toEqual({
+      id: created.intent.id,
+      requestId: 'r9',
+      target: { kind: 'follow', from: T0 },
+      selector: { kind: 'rank', symbols: ['A', 'B'], rank: 2, frozen: false, resolvedAt: T0 },
+      kinds: ['trade', 'markPrice'],
+      tfs: ['5m', '1h'],
+      createdAt: T0,
+    });
+    expect(Object.keys(created.intent).sort()).toEqual(
+      ['createdAt', 'id', 'kinds', 'requestId', 'selector', 'target', 'tfs'],
+    );
+  });
+
+  it('store 损坏时拒绝创建，不覆盖坏文件', async () => {
+    const root = await tempRoot();
+    await mkdir(join(root, '_meta'), { recursive: true });
+    await writeFile(intentsPath(root), '{not json', 'utf8');
+    await expect(createIntent(root, listInput(), T0)).rejects.toBeInstanceOf(IntentsCorruptError);
+    expect(await readFile(intentsPath(root), 'utf8')).toBe('{not json');
+  });
+
+  it('拒绝非法输入', async () => {
+    const root = await tempRoot();
+    const badInputs: unknown[] = [
+      { ...listInput(), selector: { kind: 'list', symbols: [], frozen: true } },
+      { ...listInput(), selector: { kind: 'rank', symbols: [], frozen: true } },
+      { ...listInput(), tfs: [] },
+      { ...listInput(), tfs: ['7m'] },
+      { ...listInput(), kinds: [] },
+      { ...listInput(), kinds: ['vibes'] },
+      { ...listInput(), target: { kind: 'range', from: T0 } },
+      { ...listInput(), target: { kind: 'range', from: T0 + TF, to: T0 } },
+      { ...listInput(), target: { kind: 'latest' } },
+      { ...listInput(), target: { kind: 'follow', from: Number.NaN } },
+      { ...listInput(), requestId: '' },
+    ];
+    for (const input of badInputs) {
+      await expect(createIntent(root, input as Omit<Intent, 'id' | 'createdAt'>, T0)).rejects.toBeInstanceOf(TypeError);
+    }
+    await expect(createIntent(root, listInput(), Number.NaN)).rejects.toBeInstanceOf(TypeError);
+    expect(await readIntents(root)).toEqual({ version: 1, revision: 0, intents: [] });
+  });
+});
