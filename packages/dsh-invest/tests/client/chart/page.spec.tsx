@@ -1051,6 +1051,43 @@ describe('插件 venue', () => {
     view.unmount();
   });
 
+  it('可浏览的股票源即便没在用也要注册:不然选择器的 Stocks 页签永远是空的', async () => {
+    mountTestShell(
+      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE:BTCUSDT' })],
+      undefined,
+      undefined,
+      [tencent],
+    );
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+
+    // 图里只有 BTCUSDT;腾讯没被用到,但它是「挑一只」型数据源 —— 不预注册的话,
+    // 用户除了手写 `TENCENT.HOST:600519` 就没有别的路能切到 A 股。
+    expect(providerIdsSeen.at(-1)).toContain('tencent');
+    view.unmount();
+  });
+
+  it('加密长尾源不预注册:几十个交易所各拉一份目录就是那次 1.9 MB 的回归', async () => {
+    const longTail = {
+      id: 'kucoin',
+      label: 'KuCoin',
+      assetClass: 'crypto',
+      venue: { id: 'kucoin', timeframes: ['D'], maxLimit: 500 },
+    };
+    mountTestShell(
+      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE:BTCUSDT' })],
+      undefined,
+      undefined,
+      [longTail, tencent],
+    );
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+
+    expect(providerIdsSeen.at(-1)).toContain('tencent');
+    expect(providerIdsSeen.at(-1)).not.toContain('kucoin');
+    view.unmount();
+  });
+
   it('插件源读取失败:图表照常画,只是少一个 provider', async () => {
     mountTestShell(
       [okDocument(DEFAULT_CHART_DOCUMENT)],

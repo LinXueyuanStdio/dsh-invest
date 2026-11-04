@@ -226,17 +226,23 @@ function workspaceSymbols(document: ChartDocument): string[] {
  * (`listSymbols()`),而那份目录动辄几百 KB 到 1 MB。用户没看 Coinbase,就不该为
  * 它付一次目录请求 —— 实测「全注册」让页面每隔一分钟打三个交易所,合计 ~1.9 MB。
  *
- * 用到 = 文档里出现过的标的 + 当前活动标的 + 兜底 `binance`;切到别的源时
- * `setSymbol` 会把它补登记(`ensureProviders`)。
+ * 用到 = 文档里出现过的标的 + 当前活动标的 + **可浏览的源** + 兜底 `binance`;
+ * 切到别的源时 `setSymbol` 会把它补登记(`ensureProviders`)。
+ *
+ * 「可浏览」这一项是必需的:选择器的股票/ETF 页签只列**已注册 provider** 的标的,
+ * 而用户的图里通常只有 `BTCUSDT` —— 不给这些源注册,他们除了手写
+ * `TENCENT.HOST:600519` 就再也没有别的路(2026-11-04 的 e2e/charts/03 正是这样红的)。
  * @param settings - 当前设置。
  * @param pluginVenueIds - 插件注册的 venue id。
  * @param symbols - 这张图已知的标的。
+ * @param browsableVenueIds - 即便没在用也要注册的源(见 {@link browsableVenueIdsOf})。
  * @returns 去重后的 venue id。
  */
 function providerIdsOf(
   settings: InvestSettings | undefined,
   pluginVenueIds: readonly string[] = [],
   symbols: readonly string[] = [],
+  browsableVenueIds: readonly string[] = [],
 ): string[] {
   const known = new Set<string>([
     ...(settings?.builtins ?? []).filter((provider) => provider.enabled).map((provider) => provider.id),
@@ -256,6 +262,8 @@ function providerIdsOf(
     used.push(canonical);
   };
   for (const symbol of symbols) push(venueOfSymbol(symbol));
+  // 没在用的可浏览源也要注册:选择器要能搜到它们,否则股票/ETF 永远搜不到。
+  for (const id of browsableVenueIds) push(id);
   // 一张图都没有的时候仍然要能画默认视图。
   if (used.length === 0 && known.has('binance')) used.push('binance');
   return used;
@@ -268,6 +276,28 @@ function providerIdsOf(
  */
 function pluginVenueIdsOf(sources: readonly PluginSourceInfo[]): string[] {
   return [...new Set(sources.flatMap((source) => (source.venue === undefined ? [] : [source.venue.id])))];
+}
+
+/**
+ * 图表选择器必须能搜到的插件 venue(「可浏览的源」)。
+ *
+ * 取舍还是那 1.9 MB:每个注册的 provider 都会让 Vela 拉一份标的目录。
+ *
+ *  · **非加密**(股票 / ETF / 基金 / 指数 / 债券 / 期货 / 期权 / 外汇 / 宏观)全注册:
+ *    这些源的目录就是「挑一只」本身,不注册等于不给用;
+ *  · **加密只留 curated**(`dynamicScreen`,ccxt 的五个):95 个长尾交易所各拉一份
+ *    目录,正是「只注册用到的源」要避免的那件事。
+ * @param sources - 插件数据源元数据。
+ * @returns 需要预注册的 venue id(去重)。
+ */
+function browsableVenueIdsOf(sources: readonly PluginSourceInfo[]): string[] {
+  return [...new Set(sources.flatMap((source) => {
+    if (source.venue === undefined) return [];
+    // 资产类别缺省当加密:宁可少注册,也不要因为一个没写的字段把长尾全放进来。
+    const crypto = (source.assetClass ?? 'crypto') === 'crypto';
+    if (crypto && source.dynamicScreen !== true) return [];
+    return [source.venue.id];
+  }))];
 }
 
 
@@ -367,6 +397,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
    * 时机都要能拿到同一份列表。
    */
   const pluginVenueIdsRef = useRef<readonly string[]>([]);
+  /** 要预注册的「可浏览」venue(股票/ETF 等,见 browsableVenueIdsOf)。 */
+  const browsableVenueIdsRef = useRef<readonly string[]>([]);
   /** 设置客户端:读到设置之后保存/检查更新都走它(壳被销毁也不影响已拿到的实例)。 */
   const settingsApiRef = useRef<SettingsApi | undefined>(undefined);
 
@@ -423,6 +455,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       const sources = sourcesResult.status === 'fulfilled' ? sourcesResult.value : [];
       const pluginIds = pluginVenueIdsOf(sources);
       pluginVenueIdsRef.current = pluginIds;
+      const browsableIds = browsableVenueIdsOf(sources);
+      browsableVenueIdsRef.current = browsableIds;
       for (const source of sources) {
         // 周期表是 Vela 的 info();晚登记也比不登记好,`info()` 每次读当下的表。
         /* v8 ignore next -- 解析器已经丢掉坏 venue;这里只是对形状再防一次。 */
@@ -441,7 +475,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       setSettings(loaded);
       setSettingsError(undefined);
       // 只注册不重设标的 —— 注册本身会解开「provider 还没到」的挂起加载。
-      controllerRef.current?.ensureProviders(providerIdsOf(loaded, pluginIds, symbolsRef.current));
+      controllerRef.current?.ensureProviders(providerIdsOf(loaded, pluginIds, symbolsRef.current, browsableIds));
     })();
     return () => { cancelled = true; };
   }, [settingsReload]);
@@ -767,7 +801,12 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         created = vela.createVelaController(canvas, {
           theme: vela.readDocumentTheme(),
           // 自定义数据源也要进 provider 表,否则保存之后图上的 `<id>.HOST` 无人认领。
-          providers: vela.createVelaProviders(providerIdsOf(settingsRef.current, pluginVenueIdsRef.current, [document.symbol, ...workspaceSymbols(document)])),
+          providers: vela.createVelaProviders(providerIdsOf(
+            settingsRef.current,
+            pluginVenueIdsRef.current,
+            [document.symbol, ...workspaceSymbols(document)],
+            browsableVenueIdsRef.current,
+          )),
           engines: engineFactories(indicatorEngines),
           initialLayout: '1',
           ...(savedCustomLayout === undefined ? {} : { registerLayouts: [savedCustomLayout] }),
@@ -1035,7 +1074,12 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     settingsRef.current = saved;
     setSettings(saved);
     setSettingsError(undefined);
-    controllerRef.current?.ensureProviders(providerIdsOf(saved, pluginVenueIdsRef.current, symbolsRef.current));
+    controllerRef.current?.ensureProviders(providerIdsOf(
+      saved,
+      pluginVenueIdsRef.current,
+      symbolsRef.current,
+      browsableVenueIdsRef.current,
+    ));
     return saved;
   };
 
