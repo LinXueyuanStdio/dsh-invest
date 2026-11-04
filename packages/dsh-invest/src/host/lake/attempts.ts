@@ -4,7 +4,7 @@
  * 一条 attempt 记「这段区间试过、结果是什么」，一条 retry 记「用户按了重试」。
  * 日志只追加，不修改已写的事实；retry 靠时间戳把计数重新开始，历史保留。
  *
- * 三处刻意的取舍：
+ * 四处刻意的取舍：
  *
  * 1. **只有致命错误才落成 `outcome:'error'`**。限流 / 瞬时故障是退避状态，不是
  *    关于这个窗口的事实 —— 把一次 429 也写进来，{@link blockedWindows} 会把一个
@@ -13,7 +13,12 @@
  *    从未发生，跳过它，而不是让整份日志读不出来。已换行的坏行仍然照实抛
  *    {@link AttemptsCorruptError}。下一次 append 会先原子重写掉尾部残片
  *    （见 {@link repairTornTail}），否则后续追加会黏在半行后面，把日志永久弄坏。
- * 3. **`blockedWindows` 只看 `at >= sinceRetry`**。retry 事件本身不带 seriesId，
+ * 3. **append 不扫描旧行（fail-stop）**。追加只保证自己这一行完整，不会为了「救」
+ *    一份已损坏的日志去读/改/删已有内容；中间坏行要等到 `readAttempts` 抛
+ *    `AttemptsCorruptError` 才暴露，且修好之前所有读都失败。这既是 append-only 的
+ *    本意（不静默改写事实），也避免每次追加都整文件解析。残片修复是唯一的例外，
+ *    它只处理**没有换行**的尾部，不碰任何完整行。
+ * 4. **`blockedWindows` 只看 `at >= sinceRetry`**。retry 事件本身不带 seriesId，
  *    无法在纯函数里按序列过滤 —— 调用方从该 Intent 最近一次 retry 算出 horizon
  *    传进来。
  *
@@ -301,20 +306,25 @@ export async function appendRetry(root: string, intentId: string, at: number): P
 /** 同一窗口连续这么多次 `empty` 就认为该窗口没有数据。 */
 const EMPTY_LIMIT = 3;
 
-interface WindowAttempts {
+interface FromAttempts {
   readonly from: number;
-  readonly to: number;
+  /** 同一 `from` 上试过的最大 `to`；latest/follow 每 tick 的 `to` 都在往后走。 */
+  maxTo: number;
   readonly events: AttemptRecord[];
 }
 
 /**
  * 序列上「不该再重生 work」的窗口。
  *
- * 只取 `seriesId` 匹配、`at >= sinceRetry` 的尝试，按 `[from, to]` 分组；同一窗口
- * 内按 `at` 升序（同一毫秒保持文件顺序）判断：
- * - `empty` 连续 3 次 → 该窗口不可用；
- * - 任意一次 `error` → 该窗口不可用（只有致命错误才会写进来）；
- * - `bars` 打断连续计数并清掉 `error`：数据已经到了，这个窗口不再需要 blocked。
+ * 只取 `seriesId` 匹配、`at >= sinceRetry` 的尝试，按 **`from`** 分组（不是按
+ * `[from, to]`）：latest / follow 的终点每 tick 往后移，`to` 每次都不一样，按整段
+ * 分组会让 empty 永远数不到 3、fatal 也只挡住旧的那一截，下一 tick 又重取。
+ * 组内按 `at` 升序（同一毫秒保持文件顺序）判断：
+ * - `empty` 连续 3 次 → `[from, maxTo]` 不可用（覆盖这一组试到过的最远点）；
+ * - 任意一次 `error` → `[from, Number.MAX_SAFE_INTEGER]` 不可用（开放上界；只有
+ *   致命错误才会写进来）。直接用 `maxTo` 会漏掉下一 tick 把 `to` 往后挪的那一段，
+ *   而 Task 9 的 `subtractSegments` / 目标区间会把开放段裁回真实范围；
+ * - `bars` 打断连续计数并清掉 `error`：数据已经到了，这个 `from` 不再需要 blocked。
  *
  * 返回排序、互不相交的段（`segments.ts` 的闭区间）。
  */
@@ -323,20 +333,20 @@ export function blockedWindows(
   seriesId: string,
   sinceRetry: number,
 ): Segment[] {
-  const windows = new Map<string, WindowAttempts>();
+  const groups = new Map<number, FromAttempts>();
   for (const event of attempts) {
     if (event.type !== 'attempt' || event.seriesId !== seriesId || event.at < sinceRetry) continue;
-    const key = `${event.from}:${event.to}`;
-    const window = windows.get(key);
-    if (window === undefined) {
-      windows.set(key, { from: event.from, to: event.to, events: [event] });
+    const group = groups.get(event.from);
+    if (group === undefined) {
+      groups.set(event.from, { from: event.from, maxTo: event.to, events: [event] });
     } else {
-      window.events.push(event);
+      group.maxTo = Math.max(group.maxTo, event.to);
+      group.events.push(event);
     }
   }
 
   const blocked: Segment[] = [];
-  for (const { from, to, events } of windows.values()) {
+  for (const { from, maxTo, events } of groups.values()) {
     events.sort((a, b) => a.at - b.at);
     let empties = 0;
     let fatal = false;
@@ -351,7 +361,11 @@ export function blockedWindows(
         fatal = true;
       }
     }
-    if (fatal || empties >= EMPTY_LIMIT) blocked.push([from, to]);
+    if (fatal) {
+      blocked.push([from, Number.MAX_SAFE_INTEGER]);
+    } else if (empties >= EMPTY_LIMIT) {
+      blocked.push([from, maxTo]);
+    }
   }
   return mergeSegments(blocked);
 }

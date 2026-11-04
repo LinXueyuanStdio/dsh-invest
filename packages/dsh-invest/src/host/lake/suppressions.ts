@@ -316,6 +316,9 @@ export async function setSuppression(
  * 查询是否被任意一条暂停命中（三种粒度取逻辑或，没有优先级）。
  *
  * 字段缺失的作用域不参与匹配：只给 `seriesId` 时，symbol 级暂停不适用。
+ * **symbol 作用域要求查询同时给出 `venue` / `marketType` / `symbol`** ——
+ * 只给 `intentId` + `seriesId` 不会命中 symbol 级暂停。调用方（Task 9）解析
+ * `SeriesKey` 时必须把标的三个字段一起传进来，否则按标的暂停的序列仍会被排 work。
  */
 export function isSuppressed(file: SuppressionsFile, query: SuppressionQuery): boolean {
   return file.items.some((item) => matchesScope(item.scope, query));

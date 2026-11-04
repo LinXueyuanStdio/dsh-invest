@@ -101,6 +101,15 @@ describe('suppressions', () => {
     expect(isSuppressed(file, { ...SYMBOL, symbol: 'ETHUSDT' })).toBe(false);
   });
 
+  it('symbol 作用域要求查询带齐 venue/marketType/symbol（Task 9 必须传全 SeriesKey）', () => {
+    const file = suppressionFile({ scope: symbolScope(), pausedAt: T0 });
+    expect(isSuppressed(file, { intentId: 'in_1', seriesId: SERIES })).toBe(false);
+    expect(isSuppressed(file, { seriesId: SERIES, ...SYMBOL })).toBe(true);
+    // 少任何一个标的字段都不命中。
+    expect(isSuppressed(file, { venue: 'binance', marketType: 'usdm' })).toBe(false);
+    expect(isSuppressed(file, { venue: 'binance', symbol: 'BTCUSDT' })).toBe(false);
+  });
+
   it('intent 级暂停命中该 Intent 的所有序列；缺 intentId 的查询不命中', () => {
     const file = suppressionFile({ scope: intentScope(), pausedAt: T0 });
     expect(isSuppressed(file, { intentId: 'in_1', seriesId: SERIES, ...SYMBOL })).toBe(true);
@@ -376,9 +385,29 @@ describe('attempts', () => {
     ], SERIES, 0)).toEqual([[T0, T0 + TF]]);
   });
 
-  it('fatal error 一次即 blocked（带 code 的那条）', () => {
-    expect(blockedWindows([errorEvent()], SERIES, 0)).toEqual([[T0, T0 + TF]]);
-    expect(blockedWindows([errorEvent(T0, T0 + TF, T0, '-1121')], SERIES, 0)).toEqual([[T0, T0 + TF]]);
+  it('latest/follow 的 to 每 tick 变长也累计：empty×3 挡住到 maxTo', () => {
+    // 同一个 from、to 一路从 T0+TF 走到 T0+3TF；按整段分组会永远数不到 3。
+    expect(blockedWindows([
+      emptyEvent(T0, T0 + TF, T0),
+      emptyEvent(T0, T0 + 2 * TF, T0 + 1),
+      emptyEvent(T0, T0 + 3 * TF, T0 + 2),
+    ], SERIES, 0)).toEqual([[T0, T0 + 3 * TF]]);
+    // 两次不够，即使 to 已经变长。
+    expect(blockedWindows([
+      emptyEvent(T0, T0 + TF, T0),
+      emptyEvent(T0, T0 + 2 * TF, T0 + 1),
+    ], SERIES, 0)).toEqual([]);
+  });
+
+  it('fatal error 一次即 blocked 到开放上界（to 后移也不会漏掉下一 tick）', () => {
+    expect(blockedWindows([errorEvent()], SERIES, 0)).toEqual([[T0, Number.MAX_SAFE_INTEGER]]);
+    expect(blockedWindows([errorEvent(T0, T0 + TF, T0, '-1121')], SERIES, 0))
+      .toEqual([[T0, Number.MAX_SAFE_INTEGER]]);
+    // 同一个 from 上更长的 to 也仍然是开放段：Task 9 会把它裁回目标区间。
+    expect(blockedWindows([
+      errorEvent(T0, T0 + TF, T0),
+      emptyEvent(T0, T0 + 2 * TF, T0 + 1),
+    ], SERIES, 0)).toEqual([[T0, Number.MAX_SAFE_INTEGER]]);
   });
 
   it('retry 重置计数（brief 原样）：sinceRetry 之后没有尝试', () => {
@@ -427,6 +456,14 @@ describe('attempts', () => {
     expect(blockedWindows([
       errorEvent(T0, T0 + TF, T0),
       barsEvent(T0, T0 + TF, T0 + 1),
+    ], SERIES, 0)).toEqual([]);
+    // to 在变长也一样：bars 清掉同一个 from 上的 streak 与 fatal。
+    expect(blockedWindows([
+      emptyEvent(T0, T0 + TF, T0),
+      emptyEvent(T0, T0 + 2 * TF, T0 + 1),
+      barsEvent(T0, T0 + 3 * TF, T0 + 2),
+      emptyEvent(T0, T0 + 4 * TF, T0 + 3),
+      emptyEvent(T0, T0 + 5 * TF, T0 + 4),
     ], SERIES, 0)).toEqual([]);
   });
 
@@ -505,6 +542,36 @@ describe('attempts', () => {
     const events = await readAttempts(root);
     expect(events).toEqual([emptyEvent(), barsEvent(T0, T0 + TF, T0 + 1)]);
     expect((await readFile(attemptsPath(root), 'utf8')).endsWith('\n')).toBe(true);
+  });
+
+  it('未换行但合法的尾事件是完整事实：读得到，append 修复后也不丢', async () => {
+    const root = await tempRoot();
+    const first = JSON.stringify(emptyEvent());
+    const second = JSON.stringify(barsEvent(T0, T0 + TF, T0 + 1));
+    // 只缺一个换行，JSON 本身完整（不是崩溃截断的半行）。
+    await writeRaw(attemptsPath(root), `${first}\n${second}`);
+    expect(await readAttempts(root)).toEqual([emptyEvent(), barsEvent(T0, T0 + TF, T0 + 1)]);
+
+    await appendRetry(root, 'in_1', T0 + 2);
+    expect(await readAttempts(root)).toEqual([
+      emptyEvent(),
+      barsEvent(T0, T0 + TF, T0 + 1),
+      retryEvent(T0 + 2),
+    ]);
+    expect((await readFile(attemptsPath(root), 'utf8')).endsWith('\n')).toBe(true);
+  });
+
+  it('append 不扫描旧行（fail-stop）：中间坏行时追加仍成功，但读继续抛错', async () => {
+    const root = await tempRoot();
+    const bad = `${JSON.stringify(emptyEvent())}\n{broken}\n`;
+    await writeRaw(attemptsPath(root), bad);
+    // append-only 不替损坏的日志做决定：只追加，不读/改/删已有完整行。
+    await appendRetry(root, 'in_1', T0 + 1);
+    const onDisk = await readFile(attemptsPath(root), 'utf8');
+    expect(onDisk.startsWith(bad)).toBe(true);
+    expect(onDisk.trimEnd().split('\n')).toHaveLength(3);
+    // 损坏要人工修；修之前读一律失败，不会把坏行跳过。
+    await expect(readAttempts(root)).rejects.toBeInstanceOf(AttemptsCorruptError);
   });
 
   it('非法追加入参在磁盘动作之前抛 TypeError', async () => {
