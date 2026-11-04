@@ -99,3 +99,40 @@ export interface VenueDriver {
   readonly bars: BarSource;
   readonly funding?: FundingSource;
 }
+
+/** 一个交易时段的当地钟面；`close` 可以是 `24:00`（收在当天最后一刻）。 */
+export interface MarketSession {
+  readonly open: string;
+  readonly close: string;
+}
+
+/**
+ * 市场日历：只做「时段 + 整天休市」，不做完整交易日历引擎。
+ *
+ * 半日市、临时休市由日历文件覆盖；**周末也必须列进 `holidays`** —— 这里没有
+ * 「周六周日不开门」的隐含规则，只有这一份数据说了算。
+ */
+export interface MarketCalendar {
+  readonly timezone: string;
+  readonly sessions: readonly MarketSession[];
+  readonly holidays: readonly string[];
+}
+
+/**
+ * provider 可选提供的市场元数据；缺的由市场层一次补齐。
+ *
+ * 与 spec §5 的 `Market` 分开，是因为这里是「可以没有」的那一半。
+ */
+export interface MarketMeta {
+  readonly label?: string;
+  readonly timeframes?: readonly Timeframe[];
+  readonly calendar?: MarketCalendar;
+}
+
+/**
+ * 归一化一个市场所需的驱动形状。
+ *
+ * 不叫 `VenueDriver`：文件里那个是注册表的外壳（`bars` 在 `.bars` 上），两者同名
+ * 只会让人以为注册表里的驱动能直接喂给市场层。
+ */
+export type MarketDriver = BarSource & Partial<MarketMeta>;
