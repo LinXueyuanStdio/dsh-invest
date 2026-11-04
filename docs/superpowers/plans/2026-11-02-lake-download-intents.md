@@ -361,7 +361,7 @@ git commit -m "feat(lake): 市场归一化与市场时钟纯函数"
 **Interfaces:**
 - Produces: `type Target = { kind:'range'; from; to } | { kind:'latest'; from } | { kind:'follow'; from }`
 - Produces: `interface Selector { kind:'list'|'all'|'rank'; symbols: readonly string[]; rank?: number; frozen: boolean; resolvedAt?: number }`
-- Produces: `interface Intent { id; requestId?; target; selector; kinds; tfs; createdAt }`
+- Produces: `interface Intent { id; requestId?; venue; marketType; target; selector; kinds; tfs; createdAt }`
 - Produces: `interface IntentsFile { version: 1; revision: number; intents: Intent[] }`
 - Produces: `readIntents(root): Promise<IntentsFile>`、`writeIntents(root, file, expectedRevision?): Promise<IntentsFile>`
 - Produces: `createIntent(root, input: Omit<Intent,'id'|'createdAt'>, now: number): Promise<{ intent: Intent; revision: number }>`

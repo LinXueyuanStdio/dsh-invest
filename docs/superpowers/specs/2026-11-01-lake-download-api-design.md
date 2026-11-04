@@ -45,6 +45,8 @@ interface Selector {
 interface Intent {
   id: string;
   requestId?: string;
+  venue: string;
+  marketType: string;
   target: Target;
   selector: Selector;
   kinds: readonly Kind[];
