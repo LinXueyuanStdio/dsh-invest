@@ -8,7 +8,7 @@
  * @module dsh-invest/host/lake/paths
  */
 
-import { existsSync } from 'node:fs';
+import { existsSync, type Dirent } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -21,6 +21,26 @@ export interface PartFile {
   readonly firstTs: number;
   readonly lastTs: number;
   readonly bytes: number;
+  /** 文件 mtime（毫秒）；索引行靠它判断 part 是否被同名覆盖写过。 */
+  readonly mtimeMs: number;
+}
+
+/**
+ * 一次目录列举的结果。
+ *
+ * `complete === false` 表示目录**没读全**（权限、IO 或路径不是目录），此时
+ * `parts` 不能当作「目录里全部的文件」；拿它删索引会把读不出的文件误判成已删除。
+ *
+ * 目录不存在（`ENOENT`）是完整列举：空目录与不存在的目录都确实没有 part。
+ */
+export interface PartListing {
+  readonly parts: PartFile[];
+  readonly complete: boolean;
+  readonly error?: unknown;
+}
+
+function isNotFound(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'ENOENT';
 }
 
 const CONTROL = /\p{Cc}/u;
@@ -141,20 +161,41 @@ export function parsePartName(name: string): { firstTs: number; lastTs: number }
   return { firstTs, lastTs };
 }
 
-/** 列出一个目录里的 part（只收普通文件，坏名静默跳过，按 `firstTs` 升序）。 */
-export async function listParts(dir: string): Promise<PartFile[]> {
-  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+/**
+ * 列出一个目录里的 part，并带上「是否读完」的标记。
+ *
+ * 只收普通文件，坏名静默跳过，按 `firstTs` 升序。单个文件在 `readdir` 与 `stat`
+ * 之间被压实删掉是正常竞态（`ENOENT` 跳过且仍算读全）；其它 `stat` 失败会把
+ * `complete` 置 false，避免把「读不出」当成「不存在」。
+ */
+export async function listPartsDetailed(dir: string): Promise<PartListing> {
+  let entries: Dirent[];
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch (error) {
+    if (isNotFound(error)) return { parts: [], complete: true };
+    return { parts: [], complete: false, error };
+  }
   const parts: PartFile[] = [];
+  let complete = true;
   for (const entry of entries) {
     if (!entry.isFile()) continue;
     const parsed = parsePartName(entry.name);
     if (parsed === undefined) continue;
     const path = join(dir, entry.name);
-    const info = await stat(path).catch(() => undefined);
+    const info = await stat(path).catch((error: unknown) => {
+      if (!isNotFound(error)) complete = false;
+      return undefined;
+    });
     if (info === undefined) continue;
-    parts.push({ path, name: entry.name, ...parsed, bytes: info.size });
+    parts.push({ path, name: entry.name, ...parsed, bytes: info.size, mtimeMs: info.mtimeMs });
   }
-  return parts.sort((a, b) => a.firstTs - b.firstTs);
+  return { parts: parts.sort((a, b) => a.firstTs - b.firstTs), complete };
+}
+
+/** 列出一个目录里的 part（只收普通文件，坏名静默跳过，按 `firstTs` 升序）。 */
+export async function listParts(dir: string): Promise<PartFile[]> {
+  return (await listPartsDetailed(dir)).parts;
 }
 
 /**

@@ -99,7 +99,7 @@ async function compactUnlocked(
       await clearTail(path);
       for (const part of overlapping) if (part.path !== final) await io.unlink(part.path);
       const info = await stat(final);
-      return { path: final, name, firstTs: mergedBars[0]!.eventTime, lastTs: mergedBars[mergedBars.length - 1]!.eventTime, bytes: info.size };
+      return { path: final, name, firstTs: mergedBars[0]!.eventTime, lastTs: mergedBars[mergedBars.length - 1]!.eventTime, bytes: info.size, mtimeMs: info.mtimeMs };
     }
     // 同名但内容不同（tail 修正过同一区间）：覆盖写，不能跳过。
   }
@@ -118,7 +118,7 @@ async function compactUnlocked(
   await clearTail(path);
   for (const part of overlapping) if (part.path !== final) await io.unlink(part.path);
   const info = await stat(final);
-  return { path: final, name, firstTs: mergedBars[0]!.eventTime, lastTs: mergedBars[mergedBars.length - 1]!.eventTime, bytes: info.size };
+  return { path: final, name, firstTs: mergedBars[0]!.eventTime, lastTs: mergedBars[mergedBars.length - 1]!.eventTime, bytes: info.size, mtimeMs: info.mtimeMs };
 }
 
 function sameBars(left: Bar[], right: Bar[]): boolean {
@@ -217,7 +217,7 @@ async function mergeUnlocked(
     await io.unlink(right.path);
     const info = await stat(final);
     parts = parts.filter((part) => part !== left && part !== right);
-    parts.push({ path: final, name, firstTs: bars[0]!.eventTime, lastTs: bars[bars.length - 1]!.eventTime, bytes: info.size });
+    parts.push({ path: final, name, firstTs: bars[0]!.eventTime, lastTs: bars[bars.length - 1]!.eventTime, bytes: info.size, mtimeMs: info.mtimeMs });
     parts.sort((a, b) => a.firstTs - b.firstTs);
   }
   return parts;

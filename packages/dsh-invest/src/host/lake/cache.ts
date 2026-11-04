@@ -50,7 +50,8 @@ function ddl(): string {
     ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS series_part(
       series_id TEXT NOT NULL, file TEXT NOT NULL, segments TEXT NOT NULL,
-      rows INTEGER NOT NULL, bytes INTEGER NOT NULL, indexed_at INTEGER NOT NULL,
+      rows INTEGER NOT NULL, bytes INTEGER NOT NULL, mtime INTEGER NOT NULL DEFAULT 0,
+      indexed_at INTEGER NOT NULL,
       PRIMARY KEY(series_id, file)
     ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS series_tail(
@@ -58,6 +59,19 @@ function ddl(): string {
       bytes INTEGER NOT NULL, mtime INTEGER NOT NULL
     ) WITHOUT ROWID;
   `;
+}
+
+/**
+ * 列级补迁移。
+ *
+ * `CREATE TABLE IF NOT EXISTS` 不会给已存在的表加列，而 schema 版本没变时也不重建库：
+ * 老的 `series_part` 缺 `mtime`，补成 0。索引器把「mtime 与磁盘不符」当成需要重读，
+ * 于是旧索引行会在下一次索引时被重算，不需要清库。
+ */
+function ensureColumns(database: DatabaseSync): void {
+  const columns = database.prepare('PRAGMA table_info(series_part)').all() as Row[];
+  if (columns.some((column) => String(column['name']) === 'mtime')) return;
+  database.exec('ALTER TABLE series_part ADD COLUMN mtime INTEGER NOT NULL DEFAULT 0');
 }
 
 /**
@@ -137,6 +151,7 @@ function rowToPart(row: Row): SeriesPart {
     segments: segmentsFromJson(row['segments']),
     rows: Number(row['rows']),
     bytes: Number(row['bytes']),
+    mtime: Number(row['mtime']),
     indexedAt: Number(row['indexed_at']),
   };
 }
@@ -172,6 +187,7 @@ export function openLakeCache(options: Options): LakeCache {
     // 每次打开都跑一遍：老库的 user_version 已经等于当前版本，不走下面「第一次建库」那一支，
     // 只在建库时执行 ddl 的话，之后新增的表在存量缓存里永远建不出来。全部 IF NOT EXISTS。
     database.exec(ddl());
+    ensureColumns(database);
     if (version === 0) {
       database.exec(`PRAGMA user_version = ${LAKE_SCHEMA_VERSION}`);
       const insert = database.prepare('INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)');
@@ -281,13 +297,13 @@ export function openLakeCache(options: Options): LakeCache {
       return rows.map(rowToBar);
     },
     putPart(seriesId: string, part: SeriesPart): void {
-      db.prepare(`INSERT OR REPLACE INTO series_part(series_id, file, segments, rows, bytes, indexed_at)
-        VALUES(?,?,?,?,?,?)`)
-        .run(seriesId, part.file, segmentsToJson(part.segments), part.rows, part.bytes, part.indexedAt);
+      db.prepare(`INSERT OR REPLACE INTO series_part(series_id, file, segments, rows, bytes, mtime, indexed_at)
+        VALUES(?,?,?,?,?,?,?)`)
+        .run(seriesId, part.file, segmentsToJson(part.segments), part.rows, part.bytes, part.mtime, part.indexedAt);
     },
     partsOf(seriesId: string): SeriesPart[] {
       // part 名里的时间戳定长补零，字典序即时间序；不按插入序，重压缩后顺序才稳定。
-      const rows = db.prepare('SELECT file, segments, rows, bytes, indexed_at FROM series_part WHERE series_id=? ORDER BY file')
+      const rows = db.prepare('SELECT file, segments, rows, bytes, mtime, indexed_at FROM series_part WHERE series_id=? ORDER BY file')
         .all(seriesId) as Row[];
       return rows.map(rowToPart);
     },

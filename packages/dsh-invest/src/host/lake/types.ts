@@ -252,6 +252,12 @@ export interface SeriesPart {
   segments: Segment[];
   rows: number;
   bytes: number;
+  /**
+   * 索引时 part 文件的 mtime（毫秒）。索引器只在 `bytes` 与 `mtime` 都与磁盘一致时
+   * 跳过重读：`compact` 会用同名文件覆盖写（tail 修正过同一区间），只比名字会把
+   * 旧覆盖永远留在索引里。
+   */
+  mtime: number;
   indexedAt: number;
 }
 
