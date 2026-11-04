@@ -196,13 +196,42 @@ jobs:
 
       # `pnpm run e2e` = 先构建全部包，再起隔离的 DSH + 本地行情源 + Playwright。
       # 每个 job 各自构建：矩阵的隔离来自 job 边界，不共享构建产物。
+      #
+      # 输出同时写进 /tmp/e2e.log：失败时要拿它找「保留下来的现场目录」，
+      # 再去那个目录里读宿主日志。
       - name: 用户故事（${{ matrix.id }}）
-        run: pnpm run e2e
+        run: |
+          set -o pipefail
+          pnpm run e2e 2>&1 | tee /tmp/e2e.log
         env:
           CI: 'true'
           # 只跑这一个文件夹；逗号列表也支持，但矩阵里一个 job 只放一个套件。
           DSH_E2E_PATH: ${{ matrix.path }}
           DSH_E2E_SCRIPTED_MODEL: ${{ matrix.scripted }}
+          # 失败时**别删现场**：下面那步要靠临时 DSH_HOME 里的宿主日志判断
+          # 「标的目录为什么是空的」，猜是没有用的。
+          DSH_E2E_KEEP: '1'
+
+      # 只为「红了，但看不出为什么」准备的取证步骤：把现场里的目录/湖相关日志
+      # 打出来。它不改判据、也不跑产品代码，只在失败时跑。
+      - name: 现场诊断（失败时）
+        if: failure()
+        run: |
+          set -uo pipefail
+          home="$(grep -oE 'home=[^ ]+' /tmp/e2e.log | tail -1 | cut -d= -f2-)"
+          echo "临时 DSH_HOME: ${home:-（没打印，可能没走到启动）}"
+          if [ -n "${home:-}" ] && [ -d "$home" ]; then
+            echo "--- 现场文件（前 40）---"
+            find "$home" -maxdepth 4 -type f | head -40
+            echo "--- 目录 / 湖 / 数据源相关日志 ---"
+            grep -rhiE 'catalog|symbols|instrument|tencent|lake|/data/' "$home" \
+              --include='*.log' --include='*.jsonl' 2>/dev/null | tail -60
+          fi
+          echo "--- 运行器日志尾部 ---"
+          tail -40 /tmp/e2e.log
+          # 随截图一起上传：artifact 的路径要在工作区内，就地拷一份。
+          mkdir -p artifacts/e2e
+          cp /tmp/e2e.log artifacts/e2e/e2e.log 2>/dev/null || true
 
       # 截图是这次运行唯一“给人看”的证据（界面出得来、插件在跑），
       # 失败时更要拿到现场，所以 always()。
