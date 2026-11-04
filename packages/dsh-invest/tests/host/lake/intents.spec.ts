@@ -31,6 +31,8 @@ afterEach(async () => {
 /** 一个合法的 range + list 输入；`requestId` 命中幂等。 */
 function listInput(): Omit<Intent, 'id' | 'createdAt'> {
   return {
+    venue: 'binance',
+    marketType: 'usdm',
     target: { kind: 'range', from: T0, to: T0 + TF },
     selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true },
     kinds: ['trade'],
@@ -51,6 +53,8 @@ async function readDisk(root: string): Promise<IntentsFile> {
 function rawIntent(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     id: 'in_1',
+    venue: 'binance',
+    marketType: 'usdm',
     target: { kind: 'latest', from: T0 },
     selector: { kind: 'all', symbols: [], frozen: false },
     kinds: ['trade'],
@@ -58,6 +62,12 @@ function rawIntent(overrides: Record<string, unknown> = {}): Record<string, unkn
     createdAt: T0,
     ...overrides,
   };
+}
+
+/** schema 修补前落盘的 Intent：没有 venue/marketType，现在必须按损坏拒绝。 */
+function legacyIntent(): Record<string, unknown> {
+  const { venue: _venue, marketType: _marketType, ...legacy } = rawIntent();
+  return legacy;
 }
 
 describe('readIntents', () => {
@@ -99,11 +109,39 @@ describe('readIntents', () => {
       { version: 1, revision: 1, intents: [rawIntent({ supersedes: 'in_0' })] },
       { version: 1, revision: 1, intents: [rawIntent({ target: { kind: 'latest', from: T0, to: T0 + TF } })] },
       { version: 1, revision: 1, intents: [rawIntent({ selector: { kind: 'all', symbols: [], frozen: false, bogus: 1 } })] },
+      // 市场身份是必填：旧文件（无 venue/marketType）与空值都读不懂。
+      { version: 1, revision: 1, intents: [legacyIntent()] },
+      { version: 1, revision: 1, intents: [rawIntent({ venue: '' })] },
+      { version: 1, revision: 1, intents: [rawIntent({ marketType: '' })] },
+      // 含冒号的标的会让 seriesIdOf 抛错，按损坏拒收。
+      { version: 1, revision: 1, intents: [rawIntent({ selector: { kind: 'all', symbols: ['BTC:USDT'], frozen: false } })] },
     ];
     for (const bad of cases) {
       await writeFile(intentsPath(root), JSON.stringify(bad), 'utf8');
       await expect(readIntents(root)).rejects.toBeInstanceOf(IntentsCorruptError);
     }
+  });
+
+  it('没有 venue/marketType 的旧文件按损坏拒收', async () => {
+    const root = await tempRoot();
+    await mkdir(join(root, '_meta'), { recursive: true });
+    const raw = JSON.stringify({ version: 1, revision: 1, intents: [legacyIntent()] });
+    await writeFile(intentsPath(root), raw, 'utf8');
+    await expect(readIntents(root)).rejects.toBeInstanceOf(IntentsCorruptError);
+    // 旧文件原样留着：迁移（Task 15）要读它，不能被这里抹掉。
+    expect(await readFile(intentsPath(root), 'utf8')).toBe(raw);
+  });
+
+  it('含冒号的标的按损坏拒收', async () => {
+    const root = await tempRoot();
+    await mkdir(join(root, '_meta'), { recursive: true });
+    const raw = JSON.stringify({
+      version: 1,
+      revision: 1,
+      intents: [rawIntent({ selector: { kind: 'all', symbols: ['BTC:USDT'], frozen: false } })],
+    });
+    await writeFile(intentsPath(root), raw, 'utf8');
+    await expect(readIntents(root)).rejects.toBeInstanceOf(IntentsCorruptError);
   });
 
   it('非 ENOENT 的读错误照实抛出，不当成空文件', async () => {
@@ -207,10 +245,23 @@ describe('writeIntents', () => {
   });
 });
 
+/** 去掉一个必填字段，模拟「旧客户端 / 手拼 body」。 */
+function omitVenue(): Record<string, unknown> {
+  const { venue: _venue, ...rest } = listInput();
+  return rest;
+}
+
+function omitMarketType(): Record<string, unknown> {
+  const { marketType: _marketType, ...rest } = listInput();
+  return rest;
+}
+
 describe('createIntent', () => {
   it('相同 requestId 返回同一 Intent，revision 不变', async () => {
     const root = await tempRoot();
     const input = {
+      venue: 'binance',
+      marketType: 'usdm',
       target: { kind: 'range', from: T0, to: T0 + TF },
       selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true },
       kinds: ['trade'],
@@ -271,6 +322,8 @@ describe('createIntent', () => {
   it('原样保存 Target 与 rank 选择器，且不带 state/paused 字段', async () => {
     const root = await tempRoot();
     const created = await createIntent(root, {
+      venue: 'binance',
+      marketType: 'usdm',
       target: { kind: 'follow', from: T0 },
       selector: { kind: 'rank', symbols: ['A', 'B'], rank: 2, frozen: false, resolvedAt: T0 },
       kinds: ['trade', 'markPrice'],
@@ -282,6 +335,8 @@ describe('createIntent', () => {
     expect(created.intent).toEqual({
       id: created.intent.id,
       requestId: 'r9',
+      venue: 'binance',
+      marketType: 'usdm',
       target: { kind: 'follow', from: T0 },
       selector: { kind: 'rank', symbols: ['A', 'B'], rank: 2, frozen: false, resolvedAt: T0 },
       kinds: ['trade', 'markPrice'],
@@ -289,7 +344,7 @@ describe('createIntent', () => {
       createdAt: T0,
     });
     expect(Object.keys(created.intent).sort()).toEqual(
-      ['createdAt', 'id', 'kinds', 'requestId', 'selector', 'target', 'tfs'],
+      ['createdAt', 'id', 'kinds', 'marketType', 'requestId', 'selector', 'target', 'tfs', 'venue'],
     );
   });
 
@@ -309,6 +364,39 @@ describe('createIntent', () => {
     // `now` 也一样：幂等重试不重新校验本次请求。
     expect((await createIntent(root, listInput(), Number.NaN)).intent.id).toBe(created.intent.id);
     expect((await readIntents(root)).intents).toHaveLength(1);
+  });
+
+  it('venue / marketType 必填且非空', async () => {
+    const root = await tempRoot();
+    const badInputs: unknown[] = [
+      { ...listInput(), venue: '' },
+      { ...listInput(), marketType: '' },
+      omitVenue(),
+      omitMarketType(),
+    ];
+    for (const bad of badInputs) {
+      await expect(createIntent(root, bad as Omit<Intent, 'id' | 'createdAt'>, T0)).rejects.toBeInstanceOf(TypeError);
+    }
+    // 填齐就照常建得出来，市场身份原样落盘。
+    const created = await createIntent(root, listInput(), T0);
+    expect(created.intent.venue).toBe('binance');
+    expect(created.intent.marketType).toBe('usdm');
+    expect((await readIntents(root)).intents).toEqual([created.intent]);
+  });
+
+  it('标的不能含冒号（seriesIdOf 用冒号拼 5 段 id）', async () => {
+    const root = await tempRoot();
+    await expect(createIntent(root, {
+      ...listInput(),
+      selector: { kind: 'list', symbols: ['BTC:USDT'], frozen: true },
+    }, T0)).rejects.toBeInstanceOf(TypeError);
+    expect(await readIntents(root)).toEqual({ version: 1, revision: 0, intents: [] });
+    // 不含冒号（含其它字符）的标的照常可以建。
+    const created = await createIntent(root, {
+      ...listInput(),
+      selector: { kind: 'list', symbols: ['BTCUSDT', 'BTC%2FUSDT'], frozen: true },
+    }, T0);
+    expect(created.intent.selector.symbols).toEqual(['BTCUSDT', 'BTC%2FUSDT']);
   });
 
   it('store 损坏时拒绝创建，不覆盖坏文件', async () => {
@@ -332,6 +420,11 @@ describe('createIntent', () => {
       { ...listInput(), target: { kind: 'range', from: T0 + TF, to: T0 } },
       { ...listInput(), target: { kind: 'latest' } },
       { ...listInput(), target: { kind: 'follow', from: Number.NaN } },
+      { ...listInput(), venue: '' },
+      { ...listInput(), marketType: '' },
+      omitVenue(),
+      omitMarketType(),
+      { ...listInput(), selector: { kind: 'list', symbols: ['BTC:USDT'], frozen: true } },
       { ...listInput(), target: { kind: 'latest', from: T0, to: T0 + TF } },
       { ...listInput(), selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true, bogus: 1 } },
       { ...listInput(), supersedes: 'in_0' },
