@@ -325,8 +325,12 @@ const batch: VenueStreamBatch = {
   （`/stream?streams=btcusdt@kline_1m`）；握手完成之后第 4 条频道挂上来 → 仍是
   **1 条** socket（走 `SUBSCRIBE` 帧，不重连）。24 秒内各频道收到的 K 线数是
   11/11/11/7（第 4 条晚 12 秒才挂上，2 秒一拍），`up()` 四条都收到。
-- 未做：界面里开 10 个面板再用 `lsof` 数一遍（需要真实 GUI 与会话）。上面这条端点级
-  实测已经覆盖「一条连接 / 动态增订 / 按频道派发」三件事；要补按 §8.1 的命令跑一次。
+- **走 `index.ts` 同一条装配**（`createLiveBars` + `createLiveRegistry` + 真实 `ws`）再跑一次：
+  3 条订阅 → **1 条** socket；9 秒后仍是 1 条，三条 `transports()` 都是 `websocket`；
+  掐断这条连接 → **只重连 1 次**（不是 3 条各一次）、只 warn 一行，5 秒后三条都恢复
+  推送（K 线数从 4 涨到 8）。这就是 §8.3 的「一次断线一条重连链」。
+- 未做：界面里开 10 个面板再用 `lsof` 数一遍（需要真实 GUI 与会话）。上面两条已经
+  覆盖「一条连接 / 动态增订 / 按频道派发 / 一条重连链」；要补按 §8.1 的命令跑一次。
 
 `docs/architecture/05-data.md` §4.2 的第一句现在写的是「`host/feed/live.ts`：**每条**
 `(venue, ticker, timeframe)` 先建 WebSocket」。合并流落地后这句是错的，要改成

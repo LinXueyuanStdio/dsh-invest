@@ -20,7 +20,14 @@
  */
 
 import type { LiveSocket } from './live.ts';
-import type { StreamBar, StreamQuery, VenueStream, VenueStreamBatch } from './streams.ts';
+import { discardSocket } from './socket.ts';
+import {
+  decodePayload,
+  type StreamBar,
+  type StreamQuery,
+  type VenueStream,
+  type VenueStreamBatch,
+} from './streams.ts';
 
 /** 一条频道的消费者。 */
 export interface ChannelSink {
@@ -117,27 +124,6 @@ function safely(run: () => void, warn: (message: string) => void): void {
   }
 }
 
-/**
- * 丢掉一条 socket:该关的关,该吞的吞。
- *
- * 为什么不能把 `onerror` 置空再 close:`ws` 在 CONNECTING 上 close() 走
- * abortHandshake,把 "closed before the connection was established" 排到**下一次**
- * nextTick 的 'error' 事件里。close() 外面的 try/catch 抓不到这个异步错误;而没有
- * 'error' 监听器时 EventEmitter 会直接把它抛成未捕获异常,桌面宿主据此判定致命并
- * 退出整个 DSH Host(窗口随即断连)。所以留一个空监听器接住它,而不是置空。
- */
-function discardSocket(socket: LiveSocket): void {
-  socket.onopen = null;
-  socket.onmessage = null;
-  socket.onerror = () => {};
-  socket.onclose = null;
-  try {
-    socket.close();
-  } catch {
-    // 已经关掉的 socket 再 close 会抛;这里只关心它不再回调。
-  }
-}
-
 const DEFAULT_CONNECT_TIMEOUT_MS = 8_000;
 const DEFAULT_RECONNECT_MIN_MS = 1_000;
 const DEFAULT_RECONNECT_MAX_MS = 30_000;
@@ -153,17 +139,6 @@ function chunksOf(channels: readonly string[]): string[][] {
     chunks.push(channels.slice(index, index + CONTROL_FRAME_CHANNELS));
   }
   return chunks;
-}
-
-/** 把一帧原始数据解成 JSON 值;解不出来返回 undefined(由调用方丢掉这一帧)。 */
-function decodePayload(raw: unknown): unknown {
-  if (typeof raw !== 'string' && !(raw instanceof Uint8Array)) return raw;
-  const text = typeof raw === 'string' ? raw : new TextDecoder().decode(raw);
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
 }
 
 /**
@@ -393,10 +368,6 @@ export function createChannelPool(options: ChannelPoolOptions): ChannelPool {
       if (connection.socket !== socket) return;
       fail(connection, 'closed');
     };
-    connection.connectTimer = setTimeout(() => {
-      if (connection.socket !== socket) return;
-      fail(connection, 'timeout');
-    }, connectTimeoutMs);
   };
 
   /** 建连。 */
@@ -420,6 +391,14 @@ export function createChannelPool(options: ChannelPoolOptions): ChannelPool {
     }
     const mine = ++connection.generation;
     connection.state = 'connecting';
+    /*
+     * 握手超时从**发起 connect 之前**起算:宿主侧 connect 是 async(要读设置选代理),
+     * 一个永远不落定的工厂会让这条频道永远停在 connecting —— 既不报错也不回退轮询。
+     */
+    connection.connectTimer = setTimeout(() => {
+      if (stopped || connection.closed || mine !== connection.generation) return;
+      fail(connection, 'timeout');
+    }, connectTimeoutMs);
     // `sent` 只反映这一条 URL 带上去的频道;上一次连接订过的不能残留。
     connection.sent.clear();
     for (const channel of channels) connection.sent.add(channel);
@@ -487,6 +466,8 @@ export function createChannelPool(options: ChannelPoolOptions): ChannelPool {
   return {
     attach(input, sink) {
       if (stopped) {
+        // 池已经关了:不能装作收到了,否则订阅者永远停在 connecting(永恒转圈)。
+        safely(() => sink.down(), warn);
         return { stop() { /* 池已经关了:什么都不做 */ } };
       }
       const venue = input.query.venue;

@@ -1,4 +1,3 @@
-import net from 'node:net';
 import { WebSocket as WsWebSocket } from 'ws';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -8,6 +7,7 @@ import {
 } from '../../../src/host/feed/live.ts';
 import type { FeedBar } from '../../../src/host/feed/index.ts';
 import type { VenueStream } from '../../../src/host/feed/streams.ts';
+import { sleep, stallingEndpoint } from './stalling-endpoint.ts';
 
 /** 一个可以手动驱动事件的 socket。 */
 class FakeSocket implements LiveSocket {
@@ -69,8 +69,13 @@ function harness(options: Partial<LiveBarsOptions> = {}) {
     warn: (message) => { warnings.push(message); },
     ...options,
   });
-  const subscribe = (query = { venue: 'binance', ticker: 'BTCUSDT', timeframe: '1' }) =>
-    live.subscribe(query, (event) => { events.push(event); });
+  const subscribe = (
+    query: { venue: string; ticker: string; timeframe: string; session?: 'regular' | 'extended' } = {
+      venue: 'binance',
+      ticker: 'BTCUSDT',
+      timeframe: '1',
+    },
+  ) => live.subscribe(query, (event) => { events.push(event); });
   return { live, events, polled, warnings, subscribe };
 }
 
@@ -267,34 +272,6 @@ describe('停止与诊断', () => {
   });
 });
 
-/**
- * 一个「接受 TCP、但从不回握手」的本地端点。
- *
- * 用它把真实 `ws` 稳定停在 CONNECTING —— 只有这个状态下的 close() 会走
- * abortHandshake,而 abort 错误是延迟到下一次 nextTick 才发到 'error' 事件上的。
- */
-async function stallingEndpoint(): Promise<{ url: string; close(): Promise<void> }> {
-  const accepted = new Set<net.Socket>();
-  const server = net.createServer((socket) => {
-    accepted.add(socket);
-    socket.on('close', () => { accepted.delete(socket); });
-  });
-  await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
-  const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('stalling endpoint: no port');
-  return {
-    url: `ws://127.0.0.1:${address.port}`,
-    close: async () => {
-      for (const socket of accepted) socket.destroy();
-      await new Promise<void>((resolve) => { server.close(() => { resolve(); }); });
-    },
-  };
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => { setTimeout(resolve, ms); });
-}
-
 /*
  * 回归:桌面宿主把未捕获异常当致命错误(DSH Host 直接退出,整个窗口断连),
  * 所以「握手还没完成就关掉 socket」必须在插件里把 abort 错误吃掉。
@@ -453,6 +430,55 @@ describe('batch 流走连接池', () => {
     FakeSocket.instances[1]!.open();
     expect(handle.transport()).toBe('websocket');
     expect(polled.length).toBeGreaterThan(0);
+    live.stopAll();
+  });
+
+  it('同一频道被 regular 与 extended 各订一次:一个 socket,两条订阅都收,最后一个走了才断', () => {
+    const { live, events, subscribe } = harness({ streams: [pooledStream] });
+    const regular = subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1', session: 'regular' });
+    const extended = subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1', session: 'extended' });
+    expect(FakeSocket.instances).toHaveLength(1);
+    const socket = FakeSocket.instances[0]!;
+    socket.open();
+    socket.message({ stream: 'btcusdt@k1', close: 5 });
+    expect(events.filter((event) => event.bar.close === 5)).toHaveLength(2);
+    regular.stop();
+    expect(socket.closed).toBe(false);
+    extended.stop();
+    expect(socket.closed).toBe(true);
+    live.stopAll();
+  });
+
+  it('池重连成功后,再断线时的回退轮询从基础节奏开始(不继承升级过的退避)', async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    const live = createLiveBars({
+      bars: async () => { calls += 1; throw new Error('boom'); },
+      streams: [pooledStream],
+      connect: (url) => new FakeSocket(url),
+      pollIntervalMs: 5_000,
+      connectTimeoutMs: 60_000,
+      reconnectMinMs: 1_000,
+      reconnectMaxMs: 30_000,
+      warn: () => {},
+    });
+    const handle = live.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1' }, () => {});
+    FakeSocket.instances[0]!.open();
+    FakeSocket.instances[0]!.fail();
+    // 第一次失败后:立刻一拍,之后 5 秒一拍(退避还没升级)。
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(calls).toBe(2);
+    expect(FakeSocket.instances).toHaveLength(2);
+
+    // 池重连成功 ⇒ transport 回 websocket,退避清零。
+    FakeSocket.instances[1]!.open();
+    expect(handle.transport()).toBe('websocket');
+    FakeSocket.instances[1]!.fail();
+    expect(handle.transport()).toBe('polling');
+
+    // 清零之后:立刻一拍 + 5 秒一拍;没有清零的话这里只会有一拍。
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(calls).toBe(4);
     live.stopAll();
   });
 

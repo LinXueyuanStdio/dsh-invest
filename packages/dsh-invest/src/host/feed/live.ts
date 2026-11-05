@@ -21,6 +21,7 @@
 import { WebSocket as WsWebSocket } from 'ws';
 import type { FeedBar } from './index.ts';
 import { createChannelPool, type ChannelPool } from './pool.ts';
+import { discardSocket } from './socket.ts';
 import {
   decodeFrame,
   streamOf,
@@ -210,28 +211,6 @@ export function createLiveBars(options: LiveBarsOptions): LiveBars {
       reconnectTimer = undefined;
     };
 
-    /**
-     * 丢掉一条 socket:该关的关,该吞的吞。
-     *
-     * 为什么不能把 `onerror` 置空再 close:`ws` 在 CONNECTING 上 close() 走
-     * abortHandshake,把 "closed before the connection was established" 排到
-     * **下一次 nextTick** 的 'error' 事件里。close() 外面的 try/catch 抓不到这个
-     * 异步错误;而没有 'error' 监听器时 EventEmitter 会直接把它抛成未捕获异常,
-     * 桌面宿主据此判定致命并退出整个 DSH Host(窗口随即断连)。
-     * 所以这里留一个空监听器接住它,而不是置空。
-     */
-    const discardSocket = (current: LiveSocket): void => {
-      current.onopen = null;
-      current.onmessage = null;
-      current.onerror = () => {};
-      current.onclose = null;
-      try {
-        current.close();
-      } catch {
-        // 已经关掉的 socket 再 close 会抛;这里只关心它不再回调。
-      }
-    };
-
     const closeSocket = (): void => {
       const current = socket;
       socket = undefined;
@@ -408,6 +387,9 @@ export function createLiveBars(options: LiveBarsOptions): LiveBars {
           up: () => {
             transport = 'websocket';
             attempt = 0;
+            // 推送恢复了就把轮询的失败计数清零:否则下一次掉线会直接继承升级过的
+            // 退避(最长 60 秒一拍),用户看到的是「图停了一分钟才动」。
+            pollFailures = 0;
             clearPollTimer();
           },
           down: () => { startPolling(); },

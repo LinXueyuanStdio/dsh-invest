@@ -115,16 +115,20 @@ export function streamOf(id: string, streams: readonly VenueStream[] = VENUE_STR
  * @param raw - socket 收到的 `data`。
  * @returns 最多一根 K 线。
  */
+/** 一帧原始数据(文本 / 二进制 / 已解好的对象)→ JSON 值;解不出来返回 undefined。 */
+export function decodePayload(raw: unknown): unknown {
+  if (typeof raw !== 'string' && !(raw instanceof Uint8Array)) return raw;
+  const text = typeof raw === 'string' ? raw : new TextDecoder().decode(raw);
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
 export function decodeFrame(stream: VenueStream, raw: unknown): StreamBar[] {
   if (raw === null || raw === undefined) return [];
-  let payload: unknown = raw;
-  if (typeof raw === 'string' || raw instanceof Uint8Array) {
-    const text = typeof raw === 'string' ? raw : new TextDecoder().decode(raw);
-    try {
-      payload = JSON.parse(text);
-    } catch {
-      return [];
-    }
-  }
+  const payload = decodePayload(raw);
+  if (payload === undefined) return [];
   return stream.parse(payload);
 }
