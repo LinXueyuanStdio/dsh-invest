@@ -17,6 +17,7 @@ import type {
   ChartActionContribution,
   ChartApi,
   ChartPanelContribution,
+  ChartLayerContribution,
   ChartTypeContribution,
   ContributionKind,
   EngineApi,
@@ -28,6 +29,7 @@ import { applyAction, applyIcon, type ActionSeam, type IconSeam } from './adapte
 import { applyPanel, type PanelHeaderLike, type SidePanelSeam } from './adapters/panels.ts';
 import { applyChartType, type ChartTypeSeam } from './adapters/chart-type.ts';
 import { applyNativeIndicator, type NativeIndicatorSeam } from './adapters/native-indicator.ts';
+import { applyLayer, type RendererLayerSeam } from './adapters/renderer-layer.ts';
 
 /** 目前接上的 Vela 注册面（后续 Task 逐个补齐）。 */
 export interface ContributionSeams {
@@ -36,6 +38,7 @@ export interface ContributionSeams {
   readonly icon: IconSeam;
   readonly chartType: ChartTypeSeam;
   readonly nativeIndicator: NativeIndicatorSeam;
+  readonly layer: RendererLayerSeam;
 }
 
 /** 接线参数。 */
@@ -57,7 +60,7 @@ export interface InstallOptions {
 
 /** 本轮接上的种类；其余种类在后续 Task 里加。 */
 const SUPPORTED: readonly ContributionKind[] = [
-  'panel', 'action', 'icon', 'chartType', 'nativeIndicator',
+  'panel', 'action', 'icon', 'chartType', 'nativeIndicator', 'layer',
 ];
 
 /**
@@ -111,6 +114,9 @@ function applyOne(
         engineApiFor: options.engineApiFor,
         warn: options.warn,
       });
+      return undefined;
+    case 'layer':
+      applyLayer(contribution as ChartLayerContribution, { seam: options.seams.layer, warn: options.warn });
       return undefined;
     case 'icon':
       applyIcon(contribution as { id: string; svg: string }, {

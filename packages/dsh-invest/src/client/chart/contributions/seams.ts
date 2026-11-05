@@ -12,10 +12,12 @@ import {
   registerChartType,
   registerIcon,
   registerNativeIndicator,
+  registerRendererLayer,
   registerSidePanel,
   registerWidgetAction,
   type ChartTypeDefinition,
   type NativeIndicatorDescriptor,
+  type RendererLayerDefinition,
   type SidePanelDescriptor,
   type WidgetActionDescriptor,
 } from '@luxalgo/vela/plugin';
@@ -37,5 +39,8 @@ export const velaSeams: ContributionSeams = {
   },
   nativeIndicator: {
     registerNativeIndicator: (def) => { registerNativeIndicator(def as NativeIndicatorDescriptor); },
+  },
+  layer: {
+    registerRendererLayer: (def) => { registerRendererLayer(def as RendererLayerDefinition); },
   },
 };
