@@ -29,6 +29,15 @@ const MISSING = '—';
 export interface MarketHealthPanelProps {
   readonly t: Translate;
   readonly markets: readonly MarketView[];
+  /**
+   * `listMarkets()` 的失败原因。
+   *
+   * 非 undefined 时**不能**画「还没有可用的市场」:市场表读失败与真的没有市场是两件事,
+   * 而前者会被读成「这台机器没接数据源」。
+   */
+  readonly marketsError?: string;
+  /** 重读市场表(重试点跟着失败点走,不让用户刷新整页)。 */
+  readonly onRetry?: () => void;
 }
 
 /** 同步状态的显示顺序:出事的最先看。 */
@@ -52,18 +61,33 @@ function momentText(ts: number): string {
  * @param props - 见 {@link MarketHealthPanelProps}。
  * @returns 按状态排序的市场行。
  */
-export function MarketHealthPanel({ t, markets }: MarketHealthPanelProps): ReactElement {
+export function MarketHealthPanel({ t, markets, marketsError, onRetry }: MarketHealthPanelProps): ReactElement {
   const ordered = [...markets].sort((left, right) =>
     STATE_ORDER.indexOf(left.health.state) - STATE_ORDER.indexOf(right.health.state)
     || compareText(left.venue, right.venue)
     || compareText(left.marketType, right.marketType));
   return (
     <section className="dsh-invest-downloads-markets" data-testid="downloads-markets">
-      {ordered.length === 0 ? (
+      {marketsError === undefined ? null : (
+        <div className="dsh-invest-downloads-error" data-testid="downloads-markets-panel-error" role="alert">
+          <p>{t('downloads.market.error')} {marketsError}</p>
+          {onRetry === undefined ? null : (
+            <button
+              type="button"
+              className="dsh-invest-downloads-action"
+              data-action="retry-markets-panel"
+              onClick={onRetry}
+            >
+              {t('error.retry')}
+            </button>
+          )}
+        </div>
+      )}
+      {ordered.length === 0 && marketsError === undefined ? (
         <p className="dsh-invest-downloads-market-empty" data-testid="downloads-markets-empty">
           {t('downloads.market.empty')}
         </p>
-      ) : (
+      ) : ordered.length === 0 ? null : (
         <ul className="dsh-invest-downloads-market-list">
           {ordered.map((market) => (
             <MarketRow key={`${market.venue}::${market.marketType}`} t={t} market={market} />

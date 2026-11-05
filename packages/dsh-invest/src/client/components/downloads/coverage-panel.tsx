@@ -135,7 +135,7 @@ export function CoveragePanel({ t, series }: CoveragePanelProps): ReactElement {
       {/*
         * 图例是识字区:段色本身在测试里读不出来,而「黄色是缺口」这件事必须能被说出来。
         */}
-      <div className="dsh-invest-downloads-coverage-legend">
+      <div className="dsh-invest-downloads-coverage-legend" data-testid="downloads-coverage-legend">
         {STATUSES.map((status) => (
           <span key={status} className="dsh-invest-downloads-legend-item" data-status={status}>
             <span className="dsh-invest-downloads-legend-swatch" data-status={status} aria-hidden="true" />

@@ -112,18 +112,21 @@ export interface DownloadsPageProps {
 }
 
 /**
- * 覆盖段的优先级(小的先赢):两条行对同一段时间给出不同说法时取更"有数据"的那个。
+ * 覆盖段的优先级(小的先赢):两条行对同一段时间给出不同说法时取更保守的那个。
  *
- * `verified-empty` / `closed` 是核对过的空档,比「没下过」强;`missing` 比 `unknown`
- * 强一点点(前者是查过的缺口,后者是说不清)。反过来的合并会让一条更旧的行把
- * `covered` 覆盖成 `missing`,卡片进度就会凭空掉下去。
+ * 顺序逐条照 `host/lake/coverage.ts` 的 `unknown` > `covered` > `verified-empty` >
+ * `closed` > `missing`(spec §4.3)。`unknown` 排最前不是"更有数据",而是**读不出来
+ * 的那一段不能被画成已覆盖**:host 判不出来时会整段回 `unknown`,客户端要是让
+ * `covered` 赢,一条旧行的乐观说法就会把 host 的「不知道」盖掉,卡片进度凭空涨上去。
+ * `missing` 排最后(它只是"查过的缺口",比核对过的空档弱),但它在段上仍然可见,
+ * 不会因此消失。
  */
 const STATUS_RANK: Readonly<Record<CoverageStatus, number>> = {
-  covered: 0,
-  'verified-empty': 1,
-  closed: 2,
-  missing: 3,
-  unknown: 4,
+  unknown: 0,
+  covered: 1,
+  'verified-empty': 2,
+  closed: 3,
+  missing: 4,
 };
 
 /**
@@ -485,36 +488,6 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
       ) : null}
       {state.kind === 'ready' ? (
         <>
-          {/* 截断与跳过都要说出来:静默少读几条会被当成「已经下完了」。 */}
-          {state.truncated > 0 ? (
-            <p className="dsh-invest-downloads-notice" data-testid="downloads-truncated" role="status">
-              {t('downloads.truncated', { count: state.truncated })}
-            </p>
-          ) : null}
-          {/*
-            * 跳过是**读失败**,不是空结果:它必须自带重试入口(重试点跟着失败点走),
-            * 否则用户只能刷新整页 —— 那会连搜索条件与 tab 一起丢掉。
-            */}
-          {state.skipped > 0 ? (
-            <div className="dsh-invest-downloads-notice" data-testid="downloads-skipped" role="alert">
-              <span>{t('downloads.skipped', { count: state.skipped })}</span>
-              <button type="button" className="dsh-invest-downloads-action" data-action="retry-skipped" onClick={reload}>
-                {t('error.retry')}
-              </button>
-            </div>
-          ) : null}
-          {/*
-            * 市场表读失败只影响「新建」:任务列表照常画,但表单不能拿一个空市场表开出来
-            * —— 那会把一次读失败说成「没有可用市场」。
-            */}
-          {state.marketsError === undefined ? null : (
-            <div className="dsh-invest-downloads-notice" data-testid="downloads-markets-error" role="alert">
-              <span>{t('downloads.new.marketsError')} {state.marketsError}</span>
-              <button type="button" className="dsh-invest-downloads-action" data-action="retry-markets" onClick={reload}>
-                {t('error.retry')}
-              </button>
-            </div>
-          )}
           <TaskList
             t={t}
             tasks={tasks}
@@ -583,6 +556,39 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
           {t('downloads.readonly')}
         </p>
       ) : null}
+      {/*
+        * 截断与跳过是**整次加载**的事实,不属于某个 tab:覆盖与存储面板用的是同一批
+        * 序列行,提醒留在任务 tab 里会让别的 tab 看起来是完整的。所以放在 tab 之上。
+        */}
+      {state.kind === 'ready' && state.truncated > 0 ? (
+        <p className="dsh-invest-downloads-notice" data-testid="downloads-truncated" role="status">
+          {t('downloads.truncated', { count: state.truncated })}
+        </p>
+      ) : null}
+      {/*
+        * 跳过是**读失败**,不是空结果:它必须自带重试入口(重试点跟着失败点走),
+        * 否则用户只能刷新整页 —— 那会连搜索条件与 tab 一起丢掉。
+        */}
+      {state.kind === 'ready' && state.skipped > 0 ? (
+        <div className="dsh-invest-downloads-notice" data-testid="downloads-skipped" role="alert">
+          <span>{t('downloads.skipped', { count: state.skipped })}</span>
+          <button type="button" className="dsh-invest-downloads-action" data-action="retry-skipped" onClick={reload}>
+            {t('error.retry')}
+          </button>
+        </div>
+      ) : null}
+      {/*
+        * 市场表读失败只影响「新建」与市场面板:任务列表照常画,但表单不能拿一个空市场表
+        * 开出来 —— 那会把一次读失败说成「没有可用市场」。
+        */}
+      {state.kind === 'ready' && state.marketsError !== undefined ? (
+        <div className="dsh-invest-downloads-notice" data-testid="downloads-markets-error" role="alert">
+          <span>{t('downloads.new.marketsError')} {state.marketsError}</span>
+          <button type="button" className="dsh-invest-downloads-action" data-action="retry-markets" onClick={reload}>
+            {t('error.retry')}
+          </button>
+        </div>
+      ) : null}
       <div className="dsh-invest-downloads-tabs" role="tablist" aria-label={t('downloads.title')}>
         {TABS.map((one) => (
           <button
@@ -621,14 +627,31 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
               ? one === 'coverage'
                 ? <CoveragePanel t={t} series={allSeries} />
                 : one === 'markets'
-                  ? <MarketHealthPanel t={t} markets={state.markets} />
+                  ? (
+                    <MarketHealthPanel
+                      t={t}
+                      markets={state.markets}
+                      marketsError={state.marketsError}
+                      onRetry={reload}
+                    />
+                  )
                   : <StoragePanel t={t} api={client} active={tab === 'storage'} />
               : (
                 // 面板的数据都来自同一次页面加载:读失败时它们没有可画的事实,说清楚
-                // 比画一堆「没有覆盖」更像实话(空与读不到是两件事)。
-                <p className="dsh-invest-downloads-placeholder" data-testid="downloads-panel-unavailable">
-                  {state.kind === 'loading' ? t('downloads.loading') : t('downloads.panelError')}
-                </p>
+                // 比画一堆「没有覆盖」更像实话(空与读不到是两件事)。重试跟到这里,
+                // 用户不必先切回任务 tab 才能重读。
+                <div
+                  className="dsh-invest-downloads-placeholder"
+                  data-testid="downloads-panel-unavailable"
+                  role={state.kind === 'error' ? 'alert' : undefined}
+                >
+                  <span>{state.kind === 'loading' ? t('downloads.loading') : t('downloads.panelError')}</span>
+                  {state.kind === 'error' ? (
+                    <button type="button" className="dsh-invest-downloads-action" data-action="retry-panels" onClick={reload}>
+                      {t('error.retry')}
+                    </button>
+                  ) : null}
+                </div>
               )}
         </div>
       ))}
