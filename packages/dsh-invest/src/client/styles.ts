@@ -550,12 +550,14 @@ const CSS = `
 }
 
 /*
- * 第一行:状态/引导 + 设置齿轮。它取代了原来的数据源下拉与单独的状态行 ——
- * 用户在一个地方看到「能不能用、下一步做什么」(用的是什么由标的自己说明)。
+ * 第一行:标签条 + 右侧动作(自选 / 策略 / 设置),三者共用一条 header。
+ * 状态/引导另占一行,只在「有话说」时出现(见 .dsh-invest-chart-status)。
  *
  * 左右 12px 与画布容器对齐;顶部留 8px,避免贴着 tab 标题。
  */
 .dsh-invest-chart-tabs-header {
+  /* 动作按钮的文字标签在窄栏里收起(容器查询只能作用于后代,所以容器就是这一行)。 */
+  container: dsh-invest-chart-header / inline-size;
   display: flex;
   align-items: center;
   flex: none;
@@ -1074,29 +1076,65 @@ const CSS = `
   color: #fff;
 }
 
-.dsh-invest-chart-settings, .dsh-invest-chart-trade {
+.dsh-invest-chart-settings,
+.dsh-invest-chart-watchlist,
+.dsh-invest-chart-trade {
   flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
+  gap: 4px;
   height: 22px;
-  padding: 0;
+  padding: 0 6px;
   border: 1px solid transparent;
   border-radius: 5px;
   background: transparent;
   color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.dsh-invest-chart-settings:hover, .dsh-invest-chart-trade:hover {
+/* 设置没有文字标签:保持方形的纯图标按钮。 */
+.dsh-invest-chart-settings {
+  width: 22px;
+  padding: 0;
+}
+
+.dsh-invest-chart-action-label {
+  flex: none;
+  letter-spacing: 0.01em;
+}
+
+.dsh-invest-chart-settings:hover,
+.dsh-invest-chart-watchlist:hover,
+.dsh-invest-chart-trade:hover {
   border-color: var(--dsw-alias-border-l2, currentColor);
   background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
   color: var(--dsw-alias-label-primary, inherit);
 }
 
-.dsh-invest-chart-settings:focus-visible, .dsh-invest-chart-trade:focus-visible {
+.dsh-invest-chart-settings:focus-visible,
+.dsh-invest-chart-watchlist:focus-visible,
+.dsh-invest-chart-trade:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
+}
+
+/*
+ * 极窄侧栏里文字标签先让位:两个中文标签约 100px,英文更长;再挤就会把 tab 条
+ * 压成 0 宽。按钮仍有 aria-label 与 title,不丢可访问名称。
+ */
+@container dsh-invest-chart-header (max-width: 260px) {
+  .dsh-invest-chart-watchlist,
+  .dsh-invest-chart-trade {
+    width: 22px;
+    padding: 0;
+    gap: 0;
+  }
+  .dsh-invest-chart-action-label {
+    display: none;
+  }
 }
 
 .dsh-invest-chart-state {
@@ -11694,6 +11732,10 @@ const CSS = `
 /* 页头的「新建下载」贴右;窄栏里随标题一起换行(见文件末尾的容器查询)。 */
 .dsh-invest-downloads-new {
   margin-left: auto;
+  /* 页头按钮和 Back 同高；不再用 is-primary 的深色实心，避免像另一套控件。 */
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
 }
 
 /* ---------- 下载弹窗(新建 / 日期 / 标的) ---------- */

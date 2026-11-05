@@ -587,7 +587,7 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
           */}
         <button
           type="button"
-          className="dsh-invest-downloads-action is-primary dsh-invest-downloads-new"
+          className="dsh-invest-downloads-action dsh-invest-downloads-new"
           data-action="new-download"
           disabled={!canCreate}
           onClick={() => { openNew(); }}
