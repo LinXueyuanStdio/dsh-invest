@@ -42,7 +42,7 @@ import {
 import { projectTasks, type TaskView } from '../../downloads-workspace.ts';
 import type { Translate } from '../../i18n.ts';
 import { CoveragePanel } from './coverage-panel.tsx';
-import { startOfDay } from './date-picker-dialog.tsx';
+import { addDays, startOfDay } from './date-picker-dialog.tsx';
 import { MarketHealthPanel } from './market-health-panel.tsx';
 import { NewDownloadDialog, type NewDownloadPrefill } from './new-download-dialog.tsx';
 import { StoragePanel } from './storage-panel.tsx';
@@ -369,6 +369,18 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
 
   const reload = useCallback((): void => { setReloadKey((count) => count + 1); }, []);
 
+  /*
+   * 任务卡的状态由 host 的真实进度决定，而 host 的调度器是每 60s 一拍；
+   * 页面只读一次的话，用户会一直看到「排队」，直到手动刷新或点一个动作。
+   * 5s 一次静默重读：只在页面可见时发，失败保留旧数据（由 loadDownloads 的错误分支处理）。
+   */
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') reload();
+    }, 5_000);
+    return () => { clearInterval(timer); };
+  }, [reload]);
+
   useEffect(() => {
     let cancelled = false;
     // 只在还没有数据时画「读取中」:写操作后的重读若把列表卸载掉,用户会看到整页闪一下,
@@ -498,8 +510,8 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
             onDetail={setDetailTaskId}
             canCreate={canCreate}
             onNew={() => {
-              // 模板 = 预填今天的 90 天窗口,而不是替用户按下提交。
-              openNew({ fromDays: TEMPLATE_DAYS, to: startOfDay(Date.now()) });
+              // 模板 = 预填最近 90 个**完整**日历日:结束取昨天,今天那根日线还没收线。
+              openNew({ fromDays: TEMPLATE_DAYS, to: addDays(startOfDay(Date.now()), -1) });
             }}
           />
           {detail === undefined ? null : (

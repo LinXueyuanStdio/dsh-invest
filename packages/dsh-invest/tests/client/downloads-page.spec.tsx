@@ -386,9 +386,9 @@ function addDaysLocal(day: number, delta: number): number {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + delta).getTime();
 }
 
-/** 那一天的最后一毫秒。 */
+/** 下一天 00:00（开区间上界，包含上一根 bar 的收盘）。 */
 function endOfDayLocal(day: number): number {
-  return addDaysLocal(day, 1) - 1;
+  return addDaysLocal(day, 1);
 }
 
 /** 本地 `YYYY-MM-DD`。 */
@@ -907,7 +907,7 @@ describe('新建下载与日期弹窗', () => {
     const range = trace.created[0]!;
     expect(range.action).toBe('static');
     expect(range.from).toBe(addDaysLocal(startOfDayLocal(Date.now()), -30));
-    // 结束日期=那一天的最后一刻;若是今天则按现在截断(host 拒绝未来)。
+    // 结束日期=下一天 00:00;若是今天则按现在截断(host 拒绝未来)。
     expect(range.to!).toBeGreaterThanOrEqual(dayOne);
     expect(range.to!).toBeLessThanOrEqual(Math.min(endOfDayLocal(dayOne), Date.now()));
 
