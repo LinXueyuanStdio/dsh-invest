@@ -20,7 +20,7 @@
  * @module dsh-invest-provider-tencent-finance/shared/register
  */
 
-import type { LakeDriverFactory, PluginSourceInfo, Venue } from 'dsh-invest';
+import type { DetailProvider, LakeDriverFactory, PluginSourceInfo, Venue } from 'dsh-invest';
 
 /** 注册一条源的形状(与核心 `SourceRegistration` 结构一致)。 */
 export interface SourceRegistrationLike {
@@ -53,6 +53,7 @@ export interface CtxLike {
 export interface Registrations {
   readonly sources?: readonly SourceRegistrationLike[];
   readonly lakeDrivers?: readonly LakeDriverFactory[];
+  readonly details?: readonly DetailProvider[];
 }
 
 const PREFIX = '[dsh-invest-provider-tencent-finance]';
@@ -137,6 +138,7 @@ function wire<T>(
 export function registerAll(ctx: CtxLike, registrations: Registrations): void {
   wire(ctx, 'investSources', '数据源', registrations.sources ?? [], true);
   wire(ctx, 'investLakeVenues', '行情湖驱动', registrations.lakeDrivers ?? []);
+  wire(ctx, 'investDetails', '详情 provider', registrations.details ?? []);
 }
 
 /**

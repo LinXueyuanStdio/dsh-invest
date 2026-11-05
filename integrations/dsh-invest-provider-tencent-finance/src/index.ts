@@ -12,6 +12,7 @@
  * @module dsh-invest-provider-tencent-finance
  */
 
+import { tencentDetailProvider } from './host/detail.ts';
 import { createTencentStockDriver } from './host/lake.ts';
 import { tencentVenue } from './host/venue.ts';
 import {
@@ -44,5 +45,6 @@ export function apply(ctx: CtxLike): void {
       venue: tencentVenue(),
     }],
     lakeDrivers: [(http) => createTencentStockDriver(http)],
+    details: [tencentDetailProvider()],
   });
 }
