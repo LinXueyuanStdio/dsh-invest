@@ -10,7 +10,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createHostProvider,
-  registerHostTimeframes,
+  registerHostVenue,
   type FetchLike,
 } from '../../../src/client/chart/host-provider.ts';
 import type { MarketStream, MarketStreamQuery } from '../../../src/client/chart/market-stream.ts';
@@ -177,7 +177,7 @@ describe('成功映射', () => {
 
 describe('info', () => {
   it('周期表来自源注册(核心没有静态表)', () => {
-    registerHostTimeframes('coinbase', ['1', '5', '15', '60', '360', 'D']);
+    registerHostVenue({ id: 'coinbase', timeframes: ['1', '5', '15', '60', '360', 'D'], maxLimit: 0 });
     const info = createHostProvider('coinbase', stubFetch().fetchImpl).info();
     expect(info.name).toBe('coinbase');
     expect(info.displayName).toBe('coinbase');
@@ -192,7 +192,7 @@ describe('info', () => {
   });
 
   it('插件注册的周期表能被读到,派生源按最长前缀回退', () => {
-    registerHostTimeframes('binance', ['1', '5', '60', 'D']);
+    registerHostVenue({ id: 'binance', timeframes: ['1', '5', '60', 'D'], maxLimit: 0 });
     const info = createHostProvider('binance', stubFetch().fetchImpl).info();
     expect(info.supportedTimeframes).toEqual(['1', '5', '60', 'D']);
     // `<base>_spot_*` / `<base>_perp_*` 与 base 共用周期表。
@@ -405,7 +405,13 @@ describe('getSymbolInfo / resolveSymbolIcon / getCalendar / configure', () => {
     expect(info).not.toHaveProperty('pricescale');
   });
 
-  it('resolveSymbolIcon:从描述/ ticker 推 base,走 Ledger CDN', () => {
+  it('resolveSymbolIcon:从描述/ ticker 推 base,按 venue 模板渲染', () => {
+    registerHostVenue({
+      id: 'binance',
+      timeframes: [],
+      maxLimit: 0,
+      symbolIcon: 'https://crypto-icons.ledger.com/{base}.png',
+    });
     const provider = createHostProvider('binance', stubFetch().fetchImpl);
     expect(provider.resolveSymbolIcon!({ ticker: 'BTCUSDT', description: 'BTC / USDT' }))
       .toBe('https://crypto-icons.ledger.com/BTC.png');
@@ -416,12 +422,12 @@ describe('getSymbolInfo / resolveSymbolIcon / getCalendar / configure', () => {
       .toBe('https://crypto-icons.ledger.com/ETH.png');
   });
 
-  it('getCalendar:24×7 的源整段开市', async () => {
-    const provider = createHostProvider('binance', stubFetch().fetchImpl);
-    await expect(provider.getCalendar!('BTCUSDT', { from: 1_000, to: 2_000 }))
+  it('getCalendar:打 /calendar 并原样映射窗口', async () => {
+    const { fetchImpl, calls } = stubFetch({ body: { windows: [[1_000, 2_000]] } });
+    const provider = createHostProvider('binance', fetchImpl);
+    await expect(provider.getCalendar!('BTCUSDT', { from: 1_000, to: 2_000, session: 'regular' }))
       .resolves.toEqual([[1_000, 2_000]]);
-    await expect(provider.getCalendar!('BTCUSDT', { from: 2_000, to: 1_000 }))
-      .resolves.toEqual([]);
+    expect(new URL(calls[0]!.url, 'http://localhost').pathname).toBe('/dsh-invest/data/binance/calendar');
   });
 
   it('configure 是空操作(凭据/代理都在宿主)', () => {
@@ -609,14 +615,164 @@ describe('缺省 fetch', () => {
 
 describe('插件 venue 的周期表', () => {
   it('后注册的周期表能被 info() 读到', () => {
-    registerHostTimeframes('tencent-test', ['1', 'D']);
+    registerHostVenue({ id: 'tencent-test', timeframes: ['1', 'D'], maxLimit: 0 });
     const info = createHostProvider('tencent-test', stubFetch().fetchImpl).info();
     expect(info.supportedTimeframes).toEqual(['1', 'D']);
   });
 
   it('后登记覆盖先生效(同一 venue 以最后一次注册为准)', () => {
-    registerHostTimeframes('coinbase', ['D']);
+    registerHostVenue({ id: 'coinbase', timeframes: ['D'], maxLimit: 0 });
     const info = createHostProvider('coinbase', stubFetch().fetchImpl).info();
     expect(info.supportedTimeframes).toEqual(['D']);
+  });
+});
+
+describe('venue 元数据：能力、时钟、日历、图标', () => {
+  it('info() 读整份元数据；没有元数据时保持今天的全 true', () => {
+    registerHostVenue({
+      id: 'meta-test',
+      timeframes: ['1', 'D'],
+      maxLimit: 100,
+      capabilities: { enumerate: false, stream: true, symbolInfo: true },
+    });
+    const provider = createHostProvider('meta-test');
+    expect(provider.info().supportedTimeframes).toEqual(['1', 'D']);
+    expect(provider.info().capabilities).toEqual({ enumerate: false, stream: true, symbolInfo: true });
+
+    const unknown = createHostProvider('unknown-meta-test');
+    expect(unknown.info().capabilities).toEqual({ enumerate: true, stream: true, symbolInfo: true });
+    expect(unknown.info().supportedTimeframes).toEqual([]);
+  });
+
+  it('getBars / getBarsProgressive 透传 session', async () => {
+    const { fetchImpl, calls } = stubFetch({ body: SUCCESS });
+    const provider = createHostProvider('session-test', fetchImpl);
+    await provider.getBars('BTCUSDT', '60', { session: 'extended' });
+    expect(new URL(calls[0]!.url, 'http://localhost').searchParams.get('session')).toBe('extended');
+
+    await provider.getBars('BTCUSDT', '60', { session: 'nonsense' });
+    expect(new URL(calls[1]!.url, 'http://localhost').searchParams.has('session')).toBe(false);
+
+    await provider.getBarsProgressive?.('BTCUSDT', '60', { limit: 1, session: 'extended' }, () => {});
+    expect(new URL(calls[2]!.url, 'http://localhost').searchParams.get('session')).toBe('extended');
+  });
+
+  it('getSymbolInfo 把 clock 映射成 Vela 的 timezone/session/session_extended', async () => {
+    const { fetchImpl } = stubFetch({
+      body: {
+        ticker: '600519',
+        clock: {
+          timezone: 'Asia/Shanghai',
+          sessions: [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }],
+        },
+      },
+    });
+    const info = await createHostProvider('clock-test', fetchImpl).getSymbolInfo('600519');
+    expect(info).toMatchObject({
+      ticker: '600519',
+      timezone: 'Asia/Shanghai',
+      session: '0930-1500',
+      session_extended: '0930-1500',
+    });
+  });
+
+  it('没有 clock 时回退 Etc/UTC + 24x7，且不给 session_extended', async () => {
+    const { fetchImpl } = stubFetch({ body: { ticker: 'BTCUSDT' } });
+    const info = await createHostProvider('no-clock-test', fetchImpl).getSymbolInfo('BTCUSDT');
+    expect(info).toMatchObject({ timezone: 'Etc/UTC', session: '24x7' });
+    expect(info).not.toHaveProperty('session_extended');
+  });
+
+  it('capabilities.symbolInfo=false 且没有 clock：不发请求、返回 undefined', async () => {
+    registerHostVenue({
+      id: 'no-symbol-test',
+      timeframes: ['D'],
+      maxLimit: 0,
+      capabilities: { enumerate: false, stream: true, symbolInfo: false },
+    });
+    const { fetchImpl, calls } = stubFetch({ body: { ticker: 'X' } });
+    const info = await createHostProvider('no-symbol-test', fetchImpl).getSymbolInfo('X');
+    expect(info).toBeUndefined();
+    expect(calls).toHaveLength(0);
+  });
+
+  it('capabilities.symbolInfo=false 但有时钟：合成最小 SymbolInfo，仍不发请求', async () => {
+    registerHostVenue({
+      id: 'clock-only-test',
+      timeframes: ['D'],
+      maxLimit: 0,
+      clock: {
+        timezone: 'Asia/Shanghai',
+        sessions: [{ open: '09:30', close: '15:00' }],
+      },
+      capabilities: { enumerate: false, stream: true, symbolInfo: false },
+    });
+    const { fetchImpl, calls } = stubFetch({ body: { ticker: 'X' } });
+    const info = await createHostProvider('clock-only-test', fetchImpl).getSymbolInfo('700.HK');
+    expect(info).toMatchObject({
+      ticker: '700.HK',
+      tickerid: 'clock-only-test:700.HK',
+      timezone: 'Asia/Shanghai',
+      session: '0930-1500',
+      session_extended: '0930-1500',
+    });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('getSymbolInfo 遇到 404 且元数据有时钟：回退到合成路径', async () => {
+    registerHostVenue({
+      id: 'fallback-clock-test',
+      timeframes: ['D'],
+      maxLimit: 0,
+      clock: {
+        timezone: 'Asia/Shanghai',
+        sessions: [{ open: '09:30', close: '15:00' }],
+      },
+    });
+    const { fetchImpl } = stubFetch({ status: 404, body: { code: 'not-covered', message: 'nope' } });
+    const info = await createHostProvider('fallback-clock-test', fetchImpl).getSymbolInfo('X');
+    expect(info).toMatchObject({ session: '0930-1500', timezone: 'Asia/Shanghai' });
+  });
+
+  it('enumerate=false 时 listSymbols 直接拒绝，不发请求', async () => {
+    registerHostVenue({
+      id: 'no-list-test',
+      timeframes: ['D'],
+      maxLimit: 0,
+      capabilities: { enumerate: false, stream: true, symbolInfo: false },
+    });
+    const { fetchImpl, calls } = stubFetch({ body: { symbols: [] } });
+    await expect(createHostProvider('no-list-test', fetchImpl).listSymbols())
+      .rejects.toThrow(/不提供标的列表/);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('getCalendar 打 /calendar 并映射 windows', async () => {
+    const { fetchImpl, calls } = stubFetch({ body: { windows: [[1, 2], [3, 4]] } });
+    const windows = await createHostProvider('cal-test', fetchImpl).getCalendar?.('600519', {
+      from: 10,
+      to: 20,
+      session: 'regular',
+    });
+    const url = new URL(calls[0]!.url, 'http://localhost');
+    expect(url.pathname).toBe('/dsh-invest/data/cal-test/calendar');
+    expect(url.searchParams.get('ticker')).toBe('600519');
+    expect(url.searchParams.get('from')).toBe('10');
+    expect(url.searchParams.get('to')).toBe('20');
+    expect(url.searchParams.get('session')).toBe('regular');
+    expect(windows).toEqual([[1, 2], [3, 4]]);
+  });
+
+  it('resolveSymbolIcon 用模板；没有模板时 undefined', () => {
+    registerHostVenue({
+      id: 'icon-test',
+      timeframes: ['D'],
+      maxLimit: 0,
+      symbolIcon: 'https://icons.test/{base}.png?t={ticker}',
+    });
+    expect(createHostProvider('icon-test').resolveSymbolIcon?.({ ticker: 'BTCUSDT' }))
+      .toBe('https://icons.test/BTC.png?t=BTCUSDT');
+    expect(createHostProvider('no-icon-test').resolveSymbolIcon?.({ ticker: 'BTCUSDT' }))
+      .toBeUndefined();
   });
 });

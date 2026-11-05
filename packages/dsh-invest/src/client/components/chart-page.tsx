@@ -45,7 +45,7 @@ import { registerChartActions } from '../chart/actions.ts';
 import { STRATEGY_TAB_ID } from '../constants.ts';
 import type { ChartController, ChartStatus, WorkspaceInfo } from '../chart/controller.ts';
 import { createDrawingSync, type DrawingSync } from '../chart/drawings.ts';
-import { registerHostTimeframes } from '../chart/host-provider.ts';
+import { registerHostVenue } from '../chart/host-provider.ts';
 import { clientChartProviderOf } from '../chart/provider-registry.ts';
 import { fallbackTranslate, type Translate } from '../i18n.ts';
 import type { LocaleId } from '../../shared/locale.ts';
@@ -460,7 +460,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       for (const source of sources) {
         // 周期表是 Vela 的 info();晚登记也比不登记好,`info()` 每次读当下的表。
         /* v8 ignore next -- 解析器已经丢掉坏 venue;这里只是对形状再防一次。 */
-        if (source.venue !== undefined) registerHostTimeframes(source.venue.id, source.venue.timeframes);
+        if (source.venue !== undefined) registerHostVenue(source.venue);
       }
       // 控制器可能已经建好了(文档先到):先补插件 venue,再补设置里的源。
       controllerRef.current?.ensureProviders(pluginIds);
