@@ -542,8 +542,9 @@ export function createHostProvider(
      * 重连期间都会走轮询;连上的那一刻停掉。两条路给的都是同一根形成中的 K 线,
      * Vela 的 `applyBar` 对相同时间戳是幂等的,所以短暂重叠不会画出花来。
      */
-    subscribe(ticker, timeframe, onBar) {
+    subscribe(ticker, timeframe, onBar, opts) {
       const live = stream ?? sharedMarketStream();
+      const session = opts?.session === 'regular' || opts?.session === 'extended' ? opts.session : undefined;
       let pollTimer: ReturnType<typeof setInterval> | undefined;
       let stopped = false;
       const poll = async (): Promise<void> => {
@@ -551,7 +552,10 @@ export function createHostProvider(
         // 页面隐藏时不发这一拍:图表回退轮询是 3 秒一次的 REST。
         if (!shouldPollNow()) return;
         try {
-          const bars = await getBars(ticker, timeframe, { limit: 2 });
+          const bars = await getBars(ticker, timeframe, {
+            limit: 2,
+            ...(session === undefined ? {} : { session }),
+          });
           if (stopped) return;
           for (const bar of bars) onBar(bar);
         } catch {
@@ -573,7 +577,12 @@ export function createHostProvider(
         if (connected) stopPolling();
         else startPolling();
       });
-      const off = live.subscribe({ venue: venueId, ticker, timeframe }, (bar) => {
+      const off = live.subscribe({
+        venue: venueId,
+        ticker,
+        timeframe,
+        ...(session === undefined ? {} : { session }),
+      }, (bar) => {
         if (!stopped) onBar(bar);
       }, () => {
         // 宿主明确拒绝这条订阅(源不可用):先回退轮询,等下次重连再试推送。

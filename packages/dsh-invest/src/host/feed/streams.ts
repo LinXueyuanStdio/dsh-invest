@@ -23,6 +23,8 @@ export interface StreamBar {
 export interface StreamQuery {
   readonly ticker: string;
   readonly timeframe: string;
+  /** 交易时段；轮询回退要把它带进 `FeedQuery`，WS 频道本身不区分。 */
+  readonly session?: 'regular' | 'extended';
 }
 
 /**
