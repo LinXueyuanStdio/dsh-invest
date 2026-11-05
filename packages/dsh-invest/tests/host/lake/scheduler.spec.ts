@@ -1,15 +1,16 @@
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readAttempts } from '../../../src/host/lake/attempts.ts';
+import { appendAttempt, readAttempts } from '../../../src/host/lake/attempts.ts';
 import { openLakeCache } from '../../../src/host/lake/cache.ts';
 import { readCompletions, setCompletion } from '../../../src/host/lake/completions.ts';
 import type { Intent, IntentsFile } from '../../../src/host/lake/intents.ts';
+import { seriesDir, seriesIdOf } from '../../../src/host/lake/paths.ts';
 import { recordBars } from '../../../src/host/lake/record.ts';
 import { createScheduler, type SchedulerOptions } from '../../../src/host/lake/scheduler.ts';
 import type { SuppressionsFile } from '../../../src/host/lake/suppressions.ts';
-import { bar, TF_MS, type Bar, type LakeCache } from '../../../src/host/lake/types.ts';
+import { bar, TF_MS, type Bar, type LakeCache, type SeriesKey, type Timeframe } from '../../../src/host/lake/types.ts';
 import { createVenueRegistry, type VenueRegistry } from '../../../src/host/lake/venues/registry.ts';
 import type {
   BarRequest,
@@ -46,6 +47,11 @@ afterEach(async () => {
   root = '';
 });
 
+function cacheNow(): LakeCache {
+  if (cache === undefined) throw new Error('cache 未初始化');
+  return cache;
+}
+
 /** 按请求区间铺满该 tf 的 bar（两端闭）。 */
 function barsBetween(request: BarRequest): BarPage {
   const step = TF_MS[request.tf];
@@ -62,17 +68,26 @@ function driverOf(options: {
   readonly fetchBars: (request: BarRequest) => Promise<BarPage>;
   readonly classifyError?: (error: unknown) => VenueErrorKind;
   readonly calendar?: MarketMeta['calendar'];
+  readonly timeframes?: readonly Timeframe[];
+  readonly marketTypes?: readonly string[];
+  readonly weightPerMinute?: number;
+  readonly cost?: (request: BarRequest) => number;
 }): TestDriver {
+  const marketTypes = options.marketTypes ?? ['usdm'];
   return {
     id: 'binance',
-    marketTypes: ['usdm'],
+    marketTypes,
     kinds: ['trade'],
     ...(options.calendar === undefined ? {} : { calendar: options.calendar }),
+    ...(options.timeframes === undefined ? {} : { timeframes: options.timeframes }),
     bars: {
       id: 'binance',
-      marketTypes: ['usdm'],
+      marketTypes,
       kinds: ['trade'],
-      limits: { weightPerMinute: 1200, cost: () => 1 },
+      limits: {
+        weightPerMinute: options.weightPerMinute ?? 1200,
+        cost: options.cost ?? (() => 1),
+      },
       listInstruments: async () => [],
       fetchBars: options.fetchBars,
       classifyError: options.classifyError ?? (() => ({ kind: 'transient' })),
@@ -103,12 +118,11 @@ function schedulerOf(
   intents: IntentsFile,
   overrides: Partial<SchedulerOptions> = {},
 ): ReturnType<typeof createScheduler> {
-  if (cache === undefined) throw new Error('cache 未初始化');
   const registry: VenueRegistry = createVenueRegistry();
   registry.register(driver);
   return createScheduler({
     root,
-    cache,
+    cache: cacheNow(),
     registry,
     intents,
     suppressions: NO_SUPPRESSIONS,
@@ -153,6 +167,36 @@ describe('lake scheduler', () => {
     expect(record).toHaveBeenCalledTimes(1);
   });
 
+  it('权重配额耗尽的市场本轮跳过，另一个市场照常执行且不占 perTick', async () => {
+    const warn = vi.fn();
+    const fetchBars = vi.fn(async (request: BarRequest) => barsBetween(request));
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars, marketTypes: ['usdm', 'spot'], weightPerMinute: 1, cost: () => 1 }),
+      fileOf(
+        intent({
+          id: 'in_usdm',
+          target: { kind: 'range', from: T0, to: T0 + 2 * DAY },
+          selector: { kind: 'list', symbols: ['BTCUSDT', 'ETHUSDT'], frozen: true },
+        }),
+        intent({
+          id: 'in_spot',
+          marketType: 'spot',
+          target: { kind: 'range', from: T0, to: T0 + DAY },
+        }),
+      ),
+      { warn },
+    );
+
+    await scheduler.tick();
+
+    // usdm 的桶只够一次：BTC 用掉，ETH 跳过；spot 有自己的桶，照常执行。
+    expect(fetchBars).toHaveBeenCalledTimes(2);
+    expect(fetchBars.mock.calls.map(([request]) => `${request.marketType}:${request.symbol}`))
+      .toEqual(['usdm:BTCUSDT', 'spot:BTCUSDT']);
+    expect(await readAttempts(root)).toHaveLength(2);
+    expect(warn.mock.calls.some(([message]) => String(message).includes('配额'))).toBe(true);
+  });
+
   it('429 只停该市场本轮并设置退避，退避到期后恢复', async () => {
     let clock = NOW;
     let limited = true;
@@ -189,6 +233,94 @@ describe('lake scheduler', () => {
     const attempts = await readAttempts(root);
     expect(attempts).toHaveLength(2);
     expect(attempts.every((event) => event.type === 'attempt' && event.outcome === 'bars')).toBe(true);
+  });
+
+  it('429 只停命中的市场，另一个市场照常取', async () => {
+    const fetchBars = vi.fn(async (request: BarRequest) => {
+      if (request.marketType === 'usdm') throw Object.assign(new Error('429'), { code: '429' });
+      return barsBetween(request);
+    });
+    const classifyError = (error: unknown): VenueErrorKind =>
+      (error as { code?: string }).code === '429'
+        ? { kind: 'rate-limit', retryAfterMs: 60_000 }
+        : { kind: 'transient' };
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars, marketTypes: ['usdm', 'spot'], classifyError }),
+      fileOf(
+        intent({
+          id: 'in_usdm',
+          target: { kind: 'range', from: T0, to: T0 + 2 * DAY },
+        }),
+        intent({
+          id: 'in_spot',
+          marketType: 'spot',
+          target: { kind: 'range', from: T0, to: T0 + DAY },
+        }),
+      ),
+    );
+
+    await scheduler.tick();
+
+    expect(fetchBars).toHaveBeenCalledTimes(2);
+    expect(fetchBars.mock.calls[1]![0]).toMatchObject({ marketType: 'spot', symbol: 'BTCUSDT' });
+    const attempts = await readAttempts(root);
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0]).toMatchObject({ intentId: 'in_spot', outcome: 'bars' });
+  });
+
+  it('瞬时错误不写 attempt，退避到期后才重试', async () => {
+    let clock = NOW;
+    const fetchBars = vi.fn(async (request: BarRequest) => {
+      if (clock === NOW) throw new Error('boom');
+      return barsBetween(request);
+    });
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars, classifyError: () => ({ kind: 'transient' }) }),
+      fileOf(intent()),
+      { now: () => clock },
+    );
+
+    await scheduler.tick();
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+    expect(await readAttempts(root)).toHaveLength(0);
+
+    await scheduler.tick();
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+
+    clock = NOW + 31_000;
+    await scheduler.tick();
+    expect(fetchBars).toHaveBeenCalledTimes(2);
+    expect(await readAttempts(root)).toHaveLength(1);
+  });
+
+  it('本地写入失败不交给 classifyError：不写 error attempt，退避后重试', async () => {
+    let clock = NOW;
+    const fetchBars = vi.fn(async (request: BarRequest) => barsBetween(request));
+    // FMP / CCXT 会把 ENOSPC 归成 fatal；调度器不能把本地磁盘错误交给它们。
+    const classifyError = (error: unknown): VenueErrorKind =>
+      (error as { code?: string }).code === 'ENOSPC' ? { kind: 'fatal' } : { kind: 'transient' };
+    const record = vi.fn<typeof recordBars>(async () => {
+      throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+    });
+    const warn = vi.fn();
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars, classifyError }),
+      fileOf(intent()),
+      { record, now: () => clock, warn },
+    );
+
+    await scheduler.tick();
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+    expect(await readAttempts(root)).toHaveLength(0);
+    expect(warn.mock.calls.some(([message]) => String(message).includes('本地写入失败'))).toBe(true);
+
+    // 瞬时退避，窗口下一 tick 还会重试（不会被 permanent error 挡住）。
+    await scheduler.tick();
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+    clock = NOW + 31_000;
+    await scheduler.tick();
+    expect(fetchBars).toHaveBeenCalledTimes(2);
+    expect(await readAttempts(root)).toHaveLength(0);
   });
 
   it('同窗口 empty 三次之后不再取', async () => {
@@ -229,6 +361,28 @@ describe('lake scheduler', () => {
     });
   });
 
+  it('fatal 的 error attempt 用该序列最早的 missing 起点，挡住更旧的窗口', async () => {
+    const fetchBars = vi.fn(async () => {
+      throw Object.assign(new Error('invalid symbol'), { code: '-1121' });
+    });
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars, classifyError: () => ({ kind: 'fatal' }) }),
+      fileOf(intent({ target: { kind: 'range', from: T0, to: T0 + 6 * DAY } })),
+      { maxWindowMs: 2 * DAY },
+    );
+
+    await scheduler.tick();
+    // 只试最新窗口一次就停该序列，不再顺着更旧的窗口继续撞 fatal。
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+    const attempts = await readAttempts(root);
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0]).toMatchObject({ outcome: 'error', from: T0 });
+
+    // 开放上界让三个窗口下一 tick 全部消失。
+    await scheduler.tick();
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+  });
+
   it('latest 追平后写一次 completion，resolvedTo 取各 tf 的最小终点', async () => {
     const fetchBars = vi.fn(async (request: BarRequest) => barsBetween(request));
     const scheduler = schedulerOf(
@@ -251,13 +405,111 @@ describe('lake scheduler', () => {
     expect(fetchBars).toHaveBeenCalledTimes(fetched);
   });
 
+  it('覆盖仍有 missing 时不写 completion', async () => {
+    const fetchBars = vi.fn(async () => ({ records: [] }));
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars }),
+      fileOf(intent({ target: { kind: 'latest', from: T0 }, tfs: ['1d'] })),
+    );
+
+    await scheduler.tick();
+
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+    expect((await readCompletions(root)).items['in_1']).toBeUndefined();
+  });
+
+  it('窗口被 blockedWindows 挡住时不写 completion', async () => {
+    const key: SeriesKey = {
+      venue: 'binance',
+      marketType: 'usdm',
+      symbol: 'BTCUSDT',
+      kind: 'trade',
+      tf: '1d',
+    };
+    const seriesId = seriesIdOf(key);
+    // 数据已追平，但同一窗口有 3 次 empty：不能把「数据不可用」冻结成完成。
+    await recordBars(
+      { root, cache: cacheNow(), warn: () => {}, now: () => NOW },
+      key,
+      [bar(T0 + 9 * DAY, 1, 1, 1, 1)],
+    );
+    for (let round = 0; round < 3; round += 1) {
+      await appendAttempt(root, {
+        intentId: 'in_1',
+        seriesId,
+        from: T0 + 9 * DAY,
+        to: T0 + 9 * DAY,
+        at: NOW,
+        outcome: 'empty',
+      });
+    }
+    const fetchBars = vi.fn(async (request: BarRequest) => barsBetween(request));
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars }),
+      fileOf(intent({ target: { kind: 'latest', from: T0 + 9 * DAY }, tfs: ['1d'] })),
+    );
+
+    await scheduler.tick();
+
+    expect(fetchBars).not.toHaveBeenCalled();
+    expect((await readCompletions(root)).items['in_1']).toBeUndefined();
+  });
+
+  it('覆盖是 unknown 时不写 completion', async () => {
+    const key: SeriesKey = {
+      venue: 'binance',
+      marketType: 'usdm',
+      symbol: 'BTCUSDT',
+      kind: 'trade',
+      tf: '1d',
+    };
+    // 序列目录读不出来（不是目录）→ 覆盖记 unknown；unknown 不是「已经覆盖」。
+    await mkdir(dirname(seriesDir(root, key)), { recursive: true });
+    await writeFile(seriesDir(root, key), 'not a directory');
+    const warn = vi.fn();
+    const fetchBars = vi.fn(async (request: BarRequest) => barsBetween(request));
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars }),
+      fileOf(intent({ target: { kind: 'latest', from: T0 }, tfs: ['1d'] })),
+      { warn },
+    );
+
+    await scheduler.tick();
+
+    expect(fetchBars).not.toHaveBeenCalled();
+    expect((await readCompletions(root)).items['in_1']).toBeUndefined();
+    expect(warn).toHaveBeenCalled();
+  });
+
+  it('被裁剪过的 latest Intent 不写 completion', async () => {
+    const fetchBars = vi.fn(async (request: BarRequest) => barsBetween(request));
+    const scheduler = schedulerOf(
+      // 市场只支持 5m：1d 会被裁掉，不能只凭 5m 追平就写完成。
+      driverOf({ fetchBars, timeframes: ['5m'] }),
+      fileOf(intent({
+        target: { kind: 'latest', from: T0 + 10 * DAY - 3_600_000 },
+        tfs: ['5m', '1d'],
+      })),
+    );
+
+    await scheduler.tick();
+
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+    expect(fetchBars.mock.calls[0]![0].tf).toBe('5m');
+    expect((await readCompletions(root)).items['in_1']).toBeUndefined();
+  });
+
   it('一个坏序列不阻断另一个', async () => {
     const warn = vi.fn();
     const fetchBars = vi.fn(async (request: BarRequest) => barsBetween(request));
     const scheduler = schedulerOf(
       driverOf({ fetchBars }),
       fileOf(intent({
-        selector: { kind: 'list', symbols: ['BAD:SYMBOL', 'BTCUSDT'], frozen: true },
+        selector: {
+          kind: 'list',
+          symbols: ['BTC/USDT', 'BAD:SYMBOL', 'BTCUSDT'],
+          frozen: true,
+        },
       })),
       { warn },
     );
@@ -266,7 +518,30 @@ describe('lake scheduler', () => {
 
     expect(fetchBars).toHaveBeenCalledTimes(1);
     expect(fetchBars.mock.calls[0]![0]).toMatchObject({ symbol: 'BTCUSDT' });
-    expect(warn.mock.calls.some(([message]) => String(message).includes('BAD:SYMBOL'))).toBe(true);
+    const messages = warn.mock.calls.map(([message]) => String(message));
+    expect(messages.some((message) => message.includes('BTC/USDT'))).toBe(true);
+    expect(messages.some((message) => message.includes('BAD:SYMBOL'))).toBe(true);
+  });
+
+  it('没有注册驱动时仍对缺失市场告警，跨 tick 只报一次', async () => {
+    const warn = vi.fn();
+    const scheduler = createScheduler({
+      root,
+      cache: cacheNow(),
+      registry: createVenueRegistry(),
+      intents: fileOf(intent()),
+      suppressions: NO_SUPPRESSIONS,
+      completions: () => readCompletions(root),
+      attempts: () => readAttempts(root),
+      now: () => NOW,
+      warn,
+    });
+
+    await scheduler.tick();
+    await scheduler.tick();
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]![0])).toContain('binance:usdm');
   });
 
   it('session 装不下的 tf 被跳过，其余 tf 照常执行', async () => {
