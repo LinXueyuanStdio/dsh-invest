@@ -55,6 +55,7 @@ describe('createFmpVenue 的静态面', () => {
     expect(venue.clock?.extended).toBeUndefined();
     expect(venue.clock?.holidays).toContain('2026-12-25');
     expect(venue.requiresApiKey).toBe(true);
+    expect(venue.symbolIcon).toBe('https://financialmodelingprep.com/image-stock/{ticker}.png');
   });
 
   it('accepts 只认 FMP 代码形状', () => {
