@@ -102,14 +102,20 @@ DSH_E2E_PATH=e2e/download_historical_data node scripts/e2e.mjs
 | `13-pause-resume.spec.ts` | S6 | running 卡暂停/继续（注入状态） |
 | `15-keyboard.spec.ts` | S10 | tab 方向键/Home/End + roving tabindex |
 | `16-truncated.spec.ts` | S9 | 50 页仍有 cursor → truncated 提示 |
-| `17-i18n.spec.ts` | S10 | 设置切中文，入口/标题/tab 全中文 |
+| `17-i18n.spec.ts` | S10 | 设置切中文，入口/标题/tab 全中文，再切回英文 |
+| `19-date-picker.spec.ts` | S2 | 月历、上下月、今天、选日、未来禁用 |
+| `20-task-states.spec.ts` | S5/S6 | 六状态/chip、详情空态/作用域/写失败 |
+| `21-symbol-states.spec.ts` | S4 | loading/error/retry/empty/more/remove/all/total |
+| `22-market-storage-matrix.spec.ts` | S8 | 健康字段、市场空态、存储 loading/压实/按市场 |
+| `23-coverage-empty-facts.spec.ts` | S7 | 覆盖空态、segbar、弹窗 facts |
+| `24-loading-resilience.spec.ts` | S9 | 慢 markets / 慢 series 不永久 loading |
 实现顺序：`helpers` → 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09 → 10。
 每条都保存关键截图；负向分支用 `page.route` 注入，真实下载用 binance/usdm/BTCUSDT/1h/7d。
 
 
 ## 验证状态（2026-11-05）
 
-`DSH_E2E_PATH=e2e/download_historical_data node scripts/e2e.mjs` → **18 passed / 16 files**（`06` 与 `12` 各有两条）。
+`DSH_E2E_PATH=e2e/download_historical_data node scripts/e2e.mjs` → **29 passed / 22 files**。
 真实下载：binance/usdm/BTCUSDT，模板默认 90d/1d 与 7d/1h 两条主链都跑通。
 
 | 故事 | 状态 | 截图 |
@@ -118,11 +124,11 @@ DSH_E2E_PATH=e2e/download_historical_data node scripts/e2e.mjs
 | S1/S2 | ✅（模板默认 90d/1d 完成；表单校验/日期） | s1-empty / s1-prefilled / s1-created / s1-done / s2-validation / s2-date / s2-rank |
 | S3 | ✅ | s3-latest / s3-follow / s3-reload |
 | S4 | ✅ | s4-symbol / s4-selected |
-| S5 | ✅（120 张注入卡；50/页、更多、搜索、truncated） | s5-list / s5-pages / s5-search / s9-truncated |
-| S6 | ✅（详情/暂停/继续/删除） | s6-detail / s6-pause / s6-resume / s6-delete |
-| S7 | ✅（五态 + blocked） | s7-coverage / s7-coverage-dialog / s7-coverage-states / s7-coverage-states-dialog |
-| S8 | ✅（市场/存储 + 两者错误重试） | s8-market / s8-storage / s9-market-error / s9-storage-error |
-| S9 | ✅（只读/整页失败/部分失败/truncated） | s9-readonly / s9-error / s9-partial / s9-partial-retry / s9-truncated |
+| S5 | ✅（120 卡、50/页、搜索、六状态/chip） | s5-list / s5-pages / s5-search / s5-states / s9-truncated |
+| S6 | ✅（详情/空态/作用域/暂停/继续/删除/写失败） | s6-detail / s6-detail-empty / s6-scope / s6-pause / s6-resume / s6-delete |
+| S7 | ✅（五态 + blocked + 空态 + facts） | s7-coverage / s7-coverage-dialog / s7-coverage-states / s7-coverage-states-dialog / s7-coverage-empty / s7-coverage-facts |
+| S8 | ✅（市场健康/空态/错误、存储 loading/压缩/按市场） | s8-market / s8-storage / s8-market-health / s8-storage-matrix / s9-market-error / s9-storage-error |
+| S9 | ✅（只读/整页失败/部分失败/truncated/慢读） | s9-readonly / s9-error / s9-partial / s9-partial-retry / s9-truncated / s9-slow-markets / s9-slow-series |
 | S10 | ✅（刷新/560px/中文/键盘） | s10-reload / s10-narrow / s10-narrow-dialog / s10-zh / s10-keyboard |
 
 ## 已知缺口（必须在 E2E 里显式标记，不能假装通过）

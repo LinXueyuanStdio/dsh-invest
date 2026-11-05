@@ -7,7 +7,7 @@ pnpm run build:all
 DSH_E2E_PATH=e2e/download_historical_data node scripts/e2e.mjs
 ```
 
-结果：**18 passed / 16 files**（`06-readonly-error` 与 `12-market-storage-error` 各两条）。
+结果：**29 passed / 22 files**。
 真实 DSH + 临时 `DSH_HOME`/工作区 + Chrome；真实下载用
 `binance / usdm / BTCUSDT`，模板默认 90d/1d 与 7d/1h 两条主链都跑通。
 
@@ -19,9 +19,9 @@ DSH_E2E_PATH=e2e/download_historical_data node scripts/e2e.mjs
 | S1/S2 空态、模板、90d/1d 下载 done、校验/日期 | ✅ | `s1-empty.png` `s1-prefilled.png` `s1-created.png` `s1-done.png` `s2-validation.png` `s2-date.png` `s2-rank.png` |
 | S3 latest/follow | ✅ | `s3-latest.png` `s3-follow.png` `s3-reload.png` |
 | S4 标的弹窗 | ✅ | `s4-symbol.png` `s4-selected.png` |
-| S5 任务列表分页/搜索/truncated | ✅ | `s5-list.png` `s5-pages.png` `s5-search.png` `s9-truncated.png` |
-| S6 详情/暂停/继续/删除 | ✅ | `s6-detail.png` `s6-pause.png` `s6-resume.png` `s6-delete.png` |
-| S7 覆盖五态/blocked/弹窗 | ✅ | `s7-coverage.png` `s7-coverage-dialog.png` `s7-coverage-states.png` `s7-coverage-states-dialog.png` |
+| S5 任务列表分页/搜索/truncated/六状态 | ✅ | `s5-list.png` `s5-pages.png` `s5-search.png` `s5-states.png` `s9-truncated.png` |
+| S6 详情/空态/作用域/暂停/继续/删除 | ✅ | `s6-detail.png` `s6-detail-empty.png` `s6-scope.png` `s6-pause.png` `s6-resume.png` `s6-delete.png` |
+| S7 覆盖五态/blocked/空态/facts | ✅ | `s7-coverage.png` `s7-coverage-dialog.png` `s7-coverage-states.png` `s7-coverage-states-dialog.png` `s7-coverage-empty.png` `s7-coverage-facts.png` |
 | S8 市场/存储 + 错误重试 | ✅ | `s8-market.png` `s8-storage.png` `s9-market-error.png` `s9-storage-error.png` |
 | S9 只读/整页/部分失败/skipped | ✅ | `s9-readonly.png` `s9-error.png` `s9-partial.png` `s9-partial-retry.png` `s9-truncated.png` |
 | S10 刷新/560px/中文/键盘 | ✅ | `s10-reload.png` `s10-narrow.png` `s10-narrow-dialog.png` `s10-zh.png` `s10-keyboard.png` |
@@ -40,6 +40,9 @@ DSH_E2E_PATH=e2e/download_historical_data node scripts/e2e.mjs
    最后一根已收盘日线；host 投影/客户端进度分母都按对齐窗口计算。模板默认 90d/1d
    现在完成。
 5. **tab 没有方向键**：补 roving tabindex + Arrow/Home/End。
+6. **卡在「正在读取下载任务…」**：5s 轮询会在慢读（市场 5s / 单序列 8s 超时）落地前
+   取消上一轮，状态永远 loading。加 in-flight guard，轮询等上一轮结束；host `/markets`
+   不再逐市场串行 live listInstruments，市场/单序列都有超时降级。
 
 ## 仍缺（见 README「已知缺口」）
 

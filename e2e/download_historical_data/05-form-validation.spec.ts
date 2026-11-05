@@ -18,7 +18,8 @@ test.describe('US 历史数据下载 · 表单校验与日期', () => {
     await dialog.getByTestId('downloads-new-market').selectOption({ label: 'binance · usdm' });
 
     // 静态缺结束日期。
-    await dialog.locator('button[data-action="submit-new"]').click();
+    await expect(dialog.getByTestId('downloads-new-submit')).toBeVisible();
+    await dialog.getByTestId('downloads-new-submit').click();
     await expect(dialog.getByTestId('downloads-new-error')).toContainText(/结束日期|end date/i);
     await shot(page, testInfo, 's2-validation');
 
@@ -43,8 +44,13 @@ test.describe('US 历史数据下载 · 表单校验与日期', () => {
     await dialog.locator('button[data-action="action-follow"]').click();
     await expect(dialog.locator('button[data-action="pick-to"]')).toHaveCount(0);
 
-    // rank 0：报错（先恢复周期，否则先命中的是周期校验）。
+    // 指定标的但没选 -> 报错。
     await dialog.locator('button[data-action="tf-all"]').click();
+    await dialog.locator('button[data-action="selector-list"]').click();
+    await dialog.locator('button[data-action="submit-new"]').click();
+    await expect(dialog.getByTestId('downloads-new-error')).toContainText(/标的|symbol/i);
+
+    // rank 0：报错（先恢复周期，否则先命中的是周期校验）。
     await dialog.locator('button[data-action="selector-rank"]').click();
     await dialog.getByTestId('downloads-new-rank').fill('0');
     await dialog.locator('button[data-action="submit-new"]').click();

@@ -38,8 +38,13 @@ test.describe('US 历史数据下载 · 只读与错误', () => {
     await openDownloads(page);
     const error = page.getByTestId('downloads-task-error');
     await expect(error).toBeVisible({ timeout: 20_000 });
+    // 其它面板没有可画的事实：给可重试的占位，而不是假的空表。
+    await page.getByTestId('downloads-page').getByRole('tab', { name: /覆盖|Coverage/ }).click();
+    await expect(page.getByTestId('downloads-panel-unavailable').first()).toBeVisible();
+    await expect(page.locator('button[data-action="retry-panels"]').first()).toBeVisible();
     await shot(page, testInfo, 's9-error');
     fail = false;
+    await page.getByTestId('downloads-page').getByRole('tab', { name: /任务|Tasks/ }).click();
     await page.locator('button[data-action="retry-load"]').click();
     await expect(error).toBeHidden({ timeout: 20_000 });
     await expect(page.getByTestId('downloads-page')).toBeVisible();

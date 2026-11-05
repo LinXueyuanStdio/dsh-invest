@@ -27,5 +27,14 @@ test.describe('US 历史数据下载 · 中文界面', () => {
     await expect(tabs.nth(3)).toContainText('存储');
     await expect(page.getByText(/downloads\./)).toHaveCount(0);
     await shot(page, testInfo, 's10-zh');
+
+    // 后面的故事按英文断言；切回英文，避免语言状态泄漏到同一次全量运行。
+    await page.getByRole('button', { name: /^设置$|^Settings$/ }).first().click();
+    const again = page.getByRole('dialog');
+    await again.getByRole('button', { name: '中文' }).click();
+    await page.getByRole('menuitem', { name: 'English' }).click();
+    await page.waitForTimeout(800);
+    await again.getByRole('button', { name: /^关闭$|^Close$/ }).click();
+    await expect(page.getByText('Historical data').first()).toBeVisible({ timeout: 20_000 });
   });
 });
