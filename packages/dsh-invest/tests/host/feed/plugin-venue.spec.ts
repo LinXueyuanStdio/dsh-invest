@@ -122,3 +122,91 @@ describe('SDK 型源的错误分类', () => {
     await expect(feed.symbols('sdk')).rejects.toMatchObject({ code: 'not-covered' });
   });
 });
+
+describe('时钟与日历', () => {
+  /** A 股连续竞价。 */
+  const A_SHARE = {
+    timezone: 'Asia/Shanghai',
+    sessions: [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }],
+  } as const;
+
+  /** 有目录（`sh600519`）的 A 股 shape。 */
+  function catalogVenue(): Venue {
+    return {
+      ...stockVenue('tencent'),
+      clock: A_SHARE,
+      symbols: async () => [{ ticker: 'sh600519' }],
+    };
+  }
+
+  it('symbolInfo 合并 venue 时钟', async () => {
+    const feed = createHostFeed({
+      venues: [catalogVenue()],
+      fetchJson: async () => ({ status: 200, body: [] }),
+    });
+    const info = await feed.symbolInfo!('tencent', 'sh600519');
+    expect(info).toMatchObject({
+      ticker: 'sh600519',
+      clock: { timezone: 'Asia/Shanghai', holidays: [] },
+    });
+    expect(info.clock?.sessions).toHaveLength(2);
+  });
+
+  it('clockOf 覆盖 venue 级时钟', async () => {
+    const feed = createHostFeed({
+      venues: [{
+        ...catalogVenue(),
+        clockOf: () => ({ timezone: 'America/New_York', sessions: [{ open: '09:30', close: '16:00' }] }),
+      }],
+      fetchJson: async () => ({ status: 200, body: [] }),
+    });
+    const info = await feed.symbolInfo!('tencent', 'sh600519');
+    expect(info.clock?.timezone).toBe('America/New_York');
+  });
+
+  it('没有目录但有时钟的源也能回答 symbolInfo（长桥形状）', async () => {
+    const longbridge: Venue = {
+      id: 'longbridge',
+      provider: 'longbridge',
+      timeframes: ['1', 'D'],
+      maxLimit: 1000,
+      notCoveredStatus: [],
+      accepts: (ticker) => ticker.endsWith('.HK'),
+      clockOf: (ticker) => (ticker.endsWith('.HK') ? A_SHARE : undefined),
+      request: () => ({ url: 'https://example.test' }),
+      parse: () => [],
+    };
+    const feed = createHostFeed({ venues: [longbridge], fetchJson: async () => ({ status: 200, body: [] }) });
+    await expect(feed.symbolInfo!('longbridge', '700.HK')).resolves.toMatchObject({
+      ticker: '700.HK',
+      clock: { timezone: 'Asia/Shanghai' },
+    });
+    await expect(feed.symbolInfo!('longbridge', 'AAPL.US')).rejects.toMatchObject({ code: 'not-covered' });
+  });
+
+  it('calendar 返回午休两段', async () => {
+    const feed = createHostFeed({
+      venues: [catalogVenue()],
+      fetchJson: async () => ({ status: 200, body: [] }),
+    });
+    const result = await feed.calendar!('tencent', 'sh600519', {
+      from: Date.UTC(2026, 10, 5),
+      to: Date.UTC(2026, 10, 6),
+      session: 'regular',
+    });
+    expect(result.windows).toEqual([
+      [Date.UTC(2026, 10, 5, 1, 30), Date.UTC(2026, 10, 5, 3, 30)],
+      [Date.UTC(2026, 10, 5, 5, 0), Date.UTC(2026, 10, 5, 7, 0)],
+    ]);
+  });
+
+  it('calendar 的未知 venue / 空 ticker 走闭集合错误码', async () => {
+    const feed = createHostFeed({ venues: [catalogVenue()] });
+    await expect(feed.calendar!('nope', 'sh600519', {
+      from: 1, to: 2, session: 'regular',
+    })).rejects.toMatchObject({ code: 'not-covered' });
+    await expect(feed.calendar!('tencent', ' ', {
+      from: 1, to: 2, session: 'regular',
+    })).rejects.toMatchObject({ code: 'bad-args' });
+  });
+});
