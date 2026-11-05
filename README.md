@@ -325,7 +325,7 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 | `investRiskRules` | 风控规则 | `full-access` / `human-approval` / dsh 插件自定义风控规则 |
 | `investIndicatorEngines` | 指标引擎 | Pine（`dsh-invest-pine`） |
 | `investBacktestEngines` | 回测引擎 | 核心内置的确定性引擎，dsh 插件可注册新的回测引擎 |
-| `investWatchlist` | 自选视图 | 自选主表（`dsh-invest-watchlist`） |
+| `investWatchlists` | 自选视图 | 自选主表（`dsh-invest-watchlist`） |
 
 账户不是单独一类东西，而是「执行器 × 交易所」：一次交易所连接会同时派生出只读的账户卡与数据源卡，密钥只进 `credentials.json`。
 

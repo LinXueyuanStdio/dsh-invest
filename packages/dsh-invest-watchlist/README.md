@@ -116,7 +116,7 @@ pnpm dev:web                                       # 重启 dsh web
 
 主表的列、行动作、详情页、行情来源都来自核心注册表；第三方插件**只改自己的包**就能加：
 `ctx.invest.watchlist.registerColumn/registerRowAction/registerDetailTab`（浏览器半）与
-`ctx.investWatchlist.registerQuoteSource`（host 半）。贡献 id 必须 `<plugin>:<local>`，
+`ctx.investWatchlists.registerQuoteSource`（host 半）。贡献 id 必须 `<plugin>:<local>`，
 同 id 第二次注册抛错。详见核心 `README.md` 的「自选」一节与
 `docs/superpowers/plans/2026-10-19-dsh-invest-watchlist/WATCHLIST-SCHEMA.md`。
 
@@ -128,7 +128,7 @@ pnpm dev:web                                       # 重启 dsh web
 | `ctx.inject` | `sidebarRightTabs` / `locale` / `configForms` / `layout` / `invest` / `commandUi` / `shortcuts` / `notifications` / `tools` 全部动态注入,缺席只降级 |
 | `ctx.slots` | 静态注入;两阶段注册正文与标题席位(`sidebar.right.pane.tab` / `.title`) |
 | `ctx.invest` | 窗口类型 `watchlist:table`、内建列、行点击联动 `setActiveInstrument` |
-| `ctx.investWatchlist`(host) | 文档/文件/行情/订阅;四个 agent tools 从这里取数 |
+| `ctx.investWatchlists`(host) | 文档/文件/行情/订阅;四个 agent tools 从这里取数 |
 | `ctx.tools`(host) | `watchlist_list/add/remove/move`(默认 100 条分页,最大 500) |
 | `commandUi`(client) | `/watchlist`:先展开右侧栏再开 tab。host 的 `ctx.commands` 管命令执行文本,不是输入框 UI 动作,所以这里用 `commandUi`(旧部署保留 `commands` 降级) |
 | `shortcuts`(client) | `Mod+Shift+W`;已出现在宿主的快捷键速查里 |

@@ -2257,7 +2257,7 @@ else { const next = { time: tickBucket, open: price, high: price, low: price, cl
             </tr>
             <tr>
               <td><code>registerQuoteSource</code></td>
-              <td>host · <code>ctx.investWatchlist</code></td>
+              <td>host · <code>ctx.investWatchlists</code></td>
               <td><code>panel</code> / <code>series</code> 的 provider 契约</td>
               <td>不能绕过 as-of、缓存、单飞与 provider 声明</td>
             </tr>
@@ -2282,7 +2282,7 @@ else { const next = { time: tickBucket, open: price, high: price, low: price, cl
           <tbody>
             <tr>
               <td>host</td>
-              <td><code>ctx.investWatchlist</code></td>
+              <td><code>ctx.investWatchlists</code></td>
               <td>自选文档（membership id + instrumentId + 分组/顺序/备注/置顶/tags；可选 labels 缓存与 view 列；<b>绝不存价格</b>）、按工作区隔离、原子写、版本迁移、quote source 注册、agent tools 的只读/写入入口</td>
             </tr>
             <tr>
@@ -2317,8 +2317,8 @@ else { const next = { time: tickBucket, open: price, high: price, low: price, cl
 });</pre>
 
       <p><b>行情源在 host 注册，不在 cell 里 fetch：</b></p>
-      <pre class="ascii">ctx.inject(['investWatchlist'], (i) => {
-  const wl = i.get('investWatchlist');
+      <pre class="ascii">ctx.inject(['investWatchlists'], (i) => {
+  const wl = i.get('investWatchlists');
   if (!wl) return;
 
   ctx.effect(() => wl.registerQuoteSource({
@@ -2331,7 +2331,7 @@ else { const next = { time: tickBucket, open: price, high: price, low: price, cl
       <p><b>dsh-invest 需要先补的五件事：</b></p>
       <ol class="small" style="line-height:1.9">
         <li>在 client <code>ctx.invest</code> 上增加 <code>watchlist</code> 子服务（四个注册表 + <code>features</code> + <code>requires</code> 兜底）。</li>
-        <li>在 host 增加 <code>ctx.investWatchlist</code> 服务（文档读写、订阅、quote source 注册），并用 <code>ctx.provide</code> 暴露。</li>
+        <li>在 host 增加 <code>ctx.investWatchlists</code> 服务（文档读写、订阅、quote source 注册），并用 <code>ctx.provide</code> 暴露。</li>
         <li>把类型通过 <code>./client/service</code> / <code>.</code> 只导出 <b>type</b>；插件只允许 <code>import type</code>。</li>
         <li>每个注册返回 disposer，所有注册走 <code>ctx.effect</code>；同 id 第二次注册必须拒绝，不能静默覆盖。</li>
         <li>测试：重复 id、disposer、单个 cell/detail 渲染异常隔离、缺 feature 时降级、写动作审计。</li>

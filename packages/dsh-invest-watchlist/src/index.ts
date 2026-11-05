@@ -1,7 +1,7 @@
 /**
  * host 半入口(最小):导出 `Config` 与 `apply`。
  *
- * 后续计划把 agent tools 接到 `ctx.investWatchlist`;本计划先保证包能装、能激活、
+ * 后续计划把 agent tools 接到 `ctx.investWatchlists`;本计划先保证包能装、能激活、
  * 卸载时可清理。所有宿主服务都是**动态注入**:缺了只少一个能力,不会让插件 pending。
  *
  * @module dsh-invest-watchlist
@@ -54,7 +54,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     console.info('[dsh-invest-watchlist] ctx.inject 不可用,watchlist_* 工具未注册。');
     return;
   }
-  ctx.inject(['webServer', 'investWatchlist', 'llm', 'sessions', 'investSources', 'agentDefaultModel'], (injected) => {
+  ctx.inject(['webServer', 'investWatchlists', 'llm', 'sessions', 'investSources', 'agentDefaultModel'], (injected) => {
     const webServer = injected.get('webServer') as {
       register?: (route: {
         kind: 'prefix';
@@ -62,9 +62,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         handler: (req: DynamicRequestLike, res: DynamicResponseLike) => Promise<boolean>;
       }) => (() => void) | void;
     } | undefined;
-    const service = watchlistServiceOf(injected.get('investWatchlist'));
+    const service = watchlistServiceOf(injected.get('investWatchlists'));
     if (webServer === undefined || typeof webServer.register !== 'function' || service === undefined) {
-      console.info('[dsh-invest-watchlist] webServer/investWatchlist 未就绪,动态分组路由未注册。');
+      console.info('[dsh-invest-watchlist] webServer/investWatchlists 未就绪,动态分组路由未注册。');
       return;
     }
     const dispose = webServer.register({
@@ -92,11 +92,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     return typeof dispose === 'function' ? dispose : undefined;
   });
 
-  ctx.inject(['investWatchlist', 'tools'], (injected) => {
-    const service = watchlistServiceOf(injected.get('investWatchlist'));
+  ctx.inject(['investWatchlists', 'tools'], (injected) => {
+    const service = watchlistServiceOf(injected.get('investWatchlists'));
     const tools = toolsServiceOf(injected.get('tools'));
     if (service === undefined || tools === undefined) {
-      console.info('[dsh-invest-watchlist] investWatchlist/tools 未就绪,watchlist_* 工具未注册(其余功能不受影响)。');
+      console.info('[dsh-invest-watchlist] investWatchlists/tools 未就绪,watchlist_* 工具未注册(其余功能不受影响)。');
       return;
     }
     const dispose = registerWatchlistTools(tools, service);

@@ -30,6 +30,11 @@
   - `/lake/markets` 与 `/lake/status` 的 health 改由事实重算：`pendingJobs` 只数未完成的
     一次性 Intent（follow 与已完成的都不算），`lastClosedBar` 取最晚的周期，
     `lastError` 报驱动给的可读原因，`rateLimitedUntil` 恒 `null`（调度器退避不落盘）。
+- **自选 host 服务改名：`ctx.investWatchlist` → `ctx.investWatchlists`**，与
+  `investSources` / `investExecutors` 等注册面统一用复数。子插件里
+  `ctx.inject([...])` 的依赖名与 `injected.get(...)` 的字符串要同步改名；漏改**不报错**，
+  而是注入永远不满足——四个 `watchlist_*` 工具与动态分组路由静默消失
+  （`dsh-invest-watchlist` 已同步）。
 
 ## [0.2.0] - 2026-11-02
 

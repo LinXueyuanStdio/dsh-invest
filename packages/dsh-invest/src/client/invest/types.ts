@@ -250,7 +250,7 @@ export interface InvestWorkbenchServiceLike {
   /**
    * 自选扩展面:列 / 行动作 / 详情页 / 事件。
    *
-   * 数据(文档/文件/行情)在 **host** 的 `ctx.investWatchlist`;这里只有扩展点,
+   * 数据(文档/文件/行情)在 **host** 的 `ctx.investWatchlists`;这里只有扩展点,
    * 所以第三方插件不需要(也不允许)拥有第二份自选数据。
    */
   readonly watchlist: WatchlistRegistry;

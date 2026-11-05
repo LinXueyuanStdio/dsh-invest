@@ -43,7 +43,7 @@ describe('host 入口', () => {
     expect(() => apply(ctx, { refreshSec: 'bad' as never })).not.toThrow();
   });
 
-  it('investWatchlist + tools 都在:注册四个工具并在卸载时撤销', () => {
+  it('investWatchlists + tools 都在:注册四个工具并在卸载时撤销', () => {
     const tools: Array<{ name: string }> = [];
     const cleanups: Array<() => void> = [];
     const service = {
@@ -56,7 +56,7 @@ describe('host 入口', () => {
         if (typeof off === 'function') cleanups.push(off);
       },
       inject(deps: readonly string[], fn: (injected: { get(name: string): unknown }) => (() => void) | void) {
-        const values: Record<string, unknown> = { investWatchlist: service, tools: { register: (tool: { name: string }) => { tools.push(tool); return () => { tools.splice(tools.indexOf(tool), 1); }; } } };
+        const values: Record<string, unknown> = { investWatchlists: service, tools: { register: (tool: { name: string }) => { tools.push(tool); return () => { tools.splice(tools.indexOf(tool), 1); }; } } };
         if (!deps.every((dep) => values[dep] !== undefined)) return { dispose() { /* 无 */ } };
         const off = fn({ get: (name) => values[name] });
         return { dispose: () => { if (typeof off === 'function') off(); } };

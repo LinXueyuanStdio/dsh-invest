@@ -329,7 +329,7 @@ The core does two things: **data plumbing** (host half: routes, quotes, storage,
 | `investRiskRules` | Risk rules | `full-access` / `human-approval` |
 | `investIndicatorEngines` | Indicator engines | Pine (`dsh-invest-pine`) |
 | `investBacktestEngines` | Backtest engines | the deterministic engine built into the core |
-| `investWatchlist` | Watchlist views | the main watchlist table (`dsh-invest-watchlist`) |
+| `investWatchlists` | Watchlist views | the main watchlist table (`dsh-invest-watchlist`) |
 
 An account is not a separate kind of thing — it is "executor × exchange": connecting an exchange derives a read-only account card and a data-source card at the same time, and the secret only ever goes into `credentials.json`.
 

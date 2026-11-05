@@ -1619,13 +1619,13 @@ function provideSources(ctx: HostCtx, sources: ReturnType<typeof createSourceReg
  */
 function provideWatchlist(ctx: HostCtx, service: WatchlistService): void {
   if (typeof ctx.provide !== 'function') {
-    console.warn('[dsh-invest] ctx.provide 不可用,investWatchlist 未提供(子插件拿不到自选服务)。');
+    console.warn('[dsh-invest] ctx.provide 不可用,investWatchlists 未提供(子插件拿不到自选服务)。');
     return;
   }
   try {
-    ctx.provide('investWatchlist', service);
+    ctx.provide('investWatchlists', service);
   } catch (error) {
-    console.warn(`[dsh-invest] investWatchlist 未提供(可能已被提供):${describeError(error)}`);
+    console.warn(`[dsh-invest] investWatchlists 未提供(可能已被提供):${describeError(error)}`);
   }
 }
 

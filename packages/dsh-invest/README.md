@@ -175,11 +175,11 @@ curl http://127.0.0.1:<port>/dsh-invest/watchlist/quotes?ids=cn:600519,cn:000001
 
 ### 扩展面
 
-host 半用 `ctx.provide('investWatchlist', service)` 提供：
+host 半用 `ctx.provide('investWatchlists', service)` 提供：
 
 ```ts
-ctx.inject(['investWatchlist'], (injected) => {
-  const watchlist = injected.get('investWatchlist') as WatchlistHostService;
+ctx.inject(['investWatchlists'], (injected) => {
+  const watchlist = injected.get('investWatchlists') as WatchlistHostService;
   const off = watchlist.registerQuoteSource({
     id: 'my-provider:quotes',
     async quote({ instrumentIds, labels }) { /* 只查传入的标的 */ return [] },
