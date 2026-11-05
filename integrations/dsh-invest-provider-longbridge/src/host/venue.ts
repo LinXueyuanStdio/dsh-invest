@@ -37,9 +37,32 @@ import {
 import {
   LongbridgeSymbolError,
   marketClock,
+  marketOfSymbol,
   normalizeLongbridgeSymbol,
   periodOf,
 } from './symbol.ts';
+
+/**
+ * 三个市场的连续竞价时段。
+ *
+ * 长桥一个 venue 覆盖 HK/US/SG，而 Vela 的 `SymbolInfo.session` 是**逐标的**的 ——
+ * 所以用 `clockOf(ticker)` 按后缀分派，而不是 venue 级 `clock`。假期留空
+ * （v1 已知缺口：假日当天日历仍按工作日回答）。
+ */
+const MARKET_CLOCKS = {
+  HK: {
+    timezone: 'Asia/Hong_Kong',
+    sessions: [{ open: '09:30', close: '12:00' }, { open: '13:00', close: '16:00' }],
+  },
+  US: {
+    timezone: 'America/New_York',
+    sessions: [{ open: '09:30', close: '16:00' }],
+  },
+  SG: {
+    timezone: 'Asia/Singapore',
+    sessions: [{ open: '09:00', close: '12:00' }, { open: '13:00', close: '17:00' }],
+  },
+} as const;
 
 /** venue 的构造面。 */
 export interface LongbridgeVenueOptions {
@@ -190,6 +213,18 @@ export function createLongbridgeVenue(options: LongbridgeVenueOptions = {}): Ven
     provider: SOURCE_ID,
     timeframes: TIMEFRAMES,
     maxLimit: MAX_LIMIT,
+    /*
+     * 标的级时钟：`700.HK` / `AAPL.US` / `D05.SG` 的时区与时段都不同。非法标的
+     * 返回 undefined（`accepts` 已经先挡过一层，这里不抛）。
+     */
+    clockOf(ticker) {
+      try {
+        const { market } = marketOfSymbol(normalizeLongbridgeSymbol(ticker));
+        return MARKET_CLOCKS[market as keyof typeof MARKET_CLOCKS];
+      } catch {
+        return undefined;
+      }
+    },
     // 参数已由 HostFeed 校验;4xx 只可能是「上游不认识这个标的/周期」。
     notCoveredStatus: [400, 404],
 
