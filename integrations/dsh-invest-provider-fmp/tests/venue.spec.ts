@@ -46,6 +46,15 @@ describe('createFmpVenue 的静态面', () => {
     expect(venue.timeframes).toEqual(['1', '5', '15', '30', '60', '240', 'D', 'W', 'M']);
   });
 
+  it('声明美股常规时段，不猜盘前盘后', () => {
+    const { venue } = venueOf();
+    expect(venue.clock).toEqual({
+      timezone: 'America/New_York',
+      sessions: [{ open: '09:30', close: '16:00' }],
+    });
+    expect(venue.clock?.extended).toBeUndefined();
+  });
+
   it('accepts 只认 FMP 代码形状', () => {
     const { venue } = venueOf();
     expect(venue.accepts?.('aapl')).toBe(true);
