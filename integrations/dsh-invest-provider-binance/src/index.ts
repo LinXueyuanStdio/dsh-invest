@@ -1,9 +1,9 @@
 /**
- * 宿主半入口:把 Binance 的四个面注册进 dsh-invest 的微内核。
+ * 宿主半入口:把 Binance 的五个面注册进 dsh-invest 的微内核。
  *
  * 核心不认识 `klines` / `exchangeInfo` / `PERPETUAL`,也不知道 HMAC 签名怎么拼;
- * 它只提供四张空注册表。缺了这个包,图表里没有 `BINANCE.HOST`,交易账户页没有
- * Binance 适配器,行情湖也没有 `binance:usdm` 这一格。
+ * 它只提供五张空注册表。缺了这个包,图表里没有 `BINANCE.HOST`,交易账户页没有
+ * Binance 适配器,行情湖也没有 `binance:usdm` 这一格,标的详情没有盘口。
  *
  * 本模块**不** value-import 核心,也不被核心 import —— 两侧只共享类型契约。
  *
@@ -21,6 +21,7 @@ import { createBinanceExecutor } from './host/binance-spot.ts';
 import { createBinanceFuturesExecutor } from './host/binance-futures.ts';
 import { createBinanceExchange } from './host/binance-exchange.ts';
 import { createBinanceUsdmDriver } from './host/binance-usdm.ts';
+import { binanceDetailProvider } from './host/detail.ts';
 import { binanceStreams } from './host/stream.ts';
 import { binanceFuturesVenue, binanceTestnetVenue, binanceVenue } from './host/venue.ts';
 import {
@@ -130,5 +131,6 @@ export function apply(ctx: CtxLike): void {
     ],
     exchange: createBinanceExchange(),
     lakeDrivers: [(http) => createBinanceUsdmDriver(http)],
+    details: [binanceDetailProvider()],
   });
 }
