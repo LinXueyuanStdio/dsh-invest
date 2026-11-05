@@ -15,9 +15,9 @@ import { ensureLake } from './init.ts';
 import { acquireWriterLock, type WriterLock } from './lock.ts';
 import { lakeRoot } from './paths.ts';
 import { listSeries, reconcileAll, rebuildCache as rebuildCacheDb } from './reconcile.ts';
-import { readScope, writeScope } from './scope.ts';
-import { createSyncer, type SyncStatus } from './sync.ts';
 import { createScheduler, type Scheduler } from './scheduler.ts';
+import { migrateLegacyQueue, migrateSubscriptions } from './migrate.ts';
+import { healthMap, type MarketHealth } from './health.ts';
 import {
   INTENT_MAX_SERIES,
   INTENT_MAX_SYMBOLS,
@@ -69,7 +69,8 @@ export interface LakeRuntime {
   stop(): Promise<void>;
   deps(): LakeRouteDeps | undefined;
   handle(req: HttpRequestLike, res: HttpResponseLike, route: string): Promise<boolean>;
-  status(): SyncStatus;
+  /** 运行时健康（旧 syncer 状态面下线后的替代：由事实重算，见 `health.ts`）。 */
+  status(): { readonly state: MarketHealth['state']; readonly readOnly: boolean };
   tick(): Promise<void>;
 }
 
@@ -90,19 +91,12 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
   let closed = false;
   const timers: NodeJS.Timeout[] = [];
 
-  /** 读即订阅:谁被读过谁才进订阅文件,十分钟不读就退。 */
+  /*
+   * 读即订阅的内存面。旧 syncer 下线后它没有消费者了（`touch` 只由 read 路径调用，
+   * 而 read 路径只把它转发给这里），保留形状是为了 `LakeRouteDeps` / venues 服务
+   * 的既有接口不变；下一轮清理可以整个删掉。
+   */
   const auto = createAutoSubscriptions({ root, now });
-  const syncer = createSyncer({
-    root,
-    cache: () => {
-      if (cache === undefined) throw new Error('lake: 缓存未打开');
-      return cache;
-    },
-    registry,
-    warn,
-    now,
-    scopeReader: () => readScope(root),
-  });
 
   const ensureCache = (): LakeCache | undefined => {
     if (cache !== undefined) return cache;
@@ -219,6 +213,36 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
     return scheduler;
   }
 
+  /**
+   * 一次读齐健康事实并折算成每个市场的快照。
+   *
+   * `/lake/status` 与 `/lake/markets` 会为每个市场问一次；同一个 tick 里并发问来时
+   * 复用同一份读取，避免 8 个市场把四份文件读 32 遍。解析完就丢，下一次问重新读 ——
+   * 健康是事实的投影，不该在内存里过期。
+   */
+  let healthReading: Promise<Map<string, MarketHealth>> | undefined;
+  function currentHealth(): Promise<Map<string, MarketHealth>> {
+    if (healthReading !== undefined) return healthReading;
+    healthReading = (async () => {
+      const [intents, suppressions, completions, attempts] = await Promise.all([
+        readIntents(root),
+        readSuppressions(root),
+        readCompletions(root),
+        readAttempts(root),
+      ]);
+      const refs = registry.list().flatMap((driver) => driver.marketTypes.map((marketType) => ({
+        venue: driver.id,
+        marketType,
+        market: marketOf(driver.id, marketType),
+      })));
+      return healthMap(
+        { intents, suppressions, completions, attempts, readOnly: lock === undefined, now: now() },
+        refs,
+      );
+    })().finally(() => { healthReading = undefined; });
+    return healthReading;
+  }
+
   const deps = (): LakeRouteDeps | undefined => {
     const current = ensureCache();
     if (current === undefined) return undefined;
@@ -236,7 +260,6 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
     root,
     cache: current,
     registry,
-    syncer,
     // 只有**持有写锁**的实例才能写：`start()` 之前 lock 也是 undefined，
     // 所以启动前的请求同样回 409（而不是先写盘再被锁真相打脸）。
     readOnly: () => lock === undefined,
@@ -270,8 +293,16 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
     touch: (key, sinceMs) => auto.touch(key, sinceMs),
     sweep: () => auto.sweep(),
     autoKeys: () => auto.list(),
-    readScope: () => readScope(root),
-    writeScope: (scope, expected) => writeScope(root, scope, expected),
+    health: async (venue, marketType) => (await currentHealth()).get(`${venue}:${marketType}`)
+      ?? {
+        state: 'idle',
+        readOnly: lock === undefined,
+        lastClosedBar: null,
+        lagMs: null,
+        pendingJobs: 0,
+        rateLimitedUntil: null,
+        lastError: null,
+      },
     rebuildCache: async () => {
       const previous = cache;
       previous?.close();
@@ -297,27 +328,33 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
         if (ensureCache() === undefined) { readOnly = true; return; }
         lock = await acquireWriterLock(root, now);
         readOnly = lock === undefined;
-        syncer.setReadOnly(readOnly);
         if (readOnly) {
           warn('[lake] 另一个实例正在写这个湖，本实例只读');
         }
         await reconcileAll({ root, cache: ensureCache() as LakeCache, warn });
         if (closed) return;
+        /*
+         * 迁移必须在写锁里、且在定时器启动前完成：先让旧订阅变成 follow Intent，
+         * 调度器第一轮就能接着采；只读实例不迁（它没有写权限，迁了也写不进去）。
+         * 迁移失败不阻断启动 —— 旧的订阅文件仍在盘上，下一次启动会再试。
+         */
+        if (!readOnly) {
+          await migrateSubscriptions(root, now(), warn).catch((error: unknown) => {
+            warn(`[lake] 订阅迁移失败: ${error instanceof Error ? error.message : String(error)}`);
+          });
+          await migrateLegacyQueue(root, warn).catch((error: unknown) => {
+            warn(`[lake] 旧回填队列清理失败: ${error instanceof Error ? error.message : String(error)}`);
+          });
+        }
         if (!readOnly) {
           await sweepCompaction({ root, cache: ensureCache() as LakeCache, warn, now, force: true });
         }
         if (closed) return;
         const tick = setInterval(() => {
-          // 只读实例不能写：调度器会写 tail/attempt/completion，旧 syncer 会写 tail。
+          // 只读实例不能写：调度器会写 tail/attempt/completion。
           if (lock === undefined) return;
-          // 先退订再同步:十分钟没人读的序列这一轮就不用再拉了。
-          void auto.sweep()
-            .catch((error: unknown) => warn(`[lake] 自动退订失败: ${String(error)}`))
-            .then(() => schedulerOf()?.tick())
-            .catch((error: unknown) => warn(`[lake] Intent 调度失败: ${String(error)}`))
-            // Task 15 之前旧 syncer 仍在跑（旧订阅文件与持久队列是它的事）。
-            .then(() => syncer.tick())
-            .catch((error: unknown) => warn(`[lake] 同步失败: ${String(error)}`));
+          void schedulerOf()?.tick()
+            .catch((error: unknown) => warn(`[lake] Intent 调度失败: ${String(error)}`));
         }, TICK_MS);
         const sweep = setInterval(() => {
           if (readOnly) return;
@@ -352,13 +389,15 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
       if (current === undefined) return false;
       return handleLakeRoute(req, res, route, current);
     },
-    status: () => syncer.status(),
-    // 两条路径并跑：Intent 调度 + 旧 syncer（Task 15 才下线旧路径）。
-    // 只读实例（或 start 之前）不 tick：两条路径都会写 tail / 尝试日志。
+    /*
+     * 全局状态没有独立真源了：真正的健康按市场给（`/lake/status` 的 venues、
+     * `/lake/markets` 的 health）。这里只回答「本实例能不能写」。
+     */
+    status: () => ({ state: 'idle' as const, readOnly: lock === undefined }),
+    // 只读实例（或 start 之前）不 tick：调度器会写 tail / 尝试日志 / 完成事实。
     tick: async () => {
       if (lock === undefined) return;
       await schedulerOf()?.tick();
-      await syncer.tick();
     },
   };
 }

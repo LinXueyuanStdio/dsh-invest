@@ -5,7 +5,7 @@ import { parquetWriteFile } from 'hyparquet-writer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { handleLakeRoute, type LakeRouteDeps } from '../../../src/host/lake/routes.ts';
 import type { HttpRequestLike as LakeRequestLike, HttpResponseLike as LakeResponseLike } from '../../../src/host/lake/http.ts';
-import { DEFAULT_SCOPE, ScopeConflictError } from '../../../src/host/lake/scope.ts';
+import { DEFAULT_SCOPE } from '../../../src/host/lake/scope.ts';
 import { appendAttempt, appendRetry, readAttempts } from '../../../src/host/lake/attempts.ts';
 import { openLakeCache } from '../../../src/host/lake/cache.ts';
 import { readCompletions, removeCompletion, setCompletion } from '../../../src/host/lake/completions.ts';
@@ -83,20 +83,19 @@ function deps(): LakeRouteDeps {
     root,
     cache: { dbBytes: () => 10, seriesCount: () => 1 } as never,
     registry: { list: () => [{ id: 'binance', marketTypes: ['usdm'], kinds: ['trade'], bars: { limits: { weightPerMinute: 2400, cost: () => 1 } } }] } as never,
-    syncer: {
-      status: () => ({ state: 'idle', readOnly: false, pendingJobs: 0 }),
-      pause: vi.fn(), resume: vi.fn(),
-      enqueue: () => 7, cancel: (id: number) => id === 7,
-    } as never,
-    readScope: async () => scope,
+    health: async () => ({
+      state: 'idle',
+      readOnly: false,
+      lastClosedBar: null,
+      lagMs: null,
+      pendingJobs: 0,
+      rateLimitedUntil: null,
+      lastError: null,
+    }),
     // 读即订阅的三个口子(Task 10):控制面不碰它们,但要满足依赖形状。
     touch: async () => undefined,
     sweep: async () => undefined,
     autoKeys: () => [],
-    writeScope: async (next, expected) => {
-      if (expected !== undefined && expected !== scope.revision) throw new ScopeConflictError(expected, scope.revision);
-      return { ...next, revision: scope.revision + 1 };
-    },
     rebuildCache: vi.fn(async () => undefined),
     listSeries: async () => [{ seriesId: 'binance:usdm:BTCUSDT:trade:5m', firstTs: 1, lastTs: 2, parts: 1, tailRows: 0, bytes: 10 }],
     // Task 12 的 Intent 控制面：旧用例不碰它们，但要满足依赖形状。
@@ -229,32 +228,86 @@ describe('lake routes', () => {
     expect(JSON.parse(series.body).series).toHaveLength(1);
   });
 
-  it('PUT 订阅冲突 409，成功后 revision+1', async () => {
-    const conflict = fakeRes();
-    await handleLakeRoute(req('PUT', '/lake/subscriptions', JSON.stringify({ ...DEFAULT_SCOPE, revision: 99 })), conflict, '/lake/subscriptions', deps());
-    expect(conflict.status).toBe(409);
+  it('PUT /lake/subscriptions 已下线：410；只读实例仍是 409', async () => {
+    const retired = fakeRes();
+    await handleLakeRoute(req('PUT', '/lake/subscriptions', JSON.stringify(DEFAULT_SCOPE)), retired, '/lake/subscriptions', deps());
+    expect(retired.status).toBe(410);
+    expect(JSON.parse(retired.body).code).toBe('subscriptions-retired');
 
-    const ok = fakeRes();
-    await handleLakeRoute(req('PUT', '/lake/subscriptions', JSON.stringify(DEFAULT_SCOPE)), ok, '/lake/subscriptions', deps());
-    expect(ok.status).toBe(200);
-    expect(JSON.parse(ok.body).revision).toBe(2);
+    const readOnly = fakeRes();
+    await handleLakeRoute(
+      req('PUT', '/lake/subscriptions', JSON.stringify(DEFAULT_SCOPE)),
+      readOnly,
+      '/lake/subscriptions',
+      { ...deps(), readOnly: () => true },
+    );
+    expect(readOnly.status).toBe(409);
+    expect(JSON.parse(readOnly.body).code).toBe('lake-read-only');
   });
 
-  it('backfill 入队与取消', async () => {
+  it('GET /lake/subscriptions 列出 follow Intent', async () => {
+    const root = await freshRoot();
+    const follow = await createIntent(root, {
+      venue: 'binance',
+      marketType: 'usdm',
+      target: { kind: 'follow', from: NOW - 86_400_000 },
+      selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: false },
+      kinds: ['trade'],
+      tfs: ['5m'],
+    }, NOW);
+    await createIntent(root, {
+      venue: 'binance',
+      marketType: 'usdm',
+      target: { kind: 'range', from: NOW - 86_400_000, to: NOW },
+      selector: { kind: 'list', symbols: ['ETHUSDT'], frozen: true },
+      kinds: ['trade'],
+      tfs: ['5m'],
+    }, NOW);
     const res = fakeRes();
-    await handleLakeRoute(req('POST', '/lake/backfill', JSON.stringify({ seriesIds: ['binance:usdm:BTCUSDT:trade:5m'], from: 1, to: 2 })), res, '/lake/backfill', deps());
+    await handleLakeRoute(req('GET', '/lake/subscriptions'), res, '/lake/subscriptions', storeDeps(root));
+    expect(res.status).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.intents).toHaveLength(1);
+    expect(body.intents[0].id).toBe(follow.intent.id);
+    expect(body.intents[0].target.kind).toBe('follow');
+  });
+
+  it('旧 /backfill 折成 latest Intent 202；cancel 410', async () => {
+    const root = await freshRoot();
+    const res = fakeRes();
+    await handleLakeRoute(
+      req('POST', '/lake/backfill', JSON.stringify({
+        seriesIds: ['binance:usdm:BTCUSDT:trade:5m', 'binance:usdm:BTCUSDT:trade:1h'],
+        from: NOW - 86_400_000,
+        to: NOW,
+      })),
+      res,
+      '/lake/backfill',
+      storeDeps(root),
+    );
     expect(res.status).toBe(202);
-    expect(JSON.parse(res.body).id).toBe(7);
+    const body = JSON.parse(res.body);
+    expect(typeof body.intentId).toBe('string');
+    const file = await readIntents(root);
+    expect(file.intents).toHaveLength(1);
+    expect(file.intents[0]!.target).toEqual({ kind: 'latest', from: NOW - 86_400_000 });
+    expect(file.intents[0]!.selector).toMatchObject({ kind: 'list', symbols: ['BTCUSDT'], frozen: true });
+    expect(file.intents[0]!.tfs.sort()).toEqual(['1h', '5m']);
 
     const cancel = fakeRes();
-    await handleLakeRoute(req('POST', '/lake/backfill/cancel', JSON.stringify({ id: 7 })), cancel, '/lake/backfill/cancel', deps());
-    expect(JSON.parse(cancel.body).cancelled).toBe(true);
+    await handleLakeRoute(req('POST', '/lake/backfill/cancel', JSON.stringify({ id: 7 })), cancel, '/lake/backfill/cancel', storeDeps(root));
+    expect(cancel.status).toBe(410);
+    expect(JSON.parse(cancel.body).code).toBe('backfill-retired');
   });
 
-  it('pause / rebuild / 未知路径 / 超大请求体', async () => {
+  it('pause 410 / rebuild 202 / 未知路径 / 超大请求体', async () => {
     const res = fakeRes();
     await handleLakeRoute(req('POST', '/lake/pause', '{}'), res, '/lake/pause', deps());
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(410);
+
+    const readOnlyPause = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/resume', '{}'), readOnlyPause, '/lake/resume', { ...deps(), readOnly: () => true });
+    expect(readOnlyPause.status).toBe(409);
 
     const rebuild = fakeRes();
     await handleLakeRoute(req('POST', '/lake/rebuild-cache'), rebuild, '/lake/rebuild-cache', deps());
@@ -271,17 +324,18 @@ describe('lake routes', () => {
 
 describe('lake routes body decoding', () => {
   it('多字节 UTF-8 跨 chunk 也能解析', async () => {
-    const scope = {
-      version: 1, revision: 1,
-      subscriptions: [{ venue: '上交所', marketType: '股票', symbols: ['600519'], kinds: ['trade'], tf: ['1d'], since: '-1y' }],
+    const root = await freshRoot();
+    const body = {
+      venue: '上交所', marketType: '股票', symbols: ['600519'], kinds: ['trade'], tfs: ['1d'], from: NOW - 7 * DAY,
+      selector: { kind: 'list', symbols: ['600519'] },
     };
-    const raw = Buffer.from(JSON.stringify(scope), 'utf8');
+    const raw = Buffer.from(JSON.stringify(body), 'utf8');
     // 在「上」的 UTF-8 字节中间切开。
     const split = raw.indexOf(Buffer.from('上', 'utf8')) + 1;
     const chunks = [raw.subarray(0, split), raw.subarray(split)];
     const listeners: Record<string, ((chunk?: unknown) => void)[]> = {};
     const request = {
-      method: 'PUT',
+      method: 'POST',
       url: '/lake/subscriptions',
       on(event: 'data' | 'end' | 'error', fn: (chunk?: unknown) => void) { (listeners[event] ??= []).push(fn); },
     };
@@ -290,9 +344,9 @@ describe('lake routes body decoding', () => {
       for (const fn of listeners.end ?? []) fn();
     });
     const res = fakeRes();
-    await handleLakeRoute(request as never, res, '/lake/subscriptions', deps());
-    expect(res.status).toBe(200);
-    expect(JSON.parse(res.body).subscriptions[0].venue).toBe('上交所');
+    await handleLakeRoute(request as never, res, '/lake/subscriptions', storeDeps(root));
+    expect(res.status).toBe(202);
+    expect(JSON.parse(res.body).intent.venue).toBe('上交所');
   });
 });
 
@@ -612,7 +666,7 @@ describe('lake download intents', () => {
 });
 
 describe('lake routes backfill validation', () => {
-  it('from >= to 或条数超限返回 400', async () => {
+  it('非法 seriesId 或条数超限返回 400', async () => {
     const bad = fakeRes();
     await handleLakeRoute(req('POST', '/lake/backfill', JSON.stringify({ seriesIds: ['a'], from: 10, to: 10 })), bad, '/lake/backfill', deps());
     expect(bad.status).toBe(400);
@@ -787,7 +841,7 @@ describe('lake 事实读接口', () => {
       enabled: true,
     });
     expect(body.markets[0].calendar.timezone).toBe('UTC');
-    expect(body.markets[0].health).toMatchObject({ state: 'idle', backoffUntil: null, lastError: null });
+    expect(body.markets[0].health).toMatchObject({ state: 'idle', backoffUntil: null, lastError: null, pendingJobs: 0 });
     expect(body.markets[0].health.rate.weightPerMinute).toBe(2400);
 
     const search = fakeRes();

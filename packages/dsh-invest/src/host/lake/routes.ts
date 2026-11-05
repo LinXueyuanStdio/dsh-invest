@@ -57,10 +57,8 @@ import { storageSnapshot } from './storage.ts';
 import { targetEnd } from './work.ts';
 import type { SuppressionScope, SuppressionsFile } from './suppressions.ts';
 import { DATA_KINDS, TIMEFRAMES, type DataKind, type LakeCache, type SeriesKey, type SeriesSummary, type Timeframe } from './types.ts';
-import type { ScopeFile } from './scope.ts';
 import { lakeStats } from '../feed/lake-stats.ts';
-import { ScopeConflictError } from './scope.ts';
-import type { SyncStatus } from './sync.ts';
+import type { MarketHealth } from './health.ts';
 import type { VenueRegistry } from './venues/registry.ts';
 
 const BODY_LIMIT = 256 * 1024;
@@ -103,13 +101,11 @@ export interface LakeRouteDeps {
   readonly root: string;
   readonly cache: LakeCache;
   readonly registry: VenueRegistry;
-  readonly syncer: {
-    status(venue?: string, marketType?: string): SyncStatus;
-    pause(venue?: string): void;
-    resume(venue?: string): void;
-    enqueue(request: { seriesIds: readonly string[]; from: number; to: number }): number;
-    cancel(id: number): boolean;
-  };
+  /**
+   * 市场运行时健康。旧 syncer 下线后由事实（Intent/暂停/尝试日志）重算，见 `health.ts`；
+   * 这里只承诺**形状**，不承诺它是内存里的同步器快照。
+   */
+  health(venue: string, marketType: string): Promise<MarketHealth>;
   /** 写入口的只读判定：另一个实例持有写锁时必须回 409，而不是假装写下。 */
   readOnly(): boolean;
   /** 写锁持有者的 pid；只读实例没有（信封里写 null）。 */
@@ -152,8 +148,6 @@ export interface LakeRouteDeps {
   sweep(): Promise<void>;
   /** 当前自动订阅的序列(诊断)。 */
   autoKeys(): readonly SeriesKey[];
-  readScope(): Promise<ScopeFile>;
-  writeScope(scope: ScopeFile, expectedRevision?: number): Promise<ScopeFile>;
   rebuildCache(): Promise<void>;
   listSeries(query: { venue?: string; symbol?: string }): Promise<SeriesSummary[]>;
 }
@@ -198,7 +192,7 @@ export interface MarketView {
   readonly calendar: Market['calendar'];
   readonly enabled: boolean;
   readonly health: {
-    readonly state: SyncStatus['state'];
+    readonly state: MarketHealth['state'];
     readonly backoffUntil: number | null;
     readonly lastError: string | null;
     readonly lastClosedBar: number | null;
@@ -873,23 +867,24 @@ export async function handleLakeRoute(
   const method = (req.method ?? 'GET').toUpperCase();
 
   if (route === '/lake/status' && (method === 'GET' || method === 'HEAD')) {
-    const global = deps.syncer.status();
-    const venues = deps.registry.list().flatMap((driver) => driver.marketTypes.map((marketType) => {
-      const status = deps.syncer.status(driver.id, marketType);
-      return {
-        venue: driver.id,
-        marketType,
-        state: status.state,
-        lastClosedBar: status.lastClosedBar,
-        lagMs: status.lagMs,
-        pendingJobs: status.pendingJobs,
-        rateLimitedUntil: status.rateLimitedUntil,
-        lastError: status.lastError,
-      };
-    }));
+    const venues = await Promise.all(deps.registry.list().flatMap((driver) => driver.marketTypes.map(
+      async (marketType) => {
+        const status = await deps.health(driver.id, marketType);
+        return {
+          venue: driver.id,
+          marketType,
+          state: status.state,
+          lastClosedBar: status.lastClosedBar ?? undefined,
+          lagMs: status.lagMs ?? undefined,
+          pendingJobs: status.pendingJobs,
+          rateLimitedUntil: status.rateLimitedUntil ?? undefined,
+          lastError: status.lastError ?? undefined,
+        };
+      },
+    )));
     sendJson(res, 200, {
       root: deps.root,
-      readOnly: global.readOnly,
+      readOnly: deps.readOnly(),
       venues,
       cache: { bytes: deps.cache.dbBytes(), series: deps.cache.seriesCount() },
       /*
@@ -1051,7 +1046,7 @@ export async function handleLakeRoute(
       for (const marketType of driver.marketTypes) {
         const market = deps.market(driver.id, marketType);
         if (market === undefined) continue;
-        const status = deps.syncer.status(driver.id, marketType);
+        const status = await deps.health(driver.id, marketType);
         markets.push({
           venue: driver.id,
           marketType,
@@ -1303,69 +1298,131 @@ export async function handleLakeRoute(
     return true;
   }
 
+  /*
+   * ── 旧同步路径的兼容面（Task 15） ────────────────────────────────────────
+   *
+   * `subscriptions.json` / 持久回填队列 / syncer 的内存暂停都已下线。这里保留旧 URL
+   * 只为让旧调用方拿到**可诊断的答案**：
+   *  - GET  /subscriptions：列出 follow Intent（旧文件的读者要的就是「在追什么」）；
+   *  - PUT  /subscriptions：410 —— 写订阅文件已经没有消费者，静默 200 才是骗人；
+   *  - POST /backfill：兼容别名，折成 `latest` Intent（旧 body 的 to 由调度器接管）；
+   *  - cancel/pause/resume：410，指向 Intent 级 / 标的级接口。
+   */
+
   if (route === '/lake/subscriptions' && (method === 'GET' || method === 'HEAD')) {
-    sendJson(res, 200, await deps.readScope());
+    const file = await deps.intents.read();
+    const now = deps.now();
+    const follows = file.intents.filter((intent) => intent.target.kind === 'follow');
+    const intents = await viewsOf(deps, follows, now);
+    sendJson(res, 200, { ...envelopeOf(deps, file.revision), intents });
     return true;
   }
 
   if (route === '/lake/subscriptions' && method === 'PUT') {
+    if (readOnlyGuard(deps, res)) return true;
     const raw = await readBody(req, BODY_LIMIT);
     if (raw === undefined) { sendError(res, 413, 'payload-too-large', '请求体超过 256 KB。'); return true; }
-    const body = jsonOf(raw);
-    if (body === undefined) { sendError(res, 400, 'bad-json', '请求体不是 JSON 对象。'); return true; }
-    const { validateScope } = await import('./scope.ts');
-    const scope = validateScope(body);
-    if (scope === undefined) { sendError(res, 400, 'bad-scope', '订阅结构不合法。'); return true; }
-    try {
-      sendJson(res, 200, await deps.writeScope(scope, scope.revision));
-    } catch (error) {
-      if (error instanceof ScopeConflictError) {
-        sendError(res, 409, 'revision-conflict', error.message);
-        return true;
-      }
-      throw error;
-    }
+    sendError(
+      res,
+      410,
+      'subscriptions-retired',
+      '订阅文件已下线（迁移为 follow Intent）。请用 POST /lake/subscriptions 建 follow Intent。',
+    );
     return true;
   }
 
   if (route === '/lake/backfill' && method === 'POST') {
+    if (readOnlyGuard(deps, res)) return true;
     const raw = await readBody(req, BODY_LIMIT);
     if (raw === undefined) { sendError(res, 413, 'payload-too-large', '请求体超过 256 KB。'); return true; }
     const body = jsonOf(raw);
     const seriesIds = body?.['seriesIds'];
-    const from = body?.['from'];
-    const to = body?.['to'];
-    if (!Array.isArray(seriesIds) || typeof from !== 'number' || typeof to !== 'number') {
-      sendError(res, 400, 'bad-request', '需要 {seriesIds, from, to}。'); return true;
+    const from = integerOf(body?.['from']);
+    if (!Array.isArray(seriesIds) || seriesIds.length === 0 || seriesIds.length > 100) {
+      sendError(res, 400, 'bad-request', '需要 {seriesIds(1-100), from}。');
+      return true;
     }
-    if (from >= to) { sendError(res, 400, 'bad-request', 'from 必须早于 to。'); return true; }
-    if (seriesIds.length === 0 || seriesIds.length > 100) {
-      sendError(res, 400, 'bad-request', 'seriesIds 需要 1 到 100 条。'); return true;
+    if (from === undefined) {
+      sendError(res, 400, 'bad-request', 'from 必须是整数毫秒。');
+      return true;
     }
-    const id = deps.syncer.enqueue({ seriesIds: seriesIds.filter((s): s is string => typeof s === 'string'), from, to });
-    sendJson(res, 202, { queued: 1, id });
+    const now = deps.now();
+    if (from > now) {
+      sendError(res, 400, 'bad-request', 'from 不能晚于现在。');
+      return true;
+    }
+    // 旧 body 的 to 是「补到哪儿」；latest 的终点由调度器按市场日历算，所以只留 from。
+    const groups = new Map<string, { venue: string; marketType: string; symbols: Set<string>; kinds: Set<DataKind>; tfs: Set<Timeframe> }>();
+    for (const value of seriesIds) {
+      if (typeof value !== 'string') {
+        sendError(res, 400, 'bad-request', 'seriesIds 必须是非空字符串数组。');
+        return true;
+      }
+      let key: SeriesKey;
+      try {
+        key = parseSeriesId(value);
+      } catch (error) {
+        sendError(res, 400, 'bad-series-id', messageOf(error));
+        return true;
+      }
+      const groupId = `${key.venue}:${key.marketType}`;
+      const group = groups.get(groupId) ?? {
+        venue: key.venue,
+        marketType: key.marketType,
+        symbols: new Set<string>(),
+        kinds: new Set<DataKind>(),
+        tfs: new Set<Timeframe>(),
+      };
+      group.symbols.add(key.symbol);
+      group.kinds.add(key.kind);
+      group.tfs.add(key.tf);
+      groups.set(groupId, group);
+    }
+    const created: string[] = [];
+    let revision = 0;
+    for (const group of groups.values()) {
+      try {
+        const result = await deps.intents.create({
+          venue: group.venue,
+          marketType: group.marketType,
+          target: { kind: 'latest', from },
+          // 旧 body 枚举的是精确序列，所以这里是一次性快照（frozen）。
+          selector: { kind: 'list', symbols: [...group.symbols], frozen: true, resolvedAt: now },
+          kinds: [...group.kinds],
+          tfs: [...group.tfs],
+        }, now);
+        created.push(result.intent.id);
+        revision = result.revision;
+      } catch (error) {
+        sendError(res, 400, 'bad-intent', messageOf(error));
+        return true;
+      }
+    }
+    sendJson(res, 202, { ...envelopeOf(deps, revision), intentId: created[0], intentIds: created });
     return true;
   }
 
   if (route === '/lake/backfill/cancel' && method === 'POST') {
-    const raw = await readBody(req, BODY_LIMIT);
-    const body = raw === undefined ? undefined : jsonOf(raw);
-    const id = body?.['id'];
-    if (typeof id !== 'number') { sendError(res, 400, 'bad-request', '需要 {id}。'); return true; }
-    sendJson(res, 200, { cancelled: deps.syncer.cancel(id) });
+    if (readOnlyGuard(deps, res)) return true;
+    await readBody(req, BODY_LIMIT);
+    sendError(res, 410, 'backfill-retired', '持久回填队列已下线。取消一条任务请用 DELETE /lake/intents/:id。');
     return true;
   }
 
   if ((route === '/lake/pause' || route === '/lake/resume') && method === 'POST') {
-    const raw = await readBody(req, BODY_LIMIT);
-    const body = raw === undefined ? undefined : jsonOf(raw);
-    const venue = typeof body?.['venue'] === 'string' ? body['venue'] : undefined;
-    if (route === '/lake/pause') deps.syncer.pause(venue); else deps.syncer.resume(venue);
-    sendJson(res, 200, { ok: true });
+    if (readOnlyGuard(deps, res)) return true;
+    await readBody(req, BODY_LIMIT);
+    sendError(
+      res,
+      410,
+      'pause-retired',
+      'venue 级暂停已下线。请用 POST /lake/intents/:id/pause 或 POST /lake/symbols/:venue/:marketType/:symbol/pause。',
+    );
     return true;
   }
 
   if (route === '/lake/rebuild-cache' && method === 'POST') {
+    if (readOnlyGuard(deps, res)) return true;
     await deps.rebuildCache();
     sendJson(res, 202, { ok: true });
     return true;

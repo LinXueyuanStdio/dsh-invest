@@ -146,8 +146,19 @@ export function createLakeReader(deps: () => LakeRouteDeps | undefined): LakeRea
         [],
         TF_MS[key.tf] * BAR_GAP_FACTOR,
       );
+      /*
+       * 旧的持久回填队列已下线（Task 15）。排回填现在等价于建一条 range Intent：
+       * 精确到一条序列、快照冻结，调度器按覆盖续拉。返回值从队列号变成 Intent id。
+       */
       const jobId = options?.backfill === true && missing.length > 0
-        ? current.syncer.enqueue({ seriesIds: [seriesIdOf(key)], from: range.from, to: range.to })
+        ? (await current.intents.create({
+          venue: key.venue,
+          marketType: key.marketType,
+          target: { kind: 'range', from: range.from, to: range.to },
+          selector: { kind: 'list', symbols: [key.symbol], frozen: true, resolvedAt: current.now() },
+          kinds: [key.kind],
+          tfs: [key.tf],
+        }, current.now())).intent.id
         : undefined;
       return { complete: missing.length === 0, missing, ...(jobId === undefined ? {} : { jobId }) };
     },

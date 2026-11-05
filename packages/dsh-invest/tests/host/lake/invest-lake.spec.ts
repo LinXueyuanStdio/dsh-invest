@@ -67,20 +67,20 @@ describe('investLake 服务', () => {
 });
 
 /** 只实现 ensure 会碰到的字段：读面其余方法要么没被调用，要么自己 catch 掉 ENOENT。 */
-function fakeDeps(root: string, enqueue: LakeRouteDeps['syncer']['enqueue']): LakeRouteDeps {
+function fakeDeps(root: string, create: LakeRouteDeps['intents']['create']): LakeRouteDeps {
   return {
     root,
     cache: { readBars: () => [], seriesState: () => undefined } as unknown as LakeCache,
     registry: createVenueRegistry(),
-    syncer: {
-      status: () => ({ state: 'idle', readOnly: false, pendingJobs: 0 }),
-      pause: () => undefined,
-      resume: () => undefined,
-      enqueue,
-      cancel: () => false,
-    },
-    readScope: async () => ({ version: 1, revision: 0, subscriptions: [] }),
-    writeScope: async (scope) => scope,
+    health: async () => ({
+      state: 'idle',
+      readOnly: false,
+      lastClosedBar: null,
+      lagMs: null,
+      pendingJobs: 0,
+      rateLimitedUntil: null,
+      lastError: null,
+    }),
     rebuildCache: async () => undefined,
     listSeries: async () => [],
     // 读即订阅的三个口子(Task 10);这个替身只关心 ensure 的入队。
@@ -98,7 +98,7 @@ function fakeDeps(root: string, enqueue: LakeRouteDeps['syncer']['enqueue']): La
     warn: () => {},
     intents: {
       read: async () => ({ version: 1, revision: 0, intents: [] }),
-      create: async () => { throw new Error('替身不建 Intent'); },
+      create,
       remove: async () => ({ removed: false, revision: 0 }),
     },
     suppressions: {
@@ -125,8 +125,8 @@ describe('createLakeReader', () => {
       .rejects.toThrow('lake-unavailable');
 
     const root = await tempLake();
-    const enqueue = vi.fn(() => 7);
-    const reader = createLakeReader(() => fakeDeps(root, enqueue));
+    const create = vi.fn(async () => ({ intent: { id: 'in_test' }, revision: 1 }));
+    const reader = createLakeReader(() => fakeDeps(root, create));
 
     expect(reader.root).toBe(root);
     expect(await reader.readSeries(key, { last: 1 })).toEqual([]);
@@ -134,23 +134,26 @@ describe('createLakeReader', () => {
     expect(await reader.coverage(key)).toBeUndefined();
 
     const result = await reader.ensure(key, { from: 0, to: 60_000 }, { backfill: true });
-    expect(result).toEqual({ complete: false, missing: [{ from: 0, to: 60_000 }], jobId: 7 });
-    expect(enqueue).toHaveBeenCalledWith({
-      seriesIds: ['binance:usdm:BTCUSDT:trade:5m'],
-      from: 0,
-      to: 60_000,
-    });
+    expect(result).toEqual({ complete: false, missing: [{ from: 0, to: 60_000 }], jobId: 'in_test' });
+    expect(create).toHaveBeenCalledWith({
+      venue: 'binance',
+      marketType: 'usdm',
+      target: { kind: 'range', from: 0, to: 60_000 },
+      selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true, resolvedAt: 0 },
+      kinds: ['trade'],
+      tfs: ['5m'],
+    }, 0);
   });
 
-  it('不要求 backfill 时只报缺段，不排队列', async () => {
+  it('不要求 backfill 时只报缺段，不建 Intent', async () => {
     const root = await tempLake();
-    const enqueue = vi.fn(() => 7);
-    const reader = createLakeReader(() => fakeDeps(root, enqueue));
+    const create = vi.fn(async () => ({ intent: { id: 'in_test' }, revision: 1 }));
+    const reader = createLakeReader(() => fakeDeps(root, create));
 
     expect(await reader.ensure(key, { from: 0, to: 60_000 })).toEqual({
       complete: false,
       missing: [{ from: 0, to: 60_000 }],
     });
-    expect(enqueue).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
   });
 });
