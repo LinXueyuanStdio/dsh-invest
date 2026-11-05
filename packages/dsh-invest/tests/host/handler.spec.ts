@@ -265,6 +265,7 @@ describe('方法门与 404', () => {
       `GET ${ROUTE_PREFIX}/update-check`,
       `GET ${ROUTE_PREFIX}/data/:venue/bars`,
       `GET ${ROUTE_PREFIX}/data/:venue/calendar`,
+      `GET ${ROUTE_PREFIX}/detail/:venue/:ticker/:section`,
       `GET ${ROUTE_PREFIX}/lake/status`,
       `GET ${ROUTE_PREFIX}/lake/venues`,
       `GET ${ROUTE_PREFIX}/lake/series`,

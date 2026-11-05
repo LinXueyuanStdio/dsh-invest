@@ -65,6 +65,9 @@ import { createBarsDiskCache, type BarsDiskCache } from './host/feed/bars-cache.
 import { tickerOf } from './host/feed/streams.ts';
 import { createInvestRuntime, type InvestRuntime } from './host/settings/runtime.ts';
 import { createSourceRegistry } from './host/sources/registry.ts';
+import { createDetailRegistry } from './host/detail/registry.ts';
+import { createDetailService, type DetailService } from './host/detail/service.ts';
+import { handleDetailRoute } from './host/detail/routes.ts';
 import { ChartsError, createChartsStore, type ChartsStore } from './host/charts/index.ts';
 import { CLOUD_CAPABILITIES, CLOUD_UNAVAILABLE, type CloudProvider } from './host/cloud/index.ts';
 import { BUILTIN_SOURCES } from './shared/sources.ts';
@@ -548,6 +551,8 @@ export interface InvestHandlerExtras {
   updateCheck?: (hints: WorkspaceHints) => UpdateCheckResult | Promise<UpdateCheckResult>;
   /** 其他 DSH 插件注册的数据源元数据;设置页只读展示。 */
   pluginSources?: () => readonly PluginSourceInfo[];
+  /** 标的详情读取编排；缺席时 `/detail/*` 回 503。 */
+  detail?: DetailService;
   /**
    * 交易运行时。缺席时 `/trading/*` 回 503；接上时账户/Strategy/Run/订单都走它。
    */
@@ -1139,6 +1144,7 @@ function sendError(
 ): void {
   if (route === '/charts' || route.startsWith('/charts/')
     || route === '/settings' || route === '/update-check'
+    || route === '/detail' || route.startsWith('/detail/')
     || route === '/lake' || route.startsWith('/lake/')
     || route === '/watchlist' || route.startsWith('/watchlist/')) {
     sendJson(res, status, { code, message });
@@ -1248,6 +1254,15 @@ export function createInvestHandler(
           at: Date.now(),
         });
       })) return;
+    }
+    if (route === '/detail' || route.startsWith('/detail/')) {
+      if (extras?.detail === undefined) {
+        sendError(res, route, 503, 'not-implemented', '这个部署没有接详情数据面。');
+        return;
+      }
+      if (await handleDetailRoute(req, res, route, extras.detail, sessionHintOf(req))) return;
+      sendError(res, route, 404, 'not-found', '未知的详情接口。');
+      return;
     }
     if (route === '/lake' || route.startsWith('/lake/')) {
       if (extras?.lake === undefined) {
@@ -1476,6 +1491,7 @@ export function createInvestHandler(
           `GET ${ROUTE_PREFIX}/update-check`,
           `GET ${ROUTE_PREFIX}/data/:venue/bars`,
           `GET ${ROUTE_PREFIX}/data/:venue/calendar`,
+          `GET ${ROUTE_PREFIX}/detail/:venue/:ticker/:section`,
           `GET ${ROUTE_PREFIX}/lake/status`,
           `GET ${ROUTE_PREFIX}/lake/venues`,
           `GET ${ROUTE_PREFIX}/lake/series`,
@@ -1639,6 +1655,23 @@ function provideSources(ctx: HostCtx, sources: ReturnType<typeof createSourceReg
 }
 
 /**
+ * 把标的详情注册表提供出去。与 investSources 同一条纪律：已提供时告警并跳过。
+ * @param ctx - 宿主上下文。
+ * @param registry - 详情 provider 注册表。
+ */
+function provideDetails(ctx: HostCtx, registry: ReturnType<typeof createDetailRegistry>): void {
+  if (typeof ctx.provide !== 'function') {
+    console.warn('[dsh-invest] ctx.provide 不可用,investDetails 未提供(详情 provider 无法注册)。');
+    return;
+  }
+  try {
+    ctx.provide('investDetails', registry);
+  } catch (error) {
+    console.warn(`[dsh-invest] investDetails 未提供(可能已被提供):${describeError(error)}`);
+  }
+}
+
+/**
  * 把自选 host 服务提供出去。
  *
  * 与 `investIndicatorEngines` / `investSources` 同一条纪律:已被提供时 cordis 会抛,
@@ -1681,6 +1714,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   // 内置源与插件源同一份注册表:动态分组只认这里的 dynamicScreen,不再维护第二份清单。
   for (const source of BUILTIN_SOURCES) sourceRegistry.register({ descriptor: source });
   provideSources(ctx, sourceRegistry);
+  const detailRegistry = createDetailRegistry({ warn: (message) => console.warn(`[dsh-invest] ${message}`) });
+  provideDetails(ctx, detailRegistry);
   if (typeof ctx.inject !== 'function') {
     console.info('[dsh-invest] ctx.inject 不可用,/dsh-invest 路由未注册(右侧栏界面不受影响)。');
     return;
@@ -2223,6 +2258,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     diskCacheFor: barsCacheFor,
   });
   settingsRuntime = runtime;
+  const detailService = createDetailService({
+    registry: detailRegistry,
+    fetchJsonFor: (hints) => runtime.fetchJson(hints),
+    warn: (message) => console.warn(`[dsh-invest] ${message}`),
+  });
   /*
    * 设置也是动作面的一部分:用户没配数据源时，agent 要能**看见**缺什么、并把
    * 补好的那几项写进 settings.json —— 否则「引导用户填写」只能停在嘴上。
@@ -2388,6 +2428,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           exchanges: exchangesFor,
           updateCheck: (hints) => runtime.updateCheck(hints),
           pluginSources: () => sourceRegistry.list(),
+          detail: detailService,
           executorHealth: () => [...executorFailures.entries()].flatMap(([root, failures]) =>
             [...failures.entries()].map(([executor, message]) => ({ root, executor, message }))),
           executorFactories: () => tradingExecutors.factories().map((factory) => factory.id),
