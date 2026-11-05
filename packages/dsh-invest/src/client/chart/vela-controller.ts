@@ -720,8 +720,14 @@ export function createVelaController(
         (venue) => hostProviderFor(venue) as unknown as HostProviderLike,
         warnContribution,
       );
+      const contributionKeymap = workspace.keymap;
       stopContributions = startChartContributions({
-        seams: velaSeams,
+        seams: {
+          ...velaSeams,
+          keybinding: {
+            register: (desc) => contributionKeymap.register(desc as Parameters<typeof contributionKeymap.register>[0]),
+          },
+        },
         refresh: () => { workspace?.refreshActions(); },
         warn: warnContribution,
         claimedLanguages: new Set<string>(),

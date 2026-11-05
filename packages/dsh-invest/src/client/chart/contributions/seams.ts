@@ -14,12 +14,18 @@ import {
   registerIcon,
   registerNativeIndicator,
   registerRendererLayer,
+  registerStatePersistence,
   registerSymbolRanking,
+  registerWidgetAttachment,
+  registerLegendAction,
+  registerLegendCallout,
   registerSidePanel,
   registerWidgetAction,
   type ChartTypeDefinition,
   type EngineFactory,
+  type StatePersistenceHandler,
   type SymbolRankingHook,
+  type WidgetAttachment,
   type NativeIndicatorDescriptor,
   type RendererLayerDefinition,
   type SidePanelDescriptor,
@@ -56,5 +62,17 @@ export const velaSeams: ContributionSeams = {
   },
   defaultEngine: {
     registerDefaultEngine: (language, make) => registerDefaultEngine(language, make as EngineFactory),
+  },
+  state: {
+    registerStatePersistence: (handler) => registerStatePersistence(handler as StatePersistenceHandler),
+  },
+  attachment: {
+    registerWidgetAttachment: (attachment) => registerWidgetAttachment(attachment as WidgetAttachment),
+  },
+  legendAction: {
+    registerLegendAction: (desc) => registerLegendAction(desc as Parameters<typeof registerLegendAction>[0]),
+  },
+  legendCallout: {
+    registerLegendCallout: (desc) => registerLegendCallout(desc as Parameters<typeof registerLegendCallout>[0]),
   },
 };
