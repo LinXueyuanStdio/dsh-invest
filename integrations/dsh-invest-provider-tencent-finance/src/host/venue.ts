@@ -49,6 +49,18 @@ export function tencentVenue(baseUrl: string = BASE_URL, catalogBase: string = C
     provider: SOURCE_ID,
     timeframes: [...TIMEFRAMES],
     maxLimit: MAX_LIMIT,
+    /*
+     * 连续竞价 09:30–11:30 / 13:00–15:00（不含 09:15–09:25 的集合竞价与 14:57
+     * 之后的收盘集合竞价）。两段都写进 sessions：午休必须被 `getCalendar` 判成
+     * 闭市，而 Vela 的时段阴影仍只能表达成 0930-1500 一整段。
+     */
+    clock: {
+      timezone: 'Asia/Shanghai',
+      sessions: [
+        { open: '09:30', close: '11:30' },
+        { open: '13:00', close: '15:00' },
+      ],
+    },
     // 未知代码是 200 + 空数组,没有可判定的 4xx;形状由 accepts 先挡。
     notCoveredStatus: [],
     accepts: (ticker) => tencentSymbolOf(ticker) !== undefined,
