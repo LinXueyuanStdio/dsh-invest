@@ -11,6 +11,8 @@
  * @module dsh-invest/shared/chart-contributions/types
  */
 
+import type { ChartTypeSettingsSection } from './settings.ts';
+
 /** 一根 K 线；`time` 是 epoch 毫秒。 */
 export interface ContributionBar {
   readonly time: number;
@@ -223,8 +225,8 @@ export interface ChartTypeContribution extends ContributionBase {
   };
   readonly tickerModifier?: boolean;
   readonly basePainting?: 'candles' | 'none';
-  /** 图表设置对话框里的一段；形状见 settings.ts（Task 6 收紧类型）。 */
-  readonly settings?: unknown;
+  /** 图表设置对话框里的一段；形状见 settings.ts（已经镜像，不引用 Vela 类型）。 */
+  readonly settings?: ChartTypeSettingsSection;
   dataEngine?(): SeriesEngine;
 }
 
