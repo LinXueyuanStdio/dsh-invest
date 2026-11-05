@@ -118,7 +118,7 @@ describe('createLakeReader', () => {
       .rejects.toThrow('lake-unavailable');
 
     const root = await tempLake();
-    const create = vi.fn(async () => ({ intent: { id: 'in_test' }, revision: 1 }));
+    const create = vi.fn(async () => ({ intent: { id: 'in_test' } as never, revision: 1 }));
     const reader = createLakeReader(() => fakeDeps(root, create));
 
     expect(reader.root).toBe(root);
@@ -156,7 +156,7 @@ describe('createLakeReader', () => {
   }
 
   function readerWith(root: string, intents: readonly unknown[], paused: readonly string[] = []) {
-    const create = vi.fn(async () => ({ intent: { id: 'in_new' }, revision: 2 }));
+    const create = vi.fn(async () => ({ intent: { id: 'in_new' } as never, revision: 2 }));
     const remove = vi.fn(async () => ({ removed: true, revision: 2 }));
     const removeIntent = vi.fn(async () => ({ version: 1 as const, items: [] }));
     const removeCompletion = vi.fn(async () => ({ version: 1 as const, items: {} }));
@@ -220,7 +220,7 @@ describe('createLakeReader', () => {
 
   it('不要求 backfill 时只报缺段，不建 Intent', async () => {
     const root = await tempLake();
-    const create = vi.fn(async () => ({ intent: { id: 'in_test' }, revision: 1 }));
+    const create = vi.fn(async () => ({ intent: { id: 'in_test' } as never, revision: 1 }));
     const reader = createLakeReader(() => fakeDeps(root, create));
 
     expect(await reader.ensure(key, { from: 0, to: 60_000 })).toEqual({
