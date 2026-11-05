@@ -19,6 +19,9 @@
  * tab 与搜索条件);一条 Intent 都没有时落到「下载最近 90 天」模板。永不落进永恒的
  * 转圈。
  *
+ * 单条 Intent 的序列读失败**不**把整页压成错误:其余任务照常画,上方给一条「这些
+ * 卡的进度不完整」的提醒。翻页撞到上限时同理给提醒 —— 静默截断会被读成「下完了」。
+ *
  * @module dsh-invest/client/components/downloads/downloads-page
  */
 
@@ -47,8 +50,10 @@ const SERIES_PAGE = 200;
 /**
  * 翻页上限。
  *
- * `nextCursor` 是 host 给的;客户端不能假设它一定收敛(一个坏掉的 cursor 会让循环
- * 永远转下去)。50 页 × 200 行 = 一万条序列,已经远超声明的上限。
+ * 翻页单位是**标的**(每页最多 200 个,每个标的再乘 kind×tf 行),不是 (kind,tf) 行;
+ * 50 页 = 一万个标的,远超声明过的规模。`nextCursor` 是 host 给的,客户端不能假设
+ * 它一定收敛(一个坏掉的 cursor 会让循环永远转下去),所以到顶要**停下来并说出来**,
+ * 不能把「只读了一部分」当成 ready 静默画出去。
  */
 const SERIES_PAGE_LIMIT = 50;
 
@@ -59,7 +64,15 @@ const DAY_MS = 86_400_000;
 /** 页面的加载态。 */
 type LoadState =
   | { readonly kind: 'loading' }
-  | { readonly kind: 'ready'; readonly readOnly: boolean; readonly tasks: readonly TaskView[] }
+  | {
+      readonly kind: 'ready';
+      readonly readOnly: boolean;
+      readonly tasks: readonly TaskView[];
+      /** 翻页撞到上限的 Intent 数：它们只读到了前面若干页。 */
+      readonly truncated: number;
+      /** 序列读失败的 Intent 数：卡片保留，但进度不完整。 */
+      readonly skipped: number;
+    }
   | { readonly kind: 'error'; readonly message: string };
 
 /** 下载页入参。 */
@@ -102,8 +115,7 @@ const STATUS_RANK: Readonly<Record<CoverageStatus, number>> = {
  * 不对,进度只算一条 Intent 的窗口)。
  *
  * 合并口径:
- * - `wantedBy` 按 intentId 并集;同一条 Intent 的多行窗口取并集(`to: null` 是开放终点,
- *   并集后仍是开放)。
+ * - `wantedBy` 按 intentId 并集(每条 Intent 对一条序列只回一行,所以只是去重)。
  * - `blockedBy` 并集。
  * - `segments` 按所有端点切片,每个子区间取覆盖它的行里**优先级最高**的状态,相邻同状态
  *   再合并。
@@ -137,15 +149,10 @@ function mergeSeriesGroup(group: readonly SeriesView[]): SeriesView {
   let lastTs: number | undefined;
 
   for (const row of group) {
+    // `?intentId=` 的口径是「一条 Intent 对一条序列回一行」,所以这里只需要按 intentId
+    // 去重;同一条 Intent 的窗口合并不存在需要处理的输入。
     for (const want of row.wantedBy) {
-      const seen = wanted.get(want.intentId);
-      if (seen === undefined) {
-        wanted.set(want.intentId, want);
-        continue;
-      }
-      // 同一条 Intent 的多行窗口取并集;开放终点并上任何东西仍是开放。
-      const to = seen.to === null || want.to === null ? null : Math.max(seen.to, want.to);
-      wanted.set(want.intentId, { ...seen, from: Math.min(seen.from, want.from), to });
+      if (!wanted.has(want.intentId)) wanted.set(want.intentId, want);
     }
     for (const intentId of row.blockedBy ?? []) {
       if (blockedSeen.has(intentId)) continue;
@@ -223,9 +230,9 @@ function mergeSegments(segments: readonly CoverageSegmentView[]): readonly Cover
  * 去重 —— 它们要先合并窗口与成员,见 {@link mergeSeriesRows}。
  * @param api - 行情湖客户端。
  * @param intentId - 要拉序列的 Intent。
- * @returns 合并后的序列行。
+ * @returns 合并后的序列行与「是否被翻页上限截断」。
  */
-async function allSeriesOf(api: DownloadsApi, intentId: string): Promise<readonly SeriesView[]> {
+async function allSeriesOf(api: DownloadsApi, intentId: string): Promise<{ rows: readonly SeriesView[]; truncated: boolean }> {
   const rows = new Map<string, SeriesView>();
   let cursor: string | undefined;
   for (let page = 0; page < SERIES_PAGE_LIMIT; page += 1) {
@@ -237,25 +244,52 @@ async function allSeriesOf(api: DownloadsApi, intentId: string): Promise<readonl
     for (const row of result.series) {
       if (!rows.has(row.seriesId)) rows.set(row.seriesId, row);
     }
-    if (result.nextCursor === null) return [...rows.values()];
+    if (result.nextCursor === null) return { rows: [...rows.values()], truncated: false };
     cursor = result.nextCursor;
   }
-  return [...rows.values()];
+  return { rows: [...rows.values()], truncated: true };
+}
+
+/** 一次加载的全部结果;`truncated` / `skipped` 是给界面的提醒计数。 */
+interface LoadedDownloads {
+  readonly readOnly: boolean;
+  readonly tasks: readonly TaskView[];
+  readonly truncated: number;
+  readonly skipped: number;
 }
 
 /**
  * 读一次页面需要的全部事实。
+ *
+ * 单条 Intent 的序列读失败用 `allSettled` 跳过而不是整页失败:一条坏掉的 Intent 不该
+ * 让另外 532 个标的一起消失。
  * @param api - 行情湖客户端。
- * @returns 只读标记与投影后的任务卡。
+ * @returns 只读标记、投影后的任务卡与两类提醒计数。
  */
-async function loadDownloads(api: DownloadsApi): Promise<{ readOnly: boolean; tasks: readonly TaskView[] }> {
+async function loadDownloads(api: DownloadsApi): Promise<LoadedDownloads> {
   const [intents, suppressions] = await Promise.all([api.listIntents(), api.listSuppressions()]);
   // 每条 Intent 一次序列读:并发发出,但每条自己按 cursor 翻页。
-  const pages = await Promise.all(intents.intents.map((intent) => allSeriesOf(api, intent.id)));
+  const results = await Promise.allSettled(intents.intents.map((intent) => allSeriesOf(api, intent.id)));
+  const rows: SeriesView[] = [];
+  let truncated = 0;
+  let skipped = 0;
+  for (const result of results) {
+    if (result.status === 'rejected') {
+      skipped += 1;
+      continue;
+    }
+    if (result.value.truncated) truncated += 1;
+    rows.push(...result.value.rows);
+  }
   // 每条 Intent 的行是按它自己的窗口裁过的;同一条序列的多行必须先合并,否则
   // projectTasks 会丢成员资格与另一段窗口。
-  const series = mergeSeriesRows(pages.flat());
-  return { readOnly: intents.readOnly, tasks: projectTasks(intents.intents, series, suppressions) };
+  const series = mergeSeriesRows(rows);
+  return {
+    readOnly: intents.readOnly,
+    tasks: projectTasks(intents.intents, series, suppressions),
+    truncated,
+    skipped,
+  };
 }
 
 function messageOf(error: unknown): string {
@@ -281,12 +315,15 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
   const [reloadKey, setReloadKey] = useState(0);
   const [actionError, setActionError] = useState<string | undefined>(undefined);
   const [detailTaskId, setDetailTaskId] = useState<string | undefined>(undefined);
+  const readOnly = state.kind === 'ready' && state.readOnly;
 
   const reload = useCallback((): void => { setReloadKey((count) => count + 1); }, []);
 
   useEffect(() => {
     let cancelled = false;
-    setState({ kind: 'loading' });
+    // 只在还没有数据时画「读取中」:写操作后的重读若把列表卸载掉,用户会看到整页闪一下,
+    // 搜索词与展开的详情也跟着丢。有旧数据就让它留到新数据到达。
+    setState((current) => (current.kind === 'ready' ? current : { kind: 'loading' }));
     void loadDownloads(client).then(
       (result) => { if (!cancelled) setState({ kind: 'ready', ...result }); },
       (error: unknown) => { if (!cancelled) setState({ kind: 'error', message: messageOf(error) }); },
@@ -317,12 +354,37 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
   }, [client, reload, t]);
 
   /**
-   * 空列表的一键模板:对第一个可用市场拉最近 90 天的全部序列。
+   * 一张卡的动作一次作用于它的全部成员 Intent:顺序发、一次重读。
    *
-   * 「模板」在这里是**真的一次下载**,不是一个占位按钮;更完整的选择交给新建下载
-   * 对话框(后续任务),它接管这个入口。
+   * 并发发 N 个写会有 N 次重读与 N 个错误竞态;第一条失败后仍继续发完(一条卡住的
+   * Intent 不该让另一条也没救),但**第一条错误要留住** —— 后面的成功不能把已经发生的
+   * 失败抹掉。
+   */
+  const writeAll = useCallback((
+    intentIds: readonly string[],
+    one: (target: DownloadsApi, intentId: string) => Promise<unknown>,
+  ): void => {
+    act(async (target) => {
+      let firstError: unknown;
+      for (const intentId of intentIds) {
+        try {
+          await one(target, intentId);
+        } catch (error) {
+          if (firstError === undefined) firstError = error;
+        }
+      }
+      if (firstError !== undefined) throw firstError;
+    });
+  }, [act]);
+
+  /**
+   * 空列表的一键模板:对第一个可用市场拉最近 90 天的日线。
+   *
+   * 只下日线而不是该市场的全部周期:模板是「先把最近 90 天跑起来」,全套周期交给新建
+   * 下载对话框(后续任务)接管这个入口。只读实例上按钮禁用,处理函数也再挡一次。
    */
   const startTemplate = useCallback((): void => {
+    if (readOnly) return;
     act(async (target) => {
       const markets = await target.listMarkets();
       const market = markets.markets.find((one) => one.enabled && one.symbols > 0);
@@ -334,14 +396,13 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
         marketType: market.marketType,
         selector: { kind: 'all' },
         kinds: market.kinds,
-        tfs: market.timeframes,
+        tfs: ['1d'],
         from: to - TEMPLATE_DAYS * DAY_MS,
         to,
       });
     });
-  }, [act, t]);
+  }, [act, readOnly, t]);
 
-  const readOnly = state.kind === 'ready' && state.readOnly;
   const tasks = state.kind === 'ready' ? state.tasks : [];
   const detail = detailTaskId === undefined ? undefined : tasks.find((task) => task.taskId === detailTaskId);
 
@@ -360,13 +421,24 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
       ) : null}
       {state.kind === 'ready' ? (
         <>
+          {/* 截断与跳过都要说出来:静默少读几条会被当成「已经下完了」。 */}
+          {state.truncated > 0 ? (
+            <p className="dsh-invest-downloads-notice" data-testid="downloads-truncated" role="status">
+              {t('downloads.truncated', { count: state.truncated })}
+            </p>
+          ) : null}
+          {state.skipped > 0 ? (
+            <p className="dsh-invest-downloads-notice" data-testid="downloads-skipped" role="status">
+              {t('downloads.skipped', { count: state.skipped })}
+            </p>
+          ) : null}
           <TaskList
             t={t}
             tasks={tasks}
             readOnly={readOnly}
-            onPause={(intentId) => { act((target) => target.pauseIntent(intentId)); }}
-            onResume={(intentId) => { act((target) => target.resumeIntent(intentId)); }}
-            onRetry={(intentId) => { act((target) => target.retryIntent(intentId)); }}
+            onPause={(intentIds) => { writeAll(intentIds, (target, intentId) => target.pauseIntent(intentId)); }}
+            onResume={(intentIds) => { writeAll(intentIds, (target, intentId) => target.resumeIntent(intentId)); }}
+            onRetry={(intentIds) => { writeAll(intentIds, (target, intentId) => target.retryIntent(intentId)); }}
             onDetail={setDetailTaskId}
             onNew={startTemplate}
           />

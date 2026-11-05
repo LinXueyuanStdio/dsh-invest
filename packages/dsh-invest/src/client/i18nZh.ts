@@ -306,6 +306,8 @@ export const DICT_ZH = {
   'downloads.empty.body': '从最近 90 天开始补齐:选一个市场,把日线一次拉回来。',
   'downloads.empty.cta': '下载最近 90 天',
   'downloads.empty.noMarket': '还没有可用的市场,先在设置里接入数据源。',
+  'downloads.truncated': '有 {count} 条任务的序列太多,只读到了前面若干页,这些卡的进度可能偏小。',
+  'downloads.skipped': '有 {count} 条任务的序列没读到,这些卡的进度暂不完整。',
 
   'trading.title': '交易',
   'trading.workspace.root': '策略',

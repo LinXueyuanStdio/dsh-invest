@@ -310,6 +310,8 @@ export const DICT_EN = {
   'downloads.empty.body': 'Start with the last 90 days: pick a market and pull the daily bars in one go.',
   'downloads.empty.cta': 'Download the last 90 days',
   'downloads.empty.noMarket': 'No market is available yet. Connect a data source in settings first.',
+  'downloads.truncated': '{count} tasks have too many series; only the first pages were read, so their progress may be low.',
+  'downloads.skipped': '{count} tasks could not be read; their progress is incomplete for now.',
 
   'trading.title': 'Trading',
   'trading.workspace.root': 'Strategies',

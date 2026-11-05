@@ -312,6 +312,42 @@ interface RowCoverage {
 }
 
 /**
+ * 进度分母：这条序列**被要求过的**时间总量。
+ *
+ * 不能用覆盖段的包络（max(to)-min(from)）：两条 range 下载各下一段互不相接的窗口时
+ * （0–10 与 20–30），包络会把中间没人要的 10–20 也算进分母，两条都下完了却永远停在
+ * 67%、`done` 永远为 false。`wantedBy` 的窗口并集才是「该有多少」。
+ *
+ * 开放终点（`to: null`，follow）没有可算的分母，退回段包络；没有任何 `wantedBy` 时也
+ * 退回包络（行自带的段就是唯一事实）。
+ * @param row - 序列行。
+ * @returns 并集毫秒数；算不出时 `undefined`。
+ */
+function wantedSpan(row: SeriesView): number | undefined {
+  const windows: { readonly from: number; readonly to: number }[] = [];
+  for (const want of row.wantedBy) {
+    if (want.to === null) return undefined;
+    if (want.to > want.from) windows.push({ from: want.from, to: want.to });
+  }
+  const first = windows[0];
+  if (first === undefined) return undefined;
+  windows.sort((left, right) => left.from - right.from);
+  let span = 0;
+  let start = first.from;
+  let end = first.to;
+  for (const window of windows.slice(1)) {
+    if (window.from > end) {
+      span += end - start;
+      start = window.from;
+      end = window.to;
+      continue;
+    }
+    end = Math.max(end, window.to);
+  }
+  return span + (end - start);
+}
+
+/**
  * 一条序列行的进度与完成态，与宿主 `rowCoverage` 同口径。
  *
  * 进度始终来自覆盖段（0..1）；`missing` / `unknown` 任一存在就不算完成，「被挡死」只关掉
@@ -331,7 +367,8 @@ function rowCoverage(row: SeriesView | undefined, intentIds: ReadonlySet<string>
     if (segment.status === 'missing' || segment.status === 'unknown') incomplete = true;
     else if (isCoveredStatus(segment.status)) progressMs += segment.to - segment.from;
   }
-  const span = to - from;
+  // 分母是「被要求过的」时间总量，不是段的包络：见 wantedSpan。
+  const span = wantedSpan(row) ?? (to - from);
   const progress = span <= 0
     ? (incomplete ? 0 : 1)
     : Math.min(1, Math.max(0, progressMs / span));

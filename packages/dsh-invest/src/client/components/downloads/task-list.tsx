@@ -53,9 +53,10 @@ export interface TaskListProps {
   readonly tasks: readonly TaskView[];
   /** 只读实例：写按钮一律禁用（详情仍可点）。 */
   readonly readOnly: boolean;
-  readonly onPause: (intentId: string) => void;
-  readonly onResume: (intentId: string) => void;
-  readonly onRetry: (intentId: string) => void;
+  /** 卡片动作一次作用于这张卡的全部成员 Intent(页面顺序发写、只重读一次)。 */
+  readonly onPause: (intentIds: readonly string[]) => void;
+  readonly onResume: (intentIds: readonly string[]) => void;
+  readonly onRetry: (intentIds: readonly string[]) => void;
   readonly onDetail: (taskId: string) => void;
   /** 空列表时的「下载最近 90 天」模板。 */
   readonly onNew: () => void;
@@ -66,9 +67,10 @@ interface CardProps {
   readonly t: Translate;
   readonly task: TaskView;
   readonly readOnly: boolean;
-  readonly onPause: (intentId: string) => void;
-  readonly onResume: (intentId: string) => void;
-  readonly onRetry: (intentId: string) => void;
+  /** 卡片动作一次作用于这张卡的全部成员 Intent(页面顺序发写、只重读一次)。 */
+  readonly onPause: (intentIds: readonly string[]) => void;
+  readonly onResume: (intentIds: readonly string[]) => void;
+  readonly onRetry: (intentIds: readonly string[]) => void;
   readonly onDetail: (taskId: string) => void;
 }
 
@@ -118,7 +120,13 @@ export function TaskList({
         <div className="dsh-invest-downloads-empty" data-testid="downloads-task-empty">
           <p className="dsh-invest-downloads-empty-title">{t('downloads.empty.title')}</p>
           <p className="dsh-invest-downloads-empty-body">{t('downloads.empty.body')}</p>
-          <button type="button" className="dsh-invest-downloads-action is-primary" data-action="template-90d" onClick={onNew}>
+          <button
+            type="button"
+            className="dsh-invest-downloads-action is-primary"
+            data-action="template-90d"
+            disabled={readOnly}
+            onClick={onNew}
+          >
             {t('downloads.empty.cta')}
           </button>
         </div>
@@ -250,7 +258,7 @@ function TaskCard({ t, task, readOnly, onPause, onResume, onRetry, onDetail }: C
               className="dsh-invest-downloads-action"
               data-action="pause"
               disabled={readOnly}
-              onClick={() => { for (const id of task.intentIds) onPause(id); }}
+              onClick={() => { onPause(task.intentIds); }}
             >
               {t('downloads.pause')}
             </button>
@@ -261,7 +269,7 @@ function TaskCard({ t, task, readOnly, onPause, onResume, onRetry, onDetail }: C
               className="dsh-invest-downloads-action"
               data-action="resume"
               disabled={readOnly}
-              onClick={() => { for (const id of task.intentIds) onResume(id); }}
+              onClick={() => { onResume(task.intentIds); }}
             >
               {t('downloads.resume')}
             </button>
@@ -272,7 +280,7 @@ function TaskCard({ t, task, readOnly, onPause, onResume, onRetry, onDetail }: C
               className="dsh-invest-downloads-action"
               data-action="retry"
               disabled={readOnly}
-              onClick={() => { for (const id of task.intentIds) onRetry(id); }}
+              onClick={() => { onRetry(task.intentIds); }}
             >
               {t('downloads.retry')}
             </button>
