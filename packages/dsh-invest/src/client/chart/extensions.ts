@@ -1338,7 +1338,12 @@ export function installVelaExtensions(): void {
       } catch {
         current = undefined;
       }
-      const chartView: StockDetailChart = {
+      /*
+       * 每次活动 cell 变化都造一个新的 view：组件按 `chart` 引用重订阅，
+       * 如果复用同一个对象，onChart 换了实例但 effect 不会重跑，旧 cell 的
+       * market:changed 就再也收不到了。
+       */
+      const makeChartView = (): StockDetailChart => ({
         get symbol() { return ctx.symbol; },
         on(event: 'market:changed' | 'theme:changed', handler: () => void): () => void {
           try {
@@ -1354,7 +1359,8 @@ export function installVelaExtensions(): void {
             return undefined;
           }
         },
-      };
+      });
+      let chartView = makeChartView();
       const handle = mountStockDetailPanel({
         chart: chartView,
         body,
@@ -1364,7 +1370,11 @@ export function installVelaExtensions(): void {
         tabStore: detailTabStore(),
       });
       return {
-        onChart: (next) => { current = next; handle.onChart(chartView); },
+        onChart: (next) => {
+          current = next;
+          chartView = makeChartView();
+          handle.onChart(chartView);
+        },
         onOpen: () => { handle.onOpen(); },
         destroy: () => { handle.destroy(); },
       };
