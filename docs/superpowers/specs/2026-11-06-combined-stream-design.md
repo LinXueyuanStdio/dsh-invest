@@ -329,8 +329,15 @@ const batch: VenueStreamBatch = {
   3 条订阅 → **1 条** socket；9 秒后仍是 1 条，三条 `transports()` 都是 `websocket`；
   掐断这条连接 → **只重连 1 次**（不是 3 条各一次）、只 warn 一行，5 秒后三条都恢复
   推送（K 线数从 4 涨到 8）。这就是 §8.3 的「一次断线一条重连链」。
-- 未做：界面里开 10 个面板再用 `lsof` 数一遍（需要真实 GUI 与会话）。上面两条已经
-  覆盖「一条连接 / 动态增订 / 按频道派发 / 一条重连链」；要补按 §8.1 的命令跑一次。
+- **界面级 e2e 已补**（`e2e/stream/01-single-upstream.spec.ts`，2026-11-06 本机通过）：
+  隔离的 DSH_HOME + 临时工作区里，paper Run 盯 `BTC/USDT` + `ETH/USDT`，再把图表切回来
+  叠一只 —— 宿主到 `data-stream.binance.vision:443` 的 CONNECT 隧道**全程只有 1 条**
+  （等它出现后采样 15 秒峰值 = 1；图表起来后仍是 1）。合并之前这里是 2~3 条。
+  观测点不是 `lsof` 而是工作区设置里指向测试自带代理的 `proxy.url`：这台机器上
+  Playwright worker 里的 `lsof` 看不到 e2e 宿主进程的 socket（同一条命令在 shell 里
+  能看见），代理是唯一稳定的观测点，且它测的正是宿主真实的出站路径。
+- 未做：界面里开 10 个**图表标签**（这个 UI 一次只活一张 Vela，多图不会同时订阅；
+  多序列的真实来源是盯盘的白名单/持仓），所以 e2e 用「盯盘两只 + 图表一只」。
 
 `docs/architecture/05-data.md` §4.2 的第一句现在写的是「`host/feed/live.ts`：**每条**
 `(venue, ticker, timeframe)` 先建 WebSocket」。合并流落地后这句是错的，要改成
