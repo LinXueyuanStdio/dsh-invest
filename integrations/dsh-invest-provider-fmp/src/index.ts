@@ -1,12 +1,14 @@
 /**
  * 宿主半入口:把 Financial Modeling Prep 的美股行情注册进核心的微内核。
  *
- * 两个面:
+ * 三个面:
  *  · `investSources`    —— 美股 EOD venue(图表 / 自选 / 标的目录)
  *  · `investLakeVenues` —— 日线历史采集驱动
+ *  · `investDetails`    —— 标的详情的简况 / 资讯(美股)
  *
  * 本模块**不** value-import 核心,也不被核心 import —— 两侧只共享类型契约。
- * 核心不认识 FMP;缺了这个包,图表里就没有 `FMP.HOST`,湖里也没有 `fmp/stock`。
+ * 核心不认识 FMP;缺了这个包,图表里就没有 `FMP.HOST`,湖里也没有 `fmp/stock`,
+ * 详情面板的美股简况/资讯会显示 `not-covered`。
  *
  * 与其它 provider 的唯一差别是**需要 API Key**:配置里给一个明文 `apiKey`(逃生口)
  * 或一个引用名 `apiKeyEnv`(默认 `FMP_API_KEY`),值由宿主凭据域/启动环境持有。
@@ -17,6 +19,7 @@
 
 import { readConfig, type ConfigInput } from './config.ts';
 import { createFmpAuth, type FmpCredentialOptions } from './host/auth.ts';
+import { fmpDetailProvider } from './host/detail.ts';
 import { createFmpDriver } from './host/lake.ts';
 import { createFmpVenue } from './host/venue.ts';
 import {
@@ -89,5 +92,6 @@ export function apply(ctx: CtxLike, config?: ConfigInput): void {
       }),
     }],
     lakeDrivers: [(http) => createFmpDriver(http, { auth })],
+    details: [fmpDetailProvider({ auth })],
   });
 }

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- 新增标的详情 provider `fmp:stock`(`investDetails`):美股「简况」走
+  `stable/profile`(公司概况 / 公司简介 / 代码与识别),「资讯」走
+  `stable/news/stock`(`cursor` 当页码透传)。**不提供盘口**:FMP 的 quote 只有
+  一档 bid/ask,不拿它冒充五档。缺 Key → `unavailable`(指路凭据缝),402/404 →
+  `not-covered`,429 → `rate-limited`,5xx/网络 → `upstream-error`;Key 只在请求头。
 - 声明美股常规交易时钟（`America/New_York`，09:30–16:00；不猜盘前盘后；声明 2026 年 NYSE 休市日与 `requiresApiKey`）。
 
 

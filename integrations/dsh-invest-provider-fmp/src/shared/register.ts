@@ -1,14 +1,15 @@
 /**
  * 把 FMP 的数据面接进核心的注册表。
  *
- * 本包注册两个面:
+ * 本包注册三个面:
  *
  *  · `investSources`    —— 美股 EOD venue(图表 / 自选 / 目录)
  *  · `investLakeVenues` —— 行情湖驱动(日线历史采集)
+ *  · `investDetails`    —— 标的详情的简况 / 资讯 provider
  *
  * 三条纪律,少一条都会变成静默失效:
  *
- * 1. **每条服务单独 `ctx.inject`**:两个服务到位时机不同,合成一次会让「晚到的
+ * 1. **每条服务单独 `ctx.inject`**:三个服务到位时机不同,合成一次会让「晚到的
  *    那一个」把另一个也一起挡住。
  * 2. **服务缺席/形状不符只告警**:装错 profile 的症状应该是一行日志,而不是让宿主
  *    起不来。
@@ -20,7 +21,7 @@
  * @module dsh-invest-provider-fmp/shared/register
  */
 
-import type { LakeDriverFactory, PluginSourceInfo, Venue } from 'dsh-invest';
+import type { DetailProvider, LakeDriverFactory, PluginSourceInfo, Venue } from 'dsh-invest';
 import { LOG_PREFIX } from './descriptor.ts';
 
 /** 注册一条源的形状(与核心 `SourceRegistration` 结构一致)。 */
@@ -54,6 +55,7 @@ export interface CtxLike {
 export interface Registrations {
   readonly sources?: readonly SourceRegistrationLike[];
   readonly lakeDrivers?: readonly LakeDriverFactory[];
+  readonly details?: readonly DetailProvider[];
 }
 
 /** 服务对象的形状再证一次(cordis 的 get 返回 unknown)。 */
@@ -136,6 +138,7 @@ function wire<T>(
 export function registerAll(ctx: CtxLike, registrations: Registrations): void {
   wire(ctx, 'investSources', '数据源', registrations.sources ?? [], true);
   wire(ctx, 'investLakeVenues', '行情湖驱动', registrations.lakeDrivers ?? []);
+  wire(ctx, 'investDetails', '详情 provider', registrations.details ?? []);
 }
 
 /**

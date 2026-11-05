@@ -2,12 +2,13 @@
 
 把 **Financial Modeling Prep(FMP)** 的美股行情注册进核心 `dsh-invest` 的微内核。
 
-装上它,核心就多出三样东西:
+装上它,核心就多出四样东西:
 
 ```text
 图表:  FMP.HOST:AAPL          (设置页显示为「FMP 美股」)
 自选:  fmp:AAPL
 行情湖: fmp / stock / trade / 1d
+标的详情: 简况 / 资讯          (美股;盘口不提供)
 ```
 
 同时,图表的选择器多出一份**标的目录**:付费订阅读 FMP 的全量名录
@@ -102,6 +103,40 @@ FMP_API_KEY=你的key dsh web
 
 形状不对的 ticker 在**请求前**折成 `not-covered`,不打上游。
 
+## 标的详情(简况 / 资讯)
+
+装上本包后,「标的详情」面板对 `FMP.HOST:<代码>` 会多出两个 tab 的数据。
+provider 的 id 是 **`fmp:stock`**,`accepts` 只认 `fmp` venue 下形状合法的代码
+(与图表的 `FMP.HOST` 规则同一份 `fmpSymbolOf`)。
+
+| section | 端点 | 面板里看到什么 |
+|---|---|---|
+| `profile` | `stable/profile` | 公司概况(名称/代码/交易所/板块/行业/CEO/员工/国家/上市日/市值/官网/电话/地址)、公司简介(全段描述)、代码与识别(CIK/ISIN/CUSIP/币种) |
+| `news` | `stable/news/stock` | 标题、来源(`publisher`)、时间、摘要、`http(s)` 外链;`cursor` 当页码透传 |
+
+**不提供 `depth`(盘口)**:FMP 的 `quote` 只有一档 bid/ask,不是五档盘口。
+把它画成「盘口」比空态更糟,所以美股标的的盘口 tab 显示空态 —— 这是预期。
+
+Key 与其它面走同一条缝(见上一节):缺 Key 时两个 section 都返回
+`unavailable`,消息指路凭据缝,不打上游;Key 只放在请求头,不进 URL、不进日志、
+也不进返回消息。
+
+| 上游 | 面板里的结果 |
+|---|---|
+| 200 + 空数组(这个代码 FMP 不认) | `not-covered` |
+| 402(免费订阅不覆盖这个端点/标的) | `not-covered`,说明订阅 |
+| 401(Key 无效) | `unavailable`,说明认证失败 |
+| 429 | `rate-limited`,`retryable` |
+| 5xx / 网络异常 | `upstream-error`,`retryable` |
+
+两个已知缺口(不假装有):
+
+- **新闻时间按 UTC 解释**。FMP 的 `publishedDate` 不带时区标记;本包按 UTC 折
+  epoch(与它的其它时间戳一致)。如果上游实际给的是美东时间,相对时间会偏
+  4–5 小时 —— 同一次响应内的先后顺序不受影响。面板只做相对时间显示。
+- **市值是紧凑写法**(`3.90T USD` / `412.5B USD`),不是精确到元的数字;员工人数
+  加千分位。上游给 `null` 的字段直接省略,不写成 0。
+
 ## 周期
 
 周期表**恒为全集**:`1/5/15/30/60/240/D/W/M`(D 是 FMP 原生周期,周/月由日线
@@ -132,7 +167,7 @@ FMP 标的时,会先看到上面那句说明 —— 在图表头部把周期切�
 
 ## 契约
 
-两条注册面,各自动态注入、各自失败开放:
+三条注册面,各自动态注入、各自失败开放:
 
 ```ts
 // 行情 / 目录
@@ -152,6 +187,15 @@ interface BarSource {
   listInstruments(): Promise<InstrumentFile[]>;
   fetchBars(request): Promise<BarPage>;      // 只承诺 1d
 }
+
+// 标的详情
+interface DetailProvider {
+  id: 'fmp:stock';
+  accepts({ venue, ticker }): boolean;
+  profile(query, ports): Promise<DetailResult<ProfileDocument>>;
+  news(query, ports): Promise<DetailResult<NewsFeed>>;
+  // 没有 depth
+}
 ```
 
 插件通过核心的注册表登记它们:
@@ -162,6 +206,9 @@ ctx.inject(['investSources'], (injected) => {
 });
 ctx.inject(['investLakeVenues'], (injected) => {
   injected.get('investLakeVenues').register((http) => createFmpDriver(http, { auth }));
+});
+ctx.inject(['investDetails'], (injected) => {
+  injected.get('investDetails').register(fmpDetailProvider({ auth }));
 });
 ```
 

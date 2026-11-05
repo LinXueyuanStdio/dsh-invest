@@ -12,21 +12,25 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** 记录两个服务各自的注册项。 */
+/** 记录三个服务各自的注册项。 */
 function harness(): {
   ctx: CtxLike;
   sources: unknown[];
   drivers: unknown[];
+  details: unknown[];
 } {
   const sources: unknown[] = [];
   const drivers: unknown[] = [];
+  const details: unknown[] = [];
   const ctx: CtxLike = {
     get: () => undefined,
     inject: (services, callback) => {
       const [service] = services;
       callback({
         get: () => ({ register: (entry: unknown) => {
-          (service === 'investSources' ? sources : drivers).push(entry);
+          (service === 'investSources'
+            ? sources
+            : service === 'investDetails' ? details : drivers).push(entry);
           return () => { /* disposer */ };
         } }),
         effect: (fn) => { fn(); },
@@ -34,7 +38,7 @@ function harness(): {
     },
     effect: (fn) => { fn(); },
   };
-  return { ctx, sources, drivers };
+  return { ctx, sources, drivers, details };
 }
 
 describe('apply', () => {
@@ -42,12 +46,14 @@ describe('apply', () => {
     expect(name).toBe('dsh-invest-provider-fmp');
   });
 
-  it('注册一个 venue 与一个湖驱动工厂', () => {
+  it('注册一个 venue、一个湖驱动工厂与一个详情 provider', () => {
     vi.spyOn(console, 'info').mockImplementation(() => {});
-    const { ctx, sources, drivers } = harness();
+    const { ctx, sources, drivers, details } = harness();
     apply(ctx);
     expect(sources).toHaveLength(1);
     expect(drivers).toHaveLength(1);
+    expect(details).toHaveLength(1);
+    expect((details[0] as { id: string }).id).toBe('fmp:stock');
     const source = sources[0] as { descriptor: Record<string, unknown>; venue: { id: string } };
     expect(source.descriptor['id']).toBe('fmp');
     expect(source.descriptor['assetClass']).toBe('equity');
