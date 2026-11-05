@@ -9,9 +9,11 @@
  */
 
 import {
+  registerChartType,
   registerIcon,
   registerSidePanel,
   registerWidgetAction,
+  type ChartTypeDefinition,
   type SidePanelDescriptor,
   type WidgetActionDescriptor,
 } from '@luxalgo/vela/plugin';
@@ -27,5 +29,8 @@ export const velaSeams: ContributionSeams = {
   },
   icon: {
     registerIcon: (id, svg) => { registerIcon(id, svg); },
+  },
+  chartType: {
+    registerChartType: (def) => { registerChartType(def as ChartTypeDefinition); },
   },
 };
