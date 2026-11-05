@@ -87,6 +87,12 @@ interface Connection {
   state: 'connecting' | 'open' | 'down';
   /** 频道 → 订阅者。 */
   readonly channels: Map<string, Set<ChannelSink>>;
+  /** 已经交给上游的频道(建连 URL 里带的,或发过 SUBSCRIBE 的)。 */
+  readonly sent: Set<string>;
+  /** 还没跟上游说过的增 / 删;同一轮事件循环里的增删合成一帧。 */
+  readonly pendingAdd: Set<string>;
+  readonly pendingRemove: Set<string>;
+  flushTimer: ReturnType<typeof setTimeout> | undefined;
   /** 每次建连/丢弃推进它:异步 `connect` 回来时靠它判断这一枪是否作废。 */
   generation: number;
   closed: boolean;
@@ -128,6 +134,18 @@ function discardSocket(socket: LiveSocket): void {
   }
 }
 
+/** 一帧最多带多少个频道:入站消息预算是 5 条/秒(ping/pong 也算),合并得越狠越安全。 */
+const CONTROL_FRAME_CHANNELS = 200;
+
+/** 把一组频道按每帧上限切开。 */
+function chunksOf(channels: readonly string[]): string[][] {
+  const chunks: string[][] = [];
+  for (let index = 0; index < channels.length; index += CONTROL_FRAME_CHANNELS) {
+    chunks.push(channels.slice(index, index + CONTROL_FRAME_CHANNELS));
+  }
+  return chunks;
+}
+
 /** 把一帧原始数据解成 JSON 值;解不出来返回 undefined(由调用方丢掉这一帧)。 */
 function decodePayload(raw: unknown): unknown {
   if (typeof raw !== 'string' && !(raw instanceof Uint8Array)) return raw;
@@ -165,11 +183,64 @@ export function createChannelPool(options: ChannelPoolOptions): ChannelPool {
     }
   };
 
+  /** 清掉一条连接上的定时器(关机与失败都要清,否则重连链会在关了之后继续跑)。 */
+  const clearTimers = (connection: Connection): void => {
+    if (connection.flushTimer !== undefined) clearTimeout(connection.flushTimer);
+    connection.flushTimer = undefined;
+  };
+
+  /** 发一帧控制消息;连接没开就什么都不做(握手期的增删靠 `pending` 补)。 */
+  const sendControl = (connection: Connection, frame: unknown): void => {
+    const socket = connection.socket;
+    if (connection.state !== 'open' || socket === undefined) return;
+    try {
+      socket.send(JSON.stringify(frame));
+    } catch (error) {
+      warnOnce(connection, 'send', `行情控制帧发送失败(已忽略):${String(error)}`);
+    }
+  };
+
+  /** 把这一轮攒下的增删合成帧发出去。 */
+  const flush = (connection: Connection): void => {
+    connection.flushTimer = undefined;
+    // 没开就原样留着:连上之后 `open` 会再调一次,那时才真的订。
+    if (connection.closed || connection.state !== 'open') return;
+    const toSubscribe = [...connection.pendingAdd].filter(
+      (channel) => connection.channels.has(channel) && !connection.sent.has(channel),
+    );
+    const toUnsubscribe = [...connection.pendingRemove].filter(
+      (channel) => !connection.channels.has(channel) && connection.sent.has(channel),
+    );
+    connection.pendingAdd.clear();
+    connection.pendingRemove.clear();
+    const subscribe = options.stream.batch.subscribe;
+    if (subscribe !== undefined) {
+      for (const chunk of chunksOf(toSubscribe)) {
+        sendControl(connection, subscribe(chunk));
+        for (const channel of chunk) connection.sent.add(channel);
+      }
+    }
+    const unsubscribe = options.stream.batch.unsubscribe;
+    if (unsubscribe !== undefined) {
+      for (const chunk of chunksOf(toUnsubscribe)) {
+        sendControl(connection, unsubscribe(chunk));
+        for (const channel of chunk) connection.sent.delete(channel);
+      }
+    }
+  };
+
+  /** 同一轮事件循环里的增/删合并成一帧(入站消息预算是 5 条/秒)。 */
+  const scheduleFlush = (connection: Connection): void => {
+    if (connection.closed || connection.flushTimer !== undefined) return;
+    connection.flushTimer = setTimeout(() => { flush(connection); }, 0);
+  };
+
   /** 关机:丢 socket、从表里删掉。 */
   const closeConnection = (connection: Connection): void => {
     if (connection.closed) return;
     connection.closed = true;
     connection.generation += 1;
+    clearTimers(connection);
     const socket = connection.socket;
     connection.socket = undefined;
     connection.state = 'down';
@@ -180,6 +251,7 @@ export function createChannelPool(options: ChannelPoolOptions): ChannelPool {
   /** 连接失败:置 down、丢 socket、通知所有订阅者。 */
   const fail = (connection: Connection, reason: string): void => {
     if (connection.closed) return;
+    clearTimers(connection);
     connection.state = 'down';
     connection.generation += 1;
     const socket = connection.socket;
@@ -216,6 +288,8 @@ export function createChannelPool(options: ChannelPoolOptions): ChannelPool {
     socket.onopen = () => {
       if (connection.socket !== socket) return;
       connection.state = 'open';
+      // 握手期间挂上来的频道在这一帧补上;URL 已经带全时这里什么都不发。
+      flush(connection);
       notify(connection, 'up');
     };
     socket.onmessage = (event) => {
@@ -247,6 +321,7 @@ export function createChannelPool(options: ChannelPoolOptions): ChannelPool {
     }
     const mine = ++connection.generation;
     connection.state = 'connecting';
+    for (const channel of channels) connection.sent.add(channel);
     let created: LiveSocket | Promise<LiveSocket>;
     try {
       created = options.connect(url, connection.query);
@@ -278,6 +353,10 @@ export function createChannelPool(options: ChannelPoolOptions): ChannelPool {
       socket: undefined,
       state: 'down',
       channels: new Map(),
+      sent: new Set(),
+      pendingAdd: new Set(),
+      pendingRemove: new Set(),
+      flushTimer: undefined,
       generation: 0,
       closed: false,
       warned: new Set(),
@@ -292,7 +371,13 @@ export function createChannelPool(options: ChannelPoolOptions): ChannelPool {
     sinks.delete(sink);
     if (sinks.size > 0) return;
     connection.channels.delete(channel);
-    if (connection.channels.size === 0) closeConnection(connection);
+    connection.pendingAdd.delete(channel);
+    if (connection.channels.size === 0) {
+      closeConnection(connection);
+      return;
+    }
+    if (connection.sent.has(channel)) connection.pendingRemove.add(channel);
+    scheduleFlush(connection);
   };
 
   return {
@@ -312,6 +397,12 @@ export function createChannelPool(options: ChannelPoolOptions): ChannelPool {
       if (sinks === undefined) {
         sinks = new Set();
         current.channels.set(input.channel, sinks);
+        if (current.sent.has(input.channel)) {
+          // 上游已经订着这条(另一个订阅者刚走又回来):撤销那次退订,不再发帧。
+          current.pendingRemove.delete(input.channel);
+        } else {
+          current.pendingAdd.add(input.channel);
+        }
       }
       sinks.add(sink);
       if (fresh) connectNow(current);
@@ -319,6 +410,7 @@ export function createChannelPool(options: ChannelPoolOptions): ChannelPool {
       // `live.ts` 白打一次 REST 轮询。
       if (current.state === 'open') safely(() => sink.up(), warn);
       else if (current.state === 'down') safely(() => sink.down(), warn);
+      scheduleFlush(current);
       let done = false;
       return {
         stop() {
