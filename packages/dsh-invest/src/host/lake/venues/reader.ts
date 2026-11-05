@@ -28,6 +28,18 @@ const BAR_GAP_FACTOR = 1.5;
 const READER_INTENT_PREFIX = 'lake-reader:';
 
 /**
+ * 删一条读面自己的回填 Intent：与 `DELETE /lake/intents/:id` 同一套清理。
+ *
+ * 只删命令会留下指向不存在 Intent 的暂停/完成事实（界面里表现为「暂停了一条已经不在的
+ * 任务」），所以暂停与完成一起清。尝试日志是历史，保留。
+ */
+async function removeReaderIntent(current: LakeRouteDeps, intentId: string): Promise<void> {
+  await current.intents.remove(intentId);
+  await current.suppressions.removeIntent(intentId);
+  await current.completions.remove(intentId);
+}
+
+/**
  * 在 `[range.from, range.to]` 内找覆盖缺口。
  *
  * `times` 是已覆盖的记录时刻（bar 传空数组，只看首尾）。容差用于吸收边界抖动：
@@ -142,30 +154,61 @@ export function createLakeReader(deps: () => LakeRouteDeps | undefined): LakeRea
        *
        * 每条序列**只留一条** reader 自己的 Intent（requestId 固定为序列 id）：读面的
        * 窗口是滚动的，按 `from/to` 建单会让 intents.json 随每次读长一条、已完成的
-       * 一次性 Intent 永远没人回收。窗口变了就换掉旧的那条（命令是幂等资源，不是历史）。
+       * 一次性 Intent 永远没人回收。
+       *
+       * 替换的判据是「旧的**已完成**」而不是「旧的没盖住当前窗口」：
+       *  - 旧的还有缺口（滚动窗口只往后走、或这次只看其中一段）→ 合并窗口
+       *    `[min(from), max(to)]`，否则旧窗口没做完的部分会被这次读悄悄丢掉；
+       *  - 旧的已经覆盖完 → 换一条新的（删一条已完成的命令不丢任何工作）。
+       * 暂停中的 reader Intent 不删也不建（尊重用户的暂停），这次读只是不排回填。
        */
       let jobId: string | undefined;
       if (options?.backfill === true && missing.length > 0) {
         const requestId = `${READER_INTENT_PREFIX}${seriesIdOf(key)}`;
         const at = current.now();
-        const existing = (await current.intents.read()).intents.find(
-          (intent) => intent.requestId === requestId,
-        );
+        const file = await current.intents.read();
+        const existing = file.intents.find((intent) => intent.requestId === requestId);
+        let wanted: { from: number; to: number } = { from: range.from, to: range.to };
+        let reuse = false;
         if (existing !== undefined) {
-          const target = existing.target;
-          const covers = target.kind === 'range' && target.from <= range.from && target.to >= range.to;
-          if (covers) {
-            jobId = existing.id;
-          } else {
-            await current.intents.remove(existing.id);
+          const paused = (await current.suppressions.read()).items.some(
+            (item) => item.scope.kind === 'intent' && item.scope.intentId === existing.id,
+          );
+          if (paused) {
+            return { complete: missing.length === 0, missing };
           }
+          const target = existing.target;
+          const oldMissing = target.kind === 'range'
+            ? missingSegments(
+              { from: target.from, to: target.to },
+              covered === undefined ? undefined : { first: covered.firstTs, last: covered.lastTs },
+              [],
+              TF_MS[key.tf] * BAR_GAP_FACTOR,
+            )
+            : undefined;
+          const done = oldMissing !== undefined && oldMissing.length === 0;
+          if (target.kind === 'range' && !done) {
+            wanted = {
+              from: Math.min(target.from, range.from),
+              to: Math.max(target.to, range.to),
+            };
+            if (target.from === wanted.from && target.to === wanted.to) {
+              jobId = existing.id;
+              reuse = true;
+            }
+          } else if (target.kind === 'range' && done
+            && target.from <= range.from && target.to >= range.to) {
+            jobId = existing.id;
+            reuse = true;
+          }
+          if (!reuse) await removeReaderIntent(current, existing.id);
         }
-        if (jobId === undefined) {
+        if (!reuse && jobId === undefined) {
           jobId = (await current.intents.create({
             requestId,
             venue: key.venue,
             marketType: key.marketType,
-            target: { kind: 'range', from: range.from, to: range.to },
+            target: { kind: 'range', from: wanted.from, to: wanted.to },
             selector: { kind: 'list', symbols: [key.symbol], frozen: true, resolvedAt: at },
             kinds: [key.kind],
             tfs: [key.tf],

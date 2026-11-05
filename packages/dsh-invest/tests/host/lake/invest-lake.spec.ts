@@ -139,9 +139,9 @@ describe('createLakeReader', () => {
     }, 0);
   });
 
-  it('同一序列只留一条 reader Intent：窗口变大时换掉旧的，不随每次读长一条', async () => {
-    const root = await tempLake();
-    const existing = {
+  /** 一条旧 reader Intent + 可注入的暂停事实。 */
+  function readerIntent(overrides: Record<string, unknown> = {}) {
+    return {
       id: 'in_old',
       requestId: 'lake-reader:binance:usdm:BTCUSDT:trade:5m',
       venue: 'binance',
@@ -151,24 +151,71 @@ describe('createLakeReader', () => {
       kinds: ['trade' as const],
       tfs: ['5m' as const],
       createdAt: 0,
+      ...overrides,
     };
+  }
+
+  function readerWith(root: string, intents: readonly unknown[], paused: readonly string[] = []) {
     const create = vi.fn(async () => ({ intent: { id: 'in_new' }, revision: 2 }));
     const remove = vi.fn(async () => ({ removed: true, revision: 2 }));
-    const deps = {
+    const removeIntent = vi.fn(async () => ({ version: 1 as const, items: [] }));
+    const removeCompletion = vi.fn(async () => ({ version: 1 as const, items: {} }));
+    const deps: LakeRouteDeps = {
       ...fakeDeps(root, create),
       intents: {
-        read: async () => ({ version: 1 as const, revision: 1, intents: [existing] }),
+        read: async () => ({ version: 1 as const, revision: 1, intents: intents as never }),
         create,
         remove,
       },
+      suppressions: {
+        read: async () => ({
+          version: 1 as const,
+          items: paused.map((intentId) => ({ scope: { kind: 'intent' as const, intentId }, pausedAt: 0 })),
+        }),
+        set: async () => ({ version: 1 as const, items: [] }),
+        removeIntent,
+      },
+      completions: {
+        read: async () => ({ version: 1 as const, items: {} }),
+        remove: removeCompletion,
+      },
     };
-    const reader = createLakeReader(() => deps);
-    expect(await reader.ensure(key, { from: 0, to: 60_000 }, { backfill: true })).toMatchObject({ jobId: 'in_new' });
+    return { reader: createLakeReader(() => deps), create, remove, removeIntent, removeCompletion };
+  }
+
+  it('旧的还没做完 + 窗口往后滚 → 合并窗口，丢掉旧窗口的缺口', async () => {
+    const root = await tempLake();
+    const { reader, create, remove, removeIntent, removeCompletion } = readerWith(root, [readerIntent()]);
+    expect(await reader.ensure(key, { from: 30_000, to: 60_000 }, { backfill: true }))
+      .toMatchObject({ jobId: 'in_new' });
     expect(remove).toHaveBeenCalledWith('in_old');
+    // 与 DELETE /lake/intents/:id 同一套清理：暂停/完成一起清，尝试日志保留。
+    expect(removeIntent).toHaveBeenCalledWith('in_old');
+    expect(removeCompletion).toHaveBeenCalledWith('in_old');
     expect(create).toHaveBeenCalledWith(expect.objectContaining({
       requestId: 'lake-reader:binance:usdm:BTCUSDT:trade:5m',
       target: { kind: 'range', from: 0, to: 60_000 },
     }), 0);
+  });
+
+  it('旧的还没做完、这次只要其中一段 → 复用旧的，不删不建', async () => {
+    const root = await tempLake();
+    const { reader, create, remove } = readerWith(root, [
+      readerIntent({ target: { kind: 'range', from: 0, to: 60_000 } }),
+    ]);
+    expect(await reader.ensure(key, { from: 0, to: 30_000 }, { backfill: true }))
+      .toMatchObject({ jobId: 'in_old' });
+    expect(remove).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('暂停中的 reader Intent 不删也不建（尊重暂停）', async () => {
+    const root = await tempLake();
+    const { reader, create, remove } = readerWith(root, [readerIntent()], ['in_old']);
+    const result = await reader.ensure(key, { from: 30_000, to: 60_000 }, { backfill: true });
+    expect(result.jobId).toBeUndefined();
+    expect(remove).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
   });
 
   it('不要求 backfill 时只报缺段，不建 Intent', async () => {
