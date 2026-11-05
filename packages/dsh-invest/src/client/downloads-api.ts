@@ -439,7 +439,7 @@ export interface DownloadsApi {
   getChecks(query?: MissingChecksQuery): Promise<MissingChecksResult>;
   upsertCheck(row: MissingCheckView): Promise<MissingCheckResult>;
   getCalendar(query: CalendarQuery): Promise<CalendarResult>;
-  /** 整表替换；host P3 的响应形状尚未落地，成功不要求返回 `calendar`。 */
+  /** 整表替换（host 已实现 `PUT /lake/calendar`）；成功不要求返回 `calendar`。 */
   putCalendar(rows: readonly CalendarRow[]): Promise<void>;
 }
 

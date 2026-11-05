@@ -152,6 +152,17 @@ export type SelectorInput =
   | { readonly kind: 'all' }
   | { readonly kind: 'rank'; readonly rank: number };
 
+/** 目录的实时条数：只读，失败按 0（索引为空时的兜底，见 `/lake/markets`）。 */
+async function liveInstrumentCount(driver: { readonly bars: { listInstruments?(): Promise<readonly unknown[]> } }): Promise<number> {
+  const list = driver.bars.listInstruments;
+  if (typeof list !== 'function') return 0;
+  try {
+    return (await list.call(driver.bars)).length;
+  } catch {
+    return 0;
+  }
+}
+
 function queryOf(url: string | undefined): URLSearchParams {
   const index = (url ?? '').indexOf('?');
   return new URLSearchParams(index < 0 ? '' : (url ?? '').slice(index + 1));
@@ -173,7 +184,8 @@ function messageOf(error: unknown): string {
 /**
  * `/lake/markets` 的一行：市场能力 + 名录标的数 + 运行时健康/速率。
  *
- * `symbols` 是 `_meta/instruments.index.json` 里的条数（0 = 还没抓过目录，不是「未知」）；
+ * `symbols` 优先取 `_meta/instruments.index.json` 的条数；索引里没有这个市场时改问上游
+ * 一次（只读兜底）——新湖/刷新失败时它仍然如实回答，而不是把市场藏起来。
  * `rate` 只有 `weightPerMinute` 是驱动契约字段，另外两个没有真源时如实写 `null`。
  */
 export interface MarketView {
@@ -369,23 +381,45 @@ function tfsOf(raw: unknown): readonly Timeframe[] | undefined {
   return [...new Set(raw as Timeframe[])];
 }
 
+/**
+ * `selector` 的三种合法形状。
+ *
+ * 多余的键一律拒绝：`{kind:'rank', rank, order}`（旧订阅的 `order: 'quoteVolume'`）曾被
+ * 静默丢弃 —— 调用方以为按成交量排了序，实际拿到的是目录顺序。宁可 400 也不猜。
+ */
+const SELECTOR_INPUT_KEYS: Readonly<Record<SelectorInput['kind'], ReadonlySet<string>>> = {
+  list: new Set(['kind', 'symbols']),
+  all: new Set(['kind']),
+  rank: new Set(['kind', 'rank']),
+};
+
 function selectorInputOf(raw: unknown): SelectorInput | undefined {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
   const record = raw as Record<string, unknown>;
   const kind = record['kind'];
   if (kind === 'list') {
+    if (extraSelectorKey(record, kind) !== undefined) return undefined;
     const symbols = record['symbols'];
     if (!Array.isArray(symbols) || symbols.length === 0) return undefined;
     if (symbols.some((symbol) => typeof symbol !== 'string' || symbol === '')) return undefined;
     return { kind: 'list', symbols: [...new Set(symbols as string[])] };
   }
-  if (kind === 'all') return { kind: 'all' };
+  if (kind === 'all') {
+    if (extraSelectorKey(record, kind) !== undefined) return undefined;
+    return { kind: 'all' };
+  }
   if (kind === 'rank') {
+    if (extraSelectorKey(record, kind) !== undefined) return undefined;
     const rank = integerOf(record['rank']);
     if (rank === undefined || rank <= 0) return undefined;
     return { kind: 'rank', rank };
   }
   return undefined;
+}
+
+function extraSelectorKey(record: Record<string, unknown>, kind: SelectorInput['kind']): string | undefined {
+  const allowed = SELECTOR_INPUT_KEYS[kind];
+  return Object.keys(record).find((key) => !allowed.has(key));
 }
 
 function safeDecode(segment: string): string {
@@ -822,7 +856,8 @@ async function handleCreate(
     return;
   }
 
-  const frozen = action !== 'follow' || requested.kind === 'list';
+  // follow 的 selector 每轮重新解析（清单固定也不改变这一点），只有一次性动作才冻结快照。
+  const frozen = action !== 'follow';
   const selector: Selector = {
     kind: requested.kind,
     symbols: unique,
@@ -1041,12 +1076,18 @@ export async function handleLakeRoute(
         const market = deps.market(driver.id, marketType);
         if (market === undefined) continue;
         const status = await deps.health(driver.id, marketType);
+        const indexed = counts.get(`${driver.id}:${marketType}`) ?? 0;
+        /*
+         * 索引里一个都没有时改问上游一次（只读，不写盘）：名录刷新失败/还没跑的新湖上，
+         * 这里如实报 0 会让「新建下载」把整个市场当成不可选。`listInstruments` 本来就是
+         * 目录的权威，读一次比编一个数便宜。
+         */
+        const symbols = indexed > 0 ? indexed : await liveInstrumentCount(driver);
         markets.push({
           venue: driver.id,
           marketType,
           label: market.label,
-          // 名录缓存的标的数；没有索引时是 0 而不是「未知」—— 索引是唯一真源，不猜。
-          symbols: counts.get(`${driver.id}:${marketType}`) ?? 0,
+          symbols,
           kinds: market.kinds,
           timeframes: market.timeframes,
           calendar: market.calendar,
