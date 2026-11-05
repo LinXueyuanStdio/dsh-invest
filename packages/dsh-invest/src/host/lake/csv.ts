@@ -48,13 +48,20 @@ export function splitCsvLine(line: string): string[] | undefined {
       continue;
     }
     if (char === '"') {
-      // 引号只能开在字段开头；`a"b"` 这种手写残行不猜它想表达什么。
+      // 引号只能开在字段开头，前面允许排版空白（`, "x"` 是手写 CSV 的常态）；
+      // `a"b"` 这种残行不猜它想表达什么。
       if (closed || current.trim() !== '') return undefined;
       quoted = true;
+      // 开引号前的空白是排版，不能漏进值里 —— 否则 `, "Asia/Shanghai",`
+      // 会读成 ` Asia/Shanghai`，整行被当成坏行静默丢掉。
+      current = '';
       continue;
     }
-    // 引号闭合后只允许逗号或行尾；`"x"y` 不是任何合法 CSV 的字段。
-    if (closed) return undefined;
+    if (closed) {
+      // 闭合引号后到分隔符之间允许空白排版；非空白（`"x"y`）仍然不是合法字段。
+      if (char === ' ' || char === '\t') continue;
+      return undefined;
+    }
     current += char;
   }
   if (quoted) return undefined;

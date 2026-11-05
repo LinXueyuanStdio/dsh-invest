@@ -187,6 +187,22 @@ describe('lake checks（缺口台账 CSV）', () => {
     expect(parseChecksCsv(`${HEADER}\n${broken}`)).toEqual([]);
   });
 
+  it('引号前的排版空白不算进值；闭合引号到分隔符之间的空白同样是排版', () => {
+    const line = 'binance,usdm,BTCUSDT,trade,5m,2026-10-26T00:00:00.000Z,2026-10-26T00:05:00.000Z,other, "quoted, value" ,true, ,binance/usdm/BTCUSDT/trade/5m';
+    const [parsed] = parseChecksCsv(`${HEADER}\n${line}`);
+    expect(parsed?.reason).toBe('quoted, value');
+    expect(parsed?.evidenceUrl).toBeUndefined();
+    expect(parsed?.symbol).toBe('BTCUSDT');
+
+    // 引号内首尾空白仍然是内容；引号外首尾空白是排版。
+    const [spaced] = parseChecksCsv(`${HEADER}\nbinance,usdm, " BTCUSDT " ,trade,5m,2026-10-26T00:00:00.000Z,2026-10-26T00:05:00.000Z,other," a, b ",true,,`);
+    expect(spaced?.symbol).toBe(' BTCUSDT ');
+    expect(spaced?.reason).toBe(' a, b ');
+
+    // 闭合引号后跟非空白仍然不是合法字段。
+    expect(parseChecksCsv(`${HEADER}\nbinance,usdm,BTCUSDT,trade,5m,2026-10-26T00:00:00.000Z,2026-10-26T00:05:00.000Z,other,"x"y,true,,`)).toEqual([]);
+  });
+
   it('from > to 的行不合法（parse 返回空），checkKeyOf 含系列/周期/两端', () => {
     expect(parseChecksCsv(`${HEADER}\nbinance,usdm,BTCUSDT,trade,5m,2026-10-26T00:05:00.000Z,2026-10-26T00:00:00.000Z,other,x,true,,\n`)).toEqual([]);
     expect(checkKeyOf(row())).toBe(checkKeyOf(row({ reason: 'x' })));
