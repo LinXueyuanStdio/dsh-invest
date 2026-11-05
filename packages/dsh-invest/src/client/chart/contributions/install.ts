@@ -54,7 +54,7 @@ export interface ContributionSeams {
   readonly chartType: ChartTypeSeam;
   readonly nativeIndicator: NativeIndicatorSeam;
   readonly layer: RendererLayerSeam;
-  readonly layout: { registerLayout(definition: unknown): void };
+  readonly layout: { registerLayout(definition: unknown): void; unregisterLayout?(id: string): void };
   readonly ranking: RankingSeam;
   readonly defaultEngine: { registerDefaultEngine(language: string, make: () => unknown): () => void };
   readonly state: StateSeam;
@@ -146,8 +146,7 @@ function applyOne(
       applyLayer(contribution as ChartLayerContribution, { seam: options.seams.layer, warn: options.warn });
       return undefined;
     case 'layout':
-      applyLayout(contribution as ChartLayoutContribution, { seam: options.seams.layout, warn: options.warn });
-      return undefined;
+      return applyLayout(contribution as ChartLayoutContribution, { seam: options.seams.layout, warn: options.warn });
     case 'defaultEngine':
       return applyDefaultEngine(contribution as ChartDefaultEngineContribution, {
         seam: options.seams.defaultEngine,
@@ -246,7 +245,7 @@ export function startChartContributions(options: InstallOptions): () => void {
       }
     }
 
-    const ranks = registry.list<ChartRankContribution>('rank');
+    const ranks = registry.list('rank').map((entry) => entry as ChartRankContribution);
     const signature = ranks.map((entry) => entry.id).join('|');
     if (signature !== rankingSignature) {
       rankingSignature = signature;

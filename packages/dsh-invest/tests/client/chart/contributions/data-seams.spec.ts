@@ -52,11 +52,12 @@ describe('布局与默认引擎', () => {
   it('布局直传', () => {
     const seen: unknown[] = [];
     const definition = { id: 'p:grid', rows: 2 };
-    applyLayout({ id: 'p:grid', definition }, {
+    const off = applyLayout({ id: 'p:grid', definition }, {
       seam: { registerLayout: (def) => { seen.push(def); } },
       warn: () => {},
     });
     expect(seen).toEqual([definition]);
+    expect(() => off()).not.toThrow();
   });
 
   it('同 language 的第二个默认引擎只警告，不覆盖', () => {
