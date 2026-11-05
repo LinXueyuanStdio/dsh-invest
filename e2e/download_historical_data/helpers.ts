@@ -1,0 +1,83 @@
+/**
+ * 历史数据下载故事共用的点击动作。
+ *
+ * 入口在「投资策略」固定页的 header 上；不能走图表那条「返回图表」路径，
+ * 因为策略 tab 是 page 级固定页面（见 invest-tab.tsx 的 page 说明）。
+ *
+ * @module e2e/download_historical_data/helpers
+ */
+
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
+import { openChart, passModalGates } from '../trading/helpers.ts';
+
+/** 当前故事的工作区；脚本由 scripts/e2e.mjs 注入。 */
+export function workspace(): string {
+  const dir = process.env.DSH_E2E_WORKSPACE;
+  if (dir === undefined || dir === '') throw new Error('DSH_E2E_WORKSPACE is not set');
+  return dir;
+}
+
+/** 截图目录（运行期生成）。 */
+export async function shot(page: Page, testInfo: TestInfo, name: string, fullPage = true): Promise<void> {
+  const dir = join(process.cwd(), 'e2e', 'download_historical_data', 'screenshots');
+  await mkdir(dir, { recursive: true });
+  await page.screenshot({ path: join(dir, `${name}.png`), fullPage });
+  await testInfo.attach(name, { body: await page.screenshot({ fullPage }), contentType: 'image/png' });
+}
+
+/**
+ * 打开「投资策略」固定页，再点 header 的「下载历史数据」。
+ *
+ * `openTrading` 已经处理了启动门、右侧栏 guide、策略工作区恢复；这里只负责
+ * 进入下载页并等它自己的根节点出现。
+ */
+export async function openDownloads(page: Page): Promise<Locator> {
+  /*
+   * 不要走 openTrading：它的 enterTrading 会点「管理」，进入 legacy 的 StrategyManage
+   * （没有下载入口）。这里走「图表 → 交易」，落到新的策略工作区 header。
+   */
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const root = page.getByTestId('downloads-page');
+    if (await root.isVisible().catch(() => false)) return root;
+
+    await passModalGates(page);
+    const entryNow = page.locator('button[data-action="downloads"]').first();
+    if (await entryNow.isVisible().catch(() => false)) {
+      await entryNow.click();
+      await expect(root).toBeVisible({ timeout: 20_000 });
+      return root;
+    }
+
+    // 宿主偶尔把已注册 tab 渲染成空壳（一次性加载失败）；刷新一次自愈。
+    if (await page.getByText(/Nothing here can view this kind of content/).count() > 0) {
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForTimeout(1_000);
+      continue;
+    }
+
+    try {
+      await openChart(page);
+      const trade = page.locator('.dsh-invest-chart-trade').first();
+      await expect(trade).toBeVisible({ timeout: 20_000 });
+      await trade.click();
+      await page.waitForTimeout(500);
+    } catch {
+      await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
+      await page.waitForTimeout(1_000);
+    }
+  }
+
+  const entry = page.locator('button[data-action="downloads"]').first();
+  await expect(entry).toBeVisible({ timeout: 20_000 });
+  await entry.click();
+  const pageRoot = page.getByTestId('downloads-page');
+  await expect(pageRoot).toBeVisible({ timeout: 20_000 });
+  return pageRoot;
+}
+
+/** 当前选中的下载 tab。 */
+export function activeTab(page: Page): Locator {
+  return page.getByRole('tab', { selected: true });
+}
