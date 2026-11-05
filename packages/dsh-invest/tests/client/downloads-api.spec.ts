@@ -131,7 +131,8 @@ describe('downloads api', () => {
     await expect(api.createStatic(REQUEST)).resolves.toEqual({ readOnly: false, revision: 3, intentId: 'in_2' });
   });
 
-  it('latest 与 subscribe 走各自路径，且都不给 to', async () => {    const { api, calls } = apiWith(202, { ...ENVELOPE, intent: INTENT });
+  it('latest 与 subscribe 走各自路径，且都不给 to', async () => {
+    const { api, calls } = apiWith(202, { ...ENVELOPE, intent: INTENT });
     const latest = { ...REQUEST, action: 'latest' as const };
     const follow = { ...REQUEST, action: 'follow' as const };
     await api.createLatest(latest);
@@ -184,6 +185,10 @@ describe('downloads api', () => {
     expect(url.searchParams.has('venue')).toBe(false);
     await expect(apiWith(200, { ...ENVELOPE, series: [{ seriesId: 'x' }], nextCursor: null }).api.listSeries())
       .rejects.toThrow('形状不符');
+    // intentId 模式的窗口由 Intent 决定；同时给 from/to 是问两个问题，本地就拒绝。
+    await expect(api.listSeries({ intentId: 'in_1', from: 1, to: 2 }))
+      .rejects.toThrow('intentId 与 from/to 互斥');
+    expect(calls).toHaveLength(1);
   });
 
   it('listSymbols 编码市场路径并带 q/order/limit/cursor', async () => {
@@ -233,12 +238,13 @@ describe('downloads api', () => {
     await expect(apiWith(200, { ...ENVELOPE, suppressions: 'no' }).api.listSuppressions()).rejects.toThrow('形状不符');
   });
 
-  it('pause/resume/retry/extend/delete 打到 Intent 子资源', async () => {
+  it('pause/resume/retry/extend 保留信封，delete 返回 removed', async () => {
     const { api, calls } = apiWith(200, { ...ENVELOPE, intent: INTENT, removed: true });
-    await expect(api.pauseIntent('in 1')).resolves.toMatchObject({ id: 'in_1' });
-    await expect(api.resumeIntent('in_1')).resolves.toMatchObject({ id: 'in_1' });
-    await expect(api.retryIntent('in_1')).resolves.toMatchObject({ id: 'in_1' });
-    await expect(api.extendIntent('in_1', { kinds: ['trade'], tfs: ['1h'] })).resolves.toMatchObject({ id: 'in_1' });
+    const write = { readOnly: false, revision: 3, intent: { id: 'in_1' } };
+    await expect(api.pauseIntent('in 1')).resolves.toMatchObject(write);
+    await expect(api.resumeIntent('in_1')).resolves.toMatchObject(write);
+    await expect(api.retryIntent('in_1')).resolves.toMatchObject(write);
+    await expect(api.extendIntent('in_1', { kinds: ['trade'], tfs: ['1h'] })).resolves.toMatchObject(write);
     await expect(api.deleteIntent('in_1')).resolves.toMatchObject({ removed: true });
     expect(calls.map((call) => call.url)).toEqual([
       '/dsh-invest/lake/intents/in%201/pause',
@@ -279,11 +285,13 @@ describe('downloads api', () => {
       venue: 'binance', marketType: 'usdm', date: '2026-01-01', isOpen: false,
       openTime: '00:00', closeTime: '24:00', timezone: 'UTC', note: '元旦',
     }];
-    const put = apiWith(200, { ...ENVELOPE, calendar });
-    await put.api.putCalendar(rows);
+    const put = apiWith(200, { ...ENVELOPE });
+    await expect(put.api.putCalendar(rows)).resolves.toBeUndefined();
     expect(put.calls[0]?.url).toBe('/dsh-invest/lake/calendar');
     expect(put.calls[0]?.init?.method).toBe('PUT');
     expect(JSON.parse(String(put.calls[0]?.init?.body))).toEqual({ rows });
+    // P3 的 calendar 回执是可选刷新结果；但信封不能少（只读/版本是页面的禁用条件）。
+    await expect(apiWith(200, { rows }).api.putCalendar(rows)).rejects.toThrow('形状不符');
   });
 
   it('坏 JSON 与非对象响应都折成可读错误', async () => {

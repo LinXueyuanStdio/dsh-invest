@@ -16,6 +16,8 @@
  * 除旧的 `GET/PUT /lake/subscriptions` 外，`/lake/*` 的响应都带
  * `{readOnly, writerPid, revision, generatedAt}`。所有读方法与写方法的返回值都带
  * `readOnly`/`revision`，页面据此禁用写按钮、判断自己的快照是否过期。
+ * 唯一的例外是 `listSuppressions()`：它按 brief 的接口返回裸数组，readOnly 要从
+ * `listIntents()` 取（暂停列表本身不携带版本语义，页面总是先读 Intent 再读暂停）。
  *
  * ### 缺失核对与交易日历
  *
@@ -290,7 +292,12 @@ export interface IntentList {
   readonly intents: readonly IntentView[];
 }
 
-/** `listSeries` 的查询参数；缺省字段不进查询串。 */
+/**
+ * `listSeries` 的查询参数；缺省字段不进查询串。
+ *
+ * `intentId` 与 `from`/`to` **互斥**：intentId 模式的窗口由那条 Intent 决定，host 对
+ * 同时给两者的请求回 400。客户端在本地就抛出，避免把「另一个问题的答案」画出去。
+ */
 export interface SeriesQuery {
   readonly intentId?: string;
   readonly venue?: string;
@@ -368,6 +375,13 @@ export interface RemoveIntentResult {
   readonly removed: boolean;
 }
 
+/** 控制类写入口的回执：信封 + host 重投影后的 Intent（页面可直接替换卡片）。 */
+export interface IntentResult {
+  readonly readOnly: boolean;
+  readonly revision: number;
+  readonly intent: IntentView;
+}
+
 /** `getChecks` 的查询参数。 */
 export interface MissingChecksQuery {
   readonly venue?: string;
@@ -407,15 +421,16 @@ export interface CalendarResult {
 /** 行情湖客户端。 */
 export interface DownloadsApi {
   listIntents(): Promise<IntentList>;
+  /** 暂停清单；按 brief 返回裸数组，readOnly 从 `listIntents()` 取。 */
   listSuppressions(): Promise<readonly SuppressionView[]>;
   createStatic(input: CreateDownloadInput): Promise<CreateIntentResult>;
   createLatest(input: CreateDownloadInput): Promise<CreateIntentResult>;
   subscribe(input: CreateDownloadInput): Promise<CreateIntentResult>;
-  pauseIntent(intentId: string): Promise<IntentView>;
-  resumeIntent(intentId: string): Promise<IntentView>;
-  retryIntent(intentId: string): Promise<IntentView>;
+  pauseIntent(intentId: string): Promise<IntentResult>;
+  resumeIntent(intentId: string): Promise<IntentResult>;
+  retryIntent(intentId: string): Promise<IntentResult>;
   deleteIntent(intentId: string): Promise<RemoveIntentResult>;
-  extendIntent(intentId: string, patch: ExtendIntentPatch): Promise<IntentView>;
+  extendIntent(intentId: string, patch: ExtendIntentPatch): Promise<IntentResult>;
   listSeries(query?: SeriesQuery): Promise<SeriesList>;
   listMarkets(): Promise<MarketList>;
   listSymbols(query: SymbolsQuery): Promise<SymbolsPage>;
@@ -424,7 +439,8 @@ export interface DownloadsApi {
   getChecks(query?: MissingChecksQuery): Promise<MissingChecksResult>;
   upsertCheck(row: MissingCheckView): Promise<MissingCheckResult>;
   getCalendar(query: CalendarQuery): Promise<CalendarResult>;
-  putCalendar(rows: readonly CalendarRow[]): Promise<CalendarResult>;
+  /** 整表替换；host P3 的响应形状尚未落地，成功不要求返回 `calendar`。 */
+  putCalendar(rows: readonly CalendarRow[]): Promise<void>;
 }
 
 /** 构造参数。 */
@@ -725,6 +741,11 @@ export function createDownloadsApi(doFetch: FetchLike, options: DownloadsApiOpti
     return intentViewOf(body['intent']);
   }
 
+  /** 控制类写入口的回执：信封不能丢（只读实例可能在打开页面之后才出现）。 */
+  function intentResultOf(body: Record<string, unknown>): IntentResult {
+    return { ...envelopeOf(body, '意图'), intent: intentOf(body) };
+  }
+
   /**
    * 202 回执只保证 `intent.id`（写已经成功，不能被一个不完整的视图改成失败）；
    * 完整视图能证过就一起带上，界面可以立刻画状态。
@@ -753,6 +774,8 @@ export function createDownloadsApi(doFetch: FetchLike, options: DownloadsApiOpti
 
     async listSuppressions() {
       const body = await request('/suppressions');
+      // 信封仍要验（host 改形状要炸在这里）；但返回值按 brief 只给数组，
+      // readOnly/版本从 listIntents() 取。
       envelopeOf(body, '暂停列表');
       const suppressions = body['suppressions'];
       if (!Array.isArray(suppressions)) throw shapeError('暂停列表');
@@ -781,15 +804,15 @@ export function createDownloadsApi(doFetch: FetchLike, options: DownloadsApiOpti
     },
 
     async pauseIntent(intentId) {
-      return intentOf(await post(`/intents/${encodeURIComponent(intentId)}/pause`, {}));
+      return intentResultOf(await post(`/intents/${encodeURIComponent(intentId)}/pause`, {}));
     },
 
     async resumeIntent(intentId) {
-      return intentOf(await post(`/intents/${encodeURIComponent(intentId)}/resume`, {}));
+      return intentResultOf(await post(`/intents/${encodeURIComponent(intentId)}/resume`, {}));
     },
 
     async retryIntent(intentId) {
-      return intentOf(await post(`/intents/${encodeURIComponent(intentId)}/retry`, {}));
+      return intentResultOf(await post(`/intents/${encodeURIComponent(intentId)}/retry`, {}));
     },
 
     async deleteIntent(intentId) {
@@ -800,10 +823,15 @@ export function createDownloadsApi(doFetch: FetchLike, options: DownloadsApiOpti
     },
 
     async extendIntent(intentId, patch) {
-      return intentOf(await post(`/intents/${encodeURIComponent(intentId)}/extend`, patch));
+      return intentResultOf(await post(`/intents/${encodeURIComponent(intentId)}/extend`, patch));
     },
 
     async listSeries(query = {}) {
+      // host 对 intentId + from/to 回 400：窗口要么由 Intent 决定，要么由调用方给，
+      // 同时给等于问两个不同的问题。本地就拒绝，别让一次请求换来「另一个问题的答案」。
+      if (query.intentId !== undefined && (query.from !== undefined || query.to !== undefined)) {
+        throw new Error('listSeries: intentId 与 from/to 互斥（窗口由 Intent 决定）。');
+      }
       const body = await request(withQuery('/series', {
         intentId: query.intentId,
         venue: query.venue,
@@ -900,8 +928,10 @@ export function createDownloadsApi(doFetch: FetchLike, options: DownloadsApiOpti
         method: 'PUT',
         body: JSON.stringify({ rows }),
       });
-      const envelope = envelopeOf(body, '日历');
-      return { ...envelope, calendar: calendarOf(body['calendar'], '日历') };
+      envelopeOf(body, '日历');
+      // host P3（Task 14）还没落地，响应里的 calendar 只是可选的刷新结果；
+      // 不拿它当「写成功」的前提，否则 host 一改回执就会把成功的写报成失败。
+      if (body['calendar'] !== undefined) calendarOf(body['calendar'], '日历');
     },
   };
 }
