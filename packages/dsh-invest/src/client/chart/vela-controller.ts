@@ -724,6 +724,7 @@ export function createVelaController(
         seams: velaSeams,
         refresh: () => { workspace?.refreshActions(); },
         warn: warnContribution,
+        claimedLanguages: new Set<string>(),
         engineApiFor: (host) => {
           const source = host as {
             symbol: string; timeframe: string; live: boolean; session?: string;

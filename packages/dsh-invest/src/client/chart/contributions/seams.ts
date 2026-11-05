@@ -10,17 +10,22 @@
 
 import {
   registerChartType,
+  registerDefaultEngine,
   registerIcon,
   registerNativeIndicator,
   registerRendererLayer,
+  registerSymbolRanking,
   registerSidePanel,
   registerWidgetAction,
   type ChartTypeDefinition,
+  type EngineFactory,
+  type SymbolRankingHook,
   type NativeIndicatorDescriptor,
   type RendererLayerDefinition,
   type SidePanelDescriptor,
   type WidgetActionDescriptor,
 } from '@luxalgo/vela/plugin';
+import { registerLayout, type LayoutDefinition } from '@luxalgo/vela/workspace';
 import type { ContributionSeams } from './install.ts';
 
 /** 接给 adapter 的真实 seam。 */
@@ -42,5 +47,14 @@ export const velaSeams: ContributionSeams = {
   },
   layer: {
     registerRendererLayer: (def) => { registerRendererLayer(def as RendererLayerDefinition); },
+  },
+  layout: {
+    registerLayout: (def) => { registerLayout(def as LayoutDefinition); },
+  },
+  ranking: {
+    registerSymbolRanking: (hook) => registerSymbolRanking(hook as SymbolRankingHook),
+  },
+  defaultEngine: {
+    registerDefaultEngine: (language, make) => registerDefaultEngine(language, make as EngineFactory),
   },
 };

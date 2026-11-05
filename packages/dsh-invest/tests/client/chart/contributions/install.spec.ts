@@ -21,6 +21,9 @@ function makeSeams() {
       chartType: { registerChartType: vi.fn() },
       nativeIndicator: { registerNativeIndicator: vi.fn() },
       layer: { registerRendererLayer: vi.fn() },
+      layout: { registerLayout: vi.fn() },
+      ranking: { registerSymbolRanking: vi.fn(() => vi.fn()) },
+      defaultEngine: { registerDefaultEngine: vi.fn(() => vi.fn()) },
     },
   };
 }
@@ -38,6 +41,7 @@ function start(registry: ReturnType<typeof createContributionRegistry>, extra: {
     apiFor: () => ({}) as never,
     dockStripFor: () => () => {},
     engineApiFor: () => ({}) as never,
+    claimedLanguages: new Set<string>(),
   });
 }
 
