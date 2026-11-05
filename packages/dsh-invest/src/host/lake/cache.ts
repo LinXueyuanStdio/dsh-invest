@@ -301,16 +301,28 @@ export function openLakeCache(options: Options): LakeCache {
         VALUES(?,?,?,?,?,?,?)`)
         .run(seriesId, part.file, segmentsToJson(part.segments), part.rows, part.bytes, part.mtime, part.indexedAt);
     },
-    partBytesBySeries(): { seriesId: string; bytes: number }[] {
-      const rows = db.prepare('SELECT series_id, SUM(bytes) AS bytes FROM series_part GROUP BY series_id')
-        .all() as Row[];
-      return rows.map((row) => ({ seriesId: String(row['series_id']), bytes: Number(row['bytes']) }));
-    },
-    indexedSeriesIds(): string[] {
-      const rows = db.prepare(`SELECT series_id FROM series_part
-        UNION SELECT series_id FROM series_tail
-        UNION SELECT series_id FROM series_state`).all() as Row[];
-      return rows.map((row) => String(row['series_id']));
+    storageRows(): { seriesId: string; partBytes: number; tailBytes: number; tailRows: number; lastCompactedAt: number }[] {
+      const rows = db.prepare(`
+        SELECT ids.series_id AS series_id,
+               COALESCE(p.bytes, 0) AS part_bytes,
+               COALESCE(t.bytes, 0) AS tail_bytes,
+               COALESCE(t.rows, 0) AS tail_rows,
+               COALESCE(s.last_compacted_at, 0) AS last_compacted_at
+        FROM (SELECT series_id FROM series_part
+              UNION SELECT series_id FROM series_tail
+              UNION SELECT series_id FROM series_state) ids
+        LEFT JOIN (SELECT series_id, SUM(bytes) AS bytes FROM series_part GROUP BY series_id) p
+          ON p.series_id = ids.series_id
+        LEFT JOIN series_tail t ON t.series_id = ids.series_id
+        LEFT JOIN series_state s ON s.series_id = ids.series_id
+        ORDER BY ids.series_id`).all() as Row[];
+      return rows.map((row) => ({
+        seriesId: String(row['series_id']),
+        partBytes: Number(row['part_bytes']),
+        tailBytes: Number(row['tail_bytes']),
+        tailRows: Number(row['tail_rows']),
+        lastCompactedAt: Number(row['last_compacted_at']),
+      }));
     },
     partsOf(seriesId: string): SeriesPart[] {
       // part 名里的时间戳定长补零，字典序即时间序；不按插入序，重压缩后顺序才稳定。
