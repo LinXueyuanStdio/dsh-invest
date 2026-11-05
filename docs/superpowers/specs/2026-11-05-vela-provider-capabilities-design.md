@@ -104,6 +104,10 @@ interface Venue {
   clockOf?(ticker: string): VenueClock | undefined;
   /** 标的图标 URL 模板，占位符 `{ticker}` / `{base}`；缺省无图标。 */
   readonly symbolIcon?: string;
+  /** 只影响 `ProviderInfo.requiresApiKey` 提示；值始终由宿主持有。 */
+  readonly requiresApiKey?: boolean;
+  /** 逐标的能力；经 `/symbol` 响应带给客户端。 */
+  capabilitiesFor?(ticker: string): ProviderVenueCapabilities | undefined;
 }
 ```
 
@@ -117,6 +121,8 @@ export interface ProviderVenueInfo {
   readonly id: string;
   readonly timeframes: readonly string[];
   readonly maxLimit: number;
+  readonly displayName?: LocalizedText;
+  readonly requiresApiKey?: boolean;
   readonly clock?: VenueClock;
   readonly symbolIcon?: string;
   readonly capabilities?: ProviderVenueCapabilities;
@@ -174,6 +180,11 @@ calendar?(venue: string, ticker: string, range: {
   `{ enumerate: true, stream: true, symbolInfo: true }`**（交易所 Key 派生源不在
   `/sources` 里，默认 false 会把它们的标的搜索关掉）。只有元数据**显式**
   `capabilities.enumerate === false` 时才短路。
+- `registerHostVenue(info, locale)`：`displayName` 在登记时按 locale 选成字符串；
+  `info().requiresApiKey` 透传 `Venue.requiresApiKey`。
+- `capabilitiesFor(ticker)`：同步接口；`getSymbolInfo` 时缓存 `/symbol` 的
+  `capabilities`，缺席回退 venue 级。
+- `configure()`：空操作；凭据/代理/限速都在宿主侧。
 - `getSymbolInfo()`：把 `/symbol` 返回的 `clock`（缺失时用元数据里的 `clock`）
   经 `velaSessionOf` 映射成 `timezone` / `session` / `session_extended`。
   元数据 `capabilities.symbolInfo === false` 时**不请求** `/symbol`；若元数据带
@@ -204,11 +215,11 @@ calendar?(venue: string, ticker: string, range: {
 ## 5 · 非目标
 
 - **不恢复浏览器直连**（`create` 不复活）。
-- 不补 `info().displayName` / `requiresApiKey`、不补 `configure()`、不补
-  `capabilitiesFor()` 的逐品种细化。
+- `configure()` 仍是空操作：凭据/代理/限速都在宿主设置与凭据面，客户端没有可配的。
 - 不做跨午夜 session（如部分期货夜盘）；`normalizeVenueClock` 直接拒绝。
-- 不在代码里内置 A 股/美股假期表：`holidays` 留空，先靠周末规则；假期数据由
-  provider 后续声明。**因此节假日当天 `getCalendar` 会误报开市**——这是 v1 已知缺口。
+- **不建模半日市**：HK 的 2/16、12/24、12/31 等提前收盘仍按整段常规时段处理。
+- 股票源暂不提供标的图标（没有可靠、CORS 干净的图标源）；缺省返回 `undefined`，
+  让 Vela 用首字母兜底。
 - 不把行情湖的 `MarketCalendar` 与 feed 时钟合并：lake 要求周末显式列进
   `holidays`，feed 默认周末休市，两套口径先在各自文件里写清。
 - 不改 provider id、不改落盘布局、不新增 provider 包。

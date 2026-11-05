@@ -48,11 +48,13 @@ describe('createFmpVenue 的静态面', () => {
 
   it('声明美股常规时段，不猜盘前盘后', () => {
     const { venue } = venueOf();
-    expect(venue.clock).toEqual({
+    expect(venue.clock).toMatchObject({
       timezone: 'America/New_York',
       sessions: [{ open: '09:30', close: '16:00' }],
     });
     expect(venue.clock?.extended).toBeUndefined();
+    expect(venue.clock?.holidays).toContain('2026-12-25');
+    expect(venue.requiresApiKey).toBe(true);
   });
 
   it('accepts 只认 FMP 代码形状', () => {

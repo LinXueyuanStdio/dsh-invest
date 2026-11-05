@@ -49,18 +49,48 @@ import {
  * 所以用 `clockOf(ticker)` 按后缀分派，而不是 venue 级 `clock`。假期留空
  * （v1 已知缺口：假日当天日历仍按工作日回答）。
  */
+/**
+ * 2026 年各市场休市日（周末由 `openWindows` 默认跳过）。
+ *
+ * - HK：HKEX 通告 CT/075/25《2026 年香港證券市場假期》；
+ * - US：NYSE Holidays & Trading Hours 2026 表；
+ * - SG：新加坡 MOM 2026 公共假期（周日假期顺延的周一按交易所惯例列入）。
+ * 半日市（HK 2/16、12/24、12/31）不是休市，这里不列。
+ */
+const HK_HOLIDAYS_2026 = [
+  '2026-01-01', '2026-02-17', '2026-02-18', '2026-02-19',
+  '2026-04-03', '2026-04-06', '2026-04-07',
+  '2026-05-01', '2026-05-25', '2026-06-19', '2026-07-01',
+  '2026-10-01', '2026-10-19', '2026-12-25',
+] as const;
+
+const US_HOLIDAYS_2026 = [
+  '2026-01-01', '2026-01-19', '2026-02-16', '2026-04-03',
+  '2026-05-25', '2026-06-19', '2026-07-03', '2026-09-07',
+  '2026-11-26', '2026-12-25',
+] as const;
+
+const SG_HOLIDAYS_2026 = [
+  '2026-01-01', '2026-02-17', '2026-02-18', '2026-04-03',
+  '2026-05-01', '2026-05-27', '2026-06-01', '2026-08-10',
+  '2026-11-09', '2026-12-25',
+] as const;
+
 const MARKET_CLOCKS = {
   HK: {
     timezone: 'Asia/Hong_Kong',
     sessions: [{ open: '09:30', close: '12:00' }, { open: '13:00', close: '16:00' }],
+    holidays: HK_HOLIDAYS_2026,
   },
   US: {
     timezone: 'America/New_York',
     sessions: [{ open: '09:30', close: '16:00' }],
+    holidays: US_HOLIDAYS_2026,
   },
   SG: {
     timezone: 'Asia/Singapore',
     sessions: [{ open: '09:00', close: '12:00' }, { open: '13:00', close: '17:00' }],
+    holidays: SG_HOLIDAYS_2026,
   },
 } as const;
 
@@ -213,6 +243,7 @@ export function createLongbridgeVenue(options: LongbridgeVenueOptions = {}): Ven
     provider: SOURCE_ID,
     timeframes: TIMEFRAMES,
     maxLimit: MAX_LIMIT,
+    requiresApiKey: true,
     /*
      * 标的级时钟：`700.HK` / `AAPL.US` / `D05.SG` 的时区与时段都不同。非法标的
      * 返回 undefined（`accepts` 已经先挡过一层，这里不抛）。

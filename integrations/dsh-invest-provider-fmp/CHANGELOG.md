@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- 声明美股常规交易时钟（`America/New_York`，09:30–16:00；不猜盘前盘后）。
+- 声明美股常规交易时钟（`America/New_York`，09:30–16:00；不猜盘前盘后；声明 2026 年 NYSE 休市日与 `requiresApiKey`）。
 
 
 ## 0.1.0

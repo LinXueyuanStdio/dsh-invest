@@ -152,16 +152,19 @@ SDK 必须是 provider 包内部的实现细节，出站仍然经核心的端口
 
 ### 4.1 时钟、开市日历、能力与图标（2026-11-05）
 
-`Venue` 除了 `request/parse`，还可以声明四样**图表侧事实**。不声明即保持旧行为（24x7 / 无图标 / 由宿主推断能力）：
+`Venue` 除了 `request/parse`，还可以声明下面这些**图表侧事实**。不声明即保持旧行为（24x7 / 无图标 / 由宿主推断能力）：
 
 | 字段 | 形状 | 作用 |
 |---|---|---|
-| `clock` | `{ timezone, sessions[], extended?, holidays? }` | venue 级时区与交易时段；`sessions: [{open:'HH:MM',close:'HH:MM'}]` 支持多段（A 股午休） |
+| `clock` | `{ timezone, sessions[], extended?, holidays? }` | venue 级时区与交易时段；`sessions: [{open:'HH:MM',close:'HH:MM'}]` 支持多段（A 股午休），`holidays` 是额外的当地休市日 |
 | `clockOf(ticker)` | `(ticker) => VenueClock \| undefined` | 按标的细化时钟（长桥 `700.HK` / `AAPL.US` / `D05.SG`） |
 | `symbolIcon` | `string` | 标的图标 URL 模板，占位符 `{ticker}` / `{base}`；缺省无图标 |
+| `requiresApiKey` | `boolean` | 只影响 `ProviderInfo.requiresApiKey` 提示；值始终由宿主设置/凭据面持有 |
+| `capabilitiesFor(ticker)` | `(ticker) => ProviderVenueCapabilities \| undefined` | 逐标的能力；宿主经 `/symbol` 响应带给客户端，客户端在 `getSymbolInfo` 时缓存 |
 | 能力 | 由 `venueInfoOf` 推导 | `enumerate` = 有目录方法；`symbolInfo` = 有目录**或**有时钟；`stream` 恒 true |
 
-wire 投影在 `/sources`（`ProviderVenueInfo.clock / symbolIcon / capabilities`）；按标的解析的时钟走
+wire 投影在 `/sources`（`ProviderVenueInfo.displayName / requiresApiKey / clock / symbolIcon / capabilities`）；
+`displayName` 是双语的，客户端按当前 locale 选一个交给 Vela。按标的解析的时钟与能力走
 `GET /data/:venue/symbol`（无目录也返回 `{ticker, clock}`），开市窗口走
 `GET /data/:venue/calendar?ticker=&from=&to=&session=`。`bars` 与浏览器推送都接受可选
 `session ∈ {regular, extended}`；regular 与 extended 在内存缓存、单飞、湖、WS 多路复用键上都分开。
@@ -169,7 +172,9 @@ wire 投影在 `/sources`（`ProviderVenueInfo.clock / symbolIcon / capabilities
 **两条口径必须记住**：
 
 1. **feed 的时钟默认周末休市**，`holidays` 只列额外休市日；lake 的 `MarketCalendar` 要求周末也显式列进
-   `holidays`。两套口径各自服务不同问题，不合并。
+   `holidays`。两套口径各自服务不同问题，不合并。2026 年的 lists 来自：沪深交易所 2025-12-22
+   休市安排、NYSE Holidays & Trading Hours、HKEX 通告 CT/075/25、新加坡 MOM 公共假期。
+   **每年 12 月更新一次**；半日市不是休市，当前不建模。
 2. **落盘缓存布局不变**：非 regular 的读不读盘也不写盘（一个 parquet 装两套时段会互相覆盖）。
    扩展时段的读因此没有 `stale` 回退。
 

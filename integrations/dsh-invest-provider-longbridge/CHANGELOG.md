@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- 按市场后缀声明交易时钟（HK / US / SG）。
+- 按市场后缀声明交易时钟（HK / US / SG）与 2026 年各市场休市日；声明 `requiresApiKey`。
 
 
 ## 0.1.0

@@ -78,6 +78,22 @@ function timeOf(raw: unknown): number {
  * @param payload - `getHistoryData` 的响应。
  * @returns 升序日线。
  */
+/**
+ * 2026 年沪深交易所休市日（周末由 `openWindows` 默认跳过）。
+ *
+ * 来源：沪深交易所 2025-12-22 发布的 2026 年部分节假日休市安排。2027 年的安排
+ * 通常要到当年 12 月才公布；每年更新一次。
+ */
+const A_SHARE_HOLIDAYS_2026 = [
+  '2026-01-01', '2026-01-02',
+  '2026-02-16', '2026-02-17', '2026-02-18', '2026-02-19', '2026-02-20', '2026-02-23',
+  '2026-04-06',
+  '2026-05-01', '2026-05-04', '2026-05-05',
+  '2026-06-19',
+  '2026-09-25',
+  '2026-10-01', '2026-10-02', '2026-10-05', '2026-10-06', '2026-10-07',
+] as const;
+
 export function parseSzseDaily(payload: unknown): FeedBar[] {
   const record = recordOf(payload);
   if (record === undefined) throw new Error('深交所 K 线响应不是对象。');
@@ -205,6 +221,7 @@ export function szseVenue(base: string = SITE_BASE, catalogBase: string = SITE_B
         { open: '09:30', close: '11:30' },
         { open: '13:00', close: '15:00' },
       ],
+      holidays: A_SHARE_HOLIDAYS_2026,
     },
     // 未知代码回 200 + code:-1,没有 4xx 语义;形状由 accepts 先挡。
     notCoveredStatus: [],

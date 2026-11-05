@@ -176,18 +176,22 @@ describe('长桥 K 线失败', () => {
 describe('交易时钟', () => {
   it('按市场后缀给时钟；非法标的返回 undefined', () => {
     const venue = createLongbridgeVenue({ env: ENV, now: () => NOW, baseUrl: 'https://openapi.test' });
-    expect(venue.clockOf?.('700.HK')).toEqual({
+    expect(venue.clockOf?.('700.HK')).toMatchObject({
       timezone: 'Asia/Hong_Kong',
       sessions: [{ open: '09:30', close: '12:00' }, { open: '13:00', close: '16:00' }],
     });
-    expect(venue.clockOf?.('AAPL.US')).toEqual({
+    expect(venue.clockOf?.('AAPL.US')).toMatchObject({
       timezone: 'America/New_York',
       sessions: [{ open: '09:30', close: '16:00' }],
     });
-    expect(venue.clockOf?.('D05.SG')).toEqual({
+    expect(venue.clockOf?.('D05.SG')).toMatchObject({
       timezone: 'Asia/Singapore',
       sessions: [{ open: '09:00', close: '12:00' }, { open: '13:00', close: '17:00' }],
     });
+    expect(venue.clockOf?.('700.HK')?.holidays).toContain('2026-10-01');
+    expect(venue.clockOf?.('AAPL.US')?.holidays).toContain('2026-12-25');
+    expect(venue.clockOf?.('D05.SG')?.holidays).toContain('2026-08-10');
+    expect(venue.requiresApiKey).toBe(true);
     expect(venue.clockOf?.('700')).toBeUndefined();
     expect(venue.clockOf?.('BAD.XX')).toBeUndefined();
   });

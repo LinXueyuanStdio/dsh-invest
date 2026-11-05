@@ -115,6 +115,22 @@ function dateStampOf(value: number): string {
  * @param payload - `kline/get` 的响应。
  * @returns 升序 K 线。
  */
+/**
+ * 2026 年沪深交易所休市日（周末由 `openWindows` 默认跳过）。
+ *
+ * 来源：沪深交易所 2025-12-22 发布的 2026 年部分节假日休市安排。2027 年的安排
+ * 通常要到当年 12 月才公布；每年更新一次。
+ */
+const A_SHARE_HOLIDAYS_2026 = [
+  '2026-01-01', '2026-01-02',
+  '2026-02-16', '2026-02-17', '2026-02-18', '2026-02-19', '2026-02-20', '2026-02-23',
+  '2026-04-06',
+  '2026-05-01', '2026-05-04', '2026-05-05',
+  '2026-06-19',
+  '2026-09-25',
+  '2026-10-01', '2026-10-02', '2026-10-05', '2026-10-06', '2026-10-07',
+] as const;
+
 export function parseEastmoneyKline(payload: unknown): FeedBar[] {
   const record = recordOf(payload);
   if (record === undefined) throw new Error('东方财富 K 线响应不是对象。');
@@ -164,6 +180,7 @@ export function eastmoneyVenue(baseUrl: string = KLINE_BASE, catalogBase: string
         { open: '09:30', close: '11:30' },
         { open: '13:00', close: '15:00' },
       ],
+      holidays: A_SHARE_HOLIDAYS_2026,
     },
     /*
      * 没有可映射的 4xx:不存在的代码回 HTTP 200 + `{ rc: 100, data: null }`

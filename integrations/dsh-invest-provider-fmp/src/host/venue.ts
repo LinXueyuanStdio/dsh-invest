@@ -73,6 +73,25 @@ function isDaily(timeframe: string): timeframe is BarTimeframe {
  * @param options - 凭据、实时配置与端点。
  * @returns 可注册进 `investSources` 的 venue。
  */
+/**
+ * 2026 年 NYSE 休市日（周末由 `openWindows` 默认跳过）。
+ *
+ * 来源：NYSE Holidays & Trading Hours（2025/2026/2027 对照表）。
+ * 提早收盘（如 11-27、12-24）不是休市，这里不列。
+ */
+const US_HOLIDAYS_2026 = [
+  '2026-01-01', // New Year's Day
+  '2026-01-19', // Martin Luther King, Jr. Day
+  '2026-02-16', // Washington's Birthday
+  '2026-04-03', // Good Friday
+  '2026-05-25', // Memorial Day
+  '2026-06-19', // Juneteenth
+  '2026-07-03', // Independence Day observed
+  '2026-09-07', // Labor Day
+  '2026-11-26', // Thanksgiving
+  '2026-12-25', // Christmas
+] as const;
+
 export function createFmpVenue(options: FmpVenueOptions): Venue {
   const base = options.base ?? API_BASE;
 
@@ -89,7 +108,9 @@ export function createFmpVenue(options: FmpVenueOptions): Venue {
     clock: {
       timezone: 'America/New_York',
       sessions: [{ open: '09:30', close: '16:00' }],
+      holidays: US_HOLIDAYS_2026,
     },
+    requiresApiKey: true,
     /*
      * 状态码的判定全在 `bars` 里:它知道这次请求是日线还是盘中,所以能把 402
      * 说成「换周期 / 换标的 / 升级订阅」。这里留空,免得核心先把 402 折成

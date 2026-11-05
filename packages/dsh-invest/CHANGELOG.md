@@ -17,10 +17,13 @@
   tab，不切换当前图表页。
 - **图表恢复 Vela 的时段/日历/能力/图标**（方案 A：补宿主契约，不恢复浏览器直连）：
   `Venue` 可声明 `clock`（时区 + 多段时段 + 假期）、`clockOf(ticker)`（多市场源，如长桥）、
-  `symbolIcon`（`{ticker}` / `{base}` 模板）。`/sources` 投影这些元数据与能力，
-  `/data/:venue/symbol` 返回按标的解析的时钟，新增 `/data/:venue/calendar` 返回开市窗口；
+  `symbolIcon`（`{ticker}` / `{base}` 模板）、`requiresApiKey`、`capabilitiesFor(ticker)`。
+  `/sources` 投影这些元数据、双语 `displayName` 与能力；`/data/:venue/symbol` 返回按标的
+  解析的时钟与能力，新增 `/data/:venue/calendar` 返回开市窗口；
   `bars` 与浏览器推送接受可选 `session`（regular / extended），内存缓存、单飞、湖与 WS
   多路复用键都按 session 分开。**落盘布局不变**：非 regular 的读不读盘也不写盘。
+  2026 年假期表：A 股（沪深交易所 2025-12-22 安排）、美股（NYSE 2026）、港股
+  （HKEX CT/075/25）、新加坡（MOM 2026）；每年 12 月更新一次。
 
 ### Changed (breaking)
 

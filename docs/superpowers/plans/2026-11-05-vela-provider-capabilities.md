@@ -440,3 +440,13 @@ Task 6 依赖 Task 3 的 `VenueSymbol.clock` 与 Task 4 的路由；Task 7 依�
 - [ ] 受影响 provider 包的 `typecheck` + `tests/venue.spec.ts` 全绿。
 - [ ] `pnpm --filter dsh-invest-provider-binance run check:all` 通过。
 - [ ] 不跑全量 `check:all`（AGENTS）。
+
+---
+
+## 追加（2026-11-05，用户要求补齐剩余可选面）
+
+- **`ProviderInfo.displayName`**：`/sources` 的 `venue.displayName` 带双语 label；客户端 `registerHostVenue(info, locale)` 在登记时选定一个字符串，`info()` 返回它。设置里的自定义源/交易所派生源也按 label 补展示名。
+- **`ProviderInfo.requiresApiKey`**：`Venue.requiresApiKey` → `/sources` → `info()`；FMP 与长桥声明为 true（值始终由宿主设置/凭据面持有）。
+- **`capabilitiesFor(ticker)`**：`Venue.capabilitiesFor` 经 `/symbol` 的 `capabilities` 下发；客户端在 `getSymbolInfo` 时缓存，之后同步返回，缺省回退 venue 级。
+- **`holidays`**：A 股（沪深 2026 安排）、美股（NYSE 2026）、港股（HKEX CT/075/25）、新加坡（MOM 2026）写进各 provider 的 clock；半日市不建模。
+- **明确非目标**：`configure()` 仍是空操作（客户端没有凭据/代理可配）；股票源没有可靠图标源，`resolveSymbolIcon` 继续返回 undefined。

@@ -69,9 +69,10 @@ interface Entry {
 /**
  * `Venue` → 可过 wire 的元数据。
  * @param venue - 插件 venue。
+ * @param descriptor - 源描述符（展示名等）。
  * @returns 只含标量与数组的投影。
  */
-function venueInfoOf(venue: Venue): ProviderVenueInfo {
+function venueInfoOf(venue: Venue, descriptor: Omit<PluginSourceInfo, 'venue'>): ProviderVenueInfo {
   const clock = normalizeVenueClock(venue.clock);
   const enumerate = venue.symbols !== undefined
     || (venue.symbolsRequest !== undefined && venue.parseSymbols !== undefined);
@@ -79,6 +80,8 @@ function venueInfoOf(venue: Venue): ProviderVenueInfo {
     id: venue.id,
     timeframes: [...venue.timeframes],
     maxLimit: venue.maxLimit,
+    displayName: descriptor.label,
+    ...(venue.requiresApiKey === true ? { requiresApiKey: true } : {}),
     ...(clock === undefined ? {} : { clock }),
     ...(venue.symbolIcon === undefined || venue.symbolIcon.trim() === ''
       ? {}
@@ -138,7 +141,7 @@ export function createSourceRegistry(): InvestSourcesRegistry {
         id,
         label,
         ...(icon === undefined ? {} : { icon }),
-        ...(venue === undefined ? {} : { venue: venueInfoOf(venue) }),
+        ...(venue === undefined ? {} : { venue: venueInfoOf(venue, descriptor) }),
       };
       const entry: Entry = {
         info,

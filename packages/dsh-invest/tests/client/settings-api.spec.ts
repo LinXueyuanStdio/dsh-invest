@@ -251,6 +251,8 @@ describe('listSources 的 venue 投影', () => {
             id: 'tencent',
             timeframes: ['1', 'D'],
             maxLimit: 320,
+            displayName: { zh: '腾讯行情', en: 'Tencent Finance' },
+            requiresApiKey: true,
             clock: {
               timezone: 'Asia/Shanghai',
               sessions: [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }],
@@ -284,6 +286,8 @@ describe('listSources 的 venue 投影', () => {
       id: 'tencent',
       timeframes: ['1', 'D'],
       maxLimit: 320,
+      displayName: { zh: '腾讯行情', en: 'Tencent Finance' },
+      requiresApiKey: true,
       clock: {
         timezone: 'Asia/Shanghai',
         sessions: [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }],
