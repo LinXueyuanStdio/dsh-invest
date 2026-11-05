@@ -11678,6 +11678,10 @@ const CSS = `
 }
 
 .dsh-invest-downloads-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
   margin: 0;
   padding: 6px 9px;
   border: 1px solid var(--dsw-alias-state-warn-primary, currentColor);

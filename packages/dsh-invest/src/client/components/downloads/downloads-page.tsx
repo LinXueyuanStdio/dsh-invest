@@ -427,10 +427,17 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
               {t('downloads.truncated', { count: state.truncated })}
             </p>
           ) : null}
+          {/*
+            * 跳过是**读失败**,不是空结果:它必须自带重试入口(重试点跟着失败点走),
+            * 否则用户只能刷新整页 —— 那会连搜索条件与 tab 一起丢掉。
+            */}
           {state.skipped > 0 ? (
-            <p className="dsh-invest-downloads-notice" data-testid="downloads-skipped" role="status">
-              {t('downloads.skipped', { count: state.skipped })}
-            </p>
+            <div className="dsh-invest-downloads-notice" data-testid="downloads-skipped" role="alert">
+              <span>{t('downloads.skipped', { count: state.skipped })}</span>
+              <button type="button" className="dsh-invest-downloads-action" data-action="retry-skipped" onClick={reload}>
+                {t('error.retry')}
+              </button>
+            </div>
           ) : null}
           <TaskList
             t={t}
