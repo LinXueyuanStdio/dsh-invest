@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-tencent-finance",
-  "description": "DSH 插件:把腾讯 A 股 / 指数公开 K 线、A 股标的目录与日线行情湖驱动注册进 dsh-invest | DSH plugin: registers Tencent A-share/index K-line, A-share catalog and daily lake driver into dsh-invest.",
+  "description": "DSH 插件:把腾讯 A 股 / 指数公开 K 线、A 股标的目录、日线行情湖驱动与标的详情盘口注册进 dsh-invest | DSH plugin: registers Tencent A-share/index K-line, catalog, daily lake driver and stock-depth detail into dsh-invest.",
   "version": "0.1.0",
   "type": "module",
   "license": "MIT",
