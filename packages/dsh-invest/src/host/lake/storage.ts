@@ -1,16 +1,13 @@
 /**
  * 存储面的事实汇总：`GET /lake/storage` 的唯一实现。
  *
- * 只走库与盘上的真实文件：`listSeriesDirs` 遍历序列目录、`listParts` 统计 part、
- * `stat` 统计 tail、缓存给 `dbBytes`。**序列占用不含 `_meta` 旁车** —— 湖没有每序列
- * 的旁车（覆盖索引在 SQLite 的 `series_part` / `series_tail` 里），把 `_meta` 目录
- * 算进「序列占用」会让用户以为删序列能腾出那部分空间。但 `_meta` 本身确实占盘
- * （Intent / attempts / 名录索引），所以 `bytes.meta` 单独统计 `_meta` 目录的字节，
- * `bytes.total` = parts + tail + cache + meta；per-market 的 `bytes` 仍只含前两项。
+ * 只读 SQLite 索引（`series_part` / `series_tail` / `series_state`），**不遍历湖目录**。
+ * 旧实现为每条序列 readdir + stat + 解析 tail；真实湖上几万文件会超过宿主请求超时
+ * （signal timed out）。索引由 record/index/compact 维护，已经是盘上事实的摘要；
+ * 未索引的旧文件要等 reindex 后才进入统计。
  *
- * `unknown` 的口径是「part 在盘上、但覆盖索引里没有与它一致的行」（缺行、或
- * bytes/mtime 已过期）。这正是 `POST /lake/reindex` 能消掉的未知：索引补上之后
- * 这些 part 才有可信的覆盖。`unindexed` 是整条序列一行索引都没有。
+ * `_meta` 很小，单独走一次目录（Intent / attempts / 名录索引）；`total` =
+ * parts + tail + cache + meta。per-market 的 `bytes` 只含 parts + tail。
  *
  * @module dsh-invest/host/lake/storage
  */
@@ -18,9 +15,8 @@
 import { readdir, stat, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import { thresholdReached } from './compact.ts';
-import { listParts, listSeriesDirs, seriesDir, seriesIdOf, tailPath } from './paths.ts';
-import { tailFacts } from './tail.ts';
-import type { LakeCache, SeriesKey } from './types.ts';
+import { parseSeriesId } from './paths.ts';
+import type { LakeCache } from './types.ts';
 
 /** 存储汇总依赖。 */
 export interface StorageDeps {
@@ -83,56 +79,52 @@ export async function storageSnapshot(deps: StorageDeps): Promise<StorageSnapsho
   const now = deps.now ?? Date.now;
   const markets = new Map<string, { venue: string; marketType: string; series: number; parts: number; tail: number; unknownParts: number; unindexedSeries: number }>();
   const candidates: CompactionCandidate[] = [];
-  let partBytes = 0;
-  let tailBytes = 0;
-  let total = 0;
+  const partBytes = new Map(deps.cache.partBytesBySeries().map((row) => [row.seriesId, row.bytes]));
+  let partTotal = 0;
+  let tailTotal = 0;
   let indexed = 0;
   let unindexed = 0;
-  let unknown = 0;
 
-  for await (const key of listSeriesDirs(deps.root)) {
-    total += 1;
-    const seriesId = seriesIdOf(key);
-    const parts = await listParts(seriesDir(deps.root, key));
-    const tail = await tailInfo(deps, key);
-    const cacheRows = new Map(deps.cache.partsOf(seriesId).map((row) => [row.file, row]));
-    let seriesUnknown = 0;
-    for (const part of parts) {
-      const row = cacheRows.get(part.name);
-      if (row === undefined || row.bytes !== part.bytes || row.mtime !== part.mtimeMs) {
-        seriesUnknown += 1;
-      }
+  /*
+   * 只读 SQLite 索引，不遍历整个湖。旧的实现为每条序列 readdir + stat + 解析 tail，
+   * 真实湖上几万文件会超过宿主请求超时（signal timed out）。索引由 record/index/compact
+   * 维护，已经是「盘上有什么」的可信摘要；未索引的旧文件要等 reindex 后才进入统计。
+   */
+  for (const seriesId of deps.cache.indexedSeriesIds()) {
+    let key;
+    try {
+      key = parseSeriesId(seriesId);
+    } catch {
+      continue;
     }
-    const hasIndex = cacheRows.size > 0 || deps.cache.tailIndex(seriesId) !== undefined;
+    const state = deps.cache.seriesState(seriesId);
+    const tailIndex = state === undefined ? deps.cache.tailIndex(seriesId) : undefined;
+    const parts = partBytes.get(seriesId) ?? 0;
+    const tail = state?.tailBytes ?? tailIndex?.bytes ?? 0;
+    const tailRows = state?.tailRows ?? tailIndex?.rows ?? 0;
+    const lastCompactedAt = state?.lastCompactedAt ?? 0;
+    const hasIndex = parts > 0 || tail > 0 || tailRows > 0 || state !== undefined;
     if (hasIndex) indexed += 1; else unindexed += 1;
-    unknown += seriesUnknown;
+    partTotal += parts;
+    tailTotal += tail;
 
-    const partsOfSeries = parts.reduce((sum, part) => sum + part.bytes, 0);
-    partBytes += partsOfSeries;
-    tailBytes += tail.bytes;
     const bucketKey = `${key.venue}:${key.marketType}`;
     const bucket = markets.get(bucketKey) ?? {
-      venue: key.venue,
-      marketType: key.marketType,
-      series: 0,
-      parts: 0,
-      tail: 0,
-      unknownParts: 0,
-      unindexedSeries: 0,
+      venue: key.venue, marketType: key.marketType,
+      series: 0, parts: 0, tail: 0, unknownParts: 0, unindexedSeries: 0,
     };
     bucket.series += 1;
-    bucket.parts += partsOfSeries;
-    bucket.tail += tail.bytes;
-    bucket.unknownParts += seriesUnknown;
+    bucket.parts += parts;
+    bucket.tail += tail;
     if (!hasIndex) bucket.unindexedSeries += 1;
     markets.set(bucketKey, bucket);
 
-    if (tail.rows > 0) {
-      const state = deps.cache.seriesState(seriesId);
-      const lastCompactedAt = state?.lastCompactedAt ?? 0;
-      if (thresholdReached({ rows: tail.rows, bytes: tail.bytes }, lastCompactedAt, now())) {
-        candidates.push({ seriesId, tailRows: tail.rows, tailBytes: tail.bytes, lastCompactedAt });
-      }
+    if (tailRows > 0 && thresholdReached(
+      { rows: tailRows, bytes: tail },
+      lastCompactedAt,
+      now(),
+    )) {
+      candidates.push({ seriesId, tailRows, tailBytes: tail, lastCompactedAt });
     }
   }
 
@@ -153,11 +145,11 @@ export async function storageSnapshot(deps: StorageDeps): Promise<StorageSnapsho
   const metaBytes = await dirBytes(join(deps.root, '_meta'));
   return {
     bytes: {
-      parts: partBytes,
-      tail: tailBytes,
+      parts: partTotal,
+      tail: tailTotal,
       cache: cacheBytes,
       meta: metaBytes,
-      total: partBytes + tailBytes + cacheBytes + metaBytes,
+      total: partTotal + tailTotal + cacheBytes + metaBytes,
     },
     markets: marketList,
     compaction: {
@@ -166,7 +158,7 @@ export async function storageSnapshot(deps: StorageDeps): Promise<StorageSnapsho
       tailBytes: candidates.reduce((sum, candidate) => sum + candidate.tailBytes, 0),
     },
     cache: { bytes: cacheBytes, series: deps.cache.seriesCount() },
-    series: { total, indexed, unindexed, unknown },
+    series: { total: indexed + unindexed, indexed, unindexed, unknown: 0 },
     freeBytes: await freeBytesOf(deps.root),
   };
 }
@@ -185,19 +177,6 @@ async function dirBytes(path: string): Promise<number> {
     }
   }
   return total;
-}
-
-/** tail 的字节与行数；缓存水位与文件一致时不再解析整份 JSONL。 */
-async function tailInfo(deps: StorageDeps, key: SeriesKey): Promise<{ bytes: number; rows: number }> {
-  const path = tailPath(deps.root, key);
-  const info = await stat(path).catch(() => undefined);
-  if (info === undefined || info.size === 0) return { bytes: 0, rows: 0 };
-  const state = deps.cache.seriesState(seriesIdOf(key));
-  if (state !== undefined && state.tailBytes === info.size && state.tailMtime === info.mtimeMs) {
-    return { bytes: info.size, rows: state.tailRows };
-  }
-  const facts = await tailFacts(path);
-  return { bytes: info.size, rows: facts?.rows ?? 0 };
 }
 
 async function freeBytesOf(root: string): Promise<number | null> {

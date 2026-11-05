@@ -284,6 +284,10 @@ export interface LakeCache {
   readBars(seriesId: string, range: { from?: number; to?: number; last?: number }): Bar[];
   putPart(seriesId: string, part: SeriesPart): void;
   partsOf(seriesId: string): SeriesPart[];
+  /** 每条序列已索引 part 的字节和；存储面板只读索引，不再遍历整个湖。 */
+  partBytesBySeries(): { seriesId: string; bytes: number }[];
+  /** 索引里出现过的序列（part/tail/state 任一有行）。 */
+  indexedSeriesIds(): string[];
   removePart(seriesId: string, file: string): void;
   tailIndex(seriesId: string): SeriesTailIndex | undefined;
   setTailIndex(seriesId: string, tail: SeriesTailIndex): void;

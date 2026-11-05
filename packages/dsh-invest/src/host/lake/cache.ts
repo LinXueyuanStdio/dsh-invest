@@ -301,6 +301,17 @@ export function openLakeCache(options: Options): LakeCache {
         VALUES(?,?,?,?,?,?,?)`)
         .run(seriesId, part.file, segmentsToJson(part.segments), part.rows, part.bytes, part.mtime, part.indexedAt);
     },
+    partBytesBySeries(): { seriesId: string; bytes: number }[] {
+      const rows = db.prepare('SELECT series_id, SUM(bytes) AS bytes FROM series_part GROUP BY series_id')
+        .all() as Row[];
+      return rows.map((row) => ({ seriesId: String(row['series_id']), bytes: Number(row['bytes']) }));
+    },
+    indexedSeriesIds(): string[] {
+      const rows = db.prepare(`SELECT series_id FROM series_part
+        UNION SELECT series_id FROM series_tail
+        UNION SELECT series_id FROM series_state`).all() as Row[];
+      return rows.map((row) => String(row['series_id']));
+    },
     partsOf(seriesId: string): SeriesPart[] {
       // part 名里的时间戳定长补零，字典序即时间序；不按插入序，重压缩后顺序才稳定。
       const rows = db.prepare('SELECT file, segments, rows, bytes, mtime, indexed_at FROM series_part WHERE series_id=? ORDER BY file')

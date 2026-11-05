@@ -1070,7 +1070,7 @@ describe('lake 事实读接口', () => {
     await sweeping;
   });
 
-  it('storage 汇总；reindex 把 unknown 清零；只读实例读 200 写 409', async () => {
+  it('storage 只读索引；reindex 后才有汇总；只读实例读 200 写 409', async () => {
     const root = await freshRoot();
     const cache = openCache(root);
     const bars: Bar[] = [];
@@ -1081,10 +1081,10 @@ describe('lake 事实读接口', () => {
     const before = fakeRes();
     await handleLakeRoute(req('GET', '/lake/storage'), before, '/lake/storage', deps);
     const storage = JSON.parse(before.body);
-    expect(storage.bytes.parts).toBeGreaterThan(0);
+    expect(storage.bytes.parts).toBe(0);
     expect(storage.bytes.meta).toBe(0);
-    expect(storage.series).toMatchObject({ total: 1, indexed: 0, unindexed: 1, unknown: 1 });
-    expect(storage.markets[0]).toMatchObject({ venue: 'binance', marketType: 'usdm', unknownParts: 1 });
+    expect(storage.series).toMatchObject({ total: 0, indexed: 0, unindexed: 0, unknown: 0 });
+    expect(storage.markets).toEqual([]);
     expect(storage.freeBytes === null || Number.isFinite(storage.freeBytes)).toBe(true);
 
     const reindex = fakeRes();
@@ -1098,7 +1098,10 @@ describe('lake 事实读接口', () => {
     expect(JSON.parse(reindex.body).unknown).toEqual([]);
     const after = fakeRes();
     await handleLakeRoute(req('GET', '/lake/storage'), after, '/lake/storage', deps);
-    expect(JSON.parse(after.body).series).toMatchObject({ total: 1, indexed: 1, unindexed: 0, unknown: 0 });
+    const indexed = JSON.parse(after.body);
+    expect(indexed.bytes.parts).toBeGreaterThan(0);
+    expect(indexed.series).toMatchObject({ total: 1, indexed: 1, unindexed: 0, unknown: 0 });
+    expect(indexed.markets[0]).toMatchObject({ venue: 'binance', marketType: 'usdm', unknownParts: 0 });
 
     const readOnly = lakeDeps(root, cache, { readOnly: () => true, writerPid: () => undefined });
     const read = fakeRes();
