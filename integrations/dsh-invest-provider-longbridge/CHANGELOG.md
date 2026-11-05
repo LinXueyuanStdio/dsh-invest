@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- 新增 `investDetails` 面:`longbridge:stock` 标的详情 provider(港股/美股/新加坡)。
+  - `depth`:官方 `/quote/depth` 五档(按位置序,不补 0)+ `/quote/quotes` 快照;
+    时区按市场后缀,涨跌由最新价与昨收算;两个请求并行、互不拖累。
+  - `news`:`/v1/content/{symbol}/news` 的标题/摘要/发布时间/外链(只留 http(s))。
+  - `profile`:`/v1/quote/comp-overview` 的公司概况与发行上市两段;上游没有行业字段,
+    因此不造「行业」一行。
+  - 缺凭据 → `unavailable` 并指路环境变量;429 → `rate-limited`;不认识的标的 →
+    `not-covered`;都不抛。
 - 按市场后缀声明交易时钟（HK / US / SG）与 2026 年各市场休市日；声明 `requiresApiKey`。
 
 

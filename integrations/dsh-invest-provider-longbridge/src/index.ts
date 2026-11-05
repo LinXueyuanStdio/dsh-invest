@@ -1,9 +1,9 @@
 /**
- * 宿主半入口:把长桥的三个面注册进 dsh-invest 的微内核。
+ * 宿主半入口:把长桥的四个面注册进 dsh-invest 的微内核。
  *
  * 核心不认识 `700.HK`、`x-api-signature` 或 `stock_info`;它只提供空的注册表。
  * 缺了这个包,图表里没有 `LONGBRIDGE.HOST`,交易账户页没有长桥连接,策略也
- * 找不到 `longbridge` 执行器。
+ * 找不到 `longbridge` 执行器,标的详情的三个 tab 全是 `not-covered`。
  *
  * 本模块**不** value-import 核心,也不被核心 import —— 两侧只共享类型契约。
  *
@@ -16,6 +16,7 @@ import type {
   SourceRegistrationLike,
   TradingAccount,
 } from 'dsh-invest';
+import { longbridgeDetailProvider } from './host/detail.ts';
 import { createLongbridgeExchange } from './host/exchange.ts';
 import { createLongbridgeExecutor } from './host/executor.ts';
 import type { LongbridgeFetch } from './host/rest.ts';
@@ -77,5 +78,6 @@ export function apply(ctx: CtxLike): void {
       create: (scope) => createLongbridgeExecutor({ fetchOf: fetchOf(scope), now: scope.now }),
     }],
     exchange: createLongbridgeExchange(),
+    details: [longbridgeDetailProvider()],
   });
 }

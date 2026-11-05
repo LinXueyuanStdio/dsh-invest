@@ -5,26 +5,48 @@ DSH 应用插件:把 **长桥(Longbridge)** 的港股/美股行情、账户与�
 
 它和 `dsh-invest-provider-binance` 是同一类东西:核心只保留契约与空注册表,
 交易所协议全部落在本包。区别是长桥不止有行情 —— 一个 OpenAPI 凭据同时能读
-账户、下单、撤单,所以这里注册的是**三个面**。
+账户、下单、撤单,所以这里注册的是**四个面**。
 
-## 注册的三个面
+## 注册的四个面
 
 | 服务 | 内容 |
 | --- | --- |
 | `investSources` | `longbridge` 港股/美股 K 线 venue(图表 / 自选 / 状态行) |
 | `investExecutors` | `longbridge` 交易执行器:下单、查单、撤单、账户快照、挂单、对账、探测 |
 | `investExchanges` | `longbridge` 交易所适配器:App Key → 账户卡(实盘 / 模拟盘) |
+| `investDetails` | `longbridge:stock` 标的详情:盘口 / 资讯 / 简况(见下) |
 | `ctx.invest.charts`(浏览器半) | `LONGBRIDGE.HOST` 的周期表(没有浏览器直连 provider) |
 
 装上之后图表里的标的长这样:`LONGBRIDGE.HOST:700.HK`、`LONGBRIDGE.HOST:AAPL.US`。
 代码用长桥自己的 `代码.市场` 写法(`700.HK` / `AAPL.US` / `BRK.B.US`),**必须带
 市场后缀** —— 本包不猜 `700` 是港股还是美股。
 
+## 标的详情(`longbridge:stock`)
+
+面板的三个 tab 在港股/美股/新加坡上从 `not-covered` 变成有数据。`accepts` 只认
+`longbridge` venue + `代码.市场` 写法(与 K 线同一套规整),`600519` 这类 A 股代码
+交给腾讯/东财。
+
+| 段 | 端点(官方 OpenAPI,已核实) | 给什么 |
+| --- | --- | --- |
+| 盘口 `depth` | `POST /quote/depth` + `POST /quote/quotes` | 买卖各档(位置序,不补 0)+ 最新价/昨收/今开/最高/最低/成交量/成交额;`timezone` 按市场后缀(HK `Asia/Hong_Kong`、US `America/New_York`、SG `Asia/Singapore`),货币 HKD/USD/SGD,涨跌由最新价与昨收算 |
+| 资讯 `news` | `GET /v1/content/{symbol}/news` | 标题/摘要/发布时间/外链(只留 http(s));`source` 是**长桥**(接口不返回媒体名,不冒充) |
+| 简况 `profile` | `GET /v1/quote/comp-overview` | 公司概况(全称/上市市场/分类/地址/网址/邮箱/电话/员工数/董事长/总经理/法人/秘书/邮编)+ 发行上市(成立日/上市日/发行价/发行量/审计机构/年度结算日) |
+
+两个纪律:
+
+- **盘口的两个请求并行、各自失败互不拖累**:只有五档没有快照(或反过来)仍然可展示,
+  缺的部分用 `note` 说明;两边都失败才整段失败。
+- **不给不存在的字段**:这里没有行业字段(上游 `comp-overview` 只给公司分类),所以
+  简况里**没有「行业」一行**;美股的基本面/新闻上游按 `symbol` 请求,没有的票返回
+  `not-covered` 而不是空表。
+
 ## 凭据:行情与交易是两条来源(这是核心契约的现状,不是本包的偏好)
 
 | 面 | 凭据从哪里来 | 为什么 |
 | --- | --- | --- |
 | 行情(K 线 / 自选报价) | **环境变量** | 核心的 `Venue` 契约(`packages/dsh-invest/src/host/feed/venues.ts` 的 `Venue`)没有账户参数;交易所 Key 派生的 venue 也拿不到 secret。插件不越过服务面去读 core 的 secret 文件。 |
+| 标的详情(盘口/资讯/简况) | **环境变量**(与行情同一组) | 详情的 `DetailPorts` 只有出站面,没有账户上下文;走同一套 `credentialsFromEnv`。 |
 | 账户 / 交易 | 设置 → 交易所连接里填凭据(core 的 secret store) | 执行器由 core 按账户注入密钥(`ExecutorScope` / `credentialsOf`),这是它的正常路径。 |
 
 两种认证方式都支持:
