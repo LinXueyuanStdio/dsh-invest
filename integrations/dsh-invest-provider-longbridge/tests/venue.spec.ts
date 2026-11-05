@@ -172,3 +172,23 @@ describe('长桥 K 线失败', () => {
     expect(error).toBeInstanceOf(LongbridgeSymbolError);
   });
 });
+
+describe('交易时钟', () => {
+  it('按市场后缀给时钟；非法标的返回 undefined', () => {
+    const venue = createLongbridgeVenue({ env: ENV, now: () => NOW, baseUrl: 'https://openapi.test' });
+    expect(venue.clockOf?.('700.HK')).toEqual({
+      timezone: 'Asia/Hong_Kong',
+      sessions: [{ open: '09:30', close: '12:00' }, { open: '13:00', close: '16:00' }],
+    });
+    expect(venue.clockOf?.('AAPL.US')).toEqual({
+      timezone: 'America/New_York',
+      sessions: [{ open: '09:30', close: '16:00' }],
+    });
+    expect(venue.clockOf?.('D05.SG')).toEqual({
+      timezone: 'Asia/Singapore',
+      sessions: [{ open: '09:00', close: '12:00' }, { open: '13:00', close: '17:00' }],
+    });
+    expect(venue.clockOf?.('700')).toBeUndefined();
+    expect(venue.clockOf?.('BAD.XX')).toBeUndefined();
+  });
+});
