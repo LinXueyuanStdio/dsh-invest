@@ -35,8 +35,10 @@
  */
 
 import { appendAttempt, blockedWindows, readAttempts, type AttemptEvent } from './attempts.ts';
+import { readCalendar } from './calendar.ts';
+import { readChecks, type CheckRow } from './checks.ts';
 import { completionOf, readCompletions, setCompletion, type CompletionsFile } from './completions.ts';
-import { resolveCoverage, type CoverageSegment } from './coverage.ts';
+import { resolveCoverage, type CoverageDeps, type CoverageSegment } from './coverage.ts';
 import { INTENT_MAX_SERIES, INTENT_MAX_SYMBOLS, capSymbols, type Intent, type IntentsFile } from './intents.ts';
 import { lastClosedBar, marketOfDriver, type Market } from './market.ts';
 import { isPortableSegment, seriesIdOf } from './paths.ts';
@@ -139,13 +141,44 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     warn(message);
   }
 
+  /**
+   * 覆盖判定要用的台账与日历（每个序列现读：用户手改 CSV 后下一轮就该生效）。
+   *
+   * 读不出来只 warn 并退回「注册日历 / 没有台账」：把读不出的区间判成 verified-empty
+   * 或 closed 会让调度器跳过真正的缺口，那比多下一次严重得多。
+   */
+  const coverageDepsOf = async (key: SeriesKey): Promise<CoverageDeps> => {
+    const base: CoverageDeps = { root, cache, warn };
+    const driver = registry.get(key.venue, key.marketType);
+    if (driver === undefined) return base;
+    let market: Market;
+    try {
+      market = marketOfDriver(marketDriverOf(driver), key.marketType);
+    } catch {
+      return base;
+    }
+    let calendar = market.calendar;
+    try {
+      calendar = await readCalendar(root, market, market.calendar);
+    } catch (error) {
+      warnOnce(`calendar:${key.venue}:${key.marketType}`, `[lake] ${key.venue} · ${key.marketType} 日历读不出来，沿用注册日历：${messageOf(error)}`);
+    }
+    let checks: readonly CheckRow[] | undefined;
+    try {
+      checks = await readChecks(root, market);
+    } catch (error) {
+      warnOnce(`checks:${key.venue}:${key.marketType}`, `[lake] ${key.venue} · ${key.marketType} 缺口台账读不出来，按没有核对过处理：${messageOf(error)}`);
+    }
+    return { ...base, calendar, ...(checks === undefined ? {} : { checks }) };
+  };
+
   /** 规划用的宽松覆盖：读不出来就当本轮没有缺口（不重取 unknown 是湖的既有口径）。 */
   const coverage = async (
     key: SeriesKey,
     range: { from: number; to: number },
   ): Promise<readonly CoverageSegment[]> => {
     try {
-      return await resolveCoverage({ root, cache, warn }, key, range);
+      return await resolveCoverage(await coverageDepsOf(key), key, range);
     } catch (error) {
       warn(`[lake] ${nameOf(key)} 覆盖解析失败：${messageOf(error)}`);
       return [];
@@ -156,7 +189,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   async function completeCoverage(key: SeriesKey, from: number, to: number): Promise<boolean> {
     let segments: readonly CoverageSegment[];
     try {
-      segments = await resolveCoverage({ root, cache, warn }, key, { from, to });
+      segments = await resolveCoverage(await coverageDepsOf(key), key, { from, to });
     } catch (error) {
       warn(`[lake] ${nameOf(key)} 完成判定读不到覆盖：${messageOf(error)}`);
       return false;

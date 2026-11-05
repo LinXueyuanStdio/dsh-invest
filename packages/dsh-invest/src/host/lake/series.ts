@@ -19,6 +19,8 @@
  * @module dsh-invest/host/lake/series
  */
 
+import { readChecks, type CheckRow } from './checks.ts';
+import { readCalendar } from './calendar.ts';
 import { completionOf, type Completion, type CompletionsFile } from './completions.ts';
 import { coverageOf, resolveCoverage, type CoverageDeps, type CoverageSegment } from './coverage.ts';
 import type { Intent, Selector } from './intents.ts';
@@ -27,6 +29,7 @@ import type { SeriesView, SeriesWant } from './projections.ts';
 import { DATA_KINDS, TIMEFRAMES, type DataKind, type LakeCache, type SeriesKey, type Timeframe } from './types.ts';
 import { targetEnd } from './work.ts';
 import type { Market } from './market.ts';
+import type { MarketCalendar } from './venues/types.ts';
 
 /** selector 的服务端解析形状（与路由的 `SelectorInput` 同形，避免反向依赖）。 */
 export type ResolvedSelector =
@@ -153,7 +156,7 @@ export async function seriesForIntent(
   const symbols = unique(options.symbols ?? await symbolsOfIntent(deps, intent));
   const want = wantOf(intent);
   const now = deps.now();
-  const coverageDeps: CoverageDeps = { root: deps.root, cache: deps.cache, warn: deps.warn };
+  const coverageDepsOf = coverageDepsReader(deps);
   const rows: SeriesView[] = [];
 
   for (const symbol of symbols) {
@@ -178,7 +181,7 @@ export async function seriesForIntent(
         const coverage = await coverageOf(deps.root, key);
         const segments: readonly CoverageSegment[] = to < from
           ? []
-          : await resolveCoverage(coverageDeps, key, { from, to });
+          : await resolveCoverage(await coverageDepsOf(key), key, { from, to });
         rows.push(viewOf(key, seriesId, coverage, segments, [want]));
       }
     }
@@ -214,7 +217,7 @@ export async function listSeriesPage(
   const pageSymbols = remaining.slice(0, limit);
   const nextCursor = remaining.length > pageSymbols.length ? pageSymbols.at(-1) ?? null : null;
 
-  const coverageDeps: CoverageDeps = { root: deps.root, cache: deps.cache, warn: deps.warn };
+  const coverageDepsOf = coverageDepsReader(deps);
   const wantCache = new Map<string, Promise<readonly string[]>>();
   const rows: SeriesView[] = [];
   for (const symbol of pageSymbols) {
@@ -224,7 +227,7 @@ export async function listSeriesPage(
       const from = query.from ?? coverage?.firstTs;
       const to = query.to ?? coverage?.lastTs;
       const segments = from !== undefined && to !== undefined && from <= to
-        ? await resolveCoverage(coverageDeps, key, { from, to })
+        ? await resolveCoverage(await coverageDepsOf(key), key, { from, to })
         : [];
       const wants = await wantsOf(deps, intents, key, wantCache);
       rows.push(viewOf(key, seriesIdOf(key), coverage, segments, wants));
@@ -240,15 +243,63 @@ export async function seriesCoverage(
   intents: readonly Intent[],
   window: { readonly from?: number; readonly to?: number } = {},
 ): Promise<SeriesView> {
-  const coverageDeps: CoverageDeps = { root: deps.root, cache: deps.cache, warn: deps.warn };
+  const coverageDepsOf = coverageDepsReader(deps);
   const coverage = await coverageOf(deps.root, key);
   const from = window.from ?? coverage?.firstTs;
   const to = window.to ?? coverage?.lastTs;
   const segments = from !== undefined && to !== undefined && from <= to
-    ? await resolveCoverage(coverageDeps, key, { from, to })
+    ? await resolveCoverage(await coverageDepsOf(key), key, { from, to })
     : [];
   const wants = await wantsOf(deps, intents, key, new Map());
   return viewOf(key, seriesIdOf(key), coverage, segments, wants);
+}
+
+/** 覆盖判定要用的台账与日历。 */
+interface CoverageExtras {
+  readonly calendar: MarketCalendar;
+  readonly checks?: readonly CheckRow[];
+}
+
+/**
+ * 读一个市场的有效日历与缺口台账。
+ *
+ * 读失败只 warn 并退回「注册日历 / 没有台账」：台账读不出来时把区间判成 verified-empty
+ * 会让下载端跳过真正的缺口，宁可多下一次；日历退化成注册值只影响休市判定的精度。
+ */
+async function coverageExtrasOf(deps: SeriesResolverDeps, market: Market): Promise<CoverageExtras> {
+  let calendar: MarketCalendar = market.calendar;
+  try {
+    calendar = await readCalendar(deps.root, market, market.calendar);
+  } catch (error) {
+    deps.warn(`[lake] ${market.venue} · ${market.marketType} 日历读不出来，沿用注册日历：${String(error)}`);
+  }
+  try {
+    return { calendar, checks: await readChecks(deps.root, market) };
+  } catch (error) {
+    deps.warn(`[lake] ${market.venue} · ${market.marketType} 缺口台账读不出来，按没有核对过处理：${String(error)}`);
+    return { calendar };
+  }
+}
+
+/**
+ * 按市场懒读台账/日历，同一份读接口里跨多个市场时只读一次盘。
+ *
+ * 一个读接口会扫几十个序列、只落在几个市场上；每个序列各读一遍 CSV 是纯粹的浪费。
+ */
+function coverageDepsReader(deps: SeriesResolverDeps): (key: SeriesKey) => Promise<CoverageDeps> {
+  const base: CoverageDeps = { root: deps.root, cache: deps.cache, warn: deps.warn };
+  const extras = new Map<string, Promise<CoverageExtras>>();
+  return async (key) => {
+    const market = deps.market(key.venue, key.marketType);
+    if (market === undefined) return base;
+    const id = `${key.venue}:${key.marketType}`;
+    let pending = extras.get(id);
+    if (pending === undefined) {
+      pending = coverageExtrasOf(deps, market);
+      extras.set(id, pending);
+    }
+    return { ...base, ...(await pending) };
+  };
 }
 
 /** 谁要这条序列（follow 的 live selector 按 Intent 懒解析一次）。 */

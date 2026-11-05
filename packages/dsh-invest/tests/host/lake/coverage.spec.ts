@@ -4,7 +4,9 @@ import { basename, join } from 'node:path';
 import { parquetWriteFile } from 'hyparquet-writer';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openLakeCache } from '../../../src/host/lake/cache.ts';
-import { coverageOf, resolveCoverage } from '../../../src/host/lake/coverage.ts';
+import type { CheckRow } from '../../../src/host/lake/checks.ts';
+import { coverageOf, resolveCoverage, type CoverageDeps } from '../../../src/host/lake/coverage.ts';
+import { createMarket, type Market } from '../../../src/host/lake/market.ts';
 import { instrumentKeyOf, partName, seriesDir, seriesIdOf, tailPath } from '../../../src/host/lake/paths.ts';
 import { appendTail } from '../../../src/host/lake/tail.ts';
 import { bar, dataFor, TF_MS, type Bar, type LakeCache, type SeriesKey } from '../../../src/host/lake/types.ts';
@@ -220,5 +222,175 @@ describe('lake resolveCoverage（唯一覆盖规则）', () => {
     await openCache();
 
     expect(await resolveCoverage(deps(), key, { from: T0 + TF, to: T0 })).toEqual([]);
+  });
+});
+
+const HOUR = 3_600_000;
+
+/** 只有 09:00–17:00 UTC 开盘的市场；`T0` 是当天 00:00。 */
+function sessionMarket(extra: { holidays?: readonly string[] } = {}): Market {
+  return createMarket({
+    venue: 'binance',
+    marketType: 'usdm',
+    kinds: ['trade'],
+    calendar: {
+      timezone: 'UTC',
+      sessions: [{ open: '09:00', close: '17:00' }],
+      holidays: [...(extra.holidays ?? [])],
+    },
+  });
+}
+
+function check(from: number, to: number, verified = true, over: Partial<CheckRow> = {}): CheckRow {
+  return {
+    venue: key.venue,
+    marketType: key.marketType,
+    symbol: key.symbol,
+    kind: key.kind,
+    timeframe: key.tf,
+    from,
+    to,
+    verified,
+    ...over,
+  };
+}
+
+function withChecks(market: Market | undefined, checks: readonly CheckRow[]): CoverageDeps {
+  return { ...deps(), ...(market === undefined ? {} : { calendar: market.calendar }), checks };
+}
+
+describe('lake resolveCoverage 的核对表与日历（Task 14）', () => {
+  it('verified 行把 missing 变成 verified-empty；非 verified 不变', async () => {
+    await makeRoot();
+    await openCache();
+    const range = { from: T0 + 10 * HOUR, to: T0 + 14 * HOUR };
+    const verified = [check(T0 + 11 * HOUR, T0 + 12 * HOUR)];
+
+    expect(await resolveCoverage(withChecks(sessionMarket(), verified), key, range)).toEqual([
+      { from: T0 + 10 * HOUR, to: T0 + 11 * HOUR, status: 'missing' },
+      { from: T0 + 11 * HOUR, to: T0 + 12 * HOUR, status: 'verified-empty', reason: '缺口已核对' },
+      { from: T0 + 12 * HOUR, to: T0 + 14 * HOUR, status: 'missing' },
+    ]);
+
+    const candidate = [check(T0 + 11 * HOUR, T0 + 12 * HOUR, false)];
+    expect(await resolveCoverage(withChecks(sessionMarket(), candidate), key, range)).toEqual([
+      { from: T0 + 10 * HOUR, to: T0 + 14 * HOUR, status: 'missing' },
+    ]);
+  });
+
+  it('verified 不覆盖 covered（有数据优先于任何「应当为空」的断言）', async () => {
+    await makeRoot();
+    await openCache();
+    await writePart(key, [bar(T0 + 10 * HOUR, 1, 1, 1, 1), bar(T0 + 10 * HOUR + TF, 2, 2, 2, 2)]);
+
+    const segments = await resolveCoverage(
+      withChecks(sessionMarket(), [check(T0 + 10 * HOUR, T0 + 10 * HOUR + 2 * TF)]),
+      key,
+      { from: T0 + 10 * HOUR, to: T0 + 10 * HOUR + 2 * TF },
+    );
+
+    expect(segments).toEqual([
+      { from: T0 + 10 * HOUR, to: T0 + 10 * HOUR + TF, status: 'covered' },
+      { from: T0 + 10 * HOUR + TF, to: T0 + 10 * HOUR + 2 * TF, status: 'verified-empty', reason: '缺口已核对' },
+    ]);
+  });
+
+  it('日历休市段是 closed', async () => {
+    await makeRoot();
+    await openCache();
+
+    expect(await resolveCoverage(withChecks(sessionMarket(), []), key, { from: T0, to: T0 + 2 * HOUR })).toEqual([
+      { from: T0, to: T0 + 2 * HOUR, status: 'closed', reason: '日历休市' },
+    ]);
+  });
+
+  it('假期整天是 closed（session 与假期叠加）', async () => {
+    await makeRoot();
+    await openCache();
+
+    const segments = await resolveCoverage(
+      withChecks(sessionMarket({ holidays: ['2026-10-26'] }), []),
+      key,
+      { from: T0 + 8 * HOUR, to: T0 + 18 * HOUR },
+    );
+
+    expect(segments).toEqual([{ from: T0 + 8 * HOUR, to: T0 + 18 * HOUR, status: 'closed', reason: '日历休市' }]);
+  });
+
+  it('verified-empty 优先于 closed', async () => {
+    await makeRoot();
+    await openCache();
+
+    const segments = await resolveCoverage(
+      withChecks(sessionMarket(), [check(T0 + 8 * HOUR, T0 + 10 * HOUR)]),
+      key,
+      { from: T0 + 8 * HOUR, to: T0 + 10 * HOUR },
+    );
+
+    expect(segments).toEqual([
+      { from: T0 + 8 * HOUR, to: T0 + 10 * HOUR, status: 'verified-empty', reason: '缺口已核对' },
+    ]);
+  });
+
+  it('四种状态不重叠、铺满查询区间（段是同一份划分）', async () => {
+    await makeRoot();
+    await openCache();
+    await writePart(key, [bar(T0 + 10 * HOUR, 1, 1, 1, 1), bar(T0 + 10 * HOUR + TF, 2, 2, 2, 2)]);
+    const range = { from: T0 + 8 * HOUR, to: T0 + 18 * HOUR };
+    const verifiedFrom = T0 + 12 * HOUR;
+    const verifiedTo = T0 + 12 * HOUR + TF;
+
+    const segments = await resolveCoverage(
+      withChecks(sessionMarket(), [check(verifiedFrom, verifiedTo)]),
+      key,
+      range,
+    );
+
+    expect(segments).toEqual([
+      { from: T0 + 8 * HOUR, to: T0 + 9 * HOUR, status: 'closed', reason: '日历休市' },
+      { from: T0 + 9 * HOUR, to: T0 + 10 * HOUR, status: 'missing' },
+      { from: T0 + 10 * HOUR, to: T0 + 10 * HOUR + TF, status: 'covered' },
+      { from: T0 + 10 * HOUR + TF, to: verifiedFrom, status: 'missing' },
+      { from: verifiedFrom, to: verifiedTo, status: 'verified-empty', reason: '缺口已核对' },
+      { from: verifiedTo, to: T0 + 17 * HOUR, status: 'missing' },
+      { from: T0 + 17 * HOUR, to: T0 + 18 * HOUR, status: 'closed', reason: '日历休市' },
+    ]);
+    expect(segments[0]?.from).toBe(range.from);
+    expect(segments.at(-1)?.to).toBe(range.to);
+    for (let index = 1; index < segments.length; index += 1) {
+      expect(segments[index]!.from).toBeGreaterThanOrEqual(segments[index - 1]!.to);
+    }
+  });
+
+  it('核对行只对同一系列（seriesPath + kind + timeframe）生效', async () => {
+    await makeRoot();
+    await openCache();
+    const range = { from: T0 + 10 * HOUR, to: T0 + 11 * HOUR };
+
+    expect(
+      await resolveCoverage(
+        withChecks(sessionMarket(), [check(T0 + 10 * HOUR, T0 + 11 * HOUR, true, { kind: 'markPrice' })]),
+        key,
+        range,
+      ),
+    ).toEqual([{ from: T0 + 10 * HOUR, to: T0 + 11 * HOUR, status: 'missing' }]);
+
+    expect(
+      await resolveCoverage(
+        withChecks(sessionMarket(), [check(T0 + 10 * HOUR, T0 + 11 * HOUR, true, { seriesPath: 'binance/usdm/ETHUSDT/trade/5m' })]),
+        key,
+        range,
+      ),
+    ).toEqual([{ from: T0 + 10 * HOUR, to: T0 + 11 * HOUR, status: 'missing' }]);
+  });
+
+  it('7×24 的市场没有 closed 段', async () => {
+    await makeRoot();
+    await openCache();
+    const alwaysOpen = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'] });
+
+    expect(await resolveCoverage(withChecks(alwaysOpen, []), key, { from: T0, to: T0 + 2 * HOUR })).toEqual([
+      { from: T0, to: T0 + 2 * HOUR, status: 'missing' },
+    ]);
   });
 });

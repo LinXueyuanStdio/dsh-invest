@@ -1,0 +1,149 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  CHECK_COLUMNS,
+  checkKeyOf,
+  checksPath,
+  parseChecksCsv,
+  readChecks,
+  seriesPathOf,
+  upsertCheck,
+  type CheckRow,
+} from '../../../src/host/lake/checks.ts';
+
+const market = { venue: 'binance', marketType: 'usdm' };
+const T0 = Date.UTC(2026, 9, 26, 0, 0, 0);
+const TF = 300_000;
+
+let root = '';
+afterEach(async () => {
+  if (root !== '') await rm(root, { recursive: true, force: true });
+  root = '';
+});
+
+async function makeRoot(): Promise<string> {
+  root = await mkdtemp(join(tmpdir(), 'lake-checks-'));
+  return root;
+}
+
+function row(over: Partial<CheckRow> = {}): CheckRow {
+  return {
+    venue: 'binance',
+    marketType: 'usdm',
+    symbol: 'BTCUSDT',
+    kind: 'trade',
+    timeframe: '5m',
+    from: T0,
+    to: T0 + TF,
+    reasonType: 'exchange-outage',
+    reason: '交易所维护',
+    verified: true,
+    ...over,
+  };
+}
+
+const HEADER = CHECK_COLUMNS.join(',');
+
+describe('lake checks（缺口台账 CSV）', () => {
+  it('升档后读回：时间以 ISO-8601 落盘、读回是 epoch 毫秒，seriesPath 按路径补齐', async () => {
+    await makeRoot();
+    await upsertCheck(root, row());
+
+    const text = await readFile(checksPath(root, market), 'utf8');
+    expect(text.split('\n')[0]).toBe(HEADER);
+    expect(text).toContain('2026-10-26T00:00:00.000Z');
+    expect(text).toContain('2026-10-26T00:05:00.000Z');
+
+    expect(await readChecks(root, market)).toEqual([
+      {
+        ...row(),
+        seriesPath: 'binance/usdm/BTCUSDT/trade/5m',
+      },
+    ]);
+  });
+
+  it('空文件 / 目录不存在都是空数组', async () => {
+    await makeRoot();
+    expect(await readChecks(root, market)).toEqual([]);
+  });
+
+  it('同键（seriesPath,kind,timeframe,from,to）替换，不追加', async () => {
+    await makeRoot();
+    await upsertCheck(root, row());
+    await upsertCheck(root, row({ reason: '改过的原因', verified: false }));
+
+    const rows = await readChecks(root, market);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.reason).toBe('改过的原因');
+    expect(rows[0]?.verified).toBe(false);
+  });
+
+  it('重写保留无法解析的行（原样、只一次）', async () => {
+    await makeRoot();
+    const path = checksPath(root, market);
+    await mkdir(dirname(path), { recursive: true });
+    const garbage = 'this-is-not,a,check,row';
+    const existing = `${[
+      'binance', 'usdm', 'ETHUSDT', 'trade', '5m',
+      '2026-10-26T00:00:00.000Z', '2026-10-26T00:05:00.000Z',
+      'delisted', '下架', 'true', '', 'binance/usdm/ETHUSDT/trade/5m',
+    ].join(',')}`;
+    await writeFile(path, `${HEADER}\n${garbage}\n${existing}\n`, 'utf8');
+
+    await upsertCheck(root, row());
+
+    const text = await readFile(path, 'utf8');
+    expect(text.split('\n').filter((line) => line === garbage)).toHaveLength(1);
+    const rows = await readChecks(root, market);
+    expect(rows.map((value) => value.symbol).sort()).toEqual(['BTCUSDT', 'ETHUSDT']);
+  });
+
+  it('没有表头的老文件：行仍可读，写回补上表头', async () => {
+    await makeRoot();
+    const path = checksPath(root, market);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(
+      path,
+      'binance,usdm,BTCUSDT,trade,5m,2026-10-26T00:00:00.000Z,2026-10-26T00:05:00.000Z,other,手写,true,,\n',
+      'utf8',
+    );
+    expect(await readChecks(root, market)).toHaveLength(1);
+
+    await upsertCheck(root, row({ symbol: 'ETHUSDT' }));
+
+    const text = await readFile(path, 'utf8');
+    expect(text.split('\n')[0]).toBe(HEADER);
+    expect(await readChecks(root, market)).toHaveLength(2);
+  });
+
+  it('逗号、引号与换行外的空白都能往返', async () => {
+    await makeRoot();
+    const tricky = row({ reason: '维护, 含 "引号"', evidenceUrl: 'https://example.com/a?x=1,2' });
+    await upsertCheck(root, tricky);
+
+    const [read] = await readChecks(root, market);
+    expect(read?.reason).toBe(tricky.reason);
+    expect(read?.evidenceUrl).toBe(tricky.evidenceUrl);
+  });
+
+  it('kind/timeframe 不在白名单的行算无法解析，读不出来但保留在文件里', async () => {
+    await makeRoot();
+    const path = checksPath(root, market);
+    await mkdir(dirname(path), { recursive: true });
+    const bad = 'binance,usdm,BTCUSDT,tick,3s,2026-10-26T00:00:00.000Z,2026-10-26T00:05:00.000Z,other,x,true,,';
+    await writeFile(path, `${HEADER}\n${bad}\n`, 'utf8');
+
+    expect(await readChecks(root, market)).toEqual([]);
+    await upsertCheck(root, row());
+    expect((await readFile(path, 'utf8')).split('\n')).toContain(bad);
+  });
+
+  it('from > to 的行不合法（parse 返回空），checkKeyOf 含系列/周期/两端', () => {
+    expect(parseChecksCsv(`${HEADER}\nbinance,usdm,BTCUSDT,trade,5m,2026-10-26T00:05:00.000Z,2026-10-26T00:00:00.000Z,other,x,true,,\n`)).toEqual([]);
+    expect(checkKeyOf(row())).toBe(checkKeyOf(row({ reason: 'x' })));
+    expect(seriesPathOf(row())).toBe('binance/usdm/BTCUSDT/trade/5m');
+    expect(seriesPathOf(row({ seriesPath: 'binance/usdm/BTCUSDT/trade/5m/' }))).toBe('binance/usdm/BTCUSDT/trade/5m');
+  });
+});
