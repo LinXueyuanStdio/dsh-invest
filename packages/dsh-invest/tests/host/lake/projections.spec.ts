@@ -64,7 +64,7 @@ interface SeriesOptions {
   readonly bytes?: number;
   readonly segments?: readonly CoverageSegment[];
   readonly wantedBy?: readonly SeriesWant[];
-  readonly unavailable?: boolean;
+  readonly blockedBy?: readonly string[];
 }
 
 function series(overrides: SeriesOptions = {}): SeriesView {
@@ -87,7 +87,7 @@ function series(overrides: SeriesOptions = {}): SeriesView {
     bytes: facts ? overrides.bytes ?? 1024 : 0,
     segments: overrides.segments ?? [],
     wantedBy: overrides.wantedBy ?? [],
-    ...(overrides.unavailable === undefined ? {} : { unavailable: overrides.unavailable }),
+    ...(overrides.blockedBy === undefined ? {} : { blockedBy: overrides.blockedBy }),
   };
 }
 
@@ -241,13 +241,15 @@ describe('projectIntent 覆盖与进度', () => {
     expect(view.state).toBe('done');
   });
 
-  it('空区间（to < from）没有可下的窗口，按已完成处理', () => {
+  it('空区间（to < from）没有可下的窗口，按已完成处理且不算不可用', () => {
     const view = project({
       intent: intent({ target: { kind: 'latest', from: NOW + 10 * DAY } }),
-      series: [series({ segments: [] })],
+      series: [series({ blockedBy: ['in_1'], segments: [] })],
     });
     expect(view.state).toBe('done');
     expect(view.coveragePct).toBe(100);
+    // 空窗口把一段 fatal 算进来会得出「failed 却 100%」，所以不可用要求窗口非空。
+    expect(view.degraded).toBe(0);
   });
 
   it('follow 的 all/rank 用 series 的 wantedBy 补 selector 快照', () => {
@@ -461,15 +463,36 @@ describe('projectIntent 阻塞', () => {
     expect(view.state).toBe('blocked');
     expect(view.reason).toBe('unsupported');
   });
+
+  it('不可移植的 selector 标的（seriesIdOf 抛错）→ blocked(unsupported)，与调度器的裁剪同口径', () => {
+    const view = project({
+      intent: intent({ selector: { kind: 'list', symbols: ['BAD:SYMBOL'], frozen: true } }),
+      series: [],
+    });
+    expect(view.state).toBe('blocked');
+    expect(view.reason).toBe('unsupported');
+    expect(view.seriesTotal).toBe(1);
+
+    // 合法 + 非法混在一起：能下的那条照下，但整条 Intent 永远不会完成。
+    const mixed = project({
+      intent: intent({ selector: { kind: 'list', symbols: [SYMBOL, 'BAD:SYMBOL'], frozen: true } }),
+      series: [series({ segments: [covered(T0, T0 + 10 * DAY)] })],
+    });
+    expect(mixed.state).toBe('blocked');
+    expect(mixed.reason).toBe('unsupported');
+    expect(mixed.seriesTotal).toBe(2);
+    expect(mixed.seriesDone).toBe(1);
+    expect(mixed.coveragePct).toBe(50);
+  });
 });
 
 describe('projectIntent 失败与降级', () => {
-  it('全部目标序列 unavailable → failed，degraded 报全量', () => {
+  it('全部目标序列被 blockedBy 挡死 → failed，degraded 报全量', () => {
     const view = project({
       intent: intent({ selector: { kind: 'list', symbols: ['BTCUSDT', 'ETHUSDT'], frozen: true } }),
       series: [
-        series({ symbol: 'BTCUSDT', unavailable: true, segments: [missing(T0, T0 + 10 * DAY)] }),
-        series({ symbol: 'ETHUSDT', unavailable: true, segments: [missing(T0, T0 + 10 * DAY)] }),
+        series({ symbol: 'BTCUSDT', blockedBy: ['in_1'], segments: [missing(T0, T0 + 10 * DAY)] }),
+        series({ symbol: 'ETHUSDT', blockedBy: ['in_1'], segments: [missing(T0, T0 + 10 * DAY)] }),
       ],
     });
 
@@ -478,12 +501,12 @@ describe('projectIntent 失败与降级', () => {
     expect(view.seriesDone).toBe(0);
   });
 
-  it('部分序列 unavailable 时仍是 running，但 degraded 不为 0（不隐藏）', () => {
+  it('部分序列被挡死时仍是 running，但 degraded 不为 0（不隐藏）', () => {
     const view = project({
       intent: intent({ selector: { kind: 'list', symbols: ['BTCUSDT', 'ETHUSDT'], frozen: true } }),
       series: [
         series({ symbol: 'BTCUSDT', segments: [covered(T0, T0 + 10 * DAY)] }),
-        series({ symbol: 'ETHUSDT', unavailable: true, segments: [missing(T0, T0 + 10 * DAY)] }),
+        series({ symbol: 'ETHUSDT', blockedBy: ['in_1'], segments: [missing(T0, T0 + 10 * DAY)] }),
       ],
     });
 
@@ -493,10 +516,26 @@ describe('projectIntent 失败与降级', () => {
     expect(view.coveragePct).toBe(50);
   });
 
+  it('blockedBy 按 Intent 粒度生效：别的 Intent 的 fatal 不影响本 Intent', () => {
+    const target = { from: T0, to: T0 + 10 * DAY };
+    const segments = [covered(target.from, T0 + 5 * DAY), missing(T0 + 5 * DAY, target.to)];
+
+    const other = project({ intent: intent(), series: [series({ blockedBy: ['in_other'], segments })] });
+    expect(other.state).toBe('running');
+    expect(other.degraded).toBe(0);
+
+    const own = project({ intent: intent(), series: [series({ blockedBy: ['in_1'], segments })] });
+    expect(own.state).toBe('failed');
+    expect(own.degraded).toBe(1);
+    expect(own.seriesDone).toBe(0);
+    // 被挡死只关 done，不清零已知进度。
+    expect(own.coveragePct).toBe(50);
+  });
+
   it('degraded 恒在视图里（即使状态是 paused）', () => {
     const view = project({
       intent: intent(),
-      series: [series({ unavailable: true, segments: [missing(T0, T0 + 10 * DAY)] })],
+      series: [series({ blockedBy: ['in_1'], segments: [missing(T0, T0 + 10 * DAY)] })],
       suppressions: {
         version: 1,
         items: [{ scope: { kind: 'intent', intentId: 'in_1' }, pausedAt: T0 }],
@@ -573,7 +612,7 @@ describe('projectIntent 输出形状', () => {
         segments: [covered(T0, T0 + 10 * DAY)],
         wantedBy: [{ intentId: 'in_1', from: T0, to: T0 + 10 * DAY, target: 'range' }],
       }),
-      series({ symbol: 'ETHUSDT', tf: '1d', unavailable: true, segments: [missing(T0, T0 + 10 * DAY)] }),
+      series({ symbol: 'ETHUSDT', tf: '1d', blockedBy: ['in_1'], segments: [missing(T0, T0 + 10 * DAY)] }),
     ]);
     const suppressions = deepFreeze<SuppressionsFile>({ version: 1, items: [] });
     const completion = deepFreeze({ resolvedTo: T0 + 10 * DAY, at: NOW });
@@ -764,6 +803,42 @@ describe('projectTasks 聚合', () => {
 
     expect(task.seriesTotal).toBe(1);
     expect(task.to).toBe(T0 + 5 * DAY);
+  });
+
+  it('任务只在成员 Intent 命中 blockedBy 时才不把序列算完成（进度不清零）', () => {
+    const coveredRow = (blockedBy: readonly string[]): SeriesView => series({
+      blockedBy,
+      segments: [covered(T0, T0 + 10 * DAY)],
+    });
+
+    const other = projectTasks({
+      intents: [intentView({ id: 'in_1' })],
+      series: [coveredRow(['in_other'])],
+    })[0]!;
+    expect(other.seriesDone).toBe(1);
+    expect(other.coveragePct).toBe(100);
+
+    const own = projectTasks({
+      intents: [intentView({ id: 'in_1', state: 'failed' })],
+      series: [coveredRow(['in_1'])],
+    })[0]!;
+    expect(own.seriesDone).toBe(0);
+    expect(own.coveragePct).toBe(100);
+  });
+
+  it('任务与 Intent 的百分比一致：blocked 只关 done，不清零进度', () => {
+    const target: Target = { kind: 'range', from: T0, to: T0 + 10 * DAY };
+    const segments = [covered(target.from, T0 + 5 * DAY), missing(T0 + 5 * DAY, target.to)];
+    const row = series({ blockedBy: ['in_1'], segments });
+    const view = project({ intent: intent({ target }), series: [row] });
+    const task = projectTasks({ intents: [view], series: [row] })[0]!;
+
+    expect(view.state).toBe('failed');
+    expect(view.coveragePct).toBe(50);
+    expect(view.seriesDone).toBe(0);
+    expect(task.coveragePct).toBe(view.coveragePct);
+    expect(task.seriesDone).toBe(view.seriesDone);
+    expect(task.state).toBe('failed');
   });
 
   it('没有 Intent 认领的 series 不产生任务卡', () => {

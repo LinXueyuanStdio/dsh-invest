@@ -29,8 +29,10 @@
  *
  * - `projectIntent` 的入参**没有 attempts**（保持纯函数的形状：事实由调用方解析）。
  *   但「全部序列 unavailable → failed」与 `degraded` 需要每序列的可用性，所以
- *   {@link SeriesView.unavailable} 由读接口从 attempts 判定后填进来（fatal 或 empty×3
- *   挡住整个目标窗口），投影只读它、不重算。
+ *   {@link SeriesView.blockedBy} 由读接口从 attempts 判定后填进来：它是**按 Intent**
+ *   的清单（这条序列在哪些 Intent 自己的目标窗口上已被 fatal / empty×3 挡死），
+ *   投影只查自己那条 id。粒度必须是 Intent —— 同一条序列对一个 Intent 可用、对另一个
+ *   不可用是常态（窗口不同、重试时间不同）。
  * - `market` 是**可选**的：注册表里没有该市场就是「未注册 / 未启用」，两者在数据上
  *   是同一件事（被禁用的驱动不会出现在注册表里），所以一个检查同时覆盖。
  *
@@ -39,7 +41,10 @@
  * - `seriesTotal` 是**请求全集**（symbol × kind × tf），包含市场不支持的组合 —— 用户请求
  *   了它们，进度就不该因为裁剪而虚高到 100%。
  * - `coveragePct` 是各序列进度的**算术平均**（0..100 取整），与前端任务卡的口径一致。
- * - `degraded` 是 `unavailable` 的序列数，**任何状态都带上**，不允许被 done/running 盖掉。
+ *   「被挡死」只影响 `done` / 状态，**不**把已知的段进度清零：同一份覆盖在 Intent 与
+ *   任务两处必须得到同一个百分比。
+ * - `degraded` 是本 Intent 的目标序列里、`blockedBy` 命中它且目标窗口非空的条数，
+ *   **任何状态都带上**，不允许被 done/running 盖掉。
  * - 这里**不含**任何 rate / ETA / backoff：那些是 `/lake/markets` 的 health 事实，
  *   投影只回答「现在是什么状态」。
  *
@@ -93,12 +98,15 @@ export interface SeriesView {
   readonly segments: readonly CoverageSegment[];
   readonly wantedBy: readonly SeriesWant[];
   /**
-   * 该序列的目标窗口已被挡死（fatal，或 empty 连续 3 次）。
+   * 「这条序列在**谁的**目标窗口上已经被挡死」：内含的 intentId 表示该 Intent 自己的
+   * 目标窗口（fatal 或 empty 连续 3 次）已经全部不可取。
    *
-   * 由读接口从 attempts（`blockedWindows`）判定；投影据此判 `failed` 与 `degraded`。
-   * 没有这一位，纯投影就只能靠 attempts 才能回答「全部序列都下不动了吗」。
+   * 由读接口从 attempts（`blockedWindows`）按 Intent 判定后填；投影只查自己那条 id。
+   * 粒度必须是 Intent 而不是序列：同一条序列可能被一个 Intent 追通了、另一个 Intent 的
+   * 窗口却整段 fatal，按序列打一个布尔位会把两者混成同一个结论。缺失 = 没有任何 Intent
+   * 把它挡死（`[]` 与缺失等价）。
    */
-  readonly unavailable?: boolean;
+  readonly blockedBy?: readonly string[];
 }
 
 /** 一条 Intent 的 wire 视图。 */
@@ -113,6 +121,7 @@ export interface IntentView {
   readonly createdAt: number;
   readonly state: IntentState;
   readonly reason?: BlockedReason;
+  /** 本 Intent 的目标序列里被挡死（`blockedBy` 命中）且窗口非空的条数。 */
   readonly degraded: number;
   readonly seriesTotal: number;
   readonly seriesDone: number;
@@ -127,6 +136,9 @@ export interface IntentView {
  * `to` 是**已知终点**的上界：`range` 取 `target.to`，`latest` 优先取冻结的 `resolvedTo`，
  * 开放终点（`latest` 未完成 / `follow`）用该组已知的最新数据时间兜底 —— 它不是调度目标，
  * 只是一个能画出来的事实。
+ *
+ * 这里**没有** `degraded`：任务级的「几条序列下不动」由前端的 F2 投影从成员 Intent /
+ * 序列行自己派生（wire 形状以本接口为准，不在这里多造一个会漂移的计数）。
  */
 export interface TaskView {
   readonly taskId: string;
@@ -343,6 +355,7 @@ interface TargetSpec {
   readonly done: boolean;
   readonly unknown: boolean;
   readonly unindexed: boolean;
+  /** 本 Intent 的非空目标窗口已被 `blockedBy` 挡死。 */
   readonly unavailable: boolean;
 }
 
@@ -355,9 +368,17 @@ interface TargetSpecs {
 /**
  * 展开目标序列并逐条判定。
  *
- * 先看市场：没有市场时只展开（`seriesTotal` 仍报请求全集），不做任何覆盖判断。
+ * 先看标的能不能进湖：`seriesIdOf` 会拒绝不可移植的路径段（`../`、分隔符、控制字符…），
+ * 调度器的 `prepare` 也会把这些标的裁掉。冻结的 selector 快照里可能就有这种标的，
+ * 不在这里标 `unsupported`，它会永远算进 `seriesTotal` 却永远下不了。follow 的
+ * `all` / `rank` 不会出现这种行：能成行的标的已经过了同一条路径围栏。
+ *
+ * 再看市场：没有市场时只展开（`seriesTotal` 仍报请求全集），不做覆盖判断。
  * 能力过滤与时钟过滤必须与 `scheduler.ts` 的 `prepare` 同口径 —— 那边裁掉的，
  * 这里就要说 `unsupported`，否则用户会看到一条永远追不平却一直 `running` 的 Intent。
+ *
+ * 「不可用」（`blockedBy` 命中本 Intent）只在**非空目标窗口**上成立：空/反向区间没有
+ * 可下的窗口，把一段 fatal 算到它头上会得出「failed 却 100%」的自相矛盾。
  */
 function targetSpecs(
   intent: Intent,
@@ -375,14 +396,14 @@ function targetSpecs(
       for (const tf of intent.tfs) {
         const row = rows.get(seriesKeyOf(symbol, kind, tf));
         const hasFacts = row !== undefined && seriesHasFacts(row);
-        const unavailable = row?.unavailable === true;
         const seriesId = seriesIdIfPortable(intent, symbol, kind, tf);
+        // 粒度是 Intent：同一条序列对别的 Intent 可用，不代表对本 Intent 可用。
+        const blockedHere = row?.blockedBy?.includes(intent.id) === true;
         const base = {
           symbol,
           kind,
           tf,
           hasFacts,
-          unavailable,
           ...(seriesId === undefined ? {} : { seriesId }),
         };
         const unsupportedSpec: TargetSpec = {
@@ -392,8 +413,15 @@ function targetSpecs(
           done: false,
           unknown: false,
           unindexed: false,
+          unavailable: false,
         };
 
+        if (seriesId === undefined) {
+          // 不可移植的路径段：构不出 seriesId 的标的，湖里也建不出目录。
+          unsupported = true;
+          specs.push(unsupportedSpec);
+          continue;
+        }
         if (market === undefined) {
           specs.push(unsupportedSpec);
           continue;
@@ -412,25 +440,45 @@ function targetSpecs(
 
         const from = intent.target.from;
         if (to < from) {
-          // 空 / 反向区间：没有可下的窗口，覆盖按完成算；一条事实都没有时上层仍报 queued。
+          // 空 / 反向区间：没有可下的窗口，覆盖按完成算，也**不**把 blockedBy 算成不可用
+          // （否则会出现「failed 却 100%」）；一条事实都没有时上层仍报 queued。
           specs.push({
             ...base,
             supported: true,
+            unavailable: false,
             progress: 1,
-            done: !unavailable,
+            done: true,
             unknown: false,
             unindexed: false,
           });
           continue;
         }
+        const unavailable = blockedHere;
         if (row === undefined || !hasFacts) {
-          // 还没有任何数据事实：不是「索引缺失」，只是还没下过。
-          specs.push({ ...base, supported: true, progress: 0, done: false, unknown: false, unindexed: false });
+          // 还没有任何数据事实：不是「索引缺失」，只是还没下过。被挡死时仍然算不可用：
+          // 「这个标的根本下不动」正是 failed 要说的事。
+          specs.push({
+            ...base,
+            supported: true,
+            unavailable,
+            progress: 0,
+            done: false,
+            unknown: false,
+            unindexed: false,
+          });
           continue;
         }
         if (row.segments.length === 0) {
           // 有数据但没有覆盖索引：任何 missing / done 的判断都是编的。
-          specs.push({ ...base, supported: true, progress: 0, done: false, unknown: false, unindexed: true });
+          specs.push({
+            ...base,
+            supported: true,
+            unavailable,
+            progress: 0,
+            done: false,
+            unknown: false,
+            unindexed: true,
+          });
           continue;
         }
 
@@ -438,6 +486,7 @@ function targetSpecs(
         specs.push({
           ...base,
           supported: true,
+          unavailable,
           progress: summary.progress,
           done: !summary.unknown && !summary.missing && !unavailable && summary.progress >= 1,
           unknown: summary.unknown,
@@ -461,8 +510,13 @@ interface CoverageSummary {
 /**
  * 把 `resolveCoverage` 的段裁到目标区间再摘要。
  *
+ * **前提：`segments` 是覆盖解析器对同一区间的划分（tiling）** —— `resolveCoverage` 的
+ * 输出满足它：段已排序、互不重叠、各状态只在端点相接，整段加起来正好盖满查询区间。
+ * 进度按 `to - from` 求和，若调用方给来重叠的段，同一段时间会被算两次（结果只被
+ * `Math.min(1, …)` 夹住，不会 > 100%，但那时它已经不是「覆盖率」了）。
+ *
  * 段是闭区间，两条相接的段会共享端点；按时长求和不会重复计这一段（`to - from` 会
- *  telescopes 成区间长度）。单点区间（`from === to`）长度为 0，只看该点有没有 missing /
+ * telescopes 成区间长度）。单点区间（`from === to`）长度为 0，只看该点有没有 missing /
  * unknown。
  */
 function summarizeCoverage(
@@ -601,15 +655,21 @@ function isCoveredStatus(status: CoverageSegment['status']): boolean {
   return status === 'covered' || status === 'verified-empty' || status === 'closed';
 }
 
-/** 任务卡的一条序列进度：没有目标区间可用，只能按该行 segments 自己的可见区间算。 */
+/** 任务卡一条序列的判定：进度（0..1）与是否完成。 */
 interface RowCoverage {
   readonly done: boolean;
   readonly progress: number;
 }
 
-function rowCoverage(row: SeriesView | undefined): RowCoverage {
+/**
+ * 任务卡的一条序列进度：没有目标区间可用，只能按该行 segments 自己的可见区间算。
+ *
+ * 进度始终来自段（与 `projectIntent` 同一口径）；「被挡死」只关掉 `done` —— 一旦某个
+ * 成员 Intent 的窗口被 `blockedBy` 标死，这条序列对这张卡就不是完成态，但它已经下到的
+ * 那部分仍然是进度，不能清零（否则任务卡与 Intent 的百分比会自相矛盾）。
+ */
+function rowCoverage(row: SeriesView | undefined, intentIds: ReadonlySet<string>): RowCoverage {
   if (row === undefined || !seriesHasFacts(row)) return { done: false, progress: 0 };
-  if (row.unavailable === true) return { done: false, progress: 0 };
   if (row.segments.length === 0) return { done: false, progress: 0 };
 
   let from = Number.POSITIVE_INFINITY;
@@ -626,7 +686,8 @@ function rowCoverage(row: SeriesView | undefined): RowCoverage {
   const progress = span <= 0
     ? (incomplete ? 0 : 1)
     : Math.min(1, Math.max(0, progressMs / span));
-  return { done: !incomplete && progress >= 1, progress };
+  const blocked = row.blockedBy?.some((intentId) => intentIds.has(intentId)) === true;
+  return { done: !incomplete && progress >= 1 && !blocked, progress };
 }
 
 function taskOf(group: TaskGroup): TaskView {
@@ -648,10 +709,12 @@ function taskOf(group: TaskGroup): TaskView {
     }
   }
 
+  // `blockedBy` 里只有成员 Intent 命中时才关掉 done：别的 Intent 的 fatal 与这张卡无关。
+  const intentIds = new Set(intents.map((intent) => intent.id));
   let seriesDone = 0;
   let progress = 0;
   for (const [key] of combos) {
-    const coverage = rowCoverage(group.rows.get(key));
+    const coverage = rowCoverage(group.rows.get(key), intentIds);
     if (coverage.done) seriesDone += 1;
     progress += coverage.progress;
   }
