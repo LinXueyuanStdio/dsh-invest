@@ -86,6 +86,8 @@ export function SymbolPickerDialog({
     const mine = sequence.current + 1;
     sequence.current = mine;
     setLoad('loading');
+    // 旧条件的 cursor 不能留给新条件:它指向的是一份已经作废的排序位置。
+    setCursor(null);
     void api.listSymbols({
       venue,
       marketType,
@@ -108,6 +110,11 @@ export function SymbolPickerDialog({
 
   const more = async (): Promise<void> => {
     if (cursor === null || loadingMore) return;
+    /*
+     * 续页也可能过期:请求在飞的时候用户改了搜索词,host 回的是**旧条件**的下一页。
+     * 用发起时的序号比对,过期就整段丢弃(不 setState),否则新列表会被旧结果污染。
+     */
+    const mine = sequence.current;
     setLoadingMore(true);
     try {
       const page = await api.listSymbols({
@@ -118,10 +125,12 @@ export function SymbolPickerDialog({
         cursor,
         ...(query === '' ? {} : { q: query }),
       });
+      if (sequence.current !== mine) return;
       setRows((current) => [...current, ...page.symbols]);
       setTotal(page.total);
       setCursor(page.nextCursor);
     } catch (error) {
+      if (sequence.current !== mine) return;
       setLoad('error');
       setErrorText(messageOf(error));
     } finally {

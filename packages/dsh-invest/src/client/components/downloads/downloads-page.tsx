@@ -342,6 +342,14 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
   const readOnly = state.kind === 'ready' && state.readOnly;
   const markets = state.kind === 'ready' ? state.markets : [];
   const marketsError = state.kind === 'ready' ? state.marketsError : undefined;
+  /**
+   * 能不能新建:非只读、市场表已读到。
+   *
+   * 「还没读到」与「读失败」都算不能 —— 拿空市场表开出来的表单只会说一句
+   * 「没有可用市场」,而真相是我们还不知道。页头按钮、空态模板与 `openNew` 三处
+   * 用的是同一个判据,不能有哪一处只挡 readOnly。
+   */
+  const canCreate = state.kind === 'ready' && !readOnly && marketsError === undefined;
 
   const reload = useCallback((): void => { setReloadKey((count) => count + 1); }, []);
 
@@ -410,9 +418,9 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
    * 用户点一下。F4 曾经在这里直接建任务,和「新建下载」并排放会变成两套入口。
    */
   const openNew = useCallback((prefill?: NewDownloadPrefill): void => {
-    if (readOnly) return;
+    if (!canCreate) return;
     setCreating(prefill ?? {});
-  }, [readOnly]);
+  }, [canCreate]);
 
   /**
    * 提交新建:先把对话框收起来,再走 `act` 发写请求。
@@ -485,6 +493,7 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
             onResume={(intentIds) => { writeAll(intentIds, (target, intentId) => target.resumeIntent(intentId)); }}
             onRetry={(intentIds) => { writeAll(intentIds, (target, intentId) => target.retryIntent(intentId)); }}
             onDetail={setDetailTaskId}
+            canCreate={canCreate}
             onNew={() => {
               // 模板 = 预填今天的 90 天窗口,而不是替用户按下提交。
               openNew({ fromDays: TEMPLATE_DAYS, to: startOfDay(Date.now()) });
@@ -523,7 +532,7 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
           type="button"
           className="dsh-invest-downloads-action is-primary dsh-invest-downloads-new"
           data-action="new-download"
-          disabled={state.kind !== 'ready' || readOnly || marketsError !== undefined}
+          disabled={!canCreate}
           onClick={() => { openNew(); }}
         >
           {t('downloads.new.open')}

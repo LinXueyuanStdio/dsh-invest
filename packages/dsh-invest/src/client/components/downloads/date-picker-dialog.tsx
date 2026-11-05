@@ -25,9 +25,6 @@ import { createPortal } from 'react-dom';
 import { useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { Translate } from '../../i18n.ts';
 
-/** 一天的毫秒数。窗口按「天」算,这里也按天推,不做日历库那一套。 */
-export const DAY_MS = 86_400_000;
-
 /**
  * 某一天在**本地**时区的零点。
  * @param ts - 任意时刻。
@@ -37,6 +34,31 @@ export function startOfDay(ts: number): number {
   const date = new Date(ts);
   date.setHours(0, 0, 0, 0);
   return date.getTime();
+}
+
+/**
+ * 某一天按**日历日**平移。
+ *
+ * ⚠️ 不用 `ts ± n × 86_400_000`:夏令时的那两天一天不是 24 小时,加减固定毫秒会把
+ * 结果落到前/后一天的 23:00 或 01:00,于是「近 30 天」的起点不再是一个日界。
+ * @param day - 任一天(取它的本地日)。
+ * @param delta - 平移天数,负数往前。
+ * @returns 平移后的本地零点。
+ */
+export function addDays(day: number, delta: number): number {
+  const date = new Date(day);
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + delta).getTime();
+}
+
+/**
+ * 某一天的最后时刻(本地 23:59:59.999)。
+ *
+ * 用「下一天的零点 − 1ms」而不是 `+86_400_000 − 1`:前者在夏令时切换日仍然正确。
+ * @param day - 本地零点。
+ * @returns 那天最后一毫秒。
+ */
+export function endOfDay(day: number): number {
+  return addDays(day, 1) - 1;
 }
 
 /**

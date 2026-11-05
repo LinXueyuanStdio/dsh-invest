@@ -28,7 +28,7 @@
  * @module dsh-invest/client/components/downloads/new-download-dialog
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
 import { useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives';
 import {
@@ -40,7 +40,7 @@ import {
   type Timeframe,
 } from '../../downloads-api.ts';
 import type { Translate } from '../../i18n.ts';
-import { DatePickerDialog, DAY_MS, formatDay, startOfDay } from './date-picker-dialog.tsx';
+import { DatePickerDialog, addDays, endOfDay, formatDay, startOfDay } from './date-picker-dialog.tsx';
 import { SymbolPickerDialog } from './symbol-picker-dialog.tsx';
 
 /** 起点预设(天);顺序就是按钮顺序。 */
@@ -110,6 +110,8 @@ export function NewDownloadDialog({
 }: NewDownloadDialogProps): ReactElement {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   useModalLayer(dialogRef, true, onCancel);
+  // 同一个表单可能被挂两次(比如两次打开),固定 id 会让 label 指向另一个实例的 select。
+  const marketFieldId = useId();
 
   const usable = useMemo(() => markets.filter(usableMarket), [markets]);
   const today = startOfDay(now());
@@ -135,16 +137,26 @@ export function NewDownloadDialog({
 
   useEffect(() => {
     if (market === undefined) return;
-    // 换市场后把不属于它的周期丢掉;一个都不剩时回到这个市场的默认周期。
+    /*
+     * 换市场后只丢掉不属于它的周期。剩下的都还合法时**保留**它们 —— 把
+     * 「10 个里只有 1 个不支持」处理成「回到默认的 1d」会悄悄改掉用户的选择。
+     */
     setTfs((current) => {
       const keep = current.filter((tf) => market.timeframes.includes(tf));
-      return keep.length === current.length && keep.length > 0 ? current : defaultTfs(market);
+      if (keep.length === current.length) return current;
+      return keep.length === 0 ? defaultTfs(market) : keep;
     });
   }, [market]);
 
-  const from = fromDays === undefined ? fromDay : today - fromDays * DAY_MS;
-  /** 结束日期按「那一天的最后时刻」算,但不能晚于现在(host 会拒绝未来)。 */
-  const to = toDay === undefined ? undefined : Math.min(toDay + DAY_MS - 1, now());
+  // 预设与自定义是**两条互斥的起点**,不是两个可同时生效的值:fromDays 有值时用它。
+  const from = fromDays === undefined ? fromDay : addDays(today, -fromDays);
+  /**
+   * 结束日期的**日界**(那天最后一毫秒)。
+   *
+   * 截断到 `now()` 只在提交时做:渲染期取一次 now 会让「同一个表单看两次」得到
+   * 两个不同的 to,而校验与提交必须对同一份值给出一致的答案。
+   */
+  const toEnd = toDay === undefined ? undefined : endOfDay(toDay);
 
   const selector = useMemo<SelectorInput>(() => {
     if (selectorKind === 'rank') return { kind: 'rank', rank: Number(rankText) };
@@ -169,11 +181,11 @@ export function NewDownloadDialog({
     }
     if (selectorKind === 'list' && symbols.length === 0) return 'downloads.new.error.symbols';
     if (action === 'static') {
-      if (to === undefined) return 'downloads.new.error.to';
-      if (to < from) return 'downloads.new.error.range';
+      if (toEnd === undefined) return 'downloads.new.error.to';
+      if (toEnd < from) return 'downloads.new.error.range';
     }
     return undefined;
-  }, [action, from, market, rankText, selectorKind, symbols.length, tfs.length, to]);
+  }, [action, from, market, rankText, selectorKind, symbols.length, tfs.length, toEnd]);
 
   const submit = useCallback((): void => {
     const key = problem();
@@ -191,9 +203,10 @@ export function NewDownloadDialog({
       tfs: [...tfs],
       from,
       // latest/follow 的终点由调度器算:带上 `to` 会被 host 回 400。
-      ...(action === 'static' && to !== undefined ? { to } : {}),
+      // 截断放在这里(提交那一刻),不是渲染期:host 拒绝 `to > now`。
+      ...(action === 'static' && toEnd !== undefined ? { to: Math.min(toEnd, now()) } : {}),
     });
-  }, [action, from, market, onSubmit, problem, selector, t, tfs, to]);
+  }, [action, from, market, now, onSubmit, problem, selector, t, tfs, toEnd]);
 
   return createPortal(
     (
@@ -215,11 +228,11 @@ export function NewDownloadDialog({
             ) : (
               <>
                 <div className="dsh-invest-downloads-dialog-field">
-                  <label className="dsh-invest-downloads-dialog-label" htmlFor="downloads-new-market">
+                  <label className="dsh-invest-downloads-dialog-label" htmlFor={marketFieldId}>
                     {t('downloads.new.market')}
                   </label>
                   <select
-                    id="downloads-new-market"
+                    id={marketFieldId}
                     className="dsh-invest-downloads-select"
                     data-testid="downloads-new-market"
                     value={market === undefined ? '' : marketKeyOf(market)}
@@ -290,8 +303,8 @@ export function NewDownloadDialog({
                       type="button"
                       className="dsh-invest-downloads-action"
                       data-action="from-custom"
-                      aria-pressed={fromDays === undefined}
-                      onClick={() => { setFromDays(undefined); setPicking('from'); }}
+                      aria-pressed={fromDay !== undefined}
+                      onClick={() => { setPicking('from'); }}
                     >
                       {fromDay === undefined ? t('downloads.new.from.custom') : formatDay(fromDay)}
                     </button>
@@ -414,7 +427,7 @@ export function NewDownloadDialog({
             {...(fromDay === undefined ? {} : { value: fromDay })}
             now={now}
             onCancel={() => { setPicking(undefined); }}
-            onPick={(day) => { setFromDay(day); setPicking(undefined); setError(undefined); }}
+            onPick={(day) => { setFromDay(day); setFromDays(undefined); setPicking(undefined); setError(undefined); }}
           />
         ) : null}
         {picking === 'to' ? (
