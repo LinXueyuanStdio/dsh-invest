@@ -48,9 +48,12 @@ const stream: VenueStream & { readonly batch: VenueStreamBatch } = {
 };
 
 /** 造一个池;`sinkFor` 给某个频道挂一个订阅者,并把收到的东西收集起来。 */
-function harness(options: { maxChannelsPerConnection?: number } = {}) {
+function harness(options: {
+  maxChannelsPerConnection?: number;
+  stream?: VenueStream & { readonly batch: VenueStreamBatch };
+} = {}) {
   const pool = createChannelPool({
-    stream,
+    stream: options.stream ?? stream,
     connect: (url) => new FakeSocket(url),
     connectTimeoutMs: 8_000,
     reconnectMinMs: 1_000,
@@ -180,6 +183,30 @@ describe('channel pool', () => {
     two.handle.stop();
     await settle();
     expect(JSON.parse(socket.sent[0]!)).toEqual({ method: 'UNSUBSCRIBE', params: ['btc@k1'] });
+    pool.stop();
+  });
+
+  it('超过每连接上限:同一 venue 开第二条连接,频道不丢', () => {
+    const { pool, sinkFor } = harness({ maxChannelsPerConnection: 2 });
+    sinkFor('a');
+    sinkFor('b');
+    sinkFor('c');
+    expect(FakeSocket.instances).toHaveLength(2);
+    expect(FakeSocket.instances[1]!.url).toBe('wss://test/stream?streams=c@k1');
+    pool.stop();
+  });
+
+  it('没有 subscribe 的流:连接开了之后新频道另开一条', () => {
+    const noSubscribe: VenueStream & { readonly batch: VenueStreamBatch } = {
+      ...stream,
+      batch: { ...batch, subscribe: undefined },
+    };
+    const { pool, sinkFor } = harness({ stream: noSubscribe });
+    sinkFor('a');
+    FakeSocket.instances[0]!.open();
+    sinkFor('b');
+    expect(FakeSocket.instances).toHaveLength(2);
+    expect(FakeSocket.instances[1]!.url).toBe('wss://test/stream?streams=b@k1');
     pool.stop();
   });
 
