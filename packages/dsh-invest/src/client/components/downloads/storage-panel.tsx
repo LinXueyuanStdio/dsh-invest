@@ -111,12 +111,7 @@ function StorageFacts({ t, storage }: { readonly t: Translate; readonly storage:
       </dl>
 
       <p className="dsh-invest-downloads-storage-series" data-testid="downloads-storage-series">
-        {t('downloads.storage.series', {
-          total: series.total,
-          indexed: series.indexed,
-          unindexed: series.unindexed,
-          unknown: series.unknown,
-        })}
+        {t('downloads.storage.series', { total: series.total, indexed: series.indexed })}
         {' · '}
         {t('downloads.storage.cacheSeries', { count: cache.series })}
       </p>
@@ -158,12 +153,6 @@ function StorageFacts({ t, storage }: { readonly t: Translate; readonly storage:
                     parts: formatBytes(market.bytes.parts),
                     tail: formatBytes(market.bytes.tail),
                     total: formatBytes(market.bytes.total),
-                  })}
-                </span>
-                <span className="dsh-invest-downloads-storage-market-sub">
-                  {t('downloads.storage.marketUnaccounted', {
-                    parts: market.unknownParts,
-                    series: market.unindexedSeries,
                   })}
                 </span>
               </li>

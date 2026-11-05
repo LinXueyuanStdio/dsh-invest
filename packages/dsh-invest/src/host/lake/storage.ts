@@ -74,8 +74,22 @@ export interface StorageSnapshot {
   readonly freeBytes: number | null;
 }
 
+/**
+ * 同根并发请求共享一次汇总。存储面板可能在切 tab 时被多个挂载同时触发；单飞
+ * 让它们只跑一条 SQL，且不引入 TTL 缓存（不会拿到旧快照）。
+ */
+const inflight = new Map<string, Promise<StorageSnapshot>>();
+
 /** 汇总一次。 */
-export async function storageSnapshot(deps: StorageDeps): Promise<StorageSnapshot> {
+export function storageSnapshot(deps: StorageDeps): Promise<StorageSnapshot> {
+  const running = inflight.get(deps.root);
+  if (running !== undefined) return running;
+  const task = computeStorageSnapshot(deps).finally(() => { inflight.delete(deps.root); });
+  inflight.set(deps.root, task);
+  return task;
+}
+
+async function computeStorageSnapshot(deps: StorageDeps): Promise<StorageSnapshot> {
   const now = deps.now ?? Date.now;
   const markets = new Map<string, { venue: string; marketType: string; series: number; parts: number; tail: number; unknownParts: number; unindexedSeries: number }>();
   const candidates: CompactionCandidate[] = [];
