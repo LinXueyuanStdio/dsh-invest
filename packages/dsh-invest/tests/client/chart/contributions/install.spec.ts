@@ -20,6 +20,7 @@ function makeSeams() {
       icon: { registerIcon: icons },
       chartType: { registerChartType: vi.fn() },
       nativeIndicator: { registerNativeIndicator: vi.fn() },
+      layer: { registerRendererLayer: vi.fn() },
     },
   };
 }
