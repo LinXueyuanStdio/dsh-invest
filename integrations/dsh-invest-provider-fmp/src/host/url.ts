@@ -14,6 +14,8 @@ import {
   API_BASE,
   EOD_PATH,
   INTRADAY_PATH,
+  NEWS_PATH,
+  PROFILE_PATH,
 } from '../shared/descriptor.ts';
 import { utcDateOf } from './parse.ts';
 
@@ -66,4 +68,34 @@ export function intradayUrl(
  */
 export function listUrl(path: string, base: string = API_BASE): string {
   return `${base}${path}`;
+}
+
+/**
+ * 公司资料的 URL。
+ * @param symbol - 已归一化的 FMP symbol。
+ * @param base - 端点 origin(测试可换)。
+ * @returns 完整 URL(不含 Key)。
+ */
+export function profileUrl(symbol: string, base: string = API_BASE): string {
+  return `${base}${PROFILE_PATH}?${new URLSearchParams({ symbol }).toString()}`;
+}
+
+/**
+ * 个股新闻的 URL。
+ *
+ * `page` 从 0 起、`limit` 是每页条数 —— 两个参数都由调用方从详情契约的
+ * `cursor` / `limit` 折出来,URL 只负责把它们写成上游认的名字。
+ * @param symbol - 已归一化的 FMP symbol。
+ * @param page - 页码(0 起)。
+ * @param limit - 每页条数。
+ * @param base - 端点 origin(测试可换)。
+ * @returns 完整 URL(不含 Key)。
+ */
+export function newsUrl(symbol: string, page: number, limit: number, base: string = API_BASE): string {
+  const params = new URLSearchParams({
+    symbols: symbol,
+    page: String(page),
+    limit: String(limit),
+  });
+  return `${base}${NEWS_PATH}?${params.toString()}`;
 }

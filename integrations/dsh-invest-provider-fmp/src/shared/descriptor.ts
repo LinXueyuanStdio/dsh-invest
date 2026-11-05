@@ -72,6 +72,26 @@ export const ACTIVE_LIST_PATHS = [
 export const DEFAULT_API_KEY_ENV = 'FMP_API_KEY';
 
 /**
+ * 公司资料端点(stable `profile`)。
+ *
+ * 一个 symbol 一行:`companyName` / `industry` / `ceo` / `website` / `description` /
+ * `ipoDate` / `marketCap` 都在里面 —— 这正是详情面板「简况」要的东西,不必再拼
+ * `key-executives` 之类的高频端点。
+ */
+export const PROFILE_PATH = '/profile';
+
+/**
+ * 个股新闻端点(stable `news/stock`)。
+ *
+ * `symbols` 必填,`page` 从 0 起、`limit` 是每页条数。`news/stock-latest` 是「全市
+ * 场最新」,与某只标的无关,所以不用它。
+ */
+export const NEWS_PATH = '/news/stock';
+
+/** 详情面板「来源」处显示的名字(zh 带限定,en 用短名)。 */
+export const DETAIL_LABEL = { zh: 'FMP 美股', en: 'FMP' } as const;
+
+/**
  * 由日线交付的周期。
  *
  * 只有 `D` 是 FMP 的原生周期;周/月由本包从日线聚合(与 sse/szse 同一套规则),
