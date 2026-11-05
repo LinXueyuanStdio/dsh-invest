@@ -199,7 +199,7 @@ export type {
   TradingRun,
 } from './shared/trading/index.ts';
 export type { InvestSourcesRegistry, SourceRegistration as SourceRegistrationLike } from './host/sources/registry.ts';
-export type { StreamBar, VenueStream } from './host/feed/streams.ts';
+export type { StreamBar, VenueStream, VenueStreamBatch } from './host/feed/streams.ts';
 export type { EgressFetch, EgressResponse } from './host/feed/egress.ts';
 export type { FetchImpl, FetchJson, FetchJsonInit } from './host/feed/index.ts';
 export type { BarSource, BarPage, BarRequest, VenueErrorKind } from './host/lake/venues/types.ts';

@@ -54,4 +54,22 @@ describe('Binance 推送', () => {
     expect(parseBinanceFrame({ e: 'kline' })).toEqual([]);
     expect(parseBinanceFrame({ k: { t: 1, o: 'x' } })).toEqual([]);
   });
+
+  it('合并流:频道名、建连 URL、控制帧与帧的频道归属', () => {
+    const stream = binanceStream('binance', 'wss://example');
+    expect(stream.batch?.channel({ ticker: 'BTC/USDT', timeframe: '1' })).toBe('btcusdt@kline_1m');
+    expect(stream.batch?.channel({ ticker: 'BTCUSDT', timeframe: '2' })).toBeUndefined();
+    expect(stream.batch?.url(['btcusdt@kline_1m', 'ethusdt@kline_5m']))
+      .toBe('wss://example/stream?streams=btcusdt@kline_1m/ethusdt@kline_5m');
+    expect(stream.batch?.url([])).toBeUndefined();
+    expect(stream.batch?.subscribe?.(['btcusdt@kline_1m']))
+      .toEqual({ method: 'SUBSCRIBE', params: ['btcusdt@kline_1m'], id: expect.any(Number) });
+    expect(stream.batch?.unsubscribe?.(['btcusdt@kline_1m']))
+      .toEqual({ method: 'UNSUBSCRIBE', params: ['btcusdt@kline_1m'], id: expect.any(Number) });
+    // 合并帧带 stream;裸帧与控制回复都不带 → undefined。
+    expect(stream.batch?.channelOf({ stream: 'btcusdt@kline_1m', data: binanceFrame() }))
+      .toBe('btcusdt@kline_1m');
+    expect(stream.batch?.channelOf(binanceFrame())).toBeUndefined();
+    expect(stream.batch?.channelOf({ result: null, id: 1 })).toBeUndefined();
+  });
 });
