@@ -83,15 +83,17 @@ export function table<T>() {
   };
 }
 
-/** 替身宿主:三张服务表都在,effect 立即执行并记住 disposer。 */
+/** 替身宿主:四张服务表都在,effect 立即执行并记住 disposer。 */
 export function host() {
   const sources = table<Record<string, unknown>>();
   const executors = table<Record<string, unknown>>();
   const exchanges = table<Record<string, unknown>>();
+  const details = table<Record<string, unknown>>();
   const registries = new Map<string, unknown>([
     ['investSources', sources],
     ['investExecutors', executors],
     ['investExchanges', exchanges],
+    ['investDetails', details],
   ]);
   const disposers: (() => void)[] = [];
   const ctx: CtxLike = {
@@ -109,7 +111,7 @@ export function host() {
       if (typeof dispose === 'function') disposers.push(dispose);
     },
   };
-  return { ctx, sources, executors, exchanges, disposers };
+  return { ctx, sources, executors, exchanges, details, disposers };
 }
 
 /** 解析一个 JSON 请求体。 */

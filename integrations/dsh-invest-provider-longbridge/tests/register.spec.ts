@@ -8,7 +8,7 @@ describe('apply', () => {
     expect(name).toBe('dsh-invest-provider-longbridge');
   });
 
-  it('三个面都注册了,且每条都带得上实现', () => {
+  it('四个面都注册了,且每条都带得上实现', () => {
     const { ctx, sources, executors, exchanges } = host();
     apply(ctx);
 
@@ -47,14 +47,35 @@ describe('apply', () => {
     expect((exchanges.entries[0] as { id: string }).id).toBe('longbridge');
   });
 
-  it('卸载时撤销全部注册', () => {
-    const { ctx, sources, executors, exchanges, disposers } = host();
+  it('详情 provider 注册到 investDetails', () => {
+    const { ctx, details } = host();
     apply(ctx);
-    expect(disposers).toHaveLength(3);
+
+    expect(details.entries).toHaveLength(1);
+    const provider = details.entries[0] as {
+      id: string;
+      accepts: (query: { venue: string; ticker: string }) => boolean;
+      depth?: unknown;
+      news?: unknown;
+      profile?: unknown;
+    };
+    expect(provider.id).toBe('longbridge:stock');
+    expect(provider.accepts({ venue: 'longbridge', ticker: '700.HK' })).toBe(true);
+    expect(provider.accepts({ venue: 'longbridge', ticker: '600519' })).toBe(false);
+    expect(typeof provider.depth).toBe('function');
+    expect(typeof provider.news).toBe('function');
+    expect(typeof provider.profile).toBe('function');
+  });
+
+  it('卸载时撤销全部注册', () => {
+    const { ctx, sources, executors, exchanges, details, disposers } = host();
+    apply(ctx);
+    expect(disposers).toHaveLength(4);
     for (const dispose of disposers) dispose();
     expect(sources.entries).toEqual([]);
     expect(executors.entries).toEqual([]);
     expect(exchanges.entries).toEqual([]);
+    expect(details.entries).toEqual([]);
   });
 
   it('没有 ctx.inject 时只告警,不抛(宿主启动链不被拖下去)', () => {

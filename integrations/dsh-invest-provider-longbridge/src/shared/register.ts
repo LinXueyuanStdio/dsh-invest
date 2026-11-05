@@ -1,15 +1,16 @@
 /**
- * 把长桥的三个面接进核心的注册面。
+ * 把长桥的四个面接进核心的注册面。
  *
  * 微内核只提供**空的注册表**;这些实现全部在这里注册:
  *
  *  · `investSources`   —— 港股/美股 K 线 venue
  *  · `investExecutors` —— 交易执行器工厂(按工作区拿代理出站面)
  *  · `investExchanges` —— 交易所适配器(Key → 账户卡)
+ *  · `investDetails`   —— 标的详情的盘口/资讯/简况
  *
  * 三条纪律,少一条都会变成静默失效:
  *
- * 1. **每条服务单独 `ctx.inject`**:三个服务到位时机不同,合成一次会让「晚到的
+ * 1. **每条服务单独 `ctx.inject`**:四个服务到位时机不同,合成一次会让「晚到的
  *    那一个」把其余的也一起挡住。
  * 2. **服务缺席/形状不符只告警**:装错 profile 的症状应该是一行日志,而不是让
  *    宿主起不来。
@@ -19,6 +20,7 @@
  */
 
 import type {
+  DetailProvider,
   ExchangeAdapter,
   ExecutorFactory,
   PluginSourceInfo,
@@ -52,6 +54,7 @@ export interface Registrations {
   readonly sources?: readonly SourceRegistration[];
   readonly executorFactories?: readonly ExecutorFactory[];
   readonly exchange?: ExchangeAdapter;
+  readonly details?: readonly DetailProvider[];
 }
 
 /** 诊断里只放一行人类可读的消息。 */
@@ -136,7 +139,7 @@ function wire<T>(
 }
 
 /**
- * 注册全部三个面。
+ * 注册全部四个面。
  * @param ctx - 宿主 context。
  * @param registrations - 各面的条目。
  */
@@ -144,4 +147,5 @@ export function registerAll(ctx: CtxLike, registrations: Registrations): void {
   wire(ctx, 'investSources', '数据源', registrations.sources ?? []);
   wire(ctx, 'investExecutors', '执行器', registrations.executorFactories ?? [], true);
   wire(ctx, 'investExchanges', '交易所适配器', registrations.exchange === undefined ? [] : [registrations.exchange]);
+  wire(ctx, 'investDetails', '详情 provider ', registrations.details ?? []);
 }

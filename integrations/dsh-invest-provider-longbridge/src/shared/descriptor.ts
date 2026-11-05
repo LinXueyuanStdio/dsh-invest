@@ -86,6 +86,17 @@ export const SOURCE_DESCRIPTION = {
   en: 'Longbridge OpenAPI HK/US candles (needs LONGBRIDGE_APP_KEY / APP_SECRET / ACCESS_TOKEN, or OAuth LONGBRIDGE_OAUTH_TOKEN + LONGBRIDGE_CLIENT_ID)',
 } as const;
 
+/** 「标的详情」provider 的 id(`<plugin>:<local>`,与行情 venue 是两个面)。 */
+export const DETAIL_ID = 'longbridge:stock';
+
+/**
+ * 详情段里「来源」的展示名。
+ *
+ * 长桥的资讯接口不返回媒体名,所以这里只能说「这条是长桥给的」—— 不能拿
+ * 上游的公司名去冒充媒体。
+ */
+export const DETAIL_SOURCE = { zh: '长桥', en: 'Longbridge' } as const;
+
 /**
  * 支持的 Vela 周期。
  *
