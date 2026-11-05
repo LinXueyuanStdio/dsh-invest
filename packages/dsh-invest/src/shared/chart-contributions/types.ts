@@ -102,6 +102,8 @@ export interface ChartApi {
   togglePanel(id: string, open?: boolean): void;
   toast(message: string, kind?: 'info' | 'success' | 'error'): void;
   readonly market: MarketApi;
+  /** 时间轴标记（换市场后由核心重铺）。 */
+  readonly marks: MarksApi;
 }
 
 /** 面板拿到的 api：多一个标题栏槽位、底部停靠与最大化。 */

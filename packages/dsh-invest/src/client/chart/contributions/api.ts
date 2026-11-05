@@ -15,6 +15,7 @@ import type {
   ChartApi,
   ContributionPointer,
   MarketApi,
+  MarksApi,
   PanelApi,
 } from '../../../shared/chart-contributions/types.ts';
 
@@ -42,6 +43,7 @@ export interface ChartViewLike {
 export interface ApiDeps {
   readonly locale: () => 'zh' | 'en';
   readonly market: MarketApi;
+  readonly marks: MarksApi;
 }
 
 /** 面板多出来的那几项。 */
@@ -73,6 +75,7 @@ function defineBase(target: object, id: string, view: ChartViewLike, deps: ApiDe
     live: { get: () => view.live, enumerable: true },
     session: { get: () => sessionOf(view), enumerable: true },
     market: { get: () => deps.market, enumerable: true },
+    marks: { get: () => deps.marks, enumerable: true },
   });
   Object.assign(target, {
     setSymbol: (symbol: string) => { view.setSymbol(symbol); },
