@@ -84,12 +84,13 @@ function isTab(value: unknown): value is DetailSection {
 }
 
 /** 从 Vela 标的解析 venue/ticker。 */
-function parseSymbol(symbol: string): { venue: string; ticker: string } {
-  const at = symbol.indexOf(':');
-  if (at < 0) return { venue: '', ticker: symbol.trim() };
+function parseSymbol(symbol: string | undefined): { venue: string; ticker: string } {
+  const text = typeof symbol === 'string' ? symbol : '';
+  const at = text.indexOf(':');
+  if (at < 0) return { venue: '', ticker: text.trim() };
   return {
-    venue: symbol.slice(0, at).toLowerCase().replace(/\.host$/, ''),
-    ticker: symbol.slice(at + 1).trim(),
+    venue: text.slice(0, at).toLowerCase().replace(/\.host$/, ''),
+    ticker: text.slice(at + 1).trim(),
   };
 }
 
@@ -464,6 +465,11 @@ export function StockDetailPanel(props: StockDetailPanelProps): ReactNode {
   const [moreLoading, setMoreLoading] = useState(false);
   const writeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const loaded = useRef<Partial<Record<DetailSection, { key: string; at: number }>>>({});
+  /** 首次 openKey 变化只是 mount 时的“打开”，不触发刷新；第二次才是用户重开。 */
+  const hasOpened = useRef(false);
+  const tabRef = useRef(tab);
+  const keyRef = useRef('');
+  const loadRef = useRef<((section: DetailSection, quiet?: boolean) => Promise<boolean>) | undefined>(undefined);
   const flights = useRef<Partial<Record<DetailSection, AbortController | undefined>>>({});
 
   const parsed = parseSymbol(symbol);
@@ -607,13 +613,24 @@ export function StockDetailPanel(props: StockDetailPanelProps): ReactNode {
     void load(tab);
   }, [key, load, now, symbol, tab]);
 
-  // 打开面板：当前 tab 强制刷新。
+  // 打开面板：第一次 openKey 只记“已开过”，不刷新；重开才刷新当前 tab。
+  // 初始打开由 data/depth 的 effect 负责；这里不抢先发第二枪。
   useEffect(() => {
-    if (openKey === 0 || symbol === '') return;
-    loaded.current[tab] = undefined;
-    if (tab === 'depth') void load('depth');
-    else void load(tab);
-  }, [key, load, openKey, symbol, tab]);
+    tabRef.current = tab;
+    keyRef.current = key;
+    loadRef.current = load;
+  }, [key, load, tab]);
+  useEffect(() => {
+    if (openKey === 0) return;
+    if (!hasOpened.current) {
+      hasOpened.current = true;
+      return;
+    }
+    const currentTab = tabRef.current;
+    if (loaded.current[currentTab]?.key !== keyRef.current) return;
+    loaded.current[currentTab] = undefined;
+    void loadRef.current?.(currentTab);
+  }, [openKey]);
 
   // 盘口轮询：只在当前 tab + 可见时跑；失败退避 3→6→12→30s。
   useEffect(() => {
