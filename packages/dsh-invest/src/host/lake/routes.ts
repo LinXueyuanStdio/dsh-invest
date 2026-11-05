@@ -16,7 +16,7 @@
 import { sendError, sendJson, readBody, type HttpRequestLike, type HttpResponseLike } from './http.ts';
 import { blockedWindows, type AttemptEvent } from './attempts.ts';
 import { completionOf, type CompletionsFile } from './completions.ts';
-import type { Intent, IntentsFile, Selector, Target } from './intents.ts';
+import { INTENT_MAX_SERIES, INTENT_MAX_SYMBOLS, type Intent, type IntentsFile, type Selector, type Target } from './intents.ts';
 import type { Market } from './market.ts';
 import { projectIntent, type IntentView, type SeriesView } from './projections.ts';
 import type { SuppressionScope, SuppressionsFile } from './suppressions.ts';
@@ -28,10 +28,6 @@ import type { SyncStatus } from './sync.ts';
 import type { VenueRegistry } from './venues/registry.ts';
 
 const BODY_LIMIT = 256 * 1024;
-/** 一个 Intent 最多包含多少标的（符号表再大也不该一次全下）。 */
-const MAX_SYMBOLS = 5000;
-/** 一个 Intent 最多展开成多少条序列（symbol × kind × tf）。 */
-const MAX_SERIES = 50_000;
 
 /** Intent 存储（建/删是命令，暂停/完成/尝试各是独立事实）。 */
 export interface IntentStore {
@@ -180,6 +176,13 @@ function integerOf(raw: unknown): number | undefined {
   return typeof raw === 'number' && Number.isFinite(raw) && Number.isInteger(raw) ? raw : undefined;
 }
 
+/** 两个取值集合是否相同（`kinds` / `tfs` 的顺序不是语义）。 */
+function sameSet<T>(left: readonly T[], right: readonly T[]): boolean {
+  if (left.length !== right.length) return false;
+  const values = new Set<T>(left);
+  return right.every((value) => values.has(value));
+}
+
 function kindsOf(raw: unknown): readonly DataKind[] | undefined {
   if (!Array.isArray(raw) || raw.length === 0) return undefined;
   if (!raw.every((value) => typeof value === 'string' && (DATA_KINDS as readonly string[]).includes(value))) {
@@ -255,6 +258,35 @@ function withBlockedBy(
 }
 
 /**
+ * 只保留 Intent 仍在盘上的 intent 作用域暂停与完成事实。
+ *
+ * 删除 Intent 与并发写入之间有一条窄缝：清完事实之后，另一个请求仍可能给刚删掉的 id
+ * 写一条暂停/完成。读侧不把这些孤儿当事实（否则 UI 会显示一个不存在的 Intent），
+ * 写侧也不能因为「读不到 Intent」就拒绝暂停 —— 暂停的合法对象不止 Intent。
+ */
+function withoutOrphans(
+  intents: readonly Intent[],
+  suppressions: SuppressionsFile,
+  completions: CompletionsFile,
+): { suppressions: SuppressionsFile; completions: CompletionsFile } {
+  const ids = new Set(intents.map((intent) => intent.id));
+  return {
+    suppressions: {
+      version: 1,
+      items: suppressions.items.filter(
+        (item) => item.scope.kind !== 'intent' || ids.has(item.scope.intentId),
+      ),
+    },
+    completions: {
+      version: 1,
+      items: Object.fromEntries(
+        Object.entries(completions.items).filter(([id]) => ids.has(id)),
+      ),
+    },
+  };
+}
+
+/**
  * 把一组 Intent 投成 wire 视图（一次读齐三份事实，避免 N 条 Intent 读 N 遍盘）。
  *
  * `seriesForIntent` 是注入的：Task 12 的控制面不需要真的读 parquet，Task 13 才接
@@ -270,6 +302,7 @@ async function viewsOf(
     deps.completions.read(),
     deps.attempts.read(),
   ]);
+  const active = withoutOrphans(intents, suppressions, completions);
   const views: IntentView[] = [];
   for (const intent of intents) {
     const rows = withBlockedBy(intent, await deps.seriesForIntent(intent), attempts);
@@ -277,8 +310,8 @@ async function viewsOf(
       intent,
       series: rows,
       market: deps.market(intent.venue, intent.marketType),
-      suppressions,
-      completion: completionOf(completions, intent.id),
+      suppressions: active.suppressions,
+      completion: completionOf(active.completions, intent.id),
       now,
     }));
   }
@@ -314,6 +347,25 @@ async function handleCreate(
   if (body === undefined) return;
   const now = deps.now();
 
+  /*
+   * 幂等重放必须在 selector 解析与上限之前：客户端重试时带上的 body 可能已经过期
+   * （目录不可用、上限收紧），这时该返回原来那条 Intent，而不是一个 400。
+   * 与 `createIntent` 的口径一致（它也是在输入校验之前命中的）。
+   */
+  const requestId = body['requestId'];
+  if (requestId !== undefined && (typeof requestId !== 'string' || requestId === '')) {
+    sendError(res, 400, 'bad-request', 'requestId 必须是非空字符串。');
+    return;
+  }
+  if (typeof requestId === 'string') {
+    const file = await deps.intents.read();
+    const existing = file.intents.find((intent) => intent.requestId === requestId);
+    if (existing !== undefined) {
+      await replyIntent(res, deps, file.revision, existing, now);
+      return;
+    }
+  }
+
   const venue = body['venue'];
   if (typeof venue !== 'string' || venue === '') {
     sendError(res, 400, 'bad-request', 'venue 必须是非空字符串。');
@@ -327,6 +379,10 @@ async function handleCreate(
   const from = integerOf(body['from']);
   if (from === undefined) {
     sendError(res, 400, 'bad-request', 'from 必须是整数毫秒。');
+    return;
+  }
+  if (from > now) {
+    sendError(res, 400, 'bad-request', 'from 不能晚于现在。');
     return;
   }
   const rawTo = body['to'];
@@ -369,12 +425,6 @@ async function handleCreate(
     sendError(res, 400, 'bad-selector', 'selector 必须是 {kind:"list",symbols} / {kind:"all"} / {kind:"rank",rank}。');
     return;
   }
-  const requestId = body['requestId'];
-  if (requestId !== undefined && (typeof requestId !== 'string' || requestId === '')) {
-    sendError(res, 400, 'bad-request', 'requestId 必须是非空字符串。');
-    return;
-  }
-
   let symbols: readonly string[];
   if (requested.kind === 'list') {
     symbols = requested.symbols;
@@ -391,12 +441,12 @@ async function handleCreate(
     sendError(res, 400, 'empty-selection', 'selector 解析后没有任何标的。');
     return;
   }
-  if (unique.length > MAX_SYMBOLS) {
-    sendError(res, 400, 'too-many-symbols', `一个 Intent 最多 ${MAX_SYMBOLS} 个标的（收到 ${unique.length}）。`);
+  if (unique.length > INTENT_MAX_SYMBOLS) {
+    sendError(res, 400, 'too-many-symbols', `一个 Intent 最多 ${INTENT_MAX_SYMBOLS} 个标的（收到 ${unique.length}）。`);
     return;
   }
-  if (unique.length * kinds.length * tfs.length > MAX_SERIES) {
-    sendError(res, 400, 'too-many-series', `一个 Intent 最多 ${MAX_SERIES} 条序列（收到 ${unique.length * kinds.length * tfs.length}）。`);
+  if (unique.length * kinds.length * tfs.length > INTENT_MAX_SERIES) {
+    sendError(res, 400, 'too-many-series', `一个 Intent 最多 ${INTENT_MAX_SERIES} 条序列（收到 ${unique.length * kinds.length * tfs.length}）。`);
     return;
   }
 
@@ -596,7 +646,8 @@ export async function handleLakeRoute(
   }
   if (route === '/lake/suppressions' && (method === 'GET' || method === 'HEAD')) {
     const [file, suppressions] = await Promise.all([deps.intents.read(), deps.suppressions.read()]);
-    sendJson(res, 200, { ...envelopeOf(deps, file.revision), suppressions: suppressions.items });
+    const active = withoutOrphans(file.intents, suppressions, { version: 1, items: {} });
+    sendJson(res, 200, { ...envelopeOf(deps, file.revision), suppressions: active.suppressions.items });
     return true;
   }
 
@@ -625,14 +676,16 @@ export async function handleLakeRoute(
 
     if (action === 'pause' || action === 'resume') {
       await deps.suppressions.set({ kind: 'intent', intentId: id }, action === 'pause', now);
+      const after = await deps.intents.read();
       const views = await viewsOf(deps, [intent], now);
-      sendJson(res, 200, { ...envelopeOf(deps, file.revision), intent: views[0] });
+      sendJson(res, 200, { ...envelopeOf(deps, after.revision), intent: views[0] });
       return true;
     }
     if (action === 'retry') {
       await deps.attempts.retry(id, now);
+      const after = await deps.intents.read();
       const views = await viewsOf(deps, [intent], now);
-      sendJson(res, 200, { ...envelopeOf(deps, file.revision), intent: views[0] });
+      sendJson(res, 200, { ...envelopeOf(deps, after.revision), intent: views[0] });
       return true;
     }
 
@@ -674,8 +727,14 @@ export async function handleLakeRoute(
       sendError(res, 400, 'bad-request', 'tfs 必须是非空的已知周期数组。');
       return true;
     }
-    if (intent.selector.symbols.length * kinds.length * tfs.length > MAX_SERIES) {
-      sendError(res, 400, 'too-many-series', `一个 Intent 最多 ${MAX_SERIES} 条序列。`);
+    if (target.kind !== 'range'
+      && sameSet(kinds, intent.kinds)
+      && sameSet(tfs, intent.tfs)) {
+      sendError(res, 400, 'bad-target', `${target.kind} 的 extend 必须改 kinds 或 tfs；终点由调度器算，不能延长。`);
+      return true;
+    }
+    if (intent.selector.symbols.length * kinds.length * tfs.length > INTENT_MAX_SERIES) {
+      sendError(res, 400, 'too-many-series', `一个 Intent 最多 ${INTENT_MAX_SERIES} 条序列。`);
       return true;
     }
     let created: { intent: Intent; revision: number };

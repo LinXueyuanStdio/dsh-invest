@@ -18,7 +18,15 @@ import { listSeries, reconcileAll, rebuildCache as rebuildCacheDb } from './reco
 import { readScope, writeScope } from './scope.ts';
 import { createSyncer, type SyncStatus } from './sync.ts';
 import { createScheduler, type Scheduler } from './scheduler.ts';
-import { createIntent, readIntents, removeIntent } from './intents.ts';
+import {
+  INTENT_MAX_SERIES,
+  INTENT_MAX_SYMBOLS,
+  capSymbols,
+  createIntent,
+  type Intent,
+  readIntents,
+  removeIntent,
+} from './intents.ts';
 import {
   readSuppressions,
   removeIntentSuppressions,
@@ -140,6 +148,9 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
     if (driver === undefined) throw new TypeError(`行情湖没有注册市场 ${venue}:${marketType}`);
     const symbols = (await driver.bars.listInstruments()).map((instrument) => instrument.symbol);
     if (selector.kind === 'all') return symbols;
+    if (selector.rank > INTENT_MAX_SYMBOLS) {
+      throw new TypeError(`selector.rank 超过上限 ${INTENT_MAX_SYMBOLS}（收到 ${selector.rank}）`);
+    }
     const volumeOf = marketOf(venue, marketType)?.volumeOf;
     if (volumeOf !== undefined) {
       const scored = await Promise.all(symbols.map(async (symbol) => ({
@@ -150,6 +161,25 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
       return scored.slice(0, selector.rank).map((entry) => entry.symbol);
     }
     return symbols.slice(0, selector.rank);
+  }
+
+  /**
+   * follow 的 all/rank 每轮重解后按 Intent 的 kind × tf 再裁一次。
+   *
+   * 创建时的上限只保证「那一刻」不超；目录会变大，`rank` 也会被改。调度器没有
+   * 「跳过这条 Intent」的显式信号，所以这里**裁剪到上限并告警**（同一 Intent 只报
+   * 一次）—— 裁掉的总比把 20k 标的展开成一轮规划、把配额和磁盘打满要好。
+   */
+  const cappedWarned = new Set<string>();
+  function capForSchedule(intent: Intent, symbols: readonly string[]): readonly string[] {
+    const capped = capSymbols(symbols, intent.kinds.length, intent.tfs.length);
+    if (capped === undefined) return symbols;
+    const key = `${intent.id}:${symbols.length}`;
+    if (!cappedWarned.has(key)) {
+      cappedWarned.add(key);
+      warn(`[lake] ${intent.id}: 标的 ${symbols.length} 个超过上限（${INTENT_MAX_SYMBOLS} 个标的 / ${INTENT_MAX_SERIES} 条序列），已裁剪到 ${capped.length} 个`);
+    }
+    return capped;
   }
 
   /**
@@ -172,15 +202,15 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
       attempts: () => readAttempts(root),
       now,
       warn,
-      symbolsOf: (intent) => {
+      symbolsOf: async (intent) => {
         if (intent.selector.kind === 'list') return intent.selector.symbols;
         if (intent.selector.kind === 'rank') {
-          return resolveSelection(intent.venue, intent.marketType, {
+          return capForSchedule(intent, await resolveSelection(intent.venue, intent.marketType, {
             kind: 'rank',
             rank: intent.selector.rank ?? 1,
-          });
+          }));
         }
-        return resolveSelection(intent.venue, intent.marketType, { kind: 'all' });
+        return capForSchedule(intent, await resolveSelection(intent.venue, intent.marketType, { kind: 'all' }));
       },
     });
     return scheduler;
@@ -194,7 +224,9 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
     cache: current,
     registry,
     syncer,
-    readOnly: () => readOnly,
+    // 只有**持有写锁**的实例才能写：`start()` 之前 lock 也是 undefined，
+    // 所以启动前的请求同样回 409（而不是先写盘再被锁真相打脸）。
+    readOnly: () => lock === undefined,
     writerPid: () => lock?.pid,
     now,
     market: (venue, marketType) => marketOf(venue, marketType),
@@ -219,7 +251,8 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
       read: () => readAttempts(root),
       retry: (id, at) => appendRetry(root, id, at),
     },
-    scheduler: { tick: async () => { await schedulerOf()?.tick(); } },
+    // 与 timer 同一道门：没有写锁就绝不跑调度器（`tick()` 会写 tail/attempt）。
+    scheduler: { tick: async () => { if (lock === undefined) return; await schedulerOf()?.tick(); } },
     touch: (key, sinceMs) => auto.touch(key, sinceMs),
     sweep: () => auto.sweep(),
     autoKeys: () => auto.list(),
@@ -261,6 +294,8 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
         }
         if (closed) return;
         const tick = setInterval(() => {
+          // 只读实例不能写：调度器会写 tail/attempt/completion，旧 syncer 会写 tail。
+          if (lock === undefined) return;
           // 先退订再同步:十分钟没人读的序列这一轮就不用再拉了。
           void auto.sweep()
             .catch((error: unknown) => warn(`[lake] 自动退订失败: ${String(error)}`))
@@ -305,7 +340,9 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
     },
     status: () => syncer.status(),
     // 两条路径并跑：Intent 调度 + 旧 syncer（Task 15 才下线旧路径）。
+    // 只读实例（或 start 之前）不 tick：两条路径都会写 tail / 尝试日志。
     tick: async () => {
+      if (lock === undefined) return;
       await schedulerOf()?.tick();
       await syncer.tick();
     },

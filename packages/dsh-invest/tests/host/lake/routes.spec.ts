@@ -271,6 +271,7 @@ describe('lake download intents', () => {
     expect(body.revision).toBe(1);
     expect(body.generatedAt).toBe(NOW);
     expect(body.intent.id).toMatch(/^in_/);
+    // TODO(Task 13): `seriesForIntent` 接上真解析器前只有空行，投影只能给最小状态。
     expect(body.intent.state).toBe('queued');
     expect(body.intent.target).toEqual({ kind: 'range', from: NOW - 7 * DAY, to });
 
@@ -412,6 +413,19 @@ describe('lake download intents', () => {
     await handleLakeRoute(req('POST', `/lake/intents/${latestId}/extend`, JSON.stringify({ to: NOW })), latestWithTo, `/lake/intents/${latestId}/extend`, storeDeps(root));
     expect(latestWithTo.status).toBe(400);
     expect(JSON.parse(latestWithTo.body).code).toBe('bad-target');
+
+    // latest 没有可延长的终点：不改 kinds/tfs 的 extend 没有意义。
+    const latestNoChange = fakeRes();
+    await handleLakeRoute(req('POST', `/lake/intents/${latestId}/extend`, JSON.stringify({})), latestNoChange, `/lake/intents/${latestId}/extend`, storeDeps(root));
+    expect(latestNoChange.status).toBe(400);
+    expect(JSON.parse(latestNoChange.body).code).toBe('bad-target');
+
+    const latestChanged = fakeRes();
+    await handleLakeRoute(req('POST', `/lake/intents/${latestId}/extend`, JSON.stringify({ tfs: ['1h'] })), latestChanged, `/lake/intents/${latestId}/extend`, storeDeps(root));
+    expect(latestChanged.status).toBe(202);
+    const changedBody = JSON.parse(latestChanged.body);
+    expect(changedBody.intent.target).toEqual({ kind: 'latest', from: NOW - 7 * DAY });
+    expect(changedBody.intent.tfs).toEqual(['1h']);
   });
 
   it('DELETE 清 Intent/暂停/完成，尝试保留；再删 404', async () => {
@@ -436,6 +450,15 @@ describe('lake download intents', () => {
     const again = fakeRes();
     await handleLakeRoute(req('DELETE', `/lake/intents/${id}`), again, `/lake/intents/${id}`, storeDeps(root));
     expect(again.status).toBe(404);
+
+    // 删除与并发写之间的窄缝：给已删 id 写进来的暂停/完成是孤儿，读侧不能当事实。
+    await setSuppression(root, { kind: 'intent', intentId: id }, true, NOW);
+    await setCompletion(root, id, NOW - HOUR, NOW);
+    expect((await readSuppressions(root)).items).toHaveLength(1);
+    const orphan = fakeRes();
+    await handleLakeRoute(req('GET', '/lake/suppressions'), orphan, '/lake/suppressions', storeDeps(root));
+    expect(orphan.status).toBe(200);
+    expect(JSON.parse(orphan.body).suppressions).toHaveLength(0);
   });
 
   it('标的级暂停/恢复、retry 事件与 GET /lake/suppressions', async () => {
@@ -489,6 +512,48 @@ describe('lake download intents', () => {
     expect(emptySelection.status).toBe(400);
     expect(JSON.parse(emptySelection.body).code).toBe('empty-selection');
 
+    expect((await readIntents(root)).intents).toHaveLength(0);
+  });
+
+  it('requestId 命中时在 selector 解析与上限之前重放', async () => {
+    const root = await freshRoot();
+    let calls = 0;
+    const first = fakeRes();
+    const creating = storeDeps(root, {
+      resolveSeries: async () => { calls += 1; return ['AAA']; },
+    });
+    await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody({
+      requestId: 'req-1', selector: { kind: 'all' }, to: NOW - HOUR,
+    }))), first, '/lake/downloads/static', creating);
+    expect(first.status).toBe(202);
+    const id = JSON.parse(first.body).intent.id as string;
+    expect(calls).toBe(1);
+
+    // 重试时目录不可用（selector 解析会抛），但仍该命中幂等、返回原来那条。
+    const replay = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody({
+      requestId: 'req-1', selector: { kind: 'all' }, to: NOW - HOUR,
+    }))), replay, '/lake/downloads/static', storeDeps(root, {
+      resolveSeries: async () => { throw new Error('目录不可用'); },
+    }));
+    expect(replay.status).toBe(202);
+    const body = JSON.parse(replay.body);
+    expect(body.intent.id).toBe(id);
+    expect(body.revision).toBe(1);
+    expect(calls).toBe(1);
+  });
+
+  it('from 晚于现在 400；follow rank 超上限 400', async () => {
+    const root = await freshRoot();
+    const futureFrom = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/downloads/latest', JSON.stringify(createBody({ from: NOW + HOUR }))), futureFrom, '/lake/downloads/latest', storeDeps(root));
+    expect(futureFrom.status).toBe(400);
+
+    const hugeRank = fakeRes();
+    const symbols = Array.from({ length: 6000 }, (_, index) => `S${index}`);
+    await handleLakeRoute(req('POST', '/lake/subscriptions', JSON.stringify(createBody({ selector: { kind: 'rank', rank: 6000 } }))), hugeRank, '/lake/subscriptions', storeDeps(root, { resolveSeries: async () => symbols }));
+    expect(hugeRank.status).toBe(400);
+    expect(JSON.parse(hugeRank.body).code).toBe('too-many-symbols');
     expect((await readIntents(root)).intents).toHaveLength(0);
   });
 });
