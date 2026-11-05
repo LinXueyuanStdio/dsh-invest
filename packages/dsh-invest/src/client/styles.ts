@@ -11677,6 +11677,17 @@ const CSS = `
   margin: 0;
 }
 
+.dsh-invest-downloads-notice {
+  margin: 0;
+  padding: 6px 9px;
+  border: 1px solid var(--dsw-alias-state-warn-primary, currentColor);
+  border-radius: 8px;
+  background: var(--dsw-alias-state-warn-secondary, transparent);
+  color: var(--dsw-alias-state-warn-label, inherit);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
 .dsh-invest-downloads-action-error {
   margin: 0;
   font-size: 11.5px;

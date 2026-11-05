@@ -132,6 +132,14 @@ interface FakeOptions {
   readonly markets?: readonly MarketView[];
   /** 服务端每页上限;用来证明客户端是**按 cursor 翻页**而不是一次要完。 */
   readonly pageLimit?: number;
+  /** 这些 Intent 的序列读直接失败(模拟单条坏掉的 Intent)。 */
+  readonly failSeries?: ReadonlySet<string>;
+  /** `nextCursor` 永不收敛,用来撞翻页上限。 */
+  readonly endlessSeries?: boolean;
+  /** 这些写请求失败;键是 `method:intentId`。 */
+  readonly failWrites?: ReadonlySet<string>;
+  /** 第二次及以后 `listIntents()` 先等这个 Promise(观察重读期间的界面)。 */
+  readonly reloadGate?: Promise<void>;
 }
 
 /**
@@ -145,35 +153,43 @@ function makeApi(options: FakeOptions = {}): { api: DownloadsApi; trace: ApiTrac
   const markets = options.markets ?? [marketOf()];
   const suppressions = options.suppressions ?? [];
   const readOnly = options.readOnly ?? false;
+  const failSeries = options.failSeries ?? new Set<string>();
+  const failWrites = options.failWrites ?? new Set<string>();
+  const endlessSeries = options.endlessSeries ?? false;
   const pageLimit = options.pageLimit ?? 200;
   const trace: ApiTrace = { intents: 0, seriesLimits: [], seriesCursors: [], retries: [], pauses: [], resumes: [], created: [] };
   const api: DownloadsApi = {
     async listIntents() {
       trace.intents += 1;
+      if (trace.intents > 1 && options.reloadGate !== undefined) await options.reloadGate;
       return { readOnly, revision: 1, intents };
     },
     async listSuppressions() { return suppressions; },
     async listSeries(query: SeriesQuery = {}) {
       const intentId = query.intentId;
       if (intentId === undefined) throw new Error('任务列表只按 intentId 拉序列');
+      if (failSeries.has(intentId)) throw new Error(`序列读取失败:${intentId}`);
       trace.seriesLimits.push(query.limit ?? 200);
       trace.seriesCursors.push(query.cursor);
       const rows = series.filter((row) => row.wantedBy.some((want) => want.intentId === intentId));
       const start = query.cursor === undefined ? 0 : Number(query.cursor);
       const limit = Math.min(query.limit ?? pageLimit, pageLimit);
       const page = rows.slice(start, start + limit);
-      const next = start + limit < rows.length ? String(start + limit) : null;
+      const next = endlessSeries || start + limit < rows.length ? String(start + limit) : null;
       return { readOnly, revision: 1, series: page, nextCursor: next };
     },
     async pauseIntent(intentId: string) {
+      if (failWrites.has(`pause:${intentId}`)) throw new Error(`暂停失败:${intentId}`);
       trace.pauses.push(intentId);
       return { readOnly, revision: 2, intent: intents.find((one) => one.id === intentId) ?? intentOf() };
     },
     async resumeIntent(intentId: string) {
+      if (failWrites.has(`resume:${intentId}`)) throw new Error(`继续失败:${intentId}`);
       trace.resumes.push(intentId);
       return { readOnly, revision: 2, intent: intents.find((one) => one.id === intentId) ?? intentOf() };
     },
     async retryIntent(intentId: string) {
+      if (failWrites.has(`retry:${intentId}`)) throw new Error(`重试失败:${intentId}`);
       trace.retries.push(intentId);
       return { readOnly, revision: 2, intent: intents.find((one) => one.id === intentId) ?? intentOf() };
     },
@@ -501,6 +517,129 @@ describe('DownloadsPage 任务列表', () => {
     const view = await openDownloads(api);
 
     expect(view.query('[data-task-id="task:binance:usdm:BTCUSDT"]')?.getAttribute('data-state')).toBe('paused');
+    view.unmount();
+  });
+
+  it('两段互不相接的 range 下载都完成时到 100%，而不是被包络算成 67%', async () => {
+    const first = { kind: 'list' as const, symbols: ['BTCUSDT'], frozen: true };
+    const { api } = makeApi({
+      intents: [
+        intentOf({ id: 'in_a', state: 'done', selector: first, target: { kind: 'range', from: T0, to: T0 + 10 * DAY } }),
+        intentOf({
+          id: 'in_b', state: 'done', createdAt: T0 + 1, selector: first,
+          target: { kind: 'range', from: T0 + 20 * DAY, to: T0 + 30 * DAY },
+        }),
+      ],
+      series: [
+        seriesOf('BTCUSDT', 'in_a', {
+          firstTs: T0, lastTs: T0 + 10 * DAY,
+          segments: [covered(T0, T0 + 10 * DAY)],
+          wantedBy: [{ intentId: 'in_a', from: T0, to: T0 + 10 * DAY, target: 'range' }],
+        }),
+        seriesOf('BTCUSDT', 'in_b', {
+          firstTs: T0 + 20 * DAY, lastTs: T0 + 30 * DAY,
+          segments: [covered(T0 + 20 * DAY, T0 + 30 * DAY)],
+          wantedBy: [{ intentId: 'in_b', from: T0 + 20 * DAY, to: T0 + 30 * DAY, target: 'range' }],
+        }),
+      ],
+    });
+    const view = await openDownloads(api);
+
+    const card = view.query('[data-task-id="task:binance:usdm:BTCUSDT"]');
+    expect(card?.textContent).toContain('100%');
+    expect(card?.textContent).toContain(interpolate(DICT_ZH['downloads.series'], { done: 1, total: 1 }));
+
+    view.unmount();
+  });
+
+  it('一张卡的多条 Intent 顺序写、只重读一次，先发生的错误不被后面的成功抹掉', async () => {
+    const { api, trace } = makeApi({
+      intents: [
+        intentOf({ id: 'in_a', state: 'running', selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true } }),
+        intentOf({ id: 'in_b', state: 'running', createdAt: T0 + 1, selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true } }),
+      ],
+      series: [seriesOf('BTCUSDT', 'in_a'), seriesOf('BTCUSDT', 'in_b')],
+      failWrites: new Set(['pause:in_a']),
+    });
+    const view = await openDownloads(api);
+    expect(trace.intents).toBe(1);
+
+    await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="pause"]');
+    // 第二条照样发出去（一条卡住不该让另一条也没救）。
+    expect(trace.pauses).toEqual(['in_b']);
+    // 只重读一次：不是每个成员 Intent 各来一次。
+    expect(trace.intents).toBe(2);
+    // 先发生的失败留住：in_b 的成功不清空错误条。
+    expect(view.query('[data-testid="downloads-action-error"]')?.textContent).toContain('暂停失败:in_a');
+
+    view.unmount();
+  });
+
+  it('写操作重读期间列表不卸载（不闪成 loading）', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const { api } = makeApi({
+      intents: [intentOf({ state: 'running' })],
+      series: [seriesOf('BTCUSDT', 'in_1')],
+      reloadGate: gate,
+    });
+    const view = await openDownloads(api);
+    expect(view.queryAll('[data-task-id]')).toHaveLength(1);
+
+    await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="pause"]');
+    // 重读还挂着：旧卡片仍在，没有「读取中」。
+    expect(view.queryAll('[data-task-id]')).toHaveLength(1);
+    expect(view.query('[data-testid="downloads-task-loading"]')).toBeNull();
+
+    release();
+    await flush(() => {});
+    expect(view.queryAll('[data-task-id]')).toHaveLength(1);
+    view.unmount();
+  });
+
+  it('翻页撞到上限时给提醒，不把「只读了一部分」画成 ready 静默', async () => {
+    const { api, trace } = makeApi({
+      intents: [intentOf({ selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true } })],
+      series: [seriesOf('BTCUSDT', 'in_1')],
+      endlessSeries: true,
+    });
+    const view = await openDownloads(api);
+
+    expect(trace.seriesLimits).toHaveLength(50);
+    expect(view.query('[data-testid="downloads-truncated"]')?.textContent).toContain('只读到了前面若干页');
+    // 部分数据仍然可看。
+    expect(view.queryAll('[data-task-id]')).toHaveLength(1);
+
+    view.unmount();
+  });
+
+  it('单条 Intent 的序列读失败只提醒，其余任务照常画', async () => {
+    const { api } = makeApi({
+      intents: [
+        intentOf({ id: 'in_ok', state: 'running', selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true } }),
+        intentOf({ id: 'in_bad', state: 'running', createdAt: T0 + 1, selector: { kind: 'list', symbols: ['ETHUSDT'], frozen: true } }),
+      ],
+      series: [seriesOf('BTCUSDT', 'in_ok')],
+      failSeries: new Set(['in_bad']),
+    });
+    const view = await openDownloads(api);
+
+    expect(view.query('[data-testid="downloads-skipped"]')?.textContent).toContain('有 1 条任务的序列没读到');
+    expect(view.query('[data-task-id="task:binance:usdm:BTCUSDT"]')).not.toBeNull();
+    expect(view.query('[data-testid="downloads-task-error"]')).toBeNull();
+
+    view.unmount();
+  });
+
+  it('只读实例的空态模板按钮也是禁用的，点了不发写请求', async () => {
+    const { api, trace } = makeApi({ readOnly: true, intents: [] });
+    const view = await openDownloads(api);
+
+    const cta = view.query('button[data-action="template-90d"]');
+    expect(cta?.hasAttribute('disabled')).toBe(true);
+    await click(view, 'button[data-action="template-90d"]');
+    expect(trace.created).toHaveLength(0);
+
     view.unmount();
   });
 
