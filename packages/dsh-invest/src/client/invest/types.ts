@@ -245,6 +245,13 @@ export interface InvestWorkbenchServiceLike {
    * 写法」;核心只读这张表。
    */
   readonly charts: import('../chart/provider-registry.ts').ChartProviderRegistry;
+  /**
+   * 图表侧的贡献面（面板 / 动作 / 图标 / 画法 / 状态 / 标记……）。
+   *
+   * 与 `charts` 同一条纪律：门面与模块级注册表是同一份事实；核心负责把描述符
+   * 编译成 Vela 的，插件永远拿不到 Vela 实例。
+   */
+  readonly chart: import('../../shared/chart-contributions/types.ts').ChartContributionRegistry;
   /** **单调不减**的能力清单。子插件按它探测,不比较版本号。 */
   readonly features: readonly string[];
   /**

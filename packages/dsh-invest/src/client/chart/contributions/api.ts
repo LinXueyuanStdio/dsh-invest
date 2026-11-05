@@ -34,6 +34,8 @@ export interface ChartViewLike {
   openSymbolSearch(query?: string): void;
   togglePanel(id: string, open?: boolean): void;
   toast(message: string, kind?: 'info' | 'success' | 'error'): void;
+  /** 把元素停到面板底部的 strip（Vela 的 `WidgetContext.dockStrip`）。 */
+  dockStrip?(element: HTMLElement): () => void;
 }
 
 /** api 的非视图依赖。 */

@@ -54,7 +54,12 @@ import {
 } from './provider-registry.ts';
 import type { ChartController, ChartState, ChartStatus } from './controller.ts';
 import { createHostProvider, type HostProvider } from './host-provider.ts';
-import { installVelaExtensions } from './extensions.ts';
+import { installVelaExtensions, currentVelaExtensionsBridge } from './extensions.ts';
+import { startChartContributions } from './contributions/install.ts';
+import { velaSeams } from './contributions/seams.ts';
+import { actionApiOf, createMarketApi, panelApiOf, type ChartViewLike } from './contributions/api.ts';
+import type { HostProviderLike } from './contributions/market.ts';
+import type { ContributionPointer } from '../../shared/chart-contributions/types.ts';
 import { readDocumentTheme, type VelaThemeName } from './theme.ts';
 import {
   stripThemeEchoes,
@@ -357,6 +362,8 @@ export function createVelaController(
   options: VelaControllerOptions,
 ): ChartController {
   let workspace: VelaWorkspace | undefined;
+  /** 图表贡献的接线（workspace 建好后启动，销毁时撤）。 */
+  let stopContributions: (() => void) | undefined;
   let cell: ChartCell | undefined;
   let observer: MutationObserver | undefined;
   let unsubscribeStudies: (() => void) | undefined;
@@ -704,6 +711,38 @@ export function createVelaController(
       // 单图/多图都以 active cell 为端口的作用对象;`c1` 只是首个槽位的名字。
       cell = workspace.active ?? workspace.cell(CELL_ID)!;
       mounted = true;
+      /*
+       * 插件贡献：注册表里的东西在这里接上 Vela，之后表变了就增量同步并重投影。
+       * 失败只该让某一条缺席 —— adapter 内部已逐条隔离。
+       */
+      const warnContribution = (message: string): void => { console.warn(`[dsh-invest] ${message}`); };
+      const contributionMarket = createMarketApi(
+        (venue) => hostProviderFor(venue) as unknown as HostProviderLike,
+        warnContribution,
+      );
+      stopContributions = startChartContributions({
+        seams: velaSeams,
+        refresh: () => { workspace?.refreshActions(); },
+        warn: warnContribution,
+        dockStripFor: (ctx) => (element) => {
+          const strip = (ctx as { dockStrip?(el: HTMLElement): () => void }).dockStrip;
+          return strip === undefined ? () => {} : strip.call(ctx, element);
+        },
+        apiFor: (id, ctx, header) => {
+          const view = ctx as unknown as ChartViewLike;
+          const pointer = (ctx as { pointer?: ContributionPointer }).pointer;
+          const deps = {
+            locale: () => currentVelaExtensionsBridge()?.locale() ?? 'zh',
+            market: contributionMarket,
+          };
+          if (header === undefined) return actionApiOf(id, view, deps, pointer);
+          return panelApiOf(id, view, deps, {
+            ...(header.slot === undefined ? {} : { headerSlot: header.slot }),
+            dockStrip: (element: HTMLElement) => (view.dockStrip === undefined ? () => {} : view.dockStrip(element)),
+            setMaximized: (maximized: boolean) => { header.setMaximized(maximized); },
+          });
+        },
+      });
       // 注册名原样入账(与 `ensureProviders` 同一个键):改大小写会让同一个源被登记两次。
       for (const key of Object.keys(options.providers)) registeredProviders.add(key);
 
@@ -845,6 +884,8 @@ export function createVelaController(
       unsubscribeConfig = undefined;
       unsubscribeReplay?.();
       unsubscribeReplay = undefined;
+      stopContributions?.();
+      stopContributions = undefined;
       workspace?.destroy();
       workspace = undefined;
       cell = undefined;
