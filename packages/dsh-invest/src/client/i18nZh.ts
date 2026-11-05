@@ -339,7 +339,7 @@ export const DICT_ZH = {
   'downloads.storage.meta': '索引',
   'downloads.storage.total': '合计',
   'downloads.storage.free': '剩余空间',
-  'downloads.storage.series': '序列 {total} 条(已索引 {indexed},未索引 {unindexed},未知 {unknown})',
+  'downloads.storage.series': '序列 {total} 条(已索引 {indexed})',
   'downloads.storage.cacheSeries': '缓存里 {count} 条序列',
   'downloads.storage.compaction': '待压实 {count} 条 · {size}',
   'downloads.storage.compactionEmpty': '没有需要压实的序列。',
@@ -604,7 +604,8 @@ export const DICT_ZH = {
   'trading.order.submitNote': '提交后会通知当前 Agent,并写入本 Run 的决策记录。',
   'trading.done': '完成。',
   'trading.unavailable': '交易客户端不可用。',
-  'chart.action.strategy': '交易',
+  'chart.action.strategy': '策略',
+  'chart.action.watchlist': '自选',
 
   'trading.account.riskMode': '默认风控模式',
   'trading.run.riskRuleId': '风控模式',

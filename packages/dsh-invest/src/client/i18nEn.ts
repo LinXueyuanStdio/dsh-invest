@@ -343,7 +343,7 @@ export const DICT_EN = {
   'downloads.storage.meta': 'Index',
   'downloads.storage.total': 'Total',
   'downloads.storage.free': 'Free space',
-  'downloads.storage.series': '{total} series ({indexed} indexed, {unindexed} unindexed, {unknown} unknown)',
+  'downloads.storage.series': '{total} series ({indexed} indexed)',
   'downloads.storage.cacheSeries': '{count} series cached',
   'downloads.storage.compaction': '{count} candidates · {size}',
   'downloads.storage.compactionEmpty': 'No series need compaction.',
@@ -698,7 +698,8 @@ export const DICT_EN = {
   'trading.order.submitNote': 'Submitting notifies the current Agent and writes this order into the Run decision feed.',
   'trading.done': 'Done.',
   'trading.unavailable': 'Trading client unavailable.',
-  'chart.action.strategy': 'Trading',
+  'chart.action.strategy': 'Strategy',
+  'chart.action.watchlist': 'Watchlist',
 
   'trading.account.riskMode': 'Default risk mode',
   'trading.run.riskRuleId': 'Risk mode',

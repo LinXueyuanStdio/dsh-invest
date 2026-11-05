@@ -374,6 +374,12 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
   const markets = state.kind === 'ready' ? state.markets : [];
   const marketsError = state.kind === 'ready' ? state.marketsError : undefined;
   /**
+   * 有活时 5s 轮询，全部 done/paused/failed 时 30s。
+   * 调度器每 60s 一拍，闲时没必要每 5s 把整页事实重读一遍。
+   */
+  const activeWork = state.kind === 'ready'
+    && state.tasks.some((task) => task.state === 'queued' || task.state === 'running' || task.state === 'live');
+  /**
    * 能不能新建:非只读、市场表已读到。
    *
    * 「还没读到」与「读失败」都算不能 —— 拿空市场表开出来的表单只会说一句
@@ -413,9 +419,9 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
       // 慢读（市场 5s / 单序列 8s 超时）比轮询间隔长：在飞时再 reload 会 cleanup
       // 掉上一轮，状态永远停在 loading。等它落地再发下一次。
       if (!loadInFlight.current && document.visibilityState === 'visible') reload();
-    }, 5_000);
+    }, activeWork ? 5_000 : 30_000);
     return () => { clearInterval(timer); };
-  }, [reload]);
+  }, [reload, activeWork]);
 
   useEffect(() => {
     let cancelled = false;
