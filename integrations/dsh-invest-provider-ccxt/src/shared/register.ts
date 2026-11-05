@@ -1,13 +1,13 @@
 /**
- * 把 CCXT 数据源接进核心的 `investSources`。
+ * 把 CCXT 的数据面接进核心的注册表。
  *
- * 与 binance 包同一条纪律:动态注入、形状再证、注册包在 effect 里。本包只用到
- * 数据源一张表,所以这里保留最小的一份,而不是先抽一个跨包共享的运行时库。
+ * 与 binance 包同一条纪律:动态注入、形状再证、注册包在 effect 里。本包用到的
+ * 每一张表各走一次 `wire`,所以某个服务晚到/缺席不会挡住其它表。
  *
  * @module dsh-invest-provider-ccxt/shared/register
  */
 
-import type { ExchangeAdapter, ExecutorFactory, LakeDriverFactory, PluginSourceInfo, Venue, VenueStream } from 'dsh-invest';
+import type { DetailProvider, ExchangeAdapter, ExecutorFactory, LakeDriverFactory, PluginSourceInfo, Venue, VenueStream } from 'dsh-invest';
 
 /** 一条数据源(描述符 + host-only venue)。 */
 export interface SourceRegistration {
@@ -155,4 +155,16 @@ export function registerExchanges(ctx: CtxLike, adapters: readonly ExchangeAdapt
  */
 export function registerExecutors(ctx: CtxLike, factories: readonly ExecutorFactory[]): void {
   wire(ctx, 'investExecutors', '交易执行器', factories, true);
+}
+
+/**
+ * 注册标的详情 provider(`investDetails`)。
+ *
+ * 与服务缺席只告警、注册随 effect 撤销的同一条 `wire`。详情 provider 是**实例**
+ * 而不是工厂:它自己持有交易所客户端缓存。
+ * @param ctx - 宿主 context。
+ * @param providers - 详情 provider。
+ */
+export function registerDetails(ctx: CtxLike, providers: readonly DetailProvider[]): void {
+  wire(ctx, 'investDetails', '详情 provider', providers);
 }

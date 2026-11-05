@@ -11,10 +11,14 @@
  * 注册是**逐条隔离**的(见 `shared/register.ts`):一个 venue id 与别的插件撞车,
  * 只让那一条缺席,不会把同批其它源一起废掉。
  *
+ * 除了行情,本包还给「标的详情」的盘口 tab 提供一个 `ccxt:depth` provider。它和
+ * 数据源用同一份发现结果:curated 五个立即可用,长尾在发现完成后才 `accepts`。
+ *
  * @module dsh-invest-provider-ccxt
  */
 
 import type { ExecutorFactory, LakeDriverFactory, SourceRegistrationLike } from 'dsh-invest';
+import { ccxtDetailProvider } from './host/detail.ts';
 import { discoverExchanges, type CcxtExchangeInfo, type ExchangeListLoader } from './host/discovery.ts';
 import { createCcxtExchangeAdapter } from './host/exchange.ts';
 import { createCcxtExecutorFactory } from './host/executors.ts';
@@ -22,9 +26,16 @@ import { createCcxtBarSource } from './host/lake.ts';
 import { hyperliquidStream } from './host/stream.ts';
 import { coinbaseTicker, hyperliquidTicker } from './host/ticker.ts';
 import { ccxtVenue } from './host/venue.ts';
-import { catalogSources } from './shared/catalog.ts';
+import { catalogSources, CURATED_IDS } from './shared/catalog.ts';
 import { PLUGIN_NAME, SOURCES, type CcxtSource } from './shared/descriptor.ts';
-import { registerAll, registerExchanges, registerExecutors, registerLakeDrivers, type CtxLike } from './shared/register.ts';
+import {
+  registerAll,
+  registerDetails,
+  registerExchanges,
+  registerExecutors,
+  registerLakeDrivers,
+  type CtxLike,
+} from './shared/register.ts';
 
 /** 插件名(宿主 loader 诊断用)。 */
 export const name = PLUGIN_NAME;
@@ -150,7 +161,17 @@ export function apply(ctx: CtxLike): void {
  */
 export function applyWith(ctx: CtxLike, options: CcxtApplyOptions = {}): void {
   const warn = options.warn ?? ((message: string) => console.warn(message));
+
+  /**
+   * 详情 provider 认的交易所集合。
+   *
+   * 它必须**先于**发现存在(详情注册是同步的),又要在发现回来后补上长尾 ——
+   * 所以传的是一个活集合的快照函数,而不是一份拷贝。
+   */
+  const knownExchanges = new Set<string>(CURATED_IDS);
+
   registerAll(ctx, curatedSources());
+  registerDetails(ctx, [ccxtDetailProvider({ exchanges: () => knownExchanges })]);
 
   /** 卸载后到达的发现结果不再注册。 */
   let disposed = false;
@@ -165,6 +186,7 @@ export function applyWith(ctx: CtxLike, options: CcxtApplyOptions = {}): void {
   void discoverExchanges(options.loadExchanges)
     .then((infos) => {
       if (disposed) return;
+      for (const info of infos) knownExchanges.add(info.id);
       const extras = longTailSources(infos);
       if (extras.length > 0) registerAll(ctx, extras);
       const drivers = lakeDrivers(infos);

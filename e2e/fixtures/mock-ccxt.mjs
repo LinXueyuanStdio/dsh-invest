@@ -91,6 +91,23 @@ class MockExchange {
 
   async fetchTicker(symbol) { return { symbol, last: priceOf(symbol), close: priceOf(symbol) }; }
 
+  /**
+   * 盘口：给「标的详情 → 盘口」用。固定按现价上下 0.1%/0.2%… 造五档，
+   * `timestamp` 用当前时间，所以断言可以只认档位顺序/相对关系。
+   */
+  async fetchOrderBook(symbol, limit = 20) {
+    const base = priceOf(symbol);
+    const count = Math.max(1, Math.min(Number(limit) || 20, 20));
+    const bids = [];
+    const asks = [];
+    for (let index = 0; index < count; index += 1) {
+      const step = 0.001 * (index + 1);
+      bids.push([Number((base * (1 - step)).toFixed(2)), 1 + index]);
+      asks.push([Number((base * (1 + step)).toFixed(2)), 1 + index]);
+    }
+    return { symbol, bids, asks, timestamp: Date.now(), datetime: new Date().toISOString(), nonce: 1 };
+  }
+
   async fetchBalance() {
     if (this.config.apiKey === undefined || this.config.apiKey === '') {
       throw new Error('AuthenticationError: apiKey is required');

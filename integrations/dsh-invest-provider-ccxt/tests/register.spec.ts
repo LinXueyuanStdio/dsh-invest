@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { DetailProvider } from 'dsh-invest';
 import { applyWith, name } from '../src/index.ts';
 import { registerAll } from '../src/shared/register.ts';
 import type { CtxLike, InjectedCtxLike } from '../src/shared/register.ts';
@@ -18,13 +19,33 @@ function sourceTable() {
   };
 }
 
+/** 只记账的详情 provider 注册表。 */
+function detailTable() {
+  const entries: DetailProvider[] = [];
+  return {
+    entries,
+    register(provider: DetailProvider) {
+      entries.push(provider);
+      return () => {
+        const index = entries.indexOf(provider);
+        if (index >= 0) entries.splice(index, 1);
+      };
+    },
+  };
+}
+
 function host() {
   const sources = sourceTable();
+  const details = detailTable();
   const disposers: (() => void)[] = [];
   const ctx: CtxLike = {
     inject(_deps, fn: (injected: InjectedCtxLike) => void) {
       fn({
-        get: (key: string) => (key === 'investSources' ? sources : undefined),
+        get: (key: string) => {
+          if (key === 'investSources') return sources;
+          if (key === 'investDetails') return details;
+          return undefined;
+        },
         effect: (callback) => {
           const dispose = callback();
           if (typeof dispose === 'function') disposers.push(dispose);
@@ -32,7 +53,7 @@ function host() {
       });
     },
   };
-  return { ctx, sources, disposers };
+  return { ctx, sources, details, disposers };
 }
 
 /** 只测注册面:发现永不落定,避免真的 import ccxt(测试机不一定装)。 */
@@ -65,14 +86,38 @@ describe('apply', () => {
   });
 
   it('卸载时撤销注册', () => {
-    const { ctx, sources, disposers } = host();
+    const { ctx, sources, details, disposers } = host();
     applyQuiet(ctx);
+    expect(details.entries.map((one) => one.id)).toEqual(['ccxt:depth']);
     for (const dispose of disposers) dispose();
     expect(sources.entries).toEqual([]);
+    expect(details.entries).toEqual([]);
+  });
+
+  it('详情 provider 注册到 investDetails,id 是 ccxt:depth', () => {
+    const { ctx, details } = host();
+    applyQuiet(ctx);
+    expect(details.entries.map((one) => one.id)).toEqual(['ccxt:depth']);
+    expect(details.entries[0]?.label.zh).not.toBe('');
+    expect(details.entries[0]?.label.en).not.toBe('');
+    expect(details.entries[0]?.depth).toBeTypeOf('function');
   });
 
   it('服务缺席时只告警,不抛', () => {
     applyQuiet({ inject: (_deps, fn) => fn({ get: () => undefined }) });
+  });
+
+  it('investDetails 形状不认识时只告警一次,不抛', () => {
+    const warnings: string[] = [];
+    const original = console.warn;
+    console.warn = (...args: unknown[]) => { warnings.push(args.map(String).join(' ')); };
+    try {
+      applyQuiet({ inject: (_deps, fn) => fn({ get: () => undefined }) });
+    } finally {
+      console.warn = original;
+    }
+    expect(warnings.join('\n')).toContain('investDetails');
+    expect(warnings.join('\n')).toContain('详情 provider');
   });
 
   it('一条源撞车只让那一条缺席,同批其它源照常注册', () => {
