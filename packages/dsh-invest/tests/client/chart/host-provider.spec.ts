@@ -667,7 +667,7 @@ describe('venue 元数据：能力、时钟、日历、图标', () => {
         },
       },
     });
-    const info = await createHostProvider('clock-test', fetchImpl).getSymbolInfo('600519');
+    const info = await createHostProvider('clock-test', fetchImpl).getSymbolInfo!('600519');
     expect(info).toMatchObject({
       ticker: '600519',
       timezone: 'Asia/Shanghai',
@@ -678,7 +678,7 @@ describe('venue 元数据：能力、时钟、日历、图标', () => {
 
   it('没有 clock 时回退 Etc/UTC + 24x7，且不给 session_extended', async () => {
     const { fetchImpl } = stubFetch({ body: { ticker: 'BTCUSDT' } });
-    const info = await createHostProvider('no-clock-test', fetchImpl).getSymbolInfo('BTCUSDT');
+    const info = await createHostProvider('no-clock-test', fetchImpl).getSymbolInfo!('BTCUSDT');
     expect(info).toMatchObject({ timezone: 'Etc/UTC', session: '24x7' });
     expect(info).not.toHaveProperty('session_extended');
   });
@@ -691,7 +691,7 @@ describe('venue 元数据：能力、时钟、日历、图标', () => {
       capabilities: { enumerate: false, stream: true, symbolInfo: false },
     });
     const { fetchImpl, calls } = stubFetch({ body: { ticker: 'X' } });
-    const info = await createHostProvider('no-symbol-test', fetchImpl).getSymbolInfo('X');
+    const info = await createHostProvider('no-symbol-test', fetchImpl).getSymbolInfo!('X');
     expect(info).toBeUndefined();
     expect(calls).toHaveLength(0);
   });
@@ -708,7 +708,7 @@ describe('venue 元数据：能力、时钟、日历、图标', () => {
       capabilities: { enumerate: false, stream: true, symbolInfo: false },
     });
     const { fetchImpl, calls } = stubFetch({ body: { ticker: 'X' } });
-    const info = await createHostProvider('clock-only-test', fetchImpl).getSymbolInfo('700.HK');
+    const info = await createHostProvider('clock-only-test', fetchImpl).getSymbolInfo!('700.HK');
     expect(info).toMatchObject({
       ticker: '700.HK',
       tickerid: 'clock-only-test:700.HK',
@@ -730,7 +730,7 @@ describe('venue 元数据：能力、时钟、日历、图标', () => {
       },
     });
     const { fetchImpl } = stubFetch({ status: 404, body: { code: 'not-covered', message: 'nope' } });
-    const info = await createHostProvider('fallback-clock-test', fetchImpl).getSymbolInfo('X');
+    const info = await createHostProvider('fallback-clock-test', fetchImpl).getSymbolInfo!('X');
     expect(info).toMatchObject({ session: '0930-1500', timezone: 'Asia/Shanghai' });
   });
 
