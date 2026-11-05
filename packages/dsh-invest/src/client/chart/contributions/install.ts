@@ -17,7 +17,10 @@ import type {
   ChartActionContribution,
   ChartApi,
   ChartPanelContribution,
+  ChartDefaultEngineContribution,
   ChartLayerContribution,
+  ChartLayoutContribution,
+  ChartRankContribution,
   ChartTypeContribution,
   ContributionKind,
   EngineApi,
@@ -30,6 +33,9 @@ import { applyPanel, type PanelHeaderLike, type SidePanelSeam } from './adapters
 import { applyChartType, type ChartTypeSeam } from './adapters/chart-type.ts';
 import { applyNativeIndicator, type NativeIndicatorSeam } from './adapters/native-indicator.ts';
 import { applyLayer, type RendererLayerSeam } from './adapters/renderer-layer.ts';
+import { applyLayout } from './adapters/layout.ts';
+import { applyDefaultEngine } from './adapters/engine.ts';
+import { applyRanking, type RankingSeam } from './adapters/ranking.ts';
 
 /** 目前接上的 Vela 注册面（后续 Task 逐个补齐）。 */
 export interface ContributionSeams {
@@ -39,6 +45,9 @@ export interface ContributionSeams {
   readonly chartType: ChartTypeSeam;
   readonly nativeIndicator: NativeIndicatorSeam;
   readonly layer: RendererLayerSeam;
+  readonly layout: { registerLayout(definition: unknown): void };
+  readonly ranking: RankingSeam;
+  readonly defaultEngine: { registerDefaultEngine(language: string, make: () => unknown): () => void };
 }
 
 /** 接线参数。 */
@@ -56,11 +65,13 @@ export interface InstallOptions {
   readonly warn: (message: string) => void;
   /** 测试注入；缺省是模块级单例。 */
   readonly registry?: ContributionRegistry;
+  /** 已占用的默认引擎语言（install 自己拥有，跨条去重）。 */
+  readonly claimedLanguages: Set<string>;
 }
 
 /** 本轮接上的种类；其余种类在后续 Task 里加。 */
 const SUPPORTED: readonly ContributionKind[] = [
-  'panel', 'action', 'icon', 'chartType', 'nativeIndicator', 'layer',
+  'panel', 'action', 'icon', 'chartType', 'nativeIndicator', 'layer', 'layout', 'defaultEngine',
 ];
 
 /**
@@ -118,6 +129,15 @@ function applyOne(
     case 'layer':
       applyLayer(contribution as ChartLayerContribution, { seam: options.seams.layer, warn: options.warn });
       return undefined;
+    case 'layout':
+      applyLayout(contribution as ChartLayoutContribution, { seam: options.seams.layout, warn: options.warn });
+      return undefined;
+    case 'defaultEngine':
+      return applyDefaultEngine(contribution as ChartDefaultEngineContribution, {
+        seam: options.seams.defaultEngine,
+        claimed: options.claimedLanguages,
+        warn: options.warn,
+      });
     case 'icon':
       applyIcon(contribution as { id: string; svg: string }, {
         seam: options.seams.icon,
@@ -137,6 +157,8 @@ function applyOne(
 export function startChartContributions(options: InstallOptions): () => void {
   const registry = options.registry ?? chartContributionRegistry;
   const applied = new Map<string, { dispose?: () => void }>();
+  let rankingDispose: (() => void) | undefined;
+  let rankingSignature = '';
   let disposed = false;
 
   const sync = (initial: boolean): void => {
@@ -170,6 +192,15 @@ export function startChartContributions(options: InstallOptions): () => void {
       }
     }
 
+    const ranks = registry.list<ChartRankContribution>('rank');
+    const signature = ranks.map((entry) => entry.id).join('|');
+    if (signature !== rankingSignature) {
+      rankingSignature = signature;
+      rankingDispose?.();
+      rankingDispose = applyRanking(ranks, { seam: options.seams.ranking, warn: options.warn });
+      changed = true;
+    }
+
     if (changed && !initial) options.refresh();
   };
 
@@ -187,5 +218,11 @@ export function startChartContributions(options: InstallOptions): () => void {
       }
     }
     applied.clear();
+    try {
+      rankingDispose?.();
+    } catch (error) {
+      options.warn(`图表排序撤销: ${describeError(error)}`);
+    }
+    rankingDispose = undefined;
   };
 }
