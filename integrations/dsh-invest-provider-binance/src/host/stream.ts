@@ -92,15 +92,53 @@ export function parseBinanceFrame(payload: unknown): StreamBar[] {
  * @param path - 频道路径前缀;现货与永续都是 `/ws`。
  */
 export function binanceStream(id: string, origin: string, path = '/ws'): VenueStream {
+  /** 一条 kline 频道的名字(不含 URL);周期不支持时 undefined。 */
+  const klineChannel = (query: { readonly ticker: string; readonly timeframe: string }): string | undefined => {
+    const interval = BINANCE_STREAM_INTERVALS[query.timeframe];
+    if (interval === undefined) return undefined;
+    return `${tickerOf(query.ticker).toLowerCase()}@kline_${interval}`;
+  };
   return {
     id,
     url(query) {
-      const interval = BINANCE_STREAM_INTERVALS[query.timeframe];
-      if (interval === undefined) return undefined;
-      return `${origin}${path}/${tickerOf(query.ticker).toLowerCase()}@kline_${interval}`;
+      const channel = klineChannel(query);
+      if (channel === undefined) return undefined;
+      return `${origin}${path}/${channel}`;
     },
     parse: parseBinanceFrame,
+    /*
+     * 合并流:一条连接装多条频道。即使只有一条频道也走 `/stream?streams=`,
+     * 否则第二条频道进来就只能重连,而重连会把第一条也断掉。
+     * 控制帧的 id 只用于对照上游回复,本地没有任何状态依赖它。
+     */
+    batch: {
+      channel: klineChannel,
+      url(channels) {
+        if (channels.length === 0) return undefined;
+        return `${origin}/stream?streams=${channels.join('/')}`;
+      },
+      subscribe(channels) {
+        return { method: 'SUBSCRIBE', params: channels, id: nextControlId() };
+      },
+      unsubscribe(channels) {
+        return { method: 'UNSUBSCRIBE', params: channels, id: nextControlId() };
+      },
+      channelOf(payload) {
+        // 合并帧多包一层 `{ stream, data }`;裸帧与控制回复都没有 `stream`。
+        const name = recordOf(payload)?.['stream'];
+        return typeof name === 'string' && name !== '' ? name : undefined;
+      },
+    },
   };
+}
+
+/** 控制帧的 id:模块级单调自增,只用于对照上游回复。 */
+let controlId = 0;
+
+/** 下一个控制帧 id。 */
+function nextControlId(): number {
+  controlId += 1;
+  return controlId;
 }
 
 /** 三个 Binance venue 的推送描述。 */

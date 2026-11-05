@@ -28,6 +28,32 @@ export interface StreamQuery {
 }
 
 /**
+ * 一条流「把多条频道装进一条连接」的能力(combined stream)。
+ *
+ * 为什么是可选能力而不是一条统一协议:能多路复用的交易所(一条 URL 装多条 stream、
+ * 连上之后还能用 SUBSCRIBE 增减)与只能一条订阅一条连接的交易所,连接生命周期的
+ * 形状根本不同。声明了它的流由 `pool.ts` 接管连接;没声明的走 `live.ts` 原来的
+ * 一条订阅一条 socket,行为一个字节都不变。
+ *
+ * 三条边界:
+ *  1. `channel` 的返回值就是**上游唯一的频道名**,池按它去重;`session` 不进频道名。
+ *  2. `channelOf` 读不懂就返回 undefined —— 一帧坏数据不能断连接。
+ *  3. 声明了 `batch` 的流,运行时不再调 `url(query)` / `subscribe(query)`。
+ */
+export interface VenueStreamBatch {
+  /** 一条订阅在合并连接里的频道名;拼不出时返回 undefined(该订阅直接轮询)。 */
+  channel(query: StreamQuery): string | undefined;
+  /** 建连 URL:给定初始频道集合;拼不出时 undefined(回退轮询)。 */
+  url(channels: readonly string[]): string | undefined;
+  /** 连上之后增订的帧;缺席 = 只能建连时一次性给全(加频道要另开连接)。 */
+  subscribe?(channels: readonly string[]): unknown;
+  /** 退订帧;缺席时池只做本地计数,不通知上游。 */
+  unsubscribe?(channels: readonly string[]): unknown;
+  /** 合并帧 → 频道名;不是频道帧(控制回复/心跳/错误)时返回 undefined。 */
+  channelOf(payload: unknown): string | undefined;
+}
+
+/**
  * 一个 venue 的推送描述。
  *
  * `subscribe` 只给 URL 不自带频道的交易所;连上后把返回值原样
@@ -42,6 +68,8 @@ export interface VenueStream {
   parse(payload: unknown): StreamBar[];
   /** 连上后要发的订阅帧;URL 自带频道时为 undefined。 */
   subscribe?(query: StreamQuery): unknown;
+  /** 这条流支持一条连接装多条频道;缺席 = 一条订阅一条 socket。 */
+  readonly batch?: VenueStreamBatch;
 }
 
 /** 交易标的 → 交易所 ticker(与价格轮询同一条规则)。 */
