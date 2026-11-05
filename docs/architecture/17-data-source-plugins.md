@@ -150,6 +150,29 @@ SDK 必须是 provider 包内部的实现细节，出站仍然经核心的端口
 3. **`peerDependencies` 放核心、绝不放 `dependencies`** —— 02 §(四类包的共同约束) 逐字：
    *"放进去包管理器会装出**第二份核心**，于是两份注册表、两套状态；症状是'插件注册成功了，但界面上什么都没有'"*。
 
+### 4.1 时钟、开市日历、能力与图标（2026-11-05）
+
+`Venue` 除了 `request/parse`，还可以声明四样**图表侧事实**。不声明即保持旧行为（24x7 / 无图标 / 由宿主推断能力）：
+
+| 字段 | 形状 | 作用 |
+|---|---|---|
+| `clock` | `{ timezone, sessions[], extended?, holidays? }` | venue 级时区与交易时段；`sessions: [{open:'HH:MM',close:'HH:MM'}]` 支持多段（A 股午休） |
+| `clockOf(ticker)` | `(ticker) => VenueClock \| undefined` | 按标的细化时钟（长桥 `700.HK` / `AAPL.US` / `D05.SG`） |
+| `symbolIcon` | `string` | 标的图标 URL 模板，占位符 `{ticker}` / `{base}`；缺省无图标 |
+| 能力 | 由 `venueInfoOf` 推导 | `enumerate` = 有目录方法；`symbolInfo` = 有目录**或**有时钟；`stream` 恒 true |
+
+wire 投影在 `/sources`（`ProviderVenueInfo.clock / symbolIcon / capabilities`）；按标的解析的时钟走
+`GET /data/:venue/symbol`（无目录也返回 `{ticker, clock}`），开市窗口走
+`GET /data/:venue/calendar?ticker=&from=&to=&session=`。`bars` 与浏览器推送都接受可选
+`session ∈ {regular, extended}`；regular 与 extended 在内存缓存、单飞、湖、WS 多路复用键上都分开。
+
+**两条口径必须记住**：
+
+1. **feed 的时钟默认周末休市**，`holidays` 只列额外休市日；lake 的 `MarketCalendar` 要求周末也显式列进
+   `holidays`。两套口径各自服务不同问题，不合并。
+2. **落盘缓存布局不变**：非 regular 的读不读盘也不写盘（一个 parquet 装两套时段会互相覆盖）。
+   扩展时段的读因此没有 `stale` 回退。
+
 **今天断在哪**：`apply` 既不 import `host/providers/**` 也不 import `host/service/**`
 （[infrastructure-gaps-vs-dsh-context.md §3.2](../infrastructure-gaps-vs-dsh-context.md) 逐字
 *"第 1 · 数据路径没有接进插件。`src/index.ts` 的 import 列表里没有 `host/providers/**`"*），

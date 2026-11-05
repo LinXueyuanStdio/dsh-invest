@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- 声明加密标的图标模板 `{base}`。
+
+
 ## 0.2.0
 
 - **真实 ccxt 与 E2E**:devDependency 钉 `ccxt@4.5.90`(104 所),新增 104 所真实构造

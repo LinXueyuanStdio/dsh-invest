@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- 声明 A 股交易时钟（`Asia/Shanghai`，09:30–11:30 / 13:00–15:00）。
+
+
 ## 0.1.0
 
 - 首个版本：向核心 `investSources` 注册 venue `eastmoney`（场内 ETF）。

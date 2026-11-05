@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- 声明加密标的图标模板 `{base}`。
+
+
 ## 0.1.1
 
 - **执行器工厂注册修正**:`investExecutors` 改用 `registerFactory`;误用 `register`

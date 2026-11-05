@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- 按市场后缀声明交易时钟（HK / US / SG）。
+
+
 ## 0.1.0
 
 - 首个版本:把长桥(Longbridge)接进 dsh-invest 的微内核。

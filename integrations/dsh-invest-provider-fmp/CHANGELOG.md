@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- 声明美股常规交易时钟（`America/New_York`，09:30–16:00；不猜盘前盘后）。
+
+
 ## 0.1.0
 
 - 首个版本:向核心 `investSources` 注册 venue `fmp`,向 `investLakeVenues` 注册

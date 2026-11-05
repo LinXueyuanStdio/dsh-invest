@@ -12,6 +12,15 @@
   （同一交易所的 spot/usdm 不互相覆盖），只读实例完全跳过。旧 `sync.ts` 下线时把唯一的
   `instrument.json` / 索引写入口一起带走了，新湖的 `/lake/markets` 因此一直是 0 个标的。
   `/lake/markets` 在索引里没有该市场时改问上游一次（只读兜底），不再把整个市场藏起来。
+- **图表标签页右上角新增「自选」入口**，与「策略」「设置」并排；自选与策略带文字标签，
+  设置保持纯图标。两个带标签的按钮都通过 `openTab` 打开（已打开则前移到）对应的右侧栏
+  tab，不切换当前图表页。
+- **图表恢复 Vela 的时段/日历/能力/图标**（方案 A：补宿主契约，不恢复浏览器直连）：
+  `Venue` 可声明 `clock`（时区 + 多段时段 + 假期）、`clockOf(ticker)`（多市场源，如长桥）、
+  `symbolIcon`（`{ticker}` / `{base}` 模板）。`/sources` 投影这些元数据与能力，
+  `/data/:venue/symbol` 返回按标的解析的时钟，新增 `/data/:venue/calendar` 返回开市窗口；
+  `bars` 与浏览器推送接受可选 `session`（regular / extended），内存缓存、单飞、湖与 WS
+  多路复用键都按 session 分开。**落盘布局不变**：非 regular 的读不读盘也不写盘。
 
 ### Changed (breaking)
 

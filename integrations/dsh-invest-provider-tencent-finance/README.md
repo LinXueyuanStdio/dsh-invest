@@ -41,6 +41,8 @@ interface Venue {
   id: 'tencent'; provider: 'tencent';
   timeframes: ['1', '5', '15', '30', '60', 'D', 'W', 'M'];
   maxLimit: 320;
+  clock: { timezone: 'Asia/Shanghai',         // 连续竞价，午休两段
+           sessions: [{open:'09:30',close:'11:30'},{open:'13:00',close:'15:00'}] };
   accepts(ticker): boolean;
   request(query): { url: string };
   parse(payload): FeedBar[];
