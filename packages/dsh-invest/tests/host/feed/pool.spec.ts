@@ -210,6 +210,46 @@ describe('channel pool', () => {
     pool.stop();
   });
 
+  it('没有 subscribe 的流:握手期间挂上来的频道也另开一条(不许静默丢)', () => {
+    const noSubscribe: VenueStream & { readonly batch: VenueStreamBatch } = {
+      ...stream,
+      batch: { ...batch, subscribe: undefined },
+    };
+    const { pool, sinkFor } = harness({ stream: noSubscribe });
+    sinkFor('a');
+    sinkFor('b');
+    expect(FakeSocket.instances).toHaveLength(2);
+    expect(FakeSocket.instances[1]!.url).toBe('wss://test/stream?streams=b@k1');
+    pool.stop();
+  });
+
+  it('provider 的 channelOf 抛错:只丢这一帧,不炸掉连接', () => {
+    const throwing: VenueStream & { readonly batch: VenueStreamBatch } = {
+      ...stream,
+      batch: { ...batch, channelOf: () => { throw new Error('boom'); } },
+    };
+    const { pool, sinkFor } = harness({ stream: throwing });
+    const btc = sinkFor('btc');
+    const socket = FakeSocket.instances[0]!;
+    socket.open();
+    expect(() => socket.message({ stream: 'btc@k1', data: { close: 1 } })).not.toThrow();
+    expect(btc.seen.bars).toEqual([]);
+    pool.stop();
+  });
+
+  it('provider 的 subscribe 抛错:不炸掉,也不把频道记成已订阅', async () => {
+    const throwing: VenueStream & { readonly batch: VenueStreamBatch } = {
+      ...stream,
+      batch: { ...batch, subscribe: () => { throw new Error('boom'); } },
+    };
+    const { pool, sinkFor } = harness({ stream: throwing });
+    sinkFor('btc');
+    FakeSocket.instances[0]!.open();
+    expect(() => sinkFor('eth')).not.toThrow();
+    await settle();
+    pool.stop();
+  });
+
   it('连接失败:所有订阅者立刻 down,只起一条重连,重连按当前集合重建 URL', () => {
     vi.useFakeTimers();
     const { pool, sinkFor } = harness();

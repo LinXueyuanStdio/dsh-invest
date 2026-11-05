@@ -120,7 +120,7 @@ export interface ChannelPool {
    * `client/chart/market-stream.ts:204`）。
    */
   attach(input: {
-    readonly venue: string;          // 键的一半；同时决定 connect 时按谁选代理
+    // 键就是 query.venue（代理按它选；工作区由 LiveBars 实例隐含）
     readonly query: StreamQuery & { readonly venue: string };
     readonly channel: string;
   }, sink: {
@@ -178,7 +178,12 @@ export interface ChannelPool {
 5. **不加宽限期**：`live-registry` 已经有 30 秒（`live-registry.ts:116`），再叠一层
    只会让空连接多活 30 秒。最后一个频道离开 ⇒ 立即 `close()`。
    （registry 的宽限期保住的是**订阅**，订阅还在 ⇒ 频道还在 ⇒ 连接还在，抖动时不会拆。）
-6. **入站解码不能直接复用 `decodeFrame`**：那个函数把「文本 → JSON → `parse`」一次做
+6. **provider 的每个回调都在错误边界里**。`channelOf` / `url` / `subscribe` /
+   `unsubscribe` 与 `parse` 一样是外部代码:它们从 ws 的 message 事件、定时器与
+   `onopen` 里被调用,抛出去就是未捕获异常(宿主判致命)。所以 `channelOf` 抛错只丢
+   这一帧、`url` 抛错按连接失败处理、控制帧生成/发送抛错只 warn 且**不**把频道记成
+   已订阅(否则要等到下次重连才会重订)。
+7. **入站解码不能直接复用 `decodeFrame`**：那个函数把「文本 → JSON → `parse`」一次做
    完，池在中间还需要读到 `channelOf`。所以池自己做前三步（文本/`Uint8Array` → JSON），
    再 `channelOf` → `stream.parse`。`parse` 抛错按「这一帧丢掉」处理（契约要求它
    不抛，但 provider 是外部代码：一次坏帧不该断掉整条连接上的 10 个频道）。
@@ -299,9 +304,11 @@ const batch: VenueStreamBatch = {
 
 - **futures（`fstream.binance.com`）的合并流**：同一台机器上裸 `/ws` 与
   `/stream?streams=` **都**超时（端点不可达，大概率地域/网络，与合并流无关）。
-  它走的是同一套协议，但「同一套」是推断不是证据 —— 实施时第一次连上真实 futures
-  连接时确认一次；确认不了就把 `binancefutures` 的 `batch` 先摘掉（它退回单流路径，
-  功能不受影响）。
+  它走的是同一套协议，但「同一套」是推断不是证据。
+  **决定（2026-11-06，落地时）：保留 `binancefutures` 的 `batch`。** 本机不可达是
+  网络/地域问题，不是形状不对；而且万一 `/stream?streams=` 真被 futures 拒掉，失败
+  路径是握手失败 → `fail()` → 这条连接上的订阅回退 HTTP 轮询（今天的行为），不是
+  静默丢数据。哪天有人实测到被拒，第一件事是把这一条改成确认结论。
 - **futures 的频道数上限**本次按现货文档执行；实施时看一眼 futures 文档，若有更小的
   上限，只改 `maxChannelsPerConnection`。
 - **5 条/秒的入站预算**：池按 tick 合并，但「面板疯狂开关」仍可能把预算打满。
