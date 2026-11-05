@@ -47,8 +47,8 @@ export async function readChartState(): Promise<{ symbol?: string; activeTab?: s
   return {};
 }
 
-/** 用 chart API 把当前图切到 TENCENT.HOST:<ticker>；失败返回 false。 */
-async function seedByApi(page: Page, ticker: string): Promise<boolean> {
+/** 用 chart API 把当前图切到完整 symbol（如 `TENCENT.HOST:600519`）；失败返回 false。 */
+async function seedByApi(page: Page, symbol: string): Promise<boolean> {
   return page.evaluate(async (target: string) => {
     try {
       const list = await (await fetch('/dsh-invest/charts')).json() as { active?: string | null; charts?: Array<{ slug: string }> };
@@ -59,13 +59,13 @@ async function seedByApi(page: Page, ticker: string): Promise<boolean> {
       const response = await fetch(`/dsh-invest/charts/${encodeURIComponent(slug)}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ patch: { symbol: `TENCENT.HOST:${target}` }, baseRevision: doc.revision }),
+        body: JSON.stringify({ patch: { symbol: target }, baseRevision: doc.revision }),
       });
       return response.ok;
     } catch {
       return false;
     }
-  }, ticker);
+  }, symbol);
 }
 
 /** 回退：真实 symbol picker。 */
@@ -92,17 +92,18 @@ export async function closeDetail(page: Page): Promise<void> {
 }
 
 /**
- * 打开图表并把当前标的设为 TENCENT.HOST:<ticker>。
+ * 打开图表并把当前标的设为完整 symbol（如 `SSE.HOST:510300`）。
  * 先走 API；没有 chart 或 API 拒绝时回退到 symbol picker。
  */
-export async function seedTencentSymbol(page: Page, ticker = '600519'): Promise<void> {
+export async function seedChartSymbol(page: Page, symbol: string): Promise<void> {
+  const ticker = symbol.includes(':') ? symbol.slice(symbol.indexOf(':') + 1) : symbol;
   await openChartTabs(page);
   // chart.json 的 symbol 是异步恢复的；等它落定再读，否则会把“默认 BTCUSDT”
   // 误判成“需要切票”，多 reload 一次并提前消费 route 序列。
   await page.waitForTimeout(3_000);
   const current = await page.locator('.vela-widget-symbol').first().textContent().catch(() => '');
   if (current !== null && current.includes(ticker)) return;
-  if (await seedByApi(page, ticker)) {
+  if (await seedByApi(page, symbol)) {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await dismissStartupGates(page);
     await openChartTabs(page);
@@ -110,6 +111,14 @@ export async function seedTencentSymbol(page: Page, ticker = '600519'): Promise<
     return;
   }
   await seedByPicker(page, ticker);
+}
+
+/**
+ * 打开图表并把当前标的设为 TENCENT.HOST:<ticker>。
+ * 先走 API；没有 chart 或 API 拒绝时回退到 symbol picker。
+ */
+export async function seedTencentSymbol(page: Page, ticker = '600519'): Promise<void> {
+  await seedChartSymbol(page, `TENCENT.HOST:${ticker}`);
 }
 
 /** 打开「标的详情」面板。 */

@@ -14,14 +14,36 @@
 
 ## 详情面板
 
-本包还向 `ctx.investDetails` 注册 `eastmoney:stock`：
+本包向 `ctx.investDetails` 注册 `eastmoney:stock`：
 
-- `news`：A 股个股新闻（标题/摘要/来源/时间/外链，支持翻页）；
-- `profile`：15 段 F10（公司概况、发行上市、所属板块、核心题材、主要财务、
+- `news`：A 股个股新闻与场内 ETF 新闻（标题/摘要/来源/时间/外链，支持翻页）；
+- `profile`：A 股是 15 段 F10（公司概况、发行上市、所属板块、核心题材、主要财务、
   盈利预测、机构观点、股东结构、分红送转、主营构成、经营评述、最新公告、
   公司简介、经营范围、特色指标）；
+- `profile`（ETF）：**基金资料**，不是公司 F10 —— 基金概况（全称/简称/类型/成立日/
+  上市日/管理人/托管人/经理/跟踪指数/业绩比较基准）、费率（管理/托管/销售服务）、
+  规模（净资产/份额/截止日）、折溢价（最新价/最新净值/净值日期/折溢价）；
+- `depth`（ETF）：东财行情快照的五档 + 最新价/昨收/开高低/成交量额/换手率/
+  涨跌停；`volume` 统一成**份**（上游手 ×100），`timezone` 固定 `Asia/Shanghai`；
 - 东财请求串行 1s + 0–250ms 抖动；可选段失败只进 `warnings`，不拖垮整块简况；
-- 标的范围：沪深 A 股（0/3/6 开头）；ETF/B 股/北交所暂不提供，面板会显示空态。
+- 标的范围：沪深 A 股（0/3/6 开头）与场内 ETF（5/15/16/18 开头）；B 股、北交所、
+  港股、美股、加密不提供，面板会显示空态。
+
+ETF 数据来源（均为东财公开 JSON）：
+
+| 段 | 端点 | 取什么 |
+|---|---|---|
+| 基金资料（必需） | `fundmobapi.eastmoney.com/FundMApi/FundDetailInformation.ashx?FCODE=<code>` | 全称、跟踪指数、费率、净资产规模、成立日 |
+| 基金净值（可选） | `fundmobapi.eastmoney.com/FundMApi/FundBaseTypeInformation.ashx?FCODE=<code>` | `DWJZ`/`FSRQ`（折溢价口径）、份额规模 |
+| ETF 行情（可选） | `push2.eastmoney.com/api/qt/stock/get?secid=<market>.<code>` | 五档、上市日期 `f26`、行情时间 `f86` |
+
+折溢价按「最新价 vs 最新公布净值」计算，**不是** IOPV —— 东财这份 JSON 没有 IOPV，
+所以标签写的是「折溢价（按最新净值）」。行情快照失败时，上市日期与折溢价段会缺席，
+其余基金资料照常返回，并在 `warnings` 里说明。
+
+> 已知网络差异：`push2.eastmoney.com` 在部分网络（含本仓库 CI 的开发机）会
+> 连接直接失败。此时 ETF `depth` 返回 `upstream-error`（可重试），`profile` 仍可用，
+> 只是少上市日期/折溢价。E2E 用固定响应注入，不依赖该端点的实时可达性。
 
 ## 安装
 
