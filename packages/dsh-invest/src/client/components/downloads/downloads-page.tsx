@@ -41,8 +41,12 @@ import {
 } from '../../downloads-api.ts';
 import { projectTasks, type TaskView } from '../../downloads-workspace.ts';
 import type { Translate } from '../../i18n.ts';
+import { CoveragePanel } from './coverage-panel.tsx';
 import { startOfDay } from './date-picker-dialog.tsx';
+import { MarketHealthPanel } from './market-health-panel.tsx';
 import { NewDownloadDialog, type NewDownloadPrefill } from './new-download-dialog.tsx';
+import { StoragePanel } from './storage-panel.tsx';
+import { TaskDetail } from './task-detail.tsx';
 import { TaskList } from './task-list.tsx';
 
 /** 四个面板;顺序就是 tab 的显示顺序。 */
@@ -84,6 +88,13 @@ type LoadState =
        */
       readonly markets: readonly MarketView[];
       readonly marketsError: string | undefined;
+      /**
+       * 合并后的序列行(覆盖面板与详情的数据)。
+       *
+       * 它们已经为了算卡片进度读回来过,存下来是为了不让覆盖面板再读一遍 —— 同一份
+       * 事实两个快照会让两个面板说两种话。
+       */
+      readonly series: readonly SeriesView[];
     }
   | { readonly kind: 'error'; readonly message: string };
 
@@ -270,6 +281,7 @@ interface LoadedDownloads {
   readonly skipped: number;
   readonly markets: readonly MarketView[];
   readonly marketsError: string | undefined;
+  readonly series: readonly SeriesView[];
 }
 
 /**
@@ -311,6 +323,7 @@ async function loadDownloads(api: DownloadsApi): Promise<LoadedDownloads> {
     skipped,
     markets,
     marketsError: error,
+    series,
   };
 }
 
@@ -438,7 +451,24 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
   }, [act]);
 
   const tasks = state.kind === 'ready' ? state.tasks : [];
+  const allSeries = state.kind === 'ready' ? state.series : [];
   const detail = detailTaskId === undefined ? undefined : tasks.find((task) => task.taskId === detailTaskId);
+  const detailSeries = detail === undefined
+    ? []
+    : allSeries.filter((row) => row.venue === detail.venue
+      && row.marketType === detail.marketType
+      && row.symbol === detail.symbol);
+
+  /**
+   * 删除一张卡:先把详情收起来,再按成员 Intent 逐条删。
+   *
+   * 先收再删是刻意的 —— 删除成功后这张卡不再存在,详情留在一个已经不存在的任务上
+   * 只能变成空白弹窗;失败时错误条落在页面上,信息不会跟着弹窗一起消失。
+   */
+  const deleteTask = useCallback((intentIds: readonly string[]): void => {
+    setDetailTaskId(undefined);
+    writeAll(intentIds, (target, intentId) => target.deleteIntent(intentId));
+  }, [writeAll]);
 
   const tasksPanel = (
     <>
@@ -500,12 +530,17 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
             }}
           />
           {detail === undefined ? null : (
-            <div className="dsh-invest-downloads-detail" data-testid="downloads-task-detail">
-              <p>{detail.symbol} · {t('downloads.detail.intents', { count: detail.intentIds.length })}</p>
-              <button type="button" className="dsh-invest-downloads-action" data-action="detail-close" onClick={() => { setDetailTaskId(undefined); }}>
-                {t('downloads.detail.close')}
-              </button>
-            </div>
+            <TaskDetail
+              t={t}
+              task={detail}
+              series={detailSeries}
+              readOnly={readOnly}
+              onClose={() => { setDetailTaskId(undefined); }}
+              onPause={(intentIds) => { writeAll(intentIds, (target, intentId) => target.pauseIntent(intentId)); }}
+              onResume={(intentIds) => { writeAll(intentIds, (target, intentId) => target.resumeIntent(intentId)); }}
+              onRetry={(intentIds) => { writeAll(intentIds, (target, intentId) => target.retryIntent(intentId)); }}
+              onDelete={deleteTask}
+            />
           )}
         </>
       ) : null}
@@ -582,7 +617,19 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
         >
           {one === 'tasks'
             ? tasksPanel
-            : <p className="dsh-invest-downloads-placeholder">{t('downloads.panelEmpty')}</p>}
+            : state.kind === 'ready'
+              ? one === 'coverage'
+                ? <CoveragePanel t={t} series={allSeries} />
+                : one === 'markets'
+                  ? <MarketHealthPanel t={t} markets={state.markets} />
+                  : <StoragePanel t={t} api={client} active={tab === 'storage'} />
+              : (
+                // 面板的数据都来自同一次页面加载:读失败时它们没有可画的事实,说清楚
+                // 比画一堆「没有覆盖」更像实话(空与读不到是两件事)。
+                <p className="dsh-invest-downloads-placeholder" data-testid="downloads-panel-unavailable">
+                  {state.kind === 'loading' ? t('downloads.loading') : t('downloads.panelError')}
+                </p>
+              )}
         </div>
       ))}
       {creating === undefined ? null : (
