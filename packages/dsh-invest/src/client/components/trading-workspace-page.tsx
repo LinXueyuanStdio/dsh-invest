@@ -181,6 +181,8 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
    * 所以这里是同步 focus,不需要等卸载后的下一帧。
    */
   const downloadsButton = useRef<HTMLButtonElement | null>(null);
+  /** 从下载页返回时，等 Header 重新挂载后再还焦点。 */
+  const restoreDownloadsFocus = useRef(false);
   /*
    * 待审批与审计是**工作区级**的:它们不属于某个 Run,所以入口是 Header 面包屑
    * 末尾的 inbox(带待处理计数),内容在对话框里。这里只持开关与计数。
@@ -521,6 +523,12 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   const strategy = state === undefined || view.kind === 'list' ? undefined : findStrategy(state, view.strategyId);
   const found = state === undefined || view.kind !== 'run' ? undefined : findRun(state, view.runId);
 
+  useEffect(() => {
+    if (downloadsOpen || !restoreDownloadsFocus.current) return;
+    restoreDownloadsFocus.current = false;
+    downloadsButton.current?.focus();
+  }, [downloadsOpen]);
+
   /*
    * Header 的动作集中解释一次:策略列表/详情/Run/下载页共用同一个 Header,动作语义
    * 只有一份。从下载页点「新建策略」这类动作先退回策略页 —— 否则按钮只改一个看不见
@@ -608,12 +616,12 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     return (
       <>
       <div className="dsh-invest-workspace-page dsh-invest-trade-root">
-        {header}
+        {/* 下载页有自己的「返回 + 历史数据」Header；不要再套策略面包屑。 */}
         <DownloadsPage
           t={t}
           onBack={() => {
+            restoreDownloadsFocus.current = true;
             setDownloadsOpen(false);
-            downloadsButton.current?.focus();
           }}
           {...(downloadsApi === undefined ? {} : { api: downloadsApi })}
         />
