@@ -194,4 +194,62 @@ describe('lake 缺口核对与日历路由（Task 14）', () => {
     }
     expect((await call('GET', '/lake/calendar')).status).toBe(400);
   });
+
+  it('POST 拒绝含换行与超出可表示范围的时间（400，不是 500）', async () => {
+    const newline = await call('POST', '/lake/missing-checks', { body: { ...check, reason: '第一行\n第二行' } });
+    expect(newline.status).toBe(400);
+    expect(newline.json['code']).toBe('bad-check');
+
+    const huge = await call('POST', '/lake/missing-checks', { body: { ...check, from: 9e15, to: 9e15 } });
+    expect(huge.status).toBe(400);
+    expect(huge.json['code']).toBe('bad-check');
+    expect(await readChecks(root, market)).toEqual([]);
+  });
+
+  it('PUT rows:[] 用 body 里的 venue/marketType 清空日历', async () => {
+    await call('PUT', '/lake/calendar', {
+      body: { rows: [{ ...market, date: '2026-01-02', isOpen: true, openTime: '09:30', closeTime: '15:00' }] },
+    });
+    expect((await call('GET', '/lake/calendar?venue=binance&marketType=usdm')).json['calendar'])
+      .toMatchObject({ sessions: [{ open: '09:30', close: '15:00' }] });
+
+    const cleared = await call('PUT', '/lake/calendar', { body: { rows: [], ...market } });
+    expect(cleared.status).toBe(200);
+    const after = await call('GET', '/lake/calendar?venue=binance&marketType=usdm');
+    expect(after.json['rows']).toEqual([]);
+    expect(after.json['calendar']).toEqual({
+      timezone: 'UTC',
+      sessions: [{ open: '00:00', close: '24:00' }],
+      holidays: [],
+    });
+
+    // 空 rows 没有行可回推市场：不给凭据就是 400。
+    const anonymous = await call('PUT', '/lake/calendar', { body: { rows: [] } });
+    expect(anonymous.status).toBe(400);
+    expect(anonymous.json['code']).toBe('bad-calendar');
+  });
+
+  it('PUT 拒绝逐日不同时段与时区不一致（400 bad-calendar）', async () => {
+    const divergent = await call('PUT', '/lake/calendar', {
+      body: {
+        rows: [
+          { ...market, date: '2026-01-02', isOpen: true, openTime: '09:30', closeTime: '15:00' },
+          { ...market, date: '2026-01-05', isOpen: true, openTime: '09:30', closeTime: '12:00' },
+        ],
+      },
+    });
+    expect(divergent.status).toBe(400);
+    expect(divergent.json['code']).toBe('bad-calendar');
+
+    const zones = await call('PUT', '/lake/calendar', {
+      body: {
+        rows: [
+          { ...market, date: '2026-01-02', isOpen: true, timezone: 'UTC' },
+          { ...market, date: '2026-01-03', isOpen: true, timezone: 'Asia/Shanghai' },
+        ],
+      },
+    });
+    expect(zones.status).toBe(400);
+    expect(zones.json['code']).toBe('bad-calendar');
+  });
 });

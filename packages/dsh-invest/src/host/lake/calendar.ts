@@ -9,6 +9,11 @@
  *
  * 与缺口台账同一条纪律：读不懂的行原样保留，整表替换只换能解析的那些。
  *
+ * **v1 只支持「整个市场一套时段」**：`open` 行可以给时段，但所有 `open` 行必须给同一组
+ * 时段，且 `timezone` 只能有一种。逐日不同时段（半日市、临时开市到 12:00）需要按日期
+ * 存 session 集合，那是日历引擎的事；现在写入口直接拒绝（400），读入口退回注册日历的
+ * 时段 —— 静默把两个时段并成每天两段，会让休市判定既不是文件说的、也不是注册日历说的。
+ *
  * @module dsh-invest/host/lake/calendar
  */
 
@@ -49,6 +54,15 @@ function clockMinutes(value: string): number | undefined {
 
 /** 校验一行；不合法返回中文原因（路由折成 400，这里是纯函数）。 */
 export function validateCalendarRow(row: CalendarRow): string | undefined {
+  for (const [name, value] of [
+    ['date', row.date],
+    ['openTime', row.openTime],
+    ['closeTime', row.closeTime],
+    ['timezone', row.timezone],
+    ['note', row.note],
+  ] as const) {
+    if (value !== undefined && /[\r\n]/.test(value)) return `${name} 不能含换行`;
+  }
   if (!isDateKey(row.date)) return `日期 "${row.date}" 不是 YYYY-MM-DD`;
   if (typeof row.isOpen !== 'boolean') return `日期 "${row.date}" 的 isOpen 不是布尔`;
   const open = row.openTime;
@@ -89,18 +103,23 @@ function isOpenOf(value: string): boolean | undefined {
   return undefined;
 }
 
-/** 解析一行（不含表头）；列数、日期、开休标记任一不合规都返回 `undefined`。 */
+/**
+ * 解析一行（不含表头）。
+ *
+ * 列数、日期、开休标记、时段、时区任一不合规都返回 `undefined` —— 手改出来的 `9:30`
+ * 或 `15:00,09:30` 不能进到日历里：前者会让 `openRanges` 抛（覆盖查询 500），
+ * 后者会把正常交易日判成整天休市。
+ */
 export function parseCalendarRow(line: string, market: MarketRef): CalendarRow | undefined {
   const fields = splitCsvLine(line);
   if (fields === undefined || fields.length !== CALENDAR_COLUMNS.length) return undefined;
   const [date, isOpen, openTime, closeTime, timezone, note] = fields as [
     string, string, string, string, string, string,
   ];
-  if (!isDateKey(date)) return undefined;
   const open = isOpenOf(isOpen);
   if (open === undefined) return undefined;
   if ((openTime === '') !== (closeTime === '')) return undefined;
-  return {
+  const row: CalendarRow = {
     venue: market.venue,
     marketType: market.marketType,
     date,
@@ -110,6 +129,35 @@ export function parseCalendarRow(line: string, market: MarketRef): CalendarRow |
     ...(timezone === '' ? {} : { timezone }),
     ...(note === '' ? {} : { note }),
   };
+  return validateCalendarRow(row) === undefined ? row : undefined;
+}
+
+/** 同一日期出现多行时的合并口径：**后写的那行说了算**（表格里越靠下越新）。 */
+function byDate(rows: readonly CalendarRow[]): CalendarRow[] {
+  const latest = new Map<string, CalendarRow>();
+  for (const row of rows) latest.set(row.date, row);
+  return [...latest.values()];
+}
+
+/**
+ * 整份文件的跨行校验：时段与时区必须全市场一致。
+ *
+ * @returns 中文原因，或 `undefined` 表示可以写。
+ */
+export function validateCalendarFile(rows: readonly CalendarRow[]): string | undefined {
+  // 时区/时段看**每一行**，不按日期去重：同一天写两套时段是多时段（半日市）的写法，
+  // 按「后写覆盖」静默丢掉前一条会让那一天少一段行情，而不是报错。
+  const timezones = new Set(rows.map((row) => row.timezone).filter((value): value is string => value !== undefined));
+  if (timezones.size > 1) return `日历的 timezone 不一致（${[...timezones].join(' / ')}）；一个市场只能有一个时区`;
+  const sessions = new Set(
+    rows
+      .filter((row) => row.isOpen && row.openTime !== undefined && row.closeTime !== undefined)
+      .map((row) => `${row.openTime}-${row.closeTime}`),
+  );
+  if (sessions.size > 1) {
+    return `日历的时段不一致（${[...sessions].join(' / ')}）；v1 不支持逐日不同时段（半日市），一个市场只能有一套时段`;
+  }
+  return undefined;
 }
 
 /** 读一个市场的日历行；文件不存在返回空数组。 */
@@ -117,8 +165,8 @@ export async function readCalendarRows(root: string, market: MarketRef): Promise
   const lines = await readCsvLines(calendarPath(root, market));
   if (lines === undefined) return [];
   const rows: CalendarRow[] = [];
-  for (const [index, line] of lines.entries()) {
-    if (index === 0 && isCsvHeader(line, CALENDAR_COLUMNS)) continue;
+  for (const line of lines) {
+    if (line.trim() === '' || isCsvHeader(line, CALENDAR_COLUMNS)) continue;
     const row = parseCalendarRow(line, market);
     if (row !== undefined) rows.push(row);
   }
@@ -137,18 +185,24 @@ export async function readCalendar(
   market: MarketRef,
   base?: MarketCalendar,
 ): Promise<MarketCalendar> {
-  const rows = await readCalendarRows(root, market);
+  const all = await readCalendarRows(root, market);
+  const rows = byDate(all);
   const timezone = rows.find((row) => row.timezone !== undefined)?.timezone ?? base?.timezone ?? 'UTC';
 
-  const seen = new Set<string>();
-  const sessions: MarketSession[] = [];
-  for (const row of rows) {
-    if (!row.isOpen || row.openTime === undefined || row.closeTime === undefined) continue;
-    const key = `${row.openTime}-${row.closeTime}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    sessions.push({ open: row.openTime, close: row.closeTime });
-  }
+  // 逐日不同时段 v1 不支持：读到这样的手改文件时退回注册日历，而不是把两套时段
+  // 并成「每天都开两段」（那既不是文件说的，也不是注册日历说的）。判重也用全部行。
+  const pairs = new Set(
+    all
+      .filter((row) => row.isOpen && row.openTime !== undefined && row.closeTime !== undefined)
+      .map((row) => `${row.openTime}-${row.closeTime}`),
+  );
+  const sessionRows = [...pairs].map((pair) => {
+    const [open, close] = pair.split('-') as [string, string];
+    return { open, close };
+  });
+  const divergent = sessionRows.length > 1;
+  const sessions: MarketSession[] = divergent ? [] : sessionRows;
+  if (divergent) sessions.length = 0;
   if (sessions.length === 0 && base !== undefined) sessions.push(...base.sessions);
   if (sessions.length === 0) sessions.push({ open: '00:00', close: '24:00' });
   sessions.sort((left, right) => (clockMinutes(left.open) ?? 0) - (clockMinutes(right.open) ?? 0));
@@ -176,12 +230,15 @@ export async function writeCalendar(
     const invalid = validateCalendarRow(row);
     if (invalid !== undefined) throw new TypeError(`lake: ${invalid}`);
   }
+  const conflict = validateCalendarFile(rows);
+  if (conflict !== undefined) throw new TypeError(`lake: ${conflict}`);
   const path = calendarPath(root, market);
   const lines = (await readCsvLines(path)) ?? [];
   const kept: string[] = [];
-  for (const [index, line] of lines.entries()) {
-    if (index === 0 && isCsvHeader(line, CALENDAR_COLUMNS)) continue;
-    if (parseCalendarRow(line, market) === undefined) kept.push(line);
+  for (const line of lines) {
+    if (isCsvHeader(line, CALENDAR_COLUMNS)) continue;
+    // 读不懂的行（含空行与手写备注）原样保留；能解析的行属于被整表替换的那批。
+    if (line.trim() === '' || parseCalendarRow(line, market) === undefined) kept.push(line);
   }
   await writeCsvLines(path, [CALENDAR_COLUMNS.join(','), ...kept, ...rows.map((row) => csvOf(fieldsOf(row)))]);
 }

@@ -384,6 +384,18 @@ describe('lake resolveCoverage 的核对表与日历（Task 14）', () => {
     ).toEqual([{ from: T0 + 10 * HOUR, to: T0 + 11 * HOUR, status: 'missing' }]);
   });
 
+  it('verified 行压在读不出的 part 上仍是 unknown（不知道不能变成「确认没有」）', async () => {
+    await makeRoot();
+    await openCache();
+    const from = T0 + 10 * HOUR;
+    const to = T0 + 11 * HOUR;
+    await writeFile(join(seriesDir(root, key), partName(from, to)), '这不是 parquet');
+
+    const segments = await resolveCoverage(withChecks(sessionMarket(), [check(from, to)]), key, { from, to });
+
+    expect(segments).toEqual([{ from, to, status: 'unknown' }]);
+  });
+
   it('7×24 的市场没有 closed 段', async () => {
     await makeRoot();
     await openCache();

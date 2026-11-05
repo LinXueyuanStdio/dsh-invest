@@ -3,7 +3,11 @@
  *
  * 只按**单行**解析：缺口台账与交易日历都是一行一记录，支持跨行引号字段的代价是
  * 「无法解析的行」不能再原样保留 —— 而原样保留正是用户手改这两份文件的前提。
- * 于是引号不闭合、引号出现在字段中间、列数不对，统统算「无法解析」，由调用方原样写回。
+ * 于是引号不闭合、引号闭合后又跟着普通字符（`"x"y`）、引号出现在字段中间、列数不对，
+ * 统统算「无法解析」，由调用方原样写回。
+ *
+ * 反过来的约束：**字段里不能有换行**。序列化遇到 `\r`/`\n` 直接抛（写入口据此回 400），
+ * 否则会把一行写成两行，读回来就少一条记录。
  *
  * @module dsh-invest/host/lake/csv
  */
@@ -16,7 +20,13 @@ export function splitCsvLine(line: string): string[] | undefined {
   const fields: string[] = [];
   let current = '';
   let quoted = false;
-  let sawQuote = false;
+  let closed = false;
+  const push = (): void => {
+    // 引号内的首尾空白是内容；引号外的首尾空白是排版。不分开就会把 `" a "` 读成 `a`。
+    fields.push(closed ? current : current.trim());
+    current = '';
+    closed = false;
+  };
   for (let index = 0; index < line.length; index += 1) {
     const char = line[index]!;
     if (quoted) {
@@ -26,37 +36,41 @@ export function splitCsvLine(line: string): string[] | undefined {
           index += 1;
         } else {
           quoted = false;
+          closed = true;
         }
       } else {
         current += char;
       }
       continue;
     }
+    if (char === ',') {
+      push();
+      continue;
+    }
     if (char === '"') {
       // 引号只能开在字段开头；`a"b"` 这种手写残行不猜它想表达什么。
-      if (sawQuote || current.trim() !== '') return undefined;
-      sawQuote = true;
+      if (closed || current.trim() !== '') return undefined;
       quoted = true;
-      current = '';
       continue;
     }
-    if (char === ',') {
-      fields.push(current.trim());
-      current = '';
-      sawQuote = false;
-      continue;
-    }
+    // 引号闭合后只允许逗号或行尾；`"x"y` 不是任何合法 CSV 的字段。
+    if (closed) return undefined;
     current += char;
   }
   if (quoted) return undefined;
-  fields.push(current.trim());
+  push();
   return fields;
 }
 
-/** 一个字段的 CSV 形式：含逗号/引号/换行或首尾空白时加引号。 */
+/**
+ * 一个字段的 CSV 形式：含逗号/引号或首尾空白时加引号。
+ *
+ * @throws 字段含换行（单行文件装不下，且它会让一条记录变成两条）。
+ */
 export function csvField(value: string): string {
+  if (/[\r\n]/.test(value)) throw new TypeError('lake: CSV 字段不能含换行（文件是一行一条记录）');
   if (value === '') return '';
-  if (/[",\r\n]/.test(value) || value !== value.trim()) return `"${value.replace(/"/g, '""')}"`;
+  if (/[",]/.test(value) || value !== value.trim()) return `"${value.replace(/"/g, '""')}"`;
   return value;
 }
 
@@ -72,7 +86,12 @@ export function isCsvHeader(line: string, columns: readonly string[]): boolean {
   return fields.every((field, index) => field.toLowerCase() === columns[index]!.toLowerCase());
 }
 
-/** 读一个文本文件的非空行；文件不存在返回 `undefined`（不是错误）。 */
+/**
+ * 读一个文本文件的行；文件不存在返回 `undefined`（不是错误）。
+ *
+ * **原样返回**（保留空行、行内空白与缩进），只去掉末尾换行造出来的那个空元素：
+ * 改写时除了被替换的行，其余行要能按字节写回去。
+ */
 export async function readCsvLines(path: string): Promise<string[] | undefined> {
   let text: string;
   try {
@@ -81,7 +100,9 @@ export async function readCsvLines(path: string): Promise<string[] | undefined> 
     if (isNotFound(error)) return undefined;
     throw error;
   }
-  return text.split(/\r?\n/).filter((line) => line.trim() !== '');
+  const lines = text.split(/\r?\n/);
+  if (lines.at(-1) === '') lines.pop();
+  return lines;
 }
 
 /** 原子写（同目录临时文件 + rename）；父目录不存在时先建。 */
