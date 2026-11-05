@@ -729,6 +729,56 @@ export function createVelaController(
       }, warnContribution);
       contributionMarks = marksApi;
       const contributionKeymap = workspace.keymap;
+      /** 换标的/周期的订阅者（`api.onMarketChange`）。 */
+      const marketListeners = new Set<() => void>();
+      const buildApi = (id: string, ctx: unknown, header?: Parameters<NonNullable<Parameters<typeof startChartContributions>[0]['apiFor']>>[2]): ReturnType<NonNullable<Parameters<typeof startChartContributions>[0]['apiFor']>> => {
+        const candidate = ctx as { symbol?: unknown } | undefined;
+        /*
+         * keymap 与 cell 作用域的状态回调拿到的 ctx 都不是 `WidgetContext`（一个没有
+         * 参数、一个是 `CellStateContext`）。它们退回 workspace 的当前活动 cell —— 
+         * 否则 api 的字段全是 undefined，插件的 when 会因为读不到字段而永远不触发。
+         */
+        const base = candidate !== undefined && typeof candidate.symbol === 'string'
+          ? ctx
+          : workspace!.context();
+        const view = Object.create(base as object) as ChartViewLike;
+        Object.defineProperties(view, {
+          // 核心构造 workspace 时 `live: true`；回放期 Vela 自己闸住数据。
+          live: { get: () => true, enumerable: true },
+          session: { get: () => cell?.session, enumerable: true },
+          dockStrip: {
+            value: (element: HTMLElement) => (base as { dockStrip?(el: HTMLElement): () => void }).dockStrip?.(element) ?? (() => {}),
+          },
+        });
+        const pointer = (ctx as { pointer?: ContributionPointer }).pointer;
+        const deps = {
+          locale: () => currentVelaExtensionsBridge()?.locale() ?? 'zh',
+          market: contributionMarket,
+          marks: marksApi,
+          marketChanges: {
+            subscribe: (listener: () => void) => {
+              marketListeners.add(listener);
+              return () => { marketListeners.delete(listener); };
+            },
+          },
+        };
+        if (header === undefined) return actionApiOf(id, view, deps, pointer);
+        return panelApiOf(id, view, deps, {
+          ...(header.slot === undefined ? {} : { headerSlot: header.slot }),
+          dockStrip: (element: HTMLElement) => (view.dockStrip === undefined ? () => {} : view.dockStrip(element)),
+          setMaximized: (maximized: boolean) => { header.setMaximized(maximized); },
+        });
+      };
+      const notifyMarketChange = (): void => {
+        marksApi.reset();
+        for (const listener of [...marketListeners]) {
+          try {
+            listener();
+          } catch (error) {
+            warnContribution(`换市场订阅者: ${String(error)}`);
+          }
+        }
+      };
       stopContributions = startChartContributions({
         seams: {
           ...velaSeams,
@@ -739,6 +789,20 @@ export function createVelaController(
         refresh: () => { workspace?.refreshActions(); },
         warn: warnContribution,
         claimedLanguages: new Set<string>(),
+        apiFor: buildApi,
+        keybindingApi: (id) => buildApi(id, undefined),
+        symbolApiFor: (symbol) => {
+          const context = workspace!.context() as unknown as Record<string, unknown>;
+          return {
+            symbol,
+            timeframe: String(context['timeframe'] ?? ''),
+            live: true,
+            bars: () => [],
+            pushData: () => {},
+            pushPending: () => {},
+            market: contributionMarket,
+          };
+        },
         engineApiFor: (host) => {
           const source = host as {
             symbol: string; timeframe: string; live: boolean; session?: string;
@@ -760,21 +824,6 @@ export function createVelaController(
         dockStripFor: (ctx) => (element) => {
           const strip = (ctx as { dockStrip?(el: HTMLElement): () => void }).dockStrip;
           return strip === undefined ? () => {} : strip.call(ctx, element);
-        },
-        apiFor: (id, ctx, header) => {
-          const view = ctx as unknown as ChartViewLike;
-          const pointer = (ctx as { pointer?: ContributionPointer }).pointer;
-          const deps = {
-            locale: () => currentVelaExtensionsBridge()?.locale() ?? 'zh',
-            market: contributionMarket,
-            marks: marksApi,
-          };
-          if (header === undefined) return actionApiOf(id, view, deps, pointer);
-          return panelApiOf(id, view, deps, {
-            ...(header.slot === undefined ? {} : { headerSlot: header.slot }),
-            dockStrip: (element: HTMLElement) => (view.dockStrip === undefined ? () => {} : view.dockStrip(element)),
-            setMaximized: (maximized: boolean) => { header.setMaximized(maximized); },
-          });
         },
       });
       // 注册名原样入账(与 `ensureProviders` 同一个键):改大小写会让同一个源被登记两次。
@@ -824,11 +873,11 @@ export function createVelaController(
       }
 
       function attachMarket(): void {
-        if (options.onMarketChange === undefined || cell === undefined) return;
+        if (cell === undefined) return;
         unsubscribeMarket?.();
-        const report = options.onMarketChange;
         unsubscribeMarket = cell.chart.on('market:changed', ({ symbol, timeframe }) => {
-          report(symbol, timeframe);
+          notifyMarketChange();
+          options.onMarketChange?.(symbol, timeframe);
         });
       }
 
@@ -955,12 +1004,10 @@ export function createVelaController(
       const colon = bare.indexOf(':');
       if (colon > 0) registerAll([bare.slice(0, colon)]);
       currentCell().setSymbol(bare);
-      contributionMarks?.reapply();
     },
 
     async setTimeframe(timeframe) {
       currentCell().setTimeframe(timeframe);
-      contributionMarks?.reapply();
     },
 
     ensureProviders(providerIds) {

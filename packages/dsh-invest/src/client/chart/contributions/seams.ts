@@ -10,6 +10,9 @@
 
 import {
   registerChartType,
+  unregisterChartType,
+  unregisterNativeIndicator,
+  unregisterRendererLayer,
   registerDefaultEngine,
   registerIcon,
   registerNativeIndicator,
@@ -47,12 +50,15 @@ export const velaSeams: ContributionSeams = {
   },
   chartType: {
     registerChartType: (def) => { registerChartType(def as ChartTypeDefinition); },
+    unregisterChartType: (id) => { unregisterChartType(id); },
   },
   nativeIndicator: {
     registerNativeIndicator: (def) => { registerNativeIndicator(def as NativeIndicatorDescriptor); },
+    unregisterNativeIndicator: (type) => { unregisterNativeIndicator(type); },
   },
   layer: {
     registerRendererLayer: (def) => { registerRendererLayer(def as RendererLayerDefinition); },
+    unregisterRendererLayer: (id) => { unregisterRendererLayer(id); },
   },
   layout: {
     registerLayout: (def) => { registerLayout(def as LayoutDefinition); },

@@ -1,8 +1,10 @@
 /**
  * 时间轴标记的 api。
  *
- * Vela 的 `chart.marks` 在换标的/周期时会被清空，所以插件的标记由核心**记住**
- * 并在换市场后重铺。标记不持久化（刷新即失），这是 Vela 自己的口径。
+ * Vela 的 `chart.marks` 有一条 host 约定：**换市场后由 host 重新下发**（它自己不清空，
+ * 见 `MarksControl` 的头注释）。所以核心在换标的/周期时把记住的那份**清空**并通知
+ * 插件，插件自己决定新标的上要铺什么 —— 不清空的话，AAPL 的事件标记会画到 BTC 的
+ * 时间轴上。
  *
  * @module dsh-invest/client/chart/contributions/marks
  */
@@ -16,16 +18,17 @@ export interface MarksStore {
   defineGroup(group: unknown): void;
 }
 
-/** 带重铺能力的标记 api（`reapply` 只给核心用）。 */
+/** 带重铺能力的标记 api（`reset` 只给核心用）。 */
 export interface MarksHandle extends MarksApi {
-  reapply(): void;
+  /** 换市场：清掉记住的旧标记并铺空表。 */
+  reset(): void;
 }
 
 /**
  * 造一个 `MarksApi`。
  * @param store - 落地口。
  * @param warn - 诊断出口。
- * @returns 标记 api（内部记住最新一份）。
+ * @returns 标记 api。
  */
 export function createMarksApi(store: MarksStore, warn: (message: string) => void): MarksHandle {
   let latest: readonly unknown[] = [];
@@ -54,11 +57,12 @@ export function createMarksApi(store: MarksStore, warn: (message: string) => voi
         warn(`标记分组: ${describeError(error)}`);
       }
     },
-    reapply() {
+    reset() {
+      latest = [];
       try {
-        store.apply(latest);
+        store.apply([]);
       } catch (error) {
-        warn(`标记重铺: ${describeError(error)}`);
+        warn(`标记清空: ${describeError(error)}`);
       }
     },
   };

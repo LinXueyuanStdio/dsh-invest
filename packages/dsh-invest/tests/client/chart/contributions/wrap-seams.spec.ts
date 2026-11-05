@@ -60,7 +60,7 @@ describe('快捷键', () => {
       id: 'p:k', keys: 'Mod+K',
       when: () => { throw new Error('boom'); },
       run,
-    }, { seam: seam as never, apiFor: () => api, warn: () => {} });
+    }, { seam: seam as never, api: () => api, warn: () => {} });
     const desc = seen[0] as { id: string; keys: unknown; when(ctx: unknown): boolean; run(ctx: unknown): void };
     expect(desc.id).toBe('p--k');
     expect(desc.keys).toBe('Mod+K');

@@ -67,11 +67,18 @@ export function applyAction(contribution: ChartActionContribution, deps: ActionD
     },
     run: (ctx: unknown): void => {
       const api = deps.apiFor(ctx);
-      try {
-        void contribution.run(api);
-      } catch (error) {
+      const report = (error: unknown): void => {
         deps.warn(`动作 ${id} run: ${describeError(error)}`);
         api.toast(describeError(error), 'error');
+      };
+      try {
+        const result = contribution.run(api);
+        // `run` 允许返回 Promise：rejection 也必须落到 warn/toast，不能变成未处理拒绝。
+        if (typeof (result as Promise<unknown> | undefined)?.then === 'function') {
+          void (result as Promise<unknown>).catch(report);
+        }
+      } catch (error) {
+        report(error);
       }
     },
   };

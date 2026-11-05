@@ -44,6 +44,8 @@ export interface ApiDeps {
   readonly locale: () => 'zh' | 'en';
   readonly market: MarketApi;
   readonly marks: MarksApi;
+  /** 换标的/周期的订阅（由总控提供）。 */
+  readonly marketChanges: { subscribe(listener: () => void): () => void };
 }
 
 /** 面板多出来的那几项。 */
@@ -84,6 +86,7 @@ function defineBase(target: object, id: string, view: ChartViewLike, deps: ApiDe
     openSymbolSearch: (query?: string) => { view.openSymbolSearch(query); },
     togglePanel: (panelId: string, open?: boolean) => { view.togglePanel(panelId, open); },
     toast: (message: string, kind?: 'info' | 'success' | 'error') => { view.toast(message, kind); },
+    onMarketChange: (listener: () => void) => deps.marketChanges.subscribe(listener),
   });
 }
 

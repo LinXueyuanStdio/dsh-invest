@@ -7,7 +7,9 @@
  */
 
 /** 输入类型，与 Vela 的 `InputType` 一一对应。 */
-export type ChartInputType = 'int' | 'float' | 'bool' | 'string' | 'source';
+export type ChartInputType =
+  | 'int' | 'float' | 'bool' | 'string' | 'source' | 'color' | 'price'
+  | 'time' | 'session' | 'timeframe' | 'symbol' | 'text_area';
 
 /** 一个输入项。 */
 export interface ChartInputSchema {
@@ -26,13 +28,18 @@ export interface ChartInputSchema {
   readonly tooltip?: string;
 }
 
-const TYPES: readonly ChartInputType[] = ['int', 'float', 'bool', 'string', 'source'];
+const TYPES: readonly ChartInputType[] = [
+  'int', 'float', 'bool', 'string', 'source', 'color', 'price',
+  'time', 'session', 'timeframe', 'symbol', 'text_area',
+];
 
 /** 默认值类型与声明一致吗。 */
 function defvalMatches(type: ChartInputType, value: unknown): boolean {
   if (type === 'bool') return typeof value === 'boolean';
-  if (type === 'string' || type === 'source') return typeof value === 'string';
-  return typeof value === 'number' && Number.isFinite(value);
+  if (type === 'int' || type === 'float' || type === 'price') {
+    return typeof value === 'number' && Number.isFinite(value);
+  }
+  return typeof value === 'string';
 }
 
 /**

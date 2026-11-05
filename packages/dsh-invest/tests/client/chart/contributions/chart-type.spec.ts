@@ -17,7 +17,7 @@ const engineApi = {
 } as unknown as EngineApi;
 
 describe('图表类型适配器', () => {
-  it('字段透传，id 换成 DOM 形状，图标派生', () => {
+  it('字段透传，id 换成 DOM 形状，图标原样（图表类型的 icon 是 SVG）', () => {
     const { seen, seam } = makeSeam();
     const full = vi.fn(() => []);
     applyChartType({
@@ -31,11 +31,13 @@ describe('图表类型适配器', () => {
     expect(seen[0]).toMatchObject({
       id: 'ccxt--footprint',
       label: 'Footprint',
-      icon: 'dsh-invest-ccxt--icon',
+      icon: 'ccxt:icon',
       tickerModifier: true,
       basePainting: 'none',
     });
-    expect((seen[0]!['barTransform'] as { full: unknown }).full).toBe(full);
+    const wrapped = seen[0]!['barTransform'] as { full(raw: readonly unknown[]): unknown[] };
+    wrapped.full([]);
+    expect(full).toHaveBeenCalledWith([]);
   });
 
   it('settings 合法时透传，非法时整段丢掉并警告', () => {

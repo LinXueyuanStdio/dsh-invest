@@ -77,6 +77,10 @@ export interface InstallOptions {
   readonly dockStripFor: (ctx: unknown) => (element: HTMLElement) => () => void;
   /** 图表类型 / 原生指标的数据面（把 Vela 的 host 换成 EngineApi）。 */
   readonly engineApiFor: (ctx: unknown) => EngineApi;
+  /** `isSupported(symbol)` 用的 api（不来自 DataControl）。缺省按 symbol 现造一个。 */
+  readonly symbolApiFor?: (symbol: string) => EngineApi;
+  /** 快捷键的 api；缺省退回 `apiFor(id, undefined)`。 */
+  readonly keybindingApi?: (id: string) => ChartApi;
   readonly warn: (message: string) => void;
   /** 测试注入；缺省是模块级单例。 */
   readonly registry?: ContributionRegistry;
@@ -129,22 +133,20 @@ function applyOne(
         warn: options.warn,
       });
     case 'chartType':
-      applyChartType(contribution as ChartTypeContribution, {
+      return applyChartType(contribution as ChartTypeContribution, {
         seam: options.seams.chartType,
         engineApiFor: options.engineApiFor,
         warn: options.warn,
       });
-      return undefined;
     case 'nativeIndicator':
-      applyNativeIndicator(contribution as NativeIndicatorContribution, {
+      return applyNativeIndicator(contribution as NativeIndicatorContribution, {
         seam: options.seams.nativeIndicator,
         engineApiFor: options.engineApiFor,
+        symbolApiFor: options.symbolApiFor ?? ((symbol) => options.engineApiFor({ symbol })),
         warn: options.warn,
       });
-      return undefined;
     case 'layer':
-      applyLayer(contribution as ChartLayerContribution, { seam: options.seams.layer, warn: options.warn });
-      return undefined;
+      return applyLayer(contribution as ChartLayerContribution, { seam: options.seams.layer, warn: options.warn });
     case 'layout':
       return applyLayout(contribution as ChartLayoutContribution, { seam: options.seams.layout, warn: options.warn });
     case 'defaultEngine':
@@ -164,7 +166,9 @@ function applyOne(
         ? undefined
         : applyKeybinding(contribution as ChartKeybindingContribution, {
           seam: options.seams.keybinding,
-          apiFor: (ctx) => options.apiFor(id, ctx),
+          api: () => (options.keybindingApi === undefined
+            ? options.apiFor(id, undefined)
+            : options.keybindingApi(id)),
           warn: options.warn,
         });
     case 'attachment':

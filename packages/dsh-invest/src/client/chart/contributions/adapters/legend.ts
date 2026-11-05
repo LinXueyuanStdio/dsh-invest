@@ -7,7 +7,9 @@
  * @module dsh-invest/client/chart/contributions/adapters/legend
  */
 
+import { describeError } from '../../../../shared/errors.ts';
 import { domIdOf } from '../../../../shared/chart-contributions/ids.ts';
+import { iconRefOf } from './actions.ts';
 import type {
   ChartApi,
   ChartLegendActionContribution,
@@ -48,7 +50,7 @@ export function applyLegendAction(
   const id = domIdOf(contribution.id);
   return deps.seam.registerLegendAction({
     id,
-    icon: contribution.icon,
+    icon: iconRefOf(contribution.icon),
     tooltip: contribution.tooltip,
     ...(contribution.order === undefined ? {} : { order: contribution.order }),
     when: (ctx: unknown, info: IndicatorInfo): boolean => (contribution.when === undefined
@@ -58,7 +60,7 @@ export function applyLegendAction(
       try {
         contribution.run(deps.apiFor(ctx), info);
       } catch (error) {
-        deps.warn(`图例动作 ${id} run: ${String(error)}`);
+        deps.warn(`图例动作 ${id} run: ${describeError(error)}`);
       }
     },
   });
@@ -88,7 +90,7 @@ function wrapSpec(spec: unknown, deps: LegendDeps): unknown {
             try {
               run(deps.apiFor(ctx), info);
             } catch (error) {
-              deps.warn(`图例气泡 run: ${String(error)}`);
+              deps.warn(`图例气泡 run: ${describeError(error)}`);
             }
           },
         };
