@@ -30,11 +30,19 @@ export interface SweepDeps {
 /** 扫一遍。 */
 const running = new Set<string>();
 
-export async function sweepCompaction(deps: SweepDeps): Promise<{ compacted: number; merged: number }> {
-  if (running.has(deps.root)) return { compacted: 0, merged: 0 };
+/** 扫一遍的结果；`busy` 表示同一湖根已有一轮在跑，本次什么都没做。 */
+export interface SweepResult {
+  readonly compacted: number;
+  readonly merged: number;
+  /** 已有扫描在跑：调用方不能把 `{0,0}` 当成功。 */
+  readonly busy: boolean;
+}
+
+export async function sweepCompaction(deps: SweepDeps): Promise<SweepResult> {
+  if (running.has(deps.root)) return { compacted: 0, merged: 0, busy: true };
   running.add(deps.root);
   try {
-    return await sweepOnce(deps);
+    return { ...(await sweepOnce(deps)), busy: false };
   } finally {
     running.delete(deps.root);
   }

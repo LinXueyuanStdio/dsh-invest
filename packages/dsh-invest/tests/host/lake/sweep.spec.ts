@@ -122,7 +122,7 @@ describe('lake sweep reentrancy', () => {
     const slow = async (): Promise<null> => { calls += 1; await gate; return null; };
     const first = sweepCompaction({ root, cache: fakeCache(), now: () => T0 + 10_000_000, warn: () => {}, force: true, compact: slow });
     const second = await sweepCompaction({ root, cache: fakeCache(), now: () => T0 + 10_000_000, warn: () => {}, force: true, compact: slow });
-    expect(second).toEqual({ compacted: 0, merged: 0 });
+    expect(second).toEqual({ compacted: 0, merged: 0, busy: true });
     releaseGate();
     await first;
     expect(calls).toBe(1);

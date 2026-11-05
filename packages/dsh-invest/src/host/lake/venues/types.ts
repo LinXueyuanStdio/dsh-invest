@@ -127,6 +127,12 @@ export interface MarketMeta {
   readonly label?: string;
   readonly timeframes?: readonly Timeframe[];
   readonly calendar?: MarketCalendar;
+  /**
+   * 可选的成交量查询；`rank` selector 与 `/lake/symbols?order=volume` 共用。
+   *
+   * 没有它的市场按目录/symbol 顺序回退（响应里的 `order` 会如实说实际口径）。
+   */
+  readonly volumeOf?: (symbol: string) => Promise<number | undefined>;
 }
 
 /**

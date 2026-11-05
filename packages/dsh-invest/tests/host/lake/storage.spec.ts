@@ -86,8 +86,11 @@ describe('lake storage 汇总', () => {
 
     // now 与 lastCompactedAt 同为 0 时，6h 条件不成立；只有行数/字节阈值能命中。
     const snapshot = await storageSnapshot({ root, cache: lake, now: () => 0 });
-    expect(snapshot.bytes.meta).toBe(0);
-    expect(snapshot.bytes.total).toBe(snapshot.bytes.parts + snapshot.bytes.tail + snapshot.bytes.cache);
+    // `_meta` 不是每序列旁车，但它确实占盘：单独一个桶，并计入 total。
+    expect(snapshot.bytes.meta).toBeGreaterThanOrEqual(4096);
+    expect(snapshot.bytes.total).toBe(
+      snapshot.bytes.parts + snapshot.bytes.tail + snapshot.bytes.cache + snapshot.bytes.meta,
+    );
     expect(snapshot.compaction.count).toBe(0);
   });
 });
