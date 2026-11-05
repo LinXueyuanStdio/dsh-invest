@@ -77,7 +77,9 @@ export type ActionErrorCode =
    * 把人机批准刷成弹窗风暴。
    */
   | 'blocked-session'
-  | 'not-implemented';
+  | 'not-implemented'
+  /** 湖被另一个实例持有写锁；读可以，写不行。 */
+  | 'read-only';
 
 /** 参数 schema。刻意不引入 JSON Schema 依赖:第一版只需要形状,由消费方解释。 */
 export type ActionArgsSchema = Record<string, unknown>;
@@ -208,6 +210,7 @@ const RETRYABLE: Readonly<Record<ActionErrorCode, boolean>> = {
   superseded: false,
   'blocked-session': false,
   'not-implemented': false,
+  'read-only': false,
 };
 
 /**

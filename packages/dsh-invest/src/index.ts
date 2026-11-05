@@ -56,6 +56,7 @@ import { handleBarsRoute } from './host/feed/route.ts';
 import { trafficTotal } from './host/feed/meter.ts';
 import { lakeStats } from './host/feed/lake-stats.ts';
 import { createLakeRuntime } from './host/lake/index.ts';
+import { registerDownloadActions } from './host/lake/actions.ts';
 import { createVenueRegistry } from './host/lake/venues/registry.ts';
 import { createLakeVenueService, type InvestLakeVenues } from './host/lake/venues/service.ts';
 import { createLakeReader } from './host/lake/venues/reader.ts';
@@ -2347,6 +2348,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       });
       // 共享行情面从这里拿到湖:只读面,写面仍归同步器。
       lakeReader = createLakeReader(() => lakeRuntime.deps());
+      // 下载动作与页面共用同一条 lake 命令路径；湖没就绪时动作自己回 not-implemented。
+      disposers.push(registerDownloadActions(hostActions, () => lakeRuntime.deps()));
       // 测试进程不启动后台湖：apply 在单测里会被调用几十次，真的往 ~/.dsh 写会污染用户目录。
       if (process.env['VITEST'] !== 'true') void lakeRuntime.start();
       disposers.push(() => { void lakeRuntime.stop(); });

@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parquetWriteFile } from 'hyparquet-writer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { registerDownloadActions } from '../../../src/host/lake/actions.ts';
+import { createActionRegistry } from '../../../src/shared/actions/registry.ts';
 import { handleLakeRoute, type LakeRouteDeps } from '../../../src/host/lake/routes.ts';
 import type { HttpRequestLike as LakeRequestLike, HttpResponseLike as LakeResponseLike } from '../../../src/host/lake/http.ts';
 import { DEFAULT_SCOPE } from '../../../src/host/lake/scope.ts';
@@ -1131,5 +1133,72 @@ describe('lake 事实读接口', () => {
     expect(body.done).toBe(true);
     expect(body.remaining).toBe(0);
     expect(body.failed).toBe(0);
+  });
+});
+
+
+describe('download.* 动作', () => {
+  function actionsFor(root: string, cache: LakeCache, overrides: Partial<LakeRouteDeps> = {}) {
+    const registry = createActionRegistry();
+    const dispose = registerDownloadActions(registry, () => lakeDeps(root, cache, overrides));
+    return { registry, dispose };
+  }
+
+  it('注册 15 个宿主动作，写动作声明 display', async () => {
+    const root = await freshRoot();
+    const cache = openCache(root);
+    const { registry, dispose } = actionsFor(root, cache);
+    const list = registry.list();
+    expect(list).toHaveLength(15);
+    for (const action of list) {
+      expect(action.name.startsWith('download.')).toBe(true);
+      expect(action.side).toBe('host');
+    }
+    for (const name of ['download.create', 'download.pause', 'download.delete', 'download.compact']) {
+      expect(registry.get(name)).toMatchObject({ class: 'display', displayAt: 'downloads' });
+    }
+    dispose();
+  });
+
+  it('create 幂等、list/status、pause/delete', async () => {
+    const root = await freshRoot();
+    const cache = openCache(root);
+    const { registry, dispose } = actionsFor(root, cache);
+    const body = {
+      venue: 'binance', marketType: 'usdm', mode: 'static',
+      symbols: ['AAA'], kinds: ['trade'], tfs: ['5m'],
+      from: NOW - 7 * DAY, to: NOW - DAY, requestId: 'req-1',
+    };
+    const created = await registry.get('download.create')!.run(body) as { created: boolean; intent: { intentId: string } };
+    expect(created.created).toBe(true);
+    const replay = await registry.get('download.create')!.run(body) as { created: boolean; intent: { intentId: string } };
+    expect(replay.created).toBe(false);
+    expect(replay.intent.intentId).toBe(created.intent.intentId);
+
+    const listed = await registry.get('download.list')!.run({}) as { intents: unknown[] };
+    expect(listed.intents).toHaveLength(1);
+    const status = await registry.get('download.status')!.run({ intentId: created.intent.intentId }) as { intent: { state: string }; series: { items: unknown[] } };
+    expect(status.intent.state).toBe('queued');
+    expect(status.series.items).toHaveLength(1);
+
+    const paused = await registry.get('download.pause')!.run({ intentId: created.intent.intentId }) as { intent: { state: string } };
+    expect(paused.intent.state).toBe('paused');
+    const removed = await registry.get('download.delete')!.run({ intentId: created.intent.intentId }) as { deleted: boolean };
+    expect(removed.deleted).toBe(true);
+    const removedAgain = await registry.get('download.delete')!.run({ intentId: created.intent.intentId }) as { deleted: boolean };
+    expect(removedAgain.deleted).toBe(false);
+    dispose();
+  });
+
+  it('只读写动作回 read-only，读动作仍然工作', async () => {
+    const root = await freshRoot();
+    const cache = openCache(root);
+    const { registry, dispose } = actionsFor(root, cache, { readOnly: () => true });
+    await expect(registry.get('download.create')!.run({
+      venue: 'binance', marketType: 'usdm', mode: 'static', symbols: ['AAA'],
+      kinds: ['trade'], tfs: ['5m'], from: NOW - 7 * DAY, to: NOW - DAY,
+    })).rejects.toMatchObject({ code: 'read-only' });
+    await expect(registry.get('download.list')!.run({})).resolves.toMatchObject({ intents: [] });
+    dispose();
   });
 });

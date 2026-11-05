@@ -123,6 +123,7 @@ const FAILURE_LINES: Readonly<Record<ActionErrorCode, string>> = {
   superseded: '当前页面已被另一个标签页接管,请交给人工处理',
   'blocked-session': '面板归另一个会话的前台所有;不要重试,把这件事交给用户',
   'not-implemented': '这个动作尚未实现,不要重试',
+  'read-only': '行情湖以只读模式打开(另一个实例正在写);读可以,写不行,不要重试',
 };
 
 /**
