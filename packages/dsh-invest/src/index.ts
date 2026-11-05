@@ -1808,6 +1808,15 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         root,
         egress: (connectionId) => egressForRoot(root, connectionId),
         now: () => Date.now(),
+        /*
+         * 执行器跑用户数据流时要自己开 WS，而「代理怎么走」是宿主的设置 ——
+         * 所以在这里注入，和行情推送用同一套规则（含 per-provider 代理）。
+         * 设置还没就绪时退回直连，不让"配置读得慢"变成"连接建不起来"。
+         */
+        connect: async (url) => {
+          const current = settingsRuntime === undefined ? undefined : await settingsRuntime.read({ cwd: root });
+          return openLiveSocket(url, current?.proxy ?? { enabled: false, url: '' });
+        },
       },
       factories: () => tradingExecutors.factories(),
       fallback: tradingExecutors,

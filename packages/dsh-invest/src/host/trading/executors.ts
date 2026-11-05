@@ -9,6 +9,7 @@
  */
 
 import type { AccountState, CredentialField, ExecutionMode, FundingView, OrderIntent, OrderStatusView, OrderType, HoldingView, RestingOrder, TradingAccount } from '../../shared/trading/index.ts';
+import type { LiveSocket } from '../feed/live.ts';
 import { describeError } from '../../shared/errors.ts';
 import type { EgressFetch } from '../feed/egress.ts';
 
@@ -58,6 +59,33 @@ export interface TradingExecutor {
   reconcile?(account: TradingAccount, credentials?: Readonly<Record<string, string>>): Promise<{ ok: boolean; message?: string }>;
   /** 可选：人类点「测试」时探测连接；不实现则视为不支持测试。 */
   probe?(account: TradingAccount, credentials?: Readonly<Record<string, string>>): Promise<{ state: AccountState; message?: string }>;
+  /**
+   * 可选：订阅**账户私有推送**（交易所的用户数据流）。
+   *
+   * 这是「别人在远程下的单我们也看得见」的唯一低延迟通道：`snapshot` /
+   * `openOrders` 都是拉取，靠它们只能定期发现变化。用户数据流是推的 ——
+   * 余额变动、仓位变动、订单成交都会立刻到。
+   *
+   * 返回值是**退订函数**：runtime 在 dispose / 账户移除时调用它。
+   * 实现方负责重连；这里不要求调用方兜住网络错误。
+   */
+  watch?(account: TradingAccount, credentials: Readonly<Record<string, string>> | undefined, onEvent: (event: ExecutorAccountEvent) => void): () => void;
+}
+
+/**
+ * 账户私有推送里我们关心的事件。
+ *
+ * 刻意做得比交易所的报文粗：runtime 收到任何一条都只是「去拉一次最新状态」，
+ * 不试图在推送里解析成交明细 —— 那样会造出第二份订单账本，而
+ * `transaction.csv` 已经是唯一权威。
+ */
+export interface ExecutorAccountEvent {
+  /** `account` = 余额/仓位变了；`order` = 某张单的状态变了。 */
+  readonly kind: 'account' | 'order';
+  /** 事件的交易所时间（毫秒）。拿不到时由实现方填本地时间。 */
+  readonly at: number;
+  /** `kind: 'order'` 时带委托编号；拿不到就不带。 */
+  readonly clientOrderId?: string;
 }
 
 /**
@@ -71,6 +99,13 @@ export interface ExecutorScope {
   /** 按账户所属连接(或全局)解析出站面。 */
   egress(connectionId?: string): Promise<EgressFetch>;
   readonly now: () => number;
+  /**
+   * 建一条 WebSocket（已按工作区设置应用代理）。
+   *
+   * 执行器要跑交易所的用户数据流就得自己开连接，而「代理怎么走」是宿主的设置，
+   * 不在插件里 —— 所以由宿主注入。缺省时执行器可以退回 `ws` 直连。
+   */
+  connect?(url: string): Promise<LiveSocket>;
 }
 
 /**

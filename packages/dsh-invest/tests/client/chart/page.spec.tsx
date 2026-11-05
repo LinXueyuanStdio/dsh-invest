@@ -387,6 +387,7 @@ describe('数据源信息不再占一行', () => {
 
     expect(view.query('.dsh-invest-chart-provider')).toBeNull();
     expect(view.query('.dsh-invest-chart-settings')).toBeNull();
+    expect(view.query('.dsh-invest-chart-watchlist')).toBeNull();
     expect(view.query('.dsh-invest-chart-trade')).toBeNull();
     expect(view.query('select')).toBeNull();
     expect(view.query('.dsh-invest-chart-symbol-input')).toBeNull();

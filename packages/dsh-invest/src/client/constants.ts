@@ -31,3 +31,12 @@ export const TAB_ID = NAMESPACE;
  * 那是 {@link NAMESPACE} 的第三个角色,只属于设置面。
  */
 export const STRATEGY_TAB_ID = 'dsh-invest-strategy';
+
+/**
+ * 自选 tab 的类型 id(kind 同值),由 `dsh-invest-watchlist` 注册。
+ *
+ * 核心只负责按 kind 打开它,不拥有这个 tab —— 这里刻意不 import 子插件:那会让
+ * 核心反向依赖一个可选插件。子插件没装时 `openTab` 会被宿主拒绝(「没有这个
+ * 类型」),按钮仍然可见,所以不能假设它一定能开。
+ */
+export const WATCHLIST_TAB_ID = 'dsh-invest-watchlist';

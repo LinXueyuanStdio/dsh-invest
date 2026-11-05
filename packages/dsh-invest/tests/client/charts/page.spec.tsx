@@ -529,6 +529,43 @@ describe('ChartTabsPage', () => {
     await settle();
     await flush(() => { view.query('.dsh-invest-chart-trade')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     expect(opened).toEqual(['dsh-invest-strategy']);
+    // 开的是**另一个** tab,本页的 open/active 不能被顺手写一遍。
+    expect(server.calls.some((call) => call.url === '/dsh-invest/charts/active')).toBe(false);
+    view.unmount();
+  });
+
+  test('header 右侧的自选按钮打开自选 tab，三个动作按「自选、策略、设置」排列', async () => {
+    const server = fakeServer();
+    servers.push(server);
+    const ctx = new TestCtx();
+    const opened: string[] = [];
+    ctx.provide('sidebarRight', { openTab: (kind: string) => opened.push(kind) });
+    mountShell(ctx, {
+      WebSocketImpl: SilentSocket as unknown as new (url: string) => WebSocketLike,
+      fetchImpl: server.fetchImpl,
+    });
+    const view = mount(createElement(ChartTabsPage, { t }));
+    await settle();
+
+    const watchlist = view.query('.dsh-invest-chart-watchlist');
+    const strategy = view.query('.dsh-invest-chart-trade');
+    const settings = view.query('.dsh-invest-chart-settings');
+    expect(watchlist?.textContent).toBe(DICT_ZH['chart.action.watchlist']);
+    expect(strategy?.textContent).toBe(DICT_ZH['chart.action.strategy']);
+    // 设置是纯图标:图标本身 aria-hidden,按钮里不该有文字。
+    expect(settings?.textContent).toBe('');
+
+    const header = view.query('.dsh-invest-chart-tabs-header');
+    const buttons = [...(header?.querySelectorAll('button') ?? [])]
+      .filter((button) => button.parentElement === header);
+    expect(buttons.map((button) => button.className)).toEqual([
+      'dsh-invest-chart-watchlist',
+      'dsh-invest-chart-trade',
+      'dsh-invest-chart-settings',
+    ]);
+
+    await flush(() => { watchlist?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(opened).toEqual(['dsh-invest-watchlist']);
     view.unmount();
   });
 
