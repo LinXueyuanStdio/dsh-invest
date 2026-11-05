@@ -375,7 +375,7 @@ export type WatchlistOp =
     };
 
 /**
- * host 半的自选服务面(`ctx.investWatchlist`)。
+ * host 半的自选服务面(`ctx.investWatchlists`)。
  *
  * 所有写操作都带 `baseRevision`:两个窗口同时编辑时,后到的那个拿到
  * `stale-revision`,必须重读而不是覆盖。
