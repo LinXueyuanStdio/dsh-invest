@@ -1,0 +1,456 @@
+/**
+ * 行情湖下载页的任务投影与展示格式化。
+ *
+ * ### 为什么客户端还要投影一次
+ *
+ * 宿主已经把一条 Intent 投影成 `state`；但「一标的一张卡」是**按标的**的，而 wire 上的
+ * `IntentView` 是按 Intent 的（一条 Intent 可能带 533 个标的）。卡片的序列计数与百分比
+ * 只能从该标的的序列行算，拿 Intent 的数字冒充会让两张卡说两个进度。
+ *
+ * 规则本身不在这里发明：状态优先级、`blocked` 原因优先级、进度与「完成」的判定，逐条照
+ * `host/lake/projections.ts` 的 `STATE_RANK` / `BLOCKED_REASON_RANK` / `rowCoverage`。
+ * 两处必须同一个答案，否则同一个标的在 Intent 卡与任务卡上会显示不同状态。
+ *
+ * ### 暂停是独立的一份事实
+ *
+ * `/lake/suppressions` 与 `/lake/intents` 是两次读，页面手里的 Intent 快照可能更旧（刚点完
+ * 暂停、刷新还没回来）。任意一条作用域命中本卡标的就压成 `paused` —— 与 `projectIntent`
+ * 把暂停放在所有判断之前是同一条规则，不是新规则。
+ *
+ * ### 不重算 done / live
+ *
+ * 「once 追平才算 done、follow 追平才是 live」需要市场时钟与目标终点（`lastClosedBar` /
+ * `resolvedTo`），客户端没有这些事实；序列行还可能只是分页中的一页。用不完整的事实重算
+ * 只会把宿主已经算对的 `done` 误降成 `running`。所以这里把 `IntentView.state` 当作宿主的
+ * 结论透传，只在本地暂停事实能推翻它时改成 `paused`。brief 里的
+ * 「once 全部 done 且无 follow → done；有 follow → live」由这条优先级自然得到：
+ * 追平中的 follow 在宿主侧是 `running`（rank 3，赢过 `done` 的 6），追平后是 `live`。
+ *
+ * ### 进度口径
+ *
+ * 与宿主一致：`coveragePct` 是各 `(kind,tf)` 序列进度的算术平均（0..100 取整），
+ * `seriesDone` 是其中完成态的条数。`blockedBy` 只关完成、**不**清零进度 —— 否则任务卡与
+ * 同一条序列的 Intent 卡会显示两个百分比。`blockedBy` 是**按 Intent** 的清单，所以只有
+ * 成员 Intent 的 id 命中时才影响这张卡。
+ *
+ * ### 格式化
+ *
+ * `formatBytes` 按 1024 进位（存储分解来自 parquet 文件大小，宿主的上限也按 KiB/MiB 写）；
+ * `formatDuration` 亚秒保留毫秒（市场健康面板的 `lagMs` 需要），0 写 `0s` 而不是 `0ms`。
+ *
+ * @module dsh-invest/client/downloads-workspace
+ */
+
+import {
+  DATA_KINDS,
+  TIMEFRAMES,
+  type BlockedReason,
+  type CoverageSegmentView,
+  type DataKind,
+  type IntentState,
+  type IntentView,
+  type SeriesView,
+  type SuppressionView,
+  type Timeframe,
+} from './downloads-api.ts';
+
+/**
+ * 一个标的的任务卡（下载页视图）：同一 `(venue, marketType, symbol)` 下的 Intent 聚合。
+ *
+ * 与宿主 `TaskView` 同形；客户端**不**带宿主内部概念（`degraded` 之类），界面只读这里。
+ */
+export interface TaskView {
+  readonly taskId: string;
+  readonly venue: string;
+  readonly marketType: string;
+  readonly symbol: string;
+  readonly state: IntentState;
+  readonly reason?: BlockedReason;
+  readonly intentIds: readonly string[];
+  readonly kinds: readonly DataKind[];
+  readonly tfs: readonly Timeframe[];
+  readonly from: number;
+  readonly to: number;
+  readonly seriesTotal: number;
+  readonly seriesDone: number;
+  readonly coveragePct: number;
+}
+
+/** 任务聚合的状态优先级（小的先赢）。`queued` 夹在 running 与 live 之间：有事实才算追平。 */
+const STATE_RANK: Readonly<Record<IntentState, number>> = {
+  paused: 0,
+  blocked: 1,
+  failed: 2,
+  running: 3,
+  queued: 4,
+  live: 5,
+  done: 6,
+};
+
+/** `blocked` 内部的原因优先级（小的先赢）。 */
+const BLOCKED_REASON_RANK: Readonly<Record<BlockedReason, number>> = {
+  'venue-unavailable': 0,
+  indexing: 1,
+  unsupported: 2,
+};
+
+/** 一个任务组：同一 `(venue, marketType, symbol)` 下的 Intent 与序列行。 */
+interface TaskGroup {
+  readonly venue: string;
+  readonly marketType: string;
+  readonly symbol: string;
+  readonly intents: IntentView[];
+  /** `kind:tf` 的规范键 → 该序列行。 */
+  readonly rows: Map<string, SeriesView>;
+}
+
+/** 归一化后的暂停作用域：三种粒度各自一个集合，查询是三次 `has`。 */
+interface SuppressionIndex {
+  readonly intentIds: ReadonlySet<string>;
+  readonly symbols: ReadonlySet<string>;
+  readonly seriesIds: ReadonlySet<string>;
+}
+
+/**
+ * 把 Intent 聚合成「一标的一张卡」。
+ *
+ * 成员来源有两处，缺一不可：Intent 自带的 selector 快照（`list` 的清单、once 的冻结
+ * 快照），以及序列行的 `wantedBy`（follow 的 `all` / `rank` 每轮重解，快照可能已空）。
+ * 没有 Intent 认领的序列行不产生卡片。
+ *
+ * 输出按 `(venue, marketType, symbol)` 排序，`intentIds` 按 `createdAt` 升序（同一毫秒用 id
+ * 打破平局）—— 同一份事实每次得到同一张列表，组件不必再做二次排序。
+ *
+ * @param intents - `/lake/intents` 的视图（宿主已投影过 `state`）。
+ * @param series - 这些 Intent 的序列行；可以是分页中的一部分。
+ * @param suppressions - `/lake/suppressions` 的原始事实。
+ * @returns 按上面顺序排好的任务卡。
+ */
+export function projectTasks(
+  intents: readonly IntentView[],
+  series: readonly SeriesView[],
+  suppressions: readonly SuppressionView[],
+): TaskView[] {
+  const byId = new Map<string, IntentView>();
+  for (const intent of intents) {
+    // 同 id 的 Intent 只认第一条：重复入参是调用方的 bug，视图仍须确定。
+    if (!byId.has(intent.id)) byId.set(intent.id, intent);
+  }
+
+  const groups = new Map<string, TaskGroup>();
+  const groupOf = (venue: string, marketType: string, symbol: string): TaskGroup => {
+    const taskId = taskIdOf(venue, marketType, symbol);
+    const existing = groups.get(taskId);
+    if (existing !== undefined) return existing;
+    const created: TaskGroup = { venue, marketType, symbol, intents: [], rows: new Map() };
+    groups.set(taskId, created);
+    return created;
+  };
+
+  for (const intent of intents) {
+    for (const symbol of new Set(intent.selector.symbols)) {
+      addIntent(groupOf(intent.venue, intent.marketType, symbol), intent);
+    }
+  }
+
+  for (const row of series) {
+    const group = groupOf(row.venue, row.marketType, row.symbol);
+    const key = kindTfKey(row.kind, row.tf);
+    // 同一条序列给了两次是调用方的 bug；视图取第一条，仍然确定。
+    if (!group.rows.has(key)) group.rows.set(key, row);
+    for (const want of row.wantedBy) {
+      const intent = byId.get(want.intentId);
+      if (intent === undefined) continue;
+      // 同名标的在别的市场不是同一条序列：wantedBy 只在同市场成立；kind/tf 同理。
+      if (intent.venue !== row.venue || intent.marketType !== row.marketType) continue;
+      if (!intent.kinds.includes(row.kind) || !intent.tfs.includes(row.tf)) continue;
+      addIntent(group, intent);
+    }
+  }
+
+  const index = indexSuppressions(suppressions);
+  const tasks: TaskView[] = [];
+  for (const group of groups.values()) {
+    if (group.intents.length === 0) continue;
+    tasks.push(taskOf(group, index));
+  }
+  return tasks.sort((left, right) =>
+    compareText(left.venue, right.venue)
+    || compareText(left.marketType, right.marketType)
+    || compareText(left.symbol, right.symbol));
+}
+
+function taskOf(group: TaskGroup, index: SuppressionIndex): TaskView {
+  const intents = [...group.intents].sort(compareIntents);
+  const { state, reason } = stateOf(intents, group, index);
+
+  const kinds = DATA_KINDS.filter((kind) => intents.some((intent) => intent.kinds.includes(kind)));
+  const tfs = TIMEFRAMES.filter((tf) => intents.some((intent) => intent.tfs.includes(tf)));
+
+  // 该标的被请求过的序列集合取并集：两条 Intent 要同一条序列时只算一条。
+  const combos = new Map<string, { readonly kind: DataKind; readonly tf: Timeframe }>();
+  for (const intent of intents) {
+    for (const kind of intent.kinds) {
+      for (const tf of intent.tfs) {
+        const key = kindTfKey(kind, tf);
+        if (!combos.has(key)) combos.set(key, { kind, tf });
+      }
+    }
+  }
+
+  // `blockedBy` 里只有成员 Intent 命中时才关掉 done：别的 Intent 的 fatal 与这张卡无关。
+  const memberIds = new Set(intents.map((intent) => intent.id));
+  let seriesDone = 0;
+  let progress = 0;
+  for (const key of combos.keys()) {
+    const coverage = rowCoverage(group.rows.get(key), memberIds);
+    if (coverage.done) seriesDone += 1;
+    progress += coverage.progress;
+  }
+
+  const from = intents.reduce(
+    (min, intent) => Math.min(min, intent.target.from),
+    Number.POSITIVE_INFINITY,
+  );
+  // 已知终点的上界：range 取目标终点，latest 取冻结的 resolvedTo，开放终点用该组已知的
+  // 最新数据时间兜底。它不是调度目标，只是一个画得出来的事实。
+  let to = from;
+  for (const intent of intents) {
+    if (intent.target.kind === 'range') to = Math.max(to, intent.target.to);
+    if (intent.resolvedTo !== undefined) to = Math.max(to, intent.resolvedTo);
+  }
+  for (const key of combos.keys()) {
+    const lastTs = group.rows.get(key)?.lastTs;
+    if (lastTs !== undefined) to = Math.max(to, lastTs);
+  }
+
+  const seriesTotal = combos.size;
+  return {
+    taskId: taskIdOf(group.venue, group.marketType, group.symbol),
+    venue: group.venue,
+    marketType: group.marketType,
+    symbol: group.symbol,
+    state,
+    ...(reason === undefined ? {} : { reason }),
+    intentIds: intents.map((intent) => intent.id),
+    kinds: [...kinds],
+    tfs: [...tfs],
+    from,
+    to,
+    seriesTotal,
+    seriesDone,
+    coveragePct: seriesTotal === 0 ? 0 : Math.round((progress / seriesTotal) * 100),
+  };
+}
+
+/**
+ * 这张卡的聚合状态与原因。
+ *
+ * 每个成员的「本卡状态」是宿主的 `state`，除非本地暂停事实命中它（那就按宿主的第一条规则
+ * 压成 `paused`）。然后取优先级最高的那个；原因只在聚合结果仍是 `blocked` 时才报。
+ */
+function stateOf(
+  intents: readonly IntentView[],
+  group: TaskGroup,
+  index: SuppressionIndex,
+): { readonly state: IntentState; readonly reason?: BlockedReason } {
+  let state: IntentState = 'done';
+  let rank = STATE_RANK.done;
+  for (const intent of intents) {
+    const candidate: IntentState = isPausedHere(intent, group, index) ? 'paused' : intent.state;
+    const candidateRank = STATE_RANK[candidate];
+    if (candidateRank < rank) {
+      state = candidate;
+      rank = candidateRank;
+    }
+  }
+  if (state !== 'blocked') return { state };
+  const reason = highestReason(intents);
+  return reason === undefined ? { state } : { state, reason };
+}
+
+/**
+ * 本卡标的是否被任意一条暂停命中。
+ *
+ * 三种粒度取逻辑或（与宿主的 `isSuppressed` 同口径）：按 Intent 直接命中；按标的要
+ * (venue, marketType, symbol) 三元组一致；按序列只认**这个成员 Intent 真请求过**的行 ——
+ * 同一条序列对别的 Intent 成立，不代表对本 Intent 成立。暂停文件里没有的粒度不适用。
+ */
+function isPausedHere(intent: IntentView, group: TaskGroup, index: SuppressionIndex): boolean {
+  if (intent.state === 'paused') return true;
+  if (index.intentIds.has(intent.id)) return true;
+  if (index.symbols.has(symbolKey(intent.venue, intent.marketType, group.symbol))) return true;
+  if (index.seriesIds.size === 0) return false;
+  for (const row of group.rows.values()) {
+    if (!index.seriesIds.has(row.seriesId)) continue;
+    if (!intent.kinds.includes(row.kind) || !intent.tfs.includes(row.tf)) continue;
+    if (row.wantedBy.some((want) => want.intentId === intent.id)) return true;
+  }
+  return false;
+}
+
+/** `blocked` 里哪条原因先报：与 `projectIntent` 的优先级同一顺序。 */
+function highestReason(intents: readonly IntentView[]): BlockedReason | undefined {
+  let best: BlockedReason | undefined;
+  let bestRank = Number.POSITIVE_INFINITY;
+  for (const intent of intents) {
+    if (intent.state !== 'blocked' || intent.reason === undefined) continue;
+    const rank = BLOCKED_REASON_RANK[intent.reason];
+    if (rank < bestRank) {
+      best = intent.reason;
+      bestRank = rank;
+    }
+  }
+  return best;
+}
+
+/** 一条序列的判定结果。 */
+interface RowCoverage {
+  readonly done: boolean;
+  /** 0..1。 */
+  readonly progress: number;
+}
+
+/**
+ * 一条序列行的进度与完成态，与宿主 `rowCoverage` 同口径。
+ *
+ * 进度始终来自覆盖段（0..1）；`missing` / `unknown` 任一存在就不算完成，「被挡死」只关掉
+ * `done` 而不清零进度。`blockedBy` 只认本卡成员 Intent 的 id。
+ */
+function rowCoverage(row: SeriesView | undefined, intentIds: ReadonlySet<string>): RowCoverage {
+  if (row === undefined || !seriesHasFacts(row)) return { done: false, progress: 0 };
+  if (row.segments.length === 0) return { done: false, progress: 0 };
+
+  let from = Number.POSITIVE_INFINITY;
+  let to = Number.NEGATIVE_INFINITY;
+  let progressMs = 0;
+  let incomplete = false;
+  for (const segment of row.segments) {
+    from = Math.min(from, segment.from);
+    to = Math.max(to, segment.to);
+    if (segment.status === 'missing' || segment.status === 'unknown') incomplete = true;
+    else if (isCoveredStatus(segment.status)) progressMs += segment.to - segment.from;
+  }
+  const span = to - from;
+  const progress = span <= 0
+    ? (incomplete ? 0 : 1)
+    : Math.min(1, Math.max(0, progressMs / span));
+  const blocked = row.blockedBy?.some((intentId) => intentIds.has(intentId)) === true;
+  return { done: !incomplete && progress >= 1 && !blocked, progress };
+}
+
+/**
+ * 一条序列有没有（可判定的）覆盖事实。
+ *
+ * part / tail / 首末时间戳是数据事实；非 `missing` 的段是覆盖事实 —— 一条核对行可以把整段
+ * 标成 `verified-empty` / `closed`，那是「确认这里没有数据」，不是「还没下过」。反过来，
+ * 空目录只返回全 missing，那仍是「没下过」，进度与完成都不能算。
+ */
+function seriesHasFacts(row: SeriesView): boolean {
+  return row.parts > 0
+    || row.tailRows > 0
+    || row.firstTs !== undefined
+    || row.lastTs !== undefined
+    || row.segments.some((segment) => segment.status !== 'missing');
+}
+
+/** `verified-empty` / `closed` 是核对过的空档，不是缺口。 */
+function isCoveredStatus(status: CoverageSegmentView['status']): boolean {
+  return status === 'covered' || status === 'verified-empty' || status === 'closed';
+}
+
+/** 归一化暂停清单：三种粒度各进一个集合，查询是 O(1)。 */
+function indexSuppressions(items: readonly SuppressionView[]): SuppressionIndex {
+  const intentIds = new Set<string>();
+  const symbols = new Set<string>();
+  const seriesIds = new Set<string>();
+  for (const item of items) {
+    const scope = item.scope;
+    if (scope.kind === 'intent') intentIds.add(scope.intentId);
+    else if (scope.kind === 'symbol') symbols.add(symbolKey(scope.venue, scope.marketType, scope.symbol));
+    else seriesIds.add(scope.seriesId);
+  }
+  return { intentIds, symbols, seriesIds };
+}
+
+function addIntent(group: TaskGroup, intent: IntentView): void {
+  // 同 id 的 Intent 只算一条（重复入参是调用方的 bug，视图仍须确定）。
+  if (group.intents.some((member) => member.id === intent.id)) return;
+  group.intents.push(intent);
+}
+
+function compareIntents(left: IntentView, right: IntentView): number {
+  return left.createdAt - right.createdAt || compareText(left.id, right.id);
+}
+
+function compareText(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+/** 序列键：`JSON.stringify` 而不是分隔符拼接（标的可能含分隔符）。 */
+function kindTfKey(kind: DataKind, tf: Timeframe): string {
+  return JSON.stringify([kind, tf]);
+}
+
+function symbolKey(venue: string, marketType: string, symbol: string): string {
+  return JSON.stringify([venue, marketType, symbol]);
+}
+
+function taskIdOf(venue: string, marketType: string, symbol: string): string {
+  return `task:${venue}:${marketType}:${symbol}`;
+}
+
+/** 缺失的占位符：破折号而不是 0，0 是一个真实的尺寸/时长。 */
+const MISSING = '—';
+
+/** 二进制单位：存储分解来自文件大小，宿主的保留上限也按 KiB/MiB 写。 */
+const BYTE_UNITS = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'] as const;
+
+/**
+ * 字节数 → 人能读的尺寸（1024 进位，scaled 单位固定一位小数）。
+ *
+ * 固定一位小数与金额的取法一致：同一个数字会同时出现在存储面板与市场行里，`1.5 GiB`
+ * 与 `1.53 GiB` 并存会让人以为是两次不同的测量。字节档不带小数（`512 B`）—— 文件大小
+ * 本身是整数，写 `512.0 B` 只增加了噪音。
+ *
+ * @param bytes - 字节数。
+ * @returns 例如 `0 B`、`512 B`、`1.5 KiB`、`2.0 TiB`；负数或非有限数时 `—`。
+ */
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return MISSING;
+  const last = BYTE_UNITS.length - 1;
+  let value = bytes;
+  let unit = 0;
+  // 按四舍五入后的值判断进位：否则 1023.96 KiB 会被写成 `1024.0 KiB`。
+  while (unit < last && Math.round(value * 10) / 10 >= 1024) {
+    value /= 1024;
+    unit += 1;
+  }
+  if (unit === 0) return `${Math.round(value)} B`;
+  return `${value.toFixed(1)} ${BYTE_UNITS[unit]}`;
+}
+
+/**
+ * 毫秒 → 粗粒度时长（`350ms` / `12m 05s` / `4h 12m` / `3d 04h`）。
+ *
+ * 亚秒保留毫秒：市场健康面板的 `lagMs` 与「刚下完一批」都要这个精度，统一折成 `0s` 会
+ * 把 900ms 与 0ms 画成同一个值。但**恰好 0** 写 `0s` —— 那是「还没有用时」，不是
+ * 「一毫秒」。分钟以上补零（`5m 03s`），避免同一列里跳位。
+ *
+ * @param ms - 毫秒。
+ * @returns 人类可读时长；负数或非有限数时 `—`。
+ */
+export function formatDuration(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) return MISSING;
+  if (ms === 0) return '0s';
+  if (ms < 1_000) return `${Math.round(ms)}ms`;
+  const total = Math.floor(ms / 1_000);
+  if (total < 60) return `${total}s`;
+  if (total < 3_600) return `${Math.floor(total / 60)}m ${pad2(total % 60)}s`;
+  if (total < 86_400) return `${Math.floor(total / 3_600)}h ${pad2(Math.floor((total % 3_600) / 60))}m`;
+  return `${Math.floor(total / 86_400)}d ${pad2(Math.floor((total % 86_400) / 3_600))}h`;
+}
+
+function pad2(value: number): string {
+  return String(value).padStart(2, '0');
+}
