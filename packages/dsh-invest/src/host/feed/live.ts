@@ -20,12 +20,14 @@
 
 import { WebSocket as WsWebSocket } from 'ws';
 import type { FeedBar } from './index.ts';
+import { createChannelPool, type ChannelPool } from './pool.ts';
 import {
   decodeFrame,
   streamOf,
   VENUE_STREAMS,
   type StreamQuery,
   type VenueStream,
+  type VenueStreamBatch,
 } from './streams.ts';
 
 /** 传输方式。`connecting` 表示 WebSocket 握手还没结果,轮询也还没开始。 */
@@ -132,6 +134,28 @@ export function createLiveBars(options: LiveBarsOptions): LiveBars {
   const reconnectMinMs = options.reconnectMinMs ?? 1_000;
   const reconnectMaxMs = options.reconnectMaxMs ?? 30_000;
   const active = new Set<InternalSubscription>();
+  /**
+   * 声明了 `batch` 的流 → 一条连接池。
+   *
+   * 按 `stream.id` 分池(一个 LiveBars 会服务多个 venue);池内部再按 venue 分连接。
+   * 没声明 `batch` 的流永远不会出现在这张表里,走下面原来的单流路径。
+   */
+  const pools = new Map<string, ChannelPool>();
+  const poolFor = (stream: VenueStream & { readonly batch: VenueStreamBatch }): ChannelPool => {
+    let pool = pools.get(stream.id);
+    if (pool === undefined) {
+      pool = createChannelPool({
+        stream,
+        connect,
+        connectTimeoutMs,
+        reconnectMinMs,
+        reconnectMaxMs,
+        warn,
+      });
+      pools.set(stream.id, pool);
+    }
+    return pool;
+  };
 
   interface InternalSubscription extends LiveSubscription {
     readonly onBar: (event: LiveBarEvent) => void;
@@ -142,6 +166,10 @@ export function createLiveBars(options: LiveBarsOptions): LiveBars {
     onBar: (event: LiveBarEvent) => void,
   ): InternalSubscription {
     const stream = streamOf((options.venueForStream ?? ((venue: string) => venue))(query.venue), streams);
+    // 这条流能多路复用、且这个周期拼得出频道 ⇒ 走池;否则走下面原来的单流路径。
+    const pooledChannel = stream?.batch?.channel(query);
+    /** 走池时拿到的句柄;单流路径恒为 undefined。 */
+    let pooled: { stop(): void } | undefined;
     let stopped = false;
     let transport: LiveTransport = 'connecting';
     let socket: LiveSocket | undefined;
@@ -359,8 +387,35 @@ export function createLiveBars(options: LiveBarsOptions): LiveBars {
         clearPollTimer();
         clearReconnectTimer();
         closeSocket();
+        // 池里只拆自己这一条频道;连接由池按「还有没有人用」决定关不关,
+        // 重连也归池(所以这里不 startReconnect)。
+        pooled?.stop();
+        pooled = undefined;
       },
     };
+
+    if (stream?.batch !== undefined && pooledChannel !== undefined) {
+      const pool = poolFor(stream as VenueStream & { readonly batch: VenueStreamBatch });
+      pooled = pool.attach(
+        { query, channel: pooledChannel },
+        {
+          bars: (items) => {
+            for (const item of items) {
+              emit({ bar: item.bar, closed: item.closed === true, transport: 'websocket' });
+            }
+          },
+          // 连上就停轮询;断了就起轮询。连接级的退避在池里,不在这里。
+          up: () => {
+            transport = 'websocket';
+            attempt = 0;
+            clearPollTimer();
+          },
+          down: () => { startPolling(); },
+        },
+      );
+      active.add(subscription);
+      return subscription;
+    }
 
     void attemptWebSocket();
     return subscription;
@@ -382,6 +437,8 @@ export function createLiveBars(options: LiveBarsOptions): LiveBars {
     },
     stopAll() {
       for (const subscription of [...active]) subscription.stop();
+      for (const pool of pools.values()) pool.stop();
+      pools.clear();
     },
   };
 }

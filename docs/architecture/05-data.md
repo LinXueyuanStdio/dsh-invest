@@ -174,10 +174,14 @@ interface ProviderDescriptor {
 上面那张扇出图是目标形态；**今天真正在跑的实时路径在交易侧**，不经过
 `host/service/**`：
 
-- `host/feed/live.ts`：每条 `(venue, ticker, timeframe)` 先建 WebSocket；握手失败、
-  超时或断开时**同一订阅**回退到 HTTP 轮询，并在后台按指数退避重连（重连成功即停
-  轮询并补一次历史）。`transport()` 暴露当前是推还是拉。WebSocket 与行情 HTTP 共用
-  同一份代理规则（`host/feed/proxy.ts` 的 CONNECT 隧道，只支持 `http://`）。
+- `host/feed/live.ts`：**声明了 `batch` 的源**（目前是 Binance）按
+  `(工作区, venue)` 共用一条 WebSocket：频道在连接上按需增删，连接池在
+  `host/feed/pool.ts`；其余源仍是每条 `(venue, ticker, timeframe)` 一条。握手失败、
+  超时或断开时，单流路径让**同一订阅**回退到 HTTP 轮询并在后台按指数退避重连；
+  合并连接上的一次失败会让这条连接上的所有订阅一起回退轮询，但只有一条重连链。
+  重连成功即停轮询并补一次历史。`transport()` 暴露当前是推还是拉。WebSocket 与
+  行情 HTTP 共用同一份代理规则（`host/feed/proxy.ts` 的 CONNECT 隧道，只支持
+  `http://`）。
 - `host/feed/streams.ts`：只有描述过的 venue 才建 WebSocket（Binance 现货/测试网/
   永续、Hyperliquid）。没有描述的源、或周期拼不出频道，直接轮询 —— 不猜频道。
 - `host/trading/market-watch.ts`：每 5 秒按 running Run 的「持仓 ∪ 白名单」重建
@@ -302,7 +306,7 @@ interface ProviderDescriptor {
 | `~/.dsh/storages/dsh_invest.json`（或 sqlite） | 自选、持仓、成交、策略、布局、provider 配置 | ❌（用户数据） |
 | `~/.dsh/cache/dsh-invest/` | 原始响应缓存 | ✅ 随便删 |
 | `~/.dsh/invest/blocks/` | 行情段文件 | ⚠️ 可删但重建很贵（建议给"清理到最近 N 年"的显式操作） |
-| `<workspace>/.dsh-invest/cache/<source>/<SYMBOL>/` | 行情落盘缓存:`<SYMBOL>_<tf>.parquet` + `<SYMBOL>_info.json`(每文件滚动保留 20 000 根;NAV 的 mark 从这里推导) | ✅ 随便删(上游重拉) |
+| `<workspace>/.dsh-invest/cache/bars.sqlite`(默认)或 `<workspace>/.dsh-invest/cache/<source>/<SYMBOL>/<SYMBOL>_<tf>.parquet`(`DSH_INVEST_BARS_CACHE=parquet` 回退) | 行情落盘缓存:SQLite 行存按 `(symbol,source,tf,t)` 保留最近 20 000 根;Parquet 回退是每序列一份文件 + `_info.json`。NAV 的 mark 从这里推导 | ✅ 随便删(上游重拉) |
 
 容量是**要设计的**，不是"硬盘很大"：全市场分钟线按年增长是 GB 级。
 所以段文件必须支持**按时间窗独立删除**，并且默认只拉"用户 universe 覆盖到的标的"
