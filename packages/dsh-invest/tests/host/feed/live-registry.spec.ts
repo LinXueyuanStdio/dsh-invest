@@ -84,3 +84,15 @@ describe('live registry', () => {
     registry.stop();
   });
 });
+
+describe('session 在实时注册表里', () => {
+  it('regular 与 extended 各一条上游，session 原样传给实时源', () => {
+    const { calls, source } = fakeSource();
+    const registry = createLiveRegistry({ liveFor: () => source });
+    registry.subscribe({ ...KEY, session: 'regular' }, () => {});
+    registry.subscribe({ ...KEY, session: 'extended' }, () => {});
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.query).toMatchObject({ session: 'extended' });
+    registry.stop();
+  });
+});
