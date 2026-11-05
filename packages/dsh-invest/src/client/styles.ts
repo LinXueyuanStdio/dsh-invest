@@ -11297,6 +11297,123 @@ const CSS = `
   background: var(--dsw-alias-brand-primary, #3a6ff8);
   color: var(--dsw-alias-label-primary-foreground, #ffffff);
 }
+
+.dsh-invest-downloads-page {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.dsh-invest-downloads-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.dsh-invest-downloads-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.dsh-invest-downloads-back:hover {
+  color: var(--dsw-alias-label-primary, inherit);
+  background: var(--dsw-alias-interactive-bg-hover, transparent);
+}
+
+.dsh-invest-downloads-back:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, #3a6ff8));
+  outline-offset: 1px;
+}
+
+.dsh-invest-downloads-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+/* 只读黄条是写操作的禁用条件,颜色用 warn 令牌而不是写死的黄色。 */
+.dsh-invest-downloads-readonly {
+  margin: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--dsw-alias-state-warn-primary, #e0a020);
+  border-radius: 8px;
+  background: var(--dsw-alias-state-warn-secondary, #fff7e6);
+  color: var(--dsw-alias-state-warn-label, #7a4b00);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.dsh-invest-downloads-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1, currentColor);
+}
+
+.dsh-invest-downloads-tab {
+  margin-bottom: -1px;
+  padding: 6px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dsh-invest-downloads-tab:hover {
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-downloads-tab[data-active='true'] {
+  color: var(--dsw-alias-label-primary, inherit);
+  border-bottom-color: var(--dsw-alias-brand-primary, #3a6ff8);
+}
+
+.dsh-invest-downloads-tab:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, #3a6ff8));
+  outline-offset: -2px;
+}
+
+.dsh-invest-downloads-panel {
+  min-height: 96px;
+  padding: 4px 2px;
+}
+
+.dsh-invest-downloads-placeholder {
+  margin: 0;
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+/* 窄栏里标题与返回允许换行;四个 tab 收窄内边距,不靠横向滚动。 */
+@container dsh-invest-trade (max-width: 560px) {
+  .dsh-invest-downloads-head {
+    flex-wrap: wrap;
+  }
+
+  .dsh-invest-downloads-tabs {
+    gap: 2px;
+  }
+
+  .dsh-invest-downloads-tab {
+    padding: 6px 7px;
+  }
+}
 `;
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */

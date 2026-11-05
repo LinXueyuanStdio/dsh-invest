@@ -268,6 +268,16 @@ export const DICT_ZH = {
   'prefs.about.newer': '发现新版本 v{latest}。',
   'prefs.about.failed': '检查更新失败:{message}',
 
+  'downloads.title': '历史数据下载',
+  'downloads.entry': '下载历史数据',
+  'downloads.back': '返回',
+  'downloads.readonly': '只读:当前实例不能新建或修改下载任务。',
+  'downloads.tabs.tasks': '任务',
+  'downloads.tabs.coverage': '覆盖',
+  'downloads.tabs.markets': '市场',
+  'downloads.tabs.storage': '存储',
+  'downloads.panelEmpty': '这个面板还没有接入数据。',
+
   'trading.title': '交易',
   'trading.workspace.root': '策略',
   'trading.breadcrumb': '交易工作区',

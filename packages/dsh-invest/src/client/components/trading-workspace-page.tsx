@@ -20,6 +20,7 @@ import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
 import { reportToHost } from '../diagnostics.ts';
 import { getRequestWorkspace, getSessionId, subscribeSessionId, subscribeWorkspace, withSessionHeader } from '../session.ts';
+import type { DownloadsApi } from '../downloads-api.ts';
 import type { PendingApproval, TradingApi, TradingState } from '../trading-api.ts';
 import { findRun, findStrategy, listStrategies, resolveView, type TradingWorkspaceView } from '../trading-workspace.ts';
 import { ActivityDialog } from './activity-dialog.tsx';
@@ -32,7 +33,8 @@ import { StrategyDisclaimer, disclaimerAcknowledged, rememberDisclaimer } from '
 import { SettingsDialog, type SettingsDialogTab } from './settings-dialog.tsx';
 import { StrategyList } from './strategy-list.tsx';
 import { StrategyWizard } from './strategy-wizard.tsx';
-import { TradingHeader } from './trading-header.tsx';
+import { DownloadsPage } from './downloads/downloads-page.tsx';
+import { TradingHeader, type TradingHeaderAction } from './trading-header.tsx';
 
 /** 本页路径的 sessionStorage 前缀;关掉侧栏 tab 再回来不该退回策略列表。 */
 const VIEW_KEY_PREFIX = 'dsh-invest:workspace-view:';
@@ -89,6 +91,13 @@ export interface TradingWorkspacePageProps {
    * 「添加账户/数据源」都要它,而壳在单元测试里没有。
    */
   readonly settingsApi?: SettingsApi;
+  /**
+   * 行情湖客户端;测试注入下载页的假 API。
+   *
+   * 壳阶段下载页不读数据,所以缺省时不创建真实客户端;面板接入后由这里接上
+   * 壳的客户端或测试替身。
+   */
+  readonly downloadsApi?: DownloadsApi;
 }
 
 /**
@@ -116,7 +125,7 @@ export function refreshesTradingPage(action: string): boolean {
   ].some((prefix) => action.startsWith(prefix));
 }
 
-export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSettings }: TradingWorkspacePageProps): ReactElement {
+export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSettings, downloadsApi }: TradingWorkspacePageProps): ReactElement {
   const client = api ?? getShell()?.trading;
   /*
    * 会话 id 可能晚于 tab 正文到达。第一次 load 若不带会话头,Host 会回退到默认
@@ -132,6 +141,11 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   const [view, setView] = useState<TradingWorkspaceView>(() => restoreView(sessionId) ?? { kind: 'list' });
   const skipPersist = useRef(false);
   const [legacy, setLegacy] = useState(false);
+  /*
+   * 下载页是**同一 tab 正文里的局部视图**,不是 shell 路由:投资策略页是固定 page,
+   * 切路由就没有「回到策略」的入口。开关只活在这一页,也不写进 localStorage。
+   */
+  const [downloadsOpen, setDownloadsOpen] = useState(false);
   const [wizard, setWizard] = useState(false);
   /*
    * 免责提示是创建流程的**门**:同一会话只问一次(输入 35)。已确认就直接进向导,
@@ -503,6 +517,48 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   const found = state === undefined || view.kind !== 'run' ? undefined : findRun(state, view.runId);
 
   /*
+   * Header 的动作集中解释一次:策略列表/详情/Run/下载页共用同一个 Header,动作语义
+   * 只有一份。从下载页点「新建策略」这类动作先退回策略页 —— 否则按钮只改一个看不见
+   * 的状态;反过来从任何一页点下载,都先让下载页在。
+   */
+  const onHeaderAction = (action: TradingHeaderAction): void => {
+    if (action === 'downloads') {
+      // 下载页没有手动下单抽屉;开着的话先收起,免得退回 Run 页时它凭空出现。
+      setManualOrderOpen(false);
+      setDownloadsOpen(true);
+      return;
+    }
+    setDownloadsOpen(false);
+    if (action === 'run-strategy') setBacktest(strategy?.id);
+    if (action === 'edit-strategy') setEditing(strategy?.id);
+    if (action === 'new-strategy') openWizard();
+    if (action === 'activity') {
+      setManualOrderOpen(false);
+      setActivityOpen(true);
+    }
+    if (action === 'manual-order') setManualOrderOpen(true);
+  };
+
+  /** 四个视图共用同一个 Header(面包屑 + 工作区动作),只换正文。 */
+  const header = (
+    <TradingHeader
+      t={t}
+      view={view}
+      strategies={strategies}
+      {...(strategy === undefined ? {} : { strategy })}
+      {...(found === undefined ? {} : { run: found.run })}
+      pendingApprovals={pendingApprovals}
+      manualOrderButtonRef={manualOrderButton}
+      onNavigate={(next) => {
+        setDownloadsOpen(false);
+        setManualOrderOpen(false);
+        if (state !== undefined) setView(resolveView(state, next));
+      }}
+      onAction={onHeaderAction}
+    />
+  );
+
+  /*
    * 三个分支共用同一份对话框 jsx(宿主 `Modal` 会 portal 到 body,挂在哪个根下都不影响落点)。
    * 审批一旦处理,重读本页状态(徽标)并让 Run 页重读事实(refreshNonce)。
    */
@@ -542,27 +598,27 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     );
   }
 
+  if (downloadsOpen) {
+    return (
+      <>
+      <div className="dsh-invest-workspace-page dsh-invest-trade-root">
+        {header}
+        <DownloadsPage
+          t={t}
+          onBack={() => { setDownloadsOpen(false); }}
+          {...(downloadsApi === undefined ? {} : { api: downloadsApi })}
+        />
+      </div>
+      {activityDialog}
+      </>
+    );
+  }
+
   if (view.kind === 'run' && found !== undefined && strategy !== undefined) {
     return (
       <>
       <div className="dsh-invest-workspace-page dsh-invest-trade-root">
-        <TradingHeader
-          t={t}
-          view={view}
-          strategies={strategies}
-          strategy={strategy}
-          run={found.run}
-          manualOrderButtonRef={manualOrderButton}
-          pendingApprovals={pendingApprovals}
-          onNavigate={(next) => { setManualOrderOpen(false); if (state !== undefined) setView(resolveView(state, next)); }}
-          onAction={(action) => {
-            if (action === 'activity') {
-              setManualOrderOpen(false);
-              setActivityOpen(true);
-            }
-            if (action === 'manual-order') setManualOrderOpen(true);
-          }}
-        />
+        {header}
         <RunWorkspace
           t={t}
           api={client}
@@ -581,21 +637,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   return (
     <>
     <div className="dsh-invest-trade-root dsh-invest-workspace-page">
-      <TradingHeader
-        t={t}
-        view={view}
-        strategies={strategies}
-        {...(strategy === undefined ? {} : { strategy })}
-        {...(found === undefined ? {} : { run: found.run })}
-        pendingApprovals={pendingApprovals}
-        onNavigate={(next) => { if (state !== undefined) setView(resolveView(state, next)); }}
-        onAction={(action) => {
-          if (action === 'run-strategy') setBacktest(strategy?.id);
-          if (action === 'edit-strategy') setEditing(strategy?.id);
-          if (action === 'new-strategy') openWizard();
-          if (action === 'activity') setActivityOpen(true);
-        }}
-      />
+      {header}
       {error === undefined ? null : (
         <div className="dsh-invest-workspace-error">
           <p className="dsh-invest-trade-error" role="alert">{error}</p>
