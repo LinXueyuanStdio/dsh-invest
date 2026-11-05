@@ -52,6 +52,8 @@ e2e runner 已经把核心 + 腾讯 + 东财 + 其余 provider 装进临时 web 
   `data-testid`/accessible name，硬点会绑在 Vela DOM 上。颜色读取与
   `onConfigChanged` / `theme:changed` 由 `tests/client/detail-vela-colors.spec.ts`
   和 `stock-detail-panel.spec.tsx` 钉住；e2e 只覆盖面板本身。
+- **主题切换故事（US-9）暂未落成**：属于同一类「Vela 设置控件没有稳定选择器」；
+  颜色/主题订阅由组件测试覆盖，等 Vela 暴露稳定选择器再补点击故事。
 - **真实 provider 的失败路径**：08 只有 opt-in；网络/风控失败时按 skip 处理，
   不把「今天东财封了」写成界面回归。
 - **非 A 股 provider**：它们各自在自己的 e2e 目录里加故事（见
