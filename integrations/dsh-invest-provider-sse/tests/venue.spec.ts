@@ -269,3 +269,15 @@ describe('venue', () => {
     expect(calls[0]!.init?.headers?.Referer).toBe('http://www.sse.com.cn/');
   });
 });
+
+describe('交易时钟', () => {
+  it('声明 A 股连续竞价（午休两段）', () => {
+    expect(sseVenue().clock).toEqual({
+      timezone: 'Asia/Shanghai',
+      sessions: [
+        { open: '09:30', close: '11:30' },
+        { open: '13:00', close: '15:00' },
+      ],
+    });
+  });
+});

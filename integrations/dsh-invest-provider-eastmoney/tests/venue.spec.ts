@@ -151,3 +151,15 @@ describe('venue', () => {
     expect(venue.classifyError!(new Error('东方财富列表返回 HTTP 503。'))).toBeUndefined();
   });
 });
+
+describe('交易时钟', () => {
+  it('声明 A 股连续竞价（午休两段）', () => {
+    expect(eastmoneyVenue().clock).toEqual({
+      timezone: 'Asia/Shanghai',
+      sessions: [
+        { open: '09:30', close: '11:30' },
+        { open: '13:00', close: '15:00' },
+      ],
+    });
+  });
+});

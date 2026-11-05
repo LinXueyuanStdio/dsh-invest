@@ -239,3 +239,15 @@ describe('venue', () => {
     expect(symbols.map((one) => one.ticker)).toEqual(['159915']);
   });
 });
+
+describe('交易时钟', () => {
+  it('声明 A 股连续竞价（午休两段）', () => {
+    expect(szseVenue().clock).toEqual({
+      timezone: 'Asia/Shanghai',
+      sessions: [
+        { open: '09:30', close: '11:30' },
+        { open: '13:00', close: '15:00' },
+      ],
+    });
+  });
+});
