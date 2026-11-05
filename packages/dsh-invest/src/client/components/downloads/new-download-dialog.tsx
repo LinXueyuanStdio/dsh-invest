@@ -1,0 +1,444 @@
+/**
+ * 新建下载:单页表单。
+ *
+ * ### 一页,不向导
+ *
+ * 下载窗口的参数互相牵连(动作决定要不要结束日期,市场决定可选周期与标的目录),
+ * 但分步会把「我到底选了什么」藏起来,而这一页的字段数量还远没到需要分步的量级。
+ * 所以全部字段在一页里,提交时一次校验。
+ *
+ * ### 动作决定窗口的形状
+ *
+ * - `static`:固定区间,必须有结束日期;`to` 按那一天的最后时刻算,但**按现在截断**
+ *   (host 拒绝 `to > now`,而今天的结尾还在未来)。
+ * - `latest` / `follow`:终点由调度器算,所以既不显示也不提交 `to` —— 带上会被 host
+ *   回 400,而那个错误对用户毫无意义(他根本没看到这个字段)。
+ *
+ * ### 日期只到「日」
+ *
+ * 起点与终点都是本地零点,见 `date-picker-dialog.tsx`。预设(`近 N 天`)是
+ * 「今天零点往前推 N 天」,不是「现在往前推 N×24h」:按时刻推会让同一个预设在两
+ * 次点击之间得到不同的起点。
+ *
+ * ### 市场与标的目录
+ *
+ * 换市场会清空已选标的:标的代码只在它自己的目录里唯一,把上一个市场的选择带过去
+ * 会让 host 去解析一批不存在的标的。
+ *
+ * @module dsh-invest/client/components/downloads/new-download-dialog
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { createPortal } from 'react-dom';
+import { useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives';
+import {
+  TIMEFRAMES,
+  type CreateDownloadInput,
+  type DownloadsApi,
+  type MarketView,
+  type SelectorInput,
+  type Timeframe,
+} from '../../downloads-api.ts';
+import type { Translate } from '../../i18n.ts';
+import { DatePickerDialog, DAY_MS, formatDay, startOfDay } from './date-picker-dialog.tsx';
+import { SymbolPickerDialog } from './symbol-picker-dialog.tsx';
+
+/** 起点预设(天);顺序就是按钮顺序。 */
+const PRESET_DAYS = [7, 30, 90] as const;
+/** 没给预填时默认的起点。 */
+const DEFAULT_FROM_DAYS = 30;
+/** 默认周期:绝大多数下载要的就是日线。 */
+const DEFAULT_TF: Timeframe = '1d';
+
+/** 空态模板的预填。 */
+export interface NewDownloadPrefill {
+  /** 起点预设天数(空态模板 = 90)。 */
+  readonly fromDays?: number;
+  /** 结束日期(本地零点);`static` 才用。 */
+  readonly to?: number;
+  /** 预选市场;缺省取第一个可用市场。 */
+  readonly venue?: string;
+  readonly marketType?: string;
+}
+
+/** 新建下载入参。 */
+export interface NewDownloadDialogProps {
+  readonly t: Translate;
+  /** `listMarkets()` 的结果;不可用的市场(未启用或没有标的)不列出来。 */
+  readonly markets: readonly MarketView[];
+  /**
+   * 标的目录客户端。
+   *
+   * 它是「指定标的」那一项的依赖,而 market/period 都来自轮子的能力表,不需要它。
+   * 因此它是**必需**的:没有它就没法做一个诚实的标的选择器(列一批编出来的代码
+   * 比没有更糟),而页面本来就持有客户端。
+   */
+  readonly api: DownloadsApi;
+  /** 只读实例:提交按钮禁用。 */
+  readonly readOnly?: boolean;
+  /** 预填(空态模板 = 近 90 天)。 */
+  readonly initial?: NewDownloadPrefill;
+  readonly onCancel: () => void;
+  readonly onSubmit: (input: CreateDownloadInput) => void;
+  /** 取「现在」;测试缝。 */
+  readonly now?: () => number;
+}
+
+/** 市场的稳定键;`venue`/`marketType` 各自不允许含 `::`。 */
+function marketKeyOf(market: MarketView): string {
+  return `${market.venue}::${market.marketType}`;
+}
+
+/** 一个市场默认选哪个周期:优先日线,否则它的第一个。 */
+function defaultTfs(market: MarketView): readonly Timeframe[] {
+  if (market.timeframes.includes(DEFAULT_TF)) return [DEFAULT_TF];
+  return market.timeframes.length === 0 ? [] : [market.timeframes[0]!];
+}
+
+/** 一个市场可下载(能解析出标的)吗。 */
+function usableMarket(market: MarketView): boolean {
+  return market.enabled && market.symbols > 0;
+}
+
+/**
+ * 新建下载表单。
+ * @param props - 见 {@link NewDownloadDialogProps}。
+ * @returns 弹窗。
+ */
+export function NewDownloadDialog({
+  t, markets, api, readOnly = false, initial, onCancel, onSubmit, now = Date.now,
+}: NewDownloadDialogProps): ReactElement {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useModalLayer(dialogRef, true, onCancel);
+
+  const usable = useMemo(() => markets.filter(usableMarket), [markets]);
+  const today = startOfDay(now());
+  const firstMarket = initial === undefined
+    ? usable[0]
+    : usable.find((market) => market.venue === initial.venue && market.marketType === initial.marketType) ?? usable[0];
+
+  const [marketKey, setMarketKey] = useState(() => (firstMarket === undefined ? '' : marketKeyOf(firstMarket)));
+  const [tfs, setTfs] = useState<readonly Timeframe[]>(() => (firstMarket === undefined ? [] : defaultTfs(firstMarket)));
+  const [fromDays, setFromDays] = useState<number | undefined>(initial?.fromDays ?? DEFAULT_FROM_DAYS);
+  const [fromDay, setFromDay] = useState<number | undefined>(undefined);
+  const [toDay, setToDay] = useState<number | undefined>(initial?.to);
+  const [action, setAction] = useState<CreateDownloadInput['action']>('static');
+  const [selectorKind, setSelectorKind] = useState<SelectorInput['kind']>('all');
+  const [rankText, setRankText] = useState('100');
+  const [symbols, setSymbols] = useState<readonly string[]>([]);
+  const [picking, setPicking] = useState<'from' | 'to' | 'symbols' | undefined>(undefined);
+  const [error, setError] = useState<string | undefined>(undefined);
+
+  // 市场晚到(页面还在读 `listMarkets()`)时,`usable[0]` 会从 undefined 变成真市场;
+  // 状态里的 `''` 让它们靠这里的兜底认领第一个可用市场,不需要在渲染里改 state。
+  const market = usable.find((one) => marketKeyOf(one) === marketKey) ?? usable[0];
+
+  useEffect(() => {
+    if (market === undefined) return;
+    // 换市场后把不属于它的周期丢掉;一个都不剩时回到这个市场的默认周期。
+    setTfs((current) => {
+      const keep = current.filter((tf) => market.timeframes.includes(tf));
+      return keep.length === current.length && keep.length > 0 ? current : defaultTfs(market);
+    });
+  }, [market]);
+
+  const from = fromDays === undefined ? fromDay : today - fromDays * DAY_MS;
+  /** 结束日期按「那一天的最后时刻」算,但不能晚于现在(host 会拒绝未来)。 */
+  const to = toDay === undefined ? undefined : Math.min(toDay + DAY_MS - 1, now());
+
+  const selector = useMemo<SelectorInput>(() => {
+    if (selectorKind === 'rank') return { kind: 'rank', rank: Number(rankText) };
+    if (selectorKind === 'list') return { kind: 'list', symbols: [...symbols] };
+    return { kind: 'all' };
+  }, [rankText, selectorKind, symbols]);
+
+  const chooseMarket = useCallback((next: string): void => {
+    setMarketKey(next);
+    // 标的代码只在它自己的目录里唯一:带过去等于让 host 解析一批不存在的标的。
+    setSymbols([]);
+    setError(undefined);
+  }, []);
+
+  /** 提交前的校验;返回字典 key,校验通过返回 undefined。 */
+  const problem = useCallback((): string | undefined => {
+    if (market === undefined) return 'downloads.empty.noMarket';
+    if (tfs.length === 0) return 'downloads.new.error.tfs';
+    if (from === undefined) return 'downloads.new.error.from';
+    if (selectorKind === 'rank' && (!Number.isInteger(Number(rankText)) || Number(rankText) < 1)) {
+      return 'downloads.new.error.rank';
+    }
+    if (selectorKind === 'list' && symbols.length === 0) return 'downloads.new.error.symbols';
+    if (action === 'static') {
+      if (to === undefined) return 'downloads.new.error.to';
+      if (to < from) return 'downloads.new.error.range';
+    }
+    return undefined;
+  }, [action, from, market, rankText, selectorKind, symbols.length, tfs.length, to]);
+
+  const submit = useCallback((): void => {
+    const key = problem();
+    if (key !== undefined || market === undefined || from === undefined) {
+      setError(t(key ?? 'downloads.new.error.from'));
+      return;
+    }
+    setError(undefined);
+    onSubmit({
+      action,
+      venue: market.venue,
+      marketType: market.marketType,
+      selector,
+      kinds: market.kinds,
+      tfs: [...tfs],
+      from,
+      // latest/follow 的终点由调度器算:带上 `to` 会被 host 回 400。
+      ...(action === 'static' && to !== undefined ? { to } : {}),
+    });
+  }, [action, from, market, onSubmit, problem, selector, t, tfs, to]);
+
+  return createPortal(
+    (
+      <div className="dsh-invest-downloads-modal-backdrop">
+        <div
+          ref={dialogRef}
+          className="dsh-invest-downloads-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('downloads.new.title')}
+          data-testid="downloads-new-dialog"
+        >
+          <div className="dsh-invest-downloads-dialog-head">
+            <h3 className="dsh-invest-downloads-dialog-title">{t('downloads.new.title')}</h3>
+          </div>
+          <div className="dsh-invest-downloads-dialog-body">
+            {usable.length === 0 ? (
+              <p className="dsh-invest-downloads-placeholder">{t('downloads.empty.noMarket')}</p>
+            ) : (
+              <>
+                <div className="dsh-invest-downloads-dialog-field">
+                  <label className="dsh-invest-downloads-dialog-label" htmlFor="downloads-new-market">
+                    {t('downloads.new.market')}
+                  </label>
+                  <select
+                    id="downloads-new-market"
+                    className="dsh-invest-downloads-select"
+                    data-testid="downloads-new-market"
+                    value={market === undefined ? '' : marketKeyOf(market)}
+                    onChange={(event) => { chooseMarket(event.target.value); }}
+                  >
+                    {usable.map((one) => (
+                      <option key={marketKeyOf(one)} value={marketKeyOf(one)}>{one.label}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="dsh-invest-downloads-dialog-field">
+                  <span className="dsh-invest-downloads-dialog-label">{t('downloads.new.timeframes')}</span>
+                  <div className="dsh-invest-downloads-dialog-row">
+                    <button
+                      type="button"
+                      className="dsh-invest-downloads-action"
+                      data-action="tf-all"
+                      onClick={() => { setTfs(market?.timeframes ?? []); }}
+                    >
+                      {t('downloads.new.tfAll')}
+                    </button>
+                    <button
+                      type="button"
+                      className="dsh-invest-downloads-action"
+                      data-action="tf-none"
+                      onClick={() => { setTfs([]); }}
+                    >
+                      {t('downloads.new.tfNone')}
+                    </button>
+                  </div>
+                  <div className="dsh-invest-downloads-tfs">
+                    {TIMEFRAMES.filter((tf) => market?.timeframes.includes(tf) ?? false).map((tf) => (
+                      <label key={tf} className="dsh-invest-downloads-tf">
+                        <input
+                          type="checkbox"
+                          data-tf={tf}
+                          checked={tfs.includes(tf)}
+                          onChange={(event) => {
+                            setTfs((current) => (event.target.checked
+                              ? [...current, tf]
+                              : current.filter((one) => one !== tf)));
+                            setError(undefined);
+                          }}
+                        />
+                        {tf}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="dsh-invest-downloads-dialog-field">
+                  <span className="dsh-invest-downloads-dialog-label">{t('downloads.new.from')}</span>
+                  <div className="dsh-invest-downloads-dialog-row">
+                    {PRESET_DAYS.map((days) => (
+                      <button
+                        key={days}
+                        type="button"
+                        className="dsh-invest-downloads-action"
+                        data-action={`from-${days}d`}
+                        aria-pressed={fromDays === days}
+                        onClick={() => { setFromDays(days); setFromDay(undefined); setError(undefined); }}
+                      >
+                        {t(`downloads.new.from.${days}d`)}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      className="dsh-invest-downloads-action"
+                      data-action="from-custom"
+                      aria-pressed={fromDays === undefined}
+                      onClick={() => { setFromDays(undefined); setPicking('from'); }}
+                    >
+                      {fromDay === undefined ? t('downloads.new.from.custom') : formatDay(fromDay)}
+                    </button>
+                  </div>
+                </div>
+
+                {/* latest/follow 的终点由调度器算:这个字段不该出现,更不该被提交。 */}
+                {action === 'static' ? (
+                  <div className="dsh-invest-downloads-dialog-field">
+                    <span className="dsh-invest-downloads-dialog-label">{t('downloads.new.to')}</span>
+                    <div className="dsh-invest-downloads-dialog-row">
+                      <button
+                        type="button"
+                        className="dsh-invest-downloads-action"
+                        data-action="pick-to"
+                        onClick={() => { setPicking('to'); }}
+                      >
+                        {toDay === undefined ? t('downloads.new.to.pick') : formatDay(toDay)}
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+
+                <div className="dsh-invest-downloads-dialog-field">
+                  <span className="dsh-invest-downloads-dialog-label">{t('downloads.new.selector')}</span>
+                  <div className="dsh-invest-downloads-dialog-row" role="group" aria-label={t('downloads.new.selector')}>
+                    {(['all', 'rank', 'list'] as const).map((kind) => (
+                      <button
+                        key={kind}
+                        type="button"
+                        className="dsh-invest-downloads-action"
+                        data-action={`selector-${kind}`}
+                        aria-pressed={selectorKind === kind}
+                        onClick={() => { setSelectorKind(kind); setError(undefined); }}
+                      >
+                        {t(`downloads.new.selector.${kind}`)}
+                      </button>
+                    ))}
+                  </div>
+                  {selectorKind === 'rank' ? (
+                    <div className="dsh-invest-downloads-dialog-row">
+                      <label className="dsh-invest-downloads-tf">
+                        {t('downloads.new.selector.rankLabel')}
+                        <input
+                          type="number"
+                          className="dsh-invest-downloads-number"
+                          data-testid="downloads-new-rank"
+                          min={1}
+                          step={1}
+                          value={rankText}
+                          onChange={(event) => { setRankText(event.target.value); setError(undefined); }}
+                        />
+                      </label>
+                    </div>
+                  ) : null}
+                  {selectorKind === 'list' ? (
+                    <div className="dsh-invest-downloads-dialog-row">
+                      <button
+                        type="button"
+                        className="dsh-invest-downloads-action"
+                        data-action="pick-symbols"
+                        onClick={() => { setPicking('symbols'); }}
+                      >
+                        {t('downloads.new.selector.pick')}
+                      </button>
+                      <span className="dsh-invest-downloads-dialog-hint" data-testid="downloads-new-selected-count">
+                        {symbols.length === 0
+                          ? t('downloads.new.selector.empty')
+                          : t('downloads.new.selector.selected', { count: symbols.length })}
+                      </span>
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className="dsh-invest-downloads-dialog-field">
+                  <span className="dsh-invest-downloads-dialog-label">{t('downloads.new.action')}</span>
+                  <div className="dsh-invest-downloads-dialog-row" role="group" aria-label={t('downloads.new.action')}>
+                    {(['static', 'latest', 'follow'] as const).map((kind) => (
+                      <button
+                        key={kind}
+                        type="button"
+                        className="dsh-invest-downloads-action"
+                        data-action={`action-${kind}`}
+                        aria-pressed={action === kind}
+                        onClick={() => { setAction(kind); setError(undefined); }}
+                      >
+                        {t(`downloads.new.action.${kind}`)}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="dsh-invest-downloads-dialog-hint">{t(`downloads.new.action.${action}.hint`)}</p>
+                </div>
+              </>
+            )}
+
+            {error === undefined ? null : (
+              <p className="dsh-invest-downloads-dialog-error" data-testid="downloads-new-error" role="alert">{error}</p>
+            )}
+          </div>
+          <div className="dsh-invest-downloads-dialog-foot">
+            <button type="button" className="dsh-invest-downloads-action" data-action="cancel-new" onClick={onCancel}>
+              {t('downloads.new.cancel')}
+            </button>
+            <button
+              type="button"
+              className="dsh-invest-downloads-action is-primary"
+              data-action="submit-new"
+              data-testid="downloads-new-submit"
+              disabled={readOnly}
+              onClick={submit}
+            >
+              {t('downloads.new.submit')}
+            </button>
+          </div>
+        </div>
+
+        {picking === 'from' ? (
+          <DatePickerDialog
+            t={t}
+            {...(fromDay === undefined ? {} : { value: fromDay })}
+            now={now}
+            onCancel={() => { setPicking(undefined); }}
+            onPick={(day) => { setFromDay(day); setPicking(undefined); setError(undefined); }}
+          />
+        ) : null}
+        {picking === 'to' ? (
+          <DatePickerDialog
+            t={t}
+            {...(toDay === undefined ? {} : { value: toDay })}
+            now={now}
+            onCancel={() => { setPicking(undefined); }}
+            onPick={(day) => { setToDay(day); setPicking(undefined); setError(undefined); }}
+          />
+        ) : null}
+        {picking === 'symbols' && market !== undefined ? (
+          <SymbolPickerDialog
+            t={t}
+            api={api}
+            venue={market.venue}
+            marketType={market.marketType}
+            selected={symbols}
+            onCancel={() => { setPicking(undefined); }}
+            onApply={(next) => { setSymbols(next); setPicking(undefined); setError(undefined); }}
+          />
+        ) : null}
+      </div>
+    ),
+    document.body,
+  );
+}

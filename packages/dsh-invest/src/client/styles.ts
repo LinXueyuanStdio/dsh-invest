@@ -11698,6 +11698,363 @@ const CSS = `
   color: var(--dsw-alias-state-error-primary, inherit);
 }
 
+/* 页头的「新建下载」贴右;窄栏里随标题一起换行(见文件末尾的容器查询)。 */
+.dsh-invest-downloads-new {
+  margin-left: auto;
+}
+
+/* ---------- 下载弹窗(新建 / 日期 / 标的) ---------- */
+
+/*
+ * 弹窗一律 portal 到 document.body(见两个 dialog 模块的注释),所以它们**不在**交易页
+ * 的容器里 —— 尺寸只能按视口兜底。这里用 min() 而不是 media query:遮罩是整屏的,
+ * 它确实跟着视口走;而面板内部的布局仍由容器查询管。
+ */
+.dsh-invest-downloads-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+/* 套在另一个弹窗里的那层(日期 / 标的)要压在它上面。 */
+.dsh-invest-downloads-modal-backdrop.is-nested {
+  z-index: 70;
+}
+
+.dsh-invest-downloads-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(520px, calc(100vw - 32px));
+  max-height: min(86vh, 640px);
+  padding: 12px 14px;
+  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  border-radius: 13px;
+  background: var(--dsw-alias-bg-layer-1, #1b1b1f);
+  color: var(--dsw-alias-label-primary, inherit);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+}
+
+.dsh-invest-downloads-dialog.is-wide {
+  width: min(700px, calc(100vw - 32px));
+}
+
+.dsh-invest-downloads-dialog.is-date {
+  width: min(300px, calc(100vw - 32px));
+}
+
+.dsh-invest-downloads-dialog-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dsh-invest-downloads-dialog-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.dsh-invest-downloads-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.dsh-invest-downloads-dialog-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.dsh-invest-downloads-dialog-label {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-downloads-dialog-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.dsh-invest-downloads-dialog-hint {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-downloads-dialog-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 6px 9px;
+  border: 1px solid var(--dsw-alias-state-error-primary, currentColor);
+  border-radius: 8px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--dsw-alias-state-error-primary, inherit);
+}
+
+.dsh-invest-downloads-dialog-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+/* 三选一/预设组里选中的那个:边框与文字都换品牌色,不靠只改背景(深色下看不见)。 */
+.dsh-invest-downloads-action[aria-pressed='true'] {
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+  color: var(--dsw-alias-brand-text, inherit);
+}
+
+.dsh-invest-downloads-select {
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 7px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 11.5px;
+}
+
+.dsh-invest-downloads-tfs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.dsh-invest-downloads-tf {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-downloads-tf input {
+  margin: 0;
+  accent-color: var(--dsw-alias-brand-primary, #3a6ff8);
+}
+
+.dsh-invest-downloads-number {
+  width: 68px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 11px;
+}
+
+/* ---------- 月历 ---------- */
+
+.dsh-invest-downloads-calendar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dsh-invest-downloads-month {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-downloads-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  cursor: pointer;
+}
+
+.dsh-invest-downloads-icon-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.dsh-invest-downloads-icon-button:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, #3a6ff8));
+  outline-offset: 1px;
+}
+
+.dsh-invest-downloads-weekdays,
+.dsh-invest-downloads-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.dsh-invest-downloads-weekday {
+  text-align: center;
+  font-size: 10px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-downloads-day {
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.dsh-invest-downloads-day:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover, transparent);
+}
+
+.dsh-invest-downloads-day[data-selected='true'] {
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+  color: var(--dsw-alias-brand-text, inherit);
+}
+
+.dsh-invest-downloads-day:disabled {
+  cursor: not-allowed;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  opacity: 0.45;
+}
+
+.dsh-invest-downloads-day:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, #3a6ff8));
+  outline-offset: 1px;
+}
+
+/* 月历首行前面的空位:只是占位,不画按钮外观。 */
+.dsh-invest-downloads-day.is-blank {
+  cursor: default;
+}
+
+/* ---------- 标的选择器 ---------- */
+
+.dsh-invest-downloads-symbol-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-height: 0;
+}
+
+.dsh-invest-downloads-symbol-main {
+  display: flex;
+  flex: 2 1 280px;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.dsh-invest-downloads-symbol-side {
+  display: flex;
+  flex: 1 1 150px;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding-left: 10px;
+  border-left: 1px solid var(--dsw-alias-border-l1, currentColor);
+}
+
+.dsh-invest-downloads-symbol-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  max-height: min(46vh, 320px);
+  overflow-y: auto;
+  list-style: none;
+}
+
+.dsh-invest-downloads-symbol-row {
+  width: 100%;
+  padding: 4px 7px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-invest-downloads-symbol-row:hover {
+  background: var(--dsw-alias-interactive-bg-hover, transparent);
+}
+
+.dsh-invest-downloads-symbol-row[aria-pressed='true'] {
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+  color: var(--dsw-alias-brand-text, inherit);
+}
+
+.dsh-invest-downloads-symbol-row:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, #3a6ff8));
+  outline-offset: -1px;
+}
+
+.dsh-invest-downloads-symbol-selected {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 40px;
+  max-height: min(46vh, 320px);
+  overflow-y: auto;
+}
+
+.dsh-invest-downloads-symbol-chip {
+  padding: 2px 7px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.dsh-invest-downloads-symbol-chip:hover {
+  color: var(--dsw-alias-state-error-primary, inherit);
+  border-color: var(--dsw-alias-state-error-primary, currentColor);
+}
+
+.dsh-invest-downloads-symbol-chip:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, #3a6ff8));
+  outline-offset: 1px;
+}
+
 /* 窄栏里标题与返回允许换行;四个 tab 收窄内边距,不靠横向滚动。 */
 @container dsh-invest-trade (max-width: 560px) {
   .dsh-invest-downloads-head {
@@ -11710,6 +12067,11 @@ const CSS = `
 
   .dsh-invest-downloads-tab {
     padding: 6px 7px;
+  }
+
+  /* 页头的「新建下载」换行后不要再顶到右边,否则会独占一行并悬在中间。 */
+  .dsh-invest-downloads-new {
+    margin-left: 0;
   }
 }
 `;

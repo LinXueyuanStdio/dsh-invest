@@ -58,7 +58,7 @@ export interface TaskListProps {
   readonly onResume: (intentIds: readonly string[]) => void;
   readonly onRetry: (intentIds: readonly string[]) => void;
   readonly onDetail: (taskId: string) => void;
-  /** 空列表时的「下载最近 90 天」模板。 */
+  /** 空列表时的模板:打开新建表单并预填近 90 天(不是直接建任务)。 */
   readonly onNew: () => void;
 }
 
