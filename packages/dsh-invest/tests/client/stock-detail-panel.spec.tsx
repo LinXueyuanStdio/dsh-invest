@@ -360,3 +360,55 @@ describe('depth tab', () => {
     }
   });
 });
+
+describe('Vela colors', () => {
+  test('根上的颜色变量来自 renderer.get，并在配置/主题变化后更新', async () => {
+    let onChange: (() => void) | undefined;
+    let onTheme: (() => void) | undefined;
+    let up = '#111111';
+    let down = '#222222';
+    const chart: StockDetailChart = {
+      symbol: 'TENCENT.HOST:600519',
+      on: (event, handler) => {
+        if (event === 'theme:changed') onTheme = handler;
+        return () => {};
+      },
+      renderer: {
+        get: (key) => (key === 'upColor' ? up : down),
+        onConfigChanged: (cb) => { onChange = cb; return () => {}; },
+      },
+    };
+    const { view } = renderPanel({ chart });
+    await flush(async () => {});
+    const root = view.query('[data-testid="stock-detail-panel"]') as HTMLElement;
+    expect(root.getAttribute('data-up-color')).toBe('#111111');
+    expect(root.getAttribute('data-down-color')).toBe('#222222');
+    expect(root.style.getPropertyValue('--dsh-detail-up')).toBe('#111111');
+    up = '#333333';
+    down = '#444444';
+    await flush(async () => { onChange?.(); onTheme?.(); });
+    expect(root.getAttribute('data-up-color')).toBe('#333333');
+    expect(root.getAttribute('data-down-color')).toBe('#444444');
+    view.unmount();
+    document.body.replaceChildren();
+  });
+
+  test('读色失败时退回 Vela 默认，不崩', async () => {
+    const chart: StockDetailChart = {
+      symbol: 'TENCENT.HOST:600519',
+      on: () => () => {},
+      renderer: {
+        get: () => { throw new Error('unsupported'); },
+        getConfig: () => ({}),
+        onConfigChanged: () => () => {},
+      },
+    };
+    const { view } = renderPanel({ chart });
+    await flush(async () => {});
+    const root = view.query('[data-testid="stock-detail-panel"]') as HTMLElement;
+    expect(root.getAttribute('data-up-color')).toBe('#0ecb81');
+    expect(root.getAttribute('data-down-color')).toBe('#f6465d');
+    view.unmount();
+    document.body.replaceChildren();
+  });
+});
