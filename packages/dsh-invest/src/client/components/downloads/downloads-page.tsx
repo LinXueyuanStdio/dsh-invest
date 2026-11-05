@@ -1,42 +1,391 @@
 /**
- * 行情湖「下载历史数据」页壳:标题、返回、只读提示与四个面板 tab。
+ * 行情湖「下载历史数据」页壳:标题、返回、只读提示与四个面板 tab,外加任务列表。
  *
  * 它是投资策略 tab 正文里的**局部视图**,不是 shell 路由(策略 tab 只注册了
  * `page`,切路由就没有回到策略的入口)。面板内容由后续任务填进来,这一层只定
  * 页面的骨架、tab 语义与可断言的落点。
  *
+ * ### 数据加载
+ *
+ * 一条 Intent 可能带 533 个标的,而序列行是按标的、按 `(kind,tf)` 的 —— 卡片上的
+ * 进度只能从**这页真拿到的序列行**算。所以顺序是:先 `listIntents()`(只读标记与
+ * 版本也在这里),再按 `intentId` 用 `limit=200` + `cursor` 翻完每条 Intent 的序列,
+ * 合并后交给 `projectTasks`。不拿 Intent 自带的百分比冒充卡片进度:同一标的在两条
+ * Intent 下的分母不同。
+ *
+ * ### 失败与空
+ *
+ * 读失败落到一句可重试的说明(重试点跟着失败点走,不让用户刷新页面 —— 刷新会丢
+ * tab 与搜索条件);一条 Intent 都没有时落到「下载最近 90 天」模板。永不落进永恒的
+ * 转圈。
+ *
  * @module dsh-invest/client/components/downloads/downloads-page
  */
 
 import { ArrowLeft } from 'lucide-react';
-import { useState, type ReactElement } from 'react';
-import type { DownloadsApi } from '../../downloads-api.ts';
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
+import {
+  createDownloadsApi,
+  DownloadsRequestError,
+  type CoverageSegmentView,
+  type CoverageStatus,
+  type DownloadsApi,
+  type SeriesView,
+  type SeriesWantView,
+} from '../../downloads-api.ts';
+import { projectTasks, type TaskView } from '../../downloads-workspace.ts';
 import type { Translate } from '../../i18n.ts';
+import { TaskList } from './task-list.tsx';
 
 /** 四个面板;顺序就是 tab 的显示顺序。 */
 const TABS = ['tasks', 'coverage', 'markets', 'storage'] as const;
 /** 一个 tab 的 id。 */
 type TabId = (typeof TABS)[number];
 
+/** 序列行每页多少:host 的上限,也是它一次愿意算的最大页。 */
+const SERIES_PAGE = 200;
+/**
+ * 翻页上限。
+ *
+ * `nextCursor` 是 host 给的;客户端不能假设它一定收敛(一个坏掉的 cursor 会让循环
+ * 永远转下去)。50 页 × 200 行 = 一万条序列,已经远超声明的上限。
+ */
+const SERIES_PAGE_LIMIT = 50;
+
+/** 「最近 90 天」模板的窗口。 */
+const TEMPLATE_DAYS = 90;
+const DAY_MS = 86_400_000;
+
+/** 页面的加载态。 */
+type LoadState =
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'ready'; readonly readOnly: boolean; readonly tasks: readonly TaskView[] }
+  | { readonly kind: 'error'; readonly message: string };
+
 /** 下载页入参。 */
 export interface DownloadsPageProps {
   readonly t: Translate;
   /**
-   * 行情湖客户端;缺省由页面自己取的壳客户端提供。
+   * 行情湖客户端;缺省由页面自己取。
    *
-   * 壳阶段还不读数据,但接缝先定下来:注入它是测试唯一能把假 API 送进来的方式。
+   * 它是测试唯一能把假 API 送进来的方式,生产路径必须自己造一个 —— 否则下载页在
+   * 真实部署里永远是空的。
    */
   readonly api?: DownloadsApi;
   readonly onBack: () => void;
 }
 
 /**
- * 下载历史数据页壳。
- * @param props - 见 {@link DownloadsPageProps}。
- * @returns 页面骨架。
+ * 覆盖段的优先级(小的先赢):两条行对同一段时间给出不同说法时取更"有数据"的那个。
+ *
+ * `verified-empty` / `closed` 是核对过的空档,比「没下过」强;`missing` 比 `unknown`
+ * 强一点点(前者是查过的缺口,后者是说不清)。反过来的合并会让一条更旧的行把
+ * `covered` 覆盖成 `missing`,卡片进度就会凭空掉下去。
  */
-export function DownloadsPage({ t, onBack }: DownloadsPageProps): ReactElement {
+const STATUS_RANK: Readonly<Record<CoverageStatus, number>> = {
+  covered: 0,
+  'verified-empty': 1,
+  closed: 2,
+  missing: 3,
+  unknown: 4,
+};
+
+/**
+ * 把同一 `seriesId` 的多行合成一行。
+ *
+ * ### 为什么必须合成
+ *
+ * `GET /lake/series?intentId=` 是**按 Intent 裁剪**的:两条 Intent 要同一条序列时,
+ * host 回两行,各自带着自己窗口的覆盖段与 `wantedBy:[自己]`。直接拼起来交给
+ * `projectTasks`,同一条序列只会保留第一行 —— 第二条 Intent 的成员资格、它的
+ * paused/blocked 事实、以及它那段窗口就全丢了(表现:follow all/rank 的卡消失或状态
+ * 不对,进度只算一条 Intent 的窗口)。
+ *
+ * 合并口径:
+ * - `wantedBy` 按 intentId 并集;同一条 Intent 的多行窗口取并集(`to: null` 是开放终点,
+ *   并集后仍是开放)。
+ * - `blockedBy` 并集。
+ * - `segments` 按所有端点切片,每个子区间取覆盖它的行里**优先级最高**的状态,相邻同状态
+ *   再合并。
+ * - `from`/`to` 取端点并集;`parts`/`tailRows`/`bytes` 取各行最大值 —— 它们是「这条序列有
+ *   没有事实」的判据,不是可相加的窗口量,相加会把同一条序列算两遍。
+ *
+ * 只有一行时原样返回(没有需要合并的事实)。
+ * @param rows - 分页读回来的序列行,可含同一 `seriesId` 的多行。
+ * @returns 每个 `seriesId` 一行。
+ */
+export function mergeSeriesRows(rows: readonly SeriesView[]): readonly SeriesView[] {
+  const groups = new Map<string, SeriesView[]>();
+  for (const row of rows) {
+    const group = groups.get(row.seriesId);
+    if (group === undefined) groups.set(row.seriesId, [row]);
+    else group.push(row);
+  }
+  return [...groups.values()].map((group) => (group.length === 1 ? group[0]! : mergeSeriesGroup(group)));
+}
+
+function mergeSeriesGroup(group: readonly SeriesView[]): SeriesView {
+  const first = group[0]!;
+  const wanted = new Map<string, SeriesWantView>();
+  const blocked: string[] = [];
+  const blockedSeen = new Set<string>();
+  const segments: CoverageSegmentView[] = [];
+  let parts = 0;
+  let tailRows = 0;
+  let bytes = 0;
+  let firstTs: number | undefined;
+  let lastTs: number | undefined;
+
+  for (const row of group) {
+    for (const want of row.wantedBy) {
+      const seen = wanted.get(want.intentId);
+      if (seen === undefined) {
+        wanted.set(want.intentId, want);
+        continue;
+      }
+      // 同一条 Intent 的多行窗口取并集;开放终点并上任何东西仍是开放。
+      const to = seen.to === null || want.to === null ? null : Math.max(seen.to, want.to);
+      wanted.set(want.intentId, { ...seen, from: Math.min(seen.from, want.from), to });
+    }
+    for (const intentId of row.blockedBy ?? []) {
+      if (blockedSeen.has(intentId)) continue;
+      blockedSeen.add(intentId);
+      blocked.push(intentId);
+    }
+    parts = Math.max(parts, row.parts);
+    tailRows = Math.max(tailRows, row.tailRows);
+    bytes = Math.max(bytes, row.bytes);
+    if (row.firstTs !== undefined) firstTs = firstTs === undefined ? row.firstTs : Math.min(firstTs, row.firstTs);
+    if (row.lastTs !== undefined) lastTs = lastTs === undefined ? row.lastTs : Math.max(lastTs, row.lastTs);
+    segments.push(...row.segments);
+  }
+
+  return {
+    ...first,
+    ...(firstTs === undefined ? {} : { firstTs }),
+    ...(lastTs === undefined ? {} : { lastTs }),
+    parts,
+    tailRows,
+    bytes,
+    segments: mergeSegments(segments),
+    wantedBy: [...wanted.values()],
+    ...(blocked.length === 0 ? {} : { blockedBy: blocked }),
+  };
+}
+
+/**
+ * 按端点切片后逐个子区间取最高优先级状态。
+ *
+ * 只合并**真的被某一行覆盖**的子区间:两条行窗口之间的空档没有谁表过态,捏一个
+ * `missing` 出来等于替 host 编事实。空档仍然计入进度分母(它确实没被覆盖)。
+ */
+function mergeSegments(segments: readonly CoverageSegmentView[]): readonly CoverageSegmentView[] {
+  if (segments.length === 0) return [];
+  const bounds = [...new Set(segments.flatMap((segment) => [segment.from, segment.to]))]
+    .sort((left, right) => left - right);
+  const merged: CoverageSegmentView[] = [];
+  for (let index = 0; index < bounds.length - 1; index += 1) {
+    const from = bounds[index]!;
+    const to = bounds[index + 1]!;
+    if (to <= from) continue;
+    let best: CoverageSegmentView | undefined;
+    for (const segment of segments) {
+      // 端点已经切过片,所以「覆盖子区间」就是两端都包住。
+      if (segment.from > from || segment.to < to) continue;
+      if (best === undefined || STATUS_RANK[segment.status] < STATUS_RANK[best.status]) best = segment;
+    }
+    if (best === undefined) continue;
+    const last = merged[merged.length - 1];
+    if (last !== undefined && last.to === from && last.status === best.status && last.reason === best.reason) {
+      merged[merged.length - 1] = {
+        from: last.from,
+        to,
+        status: best.status,
+        ...(best.reason === undefined ? {} : { reason: best.reason }),
+      };
+      continue;
+    }
+    merged.push({
+      from,
+      to,
+      status: best.status,
+      ...(best.reason === undefined ? {} : { reason: best.reason }),
+    });
+  }
+  return merged;
+}
+
+/**
+ * 一条 Intent 的全部序列行。
+ *
+ * 按 `cursor` 翻到 `nextCursor === null`;同一次翻页里同一 `seriesId` 只留第一行
+ * (分页边界上的重复不该让卡片把同一条序列算两次)。**跨 Intent** 的同一序列不在这里
+ * 去重 —— 它们要先合并窗口与成员,见 {@link mergeSeriesRows}。
+ * @param api - 行情湖客户端。
+ * @param intentId - 要拉序列的 Intent。
+ * @returns 合并后的序列行。
+ */
+async function allSeriesOf(api: DownloadsApi, intentId: string): Promise<readonly SeriesView[]> {
+  const rows = new Map<string, SeriesView>();
+  let cursor: string | undefined;
+  for (let page = 0; page < SERIES_PAGE_LIMIT; page += 1) {
+    const result = await api.listSeries({
+      intentId,
+      limit: SERIES_PAGE,
+      ...(cursor === undefined ? {} : { cursor }),
+    });
+    for (const row of result.series) {
+      if (!rows.has(row.seriesId)) rows.set(row.seriesId, row);
+    }
+    if (result.nextCursor === null) return [...rows.values()];
+    cursor = result.nextCursor;
+  }
+  return [...rows.values()];
+}
+
+/**
+ * 读一次页面需要的全部事实。
+ * @param api - 行情湖客户端。
+ * @returns 只读标记与投影后的任务卡。
+ */
+async function loadDownloads(api: DownloadsApi): Promise<{ readOnly: boolean; tasks: readonly TaskView[] }> {
+  const [intents, suppressions] = await Promise.all([api.listIntents(), api.listSuppressions()]);
+  // 每条 Intent 一次序列读:并发发出,但每条自己按 cursor 翻页。
+  const pages = await Promise.all(intents.intents.map((intent) => allSeriesOf(api, intent.id)));
+  // 每条 Intent 的行是按它自己的窗口裁过的;同一条序列的多行必须先合并,否则
+  // projectTasks 会丢成员资格与另一段窗口。
+  const series = mergeSeriesRows(pages.flat());
+  return { readOnly: intents.readOnly, tasks: projectTasks(intents.intents, series, suppressions) };
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * 下载历史数据页。
+ * @param props - 见 {@link DownloadsPageProps}。
+ * @returns 页面。
+ */
+export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElement {
   const [tab, setTab] = useState<TabId>('tasks');
+  /*
+   * 没有注入客户端时自己造一个:生产路径上没有谁来传 api,一个永远不读数据的页面
+   * 等同于坏了。`globalThis.fetch` 在调用时才取,测试替身仍能整体替换。
+   */
+  const client = useMemo(
+    () => api ?? createDownloadsApi((input, init) => globalThis.fetch(input, init)),
+    [api],
+  );
+  const [state, setState] = useState<LoadState>({ kind: 'loading' });
+  const [reloadKey, setReloadKey] = useState(0);
+  const [actionError, setActionError] = useState<string | undefined>(undefined);
+  const [detailTaskId, setDetailTaskId] = useState<string | undefined>(undefined);
+
+  const reload = useCallback((): void => { setReloadKey((count) => count + 1); }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    setState({ kind: 'loading' });
+    void loadDownloads(client).then(
+      (result) => { if (!cancelled) setState({ kind: 'ready', ...result }); },
+      (error: unknown) => { if (!cancelled) setState({ kind: 'error', message: messageOf(error) }); },
+    );
+    return () => { cancelled = true; };
+  }, [client, reloadKey]);
+
+  /**
+   * 跑一个写入口,失败折成一句可读的话,成功与否都重读事实。
+   *
+   * 不乐观改写本地状态:暂停/重试的结果由 host 投影,客户端猜一个只会让卡片先对后错。
+   */
+  const act = useCallback((run: (target: DownloadsApi) => Promise<unknown>): void => {
+    void (async () => {
+      try {
+        await run(client);
+        setActionError(undefined);
+      } catch (error) {
+        setActionError(
+          error instanceof DownloadsRequestError && error.readOnly
+            ? t('downloads.readonly')
+            : t('downloads.actionError', { message: messageOf(error) }),
+        );
+      } finally {
+        reload();
+      }
+    })();
+  }, [client, reload, t]);
+
+  /**
+   * 空列表的一键模板:对第一个可用市场拉最近 90 天的全部序列。
+   *
+   * 「模板」在这里是**真的一次下载**,不是一个占位按钮;更完整的选择交给新建下载
+   * 对话框(后续任务),它接管这个入口。
+   */
+  const startTemplate = useCallback((): void => {
+    act(async (target) => {
+      const markets = await target.listMarkets();
+      const market = markets.markets.find((one) => one.enabled && one.symbols > 0);
+      if (market === undefined) throw new Error(t('downloads.empty.noMarket'));
+      const to = Date.now();
+      await target.createStatic({
+        action: 'static',
+        venue: market.venue,
+        marketType: market.marketType,
+        selector: { kind: 'all' },
+        kinds: market.kinds,
+        tfs: market.timeframes,
+        from: to - TEMPLATE_DAYS * DAY_MS,
+        to,
+      });
+    });
+  }, [act, t]);
+
+  const readOnly = state.kind === 'ready' && state.readOnly;
+  const tasks = state.kind === 'ready' ? state.tasks : [];
+  const detail = detailTaskId === undefined ? undefined : tasks.find((task) => task.taskId === detailTaskId);
+
+  const tasksPanel = (
+    <>
+      {state.kind === 'loading' ? (
+        <p className="dsh-invest-downloads-placeholder" data-testid="downloads-task-loading">{t('downloads.loading')}</p>
+      ) : null}
+      {state.kind === 'error' ? (
+        <div className="dsh-invest-downloads-error" data-testid="downloads-task-error" role="alert">
+          <p>{t('downloads.loadError')} {state.message}</p>
+          <button type="button" className="dsh-invest-downloads-action" data-action="retry-load" onClick={reload}>
+            {t('error.retry')}
+          </button>
+        </div>
+      ) : null}
+      {state.kind === 'ready' ? (
+        <>
+          <TaskList
+            t={t}
+            tasks={tasks}
+            readOnly={readOnly}
+            onPause={(intentId) => { act((target) => target.pauseIntent(intentId)); }}
+            onResume={(intentId) => { act((target) => target.resumeIntent(intentId)); }}
+            onRetry={(intentId) => { act((target) => target.retryIntent(intentId)); }}
+            onDetail={setDetailTaskId}
+            onNew={startTemplate}
+          />
+          {detail === undefined ? null : (
+            <div className="dsh-invest-downloads-detail" data-testid="downloads-task-detail">
+              <p>{detail.symbol} · {t('downloads.detail.intents', { count: detail.intentIds.length })}</p>
+              <button type="button" className="dsh-invest-downloads-action" data-action="detail-close" onClick={() => { setDetailTaskId(undefined); }}>
+                {t('downloads.detail.close')}
+              </button>
+            </div>
+          )}
+        </>
+      ) : null}
+      {actionError === undefined ? null : (
+        <p className="dsh-invest-downloads-action-error" data-testid="downloads-action-error" role="alert">{actionError}</p>
+      )}
+    </>
+  );
+
   return (
     <section className="dsh-invest-downloads-page" data-testid="downloads-page" aria-label={t('downloads.title')}>
       <div className="dsh-invest-downloads-head">
@@ -47,12 +396,15 @@ export function DownloadsPage({ t, onBack }: DownloadsPageProps): ReactElement {
         <h2 className="dsh-invest-downloads-title">{t('downloads.title')}</h2>
       </div>
       {/*
-        * 只读是写操作的禁用条件:黄条先常驻,等页面读到信封里的 `readOnly` 再
-        * 决定画不画。文案本身必须可断言 —— 只靠颜色在测试里读不出来。
+        * 只读是写操作的禁用条件:黄条只在 `listIntents()` 明确回报 readOnly 时画。
+        * 读之前不画 —— 把「还不知道」画成「只读」会让人以为按钮坏了。文案本身必须
+        * 可断言:只靠颜色在测试里读不出来。
         */}
-      <p className="dsh-invest-downloads-readonly" data-testid="downloads-readonly" role="status">
-        {t('downloads.readonly')}
-      </p>
+      {readOnly ? (
+        <p className="dsh-invest-downloads-readonly" data-testid="downloads-readonly" role="status">
+          {t('downloads.readonly')}
+        </p>
+      ) : null}
       <div className="dsh-invest-downloads-tabs" role="tablist" aria-label={t('downloads.title')}>
         {TABS.map((one) => (
           <button
@@ -71,15 +423,25 @@ export function DownloadsPage({ t, onBack }: DownloadsPageProps): ReactElement {
           </button>
         ))}
       </div>
-      <div
-        className="dsh-invest-downloads-panel"
-        role="tabpanel"
-        id={`downloads-panel-${tab}`}
-        data-testid={`downloads-panel-${tab}`}
-        aria-labelledby={`downloads-tab-${tab}`}
-      >
-        <p className="dsh-invest-downloads-placeholder">{t('downloads.panelEmpty')}</p>
-      </div>
+      {/*
+        * 四个面板都渲染,非当前 tab 用 `hidden`:aria-controls 永远指得到真实元素,
+        * 切 tab 也不销毁另一个面板里的滚动位置与状态。
+        */}
+      {TABS.map((one) => (
+        <div
+          key={one}
+          className="dsh-invest-downloads-panel"
+          role="tabpanel"
+          id={`downloads-panel-${one}`}
+          data-testid={`downloads-panel-${one}`}
+          aria-labelledby={`downloads-tab-${one}`}
+          hidden={tab !== one}
+        >
+          {one === 'tasks'
+            ? tasksPanel
+            : <p className="dsh-invest-downloads-placeholder">{t('downloads.panelEmpty')}</p>}
+        </div>
+      ))}
     </section>
   );
 }
