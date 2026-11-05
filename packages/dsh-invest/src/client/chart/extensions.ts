@@ -48,6 +48,7 @@ import { withSessionHeader } from '../session.ts';
 import { getSessionId, getShell } from '../shell.ts';
 import { mountOrderPanel } from './order-panel.ts';
 import { mountStockDetailPanel } from './stock-detail-panel.ts';
+import type { StockDetailChart } from '../components/stock-detail-panel.tsx';
 import { createDetailApi } from '../detail-api.ts';
 import type { DetailSection } from '../../shared/detail.ts';
 import { currentWatchlistPanelView } from '../invest/panel-host.ts';
@@ -1325,14 +1326,37 @@ export function installVelaExtensions(): void {
     resizable: true,
     maximizable: true,
     mount(ctx, body, header) {
-      let chart: unknown;
+      /*
+       * Vela 的 `WidgetContext.symbol` 是 live getter，而 `Vela` 实例本身没有
+       * `symbol` 字段（它把市场放在 `market` 里）。面板只认一个窄适配器：
+       * symbol 从 ctx 读，事件/颜色从当前 Vela 实例读。
+       */
+      const chartOf = (): StockDetailChart => (current ?? ctx.chart) as StockDetailChart;
+      let current: unknown;
       try {
-        chart = ctx.chart;
+        current = ctx.chart;
       } catch {
-        chart = undefined;
+        current = undefined;
       }
+      const chartView: StockDetailChart = {
+        get symbol() { return ctx.symbol; },
+        on(event: 'market:changed' | 'theme:changed', handler: () => void): () => void {
+          try {
+            return chartOf().on(event, handler);
+          } catch {
+            return () => {};
+          }
+        },
+        get renderer() {
+          try {
+            return chartOf().renderer;
+          } catch {
+            return undefined;
+          }
+        },
+      };
       const handle = mountStockDetailPanel({
-        chart: chart as never,
+        chart: chartView,
         body,
         header,
         locale: bridgeOf()?.locale() ?? 'zh',
@@ -1340,7 +1364,7 @@ export function installVelaExtensions(): void {
         tabStore: detailTabStore(),
       });
       return {
-        onChart: (next) => { handle.onChart(next as never); },
+        onChart: (next) => { current = next; handle.onChart(chartView); },
         onOpen: () => { handle.onOpen(); },
         destroy: () => { handle.destroy(); },
       };
