@@ -461,3 +461,35 @@ export async function createIntent(
     return { intent, revision: next.revision };
   });
 }
+
+/**
+ * 删除一条 Intent（只删命令本身，**不**碰暂停/完成/尝试事实）。
+ *
+ * 与 `createIntent` 同一条互斥链，所以并发的「建 / 删」不会互相丢更新。删除是用户
+ * 明确的动作：只删 Intent 而不清暂停/完成会留下指向不存在 Intent 的孤儿事实，所以
+ * 路由层随后清那两份（`suppressions.ts` / `completions.ts` 的同名删除入口）；
+ * 尝试日志是历史，保留。
+ *
+ * @returns `removed=false` 表示本来就没有这条 Intent（revision 不变，不写盘）。
+ */
+export async function removeIntent(
+  root: string,
+  intentId: string,
+): Promise<{ removed: boolean; revision: number }> {
+  if (typeof intentId !== 'string' || intentId === '') {
+    throw new TypeError('lake: Intent 输入不合法（intentId 不是非空字符串）');
+  }
+  return withSeriesLock(intentsPath(root), async () => {
+    const current = await readIntents(root);
+    const intents = current.intents.filter((intent) => intent.id !== intentId);
+    if (intents.length === current.intents.length) {
+      return { removed: false, revision: current.revision };
+    }
+    const next = await writeIntentsUnlocked(
+      root,
+      { version: 1, revision: current.revision, intents },
+      current.revision,
+    );
+    return { removed: true, revision: next.revision };
+  });
+}

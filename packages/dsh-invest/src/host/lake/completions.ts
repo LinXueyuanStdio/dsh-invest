@@ -190,3 +190,25 @@ export function completionOf(file: CompletionsFile, intentId: string): Completio
   const completion = file.items[intentId];
   return completion === undefined ? undefined : { resolvedTo: completion.resolvedTo, at: completion.at };
 }
+
+/**
+ * 删掉某个 Intent 的完成事实（Intent 被删除时调用）。
+ *
+ * @returns 规范化后的文件；本来没有这条时不写盘、原样返回。
+ */
+export async function removeCompletion(
+  root: string,
+  intentId: string,
+): Promise<CompletionsFile> {
+  if (typeof intentId !== 'string' || intentId === '') {
+    throw new TypeError('lake: 完成事实不合法（intentId 不是非空字符串）');
+  }
+  return withSeriesLock(completionsPath(root), async () => {
+    const current = await readCompletions(root);
+    if (!Object.hasOwn(current.items, intentId)) return current;
+    const items = Object.fromEntries(
+      Object.entries(current.items).filter(([id]) => id !== intentId),
+    );
+    return writeCompletionsUnlocked(root, { version: 1, items });
+  });
+}
