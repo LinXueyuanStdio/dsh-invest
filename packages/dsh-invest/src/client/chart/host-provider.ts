@@ -40,6 +40,8 @@ import type {
   SymbolDescriptor,
   SymbolInfo,
 } from '@luxalgo/vela';
+import type { ProviderVenueInfo } from '../../shared/sources.ts';
+import { normalizeVenueClock, velaSessionOf, type VenueClock } from '../../shared/venue-clock.ts';
 import { shouldPollNow } from '../panel-visibility.ts';
 import { withSessionHeader } from '../session.ts';
 import { sharedMarketStream, type MarketStream } from './market-stream.ts';
@@ -96,42 +98,54 @@ const MAX_TRANSPORT_LIMIT = 5000;
 const PROGRESSIVE_PAGE_BARS = 1_000;
 /** 推送连不上时的轮询间隔;与 Vela 自己对无 `subscribe` 的 provider 用的节奏一致。 */
 const FALLBACK_POLL_MS = 3_000;
-/** 加密资产的图标 CDN(与 Vela 内置 provider 同一家;CORS 干净,不会污染导出画布)。 */
-const CRYPTO_ICON_BASE = 'https://crypto-icons.ledger.com';
 
 /**
- * 插件 venue 的周期表(由 `/sources` 的 venue 元数据或 `ctx.invest.charts` 填)。
+ * 插件 venue 的元数据(由 `/sources` 的 venue 投影填)。
  *
- * 核心不再自带任何交易所(微内核),所以这张表是产物层面**唯一**的周期来源;
- * 表是模块级的,因为 `createHostProvider` 可能在 sources 到达之前就被页面造好了 ——
- * `info()` 读的是**当下**的表,不是构造那一刻的快照。
+ * 核心不再自带任何交易所(微内核),所以这张表是产物层面**唯一**的周期/能力/
+ * 时钟/图标来源;表是模块级的,因为 `createHostProvider` 可能在 sources 到达之前
+ * 就被页面造好了 —— `info()` 读的是**当下**的表,不是构造那一刻的快照。
  */
-const HOST_TIMEFRAMES = new Map<string, readonly string[]>();
+const HOST_VENUES_META = new Map<string, ProviderVenueInfo>();
 
 /**
- * 按最长 id 前缀找周期表。
+ * 按最长 id 前缀找元数据。
  *
- * 派生源是同一个上游的多个身份(`binance_spot_*`),频道与周期都与 base 相同。
- * 只认 `_` 边界,避免 `coinbasex` 误吃 `coinbase`。
+ * 派生源是同一个上游的多个身份(`binance_spot_*`),频道、周期、图标都与 base
+ * 相同。只认 `_` 边界,避免 `coinbasex` 误吃 `coinbase`。
  * @param venueId - 派生源 id(小写)。
- * @returns 前缀命中的周期表,或 undefined。
+ * @returns 前缀命中的元数据,或 undefined。
  */
-function longestPrefixOf(venueId: string): readonly string[] | undefined {
-  let best: { readonly id: string; readonly timeframes: readonly string[] } | undefined;
-  for (const [id, timeframes] of HOST_TIMEFRAMES) {
+function longestPrefixOf(venueId: string): ProviderVenueInfo | undefined {
+  let best: { readonly id: string; readonly meta: ProviderVenueInfo } | undefined;
+  for (const [id, meta] of HOST_VENUES_META) {
     if (!venueId.startsWith(`${id}_`)) continue;
-    if (best === undefined || id.length > best.id.length) best = { id, timeframes };
+    if (best === undefined || id.length > best.id.length) best = { id, meta };
   }
-  return best?.timeframes;
+  return best?.meta;
 }
 
 /**
- * 登记一个插件 venue 的周期表。
- * @param venueId - venue id(大小写不敏感)。
- * @param timeframes - 该源支持的 Vela 周期。
+ * 登记一个插件 venue 的整份 wire 元数据。
+ *
+ * 覆盖写:设置页重新读 `/sources` 时同 id 应该拿到新周期/新图标,而不是让第一份
+ * 永远赢。宿主侧注册表的同 id 拒绝已经保证了「谁先注册」这件事只发生一次。
+ * @param info - `/sources` 里的 `venue` 投影。
  */
-export function registerHostTimeframes(venueId: string, timeframes: readonly string[]): void {
-  HOST_TIMEFRAMES.set(venueId, [...timeframes]);
+export function registerHostVenue(info: ProviderVenueInfo): void {
+  const id = info.id.trim().toLowerCase();
+  if (id === '') return;
+  HOST_VENUES_META.set(id, { ...info, timeframes: [...info.timeframes] });
+}
+
+/**
+ * 取一个 venue 的元数据:精确 id → 最长 `_` 前缀。
+ * @param venueId - provider id。
+ * @returns 元数据或 undefined(交易所 Key 派生源在测试/旧宿主下会走这里)。
+ */
+function metaOf(venueId: string): ProviderVenueInfo | undefined {
+  const id = venueId.trim().toLowerCase();
+  return HOST_VENUES_META.get(id) ?? longestPrefixOf(id);
 }
 
 /** 把任意值收成普通对象;不是对象时 null。 */
@@ -230,6 +244,41 @@ function quoteAssetOf(symbol: Pick<SymbolDescriptor, 'description'>): string {
 }
 
 /**
+ * 把时钟写进 `syminfo.*`。
+ *
+ * `session_extended` 在非 24x7 时**总是给**：Vela 在缺省时把整日
+ * `00:00–24:00` 当扩展时段，会在图上把整圈都涂成盘前/盘后。
+ * @param info - 正在组装的 `SymbolInfo`。
+ * @param clock - 已规整的时钟；缺省 = 连续市场。
+ */
+function applyClock(info: SymbolInfo, clock: VenueClock | undefined): void {
+  const spec = velaSessionOf(clock);
+  info['timezone'] = clock?.timezone ?? 'Etc/UTC';
+  info['session'] = spec.session;
+  if (spec.sessionExtended !== undefined) info['session_extended'] = spec.sessionExtended;
+}
+
+/**
+ * 没有 `/symbol` 响应时，用 venue 级时钟组一份最小元数据。
+ *
+ * 场景：源没有目录（长桥）或 `capabilities.symbolInfo === false`。只要有时钟，
+ * 时段/时区就该生效；什么都没有时返回 undefined，让引擎自己兜底。
+ */
+function minimalSymbolInfo(venueId: string, ticker: string, clock: VenueClock | undefined): SymbolInfo | undefined {
+  const normalized = normalizeVenueClock(clock);
+  if (normalized === undefined) return undefined;
+  const prefix = providerNameOf(venueId);
+  const info: SymbolInfo = {
+    ticker,
+    tickerid: `${prefix}:${ticker}`,
+    prefix,
+    basecurrency: baseAssetOf({ ticker }),
+  };
+  applyClock(info, normalized);
+  return info;
+}
+
+/**
  * 把宿主的一条标的元数据映射成 Vela 的 `SymbolInfo`。
  *
  * 只填**知道**的键:引擎对缺席的键自己兜底,而填一个猜出来的价格精度会让价格轴
@@ -237,9 +286,15 @@ function quoteAssetOf(symbol: Pick<SymbolDescriptor, 'description'>): string {
  * @param venueId - venue id(拼 `PREFIX:TICKER`)。
  * @param ticker - 调用方给的 ticker。
  * @param value - 宿主 `/symbol` 的响应体。
+ * @param fallbackClock - 响应没带 clock 时用 venue 级时钟兜底。
  * @returns `syminfo.*` 的形状。
  */
-function symbolInfoOf(venueId: string, ticker: string, value: unknown): SymbolInfo {
+function symbolInfoOf(
+  venueId: string,
+  ticker: string,
+  value: unknown,
+  fallbackClock?: VenueClock,
+): SymbolInfo {
   const row = asRecord(value);
   if (row === null) throw new Error('宿主标的元数据形状不符:不是对象。');
   const found = row['ticker'];
@@ -261,10 +316,9 @@ function symbolInfoOf(venueId: string, ticker: string, value: unknown): SymbolIn
     // 与图表标题/持久化写法同一份:provider 名即前缀(不是交易所自己的品牌)。
     tickerid: `${prefix}:${ticker}`,
     prefix,
-    timezone: 'Etc/UTC',
-    session: '24x7',
     basecurrency: baseAssetOf(descriptor),
   };
+  applyClock(info, normalizeVenueClock(row['clock'] ?? fallbackClock));
   if (descriptor.description !== undefined) info['description'] = descriptor.description;
   if (descriptor.type !== undefined) info['type'] = descriptor.type;
   const quote = quoteAssetOf(descriptor);
@@ -274,6 +328,22 @@ function symbolInfoOf(venueId: string, ticker: string, value: unknown): SymbolIn
     info['pricescale'] = Math.round(1 / mintick);
   }
   return info;
+}
+
+/**
+ * 按 venue 声明的模板渲染标的图标。
+ *
+ * 模板过 wire（`/sources`），所以它是字符串而不是函数：`{ticker}` / `{base}`
+ * 两个占位符，未知占位符原样保留。没有模板 → undefined（首字母兜底，不制造 404）。
+ */
+function renderSymbolIcon(template: string, symbol: SymbolDescriptor): string | undefined {
+  const ticker = symbol.ticker.trim();
+  if (ticker === '') return undefined;
+  const base = baseAssetOf(symbol).trim();
+  const url = template
+    .replace(/\{ticker\}/g, encodeURIComponent(ticker))
+    .replace(/\{base\}/g, encodeURIComponent(base));
+  return url.trim() === '' ? undefined : url;
 }
 
 /** 把若干页 K 线合成一份升序、按 time 去重的数组(后到的页覆盖同 time 的旧值)。 */
@@ -336,6 +406,10 @@ export function createHostProvider(
     // 只带真的给了的窗口参数:宿主会据此判定「同一个 key 的哪个窗口」。
     if (range.from !== undefined) params.set('from', String(range.from));
     if (range.to !== undefined) params.set('to', String(range.to));
+    // Vela 只发 `regular` / `extended`;别的值原样发出去只会换回一个 400。
+    if (range.session === 'regular' || range.session === 'extended') {
+      params.set('session', range.session);
+    }
     const requested = range.limit ?? DEFAULT_LIMIT;
     params.set('limit', String(Math.min(MAX_TRANSPORT_LIMIT, Math.max(1, Math.floor(requested)))));
     const url = `${ROUTE_PREFIX}/data/${encodeURIComponent(venueId)}/bars?${params.toString()}`;
@@ -367,6 +441,10 @@ export function createHostProvider(
 
   const listSymbols = async (): Promise<SymbolDescriptor[]> => {
     if (symbols !== undefined) return symbols;
+    // 宿主已经把「这个源没有目录」写在 capabilities 里了：不再打一次注定 404 的请求。
+    if (metaOf(venueId)?.capabilities?.enumerate === false) {
+      throw new Error(`${venueId} 不提供标的列表。`);
+    }
     if (symbolsInFlight !== undefined) return symbolsInFlight;
     const url = `${ROUTE_PREFIX}/data/${encodeURIComponent(venueId)}/symbols`;
     const flight = (async (): Promise<SymbolDescriptor[]> => {
@@ -416,6 +494,9 @@ export function createHostProvider(
         const page = await getBars(ticker, timeframe, {
           ...(cursor === undefined ? {} : { to: cursor }),
           limit: Math.min(PROGRESSIVE_PAGE_BARS, remaining),
+          ...(range.session === 'regular' || range.session === 'extended'
+            ? { session: range.session }
+            : {}),
         });
         if (page.length === 0) break;
         pages.push(page);
@@ -432,18 +513,26 @@ export function createHostProvider(
     listSymbols,
 
     async getSymbolInfo(ticker: string): Promise<SymbolInfo | undefined> {
+      const meta = metaOf(venueId);
+      const fallbackClock = meta?.clock;
+      // 宿主说「没有逐标的元数据」：不请求；有时钟就用它合成一份最小的。
+      if (meta?.capabilities?.symbolInfo === false) {
+        return minimalSymbolInfo(venueId, ticker, fallbackClock);
+      }
       const url = `${ROUTE_PREFIX}/data/${encodeURIComponent(venueId)}/symbol?ticker=${encodeURIComponent(ticker)}`;
       const response = await doFetch(url, { method: 'GET', headers: withSessionHeader() });
-      if (response.status === 404) return undefined; // 源不认识它:让引擎自己兜底
+      if (response.status === 404) {
+        // 源不认识它 / 没有目录：有时钟仍然让时段生效，否则交给引擎兜底。
+        return minimalSymbolInfo(venueId, ticker, fallbackClock);
+      }
       const body = await bodyOf(response);
       if (!response.ok) throw new Error(errorText(body, response.status));
-      return symbolInfoOf(venueId, ticker, body);
+      return symbolInfoOf(venueId, ticker, body, fallbackClock);
     },
 
     resolveSymbolIcon(symbol: SymbolDescriptor): string | undefined {
-      const base = baseAssetOf(symbol).trim();
-      if (base === '') return undefined;
-      return `${CRYPTO_ICON_BASE}/${encodeURIComponent(base.toUpperCase())}.png`;
+      const template = metaOf(venueId)?.symbolIcon;
+      return template === undefined ? undefined : renderSymbolIcon(template, symbol);
     },
 
     /**
@@ -501,11 +590,34 @@ export function createHostProvider(
     /**
      * 开市窗口。
      *
-     * 内置源全是加密的 24×7:整段区间都是连续开市,连节假日都没有。接股票/期货源时
-     * 这里要换成交易所日历(否则时段阴影与"休市"标记会画错)。
+     * 时钟完全在宿主侧（`clockOf(ticker) ?? clock`）；这里只把区间与 session 传过去。
+     * 连续市场宿主会回整段；Vela 只在 `SymbolInfo.session !== '24x7'` 时调用它。
      */
-    async getCalendar(_ticker, range) {
-      return range.to > range.from ? [[range.from, range.to] as const] : [];
+    async getCalendar(ticker, range) {
+      const params = new URLSearchParams({
+        ticker,
+        from: String(range.from),
+        to: String(range.to),
+        session: range.session === 'extended' ? 'extended' : 'regular',
+      });
+      const url = `${ROUTE_PREFIX}/data/${encodeURIComponent(venueId)}/calendar?${params.toString()}`;
+      const response = await doFetch(url, { method: 'GET', headers: withSessionHeader() });
+      const body = await bodyOf(response);
+      if (!response.ok) throw new Error(errorText(body, response.status));
+      if (body === null) throw new Error('宿主开市日历不是 JSON 对象。');
+      const windows = body['windows'];
+      if (!Array.isArray(windows)) {
+        throw new Error('宿主开市日历形状不符:缺 windows 数组。');
+      }
+      return windows.map((entry, index) => {
+        if (!Array.isArray(entry) || entry.length !== 2) {
+          throw new Error(`宿主开市日历形状不符:第 ${index} 项不是 [start, end]。`);
+        }
+        return [
+          numberOf(entry[0], `windows[${index}][0]`),
+          numberOf(entry[1], `windows[${index}][1]`),
+        ] as const;
+      });
     },
 
     /** 凭据/代理/限速都在宿主侧:客户端没有可配的东西。 */
@@ -514,19 +626,20 @@ export function createHostProvider(
     info() {
       /*
        * 交易所 Key 派生的源(`<venue>_spot_<连接>` / `<venue>_perp_<连接>`)与
-       * base venue 共用同一套周期表。派生 id 不在表里,按**最长 id 前缀**回退 ——
+       * base venue 共用同一套元数据。`metaOf` 已按**最长 id 前缀**回退 ——
        * 这条规则不认识任何具体交易所,插件注册什么 id 就覆盖什么前缀。
        */
-      const exact = HOST_TIMEFRAMES.get(venueId)
-        ?? clientChartProviderOf(venueId)?.timeframes;
-      const derived = exact ?? longestPrefixOf(venueId);
+      const meta = metaOf(venueId);
+      const exact = meta?.timeframes ?? clientChartProviderOf(venueId)?.timeframes;
       return {
         name: venueId,
         displayName: venueId,
-        supportedTimeframes: derived ?? [],
-        // 每一项都报"实现了这个方法":某个 venue 到底能不能枚举/取元数据由宿主回答
-        // (取不到时 Vela 只把那个源的索引/元数据留空,手写 `VENUE:TICKER` 仍然可用)。
-        capabilities: { enumerate: true, stream: true, symbolInfo: true },
+        supportedTimeframes: exact ?? [],
+        /*
+         * **没有元数据时保持今天的全 true**:交易所 Key 派生源不在 `/sources` 里,
+         * 默认 false 会把它们的标的搜索关掉。只有宿主显式说 false 时才短路。
+         */
+        capabilities: meta?.capabilities ?? { enumerate: true, stream: true, symbolInfo: true },
       };
     },
 
