@@ -60,6 +60,7 @@ import { velaSeams } from './contributions/seams.ts';
 import { actionApiOf, createMarketApi, panelApiOf, type ChartViewLike } from './contributions/api.ts';
 import type { HostProviderLike } from './contributions/market.ts';
 import type { ContributionPointer } from '../../shared/chart-contributions/types.ts';
+import { createMarksApi } from './contributions/marks.ts';
 import { readDocumentTheme, type VelaThemeName } from './theme.ts';
 import {
   stripThemeEchoes,
@@ -364,6 +365,8 @@ export function createVelaController(
   let workspace: VelaWorkspace | undefined;
   /** 图表贡献的接线（workspace 建好后启动，销毁时撤）。 */
   let stopContributions: (() => void) | undefined;
+  /** 插件标记的句柄（换市场后重铺）。 */
+  let contributionMarks: ReturnType<typeof createMarksApi> | undefined;
   let cell: ChartCell | undefined;
   let observer: MutationObserver | undefined;
   let unsubscribeStudies: (() => void) | undefined;
@@ -720,6 +723,11 @@ export function createVelaController(
         (venue) => hostProviderFor(venue) as unknown as HostProviderLike,
         warnContribution,
       );
+      const marksApi = createMarksApi({
+        apply: (marks) => { currentCell().chart.marks.set(marks as never[]); },
+        defineGroup: (group) => { currentCell().chart.marks.defineGroup(group as never); },
+      }, warnContribution);
+      contributionMarks = marksApi;
       const contributionKeymap = workspace.keymap;
       stopContributions = startChartContributions({
         seams: {
@@ -759,6 +767,7 @@ export function createVelaController(
           const deps = {
             locale: () => currentVelaExtensionsBridge()?.locale() ?? 'zh',
             market: contributionMarket,
+            marks: marksApi,
           };
           if (header === undefined) return actionApiOf(id, view, deps, pointer);
           return panelApiOf(id, view, deps, {
@@ -911,6 +920,7 @@ export function createVelaController(
       unsubscribeReplay = undefined;
       stopContributions?.();
       stopContributions = undefined;
+      contributionMarks = undefined;
       workspace?.destroy();
       workspace = undefined;
       cell = undefined;
@@ -945,10 +955,12 @@ export function createVelaController(
       const colon = bare.indexOf(':');
       if (colon > 0) registerAll([bare.slice(0, colon)]);
       currentCell().setSymbol(bare);
+      contributionMarks?.reapply();
     },
 
     async setTimeframe(timeframe) {
       currentCell().setTimeframe(timeframe);
+      contributionMarks?.reapply();
     },
 
     ensureProviders(providerIds) {
