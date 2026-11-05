@@ -145,6 +145,13 @@ export function sseVenue(baseUrl: string = KLINE_BASE, catalogBase: string = CAT
     provider: SOURCE_ID,
     timeframes: [...TIMEFRAMES],
     maxLimit: MAX_LIMIT,
+    clock: {
+      timezone: 'Asia/Shanghai',
+      sessions: [
+        { open: '09:30', close: '11:30' },
+        { open: '13:00', close: '15:00' },
+      ],
+    },
     /*
      * K 线走 SDK 面:状态码由 `classifyError` 分,`notCoveredStatus` 只作用于
      * `request`/`parse` 那条路。代码段先由 `accepts` 挡掉,所以这里的 404 是

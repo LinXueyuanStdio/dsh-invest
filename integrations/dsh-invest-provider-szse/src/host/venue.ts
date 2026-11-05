@@ -199,6 +199,13 @@ export function szseVenue(base: string = SITE_BASE, catalogBase: string = SITE_B
     provider: SOURCE_ID,
     timeframes: [...TIMEFRAMES],
     maxLimit: MAX_LIMIT,
+    clock: {
+      timezone: 'Asia/Shanghai',
+      sessions: [
+        { open: '09:30', close: '11:30' },
+        { open: '13:00', close: '15:00' },
+      ],
+    },
     // 未知代码回 200 + code:-1,没有 4xx 语义;形状由 accepts 先挡。
     notCoveredStatus: [],
     accepts: (ticker) => szseCodeOf(ticker) !== undefined,

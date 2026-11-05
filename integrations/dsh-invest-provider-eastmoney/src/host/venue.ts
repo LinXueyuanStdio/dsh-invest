@@ -158,6 +158,13 @@ export function eastmoneyVenue(baseUrl: string = KLINE_BASE, catalogBase: string
     provider: SOURCE_ID,
     timeframes: [...TIMEFRAMES],
     maxLimit: MAX_LIMIT,
+    clock: {
+      timezone: 'Asia/Shanghai',
+      sessions: [
+        { open: '09:30', close: '11:30' },
+        { open: '13:00', close: '15:00' },
+      ],
+    },
     /*
      * 没有可映射的 4xx:不存在的代码回 HTTP 200 + `{ rc: 100, data: null }`
      * (实测 2026-11-02,`secid=1.999999`)。`accepts` 只挡形状,挡不住「形状对
