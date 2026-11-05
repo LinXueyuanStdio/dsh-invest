@@ -31,6 +31,23 @@ async function exists(path: string): Promise<boolean> {
   return stat(path).then(() => true, () => false);
 }
 
+/** 等一个条件成立（后台刷新没有可 await 的句柄，测试只能等到落盘为止）。 */
+async function waitFor(check: () => Promise<boolean>, budgetMs = 2_000): Promise<void> {
+  const deadline = Date.now() + budgetMs;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw new Error(`waitFor 超时（${budgetMs}ms）`);
+}
+
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void; reject: (error: unknown) => void } {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+
 /** `instrument.json` 的位置：`<root>/<venue>/<marketType>/<symbol>/instrument.json`。 */
 function instrumentPath(at: string, venue: string, marketType: string, symbol: string): string {
   return join(at, venue, marketType, symbol, 'instrument.json');
@@ -110,6 +127,20 @@ describe('lake instruments refresh', () => {
     expect(await refresher.maybeRefresh()).toBeDefined();
     expect(await refresher.maybeRefresh()).toBeUndefined();
     expect(list).toHaveBeenCalledTimes(1);
+
+    // 在途的一份会合流：定时器与启动刷新撞上时不跑两遍。
+    const gated = deferred<readonly InstrumentFile[]>();
+    const slow = createInstrumentRefresher({
+      root: at,
+      registry: registryOf([driverOf('fake', 'spot', [], { listInstruments: vi.fn(() => gated.promise) })]),
+      now: () => NOW + 2 * INSTRUMENT_REFRESH_MS,
+      warn: () => {},
+    });
+    const first = slow.maybeRefresh();
+    const second = slow.maybeRefresh();
+    expect(second).toBe(first);
+    gated.resolve([instrument('fake', 'spot', 'AAA')]);
+    await expect(first).resolves.toMatchObject({ markets: 1 });
     expect(refresher.lastRefreshAt()).toBe(NOW);
 
     const later = createInstrumentRefresher({
@@ -120,6 +151,22 @@ describe('lake instruments refresh', () => {
     });
     expect(await later.maybeRefresh()).toBeDefined();
     expect(list).toHaveBeenCalledTimes(2);
+  });
+
+  it('同一 venue:marketType 被两个驱动声明时只刷一次（不并发抢同一个 instrument 路径）', async () => {
+    const at = await freshRoot();
+    const list = vi.fn(async () => [instrument('fake', 'spot', 'AAA')]);
+    const refresher = createInstrumentRefresher({
+      root: at,
+      registry: registryOf([
+        driverOf('fake', 'spot', [], { listInstruments: list }),
+        driverOf('fake', 'spot', [], { listInstruments: list }),
+      ]),
+      now: () => NOW,
+      warn: () => {},
+    });
+    await expect(refresher.maybeRefresh()).resolves.toMatchObject({ markets: 1, instruments: 1 });
+    expect(list).toHaveBeenCalledTimes(1);
   });
 
   it('全失败不推进 TTL，下一次立刻重试', async () => {
@@ -152,7 +199,8 @@ describe('lake instruments on the runtime', () => {
       now: () => NOW,
     });
     await runtime.start();
-
+    // 初始刷新在后台跑：等到索引落盘（start 不再 await 它）。
+    await waitFor(async () => (await readIndex(at)) !== undefined);
     const index = await readIndex(at);
     expect(index?.instruments.map((file) => file.instrumentId)).toEqual(['fake:spot:AAA']);
     // 名录入库，新湖的市场不再被当成「0 标的」。
@@ -169,6 +217,87 @@ describe('lake instruments on the runtime', () => {
     expect(await exists(join(at, '_meta', 'instruments.index.json'))).toBe(false);
 
     await runtime.stop();
+  });
+
+  it('初始刷新不挡启动与调度器第一拍：gated 目录就绪后索引才落盘', async () => {
+    const at = await freshRoot();
+    const gate = deferred<readonly InstrumentFile[]>();
+    const list = vi.fn(() => gate.promise);
+    const fetch = vi.fn(async () => ({ records: [bar(NOW - 86_400_000, 1, 1, 1, 1)] }));
+    const driver = driverOf('fake', 'spot', [], { listInstruments: list });
+    driver.bars.fetchBars = fetch;
+    const runtime = createLakeRuntime({
+      root: at,
+      http,
+      warn: () => {},
+      drivers: [driver],
+      now: () => NOW,
+    });
+    // 目录还是 pending 时 start 必须已经返回。
+    await runtime.start();
+    expect(list).toHaveBeenCalled();
+    expect(await readIndex(at)).toBeUndefined();
+
+    // 调度器第一拍照常跑：建一条 static Intent 并 tick，取数发生、目录仍未就绪。
+    const res = fakeRes();
+    await runtime.handle(fakeReq('POST', '/lake/downloads/static', JSON.stringify({
+      venue: 'fake', marketType: 'spot',
+      selector: { kind: 'list', symbols: ['AAA'] },
+      kinds: ['trade'], tfs: ['5m'], from: NOW - 86_400_000, to: NOW,
+    })), res as never, '/lake/downloads/static');
+    expect(res.statusCode).toBe(202);
+    await runtime.tick();
+    expect(fetch).toHaveBeenCalled();
+    expect(await readIndex(at)).toBeUndefined();
+
+    // 目录回来之后，后台刷新把索引写好。
+    gate.resolve([instrument('fake', 'spot', 'AAA')]);
+    await waitFor(async () => (await readIndex(at)) !== undefined);
+    expect((await readIndex(at))?.instruments.map((file) => file.instrumentId)).toEqual(['fake:spot:AAA']);
+    await runtime.stop();
+  });
+
+  it('某个市场刷新失败不会 reject start（失败只 warn）', async () => {
+    const at = await freshRoot();
+    const runtime = createLakeRuntime({
+      root: at,
+      http,
+      warn: () => {},
+      drivers: [driverOf('fake', 'spot', [], { listInstruments: async () => { throw new Error('上游挂了'); } })],
+      now: () => NOW,
+    });
+    await expect(runtime.start()).resolves.toBeUndefined();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await readIndex(at)).toBeUndefined();
+    await runtime.stop();
+  });
+
+  it('并发有界：同时在途的上游调用不超过 concurrency', async () => {
+    const at = await freshRoot();
+    let active = 0;
+    let maxActive = 0;
+    const drivers = Array.from({ length: 10 }, (_, index) => driverOf(
+      'fake', `m${index}`, [],
+      {
+        listInstruments: async () => {
+          active += 1;
+          maxActive = Math.max(maxActive, active);
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          active -= 1;
+          return [instrument('fake', `m${index}`, 'AAA')];
+        },
+      },
+    ));
+    const refresher = createInstrumentRefresher({
+      root: at,
+      registry: registryOf(drivers),
+      now: () => NOW,
+      warn: () => {},
+      concurrency: 3,
+    });
+    await expect(refresher.maybeRefresh()).resolves.toMatchObject({ markets: 10 });
+    expect(maxActive).toBeLessThanOrEqual(3);
+    expect(maxActive).toBeGreaterThan(1);
   });
 
   it('只读实例完全不刷新名录（不写 instrument.json / index）', async () => {
