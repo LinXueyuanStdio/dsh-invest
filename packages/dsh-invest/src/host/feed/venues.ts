@@ -18,6 +18,7 @@ import type {
   ExchangeSourceSettings,
   InvestSettings,
 } from '../../shared/settings.ts';
+import type { VenueClock } from '../../shared/venue-clock.ts';
 import type { FeedBar, FetchJson, VenueSymbol } from './index.ts';
 
 /** 一次上游请求的初始化面(`fetch` 的子集)。 */
@@ -34,6 +35,11 @@ export interface VenueQuery {
   readonly from: number;
   readonly to: number;
   readonly limit: number;
+  /**
+   * 交易时段。缺省 = `'regular'`；只影响声明了 clock 的源，连续市场忽略它。
+   * 参数由 HostFeed 归一成封闭集合，venue 不需要再校验。
+   */
+  readonly session?: 'regular' | 'extended';
 }
 
 /**
@@ -97,6 +103,26 @@ export interface Venue {
   readonly id: string;
   /** Vela 的 provider 名(`coinbase` / `hyperliquid`,或插件注册的任意 id)。 */
   readonly provider: string;
+  /**
+   * venue 级时钟;缺省 = 连续市场(24x7 / UTC)。
+   *
+   * 只有交易所自己知道自己的时区、时段与假期。核心只把它当数据,不解释。
+   */
+  readonly clock?: VenueClock;
+  /**
+   * 按标的细化时钟(可选)。多市场 venue 用,例如长桥的 `700.HK` / `AAPL.US`。
+   *
+   * 它**不过 wire**:`/data/:venue/symbol` 与 `/data/:venue/calendar` 在宿主侧
+   * 解析。返回非法时钟时调用方按 24x7 处理,不抛。
+   */
+  clockOf?(ticker: string): VenueClock | undefined;
+  /**
+   * 标的图标 URL 模板,占位符 `{ticker}` / `{base}`;缺省无图标。
+   *
+   * 做成模板而不是函数:它要过 `/sources` 的 wire,而函数会被
+   * `JSON.stringify` 静默丢掉(表现是「设置页看得见源、图上没有图标」)。
+   */
+  readonly symbolIcon?: string;
   /** 支持的 Vela 规范周期。 */
   readonly timeframes: readonly string[];
   /**

@@ -17,6 +17,7 @@
 
 import { BUILTIN_PROVIDERS } from '../../shared/settings.ts';
 import { sanitizePluginIcon, type PluginSourceInfo, type ProviderVenueInfo } from '../../shared/sources.ts';
+import { normalizeVenueClock } from '../../shared/venue-clock.ts';
 import type { Venue } from '../feed/venues.ts';
 import type { VenueStream } from '../feed/streams.ts';
 
@@ -71,7 +72,27 @@ interface Entry {
  * @returns 只含标量与数组的投影。
  */
 function venueInfoOf(venue: Venue): ProviderVenueInfo {
-  return { id: venue.id, timeframes: [...venue.timeframes], maxLimit: venue.maxLimit };
+  const clock = normalizeVenueClock(venue.clock);
+  const enumerate = venue.symbols !== undefined
+    || (venue.symbolsRequest !== undefined && venue.parseSymbols !== undefined);
+  return {
+    id: venue.id,
+    timeframes: [...venue.timeframes],
+    maxLimit: venue.maxLimit,
+    ...(clock === undefined ? {} : { clock }),
+    ...(venue.symbolIcon === undefined || venue.symbolIcon.trim() === ''
+      ? {}
+      : { symbolIcon: venue.symbolIcon }),
+    /*
+     * `symbolInfo` 不能只看目录:长桥没有目录,但 `clockOf` 能回答「这个标的的
+     * 时区/时段」,而 Vela 的 session 功能只认 `getSymbolInfo()` 的返回值。
+     */
+    capabilities: {
+      enumerate,
+      stream: true,
+      symbolInfo: enumerate || clock !== undefined || venue.clockOf !== undefined,
+    },
+  };
 }
 
 /** 造一个注册表。 */
