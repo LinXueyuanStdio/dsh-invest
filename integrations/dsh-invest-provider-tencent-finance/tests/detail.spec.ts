@@ -1,0 +1,126 @@
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+import type { DetailFetchJson, DetailPorts } from 'dsh-invest';
+import { resetTencentDetailCache, tencentDetailProvider } from '../src/host/detail.ts';
+
+const ASOF = Date.parse('2026-11-05T14:32:05+08:00');
+
+function quote(overrides: Record<number, string> = {}): string[] {
+  const values = Array.from({ length: 88 }, () => '');
+  values[1] = '贵州茅台';
+  values[3] = '10.00';
+  values[4] = '9.80';
+  values[5] = '9.90';
+  values[6] = '1000';
+  values[30] = '20261105143205';
+  values[31] = '0.20';
+  values[32] = '2.04';
+  values[33] = '10.20';
+  values[34] = '9.70';
+  values[37] = '120000';
+  values[38] = '1.2';
+  values[47] = '10.78';
+  values[48] = '8.82';
+  for (let index = 0; index < 5; index += 1) {
+    values[9 + index * 2] = String(10 - index * 0.01);
+    values[10 + index * 2] = String(100 + index);
+    values[19 + index * 2] = String(10.01 + index * 0.01);
+    values[20 + index * 2] = String(90 + index);
+  }
+  for (const [index, value] of Object.entries(overrides)) values[Number(index)] = value;
+  return values;
+}
+
+function ports(fetchJson: DetailFetchJson, now = ASOF): DetailPorts {
+  return { fetchJson, now: () => now, warn: () => {} };
+}
+
+function fqklineBody(symbol: string, values: string[]) {
+  return { data: { [symbol]: { qt: { [symbol]: values } } } };
+}
+
+beforeEach(() => { resetTencentDetailCache(); });
+
+describe('tencent depth provider', () => {
+  test('首次 fqkline：名称、五档、统计、量单位、时间', async () => {
+    const fetchJson = vi.fn(async () => ({ status: 200, body: fqklineBody('sh600519', quote()) })) as unknown as DetailFetchJson;
+    const result = await tencentDetailProvider().depth!(
+      { venue: 'tencent', ticker: '600519', locale: 'zh' },
+      ports(fetchJson),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.name).toBe('贵州茅台');
+    expect(result.data.last).toBe(10);
+    expect(result.data.prevClose).toBe(9.8);
+    expect(result.data.bids).toHaveLength(5);
+    expect(result.data.asks).toHaveLength(5);
+    expect(result.data.volume).toBe(100_000);
+    expect(result.data.bids[0]).toEqual({ price: 10, volume: 10_000 });
+    expect(result.data.timezone).toBe('Asia/Shanghai');
+    expect(result.asOf).toBe(ASOF);
+  });
+
+  test('688 的量单位是股，不乘 100', async () => {
+    const values = quote({ 3: '20.00', 4: '19.00', 6: '1000', 9: '20.00', 10: '1000' });
+    const fetchJson = vi.fn(async () => ({ status: 200, body: fqklineBody('sh688017', values) })) as unknown as DetailFetchJson;
+    const result = await tencentDetailProvider().depth!(
+      { venue: 'tencent', ticker: '688017', locale: 'zh' },
+      ports(fetchJson),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.volume).toBe(1_000);
+    expect(result.data.bids[0]).toEqual({ price: 20, volume: 1_000 });
+  });
+
+  test('fqkline 失败回退 qt，名称缺席但盘口可用', async () => {
+    const fetchJson = vi.fn(async (url: string) => url.includes('fqkline')
+      ? { status: 500, body: {} }
+      : { status: 200, body: { sh600519: quote() } }) as unknown as DetailFetchJson;
+    const result = await tencentDetailProvider().depth!(
+      { venue: 'tencent', ticker: '600519', locale: 'zh' },
+      ports(fetchJson),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.name).toBeUndefined();
+    expect(result.data.last).toBe(10);
+  });
+
+  test('404 → not-covered；429 → rate-limited', async () => {
+    const missing = vi.fn(async () => ({ status: 404, body: {} })) as unknown as DetailFetchJson;
+    const missingResult = await tencentDetailProvider().depth!(
+      { venue: 'tencent', ticker: '600519', locale: 'zh' },
+      ports(missing),
+    );
+    expect(missingResult).toMatchObject({ ok: false, code: 'not-covered' });
+
+    resetTencentDetailCache();
+    const limited = vi.fn(async () => ({ status: 429, body: {} })) as unknown as DetailFetchJson;
+    const limitedResult = await tencentDetailProvider().depth!(
+      { venue: 'tencent', ticker: '600519', locale: 'zh' },
+      ports(limited),
+    );
+    expect(limitedResult).toMatchObject({ ok: false, code: 'rate-limited', retryable: true });
+  });
+
+  test('stale 由「无成交」或「时间超过 5 分钟」标出', async () => {
+    const fetchJson = vi.fn(async () => ({ status: 200, body: fqklineBody('sh600519', quote()) })) as unknown as DetailFetchJson;
+    const result = await tencentDetailProvider().depth!(
+      { venue: 'tencent', ticker: '600519', locale: 'zh' },
+      ports(fetchJson, ASOF + 6 * 60_000),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.stale).toBe(true);
+    expect(result.data.stale).toBe(true);
+  });
+
+  test('accepts 只认沪深 A 股', () => {
+    const provider = tencentDetailProvider();
+    expect(provider.accepts({ venue: 'tencent', ticker: '600519' })).toBe(true);
+    expect(provider.accepts({ venue: 'eastmoney', ticker: '600519' })).toBe(true);
+    expect(provider.accepts({ venue: 'tencent', ticker: '510300' })).toBe(false);
+    expect(provider.accepts({ venue: 'tencent', ticker: '700.HK' })).toBe(false);
+  });
+});

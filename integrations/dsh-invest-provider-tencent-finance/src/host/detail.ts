@@ -1,0 +1,225 @@
+/**
+ * 腾讯盘口 provider：给「标的详情」的 `depth` tab 供实时五档。
+ *
+ * 字段下标是腾讯的协议知识，只留在本包；核心只认识 `DepthSnapshot`。
+ * 首次走 `fqkline/get` 拿 UTF-8 名称与第一屏盘口，之后轮询 `qt.gtimg.cn`
+ * （不占 K 线端的配额）。名称只有首次拿得到，因为 `qt.gtimg.cn&fmt=json`
+ * 的名称是 GBK 被按 UTF-8 解码后的乱码。
+ *
+ * @module dsh-invest-provider-tencent-finance/host/detail
+ */
+
+import type {
+  DepthLevel,
+  DepthSnapshot,
+  DetailPorts,
+  DetailProvider,
+  DetailQuery,
+  DetailResult,
+} from 'dsh-invest';
+import { SOURCE_LABEL } from '../shared/descriptor.ts';
+import { tencentSymbolOf } from './symbol.ts';
+
+/** 名称缓存：腾讯 symbol → UTF-8 名称。 */
+const names = new Map<string, string>();
+
+/** 测试用：清掉名称缓存。 */
+export function resetTencentDetailCache(): void {
+  names.clear();
+}
+
+const UA = 'Mozilla/5.0 (compatible; dsh-invest detail)';
+const CN_VENUES = new Set(['tencent', 'eastmoney', 'sse', 'szse']);
+
+/** 对象但不是数组。 */
+function recordOf(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined;
+}
+
+/** 数组。 */
+function arrayOf(value: unknown): readonly unknown[] | undefined {
+  return Array.isArray(value) ? value : undefined;
+}
+
+/** 非空数字字符串/数字 → number；空串/缺失 → undefined。 */
+function numberOf(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  return undefined;
+}
+
+/** 腾讯 symbol；只认沪深 A 股（0/3/6 开头）。 */
+function symbolOf(ticker: string): string | undefined {
+  const symbol = tencentSymbolOf(ticker);
+  if (symbol === undefined) return undefined;
+  const code = symbol.slice(2);
+  return code.startsWith('0') || code.startsWith('3') || code.startsWith('6') ? symbol : undefined;
+}
+
+/** 量单位：科创板（688/689）已经是股，其余是手。 */
+function volumeOf(raw: number | undefined, symbol: string): number | undefined {
+  if (raw === undefined) return undefined;
+  const code = symbol.slice(2);
+  const multiplier = code.startsWith('688') || code.startsWith('689') ? 1 : 100;
+  return raw * multiplier;
+}
+
+/** `YYYYMMDDHHmmss`（上海）→ epoch。 */
+function timeOf(raw: unknown): number | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const match = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(raw.trim());
+  if (match === null) return undefined;
+  const time = Date.parse(
+    `${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5]}:${match[6]}+08:00`,
+  );
+  return Number.isFinite(time) ? time : undefined;
+}
+
+/** 从一对下标读一档。 */
+function levelAt(values: readonly unknown[], priceAt: number, volumeAt: number, symbol: string): DepthLevel | undefined {
+  const price = numberOf(values[priceAt]);
+  const volume = volumeOf(numberOf(values[volumeAt]), symbol);
+  if (price === undefined || volume === undefined || price <= 0 || volume <= 0) return undefined;
+  return { price, volume };
+}
+
+/** 把腾讯的 88 字段数组折成 `DepthSnapshot`。 */
+function snapshotOf(values: readonly unknown[], symbol: string, now: number): DetailResult<DepthSnapshot> {
+  if (values.length < 53) {
+    return { ok: false, code: 'upstream-error', message: '腾讯行情字段不足 53 个。', retryable: true };
+  }
+  const last = numberOf(values[3]);
+  const prevClose = numberOf(values[4]);
+  if (last === undefined || prevClose === undefined) {
+    return { ok: false, code: 'not-covered', message: '腾讯没有返回这只标的的行情。' };
+  }
+  const bids: DepthLevel[] = [];
+  for (let index = 0; index < 5; index += 1) {
+    const level = levelAt(values, 9 + index * 2, 10 + index * 2, symbol);
+    if (level !== undefined) bids.push(level);
+  }
+  const asks: DepthLevel[] = [];
+  for (let index = 0; index < 5; index += 1) {
+    const level = levelAt(values, 19 + index * 2, 20 + index * 2, symbol);
+    if (level !== undefined) asks.push(level);
+  }
+  const amountWan = numberOf(values[37]);
+  const asOf = timeOf(values[30]) ?? now;
+  const stale = (amountWan === 0 && last === prevClose && last > 0)
+    || now - asOf > 5 * 60_000;
+  return {
+    ok: true,
+    asOf,
+    ...(stale ? { stale: true } : {}),
+    data: {
+      ...(names.get(symbol) === undefined ? {} : { name: names.get(symbol) }),
+      last,
+      prevClose,
+      open: numberOf(values[5]),
+      high: numberOf(values[33]),
+      low: numberOf(values[34]),
+      change: numberOf(values[31]),
+      changePct: numberOf(values[32]),
+      volume: volumeOf(numberOf(values[6]), symbol),
+      turnover: amountWan === undefined ? undefined : amountWan * 10_000,
+      turnoverRate: numberOf(values[38]),
+      limitUp: numberOf(values[47]),
+      limitDown: numberOf(values[48]),
+      currency: 'CNY',
+      timezone: 'Asia/Shanghai',
+      bids,
+      asks,
+      ...(stale ? { stale: true, note: '无成交 / 非实时。' } : {}),
+    },
+  };
+}
+
+/** 从 fqkline 响应里取 `data[symbol].qt[symbol]`。 */
+function quoteFromKline(body: unknown, symbol: string): readonly unknown[] | undefined {
+  const data = recordOf(recordOf(body)?.['data']);
+  const item = recordOf(data?.[symbol]);
+  const qt = recordOf(item?.['qt']);
+  return arrayOf(qt?.[symbol]);
+}
+
+/** 从 `qt.gtimg.cn&fmt=json` 里取数组。 */
+function quoteFromQt(body: unknown, symbol: string): readonly unknown[] | undefined {
+  return arrayOf(recordOf(body)?.[symbol]);
+}
+
+/** 一次上游的状态映射。 */
+function failureOf(status: number, what: string): DetailResult<never> | undefined {
+  if (status === 404) return { ok: false, code: 'not-covered', message: `腾讯没有 ${what}。` };
+  if (status === 429) return { ok: false, code: 'rate-limited', message: '腾讯限速，请稍后重试。', retryable: true };
+  if (status < 200 || status >= 300) {
+    return { ok: false, code: 'upstream-error', message: `腾讯 ${what} 返回 HTTP ${status}。`, retryable: true };
+  }
+  return undefined;
+}
+
+/** 腾讯盘口 provider。 */
+export function tencentDetailProvider(): DetailProvider {
+  return {
+    id: 'tencent:depth',
+    label: SOURCE_LABEL,
+    priority: 100,
+    accepts: ({ venue, ticker }) => CN_VENUES.has(venue.toLowerCase()) && symbolOf(ticker) !== undefined,
+    async depth(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<DepthSnapshot>> {
+      const symbol = symbolOf(query.ticker);
+      if (symbol === undefined) {
+        return { ok: false, code: 'not-covered', message: '腾讯不提供这只标的的盘口。' };
+      }
+
+      // 首次：拿名称 + 第一屏盘口；失败不阻断，回退 qt。
+      let values: readonly unknown[] | undefined;
+      if (!names.has(symbol)) {
+        try {
+          const { status, body } = await ports.fetchJson(
+            `https://ifzq.gtimg.cn/appstock/app/fqkline/get?param=${symbol},day,,,1,qfq`,
+            { headers: { 'user-agent': UA } },
+          );
+          if (status >= 200 && status < 300) {
+            values = quoteFromKline(body, symbol);
+            const rawName = values?.[1];
+            if (typeof rawName === 'string' && rawName.trim() !== '') names.set(symbol, rawName.trim());
+          } else {
+            const failed = failureOf(status, 'K 线');
+            if (failed !== undefined && status === 429) return failed;
+            ports.warn(`腾讯盘口首次请求失败(HTTP ${status})，回退 qt。`);
+          }
+        } catch (error) {
+          ports.warn(`腾讯盘口首次请求失败，回退 qt：${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+
+      if (values === undefined) {
+        try {
+          const { status, body } = await ports.fetchJson(
+            `https://qt.gtimg.cn/q=${symbol}&fmt=json`,
+            { headers: { 'user-agent': UA } },
+          );
+          const failed = failureOf(status, '盘口');
+          if (failed !== undefined) return failed;
+          values = quoteFromQt(body, symbol);
+        } catch (error) {
+          return {
+            ok: false,
+            code: 'upstream-error',
+            message: error instanceof Error ? error.message : String(error),
+            retryable: true,
+          };
+        }
+      }
+
+      if (values === undefined) {
+        return { ok: false, code: 'not-covered', message: '腾讯没有返回这只标的的盘口。' };
+      }
+      return snapshotOf(values, symbol, ports.now());
+    },
+  };
+}
