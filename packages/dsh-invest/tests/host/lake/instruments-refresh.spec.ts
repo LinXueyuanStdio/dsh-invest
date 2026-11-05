@@ -189,7 +189,7 @@ describe('lake instruments refresh', () => {
 });
 
 describe('lake instruments on the runtime', () => {
-  it('start 刷新名录；/lake/markets 报出标的数；索引缺失时实时兜底且不写盘', async () => {
+  it('start 刷新名录；/lake/markets 报出标的数；索引缺失时只报未知且不写盘', async () => {
     const at = await freshRoot();
     const runtime = createLakeRuntime({
       root: at,
@@ -209,11 +209,12 @@ describe('lake instruments on the runtime', () => {
     expect(res.statusCode).toBe(200);
     expect(JSON.parse(res.body).markets[0]).toMatchObject({ venue: 'fake', marketType: 'spot', symbols: 1 });
 
-    // 索引被删（刷新失败的新湖）：/markets 用实时目录兜底，且不重新写盘。
+    // 索引被删（刷新失败的新湖）：/markets 不再逐市场问上游（那会卡住页面），
+    // 只报 0 + symbolsIndexed:false，前端知道这是「未知」；也不重新写盘。
     await rm(join(at, '_meta', 'instruments.index.json'));
     const fallback = fakeRes();
     await runtime.handle(fakeReq('GET', '/lake/markets'), fallback as never, '/lake/markets');
-    expect(JSON.parse(fallback.body).markets[0].symbols).toBe(1);
+    expect(JSON.parse(fallback.body).markets[0]).toMatchObject({ symbols: 0, symbolsIndexed: false });
     expect(await exists(join(at, '_meta', 'instruments.index.json'))).toBe(false);
 
     await runtime.stop();

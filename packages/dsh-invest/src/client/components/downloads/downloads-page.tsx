@@ -27,7 +27,7 @@
  */
 
 import { ArrowLeft } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState, type KeyboardEvent, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import {
   createDownloadsApi,
   DownloadsRequestError,
@@ -295,15 +295,28 @@ interface LoadedDownloads {
  * @param api - 行情湖客户端。
  * @returns 只读标记、投影后的任务卡与两类提醒计数。
  */
+/** 给一个读请求加上限时；超时按失败处理，页面拿到可重试的提示而不是永久转圈。 */
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => { reject(new Error(`${label} 超时`)); }, ms);
+    promise.then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      (error: unknown) => { clearTimeout(timer); reject(error); },
+    );
+  });
+}
+
 async function loadDownloads(api: DownloadsApi): Promise<LoadedDownloads> {
-  // 市场和 Intent 并行读;市场表的失败就地折成一个可说的字符串,不进整页错误。
-  const marketRead = api.listMarkets().then(
+  // 市场和 Intent 并行读;市场表的失败（含超时）就地折成一个可说的字符串。
+  const marketRead = withTimeout(api.listMarkets(), 5_000, '市场列表').then(
     (list) => ({ markets: list.markets as readonly MarketView[], error: undefined as string | undefined }),
     (error: unknown) => ({ markets: [] as readonly MarketView[], error: messageOf(error) }),
   );
   const [intents, suppressions] = await Promise.all([api.listIntents(), api.listSuppressions()]);
-  // 每条 Intent 一次序列读:并发发出,但每条自己按 cursor 翻页。
-  const results = await Promise.allSettled(intents.intents.map((intent) => allSeriesOf(api, intent.id)));
+  // 每条 Intent 一次序列读:并发发出,但每条自己按 cursor 翻页。单条限时：
+  // 一个超大/卡住的 Intent 只变成 skipped 提示，不把整页按在 loading 里。
+  const results = await Promise.allSettled(intents.intents.map((intent) =>
+    withTimeout(allSeriesOf(api, intent.id), 8_000, `序列 ${intent.id}`)));
   const rows: SeriesView[] = [];
   let truncated = 0;
   let skipped = 0;
@@ -351,6 +364,8 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
   );
   const [state, setState] = useState<LoadState>({ kind: 'loading' });
   const [reloadKey, setReloadKey] = useState(0);
+  /** 当前是否有一轮 loadDownloads 在飞；轮询不能取消它。 */
+  const loadInFlight = useRef(false);
   const [actionError, setActionError] = useState<string | undefined>(undefined);
   const [detailTaskId, setDetailTaskId] = useState<string | undefined>(undefined);
   /** 非 undefined 表示新建表单开着;值就是它的预填。 */
@@ -395,7 +410,9 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
    */
   useEffect(() => {
     const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') reload();
+      // 慢读（市场 5s / 单序列 8s 超时）比轮询间隔长：在飞时再 reload 会 cleanup
+      // 掉上一轮，状态永远停在 loading。等它落地再发下一次。
+      if (!loadInFlight.current && document.visibilityState === 'visible') reload();
     }, 5_000);
     return () => { clearInterval(timer); };
   }, [reload]);
@@ -405,10 +422,11 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
     // 只在还没有数据时画「读取中」:写操作后的重读若把列表卸载掉,用户会看到整页闪一下,
     // 搜索词与展开的详情也跟着丢。有旧数据就让它留到新数据到达。
     setState((current) => (current.kind === 'ready' ? current : { kind: 'loading' }));
+    loadInFlight.current = true;
     void loadDownloads(client).then(
       (result) => { if (!cancelled) setState({ kind: 'ready', ...result }); },
       (error: unknown) => { if (!cancelled) setState({ kind: 'error', message: messageOf(error) }); },
-    );
+    ).finally(() => { if (!cancelled) loadInFlight.current = false; });
     return () => { cancelled = true; };
   }, [client, reloadKey]);
 

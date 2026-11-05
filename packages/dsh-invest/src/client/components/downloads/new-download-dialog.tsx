@@ -97,7 +97,9 @@ function defaultTfs(market: MarketView): readonly Timeframe[] {
 
 /** 一个市场可下载(能解析出标的)吗。 */
 function usableMarket(market: MarketView): boolean {
-  return market.enabled && market.symbols > 0;
+  // 0 且 symbolsIndexed=false 是「索引还没建」，不是「这个市场没有标的」：
+  // 仍允许进入表单，标的弹窗会实时取目录。
+  return market.enabled && (market.symbols > 0 || market.symbolsIndexed === false);
 }
 
 /**
