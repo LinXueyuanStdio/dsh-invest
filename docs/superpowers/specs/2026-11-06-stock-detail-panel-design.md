@@ -1008,12 +1008,12 @@ DSH_E2E_PATH=e2e/stock_detail node scripts/e2e.mjs
 |---|---|---|---|---|---|
 | 沪深 A 股 | `dsh-invest-provider-tencent-finance` | ✅ 本次 | — | — | 五档 + 快照 |
 | 沪深 A 股 | `dsh-invest-provider-eastmoney` | — | ✅ 本次 | ✅ 本次 | 新闻 + F10 |
-| 场内 ETF | `dsh-invest-provider-eastmoney` / `dsh-invest-provider-sse` / `dsh-invest-provider-szse` | ⬜ 待扩 | ⬜ | ⬜ | ETF 的「简况」是基金资料，不是公司 F10；用 fund profile，别硬套 `CompanySurvey` |
-| 港股 / 美股 | `dsh-invest-provider-longbridge` | ⬜ 待扩 | ⬜ | ⬜ | 长桥 OpenAPI 已有 quote 面；depth/news/profile 端点由你核实 |
-| 美股 | `dsh-invest-provider-fmp` | ⬜ 待扩 | ⬜ 待扩 | ⬜ 待扩 | FMP 的 profile/news/quote 需 API Key；值走宿主凭据缝 |
-| 加密 | `dsh-invest-provider-binance` | ⬜ 待扩 | — | ⬜（币种资料） | depth 用 REST/WS；不要伪造「公司简况」 |
-| 加密（长尾） | `dsh-invest-provider-ccxt` | ⬜ 待扩 | — | ⬜ | `fetchOrderBook` / `fetchTicker`；按交易所限速 |
-| 指数 / 期货 / 期权 | 对应 provider | ⬜ 待扩 | ⬜ | ⬜ | profile 是合约规格/指数资料，不是 F10 |
+| 场内 ETF | `dsh-invest-provider-eastmoney` / `dsh-invest-provider-sse` / `dsh-invest-provider-szse` | ✅ 东财 | — | ✅ 东财基金资料 | ETF 的「简况」是基金资料；push2 盘口本机不可达，映射用 fixture 验证 |
+| 港股 / 美股 | `dsh-invest-provider-longbridge` | ✅ | ✅ | ✅ | 长桥 OpenAPI 的 depth/news/comp-overview 已核实 |
+| 美股 | `dsh-invest-provider-fmp` | —（无五档） | ✅ | ✅ | FMP 只有单档 quote，不伪造五档；Key 走宿主凭据缝 |
+| 加密 | `dsh-invest-provider-binance` | ✅ | — | — | depth 用 REST；没有公司简况 |
+| 加密（长尾） | `dsh-invest-provider-ccxt` | ✅ | — | — | `fetchOrderBook`；按交易所限速 |
+| 指数 / 期货 / 期权 | 对应 provider | ⬜ 待扩 | ⬜ | ⬜ | profile 是合约规格/指数资料，不是 F10；还没有 provider |
 
 > 表里的 ⬜ 是**位子**，不是承诺。谁先做谁在对应包的 README/CHANGELOG 里写清
 > 「本包提供哪些 section、哪些标的段、哪些不提供」。
@@ -1119,7 +1119,12 @@ DSH_E2E_PATH=e2e/stock_detail node scripts/e2e.mjs
 | US-6 | tab 持久化与切标的 | 点简况 → 等 250ms → reload → 再开面板；再用 symbol search 切 000001 | reload 后仍是简况；`extensions.dshInvest.detail.activeTab === 'profile'`；切标的后请求 ticker=000001，tab 仍是简况 | `s6-persist`、`s6-switch` |
 | US-7 | 窄面板与中文 | viewport 560 → 面板 320 宽 → 切中文 → reload → 再开面板 | 无横向滚动；三 tab 仍可见；`资讯/简况/盘口` 中文；无 raw key | `s7-narrow`、`s7-zh` |
 | US-8 | 真实 provider 烟测（opt-in） | 真实腾讯五档 + 东财新闻/F10 | 三个 tab 都 ready；来源是腾讯/东财；无编造数字 | `s8-real-news`、`s8-real-profile`、`s8-real-depth` |
-| US-9 | 主题切换不丢色 | 切深浅色主题 | 面板仍可见；根上两个颜色变量仍是合法 CSS 颜色；不崩 | `s9-theme` |
+| US-9 | 主题切换不丢色 | 切深浅色主题 | 面板仍可见；根上两个颜色变量仍是合法 CSS 颜色；不崩 | `s9-theme`（暂未落成，见 §12.4 后的缺口说明） |
+| US-10 | ETF 基金资料与盘口 | `SSE.HOST:510300` → 简况 → 盘口 | 基金概况/费率/规模/折溢价；五档；缺档 `—` | `s10-etf-profile`、`s10-etf-depth` |
+| US-11 | 港股/美股（opt-in） | 长桥 HK depth / US profile | 有 token 才跑；无 token 明确 skip | `s11-*`（需要 `LONGBRIDGE_*`） |
+| US-12 | 美股 FMP（opt-in） | profile/news | 有 `FMP_API_KEY` 才跑；无 Key 明确 skip | `s12-*`（需要 `FMP_API_KEY`） |
+| US-13 | 加密盘口（Binance） | `BINANCE:BTCUSDT` → 盘口 → 简况 | 五档 ready；简况空态（不伪造公司资料） | `s13-binance-depth`、`s13-binance-profile-empty` |
+| US-14 | 长尾加密盘口（CCXT） | `GATE.HOST:BTC/USDT` → 盘口 | mock ccxt 五档；来源 CCXT；UTC 时间 | `s14-ccxt-depth` |
 
 > US-9 不试图点 Vela 设置对话框里的 candle 颜色控件：那一层没有稳定的
 > `data-testid`/accessible name，硬点会把测试绑在 Vela 的 DOM 上。自定义涨跌色的
@@ -1140,7 +1145,12 @@ DSH_E2E_PATH=e2e/stock_detail node scripts/e2e.mjs
 | `06-persist-switch.spec.ts` | US-6 | tab 持久化、切标的 |
 | `07-narrow-i18n.spec.ts` | US-7 | 窄面板、中文 |
 | `08-real-provider.spec.ts` | US-8 | 仅 `DSH_E2E_REAL_DETAIL=1`；否则 skip |
-| `09-theme.spec.ts` | US-9 | 主题切换、颜色变量 |
+| `09-theme.spec.ts` | US-9 | 主题切换、颜色变量（暂缓，见缺口） |
+| `10-etf.spec.ts` | US-10 | ETF 基金资料/盘口 |
+| `11-longbridge.spec.ts` | US-11 | 港股/美股 opt-in |
+| `12-fmp.spec.ts` | US-12 | 美股 FMP opt-in |
+| `13-binance.spec.ts` | US-13 | 加密盘口 |
+| `14-ccxt.spec.ts` | US-14 | 长尾加密盘口 |
 
 `e2e/stock_detail/README.md` 记录：跑法、故事表、截图表、测试数据策略、已知缺口
 （真实网络/自定义 candle 色的选择器缺口），格式照

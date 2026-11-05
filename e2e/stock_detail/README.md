@@ -34,6 +34,11 @@ e2e runner 已经把核心 + 腾讯 + 东财 + 其余 provider 装进临时 web 
 | US-6 | tab 持久化与切标的 | 简况 → reload → 切 000001 | `chart.json` 的 `extensions.dshInvest.detail.activeTab=profile`；reload 仍简况；000001 仍简况 | `s6-persist`、`s6-reload`、`s6-switch` |
 | US-7 | 窄面板 | viewport 560 | 无横向滚动；面板仍可读 | `s7-narrow` |
 | US-8 | 真实 provider（opt-in） | 真实 600519 三 tab | 三个 tab 都 ready；来源腾讯/东财 | `s8-real-*`（只有 `DSH_E2E_REAL_DETAIL=1` 才生成） |
+| US-10 | ETF 基金资料与盘口 | SSE.HOST:510300 → 简况 → 盘口 | 基金概况/费率/规模/折溢价；五档；缺档 `—` | `s10-etf-profile`、`s10-etf-depth` |
+| US-11 | 港股/美股（opt-in） | 长桥 HK depth / US profile | 有 token 才跑；无 token 明确 skip | `s11-*`（需要 `LONGBRIDGE_*`） |
+| US-12 | 美股 FMP（opt-in） | profile/news | 有 `FMP_API_KEY` 才跑；无 Key 明确 skip | `s12-*`（需要 `FMP_API_KEY`） |
+| US-13 | 加密盘口（Binance） | BINANCE:BTCUSDT → 盘口 → 简况 | 五档 ready；简况空态（不伪造公司资料） | `s13-binance-depth`、`s13-binance-profile-empty` |
+| US-14 | 长尾加密盘口（CCXT） | GATE.HOST:BTC/USDT → 盘口 | mock ccxt 五档；来源 CCXT；UTC 时间 | `s14-ccxt-depth` |
 
 ## 测试数据策略
 
@@ -56,5 +61,9 @@ e2e runner 已经把核心 + 腾讯 + 东财 + 其余 provider 装进临时 web 
   颜色/主题订阅由组件测试覆盖，等 Vela 暴露稳定选择器再补点击故事。
 - **真实 provider 的失败路径**：08 只有 opt-in；网络/风控失败时按 skip 处理，
   不把「今天东财封了」写成界面回归。
-- **非 A 股 provider**：它们各自在自己的 e2e 目录里加故事（见
-  `docs/superpowers/specs/2026-11-06-stock-detail-provider-handoff.md`）。
+- **非 A 股 provider**：已落地的 ETF/Binance/FMP/CCXT/长桥故事在 US-10..14；
+  指数/期货/期权的 provider 还没有 e2e，见
+  `docs/superpowers/specs/2026-11-06-stock-detail-provider-handoff.md`。
+- **ETF 的 push2 盘口**：本机网络打不开 `push2.eastmoney.com`，ETF depth 用固定
+  fixture 验证映射，不声称真实上游烟测通过。
+- **FMP / 长桥**：没有 Key/token 时对应故事是明确 skip，不是通过。
