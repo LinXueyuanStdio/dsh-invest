@@ -13,7 +13,9 @@ DSH 应用插件:把 **Binance** 接入 [`dsh-invest`](../../packages/dsh-invest
 | `investExecutors` | `binance` / `binancefutures` 交易执行器(按工作区拿代理出站面) |
 | `investExchanges` | `binance` 交易所适配器:API Key → 账户卡 / 数据源卡 |
 | `investLakeVenues` | `binance:usdm` 行情湖驱动(历史 K 线采集) |
-| `ctx.invest.charts`(浏览器半) | `BINANCE` 直连 provider(Vela 的 `BinanceProvider`)与周期表 |
+
+本包**只有 host 半**:图表数据经宿主 `/data/:venue/*`，浏览器不再直连交易所
+（浏览器直连的 `BinanceProvider` 已退役，见 02 §数据源插件）。
 
 缺了这个包,界面上的表现是:图表里没有 `BINANCE.HOST`,交易账户页没有 Binance
 连接卡,行情湖里没有这一格 —— 核心本身不会因此报错。
@@ -37,7 +39,7 @@ pnpm add dsh-invest-provider-binance
 - **零运行期依赖**:产物只有 `lib/index.js`,不 import 核心(只 `import type`)。
 - **不持有凭据**:API Key/Secret 由宿主凭据面持有,执行器按账户引用解析。
 - **没有自己的界面**:不注册浏览器席位;左侧栏/图表/账户界面由核心按 `/sources`、
-  `/exchanges` 的投影渲染。浏览器半只登记「图表 provider」这一项能力。
+  `/exchanges` 的投影渲染。本包不注册图表 provider —— 图表侧一律走宿主路由。
 
 ## 开发
 

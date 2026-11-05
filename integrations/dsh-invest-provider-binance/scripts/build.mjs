@@ -1,23 +1,17 @@
 /**
- * dsh-invest-provider-binance 的双入口构建。
+ * dsh-invest-provider-binance 的 host 半构建。
  *
- * host 半:node 20 ESM,零运行期依赖。
- * client 半:CJS factory(宿主 __ModuleLoader__ 认的形态),把 Vela 的
- * BinanceProvider 打进来 —— 核心不再 import 它,所以这里必须自带。
+ * 本包只有 host 半：图表数据一律经宿主 `/data/:venue/*`，浏览器直连的
+ * `BinanceProvider` 已退役（见 `cordis.patch.yml` 的说明）。所以这里只产出
+ * `lib/index.js`，不再有 `lib/client.js`。
  *
- * 自检拦的都是「esbuild 会通过、装进宿主才炸/静默失效」的错误:
- * banner id 与包名不一致、核心被打进来、provider 没打进产物。
+ * 自检拦的都是「esbuild 会通过、装进宿主才炸/静默失效」的错误：
+ * 核心被打进来、四个面没打进产物。
  */
 import { build } from 'esbuild';
 import { mkdir, readFile, rm } from 'node:fs/promises';
-import {
-  CLIENT_EXTERNAL,
-  CLIENT_FOOTER,
-  clientBanner,
-} from '../../../packages/dsh-invest/scripts/esbuild-config.mjs';
 
 const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
-const CLIENT_BANNER = clientBanner(pkg.name);
 
 await rm(new URL('../lib', import.meta.url), { recursive: true, force: true });
 await mkdir(new URL('../lib', import.meta.url), { recursive: true });
@@ -35,58 +29,30 @@ await build({
   charset: 'utf8',
 });
 
-await build({
-  absWorkingDir: new URL('..', import.meta.url).pathname,
-  entryPoints: ['src/client/index.ts'],
-  outfile: 'lib/client.js',
-  bundle: true,
-  format: 'cjs',
-  platform: 'browser',
-  target: ['es2022'],
-  external: [...CLIENT_EXTERNAL, 'dsh-invest'],
-  mainFields: ['browser', 'module', 'main'],
-  sourcemap: true,
-  charset: 'utf8',
-  banner: { js: CLIENT_BANNER },
-  footer: { js: CLIENT_FOOTER },
-});
-
 const indexJs = await readFile(new URL('../lib/index.js', import.meta.url), 'utf8');
-const clientJs = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8');
 const problems = [];
 
 if (indexJs.trim() === '') problems.push('lib/index.js 为空');
-if (clientJs.trim() === '') problems.push('lib/client.js 为空');
-if (!clientJs.startsWith(CLIENT_BANNER)) {
-  problems.push(`lib/client.js 的 banner id 与包名(${pkg.name})不一致 —— Desktop 会拒绝加载。`);
-}
-if (!clientJs.includes(CLIENT_FOOTER.trim())) problems.push('lib/client.js 缺少收尾的 factory footer。');
 if (pkg.name !== 'dsh-invest-provider-binance') {
   problems.push(`包名是 ${pkg.name},不是 dsh-invest-provider-binance`);
 }
-if (pkg.dsh?.client?.platform !== 'web') problems.push('清单没有声明 dsh.client.platform = web');
 if ((pkg.files ?? []).some((one) => one.endsWith('.map'))) {
   problems.push('package.json 的 files 里出现了 *.map —— sourcemap 不该进 npm 包');
 }
-
-// 核心只能是类型依赖:两个产物里都不该出现运行期的 dsh-invest。
-const CORE_IMPORT = /(?:from\s+|require\(\s*|import\s+)["']dsh-invest(?:\/[^"']*)?["']/;
-for (const [file, text] of [['lib/index.js', indexJs], ['lib/client.js', clientJs]]) {
-  if (CORE_IMPORT.test(text)) problems.push(`${file} 运行期 import 了核心 —— 只允许 \`import type\`。`);
+if (pkg.dsh?.client !== undefined || pkg.exports?.['./client'] !== undefined) {
+  problems.push('清单仍声明 client 半 —— 本包只有 host 半,浏览器直连已退役');
 }
+
+// 核心只能是类型依赖:产物里不该出现运行期的 dsh-invest。
+const CORE_IMPORT = /(?:from\s+|require\(\s*|import\s+)["']dsh-invest(?:\/[^"']*)?["']/;
+if (CORE_IMPORT.test(indexJs)) problems.push('lib/index.js 运行期 import 了核心 —— 只允许 `import type`。');
 for (const marker of ['ROUTE_PREFIX', 'createInvestHandler', 'LIFECYCLE_STAGES', 'dsh-invest-root', 'dsh-invest.windows']) {
-  for (const [file, text] of [['lib/index.js', indexJs], ['lib/client.js', clientJs]]) {
-    if (text.includes(marker)) problems.push(`${file} 里出现了核心源码标记「${marker}」`);
-  }
+  if (indexJs.includes(marker)) problems.push(`lib/index.js 里出现了核心源码标记「${marker}」`);
 }
 
 // host 入口必须真的带上了四个面。
 for (const marker of ['data-api.binance.vision', 'fapi/v1/klines', 'fapi/v1/exchangeInfo', 'usdm', 'kline_']) {
   if (!indexJs.includes(marker)) problems.push(`lib/index.js 里没有「${marker}」—— 某个面没被打包。`);
-}
-// client 入口必须真的带上了 Vela 的 BinanceProvider(Vela 不是宿主种子模块)。
-for (const marker of ['api.binance.com', 'fapi/v1']) {
-  if (!clientJs.includes(marker)) problems.push(`lib/client.js 里没有「${marker}」—— BinanceProvider 没被打包。`);
 }
 
 if (problems.length > 0) {
@@ -94,9 +60,6 @@ if (problems.length > 0) {
   for (const problem of problems) console.warn(`  ${problem}`);
   process.exitCode = 1;
 } else {
-  const size = (text) => `${Math.round(Buffer.byteLength(text) / 1024)}KB`;
-  console.log(
-    `${pkg.name}: lib/index.js (${size(indexJs)}) + lib/client.js (${size(clientJs)}) 构建完成;`
-    + ` client build id = ${pkg.name};含 Vela BinanceProvider`,
-  );
+  const size = `${Math.round(Buffer.byteLength(indexJs) / 1024)}KB`;
+  console.log(`${pkg.name}: lib/index.js (${size}) 构建完成(host-only)`);
 }
