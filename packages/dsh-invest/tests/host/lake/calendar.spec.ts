@@ -115,4 +115,76 @@ describe('lake calendar（交易日历 CSV）', () => {
     expect(calendar.holidays).toEqual([]);
     expect(calendar.timezone).toBe('UTC');
   });
+
+  it('手改出来的坏时段/坏时区/反向时段是读不懂的行：不进日历，但写别的行时原样保留', async () => {
+    await makeRoot();
+    const path = calendarPath(root, market);
+    await mkdir(dirname(path), { recursive: true });
+    const badTime = '2026-01-02,true,9:30,15:00,UTC,';
+    const reversed = '2026-01-03,true,15:00,09:30,UTC,';
+    const badZone = '2026-01-04,true,09:30,15:00,Mars/Base,';
+    await writeFile(path, [HEADER, badTime, reversed, badZone].join('\n') + '\n', 'utf8');
+
+    expect(await readCalendarRows(root, market)).toEqual([]);
+    const base: MarketCalendar = {
+      timezone: 'UTC',
+      sessions: [{ open: '14:00', close: '21:00' }],
+      holidays: ['2026-01-05'],
+    };
+    expect(await readCalendar(root, market, base)).toEqual(base);
+
+    await writeCalendar(root, market, [row({ date: '2026-02-02', isOpen: false })]);
+    expect((await readFile(path, 'utf8')).split('\n')).toEqual(expect.arrayContaining([badTime, reversed, badZone]));
+  });
+
+  it('逐日不同时段（半日市）写入口拒绝；手写文件读入口退回注册日历的时段', async () => {
+    await makeRoot();
+    await expect(writeCalendar(root, market, [
+      row({ date: '2026-01-02', openTime: '09:30', closeTime: '15:00' }),
+      row({ date: '2026-01-05', openTime: '09:30', closeTime: '12:00' }),
+    ])).rejects.toThrow(/时段不一致/);
+    // 同一天写两套时段也是多时段写法，同样拒绝（按「后写覆盖」会静默少一段）。
+    await expect(writeCalendar(root, market, [
+      row({ date: '2026-01-02', openTime: '09:30', closeTime: '11:30' }),
+      row({ date: '2026-01-02', openTime: '13:00', closeTime: '15:00' }),
+    ])).rejects.toThrow(/时段不一致/);
+
+    // 绕开写入口手写的文件：读入口不能把两套时段并成「每天都开两段」。
+    const path = calendarPath(root, market);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(
+      path,
+      [HEADER, '2026-01-02,true,09:30,15:00,UTC,', '2026-01-05,true,09:30,12:00,UTC,'].join('\n') + '\n',
+      'utf8',
+    );
+    const base: MarketCalendar = { timezone: 'UTC', sessions: [{ open: '09:30', close: '15:00' }], holidays: [] };
+    expect(await readCalendar(root, market, base)).toEqual(base);
+  });
+
+  it('时区不一致写入口拒绝（一个市场只能有一个时区）', async () => {
+    await makeRoot();
+    await expect(writeCalendar(root, market, [
+      row({ date: '2026-01-02', timezone: 'UTC' }),
+      row({ date: '2026-01-03', timezone: 'Asia/Shanghai' }),
+    ])).rejects.toThrow(/timezone 不一致/);
+  });
+
+  it('同一日期多行时后写的说了算（表格越靠下越新）', async () => {
+    await makeRoot();
+    await writeCalendar(root, market, [
+      row({ date: '2026-01-02', isOpen: false }),
+      row({ date: '2026-01-02', isOpen: true }),
+    ]);
+    const base: MarketCalendar = {
+      timezone: 'UTC',
+      sessions: [{ open: '00:00', close: '24:00' }],
+      holidays: ['2026-01-02'],
+    };
+    expect((await readCalendar(root, market, base)).holidays).toEqual([]);
+  });
+
+  it('字段含换行拒绝写（CSV 一行一条记录）', async () => {
+    await makeRoot();
+    await expect(writeCalendar(root, market, [row({ note: '第一行\n第二行' })])).rejects.toThrow(TypeError);
+  });
 });

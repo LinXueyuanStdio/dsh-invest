@@ -19,6 +19,9 @@ import { csvOf, isCsvHeader, readCsvLines, splitCsvLine, writeCsvLines } from '.
 import { marketDir } from './paths.ts';
 import { DATA_KINDS, TIMEFRAMES, type DataKind, type Timeframe } from './types.ts';
 
+/** `Date` 能表示的最大时间（`new Date(ts).toISOString()` 越界会抛，写入口据此回 400）。 */
+export const MAX_EPOCH_MS = 8.64e15;
+
 /** 磁盘列（顺序即文件里的列顺序）。 */
 export const CHECK_COLUMNS = [
   'venue',
@@ -76,6 +79,32 @@ export function checkKeyOf(row: CheckRow): string {
   return [seriesPathOf(row), row.kind, row.timeframe, row.from, row.to].join('|');
 }
 
+/**
+ * 校验一行缺口断言；不合法返回中文原因。
+ *
+ * 时间是 epoch 毫秒，两个边界都要挡住：`|ts| > 8.64e15` 时 `toISOString()` 直接抛
+ * （写入口会变成 500，而不是「你给的时间不合法」的 400）。
+ */
+export function validateCheckRow(row: CheckRow): string | undefined {
+  if (row.venue === '' || row.marketType === '' || row.symbol === '') return 'venue/marketType/symbol 不能为空';
+  if (!(DATA_KINDS as readonly string[]).includes(row.kind)) return `未知 kind "${row.kind}"`;
+  if (!(TIMEFRAMES as readonly string[]).includes(row.timeframe)) return `未知 timeframe "${row.timeframe}"`;
+  for (const [name, value] of [['from', row.from], ['to', row.to]] as const) {
+    if (!Number.isFinite(value) || !Number.isInteger(value)) return `${name} 必须是整数毫秒`;
+    if (Math.abs(value) > MAX_EPOCH_MS) return `${name} 超出可表示的时间范围`;
+  }
+  if (row.from > row.to) return 'from 必须早于或等于 to';
+  for (const [name, value] of [
+    ['reasonType', row.reasonType],
+    ['reason', row.reason],
+    ['evidenceUrl', row.evidenceUrl],
+    ['seriesPath', row.seriesPath],
+  ] as const) {
+    if (value !== undefined && /[\r\n]/.test(value)) return `${name} 不能含换行`;
+  }
+  return undefined;
+}
+
 /** 一行的磁盘字段。 */
 function fieldsOf(row: CheckRow): string[] {
   return [
@@ -106,6 +135,7 @@ export function parseCheckRow(line: string): CheckRow | undefined {
   const fromTs = Date.parse(from);
   const toTs = Date.parse(to);
   if (!Number.isFinite(fromTs) || !Number.isFinite(toTs) || fromTs > toTs) return undefined;
+  if (Math.abs(fromTs) > MAX_EPOCH_MS || Math.abs(toTs) > MAX_EPOCH_MS) return undefined;
   const flag = verifiedOf(verified);
   if (flag === undefined) return undefined;
   return {
@@ -136,9 +166,8 @@ function verifiedOf(value: string): boolean | undefined {
 export function parseChecksCsv(text: string): CheckRow[] {
   const rows: CheckRow[] = [];
   const lines = text.split(/\r?\n/);
-  for (const [index, line] of lines.entries()) {
-    if (line.trim() === '') continue;
-    if (index === 0 && isCsvHeader(line, CHECK_COLUMNS)) continue;
+  for (const line of lines) {
+    if (line.trim() === '' || isCsvHeader(line, CHECK_COLUMNS)) continue;
     const row = parseCheckRow(line);
     if (row !== undefined) rows.push(row);
   }
@@ -150,8 +179,8 @@ export async function readChecks(root: string, market: MarketRef): Promise<Check
   const lines = await readCsvLines(checksPath(root, market));
   if (lines === undefined) return [];
   const rows: CheckRow[] = [];
-  for (const [index, line] of lines.entries()) {
-    if (index === 0 && isCsvHeader(line, CHECK_COLUMNS)) continue;
+  for (const line of lines) {
+    if (line.trim() === '' || isCsvHeader(line, CHECK_COLUMNS)) continue;
     const row = parseCheckRow(line);
     if (row !== undefined) rows.push(row);
   }
@@ -165,20 +194,23 @@ export async function readChecks(root: string, market: MarketRef): Promise<Check
  * 会让「刚核对过的原因」在下次读时被旧值盖回去。
  */
 export async function upsertCheck(root: string, row: CheckRow): Promise<void> {
+  const invalid = validateCheckRow(row);
+  if (invalid !== undefined) throw new TypeError(`lake: ${invalid}`);
   const path = checksPath(root, row);
   const lines = (await readCsvLines(path)) ?? [];
   const key = checkKeyOf(row);
   const out: string[] = [];
   let replaced = false;
-  for (const [index, line] of lines.entries()) {
-    if (index === 0 && isCsvHeader(line, CHECK_COLUMNS)) continue;
+  for (const line of lines) {
+    if (isCsvHeader(line, CHECK_COLUMNS)) continue;
+    // 其它行**原样**写回（连排版、空行一起）：用户手改的候选行不该被一次 upsert 重排。
     const existing = parseCheckRow(line);
     if (existing !== undefined && checkKeyOf(existing) === key) {
       if (!replaced) out.push(csvOf(fieldsOf(row)));
       replaced = true;
       continue;
     }
-    out.push(existing === undefined ? line : csvOf(fieldsOf(existing)));
+    out.push(line);
   }
   if (!replaced) out.push(csvOf(fieldsOf(row)));
   await writeCsvLines(path, [CHECK_COLUMNS.join(','), ...out]);

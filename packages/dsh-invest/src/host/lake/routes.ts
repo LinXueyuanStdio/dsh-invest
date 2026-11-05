@@ -11,6 +11,11 @@
  * `{readOnly, writerPid, revision, generatedAt}`；错误仍走扁平 `{code, message}`，
  * 与既有 `/dsh-invest/*` 一致。
  *
+ * 两块按市场分文件的 CSV 也在这里：`/lake/missing-checks`（缺口台账）与
+ * `/lake/calendar`（交易日历）。它们的读接口**必须**带 `venue` 与 `marketType` ——
+ * 文件按 `<venue>/<marketType>` 一份，没有「全湖枚举」的廉价实现，猜一个市场返回空表
+ * 比 400 更容易让人以为「真的没有核对记录」。
+ *
  * @module dsh-invest/host/lake/routes
  */
 
@@ -19,6 +24,7 @@ import { sendError, sendJson, readBody, type HttpRequestLike, type HttpResponseL
 import { blockedWindows, type AttemptEvent } from './attempts.ts';
 import { completionOf, type Completion, type CompletionsFile } from './completions.ts';
 import {
+  MAX_EPOCH_MS,
   readChecks,
   seriesPathOf,
   upsertCheck,
@@ -28,6 +34,7 @@ import {
 import {
   readCalendar,
   readCalendarRows,
+  validateCalendarFile,
   validateCalendarRow,
   writeCalendar,
   type CalendarRow,
@@ -253,11 +260,17 @@ function marketRefOf(query: URLSearchParams): MarketRef | undefined {
   return { venue, marketType };
 }
 
-/** 可选文本字段：缺省/空串都算没给；给了但不是字符串返回 `undefined`（不合规）。 */
+/**
+ * 可选文本字段：缺省/空串都算没给；给了但不是字符串、或含换行都算不合规（`null`）。
+ *
+ * 换行要在这里挡：CSV 是一行一条记录，带换行的字段写下去会变成两条，读回来少一条，
+ * 而写接口却回了 200。
+ */
 function optionalText(record: Record<string, unknown>, field: string): string | undefined | null {
   const value = record[field];
   if (value === undefined || value === '') return undefined;
-  return typeof value === 'string' ? value : null;
+  if (typeof value !== 'string' || /[\r\n]/.test(value)) return null;
+  return value;
 }
 
 /** 校验 POST 的一行缺口核对。 */
@@ -274,6 +287,8 @@ function checkRowOf(body: Record<string, unknown>): CheckRow | undefined {
   const from = integerOf(body['from']);
   const to = integerOf(body['to']);
   if (from === undefined || to === undefined || from > to) return undefined;
+  // `new Date(ts).toISOString()` 在 |ts| > 8.64e15 时抛；先挡住，让它变成 400 而不是 500。
+  if (Math.abs(from) > MAX_EPOCH_MS || Math.abs(to) > MAX_EPOCH_MS) return undefined;
   if (typeof body['verified'] !== 'boolean') return undefined;
   const reasonType = optionalText(body, 'reasonType');
   const reason = optionalText(body, 'reason');
@@ -1175,7 +1190,14 @@ export async function handleLakeRoute(
       );
       return true;
     }
-    await upsertCheck(deps.root, row);
+    try {
+      await upsertCheck(deps.root, row);
+    } catch (error) {
+      // 校验已在上面的形状检查里做过；走到这里说明字段在落盘前被拒（如含换行）——
+      // 那仍然是「你给的这一行不合法」，不是 500。
+      sendError(res, 400, 'bad-check', messageOf(error));
+      return true;
+    }
     sendJson(res, 200, { ...csvEnvelopeOf(deps), check: { ...row, seriesPath: seriesPathOf(row) } });
     return true;
   }
@@ -1199,8 +1221,31 @@ export async function handleLakeRoute(
     const body = await bodyOf(req, res);
     if (body === undefined) return true;
     const raw = body['rows'];
-    if (!Array.isArray(raw) || raw.length === 0) {
-      sendError(res, 400, 'bad-calendar', '需要 rows，且至少一行。');
+    if (!Array.isArray(raw)) {
+      sendError(res, 400, 'bad-calendar', '需要 rows 数组。');
+      return true;
+    }
+    // 空表是合法的「清空」：rows 里没有行可以回推市场，所以凭证必须写在 body 上。
+    if (raw.length === 0) {
+      const venue = body['venue'];
+      const marketType = body['marketType'];
+      if (typeof venue !== 'string' || typeof marketType !== 'string'
+        || !isPortableSegment(venue) || !isPortableSegment(marketType)) {
+        sendError(res, 400, 'bad-calendar', '清空日历需要在 body 里给 venue 与 marketType（空 rows 没有行可回推市场）。');
+        return true;
+      }
+      const market: MarketRef = { venue, marketType };
+      try {
+        await writeCalendar(deps.root, market, []);
+      } catch (error) {
+        sendError(res, 400, 'bad-calendar', messageOf(error));
+        return true;
+      }
+      const base = deps.market(market.venue, market.marketType)?.calendar;
+      sendJson(res, 200, {
+        ...csvEnvelopeOf(deps),
+        calendars: [{ ...market, calendar: await readCalendar(deps.root, market, base), rows: [] }],
+      });
       return true;
     }
     const rows: CalendarRow[] = [];
@@ -1211,7 +1256,7 @@ export async function handleLakeRoute(
           res,
           400,
           'bad-calendar',
-          '日历行不合法：需要 venue/marketType/date/isOpen（openTime/closeTime 成对、且收盘晚于开盘）。',
+          '日历行不合法：需要 venue/marketType/date/isOpen（openTime/closeTime 成对、收盘晚于开盘、时区要真实存在、字段不能含换行）。',
         );
         return true;
       }
@@ -1225,9 +1270,21 @@ export async function handleLakeRoute(
       group.rows.push(row);
       groups.set(key, group);
     }
+    for (const group of groups.values()) {
+      const conflict = validateCalendarFile(group.rows);
+      if (conflict !== undefined) {
+        sendError(res, 400, 'bad-calendar', conflict);
+        return true;
+      }
+    }
     const calendars: unknown[] = [];
     for (const group of groups.values()) {
-      await writeCalendar(deps.root, group.market, group.rows);
+      try {
+        await writeCalendar(deps.root, group.market, group.rows);
+      } catch (error) {
+        sendError(res, 400, 'bad-calendar', messageOf(error));
+        return true;
+      }
       const base = deps.market(group.market.venue, group.market.marketType)?.calendar;
       calendars.push({
         ...group.market,
