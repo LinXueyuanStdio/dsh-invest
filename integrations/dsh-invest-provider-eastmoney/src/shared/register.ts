@@ -15,7 +15,7 @@
  * @module dsh-invest-provider-eastmoney/shared/register
  */
 
-import type { PluginSourceInfo, Venue } from 'dsh-invest';
+import type { DetailProvider, PluginSourceInfo, Venue } from 'dsh-invest';
 
 /** 注册一条源的形状(与核心 `SourceRegistration` 结构一致)。 */
 export interface SourceRegistrationLike {
@@ -56,6 +56,46 @@ function isRegistry<T>(value: unknown): value is DisposableRegistry<T> {
 /** 诊断里只放一行人类可读的消息。 */
 function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * 注册详情 provider。
+ * @param ctx - 宿主 context。
+ * @param providers - 详情 provider。
+ */
+export function registerDetails(ctx: CtxLike, providers: readonly DetailProvider[]): void {
+  if (providers.length === 0) return;
+  if (typeof ctx.inject !== 'function') {
+    console.warn(`${PREFIX} ctx.inject 不可用,详情 provider 未注册`);
+    return;
+  }
+  ctx.inject(['investDetails'], (injected) => {
+    const registry = injected.get('investDetails');
+    if (!isRegistry<DetailProvider>(registry)) {
+      console.warn(`${PREFIX} investDetails 形状不认识,详情 provider 未注册`);
+      return;
+    }
+    const effect = typeof injected.effect === 'function' ? injected.effect : ctx.effect;
+    const register = (): (() => void) | undefined => {
+      try {
+        const disposers = providers.map((entry) => registry.register(entry));
+        return () => { for (const dispose of disposers) dispose(); };
+      } catch (error) {
+        console.warn(`${PREFIX} 详情 provider 注册失败(可能同 id 已注册):${describeError(error)}`);
+        return undefined;
+      }
+    };
+    if (typeof effect !== 'function') {
+      console.warn(`${PREFIX} ctx.effect 不可用,详情 provider 注册不会随卸载撤销`);
+      register();
+      return;
+    }
+    try {
+      effect(() => register(), '详情 provider:host');
+    } catch (error) {
+      console.warn(`${PREFIX} 详情 provider 注册失败(可能同 id 已注册):${describeError(error)}`);
+    }
+  });
 }
 
 /**
