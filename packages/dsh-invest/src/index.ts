@@ -166,6 +166,27 @@ export type {
 } from './shared/venue-clock.ts';
 export type { PluginSourceInfo, ProviderVenueInfo } from './shared/sources.ts';
 export type {
+  DetailErrorCode,
+  DetailFetchJson,
+  DetailHttpInit,
+  DetailPorts,
+  DetailProvider,
+  DetailProviderInfo,
+  DetailQuery,
+  DetailResponse,
+  DetailResult,
+  DetailSection,
+  DetailSource,
+  DepthLevel,
+  DepthSnapshot,
+  InvestDetailsRegistry,
+  NewsFeed,
+  NewsItem,
+  ProfileDocument,
+  ProfileFact,
+  ProfileSection,
+} from './shared/detail.ts';
+export type {
   ExchangeDescriptor,
   ExchangeCapabilityDescriptor,
   ExchangeCredentialField,

@@ -1,0 +1,248 @@
+/**
+ * 「标的详情」的数据契约（双半共享的纯类型）。
+ *
+ * 面板只认识三类 section：`news` / `profile` / `depth`；具体某个市场怎么取数、
+ * 怎么解析，全部由 provider 决定。核心只负责选择、缓存、单飞与错误归一。
+ *
+ * 这里**不 import host**：`DetailFetchJson` 是宿主 `FetchJson` 的结构重述，
+ * 这样 `src/shared/**` 仍然可以被打进浏览器半。
+ *
+ * @module dsh-invest/shared/detail
+ */
+
+import type { LocalizedText } from './locale.ts';
+
+/** 面板的三个 tab。 */
+export const DETAIL_SECTIONS = ['news', 'profile', 'depth'] as const;
+
+/** 一个 section。 */
+export type DetailSection = (typeof DETAIL_SECTIONS)[number];
+
+/** 一次读取的参数。 */
+export interface DetailQuery {
+  /** 图表侧 venue，已去掉 `.HOST` 并小写（`tencent` / `binance` / `longbridge`）。 */
+  readonly venue: string;
+  /** 图表侧 ticker 原文（`600519` / `BTCUSDT` / `700.HK`）。 */
+  readonly ticker: string;
+  /** 当前界面语言；provider 据此给标题与错误说明。 */
+  readonly locale: 'zh' | 'en';
+  /** news 的每页条数；其余 section 忽略。 */
+  readonly limit?: number;
+  /** news 的翻页游标；provider 自定义，核心只透传。 */
+  readonly cursor?: string;
+}
+
+/** 出站请求的初始化面（`FetchJsonInit` 的结构子集）。 */
+export interface DetailHttpInit {
+  readonly method?: string;
+  readonly headers?: Record<string, string>;
+  readonly body?: string;
+}
+
+/**
+ * 出站 JSON 读取面。
+ *
+ * 宿主 `host/feed/index.ts` 的 `FetchJson` 结构上直接赋给它；`src/shared/**`
+ * 不依赖 host 目录。
+ */
+export type DetailFetchJson = (
+  url: string,
+  init?: DetailHttpInit,
+) => Promise<{ readonly status: number; readonly body: unknown }>;
+
+/** provider 每次调用拿到的端口。 */
+export interface DetailPorts {
+  /** 宿主唯一的出站面：代理 / 并发闸 / 退避 / 计量都在里面。 */
+  readonly fetchJson: DetailFetchJson;
+  readonly now: () => number;
+  readonly warn: (message: string) => void;
+}
+
+/** 失败码的封闭集合。 */
+export type DetailErrorCode =
+  | 'not-covered'
+  | 'rate-limited'
+  | 'upstream-error'
+  | 'bad-args'
+  | 'unavailable';
+
+/** 一个 provider 的读取结果。 */
+export type DetailResult<T> =
+  | {
+      readonly ok: true;
+      readonly data: T;
+      /** 数据点时间（不是取数时间）。 */
+      readonly asOf: number;
+      /** 源自己声明「这份不是实时的」。 */
+      readonly stale?: boolean;
+    }
+  | {
+      readonly ok: false;
+      readonly code: DetailErrorCode;
+      readonly message: string;
+      /** 缺省：not-covered / bad-args 为 false，其余为 true。 */
+      readonly retryable?: boolean;
+    };
+
+/** 成功响应的来源。 */
+export interface DetailSource {
+  readonly id: string;
+  readonly label: LocalizedText;
+}
+
+/**
+ * 路由与客户端共用的信封。
+ *
+ * `fetchedAt` 是核心取到这份数据的时刻；`asOf` 是数据点本身的时刻。两者不能混。
+ */
+export type DetailResponse<T> =
+  | {
+      readonly ok: true;
+      readonly section: DetailSection;
+      readonly source: DetailSource;
+      readonly asOf: number;
+      readonly fetchedAt: number;
+      readonly stale?: boolean;
+      readonly data: T;
+    }
+  | {
+      readonly ok: false;
+      readonly code: DetailErrorCode;
+      readonly message: string;
+      readonly retryable: boolean;
+    };
+
+/** 一条个股/标的新闻。 */
+export interface NewsItem {
+  /** provider 内稳定；没有自然 id 时由 url/title+time 派生。 */
+  readonly id: string;
+  readonly title: string;
+  readonly summary?: string;
+  /** 媒体名。 */
+  readonly source: string;
+  /** epoch 毫秒。 */
+  readonly publishedAt: number;
+  /** 只允许 http(s)。 */
+  readonly url?: string;
+  readonly kind?: 'news' | 'announcement' | 'research';
+}
+
+/** 一页新闻。 */
+export interface NewsFeed {
+  readonly items: readonly NewsItem[];
+  /** 下一页游标；没有更多时省略。 */
+  readonly nextCursor?: string;
+}
+
+/** 简况的一行 key/value。 */
+export interface ProfileFact {
+  readonly label: string;
+  readonly value: string;
+}
+
+/** 简况的一段。 */
+export type ProfileSection =
+  | {
+      readonly id: string;
+      readonly title: string;
+      readonly kind: 'facts';
+      readonly facts: readonly ProfileFact[];
+    }
+  | {
+      readonly id: string;
+      readonly title: string;
+      readonly kind: 'table';
+      readonly columns: readonly string[];
+      readonly rows: readonly (readonly string[])[];
+      readonly note?: string;
+    }
+  | {
+      readonly id: string;
+      readonly title: string;
+      readonly kind: 'text';
+      readonly text: string;
+    };
+
+/** 一份简况/F10。 */
+export interface ProfileDocument {
+  /** 公司简称（面板标题优先用它）。 */
+  readonly title: string;
+  /** 代码 + 市场 / 行业，一行。 */
+  readonly subtitle?: string;
+  readonly updatedAt?: number;
+  readonly sections: readonly ProfileSection[];
+  /** 可选段读取失败时的可读说明；整体仍然是 ready。 */
+  readonly warnings?: readonly string[];
+}
+
+/** 盘口的一档。`volume` 统一成「股/份」，不是手。 */
+export interface DepthLevel {
+  readonly price: number;
+  readonly volume: number;
+}
+
+/** 一份盘口快照。 */
+export interface DepthSnapshot {
+  /** 标的名称（源能拿到 UTF-8 名称时给）。 */
+  readonly name?: string;
+  readonly last?: number;
+  readonly prevClose?: number;
+  readonly open?: number;
+  readonly high?: number;
+  readonly low?: number;
+  readonly change?: number;
+  /** 百分数：`1.5` 表示 +1.5%。 */
+  readonly changePct?: number;
+  /** 成交量（股/份）。 */
+  readonly volume?: number;
+  /** 成交额（计价货币）。 */
+  readonly turnover?: number;
+  /** 换手率（百分数）。 */
+  readonly turnoverRate?: number;
+  readonly limitUp?: number;
+  readonly limitDown?: number;
+  readonly currency?: string;
+  /** 行情时钟的 IANA 时区；缺省按浏览器。 */
+  readonly timezone?: string;
+  /** 买一→买五；缺档时数组短，不补 0。 */
+  readonly bids: readonly DepthLevel[];
+  /** 卖一→卖五；同上。 */
+  readonly asks: readonly DepthLevel[];
+  /** 源自己说「不是实时」。 */
+  readonly stale?: boolean;
+  readonly note?: string;
+}
+
+/** 一个详情数据源。 */
+export interface DetailProvider {
+  /** 必须 `<plugin>:<local>`。 */
+  readonly id: string;
+  /** 来源展示名（双语）。 */
+  readonly label: LocalizedText;
+  /** 同一 section 多个 provider 时的排序，小的先；缺省 100。 */
+  readonly priority?: number;
+  /** 这个源认不认这只标的。核心会 try/catch，抛错按 false。 */
+  accepts(query: { readonly venue: string; readonly ticker: string }): boolean;
+  news?(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<NewsFeed>>;
+  profile?(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<ProfileDocument>>;
+  depth?(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<DepthSnapshot>>;
+}
+
+/** 注册表给诊断/设置页看的 wire 安全投影。 */
+export interface DetailProviderInfo {
+  readonly id: string;
+  readonly label: LocalizedText;
+  readonly sections: readonly DetailSection[];
+  readonly priority: number;
+}
+
+/** `ctx.investDetails` 的注册面。 */
+export interface InvestDetailsRegistry {
+  register(provider: DetailProvider): () => void;
+  /** wire 安全的投影：没有函数。 */
+  list(): readonly DetailProviderInfo[];
+  /** 按 accepts 过滤后的候选，已按 priority + 注册序排序。 */
+  providers(query: { readonly venue: string; readonly ticker: string }): readonly DetailProvider[];
+  /** 单调递增；缓存签名/诊断用。 */
+  signature(): string;
+}
