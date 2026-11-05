@@ -5,7 +5,7 @@
  * （`coverage.ts` / `attempts.ts`）。于是重启不需要恢复任何东西，tick 之间也不存在
  * 「已排但还没做」的半状态；`sync.ts` 的持久队列在这里被刻意丢掉。
  *
- * 五处刻意的取舍：
+ * 六处刻意的取舍：
  *
  * 1. **四份状态接受「值或读取器」**。读取器每 tick 现读：路由写入的暂停 / 重试 /
  *    完成事实下一 tick 就可见，不必重建调度器。传值仍然支持（测试与一次性调用点），
@@ -15,14 +15,21 @@
  * 3. **执行前的逐序列围栏**。`planWork` 内部会调 `seriesIdOf` 与 `lastClosedBar`，
  *    两者对坏标的 / 装不下的 tf 都会抛；不在规划前按 series 粒度剥掉它们，
  *    一个坏序列会把整个 tick 的 work 全部取消。能力过滤（kind / tf）同理在这里做，
- *    因为规划器明确只回答「事实上的缺口在哪」。
- * 4. **退避只在内存里，按 `venue:marketType`**。429 / 瞬时错误是分钟级事实，重启后
- *    重新观测即可；落盘只是给一条会过期的信息造第四份状态文件。fatal 不同：它写进
- *    尝试日志，由 `blockedWindows` 跨越重启继续挡住那个窗口。
- * 5. **latest 完成只写一次**。`resolvedTo` 取所有 tf 的 `lastClosedBar` 最小值
+ *    因为规划器明确只回答「事实上的缺口在哪」。**被裁过的 Intent 记进 `pruned`**：
+ *    它只下载了请求全集的一部分，永远不写「完成」（见第 6 条）。
+ * 4. **权重令牌桶与退避都只在内存里，按 `venue:marketType`**。配额是分钟级事实，
+ *    重启后从满桶重新开始即可；落盘只是给会过期的信息造第四份状态文件。令牌桶按
+ *    `limits.cost(request)` 扣，不够就本轮跳过该市场且**不占** `perTick` —— 配额
+ *    不足不是「试过了」，不该挤掉别的市场。fatal 不同：它写进尝试日志，由
+ *    `blockedWindows` 跨越重启继续挡住那个序列。
+ * 5. **上游错误与本地写入分开判**。只有 `fetchBars` 的异常交给 `classifyError`；
+ *    `recordBars` / `appendAttempt` 失败（磁盘满、只读）只 warn + 瞬时退避，
+ *    否则 FMP/CCXT 会把 ENOSPC 归成 fatal，把一个窗口永久钉死。
+ * 6. **latest 完成从严**：`resolvedTo` 取所有 tf 的 `lastClosedBar` 最小值
  *    （`targetEnd` 对一个 Intent 的每个 tf 用同一个 `resolvedTo`，取最小值才不会
- *    把任一 tf 推出它自己的最后一根收盘 bar）；任一目标序列有 missing 或被挡住都不写，
- *    已有 completion 绝不覆盖。
+ *    把任一 tf 推出它自己的最后一根收盘 bar）；被裁过（`pruned`）、有 `missing`、
+ *    有 `unknown`、被 `blockedWindows` 挡住，任一成立都不写，已有 completion 绝不覆盖。
+ *    `unknown` 尤其不能当成「已覆盖」——它只说明这段区间读不出来。
  *
  * @module dsh-invest/host/lake/scheduler
  */
@@ -37,7 +44,14 @@ import { recordBars } from './record.ts';
 import { isSuppressed, type SuppressionsFile } from './suppressions.ts';
 import { TF_MS, type LakeCache, type SeriesKey, type Timeframe } from './types.ts';
 import type { VenueRegistry } from './venues/registry.ts';
-import type { BarRequest, MarketDriver, MarketMeta, VenueDriver, VenueErrorKind } from './venues/types.ts';
+import type {
+  BarPage,
+  BarRequest,
+  MarketDriver,
+  MarketMeta,
+  VenueDriver,
+  VenueErrorKind,
+} from './venues/types.ts';
 import { marketKeyOf, planWork, type WorkItem } from './work.ts';
 
 /** 一个状态源：值，或每 tick 现取的读取器。 */
@@ -69,6 +83,32 @@ export interface Scheduler {
   tick(): Promise<void>;
 }
 
+/** 规划结果：可执行的 Intent、每条的标的、被裁剪过的 Intent。 */
+interface PreparedIntents {
+  readonly intents: readonly Intent[];
+  readonly symbols: ReadonlyMap<string, readonly string[]>;
+  readonly pruned: ReadonlySet<string>;
+}
+
+/** 一轮里跨 item 的共享状态。 */
+interface TickState {
+  readonly at: number;
+  /** 本轮不再取的市场（429）。 */
+  readonly stoppedMarkets: Set<string>;
+  /** 本轮不再取的序列（fatal）。 */
+  readonly stoppedSeries: Set<string>;
+  /** 已告警过配额不足的市场。 */
+  readonly outOfBudget: Set<string>;
+  /** 每个序列本轮最早的 missing 起点（fatal 的 error attempt 用它）。 */
+  readonly earliestFrom: ReadonlyMap<string, number>;
+}
+
+/** 每市场的权重令牌。 */
+interface WeightBucket {
+  tokens: number;
+  last: number;
+}
+
 const DEFAULT_PER_TICK = 3;
 /** 429 没给 `retryAfterMs` 时的退避。 */
 const RATE_LIMIT_BACKOFF_MS = 60_000;
@@ -76,6 +116,7 @@ const RATE_LIMIT_BACKOFF_MS = 60_000;
 const TRANSIENT_BACKOFF_MS = 30_000;
 /** 单次请求的条数上限（与 `sync.ts` 同口径）。 */
 const MAX_LIMIT = 1500;
+const MINUTE_MS = 60_000;
 
 /** 造调度器（不启动定时器；tick 由运行时调用）。 */
 export function createScheduler(options: SchedulerOptions): Scheduler {
@@ -87,7 +128,18 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   const symbolsOf = options.symbolsOf ?? ((intent: Intent) => intent.selector.symbols);
   /** `venue:marketType` → 退避终点。 */
   const backoff = new Map<string, number>();
+  /** `venue:marketType` → 权重令牌。 */
+  const buckets = new Map<string, WeightBucket>();
+  /** 跨 tick 的告警去重（重新出现的坏 Intent 不该每 60 秒刷一行）。 */
+  const warned = new Set<string>();
 
+  function warnOnce(scope: string, message: string): void {
+    if (warned.has(scope)) return;
+    warned.add(scope);
+    warn(message);
+  }
+
+  /** 规划用的宽松覆盖：读不出来就当本轮没有缺口（不重取 unknown 是湖的既有口径）。 */
   const coverage = async (
     key: SeriesKey,
     range: { from: number; to: number },
@@ -95,11 +147,22 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     try {
       return await resolveCoverage({ root, cache, warn }, key, range);
     } catch (error) {
-      // 一条序列的索引/IO 失败不该让整个 tick 没有 work；未知就当本轮没有缺口。
       warn(`[lake] ${nameOf(key)} 覆盖解析失败：${messageOf(error)}`);
       return [];
     }
   };
+
+  /** 完成判定用的严格覆盖：任何异常或 unknown 都算「没追平」。 */
+  async function completeCoverage(key: SeriesKey, from: number, to: number): Promise<boolean> {
+    let segments: readonly CoverageSegment[];
+    try {
+      segments = await resolveCoverage({ root, cache, warn }, key, { from, to });
+    } catch (error) {
+      warn(`[lake] ${nameOf(key)} 完成判定读不到覆盖：${messageOf(error)}`);
+      return false;
+    }
+    return segments.every((segment) => segment.status !== 'missing' && segment.status !== 'unknown');
+  }
 
   /** 规划前的逐序列围栏：能力过滤、坏标的、算不出的时钟。 */
   async function prepare(
@@ -108,20 +171,17 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     completions: CompletionsFile,
     markets: ReadonlyMap<string, Market>,
     at: number,
-  ): Promise<{ intents: Intent[]; symbols: Map<string, readonly string[]> }> {
+  ): Promise<PreparedIntents> {
     const prepared: Intent[] = [];
     const symbols = new Map<string, readonly string[]>();
-    const reported = new Set<string>();
+    const pruned = new Set<string>();
 
     for (const intent of intents) {
       const marketKey = marketKeyOf(intent.venue, intent.marketType);
       const market = markets.get(marketKey);
       if (market === undefined) {
-        // 规划器对缺失市场是静默 continue；这里补一次可诊断的告警（每个市场每 tick 一条）。
-        if (!reported.has(marketKey)) {
-          reported.add(marketKey);
-          warn(`[lake] ${marketKey}: 没有注册驱动，跳过该市场的 Intent`);
-        }
+        // 规划器对缺失市场是静默 continue；这里补一次可诊断的告警（跨 tick 只报一次）。
+        warnOnce(`market:${marketKey}`, `[lake] ${marketKey}: 没有注册驱动，跳过该市场的 Intent`);
         continue;
       }
       if (isSuppressed(suppressions, { intentId: intent.id })) continue;
@@ -131,14 +191,22 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         resolved = await resolveSymbols(symbolsOf, intent);
       } catch (error) {
         // selector 解析失败只该丢这一条 Intent；否则一个坏 selector 会取消整轮。
-        warn(`[lake] ${intent.id}: 标的解析失败（${messageOf(error)}），跳过该 Intent`);
+        warnOnce(
+          `selector:${intent.id}`,
+          `[lake] ${intent.id}: 标的解析失败（${messageOf(error)}），跳过该 Intent`,
+        );
         continue;
       }
-      const usable = resolved.filter((symbol) => isPortableSegment(symbol));
-      const rejected = resolved.filter((symbol) => !isPortableSegment(symbol));
-      if (rejected.length > 0) {
-        warn(`[lake] ${intent.id}: 标的 ${rejected.join(', ')} 不是可移植路径段，已跳过`);
+
+      const usable: string[] = [];
+      for (const symbol of resolved) {
+        if (isPortableSegment(symbol)) usable.push(symbol);
+        else warnOnce(
+          `symbol:${intent.id}:${symbol}`,
+          `[lake] ${intent.id}: 标的 ${symbol} 不是可移植路径段，已忽略该标的`,
+        );
       }
+      if (usable.length !== resolved.length) pruned.add(intent.id);
       if (usable.length === 0) continue;
 
       const kinds = intent.kinds.filter((kind) => market.kinds.includes(kind));
@@ -150,43 +218,115 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
           try {
             lastClosedBar(market, tf, at);
           } catch (error) {
-            warn(`[lake] ${intent.id}: 跳过 ${tf}（${messageOf(error)}）`);
+            warnOnce(
+              `tf:${intent.id}:${tf}`,
+              `[lake] ${intent.id}: 跳过 ${tf}（${messageOf(error)}）`,
+            );
             continue;
           }
         }
         tfs.push(tf);
       }
       if (kinds.length !== intent.kinds.length || tfs.length !== intent.tfs.length) {
-        warn(`[lake] ${intent.id}: 市场 ${marketKey} 不支持部分 kind/tf，已跳过`);
+        pruned.add(intent.id);
+        if (kinds.length === 0 || tfs.length === 0) {
+          warnOnce(
+            `skip:${intent.id}`,
+            `[lake] ${intent.id}: 市场 ${marketKey} 不支持所请求的 kind/tf，跳过该 Intent`,
+          );
+        } else {
+          warnOnce(
+            `prune:${intent.id}`,
+            `[lake] ${intent.id}: 市场 ${marketKey} 不支持部分 kind/tf，已裁剪后继续（不写完成）`,
+          );
+        }
       }
       if (kinds.length === 0 || tfs.length === 0) continue;
 
       prepared.push({ ...intent, kinds, tfs, selector: { ...intent.selector, symbols: usable } });
       symbols.set(intent.id, usable);
     }
-    return { intents: prepared, symbols };
+    return { intents: prepared, symbols, pruned };
+  }
+
+  /** 扣一个请求的权重；不够就返回 false（不扣）。 */
+  function takeBudget(marketKey: string, driver: VenueDriver, request: BarRequest, at: number): boolean {
+    const limits = driver.bars.limits;
+    const bucket = buckets.get(marketKey) ?? { tokens: limits.weightPerMinute, last: at };
+    const elapsed = Math.max(0, at - bucket.last);
+    bucket.tokens = Math.min(
+      limits.weightPerMinute,
+      bucket.tokens + (elapsed / MINUTE_MS) * limits.weightPerMinute,
+    );
+    bucket.last = at;
+    buckets.set(marketKey, bucket);
+    const cost = limits.cost(request);
+    if (bucket.tokens < cost) return false;
+    bucket.tokens -= cost;
+    return true;
+  }
+
+  async function handleFetchError(
+    item: WorkItem,
+    seriesId: string,
+    driver: VenueDriver,
+    error: unknown,
+    marketKey: string,
+    state: TickState,
+  ): Promise<void> {
+    const classified = classify(driver, error);
+    if (classified.kind === 'fatal') {
+      // fatal 是序列级事实：按本轮最早的 missing 起点写，否则更旧的窗口下一 tick 还会
+      // 拿同一个坏序列重试（只挡当前窗口不够）。
+      const from = state.earliestFrom.get(seriesId) ?? item.from;
+      state.stoppedSeries.add(seriesId);
+      const code = codeOf(error);
+      try {
+        await appendAttempt(root, {
+          intentId: item.intentId,
+          seriesId,
+          from,
+          to: item.to,
+          at: Math.trunc(now()),
+          outcome: 'error',
+          ...(code === undefined ? {} : { code }),
+        });
+      } catch (writeError) {
+        // 尝试日志写不进去时只能告警：这个 tick 没有别的办法把「已挡住」记下来。
+        warn(`[lake] ${seriesId} 的致命错误写不进尝试日志：${messageOf(writeError)}`);
+      }
+      warn(`[lake] ${seriesId} 致命错误，已挡住该序列：${messageOf(error)}`);
+      return;
+    }
+    if (classified.kind === 'rate-limit') {
+      backoff.set(marketKey, state.at + (classified.retryAfterMs ?? RATE_LIMIT_BACKOFF_MS));
+      state.stoppedMarkets.add(marketKey);
+      // 同市场剩下的窗口这一轮不再试：429 是市场级配额，换序列也一样撞。
+      warn(`[lake] ${marketKey} 触发限流，本轮停止该市场`);
+      return;
+    }
+    // 可重试错误不写 attempt（attempt 是「这个窗口已经试过了」的事实，不是错误日志）。
+    backoff.set(marketKey, state.at + TRANSIENT_BACKOFF_MS);
+    warn(`[lake] ${nameOf(item.key)} 取数失败：${messageOf(error)}`);
   }
 
   async function runItem(
     item: WorkItem,
     driver: VenueDriver,
-    at: number,
+    request: BarRequest,
     marketKey: string,
-    stopped: Set<string>,
+    state: TickState,
   ): Promise<void> {
-    const request: BarRequest = {
-      venue: item.key.venue,
-      marketType: item.key.marketType,
-      symbol: item.key.symbol,
-      kind: item.key.kind,
-      tf: item.key.tf,
-      from: item.from,
-      to: item.to,
-      limit: limitOf(item.from, item.to, item.key.tf),
-    };
     const seriesId = seriesIdOf(item.key);
+    let page: BarPage;
     try {
-      const page = await driver.bars.fetchBars(request);
+      page = await driver.bars.fetchBars(request);
+    } catch (error) {
+      await handleFetchError(item, seriesId, driver, error, marketKey, state);
+      return;
+    }
+    // 本地写入单独一层：磁盘满 / 只读不是上游错误，不能交给 classifyError。
+    try {
       await record({ root, cache, warn, now }, item.key, page.records);
       await appendAttempt(root, {
         intentId: item.intentId,
@@ -197,37 +337,15 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         outcome: page.records.length > 0 ? 'bars' : 'empty',
       });
     } catch (error) {
-      const classified = classify(driver, error);
-      if (classified.kind === 'fatal') {
-        const code = codeOf(error);
-        await appendAttempt(root, {
-          intentId: item.intentId,
-          seriesId,
-          from: item.from,
-          to: item.to,
-          at: Math.trunc(now()),
-          outcome: 'error',
-          ...(code === undefined ? {} : { code }),
-        });
-        warn(`[lake] ${nameOf(item.key)} 致命错误，已挡住该窗口：${messageOf(error)}`);
-        return;
-      }
-      if (classified.kind === 'rate-limit') {
-        backoff.set(marketKey, at + (classified.retryAfterMs ?? RATE_LIMIT_BACKOFF_MS));
-        // 同市场剩下的窗口这一轮不再试：429 是市场级配额，换序列也一样撞。
-        stopped.add(marketKey);
-        warn(`[lake] ${marketKey} 触发限流，本轮停止该市场`);
-        return;
-      }
-      // 可重试错误不写 attempt（attempt 是「这个窗口已经试过了」的事实，不是错误日志）。
-      backoff.set(marketKey, at + TRANSIENT_BACKOFF_MS);
-      warn(`[lake] ${nameOf(item.key)} 取数失败：${messageOf(error)}`);
+      backoff.set(marketKey, state.at + TRANSIENT_BACKOFF_MS);
+      warn(`[lake] ${nameOf(item.key)} 本地写入失败：${messageOf(error)}`);
     }
   }
 
-  /** `latest` 追平：所有目标序列都没有 missing、也没有被挡住的窗口时冻结终点。 */
+  /** `latest` 追平：请求的全集都无缺口、无挡住时才冻结终点。 */
   async function completeLatest(
     prepared: readonly Intent[],
+    pruned: ReadonlySet<string>,
     markets: ReadonlyMap<string, Market>,
     suppressions: SuppressionsFile,
     at: number,
@@ -239,6 +357,9 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     for (const intent of prepared) {
       if (intent.target.kind !== 'latest') continue;
       if (isSuppressed(suppressions, { intentId: intent.id })) continue;
+      // 被裁剪过的 Intent 只下载了请求全集的一部分；给它写完成就是把没下过的部分
+      // 冻结成「不需要了」。
+      if (pruned.has(intent.id)) continue;
       if (completionOf(completions, intent.id) !== undefined) continue;
       const market = markets.get(marketKeyOf(intent.venue, intent.marketType));
       if (market === undefined) continue;
@@ -267,8 +388,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
               ready = false;
               continue;
             }
-            const segments = await coverage(key, { from: intent.target.from, to: endpoint });
-            if (segments.some((segment) => segment.status === 'missing')) ready = false;
+            if (!(await completeCoverage(key, intent.target.from, endpoint))) ready = false;
           }
         }
       }
@@ -291,7 +411,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       }
 
       const markets = marketsOf(registry);
-      if (markets.size === 0) return;
+      // 注册表为空也要走 prepare：每个缺失市场都得留下一条可诊断的告警。
       const prepared = await prepare(
         intentsOf(intentsInput),
         suppressions,
@@ -313,25 +433,49 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         ...(options.maxWindowMs === undefined ? {} : { maxWindowMs: options.maxWindowMs }),
       });
 
-      const stopped = new Set<string>();
+      // fatal 要挡住整条序列，所以先知道每个序列本轮最早还缺哪一段。
+      const earliestFrom = new Map<string, number>();
+      for (const item of work) {
+        const seriesId = seriesIdOf(item.key);
+        const current = earliestFrom.get(seriesId);
+        if (current === undefined || item.from < current) earliestFrom.set(seriesId, item.from);
+      }
+      const state: TickState = {
+        at,
+        stoppedMarkets: new Set(),
+        stoppedSeries: new Set(),
+        outOfBudget: new Set(),
+        earliestFrom,
+      };
+
       let processed = 0;
       for (const item of work) {
         if (processed >= perTick) break;
         const marketKey = marketKeyOf(item.key.venue, item.key.marketType);
-        if (stopped.has(marketKey)) continue;
+        const seriesId = seriesIdOf(item.key);
+        if (state.stoppedMarkets.has(marketKey) || state.stoppedSeries.has(seriesId)) continue;
         const until = backoff.get(marketKey);
         if (until !== undefined && at < until) continue;
         const driver = registry.get(item.key.venue, item.key.marketType);
         if (driver === undefined) {
-          stopped.add(marketKey);
+          state.stoppedMarkets.add(marketKey);
+          continue;
+        }
+        const request = requestOf(item);
+        if (!takeBudget(marketKey, driver, request, at)) {
+          // 配额不足不是「试过了」：不占 perTick，只跳过这个市场剩下的窗口。
+          if (!state.outOfBudget.has(marketKey)) {
+            state.outOfBudget.add(marketKey);
+            warn(`[lake] ${marketKey} 权重配额不足，本轮跳过该市场`);
+          }
           continue;
         }
         // 先计数再执行：连续失败的窗口也必须吃掉配额，否则一个坏标的会把整轮卡住。
         processed += 1;
-        await runItem(item, driver, at, marketKey, stopped);
+        await runItem(item, driver, request, marketKey, state);
       }
 
-      await completeLatest(prepared.intents, markets, suppressions, at);
+      await completeLatest(prepared.intents, prepared.pruned, markets, suppressions, at);
     },
   };
 }
@@ -360,6 +504,19 @@ function marketDriverOf(driver: VenueDriver): MarketDriver {
     ...(meta.label === undefined ? {} : { label: meta.label }),
     ...(meta.timeframes === undefined ? {} : { timeframes: meta.timeframes }),
     ...(meta.calendar === undefined ? {} : { calendar: meta.calendar }),
+  };
+}
+
+function requestOf(item: WorkItem): BarRequest {
+  return {
+    venue: item.key.venue,
+    marketType: item.key.marketType,
+    symbol: item.key.symbol,
+    kind: item.key.kind,
+    tf: item.key.tf,
+    from: item.from,
+    to: item.to,
+    limit: limitOf(item.from, item.to, item.key.tf),
   };
 }
 
