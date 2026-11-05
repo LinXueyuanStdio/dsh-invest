@@ -31,7 +31,7 @@ import {
   type SidePanelDescriptor,
   type WidgetActionDescriptor,
 } from '@luxalgo/vela/plugin';
-import { registerLayout, type LayoutDefinition } from '@luxalgo/vela/workspace';
+import { registerLayout, unregisterLayout, type LayoutDefinition } from '@luxalgo/vela/workspace';
 import type { ContributionSeams } from './install.ts';
 
 /** 接给 adapter 的真实 seam。 */
@@ -56,6 +56,7 @@ export const velaSeams: ContributionSeams = {
   },
   layout: {
     registerLayout: (def) => { registerLayout(def as LayoutDefinition); },
+    unregisterLayout: (id) => { unregisterLayout(id); },
   },
   ranking: {
     registerSymbolRanking: (hook) => registerSymbolRanking(hook as SymbolRankingHook),

@@ -86,7 +86,9 @@ CI 的 `pnpm/action-setup` 从那里读)。与 npm workspaces 的两处实际差
 **微内核的判据**:核心里出现某个交易所的**协议知识**(字段名、签名、频道拼法)就是缺陷。
 一个交易所的全部实现应该落在 `integrations/dsh-invest-provider-*` 里,通过四张注册表接入:
 `investSources`(venue + 推送)、`investExecutors`(执行器工厂)、`investExchanges`(交易所适配器)、
-`investLakeVenues`(行情湖驱动)与 `ctx.invest.charts`(浏览器直连 provider + 周期表)。
+`investLakeVenues`(行情湖驱动)与 `ctx.invest.charts`(浏览器直连 provider + 周期表);
+图表侧的 15 个接缝(面板/动作/图标/画法/状态/标记……)走 `ctx.invest.chart`,
+插件零 Vela import,见 `docs/architecture/06-plugin-contract.md` §6.5。
 核心只认识契约与空表 —— `BUILTIN_PROVIDERS` / `VENUES` / `VENUE_STREAMS` 都是空的。
 
 两条**不要碰**的约束:

@@ -218,6 +218,44 @@ export function apply(ctx: ClientCtx): void {
 }
 ```
 
+## 6.5 · 图表侧扩展面（`ctx.invest.chart`）
+
+Vela 的扩展接缝由核心编译，插件只交描述符 —— 插件产物里**不出现** `@luxalgo/vela`。
+
+15 个方法（能力名见 `INVEST_FEATURES` 的 `chart*` 一组）：
+
+| 方法 | 交什么 | 生效时机 |
+|---|---|---|
+| `panel` | `mount(container, PanelApi)` | 立即（下一次 `refreshActions`） |
+| `action` | 顶栏 / 右键菜单项 | 立即 |
+| `icon` | 原始 `<svg>` | 立即（撤销不移除，Vela 不导出 unregister） |
+| `rank` | `(symbol) => number \| undefined` | 打开选择器时；核心合成唯一 hook |
+| `state` | `global` / `cell` 两段 `serialize`/`restore` | 下一次写盘 / 载入 |
+| `chartType` | 价格样式（`barTransform`、`settings`、`dataEngine`） | 下一次打开样式选择器 |
+| `nativeIndicator` | 原生指标（`inputsSchema`、`create`） | 下一次打开指标选择器 |
+| `layer` | 渲染层（**没有 api**，纯绘制） | 下一张图 |
+| `layout` | 布局定义 | 立即 |
+| `legendAction` / `legendCallout` | 图例按钮 / 气泡 | 立即 |
+| `defaultEngine` | 一种语言的默认脚本引擎 | 下一次建图 |
+| `attachment` | 挂进工作区的附件 | 立即 |
+| `keybinding` | 键盘绑定 | 立即 |
+
+规则：
+
+- **id 必须 `<plugin>:<local>`**；核心派生 DOM id（`:` → `--`）与图标 id（`dsh-invest-<domId>`）。
+  核心自己的贡献保留 `dsh-invest-*`，不走这条面。
+- **回调入参都是核心的 `ChartApi` / `PanelApi` / `EngineApi`**，没有 `chart`、没有
+  `DataControl`。行情只经 `api.market`（宿主路由），不给裸 `fetch`。
+- **失败只让一条缺席**：`when` 抛错按 `false`；`run`/`mount`/`serialize`/`create` 抛错只
+  `warn`（能上屏时再给 `toast`）。
+- **晚注册**：注册表变化后核心调 `workspace.refreshActions()`，动作/面板/附件/图例立即
+  生效；渲染层只对之后挂载的 renderer 生效。
+- `api.marks` 是实例能力：核心记住插件铺的标记，换标的/周期后重铺（不持久化）。
+
+**刻意不开放**：自定义渲染器、自定义 data feed、自定义主题对象、顶栏 slot 接管
+（理由见 [设计文档](../superpowers/specs/2026-11-06-vela-extension-seams-design.md) §4.1）；
+绘图类型与渲染默认值上游不支持 / 波及面过大（同文 §4.2）。
+
 ## 7 · 待你裁决
 
 1. <a id="u-12"></a>**子插件是否必须走核心取数**（红线 2）。**已裁决（2026-11-05）：是，走宿主契约（方案 A）。**

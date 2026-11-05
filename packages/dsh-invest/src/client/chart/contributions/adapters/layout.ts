@@ -12,7 +12,16 @@ import type { ChartLayoutContribution } from '../../../../shared/chart-contribut
  */
 export function applyLayout(
   contribution: ChartLayoutContribution,
-  deps: { seam: { registerLayout(definition: unknown): void }; warn: (message: string) => void },
-): void {
+  deps: {
+    seam: { registerLayout(definition: unknown): void; unregisterLayout?(id: string): void };
+    warn: (message: string) => void;
+  },
+): () => void {
   deps.seam.registerLayout(contribution.definition);
+  const id = typeof contribution.definition === 'object' && contribution.definition !== null
+    ? (contribution.definition as { id?: unknown }).id
+    : undefined;
+  return () => {
+    if (typeof id === 'string' && id !== '') deps.seam.unregisterLayout?.(id);
+  };
 }

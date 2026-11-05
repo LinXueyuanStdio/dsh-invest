@@ -41,7 +41,7 @@ interface Entry {
 /** 一张表的读侧（诊断、适配器、测试用）。 */
 export interface ContributionTables {
   /** 某一类的全部注册项（注册顺序）。 */
-  list<T = unknown>(kind: ContributionKind): readonly T[];
+  list(kind: ContributionKind): readonly unknown[];
   /** 任一表变化时通知。 */
   subscribe(listener: () => void): () => void;
 }
@@ -71,7 +71,7 @@ export function createContributionRegistry(warn: (message: string) => void): Con
    * @param contribution - 插件交的描述符。
    * @returns 撤销函数。
    */
-  const add = <T>(kind: ContributionKind, contribution: T): (() => void) => {
+  function add<T>(kind: ContributionKind, contribution: T): () => void {
     const record = typeof contribution === 'object' && contribution !== null
       ? contribution as { id?: unknown }
       : {};
@@ -80,7 +80,7 @@ export function createContributionRegistry(warn: (message: string) => void): Con
       throw new Error(`图表贡献(${kind}): id '${String(record.id)}' 必须形如 <plugin>:<local>`);
     }
     return tableOf(kind).register({ id: record.id as string, value: contribution });
-  };
+  }
 
   const facade: ContributionRegistry = {
     panel: (c: ChartPanelContribution) => add('panel', c),
@@ -97,7 +97,7 @@ export function createContributionRegistry(warn: (message: string) => void): Con
     defaultEngine: (c: ChartDefaultEngineContribution) => add('defaultEngine', c),
     attachment: (c: ChartAttachmentContribution) => add('attachment', c),
     keybinding: (c: ChartKeybindingContribution) => add('keybinding', c),
-    list: <T>(kind: ContributionKind) => tableOf(kind).list().map((entry) => entry.value as T),
+    list: (kind: ContributionKind) => tableOf(kind).list().map((entry) => entry.value),
     subscribe(listener: () => void) {
       const offs = [...tables.values()].map((table) => table.subscribe(listener));
       return () => { for (const off of offs) off(); };
