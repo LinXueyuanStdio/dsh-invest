@@ -88,7 +88,8 @@ CI 的 `pnpm/action-setup` 从那里读)。与 npm workspaces 的两处实际差
 `investSources`(venue + 推送)、`investExecutors`(执行器工厂)、`investExchanges`(交易所适配器)、
 `investLakeVenues`(行情湖驱动)与 `ctx.invest.charts`(浏览器直连 provider + 周期表);
 图表侧的 15 个接缝(面板/动作/图标/画法/状态/标记……)走 `ctx.invest.chart`,
-插件零 Vela import,见 `docs/architecture/06-plugin-contract.md` §6.5。
+插件**不必 value-import Vela 的注册面**(pine 仍会打包 Vela 的模型类型用于
+`stableSeriesId`,但从不调 `register*`),见 `docs/architecture/06-plugin-contract.md` §6.5。
 核心只认识契约与空表 —— `BUILTIN_PROVIDERS` / `VENUES` / `VENUE_STREAMS` 都是空的。
 
 两条**不要碰**的约束:

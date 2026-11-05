@@ -24,13 +24,15 @@ describe('时间轴标记', () => {
     expect(applied.at(-1)).toEqual([]);
   });
 
-  it('reapply 把最后一份重新铺一次（换市场后被清空时用）', () => {
+  it('reset 在换市场时清空并铺空表（旧标的不许留在新标的上）', () => {
     const { store, applied } = makeStore();
     const api = createMarksApi(store, () => {});
     api.set([{ id: 'a' }]);
     applied.length = 0;
-    api.reapply();
-    expect(applied).toEqual([[{ id: 'a' }]]);
+    api.reset();
+    expect(applied).toEqual([[]]);
+    api.set([{ id: 'b' }]);
+    expect(applied.at(-1)).toEqual([{ id: 'b' }]);
   });
 
   it('store 抛错不外泄', () => {

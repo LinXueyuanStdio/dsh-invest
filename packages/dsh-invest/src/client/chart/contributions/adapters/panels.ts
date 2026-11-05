@@ -9,6 +9,7 @@
 
 import { describeError } from '../../../../shared/errors.ts';
 import { domIdOf } from '../../../../shared/chart-contributions/ids.ts';
+import { iconRefOf } from './actions.ts';
 import type {
   ChartPanelContribution,
   PanelApi,
@@ -48,13 +49,13 @@ interface PanelHandle {
 export function applyPanel(contribution: ChartPanelContribution, deps: PanelDeps): () => void {
   const id = domIdOf(contribution.id);
   const title = typeof contribution.title === 'function'
-    ? contribution.title()
+    ? (() => { try { return contribution.title(); } catch { return id; } })()
     : contribution.title;
 
   const desc: Record<string, unknown> = {
     id,
     title,
-    icon: contribution.icon,
+    icon: iconRefOf(contribution.icon),
     mount(ctx: unknown, body: HTMLElement, header: PanelHeaderLike): PanelHandle {
       const host = document.createElement('div');
       host.className = 'dsh-invest-ext-contribution-host';

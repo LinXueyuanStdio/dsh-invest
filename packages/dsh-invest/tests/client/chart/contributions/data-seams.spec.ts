@@ -52,12 +52,14 @@ describe('布局与默认引擎', () => {
   it('布局直传', () => {
     const seen: unknown[] = [];
     const definition = { id: 'p:grid', rows: 2 };
+    const unregister = vi.fn();
     const off = applyLayout({ id: 'p:grid', definition }, {
-      seam: { registerLayout: (def) => { seen.push(def); } },
+      seam: { registerLayout: (def) => { seen.push(def); }, unregisterLayout: unregister },
       warn: () => {},
     });
-    expect(seen).toEqual([definition]);
-    expect(() => off()).not.toThrow();
+    expect(seen[0]).toMatchObject({ id: 'p--grid', rows: 2 });
+    off();
+    expect(unregister).toHaveBeenCalledWith('p--grid');
   });
 
   it('同 language 的第二个默认引擎只警告，不覆盖', () => {

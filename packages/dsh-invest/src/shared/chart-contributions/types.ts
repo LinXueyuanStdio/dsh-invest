@@ -1,5 +1,7 @@
 /**
- * 图表扩展面的**契约类型**（纯类型，无运行期代码）。
+ * 图表扩展面的**契约类型**（除 `CONTRIBUTION_KINDS` 这个常量外无运行期代码；
+ * 那个常量是给注册表与诊断用的种类清单，`client/service.ts` 的 `export type *`
+ * 不会把它带出去）。
  *
  * 子插件从这里拿到的每一个回调入参都是**本文件定义的对象**，不是 Vela 的对应物：
  * `ctx.invest.chart` 的适配层负责把 Vela 的 `WidgetContext` / `DataControl` /
@@ -102,8 +104,10 @@ export interface ChartApi {
   togglePanel(id: string, open?: boolean): void;
   toast(message: string, kind?: 'info' | 'success' | 'error'): void;
   readonly market: MarketApi;
-  /** 时间轴标记（换市场后由核心重铺）。 */
+  /** 时间轴标记（换市场时核心清空并通知，插件可重新铺）。 */
   readonly marks: MarksApi;
+  /** 订阅换标的/周期（核心在 active cell 的 market:changed 上通知）。 */
+  onMarketChange(listener: () => void): () => void;
 }
 
 /** 面板拿到的 api：多一个标题栏槽位、底部停靠与最大化。 */
@@ -220,6 +224,7 @@ export interface ChartStateContribution extends ContributionBase {
 /** 一个图表类型（价格样式）。 */
 export interface ChartTypeContribution extends ContributionBase {
   readonly label?: string;
+  /** **原始 `<svg>` 标记**（Vela 的图表类型图标就是这个形状，不是图标 id）。 */
   readonly icon?: string;
   readonly barTransform?: {
     full(raw: readonly ContributionBar[]): readonly ContributionBar[];
@@ -295,6 +300,8 @@ export interface ChartAttachmentContribution extends ContributionBase {
 
 /** 一条键盘绑定。 */
 export interface ChartKeybindingContribution extends ContributionBase {
+  /** 快捷键帮助里显示的名字；缺省用 id。 */
+  readonly label?: string;
   readonly keys: string | readonly string[];
   when?(api: ChartApi): boolean;
   run(api: ChartApi): void;

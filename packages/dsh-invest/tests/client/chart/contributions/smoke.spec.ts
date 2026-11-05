@@ -1,12 +1,23 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createContributionRegistry } from '../../../../src/client/chart/contributions/registry.ts';
 import { startChartContributions } from '../../../../src/client/chart/contributions/install.ts';
+import { INVEST_FEATURES } from '../../../../src/client/invest/service.ts';
 
 /**
  * 冒烟：一个"插件"只通过公开面（`ctx.invest.chart` 的 14 个方法）注册，接线后
  * Vela 侧全部收到、id 全部命名空间化、卸载后全部撤销。
  */
 describe('贡献面冒烟', () => {
+  it('能力清单里有全部 15 个接缝', () => {
+    for (const feature of [
+      'chartPanel', 'chartAction', 'chartIcon', 'symbolRanking', 'chartState', 'chartType',
+      'nativeIndicator', 'rendererLayer', 'layout', 'legendAction', 'legendCallout',
+      'defaultEngine', 'attachment', 'keybinding', 'marks',
+    ]) {
+      expect(INVEST_FEATURES).toContain(feature);
+    }
+  });
+
   it('面板 + 动作 + 图标 + 排序 + 布局', () => {
     const registry = createContributionRegistry(() => {});
     const calls: string[] = [];

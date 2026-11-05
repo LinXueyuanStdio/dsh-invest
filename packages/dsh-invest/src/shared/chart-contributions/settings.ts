@@ -171,7 +171,8 @@ function defvalsOk(row: SettingsRowDescriptor): boolean {
     case 'header':
       return true;
     case 'row':
-      if (row.toggle !== undefined && typeof row.toggle.defval !== 'boolean') return false;
+      if (row.toggle !== undefined && (typeof row.toggle !== 'object' || typeof row.toggle.defval !== 'boolean')) return false;
+      if (!Array.isArray(row.controls)) return false;
       return row.controls.every((control) => {
         if (control.kind === 'hint') return true;
         if (control.kind === 'color' || control.kind === 'select') return typeof control.defval === 'string';
@@ -181,7 +182,9 @@ function defvalsOk(row: SettingsRowDescriptor): boolean {
       if (typeof row.defval !== 'boolean') return false;
       if (row.number !== undefined && !isNumber(row.number.defval)) return false;
       if (row.width !== undefined && !isNumber(row.width.defval)) return false;
-      return (row.colors ?? []).every((swatch) => typeof swatch.defval === 'string');
+      if (row.colors !== undefined && !Array.isArray(row.colors)) return false;
+      return (row.colors ?? []).every((swatch) => typeof swatch === 'object'
+        && swatch !== null && typeof swatch.defval === 'string');
     case 'number':
       return isNumber(row.defval);
     case 'color':
@@ -196,8 +199,18 @@ function defvalsOk(row: SettingsRowDescriptor): boolean {
 /** 一段里的所有行（含 instances / subsections）。 */
 function rowsOf(section: ChartTypeSettingsSection): readonly SettingsRowDescriptor[] {
   const rows: SettingsRowDescriptor[] = [...(section.rows ?? [])];
-  for (const instance of section.instances ?? []) rows.push(...instance.rows);
-  for (const subsection of section.subsections ?? []) rows.push(...subsection.rows);
+  for (const instance of section.instances ?? []) {
+    if (typeof instance !== 'object' || instance === null || !Array.isArray(instance.rows)) {
+      throw new Error('instance.rows 不是数组');
+    }
+    rows.push(...instance.rows);
+  }
+  for (const subsection of section.subsections ?? []) {
+    if (typeof subsection !== 'object' || subsection === null || !Array.isArray(subsection.rows)) {
+      throw new Error('subsection.rows 不是数组');
+    }
+    rows.push(...subsection.rows);
+  }
   return rows;
 }
 
@@ -207,6 +220,15 @@ function rowsOf(section: ChartTypeSettingsSection): readonly SettingsRowDescript
  * @returns 合法时原样返回；任何一处不合法时 `undefined`。
  */
 export function validateSettingsSection(value: unknown): ChartTypeSettingsSection | undefined {
+  try {
+    return validateSettingsSectionUnsafe(value);
+  } catch {
+    return undefined;
+  }
+}
+
+/** 校验主体；任何形状异常都抛给外层折成 `undefined`。 */
+function validateSettingsSectionUnsafe(value: unknown): ChartTypeSettingsSection | undefined {
   const section = asRecord(value);
   if (section === undefined || typeof section['title'] !== 'string') return undefined;
   if (section['rows'] !== undefined && !Array.isArray(section['rows'])) return undefined;
