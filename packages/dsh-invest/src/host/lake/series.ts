@@ -27,7 +27,7 @@ import type { Intent, Selector } from './intents.ts';
 import { listSeriesDirs, parseSeriesId, seriesIdOf } from './paths.ts';
 import type { SeriesView, SeriesWant } from './projections.ts';
 import { DATA_KINDS, TIMEFRAMES, type DataKind, type LakeCache, type SeriesKey, type Timeframe } from './types.ts';
-import { targetEnd } from './work.ts';
+import { targetEnd, targetStart } from './work.ts';
 import type { Market } from './market.ts';
 import type { MarketCalendar } from './venues/types.ts';
 
@@ -154,7 +154,6 @@ export async function seriesForIntent(
 
   const completion = options.completion ?? completionOf(await deps.completions.read(), intent.id);
   const symbols = unique(options.symbols ?? await symbolsOfIntent(deps, intent));
-  const want = wantOf(intent);
   const now = deps.now();
   const coverageDepsOf = coverageDepsReader(deps);
   const rows: SeriesView[] = [];
@@ -177,11 +176,14 @@ export async function seriesForIntent(
           // 市场时钟算不出该 tf（session 太短）：调度器也会裁掉它。
           continue;
         }
-        const from = intent.target.from;
+        const from = targetStart(intent, tf);
         const coverage = await coverageOf(deps.root, key);
         const segments: readonly CoverageSegment[] = to < from
           ? []
           : await resolveCoverage(await coverageDepsOf(key), key, { from, to });
+        // wantedBy 的窗口也要按 tf 对齐：客户端任务卡的进度分母直接取自这里，
+        // 用原始本地午夜会让 1d 卡片永远 99%。
+        const want = { ...wantOf(intent), from, to: intent.target.kind === 'range' ? to : null };
         rows.push(viewOf(key, seriesId, coverage, segments, [want]));
       }
     }

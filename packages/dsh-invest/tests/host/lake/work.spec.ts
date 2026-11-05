@@ -7,7 +7,7 @@ import { createMarket, lastClosedBar, type Market } from '../../../src/host/lake
 import { seriesIdOf } from '../../../src/host/lake/paths.ts';
 import type { SuppressionsFile } from '../../../src/host/lake/suppressions.ts';
 import type { SeriesKey } from '../../../src/host/lake/types.ts';
-import { planWork, marketKeyOf, targetEnd, type PlanWorkDeps, type WorkItem } from '../../../src/host/lake/work.ts';
+import { planWork, marketKeyOf, targetEnd, targetStart, type PlanWorkDeps, type WorkItem } from '../../../src/host/lake/work.ts';
 
 const DAY = 86_400_000;
 const T0 = Date.UTC(2026, 0, 1);
@@ -81,9 +81,22 @@ function maxToOf(work: readonly WorkItem[], tf: string): number | undefined {
 describe('targetEnd', () => {
   const completion = { resolvedTo: T0 + 10 * DAY, at: T0 + 11 * DAY };
 
-  it('range 直接用 target.to，不碰市场时钟', () => {
+  it('range 用 target.to；未超过最后收盘时原样返回', () => {
     const target: Target = { kind: 'range', from: T0, to: T0 + 5 * DAY };
     expect(targetEnd(intent({ target }), MARKET, completion, NOW, '1d')).toBe(T0 + 5 * DAY);
+  });
+
+  it('range 的 to 超过最后收盘时裁到 lastClosed；1d 再向下取整', () => {
+    const target: Target = { kind: 'range', from: T0, to: NOW + 100 * DAY };
+    const end = targetEnd(intent({ target }), MARKET, completion, NOW, '1d');
+    expect(end).toBeLessThanOrEqual(lastClosedBar(MARKET, '1d', NOW));
+    expect(end % DAY).toBe(0);
+  });
+
+  it('1d 的起点从本地午夜向上取整到 UTC 日线网格', () => {
+    const target: Target = { kind: 'range', from: T0 + 8 * 3_600_000, to: T0 + 5 * DAY };
+    expect(targetStart(intent({ target }), '1d')).toBe(T0 + DAY);
+    expect(targetStart(intent({ target }), '1h')).toBe(T0 + 8 * 3_600_000);
   });
 
   it('latest 优先用 completion.resolvedTo（冻结终点不随新 bar 复活）', () => {
