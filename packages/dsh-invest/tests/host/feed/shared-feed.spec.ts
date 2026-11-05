@@ -239,3 +239,20 @@ describe('湖命中率', () => {
     expect(snapshot.gapBars).toBe(1);
   });
 });
+
+describe('shared feed 的 venue 元数据透传', () => {
+  it('inner 有 calendar 时外层有；没有时外层没有', async () => {
+    const { inner } = fakeInner();
+    const withCalendar = {
+      ...inner,
+      calendar: async () => ({ windows: [[1, 2]] as Array<[number, number]> }),
+    } as unknown as HostFeed;
+    const feed = createSharedFeed({ inner: withCalendar, lake: () => undefined });
+    await expect(feed.calendar!('binancefutures', 'BTCUSDT', {
+      from: 1, to: 2, session: 'regular',
+    })).resolves.toEqual({ windows: [[1, 2]] });
+
+    const none = createSharedFeed({ inner: inner as HostFeed, lake: () => undefined });
+    expect(none.calendar).toBeUndefined();
+  });
+});

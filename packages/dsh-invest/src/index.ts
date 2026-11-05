@@ -1134,6 +1134,7 @@ function sendError(
  *  · GET|HEAD /dsh-invest/chart  → `{ document, revision, source }`;
  *  · POST     /dsh-invest/chart  → `{ revision } | 409 | 400 | 413 | 500`;
  *  · GET|HEAD /dsh-invest/data/:venue/bars → `{ bars, asOf }`(接上 feed 时);
+ *  · GET|HEAD /dsh-invest/data/:venue/calendar → `{ windows }`(开市窗口);
  *  · 其余 → 404,响应里列出可用路由(免得下一个人靠猜)。
  *
  * `/chart`(等磁盘)与 `/data/...`(等上游)是异步的;其余路径在任何 `await`
@@ -1452,6 +1453,7 @@ export function createInvestHandler(
           `GET ${ROUTE_PREFIX}/watchlist/quotes`,
           `GET ${ROUTE_PREFIX}/update-check`,
           `GET ${ROUTE_PREFIX}/data/:venue/bars`,
+          `GET ${ROUTE_PREFIX}/data/:venue/calendar`,
           `GET ${ROUTE_PREFIX}/lake/status`,
           `GET ${ROUTE_PREFIX}/lake/venues`,
           `GET ${ROUTE_PREFIX}/lake/series`,
