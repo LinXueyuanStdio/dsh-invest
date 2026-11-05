@@ -1,7 +1,9 @@
+import { WebSocket as WsWebSocket } from 'ws';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createChannelPool } from '../../../src/host/feed/pool.ts';
 import type { LiveSocket } from '../../../src/host/feed/live.ts';
 import type { VenueStream, VenueStreamBatch } from '../../../src/host/feed/streams.ts';
+import { sleep, stallingEndpoint } from './stalling-endpoint.ts';
 
 /** 一个可以手动驱动事件的 socket。 */
 class FakeSocket implements LiveSocket {
@@ -250,6 +252,78 @@ describe('channel pool', () => {
     pool.stop();
   });
 
+  it('池已经 stop 之后 attach:立刻 down,不停在 connecting', () => {
+    const { pool, sinkFor } = harness();
+    pool.stop();
+    const late = sinkFor('late');
+    expect(late.seen.down).toBe(1);
+    expect(FakeSocket.instances).toHaveLength(0);
+  });
+
+  it('异步 connect 一直不返回:握手超时按失败处理', () => {
+    vi.useFakeTimers();
+    const seen = { up: 0, down: 0 };
+    const pool = createChannelPool({
+      stream,
+      connect: () => new Promise<never>(() => { /* 永不落定 */ }),
+      connectTimeoutMs: 5_000,
+      reconnectMinMs: 60_000,
+      warn: () => {},
+    });
+    pool.attach(
+      { query: { venue: 'test', ticker: 'btc', timeframe: '1' }, channel: 'btc@k1' },
+      { bars: () => {}, up: () => { seen.up += 1; }, down: () => { seen.down += 1; } },
+    );
+    vi.advanceTimersByTime(4_999);
+    expect(seen.down).toBe(0);
+    vi.advanceTimersByTime(1);
+    expect(seen.down).toBe(1);
+    pool.stop();
+  });
+
+  it('异步 connect 被拒:订阅者 down,之后按退避重连', async () => {
+    vi.useFakeTimers();
+    let attempt = 0;
+    const pool = createChannelPool({
+      stream,
+      connect: async (url) => {
+        attempt += 1;
+        if (attempt === 1) throw new Error('没有代理');
+        return new FakeSocket(url);
+      },
+      connectTimeoutMs: 5_000,
+      reconnectMinMs: 1_000,
+      warn: () => {},
+    });
+    const seen = { up: 0, down: 0 };
+    pool.attach(
+      { query: { venue: 'test', ticker: 'btc', timeframe: '1' }, channel: 'btc@k1' },
+      { bars: () => {}, up: () => { seen.up += 1; }, down: () => { seen.down += 1; } },
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen.down).toBe(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(attempt).toBe(2);
+    FakeSocket.instances[0]!.open();
+    expect(seen.up).toBe(1);
+    pool.stop();
+  });
+
+  it('onerror 与 onclose 都来:只算一次失败、只起一条重连', () => {
+    vi.useFakeTimers();
+    const { pool, sinkFor } = harness();
+    const btc = sinkFor('btc');
+    const socket = FakeSocket.instances[0]!;
+    socket.open();
+    socket.fail();
+    socket.close();
+    socket.fail();
+    expect(btc.seen.down).toBe(1);
+    vi.advanceTimersByTime(1_000);
+    expect(FakeSocket.instances).toHaveLength(2);
+    pool.stop();
+  });
+
   it('连接失败:所有订阅者立刻 down,只起一条重连,重连按当前集合重建 URL', () => {
     vi.useFakeTimers();
     const { pool, sinkFor } = harness();
@@ -308,5 +382,37 @@ describe('channel pool', () => {
     socket.close();
     expect(() => sinkFor('eth')).not.toThrow();
     pool.stop();
+  });
+});
+
+/*
+ * 回归:桌面宿主把未捕获异常当致命错误,所以池也必须把「握手没完成就关掉 socket」
+ * 的 abort 错误吃掉 —— 这条路径在池里是 stop()/最后一个频道离开,不是 live.ts。
+ */
+describe('握手阶段的关闭不该把宿主炸掉(池)', () => {
+  it('pool.stop() 关掉还在握手的真实 socket 时不产生未捕获错误', async () => {
+    const endpoint = await stallingEndpoint();
+    const uncaught: unknown[] = [];
+    const onUncaught = (error: unknown): void => { uncaught.push(error); };
+    process.on('uncaughtException', onUncaught);
+    try {
+      const pool = createChannelPool({
+        stream,
+        connect: (url) => new WsWebSocket(url) as unknown as LiveSocket,
+        connectTimeoutMs: 60_000,
+        warn: () => {},
+      });
+      pool.attach(
+        { query: { venue: 'test', ticker: 'btc', timeframe: '1' }, channel: 'btc@k1' },
+        { bars: () => {}, up: () => {}, down: () => {} },
+      );
+      await sleep(30);
+      pool.stop();
+      await sleep(50);
+      expect(uncaught).toEqual([]);
+    } finally {
+      process.off('uncaughtException', onUncaught);
+      await endpoint.close();
+    }
   });
 });
