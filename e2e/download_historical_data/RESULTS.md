@@ -43,6 +43,9 @@ DSH_E2E_PATH=e2e/download_historical_data node scripts/e2e.mjs
 6. **卡在「正在读取下载任务…」**：5s 轮询会在慢读（市场 5s / 单序列 8s 超时）落地前
    取消上一轮，状态永远 loading。加 in-flight guard，轮询等上一轮结束；host `/markets`
    不再逐市场串行 live listInstruments，市场/单序列都有超时降级。
+7. **存储占用 signal timed out**：`/lake/storage` 原来逐序列 readdir/stat/解析 tail；
+   改为只读 SQLite 索引（series_part/tail/state），真实大湖上从分钟级降到一次查询。
+8. **新建下载按钮**不再用深色 primary，和 Back/其它页头按钮同高同风格。
 
 ## 仍缺（见 README「已知缺口」）
 
