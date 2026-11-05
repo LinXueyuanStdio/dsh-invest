@@ -207,14 +207,21 @@ export function createChannelPool(options: ChannelPoolOptions): ChannelPool {
     connection.connectTimer = undefined;
   };
 
-  /** 发一帧控制消息;连接没开就什么都不做(握手期的增删靠 `pending` 补)。 */
-  const sendControl = (connection: Connection, frame: unknown): void => {
+  /**
+   * 发一帧控制消息;返回「是否真的发出去了」。
+   *
+   * 返回值的用处:只有真发出去的帧才把频道记成 `sent`。provider 可能返回 undefined、
+   * socket 可能刚好断 —— 记错了的话,这条频道要等到下一次重连才会被重新订阅。
+   */
+  const sendControl = (connection: Connection, frame: unknown): boolean => {
     const socket = connection.socket;
-    if (connection.state !== 'open' || socket === undefined) return;
+    if (connection.state !== 'open' || socket === undefined || frame === undefined) return false;
     try {
       socket.send(JSON.stringify(frame));
+      return true;
     } catch (error) {
       warnOnce(connection, 'send', `行情控制帧发送失败(已忽略):${String(error)}`);
+      return false;
     }
   };
 
@@ -234,14 +241,29 @@ export function createChannelPool(options: ChannelPoolOptions): ChannelPool {
     const subscribe = options.stream.batch.subscribe;
     if (subscribe !== undefined) {
       for (const chunk of chunksOf(toSubscribe)) {
-        sendControl(connection, subscribe(chunk));
+        let frame: unknown;
+        try {
+          frame = subscribe(chunk);
+        } catch (error) {
+          // provider 是外部代码:抛错只该让这一帧作废,不该冒到定时器里。
+          warnOnce(connection, 'subscribe', `订阅帧生成失败(已忽略):${String(error)}`);
+          break;
+        }
+        if (!sendControl(connection, frame)) continue;
         for (const channel of chunk) connection.sent.add(channel);
       }
     }
     const unsubscribe = options.stream.batch.unsubscribe;
     if (unsubscribe !== undefined) {
       for (const chunk of chunksOf(toUnsubscribe)) {
-        sendControl(connection, unsubscribe(chunk));
+        let frame: unknown;
+        try {
+          frame = unsubscribe(chunk);
+        } catch (error) {
+          warnOnce(connection, 'unsubscribe', `退订帧生成失败(已忽略):${String(error)}`);
+          break;
+        }
+        if (!sendControl(connection, frame)) continue;
         for (const channel of chunk) connection.sent.delete(channel);
       }
     }
@@ -280,7 +302,10 @@ export function createChannelPool(options: ChannelPoolOptions): ChannelPool {
     if (connection.closed) return false;
     if (connection.channels.has(channel)) return true;
     if (connection.channels.size >= maxChannels) return false;
-    if (connection.state === 'open' && options.stream.batch.subscribe === undefined) return false;
+    // 不能动态加频道的流:只有「还没建连」(down)的连接还能收 —— 它的 URL 会带上
+    // 这个频道。已经开着的、正在握手的都不行(URL 已经发出去了,加不进去),
+    // 装作收下了就是静默丢数据。
+    if (connection.state !== 'down' && options.stream.batch.subscribe === undefined) return false;
     return true;
   };
 
@@ -318,7 +343,13 @@ export function createChannelPool(options: ChannelPoolOptions): ChannelPool {
   const handleFrame = (connection: Connection, raw: unknown): void => {
     const payload = decodePayload(raw);
     if (payload === undefined) return;
-    const channel = options.stream.batch.channelOf(payload);
+    let channel: string | undefined;
+    try {
+      channel = options.stream.batch.channelOf(payload);
+    } catch (error) {
+      warnOnce(connection, 'channelOf', `帧 → 频道解析抛错(已丢掉这一帧):${String(error)}`);
+      return;
+    }
     if (channel === undefined) return;
     const sinks = connection.channels.get(channel);
     if (sinks === undefined || sinks.size === 0) return;
@@ -376,7 +407,13 @@ export function createChannelPool(options: ChannelPoolOptions): ChannelPool {
       closeConnection(connection);
       return;
     }
-    const url = options.stream.batch.url(channels);
+    let url: string | undefined;
+    try {
+      url = options.stream.batch.url(channels);
+    } catch (error) {
+      fail(connection, `url: ${String(error)}`);
+      return;
+    }
     if (url === undefined) {
       fail(connection, 'url');
       return;
