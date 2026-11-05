@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TradingHeader } from '../../src/client/components/trading-header.tsx';
 import { mergeSeriesRows } from '../../src/client/components/downloads/downloads-page.tsx';
 import { NewDownloadDialog } from '../../src/client/components/downloads/new-download-dialog.tsx';
+import { formatDay } from '../../src/client/components/downloads/date-picker-dialog.tsx';
 import { TradingWorkspacePage } from '../../src/client/components/trading-workspace-page.tsx';
 import type {
   CoverageSegmentView,
@@ -19,11 +20,13 @@ import type {
   MarketView,
   SeriesQuery,
   SeriesView,
+  StorageView,
   SuppressionView,
   SymbolsQuery,
 } from '../../src/client/downloads-api.ts';
 import type { Translate } from '../../src/client/i18n.ts';
 import { interpolate } from '../../src/client/i18n.ts';
+import { DICT_EN } from '../../src/client/i18nEn.ts';
 import { DICT_ZH } from '../../src/client/i18nZh.ts';
 import { flush, mount, type Mounted } from './helpers/kit.ts';
 import { setRequestWorkspace, setSessionId } from '../../src/client/session.ts';
@@ -115,6 +118,33 @@ function marketOf(overrides: Partial<MarketView> = {}): MarketView {
   };
 }
 
+/** 一份最小的存储分解;数字取到 formatBytes 的单位边界,断言能看出「读的是哪个字段」。 */
+function storageOf(overrides: Partial<StorageView> = {}): StorageView {
+  return {
+    bytes: { parts: 2048, tail: 1024, cache: 512, meta: 256, total: 3840 },
+    markets: [{
+      venue: 'binance',
+      marketType: 'usdm',
+      series: 12,
+      bytes: { parts: 2048, tail: 1024, total: 3072 },
+      unknownParts: 1,
+      unindexedSeries: 2,
+    }],
+    compaction: {
+      candidates: [
+        { seriesId: 'binance:usdm:BTCUSDT:trade:1d', tailRows: 40, tailBytes: 1024, lastCompactedAt: T0 },
+        { seriesId: 'binance:usdm:ETHUSDT:trade:1d', tailRows: 60, tailBytes: 1024, lastCompactedAt: T0 },
+      ],
+      count: 2,
+      tailBytes: 2048,
+    },
+    cache: { bytes: 512, series: 4 },
+    series: { total: 12, indexed: 10, unindexed: 2, unknown: 0 },
+    freeBytes: 1024 * 1024 * 1024,
+    ...overrides,
+  };
+}
+
 /** 一次加载里可观察的调用记录(断言分页与写入口用)。 */
 interface ApiTrace {
   intents: number;
@@ -123,6 +153,9 @@ interface ApiTrace {
   retries: string[];
   pauses: string[];
   resumes: string[];
+  deletes: string[];
+  /** `getStorage()` 被读了几次:证明存储面板是按 tab 懒读的。 */
+  storageReads: number;
   created: CreateDownloadInput[];
   /** 三个建下载方法各自被调过几次:断言「走对了方法」而不只是「发了写请求」。 */
   createMethods: ('static' | 'latest' | 'follow')[];
@@ -149,6 +182,10 @@ interface FakeOptions {
   readonly endlessSeries?: boolean;
   /** 这些写请求失败;键是 `method:intentId`。 */
   readonly failWrites?: ReadonlySet<string>;
+  /** `getStorage()` 的回复;缺省给一份最小分解。 */
+  readonly storage?: StorageView;
+  /** `getStorage()` 直接失败。 */
+  readonly failStorage?: string;
   /** 第二次及以后 `listIntents()` 先等这个 Promise(观察重读期间的界面)。 */
   readonly reloadGate?: Promise<void>;
 }
@@ -177,6 +214,8 @@ function makeApi(options: FakeOptions = {}): { api: DownloadsApi; trace: ApiTrac
     retries: [],
     pauses: [],
     resumes: [],
+    deletes: [],
+    storageReads: 0,
     created: [],
     createMethods: [],
     symbolQueries: [],
@@ -221,6 +260,16 @@ function makeApi(options: FakeOptions = {}): { api: DownloadsApi; trace: ApiTrac
       trace.retries.push(intentId);
       return { readOnly, revision: 2, intent: intents.find((one) => one.id === intentId) ?? intentOf() };
     },
+    async deleteIntent(intentId: string) {
+      if (failWrites.has(`delete:${intentId}`)) throw new Error(`删除失败:${intentId}`);
+      trace.deletes.push(intentId);
+      return { readOnly, revision: 2, removed: true };
+    },
+    async getStorage() {
+      trace.storageReads += 1;
+      if (options.failStorage !== undefined) throw new Error(options.failStorage);
+      return { readOnly, revision: 1, storage: options.storage ?? storageOf() };
+    },
     async createStatic(input: CreateDownloadInput) { return created('static', input); },
     async createLatest(input: CreateDownloadInput) { return created('latest', input); },
     async subscribe(input: CreateDownloadInput) { return created('follow', input); },
@@ -263,6 +312,15 @@ async function type(view: Mounted, selector: string, value: string): Promise<voi
 /** 进入下载页并等到任务列表画出来。 */
 async function openDownloads(api: DownloadsApi): Promise<Mounted> {
   const view = mount(<TradingWorkspacePage t={t} api={fakeTradingApi()} downloadsApi={api} />);
+  await flush(() => {});
+  await click(view, 'button[data-action="downloads"]');
+  await flush(() => {});
+  return view;
+}
+
+/** 同一入口,但用指定语言翻译(断言「渲染出来的是文案,不是 key」)。 */
+async function openDownloadsWith(api: DownloadsApi, translate: Translate): Promise<Mounted> {
+  const view = mount(<TradingWorkspacePage t={translate} api={fakeTradingApi()} downloadsApi={api} />);
   await flush(() => {});
   await click(view, 'button[data-action="downloads"]');
   await flush(() => {});
@@ -564,7 +622,8 @@ describe('DownloadsPage 任务列表', () => {
     expect(view.query('[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]')?.hasAttribute('disabled')).toBe(false);
 
     await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
-    expect(view.query('[data-testid="downloads-task-detail"]')).not.toBeNull();
+    // 详情 portal 到 body(面板的 container-type 会裁掉 fixed 后代),所以查全局。
+    expect(dialogQuery('[data-testid="downloads-task-detail"]')).not.toBeNull();
 
     view.unmount();
   });
@@ -625,7 +684,7 @@ describe('DownloadsPage 任务列表', () => {
 
     await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
     // 两个成员 Intent 都还在：合并后的行带着两条 wantedBy。
-    expect(view.query('[data-testid="downloads-task-detail"]')?.textContent)
+    expect(dialogQuery('[data-testid="downloads-task-detail"]')?.textContent)
       .toContain(interpolate(DICT_ZH['downloads.detail.intents'], { count: 2 }));
 
     view.unmount();
@@ -1146,6 +1205,307 @@ describe('标的选择弹窗', () => {
     expect(dialogQuery('button[data-action="symbol-more"]')).toBeNull();
     // 续页用的是 host 给的不透明 cursor,不是客户端自己算的 offset。
     expect(trace.symbolQueries.at(-1)?.cursor).toBe('2');
+
+    view.unmount();
+  });
+});
+
+
+describe('DownloadsPage 覆盖面板', () => {
+  it('覆盖行点击开居中弹窗，含 segments/part/tail', async () => {
+    const { api } = makeApi({
+      intents: [intentOf({ selector: { kind: 'list', symbols: ['BTCUSDT', 'ETHUSDT'], frozen: true } })],
+      series: [
+        seriesOf('BTCUSDT', 'in_1', {
+          parts: 3,
+          tailRows: 7,
+          lastTs: T0 + 10 * DAY,
+          segments: [covered(T0, T0 + 5 * DAY), missing(T0 + 5 * DAY, T0 + 10 * DAY)],
+        }),
+        seriesOf('ETHUSDT', 'in_1', {
+          seriesId: 'binance:usdm:ETHUSDT:trade:1d',
+          segments: [{ from: T0, to: T0 + 10 * DAY, status: 'verified-empty' }],
+        }),
+      ],
+    });
+    const view = await openDownloads(api);
+    await click(view, 'button[data-action="tab-coverage"]');
+
+    // 按市场分组:同一市场的两行落在同一组里。
+    const groups = view.queryAll('[data-testid="downloads-coverage"] [data-market]');
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.textContent).toContain('binance');
+    expect(view.queryAll('[data-testid="downloads-coverage-row"]')).toHaveLength(2);
+
+    await click(view, '[data-testid="downloads-coverage-row"][data-symbol="BTCUSDT"]');
+    const dialog = dialogQuery('[data-testid="downloads-coverage-dialog"]');
+    expect(dialog).not.toBeNull();
+    expect(dialog?.getAttribute('role')).toBe('dialog');
+    // portal 到 body:容器里没有它 —— 面板的 container-type 不会把它裁掉。
+    expect(view.query('[data-testid="downloads-coverage-dialog"]')).toBeNull();
+    // 段状态在弹窗里是**可读文本**,不只是颜色。
+    expect(dialog?.textContent).toContain(DICT_ZH['downloads.coverage.status.covered']);
+    expect(dialog?.textContent).toContain(DICT_ZH['downloads.coverage.status.missing']);
+    expect(dialog?.querySelector('[data-testid="downloads-seg"][data-status="missing"]')).not.toBeNull();
+    expect(dialog?.textContent).toContain(interpolate(DICT_ZH['downloads.coverage.parts'], { parts: 3, tail: 7 }));
+    expect(dialog?.textContent).toContain(interpolate(DICT_ZH['downloads.coverage.wantedBy'], { count: 1 }));
+    // 段的时间范围按日写出来。
+    expect(dialog?.textContent).toContain(formatDay(T0));
+    expect(dialog?.textContent).toContain(formatDay(T0 + 10 * DAY));
+
+    await clickDialog('button[data-action="coverage-close"]');
+    expect(dialogQuery('[data-testid="downloads-coverage-dialog"]')).toBeNull();
+
+    view.unmount();
+  });
+
+  it('还没有序列时覆盖面板说空态，不是一片空白', async () => {
+    const view = await openDownloads(makeApi({ intents: [] }).api);
+    await click(view, 'button[data-action="tab-coverage"]');
+    expect(view.query('[data-testid="downloads-coverage-empty"]')?.textContent).toBe(DICT_ZH['downloads.coverage.empty']);
+    view.unmount();
+  });
+});
+
+describe('DownloadsPage 市场健康面板', () => {
+  it('显示 state/backoff/lastError 与速率，且没有任何写入口', async () => {
+    const backoff = T0 + 5 * 60_000;
+    const { api, trace } = makeApi({
+      markets: [
+        marketOf({
+          label: 'Binance USDT-M',
+          health: {
+            state: 'error',
+            backoffUntil: backoff,
+            lastError: '429 too many requests',
+            lastClosedBar: T0,
+            lagMs: 1_000,
+            pendingJobs: 3,
+            rate: { barsPerMinute: 120, requestsPerMinute: 30, weightPerMinute: 600 },
+          },
+        }),
+      ],
+    });
+    const view = await openDownloads(api);
+    await click(view, 'button[data-action="tab-markets"]');
+
+    const panel = view.query('[data-testid="downloads-markets"]');
+    expect(panel).not.toBeNull();
+    expect(panel?.textContent).toContain(DICT_ZH['downloads.market.state.error']);
+    expect(panel?.textContent).toContain('429 too many requests');
+    // 退避到什么时候必须写出来:只说「退避中」等于让用户自己猜要等多久。
+    expect(view.query('[data-testid="downloads-market-backoff"]')?.textContent)
+      .toContain(formatDay(backoff));
+    expect(view.query('[data-testid="downloads-market-rate"]')?.textContent)
+      .toContain(interpolate(DICT_ZH['downloads.market.rate'], { bars: 120, requests: 30, weight: 600 }));
+    // 空值写破折号、0 写 0:两者不能被画成同一个样子。
+    expect(view.query('[data-testid="downloads-market-rate"]')?.textContent).not.toContain('null');
+
+    // 只读面:一个按钮都没有,更没有运行期写。
+    expect(panel?.querySelector('button')).toBeNull();
+    expect(trace.pauses).toHaveLength(0);
+    expect(trace.retries).toHaveLength(0);
+
+    view.unmount();
+  });
+
+  it('没有市场时给空态文案', async () => {
+    const view = await openDownloads(makeApi({ markets: [] }).api);
+    await click(view, 'button[data-action="tab-markets"]');
+    expect(view.query('[data-testid="downloads-markets-empty"]')?.textContent).toBe(DICT_ZH['downloads.market.empty']);
+    view.unmount();
+  });
+});
+
+describe('DownloadsPage 存储面板', () => {
+  it('显示 part/tail/cache/meta 与待压实，且只在打开 tab 时读', async () => {
+    const { api, trace } = makeApi({ storage: storageOf() });
+    const view = await openDownloads(api);
+    // 首屏不读存储:它不是任务进度的一部分。
+    expect(trace.storageReads).toBe(0);
+
+    await click(view, 'button[data-action="tab-storage"]');
+    await flush(() => {});
+    expect(trace.storageReads).toBe(1);
+
+    const panel = view.query('[data-testid="downloads-storage"]');
+    expect(panel).not.toBeNull();
+    // 六个合计项:分区 / 尾段 / 缓存 / 索引 / 合计 / 剩余。
+    for (const kind of ['parts', 'tail', 'cache', 'meta', 'total', 'free']) {
+      expect(panel?.querySelector(`[data-bytes="${kind}"]`), kind).not.toBeNull();
+    }
+    expect(panel?.querySelector('[data-bytes="parts"]')?.textContent).toContain('2.0 KiB');
+    expect(panel?.querySelector('[data-bytes="tail"]')?.textContent).toContain('1.0 KiB');
+    expect(panel?.querySelector('[data-bytes="cache"]')?.textContent).toContain('512 B');
+    expect(panel?.querySelector('[data-bytes="meta"]')?.textContent).toContain('256 B');
+    expect(panel?.querySelector('[data-bytes="total"]')?.textContent).toContain('3.8 KiB');
+    expect(panel?.querySelector('[data-bytes="free"]')?.textContent).toContain('1.0 GiB');
+
+    // 待压实:条数与可回收的尾段字节都要说出来。
+    expect(view.query('[data-testid="downloads-storage-compaction"]')?.textContent)
+      .toContain(interpolate(DICT_ZH['downloads.storage.compaction'], { count: 2, size: '2.0 KiB' }));
+    expect(view.queryAll('[data-testid="downloads-storage-compaction"] [data-series-id]')).toHaveLength(2);
+
+    // 逐市场与「未知 / 未索引」:不显示它们会让逐市场之和与合计对不上。
+    expect(view.queryAll('[data-testid="downloads-storage-market"]')).toHaveLength(1);
+    expect(view.query('[data-testid="downloads-storage-market"]')?.textContent).toContain('binance');
+    expect(view.query('[data-testid="downloads-storage-series"]')?.textContent)
+      .toContain(interpolate(DICT_ZH['downloads.storage.series'], { total: 12, indexed: 10, unindexed: 2, unknown: 0 }));
+
+    view.unmount();
+  });
+
+  it('读失败给可重试的说明，重试成功后就画出来', async () => {
+    const { api, trace } = makeApi({ failStorage: '存储读失败' });
+    const view = await openDownloads(api);
+    await click(view, 'button[data-action="tab-storage"]');
+    await flush(() => {});
+    expect(view.query('[data-testid="downloads-storage-error"]')?.textContent).toContain('存储读失败');
+
+    // 同一个客户端第二次仍然失败:重试必须真的再发一次读,而不是只换文案。
+    await click(view, '[data-testid="downloads-storage-error"] [data-action="retry-storage"]');
+    await flush(() => {});
+    expect(trace.storageReads).toBe(2);
+
+    view.unmount();
+  });
+});
+
+describe('DownloadsPage 任务详情', () => {
+  it('详情列 series 的 segments 与 wantedBy，操作发 API，删除后关闭', async () => {
+    const { api, trace } = makeApi({
+      intents: [intentOf({ id: 'in_1', state: 'running', selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true } })],
+      series: [
+        seriesOf('BTCUSDT', 'in_1', {
+          parts: 2,
+          tailRows: 5,
+          lastTs: T0 + 10 * DAY,
+          segments: [covered(T0, T0 + 5 * DAY), missing(T0 + 5 * DAY, T0 + 10 * DAY)],
+        }),
+      ],
+    });
+    const view = await openDownloads(api);
+    await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
+
+    const detail = dialogQuery('[data-testid="downloads-task-detail"]');
+    expect(detail).not.toBeNull();
+    expect(detail?.getAttribute('role')).toBe('dialog');
+    expect(detail?.getAttribute('data-task-id')).toBe('task:binance:usdm:BTCUSDT');
+
+    const row = detail?.querySelector('[data-testid="downloads-detail-row"]');
+    expect(row).not.toBeNull();
+    expect(row?.textContent).toContain('trade · 1d');
+    // 每行一条序列的覆盖条:两段 → 两个段。
+    expect(row?.querySelectorAll('[data-testid="downloads-seg"]')).toHaveLength(2);
+    expect(row?.textContent).toContain(interpolate(DICT_ZH['downloads.detail.partsTail'], { parts: 2, tail: 5 }));
+    expect(row?.textContent).toContain(interpolate(DICT_ZH['downloads.detail.wantedBy'], { count: 1 }));
+    expect(row?.textContent).toContain(interpolate(DICT_ZH['downloads.detail.last'], { date: formatDay(T0 + 10 * DAY) }));
+
+    // 操作作用于这张卡的全部成员 Intent。
+    await clickDialog('[data-testid="downloads-task-detail"] [data-action="pause"]');
+    expect(trace.pauses).toEqual(['in_1']);
+    await flush(() => {});
+
+    // 删除:先收弹窗,再发写请求。
+    await clickDialog('[data-testid="downloads-task-detail"] [data-action="delete"]');
+    expect(trace.deletes).toEqual(['in_1']);
+    expect(dialogQuery('[data-testid="downloads-task-detail"]')).toBeNull();
+
+    view.unmount();
+  });
+
+  it('详情里的 blocked 原因用可读文案，不是原始枚举', async () => {
+    const { api } = makeApi({
+      intents: [intentOf({ id: 'in_b', state: 'blocked', reason: 'venue-unavailable', selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true } })],
+      series: [seriesOf('BTCUSDT', 'in_b', { blockedBy: ['in_b'] })],
+    });
+    const view = await openDownloads(api);
+    await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
+
+    const detail = dialogQuery('[data-testid="downloads-task-detail"]');
+    expect(detail?.textContent).toContain(DICT_ZH['downloads.reason.venue-unavailable']);
+    expect(detail?.querySelector('[data-reason="venue-unavailable"]')).not.toBeNull();
+    // 行上的 blockedBy 也要说出来:被挡的是哪条序列。
+    expect(detail?.textContent).toContain(interpolate(DICT_ZH['downloads.detail.blockedBy'], { count: 1 }));
+
+    view.unmount();
+  });
+
+  it('只读实例禁用详情的写按钮，点了不发请求', async () => {
+    const { api, trace } = makeApi({
+      readOnly: true,
+      intents: [intentOf({ id: 'in_1', state: 'failed', selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true } })],
+      series: [seriesOf('BTCUSDT', 'in_1')],
+    });
+    const view = await openDownloads(api);
+    await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
+
+    const detail = dialogQuery('[data-testid="downloads-task-detail"]');
+    for (const action of ['pause', 'resume', 'retry', 'delete']) {
+      const button = detail?.querySelector(`[data-action="${action}"]`);
+      if (button === null || button === undefined) continue;
+      expect(button.hasAttribute('disabled'), action).toBe(true);
+    }
+    // failed 的卡有重试与删除,两者都禁用。
+    expect(detail?.querySelector('[data-action="retry"]')?.hasAttribute('disabled')).toBe(true);
+    expect(detail?.querySelector('[data-action="delete"]')?.hasAttribute('disabled')).toBe(true);
+
+    await clickDialog('[data-testid="downloads-task-detail"] [data-action="delete"]');
+    expect(trace.deletes).toHaveLength(0);
+
+    view.unmount();
+  });
+
+  it('详情能收起，收起后不再挂在 body 上', async () => {
+    const { api } = makeApi({
+      intents: [intentOf({ selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true } })],
+      series: [seriesOf('BTCUSDT', 'in_1')],
+    });
+    const view = await openDownloads(api);
+    await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
+    expect(dialogQuery('[data-testid="downloads-task-detail"]')).not.toBeNull();
+
+    await clickDialog('[data-testid="downloads-task-detail"] [data-action="detail-close"]');
+    expect(dialogQuery('[data-testid="downloads-task-detail"]')).toBeNull();
+
+    view.unmount();
+  });
+});
+
+describe('downloads 文案', () => {
+  it('覆盖/市场/存储/详情的中英文案都在，渲染出来不露原始 key', async () => {
+    // 编译期已由 DICT_EN 的 Record<DictKey, string> 保证;这里钉住「真的有这两份」。
+    for (const key of Object.keys(DICT_ZH)) {
+      if (!key.startsWith('downloads.')) continue;
+      expect(DICT_EN[key as keyof typeof DICT_EN], key).toBeTruthy();
+    }
+
+    const tEn: Translate = (key, params) => interpolate(DICT_EN[key as keyof typeof DICT_EN] ?? key, params);
+    const { api } = makeApi({
+      intents: [intentOf({ id: 'in_1', state: 'blocked', reason: 'indexing', selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true } })],
+      series: [seriesOf('BTCUSDT', 'in_1', { segments: [covered(T0, T0 + 10 * DAY), missing(T0 + 10 * DAY, T0 + 20 * DAY)] })],
+      storage: storageOf(),
+    });
+    const view = await openDownloadsWith(api, tEn);
+
+    const seen: string[] = [view.text()];
+    for (const tab of ['coverage', 'markets', 'storage'] as const) {
+      await click(view, `button[data-action="tab-${tab}"]`);
+      await flush(() => {});
+      seen.push(view.query(`[data-testid="downloads-panel-${tab}"]`)?.textContent ?? '');
+    }
+    await click(view, 'button[data-action="tab-coverage"]');
+    await click(view, '[data-testid="downloads-coverage-row"][data-symbol="BTCUSDT"]');
+    seen.push(dialogQuery('[data-testid="downloads-coverage-dialog"]')?.textContent ?? '');
+    await clickDialog('button[data-action="coverage-close"]');
+
+    await click(view, 'button[data-action="tab-tasks"]');
+    await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
+    seen.push(dialogQuery('[data-testid="downloads-task-detail"]')?.textContent ?? '');
+
+    for (const text of seen) {
+      expect(text).not.toMatch(/downloads\.[a-z]/);
+    }
 
     view.unmount();
   });

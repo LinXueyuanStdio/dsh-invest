@@ -11654,26 +11654,19 @@ const CSS = `
   color: var(--dsw-alias-label-tertiary, inherit);
 }
 
-.dsh-invest-downloads-error,
-.dsh-invest-downloads-detail {
+.dsh-invest-downloads-error {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 8px 10px;
-  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  border: 1px solid var(--dsw-alias-state-error-primary, currentColor);
   border-radius: 9px;
   font-size: 11.5px;
-  color: var(--dsw-alias-label-secondary, inherit);
-}
-
-.dsh-invest-downloads-error {
-  border-color: var(--dsw-alias-state-error-primary, currentColor);
   color: var(--dsw-alias-state-error-primary, inherit);
 }
 
-.dsh-invest-downloads-error p,
-.dsh-invest-downloads-detail p {
+.dsh-invest-downloads-error p {
   margin: 0;
 }
 
@@ -11727,6 +11720,11 @@ const CSS = `
 }
 
 .dsh-invest-downloads-dialog {
+  /*
+   * 弹窗是**自己的**查询容器:它 portal 到 body,交易页的 dsh-invest-trade 容器查询
+   * 到不了它;而详情里「单列 / 两列」要跟着弹窗宽度走。
+   */
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -12055,6 +12053,463 @@ const CSS = `
   outline-offset: 1px;
 }
 
+
+/* ---------- 覆盖面板 ---------- */
+
+.dsh-invest-downloads-coverage {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.dsh-invest-downloads-coverage-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 10.5px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-downloads-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.dsh-invest-downloads-legend-swatch {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--dsw-alias-border-l2, currentColor);
+}
+
+.dsh-invest-downloads-legend-swatch[data-status='covered'],
+.dsh-invest-downloads-seg[data-status='covered'] {
+  background: var(--dsw-alias-state-success-primary, #3aa76d);
+}
+
+.dsh-invest-downloads-legend-swatch[data-status='verified-empty'],
+.dsh-invest-downloads-seg[data-status='verified-empty'] {
+  background: var(--dsw-alias-state-success-secondary, #d6f1e3);
+}
+
+.dsh-invest-downloads-legend-swatch[data-status='closed'],
+.dsh-invest-downloads-seg[data-status='closed'] {
+  background: var(--dsw-alias-state-idle-primary, #b9bcc4);
+}
+
+.dsh-invest-downloads-legend-swatch[data-status='missing'],
+.dsh-invest-downloads-seg[data-status='missing'] {
+  background: var(--dsw-alias-state-warn-primary, #e0a020);
+}
+
+.dsh-invest-downloads-legend-swatch[data-status='unknown'],
+.dsh-invest-downloads-seg[data-status='unknown'] {
+  background: var(--dsw-alias-border-l2, currentColor);
+}
+
+.dsh-invest-downloads-coverage-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dsh-invest-downloads-coverage-market {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-downloads-coverage-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dsh-invest-downloads-coverage-row {
+  display: grid;
+  grid-template-columns: minmax(70px, 140px) 64px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-invest-downloads-coverage-row:hover {
+  border-color: var(--dsw-alias-border-l1, currentColor);
+  background: var(--dsw-alias-interactive-bg-hover, transparent);
+}
+
+.dsh-invest-downloads-coverage-row:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, #3a6ff8));
+  outline-offset: -1px;
+}
+
+.dsh-invest-downloads-coverage-symbol {
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary, inherit);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-downloads-coverage-kind {
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-downloads-coverage-empty {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+/* 覆盖条:段宽按时长,零长段靠 min-width 保住一个可见的标记。 */
+.dsh-invest-downloads-segbar {
+  display: flex;
+  gap: 1px;
+  min-width: 80px;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+}
+
+.dsh-invest-downloads-seg {
+  flex-basis: 0;
+  flex-grow: 1;
+  min-width: 2px;
+  border-radius: 1px;
+}
+
+.dsh-invest-downloads-segment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: min(40vh, 300px);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.dsh-invest-downloads-segment-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-downloads-segment-range {
+  color: var(--dsw-alias-label-primary, inherit);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dsh-invest-downloads-segment-reason {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- 市场健康 ---------- */
+
+.dsh-invest-downloads-markets {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dsh-invest-downloads-market-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dsh-invest-downloads-market {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  border-radius: 9px;
+  font-size: 11px;
+}
+
+.dsh-invest-downloads-market-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.dsh-invest-downloads-market-label {
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-downloads-market-state {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 10.5px;
+}
+
+.dsh-invest-downloads-market-state[data-state='error'] {
+  color: var(--dsw-alias-state-error-primary, inherit);
+}
+
+.dsh-invest-downloads-market-state[data-state='live'] {
+  color: var(--dsw-alias-state-success-primary, inherit);
+}
+
+.dsh-invest-downloads-market-state[data-state='paused'] {
+  color: var(--dsw-alias-state-warn-label, inherit);
+}
+
+.dsh-invest-downloads-market-disabled {
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 10.5px;
+}
+
+.dsh-invest-downloads-market-sub {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-downloads-market-backoff {
+  margin: 0;
+  color: var(--dsw-alias-state-warn-label, inherit);
+}
+
+.dsh-invest-downloads-market-error {
+  margin: 0;
+  color: var(--dsw-alias-state-error-primary, inherit);
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-downloads-market-rate {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-downloads-market-empty {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+/* ---------- 存储 ---------- */
+
+.dsh-invest-downloads-storage {
+  min-width: 0;
+}
+
+.dsh-invest-downloads-storage-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.dsh-invest-downloads-storage-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+}
+
+.dsh-invest-downloads-storage-total {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  border-radius: 8px;
+  background: var(--dsw-alias-settings-card-fill, transparent);
+}
+
+.dsh-invest-downloads-storage-total-label {
+  font-size: 10.5px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-downloads-storage-total-value {
+  margin: 0;
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-downloads-storage-series {
+  margin: 0;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-downloads-storage-compaction {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dsh-invest-downloads-storage-head {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-downloads-storage-empty {
+  margin: 0;
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-downloads-storage-candidates {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dsh-invest-downloads-storage-candidate {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-downloads-storage-candidate-id {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary, inherit);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-downloads-storage-candidate-size {
+  margin-left: auto;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dsh-invest-downloads-storage-market {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding: 5px 7px;
+  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  border-radius: 7px;
+  font-size: 11px;
+}
+
+.dsh-invest-downloads-storage-market-head {
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-downloads-storage-market-sub {
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 任务详情 ---------- */
+
+.dsh-invest-downloads-detail-body {
+  min-width: 0;
+}
+
+.dsh-invest-downloads-detail-series {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dsh-invest-downloads-detail-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  border-radius: 9px;
+  font-size: 11px;
+}
+
+.dsh-invest-downloads-detail-row-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dsh-invest-downloads-detail-kind {
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary, inherit);
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-downloads-detail-last {
+  margin-left: auto;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dsh-invest-downloads-detail-facts {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+/* 删除是破坏性动作:颜色与普通写入口分开,不是靠位置提示。 */
+.dsh-invest-downloads-action.is-danger {
+  border-color: var(--dsw-alias-state-error-primary, currentColor);
+  color: var(--dsw-alias-state-error-primary, inherit);
+}
+
+.dsh-invest-downloads-action.is-danger:hover:not(:disabled) {
+  background: var(--dsw-alias-state-error-secondary, transparent);
+}
+
+
 /* 窄栏里标题与返回允许换行;四个 tab 收窄内边距,不靠横向滚动。 */
 @container dsh-invest-trade (max-width: 560px) {
   .dsh-invest-downloads-head {
@@ -12072,6 +12527,18 @@ const CSS = `
   /* 页头的「新建下载」换行后不要再顶到右边,否则会独占一行并悬在中间。 */
   .dsh-invest-downloads-new {
     margin-left: 0;
+  }
+
+  /* 窄栏里六项合计三列会挤成难对齐的碎块,降到两列。 */
+  .dsh-invest-downloads-storage-totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* 详情的「单列 / 两列」跟着**弹窗**宽度走(弹窗是独立查询容器,见上面的 dialog 规则)。 */
+@container dsh-invest-downloads-dialog (min-width: 560px) {
+  .dsh-invest-downloads-detail-series {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 `;
