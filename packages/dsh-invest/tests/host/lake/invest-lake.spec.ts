@@ -94,6 +94,8 @@ function fakeDeps(root: string, enqueue: LakeRouteDeps['syncer']['enqueue']): La
     market: () => undefined,
     resolveSeries: async () => [],
     seriesForIntent: async () => [],
+    intentSymbols: async () => [],
+    warn: () => {},
     intents: {
       read: async () => ({ version: 1, revision: 0, intents: [] }),
       create: async () => { throw new Error('替身不建 Intent'); },

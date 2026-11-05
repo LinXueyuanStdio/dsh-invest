@@ -1,20 +1,26 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { parquetWriteFile } from 'hyparquet-writer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { handleLakeRoute, type LakeRouteDeps } from '../../../src/host/lake/routes.ts';
 import type { HttpRequestLike as LakeRequestLike, HttpResponseLike as LakeResponseLike } from '../../../src/host/lake/http.ts';
 import { DEFAULT_SCOPE, ScopeConflictError } from '../../../src/host/lake/scope.ts';
-import { appendRetry, readAttempts } from '../../../src/host/lake/attempts.ts';
+import { appendAttempt, appendRetry, readAttempts } from '../../../src/host/lake/attempts.ts';
+import { openLakeCache } from '../../../src/host/lake/cache.ts';
 import { readCompletions, removeCompletion, setCompletion } from '../../../src/host/lake/completions.ts';
+import { writeIndex, type InstrumentFile } from '../../../src/host/lake/instrument.ts';
 import { createIntent, readIntents, removeIntent } from '../../../src/host/lake/intents.ts';
 import { createMarket } from '../../../src/host/lake/market.ts';
+import { instrumentKeyOf, partName, seriesDir, seriesIdOf } from '../../../src/host/lake/paths.ts';
+import { listSeries } from '../../../src/host/lake/reconcile.ts';
+import { seriesForIntent, symbolsOfIntent, type SeriesResolverDeps } from '../../../src/host/lake/series.ts';
 import {
   readSuppressions,
   removeIntentSuppressions,
   setSuppression,
 } from '../../../src/host/lake/suppressions.ts';
-import { TIMEFRAMES } from '../../../src/host/lake/types.ts';
+import { bar, dataFor, TF_MS, TIMEFRAMES, type Bar, type LakeCache, type SeriesKey } from '../../../src/host/lake/types.ts';
 
 function fakeRes(): LakeResponseLike & { status: number; body: string } {
   const res = {
@@ -50,7 +56,9 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
 let tmpRoot = '';
+const openCaches: LakeCache[] = [];
 afterEach(async () => {
+  for (const cache of openCaches.splice(0)) cache.close();
   if (tmpRoot !== '') await rm(tmpRoot, { recursive: true, force: true });
   tmpRoot = '';
 });
@@ -58,6 +66,12 @@ afterEach(async () => {
 async function freshRoot(): Promise<string> {
   tmpRoot = await mkdtemp(join(tmpdir(), 'lake-routes-intent-'));
   return tmpRoot;
+}
+
+function openCache(root: string): LakeCache {
+  const cache = openLakeCache({ path: join(root, '_cache', 'lake.sqlite'), lakeRoot: root, now: () => NOW, warn: () => {} });
+  openCaches.push(cache);
+  return cache;
 }
 
 function deps(): LakeRouteDeps {
@@ -92,6 +106,8 @@ function deps(): LakeRouteDeps {
       : undefined),
     resolveSeries: async () => ['BTCUSDT', 'ETHUSDT'],
     seriesForIntent: async () => [],
+    intentSymbols: async () => [],
+    warn: () => {},
     intents: {
       read: async () => ({ version: 1, revision: 0, intents: [] }),
       create: async () => { throw new Error('旧用例不该建 Intent'); },
@@ -139,6 +155,41 @@ function storeDeps(root: string, overrides: Partial<LakeRouteDeps> = {}): LakeRo
     },
     ...overrides,
   };
+}
+
+/**
+ * 真目录 + 真缓存 + 真序列解析器：事实读接口的用例要真的读 parquet。
+ *
+ * 市场能力固定为 `trade` × `['5m','1h']`；驱动只用于 `/lake/markets` 的 rate。
+ */
+function lakeDeps(root: string, cache: LakeCache, overrides: Partial<LakeRouteDeps> = {}): LakeRouteDeps {
+  const resolver: SeriesResolverDeps = {
+    root,
+    cache,
+    warn: () => {},
+    market: (venue, marketType) => (venue === 'binance' && marketType === 'usdm'
+      ? createMarket({ venue, marketType, kinds: ['trade'], timeframes: ['5m', '1h'] })
+      : undefined),
+    resolveSeries: async () => [],
+    completions: { read: () => readCompletions(root) },
+    now: () => NOW,
+  };
+  return {
+    ...storeDeps(root),
+    cache,
+    market: resolver.market,
+    listSeries: (query) => listSeries(cache, query),
+    seriesForIntent: (intent, options) => seriesForIntent(resolver, intent, options),
+    intentSymbols: (intent) => symbolsOfIntent(resolver, intent),
+    ...overrides,
+  };
+}
+
+async function writePart(root: string, key: SeriesKey, bars: readonly Bar[]): Promise<void> {
+  const dir = seriesDir(root, key);
+  await mkdir(dir, { recursive: true });
+  const file = join(dir, partName(bars[0]!.eventTime, bars[bars.length - 1]!.eventTime));
+  parquetWriteFile({ filename: file, columnData: dataFor(key.kind, bars, instrumentKeyOf(key)) as never });
 }
 
 /** 一条合法的建 Intent body。 */
@@ -271,7 +322,7 @@ describe('lake download intents', () => {
     expect(body.revision).toBe(1);
     expect(body.generatedAt).toBe(NOW);
     expect(body.intent.id).toMatch(/^in_/);
-    // TODO(Task 13): `seriesForIntent` 接上真解析器前只有空行，投影只能给最小状态。
+    // 这条用例的 `deps()` 把 `seriesForIntent` 替成空行：控制面用例只关心建 Intent 的响应。
     expect(body.intent.state).toBe('queued');
     expect(body.intent.target).toEqual({ kind: 'range', from: NOW - 7 * DAY, to });
 
@@ -568,5 +619,255 @@ describe('lake routes backfill validation', () => {
     const seriesIds = Array.from({ length: 101 }, (_, i) => `binance:usdm:S${i}:trade:5m`);
     await handleLakeRoute(req('POST', '/lake/backfill', JSON.stringify({ seriesIds, from: 1, to: 10 })), many, '/lake/backfill', deps());
     expect(many.status).toBe(400);
+  });
+});
+
+describe('lake 事实读接口', () => {
+  const FROM = NOW - 7 * DAY;
+  const TO = NOW - HOUR;
+
+  async function intentOf(
+    root: string,
+    symbols: readonly string[],
+    tfs: readonly ('5m' | '1h')[] = ['5m', '1h'],
+  ) {
+    const created = await createIntent(root, {
+      venue: 'binance',
+      marketType: 'usdm',
+      target: { kind: 'range', from: FROM, to: TO },
+      selector: { kind: 'list', symbols, frozen: true },
+      kinds: ['trade'],
+      tfs,
+    }, NOW);
+    return created.intent;
+  }
+
+  it('series 按 intent 展开并分页：每行 segments/wantedBy，limit 是 symbol 数', async () => {
+    const root = await freshRoot();
+    const cache = openCache(root);
+    const bars: Bar[] = [];
+    for (let time = FROM; time <= TO; time += TF_MS['5m']) bars.push(bar(time, 1, 1, 1, 1));
+    await writePart(root, { venue: 'binance', marketType: 'usdm', symbol: 'AAA', kind: 'trade', tf: '5m' }, bars);
+    const intent = await intentOf(root, ['AAA', 'BBB', 'CCC']);
+    const deps = lakeDeps(root, cache);
+
+    const first = fakeRes();
+    await handleLakeRoute(req('GET', `/lake/series?intentId=${intent.id}&limit=2`), first, '/lake/series', deps);
+    expect(first.status).toBe(200);
+    const page = JSON.parse(first.body);
+    // 2 个 symbol × 2 个 tf = 4 行；分页单位是 symbol，不是行。
+    expect(page.series).toHaveLength(4);
+    expect(page.nextCursor).toBe('BBB');
+    expect(page.series[0].symbol).toBe('AAA');
+    expect(page.series[0].kind).toBe('trade');
+    expect(page.series[0].tf).toBe('5m');
+    // 真的走 resolveCoverage：AAA 的 5m 覆盖整段。
+    expect(page.series[0].segments[0].status).toBe('covered');
+    expect(page.series[0].wantedBy).toEqual([
+      { intentId: intent.id, from: FROM, to: TO, target: 'range' },
+    ]);
+    // 同页的 1h 没有数据，仍然产行（segments 覆盖窗口、状态 missing）。
+    expect(page.series[1].tf).toBe('1h');
+    expect(page.series[1].segments.every((segment: { status: string }) => segment.status === 'missing')).toBe(true);
+
+    const second = fakeRes();
+    await handleLakeRoute(req('GET', `/lake/series?intentId=${intent.id}&limit=2&cursor=BBB`), second, '/lake/series', deps);
+    const rest = JSON.parse(second.body);
+    expect(rest.series.map((row: { symbol: string }) => row.symbol)).toEqual(['CCC', 'CCC']);
+    expect(rest.nextCursor).toBeNull();
+  });
+
+  it('blockedBy 只在 blockedWindows 盖满该 Intent 窗口时填；空窗口不填', async () => {
+    const root = await freshRoot();
+    const cache = openCache(root);
+    const intent = await intentOf(root, ['AAA', 'BBB'], ['5m']);
+    const deps = lakeDeps(root, cache);
+    const seriesId = (symbol: string): string => seriesIdOf({
+      venue: 'binance', marketType: 'usdm', symbol, kind: 'trade', tf: '5m',
+    });
+    // AAA：整段 fatal → 挡死；BBB：只空到 to 前 1 小时（empty×3）→ 还能下，不算挡死。
+    await appendAttempt(root, {
+      intentId: intent.id, seriesId: seriesId('AAA'), from: FROM, to: TO, at: NOW, outcome: 'error',
+    });
+    for (const at of [NOW + 1, NOW + 2, NOW + 3]) {
+      await appendAttempt(root, {
+        intentId: intent.id, seriesId: seriesId('BBB'), from: FROM, to: TO - HOUR, at, outcome: 'empty',
+      });
+    }
+
+    const list = fakeRes();
+    await handleLakeRoute(req('GET', '/lake/intents'), list, '/lake/intents', deps);
+    const view = JSON.parse(list.body).intents[0];
+    const series = fakeRes();
+    await handleLakeRoute(req('GET', `/lake/series?intentId=${intent.id}`), series, '/lake/series', deps);
+    const rows = JSON.parse(series.body).series as { symbol: string; blockedBy?: string[] }[];
+    expect(rows.find((row) => row.symbol === 'AAA')?.blockedBy).toEqual([intent.id]);
+    expect(rows.find((row) => row.symbol === 'BBB')?.blockedBy).toBeUndefined();
+    expect(view.degraded).toBe(1);
+    // 窗口非空、被挡死的只有 AAA：不是 failed（BBB 还能下），也不是 done。
+    expect(view.state).not.toBe('failed');
+    expect(view.state).not.toBe('done');
+
+    // 空窗口（latest 的 lastClosedBar < from）：即使有 fatal，也不该标 blockedBy。
+    const emptyRoot = await freshRoot();
+    const emptyCache = openCache(emptyRoot);
+    const latest = await createIntent(emptyRoot, {
+      venue: 'binance',
+      marketType: 'usdm',
+      target: { kind: 'latest', from: NOW },
+      selector: { kind: 'list', symbols: ['AAA'], frozen: true },
+      kinds: ['trade'],
+      tfs: ['5m'],
+    }, NOW);
+    await appendAttempt(emptyRoot, {
+      intentId: latest.intent.id,
+      seriesId: seriesIdOf({ venue: 'binance', marketType: 'usdm', symbol: 'AAA', kind: 'trade', tf: '5m' }),
+      from: NOW,
+      to: NOW + DAY,
+      at: NOW,
+      outcome: 'error',
+    });
+    const empty = fakeRes();
+    await handleLakeRoute(req('GET', `/lake/series?intentId=${latest.intent.id}`), empty, '/lake/series', lakeDeps(emptyRoot, emptyCache));
+    const emptyRow = JSON.parse(empty.body).series[0];
+    expect(emptyRow.segments).toEqual([]);
+    expect(emptyRow.blockedBy).toBeUndefined();
+  });
+
+  it('coverage 返回单序列 segments；坏 seriesId 400', async () => {
+    const root = await freshRoot();
+    const cache = openCache(root);
+    const bars: Bar[] = [];
+    for (let time = FROM; time <= TO; time += TF_MS['5m']) bars.push(bar(time, 1, 1, 1, 1));
+    await writePart(root, { venue: 'binance', marketType: 'usdm', symbol: 'AAA', kind: 'trade', tf: '5m' }, bars);
+    const deps = lakeDeps(root, cache);
+    const seriesId = 'binance:usdm:AAA:trade:5m';
+
+    const ok = fakeRes();
+    await handleLakeRoute(req('GET', `/lake/coverage?seriesId=${encodeURIComponent(seriesId)}`), ok, '/lake/coverage', deps);
+    expect(ok.status).toBe(200);
+    const body = JSON.parse(ok.body);
+    expect(body.series.seriesId).toBe(seriesId);
+    expect(body.series.segments[0].status).toBe('covered');
+    expect(body.readOnly).toBe(false);
+
+    const bad = fakeRes();
+    await handleLakeRoute(req('GET', '/lake/coverage?seriesId=nope'), bad, '/lake/coverage', deps);
+    expect(bad.status).toBe(400);
+    expect(JSON.parse(bad.body).code).toBe('bad-series-id');
+  });
+
+  it('markets 带标的数/能力/日历/健康；symbols 支持搜索与分页', async () => {
+    const root = await freshRoot();
+    const cache = openCache(root);
+    const instruments: InstrumentFile[] = ['BTCUSDT', 'ETHUSDT', 'AAVEUSDT'].map((symbol) => ({
+      schemaVersion: 1,
+      instrumentId: `binance:usdm:${symbol}`,
+      venue: 'binance',
+      marketType: 'usdm',
+      symbol,
+      status: 'TRADING',
+      listings: [{ validFrom: NOW - DAY }],
+    }));
+    await writeIndex(root, { fetchedAt: NOW, instruments });
+    const deps = lakeDeps(root, cache);
+
+    const markets = fakeRes();
+    await handleLakeRoute(req('GET', '/lake/markets'), markets, '/lake/markets', deps);
+    const body = JSON.parse(markets.body);
+    expect(body.markets).toHaveLength(1);
+    expect(body.markets[0]).toMatchObject({
+      venue: 'binance',
+      marketType: 'usdm',
+      symbols: 3,
+      kinds: ['trade'],
+      timeframes: ['5m', '1h'],
+      enabled: true,
+    });
+    expect(body.markets[0].calendar.timezone).toBe('UTC');
+    expect(body.markets[0].health).toMatchObject({ state: 'idle', backoffUntil: null, lastError: null });
+    expect(body.markets[0].health.rate.weightPerMinute).toBe(2400);
+
+    const search = fakeRes();
+    await handleLakeRoute(req('GET', '/lake/markets/binance/usdm/symbols?q=btc'), search, '/lake/markets/binance/usdm/symbols', deps);
+    const found = JSON.parse(search.body);
+    expect(found.symbols).toEqual(['BTCUSDT']);
+    expect(found.total).toBe(1);
+    expect(found.order).toBe('symbol');
+
+    const first = fakeRes();
+    await handleLakeRoute(req('GET', '/lake/markets/binance/usdm/symbols?limit=1'), first, '/lake/markets/binance/usdm/symbols', deps);
+    const one = JSON.parse(first.body);
+    expect(one.symbols).toEqual(['AAVEUSDT']);
+    expect(one.nextCursor).toBe('AAVEUSDT');
+
+    const second = fakeRes();
+    await handleLakeRoute(req('GET', `/lake/markets/binance/usdm/symbols?limit=1&cursor=${one.nextCursor}`), second, '/lake/markets/binance/usdm/symbols', deps);
+    expect(JSON.parse(second.body).symbols).toEqual(['BTCUSDT']);
+
+    const missing = fakeRes();
+    await handleLakeRoute(req('GET', '/lake/markets/nope/spot/symbols'), missing, '/lake/markets/nope/spot/symbols', deps);
+    expect(missing.status).toBe(404);
+    expect(JSON.parse(missing.body).code).toBe('market-not-found');
+  });
+
+  it('storage 汇总；reindex 把 unknown 清零；只读实例读 200 写 409', async () => {
+    const root = await freshRoot();
+    const cache = openCache(root);
+    const bars: Bar[] = [];
+    for (let time = FROM; time <= TO; time += TF_MS['5m']) bars.push(bar(time, 1, 1, 1, 1));
+    await writePart(root, { venue: 'binance', marketType: 'usdm', symbol: 'AAA', kind: 'trade', tf: '5m' }, bars);
+    const deps = lakeDeps(root, cache);
+
+    const before = fakeRes();
+    await handleLakeRoute(req('GET', '/lake/storage'), before, '/lake/storage', deps);
+    const storage = JSON.parse(before.body);
+    expect(storage.bytes.parts).toBeGreaterThan(0);
+    expect(storage.bytes.meta).toBe(0);
+    expect(storage.series).toMatchObject({ total: 1, indexed: 0, unindexed: 1, unknown: 1 });
+    expect(storage.markets[0]).toMatchObject({ venue: 'binance', marketType: 'usdm', unknownParts: 1 });
+    expect(storage.freeBytes === null || Number.isFinite(storage.freeBytes)).toBe(true);
+
+    const reindex = fakeRes();
+    await handleLakeRoute(
+      req('POST', `/lake/reindex?seriesId=${encodeURIComponent('binance:usdm:AAA:trade:5m')}`),
+      reindex,
+      '/lake/reindex',
+      deps,
+    );
+    expect(reindex.status).toBe(200);
+    expect(JSON.parse(reindex.body).unknown).toEqual([]);
+    const after = fakeRes();
+    await handleLakeRoute(req('GET', '/lake/storage'), after, '/lake/storage', deps);
+    expect(JSON.parse(after.body).series).toMatchObject({ total: 1, indexed: 1, unindexed: 0, unknown: 0 });
+
+    const readOnly = lakeDeps(root, cache, { readOnly: () => true, writerPid: () => undefined });
+    const read = fakeRes();
+    await handleLakeRoute(req('GET', '/lake/storage'), read, '/lake/storage', readOnly);
+    expect(read.status).toBe(200);
+    expect(JSON.parse(read.body).readOnly).toBe(true);
+    expect(JSON.parse(read.body).writerPid).toBeNull();
+    const deniedReindex = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/reindex'), deniedReindex, '/lake/reindex', readOnly);
+    expect(deniedReindex.status).toBe(409);
+    expect(JSON.parse(deniedReindex.body).code).toBe('lake-read-only');
+    const deniedCompact = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/compact'), deniedCompact, '/lake/compact', readOnly);
+    expect(deniedCompact.status).toBe(409);
+  });
+
+  it('无参 reindex 有界同步推进（不排队），并回报 done/remaining', async () => {
+    const root = await freshRoot();
+    const cache = openCache(root);
+    await writePart(root, { venue: 'binance', marketType: 'usdm', symbol: 'AAA', kind: 'trade', tf: '5m' }, [bar(FROM, 1, 1, 1, 1)]);
+    const deps = lakeDeps(root, cache);
+    const res = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/reindex'), res, '/lake/reindex', deps);
+    expect(res.status).toBe(202);
+    const body = JSON.parse(res.body);
+    expect(body.reindexed).toBe(1);
+    expect(body.done).toBe(true);
+    expect(body.remaining).toBe(0);
+    expect(body.failed).toBe(0);
   });
 });
