@@ -183,6 +183,27 @@ describe('lake calendar（交易日历 CSV）', () => {
     expect((await readCalendar(root, market, base)).holidays).toEqual([]);
   });
 
+  it('引号字段前后的排版空白不算进值（, "Asia/Shanghai", 能读回）', async () => {
+    await makeRoot();
+    const path = calendarPath(root, market);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, `${HEADER}\n2026-01-02,true,09:30,15:00, "Asia/Shanghai" ,备注\n`, 'utf8');
+
+    expect(await readCalendarRows(root, market)).toEqual([
+      {
+        venue: 'binance',
+        marketType: 'usdm',
+        date: '2026-01-02',
+        isOpen: true,
+        openTime: '09:30',
+        closeTime: '15:00',
+        timezone: 'Asia/Shanghai',
+        note: '备注',
+      },
+    ]);
+    expect((await readCalendar(root, market)).timezone).toBe('Asia/Shanghai');
+  });
+
   it('字段含换行拒绝写（CSV 一行一条记录）', async () => {
     await makeRoot();
     await expect(writeCalendar(root, market, [row({ note: '第一行\n第二行' })])).rejects.toThrow(TypeError);
