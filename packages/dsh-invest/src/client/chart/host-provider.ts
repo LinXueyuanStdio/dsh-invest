@@ -318,7 +318,7 @@ function symbolInfoOf(
     prefix,
     basecurrency: baseAssetOf(descriptor),
   };
-  applyClock(info, normalizeVenueClock(row['clock'] ?? fallbackClock));
+  applyClock(info, normalizeVenueClock(row['clock']) ?? normalizeVenueClock(fallbackClock));
   if (descriptor.description !== undefined) info['description'] = descriptor.description;
   if (descriptor.type !== undefined) info['type'] = descriptor.type;
   const quote = quoteAssetOf(descriptor);
