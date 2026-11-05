@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createChannelPool } from '../../../src/host/feed/pool.ts';
 import type { LiveSocket } from '../../../src/host/feed/live.ts';
 import type { VenueStream, VenueStreamBatch } from '../../../src/host/feed/streams.ts';
@@ -74,6 +74,7 @@ function harness(options: { maxChannelsPerConnection?: number } = {}) {
 
 afterEach(() => {
   FakeSocket.instances.length = 0;
+  vi.useRealTimers();
 });
 
 /** 控制帧是按 tick 合并的(setTimeout 0):断言前让出一轮宏任务。 */
@@ -180,6 +181,56 @@ describe('channel pool', () => {
     await settle();
     expect(JSON.parse(socket.sent[0]!)).toEqual({ method: 'UNSUBSCRIBE', params: ['btc@k1'] });
     pool.stop();
+  });
+
+  it('连接失败:所有订阅者立刻 down,只起一条重连,重连按当前集合重建 URL', () => {
+    vi.useFakeTimers();
+    const { pool, sinkFor } = harness();
+    const btc = sinkFor('btc');
+    const eth = sinkFor('eth');
+    const socket = FakeSocket.instances[0]!;
+    socket.open();
+    socket.sent.length = 0;
+
+    socket.fail();
+    expect(btc.seen.down).toBe(1);
+    expect(eth.seen.down).toBe(1);
+
+    // 退避 1s 后只重连一次(不是每个订阅一条)。
+    vi.advanceTimersByTime(1_000);
+    expect(FakeSocket.instances).toHaveLength(2);
+    expect(FakeSocket.instances[1]!.url).toBe('wss://test/stream?streams=btc@k1/eth@k1');
+
+    // 期间没有新增频道 ⇒ open 之后一帧都不发,并 up。
+    FakeSocket.instances[1]!.open();
+    expect(FakeSocket.instances[1]!.sent).toHaveLength(0);
+    expect(btc.seen.up).toBe(2);
+    pool.stop();
+  });
+
+  it('退避期间挂上来的订阅立刻拿到 down,不会停在 connecting', () => {
+    vi.useFakeTimers();
+    const { pool, sinkFor } = harness();
+    sinkFor('btc');
+    FakeSocket.instances[0]!.open();
+    FakeSocket.instances[0]!.fail();
+    vi.advanceTimersByTime(10);
+
+    const late = sinkFor('eth');
+    expect(late.seen.down).toBe(1);
+    expect(late.seen.up).toBe(0);
+    pool.stop();
+  });
+
+  it('stop() 清掉重连定时器与 socket', () => {
+    vi.useFakeTimers();
+    const { pool, sinkFor } = harness();
+    sinkFor('btc');
+    FakeSocket.instances[0]!.open();
+    FakeSocket.instances[0]!.fail();
+    pool.stop();
+    vi.advanceTimersByTime(60_000);
+    expect(FakeSocket.instances).toHaveLength(1);
   });
 
   it('socket 已关闭时 flush 不抛(控制帧在关闭后落地)', () => {

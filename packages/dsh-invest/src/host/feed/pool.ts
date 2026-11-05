@@ -93,6 +93,10 @@ interface Connection {
   readonly pendingAdd: Set<string>;
   readonly pendingRemove: Set<string>;
   flushTimer: ReturnType<typeof setTimeout> | undefined;
+  reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+  connectTimer: ReturnType<typeof setTimeout> | undefined;
+  /** 连续失败次数:退避按它翻倍,连上之后清零。 */
+  attempt: number;
   /** 每次建连/丢弃推进它:异步 `connect` 回来时靠它判断这一枪是否作废。 */
   generation: number;
   closed: boolean;
@@ -134,6 +138,10 @@ function discardSocket(socket: LiveSocket): void {
   }
 }
 
+const DEFAULT_CONNECT_TIMEOUT_MS = 8_000;
+const DEFAULT_RECONNECT_MIN_MS = 1_000;
+const DEFAULT_RECONNECT_MAX_MS = 30_000;
+
 /** 一帧最多带多少个频道:入站消息预算是 5 条/秒(ping/pong 也算),合并得越狠越安全。 */
 const CONTROL_FRAME_CHANNELS = 200;
 
@@ -164,6 +172,9 @@ function decodePayload(raw: unknown): unknown {
  */
 export function createChannelPool(options: ChannelPoolOptions): ChannelPool {
   const warn = options.warn ?? (() => { /* 没有诊断出口时静默 */ });
+  const connectTimeoutMs = options.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
+  const reconnectMinMs = options.reconnectMinMs ?? DEFAULT_RECONNECT_MIN_MS;
+  const reconnectMaxMs = options.reconnectMaxMs ?? DEFAULT_RECONNECT_MAX_MS;
   const connections = new Map<string, Connection>();
   let stopped = false;
 
@@ -185,8 +196,12 @@ export function createChannelPool(options: ChannelPoolOptions): ChannelPool {
 
   /** 清掉一条连接上的定时器(关机与失败都要清,否则重连链会在关了之后继续跑)。 */
   const clearTimers = (connection: Connection): void => {
-    if (connection.flushTimer !== undefined) clearTimeout(connection.flushTimer);
+    for (const timer of [connection.flushTimer, connection.reconnectTimer, connection.connectTimer]) {
+      if (timer !== undefined) clearTimeout(timer);
+    }
     connection.flushTimer = undefined;
+    connection.reconnectTimer = undefined;
+    connection.connectTimer = undefined;
   };
 
   /** 发一帧控制消息;连接没开就什么都不做(握手期的增删靠 `pending` 补)。 */
@@ -259,6 +274,23 @@ export function createChannelPool(options: ChannelPoolOptions): ChannelPool {
     if (socket !== undefined) discardSocket(socket);
     warnOnce(connection, reason, `行情合并连接不可用(${reason}),这条连接上的订阅已回退轮询。`);
     notify(connection, 'down');
+    scheduleReconnect(connection);
+  };
+
+  /**
+   * 重连:一条连接只有一条退避链。
+   *
+   * 为什么不是每个订阅者各自重连(今天 `live.ts` 的做法):一次断线会变成 N 条连接
+   * 同时重连同一个端点 —— 2026-11-03 那次流量事故就是这个形状。
+   */
+  const scheduleReconnect = (connection: Connection): void => {
+    if (stopped || connection.closed || connection.reconnectTimer !== undefined) return;
+    const delay = Math.min(reconnectMaxMs, reconnectMinMs * 2 ** connection.attempt);
+    connection.attempt += 1;
+    connection.reconnectTimer = setTimeout(() => {
+      connection.reconnectTimer = undefined;
+      connectNow(connection);
+    }, delay);
   };
 
   /** 派发一帧:认频道 → 解析 → 交给这条频道的订阅者。 */
@@ -288,6 +320,11 @@ export function createChannelPool(options: ChannelPoolOptions): ChannelPool {
     socket.onopen = () => {
       if (connection.socket !== socket) return;
       connection.state = 'open';
+      connection.attempt = 0;
+      if (connection.connectTimer !== undefined) {
+        clearTimeout(connection.connectTimer);
+        connection.connectTimer = undefined;
+      }
       // 握手期间挂上来的频道在这一帧补上;URL 已经带全时这里什么都不发。
       flush(connection);
       notify(connection, 'up');
@@ -304,6 +341,10 @@ export function createChannelPool(options: ChannelPoolOptions): ChannelPool {
       if (connection.socket !== socket) return;
       fail(connection, 'closed');
     };
+    connection.connectTimer = setTimeout(() => {
+      if (connection.socket !== socket) return;
+      fail(connection, 'timeout');
+    }, connectTimeoutMs);
   };
 
   /** 建连。 */
@@ -321,6 +362,8 @@ export function createChannelPool(options: ChannelPoolOptions): ChannelPool {
     }
     const mine = ++connection.generation;
     connection.state = 'connecting';
+    // `sent` 只反映这一条 URL 带上去的频道;上一次连接订过的不能残留。
+    connection.sent.clear();
     for (const channel of channels) connection.sent.add(channel);
     let created: LiveSocket | Promise<LiveSocket>;
     try {
@@ -357,6 +400,9 @@ export function createChannelPool(options: ChannelPoolOptions): ChannelPool {
       pendingAdd: new Set(),
       pendingRemove: new Set(),
       flushTimer: undefined,
+      reconnectTimer: undefined,
+      connectTimer: undefined,
+      attempt: 0,
       generation: 0,
       closed: false,
       warned: new Set(),
