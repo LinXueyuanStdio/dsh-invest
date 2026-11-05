@@ -1,0 +1,160 @@
+/**
+ * 把注册表里的贡献接到 Vela 上，并跟着表的变化增量同步。
+ *
+ * 两件事：
+ * 1. **应用**：每条贡献交给对应 adapter（adapter 只认注入的 seam，不 import Vela）。
+ * 2. **同步**：表变了就 diff —— 新增的补上、消失的撤销 —— 然后调一次 `refresh()`
+ *    （生产里是 `workspace.refreshActions()`，Vela 会重投影动作/面板/附件/图例）。
+ *
+ * 启动那一次**不**刷新：workspace 刚建好，还没有可刷的东西。
+ *
+ * @module dsh-invest/client/chart/contributions/install
+ */
+
+import { describeError } from '../../../shared/errors.ts';
+import type {
+  ActionApi,
+  ChartActionContribution,
+  ChartApi,
+  ChartPanelContribution,
+  ContributionKind,
+  PanelApi,
+} from '../../../shared/chart-contributions/types.ts';
+import { chartContributionRegistry, type ContributionRegistry } from './registry.ts';
+import { applyAction, applyIcon, type ActionSeam, type IconSeam } from './adapters/actions.ts';
+import { applyPanel, type PanelHeaderLike, type SidePanelSeam } from './adapters/panels.ts';
+
+/** 目前接上的 Vela 注册面（后续 Task 逐个补齐）。 */
+export interface ContributionSeams {
+  readonly action: ActionSeam;
+  readonly panel: SidePanelSeam;
+  readonly icon: IconSeam;
+}
+
+/** 接线参数。 */
+export interface InstallOptions {
+  /** Vela 的注册函数；测试注入假的。 */
+  readonly seams: ContributionSeams;
+  /** 表变了之后重投影。 */
+  readonly refresh: () => void;
+  /** 按 id 造 api；给 header 时说明调用方是面板。 */
+  readonly apiFor: (id: string, ctx: unknown, header?: PanelHeaderLike) => ChartApi;
+  /** Vela 的底部停靠（面板用）。 */
+  readonly dockStripFor: (ctx: unknown) => (element: HTMLElement) => () => void;
+  readonly warn: (message: string) => void;
+  /** 测试注入；缺省是模块级单例。 */
+  readonly registry?: ContributionRegistry;
+}
+
+/** 本轮接上的种类；其余种类在后续 Task 里加。 */
+const SUPPORTED: readonly ContributionKind[] = ['panel', 'action', 'icon'];
+
+/**
+ * 取一个贡献的 id。
+ * @param contribution - 注册项。
+ * @returns id（坏形状给空串，只用于诊断）。
+ */
+function idOf(contribution: unknown): string {
+  return typeof contribution === 'object' && contribution !== null
+    ? String((contribution as { id?: unknown }).id ?? '')
+    : '';
+}
+
+/**
+ * 应用一条贡献。
+ * @param kind - 种类。
+ * @param contribution - 注册项。
+ * @param options - 接线参数。
+ * @returns 撤销函数；图标没有（Vela 不导出 unregister）。
+ */
+function applyOne(
+  kind: ContributionKind,
+  contribution: unknown,
+  options: InstallOptions,
+): (() => void) | undefined {
+  const id = idOf(contribution);
+  switch (kind) {
+    case 'panel':
+      return applyPanel(contribution as ChartPanelContribution, {
+        seam: options.seams.panel,
+        apiFor: (ctx, header) => options.apiFor(id, ctx, header) as PanelApi,
+        dockStripFor: options.dockStripFor,
+        warn: options.warn,
+      });
+    case 'action':
+      return applyAction(contribution as ChartActionContribution, {
+        seam: options.seams.action,
+        apiFor: (ctx) => options.apiFor(id, ctx) as ActionApi,
+        warn: options.warn,
+      });
+    case 'icon':
+      applyIcon(contribution as { id: string; svg: string }, {
+        seam: options.seams.icon,
+        warn: options.warn,
+      });
+      return undefined;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * 开始把注册表接到 Vela。
+ * @param options - 接线参数。
+ * @returns 停止并撤销本轮的所有接线。
+ */
+export function startChartContributions(options: InstallOptions): () => void {
+  const registry = options.registry ?? chartContributionRegistry;
+  const applied = new Map<string, { dispose?: () => void }>();
+  let disposed = false;
+
+  const sync = (initial: boolean): void => {
+    if (disposed) return;
+    let changed = false;
+    const desired = new Set<string>();
+
+    for (const kind of SUPPORTED) {
+      for (const contribution of registry.list(kind)) {
+        const key = `${kind}:${idOf(contribution)}`;
+        desired.add(key);
+        if (applied.has(key)) continue;
+        try {
+          const dispose = applyOne(kind, contribution, options);
+          applied.set(key, dispose === undefined ? {} : { dispose });
+          changed = true;
+        } catch (error) {
+          options.warn(`图表贡献 ${key}: ${describeError(error)}`);
+        }
+      }
+    }
+
+    for (const [key, entry] of [...applied]) {
+      if (desired.has(key)) continue;
+      applied.delete(key);
+      changed = true;
+      try {
+        entry.dispose?.();
+      } catch (error) {
+        options.warn(`图表贡献 ${key} 撤销: ${describeError(error)}`);
+      }
+    }
+
+    if (changed && !initial) options.refresh();
+  };
+
+  const off = registry.subscribe(() => { sync(false); });
+  sync(true);
+
+  return () => {
+    disposed = true;
+    off();
+    for (const [key, entry] of applied) {
+      try {
+        entry.dispose?.();
+      } catch (error) {
+        options.warn(`图表贡献 ${key} 撤销: ${describeError(error)}`);
+      }
+    }
+    applied.clear();
+  };
+}

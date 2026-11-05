@@ -1,0 +1,31 @@
+/**
+ * 真实的 Vela 注册面 —— 全仓**新增的唯一** value-import `@luxalgo/vela/plugin` 的地方。
+ *
+ * 单独成文件是为了测试：adapter 只认注入的 seam 接口，jsdom 用例因此不需要把
+ * 图表库拉进模块图。这里也只是把函数换个签名（Vela 的参数类型是具体的，adapter
+ * 用 `unknown` 的形状），不做任何别的判断。
+ *
+ * @module dsh-invest/client/chart/contributions/seams
+ */
+
+import {
+  registerIcon,
+  registerSidePanel,
+  registerWidgetAction,
+  type SidePanelDescriptor,
+  type WidgetActionDescriptor,
+} from '@luxalgo/vela/plugin';
+import type { ContributionSeams } from './install.ts';
+
+/** 接给 adapter 的真实 seam。 */
+export const velaSeams: ContributionSeams = {
+  action: {
+    registerWidgetAction: (desc) => registerWidgetAction(desc as WidgetActionDescriptor),
+  },
+  panel: {
+    registerSidePanel: (desc) => registerSidePanel(desc as SidePanelDescriptor),
+  },
+  icon: {
+    registerIcon: (id, svg) => { registerIcon(id, svg); },
+  },
+};

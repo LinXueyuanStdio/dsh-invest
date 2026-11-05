@@ -19,6 +19,7 @@
 import { describeError } from '../../shared/errors.ts';
 import { createRegistry, type Registry } from '../../shared/registry.ts';
 import { chartProviderRegistry } from '../chart/provider-registry.ts';
+import { chartContributionRegistry } from '../chart/contributions/registry.ts';
 import type { InstrumentId } from '../../shared/market/ids.ts';
 import { cascadeGeometry } from './geometry.ts';
 import { scopeKey, type InvestScope } from './scope.ts';
@@ -66,6 +67,36 @@ export const INVEST_FEATURES = [
   'watchlist',
   /** `ctx.invest.charts`:浏览器直连 provider 与 ticker 映射。 */
   'chartProvider',
+  /** `ctx.invest.chart.panel`：侧栏面板（核心代 mount）。 */
+  'chartPanel',
+  /** `ctx.invest.chart.action`：顶栏 / 右键动作。 */
+  'chartAction',
+  /** `ctx.invest.chart.icon`：图标。 */
+  'chartIcon',
+  /** `ctx.invest.chart.rank`：标的排序。 */
+  'symbolRanking',
+  /** `ctx.invest.chart.state`：插件状态落进 workspace 的 ext 袋。 */
+  'chartState',
+  /** `ctx.invest.chart.chartType`：图表类型（价格样式）。 */
+  'chartType',
+  /** `ctx.invest.chart.nativeIndicator`：原生指标。 */
+  'nativeIndicator',
+  /** `ctx.invest.chart.layer`：渲染层（纯绘制，无 api）。 */
+  'rendererLayer',
+  /** `ctx.invest.chart.layout`：布局预设。 */
+  'layout',
+  /** `ctx.invest.chart.legendAction`：图例动作。 */
+  'legendAction',
+  /** `ctx.invest.chart.legendCallout`：图例气泡。 */
+  'legendCallout',
+  /** `ctx.invest.chart.defaultEngine`：某种语言的默认脚本引擎。 */
+  'defaultEngine',
+  /** `ctx.invest.chart.attachment`：挂进工作区的附件。 */
+  'attachment',
+  /** `ctx.invest.chart.keybinding`：键盘快捷键。 */
+  'keybinding',
+  /** `ChartApi.marks`：时间轴标记。 */
+  'marks',
 ] as const;
 
 /** 窗口的默认几何。 */
@@ -301,6 +332,7 @@ export function createInvestWorkbenchService(
     features: INVEST_FEATURES,
     watchlist,
     charts: chartProviderRegistry,
+    chart: chartContributionRegistry,
     registerWindowType: (descriptor) => windowTypes.register(descriptor),
     registerWidget: (descriptor) => widgets.register(descriptor),
     registerDataView: (descriptor) => dataViews.register(descriptor),
