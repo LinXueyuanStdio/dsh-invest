@@ -27,7 +27,7 @@
  */
 
 import { ArrowLeft } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useState, type KeyboardEvent, type ReactElement } from 'react';
 import {
   createDownloadsApi,
   DownloadsRequestError,
@@ -369,6 +369,25 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
 
   const reload = useCallback((): void => { setReloadKey((count) => count + 1); }, []);
 
+  /**
+   * tablist 的方向键：左右移动、Home/End 到两端。选中项才进 Tab 序列
+   * （roving tabindex），所以键盘用户不会在每个 tab 上各停一次。
+   */
+  const onTabKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement>): void => {
+    const index = TABS.indexOf(tab);
+    let next = index;
+    if (event.key === 'ArrowRight') next = (index + 1) % TABS.length;
+    else if (event.key === 'ArrowLeft') next = (index - 1 + TABS.length) % TABS.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = TABS.length - 1;
+    else return;
+    event.preventDefault();
+    const target = TABS[next];
+    if (target === undefined) return;
+    setTab(target);
+    setTimeout(() => { document.getElementById(`downloads-tab-${target}`)?.focus(); }, 0);
+  }, [tab]);
+
   /*
    * 任务卡的状态由 host 的真实进度决定，而 host 的调度器是每 60s 一拍；
    * 页面只读一次的话，用户会一直看到「排队」，直到手动刷新或点一个动作。
@@ -601,7 +620,7 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
           </button>
         </div>
       ) : null}
-      <div className="dsh-invest-downloads-tabs" role="tablist" aria-label={t('downloads.title')}>
+      <div className="dsh-invest-downloads-tabs" role="tablist" aria-label={t('downloads.title')} onKeyDown={onTabKeyDown}>
         {TABS.map((one) => (
           <button
             key={one}
@@ -613,6 +632,7 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
             data-active={tab === one ? 'true' : undefined}
             aria-selected={tab === one}
             aria-controls={`downloads-panel-${one}`}
+            tabIndex={tab === one ? 0 : -1}
             onClick={() => { setTab(one); }}
           >
             {t(`downloads.tabs.${one}`)}
