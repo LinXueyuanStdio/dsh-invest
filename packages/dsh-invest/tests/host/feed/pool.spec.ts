@@ -76,6 +76,9 @@ afterEach(() => {
   FakeSocket.instances.length = 0;
 });
 
+/** 控制帧是按 tick 合并的(setTimeout 0):断言前让出一轮宏任务。 */
+const settle = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 0); });
+
 describe('channel pool', () => {
   it('两个频道共用一条连接(URL 带的是建连那一刻的集合,后来者由帧补上)', () => {
     const { pool, sinkFor } = harness();
@@ -126,6 +129,66 @@ describe('channel pool', () => {
     expect(socket.closed).toBe(false);
     two.handle.stop();
     expect(socket.closed).toBe(true);
+    pool.stop();
+  });
+
+  it('连接已开时新增频道:发一帧 SUBSCRIBE,不重建连接', async () => {
+    const { pool, sinkFor } = harness();
+    sinkFor('btc');
+    const socket = FakeSocket.instances[0]!;
+    socket.open();
+    sinkFor('eth');
+    await settle();
+    expect(FakeSocket.instances).toHaveLength(1);
+    expect(socket.sent).toHaveLength(1);
+    expect(JSON.parse(socket.sent[0]!)).toEqual({ method: 'SUBSCRIBE', params: ['eth@k1'] });
+    pool.stop();
+  });
+
+  it('握手期间新增的频道:open 之后补发一帧,不重连', () => {
+    const { pool, sinkFor } = harness();
+    sinkFor('btc');
+    sinkFor('eth');
+    const socket = FakeSocket.instances[0]!;
+    expect(socket.sent).toHaveLength(0);
+    socket.open();
+    expect(FakeSocket.instances).toHaveLength(1);
+    expect(JSON.parse(socket.sent[0]!)).toEqual({ method: 'SUBSCRIBE', params: ['eth@k1'] });
+    pool.stop();
+  });
+
+  it('退订只在最后一个订阅者离开时发一帧;移除后又挂回来不发 UNSUBSCRIBE', async () => {
+    const { pool, sinkFor } = harness();
+    const one = sinkFor('btc');
+    sinkFor('eth');
+    const socket = FakeSocket.instances[0]!;
+    socket.open();
+    socket.sent.length = 0;
+
+    // 同一 flush 周期里「删了又加」:净效果是没变。
+    one.handle.stop();
+    const again = sinkFor('btc');
+    await settle();
+    expect(socket.sent).toHaveLength(0);
+
+    // 真正走掉一个:还有别人在,不发。
+    const two = sinkFor('btc');
+    again.handle.stop();
+    await settle();
+    expect(socket.sent).toHaveLength(0);
+    two.handle.stop();
+    await settle();
+    expect(JSON.parse(socket.sent[0]!)).toEqual({ method: 'UNSUBSCRIBE', params: ['btc@k1'] });
+    pool.stop();
+  });
+
+  it('socket 已关闭时 flush 不抛(控制帧在关闭后落地)', () => {
+    const { pool, sinkFor } = harness();
+    sinkFor('btc');
+    const socket = FakeSocket.instances[0]!;
+    socket.open();
+    socket.close();
+    expect(() => sinkFor('eth')).not.toThrow();
     pool.stop();
   });
 });
