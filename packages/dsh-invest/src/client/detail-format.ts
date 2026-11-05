@@ -1,0 +1,79 @@
+/**
+ * 详情面板的数字/时间格式化（纯函数）。
+ *
+ * 单位用中文的万/亿；时间由调用方给 IANA 时区，默认上海（A 股）。
+ * 非法值一律 `—`，不把 undefined 画成 0。
+ *
+ * @module dsh-invest/client/detail-format
+ */
+
+const DASH = '—';
+
+/** 是否是有限数。 */
+function finite(value: number | undefined): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+/** 价格：两位小数。 */
+export function formatPrice(value: number | undefined): string {
+  return finite(value) ? value.toFixed(2) : DASH;
+}
+
+/** 金额：万/亿，保留两位。 */
+export function formatAmount(value: number | undefined): string {
+  if (!finite(value)) return DASH;
+  const abs = Math.abs(value);
+  if (abs >= 1e8) return `${(value / 1e8).toFixed(2)}亿`;
+  if (abs >= 1e4) return `${(value / 1e4).toFixed(2)}万`;
+  return value.toFixed(2);
+}
+
+/** 量：万/亿，保留两位。 */
+export function formatVolume(value: number | undefined): string {
+  return formatAmount(value);
+}
+
+/** 百分比：正数带 +，零不带。 */
+export function formatPercent(value: number | undefined): string {
+  if (!finite(value)) return DASH;
+  if (value === 0) return '0.00%';
+  return `${value > 0 ? '+' : ''}${value.toFixed(2)}%`;
+}
+
+/** 日期时间：按给定时区，默认上海。 */
+export function formatDateTime(value: number | undefined, timezone = 'Asia/Shanghai'): string {
+  if (!finite(value)) return DASH;
+  try {
+    return new Intl.DateTimeFormat('zh-CN', {
+      timeZone: timezone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    }).format(new Date(value));
+  } catch {
+    return new Intl.DateTimeFormat('zh-CN', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    }).format(new Date(value));
+  }
+}
+
+/** 相对时间：刚刚/分钟/小时/昨天/日期。 */
+export function formatRelativeTime(value: number | undefined, now = Date.now()): string {
+  if (!finite(value)) return DASH;
+  const diff = now - value;
+  if (diff < 60_000) return '刚刚';
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}分钟前`;
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}小时前`;
+  if (diff < 172_800_000) return '昨天';
+  return formatDateTime(value).slice(0, 10);
+}
