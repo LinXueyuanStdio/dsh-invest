@@ -272,6 +272,16 @@ export const DICT_EN = {
   'prefs.about.newer': 'Version v{latest} is available.',
   'prefs.about.failed': 'Update check failed: {message}',
 
+  'downloads.title': 'Historical data',
+  'downloads.entry': 'Download historical data',
+  'downloads.back': 'Back',
+  'downloads.readonly': 'Read-only: this instance cannot create or change download tasks.',
+  'downloads.tabs.tasks': 'Tasks',
+  'downloads.tabs.coverage': 'Coverage',
+  'downloads.tabs.markets': 'Markets',
+  'downloads.tabs.storage': 'Storage',
+  'downloads.panelEmpty': 'This panel is not wired to data yet.',
+
   'trading.title': 'Trading',
   'trading.workspace.root': 'Strategies',
   'trading.breadcrumb': 'Trading workspace',

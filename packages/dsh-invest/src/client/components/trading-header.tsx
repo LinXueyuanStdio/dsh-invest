@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react';
-import { Check, ChevronDown, Inbox, Pencil, Play, Plus, Search } from 'lucide-react';
+import { Check, ChevronDown, Download, Inbox, Pencil, Play, Plus, Search } from 'lucide-react';
 import { Menu, MenuItemButton } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { TradingRun } from '../../shared/trading/index.ts';
 import { pluralKey, type Translate } from '../i18n.ts';
@@ -32,6 +32,10 @@ function matchesMenuQuery(needle: string, parts: readonly string[]): boolean {
   return needle === '' || parts.some((part) => part.toLowerCase().includes(needle));
 }
 
+/** Header 向右发出的动作;页面负责解释它。 */
+export type TradingHeaderAction =
+  | 'new-strategy' | 'edit-strategy' | 'run-strategy' | 'manual-order' | 'activity' | 'downloads';
+
 /** Header 入参。 */
 export interface TradingHeaderProps {
   readonly t: Translate;
@@ -40,7 +44,7 @@ export interface TradingHeaderProps {
   readonly strategy?: StrategyView;
   readonly run?: TradingRun;
   readonly onNavigate: (view: TradingWorkspaceView) => void;
-  readonly onAction: (action: 'new-strategy' | 'edit-strategy' | 'run-strategy' | 'manual-order' | 'activity') => void;
+  readonly onAction: (action: TradingHeaderAction) => void;
   /** 手动下单按钮的引用:抽屉关闭后由页面把焦点还回来。 */
   readonly manualOrderButtonRef?: Ref<HTMLButtonElement>;
   /**
@@ -349,6 +353,13 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
             {t('trading.session.attached')}
           </span>
         ) : null}
+        {/*
+          * 下载入口与当前停在哪个视图无关:它是**工作区级**的另一页(同一 tab 正文里
+          * 的局部视图),不在策略列表/详情/Run 的层级里。
+          */}
+        <button type="button" className="dsh-invest-workspace-action" data-testid="trading-downloads" data-action="downloads" onClick={() => { onAction('downloads'); }}>
+          <Download size={12} aria-hidden="true" />{t('downloads.entry')}
+        </button>
         {view.kind === 'list' ? (
           <button type="button" className="dsh-invest-workspace-action is-primary" data-testid="trading-new-strategy" onClick={() => { onAction('new-strategy'); }}>
             <Plus size={12} aria-hidden="true" />{t('trading.workspace.newStrategy')}

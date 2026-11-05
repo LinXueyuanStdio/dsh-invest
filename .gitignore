@@ -232,6 +232,9 @@ node_modules/
 # `tests/build/` 是**构建配置的测试**(读脚本与包清单),不是构建输出。
 # 上面 Python 段的 `build/` 规则会误伤任意层级的同名目录,这里只放行这一个路径。
 !packages/*/tests/build/
+# 下载管理页的组件目录与 Python 段的 `downloads/`(浏览器/安装器产物)同名;
+# 只放行这一条源码路径,其余 `downloads/` 仍被忽略。
+!packages/dsh-invest/src/client/components/downloads/
 
 
 /references/
