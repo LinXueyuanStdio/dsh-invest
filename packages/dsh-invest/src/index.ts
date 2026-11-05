@@ -1920,8 +1920,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 按根缓存的行情落盘实例。
    *
    * 三个消费者(行情取数、NAV 的 mark、盯盘落盘)必须共用**同一个**实例:缓存
-   * 内部的写队列是按文件串行的,两份实例会各排一条队,于是同时对同一份 parquet
-   * 做 tmp + rename —— 后写的把先写的覆盖掉,丢一整段历史。
+   * 内部的写入是串行的,两份实例会各排一条队,于是同时对同一份存储做替换 ——
+   * 后写的把先写的覆盖掉,丢一整段历史。
    */
   const barsCaches = new Map<string, BarsDiskCache>();
   const barsCacheFor = (root: string): BarsDiskCache => {

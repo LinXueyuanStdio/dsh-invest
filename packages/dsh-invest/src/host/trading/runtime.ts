@@ -522,7 +522,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   const protectivePrevious = new Map<string, number>();
   /*
    * 只留**当前** mark(权益、持仓估值、保护单要它);历史观测不再在这里落盘 ——
-   * 它属于行情缓存(按源/标的/周期分文件的 parquet),NAV 从那里取。
+   * 它属于行情缓存(SQLite 行存),NAV 从那里取。
    */
   const marks = new Map<string, number>();
   const killSwitches = new Set<string>();
