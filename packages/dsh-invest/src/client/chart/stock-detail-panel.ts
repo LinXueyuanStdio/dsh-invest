@@ -36,6 +36,7 @@ function Hosted(props: {
   readonly api: DetailApi;
   readonly tabStore: DetailTabStore;
   readonly headerSlot: HTMLElement;
+  readonly visibilityRoot: HTMLElement;
   readonly registerOpen: (open: () => void) => void;
 }): ReactElement {
   const [openKey, setOpenKey] = useState(0);
@@ -46,6 +47,7 @@ function Hosted(props: {
     api: props.api,
     tabStore: props.tabStore,
     headerSlot: props.headerSlot,
+    visibilityRoot: props.visibilityRoot,
     openKey,
   });
 }
@@ -80,6 +82,7 @@ export function mountStockDetailPanel(options: StockDetailPanelMountOptions): St
       api: options.api,
       tabStore: options.tabStore,
       headerSlot: options.header.slot,
+      visibilityRoot: options.body,
       registerOpen: (fn) => { open = fn; },
     }));
   };
