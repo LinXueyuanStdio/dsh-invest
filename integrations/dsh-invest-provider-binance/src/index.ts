@@ -120,7 +120,12 @@ export function apply(ctx: CtxLike): void {
       {
         id: 'binancefutures',
         venue: 'binancefutures',
-        create: (scope) => createBinanceFuturesExecutor({ fetchOf: fetchOf(scope), now: scope.now }),
+        create: (scope) => createBinanceFuturesExecutor({
+          fetchOf: fetchOf(scope),
+          now: scope.now,
+          // 用户数据流要自己开 WS；代理规则由宿主注入（与行情推送同一套）。
+          ...(scope.connect === undefined ? {} : { connectOf: scope.connect }),
+        }),
       },
     ],
     exchange: createBinanceExchange(),
