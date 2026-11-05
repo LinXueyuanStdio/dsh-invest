@@ -18,10 +18,24 @@ import { stat } from 'node:fs/promises';
 import { sendError, sendJson, readBody, type HttpRequestLike, type HttpResponseLike } from './http.ts';
 import { blockedWindows, type AttemptEvent } from './attempts.ts';
 import { completionOf, type Completion, type CompletionsFile } from './completions.ts';
+import {
+  readChecks,
+  seriesPathOf,
+  upsertCheck,
+  type CheckRow,
+  type MarketRef,
+} from './checks.ts';
+import {
+  readCalendar,
+  readCalendarRows,
+  validateCalendarRow,
+  writeCalendar,
+  type CalendarRow,
+} from './calendar.ts';
 import { INTENT_MAX_SERIES, INTENT_MAX_SYMBOLS, type Intent, type IntentsFile, type Selector, type Target } from './intents.ts';
 import type { Market } from './market.ts';
 import { projectIntent, type IntentView, type SeriesView } from './projections.ts';
-import { listParts, parseSeriesId, seriesDir, seriesIdOf, listSeriesDirs, tailPath } from './paths.ts';
+import { isPortableSegment, listParts, parseSeriesId, seriesDir, seriesIdOf, listSeriesDirs, tailPath } from './paths.ts';
 import { clipSegments, subtractSegments } from './segments.ts';
 import {
   listSeriesPage,
@@ -211,9 +225,105 @@ function envelopeOf(deps: LakeRouteDeps, revision: number): Envelope {
 /** 只读实例：任何写入口都回 409，且错误码固定（前端只认这一个码）。 */
 function readOnlyGuard(deps: LakeRouteDeps, res: HttpResponseLike): boolean {
   if (!deps.readOnly()) return false;
-  sendError(res, 409, 'lake-read-only', '行情湖以只读模式打开（另一个实例正在写），不能修改下载意图。');
+  sendError(res, 409, 'lake-read-only', '行情湖以只读模式打开（另一个实例正在写），不能写入控制面。');
   return true;
 }
+
+/**
+ * CSV 台账 / 日历没有 revision：文件本身就是权威、也能被手改，编一个版本号只会让
+ * 「谁改了哪一版」变成猜的。信封里恒 0，写成功与否由 HTTP 状态回答。
+ */
+const CSV_REVISION = 0;
+
+function csvEnvelopeOf(deps: LakeRouteDeps): Envelope {
+  return {
+    readOnly: deps.readOnly(),
+    writerPid: deps.writerPid() ?? null,
+    revision: CSV_REVISION,
+    generatedAt: deps.now(),
+  };
+}
+
+/** `?venue=&marketType=`；缺一个或不是一个合法路径段都返回 `undefined`。 */
+function marketRefOf(query: URLSearchParams): MarketRef | undefined {
+  const venue = query.get('venue');
+  const marketType = query.get('marketType');
+  if (venue === null || marketType === null) return undefined;
+  if (!isPortableSegment(venue) || !isPortableSegment(marketType)) return undefined;
+  return { venue, marketType };
+}
+
+/** 可选文本字段：缺省/空串都算没给；给了但不是字符串返回 `undefined`（不合规）。 */
+function optionalText(record: Record<string, unknown>, field: string): string | undefined | null {
+  const value = record[field];
+  if (value === undefined || value === '') return undefined;
+  return typeof value === 'string' ? value : null;
+}
+
+/** 校验 POST 的一行缺口核对。 */
+function checkRowOf(body: Record<string, unknown>): CheckRow | undefined {
+  const venue = body['venue'];
+  const marketType = body['marketType'];
+  const symbol = body['symbol'];
+  if (typeof venue !== 'string' || typeof marketType !== 'string' || typeof symbol !== 'string') return undefined;
+  if (symbol === '' || !isPortableSegment(venue) || !isPortableSegment(marketType)) return undefined;
+  const kind = body['kind'];
+  const timeframe = body['timeframe'];
+  if (typeof kind !== 'string' || !(DATA_KINDS as readonly string[]).includes(kind)) return undefined;
+  if (typeof timeframe !== 'string' || !(TIMEFRAMES as readonly string[]).includes(timeframe)) return undefined;
+  const from = integerOf(body['from']);
+  const to = integerOf(body['to']);
+  if (from === undefined || to === undefined || from > to) return undefined;
+  if (typeof body['verified'] !== 'boolean') return undefined;
+  const reasonType = optionalText(body, 'reasonType');
+  const reason = optionalText(body, 'reason');
+  const evidenceUrl = optionalText(body, 'evidenceUrl');
+  const seriesPath = optionalText(body, 'seriesPath');
+  if (reasonType === null || reason === null || evidenceUrl === null || seriesPath === null) return undefined;
+  return {
+    venue,
+    marketType,
+    symbol,
+    kind: kind as DataKind,
+    timeframe: timeframe as Timeframe,
+    from,
+    to,
+    verified: body['verified'],
+    ...(reasonType === undefined ? {} : { reasonType }),
+    ...(reason === undefined ? {} : { reason }),
+    ...(evidenceUrl === undefined ? {} : { evidenceUrl }),
+    ...(seriesPath === undefined ? {} : { seriesPath }),
+  };
+}
+
+/** 校验 PUT 的一行日历。 */
+function calendarRowOf(value: unknown): CalendarRow | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  const venue = record['venue'];
+  const marketType = record['marketType'];
+  const date = record['date'];
+  const isOpen = record['isOpen'];
+  if (typeof venue !== 'string' || typeof marketType !== 'string' || typeof date !== 'string') return undefined;
+  if (typeof isOpen !== 'boolean' || !isPortableSegment(venue) || !isPortableSegment(marketType)) return undefined;
+  const openTime = optionalText(record, 'openTime');
+  const closeTime = optionalText(record, 'closeTime');
+  const timezone = optionalText(record, 'timezone');
+  const note = optionalText(record, 'note');
+  if (openTime === null || closeTime === null || timezone === null || note === null) return undefined;
+  const row: CalendarRow = {
+    venue,
+    marketType,
+    date,
+    isOpen,
+    ...(openTime === undefined ? {} : { openTime }),
+    ...(closeTime === undefined ? {} : { closeTime }),
+    ...(timezone === undefined ? {} : { timezone }),
+    ...(note === undefined ? {} : { note }),
+  };
+  return validateCalendarRow(row) === undefined ? row : undefined;
+}
+
 
 async function bodyOf(req: HttpRequestLike, res: HttpResponseLike): Promise<Record<string, unknown> | undefined> {
   const raw = await readBody(req, BODY_LIMIT);
@@ -1022,6 +1132,110 @@ export async function handleLakeRoute(
       total: symbols.length,
       order,
     });
+    return true;
+  }
+
+  if (route === '/lake/missing-checks' && (method === 'GET' || method === 'HEAD')) {
+    const query = queryOf(req.url);
+    const market = marketRefOf(query);
+    if (market === undefined) {
+      sendError(res, 400, 'bad-request', '需要 venue 与 marketType。');
+      return true;
+    }
+    const symbol = query.get('symbol');
+    const kind = query.get('kind');
+    if (kind !== null && kind !== '' && !(DATA_KINDS as readonly string[]).includes(kind)) {
+      sendError(res, 400, 'bad-request', `未知 kind "${kind}"。`);
+      return true;
+    }
+    const verified = query.get('verified');
+    if (verified !== null && verified !== '' && verified !== 'true' && verified !== 'false') {
+      sendError(res, 400, 'bad-request', 'verified 只能是 true / false。');
+      return true;
+    }
+    const rows = await readChecks(deps.root, market);
+    const checks = rows.filter((row) => (symbol === null || symbol === '' || row.symbol === symbol)
+      && (kind === null || kind === '' || row.kind === kind)
+      && (verified === null || verified === '' || row.verified === (verified === 'true')));
+    sendJson(res, 200, { ...csvEnvelopeOf(deps), checks });
+    return true;
+  }
+
+  if (route === '/lake/missing-checks' && method === 'POST') {
+    if (readOnlyGuard(deps, res)) return true;
+    const body = await bodyOf(req, res);
+    if (body === undefined) return true;
+    const row = checkRowOf(body);
+    if (row === undefined) {
+      sendError(
+        res,
+        400,
+        'bad-check',
+        '缺口核对行不合法：需要 venue/marketType/symbol/kind/timeframe/from/to/verified（时间用 epoch 毫秒，from ≤ to）。',
+      );
+      return true;
+    }
+    await upsertCheck(deps.root, row);
+    sendJson(res, 200, { ...csvEnvelopeOf(deps), check: { ...row, seriesPath: seriesPathOf(row) } });
+    return true;
+  }
+
+  if (route === '/lake/calendar' && (method === 'GET' || method === 'HEAD')) {
+    const market = marketRefOf(queryOf(req.url));
+    if (market === undefined) {
+      sendError(res, 400, 'bad-request', '需要 venue 与 marketType。');
+      return true;
+    }
+    // 注册日历是缺省，`calendar.csv` 是覆盖：两个都给，读接口才能如实画出「实际生效的那份」。
+    const base = deps.market(market.venue, market.marketType)?.calendar;
+    const calendar = await readCalendar(deps.root, market, base);
+    const rows = await readCalendarRows(deps.root, market);
+    sendJson(res, 200, { ...csvEnvelopeOf(deps), calendar, rows });
+    return true;
+  }
+
+  if (route === '/lake/calendar' && method === 'PUT') {
+    if (readOnlyGuard(deps, res)) return true;
+    const body = await bodyOf(req, res);
+    if (body === undefined) return true;
+    const raw = body['rows'];
+    if (!Array.isArray(raw) || raw.length === 0) {
+      sendError(res, 400, 'bad-calendar', '需要 rows，且至少一行。');
+      return true;
+    }
+    const rows: CalendarRow[] = [];
+    for (const value of raw) {
+      const row = calendarRowOf(value);
+      if (row === undefined) {
+        sendError(
+          res,
+          400,
+          'bad-calendar',
+          '日历行不合法：需要 venue/marketType/date/isOpen（openTime/closeTime 成对、且收盘晚于开盘）。',
+        );
+        return true;
+      }
+      rows.push(row);
+    }
+    // 一行自带 venue/marketType，所以一次 PUT 可以整表替换多个市场；按市场各写一份文件。
+    const groups = new Map<string, { market: MarketRef; rows: CalendarRow[] }>();
+    for (const row of rows) {
+      const key = `${row.venue}:${row.marketType}`;
+      const group = groups.get(key) ?? { market: { venue: row.venue, marketType: row.marketType }, rows: [] };
+      group.rows.push(row);
+      groups.set(key, group);
+    }
+    const calendars: unknown[] = [];
+    for (const group of groups.values()) {
+      await writeCalendar(deps.root, group.market, group.rows);
+      const base = deps.market(group.market.venue, group.market.marketType)?.calendar;
+      calendars.push({
+        ...group.market,
+        calendar: await readCalendar(deps.root, group.market, base),
+        rows: await readCalendarRows(deps.root, group.market),
+      });
+    }
+    sendJson(res, 200, { ...csvEnvelopeOf(deps), calendars });
     return true;
   }
 

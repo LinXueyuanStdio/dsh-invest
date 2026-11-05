@@ -177,7 +177,7 @@ export function lastClosedBar(market: Market, tf: Timeframe, now: number): numbe
  *
  * 24x7 的市场原样返回输入区间——它没有「时段」，展开只会得到同一段。
  */
-export function openRanges(market: Market, range: TimeRange): TimeRange[] {
+export function openRanges(market: Pick<Market, 'calendar'>, range: TimeRange): TimeRange[] {
   if (!Number.isFinite(range.from) || !Number.isFinite(range.to)) {
     throw new TypeError('lake: 区间端点必须是有限数');
   }

@@ -116,6 +116,11 @@ export function instrumentKeyOf(key: SeriesKey): string {
   return [key.venue, key.marketType, key.symbol].map((part) => assertSegment(part)).join(':');
 }
 
+/** 市场目录（一个市场一份台账与日历）。 */
+export function marketDir(root: string, venue: string, marketType: string): string {
+  return join(root, assertSegment(venue), assertSegment(marketType));
+}
+
 /** 序列目录。 */
 export function seriesDir(root: string, key: SeriesKey): string {
   return join(
