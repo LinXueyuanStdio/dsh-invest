@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- 向 `investDetails` 注册 `tencent:depth`：A 股五档盘口 + 快照统计；
+  首次用 `fqkline` 取 UTF-8 名称与第一屏，轮询 `qt.gtimg.cn`；科创板量按股、
+  其余按手归一。数据只在面板可见时轮询。
 - 声明 A 股交易时钟（`Asia/Shanghai`，09:30–11:30 / 13:00–15:00）；并声明 2026 年沪深交易所休市日。
 
 

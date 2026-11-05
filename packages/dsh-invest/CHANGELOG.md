@@ -7,6 +7,11 @@
 
 ### Added
 
+- **标的详情侧栏面板**：Vela 右侧新增「标的详情」，标题位置是 `资讯 / 简况 / 盘口`
+  三个 tab；新增宿主数据面 `ctx.investDetails` 与
+  `GET /dsh-invest/detail/:venue/:ticker/:section`。盘口由腾讯 provider 供，
+  资讯/F10 由东财 provider 供；面板跟随 Vela 当前涨跌色，tab 选择持久化到
+  `chart.json` 的 `extensions.dshInvest.detail.activeTab`，关闭面板即停轮询。
 - **恢复名录刷新**：`driver.bars.listInstruments()` 重新有生产调用方（`instruments-refresh.ts`，
   6 小时 TTL）：启动时刷一次、之后每 6 小时一轮，按 `instrumentId` 合并 `instruments.index.json`
   （同一交易所的 spot/usdm 不互相覆盖），只读实例完全跳过。旧 `sync.ts` 下线时把唯一的

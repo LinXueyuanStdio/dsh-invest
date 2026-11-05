@@ -263,6 +263,47 @@ Vela 的扩展接缝由核心编译，插件只交描述符 —— 插件产物�
 （理由见 [设计文档](../superpowers/specs/2026-11-06-vela-extension-seams-design.md) §4.1）；
 绘图类型与渲染默认值上游不支持 / 波及面过大（同文 §4.2）。
 
+## 6.6 · 标的详情数据面（`ctx.investDetails`）
+
+Vela 的「标的详情」面板（`资讯 / 简况 / 盘口`）由核心自带，数据由 provider 提供。
+provider 包通过 `ctx.investDetails` 注册，**不改核心、面板或路由**：
+
+```ts
+import type { DetailProvider } from 'dsh-invest';
+
+const myProvider: DetailProvider = {
+  id: 'my-plugin:stock',                 // 必须 <plugin>:<local>
+  label: { zh: '我的行情', en: 'My feed' },
+  priority: 100,                          // 小的先；同 section 多 provider 时回退
+  accepts: ({ venue, ticker }) => venue === 'my-plugin' && ticker !== '',
+  async depth(query, ports) {
+    const { status, body } = await ports.fetchJson('https://…');
+    if (status === 404) return { ok: false, code: 'not-covered', message: '没有这只标的。' };
+    if (status !== 200) return { ok: false, code: 'upstream-error', message: `HTTP ${status}`, retryable: true };
+    return { ok: true, data: /* DepthSnapshot */ {}, asOf: Date.now() };
+  },
+};
+
+ctx.inject(['investDetails'], (injected) => {
+  const registry = injected.get('investDetails');
+  return registry.register(myProvider);    // 由 ctx.effect 托管
+});
+```
+
+三类 section 的形状（`NewsFeed` / `ProfileDocument` / `DepthSnapshot`）、`DetailResult`
+与 HTTP 信封见 `packages/dsh-invest/src/shared/detail.ts`。四条规则：
+
+1. **出站只走 `ports.fetchJson`**：代理、并发闸、退避、计量都在宿主。
+2. **`accepts` 是纯函数**：核心会 try/catch，抛错按 false；不要在里头发请求。
+3. **没有数据就 `not-covered`**：不要用 K 线编五档，也不要把「没有公司简况」做成 error。
+4. **一个 section 的失败不拖垮另外两个**：provider 内部按 section 隔离；可选段失败
+   用 `ProfileDocument.warnings`，整体仍 `ok:true`。
+
+同一个 section 多个 provider 时，核心按 `priority` 升序回退；**不合并**。需要聚合的
+源在 provider 内部自己聚合。缓存 TTL：`depth 2s / news 60s / profile 10min`；失败不缓存。
+非 A 股 provider 的扩展交接单见
+[2026-11-06-stock-detail-provider-handoff.md](../superpowers/specs/2026-11-06-stock-detail-provider-handoff.md)。
+
 ## 7 · 待你裁决
 
 1. <a id="u-12"></a>**子插件是否必须走核心取数**（红线 2）。**已裁决（2026-11-05）：是，走宿主契约（方案 A）。**

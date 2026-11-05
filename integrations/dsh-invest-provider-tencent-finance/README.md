@@ -14,6 +14,17 @@
 卸掉它，图表里就没有 `TENCENT.HOST`，自选里 `tencent:600519` 只会得到一条明确的
 失败说明，湖里也没有 `tencent/stock` 这一格 —— 不会留下一个永远空白的价。
 
+## 详情面板
+
+本包向 `ctx.investDetails` 注册 `tencent:depth`：
+
+- `depth`：A 股五档 + 最新/昨收/开高低/量额/换手/涨跌停；
+- 首次用 `fqkline/get` 拿 UTF-8 名称与第一屏，之后轮询 `qt.gtimg.cn`；
+- 科创板（688/689）的量按股，其余按手 ×100；
+- 只在「标的详情 → 盘口」可见时轮询，关闭面板即停。
+
+不提供 `news` / `profile`；那两格由东财 provider 提供。
+
 ## 安装
 
 ```bash
