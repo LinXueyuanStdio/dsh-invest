@@ -59,6 +59,7 @@ export async function openDownloads(page: Page): Promise<Locator> {
     await passModalGates(page);
     const entryNow = page.locator('button[data-action="downloads"]').first();
     if (await entryNow.isVisible().catch(() => false)) {
+      await passModalGates(page);
       await entryNow.click();
       await expect(root).toBeVisible({ timeout: 20_000 });
       return root;
@@ -85,10 +86,33 @@ export async function openDownloads(page: Page): Promise<Locator> {
 
   const entry = page.locator('button[data-action="downloads"]').first();
   await expect(entry).toBeVisible({ timeout: 20_000 });
+  await passModalGates(page);
   await entry.click();
   const pageRoot = page.getByTestId('downloads-page');
   await expect(pageRoot).toBeVisible({ timeout: 20_000 });
   return pageRoot;
+}
+
+
+/**
+ * 清掉当前湖里的下载意图（只删意图，不删已下载数据）。
+ *
+ * 故事共用同一个临时 DSH_HOME；02/03/07 都会创建 BTCUSDT，如果不清，
+ * 后一条会看到前一条的卡片，断言「恰好一张」就假了。
+ */
+export async function resetDownloads(page: Page): Promise<void> {
+  await openDownloads(page);
+  const ids = await page.evaluate(async () => {
+    const body = await (await fetch('/dsh-invest/lake/intents')).json() as { intents?: Array<{ id: string }> };
+    return (body.intents ?? []).map((one) => one.id);
+  });
+  for (const id of ids) {
+    await page.evaluate(async (intentId: string) => {
+      await fetch(`/dsh-invest/lake/intents/${encodeURIComponent(intentId)}`, { method: 'DELETE' });
+    }, id);
+  }
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await openDownloads(page);
 }
 
 /** 当前选中的下载 tab。 */
