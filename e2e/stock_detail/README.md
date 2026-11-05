@@ -62,8 +62,8 @@ e2e runner 已经把核心 + 腾讯 + 东财 + 其余 provider 装进临时 web 
 - **真实 provider 的失败路径**：08 只有 opt-in；网络/风控失败时按 skip 处理，
   不把「今天东财封了」写成界面回归。
 - **非 A 股 provider**：已落地的 ETF/Binance/FMP/CCXT/长桥故事在 US-10..14；
-  指数/期货/期权的 provider 还没有 e2e，见
-  `docs/superpowers/specs/2026-11-06-stock-detail-provider-handoff.md`。
+  指数/期货/期权**这次没有新建 provider 包**（覆盖计划 Task 6 明确是单独估的
+  大任务），所以没有 US-15；不是用一个假 provider 把空态装成通过。
 - **ETF 的 push2 盘口**：本机网络打不开 `push2.eastmoney.com`，ETF depth 用固定
   fixture 验证映射，不声称真实上游烟测通过。
 - **FMP / 长桥**：没有 Key/token 时对应故事是明确 skip，不是通过。
