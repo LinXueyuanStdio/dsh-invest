@@ -16,9 +16,24 @@ import type { UpdateCheckResult } from '../shared/about.ts';
 import { normalizeSettings, type InvestSettings, type ProxySettings } from '../shared/settings.ts';
 import type { ProxyTestResult } from '../host/feed/egress.ts';
 import type { PluginIcon, PluginLink, PluginSourceInfo, ProviderVenueInfo } from '../shared/sources.ts';
+import type { ProviderVenueCapabilities } from '../shared/venue-clock.ts';
+import { normalizeVenueClock } from '../shared/venue-clock.ts';
 import type { LocalizedText } from '../shared/locale.ts';
 import { withSessionHeader } from './session.ts';
 import type { FetchLike, FetchResponseLike } from './shell.ts';
+
+/** 读一条 `venue` 的能力声明；三个布尔都认才收。 */
+function capabilitiesOf(value: unknown): ProviderVenueCapabilities | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  const enumerate = record['enumerate'];
+  const stream = record['stream'];
+  const symbolInfo = record['symbolInfo'];
+  if (typeof enumerate !== 'boolean' || typeof stream !== 'boolean' || typeof symbolInfo !== 'boolean') {
+    return undefined;
+  }
+  return { enumerate, stream, symbolInfo };
+}
 
 /**
  * 读一条 `venue` 投影。
@@ -40,7 +55,19 @@ function venueInfoOf(value: unknown): ProviderVenueInfo | undefined {
   const maxLimit = typeof record['maxLimit'] === 'number' && Number.isFinite(record['maxLimit'])
     ? record['maxLimit']
     : 0;
-  return { id, timeframes, maxLimit };
+  const clock = normalizeVenueClock(record['clock']);
+  const symbolIcon = typeof record['symbolIcon'] === 'string' && record['symbolIcon'].trim() !== ''
+    ? record['symbolIcon'].trim()
+    : undefined;
+  const capabilities = capabilitiesOf(record['capabilities']);
+  return {
+    id,
+    timeframes,
+    maxLimit,
+    ...(clock === undefined ? {} : { clock }),
+    ...(symbolIcon === undefined ? {} : { symbolIcon }),
+    ...(capabilities === undefined ? {} : { capabilities }),
+  };
 }
 
 /** 读一段双语文案；两语都非空才收。 */

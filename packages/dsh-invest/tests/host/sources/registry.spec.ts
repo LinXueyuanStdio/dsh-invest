@@ -58,12 +58,57 @@ describe('插件 venue', () => {
     expect(registry.list()).toEqual([{
       id: 'tencent',
       label: text('腾讯行情'),
-      venue: { id: 'tencent', timeframes: ['1', 'D'], maxLimit: 320 },
+      venue: {
+        id: 'tencent',
+        timeframes: ['1', 'D'],
+        maxLimit: 320,
+        capabilities: { enumerate: false, stream: true, symbolInfo: false },
+      },
     }]);
     expect(registry.venues()).toEqual([tencent]);
     // JSON 里不能出现函数被静默丢掉后的空对象。
     expect(JSON.parse(JSON.stringify(registry.list()))[0].venue).toEqual({
-      id: 'tencent', timeframes: ['1', 'D'], maxLimit: 320,
+      id: 'tencent',
+      timeframes: ['1', 'D'],
+      maxLimit: 320,
+      capabilities: { enumerate: false, stream: true, symbolInfo: false },
+    });
+  });
+
+  it('投影时钟、图标与能力;clockOf 让 symbolInfo 为 true（长桥形状）', () => {
+    const registry = createSourceRegistry();
+    registry.register({
+      descriptor: { id: 'tencent', label: text('腾讯行情') },
+      venue: {
+        ...venue(),
+        clock: {
+          timezone: 'Asia/Shanghai',
+          sessions: [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }],
+        },
+        symbolIcon: 'https://example.test/{ticker}.png',
+        symbols: async () => [],
+      },
+    });
+    registry.register({
+      descriptor: { id: 'longbridge', label: text('长桥') },
+      venue: {
+        ...venue('longbridge'),
+        clockOf: () => ({ timezone: 'Asia/Hong_Kong', sessions: [{ open: '09:30', close: '16:00' }] }),
+      },
+    });
+
+    const tencent = registry.list().find((one) => one.id === 'tencent')?.venue;
+    expect(tencent).toMatchObject({
+      clock: {
+        timezone: 'Asia/Shanghai',
+        sessions: [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }],
+        holidays: [],
+      },
+      symbolIcon: 'https://example.test/{ticker}.png',
+      capabilities: { enumerate: true, stream: true, symbolInfo: true },
+    });
+    expect(registry.list().find((one) => one.id === 'longbridge')?.venue).toMatchObject({
+      capabilities: { enumerate: false, stream: true, symbolInfo: true },
     });
   });
 

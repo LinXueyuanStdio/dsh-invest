@@ -48,6 +48,11 @@ import { hostProviderOf, providerProxyOf } from '../../shared/settings.ts';
 
 export { VENUES } from './venues.ts';
 export type { FeedTickersResult, Venue, VenueInit, VenueQuery, VenueTicker } from './venues.ts';
+export type {
+  ProviderVenueCapabilities,
+  VenueClock,
+  VenueSession,
+} from '../../shared/venue-clock.ts';
 
 /** 一根 K 线。`time` 是开盘时间的 epoch 毫秒(与 Vela 的 `OHLCV` 一致)。 */
 export interface FeedBar {

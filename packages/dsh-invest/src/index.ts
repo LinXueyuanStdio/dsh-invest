@@ -158,6 +158,11 @@ export type {
  */
 export type { FeedBar, VenueSymbol } from './host/feed/index.ts';
 export type { FeedTickersResult, Venue, VenueInit, VenueQuery, VenueTicker } from './host/feed/venues.ts';
+export type {
+  ProviderVenueCapabilities,
+  VenueClock,
+  VenueSession,
+} from './shared/venue-clock.ts';
 export type { PluginSourceInfo, ProviderVenueInfo } from './shared/sources.ts';
 export type {
   ExchangeDescriptor,

@@ -9,6 +9,7 @@
  */
 
 import type { LocalizedText } from './locale.ts';
+import type { ProviderVenueCapabilities, VenueClock } from './venue-clock.ts';
 
 /**
  * 插件 venue 的可过 wire 元数据。
@@ -24,6 +25,22 @@ export interface ProviderVenueInfo {
   readonly timeframes: readonly string[];
   /** 单次上游请求的根数上限。 */
   readonly maxLimit: number;
+  /**
+   * venue 级时钟;缺省 = 连续市场。
+   *
+   * 按标的细化的 `clockOf` 不过 wire —— 它在 `/data/:venue/symbol` 与
+   * `/data/:venue/calendar` 里由宿主解析。
+   */
+  readonly clock?: VenueClock;
+  /** 标的图标 URL 模板(`{ticker}` / `{base}`);缺省无图标。 */
+  readonly symbolIcon?: string;
+  /**
+   * venue 实际实现了哪些 DataProvider 可选面。
+   *
+   * 缺省(旧宿主)时客户端保持今天的「全 true」口径:交易所 Key 派生源不在
+   * `/sources` 里,默认 false 会把它们的标的搜索关掉。
+   */
+  readonly capabilities?: ProviderVenueCapabilities;
 }
 
 /** 一条数据源。核心内置源与插件源共用同一形状。 */

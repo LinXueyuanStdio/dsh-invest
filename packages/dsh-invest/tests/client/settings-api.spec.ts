@@ -240,4 +240,59 @@ describe('listSources 的 venue 投影', () => {
     expect(sources[4]?.venue).toBeUndefined();
     expect(sources[5]?.venue).toEqual({ id: 'mixed', timeframes: ['D'], maxLimit: 0 });
   });
+
+  it('保留 clock/symbolIcon/capabilities;坏 clock 只丢时钟,不丢整条源', async () => {
+    const { fetch } = fakeFetch(ok({
+      sources: [
+        {
+          id: 'tencent',
+          label: '腾讯行情',
+          venue: {
+            id: 'tencent',
+            timeframes: ['1', 'D'],
+            maxLimit: 320,
+            clock: {
+              timezone: 'Asia/Shanghai',
+              sessions: [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }],
+            },
+            symbolIcon: 'https://example.test/{ticker}.png',
+            capabilities: { enumerate: true, stream: true, symbolInfo: true },
+          },
+        },
+        {
+          id: 'broken-clock',
+          label: 'Broken clock',
+          venue: {
+            id: 'broken-clock',
+            timeframes: ['D'],
+            clock: { timezone: 'Asia/Shanghia', sessions: [{ open: '09:30', close: '15:00' }] },
+          },
+        },
+        {
+          id: 'broken-caps',
+          label: 'Broken caps',
+          venue: {
+            id: 'broken-caps',
+            timeframes: ['D'],
+            capabilities: { enumerate: 'yes', stream: true, symbolInfo: true },
+          },
+        },
+      ],
+    }));
+    const sources = await createSettingsApi({ fetchImpl: fetch }).listSources();
+    expect(sources[0]?.venue).toEqual({
+      id: 'tencent',
+      timeframes: ['1', 'D'],
+      maxLimit: 320,
+      clock: {
+        timezone: 'Asia/Shanghai',
+        sessions: [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }],
+        holidays: [],
+      },
+      symbolIcon: 'https://example.test/{ticker}.png',
+      capabilities: { enumerate: true, stream: true, symbolInfo: true },
+    });
+    expect(sources[1]?.venue).toEqual({ id: 'broken-clock', timeframes: ['D'], maxLimit: 0 });
+    expect(sources[2]?.venue).toEqual({ id: 'broken-caps', timeframes: ['D'], maxLimit: 0 });
+  });
 });
