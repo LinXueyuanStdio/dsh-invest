@@ -152,17 +152,6 @@ export type SelectorInput =
   | { readonly kind: 'all' }
   | { readonly kind: 'rank'; readonly rank: number };
 
-/** 目录的实时条数：只读，失败按 0（索引为空时的兜底，见 `/lake/markets`）。 */
-async function liveInstrumentCount(driver: { readonly bars: { listInstruments?(): Promise<readonly unknown[]> } }): Promise<number> {
-  const list = driver.bars.listInstruments;
-  if (typeof list !== 'function') return 0;
-  try {
-    return (await list.call(driver.bars)).length;
-  } catch {
-    return 0;
-  }
-}
-
 function queryOf(url: string | undefined): URLSearchParams {
   const index = (url ?? '').indexOf('?');
   return new URLSearchParams(index < 0 ? '' : (url ?? '').slice(index + 1));
@@ -193,6 +182,8 @@ export interface MarketView {
   readonly marketType: string;
   readonly label: string;
   readonly symbols: number;
+  /** false 表示索引还没建（symbols 只是 0，不是真的没有标的）。 */
+  readonly symbolsIndexed: boolean;
   readonly kinds: readonly DataKind[];
   readonly timeframes: readonly Timeframe[];
   readonly calendar: Market['calendar'];
@@ -1082,12 +1073,16 @@ export async function handleLakeRoute(
          * 这里如实报 0 会让「新建下载」把整个市场当成不可选。`listInstruments` 本来就是
          * 目录的权威，读一次比编一个数便宜。
          */
-        const symbols = indexed > 0 ? indexed : await liveInstrumentCount(driver);
+        // 不要在这里逐市场问上游：ccxt 有 200+ 市场，串行 listInstruments 会让
+        // `/markets` 变成分钟级，前端永远停在「正在读取下载任务」。索引没建就如实报
+        // 0 + symbolsIndexed:false，由后台名录刷新补；符号选择器仍走实时接口。
+        const symbols = indexed;
         markets.push({
           venue: driver.id,
           marketType,
           label: market.label,
           symbols,
+          symbolsIndexed: indexed > 0,
           kinds: market.kinds,
           timeframes: market.timeframes,
           calendar: market.calendar,

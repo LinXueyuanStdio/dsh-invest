@@ -169,6 +169,7 @@ export interface MarketView {
   readonly marketType: string;
   readonly label: string;
   readonly symbols: number;
+  readonly symbolsIndexed?: boolean;
   readonly kinds: readonly DataKind[];
   readonly timeframes: readonly Timeframe[];
   readonly calendar: MarketCalendarView;
