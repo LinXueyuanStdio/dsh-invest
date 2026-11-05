@@ -161,6 +161,7 @@ vi.mock('@luxalgo/vela/workspace', () => {
     readonly replay = { state: { active: false } };
     readonly setLayout = vi.fn();
     readonly applyState = vi.fn();
+    readonly refreshActions = vi.fn();
     cells(): MockCell[] { return [this.cellObject]; }
 
     constructor(container: HTMLElement, options: Record<string, unknown>) {
@@ -261,6 +262,7 @@ interface MockWorkspaceLike {
   readonly replay: { state: { active: boolean } };
   setLayout(id: string): void;
   applyState(state: unknown): void;
+  refreshActions(): void;
   cells(): MockWorkspaceLike['cellObject'][];
   cellObject: {
     symbol: string;
@@ -1020,9 +1022,9 @@ describe('市场变更', () => {
     expect(report).toHaveBeenCalledTimes(1);
   });
 
-  it('没有 onMarketChange 时根本不订阅', () => {
+  it('没有 onMarketChange 时仍然订阅(插件标记/换市场通知靠它)', () => {
     const { controller } = mounted();
-    expect(workspace().cellObject.chart.handlers.get('market:changed')).toBeUndefined();
+    expect(workspace().cellObject.chart.handlers.get('market:changed')?.length ?? 0).toBeGreaterThan(0);
     controller.destroy();
   });
 });
