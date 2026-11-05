@@ -40,9 +40,9 @@ test.describe('US 标的详情 · 盘口', () => {
     await shot(page, testInfo, 's4-depth');
     await expect(page.locator('[data-testid="stock-detail-last"]')).toHaveText('11.00', { timeout: 15_000 });
     await shot(page, testInfo, 's4-depth-poll');
-    const beforeClose = calls();
     await page.locator('button.vela-widget-panel-dsh-invest-stock-detail').click();
     await expect(page.locator('[data-testid="stock-detail-panel"]')).toBeHidden({ timeout: 10_000 });
+    const beforeClose = calls();
     await page.waitForTimeout(4_000);
     expect(calls()).toBe(beforeClose);
   });

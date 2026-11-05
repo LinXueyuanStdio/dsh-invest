@@ -29,10 +29,23 @@ export async function shot(page: Page, testInfo: TestInfo, name: string, fullPag
 }
 
 /** 当前 chart.json 的 symbol / activeTab（直接读临时工作区，避免绕 API）。 */
-export async function readChartState(): Promise<{ symbol?: string; activeTab?: string }> {
+export async function readChartState(page?: Page): Promise<{ symbol?: string; activeTab?: string }> {
   const { readdir, readFile } = await import('node:fs/promises');
   const dir = join(workspace(), '.dsh-invest', 'charts');
-  const slugs = (await readdir(dir, { withFileTypes: true })).filter((one) => one.isDirectory()).map((one) => one.name);
+  let active: string | undefined;
+  if (page !== undefined) {
+    active = await page.evaluate(async () => {
+      try {
+        const list = await (await fetch('/dsh-invest/charts')).json() as { active?: string | null };
+        return list.active ?? undefined;
+      } catch {
+        return undefined;
+      }
+    });
+  }
+  const slugs = active === undefined
+    ? (await readdir(dir, { withFileTypes: true })).filter((one) => one.isDirectory()).map((one) => one.name)
+    : [active];
   for (const slug of slugs) {
     try {
       const doc = JSON.parse(await readFile(join(dir, slug, 'chart.json'), 'utf8')) as {
