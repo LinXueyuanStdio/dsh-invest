@@ -17,6 +17,7 @@ import { lakeRoot } from './paths.ts';
 import { listSeries, reconcileAll, rebuildCache as rebuildCacheDb } from './reconcile.ts';
 import { createScheduler, type Scheduler } from './scheduler.ts';
 import { migrateLegacyQueue, migrateSubscriptions } from './migrate.ts';
+import { createInstrumentRefresher, INSTRUMENT_REFRESH_MS } from './instruments-refresh.ts';
 import { healthMap, type MarketHealth } from './health.ts';
 import { projectIntent } from './projections.ts';
 import {
@@ -90,6 +91,12 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
   let starting: Promise<void> | undefined;
   let closed = false;
   const timers: NodeJS.Timeout[] = [];
+
+  /**
+   * 名录刷新器。旧 syncer 下线时把「唯一的名录写入口」一起带走了，所以它必须在运行时里
+   * 重建：新湖的 `/lake/markets` 与新建下载的标的选择器都靠这份索引。
+   */
+  const instruments = createInstrumentRefresher({ root, registry, now, warn });
 
   const ensureCache = (): LakeCache | undefined => {
     if (cache !== undefined) return cache;
@@ -415,6 +422,13 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
           });
         }
         if (!readOnly) {
+          /*
+           * 名录先刷一遍：新湖上这是 `/lake/markets` 与「新建下载」标的选择器的唯一数据
+           * 来源。失败不阻断启动 —— `/lake/markets` 会在零标的时改用实时目录兜底。
+           */
+          await instruments.maybeRefresh().catch((error: unknown) => {
+            warn(`[lake] 名录刷新失败: ${error instanceof Error ? error.message : String(error)}`);
+          });
           await sweepCompaction({ root, cache: ensureCache() as LakeCache, warn, now, force: true });
         }
         if (closed) return;
@@ -433,7 +447,14 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
           current?.evict(256 * 1024 * 1024);
           current?.indicatorEvict(128 * 1024 * 1024);
         }, BUDGET_MS);
-        for (const timer of [tick, sweep, budget]) {
+        // 名录是慢变量，6 小时一轮；只读实例不写（刷新的每一步都是写盘）。
+        const catalog = setInterval(() => {
+          if (lock === undefined) return;
+          void instruments.maybeRefresh().catch((error: unknown) => {
+            warn(`[lake] 名录刷新失败: ${error instanceof Error ? error.message : String(error)}`);
+          });
+        }, INSTRUMENT_REFRESH_MS);
+        for (const timer of [tick, sweep, budget, catalog]) {
           timer.unref();
           timers.push(timer);
         }

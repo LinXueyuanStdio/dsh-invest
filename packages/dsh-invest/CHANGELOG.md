@@ -5,6 +5,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- **恢复名录刷新**：`driver.bars.listInstruments()` 重新有生产调用方（`instruments-refresh.ts`，
+  6 小时 TTL）：启动时刷一次、之后每 6 小时一轮，按 `instrumentId` 合并 `instruments.index.json`
+  （同一交易所的 spot/usdm 不互相覆盖），只读实例完全跳过。旧 `sync.ts` 下线时把唯一的
+  `instrument.json` / 索引写入口一起带走了，新湖的 `/lake/markets` 因此一直是 0 个标的。
+  `/lake/markets` 在索引里没有该市场时改问上游一次（只读兜底），不再把整个市场藏起来。
+
 ### Changed (breaking)
 
 - **行情湖旧同步路径下线：订阅文件与持久回填队列退役。**

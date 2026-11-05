@@ -391,7 +391,8 @@ describe('lake download intents', () => {
     const intent = (await readIntents(root)).intents[0]!;
     expect(intent.target).toEqual({ kind: 'follow', from: NOW - 7 * DAY });
     expect(intent.selector.kind).toBe('list');
-    expect(intent.selector.frozen).toBe(true);
+    // follow 的 selector 每轮重新解析（清单固定也一样），只有一次性动作才冻结快照。
+    expect(intent.selector.frozen).toBe(false);
 
     const withTo = fakeRes();
     await handleLakeRoute(req('POST', '/lake/subscriptions', JSON.stringify(createBody({ to: NOW - HOUR }))), withTo, '/lake/subscriptions', storeDeps(root));
@@ -605,6 +606,12 @@ describe('lake download intents', () => {
     await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody({ selector: { kind: 'weird' }, to: NOW - HOUR }))), badSelector, '/lake/downloads/static', storeDeps(root));
     expect(badSelector.status).toBe(400);
     expect(JSON.parse(badSelector.body).code).toBe('bad-selector');
+
+    // 旧订阅的 `order` 不能挂在 rank 上被静默丢掉：宁可 400，也不让调用方以为按量排序了。
+    const rankWithOrder = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/downloads/latest', JSON.stringify(createBody({ selector: { kind: 'rank', rank: 2, order: 'quoteVolume' } }))), rankWithOrder, '/lake/downloads/latest', storeDeps(root));
+    expect(rankWithOrder.status).toBe(400);
+    expect(JSON.parse(rankWithOrder.body).code).toBe('bad-selector');
 
     const badFrom = fakeRes();
     await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody({ from: 'yesterday', to: NOW - HOUR }))), badFrom, '/lake/downloads/static', storeDeps(root));
