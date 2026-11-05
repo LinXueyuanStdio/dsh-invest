@@ -275,3 +275,10 @@ describe('湖映射', () => {
     expect(derived.lake?.venue).toBe('okx');
   });
 });
+
+describe('标的图标', () => {
+  it('声明加密图标模板', () => {
+    expect(ccxtVenue({ id: 'kucoin' }).symbolIcon)
+      .toBe('https://crypto-icons.ledger.com/{base}.png');
+  });
+});

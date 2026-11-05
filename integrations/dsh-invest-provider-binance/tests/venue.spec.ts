@@ -26,6 +26,13 @@ describe('Binance venue 元数据', () => {
     expect(BINANCE.timeframes).toContain('60');
     expect(BINANCE.timeframes).toContain('D');
   });
+
+  it('声明加密标的图标模板', () => {
+    const icon = 'https://crypto-icons.ledger.com/{base}.png';
+    expect(BINANCE.symbolIcon).toBe(icon);
+    expect(BINANCE_FUTURES.symbolIcon).toBe(icon);
+    expect(binanceTestnetVenue('https://testnet.binance.vision').symbolIcon).toBe(icon);
+  });
 });
 
 describe('Binance venue 请求构造', () => {
