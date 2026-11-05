@@ -3,8 +3,8 @@
  *
  * **这里只剩迁移与一次性清理的读者**：路由的 PUT 已下线（410），旧文件在启动时由
  * `migrate.ts` 折成 follow Intent 并改名归档。保留这份形状是为了读懂已有用户的盘上数据。
- * `revision` 仍是 compare-and-swap 的语义（迁移期写侧只有 `auto-subscribe` 的遗留实现被
- * 删除后留下的清理代码）。
+ * `revision` 仍是 compare-and-swap 的语义，但写侧现在只剩一次性清理（`init.ts` 对旧默认
+ * 订阅的清空）。读即订阅的自动写入口已随旧同步路径一起删除。
  *
  * @module dsh-invest/host/lake/scope
  */

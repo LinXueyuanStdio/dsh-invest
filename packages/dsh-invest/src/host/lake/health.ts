@@ -16,6 +16,10 @@
  * - `lastError` 报驱动给的可读原因（`message`），不是 errno 码（`ENOTFOUND` 对用户没有
  *   意义）；老日志没有 message 时退回 code。
  *
+ * ⚠️ 这个快照**最多可能旧 2 秒**（`index.ts` 的 `currentHealth` 有 TTL）：刚暂停/刚新建
+ * Intent 时界面可能还显示上一拍的状态。为这点延迟去每次轮询重扫尝试日志不划算；要即时
+ * 反馈的写操作自己回包（POST/PATCH 的响应带最新视图）。
+ *
  * @module dsh-invest/host/lake/health
  */
 

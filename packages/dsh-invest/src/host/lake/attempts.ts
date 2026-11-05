@@ -121,7 +121,8 @@ function attemptFieldsProblem(raw: Record<string, unknown>): string | undefined 
   if (!isTimestamp(raw['at'])) return 'at 不是整数毫秒';
   if (!isOutcome(raw['outcome'])) return `outcome 不认识：${String(raw['outcome'])}`;
   if (raw['code'] !== undefined && !isName(raw['code'])) return 'code 不是非空字符串';
-  if (raw['message'] !== undefined && !isName(raw['message'])) return 'message 不是非空字符串';
+  // 空串也收：驱动偶尔给不出原因，断在这里会丢掉整条尝试事实。
+  if (raw['message'] !== undefined && typeof raw['message'] !== 'string') return 'message 不是字符串';
   return undefined;
 }
 
