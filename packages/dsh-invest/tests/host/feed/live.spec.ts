@@ -407,3 +407,60 @@ describe('session 在轮询回退里', () => {
     subscription.stop();
   });
 });
+
+/** 一条带合并能力的推送描述。 */
+const pooledStream: VenueStream = {
+  ...stream,
+  batch: {
+    channel: ({ ticker, timeframe }) => `${ticker.toLowerCase()}@k${timeframe}`,
+    url: (channels) => (channels.length === 0 ? undefined : `wss://example.test/stream?streams=${channels.join('/')}`),
+    subscribe: (channels) => ({ method: 'SUBSCRIBE', params: channels }),
+    unsubscribe: (channels) => ({ method: 'UNSUBSCRIBE', params: channels }),
+    channelOf: (payload) => {
+      const name = (payload as { stream?: unknown } | null)?.stream;
+      return typeof name === 'string' && name !== '' ? name : undefined;
+    },
+  },
+};
+
+describe('batch 流走连接池', () => {
+  it('batch 流:两条不同序列共用一个 socket', () => {
+    const { live, subscribe } = harness({ streams: [pooledStream] });
+    subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1' });
+    subscribe({ venue: 'binance', ticker: 'ETHUSDT', timeframe: '1' });
+    expect(FakeSocket.instances).toHaveLength(1);
+    expect(FakeSocket.instances[0]!.url).toBe('wss://example.test/stream?streams=btcusdt@k1');
+    // 握手期间挂上来的那条用一帧补上,不重连。
+    FakeSocket.instances[0]!.open();
+    expect(JSON.parse(FakeSocket.instances[0]!.sent[0]!))
+      .toEqual({ method: 'SUBSCRIBE', params: ['ethusdt@k1'] });
+    live.stopAll();
+  });
+
+  it('batch 流断线:transport 回 polling 并开始轮询;重连后回 websocket', async () => {
+    vi.useFakeTimers();
+    const { live, polled, subscribe } = harness({ streams: [pooledStream] });
+    const handle = subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1' });
+    const socket = FakeSocket.instances[0]!;
+    socket.open();
+    expect(handle.transport()).toBe('websocket');
+
+    socket.fail();
+    expect(handle.transport()).toBe('polling');
+
+    // 异步推进:池的退避 1s + 那一拍轮询的微任务。
+    await vi.advanceTimersByTimeAsync(1_000);
+    FakeSocket.instances[1]!.open();
+    expect(handle.transport()).toBe('websocket');
+    expect(polled.length).toBeGreaterThan(0);
+    live.stopAll();
+  });
+
+  it('非 batch 流仍然一条订阅一条 socket', () => {
+    const { live, subscribe } = harness();
+    subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1' });
+    subscribe({ venue: 'binance', ticker: 'ETHUSDT', timeframe: '1' });
+    expect(FakeSocket.instances).toHaveLength(2);
+    live.stopAll();
+  });
+});
