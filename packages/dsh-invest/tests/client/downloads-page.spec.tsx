@@ -1346,7 +1346,7 @@ describe('DownloadsPage 覆盖条的其余状态', () => {
     await click(view, '[data-testid="downloads-coverage-row"]');
     const dialog = dialogQuery('[data-testid="downloads-coverage-dialog"]');
     for (const status of ['verified-empty', 'closed', 'unknown']) {
-      expect(dialog?.textContent, status).toContain(DICT_ZH[`downloads.coverage.status.${status}`]);
+      expect(dialog?.textContent, status).toContain(DICT_ZH[`downloads.coverage.status.${status}` as keyof typeof DICT_ZH]);
     }
 
     view.unmount();

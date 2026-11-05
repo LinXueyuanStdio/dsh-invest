@@ -288,7 +288,7 @@ describe('lake routes', () => {
     expect(file.intents).toHaveLength(1);
     expect(file.intents[0]!.target).toEqual({ kind: 'latest', from: NOW - 86_400_000 });
     expect(file.intents[0]!.selector).toMatchObject({ kind: 'list', symbols: ['BTCUSDT'], frozen: true });
-    expect(file.intents[0]!.tfs.sort()).toEqual(['1h', '5m']);
+    expect([...file.intents[0]!.tfs].sort()).toEqual(['1h', '5m']);
 
     const cancel = fakeRes();
     await handleLakeRoute(req('POST', '/lake/backfill/cancel', JSON.stringify({ id: 7 })), cancel, '/lake/backfill/cancel', storeDeps(root));
