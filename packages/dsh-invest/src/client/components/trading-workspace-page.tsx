@@ -177,6 +177,11 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   const [manualOrderOpen, setManualOrderOpen] = useState(false);
   const manualOrderButton = useRef<HTMLButtonElement | null>(null);
   /*
+   * 下载入口的引用:从下载页返回后把焦点还给它。Header 在下载页里也一直挂着,
+   * 所以这里是同步 focus,不需要等卸载后的下一帧。
+   */
+  const downloadsButton = useRef<HTMLButtonElement | null>(null);
+  /*
    * 待审批与审计是**工作区级**的:它们不属于某个 Run,所以入口是 Header 面包屑
    * 末尾的 inbox(带待处理计数),内容在对话框里。这里只持开关与计数。
    */
@@ -549,6 +554,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
       {...(found === undefined ? {} : { run: found.run })}
       pendingApprovals={pendingApprovals}
       manualOrderButtonRef={manualOrderButton}
+      downloadsButtonRef={downloadsButton}
       onNavigate={(next) => {
         setDownloadsOpen(false);
         setManualOrderOpen(false);
@@ -605,7 +611,10 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
         {header}
         <DownloadsPage
           t={t}
-          onBack={() => { setDownloadsOpen(false); }}
+          onBack={() => {
+            setDownloadsOpen(false);
+            downloadsButton.current?.focus();
+          }}
           {...(downloadsApi === undefined ? {} : { api: downloadsApi })}
         />
       </div>

@@ -1,14 +1,25 @@
 /**
- * 下载历史数据的入口、页面壳与返回。
+ * 下载历史数据的入口、页面壳、任务列表与返回。
  *
  * 这一页是**同一个 tab 正文内的局部视图**,不是 shell 路由:投资策略 tab 是固定
  * 页面(`src/client/index.ts` 只注册 page),切路由就没有「回到策略」的入口。
  * @module tests/client/downloads-page
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { TradingHeader } from '../../src/client/components/trading-header.tsx';
+import { mergeSeriesRows } from '../../src/client/components/downloads/downloads-page.tsx';
 import { TradingWorkspacePage } from '../../src/client/components/trading-workspace-page.tsx';
-import type { DownloadsApi } from '../../src/client/downloads-api.ts';
+import type {
+  CoverageSegmentView,
+  CreateDownloadInput,
+  DownloadsApi,
+  IntentView,
+  MarketView,
+  SeriesQuery,
+  SeriesView,
+  SuppressionView,
+} from '../../src/client/downloads-api.ts';
 import type { Translate } from '../../src/client/i18n.ts';
 import { interpolate } from '../../src/client/i18n.ts';
 import { DICT_ZH } from '../../src/client/i18nZh.ts';
@@ -19,8 +30,8 @@ import type { TradingApi } from '../../src/client/trading-api.ts';
 /** 用真字典翻译;缺 key 时保留 key 本身,和回退路径同一套语义。 */
 const t: Translate = (key, params) => interpolate(DICT_ZH[key as keyof typeof DICT_ZH] ?? key, params);
 
-/** 壳阶段还不调用下载 API;注入一个空实现只为钉住接缝存在。 */
-const fakeDownloadsApi = {} as unknown as DownloadsApi;
+const T0 = Date.UTC(2026, 0, 1);
+const DAY = 86_400_000;
 
 /** 一份能画出策略列表的最小交易客户端。 */
 function fakeTradingApi(): TradingApi {
@@ -35,11 +46,170 @@ function fakeTradingApi(): TradingApi {
   } as unknown as TradingApi;
 }
 
+function covered(from: number, to: number): CoverageSegmentView {
+  return { from, to, status: 'covered' };
+}
+
+function missing(from: number, to: number): CoverageSegmentView {
+  return { from, to, status: 'missing' };
+}
+
+function intentOf(overrides: Partial<IntentView> = {}): IntentView {
+  return {
+    id: 'in_1',
+    venue: 'binance',
+    marketType: 'usdm',
+    target: { kind: 'range', from: T0, to: T0 + 10 * DAY },
+    selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true },
+    kinds: ['trade'],
+    tfs: ['1d'],
+    createdAt: T0,
+    state: 'running',
+    degraded: 0,
+    seriesTotal: 1,
+    seriesDone: 0,
+    coveragePct: 0,
+    ...overrides,
+  };
+}
+
+function seriesOf(symbol: string, intentId: string, overrides: Partial<SeriesView> = {}): SeriesView {
+  return {
+    seriesId: `binance:usdm:${symbol}:trade:1d`,
+    venue: 'binance',
+    marketType: 'usdm',
+    symbol,
+    kind: 'trade',
+    tf: '1d',
+    parts: 1,
+    tailRows: 0,
+    bytes: 1_024,
+    segments: [covered(T0, T0 + 10 * DAY)],
+    wantedBy: [{ intentId, from: T0, to: T0 + 10 * DAY, target: 'range' }],
+    ...overrides,
+  };
+}
+
+function marketOf(overrides: Partial<MarketView> = {}): MarketView {
+  return {
+    venue: 'binance',
+    marketType: 'usdm',
+    label: 'Binance USDT-M',
+    symbols: 533,
+    kinds: ['trade'],
+    timeframes: ['1d'],
+    calendar: { timezone: 'UTC', sessions: [{ open: '00:00', close: '23:59' }], holidays: [] },
+    enabled: true,
+    health: {
+      state: 'idle',
+      backoffUntil: null,
+      lastError: null,
+      lastClosedBar: null,
+      lagMs: null,
+      pendingJobs: 0,
+      rate: { barsPerMinute: null, requestsPerMinute: null, weightPerMinute: 0 },
+    },
+    ...overrides,
+  };
+}
+
+/** 一次加载里可观察的调用记录(断言分页与写入口用)。 */
+interface ApiTrace {
+  intents: number;
+  seriesLimits: number[];
+  seriesCursors: (string | undefined)[];
+  retries: string[];
+  pauses: string[];
+  resumes: string[];
+  created: CreateDownloadInput[];
+}
+
+interface FakeOptions {
+  readonly intents?: readonly IntentView[];
+  readonly series?: readonly SeriesView[];
+  readonly suppressions?: readonly SuppressionView[];
+  readonly readOnly?: boolean;
+  readonly markets?: readonly MarketView[];
+  /** 服务端每页上限;用来证明客户端是**按 cursor 翻页**而不是一次要完。 */
+  readonly pageLimit?: number;
+}
+
+/**
+ * 一个按 host 语义分页的假客户端。
+ * @param options - 数据与只读开关。
+ * @returns 客户端与调用记录。
+ */
+function makeApi(options: FakeOptions = {}): { api: DownloadsApi; trace: ApiTrace } {
+  const intents = options.intents ?? [];
+  const series = options.series ?? [];
+  const markets = options.markets ?? [marketOf()];
+  const suppressions = options.suppressions ?? [];
+  const readOnly = options.readOnly ?? false;
+  const pageLimit = options.pageLimit ?? 200;
+  const trace: ApiTrace = { intents: 0, seriesLimits: [], seriesCursors: [], retries: [], pauses: [], resumes: [], created: [] };
+  const api: DownloadsApi = {
+    async listIntents() {
+      trace.intents += 1;
+      return { readOnly, revision: 1, intents };
+    },
+    async listSuppressions() { return suppressions; },
+    async listSeries(query: SeriesQuery = {}) {
+      const intentId = query.intentId;
+      if (intentId === undefined) throw new Error('任务列表只按 intentId 拉序列');
+      trace.seriesLimits.push(query.limit ?? 200);
+      trace.seriesCursors.push(query.cursor);
+      const rows = series.filter((row) => row.wantedBy.some((want) => want.intentId === intentId));
+      const start = query.cursor === undefined ? 0 : Number(query.cursor);
+      const limit = Math.min(query.limit ?? pageLimit, pageLimit);
+      const page = rows.slice(start, start + limit);
+      const next = start + limit < rows.length ? String(start + limit) : null;
+      return { readOnly, revision: 1, series: page, nextCursor: next };
+    },
+    async pauseIntent(intentId: string) {
+      trace.pauses.push(intentId);
+      return { readOnly, revision: 2, intent: intents.find((one) => one.id === intentId) ?? intentOf() };
+    },
+    async resumeIntent(intentId: string) {
+      trace.resumes.push(intentId);
+      return { readOnly, revision: 2, intent: intents.find((one) => one.id === intentId) ?? intentOf() };
+    },
+    async retryIntent(intentId: string) {
+      trace.retries.push(intentId);
+      return { readOnly, revision: 2, intent: intents.find((one) => one.id === intentId) ?? intentOf() };
+    },
+    async createStatic(input: CreateDownloadInput) {
+      trace.created.push(input);
+      return { readOnly, revision: 2, intentId: 'in_new' };
+    },
+    async listMarkets() { return { readOnly, revision: 1, markets }; },
+  } as unknown as DownloadsApi;
+  return { api, trace };
+}
+
 /** 点一个按钮并等 React 把这一帧刷完。 */
 async function click(view: Mounted, selector: string): Promise<void> {
   const element = view.query(selector);
   if (element === null) throw new Error(`找不到可点的元素:${selector}`);
   await flush(() => { (element as HTMLElement).click(); });
+}
+
+/** 往输入框里打字(React 的受控输入要自己派发 input 事件)。 */
+async function type(view: Mounted, selector: string, value: string): Promise<void> {
+  const input = view.query(selector) as HTMLInputElement | null;
+  if (input === null) throw new Error(`找不到输入框:${selector}`);
+  await flush(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+/** 进入下载页并等到任务列表画出来。 */
+async function openDownloads(api: DownloadsApi): Promise<Mounted> {
+  const view = mount(<TradingWorkspacePage t={t} api={fakeTradingApi()} downloadsApi={api} />);
+  await flush(() => {});
+  await click(view, 'button[data-action="downloads"]');
+  await flush(() => {});
+  return view;
 }
 
 afterEach(() => {
@@ -52,12 +222,8 @@ afterEach(() => {
 
 describe('DownloadsPage 入口与页面壳', () => {
   it('策略页点「下载历史数据」切到下载页，返回回到策略页', async () => {
-    const view = mount(
-      <TradingWorkspacePage t={t} api={fakeTradingApi()} downloadsApi={fakeDownloadsApi} />,
-    );
-    await flush(() => {});
+    const view = await openDownloads(makeApi().api);
 
-    await click(view, 'button[data-action="downloads"]');
     expect(view.text()).toContain('历史数据');
     expect(view.query('[data-testid="downloads-page"]')).not.toBeNull();
 
@@ -70,37 +236,317 @@ describe('DownloadsPage 入口与页面壳', () => {
     view.unmount();
   });
 
-  it('四个 tab 是壳:默认任务页,切换后只画对应的空面板', async () => {
-    const view = mount(
-      <TradingWorkspacePage t={t} api={fakeTradingApi()} downloadsApi={fakeDownloadsApi} />,
-    );
-    await flush(() => {});
-    await click(view, 'button[data-action="downloads"]');
+  it('返回后焦点回到 Header 的下载按钮', async () => {
+    const view = await openDownloads(makeApi().api);
+    await click(view, 'button[data-action="back"]');
+    expect(document.activeElement?.getAttribute('data-action')).toBe('downloads');
+    view.unmount();
+  });
+
+  it('四个 tab 是壳:默认任务页,切换只换 aria-selected 与 hidden', async () => {
+    const view = await openDownloads(makeApi().api);
 
     const tabs = view.queryAll('[role="tab"]');
     expect(tabs).toHaveLength(4);
-    expect(view.query('[data-testid="downloads-panel-tasks"]')).not.toBeNull();
-    expect(view.query('[data-testid="downloads-panel-coverage"]')).toBeNull();
+    // 四个面板都在 DOM 里:aria-controls 永远指得到,切 tab 只是换 hidden。
+    for (const one of ['tasks', 'coverage', 'markets', 'storage']) {
+      expect(view.query(`[data-testid="downloads-panel-${one}"]`), one).not.toBeNull();
+    }
+    expect(view.query('[data-testid="downloads-panel-tasks"]')?.hasAttribute('hidden')).toBe(false);
+    expect(view.query('[data-testid="downloads-panel-coverage"]')?.hasAttribute('hidden')).toBe(true);
 
     await click(view, 'button[data-action="tab-coverage"]');
-    expect(view.query('[data-testid="downloads-panel-coverage"]')).not.toBeNull();
-    expect(view.query('[data-testid="downloads-panel-tasks"]')).toBeNull();
+    expect(view.query('[data-testid="downloads-panel-coverage"]')?.hasAttribute('hidden')).toBe(false);
+    expect(view.query('[data-testid="downloads-panel-tasks"]')?.hasAttribute('hidden')).toBe(true);
     expect(view.query('[aria-selected="true"]')?.getAttribute('data-action')).toBe('tab-coverage');
 
     view.unmount();
   });
 
-  it('只读黄条在壳阶段就画出来，并带可断言的文本', async () => {
-    const view = mount(
-      <TradingWorkspacePage t={t} api={fakeTradingApi()} downloadsApi={fakeDownloadsApi} />,
-    );
-    await flush(() => {});
-    await click(view, 'button[data-action="downloads"]');
+  it('每个 tab 的 aria-controls 都指向真实存在的面板', async () => {
+    const view = await openDownloads(makeApi().api);
+    for (const tab of view.queryAll('[role="tab"]')) {
+      const id = tab.getAttribute('aria-controls');
+      expect(id, tab.getAttribute('data-action') ?? '').toBeTruthy();
+      expect(view.query(`#${id}`)).not.toBeNull();
+    }
+    view.unmount();
+  });
 
-    const banner = view.query('[data-testid="downloads-readonly"]');
+  it('只读黄条只在 listIntents() 说 readOnly 时才画', async () => {
+    const readonly = await openDownloads(makeApi({ readOnly: true }).api);
+    const banner = readonly.query('[data-testid="downloads-readonly"]');
     expect(banner).not.toBeNull();
     expect(banner?.textContent).toBe(DICT_ZH['downloads.readonly']);
+    readonly.unmount();
+
+    const writable = await openDownloads(makeApi().api);
+    expect(writable.query('[data-testid="downloads-readonly"]')).toBeNull();
+    writable.unmount();
+  });
+
+  it('从详情与 Run 视图也能点进下载页(入口不只在策略列表)', async () => {
+    const strategy = {
+      id: 'main', slug: 'main', name: 'Main',
+      strategy: { id: 'main', slug: 'main', name: 'Main', createdAt: 1, updatedAt: 1 },
+      accounts: [],
+      runs: [{ id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 'main', execution: { kind: 'paper', accountId: 'paper' }, sessionId: '', status: 'running', riskRuleId: 'full-access', createdAt: 1 }],
+      dataProviderIds: [],
+    };
+    for (const view of [{ kind: 'strategy' as const, strategyId: 'main' }, { kind: 'run' as const, strategyId: 'main', runId: 'r1' }]) {
+      const onAction = vi.fn();
+      const header = mount(
+        <TradingHeader
+          t={t}
+          view={view}
+          strategies={[strategy as never]}
+          strategy={strategy as never}
+          run={strategy.runs[0] as never}
+          onNavigate={vi.fn()}
+          onAction={onAction}
+        />,
+      );
+      const entry = header.query('button[data-action="downloads"]');
+      expect(entry, view.kind).not.toBeNull();
+      await flush(() => { (entry as HTMLButtonElement).click(); });
+      expect(onAction).toHaveBeenCalledWith('downloads');
+      header.unmount();
+    }
+  });
+});
+
+describe('DownloadsPage 任务列表', () => {
+  it('533 标的分页只渲染第一页，显示剩余数量', async () => {
+    const symbols = Array.from({ length: 533 }, (_, index) => `SYM${String(index).padStart(3, '0')}`);
+    const { api, trace } = makeApi({
+      intents: [intentOf({ selector: { kind: 'list', symbols, frozen: true } })],
+      series: symbols.map((symbol) => seriesOf(symbol, 'in_1')),
+    });
+    const view = await openDownloads(api);
+
+    expect(view.queryAll('[data-task-id]')).toHaveLength(50);
+    expect(view.text()).toContain(interpolate(DICT_ZH['downloads.more'], { count: 483 }));
+    // 一页 200 行、按 cursor 翻三页 —— 不是一次把 533 行要回来。
+    expect(trace.seriesLimits.every((limit) => limit === 200)).toBe(true);
+    expect(trace.seriesLimits).toHaveLength(3);
+    expect(trace.seriesCursors[1]).toBe('200');
+
+    await click(view, 'button[data-action="more"]');
+    expect(view.queryAll('[data-task-id]')).toHaveLength(100);
 
     view.unmount();
+  });
+
+  it('failed 卡片有重试，blocked 卡片显示原因', async () => {
+    const { api, trace } = makeApi({
+      intents: [
+        intentOf({ id: 'in_failed', selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true }, state: 'failed' }),
+        intentOf({ id: 'in_blocked', state: 'blocked', reason: 'indexing', selector: { kind: 'list', symbols: ['ETHUSDT'], frozen: true } }),
+      ],
+      series: [seriesOf('BTCUSDT', 'in_failed'), seriesOf('ETHUSDT', 'in_blocked')],
+    });
+    const view = await openDownloads(api);
+
+    const failed = view.query('[data-task-id="task:binance:usdm:BTCUSDT"]');
+    const blocked = view.query('[data-task-id="task:binance:usdm:ETHUSDT"]');
+    expect(failed?.getAttribute('data-state')).toBe('failed');
+    expect(blocked?.getAttribute('data-state')).toBe('blocked');
+    // blocked 必须说原因,不能画成「排队中」。
+    expect(blocked?.textContent).toContain(DICT_ZH['downloads.reason.indexing']);
+    expect(blocked?.querySelector('[data-reason="indexing"]')).not.toBeNull();
+
+    await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="retry"]');
+    expect(trace.retries).toEqual(['in_failed']);
+    // 操作后重读事实(进度与状态由 host 说了算,不在本地猜)。
+    expect(trace.intents).toBeGreaterThan(1);
+
+    view.unmount();
+  });
+
+  it('暂停/继续按钮跟着状态走', async () => {
+    const { api, trace } = makeApi({
+      intents: [
+        intentOf({ id: 'in_run', state: 'running', selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true } }),
+        intentOf({ id: 'in_pause', state: 'paused', selector: { kind: 'list', symbols: ['ETHUSDT'], frozen: true } }),
+      ],
+      series: [seriesOf('BTCUSDT', 'in_run'), seriesOf('ETHUSDT', 'in_pause')],
+    });
+    const view = await openDownloads(api);
+
+    await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="pause"]');
+    expect(trace.pauses).toEqual(['in_run']);
+    await click(view, '[data-task-id="task:binance:usdm:ETHUSDT"] [data-action="resume"]');
+    expect(trace.resumes).toEqual(['in_pause']);
+
+    view.unmount();
+  });
+
+  it('空列表给「下载最近 90 天」模板', async () => {
+    const { api, trace } = makeApi({ intents: [] });
+    const view = await openDownloads(api);
+
+    expect(view.text()).toContain(DICT_ZH['downloads.empty.title']);
+    const cta = view.query('button[data-action="template-90d"]');
+    expect(cta?.textContent).toContain(DICT_ZH['downloads.empty.cta']);
+
+    await click(view, 'button[data-action="template-90d"]');
+    expect(trace.created).toHaveLength(1);
+    const input = trace.created[0]!;
+    expect(input.action).toBe('static');
+    expect(input.selector).toEqual({ kind: 'all' });
+    expect(input.venue).toBe('binance');
+    expect(input.marketType).toBe('usdm');
+    expect(input.to! - input.from).toBe(90 * DAY);
+
+    view.unmount();
+  });
+
+  it('只读实例禁用写按钮，详情仍可点', async () => {
+    const { api } = makeApi({
+      readOnly: true,
+      intents: [intentOf({ state: 'failed' })],
+      series: [seriesOf('BTCUSDT', 'in_1')],
+    });
+    const view = await openDownloads(api);
+
+    for (const action of ['retry', 'pause']) {
+      const button = view.query(`[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="${action}"]`);
+      if (button !== null) expect(button.hasAttribute('disabled'), action).toBe(true);
+    }
+    expect(view.query('[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]')?.hasAttribute('disabled')).toBe(false);
+
+    await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
+    expect(view.query('[data-testid="downloads-task-detail"]')).not.toBeNull();
+
+    view.unmount();
+  });
+
+  it('搜索按 symbol 过滤，状态 chip 过滤且分页重置', async () => {
+    const { api } = makeApi({
+      intents: [
+        intentOf({ id: 'in_run', state: 'running', selector: { kind: 'list', symbols: ['BTCUSDT', 'ETHUSDT'], frozen: true } }),
+        intentOf({ id: 'in_fail', state: 'failed', selector: { kind: 'list', symbols: ['SOLUSDT'], frozen: true } }),
+      ],
+      series: [seriesOf('BTCUSDT', 'in_run'), seriesOf('ETHUSDT', 'in_run'), seriesOf('SOLUSDT', 'in_fail')],
+    });
+    const view = await openDownloads(api);
+    expect(view.queryAll('[data-task-id]')).toHaveLength(3);
+
+    await type(view, '[data-testid="downloads-task-search"]', 'eth');
+    expect(view.queryAll('[data-task-id]')).toHaveLength(1);
+    expect(view.query('[data-task-id="task:binance:usdm:ETHUSDT"]')).not.toBeNull();
+
+    await type(view, '[data-testid="downloads-task-search"]', '');
+    await click(view, 'button[data-action="chip-failed"]');
+    expect(view.queryAll('[data-task-id]')).toHaveLength(1);
+    expect(view.query('[data-task-id="task:binance:usdm:SOLUSDT"]')).not.toBeNull();
+
+    view.unmount();
+  });
+
+  it('两条 Intent 共享一条序列时，卡片保留双方成员与并集窗口', async () => {
+    const { api } = makeApi({
+      // B 的 selector 快照是空的（follow all/rank 每轮重解）—— 成员资格只能来自
+      // 序列行的 wantedBy。先到先得会把 B 整个丢掉。
+      intents: [
+        intentOf({ id: 'in_a', state: 'running', selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true } }),
+        intentOf({
+          id: 'in_b', state: 'blocked', reason: 'indexing',
+          target: { kind: 'follow', from: T0 + 10 * DAY },
+          selector: { kind: 'list', symbols: [], frozen: true },
+        }),
+      ],
+      series: [
+        seriesOf('BTCUSDT', 'in_a'),
+        seriesOf('BTCUSDT', 'in_b', {
+          firstTs: T0 + 10 * DAY,
+          lastTs: T0 + 20 * DAY,
+          segments: [missing(T0 + 10 * DAY, T0 + 20 * DAY)],
+          wantedBy: [{ intentId: 'in_b', from: T0 + 10 * DAY, to: null, target: 'follow' }],
+        }),
+      ],
+    });
+    const view = await openDownloads(api);
+
+    const card = view.query('[data-task-id="task:binance:usdm:BTCUSDT"]');
+    expect(card?.getAttribute('data-state')).toBe('blocked');
+    expect(card?.querySelector('[data-reason="indexing"]')).not.toBeNull();
+    // 窗口并集：A 覆盖前 10 天、B 缺后 10 天 → 50%，而不是只按 A 的一段算成 100%。
+    expect(card?.textContent).toContain('50%');
+    expect(card?.textContent).toContain(interpolate(DICT_ZH['downloads.series'], { done: 0, total: 1 }));
+
+    await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
+    // 两个成员 Intent 都还在：合并后的行带着两条 wantedBy。
+    expect(view.query('[data-testid="downloads-task-detail"]')?.textContent)
+      .toContain(interpolate(DICT_ZH['downloads.detail.intents'], { count: 2 }));
+
+    view.unmount();
+  });
+
+  it('序列级暂停只在成员资格没丢时生效', async () => {
+    const seriesId = 'binance:usdm:BTCUSDT:trade:1d';
+    const { api } = makeApi({
+      intents: [
+        intentOf({ id: 'in_a', state: 'running', selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true } }),
+        intentOf({ id: 'in_b', state: 'running', selector: { kind: 'list', symbols: [], frozen: true } }),
+      ],
+      series: [
+        seriesOf('BTCUSDT', 'in_a'),
+        seriesOf('BTCUSDT', 'in_b', {
+          wantedBy: [{ intentId: 'in_b', from: T0, to: T0 + 10 * DAY, target: 'range' }],
+        }),
+      ],
+      suppressions: [{ scope: { kind: 'series', seriesId }, pausedAt: T0 }],
+    });
+    const view = await openDownloads(api);
+
+    expect(view.query('[data-task-id="task:binance:usdm:BTCUSDT"]')?.getAttribute('data-state')).toBe('paused');
+    view.unmount();
+  });
+
+  it('读失败给可重试的错误说明，不落进永恒的转圈', async () => {
+    const { api } = makeApi();
+    api.listIntents = async () => { throw new Error('行情湖离线'); };
+    const view = await openDownloads(api);
+
+    expect(view.query('[data-testid="downloads-task-error"]')?.textContent).toContain('行情湖离线');
+    expect(view.query('button[data-action="retry-load"]')).not.toBeNull();
+    expect(view.query('[data-testid="downloads-task-loading"]')).toBeNull();
+
+    view.unmount();
+  });
+});
+
+describe('mergeSeriesRows', () => {
+  it('合并 wantedBy/blockedBy、取并集窗口，missing 不覆盖 covered', () => {
+    const rowA = seriesOf('BTCUSDT', 'in_a', {
+      parts: 2, firstTs: T0, lastTs: T0 + 10 * DAY,
+      segments: [covered(T0, T0 + 10 * DAY)],
+      wantedBy: [{ intentId: 'in_a', from: T0, to: T0 + 10 * DAY, target: 'range' }],
+      blockedBy: ['in_a'],
+    });
+    const rowB = seriesOf('BTCUSDT', 'in_b', {
+      parts: 1, firstTs: T0, lastTs: T0 + 20 * DAY,
+      segments: [missing(T0, T0 + 10 * DAY), covered(T0 + 10 * DAY, T0 + 20 * DAY)],
+      wantedBy: [{ intentId: 'in_b', from: T0, to: null, target: 'follow' }],
+    });
+
+    const [merged] = mergeSeriesRows([rowA, rowB]);
+    expect(merged).toBeDefined();
+    // 成员资格与「被谁挡死」都是并集。
+    expect(merged!.wantedBy.map((want) => want.intentId).sort()).toEqual(['in_a', 'in_b']);
+    expect(merged!.blockedBy).toEqual(['in_a']);
+    // 并集窗口：lastTs 取更大的一端。
+    expect(merged!.firstTs).toBe(T0);
+    expect(merged!.lastTs).toBe(T0 + 20 * DAY);
+    // 同一段上 covered 赢过 missing，相邻同状态合并成一段。
+    expect(merged!.segments).toEqual([covered(T0, T0 + 20 * DAY)]);
+    // 同一条序列只出现一次。
+    expect(mergeSeriesRows([rowA, rowB])).toHaveLength(1);
+  });
+
+  it('单行原样返回（没有可合并的事实）', () => {
+    const row = seriesOf('BTCUSDT', 'in_a');
+    expect(mergeSeriesRows([row])[0]).toBe(row);
   });
 });

@@ -47,6 +47,8 @@ export interface TradingHeaderProps {
   readonly onAction: (action: TradingHeaderAction) => void;
   /** 手动下单按钮的引用:抽屉关闭后由页面把焦点还回来。 */
   readonly manualOrderButtonRef?: Ref<HTMLButtonElement>;
+  /** 下载入口的引用:从下载页返回后由页面把焦点还回来。 */
+  readonly downloadsButtonRef?: Ref<HTMLButtonElement>;
   /**
    * 待处理审批数(工作区级,跨 Run)。
    *
@@ -111,7 +113,7 @@ function MenuSearch({ label, value, onChange }: {
  * @param props - 见 {@link TradingHeaderProps}。
  * @returns 单行 Header。
  */
-export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, onAction, manualOrderButtonRef, pendingApprovals = 0 }: TradingHeaderProps): ReactElement {
+export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, onAction, manualOrderButtonRef, downloadsButtonRef, pendingApprovals = 0 }: TradingHeaderProps): ReactElement {
   const [open, setOpen] = useState<'strategy' | 'run' | undefined>(undefined);
   const strategySegment = useRef<HTMLButtonElement | null>(null);
   const runSegment = useRef<HTMLButtonElement | null>(null);
@@ -357,7 +359,7 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
           * 下载入口与当前停在哪个视图无关:它是**工作区级**的另一页(同一 tab 正文里
           * 的局部视图),不在策略列表/详情/Run 的层级里。
           */}
-        <button type="button" className="dsh-invest-workspace-action" data-testid="trading-downloads" data-action="downloads" onClick={() => { onAction('downloads'); }}>
+        <button ref={downloadsButtonRef} type="button" className="dsh-invest-workspace-action" data-testid="trading-downloads" data-action="downloads" onClick={() => { onAction('downloads'); }}>
           <Download size={12} aria-hidden="true" />{t('downloads.entry')}
         </button>
         {view.kind === 'list' ? (

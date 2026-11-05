@@ -11400,6 +11400,289 @@ const CSS = `
   color: var(--dsw-alias-label-tertiary, inherit);
 }
 
+/* ---------- 任务列表(按标的卡片) ---------- */
+
+.dsh-invest-downloads-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dsh-invest-downloads-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dsh-invest-downloads-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 7px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  min-width: 0;
+}
+
+.dsh-invest-downloads-search input {
+  width: 140px;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+
+.dsh-invest-downloads-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.dsh-invest-downloads-chip {
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  color: var(--dsw-alias-label-secondary, inherit);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.dsh-invest-downloads-chip[aria-pressed='true'] {
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+  color: var(--dsw-alias-brand-text, inherit);
+}
+
+.dsh-invest-downloads-chip[data-state='failed'],
+.dsh-invest-downloads-state[data-state='failed'] {
+  color: var(--dsw-alias-state-error-primary, inherit);
+}
+
+.dsh-invest-downloads-chip[data-state='blocked'],
+.dsh-invest-downloads-state[data-state='blocked'] {
+  color: var(--dsw-alias-state-warn-label, inherit);
+}
+
+.dsh-invest-downloads-chip:focus-visible,
+.dsh-invest-downloads-action:focus-visible,
+.dsh-invest-downloads-more:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, #3a6ff8));
+  outline-offset: 1px;
+}
+
+.dsh-invest-downloads-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dsh-invest-downloads-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  border-radius: 9px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+}
+
+.dsh-invest-downloads-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dsh-invest-downloads-symbol {
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary, inherit);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-downloads-state {
+  flex: none;
+  padding: 1px 7px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 999px;
+  font-size: 10.5px;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-downloads-state[data-state='running'],
+.dsh-invest-downloads-state[data-state='live'] {
+  color: var(--dsw-alias-state-success-primary, inherit);
+}
+
+.dsh-invest-downloads-state[data-state='paused'] {
+  color: var(--dsw-alias-state-idle-primary, inherit);
+}
+
+.dsh-invest-downloads-card-sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 10.5px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-downloads-reason {
+  margin: 0;
+  font-size: 11px;
+  color: var(--dsw-alias-state-warn-label, inherit);
+}
+
+.dsh-invest-downloads-progress {
+  overflow: hidden;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-3, rgba(127, 127, 127, 0.2));
+}
+
+.dsh-invest-downloads-progress-fill {
+  display: block;
+  height: 100%;
+  background: var(--dsw-alias-brand-primary, #3a6ff8);
+}
+
+.dsh-invest-downloads-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-downloads-pct {
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-downloads-series {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-downloads-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.dsh-invest-downloads-action {
+  padding: 3px 8px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.dsh-invest-downloads-action:hover:not(:disabled) {
+  color: var(--dsw-alias-label-primary, inherit);
+  background: var(--dsw-alias-interactive-bg-hover, transparent);
+}
+
+.dsh-invest-downloads-action:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.dsh-invest-downloads-action.is-primary {
+  border-color: transparent;
+  background: var(--dsw-alias-button-primary-fill, #3a6ff8);
+  color: var(--dsw-alias-label-primary-foreground, #ffffff);
+}
+
+.dsh-invest-downloads-more {
+  align-self: center;
+  padding: 4px 12px;
+  border: 1px dashed var(--dsw-alias-border-l2, currentColor);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.dsh-invest-downloads-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 14px;
+  border: 1px dashed var(--dsw-alias-border-l2, currentColor);
+  border-radius: 12px;
+  background: var(--dsw-alias-settings-card-fill, transparent);
+}
+
+.dsh-invest-downloads-empty-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-downloads-empty-body {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-downloads-error,
+.dsh-invest-downloads-detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  border-radius: 9px;
+  font-size: 11.5px;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-downloads-error {
+  border-color: var(--dsw-alias-state-error-primary, currentColor);
+  color: var(--dsw-alias-state-error-primary, inherit);
+}
+
+.dsh-invest-downloads-error p,
+.dsh-invest-downloads-detail p {
+  margin: 0;
+}
+
+.dsh-invest-downloads-action-error {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--dsw-alias-state-error-primary, inherit);
+}
+
 /* 窄栏里标题与返回允许换行;四个 tab 收窄内边距,不靠横向滚动。 */
 @container dsh-invest-trade (max-width: 560px) {
   .dsh-invest-downloads-head {

@@ -1,0 +1,292 @@
+/**
+ * 下载页的「按标的」任务卡列表。
+ *
+ * ### 一张卡 = 一个标的
+ *
+ * 卡片的形状由 `projectTasks` 决定（同 `(venue, marketType, symbol)` 的 Intent 聚合），
+ * 组件只负责画与筛选，不重算状态与进度 —— 那样同一份事实会在两处得到两个答案。
+ *
+ * ### 排序与筛选
+ *
+ * 列表排序与 `projectTasks` 的聚合优先级**不是同一条规则**：聚合要回答「这些 Intent
+ * 里哪个最该显示」，所以 paused 排最前；列表要回答「用户先该处理哪张卡」，所以
+ * failed / blocked 在最前，done 垫底。两处混用会让「失败的卡」掉到列表末尾。
+ *
+ * 搜索与状态 chip 都只过滤**可见行**，不改数据；过滤后分页从头开始，否则用户改了
+ * 条件会停在一个没有意义的「第 3 页」。
+ *
+ * ### 分页
+ *
+ * 一个 Intent 可能有 533 个标的，一次画 533 张卡会让面板卡住。每页 50，剩下的用
+ * 「还有 N 个」按钮续；这是**渲染分页**，数据加载由页面按 cursor 翻页负责。
+ *
+ * @module dsh-invest/client/components/downloads/task-list
+ */
+
+import { useMemo, useState, type ReactElement } from 'react';
+import { Search } from 'lucide-react';
+import type { IntentState } from '../../downloads-api.ts';
+import type { TaskView } from '../../downloads-workspace.ts';
+import type { Translate } from '../../i18n.ts';
+
+/** 每页渲染多少张卡。 */
+const PAGE_SIZE = 50;
+
+/**
+ * 列表的显示顺序（小的先）。
+ *
+ * failed / blocked 在前是因为它们需要用户动手；paused 跟在其后（用户自己停的，
+ * 优先级低于需要处理的失败）；done 垫底。
+ */
+const STATE_ORDER: readonly IntentState[] = ['failed', 'blocked', 'paused', 'running', 'queued', 'live', 'done'];
+
+/** 哪些状态给「暂停」。 */
+const PAUSABLE: ReadonlySet<IntentState> = new Set(['running', 'queued', 'live']);
+/** 哪些状态给「继续」。 */
+const RESUMABLE: ReadonlySet<IntentState> = new Set(['paused']);
+/** 哪些状态给「重试」：失败要能重试，受阻（数据源不可用/建索引）也要能重来一次。 */
+const RETRYABLE: ReadonlySet<IntentState> = new Set(['failed', 'blocked']);
+
+/** 任务列表入参。 */
+export interface TaskListProps {
+  readonly t: Translate;
+  readonly tasks: readonly TaskView[];
+  /** 只读实例：写按钮一律禁用（详情仍可点）。 */
+  readonly readOnly: boolean;
+  readonly onPause: (intentId: string) => void;
+  readonly onResume: (intentId: string) => void;
+  readonly onRetry: (intentId: string) => void;
+  readonly onDetail: (taskId: string) => void;
+  /** 空列表时的「下载最近 90 天」模板。 */
+  readonly onNew: () => void;
+}
+
+/** 一张卡的入参。 */
+interface CardProps {
+  readonly t: Translate;
+  readonly task: TaskView;
+  readonly readOnly: boolean;
+  readonly onPause: (intentId: string) => void;
+  readonly onResume: (intentId: string) => void;
+  readonly onRetry: (intentId: string) => void;
+  readonly onDetail: (taskId: string) => void;
+}
+
+/** 卡片的操作按钮里可见的那几个。 */
+function actionsOf(state: IntentState): { readonly pause: boolean; readonly resume: boolean; readonly retry: boolean } {
+  return {
+    pause: PAUSABLE.has(state),
+    resume: RESUMABLE.has(state),
+    retry: RETRYABLE.has(state),
+  };
+}
+
+/**
+ * 任务列表。
+ * @param props - 见 {@link TaskListProps}。
+ * @returns 工具条 + 卡片 + 分页。
+ */
+export function TaskList({
+  t, tasks, readOnly, onPause, onResume, onRetry, onDetail, onNew,
+}: TaskListProps): ReactElement {
+  const [query, setQuery] = useState('');
+  const [stateFilter, setStateFilter] = useState<'all' | IntentState>('all');
+  const [shown, setShown] = useState(PAGE_SIZE);
+  const needle = query.trim().toLowerCase();
+
+  const counts = useMemo(() => {
+    const map = new Map<IntentState, number>();
+    for (const task of tasks) map.set(task.state, (map.get(task.state) ?? 0) + 1);
+    return map;
+  }, [tasks]);
+
+  const visible = useMemo(() => {
+    const filtered = tasks.filter((task) =>
+      (stateFilter === 'all' || task.state === stateFilter)
+      && (needle === '' || task.symbol.toLowerCase().includes(needle)));
+    return [...filtered].sort((left, right) =>
+      STATE_ORDER.indexOf(left.state) - STATE_ORDER.indexOf(right.state)
+      || (left.symbol < right.symbol ? -1 : left.symbol > right.symbol ? 1 : 0));
+  }, [needle, stateFilter, tasks]);
+
+  const page = visible.slice(0, shown);
+  const remaining = visible.length - page.length;
+
+  if (tasks.length === 0) {
+    return (
+      <section className="dsh-invest-downloads-tasks" data-testid="downloads-task-list">
+        <div className="dsh-invest-downloads-empty" data-testid="downloads-task-empty">
+          <p className="dsh-invest-downloads-empty-title">{t('downloads.empty.title')}</p>
+          <p className="dsh-invest-downloads-empty-body">{t('downloads.empty.body')}</p>
+          <button type="button" className="dsh-invest-downloads-action is-primary" data-action="template-90d" onClick={onNew}>
+            {t('downloads.empty.cta')}
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  /** 改筛选条件时分页回到第一页（否则会停在一个没有意义的页码上）。 */
+  const restart = (): void => { setShown(PAGE_SIZE); };
+
+  return (
+    <section className="dsh-invest-downloads-tasks" data-testid="downloads-task-list">
+      <div className="dsh-invest-downloads-toolbar">
+        <label className="dsh-invest-downloads-search">
+          <Search size={12} aria-hidden="true" />
+          <input
+            type="search"
+            data-testid="downloads-task-search"
+            aria-label={t('downloads.search')}
+            placeholder={t('downloads.search')}
+            value={query}
+            onChange={(event) => { setQuery(event.target.value); restart(); }}
+          />
+        </label>
+        <div className="dsh-invest-downloads-chips" role="group" aria-label={t('downloads.filter')}>
+          <button
+            type="button"
+            className="dsh-invest-downloads-chip"
+            data-action="chip-all"
+            aria-pressed={stateFilter === 'all'}
+            onClick={() => { setStateFilter('all'); restart(); }}
+          >
+            {t('downloads.filter.all')} {tasks.length}
+          </button>
+          {STATE_ORDER.map((state) => {
+            const count = counts.get(state) ?? 0;
+            if (count === 0) return null;
+            return (
+              <button
+                key={state}
+                type="button"
+                className="dsh-invest-downloads-chip"
+                data-action={`chip-${state}`}
+                data-state={state}
+                aria-pressed={stateFilter === state}
+                onClick={() => { setStateFilter(state); restart(); }}
+              >
+                {t(`downloads.state.${state}`)} {count}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      {visible.length === 0 ? (
+        <p className="dsh-invest-downloads-empty-body" data-testid="downloads-task-nomatch">{t('downloads.noMatch')}</p>
+      ) : (
+        <ul className="dsh-invest-downloads-cards">
+          {page.map((task) => (
+            <TaskCard
+              key={task.taskId}
+              t={t}
+              task={task}
+              readOnly={readOnly}
+              onPause={onPause}
+              onResume={onResume}
+              onRetry={onRetry}
+              onDetail={onDetail}
+            />
+          ))}
+        </ul>
+      )}
+      {remaining > 0 ? (
+        <button
+          type="button"
+          className="dsh-invest-downloads-more"
+          data-action="more"
+          onClick={() => { setShown((current) => current + PAGE_SIZE); }}
+        >
+          {t('downloads.more', { count: remaining })}
+        </button>
+      ) : null}
+    </section>
+  );
+}
+
+/**
+ * 一张标的任务卡。
+ * @param props - 见 {@link CardProps}。
+ * @returns 卡片。
+ */
+function TaskCard({ t, task, readOnly, onPause, onResume, onRetry, onDetail }: CardProps): ReactElement {
+  const actions = actionsOf(task.state);
+  return (
+    <li className="dsh-invest-downloads-card" data-task-id={task.taskId} data-state={task.state}>
+      <div className="dsh-invest-downloads-card-head">
+        <span className="dsh-invest-downloads-symbol" title={task.symbol}>{task.symbol}</span>
+        <span className="dsh-invest-downloads-state" data-state={task.state}>
+          {t(`downloads.state.${task.state}`)}
+        </span>
+      </div>
+      <div className="dsh-invest-downloads-card-sub">
+        <span>{task.venue} · {task.marketType}</span>
+        {task.tfs.length === 0 ? null : <span>{task.tfs.join(' ')}</span>}
+      </div>
+      {/* blocked 必须说原因:画成「排队中」会让用户一直等一个不会动的任务。 */}
+      {task.state === 'blocked' && task.reason !== undefined ? (
+        <p className="dsh-invest-downloads-reason" data-reason={task.reason}>{t(`downloads.reason.${task.reason}`)}</p>
+      ) : null}
+      <div
+        className="dsh-invest-downloads-progress"
+        role="progressbar"
+        aria-valuenow={task.coveragePct}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-label={t('downloads.series', { done: task.seriesDone, total: task.seriesTotal })}
+      >
+        <span className="dsh-invest-downloads-progress-fill" style={{ width: `${Math.max(0, Math.min(100, task.coveragePct))}%` }} />
+      </div>
+      <div className="dsh-invest-downloads-card-foot">
+        <span className="dsh-invest-downloads-pct">{task.coveragePct}%</span>
+        <span className="dsh-invest-downloads-series">
+          {t('downloads.series', { done: task.seriesDone, total: task.seriesTotal })}
+        </span>
+        <span className="dsh-invest-downloads-actions">
+          {/* 写入口一次作用于这张卡的全部成员 Intent:卡是标的口径,单点一条会留下半张卡在动。 */}
+          {actions.pause ? (
+            <button
+              type="button"
+              className="dsh-invest-downloads-action"
+              data-action="pause"
+              disabled={readOnly}
+              onClick={() => { for (const id of task.intentIds) onPause(id); }}
+            >
+              {t('downloads.pause')}
+            </button>
+          ) : null}
+          {actions.resume ? (
+            <button
+              type="button"
+              className="dsh-invest-downloads-action"
+              data-action="resume"
+              disabled={readOnly}
+              onClick={() => { for (const id of task.intentIds) onResume(id); }}
+            >
+              {t('downloads.resume')}
+            </button>
+          ) : null}
+          {actions.retry ? (
+            <button
+              type="button"
+              className="dsh-invest-downloads-action"
+              data-action="retry"
+              disabled={readOnly}
+              onClick={() => { for (const id of task.intentIds) onRetry(id); }}
+            >
+              {t('downloads.retry')}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="dsh-invest-downloads-action"
+            data-action="detail"
+            onClick={() => { onDetail(task.taskId); }}
+          >
+            {t('downloads.detail')}
+          </button>
+        </span>
+      </div>
+    </li>
+  );
+}
