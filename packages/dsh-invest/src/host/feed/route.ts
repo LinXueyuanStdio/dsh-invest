@@ -221,6 +221,13 @@ export async function handleBarsRoute(
     if (to !== undefined) query.to = to;
     const limit = limitOf(params);
     if (limit !== undefined) query.limit = limit;
+    const session = params.get('session');
+    if (session !== null) {
+      if (session !== 'regular' && session !== 'extended') {
+        throw new FeedError('bad-args', 'session 只能是 regular 或 extended。');
+      }
+      query.session = session;
+    }
 
     const result = await feed.bars(query);
     sendJson(res, 200, result);

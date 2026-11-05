@@ -116,7 +116,15 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
     // 没给 to:对齐到「这一根结束」,否则每一毫秒都是新窗口,缓存永远命中不了。
     const to = query.to ?? Math.floor(at / tfMs) * tfMs + tfMs;
     const from = query.from ?? to - limit * tfMs;
-    const key = [query.venue, query.ticker, query.timeframe, from, to, limit].join('\u0000');
+    const key = [
+      query.venue,
+      query.ticker,
+      query.timeframe,
+      from,
+      to,
+      limit,
+      query.session ?? 'regular',
+    ].join('\u0000');
     return { from, to, limit, key };
   }
 
@@ -187,6 +195,11 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
       const venue = venueOf(query.venue);
       const key = lakeKeyOf(venue, query);
       const reader = options.lake?.();
+      /*
+       * 湖里只存常规时段的 bar（采集驱动按交易日写），拿它回答 extended 会少掉
+       * 盘前/盘后。所以非 regular 的读整条跳过湖：不读盘、不写回、也不 touch。
+       */
+      const useLake = (query.session ?? 'regular') === 'regular';
       const liveBar = options.live?.()?.last({
         root,
         venue: query.venue,
@@ -211,7 +224,7 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
        * (`to` 必须严格早于「现在这一根的结束」,否则最后那根可能还在形成。)
        */
       const lakeTo = Math.min(window.to, at);
-      if (reader !== undefined && key !== undefined && lakeTo > window.from) {
+      if (reader !== undefined && key !== undefined && useLake && lakeTo > window.from) {
         try {
           const bars = await reader.readSeries(key, { from: window.from as EpochMs, to: lakeTo as EpochMs, last: window.limit });
           /*
@@ -281,7 +294,7 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
         count('upstream');
         failures.delete(window.key);
         windows.set(window.key, { bars: [...result.bars], asOf: result.asOf, at });
-        if (reader !== undefined && key !== undefined && reader.record !== undefined) {
+        if (useLake && reader !== undefined && key !== undefined && reader.record !== undefined) {
           const closed = result.bars.filter((bar) => bar.time + tfMs <= at);
           if (closed.length > 0) {
             try {
@@ -296,7 +309,7 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
          * 这条序列被读过 → 让湖把它订阅上(读即订阅)。串行 await 会拖慢这次读,
          * 失败也只是少一条自动订阅,所以 fire-and-forget。
          */
-        if (reader !== undefined && key !== undefined) {
+        if (useLake && reader !== undefined && key !== undefined) {
           void reader.touch?.(key, Math.max(0, at - window.from)).catch(() => undefined);
         }
         // 推送比这次 REST 更新时,把那一根并进来(否则图表最后一根会落后一拍)。
