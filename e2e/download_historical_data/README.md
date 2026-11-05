@@ -1,0 +1,117 @@
+# 历史数据下载：真实 DSH 用户故事
+
+这个目录存的是**在真的 DSH 页面里点出来**的历史数据下载（`/lake/*` + 前端下载页）验收轨迹。
+它不是组件测试的替代品：组件测试回答「这个组件画对没有」，这里回答「用户从投资策略 tab
+进来，点下载、看任务、看覆盖、暂停、重试、删除，界面和文件是不是真的跟着动」。
+
+## 为什么单独一套
+
+- 后端是「文件是权威 + SQLite 索引 + 不可变 Intent + 派生 work」；只做 mock 测试无法证明
+  「点完之后 lake 里真的多了一个 part、`intents.json` 真的多了一条、没有生成旁文件」。
+- 前端是宿主里的真实 tab（固定页面、portal 弹窗、容器查询），布局/焦点/滚动/弹窗层级
+  只有在真页面里才成立。
+- 这套故事用 `scripts/e2e.mjs`：临时 `DSH_HOME` + 临时工作区 + 真 `dsh web` + 真 Chrome，
+  结束后整目录删掉，不碰开发机 profile。
+
+## 运行
+
+前置：`dsh` 在 PATH、本机有 Chrome、能访问 Binance 公共行情（`data-api.binance.vision`）。
+所有故事默认用 `binance / usdm / BTCUSDT` 作为真实标的；行情端点不可用时，故事 8 的
+错误/只读分支仍可离线跑（用 `page.route` 注入响应）。
+
+```bash
+pnpm run build:all
+DSH_E2E_PATH=e2e/download_historical_data/01-entry.spec.ts node scripts/e2e.mjs
+DSH_E2E_PATH=e2e/download_historical_data/02-create-static.spec.ts node scripts/e2e.mjs
+# 全部
+DSH_E2E_PATH=e2e/download_historical_data node scripts/e2e.mjs
+```
+
+`scripts/e2e.mjs` 会把 `DSH_E2E_WORKSPACE` 指向临时工作区；故事用它读
+`.dsh/invest/lake/` 作为**磁盘证据**。截图默认写到
+`e2e/download_historical_data/screenshots/<story>-<step>.png`（运行期生成，提交时只提交
+人工挑选的关键帧，避免把临时 UI 状态塞进仓库）。
+
+## 测试数据策略
+
+| 需求 | 做法 |
+|---|---|
+| 真实下载 | 通过 UI 建一条 `静态区间`：`binance / usdm / BTCUSDT / 1d / 近 7 天`；轮询任务卡直到 `done`（或超时 90s，失败时截图并报错）。 |
+| 可重复 | 只断言「出现/消失/顺序/计数/状态」，不绑定 BTC 价格、具体 bar 数或当前时间。 |
+| 空湖 | 新 `DSH_HOME` 天然空；故事 1 先断言空态，再建下载。 |
+| 只读/失败/大列表 | `page.route('**/dsh-invest/lake/**')` 注入 `readOnly:true`、`code` 错误、`nextCursor` 链或空数组；这些分支不依赖网络。 |
+| 磁盘证据 | 读 `DSH_E2E_WORKSPACE/.dsh/invest/lake/_meta/intents.json`、`_meta/attempts.jsonl`、`_cache/lake.sqlite`；断言没有 `*.meta.json`/manifest。 |
+| 恢复 | `page.reload()` 后当前 tab、任务卡、覆盖仍从同一份意图/覆盖重建。 |
+
+## 用户故事总览
+
+| ID | 故事 | 用户轨迹（点击级） | 关键断言 / 磁盘证据 | 截图 |
+|---|---|---|---|---|
+| S0 | 从投资策略进入下载页，再回来 | 打开「投资策略」→ 点右上「下载历史数据」→ 点「返回」→ 再点一次 → 从策略详情/Run 页再进一次 | 页面标题「历史数据下载」；四个 tab；返回回到策略页且焦点回到入口按钮；从详情/Run 进入不被死按钮挡住；`downloads-readonly` 只在只读时出现 | `s0-entry.png`、`s0-back.png`、`s0-from-run.png` |
+| S1 | 空态与「下载最近 90 天」模板 | 空湖进入任务 tab → 点空态 CTA → 表单预填 90 天/1d → 改市场 → 选周期 → 开始下载 | 空态文案与 CTA 可见；CTA 只打开表单、不直接写；表单市场、周期、起点预填正确；提交后出现 `data-task-id` 卡；`intents.json` 多一条 `target.kind='range'` | `s1-empty.png`、`s1-prefilled.png`、`s1-created.png` |
+| S2 | 静态下载完整表单 | 「新建下载」→ 市场下拉选 `binance/usdm` → 周期多选（全选/清空/单勾）→ 起点 7/30/90/自定义（日期弹窗选一天、取消保留原起点）→ 结束日期（仅静态）→ 标的「全部」→ 动作「静态区间」→ 提交 | 6 个校验分支逐条触发：无周期/无起点/无结束/结束早于起点/rank≤0/指定标的为空；`static` 显示结束日期，`latest/follow` 不显示也不提交 `to`；提交 202 后卡出现、状态从 queued/running 到 done | `s2-form.png`、`s2-date.png`、`s2-validation.png`、`s2-done.png` |
+| S3 | 下载到最新 / 订阅 | 同一表单切「下载到最新」提交；再切「订阅跟随」提交；周周期只选 1d 的订阅再建一条 | latest 卡最终 `done` 且没有结束日期；follow 卡 `live`（或 backfilling→live），刷新后仍是 live；`intents.json` 的 `target.kind` 分别为 `latest`/`follow`；订阅不会被误标 done | `s3-latest.png`、`s3-follow.png`、`s3-reload.png` |
+| S4 | 标的选择弹窗 | 表单选「指定标的」→ 打开弹窗 → 搜索 `BTC` → 滚/加载更多 → 勾 1 个 → 切「已选」→ 取消（已选不变）→ 再打开 → 重置 → 勾 2 个 → 确定 | 弹窗是 `role=dialog`；搜索请求带 `q`；加载更多追加不覆盖；取消不改父表单；已选计数/已选列表正确；确定后表单显示「已选 N 个」；清空后提交触发「至少选一个标的」 | `s4-symbol.png`、`s4-selected.png`、`s4-cancel.png` |
+| S5 | 任务列表：卡片/搜索/筛选/分页 | 造 1 条真实下载 + 用 route 注入 120 张卡 → 搜索 `BTC` → 点状态 chip（失败/受阻/进行中/完成）→ 每页 50 → 「还有 N 个」→ 加载下一页 | 卡片含 symbol、状态 chip、序列 done/total、百分比；搜索无命中显示 `downloads-task-nomatch`；chip 计数与过滤一致；首屏 50 张、更多后 100 张；空列表只有 CTA | `s5-list.png`、`s5-search.png`、`s5-pages.png` |
+| S6 | 暂停/继续/重试/详情/删除 | 对 running/failed 卡点暂停 → 再继续 → 点失败卡重试 → 点详情 → 在详情里暂停/继续/重试 → 删除（二次确认） | 暂停写 Suppression、卡变 `paused`；继续移除；重试追加 retry 事件并让卡重新 running；详情显示每序列 segments/parts/tail/wantedBy/blockedBy；多成员意图显示作用域提示；删除后卡消失、`intents.json` 少一条、数据文件保留 | `s6-pause.png`、`s6-detail.png`、`s6-delete.png` |
+| S7 | 覆盖 tab 与居中弹窗 | 任务 done 后切「覆盖」→ 看 legend 五态 → 点一行 → 弹窗 → 关闭 → 用 route 注入 verified-empty/closed/unknown/blocked → 再看 | 覆盖按市场/标的分组；legend 固定五态；行有 `downloads-seg` 的 `data-status`；弹窗 `role=dialog`、portal 到 body，含 segments/日期/原因/parts/tail/wantedBy/blockedBy/last；无数据时 `downloads-coverage-empty` | `s7-coverage.png`、`s7-coverage-dialog.png`、`s7-coverage-states.png` |
+| S8 | 市场健康与存储 | 切「市场」→ 看状态排序/退避/错误/速率 → 切「存储」→ 等到懒加载完成 → 看 6 个合计/序列计数/待压实/按市场 | 市场行 `downloads-market-row`；error 排最前；`backoff`/`lastError`/`rate` 只在有值时显示，`0` 不当成空；存储首次进入才发 `getStorage()`；6 个合计与 host storage 字段一致；compaction 候选与 per-market 未知计数可见 | `s8-market.png`、`s8-storage.png` |
+| S9 | 只读 / 读失败 / 裁剪 / 跳过 | 用 route 注入 `readOnly:true` 重载 → 入口可见但新建禁用、只读条常驻；再注入 `listIntents` 500 / 单 intent series 失败 / 第 50 页仍有 cursor | 只读条 `downloads-readonly`；所有写按钮 disabled；页面级错误有 `retry-load`；部分失败有 `downloads-skipped` + `retry-skipped`，成功卡仍可见；裁剪有 `downloads-truncated`；重试后恢复 | `s9-readonly.png`、`s9-error.png`、`s9-partial.png` |
+| S10 | 刷新/窄面板/i18n | 建下载后刷新 → 切中英文 → 560px 侧栏宽 → 打开详情/覆盖弹窗 | 刷新后任务/覆盖/存储仍在；中英文无 raw key、占位符正确；560px 下无横向滚动、弹窗不出视口、按钮不重叠；Esc 关闭弹窗并还焦点 | `s10-reload.png`、`s10-narrow.png`、`s10-en.png` |
+
+## 每个功能点的验收矩阵
+
+完整清单在 [`feature-matrix.md`](./feature-matrix.md)。原则：
+
+1. **每个可见控件至少一个故事**：按钮、下拉、复选、日期格、搜索、分页、tab、弹窗、
+   空态、错误条、重试。
+2. **每个状态至少一个断言**：queued/running/paused/blocked/failed/done/live；五项覆盖
+   状态；市场 idle/backfilling/live/paused/error；存储 loading/error/empty/ready。
+3. **每个写操作都有磁盘/接口证据**：创建 → `intents.json`；暂停 → Suppression；
+   重试 → `attempts.jsonl` retry；删除 → 意图消失、数据保留；下载 → part/tail 出现。
+4. **负向路径与正向路径同等对待**：无市场、市场读失败、无周期、无起点、结束早于起点、
+   rank 非法、标的为空、只读、部分读失败、分页耗尽、未知覆盖。
+5. **不伪造第二真相**：前端不调用 `/lake/tasks`；所有卡片来自 `/intents` + `/series`；
+   覆盖来自 `segments`；存储来自 `/storage`；只读来自 envelope。
+
+## 断言纪律
+
+- 用角色/`data-testid`/`data-action` 定位，不用 CSS 文本层级猜结构；中文文案只用于
+  「用户看得到」的断言，英文跑同一套键。
+- 不绑定价格、bar 数、具体时间；用 `data-state`、`segments[].status`、计数、相对顺序。
+- 网络故事失败时保留 trace + 截图；不要用 `waitForTimeout` 替代可见性/状态断言。
+- 每个故事结束清理本次下载（删除意图），避免下一条故事被前一条的 533 标的拖慢。
+
+## 落成 Playwright 的拆分
+
+| 文件 | 覆盖故事 | 说明 |
+|---|---|---|
+| `helpers.ts` | — | 打开投资策略 tab、进下载页、读临时湖、`page.route` 注入只读/错误/大列表、截图命名 |
+| `01-entry.spec.ts` | S0 | 入口/返回/焦点/四 tab/策略详情与 Run 入口 |
+| `02-create-static.spec.ts` | S1/S2 | 空态、模板、完整静态表单、日期弹窗、校验、任务卡出现到 done |
+| `03-create-latest-follow.spec.ts` | S3 | latest 完成、follow 追平、刷新保持 |
+| `04-symbol-picker.spec.ts` | S4 | 搜索、加载更多、多选、已选、重置、取消/确定、竞态 |
+| `05-task-list.spec.ts` | S5 | 真实卡 + 注入 120 卡、搜索、chip、50/页、更多、空态 |
+| `06-task-detail.spec.ts` | S6 | 暂停/继续/重试/详情/删除/作用域/只读 |
+| `07-coverage.spec.ts` | S7 | 五态、分组、居中弹窗、事实、空态、blocked |
+| `08-market-storage.spec.ts` | S8 | 市场健康、懒加载存储、合计、压实、按市场 |
+| `09-states.spec.ts` | S9 | 只读、页面/部分失败、裁剪、跳过、不支持、409 |
+| `10-reload-i18n-narrow.spec.ts` | S10 | 刷新、双语、560px、键盘、截图对比 |
+
+实现顺序：`helpers` → 01 → 02 → 03 → 05 → 06 → 07 → 08 → 09 → 04 → 10。
+先跑通「真实建一条静态下载」的主链，再用 route 注入补负向分支；每完成一条就保存关键截图。
+
+## 已知缺口（必须在 E2E 里显式标记，不能假装通过）
+
+| 缺口 | 影响 | 处理 |
+|---|---|---|
+| tab 只有 Tab/Enter，没有方向键 roving tabindex | K5 的方向键部分未实现 | E2E 只断言 Tab/Enter；方向键列为后续可访问性任务 |
+| 新建表单没有 kind 选择器，提交市场全部 kinds | 用户不能只下 `trade` 或只下 `markPrice` | E2E 断言当前行为（全部 kinds）；产品决定后再加控件 |
+| `order=volume` 无 provider 提供 `volumeOf`，实际按 symbol 序 | rank 仍可用，但“按成交量”名不副实 | E2E 不断言真实成交量顺序；只断言 rank 数量与请求参数 |
+| `GET /intents` 未实现 spec 的过滤参数 | 大湖下页面全量展开，慢 | E2E 只覆盖 533 级别的分页；性能另列 |
+| 宿主 `projectTasks` 与客户端 `projectTasks` 进度分母不同 | 两处数字可能不同 | E2E 以页面数字为准；宿主投影当前无 UI 消费者 |
+| 混合 tf 的 latest 用最小终点 | 5m 不会越过 1d 边界继续追 | E2E 用单 tf 场景；混合 tf 另列 |
+| 详情作用域提示只对 >1 成员意图显示 | 单意图多标的的连带影响不提示 | E2E 断言多成员场景；单意图多标的列为已知缺口 |
+
+这些缺口不是「测试通过」：故事文档先把它们写出来，`09-states.spec.ts` / `10-...spec.ts`
+对当前行为做断言，后续修复时再改断言。
