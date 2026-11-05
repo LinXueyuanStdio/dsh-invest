@@ -10,17 +10,25 @@ interface Registered {
 }
 
 describe('apply', () => {
-  it('向 investSources 注册 eastmoney(descriptor + venue 同一份 id)', () => {
+  it('向 investSources 注册 eastmoney，并向 investDetails 注册详情 provider', () => {
     const registered: Registered[] = [];
+    const details: Array<{ readonly id: string }> = [];
     const disposers: Array<() => void> = [];
     const ctx: CtxLike = {
       inject: (deps, fn) => {
-        expect(deps).toEqual(['investSources']);
+        const service = deps[0];
+        expect(service === 'investSources' || service === 'investDetails').toBe(true);
         fn({
           get: () => ({
-            register: (entry: Registered) => {
-              registered.push(entry);
-              return () => { registered.splice(registered.indexOf(entry), 1); };
+            register: (entry: Registered | { readonly id: string }) => {
+              if (service === 'investSources') {
+                const source = entry as Registered;
+                registered.push(source);
+                return () => { registered.splice(registered.indexOf(source), 1); };
+              }
+              const provider = entry as { readonly id: string };
+              details.push(provider);
+              return () => { details.splice(details.indexOf(provider), 1); };
             },
           }),
           effect: (run) => {
@@ -39,10 +47,12 @@ describe('apply', () => {
     expect(entry.descriptor.assetClass).toBe('etf');
     expect(entry.venue.id).toBe(entry.descriptor.id);
     expect(entry.venue.timeframes).toEqual(['1', '5', '15', '30', '60', 'D', 'W', 'M']);
+    expect(details.map((one) => one.id)).toEqual(['eastmoney:stock']);
 
-    // 卸载:注册表里的那一行要跟着 effect 消失。
+    // 卸载:注册表里的两行都要跟着 effect 消失。
     for (const dispose of disposers) dispose();
     expect(registered).toHaveLength(0);
+    expect(details).toHaveLength(0);
   });
 
   it('服务形状不认识时只告警,不抛', () => {
