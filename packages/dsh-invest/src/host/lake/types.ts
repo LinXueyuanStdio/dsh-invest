@@ -284,10 +284,12 @@ export interface LakeCache {
   readBars(seriesId: string, range: { from?: number; to?: number; last?: number }): Bar[];
   putPart(seriesId: string, part: SeriesPart): void;
   partsOf(seriesId: string): SeriesPart[];
-  /** 每条序列已索引 part 的字节和；存储面板只读索引，不再遍历整个湖。 */
-  partBytesBySeries(): { seriesId: string; bytes: number }[];
-  /** 索引里出现过的序列（part/tail/state 任一有行）。 */
-  indexedSeriesIds(): string[];
+  /**
+   * 存储汇总的原始行：一次 SQL 把 part 字节、tail、压实时间拼齐。
+   *
+   * 不给「先列 id 再逐条查 state」的接口 —— 那会变成 N+1 查询。
+   */
+  storageRows(): { seriesId: string; partBytes: number; tailBytes: number; tailRows: number; lastCompactedAt: number }[];
   removePart(seriesId: string, file: string): void;
   tailIndex(seriesId: string): SeriesTailIndex | undefined;
   setTailIndex(seriesId: string, tail: SeriesTailIndex): void;

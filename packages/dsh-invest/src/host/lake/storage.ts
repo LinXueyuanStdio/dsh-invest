@@ -79,32 +79,28 @@ export async function storageSnapshot(deps: StorageDeps): Promise<StorageSnapsho
   const now = deps.now ?? Date.now;
   const markets = new Map<string, { venue: string; marketType: string; series: number; parts: number; tail: number; unknownParts: number; unindexedSeries: number }>();
   const candidates: CompactionCandidate[] = [];
-  const partBytes = new Map(deps.cache.partBytesBySeries().map((row) => [row.seriesId, row.bytes]));
   let partTotal = 0;
   let tailTotal = 0;
   let indexed = 0;
-  let unindexed = 0;
 
   /*
    * 只读 SQLite 索引，不遍历整个湖。旧的实现为每条序列 readdir + stat + 解析 tail，
    * 真实湖上几万文件会超过宿主请求超时（signal timed out）。索引由 record/index/compact
    * 维护，已经是「盘上有什么」的可信摘要；未索引的旧文件要等 reindex 后才进入统计。
    */
-  for (const seriesId of deps.cache.indexedSeriesIds()) {
+  for (const row of deps.cache.storageRows()) {
+    const seriesId = row.seriesId;
     let key;
     try {
       key = parseSeriesId(seriesId);
     } catch {
       continue;
     }
-    const state = deps.cache.seriesState(seriesId);
-    const tailIndex = state === undefined ? deps.cache.tailIndex(seriesId) : undefined;
-    const parts = partBytes.get(seriesId) ?? 0;
-    const tail = state?.tailBytes ?? tailIndex?.bytes ?? 0;
-    const tailRows = state?.tailRows ?? tailIndex?.rows ?? 0;
-    const lastCompactedAt = state?.lastCompactedAt ?? 0;
-    const hasIndex = parts > 0 || tail > 0 || tailRows > 0 || state !== undefined;
-    if (hasIndex) indexed += 1; else unindexed += 1;
+    const parts = row.partBytes;
+    const tail = row.tailBytes;
+    const tailRows = row.tailRows;
+    const lastCompactedAt = row.lastCompactedAt;
+    indexed += 1;
     partTotal += parts;
     tailTotal += tail;
 
@@ -116,7 +112,6 @@ export async function storageSnapshot(deps: StorageDeps): Promise<StorageSnapsho
     bucket.series += 1;
     bucket.parts += parts;
     bucket.tail += tail;
-    if (!hasIndex) bucket.unindexedSeries += 1;
     markets.set(bucketKey, bucket);
 
     if (tailRows > 0 && thresholdReached(
@@ -158,7 +153,7 @@ export async function storageSnapshot(deps: StorageDeps): Promise<StorageSnapsho
       tailBytes: candidates.reduce((sum, candidate) => sum + candidate.tailBytes, 0),
     },
     cache: { bytes: cacheBytes, series: deps.cache.seriesCount() },
-    series: { total: indexed + unindexed, indexed, unindexed, unknown: 0 },
+    series: { total: indexed, indexed, unindexed: 0, unknown: 0 },
     freeBytes: await freeBytesOf(deps.root),
   };
 }
