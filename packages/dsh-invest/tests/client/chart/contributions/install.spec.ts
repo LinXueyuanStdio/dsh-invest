@@ -19,6 +19,7 @@ function makeSeams() {
       panel: { registerSidePanel: panels },
       icon: { registerIcon: icons },
       chartType: { registerChartType: vi.fn() },
+      nativeIndicator: { registerNativeIndicator: vi.fn() },
     },
   };
 }

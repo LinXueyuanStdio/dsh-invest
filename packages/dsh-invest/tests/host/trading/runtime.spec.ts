@@ -64,7 +64,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+  await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe('trading runtime', () => {
@@ -1319,6 +1319,139 @@ describe('trading runtime', () => {
     expect((await runtime.readJournal(run.id, 'transactions')).records.some(
       (record) => record['type'] === 'order-closed',
     )).toBe(false);
+  });
+
+  /*
+   * 远程状态必须落进 `position.csv`，而且**由宿主自己驱动**。
+   *
+   * 从前 `position.csv` 只有一个生产者：`refreshResult`，而它由行情 tick
+   * （`observePrice`）驱动 —— 浏览器没开、market-watch 没订到标的时，
+   * 台账就一直停在最后一次成交那一刻。2026-11-04 实测三份数互不一致：
+   * 交易所 cash 12.089 / CSV 10.410 / agent 口头 8.400。
+   *
+   * 浏览器只能订阅宿主的产物，不能反过来当数据的生产者。所以采样改由
+   * runtime 自己的定时器驱动；`reconcileRun` 也顺手采一次。
+   */
+  it('writes the remote snapshot into position.csv on reconcile, without any browser', async () => {
+    let cash = 5000;
+    runtime.executors.register({
+      id: 'sim', modes: ['testnet', 'live'],
+      async snapshot() { return { cash, positions: [] }; },
+      async place() { return { resting: true }; },
+      async cancel() { return true; },
+      async reconcile() { return { ok: true }; },
+    });
+    const parsed = parseAccount({ ...account(), id: 'sim1', executorId: 'sim', mode: 'testnet' });
+    if (!parsed.ok) throw new Error(parsed.message);
+    await seed(parsed.value);
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
+    await runtime.startRun(run.id);
+    // 交易所那边余额变了（入金、外部成交、他人的仓位……都算），本地一无所知。
+    cash = 12.08928997;
+    await runtime.reconcileRun(run.id);
+    const curve = await runtime.runEquity(run.id, { sample: false });
+    expect(curve.points.length).toBeGreaterThan(0);
+    expect(curve.points[curve.points.length - 1]?.cash).toBeCloseTo(12.08928997, 6);
+  });
+
+  it('samples on a host-side timer without any browser tick', async () => {
+    let cash = 100;
+    const local = createTradingRuntime({ root, now: () => Date.now(), executors: runtime.executors, sampleIntervalMs: 20 });
+    local.executors.register({
+      id: 'sim2', modes: ['testnet', 'live'],
+      async snapshot() { return { cash, positions: [] }; },
+      async place() { return { resting: true }; },
+      async cancel() { return true; },
+    });
+    const parsed = parseAccount({ ...account(), id: 'sim2', executorId: 'sim2', mode: 'testnet' });
+    if (!parsed.ok) throw new Error(parsed.message);
+    await seed(parsed.value);
+    await local.recover();
+    const run = await local.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim2' }, name: 'sim2', slug: 'sim2' });
+    await local.startRun(run.id);
+    // 一次 observePrice 都没调用 —— 完全没有浏览器、没有行情推送。
+    cash = 777;
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    const curve = await local.runEquity(run.id, { sample: false });
+    expect(curve.points.some((point) => Math.abs(point.cash - 777) < 1e-6)).toBe(true);
+    local.dispose();
+  });
+
+  /*
+   * 用户数据流：**别人在远程下的单，本地台账也要立刻知道。**
+   *
+   * 拉取（`snapshot` / `openOrders`）只能定期发现变化；真正让「远程操作 → 本地」
+   * 连起来的是交易所的私有推送。这里用一个会捕获回调的假执行器验证：
+   * 回调一触发，`position.csv` 必须出现交易所的新余额。
+   */
+  it('writes the remote snapshot when the venue pushes an account event', async () => {
+    let cash = 500;
+    const listeners: Array<(event: { kind: 'account' | 'order'; at: number; clientOrderId?: string }) => void> = [];
+    const local = createTradingRuntime({ root, now: () => Date.now(), executors: runtime.executors, sampleIntervalMs: 0 });
+    local.executors.register({
+      id: 'sim3', modes: ['testnet', 'live'],
+      async snapshot() { return { cash, positions: [] }; },
+      async place() { return { resting: true }; },
+      async cancel() { return true; },
+      watch(_account, _credentials, onEvent) {
+        listeners.push(onEvent);
+        return () => { listeners.length = 0; };
+      },
+    });
+    const parsed = parseAccount({ ...account(), id: 'sim3', executorId: 'sim3', mode: 'testnet' });
+    if (!parsed.ok) throw new Error(parsed.message);
+    await seed(parsed.value);
+    await local.recover();
+    const run = await local.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim3' }, name: 'sim3', slug: 'sim3' });
+    await local.startRun(run.id);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(listeners.length).toBeGreaterThan(0);
+    // 交易所侧余额变了，随后推送一条 ACCOUNT_UPDATE 的等价物。
+    cash = 987.65;
+    listeners[0]!({ kind: 'account', at: Date.now() });
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    const curve = await local.runEquity(run.id, { sample: false });
+    expect(curve.points.some((point) => Math.abs(point.cash - 987.65) < 1e-6)).toBe(true);
+    local.dispose();
+  });
+
+  /*
+   * 保护单在交易所成交后，**本地那条记录也必须跟着走**。
+   *
+   * 2026-11-05 05:48 实测：CL 的交易所侧止损成交、仓位平掉、
+   * `trade.open_orders` 也空了 —— 而 `protective.list` 仍报 "armed"。
+   * 那张单在交易所上早就不存在了；本地看不出来的不一致，就是 11-01 那个
+   * 幽灵挂单的同一类问题，只是这次发生在保护单上。
+   */
+  it('marks the local protective order when the venue fills it', async () => {
+    const protectiveOrders: Array<{ status: string; triggerPrice: number; direction: string; side: 'buy' | 'sell'; qty: number; instrumentId: string; clientOrderId: string }> = [];
+    runtime.executors.register({
+      id: 'sim', modes: ['testnet', 'live'], orderTypes: ['limit', 'market'],
+      // 空头持仓：止损是买入，方向才合法（`protective-side-mismatch` 守着这条）。
+      async snapshot() {
+        return {
+          cash: 1000,
+          positions: [{ instrumentId: 'SOXL/USDT', qty: -1, avgPrice: 87, markPrice: 87, notional: 87, leverage: 10 }],
+        };
+      },
+      async place() { return { resting: true }; },
+      async cancel() { return true; },
+      async orderStatus(_account, order) {
+        // 交易所侧：这张保护单已经全部成交。
+        return { status: 'filled', filledQty: order.qty, filledNotional: order.qty * 88, venueOrderId: 'v1' };
+      },
+    });
+    // live 走限价保护单，会**留在交易所上**；testnet 走市价、立即成交，没有可同步的挂单。
+    const parsed = parseAccount({ ...account(), id: 'sim1', executorId: 'sim', mode: 'live' });
+    if (!parsed.ok) throw new Error(parsed.message);
+    await seed(parsed.value);
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'live', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
+    await runtime.startRun(run.id, 'allowed-once');
+    const protective = await runtime.addProtectiveOrder({ runId: run.id, instrumentId: 'SOXL/USDT', side: 'buy', qty: 1, triggerPrice: 88, direction: 'above', approval: 'allowed-once' } as never);
+    protectiveOrders.push(protective as unknown as (typeof protectiveOrders)[number]);
+    await runtime.syncOrder(run.id, protective.clientOrderId);
+    const listed = runtime.listProtectiveOrders(run.id);
+    expect(listed.map((item) => item.status)).toEqual(['triggered']);
   });
 
   it('策略的逐标的杠杆优先于账户建议值，并落到订单意图上', async () => {

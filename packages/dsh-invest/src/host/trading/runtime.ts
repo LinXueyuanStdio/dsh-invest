@@ -197,6 +197,13 @@ export interface TradingRuntime {
   /** 一次读多格 Run 的列表指标；未知 id 与单格损坏的 Run 不进结果（界面据此显示 `—`）。 */
   summarizeRuns(ids: readonly string[]): Promise<Record<string, RunSummary>>;
   recover(): Promise<void>;
+  /**
+   * 停掉 host 侧的账户采样定时器。
+   *
+   * 采样必须由宿主自己驱动，不能依赖浏览器（图表没打开时也得跑）—— 这是
+   * 2026-11-04 那条「远程持仓变了而 CSV 没变」的直接修复。
+   */
+  dispose(): void;
   emitSignal(signal: Signal): Promise<AdmissionAck>;
   addTrigger(spec: TriggerSpec): Promise<TriggerSpec>;
   removeTrigger(id: string): Promise<boolean>;
@@ -285,6 +292,8 @@ export interface TradingRuntimeOptions {
   readonly wakeup?: () => WakeupSink | undefined;
   /** 共享执行器注册表；缺省时每个 runtime 自己建一个（测试/单工作区）。 */
   readonly executors?: ExecutorRegistry;
+  /** host 侧账户采样间隔（毫秒）；缺省 60_000。0 或负数表示不采样（测试用）。 */
+  readonly sampleIntervalMs?: number;
   /** 共享风控规则注册表；缺省时每个 runtime 自己建一个并注入内置规则。 */
   readonly riskRules?: RiskRuleRegistry;
   /** 出口 IP 探测用的出站面；缺省全局 `fetch`(测试可注入,生产由宿主按代理设置给)。 */
@@ -738,7 +747,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     const cash = accountSnapshot.cash;
     // 期货/永续的仓位是敞口:权益由执行器给,不能拿现货口径相加。
     const equity = accountSnapshot.equity ?? cash + cost;
-    const stats = await accountStats(account);
+    const stats = await accountStats(account, run);
     /*
      * 初始资金在创建/启动时已经定下来。这里重读它而不是每次重算 —— 账户在 Run
      * 期间可能入金/出金,重算会让同一个 PnL 的基线随时间漂移。
@@ -842,7 +851,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     return (await snapshotOf(account)).positions;
   }
 
-  async function accountStats(account: TradingAccount): Promise<AccountStats> {
+  async function accountStats(account: TradingAccount, run?: TradingRun): Promise<AccountStats> {
     const start = new Date(now());
     start.setUTCHours(0, 0, 0, 0);
     const since = start.getTime();
@@ -875,7 +884,19 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       }
     }
     fills.sort((a, b) => a.at - b.at);
-    const replay = replayFills(fills, account.balance ?? 10_000, since, marks);
+    /*
+     * 重放的初始资金**必须**是真实起始权益，不能用 `account.balance ?? 10_000`。
+     *
+     * live 账户在 accounts.json 里没有 `balance` 字段（只有 leverage / marginMode），
+     * 所以那个 fallback 会给出纸面 10,000。于是 `maxDrawdownPct` 的基数是 10,000：
+     * 2026-11-05 实测该账户真实本金约 12 USDT，全程亏 −2.07 = **−17%**，
+     * 而按 10,000 算只有 **−0.02%** —— 这道门差 1000 倍，永远不可能触发。
+     *
+     * 与第 712 行那条注释同一个坑：作者在 `refreshResult` 修了，这里漏了。
+     */
+    const initialCash = (run === undefined ? undefined : await recordedStartingEquity(run))
+      ?? (account.balance ?? 10_000);
+    const replay = replayFills(fills, initialCash, since, marks);
     return {
       drawdownPct: replay.drawdownPct,
       consecutiveLosses: replay.consecutiveLosses,
@@ -903,7 +924,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     const positionsValue = accountSnapshot.positions.reduce((sum, position) => sum + position.notional, 0);
     // 与 accountSummary 同一个口径：衍生品用执行器给的权益，现货用现金 + 持仓。
     const equity = accountSnapshot.equity ?? accountSnapshot.cash + positionsValue;
-    const stats = await accountStats(account);
+    // 必须传 run:否则重放基数会退化为纸面 10,000,回撤门失效（见 accountStats 的注释）。
+    const stats = await accountStats(account, run);
     /*
      * 挂单占用的名义也要算进当日上限。按**剩余数量 × 限价**计：部分成交的部分已经
      * 在 filledNotional 里，重复计入会让用户以为额度用完了。
@@ -1015,6 +1037,24 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     const terminal = record.qty > 0 && filledQty >= record.qty ? 'filled' : status.status;
     if (terminal === 'filled' || terminal === 'canceled' || terminal === 'expired' || terminal === 'rejected') {
       await journal.append('transactions', { type: 'order-closed', clientOrderId: record.clientOrderId, resolution: terminal });
+      /*
+       * 保护单成交/失效后，**本地那条保护单记录也要跟着走**。
+       *
+       * 2026-11-05 05:48 实测：CL 的交易所侧止损成交、仓位平掉、
+       * `trade.open_orders` 也空了 —— 而 `protective.list` 仍然报 "armed"。
+       * 那张单在交易所上早就不存在了。**本地看不出来的不一致，正是 11-01 那个
+       * 幽灵挂单的同一类问题**，只是这次发生在保护单上。
+       *
+       * 判据用 clientOrderId：保护单下单时把这个 id 同时用作本地与交易所的
+       * 委托编号（见 `venueClientOrderId`），所以能一对一找到。
+       */
+      for (const order of protective.list(run.id)) {
+        if (order.clientOrderId !== record.clientOrderId) continue;
+        if (order.status !== 'armed' && order.status !== 'triggered') continue;
+        // 保护单的状态集合只有 armed / triggered / cancelled / failed —— 成交记作 triggered。
+        protective.mark(order.id, terminal === 'filled' ? 'triggered' : 'cancelled', {});
+      }
+      await saveProtective(run.id);
     }
     return {
       queried: true,
@@ -1289,6 +1329,140 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       throw error;
     } finally {
       releaseSlug();
+    }
+  }
+
+  /*
+   * ── host 侧账户采样 ────────────────────────────────────────────────
+   *
+   * `position.csv` / `result.json` 的唯一生产者是 `refreshResult`。从前它只由
+   * 行情 tick（`observePrice`，进而 market-watch 或浏览器推送）驱动 ——
+   * 于是**没人推行情的时候台账就不动**。
+   *
+   * 2026-11-04 实测：交易所报 cash 12.089，`position.csv` 记 10.410，
+   * 而 agent 口头报的 8.400 是更早一次采样的残影。**三份数都不一致，
+   * 谁都没错，只是没人去写。**
+   *
+   * 所以采样改由宿主自己定时驱动：不看浏览器、不看行情订阅、不看图表是否打开。
+   * 间隔取 60s：这是给台账用的，不是为了画曲线，秒级没有意义。
+   */
+  let sampler: ReturnType<typeof setInterval> | undefined;
+  async function sampleAccounts(): Promise<void> {
+    try {
+      const [accountsSnapshot] = await Promise.all([accounts.read()]);
+      for (const run of runs.values()) {
+        if (run.status !== 'running') continue;
+        const accountId = accountIdOf(run);
+        if (accountId === undefined) continue;
+        const account = accountsSnapshot.items.find((item) => item.id === accountId);
+        if (account === undefined) continue;
+        try {
+          await refreshResult(run, account);
+        } catch (error) {
+          warn(`定时采样 ${run.id} 失败:${String(error)}`);
+        }
+      }
+    } catch (error) {
+      warn(`定时采样失败:${String(error)}`);
+    }
+  }
+  /*
+   * ── 账户私有推送 ────────────────────────────────────────────────────
+   *
+   * 定时采样（上面那个）只能**定期**发现变化；用户数据流是**推**的 ——
+   * 别人在远程下的单、交易所侧的止损触发、入金出金，都会立刻到。
+   *
+   * 收到事件后我们不试图在推送里解析成交明细，只做一件事：**去拉一次最新状态**。
+   * 那保证 `transaction.csv` 仍是唯一权威，不会多出第二份订单账本。
+   */
+  const accountWatchers = new Map<string, () => void>();
+  function stopWatch(accountId: string): void {
+    const stop = accountWatchers.get(accountId);
+    if (stop === undefined) return;
+    accountWatchers.delete(accountId);
+    try { stop(); } catch { /* 已经断了 */ }
+  }
+  async function watchAccount(account: TradingAccount): Promise<void> {
+    if (accountWatchers.has(account.id)) return;
+    const executor = executors.get(account.executorId);
+    if (executor?.watch === undefined) return;
+    let credentials: SecretValues | undefined;
+    try {
+      credentials = await credentialsOf(account);
+    } catch {
+      /* 读不到凭据也照样订阅：执行器自己决定要不要（有些场景绑在 scope 里）。 */
+    }
+    try {
+      const stop = executor.watch(account, credentials, (event) => {
+        void (async () => {
+          /*
+           * 事件只当「有东西变了」的信号：拉最新状态、写台账、按需同步那一张单。
+           * 顺序很重要 —— 先写台账（这样 `position.csv` 立刻反映交易所），
+           * 再同步订单（它可能再写一条 fill）。反过来会让台账短暂落后于成交。
+           */
+          for (const run of runs.values()) {
+            if (run.status !== 'running' || accountIdOf(run) !== account.id) continue;
+            try {
+              await refreshResult(run, account);
+            } catch (error) {
+              warn(`推送后采样 ${run.id} 失败:${String(error)}`);
+            }
+            if (event.kind !== 'order' || event.clientOrderId === undefined) continue;
+            try {
+              await syncRecord(run, (await orderStateOf(run)).get(event.clientOrderId)!)
+                .then(async (result) => {
+                  if (result.queried) await refreshResult(run, account);
+                });
+            } catch {
+              /* 这张单不属于这条 Run，或交易所还没认它 —— 下一轮采样会覆盖 */
+            }
+          }
+        })();
+      });
+      if (accountWatchers.has(account.id)) {
+        // 并发进入：保留先注册的那个。
+        try { stop(); } catch { /* 忽略 */ }
+        return;
+      }
+      accountWatchers.set(account.id, stop);
+    } catch {
+      /* 订阅失败不该挡住对账：采样仍在跑。 */
+    }
+  }
+
+  function startSampler(): void {
+    /*
+     * 采样是"定期发现"，推送是"立刻知道" —— 两者互相独立，不能同开同关。
+     *
+     * （我第一版把订阅写在 `if (!(interval > 0)) return;` 之后，于是
+     * `sampleIntervalMs: 0` 连推送一起关掉了 —— 测试当场抓到。）
+     */
+    void (async () => {
+      try {
+        const snapshot = await accounts.read();
+        for (const account of snapshot.items) {
+          if (account.mode === 'paper') continue;
+          await watchAccount(account);
+        }
+      } catch (error) {
+        warn(`订阅账户推送失败:${String(error)}`);
+      }
+    })();
+    const interval = options.sampleIntervalMs ?? 60_000;
+    if (!(interval > 0)) return;
+    // 先立刻采一次：重启后第一件事就是让台账追上交易所。
+    void sampleAccounts();
+    sampler = setInterval(() => { void sampleAccounts(); }, interval);
+    /*
+     * 别让这个定时器把 Node 进程钉住（测试与 CLI 都会受益）。
+     * 只在真的 Node Timeout 上调用：vitest 的假定时器对象没有 unref，
+     * 而 `?.()` 挡不住"存在但是坏的"那种实现 —— 所以显式判类型再调。
+     */
+    try {
+      const handle = sampler as unknown as { unref?: () => void };
+      if (typeof handle.unref === 'function') handle.unref();
+    } catch {
+      /* 假定时器：跳过 unref，调度照常。 */
     }
   }
 
@@ -2175,6 +2349,11 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       }
       if (approvalEntries.length > 0) approvals.restore(approvalEntries);
       if (paperMissing.length > 0) await rebuildPaperFromJournals(paperMissing);
+      /*
+       * 采样器在 recovery 之后启动：此时 runs / accounts 都已就位，
+       * 第一次采样就能把台账拉回与交易所一致。
+       */
+      startSampler();
     },
 
     positions(accountId) {
@@ -2453,6 +2632,23 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       if (account === undefined) return { ok: false, message: 'account missing' };
       const executor = executors.get(account.executorId);
       const result = executor?.reconcile === undefined ? { ok: true } : await executor.reconcile(account, await credentialsOf(account));
+      /*
+       * 对账必须把**远程当前状态**落进 `position.csv`。
+       *
+       * 从前这里只写一行 audit 就返回：`position.csv` 唯一的生产者是 `refreshResult`，
+       * 而它由行情 tick（`observePrice`）驱动。行情没在推的时候（浏览器没开、
+       * market-watch 没订到标的），台账就会一直停在最后一次成交那一刻 ——
+       * 2026-11-04 实测：交易所报 cash 12.089 / CSV 记 10.410 / 而我口头报的 8.400
+       * 是更早一次采样的残影。**三份数都不一致，谁都没错，只是没人去写。**
+       *
+       * 所以对账顺手采一次：远程怎么变，台账就记一条。读失败不改变对账结论 ——
+       * 采样是记录，不是判定。
+       */
+      try {
+        await refreshResult(run, account);
+      } catch (error) {
+        warn(`对账后采样 ${run.id} 失败:${String(error)}`);
+      }
       await auditRun(run.id, { type: 'run.reconciled', ok: result.ok });
       return result;
     },
@@ -2771,7 +2967,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         positions: accountSnapshot.positions,
         realizedPnl: 0,
       });
-      const stats = await accountStats(account);
+      // 与风控同源:有 run 就用它冻结的初始资金,没有才退回账户配置。
+      const stats = await accountStats(account, run);
       /*
        * 带 runId 时用那条 Run 冻结的初始资金做 PnL 基线;不带时只有账户自己配置的
        * 起始现金可作基线。两者都没有就不编 10_000 —— live 账户的真实权益就是它的
@@ -2802,6 +2999,13 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const account = snapshot.items.find((item) => item.id === accountId);
       if (account === undefined) throw new Error('account-not-found');
       return await positionsOfAccount(account);
+    },
+
+    dispose() {
+      for (const accountId of [...accountWatchers.keys()]) stopWatch(accountId);
+      if (sampler === undefined) return;
+      clearInterval(sampler);
+      sampler = undefined;
     },
   };
 }

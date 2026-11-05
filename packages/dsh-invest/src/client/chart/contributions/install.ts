@@ -20,12 +20,14 @@ import type {
   ChartTypeContribution,
   ContributionKind,
   EngineApi,
+  NativeIndicatorContribution,
   PanelApi,
 } from '../../../shared/chart-contributions/types.ts';
 import { chartContributionRegistry, type ContributionRegistry } from './registry.ts';
 import { applyAction, applyIcon, type ActionSeam, type IconSeam } from './adapters/actions.ts';
 import { applyPanel, type PanelHeaderLike, type SidePanelSeam } from './adapters/panels.ts';
 import { applyChartType, type ChartTypeSeam } from './adapters/chart-type.ts';
+import { applyNativeIndicator, type NativeIndicatorSeam } from './adapters/native-indicator.ts';
 
 /** 目前接上的 Vela 注册面（后续 Task 逐个补齐）。 */
 export interface ContributionSeams {
@@ -33,6 +35,7 @@ export interface ContributionSeams {
   readonly panel: SidePanelSeam;
   readonly icon: IconSeam;
   readonly chartType: ChartTypeSeam;
+  readonly nativeIndicator: NativeIndicatorSeam;
 }
 
 /** 接线参数。 */
@@ -53,7 +56,9 @@ export interface InstallOptions {
 }
 
 /** 本轮接上的种类；其余种类在后续 Task 里加。 */
-const SUPPORTED: readonly ContributionKind[] = ['panel', 'action', 'icon', 'chartType'];
+const SUPPORTED: readonly ContributionKind[] = [
+  'panel', 'action', 'icon', 'chartType', 'nativeIndicator',
+];
 
 /**
  * 取一个贡献的 id。
@@ -96,6 +101,13 @@ function applyOne(
     case 'chartType':
       applyChartType(contribution as ChartTypeContribution, {
         seam: options.seams.chartType,
+        engineApiFor: options.engineApiFor,
+        warn: options.warn,
+      });
+      return undefined;
+    case 'nativeIndicator':
+      applyNativeIndicator(contribution as NativeIndicatorContribution, {
+        seam: options.seams.nativeIndicator,
         engineApiFor: options.engineApiFor,
         warn: options.warn,
       });

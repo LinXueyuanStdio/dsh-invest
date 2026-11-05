@@ -97,10 +97,18 @@ function instrumentPath(root: string, key: SeriesKey): string {
   return join(root, key.venue, key.marketType, key.symbol, 'instrument.json');
 }
 
-/** 写一份 JSON：`.tmp` + fsync + rename（读者永远看不到半份）。 */
+/**
+ * 写一份 JSON：`.tmp` + fsync + rename（读者永远看不到半份）。
+ *
+ * 临时名带进程号 + 自增序号：名录刷新是并发的，两个市场若指向同一个 instrument 路径
+ * （同一交易所被两个驱动重复声明），共用一个 `.tmp` 会让先 rename 的那个把后一个的
+ * 源文件拿走，后一个就报 ENOENT。唯一的临时名让 rename 退化成「后写覆盖先写」。
+ */
+let tmpSeq = 0;
 export async function writeJsonAtomic(path: string, value: unknown): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
-  const tmp = `${path}.tmp`;
+  tmpSeq += 1;
+  const tmp = `${path}.${process.pid}.${tmpSeq}.tmp`;
   await writeFile(tmp, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
   const handle = await open(tmp, 'r+');
   try {
