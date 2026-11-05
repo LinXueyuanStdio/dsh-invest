@@ -45,6 +45,13 @@ describe('STYLE_TEXT', () => {
     expect(STYLE_TEXT).toContain('container: dsh-invest / inline-size');
   });
 
+  test('下载详情弹窗是具名查询容器，@container 用同一个名字', () => {
+    // 只写 container-type 的匿名容器永远匹配不到 @container <name>:详情会一直是单列,
+    // 而且没有任何报错。名字必须在两处对得上。
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-downloads-dialog\s*\{[^}]*container:\s*dsh-invest-downloads-dialog\s*\/\s*inline-size/);
+    expect(STYLE_TEXT).toContain('@container dsh-invest-downloads-dialog (min-width: 560px)');
+  });
+
   test('第一行的说明在窄屏也会换行显示,不被藏掉', () => {
     // 降级/初始化失败/没保存都只在这一行里说;藏掉它等于把失败说成正常。
     expect(STYLE_TEXT).not.toMatch(/\.dsh-invest-chart-guide\s*\{[^}]*display:\s*none/);

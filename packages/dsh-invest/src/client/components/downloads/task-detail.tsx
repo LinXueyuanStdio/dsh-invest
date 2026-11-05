@@ -134,6 +134,16 @@ export function TaskDetail({
               </ul>
             )}
           </div>
+          {/*
+            * 一次动作作用于**全部成员 Intent**:一张卡是按标的聚合的,而一条 Intent 可能
+            * 带着别的标的。不说这一句的话,用户点完暂停会在另一个标的上看到任务也停了,
+            * 那看起来像 bug。
+            */}
+          {intents.length > 1 ? (
+            <p className="dsh-invest-downloads-detail-scope" data-testid="downloads-detail-scope">
+              {t('downloads.detail.scope', { count: intents.length })}
+            </p>
+          ) : null}
           <div className="dsh-invest-downloads-dialog-foot">
             {/* 写入口一次作用于全部成员 Intent:单点一条会留下半张卡在动。 */}
             {PAUSABLE.has(task.state) ? (

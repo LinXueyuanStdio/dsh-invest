@@ -11721,10 +11721,11 @@ const CSS = `
 
 .dsh-invest-downloads-dialog {
   /*
-   * 弹窗是**自己的**查询容器:它 portal 到 body,交易页的 dsh-invest-trade 容器查询
-   * 到不了它;而详情里「单列 / 两列」要跟着弹窗宽度走。
+   * 弹窗是**自己的具名容器**:它 portal 到 body,交易页的 dsh-invest-trade 容器查询
+   * 到不了它;而详情里「单列 / 两列」要跟着弹窗宽度走。名字必须写出来 ——
+   * @container dsh-invest-downloads-dialog 不会匹配一个匿名容器。
    */
-  container-type: inline-size;
+  container: dsh-invest-downloads-dialog / inline-size;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -12497,6 +12498,14 @@ const CSS = `
 .dsh-invest-downloads-detail-facts {
   margin: 0;
   color: var(--dsw-alias-label-secondary, inherit);
+}
+
+/* 作用域说明:一行、次要色,不抢写按钮的注意力。 */
+.dsh-invest-downloads-detail-scope {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-tertiary, inherit);
 }
 
 /* 删除是破坏性动作:颜色与普通写入口分开,不是靠位置提示。 */
