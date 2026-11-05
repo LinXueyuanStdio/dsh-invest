@@ -60,6 +60,41 @@ describe('面板适配器', () => {
     expect(received?.isConnected).toBe(false);
   });
 
+  it('persistedId 沿用旧的持久化 panel id（迁移用），否则按 id 派生', () => {
+    const { seam, seen } = makeSeam();
+    applyPanel({
+      id: 'dsh-invest:watchlist', persistedId: 'dsh-invest-watchlist',
+      title: 'Watchlist', icon: 'i', mount: () => {},
+    }, { seam, apiFor: () => api, warn: () => {} });
+    expect(seen[0]!.id).toBe('dsh-invest-watchlist');
+
+    const bad = makeSeam();
+    const warn = vi.fn();
+    applyPanel({
+      id: 'p:x', persistedId: 'Not Valid', title: 'X', icon: 'i', mount: () => {},
+    }, { seam: bad.seam, apiFor: () => api, warn });
+    expect(bad.seen[0]!.id).toBe('p--x');
+    expect(warn).toHaveBeenCalled();
+  });
+
+  it('fill: 松开 Vela 面板 body 的内边距与滚动，销毁时还原', () => {
+    const { seam, seen } = makeSeam();
+    const body = document.createElement('div');
+    body.style.padding = '8px';
+    body.style.overflow = 'auto';
+    applyPanel({
+      id: 'p:x', title: 'X', icon: 'i', fill: true, mount: () => {},
+    }, { seam, apiFor: () => api, warn: () => {} });
+    const handle = (seen[0]!['mount'] as (c: unknown, b: HTMLElement, h: unknown) => { destroy(): void })(
+      {}, body, { slot: document.createElement('div'), setMaximized: vi.fn() },
+    );
+    expect(body.style.padding).toBe('0px');
+    expect(body.style.overflow).toBe('hidden');
+    handle.destroy();
+    expect(body.style.padding).toBe('8px');
+    expect(body.style.overflow).toBe('auto');
+  });
+
   it('mount 抛错不外泄，且 body 里不留半张 DOM', () => {
     const { seam, seen } = makeSeam();
     const warn = vi.fn();

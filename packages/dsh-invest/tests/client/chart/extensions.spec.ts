@@ -21,6 +21,9 @@ vi.mock('@luxalgo/vela/plugin', () => ({
 }));
 
 import { setWatchlistPanelProvider } from '../../../src/client/invest/panel-host.ts';
+import { chartContributionRegistry } from '../../../src/client/chart/contributions/registry.ts';
+import { applyPanel } from '../../../src/client/chart/contributions/adapters/panels.ts';
+import { panelApiOf } from '../../../src/client/chart/contributions/api.ts';
 import {
   configureVelaExtensions,
   configureVelaReplay,
@@ -89,11 +92,40 @@ function stubWatchlist(items: string[]): void {
   })));
 }
 
+/** 核心自己也是新接缝的消费者:面板由 install 时登记、由适配器落到 seam 上。 */
+function applyCorePanels(): void {
+  const marks = { add() {}, set() {}, remove() {}, clear() {}, defineGroup() {} };
+  for (const contribution of chartContributionRegistry.list('panel')) {
+    applyPanel(contribution as never, {
+      seam: {
+        registerSidePanel: (desc) => { captured.panels.push(desc); return () => {}; },
+      },
+      apiFor: (ctx, header) => panelApiOf(
+        (contribution as { id: string }).id,
+        ctx as never,
+        {
+          locale: () => 'zh',
+          market: {} as never,
+          marks: marks as never,
+          marketChanges: { subscribe: () => () => {} },
+        },
+        {
+          ...(header?.slot === undefined ? {} : { headerSlot: header.slot }),
+          dockStrip: (el) => (ctx as { dockStrip?: (e: HTMLElement) => () => void }).dockStrip?.(el) ?? (() => {}),
+          setMaximized: (v) => { header?.setMaximized?.(v); },
+        },
+      ),
+      warn: () => {},
+    });
+  }
+}
+
 describe('installVelaExtensions', () => {
   it('注册图标/按钮/面板/图例动作,并能驱动回放、面板与图例', async () => {
     configureVelaReplay({ intervalMs: 500, autoPlay: true });
     installVelaExtensions();
     installVelaExtensions();
+    applyCorePanels();
     expect(captured.icons.length).toBe(10);
     expect(captured.actions.map((a) => a.id)).toEqual(['dsh-invest.layout', 'dsh-invest.replay', 'dsh-invest.replay-from-here']);
     expect(captured.panels.map((p) => p.id)).toContain(VELA_PANELS.pine);

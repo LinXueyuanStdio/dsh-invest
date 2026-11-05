@@ -48,18 +48,39 @@ interface PanelHandle {
  */
 export function applyPanel(contribution: ChartPanelContribution, deps: PanelDeps): () => void {
   const id = domIdOf(contribution.id);
+  const persisted = contribution.persistedId;
+  const panelId = persisted !== undefined && /^[a-z][a-z0-9-]*$/.test(persisted)
+    ? persisted
+    : id;
+  if (persisted !== undefined && panelId !== persisted) {
+    deps.warn(`面板 ${id}: persistedId '${persisted}' 不合法（只许小写与连字符），已改用 '${id}'`);
+  }
   const title = typeof contribution.title === 'function'
     ? (() => { try { return contribution.title(); } catch { return id; } })()
     : contribution.title;
 
   const desc: Record<string, unknown> = {
-    id,
+    id: panelId,
     title,
     icon: iconRefOf(contribution.icon),
     mount(ctx: unknown, body: HTMLElement, header: PanelHeaderLike): PanelHandle {
       const host = document.createElement('div');
       host.className = 'dsh-invest-ext-contribution-host';
       body.append(host);
+
+      /*
+       * `fill`:面板自己管滚动时要松开 Vela 的 `.vela-panel-body`（它自带 8px
+       * 内边距与 overflow:auto）。只动这一个面板，销毁时还原 —— 同一个 body
+       * 元素可能被别的视图接着用。
+       */
+      const previousPadding = contribution.fill === true ? body.style.padding : undefined;
+      const previousOverflow = contribution.fill === true ? body.style.overflow : undefined;
+      if (contribution.fill === true) {
+        body.style.padding = '0';
+        body.style.overflow = 'hidden';
+        host.style.height = '100%';
+        host.style.overflow = 'hidden';
+      }
 
       let api: PanelApi;
       let dispose: (() => void) | undefined;
@@ -72,6 +93,8 @@ export function applyPanel(contribution: ChartPanelContribution, deps: PanelDeps
       } catch (error) {
         deps.warn(`面板 ${id} mount: ${describeError(error)}`);
         host.remove();
+        if (previousPadding !== undefined) body.style.padding = previousPadding;
+        if (previousOverflow !== undefined) body.style.overflow = previousOverflow;
         return {};
       }
 
@@ -90,6 +113,8 @@ export function applyPanel(contribution: ChartPanelContribution, deps: PanelDeps
             deps.warn(`面板 ${id} dispose: ${describeError(error)}`);
           }
           host.remove();
+          if (previousPadding !== undefined) body.style.padding = previousPadding;
+          if (previousOverflow !== undefined) body.style.overflow = previousOverflow;
         },
       };
     },

@@ -39,6 +39,9 @@ vi.mock('@luxalgo/vela/workspace', () => {
         },
       };
     }
+    readonly keymap = { register: (): (() => void) => () => {} };
+    refreshActions(): void { /* 假实现 */ }
+    context(): unknown { return undefined; }
     cell(): unknown { return this.cellValue; }
     destroy(): void { /* 假实现 */ }
   }

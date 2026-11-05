@@ -42,6 +42,7 @@ import {
 } from 'lucide';
 import type { LayoutDefinition } from '@luxalgo/vela/workspace';
 import { registerLayoutPresets } from './layout-presets.ts';
+import { chartContributionRegistry } from './contributions/registry.ts';
 import { withSessionHeader } from '../session.ts';
 import { getSessionId, getShell } from '../shell.ts';
 import { mountOrderPanel } from './order-panel.ts';
@@ -423,6 +424,9 @@ export const OPEN_TRADING_SETTINGS_EVENT = 'dsh-invest:open-trading-settings';
  * 用窗口事件把它接起来，避免为了让一个按钮跨组件去提升整棵状态。
  */
 export const OPEN_CHART_SETTINGS_EVENT = 'dsh-invest:open-chart-settings';
+
+/** 最近一次挂载的「面板打开时该做什么」；重挂时由新 mount 覆盖。 */
+let watchlistOnShown: (() => void) | undefined;
 
 export function installVelaExtensions(): void {
   if (installed) return;
@@ -841,8 +845,16 @@ export function installVelaExtensions(): void {
     },
   });
 
-  const watchlist: SidePanelDescriptor = {
-    id: VELA_PANELS.watchlist,
+  /*
+   * 「自选」侧栏面板走 `ctx.invest.chart` 的新接缝（核心也是它的消费者）。
+   *
+   * 内容仍由 watchlist 子插件通过 `invest.watchlist.panelView()` 提供；插件缺席时
+   * 退回核心的简表。`persistedId` 保持旧的 `dsh-invest-watchlist` —— 用户的开合/
+   * 宽度/置顶状态按这个 key 存在 chart.json 里，换 id 就是静默清零。
+   */
+  chartContributionRegistry.panel({
+    id: 'dsh-invest:watchlist',
+    persistedId: VELA_PANELS.watchlist,
     title: copy('自选', 'Watchlist'),
     icon: 'dsh-watchlist',
     order: 10,
@@ -856,54 +868,48 @@ export function installVelaExtensions(): void {
     maxWidth: 760,
     resizable: true,
     maximizable: true,
-    mount(ctx, body, header) {
+    fill: true,
+    mount(container, api) {
+      let onShown = (): void => {};
+
       const rich = currentWatchlistPanelView();
       if (rich !== undefined) {
-        /*
-         * Vela 的 .vela-panel-body 自带 8px 内边距与 overflow:auto。富自选表自己管
-         * 滚动,留着那圈内边距会在表格四周空出一条边、还多一层外层滚动条。只松开
-         * 这一个面板的 body,销毁时还原(同一个元素可能被别的视图接着用)。
-         */
-        const previousPadding = body.style.padding;
-        const previousOverflow = body.style.overflow;
-        body.style.padding = '0';
-        body.style.overflow = 'hidden';
         const host = el('div', 'dsh-invest-ext-rich');
         host.style.height = '100%';
         host.style.overflow = 'hidden';
-        body.append(host);
+        container.append(host);
         const binding = getShell()?.getBinding();
         const dispose = rich.mount(host, {
           ...(binding?.sessionId === undefined ? {} : { sessionId: binding.sessionId }),
           ...(binding?.workspace === undefined ? {} : { workspace: binding.workspace }),
-          onSelectSymbol: (symbol) => { ctx.setSymbol(symbol); },
-          ...(header.slot === undefined ? {} : { headerSlot: header.slot }),
-          dockStrip: (element) => ctx.dockStrip(element),
+          onSelectSymbol: (symbol) => { api.setSymbol(symbol); },
+          ...(api.headerSlot === undefined ? {} : { headerSlot: api.headerSlot }),
+          dockStrip: (element) => api.dockStrip(element),
         });
         let opened = false;
-        return {
-          onOpen: () => {
-            if (opened) return;
-            opened = true;
-            // 富表在 520px 侧栏里只能挤下 127px 图表;首次打开直接铺满图表区,
-            // 用户仍可用标题栏的恢复按钮回到并排。
-            header.setMaximized(true);
-            rich.onOpen?.();
-          },
-          destroy: () => {
-            dispose();
-            body.style.padding = previousPadding;
-            body.style.overflow = previousOverflow;
-          },
+        onShown = () => {
+          rich.onOpen?.();
+          if (opened) return;
+          opened = true;
+          // 富表在 520px 侧栏里只能挤下 127px 图表;首次打开直接铺满图表区,
+          // 用户仍可用标题栏的恢复按钮回到并排。
+          api.setMaximized(true);
+        };
+        watchlistOnShown = onShown;
+        return () => {
+          dispose();
+          if (watchlistOnShown === onShown) watchlistOnShown = undefined;
         };
       }
-      panelBody(body);
+
+      container.classList.add('dsh-invest-ext-panel');
+      container.style.overflow = 'auto';
       const root = section(copy('自选', 'Watchlist'), copy('来自你的自选；点击切换标的。', 'From your watchlist; click to switch.'));
       const search = el('input', 'dsh-invest-ext-input');
       search.placeholder = copy('筛选自选', 'Filter watchlist');
       search.setAttribute('aria-label', copy('筛选自选', 'Filter watchlist'));
       const refresh = button(copy('刷新', 'Refresh'), () => { void load(); });
-      const picker = button(copy('搜索全部标的', 'Search all symbols'), () => { ctx.openSymbolSearch(); });
+      const picker = button(copy('搜索全部标的', 'Search all symbols'), () => { api.openSymbolSearch(); });
       const list = el('div', 'dsh-invest-ext-list');
       const current = el('p', 'dsh-invest-ext-caption');
       const status = statusLine();
@@ -925,17 +931,17 @@ export function installVelaExtensions(): void {
         for (const symbol of matches.slice(0, 100)) {
           const row = el('button', 'dsh-invest-ext-list-row');
           row.type = 'button';
-          const active = ctx.symbol === symbol.symbol || ctx.symbol === symbol.ticker;
+          const active = api.symbol === symbol.symbol || api.symbol === symbol.ticker;
           row.dataset['active'] = String(active);
           row.append(el('span', 'dsh-invest-ext-title', symbol.ticker));
           if (symbol.venue !== '') {
             row.append(el('span', 'dsh-invest-ext-caption', symbol.venue));
           }
           if (active) row.append(el('span', 'dsh-invest-ext-badge', '●'));
-          row.addEventListener('click', () => { ctx.setSymbol(symbol.symbol); });
+          row.addEventListener('click', () => { api.setSymbol(symbol.symbol); });
           list.append(row);
         }
-        current.textContent = copy(`当前:${ctx.symbol}`, `Current: ${ctx.symbol}`);
+        current.textContent = copy(`当前:${api.symbol}`, `Current: ${api.symbol}`);
       };
 
       const load = async (): Promise<void> => {
@@ -965,15 +971,19 @@ export function installVelaExtensions(): void {
 
       search.addEventListener('input', draw);
       root.append(search, refresh, picker, current, status, list);
-      body.append(root);
+      container.append(root);
       void load();
-      return {
-        onChart: () => { draw(); },
-        onOpen: () => { void load(); search.focus(); },
+      onShown = () => { void load(); search.focus(); };
+      watchlistOnShown = onShown;
+      return () => {
+        if (watchlistOnShown === onShown) watchlistOnShown = undefined;
       };
     },
-  };
-  registerSidePanel(watchlist);
+    onOpen() {
+      // 由最近一次 mount 决定的"打开时该做什么"（富表最大化 / 简表刷新）。
+      watchlistOnShown?.();
+    },
+  });
 
   const orders: SidePanelDescriptor = {
     id: VELA_PANELS.orders,

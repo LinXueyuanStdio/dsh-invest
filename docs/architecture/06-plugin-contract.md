@@ -250,7 +250,14 @@ Vela 的扩展接缝由核心编译，插件只交描述符 —— 插件产物�
   `warn`（能上屏时再给 `toast`）。
 - **晚注册**：注册表变化后核心调 `workspace.refreshActions()`，动作/面板/附件/图例立即
   生效；渲染层只对之后挂载的 renderer 生效。
-- `api.marks` 是实例能力：核心记住插件铺的标记，换标的/周期后重铺（不持久化）。
+- `api.marks` 是实例能力：换标的/周期时核心**清空**并通知（`api.onMarketChange`），
+  插件自己决定新标的上铺什么；标记不持久化。
+- `panel` 另有两个迁移用的字段：`persistedId`（沿用已发布的 panel id，别让用户丢
+  开合/宽度/置顶状态；缺省 = id 派生）与 `fill`（面板自己管滚动，核心松开 Vela 面板
+  body 的 padding/overflow，销毁时还原）。
+- 核心自己也在用这条面：「自选」侧栏面板由 `chartContributionRegistry.panel(...)`
+  登记（id `dsh-invest:watchlist`，`persistedId: dsh-invest-watchlist`），内容仍由
+  watchlist 子插件的 `invest.watchlist.panelView()` 提供。
 
 **刻意不开放**：自定义渲染器、自定义 data feed、自定义主题对象、顶栏 slot 接管
 （理由见 [设计文档](../superpowers/specs/2026-11-06-vela-extension-seams-design.md) §4.1）；
