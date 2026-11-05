@@ -82,6 +82,15 @@ export function createFmpVenue(options: FmpVenueOptions): Venue {
     timeframes: [...ALL_TIMEFRAMES],
     maxLimit: MAX_LIMIT,
     /*
+     * 美股常规时段 09:30–16:00 America/New_York。**不声明 extended**：FMP 的
+     * `historical-chart` 是否返回盘前/盘后没有核实过，猜一个会把整圈涂成阴影。
+     * 假期留空（v1 已知缺口：假日当天日历仍按工作日回答）。
+     */
+    clock: {
+      timezone: 'America/New_York',
+      sessions: [{ open: '09:30', close: '16:00' }],
+    },
+    /*
      * 状态码的判定全在 `bars` 里:它知道这次请求是日线还是盘中,所以能把 402
      * 说成「换周期 / 换标的 / 升级订阅」。这里留空,免得核心先把 402 折成
      * 一句没有上下文的 not-covered。
