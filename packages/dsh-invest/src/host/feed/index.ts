@@ -28,12 +28,14 @@
 
 import { describeError } from '../../shared/errors.ts';
 import type { InvestSettings, ProxySettings } from '../../shared/settings.ts';
+import { normalizeVenueClock, type VenueClock } from '../../shared/venue-clock.ts';
 import type { BarsDiskCache } from './bars-cache.ts';
 import { createLru } from './lru.ts';
 import type { TrafficMeter } from './meter.ts';
 import type { OutboundGuard, Semaphore } from './guard.ts';
 import type { SymbolsDiskCache, SymbolsDiskEntry } from './symbols-cache.ts';
 import { createProxyFetch, parseProxyUrl, type ProxyEndpoint } from './proxy.ts';
+import { openWindows } from './session.ts';
 import {
   createVenues,
   normalizeBars,
@@ -415,6 +417,13 @@ export interface VenueSymbol {
    * 会把这个字段剥掉 —— 枚举上千条时它只是噪音。
    */
   mintick?: number;
+  /**
+   * 这个标的的交易所时钟(时区/时段)。只给 `getSymbolInfo` 用,`/symbols` 会剥掉。
+   *
+   * 由 `Venue.clockOf(ticker) ?? Venue.clock` 解析;没有目录的源(长桥)靠它
+   * 回答 `{ticker, clock}`。
+   */
+  clock?: VenueClock;
 }
 
 /** 一次标的枚举结果。`asOf` 是宿主**缓存**这份列表的时刻。 */
@@ -437,13 +446,26 @@ export interface HostFeed {
   /**
    * 一个标的的元数据(最小价格变动等),给引擎的 `syminfo.*` 与价格轴小数位用。
    *
-   * 从**同一份**标的列表缓存里查,不额外打上游;列表里没有这个 ticker 时
-   * `not-covered`(约定:参数合法但源不认识它)。
+   * 有目录时从**同一份**标的列表缓存里查,不额外打上游;没有目录时,只要 venue
+   * 声明了时钟,也能回答 `{ticker, clock}`(长桥按 `.HK/.US/.SG` 给时钟,没有
+   * 标的目录)。两者都没有时 `not-covered`。
    *
-   * 可选:没有标的目录的宿主实现答不了这个问题,路由据此回 404 —— 与「源不认识
-   * 这个标的」同一个状态码,引擎在两种情况下都自己兜底。
+   * 可选:没有标的目录也没有时钟的宿主实现答不了这个问题,路由据此回 404 —— 与
+   * 「源不认识这个标的」同一个状态码,引擎在两种情况下都自己兜底。
    */
   symbolInfo?(venue: string, ticker: string): Promise<VenueSymbol>;
+  /**
+   * 一个标的的开市窗口(可选能力)。
+   *
+   * `session` 选择常规/扩展时段;返回升序、两端半开的 `[start, end)` 窗口。
+   * 没有时钟的 venue(连续市场)回整段区间。Vela 只在
+   * `SymbolInfo.session !== '24x7'` 时调用它,用来推导开市/休市状态。
+   */
+  calendar?(venue: string, ticker: string, range: {
+    readonly from: number;
+    readonly to: number;
+    readonly session: 'regular' | 'extended';
+  }): Promise<{ readonly windows: ReadonlyArray<readonly [number, number]> }>;
   /** 这个实例认识的 venue(含 `lake` 映射);共享层据此把读请求翻成湖里的序列键。 */
   readonly venues?: readonly Venue[];
   /**
@@ -1085,20 +1107,89 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
   };
 
   /**
-   * 一个标的的元数据:从标的列表缓存里查,不额外打上游。
+   * 一个 venue 对某个标的的时钟。
+   *
+   * `clockOf` 是外部代码：它抛错只该让这个标的退回 venue 级时钟，不该冒到路由。
+   * 返回值再规整一次；坏时钟按「没有时钟」处理（连续市场）。
+   */
+  const venueClockOf = (venue: Venue, ticker: string): VenueClock | undefined => {
+    let resolved = venue.clock;
+    if (venue.clockOf !== undefined) {
+      try {
+        resolved = venue.clockOf(ticker) ?? venue.clock;
+      } catch {
+        resolved = venue.clock;
+      }
+    }
+    return normalizeVenueClock(resolved);
+  };
+
+  /** `accepts` 的容错版本：抛错按拒绝（与 `normalizeQuery` 同一口径）。 */
+  const acceptsOf = (venue: Venue, ticker: string): boolean => {
+    if (venue.accepts === undefined) return true;
+    try {
+      return venue.accepts(ticker);
+    } catch {
+      return false;
+    }
+  };
+
+  /**
+   * 一个标的的元数据。
+   *
+   * 有目录时从标的列表缓存里查，不额外打上游；没有目录时，只要 venue 声明了
+   * 时钟，也能回答 `{ticker, clock}`（长桥按市场后缀给时钟）。
    * @param venueId - venue id。
    * @param ticker - 上游写法(大小写不敏感)。
-   * @returns 该条目标(含 mintick,若上游给了)。
+   * @returns 该条目标(含 mintick 与 clock,若源给了)。
    */
   const symbolInfoOf = async (venueId: string, ticker: string): Promise<VenueSymbol> => {
     const wanted = ticker.trim().toUpperCase();
     if (wanted === '') throw new FeedError('bad-args', 'ticker 不能为空。');
-    const result = await symbolsOf(venueId);
-    const found = result.symbols.find((one) => one.ticker.toUpperCase() === wanted);
-    if (found === undefined) {
-      throw new FeedError('not-covered', `${venueId} 没有这个标的:${ticker}。`);
+    const venue = venues.find((candidate) => candidate.id === venueId);
+    if (venue === undefined) {
+      throw new FeedError('not-covered', `没有这个 venue:${String(venueId)}。`);
     }
-    return { ...found };
+    const clock = venueClockOf(venue, ticker);
+    const enumerable = venue.symbols !== undefined
+      || (venue.symbolsRequest !== undefined && venue.parseSymbols !== undefined);
+    if (enumerable) {
+      try {
+        const result = await symbolsOf(venueId);
+        const found = result.symbols.find((one) => one.ticker.toUpperCase() === wanted);
+        if (found !== undefined) {
+          return { ...found, ...(clock === undefined ? {} : { clock }) };
+        }
+      } catch {
+        // 目录读失败不挡住「只要时钟」的答案；没有时钟时下面统一报 not-covered。
+      }
+    }
+    if (clock !== undefined && acceptsOf(venue, ticker)) {
+      return { ticker, clock };
+    }
+    throw new FeedError('not-covered', `${venueId} 没有这个标的:${ticker}。`);
+  };
+
+  /**
+   * 开市窗口。
+   *
+   * 时钟从 `clockOf(ticker) ?? clock` 解析；没有时钟的源回整段（连续市场）。
+   * @param venueId - venue id。
+   * @param ticker - 上游写法。
+   * @param range - 区间与会话。
+   * @returns 升序、半开的窗口。
+   */
+  const calendarOf = async (
+    venueId: string,
+    ticker: string,
+    range: { readonly from: number; readonly to: number; readonly session: 'regular' | 'extended' },
+  ): Promise<{ readonly windows: ReadonlyArray<readonly [number, number]> }> => {
+    if (ticker.trim() === '') throw new FeedError('bad-args', 'ticker 不能为空。');
+    const venue = venues.find((candidate) => candidate.id === venueId);
+    if (venue === undefined) {
+      throw new FeedError('not-covered', `没有这个 venue:${String(venueId)}。`);
+    }
+    return { windows: openWindows(venueClockOf(venue, ticker), range, range.session) };
   };
 
   return {
@@ -1172,6 +1263,7 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
      * `venue.lake` —— 没有它,`binancefutures` 就没法映射到湖里的 `binance/usdm`。
      */
     venues,
+    calendar: calendarOf,
     tickers: tickersOf,
   };
 }
