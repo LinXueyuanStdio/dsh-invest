@@ -526,9 +526,13 @@ export function StockDetailPanel(props: StockDetailPanelProps): ReactNode {
   }, [visibilityRoot]);
 
   useEffect(() => () => {
-    if (writeTimer.current !== undefined) clearTimeout(writeTimer.current);
+    if (writeTimer.current !== undefined) {
+      clearTimeout(writeTimer.current);
+      // 关面板/切页时把还没落盘的 tab 选择补一次；失败只 warn，不阻塞卸载。
+      void tabStore.write(tabRef.current).catch(() => { /* 持久化失败不打断用户 */ });
+    }
     for (const controller of Object.values(flights.current)) controller?.abort();
-  }, []);
+  }, [tabStore]);
 
   const applySuccess = useCallback((section: DetailSection, response: Extract<Awaited<ReturnType<DetailApi['news']>>, { ok: true }> | Extract<Awaited<ReturnType<DetailApi['profile']>>, { ok: true }> | Extract<Awaited<ReturnType<DetailApi['depth']>>, { ok: true }>): void => {
     setStates((current) => ({
