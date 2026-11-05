@@ -141,6 +141,7 @@ function discardSocket(socket: LiveSocket): void {
 const DEFAULT_CONNECT_TIMEOUT_MS = 8_000;
 const DEFAULT_RECONNECT_MIN_MS = 1_000;
 const DEFAULT_RECONNECT_MAX_MS = 30_000;
+const DEFAULT_MAX_CHANNELS_PER_CONNECTION = 256;
 
 /** 一帧最多带多少个频道:入站消息预算是 5 条/秒(ping/pong 也算),合并得越狠越安全。 */
 const CONTROL_FRAME_CHANNELS = 200;
@@ -175,7 +176,9 @@ export function createChannelPool(options: ChannelPoolOptions): ChannelPool {
   const connectTimeoutMs = options.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
   const reconnectMinMs = options.reconnectMinMs ?? DEFAULT_RECONNECT_MIN_MS;
   const reconnectMaxMs = options.reconnectMaxMs ?? DEFAULT_RECONNECT_MAX_MS;
-  const connections = new Map<string, Connection>();
+  const maxChannels = options.maxChannelsPerConnection ?? DEFAULT_MAX_CHANNELS_PER_CONNECTION;
+  /** venue → 这个 venue 下的连接(可能多条:每条装 `maxChannels` 个频道)。 */
+  const connections = new Map<string, Connection[]>();
   let stopped = false;
 
   /** 同一条连接的同类失败只报一次。 */
@@ -260,7 +263,25 @@ export function createChannelPool(options: ChannelPoolOptions): ChannelPool {
     connection.socket = undefined;
     connection.state = 'down';
     if (socket !== undefined) discardSocket(socket);
-    if (connections.get(connection.venue) === connection) connections.delete(connection.venue);
+    const bucket = connections.get(connection.venue);
+    if (bucket === undefined) return;
+    const index = bucket.indexOf(connection);
+    if (index >= 0) bucket.splice(index, 1);
+    if (bucket.length === 0) connections.delete(connection.venue);
+  };
+
+  /**
+   * 这条连接还能不能收下这个频道。
+   *
+   * 已经开着的连接只有在流声明了 `subscribe`(能动态加频道)时才还能收;否则
+   * 「加频道」只能靠新开一条 —— 装作收下了就是静默丢数据。
+   */
+  const canAccept = (connection: Connection, channel: string): boolean => {
+    if (connection.closed) return false;
+    if (connection.channels.has(channel)) return true;
+    if (connection.channels.size >= maxChannels) return false;
+    if (connection.state === 'open' && options.stream.batch.subscribe === undefined) return false;
+    return true;
   };
 
   /** 连接失败:置 down、丢 socket、通知所有订阅者。 */
@@ -432,13 +453,17 @@ export function createChannelPool(options: ChannelPoolOptions): ChannelPool {
         return { stop() { /* 池已经关了:什么都不做 */ } };
       }
       const venue = input.query.venue;
-      let connection = connections.get(venue);
-      const fresh = connection === undefined || connection.closed;
-      if (fresh) {
-        connection = createConnection(input.query);
-        connections.set(venue, connection);
+      let bucket = connections.get(venue);
+      if (bucket === undefined) {
+        bucket = [];
+        connections.set(venue, bucket);
       }
-      const current = connection!;
+      let current = bucket.find((candidate) => canAccept(candidate, input.channel));
+      const fresh = current === undefined;
+      if (current === undefined) {
+        current = createConnection(input.query);
+        bucket.push(current);
+      }
       let sinks = current.channels.get(input.channel);
       if (sinks === undefined) {
         sinks = new Set();
@@ -469,7 +494,9 @@ export function createChannelPool(options: ChannelPoolOptions): ChannelPool {
     stop() {
       if (stopped) return;
       stopped = true;
-      for (const connection of [...connections.values()]) closeConnection(connection);
+      for (const bucket of [...connections.values()]) {
+        for (const connection of [...bucket]) closeConnection(connection);
+      }
       connections.clear();
     },
   };
