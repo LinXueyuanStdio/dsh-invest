@@ -631,6 +631,40 @@ describe('DownloadsPage 任务列表', () => {
     view.unmount();
   });
 
+  it('被跳过的读失败自带重试：点一下重读，缺的卡出现', async () => {
+    const failing = new Set(['in_bad']);
+    const { api } = makeApi({
+      intents: [
+        intentOf({ id: 'in_ok', state: 'running', selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true } }),
+        // follow：selector 快照为空，卡片只能靠序列行的 wantedBy 出现 —— 读失败时它真的会缺。
+        intentOf({
+          id: 'in_bad', state: 'running', createdAt: T0 + 1,
+          target: { kind: 'follow', from: T0 },
+          selector: { kind: 'list', symbols: [], frozen: true },
+        }),
+      ],
+      series: [
+        seriesOf('BTCUSDT', 'in_ok'),
+        seriesOf('ETHUSDT', 'in_bad', {
+          wantedBy: [{ intentId: 'in_bad', from: T0, to: null, target: 'follow' }],
+        }),
+      ],
+      failSeries: failing,
+    });
+    const view = await openDownloads(api);
+
+    expect(view.query('[data-testid="downloads-skipped"]')).not.toBeNull();
+    expect(view.query('[data-task-id="task:binance:usdm:ETHUSDT"]')).toBeNull();
+
+    failing.delete('in_bad');
+    await click(view, 'button[data-action="retry-skipped"]');
+    expect(view.query('[data-testid="downloads-skipped"]')).toBeNull();
+    expect(view.query('[data-task-id="task:binance:usdm:ETHUSDT"]')).not.toBeNull();
+    expect(view.query('[data-task-id="task:binance:usdm:BTCUSDT"]')).not.toBeNull();
+
+    view.unmount();
+  });
+
   it('只读实例的空态模板按钮也是禁用的，点了不发写请求', async () => {
     const { api, trace } = makeApi({ readOnly: true, intents: [] });
     const view = await openDownloads(api);
