@@ -95,6 +95,26 @@ export function marketKeyOf(venue: string, marketType: string): string {
  * range 用 `target.to`；latest 优先用冻结的 `completion.resolvedTo`，没有才追到
  * 现在；follow 永远追到现在。latest/follow 的终点按 **tf** 各算一次。
  */
+const DAY_MS = 86_400_000;
+
+/**
+ * 区间起点按 bar 网格向上取整。
+ *
+ * 1d 的目标来自 UI 的「本地日历日」，而 BTC/美股/A 股的日线时间戳按 UTC 00:00
+ * （或数据源约定）落点；本地午夜比 UTC 午夜早 8h（Asia/Shanghai），不取整就会
+ * 永远剩 8h 的 missing。1h/5m 的本地整点已经落在网格上，不需要动。
+ */
+export function targetStart(intent: Intent, tf: Timeframe): number {
+  const from = intent.target.from;
+  return tf === '1d' ? Math.ceil(from / DAY_MS) * DAY_MS : from;
+}
+
+/**
+ * 区间终点按 bar 网格向下取整，并且 static 也裁到「最后一根已收盘」。
+ *
+ * 固定区间不代表要请求一根还没收线的 bar；`to = 今天` 时那根日线要到明天才收，
+ * 不裁会让卡片永远停在 99%。末尾裁剪对 1d 取整到 00:00，对其余 tf 只做 lastClosed。
+ */
 export function targetEnd(
   intent: Intent,
   market: Market,
@@ -103,9 +123,15 @@ export function targetEnd(
   tf: Timeframe,
 ): number {
   const target = intent.target;
-  if (target.kind === 'range') return target.to;
-  if (target.kind === 'latest' && completion !== undefined) return completion.resolvedTo;
-  return lastClosedBar(market, tf, now);
+  let end: number;
+  if (target.kind === 'range') {
+    end = Math.min(target.to, lastClosedBar(market, tf, now));
+  } else if (target.kind === 'latest' && completion !== undefined) {
+    end = completion.resolvedTo;
+  } else {
+    end = lastClosedBar(market, tf, now);
+  }
+  return tf === '1d' ? Math.floor(end / DAY_MS) * DAY_MS : end;
 }
 
 /** 产出一轮 work：只含 `missing`，减掉暂停与不可用窗口，切窗后 newest first。 */
@@ -148,7 +174,7 @@ export async function planWork(deps: PlanWorkDeps): Promise<WorkItem[]> {
             symbol,
           })) continue;
 
-          const from = current.target.from;
+          const from = targetStart(current, tf);
           const to = targetEnd(current, market, completion, deps.now, tf);
           if (to < from) continue;
 

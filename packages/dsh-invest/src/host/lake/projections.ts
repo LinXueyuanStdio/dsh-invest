@@ -54,7 +54,8 @@
 import type { Completion } from './completions.ts';
 import type { CoverageSegment } from './coverage.ts';
 import type { Intent, Selector, Target } from './intents.ts';
-import { lastClosedBar, type Market } from './market.ts';
+import type { Market } from './market.ts';
+import { targetEnd, targetStart } from './work.ts';
 import { seriesIdOf } from './paths.ts';
 import { isSuppressed, type SuppressionsFile } from './suppressions.ts';
 import { DATA_KINDS, TIMEFRAMES, type DataKind, type Timeframe } from './types.ts';
@@ -431,14 +432,16 @@ function targetSpecs(
           specs.push(unsupportedSpec);
           continue;
         }
-        const to = targetEndOf(intent, market, completion, now, tf);
-        if (to === undefined) {
+        let to: number;
+        try {
+          to = targetEnd(intent, market, completion, now, tf);
+        } catch {
           unsupported = true;
           specs.push(unsupportedSpec);
           continue;
         }
 
-        const from = intent.target.from;
+        const from = targetStart(intent, tf);
         if (to < from) {
           // 空 / 反向区间：没有可下的窗口，覆盖按完成算，也**不**把 blockedBy 算成不可用
           // （否则会出现「failed 却 100%」）；一条事实都没有时上层仍报 queued。
@@ -541,31 +544,6 @@ function summarizeCoverage(
   return { progress, unknown, missing };
 }
 
-/**
- * 目标终点，与 `work.ts` 的 `targetEnd` / `scheduler.ts` 的 `needsClock` 同口径：
- * `range` 用 `target.to`；`latest` 优先用冻结的 `resolvedTo`；其余（`follow` 与未完成的
- * `latest`）按 tf 各算一次 `lastClosedBar`。
- *
- * @returns `undefined` 表示市场时钟算不出该 tf（调度器会裁掉它）。
- */
-function targetEndOf(
-  intent: Intent,
-  market: Market,
-  completion: Completion | undefined,
-  now: number,
-  tf: Timeframe,
-): number | undefined {
-  const target = intent.target;
-  if (target.kind === 'range') return target.to;
-  if (target.kind === 'latest' && completion !== undefined) return completion.resolvedTo;
-  try {
-    return lastClosedBar(market, tf, now);
-  } catch {
-    // `lastClosedBar` 对「session 装不下这个 tf」「一年内没有已收盘 bar」都会抛；
-    // `prepare` 把它们裁掉，这里只能给出同一个答案（见模块注释）。
-    return undefined;
-  }
-}
 
 /**
  * 目标标的：Intent 自带的 selector 快照 + 序列行 `wantedBy` 里的补充。
