@@ -9,6 +9,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TradingHeader } from '../../src/client/components/trading-header.tsx';
 import { mergeSeriesRows } from '../../src/client/components/downloads/downloads-page.tsx';
+import { NewDownloadDialog } from '../../src/client/components/downloads/new-download-dialog.tsx';
 import { TradingWorkspacePage } from '../../src/client/components/trading-workspace-page.tsx';
 import type {
   CoverageSegmentView,
@@ -19,6 +20,7 @@ import type {
   SeriesQuery,
   SeriesView,
   SuppressionView,
+  SymbolsQuery,
 } from '../../src/client/downloads-api.ts';
 import type { Translate } from '../../src/client/i18n.ts';
 import { interpolate } from '../../src/client/i18n.ts';
@@ -122,6 +124,9 @@ interface ApiTrace {
   pauses: string[];
   resumes: string[];
   created: CreateDownloadInput[];
+  /** 三个建下载方法各自被调过几次:断言「走对了方法」而不只是「发了写请求」。 */
+  createMethods: ('static' | 'latest' | 'follow')[];
+  symbolQueries: SymbolsQuery[];
 }
 
 interface FakeOptions {
@@ -130,6 +135,10 @@ interface FakeOptions {
   readonly suppressions?: readonly SuppressionView[];
   readonly readOnly?: boolean;
   readonly markets?: readonly MarketView[];
+  /** 标的名录;`listSymbols` 按 q 过滤、按 cursor 分页。 */
+  readonly symbols?: readonly string[];
+  /** 标的每页上限;用来证明搜索后的结果是服务端给的。 */
+  readonly symbolPageLimit?: number;
   /** 服务端每页上限;用来证明客户端是**按 cursor 翻页**而不是一次要完。 */
   readonly pageLimit?: number;
   /** 这些 Intent 的序列读直接失败(模拟单条坏掉的 Intent)。 */
@@ -157,7 +166,24 @@ function makeApi(options: FakeOptions = {}): { api: DownloadsApi; trace: ApiTrac
   const failWrites = options.failWrites ?? new Set<string>();
   const endlessSeries = options.endlessSeries ?? false;
   const pageLimit = options.pageLimit ?? 200;
-  const trace: ApiTrace = { intents: 0, seriesLimits: [], seriesCursors: [], retries: [], pauses: [], resumes: [], created: [] };
+  const symbols = options.symbols ?? ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'];
+  const symbolPageLimit = options.symbolPageLimit ?? 100;
+  const trace: ApiTrace = {
+    intents: 0,
+    seriesLimits: [],
+    seriesCursors: [],
+    retries: [],
+    pauses: [],
+    resumes: [],
+    created: [],
+    createMethods: [],
+    symbolQueries: [],
+  };
+  const created = (method: 'static' | 'latest' | 'follow', input: CreateDownloadInput) => {
+    trace.created.push(input);
+    trace.createMethods.push(method);
+    return { readOnly, revision: 2, intentId: 'in_new' };
+  };
   const api: DownloadsApi = {
     async listIntents() {
       trace.intents += 1;
@@ -193,11 +219,21 @@ function makeApi(options: FakeOptions = {}): { api: DownloadsApi; trace: ApiTrac
       trace.retries.push(intentId);
       return { readOnly, revision: 2, intent: intents.find((one) => one.id === intentId) ?? intentOf() };
     },
-    async createStatic(input: CreateDownloadInput) {
-      trace.created.push(input);
-      return { readOnly, revision: 2, intentId: 'in_new' };
-    },
+    async createStatic(input: CreateDownloadInput) { return created('static', input); },
+    async createLatest(input: CreateDownloadInput) { return created('latest', input); },
+    async subscribe(input: CreateDownloadInput) { return created('follow', input); },
     async listMarkets() { return { readOnly, revision: 1, markets }; },
+    async listSymbols(query: SymbolsQuery) {
+      trace.symbolQueries.push({ ...query });
+      // 服务端过滤:客户端不该靠「当前页里有什么」自己筛。
+      const needle = (query.q ?? '').toLowerCase();
+      const matches = symbols.filter((symbol) => symbol.toLowerCase().includes(needle));
+      const start = query.cursor === undefined ? 0 : Number(query.cursor);
+      const limit = Math.min(query.limit ?? symbolPageLimit, symbolPageLimit);
+      const page = matches.slice(start, start + limit);
+      const next = start + limit < matches.length ? String(start + limit) : null;
+      return { readOnly, revision: 1, symbols: page, nextCursor: next, total: matches.length, order: 'symbol' as const };
+    },
   } as unknown as DownloadsApi;
   return { api, trace };
 }
@@ -226,6 +262,63 @@ async function openDownloads(api: DownloadsApi): Promise<Mounted> {
   await click(view, 'button[data-action="downloads"]');
   await flush(() => {});
   return view;
+}
+
+/*
+ * 新建/日期/标的三个弹窗都 portal 到 `document.body`(见各组件注释),所以针对它们的
+ * 查询与点击必须走全局,不能用 `mount` 的容器。
+ */
+
+/** 全局查一个弹窗内的元素。 */
+function dialogQuery(selector: string): Element | null {
+  return document.querySelector(selector);
+}
+
+/** 全局查全部。 */
+function dialogQueryAll(selector: string): Element[] {
+  return [...document.querySelectorAll(selector)];
+}
+
+/** 点弹窗里的一个按钮。 */
+async function clickDialog(selector: string): Promise<void> {
+  const element = dialogQuery(selector);
+  if (element === null) throw new Error(`找不到可点的元素:${selector}`);
+  await flush(() => { (element as HTMLElement).click(); });
+}
+
+/** 往弹窗里的输入框打字。 */
+async function typeDialog(selector: string, value: string): Promise<void> {
+  const input = dialogQuery(selector) as HTMLInputElement | null;
+  if (input === null) throw new Error(`找不到输入框:${selector}`);
+  await flush(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+/** 本地日零点。断言日期口径时用与组件相同的一条规则,但独立实现(避免自证)。 */
+function startOfDayLocal(ts: number): number {
+  const date = new Date(ts);
+  date.setHours(0, 0, 0, 0);
+  return date.getTime();
+}
+
+/** 本地 `YYYY-MM-DD`。 */
+function formatDayLocal(ts: number): string {
+  const date = new Date(ts);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+/** 当月 1 号(本地零点):月历永远会画它,而且它不会是未来日期。 */
+function dayOneOfThisMonth(): number {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+}
+
+/** 打开页头的新建表单。 */
+async function openNewDialog(view: Mounted): Promise<void> {
+  await click(view, 'button[data-action="new-download"]');
+  expect(dialogQuery('[data-testid="downloads-new-dialog"]')).not.toBeNull();
 }
 
 afterEach(() => {
@@ -397,7 +490,7 @@ describe('DownloadsPage 任务列表', () => {
     view.unmount();
   });
 
-  it('空列表给「下载最近 90 天」模板', async () => {
+  it('空列表的模板打开新建表单并预填近 90 天，不再直接建任务', async () => {
     const { api, trace } = makeApi({ intents: [] });
     const view = await openDownloads(api);
 
@@ -406,13 +499,26 @@ describe('DownloadsPage 任务列表', () => {
     expect(cta?.textContent).toContain(DICT_ZH['downloads.empty.cta']);
 
     await click(view, 'button[data-action="template-90d"]');
-    expect(trace.created).toHaveLength(1);
+    // 模板只是预填:点开它不等于提交,一个写请求都不该发。
+    expect(trace.created).toHaveLength(0);
+    expect(dialogQuery('[data-testid="downloads-new-dialog"]')).not.toBeNull();
+    expect(dialogQuery('button[data-action="from-90d"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect((dialogQuery('[data-testid="downloads-new-market"]') as HTMLSelectElement).value).toBe('binance::usdm');
+
+    await clickDialog('button[data-action="submit-new"]');
+    expect(trace.createMethods).toEqual(['static']);
     const input = trace.created[0]!;
     expect(input.action).toBe('static');
     expect(input.selector).toEqual({ kind: 'all' });
     expect(input.venue).toBe('binance');
     expect(input.marketType).toBe('usdm');
-    expect(input.to! - input.from).toBe(90 * DAY);
+    expect(input.tfs).toEqual(['1d']);
+    expect(input.from).toBe(startOfDayLocal(Date.now()) - 90 * DAY);
+    // 结束日期是今天,并且按现在截断:host 拒绝未来的 to。
+    expect(input.to).toBeDefined();
+    expect(input.to!).toBeGreaterThanOrEqual(input.from);
+    expect(input.to!).toBeLessThanOrEqual(Date.now());
+    expect(dialogQuery('[data-testid="downloads-new-dialog"]')).toBeNull();
 
     view.unmount();
   });
@@ -685,6 +791,190 @@ describe('DownloadsPage 任务列表', () => {
     expect(view.query('[data-testid="downloads-task-error"]')?.textContent).toContain('行情湖离线');
     expect(view.query('button[data-action="retry-load"]')).not.toBeNull();
     expect(view.query('[data-testid="downloads-task-loading"]')).toBeNull();
+
+    view.unmount();
+  });
+});
+
+describe('新建下载与日期弹窗', () => {
+  it('static 必须选结束日期，latest/follow 隐藏结束日期', async () => {
+    const { api, trace } = makeApi({ intents: [] });
+    const view = await openDownloads(api);
+    await openNewDialog(view);
+
+    // static(默认):有结束日期入口,没选就提交只报错、不发写请求。
+    expect(dialogQuery('button[data-action="pick-to"]')).not.toBeNull();
+    await clickDialog('button[data-action="submit-new"]');
+    expect(trace.created).toHaveLength(0);
+    expect(dialogQuery('[data-testid="downloads-new-error"]')?.textContent).toContain(DICT_ZH['downloads.new.error.to']);
+
+    // 选一天之后再提交:走 createStatic,to 是那一天的最后一刻。
+    const dayOne = dayOneOfThisMonth();
+    await clickDialog('button[data-action="pick-to"]');
+    await clickDialog(`[data-action="date-day"][data-day="${dayOne}"]`);
+    expect(dialogQuery('button[data-action="pick-to"]')?.textContent).toContain(formatDayLocal(dayOne));
+    await clickDialog('button[data-action="submit-new"]');
+    expect(trace.createMethods).toEqual(['static']);
+    const range = trace.created[0]!;
+    expect(range.action).toBe('static');
+    expect(range.from).toBe(startOfDayLocal(Date.now()) - 30 * DAY);
+    // 结束日期=那一天的最后一刻;若是今天则按现在截断(host 拒绝未来)。
+    expect(range.to!).toBeGreaterThanOrEqual(dayOne);
+    expect(range.to!).toBeLessThanOrEqual(Math.min(dayOne + DAY - 1, Date.now()));
+
+    // latest:没有结束日期入口,也不带 to 提交。
+    await openNewDialog(view);
+    await clickDialog('button[data-action="action-latest"]');
+    expect(dialogQuery('button[data-action="pick-to"]')).toBeNull();
+    await clickDialog('button[data-action="submit-new"]');
+    expect(trace.createMethods).toEqual(['static', 'latest']);
+    expect(trace.created[1]!.action).toBe('latest');
+    expect(trace.created[1]!.to).toBeUndefined();
+
+    // follow。
+    await openNewDialog(view);
+    await clickDialog('button[data-action="action-follow"]');
+    expect(dialogQuery('button[data-action="pick-to"]')).toBeNull();
+    await clickDialog('button[data-action="submit-new"]');
+    expect(trace.createMethods).toEqual(['static', 'latest', 'follow']);
+    expect(trace.created[2]!.action).toBe('follow');
+    expect(trace.created[2]!.to).toBeUndefined();
+
+    view.unmount();
+  });
+
+  it('自定义开始时间打开日期弹窗，精确到日，未来日期禁用', async () => {
+    const { api, trace } = makeApi({ intents: [] });
+    const view = await openDownloads(api);
+    await openNewDialog(view);
+
+    await clickDialog('button[data-action="from-custom"]');
+    expect(dialogQuery('[data-testid="downloads-date-dialog"]')).not.toBeNull();
+
+    const todayStart = startOfDayLocal(Date.now());
+    const monthLabel = dialogQuery('[data-testid="downloads-date-month"]')?.textContent ?? '';
+    expect(monthLabel).toContain(String(new Date().getFullYear()));
+    // 未来日期一个都点不动(host 对 from/to > now 回 400,让用户先点再报错是把校验放错位置)。
+    for (const cell of dialogQueryAll('[data-action="date-day"]')) {
+      const day = Number(cell.getAttribute('data-day'));
+      if (day > todayStart) expect(cell.hasAttribute('disabled'), String(day)).toBe(true);
+    }
+
+    const dayOne = dayOneOfThisMonth();
+    await clickDialog(`[data-action="date-day"][data-day="${dayOne}"]`);
+    // 选完就关:日期弹窗只负责回填一天,不追加一个「确定」。
+    expect(dialogQuery('[data-testid="downloads-date-dialog"]')).toBeNull();
+    expect(dialogQuery('button[data-action="from-custom"]')?.textContent).toContain(formatDayLocal(dayOne));
+
+    // 精确到日:回传的是本地零点,不是「点了这一天的某个时刻」。
+    await clickDialog('button[data-action="action-latest"]');
+    await clickDialog('button[data-action="submit-new"]');
+    const input = trace.created[0]!;
+    expect(input.from).toBe(dayOne);
+    expect(new Date(input.from).getHours()).toBe(0);
+
+    view.unmount();
+  });
+
+  it('只读实例禁用新建入口与提交', async () => {
+    const { api } = makeApi({ readOnly: true, intents: [] });
+    const view = await openDownloads(api);
+    expect(view.query('button[data-action="new-download"]')?.hasAttribute('disabled')).toBe(true);
+    view.unmount();
+
+    // 直接挂表单:手里已经有表单也不能靠点提交绕过只读。
+    const onSubmit = vi.fn();
+    const dialog = mount(
+      <NewDownloadDialog t={t} api={api} markets={[marketOf()]} readOnly onCancel={() => { /* 不关 */ }} onSubmit={onSubmit} />,
+    );
+    const submit = dialogQuery('button[data-action="submit-new"]') as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    await flush(() => { submit.click(); });
+    expect(onSubmit).not.toHaveBeenCalled();
+    dialog.unmount();
+  });
+});
+
+describe('标的选择弹窗', () => {
+  /** 打开表单 → 选「指定标的」→ 开选择器。 */
+  async function openPicker(view: Mounted): Promise<void> {
+    await openNewDialog(view);
+    await clickDialog('button[data-action="selector-list"]');
+    await clickDialog('button[data-action="pick-symbols"]');
+    expect(dialogQuery('[data-testid="downloads-symbol-dialog"]')).not.toBeNull();
+  }
+
+  it('搜索走服务端、多选、确定回填', async () => {
+    const { api, trace } = makeApi({ intents: [] });
+    const view = await openDownloads(api);
+    await openPicker(view);
+
+    // 目录来自 listSymbols:不是客户端编的,也不是宿主市场表里的数字。
+    expect(trace.symbolQueries[0]?.venue).toBe('binance');
+    expect(trace.symbolQueries[0]?.marketType).toBe('usdm');
+    expect(trace.symbolQueries[0]?.order).toBe('symbol');
+
+    await typeDialog('[data-testid="downloads-symbol-search"]', 'eth');
+    await flush(() => {});
+    expect(trace.symbolQueries.at(-1)?.q).toBe('eth');
+    expect(dialogQueryAll('[data-action="symbol-row"]').map((one) => one.getAttribute('data-symbol'))).toEqual(['ETHUSDT']);
+
+    await typeDialog('[data-testid="downloads-symbol-search"]', '');
+    await flush(() => {});
+    await clickDialog('[data-action="symbol-row"][data-symbol="BTCUSDT"]');
+    await clickDialog('[data-action="symbol-row"][data-symbol="ETHUSDT"]');
+    const panel = dialogQuery('[data-testid="downloads-symbol-selected"]');
+    expect(panel?.textContent).toContain('BTCUSDT');
+    expect(panel?.textContent).toContain('ETHUSDT');
+
+    await clickDialog('button[data-action="symbol-apply"]');
+    expect(dialogQuery('[data-testid="downloads-symbol-dialog"]')).toBeNull();
+    expect(dialogQuery('[data-testid="downloads-new-selected-count"]')?.textContent)
+      .toBe(interpolate(DICT_ZH['downloads.new.selector.selected'], { count: 2 }));
+
+    await clickDialog('button[data-action="action-latest"]');
+    await clickDialog('button[data-action="submit-new"]');
+    expect(trace.created[0]!.selector).toEqual({ kind: 'list', symbols: ['BTCUSDT', 'ETHUSDT'] });
+
+    view.unmount();
+  });
+
+  it('取消不改变已选', async () => {
+    const { api, trace } = makeApi({ intents: [] });
+    const view = await openDownloads(api);
+    await openPicker(view);
+    await clickDialog('[data-action="symbol-row"][data-symbol="BTCUSDT"]');
+    await clickDialog('button[data-action="symbol-apply"]');
+    expect(dialogQuery('[data-testid="downloads-new-selected-count"]')?.textContent)
+      .toBe(interpolate(DICT_ZH['downloads.new.selector.selected'], { count: 1 }));
+
+    // 再开一次,勾了 ETH 之后取消:本地选择丢弃,原选择留着。
+    await clickDialog('button[data-action="pick-symbols"]');
+    await clickDialog('[data-action="symbol-row"][data-symbol="ETHUSDT"]');
+    await clickDialog('button[data-action="symbol-cancel"]');
+    expect(dialogQuery('[data-testid="downloads-symbol-dialog"]')).toBeNull();
+    expect(dialogQuery('[data-testid="downloads-new-selected-count"]')?.textContent)
+      .toBe(interpolate(DICT_ZH['downloads.new.selector.selected'], { count: 1 }));
+
+    await clickDialog('button[data-action="action-latest"]');
+    await clickDialog('button[data-action="submit-new"]');
+    expect(trace.created[0]!.selector).toEqual({ kind: 'list', symbols: ['BTCUSDT'] });
+
+    view.unmount();
+  });
+
+  it('分页读到 cursor 为空,空结果有文案', async () => {
+    const { api, trace } = makeApi({ intents: [], symbols: [], symbolPageLimit: 100 });
+    const view = await openDownloads(api);
+    await openPicker(view);
+    await flush(() => {});
+    expect(dialogQuery('[data-testid="downloads-symbol-empty"]')?.textContent).toBe(DICT_ZH['downloads.symbol.empty']);
+
+    // 空目录也要有一个「确定」把 0 个标的带回去;此时表单提交必须挡住(否则 host 回 400)。
+    await clickDialog('button[data-action="symbol-apply"]');
+    await clickDialog('button[data-action="submit-new"]');
+    expect(trace.created).toHaveLength(0);
+    expect(dialogQuery('[data-testid="downloads-new-error"]')?.textContent).toContain(DICT_ZH['downloads.new.error.symbols']);
 
     view.unmount();
   });

@@ -16,11 +16,12 @@
  * ### 失败与空
  *
  * 读失败落到一句可重试的说明(重试点跟着失败点走,不让用户刷新页面 —— 刷新会丢
- * tab 与搜索条件);一条 Intent 都没有时落到「下载最近 90 天」模板。永不落进永恒的
- * 转圈。
+ * tab 与搜索条件);一条 Intent 都没有时落到「下载最近 90 天」模板 —— 它**打开**
+ * 新建表单并预填那 90 天,提交仍由用户点。永不落进永恒的转圈。
  *
  * 单条 Intent 的序列读失败**不**把整页压成错误:其余任务照常画,上方给一条「这些
  * 卡的进度不完整」的提醒。翻页撞到上限时同理给提醒 —— 静默截断会被读成「下完了」。
+ * 市场表(`listMarkets()`)读失败只挡住「新建」入口,理由与重试点同上。
  *
  * @module dsh-invest/client/components/downloads/downloads-page
  */
@@ -32,12 +33,16 @@ import {
   DownloadsRequestError,
   type CoverageSegmentView,
   type CoverageStatus,
+  type CreateDownloadInput,
   type DownloadsApi,
+  type MarketView,
   type SeriesView,
   type SeriesWantView,
 } from '../../downloads-api.ts';
 import { projectTasks, type TaskView } from '../../downloads-workspace.ts';
 import type { Translate } from '../../i18n.ts';
+import { startOfDay } from './date-picker-dialog.tsx';
+import { NewDownloadDialog, type NewDownloadPrefill } from './new-download-dialog.tsx';
 import { TaskList } from './task-list.tsx';
 
 /** 四个面板;顺序就是 tab 的显示顺序。 */
@@ -59,7 +64,6 @@ const SERIES_PAGE_LIMIT = 50;
 
 /** 「最近 90 天」模板的窗口。 */
 const TEMPLATE_DAYS = 90;
-const DAY_MS = 86_400_000;
 
 /** 页面的加载态。 */
 type LoadState =
@@ -72,6 +76,14 @@ type LoadState =
       readonly truncated: number;
       /** 序列读失败的 Intent 数：卡片保留，但进度不完整。 */
       readonly skipped: number;
+      /**
+       * `listMarkets()` 的结果:新建下载表单的市场下拉靠它。
+       *
+       * 读失败**不**把整页压成错误(任务列表不需要市场表),但「新建」入口必须停手:
+       * 拿一个空市场表去开表单,等于对用户说「没有可用市场」,而真相是一次读失败。
+       */
+      readonly markets: readonly MarketView[];
+      readonly marketsError: string | undefined;
     }
   | { readonly kind: 'error'; readonly message: string };
 
@@ -256,17 +268,24 @@ interface LoadedDownloads {
   readonly tasks: readonly TaskView[];
   readonly truncated: number;
   readonly skipped: number;
+  readonly markets: readonly MarketView[];
+  readonly marketsError: string | undefined;
 }
 
 /**
  * 读一次页面需要的全部事实。
  *
  * 单条 Intent 的序列读失败用 `allSettled` 跳过而不是整页失败:一条坏掉的 Intent 不该
- * 让另外 532 个标的一起消失。
+ * 让另外 532 个标的一起消失。市场表同理:它只服务新建表单,读失败不该让任务卡消失。
  * @param api - 行情湖客户端。
  * @returns 只读标记、投影后的任务卡与两类提醒计数。
  */
 async function loadDownloads(api: DownloadsApi): Promise<LoadedDownloads> {
+  // 市场和 Intent 并行读;市场表的失败就地折成一个可说的字符串,不进整页错误。
+  const marketRead = api.listMarkets().then(
+    (list) => ({ markets: list.markets as readonly MarketView[], error: undefined as string | undefined }),
+    (error: unknown) => ({ markets: [] as readonly MarketView[], error: messageOf(error) }),
+  );
   const [intents, suppressions] = await Promise.all([api.listIntents(), api.listSuppressions()]);
   // 每条 Intent 一次序列读:并发发出,但每条自己按 cursor 翻页。
   const results = await Promise.allSettled(intents.intents.map((intent) => allSeriesOf(api, intent.id)));
@@ -284,11 +303,14 @@ async function loadDownloads(api: DownloadsApi): Promise<LoadedDownloads> {
   // 每条 Intent 的行是按它自己的窗口裁过的;同一条序列的多行必须先合并,否则
   // projectTasks 会丢成员资格与另一段窗口。
   const series = mergeSeriesRows(rows);
+  const { markets, error } = await marketRead;
   return {
     readOnly: intents.readOnly,
     tasks: projectTasks(intents.intents, series, suppressions),
     truncated,
     skipped,
+    markets,
+    marketsError: error,
   };
 }
 
@@ -315,7 +337,11 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
   const [reloadKey, setReloadKey] = useState(0);
   const [actionError, setActionError] = useState<string | undefined>(undefined);
   const [detailTaskId, setDetailTaskId] = useState<string | undefined>(undefined);
+  /** 非 undefined 表示新建表单开着;值就是它的预填。 */
+  const [creating, setCreating] = useState<NewDownloadPrefill | undefined>(undefined);
   const readOnly = state.kind === 'ready' && state.readOnly;
+  const markets = state.kind === 'ready' ? state.markets : [];
+  const marketsError = state.kind === 'ready' ? state.marketsError : undefined;
 
   const reload = useCallback((): void => { setReloadKey((count) => count + 1); }, []);
 
@@ -378,30 +404,30 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
   }, [act]);
 
   /**
-   * 空列表的一键模板:对第一个可用市场拉最近 90 天的日线。
+   * 新建入口:一个对话框,不是一次写。
    *
-   * 只下日线而不是该市场的全部周期:模板是「先把最近 90 天跑起来」,全套周期交给新建
-   * 下载对话框(后续任务)接管这个入口。只读实例上按钮禁用,处理函数也再挡一次。
+   * 空态模板只是把对话框**预填**成近 90 天(起点 preset + 今天的结束日期),提交仍要
+   * 用户点一下。F4 曾经在这里直接建任务,和「新建下载」并排放会变成两套入口。
    */
-  const startTemplate = useCallback((): void => {
+  const openNew = useCallback((prefill?: NewDownloadPrefill): void => {
     if (readOnly) return;
-    act(async (target) => {
-      const markets = await target.listMarkets();
-      const market = markets.markets.find((one) => one.enabled && one.symbols > 0);
-      if (market === undefined) throw new Error(t('downloads.empty.noMarket'));
-      const to = Date.now();
-      await target.createStatic({
-        action: 'static',
-        venue: market.venue,
-        marketType: market.marketType,
-        selector: { kind: 'all' },
-        kinds: market.kinds,
-        tfs: ['1d'],
-        from: to - TEMPLATE_DAYS * DAY_MS,
-        to,
-      });
-    });
-  }, [act, readOnly, t]);
+    setCreating(prefill ?? {});
+  }, [readOnly]);
+
+  /**
+   * 提交新建:先把对话框收起来,再走 `act` 发写请求。
+   *
+   * 失败时错误条落在页面上(409 只读也走同一条),对话框不重开 —— 用户刚填的东西
+   * 已经发出去了,重新打开一个表单只会让人以为没提交。
+   */
+  const createDownload = useCallback((input: CreateDownloadInput): void => {
+    setCreating(undefined);
+    act((target) => (input.action === 'static'
+      ? target.createStatic(input)
+      : input.action === 'latest'
+        ? target.createLatest(input)
+        : target.subscribe(input)));
+  }, [act]);
 
   const tasks = state.kind === 'ready' ? state.tasks : [];
   const detail = detailTaskId === undefined ? undefined : tasks.find((task) => task.taskId === detailTaskId);
@@ -439,6 +465,18 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
               </button>
             </div>
           ) : null}
+          {/*
+            * 市场表读失败只影响「新建」:任务列表照常画,但表单不能拿一个空市场表开出来
+            * —— 那会把一次读失败说成「没有可用市场」。
+            */}
+          {state.marketsError === undefined ? null : (
+            <div className="dsh-invest-downloads-notice" data-testid="downloads-markets-error" role="alert">
+              <span>{t('downloads.new.marketsError')} {state.marketsError}</span>
+              <button type="button" className="dsh-invest-downloads-action" data-action="retry-markets" onClick={reload}>
+                {t('error.retry')}
+              </button>
+            </div>
+          )}
           <TaskList
             t={t}
             tasks={tasks}
@@ -447,7 +485,10 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
             onResume={(intentIds) => { writeAll(intentIds, (target, intentId) => target.resumeIntent(intentId)); }}
             onRetry={(intentIds) => { writeAll(intentIds, (target, intentId) => target.retryIntent(intentId)); }}
             onDetail={setDetailTaskId}
-            onNew={startTemplate}
+            onNew={() => {
+              // 模板 = 预填今天的 90 天窗口,而不是替用户按下提交。
+              openNew({ fromDays: TEMPLATE_DAYS, to: startOfDay(Date.now()) });
+            }}
           />
           {detail === undefined ? null : (
             <div className="dsh-invest-downloads-detail" data-testid="downloads-task-detail">
@@ -473,6 +514,20 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
           {t('downloads.back')}
         </button>
         <h2 className="dsh-invest-downloads-title">{t('downloads.title')}</h2>
+        {/*
+          * 唯一的「新建」入口:空态那块模板也只是打开这个对话框,不再是第二条写路径。
+          * 只读与「市场表还没读到 / 读失败」都禁用:前者是权限,后者是拿不到可选市场
+          * —— 把「还不知道」画成一个能点的按钮,只会让用户点开一个空下拉。
+          */}
+        <button
+          type="button"
+          className="dsh-invest-downloads-action is-primary dsh-invest-downloads-new"
+          data-action="new-download"
+          disabled={state.kind !== 'ready' || readOnly || marketsError !== undefined}
+          onClick={() => { openNew(); }}
+        >
+          {t('downloads.new.open')}
+        </button>
       </div>
       {/*
         * 只读是写操作的禁用条件:黄条只在 `listIntents()` 明确回报 readOnly 时画。
@@ -521,6 +576,17 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
             : <p className="dsh-invest-downloads-placeholder">{t('downloads.panelEmpty')}</p>}
         </div>
       ))}
+      {creating === undefined ? null : (
+        <NewDownloadDialog
+          t={t}
+          api={client}
+          markets={markets}
+          readOnly={readOnly}
+          initial={creating}
+          onCancel={() => { setCreating(undefined); }}
+          onSubmit={createDownload}
+        />
+      )}
     </section>
   );
 }
