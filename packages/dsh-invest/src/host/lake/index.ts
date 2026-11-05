@@ -422,13 +422,6 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
           });
         }
         if (!readOnly) {
-          /*
-           * 名录先刷一遍：新湖上这是 `/lake/markets` 与「新建下载」标的选择器的唯一数据
-           * 来源。失败不阻断启动 —— `/lake/markets` 会在零标的时改用实时目录兜底。
-           */
-          await instruments.maybeRefresh().catch((error: unknown) => {
-            warn(`[lake] 名录刷新失败: ${error instanceof Error ? error.message : String(error)}`);
-          });
           await sweepCompaction({ root, cache: ensureCache() as LakeCache, warn, now, force: true });
         }
         if (closed) return;
@@ -457,6 +450,17 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
         for (const timer of [tick, sweep, budget, catalog]) {
           timer.unref();
           timers.push(timer);
+        }
+        if (!readOnly) {
+          /*
+           * 名录刷新**放后台**：ccxt 一家就 100+ 驱动 × 2 市场，串行 await 会把这些网络
+           * 调用排在调度器第一拍之前（E2E 里卡片两分钟没从 queued 动过）。定时器已经
+           * 起好了，这里只管把第一批目录灌进去；失败不阻断启动 —— `/lake/markets` 会在
+           * 索引为空时改用实时目录兜底。
+           */
+          void instruments.maybeRefresh().catch((error: unknown) => {
+            warn(`[lake] 名录刷新失败: ${error instanceof Error ? error.message : String(error)}`);
+          });
         }
       })().catch((error: unknown) => {
         warn(`[lake] 启动失败: ${error instanceof Error ? error.message : String(error)}`);
