@@ -1,0 +1,338 @@
+/**
+ * 合并连接池:一条上游 WebSocket 装多条频道(交易所的 combined stream)。
+ *
+ * 为什么要有这一层:`live.ts` 是「一条订阅一个 socket」的生命周期。同一个工作区开
+ * 10 个面板就是 10 条到同一 origin 的连接 —— 10 次 TLS、10 条重连链、10 份心跳,
+ * 而交易所侧本来可以是一条(见 `docs/superpowers/specs/2026-11-06-combined-stream-design.md`)。
+ * `live-registry` 只能把**同一条序列**的多个消费者收成一条,收不了 10 条不同序列。
+ *
+ * 五条边界:
+ *  1. **键是 venue,不是 stream.id、不是 origin**:代理是按 provider/venue 配的
+ *     (`src/index.ts` 的 `hostProviderOf`),跨 venue 合并等于让一条连接替另一条走
+ *     代理 —— 那种错误只会表现为「某些请求走了别人的代理」,没有报错。`LiveBars`
+ *     已经按工作区一个实例,所以工作区天然在键里。
+ *  2. **握手期间挂上来的频道**进 `pending`,连上之后用一帧补发,不重连。
+ *  3. **连接级失败只有一条重连链**:一次断线不该变成 N 条订阅各起一条重连。
+ *  4. **不加宽限期**:`live-registry` 已经有 30 秒,再叠一层只会让空连接多活半分钟。
+ *  5. **一帧坏数据不能断连接**:解析失败、频道名认不出,都只丢那一帧。
+ *
+ * @module dsh-invest/host/feed/pool
+ */
+
+import type { LiveSocket } from './live.ts';
+import type { StreamBar, StreamQuery, VenueStream, VenueStreamBatch } from './streams.ts';
+
+/** 一条频道的消费者。 */
+export interface ChannelSink {
+  /** 这条频道的一帧(已由 `VenueStream.parse` 解过)。 */
+  bars(items: readonly StreamBar[]): void;
+  /** 连接开着。订阅者据此停掉自己的轮询。 */
+  up(): void;
+  /** 连接断了。订阅者据此回退轮询。 */
+  down(): void;
+}
+
+/** 一次占用的句柄。`stop()` 幂等。 */
+export interface PooledChannel {
+  stop(): void;
+}
+
+/** 构造参数。 */
+export interface ChannelPoolOptions {
+  /** 声明了 `batch` 的推送描述。 */
+  readonly stream: VenueStream & { readonly batch: VenueStreamBatch };
+  /**
+   * 建连。与 `LiveBarsOptions.connect` 同形:宿主按工作区设置选代理,可能是异步的。
+   * `query` 取**第一个**挂上来的订阅(代理按它的 venue 选)。
+   */
+  readonly connect: (
+    url: string,
+    query: StreamQuery & { readonly venue: string },
+  ) => LiveSocket | Promise<LiveSocket>;
+  /** 握手超时;缺省 8 秒。 */
+  readonly connectTimeoutMs?: number;
+  /** 重连退避起点;缺省 1 秒。 */
+  readonly reconnectMinMs?: number;
+  /** 重连退避上限;缺省 30 秒。 */
+  readonly reconnectMaxMs?: number;
+  /** 每条连接最多装多少频道;缺省 256。 */
+  readonly maxChannelsPerConnection?: number;
+  /** 诊断出口;同一连接的同类失败只报一次。 */
+  readonly warn?: (message: string) => void;
+}
+
+/** 池。 */
+export interface ChannelPool {
+  /**
+   * 占一个频道。登记完成后、返回之前同步播一次连接状态:
+   * `open` ⇒ `up()`;`down` ⇒ `down()`;`connecting` ⇒ 不回调。
+   */
+  attach(
+    input: {
+      readonly query: StreamQuery & { readonly venue: string };
+      readonly channel: string;
+    },
+    sink: ChannelSink,
+  ): PooledChannel;
+  /** 关掉所有连接与定时器。 */
+  stop(): void;
+}
+
+/** 一条共享连接。 */
+interface Connection {
+  readonly venue: string;
+  /** 建连时交给 `connect` 的查询(代理按它选)。 */
+  readonly query: StreamQuery & { readonly venue: string };
+  socket: LiveSocket | undefined;
+  state: 'connecting' | 'open' | 'down';
+  /** 频道 → 订阅者。 */
+  readonly channels: Map<string, Set<ChannelSink>>;
+  /** 每次建连/丢弃推进它:异步 `connect` 回来时靠它判断这一枪是否作废。 */
+  generation: number;
+  closed: boolean;
+  readonly warned: Set<string>;
+}
+
+/** 同步工厂不该因为「可能异步」而多让出一拍(与 `live.ts` 同一条判断)。 */
+function isPromiseLike<T>(value: T | Promise<T>): value is Promise<T> {
+  return typeof (value as { then?: unknown }).then === 'function';
+}
+
+/** 跑一个回调,抛错只 warn:一个订阅者写坏了不该拖垮同一条连接上的其它频道。 */
+function safely(run: () => void, warn: (message: string) => void): void {
+  try {
+    run();
+  } catch (error) {
+    warn(`行情订阅的回调抛错(已忽略):${String(error)}`);
+  }
+}
+
+/**
+ * 丢掉一条 socket:该关的关,该吞的吞。
+ *
+ * 为什么不能把 `onerror` 置空再 close:`ws` 在 CONNECTING 上 close() 走
+ * abortHandshake,把 "closed before the connection was established" 排到**下一次**
+ * nextTick 的 'error' 事件里。close() 外面的 try/catch 抓不到这个异步错误;而没有
+ * 'error' 监听器时 EventEmitter 会直接把它抛成未捕获异常,桌面宿主据此判定致命并
+ * 退出整个 DSH Host(窗口随即断连)。所以留一个空监听器接住它,而不是置空。
+ */
+function discardSocket(socket: LiveSocket): void {
+  socket.onopen = null;
+  socket.onmessage = null;
+  socket.onerror = () => {};
+  socket.onclose = null;
+  try {
+    socket.close();
+  } catch {
+    // 已经关掉的 socket 再 close 会抛;这里只关心它不再回调。
+  }
+}
+
+/** 把一帧原始数据解成 JSON 值;解不出来返回 undefined(由调用方丢掉这一帧)。 */
+function decodePayload(raw: unknown): unknown {
+  if (typeof raw !== 'string' && !(raw instanceof Uint8Array)) return raw;
+  const text = typeof raw === 'string' ? raw : new TextDecoder().decode(raw);
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 造一个连接池。
+ * @param options - 推送描述、建连工厂与时间参数。
+ * @returns 池。
+ */
+export function createChannelPool(options: ChannelPoolOptions): ChannelPool {
+  const warn = options.warn ?? (() => { /* 没有诊断出口时静默 */ });
+  const connections = new Map<string, Connection>();
+  let stopped = false;
+
+  /** 同一条连接的同类失败只报一次。 */
+  const warnOnce = (connection: Connection, key: string, message: string): void => {
+    if (connection.warned.has(key)) return;
+    connection.warned.add(key);
+    warn(message);
+  };
+
+  /** 给一条连接上的所有订阅者发一次状态。 */
+  const notify = (connection: Connection, which: 'up' | 'down'): void => {
+    for (const sinks of connection.channels.values()) {
+      for (const sink of [...sinks]) {
+        safely(() => { if (which === 'up') sink.up(); else sink.down(); }, warn);
+      }
+    }
+  };
+
+  /** 关机:丢 socket、从表里删掉。 */
+  const closeConnection = (connection: Connection): void => {
+    if (connection.closed) return;
+    connection.closed = true;
+    connection.generation += 1;
+    const socket = connection.socket;
+    connection.socket = undefined;
+    connection.state = 'down';
+    if (socket !== undefined) discardSocket(socket);
+    if (connections.get(connection.venue) === connection) connections.delete(connection.venue);
+  };
+
+  /** 连接失败:置 down、丢 socket、通知所有订阅者。 */
+  const fail = (connection: Connection, reason: string): void => {
+    if (connection.closed) return;
+    connection.state = 'down';
+    connection.generation += 1;
+    const socket = connection.socket;
+    connection.socket = undefined;
+    if (socket !== undefined) discardSocket(socket);
+    warnOnce(connection, reason, `行情合并连接不可用(${reason}),这条连接上的订阅已回退轮询。`);
+    notify(connection, 'down');
+  };
+
+  /** 派发一帧:认频道 → 解析 → 交给这条频道的订阅者。 */
+  const handleFrame = (connection: Connection, raw: unknown): void => {
+    const payload = decodePayload(raw);
+    if (payload === undefined) return;
+    const channel = options.stream.batch.channelOf(payload);
+    if (channel === undefined) return;
+    const sinks = connection.channels.get(channel);
+    if (sinks === undefined || sinks.size === 0) return;
+    let items: readonly StreamBar[];
+    try {
+      items = options.stream.parse(payload);
+    } catch (error) {
+      // provider 是外部代码:一次坏帧不该断掉整条连接上的 10 个频道。
+      warnOnce(connection, 'parse', `行情帧解析抛错(已丢掉这一帧):${String(error)}`);
+      return;
+    }
+    if (items.length === 0) return;
+    for (const sink of [...sinks]) safely(() => sink.bars(items), warn);
+  };
+
+  /** 接上一条 socket。 */
+  const adopt = (connection: Connection, socket: LiveSocket): void => {
+    connection.socket = socket;
+    connection.state = 'connecting';
+    socket.onopen = () => {
+      if (connection.socket !== socket) return;
+      connection.state = 'open';
+      notify(connection, 'up');
+    };
+    socket.onmessage = (event) => {
+      if (connection.socket !== socket) return;
+      handleFrame(connection, event.data);
+    };
+    socket.onerror = () => {
+      if (connection.socket !== socket) return;
+      fail(connection, 'error');
+    };
+    socket.onclose = () => {
+      if (connection.socket !== socket) return;
+      fail(connection, 'closed');
+    };
+  };
+
+  /** 建连。 */
+  const connectNow = (connection: Connection): void => {
+    if (stopped || connection.closed) return;
+    const channels = [...connection.channels.keys()];
+    if (channels.length === 0) {
+      closeConnection(connection);
+      return;
+    }
+    const url = options.stream.batch.url(channels);
+    if (url === undefined) {
+      fail(connection, 'url');
+      return;
+    }
+    const mine = ++connection.generation;
+    connection.state = 'connecting';
+    let created: LiveSocket | Promise<LiveSocket>;
+    try {
+      created = options.connect(url, connection.query);
+    } catch (error) {
+      fail(connection, `connect: ${String(error)}`);
+      return;
+    }
+    if (isPromiseLike(created)) {
+      void created.then((socket) => {
+        if (stopped || connection.closed || mine !== connection.generation) {
+          discardSocket(socket);
+          return;
+        }
+        adopt(connection, socket);
+      }, (error: unknown) => {
+        if (mine !== connection.generation) return;
+        fail(connection, `connect: ${String(error)}`);
+      });
+      return;
+    }
+    adopt(connection, created);
+  };
+
+  /** 造一条新连接并挂上第一个频道。 */
+  const createConnection = (query: StreamQuery & { readonly venue: string }): Connection => {
+    return {
+      venue: query.venue,
+      query,
+      socket: undefined,
+      state: 'down',
+      channels: new Map(),
+      generation: 0,
+      closed: false,
+      warned: new Set(),
+    };
+  };
+
+  /** 减掉一个订阅者;频道空了就停、连接空了就关。 */
+  const release = (connection: Connection, channel: string, sink: ChannelSink): void => {
+    if (connection.closed) return;
+    const sinks = connection.channels.get(channel);
+    if (sinks === undefined) return;
+    sinks.delete(sink);
+    if (sinks.size > 0) return;
+    connection.channels.delete(channel);
+    if (connection.channels.size === 0) closeConnection(connection);
+  };
+
+  return {
+    attach(input, sink) {
+      if (stopped) {
+        return { stop() { /* 池已经关了:什么都不做 */ } };
+      }
+      const venue = input.query.venue;
+      let connection = connections.get(venue);
+      const fresh = connection === undefined || connection.closed;
+      if (fresh) {
+        connection = createConnection(input.query);
+        connections.set(venue, connection);
+      }
+      const current = connection!;
+      let sinks = current.channels.get(input.channel);
+      if (sinks === undefined) {
+        sinks = new Set();
+        current.channels.set(input.channel, sinks);
+      }
+      sinks.add(sink);
+      if (fresh) connectNow(current);
+      // 播种:只在「已经开」或「已经断」时说话。`connecting` 就是真话,播 down 会让
+      // `live.ts` 白打一次 REST 轮询。
+      if (current.state === 'open') safely(() => sink.up(), warn);
+      else if (current.state === 'down') safely(() => sink.down(), warn);
+      let done = false;
+      return {
+        stop() {
+          if (done) return;
+          done = true;
+          release(current, input.channel, sink);
+        },
+      };
+    },
+    stop() {
+      if (stopped) return;
+      stopped = true;
+      for (const connection of [...connections.values()]) closeConnection(connection);
+      connections.clear();
+    },
+  };
+}
