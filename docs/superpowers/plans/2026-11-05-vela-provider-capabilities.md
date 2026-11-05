@@ -449,4 +449,4 @@ Task 6 依赖 Task 3 的 `VenueSymbol.clock` 与 Task 4 的路由；Task 7 依�
 - **`ProviderInfo.requiresApiKey`**：`Venue.requiresApiKey` → `/sources` → `info()`；FMP 与长桥声明为 true（值始终由宿主设置/凭据面持有）。
 - **`capabilitiesFor(ticker)`**：`Venue.capabilitiesFor` 经 `/symbol` 的 `capabilities` 下发；客户端在 `getSymbolInfo` 时缓存，之后同步返回，缺省回退 venue 级。
 - **`holidays`**：A 股（沪深 2026 安排）、美股（NYSE 2026）、港股（HKEX CT/075/25）、新加坡（MOM 2026）写进各 provider 的 clock；半日市不建模。
-- **明确非目标**：`configure()` 仍是空操作（客户端没有凭据/代理可配）；股票源没有可靠图标源，`resolveSymbolIcon` 继续返回 undefined。
+- **明确非目标**：`configure()` 仍是空操作（客户端没有凭据/代理可配）；FMP 用官方 image-stock 图标，A 股/港股没有可靠图标源，`resolveSymbolIcon` 继续返回 undefined。

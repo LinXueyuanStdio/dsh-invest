@@ -218,8 +218,8 @@ calendar?(venue: string, ticker: string, range: {
 - `configure()` 仍是空操作：凭据/代理/限速都在宿主设置与凭据面，客户端没有可配的。
 - 不做跨午夜 session（如部分期货夜盘）；`normalizeVenueClock` 直接拒绝。
 - **不建模半日市**：HK 的 2/16、12/24、12/31 等提前收盘仍按整段常规时段处理。
-- 股票源暂不提供标的图标（没有可靠、CORS 干净的图标源）；缺省返回 `undefined`，
-  让 Vela 用首字母兜底。
+- 股票图标只做了 FMP（`financialmodelingprep.com/image-stock/{ticker}.png`，CORS 干净）；
+  A 股/港股没有可靠、CORS 干净的图标源，继续返回 `undefined` 让 Vela 用首字母兜底。
 - 不把行情湖的 `MarketCalendar` 与 feed 时钟合并：lake 要求周末显式列进
   `holidays`，feed 默认周末休市，两套口径先在各自文件里写清。
 - 不改 provider id、不改落盘布局、不新增 provider 包。
