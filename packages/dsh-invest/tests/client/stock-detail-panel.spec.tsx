@@ -3,6 +3,7 @@ import { act } from 'react';
 import { StockDetailPanel, type DetailTabStore, type StockDetailChart } from '../../src/client/components/stock-detail-panel.tsx';
 import { mountStockDetailPanel } from '../../src/client/chart/stock-detail-panel.ts';
 import type { DetailApi } from '../../src/client/detail-api.ts';
+import type { ProfileSection } from '../../src/shared/detail.ts';
 import { flush, mount } from './helpers/kit.ts';
 
 function fakeApi(): DetailApi {
@@ -133,5 +134,229 @@ describe('mountStockDetailPanel', () => {
     expect(body.style.padding).toBe('');
     expect(body.style.overflow).toBe('');
     document.body.replaceChildren();
+  });
+});
+
+function makeApi(overrides: Partial<DetailApi> = {}): DetailApi {
+  const never = () => new Promise<never>(() => {});
+  return {
+    news: vi.fn(never) as never,
+    profile: vi.fn(never) as never,
+    depth: vi.fn(never) as never,
+    ...overrides,
+  };
+}
+
+function renderWith(api: DetailApi, options: { tab?: 'news' | 'profile' | 'depth'; visibilityRoot?: HTMLElement } = {}) {
+  return renderPanel({
+    tabStore: fakeTabStore(options.tab),
+    ...(options.visibilityRoot === undefined ? {} : { visibilityRoot: options.visibilityRoot }),
+    // renderPanel 目前只接受 chart/tabStore/headerSlot；这里直接 mount 以便传 api/visibilityRoot
+  });
+}
+
+describe('news tab', () => {
+  test('列表、来源/时间、外链与加载更多', async () => {
+    const pages = [
+      {
+        ok: true as const,
+        section: 'news' as const,
+        source: { id: 'eastmoney:stock', label: { zh: '东方财富', en: 'Eastmoney' } },
+        asOf: Date.parse('2026-11-05T10:00:00+08:00'),
+        fetchedAt: Date.parse('2026-11-05T10:01:00+08:00'),
+        data: {
+          items: [
+            { id: '1', title: '第一条', source: '证券时报', publishedAt: Date.now() - 60_000, url: 'https://example.com/1' },
+            { id: '2', title: '第二条', source: '东财', publishedAt: Date.now() - 3_600_000 },
+          ],
+          nextCursor: '2',
+        },
+      },
+      {
+        ok: true as const,
+        section: 'news' as const,
+        source: { id: 'eastmoney:stock', label: { zh: '东方财富', en: 'Eastmoney' } },
+        asOf: Date.now(),
+        fetchedAt: Date.now(),
+        data: { items: [{ id: '3', title: '第三条', source: '东财', publishedAt: Date.now() }] },
+      },
+    ];
+    const news = vi.fn(async () => pages.shift()!);
+    const api = makeApi({ news: news as never });
+    const headerSlot = document.createElement('div');
+    document.body.append(headerSlot);
+    const view = mount(
+      <StockDetailPanel chart={fakeChart()} locale="zh" api={api} tabStore={fakeTabStore()} headerSlot={headerSlot} />,
+    );
+    await flush(async () => {});
+    const items = view.queryAll('[data-testid="stock-detail-news-item"]');
+    expect(items).toHaveLength(2);
+    expect(items[0]?.textContent).toContain('第一条');
+    expect(items[0]?.getAttribute('target')).toBe('_blank');
+    expect(items[0]?.getAttribute('rel')).toContain('noopener');
+    expect(view.query('[data-testid="stock-detail-source"]')?.textContent).toContain('东方财富');
+    await flush(async () => {
+      (view.query('[data-testid="stock-detail-news-more"]') as HTMLButtonElement).click();
+    });
+    await flush(async () => {});
+    expect(view.queryAll('[data-testid="stock-detail-news-item"]')).toHaveLength(3);
+    expect(view.query('[data-testid="stock-detail-news-more"]')).toBeNull();
+    view.unmount();
+    document.body.replaceChildren();
+  });
+
+  test('not-covered → 空态；502 → 错误卡 + 重试', async () => {
+    const api = makeApi({
+      news: vi.fn(async () => ({ ok: false as const, code: 'not-covered' as const, message: '没有资讯。', retryable: false })) as never,
+    });
+    const headerSlot = document.createElement('div');
+    document.body.append(headerSlot);
+    const view = mount(<StockDetailPanel chart={fakeChart()} locale="zh" api={api} tabStore={fakeTabStore()} headerSlot={headerSlot} />);
+    await flush(async () => {});
+    expect(view.query('[data-testid="stock-detail-empty"]')?.textContent).toContain('没有资讯');
+    view.unmount();
+    document.body.replaceChildren();
+
+    const api2 = makeApi({
+      news: vi.fn(async () => ({ ok: false as const, code: 'upstream-error' as const, message: '崩了', retryable: true })) as never,
+    });
+    const slot2 = document.createElement('div');
+    document.body.append(slot2);
+    const view2 = mount(<StockDetailPanel chart={fakeChart()} locale="zh" api={api2} tabStore={fakeTabStore()} headerSlot={slot2} />);
+    await flush(async () => {});
+    expect(view2.query('[data-testid="stock-detail-error"]')?.textContent).toContain('崩了');
+    expect(view2.query('[data-testid="stock-detail-retry"]')).not.toBeNull();
+    view2.unmount();
+    document.body.replaceChildren();
+  });
+});
+
+describe('profile tab', () => {
+  const sections: ProfileSection[] = Array.from({ length: 15 }, (_, index) => ({
+    id: `s${index + 1}`,
+    title: `第${index + 1}段`,
+    kind: 'facts',
+    facts: [{ label: '字段', value: `值${index + 1}` }],
+  }));
+  sections[3] = { id: 's4', title: '表格', kind: 'table', columns: ['列A', '列B'], rows: [['a', 'b']] };
+  sections[4] = { id: 's5', title: '文本', kind: 'text', text: '一段说明' };
+
+  test('15 段、默认前 3 展开、全部展开/收起、warning', async () => {
+    const api = makeApi({
+      profile: vi.fn(async () => ({
+        ok: true as const,
+        section: 'profile' as const,
+        source: { id: 'eastmoney:stock', label: { zh: '东方财富', en: 'Eastmoney' } },
+        asOf: Date.now(),
+        fetchedAt: Date.now(),
+        data: { title: '贵州茅台', subtitle: '600519 · 白酒', sections, warnings: ['财务暂时失败'] },
+      })) as never,
+    });
+    const headerSlot = document.createElement('div');
+    document.body.append(headerSlot);
+    const view = mount(<StockDetailPanel chart={fakeChart()} locale="zh" api={api} tabStore={fakeTabStore('profile')} headerSlot={headerSlot} />);
+    await flush(async () => {});
+    expect(view.queryAll('[data-testid^="stock-detail-section-s"]')).toHaveLength(15);
+    expect(view.query('[data-testid="stock-detail-section-s1"]')?.getAttribute('data-open')).toBe('1');
+    expect(view.query('[data-testid="stock-detail-section-s3"]')?.getAttribute('data-open')).toBe('1');
+    expect(view.query('[data-testid="stock-detail-section-s4"]')?.getAttribute('data-open')).toBe('0');
+    expect(view.query('[data-testid="stock-detail-section-s4"]')?.textContent).toBe('表格');
+    expect(view.query('[data-testid="stock-detail-warning"]')?.textContent).toContain('财务暂时失败');
+    await flush(async () => {
+      (view.query('[data-testid="stock-detail-expand-all"]') as HTMLButtonElement).click();
+    });
+    expect(view.query('[data-testid="stock-detail-section-s15"]')?.getAttribute('data-open')).toBe('1');
+    expect(view.query('[data-testid="stock-detail-section-s4"]')?.textContent).toContain('列A');
+    await flush(async () => {
+      (view.queryAll('[data-testid="stock-detail-section-toggle"]')[0] as HTMLButtonElement).click();
+    });
+    expect(view.query('[data-testid="stock-detail-section-s1"]')?.getAttribute('data-open')).toBe('0');
+    view.unmount();
+    document.body.replaceChildren();
+  });
+});
+
+describe('depth tab', () => {
+  function depthResponse(last = 10, stale = false) {
+    return {
+      ok: true as const,
+      section: 'depth' as const,
+      source: { id: 'tencent:depth', label: { zh: '腾讯行情', en: 'Tencent Finance' } },
+      asOf: Date.parse('2026-11-05T14:32:05+08:00'),
+      fetchedAt: Date.now(),
+      stale,
+      data: {
+        name: '贵州茅台',
+        last,
+        prevClose: 9.8,
+        open: 9.9,
+        high: 10.2,
+        low: 9.7,
+        change: last - 9.8,
+        changePct: ((last - 9.8) / 9.8) * 100,
+        volume: 100_000,
+        turnover: 120_000_000,
+        turnoverRate: 1.2,
+        limitUp: 10.78,
+        limitDown: 8.82,
+        currency: 'CNY',
+        timezone: 'Asia/Shanghai',
+        bids: [{ price: last, volume: 100 }, { price: last - 0.01, volume: 80 }],
+        asks: [{ price: last + 0.01, volume: 90 }, { price: last + 0.02, volume: 70 }],
+        stale,
+        ...(stale ? { note: '停牌/非实时' } : {}),
+      },
+    };
+  }
+
+  test('五档顺序、统计、缺失档 —、时区与 stale', async () => {
+    const api = makeApi({ depth: vi.fn(async () => depthResponse(10, true)) as never });
+    const headerSlot = document.createElement('div');
+    document.body.append(headerSlot);
+    const view = mount(<StockDetailPanel chart={fakeChart()} locale="zh" api={api} tabStore={fakeTabStore('depth')} headerSlot={headerSlot} />);
+    await flush(async () => {});
+    expect(view.query('[data-testid="stock-detail-depth"]')).not.toBeNull();
+    expect(view.query('[data-testid="stock-detail-ask-5"]')?.textContent).toContain('—');
+    expect(view.query('[data-testid="stock-detail-ask-1"]')?.textContent).toContain('10.01');
+    expect(view.query('[data-testid="stock-detail-bid-1"]')?.textContent).toContain('10.00');
+    expect(view.query('[data-testid="stock-detail-bid-5"]')?.textContent).toContain('—');
+    expect(view.query('[data-testid="stock-detail-last"]')?.textContent).toBe('10.00');
+    expect(view.query('[data-testid="stock-detail-change"]')?.textContent).toContain('+2.04%');
+    expect(view.query('[data-testid="stock-detail-depth-time"]')?.textContent).toContain('14:32:05');
+    expect(view.query('[data-testid="stock-detail-stale"]')?.textContent).toContain('非实时');
+    view.unmount();
+    document.body.replaceChildren();
+  });
+
+  test('可见时 3s 轮询；hidden 后停', async () => {
+    vi.useFakeTimers();
+    try {
+      const depth = vi.fn()
+        .mockResolvedValueOnce(depthResponse(10))
+        .mockResolvedValueOnce(depthResponse(11));
+      const api = makeApi({ depth: depth as never });
+      const panel = document.createElement('div');
+      panel.className = 'vela-panel';
+      const body = document.createElement('div');
+      panel.append(body);
+      document.body.append(panel);
+      const headerSlot = document.createElement('div');
+      document.body.append(headerSlot);
+      const view = mount(<StockDetailPanel chart={fakeChart()} locale="zh" api={api} tabStore={fakeTabStore('depth')} headerSlot={headerSlot} visibilityRoot={body} />);
+      body.append(view.container);
+      await flush(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect(depth).toHaveBeenCalledTimes(1);
+      await flush(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+      expect(depth).toHaveBeenCalledTimes(2);
+      expect(view.query('[data-testid="stock-detail-last"]')?.textContent).toBe('11.00');
+      panel.hidden = true;
+      await flush(async () => { await Promise.resolve(); });
+      await flush(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+      expect(depth).toHaveBeenCalledTimes(2);
+      view.unmount();
+      document.body.replaceChildren();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
