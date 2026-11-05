@@ -18,6 +18,7 @@ function makeSeams() {
       action: { registerWidgetAction: actions },
       panel: { registerSidePanel: panels },
       icon: { registerIcon: icons },
+      chartType: { registerChartType: vi.fn() },
     },
   };
 }
@@ -34,6 +35,7 @@ function start(registry: ReturnType<typeof createContributionRegistry>, extra: {
     warn: extra.warn,
     apiFor: () => ({}) as never,
     dockStripFor: () => () => {},
+    engineApiFor: () => ({}) as never,
   });
 }
 

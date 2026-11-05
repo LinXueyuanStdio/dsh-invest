@@ -17,18 +17,22 @@ import type {
   ChartActionContribution,
   ChartApi,
   ChartPanelContribution,
+  ChartTypeContribution,
   ContributionKind,
+  EngineApi,
   PanelApi,
 } from '../../../shared/chart-contributions/types.ts';
 import { chartContributionRegistry, type ContributionRegistry } from './registry.ts';
 import { applyAction, applyIcon, type ActionSeam, type IconSeam } from './adapters/actions.ts';
 import { applyPanel, type PanelHeaderLike, type SidePanelSeam } from './adapters/panels.ts';
+import { applyChartType, type ChartTypeSeam } from './adapters/chart-type.ts';
 
 /** 目前接上的 Vela 注册面（后续 Task 逐个补齐）。 */
 export interface ContributionSeams {
   readonly action: ActionSeam;
   readonly panel: SidePanelSeam;
   readonly icon: IconSeam;
+  readonly chartType: ChartTypeSeam;
 }
 
 /** 接线参数。 */
@@ -41,13 +45,15 @@ export interface InstallOptions {
   readonly apiFor: (id: string, ctx: unknown, header?: PanelHeaderLike) => ChartApi;
   /** Vela 的底部停靠（面板用）。 */
   readonly dockStripFor: (ctx: unknown) => (element: HTMLElement) => () => void;
+  /** 图表类型 / 原生指标的数据面（把 Vela 的 host 换成 EngineApi）。 */
+  readonly engineApiFor: (ctx: unknown) => EngineApi;
   readonly warn: (message: string) => void;
   /** 测试注入；缺省是模块级单例。 */
   readonly registry?: ContributionRegistry;
 }
 
 /** 本轮接上的种类；其余种类在后续 Task 里加。 */
-const SUPPORTED: readonly ContributionKind[] = ['panel', 'action', 'icon'];
+const SUPPORTED: readonly ContributionKind[] = ['panel', 'action', 'icon', 'chartType'];
 
 /**
  * 取一个贡献的 id。
@@ -87,6 +93,13 @@ function applyOne(
         apiFor: (ctx) => options.apiFor(id, ctx) as ActionApi,
         warn: options.warn,
       });
+    case 'chartType':
+      applyChartType(contribution as ChartTypeContribution, {
+        seam: options.seams.chartType,
+        engineApiFor: options.engineApiFor,
+        warn: options.warn,
+      });
+      return undefined;
     case 'icon':
       applyIcon(contribution as { id: string; svg: string }, {
         seam: options.seams.icon,

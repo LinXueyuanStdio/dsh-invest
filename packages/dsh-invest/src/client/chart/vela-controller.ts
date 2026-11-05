@@ -724,6 +724,24 @@ export function createVelaController(
         seams: velaSeams,
         refresh: () => { workspace?.refreshActions(); },
         warn: warnContribution,
+        engineApiFor: (host) => {
+          const source = host as {
+            symbol: string; timeframe: string; live: boolean; session?: string;
+            bars?(): readonly { time: number; open: number; high: number; low: number; close: number; volume?: number }[];
+            pushData?(data: unknown): void;
+            pushPending?(ranges: ReadonlyArray<readonly [number, number]>): void;
+          };
+          return {
+            symbol: source.symbol,
+            timeframe: source.timeframe,
+            live: source.live,
+            ...(source.session === 'regular' || source.session === 'extended' ? { session: source.session } : {}),
+            bars: () => (source.bars === undefined ? [] : source.bars()),
+            pushData: (data: unknown) => { source.pushData?.(data); },
+            pushPending: (ranges) => { source.pushPending?.(ranges); },
+            market: contributionMarket,
+          };
+        },
         dockStripFor: (ctx) => (element) => {
           const strip = (ctx as { dockStrip?(el: HTMLElement): () => void }).dockStrip;
           return strip === undefined ? () => {} : strip.call(ctx, element);
