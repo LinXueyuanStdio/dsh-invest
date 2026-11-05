@@ -7,19 +7,14 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { lakeDir, openDownloads, shot } from './helpers.ts';
+import { lakeDir, openDownloads, resetDownloads, shot } from './helpers.ts';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 test.describe('US 历史数据下载 · 新建静态下载', () => {
-  /*
-   * 2026-11-05 E2E 发现：提交之后卡一直是 queued / Series 0/1，120s 内没有
-   * attempts.jsonl、也没有 part/tail；说明调度器在 start() 之后没有跑到第一拍
-   * （不是 provider 取数失败）。先 fixme，等 start/tick 修复后再打开。
-   */
-  test('空态 CTA 预填 90 天，选 binance/usdm 后下载到完成', async ({ page }, testInfo) => {
+  test('空态 CTA 预填 90 天，选 7 天/1h 的 BTCUSDT 后下载到完成', async ({ page }, testInfo) => {
     test.slow();
-    await openDownloads(page);
+    await resetDownloads(page);
     await expect(page.getByTestId('downloads-task-empty')).toBeVisible({ timeout: 20_000 });
     await shot(page, testInfo, 's1-empty');
 
