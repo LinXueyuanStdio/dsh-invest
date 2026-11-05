@@ -28,6 +28,7 @@ import {
   LayoutGrid,
   List,
   LoaderCircle,
+  Newspaper,
   NotebookPen,
   Pause,
   Play,
@@ -46,6 +47,9 @@ import { chartContributionRegistry } from './contributions/registry.ts';
 import { withSessionHeader } from '../session.ts';
 import { getSessionId, getShell } from '../shell.ts';
 import { mountOrderPanel } from './order-panel.ts';
+import { mountStockDetailPanel } from './stock-detail-panel.ts';
+import { createDetailApi } from '../detail-api.ts';
+import type { DetailSection } from '../../shared/detail.ts';
 import { currentWatchlistPanelView } from '../invest/panel-host.ts';
 import { basicSetup } from 'codemirror';
 import { StreamLanguage } from '@codemirror/language';
@@ -57,6 +61,7 @@ export const VELA_PANELS = {
   orders: 'dsh-invest-orders',
   journal: 'dsh-invest-journal',
   pine: 'dsh-invest-pine',
+  detail: 'dsh-invest-stock-detail',
 } as const;
 
 /** 面板 id 的类型。 */
@@ -82,6 +87,10 @@ export interface DshInvestExtensions {
   };
   watchlist?: {
     pins?: Array<{ provider: string; ticker: string; label: string }>;
+  };
+  /** 标的详情面板的持久化 UI 状态（按 chart 文档记住）。 */
+  detail?: {
+    activeTab?: DetailSection;
   };
   /** 自定义 4×4 布局的几何;重新打开页面时先注册再恢复状态。 */
   customLayout?: LayoutDefinition;
@@ -117,6 +126,34 @@ export function configureVelaExtensions(next: VelaExtensionsBridge | undefined):
 /** 取桥,没有就返回 undefined。 */
 function bridgeOf(): VelaExtensionsBridge | undefined {
   return bridge;
+}
+
+/** 详情面板的 tab 持久化：读/写 chart.json 的 extensions.dshInvest.detail。 */
+function detailTabStore() {
+  return {
+    async read(): Promise<DetailSection | undefined> {
+      const store = bridgeOf();
+      if (store === undefined) return undefined;
+      try {
+        const state = await store.read();
+        return state.extensions.detail?.activeTab;
+      } catch {
+        return undefined;
+      }
+    },
+    async write(tab: DetailSection): Promise<void> {
+      const store = bridgeOf();
+      if (store === undefined) return;
+      try {
+        await store.update((current) => ({
+          ...current,
+          detail: { ...current.detail, activeTab: tab },
+        }));
+      } catch (error) {
+        console.warn(`[dsh-invest] 详情 tab 持久化失败(仅本页生效):${String(error)}`);
+      }
+    },
+  };
 }
 
 /** 页面接线测试用:读当前桥。 */
@@ -437,6 +474,7 @@ export function installVelaExtensions(): void {
   registerIcon('dsh-watchlist', iconMarkup(List));
   registerIcon('dsh-orders', iconMarkup(CalendarClock));
   registerIcon('dsh-journal', iconMarkup(NotebookPen));
+  registerIcon('dsh-detail', iconMarkup(Newspaper));
   registerIcon('dsh-search', iconMarkup(Search));
   registerIcon('dsh-close', iconMarkup(X));
   registerIcon('dsh-loader', iconMarkup(LoaderCircle));
@@ -1271,4 +1309,42 @@ export function installVelaExtensions(): void {
     },
   };
   registerSidePanel(pine);
+
+  /*
+   * 标的详情：核心自带的面板。数据面是 ctx.investDetails；provider 缺席时三个 tab
+   * 都给可读空态，面板本身仍然存在（不能因为没装数据源就少一个面板）。
+   */
+  const detail: SidePanelDescriptor = {
+    id: VELA_PANELS.detail,
+    title: copy('标的详情', 'Details'),
+    icon: 'dsh-detail',
+    order: 13,
+    width: 360,
+    minWidth: 320,
+    maxWidth: 640,
+    resizable: true,
+    maximizable: true,
+    mount(ctx, body, header) {
+      let chart: unknown;
+      try {
+        chart = ctx.chart;
+      } catch {
+        chart = undefined;
+      }
+      const handle = mountStockDetailPanel({
+        chart: chart as never,
+        body,
+        header,
+        locale: bridgeOf()?.locale() ?? 'zh',
+        api: createDetailApi({ locale: () => bridgeOf()?.locale() ?? 'zh' }),
+        tabStore: detailTabStore(),
+      });
+      return {
+        onChart: (next) => { handle.onChart(next as never); },
+        onOpen: () => { handle.onOpen(); },
+        destroy: () => { handle.destroy(); },
+      };
+    },
+  };
+  registerSidePanel(detail);
 }
