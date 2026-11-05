@@ -1000,3 +1000,86 @@ describe('标的目录先读湖', () => {
     expect((await feed.symbols('binance')).symbols[0]?.ticker).toBe('BTC/USDT');
   });
 });
+
+describe('session', () => {
+  /** 一个记录 `VenueQuery` 的最小源。 */
+  function sessionVenue(): { venue: Venue; queries: FeedQuery[] } {
+    const queries: FeedQuery[] = [];
+    return {
+      queries,
+      venue: {
+        id: 'sess',
+        provider: 'sess',
+        timeframes: ['60'],
+        maxLimit: 100,
+        notCoveredStatus: [],
+        request(query) {
+          queries.push(query as unknown as FeedQuery);
+          return { url: `https://example.test/${query.session}` };
+        },
+        parse: () => [{ time: 1, open: 1, high: 2, low: 0.5, close: 1.5 }],
+      },
+    };
+  }
+
+  it('缺省按 regular 传给 venue；extended 单独请求且不命中 regular 的缓存', async () => {
+    const { venue, queries } = sessionVenue();
+    const calls: string[] = [];
+    const feed = createHostFeed({
+      venues: [venue],
+      now: () => 1_700_000_000_000,
+      fetchJson: async (url) => { calls.push(url); return { status: 200, body: [] }; },
+    });
+    await feed.bars({ venue: 'sess', ticker: 'X', timeframe: '60' });
+    await feed.bars({ venue: 'sess', ticker: 'X', timeframe: '60', session: 'regular' });
+    expect(queries.map((query) => query.session)).toEqual(['regular']);
+    expect(calls).toHaveLength(1);
+    await feed.bars({ venue: 'sess', ticker: 'X', timeframe: '60', session: 'extended' });
+    expect(queries.map((query) => query.session)).toEqual(['regular', 'extended']);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('非 regular 不写盘、上游失败时也不回退读盘', async () => {
+    const { venue } = sessionVenue();
+    const writes: number[] = [];
+    const reads: number[] = [];
+    const disk = {
+      read: async () => { reads.push(1); return undefined; },
+      write: async () => { writes.push(1); },
+    } as unknown as import('../../../src/host/feed/bars-cache.ts').BarsDiskCache;
+
+    const ok = createHostFeed({
+      venues: [venue],
+      diskCache: disk,
+      now: () => 1_700_000_000_000,
+      fetchJson: async () => ({ status: 200, body: [] }),
+    });
+    await ok.bars({ venue: 'sess', ticker: 'X', timeframe: '60' });
+    await ok.bars({ venue: 'sess', ticker: 'X', timeframe: '60', session: 'extended' });
+    expect(writes).toHaveLength(1);
+
+    const offline = createHostFeed({
+      venues: [venue],
+      diskCache: disk,
+      now: () => 1_700_000_000_000,
+      fetchJson: async () => { throw new Error('offline'); },
+    });
+    await expect(offline.bars({ venue: 'sess', ticker: 'X', timeframe: '60' }))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+    expect(reads).toHaveLength(1);
+    await expect(offline.bars({ venue: 'sess', ticker: 'X', timeframe: '60', session: 'extended' }))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+    expect(reads).toHaveLength(1);
+  });
+
+  it('非法 session 是 bad-args', async () => {
+    const { venue } = sessionVenue();
+    const feed = createHostFeed({ venues: [venue], fetchJson: async () => ({ status: 200, body: [] }) });
+    await expect(feed.bars({
+      venue: 'sess',
+      ticker: 'X',
+      timeframe: '60',
+      session: 'foo' as never,
+    })).rejects.toMatchObject({ code: 'bad-args' });
+  });
+});

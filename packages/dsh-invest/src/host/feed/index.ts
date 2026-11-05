@@ -77,6 +77,13 @@ export interface FeedQuery {
   to?: number;
   limit?: number;
   /**
+   * 交易时段。缺省 = `'regular'`；只影响声明了 clock 的源，连续市场忽略它。
+   *
+   * 它进内存缓存键，但不进落盘文件键：非 regular 的读不读盘也不写盘（一个
+   * parquet 装两套时段会互相覆盖）。
+   */
+  session?: 'regular' | 'extended';
+  /**
    * 这份快照可以旧多久(毫秒)。缺省按 `liveTtlMs`(1 秒)。
    *
    * 自选日线这种「已收盘、只是拿来算前收」的读可以要 60 秒;图表要实时尾巴,不传。
@@ -590,6 +597,8 @@ interface NormalizedQuery {
   readonly limit: number;
   /** `to` 所在那根 bar 的收盘时刻:判断这一份里有没有"还在形成中"的那根。 */
   readonly barEnd: number;
+  /** 归一后的时段；缺省 `regular`。 */
+  readonly session: 'regular' | 'extended';
   readonly cacheKey: string;
   readonly windowKey: string;
   readonly ttlMs?: number;
@@ -628,6 +637,10 @@ function normalizeQuery(
   if (typeof query.timeframe !== 'string' || !venue.timeframes.includes(query.timeframe)) {
     throw new FeedError('not-covered', `${venue.id} 不支持周期 ${String(query.timeframe)}。`);
   }
+  const session = query.session ?? 'regular';
+  if (session !== 'regular' && session !== 'extended') {
+    throw new FeedError('bad-args', `session 只能是 regular 或 extended，收到 ${String(query.session)}。`);
+  }
   const limit = normalizeLimit(query.limit, venue);
   const barMs = timeframeMs(query.timeframe);
   /*
@@ -663,8 +676,10 @@ function normalizeQuery(
     to,
     limit,
     barEnd: bucketOf(to, barMs) + barMs,
+    session,
     // 缓存键:**不含窗口**。窗口记在缓存值上(见文件头不变量 3)。
-    cacheKey: [venue.id, ticker, query.timeframe].join('\u0000'),
+    // 时段必须进键:同一根 bar 的 regular 与 extended 是两份不同的答案。
+    cacheKey: [venue.id, ticker, query.timeframe, session].join('\u0000'),
     // 调用方声明的「可以旧多久」;非法值忽略(不因为一个提示字段把读打回 400)。
     ...(typeof query.ttlMs === 'number' && Number.isFinite(query.ttlMs) && query.ttlMs >= 0
       ? { ttlMs: query.ttlMs }
@@ -742,6 +757,7 @@ async function fetchBars(
         from: request.from,
         to: request.to,
         limit: request.limit,
+        session: request.session,
       }, { fetchJson });
     } catch (error) {
       // SDK 源自己知道限速/未知标的;核心保留它给的分类,不一律折成 upstream-error。
@@ -769,6 +785,7 @@ async function fetchBars(
       from: request.from,
       to: request.to,
       limit: request.limit,
+      session: request.session,
     });
     response = await fetchJson(upstream.url, upstream.init);
   } catch (error) {
@@ -1208,6 +1225,12 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
       const existing = flights.get(flightKey);
       if (existing !== undefined) return existing;
       const disk = options.diskCache;
+      /*
+       * 落盘缓存一个周期文件装一套时段。非 regular 的读既不写也不回退读 ——
+       * 把 extended 合并进 regular 的 parquet 会让两份数据互相覆盖，而按 session
+       * 分文件等于改布局；扩展时段是少数，先不扩。
+       */
+      const diskEligible = request.session === 'regular';
       const key = { source: request.venue.id, symbol: request.ticker, timeframe: request.timeframe };
       const flight = fetchBars(request, fetchJsonFor(request.venue.id), now)
         .then(async (result) => {
@@ -1222,7 +1245,7 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
            * 落盘是**旁路**:写失败由缓存自己折成 warn,这里的返回值与 `asOf` 不受
            * 影响 —— 一次缓存写坏了不该让图表少一根 K 线。
            */
-          if (disk !== undefined) await disk.write(key, result.bars, result.asOf);
+          if (disk !== undefined && diskEligible) await disk.write(key, result.bars, result.asOf);
           return result;
         }, async (error: unknown) => {
           /*
@@ -1230,7 +1253,7 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
            * `not-covered` / `bad-args` 是调用方的错,拿旧数据回答会把参数错误
            * 永久伪装成成功。回退结果带 `stale`,由路由决定能不能喂价。
            */
-          if (disk === undefined) throw error;
+          if (disk === undefined || !diskEligible) throw error;
           if (!(error instanceof FeedError)) throw error;
           if (error.code !== 'upstream-error' && error.code !== 'rate-limited') throw error;
           const hit = await disk.read(key);

@@ -256,3 +256,30 @@ describe('shared feed 的 venue 元数据透传', () => {
     expect(none.calendar).toBeUndefined();
   });
 });
+
+describe('session 在共享层', () => {
+  it('内存窗口键按 session 分开', async () => {
+    const { calls, inner } = fakeInner([{ time: 60_000, open: 1, high: 2, low: 1, close: 1.5 }]);
+    const feed = createSharedFeed({ inner, lake: () => undefined, now: () => 100_000 });
+    await feed.bars({ ...QUERY, session: 'regular' });
+    await feed.bars({ ...QUERY, session: 'extended' });
+    expect(calls.map((query) => query.session)).toEqual(['regular', 'extended']);
+  });
+
+  it('extended 不读湖、不写湖', async () => {
+    const { inner } = fakeInner([{ time: 60_000, open: 1, high: 2, low: 1, close: 1.5 }]);
+    const reads: number[] = [];
+    const writes: number[] = [];
+    const lake = {
+      ensure: async () => ({ complete: true, missing: [] }),
+      readSeries: async () => { reads.push(1); return []; },
+      coverage: async () => undefined,
+      record: async () => { writes.push(1); },
+      touch: async () => { writes.push(1); },
+    };
+    const feed = createSharedFeed({ inner, lake: () => lake as never, now: () => 200_000 });
+    await feed.bars({ ...QUERY, session: 'extended', from: 60_000, to: 120_000, limit: 10 });
+    expect(reads).toHaveLength(0);
+    expect(writes).toHaveLength(0);
+  });
+});

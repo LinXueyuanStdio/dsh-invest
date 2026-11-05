@@ -571,3 +571,17 @@ describe('handleBarsRoute:calendar', () => {
       .toBe(404);
   });
 });
+
+describe('handleBarsRoute:bars 的 session', () => {
+  it('session=extended 进 FeedQuery；非法值 400', async () => {
+    const { feed, queries } = fakeFeed({ bars: [], asOf: 1 });
+    await bars({
+      url: '/data/binance/bars?ticker=BTCUSDT&timeframe=60&session=extended',
+    }, feed);
+    expect(queries[0]?.session).toBe('extended');
+    const bad = await bars({
+      url: '/data/binance/bars?ticker=BTCUSDT&timeframe=60&session=foo',
+    }, fakeFeed({ bars: [], asOf: 1 }).feed);
+    expect(bad.res.statusCode).toBe(400);
+  });
+});
