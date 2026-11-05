@@ -327,6 +327,15 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
         return options.inner.symbolInfo!(venueId, ticker);
       },
     }),
+    ...(options.inner.calendar === undefined ? {} : {
+      calendar(
+        venueId: string,
+        ticker: string,
+        range: { readonly from: number; readonly to: number; readonly session: 'regular' | 'extended' },
+      ): Promise<{ readonly windows: ReadonlyArray<readonly [number, number]> }> {
+        return options.inner.calendar!(venueId, ticker, range);
+      },
+    }),
     ...(options.inner.venues === undefined ? {} : { venues: options.inner.venues }),
   };
 }

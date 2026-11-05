@@ -525,3 +525,49 @@ describe('通过 createInvestHandler 的接线', () => {
     expect(res.body).not.toBe('');
   });
 });
+
+describe('handleBarsRoute:calendar', () => {
+  /** 一个只回固定窗口的 feed。 */
+  function calendarFeed(windows: Array<[number, number]> = [[10, 20]]): HostFeed {
+    return {
+      async bars() { return { bars: [], asOf: 0 }; },
+      async symbols() { return { symbols: [], asOf: 0 }; },
+      async calendar() { return { windows }; },
+    };
+  }
+
+  it('200 {windows}', async () => {
+    const { handled, res } = await bars({
+      url: '/data/binance/calendar?ticker=BTCUSDT&from=1&to=100',
+    }, calendarFeed());
+    expect(handled).toBe(true);
+    expect(res.statusCode).toBe(200);
+    expect(json(res)).toEqual({ windows: [[10, 20]] });
+  });
+
+  it('缺 ticker / from / to ⇒ 400', async () => {
+    for (const url of [
+      '/data/binance/calendar?from=1&to=100',
+      '/data/binance/calendar?ticker=BTCUSDT&to=100',
+      '/data/binance/calendar?ticker=BTCUSDT&from=1',
+    ]) {
+      const { res } = await bars({ url }, calendarFeed());
+      expect(res.statusCode).toBe(400);
+    }
+  });
+
+  it('from >= to 与非法 session ⇒ 400', async () => {
+    expect((await bars({ url: '/data/binance/calendar?ticker=BTCUSDT&from=2&to=1' }, calendarFeed())).res.statusCode)
+      .toBe(400);
+    expect((await bars({ url: '/data/binance/calendar?ticker=BTCUSDT&from=1&to=2&session=foo' }, calendarFeed())).res.statusCode)
+      .toBe(400);
+  });
+
+  it('feed 没有 calendar ⇒ 404；未知 venue ⇒ 404', async () => {
+    const noCalendar = fakeFeed({ bars: [], asOf: 1 }).feed;
+    expect((await bars({ url: '/data/binance/calendar?ticker=BTCUSDT&from=1&to=2' }, noCalendar)).res.statusCode)
+      .toBe(404);
+    expect((await bars({ url: '/data/nope/calendar?ticker=BTCUSDT&from=1&to=2' }, realFeed().feed)).res.statusCode)
+      .toBe(404);
+  });
+});

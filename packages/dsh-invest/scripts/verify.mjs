@@ -247,6 +247,11 @@ check(
   JSON.stringify(json(missing)?.error?.routes),
 );
 check(
+  json(missing)?.error?.routes?.includes('GET /dsh-invest/data/:venue/calendar'),
+  '路由清单里点名开市日历路由',
+  JSON.stringify(json(missing)?.error?.routes),
+);
+check(
   json(missing)?.error?.routes?.includes('GET /dsh-invest/settings')
     && json(missing)?.error?.routes?.includes('PUT /dsh-invest/settings')
     && json(missing)?.error?.routes?.includes('GET /dsh-invest/update-check'),

@@ -1,9 +1,10 @@
 /**
- * `GET /dsh-invest/data/:venue/bars` 与 `GET /dsh-invest/data/:venue/symbols` ——
- * 行情路由。
+ * `GET /dsh-invest/data/:venue/bars`、`.../symbols`、`.../symbol`、`.../tickers`
+ * 与 `.../calendar` —— 行情路由。
  *
- * 两条路径:`bars` 读一段 K 线,`symbols` 列这个源的标的(图表选择器的搜索靠它,
- * 见 host/feed/venues 的 `symbolsRequest`)。它们共用一条前缀处理器,理由见下。
+ * 五条路径共用一条前缀处理器:bars 读一段 K 线;symbols/symbol 处理标的目录与
+ * 元数据;tickers 是 24 小时快照;calendar 是这个标的的开市窗口(时段阴影与市场
+ * 状态靠它)。新增路径只能在这条处理器内部按 pathname 分派,原因见下。
  *
  * 为什么单独成文件、并由 `src/index.ts` 在方法门之前调用:宿主只允许注册**一条**
  * prefix 路由(`/dsh-invest`),所以新增路径只能在这条处理器内部按 pathname 分派。
@@ -135,19 +136,45 @@ export async function handleBarsRoute(
   const symbolsMatch = /^\/data\/([^/]+)\/symbols$/.exec(path);
   const tickersMatch = /^\/data\/([^/]+)\/tickers$/.exec(path);
   const symbolMatch = /^\/data\/([^/]+)\/symbol$/.exec(path);
-  if (barsMatch === null && symbolsMatch === null && symbolMatch === null && tickersMatch === null) return false;
+  const calendarMatch = /^\/data\/([^/]+)\/calendar$/.exec(path);
+  if (barsMatch === null && symbolsMatch === null && symbolMatch === null
+    && tickersMatch === null && calendarMatch === null) return false;
 
   try {
     let venue: string;
     try {
-      venue = decodeURIComponent((barsMatch ?? symbolsMatch ?? symbolMatch ?? tickersMatch)![1] ?? '');
+      venue = decodeURIComponent(
+        (barsMatch ?? symbolsMatch ?? symbolMatch ?? tickersMatch ?? calendarMatch)![1] ?? '',
+      );
     } catch {
       throw new FeedError('bad-args', 'venue 不是合法的 URL 编码。');
     }
     /*
-     * 标的枚举/元数据与 K 线共用这一条路由:宿主只允许注册一条前缀路由,而它们是
-     * 同一份「按 venue 取数据」的形状 —— 分开注册只会让路径分派多出一份。
+     * 标的枚举/元数据、开市日历与 K 线共用这一条路由:宿主只允许注册一条前缀路由,
+     * 而它们是同一份「按 venue 取数据」的形状 —— 分开注册只会让路径分派多出一份。
      */
+    if (calendarMatch !== null) {
+      const calendar = feed.calendar;
+      if (calendar === undefined) {
+        throw new FeedError('not-covered', `${venue} 不提供开市日历。`);
+      }
+      const ticker = (url.searchParams.get('ticker') ?? '').trim();
+      if (ticker === '') throw new FeedError('bad-args', '缺少 ticker。');
+      const from = optionalNumber(url.searchParams, 'from');
+      const to = optionalNumber(url.searchParams, 'to');
+      if (from === undefined || to === undefined) {
+        throw new FeedError('bad-args', '缺少 from 或 to。');
+      }
+      if (from >= to) {
+        throw new FeedError('bad-args', 'from 必须早于 to。');
+      }
+      const session = url.searchParams.get('session') ?? 'regular';
+      if (session !== 'regular' && session !== 'extended') {
+        throw new FeedError('bad-args', 'session 只能是 regular 或 extended。');
+      }
+      sendJson(res, 200, await calendar(venue, ticker, { from, to, session }));
+      return true;
+    }
     if (symbolsMatch !== null) {
       const result = await feed.symbols(venue);
       // 紧凑输出 + 剥掉只给元数据用的 `mintick`:一份现货目录上千条,缩进会翻倍。
