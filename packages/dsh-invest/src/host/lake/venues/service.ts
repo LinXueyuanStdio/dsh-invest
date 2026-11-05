@@ -104,7 +104,7 @@ export interface MissingSegment {
 export interface LakeReadResult {
   readonly complete: boolean;
   readonly missing: readonly MissingSegment[];
-  readonly jobId?: number;
+  readonly jobId?: string;
 }
 
 /**

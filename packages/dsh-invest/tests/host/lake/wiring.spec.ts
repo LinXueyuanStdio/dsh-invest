@@ -47,7 +47,7 @@ describe('lake runtime', () => {
 });
 
 describe('lake runtime rebuild', () => {
-  it('rebuild-cache 之后 syncer 用新库，不抛', async () => {
+  it('rebuild-cache 之后调度器用新库，不抛', async () => {
     root = await mkdtemp(join(tmpdir(), 'lake-rebuild-'));
     await mkdir(join(root, '_meta'), { recursive: true });
     const { writeFile } = await import('node:fs/promises');
