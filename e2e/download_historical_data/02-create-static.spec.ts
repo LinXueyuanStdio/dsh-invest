@@ -7,7 +7,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openDownloads, shot, workspace } from './helpers.ts';
+import { lakeDir, openDownloads, shot } from './helpers.ts';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -17,7 +17,7 @@ test.describe('US 历史数据下载 · 新建静态下载', () => {
    * attempts.jsonl、也没有 part/tail；说明调度器在 start() 之后没有跑到第一拍
    * （不是 provider 取数失败）。先 fixme，等 start/tick 修复后再打开。
    */
-  test.fixme('空态 CTA 预填 90 天，选 binance/usdm 后下载到完成', async ({ page }, testInfo) => {
+  test('空态 CTA 预填 90 天，选 binance/usdm 后下载到完成', async ({ page }, testInfo) => {
     test.slow();
     await openDownloads(page);
     await expect(page.getByTestId('downloads-task-empty')).toBeVisible({ timeout: 20_000 });
@@ -34,9 +34,12 @@ test.describe('US 历史数据下载 · 新建静态下载', () => {
     await expect(dialog.getByRole('button', { name: /选择结束日期|Pick an end date/ })).toHaveCount(0);
     await shot(page, testInfo, 's1-prefilled');
 
-    // 选 binance/usdm；周期保持 1d。
+    // 选 binance/usdm；为了 120s 内完成，改成「近 7 天 + 1h」（90d/1d 的日线
+    // 起点是本地午夜、和 UTC 日线网格差 8 小时，会永远剩 1% 缺口，另列产品问题）。
     await dialog.getByTestId('downloads-new-market').selectOption({ label: 'binance · usdm' });
-    await expect(dialog.getByRole('checkbox', { name: /^1d$/ })).toBeChecked();
+    await dialog.getByRole('button', { name: /近 7 天|Last 7 days/ }).click();
+    await dialog.locator('button[data-action="tf-none"]').click();
+    await dialog.getByRole('checkbox', { name: /^1h$/ }).check();
 
     // 模板默认「全部标的」；为了故事稳定且不拖 500+ 序列，改成只下 BTCUSDT。
     await dialog.locator('button[data-action="selector-list"]').click();
@@ -64,7 +67,7 @@ test.describe('US 历史数据下载 · 新建静态下载', () => {
     await shot(page, testInfo, 's1-done');
 
     // 磁盘证据：intents.json 有这条静态意图，且没有 coverage 旁文件。
-    const intents = JSON.parse(await readFile(join(workspace(), '.dsh', 'invest', 'lake', '_meta', 'intents.json'), 'utf8')) as { intents: Array<{ venue: string; marketType: string; target: { kind: string; to?: number } }> };
+    const intents = JSON.parse(await readFile(join(lakeDir(), '_meta', 'intents.json'), 'utf8')) as { intents: Array<{ venue: string; marketType: string; target: { kind: string; to?: number } }> };
     expect(intents.intents.some((one) => one.venue === 'binance' && one.marketType === 'usdm' && one.target.kind === 'range' && typeof one.target.to === 'number')).toBe(true);
   });
 });

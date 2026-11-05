@@ -7,6 +7,7 @@
  * @module e2e/download_historical_data/helpers
  */
 
+import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
@@ -17,6 +18,19 @@ export function workspace(): string {
   const dir = process.env.DSH_E2E_WORKSPACE;
   if (dir === undefined || dir === '') throw new Error('DSH_E2E_WORKSPACE is not set');
   return dir;
+}
+
+/**
+ * 本次运行的湖根。
+ *
+ * `lakeRoot` 的规则：工作区里已有 `.dsh/invest/lake` 才用它，否则落到
+ * `DSH_HOME/invest/lake`。新工作区通常还没有这个目录，所以真实湖在临时 HOME 下。
+ * `DSH_E2E_WORKSPACE` 形如 `<home>/documents/deepseek-harness/default-workspace`。
+ */
+export function lakeDir(): string {
+  const local = join(workspace(), '.dsh', 'invest', 'lake');
+  if (existsSync(local)) return local;
+  return join(workspace(), '..', '..', '..', 'invest', 'lake');
 }
 
 /** 截图目录（运行期生成）。 */
