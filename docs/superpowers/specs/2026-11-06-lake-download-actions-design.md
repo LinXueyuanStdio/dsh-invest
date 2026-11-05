@@ -188,7 +188,7 @@ UI 的 `projectTasks`——那是展示口径，不是湖的事实口径。
     "nextCursor": null, "truncated": false
   },
   "lastAttempt": {
-    "at": 0, "error": "upstream 502", "fatal": false
+    "at": 0, "outcome": "error", "code": "upstream", "message": "upstream 502"
   }
 }
 ```
@@ -244,13 +244,7 @@ compaction、series 计数、freeBytes）。动作层不裁剪，客户端面板
 `seriesId` 可选。给了就只补这一条；没给跑**有界批次**（与路由同一个 batch），
 返回 `{ reindexed, failed, remaining, done }`。不无限循环到整湖完成。
 
-`download.compact`：
-
-```json
-{ "seriesId": "..." }
-```
-
-可选；没给就跑一轮 sweep。返回 `{ compacted, candidates, tailBytes }`。
+`download.compact`：无参数，跑一轮 sweep。返回 `{ compacted, merged }`。
 湖已有压实在跑时返回可重试的 `data-unavailable`（消息说「另一轮压实未结束」），
 不要报 `script-error`。
 
@@ -273,51 +267,26 @@ compaction、series 计数、freeBytes）。动作层不裁剪，客户端面板
 ## 4. 实现结构
 
 ```
-src/host/lake/control.ts        ← 新增：HTTP 与动作共用的 command 层
-src/host/lake/actions.ts        ← 新增：registerDownloadActions
-src/host/lake/routes.ts         ← 改为解析参数 + 调 control + 映射 HTTP 状态
+src/host/lake/actions.ts        ← 新增：registerDownloadActions + 内存路由适配器
+src/host/lake/routes.ts         ← 不改命令逻辑；动作与 HTTP 共用 handleLakeRoute
 src/index.ts                    ← lakeRuntime 就绪后注册动作
 ```
 
-### 4.1 为什么要有 `control.ts`
+### 4.1 为什么动作直接复用路由
 
-现在 Intent 创建/控制/扩展的校验与 CAS 写在 `routes.ts` 里；动作如果直接调
-`createIntent`/stores，就会出现第二份排序、第二份 `readOnly` 判断、第二份错误消息。
-`control.ts` 只收已归一化的输入，返回投影后的对象，抛带语义的错误：
+Intent 创建/控制/扩展的校验、CAS 与 readOnly 门已经全部在 `routes.ts` 里。
+动作若直接调 `createIntent`/stores，会出现第二份排序、第二份限制、第二份错误消息。
+所以 `actions.ts` 用一个**内存 req/res 适配器**调用 `handleLakeRoute`：
+不经过网络，但走同一条命令路径。HTTP 的 400/404/409 由适配器折成动作失败码。
 
-```ts
-type LakeControlError =
-  | { code: 'bad-args'; message: string }
-  | { code: 'read-only'; message: string }
-  | { code: 'not-found'; message: string }
-  | { code: 'conflict'; message: string };
-
-interface LakeControl {
-  markets(filter?): Promise<MarketView[]>;
-  symbols(ref, query, limit, cursor): Promise<SymbolPage>;
-  create(input, ctx): Promise<{ created: boolean; intent: IntentView; truncated: boolean }>;
-  list(filter): Promise<IntentPage>;
-  status(intentId, seriesLimit): Promise<StatusView>;
-  series(intentId, limit, cursor): Promise<SeriesPage>;
-  control(intentId, action): Promise<IntentView>;
-  extend(intentId, patch, ctx): Promise<{ intent: IntentView; previousIntentId?: string }>;
-  storage(): Promise<StorageSnapshot>;
-  reindex(seriesId?): Promise<ReindexResult>;
-  compact(seriesId?): Promise<CompactResult>;
-}
-```
-
-`createLakeControl(deps: () => LakeRouteDeps | undefined)`；动作拿不到 deps（湖未启动）
-时 `not-implemented`，不要返回假数据。
+代价是动作依赖路由的 JSON 形状；收益是页面与 agent 永远看到同一套规则。
 
 ### 4.2 注册
 
 在核心 `apply` 里，`lakeRuntime` 创建后：
 
 ```ts
-registerDownloadActions(actionsRegistry, () => lakeRuntime.deps(), {
-  // 可选：观测/测试注入
-});
+registerDownloadActions(actionsRegistry, () => lakeRuntime.deps());
 ```
 
 - 返回 disposer，插件卸载时注销；与 trading/charts actions 同一纪律。
@@ -327,7 +296,7 @@ registerDownloadActions(actionsRegistry, () => lakeRuntime.deps(), {
 
 ### 4.3 错误映射
 
-建议在 `ActionErrorCode` 增加一个 `read-only`（非重试）：
+已在 `ActionErrorCode` 增加 `read-only`（非重试）：
 
 - `bad-args`：参数形状、市场不存在、Intent 不存在、状态不允许该控制；
 - `data-unavailable`：目录/行情上游取不到、压实忙（可重试）；
@@ -399,8 +368,8 @@ E2E（可选，一条）：agent 通过 `invest_action` 建一条 7d/1h 下载�
 
 - **`download.delete` 是否级联删数据**：本设计选择不删（与 UI 一致），只删 Intents。
   如果用户预期「删任务腾空间」，应另设 `download.purge`，不要偷偷改 delete 语义。
-- **`read-only` 是否新增错误码**：新增更准确，但要同步 tool 错误文案与
-  `ActionErrorCode` 封闭集合；若不想动契约，退化为 `not-implemented` 但消息必须说清。
+- **`read-only` 已决定新增**：`ActionErrorCode` 加 `read-only`（非重试），
+  tool 文案与 HTTP 409 映射同步。
 - **多工作区**：v1 动作与 UI 同根；跨工作区下载需宿主提供 `cwd -> lake deps` 映射，
   在此之前不要用 `context.cwd` 拼路径。
 - **`selector.all` 的实际截断上限**：沿用 `INTENT_MAX_SERIES`，但动作返回
