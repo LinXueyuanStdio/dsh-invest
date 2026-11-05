@@ -1,0 +1,93 @@
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { parquetWriteFile } from 'hyparquet-writer';
+import { afterEach, describe, expect, it } from 'vitest';
+import { openLakeCache } from '../../../src/host/lake/cache.ts';
+import { indexSeries } from '../../../src/host/lake/indexer.ts';
+import { instrumentKeyOf, partName, seriesDir, tailPath } from '../../../src/host/lake/paths.ts';
+import { appendTail } from '../../../src/host/lake/tail.ts';
+import { storageSnapshot } from '../../../src/host/lake/storage.ts';
+import { bar, dataFor, TF_MS, type Bar, type LakeCache, type SeriesKey } from '../../../src/host/lake/types.ts';
+
+const key: SeriesKey = { venue: 'binance', marketType: 'usdm', symbol: 'BTCUSDT', kind: 'trade', tf: '5m' };
+const TF = TF_MS[key.tf];
+const T0 = Date.UTC(2026, 9, 26, 0, 0, 0);
+const DAY = 86_400_000;
+
+let root = '';
+let cache: LakeCache | undefined;
+
+afterEach(async () => {
+  cache?.close();
+  cache = undefined;
+  if (root !== '') await rm(root, { recursive: true, force: true });
+  root = '';
+});
+
+async function setup(): Promise<LakeCache> {
+  root = await mkdtemp(join(tmpdir(), 'lake-storage-'));
+  cache = openLakeCache({ path: join(root, '_cache', 'lake.sqlite'), lakeRoot: root, now: () => T0, warn: () => {} });
+  return cache;
+}
+
+async function writePart(target: SeriesKey, bars: readonly Bar[]): Promise<string> {
+  const dir = seriesDir(root, target);
+  await mkdir(dir, { recursive: true });
+  const file = join(dir, partName(bars[0]!.eventTime, bars[bars.length - 1]!.eventTime));
+  parquetWriteFile({ filename: file, columnData: dataFor(target.kind, bars, instrumentKeyOf(target)) as never });
+  return file;
+}
+
+describe('lake storage 汇总', () => {
+  it('part / tail / cache 分桶；未索引的 part 记 unknown，索引后清零', async () => {
+    const lake = await setup();
+    const bars = [bar(T0, 1, 1, 1, 1), bar(T0 + TF, 2, 2, 2, 2)];
+    const part = await writePart(key, bars);
+    await appendTail(tailPath(root, key), [bar(T0 + 2 * TF, 3, 3, 3, 3)]);
+    const partBytes = (await stat(part)).size;
+    const tailBytes = (await stat(tailPath(root, key))).size;
+
+    const before = await storageSnapshot({ root, cache: lake, now: () => T0 + DAY });
+    expect(before.bytes.parts).toBe(partBytes);
+    expect(before.bytes.tail).toBe(tailBytes);
+    expect(before.bytes.cache).toBeGreaterThan(0);
+    expect(before.bytes.meta).toBe(0);
+    expect(before.bytes.total).toBe(partBytes + tailBytes + before.bytes.cache);
+    expect(before.cache.bytes).toBe(before.bytes.cache);
+    expect(before.series).toMatchObject({ total: 1, indexed: 0, unindexed: 1, unknown: 1 });
+    expect(before.markets).toHaveLength(1);
+    expect(before.markets[0]).toMatchObject({
+      venue: 'binance', marketType: 'usdm', series: 1, unknownParts: 1, unindexedSeries: 1,
+    });
+    expect(before.markets[0]!.bytes.parts).toBe(partBytes);
+    expect(before.markets[0]!.bytes.tail).toBe(tailBytes);
+    expect(before.compaction.count).toBe(1);
+    expect(before.compaction.candidates[0]).toMatchObject({
+      seriesId: 'binance:usdm:BTCUSDT:trade:5m', tailRows: 1, tailBytes, lastCompactedAt: 0,
+    });
+    expect(before.freeBytes === null || Number.isFinite(before.freeBytes)).toBe(true);
+
+    await indexSeries({ root, cache: lake, warn: () => {} }, key);
+    const after = await storageSnapshot({ root, cache: lake, now: () => T0 + DAY });
+    expect(after.series).toMatchObject({ total: 1, indexed: 1, unindexed: 0, unknown: 0 });
+    expect(after.bytes.parts).toBe(partBytes);
+    expect(after.compaction.count).toBe(1);
+  });
+
+  it('不把 _meta 旁车算进序列占用；阈值未到的 tail 不是压实候选', async () => {
+    const lake = await setup();
+    await writePart(key, [bar(T0, 1, 1, 1, 1)]);
+    await indexSeries({ root, cache: lake, warn: () => {} }, key);
+    // 刚索引完的 tail 索引是零值：这次 append 之后水位与文件不符，按真实阈值判。
+    await appendTail(tailPath(root, key), [bar(T0 + TF, 2, 2, 2, 2)]);
+    await mkdir(join(root, '_meta'), { recursive: true });
+    await writeFile(join(root, '_meta', 'intents.json'), 'x'.repeat(4096));
+
+    // now 与 lastCompactedAt 同为 0 时，6h 条件不成立；只有行数/字节阈值能命中。
+    const snapshot = await storageSnapshot({ root, cache: lake, now: () => 0 });
+    expect(snapshot.bytes.meta).toBe(0);
+    expect(snapshot.bytes.total).toBe(snapshot.bytes.parts + snapshot.bytes.tail + snapshot.bytes.cache);
+    expect(snapshot.compaction.count).toBe(0);
+  });
+});

@@ -38,6 +38,7 @@ import { marketOfDriver, type Market } from './market.ts';
 import { createAutoSubscriptions } from './auto-subscribe.ts';
 import { sweepCompaction } from './sweep.ts';
 import { handleLakeRoute, type LakeRouteDeps, type SelectorInput } from './routes.ts';
+import { seriesForIntent, symbolsOfIntent, type SeriesResolverDeps } from './series.ts';
 import type { HttpRequestLike, HttpResponseLike } from './http.ts';
 import { createVenueRegistry, type VenueRegistry } from './venues/registry.ts';
 import type { MarketMeta, VenueDriver } from './venues/types.ts';
@@ -136,7 +137,8 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
    * 解析 selector：`list` 直接返回清单，`all` / `rank` 走驱动目录。
    *
    * `rank` 的排序依据是市场层的 `volumeOf`；provider 目前都没提供它，此时按目录顺序取
-   * 前 N —— 不在这里编一个假成交量。Task 13 的 symbol 目录接口会给出真正的 order=volume。
+   * 前 N —— 不在这里编一个假成交量。`/lake/markets/:venue/:marketType/symbols?order=volume`
+   * 用同一份 `volumeOf`，没有它时也如实退回 symbol 顺序（响应里的 `order` 说清实际口径）。
    */
   async function resolveSelection(
     venue: string,
@@ -219,6 +221,16 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
   const deps = (): LakeRouteDeps | undefined => {
     const current = ensureCache();
     if (current === undefined) return undefined;
+    // 序列解析器与路由共用同一份事实读取器；`deps()` 每次现建，所以缓存重建后自动拿到新库。
+    const resolver: SeriesResolverDeps = {
+      root,
+      cache: current,
+      warn,
+      market: (venue, marketType) => marketOf(venue, marketType),
+      resolveSeries: (request) => resolveSelection(request.venue, request.marketType, request.selector),
+      completions: { read: () => readCompletions(root) },
+      now,
+    };
     return {
     root,
     cache: current,
@@ -229,10 +241,11 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
     readOnly: () => lock === undefined,
     writerPid: () => lock?.pid,
     now,
+    warn,
     market: (venue, marketType) => marketOf(venue, marketType),
     resolveSeries: (request) => resolveSelection(request.venue, request.marketType, request.selector),
-    // Task 13 接真正的序列解析器；控制面本任务只需要它存在（投影对空行报 queued）。
-    seriesForIntent: async () => [],
+    seriesForIntent: (intent, options) => seriesForIntent(resolver, intent, options),
+    intentSymbols: (intent) => symbolsOfIntent(resolver, intent),
     intents: {
       read: () => readIntents(root),
       create: (input, at) => createIntent(root, input, at),

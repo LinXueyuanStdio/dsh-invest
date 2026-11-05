@@ -3,8 +3,9 @@
  *
  * 只做参数校验/归一/转发：三个业务入口（static / latest / follow）把 body 折成一条
  * **不可变** Intent；暂停 / 重试 / 延长 / 删除各自写独立事实，Intent 本身永不原地改。
- * `all` / `rank` 的标的解析是注入的（`resolveSeries`），路由不猜标的；序列行也是注入的
- * （`seriesForIntent`），所以读接口在 Task 13 接上真解析器前就能跑。
+ * `all` / `rank` 的标的解析与序列行都是注入的（`resolveSeries` / `seriesForIntent` /
+ * `intentSymbols`），路由不猜标的、不自己扫 parquet；分页在路由这一层按 symbol 切，
+ * 只把当前页交给解析器。
  *
  * 所有写接口先过只读门（`409 lake-read-only`），响应带统一信封
  * `{readOnly, writerPid, revision, generatedAt}`；错误仍走扁平 `{code, message}`，
@@ -13,12 +14,26 @@
  * @module dsh-invest/host/lake/routes
  */
 
+import { stat } from 'node:fs/promises';
 import { sendError, sendJson, readBody, type HttpRequestLike, type HttpResponseLike } from './http.ts';
 import { blockedWindows, type AttemptEvent } from './attempts.ts';
-import { completionOf, type CompletionsFile } from './completions.ts';
+import { completionOf, type Completion, type CompletionsFile } from './completions.ts';
 import { INTENT_MAX_SERIES, INTENT_MAX_SYMBOLS, type Intent, type IntentsFile, type Selector, type Target } from './intents.ts';
 import type { Market } from './market.ts';
 import { projectIntent, type IntentView, type SeriesView } from './projections.ts';
+import { listParts, parseSeriesId, seriesDir, seriesIdOf, listSeriesDirs, tailPath } from './paths.ts';
+import { clipSegments, subtractSegments } from './segments.ts';
+import {
+  listSeriesPage,
+  seriesCoverage,
+  type SeriesForIntentOptions,
+  type SeriesResolverDeps,
+} from './series.ts';
+import { sweepCompaction } from './sweep.ts';
+import { indexSeries } from './indexer.ts';
+import { readIndex } from './instrument.ts';
+import { storageSnapshot } from './storage.ts';
+import { targetEnd } from './work.ts';
 import type { SuppressionScope, SuppressionsFile } from './suppressions.ts';
 import { DATA_KINDS, TIMEFRAMES, type DataKind, type LakeCache, type SeriesKey, type SeriesSummary, type Timeframe } from './types.ts';
 import type { ScopeFile } from './scope.ts';
@@ -28,6 +43,10 @@ import type { SyncStatus } from './sync.ts';
 import type { VenueRegistry } from './venues/registry.ts';
 
 const BODY_LIMIT = 256 * 1024;
+/** 序列分页上限：一页最多 200 个标的（kind×tf 行随标的一起给）。 */
+const SERIES_PAGE_MAX = 200;
+/** 每次 `POST /lake/reindex` 同步补索引的序列数；无参时不排队列，跑完一批就回。 */
+const REINDEX_BATCH = 100;
 
 /** Intent 存储（建/删是命令，暂停/完成/尝试各是独立事实）。 */
 export interface IntentStore {
@@ -75,6 +94,8 @@ export interface LakeRouteDeps {
   /** 写锁持有者的 pid；只读实例没有（信封里写 null）。 */
   writerPid(): number | undefined;
   now(): number;
+  /** 补索引 / 压实的告警出口（与运行时同一个 `warn`）。 */
+  warn(message: string): void;
   /** `venue:marketType` → 市场；未注册返回 `undefined`（投影据此说 venue-unavailable）。 */
   market(venue: string, marketType: string): Market | undefined;
   /**
@@ -90,9 +111,15 @@ export interface LakeRouteDeps {
   /**
    * 一条 Intent 的目标序列行（覆盖/进度的事实来源）。
    *
-   * Task 13 接真正的序列解析器；本任务（控制面）只要求它存在，测试可以给假实现。
+   * `options.symbols` 是分页后的标的子集：读接口按 symbol 分页时只解析这一页，
+   * 不会为一个 533 标的的 Intent 先把 1066 条序列全扫一遍。
    */
-  seriesForIntent(intent: Intent): Promise<readonly SeriesView[]>;
+  seriesForIntent(
+    intent: Intent,
+    options?: SeriesForIntentOptions,
+  ): Promise<readonly SeriesView[]>;
+  /** 该 Intent 当前要的标的（once 冻结快照；follow 的 all/rank 实时解析）。 */
+  intentSymbols(intent: Intent): Promise<readonly string[]>;
   readonly intents: IntentStore;
   readonly suppressions: SuppressionStore;
   readonly completions: CompletionStore;
@@ -132,6 +159,36 @@ function jsonOf(raw: string): Record<string, unknown> | undefined {
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * `/lake/markets` 的一行：市场能力 + 名录标的数 + 运行时健康/速率。
+ *
+ * `symbols` 是 `_meta/instruments.index.json` 里的条数（0 = 还没抓过目录，不是「未知」）；
+ * `rate` 只有 `weightPerMinute` 是驱动契约字段，另外两个没有真源时如实写 `null`。
+ */
+export interface MarketView {
+  readonly venue: string;
+  readonly marketType: string;
+  readonly label: string;
+  readonly symbols: number;
+  readonly kinds: readonly DataKind[];
+  readonly timeframes: readonly Timeframe[];
+  readonly calendar: Market['calendar'];
+  readonly enabled: boolean;
+  readonly health: {
+    readonly state: SyncStatus['state'];
+    readonly backoffUntil: number | null;
+    readonly lastError: string | null;
+    readonly lastClosedBar: number | null;
+    readonly lagMs: number | null;
+    readonly pendingJobs: number;
+    readonly rate: {
+      readonly barsPerMinute: number | null;
+      readonly requestsPerMinute: number | null;
+      readonly weightPerMinute: number;
+    };
+  };
 }
 
 /** 控制面统一信封：读接口与写接口都说清「谁在写、版本多少、什么时候生成」。 */
@@ -236,25 +293,201 @@ function latestRetryOf(attempts: readonly AttemptEvent[], intentId: string): num
 }
 
 /**
- * 给序列行填 `blockedBy`：这条序列在本 Intent **自己的**目标窗口上是否已被挡死。
+ * 这条序列在**这个 Intent 自己的**目标窗口上是否已经被挡死。
  *
- * 粒度必须是 Intent（见 `projections.ts` 的说明）：同一条序列对别的 Intent 可用、
- * 对本 Intent 不可用是常态。开放终点（latest/follow）用 `MAX_SAFE_INTEGER` 当上界 ——
- * 下一 tick 的终点会往后走，把当前终点当上界会漏掉刚被 fatal 钉死的那一段。
+ * 判定顺序（与投影的「空窗口不算不可用」同一条纪律）：
+ * 1. 先算该 tf 的目标终点；`range` 用冻结的 `to`，`latest` 用 `resolvedTo`，其余按
+ *    `lastClosedBar`（与 `work.ts` 的 `targetEnd` 同一函数）。
+ * 2. 空 / 反向窗口（`to < from`）**永不**标 blockedBy：没有可下的窗口，把一段 fatal
+ *    算到它头上会得出「failed 却 100%」（见 `projections.ts` 的 targetSpecs）。
+ * 3. 把 attempts 的 blockedWindows 裁到该窗口后做区间减法：**只有整段窗口都被盖住**
+ *    才算挡死。原来的「相交即挡死」会把只坏了一小段、其余还能下的序列报成 failed。
+ * 4. 窗口两端都来自这条 Intent，不跨 Intent 共享：同一条序列对别的 Intent 可用是常态。
  */
-function withBlockedBy(
+function blockedFor(
   intent: Intent,
-  rows: readonly SeriesView[],
+  row: SeriesView,
   attempts: readonly AttemptEvent[],
-): readonly SeriesView[] {
+  market: Market | undefined,
+  completion: Completion | undefined,
+  now: number,
+): boolean {
+  if (row.venue !== intent.venue || row.marketType !== intent.marketType) return false;
+  if (!intent.kinds.includes(row.kind) || !intent.tfs.includes(row.tf)) return false;
+  const from = intent.target.from;
+  let to: number;
+  if (intent.target.kind === 'range') {
+    to = intent.target.to;
+  } else {
+    if (market === undefined) return false;
+    try {
+      to = targetEnd(intent, market, completion, now, row.tf);
+    } catch {
+      // 市场时钟算不出该 tf：投影按 unsupported 记，不该说「被挡死」。
+      return false;
+    }
+  }
+  if (to < from) return false;
   const sinceRetry = latestRetryOf(attempts, intent.id);
-  const windowTo = intent.target.kind === 'range' ? intent.target.to : Number.MAX_SAFE_INTEGER;
-  return rows.map((row) => {
-    const blocked = blockedWindows(attempts, row.seriesId, sinceRetry)
-      .some(([from, to]) => to >= intent.target.from && from <= windowTo);
-    if (!blocked) return row;
-    return { ...row, blockedBy: [...new Set([...(row.blockedBy ?? []), intent.id])] };
+  const blocked = clipSegments(blockedWindows(attempts, row.seriesId, sinceRetry), { from, to });
+  return subtractSegments([[from, to]], blocked).length === 0;
+}
+
+/**
+ * 给一组行填 `blockedBy`：只标那些「在本 Intent 窗口上整段被挡死」的 Intent。
+ *
+ * 与 `blockedFor` 一起构成读侧唯一的 blockedBy 口径；`series.ts` 只产 segments/wantedBy。
+ */
+function withBlockedBy(args: {
+  readonly rows: readonly SeriesView[];
+  readonly intents: readonly Intent[];
+  readonly attempts: readonly AttemptEvent[];
+  readonly completions: CompletionsFile;
+  readonly market: (venue: string, marketType: string) => Market | undefined;
+  readonly now: number;
+}): readonly SeriesView[] {
+  const byId = new Map(args.intents.map((intent) => [intent.id, intent]));
+  return args.rows.map((row) => {
+    const ids: string[] = [];
+    for (const want of row.wantedBy) {
+      const intent = byId.get(want.intentId);
+      if (intent === undefined) continue;
+      const market = args.market(intent.venue, intent.marketType);
+      if (!blockedFor(intent, row, args.attempts, market, completionOf(args.completions, intent.id), args.now)) {
+        continue;
+      }
+      ids.push(intent.id);
+    }
+    if (ids.length === 0) return row;
+    return { ...row, blockedBy: [...new Set(ids)] };
   });
+}
+
+/** 读接口把湖的依赖折成序列解析器要的那份形状（与 `index.ts` 的接线同源）。 */
+function resolverDepsOf(deps: LakeRouteDeps): SeriesResolverDeps {
+  return {
+    root: deps.root,
+    cache: deps.cache,
+    warn: deps.warn,
+    market: (venue, marketType) => deps.market(venue, marketType),
+    resolveSeries: (request) => deps.resolveSeries(request),
+    completions: deps.completions,
+    now: deps.now,
+  };
+}
+
+/** 分页大小：缺省/非法都取满一页，上限 200。 */
+function seriesLimitOf(raw: string | null): number {
+  if (raw === null) return SERIES_PAGE_MAX;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value <= 0) return SERIES_PAGE_MAX;
+  return Math.min(SERIES_PAGE_MAX, Math.floor(value));
+}
+
+/** 标的列表的分页上限（选择器弹窗一次最多 500 个）。 */
+const SYMBOLS_PAGE_MAX = 500;
+
+function symbolsLimitOf(raw: string | null): number {
+  if (raw === null) return 200;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value <= 0) return 200;
+  return Math.min(SYMBOLS_PAGE_MAX, Math.floor(value));
+}
+
+function compareText(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+/** 按 symbol 分页：`cursor` 是上一页最后一个标的，keyset 只走比它大的。 */
+function pageSymbols(
+  symbols: readonly string[],
+  cursor: string | null,
+  limit: number,
+): { page: string[]; nextCursor: string | null } {
+  const sorted = [...symbols].sort(compareText);
+  const remaining = cursor === null ? sorted : sorted.filter((symbol) => compareText(symbol, cursor) > 0);
+  const page = remaining.slice(0, limit);
+  return { page, nextCursor: remaining.length > page.length ? page.at(-1) ?? null : null };
+}
+
+/** 查询串里的整数毫秒；`'bad'` 与「没给」严格区分，前者回 400 而不是静默忽略。 */
+function integerOfQuery(raw: string | null): number | undefined | 'bad' {
+  if (raw === null || raw === '') return undefined;
+  const value = Number(raw);
+  return Number.isFinite(value) && Number.isInteger(value) ? value : 'bad';
+}
+
+function kindOfQuery(raw: string | null): DataKind | undefined | 'bad' {
+  if (raw === null || raw === '') return undefined;
+  return (DATA_KINDS as readonly string[]).includes(raw) ? raw as DataKind : 'bad';
+}
+
+function tfOfQuery(raw: string | null): Timeframe | undefined | 'bad' {
+  if (raw === null || raw === '') return undefined;
+  return (TIMEFRAMES as readonly string[]).includes(raw) ? raw as Timeframe : 'bad';
+}
+
+/**
+ * 一个市场的标的清单：名录缓存优先（本地、不触网），没有缓存才问驱动。
+ *
+ * 读接口不该因为一次目录请求把设置页卡住：缓存存在时它同时也是调度器眼里的同一份事实。
+ */
+async function symbolsOfMarket(
+  deps: LakeRouteDeps,
+  venue: string,
+  marketType: string,
+): Promise<string[]> {
+  const index = await readIndex(deps.root).catch(() => undefined);
+  const cached = (index?.instruments ?? [])
+    .filter((instrument) => instrument.venue === venue && instrument.marketType === marketType)
+    .map((instrument) => instrument.symbol);
+  if (cached.length > 0) return [...new Set(cached)].sort(compareText);
+  const driver = deps.registry.get(venue, marketType);
+  if (driver === undefined) return [];
+  const live = await driver.bars.listInstruments().catch(() => undefined);
+  return [...new Set((live ?? []).map((instrument) => instrument.symbol))].sort(compareText);
+}
+
+/** 无参 reindex 的有界推进：一批最多 `REINDEX_BATCH` 条，单条失败只计数不打断。 */
+async function reindexBatch(deps: LakeRouteDeps): Promise<{
+  reindexed: number;
+  done: boolean;
+  remaining: number;
+  failed: number;
+}> {
+  let reindexed = 0;
+  let remaining = 0;
+  let failed = 0;
+  for await (const key of listSeriesDirs(deps.root)) {
+    // 已经与盘一致的序列不占这一批的名额，否则重复调用永远停在目录开头。
+    if (!await needsIndex(deps, key)) continue;
+    if (reindexed + failed >= REINDEX_BATCH) {
+      remaining += 1;
+      continue;
+    }
+    try {
+      await indexSeries({ root: deps.root, cache: deps.cache, warn: deps.warn }, key);
+      reindexed += 1;
+    } catch (error) {
+      failed += 1;
+      deps.warn(`[lake] 补索引失败 ${seriesIdOf(key)}: ${messageOf(error)}`);
+    }
+  }
+  return { reindexed, done: remaining === 0, remaining, failed };
+}
+
+/** 这条序列的 part/tail 索引与磁盘是否已经不一致（与索引器的跳过判据同口径）。 */
+async function needsIndex(deps: LakeRouteDeps, key: SeriesKey): Promise<boolean> {
+  const seriesId = seriesIdOf(key);
+  const rows = new Map(deps.cache.partsOf(seriesId).map((row) => [row.file, row]));
+  for (const part of await listParts(seriesDir(deps.root, key))) {
+    const row = rows.get(part.name);
+    if (row === undefined || row.bytes !== part.bytes || row.mtime !== part.mtimeMs) return true;
+  }
+  const info = await stat(tailPath(deps.root, key)).catch(() => undefined);
+  if (info === undefined || info.size === 0) return false;
+  const tail = deps.cache.tailIndex(seriesId);
+  return tail === undefined || tail.bytes !== info.size || tail.mtime !== info.mtimeMs;
 }
 
 /**
@@ -289,8 +522,8 @@ function withoutOrphans(
 /**
  * 把一组 Intent 投成 wire 视图（一次读齐三份事实，避免 N 条 Intent 读 N 遍盘）。
  *
- * `seriesForIntent` 是注入的：Task 12 的控制面不需要真的读 parquet，Task 13 才接
- * 序列解析器。市场查不到时投影自己会报 `blocked(venue-unavailable)`。
+ * 序列行来自注入的 `seriesForIntent`（Task 13 起是真实解析器）；`blockedBy` 在这里
+ * 按每个 Intent 自己的窗口填，`projectIntent` 只看自己那条 id。
  */
 async function viewsOf(
   deps: LakeRouteDeps,
@@ -305,13 +538,23 @@ async function viewsOf(
   const active = withoutOrphans(intents, suppressions, completions);
   const views: IntentView[] = [];
   for (const intent of intents) {
-    const rows = withBlockedBy(intent, await deps.seriesForIntent(intent), attempts);
+    const market = deps.market(intent.venue, intent.marketType);
+    const completion = completionOf(active.completions, intent.id);
+    const rows = await deps.seriesForIntent(intent, { completion });
+    const rowsWithBlocked = withBlockedBy({
+      rows,
+      intents: [intent],
+      attempts,
+      completions: active.completions,
+      market: (venue, marketType) => deps.market(venue, marketType),
+      now,
+    });
     views.push(projectIntent({
       intent,
-      series: rows,
-      market: deps.market(intent.venue, intent.marketType),
+      series: rowsWithBlocked,
+      market,
       suppressions: active.suppressions,
-      completion: completionOf(active.completions, intent.id),
+      completion,
       now,
     }));
   }
@@ -529,13 +772,229 @@ export async function handleLakeRoute(
     return true;
   }
 
+  // ── 事实读接口：series / coverage / markets / symbols / storage ──────────
   if (route === '/lake/series' && (method === 'GET' || method === 'HEAD')) {
     const query = queryOf(req.url);
-    const series = await deps.listSeries({
-      ...(query.get('venue') === null ? {} : { venue: query.get('venue')! }),
-      ...(query.get('symbol') === null ? {} : { symbol: query.get('symbol')! }),
+    const file = await deps.intents.read();
+    const now = deps.now();
+    const [attempts, completions] = await Promise.all([deps.attempts.read(), deps.completions.read()]);
+    const cursor = query.get('cursor');
+    const limit = seriesLimitOf(query.get('limit'));
+    const kindFilter = kindOfQuery(query.get('kind'));
+    if (kindFilter === 'bad') {
+      sendError(res, 400, 'bad-request', 'kind 不是已知行情族。');
+      return true;
+    }
+    const tfFilter = tfOfQuery(query.get('tf'));
+    if (tfFilter === 'bad') {
+      sendError(res, 400, 'bad-request', 'tf 不是已知周期。');
+      return true;
+    }
+
+    let rows: readonly SeriesView[];
+    let nextCursor: string | null;
+    let intents: readonly Intent[];
+    const intentId = query.get('intentId');
+    if (intentId !== null) {
+      const intent = file.intents.find((candidate) => candidate.id === intentId);
+      if (intent === undefined) {
+        sendError(res, 404, 'not-found', `Intent 不存在：${intentId}`);
+        return true;
+      }
+      const symbols = await deps.intentSymbols(intent);
+      const queried = query.get('symbol');
+      const filtered = queried === null ? symbols : symbols.filter((symbol) => symbol === queried);
+      const page = pageSymbols(filtered, cursor, limit);
+      const resolved = await deps.seriesForIntent(intent, {
+        symbols: page.page,
+        completion: completionOf(completions, intent.id),
+      });
+      rows = resolved.filter((row) =>
+        (kindFilter === undefined || row.kind === kindFilter)
+        && (tfFilter === undefined || row.tf === tfFilter));
+      nextCursor = page.nextCursor;
+      intents = [intent];
+    } else {
+      const from = integerOfQuery(query.get('from'));
+      const to = integerOfQuery(query.get('to'));
+      if (from === 'bad' || to === 'bad') {
+        sendError(res, 400, 'bad-request', 'from/to 必须是整数毫秒。');
+        return true;
+      }
+      const venue = query.get('venue') ?? undefined;
+      const marketType = query.get('marketType') ?? undefined;
+      const symbol = query.get('symbol') ?? undefined;
+      const cached = await deps.listSeries({
+        ...(venue === undefined ? {} : { venue }),
+        ...(symbol === undefined ? {} : { symbol }),
+      }).catch(() => []);
+      const page = await listSeriesPage(
+        resolverDepsOf(deps),
+        {
+          ...(venue === undefined ? {} : { venue }),
+          ...(marketType === undefined ? {} : { marketType }),
+          ...(symbol === undefined ? {} : { symbol }),
+          ...(kindFilter === undefined ? {} : { kind: kindFilter }),
+          ...(tfFilter === undefined ? {} : { tf: tfFilter }),
+          ...(from === undefined ? {} : { from }),
+          ...(to === undefined ? {} : { to }),
+        },
+        file.intents,
+        { limit, ...(cursor === null ? {} : { cursor }), cached },
+      );
+      rows = page.rows;
+      nextCursor = page.nextCursor;
+      intents = file.intents;
+    }
+    sendJson(res, 200, {
+      ...envelopeOf(deps, file.revision),
+      series: withBlockedBy({ rows, intents, attempts, completions, market: deps.market, now }),
+      nextCursor,
     });
-    sendJson(res, 200, { series });
+    return true;
+  }
+
+  if (route === '/lake/coverage' && (method === 'GET' || method === 'HEAD')) {
+    const query = queryOf(req.url);
+    const seriesId = query.get('seriesId');
+    if (seriesId === null || seriesId === '') {
+      sendError(res, 400, 'bad-request', '需要 seriesId。');
+      return true;
+    }
+    let key: SeriesKey;
+    try {
+      key = parseSeriesId(seriesId);
+    } catch (error) {
+      sendError(res, 400, 'bad-series-id', messageOf(error));
+      return true;
+    }
+    const file = await deps.intents.read();
+    const from = integerOfQuery(query.get('from'));
+    const to = integerOfQuery(query.get('to'));
+    if (from === 'bad' || to === 'bad') {
+      sendError(res, 400, 'bad-request', 'from/to 必须是整数毫秒。');
+      return true;
+    }
+    const [attempts, completions] = await Promise.all([deps.attempts.read(), deps.completions.read()]);
+    const row = await seriesCoverage(resolverDepsOf(deps), key, file.intents, {
+      ...(from === undefined ? {} : { from }),
+      ...(to === undefined ? {} : { to }),
+    });
+    const [tagged] = withBlockedBy({
+      rows: [row],
+      intents: file.intents,
+      attempts,
+      completions,
+      market: deps.market,
+      now: deps.now(),
+    });
+    sendJson(res, 200, { ...envelopeOf(deps, file.revision), series: tagged });
+    return true;
+  }
+
+  if (route === '/lake/markets' && (method === 'GET' || method === 'HEAD')) {
+    const file = await deps.intents.read();
+    const index = await readIndex(deps.root).catch(() => undefined);
+    const counts = new Map<string, number>();
+    for (const instrument of index?.instruments ?? []) {
+      const key = `${instrument.venue}:${instrument.marketType}`;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    const markets: MarketView[] = [];
+    for (const driver of deps.registry.list()) {
+      for (const marketType of driver.marketTypes) {
+        const market = deps.market(driver.id, marketType);
+        if (market === undefined) continue;
+        const status = deps.syncer.status(driver.id, marketType);
+        markets.push({
+          venue: driver.id,
+          marketType,
+          label: market.label,
+          // 名录缓存的标的数；没有索引时是 0 而不是「未知」—— 索引是唯一真源，不猜。
+          symbols: counts.get(`${driver.id}:${marketType}`) ?? 0,
+          kinds: market.kinds,
+          timeframes: market.timeframes,
+          calendar: market.calendar,
+          enabled: true,
+          health: {
+            state: status.state,
+            backoffUntil: status.rateLimitedUntil ?? null,
+            lastError: status.lastError ?? null,
+            lastClosedBar: status.lastClosedBar ?? null,
+            lagMs: status.lagMs ?? null,
+            pendingJobs: status.pendingJobs,
+            rate: {
+              // 驱动只声明权重；bar/请求速率不是契约字段，缺省写 null 而不是编一个数。
+              barsPerMinute: null,
+              requestsPerMinute: null,
+              weightPerMinute: driver.bars.limits.weightPerMinute,
+            },
+          },
+        });
+      }
+    }
+    sendJson(res, 200, { ...envelopeOf(deps, file.revision), markets });
+    return true;
+  }
+
+  const symbolRoute = /^\/lake\/markets\/([^/]+)\/([^/]+)\/symbols$/.exec(route);
+  if (symbolRoute !== null && (method === 'GET' || method === 'HEAD')) {
+    const venue = safeDecode(symbolRoute[1]!);
+    const marketType = safeDecode(symbolRoute[2]!);
+    const market = deps.market(venue, marketType);
+    if (market === undefined) {
+      sendError(res, 404, 'market-not-found', `市场未注册：${venue}:${marketType}`);
+      return true;
+    }
+    const query = queryOf(req.url);
+    const requestedOrder = query.get('order') ?? 'symbol';
+    if (requestedOrder !== 'symbol' && requestedOrder !== 'volume') {
+      sendError(res, 400, 'bad-order', 'order 只能是 symbol 或 volume。');
+      return true;
+    }
+    const q = (query.get('q') ?? '').trim().toLowerCase();
+    const cursor = query.get('cursor');
+    const limit = symbolsLimitOf(query.get('limit'));
+    const file = await deps.intents.read();
+    let symbols = await symbolsOfMarket(deps, venue, marketType);
+    if (q !== '') symbols = symbols.filter((symbol) => symbol.toLowerCase().includes(q));
+
+    // 只有市场真的提供了成交量才按量排；否则如实在响应里回报实际生效的顺序。
+    let order: 'symbol' | 'volume' = 'symbol';
+    if (requestedOrder === 'volume' && market.volumeOf !== undefined) {
+      const volumeOf = market.volumeOf;
+      const scored = await Promise.all(symbols.map(async (symbol) => ({
+        symbol,
+        volume: await volumeOf(symbol).catch(() => undefined),
+      })));
+      scored.sort((left, right) =>
+        (right.volume ?? Number.NEGATIVE_INFINITY) - (left.volume ?? Number.NEGATIVE_INFINITY)
+        || compareText(left.symbol, right.symbol));
+      symbols = scored.map((entry) => entry.symbol);
+      order = 'volume';
+    } else {
+      symbols = [...symbols].sort(compareText);
+    }
+
+    const start = cursor === null
+      ? 0
+      : Math.max(0, symbols.findIndex((symbol) => compareText(symbol, cursor) > 0));
+    const page = start < 0 ? [] : symbols.slice(start, start + limit);
+    const nextCursor = start >= 0 && start + page.length < symbols.length ? page.at(-1) ?? null : null;
+    sendJson(res, 200, {
+      ...envelopeOf(deps, file.revision),
+      symbols: page,
+      nextCursor,
+      total: symbols.length,
+      order,
+    });
+    return true;
+  }
+
+  if (route === '/lake/storage' && (method === 'GET' || method === 'HEAD')) {
+    const file = await deps.intents.read();
+    const snapshot = await storageSnapshot({ root: deps.root, cache: deps.cache, now: deps.now });
+    sendJson(res, 200, { ...envelopeOf(deps, file.revision), ...snapshot });
     return true;
   }
 
@@ -604,6 +1063,62 @@ export async function handleLakeRoute(
   if (route === '/lake/rebuild-cache' && method === 'POST') {
     await deps.rebuildCache();
     sendJson(res, 202, { ok: true });
+    return true;
+  }
+
+  /**
+   * 补索引：给了 `seriesId` 只索引一条；没给就同步跑一批（上限 `REINDEX_BATCH`）。
+   *
+   * v1 没有队列（spec 的「后台分片推进」需要它），所以无参模式是**有界同步**的：
+   * 一次请求最多走 `REINDEX_BATCH` 条，响应里如实回报 `done` / `remaining`，
+   * 调用方重复调用即可推进。不假装已经排进后台。
+   */
+  if (route === '/lake/reindex' && method === 'POST') {
+    if (readOnlyGuard(deps, res)) return true;
+    const query = queryOf(req.url);
+    const seriesId = query.get('seriesId');
+    if (seriesId !== null && seriesId !== '') {
+      let key: SeriesKey;
+      try {
+        key = parseSeriesId(seriesId);
+      } catch (error) {
+        sendError(res, 400, 'bad-series-id', messageOf(error));
+        return true;
+      }
+      const result = await indexSeries({ root: deps.root, cache: deps.cache, warn: deps.warn }, key);
+      const file = await deps.intents.read();
+      sendJson(res, 200, {
+        ...envelopeOf(deps, file.revision),
+        reindexed: 1,
+        done: true,
+        remaining: 0,
+        failed: 0,
+        unknown: result.unknown,
+        complete: result.complete,
+      });
+      return true;
+    }
+    const batch = await reindexBatch(deps);
+    const file = await deps.intents.read();
+    sendJson(res, 202, { ...envelopeOf(deps, file.revision), ...batch });
+    return true;
+  }
+
+  if (route === '/lake/compact' && method === 'POST') {
+    if (readOnlyGuard(deps, res)) return true;
+    const result = await sweepCompaction({
+      root: deps.root,
+      cache: deps.cache,
+      warn: deps.warn,
+      now: deps.now,
+      force: true,
+    });
+    const file = await deps.intents.read();
+    sendJson(res, 200, {
+      ...envelopeOf(deps, file.revision),
+      compacted: result.compacted,
+      merged: result.merged,
+    });
     return true;
   }
 
