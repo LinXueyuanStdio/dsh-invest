@@ -644,7 +644,7 @@ describe('createHostFeed:落盘缓存', () => {
     });
   }
 
-  it('成功取数时把 K 线写进 <source>/<SYMBOL>/<SYMBOL>_1h.parquet', async () => {
+  it('成功取数时把 K 线写进 bars.sqlite', async () => {
     const root = await cacheRoot();
     try {
       const feed = feedWith(root, async () => ({ status: 200, body: [kline(1_600_000_000_000, '2.5')] }));
@@ -655,7 +655,7 @@ describe('createHostFeed:落盘缓存', () => {
         timeframe: '60',
       });
       expect(entry?.bars.map((bar) => bar.close)).toEqual([2.5]);
-      expect(await readdir(join(root, 'binance', 'BTCUSDT'))).toContain('BTCUSDT_1h.parquet');
+      expect(await readdir(root)).toContain('bars.sqlite');
     } finally {
       await rm(root, { recursive: true, force: true });
     }

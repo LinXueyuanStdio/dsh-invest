@@ -48,6 +48,13 @@
   而是注入永远不满足——四个 `watchlist_*` 工具与动态分组路由静默消失
   （`dsh-invest-watchlist` 已同步）。
 
+### Changed
+
+- **行情落盘缓存改用 SQLite（`node:sqlite`）**：`<workspace>/.dsh-invest/cache/bars.sqlite`
+  行存，追加不再重写整份 20 000 行（本机实测约 18ms → 0.7ms）。体积约 3.5×、
+  整份读与 `marks` 略慢。旧版留下的 `<source>/<SYMBOL>/*.parquet` 不再使用，
+  可手动删除；新库会从上游重新填充。
+
 ## [0.2.0] - 2026-11-02
 
 ### Changed (breaking)

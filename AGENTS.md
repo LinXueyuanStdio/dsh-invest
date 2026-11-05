@@ -131,9 +131,9 @@ src/host/update/          检查 GitHub release/tag,失败折成可读结果
 src/host/charts/          图库:slug 规则 / charts/index.json / 迁移 / ChartsStore
 src/host/cloud/           云端布局的**接口面**(v1 不实现,`/charts/explore` 回 503)
 src/host/feed/proxy.ts    出站 HTTP 代理(CONNECT 隧道;只支持 http://)
-src/host/feed/bars-cache.ts  行情落盘缓存:`cache/<source>/<SYMBOL>/<SYMBOL>_<tf>.parquet`
-                          + `_info.json`(hyparquet 读写、滚动上限 20k 根、上游失败时
-                          回退带 `stale`);NAV 的 mark 也从这里取
+src/host/feed/bars-cache.ts  行情落盘缓存:`cache/bars.sqlite` 行存,主键
+                          `(symbol,source,tf,t)`、滚动上限 20k 根;上游失败时回退带
+                          `stale`;NAV 的 mark 也从这里取
 src/host/service/         服务层:选源 + as-of 缓存 + 单飞 + 回声校验
 src/client/invest/        插件宿主(scope / service / geometry / window-layer)
 src/client/charts-api.ts  图库 HTTP 客户端(与 chart-page 的按 slug 文档客户端分开)

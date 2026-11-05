@@ -84,8 +84,8 @@ export interface FeedQuery {
   /**
    * 交易时段。缺省 = `'regular'`；只影响声明了 clock 的源，连续市场忽略它。
    *
-   * 它进内存缓存键，但不进落盘文件键：非 regular 的读不读盘也不写盘（一个
-   * parquet 装两套时段会互相覆盖）。
+   * 它进内存缓存键，但不进落盘缓存：非 regular 的读不读盘也不写盘（一份缓存
+   * 装两套时段会互相覆盖）。
    */
   session?: 'regular' | 'extended';
   /**
@@ -1257,9 +1257,9 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
       if (existing !== undefined) return existing;
       const disk = options.diskCache;
       /*
-       * 落盘缓存一个周期文件装一套时段。非 regular 的读既不写也不回退读 ——
-       * 把 extended 合并进 regular 的 parquet 会让两份数据互相覆盖，而按 session
-       * 分文件等于改布局；扩展时段是少数，先不扩。
+       * 落盘缓存一条序列只装一套时段。非 regular 的读既不写也不回退读 ——
+       * 把 extended 合并进 regular 会让两份数据互相覆盖，而按 session 分键等于
+       * 改 schema；扩展时段是少数，先不扩。
        */
       const diskEligible = request.session === 'regular';
       const key = { source: request.venue.id, symbol: request.ticker, timeframe: request.timeframe };

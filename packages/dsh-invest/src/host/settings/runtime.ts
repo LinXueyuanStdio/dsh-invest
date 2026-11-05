@@ -164,7 +164,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
          * 的资产,重建实例不该把它丢掉 —— 它只是个读写门面,不带内存状态。
          *
          * 注入优先:同一个根可能还有别的消费者(NAV 的 mark、盯盘的落盘),它们必须
-         * 共用**同一个**实例,否则两份写队列会同时 rename 同一份文件。
+         * 共用**同一个**实例,否则两个实例会各开一条写连接/写队列,同时改同一份存储。
          */
         diskCache: options.diskCacheFor?.(root)
           ?? createBarsDiskCache({ root: join(root, '.dsh-invest', 'cache'), warn }),
