@@ -60,6 +60,13 @@ export interface TaskListProps {
   readonly onDetail: (taskId: string) => void;
   /** 空列表时的模板:打开新建表单并预填近 90 天(不是直接建任务)。 */
   readonly onNew: () => void;
+  /**
+   * 此刻能不能新建(非只读、市场表已读到)。
+   *
+   * 它和 `readOnly` 分开:卡片上的暂停/重试只受只读影响,而「新建」还取决于市场表
+   * —— 拿一个空市场表开表单会把一次读失败说成「没有可用市场」。
+   */
+  readonly canCreate: boolean;
 }
 
 /** 一张卡的入参。 */
@@ -89,7 +96,7 @@ function actionsOf(state: IntentState): { readonly pause: boolean; readonly resu
  * @returns 工具条 + 卡片 + 分页。
  */
 export function TaskList({
-  t, tasks, readOnly, onPause, onResume, onRetry, onDetail, onNew,
+  t, tasks, readOnly, onPause, onResume, onRetry, onDetail, onNew, canCreate,
 }: TaskListProps): ReactElement {
   const [query, setQuery] = useState('');
   const [stateFilter, setStateFilter] = useState<'all' | IntentState>('all');
@@ -124,7 +131,7 @@ export function TaskList({
             type="button"
             className="dsh-invest-downloads-action is-primary"
             data-action="template-90d"
-            disabled={readOnly}
+            disabled={readOnly || !canCreate}
             onClick={onNew}
           >
             {t('downloads.empty.cta')}

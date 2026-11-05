@@ -139,6 +139,8 @@ interface FakeOptions {
   readonly symbols?: readonly string[];
   /** 标的每页上限;用来证明搜索后的结果是服务端给的。 */
   readonly symbolPageLimit?: number;
+  /** `listMarkets()` 直接失败(只挡住新建入口,不压垮任务列表)。 */
+  readonly failMarkets?: string;
   /** 服务端每页上限;用来证明客户端是**按 cursor 翻页**而不是一次要完。 */
   readonly pageLimit?: number;
   /** 这些 Intent 的序列读直接失败(模拟单条坏掉的 Intent)。 */
@@ -222,7 +224,10 @@ function makeApi(options: FakeOptions = {}): { api: DownloadsApi; trace: ApiTrac
     async createStatic(input: CreateDownloadInput) { return created('static', input); },
     async createLatest(input: CreateDownloadInput) { return created('latest', input); },
     async subscribe(input: CreateDownloadInput) { return created('follow', input); },
-    async listMarkets() { return { readOnly, revision: 1, markets }; },
+    async listMarkets() {
+      if (options.failMarkets !== undefined) throw new Error(options.failMarkets);
+      return { readOnly, revision: 1, markets };
+    },
     async listSymbols(query: SymbolsQuery) {
       trace.symbolQueries.push({ ...query });
       // 服务端过滤:客户端不该靠「当前页里有什么」自己筛。
@@ -296,11 +301,32 @@ async function typeDialog(selector: string, value: string): Promise<void> {
   });
 }
 
+/** 选一个 `<select>` 的选项(React 的受控 select 要自己派发 change)。 */
+async function selectDialog(selector: string, value: string): Promise<void> {
+  const select = dialogQuery(selector) as HTMLSelectElement | null;
+  if (select === null) throw new Error(`找不到下拉框:${selector}`);
+  await flush(() => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, value);
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
+
 /** 本地日零点。断言日期口径时用与组件相同的一条规则,但独立实现(避免自证)。 */
 function startOfDayLocal(ts: number): number {
   const date = new Date(ts);
   date.setHours(0, 0, 0, 0);
   return date.getTime();
+}
+
+/** 按日历日平移(不是 ±n×24h:夏令时的那两天不是 24 小时)。 */
+function addDaysLocal(day: number, delta: number): number {
+  const date = new Date(day);
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + delta).getTime();
+}
+
+/** 那一天的最后一毫秒。 */
+function endOfDayLocal(day: number): number {
+  return addDaysLocal(day, 1) - 1;
 }
 
 /** 本地 `YYYY-MM-DD`。 */
@@ -513,7 +539,7 @@ describe('DownloadsPage 任务列表', () => {
     expect(input.venue).toBe('binance');
     expect(input.marketType).toBe('usdm');
     expect(input.tfs).toEqual(['1d']);
-    expect(input.from).toBe(startOfDayLocal(Date.now()) - 90 * DAY);
+    expect(input.from).toBe(addDaysLocal(startOfDayLocal(Date.now()), -90));
     // 结束日期是今天,并且按现在截断:host 拒绝未来的 to。
     expect(input.to).toBeDefined();
     expect(input.to!).toBeGreaterThanOrEqual(input.from);
@@ -817,10 +843,10 @@ describe('新建下载与日期弹窗', () => {
     expect(trace.createMethods).toEqual(['static']);
     const range = trace.created[0]!;
     expect(range.action).toBe('static');
-    expect(range.from).toBe(startOfDayLocal(Date.now()) - 30 * DAY);
+    expect(range.from).toBe(addDaysLocal(startOfDayLocal(Date.now()), -30));
     // 结束日期=那一天的最后一刻;若是今天则按现在截断(host 拒绝未来)。
     expect(range.to!).toBeGreaterThanOrEqual(dayOne);
-    expect(range.to!).toBeLessThanOrEqual(Math.min(dayOne + DAY - 1, Date.now()));
+    expect(range.to!).toBeLessThanOrEqual(Math.min(endOfDayLocal(dayOne), Date.now()));
 
     // latest:没有结束日期入口,也不带 to 提交。
     await openNewDialog(view);
@@ -894,6 +920,127 @@ describe('新建下载与日期弹窗', () => {
     dialog.unmount();
   });
 });
+
+
+  it('自定义开始打开后又取消，起点回到原来的预设', async () => {
+    const { api, trace } = makeApi({ intents: [] });
+    const view = await openDownloads(api);
+    await openNewDialog(view);
+    expect(dialogQuery('button[data-action="from-30d"]')?.getAttribute('aria-pressed')).toBe('true');
+
+    await clickDialog('button[data-action="from-custom"]');
+    await clickDialog('button[data-action="date-cancel"]');
+    expect(dialogQuery('[data-testid="downloads-date-dialog"]')).toBeNull();
+    // 取消不改起点:仍点着「近 30 天」,提交也拿得到这个起点(不是空的)。
+    expect(dialogQuery('button[data-action="from-30d"]')?.getAttribute('aria-pressed')).toBe('true');
+    await clickDialog('button[data-action="action-latest"]');
+    await clickDialog('button[data-action="submit-new"]');
+    expect(trace.created).toHaveLength(1);
+    expect(trace.created[0]!.from).toBe(addDaysLocal(startOfDayLocal(Date.now()), -30));
+
+    view.unmount();
+  });
+
+  it('清空周期后提交只报错，不发请求', async () => {
+    const { api, trace } = makeApi({ intents: [] });
+    const view = await openDownloads(api);
+    await openNewDialog(view);
+
+    await clickDialog('button[data-action="tf-none"]');
+    await clickDialog('button[data-action="submit-new"]');
+    expect(trace.created).toHaveLength(0);
+    expect(dialogQuery('[data-testid="downloads-new-error"]')?.textContent).toContain(DICT_ZH['downloads.new.error.tfs']);
+
+    // 全选之后能提交:错误清掉,周期来自市场能力表。
+    await clickDialog('button[data-action="tf-all"]');
+    await clickDialog('button[data-action="action-latest"]');
+    await clickDialog('button[data-action="submit-new"]');
+    expect(trace.created).toHaveLength(1);
+    expect(trace.created[0]!.tfs).toEqual(['1d']);
+
+    view.unmount();
+  });
+
+  it('前 N 个的数量必须是正整数', async () => {
+    const { api, trace } = makeApi({ intents: [] });
+    const view = await openDownloads(api);
+    await openNewDialog(view);
+    await clickDialog('button[data-action="selector-rank"]');
+
+    await typeDialog('[data-testid="downloads-new-rank"]', '0');
+    await clickDialog('button[data-action="action-latest"]');
+    await clickDialog('button[data-action="submit-new"]');
+    expect(trace.created).toHaveLength(0);
+    expect(dialogQuery('[data-testid="downloads-new-error"]')?.textContent).toContain(DICT_ZH['downloads.new.error.rank']);
+
+    await typeDialog('[data-testid="downloads-new-rank"]', '5');
+    await clickDialog('button[data-action="submit-new"]');
+    expect(trace.created[0]!.selector).toEqual({ kind: 'rank', rank: 5 });
+
+    view.unmount();
+  });
+
+  it('结束日期早于开始日期时报错', async () => {
+    const { api, trace } = makeApi({ intents: [] });
+    const view = await openDownloads(api);
+    await openNewDialog(view);
+
+    // from = 本月 1 号(自定义);to = 上个月 1 号 —— 无论今天几号,to 都早于 from。
+    const dayOne = dayOneOfThisMonth();
+    await clickDialog('button[data-action="from-custom"]');
+    await clickDialog(`[data-action="date-day"][data-day="${dayOne}"]`);
+    await clickDialog('button[data-action="pick-to"]');
+    await clickDialog('button[data-action="date-prev"]');
+    const dayOneDate = new Date(dayOne);
+    const prevMonthOne = new Date(dayOneDate.getFullYear(), dayOneDate.getMonth() - 1, 1).getTime();
+    await clickDialog(`[data-action="date-day"][data-day="${prevMonthOne}"]`);
+    await clickDialog('button[data-action="submit-new"]');
+
+    expect(trace.created).toHaveLength(0);
+    expect(dialogQuery('[data-testid="downloads-new-error"]')?.textContent).toContain(DICT_ZH['downloads.new.error.range']);
+
+    view.unmount();
+  });
+
+
+  it('换市场时保留仍然合法的周期，不整个回到日线', async () => {
+    const markets = [
+      marketOf({ marketType: 'usdm', label: 'USDT-M', timeframes: ['1d', '1h'] }),
+      // 目标市场连 1d 都没有:旧口径会在这里整组回到默认(5m),把用户的 1h 也丢掉。
+      marketOf({ marketType: 'spot', label: 'Spot', timeframes: ['5m', '1h'] }),
+    ];
+    const { api } = makeApi({ intents: [], markets });
+    const view = await openDownloads(api);
+    await openNewDialog(view);
+    // 默认 1d,再勾上只有这个市场才有的 1h。
+    await clickDialog('input[data-tf="1h"]');
+    expect((dialogQuery('input[data-tf="1d"]') as HTMLInputElement).checked).toBe(true);
+    expect((dialogQuery('input[data-tf="1h"]') as HTMLInputElement).checked).toBe(true);
+
+    // 换到没有 1d 的市场:只丢 1d,1h 仍然选着 —— 不是「有一项不合法就整组回到默认」。
+    await selectDialog('[data-testid="downloads-new-market"]', 'binance::spot');
+    expect((dialogQuery('input[data-tf="1h"]') as HTMLInputElement).checked).toBe(true);
+    expect((dialogQuery('input[data-tf="5m"]') as HTMLInputElement).checked).toBe(false);
+    expect(dialogQuery('input[data-tf="1d"]')).toBeNull();
+
+    view.unmount();
+  });
+
+  it('市场表读失败时新建入口禁用，不拿空市场表开表单', async () => {
+    const { api } = makeApi({ intents: [], failMarkets: '市场目录离线' });
+    const view = await openDownloads(api);
+
+    // 读失败要说出来并自带重试,而不是画成「没有可用市场」。
+    expect(view.query('[data-testid="downloads-markets-error"]')?.textContent).toContain('市场目录离线');
+    expect(view.query('button[data-action="retry-markets"]')).not.toBeNull();
+    // 两个入口都禁用:页头按钮与空态模板。
+    expect(view.query('button[data-action="new-download"]')?.hasAttribute('disabled')).toBe(true);
+    expect(view.query('button[data-action="template-90d"]')?.hasAttribute('disabled')).toBe(true);
+    await click(view, 'button[data-action="template-90d"]');
+    expect(dialogQuery('[data-testid="downloads-new-dialog"]')).toBeNull();
+
+    view.unmount();
+  });
 
 describe('标的选择弹窗', () => {
   /** 打开表单 → 选「指定标的」→ 开选择器。 */
@@ -975,6 +1122,30 @@ describe('标的选择弹窗', () => {
     await clickDialog('button[data-action="submit-new"]');
     expect(trace.created).toHaveLength(0);
     expect(dialogQuery('[data-testid="downloads-new-error"]')?.textContent).toContain(DICT_ZH['downloads.new.error.symbols']);
+
+    view.unmount();
+  });
+
+  it('续页按 cursor 追加，翻完收起「加载更多」', async () => {
+    const { api, trace } = makeApi({ intents: [], symbols: ['AAAUSDT', 'BBBUSDT', 'CCCUSDT'], symbolPageLimit: 1 });
+    const view = await openDownloads(api);
+    await openPicker(view);
+    await flush(() => {});
+    const symbolsNow = (): (string | null)[] => dialogQueryAll('[data-action="symbol-row"]')
+      .map((one) => one.getAttribute('data-symbol'));
+    expect(symbolsNow()).toEqual(['AAAUSDT']);
+
+    await clickDialog('button[data-action="symbol-more"]');
+    await flush(() => {});
+    expect(symbolsNow()).toEqual(['AAAUSDT', 'BBBUSDT']);
+
+    await clickDialog('button[data-action="symbol-more"]');
+    await flush(() => {});
+    expect(symbolsNow()).toEqual(['AAAUSDT', 'BBBUSDT', 'CCCUSDT']);
+    // host 说没有下一页了,「加载更多」就不能继续摆在那里。
+    expect(dialogQuery('button[data-action="symbol-more"]')).toBeNull();
+    // 续页用的是 host 给的不透明 cursor,不是客户端自己算的 offset。
+    expect(trace.symbolQueries.at(-1)?.cursor).toBe('2');
 
     view.unmount();
   });
