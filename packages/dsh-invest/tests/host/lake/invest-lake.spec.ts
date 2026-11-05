@@ -87,6 +87,32 @@ function fakeDeps(root: string, enqueue: LakeRouteDeps['syncer']['enqueue']): La
     touch: async () => undefined,
     sweep: async () => undefined,
     autoKeys: () => [],
+    // Intent 控制面(Task 12);这个替身只关心 ensure 的入队。
+    readOnly: () => false,
+    writerPid: () => undefined,
+    now: () => 0,
+    market: () => undefined,
+    resolveSeries: async () => [],
+    seriesForIntent: async () => [],
+    intents: {
+      read: async () => ({ version: 1, revision: 0, intents: [] }),
+      create: async () => { throw new Error('替身不建 Intent'); },
+      remove: async () => ({ removed: false, revision: 0 }),
+    },
+    suppressions: {
+      read: async () => ({ version: 1, items: [] }),
+      set: async () => ({ version: 1, items: [] }),
+      removeIntent: async () => ({ version: 1, items: [] }),
+    },
+    completions: {
+      read: async () => ({ version: 1, items: {} }),
+      remove: async () => ({ version: 1, items: {} }),
+    },
+    attempts: {
+      read: async () => [],
+      retry: async () => undefined,
+    },
+    scheduler: { tick: async () => undefined },
   };
 }
 

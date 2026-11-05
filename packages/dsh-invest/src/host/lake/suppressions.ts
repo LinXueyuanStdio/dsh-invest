@@ -336,3 +336,28 @@ function matchesScope(scope: SuppressionScope, query: SuppressionQuery): boolean
       return query.seriesId === scope.seriesId;
   }
 }
+
+/**
+ * 删掉某个 Intent 的暂停事实（Intent 被删除时调用）。
+ *
+ * 只清 intent 作用域：标的级 / 序列级暂停是**跨 Intent** 的用户意图，删掉一条 Intent
+ * 不该顺带把「这个标的不要下」也取消。
+ *
+ * @returns 规范化后的文件；本来没有相关条目时不写盘、原样返回。
+ */
+export async function removeIntentSuppressions(
+  root: string,
+  intentId: string,
+): Promise<SuppressionsFile> {
+  if (typeof intentId !== 'string' || intentId === '') {
+    throw new TypeError('lake: 暂停作用域不合法（intentId 不是非空字符串）');
+  }
+  return withSeriesLock(suppressionsPath(root), async () => {
+    const current = await readSuppressions(root);
+    const items = current.items.filter(
+      (item) => !(item.scope.kind === 'intent' && item.scope.intentId === intentId),
+    );
+    if (items.length === current.items.length) return current;
+    return writeSuppressionsUnlocked(root, { version: 1, items });
+  });
+}

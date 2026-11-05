@@ -116,3 +116,107 @@ describe('lake workspace root', () => {
     await rm(workspace, { recursive: true, force: true });
   });
 });
+
+/** 一个只够跑通控制面的驱动：目录里有一个标的，取数返回一根 bar。 */
+function fakeDriver() {
+  const T = Date.UTC(2026, 9, 26);
+  const driver = {
+    id: 'fake', marketTypes: ['spot'], kinds: ['trade' as const],
+    limits: { weightPerMinute: 100, cost: () => 1 },
+    listInstruments: async () => [{
+      schemaVersion: 1 as const, instrumentId: 'fake:spot:AAA', venue: 'fake', marketType: 'spot',
+      symbol: 'AAA', status: 'TRADING', listings: [{ validFrom: 0 }],
+    }],
+    fetchBars: async () => ({ records: [bar(T, 1, 1, 1, 1)] }),
+    classifyError: () => ({ kind: 'fatal' as const }),
+  };
+  return { id: driver.id, marketTypes: driver.marketTypes, kinds: driver.kinds, bars: driver };
+}
+
+function fakeRes(): { statusCode: number; body: string; setHeader(): void; end(body?: string): void } {
+  const res = {
+    statusCode: 0, body: '',
+    setHeader() {},
+    end(body?: string) { res.body = body ?? ''; },
+  };
+  return res;
+}
+
+function fakeReq(method: string, url: string, body?: string): never {
+  const listeners: Record<string, ((chunk?: unknown) => void)[]> = { data: [], end: [], error: [] };
+  const value = {
+    method,
+    url,
+    on(event: 'data' | 'end' | 'error', fn: (chunk?: unknown) => void) { (listeners[event] ??= []).push(fn); },
+  };
+  queueMicrotask(() => {
+    if (body !== undefined) for (const fn of listeners.data ?? []) fn(body);
+    for (const fn of listeners.end ?? []) fn();
+  });
+  return value as never;
+}
+
+describe('lake intent wiring', () => {
+  it('运行时挂上 Intent 存储：POST static 落盘，GET intents 投影，tick 不抛', async () => {
+    root = await mkdtemp(join(tmpdir(), 'lake-intent-wire-'));
+    const T = Date.UTC(2026, 9, 26);
+    const now = T + 3_600_000;
+    const runtime = createLakeRuntime({
+      root, http, warn: () => {}, drivers: [fakeDriver()], now: () => now,
+    });
+    await runtime.start();
+    expect(runtime.deps()?.intents).toBeDefined();
+    expect(runtime.deps()?.scheduler).toBeDefined();
+
+    const res = fakeRes();
+    const handled = await runtime.handle(fakeReq('POST', '/lake/downloads/static', JSON.stringify({
+      venue: 'fake', marketType: 'spot',
+      selector: { kind: 'list', symbols: ['AAA'] },
+      kinds: ['trade'], tfs: ['5m'], from: T - 86_400_000, to: T,
+    })), res as never, '/lake/downloads/static');
+    expect(handled).toBe(true);
+    expect(res.statusCode).toBe(202);
+    const body = JSON.parse(res.body);
+    expect(body.writerPid).toBe(process.pid);
+    expect(body.readOnly).toBe(false);
+    expect(body.intent.target).toEqual({ kind: 'range', from: T - 86_400_000, to: T });
+
+    const list = fakeRes();
+    await runtime.handle(fakeReq('GET', '/lake/intents'), list as never, '/lake/intents');
+    expect(list.statusCode).toBe(200);
+    const listed = JSON.parse(list.body);
+    expect(listed.revision).toBe(1);
+    expect(listed.intents).toHaveLength(1);
+    expect(listed.intents[0].id).toBe(body.intent.id);
+
+    await expect(runtime.tick()).resolves.toBeUndefined();
+    await runtime.stop();
+  });
+
+  it('只读实例的 Intent 写接口 409 lake-read-only，读接口照常', async () => {
+    root = await mkdtemp(join(tmpdir(), 'lake-intent-ro-'));
+    const held = await acquireWriterLock(root);
+    expect(held).toBeDefined();
+    const runtime = createLakeRuntime({ root, http, warn: () => {} });
+    await runtime.start();
+    expect(runtime.status().readOnly).toBe(true);
+
+    const res = fakeRes();
+    await runtime.handle(fakeReq('POST', '/lake/subscriptions', JSON.stringify({
+      venue: 'fake', marketType: 'spot',
+      selector: { kind: 'list', symbols: ['AAA'] },
+      kinds: ['trade'], tfs: ['5m'], from: 1,
+    })), res as never, '/lake/subscriptions');
+    expect(res.statusCode).toBe(409);
+    expect(JSON.parse(res.body).code).toBe('lake-read-only');
+
+    const list = fakeRes();
+    await runtime.handle(fakeReq('GET', '/lake/intents'), list as never, '/lake/intents');
+    expect(list.statusCode).toBe(200);
+    expect(JSON.parse(list.body).readOnly).toBe(true);
+    expect(JSON.parse(list.body).writerPid).toBeNull();
+
+    await runtime.stop();
+    await held?.release();
+  });
+});

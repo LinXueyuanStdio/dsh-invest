@@ -1,7 +1,20 @@
-import { describe, expect, it, vi } from 'vitest';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { handleLakeRoute, type LakeRouteDeps } from '../../../src/host/lake/routes.ts';
 import type { HttpRequestLike as LakeRequestLike, HttpResponseLike as LakeResponseLike } from '../../../src/host/lake/http.ts';
 import { DEFAULT_SCOPE, ScopeConflictError } from '../../../src/host/lake/scope.ts';
+import { appendRetry, readAttempts } from '../../../src/host/lake/attempts.ts';
+import { readCompletions, removeCompletion, setCompletion } from '../../../src/host/lake/completions.ts';
+import { createIntent, readIntents, removeIntent } from '../../../src/host/lake/intents.ts';
+import { createMarket } from '../../../src/host/lake/market.ts';
+import {
+  readSuppressions,
+  removeIntentSuppressions,
+  setSuppression,
+} from '../../../src/host/lake/suppressions.ts';
+import { TIMEFRAMES } from '../../../src/host/lake/types.ts';
 
 function fakeRes(): LakeResponseLike & { status: number; body: string } {
   const res = {
@@ -32,10 +45,26 @@ function req(method: string, url: string, body?: string): LakeRequestLike {
   return value as never;
 }
 
+const NOW = Date.UTC(2026, 10, 5, 2, 0, 0);
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+let tmpRoot = '';
+afterEach(async () => {
+  if (tmpRoot !== '') await rm(tmpRoot, { recursive: true, force: true });
+  tmpRoot = '';
+});
+
+async function freshRoot(): Promise<string> {
+  tmpRoot = await mkdtemp(join(tmpdir(), 'lake-routes-intent-'));
+  return tmpRoot;
+}
+
 function deps(): LakeRouteDeps {
   const scope = { ...DEFAULT_SCOPE };
+  const root = '/lake';
   return {
-    root: '/lake',
+    root,
     cache: { dbBytes: () => 10, seriesCount: () => 1 } as never,
     registry: { list: () => [{ id: 'binance', marketTypes: ['usdm'], kinds: ['trade'], bars: { limits: { weightPerMinute: 2400, cost: () => 1 } } }] } as never,
     syncer: {
@@ -54,6 +83,74 @@ function deps(): LakeRouteDeps {
     },
     rebuildCache: vi.fn(async () => undefined),
     listSeries: async () => [{ seriesId: 'binance:usdm:BTCUSDT:trade:5m', firstTs: 1, lastTs: 2, parts: 1, tailRows: 0, bytes: 10 }],
+    // Task 12 的 Intent 控制面：旧用例不碰它们，但要满足依赖形状。
+    readOnly: () => false,
+    writerPid: () => 4321,
+    now: () => NOW,
+    market: (venue, marketType) => (venue === 'binance' && marketType === 'usdm'
+      ? createMarket({ venue, marketType, kinds: ['trade'], timeframes: ['5m', '1h'] })
+      : undefined),
+    resolveSeries: async () => ['BTCUSDT', 'ETHUSDT'],
+    seriesForIntent: async () => [],
+    intents: {
+      read: async () => ({ version: 1, revision: 0, intents: [] }),
+      create: async () => { throw new Error('旧用例不该建 Intent'); },
+      remove: async () => ({ removed: false, revision: 0 }),
+    },
+    suppressions: {
+      read: async () => ({ version: 1, items: [] }),
+      set: async () => ({ version: 1, items: [] }),
+      removeIntent: async () => ({ version: 1, items: [] }),
+    },
+    completions: {
+      read: async () => ({ version: 1, items: {} }),
+      remove: async () => ({ version: 1, items: {} }),
+    },
+    attempts: {
+      read: async () => [],
+      retry: async () => undefined,
+    },
+    scheduler: { tick: async () => undefined },
+  };
+}
+
+/** 真存储 + 假序列解析：控制面用例需要盘上的事实，但不需要真的读 parquet。 */
+function storeDeps(root: string, overrides: Partial<LakeRouteDeps> = {}): LakeRouteDeps {
+  return {
+    ...deps(),
+    root,
+    intents: {
+      read: () => readIntents(root),
+      create: (input, now) => createIntent(root, input, now),
+      remove: (id) => removeIntent(root, id),
+    },
+    suppressions: {
+      read: () => readSuppressions(root),
+      set: (scope, paused, now) => setSuppression(root, scope, paused, now),
+      removeIntent: (id) => removeIntentSuppressions(root, id),
+    },
+    completions: {
+      read: () => readCompletions(root),
+      remove: (id) => removeCompletion(root, id),
+    },
+    attempts: {
+      read: () => readAttempts(root),
+      retry: (id, at) => appendRetry(root, id, at),
+    },
+    ...overrides,
+  };
+}
+
+/** 一条合法的建 Intent body。 */
+function createBody(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    venue: 'binance',
+    marketType: 'usdm',
+    selector: { kind: 'list', symbols: ['BTCUSDT'] },
+    kinds: ['trade'],
+    tfs: ['5m'],
+    from: NOW - 7 * DAY,
+    ...overrides,
   };
 }
 
@@ -143,6 +240,256 @@ describe('lake routes body decoding', () => {
     await handleLakeRoute(request as never, res, '/lake/subscriptions', deps());
     expect(res.status).toBe(200);
     expect(JSON.parse(res.body).subscriptions[0].venue).toBe('上交所');
+  });
+});
+
+describe('lake download intents', () => {
+  it('static 缺 to 400；latest 带 to 400；合法 static 202 且 revision+1', async () => {
+    const root = await freshRoot();
+
+    const missingTo = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody())), missingTo, '/lake/downloads/static', storeDeps(root));
+    expect(missingTo.status).toBe(400);
+    expect(JSON.parse(missingTo.body).code).toBe('bad-target');
+
+    const latestWithTo = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/downloads/latest', JSON.stringify(createBody({ to: NOW - HOUR }))), latestWithTo, '/lake/downloads/latest', storeDeps(root));
+    expect(latestWithTo.status).toBe(400);
+    expect(JSON.parse(latestWithTo.body).code).toBe('bad-target');
+
+    const future = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody({ to: NOW + HOUR }))), future, '/lake/downloads/static', storeDeps(root));
+    expect(future.status).toBe(400);
+
+    const ok = fakeRes();
+    const to = NOW - HOUR;
+    await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody({ to }))), ok, '/lake/downloads/static', storeDeps(root));
+    expect(ok.status).toBe(202);
+    const body = JSON.parse(ok.body);
+    expect(body.readOnly).toBe(false);
+    expect(body.writerPid).toBe(4321);
+    expect(body.revision).toBe(1);
+    expect(body.generatedAt).toBe(NOW);
+    expect(body.intent.id).toMatch(/^in_/);
+    expect(body.intent.state).toBe('queued');
+    expect(body.intent.target).toEqual({ kind: 'range', from: NOW - 7 * DAY, to });
+
+    const file = await readIntents(root);
+    expect(file.revision).toBe(1);
+    expect(file.intents[0]!.target).toEqual({ kind: 'range', from: NOW - 7 * DAY, to });
+  });
+
+  it('POST /lake/subscriptions 建 follow Intent（禁止 to）', async () => {
+    const root = await freshRoot();
+    const ok = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/subscriptions', JSON.stringify(createBody())), ok, '/lake/subscriptions', storeDeps(root));
+    expect(ok.status).toBe(202);
+    const intent = (await readIntents(root)).intents[0]!;
+    expect(intent.target).toEqual({ kind: 'follow', from: NOW - 7 * DAY });
+    expect(intent.selector.kind).toBe('list');
+    expect(intent.selector.frozen).toBe(true);
+
+    const withTo = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/subscriptions', JSON.stringify(createBody({ to: NOW - HOUR }))), withTo, '/lake/subscriptions', storeDeps(root));
+    expect(withTo.status).toBe(400);
+    expect((await readIntents(root)).intents).toHaveLength(1);
+  });
+
+  it('all/rank 由服务端解析；符号与序列上限 400', async () => {
+    const root = await freshRoot();
+    const calls: unknown[] = [];
+    const resolved = storeDeps(root, {
+      resolveSeries: async (request) => { calls.push(request); return ['AAA', 'BBB']; },
+    });
+    const ok = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/downloads/latest', JSON.stringify(createBody({ selector: { kind: 'rank', rank: 2 } }))), ok, '/lake/downloads/latest', resolved);
+    expect(ok.status).toBe(202);
+    const intent = (await readIntents(root)).intents[0]!;
+    expect(intent.selector).toMatchObject({ kind: 'rank', symbols: ['AAA', 'BBB'], rank: 2, frozen: true });
+    expect(intent.selector.resolvedAt).toBe(NOW);
+    expect(calls).toEqual([{ venue: 'binance', marketType: 'usdm', selector: { kind: 'rank', rank: 2 } }]);
+
+    const tooManySymbols = fakeRes();
+    const symbols = Array.from({ length: 5001 }, (_, index) => `S${index}`);
+    await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody({ selector: { kind: 'list', symbols }, to: NOW - HOUR }))), tooManySymbols, '/lake/downloads/static', storeDeps(root));
+    expect(tooManySymbols.status).toBe(400);
+    expect(JSON.parse(tooManySymbols.body).code).toBe('too-many-symbols');
+
+    const tooManySeries = fakeRes();
+    const fiveThousand = Array.from({ length: 5000 }, (_, index) => `S${index}`);
+    await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody({
+      selector: { kind: 'list', symbols: fiveThousand },
+      tfs: [...TIMEFRAMES],
+      to: NOW - HOUR,
+    }))), tooManySeries, '/lake/downloads/static', storeDeps(root));
+    expect(tooManySeries.status).toBe(400);
+    expect(JSON.parse(tooManySeries.body).code).toBe('too-many-series');
+  });
+
+  it('pause 写 Suppression，GET /intents 显示 paused；resume 复原', async () => {
+    const root = await freshRoot();
+    const created = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody({ to: NOW - HOUR }))), created, '/lake/downloads/static', storeDeps(root));
+    const id = JSON.parse(created.body).intent.id as string;
+
+    const pause = fakeRes();
+    await handleLakeRoute(req('POST', `/lake/intents/${id}/pause`), pause, `/lake/intents/${id}/pause`, storeDeps(root));
+    expect(pause.status).toBe(200);
+    expect(JSON.parse(pause.body).intent.state).toBe('paused');
+    expect((await readSuppressions(root)).items).toEqual([
+      { scope: { kind: 'intent', intentId: id }, pausedAt: NOW },
+    ]);
+
+    const list = fakeRes();
+    await handleLakeRoute(req('GET', '/lake/intents'), list, '/lake/intents', storeDeps(root));
+    expect(list.status).toBe(200);
+    const body = JSON.parse(list.body);
+    expect(body.revision).toBe(1);
+    expect(body.intents[0].id).toBe(id);
+    expect(body.intents[0].state).toBe('paused');
+
+    const resume = fakeRes();
+    await handleLakeRoute(req('POST', `/lake/intents/${id}/resume`), resume, `/lake/intents/${id}/resume`, storeDeps(root));
+    expect(JSON.parse(resume.body).intent.state).toBe('queued');
+    expect((await readSuppressions(root)).items).toHaveLength(0);
+  });
+
+  it('未知 Intent 404；只读实例写 409、读仍 200', async () => {
+    const root = await freshRoot();
+    const missing = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/intents/in_nope/pause'), missing, '/lake/intents/in_nope/pause', storeDeps(root));
+    expect(missing.status).toBe(404);
+    expect(JSON.parse(missing.body).code).toBe('not-found');
+
+    const readOnly = storeDeps(root, { readOnly: () => true, writerPid: () => undefined });
+    const blocked = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody({ to: NOW - HOUR }))), blocked, '/lake/downloads/static', readOnly);
+    expect(blocked.status).toBe(409);
+    expect(JSON.parse(blocked.body).code).toBe('lake-read-only');
+    expect((await readIntents(root)).intents).toHaveLength(0);
+
+    const list = fakeRes();
+    await handleLakeRoute(req('GET', '/lake/intents'), list, '/lake/intents', readOnly);
+    expect(list.status).toBe(200);
+    expect(JSON.parse(list.body).readOnly).toBe(true);
+    expect(JSON.parse(list.body).writerPid).toBeNull();
+  });
+
+  it('extend 建新 Intent 并暂停旧的；latest 禁止 to', async () => {
+    const root = await freshRoot();
+    const created = fakeRes();
+    const oldFrom = NOW - 7 * DAY;
+    const oldTo = NOW - 2 * HOUR;
+    await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody({ from: oldFrom, to: oldTo }))), created, '/lake/downloads/static', storeDeps(root));
+    const id = JSON.parse(created.body).intent.id as string;
+
+    const newTo = NOW - HOUR;
+    const extended = fakeRes();
+    await handleLakeRoute(req('POST', `/lake/intents/${id}/extend`, JSON.stringify({ to: newTo, tfs: ['1h'] })), extended, `/lake/intents/${id}/extend`, storeDeps(root));
+    expect(extended.status).toBe(202);
+    const body = JSON.parse(extended.body);
+    expect(body.revision).toBe(2);
+    expect(body.intent.id).not.toBe(id);
+    expect(body.intent.target).toEqual({ kind: 'range', from: oldFrom, to: newTo });
+    expect(body.intent.tfs).toEqual(['1h']);
+    expect(body.intent.selector).toMatchObject({ kind: 'list', symbols: ['BTCUSDT'] });
+
+    const file = await readIntents(root);
+    expect(file.intents).toHaveLength(2);
+    expect((await readSuppressions(root)).items).toEqual([
+      { scope: { kind: 'intent', intentId: id }, pausedAt: NOW },
+    ]);
+
+    // 缩小终点不算 extend。
+    const shrink = fakeRes();
+    await handleLakeRoute(req('POST', `/lake/intents/${id}/extend`, JSON.stringify({ to: NOW - 3 * HOUR })), shrink, `/lake/intents/${id}/extend`, storeDeps(root));
+    expect(shrink.status).toBe(400);
+
+    const latest = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/downloads/latest', JSON.stringify(createBody())), latest, '/lake/downloads/latest', storeDeps(root));
+    const latestId = JSON.parse(latest.body).intent.id as string;
+    const latestWithTo = fakeRes();
+    await handleLakeRoute(req('POST', `/lake/intents/${latestId}/extend`, JSON.stringify({ to: NOW })), latestWithTo, `/lake/intents/${latestId}/extend`, storeDeps(root));
+    expect(latestWithTo.status).toBe(400);
+    expect(JSON.parse(latestWithTo.body).code).toBe('bad-target');
+  });
+
+  it('DELETE 清 Intent/暂停/完成，尝试保留；再删 404', async () => {
+    const root = await freshRoot();
+    const created = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody({ to: NOW - HOUR }))), created, '/lake/downloads/static', storeDeps(root));
+    const id = JSON.parse(created.body).intent.id as string;
+    await setSuppression(root, { kind: 'intent', intentId: id }, true, NOW);
+    await setCompletion(root, id, NOW - HOUR, NOW);
+    await appendRetry(root, id, NOW);
+
+    const deleted = fakeRes();
+    await handleLakeRoute(req('DELETE', `/lake/intents/${id}`), deleted, `/lake/intents/${id}`, storeDeps(root));
+    expect(deleted.status).toBe(200);
+    expect(JSON.parse(deleted.body).revision).toBe(2);
+    expect((await readIntents(root)).intents).toHaveLength(0);
+    expect((await readSuppressions(root)).items).toHaveLength(0);
+    expect(Object.keys((await readCompletions(root)).items)).toHaveLength(0);
+    const attempts = await readAttempts(root);
+    expect(attempts.some((event) => event.type === 'retry' && event.intentId === id)).toBe(true);
+
+    const again = fakeRes();
+    await handleLakeRoute(req('DELETE', `/lake/intents/${id}`), again, `/lake/intents/${id}`, storeDeps(root));
+    expect(again.status).toBe(404);
+  });
+
+  it('标的级暂停/恢复、retry 事件与 GET /lake/suppressions', async () => {
+    const root = await freshRoot();
+    const created = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody({ to: NOW - HOUR }))), created, '/lake/downloads/static', storeDeps(root));
+    const id = JSON.parse(created.body).intent.id as string;
+
+    const pause = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/symbols/binance/usdm/BTCUSDT/pause'), pause, '/lake/symbols/binance/usdm/BTCUSDT/pause', storeDeps(root));
+    expect(pause.status).toBe(200);
+    expect((await readSuppressions(root)).items[0]!.scope).toEqual({
+      kind: 'symbol', venue: 'binance', marketType: 'usdm', symbol: 'BTCUSDT',
+    });
+
+    const suppressions = fakeRes();
+    await handleLakeRoute(req('GET', '/lake/suppressions'), suppressions, '/lake/suppressions', storeDeps(root));
+    expect(suppressions.status).toBe(200);
+    expect(JSON.parse(suppressions.body).suppressions).toHaveLength(1);
+
+    const retry = fakeRes();
+    await handleLakeRoute(req('POST', `/lake/intents/${id}/retry`), retry, `/lake/intents/${id}/retry`, storeDeps(root));
+    expect(retry.status).toBe(200);
+    const attempts = await readAttempts(root);
+    expect(attempts.some((event) => event.type === 'retry' && event.intentId === id)).toBe(true);
+
+    const resume = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/symbols/binance/usdm/BTCUSDT/resume'), resume, '/lake/symbols/binance/usdm/BTCUSDT/resume', storeDeps(root));
+    expect(resume.status).toBe(200);
+    expect((await readSuppressions(root)).items).toHaveLength(0);
+  });
+
+  it('非法 body / selector / 区间返回带 code 的 400', async () => {
+    const root = await freshRoot();
+    const badJson = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/downloads/static', 'not json'), badJson, '/lake/downloads/static', storeDeps(root));
+    expect(badJson.status).toBe(400);
+    expect(JSON.parse(badJson.body).code).toBe('bad-json');
+
+    const badSelector = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody({ selector: { kind: 'weird' }, to: NOW - HOUR }))), badSelector, '/lake/downloads/static', storeDeps(root));
+    expect(badSelector.status).toBe(400);
+    expect(JSON.parse(badSelector.body).code).toBe('bad-selector');
+
+    const badFrom = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody({ from: 'yesterday', to: NOW - HOUR }))), badFrom, '/lake/downloads/static', storeDeps(root));
+    expect(badFrom.status).toBe(400);
+
+    const emptySelection = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody({ selector: { kind: 'all' }, to: NOW - HOUR }))), emptySelection, '/lake/downloads/static', storeDeps(root, { resolveSeries: async () => [] }));
+    expect(emptySelection.status).toBe(400);
+    expect(JSON.parse(emptySelection.body).code).toBe('empty-selection');
+
+    expect((await readIntents(root)).intents).toHaveLength(0);
   });
 });
 

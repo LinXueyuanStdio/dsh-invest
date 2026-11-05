@@ -17,12 +17,22 @@ import { lakeRoot } from './paths.ts';
 import { listSeries, reconcileAll, rebuildCache as rebuildCacheDb } from './reconcile.ts';
 import { readScope, writeScope } from './scope.ts';
 import { createSyncer, type SyncStatus } from './sync.ts';
+import { createScheduler, type Scheduler } from './scheduler.ts';
+import { createIntent, readIntents, removeIntent } from './intents.ts';
+import {
+  readSuppressions,
+  removeIntentSuppressions,
+  setSuppression,
+} from './suppressions.ts';
+import { readCompletions, removeCompletion } from './completions.ts';
+import { appendRetry, readAttempts } from './attempts.ts';
+import { marketOfDriver, type Market } from './market.ts';
 import { createAutoSubscriptions } from './auto-subscribe.ts';
 import { sweepCompaction } from './sweep.ts';
-import { handleLakeRoute, type LakeRouteDeps } from './routes.ts';
+import { handleLakeRoute, type LakeRouteDeps, type SelectorInput } from './routes.ts';
 import type { HttpRequestLike, HttpResponseLike } from './http.ts';
 import { createVenueRegistry, type VenueRegistry } from './venues/registry.ts';
-import type { VenueDriver } from './venues/types.ts';
+import type { MarketMeta, VenueDriver } from './venues/types.ts';
 
 const TICK_MS = 60_000;
 const SWEEP_MS = 300_000;
@@ -96,6 +106,86 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
     }
   };
 
+  /**
+   * `venue:marketType` → 市场。
+   *
+   * 与调度器内部的折叠同口径：驱动级元数据（日历/周期/文案）挂在 `driver` 上，把
+   * `driver.bars` 当市场驱动会丢掉日历，让有休市的市场在投影里被当成 24x7。
+   */
+  function marketOf(venue: string, marketType: string): Market | undefined {
+    const driver = registry.get(venue, marketType);
+    if (driver === undefined) return undefined;
+    const meta = driver as VenueDriver & Partial<MarketMeta>;
+    return marketOfDriver({
+      ...driver.bars,
+      ...(meta.label === undefined ? {} : { label: meta.label }),
+      ...(meta.timeframes === undefined ? {} : { timeframes: meta.timeframes }),
+      ...(meta.calendar === undefined ? {} : { calendar: meta.calendar }),
+    }, marketType);
+  }
+
+  /**
+   * 解析 selector：`list` 直接返回清单，`all` / `rank` 走驱动目录。
+   *
+   * `rank` 的排序依据是市场层的 `volumeOf`；provider 目前都没提供它，此时按目录顺序取
+   * 前 N —— 不在这里编一个假成交量。Task 13 的 symbol 目录接口会给出真正的 order=volume。
+   */
+  async function resolveSelection(
+    venue: string,
+    marketType: string,
+    selector: SelectorInput,
+  ): Promise<readonly string[]> {
+    if (selector.kind === 'list') return selector.symbols;
+    const driver = registry.get(venue, marketType);
+    if (driver === undefined) throw new TypeError(`行情湖没有注册市场 ${venue}:${marketType}`);
+    const symbols = (await driver.bars.listInstruments()).map((instrument) => instrument.symbol);
+    if (selector.kind === 'all') return symbols;
+    const volumeOf = marketOf(venue, marketType)?.volumeOf;
+    if (volumeOf !== undefined) {
+      const scored = await Promise.all(symbols.map(async (symbol) => ({
+        symbol,
+        volume: await volumeOf(symbol).catch(() => undefined),
+      })));
+      scored.sort((a, b) => (b.volume ?? -Infinity) - (a.volume ?? -Infinity));
+      return scored.slice(0, selector.rank).map((entry) => entry.symbol);
+    }
+    return symbols.slice(0, selector.rank);
+  }
+
+  /**
+   * 调度器懒建：缓存可能还没打开（`deps()` 也能在 `start()` 前被调用），而
+   * `rebuildCache` 会换掉缓存对象 —— 那时必须重建，否则调度器手里是已 close 的旧库。
+   * 代价是内存里的权重桶/退避清零；缓存重建本身就是一次全量重扫，可以接受。
+   */
+  let scheduler: Scheduler | undefined;
+  function schedulerOf(): Scheduler | undefined {
+    if (scheduler !== undefined) return scheduler;
+    const current = ensureCache();
+    if (current === undefined) return undefined;
+    scheduler = createScheduler({
+      root,
+      cache: current,
+      registry,
+      intents: () => readIntents(root),
+      suppressions: () => readSuppressions(root),
+      completions: () => readCompletions(root),
+      attempts: () => readAttempts(root),
+      now,
+      warn,
+      symbolsOf: (intent) => {
+        if (intent.selector.kind === 'list') return intent.selector.symbols;
+        if (intent.selector.kind === 'rank') {
+          return resolveSelection(intent.venue, intent.marketType, {
+            kind: 'rank',
+            rank: intent.selector.rank ?? 1,
+          });
+        }
+        return resolveSelection(intent.venue, intent.marketType, { kind: 'all' });
+      },
+    });
+    return scheduler;
+  }
+
   const deps = (): LakeRouteDeps | undefined => {
     const current = ensureCache();
     if (current === undefined) return undefined;
@@ -104,6 +194,32 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
     cache: current,
     registry,
     syncer,
+    readOnly: () => readOnly,
+    writerPid: () => lock?.pid,
+    now,
+    market: (venue, marketType) => marketOf(venue, marketType),
+    resolveSeries: (request) => resolveSelection(request.venue, request.marketType, request.selector),
+    // Task 13 接真正的序列解析器；控制面本任务只需要它存在（投影对空行报 queued）。
+    seriesForIntent: async () => [],
+    intents: {
+      read: () => readIntents(root),
+      create: (input, at) => createIntent(root, input, at),
+      remove: (id) => removeIntent(root, id),
+    },
+    suppressions: {
+      read: () => readSuppressions(root),
+      set: (scope, paused, at) => setSuppression(root, scope, paused, at),
+      removeIntent: (id) => removeIntentSuppressions(root, id),
+    },
+    completions: {
+      read: () => readCompletions(root),
+      remove: (id) => removeCompletion(root, id),
+    },
+    attempts: {
+      read: () => readAttempts(root),
+      retry: (id, at) => appendRetry(root, id, at),
+    },
+    scheduler: { tick: async () => { await schedulerOf()?.tick(); } },
     touch: (key, sinceMs) => auto.touch(key, sinceMs),
     sweep: () => auto.sweep(),
     autoKeys: () => auto.list(),
@@ -112,6 +228,8 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
     rebuildCache: async () => {
       const previous = cache;
       previous?.close();
+      // 换库之后调度器手里那份引用已经 close，下一次用必须重建。
+      scheduler = undefined;
       try {
         cache = await rebuildCacheDb({ root, cachePath, lakeRoot: root, now, warn });
       } catch (error) {
@@ -146,6 +264,9 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
           // 先退订再同步:十分钟没人读的序列这一轮就不用再拉了。
           void auto.sweep()
             .catch((error: unknown) => warn(`[lake] 自动退订失败: ${String(error)}`))
+            .then(() => schedulerOf()?.tick())
+            .catch((error: unknown) => warn(`[lake] Intent 调度失败: ${String(error)}`))
+            // Task 15 之前旧 syncer 仍在跑（旧订阅文件与持久队列是它的事）。
             .then(() => syncer.tick())
             .catch((error: unknown) => warn(`[lake] 同步失败: ${String(error)}`));
         }, TICK_MS);
@@ -183,6 +304,10 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
       return handleLakeRoute(req, res, route, current);
     },
     status: () => syncer.status(),
-    tick: () => syncer.tick(),
+    // 两条路径并跑：Intent 调度 + 旧 syncer（Task 15 才下线旧路径）。
+    tick: async () => {
+      await schedulerOf()?.tick();
+      await syncer.tick();
+    },
   };
 }
