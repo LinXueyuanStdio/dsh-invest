@@ -126,9 +126,10 @@ describe('installVelaExtensions', () => {
     installVelaExtensions();
     installVelaExtensions();
     applyCorePanels();
-    expect(captured.icons.length).toBe(10);
+    expect(captured.icons.length).toBe(11);
     expect(captured.actions.map((a) => a.id)).toEqual(['dsh-invest.layout', 'dsh-invest.replay', 'dsh-invest.replay-from-here']);
     expect(captured.panels.map((p) => p.id)).toContain(VELA_PANELS.pine);
+    expect(captured.panels.map((p) => p.id)).toContain(VELA_PANELS.detail);
     expect(captured.legends[0]?.id).toBe('dsh-invest.indicator-source');
     expect(captured.attachments[0]?.id).toBe('dsh-invest.replay-bar');
     const layoutAction = captured.actions.find((a) => a.id === 'dsh-invest.layout');

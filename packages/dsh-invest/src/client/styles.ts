@@ -12592,6 +12592,191 @@ const CSS = `
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/*
+ * 标的详情面板。tab 条在 Vela header 的 slot 里（标题被清空），所以这一组
+ * .dsh-invest-detail-tabs 是独立顶层选择器，不依赖面板根。
+ */
+.dsh-invest-stock-detail-panel .vela-panel-header {
+  padding: 7px 8px 7px 10px;
+  border-bottom-color: var(--vela-border, var(--dsw-alias-border-l1, #e3e3e3));
+  background: var(--vela-bg, var(--dsw-alias-bg-base, #fff));
+}
+
+.dsh-invest-stock-detail-panel .vela-panel-body {
+  padding: 0;
+  overflow: hidden;
+  background: var(--vela-bg, var(--dsw-alias-bg-base, #fff));
+}
+
+.dsh-invest-detail-tabs {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  height: 28px;
+}
+
+.dsh-invest-detail-tab {
+  all: unset;
+  box-sizing: border-box;
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 3px 8px;
+  border-radius: 5px;
+  color: var(--vela-fg-muted, var(--dsw-alias-label-secondary, #606060));
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dsh-invest-detail-tab:hover {
+  background: var(--vela-hover, var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06)));
+  color: var(--vela-fg, var(--dsw-alias-label-primary, #202020));
+}
+
+.dsh-invest-detail-tab[aria-selected='true'] {
+  background: var(--vela-surface-elev, var(--dsw-alias-bg-layer-2, #f5f5f5));
+  color: var(--vela-fg-bright, var(--dsw-alias-label-primary, #202020));
+  font-weight: 600;
+}
+
+.dsh-invest-detail-tab:focus-visible {
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary, #4d6bfe));
+  outline-offset: 1px;
+}
+
+.dsh-invest-stock-detail {
+  --dsh-detail-up: #0ecb81;
+  --dsh-detail-down: #f6465d;
+  container-type: inline-size;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  color: var(--vela-fg, var(--dsw-alias-label-primary, #202020));
+  background: var(--vela-bg, var(--dsw-alias-bg-base, #fff));
+  font-size: 12px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-detail-meta {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--vela-border, var(--dsw-alias-border-l1, #e3e3e3));
+  color: var(--vela-fg-muted, var(--dsw-alias-label-secondary, #606060));
+  font-size: 11.5px;
+}
+
+.dsh-invest-detail-identity {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.dsh-invest-detail-name {
+  color: var(--vela-fg-bright, var(--dsw-alias-label-primary, #202020));
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dsh-invest-detail-code {
+  flex: none;
+  color: var(--vela-fg-muted, var(--dsw-alias-label-tertiary, #808080));
+}
+
+.dsh-invest-detail-source {
+  flex: none;
+  white-space: nowrap;
+}
+
+.dsh-invest-detail-updated {
+  flex: none;
+  color: var(--vela-fg-muted, var(--dsw-alias-label-tertiary, #808080));
+}
+
+.dsh-invest-detail-refresh {
+  all: unset;
+  flex: none;
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  color: var(--vela-fg-muted, var(--dsw-alias-label-secondary, #606060));
+  text-align: center;
+  cursor: pointer;
+}
+
+.dsh-invest-detail-refresh:hover {
+  background: var(--vela-hover, var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06)));
+  color: var(--vela-fg, var(--dsw-alias-label-primary, #202020));
+}
+
+.dsh-invest-detail-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.dsh-invest-detail-state {
+  padding: 18px 12px;
+  color: var(--vela-fg-muted, var(--dsw-alias-label-secondary, #606060));
+  font-size: 12px;
+}
+
+.dsh-invest-detail-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--dsw-alias-state-error-primary, #d93026);
+}
+
+.dsh-invest-detail-retry {
+  all: unset;
+  box-sizing: border-box;
+  padding: 4px 10px;
+  border: 1px solid var(--dsw-alias-border-l2, #d5d5d5);
+  border-radius: 6px;
+  color: var(--dsw-alias-label-primary, #202020);
+  cursor: pointer;
+}
+
+.dsh-invest-detail-retry:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+}
+
+@container (max-width: 300px) {
+  .dsh-invest-detail-meta {
+    flex-wrap: wrap;
+  }
+
+  .dsh-invest-detail-identity {
+    flex-basis: 100%;
+  }
+
+  .dsh-invest-detail-source {
+    display: none;
+  }
+}
+
 `;
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */

@@ -101,7 +101,7 @@ export function createDetailApi(options: DetailApiOptions = {}): DetailApi {
     ?? ((input, init) => globalThis.fetch(input, init) as unknown as ReturnType<DetailFetchLike>);
   const timeoutMs = options.timeoutMs ?? 15_000;
 
-  const read = async <T>(section: 'news' | 'profile' | 'depth', query: DetailClientQuery): Promise<DetailResponse<T>> => {
+  async function read<T>(section: 'news' | 'profile' | 'depth', query: DetailClientQuery): Promise<DetailResponse<T>> {
     const params = new URLSearchParams({ locale: query.locale });
     if (section === 'news' && query.limit !== undefined) params.set('limit', String(query.limit));
     if (section === 'news' && query.cursor !== undefined) params.set('cursor', query.cursor);
@@ -139,7 +139,7 @@ export function createDetailApi(options: DetailApiOptions = {}): DetailApi {
     } finally {
       timed.cleanup();
     }
-  };
+  }
 
   return {
     news: (query) => read<NewsFeed>('news', query),
