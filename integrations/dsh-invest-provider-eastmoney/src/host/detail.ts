@@ -289,10 +289,30 @@ function money(value: unknown): string {
   return number.toFixed(2);
 }
 
+/** 注册资本：东财给万元，换算成元再走金额格式。 */
+function capitalMoney(value: unknown): string {
+  const number = num(value);
+  return number === undefined ? '—' : money(number * 10_000);
+}
+
 /** 百分比。 */
 function pct(value: unknown): string {
   const number = num(value);
   return number === undefined ? '—' : `${number.toFixed(2)}%`;
+}
+
+/** 东财主营构成给的是 0–1 的小数，不是百分数。 */
+function ratioPct(value: unknown): string {
+  const number = num(value);
+  return number === undefined ? '—' : `${(number * 100).toFixed(2)}%`;
+}
+
+/** 主营构成类型：1 行业 / 2 产品 / 3 地区。 */
+function businessType(value: unknown): string {
+  if (value === 1 || value === '1') return '行业';
+  if (value === 2 || value === '2') return '产品';
+  if (value === 3 || value === '3') return '地区';
+  return cell(value);
 }
 
 /** 日期只留 YYYY-MM-DD。 */
@@ -558,7 +578,7 @@ function profileSections(
       ['董秘', jbzl['SECRETARY']],
       ['法人代表', jbzl['LEGAL_PERSON']],
       ['员工人数', jbzl['EMP_NUM']],
-      ['注册资本', jbzl['REG_CAPITAL'] === undefined ? undefined : `${money(jbzl['REG_CAPITAL'])}万元`],
+      ['注册资本', jbzl['REG_CAPITAL'] === undefined ? undefined : capitalMoney(jbzl['REG_CAPITAL'])],
     ]),
   });
 
@@ -727,11 +747,11 @@ function profileSections(
       kind: 'table',
       columns: ['类型', '项目', '收入', '占比', '毛利率'],
       rows: rows.map((row) => [
-        cell(row['MAINOP_TYPE']),
+        businessType(row['MAINOP_TYPE']),
         cell(row['ITEM_NAME']),
         money(row['MAIN_BUSINESS_INCOME']),
-        pct(row['MBI_RATIO']),
-        pct(row['GROSS_RPOFIT_RATIO']),
+        ratioPct(row['MBI_RATIO']),
+        ratioPct(row['GROSS_RPOFIT_RATIO']),
       ]),
     });
   }
@@ -783,6 +803,9 @@ async function stockProfile(code: string, query: DetailQuery, ports: DetailPorts
   const survey = await readF10(`CompanySurvey/PageAjax?code=${marketCode}`, ports, query.locale, warnings, '公司概况');
   if (survey === undefined) {
     return { ok: false, code: 'upstream-error', message: '东财简况读取失败，请重试。', retryable: true };
+  }
+  if (rowsOf(survey['jbzl']).length === 0) {
+    return { ok: false, code: 'upstream-error', message: '东财简况缺少公司概况，可能被风控，请稍后重试。', retryable: true };
   }
   const operations = await readF10(`OperationsRequired/PageAjax?code=${marketCode}`, ports, query.locale, warnings, '财务/公告');
   const shareholders = await readF10(`ShareholderResearch/PageAjax?code=${marketCode}`, ports, query.locale, warnings, '股东');

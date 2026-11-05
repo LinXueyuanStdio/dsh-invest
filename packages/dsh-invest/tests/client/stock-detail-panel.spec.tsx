@@ -69,6 +69,34 @@ describe('StockDetailPanel shell', () => {
     document.body.replaceChildren();
   });
 
+  test('面板 hidden 时不发请求；打开后才取资讯', async () => {
+    const panel = document.createElement('div');
+    panel.className = 'vela-panel';
+    panel.hidden = true;
+    const body = document.createElement('div');
+    panel.append(body);
+    document.body.append(panel);
+    const news = vi.fn(async () => ({
+      ok: true as const,
+      section: 'news' as const,
+      source: { id: 'eastmoney:stock', label: { zh: '东方财富', en: 'Eastmoney' } },
+      asOf: Date.now(),
+      fetchedAt: Date.now(),
+      data: { items: [] },
+    }));
+    const headerSlot = document.createElement('div');
+    const view = mount(
+      <StockDetailPanel chart={fakeChart()} locale="zh" api={makeApi({ news: news as never })} tabStore={fakeTabStore()} headerSlot={headerSlot} visibilityRoot={body} />,
+    );
+    await flush(async () => {});
+    expect(news).not.toHaveBeenCalled();
+    panel.hidden = false;
+    await flush(async () => {});
+    expect(news).toHaveBeenCalledTimes(1);
+    view.unmount();
+    document.body.replaceChildren();
+  });
+
   test('tabStore 读到 profile 就开在简况；写失败不抛', async () => {
     const tabStore: DetailTabStore = {
       read: vi.fn(async () => 'profile' as const),
@@ -205,6 +233,34 @@ describe('news tab', () => {
     document.body.replaceChildren();
   });
 
+  test('加载更多失败 → 错误卡，不是未处理 rejection', async () => {
+    const news = vi.fn()
+      .mockResolvedValueOnce({
+        ok: true as const,
+        section: 'news' as const,
+        source: { id: 'eastmoney:stock', label: { zh: '东方财富', en: 'Eastmoney' } },
+        asOf: Date.now(),
+        fetchedAt: Date.now(),
+        data: { items: [{ id: '1', title: '第一条', source: '东财', publishedAt: Date.now() }], nextCursor: '2' },
+      })
+      .mockRejectedValueOnce(new Error('第二页崩了'));
+    const api = makeApi({ news: news as never });
+    const headerSlot = document.createElement('div');
+    document.body.append(headerSlot);
+    const view = mount(
+      <StockDetailPanel chart={fakeChart()} locale="zh" api={api} tabStore={fakeTabStore()} headerSlot={headerSlot} />,
+    );
+    await flush(async () => {});
+    await flush(async () => {
+      (view.query('[data-testid="stock-detail-news-more"]') as HTMLButtonElement).click();
+    });
+    await flush(async () => {});
+    expect(view.query('[data-testid="stock-detail-error"]')?.textContent).toContain('第二页崩了');
+    expect(view.query('[data-testid="stock-detail-retry"]')).not.toBeNull();
+    view.unmount();
+    document.body.replaceChildren();
+  });
+
   test('not-covered → 空态；502 → 错误卡 + 重试', async () => {
     const api = makeApi({
       news: vi.fn(async () => ({ ok: false as const, code: 'not-covered' as const, message: '没有资讯。', retryable: false })) as never,
@@ -227,6 +283,20 @@ describe('news tab', () => {
     expect(view2.query('[data-testid="stock-detail-error"]')?.textContent).toContain('崩了');
     expect(view2.query('[data-testid="stock-detail-retry"]')).not.toBeNull();
     view2.unmount();
+    document.body.replaceChildren();
+  });
+
+  test('unavailable → 错误卡（可重试），不是空态', async () => {
+    const api = makeApi({
+      news: vi.fn(async () => ({ ok: false as const, code: 'unavailable' as const, message: '缺少凭据', retryable: true })) as never,
+    });
+    const headerSlot = document.createElement('div');
+    document.body.append(headerSlot);
+    const view = mount(<StockDetailPanel chart={fakeChart()} locale="zh" api={api} tabStore={fakeTabStore()} headerSlot={headerSlot} />);
+    await flush(async () => {});
+    expect(view.query('[data-testid="stock-detail-error"]')?.textContent).toContain('缺少凭据');
+    expect(view.query('[data-testid="stock-detail-retry"]')).not.toBeNull();
+    view.unmount();
     document.body.replaceChildren();
   });
 });

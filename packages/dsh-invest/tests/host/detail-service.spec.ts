@@ -86,6 +86,18 @@ describe('createDetailService', () => {
     expect(result).toMatchObject({ ok: false, code: 'not-covered', retryable: false, message: 'second' });
   });
 
+  test('not-covered + unavailable 全部失败 → not-covered，不把 unavailable 当结论', async () => {
+    const first = vi.fn(async (): Promise<DetailResult<NewsFeed>> => ({
+      ok: false, code: 'not-covered', message: 'no',
+    }));
+    const second = vi.fn(async (): Promise<DetailResult<NewsFeed>> => ({
+      ok: false, code: 'unavailable', message: 'creds', retryable: true,
+    }));
+    const { service } = serviceOf([provider('a:first', first), provider('a:second', second)]);
+    const result = await service.read('news', query, {});
+    expect(result).toMatchObject({ ok: false, code: 'not-covered', retryable: false });
+  });
+
   test('upstream-error 回退；全部失败返回记住的第一个非 not-covered', async () => {
     const first = vi.fn(async (): Promise<DetailResult<NewsFeed>> => ({
       ok: false, code: 'upstream-error', message: 'boom', retryable: true,

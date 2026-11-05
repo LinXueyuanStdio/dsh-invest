@@ -60,7 +60,7 @@ describe('tencent depth provider', () => {
     expect(result.asOf).toBe(ASOF);
   });
 
-  test('688 的量单位是股，不乘 100', async () => {
+  test('688 的总量单位是股；五档仍是手，乘 100', async () => {
     const values = quote({ 3: '20.00', 4: '19.00', 6: '1000', 9: '20.00', 10: '1000' });
     const fetchJson = vi.fn(async () => ({ status: 200, body: fqklineBody('sh688017', values) })) as unknown as DetailFetchJson;
     const result = await tencentDetailProvider().depth!(
@@ -70,7 +70,20 @@ describe('tencent depth provider', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.data.volume).toBe(1_000);
-    expect(result.data.bids[0]).toEqual({ price: 20, volume: 1_000 });
+    expect(result.data.bids[0]).toEqual({ price: 20, volume: 100_000 });
+  });
+
+  test('fqkline 429 也回退 qt，不拿 K 线限速挡住盘口', async () => {
+    const fetchJson = vi.fn(async (url: string) => url.includes('fqkline')
+      ? { status: 429, body: {} }
+      : { status: 200, body: { sh600519: quote() } }) as unknown as DetailFetchJson;
+    const result = await tencentDetailProvider().depth!(
+      { venue: 'tencent', ticker: '600519', locale: 'zh' },
+      ports(fetchJson),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.last).toBe(10);
   });
 
   test('fqkline 失败回退 qt，名称缺席但盘口可用', async () => {

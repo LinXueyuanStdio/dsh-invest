@@ -160,7 +160,7 @@ describe('eastmoney profile (F10)', () => {
     sdltgd: [{ HOLDER_RANK: 1, HOLDER_NAME: '茅台集团', HOLD_NUM: 700000000, FREE_HOLDNUM_RATIO: 55.6, HOLD_NUM_CHANGE: 0 }],
   };
   const business = {
-    zygcfx: [{ REPORT_DATE: '2026-09-30', MAINOP_TYPE: '产品', ITEM_NAME: '茅台酒', MAIN_BUSINESS_INCOME: 100000000000, MBI_RATIO: 85, GROSS_RPOFIT_RATIO: 94 }],
+    zygcfx: [{ REPORT_DATE: '2026-09-30', MAINOP_TYPE: '2', ITEM_NAME: '茅台酒', MAIN_BUSINESS_INCOME: 100000000000, MBI_RATIO: 0.85, GROSS_RPOFIT_RATIO: 0.94 }],
     jyps: [{ BUSINESS_REVIEW: '经营评述文本' }],
     zyfw: [{ BUSINESS_SCOPE: '经营范围文本' }],
   };
@@ -193,6 +193,11 @@ describe('eastmoney profile (F10)', () => {
     const financials = result.data.sections.find((one) => one.id === 'financials');
     expect(financials?.kind).toBe('table');
     expect(result.data.sections.find((one) => one.id === 'overview')?.kind).toBe('facts');
+    const overview = result.data.sections.find((one) => one.id === 'overview');
+    expect(overview?.kind === 'facts' ? overview.facts.find((one) => one.label === '注册资本')?.value : undefined).toBe('12.50亿');
+    const main = result.data.sections.find((one) => one.id === 'business');
+    expect(main?.kind).toBe('table');
+    expect(main?.kind === 'table' ? main.rows[0] : undefined).toEqual(['产品', '茅台酒', '1000.00亿', '85.00%', '94.00%']);
     expect(result.data.warnings).toBeUndefined();
   });
 
@@ -213,6 +218,16 @@ describe('eastmoney profile (F10)', () => {
       ports(profileFetch('CompanySurvey') as unknown as DetailFetchJson),
     );
     expect(required).toMatchObject({ ok: false, code: 'upstream-error', retryable: true });
+  });
+
+  test('200 但没有 jbzl → upstream-error，不把空 F10 当 ready', async () => {
+    resetEastmoneyDetailQueue();
+    const fetchJson = vi.fn(async () => ({ status: 200, body: {} })) as unknown as DetailFetchJson;
+    const result = await eastmoneyDetailProvider().profile!(
+      { venue: 'tencent', ticker: '600519', locale: 'zh' },
+      ports(fetchJson),
+    );
+    expect(result).toMatchObject({ ok: false, code: 'upstream-error', retryable: true });
   });
 });
 

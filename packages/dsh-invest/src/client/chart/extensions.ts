@@ -1338,6 +1338,7 @@ export function installVelaExtensions(): void {
       } catch {
         current = undefined;
       }
+      let viewChart = current;
       /*
        * 每次活动 cell 变化都造一个新的 view：组件按 `chart` 引用重订阅，
        * 如果复用同一个对象，onChart 换了实例但 effect 不会重跑，旧 cell 的
@@ -1372,6 +1373,8 @@ export function installVelaExtensions(): void {
       return {
         onChart: (next) => {
           current = next;
+          if (next === viewChart) return;
+          viewChart = next;
           chartView = makeChartView();
           handle.onChart(chartView);
         },
