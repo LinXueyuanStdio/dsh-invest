@@ -18,6 +18,7 @@ import type {
   ExchangeSourceSettings,
   InvestSettings,
 } from '../../shared/settings.ts';
+import { GENERIC_TIMEFRAMES } from '../../shared/sources.ts';
 import type { ProviderVenueCapabilities, VenueClock } from '../../shared/venue-clock.ts';
 import type { FeedBar, FetchJson, VenueSymbol } from './index.ts';
 
@@ -245,7 +246,7 @@ export function normalizeBars(bars: readonly FeedBar[]): FeedBar[] {
  * 能力声明。放宽到 Vela 的全集,让用户自己按上游的脾气填;上游不支持时它会回
  * 4xx,由 `notCoveredStatus` 折成 `not-covered`。
  */
-export const GENERIC_TIMEFRAMES: readonly string[] = ['1', '5', '15', '30', '60', '240', 'D', 'W', 'M'];
+export { GENERIC_TIMEFRAMES };
 
 /** 核心默认注册的 venue。微内核之后为空:交易所实现全部由插件注册。 */
 export const VENUES: readonly Venue[] = [];

@@ -42,6 +42,7 @@ import type { ScriptingEngine } from '@luxalgo/vela';
 import { DEFAULT_CHART_DOCUMENT, type ChartDocument, type Study } from '../../shared/document.ts';
 import { describeError } from '../../shared/errors.ts';
 import { registerChartActions } from '../chart/actions.ts';
+import { GENERIC_TIMEFRAMES } from '../../shared/sources.ts';
 import { STRATEGY_TAB_ID } from '../constants.ts';
 import type { ChartController, ChartStatus, WorkspaceInfo } from '../chart/controller.ts';
 import { createDrawingSync, type DrawingSync } from '../chart/drawings.ts';
@@ -484,14 +485,19 @@ export function ChartPage(props: ChartPageProps): ReactElement {
        * 用户看得懂的名字。只补展示名：周期/能力维持原来的空表与全 true 口径。
        */
       const locale = pageLocale ?? (navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en');
+      const customIds = new Set(loaded.custom.map((provider) => provider.id));
       for (const source of [...loaded.custom, ...loaded.exchangeSources]) {
         // 插件 venue 的元数据来自 `/sources`；同名时不要用空表覆盖它。
         if (pluginIds.includes(source.id)) continue;
+        const custom = customIds.has(source.id);
         registerHostVenue({
           id: source.id,
-          timeframes: [],
-          maxLimit: 0,
+          timeframes: custom ? [...GENERIC_TIMEFRAMES] : [],
+          maxLimit: custom ? 5000 : 0,
           displayName: { zh: source.label, en: source.label },
+          ...(custom
+            ? { capabilities: { enumerate: false, stream: true, symbolInfo: false } }
+            : {}),
         }, locale);
       }
       // 只注册不重设标的 —— 注册本身会解开「provider 还没到」的挂起加载。
