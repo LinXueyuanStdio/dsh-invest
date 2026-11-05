@@ -121,7 +121,10 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
     const cached = cache.get(key);
     if (cached !== undefined && now() - cached.at < TTL_MS[section]) return cached.value;
 
-    const existing = flights.get(key);
+    // 成功结果按 section/标的共享；单飞按工作区分开，避免 A 工作区的出站端口
+    // 被 B 工作区的并发读复用。
+    const flightKey = `${key}\u0001${typeof hints.workspace === 'string' ? hints.workspace : ''}`;
+    const existing = flights.get(flightKey);
     if (existing !== undefined) return existing;
 
     const flight = (async (): Promise<DetailResponse<unknown>> => {
@@ -136,7 +139,7 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
         .providers({ venue: query.venue, ticker: query.ticker })
         .filter((provider) => typeof provider[section] === 'function');
       let remembered: DetailResponse<never> | undefined;
-      let lastFailure: DetailResponse<never> | undefined;
+      let lastNotCovered: DetailResponse<never> | undefined;
 
       for (const provider of candidates) {
         const method = provider[section] as (
@@ -150,7 +153,6 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
           const thrown = failure('upstream-error', describeError(error));
           warn(`详情 ${section} ${provider.id}: ${thrown.ok === false ? thrown.message : ''}`);
           if (remembered === undefined) remembered = thrown;
-          lastFailure = thrown;
           continue;
         }
 
@@ -172,18 +174,18 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
         const message = result.message.trim() !== '' ? result.message : `详情 ${section} ${provider.id} 读取失败。`;
         const failed = failure(code, message, result.retryable ?? retryableOf(code));
         warn(`详情 ${section} ${provider.id}: ${message}`);
-        lastFailure = failed;
+        if (code === 'not-covered') lastNotCovered = failed;
         if (remembered === undefined && code !== 'not-covered' && code !== 'unavailable') remembered = failed;
       }
 
-      return remembered ?? lastFailure ?? notCovered(section, query.locale);
+      return remembered ?? lastNotCovered ?? notCovered(section, query.locale);
     })();
 
-    flights.set(key, flight);
+    flights.set(flightKey, flight);
     try {
       return await flight;
     } finally {
-      flights.delete(key);
+      flights.delete(flightKey);
     }
   };
 

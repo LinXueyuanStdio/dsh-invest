@@ -461,12 +461,16 @@ export function StockDetailPanel(props: StockDetailPanelProps): ReactNode {
   const [source, setSource] = useState<DetailSource | undefined>(undefined);
   const [updated, setUpdated] = useState<number | undefined>(undefined);
   const [name, setName] = useState<string | undefined>(undefined);
-  const [visible, setVisible] = useState(true);
+  const [visible, setVisible] = useState(() => {
+    const panel = visibilityRoot?.closest('.vela-panel') ?? null;
+    return panel === null ? true : !(panel as HTMLElement).hidden;
+  });
   const [moreLoading, setMoreLoading] = useState(false);
   const writeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const symbolRef = useRef(chart?.symbol ?? '');
   const loaded = useRef<Partial<Record<DetailSection, { key: string; at: number }>>>({});
   /** 首次 openKey 变化只是 mount 时的“打开”，不触发刷新；第二次才是用户重开。 */
-  const hasOpened = useRef(false);
+  const hasOpened = useRef(visible);
   const tabRef = useRef(tab);
   const keyRef = useRef('');
   const loadRef = useRef<((section: DetailSection, quiet?: boolean) => Promise<boolean>) | undefined>(undefined);
@@ -489,7 +493,11 @@ export function StockDetailPanel(props: StockDetailPanelProps): ReactNode {
   useEffect(() => {
     if (chart === undefined) return;
     const sync = (): void => {
-      setSymbol(chart.symbol);
+      const next = chart.symbol;
+      const changed = symbolRef.current !== next;
+      symbolRef.current = next;
+      setSymbol(next);
+      if (!changed) return;
       setStates(initialState());
       setSource(undefined);
       setUpdated(undefined);
@@ -562,7 +570,7 @@ export function StockDetailPanel(props: StockDetailPanelProps): ReactNode {
   }, [key, now]);
 
   const applyFailure = useCallback((section: DetailSection, code: string, message: string, retryable: boolean): void => {
-    const empty = code === 'not-covered' || code === 'unavailable';
+    const empty = code === 'not-covered';
     setStates((current) => ({
       ...current,
       [section]: empty
@@ -610,12 +618,12 @@ export function StockDetailPanel(props: StockDetailPanelProps): ReactNode {
 
   // 资讯/简况：按 tab + 标的一次；换 tab/标的重取，TTL 内复用。
   useEffect(() => {
-    if (tab === 'depth' || symbol === '') return;
+    if (!visible || tab === 'depth' || symbol === '') return;
     const cached = loaded.current[tab];
     const age = cached === undefined ? Number.POSITIVE_INFINITY : now() - cached.at;
     if (cached?.key === key && age < TTL[tab]) return;
     void load(tab);
-  }, [key, load, now, symbol, tab]);
+  }, [key, load, now, symbol, tab, visible]);
 
   // 打开面板：第一次 openKey 只记“已开过”，不刷新；重开才刷新当前 tab。
   // 初始打开由 data/depth 的 effect 负责；这里不抢先发第二枪。
@@ -702,6 +710,11 @@ export function StockDetailPanel(props: StockDetailPanelProps): ReactNode {
           },
         };
       });
+    } catch (error) {
+      const code = error instanceof DetailClientError ? error.code : 'upstream-error';
+      const retryable = error instanceof DetailClientError ? error.retryable : true;
+      const message = error instanceof Error ? error.message : String(error);
+      applyFailure('news', code, message, retryable);
     } finally {
       setMoreLoading(false);
     }

@@ -61,12 +61,16 @@ function symbolOf(ticker: string): string | undefined {
   return code.startsWith('0') || code.startsWith('3') || code.startsWith('6') ? symbol : undefined;
 }
 
-/** 量单位：科创板（688/689）已经是股，其余是手。 */
-function volumeOf(raw: number | undefined, symbol: string): number | undefined {
+/** 五档量：腾讯给的是手，一律折成股。 */
+function levelVolumeOf(raw: number | undefined): number | undefined {
+  return raw === undefined ? undefined : raw * 100;
+}
+
+/** 总量单位：科创板（688/689）已经是股，其余是手。 */
+function totalVolumeOf(raw: number | undefined, symbol: string): number | undefined {
   if (raw === undefined) return undefined;
   const code = symbol.slice(2);
-  const multiplier = code.startsWith('688') || code.startsWith('689') ? 1 : 100;
-  return raw * multiplier;
+  return raw * (code.startsWith('688') || code.startsWith('689') ? 1 : 100);
 }
 
 /** `YYYYMMDDHHmmss`（上海）→ epoch。 */
@@ -83,7 +87,7 @@ function timeOf(raw: unknown): number | undefined {
 /** 从一对下标读一档。 */
 function levelAt(values: readonly unknown[], priceAt: number, volumeAt: number, symbol: string): DepthLevel | undefined {
   const price = numberOf(values[priceAt]);
-  const volume = volumeOf(numberOf(values[volumeAt]), symbol);
+  const volume = levelVolumeOf(numberOf(values[volumeAt]));
   if (price === undefined || volume === undefined || price <= 0 || volume <= 0) return undefined;
   return { price, volume };
 }
@@ -125,7 +129,7 @@ function snapshotOf(values: readonly unknown[], symbol: string, now: number): De
       low: numberOf(values[34]),
       change: numberOf(values[31]),
       changePct: numberOf(values[32]),
-      volume: volumeOf(numberOf(values[6]), symbol),
+      volume: totalVolumeOf(numberOf(values[6]), symbol),
       turnover: amountWan === undefined ? undefined : amountWan * 10_000,
       turnoverRate: numberOf(values[38]),
       limitUp: numberOf(values[47]),
@@ -188,8 +192,6 @@ export function tencentDetailProvider(): DetailProvider {
             const rawName = values?.[1];
             if (typeof rawName === 'string' && rawName.trim() !== '') names.set(symbol, rawName.trim());
           } else {
-            const failed = failureOf(status, 'K 线');
-            if (failed !== undefined && status === 429) return failed;
             ports.warn(`腾讯盘口首次请求失败(HTTP ${status})，回退 qt。`);
           }
         } catch (error) {
