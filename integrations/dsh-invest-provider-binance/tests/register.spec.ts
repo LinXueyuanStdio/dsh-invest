@@ -24,21 +24,25 @@ function table<T>() {
   };
 }
 
-/** 造一个替身宿主:四个服务都在,effect 立即执行并记住 disposer。 */
+/** 造一个替身宿主:五个服务都在,effect 立即执行并记住 disposer。 */
 function host() {
   const sources = table<Record<string, unknown>>();
   const executors = table<Record<string, unknown>>();
   const exchanges = table<Record<string, unknown>>();
   const lake = table<Record<string, unknown>>();
+  const details = table<Record<string, unknown>>();
   const registries = new Map<string, unknown>([
     ['investSources', sources],
     ['investExecutors', executors],
     ['investExchanges', exchanges],
     ['investLakeVenues', lake],
+    ['investDetails', details],
   ]);
   const disposers: (() => void)[] = [];
+  const deps: string[][] = [];
   const ctx: CtxLike = {
     inject(_deps: readonly string[], fn: (injected: InjectedCtxLike) => void) {
+      deps.push([..._deps]);
       fn({
         get: (key: string) => registries.get(key),
         effect: (callback: () => (() => void) | void) => {
@@ -52,7 +56,7 @@ function host() {
       if (typeof dispose === 'function') disposers.push(dispose);
     },
   };
-  return { ctx, sources, executors, exchanges, lake, disposers };
+  return { ctx, sources, executors, exchanges, lake, details, deps, disposers };
 }
 
 describe('apply', () => {
@@ -60,8 +64,8 @@ describe('apply', () => {
     expect(name).toBe('dsh-invest-provider-binance');
   });
 
-  it('四个面都注册了,且每条都带得上实现', () => {
-    const { ctx, sources, executors, exchanges, lake } = host();
+  it('五个面都注册了,且每条都带得上实现', () => {
+    const { ctx, sources, executors, exchanges, lake, details, deps } = host();
     apply(ctx);
 
     expect(sources.entries.map((entry) => (entry as { descriptor: { id: string } }).descriptor.id)).toEqual([
@@ -83,6 +87,13 @@ describe('apply', () => {
       .toEqual(['binance', 'binancefutures']);
 
     expect(lake.entries).toHaveLength(1);
+
+    // 详情 provider 走独立的 ctx.inject(['investDetails'])；它只有 depth，
+    // 没有 news/profile（加密没有公司 F10，不编造）。
+    expect(deps).toContainEqual(['investDetails']);
+    expect(details.entries.map((entry) => entry['id'])).toEqual(['binance:depth']);
+    expect(details.entries[0]?.['profile']).toBeUndefined();
+    expect(details.entries[0]?.['news']).toBeUndefined();
   });
 
   it('工厂真的能造出执行器与湖驱动(出站面按调用点解析)', async () => {
@@ -106,14 +117,15 @@ describe('apply', () => {
     expect(driver.marketTypes).toEqual(['usdm']);
   });
 
-  it('卸载时四个面的注册都被撤销', () => {
-    const { ctx, sources, executors, exchanges, lake, disposers } = host();
+  it('卸载时五个面的注册都被撤销', () => {
+    const { ctx, sources, executors, exchanges, lake, details, disposers } = host();
     apply(ctx);
     for (const dispose of disposers) dispose();
     expect(sources.entries).toEqual([]);
     expect(executors.entries).toEqual([]);
     expect(exchanges.entries).toEqual([]);
     expect(lake.entries).toEqual([]);
+    expect(details.entries).toEqual([]);
   });
 
   it('服务缺席时只告警,不抛', () => {

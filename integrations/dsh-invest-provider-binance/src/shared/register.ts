@@ -1,5 +1,5 @@
 /**
- * 把 Binance 的四个面接进核心的注册面。
+ * 把 Binance 的五个面接进核心的注册面。
  *
  * 微内核之后,核心只提供**空的注册表**;这些实现全部在这里注册:
  *
@@ -7,10 +7,11 @@
  *  · `investExecutors` —— 交易执行器工厂(按工作区拿代理出站面)
  *  · `investExchanges` —— 交易所适配器(Key → 账户卡 / 数据源卡)
  *  · `investLakeVenues` —— 行情湖驱动(历史数据采集)
+ *  · `investDetails`  —— 标的详情的盘口 provider(现货 / 永续)
  *
  * 三条纪律,少一条都会变成静默失效:
  *
- * 1. **每条服务单独 `ctx.inject`**:四个服务到位时机不同,合成一次会让「晚到的
+ * 1. **每条服务单独 `ctx.inject`**:五个服务到位时机不同,合成一次会让「晚到的
  *    那一个」把其余的也一起挡住。
  * 2. **服务缺席/形状不符只告警**:装错 profile 的症状应该是一行日志,而不是让
  *    宿主起不来。
@@ -20,6 +21,7 @@
  */
 
 import type {
+  DetailProvider,
   ExchangeAdapter,
   ExecutorFactory,
   LakeDriverFactory,
@@ -54,6 +56,7 @@ export interface Registrations {
   readonly executorFactories?: readonly ExecutorFactory[];
   readonly exchange?: ExchangeAdapter;
   readonly lakeDrivers?: readonly LakeDriverFactory[];
+  readonly details?: readonly DetailProvider[];
 }
 
 const PREFIX = '[dsh-invest-provider-binance]';
@@ -128,7 +131,7 @@ function wire<T>(
 }
 
 /**
- * 注册全部四个面。
+ * 注册全部五个面。
  * @param ctx - 宿主 context。
  * @param registrations - 各面的条目。
  */
@@ -137,4 +140,5 @@ export function registerAll(ctx: CtxLike, registrations: Registrations): void {
   wire(ctx, 'investExecutors', '执行器', registrations.executorFactories ?? [], true);
   wire(ctx, 'investExchanges', '交易所适配器', registrations.exchange === undefined ? [] : [registrations.exchange]);
   wire(ctx, 'investLakeVenues', '行情湖驱动', registrations.lakeDrivers ?? []);
+  wire(ctx, 'investDetails', '详情 provider', registrations.details ?? []);
 }

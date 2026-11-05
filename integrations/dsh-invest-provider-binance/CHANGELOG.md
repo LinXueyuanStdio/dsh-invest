@@ -3,6 +3,10 @@
 ## Unreleased
 
 - 声明加密标的图标模板 `{base}`。
+- **标的详情盘口**:向 `investDetails` 注册 `binance:depth`,提供现货 / USDⓈ-M
+  永续 / 测试网的 `/depth` 五档与 `/ticker/24hr` 快照(`timezone: 'UTC'`)。
+  只实现 `depth`;加密没有公司 F10,`news`/`profile` 保持空态。请求串行 +
+  250ms 最小间隔,429/418 后冷却 30s,不补 0 档、不编造盘口。
 
 
 ## 0.1.1

@@ -5,7 +5,7 @@ DSH 应用插件:把 **Binance** 接入 [`dsh-invest`](../../packages/dsh-invest
 它是 [D-18 / 微内核拆分](../../docs/architecture/17-data-source-plugins.md) 的第一个落地:
 核心只保留契约与空注册表,交易所实现全部在这里。
 
-## 注册的四个面
+## 注册的五个面
 
 | 服务 | 内容 |
 | --- | --- |
@@ -13,12 +13,29 @@ DSH 应用插件:把 **Binance** 接入 [`dsh-invest`](../../packages/dsh-invest
 | `investExecutors` | `binance` / `binancefutures` 交易执行器(按工作区拿代理出站面) |
 | `investExchanges` | `binance` 交易所适配器:API Key → 账户卡 / 数据源卡 |
 | `investLakeVenues` | `binance:usdm` 行情湖驱动(历史 K 线采集) |
+| `investDetails` | `binance:depth` 标的详情盘口(现货 / 永续五档 + 24h 快照) |
+
+### 标的详情：只提供盘口
+
+`binance:depth` 认 `binance` / `binancefutures` / `binance-testnet` 三个 venue 的
+交易对(带报价后缀的 `BTCUSDT` 这类；`AAPL` 不算)。它只实现 `depth`：
+
+- **盘口**：`/api/v3/depth`(永续 `/fapi/v1/depth`)的五档，买一/卖一在前；
+  价或量为 0/负数的坏档直接丢掉，**不补 0**。
+- **快照统计**：`/api/v3/ticker/24hr` 的最新价、24h 开/高/低、涨跌、成交量与
+  成交额；`timezone: 'UTC'`。24h 统计不是「昨收」，字段名仍按面板契约放在
+  `prevClose`/`open` 等格子里。
+- **不提供** `news` 与 `profile`：加密没有公司 F10，面板显示空态。本包不拿
+  24h 行情编一份「币种资料」。
+- 未挂牌/不存在的交易对由上游 `-1121 Invalid symbol` 折成 `not-covered`；
+  429/418 折成 `rate-limited` 并进入 30s 冷却，冷却期内不再打上游。
+- 所有请求只走 `ports.fetchJson`；串行 + 250ms 最小间隔，不新增依赖。
 
 本包**只有 host 半**:图表数据经宿主 `/data/:venue/*`，浏览器不再直连交易所
 （浏览器直连的 `BinanceProvider` 已退役，见 02 §数据源插件）。
 
 缺了这个包,界面上的表现是:图表里没有 `BINANCE.HOST`,交易账户页没有 Binance
-连接卡,行情湖里没有这一格 —— 核心本身不会因此报错。
+连接卡,行情湖里没有这一格,标的详情没有盘口 —— 核心本身不会因此报错。
 
 ## 安装
 
