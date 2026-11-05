@@ -9,13 +9,14 @@
  * @module dsh-invest-provider-eastmoney
  */
 
+import { eastmoneyDetailProvider } from './host/detail.ts';
 import { eastmoneyVenue } from './host/venue.ts';
 import {
   SOURCE_DESCRIPTION,
   SOURCE_ID,
   SOURCE_LABEL,
 } from './shared/descriptor.ts';
-import { registerSources, type CtxLike } from './shared/register.ts';
+import { registerDetails, registerSources, type CtxLike } from './shared/register.ts';
 
 /** 插件名(宿主 loader 诊断用)。 */
 export const name = 'dsh-invest-provider-eastmoney';
@@ -36,4 +37,5 @@ export function apply(ctx: CtxLike): void {
     },
     venue: eastmoneyVenue(),
   }]);
+  registerDetails(ctx, [eastmoneyDetailProvider()]);
 }

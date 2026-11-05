@@ -13,6 +13,9 @@ export const SOURCE_ID = 'eastmoney';
 /** 设置页显示名(双语)。 */
 export const SOURCE_LABEL = { zh: '东方财富 ETF', en: 'Eastmoney ETFs' } as const;
 
+/** 详情 provider 的来源名（不含 ETF 限定）。 */
+export const DETAIL_LABEL = { zh: '东方财富', en: 'Eastmoney' } as const;
+
 /** 一句话说明(设置页的插件数据源列表读它)。 */
 export const SOURCE_DESCRIPTION = {
   zh: '场内 ETF 目录 + 前复权 K 线(日/周/月/分钟)',
