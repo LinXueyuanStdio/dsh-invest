@@ -24,8 +24,8 @@ console.log('清单:');
 check(pkg.name === 'dsh-invest-provider-binance', `包名是 dsh-invest-provider-binance(${pkg.name})`);
 check(pkg.dsh?.bundle?.patch === './cordis.patch.yml', 'dsh.bundle.patch 指向 cordis.patch.yml');
 check(pkg.exports?.['.'] === './lib/index.js', 'exports["."] 指向 host 产物');
-check(pkg.exports?.['./client'] === './lib/client.js', 'exports["./client"] 指向浏览器产物');
-check(pkg.dsh?.client?.platform === 'web', 'dsh.client.platform = web');
+check(pkg.exports?.['./client'] === undefined, '不再导出 ./client（浏览器直连已退役）');
+check(pkg.dsh?.client === undefined, '不再声明 dsh.client（只有 host 半）');
 const patch = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8');
 check(patch.includes('dsh-invest-provider-binance'), 'cordis.patch.yml 里的 insert 用完整包名');
 check(String(pkg.peerDependencies?.['dsh-invest'] ?? '').startsWith('workspace:'), 'peerDependencies 用 workspace 协议依赖核心');
@@ -47,7 +47,7 @@ try {
 }
 
 if (files !== null) {
-  for (const one of ['lib/index.js', 'lib/client.js', 'cordis.patch.yml', 'package.json', 'README.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md']) {
+  for (const one of ['lib/index.js', 'cordis.patch.yml', 'package.json', 'README.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md']) {
     check(files.includes(one), `包里含 ${one}`);
   }
   const leaked = files.filter(
