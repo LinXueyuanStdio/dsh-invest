@@ -29,9 +29,6 @@ function fakeReader(): LakeReader {
     ensure: vi.fn(async () => ({ complete: true, missing: [] })),
     ensureFunding: vi.fn(async () => ({ complete: true, missing: [] })),
     record: vi.fn(async () => undefined),
-    touch: vi.fn(async () => undefined),
-    sweep: vi.fn(async () => undefined),
-    autoKeys: () => [],
     instruments: async () => undefined,
   };
 }
@@ -83,10 +80,6 @@ function fakeDeps(root: string, create: LakeRouteDeps['intents']['create']): Lak
     }),
     rebuildCache: async () => undefined,
     listSeries: async () => [],
-    // 读即订阅的三个口子(Task 10);这个替身只关心 ensure 的入队。
-    touch: async () => undefined,
-    sweep: async () => undefined,
-    autoKeys: () => [],
     // Intent 控制面(Task 12);这个替身只关心 ensure 的入队。
     readOnly: () => false,
     writerPid: () => undefined,
@@ -136,6 +129,7 @@ describe('createLakeReader', () => {
     const result = await reader.ensure(key, { from: 0, to: 60_000 }, { backfill: true });
     expect(result).toEqual({ complete: false, missing: [{ from: 0, to: 60_000 }], jobId: 'in_test' });
     expect(create).toHaveBeenCalledWith({
+      requestId: 'lake-reader:binance:usdm:BTCUSDT:trade:5m',
       venue: 'binance',
       marketType: 'usdm',
       target: { kind: 'range', from: 0, to: 60_000 },
@@ -143,6 +137,38 @@ describe('createLakeReader', () => {
       kinds: ['trade'],
       tfs: ['5m'],
     }, 0);
+  });
+
+  it('同一序列只留一条 reader Intent：窗口变大时换掉旧的，不随每次读长一条', async () => {
+    const root = await tempLake();
+    const existing = {
+      id: 'in_old',
+      requestId: 'lake-reader:binance:usdm:BTCUSDT:trade:5m',
+      venue: 'binance',
+      marketType: 'usdm',
+      target: { kind: 'range' as const, from: 0, to: 30_000 },
+      selector: { kind: 'list' as const, symbols: ['BTCUSDT'], frozen: true },
+      kinds: ['trade' as const],
+      tfs: ['5m' as const],
+      createdAt: 0,
+    };
+    const create = vi.fn(async () => ({ intent: { id: 'in_new' }, revision: 2 }));
+    const remove = vi.fn(async () => ({ removed: true, revision: 2 }));
+    const deps = {
+      ...fakeDeps(root, create),
+      intents: {
+        read: async () => ({ version: 1 as const, revision: 1, intents: [existing] }),
+        create,
+        remove,
+      },
+    };
+    const reader = createLakeReader(() => deps);
+    expect(await reader.ensure(key, { from: 0, to: 60_000 }, { backfill: true })).toMatchObject({ jobId: 'in_new' });
+    expect(remove).toHaveBeenCalledWith('in_old');
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({
+      requestId: 'lake-reader:binance:usdm:BTCUSDT:trade:5m',
+      target: { kind: 'range', from: 0, to: 60_000 },
+    }), 0);
   });
 
   it('不要求 backfill 时只报缺段，不建 Intent', async () => {

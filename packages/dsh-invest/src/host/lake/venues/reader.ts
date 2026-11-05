@@ -24,6 +24,8 @@ import type { LakeReader, LakeReadResult, MissingSegment } from './service.ts';
 
 /** bar 覆盖的容差：允许缺一根（边界对齐/收盘延迟），缺两根才算缺口。 */
 const BAR_GAP_FACTOR = 1.5;
+/** 读面回填 Intent 的 requestId 前缀（一条序列一条，见 `ensure`）。 */
+const READER_INTENT_PREFIX = 'lake-reader:';
 
 /**
  * 在 `[range.from, range.to]` 内找覆盖缺口。
@@ -109,18 +111,6 @@ export function createLakeReader(deps: () => LakeRouteDeps | undefined): LakeRea
       return await fundingCoverage(required().root, key);
     },
 
-    async touch(key, sinceMs): Promise<void> {
-      return await required().touch(key, sinceMs);
-    },
-
-    async sweep(): Promise<void> {
-      return await required().sweep();
-    },
-
-    autoKeys() {
-      return required().autoKeys();
-    },
-
     async instruments(venue, marketType) {
       const index = await readIndex(required().root).catch(() => undefined);
       if (index === undefined) return undefined;
@@ -149,17 +139,39 @@ export function createLakeReader(deps: () => LakeRouteDeps | undefined): LakeRea
       /*
        * 旧的持久回填队列已下线（Task 15）。排回填现在等价于建一条 range Intent：
        * 精确到一条序列、快照冻结，调度器按覆盖续拉。返回值从队列号变成 Intent id。
+       *
+       * 每条序列**只留一条** reader 自己的 Intent（requestId 固定为序列 id）：读面的
+       * 窗口是滚动的，按 `from/to` 建单会让 intents.json 随每次读长一条、已完成的
+       * 一次性 Intent 永远没人回收。窗口变了就换掉旧的那条（命令是幂等资源，不是历史）。
        */
-      const jobId = options?.backfill === true && missing.length > 0
-        ? (await current.intents.create({
-          venue: key.venue,
-          marketType: key.marketType,
-          target: { kind: 'range', from: range.from, to: range.to },
-          selector: { kind: 'list', symbols: [key.symbol], frozen: true, resolvedAt: current.now() },
-          kinds: [key.kind],
-          tfs: [key.tf],
-        }, current.now())).intent.id
-        : undefined;
+      let jobId: string | undefined;
+      if (options?.backfill === true && missing.length > 0) {
+        const requestId = `${READER_INTENT_PREFIX}${seriesIdOf(key)}`;
+        const at = current.now();
+        const existing = (await current.intents.read()).intents.find(
+          (intent) => intent.requestId === requestId,
+        );
+        if (existing !== undefined) {
+          const target = existing.target;
+          const covers = target.kind === 'range' && target.from <= range.from && target.to >= range.to;
+          if (covers) {
+            jobId = existing.id;
+          } else {
+            await current.intents.remove(existing.id);
+          }
+        }
+        if (jobId === undefined) {
+          jobId = (await current.intents.create({
+            requestId,
+            venue: key.venue,
+            marketType: key.marketType,
+            target: { kind: 'range', from: range.from, to: range.to },
+            selector: { kind: 'list', symbols: [key.symbol], frozen: true, resolvedAt: at },
+            kinds: [key.kind],
+            tfs: [key.tf],
+          }, at)).intent.id;
+        }
+      }
       return { complete: missing.length === 0, missing, ...(jobId === undefined ? {} : { jobId }) };
     },
 

@@ -1,8 +1,10 @@
 /**
- * 订阅文件：机器级、带 revision、原子替换。
+ * 旧订阅文件（`subscriptions.json`）：机器级、带 revision、原子替换。
  *
- * 订阅是**用户意图**，是权威；`revision` 用来做 compare-and-swap（PUT 带
- * `expectedRevision`，不匹配抛 {@link ScopeConflictError}，由路由折成 409）。
+ * **这里只剩迁移与一次性清理的读者**：路由的 PUT 已下线（410），旧文件在启动时由
+ * `migrate.ts` 折成 follow Intent 并改名归档。保留这份形状是为了读懂已有用户的盘上数据。
+ * `revision` 仍是 compare-and-swap 的语义（迁移期写侧只有 `auto-subscribe` 的遗留实现被
+ * 删除后留下的清理代码）。
  *
  * @module dsh-invest/host/lake/scope
  */
@@ -22,8 +24,8 @@ export interface ScopeEntry {
   readonly since: string;
   readonly order?: 'quoteVolume';
   /**
-   * `true` = 这条是「读即订阅」自动加的(`auto-subscribe.ts`),不是用户在界面上
-   * 写的。自动条目会被整条重建,用户条目永远不碰 —— 所以这个标记必须落盘。
+   * `true` = 旧「读即订阅」时代自动加的派生条目，不是用户在界面上写的。
+   * 迁移时这类条目不落成永久 follow Intent（它们十分钟不读就该退）。
    */
   readonly auto?: true;
 }
@@ -47,8 +49,7 @@ export class ScopeConflictError extends Error {
  * 缺省订阅:**空**。
  *
  * 原先是「binance/usdm 全市场 × 5m + 1h × 最近 90 天」—— 那是 ≈1000 条序列的常驻
- * 采集,而实际被读的只有个位数。现在改成「读即订阅」(见 `auto-subscribe.ts`):
- * 默认什么都不采,谁被读到谁才进来,十分钟不读就退。
+ * 采集,而实际被读的只有个位数。订阅文件退役后默认就是空：要采什么由 Intent 决定。
  */
 export const DEFAULT_SCOPE: ScopeFile = {
   version: 1,

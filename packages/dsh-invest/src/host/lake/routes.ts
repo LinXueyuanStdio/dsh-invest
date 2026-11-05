@@ -142,12 +142,6 @@ export interface LakeRouteDeps {
   readonly completions: CompletionStore;
   readonly attempts: AttemptStore;
   readonly scheduler: { tick(): Promise<void> };
-  /** 读即订阅:记一次「这条序列被读过」(见 auto-subscribe.ts)。 */
-  touch(key: SeriesKey, sinceMs: number): Promise<void>;
-  /** 淘汰十分钟没读的自动订阅(同步周期里跑)。 */
-  sweep(): Promise<void>;
-  /** 当前自动订阅的序列(诊断)。 */
-  autoKeys(): readonly SeriesKey[];
   rebuildCache(): Promise<void>;
   listSeries(query: { venue?: string; symbol?: string }): Promise<SeriesSummary[]>;
 }

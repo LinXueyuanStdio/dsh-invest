@@ -10,7 +10,7 @@
  *     「迁移了一半、源文件却没了」的窗口。
  *  2. **幂等靠 requestId**，不靠「有没有 Intent」：用户后来自己建的 Intent 与迁移无关，
  *     一律跳过它们。迁移给每条订阅打的 requestId 是 `migrate:<序号>`，重跑时命中即跳过。
- *  3. **`auto: true` 的条目不迁**。那是「读即订阅」的派生条目（`auto-subscribe.ts`），
+ *  3. **`auto: true` 的条目不迁**。那是旧「读即订阅」实现留下的派生条目（模块已删）,
  *     十分钟没读就会退；把它变成永久 follow Intent 等于把一次读变成常驻采集。
  *  4. **坏条目只告警、不猜测**。`since` 解析不出来就跳过这条并 warn —— 编一个 `-90d`
  *     会把用户「想补多久」变成我们替他决定。
@@ -18,6 +18,7 @@
  * @module dsh-invest/host/lake/migrate
  */
 
+import { createHash } from 'node:crypto';
 import { readFile, rename, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createIntent, readIntents, type Intent } from './intents.ts';
@@ -25,6 +26,24 @@ import { sinceToMs, validateScope, type ScopeEntry } from './scope.ts';
 
 /** 迁移出来的 Intent 用这个前缀作为 requestId，重跑时据此跳过。 */
 export const MIGRATE_REQUEST_PREFIX = 'migrate:';
+
+/**
+ * 一条订阅的内容指纹。
+ *
+ * 用它而不是「第几条」：后者一遇到文件重排/中间插一条就会把没迁过的条目标成已迁过
+ * （或反过来给同一条建两条 Intent）。内容相同 = 同一条订阅，重跑天然幂等。
+ */
+function entryFingerprint(entry: ScopeEntry): string {
+  const canonical = JSON.stringify([
+    entry.venue,
+    entry.marketType,
+    entry.symbols === '*' ? '*' : [...entry.symbols],
+    [...entry.kinds],
+    [...entry.tf],
+    entry.since,
+  ]);
+  return createHash('sha1').update(canonical).digest('hex').slice(0, 24);
+}
 
 /** 订阅文件与它的迁移后名字；导出给测试与诊断用。 */
 export function subscriptionsPath(root: string): string {
@@ -41,7 +60,12 @@ export function legacyQueuePath(root: string): string {
   return join(root, '_meta', 'backfill.queue.json');
 }
 
-/** 迁移结果。`migrated=false` 表示没有可迁的条目（文件不存在 / 空 / 已经迁过）。 */
+/**
+ * 迁移结果。
+ *
+ * `migrated=true` 表示**源文件已被归档**（改名为 `.migrated`）：没有文件可处理、或还有
+ * 条目没迁成功时都是 `false` —— 后者意味着下一次启动要再来一遍（幂等，不会重复建）。
+ */
 export interface MigrateResult {
   readonly intents: readonly Intent[];
   readonly migrated: boolean;
@@ -93,27 +117,41 @@ export async function migrateSubscriptions(
   );
 
   const created: Intent[] = [];
-  for (const [index, entry] of scope.subscriptions.entries()) {
+  let skipped = 0;
+  for (const entry of scope.subscriptions) {
+    // `auto: true` 是派生条目：不迁，也不算「没迁成功」。
     if (entry.auto === true) continue;
-    const requestId = `${MIGRATE_REQUEST_PREFIX}${index}`;
+    const requestId = `${MIGRATE_REQUEST_PREFIX}${entryFingerprint(entry)}`;
     if (migratedRequestIds.has(requestId)) continue;
     const input = intentInputOf(entry, now);
     if (input === undefined) {
-      warn?.(`[lake] 订阅第 ${index} 条的 since 无法解析（${entry.since}），跳过迁移`);
+      /*
+       * `since` 解析不出来：**不归档源文件**。归档会让这条订阅永久消失（下一次启动
+       * 既没有源文件、也没有 Intent），而它可能只是手写格式错了一个字符。留着文件，
+       * 每次启动重试并告警；已经迁好的条目靠指纹幂等，不会重复。
+       */
+      skipped += 1;
+      warn?.(`[lake] 订阅 ${entry.venue}/${entry.marketType} 的 since 无法解析（${entry.since}），本次不归档订阅文件`);
       continue;
     }
     const result = await createIntent(root, { ...input, requestId }, now);
     created.push(result.intent);
   }
 
+  if (skipped > 0) return { intents: created, migrated: false };
+
   /*
-   * 空订阅也改名：留着它只会让「到底迁没迁过」每次启动都要重新解析一遍；
-   * 而且旧 PUT /subscriptions 已经下线，谁再写这个文件都不会有人读。
+   * 全部迁成功才归档（空订阅/只有 auto 条目的文件也归档：留着它只会让「到底迁没迁过」
+   * 每次启动都重新解析，而旧 PUT /subscriptions 已下线，没人会再写它）。
    */
-  await rename(subscriptionsPath(root), migratedSubscriptionsPath(root)).catch((error: unknown) => {
-    warn?.(`[lake] 订阅文件改名失败（迁移已完成）：${error instanceof Error ? error.message : String(error)}`);
-  });
-  return { intents: created, migrated: created.length > 0 };
+  const renamed = await rename(subscriptionsPath(root), migratedSubscriptionsPath(root)).then(
+    () => true,
+    (error: unknown) => {
+      warn?.(`[lake] 订阅文件改名失败（Intent 已写好）：${error instanceof Error ? error.message : String(error)}`);
+      return false;
+    },
+  );
+  return { intents: created, migrated: renamed };
 }
 
 /**
@@ -127,6 +165,8 @@ export async function migrateLegacyQueue(
   warn?: (message: string) => void,
 ): Promise<{ removed: boolean }> {
   const path = legacyQueuePath(root);
+  // 上次写到一半留下的临时文件同样没人读：一并清掉，别让 `.tmp` 永远躺在 _meta 里。
+  await unlink(`${path}.tmp`).catch(() => undefined);
   try {
     const raw = await readFile(path, 'utf8');
     let count = 0;

@@ -71,6 +71,30 @@ describe('lake migrate subscriptions', () => {
     expect((await readIntents(at)).intents).toHaveLength(2);
   });
 
+  it('只有 auto 条目也归档：文件不再留在盘上等下次再迁', async () => {
+    const at = await freshRoot();
+    await writeSubscriptions([
+      { venue: 'binance', marketType: 'usdm', symbols: ['ETHUSDT'], kinds: ['trade'], tf: ['5m'], since: '-1d', auto: true },
+    ]);
+    const result = await migrateSubscriptions(at, NOW);
+    expect(result).toEqual({ intents: [], migrated: true });
+    expect(await exists(subscriptionsPath(at))).toBe(false);
+    expect(await exists(migratedSubscriptionsPath(at))).toBe(true);
+    expect((await readIntents(at)).intents).toHaveLength(0);
+  });
+
+  it('since 解析不出来的条目会挡住归档：源文件留着下次重试', async () => {
+    const at = await freshRoot();
+    await writeSubscriptions([
+      { venue: 'binance', marketType: 'usdm', symbols: ['BTCUSDT'], kinds: ['trade'], tf: ['5m'], since: '不是时间' },
+    ]);
+    const result = await migrateSubscriptions(at, NOW);
+    expect(result.intents).toHaveLength(0);
+    expect(result.migrated).toBe(false);
+    // 不归档：下一次启动还能再试，用户改好文件后条目不会永久消失。
+    expect(await exists(subscriptionsPath(at))).toBe(true);
+  });
+
   it('部分迁移失败后重跑不重复：已建的 requestId 命中即跳过', async () => {
     const at = await freshRoot();
     await writeSubscriptions([
@@ -92,13 +116,15 @@ describe('lake migrate subscriptions', () => {
 });
 
 describe('lake migrate legacy queue', () => {
-  it('旧 backfill.queue.json 被删除；删两次只有第一次 removed', async () => {
+  it('旧 backfill.queue.json 被删除（连同 .tmp）；删两次只有第一次 removed', async () => {
     const at = await freshRoot();
     await writeFile(legacyQueuePath(at), JSON.stringify([
       { id: 1, seriesId: 'binance:usdm:BTCUSDT:trade:5m', to: NOW, nextFrom: NOW - DAY },
     ]));
+    await writeFile(`${legacyQueuePath(at)}.tmp`, '半份队列');
     expect(await migrateLegacyQueue(at)).toEqual({ removed: true });
     expect(await exists(legacyQueuePath(at))).toBe(false);
+    expect(await exists(`${legacyQueuePath(at)}.tmp`)).toBe(false);
     expect(await migrateLegacyQueue(at)).toEqual({ removed: false });
   });
 

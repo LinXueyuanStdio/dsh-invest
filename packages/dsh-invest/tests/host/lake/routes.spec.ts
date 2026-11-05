@@ -92,10 +92,6 @@ function deps(): LakeRouteDeps {
       rateLimitedUntil: null,
       lastError: null,
     }),
-    // 读即订阅的三个口子(Task 10):控制面不碰它们,但要满足依赖形状。
-    touch: async () => undefined,
-    sweep: async () => undefined,
-    autoKeys: () => [],
     rebuildCache: vi.fn(async () => undefined),
     listSeries: async () => [{ seriesId: 'binance:usdm:BTCUSDT:trade:5m', firstTs: 1, lastTs: 2, parts: 1, tailRows: 0, bytes: 10 }],
     // Task 12 的 Intent 控制面：旧用例不碰它们，但要满足依赖形状。

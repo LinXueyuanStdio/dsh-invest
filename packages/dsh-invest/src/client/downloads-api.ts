@@ -13,7 +13,8 @@
  *
  * ### 信封
  *
- * 除旧的 `GET/PUT /lake/subscriptions` 外，`/lake/*` 的响应都带
+ * 除旧的 `GET/PUT /lake/subscriptions`（PUT 现回 410、GET 返回 follow Intent 列表）外，
+ * `/lake/*` 的响应都带
  * `{readOnly, writerPid, revision, generatedAt}`。所有读方法与写方法的返回值都带
  * `readOnly`/`revision`，页面据此禁用写按钮、判断自己的快照是否过期。
  * 唯一的例外是 `listSuppressions()`：它按 brief 的接口返回裸数组，readOnly 要从
@@ -21,10 +22,9 @@
  *
  * ### 缺失核对与交易日历
  *
- * `GET/POST /lake/missing-checks`、`GET/PUT /lake/calendar` 是 spec §7.4 的路由，属于
- * 后端 P3（Task 14），当前 host（P0–P2）还没有实现它们。这里按 spec 的 CSV 列与
- * 「整表替换」语义先定下形状，好让界面与 host 并行落地；host 实现后若字段不同，
- * 改这一处即可（调用点只认这些方法）。
+ * `GET/POST /lake/missing-checks`、`GET/PUT /lake/calendar` 是 spec §7.4 的路由，
+ * host 侧（Task 14）已经实现，形状以这里的 restate 为准；host 若改字段，类型检查与
+ * 形状检查会在调用点暴露。
  *
  * @module dsh-invest/client/downloads-api
  */

@@ -100,7 +100,7 @@ export interface MissingSegment {
   readonly to: number;
 }
 
-/** 一次 `ensure` / `ensureFunding` 的结果；`jobId` 只在真的排了队列时有值。 */
+/** 一次 `ensure` / `ensureFunding` 的结果；`jobId` 只在真的建了回填 Intent 时有值（Intent id）。 */
 export interface LakeReadResult {
   readonly complete: boolean;
   readonly missing: readonly MissingSegment[];
@@ -135,12 +135,6 @@ export interface LakeReader {
    * 「图上能画、选择器里搜不到」的两份缓存。
    */
   instruments(venue: string, marketType?: string): Promise<readonly InstrumentFile[] | undefined>;
-  /** 读即订阅:记一次读,必要时把它加进订阅文件。 */
-  touch(key: SeriesKey, sinceMs: number): Promise<void>;
-  /** 淘汰长时间没读的自动订阅。 */
-  sweep(): Promise<void>;
-  /** 当前自动订阅的序列(诊断)。 */
-  autoKeys(): readonly SeriesKey[];
   ensure(
     key: SeriesKey,
     range: { from: number; to: number },
@@ -319,15 +313,6 @@ export function createLakeService(
     },
     async instruments(venue, marketType) {
       return await required().instruments(venue, marketType);
-    },
-    async touch(key, sinceMs) {
-      return await required().touch(key, sinceMs);
-    },
-    async sweep() {
-      return await required().sweep();
-    },
-    autoKeys() {
-      return required().autoKeys();
     },
     async fundingCoverage(key) {
       return await required().fundingCoverage(key);
