@@ -4,13 +4,17 @@
  * 旧 syncer（`sync.ts`）下线后，`/lake/markets` 与 `/lake/status` 的 health 不能再读
  * 一份内存里的同步器状态。这里用调度器**写下的事实**重算同一组字段：
  *
- * - `state` 来自「这个市场还有没有活、最近一次取数是成功还是错误」；
- *   旧口径的 `readOnly` 仍然由写锁决定（调用方传进来）。
- * - `pendingJobs` 的单位随之下线而变：旧 syncer 的队列里是 work item，现在没有队列，
- *   改成「这个市场还有几条 Intent 没暂停、没完成」。界面文案是「待处理 N」，
- *   两种口径都读得通。
+ * - `pendingJobs` 只数**一次性 Intent**（range/latest）里还没完成的部分：latest 以
+ *   completion 为准，range 由调用方用覆盖事实判定（`done`）。follow 永远不算待办 ——
+ *   它没有终点，数进去会让每个订阅市场永远显示「回补中」。已经完成的一次性 Intent
+ *   同理不数（否则状态永远停在 `backfilling`）。
+ * - `lastClosedBar` 取**最粗**（最晚）的那个周期的收盘：它是「这个市场的数据新鲜到
+ *   哪儿」的口径；取最小会把 1d 市场的滞后放大成 12–36 小时。调度器算 latest 终点时
+ *   取最小，那是另一件事，别混。
  * - `rateLimitedUntil` 恒 `null`：调度器的退避只在自己的进程内存里，没有落盘真源。
  *   编一个数比承认「不知道」更糟 —— 那条退避到点后自己就消失了。
+ * - `lastError` 报驱动给的可读原因（`message`），不是 errno 码（`ENOTFOUND` 对用户没有
+ *   意义）；老日志没有 message 时退回 code。
  *
  * @module dsh-invest/host/lake/health
  */
@@ -44,6 +48,11 @@ export interface HealthFacts {
   readonly attempts: readonly AttemptEvent[];
   readonly readOnly: boolean;
   readonly now: number;
+  /**
+   * 已完成的一次性 Intent。latest 由 completion 判定；range 只能由覆盖事实判定，
+   * 所以由调用方算好传进来（`health.ts` 不读 parquet）。
+   */
+  readonly done?: ReadonlySet<string>;
 }
 
 /** 最近一次错误在多久内仍然算「错误」（之后按新一轮取数的结果重新判）。 */
@@ -55,13 +64,27 @@ interface MarketRef {
   readonly market?: Market;
 }
 
+interface ErrorEvent {
+  readonly at: number;
+  readonly code?: string;
+  readonly message?: string;
+}
+
+/** `venue:marketType` → 最近一次「该序列最后一次尝试就是 error」的记录。 */
+type ErrorIndex = ReadonlyMap<string, ErrorEvent>;
+
 /**
  * 一个市场的健康快照。
  * @param facts - 已读齐的事实。
  * @param ref - 市场身份与能力（没有能力也算，只是 `lastClosedBar` 为 `null`）。
+ * @param errors - {@link healthMap} 的结果索引；单独调用时缺省现扫一次。
  * @returns health 各字段。
  */
-export function healthOfMarket(facts: HealthFacts, ref: MarketRef): MarketHealth {
+export function healthOfMarket(
+  facts: HealthFacts,
+  ref: MarketRef,
+  errors: ErrorIndex = buildErrorIndex(facts.attempts),
+): MarketHealth {
   const intents = facts.intents.intents.filter(
     (intent) => intent.venue === ref.venue && intent.marketType === ref.marketType,
   );
@@ -70,16 +93,17 @@ export function healthOfMarket(facts: HealthFacts, ref: MarketRef): MarketHealth
       .filter((item) => item.scope.kind === 'intent')
       .map((item) => (item.scope as { readonly intentId: string }).intentId),
   );
+  const done = facts.done ?? new Set<string>();
   const active = intents.filter((intent) => !paused.has(intent.id));
-  const pendingJobs = active.filter((intent) => facts.completions.items[intent.id] === undefined).length;
-  const lastError = latestErrorOf(facts.attempts, ref);
+  const pending = active.filter((intent) => intent.target.kind !== 'follow' && !done.has(intent.id));
+  const lastError = errors.get(`${ref.venue}:${ref.marketType}`);
   const recentlyFailed = lastError !== undefined && lastError.at >= facts.now - ERROR_WINDOW_MS;
 
   let state: MarketState;
   if (recentlyFailed) state = 'error';
   else if (intents.length > 0 && active.length === 0) state = 'paused';
+  else if (pending.length > 0) state = 'backfilling';
   else if (active.some((intent) => intent.target.kind === 'follow')) state = 'live';
-  else if (pendingJobs > 0) state = 'backfilling';
   else state = 'idle';
 
   const lastClosed = lastClosedBarOf(ref.market, facts.now);
@@ -88,9 +112,9 @@ export function healthOfMarket(facts: HealthFacts, ref: MarketRef): MarketHealth
     readOnly: facts.readOnly,
     lastClosedBar: lastClosed,
     lagMs: lastClosed === null ? null : facts.now - lastClosed,
-    pendingJobs,
+    pendingJobs: pending.length,
     rateLimitedUntil: null,
-    lastError: lastError?.code ?? null,
+    lastError: lastError?.message ?? lastError?.code ?? null,
   };
 }
 
@@ -99,70 +123,69 @@ export function healthMap(
   facts: HealthFacts,
   refs: readonly MarketRef[],
 ): Map<string, MarketHealth> {
+  const errors = buildErrorIndex(facts.attempts);
   const map = new Map<string, MarketHealth>();
-  for (const ref of refs) map.set(`${ref.venue}:${ref.marketType}`, healthOfMarket(facts, ref));
+  for (const ref of refs) map.set(`${ref.venue}:${ref.marketType}`, healthOfMarket(facts, ref, errors));
   return map;
 }
 
-interface ErrorEvent {
-  readonly at: number;
-  readonly code?: string;
-}
-
 /**
- * 这个市场最近一次取数是不是错误。
+ * 尝试日志 → 每个市场「最后一次尝试仍是 error」的那条。
  *
  * 按**序列**取最后一条事件再判：同一市场里 A 序列失败、B 序列成功，不能让 A 的旧错误
- * 一直挂在这个市场头上。只有「最后一条就是 error」的序列才算。
+ * 一直挂在这个市场头上。只扫一遍日志，所有市场共用。
  */
-function latestErrorOf(attempts: readonly AttemptEvent[], ref: MarketRef): ErrorEvent | undefined {
-  const latest = new Map<string, { at: number; outcome: string; code?: string }>();
+function buildErrorIndex(attempts: readonly AttemptEvent[]): ErrorIndex {
+  const latest = new Map<string, { at: number; outcome: string; code?: string; message?: string }>();
   for (const event of attempts) {
     if (event.type !== 'attempt') continue;
-    let venue: string;
-    let marketType: string;
-    try {
-      const key = parseSeriesId(event.seriesId);
-      venue = key.venue;
-      marketType = key.marketType;
-    } catch {
-      continue;
-    }
-    if (venue !== ref.venue || marketType !== ref.marketType) continue;
     const previous = latest.get(event.seriesId);
     if (previous === undefined || event.at >= previous.at) {
       latest.set(event.seriesId, {
         at: event.at,
         outcome: event.outcome,
         ...(event.code === undefined ? {} : { code: event.code }),
+        ...(event.message === undefined ? {} : { message: event.message }),
       });
     }
   }
-  let worst: ErrorEvent | undefined;
-  for (const event of latest.values()) {
+  const byMarket = new Map<string, ErrorEvent>();
+  for (const [seriesId, event] of latest) {
     if (event.outcome !== 'error') continue;
-    if (worst === undefined || event.at > worst.at) {
-      worst = { at: event.at, ...(event.code === undefined ? {} : { code: event.code }) };
+    let marketKey: string;
+    try {
+      const key = parseSeriesId(seriesId);
+      marketKey = `${key.venue}:${key.marketType}`;
+    } catch {
+      continue;
+    }
+    const previous = byMarket.get(marketKey);
+    if (previous === undefined || event.at > previous.at) {
+      byMarket.set(marketKey, {
+        at: event.at,
+        ...(event.code === undefined ? {} : { code: event.code }),
+        ...(event.message === undefined ? {} : { message: event.message }),
+      });
     }
   }
-  return worst;
+  return byMarket;
 }
 
 /**
- * 市场所有周期里**最早**的那根已收盘 bar（与调度器「latest 完成从严」同口径）。
+ * 市场所有周期里**最晚**的那根已收盘 bar：数据新鲜度的口径。
  *
  * `lastClosedBar` 对「session 装不下这个 tf」会抛；这里逐个 try，全不行就如实 `null`。
  */
 function lastClosedBarOf(market: Market | undefined, now: number): number | null {
   if (market === undefined) return null;
-  let earliest: number | undefined;
+  let latest: number | undefined;
   for (const tf of market.timeframes) {
     try {
       const at = lastClosedBar(market, tf, now);
-      if (earliest === undefined || at < earliest) earliest = at;
+      if (latest === undefined || at > latest) latest = at;
     } catch {
       // 这个周期算不出来：跳过，不让一个周期把整行打成 null。
     }
   }
-  return earliest ?? null;
+  return latest ?? null;
 }

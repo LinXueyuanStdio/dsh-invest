@@ -42,6 +42,8 @@ export interface AttemptInput {
   readonly at: number;
   readonly outcome: AttemptOutcome;
   readonly code?: string;
+  /** 驱动/取数给出的可读原因（errno 码之外的真相）；健康面板报它，不报 errno。 */
+  readonly message?: string;
 }
 
 /** 一条尝试事实。 */
@@ -54,6 +56,7 @@ export interface AttemptRecord {
   readonly at: number;
   readonly outcome: AttemptOutcome;
   readonly code?: string;
+  readonly message?: string;
 }
 
 /** 一条重试事件：不删除历史，只把「当前计数」从 `at` 重新开始。 */
@@ -98,10 +101,10 @@ function isOutcome(value: unknown): value is AttemptOutcome {
 }
 
 const ATTEMPT_KEYS: ReadonlySet<string> = new Set([
-  'type', 'intentId', 'seriesId', 'from', 'to', 'at', 'outcome', 'code',
+  'type', 'intentId', 'seriesId', 'from', 'to', 'at', 'outcome', 'code', 'message',
 ]);
 const ATTEMPT_INPUT_KEYS: ReadonlySet<string> = new Set([
-  'intentId', 'seriesId', 'from', 'to', 'at', 'outcome', 'code',
+  'intentId', 'seriesId', 'from', 'to', 'at', 'outcome', 'code', 'message',
 ]);
 const RETRY_KEYS: ReadonlySet<string> = new Set(['type', 'intentId', 'at']);
 
@@ -118,6 +121,7 @@ function attemptFieldsProblem(raw: Record<string, unknown>): string | undefined 
   if (!isTimestamp(raw['at'])) return 'at 不是整数毫秒';
   if (!isOutcome(raw['outcome'])) return `outcome 不认识：${String(raw['outcome'])}`;
   if (raw['code'] !== undefined && !isName(raw['code'])) return 'code 不是非空字符串';
+  if (raw['message'] !== undefined && !isName(raw['message'])) return 'message 不是非空字符串';
   return undefined;
 }
 
@@ -168,6 +172,7 @@ function normalizeEvent(event: AttemptEvent): AttemptEvent {
     at: event.at,
     outcome: event.outcome,
     ...(event.code === undefined ? {} : { code: event.code }),
+    ...(event.message === undefined ? {} : { message: event.message }),
   };
 }
 
@@ -291,6 +296,7 @@ export async function appendAttempt(root: string, input: AttemptInput): Promise<
     at: input.at,
     outcome: input.outcome,
     ...(input.code === undefined ? {} : { code: input.code }),
+    ...(input.message === undefined ? {} : { message: input.message }),
   };
   await appendEvent(root, event);
 }

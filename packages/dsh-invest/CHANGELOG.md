@@ -3,6 +3,26 @@
 本项目的版本记录。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### Changed (breaking)
+
+- **行情湖旧同步路径下线：订阅文件与持久回填队列退役。**
+  - `subscriptions.json` 在启动时折成 follow Intent（`*` 保留为 `selector{kind:'all'}`，
+    清单落成 `selector{kind:'list'}`，`since` 变成 `target.from`），随后改名为
+    `subscriptions.json.migrated`；`_meta/backfill.queue.json` 直接丢弃（未完成窗口由
+    Intent 调度器按覆盖重算，已下载数据不受影响）。
+  - `PUT /lake/subscriptions` → `410 subscriptions-retired`（用 `POST /lake/subscriptions`
+    建 follow Intent）；`GET /lake/subscriptions` 改为返回 follow Intent 列表。
+  - `POST /lake/backfill` 保留为兼容别名：折成 `latest` Intent 并回 `202 {intentId}`；
+    `POST /lake/backfill/cancel`、`POST /lake/pause`、`POST /lake/resume` → `410`
+    （改用 Intent / 标的级接口）。这些旧写接口现在也过只读门（409）。
+  - `createLakeReader(...).ensure(..., { backfill: true })` 的 `LakeReadResult.jobId`
+    从队列号 `number` 变成 Intent id `string`；同一条序列只保留一条 read 侧 Intent。
+  - `/lake/markets` 与 `/lake/status` 的 health 改由事实重算：`pendingJobs` 只数未完成的
+    一次性 Intent（follow 与已完成的都不算），`lastClosedBar` 取最晚的周期，
+    `lastError` 报驱动给的可读原因，`rateLimitedUntil` 恒 `null`（调度器退避不落盘）。
+
 ## [0.2.0] - 2026-11-02
 
 ### Changed (breaking)

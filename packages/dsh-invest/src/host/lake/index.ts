@@ -18,6 +18,7 @@ import { listSeries, reconcileAll, rebuildCache as rebuildCacheDb } from './reco
 import { createScheduler, type Scheduler } from './scheduler.ts';
 import { migrateLegacyQueue, migrateSubscriptions } from './migrate.ts';
 import { healthMap, type MarketHealth } from './health.ts';
+import { projectIntent } from './projections.ts';
 import {
   INTENT_MAX_SERIES,
   INTENT_MAX_SYMBOLS,
@@ -35,7 +36,6 @@ import {
 import { readCompletions, removeCompletion } from './completions.ts';
 import { appendRetry, readAttempts } from './attempts.ts';
 import { marketOfDriver, type Market } from './market.ts';
-import { createAutoSubscriptions } from './auto-subscribe.ts';
 import { sweepCompaction } from './sweep.ts';
 import { handleLakeRoute, type LakeRouteDeps, type SelectorInput } from './routes.ts';
 import { seriesForIntent, symbolsOfIntent, type SeriesResolverDeps } from './series.ts';
@@ -90,13 +90,6 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
   let starting: Promise<void> | undefined;
   let closed = false;
   const timers: NodeJS.Timeout[] = [];
-
-  /*
-   * 读即订阅的内存面。旧 syncer 下线后它没有消费者了（`touch` 只由 read 路径调用，
-   * 而 read 路径只把它转发给这里），保留形状是为了 `LakeRouteDeps` / venues 服务
-   * 的既有接口不变；下一轮清理可以整个删掉。
-   */
-  const auto = createAutoSubscriptions({ root, now });
 
   const ensureCache = (): LakeCache | undefined => {
     if (cache !== undefined) return cache;
@@ -216,31 +209,109 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
   /**
    * 一次读齐健康事实并折算成每个市场的快照。
    *
-   * `/lake/status` 与 `/lake/markets` 会为每个市场问一次；同一个 tick 里并发问来时
-   * 复用同一份读取，避免 8 个市场把四份文件读 32 遍。解析完就丢，下一次问重新读 ——
-   * 健康是事实的投影，不该在内存里过期。
+   * `/lake/status` 与 `/lake/markets` 是**轮询**接口，所以事实读取带 2 秒 TTL：
+   * 一次轮询里每个市场问一次，共用同一份读取；跨轮询重新读，健康不会在内存里过期到
+   * 误导的程度（2 秒对面板足够新）。
+   *
+   * 一次性 Intent 的「完成」不能只看 completion（只有 latest 写它）：range 要用覆盖
+   * 事实判定，所以这里借 `projectIntent` 的同一套口径算一遍 `done` 集合 —— 否则已完成
+   * 的 range 会被永远算进 `pendingJobs`。
    */
-  let healthReading: Promise<Map<string, MarketHealth>> | undefined;
+  let healthCache: { at: number; value: Promise<Map<string, MarketHealth>> } | undefined;
+  const HEALTH_TTL_MS = 2_000;
+  /**
+   * 每次快照最多验这么多条一次性 Intent 的覆盖。读面会给每条序列建一条 reader Intent，
+   * 序列多时逐一验覆盖会把一次轮询拖成秒级；超出的按「未完成」算（宁可多报待处理，
+   * 也不为了一个计数去扫全湖）。
+   */
+  const HEALTH_DONE_MAX = 100;
   function currentHealth(): Promise<Map<string, MarketHealth>> {
-    if (healthReading !== undefined) return healthReading;
-    healthReading = (async () => {
+    const at = now();
+    if (healthCache !== undefined && at - healthCache.at < HEALTH_TTL_MS) return healthCache.value;
+    const value = (async (): Promise<Map<string, MarketHealth>> => {
       const [intents, suppressions, completions, attempts] = await Promise.all([
         readIntents(root),
         readSuppressions(root),
         readCompletions(root),
         readAttempts(root),
       ]);
+      const done = await finishedOneShot(intents, suppressions, completions, at);
       const refs = registry.list().flatMap((driver) => driver.marketTypes.map((marketType) => ({
         venue: driver.id,
         marketType,
         market: marketOf(driver.id, marketType),
       })));
       return healthMap(
-        { intents, suppressions, completions, attempts, readOnly: lock === undefined, now: now() },
+        {
+          intents,
+          suppressions,
+          completions,
+          attempts,
+          readOnly: lock === undefined,
+          now: at,
+          done,
+        },
         refs,
       );
-    })().finally(() => { healthReading = undefined; });
-    return healthReading;
+    })();
+    healthCache = { at, value };
+    // 读失败不留缓存：下一次轮询直接重试，而不是把一次失败钉住 2 秒。
+    value.catch(() => { if (healthCache?.value === value) healthCache = undefined; });
+    return value;
+  }
+
+  /** 已完成的一次性 Intent（latest 看 completion，range 看覆盖投影；读不出来算未完成）。 */
+  async function finishedOneShot(
+    intents: Awaited<ReturnType<typeof readIntents>>,
+    suppressions: Awaited<ReturnType<typeof readSuppressions>>,
+    completions: Awaited<ReturnType<typeof readCompletions>>,
+    at: number,
+  ): Promise<Set<string>> {
+    const done = new Set<string>();
+    const cacheNow = ensureCache();
+    if (cacheNow === undefined) return done;
+    const paused = new Set(
+      suppressions.items
+        .filter((item) => item.scope.kind === 'intent')
+        .map((item) => (item.scope as { readonly intentId: string }).intentId),
+    );
+    const resolver: SeriesResolverDeps = {
+      root,
+      cache: cacheNow,
+      warn,
+      market: (venue, marketType) => marketOf(venue, marketType),
+      resolveSeries: (request) => resolveSelection(request.venue, request.marketType, request.selector),
+      completions: { read: async () => completions },
+      now,
+    };
+    let checked = 0;
+    for (const intent of intents.intents) {
+      if (intent.target.kind === 'follow' || paused.has(intent.id)) continue;
+      const completion = completions.items[intent.id];
+      if (intent.target.kind === 'latest' && completion !== undefined) {
+        done.add(intent.id);
+        continue;
+      }
+      if (checked >= HEALTH_DONE_MAX) continue;
+      checked += 1;
+      const market = marketOf(intent.venue, intent.marketType);
+      if (market === undefined) continue;
+      try {
+        const rows = await seriesForIntent(resolver, intent, completion === undefined ? {} : { completion });
+        const view = projectIntent({
+          intent,
+          series: rows,
+          market,
+          suppressions,
+          ...(completion === undefined ? {} : { completion }),
+          now: at,
+        });
+        if (view.state === 'done') done.add(intent.id);
+      } catch {
+        // 读不出来就当没完成：宁可多报一条待处理，也不谎称已经完成。
+      }
+    }
+    return done;
   }
 
   const deps = (): LakeRouteDeps | undefined => {
@@ -290,9 +361,6 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
     },
     // 与 timer 同一道门：没有写锁就绝不跑调度器（`tick()` 会写 tail/attempt）。
     scheduler: { tick: async () => { if (lock === undefined) return; await schedulerOf()?.tick(); } },
-    touch: (key, sinceMs) => auto.touch(key, sinceMs),
-    sweep: () => auto.sweep(),
-    autoKeys: () => auto.list(),
     health: async (venue, marketType) => (await currentHealth()).get(`${venue}:${marketType}`)
       ?? {
         state: 'idle',

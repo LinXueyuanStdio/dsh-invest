@@ -119,6 +119,8 @@ const TRANSIENT_BACKOFF_MS = 30_000;
 /** 单次请求的条数上限（与 `sync.ts` 同口径）。 */
 const MAX_LIMIT = 1500;
 const MINUTE_MS = 60_000;
+/** 尝试日志里错误原因的截断长度：够看懂，又不至于让一行 JSON 长到影响读盘。 */
+const MAX_ERROR_MESSAGE = 500;
 
 /** 造调度器（不启动定时器；tick 由运行时调用）。 */
 export function createScheduler(options: SchedulerOptions): Scheduler {
@@ -338,6 +340,8 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
           at: Math.trunc(now()),
           outcome: 'error',
           ...(code === undefined ? {} : { code }),
+          // errno 码（ENOTFOUND/ECONNRESET）没有可读性；健康面板要的是驱动说的话。
+          message: messageOf(error).slice(0, MAX_ERROR_MESSAGE),
         });
       } catch (writeError) {
         // 尝试日志写不进去时只能告警：这个 tick 没有别的办法把「已挡住」记下来。
