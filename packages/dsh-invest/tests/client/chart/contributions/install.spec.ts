@@ -51,7 +51,7 @@ function start(registry: ReturnType<typeof createContributionRegistry>, extra: {
 }
 
 describe('贡献接线', () => {
-  it('启动时应用已注册的贡献，且不刷新', () => {
+  it('启动时应用已注册的贡献，并刷新一次（面板按钮要靠它投影）', () => {
     const registry = createContributionRegistry(() => {});
     const { seams, actions, panels, icons } = makeSeams();
     const refresh = vi.fn();
@@ -62,7 +62,7 @@ describe('贡献接线', () => {
     expect(actions).toHaveBeenCalledTimes(1);
     expect(panels).toHaveBeenCalledTimes(1);
     expect(icons).toHaveBeenCalledTimes(1);
-    expect(refresh).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it('启动后新增只应用新增的，并刷新一次', () => {

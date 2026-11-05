@@ -214,7 +214,7 @@ export function startChartContributions(options: InstallOptions): () => void {
   let rankingSignature = '';
   let disposed = false;
 
-  const sync = (initial: boolean): void => {
+  const sync = (): void => {
     if (disposed) return;
     let changed = false;
     const desired = new Set<string>();
@@ -254,11 +254,15 @@ export function startChartContributions(options: InstallOptions): () => void {
       changed = true;
     }
 
-    if (changed && !initial) options.refresh();
+    /*
+     * 首次也要刷新：插件通常在图表页挂载**之前**就注册完了，而 workspace 是在
+     * 之后才构造的 —— 不刷新，那批面板的 dock 按钮要等到下一次表变化才出现。
+     */
+    if (changed) options.refresh();
   };
 
-  const off = registry.subscribe(() => { sync(false); });
-  sync(true);
+  const off = registry.subscribe(() => { sync(); });
+  sync();
 
   return () => {
     disposed = true;
