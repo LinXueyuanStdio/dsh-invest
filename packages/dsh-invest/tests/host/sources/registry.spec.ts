@@ -62,6 +62,7 @@ describe('插件 venue', () => {
         id: 'tencent',
         timeframes: ['1', 'D'],
         maxLimit: 320,
+        displayName: text('腾讯行情'),
         capabilities: { enumerate: false, stream: true, symbolInfo: false },
       },
     }]);
@@ -71,6 +72,7 @@ describe('插件 venue', () => {
       id: 'tencent',
       timeframes: ['1', 'D'],
       maxLimit: 320,
+      displayName: text('腾讯行情'),
       capabilities: { enumerate: false, stream: true, symbolInfo: false },
     });
   });
@@ -86,6 +88,7 @@ describe('插件 venue', () => {
           sessions: [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }],
         },
         symbolIcon: 'https://example.test/{ticker}.png',
+        requiresApiKey: true,
         symbols: async () => [],
       },
     });
@@ -105,6 +108,7 @@ describe('插件 venue', () => {
         holidays: [],
       },
       symbolIcon: 'https://example.test/{ticker}.png',
+      requiresApiKey: true,
       capabilities: { enumerate: true, stream: true, symbolInfo: true },
     });
     expect(registry.list().find((one) => one.id === 'longbridge')?.venue).toMatchObject({

@@ -41,7 +41,13 @@ import type {
   SymbolInfo,
 } from '@luxalgo/vela';
 import type { ProviderVenueInfo } from '../../shared/sources.ts';
-import { normalizeVenueClock, velaSessionOf, type VenueClock } from '../../shared/venue-clock.ts';
+import {
+  normalizeVenueCapabilities,
+  normalizeVenueClock,
+  velaSessionOf,
+  type ProviderVenueCapabilities,
+  type VenueClock,
+} from '../../shared/venue-clock.ts';
 import { shouldPollNow } from '../panel-visibility.ts';
 import { withSessionHeader } from '../session.ts';
 import { sharedMarketStream, type MarketStream } from './market-stream.ts';
@@ -109,6 +115,14 @@ const FALLBACK_POLL_MS = 3_000;
 const HOST_VENUES_META = new Map<string, ProviderVenueInfo>();
 
 /**
+ * 已选好语言的展示名。
+ *
+ * `/sources` 给的是双语文案，而 Vela 的 `displayName` 是一个字符串。语言在
+ * **登记时**决定（页面知道当前 locale），之后 `info()` 不再猜 `navigator`。
+ */
+const HOST_VENUE_DISPLAY = new Map<string, string>();
+
+/**
  * 按最长 id 前缀找元数据。
  *
  * 派生源是同一个上游的多个身份(`binance_spot_*`),频道、周期、图标都与 base
@@ -132,10 +146,39 @@ function longestPrefixOf(venueId: string): ProviderVenueInfo | undefined {
  * 永远赢。宿主侧注册表的同 id 拒绝已经保证了「谁先注册」这件事只发生一次。
  * @param info - `/sources` 里的 `venue` 投影。
  */
-export function registerHostVenue(info: ProviderVenueInfo): void {
+export function registerHostVenue(info: ProviderVenueInfo, locale: 'zh' | 'en' = 'zh'): void {
   const id = info.id.trim().toLowerCase();
   if (id === '') return;
   HOST_VENUES_META.set(id, { ...info, timeframes: [...info.timeframes] });
+  const label = info.displayName?.[locale] ?? info.displayName?.zh ?? info.displayName?.en;
+  if (label !== undefined && label.trim() !== '') HOST_VENUE_DISPLAY.set(id, label.trim());
+  else HOST_VENUE_DISPLAY.delete(id);
+}
+
+/**
+ * 取一个 venue 已选好的展示名:精确 id → 最长 `_` 前缀 → 裸 id。
+ * @param venueId - provider id。
+ * @returns 展示名。
+ */
+function displayNameOf(venueId: string): string {
+  const id = venueId.trim().toLowerCase();
+  const exact = HOST_VENUE_DISPLAY.get(id);
+  if (exact !== undefined) return exact;
+  let best: { readonly id: string; readonly label: string } | undefined;
+  for (const [prefix, label] of HOST_VENUE_DISPLAY) {
+    if (!id.startsWith(`${prefix}_`)) continue;
+    if (best === undefined || prefix.length > best.id.length) best = { id: prefix, label };
+  }
+  return best?.label ?? venueId;
+}
+
+/**
+ * 取一个 venue 的 capabilities:精确 id → 最长 `_` 前缀 → 今天的全 true。
+ * @param venueId - provider id。
+ * @returns 能力声明。
+ */
+function capabilitiesOf(venueId: string): ProviderVenueCapabilities {
+  return metaOf(venueId)?.capabilities ?? { enumerate: true, stream: true, symbolInfo: true };
 }
 
 /**
@@ -394,6 +437,8 @@ export function createHostProvider(
    */
   let symbols: SymbolDescriptor[] | undefined;
   let symbolsInFlight: Promise<SymbolDescriptor[]> | undefined;
+  /** 逐标的能力缓存：`capabilitiesFor` 是同步的，只能读 `getSymbolInfo` 时存下的值。 */
+  const symbolCapabilities = new Map<string, ProviderVenueCapabilities>();
 
   /**
    * 读一段 K 线。
@@ -527,6 +572,8 @@ export function createHostProvider(
       }
       const body = await bodyOf(response);
       if (!response.ok) throw new Error(errorText(body, response.status));
+      const perSymbol = normalizeVenueCapabilities(body?.['capabilities']);
+      if (perSymbol !== undefined) symbolCapabilities.set(ticker, perSymbol);
       return symbolInfoOf(venueId, ticker, body, fallbackClock);
     },
 
@@ -630,6 +677,22 @@ export function createHostProvider(
     },
 
     /** 凭据/代理/限速都在宿主侧:客户端没有可配的东西。 */
+    /**
+     * 逐标的能力。
+     *
+     * Vela 的接口是同步的，而宿主只能通过 `/symbol` 异步回答；所以这里读
+     * `getSymbolInfo` 时缓存下来的那一份，缺省回退 venue 级声明。
+     */
+    capabilitiesFor(ticker: string) {
+      return symbolCapabilities.get(ticker) ?? capabilitiesOf(venueId);
+    },
+
+    /**
+     * 凭据/代理/限速都在宿主侧，客户端没有可配置的东西。
+     *
+     * `requiresApiKey` 只用于提示；Vela 若因此调用 configure，这里仍是空操作，
+     * 值由宿主设置/凭据面持有。
+     */
     configure(_config: unknown): void {},
 
     info() {
@@ -642,13 +705,14 @@ export function createHostProvider(
       const exact = meta?.timeframes ?? clientChartProviderOf(venueId)?.timeframes;
       return {
         name: venueId,
-        displayName: venueId,
+        displayName: displayNameOf(venueId),
+        ...(meta?.requiresApiKey === true ? { requiresApiKey: true } : {}),
         supportedTimeframes: exact ?? [],
         /*
          * **没有元数据时保持今天的全 true**:交易所 Key 派生源不在 `/sources` 里,
          * 默认 false 会把它们的标的搜索关掉。只有宿主显式说 false 时才短路。
          */
-        capabilities: meta?.capabilities ?? { enumerate: true, stream: true, symbolInfo: true },
+        capabilities: capabilitiesOf(venueId),
       };
     },
 

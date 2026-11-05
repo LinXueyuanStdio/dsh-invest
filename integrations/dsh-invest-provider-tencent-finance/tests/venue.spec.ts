@@ -30,13 +30,14 @@ describe('tencentVenue', () => {
   });
 
   it('声明 A 股连续竞价时钟（午休两段）', () => {
-    expect(tencentVenue().clock).toEqual({
+    expect(tencentVenue().clock).toMatchObject({
       timezone: 'Asia/Shanghai',
       sessions: [
         { open: '09:30', close: '11:30' },
         { open: '13:00', close: '15:00' },
       ],
     });
+    expect(tencentVenue().clock?.holidays).toContain('2026-10-01');
   });
 
   it('accepts 只认 A 股形状', () => {

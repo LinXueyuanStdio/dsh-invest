@@ -28,7 +28,12 @@
 
 import { describeError } from '../../shared/errors.ts';
 import type { InvestSettings, ProxySettings } from '../../shared/settings.ts';
-import { normalizeVenueClock, type VenueClock } from '../../shared/venue-clock.ts';
+import {
+  normalizeVenueCapabilities,
+  normalizeVenueClock,
+  type ProviderVenueCapabilities,
+  type VenueClock,
+} from '../../shared/venue-clock.ts';
 import type { BarsDiskCache } from './bars-cache.ts';
 import { createLru } from './lru.ts';
 import type { TrafficMeter } from './meter.ts';
@@ -431,6 +436,13 @@ export interface VenueSymbol {
    * 回答 `{ticker, clock}`。
    */
   clock?: VenueClock;
+  /**
+   * 这个标的的能力（可选）。只给 `getSymbolInfo` 用，`/symbols` 会剥掉。
+   *
+   * Vela 的 `capabilitiesFor` 是同步的，所以宿主把它放在 `/symbol` 响应里，
+   * 客户端在 `getSymbolInfo` 时缓存后再同步回答。
+   */
+  capabilities?: ProviderVenueCapabilities;
 }
 
 /** 一次标的枚举结果。`asOf` 是宿主**缓存**这份列表的时刻。 */
@@ -1151,6 +1163,16 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
     }
   };
 
+  /** 逐标的 capabilities；`capabilitiesFor` 抛错/形状坏按「未声明」处理。 */
+  const venueCapabilitiesOf = (venue: Venue, ticker: string): ProviderVenueCapabilities | undefined => {
+    if (venue.capabilitiesFor === undefined) return undefined;
+    try {
+      return normalizeVenueCapabilities(venue.capabilitiesFor(ticker));
+    } catch {
+      return undefined;
+    }
+  };
+
   /**
    * 一个标的的元数据。
    *
@@ -1168,6 +1190,7 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
       throw new FeedError('not-covered', `没有这个 venue:${String(venueId)}。`);
     }
     const clock = venueClockOf(venue, ticker);
+    const capabilities = venueCapabilitiesOf(venue, ticker);
     const enumerable = venue.symbols !== undefined
       || (venue.symbolsRequest !== undefined && venue.parseSymbols !== undefined);
     if (enumerable) {
@@ -1175,14 +1198,22 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
         const result = await symbolsOf(venueId);
         const found = result.symbols.find((one) => one.ticker.toUpperCase() === wanted);
         if (found !== undefined) {
-          return { ...found, ...(clock === undefined ? {} : { clock }) };
+          return {
+            ...found,
+            ...(clock === undefined ? {} : { clock }),
+            ...(capabilities === undefined ? {} : { capabilities }),
+          };
         }
       } catch {
         // 目录读失败不挡住「只要时钟」的答案；没有时钟时下面统一报 not-covered。
       }
     }
     if (clock !== undefined && acceptsOf(venue, ticker)) {
-      return { ticker, clock };
+      return {
+        ticker,
+        ...(capabilities === undefined ? {} : { capabilities }),
+        clock,
+      };
     }
     throw new FeedError('not-covered', `${venueId} 没有这个标的:${ticker}。`);
   };

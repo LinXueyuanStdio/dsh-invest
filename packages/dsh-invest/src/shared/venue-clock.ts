@@ -44,6 +44,26 @@ export interface ProviderVenueCapabilities {
   readonly symbolInfo: boolean;
 }
 
+/**
+ * 校验一条能力声明。
+ *
+ * 三个字段必须都是布尔；坏形状返回 `undefined`（调用方回退 provider-wide），
+ * 而不是把 `'yes'` 之类的字符串当真值带进 Vela。
+ * @param value - 来自 wire 或 provider 的值。
+ * @returns 规整后的能力；形状不认时 undefined。
+ */
+export function normalizeVenueCapabilities(value: unknown): ProviderVenueCapabilities | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  const enumerate = record['enumerate'];
+  const stream = record['stream'];
+  const symbolInfo = record['symbolInfo'];
+  if (typeof enumerate !== 'boolean' || typeof stream !== 'boolean' || typeof symbolInfo !== 'boolean') {
+    return undefined;
+  }
+  return { enumerate, stream, symbolInfo };
+}
+
 /** Vela `SymbolInfo` 的时段字段。 */
 export interface VelaSessionSpec {
   /** `'24x7'` 或 `HHMM-HHMM`。 */

@@ -25,6 +25,10 @@ export interface ProviderVenueInfo {
   readonly timeframes: readonly string[];
   /** 单次上游请求的根数上限。 */
   readonly maxLimit: number;
+  /** 展示名（双语；客户端按当前 locale 选一个给 Vela 的 `displayName`）。 */
+  readonly displayName?: LocalizedText;
+  /** 这个源是否需要 API Key（提示用；值始终由宿主侧持有）。 */
+  readonly requiresApiKey?: boolean;
   /**
    * venue 级时钟;缺省 = 连续市场。
    *

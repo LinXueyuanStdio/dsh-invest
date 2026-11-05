@@ -60,10 +60,14 @@ function venueInfoOf(value: unknown): ProviderVenueInfo | undefined {
     ? record['symbolIcon'].trim()
     : undefined;
   const capabilities = capabilitiesOf(record['capabilities']);
+  const displayName = localizedOf(record['displayName']);
+  const requiresApiKey = record['requiresApiKey'] === true ? true : undefined;
   return {
     id,
     timeframes,
     maxLimit,
+    ...(displayName === undefined ? {} : { displayName }),
+    ...(requiresApiKey === undefined ? {} : { requiresApiKey }),
     ...(clock === undefined ? {} : { clock }),
     ...(symbolIcon === undefined ? {} : { symbolIcon }),
     ...(capabilities === undefined ? {} : { capabilities }),

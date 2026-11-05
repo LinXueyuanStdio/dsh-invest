@@ -87,6 +87,22 @@ function timeOf(raw: unknown): number {
  * @param base - 端点 origin(测试/代理镜像可换)。
  * @returns 完整 URL。
  */
+/**
+ * 2026 年沪深交易所休市日（周末由 `openWindows` 默认跳过）。
+ *
+ * 来源：沪深交易所 2025-12-22 发布的 2026 年部分节假日休市安排。2027 年的安排
+ * 通常要到当年 12 月才公布；每年更新一次。
+ */
+const A_SHARE_HOLIDAYS_2026 = [
+  '2026-01-01', '2026-01-02',
+  '2026-02-16', '2026-02-17', '2026-02-18', '2026-02-19', '2026-02-20', '2026-02-23',
+  '2026-04-06',
+  '2026-05-01', '2026-05-04', '2026-05-05',
+  '2026-06-19',
+  '2026-09-25',
+  '2026-10-01', '2026-10-02', '2026-10-05', '2026-10-06', '2026-10-07',
+] as const;
+
 export function klineUrl(code: string, base: string = KLINE_BASE): string {
   const params = new URLSearchParams({
     begin: '0',
@@ -151,6 +167,7 @@ export function sseVenue(baseUrl: string = KLINE_BASE, catalogBase: string = CAT
         { open: '09:30', close: '11:30' },
         { open: '13:00', close: '15:00' },
       ],
+      holidays: A_SHARE_HOLIDAYS_2026,
     },
     /*
      * K 线走 SDK 面:状态码由 `classifyError` 分,`notCoveredStatus` 只作用于

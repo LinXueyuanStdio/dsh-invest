@@ -242,12 +242,13 @@ describe('venue', () => {
 
 describe('交易时钟', () => {
   it('声明 A 股连续竞价（午休两段）', () => {
-    expect(szseVenue().clock).toEqual({
+    expect(szseVenue().clock).toMatchObject({
       timezone: 'Asia/Shanghai',
       sessions: [
         { open: '09:30', close: '11:30' },
         { open: '13:00', close: '15:00' },
       ],
     });
+    expect(szseVenue().clock?.holidays).toContain('2026-10-01');
   });
 });

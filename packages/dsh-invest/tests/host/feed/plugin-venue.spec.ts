@@ -210,3 +210,27 @@ describe('时钟与日历', () => {
     })).rejects.toMatchObject({ code: 'bad-args' });
   });
 });
+
+describe('逐标的 capabilities', () => {
+  it('symbolInfo 合并 capabilitiesFor（坏形状按未声明）', async () => {
+    const clock = {
+      timezone: 'Asia/Shanghai',
+      sessions: [{ open: '09:30', close: '15:00' }],
+    } as const;
+    const feed = createHostFeed({
+      venues: [{
+        ...stockVenue('tencent'),
+        clock,
+        symbols: async () => [{ ticker: 'sh600519' }],
+        capabilitiesFor: (ticker) => (ticker === 'sh600519'
+          ? { enumerate: false, stream: true, symbolInfo: true }
+          : { enumerate: 'yes' } as never),
+      }],
+      fetchJson: async () => ({ status: 200, body: [] }),
+    });
+    await expect(feed.symbolInfo!('tencent', 'sh600519')).resolves.toMatchObject({
+      ticker: 'sh600519',
+      capabilities: { enumerate: false, stream: true, symbolInfo: true },
+    });
+  });
+});

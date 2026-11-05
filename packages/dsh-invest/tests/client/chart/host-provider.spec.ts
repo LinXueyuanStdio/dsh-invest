@@ -776,3 +776,48 @@ describe('venue 元数据：能力、时钟、日历、图标', () => {
       .toBeUndefined();
   });
 });
+
+describe('ProviderInfo 的展示名与 requiresApiKey', () => {
+  it('按登记 locale 选 displayName；requiresApiKey 透传', () => {
+    registerHostVenue({
+      id: 'display-test',
+      timeframes: [],
+      maxLimit: 0,
+      displayName: { zh: '腾讯行情', en: 'Tencent Finance' },
+      requiresApiKey: true,
+    }, 'en');
+    const info = createHostProvider('display-test').info();
+    expect(info.displayName).toBe('Tencent Finance');
+    expect(info.requiresApiKey).toBe(true);
+
+    registerHostVenue({
+      id: 'display-zh-test',
+      timeframes: [],
+      maxLimit: 0,
+      displayName: { zh: '腾讯行情', en: 'Tencent Finance' },
+    }, 'zh');
+    expect(createHostProvider('display-zh-test').info().displayName).toBe('腾讯行情');
+    expect(createHostProvider('display-zh-test').info().requiresApiKey).toBeUndefined();
+  });
+});
+
+describe('capabilitiesFor 的逐标的缓存', () => {
+  it('getSymbolInfo 前回退 venue 级；之后返回 /symbol 里的逐标的声明', async () => {
+    registerHostVenue({
+      id: 'caps-test',
+      timeframes: ['D'],
+      maxLimit: 0,
+      capabilities: { enumerate: true, stream: true, symbolInfo: true },
+    });
+    const { fetchImpl } = stubFetch({
+      body: {
+        ticker: 'X',
+        capabilities: { enumerate: false, stream: true, symbolInfo: true },
+      },
+    });
+    const provider = createHostProvider('caps-test', fetchImpl);
+    expect(provider.capabilitiesFor!('X')).toEqual({ enumerate: true, stream: true, symbolInfo: true });
+    await provider.getSymbolInfo!('X');
+    expect(provider.capabilitiesFor!('X')).toEqual({ enumerate: false, stream: true, symbolInfo: true });
+  });
+});

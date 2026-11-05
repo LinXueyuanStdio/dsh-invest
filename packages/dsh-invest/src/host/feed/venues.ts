@@ -18,7 +18,7 @@ import type {
   ExchangeSourceSettings,
   InvestSettings,
 } from '../../shared/settings.ts';
-import type { VenueClock } from '../../shared/venue-clock.ts';
+import type { ProviderVenueCapabilities, VenueClock } from '../../shared/venue-clock.ts';
 import type { FeedBar, FetchJson, VenueSymbol } from './index.ts';
 
 /** 一次上游请求的初始化面(`fetch` 的子集)。 */
@@ -123,6 +123,21 @@ export interface Venue {
    * `JSON.stringify` 静默丢掉(表现是「设置页看得见源、图上没有图标」)。
    */
   readonly symbolIcon?: string;
+  /**
+   * 这个源是否需要 API Key。
+   *
+   * 只影响 Vela `ProviderInfo.requiresApiKey` 的提示；值始终由宿主设置/凭据面持有，
+   * 客户端没有可配置的东西（`configure` 仍是空操作）。
+   */
+  readonly requiresApiKey?: boolean;
+  /**
+   * 按标的细化能力（可选）。
+   *
+   * Vela 的 `capabilitiesFor(ticker)` 是同步接口，所以它不能现打网络：宿主把它
+   * 塞进 `/data/:venue/symbol` 的响应，客户端在 `getSymbolInfo` 时缓存，之后
+   * 同步返回。缺省回退 venue 级 capabilities。
+   */
+  capabilitiesFor?(ticker: string): ProviderVenueCapabilities | undefined;
   /** 支持的 Vela 规范周期。 */
   readonly timeframes: readonly string[];
   /**

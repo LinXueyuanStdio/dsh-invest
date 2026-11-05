@@ -460,7 +460,12 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       for (const source of sources) {
         // 周期表是 Vela 的 info();晚登记也比不登记好,`info()` 每次读当下的表。
         /* v8 ignore next -- 解析器已经丢掉坏 venue;这里只是对形状再防一次。 */
-        if (source.venue !== undefined) registerHostVenue(source.venue);
+        if (source.venue !== undefined) {
+          registerHostVenue(
+            source.venue,
+            pageLocale ?? (navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en'),
+          );
+        }
       }
       // 控制器可能已经建好了(文档先到):先补插件 venue,再补设置里的源。
       controllerRef.current?.ensureProviders(pluginIds);
@@ -474,11 +479,26 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       settingsRef.current = loaded;
       setSettings(loaded);
       setSettingsError(undefined);
+      /*
+       * 设置里的自定义源/交易所派生源不在 `/sources` 里，但它们的 label 仍然是
+       * 用户看得懂的名字。只补展示名：周期/能力维持原来的空表与全 true 口径。
+       */
+      const locale = pageLocale ?? (navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en');
+      for (const source of [...loaded.custom, ...loaded.exchangeSources]) {
+        // 插件 venue 的元数据来自 `/sources`；同名时不要用空表覆盖它。
+        if (pluginIds.includes(source.id)) continue;
+        registerHostVenue({
+          id: source.id,
+          timeframes: [],
+          maxLimit: 0,
+          displayName: { zh: source.label, en: source.label },
+        }, locale);
+      }
       // 只注册不重设标的 —— 注册本身会解开「provider 还没到」的挂起加载。
       controllerRef.current?.ensureProviders(providerIdsOf(loaded, pluginIds, symbolsRef.current, browsableIds));
     })();
     return () => { cancelled = true; };
-  }, [settingsReload]);
+  }, [settingsReload, pageLocale]);
 
   useEffect(() => {
     const shell = getShell();
