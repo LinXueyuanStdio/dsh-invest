@@ -7,7 +7,6 @@ import { clickTab, envelope, mockDetail, openDetail, seedTencentSymbol, shot } f
 test.describe('US 标的详情 · 打开', () => {
   test('点顶栏面板按钮 → 三 tab → 资讯/简况/盘口', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
-    await seedTencentSymbol(page, '600519');
     await mockDetail(page, 'news', envelope('news', {
       items: [{ id: 'n1', title: '测试资讯', source: '测试源', publishedAt: Date.now(), url: 'https://example.com/n1' }],
     }));
@@ -28,6 +27,7 @@ test.describe('US 标的详情 · 打开', () => {
       timezone: 'Asia/Shanghai',
     }));
 
+    await seedTencentSymbol(page, '600519');
     const panel = await openDetail(page);
     await expect(panel).toBeVisible();
     await expect(page.locator('[data-testid="stock-detail-tab-news"]')).toHaveAttribute('aria-selected', 'true');

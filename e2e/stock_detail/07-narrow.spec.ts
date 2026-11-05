@@ -12,7 +12,13 @@ test.describe('US 标的详情 · 窄面板', () => {
     await seedTencentSymbol(page, '600519');
     await openDetail(page);
     await expect(page.locator('[data-testid="stock-detail-panel"]')).toBeVisible();
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+    const overflow = await page.evaluate(() => {
+      const panel = document.querySelector('[data-testid="stock-detail-panel"]') as HTMLElement | null;
+      const scroll = panel?.querySelector('.dsh-invest-detail-scroll') as HTMLElement | null;
+      return document.documentElement.scrollWidth > window.innerWidth
+        || (panel !== null && panel.scrollWidth > panel.clientWidth + 1)
+        || (scroll !== null && scroll.scrollWidth > scroll.clientWidth + 1);
+    });
     expect(overflow).toBe(false);
     await shot(page, testInfo, 's7-narrow');
   });

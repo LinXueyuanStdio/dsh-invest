@@ -17,7 +17,7 @@ test.describe('US 标的详情 · 持久化与切标的', () => {
     await openDetail(page);
     await clickTab(page, 'profile');
     await page.waitForTimeout(1_000);
-    const state = await readChartState();
+    const state = await readChartState(page);
     expect(state.activeTab).toBe('profile');
     await shot(page, testInfo, 's6-persist');
 
