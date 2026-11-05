@@ -58,7 +58,9 @@ export function addDays(day: number, delta: number): number {
  * @returns 那天最后一毫秒。
  */
 export function endOfDay(day: number): number {
-  return addDays(day, 1) - 1;
+  // 用「下一天 00:00」作为开区间上界：上一根 bar 的收盘正好落在这里，
+  // 减 1ms 会让 1h/5m 的最后一根被误判成未收线（E2E 里表现为永远 99%）。
+  return addDays(day, 1);
 }
 
 /**
