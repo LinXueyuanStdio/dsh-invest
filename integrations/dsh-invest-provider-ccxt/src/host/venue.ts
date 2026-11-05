@@ -71,6 +71,8 @@ export interface CcxtExchangeLike {
   fetchPositions?(symbols?: readonly string[]): Promise<readonly unknown[]>;
   fetchFundingRate?(symbol: string): Promise<unknown>;
   fetchTicker?(symbol: string): Promise<unknown>;
+  /** 盘口(公开数据);标的详情面板的 depth 用它。 */
+  fetchOrderBook?(symbol: string, limit?: number): Promise<unknown>;
   setLeverage?(leverage: number, symbol?: string): Promise<unknown>;
   amountToPrecision?(symbol: string, amount: number): string;
   priceToPrecision?(symbol: string, price: number): string;

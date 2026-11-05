@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **标的详情盘口**：新增 `ccxt:depth` provider（`investDetails`），用 ccxt unified
+  `fetchOrderBook` 给 curated 与运行时发现的长尾交易所供五档；venue 即交易所 id，
+  `accepts` 只认已发现交易所的 unified symbol。空盘口返回成功 + `note`，未发现的
+  venue / 没有该 symbol 为 `not-covered`，429 为 `rate-limited`，其余上游错误为
+  `upstream-error`，ccxt 不可用为 `unavailable`；不提供 `news` / `profile`。
+  出站仍走宿主 `ports.fetchJson`，不新增网络依赖。e2e 用 mock ccxt 点出
+  `s14-ccxt-depth`。
 - 声明加密标的图标模板 `{base}`。
 
 

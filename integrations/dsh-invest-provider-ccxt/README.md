@@ -65,6 +65,30 @@ CCXT 是有状态客户端(自己维护 markets、分页、节流),所以本包�
 `coinbase` / `hyperliquid` 还各自带浏览器直连 provider(`COINBASE:` /
 `HYPERLIQUID:`),由 `ctx.invest.charts` 注册;核心不再 import Vela 的这两个 provider。
 
+## 标的详情（盘口）
+
+本包通过 `investDetails` 注册一个 **`ccxt:depth`** provider，给「标的详情」的
+`盘口` tab 供长尾加密交易所的五档：
+
+- **只提供 `depth`**：调用 ccxt unified `fetchOrderBook` 取五档。加密没有统一的
+  公司 F10 / 公告形状，所以 `news` / `profile` 不实现 —— 面板显示空态，不伪造资料。
+- **认得谁**：图表 venue 就是 ccxt 交易所 id；curated 五个在 `apply` 时同步可用，
+  其余长尾交易所要等运行时发现完成。还没发现的 venue 保持 `not-covered`，不猜。
+- **符号**：长尾交易所的 ticker 本来就是 ccxt unified symbol（`BTC/USDT`）；
+  Coinbase / Hyperliquid 的旧写法（`BTC-USD` / `BTC`）会先映射成 unified symbol。
+- **出站**：仍走宿主 `ports.fetchJson`（`fetchImplOf` 换成 ccxt 的
+  `fetchImplementation`），不新增任何网络依赖。
+- **时间**：`DepthSnapshot.timezone` 固定 `UTC`；`asOf` 用交易所返回的盘口
+  `timestamp`，缺失时退回取数时间，不编时间。
+- **空/失败**：空盘口是**成功**结果 + `note`（面板画空梯子）；交易所没有该 symbol
+  → `not-covered`；429 → `rate-limited`；其它上游错误 → `upstream-error`；ccxt
+  装不上 → `unavailable`。零/负档位直接丢弃，**绝不补 0**。
+- **让位专家源**：`priority: 200`，同一市场有原生 provider（如 Binance）时先选原生源。
+
+单元测试注入假 ccxt 客户端，钉住 accepts / 映射 / 空盘口 / 429 / 5xx；e2e 用
+`e2e/fixtures/mock-ccxt.mjs` 在真实 DSH 页面点出 `盘口` tab（截图
+`e2e/stock_detail/screenshots/s14-ccxt-depth.png`）。
+
 ## 安装与 ccxt
 
 ```bash

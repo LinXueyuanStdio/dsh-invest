@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyWith, name } from '../src/index.ts';
-import type { ExchangeAdapter, ExecutorFactory, LakeDriverFactory } from 'dsh-invest';
+import type { DetailProvider, ExchangeAdapter, ExecutorFactory, LakeDriverFactory } from 'dsh-invest';
 import { CURATED_IDS } from '../src/shared/catalog.ts';
 import type { CtxLike, InjectedCtxLike } from '../src/shared/register.ts';
 
@@ -76,6 +76,18 @@ function host() {
     },
   };
   const disposers: (() => void)[] = [];
+  const details: DetailProvider[] = [];
+  const detailTable = {
+    entries: details,
+    register(provider: DetailProvider) {
+      if (details.some((one) => one.id === provider.id)) throw new Error(`duplicate detail ${provider.id}`);
+      details.push(provider);
+      return () => {
+        const index = details.indexOf(provider);
+        if (index >= 0) details.splice(index, 1);
+      };
+    },
+  };
   const ctx: CtxLike = {
     inject(_deps, fn: (injected: InjectedCtxLike) => void) {
       fn({
@@ -84,6 +96,7 @@ function host() {
           if (key === 'investLakeVenues') return lake;
           if (key === 'investExchanges') return exchangeTable;
           if (key === 'investExecutors') return executorTable;
+          if (key === 'investDetails') return detailTable;
           return undefined;
         },
         effect: (callback) => {
@@ -97,7 +110,7 @@ function host() {
       if (typeof dispose === 'function') disposers.push(dispose);
     },
   };
-  return { ctx, sources, lakes, exchanges, executors, disposers };
+  return { ctx, sources, lakes, exchanges, executors, details, disposers };
 }
 
 /** 等到发现链的微任务/下一拍结束。 */
@@ -122,6 +135,22 @@ describe('applyWith', () => {
     const gate = sources.entries.find((entry) => entry.descriptor.id === 'gate')!;
     expect(gate.descriptor.order).toBe(100);
     expect(gate.descriptor.dynamicScreen).toBeUndefined();
+  });
+
+  it('详情 provider 同步注册;长尾交易所要等发现完成才 accepts', async () => {
+    const { ctx, details } = host();
+    applyWith(ctx, { loadExchanges: async () => ({ exchanges: ['gate', 'mexc', ...CURATED_IDS] }) });
+    expect(details.map((one) => one.id)).toEqual(['ccxt:depth']);
+    const provider = details[0]!;
+    // curated 的 venue 同步注册,所以详情立即可用。
+    expect(provider.accepts({ venue: 'coinbase', ticker: 'BTC-USD' })).toBe(true);
+    // 长尾在发现回来之前必须保持 not-covered,不能拿交易所 id 去猜。
+    expect(provider.accepts({ venue: 'gate', ticker: 'BTC/USDT' })).toBe(false);
+    await flush();
+    expect(provider.accepts({ venue: 'gate', ticker: 'BTC/USDT' })).toBe(true);
+    expect(provider.accepts({ venue: 'mexc', ticker: 'ETH/USDT' })).toBe(true);
+    // 非 ccxt venue 永远不认。
+    expect(provider.accepts({ venue: 'tencent', ticker: '600519' })).toBe(false);
   });
 
   it('长尾源带上 ccxt 的能力周期;不支持的交易所周期表为空', async () => {
@@ -161,11 +190,12 @@ describe('applyWith', () => {
   });
 
   it('卸载后到达的发现结果不再注册', async () => {
-    const { ctx, sources, lakes, exchanges, executors, disposers } = host();
+    const { ctx, sources, lakes, exchanges, executors, details, disposers } = host();
     let release: (value: unknown) => void = () => {};
     const pending = new Promise<unknown>((resolve) => { release = resolve; });
     applyWith(ctx, { loadExchanges: () => pending });
     expect(sources.entries.map((entry) => entry.descriptor.id)).toEqual([...CURATED_IDS]);
+    expect(details.map((one) => one.id)).toEqual(['ccxt:depth']);
 
     for (const dispose of disposers) dispose();
     release({ exchanges: ['gate'] });
@@ -174,6 +204,7 @@ describe('applyWith', () => {
     expect(lakes).toEqual([]);
     expect(exchanges).toEqual([]);
     expect(executors).toEqual([]);
+    expect(details).toEqual([]);
   });
 
   it('发现后每个交易所注册一条湖驱动(服务 spot/perp);无 OHLCV 的跳过', async () => {
