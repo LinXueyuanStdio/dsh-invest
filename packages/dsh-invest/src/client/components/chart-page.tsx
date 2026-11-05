@@ -497,7 +497,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           displayName: { zh: source.label, en: source.label },
           ...(custom
             ? { capabilities: { enumerate: false, stream: true, symbolInfo: false } }
-            : {}),
+            : { requiresApiKey: true }),
         }, locale);
       }
       // 只注册不重设标的 —— 注册本身会解开「provider 还没到」的挂起加载。
