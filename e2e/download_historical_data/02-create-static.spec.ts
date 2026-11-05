@@ -12,7 +12,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 test.describe('US 历史数据下载 · 新建静态下载', () => {
-  test('空态 CTA 预填 90 天，选 7 天/1h 的 BTCUSDT 后下载到完成', async ({ page }, testInfo) => {
+  test('空态 CTA 预填 90 天，默认 1d 的 BTCUSDT 下载到完成', async ({ page }, testInfo) => {
     test.slow();
     await resetDownloads(page);
     await expect(page.getByTestId('downloads-task-empty')).toBeVisible({ timeout: 20_000 });
@@ -29,12 +29,10 @@ test.describe('US 历史数据下载 · 新建静态下载', () => {
     await expect(dialog.getByRole('button', { name: /选择结束日期|Pick an end date/ })).toHaveCount(0);
     await shot(page, testInfo, 's1-prefilled');
 
-    // 选 binance/usdm；为了 120s 内完成，改成「近 7 天 + 1h」（90d/1d 的日线
-    // 起点是本地午夜、和 UTC 日线网格差 8 小时，会永远剩 1% 缺口，另列产品问题）。
+    // 选 binance/usdm；保持模板默认「90 天 + 1d」——host 会把本地午夜起点
+    // 向上取整到 UTC 日线网格，并把结束裁到最后一根已收盘日线。
     await dialog.getByTestId('downloads-new-market').selectOption({ label: 'binance · usdm' });
-    await dialog.getByRole('button', { name: /近 7 天|Last 7 days/ }).click();
-    await dialog.locator('button[data-action="tf-none"]').click();
-    await dialog.getByRole('checkbox', { name: /^1h$/ }).check();
+    await expect(dialog.getByRole('checkbox', { name: /^1d$/ })).toBeChecked();
 
     // 模板默认「全部标的」；为了故事稳定且不拖 500+ 序列，改成只下 BTCUSDT。
     await dialog.locator('button[data-action="selector-list"]').click();

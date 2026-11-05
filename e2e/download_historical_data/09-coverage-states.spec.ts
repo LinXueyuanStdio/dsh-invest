@@ -42,7 +42,7 @@ test.describe('US 历史数据下载 · 覆盖五态', () => {
           firstTs: T0, lastTs: T0 + 25 * H, parts: 1, tailRows: 3, bytes: 123,
           segments,
           wantedBy: [{ intentId: 'in_cov', from: T0, to: T0 + 25 * H, target: 'range' }],
-          blockedBy: [],
+          blockedBy: ['in_cov'],
         }],
         nextCursor: null,
       }),
@@ -65,6 +65,7 @@ test.describe('US 历史数据下载 · 覆盖五态', () => {
     const modal = page.getByTestId('downloads-coverage-dialog');
     await expect(modal).toBeVisible();
     await expect(modal).toContainText(/Verified empty|核对为空/);
+    await expect(modal.getByTestId('downloads-coverage-blocked')).toBeVisible();
     await shot(page, testInfo, 's7-coverage-states-dialog');
   });
 });

@@ -97,40 +97,41 @@ DSH_E2E_PATH=e2e/download_historical_data node scripts/e2e.mjs
 | `08-task-pagination.spec.ts` | S5 | 注入 120 卡、50/页、更多、搜索 |
 | `09-coverage-states.spec.ts` | S7 | 注入五态、data-status、居中弹窗 |
 | `10-narrow.spec.ts` | S10 | 560px 不溢出、弹窗在视口内 |
+| `11-partial-failure.spec.ts` | S9 | 一个 Intent 的 series 失败：skipped + retry |
+| `12-market-storage-error.spec.ts` | S8/S9 | 市场/存储读失败 + 面板重试 |
+| `13-pause-resume.spec.ts` | S6 | running 卡暂停/继续（注入状态） |
+| `15-keyboard.spec.ts` | S10 | tab 方向键/Home/End + roving tabindex |
+| `16-truncated.spec.ts` | S9 | 50 页仍有 cursor → truncated 提示 |
+| `17-i18n.spec.ts` | S10 | 设置切中文，入口/标题/tab 全中文 |
 实现顺序：`helpers` → 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09 → 10。
 每条都保存关键截图；负向分支用 `page.route` 注入，真实下载用 binance/usdm/BTCUSDT/1h/7d。
 
 
 ## 验证状态（2026-11-05）
 
-`DSH_E2E_PATH=e2e/download_historical_data node scripts/e2e.mjs` → **11 passed**（10 个文件；`06` 有 readOnly/error 两条）。
+`DSH_E2E_PATH=e2e/download_historical_data node scripts/e2e.mjs` → **18 passed / 16 files**（`06` 与 `12` 各有两条）。
+真实下载：binance/usdm/BTCUSDT，模板默认 90d/1d 与 7d/1h 两条主链都跑通。
 
 | 故事 | 状态 | 截图 |
 |---|---|---|
 | S0 | ✅ | s0-entry / s0-back / s0-reenter |
-| S1/S2 | ✅（运行窗口 7d/1h；模板仍预填 90d/1d） | s1-empty / s1-prefilled / s1-created / s1-done / s2-validation / s2-date / s2-rank |
+| S1/S2 | ✅（模板默认 90d/1d 完成；表单校验/日期） | s1-empty / s1-prefilled / s1-created / s1-done / s2-validation / s2-date / s2-rank |
 | S3 | ✅ | s3-latest / s3-follow / s3-reload |
 | S4 | ✅ | s4-symbol / s4-selected |
-| S5 | ✅（120 张注入卡） | s5-list / s5-pages / s5-search |
-| S6 | ✅（详情/删除；暂停/继续由组件测试覆盖） | s6-detail / s6-delete |
-| S7 | ✅ | s7-coverage / s7-coverage-dialog / s7-coverage-states / s7-coverage-states-dialog |
-| S8 | ✅ | s8-market / s8-storage |
-| S9 | ✅（只读/整页失败） | s9-readonly / s9-error |
-| S10 | ✅（刷新/560px；双语切换未走 E2E） | s10-reload / s10-narrow / s10-narrow-dialog |
+| S5 | ✅（120 张注入卡；50/页、更多、搜索、truncated） | s5-list / s5-pages / s5-search / s9-truncated |
+| S6 | ✅（详情/暂停/继续/删除） | s6-detail / s6-pause / s6-resume / s6-delete |
+| S7 | ✅（五态 + blocked） | s7-coverage / s7-coverage-dialog / s7-coverage-states / s7-coverage-states-dialog |
+| S8 | ✅（市场/存储 + 两者错误重试） | s8-market / s8-storage / s9-market-error / s9-storage-error |
+| S9 | ✅（只读/整页失败/部分失败/truncated） | s9-readonly / s9-error / s9-partial / s9-partial-retry / s9-truncated |
+| S10 | ✅（刷新/560px/中文/键盘） | s10-reload / s10-narrow / s10-narrow-dialog / s10-zh / s10-keyboard |
 
 ## 已知缺口（必须在 E2E 里显式标记，不能假装通过）
 
 | 缺口 | 影响 | 处理 |
 |---|---|---|
-| tab 只有 Tab/Enter，没有方向键 roving tabindex | K5 的方向键部分未实现 | E2E 只断言 Tab/Enter；方向键列为后续可访问性任务 |
-| 新建表单没有 kind 选择器，提交市场全部 kinds | 用户不能只下 `trade` 或只下 `markPrice` | E2E 断言当前行为（全部 kinds）；产品决定后再加控件 |
-| `order=volume` 无 provider 提供 `volumeOf`，实际按 symbol 序 | rank 仍可用，但“按成交量”名不副实 | E2E 不断言真实成交量顺序；只断言 rank 数量与请求参数 |
-| `GET /intents` 未实现 spec 的过滤参数 | 大湖下页面全量展开，慢 | E2E 只覆盖 533 级别的分页；性能另列 |
-| 宿主 `projectTasks` 与客户端 `projectTasks` 进度分母不同 | 两处数字可能不同 | E2E 以页面数字为准；宿主投影当前无 UI 消费者 |
-| 混合 tf 的 latest 用最小终点 | 5m 不会越过 1d 边界继续追 | E2E 用单 tf 场景；混合 tf 另列 |
-| 详情作用域提示只对 >1 成员意图显示 | 单意图多标的的连带影响不提示 | E2E 断言多成员场景；单意图多标的列为已知缺口 |
-| 静态 90d/1d 的起点是本地午夜，UTC 日线网格从 00:00 UTC 开始 | 90d/1d 可能永远 99%、不 done | 需要按 tf 对齐区间或提示；E2E 用 7d/1h 绕过 |
-| 暂停/继续只做了组件测试 | E2E 详情只覆盖删除 | 下一轮在 running 卡上补 E2E |
+| 写 409（只读竞争）只在组件测试覆盖 | E2E 只读用 envelope 注入 | 需要并发实例/锁竞争场景，成本高 |
+| 任务卡 `blocked(unsupported)` 原因未单独 E2E | 只覆盖覆盖面板的 blockedBy | 用 route 注入不支持 kind/tf 可补 |
+| 真实 1m/5m 长窗口未跑 | 1500 bar/窗口的多 tick 进度只在单元测试 | 需要更长预算或 mock provider |
 
 这些缺口不是「测试通过」：故事文档先把它们写出来，`09-states.spec.ts` / `10-...spec.ts`
 对当前行为做断言，后续修复时再改断言。
