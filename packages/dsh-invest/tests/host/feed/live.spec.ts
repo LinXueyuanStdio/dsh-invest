@@ -393,3 +393,17 @@ describe('轮询回退的退避', () => {
     subscription.stop();
   });
 });
+
+describe('session 在轮询回退里', () => {
+  it('session 原样传给 bars 查询', async () => {
+    vi.useFakeTimers();
+    const { live, polled } = harness({ connect: () => { throw new Error('boom'); } });
+    const subscription = live.subscribe(
+      { venue: 'binance', ticker: 'BTCUSDT', timeframe: '1', session: 'extended' },
+      () => {},
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(polled[0]).toMatchObject({ session: 'extended' });
+    subscription.stop();
+  });
+});

@@ -224,3 +224,16 @@ describe('页面级单例与端点', () => {
     expect(sharedMarketStream()).not.toBe(first);
   });
 });
+
+describe('subscribe 的 session', () => {
+  it('订阅帧带 session；缺省不带', () => {
+    const stream = createMarketStream({ url: () => 'ws://x/market', WebSocketImpl: FakeSocket });
+    stream.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1', session: 'extended' }, () => {});
+    last().emit('open');
+    expect(last().sent[1]).toMatchObject({ topic: 'subscribe', session: 'extended' });
+
+    stream.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1' }, () => {});
+    expect(last().sent[2]).not.toHaveProperty('session');
+    stream.dispose();
+  });
+});

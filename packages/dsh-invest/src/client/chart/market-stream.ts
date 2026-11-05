@@ -33,6 +33,8 @@ export interface MarketStreamQuery {
   readonly venue: string;
   readonly ticker: string;
   readonly timeframe: string;
+  /** 交易时段；缺省 = `regular`。宿主按它分开上游订阅。 */
+  readonly session?: 'regular' | 'extended';
 }
 
 /** 客户端推送面。 */

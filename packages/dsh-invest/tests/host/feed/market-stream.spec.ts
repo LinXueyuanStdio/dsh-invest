@@ -283,3 +283,24 @@ describe('createMarketStreams', () => {
     expect(subs[1]?.stopped).toBe(true);
   });
 });
+
+describe('session 订阅', () => {
+  it('regular 与 extended 各建一条上游；session 原样传给 live', async () => {
+    const { hub, subs } = makeHub();
+    const client = fakeSocket();
+    hub.attach(client.socket);
+    client.emit(JSON.stringify({
+      topic: 'subscribe', id: 'a', venue: 'binance', ticker: 'BTCUSDT', timeframe: '1', session: 'regular',
+    }));
+    await settle();
+    client.emit(JSON.stringify({
+      topic: 'subscribe', id: 'b', venue: 'binance', ticker: 'BTCUSDT', timeframe: '1', session: 'extended',
+    }));
+    await settle();
+    expect(subs).toHaveLength(2);
+    expect(subs[0]?.query).toMatchObject({ session: 'regular' });
+    expect(subs[1]?.query).toMatchObject({ session: 'extended' });
+    expect(hub.stats()).toEqual({ clients: 1, subscriptions: 2 });
+    hub.stop();
+  });
+});

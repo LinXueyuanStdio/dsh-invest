@@ -77,6 +77,7 @@ export interface LiveBarsOptions {
     readonly ticker: string;
     readonly timeframe: string;
     readonly limit: number;
+    readonly session?: 'regular' | 'extended';
   }) => Promise<readonly FeedBar[]>;
   /** 推送描述;缺省 {@link VENUE_STREAMS}。 */
   readonly streams?: readonly VenueStream[];

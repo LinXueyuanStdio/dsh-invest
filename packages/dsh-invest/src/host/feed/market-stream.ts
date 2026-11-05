@@ -38,7 +38,12 @@ export interface MarketLiveSubscription {
 /** 一个工作区的实时源。 */
 export interface MarketLive {
   subscribe(
-    query: { readonly venue: string; readonly ticker: string; readonly timeframe: string },
+    query: {
+      readonly venue: string;
+      readonly ticker: string;
+      readonly timeframe: string;
+      readonly session?: 'regular' | 'extended';
+    },
     onBar: (event: LiveBarEvent) => void,
   ): MarketLiveSubscription;
 }
@@ -71,7 +76,12 @@ interface Client {
 
 /** 一条上游订阅及其引用者。 */
 interface Shared {
-  readonly query: { readonly venue: string; readonly ticker: string; readonly timeframe: string };
+  readonly query: {
+    readonly venue: string;
+    readonly ticker: string;
+    readonly timeframe: string;
+    readonly session?: 'regular' | 'extended';
+  };
   readonly live: MarketLiveSubscription;
   /** 订阅键 → 该订阅的浏览器端 id(同一连接可能有多个 id 指向同一条上游)。 */
   readonly clients: Map<Client, Set<string>>;
@@ -95,8 +105,11 @@ export interface MarketStreams {
  * 工作区必须进键:不同工作区可以给同一个 venue 配不同的代理/数据源地址,共用一条
  * 上游会让一边看到另一边的数据(或代理)。
  */
-function keyOf(root: string, query: { venue: string; ticker: string; timeframe: string }): string {
-  return [root, query.venue, query.ticker, query.timeframe].join('\u0000');
+function keyOf(
+  root: string,
+  query: { venue: string; ticker: string; timeframe: string; session?: 'regular' | 'extended' },
+): string {
+  return [root, query.venue, query.ticker, query.timeframe, query.session ?? 'regular'].join('\u0000');
 }
 
 /** 传输方式收窄(生产实现返回的是 `LiveTransport`,字符串兜底)。 */
@@ -148,7 +161,12 @@ export function createMarketStreams(options: MarketStreamOptions): MarketStreams
   const sharedFor = (
     client: Client,
     id: string,
-    query: { venue: string; ticker: string; timeframe: string },
+    query: {
+      venue: string;
+      ticker: string;
+      timeframe: string;
+      session?: 'regular' | 'extended';
+    },
     root: string,
   ): Shared => {
     const key = keyOf(root, query);
@@ -234,6 +252,7 @@ export function createMarketStreams(options: MarketStreamOptions): MarketStreams
         venue: frame.venue,
         ticker: frame.ticker,
         timeframe: frame.timeframe,
+        ...(frame.session === undefined ? {} : { session: frame.session }),
       }, resolved);
       client.subscriptions.set(frame.id, keyOf(resolved, entry.query));
     }, (error: unknown) => {

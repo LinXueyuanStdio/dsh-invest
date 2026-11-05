@@ -23,7 +23,7 @@ export type MarketTransport = 'connecting' | 'websocket' | 'polling';
 export type MarketClientFrame =
   /** 声明本连接属于哪个会话;缺席按「无会话」解析(退回 env/cwd,与 HTTP 路由一致)。 */
   | { topic: 'hello'; sessionId?: string }
-  | { topic: 'subscribe'; id: string; venue: string; ticker: string; timeframe: string }
+  | { topic: 'subscribe'; id: string; venue: string; ticker: string; timeframe: string; session?: 'regular' | 'extended' }
   | { topic: 'unsubscribe'; id: string };
 
 /** 宿主 → 浏览器。 */
@@ -93,7 +93,18 @@ export function parseMarketClientFrame(raw: unknown): MarketClientFrame | undefi
       if (id === undefined || venue === undefined || ticker === undefined || timeframe === undefined) {
         return undefined;
       }
-      return { topic: 'subscribe', id, venue, ticker, timeframe };
+      const session = frame['session'];
+      if (session !== undefined && session !== 'regular' && session !== 'extended') {
+        return undefined;
+      }
+      return {
+        topic: 'subscribe',
+        id,
+        venue,
+        ticker,
+        timeframe,
+        ...(session === undefined ? {} : { session }),
+      };
     }
     case 'unsubscribe': {
       const id = textOf(frame['id']);

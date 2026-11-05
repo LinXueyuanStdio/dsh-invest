@@ -1856,11 +1856,17 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     if (live === undefined) {
       live = createLiveBars({
         streams: [...VENUE_STREAMS, ...sourceRegistry.streams()],
-        bars: async ({ venue, ticker, timeframe, limit }) => {
+        bars: async ({ venue, ticker, timeframe, limit, session }) => {
           const settings = settingsRuntime;
           if (settings === undefined) return [];
           const feed = await settings.feed({ cwd: root });
-          return (await feed.bars({ venue, ticker, timeframe, limit })).bars;
+          return (await feed.bars({
+            venue,
+            ticker,
+            timeframe,
+            limit,
+            ...(session === undefined ? {} : { session }),
+          })).bars;
         },
         connect: async (url, query) => {
           const settings = settingsRuntime;
@@ -1888,7 +1894,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   /** 把注册表适配成 `LiveBars` 的形状:两个消费方的契约都不用动。 */
   const liveSourceFor = (root: string) => ({
     subscribe: (
-      query: { venue: string; ticker: string; timeframe: string },
+      query: {
+        venue: string;
+        ticker: string;
+        timeframe: string;
+        session?: 'regular' | 'extended';
+      },
       onBar: (event: LiveBarEvent) => void,
     ) => {
       const handle = liveRegistry.subscribe({ root, ...query }, onBar);

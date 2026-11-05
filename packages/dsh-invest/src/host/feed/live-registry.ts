@@ -25,6 +25,8 @@ export interface LiveKey {
   readonly venue: string;
   readonly ticker: string;
   readonly timeframe: string;
+  /** 交易时段；缺省 = `regular`。regular 与 extended 各自一条上游。 */
+  readonly session?: 'regular' | 'extended';
 }
 
 /** 一条订阅的查询(不含工作区)。 */
@@ -32,6 +34,7 @@ export interface LiveQuery {
   readonly venue: string;
   readonly ticker: string;
   readonly timeframe: string;
+  readonly session?: 'regular' | 'extended';
 }
 
 /** 实时源(生产实现是 `createLiveBars`)。 */
@@ -70,7 +73,7 @@ const DEFAULT_IDLE_GRACE_MS = 30_000;
 
 /** 键的拼接:与 `market-stream` 同一套(`\u0000` 分隔,四段都不可能含它)。 */
 function keyOf(key: LiveKey): string {
-  return [key.root, key.venue, key.ticker, key.timeframe].join('\u0000');
+  return [key.root, key.venue, key.ticker, key.timeframe, key.session ?? 'regular'].join('\u0000');
 }
 
 interface Entry {
@@ -129,7 +132,12 @@ export function createLiveRegistry(options: LiveRegistryOptions): LiveRegistry {
         const created: Entry = {
           key,
           subscription: source.subscribe(
-            { venue: key.venue, ticker: key.ticker, timeframe: key.timeframe },
+            {
+              venue: key.venue,
+              ticker: key.ticker,
+              timeframe: key.timeframe,
+              ...(key.session === undefined ? {} : { session: key.session }),
+            },
             (event) => {
               created.last = event;
               for (const listener of [...listeners]) {
