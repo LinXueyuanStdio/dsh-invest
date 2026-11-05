@@ -130,6 +130,7 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
       ...(meta.label === undefined ? {} : { label: meta.label }),
       ...(meta.timeframes === undefined ? {} : { timeframes: meta.timeframes }),
       ...(meta.calendar === undefined ? {} : { calendar: meta.calendar }),
+      ...(meta.volumeOf === undefined ? {} : { volumeOf: meta.volumeOf }),
     }, marketType);
   }
 

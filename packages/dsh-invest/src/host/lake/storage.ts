@@ -2,10 +2,11 @@
  * 存储面的事实汇总：`GET /lake/storage` 的唯一实现。
  *
  * 只走库与盘上的真实文件：`listSeriesDirs` 遍历序列目录、`listParts` 统计 part、
- * `stat` 统计 tail、缓存给 `dbBytes`。**不统计 `_meta` 旁车文件** —— 湖没有每序列
+ * `stat` 统计 tail、缓存给 `dbBytes`。**序列占用不含 `_meta` 旁车** —— 湖没有每序列
  * 的旁车（覆盖索引在 SQLite 的 `series_part` / `series_tail` 里），把 `_meta` 目录
- * 算进「序列占用」会让用户以为删序列能腾出那部分空间。`_meta` 自己的字节在
- * `bytes.meta` 里如实写 0，保留这个桶是为了 wire 形状不随版本漂移。
+ * 算进「序列占用」会让用户以为删序列能腾出那部分空间。但 `_meta` 本身确实占盘
+ * （Intent / attempts / 名录索引），所以 `bytes.meta` 单独统计 `_meta` 目录的字节，
+ * `bytes.total` = parts + tail + cache + meta；per-market 的 `bytes` 仍只含前两项。
  *
  * `unknown` 的口径是「part 在盘上、但覆盖索引里没有与它一致的行」（缺行、或
  * bytes/mtime 已过期）。这正是 `POST /lake/reindex` 能消掉的未知：索引补上之后
@@ -14,7 +15,8 @@
  * @module dsh-invest/host/lake/storage
  */
 
-import { stat, statfs } from 'node:fs/promises';
+import { readdir, stat, statfs } from 'node:fs/promises';
+import { join } from 'node:path';
 import { thresholdReached } from './compact.ts';
 import { listParts, listSeriesDirs, seriesDir, seriesIdOf, tailPath } from './paths.ts';
 import { tailFacts } from './tail.ts';
@@ -32,7 +34,7 @@ export interface StorageBytes {
   readonly parts: number;
   readonly tail: number;
   readonly cache: number;
-  /** 恒 0：没有每序列旁车文件（见模块注释）。 */
+  /** `_meta` 目录（Intent / attempts / 名录索引）的字节；不是每序列旁车。 */
   readonly meta: number;
   readonly total: number;
 }
@@ -148,8 +150,15 @@ export async function storageSnapshot(deps: StorageDeps): Promise<StorageSnapsho
       unindexedSeries: bucket.unindexedSeries,
     }));
 
+  const metaBytes = await dirBytes(join(deps.root, '_meta'));
   return {
-    bytes: { parts: partBytes, tail: tailBytes, cache: cacheBytes, meta: 0, total: partBytes + tailBytes + cacheBytes },
+    bytes: {
+      parts: partBytes,
+      tail: tailBytes,
+      cache: cacheBytes,
+      meta: metaBytes,
+      total: partBytes + tailBytes + cacheBytes + metaBytes,
+    },
     markets: marketList,
     compaction: {
       candidates,
@@ -160,6 +169,22 @@ export async function storageSnapshot(deps: StorageDeps): Promise<StorageSnapsho
     series: { total, indexed, unindexed, unknown },
     freeBytes: await freeBytesOf(deps.root),
   };
+}
+
+/** 一棵目录树里普通文件的字节和；不存在按 0（`_meta` 还没建是正常状态）。 */
+async function dirBytes(path: string): Promise<number> {
+  const entries = await readdir(path, { withFileTypes: true }).catch(() => undefined);
+  if (entries === undefined) return 0;
+  let total = 0;
+  for (const entry of entries) {
+    const child = join(path, entry.name);
+    if (entry.isDirectory()) {
+      total += await dirBytes(child);
+    } else if (entry.isFile()) {
+      total += (await stat(child).catch(() => undefined))?.size ?? 0;
+    }
+  }
+  return total;
 }
 
 /** tail 的字节与行数；缓存水位与文件一致时不再解析整份 JSONL。 */

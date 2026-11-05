@@ -108,6 +108,7 @@ export function marketOfDriver(driver: MarketDriver, marketType: string): Market
     ...(driver.label === undefined ? {} : { label: driver.label }),
     ...(driver.timeframes === undefined ? {} : { timeframes: driver.timeframes }),
     ...(driver.calendar === undefined ? {} : { calendar: driver.calendar }),
+    ...(driver.volumeOf === undefined ? {} : { volumeOf: driver.volumeOf }),
   });
 }
 

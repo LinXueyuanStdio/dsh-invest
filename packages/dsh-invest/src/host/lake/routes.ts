@@ -300,9 +300,16 @@ function latestRetryOf(attempts: readonly AttemptEvent[], intentId: string): num
  *    `lastClosedBar`（与 `work.ts` 的 `targetEnd` 同一函数）。
  * 2. 空 / 反向窗口（`to < from`）**永不**标 blockedBy：没有可下的窗口，把一段 fatal
  *    算到它头上会得出「failed 却 100%」（见 `projections.ts` 的 targetSpecs）。
- * 3. 把 attempts 的 blockedWindows 裁到该窗口后做区间减法：**只有整段窗口都被盖住**
+ * 3. 只认**本 Intent 自己**的尝试事实（`intentId` 相等）。A Intent 的 fatal 只说明
+ *    「A 这条命令别重试这一段」，不能把同一条序列上 B Intent 的窗口也报成 failed；
+ *    retry horizon 同样取本 Intent 的 retry 事件。
+ * 4. 把 attempts 的 blockedWindows 裁到该窗口后做区间减法：**只有整段窗口都被盖住**
  *    才算挡死。原来的「相交即挡死」会把只坏了一小段、其余还能下的序列报成 failed。
- * 4. 窗口两端都来自这条 Intent，不跨 Intent 共享：同一条序列对别的 Intent 可用是常态。
+ * 5. 窗口两端都来自这条 Intent，不跨 Intent 共享：同一条序列对别的 Intent 可用是常态。
+ *
+ * ⚠️ 残留：调度器（`work.ts` 的 `planWork`）仍用「该序列的全部 attempts」做区间减法，
+ * 同一序列上另一个 Intent 的 fatal 会挡掉这个 Intent 的 work。那是 Task 10 的口径，
+ * 本任务只修读侧的判定；排 work 时同样要按 `intentId` 过滤才彻底一致。
  */
 function blockedFor(
   intent: Intent,
@@ -314,6 +321,8 @@ function blockedFor(
 ): boolean {
   if (row.venue !== intent.venue || row.marketType !== intent.marketType) return false;
   if (!intent.kinds.includes(row.kind) || !intent.tfs.includes(row.tf)) return false;
+  // 先按 Intent 收窄：blockedWindows 是纯函数，只认「谁试过这段」，没有 intent 概念。
+  const own = attempts.filter((event) => event.intentId === intent.id);
   const from = intent.target.from;
   let to: number;
   if (intent.target.kind === 'range') {
@@ -328,8 +337,8 @@ function blockedFor(
     }
   }
   if (to < from) return false;
-  const sinceRetry = latestRetryOf(attempts, intent.id);
-  const blocked = clipSegments(blockedWindows(attempts, row.seriesId, sinceRetry), { from, to });
+  const sinceRetry = latestRetryOf(own, intent.id);
+  const blocked = clipSegments(blockedWindows(own, row.seriesId, sinceRetry), { from, to });
   return subtractSegments([[from, to]], blocked).length === 0;
 }
 
@@ -392,6 +401,13 @@ function symbolsLimitOf(raw: string | null): number {
   const value = Number(raw);
   if (!Number.isFinite(value) || value <= 0) return 200;
   return Math.min(SYMBOLS_PAGE_MAX, Math.floor(value));
+}
+
+/** `order=volume` 的 cursor：非负整数 offset；非法返回 `undefined`（回 400）。 */
+function offsetOfCursor(raw: string): number | undefined {
+  if (raw === '') return undefined;
+  const value = Number(raw);
+  return Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 }
 
 function compareText(left: string, right: string): number {
@@ -802,6 +818,11 @@ export async function handleLakeRoute(
         return true;
       }
       const symbols = await deps.intentSymbols(intent);
+      // 窗口来自 Intent 的 target：调用方再给 from/to 会被静默忽略，等于回答了另一个问题。
+      if (query.get('from') !== null || query.get('to') !== null) {
+        sendError(res, 400, 'bad-request', 'intentId 模式的窗口由 Intent 决定，不接受 from/to。');
+        return true;
+      }
       const queried = query.get('symbol');
       const filtered = queried === null ? symbols : symbols.filter((symbol) => symbol === queried);
       const page = pageSymbols(filtered, cursor, limit);
@@ -976,11 +997,24 @@ export async function handleLakeRoute(
       symbols = [...symbols].sort(compareText);
     }
 
-    const start = cursor === null
-      ? 0
-      : Math.max(0, symbols.findIndex((symbol) => compareText(symbol, cursor) > 0));
-    const page = start < 0 ? [] : symbols.slice(start, start + limit);
-    const nextCursor = start >= 0 && start + page.length < symbols.length ? page.at(-1) ?? null : null;
+    let page: string[];
+    let nextCursor: string | null;
+    if (order === 'symbol') {
+      // 标的顺序是稳定 keyset：cursor 是上一页最后一个标的；不存在则从头开始。
+      const found = cursor === null ? 0 : symbols.findIndex((symbol) => compareText(symbol, cursor) > 0);
+      const start = found < 0 ? symbols.length : found;
+      page = symbols.slice(start, start + limit);
+      nextCursor = start + page.length < symbols.length ? page.at(-1) ?? null : null;
+    } else {
+      // 成交量顺序不是稳定 keyset：cursor 只能是 offset（`"0"`, `"10"`, …）。
+      const start = cursor === null ? 0 : offsetOfCursor(cursor);
+      if (start === undefined) {
+        sendError(res, 400, 'bad-cursor', 'order=volume 的 cursor 必须是 offset 非负整数。');
+        return true;
+      }
+      page = symbols.slice(start, start + limit);
+      nextCursor = start + page.length < symbols.length ? String(start + page.length) : null;
+    }
     sendJson(res, 200, {
       ...envelopeOf(deps, file.revision),
       symbols: page,
@@ -1087,11 +1121,14 @@ export async function handleLakeRoute(
       }
       const result = await indexSeries({ root: deps.root, cache: deps.cache, warn: deps.warn }, key);
       const file = await deps.intents.read();
+      // 只有「读全 + 没有 unknown」才算这条序列补完了；读不出的 part 仍是未知，
+      // 不能拿 `reindexed: 1` 骗调用方（下次还会再试同一段）。
+      const complete = result.complete && result.unknown.length === 0;
       sendJson(res, 200, {
         ...envelopeOf(deps, file.revision),
-        reindexed: 1,
-        done: true,
-        remaining: 0,
+        reindexed: complete ? 1 : 0,
+        done: complete,
+        remaining: complete ? 0 : 1,
         failed: 0,
         unknown: result.unknown,
         complete: result.complete,
@@ -1114,6 +1151,11 @@ export async function handleLakeRoute(
       force: true,
     });
     const file = await deps.intents.read();
+    // 已经有一轮在跑：`{0,0}` 不是「无事可做」，回 409 说清，别让调用方以为刚压完。
+    if (result.busy) {
+      sendError(res, 409, 'compact-busy', '这个湖已经有一轮压实/合并正在跑，本次没有执行。');
+      return true;
+    }
     sendJson(res, 200, {
       ...envelopeOf(deps, file.revision),
       compacted: result.compacted,
