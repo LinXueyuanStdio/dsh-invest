@@ -1,14 +1,18 @@
 /**
- * 东财个股新闻 + F10 provider。
+ * 东财个股新闻 + F10 + 场内 ETF 基金资料/盘口 provider。
  *
- * 这一版先实现 `news`；`profile` 在下一个任务里补。所有东财请求共用一个
- * 串行队列：最小间隔 1s + 0–250ms 抖动。东财不是交易所，它是借用的公开端点，
- * 并发会把 IP 送进风控。
+ * ETF 与 A 股走**不同的上游**：A 股的简况是公司 F10，ETF 的简况是基金资料
+ * （跟踪指数/费率/规模），两者不能互相顶替。ETF 的盘口走东财行情快照。
+ *
+ * 所有东财请求共用一个串行队列：最小间隔 1s + 0–250ms 抖动。东财不是交易所，
+ * 它是借用的公开端点，并发会把 IP 送进风控。
  *
  * @module dsh-invest-provider-eastmoney/host/detail
  */
 
 import type {
+  DepthLevel,
+  DepthSnapshot,
   DetailPorts,
   DetailProvider,
   DetailQuery,
@@ -20,6 +24,7 @@ import type {
   ProfileSection,
 } from 'dsh-invest';
 import { DETAIL_LABEL } from '../shared/descriptor.ts';
+import { eastmoneySymbolOf, type EastmoneySymbol } from './symbol.ts';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36';
 const NEWS_URL = 'https://search-api-web.eastmoney.com/search/jsonp';
@@ -83,6 +88,25 @@ function marketCodeOf(code: string): string {
   return code.startsWith('6') ? `SH${code}` : `SZ${code}`;
 }
 
+/** 本 provider 能接的两类标的。 */
+type DetailTarget =
+  | { readonly kind: 'stock'; readonly code: string }
+  | { readonly kind: 'etf'; readonly symbol: EastmoneySymbol };
+
+/**
+ * 把 ticker 折成 A 股或场内 ETF。
+ *
+ * ETF 的判定复用 K 线源的 `eastmoneySymbolOf`：代码段（5/15/16/18）与
+ * `sh`/`sz` 前缀必须一致。否则 `sh159915` 这种写法会被当成深市 ETF，
+ * 去拉一个不存在的 secid。
+ */
+function targetOf(ticker: string): DetailTarget | undefined {
+  const stock = codeOf(ticker);
+  if (stock !== undefined) return { kind: 'stock', code: stock };
+  const symbol = eastmoneySymbolOf(ticker);
+  return symbol === undefined ? undefined : { kind: 'etf', symbol };
+}
+
 /** 东财日期 → epoch（上海）。 */
 function timeOf(raw: unknown, fallback: number): number {
   if (typeof raw !== 'string') return fallback;
@@ -134,6 +158,109 @@ export function parseEastmoneyNews(body: unknown, now: number): { feed: NewsFeed
 
 const F10 = 'https://emweb.securities.eastmoney.com/PC_HSF10';
 const F10_HEADERS = { 'user-agent': UA, referer: 'https://emweb.securities.eastmoney.com/' };
+
+/**
+ * 基金资料端点（东财基金移动端公开 JSON）。
+ *
+ * `FundDetailInformation` 是必需的那一枪：全称/跟踪指数/费率/规模都在这里。
+ * `FundBaseTypeInformation` 补最新净值（算折溢价用），可选。
+ *
+ * 天天基金的 `fundf10` 页面是服务端渲染的 HTML，`fetchJson` 只能拿到 JSON，
+ * 所以不能拿那两张页面；这两个 `.ashx` 是同一份数据在移动端的 JSON 面。
+ */
+const FUND_API = 'https://fundmobapi.eastmoney.com/FundMApi';
+const FUND_HEADERS = { 'user-agent': UA, referer: 'https://fundf10.eastmoney.com/' };
+
+/**
+ * ETF 行情快照（五档 + 上市日期）。
+ *
+ * 字段编号是东财 push2 的协议知识，只留在本包：`f11/f12` 是买五价/量，
+ * `f19/f20` 是买一，`f31/f32` 是卖五，`f39/f40` 是卖一；`f43` 最新价、
+ * `f47` 成交量（手）、`f48` 成交额、`f51/f52` 涨停/跌停、`f58` 名称、
+ * `f59` 价格小数位、`f60` 昨收、`f86` 行情时间（秒）、`f168` 换手率、
+ * `f26` 上市日期（YYYYMMDD）。
+ *
+ * 主站 `push2` 在部分网络下会连接直接失败（见 `shared/descriptor.ts` 的
+ * 同名说明）；失败就是失败，不拿 K 线或别的票的报价去顶。
+ */
+const QUOTE_URL = 'https://push2.eastmoney.com/api/qt/stock/get';
+const QUOTE_HEADERS = { 'user-agent': UA, referer: 'https://quote.eastmoney.com/' };
+const QUOTE_FIELDS = [
+  'f11', 'f12', 'f13', 'f14', 'f15', 'f16', 'f17', 'f18', 'f19', 'f20',
+  'f26', 'f31', 'f32', 'f33', 'f34', 'f35', 'f36', 'f37', 'f38', 'f39', 'f40',
+  'f43', 'f44', 'f45', 'f46', 'f47', 'f48', 'f51', 'f52',
+  'f57', 'f58', 'f59', 'f60', 'f86', 'f168', 'f169', 'f170',
+].join(',');
+
+/** 场内基金成交量/五档量的单位是手（100 份）。 */
+const ETF_LOT = 100;
+
+/** 买一→买五的字段对。 */
+const BID_PAIRS = [['f19', 'f20'], ['f17', 'f18'], ['f15', 'f16'], ['f13', 'f14'], ['f11', 'f12']] as const;
+
+/** 卖一→卖五的字段对。 */
+const ASK_PAIRS = [['f39', 'f40'], ['f37', 'f38'], ['f35', 'f36'], ['f33', 'f34'], ['f31', 'f32']] as const;
+
+/** 基金资料 URL。 */
+function fundUrl(kind: 'FundDetailInformation' | 'FundBaseTypeInformation', code: string): string {
+  return `${FUND_API}/${kind}.ashx?FCODE=${code}&deviceid=Wap&plat=Wap&product=EFund&version=2.0.0`;
+}
+
+/** ETF 行情 URL。 */
+function quoteUrl(symbol: EastmoneySymbol): string {
+  return `${QUOTE_URL}?secid=${symbol.market}.${symbol.code}&fields=${QUOTE_FIELDS}`;
+}
+
+/** 日期只留 YYYY-MM-DD；缺失时 undefined（不写「—」占位）。 */
+function dayOf(value: unknown): string | undefined {
+  const raw = text(value);
+  return raw === undefined ? undefined : raw.slice(0, 10);
+}
+
+/** `YYYYMMDD` → `YYYY-MM-DD`。 */
+function compactDayOf(value: unknown): string | undefined {
+  const raw = num(value);
+  if (raw === undefined) return undefined;
+  const text = String(Math.trunc(raw));
+  return /^\d{8}$/.test(text) ? `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6, 8)}` : undefined;
+}
+
+/** 价格按上游给的小数位格式化。 */
+function priceOf(value: unknown, decimals: unknown): string | undefined {
+  const number = num(value);
+  if (number === undefined) return undefined;
+  const places = num(decimals);
+  return number.toFixed(places !== undefined && places >= 0 && places <= 6 ? Math.trunc(places) : 3);
+}
+
+/** 带符号的百分比（折溢价的正负号要看得见）。 */
+function signedPct(value: number): string {
+  return `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`;
+}
+
+/** 行情时间（东财给的是秒）。 */
+function quoteTimeOf(value: unknown): number | undefined {
+  const raw = num(value);
+  if (raw === undefined || raw <= 0) return undefined;
+  return raw < 1e11 ? raw * 1_000 : raw;
+}
+
+/** 快照里的 data 对象；`data: null` 表示东财没有这只标的。 */
+function quoteDataOf(body: unknown): Record<string, unknown> | undefined {
+  return recordOf(recordOf(body)?.['data']);
+}
+
+/** 一组五档；价格或量非正视为缺档，不补 0。 */
+function levelsOf(data: Record<string, unknown>, pairs: readonly (readonly [string, string])[]): DepthLevel[] {
+  const levels: DepthLevel[] = [];
+  for (const [priceKey, volumeKey] of pairs) {
+    const price = num(data[priceKey]);
+    const lots = num(data[volumeKey]);
+    if (price === undefined || lots === undefined || price <= 0 || lots <= 0) continue;
+    levels.push({ price, volume: lots * ETF_LOT });
+  }
+  return levels;
+}
 
 /** 数字读成有限数。 */
 function num(value: unknown): number | undefined {
@@ -196,16 +323,17 @@ function rowsOf(value: unknown): Record<string, unknown>[] {
     .filter((one): one is Record<string, unknown> => one !== undefined);
 }
 
-/** 东财 F10 请求；失败折成 undefined + warning。 */
-async function readF10(
-  path: string,
+/** 读一份 JSON；失败折成 undefined + warning（可选段共用）。 */
+async function readJson(
+  url: string,
+  headers: Record<string, string>,
   ports: DetailPorts,
   locale: 'zh' | 'en',
   warnings: string[],
   label: string,
 ): Promise<Record<string, unknown> | undefined> {
   try {
-    const { status, body } = await throttled(ports.now, () => ports.fetchJson(`${F10}/${path}`, { headers: F10_HEADERS }));
+    const { status, body } = await throttled(ports.now, () => ports.fetchJson(url, { headers }));
     if (status < 200 || status >= 300) {
       warnings.push(locale === 'en' ? `${label} failed (HTTP ${status}).` : `${label}读取失败（HTTP ${status}）。`);
       return undefined;
@@ -218,6 +346,183 @@ async function readF10(
     return undefined;
   }
 }
+
+/** 东财 F10 请求；失败折成 undefined + warning。 */
+async function readF10(
+  path: string,
+  ports: DetailPorts,
+  locale: 'zh' | 'en',
+  warnings: string[],
+  label: string,
+): Promise<Record<string, unknown> | undefined> {
+  return readJson(`${F10}/${path}`, F10_HEADERS, ports, locale, warnings, label);
+}
+
+/** 基金资料（必需枪）；HTTP 失败返回 undefined，由调用方折成 upstream-error。 */
+async function readFundRequired(
+  kind: 'FundDetailInformation',
+  code: string,
+  ports: DetailPorts,
+  locale: 'zh' | 'en',
+  warnings: string[],
+  label: string,
+): Promise<Record<string, unknown> | undefined> {
+  return readJson(fundUrl(kind, code), FUND_HEADERS, ports, locale, warnings, label);
+}
+
+/** 基金净值（可选枪）。 */
+async function readFundOptional(
+  kind: 'FundBaseTypeInformation',
+  code: string,
+  ports: DetailPorts,
+  locale: 'zh' | 'en',
+  warnings: string[],
+  label: string,
+): Promise<Record<string, unknown> | undefined> {
+  return readJson(fundUrl(kind, code), FUND_HEADERS, ports, locale, warnings, label);
+}
+
+/** ETF 行情快照（可选枪；盘口那一路自己处理状态码）。 */
+async function readQuoteOptional(
+  symbol: EastmoneySymbol,
+  ports: DetailPorts,
+  locale: 'zh' | 'en',
+  warnings: string[],
+  label: string,
+): Promise<Record<string, unknown> | undefined> {
+  try {
+    const { status, body } = await throttled(ports.now, () => ports.fetchJson(quoteUrl(symbol), { headers: QUOTE_HEADERS }));
+    if (status < 200 || status >= 300) {
+      warnings.push(locale === 'en' ? `${label} failed (HTTP ${status}).` : `${label}读取失败（HTTP ${status}）。`);
+      return undefined;
+    }
+    return quoteDataOf(body);
+  } catch (error) {
+    warnings.push(locale === 'en'
+      ? `${label} failed: ${error instanceof Error ? error.message : String(error)}`
+      : `${label}读取失败：${error instanceof Error ? error.message : String(error)}`);
+    return undefined;
+  }
+}
+
+/**
+ * ETF 的基金资料段。
+ *
+ * 这和 A 股的 15 段 F10 是**两套东西**：基金没有董事长/主营构成，只有
+ * 跟踪指数、费率、规模、上市日与折溢价。折溢价按「最新净值」算，不是
+ * IOPV（东财这份 JSON 不提供 IOPV），所以标签写清楚口径。
+ */
+function fundSections(
+  fund: Record<string, unknown>,
+  nav: Record<string, unknown> | undefined,
+  quote: Record<string, unknown> | undefined,
+): ProfileSection[] {
+  const code = text(fund['FCODE']);
+  const listingDate = compactDayOf(quote?.['f26']);
+  const sections: ProfileSection[] = [];
+
+  sections.push({
+    id: 'fund-overview',
+    title: '基金概况',
+    kind: 'facts',
+    facts: factsOf([
+      ['基金全称', fund['FULLNAME']],
+      ['基金简称', fund['SHORTNAME']],
+      ['基金代码', code],
+      ['基金类型', fund['FTYPE']],
+      ['成立日期', dayOf(fund['ESTABDATE'])],
+      ['上市日期', listingDate],
+      ['基金管理人', fund['JJGS']],
+      ['基金托管人', fund['TGYH']],
+      ['基金经理', fund['JJJL']],
+      ['跟踪指数', fund['INDEXNAME'] ?? fund['BENCH']],
+      ['跟踪指数代码', fund['INDEXCODE']],
+      ['业绩比较基准', fund['BENCH']],
+    ]),
+  });
+
+  sections.push({
+    id: 'fund-fees',
+    title: '费率',
+    kind: 'facts',
+    facts: factsOf([
+      ['管理费率', fund['MGREXP']],
+      ['托管费率', fund['TRUSTEXP']],
+      ['销售服务费率', fund['SALESEXP']],
+    ]),
+  });
+
+  sections.push({
+    id: 'fund-size',
+    title: '规模',
+    kind: 'facts',
+    facts: factsOf([
+      ['净资产规模', fund['ENDNAV'] === undefined ? undefined : money(fund['ENDNAV'])],
+      ['规模截止日', dayOf(fund['FEGMRQ'])],
+      ['份额规模', nav?.['FEGM'] === undefined ? undefined : `${money(nav['FEGM'])}份`],
+    ]),
+  });
+
+  const last = num(quote?.['f43']);
+  const unitNav = num(nav?.['DWJZ']);
+  if (last !== undefined || unitNav !== undefined) {
+    const premium = last !== undefined && unitNav !== undefined && unitNav > 0
+      ? signedPct(((last - unitNav) / unitNav) * 100)
+      : undefined;
+    sections.push({
+      id: 'fund-premium',
+      title: '折溢价',
+      kind: 'facts',
+      facts: factsOf([
+        ['最新价', priceOf(quote?.['f43'], quote?.['f59'])],
+        ['最新净值', nav?.['DWJZ']],
+        ['净值日期', dayOf(nav?.['FSRQ'])],
+        ['折溢价（按最新净值）', premium],
+      ]),
+    });
+  }
+
+  return sections;
+}
+
+/** 把东财快照折成 `DepthSnapshot`；只给 ETF 用。 */
+function depthOf(data: Record<string, unknown>, now: number): DetailResult<DepthSnapshot> {
+  const last = num(data['f43']);
+  const prevClose = num(data['f60']);
+  if (last === undefined && prevClose === undefined) {
+    return { ok: false, code: 'not-covered', message: '东财没有返回这只 ETF 的行情。' };
+  }
+  const asOf = quoteTimeOf(data['f86']) ?? now;
+  const stale = now - asOf > 5 * 60_000;
+  const volume = num(data['f47']);
+  const change = num(data['f169']);
+  const changePct = num(data['f170']);
+  return {
+    ok: true,
+    asOf,
+    ...(stale ? { stale: true } : {}),
+    data: {
+      ...(text(data['f58']) === undefined ? {} : { name: text(data['f58']) }),
+      ...(last === undefined ? {} : { last }),
+      ...(prevClose === undefined ? {} : { prevClose }),
+      ...(num(data['f46']) === undefined ? {} : { open: num(data['f46']) }),
+      ...(num(data['f44']) === undefined ? {} : { high: num(data['f44']) }),
+      ...(num(data['f45']) === undefined ? {} : { low: num(data['f45']) }),
+      ...(change === undefined ? {} : { change }),
+      ...(changePct === undefined ? {} : { changePct }),
+      ...(volume === undefined ? {} : { volume: volume * ETF_LOT }),
+      ...(num(data['f48']) === undefined ? {} : { turnover: num(data['f48']) }),
+      ...(num(data['f168']) === undefined ? {} : { turnoverRate: num(data['f168']) }),
+      ...(num(data['f51']) === undefined ? {} : { limitUp: num(data['f51']) }),
+      ...(num(data['f52']) === undefined ? {} : { limitDown: num(data['f52']) }),
+      currency: 'CNY',
+      timezone: 'Asia/Shanghai',
+      bids: levelsOf(data, BID_PAIRS),
+      asks: levelsOf(data, ASK_PAIRS),
+    },
+  };
+}
+
 
 /** 构造 15 段。 */
 function profileSections(
@@ -471,47 +776,87 @@ function profileSections(
   return sections;
 }
 
-/** 东财个股新闻 + F10 provider。 */
+/** A 股简况：15 段公司 F10（行为与本文件旧版一致）。 */
+async function stockProfile(code: string, query: DetailQuery, ports: DetailPorts): Promise<DetailResult<ProfileDocument>> {
+  const marketCode = marketCodeOf(code);
+  const warnings: string[] = [];
+  const survey = await readF10(`CompanySurvey/PageAjax?code=${marketCode}`, ports, query.locale, warnings, '公司概况');
+  if (survey === undefined) {
+    return { ok: false, code: 'upstream-error', message: '东财简况读取失败，请重试。', retryable: true };
+  }
+  const operations = await readF10(`OperationsRequired/PageAjax?code=${marketCode}`, ports, query.locale, warnings, '财务/公告');
+  const shareholders = await readF10(`ShareholderResearch/PageAjax?code=${marketCode}`, ports, query.locale, warnings, '股东');
+  const business = await readF10(`BusinessAnalysis/PageAjax?code=${marketCode}`, ports, query.locale, warnings, '主营');
+  const bonus = await readF10(`BonusFinancing/PageAjax?code=${marketCode}`, ports, query.locale, warnings, '分红');
+  const jbzl = rowsOf(survey['jbzl'])[0] ?? {};
+  const title = text(jbzl['SECURITY_NAME_ABBR']) ?? code;
+  const subtitle = [text(jbzl['SECURITY_CODE']), text(jbzl['EM2016'])].filter((one): one is string => one !== undefined).join(' · ');
+  return {
+    ok: true,
+    asOf: ports.now(),
+    data: {
+      title,
+      ...(subtitle === '' ? {} : { subtitle }),
+      sections: profileSections(survey, operations, shareholders, business, bonus),
+      ...(warnings.length === 0 ? {} : { warnings }),
+    },
+  };
+}
+
+/** ETF 简况：基金资料，不是公司 F10。 */
+async function etfProfile(symbol: EastmoneySymbol, query: DetailQuery, ports: DetailPorts): Promise<DetailResult<ProfileDocument>> {
+  const warnings: string[] = [];
+  const detail = await readFundRequired('FundDetailInformation', symbol.code, ports, query.locale, warnings, '基金概况');
+  if (detail === undefined) {
+    return { ok: false, code: 'upstream-error', message: '东财基金资料读取失败，请重试。', retryable: true };
+  }
+  const fund = recordOf(detail['Datas']);
+  if (fund === undefined) {
+    return { ok: false, code: 'not-covered', message: '东财没有这只 ETF 的基金资料。' };
+  }
+  const base = await readFundOptional('FundBaseTypeInformation', symbol.code, ports, query.locale, warnings, '基金净值');
+  const nav = recordOf(base?.['Datas']);
+  const quote = await readQuoteOptional(symbol, ports, query.locale, warnings, 'ETF 行情');
+  const title = text(fund['SHORTNAME']) ?? text(fund['FULLNAME']) ?? symbol.code;
+  const subtitle = [
+    text(fund['FCODE']) ?? symbol.code,
+    text(fund['FTYPE']),
+    symbol.market === 1 ? '上交所' : '深交所',
+  ].filter((one): one is string => one !== undefined).join(' · ');
+  return {
+    ok: true,
+    asOf: quoteTimeOf(quote?.['f86']) ?? ports.now(),
+    data: {
+      title,
+      subtitle,
+      sections: fundSections(fund, nav, quote),
+      ...(warnings.length === 0 ? {} : { warnings }),
+    },
+  };
+}
+
+/** 东财个股新闻 + 公司 F10 + 场内 ETF 基金资料/盘口 provider。 */
 export function eastmoneyDetailProvider(): DetailProvider {
   return {
     id: 'eastmoney:stock',
     label: DETAIL_LABEL,
     priority: 100,
-    accepts: ({ venue, ticker }) => CN_VENUES.has(venue.toLowerCase()) && codeOf(ticker) !== undefined,
+    accepts: ({ venue, ticker }) => CN_VENUES.has(venue.toLowerCase()) && targetOf(ticker) !== undefined,
     async profile(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<ProfileDocument>> {
-      const code = codeOf(query.ticker);
-      if (code === undefined) {
-        return { ok: false, code: 'not-covered', message: '东财只提供沪深 A 股的简况。' };
+      const target = targetOf(query.ticker);
+      if (target === undefined) {
+        return { ok: false, code: 'not-covered', message: '东财只提供沪深 A 股与场内 ETF 的简况。' };
       }
-      const marketCode = marketCodeOf(code);
-      const warnings: string[] = [];
-      const survey = await readF10(`CompanySurvey/PageAjax?code=${marketCode}`, ports, query.locale, warnings, '公司概况');
-      if (survey === undefined) {
-        return { ok: false, code: 'upstream-error', message: '东财简况读取失败，请重试。', retryable: true };
-      }
-      const operations = await readF10(`OperationsRequired/PageAjax?code=${marketCode}`, ports, query.locale, warnings, '财务/公告');
-      const shareholders = await readF10(`ShareholderResearch/PageAjax?code=${marketCode}`, ports, query.locale, warnings, '股东');
-      const business = await readF10(`BusinessAnalysis/PageAjax?code=${marketCode}`, ports, query.locale, warnings, '主营');
-      const bonus = await readF10(`BonusFinancing/PageAjax?code=${marketCode}`, ports, query.locale, warnings, '分红');
-      const jbzl = rowsOf(survey['jbzl'])[0] ?? {};
-      const title = text(jbzl['SECURITY_NAME_ABBR']) ?? code;
-      const subtitle = [text(jbzl['SECURITY_CODE']), text(jbzl['EM2016'])].filter((one): one is string => one !== undefined).join(' · ');
-      return {
-        ok: true,
-        asOf: ports.now(),
-        data: {
-          title,
-          ...(subtitle === '' ? {} : { subtitle }),
-          sections: profileSections(survey, operations, shareholders, business, bonus),
-          ...(warnings.length === 0 ? {} : { warnings }),
-        },
-      };
+      return target.kind === 'stock'
+        ? stockProfile(target.code, query, ports)
+        : etfProfile(target.symbol, query, ports);
     },
     async news(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<NewsFeed>> {
-      const code = codeOf(query.ticker);
-      if (code === undefined) {
-        return { ok: false, code: 'not-covered', message: '东财只提供沪深 A 股的资讯。' };
+      const target = targetOf(query.ticker);
+      if (target === undefined) {
+        return { ok: false, code: 'not-covered', message: '东财只提供沪深 A 股与场内 ETF 的资讯。' };
       }
+      const code = target.kind === 'stock' ? target.code : target.symbol.code;
       const pageSize = Math.max(1, Math.min(20, Math.floor(query.limit ?? 20)));
       const pageIndex = Math.max(1, Number(query.cursor ?? '1') || 1);
       const inner = JSON.stringify({
@@ -551,6 +896,36 @@ export function eastmoneyDetailProvider(): DetailProvider {
           data: { items: parsed.feed.items, ...(nextCursor === undefined ? {} : { nextCursor }) },
           asOf: newest,
         };
+      } catch (error) {
+        return {
+          ok: false,
+          code: 'upstream-error',
+          message: error instanceof Error ? error.message : String(error),
+          retryable: true,
+        };
+      }
+    },
+    async depth(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<DepthSnapshot>> {
+      const target = targetOf(query.ticker);
+      /*
+       * 只给 ETF 提供盘口。A 股的五档是腾讯 provider 的职责：本 provider 若也认领，
+       * 会变成「同一个 section 两个源」，而东财这一路在部分网络里根本连不上。
+       */
+      if (target === undefined || target.kind !== 'etf') {
+        return { ok: false, code: 'not-covered', message: '东财详情 provider 只给场内 ETF 提供盘口。' };
+      }
+      try {
+        const { status, body } = await throttled(ports.now, () => ports.fetchJson(quoteUrl(target.symbol), { headers: QUOTE_HEADERS }));
+        if (status === 404) return { ok: false, code: 'not-covered', message: '东财没有这只 ETF 的行情。' };
+        if (status === 429) return { ok: false, code: 'rate-limited', message: '东财限速，请稍后重试。', retryable: true };
+        if (status < 200 || status >= 300) {
+          return { ok: false, code: 'upstream-error', message: `东财行情返回 HTTP ${status}。`, retryable: true };
+        }
+        const data = quoteDataOf(body);
+        if (data === undefined) {
+          return { ok: false, code: 'not-covered', message: '东财没有这只 ETF 的行情。' };
+        }
+        return depthOf(data, ports.now());
       } catch (error) {
         return {
           ok: false,

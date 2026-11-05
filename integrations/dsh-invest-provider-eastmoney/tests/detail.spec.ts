@@ -82,11 +82,15 @@ describe('eastmoney news provider', () => {
     )).toMatchObject({ ok: false, code: 'rate-limited', retryable: true });
   });
 
-  test('只认沪深 A 股', () => {
+  test('认沪深 A 股与场内 ETF，不认其它市场', () => {
     const provider = eastmoneyDetailProvider();
     expect(provider.accepts({ venue: 'tencent', ticker: '600519' })).toBe(true);
-    expect(provider.accepts({ venue: 'tencent', ticker: '510300' })).toBe(false);
+    expect(provider.accepts({ venue: 'eastmoney', ticker: '510300' })).toBe(true);
+    expect(provider.accepts({ venue: 'sse', ticker: 'sh510050' })).toBe(true);
+    expect(provider.accepts({ venue: 'szse', ticker: '159915' })).toBe(true);
     expect(provider.accepts({ venue: 'tencent', ticker: '700.HK' })).toBe(false);
+    expect(provider.accepts({ venue: 'tencent', ticker: 'sh159915' })).toBe(false);
+    expect(provider.accepts({ venue: 'binance', ticker: '510300' })).toBe(false);
   });
 
   test('东财请求串行：两次调用至少隔 1s', async () => {
@@ -209,5 +213,260 @@ describe('eastmoney profile (F10)', () => {
       ports(profileFetch('CompanySurvey') as unknown as DetailFetchJson),
     );
     expect(required).toMatchObject({ ok: false, code: 'upstream-error', retryable: true });
+  });
+});
+
+describe('eastmoney ETF（场内基金）', () => {
+  const DETAIL = {
+    Datas: {
+      FCODE: '510300',
+      SHORTNAME: '沪深300ETF华泰柏瑞',
+      FULLNAME: '华泰柏瑞沪深300交易型开放式指数证券投资基金',
+      FTYPE: '指数型-股票',
+      ESTABDATE: '2012-05-04',
+      ENDNAV: '106879396730.03',
+      FEGMRQ: '2026-09-30',
+      JJGS: '华泰柏瑞基金',
+      TGYH: '工商银行',
+      JJJL: '柳军',
+      BENCH: '沪深300指数',
+      INDEXCODE: '000300',
+      INDEXNAME: '沪深300指数',
+      MGREXP: '0.15%',
+      TRUSTEXP: '0.05%',
+      SALESEXP: '',
+    },
+    ErrCode: 0,
+    TotalCount: 1,
+  };
+  const BASE = {
+    Datas: {
+      FCODE: '510300',
+      SHORTNAME: '沪深300ETF华泰柏瑞',
+      FEGM: '24119587690',
+      ENDNAV: '106879396730.03',
+      DWJZ: '4.1909',
+      FSRQ: '2026-11-05',
+    },
+    ErrCode: 0,
+  };
+  const QUOTE_TIME = Math.floor((NOW - 60_000) / 1000);
+
+  function quoteBody(overrides: Record<string, unknown> = {}) {
+    return {
+      rc: 0,
+      data: {
+        f43: 4.195,
+        f44: 4.216,
+        f45: 4.145,
+        f46: 4.149,
+        f47: 17_982_072,
+        f48: 7_523_081_499,
+        f51: 4.593,
+        f52: 3.758,
+        f57: '510300',
+        f58: '沪深300ETF华泰柏瑞',
+        f59: 3,
+        f60: 4.175,
+        f86: QUOTE_TIME,
+        f168: 3.87,
+        f169: 0.02,
+        f170: 0.48,
+        f26: 20_120_528,
+        // 买五 → 买一：f11/f12 买五，f19/f20 买一。
+        f11: 4.190, f12: 20_054,
+        f13: 4.191, f14: 3_980,
+        f15: 4.192, f16: 1_658,
+        f17: 4.193, f18: 1_221,
+        f19: 4.194, f20: 597,
+        // 卖五 → 卖一：f31/f32 卖五，f39/f40 卖一。
+        f31: 4.200, f32: 5_469,
+        f33: 4.199, f34: 4_150,
+        f35: 4.198, f36: 1_186,
+        f37: 4.197, f38: 5_896,
+        f39: 4.196, f40: 799,
+        ...overrides,
+      },
+    };
+  }
+
+  interface EtfFetchOptions {
+    readonly detailStatus?: number;
+    readonly baseStatus?: number;
+    readonly quoteStatus?: number;
+    readonly detail?: unknown;
+    readonly quote?: unknown;
+  }
+
+  function etfFetch(options: EtfFetchOptions = {}) {
+    return vi.fn(async (url: string) => {
+      if (url.includes('FundDetailInformation')) {
+        return { status: options.detailStatus ?? 200, body: options.detail ?? DETAIL };
+      }
+      if (url.includes('FundBaseTypeInformation')) {
+        return { status: options.baseStatus ?? 200, body: BASE };
+      }
+      if (url.includes('/api/qt/stock/get')) {
+        return { status: options.quoteStatus ?? 200, body: options.quote ?? quoteBody() };
+      }
+      return { status: 404, body: {} };
+    });
+  }
+
+  test('ETF profile 是基金资料（全称/跟踪指数/费率/规模/上市日/折溢价），不是公司 F10', async () => {
+    const result = await eastmoneyDetailProvider().profile!(
+      { venue: 'eastmoney', ticker: '510300', locale: 'zh' },
+      ports(etfFetch() as unknown as DetailFetchJson),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.title).toBe('沪深300ETF华泰柏瑞');
+    expect(result.data.subtitle).toContain('510300');
+    expect(result.data.subtitle).toContain('指数型-股票');
+    expect(result.data.sections.map((one) => one.id)).toEqual([
+      'fund-overview',
+      'fund-fees',
+      'fund-size',
+      'fund-premium',
+    ]);
+    const overview = result.data.sections.find((one) => one.id === 'fund-overview');
+    expect(overview?.kind).toBe('facts');
+    const facts = overview?.kind === 'facts' ? overview.facts : [];
+    const fact = (label: string) => facts.find((one) => one.label === label)?.value;
+    expect(fact('基金全称')).toBe('华泰柏瑞沪深300交易型开放式指数证券投资基金');
+    expect(fact('跟踪指数')).toBe('沪深300指数');
+    expect(fact('上市日期')).toBe('2012-05-28');
+    expect(fact('成立日期')).toBe('2012-05-04');
+    expect(fact('基金管理人')).toBe('华泰柏瑞基金');
+    // 不是公司 F10：公司字段一个都不该出现。
+    expect(fact('公司全称')).toBeUndefined();
+    expect(fact('董事长')).toBeUndefined();
+
+    const fees = result.data.sections.find((one) => one.id === 'fund-fees');
+    const feeFacts = fees?.kind === 'facts' ? fees.facts : [];
+    expect(feeFacts).toEqual(expect.arrayContaining([
+      { label: '管理费率', value: '0.15%' },
+      { label: '托管费率', value: '0.05%' },
+    ]));
+
+    const size = result.data.sections.find((one) => one.id === 'fund-size');
+    const sizeFacts = size?.kind === 'facts' ? size.facts : [];
+    expect(sizeFacts).toEqual(expect.arrayContaining([
+      { label: '净资产规模', value: '1068.79亿' },
+      { label: '份额规模', value: '241.20亿份' },
+    ]));
+
+    const premium = result.data.sections.find((one) => one.id === 'fund-premium');
+    const premiumFacts = premium?.kind === 'facts' ? premium.facts : [];
+    expect(premiumFacts).toEqual(expect.arrayContaining([
+      { label: '最新价', value: '4.195' },
+      { label: '最新净值', value: '4.1909' },
+      { label: '折溢价（按最新净值）', value: '+0.10%' },
+    ]));
+    expect(result.data.warnings).toBeUndefined();
+  });
+
+  test('基金概况读不到 → upstream-error；净值/行情失败只进 warnings', async () => {
+    resetEastmoneyDetailQueue();
+    const required = await eastmoneyDetailProvider().profile!(
+      { venue: 'eastmoney', ticker: '510300', locale: 'zh' },
+      ports(etfFetch({ detailStatus: 500 }) as unknown as DetailFetchJson),
+    );
+    expect(required).toMatchObject({ ok: false, code: 'upstream-error', retryable: true });
+
+    resetEastmoneyDetailQueue();
+    const optional = await eastmoneyDetailProvider().profile!(
+      { venue: 'eastmoney', ticker: '510300', locale: 'zh' },
+      ports(etfFetch({ baseStatus: 500, quoteStatus: 500 }) as unknown as DetailFetchJson),
+    );
+    expect(optional.ok).toBe(true);
+    if (!optional.ok) return;
+    expect(optional.data.warnings?.length).toBeGreaterThan(0);
+    expect(optional.data.sections.some((one) => one.id === 'fund-overview')).toBe(true);
+    expect(optional.data.sections.some((one) => one.id === 'fund-premium')).toBe(false);
+    const overview = optional.data.sections.find((one) => one.id === 'fund-overview');
+    const facts = overview?.kind === 'facts' ? overview.facts : [];
+    expect(facts.some((one) => one.label === '上市日期')).toBe(false);
+  });
+
+  test('ETF depth：五档按买一→买五/卖一→卖五，份为单位，上海时钟', async () => {
+    const result = await eastmoneyDetailProvider().depth!(
+      { venue: 'eastmoney', ticker: '510300', locale: 'zh' },
+      ports(etfFetch() as unknown as DetailFetchJson),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data).toMatchObject({
+      name: '沪深300ETF华泰柏瑞',
+      last: 4.195,
+      prevClose: 4.175,
+      open: 4.149,
+      high: 4.216,
+      low: 4.145,
+      turnoverRate: 3.87,
+      limitUp: 4.593,
+      limitDown: 3.758,
+      currency: 'CNY',
+      timezone: 'Asia/Shanghai',
+      volume: 17_982_072 * 100,
+      turnover: 7_523_081_499,
+    });
+    expect(result.asOf).toBe(QUOTE_TIME * 1_000);
+    expect(result.data.bids).toEqual([
+      { price: 4.194, volume: 59_700 },
+      { price: 4.193, volume: 122_100 },
+      { price: 4.192, volume: 165_800 },
+      { price: 4.191, volume: 398_000 },
+      { price: 4.190, volume: 2_005_400 },
+    ]);
+    expect(result.data.asks).toEqual([
+      { price: 4.196, volume: 79_900 },
+      { price: 4.197, volume: 589_600 },
+      { price: 4.198, volume: 118_600 },
+      { price: 4.199, volume: 415_000 },
+      { price: 4.200, volume: 546_900 },
+    ]);
+    expect(result.stale).toBeUndefined();
+  });
+
+  test('ETF depth 缺档不补 0；空 data 是 not-covered；429 是 rate-limited', async () => {
+    resetEastmoneyDetailQueue();
+    const sparse = await eastmoneyDetailProvider().depth!(
+      { venue: 'eastmoney', ticker: '510300', locale: 'zh' },
+      ports(etfFetch({
+        quote: quoteBody({
+          f11: '-', f12: '-', f13: '-', f14: '-', f15: '-', f16: '-', f17: '-', f18: '-',
+          f31: '-', f32: '-', f33: '-', f34: '-', f35: '-', f36: '-', f37: '-', f38: '-',
+        }),
+      }) as unknown as DetailFetchJson),
+    );
+    expect(sparse.ok).toBe(true);
+    if (sparse.ok) {
+      expect(sparse.data.bids).toEqual([{ price: 4.194, volume: 59_700 }]);
+      expect(sparse.data.asks).toEqual([{ price: 4.196, volume: 79_900 }]);
+      expect(sparse.data.bids.every((one) => one.volume > 0)).toBe(true);
+    }
+
+    resetEastmoneyDetailQueue();
+    const empty = await eastmoneyDetailProvider().depth!(
+      { venue: 'eastmoney', ticker: '510300', locale: 'zh' },
+      ports(etfFetch({ quote: { rc: 0, data: null } }) as unknown as DetailFetchJson),
+    );
+    expect(empty).toMatchObject({ ok: false, code: 'not-covered' });
+
+    resetEastmoneyDetailQueue();
+    const limited = await eastmoneyDetailProvider().depth!(
+      { venue: 'eastmoney', ticker: '510300', locale: 'zh' },
+      ports(etfFetch({ quoteStatus: 429 }) as unknown as DetailFetchJson),
+    );
+    expect(limited).toMatchObject({ ok: false, code: 'rate-limited', retryable: true });
+  });
+
+  test('A 股盘口不由本 provider 提供（行为不变）', async () => {
+    const result = await eastmoneyDetailProvider().depth!(
+      { venue: 'tencent', ticker: '600519', locale: 'zh' },
+      ports(vi.fn() as unknown as DetailFetchJson),
+    );
+    expect(result).toMatchObject({ ok: false, code: 'not-covered' });
   });
 });
