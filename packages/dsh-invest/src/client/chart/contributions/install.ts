@@ -17,7 +17,12 @@ import type {
   ChartActionContribution,
   ChartApi,
   ChartPanelContribution,
+  ChartAttachmentContribution,
   ChartDefaultEngineContribution,
+  ChartKeybindingContribution,
+  ChartLegendActionContribution,
+  ChartLegendCalloutContribution,
+  ChartStateContribution,
   ChartLayerContribution,
   ChartLayoutContribution,
   ChartRankContribution,
@@ -36,6 +41,10 @@ import { applyLayer, type RendererLayerSeam } from './adapters/renderer-layer.ts
 import { applyLayout } from './adapters/layout.ts';
 import { applyDefaultEngine } from './adapters/engine.ts';
 import { applyRanking, type RankingSeam } from './adapters/ranking.ts';
+import { applyState, type StateSeam } from './adapters/state.ts';
+import { applyKeybinding, type KeymapSeam } from './adapters/keymap.ts';
+import { applyAttachment, type AttachmentSeam } from './adapters/attachment.ts';
+import { applyLegendAction, applyLegendCallout } from './adapters/legend.ts';
 
 /** 目前接上的 Vela 注册面（后续 Task 逐个补齐）。 */
 export interface ContributionSeams {
@@ -48,6 +57,12 @@ export interface ContributionSeams {
   readonly layout: { registerLayout(definition: unknown): void };
   readonly ranking: RankingSeam;
   readonly defaultEngine: { registerDefaultEngine(language: string, make: () => unknown): () => void };
+  readonly state: StateSeam;
+  /** workspace 自己的 keymap；没有 workspace 的场合可以不给。 */
+  readonly keybinding?: KeymapSeam;
+  readonly attachment: AttachmentSeam;
+  readonly legendAction: { registerLegendAction(desc: unknown): () => void };
+  readonly legendCallout: { registerLegendCallout(desc: unknown): () => void };
 }
 
 /** 接线参数。 */
@@ -72,6 +87,7 @@ export interface InstallOptions {
 /** 本轮接上的种类；其余种类在后续 Task 里加。 */
 const SUPPORTED: readonly ContributionKind[] = [
   'panel', 'action', 'icon', 'chartType', 'nativeIndicator', 'layer', 'layout', 'defaultEngine',
+  'state', 'keybinding', 'attachment', 'legendAction', 'legendCallout',
 ];
 
 /**
@@ -136,6 +152,44 @@ function applyOne(
       return applyDefaultEngine(contribution as ChartDefaultEngineContribution, {
         seam: options.seams.defaultEngine,
         claimed: options.claimedLanguages,
+        warn: options.warn,
+      });
+    case 'state':
+      return applyState(contribution as ChartStateContribution, {
+        seam: options.seams.state,
+        apiFor: (ctx) => options.apiFor(id, ctx),
+        warn: options.warn,
+      });
+    case 'keybinding':
+      return options.seams.keybinding === undefined
+        ? undefined
+        : applyKeybinding(contribution as ChartKeybindingContribution, {
+          seam: options.seams.keybinding,
+          apiFor: (ctx) => options.apiFor(id, ctx),
+          warn: options.warn,
+        });
+    case 'attachment':
+      return applyAttachment(contribution as ChartAttachmentContribution, {
+        seam: options.seams.attachment,
+        apiFor: (ctx) => options.apiFor(id, ctx),
+        warn: options.warn,
+      });
+    case 'legendAction':
+      return applyLegendAction(contribution as ChartLegendActionContribution, {
+        seam: {
+          registerLegendAction: options.seams.legendAction.registerLegendAction,
+          registerLegendCallout: options.seams.legendCallout.registerLegendCallout,
+        },
+        apiFor: (ctx) => options.apiFor(id, ctx),
+        warn: options.warn,
+      });
+    case 'legendCallout':
+      return applyLegendCallout(contribution as ChartLegendCalloutContribution, {
+        seam: {
+          registerLegendAction: options.seams.legendAction.registerLegendAction,
+          registerLegendCallout: options.seams.legendCallout.registerLegendCallout,
+        },
+        apiFor: (ctx) => options.apiFor(id, ctx),
         warn: options.warn,
       });
     case 'icon':

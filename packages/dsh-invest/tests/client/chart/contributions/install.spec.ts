@@ -24,6 +24,11 @@ function makeSeams() {
       layout: { registerLayout: vi.fn() },
       ranking: { registerSymbolRanking: vi.fn(() => vi.fn()) },
       defaultEngine: { registerDefaultEngine: vi.fn(() => vi.fn()) },
+      state: { registerStatePersistence: vi.fn(() => vi.fn()) },
+      keybinding: { register: vi.fn(() => vi.fn()) },
+      attachment: { registerWidgetAttachment: vi.fn(() => vi.fn()) },
+      legendAction: { registerLegendAction: vi.fn(() => vi.fn()) },
+      legendCallout: { registerLegendCallout: vi.fn(() => vi.fn()) },
     },
   };
 }
