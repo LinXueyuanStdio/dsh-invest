@@ -37,7 +37,7 @@
 import { appendAttempt, blockedWindows, readAttempts, type AttemptEvent } from './attempts.ts';
 import { completionOf, readCompletions, setCompletion, type CompletionsFile } from './completions.ts';
 import { resolveCoverage, type CoverageSegment } from './coverage.ts';
-import type { Intent, IntentsFile } from './intents.ts';
+import { INTENT_MAX_SERIES, INTENT_MAX_SYMBOLS, capSymbols, type Intent, type IntentsFile } from './intents.ts';
 import { lastClosedBar, marketOfDriver, type Market } from './market.ts';
 import { isPortableSegment, seriesIdOf } from './paths.ts';
 import { recordBars } from './record.ts';
@@ -243,8 +243,23 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       }
       if (kinds.length === 0 || tfs.length === 0) continue;
 
-      prepared.push({ ...intent, kinds, tfs, selector: { ...intent.selector, symbols: usable } });
-      symbols.set(intent.id, usable);
+      /*
+       * 上限在这里再判一次（路由在创建时判过一次）：follow 的 all/rank 每轮重解，
+       * 目录长大之后一份 20k 的标的清单会展开成远超上限的 work。裁掉并记进 `pruned`
+       * —— 被裁过的 Intent 永远不写完成，避免把「只下了一部分」报成 done。
+       */
+      const capped = capSymbols(usable, kinds.length, tfs.length) ?? usable;
+      if (capped.length !== usable.length) {
+        pruned.add(intent.id);
+        warnOnce(
+          `cap:${intent.id}:${usable.length}`,
+          `[lake] ${intent.id}: 标的/序列超过上限（${INTENT_MAX_SYMBOLS} 个标的 / ${INTENT_MAX_SERIES} 条序列），`
+            + `已裁剪到 ${capped.length} 个标的（${kinds.length} kind × ${tfs.length} tf）`,
+        );
+      }
+
+      prepared.push({ ...intent, kinds, tfs, selector: { ...intent.selector, symbols: capped } });
+      symbols.set(intent.id, capped);
     }
     return { intents: prepared, symbols, pruned };
   }

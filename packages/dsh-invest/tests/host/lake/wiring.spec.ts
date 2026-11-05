@@ -6,6 +6,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createLakeRuntime } from '../../../src/host/lake/index.ts';
 import type { FetchJson } from '../../../src/host/feed/index.ts';
 import { acquireWriterLock } from '../../../src/host/lake/lock.ts';
+import { createIntent, readIntents } from '../../../src/host/lake/intents.ts';
+import { readAttempts } from '../../../src/host/lake/attempts.ts';
+import { readCompletions } from '../../../src/host/lake/completions.ts';
 
 let root = '';
 afterEach(async () => {
@@ -215,6 +218,54 @@ describe('lake intent wiring', () => {
     expect(list.statusCode).toBe(200);
     expect(JSON.parse(list.body).readOnly).toBe(true);
     expect(JSON.parse(list.body).writerPid).toBeNull();
+
+    await runtime.stop();
+    await held?.release();
+  });
+});
+
+describe('lake intent write gating', () => {
+  it('start 之前的写接口 409（不先写盘再等锁）', async () => {
+    root = await mkdtemp(join(tmpdir(), 'lake-intent-prelock-'));
+    const runtime = createLakeRuntime({ root, http, warn: () => {} });
+    // deps 在 start 之前就能拿到（缓存会打开），但写权限只看写锁。
+    expect(runtime.deps()).toBeDefined();
+    const res = fakeRes();
+    await runtime.handle(fakeReq('POST', '/lake/downloads/static', JSON.stringify({
+      venue: 'fake', marketType: 'spot',
+      selector: { kind: 'list', symbols: ['AAA'] },
+      kinds: ['trade'], tfs: ['5m'], from: 1, to: 2,
+    })), res as never, '/lake/downloads/static');
+    expect(res.statusCode).toBe(409);
+    expect(JSON.parse(res.body).code).toBe('lake-read-only');
+    expect((await readIntents(root)).intents).toHaveLength(0);
+    await runtime.stop();
+  });
+
+  it('只读实例 tick 不写尝试/完成/tail', async () => {
+    root = await mkdtemp(join(tmpdir(), 'lake-intent-readonly-'));
+    const T = Date.UTC(2026, 9, 26);
+    const now = T + 3_600_000;
+    // 模拟另一个实例留下的 Intent：本实例只读，绝不能替它"补跑"任何东西。
+    await createIntent(root, {
+      venue: 'fake', marketType: 'spot',
+      target: { kind: 'range', from: T - 86_400_000, to: T },
+      selector: { kind: 'list', symbols: ['AAA'], frozen: true, resolvedAt: now },
+      kinds: ['trade'], tfs: ['5m'],
+    }, now);
+
+    const held = await acquireWriterLock(root);
+    expect(held).toBeDefined();
+    const runtime = createLakeRuntime({
+      root, http, warn: () => {}, drivers: [fakeDriver()], now: () => now,
+    });
+    await runtime.start();
+    expect(runtime.status().readOnly).toBe(true);
+
+    await runtime.tick();
+    expect(await readAttempts(root)).toHaveLength(0);
+    expect(Object.keys((await readCompletions(root)).items)).toHaveLength(0);
+    expect(runtime.deps()?.cache.seriesCount()).toBe(0);
 
     await runtime.stop();
     await held?.release();
