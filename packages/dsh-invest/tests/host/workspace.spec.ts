@@ -208,6 +208,14 @@ describe('服务形状再证', () => {
     }
   });
 
+  test('没有会话时 process.cwd 回退告警只打一次（轮询不刷日志）', async () => {
+    const { resolve, warnings } = make({ env: () => undefined });
+    await resolve();
+    await resolve();
+    await resolve();
+    expect(warnings.filter((message) => message.includes('拿不到会话工作区'))).toHaveLength(1);
+  });
+
   test('workspaceRegistryOf 只认带 resolveByPath 函数的对象', () => {
     const registry = { resolveByPath: async () => undefined };
     expect(workspaceRegistryOf(registry)).toBe(registry);
