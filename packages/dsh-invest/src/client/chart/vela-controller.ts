@@ -683,9 +683,13 @@ export function createVelaController(
         };
       workspace = new VelaWorkspace(element, {
         layout: options.initialLayout ?? '1',
-        // 布局选择器/同步开关是这版多 cell 的核心入口;窄栏也保留 Vela desktop
-        // chrome,否则右下角只剩 mobile 底栏,用户找不到 1/2/4 宫格。
-        layoutMode: 'desktop',
+        /*
+         * 手机/窄栏切 Vela 的 mobile chrome:底栏替代 topbar,选择器全屏、菜单变
+         * bottom drawer。这里曾经钉成 'desktop' 保住布局入口 —— 那条理由已被
+         * 移动底栏自身覆盖:布局/回放动作标了 mobile:'bar',多 cell 布局与面板
+         * 开关也都在 kebab 抽屉里。桌面侧栏默认 >640px,不受影响。
+         */
+        layoutMode: 'auto',
         // 内置 layout picker 只有 4×4 画布;宿主提供带 1/2/3/4/6/8/9/12/16
         // 预设的菜单,避免两个布局入口。
         topbar: {

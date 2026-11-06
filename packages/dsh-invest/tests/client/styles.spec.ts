@@ -54,6 +54,31 @@ describe('STYLE_TEXT', () => {
     );
   });
 
+  test('图表页手机档:标签让位、40px 触控目标、布局弹层贴边', () => {
+    // 390px 下两个中文标签约 160px,tabs 只剩 158px;标签必须让位。
+    expect(STYLE_TEXT).toContain('@container dsh-invest-chart-header (max-width: 520px)');
+    expect(STYLE_TEXT).toMatch(
+      /@container dsh-invest-chart-header \(max-width: 520px\) \{[\s\S]*?\.dsh-invest-chart-action-label \{\s*display: none/,
+    );
+    expect(STYLE_TEXT).toMatch(
+      /@container dsh-invest-chart-header \(max-width: 520px\) \{[\s\S]*?\.dsh-invest-chart-watchlist,[\s\S]*?width: 40px;/,
+    );
+    // 手机档的布局弹层不贴 topbar(那里没有触发点),左右贴边。
+    expect(STYLE_TEXT).toMatch(
+      /@container dsh-invest-chart \(max-width: 420px\) \{[\s\S]*?\.dsh-invest-layout-popover \{[\s\S]*?left: 8px;/,
+    );
+    // 触控尺寸归能力查询,不归宽度断点;最后一块 coarse 必须覆盖图表自己的控件。
+    const coarse = STYLE_TEXT.lastIndexOf('@media (pointer: coarse)');
+    expect(coarse).toBeGreaterThan(-1);
+    const touch = STYLE_TEXT.slice(coarse);
+    expect(touch).toMatch(/\.dsh-invest-chart-tab-close \{\s*width: 40px;\s*height: 40px;/);
+    expect(touch).toMatch(/\.dsh-invest-chart-tabs-new,[\s\S]*?min-width: 40px;/);
+    expect(touch).toMatch(/\.dsh-invest-chart-watchlist,[\s\S]*?min-width: 40px;/);
+    expect(touch).toMatch(/\.dsh-invest-chart-trading\.is-collapsed \{\s*height: 48px;/);
+    expect(touch).toMatch(/\.dsh-invest-layout-custom-cell \{\s*width: 40px;\s*height: 40px;/);
+    expect(touch).toMatch(/\.dsh-invest-layout-custom \{\s*grid-template-columns: repeat\(4, 40px\);/);
+  });
+
   test('窄对话框切成两级页面:列表与内容同一时间只画一个', () => {
     // 342px 的卡片里留 148px 侧栏,正文会被折成竖条;窄容器里改成列表 → 内容。
     expect(STYLE_TEXT).toContain('@container dsh-invest-dialog (max-width: 560px)');

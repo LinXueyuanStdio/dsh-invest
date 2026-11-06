@@ -7,6 +7,11 @@
 
 ### Added
 
+- **图表页适配手机**：Vela 改用 `layoutMode: 'auto'` —— 容器 <640px 或粗指针
+  <920px 时切成 mobile chrome（底栏替代 topbar、选择器全屏、菜单变 bottom
+  drawer），布局/回放入口留在底栏，截图/面板/样式收进「更多」。图表标签条在
+  ≤520px 收成图标并抬到 40px 触控目标；标签关闭/新建、底部交易面板、布局弹层
+  与标签菜单同步适配触摸与窄栏。桌面（>640px 且精确指针）的 topbar 与文字标签不变。
 - **标的详情侧栏面板**：Vela 右侧新增「标的详情」，标题位置是 `资讯 / 简况 / 盘口`
   三个 tab；新增宿主数据面 `ctx.investDetails` 与
   `GET /dsh-invest/detail/:venue/:ticker/:section`。盘口由腾讯 provider 供，

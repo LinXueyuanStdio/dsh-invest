@@ -1129,11 +1129,19 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       const trigger = document.querySelector<HTMLElement>('button.vela-widget-action-left');
       if (root !== null && trigger !== null) {
         const box = trigger.getBoundingClientRect();
-        const host = root.getBoundingClientRect();
-        setLayoutPosition({
-          left: Math.max(0, Math.min(box.left - host.left, host.width - 254)),
-          top: box.bottom - host.top + 4,
-        });
+        /*
+         * 手机上 Vela 把 topbar 藏了、布局入口搬到底栏,桌面那颗按钮的 rect 是 0。
+         * 继续按它定位会把弹层钉在左上角;清掉内联坐标,让 CSS 的窄栏位置接管。
+         */
+        if (box.width > 0 && box.height > 0) {
+          const host = root.getBoundingClientRect();
+          setLayoutPosition({
+            left: Math.max(0, Math.min(box.left - host.left, host.width - 254)),
+            top: box.bottom - host.top + 4,
+          });
+        } else {
+          setLayoutPosition(undefined);
+        }
       }
       setLayoutOpen(true);
     };

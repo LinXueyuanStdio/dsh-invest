@@ -52,4 +52,26 @@ describe('LayoutDialog', () => {
     expect(onClose).toHaveBeenCalledTimes(3);
     view.unmount();
   });
+
+  it('手机底栏的布局入口不会先被外部点击关掉(留给 click 去 toggle)', async () => {
+    const onClose = vi.fn();
+    const view = mount(createElement(LayoutDialog, {
+      t, layout: info(), onSelect: vi.fn(), onCustom: vi.fn(), onSync: vi.fn(), onClose,
+    }));
+    const bar = document.createElement('div');
+    bar.className = 'vela-mobilebar';
+    const layout = document.createElement('button');
+    layout.setAttribute('aria-label', t('layout.title'));
+    bar.appendChild(layout);
+    const replay = document.createElement('button');
+    replay.setAttribute('aria-label', 'Replay');
+    bar.appendChild(replay);
+    document.body.appendChild(bar);
+
+    await flush(() => { layout.dispatchEvent(new Event('pointerdown', { bubbles: true })); });
+    expect(onClose).not.toHaveBeenCalled();
+    await flush(() => { replay.dispatchEvent(new Event('pointerdown', { bubbles: true })); });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
 });

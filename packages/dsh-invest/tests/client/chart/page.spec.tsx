@@ -837,6 +837,27 @@ describe('布局弹窗定位', () => {
     trigger.remove();
     view.unmount();
   });
+
+  it('topbar 被 Vela 藏起来时清掉内联坐标,交给窄栏 CSS 定位', async () => {
+    // 手机上布局入口在 Vela 底栏,桌面那颗 topbar 按钮 rect 为 0;继续按它定位
+    // 会把弹层钉在左上角。这里钉住「量不到就退回 CSS」。
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+    const trigger = document.createElement('button');
+    trigger.className = 'vela-widget-action-left';
+    document.body.appendChild(trigger);
+    vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue({
+      left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0, x: 0, y: 0,
+      toJSON: () => ({}),
+    } as DOMRect);
+    await flush(() => { window.dispatchEvent(new Event(OPEN_LAYOUT_EVENT)); });
+    const popover = document.querySelector<HTMLElement>('.dsh-invest-layout-popover')!;
+    expect(popover.style.left).toBe('');
+    expect(popover.style.top).toBe('');
+    trigger.remove();
+    view.unmount();
+  });
 });
 
 describe('workspace 状态存储', () => {
