@@ -59,8 +59,15 @@ export interface DetailSocket {
   onError(listener: (error: unknown) => void): void;
 }
 
+/** 建一条上游 WebSocket 时参考的工作区/来源信息（代理必须按它解析）。 */
+export interface DetailConnectHints {
+  readonly workspace?: unknown;
+  readonly sessionId?: string;
+  readonly venue?: string;
+}
+
 /** 建一条上游 WebSocket。 */
-export type DetailConnect = (url: string) => Promise<DetailSocket>;
+export type DetailConnect = (url: string, hints?: DetailConnectHints) => Promise<DetailSocket>;
 
 /** provider 每次调用拿到的端口。 */
 export interface DetailPorts {

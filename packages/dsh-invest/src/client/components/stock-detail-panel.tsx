@@ -186,6 +186,34 @@ function ErrorBody(props: {
   }, copy(props.locale, '重试', 'Retry')));
 }
 
+/** 一条 16px 线性图标（不引入图标库）。 */
+function NewsIcon(kind: 'news' | 'clock' | 'external'): ReactNode {
+  const paths = kind === 'news'
+    ? [
+      createElement('path', { key: 'a', d: 'M3 3.5h7.5A1.5 1.5 0 0 1 12 5v7.5H4.5A2.5 2.5 0 0 1 2 10V4.5A1 1 0 0 1 3 3.5Z' }),
+      createElement('path', { key: 'b', d: 'M4.5 6.5h5M4.5 9h3.5' }),
+    ]
+    : kind === 'clock'
+      ? [
+        createElement('circle', { key: 'a', cx: '8', cy: '8', r: '5.5' }),
+        createElement('path', { key: 'b', d: 'M8 4.8v3.4l2.2 1.3' }),
+      ]
+      : [
+        createElement('path', { key: 'a', d: 'M6.5 3.5h6v6M12 4 8 8' }),
+        createElement('path', { key: 'b', d: 'M11.5 9.5v2A1.5 1.5 0 0 1 10 13H4.5A1.5 1.5 0 0 1 3 11.5V6a1.5 1.5 0 0 1 1.5-1.5h2' }),
+      ];
+  return createElement('svg', {
+    className: `dsh-invest-detail-news-icon dsh-invest-detail-news-icon-${kind}`,
+    viewBox: '0 0 16 16',
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': 1.3,
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+    'aria-hidden': 'true',
+  }, ...paths);
+}
+
 /** 新闻列表。 */
 function NewsBody(props: {
   readonly state: SectionState;
@@ -208,13 +236,19 @@ function NewsBody(props: {
   return createElement('div', { className: 'dsh-invest-detail-news' },
     createElement('div', { className: 'dsh-invest-detail-news-list', 'data-testid': 'stock-detail-news-list' },
       ...feed.items.map((item) => {
-        const content = [
-          createElement('span', { className: 'dsh-invest-detail-news-title', key: 't' }, item.title),
-          createElement('span', { className: 'dsh-invest-detail-news-meta', key: 'm' },
-            item.source, ' · ', formatRelativeTime(item.publishedAt)),
-          item.summary === undefined ? null : createElement('span', { className: 'dsh-invest-detail-news-summary', key: 's' }, item.summary),
-        ];
         const external = item.url !== undefined && /^https?:\/\//i.test(item.url);
+        const content = [
+          createElement('div', { className: 'dsh-invest-detail-news-top', key: 'top' },
+            createElement('span', { className: 'dsh-invest-detail-news-source' },
+              createElement('span', { className: 'dsh-invest-detail-news-source-icon' }, NewsIcon('news')),
+              createElement('span', null, item.source)),
+            createElement('span', { className: 'dsh-invest-detail-news-time' },
+              NewsIcon('clock'),
+              createElement('span', null, formatRelativeTime(item.publishedAt)))),
+          createElement('span', { className: 'dsh-invest-detail-news-title', key: 't' }, item.title),
+          item.summary === undefined ? null : createElement('span', { className: 'dsh-invest-detail-news-summary', key: 's' }, item.summary),
+          external ? createElement('span', { className: 'dsh-invest-detail-news-arrow', key: 'arrow' }, NewsIcon('external')) : null,
+        ];
         return external
           ? createElement('a', {
             key: item.id,
@@ -238,13 +272,112 @@ function NewsBody(props: {
     }, copy(locale, '加载更多', 'Load more')));
 }
 
+/** 把 "1,234.5亿" / "12.3%" 读成可比较的数；百分比保留原值。 */
+function numberOfText(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  const text = value.replace(/[，,]/g, '').trim();
+  if (text === '' || text === '—') return undefined;
+  const match = /(-?\d+(?:\.\d+)?)/.exec(text);
+  if (match === null) return undefined;
+  const base = Number(match[1]);
+  if (!Number.isFinite(base)) return undefined;
+  if (text.includes('亿')) return base * 1e8;
+  if (text.includes('万')) return base * 1e4;
+  if (text.includes('千')) return base * 1e3;
+  return base;
+}
+
+/** 对数柱高：营收和净利差几个数量级时也能看出趋势。 */
+function barHeight(value: number | undefined, max: number): string {
+  if (value === undefined) return '0%';
+  const magnitude = Math.log10(Math.abs(value) + 1) / Math.log10(max + 1);
+  return `${Math.max(3, Math.min(100, magnitude * 100)).toFixed(1)}%`;
+}
+
+/** 简况顶部 KPI：从财务/行情 facts 里挑 3–4 个最关键的数字。 */
+function profileKpis(sections: readonly ProfileSection[]): readonly { readonly label: string; readonly value: string }[] {
+  const financials = sections.find((one) => one.id === 'financials');
+  if (financials?.kind === 'table' && financials.rows.length > 0) {
+    const row = financials.rows[0]!;
+    const pick = (index: number): { label: string; value: string } | undefined => {
+      const label = financials.columns[index];
+      const value = row[index];
+      return label === undefined || value === undefined || value === '—' ? undefined : { label, value };
+    };
+    const out = [pick(1), pick(3), pick(7), pick(8)].filter((one): one is { label: string; value: string } => one !== undefined);
+    if (out.length >= 2) return out;
+  }
+  const market = sections.find((one) => one.id === 'asset-market' || one.id === 'coin-market' || one.id === 'fund-size');
+  if (market?.kind === 'facts') {
+    return market.facts.filter((one) => one.value !== '—').slice(0, 4);
+  }
+  return [];
+}
+
+/** 财务柱状图：营业收入 / 归母净利润。 */
+function FinancialBars(props: {
+  readonly section: Extract<ProfileSection, { kind: 'table' }>;
+  readonly locale: 'zh' | 'en';
+}): ReactNode {
+  const rows = props.section.rows.slice().reverse();
+  const values = rows.map((row) => ({
+    label: row[0] ?? '',
+    revenue: numberOfText(row[1]),
+    profit: numberOfText(row[3]),
+  })).filter((one) => one.revenue !== undefined || one.profit !== undefined);
+  if (values.length < 2) return null;
+  const max = Math.max(...values.flatMap((one) => [one.revenue ?? 0, one.profit ?? 0]).map((one) => Math.abs(one)), 1);
+  return createElement('div', { className: 'dsh-invest-detail-profile-chart', 'data-testid': 'stock-detail-financial-chart' },
+    createElement('div', { className: 'dsh-invest-detail-profile-legend' },
+      createElement('span', { className: 'is-revenue' }, props.section.columns[1] ?? copy(props.locale, '营收', 'Revenue')),
+      createElement('span', { className: 'is-profit' }, props.section.columns[3] ?? copy(props.locale, '净利', 'Profit'))),
+    createElement('div', { className: 'dsh-invest-detail-profile-bars' },
+      ...values.map((one, index) => createElement('div', { className: 'dsh-invest-detail-profile-bar-row', key: `${one.label}-${index}` },
+        createElement('span', { className: 'dsh-invest-detail-profile-bar-label', title: one.label }, one.label),
+        createElement('span', { className: 'dsh-invest-detail-profile-bar-pair' },
+          createElement('span', { className: 'dsh-invest-detail-profile-bar-track' },
+            createElement('span', { className: 'dsh-invest-detail-profile-bar-fill is-revenue', style: { height: barHeight(one.revenue, max) }, title: one.revenue === undefined ? '—' : String(one.revenue) })),
+          createElement('span', { className: 'dsh-invest-detail-profile-bar-track' },
+            createElement('span', { className: 'dsh-invest-detail-profile-bar-fill is-profit', style: { height: barHeight(one.profit, max) }, title: one.profit === undefined ? '—' : String(one.profit) })))))));
+}
+
+/** 主营构成：占比条。 */
+function CompositionBars(props: {
+  readonly section: Extract<ProfileSection, { kind: 'table' }>;
+}): ReactNode {
+  const rows = props.section.rows.slice(0, 10).map((row) => ({
+    label: [row[0], row[1]].filter((one) => one !== undefined && one !== '—' && one !== '').join(' · '),
+    share: numberOfText(row[3]),
+  })).filter((one) => one.share !== undefined && one.share > 0);
+  if (rows.length === 0) return null;
+  return createElement('div', { className: 'dsh-invest-detail-profile-chart', 'data-testid': 'stock-detail-business-chart' },
+    ...rows.map((one, index) => createElement('div', { className: 'dsh-invest-detail-profile-composition-row', key: `${one.label}-${index}` },
+      createElement('span', { className: 'dsh-invest-detail-profile-composition-label', title: one.label }, one.label),
+      createElement('span', { className: 'dsh-invest-detail-profile-composition-track' },
+        createElement('span', { className: 'dsh-invest-detail-profile-composition-fill', style: { width: `${Math.min(100, one.share!)}%` } })),
+      createElement('span', { className: 'dsh-invest-detail-profile-composition-value' }, `${one.share!.toFixed(2)}%`))));
+}
+
+/** 简况里的适度可视化；未知 section 返回 null（仍显示原表格）。 */
+function ProfileVisual(props: {
+  readonly section: ProfileSection;
+  readonly locale: 'zh' | 'en';
+}): ReactNode {
+  if (props.section.kind !== 'table') return null;
+  if (props.section.id === 'financials') return FinancialBars({ section: props.section, locale: props.locale });
+  if (props.section.id === 'business') return CompositionBars({ section: props.section });
+  if (props.section.id === 'forecast') return FinancialBars({ section: props.section, locale: props.locale });
+  return null;
+}
+
 /** 一段简况。 */
 function ProfileSectionView(props: {
   readonly section: ProfileSection;
+  readonly locale: 'zh' | 'en';
   readonly open: boolean;
   readonly onToggle: () => void;
 }): ReactNode {
-  const { section, open, onToggle } = props;
+  const { section, locale, open, onToggle } = props;
   const body = section.kind === 'facts'
     ? createElement('dl', { className: 'dsh-invest-detail-facts' },
       ...section.facts.map((fact) => createElement('div', { className: 'dsh-invest-detail-fact', key: fact.label },
@@ -269,7 +402,9 @@ function ProfileSectionView(props: {
     'aria-expanded': open ? 'true' : 'false',
     onClick: onToggle,
   }, section.title),
-  open ? body : null);
+  open ? createElement('div', { className: 'dsh-invest-detail-section-body' },
+    ProfileVisual({ section, locale }),
+    body) : null);
 }
 
 /** 简况。 */
@@ -319,8 +454,13 @@ function ProfileDocumentView(props: {
     else setOpen(new Set(doc.sections.map((one) => one.id)));
     setAllOpen((value) => !value);
   };
+  const kpis = profileKpis(doc.sections);
   return createElement('div', { className: 'dsh-invest-detail-profile', 'data-testid': 'stock-detail-profile' },
     doc.subtitle === undefined ? null : createElement('p', { className: 'dsh-invest-detail-subtitle' }, doc.subtitle),
+    kpis.length === 0 ? null : createElement('div', { className: 'dsh-invest-detail-profile-kpis', 'data-testid': 'stock-detail-profile-kpis' },
+      ...kpis.map((one) => createElement('div', { className: 'dsh-invest-detail-profile-kpi', 'data-testid': 'stock-detail-profile-kpi', key: one.label },
+        createElement('span', { className: 'dsh-invest-detail-profile-kpi-label' }, one.label),
+        createElement('strong', { className: 'dsh-invest-detail-profile-kpi-value' }, one.value)))),
     createElement('button', {
       type: 'button',
       className: 'dsh-invest-detail-expand',
@@ -330,6 +470,7 @@ function ProfileDocumentView(props: {
     ...doc.sections.map((section) => createElement(ProfileSectionView, {
       key: section.id,
       section,
+      locale,
       open: open.has(section.id),
       onToggle: () => { toggle(section.id); },
     })),

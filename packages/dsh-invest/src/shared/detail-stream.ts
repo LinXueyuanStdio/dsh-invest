@@ -44,8 +44,11 @@ function recordOf(value: unknown): Record<string, unknown> | undefined {
 /** 解析浏览器帧；读不懂返回 undefined。 */
 export function parseDetailClientFrame(raw: unknown): DetailStreamClientFrame | undefined {
   let value = raw;
-  if (typeof raw === 'string') {
-    try { value = JSON.parse(raw); } catch { return undefined; }
+  if (value instanceof Uint8Array) {
+    try { value = new TextDecoder().decode(value); } catch { return undefined; }
+  }
+  if (typeof value === 'string') {
+    try { value = JSON.parse(value); } catch { return undefined; }
   }
   const frame = recordOf(value);
   if (frame === undefined) return undefined;
@@ -79,8 +82,11 @@ export function serializeDetailHostFrame(frame: DetailStreamHostFrame): string {
 /** 解析宿主帧；浏览器只在收到自己的 id 时使用。 */
 export function parseDetailHostFrame(raw: unknown): DetailStreamHostFrame | undefined {
   let value = raw;
-  if (typeof raw === 'string') {
-    try { value = JSON.parse(raw); } catch { return undefined; }
+  if (value instanceof Uint8Array) {
+    try { value = new TextDecoder().decode(value); } catch { return undefined; }
+  }
+  if (typeof value === 'string') {
+    try { value = JSON.parse(value); } catch { return undefined; }
   }
   const frame = recordOf(value);
   if (frame === undefined || typeof frame['id'] !== 'string' || frame['id'] === '') return undefined;

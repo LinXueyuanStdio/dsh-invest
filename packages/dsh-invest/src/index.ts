@@ -2294,19 +2294,52 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     diskCacheFor: barsCacheFor,
   });
   settingsRuntime = runtime;
-  const detailConnect: DetailConnect = (url) => new Promise((resolve, reject) => {
-    const socket = new WsWebSocket(url);
-    let opened = false;
-    const bridge = {
-      send: (data: string) => { socket.send(data); },
-      close: () => { socket.close(); },
-      onMessage: (listener: (data: unknown) => void) => { socket.on('message', (data) => { listener(data); }); },
-      onClose: (listener: () => void) => { socket.once('close', listener); },
-      onError: (listener: (error: unknown) => void) => { socket.once('error', listener); },
-    };
-    socket.once('open', () => { opened = true; resolve(bridge); });
-    socket.once('error', (error) => { if (!opened) reject(error); });
-  });
+  const detailConnect: DetailConnect = async (url, hints = {}) => {
+    /*
+     * 详情推送与行情 WS 走同一份代理规则：按工作区读设置，再按 venue 取 custom
+     * 代理；设置还没就绪/地址不可用时退回直连（openLiveSocket 已统一告警）。
+     */
+    let proxy: ProxySettings = { enabled: false, url: '' };
+    if (settingsRuntime !== undefined) {
+      try {
+        const current = await settingsRuntime.read({
+          ...(hints.workspace === undefined ? {} : { workspace: hints.workspace }),
+          ...(typeof hints.sessionId === 'string' ? { sessionId: hints.sessionId } : {}),
+        });
+        const provider = hints.venue === undefined ? undefined : hostProviderOf(current, hints.venue);
+        proxy = provider === undefined ? current.proxy : providerProxyOf(current, provider);
+      } catch {
+        // 读设置失败不该阻断推送；直连是安全的降级。
+      }
+    }
+    const socket = openLiveSocket(url, proxy);
+    return new Promise((resolve, reject) => {
+      let opened = false;
+      const timer = setTimeout(() => {
+        if (opened) return;
+        try { socket.close(); } catch { /* 已关闭 */ }
+        reject(new Error('详情推送 WebSocket 握手超时。'));
+      }, 8_000);
+      const bridge = {
+        send: (data: string) => { socket.send(data); },
+        close: () => { socket.close(); },
+        onMessage: (listener: (data: unknown) => void) => { socket.onmessage = (event) => { listener(event.data); }; },
+        onClose: (listener: () => void) => { socket.onclose = () => { listener(); }; },
+        onError: (listener: (error: unknown) => void) => { socket.onerror = (error) => { listener(error); }; },
+      };
+      socket.onopen = () => { opened = true; clearTimeout(timer); resolve(bridge); };
+      socket.onerror = (error) => {
+        if (opened) return;
+        clearTimeout(timer);
+        reject(error);
+      };
+      socket.onclose = () => {
+        if (opened) return;
+        clearTimeout(timer);
+        reject(new Error('详情推送 WebSocket 在握手前关闭。'));
+      };
+    });
+  };
   const detailService = createDetailService({
     registry: detailRegistry,
     fetchJsonFor: (hints) => runtime.fetchJson(hints),

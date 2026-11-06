@@ -399,7 +399,7 @@ describe('binance depth live', () => {
     const onResult = vi.fn();
     const handle = await binanceDetailProvider().live!('depth', query(), ports, onResult);
     expect(handle).toBeDefined();
-    expect(connect).toHaveBeenCalledWith('wss://stream.binance.com:9443/ws/btcusdt@depth5@100ms');
+    expect(connect).toHaveBeenCalledWith('wss://stream.binance.com:9443/ws/btcusdt@depth5@1000ms');
     await Promise.resolve(); await Promise.resolve();
     onMessage?.(JSON.stringify({
       E: CLOSE_TIME,
