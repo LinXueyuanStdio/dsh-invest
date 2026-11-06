@@ -7,7 +7,7 @@
  * @module dsh-invest/host/lake/instrument
  */
 
-import { mkdir, open, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { instrumentKeyOf } from './paths.ts';
 import type { SeriesKey } from './types.ts';
@@ -42,6 +42,15 @@ export interface InstrumentIndex {
   readonly fetchedAt: number;
   readonly instruments: readonly InstrumentFile[];
 }
+
+/**
+ * 名录索引的进程内记忆（见 {@link readIndex}）。
+ *
+ * 键是索引文件的绝对路径，值是「解析时的文件身份 + 结果」；不设 TTL —— 文件身份
+ * 一变就重解析，没变就没有理由再解析一次。这份记忆的大小就是索引本身（真实湖上
+ * 十万级标的、两百多 MB），常驻它换来的是轮询不再反复分配同一份解析结果。
+ */
+const indexMemo = new Map<string, { key: string; value: InstrumentIndex | undefined }>();
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -141,16 +150,36 @@ function indexPath(root: string): string {
 
 /** 读名录缓存。 */
 export async function readIndex(root: string): Promise<InstrumentIndex | undefined> {
-  const raw = await readFile(indexPath(root), 'utf8').catch(() => undefined);
-  if (raw === undefined) return undefined;
-  try {
-    const parsed = JSON.parse(raw) as { fetchedAt?: unknown; instruments?: unknown };
-    if (typeof parsed.fetchedAt !== 'number' || !Array.isArray(parsed.instruments)) return undefined;
-    const instruments = parsed.instruments.map(instrumentFileOf).filter((item): item is InstrumentFile => item !== undefined);
-    return { fetchedAt: parsed.fetchedAt, instruments };
-  } catch {
+  const path = indexPath(root);
+  const info = await stat(path).catch(() => undefined);
+  if (info === undefined) {
+    indexMemo.delete(path);
     return undefined;
   }
+  /*
+   * 真实湖上的索引是几十 MB（ccxt 一百多家交易所合计十万+ 标的），解析一次要
+   * 200~300ms 并临时分配几百 MB；而 `/markets`、`/symbols` 是每几秒轮询一次的读
+   * 接口。所以按「文件身份」记忆解析结果：名录刷新用 rename 原子替换文件，inode
+   * 与 mtime 都会变，手改文件同理会变，因此这层记忆不会把更新挡在外面。
+   */
+  const key = `${info.ino}:${info.mtimeMs}:${info.size}`;
+  const memo = indexMemo.get(path);
+  if (memo !== undefined && memo.key === key) return memo.value;
+  const raw = await readFile(path, 'utf8').catch(() => undefined);
+  let value: InstrumentIndex | undefined;
+  if (raw !== undefined) {
+    try {
+      const parsed = JSON.parse(raw) as { fetchedAt?: unknown; instruments?: unknown };
+      if (typeof parsed.fetchedAt === 'number' && Array.isArray(parsed.instruments)) {
+        const instruments = parsed.instruments.map(instrumentFileOf).filter((item): item is InstrumentFile => item !== undefined);
+        value = { fetchedAt: parsed.fetchedAt, instruments };
+      }
+    } catch {
+      value = undefined;
+    }
+  }
+  indexMemo.set(path, { key, value });
+  return value;
 }
 
 /** 写名录缓存。 */

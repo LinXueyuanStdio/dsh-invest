@@ -20,7 +20,7 @@ import { openRanges } from './market.ts';
 import { listParts, seriesDir, seriesIdOf, tailPath } from './paths.ts';
 import { clipSegments, mergeSegments, subtractSegments, type Segment } from './segments.ts';
 import { tailFacts } from './tail.ts';
-import type { SeriesKey } from './types.ts';
+import type { SeriesKey, SeriesPart, SeriesTailIndex } from './types.ts';
 import type { MarketCalendar } from './venues/types.ts';
 
 /** 一个序列的覆盖。 */
@@ -56,7 +56,7 @@ export interface CoverageSegment {
  * 这类调用点不需要台账）。给了就把 `verified-empty` / `closed` 插进同一条优先级链，
  * 而不是让调用点自己再算一遍覆盖。
  */
-export type CoverageDeps = Pick<IndexerDeps, 'root' | 'cache' | 'warn'> & {
+export type CoverageDeps = Pick<IndexerDeps, 'root' | 'cache' | 'warn' | 'indexLeaseMs'> & {
   /** 该市场的有效日历（注册日历 + `calendar.csv` 覆盖）；缺省不判休市。 */
   readonly calendar?: MarketCalendar;
   /** 该市场的缺口台账（`readChecks` 的结果）；缺省不判已核对。 */
@@ -111,15 +111,53 @@ export async function resolveCoverage(
   key: SeriesKey,
   range: { from: number; to: number },
 ): Promise<CoverageSegment[]> {
-  if (range.from > range.to) return [];
+  return (await resolveCoverageWithSummary(deps, key, range)).segments;
+}
+
+/**
+ * 一次覆盖解析：逐段状态 + 该序列的索引摘要。
+ *
+ * 两个结果来自**同一次补索引**：`resolveCoverage` 反正已经把 part / tail 读进了索引，
+ * 需要 `firstTs` / `parts` / `bytes` 的调用点若再调 {@link coverageOf} 列一遍目录，
+ * 就是为同一份事实扫两次盘（全市场 Intent 五千多条序列时，这一遍和主扫描一样贵）。
+ * 需要摘要就用这个函数，不要 `resolveCoverage` + `coverageOf` 各来一次。
+ */
+export interface CoverageResolution {
+  readonly segments: CoverageSegment[];
+  /** 还没有任何 part / 非空 tail 时 `undefined`（与 {@link coverageOf} 同口径）。 */
+  readonly summary?: SeriesCoverage;
+}
+
+/**
+ * 覆盖解析 + 摘要（见 {@link CoverageResolution}）。
+ *
+ * 语义与 {@link resolveCoverage} 完全一致，只是把这次索引顺手看到的摘要一起返回。
+ * `from > to` 仍然不补索引（调用方问的是一个不存在的窗口）。
+ *
+ * @param deps - 湖根、缓存、告警出口，可选的有效日历与缺口台账。
+ * @param key - 序列键。
+ * @param range - 查询区间（两端闭）。
+ */
+export async function resolveCoverageWithSummary(
+  deps: CoverageDeps,
+  key: SeriesKey,
+  range: { from: number; to: number },
+): Promise<CoverageResolution> {
+  if (range.from > range.to) return { segments: [] };
 
   const { unknown, complete } = await indexSeries(deps, key);
-  if (!complete) return [{ from: range.from, to: range.to, status: 'unknown' }];
-
   const seriesId = seriesIdOf(key);
+  // 同一个序列的 part / tail 只查一次：摘要与段都从这两份行派生。
+  const parts = deps.cache.partsOf(seriesId);
+  const tail = deps.cache.tailIndex(seriesId);
+  const summary = summaryOf(parts, tail);
+  if (!complete) {
+    return { segments: [{ from: range.from, to: range.to, status: 'unknown' }], summary };
+  }
+
   const indexed = [
-    ...deps.cache.partsOf(seriesId).flatMap((part) => part.segments),
-    ...(deps.cache.tailIndex(seriesId)?.segments ?? []),
+    ...parts.flatMap((part) => part.segments),
+    ...(tail?.segments ?? []),
   ];
 
   // unknown 优先：它的文件名区间可能压到另一个 part 的覆盖上，而那块时间「我们不知道」。
@@ -158,7 +196,34 @@ export async function resolveCoverage(
     ...unknownSegments.map(([from, to]) => ({ from, to, status: 'unknown' as const })),
     ...missing.map(([from, to]) => ({ from, to, status: 'missing' as const })),
   ];
-  return segments.sort((left, right) => left.from - right.from || left.to - right.to);
+  return {
+    segments: segments.sort((left, right) => left.from - right.from || left.to - right.to),
+    summary,
+  };
+}
+
+/**
+ * 索引摘要：与 {@link coverageOf} 同一组字段，但只读索引行。
+ *
+ * 前提是**刚补过索引**（{@link resolveCoverageWithSummary} 就是这样）：那时索引行
+ * 已经是目录的镜像（`indexSeries` 会补新文件、删掉已消失的行），再列一遍目录、
+ * 再读一遍 tail 头只是把同一件事做两遍。
+ */
+function summaryOf(parts: readonly SeriesPart[], tail: SeriesTailIndex | undefined): SeriesCoverage | undefined {
+  const hasTail = tail !== undefined && tail.rows > 0;
+  if (parts.length === 0 && !hasTail) return undefined;
+  const firstTs = parts[0]?.segments[0]?.[0] ?? tail?.segments[0]?.[0];
+  const partsLast = parts.at(-1)?.segments.at(-1)?.[1];
+  const tailLast = tail?.segments.at(-1)?.[1];
+  const lastTs = Math.max(partsLast ?? Number.NEGATIVE_INFINITY, tailLast ?? Number.NEGATIVE_INFINITY);
+  if (firstTs === undefined || !Number.isFinite(lastTs)) return undefined;
+  return {
+    firstTs,
+    lastTs,
+    parts: parts.length,
+    tailRows: hasTail ? tail.rows : 0,
+    bytes: parts.reduce((sum, part) => sum + part.bytes, 0) + (tail?.bytes ?? 0),
+  };
 }
 
 /**

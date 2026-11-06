@@ -30,6 +30,12 @@
  *    把任一 tf 推出它自己的最后一根收盘 bar）；被裁过（`pruned`）、有 `missing`、
  *    有 `unknown`、被 `blockedWindows` 挡住，任一成立都不写，已有 completion 绝不覆盖。
  *    `unknown` 尤其不能当成「已覆盖」——它只说明这段区间读不出来。
+ * 7. **每轮只扫一段**。规划成本是 O(序列数)，而执行上限是 `perTick`（缺省 3）：
+ *    全市场 Intent 每轮全量解析覆盖就是拿几千次磁盘扫描换 3 个请求。所以每个 Intent
+ *    维护一个扫描游标，每轮只看一段（`scanWindow`，缺省 512），跑满一圈回到起点。
+ *    游标不改变任何事实，只决定「这一拍看哪一段」；latest 的完成判定也只在整圈
+ *    没有活时才做，否则它会在每轮把同样的几千条序列重扫一遍。
+ *    台账/日历同理：一个 tick 内按市场读一次，不再逐序列读 CSV。
  *
  * @module dsh-invest/host/lake/scheduler
  */
@@ -49,6 +55,7 @@ import type { VenueRegistry } from './venues/registry.ts';
 import type {
   BarPage,
   BarRequest,
+  MarketCalendar,
   MarketDriver,
   MarketMeta,
   VenueDriver,
@@ -74,6 +81,15 @@ export interface SchedulerOptions {
   readonly warn?: (message: string) => void;
   /** 一轮最多执行多少次取数（失败也算）。缺省 3。 */
   readonly perTick?: number;
+  /**
+   * 每个 Intent 每轮最多扫多少条序列（每条一次覆盖解析）。缺省 512。
+   *
+   * 全市场 Intent 有五千多条序列，而一轮最多发 {@link perTick} 个请求：每轮都从头
+   * 解析全部覆盖，等于为了 3 个请求扫五千次盘（空湖实测 1.3 秒，真实湖上更慢，
+   * 而且这段时间里宿主的事件循环什么都干不了）。给了窗口就只扫一段并推进游标，
+   * 一圈下来每条序列都会被看到。`0` 表示不限制（测试与一次性调用点可用）。
+   */
+  readonly scanWindow?: number;
   /** 单个窗口的上限，原样交给 `planWork`。 */
   readonly maxWindowMs?: number;
   /** follow 的 `all` / `rank` 每轮重新解析标的；缺省用 Intent 自带的快照。 */
@@ -105,6 +121,12 @@ interface TickState {
   readonly earliestFrom: ReadonlyMap<string, number>;
 }
 
+/** 一个 tick 内按市场共享的台账/日历（见 `extrasByMarket`）。 */
+interface CoverageExtras {
+  readonly calendar: MarketCalendar;
+  readonly checks?: readonly CheckRow[];
+}
+
 /** 每市场的权重令牌。 */
 interface WeightBucket {
   tokens: number;
@@ -112,6 +134,8 @@ interface WeightBucket {
 }
 
 const DEFAULT_PER_TICK = 3;
+/** 每轮每个 Intent 的默认扫描窗口（见 {@link SchedulerOptions.scanWindow}）。 */
+const DEFAULT_SCAN_WINDOW = 512;
 /** 429 没给 `retryAfterMs` 时的退避。 */
 const RATE_LIMIT_BACKOFF_MS = 60_000;
 /** 瞬时错误的退避：只求别在一个坏窗口上打转。 */
@@ -136,6 +160,19 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   const buckets = new Map<string, WeightBucket>();
   /** 跨 tick 的告警去重（重新出现的坏 Intent 不该每 60 秒刷一行）。 */
   const warned = new Set<string>();
+  /**
+   * 扫描游标：一个 Intent 每轮只看一段标的（见 {@link SchedulerOptions.scanWindow}）。
+   * `workSeen` 记「这一圈有没有排出过活」，latest 的完成判定只在整圈无活时做。
+   */
+  const rotations = new Map<string, { offset: number; workSeen: boolean }>();
+  /**
+   * 本 tick 的台账/日历（按市场懒读一次）。
+   *
+   * 全市场 Intent 有几千条序列，而同一份 `calendar.csv` / `missing_data_checks.csv`
+   * 在一个 tick 里不会变；逐序列各读一遍是纯浪费。每轮 tick 开头换一张新表，
+   * 于是用户手改 CSV 下一轮仍然生效。
+   */
+  let extrasByMarket = new Map<string, Promise<CoverageExtras>>();
 
   function warnOnce(scope: string, message: string): void {
     if (warned.has(scope)) return;
@@ -143,34 +180,46 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     warn(message);
   }
 
-  /**
-   * 覆盖判定要用的台账与日历（每个序列现读：用户手改 CSV 后下一轮就该生效）。
-   *
-   * 读不出来只 warn 并退回「注册日历 / 没有台账」：把读不出的区间判成 verified-empty
-   * 或 closed 会让调度器跳过真正的缺口，那比多下一次严重得多。
-   */
-  const coverageDepsOf = async (key: SeriesKey): Promise<CoverageDeps> => {
-    const base: CoverageDeps = { root, cache, warn };
+  /** 覆盖判定要用的台账与日历；没有注册市场时返回 `undefined`。 */
+  const extrasOf = (key: SeriesKey): Promise<CoverageExtras> | undefined => {
     const driver = registry.get(key.venue, key.marketType);
-    if (driver === undefined) return base;
+    if (driver === undefined) return undefined;
+    const id = marketKeyOf(key.venue, key.marketType);
+    let pending = extrasByMarket.get(id);
+    if (pending !== undefined) return pending;
     let market: Market;
     try {
       market = marketOfDriver(marketDriverOf(driver), key.marketType);
     } catch {
-      return base;
+      return undefined;
     }
-    let calendar = market.calendar;
-    try {
-      calendar = await readCalendar(root, market, market.calendar);
-    } catch (error) {
-      warnOnce(`calendar:${key.venue}:${key.marketType}`, `[lake] ${key.venue} · ${key.marketType} 日历读不出来，沿用注册日历：${messageOf(error)}`);
-    }
-    let checks: readonly CheckRow[] | undefined;
-    try {
-      checks = await readChecks(root, market);
-    } catch (error) {
-      warnOnce(`checks:${key.venue}:${key.marketType}`, `[lake] ${key.venue} · ${key.marketType} 缺口台账读不出来，按没有核对过处理：${messageOf(error)}`);
-    }
+    /*
+     * 读不出来只 warn 并退回「注册日历 / 没有台账」：把读不出的区间判成
+     * verified-empty 或 closed 会让调度器跳过真正的缺口，那比多下一次严重得多。
+     */
+    pending = (async (): Promise<CoverageExtras> => {
+      let calendar = market.calendar;
+      try {
+        calendar = await readCalendar(root, market, market.calendar);
+      } catch (error) {
+        warnOnce(`calendar:${id}`, `[lake] ${key.venue} · ${key.marketType} 日历读不出来，沿用注册日历：${messageOf(error)}`);
+      }
+      try {
+        return { calendar, checks: await readChecks(root, market) };
+      } catch (error) {
+        warnOnce(`checks:${id}`, `[lake] ${key.venue} · ${key.marketType} 缺口台账读不出来，按没有核对过处理：${messageOf(error)}`);
+        return { calendar };
+      }
+    })();
+    extrasByMarket.set(id, pending);
+    return pending;
+  };
+
+  const coverageDepsOf = async (key: SeriesKey): Promise<CoverageDeps> => {
+    const base: CoverageDeps = { root, cache, warn };
+    const extras = extrasOf(key);
+    if (extras === undefined) return base;
+    const { calendar, checks } = await extras;
     return { ...base, calendar, ...(checks === undefined ? {} : { checks }) };
   };
 
@@ -437,6 +486,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   return {
     async tick(): Promise<void> {
       const at = Math.trunc(now());
+      extrasByMarket = new Map();
       const [intentsInput, suppressions, completions, attempts] = await Promise.all([
         readStore(options.intents),
         readStore(options.suppressions),
@@ -458,17 +508,64 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       );
       if (prepared.intents.length === 0) return;
 
+      const scanWindow = Math.max(0, Math.trunc(options.scanWindow ?? DEFAULT_SCAN_WINDOW));
+      // 这一拍只看每个 Intent 的一段标的（见 SchedulerOptions.scanWindow）。
+      const windowed = new Map<string, readonly string[]>();
+      const planning: Intent[] = prepared.intents.map((intent) => {
+        const all = prepared.symbols.get(intent.id) ?? intent.selector.symbols;
+        const slice = scanWindow === 0 || all.length <= scanWindow
+          ? all
+          : windowAt(all, rotations.get(intent.id)?.offset ?? 0, scanWindow);
+        windowed.set(intent.id, slice);
+        return { ...intent, selector: { ...intent.selector, symbols: slice } };
+      });
+
       const work = await planWork({
-        intents: [...prepared.intents],
+        intents: planning,
         suppressions,
         completions,
         attempts,
         markets,
         now: at,
         coverage,
-        symbolsOf: (intent) => prepared.symbols.get(intent.id) ?? intent.selector.symbols,
+        symbolsOf: (intent) => windowed.get(intent.id) ?? intent.selector.symbols,
         ...(options.maxWindowMs === undefined ? {} : { maxWindowMs: options.maxWindowMs }),
       });
+
+      const withWork = new Set(work.map((item) => item.intentId));
+      // 只有「整整一圈都没排出活」的 Intent 才在下一拍做完成判定：latest 的完成要
+      // 验全部序列，每拍都验等于把刚省下的扫描又做一遍。
+      const completionTargets: Intent[] = [];
+      for (const intent of prepared.intents) {
+        const all = prepared.symbols.get(intent.id) ?? intent.selector.symbols;
+        const state = rotations.get(intent.id) ?? { offset: 0, workSeen: false };
+        if (withWork.has(intent.id)) state.workSeen = true;
+        if (scanWindow === 0 || all.length <= scanWindow) {
+          // 一条窗口扫得完：与旧行为一致，每拍都可以判完成。
+          rotations.delete(intent.id);
+          completionTargets.push(intent);
+          continue;
+        }
+        /*
+         * 这一段还有活就留在原地：游标只在窗口**干涸**时前进。反过来（每拍都推进）
+         * 会让「只剩最后几段有活」的下载退化成每 N 拍才轮到一次，尾巴被拉长 N 倍。
+         */
+        if (!withWork.has(intent.id)) {
+          const next = state.offset + scanWindow;
+          if (next >= all.length) {
+            if (!state.workSeen) completionTargets.push(intent);
+            state.offset = 0;
+            state.workSeen = false;
+          } else {
+            state.offset = next;
+          }
+        }
+        rotations.set(intent.id, state);
+      }
+      // 只留下这一轮还在的 Intent，别让游标表跟着历史线性长。
+      for (const id of rotations.keys()) {
+        if (!prepared.symbols.has(id)) rotations.delete(id);
+      }
 
       // fatal 要挡住整条序列，所以先知道每个序列本轮最早还缺哪一段。
       const earliestFrom = new Map<string, number>();
@@ -512,7 +609,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         await runItem(item, driver, request, marketKey, state);
       }
 
-      await completeLatest(prepared.intents, prepared.pruned, markets, suppressions, at);
+      await completeLatest(completionTargets, prepared.pruned, markets, suppressions, at);
     },
   };
 }
@@ -577,6 +674,22 @@ async function resolveSymbols(
 /** 要取的条数（两端闭）。 */
 function limitOf(from: number, to: number, tf: Timeframe): number {
   return Math.min(MAX_LIMIT, Math.max(1, Math.floor((to - from) / TF_MS[tf]) + 1));
+}
+
+/**
+ * 取环形窗口 `[offset, offset + size)`（越界回绕）。
+ *
+ * 游标不是队列：它只决定这一拍看哪一段，事实仍然每拍现读。回绕让每一圈都拿到
+ * 满窗口，而不是每次都是一条越来越短的尾巴。
+ */
+function windowAt(symbols: readonly string[], offset: number, size: number): readonly string[] {
+  if (size <= 0 || symbols.length <= size) return symbols;
+  const start = ((offset % symbols.length) + symbols.length) % symbols.length;
+  const window: string[] = [];
+  for (let index = 0; index < size; index += 1) {
+    window.push(symbols[(start + index) % symbols.length]!);
+  }
+  return window;
 }
 
 /** `classifyError` 自己抛错时按可重试处理：分类失败不该变成 tick 失败。 */

@@ -43,4 +43,21 @@ describe('lake instrument', () => {
     await writeIndex(root, { fetchedAt: 1, instruments: [file] });
     expect((await readIndex(root))?.instruments).toHaveLength(1);
   });
+
+  /*
+   * 索引在真实湖上是几十 MB：读面每几秒轮询一次，重复解析会反复分配几百 MB。
+   * 记忆按文件身份失效，所以「重写后必须读到新内容」这条不能破。
+   */
+  it('名录索引按文件身份记忆：同一份不重解析，重写后读到新内容', async () => {
+    root = await mkdtemp(join(tmpdir(), 'lake-inst-'));
+    await writeIndex(root, { fetchedAt: 1, instruments: [file] });
+    const first = await readIndex(root);
+    const again = await readIndex(root);
+    expect(again).toBe(first);
+
+    await writeIndex(root, { fetchedAt: 2, instruments: [file, { ...file, instrumentId: 'binance:usdm:ETHUSDT', symbol: 'ETHUSDT' }] });
+    const rebuilt = await readIndex(root);
+    expect(rebuilt?.fetchedAt).toBe(2);
+    expect(rebuilt?.instruments).toHaveLength(2);
+  });
 });
