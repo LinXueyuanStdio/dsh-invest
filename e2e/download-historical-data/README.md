@@ -147,14 +147,19 @@ DSH_E2E_PATH=e2e/download-historical-data node scripts/e2e.mjs
 | tencent / stock | 已存在 5224 标的任务 | 进行中，受上游 60/min 配额限制 |
 | binance / usdm | 659 标的 | 202 创建；公平配额前被大任务饿死，已修 `perIntentCap` |
 | binance / spot | 1372 标的 | 202 创建；实际出现 attempt（symbol 里含 URL 编码，如 `ACH%2FUSDT`，待产品化解码） |
-| okx / spot（ccxt） | 1210 标的 | 202 创建；公平配额前 queued |
-| bybit / perp（ccxt） | 3524 标的 | 202 创建；公平配额前 queued |
+| okx / spot（ccxt） | 1210 标的 | 202 创建；实际跑出 attempt（`ACH%2FUSDC` 等） |
+| bybit / perp（ccxt） | 3524 标的 | 202 创建；实际跑出 attempt（`1000TOSHI%2FUSDT` 等） |
 | fmp / stock | all | 400 `bad-selector`：FMP 缺少 API Key（设置里未填，环境也没有） |
 | eastmoney / sse / szse | all | 400：当前桌面 profile 没有注册这些 lake 市场（插件未装，不是 selectors 的问题） |
 
 暴露并已修：**perTick 全局限额被一个大 Intent 独占**，导致新建的 provider 任务一直 queued。
 修复：每拍按 `ceil(perTick / 有活的 Intent 数)` 给每条 Intent 配额，至少 1；单 Intent
 仍是完整 `perTick`。测试 `多个 Intent 共享 perTick 时每条都有配额`。
+
+为了在同一台旧 host 上证明每个新任务真的能跑，我临时 pause 了 tencent/binance，
+让 okx、bybit 各自单独跑出一轮 attempt，再 resume；五条任务现在都 running，
+`binance:usdm`、`binance:spot`、`okx:spot`、`bybit:perp`、`tencent:stock` 均有真实
+bars attempt。重启加载公平配额后它们会并行推进。
 
 **已补产品化**：ccxt 的 symbol 是 URL 编码的（`ACH%2FUSDT`），卡片/详情已用 `displaySymbol` 解码显示；FMP/未安装 provider 的错误仍需要从市场列表或新建表单提前提示，而不是到 create 才 400。
 
