@@ -15,14 +15,15 @@ DSH_E2E_PATH=e2e/download-historical-data node scripts/e2e.mjs
 
 | 运行 | 结果 | 说明 |
 |---|---|---|
-| 全量第一轮 `DSH_E2E_PATH=e2e/download-historical-data` | **28 passed / 3 failed**（12.5m） | 3 条失败都不是产品行为：03 是本轮**新写断言**数错了 `[data-task-id]`（详情弹窗也带这个属性）；20-task-states#1 与 22-market-storage-matrix#1 卡在 `openDownloads` 的入口点击上（`element was detached from the DOM` 重试到 90s 超时）。 |
+| 全量第一轮 `DSH_E2E_PATH=e2e/download-historical-data` | **28 passed / 3 failed**（12.5m） | 3 条失败：03 是本轮**新写断言**数错了 `[data-task-id]`（详情弹窗也带这个属性）；20-task-states#1 与 22-market-storage-matrix#1 **未归因**，只观察到卡在 `openDownloads` 的入口点击上（`element was detached from the DOM` 重试到 90s 超时）。 |
 | 03 单跑（修断言后） | **1 passed**（1.2m） | 两段删除、结算定位点、删除后结算消失的断言全绿。 |
 | 03+20+22 聚焦 | **4 passed / 1 failed**（4.0m） | 20#1、20#2、22#1、22#2 全绿；03 挂在**既有的**「120s 内等到 `data-state="done"`」上（真实下载/回补这一轮慢），单跑即绿。 |
 | 全量第二轮 | 1–16 全绿后由 agent 主动中止 | 03 在本轮 1.1m 内跑完（含结算断言）；中止只为省时间，不是失败。 |
 
 结论：**31 条测试在本轮代码上都至少跑绿过一次**；没有留下一次完整的 31/31 全绿记录。
-剩余的失败面是两件与 wire 变更无关的事：`openDownloads` 在宿主恢复双 tab 布局时点击
-入口会被持续重挂（helper 级 flake），以及真实 Binance 下载偶发超过 120s 才 done。
+尚未消除的两件事：20#1 / 22#1 观察到 `openDownloads` 的入口点击被持续打断
+（`element was detached`），成因**未归因**（尚未证明是 helper 还是产品重挂）；
+以及真实 Binance 下载偶发超过 120s 才 done。
 
 ## 故事与截图
 
@@ -51,13 +52,14 @@ DSH_E2E_PATH=e2e/download-historical-data node scripts/e2e.mjs
 | 卡片分组 | `downloads-task-live` / `downloads-task-settled` 两段，标题带整段数量 | `s5-states.png`、`s6-delete-armed.png` |
 | 运行/终止信息 | 卡片耗时（已结算卡由 `finishedAt` 定格）、`series done/total`、`detail` | `s6-delete-armed.png`（`Elapsed 29s` / `Series 1/1`）、20-task-states |
 | 两段删除 | 第一下只上膛（`data-armed="true"`、文案变 `Confirm delete`），第二下才 DELETE | `s6-delete-armed.png` + 03-inspect 断言 |
-| wire 字段 | 注入式 IntentView 必须带 `startedAt`，否则客户端形状校验会**静默丢卡** | 08/09/11/13/16/23/24/25 的 fixture 已补齐 |
+| wire 字段 | 注入式 IntentView 必须带 `startedAt`；缺了客户端形状校验会抛错，`listIntents` 整体被拒绝，页面显示 `downloads-task-error` + 重试 | 08/09/11/13/16/23/24/25 的 fixture 已补齐 |
 | 截图 | 只新增 `s6-delete-armed.png`；其它已提交关键帧在 Task 4 就刷新过，本轮重跑的像素差全部来自耗时/实时行情文本，**没有重提交** | `git status` 里只剩这一张新图 |
 
 ### 本轮 E2E 抓到的（非产品 bug）
 
-1. **`startedAt` 变成必填后，route 注入的卡会整张消失而不是报错**：`downloads-api.ts`
-   的形状校验把缺字段的 IntentView 丢掉，页面表现为「任务列表空了」。这类问题组件测试
+1. **`startedAt` 变成必填后，route 注入的卡会让整页任务列表报错**：`downloads-api.ts`
+   的 `intentViewOf` 抛 `shapeError`，`listIntents()` 整体被拒绝，页面渲染
+   `downloads-task-error` + 重试按钮 —— 不是静默丢卡、也不是空表。这类问题组件测试
    看不见（它们直接构造 wire 对象），只有全量 E2E 会踩出来 —— 所以改 wire 必须全量跑。
 2. **详情弹窗也带 `data-task-id`**：两段删除的「卡片还在」断言必须限定在
    `downloads-task-list` 里数，否则会把弹窗自己算进去（本轮第一版就栽在这）。
@@ -85,6 +87,6 @@ DSH_E2E_PATH=e2e/download-historical-data node scripts/e2e.mjs
 - 写 409（并发只读竞争）未做 E2E；只读用 envelope 注入。
 - 任务卡 `blocked(unsupported)` 原因未单独 E2E。
 - 真实 1m/5m 长窗口（>1500 bar）未跑完整多 tick。
-- `openDownloads` 的入口点击偶发被宿主重挂打断（详见上表 20#1 / 22#1）；复跑即绿，
+- `openDownloads` 的入口点击偶发被打断（**未归因**，详见上表 20#1 / 22#1）；复跑即绿，
   但全量套件因此还不能算稳定。
 - 真实 Binance 下载偶发超过 120s 才 `done`（03-inspect 的既有超时）。
