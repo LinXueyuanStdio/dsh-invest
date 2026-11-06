@@ -1,0 +1,365 @@
+/**
+ * 详情 provider:搜索 → 资料两跳、Key 头、失败分类、缓存。
+ *
+ * 全部用固定 JSON 夹具,不碰网络。两条判据:
+ *
+ *  · **Key 只在请求头**:泄漏进 URL 就等于泄漏进代理日志/错误消息,所以每条成功
+ *    用例都断言 URL 里没有 Key;
+ *  · **失败是结果对象**:404/空结果折成 `not-covered`,429 折成可重试的
+ *    `rate-limited`,5xx/网络折成 `upstream-error`,一个都不能抛到面板。
+ *
+ * @module tests/detail
+ */
+
+import { describe, expect, test, vi } from 'vitest';
+import type { DetailFetchJson, DetailPorts, ProfileDocument } from 'dsh-invest';
+import { coingeckoDetailProvider } from '../src/host/detail.ts';
+import { CACHE_TTL_MS, DETAIL_ID } from '../src/shared/descriptor.ts';
+import coinBitcoin from './fixtures/coin-bitcoin.json';
+import coinShib from './fixtures/coin-shib.json';
+import searchBitcoin from './fixtures/search-bitcoin.json';
+import searchShib from './fixtures/search-shib.json';
+import { fakeHttp, fixedAuth, portsOf, type FakeResponse } from './helpers.ts';
+
+const NOW = Date.parse('2026-11-05T12:00:00Z');
+const KEY = 'cg-demo-key-should-never-leak';
+const BASE = 'https://api.coingecko.test';
+
+/** 一个按 URL 路由到固定响应的出站面。 */
+function router(overrides: {
+  readonly search?: (url: string) => FakeResponse;
+  readonly coin?: (url: string) => FakeResponse;
+} = {}) {
+  return fakeHttp((url) => {
+    if (url.includes('/api/v3/search')) {
+      return overrides.search?.(url) ?? { status: 200, body: searchBitcoin };
+    }
+    if (url.includes('/api/v3/coins/bitcoin')) {
+      return overrides.coin?.(url) ?? { status: 200, body: coinBitcoin };
+    }
+    if (url.includes('/api/v3/coins/shiba-inu')) {
+      return overrides.coin?.(url) ?? { status: 200, body: coinShib };
+    }
+    return { status: 404, body: {} };
+  });
+}
+
+/** 造 provider。 */
+function provider(
+  auth = fixedAuth(undefined),
+  options: { readonly base?: string; readonly cacheTtlMs?: number } = {},
+) {
+  return coingeckoDetailProvider({ auth, base: options.base ?? BASE, ...options });
+}
+
+/** 端口组:时钟由调用方控制。 */
+function portOf(http: DetailFetchJson, now: () => number = () => NOW): DetailPorts {
+  return portsOf(http, now);
+}
+
+const QUERY = { venue: 'binance', ticker: 'BTCUSDT', locale: 'zh' } as const;
+
+/** 按 id 取 section。 */
+function sectionOf(document: ProfileDocument, id: string) {
+  return document.sections.find((section) => section.id === id);
+}
+
+describe('provider 形状', () => {
+  test('id / label / priority / 只有 profile', () => {
+    const detail = provider();
+    expect(detail.id).toBe(DETAIL_ID);
+    expect(detail.id).toBe('coingecko:profile');
+    expect(detail.label).toEqual({ zh: 'CoinGecko', en: 'CoinGecko' });
+    expect(detail.priority).toBe(40);
+    expect(typeof detail.profile).toBe('function');
+    expect(detail.news).toBeUndefined();
+    expect(detail.depth).toBeUndefined();
+  });
+
+  test('accepts:加密交易对 true,股票/港股/A 股 false', () => {
+    const detail = provider();
+    expect(detail.accepts({ venue: 'binance', ticker: 'BTCUSDT' })).toBe(true);
+    expect(detail.accepts({ venue: 'binance', ticker: 'BTC/USDT' })).toBe(true);
+    expect(detail.accepts({ venue: 'binance', ticker: 'BINANCE:BTCUSDT' })).toBe(true);
+    expect(detail.accepts({ venue: 'fmp', ticker: 'AAPL' })).toBe(false);
+    expect(detail.accepts({ venue: 'longbridge', ticker: '700.HK' })).toBe(false);
+    expect(detail.accepts({ venue: 'tencent', ticker: '600519' })).toBe(false);
+  });
+});
+
+describe('成功路径', () => {
+  test('搜索 → 资料,Key 缺省时没有请求头', async () => {
+    const { http, calls } = router();
+    const result = await provider().profile!(QUERY, portOf(http));
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.asOf).toBe(NOW);
+    expect(result.data.title).toBe('Bitcoin');
+    expect(result.data.subtitle).toBe('BTC · CoinGecko');
+    expect(result.data.updatedAt).toBe(NOW);
+    expect(result.data.sections.map((section) => section.id)).toEqual([
+      'coin-overview', 'coin-description', 'coin-market', 'coin-links',
+    ]);
+
+    expect(calls).toHaveLength(2);
+    const [search, coin] = calls;
+    expect(search?.url).toContain('/api/v3/search?query=BTC');
+    expect(coin?.url).toContain('/api/v3/coins/bitcoin?');
+    // 资料请求的六个开关必须都在;少一个都会让响应变大或字段缺失。
+    for (const parameter of [
+      'localization=false',
+      'tickers=false',
+      'market_data=true',
+      'community_data=false',
+      'developer_data=false',
+      'sparkline=false',
+    ]) {
+      expect(coin?.url).toContain(parameter);
+    }
+    expect(search?.headers).toEqual({});
+    expect(coin?.headers).toEqual({});
+  });
+
+  test('配了 Key:两跳都带 x-cg-demo-api-key,URL 里没有 Key', async () => {
+    const { http, calls } = router();
+    const result = await provider(fixedAuth(KEY)).profile!(QUERY, portOf(http));
+
+    expect(result.ok).toBe(true);
+    expect(calls).toHaveLength(2);
+    for (const call of calls) {
+      expect(call.headers).toEqual({ 'x-cg-demo-api-key': KEY });
+      expect(call.url).not.toContain(KEY);
+    }
+  });
+
+  test('没传解析器时读启动环境的 COINGECKO_API_KEY(可选 Key 的默认缝)', async () => {
+    vi.stubEnv('COINGECKO_API_KEY', KEY);
+    try {
+      const { http, calls } = router();
+      const result = await coingeckoDetailProvider({ base: BASE }).profile!(QUERY, portOf(http));
+      expect(result.ok).toBe(true);
+      expect(calls[0]?.headers).toEqual({ 'x-cg-demo-api-key': KEY });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  test('1000SHIBUSDT 归一成 SHIB,资料按返回的 id 取', async () => {
+    const { http, calls } = router({
+      search: () => ({ status: 200, body: searchShib }),
+      coin: () => ({ status: 200, body: coinShib }),
+    });
+    const result = await provider().profile!(
+      { venue: 'binancefutures', ticker: '1000SHIBUSDT', locale: 'zh' },
+      portOf(http),
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.title).toBe('Shiba Inu');
+    expect(result.data.subtitle).toBe('SHIB · CoinGecko');
+    expect(result.data.sections.map((section) => section.id)).toEqual(['coin-overview']);
+
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.url).toContain('query=SHIB');
+    expect(calls[1]?.url).toContain('/api/v3/coins/shiba-inu?');
+  });
+
+  test('BINANCE:BTCUSDT 与 BTC/USDT 也走同一条路径', async () => {
+    for (const ticker of ['BINANCE:BTCUSDT', 'BTC/USDT', 'BTC-USDT']) {
+      const { http, calls } = router();
+      const result = await provider().profile!({ venue: 'binance', ticker, locale: 'zh' }, portOf(http));
+      expect(result.ok).toBe(true);
+      expect(calls[0]?.url).toContain('query=BTC');
+    }
+  });
+
+  test('description 是纯文本;links 只留 http(s)', async () => {
+    const { http } = router();
+    const result = await provider().profile!(QUERY, portOf(http));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    const description = sectionOf(result.data, 'coin-description');
+    expect(description?.kind).toBe('text');
+    if (description?.kind === 'text') {
+      expect(description.text).not.toContain('<');
+      expect(description.text).toContain('&');
+    }
+
+    const links = sectionOf(result.data, 'coin-links');
+    expect(links?.kind).toBe('facts');
+    if (links?.kind === 'facts') {
+      expect(links.facts).toEqual([
+        { label: '官网', value: 'http://www.bitcoin.org' },
+        { label: '区块链浏览器', value: 'https://blockchair.com/bitcoin' },
+      ]);
+    }
+  });
+
+  test('不是交易对的 ticker 在请求前折成 bad-args,不打上游', async () => {
+    const { http, calls } = router();
+    const result = await provider().profile!(
+      { venue: 'binance', ticker: 'AAPL', locale: 'zh' },
+      portOf(http),
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.code).toBe('bad-args');
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe('失败分类', () => {
+  test('搜索 404 → not-covered,不打资料', async () => {
+    const { http, calls } = router({ search: () => ({ status: 404, body: {} }) });
+    const result = await provider().profile!(QUERY, portOf(http));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.code).toBe('not-covered');
+    expect(calls).toHaveLength(1);
+  });
+
+  test('搜索空结果 → not-covered,不打资料', async () => {
+    const { http, calls } = router({ search: () => ({ status: 200, body: { coins: [] } }) });
+    const result = await provider().profile!(QUERY, portOf(http));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.code).toBe('not-covered');
+    expect(calls).toHaveLength(1);
+  });
+
+  test('搜索 429 → rate-limited(retryable)', async () => {
+    const { http } = router({ search: () => ({ status: 429, body: {} }) });
+    const result = await provider().profile!(QUERY, portOf(http));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.code).toBe('rate-limited');
+    expect(result.retryable).toBe(true);
+  });
+
+  test('搜索 5xx → upstream-error(retryable)', async () => {
+    for (const status of [500, 502, 503]) {
+      const { http } = router({ search: () => ({ status, body: {} }) });
+      const result = await provider().profile!(QUERY, portOf(http));
+      expect(result.ok).toBe(false);
+      if (result.ok) continue;
+      expect(result.code).toBe('upstream-error');
+      expect(result.retryable).toBe(true);
+      expect(result.message).toContain(String(status));
+    }
+  });
+
+  test('资料 404 → not-covered', async () => {
+    const { http, calls } = router({ coin: () => ({ status: 404, body: {} }) });
+    const result = await provider().profile!(QUERY, portOf(http));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.code).toBe('not-covered');
+    expect(calls).toHaveLength(2);
+  });
+
+  test('资料 200 但空对象 → not-covered,不编空资料', async () => {
+    const { http } = router({ coin: () => ({ status: 200, body: {} }) });
+    const result = await provider().profile!(QUERY, portOf(http));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.code).toBe('not-covered');
+  });
+
+  test('资料 429 → rate-limited', async () => {
+    const { http } = router({ coin: () => ({ status: 429, body: {} }) });
+    const result = await provider().profile!(QUERY, portOf(http));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.code).toBe('rate-limited');
+    expect(result.retryable).toBe(true);
+  });
+
+  test('资料 5xx → upstream-error', async () => {
+    const { http } = router({ coin: () => ({ status: 503, body: {} }) });
+    const result = await provider().profile!(QUERY, portOf(http));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.code).toBe('upstream-error');
+    expect(result.retryable).toBe(true);
+  });
+
+  test('401 是可按 Key 修的 unavailable,不抛', async () => {
+    const { http } = router({ search: () => ({ status: 401, body: {} }) });
+    const result = await provider(fixedAuth('bad-key')).profile!(QUERY, portOf(http));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.code).toBe('unavailable');
+    expect(result.retryable).toBe(true);
+    expect(result.message).not.toContain('bad-key');
+  });
+
+  test('网络异常折成 upstream-error,不抛出', async () => {
+    const http: DetailFetchJson = async () => { throw new Error('fetch failed: ECONNRESET'); };
+    const result = await provider().profile!(QUERY, portOf(http));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.code).toBe('upstream-error');
+    expect(result.retryable).toBe(true);
+    expect(result.message).toContain('ECONNRESET');
+  });
+});
+
+describe('缓存', () => {
+  test('10 分钟内两次读取只打两跳一次', async () => {
+    let now = NOW;
+    const { http, calls } = router();
+    const detail = provider(fixedAuth(undefined));
+    const port = portOf(http, () => now);
+
+    const first = await detail.profile!(QUERY, port);
+    expect(first.ok).toBe(true);
+    expect(calls).toHaveLength(2);
+
+    now = NOW + 60_000;
+    const second = await detail.profile!(QUERY, port);
+    expect(second.ok).toBe(true);
+    expect(calls).toHaveLength(2);
+    if (!second.ok) return;
+    // asOf/updatedAt 是本次取数时刻,即使数据来自缓存。
+    expect(second.asOf).toBe(now);
+    expect(second.data.updatedAt).toBe(now);
+
+    now = NOW + CACHE_TTL_MS - 1;
+    expect((await detail.profile!(QUERY, port)).ok).toBe(true);
+    expect(calls).toHaveLength(2);
+
+    now = NOW + CACHE_TTL_MS;
+    expect((await detail.profile!(QUERY, port)).ok).toBe(true);
+    expect(calls).toHaveLength(4);
+  });
+
+  test('失败不写缓存:429 之后下一次还会重试', async () => {
+    let now = NOW;
+    let callsToSearch = 0;
+    const { http, calls } = fakeHttp((url) => {
+      if (url.includes('/api/v3/search')) {
+        callsToSearch += 1;
+        return callsToSearch === 1
+          ? { status: 429, body: {} }
+          : { status: 200, body: searchBitcoin };
+      }
+      return { status: 200, body: coinBitcoin };
+    });
+    const detail = provider();
+    const port = portOf(http, () => now);
+
+    const first = await detail.profile!(QUERY, port);
+    expect(first.ok).toBe(false);
+    if (first.ok) return;
+    expect(first.code).toBe('rate-limited');
+    expect(calls).toHaveLength(1);
+
+    now = NOW + 1_000;
+    const second = await detail.profile!(QUERY, port);
+    expect(second.ok).toBe(true);
+    expect(calls).toHaveLength(3);
+  });
+});

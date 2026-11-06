@@ -1,0 +1,74 @@
+/**
+ * 宿主半入口:把 CoinGecko 的币种资料注册进核心的「标的详情」。
+ *
+ * 只有一个面:
+ *  · `investDetails` —— `coingecko:profile`,给加密标的的「简况」tab 提供
+ *    币种概况 / 简介 / 市场行情 / 相关链接。
+ *
+ * 本模块**不** value-import 核心,也不被核心 import —— 两侧只共享类型契约。
+ * 核心不认识 CoinGecko;缺了这个包,加密标的的简况 tab 只会显示 `not-covered`。
+ *
+ * 与其它 provider 的差别是 **Key 可选**:不配就走公共端点(受免费额度限制),
+ * 配了则作为 `x-cg-demo-api-key` 请求头发送。解析发生在每次请求,所以在线改
+ * 引用名不需要重启;Key 本身不进 URL、不进日志。
+ *
+ * @module dsh-invest-provider-coingecko
+ */
+
+import { readConfig, type ConfigInput } from './config.ts';
+import { createCoingeckoAuth } from './host/auth.ts';
+import { coingeckoDetailProvider } from './host/detail.ts';
+import {
+  DETAIL_ID,
+  LOG_PREFIX,
+  PLUGIN_NAME,
+} from './shared/descriptor.ts';
+import { registerAll, type CtxLike } from './shared/register.ts';
+
+export { Config, readConfig } from './config.ts';
+export type { CoingeckoConfig, ConfigInput } from './config.ts';
+
+/** 插件名(宿主 loader 诊断用)。 */
+export const name = PLUGIN_NAME;
+
+/**
+ * 从宿主 context 里取凭据缝。
+ *
+ * 每次解析现取(`ctx.get`),服务晚到也不会把「已经配好的 Key」变成永远读不到;
+ * 缝不存在时解析器退到启动环境。
+ * @param ctx - 宿主 context。
+ * @returns `ctx.credentials`(没有就是 undefined)。
+ */
+function credentialsOf(ctx: CtxLike): unknown {
+  return typeof ctx.get === 'function' ? ctx.get('credentials') : undefined;
+}
+
+/**
+ * 插件入口。
+ *
+ * 只注册 `investDetails` 一个面;服务缺席/形状不符只告警,不拖住宿主启动链。
+ * @param ctx - 宿主插件 context。
+ * @param config - loader 行 `config:`(两个字段都是 volatile)。
+ */
+export function apply(ctx: CtxLike, config?: ConfigInput): void {
+  /** 每次请求重新读:`apiKey` / `apiKeyEnv` 都是可以在线改的。 */
+  const options = (): ReturnType<typeof readConfig> => readConfig(config);
+
+  const auth = createCoingeckoAuth({
+    options,
+    credentials: () => credentialsOf(ctx),
+    environment: () => process.env,
+  });
+
+  const initial = options();
+  // 只报「从哪来」,不报值:日志会被贴进 issue。
+  console.info(
+    `${LOG_PREFIX} 详情 provider ${DETAIL_ID} 已注册(仅简况;Key 来源:${
+      initial.literalApiKey === undefined
+        ? `凭据/环境 ${initial.credentialRef === '' ? '(未配置)' : initial.credentialRef}`
+        : '配置明文 apiKey'
+    };无 Key 时使用公共端点,受免费额度限制)`,
+  );
+
+  registerAll(ctx, { details: [coingeckoDetailProvider({ auth })] });
+}
