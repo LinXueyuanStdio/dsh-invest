@@ -92,6 +92,85 @@ export interface TaskView {
   readonly lastAttempt?: AttemptSummary;
 }
 
+/** 同一 venue 的聚合卡（列表层）：一个 venue 一张，成员是任务卡。 */
+export interface VenueTaskView {
+  readonly groupId: string;
+  readonly venue: string;
+  readonly marketTypes: readonly string[];
+  readonly tasks: readonly TaskView[];
+  readonly activeTasks: readonly TaskView[];
+  readonly state: IntentState;
+  readonly reason?: BlockedReason;
+  readonly intentIds: readonly string[];
+  readonly symbolCount: number;
+  readonly seriesTotal: number;
+  readonly seriesDone: number;
+  readonly coveragePct: number;
+  readonly startedAt: number;
+  readonly lastAttempt?: AttemptSummary;
+  readonly detail?: string;
+}
+
+/**
+ * 把一个 venue 的任务卡聚合成一张卡。
+ *
+ * 一个 all 市场 Intent 可能有 5224 个标的；列表层再按标的一张张画就是 5224 张卡。
+ * 分组只改展示，不改任务事实：成员卡仍是 `TaskView`，详情、暂停、重试都还作用在
+ * 具体 Intent 上。已完成任务不进 `activeTasks`，由列表的「已完成」折叠区单独提供入口。
+ */
+export function groupTasksByVenue(tasks: readonly TaskView[]): VenueTaskView[] {
+  const groups = new Map<string, TaskView[]>();
+  for (const task of tasks) {
+    const key = `${task.venue}\u0000${task.marketType}`;
+    const list = groups.get(key);
+    if (list === undefined) groups.set(key, [task]);
+    else list.push(task);
+  }
+  const out: VenueTaskView[] = [];
+  for (const list of groups.values()) {
+    const first = list[0]!;
+    const active = list.filter((task) => task.state !== 'done');
+    let state: IntentState = 'done';
+    let rank = STATE_RANK.done;
+    for (const task of active) {
+      const next = STATE_RANK[task.state];
+      if (next < rank) { rank = next; state = task.state; }
+    }
+    const reason = state === 'blocked'
+      ? active.map((task) => task.reason).filter((one): one is BlockedReason => one !== undefined)
+        .sort((a, b) => BLOCKED_REASON_RANK[a] - BLOCKED_REASON_RANK[b])[0]
+      : undefined;
+    const intentIds = [...new Set(list.flatMap((task) => task.intentIds))].sort();
+    const marketTypes = [...new Set(list.map((task) => task.marketType))].sort();
+    // 进度按全组算（含已完成），否则 5224 个标的的组只剩 2 个 active 时会显示 0%。
+    const seriesTotal = list.reduce((sum, task) => sum + task.seriesTotal, 0);
+    const seriesDone = list.reduce((sum, task) => sum + task.seriesDone, 0);
+    const lastAttempt = active.reduce<AttemptSummary | undefined>((latest, task) => {
+      const attempt = task.lastAttempt;
+      return attempt !== undefined && (latest === undefined || attempt.at > latest.at) ? attempt : latest;
+    }, undefined);
+    const detail = active.find((task) => task.detail !== undefined)?.detail;
+    out.push({
+      groupId: `venue:${first.venue}:${marketTypes.join(',')}`,
+      venue: first.venue,
+      marketTypes,
+      tasks: list,
+      activeTasks: active,
+      state,
+      ...(reason === undefined ? {} : { reason }),
+      intentIds,
+      symbolCount: list.length,
+      seriesTotal,
+      seriesDone,
+      coveragePct: seriesTotal === 0 ? 0 : Math.floor((seriesDone / seriesTotal) * 100),
+      startedAt: list.reduce((min, task) => Math.min(min, task.startedAt), Number.POSITIVE_INFINITY),
+      ...(lastAttempt === undefined ? {} : { lastAttempt }),
+      ...(detail === undefined ? {} : { detail }),
+    });
+  }
+  return out.sort((a, b) => compareText(a.venue, b.venue) || compareText(a.marketTypes.join(','), b.marketTypes.join(',')));
+}
+
 /** 任务聚合的状态优先级（小的先赢）。`queued` 夹在 running 与 live 之间：有事实才算追平。 */
 const STATE_RANK: Readonly<Record<IntentState, number>> = {
   paused: 0,

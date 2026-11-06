@@ -31,6 +31,8 @@ test.describe('US 历史数据下载 · 任务完成后的事实面板', () => {
     const card = page.locator('[data-task-id]').first();
     await expect(card).toContainText('BTCUSDT', { timeout: 30_000 });
     await expect(page.locator('[data-task-id][data-state="done"]')).toHaveCount(1, { timeout: 180_000 });
+    // 已完成卡不在主列表里；展开折叠区再进详情。
+    await page.getByTestId('downloads-task-settled').locator('summary').click();
 
     // 详情：每序列一行、覆盖段、part/tail、wantedBy。
     await card.locator('button[data-action="detail"]').click();
@@ -104,6 +106,7 @@ test.describe('US 历史数据下载 · 任务完成后的事实面板', () => {
     await page.waitForTimeout(2_000);
     // 下载页是局部视图，刷新会回到策略页；重新点入口后事实应从同一份意图重建。
     await openDownloads(page);
+    await page.getByTestId('downloads-task-settled').locator('summary').click();
     await expect(page.locator('[data-task-id]').first()).toContainText('BTCUSDT', { timeout: 20_000 });
     // 完成时刻与耗时都不因为重建/重算窗口而移动。
     await expect(duration).toHaveText(durationBefore);

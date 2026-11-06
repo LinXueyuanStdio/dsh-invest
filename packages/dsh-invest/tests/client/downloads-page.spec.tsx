@@ -521,23 +521,22 @@ describe('DownloadsPage 任务列表', () => {
     });
     const view = await openDownloads(api);
 
-    expect(view.queryAll('[data-task-id]')).toHaveLength(50);
-    expect(view.text()).toContain(interpolate(DICT_ZH['downloads.more'], { count: 150 }));
+    // 大组默认收起：先是一张 venue 卡，不是 200 张标的卡。
+    expect(view.queryAll('[data-task-id]')).toHaveLength(0);
+    expect(view.query('[data-testid="downloads-venue-list"]')).not.toBeNull();
     // 首屏只拉一页 200 行；533 个标的不在挂载时一次拉完。
     expect(trace.seriesLimits).toEqual([200]);
     expect(trace.seriesCursors).toEqual([undefined]);
 
-    await click(view, 'button[data-action="more"]');
-    expect(view.queryAll('[data-task-id]')).toHaveLength(100);
+    await click(view, 'button[data-action="venue-members"]');
+    expect(view.queryAll('[data-task-id]')).toHaveLength(50);
+    expect(view.text()).toContain(interpolate(DICT_ZH['downloads.group.more'], { count: 150 }));
     // 本地 200 行翻完后，由服务端 cursor 续拉下一页。
-    await click(view, 'button[data-action="more"]');
-    await click(view, 'button[data-action="more"]');
-    expect(view.query('[data-testid="downloads-task-list"]')?.textContent).toContain(DICT_ZH['downloads.moreServer']);
     await click(view, 'button[data-action="more-server"]');
     await flush(() => {});
     expect(trace.seriesLimits).toEqual([200, 200]);
     expect(trace.seriesCursors).toEqual([undefined, '200']);
-    expect(view.queryAll('[data-task-id]')).toHaveLength(200);
+    expect(view.queryAll('[data-task-id]')).toHaveLength(50);
 
     view.unmount();
   });
@@ -559,21 +558,18 @@ describe('DownloadsPage 任务列表', () => {
       series: [seriesOf('BTCUSDT', 'in_done'), seriesOf('ETHUSDT', 'in_live')],
     }).api);
 
-    const live = view.query('[data-testid="downloads-task-live"]');
+    expect(view.query('[data-testid="downloads-venue-list"]')).not.toBeNull();
     const settled = view.query('[data-testid="downloads-task-settled"]');
-    expect(live).not.toBeNull();
-    expect(settled).not.toBeNull();
+    expect(settled?.textContent).toContain(interpolate(DICT_ZH['downloads.task.settled'], { count: 1 }));
 
-    // 已完成卡的耗时是定格的(finishedAt - startedAt = 90s),不跟着 now 变。
+    // 已完成卡在折叠区里，耗时定格(finishedAt - startedAt = 90s)，不跟着 now 变。
     expect(settled?.textContent).toContain(interpolate(DICT_ZH['downloads.task.elapsed'], { duration: '1m 30s' }));
     expect(settled?.textContent).toContain('all series complete');
-    // 已完成卡不再给暂停/重试。
     expect(settled?.querySelector('[data-action="pause"]')).toBeNull();
-    expect(settled?.querySelector('[data-action="retry"]')).toBeNull();
     // 进行中卡显示最近一次尝试的原因(detail 在没有结算 detail 时回退到它)。
-    expect(live?.textContent).toContain('429 too many requests');
-    expect(live?.querySelector('[data-testid="downloads-card-detail"]')).not.toBeNull();
-    expect(live?.querySelector('[data-testid="downloads-card-duration"]')).not.toBeNull();
+    expect(view.text()).toContain('429 too many requests');
+    expect(view.query('[data-testid="downloads-card-detail"]')).not.toBeNull();
+    expect(view.query('[data-testid="downloads-card-duration"]')).not.toBeNull();
 
     view.unmount();
   });
@@ -594,11 +590,8 @@ describe('DownloadsPage 任务列表', () => {
       ],
     }).api);
 
-    expect(view.queryAll('[data-task-id]')).toHaveLength(50);
-    expect(view.query('[data-testid="downloads-task-live"]')).not.toBeNull();
-    expect(view.query('[data-testid="downloads-task-settled"]')).toBeNull();
-
-    await click(view, 'button[data-action="more"]');
+    // 50 个进行中 + 1 个完成：进行中组画前 50，完成卡只进折叠区。
+    expect(view.query('[data-testid="downloads-venue-members"]')?.querySelectorAll('[data-task-id]')).toHaveLength(50);
     expect(view.query('[data-testid="downloads-task-settled"]')?.querySelectorAll('[data-task-id]')).toHaveLength(1);
 
     view.unmount();
