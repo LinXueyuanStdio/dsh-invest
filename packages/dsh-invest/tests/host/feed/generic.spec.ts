@@ -293,6 +293,19 @@ describe('createFetchJsonFor:代理选择', () => {
     expect(calls.map((call) => call.url)).toEqual(['https://example.test/x']);
   });
 
+  it('非 JSON 响应 → body 保留原始文本(RSS/XML provider 用)', async () => {
+    const fetchImpl = async () => ({
+      status: 200,
+      json: async () => { throw new SyntaxError('not json'); },
+      text: async () => '<?xml version="1.0"?><rss><channel/></rss>',
+    });
+    const fetchJson = createFetchJsonFor(DEFAULT_SETTINGS, { fetchImpl });
+    await expect(fetchJson('https://example.test/rss')).resolves.toEqual({
+      status: 200,
+      body: '<?xml version="1.0"?><rss><channel/></rss>',
+    });
+  });
+
   it('代理开启且地址合法 → 用代理读取面(注入的 fetch 不再被调用)', async () => {
     const { fetchImpl, calls } = recorder();
     const seen: unknown[] = [];
