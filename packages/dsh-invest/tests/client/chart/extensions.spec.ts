@@ -100,6 +100,7 @@ function applyCorePanels(): void {
       seam: {
         registerSidePanel: (desc) => { captured.panels.push(desc); return () => {}; },
       },
+      dockStripFor: () => () => () => {},
       apiFor: (ctx, header) => panelApiOf(
         (contribution as { id: string }).id,
         ctx as never,

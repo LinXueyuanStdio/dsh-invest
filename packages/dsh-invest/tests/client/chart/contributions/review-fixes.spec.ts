@@ -153,8 +153,10 @@ describe('I9 失败隔离补齐', () => {
   it('图表类型的 icon 是原始 SVG，不派生', () => {
     const seen: Array<Record<string, unknown>> = [];
     applyChartType({ id: 'p:t', label: 'T', icon: '<svg/>' }, {
-      seam: { registerChartType: (d: unknown) => { seen.push(d as Record<string, unknown>); } },
-      unregisterChartType: () => {},
+      seam: {
+        registerChartType: (d: unknown) => { seen.push(d as Record<string, unknown>); },
+        unregisterChartType: () => {},
+      },
       engineApiFor: () => ({}) as never,
       warn: () => {},
     });
@@ -166,6 +168,7 @@ describe('I9 失败隔离补齐', () => {
     applyPanel({ id: 'p:p', title: 'P', icon: 'p:icon', mount: () => {} }, {
       seam: { registerSidePanel: (d: unknown) => { seen.push(d as Record<string, unknown>); return () => {}; } },
       apiFor: () => api as never,
+      dockStripFor: () => () => () => {},
       warn: () => {},
     });
     expect(seen[0]!['icon']).toBe('dsh-invest-p--icon');

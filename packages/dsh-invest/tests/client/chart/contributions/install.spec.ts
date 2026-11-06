@@ -35,8 +35,8 @@ function makeSeams() {
 
 function start(registry: ReturnType<typeof createContributionRegistry>, extra: {
   seams: ReturnType<typeof makeSeams>['seams'];
-  refresh: ReturnType<typeof vi.fn>;
-  warn: ReturnType<typeof vi.fn>;
+  refresh: () => void;
+  warn: (message: string) => void;
 }) {
   return startChartContributions({
     registry,
@@ -44,7 +44,7 @@ function start(registry: ReturnType<typeof createContributionRegistry>, extra: {
     refresh: extra.refresh,
     warn: extra.warn,
     apiFor: () => ({}) as never,
-    dockStripFor: () => () => {},
+    dockStripFor: () => () => () => {},
     engineApiFor: () => ({}) as never,
     claimedLanguages: new Set<string>(),
   });
