@@ -6,7 +6,8 @@
 
 ## Unreleased
 
-- 插件页标题由「投资工作台(开箱装)」改为「大烧货投资」(英文标题同步为 `Dashao Invest`)。
+- 插件页标题由「投资工作台(开箱装)」改为「大烧货投资」(英文 `DSH Invest Workbench`),
+  说明改成一句 slogan + 组件清单(中英各一)。
 - **收齐全部插件包**:`dsh-invest-watchlist` 与 `dsh-invest-pine` 也进了组合,开箱装现在
   覆盖 `packages/` 与 `integrations/` 里所有声明了 `dsh.bundle` 的包(共十四个)。
   `scripts/verify.mjs` 的「磁盘上有、这里没有」判据随之从「名字前缀是 provider」改成
