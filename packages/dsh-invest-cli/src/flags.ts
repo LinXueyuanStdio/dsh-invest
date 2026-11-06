@@ -384,8 +384,10 @@ function unknownFlag(name: string, specs: readonly FlagSpec[]): string {
 /**
  * 提示里的开关写法。保留名**不能**当成可用的开关列出来:它在 `parseGlobal` 那层
  * 会被全局开关吞掉,用户照着提示敲只会绕回同一句错误。把 `--args` 直接写在这里。
+ *
+ * `help` 也用它：动作帮助里印出来的开关与实际能敲的必须是同一个形状。
  */
-function renderFlag(spec: FlagSpec): string {
+export function renderFlag(spec: FlagSpec): string {
   return RESERVED_FLAGS.includes(spec.flag)
     ? `--${spec.flag}（请用 --args 传）`
     : `--${spec.flag}`;

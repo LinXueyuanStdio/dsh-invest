@@ -16,13 +16,19 @@ import type { EndpointRecord } from 'dsh-invest';
  */
 
 /**
- * 端点目录：`$DSH_HOME/invest/hosts`，`DSH_HOME` 缺省 `~/.dsh`。
+ * `$DSH_HOME`，缺省 `~/.dsh`。
  *
- * 不复用核心的 `hostsDir()`：那会把核心拖进运行期（本包对核心只有类型依赖）。
- * 规则只有这一行，两处各自实现比多一条运行期依赖便宜。
+ * 端点目录（`invest/hosts`）与湖写锁（`invest/lake`）共用这一处解析：两个 home
+ * 概念会让 CLI 和宿主各看各的目录。不复用核心的 `dshHome()`：那会把核心拖进
+ * 运行期（本包对核心只有类型依赖），而规则只有这一行。
  */
+export function dshHome(env: NodeJS.ProcessEnv): string {
+  return env.DSH_HOME ?? join(homedir(), '.dsh');
+}
+
+/** 端点目录：`$DSH_HOME/invest/hosts`。 */
 export function endpointsDir(env: NodeJS.ProcessEnv): string {
-  return join(env.DSH_HOME ?? join(homedir(), '.dsh'), 'invest', 'hosts');
+  return join(dshHome(env), 'invest', 'hosts');
 }
 
 /**

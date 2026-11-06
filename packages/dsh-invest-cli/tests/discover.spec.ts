@@ -6,6 +6,7 @@ import type { EndpointRecord } from 'dsh-invest';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 
 import { discover, type DiscoveryOptions } from '../src/discover.ts';
+import { SpawnError } from '../src/spawn.ts';
 
 /** 比任何内核允许的 pid 都大：`kill(pid, 0)` 必然失败，用例不依赖机器状态。 */
 const DEAD_PID = 2_147_483_646;
@@ -130,6 +131,36 @@ it('同一个 workspace 里取 startedAt 最新的', async () => {
     ok: true,
     connection: { origin: 'http://127.0.0.1:2222', mode: 'file' },
   });
+});
+
+it('desktop profile 不能 spawn：用法错误 2，不是「起不来」5', async () => {
+  const dir = await endpointDirWith([]);
+  const found = await discover(
+    options({
+      endpointDir: dir,
+      fetchImpl: unreachableFetch,
+      noSpawn: false,
+      spawnHost: async () => {
+        throw new SpawnError('unsupported-profile', 'desktop profile 由 Electron 应用独占管理');
+      },
+    }),
+  );
+
+  expect(found).toMatchObject({ ok: false, code: 2 });
+  if (!found.ok) expect(found.message).toContain('desktop');
+});
+
+it('连上的宿主没有 stop：只有自己起的才允许停（绝不杀用户的 GUI）', async () => {
+  const dir = await endpointDirWith([record({ origin: 'http://127.0.0.1:1111' })]);
+  const found = await discover(
+    options({ endpointDir: dir, fetchImpl: async () => manifestResponse() }),
+  );
+
+  expect(found).toMatchObject({ ok: true, connection: { mode: 'file' } });
+  if (found.ok) {
+    expect(found.stop).toBeUndefined();
+    expect(found.pid).toBeUndefined();
+  }
 });
 
 it('探测失败的记录换下一条，第一条成功的赢', async () => {

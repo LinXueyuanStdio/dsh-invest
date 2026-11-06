@@ -6,6 +6,7 @@ import { hostUrl, type HostConnection } from './client.ts';
 import { endpointsDir, isAlive, readEndpoint, readEndpoints } from './endpoint.ts';
 import { EXIT } from './exit.ts';
 import { liveWriter } from './sentinel.ts';
+import { SpawnError } from './spawn.ts';
 
 /**
  * 发现宿主：按固定顺序试，第一个成功的赢（spec §4）。
@@ -16,7 +17,7 @@ import { liveWriter } from './sentinel.ts';
  * 4. `$DSH_HOME/invest/hosts/*.json` —— 桌面 App 与 `dsh web` 可能同时在跑；
  * 5. `DSH_WEB_URL` —— 有宿主在跑却没有端点记录（旧版本），**不 spawn**；
  * 6. 湖写锁哨兵 —— 上一代宿主不写端点记录，但它握着湖写锁；**不 spawn**；
- * 7. spawn —— Task 12 接；本任务只留注入点，生产路径返回"没有找到宿主"。
+ * 7. spawn —— 没有宿主就起一个（`--no-spawn` 时跳过）。
  *
  * 第 4 步的排序只是**偏好**：桌面 App 记录的 workspace 常常是 App 自己的 cwd，
  * 匹配不上是常态，所以匹配不上的记录仍然要试。
@@ -26,8 +27,8 @@ import { liveWriter } from './sentinel.ts';
 const PROBE_TIMEOUT_MS = 500;
 
 /**
- * 起宿主的接缝。真正的实现（`spawn.ts`）在 Task 12；这里只定义形状，
- * 让 `discover` 的调用方可以注入一个替身。
+ * 起宿主的接缝。生产实现是 `spawn.ts` 的 `spawnHost`；用例注入替身，
+ * 于是发现顺序的测试不需要真的起一个 `dsh`。
  */
 export type SpawnHost = (options: {
   profile: string;
@@ -53,7 +54,11 @@ export interface DiscoveryOptions {
 }
 
 export type DiscoveryResult =
-  | { ok: true; connection: HostConnection }
+  /**
+   * `stop` / `pid` **只在自己起的宿主上出现**。连上的宿主一律不碰 —— 那可能是
+   * 用户正开着的 GUI，而"用完就杀"会把他的界面带走。
+   */
+  | { ok: true; connection: HostConnection; pid?: number; stop?: () => Promise<void> }
   | { ok: false; code: number; message: string };
 
 export async function discover(options: DiscoveryOptions): Promise<DiscoveryResult> {
@@ -128,7 +133,7 @@ export async function discover(options: DiscoveryOptions): Promise<DiscoveryResu
     };
   }
 
-  // 7. spawn 是 Task 12。注入点先留着：`--no-spawn` 或没有实现时都落到下面这句。
+  // 7. spawn。`--no-spawn`（或没有实现可注入）时落到「没有找到宿主」。
   if (!options.noSpawn && options.spawnHost !== undefined) {
     try {
       const spawned = await options.spawnHost({
@@ -140,8 +145,14 @@ export async function discover(options: DiscoveryOptions): Promise<DiscoveryResu
       return {
         ok: true,
         connection: { origin: spawned.origin, token: spawned.token, mode: 'spawned' },
+        pid: spawned.pid,
+        stop: spawned.stop,
       };
     } catch (error) {
+      // `desktop` 是参数选择错了，不是"起不来"：用法错误 2 比"连不上"更接近事实。
+      if (error instanceof SpawnError && error.kind === 'unsupported-profile') {
+        return { ok: false, code: EXIT.usage, message: error.message };
+      }
       return {
         ok: false,
         code: EXIT.unreachable,

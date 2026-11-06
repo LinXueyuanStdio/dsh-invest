@@ -160,7 +160,7 @@ function capture(): { io: IO; out: string[]; err: string[] } {
   };
 }
 
-it('list：argv → 发现端点记录 → GET /actions → 一行一个 name + title', async () => {
+it('list：argv → 发现端点记录 → GET /actions → 按组，一行一个动作', async () => {
   const { io, out, err } = capture();
 
   const code = await main(['list'], io);
@@ -168,7 +168,7 @@ it('list：argv → 发现端点记录 → GET /actions → 一行一个 name + 
   expect(code).toBe(0);
   expect(err).toEqual([]);
   expect(out.join('')).toBe(
-    'account.list  列出账户\n' + 'trade.place  下单\n',
+    'account\n' + '  list  列出账户\n' + 'trade\n' + '  place  下单\n',
   );
   const listing = seen.filter((one) => one.path === '/actions').at(-1);
   expect(listing?.token).toBe(SECRET);

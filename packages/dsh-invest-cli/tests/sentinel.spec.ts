@@ -95,6 +95,12 @@ it('lakeLockPaths：home 与 workspace 两条候选，home 在前', () => {
   ]);
 });
 
+it('lakeLockPaths：workspace 为空串时只剩 home（核心 lakeRoot 也跳过工作区分支）', () => {
+  expect(lakeLockPaths({ DSH_HOME: home }, '')).toEqual([
+    join(home, 'invest', 'lake', '.writer.lock'),
+  ]);
+});
+
 it('默认判据用 kill(pid, 0)：本进程持有的锁就是活写者', async () => {
   const path = await homeLock(lockOf(process.pid));
 

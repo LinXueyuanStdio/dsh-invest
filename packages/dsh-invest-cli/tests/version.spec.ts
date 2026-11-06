@@ -9,6 +9,9 @@ function fakeIO(overrides: Partial<IO> = {}): IO {
     stderr: () => {},
     env: {},
     cwd: process.cwd(),
+    spawnHost: async () => {
+      throw new Error('静态帮助不该起宿主');
+    },
     ...overrides,
   };
 }
@@ -27,15 +30,8 @@ it('--help / -h 打印静态用法，退出码 0，不写 stderr', async () => {
     const code = await main([flag], fakeIO({ stdout: (s) => out.push(s), stderr: (s) => err.push(s) }));
     expect(code).toBe(0);
     expect(out.join('')).toContain('version');
+    // `help` 与 `doctor` 也在这份用法里 —— 静态帮助是它们的入口。
+    expect(out.join('')).toContain('doctor');
     expect(err).toEqual([]);
   }
-});
-
-it('尚未实现的命令写 stderr 并回退出码 2', async () => {
-  const out: string[] = [];
-  const err: string[] = [];
-  const code = await main(['doctor'], fakeIO({ stdout: (s) => out.push(s), stderr: (s) => err.push(s) }));
-  expect(code).toBe(2);
-  expect(err.join('')).toContain('尚未实现');
-  expect(out).toEqual([]);
 });

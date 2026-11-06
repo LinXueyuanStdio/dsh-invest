@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
+
+import { dshHome } from './endpoint.ts';
 
 /**
  * 湖写锁哨兵：认不出宿主时，也**不许**起第二个。
@@ -23,14 +24,14 @@ import { join } from 'node:path';
  * `.dsh/invest/lake` 存在时优先，否则用 `$DSH_HOME/invest/lake`。核心按"目录存在"
  * 选边，CLI 两处都看 —— 猜错边的代价是多一次 `readFile`，漏看一边的代价是抢锁。
  *
- * 不复用核心的 `lakeRoot`：那会把核心拖进运行期（本包对核心只有类型依赖），
- * `DSH_HOME ?? ~/.dsh` 也只有这一行。
+ * `workspace === ''` 时只剩 home 那条：核心的 `lakeRoot` 对空 workspace 也是跳过
+ * 工作区分支的。否则 `join('', '.dsh', …)` 会得到一个**相对进程 cwd** 的路径，
+ * 那会把"当前目录下的锁"读成一个不存在的湖的写者。
  */
 export function lakeLockPaths(env: NodeJS.ProcessEnv, workspace: string): readonly string[] {
-  return [
-    join(env.DSH_HOME ?? join(homedir(), '.dsh'), 'invest', 'lake', '.writer.lock'),
-    join(workspace, '.dsh', 'invest', 'lake', '.writer.lock'),
-  ];
+  const home = join(dshHome(env), 'invest', 'lake', '.writer.lock');
+  if (workspace === '') return [home];
+  return [home, join(workspace, '.dsh', 'invest', 'lake', '.writer.lock')];
 }
 
 /**
