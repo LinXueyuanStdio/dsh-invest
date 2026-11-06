@@ -48,7 +48,7 @@ e2e runner 已经把核心 + 腾讯 + 东财 + 其余 provider 装进临时 web 
 | 确定性 | `page.route('**/dsh-invest/detail/*/<ticker>/<section>*')` 注入固定信封；mock 只匹配 600519，避免默认 BTCUSDT 的初始请求消费序列 |
 | 符号准备 | `seedTencentSymbol` 优先用 chart API 把 `symbol` 写成 `TENCENT.HOST:600519`；已经是这只票就不 reload（reload 会提前消费 route 序列）；API 失败回退 symbol picker |
 | 不绑价格 | 只断言出现/顺序/计数/状态；盘口用固定 10.00/11.00 |
-| 自动推送 | 首屏仍走 HTTP（可 page.route 注入）；后续由宿主 `/dsh-invest/detail/ws` 推、5min 一轮 |
+| 自动推送 | 首屏仍走 HTTP（可 page.route 注入）；后续由宿主 `/dsh-invest/detail/ws` 推。REST 源 5min 一轮，Binance 盘口直接订阅上游 `depth5@100ms` |
 | 持久化证据 | 读临时工作区 `.dsh-invest/charts/*/chart.json` 的 `extensions.dshInvest.detail.activeTab` |
 | 截图 | 关键帧 `e2e/stock_detail/screenshots/`；运行期全量在 `artifacts/e2e/results-*` |
 
