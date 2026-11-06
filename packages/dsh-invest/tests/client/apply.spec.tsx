@@ -250,9 +250,10 @@ describe('没有语言插件时的界面', () => {
       expect(injected[0]?.id).toBe('dsh-invest-styles');
       expect(injected[0]?.textContent).toContain('.dsh-invest-root');
       expect(/(^|\n)\s*body\s*\{/.test(injected[0]?.textContent ?? '')).toBe(false);
-      // 容器查询是响应式的实现方式(面板宽度跟随侧栏,视口宽度不变)。
+      // 布局断点走容器查询(面板宽度跟随侧栏,视口宽度不变);媒体查询只留给
+      // 输入能力((pointer: coarse)),宽度查询一律不许出现。
       expect(injected[0]?.textContent).toContain('@container dsh-invest');
-      expect(injected[0]?.textContent).not.toContain('@media');
+      expect(injected[0]?.textContent).not.toMatch(/@media[^{]*\((?:min-|max-)?width\s*[<>=:)]/);
     } finally {
       if (had) globalThis.document = previous;
       else Reflect.deleteProperty(globalThis, 'document');

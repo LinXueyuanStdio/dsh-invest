@@ -12,6 +12,13 @@
  * **包含块** —— 覆盖层留在原地就只盖住右侧栏。`Modal` 自己 portal 到 `document.body`,
  * 这条副作用因此不再适用。
  *
+ * ## 手机上是两级页面
+ *
+ * 侧栏 168px(窄档 148px)在 342px 的对话框里占掉四成,剩下的正文只有十来个字宽 ——
+ * 表格与输入框会被折成一列竖条。所以窄容器(CSS 的 `@container`,不是视口断点)
+ * 把同一份 DOM 改成两级页面:先是一张分区列表,点进去是分区内容,页面栏给「返回」。
+ * 桌面端由同一套 CSS 忽略 `data-view`、把列表放回左侧 —— 只有一份状态,不按宽度分叉渲染。
+ *
  * ## 状态归属
  *
  * 对话框只改**草稿**:真正的保存由页面交给 `shell.settings.write`(宿主规整后的
@@ -23,7 +30,18 @@
 
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
-import { Bitcoin, Database, History, Info, Network, SlidersHorizontal, Wallet, X } from 'lucide-react';
+import {
+  Bitcoin,
+  ChevronLeft,
+  ChevronRight,
+  Database,
+  History,
+  Info,
+  Network,
+  SlidersHorizontal,
+  Wallet,
+  X,
+} from 'lucide-react';
 import type { UpdateCheckResult } from '../../shared/about.ts';
 import { DEFAULT_LOCALE, resolveText, type LocalizedText } from '../../shared/locale.ts';
 import type { PluginSourceInfo } from '../../shared/sources.ts';
@@ -56,7 +74,7 @@ import type { TradingApi } from '../trading-api.ts';
 import { TradingAccounts } from './trading-accounts.tsx';
 import { ExchangeConnections } from './exchange-connections.tsx';
 
-/** 三个 tab;顺序即渲染顺序。 */
+/** 分区页签;顺序即渲染顺序。 */
 const TABS = [
   { id: 'general', label: 'prefs.tab.general', Icon: SlidersHorizontal },
   { id: 'replay', label: 'prefs.tab.replay', Icon: History },
@@ -70,6 +88,13 @@ const TABS = [
 /** tab id。 */
 export type SettingsTabId = (typeof TABS)[number]['id'];
 type TabId = SettingsTabId;
+
+/**
+ * 手机上同时只画一页:分区列表,或某个分区的内容。
+ *
+ * 桌面端两页同屏,这个值只落到 `data-view` 上,由 CSS 决定要不要理它。
+ */
+type View = 'index' | 'panel';
 
 /** 「添加自定义数据源」表单的草稿。 */
 interface AddDraft {
@@ -145,6 +170,11 @@ export function PreferencesDialog({
   build,
 }: PreferencesDialogProps): ReactElement {
   const [tab, setTab] = useState<TabId>(initialTab ?? 'general');
+  /**
+   * 手机上停在列表页还是内容页。**不按宽度初始化**:未知宽度时两页都在 DOM 里,
+   * 由 CSS 决定画哪个;显式指定了分区就落在内容页,没指定就先看列表。
+   */
+  const [view, setView] = useState<View>(initialTab === undefined ? 'index' : 'panel');
   const [draft, setDraft] = useState<InvestSettings | undefined>(settings);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | undefined>(undefined);
@@ -162,6 +192,13 @@ export function PreferencesDialog({
   const [pluginLoaded, setPluginLoaded] = useState(false);
   const [pluginReload, setPluginReload] = useState(0);
   const firstControl = useRef<HTMLButtonElement | null>(null);
+  /** 手机页面栏的标题:内容页要让屏幕阅读器读出「现在在哪个分区」。 */
+  const headTitle = useRef<HTMLHeadingElement | null>(null);
+  /** 内容页的滚动容器。换分区要回到顶部,否则新分区从上一页的滚动位置开始。 */
+  const body = useRef<HTMLDivElement | null>(null);
+  /** 按分区存页签按钮:返回列表时把焦点放回「刚离开的那个分区」。 */
+  const tabButtons = useRef(new Map<TabId, HTMLButtonElement>());
+  const firstRender = useRef(true);
   // 重新读取成功后把草稿换成宿主给的那份(失败时不会走到这里)。
   useEffect(() => { setDraft(settings); }, [settings]);
 
@@ -186,8 +223,38 @@ export function PreferencesDialog({
     return () => { cancelled = true; };
   }, [loadSources, pluginReload]);
 
-  // 打开即聚焦第一个控件(键盘用户不必先 Tab 一圈才能离开 Esc 之外的路径)。
-  useEffect(() => { firstControl.current?.focus(); }, []);
+  /*
+   * 打开即聚焦第一个控件(键盘用户不必先 Tab 一圈才能离开 Esc 之外的路径)。
+   * 手机的内容页把列表藏起来了,那个页签此时不可聚焦;页面栏标题只在窄容器里可见,
+   * 所以在桌面上这一步是空操作、焦点仍落在页签上,而手机上轮到标题接住焦点。
+   */
+  useEffect(() => {
+    headTitle.current?.focus();
+    firstControl.current?.focus();
+  }, []);
+
+  /* 两级页面切换后,原来拿着焦点的控件会被 CSS 藏掉(列表页藏内容、内容页藏列表)。
+   * 焦点跟着可见的那一侧走:内容页落到标题上(读屏会念出分区名),返回列表时落回
+   * 刚才那个分区。桌面端这两个落点都不显示,focus() 是空操作 —— 焦点留在用户点的控件上。 */
+  useEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false;
+      return;
+    }
+    if (view === 'index') tabButtons.current.get(tab)?.focus();
+    else headTitle.current?.focus();
+  }, [view, tab]);
+
+  /* 换一个分区就从顶部开始读。写 scrollTop 而不是 scrollTo:jsdom 没有后者。 */
+  useEffect(() => {
+    if (view === 'panel' && body.current !== null) body.current.scrollTop = 0;
+  }, [view, tab]);
+
+  /** 进入一个分区(手机上是「点一行」;桌面上就是切页签)。 */
+  const openTab = (id: TabId): void => {
+    setTab(id);
+    setView('panel');
+  };
 
   /** 只改一项内置源。 */
   const patchBuiltin = (id: string, patch: Partial<BuiltinProviderSettings>): void => {
@@ -958,6 +1025,17 @@ export function PreferencesDialog({
             ? tradingPanel
             : aboutPanel();
 
+  /*
+   * 还没读到设置时列表是空的(没有分区可点),手机上必须先把内容页画出来,
+   * 否则「正在读取 / 重试」会被列表页挡掉 —— 那正是数据态约定不允许的永恒空屏。
+   */
+  const shown: View = draft === undefined ? 'panel' : view;
+  const headText = t(
+    shown === 'index'
+      ? 'prefs.title'
+      : (TABS.find((entry) => entry.id === tab)?.label ?? 'prefs.title'),
+  );
+
   return (
     <Modal
       open
@@ -966,7 +1044,32 @@ export function PreferencesDialog({
       onClose={onClose}
       className="dsh-invest-dialog"
     >
-        <div className="dsh-invest-dialog-layout">
+        {/*
+         * 页面栏。桌面上它是右上角那颗关闭按钮(标题与返回藏起来),手机上它是
+         * 整条:返回 / 分区名 / 关闭。
+         */}
+        <header className="dsh-invest-dialog-head">
+          {shown === 'panel' ? (
+            <button
+              type="button"
+              className="dsh-invest-dialog-back"
+              aria-label={t('prefs.back')}
+              onClick={() => { setView('index'); }}
+            >
+              <ChevronLeft size={20} strokeWidth={1.8} aria-hidden="true" />
+            </button>
+          ) : null}
+          <h2 className="dsh-invest-dialog-head-title" tabIndex={-1} ref={headTitle}>{headText}</h2>
+          <button
+            type="button"
+            className="dsh-invest-dialog-close"
+            aria-label={t('prefs.close')}
+            onClick={onClose}
+          >
+            <X size={15} strokeWidth={1.8} aria-hidden="true" />
+          </button>
+        </header>
+        <div className="dsh-invest-dialog-layout" data-view={shown}>
           <aside className="dsh-invest-dialog-sidebar">
             {draft === undefined ? null : (
               <div
@@ -983,25 +1086,27 @@ export function PreferencesDialog({
                     className="dsh-invest-dialog-tab"
                     aria-selected={tab === entry.id}
                     data-active={tab === entry.id}
-                    ref={index === 0 ? firstControl : undefined}
-                    onClick={() => { setTab(entry.id); }}
+                    ref={(element) => {
+                      if (element === null) tabButtons.current.delete(entry.id);
+                      else tabButtons.current.set(entry.id, element);
+                      if (index === 0) firstControl.current = element;
+                    }}
+                    onClick={() => { openTab(entry.id); }}
                   >
                     <entry.Icon className="dsh-invest-dialog-tab-icon" size={14} strokeWidth={1.8} aria-hidden="true" />
                     <span>{t(entry.label)}</span>
+                    <ChevronRight
+                      className="dsh-invest-dialog-tab-chevron"
+                      size={16}
+                      strokeWidth={1.8}
+                      aria-hidden="true"
+                    />
                   </button>
                 ))}
               </div>
             )}
           </aside>
           <section className="dsh-invest-dialog-main">
-            <button
-              type="button"
-              className="dsh-invest-dialog-close"
-              aria-label={t('prefs.close')}
-              onClick={onClose}
-            >
-              <X size={15} strokeWidth={1.8} aria-hidden="true" />
-            </button>
             {draft === undefined ? (
               <div className="dsh-invest-dialog-state">
                 <p className="dsh-invest-dialog-hint">
@@ -1014,7 +1119,7 @@ export function PreferencesDialog({
                 </div>
               </div>
             ) : (
-              <div className="dsh-invest-dialog-body">
+              <div className="dsh-invest-dialog-body" ref={body}>
                 {panel}
                 {saveError === undefined ? null : <p className="dsh-invest-dialog-error">{saveError}</p>}
               </div>

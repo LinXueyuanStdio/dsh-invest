@@ -48,6 +48,7 @@ function render(overrides: {
   checkUpdate?: () => Promise<UpdateCheckResult>;
   loadSources?: () => Promise<readonly import('../../../src/shared/sources.ts').PluginSourceInfo[]>;
   trading?: TradingApi;
+  initialTab?: 'general' | 'replay' | 'proxy' | 'data' | 'exchange' | 'trading' | 'about';
 } = {}): Rendered {
   const onSave = vi.fn(overrides.onSave ?? (async (next: InvestSettings) => next));
   const onClose = vi.fn();
@@ -71,6 +72,7 @@ function render(overrides: {
     checkUpdate,
     loadSources,
     ...(overrides.trading === undefined ? {} : { trading: overrides.trading }),
+    ...(overrides.initialTab === undefined ? {} : { initialTab: overrides.initialTab }),
     version: '1.2.3',
     build: '2026-01-01 00:00:00',
   }));
@@ -214,6 +216,72 @@ describe('结构与打开', () => {
     expect(text).toContain(interpolate(DICT_ZH['prefs.loadFailed'], { message: '磁盘不可读' }));
     await click(q('.dsh-invest-dialog-state .dsh-invest-dialog-button'));
     expect(onRetry).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+});
+
+/*
+ * 窄容器里同一份 DOM 变成两级页面(见 preferences-dialog.tsx 的文件头)。jsdom 不跑
+ * 样式表,所以这里钉的是**状态与结构**:画哪一页由 data-view 决定,CSS 只负责读它。
+ */
+describe('手机上的两级页面', () => {
+  /** 页面栏标题。 */
+  function headTitle(): string {
+    return q('.dsh-invest-dialog-head-title').textContent ?? '';
+  }
+
+  it('没指定分区时先停在列表页:页面栏是「设置 + 关闭」,没有返回', () => {
+    const { view } = render();
+    expect(q('.dsh-invest-dialog-layout').getAttribute('data-view')).toBe('index');
+    expect(headTitle()).toBe(DICT_ZH['prefs.title']);
+    expect(qa('.dsh-invest-dialog-back')).toEqual([]);
+    expect(q('.dsh-invest-dialog-close').getAttribute('aria-label')).toBe(DICT_ZH['prefs.close']);
+    view.unmount();
+  });
+
+  it('指定了分区就直接落在内容页(深链接不必再过一遍列表)', () => {
+    const { view } = render({ initialTab: 'data' });
+    expect(q('.dsh-invest-dialog-layout').getAttribute('data-view')).toBe('panel');
+    expect(headTitle()).toBe(DICT_ZH['prefs.tab.data']);
+    view.unmount();
+  });
+
+  it('点分区进内容页;返回回到列表,焦点落回刚离开的那个分区', async () => {
+    const { view } = render();
+    await tab(DICT_ZH['prefs.tab.data']);
+    expect(q('.dsh-invest-dialog-layout').getAttribute('data-view')).toBe('panel');
+    expect(headTitle()).toBe(DICT_ZH['prefs.tab.data']);
+    const back = q('.dsh-invest-dialog-back');
+    expect(back.getAttribute('aria-label')).toBe(DICT_ZH['prefs.back']);
+
+    await click(back);
+    expect(q('.dsh-invest-dialog-layout').getAttribute('data-view')).toBe('index');
+    expect(headTitle()).toBe(DICT_ZH['prefs.title']);
+    const active = qa('.dsh-invest-dialog-tab').find((one) => one.dataset.active === 'true');
+    expect(active?.textContent).toBe(DICT_ZH['prefs.tab.data']);
+    // 返回后光标不能掉到 body 上:原来的页签被 CSS 藏了,焦点必须跟着走。
+    expect(document.activeElement).toBe(active);
+    view.unmount();
+  });
+
+  it('内容页的标题接住焦点,读屏能念出「现在在哪个分区」', async () => {
+    const { view } = render();
+    await tab(DICT_ZH['prefs.tab.proxy']);
+    expect(document.activeElement).toBe(q('.dsh-invest-dialog-head-title'));
+    view.unmount();
+  });
+
+  it('设置还没读到时不会停在空的列表页(那样「正在读取」永远看不到)', () => {
+    const { view } = render({ settings: undefined });
+    expect(q('.dsh-invest-dialog-layout').getAttribute('data-view')).toBe('panel');
+    expect(q('.dsh-invest-dialog-state').textContent).toContain(DICT_ZH['prefs.loading']);
+    view.unmount();
+  });
+
+  it('七个分区始终都在列表里(两级页面不靠删 DOM 实现)', () => {
+    const { view } = render({ initialTab: 'data' });
+    expect(qa('.dsh-invest-dialog-tab')).toHaveLength(7);
+    expect(q('[role="tablist"]').getAttribute('aria-orientation')).toBe('vertical');
     view.unmount();
   });
 });

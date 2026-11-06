@@ -165,6 +165,7 @@ export const DICT_ZH = {
   'prefs.close': '关闭',
   'prefs.title': '设置',
   'prefs.tabs': '设置分区',
+  'prefs.back': '返回',
   'prefs.tab.replay': '回放',
   'prefs.replay.desc': '图表回放的默认行为。回放本身由 Vela 内置的回放引擎驱动。',
   'prefs.replay.speed': '回放速度',
