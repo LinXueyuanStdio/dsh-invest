@@ -13,13 +13,14 @@ import { describe, expect, test, vi } from 'vitest';
 import {
   INVEST_API_VERSION,
   ROUTE_PREFIX,
+  actionFaceOf,
   apply,
   createInvestHandler,
   name,
   type HostActionFace,
 } from '../../src/index.ts';
 import { createActionRegistry } from '../../src/shared/actions/registry.ts';
-import { failure } from '../../src/shared/actions.ts';
+import { codedError, failure } from '../../src/shared/actions.ts';
 import { createTradingRuntime } from '../../src/host/trading/runtime.ts';
 import { DEFAULT_RISK_LIMITS, parseAccount, parseStrategy } from '../../src/shared/trading/index.ts';
 import { DEFAULT_PREFS } from '../../src/shared/prefs.ts';
@@ -467,6 +468,57 @@ describe('POST /actions/:name', () => {
     const res = await post('/actions/chart.set_symbol', { args: {} });
     expect(res.statusCode).toBe(200);
     expect(JSON.parse(res.body)).toMatchObject({ ok: false, code: 'action-unknown' });
+  });
+
+  /*
+   * 这几条必须走**真的** `actionFaceOf`:替身把参数校验与带码翻译都省了,而
+   * 「HTTP 派发面绕过宿主侧校验」正是终审发现的那个洞(参数错/过期提交/缺引擎
+   * 全被折成 script-error,退出码从 2/9/8 变成 3)。
+   */
+  const strictRegistry = createActionRegistry();
+  strictRegistry.register({
+    name: 'strict.echo',
+    side: 'host',
+    title: '严格回显',
+    args: { type: 'object', required: ['x'], properties: { x: { type: 'string' } } },
+    idempotency: 'pure',
+    run: async (args) => ({ echoed: (args as { x: string }).x }),
+  });
+  strictRegistry.register({
+    name: 'chart.commit',
+    side: 'host',
+    title: '提交图表',
+    args: { type: 'object' },
+    idempotency: 'mutable',
+    run: async () => {
+      throw codedError('stale-revision', '图表已被别人改过', 7);
+    },
+  });
+  const strictHandler = createInvestHandler(DEFAULT_PREFS, undefined, {
+    actions: actionFaceOf(strictRegistry),
+    cliToken: 't',
+  });
+  const postStrict = (path: string, body: unknown) =>
+    request(strictHandler as Handler, {
+      method: 'POST',
+      url: path,
+      headers: { 'content-type': 'application/json', 'x-dsh-invest-token': 't' },
+      body: JSON.stringify(body),
+    });
+
+  test('参数不过 schema → bad-args：HTTP 派发面不能绕过宿主侧预校验', async () => {
+    const res = await postStrict('/actions/strict.echo', { args: {} });
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body)).toMatchObject({ ok: false, code: 'bad-args' });
+    // 合法调用仍然执行:拒绝的是参数,不是整条动作。
+    const ok = await postStrict('/actions/strict.echo', { args: { x: 'v' } });
+    expect(JSON.parse(ok.body)).toEqual({ ok: true, result: { echoed: 'v' } });
+  });
+
+  test('带码的抛出保留自己的码：stale-revision 不被折成 script-error', async () => {
+    const res = await postStrict('/actions/chart.commit', { args: {} });
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body)).toMatchObject({ ok: false, code: 'stale-revision' });
   });
 
   test('缺令牌 / 令牌不对 → 403，且不执行动作；GET /actions 同样要令牌', async () => {

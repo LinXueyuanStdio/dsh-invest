@@ -9,7 +9,7 @@ import type { HostClient, HostConnection } from './client.ts';
 import { EXIT } from './exit.ts';
 import { renderFlag, type GlobalFlags } from './flags.ts';
 import { commandOf, findAction, flagSpecsOf } from './manifest.ts';
-import { renderJson } from './render.ts';
+import { projectFields, renderJson, renderText } from './render.ts';
 import { sessionIdOf } from './session.ts';
 
 /**
@@ -41,7 +41,8 @@ export const USAGE = `用法: dsh-invest <command> [options]
   --workspace <dir>     本次写进哪个工作区（缺省 cwd）
   --profile <name>      spawn 用的 DSH profile，缺省 web（desktop 由桌面应用独占）
   --no-spawn            没有宿主也不起进程
-  --keep                起过的宿主留给它自己跑（默认随 CLI 退出被收掉）
+  --keep                起过的宿主留给它自己跑（默认随 CLI 退出被收掉）。它是短命采样器：
+                        账户采样与触发盯价随进程结束而停，别把它当成常驻服务
   --url <url> --token <token> --endpoint <file>   直接指定宿主，跳过发现
   --timeout <ms> --start-timeout <ms>             请求 / 起宿主的超时
   --verbose --quiet
@@ -85,9 +86,17 @@ export async function runList(
     if (!selected.ok) return fail(io, globals, EXIT.usage, selected.message);
 
     if (globals.json) {
-      // 原始 manifest：不套信封、不裁字段 —— `| jq '.actions'` 要能直接工作。
-      // `--group` 只筛 actions，宿主字段原样留着。
-      io.stdout(`${renderJson({ ...manifest, actions: selected.actions })}\n`);
+      // 原始 manifest：不套信封（`| jq '.actions'` 要能直接工作），但 `--fields`
+      // 与文本模式同一套投影规则（spec §7：两种输出模式都生效）。
+      const payload = { ...manifest, actions: selected.actions };
+      const value = globals.fields === undefined ? payload : projectFields(payload, globals.fields);
+      io.stdout(`${renderJson(value)}\n`);
+      return EXIT.ok;
+    }
+
+    if (globals.fields !== undefined) {
+      // 文本模式同样受 `--fields` 约束：用户要的是投影后的字段，不是分组视图。
+      io.stdout(`${renderText(projectFields({ ...manifest, actions: selected.actions }, globals.fields))}\n`);
       return EXIT.ok;
     }
 
@@ -288,7 +297,15 @@ function lakeText(health: DoctorInput['health']): string {
   const lake = isRecord(health.value['lake']) ? health.value['lake'] : undefined;
   if (lake === undefined) return '（宿主没有回报湖状态）';
 
-  const root = typeof lake['root'] === 'string' && lake['root'] !== '' ? lake['root'] : '(根未知)';
+  const rootReported = typeof lake['root'] === 'string' && lake['root'] !== '';
+  const readOnlyReported = typeof lake['readOnly'] === 'boolean';
+  /*
+   * 只回了命中率、没回根与只读的宿主（旧版本）不该被读成 `readOnly: false` ——
+   * 那是把「没报」当成「能写」，正好是 doctor 最该避免的那种猜测。
+   */
+  if (!rootReported && !readOnlyReported) return '未回报（宿主没有回报 lake.root / lake.readOnly）';
+
+  const root = rootReported ? (lake['root'] as string) : '(根未知)';
   const readOnly = lake['readOnly'] === true;
   const writerPid = typeof lake['writerPid'] === 'number' ? lake['writerPid'] : undefined;
   // writerPid 只在只读时有意义：它是握着别人的那把锁的进程。
@@ -362,7 +379,13 @@ function groupOption(
   raw: readonly string[],
 ): { value?: string } | { error: string } {
   if (rest.length > 0) {
-    return { error: `list 不接受位置参数：${rest.join(' ')}（按组过滤用 --group <组>）` };
+    // 动作名恰好叫 `list.xxx` 时，命令面会与内置 `list` 撞名；这一句要能把它
+    // 指向唯一可行的入口，否则用户只会看到「不接受位置参数」而不知道该怎么办。
+    const first = rest[0] ?? '';
+    const callHint = first === '' ? '' : `；若它是一条动作，用 dsh-invest call list.${first}`;
+    return {
+      error: `list 不接受位置参数：${rest.join(' ')}（按组过滤用 --group <组>）${callHint}`,
+    };
   }
 
   let value: string | undefined;

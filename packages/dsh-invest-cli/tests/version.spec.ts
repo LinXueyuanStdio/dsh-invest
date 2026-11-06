@@ -32,6 +32,17 @@ it('--help / -h 打印静态用法，退出码 0，不写 stderr', async () => {
     expect(out.join('')).toContain('version');
     // `help` 与 `doctor` 也在这份用法里 —— 静态帮助是它们的入口。
     expect(out.join('')).toContain('doctor');
+    // spec §4.2：`--keep` 的宿主是短命采样器，帮助里必须说清。
+    expect(out.join('')).toContain('短命采样器');
     expect(err).toEqual([]);
   }
+});
+
+it('version 拒绝多余的位置参数（exit 2），不静默忽略', async () => {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await main(['version', 'extra'], fakeIO({ stdout: (s) => out.push(s), stderr: (s) => err.push(s) }));
+  expect(code).toBe(2);
+  expect(out).toEqual([]);
+  expect(err.join('')).toContain('extra');
 });

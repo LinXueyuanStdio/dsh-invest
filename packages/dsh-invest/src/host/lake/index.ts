@@ -12,7 +12,7 @@ import type { FetchJson } from '../feed/index.ts';
 import { openLakeCache } from './cache.ts';
 import type { LakeCache } from './types.ts';
 import { ensureLake } from './init.ts';
-import { acquireWriterLock, type WriterLock } from './lock.ts';
+import { acquireWriterLock, readWriterPid, type WriterLock } from './lock.ts';
 import { lakeRoot } from './paths.ts';
 import { listSeries, reconcileAll, rebuildCache as rebuildCacheDb } from './reconcile.ts';
 import { createScheduler, type Scheduler } from './scheduler.ts';
@@ -69,6 +69,14 @@ export interface LakeRuntime {
   start(): Promise<void>;
   stop(): Promise<void>;
   deps(): LakeRouteDeps | undefined;
+  /**
+   * 湖的只读视图:根、是否只读、以及**另一个**写者的 pid。
+   *
+   * 与 `deps()` 分开是刻意的:`deps()` 会 `ensureCache()`(建 `_cache/lake.sqlite`),
+   * 而 `/health` 一次都不该因为「看一眼湖」而写盘。`writerPid` 只在只读时出现
+   * —— 非只读意味着锁在本进程手里,报自己的 pid 对调用方没有信息量。
+   */
+  face(): { root: string; readOnly: boolean; writerPid?: number };
   handle(req: HttpRequestLike, res: HttpResponseLike, route: string): Promise<boolean>;
   /** 运行时健康（旧 syncer 状态面下线后的替代：由事实重算，见 `health.ts`）。 */
   status(): { readonly state: MarketHealth['state']; readonly readOnly: boolean };
@@ -402,6 +410,21 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
     };
   };
 
+  /**
+   * 不建缓存、不建目录、不清理锁:只回答「根在哪、谁能写、写的是谁」。
+   *
+   * `readOnly` 的判据与 `deps().readOnly()` 一致(`lock === undefined`),
+   * 但 `writerPid` 的语义反过来:只读时读锁文件,拿**别人**的 pid;自己持锁时
+   * 不给这个字段。deps() 里的 `lock?.pid` 恰好相反 —— 那会让 doctor 在
+   * 「本实例能写」时报一个 pid,真正想知道「谁占着」时反而什么都没有。
+   */
+  const face = (): { root: string; readOnly: boolean; writerPid?: number } => {
+    const readOnly = lock === undefined;
+    if (!readOnly) return { root, readOnly };
+    const writerPid = readWriterPid(root);
+    return writerPid === undefined ? { root, readOnly } : { root, readOnly, writerPid };
+  };
+
   return {
     start(): Promise<void> {
       if (starting !== undefined) return starting;
@@ -485,6 +508,7 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
       lock = undefined;
     },
     deps,
+    face,
     handle: async (req, res, route) => {
       const current = deps();
       if (current === undefined) return false;

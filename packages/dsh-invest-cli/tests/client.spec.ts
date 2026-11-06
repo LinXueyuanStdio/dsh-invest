@@ -205,3 +205,20 @@ it('dispatch 把 args/cwd/sessionId 原样放进请求体，并回 ActionResult'
   ).resolves.toEqual({ ok: true, result: 42 });
   expect(body).toEqual({ args: { strategyId: 'm' }, cwd: '/tmp/ws', sessionId: 's1' });
 });
+
+it('--timeout：fetch 永不落地时按 unreachable 收场，而不是把命令挂住', async () => {
+  const client = connect(
+    { origin: ORIGIN, token: TOKEN, mode: 'url' },
+    {
+      timeoutMs: 40,
+      // 连 signal 都不理:上限必须由客户端自己的计时器落地。
+      fetchImpl: () => new Promise<Response>(() => {}),
+    },
+  );
+  const started = Date.now();
+  const error = await failureOf(() => client.dispatch('account.list', {}, { cwd: '/tmp/ws' }));
+  expect(error.kind).toBe('unreachable');
+  expect(error.message).toContain('超时');
+  // 预算 + 调度宽限,远小于默认的 30s。
+  expect(Date.now() - started).toBeLessThan(2000);
+});

@@ -7,6 +7,7 @@
  * @module dsh-invest/host/lake/lock
  */
 
+import { readFileSync } from 'node:fs';
 import { open, readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -30,6 +31,35 @@ const held = new Set<string>();
 
 function lockPath(root: string): string {
   return join(root, '.writer.lock');
+}
+
+/**
+ * 只读地看写锁是谁的,供 `/health` 回答 `writerPid`。
+ *
+ * 与 {@link acquireWriterLock} 不同,这里**不碰湖、也不清理陈旧锁**:它是给
+ * 健康检查用的只读视图,建目录/开 sqlite/删锁都不该由一次 `GET /health` 触发。
+ * 因此每一次读取都是 best-effort:文件不在、半截 JSON、pid 已死、或持有者就是
+ * 本进程时都返回 `undefined` —— 「说不出是谁」比「报一个错的人」好。
+ * @param root - 湖根。
+ * @param self - 本进程 pid;锁文件属于自己时不算「别的写者」。
+ * @returns 另一个活着的写者 pid;没有就 undefined。
+ */
+export function readWriterPid(root: string, self: number = process.pid): number | undefined {
+  let raw: string;
+  try {
+    raw = readFileSync(lockPath(root), 'utf8');
+  } catch {
+    return undefined;
+  }
+  let pid: unknown;
+  try {
+    pid = (JSON.parse(raw) as { pid?: unknown }).pid;
+  } catch {
+    return undefined;
+  }
+  if (typeof pid !== 'number' || !Number.isInteger(pid) || pid <= 0) return undefined;
+  if (pid === self) return undefined;
+  return pidAlive(pid) ? pid : undefined;
 }
 
 /**

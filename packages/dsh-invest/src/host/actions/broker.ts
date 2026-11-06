@@ -709,10 +709,13 @@ async function runClient(
  *
  * `code` 是**外部给的**:非 Error 的抛出、原型链上的名字(`toString`)都可能在
  * 这里出现,所以只认封闭集合里的码(`isActionErrorCode`),否则当作没带。
+ *
+ * 导出是为了让 `actionFaceOf` 走同一条翻译:CLI 的 HTTP 派发面也执行宿主动作,
+ * 两处各自抄一份判断就会出现「同一动作两个码」。
  * @param error - 被抛出的东西。
  * @returns 合法的失败码;没有就 undefined。
  */
-function thrownCode(error: unknown): ActionErrorCode | undefined {
+export function thrownCode(error: unknown): ActionErrorCode | undefined {
   if (typeof error !== 'object' || error === null) return undefined;
   const code = (error as { code?: unknown }).code;
   return isActionErrorCode(code) ? code : undefined;

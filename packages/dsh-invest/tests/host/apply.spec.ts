@@ -9,12 +9,13 @@
  */
 
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apply, actionFaceOf, type EndpointRecord } from '../../src/index.ts';
 import { createActionRegistry } from '../../src/shared/actions/registry.ts';
+import { codedError } from '../../src/shared/actions.ts';
 
 /** `apply` 的 ctx 参数(宿主契约没有单独导出,从签名取)。 */
 type ApplyCtx = Parameters<typeof apply>[0];
@@ -239,6 +240,56 @@ describe('CLI extras', () => {
       // 测试进程不启动湖(没有写锁),所以这里如实是只读。
       readOnly: true,
     });
+    // 没有别人持锁时不该凭空造一个 pid;而且这次 /health 绝不该建出 sqlite 缓存
+    // —— 健康检查带写盘副作用,正是终审要拆掉的那条。
+    expect(lake).not.toHaveProperty('writerPid');
+    expect(existsSync(join(home, 'invest', 'lake', '_cache', 'lake.sqlite'))).toBe(false);
+  });
+
+  it('/health 的 lake：本实例持锁时 readOnly false 且不带 writerPid', async () => {
+    /*
+     * 测试进程平时不启动湖(VITEST=true)。这条要的正是「锁在本进程手里」,
+     * 所以临时让 apply 走生产分支;start 是后台的,轮询 /health 等锁落定。
+     * 归还 VITEST 不撤回已经开始的 start —— 它的 disposer 在 afterEach 里收。
+     */
+    const savedVitest = process.env['VITEST'];
+    process.env['VITEST'] = 'false';
+    try {
+      ctx = fakeCtx();
+      const applied = ctx;
+      apply(applied as unknown as ApplyCtx, {});
+      await readRecord();
+      let lake: Record<string, unknown> | undefined;
+      await vi.waitFor(async () => {
+        const res = await callRoute(applied.routes, '/health');
+        lake = (JSON.parse(res.body) as { lake?: Record<string, unknown> }).lake;
+        expect(lake).toMatchObject({ readOnly: false });
+      }, { timeout: 5000 });
+      // 持锁的就是自己:报自己的 pid 对「谁占着」没有信息量。
+      expect(lake).not.toHaveProperty('writerPid');
+    } finally {
+      if (savedVitest === undefined) delete process.env['VITEST'];
+      else process.env['VITEST'] = savedVitest;
+    }
+  });
+
+  it('/health 的 lake：只读时 writerPid 是握着锁的另一个进程', async () => {
+    const lakeDir = join(home, 'invest', 'lake');
+    await mkdir(lakeDir, { recursive: true });
+    // 本用例的父进程一定活着,且不可能是自己 —— 用它当「另一个写者」。
+    const otherPid = process.ppid;
+    await writeFile(
+      join(lakeDir, '.writer.lock'),
+      JSON.stringify({ pid: otherPid, at: Date.now() }),
+      'utf8',
+    );
+
+    ctx = fakeCtx();
+    apply(ctx as unknown as ApplyCtx, {});
+    await readRecord();
+    const res = await callRoute(ctx.routes, '/health');
+    const lake = (JSON.parse(res.body) as { lake?: Record<string, unknown> }).lake;
+    expect(lake).toMatchObject({ root: lakeDir, readOnly: true, writerPid: otherPid });
   });
 });
 
@@ -258,14 +309,60 @@ describe('actionFaceOf', () => {
     await expect(face.run('echo', {}, {})).resolves.toEqual({ ok: true, result: { x: 1 } });
   });
 
-  it('名字不存在 / 不是宿主动作 → action-unknown;执行体抛错不吞', async () => {
+  it('名字不存在 / 不是宿主动作 → action-unknown;执行体抛错折成带码的失败', async () => {
     const registry = createActionRegistry();
     registry.register(action('chart.set_symbol', 'client', async () => undefined));
     registry.register(action('boom', 'host', async () => { throw new Error('boom'); }));
     const face = actionFaceOf(registry);
     expect(await face.run('nope', {}, {})).toMatchObject({ ok: false, code: 'action-unknown' });
     expect(await face.run('chart.set_symbol', {}, {})).toMatchObject({ ok: false, code: 'action-unknown' });
-    // 抛错留给路由折成 script-error —— 在这里吞掉,CLI 只会看到一个成功的 undefined。
-    await expect(face.run('boom', {}, {})).rejects.toThrow('boom');
+    // 抛错在这一层翻译成信封(与代理同一个出口):路由只认得 HTTP,再往下折只会
+    // 把带码的失败压成 script-error。
+    expect(await face.run('boom', {}, {})).toMatchObject({
+      ok: false,
+      code: 'script-error',
+      message: 'boom 执行失败:boom',
+    });
+  });
+
+  it('参数不合声明 → bad-args，且执行体不被调用', async () => {
+    const registry = createActionRegistry();
+    let ran = false;
+    registry.register({
+      name: 'strict.echo',
+      side: 'host',
+      title: '严格回显',
+      args: { type: 'object', required: ['x'], properties: { x: { type: 'string' } } },
+      idempotency: 'pure',
+      run: async () => {
+        ran = true;
+        return {};
+      },
+    });
+    const face = actionFaceOf(registry);
+    expect(await face.run('strict.echo', {}, {})).toMatchObject({
+      ok: false,
+      code: 'bad-args',
+      message: 'args 缺少 x',
+    });
+    expect(ran).toBe(false);
+  });
+
+  it('带码的抛出保留自己的码（stale-revision 不被折成 script-error）', async () => {
+    const registry = createActionRegistry();
+    registry.register({
+      name: 'chart.commit',
+      side: 'host',
+      title: '提交图表',
+      args: {},
+      idempotency: 'mutable',
+      run: async () => {
+        throw codedError('stale-revision', '图表已被别人改过', 7);
+      },
+    });
+    expect(await actionFaceOf(registry).run('chart.commit', {}, {})).toMatchObject({
+      ok: false,
+      code: 'stale-revision',
+    });
   });
 });
