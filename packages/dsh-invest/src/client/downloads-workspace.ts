@@ -302,6 +302,8 @@ function taskDetailOf(
   for (const intent of intents) {
     if (intent.finishedAt !== undefined && intent.detail !== undefined) return intent.detail;
   }
+  // 全部已结算且都没有 detail：完成原因就是「完成」，不要回退到旧的失败文案。
+  if (intents.every((intent) => intent.finishedAt !== undefined)) return undefined;
   return lastAttempt?.message;
 }
 

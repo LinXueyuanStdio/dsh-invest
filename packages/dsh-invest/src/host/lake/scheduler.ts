@@ -540,7 +540,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     pruned: ReadonlySet<string>,
     markets: ReadonlyMap<string, Market>,
     suppressions: SuppressionsFile,
-    settlements: SettlementsFile,
+    settlements: SettlementsFile | undefined,
     at: number,
   ): Promise<void> {
     const [completions, attempts] = await Promise.all([
@@ -550,7 +550,8 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     for (const intent of targets) {
       if (intent.target.kind === 'follow') continue;
       // 已有结算事实就不再验覆盖：first-wins 由存储层保证，这里只省一次全序列扫描。
-      if (Object.hasOwn(settlements.items, intent.id)) continue;
+      // 文件坏掉时 `settlements` 为 undefined：仍可冻结 latest completion，只是不写结算。
+      if (settlements !== undefined && Object.hasOwn(settlements.items, intent.id)) continue;
       const market = markets.get(marketKeyOf(intent.venue, intent.marketType));
       if (market === undefined) continue;
       if (isSuppressed(suppressions, { intentId: intent.id })) continue;
@@ -565,23 +566,31 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         ? completionOf(completions, intent.id)
         : undefined;
       if (completion !== undefined) {
-        await settleOnce(root, intent.id, completion.at);
+        if (settlements !== undefined) await settleOnce(root, intent.id, completion.at);
         continue;
       }
       // 被裁剪过的 Intent 只下载了请求全集的一部分；给它写完成就是把没下过的部分
       // 冻结成「不需要了」。
       if (pruned.has(intent.id)) continue;
 
-      const sinceRetry = latestRetryOf(attempts, intent.id);
+      /*
+       * blockedWindows 是「这条序列试过什么」，不是「这个 Intent 试过什么」。同一序列
+       * 上另一个 Intent 的 fatal 会挡住规划器，但读侧 blockedBy 是按 Intent 判的：
+       * 结算若用整条序列的 attempts，会把一个覆盖已经完整的 Intent 永久卡在
+       * 「done 但没有 finishedAt」。这里按 intentId 收窄，与读侧口径一致。
+       */
+      const ownAttempts = attempts.filter((event) => event.intentId === intent.id);
+      const sinceRetry = latestRetryOf(ownAttempts, intent.id);
       if (intent.target.kind === 'latest') {
-        const resolvedTo = await latestResolvedTo(intent, market, attempts, sinceRetry, at);
+        const resolvedTo = await latestResolvedTo(intent, market, ownAttempts, sinceRetry, at);
         if (resolvedTo === undefined) continue;
         await setCompletion(root, intent.id, resolvedTo, at);
-        await settleOnce(root, intent.id, at);
+        if (settlements !== undefined) await settleOnce(root, intent.id, at);
         continue;
       }
+      if (settlements === undefined) continue;
       // 不写 detail：这一层不存 UI 文案（要展示的「已完成」由投影/界面本地化）。
-      if (await rangeCovered(intent, market, attempts, sinceRetry, at)) {
+      if (await rangeCovered(intent, market, ownAttempts, sinceRetry, at)) {
         await settleOnce(root, intent.id, at);
       }
     }
@@ -722,18 +731,19 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         await runItem(item, driver, request, marketKey, state);
       }
 
-      // 结算读不出来时整段跳过 `settleFinished`：本拍不写任何结算事实。latest 的完成
-      // 冻结与结算在同一处以同一个判定写出，所以坏文件修好后再一起做，而不是写半份。
-      if (settlements !== undefined) {
-        await settleFinished(
-          completionTargets,
-          prepared.pruned,
-          markets,
-          suppressions,
-          settlements,
-          at,
-        );
-      }
+      /*
+       * 结算文件坏掉时 `settlements` 为 undefined：仍要跑 `settleFinished`，因为
+       * latest 的 completion 是独立事实，不能因为展示文件坏了就停止冻结；只是不写
+       * settlement。坏文件原样留在盘上，修好后下一拍补结算。
+       */
+      await settleFinished(
+        completionTargets,
+        prepared.pruned,
+        markets,
+        suppressions,
+        settlements,
+        at,
+      );
     },
   };
 }

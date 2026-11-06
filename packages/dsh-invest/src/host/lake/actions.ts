@@ -179,6 +179,10 @@ function intentSummary(intent: Record<string, unknown>): Record<string, unknown>
     seriesDone: select('seriesDone'),
     coveragePct: select('coveragePct'),
     createdAt: select('createdAt'),
+    startedAt: select('startedAt'),
+    finishedAt: select('finishedAt'),
+    detail: select('detail'),
+    lastAttempt: select('lastAttempt'),
     degraded: select('degraded'),
     revision: select('revision'),
   };

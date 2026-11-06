@@ -670,8 +670,9 @@ describe('projectIntent 生命周期字段', () => {
     };
     expect(project({ lastAttempt: attempt }).detail).toBe('请求过于频繁');
 
+    // 已结算但没写 detail：旧 attempt 不是完成原因，不能再回退。
     const settled = project({ lastAttempt: attempt, settlement: { status: 'done', finishedAt: NOW } });
-    expect(settled.detail).toBe('请求过于频繁');
+    expect(settled.detail).toBeUndefined();
 
     const both = project({
       lastAttempt: attempt,
@@ -992,6 +993,17 @@ describe('projectTasks 聚合', () => {
       series: [],
     })[0]!;
     expect(settled.detail).toBe('全部完成');
+
+    const doneWithoutDetail = projectTasks({
+      intents: [
+        intentView({
+          id: 'in_1', state: 'done', finishedAt: 200,
+          lastAttempt: { at: 100, outcome: 'error', message: '旧的 429' },
+        }),
+      ],
+      series: [],
+    })[0]!;
+    expect(doneWithoutDetail.detail).toBeUndefined();
   });
 
   it('不修改入参（深冻结后调用）', () => {

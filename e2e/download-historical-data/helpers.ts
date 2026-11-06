@@ -65,7 +65,20 @@ export async function openDownloads(page: Page): Promise<Locator> {
     const entryNow = page.locator('button[data-action="downloads"]').first();
     if (await entryNow.isVisible().catch(() => false)) {
       await passModalGates(page);
-      await entryNow.click();
+      /*
+       * header 在策略页恢复时会重挂，locator 解析出来的元素可能在点击前被替换
+       * （Playwright 报 `element was detached from the DOM`）。每次点击重新解析，
+       * 失败只重试这一下，不刷新整页 —— 刷新会丢掉已经恢复好的策略状态。
+       */
+      for (let click = 0; click < 3; click += 1) {
+        try {
+          await page.locator('button[data-action="downloads"]').first().click({ timeout: 5_000 });
+          break;
+        } catch (error) {
+          if (click === 2) throw error;
+          await page.waitForTimeout(300);
+        }
+      }
       await expect(root).toBeVisible({ timeout: 20_000 });
       return root;
     }

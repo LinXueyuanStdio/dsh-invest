@@ -570,19 +570,55 @@ describe('DownloadsPage 任务列表', () => {
     view.unmount();
   });
 
-  it('全部完成时只画已完成段，进行中段报 0', async () => {
+  it('分页边界不画空段：第一页全是进行中时没有已完成段，翻页后才出现', async () => {
+    const symbols = Array.from({ length: 50 }, (_, index) => `LIVE${String(index).padStart(2, '0')}`);
+    const view = await openDownloads(makeApi({
+      intents: [
+        intentOf({ id: 'in_live', selector: { kind: 'list', symbols, frozen: true } }),
+        intentOf({
+          id: 'in_done', state: 'done', finishedAt: T0 + 60_000, detail: 'ok',
+          selector: { kind: 'list', symbols: ['DONEUSDT'], frozen: true },
+        }),
+      ],
+      series: [
+        ...symbols.map((symbol) => seriesOf(symbol, 'in_live')),
+        seriesOf('DONEUSDT', 'in_done'),
+      ],
+    }).api);
+
+    expect(view.queryAll('[data-task-id]')).toHaveLength(50);
+    expect(view.query('[data-testid="downloads-task-live"]')).not.toBeNull();
+    expect(view.query('[data-testid="downloads-task-settled"]')).toBeNull();
+
+    await click(view, 'button[data-action="more"]');
+    expect(view.query('[data-testid="downloads-task-settled"]')?.querySelectorAll('[data-task-id]')).toHaveLength(1);
+
+    view.unmount();
+  });
+
+  it('全部完成时只画已完成段，不渲染空的进行中段', async () => {
     const view = await openDownloads(makeApi({
       intents: [intentOf({ id: 'in_done', state: 'done', finishedAt: T0 + 60_000, detail: 'ok' })],
       series: [seriesOf('BTCUSDT', 'in_done')],
     }).api);
 
-    expect(view.query('[data-testid="downloads-task-live"]')?.textContent)
-      .toContain(interpolate(DICT_ZH['downloads.task.live'], { count: 0 }));
+    expect(view.query('[data-testid="downloads-task-live"]')).toBeNull();
     expect(view.query('[data-testid="downloads-task-settled"]')?.querySelectorAll('[data-task-id]')).toHaveLength(1);
     // 没有进行中的活:不再给暂停/重试。
     expect(view.query('[data-task-id] [data-action="pause"]')).toBeNull();
     expect(view.query('[data-task-id] [data-action="retry"]')).toBeNull();
 
+    view.unmount();
+  });
+
+  it('旧 done 卡没有 finishedAt 时耗时显示占位，不跟着 now 涨', async () => {
+    const view = await openDownloads(makeApi({
+      intents: [intentOf({ id: 'in_done', state: 'done', startedAt: T0 })],
+      series: [seriesOf('BTCUSDT', 'in_done')],
+    }).api);
+
+    expect(view.query('[data-testid="downloads-card-duration"]')?.textContent)
+      .toContain(interpolate(DICT_ZH['downloads.task.elapsed'], { duration: '—' }));
     view.unmount();
   });
 

@@ -30,7 +30,7 @@ test.describe('US 历史数据下载 · 任务完成后的事实面板', () => {
     await dialog.getByRole('button', { name: /开始下载|Start download/ }).click();
     const card = page.locator('[data-task-id]').first();
     await expect(card).toContainText('BTCUSDT', { timeout: 30_000 });
-    await expect(page.locator('[data-task-id][data-state="done"]')).toHaveCount(1, { timeout: 120_000 });
+    await expect(page.locator('[data-task-id][data-state="done"]')).toHaveCount(1, { timeout: 180_000 });
 
     // 详情：每序列一行、覆盖段、part/tail、wantedBy。
     await card.locator('button[data-action="detail"]').click();

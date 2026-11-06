@@ -77,7 +77,8 @@ readonly lastAttempt?: {
 
 - `startedAt = intent.createdAt`；
 - `finishedAt` 只来自 settlement；
-- `detail` 优先 settlement.detail，其次最近 attempt 的 message；
+- `detail` 优先 settlement.detail；未结算时才回退最近 attempt 的 message。
+  已结算但没写 detail 时不拿结算前的旧错误当完成原因；
 - `lastAttempt` 是该 Intent 最近一条 attempt（不是 retry 事件）；
 - `TaskView.finishedAt` 只在**所有成员 Intent 都 done 且有 finishedAt** 时取最大值；
 - `TaskView.startedAt` 取所有成员的最小 createdAt；
@@ -86,16 +87,21 @@ readonly lastAttempt?: {
 ### UI
 
 - 任务列表分「进行中」和「已完成」两段；`done` 才进已完成段；
+- 某一段在本页没有卡片时不渲染该段（标题数量仍按整段算），避免分页边界出现空标题；
 - 进行中卡片显示耗时、`seriesDone/seriesTotal`、最近 attempt 的一句话；
-- 已完成卡片显示完成时间与总耗时，不再显示 Pause；
+- 已完成卡片显示完成时间与总耗时，不再显示 Pause；没有 `finishedAt` 的历史 done 卡
+  耗时显示 `—`，不拿当前时间冒充总耗时；
 - 删除按钮两段式：第一次进入 `armed`，3 秒内第二次才发请求；
 - 使用官方 `Button/Tag/Pill`，不新增自定义控件。
 
 ### 读侧与只读
 
 - settlement 只在 writer 实例的 scheduler tick / delete 中写；
+- 结算按 Intent 收窄 attempts：同一序列上别的 Intent 的 fatal/empty 不把本 Intent
+  的 `done` 卡卡在「没有 finishedAt」；
 - 只读实例（另一个 writer 持锁）不写 settlement，投影仍可读已有 settlement；
-- settlement 文件损坏时**存储层**照实抛，不回落成空、不覆盖坏文件；
+- settlement 文件损坏时**存储层**照实抛，不回落成空、不覆盖坏文件；调度器仍会冻结
+  latest completion（completion 是独立事实），只是不写 settlement；
 - 读它的四个消费者（调度器、任务列表、删除、读面回填）各自兜底：告警后按「没有
   结算」继续，因为结算只是派生的展示事实 —— 坏文件不能挡住下载、任务列表或删除。
 
