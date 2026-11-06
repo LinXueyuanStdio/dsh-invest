@@ -586,6 +586,12 @@ describe('POST /actions/:name', () => {
   });
 
   test('客户端断开连接时动作收到已 abort 的 signal', async () => {
+    /*
+     * 读信号必须经过一次函数调用:赋值发生在动作回调里,TS 的控制流分析看不到,
+     * 直接读 `seenSignal` 会被窄化成 `undefined`/`never`,两条断言在类型层就失败
+     * (运行时行为是对的)。访问器把类型恢复成声明的 `AbortSignal | undefined`。
+     */
+    const signalNow = (): AbortSignal | undefined => seenSignal;
     seenSignal = undefined;
     const started = start(actionHandler as Handler, {
       method: 'POST', url: '/actions/echo.signal',
@@ -593,11 +599,11 @@ describe('POST /actions/:name', () => {
       body: '{}',
     });
     // 等它真的跑起来(取消监听器必须在 run 之前装好),再断连。
-    await vi.waitFor(() => expect(seenSignal).toBeDefined());
+    await vi.waitFor(() => expect(signalNow()).toBeDefined());
     // 断连之前必须还没 abort —— 否则「连上就 abort」也能让下一条断言通过。
-    expect(seenSignal?.aborted).toBe(false);
+    expect(signalNow()?.aborted).toBe(false);
     started.res.fireClose();
-    await vi.waitFor(() => expect(seenSignal?.aborted).toBe(true));
+    await vi.waitFor(() => expect(signalNow()?.aborted).toBe(true));
     await started.done;
   });
 });
