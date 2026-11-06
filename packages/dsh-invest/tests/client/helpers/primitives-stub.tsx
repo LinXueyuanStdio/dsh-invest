@@ -56,6 +56,76 @@ export const MenuSurface = forwardRef<HTMLDivElement, {
   return createElement('div', { ...rest, ref, className }, children);
 });
 
+
+
+/** 宿主 `SegmentedTabs` 的最小替身：tablist + 选中/键盘，面板由调用方持有。 */
+export function SegmentedTabs<Value extends string>({ items, value, onChange, label, className }: {
+  readonly items: readonly { readonly value: Value; readonly label: ReactNode; readonly id: string; readonly panelId: string }[];
+  readonly value: Value;
+  readonly onChange: (value: Value) => void;
+  readonly label: string;
+  readonly className?: string;
+}) {
+  return createElement('div', { role: 'tablist', 'aria-label': label, className },
+    items.map((item) => createElement('button', {
+      key: item.value,
+      type: 'button',
+      role: 'tab',
+      id: item.id,
+      'aria-controls': item.panelId,
+      'aria-selected': item.value === value,
+      tabIndex: item.value === value ? 0 : -1,
+      onClick: () => onChange(item.value),
+    }, item.label)));
+}
+
+/** 宿主 `Button` 的最小替身：原生 button + variant/size 数据属性。 */
+export const Button = forwardRef<HTMLButtonElement, {
+  readonly variant?: 'primary' | 'ghost' | 'outline' | 'toolbar';
+  readonly size?: 'md' | 'sm';
+  readonly icon?: ReactNode;
+} & Record<string, unknown>>(function Button({ variant = 'ghost', size = 'md', icon, children, ...rest }, ref) {
+  return createElement('button', {
+    ...rest,
+    ref,
+    type: (rest['type'] as string | undefined) ?? 'button',
+    'data-variant': variant,
+    'data-size': size,
+  }, icon === undefined ? children : createElement('span', { className: 'stub-button-icon' }, icon, children));
+});
+
+/** 宿主 `Input` 的最小替身：外层 span + 原生 input（属性透传到 input）。 */
+export const Input = forwardRef<HTMLInputElement, {
+  readonly icon?: ReactNode;
+  readonly className?: string;
+} & Record<string, unknown>>(function Input({ icon, className, ...rest }, ref) {
+  return createElement('span', { className: className === undefined ? 'stub-input' : `stub-input ${className}` },
+    icon,
+    createElement('input', { ...rest, ref }));
+});
+
+/** 宿主 `Pill` 的最小替身：active 时 data-active。 */
+export const Pill = forwardRef<HTMLButtonElement, {
+  readonly active?: boolean;
+  readonly className?: string;
+} & Record<string, unknown>>(function Pill({ active, className, children, ...rest }, ref) {
+  return createElement('button', {
+    ...rest, ref,
+    type: (rest['type'] as string | undefined) ?? 'button',
+    className,
+    'data-active': String(active === true),
+  }, children);
+});
+
+/** 宿主 `Tag` 的最小替身。 */
+export function Tag({ tone = 'outline', className, children }: {
+  readonly tone?: string;
+  readonly className?: string;
+  readonly children?: ReactNode;
+}) {
+  return createElement('span', { className, 'data-tone': tone }, children);
+}
+
 /** 关闭窗口的图标(真身同名导出的最小替身)。 */
 export function IconCloseOutlineRegular({ size = 16, className }: IconProps) {
   return createElement('svg', {

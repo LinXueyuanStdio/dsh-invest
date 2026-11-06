@@ -27,7 +27,8 @@
  */
 
 import { ArrowLeft } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import { Button, SegmentedTabs, type SegmentedTab } from '@deepseek-ai/dsh-client-ui-primitives';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import {
   createDownloadsApi,
   DownloadsRequestError,
@@ -390,34 +391,12 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
 
   const reload = useCallback((): void => { setReloadKey((count) => count + 1); }, []);
 
-  /**
-   * tablist 的方向键：左右移动、Home/End 到两端。选中项才进 Tab 序列
-   * （roving tabindex），所以键盘用户不会在每个 tab 上各停一次。
-   */
-  const onTabKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement>): void => {
-    const index = TABS.indexOf(tab);
-    let next = index;
-    if (event.key === 'ArrowRight') next = (index + 1) % TABS.length;
-    else if (event.key === 'ArrowLeft') next = (index - 1 + TABS.length) % TABS.length;
-    else if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = TABS.length - 1;
-    else return;
-    event.preventDefault();
-    const target = TABS[next];
-    if (target === undefined) return;
-    setTab(target);
-    setTimeout(() => { document.getElementById(`downloads-tab-${target}`)?.focus(); }, 0);
-  }, [tab]);
-
   /*
-   * 任务卡的状态由 host 的真实进度决定，而 host 的调度器是每 60s 一拍；
-   * 页面只读一次的话，用户会一直看到「排队」，直到手动刷新或点一个动作。
-   * 5s 一次静默重读：只在页面可见时发，失败保留旧数据（由 loadDownloads 的错误分支处理）。
+   * 有活时 5s 轮询，闲时 30s。慢读（市场 5s / 单序列 8s 超时）比间隔长：
+   * 在飞时再 reload 会 cleanup 掉上一轮，页面永远停在 loading，所以先看 loadInFlight。
    */
   useEffect(() => {
     const timer = setInterval(() => {
-      // 慢读（市场 5s / 单序列 8s 超时）比轮询间隔长：在飞时再 reload 会 cleanup
-      // 掉上一轮，状态永远停在 loading。等它落地再发下一次。
       if (!loadInFlight.current && document.visibilityState === 'visible') reload();
     }, activeWork ? 5_000 : 30_000);
     return () => { clearInterval(timer); };
@@ -536,9 +515,9 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
       {state.kind === 'error' ? (
         <div className="dsh-invest-downloads-error" data-testid="downloads-task-error" role="alert">
           <p>{t('downloads.loadError')} {state.message}</p>
-          <button type="button" className="dsh-invest-downloads-action" data-action="retry-load" onClick={reload}>
+          <Button size="sm" variant="outline" data-action="retry-load" onClick={reload}>
             {t('error.retry')}
-          </button>
+          </Button>
         </div>
       ) : null}
       {state.kind === 'ready' ? (
@@ -578,28 +557,41 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
     </>
   );
 
+  const tabItems = TABS.map((one) => ({
+    value: one,
+    label: t(`downloads.tabs.${one}`),
+    id: `downloads-tab-${one}`,
+    panelId: `downloads-panel-${one}`,
+  })) as unknown as [SegmentedTab<TabId>, ...SegmentedTab<TabId>[]];
+
   return (
     <section className="dsh-invest-downloads-page" data-testid="downloads-page" aria-label={t('downloads.title')}>
       <div className="dsh-invest-downloads-head">
-        <button type="button" className="dsh-invest-downloads-back" data-action="back" onClick={onBack}>
-          <ArrowLeft size={12} aria-hidden="true" />
+        <Button
+          size="sm"
+          variant="outline"
+          data-action="back"
+          icon={<ArrowLeft size={12} aria-hidden="true" />}
+          onClick={onBack}
+        >
           {t('downloads.back')}
-        </button>
+        </Button>
         <h2 className="dsh-invest-downloads-title">{t('downloads.title')}</h2>
         {/*
           * 唯一的「新建」入口:空态那块模板也只是打开这个对话框,不再是第二条写路径。
           * 只读与「市场表还没读到 / 读失败」都禁用:前者是权限,后者是拿不到可选市场
           * —— 把「还不知道」画成一个能点的按钮,只会让用户点开一个空下拉。
           */}
-        <button
-          type="button"
-          className="dsh-invest-downloads-action dsh-invest-downloads-new"
+        <Button
+          size="sm"
+          variant="outline"
+          className="dsh-invest-downloads-new"
           data-action="new-download"
           disabled={!canCreate}
           onClick={() => { openNew(); }}
         >
           {t('downloads.new.open')}
-        </button>
+        </Button>
       </div>
       {/*
         * 只读是写操作的禁用条件:黄条只在 `listIntents()` 明确回报 readOnly 时画。
@@ -627,9 +619,9 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
       {state.kind === 'ready' && state.skipped > 0 ? (
         <div className="dsh-invest-downloads-notice" data-testid="downloads-skipped" role="alert">
           <span>{t('downloads.skipped', { count: state.skipped })}</span>
-          <button type="button" className="dsh-invest-downloads-action" data-action="retry-skipped" onClick={reload}>
+          <Button size="sm" variant="outline" data-action="retry-skipped" onClick={reload}>
             {t('error.retry')}
-          </button>
+          </Button>
         </div>
       ) : null}
       {/*
@@ -639,30 +631,17 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
       {state.kind === 'ready' && state.marketsError !== undefined ? (
         <div className="dsh-invest-downloads-notice" data-testid="downloads-markets-error" role="alert">
           <span>{t('downloads.new.marketsError')} {state.marketsError}</span>
-          <button type="button" className="dsh-invest-downloads-action" data-action="retry-markets" onClick={reload}>
+          <Button size="sm" variant="outline" data-action="retry-markets" onClick={reload}>
             {t('error.retry')}
-          </button>
+          </Button>
         </div>
       ) : null}
-      <div className="dsh-invest-downloads-tabs" role="tablist" aria-label={t('downloads.title')} onKeyDown={onTabKeyDown}>
-        {TABS.map((one) => (
-          <button
-            key={one}
-            type="button"
-            role="tab"
-            id={`downloads-tab-${one}`}
-            className="dsh-invest-downloads-tab"
-            data-action={`tab-${one}`}
-            data-active={tab === one ? 'true' : undefined}
-            aria-selected={tab === one}
-            aria-controls={`downloads-panel-${one}`}
-            tabIndex={tab === one ? 0 : -1}
-            onClick={() => { setTab(one); }}
-          >
-            {t(`downloads.tabs.${one}`)}
-          </button>
-        ))}
-      </div>
+      <SegmentedTabs
+        items={tabItems}
+        value={tab}
+        onChange={setTab}
+        label={t('downloads.title')}
+      />
       {/*
         * 四个面板都渲染,非当前 tab 用 `hidden`:aria-controls 永远指得到真实元素,
         * 切 tab 也不销毁另一个面板里的滚动位置与状态。
@@ -703,9 +682,9 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
                 >
                   <span>{state.kind === 'loading' ? t('downloads.loading') : t('downloads.panelError')}</span>
                   {state.kind === 'error' ? (
-                    <button type="button" className="dsh-invest-downloads-action" data-action="retry-panels" onClick={reload}>
+                    <Button size="sm" variant="outline" data-action="retry-panels" onClick={reload}>
                       {t('error.retry')}
-                    </button>
+                    </Button>
                   ) : null}
                 </div>
               )}

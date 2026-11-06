@@ -20,7 +20,7 @@ test.describe('US 历史数据下载 · latest/follow', () => {
     await dialog.getByTestId('downloads-new-market').selectOption({ label: 'binance · usdm' });
     await dialog.getByRole('button', { name: /近 7 天|Last 7 days/ }).click();
     await dialog.locator('button[data-action="tf-none"]').click();
-    await dialog.getByRole('checkbox', { name: /^1h$/ }).check();
+    await dialog.getByRole('button', { name: /^1h$/ }).click();
     await dialog.locator('button[data-action="selector-list"]').click();
     await dialog.locator('button[data-action="pick-symbols"]').click();
     let picker = page.getByTestId('downloads-symbol-dialog');
@@ -38,7 +38,7 @@ test.describe('US 历史数据下载 · latest/follow', () => {
     await dialog.getByTestId('downloads-new-market').selectOption({ label: 'binance · usdm' });
     await dialog.getByRole('button', { name: /近 7 天|Last 7 days/ }).click();
     await dialog.locator('button[data-action="tf-none"]').click();
-    await dialog.getByRole('checkbox', { name: /^1h$/ }).check();
+    await dialog.getByRole('button', { name: /^1h$/ }).click();
     await dialog.locator('button[data-action="selector-list"]').click();
     await dialog.locator('button[data-action="pick-symbols"]').click();
     picker = page.getByTestId('downloads-symbol-dialog');

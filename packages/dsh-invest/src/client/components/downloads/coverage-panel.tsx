@@ -29,7 +29,7 @@
 
 import { useRef, useState, type ReactElement, type Ref } from 'react';
 import { createPortal } from 'react-dom';
-import { useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Button, useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { CoverageSegmentView, CoverageStatus, SeriesView } from '../../downloads-api.ts';
 import type { Translate } from '../../i18n.ts';
 import { formatDay } from './date-picker-dialog.tsx';
@@ -271,9 +271,9 @@ function CoverageModal({ t, row, dialogRef, onClose }: CoverageModalProps): Reac
             )}
           </div>
           <div className="dsh-invest-downloads-dialog-foot">
-            <button type="button" className="dsh-invest-downloads-action" data-action="coverage-close" onClick={onClose}>
+            <Button size="sm" variant="outline" data-action="coverage-close" onClick={onClose}>
               {t('downloads.coverage.close')}
-            </button>
+            </Button>
           </div>
         </div>
       </div>

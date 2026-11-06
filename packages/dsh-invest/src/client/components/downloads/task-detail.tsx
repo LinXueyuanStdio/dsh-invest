@@ -27,7 +27,7 @@
 
 import { useRef, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
-import { useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Button, useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { IntentState, SeriesView } from '../../downloads-api.ts';
 import type { TaskView } from '../../downloads-workspace.ts';
 import type { Translate } from '../../i18n.ts';
@@ -147,55 +147,56 @@ export function TaskDetail({
           <div className="dsh-invest-downloads-dialog-foot">
             {/* 写入口一次作用于全部成员 Intent:单点一条会留下半张卡在动。 */}
             {PAUSABLE.has(task.state) ? (
-              <button
-                type="button"
-                className="dsh-invest-downloads-action"
+              <Button
+                size="sm"
+                variant="outline"
                 data-action="pause"
                 disabled={readOnly}
                 onClick={() => { onPause(intents); }}
               >
                 {t('downloads.pause')}
-              </button>
+              </Button>
             ) : null}
             {RESUMABLE.has(task.state) ? (
-              <button
-                type="button"
-                className="dsh-invest-downloads-action"
+              <Button
+                size="sm"
+                variant="outline"
                 data-action="resume"
                 disabled={readOnly}
                 onClick={() => { onResume(intents); }}
               >
                 {t('downloads.resume')}
-              </button>
+              </Button>
             ) : null}
             {RETRYABLE.has(task.state) ? (
-              <button
-                type="button"
-                className="dsh-invest-downloads-action"
+              <Button
+                size="sm"
+                variant="outline"
                 data-action="retry"
                 disabled={readOnly}
                 onClick={() => { onRetry(intents); }}
               >
                 {t('downloads.retry')}
-              </button>
+              </Button>
             ) : null}
-            <button
-              type="button"
-              className="dsh-invest-downloads-action is-danger"
+            <Button
+              size="sm"
+              variant="outline"
+              className="dsh-invest-downloads-danger"
               data-action="delete"
               disabled={readOnly}
               onClick={() => { onDelete(intents); }}
             >
               {t('downloads.detail.delete')}
-            </button>
-            <button
-              type="button"
-              className="dsh-invest-downloads-action"
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
               data-action="detail-close"
               onClick={onClose}
             >
               {t('downloads.detail.close')}
-            </button>
+            </Button>
           </div>
         </div>
       </div>

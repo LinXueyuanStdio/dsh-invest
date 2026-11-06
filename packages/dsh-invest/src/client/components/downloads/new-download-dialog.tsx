@@ -30,7 +30,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
-import { useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Button, Input, Pill, useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives';
 import {
   TIMEFRAMES,
   type CreateDownloadInput,
@@ -249,39 +249,39 @@ export function NewDownloadDialog({
                 <div className="dsh-invest-downloads-dialog-field">
                   <span className="dsh-invest-downloads-dialog-label">{t('downloads.new.timeframes')}</span>
                   <div className="dsh-invest-downloads-dialog-row">
-                    <button
-                      type="button"
-                      className="dsh-invest-downloads-action"
+                    <Button
+                      size="sm"
+                      variant="outline"
                       data-action="tf-all"
                       onClick={() => { setTfs(market?.timeframes ?? []); }}
                     >
                       {t('downloads.new.tfAll')}
-                    </button>
-                    <button
-                      type="button"
-                      className="dsh-invest-downloads-action"
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
                       data-action="tf-none"
                       onClick={() => { setTfs([]); }}
                     >
                       {t('downloads.new.tfNone')}
-                    </button>
+                    </Button>
                   </div>
                   <div className="dsh-invest-downloads-tfs">
                     {TIMEFRAMES.filter((tf) => market?.timeframes.includes(tf) ?? false).map((tf) => (
-                      <label key={tf} className="dsh-invest-downloads-tf">
-                        <input
-                          type="checkbox"
-                          data-tf={tf}
-                          checked={tfs.includes(tf)}
-                          onChange={(event) => {
-                            setTfs((current) => (event.target.checked
-                              ? [...current, tf]
-                              : current.filter((one) => one !== tf)));
-                            setError(undefined);
-                          }}
-                        />
+                      <Pill
+                        key={tf}
+                        active={tfs.includes(tf)}
+                        data-tf={tf}
+                        aria-pressed={tfs.includes(tf)}
+                        onClick={() => {
+                          setTfs((current) => (current.includes(tf)
+                            ? current.filter((one) => one !== tf)
+                            : [...current, tf]));
+                          setError(undefined);
+                        }}
+                      >
                         {tf}
-                      </label>
+                      </Pill>
                     ))}
                   </div>
                 </div>
@@ -290,26 +290,26 @@ export function NewDownloadDialog({
                   <span className="dsh-invest-downloads-dialog-label">{t('downloads.new.from')}</span>
                   <div className="dsh-invest-downloads-dialog-row">
                     {PRESET_DAYS.map((days) => (
-                      <button
+                      <Button
                         key={days}
-                        type="button"
-                        className="dsh-invest-downloads-action"
+                        size="sm"
+                        variant="outline"
                         data-action={`from-${days}d`}
                         aria-pressed={fromDays === days}
                         onClick={() => { setFromDays(days); setFromDay(undefined); setError(undefined); }}
                       >
                         {t(`downloads.new.from.${days}d`)}
-                      </button>
+                      </Button>
                     ))}
-                    <button
-                      type="button"
-                      className="dsh-invest-downloads-action"
+                    <Button
+                      size="sm"
+                      variant="outline"
                       data-action="from-custom"
                       aria-pressed={fromDay !== undefined}
                       onClick={() => { setPicking('from'); }}
                     >
                       {fromDay === undefined ? t('downloads.new.from.custom') : formatDay(fromDay)}
-                    </button>
+                    </Button>
                   </div>
                 </div>
 
@@ -318,14 +318,14 @@ export function NewDownloadDialog({
                   <div className="dsh-invest-downloads-dialog-field">
                     <span className="dsh-invest-downloads-dialog-label">{t('downloads.new.to')}</span>
                     <div className="dsh-invest-downloads-dialog-row">
-                      <button
-                        type="button"
-                        className="dsh-invest-downloads-action"
+                      <Button
+                        size="sm"
+                        variant="outline"
                         data-action="pick-to"
                         onClick={() => { setPicking('to'); }}
                       >
                         {toDay === undefined ? t('downloads.new.to.pick') : formatDay(toDay)}
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 ) : null}
@@ -334,23 +334,23 @@ export function NewDownloadDialog({
                   <span className="dsh-invest-downloads-dialog-label">{t('downloads.new.selector')}</span>
                   <div className="dsh-invest-downloads-dialog-row" role="group" aria-label={t('downloads.new.selector')}>
                     {(['all', 'rank', 'list'] as const).map((kind) => (
-                      <button
+                      <Button
                         key={kind}
-                        type="button"
-                        className="dsh-invest-downloads-action"
+                        size="sm"
+                        variant="outline"
                         data-action={`selector-${kind}`}
                         aria-pressed={selectorKind === kind}
                         onClick={() => { setSelectorKind(kind); setError(undefined); }}
                       >
                         {t(`downloads.new.selector.${kind}`)}
-                      </button>
+                      </Button>
                     ))}
                   </div>
                   {selectorKind === 'rank' ? (
                     <div className="dsh-invest-downloads-dialog-row">
                       <label className="dsh-invest-downloads-tf">
                         {t('downloads.new.selector.rankLabel')}
-                        <input
+                        <Input
                           type="number"
                           className="dsh-invest-downloads-number"
                           data-testid="downloads-new-rank"
@@ -364,14 +364,14 @@ export function NewDownloadDialog({
                   ) : null}
                   {selectorKind === 'list' ? (
                     <div className="dsh-invest-downloads-dialog-row">
-                      <button
-                        type="button"
-                        className="dsh-invest-downloads-action"
+                      <Button
+                        size="sm"
+                        variant="outline"
                         data-action="pick-symbols"
                         onClick={() => { setPicking('symbols'); }}
                       >
                         {t('downloads.new.selector.pick')}
-                      </button>
+                      </Button>
                       <span className="dsh-invest-downloads-dialog-hint" data-testid="downloads-new-selected-count">
                         {symbols.length === 0
                           ? t('downloads.new.selector.empty')
@@ -385,16 +385,16 @@ export function NewDownloadDialog({
                   <span className="dsh-invest-downloads-dialog-label">{t('downloads.new.action')}</span>
                   <div className="dsh-invest-downloads-dialog-row" role="group" aria-label={t('downloads.new.action')}>
                     {(['static', 'latest', 'follow'] as const).map((kind) => (
-                      <button
+                      <Button
                         key={kind}
-                        type="button"
-                        className="dsh-invest-downloads-action"
+                        size="sm"
+                        variant="outline"
                         data-action={`action-${kind}`}
                         aria-pressed={action === kind}
                         onClick={() => { setAction(kind); setError(undefined); }}
                       >
                         {t(`downloads.new.action.${kind}`)}
-                      </button>
+                      </Button>
                     ))}
                   </div>
                   <p className="dsh-invest-downloads-dialog-hint">{t(`downloads.new.action.${action}.hint`)}</p>
@@ -407,19 +407,19 @@ export function NewDownloadDialog({
             )}
           </div>
           <div className="dsh-invest-downloads-dialog-foot">
-            <button type="button" className="dsh-invest-downloads-action" data-action="cancel-new" onClick={onCancel}>
+            <Button size="sm" variant="outline" data-action="cancel-new" onClick={onCancel}>
               {t('downloads.new.cancel')}
-            </button>
-            <button
-              type="button"
-              className="dsh-invest-downloads-action is-primary"
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
               data-action="submit-new"
               data-testid="downloads-new-submit"
               disabled={readOnly}
               onClick={submit}
             >
               {t('downloads.new.submit')}
-            </button>
+            </Button>
           </div>
         </div>
 
