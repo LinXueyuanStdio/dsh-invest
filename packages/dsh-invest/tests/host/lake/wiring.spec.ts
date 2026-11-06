@@ -2,11 +2,12 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { bar } from '../../../src/host/lake/types.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createLakeRuntime } from '../../../src/host/lake/index.ts';
 import type { FetchJson } from '../../../src/host/feed/index.ts';
 import { acquireWriterLock } from '../../../src/host/lake/lock.ts';
 import { createIntent, readIntents } from '../../../src/host/lake/intents.ts';
+import { writeIndex } from '../../../src/host/lake/instrument.ts';
 import { readAttempts } from '../../../src/host/lake/attempts.ts';
 import { readCompletions } from '../../../src/host/lake/completions.ts';
 
@@ -269,5 +270,41 @@ describe('lake intent write gating', () => {
 
     await runtime.stop();
     await held?.release();
+  });
+});
+
+describe('selector 解析走名录索引', () => {
+  /*
+   * `driver.bars.listInstruments()` 是网络请求（exchangeInfo / load_markets），而
+   * follow 的 `all` / `rank` 每拍重解 selector。名录索引是慢变量，读它就不必每拍
+   * 打一次上游。
+   */
+  it('索引里有的市场不再问上游，清单按名字稳定排序', async () => {
+    root = await mkdtemp(join(tmpdir(), 'lake-wire-'));
+    const listed = vi.fn(async () => [{
+      schemaVersion: 1 as const, instrumentId: 'fake:spot:ZZZ', venue: 'fake', marketType: 'spot',
+      symbol: 'ZZZ', status: 'TRADING', listings: [{ validFrom: 0 }],
+    }]);
+    const driver = {
+      id: 'fake', marketTypes: ['spot'], kinds: ['trade' as const],
+      limits: { weightPerMinute: 100, cost: () => 1 },
+      listInstruments: listed,
+      fetchBars: async () => ({ records: [] }),
+      classifyError: () => ({ kind: 'fatal' as const }),
+    };
+    const instrument = (symbol: string) => ({
+      schemaVersion: 1 as const, instrumentId: `fake:spot:${symbol}`, venue: 'fake', marketType: 'spot',
+      symbol, status: 'TRADING', listings: [{ validFrom: 0 }],
+    });
+    await writeIndex(root, { fetchedAt: 1, instruments: [instrument('BBB'), instrument('AAA')] });
+    const runtime = createLakeRuntime({ root, http, warn: () => {}, drivers: [{ id: driver.id, marketTypes: driver.marketTypes, kinds: driver.kinds, bars: driver }] });
+
+    // 不 start：启动会触发后台名录刷新（那是另一条路径，这里只看 selector 解析）。
+    const deps = runtime.deps();
+    expect(deps).toBeDefined();
+    const symbols = await deps!.resolveSeries({ venue: 'fake', marketType: 'spot', selector: { kind: 'all' } });
+    expect(symbols).toEqual(['AAA', 'BBB']);
+    expect(listed).not.toHaveBeenCalled();
+    await runtime.stop();
   });
 });

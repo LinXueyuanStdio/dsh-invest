@@ -19,6 +19,7 @@ import { createScheduler, type Scheduler } from './scheduler.ts';
 import { migrateLegacyQueue, migrateSubscriptions } from './migrate.ts';
 import { createInstrumentRefresher, INSTRUMENT_REFRESH_MS } from './instruments-refresh.ts';
 import { healthMap, type MarketHealth } from './health.ts';
+import { readIndex } from './instrument.ts';
 import { projectIntent } from './projections.ts';
 import {
   createIntent,
@@ -128,6 +129,28 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
   }
 
   /**
+   * 某个市场的标的清单：名录索引优先，索引里还没有这个市场才问上游。
+   *
+   * `driver.bars.listInstruments()` 是一次**网络请求**（binance 的 exchangeInfo、
+   * ccxt 的 load_markets），而 follow 的 `all` / `rank` 每拍都要重解 selector —— 让
+   * 调度器每一拍都打一次上游，既费配额也会在上游变慢时把 tick 卡住。名录是慢变量
+   * （6 小时一刷），索引就是它的权威读面；新湖上索引还没建时才回退到实时目录。
+   */
+  async function symbolsOfVenue(
+    venue: string,
+    marketType: string,
+    driver: VenueDriver,
+  ): Promise<readonly string[]> {
+    const index = await readIndex(root).catch(() => undefined);
+    const cached = (index?.instruments ?? [])
+      .filter((instrument) => instrument.venue === venue && instrument.marketType === marketType)
+      .map((instrument) => instrument.symbol);
+    // 排序：索引里的顺序是刷新时的合并顺序，不该让 `rank` 的先后随它漂。
+    if (cached.length > 0) return [...new Set(cached)].sort();
+    return (await driver.bars.listInstruments()).map((instrument) => instrument.symbol);
+  }
+
+  /**
    * 解析 selector：`list` 直接返回清单，`all` / `rank` 走驱动目录。
    *
    * `rank` 的排序依据是市场层的 `volumeOf`；provider 目前都没提供它，此时按目录顺序取
@@ -142,7 +165,7 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
     if (selector.kind === 'list') return selector.symbols;
     const driver = registry.get(venue, marketType);
     if (driver === undefined) throw new TypeError(`行情湖没有注册市场 ${venue}:${marketType}`);
-    const symbols = (await driver.bars.listInstruments()).map((instrument) => instrument.symbol);
+    const symbols = await symbolsOfVenue(venue, marketType, driver);
     if (selector.kind === 'all') return symbols;
     const volumeOf = marketOf(venue, marketType)?.volumeOf;
     if (volumeOf !== undefined) {

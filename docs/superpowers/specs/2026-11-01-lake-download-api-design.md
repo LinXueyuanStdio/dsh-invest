@@ -326,6 +326,9 @@ projectTasks(intents, seriesBySymbol, suppressions): TaskView[]
   每一拍把刚省下的扫描又做一遍。
 - 台账/日历（`calendar.csv` / `missing_data_checks.csv`）按市场在 tick 内读一次，
   不逐序列读。
+- **selector 解析读名录索引，不打上游**：`driver.bars.listInstruments()` 是网络请求，
+  而 follow 的 `all` / `rank` 每拍重解。名录 6 小时一刷、本身就是它的权威读面；
+  新湖上索引还没建时才回退到实时目录（与 `/lake/symbols` 同一口径）。
 
 ## 10 · 一致性与失败
 
