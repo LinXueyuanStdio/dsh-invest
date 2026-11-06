@@ -70,7 +70,7 @@ test.describe('US 标的详情 · CCXT 长尾盘口', () => {
     // mock 的 BTC 基准价 60000 → 买一 59940.00 / 卖一 60060.00（0.1% 阶梯）。
     await expect(page.locator('[data-testid="stock-detail-bid-1"]')).toContainText('59940.00');
     await expect(page.locator('[data-testid="stock-detail-ask-1"]')).toContainText('60060.00');
-    await expect(page.locator('[data-testid="stock-detail-source"]')).toContainText('CCXT');
+    await expect(page.locator('[data-testid="stock-detail-info"]')).toHaveAttribute('title', /CCXT/);
     await expect(page.locator('[data-testid="stock-detail-depth-time"]')).not.toHaveText('—');
 
     await shot(page, testInfo, 's14-ccxt-depth');
