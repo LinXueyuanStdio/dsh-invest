@@ -486,9 +486,16 @@ git commit -m "feat(downloads): confirm delete and clear settlement"
 - Modify: `e2e/download_historical_data/feature-matrix.md`
 - Modify: `e2e/download_historical_data/RESULTS.md`
 - Modify: `e2e/download_historical_data/screenshots/*` (only changed screenshots)
+- Modify: `e2e/download_historical_data/03-inspect.spec.ts` (two-step delete)
+- Modify: `e2e/download_historical_data/{06,08,09,11,13,16,23,24,25}-*.spec.ts` (add `startedAt` to route-injected Intent fixtures)
 - Test: full focused suites listed below.
 
-- [ ] **Step 1: Update the matrix**
+- [ ] **Step 1: Fix E2E fixtures for the new wire fields**
+
+- Add `startedAt: T0` to every route-injected Intent object in specs 06/08/09/11/13/16/23/24/25 that lacks it. Do not add it to prose or non-Intent objects.
+- In `03-inspect.spec.ts`, the delete is now two-step: click `button[data-action="delete"]` once, assert `data-armed="true"`, click again, then assert the card count is zero. Refresh `s6-delete.png`.
+
+- [ ] **Step 2: Update the matrix**
 
 Add rows:
 - `E12` 终态结算：range 完整后 `finishedAt` 稳定，删除后消失。
@@ -496,7 +503,7 @@ Add rows:
 - `E14` 分组：`downloads-task-live` / `downloads-task-settled`。
 - `E15` 两段删除：第一次 `data-armed=true`，第二次才发 DELETE。
 
-- [ ] **Step 2: Run focused tests**
+- [ ] **Step 3: Run focused tests**
 
 ```bash
 pnpm --filter dsh-invest exec vitest run tests/host/lake/settlements.spec.ts tests/host/lake/scheduler.spec.ts tests/host/lake/routes.spec.ts tests/host/lake/projections.spec.ts tests/client/downloads-workspace.spec.ts tests/client/downloads-page.spec.tsx tests/client/i18n.spec.ts tests/client/styles.spec.ts
@@ -505,14 +512,14 @@ pnpm --filter dsh-invest run build
 ```
 Expected: all pass.
 
-- [ ] **Step 3: Run the focused E2E**
+- [ ] **Step 4: Run the focused E2E**
 
 ```bash
 DSH_E2E_PATH=e2e/download_historical_data/03-inspect.spec.ts,e2e/download_historical_data/20-task-states.spec.ts node scripts/e2e.mjs
 ```
 Expected: PASS; refresh screenshots.
 
-- [ ] **Step 4: Commit**
+- [ ] **Step 5: Commit**
 
 ```bash
 git add e2e/download_historical_data
