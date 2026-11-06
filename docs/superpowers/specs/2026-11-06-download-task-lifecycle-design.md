@@ -47,12 +47,15 @@ interface Settlement {
 ### 什么时候结算
 
 - `latest`：已有 completion 时，`finishedAt = completion.at`；
-- `range`：本轮没有 work、未被 pruned、所有目标序列在 `[from, to]` 上
-  `completeCoverage` 为真时，`finishedAt = now`；
+- `range`：本轮没有 work、未被 pruned、所有目标序列在
+  `[targetStart, targetEnd]` 上 `completeCoverage` 为真，**且**冻结的
+  `target.to` 不落在未收盘的 bar 里（`target.to < lastClosedBar + TF_MS`）时，
+  `finishedAt = now`；
 - 首次写入胜出，后续 tick 不再改。
 
 `range` 不靠 UI 的 coveragePct 判断；必须走与调度器相同的 coverage 事实，
-避免「索引短暂读不到 → done 退回 running」。
+避免「索引短暂读不到 → done 退回 running」。开区间守卫让「下载到今天」多等
+一根 bar，换取 `done` 后不会再出现请求范围内的新 bar。
 
 ### 投影字段
 

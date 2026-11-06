@@ -214,11 +214,12 @@ Modify `completeLatest` into a helper that also handles `range`:
 - At tick start read `settlements` alongside intents/attempts.
 - The existing `completionTargets` list is the set with no left work in this rotation; pass it to the helper.
 - For `latest`: after `setCompletion(...)`, call `settleOnce(root, intent.id, at)`.
-- For `range`: if `settlements.items[intent.id]` exists or `pruned.has(intent.id)`, skip. Otherwise use `intent.target.to` as endpoint, and for every symbol × kind × tf:
-  - skip if `intent.target.from > endpoint`;
-  - skip/return not-ready if `blockedWindows(attempts, seriesId, sinceRetry)` is non-empty;
-  - require `await completeCoverage(key, intent.target.from, endpoint)`.
-  If all ready, `settleOnce(root, intent.id, at, 'all series complete')`.
+- For `range`: if `Object.hasOwn(settlements.items, intent.id)` or `pruned.has(intent.id)`, skip. Otherwise use `targetStart(intent, tf)` / `targetEnd(intent, market, undefined, at, tf)` as the interval, and for every symbol × kind × tf:
+  - not-ready if `from > endpoint`;
+  - not-ready if `intent.target.to >= lastClosedBar(market, tf, at) + TF_MS[tf]` (a requested bar is still open);
+  - not-ready if `blockedWindows(attempts, seriesId, sinceRetry)` is non-empty;
+  - require `await completeCoverage(key, from, endpoint)`.
+  If all ready, `settleOnce(root, intent.id, at)` with no detail (no UI copy in the fact store).
 - `follow` stays untouched.
 - Do not settle when `seriesTotal` is 0 / no supported kind or tf; the same `prepared`/market checks must reject it before the loop.
 
