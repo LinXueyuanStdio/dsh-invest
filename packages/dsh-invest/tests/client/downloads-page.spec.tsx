@@ -1548,7 +1548,9 @@ describe('DownloadsPage 任务详情', () => {
     expect(trace.pauses).toEqual(['in_1']);
     await flush(() => {});
 
-    // 删除:先收弹窗,再发写请求。
+    // 删除:两段确认(第一次只上膛),第二次才收弹窗并发写请求。
+    await clickDialog('[data-testid="downloads-task-detail"] [data-action="delete"]');
+    expect(trace.deletes).toHaveLength(0);
     await clickDialog('[data-testid="downloads-task-detail"] [data-action="delete"]');
     expect(trace.deletes).toEqual(['in_1']);
     expect(dialogQuery('[data-testid="downloads-task-detail"]')).toBeNull();
@@ -1556,6 +1558,58 @@ describe('DownloadsPage 任务详情', () => {
     view.unmount();
   });
 
+
+  it('删除要按两次：第一次只上膛，第二次才发 DELETE', async () => {
+    const { api, trace } = makeApi({
+      intents: [intentOf({ id: 'in_del', state: 'done', selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true } })],
+      series: [seriesOf('BTCUSDT', 'in_del')],
+    });
+    const view = await openDownloads(api);
+    await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
+
+    const deleteButton = (): Element | null => dialogQuery('[data-testid="downloads-task-detail"] button[data-action="delete"]');
+    expect(deleteButton()?.getAttribute('data-armed')).toBe('false');
+    expect(deleteButton()?.textContent).toBe(DICT_ZH['downloads.detail.delete']);
+
+    await clickDialog('[data-testid="downloads-task-detail"] button[data-action="delete"]');
+    expect(trace.deletes).toHaveLength(0);
+    expect(deleteButton()?.getAttribute('data-armed')).toBe('true');
+    expect(deleteButton()?.textContent).toBe(DICT_ZH['downloads.detail.deleteConfirm']);
+
+    await clickDialog('[data-testid="downloads-task-detail"] button[data-action="delete"]');
+    expect(trace.deletes).toEqual(['in_del']);
+    // 删除成功后详情收起，不留在一个已经不存在的任务上。
+    expect(dialogQuery('[data-testid="downloads-task-detail"]')).toBeNull();
+
+    view.unmount();
+  });
+
+  it('第一次按下后 3 秒内没有第二下就自动收回', async () => {
+    const { api, trace } = makeApi({
+      intents: [intentOf({ id: 'in_del', state: 'done', selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true } })],
+      series: [seriesOf('BTCUSDT', 'in_del')],
+    });
+    const view = await openDownloads(api);
+    await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
+
+    const deleteButton = (): Element | null => dialogQuery('[data-testid="downloads-task-detail"] button[data-action="delete"]');
+    vi.useFakeTimers();
+    try {
+      await clickDialog('[data-testid="downloads-task-detail"] button[data-action="delete"]');
+      expect(deleteButton()?.getAttribute('data-armed')).toBe('true');
+
+      await flush(() => { vi.advanceTimersByTime(2_999); });
+      expect(deleteButton()?.getAttribute('data-armed')).toBe('true');
+
+      await flush(() => { vi.advanceTimersByTime(1); });
+      expect(deleteButton()?.getAttribute('data-armed')).toBe('false');
+      expect(trace.deletes).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    view.unmount();
+  });
 
   it('只读实例禁用运行中任务的暂停，点了不发请求', async () => {
     const { api, trace } = makeApi({

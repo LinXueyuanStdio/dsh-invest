@@ -365,6 +365,7 @@ export const DICT_ZH = {
   'downloads.detail.wantedBy': '被 {count} 条下载要求',
   'downloads.detail.blockedBy': '被 {count} 条下载挡死',
   'downloads.detail.delete': '删除',
+  'downloads.detail.deleteConfirm': '确认删除',
   'downloads.detail.scope': '这些操作会一起作用于 {count} 条下载意图:同一意图里的其它标的也会跟着变。',
   'downloads.more': '还有 {count} 个',
   'downloads.noMatch': '没有匹配的任务。',

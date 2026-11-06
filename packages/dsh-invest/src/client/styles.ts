@@ -11674,6 +11674,13 @@ const CSS = `
   color: var(--dsw-alias-state-error-primary, inherit);
 }
 
+/* 第二段确认:同一颗按钮从「删除」变成危险实心,眼睛能看出这一下真的会删。 */
+.dsh-invest-downloads-danger[data-armed='true'] {
+  border-color: var(--dsw-alias-state-error-primary, #b42318);
+  color: var(--dsw-alias-label-primary-foreground, #ffffff);
+  background: var(--dsw-alias-state-error-primary, #b42318);
+}
+
 .dsh-invest-downloads-action.is-primary {
   border-color: transparent;
   background: var(--dsw-alias-button-primary-fill, #3a6ff8);
