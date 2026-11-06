@@ -56,6 +56,35 @@ describe('端点文件', () => {
     expect(await readFile(join(dir(), '3.json'), 'utf8')).toContain('"pid":3');
   });
 
+  it('原子写:记录还没落全时,并发 prune 不会删掉它', async () => {
+    /*
+     * 另一个宿主进程会在我们写记录的同时 prune。原地写会让它读到半份 JSON,
+     * 按「读不成记录 = 陈旧」删掉一份**活**记录。用一份 4MB 的记录把写入拉长,
+     * 让并发 prune 落在写入中途 —— 先写 tmp 再改名,它看到的就只会是完整文件。
+     */
+    const payload = { ...record(11), workspace: `/tmp/${'w'.repeat(4 * 1024 * 1024)}` };
+    const writing = writeEndpoint(payload, { DSH_HOME: home } as NodeJS.ProcessEnv, (pid) => pid === 11);
+    let appeared = false;
+    for (let attempt = 0; attempt < 5_000 && !appeared; attempt += 1) {
+      appeared = (await readdir(dir()).then((names) => names.length, () => 0)) > 0;
+      if (!appeared) await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+    }
+    expect(appeared).toBe(true);
+    await pruneEndpoints(dir(), (pid) => pid === 11);
+    await writing;
+    expect(await readdir(dir())).toEqual(['11.json']);
+    expect(JSON.parse(await readFile(join(dir(), '11.json'), 'utf8')).workspace).toBe(payload.workspace);
+  });
+
+  it('名字像记录的目录不算记录,也不牵连活记录', async () => {
+    // 目录名以 .json 结尾时,旧实现会对它反复 readFile/rm(每次都失败),而它永远不是记录。
+    await mkdir(join(dir(), '1.json'), { recursive: true });
+    await writeFile(join(dir(), '2.json'), JSON.stringify(record(2)));
+    await pruneEndpoints(dir(), (pid) => pid === 2);
+    expect((await readdir(dir())).sort()).toEqual(['1.json', '2.json']);
+    expect(JSON.parse(await readFile(join(dir(), '2.json'), 'utf8')).pid).toBe(2);
+  });
+
   it('pruneEndpoints 把读不成记录的文件也算陈旧', async () => {
     await mkdir(dir(), { recursive: true });
     await writeFile(join(dir(), '1.json'), '{ 这不是记录');
@@ -86,5 +115,10 @@ describe('等待 origin', () => {
 
   it('超时返回 undefined(而不是把最后一次异常抛给调用方)', async () => {
     await expect(waitForOrigin(() => '', 20, 5)).resolves.toBeUndefined();
+  });
+
+  it('只有空白的 origin 视为还没就绪', async () => {
+    // 宿主可能先把端口占上、再异步打印;一个只有空白的字符串不是一个能连的 origin。
+    await expect(waitForOrigin(() => '  \t ', 20, 5)).resolves.toBeUndefined();
   });
 });

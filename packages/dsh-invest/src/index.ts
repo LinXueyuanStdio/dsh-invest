@@ -33,6 +33,7 @@
  * @module dsh-invest
  */
 
+import { randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { appendFile, mkdir } from 'node:fs/promises';
@@ -40,8 +41,9 @@ import { WebSocket as WsWebSocket, WebSocketServer } from 'ws';
 import { type ConfigInput, resolvePrefs, type InvestPrefs } from './config.ts';
 import { createBroker } from './host/actions/broker.ts';
 import { provideInvestActions } from './host/actions/invest-actions.ts';
-import { createActionRegistry } from './host/actions/registry.ts';
+import { createActionRegistry, type ActionRegistry } from './host/actions/registry.ts';
 import { registerInvestActionTool, type ToolsLike } from './host/actions/tool.ts';
+import { removeEndpoint, waitForOrigin, writeEndpoint } from './host/cli-endpoint.ts';
 import { createBacktest, type Backtest } from './host/backtest/index.ts';
 import { createBacktestEngineRegistry, createBuiltinBacktestEngine } from './host/backtest/engines.ts';
 import { acquireSharedChannel } from './host/channel/shared.ts';
@@ -273,7 +275,7 @@ export type { Bar, DataKind, Timeframe } from './host/lake/types.ts';
 export type { InstrumentFile } from './host/lake/instrument.ts';
 
 
-/** 宿主 webServer 的最小结构切面(只用到 register / registerUpgrade)。 */
+/** 宿主 webServer 的最小结构切面(只用到 register / registerUpgrade / getOrigin)。 */
 interface WebServerLike {
   register(route: {
     kind: 'prefix' | 'exact';
@@ -288,6 +290,14 @@ interface WebServerLike {
     path: string;
     handler: (req: HttpRequestLike, socket: UpgradeSocketLike, head: unknown) => void;
   }): () => void;
+  /**
+   * 本宿主实际监听的 origin(`http://127.0.0.1:1234`)。
+   *
+   * 可选:老版本/受限部署没有它 —— 那时 CLI 发现不了这个宿主(端点记录不写),
+   * 但令牌门照常生效,现有界面也不受影响。它可能晚于 `register` 才可用(端口是
+   * 异步监听的),所以取它要轮询,不能取一次就算。
+   */
+  getOrigin?(): string;
 }
 
 /** 请求对象最小切面(不引 @types/node,类型在构建期被 esbuild 擦除)。 */
@@ -545,6 +555,31 @@ export interface HostActionFace {
    * @returns 结果信封;名字不存在时为 `action-unknown`。
    */
   run(name: string, args: unknown, context: ActionRunContext): Promise<ActionResult>;
+}
+
+/**
+ * 把进程内的动作注册表投影成 `/actions` 读的那一面。
+ *
+ * 过滤 `side` 放在这里而不是只放在路由里:`manifest()` 是出口,`run()` 是派发口,
+ * 两个口子都必须只认宿主侧 —— 客户端动作需要一个在场页面,CLI 永远给不了。
+ *
+ * `run()` 对未知名字回失败信封而不是抛:`action-unknown` 是「这个名字不存在」,
+ * 而 `script-error` 是「运行时炸了」,CLI 靠这个区别决定要不要重试。
+ * @param registry - 宿主动作注册表。
+ * @returns 动作面。
+ */
+export function actionFaceOf(registry: ActionRegistry): HostActionFace {
+  return {
+    manifest: () => registry.list().filter((action) => action.side === 'host'),
+    async run(name, args, context) {
+      const action = registry.get(name);
+      if (action === undefined || action.side !== 'host') {
+        return failure('action-unknown', `没有这个宿主动作:${name}。`);
+      }
+      // 执行体允许抛(它不必认识结果信封):路由那一层把异常折成 script-error。
+      return { ok: true, result: await action.run(args, context) };
+    },
+  };
 }
 
 /** 处理器需要的额外依赖。全部可选:缺席时对应路由降级,而不是让插件装不上。 */
@@ -2701,6 +2736,25 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       // 测试进程不启动后台湖：apply 在单测里会被调用几十次，真的往 ~/.dsh 写会污染用户目录。
       if (process.env['VITEST'] !== 'true') void lakeRuntime.start();
       disposers.push(() => { void lakeRuntime.stop(); });
+      /*
+       * CLI 的令牌与端点记录。令牌必须**先**生成:处理器在 `register` 时就要拿到它,
+       * 而记录要等 webServer 给出 origin 之后才写得出来。记录路径先留空,等异步
+       * 写成功再填 —— dispose 时按它删。
+       */
+      const token = randomBytes(16).toString('hex');
+      let endpointFile: string | undefined;
+      /** `readOnly` / `writerPid` 都从湖运行时现取:不另造一个湖访问器。 */
+      const lakeFaceOf = (): { root: string; readOnly: boolean; writerPid?: number } | undefined => {
+        // 湖缓存没打开时 `deps()` 是 undefined:那时说不清根与只读状态,不如不说。
+        const deps = lakeRuntime.deps();
+        if (deps === undefined) return undefined;
+        const writerPid = deps.writerPid();
+        return {
+          root: deps.root,
+          readOnly: deps.readOnly(),
+          ...(writerPid === undefined ? {} : { writerPid }),
+        };
+      };
       const dispose = webServer.register({
         kind: 'prefix',
         path: ROUTE_PREFIX,
@@ -2722,6 +2776,13 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           watchlist,
           watchlistScope,
           /*
+           * CLI 面:`/actions` 的清单与派发、令牌门、以及 `/health` 里的湖根。
+           * 三者都只在 webServer 到位后才有意义 —— 它们全部经这条 HTTP 接缝被读。
+           */
+          actions: actionFaceOf(hostActions),
+          cliToken: token,
+          lakeFace: lakeFaceOf,
+          /*
            * 客户端诊断落盘。按会话解析工作区，落到 `<workspace>/.dsh-invest/client.log`。
            * 目录不存在就建 —— 这个口子要能在「别的什么都没跑起来」时也能写。
            */
@@ -2736,6 +2797,51 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       if (typeof dispose === 'function') {
         disposers.push(dispose);
       }
+      /*
+       * 端点记录:CLI 发现宿主的唯一入口。
+       *
+       * ⚠️ 注入回调的返回值就是 disposer,所以这里**绝不能**在回调顶层 `await` ——
+       * 一个 async 回调的返回值会变成 Promise,整条清理链被静默丢掉。异步部分放进
+       * 自执行的 IIFE:令牌与处理器在上面已经就位,它只补磁盘那一份。
+       */
+      let endpointDisposed = false;
+      disposers.push(() => {
+        endpointDisposed = true;
+        if (endpointFile !== undefined) void removeEndpoint(endpointFile);
+      });
+      void (async () => {
+        const origin = typeof webServer.getOrigin === 'function'
+          ? await waitForOrigin(() => webServer.getOrigin!(), 10_000, 50)
+          : undefined;
+        if (origin === undefined) {
+          /*
+           * 老宿主没有 getOrigin,或者端口一直没打印出来。不写记录、不报错:
+           * 令牌门照常生效,只是 CLI 发现不了这个宿主(这正是降级,不是坏掉)。
+           */
+          console.info('[dsh-invest] webServer 没有给出 origin,端点记录不写(CLI 发现不了这个宿主;/actions 仍要令牌)。');
+          return;
+        }
+        endpointFile = await writeEndpoint({
+          apiVersion: INVEST_API_VERSION,
+          origin,
+          pid: process.pid,
+          token,
+          workspace: process.env.DSH_INVEST_WORKSPACE ?? process.cwd(),
+          startedAt: Date.now(),
+          version: PLUGIN_VERSION,
+          build: BUILD_STAMP,
+        }, process.env).catch((error: unknown) => {
+          // 写不成只让 CLI 发现不了宿主,不该把已经接好的路由一起弄崩。
+          console.warn(`[dsh-invest] 端点记录没写成:${describeError(error)}`);
+          return undefined;
+        });
+        if (endpointFile === undefined) return;
+        // dispose 与写入赛跑:已经清理过就别把一份孤儿记录留在磁盘上。
+        if (endpointDisposed) {
+          void removeEndpoint(endpointFile);
+          endpointFile = undefined;
+        }
+      })();
       /*
        * WS 升级与 HTTP 前缀是两条独立的路由:webServer 按 **exact pathname** 派发升级,
        * 所以这里不能再塞进前缀处理器。`noServer` 让 ws 不自己监听端口,握手交给宿主

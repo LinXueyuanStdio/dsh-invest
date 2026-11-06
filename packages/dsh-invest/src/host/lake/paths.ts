@@ -10,8 +10,8 @@
 
 import { existsSync, type Dirent } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { dshHome } from '../paths.ts';
 import { DATA_KINDS, TIMEFRAMES, type DataKind, type SeriesKey, type Timeframe } from './types.ts';
 
 /** 一个 part 文件。 */
@@ -61,8 +61,7 @@ export function lakeRoot(workspace?: string): string {
     const local = join(workspace, ...WORKSPACE_LAKE_SEGMENTS);
     if (existsSync(local)) return local;
   }
-  const home = process.env.DSH_HOME ?? join(homedir(), '.dsh');
-  return join(home, 'invest', 'lake');
+  return join(dshHome(), 'invest', 'lake');
 }
 
 /**
