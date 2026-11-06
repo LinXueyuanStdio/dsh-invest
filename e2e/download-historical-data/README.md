@@ -136,6 +136,29 @@ DSH_E2E_PATH=e2e/download-historical-data node scripts/e2e.mjs
 上海盘中 09:30–15:00），否则 00:00 落在 session 外会造出假 `closed`。`000582` /
 `000668` 的 10-08/10-09 是上游确实没有 bar（停牌/复牌），不是湖少下。
 
+### Provider 全量 latest 冒烟（真实桌面 profile）
+
+2026-11-06 用 `POST /dsh-invest/lake/downloads/latest` 对每个已注册 provider 的代表市场
+创建 `selector:{kind:"all"}` / `trade` / `1d` / 近 30 天的任务，并观察 `/lake/intents` 与
+`_meta/attempts.jsonl`：
+
+| provider / market | 请求 | 结果 |
+|---|---|---|
+| tencent / stock | 已存在 5224 标的任务 | 进行中，受上游 60/min 配额限制 |
+| binance / usdm | 659 标的 | 202 创建；公平配额前被大任务饿死，已修 `perIntentCap` |
+| binance / spot | 1372 标的 | 202 创建；实际出现 attempt（symbol 里含 URL 编码，如 `ACH%2FUSDT`，待产品化解码） |
+| okx / spot（ccxt） | 1210 标的 | 202 创建；公平配额前 queued |
+| bybit / perp（ccxt） | 3524 标的 | 202 创建；公平配额前 queued |
+| fmp / stock | all | 400 `bad-selector`：FMP 缺少 API Key（设置里未填，环境也没有） |
+| eastmoney / sse / szse | all | 400：当前桌面 profile 没有注册这些 lake 市场（插件未装，不是 selectors 的问题） |
+
+暴露并已修：**perTick 全局限额被一个大 Intent 独占**，导致新建的 provider 任务一直 queued。
+修复：每拍按 `ceil(perTick / 有活的 Intent 数)` 给每条 Intent 配额，至少 1；单 Intent
+仍是完整 `perTick`。测试 `多个 Intent 共享 perTick 时每条都有配额`。
+
+**仍待产品化**：ccxt 的 symbol 是 URL 编码的（`ACH%2FUSDT`），卡片/详情应显示解码后的
+交易对；FMP/未安装 provider 的错误需要从市场列表或新建表单就提示，而不是到 create 才 400。
+
 **任务卡状态口径**：`TaskView.state` 对 `all`/`rank` 按自己的覆盖判定；`IntentView.state`
 仍是整条 Intent 的结论。两者不能互相冒充。
 
