@@ -1,0 +1,71 @@
+# e2e —— 真实 DSH 页面里的用户故事
+
+一个文件夹 = 一个套件。套件里放的是 `scripts/e2e.mjs` 起一台隔离 DSH 之后，
+Playwright 在**真页面**上点出来的轨迹；组件行为与产物接线由 `packages/*/tests`、
+`verify` 负责，这里不重复。
+
+## 套件
+
+| 套件（CI id） | 目录 | 回答什么 | 需要 |
+|---|---|---|---|
+| `watchlist` | [`watchlist/`](./watchlist/) | 自选表、分组、表格设置、A 股源 | 公网（腾讯） |
+| `charts` | [`charts/`](./charts/) | 图表 tab、布局、标的选择 | 公网 |
+| `trading` | [`trading/`](./trading/) | 交易页、策略/Run、下单与审批 | 公网；agent 那条用脚本化模型 |
+| `downloads` | [`download-historical-data/`](./download-historical-data/) | 历史数据下载：任务、覆盖、暂停/重试、磁盘证据 | 公网（Binance） |
+| `detail` | [`stock-detail/`](./stock-detail/) | 标的详情的资讯/简况/盘口与状态 | 默认 `page.route` 注入；真实源 opt-in |
+| `stream` | [`stream/`](./stream/) | 合并推送：宿主只挂一条上游连接 | 公网；起本地 CONNECT 代理 |
+| `ccxt` | [`ccxt/`](./ccxt/) | CCXT 长尾所：图表、Key、下单、自选 | 默认 mock；真实公网 opt-in |
+| `providers` | [`providers/`](./providers/) | 每个 provider 一条「搜到 → 点中 → 画出 K 线」 | 公网；部分套件要凭据 |
+| `fmp` | [`fmp/`](./fmp/) | FMP 美股 EOD 与自选 | `FMP_API_KEY` |
+| `longbridge` | [`longbridge/`](./longbridge/) | 长桥行情与账户 | 长桥 token |
+
+CI 的套件清单只有一份，在 [`.github/workflows/e2e.yml`](../.github/workflows/e2e.yml)
+的 `SUITES` 里；上表是索引，**两边不一致时以 CI 为准**。`plan` job 会拿磁盘上的
+目录和 `SUITES` 对账，漏登记会让它直接 `exit 1`。
+
+`autotrading/` 只有一份设计笔记，没有 spec，不是套件、也不进 CI。
+
+## 规则
+
+- **新增套件**：建 `e2e/<kebab-name>/`，写 `NN-*.spec.ts` + `helpers.ts` + `README.md`，
+  并把目录登记进 CI 的 `SUITES`。缺任何一步都会让 CI 红或者让它静默不跑。
+- **命名**：`NN-kebab-slug.spec.ts`；编号只要求**唯一**，不要求连续（历史缺号不用补）。
+  测试标题用 `test.describe('US-<N> <中文标题>')`，读故事时应能直接看到用户做了什么。
+- **串行**：`workers: 1`，所有故事共用同一份 profile 与工作区。每条故事自己建数据
+  （`unique()` 后缀），不要依赖执行顺序。
+- **顺序**：`ccxt` 是独立的 Playwright project 且**最后**跑——它会留下交易所连接、账户
+  与策略；其它套件都在 `main` project 里。
+- **共享入口轨迹**：套件内的动作放 `helpers.ts`，跨套件直接 import（如 `charts` →
+  `trading` 的 `openChart`，`download-historical-data` / `stock-detail` / `providers` 都复用
+  `charts`）。改这些函数的签名要全仓搜一遍调用方。
+- **公共 fixture**：`fixtures/mock-ccxt.mjs` 与 `scripted-model.mjs` 由
+  `scripts/e2e.mjs` 注入，别在 spec 里自己起。
+- **截图**：一律走 `testInfo.outputPath()`（或套件 `helpers.ts` 的 `shot()`），落在
+  `artifacts/e2e/results-<RUN_ID>/`；`e2e/*/screenshots/` 已 gitignore，**截图不进仓库**。
+  固定路径会在每次运行后改写工作区，旧图还会被当成这次运行的证据。
+- **隔离**：`scripts/e2e.mjs` 用临时 `DSH_HOME` + 临时工作区；不碰开发机 profile。
+  host 半改动必须重启 dsh，浏览器半刷新页面即可。
+
+## 跑
+
+前置：`dsh` 在 PATH、本机有 Chrome（配置用 `channel: 'chrome'`）、`pnpm install` 过、
+能访问公网。
+
+```bash
+pnpm run e2e                                   # build:all + 隔离 DSH + 全部套件
+DSH_E2E_PATH=e2e/watchlist pnpm run e2e        # 只跑一个套件
+DSH_E2E_PATH=e2e/watchlist/01-open-and-browse.spec.ts pnpm run e2e
+DSH_E2E_GREP='US-13' pnpm run e2e:run          # 已构建过，只重跑
+DSH_E2E_KEEP=1 pnpm run e2e:run                # 保留临时 HOME/工作区
+```
+
+`e2e:run` 不会构建：改过 `src/` 却只跑它，测的是旧 `lib/`。
+
+写故事、找截图、失败取证的完整流程见仓库技能
+[`.dsh/skills/writing-e2e-ui-checks/SKILL.md`](../.dsh/skills/writing-e2e-ui-checks/SKILL.md)。
+
+## 历史名字
+
+`download-historical-data/` 与 `stock-detail/` 原名带下划线（`download_historical_data`、
+`stock_detail`）。`docs/superpowers/` 下的历史计划/规格仍用旧名，命令里的路径需要按上表
+替换；已提交过的旧截图在 git 历史里，工作区不再保留。

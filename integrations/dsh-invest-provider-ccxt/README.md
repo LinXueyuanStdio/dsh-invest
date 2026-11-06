@@ -86,8 +86,8 @@ CCXT 是有状态客户端(自己维护 markets、分页、节流),所以本包�
 - **让位专家源**：`priority: 200`，同一市场有原生 provider（如 Binance）时先选原生源。
 
 单元测试注入假 ccxt 客户端，钉住 accepts / 映射 / 空盘口 / 429 / 5xx；e2e 用
-`e2e/fixtures/mock-ccxt.mjs` 在真实 DSH 页面点出 `盘口` tab（截图
-`e2e/stock_detail/screenshots/s14-ccxt-depth.png`）。
+`e2e/fixtures/mock-ccxt.mjs` 在真实 DSH 页面点出 `盘口` tab（截图 `s14-ccxt-depth.png`，
+由 `e2e/stock-detail` 的故事写进 `artifacts/e2e/results-<runId>/`，不进仓库）。
 
 ## 安装与 ccxt
 

@@ -35,23 +35,23 @@
 | **US-16 下单面板对照参考图** | 深色 1440×1100 → 收起图表底部交易面板 → 打开右侧栏「订单」→ 面板拉到 590px → 建 paper 账户看现货 → 切市价 / 条件委托 / 止盈止损 → 用 host 路由建一个没有 Key 的永续账户并选中 → 看保证金/杠杆胶囊 → 打开「调整杠杆」→ +2 → 确认 → 切平仓 | 现货有 Spot 胶囊、买入/卖出、限价/市价/条件委托、可用、价格/数量卡、菱形刻度滑杆、GTC、双动作按钮、强平/保证金/可开与手续费；永续多出全仓/20x 与开仓/平仓，动作按钮变开多/开空（平仓后是平多/平空）；杠杆弹层从 20x 改到 22x 并写回账户；没有 Key 的永续账户读余额失败时落在「可用」那一行的可重试说明里，不挡表单；`impl-spot-limit.png`、`impl-spot-market.png`、`impl-advanced-menu.png`、`impl-spot-tpsl.png`、`impl-perp-limit.png`、`impl-perp-leverage.png`、`impl-perp-leverage-22x.png`、`impl-perp-close.png` |
 | **US-17 面包屑下拉的长列表** | 用 host 路由种 21 个策略与 21 条 Run → 返回策略列表 → 打开目标策略 → 点策略段 → 看搜索框与滚动 → 过滤并选中 → 打开 Run → 点 Run 段 → 同样的搜索/滚动/过滤 | 超过 20 个才出现搜索框且打开即聚焦；菜单卡片高 ≤420px，列表在卡片内部滚动；滚到底后搜索框仍贴住卡片顶部；过滤 `Long Strategy 20` / `Run 20` 后各只剩 1 行，选中后菜单关闭；`us17-strategy-menu.png`、`us17-strategy-menu-scrolled.png`、`us17-strategy-menu-filtered.png`、`us17-run-menu.png`、`us17-run-menu-scrolled.png`、`us17-run-menu-filtered.png` |
 
-**US-14 需要「一个 agent」**（[`14-agent-led-trading.spec.ts`](./14-agent-led-trading.spec.ts)），
+**US-14 需要「一个 agent」**（[`16-agent-led-trading.spec.ts`](./16-agent-led-trading.spec.ts)），
 默认跳过。两种跑法：
 
 ```bash
 # 脚本化模型：不需要任何凭据，CI 也能跑（只替换模型那一层，agent loop / 工具 / 订单门都是真的）
 DSH_E2E_SCRIPTED_MODEL=1 \
-  DSH_E2E_PATH=e2e/trading/14-agent-led-trading.spec.ts pnpm run e2e:run
+  DSH_E2E_PATH=e2e/trading/16-agent-led-trading.spec.ts pnpm run e2e:run
 
 # 真实模型：验证的是「模型会不会照着 playbook 做」，需要凭据
 DSH_E2E_REAL_MODEL=1 DSH_E2E_REUSE_CREDENTIALS=1 \
-  DSH_E2E_PATH=e2e/trading/14-agent-led-trading.spec.ts pnpm run e2e:run
+  DSH_E2E_PATH=e2e/trading/16-agent-led-trading.spec.ts pnpm run e2e:run
 ```
 
 它不点设置、不点向导、不点下单抽屉：所有状态都由 agent 用 `invest_action` 造出来，
 用例只断言「面板开了」与「文件真的落盘了」。脚本化模型在
 [`../scripted-model.mjs`](../scripted-model.mjs)，故事与逐轮进度见
-[`14-agent-led-trading.story.md`](./14-agent-led-trading.story.md)。
+[`16-agent-led-trading.story.md`](./16-agent-led-trading.story.md)。
 
 US-5 的文件编号是 `00`：它要求临时工作区还是空的（没有前序故事创建的账户）。
 
@@ -60,7 +60,7 @@ US-15 需要一把真实 Binance Key（探针要签名）；没有 `DSH_E2E_BINA
 
 ```bash
 DSH_E2E_BINANCE_KEY_FILE=$PWD/.dsh-invest/credentials.json \
-  DSH_E2E_PATH=e2e/trading/15-exchange-key.spec.ts pnpm run e2e:run
+  DSH_E2E_PATH=e2e/trading/17-exchange-key.spec.ts pnpm run e2e:run
 ```
 
 每个故事用唯一 id（`unique()` 带时间戳后缀），互不依赖执行顺序；Playwright
