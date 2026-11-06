@@ -6,14 +6,22 @@ import type { InvestActionInfo } from 'dsh-invest';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 
 import { main, type IO } from '../src/main.ts';
+import { SpawnError } from '../src/spawn.ts';
 
 /**
- * `main` 的用法错误与参数映射。发现层用注入的 fetch 替身，因为这里要证明的
- * 不是 HTTP，而是「在发请求之前就该拒绝的东西真的拒绝了」。
+ * `main` 的用法错误、参数映射与自起宿主的一生。发现层用注入的 fetch 替身，
+ * 因为这里要证明的不是 HTTP，而是「在发请求之前就该拒绝的东西真的拒绝了」。
+ *
+ * 工作区与 `DSH_HOME` 都是临时的：哨兵会读真实 `~/.dsh` 下的湖写锁，
+ * 用固定路径的用例会随这台机器上开着的宿主时红时绿。
  */
 
-const WORKSPACE = '/tmp/dsh-cli-main-workspace';
 const SESSION = 'session-1';
+
+interface Post {
+  readonly path: string;
+  readonly body: { args?: Record<string, unknown>; cwd?: string; sessionId?: string };
+}
 
 const ACTIONS: readonly InvestActionInfo[] = [
   {
@@ -44,17 +52,17 @@ const ACTIONS: readonly InvestActionInfo[] = [
   },
 ];
 
-interface Post {
-  readonly path: string;
-  readonly body: { args?: Record<string, unknown>; cwd?: string; sessionId?: string };
-}
-
 let home = '';
+let workspace = '';
 let posts: Post[] = [];
 let getCalls = 0;
+const tempDirs: string[] = [];
 
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), 'dsh-cli-main-home-'));
+  workspace = await mkdtemp(join(tmpdir(), 'dsh-cli-main-workspace-'));
+  tempDirs.push(home, workspace);
+
   const hosts = join(home, 'invest', 'hosts');
   await mkdir(hosts, { recursive: true });
   await writeFile(
@@ -64,7 +72,7 @@ beforeEach(async () => {
       origin: 'http://127.0.0.1:43120',
       pid: process.pid,
       token: 'a'.repeat(32),
-      workspace: WORKSPACE,
+      workspace,
       startedAt: Date.now(),
       version: '0.2.0',
       build: 'test',
@@ -75,7 +83,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await rm(home, { recursive: true, force: true });
+  await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
 const fetchImpl: typeof fetch = async (url, init) => {
@@ -97,13 +105,19 @@ const fetchImpl: typeof fetch = async (url, init) => {
   return new Response('', { status: 404 });
 };
 
+/** 一个「起不来」的 spawn：没有宿主时用它把发现停在 5，而不是真去 PATH 里找 dsh。 */
+const cannotSpawn = async (): Promise<never> => {
+  throw new Error('测试里没有注入真宿主');
+};
+
 function fakeIO(overrides: Partial<IO> = {}): IO {
   return {
     stdout: () => {},
     stderr: () => {},
     env: { DSH_HOME: home, DSH_SESSION_ID: SESSION },
-    cwd: WORKSPACE,
+    cwd: workspace,
     fetchImpl,
+    spawnHost: cannotSpawn,
     ...overrides,
   };
 }
@@ -281,13 +295,13 @@ it('结果里的业务拒绝：--json 原样打印那个对象（spec §8），�
   expect(JSON.parse(out.join(''))).toEqual(rejection);
 });
 
-it('--json + 没有宿主：stderr 是可解析的失败信封（code 5）', async () => {
+it('--json + 没有宿主（--no-spawn）：stderr 是可解析的失败信封（code 5）', async () => {
   const { io, out, err } = capture({
     // 目录不存在 = 零条端点记录；DSH_WEB_URL 清空，避免命中本机在跑的真宿主。
     env: { DSH_HOME: join(home, 'missing-home'), DSH_WEB_URL: '' },
   });
 
-  const code = await main(['--json', 'list'], io);
+  const code = await main(['--json', '--no-spawn', 'list'], io);
 
   expect(code).toBe(5);
   expect(out).toEqual([]);
@@ -297,6 +311,104 @@ it('--json + 没有宿主：stderr 是可解析的失败信封（code 5）', asy
     message: '没有找到宿主',
     retryable: true,
   });
+});
+
+it('没有宿主时 list 会尝试起一个；起不来 → 5，并把原因带出来', async () => {
+  const { io, out, err } = capture({
+    env: { DSH_HOME: join(home, 'missing-home'), DSH_WEB_URL: '' },
+    spawnHost: async () => {
+      throw new Error('dsh 不在 PATH');
+    },
+  });
+
+  const code = await main(['--json', 'list'], io);
+
+  expect(code).toBe(5);
+  expect(out).toEqual([]);
+  const parsed = JSON.parse(err.join('')) as { ok: boolean; code: number; message: string; retryable: boolean };
+  expect(parsed).toMatchObject({ ok: false, code: 5, retryable: true });
+  expect(parsed.message).toContain('没有找到宿主，也起不来');
+  expect(parsed.message).toContain('dsh 不在 PATH');
+});
+
+it('自起的宿主在命令结束时被收掉；--keep 留着并打印它的 pid', async () => {
+  const missing = { DSH_HOME: join(home, 'missing-home'), DSH_WEB_URL: '' };
+  let stops = 0;
+  const spawnHost = async (): Promise<{
+    pid: number;
+    origin: string;
+    token: string;
+    stop(): Promise<void>;
+  }> => ({
+    pid: 4242,
+    origin: 'http://127.0.0.1:43120',
+    token: 'a'.repeat(32),
+    stop: async () => {
+      stops += 1;
+    },
+  });
+
+  {
+    const { io, err } = capture({ env: missing, spawnHost });
+    expect(await main(['list'], io)).toBe(0);
+    expect(stops).toBe(1);
+    expect(err).toEqual([]);
+  }
+
+  {
+    stops = 0;
+    const { io, err } = capture({ env: missing, spawnHost });
+    expect(await main(['--keep', 'list'], io)).toBe(0);
+    expect(stops).toBe(0);
+    expect(err.join('')).toContain('4242');
+    expect(err.join('')).toContain('继续');
+  }
+});
+
+it('--profile desktop 由 Electron 独占：起不了宿主时是用法错误 2，不是 5', async () => {
+  const { io, out, err } = capture({
+    env: { DSH_HOME: join(home, 'missing-home'), DSH_WEB_URL: '' },
+    spawnHost: async () => {
+      throw new SpawnError('unsupported-profile', 'desktop profile 由 Electron 应用独占管理');
+    },
+  });
+
+  expect(await main(['--profile', 'desktop', 'list'], io)).toBe(2);
+  expect(out).toEqual([]);
+  expect(err.join('')).toContain('desktop');
+});
+
+it('--keep 只对自己起的宿主说话：连上的宿主不停、也不打印', async () => {
+  const { io, err } = capture();
+
+  expect(await main(['--keep', 'list'], io)).toBe(0);
+
+  expect(err).toEqual([]);
+});
+
+it('--no-spawn 遇到活写锁 → 7，一个进程都不起', async () => {
+  const lockHome = await mkdtemp(join(tmpdir(), 'dsh-cli-main-lock-'));
+  tempDirs.push(lockHome);
+  await mkdir(join(lockHome, 'invest', 'lake'), { recursive: true });
+  await writeFile(
+    join(lockHome, 'invest', 'lake', '.writer.lock'),
+    JSON.stringify({ pid: process.pid, at: Date.now() }),
+  );
+
+  let spawned = 0;
+  const { io, out, err } = capture({
+    env: { DSH_HOME: lockHome, DSH_WEB_URL: '' },
+    spawnHost: async () => {
+      spawned += 1;
+      throw new Error('不该 spawn');
+    },
+  });
+
+  expect(await main(['--no-spawn', 'list'], io)).toBe(7);
+
+  expect(out).toEqual([]);
+  expect(err.join('')).toContain(String(process.pid));
+  expect(spawned).toBe(0);
 });
 
 it('--json + 宿主不可达：HostError(unreachable) 也走同一个失败信封', async () => {
@@ -329,4 +441,24 @@ it('--json + 用法错误：也走同一个信封（code 2）', async () => {
   expect(code).toBe(2);
   expect(out).toEqual([]);
   expect(JSON.parse(err.join(''))).toMatchObject({ ok: false, code: 2, retryable: false });
+});
+
+it('全局开关放在命令之前也不藏 version（dsh-invest --json version）', async () => {
+  const { io, out, err } = capture();
+
+  const code = await main(['--json', 'version'], io);
+
+  expect(code).toBe(0);
+  expect(err).toEqual([]);
+  expect(out.join('')).toMatch(/^dsh-invest \d+\.\d+\.\d+/);
+});
+
+it('没有参数 = list（spec §5）', async () => {
+  const { io, out, err } = capture();
+
+  const code = await main([], io);
+
+  expect(code).toBe(0);
+  expect(err).toEqual([]);
+  expect(out.join('')).toContain('account');
 });

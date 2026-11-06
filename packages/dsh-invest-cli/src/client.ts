@@ -7,7 +7,7 @@ import type { ActionResult, EndpointRecord, InvestActionInfo } from 'dsh-invest'
  * 返回值（`ActionResult`），**不是**异常 —— 只有"根本没走完这一次 HTTP"才抛。
  *
  * 契约版本在这里重述成 `CLI_API_MAJOR` 而不是 import 核心的值：值 import 会把
- * 整个核心拖进 CLI 的运行期依赖。一致性由契约测试钉住（Task 12）。
+ * 整个核心拖进 CLI 的运行期依赖。一致性由 `tests/contract.spec.ts` 钉住。
  */
 
 /**

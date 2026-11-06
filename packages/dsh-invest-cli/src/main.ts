@@ -1,91 +1,73 @@
 import { realpathSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import type { ActionResult, InvestActionInfo } from 'dsh-invest';
 
-import { connect, HostError, type HostClient } from './client.ts';
-import { runVersion } from './commands.ts';
-import { discover, type DiscoveryOptions, type SpawnHost } from './discover.ts';
+import { attach, fail, reportError, workspaceOf, type Attached, type IO } from './attach.ts';
+import type { HostClient } from './client.ts';
+import { runDoctor, runHelp, runList, runVersion, USAGE } from './commands.ts';
 import { EXIT, exitCodeOfOutcome, outcomeOf, type OUTCOME } from './exit.ts';
 import { buildActionArgs, parseGlobal, RESERVED_FLAGS, type GlobalFlags } from './flags.ts';
 import { findAction, flagSpecsOf } from './manifest.ts';
 import { projectFields, renderJson, renderText } from './render.ts';
 import { sessionIdOf } from './session.ts';
 
-/**
- * CLI 与进程世界的接缝。全部从外部注入:用例因此不需要真终端、真环境变量、
- * 真工作目录,也不需要真宿主。
- */
-export interface IO {
-  stdout(s: string): void;
-  stderr(s: string): void;
-  env: NodeJS.ProcessEnv;
-  cwd: string;
-  /** 替换网络层。只为测试注入；生产路径用全局 fetch。 */
-  fetchImpl?: typeof fetch;
-  /** `discover` 的 spawn 接缝。Task 12 接真实现；本任务只让测试能注入。 */
-  spawnHost?: SpawnHost;
-}
-
-/**
- * `--help` / `-h` 的静态帮助。它**刻意不连宿主**:起来的宿主会拿湖写锁、
- * 跑账户采样,为一页帮助付出这个代价不划算。
- */
-const USAGE = `用法: dsh-invest <command> [options]
-
-  version                    打印 CLI 版本
-  list                       列宿主动作（允许起一个宿主）
-  call <name> --args <json>  调一个宿主动作
-  <group> <verb>             投影命令，等价于 call <group>.<verb>
-  --help, -h                 打印这份帮助
-
-其余命令(help、doctor)尚未实现。
-`;
+export type { IO } from './attach.ts';
 
 /**
  * 只解析第一个 token。返回值是进程退出码:stdout 只放结果,出错一律 stderr。
  *
- * 分派表就是接口（Task 12 会把它拆成 commands）:
+ * 分派表就是接口（`—` 表示不适用）:
  *
  * | 命令 | 连宿主 | 允许 spawn |
  * |---|---|---|
  * | `version` / `--help` | 否 | 否 |
+ * | `help …` | 是 | 否 |
  * | `list` | 是 | 是 |
- * | `call` / 投影命令 | 是 | 是 |
- * | `help` / `doctor` | — | 尚未实现 |
+ * | `doctor` | 是 | 是 |
+ * | 动作 / `call` | 是 | 是 |
+ *
+ * 无参数等价于 `list`（spec §5）：它是"这台机器能做什么"的入口。
  */
 export async function main(argv: readonly string[], io: IO): Promise<number> {
-  const first = argv[0];
-
-  if (first === 'version') return runVersion(io);
-  if (first === '--help' || first === '-h') {
-    io.stdout(USAGE);
-    return EXIT.ok;
-  }
-
+  // 先解析全局开关：`dsh-invest --json version` 必须仍然认得出 `version`。
   const parsed = parseGlobal(argv);
   if ('error' in parsed) {
     // 解析失败时还没有 `globals`，但 --json 仍然应该得到信封而不是一行中文。
     return fail(io, { json: wantsJson(argv) }, EXIT.usage, parsed.error);
   }
   const { globals, command, raw } = parsed;
+  const name = command[0];
 
-  // `--help` 在任意层级都有效。单动作的帮助是 Task 12；在那之前给静态用法，
-  // 而不是去连宿主 —— 帮助不该起进程。
+  // `--help` / `-h` 在任意层级都有效。它永不连宿主：帮助的代价必须比起一个宿主小。
   if (globals.help) {
-    io.stdout(USAGE);
-    return EXIT.ok;
+    if (name === undefined || BUILTINS.has(name)) {
+      io.stdout(USAGE);
+      return EXIT.ok;
+    }
+    // `dsh-invest run start --help` 是单个动作的帮助；超过两段就是敲错了。
+    if (command.length > 2) {
+      return fail(io, globals, EXIT.usage, helpTooLong(command));
+    }
+    return runHelp(command, [], globals, io);
   }
 
-  const name = command[0];
-  if (name === 'list') return runList(command.slice(1), raw, globals, io);
-  if (name === 'call') return runCall(command.slice(1), raw, globals, io);
-
-  if (name === undefined || name === 'help' || name === 'doctor') {
-    // `help`/`doctor` 是 Task 12；无参数 = list 也留到那时。保持"尚未实现"比
-    // 半吊子实现好 —— 一个会说谎的 doctor 比没有更糟。
-    return fail(io, globals, EXIT.usage, '尚未实现');
+  switch (name) {
+    // 无参数 = list。
+    case undefined:
+      return runList([], raw, globals, io);
+    case 'version':
+      return runVersion(io);
+    case 'help':
+      return runHelp(command.slice(1), raw, globals, io);
+    case 'list':
+      return runList(command.slice(1), raw, globals, io);
+    case 'doctor':
+      return runDoctor(globals, io);
+    case 'call':
+      return runCall(command.slice(1), raw, globals, io);
+    default:
+      break;
   }
 
   // 投影命令恰好两段：多出来的段数意味着敲错了子命令，不能静默地只跑前两段。
@@ -109,38 +91,10 @@ export async function main(argv: readonly string[], io: IO): Promise<number> {
   return runProjected(name, verb, raw, globals, io);
 }
 
-/** `list`：发现（允许 spawn）→ manifest → 文本或原始 JSON。 */
-async function runList(
-  rest: readonly string[],
-  raw: readonly string[],
-  globals: GlobalFlags,
-  io: IO,
-): Promise<number> {
-  // `--group` 是 spec 里的 `list` 过滤器，Task 12 才实现。在那之前**明确拒绝**，
-  // 不静默忽略一个过滤条件 —— 用户会以为列出来的就是筛过的。
-  if (rest.length > 0 || raw.length > 0) {
-    const extra = [...rest, ...raw].join(' ');
-    return fail(io, globals, EXIT.usage, `list 还不支持这些参数：${extra}（--group 留给后续版本）`);
-  }
+const BUILTINS = new Set(['version', 'help', 'list', 'doctor', 'call']);
 
-  const workspace = workspaceOf(globals, io);
-  const attached = await attach(globals, io, workspace);
-  if (!attached.ok) return fail(io, globals, attached.code, attached.message);
-
-  try {
-    const manifest = await attached.client.listActions();
-    if (globals.json) {
-      // 原始 manifest：不套信封、不裁字段 —— `| jq '.actions'` 要能直接工作。
-      io.stdout(`${renderJson(manifest)}\n`);
-      return EXIT.ok;
-    }
-    for (const action of manifest.actions) io.stdout(`${action.name}  ${action.title}\n`);
-    return EXIT.ok;
-  } catch (error) {
-    return reportError(error, io, globals);
-  } finally {
-    await attached.client.close();
-  }
+function helpTooLong(command: readonly string[]): string {
+  return `help 最多接受「组 子命令」两段：${command.join(' ')}`;
 }
 
 /** `call <name>`：逃生门，任何宿主动作都能用，含没有干净投影的。 */
@@ -203,11 +157,11 @@ async function runResolved(
         `没有这个动作：${description}（用 dsh-invest list 看可用动作）`,
       );
     }
-    return await runAction(action, raw, globals, io, attached.client, workspace);
+    return await runAction(action, raw, globals, io, attached, workspace);
   } catch (error) {
     return reportError(error, io, globals);
   } finally {
-    await attached.client.close();
+    await attached.finish();
   }
 }
 
@@ -217,7 +171,7 @@ async function runAction(
   raw: readonly string[],
   globals: GlobalFlags,
   io: IO,
-  client: HostClient,
+  attached: Attached,
   workspace: string,
 ): Promise<number> {
   const escaped = hasEscapedArgs(raw);
@@ -265,7 +219,7 @@ async function runAction(
 
   let envelope: ActionResult;
   try {
-    envelope = await client.dispatch(
+    envelope = await attached.client.dispatch(
       action.name,
       built.args,
       sessionId === undefined ? { cwd: workspace } : { cwd: workspace, sessionId },
@@ -310,82 +264,6 @@ function emit(outcome: OUTCOME, globals: GlobalFlags, io: IO): number {
   return fail(io, globals, code, outcome.message);
 }
 
-/**
- * 所有失败的唯一出口。
- *
- * 文本模式一行人话；`--json` 一个机器可读信封。连接层的失败（没有宿主、连不上、
- * 令牌不对）恰恰是脚本最常遇到的一类，把信封只留给 wire 失败会让 `--json` 在最
- * 需要它的时候不可解析。
- *
- * 信封里的 `code`：wire 失败保留宿主给的字符串码（`options.code`），其余用退出码
- * —— 这类失败没有宿主码，退出码就是最稳的分类。`retryable` 缺省时按"重试一次
- * 有没有可能成功"推：只有 unreachable（5）是。
- */
-function fail(
-  io: IO,
-  globals: Pick<GlobalFlags, 'json'>,
-  exitCode: number,
-  message: string,
-  options: { code?: string; retryable?: boolean } = {},
-): number {
-  const retryable = options.retryable ?? exitCode === EXIT.unreachable;
-  io.stderr(
-    globals.json
-      ? `${renderJson({ ok: false, code: options.code ?? exitCode, message, retryable })}\n`
-      : `${message}\n`,
-  );
-  return exitCode;
-}
-
-/**
- * 发现并连上。`allowSpawn=false` 用于令牌换代时的重新发现：一个 403 不该顺手
- * 再起一个宿主进程。
- */
-async function attach(
-  globals: GlobalFlags,
-  io: IO,
-  workspace: string,
-): Promise<{ ok: true; client: HostClient } | { ok: false; code: number; message: string }> {
-  const found = await discover(discoveryOptions(globals, io, workspace, true));
-  if (!found.ok) return found;
-
-  const client = connect(found.connection, {
-    ...(io.fetchImpl === undefined ? {} : { fetchImpl: io.fetchImpl }),
-    rediscover: async () => {
-      const again = await discover(discoveryOptions(globals, io, workspace, false));
-      return again.ok ? again.connection : undefined;
-    },
-  });
-  return { ok: true, client };
-}
-
-function discoveryOptions(
-  globals: GlobalFlags,
-  io: IO,
-  workspace: string,
-  allowSpawn: boolean,
-): DiscoveryOptions {
-  return {
-    workspace,
-    env: io.env,
-    noSpawn: globals.noSpawn || !allowSpawn,
-    profile: globals.profile,
-    startTimeoutMs: globals.startTimeoutMs,
-    ...(globals.url === undefined ? {} : { url: globals.url }),
-    ...(globals.token === undefined ? {} : { token: globals.token }),
-    ...(globals.endpoint === undefined ? {} : { endpoint: globals.endpoint }),
-    ...(io.fetchImpl === undefined ? {} : { fetchImpl: io.fetchImpl }),
-    ...(io.spawnHost === undefined ? {} : { spawnHost: io.spawnHost }),
-  };
-}
-
-/** 本次要写进哪个工作区：`--workspace` 相对 `cwd` 解析；否则就是 cwd 本身。 */
-function workspaceOf(globals: GlobalFlags, io: IO): string {
-  return globals.workspace === undefined
-    ? resolve(io.cwd)
-    : resolve(io.cwd, globals.workspace);
-}
-
 function hasEscapedArgs(raw: readonly string[]): boolean {
   return raw.some((token) => token === '--args' || token.startsWith('--args='));
 }
@@ -393,30 +271,6 @@ function hasEscapedArgs(raw: readonly string[]): boolean {
 /** 解析失败时猜 `--json` 只看字面开关；`--json=false` 不算。 */
 function wantsJson(argv: readonly string[]): boolean {
   return argv.some((token) => token === '--json' || token === '--json=true');
-}
-
-/** `HostError` 的四类失败各自对应一个退出码；其它异常是 CLI 自己的 bug → 1。 */
-function reportError(error: unknown, io: IO, globals: GlobalFlags): number {
-  if (error instanceof HostError) {
-    const code = hostErrorExitCode(error.kind);
-    return fail(io, globals, code, error.message);
-  }
-  return fail(io, globals, EXIT.internal, error instanceof Error ? error.message : String(error));
-}
-
-function hostErrorExitCode(kind: HostError['kind']): number {
-  switch (kind) {
-    case 'unreachable':
-      return EXIT.unreachable;
-    case 'auth':
-      return EXIT.auth;
-    case 'incompatible':
-      return EXIT.incompatible;
-    case 'http':
-      return EXIT.internal;
-    default:
-      return EXIT.internal;
-  }
 }
 
 /**
@@ -444,7 +298,14 @@ if (startedAsProcessEntry()) {
     },
     env: process.env,
     cwd: process.cwd(),
-  }).then((code) => {
-    process.exitCode = code;
-  });
+  })
+    .then((code) => {
+      process.exitCode = code;
+    })
+    .catch((error: unknown) => {
+      // 没有这一条，一次未预期的抛错会变成 unhandled rejection：Node 打印一段
+      // 栈到 stderr，但退出码是 1 还是 0 取决于版本 —— 脚本不能靠运气。
+      process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+      process.exitCode = EXIT.internal;
+    });
 }
