@@ -125,7 +125,7 @@ test.describe('US 标的详情 · Binance 加密盘口', () => {
         publishedAt: AS_OF,
         url: 'https://www.binance.com/en/support/announcement/detail/btc-1',
       }],
-    }), 200, 'BTCUSDT');
+    }, { source: { id: 'binance:market', label: { zh: 'Binance', en: 'Binance' } } }), 200, 'BTCUSDT');
     await mockDetail(page, 'profile', envelope('profile', {
       title: 'Bitcoin',
       subtitle: 'BTCUSDT · Binance',
@@ -140,7 +140,7 @@ test.describe('US 标的详情 · Binance 加密盘口', () => {
           { label: '24h涨跌', value: '0.48%' },
         ] },
       ],
-    }), 200, 'BTCUSDT');
+    }, { source: { id: 'binance:market', label: { zh: 'Binance', en: 'Binance' } } }), 200, 'BTCUSDT');
     await mockDetail(page, 'depth', depthEnvelope(), 200, 'BTCUSDT');
 
     await seedBinanceSymbol(page);

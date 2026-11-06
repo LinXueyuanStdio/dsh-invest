@@ -15,7 +15,10 @@ import { createLru, type Lru } from '../feed/lru.ts';
 import type { WorkspaceHints } from '../workspace.ts';
 import type {
   DetailErrorCode,
+  DetailConnect,
   DetailFetchJson,
+  DetailLive,
+  DetailLivePorts,
   DetailPorts,
   DetailQuery,
   DetailResponse,
@@ -38,6 +41,8 @@ const CACHE_ENTRIES = 96;
 export interface DetailServiceDeps {
   readonly registry: InvestDetailsRegistry;
   readonly fetchJsonFor: (hints: WorkspaceHints) => Promise<DetailFetchJson>;
+  /** 上游 WS 面；缺省时所有 provider 都退回 REST 轮询。 */
+  readonly connect?: DetailConnect;
   readonly now?: () => number;
   readonly warn?: (message: string) => void;
 }
@@ -49,6 +54,13 @@ export interface DetailService {
     query: DetailQuery,
     hints: WorkspaceHints,
   ): Promise<DetailResponse<unknown>>;
+  /** 尝试拿一个 provider 的上游推送；没有 provider 支持时 undefined。 */
+  live(
+    section: DetailSection,
+    query: DetailQuery,
+    hints: WorkspaceHints,
+    onResult: (result: DetailResult<unknown>) => void,
+  ): Promise<DetailLive | undefined>;
 }
 
 /** 一条缓存。 */
@@ -192,5 +204,44 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
     }
   };
 
-  return { read };
+  const live = async (
+    section: DetailSection,
+    query: DetailQuery,
+    hints: WorkspaceHints,
+    onResult: (result: DetailResult<unknown>) => void,
+  ): Promise<DetailLive | undefined> => {
+    if (deps.connect === undefined) return undefined;
+    const candidates = deps.registry
+      .providers({ venue: query.venue, ticker: query.ticker })
+      .filter((provider) => typeof provider.live === 'function');
+    if (candidates.length === 0) return undefined;
+    let fetchJson: DetailFetchJson;
+    try {
+      fetchJson = await deps.fetchJsonFor(hints);
+    } catch (error) {
+      warn(`详情 ${section} 推送：读取行情配置失败：${describeError(error)}`);
+      return undefined;
+    }
+    for (const provider of candidates) {
+      try {
+        const handle = await provider.live!(
+          section,
+          query,
+          { fetchJson, now, warn, connect: deps.connect } satisfies DetailLivePorts,
+          onResult,
+        );
+        if (handle !== undefined) {
+          return {
+            close: () => { handle.close(); },
+            source: { id: provider.id, label: provider.label },
+          };
+        }
+      } catch (error) {
+        warn(`详情 ${section} ${provider.id} 推送失败，回退 REST：${describeError(error)}`);
+      }
+    }
+    return undefined;
+  };
+
+  return { read, live };
 }

@@ -14,7 +14,7 @@
  * @module dsh-invest/host/detail/stream
  */
 
-import type { DetailResponse, DetailSection } from '../../shared/detail.ts';
+import type { DetailLive, DetailResponse, DetailResult, DetailSection } from '../../shared/detail.ts';
 import type { DetailStreamHostFrame } from '../../shared/detail-stream.ts';
 import { parseDetailClientFrame, serializeDetailHostFrame } from '../../shared/detail-stream.ts';
 import type { ChannelSocket } from '../channel/server.ts';
@@ -39,6 +39,13 @@ export interface DetailStreamRead {
 /** 推送中心构造参数。 */
 export interface DetailStreamOptions {
   readonly read: DetailStreamRead;
+  /** 尝试拿 provider 的上游推送；返回 undefined 时回退 REST 轮询。 */
+  readonly live?: (
+    section: DetailSection,
+    query: { readonly venue: string; readonly ticker: string; readonly locale: 'zh' | 'en' },
+    hints: WorkspaceHints,
+    onResult: (result: DetailResult<unknown>) => void,
+  ) => Promise<DetailLive | undefined>;
   readonly resolveRoot: (sessionId: string | undefined) => Promise<string>;
   /** 轮询间隔；测试可压缩。 */
   readonly pollMs?: Partial<Record<DetailSection, number>>;
@@ -57,7 +64,9 @@ interface Client {
 interface Shared {
   readonly key: string;
   readonly clientIds: Map<Client, Set<string>>;
-  readonly timer: ReturnType<typeof setInterval>;
+  readonly mode: 'poll' | 'stream';
+  readonly timer?: ReturnType<typeof setInterval>;
+  readonly live?: DetailLive;
   last?: DetailResponse<unknown>;
 }
 
@@ -79,6 +88,7 @@ export function createDetailStreams(options: DetailStreamOptions): DetailStreams
   const pollMs = { ...DETAIL_POLL_MS, ...options.pollMs };
   const clients = new Set<Client>();
   const shared = new Map<string, Shared>();
+  const creating = new Map<string, Promise<Shared>>();
 
   const send = (client: Client, frame: DetailStreamHostFrame): void => {
     if (client.closed) return;
@@ -108,24 +118,70 @@ export function createDetailStreams(options: DetailStreamOptions): DetailStreams
     ids?.delete(id);
     if (ids === undefined || ids.size === 0) entry.clientIds.delete(client);
     if (entry.clientIds.size === 0) {
-      clearInterval(entry.timer);
+      if (entry.timer !== undefined) clearInterval(entry.timer);
+      entry.live?.close();
       shared.delete(key);
     }
   };
 
-  const sharedFor = (
+  const sharedFor = async (
     client: Client,
     id: string,
     query: { venue: string; ticker: string; section: DetailSection; locale: 'zh' | 'en' },
     root: string,
-  ): Shared => {
+  ): Promise<Shared> => {
     const key = keyOf(root, query);
-    let entry = shared.get(key);
-    if (entry === undefined) {
+    const existing = shared.get(key);
+    if (existing !== undefined) return existing;
+    const pending = creating.get(key);
+    if (pending !== undefined) return pending;
+
+    const create = (async (): Promise<Shared> => {
+      const hints = { workspace: root };
+      let liveSource: DetailLive['source'] | undefined;
+      const broadcast = (result: DetailResult<unknown>): void => {
+        const response: DetailResponse<unknown> = result.ok === true
+          ? {
+            ok: true,
+            section: query.section,
+            source: liveSource ?? { id: 'live', label: { zh: '实时', en: 'Live' } },
+            asOf: result.asOf,
+            fetchedAt: Date.now(),
+            ...(result.stale === true ? { stale: true } : {}),
+            data: result.data,
+          }
+          : { ok: false, code: result.code, message: result.message, retryable: result.retryable ?? true };
+        const current = shared.get(key);
+        if (current === undefined) return;
+        current.last = response;
+        for (const [target, ids] of current.clientIds) {
+          for (const clientId of ids) send(target, { topic: 'snapshot', id: clientId, response });
+        }
+      };
+
+      let live: DetailLive | undefined;
+      if (options.live !== undefined) {
+        try {
+          live = await options.live(
+            query.section,
+            { venue: query.venue, ticker: query.ticker, locale: query.locale },
+            hints,
+            broadcast,
+          );
+        } catch (error) {
+          warn(`详情推送 ${key} 订阅失败，回退轮询：${String(error)}`);
+        }
+      }
+      if (live !== undefined) {
+        liveSource = live.source;
+        const entry: Shared = { key, clientIds: new Map(), mode: 'stream', live };
+        shared.set(key, entry);
+        return entry;
+      }
       const timer = setInterval(() => {
         const current = shared.get(key);
         if (current === undefined) return;
-        void options.read(query.section, { venue: query.venue, ticker: query.ticker, locale: query.locale }, { workspace: root })
+        void options.read(query.section, { venue: query.venue, ticker: query.ticker, locale: query.locale }, hints)
           .then((response) => {
             current.last = response;
             for (const [target, ids] of current.clientIds) {
@@ -139,14 +195,17 @@ export function createDetailStreams(options: DetailStreamOptions): DetailStreams
             }
           });
       }, pollMs[query.section]);
-      entry = { key, clientIds: new Map(), timer };
+      const entry: Shared = { key, clientIds: new Map(), mode: 'poll', timer };
       shared.set(key, entry);
+      return entry;
+    })();
+
+    creating.set(key, create);
+    try {
+      return await create;
+    } finally {
+      creating.delete(key);
     }
-    const ids = entry.clientIds.get(client) ?? new Set<string>();
-    ids.add(id);
-    entry.clientIds.set(client, ids);
-    send(client, { topic: 'subscribed', id, mode: 'poll', intervalMs: pollMs[query.section] });
-    return entry;
   };
 
   const handle = (client: Client, raw: unknown): void => {
@@ -166,16 +225,21 @@ export function createDetailStreams(options: DetailStreamOptions): DetailStreams
     }
     const root = client.root ?? options.resolveRoot(undefined);
     client.root = root;
-    void root.then((resolved) => {
+    void root.then(async (resolved) => {
       if (client.closed) return;
       release(client, frame.id);
-      const entry = sharedFor(client, frame.id, {
+      const entry = await sharedFor(client, frame.id, {
         venue: frame.venue,
         ticker: frame.ticker,
         section: frame.section,
         locale: frame.locale,
       }, resolved);
+      if (client.closed) return;
+      const ids = entry.clientIds.get(client) ?? new Set<string>();
+      ids.add(frame.id);
+      entry.clientIds.set(client, ids);
       client.subscriptions.set(frame.id, entry.key);
+      send(client, { topic: 'subscribed', id: frame.id, mode: entry.mode, intervalMs: entry.mode === 'stream' ? 0 : pollMs[frame.section] });
     }, (error: unknown) => {
       send(client, { topic: 'error', id: frame.id, code: 'unavailable', message: `解析工作区失败:${String(error)}` });
     });
@@ -192,7 +256,10 @@ export function createDetailStreams(options: DetailStreamOptions): DetailStreams
     },
     stop() {
       for (const client of [...clients]) closeClient(client);
-      for (const entry of shared.values()) clearInterval(entry.timer);
+      for (const entry of shared.values()) {
+        if (entry.timer !== undefined) clearInterval(entry.timer);
+        entry.live?.close();
+      }
       shared.clear();
     },
     stats() {

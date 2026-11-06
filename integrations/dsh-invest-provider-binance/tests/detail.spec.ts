@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import type { DetailPorts, DetailProvider, DetailQuery } from 'dsh-invest';
+import type { DetailLivePorts, DetailPorts, DetailProvider, DetailQuery } from 'dsh-invest';
 import {
   BINANCE_DETAIL_ID,
   DETAIL_MIN_INTERVAL_MS,
@@ -376,5 +376,44 @@ describe('binance info provider', () => {
     if (!result.ok) return;
     expect(result.data.items).toEqual([]);
     expect(calls.some((url) => url.includes('pageNo=3') && url.includes('pageSize=2'))).toBe(true);
+  });
+});
+
+
+describe('binance depth live', () => {
+  test('订阅 depth5 流并推五档；close 后不再推', async () => {
+    let onMessage: ((data: unknown) => void) | undefined;
+    let onClose: (() => void) | undefined;
+    const socket = {
+      send: vi.fn(),
+      close: vi.fn(() => { onClose?.(); }),
+      onMessage: (listener: (data: unknown) => void) => { onMessage = listener; },
+      onClose: (listener: () => void) => { onClose = listener; },
+      onError: vi.fn(),
+    };
+    const connect = vi.fn(async (url: string) => { void url; return socket; });
+    const ports: DetailLivePorts = {
+      ...fakePorts((url) => url.includes('/ticker/24hr') ? { status: 200, body: tickerBody() } : { status: 200, body: {} }).ports,
+      connect,
+    };
+    const onResult = vi.fn();
+    const handle = await binanceDetailProvider().live!('depth', query(), ports, onResult);
+    expect(handle).toBeDefined();
+    expect(connect).toHaveBeenCalledWith('wss://stream.binance.com:9443/ws/btcusdt@depth5@100ms');
+    await Promise.resolve(); await Promise.resolve();
+    onMessage?.(JSON.stringify({
+      E: CLOSE_TIME,
+      b: [['104000.00', '0.5']],
+      a: [['104001.00', '0.4']],
+    }));
+    expect(onResult).toHaveBeenCalledWith(expect.objectContaining({
+      ok: true,
+      data: expect.objectContaining({
+        bids: [{ price: 104000, volume: 0.5 }],
+        asks: [{ price: 104001, volume: 0.4 }],
+      }),
+    }));
+    handle?.close();
+    expect(socket.close).toHaveBeenCalled();
   });
 });

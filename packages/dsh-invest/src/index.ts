@@ -87,6 +87,7 @@ import { createMarketStreams } from './host/feed/market-stream.ts';
 import { createLiveRegistry } from './host/feed/live-registry.ts';
 import { MARKET_STREAM_PATH } from './shared/market-stream.ts';
 import { DETAIL_STREAM_PATH } from './shared/detail-stream.ts';
+import type { DetailConnect } from './shared/detail.ts';
 import { selectSignalPlot } from './host/trading/signal-script.ts';
 import { handleTradingRoute } from './host/trading/routes.ts';
 import { createAgentWakeup } from './host/trading/wakeup.ts';
@@ -171,10 +172,14 @@ export type {
 } from './shared/venue-clock.ts';
 export type { PluginSourceInfo, ProviderVenueInfo } from './shared/sources.ts';
 export type {
+  DetailConnect,
   DetailErrorCode,
   DetailFetchJson,
   DetailHttpInit,
+  DetailLive,
+  DetailLivePorts,
   DetailPorts,
+  DetailSocket,
   DetailProvider,
   DetailProviderInfo,
   DetailQuery,
@@ -2260,13 +2265,28 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     diskCacheFor: barsCacheFor,
   });
   settingsRuntime = runtime;
+  const detailConnect: DetailConnect = (url) => new Promise((resolve, reject) => {
+    const socket = new WsWebSocket(url);
+    let opened = false;
+    const bridge = {
+      send: (data: string) => { socket.send(data); },
+      close: () => { socket.close(); },
+      onMessage: (listener: (data: unknown) => void) => { socket.on('message', (data) => { listener(data); }); },
+      onClose: (listener: () => void) => { socket.once('close', listener); },
+      onError: (listener: (error: unknown) => void) => { socket.once('error', listener); },
+    };
+    socket.once('open', () => { opened = true; resolve(bridge); });
+    socket.once('error', (error) => { if (!opened) reject(error); });
+  });
   const detailService = createDetailService({
     registry: detailRegistry,
     fetchJsonFor: (hints) => runtime.fetchJson(hints),
+    connect: detailConnect,
     warn: (message) => console.warn(`[dsh-invest] ${message}`),
   });
   const detailStreams = createDetailStreams({
     read: (section, query, hints) => detailService.read(section, query, hints),
+    live: (section, query, hints, onResult) => detailService.live(section, query, hints, onResult),
     resolveRoot: async (sessionId) => resolveWorkspace.resolve(sessionId === undefined ? {} : { sessionId }),
     warn: (message) => console.warn(`[dsh-invest] ${message}`),
   });

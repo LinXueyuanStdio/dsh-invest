@@ -19,6 +19,8 @@
 import type {
   DepthLevel,
   DepthSnapshot,
+  DetailLive,
+  DetailLivePorts,
   DetailPorts,
   DetailProvider,
   DetailQuery,
@@ -55,6 +57,8 @@ interface Endpoints {
   readonly base: string;
   readonly depth: string;
   readonly ticker: string;
+  /** 上游 WS origin；Binance 的 order book 流走这里。 */
+  readonly ws: string;
 }
 
 /**
@@ -64,9 +68,9 @@ interface Endpoints {
  * 的原型属性也当成有效 venue。
  */
 const ENDPOINTS = new Map<string, Endpoints>([
-  [ 'binance', { base: SPOT_DATA_BASE, depth: '/api/v3/depth', ticker: '/api/v3/ticker/24hr' } ],
-  [ 'binancefutures', { base: FUTURES_BASE, depth: '/fapi/v1/depth', ticker: '/fapi/v1/ticker/24hr' } ],
-  [ 'binance-testnet', { base: SPOT_TESTNET_BASE, depth: '/api/v3/depth', ticker: '/api/v3/ticker/24hr' } ],
+  [ 'binance', { base: SPOT_DATA_BASE, depth: '/api/v3/depth', ticker: '/api/v3/ticker/24hr', ws: 'wss://stream.binance.com:9443' } ],
+  [ 'binancefutures', { base: FUTURES_BASE, depth: '/fapi/v1/depth', ticker: '/fapi/v1/ticker/24hr', ws: 'wss://fstream.binance.com' } ],
+  [ 'binance-testnet', { base: SPOT_TESTNET_BASE, depth: '/api/v3/depth', ticker: '/api/v3/ticker/24hr', ws: 'wss://stream.testnet.binance.vision' } ],
 ]);
 
 /**
@@ -563,6 +567,46 @@ export function parseBinanceNews(
   };
 }
 
+/** 把五档 + 可选快照折成面板契约。 */
+function depthDataOf(
+  book: { readonly bids: DepthLevel[]; readonly asks: DepthLevel[] },
+  ticker: BinanceTickerFields | undefined,
+  symbol: string,
+): DepthSnapshot {
+  const currency = currencyOf(symbol);
+  return {
+    ...(ticker?.last === undefined ? {} : { last: ticker.last }),
+    ...(ticker?.prevClose === undefined ? {} : { prevClose: ticker.prevClose }),
+    ...(ticker?.open === undefined ? {} : { open: ticker.open }),
+    ...(ticker?.high === undefined ? {} : { high: ticker.high }),
+    ...(ticker?.low === undefined ? {} : { low: ticker.low }),
+    ...(ticker?.change === undefined ? {} : { change: ticker.change }),
+    ...(ticker?.changePct === undefined ? {} : { changePct: ticker.changePct }),
+    ...(ticker?.volume === undefined ? {} : { volume: ticker.volume }),
+    ...(ticker?.turnover === undefined ? {} : { turnover: ticker.turnover }),
+    ...(currency === undefined ? {} : { currency }),
+    timezone: 'UTC',
+    bids: book.bids,
+    asks: book.asks,
+  };
+}
+
+/** 把 Binance WS 的 `b`/`a` 数组读成五档。 */
+function depthMessageOf(message: unknown): { readonly bids: DepthLevel[]; readonly asks: DepthLevel[] } | undefined {
+  let value = message;
+  if (typeof value === 'string') {
+    try { value = JSON.parse(value); } catch { return undefined; }
+  } else if (value instanceof Uint8Array) {
+    try { value = JSON.parse(new TextDecoder().decode(value)); } catch { return undefined; }
+  }
+  const record = recordOf(value);
+  if (record === undefined) return undefined;
+  return parseBinanceDepth({
+    bids: record['b'] ?? record['bids'],
+    asks: record['a'] ?? record['asks'],
+  });
+}
+
 /**
  * 造 Binance 详情 provider。
  * @returns depth / news / profile.
@@ -640,6 +684,48 @@ export function binanceDetailProvider(): DetailProvider {
         data: { items: parsed.items, ...(parsed.nextCursor === undefined ? {} : { nextCursor: parsed.nextCursor }) },
       };
     },
+    async live(
+      section: 'news' | 'profile' | 'depth',
+      query: DetailQuery,
+      ports: DetailLivePorts,
+      onResult: (result: DetailResult<unknown>) => void,
+    ): Promise<DetailLive | undefined> {
+      if (section !== 'depth') return undefined;
+      const endpoints = ENDPOINTS.get(query.venue);
+      const symbol = binanceSymbolOf(query.ticker);
+      if (endpoints === undefined || symbol === undefined) return undefined;
+      let ticker: BinanceTickerFields | undefined;
+      // 先补一次 24h 快照：WS 只给档位，没有最新价/涨跌。读失败不阻断推送。
+      void read(ports, `${endpoints.base}${endpoints.ticker}?symbol=${symbol}`, query.locale).then((snapshotRead) => {
+        if (snapshotRead.ok) ticker = parseBinanceTicker(snapshotRead.body);
+      }).catch(() => { /* 推送不依赖它 */ });
+
+      const socket = await ports.connect(`${endpoints.ws}/ws/${symbol.toLowerCase()}@depth5@100ms`);
+      let closed = false;
+      const fail = (message: string): void => {
+        if (closed) return;
+        onResult({ ok: false, code: 'upstream-error', message, retryable: true });
+      };
+      socket.onMessage((message) => {
+        if (closed) return;
+        const book = depthMessageOf(message);
+        if (book === undefined) return;
+        const eventTime = numberOf(recordOf(message)?.['E']);
+        onResult({
+          ok: true,
+          data: depthDataOf(book, ticker, symbol),
+          asOf: eventTime !== undefined && eventTime > 0 ? eventTime : ports.now(),
+        });
+      });
+      socket.onClose(() => { if (!closed) fail('Binance 盘口推送连接已断开。'); });
+      socket.onError((error) => { fail(`Binance 盘口推送失败：${error instanceof Error ? error.message : String(error)}`); });
+      return {
+        close() {
+          closed = true;
+          socket.close();
+        },
+      };
+    },
     async depth(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<DepthSnapshot>> {
       const endpoints = ENDPOINTS.get(query.venue);
       const symbol = binanceSymbolOf(query.ticker);
@@ -693,24 +779,7 @@ export function binanceDetailProvider(): DetailProvider {
         };
       }
 
-      const currency = currencyOf(symbol);
-      const data: DepthSnapshot = {
-        ...(ticker?.last === undefined ? {} : { last: ticker.last }),
-        ...(ticker?.prevClose === undefined ? {} : { prevClose: ticker.prevClose }),
-        ...(ticker?.open === undefined ? {} : { open: ticker.open }),
-        ...(ticker?.high === undefined ? {} : { high: ticker.high }),
-        ...(ticker?.low === undefined ? {} : { low: ticker.low }),
-        ...(ticker?.change === undefined ? {} : { change: ticker.change }),
-        ...(ticker?.changePct === undefined ? {} : { changePct: ticker.changePct }),
-        ...(ticker?.volume === undefined ? {} : { volume: ticker.volume }),
-        ...(ticker?.turnover === undefined ? {} : { turnover: ticker.turnover }),
-        ...(currency === undefined ? {} : { currency }),
-        // 加密 7×24 交易，交易所时间用 UTC；面板按它格式化「行情时间」。
-        timezone: 'UTC',
-        bids: book.bids,
-        asks: book.asks,
-      };
-      return { ok: true, data, asOf: ticker?.asOf ?? ports.now() };
+      return { ok: true, data: depthDataOf(book, ticker, symbol), asOf: ticker?.asOf ?? ports.now() };
     },
   };
 }
