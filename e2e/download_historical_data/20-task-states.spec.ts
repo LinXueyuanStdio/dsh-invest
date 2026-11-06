@@ -16,10 +16,19 @@ function intent(id: string, symbol: string, state: string, extra: Record<string,
     id, venue: 'binance', marketType: 'usdm',
     target: { kind: 'range', from: T0, to: T1 },
     selector: { kind: 'list', symbols: [symbol], frozen: true },
-    kinds: ['trade'], tfs: ['1h'], createdAt: T0,
+    kinds: ['trade'], tfs: ['1h'], createdAt: T0, startedAt: T0,
     state, degraded: 0, seriesTotal: 1, seriesDone: 0, coveragePct: 0,
     ...extra,
   };
+}
+
+/** 一组横跨两段的生命周期事实：done 有结算时间与 detail，failed 有最近一次尝试。 */
+function lifecycleOf(state: string): Record<string, unknown> {
+  if (state === 'done') return { finishedAt: T0 + 3_600_000, detail: 'all series complete' };
+  if (state === 'failed') {
+    return { lastAttempt: { at: T0 + 60_000, outcome: 'error', message: '429 too many requests' } };
+  }
+  return {};
 }
 
 function row(symbol: string, intentIds: string[]) {
@@ -50,7 +59,7 @@ async function install(page: import('@playwright/test').Page, intents: unknown[]
 
 test.describe('US 历史数据下载 · 任务状态矩阵', () => {
   test('六状态卡 + chip 过滤 + 顺序', async ({ page }, testInfo) => {
-    const intents = STATES.map((state, index) => intent(`in_${state}`, `S${index}USDT`, state));
+    const intents = STATES.map((state, index) => intent(`in_${state}`, `S${index}USDT`, state, lifecycleOf(state)));
     const rows = STATES.map((_, index) => row(`S${index}USDT`, [`in_${STATES[index]}`]));
     await install(page, intents, rows);
     await openDownloads(page);
@@ -58,6 +67,20 @@ test.describe('US 历史数据下载 · 任务状态矩阵', () => {
     await expect(page.locator('[data-task-id]')).toHaveCount(6);
     const states = await page.locator('[data-task-id]').evaluateAll((els) => els.map((el) => el.getAttribute('data-state')));
     expect(new Set(states)).toEqual(new Set(STATES));
+
+    // 两段：五个非终态 + 一个 done；标题带整段数量。
+    const live = page.getByTestId('downloads-task-live');
+    const settled = page.getByTestId('downloads-task-settled');
+    await expect(live).toBeVisible();
+    await expect(settled).toBeVisible();
+    await expect(live).toContainText(/进行中 5|Live 5/);
+    await expect(settled).toContainText(/已完成 1|Done 1/);
+    // 已完成卡：定格的耗时来自 finishedAt，并带 settlement detail。
+    await expect(settled.locator('[data-testid="downloads-card-duration"]')).toContainText('1h 00m');
+    await expect(settled.locator('[data-testid="downloads-card-detail"]')).toContainText('all series complete');
+    // 进行中卡：最近一次 attempt 的原因原样露出。
+    await expect(live.locator('[data-testid="downloads-card-detail"]')).toContainText('429 too many requests');
+
     await expect(page.locator('button[data-action="chip-all"]')).toContainText('6');
     await page.locator('button[data-action="chip-failed"]').click();
     await expect(page.locator('[data-task-id]')).toHaveCount(1);

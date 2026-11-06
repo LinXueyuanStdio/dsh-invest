@@ -15,6 +15,19 @@
  * 搜索与状态 chip 都只过滤**可见行**，不改数据；过滤后分页从头开始，否则用户改了
  * 条件会停在一个没有意义的「第 3 页」。
  *
+ * ### 两段：进行中与已完成
+ *
+ * 只有 `state === 'done'` 进「已完成」段（**不**看 `finishedAt`：一张 done 卡也可能
+ * 因为历史 Intent 没有结算而缺完成时间，但它确实已经不再需要用户处理）。
+ *
+ * 分页仍按合并后的顺序走：`done` 在 `STATE_ORDER` 里垫底，所以「先全部进行中、再
+ * 全部已完成」本来就是同一个顺序，分页前缀不会把一段切成两截。
+ *
+ * ### 耗时
+ *
+ * 进行中的卡每秒重算一次（`useNow`）；已完成的卡用 `finishedAt` 定格，没有完成时间
+ * 时才退回 `now`，那种卡只会在还有活的时候跟着走 —— 与页面轮询同一个取舍。
+ *
  * ### 分页
  *
  * 一个 Intent 可能有 533 个标的，一次画 533 张卡会让面板卡住。每页 50，剩下的用
@@ -23,15 +36,37 @@
  * @module dsh-invest/client/components/downloads/task-list
  */
 
-import { useMemo, useState, type ReactElement } from 'react';
+import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { Search } from 'lucide-react';
 import { Button, Input, Pill, Tag } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { IntentState } from '../../downloads-api.ts';
-import type { TaskView } from '../../downloads-workspace.ts';
+import { formatDuration, type TaskView } from '../../downloads-workspace.ts';
 import type { Translate } from '../../i18n.ts';
 
 /** 每页渲染多少张卡。 */
 const PAGE_SIZE = 50;
+
+/**
+ * 每秒推进一次的「此刻」。
+ *
+ * 只在还有进行中卡片时起节拍：已完成卡片的耗时是定格值，为一个全部完成、只剩阅读的
+ * 列表每秒重渲染一次没有收益。`active` 从真变假时停表，`now` 停在最后一次 tick ——
+ * 没有结算时间的旧 done 卡因此不会在闲时继续涨。
+ *
+ * @param active - 是否还有进行中的卡片。
+ * @returns 当前毫秒时间戳。
+ */
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return undefined;
+    // 先对齐一次：页面可能已挂起很久，第一条进行中的卡片不该拿一个旧时刻算耗时。
+    setNow(Date.now());
+    const timer = setInterval(() => { setNow(Date.now()); }, 1_000);
+    return () => { clearInterval(timer); };
+  }, [active]);
+  return now;
+}
 
 /**
  * 列表的显示顺序（小的先）。
@@ -74,6 +109,8 @@ export interface TaskListProps {
 interface CardProps {
   readonly t: Translate;
   readonly task: TaskView;
+  /** 进行中卡片的耗时跟着它走；已完成卡片只在缺 `finishedAt` 时才用它。 */
+  readonly now: number;
   readonly readOnly: boolean;
   /** 卡片动作一次作用于这张卡的全部成员 Intent(页面顺序发写、只重读一次)。 */
   readonly onPause: (intentIds: readonly string[]) => void;
@@ -119,8 +156,9 @@ export function TaskList({
       || (left.symbol < right.symbol ? -1 : left.symbol > right.symbol ? 1 : 0));
   }, [needle, stateFilter, tasks]);
 
-  const page = visible.slice(0, shown);
-  const remaining = visible.length - page.length;
+  const live = useMemo(() => visible.filter((task) => task.state !== 'done'), [visible]);
+  const settled = useMemo(() => visible.filter((task) => task.state === 'done'), [visible]);
+  const now = useNow(live.length > 0);
 
   if (tasks.length === 0) {
     return (
@@ -144,6 +182,29 @@ export function TaskList({
 
   /** 改筛选条件时分页回到第一页（否则会停在一个没有意义的页码上）。 */
   const restart = (): void => { setShown(PAGE_SIZE); };
+
+  const page = visible.slice(0, shown);
+  const remaining = visible.length - page.length;
+  /** 段内只画当前页内的卡片；段标题的数量仍是整段的(与 chip 的总数口径一致)。 */
+  const cardsOf = (slice: readonly TaskView[]): ReactElement => (
+    <ul className="dsh-invest-downloads-cards">
+      {slice.map((task) => (
+        <TaskCard
+          key={task.taskId}
+          t={t}
+          task={task}
+          now={now}
+          readOnly={readOnly}
+          onPause={onPause}
+          onResume={onResume}
+          onRetry={onRetry}
+          onDetail={onDetail}
+        />
+      ))}
+    </ul>
+  );
+  const liveOnPage = page.filter((task) => task.state !== 'done');
+  const settledOnPage = page.filter((task) => task.state === 'done');
 
   return (
     <section className="dsh-invest-downloads-tasks" data-testid="downloads-task-list">
@@ -188,20 +249,18 @@ export function TaskList({
       {visible.length === 0 ? (
         <p className="dsh-invest-downloads-empty-body" data-testid="downloads-task-nomatch">{t('downloads.noMatch')}</p>
       ) : (
-        <ul className="dsh-invest-downloads-cards">
-          {page.map((task) => (
-            <TaskCard
-              key={task.taskId}
-              t={t}
-              task={task}
-              readOnly={readOnly}
-              onPause={onPause}
-              onResume={onResume}
-              onRetry={onRetry}
-              onDetail={onDetail}
-            />
-          ))}
-        </ul>
+        <>
+          <section className="dsh-invest-downloads-task-section" data-testid="downloads-task-live">
+            <h3 className="dsh-invest-downloads-task-heading">{t('downloads.task.live', { count: live.length })}</h3>
+            {liveOnPage.length === 0 ? null : cardsOf(liveOnPage)}
+          </section>
+          {settled.length === 0 ? null : (
+            <section className="dsh-invest-downloads-task-section" data-testid="downloads-task-settled">
+              <h3 className="dsh-invest-downloads-task-heading">{t('downloads.task.settled', { count: settled.length })}</h3>
+              {settledOnPage.length === 0 ? null : cardsOf(settledOnPage)}
+            </section>
+          )}
+        </>
       )}
       {remaining > 0 ? (
         <Button
@@ -230,8 +289,13 @@ function tagToneOf(state: IntentState): 'danger' | 'warning' | 'info' | 'success
  * @param props - 见 {@link CardProps}。
  * @returns 卡片。
  */
-function TaskCard({ t, task, readOnly, onPause, onResume, onRetry, onDetail }: CardProps): ReactElement {
+function TaskCard({ t, task, now, readOnly, onPause, onResume, onRetry, onDetail }: CardProps): ReactElement {
   const actions = actionsOf(task.state);
+  /*
+   * done 卡用 finishedAt 定格；缺完成时间的历史卡退回 now —— 没有它就没有「总耗时」，
+   * 而画一个空值不如画一个近似值。进行中的卡本来就该每秒涨。
+   */
+  const elapsed = formatDuration((task.finishedAt ?? now) - task.startedAt);
   return (
     <li className="dsh-invest-downloads-card" data-task-id={task.taskId} data-state={task.state}>
       <div className="dsh-invest-downloads-card-head">
@@ -266,10 +330,17 @@ function TaskCard({ t, task, readOnly, onPause, onResume, onRetry, onDetail }: C
       >
         <span className="dsh-invest-downloads-progress-fill" style={{ width: `${Math.max(0, Math.min(100, task.coveragePct))}%` }} />
       </div>
+      {/* 终止原因/最近一次尝试原样透传：它是数据源说的话，改写成一句「同步失败」会丢诊断信息。 */}
+      {task.detail === undefined ? null : (
+        <p className="dsh-invest-downloads-card-detail" data-testid="downloads-card-detail">{task.detail}</p>
+      )}
       <div className="dsh-invest-downloads-card-foot">
         <span className="dsh-invest-downloads-pct">{task.coveragePct}%</span>
         <span className="dsh-invest-downloads-series">
           {t('downloads.series', { done: task.seriesDone, total: task.seriesTotal })}
+        </span>
+        <span className="dsh-invest-downloads-elapsed" data-testid="downloads-card-duration">
+          {t('downloads.task.elapsed', { duration: elapsed })}
         </span>
         <span className="dsh-invest-downloads-actions">
           {/* 写入口一次作用于这张卡的全部成员 Intent:卡是标的口径,单点一条会留下半张卡在动。 */}

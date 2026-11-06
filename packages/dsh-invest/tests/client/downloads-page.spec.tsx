@@ -534,6 +534,58 @@ describe('DownloadsPage 任务列表', () => {
     view.unmount();
   });
 
+  it('groups live and settled tasks and shows duration/detail', async () => {
+    const view = await openDownloads(makeApi({
+      intents: [
+        // 两张卡必须不同标的:同标的的多条 Intent 会聚合成一张卡,只能落在其中一段。
+        intentOf({
+          id: 'in_done', state: 'done', startedAt: T0, finishedAt: T0 + 90_000, detail: 'all series complete',
+          selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true },
+        }),
+        intentOf({
+          id: 'in_live', state: 'running', startedAt: T0,
+          selector: { kind: 'list', symbols: ['ETHUSDT'], frozen: true },
+          lastAttempt: { at: T0 + 30_000, outcome: 'error', message: '429 too many requests' },
+        }),
+      ],
+      series: [seriesOf('BTCUSDT', 'in_done'), seriesOf('ETHUSDT', 'in_live')],
+    }).api);
+
+    const live = view.query('[data-testid="downloads-task-live"]');
+    const settled = view.query('[data-testid="downloads-task-settled"]');
+    expect(live).not.toBeNull();
+    expect(settled).not.toBeNull();
+
+    // 已完成卡的耗时是定格的(finishedAt - startedAt = 90s),不跟着 now 变。
+    expect(settled?.textContent).toContain(interpolate(DICT_ZH['downloads.task.elapsed'], { duration: '1m 30s' }));
+    expect(settled?.textContent).toContain('all series complete');
+    // 已完成卡不再给暂停/重试。
+    expect(settled?.querySelector('[data-action="pause"]')).toBeNull();
+    expect(settled?.querySelector('[data-action="retry"]')).toBeNull();
+    // 进行中卡显示最近一次尝试的原因(detail 在没有结算 detail 时回退到它)。
+    expect(live?.textContent).toContain('429 too many requests');
+    expect(live?.querySelector('[data-testid="downloads-card-detail"]')).not.toBeNull();
+    expect(live?.querySelector('[data-testid="downloads-card-duration"]')).not.toBeNull();
+
+    view.unmount();
+  });
+
+  it('全部完成时只画已完成段，进行中段报 0', async () => {
+    const view = await openDownloads(makeApi({
+      intents: [intentOf({ id: 'in_done', state: 'done', finishedAt: T0 + 60_000, detail: 'ok' })],
+      series: [seriesOf('BTCUSDT', 'in_done')],
+    }).api);
+
+    expect(view.query('[data-testid="downloads-task-live"]')?.textContent)
+      .toContain(interpolate(DICT_ZH['downloads.task.live'], { count: 0 }));
+    expect(view.query('[data-testid="downloads-task-settled"]')?.querySelectorAll('[data-task-id]')).toHaveLength(1);
+    // 没有进行中的活:不再给暂停/重试。
+    expect(view.query('[data-task-id] [data-action="pause"]')).toBeNull();
+    expect(view.query('[data-task-id] [data-action="retry"]')).toBeNull();
+
+    view.unmount();
+  });
+
   it('failed 卡片有重试，blocked 卡片显示原因', async () => {
     const { api, trace } = makeApi({
       intents: [
