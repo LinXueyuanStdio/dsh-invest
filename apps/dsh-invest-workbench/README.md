@@ -1,6 +1,7 @@
 # dsh-invest-workbench
 
-**大烧货投资**(英文 `DSH Invest Workbench`)—— 插件页里显示的就是这个标题。
+**大烧货投资** · `DSH Invest Workbench`
+
 **开箱装**:一次装好投资内核、自选、Pine 指标引擎与全部内置数据源。
 
 ```
