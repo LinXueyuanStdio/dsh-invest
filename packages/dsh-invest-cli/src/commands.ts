@@ -44,7 +44,8 @@ export const USAGE = `用法: dsh-invest <command> [options]
   --keep                起过的宿主留给它自己跑（默认随 CLI 退出被收掉）。它是短命采样器：
                         账户采样与触发盯价随进程结束而停，别把它当成常驻服务
   --url <url> --token <token> --endpoint <file>   直接指定宿主，跳过发现
-  --timeout <ms> --start-timeout <ms>             请求 / 起宿主的超时
+  --timeout <ms>                                   单次请求上限；不给则按动作声明的 timeoutMs + 5s
+  --start-timeout <ms>                             等自起宿主就绪的上限
   --verbose --quiet
 
 退出码: 0 成功 · 1 内部错误 · 2 用法 · 3 被拒绝 · 4 状态未知 · 5 连不上/起不来
