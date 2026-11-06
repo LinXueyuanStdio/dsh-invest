@@ -29,7 +29,7 @@
 | B2 | 空态 CTA「下载最近 90 天」 | S1 | `downloads-task-empty` + `button[data-action="template-90d"]`；只打开表单，不直接写 |
 | B3 | 市场下拉 | S2 | `select`（`downloads-new-market`）列出 `/markets`；选择后周期按市场能力过滤 |
 | B4 | 市场读失败禁止新建 | S9 | `downloads.new.marketsError` 文案；入口与 CTA 都 disabled；点 CTA 不打开表单 |
-| B5 | 周期多选 | S2 | 每个周期一个 checkbox；至少一个；提交后 `intents.tfs` 与选择一致。**kind 不可选，提交市场全部 kinds（已知缺口）** |
+| B5 | 周期多选 | S2 | 每个周期一个官方 `Pill`（`aria-pressed`）；至少一个；提交后 `intents.tfs` 与选择一致。**kind 不可选，提交市场全部 kinds（已知缺口）** |
 | B6 | 周期全选/清空 | S2 | `button[data-action="tf-all"]` / `tf-none`；清空后提交触发 `downloads.new.error.tfs` |
 | B7 | 换市场保留仍有效周期 | S2 | 从 `1d,1h` 换到只有 `5m,1h` 的市场后仍选 `1h`，不塌成默认 |
 | B8 | 起点预设 7/30/90 天 | S2 | 三个按钮 `aria-pressed` 唯一；提交 `from` 为对应日 00:00 |

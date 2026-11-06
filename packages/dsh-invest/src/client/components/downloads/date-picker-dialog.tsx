@@ -22,7 +22,7 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useRef, useState, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
-import { useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Button, useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { Translate } from '../../i18n.ts';
 
 /**
@@ -143,28 +143,26 @@ export function DatePickerDialog({
           data-testid="downloads-date-dialog"
         >
           <div className="dsh-invest-downloads-calendar-head">
-            <button
-              type="button"
-              className="dsh-invest-downloads-icon-button"
+            <Button
+              size="sm"
+              variant="ghost"
               data-action="date-prev"
               aria-label={t('downloads.date.prev')}
+              icon={<ChevronLeft size={12} aria-hidden="true" />}
               onClick={() => { setMonth((current) => shiftMonth(current, -1)); }}
-            >
-              <ChevronLeft size={12} aria-hidden="true" />
-            </button>
+            />
             <span className="dsh-invest-downloads-month" data-testid="downloads-date-month">
               {t('downloads.date.month', { year, month: monthIndex + 1 })}
             </span>
-            <button
-              type="button"
-              className="dsh-invest-downloads-icon-button"
+            <Button
+              size="sm"
+              variant="ghost"
               data-action="date-next"
               aria-label={t('downloads.date.next')}
               disabled={nextMonth > today}
+              icon={<ChevronRight size={12} aria-hidden="true" />}
               onClick={() => { setMonth((current) => shiftMonth(current, 1)); }}
-            >
-              <ChevronRight size={12} aria-hidden="true" />
-            </button>
+            />
           </div>
           <div className="dsh-invest-downloads-weekdays" data-testid="downloads-date-weekdays" aria-hidden="true">
             {weekdays.map((label, index) => (
@@ -191,22 +189,22 @@ export function DatePickerDialog({
               )))}
           </div>
           <div className="dsh-invest-downloads-dialog-foot">
-            <button
-              type="button"
-              className="dsh-invest-downloads-action"
+            <Button
+              size="sm"
+              variant="outline"
               data-action="date-today"
               onClick={() => { onPick(today); }}
             >
               {t('downloads.date.today')}
-            </button>
-            <button
-              type="button"
-              className="dsh-invest-downloads-action"
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
               data-action="date-cancel"
               onClick={onCancel}
             >
               {t('downloads.date.cancel')}
-            </button>
+            </Button>
           </div>
         </div>
       </div>

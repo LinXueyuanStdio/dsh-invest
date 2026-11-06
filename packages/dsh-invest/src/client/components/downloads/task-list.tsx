@@ -25,6 +25,7 @@
 
 import { useMemo, useState, type ReactElement } from 'react';
 import { Search } from 'lucide-react';
+import { Button, Input, Pill, Tag } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { IntentState } from '../../downloads-api.ts';
 import type { TaskView } from '../../downloads-workspace.ts';
 import type { Translate } from '../../i18n.ts';
@@ -127,15 +128,15 @@ export function TaskList({
         <div className="dsh-invest-downloads-empty" data-testid="downloads-task-empty">
           <p className="dsh-invest-downloads-empty-title">{t('downloads.empty.title')}</p>
           <p className="dsh-invest-downloads-empty-body">{t('downloads.empty.body')}</p>
-          <button
-            type="button"
-            className="dsh-invest-downloads-action is-primary"
+          <Button
+            variant="primary"
+            size="sm"
             data-action="template-90d"
             disabled={readOnly || !canCreate}
             onClick={onNew}
           >
             {t('downloads.empty.cta')}
-          </button>
+          </Button>
         </div>
       </section>
     );
@@ -147,42 +148,39 @@ export function TaskList({
   return (
     <section className="dsh-invest-downloads-tasks" data-testid="downloads-task-list">
       <div className="dsh-invest-downloads-toolbar">
-        <label className="dsh-invest-downloads-search">
-          <Search size={12} aria-hidden="true" />
-          <input
-            type="search"
-            data-testid="downloads-task-search"
-            aria-label={t('downloads.search')}
-            placeholder={t('downloads.search')}
-            value={query}
-            onChange={(event) => { setQuery(event.target.value); restart(); }}
-          />
-        </label>
+        <Input
+          type="search"
+          className="dsh-invest-downloads-search"
+          icon={<Search size={12} aria-hidden="true" />}
+          data-testid="downloads-task-search"
+          aria-label={t('downloads.search')}
+          placeholder={t('downloads.search')}
+          value={query}
+          onChange={(event) => { setQuery(event.target.value); restart(); }}
+        />
         <div className="dsh-invest-downloads-chips" role="group" aria-label={t('downloads.filter')}>
-          <button
-            type="button"
-            className="dsh-invest-downloads-chip"
+          <Pill
+            active={stateFilter === 'all'}
             data-action="chip-all"
             aria-pressed={stateFilter === 'all'}
             onClick={() => { setStateFilter('all'); restart(); }}
           >
             {t('downloads.filter.all')} {tasks.length}
-          </button>
+          </Pill>
           {STATE_ORDER.map((state) => {
             const count = counts.get(state) ?? 0;
             if (count === 0) return null;
             return (
-              <button
+              <Pill
                 key={state}
-                type="button"
-                className="dsh-invest-downloads-chip"
+                active={stateFilter === state}
                 data-action={`chip-${state}`}
                 data-state={state}
                 aria-pressed={stateFilter === state}
                 onClick={() => { setStateFilter(state); restart(); }}
               >
                 {t(`downloads.state.${state}`)} {count}
-              </button>
+              </Pill>
             );
           })}
         </div>
@@ -206,17 +204,25 @@ export function TaskList({
         </ul>
       )}
       {remaining > 0 ? (
-        <button
-          type="button"
-          className="dsh-invest-downloads-more"
+        <Button
+          variant="outline"
+          size="sm"
           data-action="more"
           onClick={() => { setShown((current) => current + PAGE_SIZE); }}
         >
           {t('downloads.more', { count: remaining })}
-        </button>
+        </Button>
       ) : null}
     </section>
   );
+}
+
+function tagToneOf(state: IntentState): 'danger' | 'warning' | 'info' | 'success' | 'neutral' {
+  if (state === 'failed') return 'danger';
+  if (state === 'blocked' || state === 'paused') return 'warning';
+  if (state === 'running' || state === 'queued') return 'info';
+  if (state === 'live') return 'success';
+  return 'neutral';
 }
 
 /**
@@ -230,9 +236,9 @@ function TaskCard({ t, task, readOnly, onPause, onResume, onRetry, onDetail }: C
     <li className="dsh-invest-downloads-card" data-task-id={task.taskId} data-state={task.state}>
       <div className="dsh-invest-downloads-card-head">
         <span className="dsh-invest-downloads-symbol" title={task.symbol}>{task.symbol}</span>
-        <span className="dsh-invest-downloads-state" data-state={task.state}>
+        <Tag tone={tagToneOf(task.state)} className="dsh-invest-downloads-state">
           {t(`downloads.state.${task.state}`)}
-        </span>
+        </Tag>
       </div>
       <div className="dsh-invest-downloads-card-sub">
         <span>{task.venue} · {task.marketType}</span>
@@ -260,46 +266,46 @@ function TaskCard({ t, task, readOnly, onPause, onResume, onRetry, onDetail }: C
         <span className="dsh-invest-downloads-actions">
           {/* 写入口一次作用于这张卡的全部成员 Intent:卡是标的口径,单点一条会留下半张卡在动。 */}
           {actions.pause ? (
-            <button
-              type="button"
-              className="dsh-invest-downloads-action"
+            <Button
+              variant="outline"
+              size="sm"
               data-action="pause"
               disabled={readOnly}
               onClick={() => { onPause(task.intentIds); }}
             >
               {t('downloads.pause')}
-            </button>
+            </Button>
           ) : null}
           {actions.resume ? (
-            <button
-              type="button"
-              className="dsh-invest-downloads-action"
+            <Button
+              variant="outline"
+              size="sm"
               data-action="resume"
               disabled={readOnly}
               onClick={() => { onResume(task.intentIds); }}
             >
               {t('downloads.resume')}
-            </button>
+            </Button>
           ) : null}
           {actions.retry ? (
-            <button
-              type="button"
-              className="dsh-invest-downloads-action"
+            <Button
+              variant="outline"
+              size="sm"
               data-action="retry"
               disabled={readOnly}
               onClick={() => { onRetry(task.intentIds); }}
             >
               {t('downloads.retry')}
-            </button>
+            </Button>
           ) : null}
-          <button
-            type="button"
-            className="dsh-invest-downloads-action"
+          <Button
+            variant="outline"
+            size="sm"
             data-action="detail"
             onClick={() => { onDetail(task.taskId); }}
           >
             {t('downloads.detail')}
-          </button>
+          </Button>
         </span>
       </div>
     </li>

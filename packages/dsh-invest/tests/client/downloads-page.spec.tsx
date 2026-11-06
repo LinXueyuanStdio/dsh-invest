@@ -452,10 +452,10 @@ describe('DownloadsPage 入口与页面壳', () => {
     expect(view.query('[data-testid="downloads-panel-tasks"]')?.hasAttribute('hidden')).toBe(false);
     expect(view.query('[data-testid="downloads-panel-coverage"]')?.hasAttribute('hidden')).toBe(true);
 
-    await click(view, 'button[data-action="tab-coverage"]');
+    await click(view, '#downloads-tab-coverage');
     expect(view.query('[data-testid="downloads-panel-coverage"]')?.hasAttribute('hidden')).toBe(false);
     expect(view.query('[data-testid="downloads-panel-tasks"]')?.hasAttribute('hidden')).toBe(true);
-    expect(view.query('[aria-selected="true"]')?.getAttribute('data-action')).toBe('tab-coverage');
+    expect(view.query('[aria-selected="true"]')?.getAttribute('id')).toBe('downloads-tab-coverage');
 
     view.unmount();
   });
@@ -1076,15 +1076,15 @@ describe('新建下载与日期弹窗', () => {
     const view = await openDownloads(api);
     await openNewDialog(view);
     // 默认 1d,再勾上只有这个市场才有的 1h。
-    await clickDialog('input[data-tf="1h"]');
-    expect((dialogQuery('input[data-tf="1d"]') as HTMLInputElement).checked).toBe(true);
-    expect((dialogQuery('input[data-tf="1h"]') as HTMLInputElement).checked).toBe(true);
+    await clickDialog('[data-tf="1h"]');
+    expect(dialogQuery('[data-tf="1d"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(dialogQuery('[data-tf="1h"]')?.getAttribute('aria-pressed')).toBe('true');
 
     // 换到没有 1d 的市场:只丢 1d,1h 仍然选着 —— 不是「有一项不合法就整组回到默认」。
     await selectDialog('[data-testid="downloads-new-market"]', 'binance::spot');
-    expect((dialogQuery('input[data-tf="1h"]') as HTMLInputElement).checked).toBe(true);
-    expect((dialogQuery('input[data-tf="5m"]') as HTMLInputElement).checked).toBe(false);
-    expect(dialogQuery('input[data-tf="1d"]')).toBeNull();
+    expect(dialogQuery('[data-tf="1h"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(dialogQuery('[data-tf="5m"]')?.getAttribute('aria-pressed')).toBe('false');
+    expect(dialogQuery('[data-tf="1d"]')).toBeNull();
 
     view.unmount();
   });
@@ -1233,7 +1233,7 @@ describe('DownloadsPage 覆盖面板', () => {
       ],
     });
     const view = await openDownloads(api);
-    await click(view, 'button[data-action="tab-coverage"]');
+    await click(view, '#downloads-tab-coverage');
 
     // 按市场分组:同一市场的两行落在同一组里。
     const groups = view.queryAll('[data-testid="downloads-coverage"] [data-market]');
@@ -1265,7 +1265,7 @@ describe('DownloadsPage 覆盖面板', () => {
 
   it('还没有序列时覆盖面板说空态，不是一片空白', async () => {
     const view = await openDownloads(makeApi({ intents: [] }).api);
-    await click(view, 'button[data-action="tab-coverage"]');
+    await click(view, '#downloads-tab-coverage');
     expect(view.query('[data-testid="downloads-coverage-empty"]')?.textContent).toBe(DICT_ZH['downloads.coverage.empty']);
     view.unmount();
   });
@@ -1276,7 +1276,7 @@ describe('DownloadsPage 市场面板的读失败', () => {
   it('市场表读失败时市场 tab 说读失败并自带重试，不画成「没有市场」', async () => {
     const { api, trace } = makeApi({ failMarkets: '市场目录离线' });
     const view = await openDownloads(api);
-    await click(view, 'button[data-action="tab-markets"]');
+    await click(view, '#downloads-tab-markets');
 
     // 读失败 ≠ 没有市场:后者会让人以为这台机器没接数据源。
     const panelError = view.query('[data-testid="downloads-markets-panel-error"]');
@@ -1303,7 +1303,7 @@ describe('DownloadsPage 市场面板的读失败', () => {
     const view = await openDownloads(api);
     expect(view.query('[data-testid="downloads-task-error"]')).not.toBeNull();
 
-    await click(view, 'button[data-action="tab-coverage"]');
+    await click(view, '#downloads-tab-coverage');
     const placeholder = view.query('[data-testid="downloads-panel-unavailable"]');
     expect(placeholder?.textContent).toContain(DICT_ZH['downloads.panelError']);
 
@@ -1331,7 +1331,7 @@ describe('DownloadsPage 覆盖条的其余状态', () => {
       ],
     });
     const view = await openDownloads(api);
-    await click(view, 'button[data-action="tab-coverage"]');
+    await click(view, '#downloads-tab-coverage');
 
     // 图例是识字区:五种状态一个不少。
     for (const status of ['covered', 'verified-empty', 'closed', 'missing', 'unknown']) {
@@ -1373,7 +1373,7 @@ describe('DownloadsPage 市场健康面板', () => {
       ],
     });
     const view = await openDownloads(api);
-    await click(view, 'button[data-action="tab-markets"]');
+    await click(view, '#downloads-tab-markets');
 
     const panel = view.query('[data-testid="downloads-markets"]');
     expect(panel).not.toBeNull();
@@ -1397,7 +1397,7 @@ describe('DownloadsPage 市场健康面板', () => {
 
   it('没有市场时给空态文案', async () => {
     const view = await openDownloads(makeApi({ markets: [] }).api);
-    await click(view, 'button[data-action="tab-markets"]');
+    await click(view, '#downloads-tab-markets');
     expect(view.query('[data-testid="downloads-markets-empty"]')?.textContent).toBe(DICT_ZH['downloads.market.empty']);
     view.unmount();
   });
@@ -1410,7 +1410,7 @@ describe('DownloadsPage 存储面板', () => {
     // 首屏不读存储:它不是任务进度的一部分。
     expect(trace.storageReads).toBe(0);
 
-    await click(view, 'button[data-action="tab-storage"]');
+    await click(view, '#downloads-tab-storage');
     await flush(() => {});
     expect(trace.storageReads).toBe(1);
 
@@ -1444,7 +1444,7 @@ describe('DownloadsPage 存储面板', () => {
   it('读失败给可重试的说明，重试成功后就画出来', async () => {
     const { api, trace } = makeApi({ failStorage: '存储读失败' });
     const view = await openDownloads(api);
-    await click(view, 'button[data-action="tab-storage"]');
+    await click(view, '#downloads-tab-storage');
     await flush(() => {});
     expect(view.query('[data-testid="downloads-storage-error"]')?.textContent).toContain('存储读失败');
 
@@ -1615,16 +1615,16 @@ describe('downloads 文案', () => {
 
     const seen: string[] = [view.text()];
     for (const tab of ['coverage', 'markets', 'storage'] as const) {
-      await click(view, `button[data-action="tab-${tab}"]`);
+      await click(view, `#downloads-tab-${tab}`);
       await flush(() => {});
       seen.push(view.query(`[data-testid="downloads-panel-${tab}"]`)?.textContent ?? '');
     }
-    await click(view, 'button[data-action="tab-coverage"]');
+    await click(view, '#downloads-tab-coverage');
     await click(view, '[data-testid="downloads-coverage-row"][data-symbol="BTCUSDT"]');
     seen.push(dialogQuery('[data-testid="downloads-coverage-dialog"]')?.textContent ?? '');
     await clickDialog('button[data-action="coverage-close"]');
 
-    await click(view, 'button[data-action="tab-tasks"]');
+    await click(view, '#downloads-tab-tasks');
     await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
     seen.push(dialogQuery('[data-testid="downloads-task-detail"]')?.textContent ?? '');
 

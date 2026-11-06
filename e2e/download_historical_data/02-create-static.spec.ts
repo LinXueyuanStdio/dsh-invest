@@ -32,7 +32,7 @@ test.describe('US 历史数据下载 · 新建静态下载', () => {
     // 选 binance/usdm；保持模板默认「90 天 + 1d」——host 会把本地午夜起点
     // 向上取整到 UTC 日线网格，并把结束裁到最后一根已收盘日线。
     await dialog.getByTestId('downloads-new-market').selectOption({ label: 'binance · usdm' });
-    await expect(dialog.getByRole('checkbox', { name: /^1d$/ })).toBeChecked();
+    await expect(dialog.getByRole('button', { name: /^1d$/ })).toHaveAttribute('aria-pressed', 'true');
 
     // 模板默认「全部标的」；为了故事稳定且不拖 500+ 序列，改成只下 BTCUSDT。
     await dialog.locator('button[data-action="selector-list"]').click();

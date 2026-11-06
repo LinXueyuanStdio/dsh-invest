@@ -23,6 +23,7 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import type { CompactionCandidateView, DownloadsApi, StorageView } from '../../downloads-api.ts';
 import { formatBytes } from '../../downloads-workspace.ts';
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { Translate } from '../../i18n.ts';
 
 /** 破折号:`freeBytes` 未知时不能写 0 —— 那是「磁盘满了」。 */
@@ -77,14 +78,14 @@ export function StoragePanel({ t, api, active }: StoragePanelProps): ReactElemen
       {state.kind === 'error' ? (
         <div className="dsh-invest-downloads-error" data-testid="downloads-storage-error" role="alert">
           <p>{t('downloads.storage.error')} {state.message}</p>
-          <button
-            type="button"
-            className="dsh-invest-downloads-action"
+          <Button
+            size="sm"
+            variant="outline"
             data-action="retry-storage"
             onClick={() => { setReloadKey((count) => count + 1); }}
           >
             {t('error.retry')}
-          </button>
+          </Button>
         </div>
       ) : null}
       {state.kind === 'ready' ? <StorageFacts t={t} storage={state.storage} /> : null}

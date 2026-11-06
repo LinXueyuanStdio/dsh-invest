@@ -11457,14 +11457,8 @@ const CSS = `
 
 .dsh-invest-downloads-search {
   display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 8px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 7px;
-  color: var(--dsw-alias-label-tertiary, inherit);
   min-width: 0;
+  width: 180px;
 }
 
 .dsh-invest-downloads-search input {
@@ -11501,15 +11495,6 @@ const CSS = `
 }
 
 .dsh-invest-downloads-chip[data-state='failed'],
-.dsh-invest-downloads-state[data-state='failed'] {
-  color: var(--dsw-alias-state-error-primary, inherit);
-}
-
-.dsh-invest-downloads-chip[data-state='blocked'],
-.dsh-invest-downloads-state[data-state='blocked'] {
-  color: var(--dsw-alias-state-warn-label, inherit);
-}
-
 .dsh-invest-downloads-chip:focus-visible,
 .dsh-invest-downloads-action:focus-visible,
 .dsh-invest-downloads-more:focus-visible {
@@ -11556,11 +11541,6 @@ const CSS = `
 
 .dsh-invest-downloads-state {
   flex: none;
-  padding: 1px 7px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 999px;
-  font-size: 10.5px;
-  color: var(--dsw-alias-label-secondary, inherit);
 }
 
 .dsh-invest-downloads-state[data-state='running'],

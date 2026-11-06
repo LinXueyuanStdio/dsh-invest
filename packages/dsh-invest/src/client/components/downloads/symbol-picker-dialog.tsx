@@ -30,7 +30,7 @@
 import { Search } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
-import { useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Button, Input, Pill, useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { DownloadsApi } from '../../downloads-api.ts';
 import type { Translate } from '../../i18n.ts';
 
@@ -166,7 +166,7 @@ export function SymbolPickerDialog({
             <div className="dsh-invest-downloads-symbol-main">
               <label className="dsh-invest-downloads-search">
                 <Search size={12} aria-hidden="true" />
-                <input
+                <Input
                   type="search"
                   data-testid="downloads-symbol-search"
                   aria-label={t('downloads.symbol.search')}
@@ -176,24 +176,22 @@ export function SymbolPickerDialog({
                 />
               </label>
               <div className="dsh-invest-downloads-dialog-row" role="group" aria-label={t('downloads.symbol.title')}>
-                <button
-                  type="button"
-                  className="dsh-invest-downloads-action"
+                <Pill
+                  active={tab === 'all'}
                   data-action="symbol-tab-all"
                   aria-pressed={tab === 'all'}
                   onClick={() => { setTab('all'); }}
                 >
                   {t('downloads.symbol.tab.all')}
-                </button>
-                <button
-                  type="button"
-                  className="dsh-invest-downloads-action"
+                </Pill>
+                <Pill
+                  active={tab === 'selected'}
                   data-action="symbol-tab-selected"
                   aria-pressed={tab === 'selected'}
                   onClick={() => { setTab('selected'); }}
                 >
                   {t('downloads.symbol.tab.selected')} {picked.length}
-                </button>
+                </Pill>
               </div>
 
               {tab === 'all' && load === 'loading' ? (
@@ -204,14 +202,14 @@ export function SymbolPickerDialog({
               {tab === 'all' && load === 'error' ? (
                 <div className="dsh-invest-downloads-dialog-error" data-testid="downloads-symbol-error" role="alert">
                   <span>{t('downloads.symbol.error')} {errorText}</span>
-                  <button
-                    type="button"
-                    className="dsh-invest-downloads-action"
+                  <Button
+                    size="sm"
+                    variant="outline"
                     data-action="symbol-retry"
                     onClick={() => { setReloadKey((count) => count + 1); }}
                   >
                     {t('downloads.symbol.retry')}
-                  </button>
+                  </Button>
                 </div>
               ) : null}
 
@@ -245,15 +243,15 @@ export function SymbolPickerDialog({
               )}
 
               {tab === 'all' && cursor !== null ? (
-                <button
-                  type="button"
-                  className="dsh-invest-downloads-more"
+                <Button
+                  size="sm"
+                  variant="outline"
                   data-action="symbol-more"
                   disabled={loadingMore}
                   onClick={() => { void more(); }}
                 >
                   {t('downloads.symbol.more')}
-                </button>
+                </Button>
               ) : null}
             </div>
 
@@ -279,25 +277,25 @@ export function SymbolPickerDialog({
             </aside>
           </div>
           <div className="dsh-invest-downloads-dialog-foot">
-            <button
-              type="button"
-              className="dsh-invest-downloads-action"
+            <Button
+              size="sm"
+              variant="outline"
               data-action="symbol-reset"
               onClick={() => { setPicked([]); }}
             >
               {t('downloads.symbol.reset')}
-            </button>
-            <button type="button" className="dsh-invest-downloads-action" data-action="symbol-cancel" onClick={onCancel}>
+            </Button>
+            <Button size="sm" variant="outline" data-action="symbol-cancel" onClick={onCancel}>
               {t('downloads.symbol.cancel')}
-            </button>
-            <button
-              type="button"
-              className="dsh-invest-downloads-action is-primary"
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
               data-action="symbol-apply"
               onClick={() => { onApply(picked); }}
             >
               {t('downloads.symbol.apply')}
-            </button>
+            </Button>
           </div>
         </div>
       </div>
