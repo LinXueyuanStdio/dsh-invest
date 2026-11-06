@@ -88,12 +88,12 @@ describe('apply', () => {
 
     expect(lake.entries).toHaveLength(1);
 
-    // 详情 provider 走独立的 ctx.inject(['investDetails'])；它只有 depth，
-    // 没有 news/profile（加密没有公司 F10，不编造）。
+    // 详情 provider 走独立的 ctx.inject(['investDetails'])：depth + 币种资料/公告。
     expect(deps).toContainEqual(['investDetails']);
-    expect(details.entries.map((entry) => entry['id'])).toEqual(['binance:depth']);
-    expect(details.entries[0]?.['profile']).toBeUndefined();
-    expect(details.entries[0]?.['news']).toBeUndefined();
+    expect(details.entries.map((entry) => entry['id'])).toEqual(['binance:market']);
+    expect(details.entries[0]?.['profile']).toBeTypeOf('function');
+    expect(details.entries[0]?.['news']).toBeTypeOf('function');
+    expect(details.entries[0]?.['depth']).toBeTypeOf('function');
   });
 
   it('工厂真的能造出执行器与湖驱动(出站面按调用点解析)', async () => {
