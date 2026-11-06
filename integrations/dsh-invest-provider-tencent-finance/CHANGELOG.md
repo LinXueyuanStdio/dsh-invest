@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- 增加 `locale/en.json` 与 `locale/zh.json`:插件页「包含的组件」里这一行的开关标题与
+  说明改成可读文案(缺元数据时 DSH 会回退成包名)。
+
 - 向 `investDetails` 注册 `tencent:depth`：A 股五档盘口 + 快照统计；
   首次用 `fqkline` 取 UTF-8 名称与第一屏，轮询 `qt.gtimg.cn`；科创板量按股、
   其余按手归一。数据只在面板可见时轮询。

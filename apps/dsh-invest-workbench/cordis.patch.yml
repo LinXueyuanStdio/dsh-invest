@@ -3,12 +3,13 @@
 # 这个包没有运行期代码 —— 它全部的内容就是这份 patch 加一份 `dependencies` 清单。
 # 每一行都指向**另一个包**,组件靠依赖边传递:
 #
-#   · `dependencies` 让 pnpm 在装 workbench 时把九个包一并装上;
+#   · `dependencies` 让 pnpm 在装 workbench 时把十二个包一并装上;
 #   · DSH 的 profile 解析会把「被选中 bundle 的依赖闭包」交给 Loader
 #     (app-boot 的 collectProfileScopePackages → dependencyClosure),
 #     所以这些行名在装了 workbench 的机器上都能解析,不需要用户再逐个装;
 #   · 插件页把这些行显示成 workbench 的组件(BundleRowInfo = "one row a
-#     bundle's patch declares"),这就是"provider 是它的组件"的落点。
+#     bundle's patch declares"),每行一个开关 —— 这就是"provider 是它的组件"
+#     的落点。开关只写 profile 的 cordis.patch.yml,不进本包(见 README)。
 #
 # 行 id 一律等于包名,不另起名。已经单独装过核心或某个 provider 的用户不会被
 # 双重挂载:Loader 的 entry tree 按 id 建表(group.ts 的 oldMap/newMap),

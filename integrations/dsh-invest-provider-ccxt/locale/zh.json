@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "CCXT 多交易所行情",
+    "description": "用 CCXT 接入的加密交易所 K 线,含运行时发现的长尾交易所。"
+  }
+}

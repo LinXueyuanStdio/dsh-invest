@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- 增加 `locale/en.json` 与 `locale/zh.json`:插件页「包含的组件」里这一行的开关标题与
+  说明改成可读文案(缺元数据时 DSH 会回退成包名)。
+
 - 声明加密标的图标模板 `{base}`。
 - **标的详情**:向 `investDetails` 注册 `binance:market`,提供现货 / USDⓈ-M
   永续 / 测试网的 `/depth` 五档与 `/ticker/24hr` 快照(`timezone: 'UTC'`)。

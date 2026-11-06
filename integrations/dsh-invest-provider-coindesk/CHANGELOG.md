@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- 增加 `locale/en.json` 与 `locale/zh.json`:插件页「包含的组件」里这一行的开关标题与
+  说明改成可读文案(缺元数据时 DSH 会回退成包名)。
+
 - 首个版本:向核心 `investDetails` 注册详情 provider **`coindesk:news`**
   (`priority 40`),只提供 `news`。
 - 数据来自 CoinDesk 公开 RSS(`/arc/outboundfeeds/rss`,免 Key、无配置):

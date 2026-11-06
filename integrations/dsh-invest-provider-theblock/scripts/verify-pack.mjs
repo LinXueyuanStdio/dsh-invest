@@ -24,6 +24,7 @@ console.log('清单:');
 check(pkg.name === 'dsh-invest-provider-theblock', `包名是 dsh-invest-provider-theblock(${pkg.name})`);
 check(pkg.dsh?.bundle?.patch === './cordis.patch.yml', 'dsh.bundle.patch 指向 cordis.patch.yml');
 check(pkg.exports?.['.'] === './lib/index.js', 'exports["."] 指向 host 产物');
+check(pkg.exports?.['./locale/*.json'] === './locale/*.json', 'exports["./locale/*.json"] 指向组件展示元数据');
 const patch = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8');
 check(patch.includes('dsh-invest-provider-theblock'), 'cordis.patch.yml 里的 insert 用完整包名');
 check(String(pkg.peerDependencies?.['dsh-invest'] ?? '').startsWith('workspace:'), 'peerDependencies 用 workspace 协议依赖核心');
@@ -46,7 +47,7 @@ try {
 }
 
 if (files !== null) {
-  for (const one of ['lib/index.js', 'cordis.patch.yml', 'package.json', 'README.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md']) {
+  for (const one of ['lib/index.js', 'cordis.patch.yml', 'package.json', 'locale/en.json', 'locale/zh.json', 'README.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md']) {
     check(files.includes(one), `包里含 ${one}`);
   }
   const leaked = files.filter(

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- 增加 `locale/en.json` 与 `locale/zh.json`:插件页「包含的组件」里这一行的开关标题与
+  说明改成可读文案(缺元数据时 DSH 会回退成包名)。
+
 - **标的详情盘口**：新增 `ccxt:depth` provider（`investDetails`），用 ccxt unified
   `fetchOrderBook` 给 curated 与运行时发现的长尾交易所供五档；venue 即交易所 id，
   `accepts` 只认已发现交易所的 unified symbol。空盘口返回成功 + `note`，未发现的

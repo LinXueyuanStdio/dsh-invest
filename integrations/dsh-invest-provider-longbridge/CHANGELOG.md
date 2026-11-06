@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- 增加 `locale/en.json` 与 `locale/zh.json`:插件页「包含的组件」里这一行的开关标题与
+  说明改成可读文案(缺元数据时 DSH 会回退成包名)。
+
 - 新增 `investDetails` 面:`longbridge:stock` 标的详情 provider(港股/美股/新加坡)。
   - `depth`:官方 `/quote/depth` 五档(按位置序,不补 0)+ `/quote/quotes` 快照;
     时区按市场后缀,涨跌由最新价与昨收算;两个请求并行、互不拖累。
