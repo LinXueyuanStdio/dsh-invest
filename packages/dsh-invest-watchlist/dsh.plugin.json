@@ -12,7 +12,6 @@
   "contributes": {
     "tabs": ["dsh-invest-watchlist"],
     "windows": ["watchlist:table"],
-    "tools": ["watchlist_list", "watchlist_add", "watchlist_remove", "watchlist_move"],
     "commands": ["/watchlist"]
   }
 }

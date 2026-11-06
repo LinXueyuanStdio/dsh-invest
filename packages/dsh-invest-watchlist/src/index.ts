@@ -1,18 +1,19 @@
 /**
  * host 半入口(最小):导出 `Config` 与 `apply`。
  *
- * 后续计划把 agent tools 接到 `ctx.investWatchlists`;本计划先保证包能装、能激活、
- * 卸载时可清理。所有宿主服务都是**动态注入**:缺了只少一个能力,不会让插件 pending。
+ * agent 能力以**宿主动作**的形式注册进核心的 `investActions` 注册表,由唯一的
+ * `invest_action` 工具在运行期发现;本包不再注册独立工具。所有宿主服务都是
+ * **动态注入**:缺了只少一个能力,不会让插件 pending。
  *
  * @module dsh-invest-watchlist
  */
 
 import { resolvePrefs, type ConfigInput, type WatchlistPrefs } from './config.ts';
 import {
-  registerWatchlistTools,
-  toolsServiceOf,
+  actionRegistryOf,
+  registerWatchlistActions,
   watchlistServiceOf,
-} from './host/tools.ts';
+} from './host/actions.ts';
 import {
   DYNAMIC_PREFIX,
   handleDynamicRoute,
@@ -41,17 +42,17 @@ export interface HostCtx {
  */
 export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const prefs: WatchlistPrefs = resolvePrefs(config);
-  // 目前 host 半只持有偏好;tools 在后续计划接进来。effect 现在就在这里,
-  // 因为「卸载时清干净」的形状要先立住,后面往里加东西不必改生命周期。
+  // host 半目前只持有偏好;effect 先立住「卸载时清干净」的形状,后面往里加东西
+  // 不必改生命周期。
   ctx.effect(() => () => {
     void prefs;
   }, 'dsh-invest-watchlist: lifecycle');
   /*
-   * agent tools:服务与 tools 都是动态注入。缺了只少工具 —— 自选的主表在客户端,
-   * 不依赖这两个服务;而 tools 缺席时让插件 pending 会挡住整个启动链。
+   * agent 动作:服务与注册表都是动态注入。缺了只少几条动作 —— 自选的主表在客户端,
+   * 不依赖这两个服务;而它们缺席时让插件 pending 会挡住整个启动链。
    */
   if (typeof ctx.inject !== 'function') {
-    console.info('[dsh-invest-watchlist] ctx.inject 不可用,watchlist_* 工具未注册。');
+    console.info('[dsh-invest-watchlist] ctx.inject 不可用,watchlist.* 动作未注册。');
     return;
   }
   ctx.inject(['webServer', 'investWatchlists', 'llm', 'sessions', 'investSources', 'agentDefaultModel'], (injected) => {
@@ -92,15 +93,25 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     return typeof dispose === 'function' ? dispose : undefined;
   });
 
-  ctx.inject(['investWatchlists', 'tools'], (injected) => {
+  ctx.inject(['investWatchlists', 'investActions'], (injected) => {
     const service = watchlistServiceOf(injected.get('investWatchlists'));
-    const tools = toolsServiceOf(injected.get('tools'));
-    if (service === undefined || tools === undefined) {
-      console.info('[dsh-invest-watchlist] investWatchlists/tools 未就绪,watchlist_* 工具未注册(其余功能不受影响)。');
+    const registry = actionRegistryOf(injected.get('investActions'));
+    if (service === undefined || registry === undefined) {
+      console.info('[dsh-invest-watchlist] investWatchlists/investActions 未就绪,watchlist.* 动作未注册(其余功能不受影响)。');
       return;
     }
-    const dispose = registerWatchlistTools(tools, service);
-    console.info('[dsh-invest-watchlist] 已注册 watchlist_list/add/remove/move');
-    return dispose;
+    /*
+     * 注册失败(同名动作已经在了,例如同一 profile 挂了两份)只告警:装配期抛错
+     * 会连累整个宿主启动,而自选界面本身并没有坏。
+     */
+    try {
+      const dispose = registerWatchlistActions(registry, service);
+      console.info('[dsh-invest-watchlist] 已注册 watchlist.list/add/remove/move 宿主动作');
+      return dispose;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.warn(`[dsh-invest-watchlist] watchlist.* 动作注册失败(可能已被注册):${message}`);
+      return;
+    }
   });
 }

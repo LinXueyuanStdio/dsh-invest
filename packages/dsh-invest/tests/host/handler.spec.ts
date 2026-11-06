@@ -309,19 +309,25 @@ describe('apply 的接线', () => {
     ctx: Parameters<typeof apply>[0];
     routes: Array<{ kind: string; path: string; handler: Handler }>;
     cleanups: Array<() => void>;
+    provided: Map<string, unknown>;
   } {
     const routes: Array<{ kind: string; path: string; handler: Handler }> = [];
     const cleanups: Array<() => void> = [];
+    const provided = new Map<string, unknown>();
     const webServer = options.webServer === undefined
       ? { register(route: { kind: string; path: string; handler: Handler }) { routes.push(route); return () => { /* 撤销 */ }; } }
       : options.webServer;
     return {
       routes,
       cleanups,
+      provided,
       ctx: {
         effect(fn) {
           const off = fn();
           if (typeof off === 'function') cleanups.push(off);
+        },
+        provide(name: string, value: unknown) {
+          provided.set(name, value);
         },
         inject(deps: readonly string[], fn: (server: { get(name: string): unknown }) => void) {
           /*
@@ -351,6 +357,24 @@ describe('apply 的接线', () => {
     expect(routes[0]?.path).toBe(ROUTE_PREFIX);
     // 交易动作、设置动作、图表文档动作、回测动作各一条,加上最后那条清理链。
     expect(cleanups).toHaveLength(5);
+  });
+
+  test('把宿主动作注册表提供为 investActions,子插件注册的动作就在清单里', () => {
+    const { ctx, provided } = makeCtx();
+    apply(ctx);
+    const registry = provided.get('investActions') as {
+      list(): Array<{ name: string }>;
+      register(action: unknown): () => void;
+    } | undefined;
+    expect(registry).toBeDefined();
+    const done = registry!.register({
+      name: 'watchlist.list', side: 'host', title: '列出自选',
+      args: { type: 'object' }, idempotency: 'pure',
+      run: async () => ({ ok: true }),
+    });
+    expect(registry!.list().map((info) => info.name)).toContain('watchlist.list');
+    done();
+    expect(registry!.list().map((info) => info.name)).not.toContain('watchlist.list');
   });
 
   test('storageDomain 缺席:不登记存储 effect,但 health 里说得出"服务还没到"', () => {
