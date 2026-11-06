@@ -326,8 +326,13 @@ function VenueCard({
 }: VenueCardProps): ReactElement {
   // 小组默认展开；全市场那种 5000 标的的组默认收起，只留一张 venue 卡。
   const [open, setOpen] = useState(group.activeTasks.length <= PAGE_SIZE);
+  const [shown, setShown] = useState(PAGE_SIZE);
+  useEffect(() => {
+    // 搜索/筛选把组缩到一屏时自动展开；大组仍保持收起。
+    if (group.activeTasks.length <= PAGE_SIZE) setOpen(true);
+  }, [group.activeTasks.length]);
   const actions = actionsOf(group.state);
-  const children = group.activeTasks.slice(0, PAGE_SIZE);
+  const children = group.activeTasks.slice(0, shown);
   const hiddenChildren = group.activeTasks.length - children.length;
   return (
     <li className="dsh-invest-downloads-venue" data-venue={group.venue} data-state={group.state}>
@@ -406,9 +411,14 @@ function VenueCard({
             ))}
           </ul>
           {hiddenChildren <= 0 ? null : (
-            <p className="dsh-invest-downloads-venue-more">
+            <Button
+              variant="outline"
+              size="sm"
+              data-action="venue-more"
+              onClick={() => { setShown((current) => current + PAGE_SIZE); }}
+            >
               {t('downloads.group.more', { count: hiddenChildren })}
-            </p>
+            </Button>
           )}
         </div>
       ) : null}

@@ -36,7 +36,7 @@ test.describe('US 历史数据下载 · 任务分页', () => {
             target: { kind: 'range', from: T0, to: T1 },
             selector: { kind: 'list', symbols, frozen: true },
             kinds: ['trade'], tfs: ['1h'], createdAt: T0, startedAt: T0,
-            state: 'done', degraded: 0, seriesTotal: 120, seriesDone: 120, coveragePct: 100,
+            state: 'running', degraded: 0, seriesTotal: 120, seriesDone: 120, coveragePct: 100,
           }],
         }),
       });
@@ -54,17 +54,22 @@ test.describe('US 历史数据下载 · 任务分页', () => {
     }));
 
     await openDownloads(page);
-    await expect(page.locator('[data-task-id]')).toHaveCount(50, { timeout: 20_000 });
-    await expect(page.locator('button[data-action="more"]')).toContainText(/还有 70|70 more/);
+    // 120 个标的聚合成一张 venue 卡；大组默认收起。
+    await expect(page.getByTestId('downloads-venue-list')).toBeVisible();
+    await expect(page.locator('[data-task-id]')).toHaveCount(0);
+    await page.locator('button[data-action="venue-members"]').click();
+    await expect(page.locator('[data-testid="downloads-venue-members"] [data-task-id]')).toHaveCount(50, { timeout: 20_000 });
+    await expect(page.locator('button[data-action="venue-more"]')).toContainText(/还有 70|70 more/);
     await shot(page, testInfo, 's5-list');
 
-    await page.locator('button[data-action="more"]').click();
-    await expect(page.locator('[data-task-id]')).toHaveCount(100, { timeout: 20_000 });
+    await page.locator('button[data-action="venue-more"]').click();
+    await expect(page.locator('[data-testid="downloads-venue-members"] [data-task-id]')).toHaveCount(100, { timeout: 20_000 });
     await shot(page, testInfo, 's5-pages');
 
     await page.getByTestId('downloads-task-search').fill('SYM119');
-    await expect(page.locator('[data-task-id]')).toHaveCount(1);
-    await expect(page.locator('[data-task-id]').first()).toContainText('SYM119USDT');
+    // 搜索把组缩到 1 个标的，自动展开。
+    await expect(page.locator('[data-testid="downloads-venue-members"] [data-task-id]')).toHaveCount(1);
+    await expect(page.locator('[data-testid="downloads-venue-members"] [data-task-id]').first()).toContainText('SYM119USDT');
     await page.getByTestId('downloads-task-search').fill('NO-SUCH');
     await expect(page.getByTestId('downloads-task-nomatch')).toBeVisible();
     await shot(page, testInfo, 's5-search');
