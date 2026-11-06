@@ -374,6 +374,7 @@ export const DICT_EN = {
   'downloads.detail.deleting': 'Deleting…',
   'downloads.detail.scope': 'These actions apply to {count} downloads at once, including other symbols in the same download.',
   'downloads.more': '{count} more',
+  'downloads.moreServer': 'Load more',
   'downloads.noMatch': 'No matching tasks.',
   'downloads.empty.title': 'No downloads yet',
   'downloads.empty.body': 'Start with the last 90 days: pick a market and pull the daily bars in one go.',

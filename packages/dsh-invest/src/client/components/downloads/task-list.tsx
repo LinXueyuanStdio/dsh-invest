@@ -103,6 +103,10 @@ export interface TaskListProps {
    * —— 拿一个空市场表开表单会把一次读失败说成「没有可用市场」。
    */
   readonly canCreate: boolean;
+  /** 服务端还有下一页序列（首屏只拉了第一页 200 个标的）。 */
+  readonly hasMore?: boolean;
+  readonly loadingMore?: boolean;
+  readonly onLoadMore?: () => void;
 }
 
 /** 一张卡的入参。 */
@@ -135,6 +139,7 @@ function actionsOf(state: IntentState): { readonly pause: boolean; readonly resu
  */
 export function TaskList({
   t, tasks, readOnly, onPause, onResume, onRetry, onDetail, onNew, canCreate,
+  hasMore = false, loadingMore = false, onLoadMore,
 }: TaskListProps): ReactElement {
   const [query, setQuery] = useState('');
   const [stateFilter, setStateFilter] = useState<'all' | IntentState>('all');
@@ -272,6 +277,16 @@ export function TaskList({
           onClick={() => { setShown((current) => current + PAGE_SIZE); }}
         >
           {t('downloads.more', { count: remaining })}
+        </Button>
+      ) : hasMore && onLoadMore !== undefined ? (
+        <Button
+          variant="outline"
+          size="sm"
+          data-action="more-server"
+          disabled={loadingMore}
+          onClick={onLoadMore}
+        >
+          {loadingMore ? t('downloads.loading') : t('downloads.moreServer')}
         </Button>
       ) : null}
     </section>

@@ -258,7 +258,7 @@ function taskOf(group: TaskGroup, index: SuppressionIndex): TaskView {
     to,
     seriesTotal,
     seriesDone,
-    coveragePct: seriesTotal === 0 ? 0 : Math.round((progress / seriesTotal) * 100),
+    coveragePct: seriesTotal === 0 ? 0 : Math.floor((progress / seriesTotal) * 100),
     startedAt: startedAtOf(intents),
     ...(finishedAt === undefined ? {} : { finishedAt }),
     ...(detail === undefined ? {} : { detail }),

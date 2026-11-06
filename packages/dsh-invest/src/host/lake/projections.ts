@@ -279,7 +279,7 @@ export function projectIntent(args: ProjectIntentArgs): IntentView {
   const degraded = specs.filter((spec) => spec.unavailable).length;
   const coveragePct = seriesTotal === 0
     ? 0
-    : Math.round((specs.reduce((sum, spec) => sum + spec.progress, 0) / seriesTotal) * 100);
+    : Math.floor((specs.reduce((sum, spec) => sum + spec.progress, 0) / seriesTotal) * 100);
 
   const hasUnknown = specs.some((spec) => spec.unknown);
   const unindexed = specs.some((spec) => spec.unindexed);
@@ -291,6 +291,9 @@ export function projectIntent(args: ProjectIntentArgs): IntentView {
   let reason: BlockedReason | undefined;
   if (paused) {
     state = 'paused';
+  } else if (settlement !== undefined) {
+    // 结算事实是终态：latest 全市场里少数 downgraded 标的不该让 100% 的卡继续 running。
+    state = 'done';
   } else if (market === undefined) {
     state = 'blocked';
     reason = 'venue-unavailable';
@@ -799,7 +802,7 @@ function taskOf(group: TaskGroup): TaskView {
     to,
     seriesTotal,
     seriesDone,
-    coveragePct: seriesTotal === 0 ? 0 : Math.round((progress / seriesTotal) * 100),
+    coveragePct: seriesTotal === 0 ? 0 : Math.floor((progress / seriesTotal) * 100),
     startedAt: startedAtOf(intents),
     ...(finishedAt === undefined ? {} : { finishedAt }),
     ...(detail === undefined ? {} : { detail }),
