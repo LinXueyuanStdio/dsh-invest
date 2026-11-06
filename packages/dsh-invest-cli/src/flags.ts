@@ -255,7 +255,11 @@ export function buildActionArgs(
     let value = inline;
     if (value === undefined) {
       const next = raw[index + 1];
-      if (next === undefined) return { error: `参数 --${spec.flag} 缺少值` };
+      // 下一个 token 是开关时不能当值:否则 `--strategy-id --mode paper` 会把
+      // `--mode` 当成一个合法的 id 发给宿主。字面值确实以 `--` 开头时走 `--x=...`。
+      if (next === undefined || next.startsWith('--')) {
+        return { error: `参数 --${spec.flag} 缺少值` };
+      }
       value = next;
       index += 1;
     }
@@ -299,7 +303,7 @@ export function buildActionArgs(
 
   const missing = specs.filter((spec) => spec.required && !(spec.arg in args));
   if (missing.length > 0) {
-    return { error: `缺少必填参数：${missing.map((spec) => `--${spec.flag}`).join('、')}` };
+    return { error: `缺少必填参数：${missing.map(renderFlag).join('、')}` };
   }
 
   return { args };
@@ -373,8 +377,18 @@ function unknownFlag(name: string, specs: readonly FlagSpec[]): string {
   const accepted =
     specs.length === 0
       ? '这个动作不接受参数'
-      : `这个动作的参数：${specs.map((spec) => `--${spec.flag}`).join('、')}`;
+      : `这个动作的参数：${specs.map(renderFlag).join('、')}`;
   return `不认识的参数 --${name}（${accepted}）`;
+}
+
+/**
+ * 提示里的开关写法。保留名**不能**当成可用的开关列出来:它在 `parseGlobal` 那层
+ * 会被全局开关吞掉,用户照着提示敲只会绕回同一句错误。把 `--args` 直接写在这里。
+ */
+function renderFlag(spec: FlagSpec): string {
+  return RESERVED_FLAGS.includes(spec.flag)
+    ? `--${spec.flag}（请用 --args 传）`
+    : `--${spec.flag}`;
 }
 
 function booleanOf(text: string): boolean | undefined {

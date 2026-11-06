@@ -210,6 +210,40 @@ it('未知开关报错并列出可接受的参数', () => {
   expect(error).toContain('--run-id');
 });
 
+it('值开关的下一个 token 是另一个开关时，报缺少值而不是吞掉它', () => {
+  const spec = action('x.y', {
+    properties: { strategyId: { type: 'string' }, mode: { type: 'string' } },
+  });
+  const result = buildActionArgs(spec, ['--strategy-id', '--mode', 'paper']);
+  expect(errorOf(result)).toContain('缺少值');
+  expect('args' in result).toBe(false);
+  // 字面值确实以 -- 开头时，等号写法是逃生门。
+  expect(buildActionArgs(spec, ['--strategy-id=--mode'])).toEqual({
+    args: { strategyId: '--mode' },
+  });
+});
+
+it('必填参数是保留名时，错误里指明走 --args', () => {
+  const spec = action('x.y', {
+    type: 'object',
+    required: ['json'],
+    properties: { json: { type: 'boolean' } },
+  });
+  const error = errorOf(buildActionArgs(spec, []));
+  expect(error).toContain('--json');
+  expect(error).toContain('--args');
+});
+
+it('未知开关的可接受参数清单里，保留名标注走 --args', () => {
+  const spec = action('x.y', {
+    type: 'object',
+    properties: { json: { type: 'boolean' }, runId: { type: 'string' } },
+  });
+  const error = errorOf(buildActionArgs(spec, ['--nope']));
+  expect(error).toContain('--json（请用 --args 传）');
+  expect(error).toContain('--run-id');
+});
+
 it('参数名与全局开关同名时报错并指向 --args', () => {
   expect(RESERVED_FLAGS).toContain('json');
   const spec = action('x.y', { properties: { json: { type: 'boolean' } } });
