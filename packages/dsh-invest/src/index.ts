@@ -269,7 +269,7 @@ export type { InvestSourcesRegistry, SourceRegistration as SourceRegistrationLik
 export type { StreamBar, VenueStream, VenueStreamBatch } from './host/feed/streams.ts';
 export type { EgressFetch, EgressResponse } from './host/feed/egress.ts';
 export type { FetchImpl, FetchJson, FetchJsonInit } from './host/feed/index.ts';
-export type { BarSource, BarPage, BarRequest, VenueErrorKind } from './host/lake/venues/types.ts';
+export type { BarSource, BarPage, BarRequest, MarketCalendar, VenueErrorKind } from './host/lake/venues/types.ts';
 export type { VenueRegistry } from './host/lake/venues/registry.ts';
 export type { InvestLakeVenues, LakeDriverFactory } from './host/lake/venues/service.ts';
 export type { Bar, DataKind, Timeframe } from './host/lake/types.ts';

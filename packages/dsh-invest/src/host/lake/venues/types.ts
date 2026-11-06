@@ -77,6 +77,11 @@ export interface BarSource {
   readonly id: string;
   readonly marketTypes: readonly string[];
   readonly kinds: readonly DataKind[];
+  /**
+   * 日线市场的有效日历。湖的覆盖判定用它把周末/整日休市标成 `closed`；
+   * 不提供时按 24×7 处理，日线数据在周末会被误判成 `missing` 并无限重取。
+   */
+  readonly calendar?: MarketCalendar;
   readonly limits: {
     readonly weightPerMinute: number;
     cost(request: BarRequest): number;

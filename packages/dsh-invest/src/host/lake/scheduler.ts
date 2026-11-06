@@ -94,7 +94,7 @@ export interface SchedulerOptions {
   readonly record?: typeof recordBars;
   readonly now?: () => number;
   readonly warn?: (message: string) => void;
-  /** 一轮最多执行多少次取数（失败也算）。缺省 3。 */
+  /** 一轮最多执行多少次取数（失败也算）。缺省 20；市场权重桶仍是硬上限。 */
   readonly perTick?: number;
   /**
    * 每个 Intent 每轮最多扫多少条序列（每条一次覆盖解析）。缺省 512。
@@ -148,7 +148,7 @@ interface WeightBucket {
   last: number;
 }
 
-const DEFAULT_PER_TICK = 3;
+const DEFAULT_PER_TICK = 20;
 /** 每轮每个 Intent 的默认扫描窗口（见 {@link SchedulerOptions.scanWindow}）。 */
 const DEFAULT_SCAN_WINDOW = 512;
 /** 429 没给 `retryAfterMs` 时的退避。 */
@@ -429,13 +429,23 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     // 本地写入单独一层：磁盘满 / 只读不是上游错误，不能交给 classifyError。
     try {
       await record({ root, cache, warn, now }, item.key, page.records);
+      /*
+       * 「返回了 bar」不等于「补上了这个窗口」：全市场 latest 里，某只票在窗口起点
+       * 停牌/未上市时，上游会给窗口后半段的 bar，但起点永远补不上。把它记成 empty
+       * （连续 3 次后 blockedWindows 会挡住这段），否则规划器每 tick 都拿同一窗口
+       * 重取，整个 Intent 永远停在同三只票上。
+       */
+      const filledStart = page.records.some((record) => record.eventTime === item.from);
       await appendAttempt(root, {
         intentId: item.intentId,
         seriesId,
         from: item.from,
         to: item.to,
         at: Math.trunc(now()),
-        outcome: page.records.length > 0 ? 'bars' : 'empty',
+        outcome: page.records.length === 0 || !filledStart ? 'empty' : 'bars',
+        ...(page.records.length === 0 || filledStart
+          ? {}
+          : { code: 'no-start-bar', message: '请求起点没有 bar（停牌或尚未上市）' }),
       });
     } catch (error) {
       backoff.set(marketKey, state.at + TRANSIENT_BACKOFF_MS);
@@ -455,8 +465,12 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     sinceRetry: number,
     at: number,
   ): Promise<number | undefined> {
+    if (intent.selector.kind !== 'all' && intent.selector.kind !== 'rank') {
+      return strictLatestResolvedTo(intent, market, attempts, sinceRetry, at);
+    }
     let resolvedTo = Number.POSITIVE_INFINITY;
     let ready = true;
+    let available = 0;
     for (const symbol of intent.selector.symbols) {
       for (const kind of intent.kinds) {
         for (const tf of intent.tfs) {
@@ -474,10 +488,46 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
             ready = false;
             continue;
           }
-          if (blockedWindows(attempts, seriesIdOf(key), sinceRetry).length > 0) {
+          const seriesId = seriesIdOf(key);
+          if (blockedWindows(attempts, seriesId, sinceRetry).length > 0) {
+            // 全市场 latest：停牌/退市/未上市的少数票只算 degraded，不能挡住另外几千条。
+            continue;
+          }
+          const firstTs = cache.seriesState(seriesId)?.firstTs;
+          available += 1;
+          const start = firstTs !== undefined && firstTs > intent.target.from ? firstTs : intent.target.from;
+          if (!(await completeCoverage(key, start, endpoint))) ready = false;
+        }
+      }
+    }
+    if (available === 0 || !ready || !Number.isFinite(resolvedTo) || resolvedTo < intent.target.from) return undefined;
+    return resolvedTo;
+  }
+
+  /** 单标的/显式列表的 latest：坏一条就挡住整个完成，保持原来的严格语义。 */
+  async function strictLatestResolvedTo(
+    intent: Intent,
+    market: Market,
+    attempts: readonly AttemptEvent[],
+    sinceRetry: number,
+    at: number,
+  ): Promise<number | undefined> {
+    let resolvedTo = Number.POSITIVE_INFINITY;
+    let ready = true;
+    for (const symbol of intent.selector.symbols) {
+      for (const kind of intent.kinds) {
+        for (const tf of intent.tfs) {
+          const key: SeriesKey = { venue: intent.venue, marketType: intent.marketType, symbol, kind, tf };
+          let endpoint: number;
+          try {
+            endpoint = lastClosedBar(market, tf, at);
+          } catch {
             ready = false;
             continue;
           }
+          resolvedTo = Math.min(resolvedTo, endpoint);
+          if (endpoint < intent.target.from) { ready = false; continue; }
+          if (blockedWindows(attempts, seriesIdOf(key), sinceRetry).length > 0) { ready = false; continue; }
           if (!(await completeCoverage(key, intent.target.from, endpoint))) ready = false;
         }
       }

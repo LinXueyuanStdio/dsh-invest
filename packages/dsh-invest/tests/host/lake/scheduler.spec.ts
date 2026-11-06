@@ -718,6 +718,56 @@ describe('lake scheduler', () => {
     expect((await readSettlements(root)).items['in_1']).toBeUndefined();
   });
 
+  it('窗口起点没有 bar 时记 empty，连续三次后不再重取', async () => {
+    const fetchBars = vi.fn(async (request: BarRequest) => ({
+      // 只返回窗口末尾的 bar：起点停牌/未上市，覆盖永远补不上。
+      records: [bar(request.to, 1, 1, 1, 1)],
+    }));
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars }),
+      fileOf(intent({ target: { kind: 'range', from: T0, to: T0 + 5 * DAY } })),
+    );
+
+    await scheduler.tick();
+    await scheduler.tick();
+    await scheduler.tick();
+    await scheduler.tick();
+
+    expect(fetchBars).toHaveBeenCalledTimes(3);
+    expect((await readAttempts(root)).filter((event) => event.type === 'attempt').at(-1))
+      .toMatchObject({ outcome: 'empty', code: 'no-start-bar' });
+  });
+
+  it('日线日历把周末判 closed：周五的 latest 不会因为周末缺口反复重取', async () => {
+    const friday = Date.UTC(2026, 9, 30);
+    const monday = friday + 3 * DAY;
+    const fetchBars = vi.fn(async (request: BarRequest) => {
+      const records: Bar[] = [];
+      for (let time = request.from; time <= request.to; time += DAY) {
+        const weekday = new Date(time).getUTCDay();
+        if (weekday !== 0 && weekday !== 6) records.push(bar(time, 1, 1, 1, 1));
+      }
+      return { records };
+    });
+    const scheduler = schedulerOf(
+      driverOf({
+        fetchBars,
+        calendar: {
+          timezone: 'UTC',
+          sessions: [{ open: '00:00', close: '24:00' }],
+          holidays: ['2026-10-31', '2026-11-01'],
+        },
+      }),
+      fileOf(intent({ target: { kind: 'latest', from: friday }, tfs: ['1d'] })),
+      { now: () => monday },
+    );
+
+    await scheduler.tick();
+
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+    expect((await readCompletions(root)).items['in_1']).toBeDefined();
+  });
+
   it('同一序列上别的 Intent 的 fatal attempt 不挡住本 Intent 结算', async () => {
     const key: SeriesKey = {
       venue: 'binance', marketType: 'usdm', symbol: 'BTCUSDT', kind: 'trade', tf: '1d',

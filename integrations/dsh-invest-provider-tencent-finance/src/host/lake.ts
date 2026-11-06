@@ -17,11 +17,13 @@ import type {
   InstrumentFile,
   VenueErrorKind,
 } from 'dsh-invest';
+import type { MarketCalendar } from 'dsh-invest';
 import { BASE_URL, SOURCE_ID } from '../shared/descriptor.ts';
 import { fetchCatalog, httpStatusError, statusOf, type TencentInstrument } from './catalog.ts';
 import { bar, TF_MS, type Bar } from './lake-types.ts';
 import { parseDaily, utcDateOfTime } from './parse.ts';
 import { tencentSymbolOf } from './symbol.ts';
+import { A_SHARE_HOLIDAYS_2026 } from './venue.ts';
 
 /** 湖里的市场类型,与 `investSources` 的 `marketType` 同一取值。 */
 export const LAKE_MARKET_TYPE = 'stock';
@@ -37,6 +39,37 @@ const MAX_DAILY_ROWS = 320;
  * 才进湖。用 7 小时偏移,收盘那一刻起就算已收线。
  */
 const DAILY_CLOSE_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+/**
+ * 日线湖的日历：按「整日」而不是「盘中时段」判休市。
+ *
+ * 日线 `eventTime` 固定在该日 00:00 UTC；若复用 venue 的 09:30–11:30/13:00–15:00
+ * 盘中时钟，零点会落在 session 之外，覆盖会判出一堆假 `closed`。湖只需要知道
+ * 「这一天有没有开市」，所以 session 用 00:00–24:00，周末和法定假日都列进 holidays
+ * （MarketCalendar 没有隐含的周末规则）。
+ */
+function weekendHolidays(fromYear: number, toYear: number): string[] {
+  const out: string[] = [];
+  for (let year = fromYear; year <= toYear; year += 1) {
+    for (let month = 0; month < 12; month += 1) {
+      const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+      for (let day = 1; day <= last; day += 1) {
+        const date = new Date(Date.UTC(year, month, day));
+        const weekday = date.getUTCDay();
+        if (weekday === 0 || weekday === 6) {
+          out.push(`${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+const LAKE_CALENDAR: MarketCalendar = {
+  timezone: 'UTC',
+  sessions: [{ open: '00:00', close: '24:00' }],
+  holidays: [...A_SHARE_HOLIDAYS_2026, ...weekendHolidays(2020, 2030)],
+};
 
 /**
  * 日线请求 URL。
@@ -93,6 +126,7 @@ export function createTencentStockDriver(http: FetchJson, now: () => number = Da
     id: SOURCE_ID,
     marketTypes: [LAKE_MARKET_TYPE],
     kinds: ['trade'],
+    calendar: LAKE_CALENDAR,
     // 借用端点,没有公开配额:按 1 请求/秒保守估计。
     limits: { weightPerMinute: 60, cost: () => 1 },
 
