@@ -50,12 +50,38 @@ export type DetailFetchJson = (
   init?: DetailHttpInit,
 ) => Promise<{ readonly status: number; readonly body: unknown }>;
 
+/** 宿主提供的 WebSocket 最小面（provider 不 import `ws`）。 */
+export interface DetailSocket {
+  send(data: string): void;
+  close(): void;
+  onMessage(listener: (data: unknown) => void): void;
+  onClose(listener: () => void): void;
+  onError(listener: (error: unknown) => void): void;
+}
+
+/** 建一条上游 WebSocket。 */
+export type DetailConnect = (url: string) => Promise<DetailSocket>;
+
 /** provider 每次调用拿到的端口。 */
 export interface DetailPorts {
   /** 宿主唯一的出站面：代理 / 并发闸 / 退避 / 计量都在里面。 */
   readonly fetchJson: DetailFetchJson;
   readonly now: () => number;
   readonly warn: (message: string) => void;
+  /** 上游推送面；只有 live 方法需要，REST provider 不用看。 */
+  readonly connect?: DetailConnect;
+}
+
+/** 一个上游推送句柄。 */
+export interface DetailLive {
+  close(): void;
+  /** 推送数据的来源；宿主把它写进快照的 source。 */
+  readonly source?: { readonly id: string; readonly label: LocalizedText };
+}
+
+/** live 拿到的端口：connect 一定存在。 */
+export interface DetailLivePorts extends DetailPorts {
+  readonly connect: DetailConnect;
 }
 
 /** 失败码的封闭集合。 */
@@ -226,6 +252,16 @@ export interface DetailProvider {
   news?(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<NewsFeed>>;
   profile?(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<ProfileDocument>>;
   depth?(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<DepthSnapshot>>;
+  /**
+   * 上游有推送时实现；宿主优先订阅它，没有才退回 REST 轮询。
+   * 返回 undefined 表示这个 section 没有推送能力。
+   */
+  live?(
+    section: DetailSection,
+    query: DetailQuery,
+    ports: DetailLivePorts,
+    onResult: (result: DetailResult<unknown>) => void,
+  ): Promise<DetailLive | undefined>;
 }
 
 /** 注册表给诊断/设置页看的 wire 安全投影。 */
