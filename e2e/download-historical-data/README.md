@@ -114,6 +114,31 @@ DSH_E2E_PATH=e2e/download-historical-data node scripts/e2e.mjs
 每条都保存关键截图；负向分支用 `page.route` 注入，真实下载用 binance/usdm/BTCUSDT/1h/7d。
 
 
+## 2026-11-06 产品修复沉淀
+
+这一轮不是 E2E 断言本身的问题，而是从真实 5224 标的的 `tencent / stock / latest`
+任务里暴露出来的产品/调度问题。每条都补了对应测试或 E2E 断言：
+
+| 现象 | 根因 | 修复 |
+|---|---|---|
+| 任务列表卡死、整页 loading | 首屏按 Intent 把 5224 条 series 一次翻 27 页，8s 超时后整条 Intent 被跳过 | 首屏只拉 200 条；任务列表按 venue 聚合；本地翻完用「加载更多」按 cursor 续拉（`/lake/series?intentId&limit&cursor`） |
+| 市场列表超时，不能新建下载 | `/lake/markets` 为没有 completion 的 latest 展开 5224 条序列算 health；还每次解析 38MB 名录索引 | latest 没有 completion 直接跳过覆盖扫描；市场列表实测 33ms |
+| 5224 张卡全列出来 | 卡片按 `(venue,marketType,symbol)` 一张一个 | 列表按 `venue` 聚合成一张卡；默认收起，展开才画成员标的，最多 50 个；进度/系列数按全组算 |
+| 已完成任务还在列表里 | `done` 卡和进行中卡画在同一列表，只是排在后面 | 主列表只画进行中；已完成放进折叠区 `downloads-task-settled`，默认不展开 |
+| 每张卡都显示「下载中」，即使 100% | 卡片状态直接照抄整条 Intent 的 `state`；all 市场 Intent 永远 running | `all`/`rank` 卡片按自己的 series 覆盖判 done/running；paused/blocked/failed 仍优先 |
+| 100% 还 running | `coveragePct` 四舍五入到 100；结算不是终态 | 百分比向下取整；settlement 存在时投影为 done |
+| 退市/停牌票把全市场 latest 永久卡住 | latest 完成要求所有序列覆盖；`blockedWindows` 的 fatal 让少数票永远不完成 | `all`/`rank` latest 跳过已 blocked 的票（显式 `list` 仍严格）；单卡缺口全被 block 时按降级完成 |
+| 停牌/未上市窗口每分钟重取 | 窗口起点没有 bar，但 provider 返回后半段 bars，attempt 记为 bars，覆盖不动 | `no-start-bar` 记 empty，连续 3 次后 blocked；腾讯日线补 UTC 整日 calendar，周末/节假日 closed |
+| 5224 标的跑得极慢 | `perTick=3`，腾讯 60/min 配额只用 5% | 默认 `perTick=50`，市场权重桶仍是硬上限 |
+| 重启后日志被「拿不到会话工作区」刷屏 | 每个请求都 warn | resolver 级只告警一次 |
+
+**数据说明**：腾讯日线 `eventTime` 是 UTC 00:00；湖的日线日历必须用 UTC 整日（不是
+上海盘中 09:30–15:00），否则 00:00 落在 session 外会造出假 `closed`。`000582` /
+`000668` 的 10-08/10-09 是上游确实没有 bar（停牌/复牌），不是湖少下。
+
+**任务卡状态口径**：`TaskView.state` 对 `all`/`rank` 按自己的覆盖判定；`IntentView.state`
+仍是整条 Intent 的结论。两者不能互相冒充。
+
 ## 验证状态
 
 共 **31 tests / 23 files**；每次运行的逐条结果、失败归因与复跑记录见

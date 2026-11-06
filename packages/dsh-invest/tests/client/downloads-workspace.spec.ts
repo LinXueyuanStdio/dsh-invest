@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   formatBytes,
   formatDuration,
+  groupTasksByVenue,
   projectTasks,
 } from '../../src/client/downloads-workspace.ts';
 import type {
@@ -75,6 +76,24 @@ function deepFreeze<T>(value: T): T {
   }
   return value;
 }
+
+describe('groupTasksByVenue', () => {
+  it('同一 venue 的多个标的合成一张卡，进度按全组算、done 只进 active 之外的成员', () => {
+    const tasks = projectTasks([
+      intentView({ id: 'in_1', state: 'running', selector: { kind: 'all', symbols: ['AAA', 'BBB'], frozen: true } }),
+    ], [
+      seriesView({ symbol: 'AAA', segments: [covered(T0, T0 + 10 * DAY)] }),
+      seriesView({ symbol: 'BBB', segments: [missing(T0, T0 + 5 * DAY), covered(T0 + 5 * DAY, T0 + 10 * DAY)] }),
+    ], []);
+    const groups = groupTasksByVenue(tasks);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.symbolCount).toBe(2);
+    expect(groups[0]?.activeTasks).toHaveLength(1);
+    expect(groups[0]?.seriesDone).toBe(1);
+    expect(groups[0]?.coveragePct).toBeGreaterThan(0);
+    expect(groups[0]?.coveragePct).toBeLessThan(100);
+  });
+});
 
 describe('projectTasks 聚合', () => {
   it('一条 Intent 多个标的 → 一标的一张卡，kinds/tfs 取自 Intent', () => {

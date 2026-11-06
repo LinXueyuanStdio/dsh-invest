@@ -68,25 +68,24 @@ test.describe('US 历史数据下载 · 任务状态矩阵', () => {
     const states = await page.locator('[data-task-id]').evaluateAll((els) => els.map((el) => el.getAttribute('data-state')));
     expect(new Set(states)).toEqual(new Set(STATES));
 
-    // 两段：五个非终态 + 一个 done；标题带整段数量。
-    const live = page.getByTestId('downloads-task-live');
+    // 同一 venue 聚合成一张卡；五个进行中，done 在「已完成」折叠区里。
+    await expect(page.getByTestId('downloads-venue-list')).toBeVisible();
     const settled = page.getByTestId('downloads-task-settled');
-    await expect(live).toBeVisible();
-    await expect(settled).toBeVisible();
-    await expect(live).toContainText(/进行中 5|Live 5/);
     await expect(settled).toContainText(/已完成 1|Done 1/);
+    await settled.locator('summary').click();
     // 已完成卡：定格的耗时来自 finishedAt，并带 settlement detail。
     await expect(settled.locator('[data-testid="downloads-card-duration"]')).toContainText('1h 00m');
     await expect(settled.locator('[data-testid="downloads-card-detail"]')).toContainText('all series complete');
-    // 进行中卡：最近一次 attempt 的原因原样露出。
-    await expect(live.locator('[data-testid="downloads-card-detail"]')).toContainText('429 too many requests');
+    // 进行中卡：最近一次 attempt 的原因原样露出（组内自动展开）。
+    await expect(page.locator('[data-testid="downloads-venue-members"]')).toContainText('429 too many requests');
 
-    await expect(page.locator('button[data-action="chip-all"]')).toContainText('6');
+    await expect(page.locator('button[data-action="chip-all"]')).toContainText('5');
     await page.locator('button[data-action="chip-failed"]').click();
-    await expect(page.locator('[data-task-id]')).toHaveCount(1);
-    await expect(page.locator('[data-task-id]').first()).toHaveAttribute('data-state', 'failed');
+    const members = page.getByTestId('downloads-venue-members').locator('[data-task-id]');
+    await expect(members).toHaveCount(1);
+    await expect(members.first()).toHaveAttribute('data-state', 'failed');
     await page.locator('button[data-action="chip-all"]').click();
-    await expect(page.locator('[data-task-id]')).toHaveCount(6);
+    await expect(page.getByTestId('downloads-venue-members').locator('[data-task-id]')).toHaveCount(5);
     await shot(page, testInfo, 's5-states');
   });
 
@@ -113,7 +112,8 @@ test.describe('US 历史数据下载 · 任务状态矩阵', () => {
     await expect(page.getByTestId('downloads-action-error')).toBeVisible();
     await detail.locator('button[data-action="detail-close"]').click();
 
-    // EMPTY 卡没有序列事实 -> 详情空态。
+    // EMPTY 卡没有序列事实 -> 详情空态；done 卡在折叠区里。
+    await page.getByTestId('downloads-task-settled').locator('summary').click();
     await page.locator('[data-task-id]').filter({ hasText: 'EMPTYUSDT' }).first().locator('button[data-action="detail"]').click();
     await expect(detail.getByTestId('downloads-detail-empty')).toBeVisible();
     await shot(page, testInfo, 's6-detail-empty');

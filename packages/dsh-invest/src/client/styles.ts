@@ -11923,6 +11923,86 @@ const CSS = `
   list-style: none;
 }
 
+.dsh-invest-downloads-venues {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dsh-invest-downloads-venue {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+}
+
+.dsh-invest-downloads-venue-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dsh-invest-downloads-venue-title {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dsw-alias-label-primary, inherit);
+  cursor: pointer;
+  text-align: left;
+}
+
+.dsh-invest-downloads-venue-name {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-downloads-venue-sub,
+.dsh-invest-downloads-venue-counts,
+.dsh-invest-downloads-venue-more {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-downloads-venue-members {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid var(--dsw-alias-border-l1, currentColor);
+}
+
+.dsh-invest-downloads-completed {
+  margin-top: 8px;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-downloads-completed > summary {
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.dsh-invest-downloads-completed .dsh-invest-downloads-cards {
+  margin-top: 6px;
+}
+
 /* 两段之间靠这个纵向间距分开；段内标题跟卡片同宽，不抢卡片本身的层级。 */
 .dsh-invest-downloads-task-section {
   display: flex;
