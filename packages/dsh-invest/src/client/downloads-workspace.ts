@@ -216,12 +216,15 @@ function taskOf(group: TaskGroup, index: SuppressionIndex): TaskView {
 
   // `blockedBy` 里只有成员 Intent 命中时才关掉 done：别的 Intent 的 fatal 与这张卡无关。
   const memberIds = new Set(intents.map((intent) => intent.id));
+  const perCard = intents.some((intent) => intent.selector.kind === 'all' || intent.selector.kind === 'rank');
   let seriesDone = 0;
   let progress = 0;
   for (const key of combos.keys()) {
-    const coverage = rowCoverage(group.rows.get(key), memberIds);
-    if (coverage.done) seriesDone += 1;
-    progress += coverage.progress;
+    const row = group.rows.get(key);
+    const coverage = rowCoverage(row, memberIds);
+    const blockedForCard = perCard && row?.blockedBy?.some((intentId) => memberIds.has(intentId)) === true;
+    if (coverage.done || blockedForCard) seriesDone += 1;
+    progress += blockedForCard && !coverage.done ? 1 : coverage.progress;
   }
 
   const from = intents.reduce(
@@ -247,7 +250,6 @@ function taskOf(group: TaskGroup, index: SuppressionIndex): TaskView {
    * 仍然是任务级事实，优先保留。没有事实行时退回 Intent 状态（queued/live 之类）。
    */
   const hasCardFacts = [...group.rows.values()].some(seriesHasFacts);
-  const perCard = intents.some((intent) => intent.selector.kind === 'all' || intent.selector.kind === 'rank');
   let state = intentState;
   if (perCard
     && intentState !== 'paused' && intentState !== 'blocked' && intentState !== 'failed' && intentState !== 'done') {
