@@ -42,7 +42,7 @@ test.describe('US 标的详情 · FMP 美股', () => {
       const reason = (await outcome.textContent())?.trim() ?? '没有简况内容';
       test.skip(true, `FMP 简况没有 ready(上游失败/订阅不覆盖):${reason.slice(0, 120)}`);
     }
-    await expect(page.locator('[data-testid="stock-detail-source"]')).toContainText('FMP');
+    await expect(page.locator('[data-testid="stock-detail-info"]')).toHaveAttribute('title', /FMP/);
     await shot(page, testInfo, 's12-fmp-profile');
 
     // ── 资讯 ──────────────────────────────────────────────────────────

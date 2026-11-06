@@ -17,16 +17,13 @@ test.describe('US 标的详情 · 加密通用资讯/资料', () => {
     await openDetail(page);
     await clickTab(page, 'news');
     await expect(page.locator('[data-testid="stock-detail-news-item"]').first()).toBeVisible({ timeout: 60_000 });
-    const newsSource = await page.locator('[data-testid="stock-detail-source"]').textContent();
+    const newsSource = await page.locator('[data-testid="stock-detail-info"]').getAttribute('title');
     expect(newsSource ?? '').toMatch(/CoinDesk|The Block|Binance/);
     await shot(page, testInfo, 's15-crypto-news');
 
     await clickTab(page, 'profile');
     await expect(page.locator('[data-testid="stock-detail-profile"]')).toBeVisible({ timeout: 60_000 });
-    // 插件注册有先后；刷新一次让晚到的 CoinGecko 重新参与选源。
-    await page.locator('[data-testid="stock-detail-refresh"]').click();
-    await expect(page.locator('[data-testid="stock-detail-profile"]')).toBeVisible({ timeout: 60_000 });
-    const profileSource = await page.locator('[data-testid="stock-detail-source"]').textContent();
+    const profileSource = await page.locator('[data-testid="stock-detail-info"]').getAttribute('title');
     expect(profileSource ?? '').toMatch(/CoinGecko|Binance/);
     // CoinGecko 可能 403/限流，服务会回退到 Binance 的币种资料；两套 section id 都算。
     await expect(page.locator('[data-testid="stock-detail-section-coin-overview"], [data-testid="stock-detail-section-asset-overview"]').first()).toBeVisible();

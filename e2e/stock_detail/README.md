@@ -4,7 +4,7 @@
 点顶栏面板按钮 → 标题位置的三个 tab → 资讯/简况/盘口的内容与状态，每一步留截图。
 
 它不替代组件测试：组件测试回答「组件画对没有」，这里回答「用户点得到、Host 路由通、
-轮询会停、刷新后 tab 还在」。数据用 `page.route` 注入固定信封，避免东财/腾讯当天
+自动推送会停、刷新后 tab 还在」。数据用 `page.route` 注入固定信封，避免东财/腾讯当天
 返回什么影响断言；真实 provider 烟测单独 opt-in。
 
 ## 运行
@@ -29,7 +29,7 @@ e2e runner 已经把核心 + 腾讯 + 东财 + 其余 provider 装进临时 web 
 | US-1 | 打开面板与三个 tab | 顶栏「标的详情」→ 资讯 → 简况 → 盘口 | 面板可见；三 tab；默认资讯；`data-venue=tencent` / `data-ticker=600519` | `s1-open`、`s1-news`、`s1-profile`、`s1-depth` |
 | US-2 | 资讯列表与加载更多 | 第一页 2 条 → 「加载更多」 | 2 条 → 3 条；外链 `target=_blank`；更多按钮消失 | `s2-news`、`s2-news-more` |
 | US-3 | 简况 15 段与折叠 | 简况 → 全部展开 → 点 warning 重试 | 15 段；前 3 段默认展开；全部展开后 s15 也展开；warning 可见 | `s3-profile`、`s3-profile-expanded`、`s3-profile-warning` |
-| US-4 | 盘口五档与轮询 | 盘口 → 等 3s 轮询 → 关面板 | 五档顺序；最新价 10.00→11.00；关闭后请求数不增 | `s4-depth`、`s4-depth-poll` |
+| US-4 | 盘口五档与自动订阅 | 盘口 → 关面板 | 五档顺序；最新价/涨跌；关闭面板即退订 | `s4-depth` |
 | US-5 | 空态 / 错误 / 重试 | not-covered → 502 → 点重试 | 404 空态；502 错误卡；重试后出现资讯 | `s5-empty`、`s5-error`、`s5-retry` |
 | US-6 | tab 持久化与切标的 | 简况 → reload → 切 000001 | `chart.json` 的 `extensions.dshInvest.detail.activeTab=profile`；reload 仍简况；000001 仍简况 | `s6-persist`、`s6-reload`、`s6-switch` |
 | US-7 | 窄面板 | viewport 560 | 无横向滚动；面板仍可读 | `s7-narrow` |
@@ -48,7 +48,7 @@ e2e runner 已经把核心 + 腾讯 + 东财 + 其余 provider 装进临时 web 
 | 确定性 | `page.route('**/dsh-invest/detail/*/<ticker>/<section>*')` 注入固定信封；mock 只匹配 600519，避免默认 BTCUSDT 的初始请求消费序列 |
 | 符号准备 | `seedTencentSymbol` 优先用 chart API 把 `symbol` 写成 `TENCENT.HOST:600519`；已经是这只票就不 reload（reload 会提前消费 route 序列）；API 失败回退 symbol picker |
 | 不绑价格 | 只断言出现/顺序/计数/状态；盘口用固定 10.00/11.00 |
-| 请求证据 | 轮询故事统计 depth 请求数；关闭面板后等 4s 断言不再增长 |
+| 自动推送 | 首屏仍走 HTTP（可 page.route 注入）；后续由宿主 `/dsh-invest/detail/ws` 推、5min 一轮 |
 | 持久化证据 | 读临时工作区 `.dsh-invest/charts/*/chart.json` 的 `extensions.dshInvest.detail.activeTab` |
 | 截图 | 关键帧 `e2e/stock_detail/screenshots/`；运行期全量在 `artifacts/e2e/results-*` |
 

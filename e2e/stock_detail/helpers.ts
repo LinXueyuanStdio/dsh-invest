@@ -183,7 +183,7 @@ export async function mockDetail(
   }));
 }
 
-/** 注入一个 section 的序列响应（轮询/重试用）。 */
+/** 注入一个 section 的序列响应（自动推送/重试用）。 */
 export async function mockDetailSequence(
   page: Page,
   section: 'news' | 'profile' | 'depth',

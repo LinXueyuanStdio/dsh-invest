@@ -754,7 +754,7 @@ GET https://search-api-web.eastmoney.com/search/jsonp
 - `DshInvestExtensions` 的 `detail` 字段与 `journal` / `pine` 同级；`extensions.ts`
   里的 `bridgeOf()` 是唯一读写口，panel 不直接 fetch `/charts/:slug`。
 
-### 7.2 取数与轮询
+### 7.2 取数与自动推送
 
 - 新文件 `src/client/detail-api.ts`：
   - `createDetailApi({ fetchImpl?, locale })`；
@@ -774,7 +774,12 @@ GET https://search-api-web.eastmoney.com/search/jsonp
 - 每个 tab 独立 state；`symbol` 变化时全部清空并重取当前 tab；
 - `news` 的「加载更多」把新页 append 到现有 `items`，并更新 `nextCursor`；
 - `profile` 的 `warnings` 渲染成警示条，不改 `ready` 状态；
-- `depth` 轮询：递归 `setTimeout`，避免请求重叠；失败退避；成功复位。
+- 首屏用 `detail-api` 的一次 HTTP 读；后续**不再由面板轮询**：
+  - 宿主新增 `/dsh-invest/detail/ws`，面板订阅当前 `(venue,ticker,section)`；
+  - 宿主对 REST 源按 5 分钟轮询，把 `DetailResponse` 推回；WS 源则在宿主侧订阅；
+  - 连接断开按退避重连，重连后按当前订阅集重发；
+  - 面板隐藏/切 tab/换标的时退订；没有「刷新」按钮，错误卡的重试仍保留。
+- `depth` 的首屏同样走一次 HTTP；后续快照由 WS 推送。
 
 ### 7.3 标的切换与可见性
 
@@ -786,10 +791,10 @@ GET https://search-api-web.eastmoney.com/search/jsonp
 - 可见性：
   - `body.closest('.vela-panel')` 的 `hidden` 属性用 `MutationObserver` 监听；
   - `document.visibilitychange`；
-  - 不可见 → 停轮询、abort 正在跑的 depth 请求；可见 → 立刻取一次。
+  - 不可见 → 退掉 WS 订阅；可见 → 重新订阅并做一次首屏 HTTP 读。
 - 切 tab 时 abort 上一个 tab 的在途请求？不必：资讯/简况是一次性请求，abort 会浪费
   一次已发出的上游请求。只 abort **depth**（轮询）和 **symbol 变化**时的全部请求。
-  切换 tab 后旧 tab 的结果可以留在 state 里，切回来直接用。
+  切换 tab 后旧 tab 的结果可以留在 state 里，切回来直接用；WS 订阅只保留当前 tab。
 
 ### 7.4 语言与样式
 
@@ -1082,7 +1087,7 @@ DSH_E2E_PATH=e2e/stock_detail node scripts/e2e.mjs
 | 真实链路 | 单独一条 `08-real-provider.spec.ts`，只在 `DSH_E2E_REAL_DETAIL=1` 时跑；失败 skip 并写明是网络/风控，不是界面 |
 | 标的准备 | setup 用 `POST /dsh-invest/charts/:slug` 把当前图的 `symbol` 写成 `TENCENT.HOST:600519`，再 reload；符号选择本身已由 `e2e/charts/03-symbol-search.spec.ts` 覆盖，不在每条故事里重跑 30s 目录搜索 |
 | 不绑价格 | 只断言「出现了/消失了/顺序/计数/状态」；不断言茅台今天多少元、新闻标题是什么 |
-| 请求证据 | `page.on('request')` 记录 `/dsh-invest/detail/...`；轮询故事断言请求数 ≥ 2 且 ticker 变了 |
+| 自动推送 | 首屏 `/dsh-invest/detail/...` 可由 `page.route` 注入；后续由宿主 `/dsh-invest/detail/ws` 推、5min 一轮 |
 | 持久化证据 | `GET /dsh-invest/charts` + `GET /dsh-invest/charts/:slug` 读 `extensions.dshInvest.detail.activeTab`；同时刷新后断言 tab 仍选中 |
 | 截图 | 关键帧写 `e2e/stock_detail/screenshots/<name>.png`，并 `testInfo.attach`；运行期全量在 `artifacts/e2e/results-<runId>/` |
 
@@ -1095,9 +1100,7 @@ DSH_E2E_PATH=e2e/stock_detail node scripts/e2e.mjs
 | `button.vela-widget-panel-dsh-invest-stock-detail` | 顶栏面板按钮（Vela 派生） | 点开/关面板；也可用 accessible name `标的详情` 兜底 |
 | `stock-detail-panel` | 面板根 `host` | 等它可见/隐藏 |
 | `stock-detail-tab-news` / `-profile` / `-depth` | header tab | 点击、`aria-selected` |
-| `stock-detail-source` | meta 行 | 来源名（腾讯/东财） |
-| `stock-detail-updated` | meta 行 | 更新时间 |
-| `stock-detail-refresh` | meta 行 | 当前 tab 刷新 |
+| `stock-detail-info` | meta 行 | `?` 图标；`title` 里是来源/更新时间/自动模式 |
 | `stock-detail-loading` / `-empty` / `-error` | 内容区 | 四态 |
 | `stock-detail-retry` | 错误卡 | 重试 |
 | `stock-detail-news-list` / `-news-item` / `-news-more` | 资讯 | 列表、加载更多 |
@@ -1116,7 +1119,7 @@ DSH_E2E_PATH=e2e/stock_detail node scripts/e2e.mjs
 | US-1 | 打开详情面板与三个 tab | 点顶栏「标的详情」→ 看默认资讯 → 点简况 → 点盘口 | 面板可见；三个 tab；默认 `news`；每次点击 `aria-selected` 与 `data-tab` 都变；截图每步 | `s1-open`、`s1-news`、`s1-profile`、`s1-depth` |
 | US-2 | 资讯列表与加载更多 | 注入第一页 2 条 + `nextCursor` → 点「加载更多」→ 第二页 1 条 | 列表 2 条；加载更多后 3 条；外链 `href` 是 http(s)；`target=_blank`；加载中按钮禁用 | `s2-news`、`s2-news-more` |
 | US-3 | 简况 15 段、折叠、警告 | 注入 15 段 + 一条 warning → 点「全部展开」→ 点某段头收起 → 点重试 | 段数 15；前 3 段默认展开；展开后全部可见；warning 条可见且带重试；重试只重取 profile | `s3-profile`、`s3-profile-expanded`、`s3-profile-warning` |
-| US-4 | 盘口五档与轮询 | 注入首次 depth（10.00/…）→ 等 3s 轮询 → 第二次 depth（10.01/…）→ 隐藏面板 | 五档 ask1..5/bid1..5 顺序正确；最新价从 10.00 变 10.01；请求数 ≥ 2；关面板后请求数不再增长；`stale` 时 `stock-detail-stale` 可见 | `s4-depth`、`s4-depth-poll`、`s4-depth-stale` |
+| US-4 | 盘口五档与自动订阅 | 注入首次 depth（10.00/…）→ 隐藏面板 | 五档 ask1..5/bid1..5 顺序正确；隐藏后 WS 退订；`stale` 时 `stock-detail-stale` 可见 | `s4-depth`、`s4-depth-stale` |
 | US-5 | 空态/失败/重试 | 注入 404 not-covered → 看空态；注入 502 → 看错误卡；点重试 → 改成 200 | 404 空态文案；502 错误码 + 重试；点重试后内容出现；loading 态在慢响应时可见 | `s5-loading`、`s5-empty`、`s5-error`、`s5-retry` |
 | US-6 | tab 持久化与切标的 | 点简况 → 等 250ms → reload → 再开面板；再用 symbol search 切 000001 | reload 后仍是简况；`extensions.dshInvest.detail.activeTab === 'profile'`；切标的后请求 ticker=000001，tab 仍是简况 | `s6-persist`、`s6-switch` |
 | US-7 | 窄面板与中文 | viewport 560 → 面板 320 宽 → 切中文 → reload → 再开面板 | 无横向滚动；三 tab 仍可见；`资讯/简况/盘口` 中文；无 raw key | `s7-narrow`、`s7-zh` |
@@ -1143,7 +1146,7 @@ DSH_E2E_PATH=e2e/stock_detail node scripts/e2e.mjs
 | `01-open.spec.ts` | US-0/1 | 面板按钮、三个 tab、默认 tab、每步截图 |
 | `02-news.spec.ts` | US-2 | 列表、加载更多、外链 |
 | `03-profile.spec.ts` | US-3 | 15 段、折叠、warning、重试 |
-| `04-depth.spec.ts` | US-4 | 五档、轮询、隐藏停轮询、stale |
+| `04-depth.spec.ts` | US-4 | 五档、自动订阅、隐藏退订、stale |
 | `05-states.spec.ts` | US-5 | loading/empty/error/retry |
 | `06-persist-switch.spec.ts` | US-6 | tab 持久化、切标的 |
 | `07-narrow-i18n.spec.ts` | US-7 | 窄面板、中文 |
