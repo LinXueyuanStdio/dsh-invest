@@ -145,7 +145,12 @@ export type FetchImpl = (
   text?(): Promise<string>;
 }>;
 
-/** 上游 JSON 读取面。注入而不是直接用 `fetch`,于是单测不碰网络。 */
+/**
+ * 上游读取面。注入而不是直接用 `fetch`,于是单测不碰网络。
+ *
+ * `body` 是解析后的 JSON；响应不是 JSON 时（RSS/XML/纯文本）保留原始字符串，
+ * 让 provider 自己解析。上游 204/空 body 仍是 `undefined`。
+ */
 export type FetchJson = (
   url: string,
   init?: FetchJsonInit,
@@ -226,7 +231,8 @@ export function createFetchJson(
         try {
           body = raw === '' ? undefined : JSON.parse(raw);
         } catch {
-          body = undefined;
+          // 非 JSON 响应（RSS/XML/纯文本）保留原文；provider 自己决定怎么读。
+          body = raw;
         }
       } else {
         try {
