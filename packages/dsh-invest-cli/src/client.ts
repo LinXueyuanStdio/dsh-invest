@@ -24,8 +24,9 @@ const ROUTE_PREFIX = '/dsh-invest';
  *
  * `--timeout` 没给时用它：没有上限的话，一个卡住的宿主（进程还在、但永远不回
  * 响应）会把整条命令挂死 —— 而帮助里早就写着 `--timeout` 是「请求的超时」。
- * 30s 与 `--start-timeout` 同量级；动作自己要多久由动作的 `timeoutMs` 决定，
- * 这里是传输层的兜底。
+ * 动作自己要多久由动作声明的 `timeoutMs` 决定（见 {@link effectiveActionTimeout}）：
+ * 一个 60s 的压实动作被 30s 的传输兜底掐断，会把"还在跑"说成"连不上"。这里只负责
+ * 没有动作可问时的那个下限。
  */
 export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 
@@ -54,6 +55,8 @@ export interface HostClient {
     name: string,
     args: Readonly<Record<string, unknown>>,
     ctx: { cwd: string; sessionId?: string },
+    /** 本次调用的传输上限；省略时用连接级的那个。 */
+    options?: { timeoutMs?: number },
   ): Promise<ActionResult>;
   health(): Promise<Record<string, unknown>>;
   close(): Promise<void>;
@@ -129,14 +132,19 @@ export function connect(connection: HostConnection, options: HostClientOptions =
    * 于是请求永远不落地。所以计时器那条腿必须自己 reject(超时是「没走完这次
    * HTTP」,按 `unreachable` 报)。abort 是第二道保险,让真 fetch 尽早释放连接。
    */
-  async function fetchWithDeadline(url: string, init: RequestInit): Promise<Response> {
+  async function fetchWithDeadline(
+    url: string,
+    init: RequestInit,
+    overrideMs?: number,
+  ): Promise<Response> {
+    const limitMs = overrideMs ?? timeoutMs;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const expired = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
         controller.abort();
-        reject(new HostError('unreachable', `请求宿主超时（${timeoutMs}ms）：${url}`));
-      }, timeoutMs);
+        reject(new HostError('unreachable', `请求宿主超时（${limitMs}ms）：${url}`));
+      }, limitMs);
     });
     try {
       return await Promise.race([
@@ -148,16 +156,25 @@ export function connect(connection: HostConnection, options: HostClientOptions =
     }
   }
 
-  async function send(path: string, init: RequestInit, retried: boolean): Promise<Response> {
+  async function send(
+    path: string,
+    init: RequestInit,
+    retried: boolean,
+    overrideMs?: number,
+  ): Promise<Response> {
     let response: Response;
     try {
-      response = await fetchWithDeadline(hostUrl(current.origin, path), {
-        ...init,
-        headers: {
-          'x-dsh-invest-token': current.token,
-          'content-type': 'application/json',
+      response = await fetchWithDeadline(
+        hostUrl(current.origin, path),
+        {
+          ...init,
+          headers: {
+            'x-dsh-invest-token': current.token,
+            'content-type': 'application/json',
+          },
         },
-      });
+        overrideMs,
+      );
     } catch (error) {
       // 超时已经是 HostError:别再包一层「连不上宿主」把它自己的话盖掉。
       if (error instanceof HostError) throw error;
@@ -179,7 +196,7 @@ export function connect(connection: HostConnection, options: HostClientOptions =
         });
       }
       current = next;
-      return send(path, init, true);
+      return send(path, init, true, overrideMs);
     }
 
     // 404 在套契约里只表示"宿主太旧"：拼错的动作名由宿主回 200 + action-unknown，
@@ -214,7 +231,7 @@ export function connect(connection: HostConnection, options: HostClientOptions =
       return manifestOf(await jsonOf(response, 'GET /actions'));
     },
 
-    async dispatch(name, args, ctx): Promise<ActionResult> {
+    async dispatch(name, args, ctx, callOptions): Promise<ActionResult> {
       const body: Record<string, unknown> = { args, cwd: ctx.cwd };
       // 缺失时整个键不出现：宿主把"没有会话线索"与"会话是空串"当两件事。
       if (ctx.sessionId !== undefined) body['sessionId'] = ctx.sessionId;
@@ -223,6 +240,7 @@ export function connect(connection: HostConnection, options: HostClientOptions =
         path,
         { method: 'POST', body: JSON.stringify(body) },
         false,
+        callOptions?.timeoutMs,
       );
       const payload = await jsonOf(response, `POST ${path}`);
       if (!isActionResult(payload)) {
@@ -297,4 +315,23 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * 一次动作调用的传输上限。
+ *
+ * `--timeout` 显式给了就用它（用户说了算）；否则动作自己声明了多久就给它多久，
+ * 再加 5s 收尾余量 —— 请求超时比动作超时先到，会把"动作还在跑"误报成"连不上宿主"，
+ * 而 200 之后的结果本来就已经不在了。没有动作可问时返回 undefined，交给连接级默认值。
+ * @param explicit - `--timeout`（毫秒）。
+ * @param actionTimeoutMs - 动作在 `list` 里声明的 `timeoutMs`。
+ * @returns 本次请求的上限，或 undefined（用默认值）。
+ */
+export function effectiveActionTimeout(
+  explicit: number | undefined,
+  actionTimeoutMs: number | undefined,
+): number | undefined {
+  if (explicit !== undefined) return explicit;
+  if (actionTimeoutMs === undefined) return undefined;
+  return actionTimeoutMs + 5_000;
 }

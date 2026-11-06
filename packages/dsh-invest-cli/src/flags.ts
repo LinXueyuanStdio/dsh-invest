@@ -448,8 +448,10 @@ function setValue(globals: MutableGlobalFlags, name: string, value: string): str
     case 'timeout':
     case 'start-timeout': {
       const number = Number(value);
-      if (value.trim() === '' || !Number.isInteger(number) || number < 0) {
-        return `全局开关 --${name} 需要一个毫秒数（收到 ${value}）`;
+      // 0 毫秒不是"不设上限",而是"立刻超时" —— 用户要的几乎不可能是后者。
+      if (value.trim() === '' || !Number.isInteger(number) || number < 0
+        || (name === 'timeout' && number === 0)) {
+        return `全局开关 --${name} 需要一个正毫秒数（收到 ${value}）`;
       }
       if (name === 'timeout') globals.timeoutMs = number;
       else globals.startTimeoutMs = number;
