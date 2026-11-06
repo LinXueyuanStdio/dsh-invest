@@ -21,9 +21,6 @@ import { createInstrumentRefresher, INSTRUMENT_REFRESH_MS } from './instruments-
 import { healthMap, type MarketHealth } from './health.ts';
 import { projectIntent } from './projections.ts';
 import {
-  INTENT_MAX_SERIES,
-  INTENT_MAX_SYMBOLS,
-  capSymbols,
   createIntent,
   type Intent,
   readIntents,
@@ -145,9 +142,6 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
     if (driver === undefined) throw new TypeError(`行情湖没有注册市场 ${venue}:${marketType}`);
     const symbols = (await driver.bars.listInstruments()).map((instrument) => instrument.symbol);
     if (selector.kind === 'all') return symbols;
-    if (selector.rank > INTENT_MAX_SYMBOLS) {
-      throw new TypeError(`selector.rank 超过上限 ${INTENT_MAX_SYMBOLS}（收到 ${selector.rank}）`);
-    }
     const volumeOf = marketOf(venue, marketType)?.volumeOf;
     if (volumeOf !== undefined) {
       const scored = await Promise.all(symbols.map(async (symbol) => ({
@@ -158,25 +152,6 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
       return scored.slice(0, selector.rank).map((entry) => entry.symbol);
     }
     return symbols.slice(0, selector.rank);
-  }
-
-  /**
-   * follow 的 all/rank 每轮重解后按 Intent 的 kind × tf 再裁一次。
-   *
-   * 创建时的上限只保证「那一刻」不超；目录会变大，`rank` 也会被改。调度器没有
-   * 「跳过这条 Intent」的显式信号，所以这里**裁剪到上限并告警**（同一 Intent 只报
-   * 一次）—— 裁掉的总比把 20k 标的展开成一轮规划、把配额和磁盘打满要好。
-   */
-  const cappedWarned = new Set<string>();
-  function capForSchedule(intent: Intent, symbols: readonly string[]): readonly string[] {
-    const capped = capSymbols(symbols, intent.kinds.length, intent.tfs.length);
-    if (capped === undefined) return symbols;
-    const key = `${intent.id}:${symbols.length}`;
-    if (!cappedWarned.has(key)) {
-      cappedWarned.add(key);
-      warn(`[lake] ${intent.id}: 标的 ${symbols.length} 个超过上限（${INTENT_MAX_SYMBOLS} 个标的 / ${INTENT_MAX_SERIES} 条序列），已裁剪到 ${capped.length} 个`);
-    }
-    return capped;
   }
 
   /**
@@ -202,12 +177,12 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
       symbolsOf: async (intent) => {
         if (intent.selector.kind === 'list') return intent.selector.symbols;
         if (intent.selector.kind === 'rank') {
-          return capForSchedule(intent, await resolveSelection(intent.venue, intent.marketType, {
+          return resolveSelection(intent.venue, intent.marketType, {
             kind: 'rank',
             rank: intent.selector.rank ?? 1,
-          }));
+          });
         }
-        return capForSchedule(intent, await resolveSelection(intent.venue, intent.marketType, { kind: 'all' }));
+        return resolveSelection(intent.venue, intent.marketType, { kind: 'all' });
       },
     });
     return scheduler;

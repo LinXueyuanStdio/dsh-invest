@@ -402,7 +402,7 @@ describe('lake download intents', () => {
     expect((await readIntents(root)).intents).toHaveLength(1);
   });
 
-  it('all/rank 由服务端解析；符号与序列上限 400', async () => {
+  it('all/rank 由服务端解析；标的与序列不再设 Intent 上限', async () => {
     const root = await freshRoot();
     const calls: unknown[] = [];
     const resolved = storeDeps(root, {
@@ -416,21 +416,22 @@ describe('lake download intents', () => {
     expect(intent.selector.resolvedAt).toBe(NOW);
     expect(calls).toEqual([{ venue: 'binance', marketType: 'usdm', selector: { kind: 'rank', rank: 2 } }]);
 
-    const tooManySymbols = fakeRes();
-    const symbols = Array.from({ length: 5001 }, (_, index) => `S${index}`);
-    await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody({ selector: { kind: 'list', symbols }, to: NOW - HOUR }))), tooManySymbols, '/lake/downloads/static', storeDeps(root));
-    expect(tooManySymbols.status).toBe(400);
-    expect(JSON.parse(tooManySymbols.body).code).toBe('too-many-symbols');
+    // 5222 个标的（B 股/全市场）是合法 Intent：不按标的数拦。
+    const manySymbols = fakeRes();
+    const symbols = Array.from({ length: 5222 }, (_, index) => `S${index}`);
+    await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody({ selector: { kind: 'list', symbols }, to: NOW - HOUR }))), manySymbols, '/lake/downloads/static', storeDeps(root));
+    expect(manySymbols.status).toBe(202);
+    const wide = (await readIntents(root)).intents.find((one) => one.selector.symbols.length === 5222);
+    expect(wide).toBeDefined();
 
-    const tooManySeries = fakeRes();
+    const manySeries = fakeRes();
     const fiveThousand = Array.from({ length: 5000 }, (_, index) => `S${index}`);
     await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody({
       selector: { kind: 'list', symbols: fiveThousand },
       tfs: [...TIMEFRAMES],
       to: NOW - HOUR,
-    }))), tooManySeries, '/lake/downloads/static', storeDeps(root));
-    expect(tooManySeries.status).toBe(400);
-    expect(JSON.parse(tooManySeries.body).code).toBe('too-many-series');
+    }))), manySeries, '/lake/downloads/static', storeDeps(root));
+    expect(manySeries.status).toBe(202);
   });
 
   it('pause 写 Suppression，GET /intents 显示 paused；resume 复原', async () => {
@@ -655,7 +656,7 @@ describe('lake download intents', () => {
     expect(calls).toBe(1);
   });
 
-  it('from 晚于现在 400；follow rank 超上限 400', async () => {
+  it('from 晚于现在 400；follow 大 rank 不再设标的数上限', async () => {
     const root = await freshRoot();
     const futureFrom = fakeRes();
     await handleLakeRoute(req('POST', '/lake/downloads/latest', JSON.stringify(createBody({ from: NOW + HOUR }))), futureFrom, '/lake/downloads/latest', storeDeps(root));
@@ -664,9 +665,9 @@ describe('lake download intents', () => {
     const hugeRank = fakeRes();
     const symbols = Array.from({ length: 6000 }, (_, index) => `S${index}`);
     await handleLakeRoute(req('POST', '/lake/subscriptions', JSON.stringify(createBody({ selector: { kind: 'rank', rank: 6000 } }))), hugeRank, '/lake/subscriptions', storeDeps(root, { resolveSeries: async () => symbols }));
-    expect(hugeRank.status).toBe(400);
-    expect(JSON.parse(hugeRank.body).code).toBe('too-many-symbols');
-    expect((await readIntents(root)).intents).toHaveLength(0);
+    expect(hugeRank.status).toBe(202);
+    const follow = (await readIntents(root)).intents[0]!;
+    expect(follow.selector.symbols).toHaveLength(6000);
   });
 });
 

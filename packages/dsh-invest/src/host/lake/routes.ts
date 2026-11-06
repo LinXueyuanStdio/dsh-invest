@@ -39,7 +39,7 @@ import {
   writeCalendar,
   type CalendarRow,
 } from './calendar.ts';
-import { INTENT_MAX_SERIES, INTENT_MAX_SYMBOLS, type Intent, type IntentsFile, type Selector, type Target } from './intents.ts';
+import { type Intent, type IntentsFile, type Selector, type Target } from './intents.ts';
 import type { Market } from './market.ts';
 import { projectIntent, type IntentView, type SeriesView } from './projections.ts';
 import { isPortableSegment, listParts, parseSeriesId, seriesDir, seriesIdOf, listSeriesDirs, tailPath } from './paths.ts';
@@ -836,14 +836,6 @@ async function handleCreate(
   const unique = [...new Set(symbols)];
   if (unique.length === 0) {
     sendError(res, 400, 'empty-selection', 'selector 解析后没有任何标的。');
-    return;
-  }
-  if (unique.length > INTENT_MAX_SYMBOLS) {
-    sendError(res, 400, 'too-many-symbols', `一个 Intent 最多 ${INTENT_MAX_SYMBOLS} 个标的（收到 ${unique.length}）。`);
-    return;
-  }
-  if (unique.length * kinds.length * tfs.length > INTENT_MAX_SERIES) {
-    sendError(res, 400, 'too-many-series', `一个 Intent 最多 ${INTENT_MAX_SERIES} 条序列（收到 ${unique.length * kinds.length * tfs.length}）。`);
     return;
   }
 
@@ -1646,10 +1638,6 @@ export async function handleLakeRoute(
       && sameSet(kinds, intent.kinds)
       && sameSet(tfs, intent.tfs)) {
       sendError(res, 400, 'bad-target', `${target.kind} 的 extend 必须改 kinds 或 tfs；终点由调度器算，不能延长。`);
-      return true;
-    }
-    if (intent.selector.symbols.length * kinds.length * tfs.length > INTENT_MAX_SERIES) {
-      sendError(res, 400, 'too-many-series', `一个 Intent 最多 ${INTENT_MAX_SERIES} 条序列。`);
       return true;
     }
     let created: { intent: Intent; revision: number };
