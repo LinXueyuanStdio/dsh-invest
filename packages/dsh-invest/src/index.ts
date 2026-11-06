@@ -127,6 +127,7 @@ import { SESSION_HEADER, WORKSPACE_HEADER } from './shared/session.ts';
 import { INVEST_IDENTITY, LIFECYCLE_STAGES } from './shared/stages.ts';
 import {
   INVEST_API_VERSION,
+  failure,
   type ActionRunContext,
   type ActionResult,
   type InvestActionInfo,
@@ -310,6 +311,11 @@ interface HttpResponseLike {
   statusCode: number;
   setHeader(name: string, value: string): void;
   end(body?: string): void;
+  /**
+   * 连接关闭事件(Node `ServerResponse` 的 `close`)。可选:有的载体(测试替身、
+   * 受限部署)没有它 —— 缺了只是拿不到取消信号,路由照常回结果。
+   */
+  on?(event: 'close', listener: () => void): unknown;
 }
 
 /** 宿主 ctx 的最小结构切面(只用到 effect / inject / provide)。 */
@@ -641,7 +647,9 @@ export interface InvestHandlerExtras {
    * CLI 的访问令牌,与端点记录里的 `token` 同值。
    *
    * 这道门收窄的是「本机任意进程」—— loopback 只能说明来源地址,不能说明对方是
-   * 我们写下的那个 CLI。缺席表示本部署没有 CLI 面(回 503),不是放行。
+   * 我们写下的那个 CLI。`GET /actions` 与 `POST /actions/:name` 都要带
+   * `x-dsh-invest-token` 且与它相等:**缺席**(本部署没接 CLI 面)回 503
+   * `not-implemented`,不相等回 403 `forbidden` —— 缺席不是放行。
    */
   cliToken?: string;
 }
@@ -674,6 +682,38 @@ function checkEpoch(
       code: 'superseded',
       message: '这个页面已被更新的连接接管,写请求被拒绝。',
     };
+  }
+  return { ok: true };
+}
+
+/** CLI 的令牌头,与端点记录里的 `token` 同值。 */
+const CLI_TOKEN_HEADER = 'x-dsh-invest-token';
+
+/**
+ * CLI 令牌门。
+ *
+ * 收窄的是「本机任意进程」:loopback 只说明来源地址,不说明对方是写下了端点记录的
+ * 那个 CLI。没有令牌时回 503 而**不是**放行 —— 与 `isLoopback` 同一条纪律:门在,
+ * 就永远在,不做「读不到就降级」。头读不到也按不相等处理。
+ * @param req - 请求面。
+ * @param extras - 需要 `cliToken`。
+ * @returns 放行,或一条可直接回给调用方的失败。
+ */
+function checkCliToken(
+  req: HttpRequestLike,
+  extras?: InvestHandlerExtras,
+): { ok: true } | { ok: false; status: number; code: string; message: string } {
+  const expected = extras?.cliToken;
+  if (expected === undefined || expected === '') {
+    return {
+      ok: false,
+      status: 503,
+      code: 'not-implemented',
+      message: '这个部署没有接 CLI 动作面(缺少令牌)。',
+    };
+  }
+  if ((firstHeader(req.headers?.[CLI_TOKEN_HEADER]) ?? '') !== expected) {
+    return { ok: false, status: 403, code: 'forbidden', message: 'CLI 令牌不对。' };
   }
   return { ok: true };
 }
@@ -1454,8 +1494,15 @@ export function createInvestHandler(
      *
      * 过滤放在**出口**而不是只放在 face 的 `manifest()` 里:这条路由是 wire 上的
      * 唯一出口,少一层过滤就会让 `dsh-invest list` 列出一批永远调不动的客户端动作。
+     * 令牌门排在方法与能力面之前:没有令牌的调用方不该从 405/503 的差异里问出
+     * 这个端点存在哪些约束。
      */
     if (route === '/actions') {
+      const gate = checkCliToken(req, extras);
+      if (!gate.ok) {
+        sendError(res, route, gate.status, gate.code, gate.message);
+        return;
+      }
       if (method !== 'GET' && method !== 'HEAD') {
         sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
         return;
@@ -1469,6 +1516,72 @@ export function createInvestHandler(
         host: { version: PLUGIN_VERSION, build: BUILD_STAMP },
         actions: extras.actions.manifest().filter((action) => action.side === 'host'),
       });
+      return;
+    }
+    /*
+     * CLI 的派发侧:`POST /actions/:name`。
+     *
+     * 门的顺序是**令牌 → 方法 → 内容类型 → 读体**,令牌在最前面(理由同上)。
+     * 名字不认识或动作在客户端执行时回 HTTP **200** + `action-unknown`,不是 404:
+     * 404 在这套契约里只表示「宿主太旧」,CLI 拿它判版本不兼容;把拼错的名字塞进
+     * 404 会让人去升级一个根本没问题的宿主。
+     */
+    if (route.startsWith('/actions/')) {
+      const gate = checkCliToken(req, extras);
+      if (!gate.ok) {
+        sendError(res, route, gate.status, gate.code, gate.message);
+        return;
+      }
+      if (method !== 'POST') {
+        sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
+        return;
+      }
+      const contentType = (firstHeader(req.headers?.['content-type']) ?? '').toLowerCase();
+      if (!contentType.startsWith('application/json')) {
+        // 跨源表单永远拿不到 application/json(除非预检放行),所以这道门同时挡掉了
+        // 「一个网页替用户点了一下」的那类请求。
+        sendError(res, route, 415, 'unsupported-media-type', '只接受 application/json。');
+        return;
+      }
+      const payload = await readJsonPayload(req, res, readBody(req));
+      if (!payload.ok) return;
+      const envelope = payload.payload;
+      if (typeof envelope !== 'object' || envelope === null || Array.isArray(envelope)) {
+        sendError(res, route, 400, 'bad-args', '请求体必须是 JSON 对象。');
+        return;
+      }
+      const actions = extras?.actions;
+      if (actions === undefined) {
+        sendError(res, route, 503, 'not-implemented', '这个部署没有接 CLI 动作面。');
+        return;
+      }
+      const name = route.slice('/actions/'.length);
+      const known = actions.manifest().find((action) => action.name === name);
+      if (known === undefined || known.side !== 'host') {
+        sendJson(res, 200, failure('action-unknown', `没有这个宿主动作:${name}。`));
+        return;
+      }
+      const invocation = envelope as { args?: unknown; cwd?: unknown; sessionId?: unknown };
+      const controller = new AbortController();
+      /*
+       * 断连即取消:CLI 被 Ctrl-C 或超时杀掉时,动作不该继续往工作区里写。
+       * 监听器必须在 `run` **之前**登记,否则一个不 await 的动作会在装监听器之前
+       * 就跑完,取消永远到不了它。
+       */
+      if (typeof res.on === 'function') res.on('close', () => controller.abort());
+      let result: ActionResult;
+      try {
+        result = await actions.run(name, invocation.args ?? {}, {
+          ...(typeof invocation.cwd === 'string' && invocation.cwd !== '' ? { cwd: invocation.cwd } : {}),
+          ...(typeof invocation.sessionId === 'string' && invocation.sessionId !== '' ? { sessionId: invocation.sessionId } : {}),
+          signal: controller.signal,
+        });
+      } catch (error) {
+        // 契约要求失败走返回值;但一个违约的 face 不该让这条请求永远挂着(客户端
+        // 只看得到超时)。兜底成一个正常的失败信封。
+        result = failure('script-error', `动作执行失败:${describeError(error)}`);
+      }
+      sendJson(res, 200, result);
       return;
     }
     if (route === '/settings') {
