@@ -425,17 +425,19 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
    *
    * 不乐观改写本地状态:暂停/重试的结果由 host 投影,客户端猜一个只会让卡片先对后错。
    */
-  const act = useCallback((run: (target: DownloadsApi) => Promise<unknown>): void => {
-    void (async () => {
+  const act = useCallback((run: (target: DownloadsApi) => Promise<unknown>): Promise<boolean> => {
+    return (async () => {
       try {
         await run(client);
         setActionError(undefined);
+        return true;
       } catch (error) {
         setActionError(
           error instanceof DownloadsRequestError && error.readOnly
             ? t('downloads.readonly')
             : t('downloads.actionError', { message: messageOf(error) }),
         );
+        return false;
       } finally {
         reload();
       }
@@ -452,8 +454,8 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
   const writeAll = useCallback((
     intentIds: readonly string[],
     one: (target: DownloadsApi, intentId: string) => Promise<unknown>,
-  ): void => {
-    act(async (target) => {
+  ): Promise<boolean> => {
+    return act(async (target) => {
       let firstError: unknown;
       for (const intentId of intentIds) {
         try {
@@ -532,9 +534,11 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
    * 先收再删是刻意的 —— 删除成功后这张卡不再存在,详情留在一个已经不存在的任务上
    * 只能变成空白弹窗;失败时错误条落在页面上,信息不会跟着弹窗一起消失。
    */
-  const deleteTask = useCallback((intentIds: readonly string[]): void => {
-    setDetailTaskId(undefined);
-    writeAll(intentIds, (target, intentId) => target.deleteIntent(intentId));
+  const deleteTask = useCallback(async (intentIds: readonly string[]): Promise<void> => {
+    // 删除失败时详情留在原地：用户能看到错误条，也能再按一次；成功才收起。
+    if (await writeAll(intentIds, (target, intentId) => target.deleteIntent(intentId))) {
+      setDetailTaskId(undefined);
+    }
   }, [writeAll]);
 
   const tasksPanel = (

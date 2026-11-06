@@ -63,7 +63,7 @@ import type { Intent, IntentsFile } from './intents.ts';
 import { lastClosedBar, marketOfDriver, type Market } from './market.ts';
 import { isPortableSegment, seriesIdOf } from './paths.ts';
 import { recordBars } from './record.ts';
-import { readSettlements, settleOnce, type SettlementsFile } from './settlements.ts';
+import { readSettlements, settleMany, type SettlementInput, type SettlementsFile } from './settlements.ts';
 import { isSuppressed, type SuppressionsFile } from './suppressions.ts';
 import { TF_MS, type LakeCache, type SeriesKey, type Timeframe } from './types.ts';
 import type { VenueRegistry } from './venues/registry.ts';
@@ -547,6 +547,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       readStore(options.completions),
       readStore(options.attempts),
     ]);
+    const pending: SettlementInput[] = [];
     for (const intent of targets) {
       if (intent.target.kind === 'follow') continue;
       // 已有结算事实就不再验覆盖：first-wins 由存储层保证，这里只省一次全序列扫描。
@@ -566,7 +567,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         ? completionOf(completions, intent.id)
         : undefined;
       if (completion !== undefined) {
-        if (settlements !== undefined) await settleOnce(root, intent.id, completion.at);
+        if (settlements !== undefined) pending.push({ intentId: intent.id, finishedAt: completion.at });
         continue;
       }
       // 被裁剪过的 Intent 只下载了请求全集的一部分；给它写完成就是把没下过的部分
@@ -585,15 +586,16 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         const resolvedTo = await latestResolvedTo(intent, market, ownAttempts, sinceRetry, at);
         if (resolvedTo === undefined) continue;
         await setCompletion(root, intent.id, resolvedTo, at);
-        if (settlements !== undefined) await settleOnce(root, intent.id, at);
+        if (settlements !== undefined) pending.push({ intentId: intent.id, finishedAt: at });
         continue;
       }
       if (settlements === undefined) continue;
       // 不写 detail：这一层不存 UI 文案（要展示的「已完成」由投影/界面本地化）。
       if (await rangeCovered(intent, market, ownAttempts, sinceRetry, at)) {
-        await settleOnce(root, intent.id, at);
+        pending.push({ intentId: intent.id, finishedAt: at });
       }
     }
+    if (pending.length > 0) await settleMany(root, pending);
   }
 
   return {

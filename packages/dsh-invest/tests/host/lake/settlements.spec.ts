@@ -6,6 +6,7 @@ import {
   readSettlements,
   removeSettlement,
   SettlementsCorruptError,
+  settleMany,
   settleOnce,
   settlementsPath,
 } from '../../../src/host/lake/settlements.ts';
@@ -70,6 +71,27 @@ describe('settlement file shape', () => {
     expect((await removeSettlement(at, 'missing')).revision).toBe(2);
     expect((await removeSettlement(at, 'in_2')).revision).toBe(3);
     expect((await readSettlements(at)).revision).toBe(3);
+  });
+
+  it('一批结算只写一次，已有条目仍 first-wins', async () => {
+    const at = await fresh();
+    const first = await settleMany(at, [
+      { intentId: 'in_1', finishedAt: 1_000 },
+      { intentId: 'in_2', finishedAt: 2_000, detail: '两个一起完成' },
+    ]);
+    expect(first).toEqual({ created: 2, revision: 1 });
+    const second = await settleMany(at, [
+      { intentId: 'in_1', finishedAt: 3_000 },
+      { intentId: 'in_3', finishedAt: 4_000 },
+    ]);
+    expect(second).toEqual({ created: 1, revision: 2 });
+    expect((await readSettlements(at)).items).toEqual({
+      in_1: { status: 'done', finishedAt: 1_000 },
+      in_2: { status: 'done', finishedAt: 2_000, detail: '两个一起完成' },
+      in_3: { status: 'done', finishedAt: 4_000 },
+    });
+    // 全是已有条目：不写盘，revision 不变。
+    expect(await settleMany(at, [{ intentId: 'in_1', finishedAt: 9_000 }])).toEqual({ created: 0, revision: 2 });
   });
 
   it('形状不合法按损坏处理（版本/revision/未知字段/status/时间/detail/空键）', async () => {

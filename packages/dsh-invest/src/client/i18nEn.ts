@@ -371,6 +371,7 @@ export const DICT_EN = {
   'downloads.detail.blockedBy': 'Blocked for {count} downloads',
   'downloads.detail.delete': 'Delete',
   'downloads.detail.deleteConfirm': 'Confirm delete',
+  'downloads.detail.deleting': 'Deleting…',
   'downloads.detail.scope': 'These actions apply to {count} downloads at once, including other symbols in the same download.',
   'downloads.more': '{count} more',
   'downloads.noMatch': 'No matching tasks.',

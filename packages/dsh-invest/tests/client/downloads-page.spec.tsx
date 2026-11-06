@@ -1620,6 +1620,27 @@ describe('DownloadsPage 任务详情', () => {
     view.unmount();
   });
 
+  it('删除失败时详情留在原地，按钮恢复可重试', async () => {
+    const { api, trace } = makeApi({
+      intents: [intentOf({ id: 'in_del', state: 'done', selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true } })],
+      series: [seriesOf('BTCUSDT', 'in_del')],
+      failWrites: new Set(['delete:in_del']),
+    });
+    const view = await openDownloads(api);
+    await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
+
+    await clickDialog('[data-testid="downloads-task-detail"] button[data-action="delete"]');
+    await clickDialog('[data-testid="downloads-task-detail"] button[data-action="delete"]');
+    await flush(() => {});
+
+    expect(trace.deletes).toHaveLength(0);
+    expect(dialogQuery('[data-testid="downloads-task-detail"]')).not.toBeNull();
+    const button = dialogQuery('[data-testid="downloads-task-detail"] button[data-action="delete"]');
+    expect(button?.hasAttribute('disabled')).toBe(false);
+    expect(view.query('[data-testid="downloads-action-error"]')?.textContent).toContain('删除失败');
+    view.unmount();
+  });
+
   it('第一次按下后 3 秒内没有第二下就自动收回', async () => {
     const { api, trace } = makeApi({
       intents: [intentOf({ id: 'in_del', state: 'done', selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true } })],

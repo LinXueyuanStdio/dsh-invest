@@ -241,6 +241,50 @@ export async function settleOnce(
   });
 }
 
+/** 一批首次结算的输入。 */
+export interface SettlementInput {
+  readonly intentId: string;
+  readonly finishedAt: number;
+  readonly detail?: string;
+}
+
+/**
+ * 一次 tick 的多条首次结算合成一次读、一次写。
+ *
+ * 逐条 `settleOnce` 会在 reader 回填很多 Intent 的 tick 里把整份 JSON 读改写 N 次；
+ * 这里在同一个锁里读一次、合并所有「还没有结算」的条目、写一次。已有条目不覆盖。
+ */
+export async function settleMany(
+  root: string,
+  entries: readonly SettlementInput[],
+): Promise<{ created: number; revision: number }> {
+  for (const entry of entries) {
+    const idProblem = intentIdProblem(entry.intentId);
+    if (idProblem !== undefined) throw new TypeError(`lake: 结算事实不合法（${idProblem}）`);
+    if (!isTimestamp(entry.finishedAt)) throw new TypeError('lake: 结算事实不合法（finishedAt 不是安全整数毫秒）');
+    if (entry.detail !== undefined && typeof entry.detail !== 'string') {
+      throw new TypeError('lake: 结算事实不合法（detail 不是字符串）');
+    }
+  }
+  return withSeriesLock(settlementsPath(root), async () => {
+    const current = await readSettlements(root);
+    const items: Record<string, Settlement> = { ...current.items };
+    let created = 0;
+    for (const entry of entries) {
+      if (Object.hasOwn(items, entry.intentId)) continue;
+      items[entry.intentId] = normalizeItem({
+        status: 'done',
+        finishedAt: entry.finishedAt,
+        ...(entry.detail === undefined ? {} : { detail: entry.detail }),
+      });
+      created += 1;
+    }
+    if (created === 0) return { created, revision: current.revision };
+    const next = await writeSettlementsUnlocked(root, items);
+    return { created, revision: next.revision };
+  });
+}
+
 /**
  * 删掉某个 Intent 的结算事实（Intent 被删除时调用），**不动其它条目**。
  *

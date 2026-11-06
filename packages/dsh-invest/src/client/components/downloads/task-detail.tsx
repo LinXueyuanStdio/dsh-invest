@@ -54,7 +54,7 @@ export interface TaskDetailProps {
   readonly onPause: (intentIds: readonly string[]) => void;
   readonly onResume: (intentIds: readonly string[]) => void;
   readonly onRetry: (intentIds: readonly string[]) => void;
-  readonly onDelete: (intentIds: readonly string[]) => void;
+  readonly onDelete: (intentIds: readonly string[]) => Promise<void>;
   /** 点序列行：切到覆盖并只看这条序列。 */
   readonly onOpenCoverage?: (seriesId: string) => void;
 }
@@ -74,6 +74,7 @@ export function TaskDetail({
    * 把按钮「上膛」并改文案,第二次才真的删;3 秒内没有第二下就收回。
    */
   const [armed, setArmed] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const armTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const disarm = useCallback((): void => {
@@ -88,7 +89,8 @@ export function TaskDetail({
     if (armTimer.current !== undefined) clearTimeout(armTimer.current);
   }, []);
 
-  const pressDelete = (): void => {
+  const pressDelete = async (): Promise<void> => {
+    if (deleting) return;
     if (!armed) {
       armTimer.current = setTimeout(() => {
         armTimer.current = undefined;
@@ -98,7 +100,12 @@ export function TaskDetail({
       return;
     }
     disarm();
-    onDelete(intents);
+    setDeleting(true);
+    try {
+      await onDelete(intents);
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const close = (): void => {
@@ -229,10 +236,13 @@ export function TaskDetail({
               className="dsh-invest-downloads-danger"
               data-action="delete"
               data-armed={armed}
-              disabled={readOnly}
-              onClick={pressDelete}
+              data-deleting={deleting}
+              disabled={readOnly || deleting}
+              onClick={() => { void pressDelete(); }}
             >
-              {armed ? t('downloads.detail.deleteConfirm') : t('downloads.detail.delete')}
+              {deleting
+                ? t('downloads.detail.deleting')
+                : armed ? t('downloads.detail.deleteConfirm') : t('downloads.detail.delete')}
             </Button>
             <Button
               size="sm"
