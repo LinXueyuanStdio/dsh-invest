@@ -99,6 +99,21 @@ describe('listInstruments', () => {
     ]);
   });
 
+  it('期权（contract 但非 swap）不进 perp 名录', async () => {
+    const base = fakeExchange();
+    const exchange = fakeExchange({
+      markets: {
+        ...base.markets,
+        'DOGE/USDT:USDT-261127-0.08-C': {
+          symbol: 'DOGE/USDT:USDT-261127-0.08-C', base: 'DOGE', quote: 'USDT',
+          spot: false, contract: true, swap: false, type: 'option', active: true,
+        } as never,
+      },
+    });
+    const files = await driver(exchange).listInstruments();
+    expect(files.some((file) => file.marketType === 'perp' && file.symbol.includes('261127'))).toBe(false);
+  });
+
   it('precisionMode 不可判定时不写 tickSize', async () => {
     const exchange = fakeExchange({ precisionMode: 3 });
     const [file] = await driver(exchange).listInstruments();

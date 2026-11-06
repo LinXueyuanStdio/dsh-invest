@@ -68,14 +68,13 @@ test.describe('US 历史数据下载 · 任务状态矩阵', () => {
     const states = await page.locator('[data-task-id]').evaluateAll((els) => els.map((el) => el.getAttribute('data-state')));
     expect(new Set(states)).toEqual(new Set(STATES));
 
-    // 同一 venue 聚合成一张卡；五个进行中，done 在「已完成」折叠区里。
+    // 同一 venue 聚合成一张卡；done 是同组进行中的成员，不另开「已完成」折叠区。
     await expect(page.getByTestId('downloads-venue-list')).toBeVisible();
-    const settled = page.getByTestId('downloads-task-settled');
-    await expect(settled).toContainText(/已完成 1|Done 1/);
-    await settled.locator('summary').click();
+    await expect(page.getByTestId('downloads-task-settled')).toHaveCount(0);
+    const doneCard = page.locator('[data-task-id][data-state="done"]');
     // 已完成卡：定格的耗时来自 finishedAt，并带 settlement detail。
-    await expect(settled.locator('[data-testid="downloads-card-duration"]')).toContainText('1h 00m');
-    await expect(settled.locator('[data-testid="downloads-card-detail"]')).toContainText('all series complete');
+    await expect(doneCard.locator('[data-testid="downloads-card-duration"]')).toContainText('1h 00m');
+    await expect(doneCard.locator('[data-testid="downloads-card-detail"]')).toContainText('all series complete');
     // 进行中卡：最近一次 attempt 的原因原样露出（组内自动展开）。
     await expect(page.locator('[data-testid="downloads-venue-members"]')).toContainText('429 too many requests');
 
@@ -85,7 +84,7 @@ test.describe('US 历史数据下载 · 任务状态矩阵', () => {
     await expect(members).toHaveCount(1);
     await expect(members.first()).toHaveAttribute('data-state', 'failed');
     await page.locator('button[data-action="chip-all"]').click();
-    await expect(page.getByTestId('downloads-venue-members').locator('[data-task-id]')).toHaveCount(5);
+    await expect(page.getByTestId('downloads-venue-members').locator('[data-task-id]')).toHaveCount(6);
     await shot(page, testInfo, 's5-states');
   });
 
@@ -112,8 +111,7 @@ test.describe('US 历史数据下载 · 任务状态矩阵', () => {
     await expect(page.getByTestId('downloads-action-error')).toBeVisible();
     await detail.locator('button[data-action="detail-close"]').click();
 
-    // EMPTY 卡没有序列事实 -> 详情空态；done 卡在折叠区里。
-    await page.getByTestId('downloads-task-settled').locator('summary').click();
+    // EMPTY 卡没有序列事实 -> 详情空态；它是同组进行中的成员，不另开已完成区。
     await page.locator('[data-task-id]').filter({ hasText: 'EMPTYUSDT' }).first().locator('button[data-action="detail"]').click();
     await expect(detail.getByTestId('downloads-detail-empty')).toBeVisible();
     await shot(page, testInfo, 's6-detail-empty');

@@ -72,7 +72,9 @@ export function weightPerMinuteOf(rateLimitMs: number | undefined): number {
 
 /** ccxt 的衍生品市场。 */
 function isDerivative(market: CcxtMarket): boolean {
-  return market.contract === true || market.swap === true;
+  // contract 同时覆盖 future/option；湖的 perp 只收 swap，否则 bybit 的期权
+  // 符号（DOGE...-C/-P）会进名录，调度器每次都拿到 Symbol Is Invalid。
+  return market.swap === true || market.type === 'swap';
 }
 
 /** ccxt 的 precisionMode 常量。 */
