@@ -41,7 +41,7 @@ import {
 } from './calendar.ts';
 import { type Intent, type IntentsFile, type Selector, type Target } from './intents.ts';
 import type { Market } from './market.ts';
-import { projectIntent, type IntentView, type SeriesView } from './projections.ts';
+import { projectIntent, type AttemptSummary, type IntentView, type SeriesView } from './projections.ts';
 import { isPortableSegment, listParts, parseSeriesId, seriesDir, seriesIdOf, listSeriesDirs, tailPath } from './paths.ts';
 import { clipSegments, subtractSegments } from './segments.ts';
 import {
@@ -51,6 +51,7 @@ import {
   type SeriesResolverDeps,
 } from './series.ts';
 import { sweepCompaction } from './sweep.ts';
+import { readSettlements } from './settlements.ts';
 import { indexSeries } from './indexer.ts';
 import { readIndex } from './instrument.ts';
 import { storageSnapshot } from './storage.ts';
@@ -431,6 +432,27 @@ function latestRetryOf(attempts: readonly AttemptEvent[], intentId: string): num
 }
 
 /**
+ * 一条 Intent 最近一次**尝试**的摘要。
+ *
+ * retry 事件不是尝试：它没有 outcome，回答不了「上次为什么没成」。同一 `at` 有多条时取
+ * 日志里靠后的那条 —— append-only 的顺序就是发生顺序。
+ */
+function lastAttemptOf(attempts: readonly AttemptEvent[], intentId: string): AttemptSummary | undefined {
+  let latest: AttemptSummary | undefined;
+  for (const event of attempts) {
+    if (event.type !== 'attempt' || event.intentId !== intentId) continue;
+    if (latest !== undefined && event.at < latest.at) continue;
+    latest = {
+      at: event.at,
+      outcome: event.outcome,
+      ...(event.code === undefined ? {} : { code: event.code }),
+      ...(event.message === undefined ? {} : { message: event.message }),
+    };
+  }
+  return latest;
+}
+
+/**
  * 这条序列在**这个 Intent 自己的**目标窗口上是否已经被挡死。
  *
  * 判定顺序（与投影的「空窗口不算不可用」同一条纪律）：
@@ -696,26 +718,32 @@ function withoutOrphans(
 }
 
 /**
- * 把一组 Intent 投成 wire 视图（一次读齐三份事实，避免 N 条 Intent 读 N 遍盘）。
+ * 把一组 Intent 投成 wire 视图（一次读齐四份事实，避免 N 条 Intent 读 N 遍盘）。
  *
  * 序列行来自注入的 `seriesForIntent`（Task 13 起是真实解析器）；`blockedBy` 在这里
- * 按每个 Intent 自己的窗口填，`projectIntent` 只看自己那条 id。
+ * 按每个 Intent 自己的窗口填，`projectIntent` 只看自己那条 id。settlements 走
+ * `readSettlements(root)`（与调度器同一读者）：结算事实只在这一个文件里，没有第二份缓存。
  */
 async function viewsOf(
   deps: LakeRouteDeps,
   intents: readonly Intent[],
   now: number,
 ): Promise<IntentView[]> {
-  const [suppressions, completions, attempts] = await Promise.all([
+  const [suppressions, completions, attempts, settlements] = await Promise.all([
     deps.suppressions.read(),
     deps.completions.read(),
     deps.attempts.read(),
+    readSettlements(deps.root),
   ]);
   const active = withoutOrphans(intents, suppressions, completions);
   const views: IntentView[] = [];
   for (const intent of intents) {
     const market = deps.market(intent.venue, intent.marketType);
     const completion = completionOf(active.completions, intent.id);
+    const settlement = Object.hasOwn(settlements.items, intent.id)
+      ? settlements.items[intent.id]
+      : undefined;
+    const lastAttempt = lastAttemptOf(attempts, intent.id);
     const rows = await deps.seriesForIntent(intent, { completion });
     const rowsWithBlocked = withBlockedBy({
       rows,
@@ -731,6 +759,8 @@ async function viewsOf(
       market,
       suppressions: active.suppressions,
       completion,
+      ...(settlement === undefined ? {} : { settlement }),
+      ...(lastAttempt === undefined ? {} : { lastAttempt }),
       now,
     }));
   }

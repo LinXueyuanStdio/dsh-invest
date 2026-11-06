@@ -118,6 +118,14 @@ export interface SeriesView {
   readonly blockedBy?: readonly string[];
 }
 
+/** 一条 Intent 最近一次尝试的摘要；`retry` 事件不是尝试。 */
+export interface AttemptSummary {
+  readonly at: number;
+  readonly outcome: 'bars' | 'empty' | 'error';
+  readonly code?: string;
+  readonly message?: string;
+}
+
 /** 一条 Intent 的 wire 视图。 */
 export interface IntentView {
   readonly id: string;
@@ -135,6 +143,13 @@ export interface IntentView {
   readonly seriesDone: number;
   readonly coveragePct: number;
   readonly resolvedTo?: number;
+  /** 生命周期起点（= `createdAt`）。 */
+  readonly startedAt: number;
+  /** 只来自 settlement；**不**是覆盖率推算的结果。 */
+  readonly finishedAt?: number;
+  /** settlement.detail 优先，其次最近一次 attempt 的 message。 */
+  readonly detail?: string;
+  readonly lastAttempt?: AttemptSummary;
 }
 
 /** 暂停的作用域：三种粒度，任意一条命中即暂停。 */
@@ -485,6 +500,7 @@ const SYMBOL_ORDERS: readonly SymbolOrder[] = ['symbol', 'volume'];
 const SELECTOR_KINDS = ['list', 'all', 'rank'] as const;
 const TARGET_KINDS = ['range', 'latest', 'follow'] as const;
 const SUPPRESSION_KINDS = ['intent', 'symbol', 'series'] as const;
+const ATTEMPT_OUTCOMES = ['bars', 'empty', 'error'] as const;
 
 function recordOf(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -524,6 +540,14 @@ function selectorOf(value: unknown): boolean {
   return selector['rank'] === undefined || isNumber(selector['rank']);
 }
 
+function attemptSummaryOf(value: unknown): boolean {
+  const attempt = recordOf(value);
+  if (attempt === null || !isNumber(attempt['at']) || !oneOf(attempt['outcome'], ATTEMPT_OUTCOMES)) return false;
+  if (attempt['code'] !== undefined && typeof attempt['code'] !== 'string') return false;
+  if (attempt['message'] !== undefined && typeof attempt['message'] !== 'string') return false;
+  return true;
+}
+
 function intentViewOf(value: unknown): IntentView {
   const intent = recordOf(value);
   if (intent === null
@@ -532,13 +556,17 @@ function intentViewOf(value: unknown): IntentView {
     || !targetOf(intent['target']) || !selectorOf(intent['selector'])
     || !Array.isArray(intent['kinds']) || !intent['kinds'].every((kind) => oneOf(kind, DATA_KINDS))
     || !Array.isArray(intent['tfs']) || !intent['tfs'].every((tf) => oneOf(tf, TIMEFRAMES))
-    || !isNumber(intent['createdAt']) || !oneOf(intent['state'], INTENT_STATES)
+    || !isNumber(intent['createdAt']) || !isNumber(intent['startedAt'])
+    || !oneOf(intent['state'], INTENT_STATES)
     || !isNumber(intent['degraded']) || !isNumber(intent['seriesTotal'])
     || !isNumber(intent['seriesDone']) || !isNumber(intent['coveragePct'])) {
     throw shapeError('意图');
   }
   if (intent['reason'] !== undefined && !oneOf(intent['reason'], BLOCKED_REASONS)) throw shapeError('意图');
   if (intent['resolvedTo'] !== undefined && !isNumber(intent['resolvedTo'])) throw shapeError('意图');
+  if (intent['finishedAt'] !== undefined && !isNumber(intent['finishedAt'])) throw shapeError('意图');
+  if (intent['detail'] !== undefined && typeof intent['detail'] !== 'string') throw shapeError('意图');
+  if (intent['lastAttempt'] !== undefined && !attemptSummaryOf(intent['lastAttempt'])) throw shapeError('意图');
   return intent as unknown as IntentView;
 }
 

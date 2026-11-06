@@ -24,6 +24,7 @@ const INTENT: IntentView = {
   kinds: ['trade'],
   tfs: ['5m'],
   createdAt: 1_000,
+  startedAt: 1_000,
   state: 'queued',
   degraded: 0,
   seriesTotal: 1,

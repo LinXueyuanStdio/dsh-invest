@@ -36,6 +36,17 @@
  * - `market` 是**可选**的：注册表里没有该市场就是「未注册 / 未启用」，两者在数据上
  *   是同一件事（被禁用的驱动不会出现在注册表里），所以一个检查同时覆盖。
  *
+ * ### 生命周期字段
+ *
+ * `startedAt` 就是 `intent.createdAt`；`finishedAt` **只**来自 settlement（一次性任务的
+ * 首写胜出终态），不从覆盖率推 —— 覆盖追平后仍可能有新请求要下。`detail` 先取
+ * `settlement.detail`、再取最近 attempt 的 `message`；`lastAttempt` 是最近一条 attempt
+ * （retry 事件不是尝试）。
+ *
+ * 任务卡把它聚合成判据：`startedAt` 取最小；`finishedAt` 只在**每个**成员都 done 且
+ * 都有 `finishedAt` 时取最大（混合 done/running 的组没有完成时间）；`lastAttempt` 取
+ * 最晚那条；`detail` 取第一条带 detail 的已结算成员，否则退回最晚 attempt 的 message。
+ *
  * ### 计数口径
  *
  * - `seriesTotal` 是**请求全集**（symbol × kind × tf），包含市场不支持的组合 —— 用户请求
@@ -51,10 +62,12 @@
  * @module dsh-invest/host/lake/projections
  */
 
+import type { AttemptOutcome } from './attempts.ts';
 import type { Completion } from './completions.ts';
 import type { CoverageSegment } from './coverage.ts';
 import type { Intent, Selector, Target } from './intents.ts';
 import type { Market } from './market.ts';
+import type { Settlement } from './settlements.ts';
 import { targetEnd, targetStart } from './work.ts';
 import { seriesIdOf } from './paths.ts';
 import { isSuppressed, type SuppressionsFile } from './suppressions.ts';
@@ -129,6 +142,32 @@ export interface IntentView {
   readonly coveragePct: number;
   /** 只有 `latest` 追平并冻结过终点时才有。 */
   readonly resolvedTo?: number;
+  /**
+   * 生命周期起点 = `createdAt`。
+   *
+   * 与 `createdAt` 同值却仍单独给一个名字：任务是「开始运行」的时刻，而不是命令写入
+   * 盘的时刻；将来调度器若延迟启动，它们会分开。
+   */
+  readonly startedAt: number;
+  /** 只来自 settlement 事实；**不**从覆盖率推算（覆盖追平不等于没有新请求要下）。 */
+  readonly finishedAt?: number;
+  /** settlement.detail 优先，其次最近一次 attempt 的 message。 */
+  readonly detail?: string;
+  /** 该 Intent 最近一条 attempt（不是 retry 事件）。 */
+  readonly lastAttempt?: AttemptSummary;
+}
+
+/**
+ * 一条 attempt 的摘要：只留界面要回答「上次为什么没成」的字段。
+ *
+ * 不含 `seriesId`/`from`/`to`：那是「哪条序列的哪段窗口」，属于序列视图；任务卡问的是
+ * 这条 Intent 最近一次尝试的结论。
+ */
+export interface AttemptSummary {
+  readonly at: number;
+  readonly outcome: AttemptOutcome;
+  readonly code?: string;
+  readonly message?: string;
 }
 
 /**
@@ -156,6 +195,19 @@ export interface TaskView {
   readonly seriesTotal: number;
   readonly seriesDone: number;
   readonly coveragePct: number;
+  /** 成员里最小的 `startedAt`。 */
+  readonly startedAt: number;
+  /**
+   * 只在**每个**成员都 `done` 且都有 `finishedAt` 时取最大值。
+   *
+   * 混合 done/running 的组不报完成时间：一张卡只要还有成员在跑，它就没有完成。
+   * 也不从覆盖率推算 —— 那会让「索引短暂读不到」把完成时间改来改去。
+   */
+  readonly finishedAt?: number;
+  /** 第一条带 detail 的已结算成员；没有结算 detail 时退回最近一次 attempt 的 message。 */
+  readonly detail?: string;
+  /** 成员里 `at` 最大的那条 attempt。 */
+  readonly lastAttempt?: AttemptSummary;
 }
 
 /** {@link projectIntent} 的入参：全是事实，没有任何端口。 */
@@ -167,6 +219,10 @@ export interface ProjectIntentArgs {
   readonly market?: Market;
   readonly suppressions: SuppressionsFile;
   readonly completion?: Completion;
+  /** 该 Intent 的终态结算事实（`_meta/settlements.json`）；缺失 = 还没结算。 */
+  readonly settlement?: Settlement;
+  /** 该 Intent 最近一条 attempt；缺失 = 还没有任何尝试。 */
+  readonly lastAttempt?: AttemptSummary;
   readonly now: number;
 }
 
@@ -200,7 +256,7 @@ const BLOCKED_REASON_RANK: Readonly<Record<BlockedReason, number>> = {
  * @throws TypeError `now` 不是有限数（调用方的 bug，不能折成 `unsupported`）。
  */
 export function projectIntent(args: ProjectIntentArgs): IntentView {
-  const { intent, series, market, suppressions, completion, now } = args;
+  const { intent, series, market, suppressions, completion, settlement, lastAttempt, now } = args;
   if (!Number.isFinite(now)) throw new TypeError('lake: now 必须是有限数');
 
   const symbols = targetSymbolsOf(intent, series);
@@ -254,6 +310,7 @@ export function projectIntent(args: ProjectIntentArgs): IntentView {
     state = 'running';
   }
 
+  const detail = detailOf(settlement, lastAttempt);
   return {
     id: intent.id,
     venue: intent.venue,
@@ -270,7 +327,19 @@ export function projectIntent(args: ProjectIntentArgs): IntentView {
     seriesDone,
     coveragePct,
     ...(completion === undefined ? {} : { resolvedTo: completion.resolvedTo }),
+    startedAt: intent.createdAt,
+    ...(settlement === undefined ? {} : { finishedAt: settlement.finishedAt }),
+    ...(detail === undefined ? {} : { detail }),
+    ...(lastAttempt === undefined ? {} : { lastAttempt }),
   };
+}
+
+/** 「为什么结束/上次为什么没成」：结算事实优先，其次最近一次尝试的可读原因。 */
+function detailOf(
+  settlement: Settlement | undefined,
+  lastAttempt: AttemptSummary | undefined,
+): string | undefined {
+  return settlement?.detail ?? lastAttempt?.message;
 }
 
 /**
@@ -712,6 +781,9 @@ function taskOf(group: TaskGroup): TaskView {
   }
 
   const seriesTotal = combos.size;
+  const lastAttempt = lastAttemptOf(intents);
+  const finishedAt = finishedAtOf(intents);
+  const detail = taskDetailOf(intents, lastAttempt);
   return {
     taskId: taskIdOf(group.venue, group.marketType, group.symbol),
     venue: group.venue,
@@ -727,7 +799,50 @@ function taskOf(group: TaskGroup): TaskView {
     seriesTotal,
     seriesDone,
     coveragePct: seriesTotal === 0 ? 0 : Math.round((progress / seriesTotal) * 100),
+    startedAt: startedAtOf(intents),
+    ...(finishedAt === undefined ? {} : { finishedAt }),
+    ...(detail === undefined ? {} : { detail }),
+    ...(lastAttempt === undefined ? {} : { lastAttempt }),
   };
+}
+
+/** 任务开始时刻 = 成员里最早的那条命令（`intents` 非空由调用方保证）。 */
+function startedAtOf(intents: readonly IntentView[]): number {
+  let startedAt = Number.POSITIVE_INFINITY;
+  for (const intent of intents) startedAt = Math.min(startedAt, intent.startedAt);
+  return startedAt;
+}
+
+/** 只有每个成员都 done 且都有 finishedAt 才算完成；取最大值（最后一条完成）。 */
+function finishedAtOf(intents: readonly IntentView[]): number | undefined {
+  let finishedAt: number | undefined;
+  for (const intent of intents) {
+    if (intent.state !== 'done' || intent.finishedAt === undefined) return undefined;
+    finishedAt = finishedAt === undefined ? intent.finishedAt : Math.max(finishedAt, intent.finishedAt);
+  }
+  return finishedAt;
+}
+
+/** 成员里 `at` 最大的那条 attempt；同 `at` 保留先出现的（入参已按 createdAt 排好）。 */
+function lastAttemptOf(intents: readonly IntentView[]): AttemptSummary | undefined {
+  let latest: AttemptSummary | undefined;
+  for (const intent of intents) {
+    const attempt = intent.lastAttempt;
+    if (attempt === undefined) continue;
+    if (latest === undefined || attempt.at > latest.at) latest = attempt;
+  }
+  return latest;
+}
+
+/** 第一条带 detail 的已结算成员；没有结算 detail 时退回最晚那次尝试的 message。 */
+function taskDetailOf(
+  intents: readonly IntentView[],
+  lastAttempt: AttemptSummary | undefined,
+): string | undefined {
+  for (const intent of intents) {
+    if (intent.finishedAt !== undefined && intent.detail !== undefined) return intent.detail;
+  }
+  return lastAttempt?.message;
 }
 
 function addIntent(group: TaskGroup, intent: IntentView): void {

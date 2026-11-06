@@ -69,6 +69,7 @@ function intentOf(overrides: Partial<IntentView> = {}): IntentView {
     kinds: ['trade'],
     tfs: ['1d'],
     createdAt: T0,
+    startedAt: T0,
     state: 'running',
     degraded: 0,
     seriesTotal: 1,
