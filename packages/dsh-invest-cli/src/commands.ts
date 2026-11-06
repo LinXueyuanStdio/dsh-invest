@@ -128,10 +128,15 @@ export async function runHelp(
   const attached = await attach(globals, io, workspace, { allowSpawn: false });
   if (!attached.ok) {
     // 没有宿主是帮助最常见的处境，值得一句**指向下一步**的话，而不是 discover 的
-    // 内部措辞。它仍然是 5：脚本该知道这不是"没有这个动作"。
+    // 内部措辞。它仍然是 5：脚本该知道这不是"没有这个动作"。走 `fail()` 而不是
+    // 直接写 stderr —— `--json` 的失败信封是文档化的机器契约，不能在这里破例。
     if (attached.code === EXIT.unreachable) {
-      io.stderr('没有找到宿主：先运行 dsh-invest list 发现（没有就起）一个宿主，再看单个动作的帮助。\n');
-      return EXIT.unreachable;
+      return fail(
+        io,
+        globals,
+        EXIT.unreachable,
+        '没有找到宿主：先运行 dsh-invest list 发现（没有就起）一个宿主，再看单个动作的帮助。',
+      );
     }
     return fail(io, globals, attached.code, attached.message);
   }

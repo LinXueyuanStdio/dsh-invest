@@ -1,4 +1,6 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess, type StdioOptions } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { closeSync, mkdirSync, openSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { dshHome, readEndpoint } from './endpoint.ts';
@@ -48,12 +50,21 @@ export interface SpawnHostOptions {
   env?: NodeJS.ProcessEnv;
   /** 覆盖 `dsh` 可执行文件。测试用假脚本；生产从 PATH 找。 */
   bin?: string;
+  /**
+   * `--keep`：宿主不随 CLI 退出，所以它的 stdout/stderr 必须离开管道。
+   *
+   * 管道读端在 CLI 退出时关闭，留下的宿主下一次写日志会拿到 EPIPE（Node 的
+   * 未处理 'error' 事件会直接杀进程）。改写成追加文件，它就能活过父进程。
+   */
+  keep?: boolean;
 }
 
 export interface SpawnedHost {
   pid: number;
   origin: string;
   token: string;
+  /** `keep` 时宿主日志的绝对路径；管道模式没有这一项。 */
+  logPath?: string;
   /** SIGTERM → 等 5s → SIGKILL。已退出时立即返回。 */
   stop(): Promise<void>;
 }
@@ -77,9 +88,12 @@ export async function spawnHost(options: SpawnHostOptions): Promise<SpawnedHost>
 
   const env = { ...(options.env ?? process.env), DSH_INVEST_WORKSPACE: options.workspace };
   const bin = options.bin ?? 'dsh';
+  const keep = options.keep === true;
+  const log = keep ? openKeptLog(env) : undefined;
+
   const child = spawn(bin, [options.profile, '--no-open', '--port', '0'], {
     env,
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: keptStdio(keep, log),
   });
 
   const tail = new StderrTail(STDERR_TAIL_LINES);
@@ -98,7 +112,20 @@ export async function spawnHost(options: SpawnHostOptions): Promise<SpawnedHost>
     closed = { code, signal };
   });
 
-  const pid = await waitForPid(child, bin, options.startTimeoutMs);
+  let pid: number;
+  try {
+    pid = await waitForPid(child, bin, options.startTimeoutMs);
+  } catch (error) {
+    // 没起成：父进程这份 fd 必须关掉，否则它会保活 CLI（`--keep` 时尤其致命）；
+    // 空的临时日志也没有留下来的价值。
+    closeLog(log);
+    if (log !== undefined) rmSync(log.tempPath, { force: true });
+    throw error;
+  }
+  // 子进程已经 dup 了 fd，父进程这份不再需要 —— 留着会让 `--keep` 的 CLI 退不出去。
+  closeLog(log);
+  // 日志名要带 pid，而 pid 是 spawn 之后才知道的，所以先写临时名再改名。
+  const logPath = log === undefined ? undefined : finalizeLog(log, pid);
   const endpointFile = join(dshHome(env), 'invest', 'hosts', `${pid}.json`);
   const startedAt = Date.now();
 
@@ -110,6 +137,7 @@ export async function spawnHost(options: SpawnHostOptions): Promise<SpawnedHost>
         pid,
         origin: record.origin,
         token: record.token,
+        ...(logPath === undefined ? {} : { logPath }),
         stop: () => stop(child),
       };
     }
@@ -117,14 +145,14 @@ export async function spawnHost(options: SpawnHostOptions): Promise<SpawnedHost>
     if (spawnError !== undefined) {
       throw new SpawnError(
         'spawn-failed',
-        `起不了宿主 ${bin}：${spawnError.message}（PATH 里有 dsh 吗？）${stderrBlock(tail)}`,
+        `起不了宿主 ${bin}：${spawnError.message}（PATH 里有 dsh 吗？）${failureDetail(tail, logPath)}`,
       );
     }
 
     if (closed !== undefined) {
       throw new SpawnError(
         'exited',
-        `宿主进程在写出端点记录之前退出了（${describeExit(closed)}）${stderrBlock(tail)}`,
+        `宿主进程在写出端点记录之前退出了（${describeExit(closed)}）${failureDetail(tail, logPath)}`,
       );
     }
 
@@ -133,12 +161,78 @@ export async function spawnHost(options: SpawnHostOptions): Promise<SpawnedHost>
       await stop(child);
       throw new SpawnError(
         'timeout',
-        `宿主（pid ${pid}）在 ${options.startTimeoutMs}ms 内没有写出端点记录：${endpointFile}${stderrBlock(tail)}`,
+        `宿主（pid ${pid}）在 ${options.startTimeoutMs}ms 内没有写出端点记录：${endpointFile}${failureDetail(tail, logPath)}`,
       );
     }
 
     await delay(POLL_INTERVAL_MS);
   }
+}
+
+interface KeptLog {
+  /** 父进程持有的那一份 fd；spawn 之后立刻关掉。 */
+  readonly fd: number;
+  readonly dir: string;
+  /** spawn 时还不知道 pid，先写临时名，pid 出来之后改名为 `<pid>.log`。 */
+  readonly tempPath: string;
+}
+
+/**
+ * `--keep` 的宿主日志：`$DSH_HOME/invest/logs/<pid>.log`，追加写、0600。
+ *
+ * 打不开就返回 undefined，调用方退化成 `ignore` —— 绝不能再退回管道：那正是
+ * 「父进程退出后宿主下一次写日志就崩」的来源。
+ */
+function openKeptLog(env: NodeJS.ProcessEnv): KeptLog | undefined {
+  const dir = join(dshHome(env), 'invest', 'logs');
+  try {
+    mkdirSync(dir, { recursive: true });
+    const tempPath = join(dir, `.spawn-${process.pid}-${randomBytes(6).toString('hex')}.log`);
+    return { fd: openSync(tempPath, 'a', 0o600), dir, tempPath };
+  } catch {
+    return undefined;
+  }
+}
+
+function keptStdio(keep: boolean, log: KeptLog | undefined): StdioOptions {
+  if (!keep) return ['ignore', 'pipe', 'pipe'];
+  // 打不开日志时也**不用管道**：宁可不留输出，也不能留一个会 EPIPE 的宿主。
+  const target = log?.fd ?? 'ignore';
+  return ['ignore', target, target];
+}
+
+function closeLog(log: KeptLog | undefined): void {
+  if (log === undefined) return;
+  try {
+    closeSync(log.fd);
+  } catch {
+    // 关不掉也没有补救动作：子进程的 dup 不受影响。
+  }
+}
+
+/**
+ * 把临时日志改成 `<pid>.log`。
+ *
+ * 改名发生在子进程已经把 fd dup 走之后；POSIX 上 fd 跟着 inode 走，所以宿主继续
+ * 写的是同一份文件，只是名字对了。极端情况下改名失败就退回临时名 —— 日志还在，
+ * 只是名字不漂亮。
+ */
+function finalizeLog(log: KeptLog, pid: number): string {
+  const target = join(log.dir, `${pid}.log`);
+  try {
+    renameSync(log.tempPath, target);
+    return target;
+  } catch {
+    return log.tempPath;
+  }
+}
+
+/**
+ * 失败的诊断信息：管道模式带 stderr 尾部；`--keep` 没有管道，改为指出日志文件
+ * —— 那才是它唯一写过东西的地方。
+ */
+function failureDetail(tail: StderrTail, logPath: string | undefined): string {
+  return logPath === undefined ? stderrBlock(tail) : `\n宿主日志：${logPath}`;
 }
 
 /**

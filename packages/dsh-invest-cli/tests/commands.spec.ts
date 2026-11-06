@@ -309,6 +309,24 @@ it('help 没有宿主：一行提示先跑 list，退出 5，一个进程都不�
   expect(spawned).toBe(0);
 });
 
+it('--json + help 没有宿主：stderr 是失败信封，而不是一行人话', async () => {
+  const { io, out, err } = capture({
+    env: { DSH_HOME: join(home, 'missing-home'), DSH_WEB_URL: '' },
+  });
+
+  expect(await main(['--json', 'help', 'run', 'start'], io)).toBe(5);
+
+  expect(out).toEqual([]);
+  const envelope = JSON.parse(err.join('')) as {
+    ok: boolean;
+    code: number;
+    message: string;
+    retryable: boolean;
+  };
+  expect(envelope).toMatchObject({ ok: false, code: 5, retryable: true });
+  expect(envelope.message).toContain('dsh-invest list');
+});
+
 it('动作命令加 --help 等价于 help <组> <动作>（不 spawn）', async () => {
   let spawned = 0;
   const { io, out } = capture({
