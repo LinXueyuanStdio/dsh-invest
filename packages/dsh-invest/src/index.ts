@@ -67,6 +67,7 @@ import { createInvestRuntime, type InvestRuntime } from './host/settings/runtime
 import { createSourceRegistry } from './host/sources/registry.ts';
 import { createDetailRegistry } from './host/detail/registry.ts';
 import { createDetailService, type DetailService } from './host/detail/service.ts';
+import { createDetailStreams } from './host/detail/stream.ts';
 import { handleDetailRoute } from './host/detail/routes.ts';
 import { ChartsError, createChartsStore, type ChartsStore } from './host/charts/index.ts';
 import { CLOUD_CAPABILITIES, CLOUD_UNAVAILABLE, type CloudProvider } from './host/cloud/index.ts';
@@ -85,6 +86,7 @@ import { VENUE_STREAMS } from './host/feed/streams.ts';
 import { createMarketStreams } from './host/feed/market-stream.ts';
 import { createLiveRegistry } from './host/feed/live-registry.ts';
 import { MARKET_STREAM_PATH } from './shared/market-stream.ts';
+import { DETAIL_STREAM_PATH } from './shared/detail-stream.ts';
 import { selectSignalPlot } from './host/trading/signal-script.ts';
 import { handleTradingRoute } from './host/trading/routes.ts';
 import { createAgentWakeup } from './host/trading/wakeup.ts';
@@ -2263,6 +2265,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     fetchJsonFor: (hints) => runtime.fetchJson(hints),
     warn: (message) => console.warn(`[dsh-invest] ${message}`),
   });
+  const detailStreams = createDetailStreams({
+    read: (section, query, hints) => detailService.read(section, query, hints),
+    resolveRoot: async (sessionId) => resolveWorkspace.resolve(sessionId === undefined ? {} : { sessionId }),
+    warn: (message) => console.warn(`[dsh-invest] ${message}`),
+  });
   /*
    * 设置也是动作面的一部分:用户没配数据源时，agent 要能**看见**缺什么、并把
    * 补好的那几项写进 settings.json —— 否则「引导用户填写」只能停在嘴上。
@@ -2488,12 +2495,29 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           disposers.push(disposeMarket);
         }
         disposers.push(() => marketServer.close());
+
+        // 详情推送：同一套 upgrade 门，独立的协议与连接池。
+        const detailServer = new WebSocketServer({ noServer: true }) as unknown as UpgradeServerLike;
+        const disposeDetail = webServer.registerUpgrade({
+          path: DETAIL_STREAM_PATH,
+          handler: createUpgradeHandler({
+            channel: { attach: (socket) => detailStreams.attach(socket) },
+            server: detailServer,
+            isLoopback,
+            warn: (message) => console.warn(`[dsh-invest] ${message}`),
+          }),
+        });
+        if (typeof disposeDetail === 'function') {
+          disposers.push(disposeDetail);
+        }
+        disposers.push(() => detailServer.close());
+        disposers.push(() => detailStreams.stop());
         disposers.push(() => {
           marketStreams.stop();
           for (const live of liveBarsByRoot.values()) live.stopAll();
           liveBarsByRoot.clear();
         });
-        console.info(`[dsh-invest] 已注册 ${ROUTE_PREFIX}/ws 与 ${MARKET_STREAM_PATH} (WebSocket,仅本机)`);
+        console.info(`[dsh-invest] 已注册 ${ROUTE_PREFIX}/ws、${MARKET_STREAM_PATH} 与 ${DETAIL_STREAM_PATH} (WebSocket,仅本机)`);
       } else {
         console.info('[dsh-invest] webServer 没有 registerUpgrade,/dsh-invest/ws 未注册(HTTP 路由不受影响)。');
       }

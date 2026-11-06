@@ -16,8 +16,10 @@ import type {
   NewsFeed,
   ProfileDocument,
   ProfileSection,
+  DetailResponse,
 } from '../../shared/detail.ts';
 import type { DetailApi } from '../detail-api.ts';
+import type { DetailStream } from '../detail-stream.ts';
 import { DetailClientError } from '../detail-api.ts';
 import { formatAmount, formatDateTime, formatPercent, formatPrice, formatRelativeTime, formatVolume } from '../detail-format.ts';
 import { resolveDetailColors, subscribeDetailColors, type DetailColorChart } from '../detail-vela-colors.ts';
@@ -40,6 +42,8 @@ export interface StockDetailPanelProps {
   readonly locale: 'zh' | 'en';
   readonly api: DetailApi;
   readonly tabStore: DetailTabStore;
+  /** 自动推送面；缺省时只保留首屏 HTTP 读（测试/降级）。 */
+  readonly stream?: DetailStream;
   readonly headerSlot?: HTMLElement;
   /** 用于观察 Vela 面板的 `hidden`；测试可以不给。 */
   readonly visibilityRoot?: HTMLElement;
@@ -70,9 +74,10 @@ const TAB_TEXT: Readonly<Record<DetailSection, { zh: string; en: string }>> = {
   depth: { zh: '盘口', en: 'Depth' },
 };
 
-const TTL: Readonly<Record<'news' | 'profile', number>> = {
+const TTL: Readonly<Record<'news' | 'profile' | 'depth', number>> = {
   news: 60_000,
   profile: 600_000,
+  depth: 300_000,
 };
 
 function copy(locale: 'zh' | 'en', zh: string, en: string): string {
@@ -453,7 +458,7 @@ function SectionBody(props: {
  * @returns 面板 React 节点。
  */
 export function StockDetailPanel(props: StockDetailPanelProps): ReactNode {
-  const { chart, locale, api, tabStore, headerSlot, visibilityRoot, openKey = 0, now = Date.now } = props;
+  const { chart, locale, api, tabStore, stream, headerSlot, visibilityRoot, openKey = 0, now = Date.now } = props;
   const [tab, setTab] = useState<DetailSection>('news');
   const [symbol, setSymbol] = useState(chart?.symbol ?? '');
   const [states, setStates] = useState<Record<DetailSection, SectionState>>(initialState);
@@ -542,7 +547,7 @@ export function StockDetailPanel(props: StockDetailPanelProps): ReactNode {
     for (const controller of Object.values(flights.current)) controller?.abort();
   }, [tabStore]);
 
-  const applySuccess = useCallback((section: DetailSection, response: Extract<Awaited<ReturnType<DetailApi['news']>>, { ok: true }> | Extract<Awaited<ReturnType<DetailApi['profile']>>, { ok: true }> | Extract<Awaited<ReturnType<DetailApi['depth']>>, { ok: true }>): void => {
+  const applySuccess = useCallback((section: DetailSection, response: Extract<DetailResponse<unknown>, { ok: true }>): void => {
     setStates((current) => ({
       ...current,
       [section]: {
@@ -616,14 +621,28 @@ export function StockDetailPanel(props: StockDetailPanelProps): ReactNode {
     }
   }, [api, applyFailure, applySuccess, locale, parsed.ticker, parsed.venue]);
 
-  // 资讯/简况：按 tab + 标的一次；换 tab/标的重取，TTL 内复用。
+  // 首屏：按 tab + 标的一次；换 tab/标的重取，TTL 内复用。深度也在这一枪里，
+  // 后续更新全部由 WS 推送，不再有前端轮询。
   useEffect(() => {
-    if (!visible || tab === 'depth' || symbol === '') return;
+    if (!visible || symbol === '') return;
     const cached = loaded.current[tab];
     const age = cached === undefined ? Number.POSITIVE_INFINITY : now() - cached.at;
     if (cached?.key === key && age < TTL[tab]) return;
     void load(tab);
   }, [key, load, now, symbol, tab, visible]);
+
+  // 自动推送：只订阅当前 tab；连接断开/面板隐藏就退订，重连由 DetailStream 负责。
+  useEffect(() => {
+    if (stream === undefined || !visible || symbol === '' || parsed.venue === '' || parsed.ticker === '') return;
+    return stream.subscribe(
+      { venue: parsed.venue, ticker: parsed.ticker, section: tab, locale },
+      (response) => {
+        if (response.ok === true) applySuccess(tab, response);
+        else applyFailure(tab, response.code, response.message, response.retryable);
+      },
+      (code, message) => { applyFailure(tab, code, message, true); },
+    );
+  }, [applyFailure, applySuccess, locale, parsed.ticker, parsed.venue, stream, symbol, tab, visible]);
 
   // 打开面板：第一次 openKey 只记“已开过”，不刷新；重开才刷新当前 tab。
   // 初始打开由 data/depth 的 effect 负责；这里不抢先发第二枪。
@@ -643,26 +662,6 @@ export function StockDetailPanel(props: StockDetailPanelProps): ReactNode {
     loaded.current[currentTab] = undefined;
     void loadRef.current?.(currentTab);
   }, [openKey]);
-
-  // 盘口轮询：只在当前 tab + 可见时跑；失败退避 3→6→12→30s。
-  useEffect(() => {
-    if (tab !== 'depth' || !visible || symbol === '') return;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let delay = 0;
-    const tick = async (): Promise<void> => {
-      const ok = await load('depth', true);
-      if (cancelled) return;
-      delay = ok ? 3_000 : Math.min(30_000, Math.max(3_000, delay * 2));
-      timer = setTimeout(() => { void tick(); }, delay);
-    };
-    void tick();
-    return () => {
-      cancelled = true;
-      if (timer !== undefined) clearTimeout(timer);
-      flights.current.depth?.abort();
-    };
-  }, [load, symbol, tab, visible]);
 
   const select = (next: DetailSection): void => {
     setTab(next);
@@ -739,18 +738,18 @@ export function StockDetailPanel(props: StockDetailPanelProps): ReactNode {
   createElement('div', { className: 'dsh-invest-detail-meta' },
     createElement('span', { className: 'dsh-invest-detail-identity' },
       createElement('strong', { className: 'dsh-invest-detail-name' }, name ?? (parsed.ticker || '—')),
-      createElement('span', { className: 'dsh-invest-detail-code' }, parsed.ticker),
-      createElement('span', { className: 'dsh-invest-detail-source', 'data-testid': 'stock-detail-source' },
-        source === undefined ? '—' : `${copy(locale, '来源', 'Source')} ${source.label[locale]}`)),
-    createElement('span', { className: 'dsh-invest-detail-updated', 'data-testid': 'stock-detail-updated' },
-      updated === undefined ? '—' : formatDateTime(updated)),
+      createElement('span', { className: 'dsh-invest-detail-code' }, parsed.ticker)),
     createElement('button', {
       type: 'button',
-      className: 'dsh-invest-detail-refresh',
-      'data-testid': 'stock-detail-refresh',
-      'aria-label': copy(locale, '刷新', 'Refresh'),
-      onClick: retry,
-    }, '↻')),
+      className: 'dsh-invest-detail-info',
+      'data-testid': 'stock-detail-info',
+      'aria-label': copy(locale, '数据来源与更新时间', 'Source and update time'),
+      title: `${copy(locale, '来源', 'Source')}: ${
+        source === undefined ? '—' : source.label[locale]
+      } · ${copy(locale, '更新', 'Updated')}: ${
+        updated === undefined ? '—' : formatDateTime(updated)
+      }`,
+    }, '?')),
   createElement('div', {
     className: 'dsh-invest-detail-scroll',
     id: `dsh-invest-detail-panel-${tab}`,
