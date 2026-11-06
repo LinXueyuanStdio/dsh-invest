@@ -23,6 +23,8 @@ export interface StorageDeps {
   readonly root: string;
   readonly cache: LakeCache;
   readonly now?: () => number;
+  /** 当前 Intent 想要的序列；即使还没索引，也要出现在汇总里（0 字节）。 */
+  readonly knownSeries?: readonly string[];
 }
 
 /** 字节分解。 */
@@ -69,6 +71,8 @@ export interface StorageSnapshot {
     readonly indexed: number;
     readonly unindexed: number;
     readonly unknown: number;
+    /** 当前 Intent 想要的序列数；与覆盖面板同口径。 */
+    readonly wanted: number;
   };
   /** 湖根所在卷的可用字节；取不到（卷/权限/平台）时为 `null`。 */
   readonly freeBytes: number | null;
@@ -96,6 +100,8 @@ async function computeStorageSnapshot(deps: StorageDeps): Promise<StorageSnapsho
   let partTotal = 0;
   let tailTotal = 0;
   let indexed = 0;
+  let unindexed = 0;
+  const seen = new Set<string>();
 
   /*
    * 只读 SQLite 索引，不遍历整个湖。旧的实现为每条序列 readdir + stat + 解析 tail，
@@ -104,6 +110,7 @@ async function computeStorageSnapshot(deps: StorageDeps): Promise<StorageSnapsho
    */
   for (const row of deps.cache.storageRows()) {
     const seriesId = row.seriesId;
+    seen.add(seriesId);
     let key;
     try {
       key = parseSeriesId(seriesId);
@@ -137,6 +144,25 @@ async function computeStorageSnapshot(deps: StorageDeps): Promise<StorageSnapsho
     }
   }
 
+  for (const seriesId of new Set(deps.knownSeries ?? [])) {
+    if (seen.has(seriesId)) continue;
+    let key;
+    try {
+      key = parseSeriesId(seriesId);
+    } catch {
+      continue;
+    }
+    unindexed += 1;
+    const bucketKey = `${key.venue}:${key.marketType}`;
+    const bucket = markets.get(bucketKey) ?? {
+      venue: key.venue, marketType: key.marketType,
+      series: 0, parts: 0, tail: 0, unknownParts: 0, unindexedSeries: 0,
+    };
+    bucket.series += 1;
+    bucket.unindexedSeries += 1;
+    markets.set(bucketKey, bucket);
+  }
+
   candidates.sort((left, right) =>
     right.tailBytes - left.tailBytes || compareText(left.seriesId, right.seriesId));
   const cacheBytes = deps.cache.dbBytes();
@@ -167,7 +193,7 @@ async function computeStorageSnapshot(deps: StorageDeps): Promise<StorageSnapsho
       tailBytes: candidates.reduce((sum, candidate) => sum + candidate.tailBytes, 0),
     },
     cache: { bytes: cacheBytes, series: deps.cache.seriesCount() },
-    series: { total: indexed, indexed, unindexed: 0, unknown: 0 },
+    series: { total: indexed + unindexed, indexed, unindexed, unknown: 0, wanted: new Set(deps.knownSeries ?? []).size },
     freeBytes: await freeBytesOf(deps.root),
   };
 }

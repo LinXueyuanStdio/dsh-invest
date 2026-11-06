@@ -38,6 +38,8 @@ export interface MarketHealthPanelProps {
   readonly marketsError?: string;
   /** 重读市场表(重试点跟着失败点走,不让用户刷新整页)。 */
   readonly onRetry?: () => void;
+  /** 点一行：切到覆盖并只看这个市场。 */
+  readonly onOpenCoverage?: (market: { readonly venue: string; readonly marketType: string }) => void;
 }
 
 /** 同步状态的显示顺序:出事的最先看。 */
@@ -61,7 +63,7 @@ function momentText(ts: number): string {
  * @param props - 见 {@link MarketHealthPanelProps}。
  * @returns 按状态排序的市场行。
  */
-export function MarketHealthPanel({ t, markets, marketsError, onRetry }: MarketHealthPanelProps): ReactElement {
+export function MarketHealthPanel({ t, markets, marketsError, onRetry, onOpenCoverage }: MarketHealthPanelProps): ReactElement {
   const ordered = [...markets].sort((left, right) =>
     STATE_ORDER.indexOf(left.health.state) - STATE_ORDER.indexOf(right.health.state)
     || compareText(left.venue, right.venue)
@@ -90,7 +92,7 @@ export function MarketHealthPanel({ t, markets, marketsError, onRetry }: MarketH
       ) : ordered.length === 0 ? null : (
         <ul className="dsh-invest-downloads-market-list">
           {ordered.map((market) => (
-            <MarketRow key={`${market.venue}::${market.marketType}`} t={t} market={market} />
+            <MarketRow key={`${market.venue}::${market.marketType}`} t={t} market={market} {...(onOpenCoverage === undefined ? {} : { onOpen: onOpenCoverage })} />
           ))}
         </ul>
       )}
@@ -103,15 +105,23 @@ function compareText(left: string, right: string): number {
 }
 
 /** 一个市场的健康行。 */
-function MarketRow({ t, market }: { readonly t: Translate; readonly market: MarketView }): ReactElement {
+function MarketRow({ t, market, onOpen }: {
+  readonly t: Translate;
+  readonly market: MarketView;
+  readonly onOpen?: (market: { readonly venue: string; readonly marketType: string }) => void;
+}): ReactElement {
   const health = market.health;
   return (
-    <li
-      className="dsh-invest-downloads-market"
-      data-testid="downloads-market-row"
-      data-state={health.state}
-      data-market={`${market.venue}::${market.marketType}`}
-    >
+    <li>
+      <button
+        type="button"
+        className="dsh-invest-downloads-market"
+        data-testid="downloads-market-row"
+        data-state={health.state}
+        data-market={`${market.venue}::${market.marketType}`}
+        disabled={onOpen === undefined}
+        onClick={() => { onOpen?.({ venue: market.venue, marketType: market.marketType }); }}
+      >
       <div className="dsh-invest-downloads-market-head">
         <span className="dsh-invest-downloads-market-label">{market.label}</span>
         <span className="dsh-invest-downloads-market-state" data-state={health.state}>
@@ -143,6 +153,7 @@ function MarketRow({ t, market }: { readonly t: Translate; readonly market: Mark
           weight: health.rate.weightPerMinute,
         })}
       </p>
+      </button>
     </li>
   );
 }

@@ -139,7 +139,7 @@ function storageOf(overrides: Partial<StorageView> = {}): StorageView {
       tailBytes: 2048,
     },
     cache: { bytes: 512, series: 4 },
-    series: { total: 12, indexed: 10, unindexed: 2, unknown: 0 },
+    series: { total: 12, indexed: 10, unindexed: 2, unknown: 0, wanted: 0 },
     freeBytes: 1024 * 1024 * 1024,
     ...overrides,
   };
@@ -412,7 +412,6 @@ async function openNewDialog(view: Mounted): Promise<void> {
 afterEach(() => {
   document.body.innerHTML = '';
   sessionStorage.clear();
-  localStorage.clear();
   setSessionId(undefined);
   setRequestWorkspace(undefined);
 });
@@ -1387,8 +1386,12 @@ describe('DownloadsPage 市场健康面板', () => {
     // 空值写破折号、0 写 0:两者不能被画成同一个样子。
     expect(view.query('[data-testid="downloads-market-rate"]')?.textContent).not.toContain('null');
 
-    // 只读面:一个按钮都没有,更没有运行期写。
-    expect(panel?.querySelector('button')).toBeNull();
+    // 只读面:没有运行期写入口；行本身可点，用来跳到覆盖。
+    expect(panel?.querySelector('button[data-action]')).toBeNull();
+    const row = panel?.querySelector('[data-testid="downloads-market-row"]');
+    expect(row).not.toBeNull();
+    await click(view, '[data-testid="downloads-market-row"]');
+    expect(view.query('#downloads-tab-coverage')?.getAttribute('aria-selected')).toBe('true');
     expect(trace.pauses).toHaveLength(0);
     expect(trace.retries).toHaveLength(0);
 
@@ -1436,7 +1439,7 @@ describe('DownloadsPage 存储面板', () => {
     expect(view.queryAll('[data-testid="downloads-storage-market"]')).toHaveLength(1);
     expect(view.query('[data-testid="downloads-storage-market"]')?.textContent).toContain('binance');
     expect(view.query('[data-testid="downloads-storage-series"]')?.textContent)
-      .toContain(interpolate(DICT_ZH['downloads.storage.series'], { total: 12, indexed: 10, unindexed: 2, unknown: 0 }));
+      .toContain(interpolate(DICT_ZH['downloads.storage.series'], { total: 12, indexed: 10, unindexed: 2, unknown: 0, wanted: 0 }));
 
     view.unmount();
   });

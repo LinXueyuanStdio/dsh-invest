@@ -126,6 +126,8 @@
 | G8 | 面板读失败 | S9 | `downloads-panel-unavailable` + `retry-panels`；不显示假空 |
 | G9 | 未知优先 | S7 | 同一段既有 covered 又有 unknown 时显示未知（host 规则） |
 | G10 | 关闭/Esc | S7 | `coverage-close`/Esc；焦点回行 |
+| G11 | 市场标题跳存储 | S7/S8 | 点市场标题切 Storage 并只看该市场 |
+| G12 | wantedBy 反查任务 | S7 | 弹窗里每个 Intent 是按钮；点后切 Tasks 并打开该卡详情 |
 
 ## H. 市场健康 tab
 
@@ -133,7 +135,7 @@
 |---|---|---|---|
 | H1 | 市场行 | S8 | `downloads-market-row` 每市场一行 |
 | H2 | 状态排序 | S8 | error > paused > backfilling > live > idle |
-| H3 | 标的数 | S8 | `downloads.market.symbols`；新湖实时兜底 >0 |
+| H3 | 标的数 | S8 | `downloads.market.symbols`；索引没建时 0 + `symbolsIndexed=false`，不再逐市场上游兜底 |
 | H4 | 待处理 | S8 | `downloads.market.pending`；follow 不计 pending |
 | H5 | 滞后 | S8 | `downloads.market.lag` 来自最新 tf，不是最粗 tf |
 | H6 | 退避 | S8/S9 | `downloads-market-backoff`；无退避不显示 |
@@ -141,7 +143,7 @@
 | H8 | 速率 | S8 | `downloads-market-rate`：bars/请求/权重；null 不显示 |
 | H9 | null vs 0 | S8 | 0 显示 0，null 显示空/—，不混 |
 | H10 | 空/失败 | S8/S9 | `downloads-markets-empty` vs `downloads-markets-panel-error` + `retry-markets-panel` |
-| H11 | 无写按钮 | S8 | 面板内没有暂停/重试/删除 |
+| H11 | 无写按钮 | S8 | 面板内没有暂停/重试/删除；整行可点只是跳覆盖，不是写 |
 
 ## I. 存储 tab
 
@@ -151,11 +153,14 @@
 | I2 | loading/error/retry | S8/S9 | `downloads-storage-loading/error` + `retry-storage` |
 | I3 | 六个合计 | S8 | parts/tail/cache/meta/total/free；`data-bytes` 与 host 字段一致 |
 | I4 | 剩余空间 | S8 | 有值显示；`null` 显示 `—` |
-| I5 | 序列计数 | S8 | total/indexed/unindexed/unknown |
+| I5 | 序列计数 | S8 | total 包含当前 Intent 想要但未索引的序列，与覆盖面板同口径；unindexed/unknown 显式写出 |
 | I6 | 待压实 | S8 | 数量/体积/候选；空时 `compactionEmpty` |
 | I7 | 按市场 | S8 | 每市场 bytes/parts/tail/unknownParts/unindexedSeries |
 | I8 | 不重复计数 | S8 | total = parts+tail+cache+meta，六块互斥 |
 | I9 | 无旁文件 | S10 | 磁盘不存在 `*.meta.json`/manifest；meta 计数来自 `_meta` |
+| I10 | 市场行跳覆盖 | S8 | 点市场行切 Coverage，`downloads-coverage-filter` 显示该市场 |
+| I11 | 压实候选跳覆盖 | S8 | 点候选切 Coverage，过滤到该 seriesId |
+| I12 | 计数对齐 | S8/S7 | 存储 `series.total` 含未索引的当前 Intent 序列，覆盖行数同口径 |
 
 ## J. 只读、错误与边界
 

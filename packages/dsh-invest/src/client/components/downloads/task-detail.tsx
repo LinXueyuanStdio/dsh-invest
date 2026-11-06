@@ -53,6 +53,8 @@ export interface TaskDetailProps {
   readonly onResume: (intentIds: readonly string[]) => void;
   readonly onRetry: (intentIds: readonly string[]) => void;
   readonly onDelete: (intentIds: readonly string[]) => void;
+  /** 点序列行：切到覆盖并只看这条序列。 */
+  readonly onOpenCoverage?: (seriesId: string) => void;
 }
 
 /**
@@ -61,7 +63,7 @@ export interface TaskDetailProps {
  * @returns 居中弹窗(portal 到 body)。
  */
 export function TaskDetail({
-  t, task, series, readOnly, onClose, onPause, onResume, onRetry, onDelete,
+  t, task, series, readOnly, onClose, onPause, onResume, onRetry, onDelete, onOpenCoverage,
 }: TaskDetailProps): ReactElement {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   useModalLayer(dialogRef, true, onClose);
@@ -104,14 +106,17 @@ export function TaskDetail({
                 {[...series]
                   .sort((left, right) => compareText(left.kind, right.kind) || compareText(left.tf, right.tf))
                   .map((row) => (
-                    <li
-                      key={row.seriesId}
-                      className="dsh-invest-downloads-detail-row"
-                      data-testid="downloads-detail-row"
-                      data-series-id={row.seriesId}
-                      data-kind={row.kind}
-                      data-tf={row.tf}
-                    >
+                    <li key={row.seriesId}>
+                      <button
+                        type="button"
+                        className="dsh-invest-downloads-detail-row"
+                        data-testid="downloads-detail-row"
+                        data-series-id={row.seriesId}
+                        data-kind={row.kind}
+                        data-tf={row.tf}
+                        disabled={onOpenCoverage === undefined}
+                        onClick={() => { onOpenCoverage?.(row.seriesId); }}
+                      >
                       <div className="dsh-invest-downloads-detail-row-head">
                         <span className="dsh-invest-downloads-detail-kind">{row.kind} · {row.tf}</span>
                         {row.lastTs === undefined ? null : (
@@ -129,6 +134,7 @@ export function TaskDetail({
                           ? ''
                           : ` · ${t('downloads.detail.blockedBy', { count: row.blockedBy.length })}`}
                       </p>
+                      </button>
                     </li>
                   ))}
               </ul>

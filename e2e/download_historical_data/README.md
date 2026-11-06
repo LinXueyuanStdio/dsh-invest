@@ -109,13 +109,14 @@ DSH_E2E_PATH=e2e/download_historical_data node scripts/e2e.mjs
 | `22-market-storage-matrix.spec.ts` | S8 | 健康字段、市场空态、存储 loading/压实/按市场 |
 | `23-coverage-empty-facts.spec.ts` | S7 | 覆盖空态、segbar、弹窗 facts |
 | `24-loading-resilience.spec.ts` | S9 | 慢 markets / 慢 series 不永久 loading |
+| `25-cross-links.spec.ts` | S7/S8 | 存储市场/候选跳覆盖；覆盖 Intent/详情序列跳任务 |
 实现顺序：`helpers` → 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09 → 10。
 每条都保存关键截图；负向分支用 `page.route` 注入，真实下载用 binance/usdm/BTCUSDT/1h/7d。
 
 
 ## 验证状态（2026-11-05）
 
-`DSH_E2E_PATH=e2e/download_historical_data node scripts/e2e.mjs` → **29 passed / 22 files**。
+`DSH_E2E_PATH=e2e/download_historical_data node scripts/e2e.mjs` → **31 passed / 23 files**。
 真实下载：binance/usdm/BTCUSDT，模板默认 90d/1d 与 7d/1h 两条主链都跑通。
 
 | 故事 | 状态 | 截图 |
@@ -126,8 +127,8 @@ DSH_E2E_PATH=e2e/download_historical_data node scripts/e2e.mjs
 | S4 | ✅ | s4-symbol / s4-selected |
 | S5 | ✅（120 卡、50/页、搜索、六状态/chip） | s5-list / s5-pages / s5-search / s5-states / s9-truncated |
 | S6 | ✅（详情/空态/作用域/暂停/继续/删除/写失败） | s6-detail / s6-detail-empty / s6-scope / s6-pause / s6-resume / s6-delete |
-| S7 | ✅（五态 + blocked + 空态 + facts） | s7-coverage / s7-coverage-dialog / s7-coverage-states / s7-coverage-states-dialog / s7-coverage-empty / s7-coverage-facts |
-| S8 | ✅（市场健康/空态/错误、存储 loading/压缩/按市场） | s8-market / s8-storage / s8-market-health / s8-storage-matrix / s9-market-error / s9-storage-error |
+| S7 | ✅（五态 + blocked + 空态 + facts + 跳任务） | s7-coverage / s7-coverage-dialog / s7-coverage-states / s7-coverage-states-dialog / s7-coverage-empty / s7-coverage-facts / s7-coverage-to-task / s7-task-to-coverage |
+| S8 | ✅（市场/存储 + 跳覆盖） | s8-market / s8-storage / s8-market-health / s8-storage-matrix / s8-storage-to-coverage / s8-candidate-to-coverage / s9-market-error / s9-storage-error |
 | S9 | ✅（只读/整页失败/部分失败/truncated/慢读） | s9-readonly / s9-error / s9-partial / s9-partial-retry / s9-truncated / s9-slow-markets / s9-slow-series |
 | S10 | ✅（刷新/560px/中文/键盘） | s10-reload / s10-narrow / s10-narrow-dialog / s10-zh / s10-keyboard |
 

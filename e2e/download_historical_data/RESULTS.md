@@ -7,7 +7,7 @@ pnpm run build:all
 DSH_E2E_PATH=e2e/download_historical_data node scripts/e2e.mjs
 ```
 
-结果：**29 passed / 22 files**。
+结果：**31 passed / 23 files**。
 真实 DSH + 临时 `DSH_HOME`/工作区 + Chrome；真实下载用
 `binance / usdm / BTCUSDT`，模板默认 90d/1d 与 7d/1h 两条主链都跑通。
 
@@ -21,7 +21,7 @@ DSH_E2E_PATH=e2e/download_historical_data node scripts/e2e.mjs
 | S4 标的弹窗 | ✅ | `s4-symbol.png` `s4-selected.png` |
 | S5 任务列表分页/搜索/truncated/六状态 | ✅ | `s5-list.png` `s5-pages.png` `s5-search.png` `s5-states.png` `s9-truncated.png` |
 | S6 详情/空态/作用域/暂停/继续/删除 | ✅ | `s6-detail.png` `s6-detail-empty.png` `s6-scope.png` `s6-pause.png` `s6-resume.png` `s6-delete.png` |
-| S7 覆盖五态/blocked/空态/facts | ✅ | `s7-coverage.png` `s7-coverage-dialog.png` `s7-coverage-states.png` `s7-coverage-states-dialog.png` `s7-coverage-empty.png` `s7-coverage-facts.png` |
+| S7 覆盖五态/blocked/空态/facts/跳任务 | ✅ | `s7-coverage.png` `s7-coverage-dialog.png` `s7-coverage-states.png` `s7-coverage-states-dialog.png` `s7-coverage-empty.png` `s7-coverage-facts.png` `s7-coverage-to-task.png` `s7-task-to-coverage.png` |
 | S8 市场/存储 + 错误重试 | ✅ | `s8-market.png` `s8-storage.png` `s9-market-error.png` `s9-storage-error.png` |
 | S9 只读/整页/部分失败/skipped | ✅ | `s9-readonly.png` `s9-error.png` `s9-partial.png` `s9-partial-retry.png` `s9-truncated.png` |
 | S10 刷新/560px/中文/键盘 | ✅ | `s10-reload.png` `s10-narrow.png` `s10-narrow-dialog.png` `s10-zh.png` `s10-keyboard.png` |
