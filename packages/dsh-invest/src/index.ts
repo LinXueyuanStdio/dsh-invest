@@ -188,6 +188,13 @@ export type {
   InvestAction,
   InvestActionInfo,
 } from './shared/actions.ts';
+
+/**
+ * CLI 侧的契约版本要能被**值**读到:子插件/CLI 拿它对端点上记录的 `apiVersion`
+ * 做相等比较,只导出类型等于把比较逻辑留给每个调用方各写一遍。
+ */
+export { INVEST_API_VERSION } from './shared/actions.ts';
+export type { EndpointRecord } from './host/cli-endpoint.ts';
 export type { ActionRegistry } from './host/actions/registry.ts';
 export type {
   DetailConnect,
