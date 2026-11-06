@@ -432,6 +432,14 @@ export function ChartPage(props: ChartPageProps): ReactElement {
   }, [status.kind]);
 
   /*
+   * 语言变了:面板标题、动作文案这些在"应用贡献时"求值的字段要按新语言重算。
+   * 首帧 controller 还没建,`?.` 直接跳过。
+   */
+  useEffect(() => {
+    controllerRef.current?.refreshContributions?.();
+  }, [pageLocale]);
+
+  /*
    * 设置读取独立于文档:两者都失败时页面仍然要能画(各自 fail open)。重新读取
    * 只由对话框的重试驱动,所以这里以 `settingsReload` 为依赖,而不是每次渲染都读。
    */

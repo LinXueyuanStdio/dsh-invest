@@ -84,6 +84,11 @@ export interface ChartController {
   mount(element: HTMLElement): void;
   /** 卸载并释放订阅;幂等(错误边界可能让 cleanup 跑两次)。 */
   destroy(): void;
+  /**
+   * 重新应用图表贡献(标题/文案这类"应用时才求值"的字段变了)。
+   * 可选:测试替身与旧实现没有它。
+   */
+  refreshContributions?(): void;
   /** 同步快照。 */
   getState(): ChartState;
   /** 换标的。 */

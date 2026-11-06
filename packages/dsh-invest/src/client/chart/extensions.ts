@@ -50,6 +50,7 @@ import { mountOrderPanel } from './order-panel.ts';
 import { mountStockDetailPanel } from './stock-detail-panel.ts';
 import type { StockDetailChart } from '../components/stock-detail-panel.tsx';
 import { createDetailApi } from '../detail-api.ts';
+import { sharedDetailStream } from '../detail-stream.ts';
 import type { DetailSection } from '../../shared/detail.ts';
 import { currentWatchlistPanelView } from '../invest/panel-host.ts';
 import { basicSetup } from 'codemirror';
@@ -893,7 +894,8 @@ export function installVelaExtensions(): void {
    */
   chartContributionRegistry.panel({
     id: 'dsh-invest:watchlist',
-    title: copy('自选', 'Watchlist'),
+    // thunk:适配器在**应用时**求值,所以换语言后重新应用就能换标题。
+    title: () => copy('自选', 'Watchlist'),
     icon: 'dsh-watchlist',
     order: 10,
     /*
@@ -1368,6 +1370,7 @@ export function installVelaExtensions(): void {
         locale: bridgeOf()?.locale() ?? 'zh',
         api: createDetailApi({ locale: () => bridgeOf()?.locale() ?? 'zh' }),
         tabStore: detailTabStore(),
+        stream: sharedDetailStream(),
       });
       return {
         onChart: (next) => {

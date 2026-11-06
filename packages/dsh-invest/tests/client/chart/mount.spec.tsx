@@ -240,6 +240,8 @@ import {
   toVela,
 } from '../../../src/client/chart/vela-controller.ts';
 import { isActionErrorCode } from '../../../src/shared/actions.ts';
+import { configureVelaExtensions } from '../../../src/client/chart/extensions.ts';
+import { sidePanels } from '@luxalgo/vela/plugin';
 import { registerClientChartProvider } from '../../../src/client/chart/provider-registry.ts';
 import type { Drawing } from '../../../src/shared/document.ts';
 import type { IndicatorBar, IndicatorOutput, IndicatorEngine } from '../../../src/shared/indicator/engine.ts';
@@ -1231,5 +1233,26 @@ describe('画线映射', () => {
 
     const plain: SerializedDrawing = toVela({ id: 'd3', type: 'hline', points: [] });
     expect(fromVela(plain).label).toBeUndefined();
+  });
+});
+
+describe('语言与贡献文案', () => {
+  it('面板标题按当前语言求值:换语言后重新应用就换标题', () => {
+    let locale: 'zh' | 'en' = 'en';
+    configureVelaExtensions({
+      read: async () => ({ extensions: {}, revision: 0 }),
+      update: async () => {},
+      saveReplayInterval: () => {},
+      locale: () => locale,
+    });
+    const { controller } = mounted();
+    const titleOf = (): unknown =>
+      sidePanels().find((one) => one.id === 'dsh-invest--watchlist')?.title;
+    expect(titleOf()).toBe('Watchlist');
+    locale = 'zh';
+    controller.refreshContributions?.();
+    expect(titleOf()).toBe('自选');
+    controller.destroy();
+    configureVelaExtensions(undefined);
   });
 });
