@@ -1,6 +1,6 @@
 ---
 name: writing-e2e-ui-checks
-description: Use when you implemented or changed a UI surface in this repo (panel, dialog, tab, table, drawer) and must prove it in a real DSH page - writing a Playwright story that clicks through it, running that story against an isolated DSH, and opening the screenshots yourself. Triggers: e2e, Playwright, 截图, screenshot, 点击验证, 视觉回归, 真实浏览器, artifacts/e2e, 界面测试.
+description: 'Use when you implemented or changed a UI surface in this repo (panel, dialog, tab, table, drawer) and must prove it in a real DSH page - writing a Playwright story that clicks through it, running that story against an isolated DSH, and opening the screenshots yourself. Triggers: e2e, Playwright, 截图, screenshot, 点击验证, 视觉回归, 真实浏览器, artifacts/e2e, 界面测试.'
 ---
 
 # 给自己实现的界面补一条真实 e2e，并亲眼看截图
@@ -19,10 +19,11 @@ description: Use when you implemented or changed a UI surface in this repo (pane
 |---|---|
 | Playwright 全局配置（testDir / 串行 / 超时 / 产物目录） | [`playwright.config.ts`](../../../playwright.config.ts) |
 | 起隔离 DSH、注入带 token URL、调 Playwright | [`scripts/e2e.mjs`](../../../scripts/e2e.mjs) |
+| **套件索引与规则（先读）** | [`e2e/README.md`](../../../e2e/README.md) |
 | 交易故事 | [`e2e/trading/`](../../../e2e/trading/) |
 | 自选故事 | [`e2e/watchlist/`](../../../e2e/watchlist/) |
 | 同目录共用点击动作 | `e2e/<dir>/helpers.ts` |
-| 故事清单（写故事时同步更新） | `e2e/<dir>/README.md` |
+| 本套件的故事清单（写故事时同步更新） | `e2e/<dir>/README.md` |
 | 你实现的组件 | `packages/dsh-invest/src/client/components/`、`packages/dsh-invest-watchlist/src/client/components/` |
 | 界面双语文案（选择器用） | 同包 `src/client/i18nZh.ts` / `i18nEn.ts` |
 | DSH 真正加载的产物 | `packages/<pkg>/lib/`（**不是 `src/`**） |
@@ -80,11 +81,23 @@ createElement('div', { className: 'dsh-invest-my-dialog', 'data-testid': 'my-dia
 `dsh plugin --profile web add ...` 那一组加上包目录（`CORE_DIR`/`PLUGIN_DIR` 目前是单个常量，
 多插件时改成数组），否则页面里根本没有你的插件。
 
-命名：`NN-<kebab-slug>.spec.ts`，先看目录里已用掉的编号；`test.describe('US-<N> <中文标题>')`，测试标题写用户做了什么。共享动作加进 `helpers.ts`，**断言留在 spec 里**。
+命名：目录名与文件名都用 kebab-case，`NN-<kebab-slug>.spec.ts`，先看目录里已用掉的编号；`test.describe('US-<N> <中文标题>')`，测试标题写用户做了什么。共享动作加进 `helpers.ts`，**断言留在 spec 里**。
+
+编号只要求**唯一**，不要求连续：历史缺号不必补。也不要为了「整齐」重排既有故事 ——
+执行顺序按文件名字典序，重排会改故事之间的先后；真要重排就一次改到底，并先确认
+新旧字典序完全一致（2026-11 重排 `e2e/trading` 时就是这么保住顺序的）。
+
+**一个含 `*.spec.ts` 的目录 = 一个套件 = CI 矩阵里的一个 job**（`fixtures/` 与只有
+设计笔记的目录不算）。新增目录必须同时登记
+[`e2e/README.md`](../../../e2e/README.md) 和 [`.github/workflows/e2e.yml`](../../../.github/workflows/e2e.yml)
+的 `SUITES`（`plan` job 用 `path` 的目录名对账）。只写 spec 不登记，`plan` 会直接
+`exit 1`，整个 E2E workflow 在第一步就红。
 
 入口轨迹优先复用 helpers：`openChart` / `openTrading` / `openTradingAccounts`（`e2e/trading/helpers.ts`）、
 `openWatchlist`（`e2e/watchlist/helpers.ts`）；你的新面板如果挂在新入口下，先把「怎么走到入口」
-那几步加进 `helpers.ts`，再从故事里调用。
+那几步加进 `helpers.ts`，再从故事里调用。跨套件 import 是允许的（`charts` → `trading`，
+`stock-detail` / `providers` 又复用 `charts`），但改这些函数签名要全仓搜调用方 —— 它们没有
+TypeScript 项目覆盖，断了只会跑挂，不会在 `check` 里报错。
 
 ```ts
 /** 用户故事：<一句话轨迹>。 */
@@ -145,6 +158,9 @@ DSH_E2E_KEEP=1 pnpm run e2e:run
   `Already up to date` / profile 提示是正常噪音。
 - 用 `pnpm exec playwright ...`，不要 `npx playwright`（pnpm 隔离安装，npx 可能现装另一个版本）。
 - **不要并发跑两条 e2e**：DSH 单进程单工作区，`workers: 1`。
+- **`ccxt` 最后跑**：它是 `playwright.config.ts` 里独立的 project（`testIgnore`/`testMatch`），
+  因为故事会留下交易所连接、账户与策略；新套件默认进 `main` project，别把会改共享状态
+  的故事放进 `main` 的靠前位置。
 - **不要在 DSH Web 会话里随手 `pnpm dev:web`**：它会杀掉所有 `dsh web`，包括你正在对话的这个页面。
 - 快循环（已知 URL 时）：`DSH_E2E_URL='http://127.0.0.1:<port>/?token=...' DSH_E2E_RUN_ID=$(date +%s) pnpm exec playwright test --config playwright.config.ts e2e/watchlist/13-my-panel.spec.ts`。URL 必须带 token；不设 `DSH_E2E_RUN_ID` 时产物落在固定的 `artifacts/e2e/results`，容易看到上一次的旧图。
 - 需要真实模型的故事：`DSH_E2E_REAL_MODEL=1 DSH_E2E_REUSE_CREDENTIALS=1 ...`，普通运行会 skip。
@@ -201,8 +217,12 @@ read_image("/Users/<you>/<repo>/artifacts/e2e/results-1792.../watchlist-13-my-pa
 
 - 在 `e2e/<dir>/README.md` 的表格里加一行：故事、用户轨迹、关键断言 + 截图名。
   临时写来验证一次的故事删掉即可，不必进 README/CI；要留下的回归故事才做这一步。
-- 新目录要进 CI：截至 2026-10，[`.github/workflows/e2e.yml`](../../../.github/workflows/e2e.yml) 只跑 `DSH_E2E_PATH: e2e/watchlist`；不加就不会被 CI 跑。
-- `artifacts/` 已 gitignore，不要提交大图；把本次截图的路径贴进报告。
+- 新目录要进 CI：在 [`.github/workflows/e2e.yml`](../../../.github/workflows/e2e.yml) 的 `SUITES`
+  里登记 `path`。`plan` job 会拿磁盘目录对账，漏登记直接 `exit 1`。push/PR 默认只跑
+  `watchlist`，其余套件在手动 `suites=all` 或显式列 id 时才跑。
+- 截图只进 `artifacts/`（已 gitignore）：不要提交大图，也不要写 `e2e/<dir>/screenshots/`
+  —— 它同样在 gitignore 里，而且固定路径会在每次运行后改写工作区、让旧图看起来像这次的证据。
+  套件的 `shot()` 必须是 `testInfo.outputPath()` 的薄包装。把本次截图的路径贴进报告。
 - 纯逻辑/边界情况仍归 `tests/` 的 vitest；e2e 只留「用户在真实页面上走一遍」的故事。
 
 ## 常见错误
@@ -211,6 +231,8 @@ read_image("/Users/<you>/<repo>/artifacts/e2e/results-1792.../watchlist-13-my-pa
 |---|---|
 | 跑完只看终端绿 | 界面可能空白/错位。必须打开本次 PNG。 |
 | `page.screenshot({ path: 'foo.png' })` | 落在 cwd，且下次失败还留着旧图。用 `testInfo.outputPath()`。 |
+| 往 `e2e/<dir>/screenshots/` 写图 | 每次运行都改写工作区，旧图还会被当成这次证据。用 `testInfo.outputPath()` / 套件 `shot()`。 |
+| 新目录只写 spec、不登记 CI | `plan` job 用目录名对账，直接 `exit 1`；同时补 `e2e/README.md` 的索引。 |
 | 写死 `127.0.0.1:43120` 或 token | 每次启动都变。用 helpers 的 `appUrl()` / `DSH_E2E_URL`。 |
 | 只跑 `e2e:run` 就说改好了 | DSH 加载 `lib/`；先 `pnpm run e2e` 或 `pnpm run build:all`。 |
 | 改完 `src/` 没重启 host 半 | host 改动必须重启 `dsh`；浏览器半才刷新页面。 |
@@ -227,5 +249,6 @@ read_image("/Users/<you>/<repo>/artifacts/e2e/results-1792.../watchlist-13-my-pa
 - [ ] 用隔离运行跑过（或说明了为何用已知 URL 的快循环）。
 - [ ] 打开了**本次** `results-<RUN_ID>` 下的 PNG，并逐条核对了上面的 7 项。
 - [ ] 失败现场（`error-context.md`）看过；没有把旧图当证据。
-- [ ] README 故事表已更新；新目录已进 CI 的 `DSH_E2E_PATH`。
+- [ ] `e2e/<dir>/README.md` 故事表已更新；新目录已在 `e2e/README.md` 与 CI 的 `SUITES` 登记。
+- [ ] 截图全部走 `testInfo.outputPath()` / `shot()`，没有写进 `e2e/**/screenshots/`。
 - [ ] 没有留下临时 spec、硬编码 URL、被改脏的 `settings.json`/`watchlist.json`。
