@@ -60,23 +60,6 @@ describe('面板适配器', () => {
     expect(received?.isConnected).toBe(false);
   });
 
-  it('persistedId 沿用旧的持久化 panel id（迁移用），否则按 id 派生', () => {
-    const { seam, seen } = makeSeam();
-    applyPanel({
-      id: 'dsh-invest:watchlist', persistedId: 'dsh-invest-watchlist',
-      title: 'Watchlist', icon: 'i', mount: () => {},
-    }, { seam, apiFor: () => api, dockStripFor: () => () => () => {}, warn: () => {} });
-    expect(seen[0]!.id).toBe('dsh-invest-watchlist');
-
-    const bad = makeSeam();
-    const warn = vi.fn();
-    applyPanel({
-      id: 'p:x', persistedId: 'Not Valid', title: 'X', icon: 'i', mount: () => {},
-    }, { seam: bad.seam, apiFor: () => api, dockStripFor: () => () => () => {}, warn });
-    expect(bad.seen[0]!.id).toBe('p--x');
-    expect(warn).toHaveBeenCalled();
-  });
-
   it('fill: 松开 Vela 面板 body 的内边距与滚动，销毁时还原', () => {
     const { seam, seen } = makeSeam();
     const body = document.createElement('div');

@@ -37,7 +37,7 @@ test.describe('US-7 投资 tab 里的富自选表', () => {
     await expect(page.locator('body')).toContainText(/数据源|Data source|Source BINANCE|Data window/, { timeout: 20_000 });
 
     // 图表工具栏上的「自选」侧栏按钮（不是自选 tab 里的分组按钮）。
-    const toggle = page.locator('#vela-tool-vela-widget-panel-dsh-invest-watchlist');
+    const toggle = page.locator('#vela-tool-vela-widget-panel-dsh-invest--watchlist');
     await expect(toggle).toBeVisible();
     if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click();
 
