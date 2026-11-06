@@ -149,3 +149,20 @@ describe('outcomeOf', () => {
     }
   });
 });
+
+describe('嵌套拒绝的 message 兜底', () => {
+  it('没有 message 时按码补一句，而不是空行', () => {
+    const out = outcomeOf({ ok: true, result: { ok: false, code: 'not-operator' } });
+    expect(out).toEqual({
+      kind: 'nested',
+      code: 'not-operator',
+      message: '动作被拒绝（not-operator）',
+    });
+    expect(exitCodeOfOutcome(out)).toBe(3);
+  });
+
+  it('message 是空串时同样兜底', () => {
+    const out = outcomeOf({ ok: true, result: { ok: false, code: 'read-only', message: '' } });
+    expect(out).toMatchObject({ kind: 'nested', message: '动作被拒绝（read-only）' });
+  });
+});

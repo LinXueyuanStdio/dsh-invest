@@ -113,59 +113,76 @@ export async function spawnHost(options: SpawnHostOptions): Promise<SpawnedHost>
   });
 
   let pid: number;
-  try {
-    pid = await waitForPid(child, bin, options.startTimeoutMs);
-  } catch (error) {
-    // 没起成：父进程这份 fd 必须关掉，否则它会保活 CLI（`--keep` 时尤其致命）；
-    // 空的临时日志也没有留下来的价值。
-    closeLog(log);
-    if (log !== undefined) rmSync(log.tempPath, { force: true });
-    throw error;
-  }
-  // 子进程已经 dup 了 fd，父进程这份不再需要 —— 留着会让 `--keep` 的 CLI 退不出去。
-  closeLog(log);
-  // 日志名要带 pid，而 pid 是 spawn 之后才知道的，所以先写临时名再改名。
-  const logPath = log === undefined ? undefined : finalizeLog(log, pid);
-  const endpointFile = join(dshHome(env), 'invest', 'hosts', `${pid}.json`);
+  /*
+   * 起点必须在 `waitForPid` **之前**:那条等待自己也吃 `startTimeoutMs`,若起点
+   * 取在它之后,总预算就变成两倍。
+   */
   const startedAt = Date.now();
+  /*
+   * spawn 之后、端点记录出现之前,宿主还不归 `attach` 的信号守卫管。这个窗口里
+   * 被杀,子进程必须当场 SIGKILL —— 它已经起来了,会握着湖写锁。成功交出宿主面
+   * 之后摘下:此后由 `attach` 的守卫负责优雅收进程。
+   */
+  const releaseSignals = guardSignals(child);
 
-  for (;;) {
-    const record = await readEndpoint(endpointFile);
-    if (record !== undefined) {
-      detach(child);
-      return {
-        pid,
-        origin: record.origin,
-        token: record.token,
-        ...(logPath === undefined ? {} : { logPath }),
-        stop: () => stop(child),
-      };
+  try {
+    try {
+      pid = await waitForPid(child, bin, options.startTimeoutMs);
+    } catch (error) {
+      // 没起成：父进程这份 fd 必须关掉，否则它会保活 CLI（`--keep` 时尤其致命）；
+      // 空的临时日志也没有留下来的价值。
+      closeLog(log);
+      if (log !== undefined) rmSync(log.tempPath, { force: true });
+      throw error;
     }
+    // 子进程已经 dup 了 fd，父进程这份不再需要 —— 留着会让 `--keep` 的 CLI 退不出去。
+    closeLog(log);
+    // 日志名要带 pid，而 pid 是 spawn 之后才知道的，所以先写临时名再改名。
+    const logPath = log === undefined ? undefined : finalizeLog(log, pid);
+    const endpointFile = join(dshHome(env), 'invest', 'hosts', `${pid}.json`);
 
-    if (spawnError !== undefined) {
-      throw new SpawnError(
-        'spawn-failed',
-        `起不了宿主 ${bin}：${spawnError.message}（PATH 里有 dsh 吗？）${failureDetail(tail, logPath)}`,
-      );
+    for (;;) {
+      const record = await readEndpoint(endpointFile);
+      if (record !== undefined) {
+        detach(child);
+        return {
+          pid,
+          origin: record.origin,
+          token: record.token,
+          ...(logPath === undefined ? {} : { logPath }),
+          stop: () => stop(child),
+        };
+      }
+
+      if (spawnError !== undefined) {
+        throw new SpawnError(
+          'spawn-failed',
+          `起不了宿主 ${bin}：${spawnError.message}（PATH 里有 dsh 吗？）${failureDetail(tail, logPath)}`,
+        );
+      }
+
+      if (closed !== undefined) {
+        throw new SpawnError(
+          'exited',
+          `宿主进程在写出端点记录之前退出了（${describeExit(closed)}）${failureDetail(tail, logPath)}`,
+        );
+      }
+
+      if (Date.now() - startedAt >= options.startTimeoutMs) {
+        // 起不来就收掉：一个半启动的宿主会握着湖写锁，下一条命令就会撞上它。
+        await stop(child);
+        throw new SpawnError(
+          'timeout',
+          `宿主（pid ${pid}）在 ${options.startTimeoutMs}ms 内没有写出端点记录：${endpointFile}`
+            + `（首次加载插件可能较慢；若一直不出现，检查 profile 里是否装了 dsh-invest）`
+            + `${failureDetail(tail, logPath)}`,
+        );
+      }
+
+      await delay(POLL_INTERVAL_MS);
     }
-
-    if (closed !== undefined) {
-      throw new SpawnError(
-        'exited',
-        `宿主进程在写出端点记录之前退出了（${describeExit(closed)}）${failureDetail(tail, logPath)}`,
-      );
-    }
-
-    if (Date.now() - startedAt >= options.startTimeoutMs) {
-      // 起不来就收掉：一个半启动的宿主会握着湖写锁，下一条命令就会撞上它。
-      await stop(child);
-      throw new SpawnError(
-        'timeout',
-        `宿主（pid ${pid}）在 ${options.startTimeoutMs}ms 内没有写出端点记录：${endpointFile}${failureDetail(tail, logPath)}`,
-      );
-    }
-
-    await delay(POLL_INTERVAL_MS);
+  } finally {
+    releaseSignals();
   }
 }
 
@@ -290,6 +307,40 @@ function detach(child: ChildProcess): void {
 function unref(stream: unknown): void {
   const handle = stream as { unref?: () => void } | null;
   if (handle !== null && typeof handle.unref === 'function') handle.unref();
+}
+
+/** 进程信号 → 退出码（128 + 信号编号的惯例）。 */
+const STOP_SIGNALS: readonly { signal: NodeJS.Signals; code: number }[] = [
+  { signal: 'SIGHUP', code: 129 },
+  { signal: 'SIGINT', code: 130 },
+  { signal: 'SIGTERM', code: 143 },
+];
+
+/**
+ * spawn 等待窗口里的终止守卫。
+ *
+ * 这个窗口里宿主还没有端点记录、也还没交给 `attach` —— 没有守卫时一次 Ctrl-C
+ * 就会留下一个握着湖写锁的孤儿,下一条命令于是得到「升级 dsh-invest」的误导建议。
+ * 所以收到信号立刻 SIGKILL(SIGTERM + 优雅等待在这里没有意义:CLI 马上就要退出),
+ * 再按惯例退出。返回的清理函数在成功与失败两条路上都要调用。
+ */
+function guardSignals(child: ChildProcess): () => void {
+  const handlers = STOP_SIGNALS.map(({ signal, code }) => {
+    const handler = (): void => {
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // 已经退出:没有东西可收。
+      }
+      process.exit(code);
+    };
+    process.once(signal, handler);
+    return { signal, handler };
+  });
+
+  return () => {
+    for (const { signal, handler } of handlers) process.removeListener(signal, handler);
+  };
 }
 
 /** SIGTERM → 等 5s → SIGKILL。只用于自己起的宿主。 */

@@ -65,6 +65,7 @@ export async function attach(
 
   const client = connect(found.connection, {
     ...(io.fetchImpl === undefined ? {} : { fetchImpl: io.fetchImpl }),
+    ...(globals.timeoutMs === undefined ? {} : { timeoutMs: globals.timeoutMs }),
     rediscover: async () => {
       const again = await discover(discoveryOptions(globals, io, workspace, false));
       return again.ok ? again.connection : undefined;

@@ -19,6 +19,16 @@ export const CLI_API_MAJOR = 1;
 /** 插件路由前缀。端点记录里的 `origin` 是 webServer 的根，路由挂在它下面。 */
 const ROUTE_PREFIX = '/dsh-invest';
 
+/**
+ * 单次请求的默认上限（毫秒）。
+ *
+ * `--timeout` 没给时用它：没有上限的话，一个卡住的宿主（进程还在、但永远不回
+ * 响应）会把整条命令挂死 —— 而帮助里早就写着 `--timeout` 是「请求的超时」。
+ * 30s 与 `--start-timeout` 同量级；动作自己要多久由动作的 `timeoutMs` 决定，
+ * 这里是传输层的兜底。
+ */
+export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+
 /** 拿到宿主的三种方式 + CLI 自己起的那个。 */
 export type HostMode = 'url' | 'env' | 'file' | 'spawned';
 
@@ -75,6 +85,13 @@ export interface HostClientOptions {
   /** 测试注入；生产路径用全局 fetch。 */
   fetchImpl?: typeof fetch;
   /**
+   * 单次请求的上限（`--timeout`，毫秒）。缺省用 {@link DEFAULT_REQUEST_TIMEOUT_MS}。
+   *
+   * 每条请求各算各的预算:发现之后的一条 `list` 与一条 `dispatch` 不该共用一个
+   * 总时限 —— 一个慢动作会把后面还没发的请求也饿死。
+   */
+  timeoutMs?: number;
+  /**
    * 令牌换代：宿主重启后令牌变，遇到 401/403 时重新发现一次。返回 undefined
    * 表示重新发现也找不到，直接 auth 失败。
    */
@@ -102,12 +119,39 @@ export function hostUrl(origin: string, path: string): string {
  */
 export function connect(connection: HostConnection, options: HostClientOptions = {}): HostClient {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
   let current = connection;
+
+  /**
+   * 给一次 fetch 加**硬上限**。
+   *
+   * 只挂 `AbortSignal` 不够:一个自定义的/行为不对的 fetch 可以完全无视 signal,
+   * 于是请求永远不落地。所以计时器那条腿必须自己 reject(超时是「没走完这次
+   * HTTP」,按 `unreachable` 报)。abort 是第二道保险,让真 fetch 尽早释放连接。
+   */
+  async function fetchWithDeadline(url: string, init: RequestInit): Promise<Response> {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const expired = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new HostError('unreachable', `请求宿主超时（${timeoutMs}ms）：${url}`));
+      }, timeoutMs);
+    });
+    try {
+      return await Promise.race([
+        fetchImpl(url, { ...init, signal: controller.signal }),
+        expired,
+      ]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  }
 
   async function send(path: string, init: RequestInit, retried: boolean): Promise<Response> {
     let response: Response;
     try {
-      response = await fetchImpl(hostUrl(current.origin, path), {
+      response = await fetchWithDeadline(hostUrl(current.origin, path), {
         ...init,
         headers: {
           'x-dsh-invest-token': current.token,
@@ -115,6 +159,8 @@ export function connect(connection: HostConnection, options: HostClientOptions =
         },
       });
     } catch (error) {
+      // 超时已经是 HostError:别再包一层「连不上宿主」把它自己的话盖掉。
+      if (error instanceof HostError) throw error;
       throw new HostError('unreachable', `连不上宿主 ${current.origin}：${describeError(error)}`, {
         cause: error,
       });

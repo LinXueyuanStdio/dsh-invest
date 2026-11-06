@@ -116,7 +116,8 @@ export function exitCodeOfOutcome(outcome: OUTCOME): number {
 /**
  * 业务拒绝的判据只要求 `ok === false` 且 `code` 是字符串 —— 拒绝词表不归这里管,
  * 也不该管:核心不认识交易/回测的拒绝码,拿一份白名单只会让新码静默变成功。
- * `message` 缺失时给空串,不把 `undefined` 渲染进输出。
+ * `message` 缺失时按码补一句:失败必须有一行可读的话,空行会让 `--json` 之外
+ * 的输出看起来像命令什么都没做。
  */
 function nestedRejectionOf(value: unknown): { code: string; message: string } | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
@@ -125,6 +126,9 @@ function nestedRejectionOf(value: unknown): { code: string; message: string } | 
   if (typeof candidate.code !== 'string') return undefined;
   return {
     code: candidate.code,
-    message: typeof candidate.message === 'string' ? candidate.message : '',
+    message:
+      typeof candidate.message === 'string' && candidate.message !== ''
+        ? candidate.message
+        : `动作被拒绝（${candidate.code}）`,
   };
 }

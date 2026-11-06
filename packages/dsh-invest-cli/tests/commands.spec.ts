@@ -415,3 +415,47 @@ it('doctor：--url 连的宿主显示 mode url、pid 未知、令牌来源是 --
   expect(text).toContain('pid 未知');
   expect(text).toContain('token      --token');
 });
+
+it('list --json 也受 --fields 约束（与文本模式同一套投影）', async () => {
+  const { io, out } = capture();
+
+  expect(await main(['list', '--json', '--fields', 'actions'], io)).toBe(0);
+  expect(JSON.parse(out.join(''))).toEqual({ actions: ACTIONS });
+
+  out.length = 0;
+  expect(await main(['list', '--fields', 'apiVersion'], io)).toBe(0);
+  expect(out.join('')).toContain('apiVersion: 1');
+  expect(out.join('')).not.toContain('account');
+});
+
+it('内置命令撞上动作名时，错误指向 dsh-invest call <name>', async () => {
+  const { io, err } = capture();
+
+  // `list.foo` 的投影正好是 `dsh-invest list foo`，但 `list` 是内置命令 ——
+  // 唯一能到达它的入口是 call，提示必须说出这一条。
+  expect(await main(['list', 'foo'], io)).toBe(2);
+  expect(err.join('')).toContain('dsh-invest call list.foo');
+
+  const doctor = capture();
+  expect(await main(['doctor', 'run'], doctor.io)).toBe(2);
+  expect(doctor.err.join('')).toContain('dsh-invest call doctor.run');
+});
+
+it('doctor 拒绝多余的开关（exit 2），--group run 不会再静默成功', async () => {
+  const group = capture();
+  expect(await main(['doctor', '--group', 'run'], group.io)).toBe(2);
+  expect(group.out).toEqual([]);
+  expect(group.err.join('')).toContain('--group');
+});
+
+it('doctor：宿主只回了命中率、没回 root/readOnly 时说「未回报」', async () => {
+  health = { ok: true, lake: { hitRate: 0.5 } };
+  const { io, out } = capture();
+
+  expect(await main(['doctor'], io)).toBe(0);
+
+  const text = out.join('');
+  expect(text).toContain('未回报');
+  // 关键是不能把「没报」读成「能写」。
+  expect(text).not.toContain('readOnly: false');
+});

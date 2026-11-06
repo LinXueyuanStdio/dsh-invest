@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 
 import { isAlive } from '../src/endpoint.ts';
-import { spawnHost } from '../src/spawn.ts';
+import { spawnHost, type SpawnedHost } from '../src/spawn.ts';
 
 /**
  * spawn 的测试用**假 dsh**：一个可执行的 Node 脚本，按宿主的约定写出端点记录。
@@ -15,8 +15,11 @@ import { spawnHost } from '../src/spawn.ts';
  */
 
 const tempDirs: string[] = [];
+/** 起成功过的宿主:用例断言失败时 afterEach 兜底收掉,不留 node 进程与活 interval。 */
+const running: SpawnedHost[] = [];
 
 afterEach(async () => {
+  await Promise.all(running.splice(0).map((host) => host.stop().catch(() => undefined)));
   await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
@@ -32,6 +35,16 @@ async function fakeDsh(body: string): Promise<{ dir: string; bin: string }> {
   const bin = join(dir, 'dsh');
   await writeFile(bin, body, { mode: 0o755 });
   return { dir, bin };
+}
+
+/**
+ * `spawnHost` 的用例包装:成功起出来的宿主登记到 `running`,失败不登记
+ * (spawn 自己已经收掉了半启动的子进程)。
+ */
+async function startHost(options: Parameters<typeof spawnHost>[0]): Promise<SpawnedHost> {
+  const host = await spawnHost(options);
+  running.push(host);
+  return host;
 }
 
 /** 轮询一个文件直到它包含某段文本（宿主的日志写入比端点记录晚）。 */
@@ -65,7 +78,7 @@ it('起子进程、把 profile/workspace 传下去、等端点记录；stop() �
   const bin = join(dir, 'dsh');
   await writeFile(bin, COOPERATIVE, { mode: 0o755 });
 
-  const host = await spawnHost({
+  const host = await startHost({
     profile: 'web',
     workspace: '/tmp/ws',
     startTimeoutMs: 3000,
@@ -95,7 +108,7 @@ for (let i = 1; i <= 25; i += 1) console.error('stderr-' + String(i).padStart(2,
 process.exit(3);
 `);
 
-  const failure = await spawnHost({
+  const failure = await startHost({
     profile: 'web',
     workspace: '/tmp/ws',
     startTimeoutMs: 3000,
@@ -117,7 +130,7 @@ process.exit(3);
 
 it('桌面 profile 直接拒绝：那条归 Electron 应用管，不 spawn', async () => {
   let spawned = false;
-  const failure = await spawnHost({
+  const failure = await startHost({
     profile: 'desktop',
     workspace: '/tmp/ws',
     startTimeoutMs: 100,
@@ -143,7 +156,7 @@ process.on('SIGTERM', () => process.exit(0));
 setInterval(() => {}, 1000);
 `);
 
-  const failure = await spawnHost({
+  const failure = await startHost({
     profile: 'web',
     workspace: '/tmp/ws',
     startTimeoutMs: 200,
@@ -157,6 +170,9 @@ setInterval(() => {}, 1000);
   const message = (failure as Error).message;
   expect(message).toContain('200');
   expect(message).toContain('端点记录');
+  // spec §4.1 的第二种最常见失败也得有一句人话:端点始终不出现可能只是没装插件。
+  expect(message).toContain('profile');
+  expect(message).toContain('dsh-invest');
 
   // 超时的子进程不能留在机器上：它会握着湖写锁，下一次命令就会撞上它。
   // pid 从错误信息里取 —— 那条信息本来就得说清"哪个进程没收掉"。
@@ -183,7 +199,7 @@ process.on('SIGTERM', () => process.exit(0));
 setInterval(() => {}, 1000);
 `);
 
-  const host = await spawnHost({
+  const host = await startHost({
     profile: 'web',
     workspace: '/tmp/ws',
     startTimeoutMs: 3000,

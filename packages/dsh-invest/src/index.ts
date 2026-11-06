@@ -39,7 +39,8 @@ import { join } from 'node:path';
 import { appendFile, mkdir } from 'node:fs/promises';
 import { WebSocket as WsWebSocket, WebSocketServer } from 'ws';
 import { type ConfigInput, resolvePrefs, type InvestPrefs } from './config.ts';
-import { createBroker } from './host/actions/broker.ts';
+import { createBroker, thrownCode } from './host/actions/broker.ts';
+import { validateArgs } from './host/actions/args.ts';
 import { provideInvestActions } from './host/actions/invest-actions.ts';
 import { createActionRegistry, type ActionRegistry } from './host/actions/registry.ts';
 import { registerInvestActionTool, type ToolsLike } from './host/actions/tool.ts';
@@ -550,7 +551,7 @@ export interface HostActionFace {
   /**
    * 执行一条动作。
    * @param name - 动作名。
-   * @param args - 已预校验的参数。
+   * @param args - 实参;这一层按动作声明的 schema 预校验。
    * @param context - 调用方的工作区与会话线索。
    * @returns 结果信封;名字不存在时为 `action-unknown`。
    */
@@ -565,6 +566,11 @@ export interface HostActionFace {
  *
  * `run()` 对未知名字回失败信封而不是抛:`action-unknown` 是「这个名字不存在」,
  * 而 `script-error` 是「运行时炸了」,CLI 靠这个区别决定要不要重试。
+ *
+ * 参数预校验与带码错误的翻译**必须在**这里做一次,不能留给路由:路由只认得
+ * HTTP,把一切抛错折成 `script-error`;而 `stale-revision`(冲突,退出 9)、
+ * `bad-args`(用法,退出 2)、`engine-missing`(没有这个能力,退出 8)都是
+ * 动作**自己**说的,把它们压成一个码会让 agent 丢掉据以决策的信息。
  * @param registry - 宿主动作注册表。
  * @returns 动作面。
  */
@@ -576,8 +582,14 @@ export function actionFaceOf(registry: ActionRegistry): HostActionFace {
       if (action === undefined || action.side !== 'host') {
         return failure('action-unknown', `没有这个宿主动作:${name}。`);
       }
-      // 执行体允许抛(它不必认识结果信封):路由那一层把异常折成 script-error。
-      return { ok: true, result: await action.run(args, context) };
+      const invalid = validateArgs(action.args, args);
+      if (invalid !== undefined) return failure('bad-args', invalid);
+      try {
+        return { ok: true, result: await action.run(args, context) };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return failure(thrownCode(error) ?? 'script-error', `${action.name} 执行失败:${message}`);
+      }
     },
   };
 }
@@ -2743,18 +2755,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
        */
       const token = randomBytes(16).toString('hex');
       let endpointFile: string | undefined;
-      /** `readOnly` / `writerPid` 都从湖运行时现取:不另造一个湖访问器。 */
-      const lakeFaceOf = (): { root: string; readOnly: boolean; writerPid?: number } | undefined => {
-        // 湖缓存没打开时 `deps()` 是 undefined:那时说不清根与只读状态,不如不说。
-        const deps = lakeRuntime.deps();
-        if (deps === undefined) return undefined;
-        const writerPid = deps.writerPid();
-        return {
-          root: deps.root,
-          readOnly: deps.readOnly(),
-          ...(writerPid === undefined ? {} : { writerPid }),
-        };
-      };
       const dispose = webServer.register({
         kind: 'prefix',
         path: ROUTE_PREFIX,
@@ -2781,7 +2781,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
            */
           actions: actionFaceOf(hostActions),
           cliToken: token,
-          lakeFace: lakeFaceOf,
+          // 只读视图,不走 `deps()`:后者会建 lake.sqlite,而 GET /health 不该写盘。
+          lakeFace: () => lakeRuntime.face(),
           /*
            * 客户端诊断落盘。按会话解析工作区，落到 `<workspace>/.dsh-invest/client.log`。
            * 目录不存在就建 —— 这个口子要能在「别的什么都没跑起来」时也能写。

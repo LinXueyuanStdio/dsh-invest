@@ -56,14 +56,18 @@ export async function main(argv: readonly string[], io: IO): Promise<number> {
     // 无参数 = list。
     case undefined:
       return runList([], raw, globals, io);
-    case 'version':
-      return runVersion(io);
+    case 'version': {
+      const extra = extraArgsOf(name, command.slice(1), raw);
+      return extra === undefined ? runVersion(io) : fail(io, globals, EXIT.usage, extra);
+    }
     case 'help':
       return runHelp(command.slice(1), raw, globals, io);
     case 'list':
       return runList(command.slice(1), raw, globals, io);
-    case 'doctor':
-      return runDoctor(globals, io);
+    case 'doctor': {
+      const extra = extraArgsOf(name, command.slice(1), raw);
+      return extra === undefined ? runDoctor(globals, io) : fail(io, globals, EXIT.usage, extra);
+    }
     case 'call':
       return runCall(command.slice(1), raw, globals, io);
     default:
@@ -95,6 +99,27 @@ const BUILTINS = new Set(['version', 'help', 'list', 'doctor', 'call']);
 
 function helpTooLong(command: readonly string[]): string {
   return `help 最多接受「组 子命令」两段：${command.join(' ')}`;
+}
+
+/**
+ * `version` / `doctor` 只接受零参数：多一个裸 token 或开关都是敲错了。
+ *
+ * 动作名可以恰好长成 `version.x` / `doctor.x`，命令面于是与 builtin 撞名 ——
+ * 这里顺手指出唯一可行的入口（`call`），否则用户只会看到一句「不接受参数」，
+ * 而真正想调的那条动作仍然够不着。
+ */
+function extraArgsOf(
+  name: string,
+  rest: readonly string[],
+  raw: readonly string[],
+): string | undefined {
+  if (rest.length > 0) {
+    const first = rest[0] ?? '';
+    const callHint = first === '' ? '' : `；若它是一条动作，用 dsh-invest call ${name}.${first}`;
+    return `${name} 不接受位置参数：${rest.join(' ')}${callHint}`;
+  }
+  if (raw.length > 0) return `${name} 不认识的参数：${raw.join(' ')}`;
+  return undefined;
 }
 
 /** `call <name>`：逃生门，任何宿主动作都能用，含没有干净投影的。 */
