@@ -55,6 +55,10 @@ it('renderJson 是两空格缩进的 JSON，无尾随换行', () => {
   expect(renderJson(null)).toBe('null');
 });
 
+it('renderJson 把 undefined 落成 JSON 的 null，不把非字符串交给 stdout', () => {
+  expect(renderJson(undefined)).toBe('null');
+});
+
 // ── renderText：对象 ─────────────────────────────────────────────────────
 
 it('对象按 key: value 渲染，值按最长键对齐', () => {
@@ -114,6 +118,16 @@ it('超过 40 字符的格子截成 39 字符加省略号', () => {
 it('恰好 40 字符的格子不截断', () => {
   const exact = 'y'.repeat(40);
   expect(renderText([{ note: exact }])).toBe(`note\n${exact}`);
+});
+
+it('格子里的换行转义成一行，表的行数不漂移', () => {
+  const text = renderText([{ note: 'a\nb' }, { note: 'c' }]);
+  expect(text).toBe('note\na\\nb\nc');
+  expect(text.split('\n')).toHaveLength(3);
+});
+
+it('格子里的 \\r 与 \\t 同样转义', () => {
+  expect(renderText([{ note: 'a\tb\rc' }])).toBe('note\na\\tb\\rc');
 });
 
 it('标量数组一行一个，null 与空数组有话说', () => {

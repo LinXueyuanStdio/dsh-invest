@@ -44,7 +44,9 @@ export function renderText(value: unknown): string {
 }
 
 export function renderJson(value: unknown): string {
-  return JSON.stringify(value, null, 2);
+  // 动作结果里 `undefined` 是合法值（`{ ok: true, result: undefined }`），但 stdout
+  // 只收字符串；JSON 没有 undefined，写成 `null` 比把非字符串交给 `write` 安全。
+  return JSON.stringify(value, null, 2) ?? 'null';
 }
 
 type Row = Record<string, unknown>;
@@ -132,7 +134,10 @@ function renderRecord(record: Row, indent: number): string {
 /** 表格与对象里的单行值；嵌套容器用紧凑 JSON，免得表格被换行撕开。 */
 function cellText(value: unknown): string {
   if (value === null || value === undefined) return NO_VALUE;
-  if (typeof value === 'string') return value;
+  if (typeof value === 'string') {
+    // 单元格里的换行会凭空多出一整行、让后面的列错位；控制字符必须当场显形。
+    return value.replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/\t/g, '\\t');
+  }
   if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
     return String(value);
   }
