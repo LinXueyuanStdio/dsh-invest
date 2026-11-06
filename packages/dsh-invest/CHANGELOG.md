@@ -38,6 +38,13 @@
   `invest_action` 工具经 `list_actions` 在运行期发现；`ActionRegistry` / `InvestAction` /
   `InvestActionInfo` / `ActionRunContext` / `ActionResult` / `ActionErrorCode`
   已从主入口导出。首个消费者是 `dsh-invest-watchlist` 的 `watchlist.*`。
+- **详情进动作面**：新增 `detail.read`（`news` / `profile` / `depth`，按 provider
+  优先级回退；简况先给段落目录，传 `sectionIds` 读正文）与 `detail.providers`
+  （谁覆盖这只标的、为什么 `not-covered`）。数据仍由 `ctx.investDetails` 的 provider
+  提供，核心只做选源/缓存/错误归一；不新增 market 知识。
+- **`list_actions` 的完整性与窄化**：动作数已过百，按普通结果 4000 字符渲染会把后半张
+  清单（设置/图表/回测/下载/详情）静默截掉。清单现在有自己的字符预算，并新增
+  `args.query`（按动作名/标题过滤）；找能力不必再靠猜 `list_actions` 的结果顺序。
 
 ### Changed (breaking)
 

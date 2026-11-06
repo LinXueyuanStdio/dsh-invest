@@ -111,6 +111,43 @@ describe('list_actions 与合并清单', () => {
     expect(manifest.indicatorEngines).toEqual([]);
   });
 
+  test('query 按名称/标题过滤,匹配到的动作仍带完整参数 schema', async () => {
+    const broker = makeBroker({
+      host: [
+        hostAction('detail.read', { title: '读一个标的的详情' }),
+        hostAction('detail.providers', { title: '列出详情数据源' }),
+        hostAction('trade.place', { title: '下一张订单' }),
+      ],
+    });
+    const byName = manifestOf(await invoke(broker, { name: 'list_actions', args: { query: 'detail' } }));
+    expect(byName.actions.map((action) => action.name)).toEqual(['detail.read', 'detail.providers']);
+    expect(byName.actions[0]?.args).toEqual({ type: 'object' });
+    // 标题也参与匹配:agent 不需要知道确切的动作名才能找到能力。
+    const byTitle = manifestOf(await invoke(broker, { name: 'list_actions', args: { query: '订单' } }));
+    expect(byTitle.actions.map((action) => action.name)).toEqual(['trade.place']);
+    // 没有命中时是一份空清单,而不是把全部动作倒出来。
+    const none = manifestOf(await invoke(broker, { name: 'list_actions', args: { query: 'zzz' } }));
+    expect(none.actions).toEqual([]);
+  });
+
+  test('清单超预算时降级为名字+标题并明说用 query,而不是静默截断', async () => {
+    const bulkArgs = { type: 'object', description: 'x'.repeat(400) };
+    const host = Array.from({ length: 80 }, (_, index) =>
+      hostAction(`bulk.${index}`, { args: bulkArgs }));
+    const broker = makeBroker({ host });
+    const result = await invoke(broker, { name: 'list_actions' });
+    if (!result.ok) throw new Error(result.message);
+    const body = result.result as {
+      actions: Array<Record<string, unknown>>;
+      hint?: string;
+    };
+    // 一条不少:名字与标题仍在,参数 schema 摘掉并指向 query。
+    expect(body.actions).toHaveLength(80);
+    expect(body.actions[0]?.['name']).toBe('bulk.0');
+    expect(body.actions[0]).not.toHaveProperty('args');
+    expect(body.hint).toContain('query');
+  });
+
   test('有客户端面时带上 connected 与 paths', async () => {
     const face: ClientFace = {
       connected: () => true,
@@ -782,6 +819,7 @@ describe('apply 的接线', () => {
       'run.status', 'run.list', 'run.report', 'run.logs', 'trigger.add', 'trigger.remove',
       'trigger.list', 'trigger.observe', 'signal.emit', 'trade.place', 'trade.status',
       'trade.open_orders', 'trade.history', 'trade.cancel', 'executor.list', 'risk.list', 'run.reconcile', 'backtest.run',
+      'detail.read', 'detail.providers',
     ]));
     expect(manifest.client).toEqual({ connected: false, paths: [] });
     expect(manifest.indicatorEngines).toEqual([]);
@@ -790,6 +828,22 @@ describe('apply 的接线', () => {
     host.cleanups.at(-1)?.();
     expect(host.toolDisposals()).toBe(1);
     expect(host.tools).toHaveLength(0);
+  });
+
+  test('清单渲染有自己的预算:动作过百时后半张清单(详情/下载)仍在', async () => {
+    const host = fakeHost();
+    apply(host.ctx as never);
+    const tool = host.tools[0]!;
+    const args = { name: 'list_actions' };
+    const result = await tool.execute(args);
+    const [block] = tool.output.render(args, result);
+    const text = block?.type === 'text' ? block.text : '';
+    // 普通结果 4000 字符的预算下,这张清单只剩前十几条;详情/下载都在尾部。
+    expect(text.length).toBeGreaterThan(4000);
+    expect(text).not.toContain('已截断');
+    expect(text).toContain('detail.read');
+    expect(text).toContain('download.markets');
+    host.cleanups.at(-1)?.();
   });
 
   test('trading action resolves the workspace runtime on demand', async () => {

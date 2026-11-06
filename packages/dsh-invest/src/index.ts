@@ -67,6 +67,7 @@ import { tickerOf } from './host/feed/streams.ts';
 import { createInvestRuntime, type InvestRuntime } from './host/settings/runtime.ts';
 import { createSourceRegistry } from './host/sources/registry.ts';
 import { createDetailRegistry } from './host/detail/registry.ts';
+import { registerDetailActions } from './host/detail/actions.ts';
 import { createDetailService, type DetailService } from './host/detail/service.ts';
 import { createDetailStreams } from './host/detail/stream.ts';
 import { handleDetailRoute } from './host/detail/routes.ts';
@@ -2311,6 +2312,15 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     resolveRoot: async (sessionId) => resolveWorkspace.resolve(sessionId === undefined ? {} : { sessionId }),
     warn: (message) => console.warn(`[dsh-invest] ${message}`),
   });
+  /*
+   * 详情读取也进动作面:agent 读「资讯 / 简况 / 盘口」不该被迫打开面板再截图。
+   * 数据仍由 `ctx.investDetails` 的 provider 提供,动作只是 DetailService 的代理,
+   * 所以这里不新增任何市场知识。
+   */
+  ctx.effect(
+    () => registerDetailActions(hostActions, detailService, detailRegistry),
+    'dsh-invest: detail actions',
+  );
   /*
    * 设置也是动作面的一部分:用户没配数据源时，agent 要能**看见**缺什么、并把
    * 补好的那几项写进 settings.json —— 否则「引导用户填写」只能停在嘴上。

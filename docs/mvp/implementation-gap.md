@@ -106,12 +106,12 @@
 | 有客户端 vs 页面就绪 | `client-unavailable` / `ui-not-ready` 分开；`autoOpen` 会 `navigate` 并等 ready（1s×10） |
 | 动作超时 | 客户端默认 20s；`run_script`/`apply_script` 30s；到点回 `timeout`（状态未知，不自动重发） |
 | 客户端动作 | 6 个 `chart.*`：`get_state`、`screenshot`、`set_symbol`、`set_timeframe`、`run_script`、`apply_script`（`src/client/chart/actions.ts`） |
-| 宿主动作 | `backtest.run`（`src/index.ts`） |
+| 宿主动作 | 交易/设置/图表文档/回测/下载/详情，以及插件注册的 `watchlist.*`（`src/host/**/actions.ts`） |
 | 失败码 | 设计 §8.5 的 11 个码全部在封闭集合里；`retryable` 由码推导（`src/shared/actions.ts`） |
 | 参数预校验 | `src/host/actions/args.ts` 的 JSON Schema 子集；未知关键字放行 |
 | ready / 导航 / 接管 | 页面级 `apply` 建连接；`ready` 带路径、动作、引擎、epoch、session/workspace；`superseded` + epoch 写门（`/chart` 的 `x-dsh-invest-epoch`） |
 | 按会话路由 | 同一个进程内 A/B 会话的页面互不接管；工具调用按 `exec.agent.session.id` 只发给同会话页面（`src/host/channel/server.ts`） |
-| 工具结果渲染 | `render` 把成功/失败折成一行文本；截图结果改写成文件路径，不回图片块（`src/host/actions/tool.ts`） |
+| 工具结果渲染 | `render` 把成功/失败折成一行文本；截图结果改写成文件路径，不回图片块；清单走独立字符预算（`src/host/actions/tool.ts`） |
 
 **边界**：`list_actions` 是工具层拦截的伪动作，不在动作注册表里；宿主侧 `investActions`
 已 `provide` 给子插件（`provideInvestActions`），首个消费者是 `dsh-invest-watchlist`

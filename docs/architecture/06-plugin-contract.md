@@ -300,6 +300,8 @@ ctx.inject(['investDetails'], (injected) => {
 
 同一个 section 多个 provider 时，核心按 `priority` 升序回退；**不合并**。需要聚合的
 源在 provider 内部自己聚合。缓存 TTL：`depth 2s / news 60s / profile 10min`；失败不缓存。
+面板与 agent 读的是同一条流水线：`detail.read`（`news` / `profile` / `depth`）与
+`detail.providers` 已进动作面，所以 provider 不需要为「给 agent 用」再开一条接口。
 非 A 股 provider 的扩展交接单见
 [2026-11-06-stock-detail-provider-handoff.md](../superpowers/specs/2026-11-06-stock-detail-provider-handoff.md)。
 
