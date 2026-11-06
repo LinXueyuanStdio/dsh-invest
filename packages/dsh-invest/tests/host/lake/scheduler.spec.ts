@@ -567,4 +567,57 @@ describe('lake scheduler', () => {
     });
     expect(warn).toHaveBeenCalled();
   });
+
+  /*
+   * 全市场 Intent：一轮只看一段标的（`scanWindow`），否则每轮都会为 3 个请求
+   * 把五千多条序列的覆盖解析一遍（空湖实测 1.3s，真实湖更慢）。
+   */
+  it('扫描窗口按段推进：窗口还有活就留在原地，干涸后推进到下一段', async () => {
+    const fetched: string[] = [];
+    const fetchBars = vi.fn(async (request: BarRequest) => {
+      fetched.push(request.symbol);
+      return barsBetween(request);
+    });
+    const symbols = ['S0', 'S1', 'S2', 'S3', 'S4'];
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars }),
+      fileOf(intent({ selector: { kind: 'list', symbols, frozen: true } })),
+      { scanWindow: 2, perTick: 5 },
+    );
+
+    // 第 1 拍只扫 S0/S1，两条都还有缺口，于是都取。
+    await scheduler.tick();
+    expect(fetched).toEqual(['S0', 'S1']);
+
+    // 留在原窗口：这一段已经追平，本拍空转，同时游标前进到 S2/S3。
+    await scheduler.tick();
+    expect(fetched).toEqual(['S0', 'S1']);
+
+    await scheduler.tick();
+    expect(fetched).toEqual(['S0', 'S1', 'S2', 'S3']);
+
+    await scheduler.tick();
+    expect(fetched).toEqual(['S0', 'S1', 'S2', 'S3']);
+
+    // S4 是最后一段短尾，仍然会被扫到。
+    await scheduler.tick();
+    expect(fetched).toEqual(['S0', 'S1', 'S2', 'S3', 'S4']);
+  });
+
+  it('scanWindow: 0 关掉分段：一拍扫完全部标的', async () => {
+    const fetched: string[] = [];
+    const fetchBars = vi.fn(async (request: BarRequest) => {
+      fetched.push(request.symbol);
+      return barsBetween(request);
+    });
+    const symbols = ['S0', 'S1', 'S2', 'S3', 'S4'];
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars }),
+      fileOf(intent({ selector: { kind: 'list', symbols, frozen: true } })),
+      { scanWindow: 0, perTick: 5 },
+    );
+
+    await scheduler.tick();
+    expect(fetched).toEqual(['S0', 'S1', 'S2', 'S3', 'S4']);
+  });
 });

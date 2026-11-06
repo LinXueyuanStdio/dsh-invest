@@ -32,6 +32,14 @@ export interface IndexerDeps {
   readonly warn: (message: string) => void;
   /** 测试注入；缺省读真 parquet。 */
   readonly readPart?: (path: string) => Promise<Bar[]>;
+  /**
+   * 索引租约（毫秒）：同一序列在租约期内被实扫过，就直接用索引、不再列目录。
+   *
+   * **只该给读面用**（页面每几秒轮询一次进度）。缺省 `0` = 每次实扫：调度器要的是
+   * 这一拍的事实，而且它自己就会写索引，不需要租约。租约期内用户手改目录最多延迟
+   * 一个租约才出现在读面上 —— 想立刻看到就点「重新索引」。
+   */
+  readonly indexLeaseMs?: number;
 }
 
 /**
@@ -51,6 +59,14 @@ export interface IndexResult {
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
+
+/**
+ * 索引租约：序列 → 最后一次实扫目录的时刻。
+ *
+ * 挂在**缓存对象**上而不是模块级变量：缓存重建（`rebuildCache`）就该重新对账，
+ * 继承旧库的租约会让新索引一直不被填满。WeakMap 让这份状态随缓存一起消失。
+ */
+const indexLeases = new WeakMap<LakeCache, Map<string, number>>();
 
 /**
  * 读 part 失败是「文件内容坏了」还是「这次读不出来」。
@@ -138,7 +154,22 @@ async function indexUnlocked(deps: IndexerDeps, key: SeriesKey, seriesId: string
  */
 export async function indexSeries(deps: IndexerDeps, key: SeriesKey): Promise<IndexResult> {
   const seriesId = seriesIdOf(key);
-  return withSeriesLock(seriesId, () => indexUnlocked(deps, key, seriesId));
+  const leaseMs = deps.indexLeaseMs ?? 0;
+  if (leaseMs > 0) {
+    const at = indexLeases.get(deps.cache)?.get(seriesId);
+    if (at !== undefined && Date.now() - at < leaseMs) return { unknown: [], complete: true };
+  }
+  const result = await withSeriesLock(seriesId, () => indexUnlocked(deps, key, seriesId));
+  // 目录没读全的那次不续租：下一次读必须重扫，否则「不知道」会在租约期内被当成「没变」。
+  if (leaseMs > 0 && result.complete) {
+    let leases = indexLeases.get(deps.cache);
+    if (leases === undefined) {
+      leases = new Map();
+      indexLeases.set(deps.cache, leases);
+    }
+    leases.set(seriesId, Date.now());
+  }
+  return result;
 }
 
 /**

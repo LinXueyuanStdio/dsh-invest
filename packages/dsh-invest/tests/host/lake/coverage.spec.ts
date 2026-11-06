@@ -2,10 +2,10 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { parquetWriteFile } from 'hyparquet-writer';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { openLakeCache } from '../../../src/host/lake/cache.ts';
 import type { CheckRow } from '../../../src/host/lake/checks.ts';
-import { coverageOf, resolveCoverage, type CoverageDeps } from '../../../src/host/lake/coverage.ts';
+import { coverageOf, resolveCoverage, resolveCoverageWithSummary, type CoverageDeps } from '../../../src/host/lake/coverage.ts';
 import { createMarket, type Market } from '../../../src/host/lake/market.ts';
 import { instrumentKeyOf, partName, seriesDir, seriesIdOf, tailPath } from '../../../src/host/lake/paths.ts';
 import { appendTail } from '../../../src/host/lake/tail.ts';
@@ -404,5 +404,48 @@ describe('lake resolveCoverage 的核对表与日历（Task 14）', () => {
     expect(await resolveCoverage(withChecks(alwaysOpen, []), key, { from: T0, to: T0 + 2 * HOUR })).toEqual([
       { from: T0, to: T0 + 2 * HOUR, status: 'missing' },
     ]);
+  });
+});
+
+describe('resolveCoverageWithSummary（一次补索引同时拿段与摘要）', () => {
+  it('摘要与 coverageOf 同口径，读取不再额外列目录', async () => {
+    await makeRoot();
+    await openCache();
+    await writePart(key, [bar(T0, 1, 1, 1, 1), bar(T0 + TF, 2, 2, 2, 2)]);
+
+    const resolved = await resolveCoverageWithSummary(deps(), key, { from: T0, to: T0 + TF });
+    const direct = await coverageOf(root, key);
+
+    expect(resolved.segments).toEqual([{ from: T0, to: T0 + TF, status: 'covered' }]);
+    expect(resolved.summary?.firstTs).toBe(direct?.firstTs);
+    expect(resolved.summary?.lastTs).toBe(direct?.lastTs);
+    expect(resolved.summary?.parts).toBe(direct?.parts);
+  });
+
+  it('租约期内不实扫：外部新增的 part 要等租约到期才可见', async () => {
+    let clock = 1_000_000;
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    try {
+      await makeRoot();
+      await openCache();
+      await writePart(key, [bar(T0, 1, 1, 1, 1)]);
+      const leased = { ...deps(), indexLeaseMs: 5_000 };
+      const range = { from: T0, to: T0 + 3 * TF };
+
+      expect(statusesOf((await resolveCoverageWithSummary(leased, key, range)).segments))
+        .toEqual(['covered', 'missing']);
+
+      // 外部新增第二段 part：租约期内仍是旧覆盖。
+      await writePart(key, [bar(T0 + 2 * TF, 2, 2, 2, 2)]);
+      expect(statusesOf((await resolveCoverageWithSummary(leased, key, range)).segments))
+        .toEqual(['covered', 'missing']);
+
+      // 到期后重新实扫，新 part 出现。
+      clock += 6_000;
+      expect(statusesOf((await resolveCoverageWithSummary(leased, key, range)).segments))
+        .toEqual(['covered', 'missing', 'covered']);
+    } finally {
+      now.mockRestore();
+    }
   });
 });

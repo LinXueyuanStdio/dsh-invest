@@ -22,7 +22,7 @@
 import { readChecks, type CheckRow } from './checks.ts';
 import { readCalendar } from './calendar.ts';
 import { completionOf, type Completion, type CompletionsFile } from './completions.ts';
-import { coverageOf, resolveCoverage, type CoverageDeps, type CoverageSegment } from './coverage.ts';
+import { coverageOf, resolveCoverage, resolveCoverageWithSummary, type CoverageDeps, type CoverageSegment } from './coverage.ts';
 import type { Intent, Selector } from './intents.ts';
 import { listSeriesDirs, parseSeriesId, seriesIdOf } from './paths.ts';
 import type { SeriesView, SeriesWant } from './projections.ts';
@@ -90,6 +90,16 @@ export interface SeriesForIntentOptions {
 function unique<T>(values: readonly T[]): T[] {
   return [...new Set(values)];
 }
+
+/**
+ * 读面的索引租约（毫秒）。
+ *
+ * 页面每 5 秒轮询一次，一次要问几千条序列的覆盖；每次都把目录重新列一遍（再 stat
+ * 每个 part、读 tail 头）是纯浪费 —— 湖自己写的数据会立刻更新索引，租约只影响
+ * 「用户手改目录」的可见延迟。30 秒是轮询与手工改盘之间的折中；要立刻看到就点
+ * 「重新索引」（`/lake/reindex` 走的是实扫，不经过租约）。
+ */
+const READ_INDEX_LEASE_MS = 30_000;
 
 function selectorOf(selector: Selector): ResolvedSelector {
   if (selector.kind === 'list') return { kind: 'list', symbols: selector.symbols };
@@ -177,14 +187,19 @@ export async function seriesForIntent(
           continue;
         }
         const from = targetStart(intent, tf);
-        const coverage = await coverageOf(deps.root, key);
-        const segments: readonly CoverageSegment[] = to < from
-          ? []
-          : await resolveCoverage(await coverageDepsOf(key), key, { from, to });
+        /*
+         * 一次补索引同时拿到段与摘要：先 `coverageOf` 再 `resolveCoverage` 会把同一
+         * 个目录列两遍、tail 读两遍 —— 一条序列 0.25ms，五千条就是 1 秒多。
+         * `to < from` 是没有可下的窗口，这时不补索引（`resolveCoverage` 同样会早退），
+         * 摘要退回只读目录的 `coverageOf`；窗口为空的行只用来展示已有事实。
+         */
+        const coverage = to < from
+          ? { segments: [] as readonly CoverageSegment[], summary: await coverageOf(deps.root, key) }
+          : await resolveCoverageWithSummary(await coverageDepsOf(key), key, { from, to });
         // wantedBy 的窗口也要按 tf 对齐：客户端任务卡的进度分母直接取自这里，
         // 用原始本地午夜会让 1d 卡片永远 99%。
         const want = { ...wantOf(intent), from, to: intent.target.kind === 'range' ? to : null };
-        rows.push(viewOf(key, seriesId, coverage, segments, [want]));
+        rows.push(viewOf(key, seriesId, coverage.summary, coverage.segments, [want]));
       }
     }
   }
@@ -289,7 +304,12 @@ async function coverageExtrasOf(deps: SeriesResolverDeps, market: Market): Promi
  * 一个读接口会扫几十个序列、只落在几个市场上；每个序列各读一遍 CSV 是纯粹的浪费。
  */
 function coverageDepsReader(deps: SeriesResolverDeps): (key: SeriesKey) => Promise<CoverageDeps> {
-  const base: CoverageDeps = { root: deps.root, cache: deps.cache, warn: deps.warn };
+  const base: CoverageDeps = {
+    root: deps.root,
+    cache: deps.cache,
+    warn: deps.warn,
+    indexLeaseMs: READ_INDEX_LEASE_MS,
+  };
   const extras = new Map<string, Promise<CoverageExtras>>();
   return async (key) => {
     const market = deps.market(key.venue, key.marketType);

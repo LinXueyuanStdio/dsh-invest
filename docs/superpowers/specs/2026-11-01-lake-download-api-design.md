@@ -314,6 +314,19 @@ projectTasks(intents, seriesBySymbol, suppressions): TaskView[]
 6. 每 tick 末：latest 若 `missing=0` → 写 Completion；state 只是投影，不写。
 7. RateMeter 更新；429 整市场退避；ENOSPC 整市场暂停 60s。
 
+**每 tick 的扫描量必须有界**（2026-11，全市场计划放开之后补的约束）：
+
+- 规划成本是 O(序列数)，而执行上限是 `perTick`（缺省 3）。全市场 Intent 一轮全量解析
+  覆盖 = 拿五千多次磁盘扫描换 3 个请求（空湖实测 1.3 s/tick，真实湖更慢，而且这段时间
+  宿主的事件循环是堵的）。
+- 所以每个 Intent 有一个**扫描游标**：一轮只看 `scanWindow` 条（缺省 512），窗口还有
+  活就留在原地，干涸了才推进；跑满一圈回到起点。游标只决定「这一拍看哪一段」，
+  事实仍然每拍现读，不是队列。
+- latest 的完成判定要验全部序列，因此只在一个扫描周期**整圈无活**时做；否则它会在
+  每一拍把刚省下的扫描又做一遍。
+- 台账/日历（`calendar.csv` / `missing_data_checks.csv`）按市场在 tick 内读一次，
+  不逐序列读。
+
 ## 10 · 一致性与失败
 
 - 单写者；只读实例所有写 `409 lake-read-only`；读响应带 `readOnly/writerPid`。
@@ -346,6 +359,13 @@ projectTasks(intents, seriesBySymbol, suppressions): TaskView[]
 
 - **Intent 不可变**：暂停、完成、重试都是独立事实；调度器不写意图。
 - **没有持久队列**：work 每 tick 派生；只有「试过什么」被持久化。
+- **读面有 30 秒索引租约**：页面每 5 秒轮询一次，一次要问几千条序列的覆盖。湖自己写的
+  数据会立刻更新索引，所以租约只影响「用户手改目录」的可见延迟；要看立刻的实扫结果走
+  `POST /lake/reindex`。调度器不用租约 —— 它要的是这一拍的事实。
+- **名录索引按文件身份记忆**：`_meta/instruments.index.json` 在真实湖上是几十 MB
+  （ccxt 一百多家交易所合计十万+ 标的），解析要 200~300ms 并临时分配几百 MB；而
+  `/markets`、`/symbols` 是每几秒轮询一次的读接口。按 `inode/mtime/size` 记忆解析结果，
+  刷新用 rename 原子替换，所以文件一换就重解析。
 - **没有旁文件**：覆盖索引只在 SQLite；丢了就按需扫 parquet，未知即补扫。
 - **没有服务端任务状态**：`/intents` 与 `/series` 是事实读；卡片是客户端纯投影。
 - **没有 `/tasks` 资源**：和策略 tab 一样，投影有名字、有测试、有 tie-break。

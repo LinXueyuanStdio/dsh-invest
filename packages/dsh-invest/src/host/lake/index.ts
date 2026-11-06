@@ -44,6 +44,8 @@ import type { MarketMeta, VenueDriver } from './venues/types.ts';
 const TICK_MS = 60_000;
 const SWEEP_MS = 300_000;
 const BUDGET_MS = 3_600_000;
+/** `rank` 排序时同时在飞的 `volumeOf` 上限（全市场目录有五千多条）。 */
+const VOLUME_CONCURRENCY = 16;
 
 /** 运行时参数。 */
 export interface LakeRuntimeOptions {
@@ -144,10 +146,18 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
     if (selector.kind === 'all') return symbols;
     const volumeOf = marketOf(venue, marketType)?.volumeOf;
     if (volumeOf !== undefined) {
-      const scored = await Promise.all(symbols.map(async (symbol) => ({
-        symbol,
-        volume: await volumeOf(symbol).catch(() => undefined),
-      })));
+      /*
+       * 目录可能有五千多个标的：一次 `Promise.all` 把 `volumeOf` 全打出去，等于同时
+       * 发起几千个请求（上游限流、事件循环也跟着堵）。分批就够把 I/O 打满。
+       */
+      const scored: { symbol: string; volume: number | undefined }[] = [];
+      for (let start = 0; start < symbols.length; start += VOLUME_CONCURRENCY) {
+        const chunk = symbols.slice(start, start + VOLUME_CONCURRENCY);
+        scored.push(...await Promise.all(chunk.map(async (symbol) => ({
+          symbol,
+          volume: await volumeOf(symbol).catch(() => undefined),
+        }))));
+      }
       scored.sort((a, b) => (b.volume ?? -Infinity) - (a.volume ?? -Infinity));
       return scored.slice(0, selector.rank).map((entry) => entry.symbol);
     }
