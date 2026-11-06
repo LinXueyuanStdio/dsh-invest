@@ -92,18 +92,18 @@ test.describe('US 标的详情 · Binance 加密盘口', () => {
       message: '加密没有公司简况。',
       retryable: false,
     }, 404, 'BTCUSDT');
-    await mockDetail(page, 'depth', depthEnvelope(), 200, 'BTCUSDT');
-
+    // 盘口不注入固定信封：这一条走真实 provider（WS 或 3s REST 回退），
+    // 否则宿主推送会覆盖 page.route 的 mock。
     await seedBinanceSymbol(page);
     const panel = await openDetail(page);
     await expect(panel).toHaveAttribute('data-venue', 'binance');
     await expect(panel).toHaveAttribute('data-ticker', 'BTCUSDT');
 
     await clickTab(page, 'depth');
-    await expect(page.locator('[data-testid="stock-detail-depth"]')).toBeVisible({ timeout: 20_000 });
-    await expect(page.locator('[data-testid="stock-detail-ask-1"]')).toContainText('104001.00');
-    await expect(page.locator('[data-testid="stock-detail-bid-1"]')).toContainText('104000.00');
-    await expect(page.locator('[data-testid="stock-detail-last"]')).toHaveText('104000.00');
+    await expect(page.locator('[data-testid="stock-detail-depth"]')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('[data-testid="stock-detail-ask-1"]')).toContainText('.');
+    await expect(page.locator('[data-testid="stock-detail-bid-1"]')).toContainText('.');
+    await expect(page.locator('[data-testid="stock-detail-last"]')).not.toHaveText('—');
     // 时区是 UTC：面板按 provider 给的 timezone 格式化数据点时间。
     await expect(page.locator('[data-testid="stock-detail-depth-time"]')).toContainText('2026');
     await shot(page, testInfo, 's13-binance-depth');
