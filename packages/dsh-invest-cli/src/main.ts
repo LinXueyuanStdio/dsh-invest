@@ -66,8 +66,8 @@ export async function main(argv: readonly string[], io: IO): Promise<number> {
 
   const parsed = parseGlobal(argv);
   if ('error' in parsed) {
-    io.stderr(`${parsed.error}\n`);
-    return EXIT.usage;
+    // 解析失败时还没有 `globals`，但 --json 仍然应该得到信封而不是一行中文。
+    return fail(io, { json: wantsJson(argv) }, EXIT.usage, parsed.error);
   }
   const { globals, command, raw } = parsed;
 
@@ -85,21 +85,26 @@ export async function main(argv: readonly string[], io: IO): Promise<number> {
   if (name === undefined || name === 'help' || name === 'doctor') {
     // `help`/`doctor` 是 Task 12；无参数 = list 也留到那时。保持"尚未实现"比
     // 半吊子实现好 —— 一个会说谎的 doctor 比没有更糟。
-    io.stderr('尚未实现\n');
-    return EXIT.usage;
+    return fail(io, globals, EXIT.usage, '尚未实现');
   }
 
   // 投影命令恰好两段：多出来的段数意味着敲错了子命令，不能静默地只跑前两段。
   if (command.length > 2) {
-    io.stderr(
-      `命令太长：${command.join(' ')}。动作命令是「组 子命令」两段；参数请用 --开关 或 --args 传。\n`,
+    return fail(
+      io,
+      globals,
+      EXIT.usage,
+      `命令太长：${command.join(' ')}。动作命令是「组 子命令」两段；参数请用 --开关 或 --args 传。`,
     );
-    return EXIT.usage;
   }
   const verb = command[1];
   if (verb === undefined) {
-    io.stderr(`不认识的命令：${name}（动作命令是「组 子命令」两段）\n`);
-    return EXIT.usage;
+    return fail(
+      io,
+      globals,
+      EXIT.usage,
+      `不认识的命令：${name}（动作命令是「组 子命令」两段）`,
+    );
   }
   return runProjected(name, verb, raw, globals, io);
 }
@@ -115,16 +120,12 @@ async function runList(
   // 不静默忽略一个过滤条件 —— 用户会以为列出来的就是筛过的。
   if (rest.length > 0 || raw.length > 0) {
     const extra = [...rest, ...raw].join(' ');
-    io.stderr(`list 还不支持这些参数：${extra}（--group 留给后续版本）\n`);
-    return EXIT.usage;
+    return fail(io, globals, EXIT.usage, `list 还不支持这些参数：${extra}（--group 留给后续版本）`);
   }
 
   const workspace = workspaceOf(globals, io);
   const attached = await attach(globals, io, workspace);
-  if (!attached.ok) {
-    io.stderr(`${attached.message}\n`);
-    return attached.code;
-  }
+  if (!attached.ok) return fail(io, globals, attached.code, attached.message);
 
   try {
     const manifest = await attached.client.listActions();
@@ -136,7 +137,7 @@ async function runList(
     for (const action of manifest.actions) io.stdout(`${action.name}  ${action.title}\n`);
     return EXIT.ok;
   } catch (error) {
-    return reportError(error, io);
+    return reportError(error, io, globals);
   } finally {
     await attached.client.close();
   }
@@ -151,8 +152,7 @@ async function runCall(
 ): Promise<number> {
   const name = names[0];
   if (names.length !== 1 || name === undefined) {
-    io.stderr('call 需要一个动作名：call <name> --args <json>\n');
-    return EXIT.usage;
+    return fail(io, globals, EXIT.usage, 'call 需要一个动作名：call <name> --args <json>');
   }
   return runResolved(
     (actions) => actions.find((action) => action.name === name),
@@ -190,21 +190,22 @@ async function runResolved(
 ): Promise<number> {
   const workspace = workspaceOf(globals, io);
   const attached = await attach(globals, io, workspace);
-  if (!attached.ok) {
-    io.stderr(`${attached.message}\n`);
-    return attached.code;
-  }
+  if (!attached.ok) return fail(io, globals, attached.code, attached.message);
 
   try {
     const manifest = await attached.client.listActions();
     const action = lookup(manifest.actions);
     if (action === undefined) {
-      io.stderr(`没有这个动作：${description}（用 dsh-invest list 看可用动作）\n`);
-      return EXIT.notFound;
+      return fail(
+        io,
+        globals,
+        EXIT.notFound,
+        `没有这个动作：${description}（用 dsh-invest list 看可用动作）`,
+      );
     }
     return await runAction(action, raw, globals, io, attached.client, workspace);
   } catch (error) {
-    return reportError(error, io);
+    return reportError(error, io, globals);
   } finally {
     await attached.client.close();
   }
@@ -237,22 +238,29 @@ async function runAction(
         RESERVED_FLAGS.includes(spec.flag),
     );
     if (collision !== undefined) {
-      io.stderr(`动作 ${action.name} 的参数 --${collision.flag} 与全局开关同名，请用 --args 传\n`);
-      return EXIT.usage;
+      return fail(
+        io,
+        globals,
+        EXIT.usage,
+        `动作 ${action.name} 的参数 --${collision.flag} 与全局开关同名，请用 --args 传`,
+      );
     }
   }
 
   const built = buildActionArgs(action, raw);
   if ('error' in built) {
-    io.stderr(`${built.error}\n`);
-    return EXIT.usage;
+    return fail(io, globals, EXIT.usage, built.error);
   }
 
   const sessionId = sessionIdOf(io.env);
   if (Object.hasOwn(built.args, 'sessionId') && built.args['sessionId'] !== sessionId) {
     // 能被指定就能被冒充：与"不提供 --session-id"是同一条规则。
-    io.stderr('--args 里的 sessionId 与 DSH_SESSION_ID 不一致：会话身份只能来自环境变量\n');
-    return EXIT.usage;
+    return fail(
+      io,
+      globals,
+      EXIT.usage,
+      '--args 里的 sessionId 与 DSH_SESSION_ID 不一致：会话身份只能来自环境变量',
+    );
   }
 
   let envelope: ActionResult;
@@ -263,7 +271,7 @@ async function runAction(
       sessionId === undefined ? { cwd: workspace } : { cwd: workspace, sessionId },
     );
   } catch (error) {
-    return reportError(error, io);
+    return reportError(error, io, globals);
   }
 
   const outcome = outcomeOf(envelope);
@@ -291,23 +299,42 @@ function emit(outcome: OUTCOME, globals: GlobalFlags, io: IO): number {
   }
 
   if (outcome.kind === 'wire') {
-    io.stderr(
-      globals.json
-        ? `${renderJson({
-            ok: false,
-            code: outcome.code,
-            message: outcome.message,
-            retryable: outcome.retryable,
-          })}\n`
-        : `${outcome.message}\n`,
-    );
-    return code;
+    return fail(io, globals, code, outcome.message, {
+      code: outcome.code,
+      retryable: outcome.retryable,
+    });
   }
 
   // 嵌套的业务拒绝：wire 上是成功，语义上不是。--json 的原始对象已经在
   // runAction 里打印过了，这里只剩"失败要有一行可读的话"。
-  io.stderr(`${outcome.message}\n`);
-  return code;
+  return fail(io, globals, code, outcome.message);
+}
+
+/**
+ * 所有失败的唯一出口。
+ *
+ * 文本模式一行人话；`--json` 一个机器可读信封。连接层的失败（没有宿主、连不上、
+ * 令牌不对）恰恰是脚本最常遇到的一类，把信封只留给 wire 失败会让 `--json` 在最
+ * 需要它的时候不可解析。
+ *
+ * 信封里的 `code`：wire 失败保留宿主给的字符串码（`options.code`），其余用退出码
+ * —— 这类失败没有宿主码，退出码就是最稳的分类。`retryable` 缺省时按"重试一次
+ * 有没有可能成功"推：只有 unreachable（5）是。
+ */
+function fail(
+  io: IO,
+  globals: Pick<GlobalFlags, 'json'>,
+  exitCode: number,
+  message: string,
+  options: { code?: string; retryable?: boolean } = {},
+): number {
+  const retryable = options.retryable ?? exitCode === EXIT.unreachable;
+  io.stderr(
+    globals.json
+      ? `${renderJson({ ok: false, code: options.code ?? exitCode, message, retryable })}\n`
+      : `${message}\n`,
+  );
+  return exitCode;
 }
 
 /**
@@ -363,25 +390,33 @@ function hasEscapedArgs(raw: readonly string[]): boolean {
   return raw.some((token) => token === '--args' || token.startsWith('--args='));
 }
 
+/** 解析失败时猜 `--json` 只看字面开关；`--json=false` 不算。 */
+function wantsJson(argv: readonly string[]): boolean {
+  return argv.some((token) => token === '--json' || token === '--json=true');
+}
+
 /** `HostError` 的四类失败各自对应一个退出码；其它异常是 CLI 自己的 bug → 1。 */
-function reportError(error: unknown, io: IO): number {
+function reportError(error: unknown, io: IO, globals: GlobalFlags): number {
   if (error instanceof HostError) {
-    io.stderr(`${error.message}\n`);
-    switch (error.kind) {
-      case 'unreachable':
-        return EXIT.unreachable;
-      case 'auth':
-        return EXIT.auth;
-      case 'incompatible':
-        return EXIT.incompatible;
-      case 'http':
-        return EXIT.internal;
-      default:
-        return EXIT.internal;
-    }
+    const code = hostErrorExitCode(error.kind);
+    return fail(io, globals, code, error.message);
   }
-  io.stderr(`${error instanceof Error ? error.message : String(error)}\n`);
-  return EXIT.internal;
+  return fail(io, globals, EXIT.internal, error instanceof Error ? error.message : String(error));
+}
+
+function hostErrorExitCode(kind: HostError['kind']): number {
+  switch (kind) {
+    case 'unreachable':
+      return EXIT.unreachable;
+    case 'auth':
+      return EXIT.auth;
+    case 'incompatible':
+      return EXIT.incompatible;
+    case 'http':
+      return EXIT.internal;
+    default:
+      return EXIT.internal;
+  }
 }
 
 /**

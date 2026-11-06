@@ -141,6 +141,40 @@ it('探测失败的记录换下一条，第一条成功的赢', async () => {
   expect(tried).toHaveLength(2);
 });
 
+it('fetch 永不 resolve 的探测在 500ms 硬超时后放弃 → code 5', async () => {
+  const dir = await endpointDirWith([record({ origin: 'http://127.0.0.1:1111' })]);
+  const started = Date.now();
+
+  const found = await discover(
+    // 完全无视 signal 的 fetch：只靠 AbortSignal 会永远挂住，必须靠竞速计时器。
+    options({ endpointDir: dir, fetchImpl: () => new Promise<Response>(() => {}) }),
+  );
+
+  expect(found).toEqual({ ok: false, code: 5, message: '没有找到宿主' });
+  // 500ms 上限 + 余量；上限没生效时这里会是超时/挂死，而不是 2s 内返回。
+  expect(Date.now() - started).toBeLessThan(2000);
+});
+
+it('永不 resolve 的那条记录不挡下一条：超时后继续探测', async () => {
+  const hanging = record({ origin: 'http://127.0.0.1:1111', startedAt: 20 });
+  const good = record({ origin: 'http://127.0.0.1:2222', startedAt: 10 });
+  const dir = await endpointDirWith([hanging, good]);
+  const started = Date.now();
+
+  const found = await discover(
+    options({
+      endpointDir: dir,
+      fetchImpl: (url) =>
+        String(url).includes(':1111')
+          ? new Promise<Response>(() => {})
+          : Promise.resolve(manifestResponse()),
+    }),
+  );
+
+  expect(found).toMatchObject({ ok: true, connection: { origin: 'http://127.0.0.1:2222' } });
+  expect(Date.now() - started).toBeLessThan(2000);
+});
+
 it('DSH_WEB_URL 通 → 有宿主在跑但没有端点记录，退出 7 并提示升级', async () => {
   const dir = await endpointDirWith([]);
   const probed: string[] = [];

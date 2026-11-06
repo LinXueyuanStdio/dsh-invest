@@ -134,4 +134,18 @@ describe('outcomeOf', () => {
     } satisfies OUTCOME;
     expect(exitCodeOfOutcome(unknown)).toBe(EXIT.internal);
   });
+
+  it('原型链上的名字不算映射码（?? 挡不住它们，必须 hasOwn）', () => {
+    // `EXIT_BY_WIRE['constructor']` 命中的是 Object.prototype，返回的是函数；
+    // 函数退出码会让 `process.exitCode = fn` 抛 ERR_INVALID_ARG_TYPE。
+    for (const code of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      const outcome = {
+        kind: 'wire',
+        code: code as never,
+        message: '原型链',
+        retryable: false,
+      } satisfies OUTCOME;
+      expect(exitCodeOfOutcome(outcome)).toBe(EXIT.internal);
+    }
+  });
 });

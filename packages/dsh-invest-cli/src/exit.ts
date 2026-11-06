@@ -102,7 +102,12 @@ export function exitCodeOfOutcome(outcome: OUTCOME): number {
       // 运行期可能收到**更新的宿主**发来的码：映射表是编译期封闭集合，挡不住它。
       // 落回 internal 是刻意选的方向 —— 未知码绝不能变成 0（`process.exit(undefined)`
       // 会退出 0，那正是这个模块要防的 fail-open）。
-      return EXIT_BY_WIRE[outcome.code] ?? EXIT.internal;
+      //
+      // 必须用 `Object.hasOwn` 而不是 `??`：`'constructor'` / `'toString'` /
+      // `'__proto__'` 会命中原型链，返回一个函数，而"退出码是函数"会让
+      // `process.exitCode = fn` 抛 ERR_INVALID_ARG_TYPE。
+      if (!Object.hasOwn(EXIT_BY_WIRE, outcome.code)) return EXIT.internal;
+      return EXIT_BY_WIRE[outcome.code];
     case 'nested':
       return exitCodeOfNested(outcome.code);
   }

@@ -280,3 +280,53 @@ it('结果里的业务拒绝：--json 原样打印那个对象（spec §8），�
   expect(err).toEqual([]);
   expect(JSON.parse(out.join(''))).toEqual(rejection);
 });
+
+it('--json + 没有宿主：stderr 是可解析的失败信封（code 5）', async () => {
+  const { io, out, err } = capture({
+    // 目录不存在 = 零条端点记录；DSH_WEB_URL 清空，避免命中本机在跑的真宿主。
+    env: { DSH_HOME: join(home, 'missing-home'), DSH_WEB_URL: '' },
+  });
+
+  const code = await main(['--json', 'list'], io);
+
+  expect(code).toBe(5);
+  expect(out).toEqual([]);
+  expect(JSON.parse(err.join(''))).toEqual({
+    ok: false,
+    code: 5,
+    message: '没有找到宿主',
+    retryable: true,
+  });
+});
+
+it('--json + 宿主不可达：HostError(unreachable) 也走同一个失败信封', async () => {
+  const { io, out, err } = capture({
+    fetchImpl: async () => {
+      throw new TypeError('fetch failed');
+    },
+  });
+
+  // --url 跳过发现直接连；随后 GET /actions 网络错误 → HostError('unreachable')。
+  const code = await main(['--json', '--url', 'http://127.0.0.1:1', 'list'], io);
+
+  expect(code).toBe(5);
+  expect(out).toEqual([]);
+  const parsed = JSON.parse(err.join('')) as {
+    ok: boolean;
+    code: number;
+    message: string;
+    retryable: boolean;
+  };
+  expect(parsed).toMatchObject({ ok: false, code: 5, retryable: true });
+  expect(parsed.message).toContain('连不上宿主');
+});
+
+it('--json + 用法错误：也走同一个信封（code 2）', async () => {
+  const { io, out, err } = capture();
+
+  const code = await main(['--json', 'account', 'list', 'typo'], io);
+
+  expect(code).toBe(2);
+  expect(out).toEqual([]);
+  expect(JSON.parse(err.join(''))).toMatchObject({ ok: false, code: 2, retryable: false });
+});
