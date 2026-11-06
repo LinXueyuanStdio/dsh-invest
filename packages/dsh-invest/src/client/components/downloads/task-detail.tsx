@@ -25,7 +25,7 @@
  * @module dsh-invest/client/components/downloads/task-detail
  */
 
-import { useRef, type ReactElement } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { IntentState, SeriesView } from '../../downloads-api.ts';
@@ -40,6 +40,8 @@ const PAUSABLE: ReadonlySet<IntentState> = new Set(['running', 'queued', 'live']
 const RESUMABLE: ReadonlySet<IntentState> = new Set(['paused']);
 /** 哪些状态给「重试」:失败与受阻都能重来一次。 */
 const RETRYABLE: ReadonlySet<IntentState> = new Set(['failed', 'blocked']);
+/** 第一次按下删除后多久自动收回确认:窗口短到不会误触第二下,长到够看清文案变了。 */
+const DELETE_ARM_MS = 3_000;
 
 /** 详情入参。 */
 export interface TaskDetailProps {
@@ -66,8 +68,44 @@ export function TaskDetail({
   t, task, series, readOnly, onClose, onPause, onResume, onRetry, onDelete, onOpenCoverage,
 }: TaskDetailProps): ReactElement {
   const dialogRef = useRef<HTMLDivElement | null>(null);
-  useModalLayer(dialogRef, true, onClose);
   const intents = task.intentIds;
+  /*
+   * 两段删除:删除作用的是一整张卡的成员 Intent,误触没有撤销入口。所以第一次按下只
+   * 把按钮「上膛」并改文案,第二次才真的删;3 秒内没有第二下就收回。
+   */
+  const [armed, setArmed] = useState(false);
+  const armTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const disarm = useCallback((): void => {
+    if (armTimer.current !== undefined) {
+      clearTimeout(armTimer.current);
+      armTimer.current = undefined;
+    }
+    setArmed(false);
+  }, []);
+
+  useEffect(() => () => {
+    if (armTimer.current !== undefined) clearTimeout(armTimer.current);
+  }, []);
+
+  const pressDelete = (): void => {
+    if (!armed) {
+      armTimer.current = setTimeout(() => {
+        armTimer.current = undefined;
+        setArmed(false);
+      }, DELETE_ARM_MS);
+      setArmed(true);
+      return;
+    }
+    disarm();
+    onDelete(intents);
+  };
+
+  const close = (): void => {
+    disarm();
+    onClose();
+  };
+  useModalLayer(dialogRef, true, close);
   return createPortal(
     (
       <div className="dsh-invest-downloads-modal-backdrop">
@@ -190,10 +228,11 @@ export function TaskDetail({
               variant="outline"
               className="dsh-invest-downloads-danger"
               data-action="delete"
+              data-armed={armed}
               disabled={readOnly}
-              onClick={() => { onDelete(intents); }}
+              onClick={pressDelete}
             >
-              {t('downloads.detail.delete')}
+              {armed ? t('downloads.detail.deleteConfirm') : t('downloads.detail.delete')}
             </Button>
             <Button
               size="sm"

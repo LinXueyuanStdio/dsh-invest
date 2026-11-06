@@ -51,7 +51,7 @@ import {
   type SeriesResolverDeps,
 } from './series.ts';
 import { sweepCompaction } from './sweep.ts';
-import { readSettlements } from './settlements.ts';
+import { readSettlements, removeSettlement } from './settlements.ts';
 import { indexSeries } from './indexer.ts';
 import { readIndex } from './instrument.ts';
 import { storageSnapshot } from './storage.ts';
@@ -1722,9 +1722,11 @@ export async function handleLakeRoute(
       sendError(res, 404, 'not-found', `Intent 不存在：${id}`);
       return true;
     }
-    // 先删命令再清事实：中途失败最坏是留下两条孤儿事实，不会让一条已删的 Intent 复活。
+    // 先删命令再清事实：中途失败最坏是留下几条孤儿事实，不会让一条已删的 Intent 复活。
     await deps.suppressions.removeIntent(id);
     await deps.completions.remove(id);
+    // 结算也是事实：不删就是一条永远指向已删 Intent 的孤儿记录（删除后不能复活）。
+    await removeSettlement(deps.root, id);
     sendJson(res, 200, { ...envelopeOf(deps, removed.revision), removed: true });
     return true;
   }

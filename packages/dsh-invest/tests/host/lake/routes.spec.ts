@@ -16,7 +16,7 @@ import { createIntent, readIntents, removeIntent } from '../../../src/host/lake/
 import { createMarket } from '../../../src/host/lake/market.ts';
 import { instrumentKeyOf, partName, seriesDir, seriesIdOf, tailPath } from '../../../src/host/lake/paths.ts';
 import { listSeries } from '../../../src/host/lake/reconcile.ts';
-import { settleOnce } from '../../../src/host/lake/settlements.ts';
+import { readSettlements, settleOnce } from '../../../src/host/lake/settlements.ts';
 import { sweepCompaction } from '../../../src/host/lake/sweep.ts';
 import { appendTail } from '../../../src/host/lake/tail.ts';
 import { seriesForIntent, symbolsOfIntent, type SeriesResolverDeps } from '../../../src/host/lake/series.ts';
@@ -567,6 +567,40 @@ describe('lake download intents', () => {
     await handleLakeRoute(req('GET', '/lake/suppressions'), orphan, '/lake/suppressions', storeDeps(root));
     expect(orphan.status).toBe(200);
     expect(JSON.parse(orphan.body).suppressions).toHaveLength(0);
+  });
+
+  it('deleting an Intent removes its settlement', async () => {
+    const root = await freshRoot();
+    const cache = openCache(root);
+    const created = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody({ to: NOW - HOUR }))), created, '/lake/downloads/static', lakeDeps(root, cache));
+    const id = JSON.parse(created.body).intent.id as string;
+    await settleOnce(root, id, NOW);
+    // 别的 Intent 的结算不能被一起抹掉：删的是这一条，不是整个文件。
+    await settleOnce(root, 'in_other', NOW);
+
+    const res = fakeRes();
+    await handleLakeRoute(req('DELETE', `/lake/intents/${id}`), res, `/lake/intents/${id}`, lakeDeps(root, cache));
+    expect(res.status).toBe(200);
+    const settlements = await readSettlements(root);
+    expect(settlements.items[id]).toBeUndefined();
+    expect(settlements.items['in_other']).toBeDefined();
+  });
+
+  it('a read-only instance deletes neither Intent nor settlement', async () => {
+    const root = await freshRoot();
+    const cache = openCache(root);
+    const created = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody({ to: NOW - HOUR }))), created, '/lake/downloads/static', lakeDeps(root, cache));
+    const id = JSON.parse(created.body).intent.id as string;
+    await settleOnce(root, id, NOW);
+
+    const res = fakeRes();
+    await handleLakeRoute(req('DELETE', `/lake/intents/${id}`), res, `/lake/intents/${id}`, lakeDeps(root, cache, { readOnly: () => true }));
+    expect(res.status).toBe(409);
+    expect(JSON.parse(res.body).code).toBe('lake-read-only');
+    expect((await readIntents(root)).intents.map((intent) => intent.id)).toContain(id);
+    expect((await readSettlements(root)).items[id]).toBeDefined();
   });
 
   it('标的级暂停/恢复、retry 事件与 GET /lake/suppressions', async () => {
