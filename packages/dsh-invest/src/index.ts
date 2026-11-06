@@ -125,6 +125,12 @@ import { describeError } from './shared/errors.ts';
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from './shared/locale.ts';
 import { SESSION_HEADER, WORKSPACE_HEADER } from './shared/session.ts';
 import { INVEST_IDENTITY, LIFECYCLE_STAGES } from './shared/stages.ts';
+import {
+  INVEST_API_VERSION,
+  type ActionRunContext,
+  type ActionResult,
+  type InvestActionInfo,
+} from './shared/actions.ts';
 import type { PluginSourceInfo } from './shared/sources.ts';
 
 /** 插件名(loader 诊断用)。 */
@@ -515,6 +521,26 @@ function readCommitArgs(
   return { ok: true, args: { patch: record.patch as Partial<ChartDocument>, baseRevision } };
 }
 
+/**
+ * 宿主动作面 —— `GET|POST /actions` 唯一读的东西。
+ *
+ * 与 `ActionRegistry` 分开:注册表是**进程内**的账本(还带 `register`/`subscribe`),
+ * 这一面是 `apply` 按请求线装配出来的投影。`run()` 对未知名字回一个失败结果而不是
+ * 抛:CLI 把 `action-unknown` 翻译成自己的退出码,不需要去读异常文本。
+ */
+export interface HostActionFace {
+  /** 已注册动作的元数据(注册顺序)。 */
+  manifest(): readonly InvestActionInfo[];
+  /**
+   * 执行一条动作。
+   * @param name - 动作名。
+   * @param args - 已预校验的参数。
+   * @param context - 调用方的工作区与会话线索。
+   * @returns 结果信封;名字不存在时为 `action-unknown`。
+   */
+  run(name: string, args: unknown, context: ActionRunContext): Promise<ActionResult>;
+}
+
 /** 处理器需要的额外依赖。全部可选:缺席时对应路由降级,而不是让插件装不上。 */
 export interface InvestHandlerExtras {
   /**
@@ -606,6 +632,18 @@ export interface InvestHandlerExtras {
   cloud?: () => CloudProvider | undefined;
   /** 服务端解析自选作用域(工作区来自会话 cwd;全局来自固定目录)。 */
   watchlistScope?: (hints: WatchlistScopeHints) => Promise<WatchlistScope>;
+  /**
+   * CLI 的动作面。缺席时 `/actions` 回 503 —— 「这个部署没有 CLI 面」与「没这条
+   * 路由」是两件事:CLI 靠 404 判「宿主太旧」,靠这一条判「宿主没接上」。
+   */
+  actions?: HostActionFace;
+  /**
+   * CLI 的访问令牌,与端点记录里的 `token` 同值。
+   *
+   * 这道门收窄的是「本机任意进程」—— loopback 只能说明来源地址,不能说明对方是
+   * 我们写下的那个 CLI。缺席表示本部署没有 CLI 面(回 503),不是放行。
+   */
+  cliToken?: string;
 }
 
 /**
@@ -1176,6 +1214,7 @@ function sendError(
 ): void {
   if (route === '/charts' || route.startsWith('/charts/')
     || route === '/settings' || route === '/update-check'
+    || route === '/actions' || route.startsWith('/actions/')
     || route === '/detail' || route.startsWith('/detail/')
     || route === '/lake' || route.startsWith('/lake/')
     || route === '/watchlist' || route.startsWith('/watchlist/')) {
@@ -1191,6 +1230,8 @@ function sendError(
  * 路由表:
  *  · GET|HEAD /dsh-invest/health → 存活 + 构建时间戳 + 阶段数 + 生效偏好;
  *  · GET|HEAD /dsh-invest/stages → 完整阶段模型(双语,见文件头的 locale 协议);
+ *  · GET|HEAD /dsh-invest/actions → `{ apiVersion, host, actions }`(只含宿主侧动作);
+ *  · POST     /dsh-invest/actions/:name → `ActionResult`(CLI 派发宿主动作);
  *  · GET|HEAD /dsh-invest/chart  → `{ document, revision, source }`;
  *  · POST     /dsh-invest/chart  → `{ revision } | 409 | 400 | 413 | 500`;
  *  · GET|HEAD /dsh-invest/data/:venue/bars → `{ bars, asOf }`(接上 feed 时);
@@ -1408,6 +1449,28 @@ export function createInvestHandler(
       sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
       return;
     }
+    /*
+     * CLI 的读侧:`GET /actions`。
+     *
+     * 过滤放在**出口**而不是只放在 face 的 `manifest()` 里:这条路由是 wire 上的
+     * 唯一出口,少一层过滤就会让 `dsh-invest list` 列出一批永远调不动的客户端动作。
+     */
+    if (route === '/actions') {
+      if (method !== 'GET' && method !== 'HEAD') {
+        sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
+        return;
+      }
+      if (extras?.actions === undefined) {
+        sendError(res, route, 503, 'not-implemented', '这个部署没有接 CLI 动作面。');
+        return;
+      }
+      sendJson(res, 200, {
+        apiVersion: INVEST_API_VERSION,
+        host: { version: PLUGIN_VERSION, build: BUILD_STAMP },
+        actions: extras.actions.manifest().filter((action) => action.side === 'host'),
+      });
+      return;
+    }
     if (route === '/settings') {
       if (method === 'GET' || method === 'HEAD') return serveSettings(req, res, extras);
       if (method === 'PUT') return writeSettings(req, res, extras);
@@ -1507,6 +1570,8 @@ export function createInvestHandler(
         routes: [
           `GET ${ROUTE_PREFIX}/health`,
           `GET ${ROUTE_PREFIX}/stages`,
+          `GET ${ROUTE_PREFIX}/actions`,
+          `POST ${ROUTE_PREFIX}/actions/:name`,
           `GET ${ROUTE_PREFIX}/charts`,
           `POST ${ROUTE_PREFIX}/charts`,
           `GET ${ROUTE_PREFIX}/charts/:slug`,

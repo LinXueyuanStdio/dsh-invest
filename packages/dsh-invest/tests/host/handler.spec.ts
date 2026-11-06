@@ -10,7 +10,16 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { ROUTE_PREFIX, apply, createInvestHandler, name } from '../../src/index.ts';
+import {
+  INVEST_API_VERSION,
+  ROUTE_PREFIX,
+  apply,
+  createInvestHandler,
+  name,
+  type HostActionFace,
+} from '../../src/index.ts';
+import { createActionRegistry } from '../../src/shared/actions/registry.ts';
+import { failure } from '../../src/shared/actions.ts';
 import { createTradingRuntime } from '../../src/host/trading/runtime.ts';
 import { DEFAULT_RISK_LIMITS, parseAccount, parseStrategy } from '../../src/shared/trading/index.ts';
 import { DEFAULT_PREFS } from '../../src/shared/prefs.ts';
@@ -57,6 +66,82 @@ function call(
     url: options.url ?? '/',
     socket: { remoteAddress: options.address ?? '127.0.0.1' },
   }, response);
+  return res;
+}
+
+/** `request` 的入参。 */
+interface CallOptions {
+  method?: string;
+  url?: string;
+  address?: string;
+  headers?: Record<string, string>;
+  body?: string;
+}
+
+/** `request` 的结果:响应替身 + 手动触发断连。 */
+interface CallResult extends FakeResponse {
+  /** 触发响应上的 close 监听器。 */
+  fireClose(): void;
+}
+
+/**
+ * 发一次**异步**请求:带头、带体,并等处理器自己的 Promise。
+ *
+ * 与 `call` 分开而不是把它改宽:既有用例都在同步读 `res`,把 `call` 改成 async
+ * 会逼它们全部加 `await`(漏一处就是恒真断言)。异步路由(POST 读体、动作派发)
+ * 用这个。
+ * @param handler - 路由处理器。
+ * @param options - 方法 / URL / 远端地址 / 头 / 体。
+ * @returns 响应替身,可手动触发 close。
+ */
+async function request(handler: Handler, options: CallOptions = {}): Promise<CallResult> {
+  const closeListeners: Array<() => void> = [];
+  const res: CallResult = {
+    statusCode: 0,
+    headers: {},
+    body: '',
+    fireClose() {
+      for (const listener of closeListeners) listener();
+    },
+  };
+  const response = {
+    set statusCode(value: number) { res.statusCode = value; },
+    get statusCode() { return res.statusCode; },
+    setHeader(key: string, value: string) { res.headers[key] = value; },
+    end(body?: string) { res.body = body ?? ''; },
+    on(event: string, listener: () => void) {
+      if (event === 'close') closeListeners.push(listener);
+      return undefined;
+    },
+  };
+  const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
+  const headers: Record<string, string> = {};
+  for (const [key, value] of Object.entries(options.headers ?? {})) headers[key.toLowerCase()] = value;
+  const req = {
+    method: options.method ?? 'GET',
+    url: options.url ?? '/',
+    socket: { remoteAddress: options.address ?? '127.0.0.1' },
+    headers,
+    on(event: string, listener: (...args: unknown[]) => void) {
+      const list = listeners.get(event) ?? [];
+      list.push(listener);
+      listeners.set(event, list);
+      return undefined;
+    },
+  };
+  const done = (handler as unknown as (req: unknown, res: unknown) => unknown)(req, response);
+  /*
+   * body 在微任务里吐:处理器的同步段先注册 `data`/`end` 监听器,而它自己的 Promise
+   * 又要等这些事件 —— 先 `await` 处理器再吐,两边会等成死锁。
+   */
+  queueMicrotask(() => {
+    const bytes = new TextEncoder().encode(options.body ?? '');
+    const half = Math.floor(bytes.length / 2);
+    if (half > 0) for (const listener of listeners.get('data') ?? []) listener(bytes.subarray(0, half));
+    if (bytes.length > half) for (const listener of listeners.get('data') ?? []) listener(bytes.subarray(half));
+    for (const listener of listeners.get('end') ?? []) listener();
+  });
+  await done;
   return res;
 }
 
@@ -195,6 +280,55 @@ describe('GET /stages', () => {
   });
 });
 
+describe('GET /actions', () => {
+  test('返回 apiVersion、host 与宿主动作（不含客户端动作）', async () => {
+    const registry = createActionRegistry();
+    registry.register({
+      name: 'settings.get',
+      side: 'host',
+      title: '读设置',
+      args: {},
+      idempotency: 'pure',
+      run: async () => ({ schemaVersion: 1 }),
+    });
+    // 客户端动作必须在出口被滤掉:CLI 拿到也执行不了,列出来只会让 list 说谎。
+    registry.register({
+      name: 'chart.set_symbol',
+      side: 'client',
+      title: '切换标的',
+      args: {},
+      idempotency: 'mutable',
+      run: async () => undefined,
+    });
+    const actions: HostActionFace = {
+      manifest: () => registry.list(),
+      // 读侧用例不派发;派发面归 POST /actions/:name。
+      run: async () => failure('not-implemented', 'GET /actions 不派发动作。'),
+    };
+    const res = await request(createInvestHandler(DEFAULT_PREFS, undefined, { actions }), {
+      url: '/actions',
+      // 本任务还没有令牌门;头先带上,补门时这条用例不用改。
+      headers: { 'x-dsh-invest-token': 't' },
+    });
+    expect(res.statusCode).toBe(200);
+    const body = json(res);
+    expect(body.apiVersion).toBe(INVEST_API_VERSION);
+    const host = body.host as unknown as { version?: string; build?: string };
+    expect(host.version).toBe(INVEST_IDENTITY.version);
+    expect(typeof host.build).toBe('string');
+    const listed = body.actions as unknown as Array<{ side: string; name: string }>;
+    expect(listed.every((action) => action.side === 'host')).toBe(true);
+    expect(listed.some((action) => action.name === 'settings.get')).toBe(true);
+    expect(listed.some((action) => action.name === 'chart.set_symbol')).toBe(false);
+  });
+
+  test('没有接动作面 → 503 not-implemented（不是 404）', async () => {
+    const res = await request(handler, { url: '/actions' });
+    expect(res.statusCode).toBe(503);
+    expect(json(res)['code']).toBe('not-implemented');
+  });
+});
+
 describe('访问门(安全边界)', () => {
   test('非 loopback 一律 403', () => {
     expect(call(handler, { url: '/stages', address: '10.0.0.5' }).statusCode).toBe(403);
@@ -249,6 +383,8 @@ describe('方法门与 404', () => {
     expect(error.routes).toEqual([
       `GET ${ROUTE_PREFIX}/health`,
       `GET ${ROUTE_PREFIX}/stages`,
+      `GET ${ROUTE_PREFIX}/actions`,
+      `POST ${ROUTE_PREFIX}/actions/:name`,
       `GET ${ROUTE_PREFIX}/charts`,
       `POST ${ROUTE_PREFIX}/charts`,
       `GET ${ROUTE_PREFIX}/charts/:slug`,

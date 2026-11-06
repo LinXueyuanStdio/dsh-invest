@@ -229,8 +229,14 @@ check(post.statusCode === 405, 'POST → 405', String(post.statusCode));
 const missing = call(handler, { url: '/nope' });
 check(missing.statusCode === 404, '未知路由 → 404', String(missing.statusCode));
 check(
-  Array.isArray(json(missing)?.error?.routes) && json(missing).error.routes.length === 52,
-  '404 响应里列出可用路由(含 /charts、/settings、watchlist、update-check、行情与 lake 路由)',
+  Array.isArray(json(missing)?.error?.routes) && json(missing).error.routes.length === 54,
+  '404 响应里列出可用路由(含 /actions、/charts、/settings、watchlist、update-check、行情与 lake 路由)',
+  JSON.stringify(json(missing)?.error?.routes),
+);
+check(
+  json(missing)?.error?.routes?.includes('GET /dsh-invest/actions')
+    && json(missing)?.error?.routes?.includes('POST /dsh-invest/actions/:name'),
+  '路由清单里点名 CLI 的 /actions 两条(读清单 + 派发)',
   JSON.stringify(json(missing)?.error?.routes),
 );
 check(
@@ -302,6 +308,15 @@ const updateNoWire = await callAsync(handler, { url: '/update-check' });
 check(updateNoWire.statusCode === 503, 'GET /update-check 无接线 → 503', String(updateNoWire.statusCode));
 check(json(updateNoWire)?.code === 'not-implemented', '无接线的 update-check 回 not-implemented',
   JSON.stringify(json(updateNoWire)));
+
+/*
+ * `/actions`:没有动作面时回 503(「这个部署没接上」),而不是 404 —— 404 会让 CLI
+ * 报「宿主太旧」。这条同时证明产物里真的接上了这条路由,而不只是写进了路由清单。
+ */
+const actionsNoFace = await callAsync(handler, { url: '/actions' });
+check(actionsNoFace.statusCode === 503, 'GET /actions 无动作面 → 503', String(actionsNoFace.statusCode));
+check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /actions 回 not-implemented',
+  JSON.stringify(json(actionsNoFace)));
 
 // apply 的接线:三条可选注入(webServer / storageDomain / tools)+ 注册 + 清理
 {
