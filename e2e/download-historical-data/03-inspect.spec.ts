@@ -101,6 +101,8 @@ test.describe('US 历史数据下载 · 任务完成后的事实面板', () => {
     }).toBe(true);
     const finishedAt = (await settlementsOf())[intentId]!.finishedAt;
     const duration = page.locator('[data-testid="downloads-card-duration"]').first();
+    // 结算文件写完与页面下一次轮询之间有一拍；等卡片拿到 finishedAt 再定格耗时。
+    await expect(duration).not.toHaveText(/—/, { timeout: 20_000 });
     const durationBefore = (await duration.innerText()).trim();
 
     // 刷新后仍然有这张卡和覆盖。
