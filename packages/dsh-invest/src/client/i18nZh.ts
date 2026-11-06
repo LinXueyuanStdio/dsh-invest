@@ -370,6 +370,7 @@ export const DICT_ZH = {
   'downloads.detail.deleting': '删除中…',
   'downloads.detail.scope': '这些操作会一起作用于 {count} 条下载意图:同一意图里的其它标的也会跟着变。',
   'downloads.more': '还有 {count} 个',
+  'downloads.moreServer': '加载更多',
   'downloads.noMatch': '没有匹配的任务。',
   'downloads.empty.title': '还没有下载任务',
   'downloads.empty.body': '从最近 90 天开始补齐:选一个市场,把日线一次拉回来。',

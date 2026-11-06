@@ -522,14 +522,22 @@ describe('DownloadsPage 任务列表', () => {
     const view = await openDownloads(api);
 
     expect(view.queryAll('[data-task-id]')).toHaveLength(50);
-    expect(view.text()).toContain(interpolate(DICT_ZH['downloads.more'], { count: 483 }));
-    // 一页 200 行、按 cursor 翻三页 —— 不是一次把 533 行要回来。
-    expect(trace.seriesLimits.every((limit) => limit === 200)).toBe(true);
-    expect(trace.seriesLimits).toHaveLength(3);
-    expect(trace.seriesCursors[1]).toBe('200');
+    expect(view.text()).toContain(interpolate(DICT_ZH['downloads.more'], { count: 150 }));
+    // 首屏只拉一页 200 行；533 个标的不在挂载时一次拉完。
+    expect(trace.seriesLimits).toEqual([200]);
+    expect(trace.seriesCursors).toEqual([undefined]);
 
     await click(view, 'button[data-action="more"]');
     expect(view.queryAll('[data-task-id]')).toHaveLength(100);
+    // 本地 200 行翻完后，由服务端 cursor 续拉下一页。
+    await click(view, 'button[data-action="more"]');
+    await click(view, 'button[data-action="more"]');
+    expect(view.query('[data-testid="downloads-task-list"]')?.textContent).toContain(DICT_ZH['downloads.moreServer']);
+    await click(view, 'button[data-action="more-server"]');
+    await flush(() => {});
+    expect(trace.seriesLimits).toEqual([200, 200]);
+    expect(trace.seriesCursors).toEqual([undefined, '200']);
+    expect(view.queryAll('[data-task-id]')).toHaveLength(200);
 
     view.unmount();
   });
@@ -880,7 +888,7 @@ describe('DownloadsPage 任务列表', () => {
     view.unmount();
   });
 
-  it('翻页撞到上限时给提醒，不把「只读了一部分」画成 ready 静默', async () => {
+  it('首屏只拉一页；服务端还有 cursor 时给「加载更多」而不是截断警告', async () => {
     const { api, trace } = makeApi({
       intents: [intentOf({ selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true } })],
       series: [seriesOf('BTCUSDT', 'in_1')],
@@ -888,11 +896,15 @@ describe('DownloadsPage 任务列表', () => {
     });
     const view = await openDownloads(api);
 
-    expect(trace.seriesLimits).toHaveLength(50);
-    expect(view.query('[data-testid="downloads-truncated"]')?.textContent).toContain('只读到了前面若干页');
-    // 部分数据仍然可看。
+    expect(trace.seriesLimits).toEqual([200]);
+    expect(view.query('[data-testid="downloads-truncated"]')).toBeNull();
+    expect(view.query('button[data-action="more-server"]')).not.toBeNull();
     expect(view.queryAll('[data-task-id]')).toHaveLength(1);
 
+    await click(view, 'button[data-action="more-server"]');
+    await flush(() => {});
+    expect(trace.seriesLimits).toHaveLength(2);
+    expect(trace.seriesCursors[1]).toBe('200');
     view.unmount();
   });
 

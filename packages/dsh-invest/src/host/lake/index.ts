@@ -311,8 +311,9 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
     for (const intent of intents.intents) {
       if (intent.target.kind === 'follow' || paused.has(intent.id)) continue;
       const completion = completions.items[intent.id];
-      if (intent.target.kind === 'latest' && completion !== undefined) {
-        done.add(intent.id);
+      if (intent.target.kind === 'latest') {
+        // latest 没有 completion 就一定没完成；不要为了 health 去展开 5224 条序列。
+        if (completion !== undefined) done.add(intent.id);
         continue;
       }
       if (checked >= HEALTH_DONE_MAX) continue;
