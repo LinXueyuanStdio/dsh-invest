@@ -89,6 +89,10 @@ locator、失败只重试这一下（不刷新页面），并给 22 的两条故
 11. **分页边界不画空段**：本页没有某段卡片时整段不渲染，翻页后才出现。
 12. **CLI summary 带生命周期字段**：`download.status/list` 返回
     `startedAt/finishedAt/detail/lastAttempt`，不只旧列。
+13. **结算批量写**：一个 tick 的多条首次结算合并成一次读、一次写（`settleMany`），
+    不再逐条读改写整份 JSON。
+14. **删除请求有 in-flight**：第二下删除后按钮禁用并显示「删除中」，失败时详情不收起；
+    成功才收起。
 
 ## 仍缺（见 README「已知缺口」）
 
