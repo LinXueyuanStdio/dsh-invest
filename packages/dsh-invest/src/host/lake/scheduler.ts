@@ -5,7 +5,7 @@
  * （`coverage.ts` / `attempts.ts`）。于是重启不需要恢复任何东西，tick 之间也不存在
  * 「已排但还没做」的半状态；`sync.ts` 的持久队列在这里被刻意丢掉。
  *
- * 六处刻意的取舍：
+ * 八处刻意的取舍：
  *
  * 1. **四份状态接受「值或读取器」**。读取器每 tick 现读：路由写入的暂停 / 重试 /
  *    完成事实下一 tick 就可见，不必重建调度器。传值仍然支持（测试与一次性调用点），
@@ -36,6 +36,14 @@
  *    游标不改变任何事实，只决定「这一拍看哪一段」；latest 的完成判定也只在整圈
  *    没有活时才做，否则它会在每轮把同样的几千条序列重扫一遍。
  *    台账/日历同理：一个 tick 内按市场读一次，不再逐序列读 CSV。
+ * 8. **结算（settlement）只写在真的终态上**。`latest` 的终态事实就是 completion：
+ *    第一次追平写它、紧接着按它的 `at` 结算；已有 completion（升级前就追平、或上一次
+ *    结算写盘失败）按同一个 `at` 补结算，重试写盘不会把完成时刻往后挪。`range` 的终态
+ *    是「所有序列在 `[targetStart, targetEnd]` 上覆盖完整」，终点**必须**与规划器/投影
+ *    同源：`targetEnd` 会把 `to` 裁到最后一根已收盘的 bar 并按日线取整，直接拿 Intent
+ *    原始的 `to` 去验覆盖会让 UI 提交的本地日界（或提交那一刻）永远差一小段，任务永远
+ *    结算不了。被裁过（`pruned`）、暂停、`from > 终点`（区间还没开始）都不算 done；
+ *    `follow` 没有终态，永不结算。与 latest 的完成判定一样，只在整圈没有活的那一拍做。
  *
  * @module dsh-invest/host/lake/scheduler
  */
@@ -49,6 +57,7 @@ import type { Intent, IntentsFile } from './intents.ts';
 import { lastClosedBar, marketOfDriver, type Market } from './market.ts';
 import { isPortableSegment, seriesIdOf } from './paths.ts';
 import { recordBars } from './record.ts';
+import { readSettlements, settleOnce, type SettlementsFile } from './settlements.ts';
 import { isSuppressed, type SuppressionsFile } from './suppressions.ts';
 import { TF_MS, type LakeCache, type SeriesKey, type Timeframe } from './types.ts';
 import type { VenueRegistry } from './venues/registry.ts';
@@ -61,7 +70,7 @@ import type {
   VenueDriver,
   VenueErrorKind,
 } from './venues/types.ts';
-import { marketKeyOf, planWork, type WorkItem } from './work.ts';
+import { marketKeyOf, planWork, targetEnd, targetStart, type WorkItem } from './work.ts';
 
 /** 一个状态源：值，或每 tick 现取的读取器。 */
 type StoreSource<T> = T | (() => T | Promise<T>);
@@ -428,58 +437,136 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     }
   }
 
-  /** `latest` 追平：请求的全集都无缺口、无挡住时才冻结终点。 */
-  async function completeLatest(
-    prepared: readonly Intent[],
+  /**
+   * `latest` 追平：请求的全集都无缺口、无挡住时才冻结终点。
+   *
+   * @returns 可以冻结的终点；还没追平时 `undefined`。
+   */
+  async function latestResolvedTo(
+    intent: Intent,
+    market: Market,
+    attempts: readonly AttemptEvent[],
+    sinceRetry: number,
+    at: number,
+  ): Promise<number | undefined> {
+    let resolvedTo = Number.POSITIVE_INFINITY;
+    let ready = true;
+    for (const symbol of intent.selector.symbols) {
+      for (const kind of intent.kinds) {
+        for (const tf of intent.tfs) {
+          const key: SeriesKey = { venue: intent.venue, marketType: intent.marketType, symbol, kind, tf };
+          let endpoint: number;
+          try {
+            endpoint = lastClosedBar(market, tf, at);
+          } catch (error) {
+            warn(`[lake] ${intent.id}: ${tf} 的终点算不出来（${messageOf(error)}）`);
+            ready = false;
+            continue;
+          }
+          resolvedTo = Math.min(resolvedTo, endpoint);
+          if (endpoint < intent.target.from) {
+            ready = false;
+            continue;
+          }
+          if (blockedWindows(attempts, seriesIdOf(key), sinceRetry).length > 0) {
+            ready = false;
+            continue;
+          }
+          if (!(await completeCoverage(key, intent.target.from, endpoint))) ready = false;
+        }
+      }
+    }
+    if (!ready || !Number.isFinite(resolvedTo) || resolvedTo < intent.target.from) return undefined;
+    return resolvedTo;
+  }
+
+  /**
+   * `range` 追平：每条序列在 `[targetStart, targetEnd]` 上都覆盖完整、且没有挡住窗口。
+   *
+   * 区间取的是规划器与投影的同一口径（见模块注释第 8 条）；`from > 终点` 的序列
+   * （整段都还没收盘）不算完成 —— 一根都没下过不等于用户要的数据已经齐了。
+   */
+  async function rangeCovered(
+    intent: Intent,
+    market: Market,
+    attempts: readonly AttemptEvent[],
+    sinceRetry: number,
+    at: number,
+  ): Promise<boolean> {
+    if (intent.target.kind !== 'range') return false;
+    for (const symbol of intent.selector.symbols) {
+      for (const kind of intent.kinds) {
+        for (const tf of intent.tfs) {
+          const key: SeriesKey = { venue: intent.venue, marketType: intent.marketType, symbol, kind, tf };
+          const from = targetStart(intent, tf);
+          let endpoint: number;
+          try {
+            endpoint = targetEnd(intent, market, undefined, at, tf);
+          } catch (error) {
+            warnOnce(
+              `end:${intent.id}:${tf}`,
+              `[lake] ${intent.id}: ${tf} 的终点算不出来（${messageOf(error)}），不结算`,
+            );
+            return false;
+          }
+          if (from > endpoint) return false;
+          if (blockedWindows(attempts, seriesIdOf(key), sinceRetry).length > 0) return false;
+          if (!(await completeCoverage(key, from, endpoint))) return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  /**
+   * 一次性 Intent 的终态结算：`latest` 冻结完成事实，`range` 追平即写 `done`。
+   *
+   * 只处理 `targets`（整圈没有活的那一拍，见 {@link SchedulerOptions.scanWindow}）；
+   * `follow` 没有终态，永不结算。
+   */
+  async function settleFinished(
+    targets: readonly Intent[],
     pruned: ReadonlySet<string>,
     markets: ReadonlyMap<string, Market>,
     suppressions: SuppressionsFile,
+    settlements: SettlementsFile,
     at: number,
   ): Promise<void> {
     const [completions, attempts] = await Promise.all([
       readStore(options.completions),
       readStore(options.attempts),
     ]);
-    for (const intent of prepared) {
-      if (intent.target.kind !== 'latest') continue;
+    for (const intent of targets) {
+      if (intent.target.kind === 'follow') continue;
+      // 已有结算事实就不再验覆盖：first-wins 由存储层保证，这里只省一次全序列扫描。
+      if (settlements.items[intent.id] !== undefined) continue;
+      const market = markets.get(marketKeyOf(intent.venue, intent.marketType));
+      if (market === undefined) continue;
       if (isSuppressed(suppressions, { intentId: intent.id })) continue;
       // 被裁剪过的 Intent 只下载了请求全集的一部分；给它写完成就是把没下过的部分
       // 冻结成「不需要了」。
       if (pruned.has(intent.id)) continue;
-      if (completionOf(completions, intent.id) !== undefined) continue;
-      const market = markets.get(marketKeyOf(intent.venue, intent.marketType));
-      if (market === undefined) continue;
 
       const sinceRetry = latestRetryOf(attempts, intent.id);
-      let resolvedTo = Number.POSITIVE_INFINITY;
-      let ready = true;
-      for (const symbol of intent.selector.symbols) {
-        for (const kind of intent.kinds) {
-          for (const tf of intent.tfs) {
-            const key: SeriesKey = { venue: intent.venue, marketType: intent.marketType, symbol, kind, tf };
-            let endpoint: number;
-            try {
-              endpoint = lastClosedBar(market, tf, at);
-            } catch (error) {
-              warn(`[lake] ${intent.id}: ${tf} 的终点算不出来（${messageOf(error)}）`);
-              ready = false;
-              continue;
-            }
-            resolvedTo = Math.min(resolvedTo, endpoint);
-            if (endpoint < intent.target.from) {
-              ready = false;
-              continue;
-            }
-            if (blockedWindows(attempts, seriesIdOf(key), sinceRetry).length > 0) {
-              ready = false;
-              continue;
-            }
-            if (!(await completeCoverage(key, intent.target.from, endpoint))) ready = false;
-          }
+      if (intent.target.kind === 'latest') {
+        const completion = completionOf(completions, intent.id);
+        if (completion !== undefined) {
+          /*
+           * 完成事实已经在了（升级前就追平、或上一次结算写盘失败）：结算时刻是它自己的
+           * `at`，不是本 tick。否则一次写盘重试就会把「任务耗时」改长。
+           */
+          await settleOnce(root, intent.id, completion.at);
+          continue;
         }
+        const resolvedTo = await latestResolvedTo(intent, market, attempts, sinceRetry, at);
+        if (resolvedTo === undefined) continue;
+        await setCompletion(root, intent.id, resolvedTo, at);
+        await settleOnce(root, intent.id, at);
+        continue;
       }
-      if (!ready || !Number.isFinite(resolvedTo) || resolvedTo < intent.target.from) continue;
-      await setCompletion(root, intent.id, resolvedTo, at);
+      if (await rangeCovered(intent, market, attempts, sinceRetry, at)) {
+        await settleOnce(root, intent.id, at, 'all series complete');
+      }
     }
   }
 
@@ -487,11 +574,12 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     async tick(): Promise<void> {
       const at = Math.trunc(now());
       extrasByMarket = new Map();
-      const [intentsInput, suppressions, completions, attempts] = await Promise.all([
+      const [intentsInput, suppressions, completions, attempts, settlements] = await Promise.all([
         readStore(options.intents),
         readStore(options.suppressions),
         readStore(options.completions),
         readStore(options.attempts),
+        readSettlements(root),
       ]);
       for (const [marketKey, until] of backoff) {
         if (at >= until) backoff.delete(marketKey);
@@ -533,8 +621,8 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       });
 
       const withWork = new Set(work.map((item) => item.intentId));
-      // 只有「整整一圈都没排出活」的 Intent 才在下一拍做完成判定：latest 的完成要
-      // 验全部序列，每拍都验等于把刚省下的扫描又做一遍。
+      // 只有「整整一圈都没排出活」的 Intent 才在下一拍做终态判定（latest 的完成、
+      // range 的结算）：两者都要验全部序列，每拍都验等于把刚省下的扫描又做一遍。
       const completionTargets: Intent[] = [];
       for (const intent of prepared.intents) {
         const all = prepared.symbols.get(intent.id) ?? intent.selector.symbols;
@@ -609,7 +697,14 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         await runItem(item, driver, request, marketKey, state);
       }
 
-      await completeLatest(completionTargets, prepared.pruned, markets, suppressions, at);
+      await settleFinished(
+        completionTargets,
+        prepared.pruned,
+        markets,
+        suppressions,
+        settlements,
+        at,
+      );
     },
   };
 }
