@@ -29,7 +29,7 @@ import { useCallback, useEffect, useRef, useState, type ReactElement } from 'rea
 import { createPortal } from 'react-dom';
 import { Button, useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { IntentState, SeriesView } from '../../downloads-api.ts';
-import type { TaskView } from '../../downloads-workspace.ts';
+import { displaySymbol, type TaskView } from '../../downloads-workspace.ts';
 import type { Translate } from '../../i18n.ts';
 import { formatDay } from './date-picker-dialog.tsx';
 import { SegmentsBar } from './coverage-panel.tsx';
@@ -121,13 +121,13 @@ export function TaskDetail({
           className="dsh-invest-downloads-dialog is-wide"
           role="dialog"
           aria-modal="true"
-          aria-label={t('downloads.detail.title', { symbol: task.symbol })}
+          aria-label={t('downloads.detail.title', { symbol: displaySymbol(task.symbol) })}
           data-testid="downloads-task-detail"
           data-task-id={task.taskId}
           data-state={task.state}
         >
           <div className="dsh-invest-downloads-dialog-head">
-            <h3 className="dsh-invest-downloads-dialog-title">{task.symbol}</h3>
+            <h3 className="dsh-invest-downloads-dialog-title">{displaySymbol(task.symbol)}</h3>
             <span className="dsh-invest-downloads-state" data-state={task.state}>
               {t(`downloads.state.${task.state}`)}
             </span>
