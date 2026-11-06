@@ -26,7 +26,7 @@ describe('面板适配器', () => {
       id: 'ccxt:venue', title: 'Venue', icon: 'dsh-invest-ccxt--venue',
       order: 5, width: 320, resizable: true, overlay: true, maximizable: true,
       mount: () => {},
-    }, { seam, apiFor: () => api, dockStripFor: () => () => {}, warn: () => {} });
+    }, { seam, apiFor: () => api, dockStripFor: () => () => () => {}, warn: () => {} });
     expect(seen[0]).toMatchObject({
       id: 'ccxt--venue',
       title: 'Venue',
@@ -65,14 +65,14 @@ describe('面板适配器', () => {
     applyPanel({
       id: 'dsh-invest:watchlist', persistedId: 'dsh-invest-watchlist',
       title: 'Watchlist', icon: 'i', mount: () => {},
-    }, { seam, apiFor: () => api, warn: () => {} });
+    }, { seam, apiFor: () => api, dockStripFor: () => () => () => {}, warn: () => {} });
     expect(seen[0]!.id).toBe('dsh-invest-watchlist');
 
     const bad = makeSeam();
     const warn = vi.fn();
     applyPanel({
       id: 'p:x', persistedId: 'Not Valid', title: 'X', icon: 'i', mount: () => {},
-    }, { seam: bad.seam, apiFor: () => api, warn });
+    }, { seam: bad.seam, apiFor: () => api, dockStripFor: () => () => () => {}, warn });
     expect(bad.seen[0]!.id).toBe('p--x');
     expect(warn).toHaveBeenCalled();
   });
@@ -84,7 +84,7 @@ describe('面板适配器', () => {
     body.style.overflow = 'auto';
     applyPanel({
       id: 'p:x', title: 'X', icon: 'i', fill: true, mount: () => {},
-    }, { seam, apiFor: () => api, warn: () => {} });
+    }, { seam, apiFor: () => api, dockStripFor: () => () => () => {}, warn: () => {} });
     const handle = (seen[0]!['mount'] as (c: unknown, b: HTMLElement, h: unknown) => { destroy(): void })(
       {}, body, { slot: document.createElement('div'), setMaximized: vi.fn() },
     );
@@ -102,7 +102,7 @@ describe('面板适配器', () => {
     applyPanel({
       id: 'p:x', title: 'X', icon: 'i',
       mount: () => { throw new Error('boom'); },
-    }, { seam, apiFor: () => api, dockStripFor: () => () => {}, warn });
+    }, { seam, apiFor: () => api, dockStripFor: () => () => () => {}, warn });
     expect(() => (seen[0]!['mount'] as (c: unknown, b: HTMLElement, h: unknown) => unknown)(
       {}, body, { slot: document.createElement('div'), setMaximized: vi.fn() },
     )).not.toThrow();
@@ -117,7 +117,7 @@ describe('面板适配器', () => {
       id: 'p:x', title: 'X', icon: 'i',
       mount: () => {},
       onOpen: () => { throw new Error('boom'); },
-    }, { seam, apiFor: () => api, dockStripFor: () => () => {}, warn });
+    }, { seam, apiFor: () => api, dockStripFor: () => () => () => {}, warn });
     const handle = (seen[0]!['mount'] as (c: unknown, b: HTMLElement, h: unknown) => { onOpen(): void })(
       {}, document.createElement('div'), { slot: document.createElement('div'), setMaximized: vi.fn() },
     );

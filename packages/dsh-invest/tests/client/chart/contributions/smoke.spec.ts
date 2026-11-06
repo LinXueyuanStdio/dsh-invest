@@ -57,7 +57,7 @@ describe('贡献面冒烟', () => {
       seams,
       refresh: () => {},
       apiFor: () => ({}) as never,
-      dockStripFor: () => () => {},
+      dockStripFor: () => () => () => {},
       engineApiFor: () => ({}) as never,
       claimedLanguages: new Set<string>(),
       warn: () => {},

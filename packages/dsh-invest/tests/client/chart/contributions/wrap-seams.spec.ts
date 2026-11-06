@@ -13,7 +13,7 @@ function captureSeam<K extends string>(method: K) {
   return {
     seen,
     off,
-    seam: { [method]: (value: unknown) => { seen.push(value as Record<string, unknown>); return off; } } as Record<K, (value: unknown) => () => void>,
+    seam: { [method]: (value: unknown) => { seen.push(value as Record<string, unknown>); return off as () => void; } } as unknown as Record<K, (value: unknown) => () => void>,
   };
 }
 

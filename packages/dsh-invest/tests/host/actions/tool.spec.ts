@@ -422,6 +422,7 @@ describe('render', () => {
     superseded: '接管',
     'blocked-session': '前台',
     'not-implemented': '尚未实现',
+    'read-only': '只读',
   };
 
   test('每个失败码都是一行独立、可读的文本', () => {

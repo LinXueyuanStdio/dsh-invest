@@ -51,7 +51,7 @@ describe('图表类型适配器', () => {
 
     applyChartType({
       id: 'p:b', label: 'B',
-      settings: { title: 'X', rows: [{ kind: 'number', key: 'n', label: 'N', defval: 'bad' }] },
+      settings: { title: 'X', rows: [{ kind: 'number', key: 'n', label: 'N', defval: 'bad' as unknown as number }] },
     }, { seam, engineApiFor: () => engineApi, warn });
     expect(seen[1]!['settings']).toBeUndefined();
     expect(warn).toHaveBeenCalledTimes(1);

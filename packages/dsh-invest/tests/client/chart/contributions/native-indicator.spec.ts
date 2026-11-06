@@ -14,7 +14,7 @@ describe('原生指标适配器', () => {
       inputsSchema: () => [{ key: 'n', title: 'N', type: 'int', defval: 1 }],
       defaultInputs: () => ({ n: 1 }),
       create: () => ({ start: () => {}, onBars: () => {}, onViewport: () => {}, setInputs: () => {}, suspend: () => {}, resume: () => {}, stop: () => {} }),
-    }, { seam, engineApiFor: () => ({}) as never, warn: () => {} });
+    }, { seam, engineApiFor: () => ({}) as never, symbolApiFor: (symbol: string) => ({ symbol }) as never, warn: () => {} });
     expect(seen[0]).toMatchObject({
       type: 'ccxt--funding',
       title: 'Funding',
@@ -35,7 +35,7 @@ describe('原生指标适配器', () => {
       inputsSchema: () => [],
       defaultInputs: () => ({}),
       create: () => ({ start, onBars: () => {}, onViewport: () => {}, setInputs: () => {}, suspend: () => {}, resume: () => {}, stop: () => {} }),
-    }, { seam, engineApiFor: () => api as never, warn: () => {} });
+    }, { seam, engineApiFor: () => api as never, symbolApiFor: () => api as never, warn: () => {} });
     const def = seen[0]!['create'] as () => { start(ctx: unknown, inputs: Record<string, unknown>): void };
     const emit = vi.fn();
     def().start({ id: 'i1', data: 'LEAK', emit, setStatus: vi.fn() }, { n: 2 });
@@ -56,7 +56,7 @@ describe('原生指标适配器', () => {
       inputsSchema: () => [], defaultInputs: () => ({}),
       create: () => ({ start: () => {}, onBars: () => {}, onViewport: () => {}, setInputs: () => {}, suspend: () => {}, resume: () => {}, stop: () => {} }),
       isSupported: () => { throw new Error('boom'); },
-    }, { seam, engineApiFor: () => ({}) as never, warn });
+    }, { seam, engineApiFor: () => ({}) as never, symbolApiFor: (symbol: string) => ({ symbol }) as never, warn });
     const support = seen[0]!['isSupported'] as (symbol: string, data: unknown) => boolean;
     expect(support('AA', {})).toBe(true);
     expect(warn).toHaveBeenCalledTimes(1);
