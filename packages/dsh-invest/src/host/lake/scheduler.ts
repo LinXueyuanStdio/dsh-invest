@@ -757,8 +757,19 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       };
 
       let processed = 0;
+      /*
+       * 每轮给每条 Intent 一个公平配额：perTick 是全局限额，若按 work 顺序直接取
+       * 前 N 个，一个 5224 标的的 Intent 会把另外几个 provider 的任务饿死（表现：
+       * 新建的 binance/okx/bybit 一直 queued）。配额取 ceil(perTick / 有活的 Intent
+       * 数)，至少 1；单 Intent 时仍是完整的 perTick。
+       */
+      const activeIntents = new Set(work.map((item) => item.intentId)).size;
+      const perIntentCap = Math.max(1, Math.ceil(perTick / Math.max(1, activeIntents)));
+      const perIntentDone = new Map<string, number>();
       for (const item of work) {
         if (processed >= perTick) break;
+        const done = perIntentDone.get(item.intentId) ?? 0;
+        if (done >= perIntentCap) continue;
         const marketKey = marketKeyOf(item.key.venue, item.key.marketType);
         const seriesId = seriesIdOf(item.key);
         if (state.stoppedMarkets.has(marketKey) || state.stoppedSeries.has(seriesId)) continue;
@@ -780,6 +791,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         }
         // 先计数再执行：连续失败的窗口也必须吃掉配额，否则一个坏标的会把整轮卡住。
         processed += 1;
+        perIntentDone.set(item.intentId, done + 1);
         await runItem(item, driver, request, marketKey, state);
       }
 

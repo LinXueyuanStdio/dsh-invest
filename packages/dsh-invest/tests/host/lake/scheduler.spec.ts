@@ -707,6 +707,29 @@ describe('lake scheduler', () => {
     expect(settlement !== undefined && 'detail' in settlement).toBe(false);
   });
 
+  it('多个 Intent 共享 perTick 时每条都有配额，不饿死后面的 provider', async () => {
+    const a = intent({ id: 'in_a', selector: { kind: 'list', symbols: ['AAA', 'AAB'], frozen: true } });
+    const b = intent({ id: 'in_b', selector: { kind: 'list', symbols: ['BBB', 'BBC'], frozen: true } });
+    const fetchBars = vi.fn(async (request: BarRequest) => barsBetween(request));
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars }),
+      fileOf(a, b),
+      { perTick: 4 },
+    );
+
+    await scheduler.tick();
+
+    const byIntent = new Map<string, number>();
+    for (const [request] of fetchBars.mock.calls) {
+      const key = (request as BarRequest).symbol;
+      byIntent.set(key, (byIntent.get(key) ?? 0) + 1);
+    }
+    expect(byIntent.get('AAA')).toBe(1);
+    expect(byIntent.get('AAB')).toBe(1);
+    expect(byIntent.get('BBB')).toBe(1);
+    expect(byIntent.get('BBC')).toBe(1);
+  });
+
   it('零标的的 Intent 不结算，也不抛', async () => {
     const fetchBars = vi.fn(async (request: BarRequest) => barsBetween(request));
     const scheduler = schedulerOf(
