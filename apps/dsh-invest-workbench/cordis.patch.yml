@@ -43,6 +43,14 @@
     - id: dsh-invest-provider-ccxt
       name: dsh-invest-provider-ccxt
 
+    # ── 加密资讯/资料:通用新闻与币种资料(与交易所公告互补)──────────────
+    - id: dsh-invest-provider-coindesk
+      name: dsh-invest-provider-coindesk
+    - id: dsh-invest-provider-theblock
+      name: dsh-invest-provider-theblock
+    - id: dsh-invest-provider-coingecko
+      name: dsh-invest-provider-coingecko
+
     # ── 券商:长桥(行情 + 交易执行器)──────────────────────────────────────
     - id: dsh-invest-provider-longbridge
       name: dsh-invest-provider-longbridge

@@ -23,6 +23,12 @@ importers:
       dsh-invest-provider-ccxt:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-ccxt
+      dsh-invest-provider-coindesk:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-coindesk
+      dsh-invest-provider-coingecko:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-coingecko
       dsh-invest-provider-eastmoney:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-eastmoney
@@ -41,6 +47,9 @@ importers:
       dsh-invest-provider-tencent-finance:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-tencent-finance
+      dsh-invest-provider-theblock:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-theblock
 
   integrations/dsh-invest-provider-binance:
     devDependencies:
@@ -71,6 +80,45 @@ importers:
       ccxt:
         specifier: 4.5.90
         version: 4.5.90
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/node@22.20.5)(jsdom@26.1.0(bufferutil@4.1.0))
+
+  integrations/dsh-invest-provider-coindesk:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/node@22.20.5)(jsdom@26.1.0(bufferutil@4.1.0))
+
+  integrations/dsh-invest-provider-coingecko:
+    devDependencies:
+      '@deepseek-ai/schemastery':
+        specifier: ^3.18.4
+        version: 3.18.4
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
@@ -178,6 +226,24 @@ importers:
         version: 3.2.7(@types/node@22.20.5)(jsdom@26.1.0(bufferutil@4.1.0))
 
   integrations/dsh-invest-provider-tencent-finance:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/node@22.20.5)(jsdom@26.1.0(bufferutil@4.1.0))
+
+  integrations/dsh-invest-provider-theblock:
     devDependencies:
       '@types/node':
         specifier: ^22.20.5
