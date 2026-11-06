@@ -600,6 +600,66 @@ describe('lake scheduler', () => {
     });
   });
 
+  it('settles a fresh latest Intent at the tick that freezes it', async () => {
+    const fetchBars = vi.fn(async (request: BarRequest) => barsBetween(request));
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars }),
+      fileOf(intent({ target: { kind: 'latest', from: T0 } })),
+    );
+
+    await scheduler.tick();
+    expect((await readSettlements(root)).items['in_1']).toMatchObject({
+      status: 'done',
+      finishedAt: NOW,
+    });
+
+    // first-wins：后续 tick 不再挪完成时刻。
+    await scheduler.tick();
+    await scheduler.tick();
+    expect((await readSettlements(root)).items['in_1']?.finishedAt).toBe(NOW);
+  });
+
+  it('settles a pruned latest Intent that already has a completion', async () => {
+    // 1d 被市场裁掉，但已完成的事实不因裁剪退回未完成。
+    await setCompletion(root, 'in_1', T0 + 9 * DAY, T0 + DAY);
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars: async (request) => barsBetween(request), timeframes: ['5m'] }),
+      fileOf(intent({ target: { kind: 'latest', from: T0 }, tfs: ['5m', '1d'] })),
+    );
+
+    await scheduler.tick();
+
+    expect((await readSettlements(root)).items['in_1']).toMatchObject({
+      status: 'done',
+      finishedAt: T0 + DAY,
+    });
+  });
+
+  it('does not settle a range while a requested bar is still open', async () => {
+    // 真实驱动只回网格上的 bar：把请求起点取整，避免半格数据混进覆盖。
+    const fetchBars = async (request: BarRequest): Promise<BarPage> => {
+      const step = TF_MS[request.tf];
+      return barsBetween({ ...request, from: Math.ceil(request.from / step) * step });
+    };
+    const target = { kind: 'range' as const, from: T0, to: NOW + 12 * 3_600_000 };
+
+    const early = schedulerOf(driverOf({ fetchBars }), fileOf(intent({ target })));
+    await early.tick();
+    await early.tick();
+    // `to` 落在还没收盘的那根日线里：现在写 done 就是把还会再来的数据说成已完成。
+    expect((await readSettlements(root)).items['in_1']).toBeUndefined();
+
+    // 推进一天：下一根日线收盘、缺口补上之后才结算。
+    const later = schedulerOf(driverOf({ fetchBars }), fileOf(intent({ target })), {
+      now: () => NOW + DAY,
+    });
+    await later.tick();
+    expect((await readSettlements(root)).items['in_1']).toMatchObject({
+      status: 'done',
+      finishedAt: NOW + DAY,
+    });
+  });
+
   it('一个坏序列不阻断另一个', async () => {
     const warn = vi.fn();
     const fetchBars = vi.fn(async (request: BarRequest) => barsBetween(request));

@@ -36,14 +36,18 @@
  *    游标不改变任何事实，只决定「这一拍看哪一段」；latest 的完成判定也只在整圈
  *    没有活时才做，否则它会在每轮把同样的几千条序列重扫一遍。
  *    台账/日历同理：一个 tick 内按市场读一次，不再逐序列读 CSV。
- * 8. **结算（settlement）只写在真的终态上**。`latest` 的终态事实就是 completion：
- *    第一次追平写它、紧接着按它的 `at` 结算；已有 completion（升级前就追平、或上一次
- *    结算写盘失败）按同一个 `at` 补结算，重试写盘不会把完成时刻往后挪。`range` 的终态
- *    是「所有序列在 `[targetStart, targetEnd]` 上覆盖完整」，终点**必须**与规划器/投影
- *    同源：`targetEnd` 会把 `to` 裁到最后一根已收盘的 bar 并按日线取整，直接拿 Intent
- *    原始的 `to` 去验覆盖会让 UI 提交的本地日界（或提交那一刻）永远差一小段，任务永远
- *    结算不了。被裁过（`pruned`）、暂停、`from > 终点`（区间还没开始）都不算 done；
- *    `follow` 没有终态，永不结算。与 latest 的完成判定一样，只在整圈没有活的那一拍做。
+ * 8. **结算（settlement）只写在真的终态上，而且只在整圈没有活的那一拍写**。
+ *    `latest` 的终态事实就是 completion：第一次追平写它、紧接着按它的 `at` 结算；已有
+ *    completion（升级前就追平、或上一次结算写盘失败）按同一个 `at` 补结算，重试写盘不会
+ *    把完成时刻往后挪 —— 而且它比 `pruned` 更硬：冻结过的完成事实不会因为市场后来少了
+ *    kind/tf 而退回未完成。`range` 的终态是「所有序列在 `[targetStart, targetEnd]` 上
+ *    覆盖完整」**且 `target.to` 之后不会再有请求到的数据到达**：`to` 落在一根还没收盘的
+ *    bar 里时先不结算，否则这一拍写下的 `done` 会被下一拍的新 work 推翻（代价是「下载到
+ *    今天」要多等一根 bar）。区间必须与规划器/投影同源 —— `targetEnd` 会把 `to` 裁到
+ *    最后一根已收盘的 bar 并按日线取整；直接拿 Intent 原始的 `to` 验覆盖会让 UI 提交的
+ *    本地日界（或提交那一刻）永远差一小段，任务永远结算不了。被裁过（`pruned`）、暂停、
+ *    `from > 终点`（区间还没开始）都不算 done；`follow` 没有终态，永不结算。detail 也
+ *    不由这一层写：它是 UI 文案，要展示的「已完成」由投影/界面本地化。
  *
  * @module dsh-invest/host/lake/scheduler
  */
@@ -481,7 +485,8 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   }
 
   /**
-   * `range` 追平：每条序列在 `[targetStart, targetEnd]` 上都覆盖完整、且没有挡住窗口。
+   * `range` 追平：每条序列在 `[targetStart, targetEnd]` 上都覆盖完整、没有挡住窗口，
+   * 且 `target.to` 落在最后一根已收盘 bar 的周期内（否则那段数据还没到齐）。
    *
    * 区间取的是规划器与投影的同一口径（见模块注释第 8 条）；`from > 终点` 的序列
    * （整段都还没收盘）不算完成 —— 一根都没下过不等于用户要的数据已经齐了。
@@ -500,8 +505,11 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
           const key: SeriesKey = { venue: intent.venue, marketType: intent.marketType, symbol, kind, tf };
           const from = targetStart(intent, tf);
           let endpoint: number;
+          let closedEdge: number;
           try {
             endpoint = targetEnd(intent, market, undefined, at, tf);
+            // 最后一根已收盘 bar 的右边界（开区间）：`to` 在它之前才不会再有数据到达。
+            closedEdge = lastClosedBar(market, tf, at) + TF_MS[tf];
           } catch (error) {
             warnOnce(
               `end:${intent.id}:${tf}`,
@@ -510,6 +518,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
             return false;
           }
           if (from > endpoint) return false;
+          if (!(intent.target.to < closedEdge)) return false;
           if (blockedWindows(attempts, seriesIdOf(key), sinceRetry).length > 0) return false;
           if (!(await completeCoverage(key, from, endpoint))) return false;
         }
@@ -539,33 +548,39 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     for (const intent of targets) {
       if (intent.target.kind === 'follow') continue;
       // 已有结算事实就不再验覆盖：first-wins 由存储层保证，这里只省一次全序列扫描。
-      if (settlements.items[intent.id] !== undefined) continue;
+      if (Object.hasOwn(settlements.items, intent.id)) continue;
       const market = markets.get(marketKeyOf(intent.venue, intent.marketType));
       if (market === undefined) continue;
       if (isSuppressed(suppressions, { intentId: intent.id })) continue;
+
+      /*
+       * completion 比 `pruned` 更硬：latest 的完成事实一旦冻结，市场后来少了 kind/tf
+       * 不会让一个已完成的任务退回未完成 —— 这里补的是结算事实，不是重新完成。
+       * 补结算用 completion 自己的 `at`，不是本 tick —— 否则一次写盘重试就会把
+       * 「任务耗时」改长。
+       */
+      const completion = intent.target.kind === 'latest'
+        ? completionOf(completions, intent.id)
+        : undefined;
+      if (completion !== undefined) {
+        await settleOnce(root, intent.id, completion.at);
+        continue;
+      }
       // 被裁剪过的 Intent 只下载了请求全集的一部分；给它写完成就是把没下过的部分
       // 冻结成「不需要了」。
       if (pruned.has(intent.id)) continue;
 
       const sinceRetry = latestRetryOf(attempts, intent.id);
       if (intent.target.kind === 'latest') {
-        const completion = completionOf(completions, intent.id);
-        if (completion !== undefined) {
-          /*
-           * 完成事实已经在了（升级前就追平、或上一次结算写盘失败）：结算时刻是它自己的
-           * `at`，不是本 tick。否则一次写盘重试就会把「任务耗时」改长。
-           */
-          await settleOnce(root, intent.id, completion.at);
-          continue;
-        }
         const resolvedTo = await latestResolvedTo(intent, market, attempts, sinceRetry, at);
         if (resolvedTo === undefined) continue;
         await setCompletion(root, intent.id, resolvedTo, at);
         await settleOnce(root, intent.id, at);
         continue;
       }
+      // 不写 detail：这一层不存 UI 文案（要展示的「已完成」由投影/界面本地化）。
       if (await rangeCovered(intent, market, attempts, sinceRetry, at)) {
-        await settleOnce(root, intent.id, at, 'all series complete');
+        await settleOnce(root, intent.id, at);
       }
     }
   }
