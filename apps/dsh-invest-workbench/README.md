@@ -1,9 +1,12 @@
 # dsh-invest-workbench
 
-**开箱装**:一次装好投资内核与全部内置数据源。
+**大烧货投资** —— 插件页里显示的就是这个标题(英文 `Dashao Invest`)。
+**开箱装**:一次装好投资内核、自选、Pine 指标引擎与全部内置数据源。
 
 ```
 dsh-invest                 内核(路由 / 数据服务面 / 窗口管理器 / 图表 / 工作台)
+├─ dsh-invest-watchlist                   自选主表(右栏 tab + 工作台窗口)
+├─ dsh-invest-pine                        Pine 指标引擎(PineTS / Vela,AGPL-3.0-only)
 ├─ dsh-invest-provider-tencent-finance   A 股与指数 K 线
 ├─ dsh-invest-provider-eastmoney         场内 ETF(目录 + 前复权 K 线)
 ├─ dsh-invest-provider-sse               上交所 ETF(目录 + 日线)
@@ -17,8 +20,11 @@ dsh-invest                 内核(路由 / 数据服务面 / 窗口管理器 / �
 └─ dsh-invest-provider-longbridge        长桥(行情 + 交易执行器)
 ```
 
-装它**等价于**把这十二个包逐个装上 —— 不是另写一套实现,也不是把它们编译进一个文件。
+装它**等价于**把这十四个包逐个装上 —— 不是另写一套实现,也不是把它们编译进一个文件。
 每个源仍然是它自己那个包:可以单独安装、单独卸载、单独发版。
+
+Pine 是 AGPL-3.0-only,与 MIT 的其余包**分开分发**;装 workbench 等于把它一并带进 profile。
+不想要它的用户应当改成单装,而不是装 workbench 后再关掉(开关只卸载条目,包仍在依赖里)。
 
 ## 安装
 
@@ -31,11 +37,11 @@ dsh plugin --profile web add dsh-invest-workbench
 本地开发时把 `install_bundle` 的 `target` 指向**本目录**(`apps/dsh-invest-workbench`),
 不是仓库根。
 
-## 组件开关:一个 provider 一个 switch
+## 组件开关:一个组件一个 switch
 
 插件页打开 workbench 的卡片,详情里有「包含的组件」——**这份 patch 的每一行就是一行一个
-开关**(十二行,超过十行还会多出「筛选组件」框)。开关的标题读的是**该行那个包自己**的
-`locale/*.json` 的 `meta.title`,所以十一个 provider 都带了中英文名,不会退化成裸包名。
+开关**(十四行,超过十行还会多出「筛选组件」框)。开关的标题读的是**该行那个包自己**的
+`locale/*.json` 的 `meta.title`,所以每个组件都带了中英文名,不会退化成裸包名。
 
 关掉一行 = 这个 provider 不挂载、不 import,核心的注册表里就没有这个源。DSH 把开关写成
 **profile 里的一条覆盖**,不写进本包:
@@ -55,7 +61,7 @@ dsh plugin --profile web add dsh-invest-workbench
 内核那一行(`dsh-invest`)也在列表里。关掉它,各 provider 的动态注入等不到 `ctx.invest`,
 会停在「等待依赖」,什么也不注册 —— 等于把整个投资面关掉,而不是逐个报错。
 
-## 和"已经单独装了核心 / 某个 provider"的关系
+## 和"已经单独装了某个组件"的关系
 
 **别混装。** 挂载层面是安全的:Loader 的 entry tree 按 `id` 建表,同 id 后写赢,两层写的是
 同一个包名,不会双挂。但**组件开关会失效**:DSH 要求一行能被 profile patch 唯一定位;
@@ -66,8 +72,8 @@ dsh plugin --profile web add dsh-invest-workbench
 
 所以:
 
-- 想要**一个详情页、十二个开关** → profile 里只选 workbench;
-- 已经单装了 provider → 每个 provider 卡片里各自有一个开关,不要为了开关再装 workbench。
+- 想要**一个详情页、十四个开关** → profile 里只选 workbench;
+- 已经单装了某个组件 → 那个卡片里各自有一个开关,不要为了开关再装 workbench。
 
 ## 为什么这里没有 `src/`
 
@@ -86,19 +92,21 @@ DSH 的 bundle 形态允许一个包**只由清单和 patch 组成**:
 
 ## 改这个包时的四条约束
 
-1. **这里不放任何 provider 实现。** 实现永远在 `integrations/dsh-invest-provider-*`。
+1. **这里不放任何实现。** provider 永远在 `integrations/dsh-invest-provider-*`,内核 / 自选 / Pine 永远在
+   `packages/*`;这里只声明依赖与行。
    这个包一旦出现 `src/`,组件就不再能单独发布,而"加一个源 = 加一个包"那条约定也就作废了。
 2. **增删一行必须同步 `dependencies`,反之亦然。** 两处不一致的现象是静默的:
    少一行 = 装了但没有这个市场;少一条依赖 = 行名解析不到,该行不挂载,同样不报错。
-   `scripts/verify.mjs` 拿两边的集合做双向比对,并把「磁盘上有、这里没有」的 provider 判成失败。
+   `scripts/verify.mjs` 拿两边的集合做双向比对,并把「磁盘上有、这里没有」的插件包(声明了
+   `dsh.bundle` 的那些,而不是只看名字前缀)判成失败。
 3. **发布顺序:先组件,后 workbench。** `workspace:^` 在 `pnpm publish` 时会被改写成
    `^0.1.0` 这样的真实范围;如果 registry 上还没有对应版本的 provider,用户装 workbench
    会直接装不上。顺序不用记 —— 根目录的 `pnpm run release:order` 从安装边算出来,
-   workbench 必然排在十二个组件之后(它同时跑在 `check:all` 里)。当前十二个组件里只有
+   workbench 必然排在其余十三个组件之后(它同时跑在 `check:all` 里)。当前这些组件里只有
    `dsh-invest` 已发布。
-4. **每个 provider 要带自己的 `locale/en.json` 与 `locale/zh.json`。** 组件开关的标题读的
+4. **每个组件要带自己的 `locale/en.json` 与 `locale/zh.json`。** 组件开关的标题读的
    是行自己那个包的元数据,workbench 的 locale 顶不上;缺了不报错,只是开关标题退回成
-   裸包名。`scripts/verify.mjs` 会逐个 provider 检查这两份文件与 `exports["./locale/*.json"]`。
+   裸包名。`scripts/verify.mjs` 会逐个组件检查这两份文件与 `exports["./locale/*.json"]`。
 
 ## 验证
 
@@ -107,7 +115,7 @@ pnpm --filter dsh-invest-workbench run verify     # 清单 / 行 ↔ 依赖 / �
 ```
 
 这个包没有 `tests/`,也没有 E2E:它没有行为可测,能错的只有清单。真正的端到端验收是
-装进一个 profile 后看合成结果 —— 十二行都在、且没有重复:
+装进一个 profile 后看合成结果 —— 十四行都在、且没有重复:
 
 ```bash
 dsh --profile web --dump-config | grep -E '^\s*- id: dsh-invest'

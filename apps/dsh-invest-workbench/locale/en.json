@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Invest workbench",
-    "description": "The invest core plus all eleven built-in data sources in one bundle: Tencent, Eastmoney, SSE, SZSE, FMP, Binance, CCXT and Longbridge, plus CoinDesk / The Block news and CoinGecko profiles."
+    "title": "Dashao Invest",
+    "description": "The invest core, watchlist, Pine indicator engines and all eleven built-in data sources in one bundle: Tencent, Eastmoney, SSE, SZSE, FMP, Binance, CCXT and Longbridge, plus CoinDesk / The Block news and CoinGecko profiles."
   }
 }

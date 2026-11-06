@@ -71,7 +71,8 @@ integrations/              ★ 应用插件:外部数据源 / 交易所接入,�
   ├─ dsh-invest-provider-theblock/         The Block 加密资讯(RSS)
   └─ dsh-invest-provider-coingecko/        CoinGecko 币种资料(公共 API)
 apps/                      ★ 组合包:把内核与若干组件装成一个开箱即用的东西
-  └─ dsh-invest-workbench/ 开箱装:内核 + 十一个 provider。**没有运行期代码**,
+  └─ dsh-invest-workbench/ 开箱装:内核 + 自选 + Pine 指标引擎 + 十一个 provider。
+                           **没有运行期代码**,
                            全部内容是 cordis.patch.yml 与 dependencies;
                            改法(行 ↔ 依赖双向一致、发布顺序)见该包 README
 references/                8 个参照项目的 symlink(只读)

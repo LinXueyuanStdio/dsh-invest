@@ -17,6 +17,9 @@ importers:
       dsh-invest:
         specifier: workspace:^
         version: link:../../packages/dsh-invest
+      dsh-invest-pine:
+        specifier: workspace:^
+        version: link:../../packages/dsh-invest-pine
       dsh-invest-provider-binance:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-binance
@@ -50,6 +53,9 @@ importers:
       dsh-invest-provider-theblock:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-theblock
+      dsh-invest-watchlist:
+        specifier: workspace:^
+        version: link:../../packages/dsh-invest-watchlist
 
   integrations/dsh-invest-provider-binance:
     devDependencies:

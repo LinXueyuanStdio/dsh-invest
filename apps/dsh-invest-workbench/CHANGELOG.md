@@ -6,13 +6,21 @@
 
 ## Unreleased
 
+- 插件页标题由「投资工作台(开箱装)」改为「大烧货投资」(英文标题同步为 `Dashao Invest`)。
+- **收齐全部插件包**:`dsh-invest-watchlist` 与 `dsh-invest-pine` 也进了组合,开箱装现在
+  覆盖 `packages/` 与 `integrations/` 里所有声明了 `dsh.bundle` 的包(共十四个)。
+  `scripts/verify.mjs` 的「磁盘上有、这里没有」判据随之从「名字前缀是 provider」改成
+  「声明了 `dsh.bundle`」:纯工具包(如 `dsh-invest-cli`,只有 `bin`)不会被误收,而新加的
+  自选 / 引擎包漏掉会红。
+- `dsh-invest-pine` 补 `locale/en.json` 与 `locale/zh.json`(组件开关的标题与说明),
+  并在它的 `verify:pack` 里钉住这两份文件与 `exports["./locale/*.json"]`。
+- 展示文案更新:描述里写明自选、Pine 指标引擎与十个数据源之外的三家资讯 / 资料源。
 - 把「组件开关」写进 README:插件页「包含的组件」一行一个开关,关掉只写 profile 的
   `cordis.patch.yml`(不进本包);并更正"和单独安装混用"的说法 —— 挂载仍然安全,但同一个
   行 id 被两层 bundle 各 `insert` 一次时,该行的开关会被锁成只读。
 - `scripts/verify.mjs` 增加组件展示元数据门禁:每个组件都要有 `locale/en.json` 与
   `locale/zh.json` 的 `meta.title`/`meta.description`,并 `exports` 了 `./locale/*.json`,
   否则开关标题会静默退回成裸包名。
-- 展示文案补齐:描述里补上 CoinDesk / The Block 资讯与 CoinGecko 资料(之前只列了八个源)。
 
 ## 0.1.0
 

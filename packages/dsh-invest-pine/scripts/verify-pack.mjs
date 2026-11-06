@@ -54,6 +54,8 @@ if (files !== null) {
     norm(pkg.main),
     'lib/client.js',
     'cordis.patch.yml',
+    'locale/en.json',
+    'locale/zh.json',
     'package.json',
     'README.md',
     'LICENSE',
@@ -67,6 +69,7 @@ if (files !== null) {
   );
   check(leaked.length === 0, '包里不含 sourcemap 与源码', leaked.join(', '));
 
+  check(pkg.exports?.['./locale/*.json'] === './locale/*.json', 'exports["./locale/*.json"] 指向组件展示元数据');
   check(pkg.license === 'AGPL-3.0-only', `清单 license 是 AGPL-3.0-only(${pkg.license})`);
   let license = '';
   try {
