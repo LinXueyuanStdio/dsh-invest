@@ -16,6 +16,7 @@ import { createIntent, readIntents, removeIntent } from '../../../src/host/lake/
 import { createMarket } from '../../../src/host/lake/market.ts';
 import { instrumentKeyOf, partName, seriesDir, seriesIdOf, tailPath } from '../../../src/host/lake/paths.ts';
 import { listSeries } from '../../../src/host/lake/reconcile.ts';
+import { settleOnce } from '../../../src/host/lake/settlements.ts';
 import { sweepCompaction } from '../../../src/host/lake/sweep.ts';
 import { appendTail } from '../../../src/host/lake/tail.ts';
 import { seriesForIntent, symbolsOfIntent, type SeriesResolverDeps } from '../../../src/host/lake/series.ts';
@@ -703,6 +704,58 @@ describe('lake 事实读接口', () => {
     }, NOW);
     return created.intent;
   }
+
+  it('intents 视图带生命周期字段：finishedAt 来自 settlement，lastAttempt 只认 attempt 事件', async () => {
+    const root = await freshRoot();
+    const cache = openCache(root);
+    const settled = await intentOf(root, ['AAA'], ['5m']);
+    const running = await intentOf(root, ['BBB'], ['5m']);
+    const seriesId = (symbol: string): string => seriesIdOf({
+      venue: 'binance', marketType: 'usdm', symbol, kind: 'trade', tf: '5m',
+    });
+    await appendAttempt(root, {
+      intentId: settled.id,
+      seriesId: seriesId('AAA'),
+      from: FROM,
+      to: TO,
+      at: NOW - 10,
+      outcome: 'error',
+      code: 'http-429',
+      message: '请求过于频繁',
+    });
+    // retry 比 attempt 更晚，但它不是尝试，不能顶掉 lastAttempt 的结论。
+    await appendRetry(root, settled.id, NOW - 5);
+    await settleOnce(root, settled.id, NOW + 1_000, '全部完成');
+    await appendAttempt(root, {
+      intentId: running.id,
+      seriesId: seriesId('BBB'),
+      from: FROM,
+      to: TO,
+      at: NOW - 20,
+      outcome: 'empty',
+    });
+
+    const list = fakeRes();
+    await handleLakeRoute(req('GET', '/lake/intents'), list, '/lake/intents', lakeDeps(root, cache));
+    const views = JSON.parse(list.body).intents as Record<string, unknown>[];
+    const settledView = views.find((view) => view['id'] === settled.id)!;
+    expect(settledView['startedAt']).toBe(NOW);
+    expect(settledView['finishedAt']).toBe(NOW + 1_000);
+    expect(settledView['detail']).toBe('全部完成');
+    expect(settledView['lastAttempt']).toEqual({
+      at: NOW - 10,
+      outcome: 'error',
+      code: 'http-429',
+      message: '请求过于频繁',
+    });
+
+    const runningView = views.find((view) => view['id'] === running.id)!;
+    expect(runningView['startedAt']).toBe(NOW);
+    expect('finishedAt' in runningView).toBe(false);
+    // 没有 settlement 时 detail 退回最近一次尝试的 message（这条 attempt 没有 message）。
+    expect('detail' in runningView).toBe(false);
+    expect(runningView['lastAttempt']).toEqual({ at: NOW - 20, outcome: 'empty' });
+  });
 
   it('series 按 intent 展开并分页：每行 segments/wantedBy，limit 是 symbol 数', async () => {
     const root = await freshRoot();

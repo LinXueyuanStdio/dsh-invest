@@ -33,6 +33,13 @@
  * 同一条序列的 Intent 卡会显示两个百分比。`blockedBy` 是**按 Intent** 的清单，所以只有
  * 成员 Intent 的 id 命中时才影响这张卡。
  *
+ * ### 生命周期字段
+ *
+ * 卡片的 `startedAt` 取成员最小值；`finishedAt` **只在每个成员都 done 且都有完成时间**
+ * 时取最大值 —— 只要还有成员在跑，这张卡就没有完成。它不来自覆盖率：覆盖追平之后仍可能
+ * 有新请求要下，用百分比推完成会随索引抖动改来改去。`lastAttempt` 取成员里最晚那条，
+ * `detail` 用第一条带 detail 的已结算成员，没有结算 detail 时退回最晚那次尝试的 message。
+ *
  * ### 格式化
  *
  * `formatBytes` 按 1024 进位（存储分解来自 parquet 文件大小，宿主的上限也按 KiB/MiB 写）；
@@ -44,6 +51,7 @@
 import {
   DATA_KINDS,
   TIMEFRAMES,
+  type AttemptSummary,
   type BlockedReason,
   type CoverageSegmentView,
   type DataKind,
@@ -74,6 +82,14 @@ export interface TaskView {
   readonly seriesTotal: number;
   readonly seriesDone: number;
   readonly coveragePct: number;
+  /** 成员里最小的 `startedAt`。 */
+  readonly startedAt: number;
+  /** 只在每个成员都 done 且都有 `finishedAt` 时取最大值；不从覆盖率推算。 */
+  readonly finishedAt?: number;
+  /** 第一条带 detail 的已结算成员；没有结算 detail 时退回最近一次 attempt 的 message。 */
+  readonly detail?: string;
+  /** 成员里 `at` 最大的那条 attempt。 */
+  readonly lastAttempt?: AttemptSummary;
 }
 
 /** 任务聚合的状态优先级（小的先赢）。`queued` 夹在 running 与 live 之间：有事实才算追平。 */
@@ -225,6 +241,9 @@ function taskOf(group: TaskGroup, index: SuppressionIndex): TaskView {
   }
 
   const seriesTotal = combos.size;
+  const lastAttempt = lastAttemptOf(intents);
+  const finishedAt = finishedAtOf(intents);
+  const detail = taskDetailOf(intents, lastAttempt);
   return {
     taskId: taskIdOf(group.venue, group.marketType, group.symbol),
     venue: group.venue,
@@ -240,7 +259,50 @@ function taskOf(group: TaskGroup, index: SuppressionIndex): TaskView {
     seriesTotal,
     seriesDone,
     coveragePct: seriesTotal === 0 ? 0 : Math.round((progress / seriesTotal) * 100),
+    startedAt: startedAtOf(intents),
+    ...(finishedAt === undefined ? {} : { finishedAt }),
+    ...(detail === undefined ? {} : { detail }),
+    ...(lastAttempt === undefined ? {} : { lastAttempt }),
   };
+}
+
+/** 任务开始时刻 = 成员里最早的那条命令（`intents` 非空由调用方保证）。 */
+function startedAtOf(intents: readonly IntentView[]): number {
+  let startedAt = Number.POSITIVE_INFINITY;
+  for (const intent of intents) startedAt = Math.min(startedAt, intent.startedAt);
+  return startedAt;
+}
+
+/** 只有每个成员都 done 且都有 finishedAt 才算完成；取最大值（最后一条完成）。 */
+function finishedAtOf(intents: readonly IntentView[]): number | undefined {
+  let finishedAt: number | undefined;
+  for (const intent of intents) {
+    if (intent.state !== 'done' || intent.finishedAt === undefined) return undefined;
+    finishedAt = finishedAt === undefined ? intent.finishedAt : Math.max(finishedAt, intent.finishedAt);
+  }
+  return finishedAt;
+}
+
+/** 成员里 `at` 最大的那条 attempt；同 `at` 保留先出现的（`intents` 已按 createdAt 排好）。 */
+function lastAttemptOf(intents: readonly IntentView[]): AttemptSummary | undefined {
+  let latest: AttemptSummary | undefined;
+  for (const intent of intents) {
+    const attempt = intent.lastAttempt;
+    if (attempt === undefined) continue;
+    if (latest === undefined || attempt.at > latest.at) latest = attempt;
+  }
+  return latest;
+}
+
+/** 第一条带 detail 的已结算成员；没有结算 detail 时退回最晚那次尝试的 message。 */
+function taskDetailOf(
+  intents: readonly IntentView[],
+  lastAttempt: AttemptSummary | undefined,
+): string | undefined {
+  for (const intent of intents) {
+    if (intent.finishedAt !== undefined && intent.detail !== undefined) return intent.detail;
+  }
+  return lastAttempt?.message;
 }
 
 /**

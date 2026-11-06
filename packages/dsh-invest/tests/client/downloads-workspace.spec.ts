@@ -33,11 +33,13 @@ function intentView(overrides: Partial<IntentView> = {}): IntentView {
     kinds: ['trade'],
     tfs: ['1d'],
     createdAt: T0,
+    startedAt: T0,
     state: 'running',
     degraded: 0,
     seriesTotal: 1,
     seriesDone: 0,
     coveragePct: 0,
+    lastAttempt: { at: 300, outcome: 'error' },
     ...overrides,
   };
 }
@@ -346,6 +348,50 @@ describe('projectTasks 聚合', () => {
     expect(projectTasks([latest], [], [])[0]!.to).toBe(T0 + 4 * DAY);
   });
 
+  it('keeps finishedAt only when every member Intent is done', () => {
+    const tasks = projectTasks([
+      intentView({ id: 'a', state: 'done', finishedAt: 200, startedAt: 10 }),
+      intentView({ id: 'b', state: 'running', startedAt: 20 }),
+    ], [
+      seriesView({ wantedBy: [{ intentId: 'a', from: T0, to: T0 + 10 * DAY, target: 'range' }] }),
+      seriesView({ wantedBy: [{ intentId: 'b', from: T0, to: T0 + 10 * DAY, target: 'range' }] }),
+    ], []);
+    expect(tasks[0]?.finishedAt).toBeUndefined();
+    expect(tasks[0]?.startedAt).toBe(10);
+    expect(tasks[0]?.lastAttempt).toMatchObject({ at: 300, outcome: 'error' });
+  });
+
+  it('全部 done 时 finishedAt 取最大值；detail 优先用已结算 Intent 的 detail', () => {
+    const tasks = projectTasks([
+      intentView({ id: 'a', state: 'done', startedAt: 30, finishedAt: 200, detail: '全部完成' }),
+      intentView({ id: 'b', state: 'done', startedAt: 20, finishedAt: 400, detail: '后完成的这条' }),
+    ], [], []);
+
+    expect(tasks[0]?.startedAt).toBe(20);
+    expect(tasks[0]?.finishedAt).toBe(400);
+    expect(tasks[0]?.detail).toBe('全部完成');
+  });
+
+  it('成员都 done 但有一条没有 finishedAt 时不报完成时间（不拿覆盖推算）', () => {
+    const tasks = projectTasks([
+      intentView({ id: 'a', state: 'done', finishedAt: 200 }),
+      intentView({ id: 'b', state: 'done' }),
+    ], [], []);
+
+    expect(tasks[0]?.finishedAt).toBeUndefined();
+  });
+
+  it('没有 settlement 时 detail 退回最近一次 attempt 的 message，lastAttempt 取 at 最大的一条', () => {
+    const tasks = projectTasks([
+      intentView({ id: 'a', lastAttempt: { at: 100, outcome: 'empty' } }),
+      intentView({ id: 'b', lastAttempt: { at: 300, outcome: 'error', code: 'http-429', message: '请求过于频繁' } }),
+    ], [], []);
+
+    expect(tasks[0]?.finishedAt).toBeUndefined();
+    expect(tasks[0]?.lastAttempt).toMatchObject({ at: 300, code: 'http-429' });
+    expect(tasks[0]?.detail).toBe('请求过于频繁');
+  });
+
   it('同一标的上没被请求过的序列（别的 tf）不把这张卡的时间范围撑大', () => {
     const task = projectTasks(
       [intentView({ target: { kind: 'range', from: T0, to: T0 + 5 * DAY }, tfs: ['1d'] })],
@@ -395,9 +441,12 @@ describe('projectTasks 聚合', () => {
   it('wire 形状：只含文档字段（blocked 时多一个 reason）', () => {
     const running = projectTasks([intentView({ id: 'in_1' })], [], [])[0]!;
     expect(Object.keys(running).sort()).toEqual([
-      'coveragePct', 'from', 'intentIds', 'kinds', 'marketType', 'seriesDone', 'seriesTotal',
-      'state', 'symbol', 'taskId', 'tfs', 'to', 'venue',
+      'coveragePct', 'from', 'intentIds', 'kinds', 'lastAttempt', 'marketType', 'seriesDone',
+      'seriesTotal', 'startedAt', 'state', 'symbol', 'taskId', 'tfs', 'to', 'venue',
     ]);
+    // 没有 settlement 就没有完成时间与终止原因：不能拿覆盖或 lastAttempt 编出来。
+    expect('finishedAt' in running).toBe(false);
+    expect('detail' in running).toBe(false);
 
     const blocked = projectTasks([intentView({ id: 'in_1', state: 'blocked', reason: 'venue-unavailable' })], [], [])[0]!;
     expect(blocked.reason).toBe('venue-unavailable');

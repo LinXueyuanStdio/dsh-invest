@@ -6,10 +6,12 @@ import { seriesIdOf } from '../../../src/host/lake/paths.ts';
 import {
   projectIntent,
   projectTasks,
+  type AttemptSummary,
   type IntentView,
   type SeriesView,
   type SeriesWant,
 } from '../../../src/host/lake/projections.ts';
+import type { Settlement } from '../../../src/host/lake/settlements.ts';
 import type { SuppressionsFile } from '../../../src/host/lake/suppressions.ts';
 import type { DataKind, Timeframe } from '../../../src/host/lake/types.ts';
 
@@ -113,6 +115,8 @@ function project(overrides: {
   readonly market?: Market;
   readonly suppressions?: SuppressionsFile;
   readonly completion?: { readonly resolvedTo: number; readonly at: number };
+  readonly settlement?: Settlement;
+  readonly lastAttempt?: AttemptSummary;
   readonly now?: number;
 } = {}): IntentView {
   return projectIntent({
@@ -121,6 +125,8 @@ function project(overrides: {
     market: overrides.market ?? MARKET,
     suppressions: overrides.suppressions ?? NO_SUPPRESSIONS,
     ...(overrides.completion === undefined ? {} : { completion: overrides.completion }),
+    ...(overrides.settlement === undefined ? {} : { settlement: overrides.settlement }),
+    ...(overrides.lastAttempt === undefined ? {} : { lastAttempt: overrides.lastAttempt }),
     now: overrides.now ?? NOW,
   });
 }
@@ -135,6 +141,7 @@ function intentView(overrides: Partial<IntentView> & Pick<IntentView, 'id'>): In
     kinds: overrides.kinds ?? ['trade'],
     tfs: overrides.tfs ?? ['1d'],
     createdAt: overrides.createdAt ?? T0,
+    startedAt: overrides.startedAt ?? overrides.createdAt ?? T0,
     state: overrides.state ?? 'running',
     ...(overrides.reason === undefined ? {} : { reason: overrides.reason }),
     degraded: overrides.degraded ?? 0,
@@ -142,6 +149,9 @@ function intentView(overrides: Partial<IntentView> & Pick<IntentView, 'id'>): In
     seriesDone: overrides.seriesDone ?? 0,
     coveragePct: overrides.coveragePct ?? 0,
     ...(overrides.resolvedTo === undefined ? {} : { resolvedTo: overrides.resolvedTo }),
+    ...(overrides.finishedAt === undefined ? {} : { finishedAt: overrides.finishedAt }),
+    ...(overrides.detail === undefined ? {} : { detail: overrides.detail }),
+    ...(overrides.lastAttempt === undefined ? {} : { lastAttempt: overrides.lastAttempt }),
   };
 }
 
@@ -577,8 +587,12 @@ describe('projectIntent 输出形状', () => {
 
     expect(Object.keys(view).sort()).toEqual([
       'coveragePct', 'createdAt', 'degraded', 'id', 'kinds', 'marketType', 'selector',
-      'seriesDone', 'seriesTotal', 'state', 'target', 'tfs', 'venue',
+      'seriesDone', 'seriesTotal', 'startedAt', 'state', 'target', 'tfs', 'venue',
     ]);
+    // 没有 settlement / attempt 时不能凭空出现完成时间与原因。
+    expect('finishedAt' in view).toBe(false);
+    expect('detail' in view).toBe(false);
+    expect('lastAttempt' in view).toBe(false);
     for (const forbidden of ['rate', 'eta', 'backoff', 'ratePerMinute', 'barsPerMinute']) {
       expect(Object.keys(view)).not.toContain(forbidden);
     }
@@ -633,6 +647,43 @@ describe('projectIntent 输出形状', () => {
       suppressions: NO_SUPPRESSIONS,
       now: Number.NaN,
     })).toThrow(TypeError);
+  });
+});
+
+describe('projectIntent 生命周期字段', () => {
+  it('startedAt = createdAt；finishedAt 只来自 settlement', () => {
+    const running = project({ intent: intent({ createdAt: T0 + 7 }) });
+    expect(running.startedAt).toBe(T0 + 7);
+    expect('finishedAt' in running).toBe(false);
+
+    const settled = project({ settlement: { status: 'done', finishedAt: NOW } });
+    expect(settled.startedAt).toBe(T0 + 5);
+    expect(settled.finishedAt).toBe(NOW);
+  });
+
+  it('detail 优先 settlement.detail，其次最近 attempt 的 message；lastAttempt 原样透传', () => {
+    const attempt = {
+      at: NOW - 10,
+      outcome: 'error' as const,
+      code: 'http-429',
+      message: '请求过于频繁',
+    };
+    expect(project({ lastAttempt: attempt }).detail).toBe('请求过于频繁');
+
+    const settled = project({ lastAttempt: attempt, settlement: { status: 'done', finishedAt: NOW } });
+    expect(settled.detail).toBe('请求过于频繁');
+
+    const both = project({
+      lastAttempt: attempt,
+      settlement: { status: 'done', finishedAt: NOW, detail: '全部完成' },
+    });
+    expect(both.detail).toBe('全部完成');
+    expect(both.lastAttempt).toEqual(attempt);
+  });
+
+  it('settlement 不带 detail 且没有 attempt 时不编原因', () => {
+    const view = project({ settlement: { status: 'done', finishedAt: NOW } });
+    expect('detail' in view).toBe(false);
   });
 });
 
@@ -876,14 +927,71 @@ describe('projectTasks 聚合', () => {
     })[0]!;
     expect(Object.keys(running).sort()).toEqual([
       'coveragePct', 'from', 'intentIds', 'kinds', 'marketType', 'seriesDone', 'seriesTotal',
-      'state', 'symbol', 'taskId', 'tfs', 'to', 'venue',
+      'startedAt', 'state', 'symbol', 'taskId', 'tfs', 'to', 'venue',
     ]);
+    // 没有已完成成员时任务卡不报完成时间与原因（不从覆盖推算）。
+    expect('finishedAt' in running).toBe(false);
+    expect('detail' in running).toBe(false);
+    expect('lastAttempt' in running).toBe(false);
 
     const blocked = projectTasks({
       intents: [intentView({ id: 'in_1', state: 'blocked', reason: 'venue-unavailable' })],
       series: [],
     })[0]!;
     expect(blocked.reason).toBe('venue-unavailable');
+  });
+
+  it('finishedAt 只在每个成员都 done 且都有完成时间时取最大值', () => {
+    const mixed = projectTasks({
+      intents: [
+        intentView({ id: 'in_1', state: 'done', startedAt: 10, finishedAt: 200 }),
+        intentView({ id: 'in_2', startedAt: 20 }),
+      ],
+      series: [],
+    })[0]!;
+    expect(mixed.finishedAt).toBeUndefined();
+    expect(mixed.startedAt).toBe(10);
+
+    const allDone = projectTasks({
+      intents: [
+        intentView({ id: 'in_1', state: 'done', startedAt: 30, finishedAt: 200 }),
+        intentView({ id: 'in_2', state: 'done', startedAt: 20, finishedAt: 400 }),
+      ],
+      series: [],
+    })[0]!;
+    expect(allDone.startedAt).toBe(20);
+    expect(allDone.finishedAt).toBe(400);
+
+    // 全 done 但少一条完成时间：仍然不报完成时间。
+    const missing = projectTasks({
+      intents: [
+        intentView({ id: 'in_1', state: 'done', finishedAt: 200 }),
+        intentView({ id: 'in_2', state: 'done' }),
+      ],
+      series: [],
+    })[0]!;
+    expect(missing.finishedAt).toBeUndefined();
+  });
+
+  it('lastAttempt 取最晚一条；detail 取第一条已结算成员的，否则退回最晚 attempt 的 message', () => {
+    const unsolicited = projectTasks({
+      intents: [
+        intentView({ id: 'in_1', lastAttempt: { at: 100, outcome: 'empty' } }),
+        intentView({ id: 'in_2', lastAttempt: { at: 300, outcome: 'error', message: '请求过于频繁' } }),
+      ],
+      series: [],
+    })[0]!;
+    expect(unsolicited.lastAttempt).toMatchObject({ at: 300, outcome: 'error' });
+    expect(unsolicited.detail).toBe('请求过于频繁');
+
+    const settled = projectTasks({
+      intents: [
+        intentView({ id: 'in_1', state: 'done', finishedAt: 200, detail: '全部完成' }),
+        intentView({ id: 'in_2', state: 'done', finishedAt: 400, detail: '后完成的那条' }),
+      ],
+      series: [],
+    })[0]!;
+    expect(settled.detail).toBe('全部完成');
   });
 
   it('不修改入参（深冻结后调用）', () => {
