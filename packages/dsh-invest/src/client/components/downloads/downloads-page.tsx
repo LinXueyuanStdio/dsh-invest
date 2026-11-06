@@ -369,6 +369,11 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
   const loadInFlight = useRef(false);
   const [actionError, setActionError] = useState<string | undefined>(undefined);
   const [detailTaskId, setDetailTaskId] = useState<string | undefined>(undefined);
+  const [coverageFocus, setCoverageFocus] = useState<{
+    readonly market?: { readonly venue: string; readonly marketType: string };
+    readonly seriesId?: string;
+  }>({});
+  const [storageFocus, setStorageFocus] = useState<{ readonly venue: string; readonly marketType: string } | undefined>(undefined);
   /** 非 undefined 表示新建表单开着;值就是它的预填。 */
   const [creating, setCreating] = useState<NewDownloadPrefill | undefined>(undefined);
   const readOnly = state.kind === 'ready' && state.readOnly;
@@ -488,6 +493,31 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
   }, [act]);
 
   const tasks = state.kind === 'ready' ? state.tasks : [];
+
+  const openCoverage = useCallback((focus: {
+    readonly market?: { readonly venue: string; readonly marketType: string };
+    readonly seriesId?: string;
+  } = {}): void => {
+    setCoverageFocus(focus);
+    setTab('coverage');
+  }, []);
+
+  const openStorage = useCallback((market?: { readonly venue: string; readonly marketType: string }): void => {
+    setStorageFocus(market);
+    setTab('storage');
+  }, []);
+
+  const openIntent = useCallback((intentId: string): void => {
+    const task = tasks.find((one) => one.intentIds.includes(intentId));
+    if (task !== undefined) setDetailTaskId(task.taskId);
+    setTab('tasks');
+  }, [tasks]);
+
+  const switchTab = useCallback((next: TabId): void => {
+    setTab(next);
+    if (next !== 'coverage') setCoverageFocus({});
+    if (next !== 'storage') setStorageFocus(undefined);
+  }, []);
   const allSeries = state.kind === 'ready' ? state.series : [];
   const detail = detailTaskId === undefined ? undefined : tasks.find((task) => task.taskId === detailTaskId);
   const detailSeries = detail === undefined
@@ -547,6 +577,7 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
               onResume={(intentIds) => { writeAll(intentIds, (target, intentId) => target.resumeIntent(intentId)); }}
               onRetry={(intentIds) => { writeAll(intentIds, (target, intentId) => target.retryIntent(intentId)); }}
               onDelete={deleteTask}
+              onOpenCoverage={(seriesId) => { setDetailTaskId(undefined); openCoverage({ seriesId }); }}
             />
           )}
         </>
@@ -639,7 +670,7 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
       <SegmentedTabs
         items={tabItems}
         value={tab}
-        onChange={setTab}
+        onChange={switchTab}
         label={t('downloads.title')}
       />
       {/*
@@ -660,7 +691,17 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
             ? tasksPanel
             : state.kind === 'ready'
               ? one === 'coverage'
-                ? <CoveragePanel t={t} series={allSeries} />
+                ? (
+                  <CoveragePanel
+                    t={t}
+                    series={allSeries}
+                    {...(coverageFocus.market === undefined ? {} : { focusMarket: coverageFocus.market })}
+                    {...(coverageFocus.seriesId === undefined ? {} : { focusSeriesId: coverageFocus.seriesId })}
+                    onOpenIntent={openIntent}
+                    onOpenStorage={(market) => { openStorage(market); }}
+                    onClearFocus={() => { setCoverageFocus({}); }}
+                  />
+                )
                 : one === 'markets'
                   ? (
                     <MarketHealthPanel
@@ -668,9 +709,18 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
                       markets={state.markets}
                       marketsError={state.marketsError}
                       onRetry={reload}
+                      onOpenCoverage={(market) => { openCoverage({ market }); }}
                     />
                   )
-                  : <StoragePanel t={t} api={client} active={tab === 'storage'} />
+                  : <StoragePanel
+                    t={t}
+                    api={client}
+                    active={tab === 'storage'}
+                    {...(storageFocus === undefined ? {} : { focusMarket: storageFocus })}
+                    onClearFocus={() => { setStorageFocus(undefined); }}
+                    onOpenCoverage={(market) => { openCoverage({ market }); }}
+                    onOpenSeries={(seriesId) => { openCoverage({ seriesId }); }}
+                  />
               : (
                 // 面板的数据都来自同一次页面加载:读失败时它们没有可画的事实,说清楚
                 // 比画一堆「没有覆盖」更像实话(空与读不到是两件事)。重试跟到这里,

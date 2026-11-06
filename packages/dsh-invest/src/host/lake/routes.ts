@@ -602,6 +602,28 @@ async function symbolsOfMarket(
   return [...new Set((live ?? []).map((instrument) => instrument.symbol))].sort(compareText);
 }
 
+/**
+ * 当前 Intent 想要的序列 id（不做上游解析：用创建时的 selector 快照）。
+ * 存储汇总拿它把「还没索引」的序列也列出来，保证和覆盖面板的序列数对得上。
+ */
+function knownSeriesOf(intents: readonly Intent[], deps: LakeRouteDeps): string[] {
+  const out = new Set<string>();
+  for (const intent of intents) {
+    const market = deps.market(intent.venue, intent.marketType);
+    if (market === undefined) continue;
+    for (const symbol of intent.selector.symbols) {
+      for (const kind of intent.kinds) {
+        if (!market.kinds.includes(kind)) continue;
+        for (const tf of intent.tfs) {
+          if (!market.timeframes.includes(tf)) continue;
+          try { out.add(seriesIdOf({ venue: intent.venue, marketType: intent.marketType, symbol, kind, tf })); } catch { /* 非法路径段 */ }
+        }
+      }
+    }
+  }
+  return [...out];
+}
+
 /** 无参 reindex 的有界推进：一批最多 `REINDEX_BATCH` 条，单条失败只计数不打断。 */
 async function reindexBatch(deps: LakeRouteDeps): Promise<{
   reindexed: number;
@@ -1315,7 +1337,9 @@ export async function handleLakeRoute(
 
   if (route === '/lake/storage' && (method === 'GET' || method === 'HEAD')) {
     const file = await deps.intents.read();
-    const snapshot = await storageSnapshot({ root: deps.root, cache: deps.cache, now: deps.now });
+    const snapshot = await storageSnapshot({
+      root: deps.root, cache: deps.cache, now: deps.now, knownSeries: knownSeriesOf(file.intents, deps),
+    });
     sendJson(res, 200, { ...envelopeOf(deps, file.revision), ...snapshot });
     return true;
   }

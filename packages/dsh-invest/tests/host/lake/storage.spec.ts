@@ -70,6 +70,20 @@ describe('lake storage 汇总', () => {
     expect(before.freeBytes === null || Number.isFinite(before.freeBytes)).toBe(true);
   });
 
+  it('knownSeries 把还没索引的序列列进汇总（与覆盖面板对齐）', async () => {
+    const lake = await setup();
+    await writePart(key, [bar(T0, 1, 1, 1, 1)]);
+    await indexSeries({ root, cache: lake, warn: () => {} }, key);
+    const wanted = [
+      'binance:usdm:BTCUSDT:trade:5m',
+      'binance:usdm:ETHUSDT:trade:5m',
+    ];
+    const snapshot = await storageSnapshot({ root, cache: lake, knownSeries: wanted, now: () => T0 + DAY });
+    expect(snapshot.series).toMatchObject({ total: 2, indexed: 1, unindexed: 1 });
+    expect(snapshot.markets).toHaveLength(1);
+    expect(snapshot.markets[0]).toMatchObject({ series: 2, unindexedSeries: 1 });
+  });
+
   it('不把 _meta 旁车算进序列占用；阈值未到的 tail 不是压实候选', async () => {
     const lake = await setup();
     await writePart(key, [bar(T0, 1, 1, 1, 1)]);

@@ -35,6 +35,13 @@ export interface StoragePanelProps {
   readonly api: DownloadsApi;
   /** 这个 tab 现在可见吗;第一次变成 true 时读一次。 */
   readonly active: boolean;
+  /** 从覆盖跳过来时的市场过滤。 */
+  readonly focusMarket?: { readonly venue: string; readonly marketType: string };
+  readonly onClearFocus?: () => void;
+  /** 点市场：切到覆盖并只看这个市场。 */
+  readonly onOpenCoverage?: (market: { readonly venue: string; readonly marketType: string }) => void;
+  /** 点压实候选：切到覆盖并只看这条序列。 */
+  readonly onOpenSeries?: (seriesId: string) => void;
 }
 
 /** 面板的读状态。 */
@@ -53,7 +60,7 @@ function messageOf(error: unknown): string {
  * @param props - 见 {@link StoragePanelProps}。
  * @returns 合计、逐市场与待压实候选。
  */
-export function StoragePanel({ t, api, active }: StoragePanelProps): ReactElement {
+export function StoragePanel({ t, api, active, focusMarket, onClearFocus, onOpenCoverage, onOpenSeries }: StoragePanelProps): ReactElement {
   const [state, setState] = useState<LoadState>({ kind: 'idle' });
   const [reloadKey, setReloadKey] = useState(0);
   const loaded = state.kind === 'ready';
@@ -88,14 +95,39 @@ export function StoragePanel({ t, api, active }: StoragePanelProps): ReactElemen
           </Button>
         </div>
       ) : null}
-      {state.kind === 'ready' ? <StorageFacts t={t} storage={state.storage} /> : null}
+      {state.kind === 'ready' ? (
+        <StorageFacts
+          t={t}
+          storage={state.storage}
+          {...(focusMarket === undefined ? {} : { focusMarket })}
+          {...(onClearFocus === undefined ? {} : { onClearFocus })}
+          {...(onOpenCoverage === undefined ? {} : { onOpenCoverage })}
+          {...(onOpenSeries === undefined ? {} : { onOpenSeries })}
+        />
+      ) : null}
     </section>
   );
 }
 
 /** 读成功之后的全部事实。 */
-function StorageFacts({ t, storage }: { readonly t: Translate; readonly storage: StorageView }): ReactElement {
+function StorageFacts({
+  t, storage, focusMarket, onClearFocus, onOpenCoverage, onOpenSeries,
+}: {
+  readonly t: Translate;
+  readonly storage: StorageView;
+  readonly focusMarket?: { readonly venue: string; readonly marketType: string };
+  readonly onClearFocus?: () => void;
+  readonly onOpenCoverage?: (market: { readonly venue: string; readonly marketType: string }) => void;
+  readonly onOpenSeries?: (seriesId: string) => void;
+}): ReactElement {
   const { bytes, compaction, cache, series } = storage;
+  const markets = focusMarket === undefined
+    ? storage.markets
+    : storage.markets.filter((one) => one.venue === focusMarket.venue && one.marketType === focusMarket.marketType);
+  const candidates = focusMarket === undefined
+    ? compaction.candidates
+    : compaction.candidates.filter((one) => one.seriesId.startsWith(`${focusMarket.venue}:${focusMarket.marketType}:`));
+  const candidateBytes = candidates.reduce((sum, one) => sum + one.tailBytes, 0);
   return (
     <div className="dsh-invest-downloads-storage-body">
       <dl className="dsh-invest-downloads-storage-totals" data-testid="downloads-storage-totals">
@@ -112,21 +144,32 @@ function StorageFacts({ t, storage }: { readonly t: Translate; readonly storage:
       </dl>
 
       <p className="dsh-invest-downloads-storage-series" data-testid="downloads-storage-series">
-        {t('downloads.storage.series', { total: series.total, indexed: series.indexed })}
+        {t('downloads.storage.series', { total: series.total, indexed: series.indexed, unindexed: series.unindexed, wanted: series.wanted ?? 0 })}
         {' · '}
         {t('downloads.storage.cacheSeries', { count: cache.series })}
       </p>
 
+      {focusMarket === undefined ? null : (
+        <div className="dsh-invest-downloads-filter" data-testid="downloads-storage-filter">
+          <span>{t('downloads.storage.filter', { market: `${focusMarket.venue} · ${focusMarket.marketType}` })}</span>
+          {onClearFocus === undefined ? null : (
+            <Button size="sm" variant="outline" data-action="storage-clear-filter" onClick={onClearFocus}>
+              {t('downloads.storage.clearFilter')}
+            </Button>
+          )}
+        </div>
+      )}
+
       <div className="dsh-invest-downloads-storage-compaction" data-testid="downloads-storage-compaction">
         <p className="dsh-invest-downloads-storage-head">
-          {t('downloads.storage.compaction', { count: compaction.count, size: formatBytes(compaction.tailBytes) })}
+          {t('downloads.storage.compaction', { count: candidates.length, size: formatBytes(candidateBytes) })}
         </p>
-        {compaction.candidates.length === 0 ? (
+        {candidates.length === 0 ? (
           <p className="dsh-invest-downloads-storage-empty">{t('downloads.storage.compactionEmpty')}</p>
         ) : (
           <ul className="dsh-invest-downloads-storage-candidates">
-            {compaction.candidates.map((candidate) => (
-              <Candidate key={candidate.seriesId} t={t} candidate={candidate} />
+            {candidates.map((candidate) => (
+              <Candidate key={candidate.seriesId} t={t} candidate={candidate} onOpenSeries={onOpenSeries} />
             ))}
           </ul>
         )}
@@ -134,28 +177,38 @@ function StorageFacts({ t, storage }: { readonly t: Translate; readonly storage:
 
       <div className="dsh-invest-downloads-storage-compaction">
         <p className="dsh-invest-downloads-storage-head">{t('downloads.storage.markets')}</p>
-        {storage.markets.length === 0 ? (
+        {markets.length === 0 ? (
           <p className="dsh-invest-downloads-storage-empty">{t('downloads.storage.marketsEmpty')}</p>
         ) : (
           <ul className="dsh-invest-downloads-storage-candidates">
-            {storage.markets.map((market) => (
-              <li
-                key={`${market.venue}::${market.marketType}`}
-                className="dsh-invest-downloads-storage-market"
-                data-testid="downloads-storage-market"
-                data-market={`${market.venue}::${market.marketType}`}
-              >
-                <span className="dsh-invest-downloads-storage-market-head">
-                  {market.venue} · {market.marketType}
-                </span>
-                <span className="dsh-invest-downloads-storage-market-sub">
-                  {t('downloads.storage.marketBytes', {
-                    series: market.series,
-                    parts: formatBytes(market.bytes.parts),
-                    tail: formatBytes(market.bytes.tail),
-                    total: formatBytes(market.bytes.total),
-                  })}
-                </span>
+            {markets.map((market) => (
+              <li key={`${market.venue}::${market.marketType}`}>
+                <button
+                  type="button"
+                  className="dsh-invest-downloads-storage-market"
+                  data-testid="downloads-storage-market"
+                  data-market={`${market.venue}::${market.marketType}`}
+                  disabled={onOpenCoverage === undefined}
+                  onClick={() => { onOpenCoverage?.({ venue: market.venue, marketType: market.marketType }); }}
+                >
+                  <span className="dsh-invest-downloads-storage-market-head">
+                    {market.venue} · {market.marketType}
+                  </span>
+                  <span className="dsh-invest-downloads-storage-market-sub">
+                    {t('downloads.storage.marketBytes', {
+                      series: market.series,
+                      parts: formatBytes(market.bytes.parts),
+                      tail: formatBytes(market.bytes.tail),
+                      total: formatBytes(market.bytes.total),
+                    })}
+                  </span>
+                  <span className="dsh-invest-downloads-storage-market-sub">
+                    {t('downloads.storage.marketUnaccounted', {
+                      parts: market.unknownParts,
+                      series: market.unindexedSeries,
+                    })}
+                  </span>
+                </button>
               </li>
             ))}
           </ul>
@@ -176,16 +229,28 @@ function Total({ label, value, kind }: { readonly label: string; readonly value:
 }
 
 /** 一条待压实候选。 */
-function Candidate({ t, candidate }: { readonly t: Translate; readonly candidate: CompactionCandidateView }): ReactElement {
+function Candidate({ t, candidate, onOpenSeries }: {
+  readonly t: Translate;
+  readonly candidate: CompactionCandidateView;
+  readonly onOpenSeries?: (seriesId: string) => void;
+}): ReactElement {
   return (
-    <li className="dsh-invest-downloads-storage-candidate" data-series-id={candidate.seriesId}>
-      <span className="dsh-invest-downloads-storage-candidate-id" title={candidate.seriesId}>{candidate.seriesId}</span>
-      <span className="dsh-invest-downloads-storage-candidate-size">
-        {t('downloads.storage.candidate', {
-          rows: candidate.tailRows,
-          size: formatBytes(candidate.tailBytes),
-        })}
-      </span>
+    <li>
+      <button
+        type="button"
+        className="dsh-invest-downloads-storage-candidate"
+        data-series-id={candidate.seriesId}
+        disabled={onOpenSeries === undefined}
+        onClick={() => { onOpenSeries?.(candidate.seriesId); }}
+      >
+        <span className="dsh-invest-downloads-storage-candidate-id" title={candidate.seriesId}>{candidate.seriesId}</span>
+        <span className="dsh-invest-downloads-storage-candidate-size">
+          {t('downloads.storage.candidate', {
+            rows: candidate.tailRows,
+            size: formatBytes(candidate.tailBytes),
+          })}
+        </span>
+      </button>
     </li>
   );
 }

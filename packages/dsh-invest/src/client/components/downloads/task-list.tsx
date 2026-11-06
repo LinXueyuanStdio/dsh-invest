@@ -235,7 +235,15 @@ function TaskCard({ t, task, readOnly, onPause, onResume, onRetry, onDetail }: C
   return (
     <li className="dsh-invest-downloads-card" data-task-id={task.taskId} data-state={task.state}>
       <div className="dsh-invest-downloads-card-head">
-        <span className="dsh-invest-downloads-symbol" title={task.symbol}>{task.symbol}</span>
+        <button
+          type="button"
+          className="dsh-invest-downloads-symbol"
+          data-action="card-detail"
+          title={t('downloads.detail')}
+          onClick={() => { onDetail(task.taskId); }}
+        >
+          {task.symbol}
+        </button>
         <Tag tone={tagToneOf(task.state)} className="dsh-invest-downloads-state">
           {t(`downloads.state.${task.state}`)}
         </Tag>

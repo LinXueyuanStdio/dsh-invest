@@ -11532,11 +11532,21 @@ const CSS = `
 
 .dsh-invest-downloads-symbol {
   overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
   font-size: 12.5px;
   font-weight: 600;
   color: var(--dsw-alias-label-primary, inherit);
+  text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
+  cursor: pointer;
+}
+
+.dsh-invest-downloads-symbol:hover {
+  text-decoration: underline;
 }
 
 .dsh-invest-downloads-state {
@@ -12145,10 +12155,53 @@ const CSS = `
 }
 
 .dsh-invest-downloads-coverage-market {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
   margin: 0;
+  padding: 3px 2px;
+  border: 0;
+  background: transparent;
+  font: inherit;
   font-size: 11px;
   font-weight: 600;
   color: var(--dsw-alias-label-secondary, inherit);
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-invest-downloads-coverage-market:hover:not(:disabled) {
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-downloads-coverage-market:disabled {
+  cursor: default;
+}
+
+.dsh-invest-downloads-coverage-market-count {
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-downloads-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 7px;
+  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  border-radius: 7px;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-downloads-intent-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
 .dsh-invest-downloads-coverage-rows {
@@ -12281,11 +12334,25 @@ const CSS = `
   display: flex;
   flex-direction: column;
   gap: 3px;
+  width: 100%;
   min-width: 0;
   padding: 7px 9px;
   border: 1px solid var(--dsw-alias-border-l1, currentColor);
   border-radius: 9px;
+  background: transparent;
+  font: inherit;
   font-size: 11px;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-invest-downloads-market:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover, transparent);
+}
+
+.dsh-invest-downloads-market:disabled {
+  cursor: default;
 }
 
 .dsh-invest-downloads-market-head {
@@ -12435,9 +12502,26 @@ const CSS = `
   display: flex;
   align-items: center;
   gap: 8px;
+  width: 100%;
   min-width: 0;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  font: inherit;
   font-size: 11px;
   color: var(--dsw-alias-label-secondary, inherit);
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-invest-downloads-storage-candidate:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-downloads-storage-candidate:disabled {
+  cursor: default;
 }
 
 .dsh-invest-downloads-storage-candidate-id {
@@ -12459,11 +12543,25 @@ const CSS = `
   display: flex;
   flex-direction: column;
   gap: 1px;
+  width: 100%;
   min-width: 0;
   padding: 5px 7px;
   border: 1px solid var(--dsw-alias-border-l1, currentColor);
   border-radius: 7px;
+  background: transparent;
+  font: inherit;
   font-size: 11px;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-invest-downloads-storage-market:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover, transparent);
+}
+
+.dsh-invest-downloads-storage-market:disabled {
+  cursor: default;
 }
 
 .dsh-invest-downloads-storage-market-head {
@@ -12494,11 +12592,25 @@ const CSS = `
   display: flex;
   flex-direction: column;
   gap: 4px;
+  width: 100%;
   min-width: 0;
   padding: 7px 9px;
   border: 1px solid var(--dsw-alias-border-l1, currentColor);
   border-radius: 9px;
+  background: transparent;
+  font: inherit;
   font-size: 11px;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-invest-downloads-detail-row:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover, transparent);
+}
+
+.dsh-invest-downloads-detail-row:disabled {
+  cursor: default;
 }
 
 .dsh-invest-downloads-detail-row-head {

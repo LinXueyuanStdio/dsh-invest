@@ -231,6 +231,7 @@ export interface StorageView {
     readonly indexed: number;
     readonly unindexed: number;
     readonly unknown: number;
+    readonly wanted?: number;
   };
   readonly freeBytes: number | null;
 }

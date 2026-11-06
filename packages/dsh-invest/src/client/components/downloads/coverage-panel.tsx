@@ -83,6 +83,16 @@ export interface CoveragePanelProps {
   readonly t: Translate;
   /** 页面已读回来的序列行(已跨 Intent 合并)。 */
   readonly series: readonly SeriesView[];
+  /** 从存储/市场跳过来时的市场过滤。 */
+  readonly focusMarket?: { readonly venue: string; readonly marketType: string };
+  /** 从存储候选跳过来时的序列过滤。 */
+  readonly focusSeriesId?: string;
+  /** 点覆盖详情里的 Intent：切回任务并打开对应卡片详情。 */
+  readonly onOpenIntent?: (intentId: string) => void;
+  /** 点市场标题：切到存储并过滤该市场。 */
+  readonly onOpenStorage?: (market: { readonly venue: string; readonly marketType: string }) => void;
+  /** 清掉当前过滤。 */
+  readonly onClearFocus?: () => void;
 }
 
 /** 一个市场分组。 */
@@ -128,8 +138,14 @@ function groupByMarket(series: readonly SeriesView[]): readonly Group[] {
  * @param props - 见 {@link CoveragePanelProps}。
  * @returns 图例 + 按市场分组的行为列表。
  */
-export function CoveragePanel({ t, series }: CoveragePanelProps): ReactElement {
-  const groups = groupByMarket(series);
+export function CoveragePanel({
+  t, series, focusMarket, focusSeriesId, onOpenIntent, onOpenStorage, onClearFocus,
+}: CoveragePanelProps): ReactElement {
+  const filtered = series.filter((row) =>
+    (focusMarket === undefined || (row.venue === focusMarket.venue && row.marketType === focusMarket.marketType))
+    && (focusSeriesId === undefined || row.seriesId === focusSeriesId));
+  const groups = groupByMarket(filtered);
+  const focused = focusMarket !== undefined || focusSeriesId !== undefined;
   return (
     <section className="dsh-invest-downloads-coverage" data-testid="downloads-coverage">
       {/*
@@ -143,6 +159,20 @@ export function CoveragePanel({ t, series }: CoveragePanelProps): ReactElement {
           </span>
         ))}
       </div>
+      {focused ? (
+        <div className="dsh-invest-downloads-filter" data-testid="downloads-coverage-filter">
+          <span>
+            {focusSeriesId === undefined
+              ? t('downloads.coverage.filter', { market: `${focusMarket?.venue ?? ''} · ${focusMarket?.marketType ?? ''}` })
+              : t('downloads.coverage.filterSeries', { seriesId: focusSeriesId })}
+          </span>
+          {onClearFocus === undefined ? null : (
+            <Button size="sm" variant="outline" data-action="coverage-clear-filter" onClick={onClearFocus}>
+              {t('downloads.coverage.clearFilter')}
+            </Button>
+          )}
+        </div>
+      ) : null}
       {groups.length === 0 ? (
         <p className="dsh-invest-downloads-coverage-empty" data-testid="downloads-coverage-empty">
           {t('downloads.coverage.empty')}
@@ -150,11 +180,21 @@ export function CoveragePanel({ t, series }: CoveragePanelProps): ReactElement {
       ) : (
         groups.map((group) => (
           <div key={group.key} className="dsh-invest-downloads-coverage-group" data-market={group.key}>
-            <p className="dsh-invest-downloads-coverage-market">{group.venue} · {group.marketType}</p>
+            <button
+              type="button"
+              className="dsh-invest-downloads-coverage-market"
+              data-action="coverage-market"
+              disabled={onOpenStorage === undefined}
+              title={t('downloads.coverage.openStorage')}
+              onClick={() => { onOpenStorage?.({ venue: group.venue, marketType: group.marketType }); }}
+            >
+              {group.venue} · {group.marketType}
+              <span className="dsh-invest-downloads-coverage-market-count">{group.rows.length}</span>
+            </button>
             <ul className="dsh-invest-downloads-coverage-rows">
               {group.rows.map((row) => (
                 <li key={row.seriesId}>
-                  <CoverageRow t={t} row={row} />
+                  <CoverageRow t={t} row={row} onOpenIntent={onOpenIntent} onOpenStorage={onOpenStorage} />
                 </li>
               ))}
             </ul>
@@ -166,7 +206,12 @@ export function CoveragePanel({ t, series }: CoveragePanelProps): ReactElement {
 }
 
 /** 一行的开关;点开时把详情挂到 body 上,关掉就整体卸载。 */
-function CoverageRow({ t, row }: { readonly t: Translate; readonly row: SeriesView }): ReactElement {
+function CoverageRow({ t, row, onOpenIntent, onOpenStorage }: {
+  readonly t: Translate;
+  readonly row: SeriesView;
+  readonly onOpenIntent?: (intentId: string) => void;
+  readonly onOpenStorage?: (market: { readonly venue: string; readonly marketType: string }) => void;
+}): ReactElement {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const [open, setOpen] = useState(false);
   useModalLayer(dialogRef, open, () => { setOpen(false); });
@@ -192,6 +237,8 @@ function CoverageRow({ t, row }: { readonly t: Translate; readonly row: SeriesVi
           row={row}
           dialogRef={dialogRef}
           onClose={() => { setOpen(false); }}
+          onOpenIntent={(intentId) => { setOpen(false); onOpenIntent?.(intentId); }}
+          onOpenStorage={onOpenStorage}
         />
       ) : null}
     </>
@@ -204,6 +251,8 @@ interface CoverageModalProps {
   readonly row: SeriesView;
   readonly dialogRef: Ref<HTMLDivElement>;
   readonly onClose: () => void;
+  readonly onOpenIntent?: (intentId: string) => void;
+  readonly onOpenStorage?: (market: { readonly venue: string; readonly marketType: string }) => void;
 }
 
 /**
@@ -211,7 +260,7 @@ interface CoverageModalProps {
  * @param props - 见 {@link CoverageModalProps}。
  * @returns 居中弹窗(portal 到 body)。
  */
-function CoverageModal({ t, row, dialogRef, onClose }: CoverageModalProps): ReactElement {
+function CoverageModal({ t, row, dialogRef, onClose, onOpenIntent, onOpenStorage }: CoverageModalProps): ReactElement {
   const ordered = [...row.segments].sort((left, right) => left.from - right.from);
   const wanted = row.wantedBy.length;
   const blocked = row.blockedBy?.length ?? 0;
@@ -255,12 +304,35 @@ function CoverageModal({ t, row, dialogRef, onClose }: CoverageModalProps): Reac
                 ))
               )}
             </ul>
-            <p className="dsh-invest-downloads-dialog-hint" data-testid="downloads-coverage-facts">
+            <Button
+              size="sm"
+              variant="ghost"
+              data-testid="downloads-coverage-facts"
+              data-action="coverage-facts-storage"
+              onClick={() => { onOpenStorage?.({ venue: row.venue, marketType: row.marketType }); }}
+            >
               {t('downloads.coverage.parts', { parts: row.parts, tail: row.tailRows })}
-            </p>
+            </Button>
             <p className="dsh-invest-downloads-dialog-hint">
               {t('downloads.coverage.wantedBy', { count: wanted })}
             </p>
+            {wanted === 0 ? null : (
+              <div className="dsh-invest-downloads-intent-links">
+                {row.wantedBy.map((want) => (
+                  <Button
+                    key={want.intentId}
+                    size="sm"
+                    variant="outline"
+                    data-action="coverage-intent"
+                    data-intent-id={want.intentId}
+                    title={t('downloads.coverage.openIntent', { intentId: want.intentId })}
+                    onClick={() => { onOpenIntent?.(want.intentId); }}
+                  >
+                    {want.intentId}
+                  </Button>
+                ))}
+              </div>
+            )}
             {blocked === 0 ? null : (
               <p className="dsh-invest-downloads-dialog-hint" data-testid="downloads-coverage-blocked">
                 {t('downloads.coverage.blockedBy', { count: blocked })}
