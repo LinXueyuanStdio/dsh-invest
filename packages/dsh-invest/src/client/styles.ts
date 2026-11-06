@@ -11649,6 +11649,10 @@ const CSS = `
   opacity: 0.5;
 }
 
+.dsh-invest-downloads-danger {
+  color: var(--dsw-alias-state-error-primary, inherit);
+}
+
 .dsh-invest-downloads-action.is-primary {
   border-color: transparent;
   background: var(--dsw-alias-button-primary-fill, #3a6ff8);
@@ -12701,30 +12705,24 @@ const CSS = `
   color: var(--vela-fg-muted, var(--dsw-alias-label-tertiary, #808080));
 }
 
-.dsh-invest-detail-source {
-  flex: none;
-  white-space: nowrap;
-}
-
-.dsh-invest-detail-updated {
-  flex: none;
-  color: var(--vela-fg-muted, var(--dsw-alias-label-tertiary, #808080));
-}
-
-.dsh-invest-detail-refresh {
+.dsh-invest-detail-info {
   all: unset;
   flex: none;
   box-sizing: border-box;
-  width: 22px;
-  height: 22px;
-  border-radius: 5px;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--vela-border, var(--dsw-alias-border-l1, #d0d0d0));
+  border-radius: 50%;
   color: var(--vela-fg-muted, var(--dsw-alias-label-secondary, #606060));
+  font-size: 10px;
+  line-height: 14px;
   text-align: center;
-  cursor: pointer;
+  cursor: help;
 }
 
-.dsh-invest-detail-refresh:hover {
-  background: var(--vela-hover, var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06)));
+.dsh-invest-detail-info:hover,
+.dsh-invest-detail-info:focus-visible {
+  border-color: var(--vela-fg-muted, var(--dsw-alias-label-secondary, #606060));
   color: var(--vela-fg, var(--dsw-alias-label-primary, #202020));
 }
 
@@ -12772,9 +12770,6 @@ const CSS = `
     flex-basis: 100%;
   }
 
-  .dsh-invest-detail-source {
-    display: none;
-  }
 }
 
 

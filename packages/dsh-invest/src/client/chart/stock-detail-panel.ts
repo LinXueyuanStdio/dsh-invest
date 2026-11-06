@@ -11,6 +11,7 @@ import { createElement, useState, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { StockDetailPanel, type DetailTabStore, type StockDetailChart } from '../components/stock-detail-panel.tsx';
 import type { DetailApi } from '../detail-api.ts';
+import type { DetailStream } from '../detail-stream.ts';
 
 /** 挂载参数。 */
 export interface StockDetailPanelMountOptions {
@@ -20,6 +21,7 @@ export interface StockDetailPanelMountOptions {
   readonly locale: 'zh' | 'en';
   readonly api: DetailApi;
   readonly tabStore: DetailTabStore;
+  readonly stream?: DetailStream;
 }
 
 /** 挂载句柄。 */
@@ -35,6 +37,7 @@ function Hosted(props: {
   readonly locale: 'zh' | 'en';
   readonly api: DetailApi;
   readonly tabStore: DetailTabStore;
+  readonly stream?: DetailStream;
   readonly headerSlot: HTMLElement;
   readonly visibilityRoot: HTMLElement;
   readonly registerOpen: (open: () => void) => void;
@@ -46,6 +49,7 @@ function Hosted(props: {
     locale: props.locale,
     api: props.api,
     tabStore: props.tabStore,
+    ...(props.stream === undefined ? {} : { stream: props.stream }),
     headerSlot: props.headerSlot,
     visibilityRoot: props.visibilityRoot,
     openKey,
@@ -81,6 +85,7 @@ export function mountStockDetailPanel(options: StockDetailPanelMountOptions): St
       locale: options.locale,
       api: options.api,
       tabStore: options.tabStore,
+      ...(options.stream === undefined ? {} : { stream: options.stream }),
       headerSlot: options.header.slot,
       visibilityRoot: options.body,
       registerOpen: (fn) => { open = fn; },

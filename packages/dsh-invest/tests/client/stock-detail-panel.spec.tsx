@@ -3,6 +3,7 @@ import { act } from 'react';
 import { StockDetailPanel, type DetailTabStore, type StockDetailChart } from '../../src/client/components/stock-detail-panel.tsx';
 import { mountStockDetailPanel } from '../../src/client/chart/stock-detail-panel.ts';
 import type { DetailApi } from '../../src/client/detail-api.ts';
+import type { DetailStream } from '../../src/client/detail-stream.ts';
 import type { ProfileSection } from '../../src/shared/detail.ts';
 import { flush, mount } from './helpers/kit.ts';
 
@@ -61,9 +62,7 @@ describe('StockDetailPanel shell', () => {
     expect(root?.getAttribute('data-ticker')).toBe('600519');
     expect(root?.getAttribute('data-tab')).toBe('news');
     expect([...headerSlot.querySelectorAll('[role="tab"]')].map((one) => one.textContent)).toEqual(['资讯', '简况', '盘口']);
-    expect(view.query('[data-testid="stock-detail-source"]')?.textContent).toBe('—');
-    expect(view.query('[data-testid="stock-detail-updated"]')).not.toBeNull();
-    expect(view.query('[data-testid="stock-detail-refresh"]')).not.toBeNull();
+    expect(view.query('[data-testid="stock-detail-info"]')?.getAttribute('title')).toContain('来源: —');
     expect(view.query('[data-testid="stock-detail-loading"]')).not.toBeNull();
     view.unmount();
     document.body.replaceChildren();
@@ -222,7 +221,7 @@ describe('news tab', () => {
     expect(items[0]?.textContent).toContain('第一条');
     expect(items[0]?.getAttribute('target')).toBe('_blank');
     expect(items[0]?.getAttribute('rel')).toContain('noopener');
-    expect(view.query('[data-testid="stock-detail-source"]')?.textContent).toContain('东方财富');
+    expect(view.query('[data-testid="stock-detail-info"]')?.getAttribute('title')).toContain('东方财富');
     await flush(async () => {
       (view.query('[data-testid="stock-detail-news-more"]') as HTMLButtonElement).click();
     });
@@ -398,36 +397,43 @@ describe('depth tab', () => {
     document.body.replaceChildren();
   });
 
-  test('可见时 3s 轮询；hidden 后停', async () => {
-    vi.useFakeTimers();
-    try {
-      const depth = vi.fn()
-        .mockResolvedValueOnce(depthResponse(10))
-        .mockResolvedValueOnce(depthResponse(11));
-      const api = makeApi({ depth: depth as never });
-      const panel = document.createElement('div');
-      panel.className = 'vela-panel';
-      const body = document.createElement('div');
-      panel.append(body);
-      document.body.append(panel);
-      const headerSlot = document.createElement('div');
-      document.body.append(headerSlot);
-      const view = mount(<StockDetailPanel chart={fakeChart()} locale="zh" api={api} tabStore={fakeTabStore('depth')} headerSlot={headerSlot} visibilityRoot={body} />);
-      body.append(view.container);
-      await flush(async () => { await vi.advanceTimersByTimeAsync(0); });
-      expect(depth).toHaveBeenCalledTimes(1);
-      await flush(async () => { await vi.advanceTimersByTimeAsync(3_000); });
-      expect(depth).toHaveBeenCalledTimes(2);
-      expect(view.query('[data-testid="stock-detail-last"]')?.textContent).toBe('11.00');
-      panel.hidden = true;
-      await flush(async () => { await Promise.resolve(); });
-      await flush(async () => { await vi.advanceTimersByTimeAsync(10_000); });
-      expect(depth).toHaveBeenCalledTimes(2);
-      view.unmount();
-      document.body.replaceChildren();
-    } finally {
-      vi.useRealTimers();
-    }
+  test('可见时订阅 WS；推送更新盘口，hidden 后退订', async () => {
+    let onSnapshot: ((response: unknown) => void) | undefined;
+    const unsubscribe = vi.fn();
+    const stream: DetailStream = {
+      subscribe: vi.fn((_query, snapshot) => {
+        onSnapshot = snapshot as (response: unknown) => void;
+        return unsubscribe;
+      }),
+      onStatus: () => () => {},
+      connected: true,
+      dispose: () => {},
+    };
+    const depth = vi.fn(async () => depthResponse(10));
+    const api = makeApi({ depth: depth as never });
+    const panel = document.createElement('div');
+    panel.className = 'vela-panel';
+    const body = document.createElement('div');
+    panel.append(body);
+    document.body.append(panel);
+    const headerSlot = document.createElement('div');
+    document.body.append(headerSlot);
+    const view = mount(<StockDetailPanel chart={fakeChart()} locale="zh" api={api} tabStore={fakeTabStore('depth')} stream={stream} headerSlot={headerSlot} visibilityRoot={body} />);
+    body.append(view.container);
+    await flush(async () => {});
+    expect(depth).toHaveBeenCalledTimes(1);
+    expect(stream.subscribe).toHaveBeenCalledWith(
+      expect.objectContaining({ section: 'depth', venue: 'tencent', ticker: '600519' }),
+      expect.any(Function),
+      expect.any(Function),
+    );
+    await flush(async () => { onSnapshot?.(depthResponse(11)); });
+    expect(view.query('[data-testid="stock-detail-last"]')?.textContent).toBe('11.00');
+    panel.hidden = true;
+    await flush(async () => { await Promise.resolve(); });
+    expect(unsubscribe).toHaveBeenCalled();
+    view.unmount();
+    document.body.replaceChildren();
   });
 });
 
