@@ -36,31 +36,6 @@ import { withSeriesLock } from './serial.ts';
 import { DATA_KINDS, TIMEFRAMES, type DataKind, type Timeframe } from './types.ts';
 
 /**
- * 一个 Intent 最多包含多少标的。
- *
- * 上限是 **Intent 的领域约束**，所以落在模型文件里：路由（创建时 400）、调度器
- * （follow 每轮重解后的裁剪）必须盯着同一个数，各写一份迟早会漂移。
- */
-export const INTENT_MAX_SYMBOLS = 5000;
-/** 一个 Intent 最多展开成多少条序列（symbol × kind × tf）。 */
-export const INTENT_MAX_SERIES = 50_000;
-
-/**
- * 按 kind × tf 的展开数把标的裁到上限内（`rank` 请求过大时也用同一口径）。
- *
- * 返回 `undefined` 表示本来就没超限；否则是裁剪后的清单。
- */
-export function capSymbols(
-  symbols: readonly string[],
-  kinds: number,
-  tfs: number,
-): readonly string[] | undefined {
-  const seriesPerSymbol = Math.max(1, kinds * tfs);
-  const cap = Math.max(1, Math.min(INTENT_MAX_SYMBOLS, Math.floor(INTENT_MAX_SERIES / seriesPerSymbol)));
-  return symbols.length > cap ? symbols.slice(0, cap) : undefined;
-}
-
-/**
  * 目标区间。
  *
  * 三个分支就是三种业务动作，没有 `to?` 的隐式语义，也不存在「同时 follow 又给 to」
