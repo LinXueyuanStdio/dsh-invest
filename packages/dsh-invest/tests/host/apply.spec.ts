@@ -160,6 +160,36 @@ describe('端点记录', () => {
     await vi.waitFor(() => expect(existsSync(endpointFile())).toBe(false));
   });
 
+  it('同一进程第二个 apply 拥有记录:第一个 dispose 不会删掉它', async () => {
+    /*
+     * 同一进程里 apply 可能跑不止一次(会话切换/重载),它们共用 `<pid>.json`。
+     * 后一个 apply 会用**自己的**新令牌覆盖记录;前一个的 disposer 若无条件 rm,
+     * 就会把活着的后一份删掉 —— CLI 从此发现不了宿主,而磁盘上干净的像正常退出。
+     */
+    ctx = fakeCtx();
+    apply(ctx as unknown as ApplyCtx, {});
+    const first = await readRecord();
+    const secondCtx = fakeCtx();
+    apply(secondCtx as unknown as ApplyCtx, {});
+    // 记录换成第二个 apply 的令牌。用 waitFor 而不是 sleep:改名是异步的。
+    let second: EndpointRecord | undefined;
+    await vi.waitFor(async () => {
+      const current = JSON.parse(await readFile(endpointFile(), 'utf8')) as EndpointRecord;
+      second = current;
+      expect(current.token).not.toBe(first.token);
+    });
+    if (second === undefined) throw new Error('记录没有换成第二个 apply 的令牌');
+
+    // 先清理第一个;afterEach 再清理第二个,所以先把它交给 ctx。
+    ctx.disposeAll();
+    ctx = secondCtx;
+    // 清理链里的删记录是异步的(读回令牌再删),给它落定的时间。
+    await new Promise<void>((resolve) => { setTimeout(resolve, 100); });
+    const kept = JSON.parse(await readFile(endpointFile(), 'utf8')) as EndpointRecord;
+    expect(kept.token).toBe(second.token);
+    expect(kept.origin).toBe('http://127.0.0.1:1234');
+  });
+
   it('老宿主没有 getOrigin:不写记录,令牌仍然生效', async () => {
     ctx = fakeCtx(false);
     apply(ctx as unknown as ApplyCtx, {});

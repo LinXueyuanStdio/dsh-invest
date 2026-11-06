@@ -43,7 +43,7 @@ import { createBroker } from './host/actions/broker.ts';
 import { provideInvestActions } from './host/actions/invest-actions.ts';
 import { createActionRegistry, type ActionRegistry } from './host/actions/registry.ts';
 import { registerInvestActionTool, type ToolsLike } from './host/actions/tool.ts';
-import { removeEndpoint, waitForOrigin, writeEndpoint } from './host/cli-endpoint.ts';
+import { removeOwnEndpoint, waitForOrigin, writeEndpoint } from './host/cli-endpoint.ts';
 import { createBacktest, type Backtest } from './host/backtest/index.ts';
 import { createBacktestEngineRegistry, createBuiltinBacktestEngine } from './host/backtest/engines.ts';
 import { acquireSharedChannel } from './host/channel/shared.ts';
@@ -2807,7 +2807,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       let endpointDisposed = false;
       disposers.push(() => {
         endpointDisposed = true;
-        if (endpointFile !== undefined) void removeEndpoint(endpointFile);
+        /*
+         * 只删**自己令牌**的那一份:同一进程里后一个 apply 会用同一个 `<pid>.json`
+         * 写下新令牌,无条件 rm 会把活着的那份删掉,CLI 从此发现不了宿主。
+         */
+        if (endpointFile !== undefined) void removeOwnEndpoint(endpointFile, token);
       });
       void (async () => {
         const origin = typeof webServer.getOrigin === 'function'
@@ -2836,9 +2840,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           return undefined;
         });
         if (endpointFile === undefined) return;
-        // dispose 与写入赛跑:已经清理过就别把一份孤儿记录留在磁盘上。
+        // dispose 与写入赛跑:已经清理过就别把一份孤儿记录留在磁盘上(同样只删自己的)。
         if (endpointDisposed) {
-          void removeEndpoint(endpointFile);
+          void removeOwnEndpoint(endpointFile, token);
           endpointFile = undefined;
         }
       })();

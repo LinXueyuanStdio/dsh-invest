@@ -13,6 +13,7 @@
  */
 
 import type { Dirent } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { chmod, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { dshHome } from './paths.ts';
@@ -101,10 +102,11 @@ export async function pruneEndpoints(dir: string, alive: (pid: number) => boolea
  * 先清后写:同目录里的死记录必须在这份新记录可见之前消失,否则 CLI 可能先读到一份
  * 指向死进程的 `origin` 并连失败 —— 那看起来会像「宿主挂了」而不是「记录陈旧」。
  *
- * **先写 `<pid>.json.tmp` 再改名**:另一个宿主进程可能正在这个目录里 prune,而它按
+ * **先写临时文件再改名**:另一个宿主进程可能正在这个目录里 prune,而它按
  * 「读不成 JSON = 陈旧」删文件。原地写会让它读到半份记录、删掉一份**活**记录
  * (它自己的下一次写入就会把死记录连根拔掉)。改名之后,`<pid>.json` 从出现那一刻
- * 就是完整的。
+ * 就是完整的。临时名带随机段:同一个 pid 的两个 apply(同进程多实例)可能同时写,
+ * 共用一个 tmp 名会让第二次 rename 撞上 ENOENT。
  *
  * 权限 0600 是硬要求:记录里有 token,而 `$DSH_HOME` 下的目录默认可能是
  * 0755。写后 `chmod` 覆盖同名旧文件的情况(同名旧文件曾是 0644 时,`mode`
@@ -119,7 +121,7 @@ export async function writeEndpoint(
   await mkdir(dir, { recursive: true });
   await pruneEndpoints(dir, alive);
   const file = join(dir, `${record.pid}.json`);
-  const tmp = `${file}.tmp`;
+  const tmp = join(dir, `${record.pid}.${randomBytes(8).toString('hex')}.json.tmp`);
   await writeFile(tmp, `${JSON.stringify(record)}\n`, { mode: 0o600 });
   await chmod(tmp, 0o600);
   await rename(tmp, file);
@@ -129,6 +131,26 @@ export async function writeEndpoint(
 /** 删掉自己写的记录(宿主退出时)。已经不在了也不算错。 */
 export async function removeEndpoint(file: string): Promise<void> {
   await rm(file, { force: true });
+}
+
+/**
+ * 删掉**自己**写的记录 —— 文件名已经被后来的 apply 换成别人的记录时不动它。
+ *
+ * 同一进程里 apply 可能跑不止一次(会话切换/重载),它们共用 `<pid>.json`:后一个
+ * apply 会用自己的新令牌覆盖记录。无条件 `removeEndpoint` 会把**活着的那一份**删掉
+ * —— CLI 从此发现不了宿主,而磁盘上看起来像一次正常退出。所以先读回令牌,只删
+ * 内容仍属于本次 apply 的那份。读不出(已不在/坏 JSON)也直接返回:清理不该抛错,
+ * 坏 JSON 会由下一次写入的 prune 收走。
+ */
+export async function removeOwnEndpoint(file: string, token: string): Promise<void> {
+  let record: { token?: unknown };
+  try {
+    record = JSON.parse(await readFile(file, 'utf8')) as { token?: unknown };
+  } catch {
+    return;
+  }
+  if (record.token !== token) return;
+  await removeEndpoint(file);
 }
 
 /**
