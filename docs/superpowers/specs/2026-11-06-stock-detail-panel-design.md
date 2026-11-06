@@ -437,7 +437,7 @@ extras: { detail: detailService }
 
 | section | TTL | 理由 |
 |---|---|---|
-| `depth` | 2s | 面板 3s 轮询，缓存只吸收同一 tick 的重复读 |
+| `depth` | 2s | 首屏 + 宿主推送（Binance WS 实时，REST 源 5min），缓存只吸收同一 tick 的重复读 |
 | `news` | 60s | 新闻列表一分钟内不会变 |
 | `profile` | 10min | F10 是低频数据，且东财要串行 5 枪 |
 | `maxEntries` | 96 | 一个进程里同时打开的标的不会超过这个量级 |
