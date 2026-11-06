@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-workbench",
-  "description": "DSH 组合包:一次装好投资核心与全部内置数据源(腾讯、东财、上交所、深交所、FMP、Binance、CCXT、长桥) | DSH bundle: the invest core plus every built-in data source in one install.",
+  "description": "DSH 组合包:一次装好投资核心与十一个内置数据源(腾讯、东财、上交所、深交所、FMP、Binance、CCXT、长桥,外加 CoinDesk / The Block 资讯与 CoinGecko 资料) | DSH bundle: the invest core plus all eleven built-in data sources in one install.",
   "version": "0.1.0",
   "icon": "icon.svg",
   "type": "module",

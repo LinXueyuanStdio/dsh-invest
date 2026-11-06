@@ -167,6 +167,35 @@ for (const name of deps) {
   }
 }
 
+// 插件页「包含的组件」里,每一行的标题读的是**行自己那个包**的 locale
+// (`metaOf(row.name, base)`),workbench 自己的 locale 顶不上。缺了不报错,
+// 只是开关标题退回成裸包名 —— 所以在这里拦,而不是等用户看见一串包名。
+console.log('组件展示元数据:');
+const localeGaps = [];
+const exportGaps = [];
+for (const name of deps) {
+  const entry = found.get(name);
+  if (entry === undefined) continue;
+  const { dir, manifest } = entry;
+  if (manifest.exports?.['./locale/*.json'] !== './locale/*.json') exportGaps.push(name);
+  for (const language of ['en', 'zh']) {
+    let meta = {};
+    try {
+      meta = JSON.parse(await readFile(new URL(`locale/${language}.json`, dir), 'utf8')).meta ?? {};
+    } catch {
+      // 下面的断言会报出来
+    }
+    if (
+      typeof meta.title !== 'string' || meta.title.trim() === ''
+      || typeof meta.description !== 'string' || meta.description.trim() === ''
+    ) {
+      localeGaps.push(`${name}:locale/${language}.json`);
+    }
+  }
+}
+check(localeGaps.length === 0, '每个组件都有中英文 meta.title 与 meta.description', localeGaps.join(', '));
+check(exportGaps.length === 0, '每个组件都 exports 了 ./locale/*.json', exportGaps.join(', '));
+
 // 磁盘上有、这里没有 = 开箱装漏了一个源。这条比"拼错包名"更值得拦:
 // 拼错的包名会让上面那条「每个依赖都有对应的行」先红,而漏掉一个源什么都不红。
 const providers = [...found.keys()].filter((name) => name.startsWith('dsh-invest-provider-'));

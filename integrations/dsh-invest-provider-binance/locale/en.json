@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Binance market & trading",
+    "description": "Spot/perpetual quotes, trading executor, exchange adapter and lake driver."
+  }
+}
