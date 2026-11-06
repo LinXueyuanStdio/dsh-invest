@@ -804,6 +804,15 @@ describe('lake 事实读接口', () => {
     });
     // retry 比 attempt 更晚，但它不是尝试，不能顶掉 lastAttempt 的结论。
     await appendRetry(root, settled.id, NOW - 5);
+    // 更旧的一条 attempt 后写入，lastAttempt 仍须按 at 取最新，不能按文件顺序。
+    await appendAttempt(root, {
+      intentId: settled.id,
+      seriesId: seriesId('AAA'),
+      from: FROM,
+      to: TO,
+      at: NOW - 30,
+      outcome: 'bars',
+    });
     await settleOnce(root, settled.id, NOW + 1_000, '全部完成');
     await appendAttempt(root, {
       intentId: running.id,
@@ -1302,17 +1311,31 @@ describe('download.* 动作', () => {
       symbols: ['AAA'], kinds: ['trade'], tfs: ['5m'],
       from: NOW - 7 * DAY, to: NOW - DAY, requestId: 'req-1',
     };
-    const created = await registry.get('download.create')!.run(body) as { created: boolean; intent: { intentId: string } };
+    const created = await registry.get('download.create')!.run(body) as {
+      created: boolean;
+      intent: { intentId: string; startedAt: number; finishedAt?: number; detail?: string };
+    };
     expect(created.created).toBe(true);
+    expect(created.intent.startedAt).toBeTypeOf('number');
     const replay = await registry.get('download.create')!.run(body) as { created: boolean; intent: { intentId: string } };
     expect(replay.created).toBe(false);
     expect(replay.intent.intentId).toBe(created.intent.intentId);
 
     const listed = await registry.get('download.list')!.run({}) as { intents: unknown[] };
     expect(listed.intents).toHaveLength(1);
-    const status = await registry.get('download.status')!.run({ intentId: created.intent.intentId }) as { intent: { state: string }; series: { items: unknown[] } };
+    const status = await registry.get('download.status')!.run({ intentId: created.intent.intentId }) as {
+      intent: { state: string; finishedAt?: number; detail?: string };
+      series: { items: unknown[] };
+    };
     expect(status.intent.state).toBe('queued');
     expect(status.series.items).toHaveLength(1);
+
+    await settleOnce(root, created.intent.intentId, NOW, 'all series complete');
+    const settledStatus = await registry.get('download.status')!.run({ intentId: created.intent.intentId }) as {
+      intent: { finishedAt?: number; detail?: string };
+    };
+    expect(settledStatus.intent.finishedAt).toBe(NOW);
+    expect(settledStatus.intent.detail).toBe('all series complete');
 
     const paused = await registry.get('download.pause')!.run({ intentId: created.intent.intentId }) as { intent: { state: string } };
     expect(paused.intent.state).toBe('paused');

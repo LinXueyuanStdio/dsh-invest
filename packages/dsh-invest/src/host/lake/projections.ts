@@ -339,7 +339,8 @@ function detailOf(
   settlement: Settlement | undefined,
   lastAttempt: AttemptSummary | undefined,
 ): string | undefined {
-  return settlement?.detail ?? lastAttempt?.message;
+  // 已结算但没写 detail：不要拿结算前的旧 attempt 当完成原因；只有未结算时才回退。
+  return settlement === undefined ? lastAttempt?.message : settlement.detail;
 }
 
 /**
@@ -842,6 +843,8 @@ function taskDetailOf(
   for (const intent of intents) {
     if (intent.finishedAt !== undefined && intent.detail !== undefined) return intent.detail;
   }
+  // 全部已结算且都没有 detail：完成原因就是「完成」，不要回退到旧的失败文案。
+  if (intents.every((intent) => intent.finishedAt !== undefined)) return undefined;
   return lastAttempt?.message;
 }
 

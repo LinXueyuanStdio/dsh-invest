@@ -250,14 +250,16 @@ export function TaskList({
         <p className="dsh-invest-downloads-empty-body" data-testid="downloads-task-nomatch">{t('downloads.noMatch')}</p>
       ) : (
         <>
-          <section className="dsh-invest-downloads-task-section" data-testid="downloads-task-live">
-            <h3 className="dsh-invest-downloads-task-heading">{t('downloads.task.live', { count: live.length })}</h3>
-            {liveOnPage.length === 0 ? null : cardsOf(liveOnPage)}
-          </section>
-          {settled.length === 0 ? null : (
+          {liveOnPage.length === 0 ? null : (
+            <section className="dsh-invest-downloads-task-section" data-testid="downloads-task-live">
+              <h3 className="dsh-invest-downloads-task-heading">{t('downloads.task.live', { count: live.length })}</h3>
+              {cardsOf(liveOnPage)}
+            </section>
+          )}
+          {settledOnPage.length === 0 ? null : (
             <section className="dsh-invest-downloads-task-section" data-testid="downloads-task-settled">
               <h3 className="dsh-invest-downloads-task-heading">{t('downloads.task.settled', { count: settled.length })}</h3>
-              {settledOnPage.length === 0 ? null : cardsOf(settledOnPage)}
+              {cardsOf(settledOnPage)}
             </section>
           )}
         </>
@@ -292,10 +294,12 @@ function tagToneOf(state: IntentState): 'danger' | 'warning' | 'info' | 'success
 function TaskCard({ t, task, now, readOnly, onPause, onResume, onRetry, onDetail }: CardProps): ReactElement {
   const actions = actionsOf(task.state);
   /*
-   * done 卡用 finishedAt 定格；缺完成时间的历史卡退回 now —— 没有它就没有「总耗时」，
-   * 而画一个空值不如画一个近似值。进行中的卡本来就该每秒涨。
+   * done 卡必须有 finishedAt 才画耗时：没有结算事实的历史卡不能拿 now 冒充「总耗时」，
+   * 否则只要还有别的活卡在走，这个数字就会一直涨。进行中的卡本来就该每秒涨。
    */
-  const elapsed = formatDuration((task.finishedAt ?? now) - task.startedAt);
+  const elapsed = task.state === 'done' && task.finishedAt === undefined
+    ? '—'
+    : formatDuration((task.finishedAt ?? now) - task.startedAt);
   return (
     <li className="dsh-invest-downloads-card" data-task-id={task.taskId} data-state={task.state}>
       <div className="dsh-invest-downloads-card-head">

@@ -680,6 +680,76 @@ describe('lake scheduler', () => {
       .some((message) => message.includes('结算文件读不出来'))).toBe(true);
   });
 
+  it('结算文件损坏时仍冻结 latest completion，只是不写 settlement', async () => {
+    const raw = '{not json';
+    await mkdir(join(root, '_meta'), { recursive: true });
+    await writeFile(settlementsPath(root), raw, 'utf8');
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars: async (request) => barsBetween(request) }),
+      fileOf(intent({ target: { kind: 'latest', from: T0 } })),
+    );
+
+    await scheduler.tick();
+
+    expect((await readCompletions(root)).items['in_1']).toBeDefined();
+    await expect(readFile(settlementsPath(root), 'utf8')).resolves.toBe(raw);
+  });
+
+  it('range 结算不写 detail（改由投影/界面本地化）', async () => {
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars: async (request) => barsBetween(request) }),
+      fileOf(intent()),
+    );
+    await scheduler.tick();
+    await scheduler.tick();
+    const settlement = (await readSettlements(root)).items['in_1'];
+    expect(settlement).toMatchObject({ status: 'done', finishedAt: NOW });
+    expect(settlement !== undefined && 'detail' in settlement).toBe(false);
+  });
+
+  it('零标的的 Intent 不结算，也不抛', async () => {
+    const fetchBars = vi.fn(async (request: BarRequest) => barsBetween(request));
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars }),
+      fileOf(intent({ selector: { kind: 'list', symbols: [], frozen: true } })),
+    );
+    await expect(scheduler.tick()).resolves.toBeUndefined();
+    expect(fetchBars).not.toHaveBeenCalled();
+    expect((await readSettlements(root)).items['in_1']).toBeUndefined();
+  });
+
+  it('同一序列上别的 Intent 的 fatal attempt 不挡住本 Intent 结算', async () => {
+    const key: SeriesKey = {
+      venue: 'binance', marketType: 'usdm', symbol: 'BTCUSDT', kind: 'trade', tf: '1d',
+    };
+    await recordBars(
+      { root, cache: cacheNow(), warn: () => {}, now: () => NOW },
+      key,
+      barsBetween({ key, symbol: 'BTCUSDT', from: T0, to: NOW, tf: '1d' }).records,
+    );
+    await appendAttempt(root, {
+      intentId: 'in_other',
+      seriesId: seriesIdOf(key),
+      from: T0,
+      to: NOW,
+      at: NOW,
+      outcome: 'error',
+      code: 'fatal',
+      message: 'other intent died',
+    });
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars: async (request) => barsBetween(request) }),
+      fileOf(intent({ target: { kind: 'range', from: T0, to: T0 + 9 * DAY } })),
+    );
+
+    await scheduler.tick();
+
+    expect((await readSettlements(root)).items['in_1']).toMatchObject({
+      status: 'done',
+      finishedAt: NOW,
+    });
+  });
+
   it('一个坏序列不阻断另一个', async () => {
     const warn = vi.fn();
     const fetchBars = vi.fn(async (request: BarRequest) => barsBetween(request));

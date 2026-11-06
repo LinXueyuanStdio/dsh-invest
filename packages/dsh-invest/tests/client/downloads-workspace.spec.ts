@@ -372,6 +372,21 @@ describe('projectTasks 聚合', () => {
     expect(tasks[0]?.detail).toBe('全部完成');
   });
 
+  it('没有 lastAttempt 时不编造字段', () => {
+    const tasks = projectTasks([intentView({ id: 'a', state: 'running', lastAttempt: undefined })], [], []);
+    expect(tasks[0] !== undefined && 'lastAttempt' in tasks[0]).toBe(false);
+  });
+
+  it('全部 done 且都没有结算 detail 时不回退到旧 attempt 文案', () => {
+    const tasks = projectTasks([
+      intentView({
+        id: 'a', state: 'done', finishedAt: 200,
+        lastAttempt: { at: 100, outcome: 'error', message: '旧的 429' },
+      }),
+    ], [], []);
+    expect(tasks[0]?.detail).toBeUndefined();
+  });
+
   it('成员都 done 但有一条没有 finishedAt 时不报完成时间（不拿覆盖推算）', () => {
     const tasks = projectTasks([
       intentView({ id: 'a', state: 'done', finishedAt: 200 }),

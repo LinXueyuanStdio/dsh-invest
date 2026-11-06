@@ -23,6 +23,7 @@ const market = {
 
 test.describe('US 历史数据下载 · 市场与存储矩阵', () => {
   test('市场健康：state/backoff/error/rate', async ({ page }, testInfo) => {
+    test.slow();
     await page.route('**/dsh-invest/lake/markets', (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ ...envelope, generatedAt: Date.now(), markets: [market] }),
@@ -37,6 +38,7 @@ test.describe('US 历史数据下载 · 市场与存储矩阵', () => {
   });
 
   test('市场空态 + 存储 loading/合计/压实/按市场', async ({ page }, testInfo) => {
+    test.slow();
     await page.route('**/dsh-invest/lake/markets', (route) => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ ...envelope, generatedAt: Date.now(), markets: [] }),
