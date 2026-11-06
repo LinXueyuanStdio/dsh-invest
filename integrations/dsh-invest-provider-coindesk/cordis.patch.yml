@@ -1,0 +1,9 @@
+# dsh-invest-provider-coindesk:把 CoinDesk 的通用加密资讯注册进核心的微内核。
+#
+# 本包只有 host 半(没有浏览器半),注册一个面:
+#  · investDetails —— 详情面板的 `news` tab(`coindesk:news`,priority 40)
+#
+# 不需要 API Key,也不写任何用户数据;上游是一个公开 RSS。
+- insert:
+    - id: dsh-invest-provider-coindesk
+      name: dsh-invest-provider-coindesk
