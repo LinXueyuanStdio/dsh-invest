@@ -1,0 +1,108 @@
+# 下载任务生命周期与观察面（参考 dsh-jobs）
+
+日期：2026-11-06
+参考：`references/deepseek-harness` @ `fcc0ad4621`（`dsh-v0.2.2-rc.1-811-gfcc0ad46217`）
+
+## 目标
+
+借 dsh-jobs 的**生命周期、一次性结算、进度/终止原因、人类可读耗时**，
+补上下载任务目前缺的「完成时间、终止原因、运行中进度、已完成/进行中分组」。
+
+不复制 dsh-jobs 的进程内 JobRegistry：湖的权威仍是 Intent / part / tail /
+attempts 文件；新增的只有一份**派生终态事实**，不是第二套执行状态。
+
+## 范围
+
+本设计只覆盖 P0/P1/P3：
+
+1. 一次性任务（range/latest）的终态结算；
+2. `IntentView` / `TaskView` 的 `startedAt`、`finishedAt`、`detail`、`lastAttempt`；
+3. UI 的进行中/已完成分组、耗时、终止原因；
+4. 删除二次确认。
+
+不包含（另立计划）：
+
+- 事件流替换 5s 轮询（transport 子系统）；
+- attempts 保留上限/`lossy` 读；
+- 按 owner/任务数的准入队列。
+
+## 决策
+
+### 终态只记 `done`
+
+dsh-jobs 有 `completed/killed/failed`；下载的 `blocked/failed` 是可重试的，
+不是终态。因此 settlement 只记 `done`：
+
+```ts
+interface Settlement {
+  readonly status: 'done'
+  readonly finishedAt: number
+  readonly detail?: string
+}
+```
+
+`follow` 永不结算；`paused` 不清 settlement；`delete` 删除 settlement；
+`extend` 的旧 Intent 保留它已经发生的 settlement（如果已完成）。
+
+### 什么时候结算
+
+- `latest`：已有 completion 时，`finishedAt = completion.at`；
+- `range`：本轮没有 work、未被 pruned、所有目标序列在 `[from, to]` 上
+  `completeCoverage` 为真时，`finishedAt = now`；
+- 首次写入胜出，后续 tick 不再改。
+
+`range` 不靠 UI 的 coveragePct 判断；必须走与调度器相同的 coverage 事实，
+避免「索引短暂读不到 → done 退回 running」。
+
+### 投影字段
+
+`IntentView` / `TaskView` 增加：
+
+```ts
+readonly startedAt: number
+readonly finishedAt?: number
+readonly detail?: string
+readonly lastAttempt?: {
+  readonly at: number
+  readonly outcome: 'bars' | 'empty' | 'error'
+  readonly code?: string
+  readonly message?: string
+}
+```
+
+- `startedAt = intent.createdAt`；
+- `finishedAt` 只来自 settlement；
+- `detail` 优先 settlement.detail，其次最近 attempt 的 message；
+- `lastAttempt` 是该 Intent 最近一条 attempt（不是 retry 事件）；
+- `TaskView.finishedAt` 只在**所有成员 Intent 都 done 且有 finishedAt** 时取最大值；
+- `TaskView.startedAt` 取所有成员的最小 createdAt；
+- `lastAttempt` 取成员里 `at` 最大的那条。
+
+### UI
+
+- 任务列表分「进行中」和「已完成」两段；`done` 才进已完成段；
+- 进行中卡片显示耗时、`seriesDone/seriesTotal`、最近 attempt 的一句话；
+- 已完成卡片显示完成时间与总耗时，不再显示 Pause；
+- 删除按钮两段式：第一次进入 `armed`，3 秒内第二次才发请求；
+- 使用官方 `Button/Tag/Pill`，不新增自定义控件。
+
+### 读侧与只读
+
+- settlement 只在 writer 实例的 scheduler tick / delete 中写；
+- 只读实例（另一个 writer 持锁）不写 settlement，投影仍可读已有 settlement；
+- settlement 文件损坏按 Intent 损坏处理：照实抛，不回落成空。
+
+## 测试判据
+
+- 首次 settlement 后第二次 tick 不改变 finishedAt/detail；
+- 被 pruned 的 range 不结算；
+- 0 个可用序列/空窗口不结算 done；
+- 删除 Intent 同时删除 settlement；
+- 只读实例 tick 不写；
+- TaskView 混合 done/running 的组不出现 finishedAt；
+- UI 分组、耗时、detail、两段删除各有断言。
+
+## 后续计划
+
+事件流（`/lake/events`）、attempts retention、准入队列分别单独计划；它们不改变
+本设计的文件格式，settlement 是它们未来投影的稳定终态输入。
