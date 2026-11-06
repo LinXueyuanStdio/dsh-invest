@@ -227,7 +227,17 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
         const handle = await provider.live!(
           section,
           query,
-          { fetchJson, now, warn, connect: deps.connect } satisfies DetailLivePorts,
+          {
+            fetchJson,
+            now,
+            warn,
+            connect: (url, extra) => deps.connect!(url, {
+              ...(hints.workspace === undefined ? {} : { workspace: hints.workspace }),
+              ...(typeof hints.sessionId === 'string' ? { sessionId: hints.sessionId } : {}),
+              venue: query.venue,
+              ...extra,
+            }),
+          } satisfies DetailLivePorts,
           onResult,
         );
         if (handle !== undefined) {

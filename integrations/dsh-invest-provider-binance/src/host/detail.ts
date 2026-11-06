@@ -700,7 +700,7 @@ export function binanceDetailProvider(): DetailProvider {
         if (snapshotRead.ok) ticker = parseBinanceTicker(snapshotRead.body);
       }).catch(() => { /* 推送不依赖它 */ });
 
-      const socket = await ports.connect(`${endpoints.ws}/ws/${symbol.toLowerCase()}@depth5@100ms`);
+      const socket = await ports.connect(`${endpoints.ws}/ws/${symbol.toLowerCase()}@depth5@1000ms`);
       let closed = false;
       const fail = (message: string): void => {
         if (closed) return;

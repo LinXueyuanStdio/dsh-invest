@@ -437,7 +437,7 @@ extras: { detail: detailService }
 
 | section | TTL | 理由 |
 |---|---|---|
-| `depth` | 2s | 首屏 + 宿主推送（Binance WS 实时，REST 源 5min），缓存只吸收同一 tick 的重复读 |
+| `depth` | 2s | 首屏 + 宿主推送（Binance WS 实时，REST 源 3s），缓存只吸收同一 tick 的重复读 |
 | `news` | 60s | 新闻列表一分钟内不会变 |
 | `profile` | 10min | F10 是低频数据，且东财要串行 5 枪 |
 | `maxEntries` | 96 | 一个进程里同时打开的标的不会超过这个量级 |
@@ -776,7 +776,7 @@ GET https://search-api-web.eastmoney.com/search/jsonp
 - `profile` 的 `warnings` 渲染成警示条，不改 `ready` 状态；
 - 首屏用 `detail-api` 的一次 HTTP 读；后续**不再由面板轮询**：
   - 宿主新增 `/dsh-invest/detail/ws`，面板订阅当前 `(venue,ticker,section)`；
-  - 宿主对 REST 源按 5 分钟轮询，把 `DetailResponse` 推回；WS 源则在宿主侧订阅；
+  - 宿主对资讯/简况按 5 分钟轮询、盘口按 3 秒回退轮询；WS 源（Binance 盘口）则在宿主侧订阅；
   - 连接断开按退避重连，重连后按当前订阅集重发；
   - 面板隐藏/切 tab/换标的时退订；没有「刷新」按钮，错误卡的重试仍保留。
 - `depth` 的首屏同样走一次 HTTP；后续快照由 WS 推送。
@@ -1131,6 +1131,7 @@ DSH_E2E_PATH=e2e/stock_detail node scripts/e2e.mjs
 | US-13 | 加密盘口/资料/公告（Binance） | `BINANCE:BTCUSDT` → 盘口 → 简况 → 资讯 | 五档 ready；币种概况/24h 行情；Binance 公告按 BTC 过滤 | `s13-binance-depth`、`s13-binance-profile`、`s13-binance-news` |
 | US-14 | 长尾加密盘口（CCXT） | `GATE.HOST:BTC/USDT` → 盘口 | mock ccxt 五档；来源 CCXT；UTC 时间 | `s14-ccxt-depth` |
 | US-15 | 加密通用资讯/资料（opt-in） | 真实 BTCUSDT → 资讯 → 简况 | 来源 CoinDesk/The Block/Binance；CoinGecko/Binance 资料 | `s15-crypto-news`、`s15-crypto-profile`（`DSH_E2E_REAL_DETAIL=1`） |
+| US-16 | Binance 实时盘口（opt-in） | 真实 BTCUSDT → 盘口 | 首屏后持续更新（WS 或 3s REST 回退） | `s16-binance-live`（`DSH_E2E_REAL_DETAIL=1`） |
 
 > US-9 不试图点 Vela 设置对话框里的 candle 颜色控件：那一层没有稳定的
 > `data-testid`/accessible name，硬点会把测试绑在 Vela 的 DOM 上。自定义涨跌色的
@@ -1158,6 +1159,7 @@ DSH_E2E_PATH=e2e/stock_detail node scripts/e2e.mjs
 | `13-binance.spec.ts` | US-13 | 加密盘口/资料/公告 |
 | `14-ccxt.spec.ts` | US-14 | 长尾加密盘口 |
 | `15-crypto-info.spec.ts` | US-15 | 加密通用资讯/资料（opt-in） |
+| `16-binance-live.spec.ts` | US-16 | Binance 实时盘口（opt-in） |
 
 `e2e/stock_detail/README.md` 记录：跑法、故事表、截图表、测试数据策略、已知缺口
 （真实网络/自定义 candle 色的选择器缺口），格式照

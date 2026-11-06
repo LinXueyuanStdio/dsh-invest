@@ -310,6 +310,37 @@ describe('profile tab', () => {
   sections[3] = { id: 's4', title: '表格', kind: 'table', columns: ['列A', '列B'], rows: [['a', 'b']] };
   sections[4] = { id: 's5', title: '文本', kind: 'text', text: '一段说明' };
 
+  test('财务/主营有 KPI 与柱状可视化', async () => {
+    const visualSections: ProfileSection[] = [
+      { id: 'overview', title: '公司概况', kind: 'facts', facts: [{ label: '行业', value: '白酒' }] },
+      { id: 'financials', title: '主要财务指标', kind: 'table', columns: ['报告期', '营业收入', '营收同比', '归母净利润', '净利同比', '扣非净利', 'EPS', 'ROE', '毛利率', '净利率', '资产负债率', '每股经营现金流'], rows: [
+        ['2026三季报', '1000.00亿', '10%', '500.00亿', '12%', '490.00亿', '10', '20%', '90%', '50%', '10%', '5'],
+        ['2025年报', '800.00亿', '8%', '400.00亿', '9%', '390.00亿', '8', '18%', '89%', '49%', '11%', '4'],
+      ] },
+      { id: 'business', title: '主营构成', kind: 'table', columns: ['类型', '项目', '收入', '占比', '毛利率'], rows: [
+        ['产品', '茅台酒', '900.00亿', '90.00%', '94.00%'],
+        ['产品', '其他', '100.00亿', '10.00%', '80.00%'],
+      ] },
+    ];
+    const api = makeApi({ profile: vi.fn(async () => ({
+      ok: true as const,
+      section: 'profile' as const,
+      source: { id: 'eastmoney:stock', label: { zh: '东方财富', en: 'Eastmoney' } },
+      asOf: Date.now(),
+      fetchedAt: Date.now(),
+      data: { title: '贵州茅台', sections: visualSections },
+    })) as never });
+    const headerSlot = document.createElement('div');
+    const view = mount(<StockDetailPanel chart={fakeChart()} locale="zh" api={api} tabStore={fakeTabStore('profile')} headerSlot={headerSlot} />);
+    await flush(async () => {});
+    expect(view.query('[data-testid="stock-detail-profile-kpis"]')?.textContent).toContain('1000.00亿');
+    expect(view.queryAll('[data-testid="stock-detail-profile-kpi"]')).toHaveLength(4);
+    expect(view.query('[data-testid="stock-detail-financial-chart"]')).not.toBeNull();
+    expect(view.query('[data-testid="stock-detail-business-chart"]')).not.toBeNull();
+    view.unmount();
+    document.body.replaceChildren();
+  });
+
   test('15 段、默认前 3 展开、全部展开/收起、warning', async () => {
     const api = makeApi({
       profile: vi.fn(async () => ({

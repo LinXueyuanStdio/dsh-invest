@@ -24,7 +24,8 @@ import type { WorkspaceHints } from '../workspace.ts';
 export const DETAIL_POLL_MS: Readonly<Record<DetailSection, number>> = {
   news: 5 * 60_000,
   profile: 5 * 60_000,
-  depth: 5 * 60_000,
+  // 盘口是行情面：REST 回退用 3s，而不是 5 分钟。新闻/简况才用 5 分钟。
+  depth: 3_000,
 };
 
 /** 宿主读取面；生产实现是 `DetailService.read`。 */
