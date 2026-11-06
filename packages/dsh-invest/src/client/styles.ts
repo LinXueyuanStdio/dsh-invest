@@ -11511,6 +11511,22 @@ const CSS = `
   list-style: none;
 }
 
+/* 两段之间靠这个纵向间距分开；段内标题跟卡片同宽，不抢卡片本身的层级。 */
+.dsh-invest-downloads-task-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dsh-invest-downloads-task-heading {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
 .dsh-invest-downloads-card {
   display: flex;
   flex-direction: column;
@@ -11610,6 +11626,21 @@ const CSS = `
   color: var(--dsw-alias-label-tertiary, inherit);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.dsh-invest-downloads-elapsed {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+/* 终止原因(settlement detail 或最近一次 attempt 的原文）：长错误要能折行。 */
+.dsh-invest-downloads-card-detail {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  color: var(--dsw-alias-label-secondary, inherit);
 }
 
 .dsh-invest-downloads-actions {
