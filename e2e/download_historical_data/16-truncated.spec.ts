@@ -21,7 +21,7 @@ test.describe('US 历史数据下载 · 分页裁剪', () => {
           id: 'in_big', venue: 'binance', marketType: 'usdm',
           target: { kind: 'range', from: T0, to: T1 },
           selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true },
-          kinds: ['trade'], tfs: ['1h'], createdAt: T0,
+          kinds: ['trade'], tfs: ['1h'], createdAt: T0, startedAt: T0,
           state: 'running', degraded: 0, seriesTotal: 5000, seriesDone: 0, coveragePct: 0,
         }],
       }),
