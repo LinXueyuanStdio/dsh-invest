@@ -145,7 +145,7 @@ DSH_E2E_PATH=e2e/download-historical-data node scripts/e2e.mjs
 | provider / market | 请求 | 结果 |
 |---|---|---|
 | tencent / stock | 已存在 5224 标的任务 | 进行中，受上游 60/min 配额限制 |
-| binance / usdm | 659 标的 | 202 创建；公平配额前被大任务饿死，已修 `perIntentCap` |
+| binance / usdm | 659 标的 | 202 创建；实际跑出 attempt（`BELUSDT` 等）；公平配额前被大任务饿死，已修 `perIntentCap` |
 | binance / spot | 1372 标的 | 202 创建；实际出现 attempt（symbol 里含 URL 编码，如 `ACH%2FUSDT`，待产品化解码） |
 | okx / spot（ccxt） | 1210 标的 | 202 创建；实际跑出 attempt（`ACH%2FUSDC` 等） |
 | bybit / perp（ccxt） | 3524 标的 | 202 创建；实际跑出 attempt（`1000TOSHI%2FUSDT` 等） |
