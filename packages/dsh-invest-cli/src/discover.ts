@@ -156,22 +156,14 @@ function rank(records: readonly EndpointRecord[], workspace: string): EndpointRe
 
 /** 探测一条记录：`GET /actions` 有 2xx 响应就算活。令牌不对（403）也算不活。 */
 async function probe(fetchImpl: typeof fetch, origin: string, token: string): Promise<boolean> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => {
-    controller.abort();
-  }, PROBE_TIMEOUT_MS);
-  try {
+  return withDeadline(false, async (signal) => {
     const response = await fetchImpl(hostUrl(origin, '/actions'), {
       method: 'GET',
       headers: { 'x-dsh-invest-token': token, 'content-type': 'application/json' },
-      signal: controller.signal,
+      signal,
     });
     return response.ok;
-  } catch {
-    return false;
-  } finally {
-    clearTimeout(timer);
-  }
+  });
 }
 
 /**
@@ -179,17 +171,36 @@ async function probe(fetchImpl: typeof fetch, origin: string, token: string): Pr
  * 也说明 webServer 在，那已经足够证明"有一个认不出来的宿主"。
  */
 async function reachable(fetchImpl: typeof fetch, url: string): Promise<boolean> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => {
-    controller.abort();
-  }, PROBE_TIMEOUT_MS);
-  try {
-    await fetchImpl(url, { method: 'GET', signal: controller.signal });
+  return withDeadline(false, async (signal) => {
+    await fetchImpl(url, { method: 'GET', signal });
     return true;
+  });
+}
+
+/**
+ * 给一次探测加**硬上限**。
+ *
+ * 只挂 `AbortSignal` 不够：一个自定义的/行为不对的 fetch 可以完全无视 signal，
+ * 于是探测永远不落地，整个发现过程跟着挂住。所以计时器那条腿必须自己 resolve，
+ * 让 `Promise.race` 先结束；abort 只是尽力释放真连接的第二道保险。
+ */
+async function withDeadline<T>(fallback: T, attempt: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<T>((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve(fallback);
+    }, PROBE_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([attempt(controller.signal), expired]);
   } catch {
-    return false;
+    return fallback;
   } finally {
-    clearTimeout(timer);
+    if (timer !== undefined) clearTimeout(timer);
+    // 成功路径上 abort 一个已完成的请求没有副作用；超时路径上它让真 fetch 尽早退出。
+    controller.abort();
   }
 }
 
