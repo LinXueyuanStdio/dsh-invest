@@ -5,6 +5,7 @@ import type { EndpointRecord } from 'dsh-invest';
 import { hostUrl, type HostConnection } from './client.ts';
 import { endpointsDir, isAlive, readEndpoint, readEndpoints } from './endpoint.ts';
 import { EXIT } from './exit.ts';
+import { liveWriter } from './sentinel.ts';
 
 /**
  * 发现宿主：按固定顺序试，第一个成功的赢（spec §4）。
@@ -14,10 +15,11 @@ import { EXIT } from './exit.ts';
  * 3. `--endpoint <file>` —— 一份指定的记录；
  * 4. `$DSH_HOME/invest/hosts/*.json` —— 桌面 App 与 `dsh web` 可能同时在跑；
  * 5. `DSH_WEB_URL` —— 有宿主在跑却没有端点记录（旧版本），**不 spawn**；
- * 6. spawn —— Task 12 接；本任务只留注入点，生产路径返回"没有找到宿主"。
+ * 6. 湖写锁哨兵 —— 上一代宿主不写端点记录，但它握着湖写锁；**不 spawn**；
+ * 7. spawn —— Task 12 接；本任务只留注入点，生产路径返回"没有找到宿主"。
  *
  * 第 4 步的排序只是**偏好**：桌面 App 记录的 workspace 常常是 App 自己的 cwd，
- * 匹配不上是常态，所以匹配不上的记录仍然要试。第 6 步之前的湖写锁哨兵是 Task 11。
+ * 匹配不上是常态，所以匹配不上的记录仍然要试。
  */
 
 /** 探测一条记录的超时。它在发现路径上，慢一条就把整个命令拖慢。 */
@@ -112,7 +114,21 @@ export async function discover(options: DiscoveryOptions): Promise<DiscoveryResu
     }
   }
 
-  // 6. spawn 是 Task 12。注入点先留着：`--no-spawn` 或没有实现时都落到下面这句。
+  // 6. 湖写锁哨兵：有个宿主正握着写锁，却没有端点记录 —— 旧版本。**绝不 spawn**：
+  // 第二个宿主会抢走写锁、再跑一遍账户采样，正是 spec §1.3 的头号反目标。
+  //
+  // 它排在 `--no-spawn` 判断之前：这次会不会起进程不影响"有东西在写这个湖"这个
+  // 事实，而它比"没有找到宿主"更接近用户该看到的答案。
+  const writer = await liveWriter(options.env, options.workspace);
+  if (writer !== undefined) {
+    return {
+      ok: false,
+      code: EXIT.incompatible,
+      message: `有一个宿主正在写这个湖（pid ${writer.pid}），但它没有端点记录：升级 dsh-invest，或先退出它。`,
+    };
+  }
+
+  // 7. spawn 是 Task 12。注入点先留着：`--no-spawn` 或没有实现时都落到下面这句。
   if (!options.noSpawn && options.spawnHost !== undefined) {
     try {
       const spawned = await options.spawnHost({

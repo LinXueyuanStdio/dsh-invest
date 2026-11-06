@@ -3,15 +3,27 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { EndpointRecord } from 'dsh-invest';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it } from 'vitest';
 
 import { discover, type DiscoveryOptions } from '../src/discover.ts';
 
-const WORKSPACE = '/tmp/dsh-cli-workspace';
 /** 比任何内核允许的 pid 都大：`kill(pid, 0)` 必然失败，用例不依赖机器状态。 */
 const DEAD_PID = 2_147_483_646;
 
 const tempDirs: string[] = [];
+let home = '';
+let workspace = '';
+
+/*
+ * 每个用例一个空 home 与一个空工作区。发现路径第 6 步会去这两处读湖写锁，
+ * 而开发机上通常真有宿主在跑（桌面 App 就握着写锁）—— 不隔离的话，
+ * "什么都没有 → code 5" 会随开发机状态时红时绿。
+ */
+beforeEach(async () => {
+  home = await mkdtemp(join(tmpdir(), 'dsh-cli-home-'));
+  workspace = await mkdtemp(join(tmpdir(), 'dsh-cli-workspace-'));
+  tempDirs.push(home, workspace);
+});
 
 afterEach(async () => {
   await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
@@ -24,7 +36,7 @@ function record(overrides: Partial<EndpointRecord> = {}): EndpointRecord {
     // 文件名不参与读取，所以多条记录可以共用「本进程」这个活 pid。
     pid: process.pid,
     token: 'a'.repeat(32),
-    workspace: WORKSPACE,
+    workspace,
     startedAt: 1,
     version: '0.2.0',
     build: 'test',
@@ -44,8 +56,8 @@ async function endpointDirWith(records: readonly EndpointRecord[]): Promise<stri
 
 function options(overrides: Partial<DiscoveryOptions> = {}): DiscoveryOptions {
   return {
-    workspace: WORKSPACE,
-    env: {},
+    workspace,
+    env: { DSH_HOME: home },
     noSpawn: true,
     profile: 'web',
     startTimeoutMs: 10,
@@ -82,7 +94,7 @@ it('pid 已死的端点记录被跳过，且根本不为它发请求', async () 
 });
 
 it('workspace 匹配的记录优先于更新的其它工作区记录', async () => {
-  const matching = record({ origin: 'http://127.0.0.1:1111', workspace: WORKSPACE, startedAt: 10 });
+  const matching = record({ origin: 'http://127.0.0.1:1111', workspace, startedAt: 10 });
   const other = record({ origin: 'http://127.0.0.1:2222', workspace: '/somewhere/else', startedAt: 999 });
   const dir = await endpointDirWith([other, matching]);
   const probed: string[] = [];
@@ -182,7 +194,7 @@ it('DSH_WEB_URL 通 → 有宿主在跑但没有端点记录，退出 7 并提�
   const found = await discover(
     options({
       endpointDir: dir,
-      env: { DSH_WEB_URL: 'http://127.0.0.1:52382' },
+      env: { DSH_HOME: home, DSH_WEB_URL: 'http://127.0.0.1:52382' },
       fetchImpl: async (url) => {
         probed.push(String(url));
         return new Response('{}', { status: 200 });
@@ -199,7 +211,7 @@ it('DSH_WEB_URL 不通就继续往下走，最后 code 5「没有找到宿主」
   const dir = await endpointDirWith([]);
 
   const found = await discover(
-    options({ endpointDir: dir, env: { DSH_WEB_URL: 'http://127.0.0.1:52382' }, fetchImpl: unreachableFetch }),
+    options({ endpointDir: dir, env: { DSH_HOME: home, DSH_WEB_URL: 'http://127.0.0.1:52382' }, fetchImpl: unreachableFetch }),
   );
 
   expect(found).toEqual({ ok: false, code: 5, message: '没有找到宿主' });
@@ -237,7 +249,7 @@ it('--url 排在最前，不探活也不读端点目录', async () => {
 it('DSH_INVEST_URL / DSH_INVEST_TOKEN 在 --url 之后、--endpoint 之前', async () => {
   const found = await discover(
     options({
-      env: { DSH_INVEST_URL: 'http://127.0.0.1:8888', DSH_INVEST_TOKEN: 'env-token' },
+      env: { DSH_HOME: home, DSH_INVEST_URL: 'http://127.0.0.1:8888', DSH_INVEST_TOKEN: 'env-token' },
       endpointDir: '/nonexistent',
       fetchImpl: unreachableFetch,
     }),
