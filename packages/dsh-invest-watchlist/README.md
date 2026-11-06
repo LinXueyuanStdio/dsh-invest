@@ -100,17 +100,22 @@ pnpm dev:web                                       # 重启 dsh web
   弹窗会显示错误，用户需换一个模型。某个数据源不可达时只回退该源的真实大票，
   不会伪造代码。
 
-## agent tools
+## agent 动作
 
-| 工具 | 作用 |
+本包**不注册独立工具**：agent 侧只有核心的 `invest_action`，能力靠 `list_actions`
+在运行期发现。四条宿主动作注册进 `ctx.investActions`：
+
+| 动作 | 作用 |
 |---|---|
-| `watchlist_list` | 分页列出分组与 membership（默认 100，最大 500；**不返回全量**） |
-| `watchlist_add` | 加 membership（`baseRevision` 必填；同组重复被拒） |
-| `watchlist_remove` | 按 membership id 删；只给 `instrumentId` 时删它所有 membership |
-| `watchlist_move` | 改 membership 的 groupId（不复制） |
+| `watchlist.list` | 分页列出分组与 membership（默认 100，最大 500；**不返回全量**） |
+| `watchlist.add` | 加 membership（`baseRevision` 必填；同组重复被拒） |
+| `watchlist.remove` | 按 membership id 删；只给 `instrumentId` 时删它所有 membership |
+| `watchlist.move` | 改 membership 的 groupId（不复制） |
 
-作用域由 host 从 `exec.agent.session.header.cwd` 解析（绝对路径）；拿不到就是全局自选。
-写冲突返回 `stale-revision`，模型必须重读后再做。
+作用域由 host 从动作上下文的 `cwd`（即 `exec.agent.session.header.cwd`，绝对路径）
+解析；拿不到就是全局自选。参数不合法与写冲突（`stale-revision`）抛带码的错误；
+文件层拒绝（`invalid` / `unreadable` / `too-large` / `io-error`）是业务拒绝，
+工具层显示为「未完成（code）」。写冲突后模型必须重读 revision 再做。
 
 ## 扩展面（给其他插件）
 
@@ -125,11 +130,11 @@ pnpm dev:web                                       # 重启 dsh web
 | 能力 | 用法 |
 |---|---|
 | `ctx.effect` | 所有注册(tab、窗口、列、命令、快捷键、设置卡片)都返回 disposer;卸载时逐条撤销 |
-| `ctx.inject` | `sidebarRightTabs` / `locale` / `configForms` / `layout` / `invest` / `commandUi` / `shortcuts` / `notifications` / `tools` 全部动态注入,缺席只降级 |
+| `ctx.inject` | `sidebarRightTabs` / `locale` / `configForms` / `layout` / `invest` / `commandUi` / `shortcuts` / `notifications` / `investActions` 全部动态注入,缺席只降级 |
 | `ctx.slots` | 静态注入;两阶段注册正文与标题席位(`sidebar.right.pane.tab` / `.title`) |
 | `ctx.invest` | 窗口类型 `watchlist:table`、内建列、行点击联动 `setActiveInstrument` |
-| `ctx.investWatchlists`(host) | 文档/文件/行情/订阅;四个 agent tools 从这里取数 |
-| `ctx.tools`(host) | `watchlist_list/add/remove/move`(默认 100 条分页,最大 500) |
+| `ctx.investWatchlists`(host) | 文档/文件/行情/订阅;四条 agent 动作从这里取数 |
+| `ctx.investActions`(host) | 注册 `watchlist.list/add/remove/move`(默认 100 条分页,最大 500);由核心唯一的 `invest_action` 工具发现 |
 | `commandUi`(client) | `/watchlist`:先展开右侧栏再开 tab。host 的 `ctx.commands` 管命令执行文本,不是输入框 UI 动作,所以这里用 `commandUi`(旧部署保留 `commands` 降级) |
 | `shortcuts`(client) | `Mod+Shift+W`;已出现在宿主的快捷键速查里 |
 | `configForms` | 偏好卡片(刷新/密度/配色/默认分组);字段名与 host `Config` 由测试逐项比对 |
@@ -150,7 +155,7 @@ pnpm dev:web                                       # 重启 dsh web
   已有的数据面（settings 的代理 / 启用 venue + `HostFeed` 缓存）。
   标的必须写成 `venue:ticker`（如 `binance:BTCUSDT`）；裸代码不再用某个全局默认源
   补 venue，会直接报「instrumentId 不合法(应写成 venue:ticker)」，不会显示模拟价格。
-- 分组只支持**两级**；UI 不提供新建/重命名分组（文件里可以手写，工具可移动 membership）。
+- 分组只支持**两级**；UI 不提供新建/重命名分组（文件里可以手写，`watchlist.move` 可移动 membership）。
 - 列的顺序/宽度/显隐写回 `view.columns`；未知列 id 会保留（插件卸载后不丢），但不渲染。
 - 导入/导出的 JSON 只含用户意图；导入在客户端做结构校验，服务端再做一次。
 - 没有多端同步：文件在本地，两个 DSH 实例同时写同一文件时后写者会拿到 `stale-revision`。

@@ -31,6 +31,13 @@
   多路复用键都按 session 分开。**落盘布局不变**：非 regular 的读不读盘也不写盘。
   2026 年假期表：A 股（沪深交易所 2025-12-22 安排）、美股（NYSE 2026）、港股
   （HKEX CT/075/25）、新加坡（MOM 2026）；每年 12 月更新一次。
+- **宿主动作注册表服务化**：`apply` 现在把宿主侧的 `investActions` 注册表通过
+  `provideInvestActions` 提供给子插件（与 `investSources` / `investExecutors` 同一条
+  纪律：`ctx.provide` 缺席或已被提供时只告警、不抛）。子插件用
+  `import type { InvestAction } from 'dsh-invest'` 声明动作，注册后由唯一的
+  `invest_action` 工具经 `list_actions` 在运行期发现；`ActionRegistry` / `InvestAction` /
+  `InvestActionInfo` / `ActionRunContext` / `ActionResult` / `ActionErrorCode`
+  已从主入口导出。首个消费者是 `dsh-invest-watchlist` 的 `watchlist.*`。
 
 ### Changed (breaking)
 

@@ -43,34 +43,45 @@ describe('host 入口', () => {
     expect(() => apply(ctx, { refreshSec: 'bad' as never })).not.toThrow();
   });
 
-  it('investWatchlists + tools 都在:注册四个工具并在卸载时撤销', () => {
-    const tools: Array<{ name: string }> = [];
-    const cleanups: Array<() => void> = [];
+  it('investWatchlists + investActions 都在:注册四条宿主动作并在卸载时撤销', () => {
+    const actions: Array<{ name: string }> = [];
+    const fibers: Array<{ dispose?: () => void }> = [];
     const service = {
       get: async () => ({ ok: true, document: {}, source: 'file' }),
       commit: async () => ({ ok: true, document: {} }),
     } as unknown as WatchlistHostService;
     const ctx = {
-      effect(fn: () => (() => void) | void) {
-        const off = fn();
-        if (typeof off === 'function') cleanups.push(off);
-      },
+      effect() { /* 无 */ },
       inject(deps: readonly string[], fn: (injected: { get(name: string): unknown }) => (() => void) | void) {
-        const values: Record<string, unknown> = { investWatchlists: service, tools: { register: (tool: { name: string }) => { tools.push(tool); return () => { tools.splice(tools.indexOf(tool), 1); }; } } };
-        if (!deps.every((dep) => values[dep] !== undefined)) return { dispose() { /* 无 */ } };
-        const off = fn({ get: (name) => values[name] });
-        return { dispose: () => { if (typeof off === 'function') off(); } };
+        const values: Record<string, unknown> = {
+          investWatchlists: service,
+          investActions: {
+            register: (action: { name: string }) => {
+              actions.push(action);
+              return () => { actions.splice(actions.indexOf(action), 1); };
+            },
+          },
+        };
+        const fiber = !deps.every((dep) => values[dep] !== undefined)
+          ? { dispose() { /* 无 */ } }
+          : (() => {
+            const off = fn({ get: (name) => values[name] });
+            return { dispose: () => { if (typeof off === 'function') off(); } };
+          })();
+        fibers.push(fiber);
+        return fiber;
       },
     };
     apply(ctx as never);
-    expect(tools.map((tool) => tool.name)).toEqual([
-      'watchlist_list', 'watchlist_add', 'watchlist_remove', 'watchlist_move',
+    expect(actions.map((action) => action.name)).toEqual([
+      'watchlist.list', 'watchlist.add', 'watchlist.remove', 'watchlist.move',
     ]);
-    // 卸载清理链(最后一个 effect)会撤销工具。
-    cleanups.at(-1)?.();
+    // 卸载时由 cordis 撤销动作注入 fiber —— 与其它注册同一条清理纪律。
+    for (const fiber of fibers) fiber.dispose?.();
+    expect(actions).toHaveLength(0);
   });
 
-  it('服务缺席:不注册工具,也不抛', () => {
+  it('服务缺席:不注册动作,也不抛', () => {
     const register = vi.fn();
     const ctx = {
       effect() { /* 无 */ },
@@ -78,5 +89,24 @@ describe('host 入口', () => {
     };
     expect(() => apply(ctx as never)).not.toThrow();
     expect(register).not.toHaveBeenCalled();
+  });
+
+  it('注册表拒绝(同名动作已注册):只告警,不把启动链拖下去', () => {
+    const service = {
+      get: async () => ({ ok: true, document: {}, source: 'file' }),
+      commit: async () => ({ ok: true, document: {} }),
+    } as unknown as WatchlistHostService;
+    const ctx = {
+      effect() { /* 无 */ },
+      inject(deps: readonly string[], fn: (injected: { get(name: string): unknown }) => void) {
+        const values: Record<string, unknown> = {
+          investWatchlists: service,
+          investActions: { register() { throw new Error('动作 watchlist.list 已经注册过'); } },
+        };
+        if (deps.every((dep) => values[dep] !== undefined)) fn({ get: (name) => values[name] });
+        return { dispose() { /* 无 */ } };
+      },
+    };
+    expect(() => apply(ctx as never)).not.toThrow();
   });
 });

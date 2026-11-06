@@ -57,7 +57,7 @@
 | §03 | 概念与术语 | 🟡 | 动作/执行侧/文档/revision/path/引擎已落地；“代际 generation”只存在于设计 |
 | §04 | 一个插件，两个执行侧 | ✅ | 同一个 `invest_action` 按 `side` 路由，浏览器是第二执行体 |
 | §05 | 三条数据路径 | 🟡 | 直连、宿主缓存、工作区文件三条都通；宿主侧只有 REST 缓存，无落盘/统一源 |
-| §06 | 四个注册表 | 🟡 | `investEngines` 两侧、客户端 `investActions` 已提供；宿主 `investActions` 未服务化，`investSources`/`investStrategies` 不存在 |
+| §06 | 四个注册表 | 🟡 | `investEngines` 两侧、`investActions` 两侧已提供（宿主侧由 `dsh-invest-watchlist` 首个消费）；`investSources`/`investStrategies` 不存在 |
 | §07 | 生命周期：装载、接管、卸载 | 🟡 | 框架级 `effect`/disposer 已用；无策略代际、无策略窗口、无审计 |
 | §08 | 动作契约 | 🟡 | 唯一工具、`side`、`autoOpen`、失败码、超时已实现；缺 `client.revision`、`hint`、结构化 `stale-revision` |
 | §09 | 图表文档 `chart.json` | 🟡 | 原子写/CAS/备份/默认文档已实现；`view` 不落盘、无 250ms 合批 |
@@ -101,7 +101,7 @@
 |---|---|
 | 唯一工具 `invest_action(name, args)` | `src/host/actions/tool.ts` 注册唯一工具；工具描述写死“先 `list_actions`” |
 | 动作形状 | `src/shared/actions.ts` 定义 `side`/`title`/`args`/`autoOpen`/`idempotency`/`timeoutMs`/`run` |
-| 两侧注册表 | 客户端 `ctx.investActions` / `ctx.investEngines` 由 `src/client/shell.ts` 提供；宿主 `ctx.investEngines` 由 `src/index.ts` 提供 |
+| 两侧注册表 | 客户端 `ctx.investActions` / `ctx.investEngines` 由 `src/client/shell.ts` 提供；宿主 `ctx.investActions` / `ctx.investEngines` 由 `src/index.ts` 提供 |
 | side 路由 | `src/host/actions/broker.ts`：宿主动作直接跑，客户端动作经 WebSocket 下发 |
 | 有客户端 vs 页面就绪 | `client-unavailable` / `ui-not-ready` 分开；`autoOpen` 会 `navigate` 并等 ready（1s×10） |
 | 动作超时 | 客户端默认 20s；`run_script`/`apply_script` 30s；到点回 `timeout`（状态未知，不自动重发） |
@@ -114,7 +114,8 @@
 | 工具结果渲染 | `render` 把成功/失败折成一行文本；截图结果改写成文件路径，不回图片块（`src/host/actions/tool.ts`） |
 
 **边界**：`list_actions` 是工具层拦截的伪动作，不在动作注册表里；宿主侧 `investActions`
-没有 `ctx.provide`，第三方子插件无法注册宿主动作（见 §4）。
+已 `provide` 给子插件（`provideInvestActions`），首个消费者是 `dsh-invest-watchlist`
+的 `watchlist.*`。
 
 ### 3.2 `chart.json`（§09）
 
@@ -256,7 +257,7 @@
 |---|---|
 | `ctx.investSources`：数据源注册表，`register`/`list`/`state` | **不存在**。宿主的 `host/providers` 有 provider 契约、注册表、CSV/user-file、覆盖判定；`host/service` 有选源 + as-of 缓存 + 单飞 + 回声校验，但两者都**没有接进 `apply`**，也没有 `ctx.provide` |
 | `ctx.investStrategies`：策略注册表，`register`/`list`/`active` | **不存在**。没有策略契约、没有订阅声明、没有 `onEvent` |
-| `ctx.investActions`（host） | **没有 provide**。宿主侧动作注册表是 `apply` 内部的局部对象，只有 `backtest.run` 走它；第三方子插件无法注册宿主动作 |
+| `ctx.investActions`（host） | ✅ 由 `apply` 在创建 `hostActions` 后 `provide`；`dsh-invest-watchlist` 通过动态注入注册 `watchlist.list/add/remove/move` |
 | `ctx.investActions`（client） | ✅ 由 `mountShell` provide，`chart.*` 通过它注册 |
 | `ctx.investEngines`（两侧） | ✅ 两侧都 provide；Pine 子插件通过动态注入注册 |
 | 注册四约定：disposer/`ctx.effect`、只收元数据、重复 id 抛错、档位接管 | 前三条在 `shared/registry.ts` 已固化；**“builtin + extension 档位接管”没有实现** |
@@ -376,7 +377,7 @@
 ### P1：把“可被人和 agent 共同观察”的数据面补上
 
 1. `host/providers` + `host/service` 接进 `apply`，提供 `ctx.investSources`；把 `HostFeed` 作为它的一个内置 source，或把两者合并（§6、§17）。
-2. `ctx.investActions` 宿主服务化，第三方可以注册宿主动作（§6.2）。
+2. ✅ `ctx.investActions` 宿主服务化，第三方可以注册宿主动作（§6.2）；首个消费者是 `dsh-invest-watchlist` 的 `watchlist.*`。
 3. `evt doc` 全链路 + 报告 UI + 观测面板最小版（§12.1）。
 4. `view` 落盘 + 250ms 合批（§9.2、§24）。
 

@@ -39,6 +39,7 @@ import { appendFile, mkdir } from 'node:fs/promises';
 import { WebSocket as WsWebSocket, WebSocketServer } from 'ws';
 import { type ConfigInput, resolvePrefs, type InvestPrefs } from './config.ts';
 import { createBroker } from './host/actions/broker.ts';
+import { provideInvestActions } from './host/actions/invest-actions.ts';
 import { createActionRegistry } from './host/actions/registry.ts';
 import { registerInvestActionTool, type ToolsLike } from './host/actions/tool.ts';
 import { createBacktest, type Backtest } from './host/backtest/index.ts';
@@ -171,6 +172,22 @@ export type {
   VenueSession,
 } from './shared/venue-clock.ts';
 export type { PluginSourceInfo, ProviderVenueInfo } from './shared/sources.ts';
+
+/**
+ * 动作契约的类型面,给子插件往 `investActions` 注册宿主动作用。
+ *
+ * 子插件用 `import type { InvestAction } from 'dsh-invest'` 声明动作,再通过动态注入
+ * 拿到 `ctx.investActions` 注册表;执行体永远在子插件里,核心只认识这份形状。
+ * 只导出类型:运行期仍然是子插件自己注册,核心不会 import 它。
+ */
+export type {
+  ActionErrorCode,
+  ActionRunContext,
+  ActionResult,
+  InvestAction,
+  InvestActionInfo,
+} from './shared/actions.ts';
+export type { ActionRegistry } from './host/actions/registry.ts';
 export type {
   DetailConnect,
   DetailErrorCode,
@@ -1723,14 +1740,18 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   provideSources(ctx, sourceRegistry);
   const detailRegistry = createDetailRegistry({ warn: (message) => console.warn(`[dsh-invest] ${message}`) });
   provideDetails(ctx, detailRegistry);
+  /*
+   * 宿主动作注册表:先建、先提供。子插件(自选/交易/数据源)把能力注册进来,
+   * agent 侧只有一个 `invest_action` 工具,靠 `list_actions` 在运行期发现它们 ——
+   * 所以这条接缝缺席的后果是「插件的能力看不见」,必须在任何注入之前就位。
+   */
+  const hostActions = createActionRegistry((message) => console.warn(`[dsh-invest] ${message}`));
+  provideInvestActions(ctx, hostActions);
   if (typeof ctx.inject !== 'function') {
     console.info('[dsh-invest] ctx.inject 不可用,/dsh-invest 路由未注册(右侧栏界面不受影响)。');
     return;
   }
   const store = new InvestStore();
-  // 动作注册表先建好:后续计划(回测/数据源/交易)往这里注册宿主侧动作,
-  // 而工具侧的 broker 只认注册表,不需要每次加动作都改入口。
-  const hostActions = createActionRegistry((message) => console.warn(`[dsh-invest] ${message}`));
   /*
    * 通道是**进程级**的单例,不是 apply 级:它回答「同一 workspace 里哪个页面是活动
    * 页面」,而同一进程里 apply 可能跑不止一次(会话切换/重载)。每次 apply 各建一个

@@ -6,6 +6,12 @@
 
 - 跟随核心改名:host 服务从 `ctx.investWatchlist` 变成 `ctx.investWatchlists`。
   只有跨包取这个服务的插件受影响;自选界面与四个工具的行为不变。
+- **agent 面收进 `invest_action`**:不再注册 `watchlist_list/add/remove/move`
+  四个独立工具,改为把 `watchlist.list/add/remove/move` 四条宿主动作注册进核心的
+  `ctx.investActions`。工具清单里只剩唯一的 `invest_action`,能力靠 `list_actions`
+  在运行期发现。动作名、参数与写入语义不变;直接按旧工具名调用会得到
+  `action-unknown`。这需要提供 `ctx.investActions` 的核心版本;旧核心上四条动作
+  不注册,自选界面本身不受影响。
 
 ## 0.1.0
 

@@ -352,6 +352,7 @@ check(json(updateNoWire)?.code === 'not-implemented', '无接线的 update-check
   check(requested.includes('webServer'), 'apply 通过 ctx.inject 注入 webServer');
   check(requested.includes('investIndicatorEngines'), 'apply 用 ctx.provide 提供 investIndicatorEngines 服务');
   check(requested.includes('investExchanges'), 'apply 用 ctx.provide 提供 investExchanges 服务');
+  check(requested.includes('investActions'), 'apply 用 ctx.provide 提供 investActions 服务(子插件注册宿主动作)');
   check(requested.includes('storageDomain'), 'apply 也注入了 storageDomain(存储是可选接缝)');
   check(requested.includes('tools'), 'apply 也注入了 tools(agent 工具是可选接缝)');
   check(registered.length === 1, 'apply 注册了 1 条路由', String(registered.length));
