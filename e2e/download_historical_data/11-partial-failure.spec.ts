@@ -15,7 +15,7 @@ function intent(id: string, symbol: string) {
     id, venue: 'binance', marketType: 'usdm',
     target: { kind: 'range', from: T0, to: T1 },
     selector: { kind: 'list', symbols: [symbol], frozen: true },
-    kinds: ['trade'], tfs: ['1h'], createdAt: T0,
+    kinds: ['trade'], tfs: ['1h'], createdAt: T0, startedAt: T0,
     state: 'done', degraded: 0, seriesTotal: 1, seriesDone: 1, coveragePct: 100,
   };
 }

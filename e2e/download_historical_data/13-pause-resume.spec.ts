@@ -17,7 +17,7 @@ test.describe('US 历史数据下载 · 暂停/继续', () => {
       id: 'in_pause', venue: 'binance', marketType: 'usdm',
       target: { kind: 'range', from: T0, to: T1 },
       selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true },
-      kinds: ['trade'], tfs: ['1h'], createdAt: T0,
+      kinds: ['trade'], tfs: ['1h'], createdAt: T0, startedAt: T0,
       state: paused ? 'paused' : 'running', degraded: 0,
       seriesTotal: 1, seriesDone: 0, coveragePct: 0,
     });

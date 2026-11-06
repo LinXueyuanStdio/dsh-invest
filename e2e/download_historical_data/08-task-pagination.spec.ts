@@ -35,7 +35,7 @@ test.describe('US 历史数据下载 · 任务分页', () => {
             id: 'in_e2e', venue: 'binance', marketType: 'usdm',
             target: { kind: 'range', from: T0, to: T1 },
             selector: { kind: 'list', symbols, frozen: true },
-            kinds: ['trade'], tfs: ['1h'], createdAt: T0,
+            kinds: ['trade'], tfs: ['1h'], createdAt: T0, startedAt: T0,
             state: 'done', degraded: 0, seriesTotal: 120, seriesDone: 120, coveragePct: 100,
           }],
         }),

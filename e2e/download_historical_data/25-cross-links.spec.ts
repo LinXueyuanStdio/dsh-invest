@@ -16,7 +16,7 @@ function intent() {
     id: 'in_link', venue: 'binance', marketType: 'usdm',
     target: { kind: 'range', from: T0, to: T1 },
     selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true },
-    kinds: ['trade'], tfs: ['1h'], createdAt: T0,
+    kinds: ['trade'], tfs: ['1h'], createdAt: T0, startedAt: T0,
     state: 'running', degraded: 0, seriesTotal: 1, seriesDone: 0, coveragePct: 50,
   };
 }

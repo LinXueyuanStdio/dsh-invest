@@ -114,10 +114,11 @@ DSH_E2E_PATH=e2e/download_historical_data node scripts/e2e.mjs
 每条都保存关键截图；负向分支用 `page.route` 注入，真实下载用 binance/usdm/BTCUSDT/1h/7d。
 
 
-## 验证状态（2026-11-05）
+## 验证状态
 
-`DSH_E2E_PATH=e2e/download_historical_data node scripts/e2e.mjs` → **31 passed / 23 files**。
-真实下载：binance/usdm/BTCUSDT，模板默认 90d/1d 与 7d/1h 两条主链都跑通。
+共 **31 tests / 23 files**；每次运行的逐条结果、失败归因与复跑记录见
+[`RESULTS.md`](./RESULTS.md)。真实下载：binance/usdm/BTCUSDT，模板默认 90d/1d 与
+7d/1h 两条主链都跑通。
 
 | 故事 | 状态 | 截图 |
 |---|---|---|

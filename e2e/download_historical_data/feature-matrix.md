@@ -98,6 +98,10 @@
 | E14 | 只读 | S9 | 暂停/继续/重试禁用；详情仍可看 |
 | E15 | 多 Intent 同标的合并 | S5 | 一张卡含 `intentIds` 多个；窗口/进度并集；状态取最紧急 |
 | E16 | 操作后只重读一次 | S5/S6 | 暂停/重试后 `listIntents` 只多一次；搜索/分页/筛选不丢 |
+| E17 | 终态结算 | S5/S6 | range/latest 追平后 `_meta/settlements.json` 写一次（first-wins）；卡片耗时由 `finishedAt` 定格，刷新/重建不移动；删除意图后这条结算一起消失（20-task-states、03-inspect） |
+| E18 | 运行/终止信息 | S5/S6 | 卡片 `downloads-card-duration` 显示耗时、`series done/total`；`downloads-card-detail` 在已结算时取 settlement 的 detail、否则取最近一次 attempt 的 message |
+| E19 | 进行中/已完成分组 | S5 | `downloads-task-live` / `downloads-task-settled` 两段；标题带整段数量（`进行中 N` / `已完成 N`）；空段不渲染 |
+| E20 | 两段删除 | S6 | 第一次点 `delete` 只置 `data-armed="true"`、文案变「确认删除」，不发 DELETE；第二次才删；3 秒无第二下或关闭详情即收回 |
 
 ## F. 任务详情
 
@@ -107,7 +111,7 @@
 | F2 | 覆盖条五态 | S6 | 与覆盖 tab 同一 `data-status` 词汇 |
 | F3 | 空事实 | S6 | `downloads-detail-empty` |
 | F4 | 暂停/继续/重试 | S6 | 对全部成员意图生效；只读禁用 |
-| F5 | 删除 | S6 | `delete` → 意图删除、卡消失、已下载数据保留 |
+| F5 | 删除 | S6 | 两段确认后 `delete` → 意图与其结算事实删除、卡消失、已下载数据保留 |
 | F6 | 删除先关详情 | S6 | 确认后详情关闭，再发写请求 |
 | F7 | 多成员作用域提示 | S6 | `downloads-detail-scope` 说明会连带同意图其它标的 |
 | F8 | 关闭/Esc/焦点 | S6 | `detail-close`/Esc 关闭；焦点回卡片 |

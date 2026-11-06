@@ -27,7 +27,7 @@ test.describe('US 历史数据下载 · 覆盖五态', () => {
           id: 'in_cov', venue: 'binance', marketType: 'usdm',
           target: { kind: 'range', from: T0, to: T0 + 25 * H },
           selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true },
-          kinds: ['trade'], tfs: ['1h'], createdAt: T0,
+          kinds: ['trade'], tfs: ['1h'], createdAt: T0, startedAt: T0,
           state: 'running', degraded: 0, seriesTotal: 1, seriesDone: 0, coveragePct: 20,
         }],
       }),

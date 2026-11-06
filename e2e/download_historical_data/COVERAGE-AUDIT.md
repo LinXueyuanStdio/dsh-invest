@@ -6,7 +6,7 @@
 2. 逐个在 `e2e/download_historical_data/*.spec.ts` 里找引用；未引用即缺口；
 3. 对照 `feature-matrix.md` 的 A–L 类，补行为断言（不只看元素在不在）。
 
-当前：**22 个 spec、29 条 test**；下载组件里的 **所有** `data-action` 与
+当前：**23 个 spec、31 条 test**；下载组件里的 **所有** `data-action` 与
 `data-testid` 都至少被一条 E2E 引用（`grep` 结果为空）。
 
 ## 覆盖映射
