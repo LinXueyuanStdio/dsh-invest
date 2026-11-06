@@ -47,6 +47,8 @@ test.describe('US 历史数据下载 · 任务完成后的事实面板', () => {
     await page.getByTestId('downloads-page').getByRole('tab', { name: /覆盖|Coverage/ }).click();
     await expect(page.getByTestId('downloads-coverage')).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId('downloads-coverage-legend')).toContainText(/Downloaded|已下载/);
+    // 默认只看缺陷；这条真实下载已全绿，先切到“显示全部”再点行。
+    await page.locator('button[data-action="coverage-toggle-issues"]').click();
     const row = page.getByTestId('downloads-coverage-row').first();
     await expect(row).toBeVisible();
     await shot(page, testInfo, 's7-coverage');

@@ -1332,6 +1332,9 @@ describe('DownloadsPage 覆盖面板', () => {
     const groups = view.queryAll('[data-testid="downloads-coverage"] [data-market]');
     expect(groups).toHaveLength(1);
     expect(groups[0]?.textContent).toContain('binance');
+    // 默认只看缺陷：ETH 是 verified-empty，属于「全绿」，先隐藏。
+    expect(view.queryAll('[data-testid="downloads-coverage-row"]')).toHaveLength(1);
+    await click(view, 'button[data-action="coverage-toggle-issues"]');
     expect(view.queryAll('[data-testid="downloads-coverage-row"]')).toHaveLength(2);
 
     await click(view, '[data-testid="downloads-coverage-row"][data-symbol="BTCUSDT"]');
@@ -1353,6 +1356,28 @@ describe('DownloadsPage 覆盖面板', () => {
     await clickDialog('button[data-action="coverage-close"]');
     expect(dialogQuery('[data-testid="downloads-coverage-dialog"]')).toBeNull();
 
+    view.unmount();
+  });
+
+  it('默认只看缺陷；全绿时给提示，切到全部后标的与数据族用中文/解码展示', async () => {
+    const symbol = '%E5%B8%81%E5%AE%89%E4%BA%BA%E7%94%9F%2FU';
+    const { api } = makeApi({
+      intents: [intentOf({ selector: { kind: 'list', symbols: [symbol], frozen: true } })],
+      series: [
+        seriesOf(symbol, 'in_1', {
+          segments: [{ from: T0, to: T0 + 10 * DAY, status: 'verified-empty' }],
+        }),
+      ],
+    });
+    const view = await openDownloads(api);
+    await click(view, '#downloads-tab-coverage');
+    expect(view.query('[data-testid="downloads-coverage-all-green"]')?.textContent).toContain('没有缺陷');
+    await click(view, 'button[data-action="coverage-toggle-issues"]');
+    const row = view.query('[data-testid="downloads-coverage-row"]');
+    expect(row?.textContent).toContain('币安人生/U');
+    expect(row?.textContent).toContain('行情');
+    expect(row?.textContent).not.toContain('%E5');
+    expect(row?.getAttribute('data-defect')).toBe('false');
     view.unmount();
   });
 

@@ -136,6 +136,22 @@ DSH_E2E_PATH=e2e/download-historical-data node scripts/e2e.mjs
 上海盘中 09:30–15:00），否则 00:00 落在 session 外会造出假 `closed`。`000582` /
 `000668` 的 10-08/10-09 是上游确实没有 bar（停牌/复牌），不是湖少下。
 
+### 覆盖 tab 与读取性能（同日晚）
+
+| 问题 | 修复 |
+|---|---|
+| 覆盖行显示 `%E5%B8%81... · trade · 1d` | 覆盖行用 `displaySymbol` 解码；数据族/周期改用 `downloads.kind.*` / `downloads.tf.*` 中文标签，不再把内部枚举直接摆给用户 |
+| 打开覆盖 tab 报「读不到下载事实」 | `/lake/intents` 原来串行解析每条 Intent 的全部序列，5 条全市场任务冷索引要十几秒，超过客户端 10s；改为每条 Intent 并发投影，并加 revision 感知的 6s 视图缓存（只在真正重算时刷新时间，命中不刷新） |
+| 覆盖 tab 太长、全绿淹没缺口 | 默认「只看缺陷」：`missing`/`unknown`/`blocked`/无段才显示，`covered`/`verified-empty`/`closed` 全绿折叠；工具栏给总数/缺陷数与「显示全部」 |
+| 首屏只加载 200 条序列却画成全部 | 覆盖 tab 接页面 cursor，显示「加载更多序列」；任务卡的 venue 进度改用 `IntentView.seriesDone/Total` 全量值，不用首屏 200 行算百分比 |
+| 任务卡没有速度 | 页面轮询按两次 `seriesDone` 差值算「序列/分」并显示最近 attempt 年龄；组状态/进度用 Intent 全量投影 |
+| 任务卡没有速度 | 页面轮询按两次 `seriesDone` 差值算「序列/分」并显示最近 attempt 年龄；组状态/进度用 Intent 全量投影 |
+
+补充：任务列表**不是**一张数据库表。权威是 `_meta/intents.json` / settlements / attempts；
+SQLite 只做覆盖索引。`/lake/intents` 每次要从覆盖索引投影每条 Intent，所以优化在
+“并发投影 + revision 感知缓存 + 覆盖 tab 分页”，而不是给任务表加索引。缓存的 bug 也修了：
+命中时不能刷新 `at`，否则 TTL 永远不过期，页面会一直看到旧的 queued 视图。
+
 ### Provider 全量 latest 冒烟（真实桌面 profile）
 
 2026-11-06 用 `POST /dsh-invest/lake/downloads/latest` 对每个已注册 provider 的代表市场

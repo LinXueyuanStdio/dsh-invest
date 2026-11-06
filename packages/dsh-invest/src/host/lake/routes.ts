@@ -755,8 +755,12 @@ async function viewsOf(
     }),
   ]);
   const active = withoutOrphans(intents, suppressions, completions);
-  const views: IntentView[] = [];
-  for (const intent of intents) {
+  /*
+   * 每条 Intent 的序列解析互不依赖，必须并发。串行时一个 5224 标的的任务冷索引
+   * 要十几秒，页面 10s 超时后就把整页判成「读不到下载事实」；并发后冷读时间由
+   * 最慢的一条决定，而不是所有 Intent 相加。
+   */
+  return Promise.all(intents.map(async (intent): Promise<IntentView> => {
     const market = deps.market(intent.venue, intent.marketType);
     const completion = completionOf(active.completions, intent.id);
     const settlement = settlements !== undefined && Object.hasOwn(settlements.items, intent.id)
@@ -772,7 +776,7 @@ async function viewsOf(
       market: (venue, marketType) => deps.market(venue, marketType),
       now,
     });
-    views.push(projectIntent({
+    return projectIntent({
       intent,
       series: rowsWithBlocked,
       market,
@@ -781,9 +785,8 @@ async function viewsOf(
       ...(settlement === undefined ? {} : { settlement }),
       ...(lastAttempt === undefined ? {} : { lastAttempt }),
       now,
-    }));
-  }
-  return views;
+    });
+  }));
 }
 
 /** 建完/改完回一条完整的视图，而不是只回 id —— 前端要拿它直接画状态。 */
@@ -938,7 +941,16 @@ async function handleCreate(
 }
 
 /**
- * 处理一个 `/lake/*` 请求。
+ * `/lake/intents` 的短缓存。
+ *
+ * 页面每 5 秒轮询一次，而一次完整投影在冷索引时要几秒；缓存按 **revision** 失效，
+ * 所以写操作（暂停/删除/新建）立刻能看到新视图，只有纯读的轮询会命中。6 秒 TTL
+ * 覆盖一次 5 秒轮询，避免冷索引把页面推到 10 秒超时；超过 TTL 再按真实事实重算。
+ */
+const INTENTS_VIEW_CACHE_MS = 6_000;
+const intentsViewCache = new Map<string, { revision: number; at: number; views: IntentView[] }>();
+
+/** 处理一个 `/lake/*` 请求。
  * @returns 是否已处理；未匹配返回 `false`（上层 404）。
  */
 export async function handleLakeRoute(
@@ -948,6 +960,8 @@ export async function handleLakeRoute(
   deps: LakeRouteDeps,
 ): Promise<boolean> {
   const method = (req.method ?? 'GET').toUpperCase();
+  // 写入口可能不递增 intents.revision（暂停/重试是别的文件），视图缓存必须显式失效。
+  if (method !== 'GET' && method !== 'HEAD') intentsViewCache.delete(deps.root);
 
   if (route === '/lake/status' && (method === 'GET' || method === 'HEAD')) {
     const venues = await Promise.all(deps.registry.list().flatMap((driver) => driver.marketTypes.map(
@@ -1606,7 +1620,13 @@ export async function handleLakeRoute(
   if (route === '/lake/intents' && (method === 'GET' || method === 'HEAD')) {
     const file = await deps.intents.read();
     const now = deps.now();
-    const intents = await viewsOf(deps, file.intents, now);
+    const cached = intentsViewCache.get(deps.root);
+    const hit = cached !== undefined
+      && cached.revision === file.revision
+      && now - cached.at < INTENTS_VIEW_CACHE_MS;
+    const intents = hit ? cached.views : await viewsOf(deps, file.intents, now);
+    // 只在真正重算时更新时间：如果每次命中都刷新 at，缓存就永远不会过期。
+    if (!hit) intentsViewCache.set(deps.root, { revision: file.revision, at: now, views: intents });
     sendJson(res, 200, { ...envelopeOf(deps, file.revision), intents });
     return true;
   }

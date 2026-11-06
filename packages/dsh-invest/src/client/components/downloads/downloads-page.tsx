@@ -99,6 +99,8 @@ type LoadState =
        * 事实两个快照会让两个面板说两种话。
        */
       readonly series: readonly SeriesView[];
+      /** 最近一轮轮询测出的序列完成速率（序列/分钟），按 Intent id。 */
+      readonly rates: ReadonlyMap<string, number>;
     }
   | { readonly kind: 'error'; readonly message: string };
 
@@ -399,6 +401,7 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
     [api],
   );
   const [state, setState] = useState<LoadState>({ kind: 'loading' });
+  const lastProgress = useRef<{ at: number; done: Map<string, number> } | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   /** 当前是否有一轮 loadDownloads 在飞；轮询不能取消它。 */
   const loadInFlight = useRef(false);
@@ -450,7 +453,25 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
     setState((current) => (current.kind === 'ready' ? current : { kind: 'loading' }));
     loadInFlight.current = true;
     void loadDownloads(client).then(
-      (result) => { if (!cancelled) setState({ kind: 'ready', ...result }); },
+      (result) => {
+        if (cancelled) return;
+        const at = Date.now();
+        const done = new Map(result.intents.map((intent) => [intent.id, intent.seriesDone] as const));
+        const previous = lastProgress.current;
+        const rates = new Map<string, number>();
+        if (previous !== null) {
+          const minutes = (at - previous.at) / 60_000;
+          if (minutes > 0) {
+            for (const [id, value] of done) {
+              const before = previous.done.get(id);
+              // 序列完成数只增不减；读面的抖动/删除不产生负速度。
+              if (before !== undefined && value > before) rates.set(id, (value - before) / minutes);
+            }
+          }
+        }
+        lastProgress.current = { at, done };
+        setState({ kind: 'ready', ...result, rates });
+      },
       (error: unknown) => { if (!cancelled) setState({ kind: 'error', message: messageOf(error) }); },
     ).finally(() => { if (!cancelled) loadInFlight.current = false; });
     return () => { cancelled = true; };
@@ -775,6 +796,9 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
                     onOpenIntent={openIntent}
                     onOpenStorage={(market) => { openStorage(market); }}
                     onClearFocus={() => { setCoverageFocus({}); }}
+                    hasMore={hasMore}
+                    loadingMore={moreLoading}
+                    onLoadMore={() => { void loadMore(); }}
                   />
                 )
                 : one === 'markets'

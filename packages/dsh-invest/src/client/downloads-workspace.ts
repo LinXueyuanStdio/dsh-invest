@@ -118,52 +118,105 @@ export interface VenueTaskView {
  * 分组只改展示，不改任务事实：成员卡仍是 `TaskView`，详情、暂停、重试都还作用在
  * 具体 Intent 上。已完成任务不进 `activeTasks`，由列表的「已完成」折叠区单独提供入口。
  */
-export function groupTasksByVenue(tasks: readonly TaskView[]): VenueTaskView[] {
-  const groups = new Map<string, TaskView[]>();
-  for (const task of tasks) {
-    const key = `${task.venue}\u0000${task.marketType}`;
-    const list = groups.get(key);
-    if (list === undefined) groups.set(key, [task]);
-    else list.push(task);
-  }
+export function groupTasksByVenue(
+  tasks: readonly TaskView[],
+  intents: readonly IntentView[] = [],
+): VenueTaskView[] {
+  const groups = new Map<string, { tasks: TaskView[]; intents: IntentView[] }>();
+  const of = (venue: string, marketType: string): { tasks: TaskView[]; intents: IntentView[] } => {
+    const key = `${venue}\u0000${marketType}`;
+    const existing = groups.get(key);
+    if (existing !== undefined) return existing;
+    const created = { tasks: [] as TaskView[], intents: [] as IntentView[] };
+    groups.set(key, created);
+    return created;
+  };
+  for (const intent of intents) of(intent.venue, intent.marketType).intents.push(intent);
+  for (const task of tasks) of(task.venue, task.marketType).tasks.push(task);
+
   const out: VenueTaskView[] = [];
-  for (const list of groups.values()) {
-    const first = list[0]!;
+  for (const group of groups.values()) {
+    const list = group.tasks;
+    const members = group.intents;
+    const first = list[0];
+    const firstIntent = members[0];
+    const venue = first?.venue ?? firstIntent?.venue;
+    const marketType = first?.marketType ?? firstIntent?.marketType;
+    if (venue === undefined || marketType === undefined) continue;
     const active = list.filter((task) => task.state !== 'done');
+    /*
+     * 进度与状态以 Intent 投影为准。首屏只加载了前 200 个标的时，用这 200 个算
+     * 5224 个标的的百分比会得到“99% 但其实还在跑”；IntentView 的 seriesDone/Total
+     * 是全量的，成员卡只负责展开后的明细。
+     */
     let state: IntentState = 'done';
     let rank = STATE_RANK.done;
-    for (const task of active) {
-      const next = STATE_RANK[task.state];
-      if (next < rank) { rank = next; state = task.state; }
+    for (const intent of members) {
+      const next = STATE_RANK[intent.state];
+      if (next < rank) { rank = next; state = intent.state; }
+    }
+    if (members.length === 0) {
+      for (const task of active) {
+        const next = STATE_RANK[task.state];
+        if (next < rank) { rank = next; state = task.state; }
+      }
     }
     const reason = state === 'blocked'
-      ? active.map((task) => task.reason).filter((one): one is BlockedReason => one !== undefined)
+      ? (members.filter((intent) => intent.state === 'blocked').map((intent) => intent.reason)
+        .filter((one): one is BlockedReason => one !== undefined)
         .sort((a, b) => BLOCKED_REASON_RANK[a] - BLOCKED_REASON_RANK[b])[0]
+        ?? active.map((task) => task.reason).filter((one): one is BlockedReason => one !== undefined)
+          .sort((a, b) => BLOCKED_REASON_RANK[a] - BLOCKED_REASON_RANK[b])[0])
       : undefined;
-    const intentIds = [...new Set(list.flatMap((task) => task.intentIds))].sort();
-    const marketTypes = [...new Set(list.map((task) => task.marketType))].sort();
-    // 进度按全组算（含已完成），否则 5224 个标的的组只剩 2 个 active 时会显示 0%。
-    const seriesTotal = list.reduce((sum, task) => sum + task.seriesTotal, 0);
-    const seriesDone = list.reduce((sum, task) => sum + task.seriesDone, 0);
-    const lastAttempt = active.reduce<AttemptSummary | undefined>((latest, task) => {
-      const attempt = task.lastAttempt;
-      return attempt !== undefined && (latest === undefined || attempt.at > latest.at) ? attempt : latest;
-    }, undefined);
+    const intentIds = members.length === 0
+      ? [...new Set(list.flatMap((task) => task.intentIds))].sort()
+      : members.map((intent) => intent.id).sort();
+    const marketTypes = [...new Set([
+      ...list.map((task) => task.marketType),
+      ...members.map((intent) => intent.marketType),
+    ])].sort();
+    const seriesTotal = members.length === 0
+      ? list.reduce((sum, task) => sum + task.seriesTotal, 0)
+      : members.reduce((sum, intent) => sum + intent.seriesTotal, 0);
+    const seriesDone = members.length === 0
+      ? list.reduce((sum, task) => sum + task.seriesDone, 0)
+      : members.reduce((sum, intent) => sum + intent.seriesDone, 0);
+    const symbolCount = members.length === 0
+      ? list.length
+      : new Set(members.flatMap((intent) => intent.selector.symbols)).size;
+    /*
+     * 宿主投影可能比刚写完的覆盖慢一拍（例如 cache 里还是 queued）；当这个组需要
+     * 的标的已经全部加载且每张成员卡都 done 时，按完成显示，避免“1/1、100%、Queued”
+     * 这种自相矛盾的卡。大组只加载了 200/5224 时不会命中这个条件。
+     */
+    const expectedSymbols = members.length === 0
+      ? list.length
+      : new Set(members.flatMap((intent) => intent.selector.symbols)).size;
+    if (state === 'queued' && expectedSymbols > 0 && list.length >= expectedSymbols
+      && list.every((task) => task.state === 'done')) {
+      state = 'done';
+    }
+    const lastAttempt = [...members.map((intent) => intent.lastAttempt), ...list.map((task) => task.lastAttempt)]
+      .filter((attempt): attempt is AttemptSummary => attempt !== undefined)
+      .sort((a, b) => b.at - a.at)[0];
     const detail = active.find((task) => task.detail !== undefined)?.detail;
+    const startedAt = members.length === 0
+      ? list.reduce((min, task) => Math.min(min, task.startedAt), Number.POSITIVE_INFINITY)
+      : members.reduce((min, intent) => Math.min(min, intent.startedAt), Number.POSITIVE_INFINITY);
     out.push({
-      groupId: `venue:${first.venue}:${marketTypes.join(',')}`,
-      venue: first.venue,
+      groupId: `venue:${venue}:${marketTypes.join(',')}`,
+      venue,
       marketTypes,
       tasks: list,
       activeTasks: active,
       state,
       ...(reason === undefined ? {} : { reason }),
       intentIds,
-      symbolCount: list.length,
+      symbolCount,
       seriesTotal,
       seriesDone,
       coveragePct: seriesTotal === 0 ? 0 : Math.floor((seriesDone / seriesTotal) * 100),
-      startedAt: list.reduce((min, task) => Math.min(min, task.startedAt), Number.POSITIVE_INFINITY),
+      startedAt,
       ...(lastAttempt === undefined ? {} : { lastAttempt }),
       ...(detail === undefined ? {} : { detail }),
     });
@@ -337,8 +390,15 @@ function taskOf(group: TaskGroup, index: SuppressionIndex): TaskView {
    * running，但不代表这 200 张卡都在下。单卡按自己的覆盖判 done；暂停/受阻/失败
    * 仍然是任务级事实，优先保留。没有事实行时退回 Intent 状态（queued/live 之类）。
    */
+  /*
+   * 覆盖已经全部完成时，queued 只能是宿主的投影/缓存慢了一拍；不能把
+   * “1/1、100%”画成排队中。running 不在这里兜底：running 可能真的是全量 Intent
+   * 还在跑，只是当前这张卡先完成了。
+   */
+  let state = seriesTotal > 0 && seriesDone === seriesTotal && intentState === 'queued'
+    ? 'done'
+    : intentState;
   const hasCardFacts = [...group.rows.values()].some(seriesHasFacts);
-  let state = intentState;
   if (perCard
     && intentState !== 'paused' && intentState !== 'blocked' && intentState !== 'failed' && intentState !== 'done') {
     if (seriesTotal > 0 && seriesDone === seriesTotal) {

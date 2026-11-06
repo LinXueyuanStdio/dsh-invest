@@ -103,6 +103,27 @@ describe('groupTasksByVenue', () => {
   });
 });
 
+describe('venue 全量进度', () => {
+  it('首屏只加载了部分标的时，组进度用 Intent 的全量 seriesDone/Total，不用首屏行数冒充', () => {
+    const intent = intentView({
+      id: 'in_all',
+      state: 'running',
+      selector: { kind: 'all', symbols: ['AAA', 'BBB'], frozen: true },
+      seriesTotal: 5224,
+      seriesDone: 508,
+      coveragePct: 9,
+    });
+    const tasks = projectTasks([intent], [
+      seriesView({ symbol: 'AAA', segments: [covered(T0, T0 + 10 * DAY)] }),
+    ], []);
+    const groups = groupTasksByVenue(tasks, [intent]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.seriesTotal).toBe(5224);
+    expect(groups[0]?.seriesDone).toBe(508);
+    expect(groups[0]?.coveragePct).toBe(9);
+  });
+});
+
 describe('projectTasks 聚合', () => {
   it('一条 Intent 多个标的 → 一标的一张卡，kinds/tfs 取自 Intent', () => {
     const tasks = projectTasks(
