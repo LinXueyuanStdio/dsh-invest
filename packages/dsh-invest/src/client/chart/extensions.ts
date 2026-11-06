@@ -58,7 +58,8 @@ import { EditorView } from '@codemirror/view';
 
 /** 面板 id —— 页面/动作只认这些字符串。 */
 export const VELA_PANELS = {
-  watchlist: 'dsh-invest-watchlist',
+  // 新面里它由贡献 id `dsh-invest:watchlist` 派生（`:` → `--`）。不再保留旧 id。
+  watchlist: 'dsh-invest--watchlist',
   orders: 'dsh-invest-orders',
   journal: 'dsh-invest-journal',
   pine: 'dsh-invest-pine',
@@ -888,12 +889,10 @@ export function installVelaExtensions(): void {
    * 「自选」侧栏面板走 `ctx.invest.chart` 的新接缝（核心也是它的消费者）。
    *
    * 内容仍由 watchlist 子插件通过 `invest.watchlist.panelView()` 提供；插件缺席时
-   * 退回核心的简表。`persistedId` 保持旧的 `dsh-invest-watchlist` —— 用户的开合/
-   * 宽度/置顶状态按这个 key 存在 chart.json 里，换 id 就是静默清零。
+   * 退回核心的简表。panel id 由贡献 id 派生（`dsh-invest--watchlist`）。
    */
   chartContributionRegistry.panel({
     id: 'dsh-invest:watchlist',
-    persistedId: VELA_PANELS.watchlist,
     title: copy('自选', 'Watchlist'),
     icon: 'dsh-watchlist',
     order: 10,

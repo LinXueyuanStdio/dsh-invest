@@ -180,12 +180,6 @@ export interface ContributionBase {
 export interface ChartPanelContribution extends ContributionBase {
   readonly title: string | (() => string);
   readonly icon: string;
-  /**
-   * Vela 面板 id，同时也是**持久化 key**（`PanelsState.open/widths/pinned`）。
-   * 缺省 = `domIdOf(id)`。只在迁移一个已经发布过的面板时传旧值 —— 换了它，
-   * 用户的开合/宽度/置顶状态会丢。
-   */
-  readonly persistedId?: string;
   /** 面板自己管滚动：核心把 Vela 面板 body 的 padding/overflow 松开，销毁时还原。 */
   readonly fill?: boolean;
   readonly order?: number;

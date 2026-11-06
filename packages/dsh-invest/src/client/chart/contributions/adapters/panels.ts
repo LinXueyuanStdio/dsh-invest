@@ -48,19 +48,12 @@ interface PanelHandle {
  */
 export function applyPanel(contribution: ChartPanelContribution, deps: PanelDeps): () => void {
   const id = domIdOf(contribution.id);
-  const persisted = contribution.persistedId;
-  const panelId = persisted !== undefined && /^[a-z][a-z0-9-]*$/.test(persisted)
-    ? persisted
-    : id;
-  if (persisted !== undefined && panelId !== persisted) {
-    deps.warn(`面板 ${id}: persistedId '${persisted}' 不合法（只许小写与连字符），已改用 '${id}'`);
-  }
   const title = typeof contribution.title === 'function'
     ? (() => { try { return contribution.title(); } catch { return id; } })()
     : contribution.title;
 
   const desc: Record<string, unknown> = {
-    id: panelId,
+    id,
     title,
     icon: iconRefOf(contribution.icon),
     mount(ctx: unknown, body: HTMLElement, header: PanelHeaderLike): PanelHandle {
