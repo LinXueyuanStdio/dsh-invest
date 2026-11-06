@@ -499,7 +499,19 @@ function blockedFor(
   if (to < from) return false;
   const sinceRetry = latestRetryOf(own, intent.id);
   const blocked = clipSegments(blockedWindows(own, row.seriesId, sinceRetry), { from, to });
-  return subtractSegments([[from, to]], blocked).length === 0;
+  /*
+   * 只看「真正缺的段」是否全被 blockedWindows 盖住。不能拿整个 Intent 窗口做减法：
+   * 窗口前面往往有周末/节假日（closed）或已覆盖段，它们不会出现在 blocked 里，
+   * 于是「缺口全被挡死」会被误判成「窗口没被盖满」，卡片永远 running。
+   */
+  const gaps = clipSegments(
+    row.segments
+      .filter((segment) => segment.status === 'missing' || segment.status === 'unknown')
+      .map((segment) => [segment.from, segment.to] as const),
+    { from, to },
+  );
+  if (gaps.length === 0) return false;
+  return subtractSegments(gaps, blocked).length === 0;
 }
 
 /**
