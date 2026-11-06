@@ -150,16 +150,26 @@ export function TaskList({
   const [shown, setShown] = useState(PAGE_SIZE);
   const needle = query.trim().toLowerCase();
 
+  const activeTasks = useMemo(() => tasks.filter((task) => task.state !== 'done'), [tasks]);
+  /*
+   * chip 数按 Intent 投影数，而不是首屏任务卡数：一个 5224 标的的 Intent 首屏
+   * 200 张卡可能都已 done，但整条任务仍 running，用任务卡数会出现 “All 0” 却有
+   * 4 张进行中 venue 卡。没有 intents（纯组件调用）时才退回任务卡。
+   */
   const counts = useMemo(() => {
     const map = new Map<IntentState, number>();
-    for (const task of tasks) {
-      if (task.state === 'done') continue;
-      map.set(task.state, (map.get(task.state) ?? 0) + 1);
+    const source = intents.length > 0 ? intents : tasks;
+    for (const item of source) {
+      if (item.state === 'done') continue;
+      map.set(item.state, (map.get(item.state) ?? 0) + 1);
     }
     return map;
-  }, [tasks]);
+  }, [intents, tasks]);
+  const activeCount = useMemo(
+    () => (intents.length > 0 ? intents.filter((intent) => intent.state !== 'done').length : activeTasks.length),
+    [intents, activeTasks.length],
+  );
 
-  const activeTasks = useMemo(() => tasks.filter((task) => task.state !== 'done'), [tasks]);
   const completedTasks = useMemo(() => tasks.filter((task) => task.state === 'done'), [tasks]);
 
   const visible = useMemo(() => {
@@ -251,7 +261,7 @@ export function TaskList({
             aria-pressed={stateFilter === 'all'}
             onClick={() => { setStateFilter('all'); restart(); }}
           >
-            {t('downloads.filter.all')} {activeTasks.length}
+            {t('downloads.filter.all')} {activeCount}
           </Pill>
           {STATE_ORDER.filter((state) => state !== 'done').map((state) => {
             const count = counts.get(state) ?? 0;
@@ -370,11 +380,11 @@ function VenueCard({
         </Tag>
       </div>
       <p className="dsh-invest-downloads-venue-counts">
-        {t('downloads.group.counts', { symbols: group.symbolCount, active: group.activeTasks.length })}
+        {t('downloads.group.counts', { symbols: group.symbolCount, active: group.activeTasks.length > 0 ? group.activeTasks.length : group.intentIds.length })}
         {' · '}
         {speed > 0
           ? t('downloads.group.speed', { rate: String(Math.max(1, Math.round(speed))) })
-          : t('downloads.group.waiting')}
+          : t('downloads.group.measuring')}
         {lastAge === undefined ? '' : ` · ${t('downloads.group.recent', { duration: formatDuration(lastAge) })}`}
       </p>
       {group.state === 'blocked' && group.reason !== undefined ? (

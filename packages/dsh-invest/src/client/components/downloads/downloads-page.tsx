@@ -665,6 +665,8 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
             canCreate={canCreate}
             hasMore={hasMore}
             loadingMore={moreLoading}
+            rates={state.rates}
+            intents={state.intents}
             onLoadMore={() => { void loadMore(); }}
             onNew={() => {
               // 模板 = 预填最近 90 个**完整**日历日:结束取昨天,今天那根日线还没收线。
