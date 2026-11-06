@@ -259,6 +259,59 @@ function withChecks(market: Market | undefined, checks: readonly CheckRow[]): Co
   return { ...deps(), ...(market === undefined ? {} : { calendar: market.calendar }), checks };
 }
 
+describe('lake resolveCoverage 的单点区间', () => {
+  it('开市日的单点没有数据时是 missing，不是 closed', async () => {
+    await makeRoot();
+    await openCache();
+    const friday = Date.UTC(2026, 9, 30);
+    const calendar = createMarket({
+      venue: 'tencent', marketType: 'stock', kinds: ['trade'],
+      calendar: {
+        timezone: 'UTC',
+        sessions: [{ open: '00:00', close: '24:00' }],
+        holidays: ['2026-10-31', '2026-11-01'],
+      },
+    });
+    const segments = await resolveCoverage(
+      { ...deps(), calendar: calendar.calendar },
+      { ...key, symbol: 'POINT', tf: '1d' },
+      { from: friday, to: friday },
+    );
+    expect(segments).toEqual([{ from: friday, to: friday, status: 'missing' }]);
+  });
+});
+
+describe('lake resolveCoverage 的日线周末', () => {
+  it('日线跨周末时，休市日标 closed 而不是 missing', async () => {
+    await makeRoot();
+    await openCache();
+    const daily: SeriesKey = { ...key, symbol: 'AAA', tf: '1d' };
+    const friday = Date.UTC(2026, 9, 30);
+    const monday = Date.UTC(2026, 10, 2);
+    const tuesday = Date.UTC(2026, 10, 3);
+    await writePart(daily, [
+      bar(friday, 1, 1, 1, 1),
+      bar(monday, 1, 1, 1, 1),
+      bar(tuesday, 1, 1, 1, 1),
+    ]);
+    const calendar = createMarket({
+      venue: 'tencent', marketType: 'stock', kinds: ['trade'],
+      calendar: {
+        timezone: 'UTC',
+        sessions: [{ open: '00:00', close: '24:00' }],
+        holidays: ['2026-10-31', '2026-11-01'],
+      },
+    });
+    const segments = await resolveCoverage(
+      { ...deps(), calendar: calendar.calendar },
+      daily,
+      { from: friday, to: tuesday },
+    );
+    expect(segments.some((segment) => segment.status === 'missing')).toBe(false);
+    expect(segments.some((segment) => segment.status === 'closed')).toBe(true);
+  });
+});
+
 describe('lake resolveCoverage 的核对表与日历（Task 14）', () => {
   it('verified 行把 missing 变成 verified-empty；非 verified 不变', async () => {
     await makeRoot();

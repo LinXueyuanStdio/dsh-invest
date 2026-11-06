@@ -57,6 +57,17 @@ describe('createTencentStockDriver', () => {
     expect(driver.limits.cost(request)).toBe(1);
   });
 
+  it('日线湖日历：整日 session，周末和 A 股假日都算休市', () => {
+    const driver = createTencentStockDriver(catalogHttp());
+    expect(driver.calendar?.timezone).toBe('UTC');
+    expect(driver.calendar?.sessions).toEqual([{ open: '00:00', close: '24:00' }]);
+    // 2026-10-10 是周六，2026-10-01 是国庆假日；10-08 是正常交易日。
+    expect(driver.calendar?.holidays).toContain('2026-10-10');
+    expect(driver.calendar?.holidays).toContain('2026-10-01');
+    expect(driver.calendar?.holidays).not.toContain('2026-10-08');
+    expect(driver.calendar?.holidays).toContain('2026-11-07');
+  });
+
   it('目录 → instrument.json,标的是裸代码', async () => {
     const driver = createTencentStockDriver(catalogHttp());
     expect(await driver.listInstruments()).toEqual([
