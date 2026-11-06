@@ -198,7 +198,7 @@ export function projectTasks(
 
 function taskOf(group: TaskGroup, index: SuppressionIndex): TaskView {
   const intents = [...group.intents].sort(compareIntents);
-  const { state, reason } = stateOf(intents, group, index);
+  const { state: intentState, reason } = stateOf(intents, group, index);
 
   const kinds = DATA_KINDS.filter((kind) => intents.some((intent) => intent.kinds.includes(kind)));
   const tfs = TIMEFRAMES.filter((tf) => intents.some((intent) => intent.tfs.includes(tf)));
@@ -241,6 +241,22 @@ function taskOf(group: TaskGroup, index: SuppressionIndex): TaskView {
   }
 
   const seriesTotal = combos.size;
+  /*
+   * 卡片状态不能直接照抄 Intent 状态：一个 all 市场 Intent 有 5224 个标的，整体永远
+   * running，但不代表这 200 张卡都在下。单卡按自己的覆盖判 done；暂停/受阻/失败
+   * 仍然是任务级事实，优先保留。没有事实行时退回 Intent 状态（queued/live 之类）。
+   */
+  const hasCardFacts = [...group.rows.values()].some(seriesHasFacts);
+  const perCard = intents.some((intent) => intent.selector.kind === 'all' || intent.selector.kind === 'rank');
+  let state = intentState;
+  if (perCard
+    && intentState !== 'paused' && intentState !== 'blocked' && intentState !== 'failed' && intentState !== 'done') {
+    if (seriesTotal > 0 && seriesDone === seriesTotal) {
+      state = intents.some((intent) => intent.target.kind === 'follow') ? 'live' : 'done';
+    } else if (hasCardFacts && intentState !== 'queued') {
+      state = 'running';
+    }
+  }
   const lastAttempt = lastAttemptOf(intents);
   const finishedAt = finishedAtOf(intents);
   const detail = taskDetailOf(intents, lastAttempt);

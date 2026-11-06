@@ -107,6 +107,26 @@ describe('projectTasks 聚合', () => {
     expect(btc.state).toBe('running');
   });
 
+  it('全市场 Intent 整体 running 时，单卡覆盖完成就显示 done', () => {
+    const intents = [intentView({
+      id: 'in_all',
+      state: 'running',
+      target: { kind: 'latest', from: T0 },
+      selector: { kind: 'all', symbols: ['BTCUSDT', 'ETHUSDT'], frozen: true },
+      kinds: ['trade'],
+      tfs: ['1d'],
+      seriesTotal: 2,
+      seriesDone: 0,
+    })];
+    const rows = [
+      seriesView({ symbol: 'BTCUSDT', state: 'done', segments: [covered(T0, T0 + 10 * DAY)], wantedBy: [{ intentId: 'in_all', from: T0, to: null, target: 'latest' }] }),
+      seriesView({ symbol: 'ETHUSDT', state: 'running', segments: [missing(T0, T0 + 10 * DAY)], wantedBy: [{ intentId: 'in_all', from: T0, to: null, target: 'latest' }] }),
+    ];
+    const tasks = projectTasks(intents, rows, []);
+    expect(tasks.find((task) => task.symbol === 'BTCUSDT')?.state).toBe('done');
+    expect(tasks.find((task) => task.symbol === 'ETHUSDT')?.state).toBe('running');
+  });
+
   it('同一标的多个 Intent 合成一行，intentIds 按 createdAt 排序，kinds/tfs 取并集', () => {
     const older = intentView({
       id: 'in_old',
