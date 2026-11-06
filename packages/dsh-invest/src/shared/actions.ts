@@ -278,3 +278,9 @@ export function actionInfo(action: InvestAction): InvestActionInfo {
   };
   return info;
 }
+
+/**
+ * CLI ↔ 宿主的能力面契约版本。**主版本**不同就不许连 —— 让一个只认识旧字段的
+ * 客户端去调新宿主,失败会伪装成业务错误,而真正的原因是契约。
+ */
+export const INVEST_API_VERSION = 1;
