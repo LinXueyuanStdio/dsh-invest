@@ -68,3 +68,6 @@ e2e runner 已经把核心 + 腾讯 + 东财 + 其余 provider 装进临时 web 
 - **ETF 的 push2 盘口**：本机网络打不开 `push2.eastmoney.com`，ETF depth 用固定
   fixture 验证映射，不声称真实上游烟测通过。
 - **FMP / 长桥**：没有 Key/token 时对应故事是明确 skip，不是通过。
+- **CoinDesk / The Block**：都是全站 RSS，只按标题里的代码/别名匹配，没有按币种
+  的分页/历史；没有命中时返回 `not-covered`，让服务回退到 Binance 公告。
+- **CoinGecko**：公开 API 只有币种资料；News 是 PRO 档，不抓页面、不伪造新闻。
