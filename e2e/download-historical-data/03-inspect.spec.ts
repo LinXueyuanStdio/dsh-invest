@@ -68,7 +68,7 @@ test.describe('US 历史数据下载 · 任务完成后的事实面板', () => {
     await shot(page, testInfo, 's8-storage');
 
     /*
-     * 结算事实（E12）：range 追平后由调度器写一次 `_meta/settlements.json`，卡片耗时
+     * 结算事实（E17）：range 追平后由调度器写一次 `_meta/settlements.json`，卡片耗时
      * 从此定格。它比 done 晚一拍 —— done 由覆盖算出，结算只在整圈无活的那一拍写 ——
      * 所以先等文件里出现这条事实，再取耗时。
      */
@@ -122,6 +122,9 @@ test.describe('US 历史数据下载 · 任务完成后的事实面板', () => {
     await expect(del).toHaveAttribute('data-armed', 'true');
     await expect(cards).toHaveCount(1);
     await shot(page, testInfo, 's6-delete-armed');
+    // 全页截图在慢机上可能吃掉 DELETE_ARM_MS 的大部分；第二下之前再确认一次上膛，
+    // 收回时失败点才会明确停在这里，而不是变成「点了没删」的卡片计数断言。
+    await expect(del).toHaveAttribute('data-armed', 'true');
     await del.click();
     await expect(cards).toHaveCount(0, { timeout: 20_000 });
     await expect(detail2).toBeHidden();
