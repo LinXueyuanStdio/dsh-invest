@@ -19,11 +19,12 @@ DSH_E2E_PATH=e2e/download-historical-data node scripts/e2e.mjs
 | 03 单跑（修断言后） | **1 passed**（1.2m） | 两段删除、结算定位点、删除后结算消失的断言全绿。 |
 | 03+20+22 聚焦 | **4 passed / 1 failed**（4.0m） | 20#1、20#2、22#1、22#2 全绿；03 挂在**既有的**「120s 内等到 `data-state="done"`」上（真实下载/回补这一轮慢），单跑即绿。 |
 | 全量第二轮 | 1–16 全绿后由 agent 主动中止 | 03 在本轮 1.1m 内跑完（含结算断言）；中止只为省时间，不是失败。 |
+| **最终全量** `DSH_E2E_PATH=e2e/download-historical-data` | **31 passed / 31**（9.5m） | 含 03 / 20 / 22；20#1、22#1 不再复现。之后针对残缺结算、按 Intent 结算、页面边界空段、legacy 耗时等再跑聚焦，未改 E2E 主链。 |
 
-结论：**31 条测试在本轮代码上都至少跑绿过一次**；没有留下一次完整的 31/31 全绿记录。
-尚未消除的两件事：20#1 / 22#1 观察到 `openDownloads` 的入口点击被持续打断
-（`element was detached`），成因**未归因**（尚未证明是 helper 还是产品重挂）；
-以及真实 Binance 下载偶发超过 120s 才 done。
+结论：**31/31 全绿**。20#1 / 22#1 的 `openDownloads` 入口点击已改为每次重新解析
+locator、失败只重试这一下（不刷新页面），并给 22 的两条故事加 `test.slow()`；最终
+全量未再出现 detached。真实 Binance 下载仍可能慢：03 的 done 等待上限已从 120s
+提高到 180s。
 
 ## 故事与截图
 
@@ -81,12 +82,19 @@ DSH_E2E_PATH=e2e/download-historical-data node scripts/e2e.mjs
 7. **存储占用 signal timed out**：`/lake/storage` 原来逐序列 readdir/stat/解析 tail；
    改为只读 SQLite 索引（series_part/tail/state），真实大湖上从分钟级降到一次查询。
 8. **新建下载按钮**不再用深色 primary，和 Back/其它页头按钮同高同风格。
+9. **结算按 Intent 判定**：同一序列上别的 Intent 的 fatal attempt 不再让已完成
+   Intent 永远没有 `finishedAt`；结算文件损坏时仍冻结 latest completion，只是不写结算。
+10. **完成态不拿旧错误当原因**：已结算但没 detail 时不再回退到结算前的 attempt
+    message；没有 `finishedAt` 的 legacy done 卡耗时显示 `—`。
+11. **分页边界不画空段**：本页没有某段卡片时整段不渲染，翻页后才出现。
+12. **CLI summary 带生命周期字段**：`download.status/list` 返回
+    `startedAt/finishedAt/detail/lastAttempt`，不只旧列。
 
 ## 仍缺（见 README「已知缺口」）
 
 - 写 409（并发只读竞争）未做 E2E；只读用 envelope 注入。
 - 任务卡 `blocked(unsupported)` 原因未单独 E2E。
 - 真实 1m/5m 长窗口（>1500 bar）未跑完整多 tick。
-- `openDownloads` 的入口点击偶发被打断（**未归因**，详见上表 20#1 / 22#1）；复跑即绿，
-  但全量套件因此还不能算稳定。
-- 真实 Binance 下载偶发超过 120s 才 `done`（03-inspect 的既有超时）。
+- `openDownloads` 的入口点击曾偶发被打断；已加 locator 重解析重试与 22 的
+  `test.slow()`，最终 31/31 全量通过，但该 flake 的根因仍未完全归因。
+- 真实 Binance 下载可能超过 120s 才 `done`；03 的等待已放宽到 180s。
