@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Pine indicator engines",
+    "description": "Pine Script engines (PineTS / Vela) registered into the core's investIndicatorEngines (AGPL-3.0-only)."
+  }
+}

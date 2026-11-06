@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "投资工作台(开箱装)",
-    "description": "把投资核心与十一个内置数据源装成一个包:腾讯、东财、上交所、深交所、FMP、Binance、CCXT、长桥,外加 CoinDesk / The Block 资讯与 CoinGecko 资料。装一次,市场就齐了。"
+    "title": "大烧货投资",
+    "description": "把投资核心、自选、Pine 指标引擎与十一个内置数据源装成一个包:腾讯、东财、上交所、深交所、FMP、Binance、CCXT、长桥,外加 CoinDesk / The Block 资讯与 CoinGecko 资料。装一次,市场就齐了。"
   }
 }

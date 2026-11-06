@@ -196,13 +196,18 @@ for (const name of deps) {
 check(localeGaps.length === 0, '每个组件都有中英文 meta.title 与 meta.description', localeGaps.join(', '));
 check(exportGaps.length === 0, '每个组件都 exports 了 ./locale/*.json', exportGaps.join(', '));
 
-// 磁盘上有、这里没有 = 开箱装漏了一个源。这条比"拼错包名"更值得拦:
+// 磁盘上有、这里没有 = 开箱装漏了一个组件。这条比"拼错包名"更值得拦:
 // 拼错的包名会让上面那条「每个依赖都有对应的行」先红,而漏掉一个源什么都不红。
-const providers = [...found.keys()].filter((name) => name.startsWith('dsh-invest-provider-'));
-const notPacked = providers.filter((name) => !deps.includes(name));
+// 判据取"声明了 dsh.bundle 的包",不是"叫什么名字":纯工具包(例如 dsh-invest-cli,
+// 只有 bin、没有 patch)不该被塞进插件行,而新加的自选 / 引擎包必须被收进来。
+const bundling = [...found.entries()]
+  .filter(([name, { manifest }]) => name !== 'dsh-invest-workbench'
+    && typeof manifest.dsh?.bundle?.patch === 'string')
+  .map(([name]) => name);
+const notPacked = bundling.filter((name) => !deps.includes(name));
 check(
   notPacked.length === 0,
-  '工作区里的每个 provider 都在开箱装里',
+  '工作区里每个插件包(声明了 dsh.bundle)都在开箱装里',
   `漏了:${notPacked.join(', ')} —— 如果它不该进开箱装,请在这里显式说明理由`,
 );
 
