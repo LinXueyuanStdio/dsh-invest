@@ -58,11 +58,14 @@
     "dsh-invest": "workspace:^",
     "dsh-invest-provider-binance": "workspace:^",
     "dsh-invest-provider-ccxt": "workspace:^",
+    "dsh-invest-provider-coindesk": "workspace:^",
+    "dsh-invest-provider-coingecko": "workspace:^",
     "dsh-invest-provider-eastmoney": "workspace:^",
     "dsh-invest-provider-fmp": "workspace:^",
     "dsh-invest-provider-longbridge": "workspace:^",
     "dsh-invest-provider-sse": "workspace:^",
     "dsh-invest-provider-szse": "workspace:^",
-    "dsh-invest-provider-tencent-finance": "workspace:^"
+    "dsh-invest-provider-tencent-finance": "workspace:^",
+    "dsh-invest-provider-theblock": "workspace:^"
   }
 }

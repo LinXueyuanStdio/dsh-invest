@@ -39,6 +39,7 @@ e2e runner 已经把核心 + 腾讯 + 东财 + 其余 provider 装进临时 web 
 | US-12 | 美股 FMP（opt-in） | profile/news | 有 `FMP_API_KEY` 才跑；无 Key 明确 skip | `s12-*`（需要 `FMP_API_KEY`） |
 | US-13 | 加密盘口/资料/公告（Binance） | BINANCE:BTCUSDT → 盘口 → 简况 → 资讯 | 五档 ready；币种概况/24h 行情；Binance 公告按 BTC 过滤；provider 不可用时简况空态 | `s13-binance-depth`、`s13-binance-profile`、`s13-binance-news`、`s13-binance-profile-empty` |
 | US-14 | 长尾加密盘口（CCXT） | GATE.HOST:BTC/USDT → 盘口 | mock ccxt 五档；来源 CCXT；UTC 时间 | `s14-ccxt-depth` |
+| US-15 | 加密通用资讯/资料（opt-in） | 真实 BTCUSDT → 资讯 → 简况 | 来源 CoinDesk/The Block/Binance；CoinGecko/Binance 资料 | `s15-crypto-news`、`s15-crypto-profile`（`DSH_E2E_REAL_DETAIL=1`） |
 
 ## 测试数据策略
 

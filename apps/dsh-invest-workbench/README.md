@@ -11,6 +11,9 @@ dsh-invest                 内核(路由 / 数据服务面 / 窗口管理器 / �
 ├─ dsh-invest-provider-fmp               美股 EOD(需 FMP_API_KEY)
 ├─ dsh-invest-provider-binance           加密现货/永续 + 执行器 + 行情湖
 ├─ dsh-invest-provider-ccxt              CCXT 全交易所
+├─ dsh-invest-provider-coindesk          CoinDesk 通用加密资讯
+├─ dsh-invest-provider-theblock          The Block 加密资讯
+├─ dsh-invest-provider-coingecko         CoinGecko 币种资料
 └─ dsh-invest-provider-longbridge        长桥(行情 + 交易执行器)
 ```
 

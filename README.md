@@ -167,7 +167,7 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 ### 🪙 加密货币
 <!--- init list -->
 
-`dsh-invest-workbench` 目前支持以下 104 个加密货币市场和交易所：
+`dsh-invest-workbench` 目前支持以下 104 个加密货币市场和交易所。标的详情另有通用资讯/资料源：[CoinDesk](https://www.coindesk.com)（[dsh-invest-provider-coindesk](./integrations/dsh-invest-provider-coindesk)）、[The Block](https://www.theblock.co)（[dsh-invest-provider-theblock](./integrations/dsh-invest-provider-theblock)）、[CoinGecko](https://www.coingecko.com)（[dsh-invest-provider-coingecko](./integrations/dsh-invest-provider-coingecko)）——它们不改变交易所列表，只补 `资讯/简况` tab。
 
 | 名称                                                                                        | logo                                                                                                                                                                                                | id                    | 供应商插件包                                                          | API 版本                                                                                |
 | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | --------------------------------------------------------------------- | :-------------------------------------------------------------------------------------- |

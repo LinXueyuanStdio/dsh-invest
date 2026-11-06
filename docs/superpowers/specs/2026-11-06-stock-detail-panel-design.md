@@ -1012,6 +1012,8 @@ DSH_E2E_PATH=e2e/stock_detail node scripts/e2e.mjs
 | 港股 / 美股 | `dsh-invest-provider-longbridge` | ✅ | ✅ | ✅ | 长桥 OpenAPI 的 depth/news/comp-overview 已核实 |
 | 美股 | `dsh-invest-provider-fmp` | —（无五档） | ✅ | ✅ | FMP 只有单档 quote，不伪造五档；Key 走宿主凭据缝 |
 | 加密 | `dsh-invest-provider-binance` | ✅ | ✅ Binance 公告 | ✅ 币种资料 | 资产目录 + 24h 行情；公告按代码/全名过滤，不是通用新闻 |
+| 加密资讯 | `dsh-invest-provider-coindesk` / `dsh-invest-provider-theblock` | — | ✅ RSS | — | 通用 RSS，按标题里的代码/别名过滤；没有按币种的历史/分页 |
+| 加密资料 | `dsh-invest-provider-coingecko` | — | —（News 是 PRO） | ✅ 币种资料 | 公共 API；可选 `COINGECKO_API_KEY`；不抓页面、不伪造新闻 |
 | 加密（长尾） | `dsh-invest-provider-ccxt` | ✅ | — | — | `fetchOrderBook`；按交易所限速；没有通用资料/公告 |
 | 指数 / 期货 / 期权 | 对应 provider | ⬜ 待扩 | ⬜ | ⬜ | profile 是合约规格/指数资料，不是 F10；还没有 provider |
 
@@ -1125,6 +1127,7 @@ DSH_E2E_PATH=e2e/stock_detail node scripts/e2e.mjs
 | US-12 | 美股 FMP（opt-in） | profile/news | 有 `FMP_API_KEY` 才跑；无 Key 明确 skip | `s12-*`（需要 `FMP_API_KEY`） |
 | US-13 | 加密盘口/资料/公告（Binance） | `BINANCE:BTCUSDT` → 盘口 → 简况 → 资讯 | 五档 ready；币种概况/24h 行情；Binance 公告按 BTC 过滤 | `s13-binance-depth`、`s13-binance-profile`、`s13-binance-news` |
 | US-14 | 长尾加密盘口（CCXT） | `GATE.HOST:BTC/USDT` → 盘口 | mock ccxt 五档；来源 CCXT；UTC 时间 | `s14-ccxt-depth` |
+| US-15 | 加密通用资讯/资料（opt-in） | 真实 BTCUSDT → 资讯 → 简况 | 来源 CoinDesk/The Block/Binance；CoinGecko/Binance 资料 | `s15-crypto-news`、`s15-crypto-profile`（`DSH_E2E_REAL_DETAIL=1`） |
 
 > US-9 不试图点 Vela 设置对话框里的 candle 颜色控件：那一层没有稳定的
 > `data-testid`/accessible name，硬点会把测试绑在 Vela 的 DOM 上。自定义涨跌色的
@@ -1151,6 +1154,7 @@ DSH_E2E_PATH=e2e/stock_detail node scripts/e2e.mjs
 | `12-fmp.spec.ts` | US-12 | 美股 FMP opt-in |
 | `13-binance.spec.ts` | US-13 | 加密盘口/资料/公告 |
 | `14-ccxt.spec.ts` | US-14 | 长尾加密盘口 |
+| `15-crypto-info.spec.ts` | US-15 | 加密通用资讯/资料（opt-in） |
 
 `e2e/stock_detail/README.md` 记录：跑法、故事表、截图表、测试数据策略、已知缺口
 （真实网络/自定义 candle 色的选择器缺口），格式照

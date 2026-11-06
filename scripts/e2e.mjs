@@ -30,6 +30,10 @@ const BINANCE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-binance');
 const CCXT_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-ccxt');
 const FMP_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-fmp');
 const LONGBRIDGE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-longbridge');
+// 通用加密资讯/资料：和后端 provider 一起装，e2e 才能点到真实回退链。
+const COINDESK_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-coindesk');
+const THEBLOCK_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-theblock');
+const COINGECKO_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-coingecko');
 // 三个「场内 ETF」源:东财(全市场)、上交所、深交所(e2e/providers 里各有一条故事)。
 const EASTMONEY_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-eastmoney');
 const SSE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-sse');
@@ -303,6 +307,9 @@ async function main() {
     runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-ccxt'], { env });
     runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-fmp'], { env });
     runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-longbridge'], { env });
+    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-coindesk'], { env });
+    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-theblock'], { env });
+    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-coingecko'], { env });
     runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-eastmoney'], { env });
     runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-sse'], { env });
     runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-szse'], { env });
@@ -321,6 +328,10 @@ async function main() {
     run('dsh', ['plugin', '--profile', 'web', 'add', FMP_DIR], { env });
     // 长桥:OAuth token 或 Legacy API Key 只经启动环境传给宿主,不写进 profile/设置文件。
     run('dsh', ['plugin', '--profile', 'web', 'add', LONGBRIDGE_DIR], { env });
+    // 通用加密资讯/资料:CoinDesk/The Block 走 RSS，CoinGecko 走公共 API；无需 Key。
+    run('dsh', ['plugin', '--profile', 'web', 'add', COINDESK_DIR], { env });
+    run('dsh', ['plugin', '--profile', 'web', 'add', THEBLOCK_DIR], { env });
+    run('dsh', ['plugin', '--profile', 'web', 'add', COINGECKO_DIR], { env });
     // 场内 ETF 的三个源:目录来自交易所/东财的公开端点。
     run('dsh', ['plugin', '--profile', 'web', 'add', EASTMONEY_DIR], { env });
     run('dsh', ['plugin', '--profile', 'web', 'add', SSE_DIR], { env });
