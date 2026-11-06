@@ -9,7 +9,7 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import {
   INVEST_API_VERSION,
   ROUTE_PREFIX,
@@ -85,16 +85,19 @@ interface CallResult extends FakeResponse {
 }
 
 /**
- * 发一次**异步**请求:带头、带体,并等处理器自己的 Promise。
+ * 起一次**异步**请求:响应替身立刻可用,`done` 才是处理器自己的 Promise。
  *
- * 与 `call` 分开而不是把它改宽:既有用例都在同步读 `res`,把 `call` 改成 async
- * 会逼它们全部加 `await`(漏一处就是恒真断言)。异步路由(POST 读体、动作派发)
- * 用这个。
+ * 分成「启动」与「等完」两步,是为了能在这两者之间触发断连:close 监听器由
+ * 处理器在派发**期间**登记,而 `request` 要等处理器返回才交出响应替身 ——
+ * 只有 `request` 的话,断连永远来不及发生。
  * @param handler - 路由处理器。
  * @param options - 方法 / URL / 远端地址 / 头 / 体。
- * @returns 响应替身,可手动触发 close。
+ * @returns 响应替身(可手动触发 close)与处理器跑完的 Promise。
  */
-async function request(handler: Handler, options: CallOptions = {}): Promise<CallResult> {
+function start(
+  handler: Handler,
+  options: CallOptions = {},
+): { res: CallResult; done: Promise<CallResult> } {
   const closeListeners: Array<() => void> = [];
   const res: CallResult = {
     statusCode: 0,
@@ -141,8 +144,21 @@ async function request(handler: Handler, options: CallOptions = {}): Promise<Cal
     if (bytes.length > half) for (const listener of listeners.get('data') ?? []) listener(bytes.subarray(half));
     for (const listener of listeners.get('end') ?? []) listener();
   });
-  await done;
-  return res;
+  return { res, done: Promise.resolve(done).then(() => res) };
+}
+
+/**
+ * 发一次**异步**请求:带头、带体,并等处理器自己的 Promise。
+ *
+ * 与 `call` 分开而不是把它改宽:既有用例都在同步读 `res`,把 `call` 改成 async
+ * 会逼它们全部加 `await`(漏一处就是恒真断言)。异步路由(POST 读体、动作派发)
+ * 用这个。
+ * @param handler - 路由处理器。
+ * @param options - 方法 / URL / 远端地址 / 头 / 体。
+ * @returns 响应替身,可手动触发 close。
+ */
+async function request(handler: Handler, options: CallOptions = {}): Promise<CallResult> {
+  return start(handler, options).done;
 }
 
 /** 解析 JSON 响应体。 */
@@ -305,17 +321,19 @@ describe('GET /actions', () => {
       // 读侧用例不派发;派发面归 POST /actions/:name。
       run: async () => failure('not-implemented', 'GET /actions 不派发动作。'),
     };
-    const res = await request(createInvestHandler(DEFAULT_PREFS, undefined, { actions }), {
+    const res = await request(createInvestHandler(DEFAULT_PREFS, undefined, { actions, cliToken: 't' }), {
       url: '/actions',
-      // 本任务还没有令牌门;头先带上,补门时这条用例不用改。
+      // 读侧也过令牌门:头带上端点记录里的那个值。
       headers: { 'x-dsh-invest-token': 't' },
     });
     expect(res.statusCode).toBe(200);
     const body = json(res);
-    expect(body.apiVersion).toBe(INVEST_API_VERSION);
+    // wire 上的主版本是数字 1:常量与它必须同值,但断言不能只比较常量自己。
+    expect(INVEST_API_VERSION).toBe(1);
+    expect(body.apiVersion).toBe(1);
     const host = body.host as unknown as { version?: string; build?: string };
     expect(host.version).toBe(INVEST_IDENTITY.version);
-    expect(typeof host.build).toBe('string');
+    expect(host.build).toBeTruthy();
     const listed = body.actions as unknown as Array<{ side: string; name: string }>;
     expect(listed.every((action) => action.side === 'host')).toBe(true);
     expect(listed.some((action) => action.name === 'settings.get')).toBe(true);
@@ -329,10 +347,186 @@ describe('GET /actions', () => {
   });
 });
 
+describe('POST /actions/:name', () => {
+  /** 动作有没有真的跑起来 —— 令牌门拒绝时它必须还是 false。 */
+  let ran = false;
+  /** `echo.signal` 收到的取消信号。 */
+  let seenSignal: AbortSignal | undefined;
+
+  const registry = createActionRegistry();
+  registry.register({
+    name: 'echo.ctx',
+    side: 'host',
+    title: '回显上下文',
+    args: {},
+    idempotency: 'pure',
+    run: async (args, context) => {
+      ran = true;
+      return {
+        ...(args as Record<string, unknown>),
+        cwd: context?.cwd,
+        sessionId: context?.sessionId,
+      };
+    },
+  });
+  registry.register({
+    name: 'echo.signal',
+    side: 'host',
+    title: '回显取消信号',
+    args: {},
+    idempotency: 'pure',
+    run: async (_args, context) => {
+      seenSignal = context?.signal;
+      await new Promise((resolve) => { setTimeout(resolve, 20); });
+      return { ok: true };
+    },
+  });
+  // 客户端动作没有 HTTP 执行体:派发它只能得到一个说不清的失败。
+  registry.register({
+    name: 'chart.set_symbol',
+    side: 'client',
+    title: '切换标的',
+    args: {},
+    idempotency: 'mutable',
+    run: async () => undefined,
+  });
+
+  /*
+   * 宿主动作面的替身。未知与客户端动作折成 `action-unknown` 是**契约**
+   * (见 `HostActionFace.run` 的 JSDoc),生产实现照做 —— 这里重复的是契约,不是实现。
+   */
+  const actions: HostActionFace = {
+    manifest: () => registry.list(),
+    run: async (name, args, context) => {
+      const action = registry.get(name);
+      if (action === undefined || action.side !== 'host') {
+        return failure('action-unknown', `没有这个宿主动作:${name}。`);
+      }
+      return { ok: true, result: await action.run(args, context) };
+    },
+  };
+  const actionHandler = createInvestHandler(DEFAULT_PREFS, undefined, { actions, cliToken: 't' });
+
+  /** 一次带令牌的派发请求;`headers` 可覆盖默认头(用来测内容类型)。 */
+  const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+    request(actionHandler as Handler, {
+      method: 'POST',
+      url: path,
+      headers: { 'content-type': 'application/json', 'x-dsh-invest-token': 't', ...headers },
+      body: JSON.stringify(body),
+    });
+
+  test('派发宿主动作并把 cwd/sessionId 放进上下文', async () => {
+    const res = await post('/actions/echo.ctx', { args: { x: 1 }, cwd: '/tmp/ws', sessionId: 's1' });
+    expect(JSON.parse(res.body)).toEqual({
+      ok: true,
+      result: { x: 1, cwd: '/tmp/ws', sessionId: 's1' },
+    });
+  });
+
+  test('没有这个动作 → 200 + action-unknown（不是 404）', async () => {
+    const res = await post('/actions/nope.nope', { args: {} });
+    // 404 在这套契约里只表示「宿主太旧」;拼错一个名字不该被报成「请升级宿主」。
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body)).toMatchObject({ ok: false, code: 'action-unknown' });
+  });
+
+  test('客户端动作不在派发面 → 200 + action-unknown', async () => {
+    const res = await post('/actions/chart.set_symbol', { args: {} });
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body)).toMatchObject({ ok: false, code: 'action-unknown' });
+  });
+
+  test('缺令牌 / 令牌不对 → 403，且不执行动作；GET /actions 同样要令牌', async () => {
+    ran = false;
+    const missing = await request(actionHandler as Handler, {
+      method: 'POST', url: '/actions/echo.ctx',
+      headers: { 'content-type': 'application/json' }, body: '{}',
+    });
+    expect(missing.statusCode).toBe(403);
+    const wrong = await request(actionHandler as Handler, {
+      method: 'POST', url: '/actions/echo.ctx',
+      headers: { 'content-type': 'application/json', 'x-dsh-invest-token': 'nope' }, body: '{}',
+    });
+    expect(wrong.statusCode).toBe(403);
+    expect(ran).toBe(false);
+    const listing = await request(actionHandler as Handler, { url: '/actions' });
+    expect(listing.statusCode).toBe(403);
+    // 门不是把路由整个关掉:令牌对上时读侧照常放行。
+    const granted = await request(actionHandler as Handler, {
+      url: '/actions', headers: { 'x-dsh-invest-token': 't' },
+    });
+    expect(granted.statusCode).toBe(200);
+  });
+
+  test('本部署没有令牌 → 503（不是放行）', async () => {
+    const noToken = createInvestHandler(DEFAULT_PREFS, undefined, { actions });
+    const res = await request(noToken as Handler, {
+      method: 'POST', url: '/actions/echo.ctx',
+      headers: { 'content-type': 'application/json' }, body: '{}',
+    });
+    expect(res.statusCode).toBe(503);
+    expect((JSON.parse(res.body) as { code?: string }).code).toBe('not-implemented');
+  });
+
+  test('非 application/json → 415（跨源表单挡在这里）', async () => {
+    const res = await request(actionHandler as Handler, {
+      method: 'POST', url: '/actions/echo.ctx',
+      headers: { 'content-type': 'text/plain', 'x-dsh-invest-token': 't' }, body: '{}',
+    });
+    expect(res.statusCode).toBe(415);
+    expect((JSON.parse(res.body) as { code?: string }).code).toBe('unsupported-media-type');
+  });
+
+  test('带 charset 的 application/json 仍然放行', async () => {
+    const res = await post('/actions/echo.ctx', { args: { x: 1 } }, {
+      'content-type': 'application/json; charset=utf-8',
+    });
+    expect(res.statusCode).toBe(200);
+  });
+
+  test('请求体不是合法 JSON → 400 bad-args', async () => {
+    const res = await request(actionHandler as Handler, {
+      method: 'POST', url: '/actions/echo.ctx',
+      headers: { 'content-type': 'application/json', 'x-dsh-invest-token': 't' },
+      body: '{oops',
+    });
+    expect(res.statusCode).toBe(400);
+    expect((JSON.parse(res.body) as { code?: string }).code).toBe('bad-args');
+  });
+
+  test('请求体超过 1 MB → 413 payload-too-large', async () => {
+    const res = await post('/actions/echo.ctx', { args: 'x'.repeat(1024 * 1024) });
+    expect(res.statusCode).toBe(413);
+    expect((JSON.parse(res.body) as { code?: string }).code).toBe('payload-too-large');
+  });
+
+  test('客户端断开连接时动作收到已 abort 的 signal', async () => {
+    seenSignal = undefined;
+    const started = start(actionHandler as Handler, {
+      method: 'POST', url: '/actions/echo.signal',
+      headers: { 'content-type': 'application/json', 'x-dsh-invest-token': 't' },
+      body: '{}',
+    });
+    // 等它真的跑起来(取消监听器必须在 run 之前装好),再断连。
+    await vi.waitFor(() => expect(seenSignal).toBeDefined());
+    started.res.fireClose();
+    await vi.waitFor(() => expect(seenSignal?.aborted).toBe(true));
+    await started.done;
+  });
+});
+
 describe('访问门(安全边界)', () => {
   test('非 loopback 一律 403', () => {
     expect(call(handler, { url: '/stages', address: '10.0.0.5' }).statusCode).toBe(403);
     expect(call(handler, { url: '/health', address: '192.168.1.2' }).statusCode).toBe(403);
+  });
+
+  test('/actions 也过 loopback 门（CLI 面不能从局域网调用）', () => {
+    expect(call(handler, { url: '/actions', address: '10.0.0.5' }).statusCode).toBe(403);
+    // POST 的 403 在方法/内容类型门之前:非本机调用方问不出这个端点的任何约束。
+    expect(call(handler, { method: 'POST', url: '/actions/echo.ctx', address: '10.0.0.5' }).statusCode)
+      .toBe(403);
   });
 
   test('读不到远端地址时拒绝,不做放行降级', () => {
