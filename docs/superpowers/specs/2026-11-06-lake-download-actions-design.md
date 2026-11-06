@@ -127,8 +127,8 @@ interface Selector =
   （否则 agent 会把「追到最新」写成固定终点）。
 - `selector` 与顶层 `symbols` 二选一，后者是 `{kind:'list'}` 的糖。
 - `kinds` 默认 `['trade']`，`tfs` 默认 `['1d']`；必须在市场能力内。
-- `all/rank` 由服务端解析并按 `INTENT_MAX_SERIES` 截断；返回里必须带
-  `truncated: true/false`，不能静默少下。
+- `all/rank` 由服务端解析；**不按标的数/序列数截断**。全市场 5222 个标的是合法
+  Intent，资源压力由调度器每 tick 的窗口/权重配额吸收。
 - `requestId` 由 agent 生成；重放返回同一 Intent（`created:false`）。
 - 返回创建后的**单条 Intent 摘要**：
 
@@ -343,7 +343,7 @@ download.status {intentId:"in_..."}   // 没到 terminal 再看缺口/失败
 
 1. 注册表：15 个动作名字唯一、`side=host`、写动作 class/displayAt、timeout 有值。
 2. `create`：static 缺 to、latest 带 to、selector 与 symbols 同时给、市场不存在、
-   `requestId` 重放 `created:false`、`all` 截断 `truncated:true`。
+   `requestId` 重放 `created:false`、`all` 不截断（5222 个标的也接受）。
 3. `list/status/series`：分页 cursor、limit 上限、series 截断标记、无 attempts 时 null。
 4. 控制：pause/resume/retry/delete 幂等；delete 不存在返回 deleted:false；
    extend static 旧 Intent 暂停、新 Intent 指向更远 to。
@@ -372,5 +372,4 @@ E2E（可选，一条）：agent 通过 `invest_action` 建一条 7d/1h 下载�
   tool 文案与 HTTP 409 映射同步。
 - **多工作区**：v1 动作与 UI 同根；跨工作区下载需宿主提供 `cwd -> lake deps` 映射，
   在此之前不要用 `context.cwd` 拼路径。
-- **`selector.all` 的实际截断上限**：沿用 `INTENT_MAX_SERIES`，但动作返回
-  `truncated`；如果用户要全市场，应显式分批，不要静默。
+- **`selector.all` 不截断：全市场标的全部进入 Intent；动作返回 `truncated:false`。

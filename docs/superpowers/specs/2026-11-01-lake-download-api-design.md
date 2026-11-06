@@ -213,7 +213,8 @@ Body 相同：
 - `static` 必须给 `to`；`latest/follow` 必须不给。
 - `selector`：`{"kind":"list","symbols":[…]}` / `{"kind":"all"}` / `{"kind":"rank","rank":50,"order":"volume"}`。
 - 三个入口共用同一个校验/归一实现（同一函数），只是固定 Target 分支。
-- 上限：`symbols ≤ 5000`、`series ≤ 50000`。
+- 不按标的数/序列数拒绝 Intent：全市场 5222 个标的是合法输入。资源压力由调度器
+  每 tick 的窗口/权重配额吸收，而不是把一条合法 Intent 变成 400。
 - `requestId` 持久化幂等。
 
 响应 `202`：`{ "intent": { "id": "in_…", "state": "queued", "symbols": 533, "series": 1066 } }`
