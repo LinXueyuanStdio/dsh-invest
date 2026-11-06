@@ -156,8 +156,7 @@ DSH_E2E_PATH=e2e/download-historical-data node scripts/e2e.mjs
 修复：每拍按 `ceil(perTick / 有活的 Intent 数)` 给每条 Intent 配额，至少 1；单 Intent
 仍是完整 `perTick`。测试 `多个 Intent 共享 perTick 时每条都有配额`。
 
-**仍待产品化**：ccxt 的 symbol 是 URL 编码的（`ACH%2FUSDT`），卡片/详情应显示解码后的
-交易对；FMP/未安装 provider 的错误需要从市场列表或新建表单就提示，而不是到 create 才 400。
+**已补产品化**：ccxt 的 symbol 是 URL 编码的（`ACH%2FUSDT`），卡片/详情已用 `displaySymbol` 解码显示；FMP/未安装 provider 的错误仍需要从市场列表或新建表单提前提示，而不是到 create 才 400。
 
 **任务卡状态口径**：`TaskView.state` 对 `all`/`rank` 按自己的覆盖判定；`IntentView.state`
 仍是整条 Intent 的结论。两者不能互相冒充。

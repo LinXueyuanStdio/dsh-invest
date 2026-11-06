@@ -40,7 +40,7 @@ import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { Search } from 'lucide-react';
 import { Button, Input, Pill, Tag } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { IntentState } from '../../downloads-api.ts';
-import { formatDuration, groupTasksByVenue, type TaskView, type VenueTaskView } from '../../downloads-workspace.ts';
+import { displaySymbol, formatDuration, groupTasksByVenue, type TaskView, type VenueTaskView } from '../../downloads-workspace.ts';
 import type { Translate } from '../../i18n.ts';
 
 /** 每页渲染多少张卡。 */
@@ -161,7 +161,7 @@ export function TaskList({
   const visible = useMemo(() => {
     const filtered = activeTasks.filter((task) =>
       (stateFilter === 'all' || task.state === stateFilter)
-      && (needle === '' || task.symbol.toLowerCase().includes(needle)
+      && (needle === '' || displaySymbol(task.symbol).toLowerCase().includes(needle)
         || task.venue.toLowerCase().includes(needle)
         || task.marketType.toLowerCase().includes(needle)));
     return [...filtered].sort((left, right) =>
@@ -458,7 +458,7 @@ function TaskCard({ t, task, now, readOnly, onPause, onResume, onRetry, onDetail
           title={t('downloads.detail')}
           onClick={() => { onDetail(task.taskId); }}
         >
-          {task.symbol}
+          {displaySymbol(task.symbol)}
         </button>
         <Tag tone={tagToneOf(task.state)} className="dsh-invest-downloads-state">
           {t(`downloads.state.${task.state}`)}

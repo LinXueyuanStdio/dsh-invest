@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   formatBytes,
   formatDuration,
+  displaySymbol,
   groupTasksByVenue,
   projectTasks,
 } from '../../src/client/downloads-workspace.ts';
@@ -76,6 +77,13 @@ function deepFreeze<T>(value: T): T {
   }
   return value;
 }
+
+describe('displaySymbol', () => {
+  it('解码 ccxt 路径编码，非法编码原样返回', () => {
+    expect(displaySymbol('ACH%2FUSDT')).toBe('ACH/USDT');
+    expect(displaySymbol('BAD%ZZ')).toBe('BAD%ZZ');
+  });
+});
 
 describe('groupTasksByVenue', () => {
   it('同一 venue 的多个标的合成一张卡，进度按全组算、done 只进 active 之外的成员', () => {

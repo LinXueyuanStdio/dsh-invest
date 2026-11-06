@@ -189,6 +189,15 @@ const BLOCKED_REASON_RANK: Readonly<Record<BlockedReason, number>> = {
   unsupported: 2,
 };
 
+/** 展示用标的：ccxt 的 symbol 在路径里是 URL 编码的（`ACH%2FUSDT`），UI 显示解码值。 */
+export function displaySymbol(symbol: string): string {
+  try {
+    return decodeURIComponent(symbol);
+  } catch {
+    return symbol;
+  }
+}
+
 /** 一个任务组：同一 `(venue, marketType, symbol)` 下的 Intent 与序列行。 */
 interface TaskGroup {
   readonly venue: string;
