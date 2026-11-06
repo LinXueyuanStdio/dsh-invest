@@ -94,7 +94,7 @@ export interface SchedulerOptions {
   readonly record?: typeof recordBars;
   readonly now?: () => number;
   readonly warn?: (message: string) => void;
-  /** 一轮最多执行多少次取数（失败也算）。缺省 20；市场权重桶仍是硬上限。 */
+  /** 一轮最多执行多少次取数（失败也算）。缺省 50；市场权重桶仍是硬上限（腾讯 60/min，50 留余量）。 */
   readonly perTick?: number;
   /**
    * 每个 Intent 每轮最多扫多少条序列（每条一次覆盖解析）。缺省 512。
@@ -148,7 +148,7 @@ interface WeightBucket {
   last: number;
 }
 
-const DEFAULT_PER_TICK = 20;
+const DEFAULT_PER_TICK = 50;
 /** 每轮每个 Intent 的默认扫描窗口（见 {@link SchedulerOptions.scanWindow}）。 */
 const DEFAULT_SCAN_WINDOW = 512;
 /** 429 没给 `retryAfterMs` 时的退避。 */
