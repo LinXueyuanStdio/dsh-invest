@@ -574,13 +574,12 @@ describe('DownloadsPage 任务列表', () => {
     }).api);
 
     expect(view.query('[data-testid="downloads-venue-list"]')).not.toBeNull();
-    const settled = view.query('[data-testid="downloads-task-settled"]');
-    expect(settled?.textContent).toContain(interpolate(DICT_ZH['downloads.task.settled'], { count: 1 }));
-
-    // 已完成卡在折叠区里，耗时定格(finishedAt - startedAt = 90s)，不跟着 now 变。
-    expect(settled?.textContent).toContain(interpolate(DICT_ZH['downloads.task.elapsed'], { duration: '1m 30s' }));
-    expect(settled?.textContent).toContain('all series complete');
-    expect(settled?.querySelector('[data-action="pause"]')).toBeNull();
+    // done 标的与 running 同 venue：它属于进行中组的成员，不再进「已完成」折叠区。
+    expect(view.query('[data-testid="downloads-task-settled"]')).toBeNull();
+    const doneCard = view.query('[data-task-id="task:binance:usdm:BTCUSDT"]');
+    expect(doneCard?.textContent).toContain(interpolate(DICT_ZH['downloads.task.elapsed'], { duration: '1m 30s' }));
+    expect(doneCard?.textContent).toContain('all series complete');
+    expect(doneCard?.querySelector('[data-action="pause"]')).toBeNull();
     // 进行中卡显示最近一次尝试的原因(detail 在没有结算 detail 时回退到它)。
     expect(view.text()).toContain('429 too many requests');
     expect(view.query('[data-testid="downloads-card-detail"]')).not.toBeNull();
@@ -605,9 +604,12 @@ describe('DownloadsPage 任务列表', () => {
       ],
     }).api);
 
-    // 50 个进行中 + 1 个完成：进行中组画前 50，完成卡只进折叠区。
+    // 51 个标的的组默认收起；展开后画前 50，done 仍是成员，不重复进折叠区。
+    await click(view, 'button[data-action="venue-members"]');
     expect(view.query('[data-testid="downloads-venue-members"]')?.querySelectorAll('[data-task-id]')).toHaveLength(50);
-    expect(view.query('[data-testid="downloads-task-settled"]')?.querySelectorAll('[data-task-id]')).toHaveLength(1);
+    expect(view.query('[data-testid="downloads-task-settled"]')).toBeNull();
+    await click(view, 'button[data-action="venue-more"]');
+    expect(view.query('[data-testid="downloads-venue-members"]')?.querySelectorAll('[data-task-id]')).toHaveLength(51);
 
     view.unmount();
   });

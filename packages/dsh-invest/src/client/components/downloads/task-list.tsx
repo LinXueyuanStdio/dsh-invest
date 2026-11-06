@@ -170,8 +170,6 @@ export function TaskList({
     [intents, activeTasks.length],
   );
 
-  const completedTasks = useMemo(() => tasks.filter((task) => task.state === 'done'), [tasks]);
-
   const visible = useMemo(() => {
     const filtered = activeTasks.filter((task) =>
       (stateFilter === 'all' || task.state === stateFilter)
@@ -185,6 +183,12 @@ export function TaskList({
       || (left.symbol < right.symbol ? -1 : left.symbol > right.symbol ? 1 : 0));
   }, [activeTasks, needle, stateFilter]);
 
+  const memberTasks = useMemo(() => tasks.filter((task) =>
+    (stateFilter === 'all' || task.state === stateFilter)
+    && (needle === '' || displaySymbol(task.symbol).toLowerCase().includes(needle)
+      || task.venue.toLowerCase().includes(needle)
+      || task.marketType.toLowerCase().includes(needle))), [needle, stateFilter, tasks]);
+
   const visibleIntents = useMemo(() => intents.filter((intent) =>
     intent.state !== 'done'
     && (stateFilter === 'all' || intent.state === stateFilter)
@@ -192,10 +196,22 @@ export function TaskList({
       || intent.marketType.toLowerCase().includes(needle)
       || intent.selector.symbols.some((symbol) => displaySymbol(symbol).toLowerCase().includes(needle)))),
   [intents, needle, stateFilter]);
+  /*
+   * 成员用**全部已加载任务**，不只 active：大组首屏 200 个标的可能都已 done，
+   * 只传 active 会让「展开标的」永远空。组状态仍由 Intent 投影决定。
+   */
   const groups = useMemo(
-    () => groupTasksByVenue(visible, visibleIntents).filter((group) => group.state !== 'done'),
-    [visible, visibleIntents],
+    () => groupTasksByVenue(memberTasks, visibleIntents).filter((group) => group.state !== 'done'),
+    [memberTasks, visibleIntents],
   );
+  /*
+   * 进行中 venue 的成员 already 在展开区里；同一张 done 卡不能再出现在
+   * 「已完成」折叠区（DOM 里会重复，用户展开也会看到两份）。
+   */
+  const completedTasks = useMemo(() => {
+    const rendered = new Set(groups.flatMap((group) => group.tasks.map((task) => task.taskId)));
+    return tasks.filter((task) => task.state === 'done' && !rendered.has(task.taskId));
+  }, [groups, tasks]);
   const now = useNow(groups.length > 0);
 
   if (tasks.length === 0) {
@@ -351,17 +367,17 @@ function VenueCard({
   t, group, now, readOnly, onPause, onResume, onRetry, onDetail, rates,
 }: VenueCardProps): ReactElement {
   // 小组默认展开；全市场那种 5000 标的的组默认收起，只留一张 venue 卡。
-  const [open, setOpen] = useState(group.activeTasks.length <= PAGE_SIZE);
+  const [open, setOpen] = useState(group.tasks.length <= PAGE_SIZE);
   const [shown, setShown] = useState(PAGE_SIZE);
   useEffect(() => {
     // 搜索/筛选把组缩到一屏时自动展开；大组仍保持收起。
-    if (group.activeTasks.length <= PAGE_SIZE) setOpen(true);
-  }, [group.activeTasks.length]);
+    if (group.tasks.length <= PAGE_SIZE) setOpen(true);
+  }, [group.tasks.length]);
   const actions = actionsOf(group.state);
   const speed = group.intentIds.reduce((sum, id) => sum + (rates?.get(id) ?? 0), 0);
   const lastAge = group.lastAttempt === undefined ? undefined : Math.max(0, now - group.lastAttempt.at);
-  const children = group.activeTasks.slice(0, shown);
-  const hiddenChildren = group.activeTasks.length - children.length;
+  const children = group.tasks.slice(0, shown);
+  const hiddenChildren = group.tasks.length - children.length;
   return (
     <li className="dsh-invest-downloads-venue" data-venue={group.venue} data-state={group.state}>
       <div className="dsh-invest-downloads-venue-head">
