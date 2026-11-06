@@ -147,6 +147,8 @@ export function createWorkspaceResolver(deps: WorkspaceResolverDeps = {}): Works
   const warn = deps.warn ?? (() => { /* 没有诊断出口时静默 */ });
   const envOf = deps.env ?? (() => process.env.DSH_INVEST_WORKSPACE);
   const cwdOf = deps.cwd ?? (() => process.cwd());
+  /** 没有会话时的回退每个 resolver 只吼一次：轮询接口会把它刷成日志洪水。 */
+  let fallbackWarned = false;
 
   /**
    * 尽力规范化。
@@ -200,10 +202,13 @@ export function createWorkspaceResolver(deps: WorkspaceResolverDeps = {}): Works
       if (configured !== undefined) return configured;
 
       const fallback = cwdOf();
-      warn(
-        `[dsh-invest] 拿不到会话工作区,回退到 process.cwd()(${fallback}):`
-        + 'chart.json 与截图可能落在错误的位置(检查 sessions 服务或 x-dsh-invest-session 头)。',
-      );
+      if (!fallbackWarned) {
+        fallbackWarned = true;
+        warn(
+          `[dsh-invest] 拿不到会话工作区,回退到 process.cwd()(${fallback}):`
+          + 'chart.json 与截图可能落在错误的位置(检查 sessions 服务或 x-dsh-invest-session 头)。',
+        );
+      }
       return fallback;
     },
   };
