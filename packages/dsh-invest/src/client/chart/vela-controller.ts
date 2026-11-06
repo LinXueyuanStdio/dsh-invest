@@ -367,6 +367,8 @@ export function createVelaController(
   let stopContributions: (() => void) | undefined;
   /** 插件标记的句柄（换市场后重铺）。 */
   let contributionMarks: ReturnType<typeof createMarksApi> | undefined;
+  /** 重新应用贡献（语言变了:标题/文案要按新语言重算）。 */
+  let refreshContributions: (() => void) | undefined;
   let cell: ChartCell | undefined;
   let observer: MutationObserver | undefined;
   let unsubscribeStudies: (() => void) | undefined;
@@ -779,7 +781,7 @@ export function createVelaController(
           }
         }
       };
-      stopContributions = startChartContributions({
+      const bootContributions = (): (() => void) => startChartContributions({
         seams: {
           ...velaSeams,
           keybinding: {
@@ -826,6 +828,11 @@ export function createVelaController(
           return strip === undefined ? () => {} : strip.call(ctx, element);
         },
       });
+      stopContributions = bootContributions();
+      refreshContributions = () => {
+        stopContributions?.();
+        stopContributions = bootContributions();
+      };
       // 注册名原样入账(与 `ensureProviders` 同一个键):改大小写会让同一个源被登记两次。
       for (const key of Object.keys(options.providers)) registeredProviders.add(key);
 
@@ -969,6 +976,7 @@ export function createVelaController(
       unsubscribeReplay = undefined;
       stopContributions?.();
       stopContributions = undefined;
+      refreshContributions = undefined;
       contributionMarks = undefined;
       workspace?.destroy();
       workspace = undefined;
@@ -1012,6 +1020,10 @@ export function createVelaController(
 
     ensureProviders(providerIds) {
       registerAll(providerIds);
+    },
+
+    refreshContributions() {
+      refreshContributions?.();
     },
 
     async runScript(source): Promise<IndicatorOutput> {
