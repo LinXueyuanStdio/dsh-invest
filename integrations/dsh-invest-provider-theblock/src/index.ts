@@ -1,0 +1,50 @@
+/**
+ * 宿主半入口:把 The Block 的加密资讯注册进核心的微内核。
+ *
+ * 只面向一个面:
+ *
+ *  · `investDetails` —— 标的详情的 `news` provider(`theblock:news`)
+ *
+ * 本模块**不** value-import 核心,也不被核心 import —— 两侧只共享类型契约。
+ * 核心不认识 The Block;缺了这个包,详情面板的资讯 tab 只会显示其它 provider
+ * (如 Binance 公告)或空态。
+ *
+ * 没有 API Key、没有配置项、没有浏览器半。
+ *
+ * @module dsh-invest-provider-theblock
+ */
+
+import { theBlockNewsProvider } from './host/detail.ts';
+import { PLUGIN_NAME } from './shared/descriptor.ts';
+import { registerDetails, type CtxLike } from './shared/register.ts';
+
+export { theBlockNewsProvider } from './host/detail.ts';
+export type { ParsedTheBlockNews, TheBlockDetailOptions } from './host/detail.ts';
+export { parseRssItems, plainText, decodeEntities } from './host/rss.ts';
+export type { RssItem } from './host/rss.ts';
+export { baseAssetOf, cryptoPairOf, isCryptoVenue, titleMatches } from './host/symbol.ts';
+export {
+  DEFAULT_LIMIT,
+  DETAIL_LABEL,
+  LOG_PREFIX,
+  MAX_LIMIT,
+  NEWS_SOURCE,
+  PLUGIN_NAME,
+  PRIORITY,
+  PROVIDER_ID,
+  RSS_URL,
+} from './shared/descriptor.ts';
+
+/** 插件名(宿主 loader 诊断用)。 */
+export const name = PLUGIN_NAME;
+
+/**
+ * 插件入口。
+ *
+ * 服务缺席/形状不符/重复注册都只告警:这是一个可选的资讯源,它失败不该把宿主
+ * 启动链拖下去。
+ * @param ctx - 宿主插件 context。
+ */
+export function apply(ctx: CtxLike): void {
+  registerDetails(ctx, [theBlockNewsProvider()]);
+}
