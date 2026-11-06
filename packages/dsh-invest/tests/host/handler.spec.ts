@@ -366,8 +366,16 @@ describe('GET /actions', () => {
     });
     expect(res.statusCode).toBe(503);
     expect(json(res)['code']).toBe('not-implemented');
-    // 令牌门那句带「(缺少令牌)」;这里必须是动作面缺席那句。
-    expect(String(json(res)['message'])).not.toContain('缺少令牌');
+    /*
+     * 同一个处理器、错令牌 → 403:证明令牌门在这条用例里是活的,503 只可能来自
+     * 动作面缺席。按状态码而不是按文案区分两道门 —— 文案不是契约。
+     */
+    const wrong = await request(noFace as Handler, {
+      url: '/actions',
+      headers: { 'x-dsh-invest-token': 'nope' },
+    });
+    expect(wrong.statusCode).toBe(403);
+    expect(json(wrong)['code']).toBe('forbidden');
   });
 });
 
