@@ -281,3 +281,13 @@ it('--args 不是 JSON 对象时报错', () => {
   expect(errorOf(buildActionArgs(spec, ['--args', '[]']))).toContain('对象');
   expect(errorOf(buildActionArgs(spec, ['--args']))).toContain('--args');
 });
+
+it('--timeout 0 不是"不设上限"，而是"立刻超时" —— 直接拒绝', () => {
+  const zero = parseGlobal(['--timeout', '0', 'list']);
+  expect(zero).toMatchObject({ error: expect.stringContaining('正毫秒数') });
+  // 负数用 `=` 形式才走得到值校验（空格形式会被"下一个 token 是开关"提前挡掉）。
+  const negative = parseGlobal(['--timeout=-1', 'list']);
+  expect(negative).toMatchObject({ error: expect.stringContaining('正毫秒数') });
+  // start-timeout 0 仍然合法：它的语义是"不等宿主起来"。
+  expect(parseGlobal(['--start-timeout', '0', 'list'])).not.toMatchObject({ error: expect.anything() });
+});

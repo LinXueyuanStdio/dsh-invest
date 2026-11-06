@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { CLI_API_MAJOR, connect, HostError } from '../src/client.ts';
+import { CLI_API_MAJOR, connect, effectiveActionTimeout, HostError } from '../src/client.ts';
 
 const ORIGIN = 'http://127.0.0.1:43120';
 const TOKEN = 'a'.repeat(32);
@@ -220,5 +220,28 @@ it('--timeout：fetch 永不落地时按 unreachable 收场，而不是把命令
   expect(error.kind).toBe('unreachable');
   expect(error.message).toContain('超时');
   // 预算 + 调度宽限,远小于默认的 30s。
+  expect(Date.now() - started).toBeLessThan(2000);
+});
+
+it('动作声明的 timeoutMs 决定传输上限，默认的 30s 不该掐断 60s 的动作', () => {
+  // download.compact 声明 60s：给它的上限必须比它大，否则会把"还在跑"报成"连不上"。
+  expect(effectiveActionTimeout(undefined, 60_000)).toBe(65_000);
+  // 没有动作可问（list/help/doctor）→ undefined，交给连接级默认值。
+  expect(effectiveActionTimeout(undefined, undefined)).toBeUndefined();
+  // 用户显式给了 --timeout 就听用户的。
+  expect(effectiveActionTimeout(5_000, 60_000)).toBe(5_000);
+});
+
+it('单次调用的 timeoutMs 覆盖连接级默认值', async () => {
+  const client = connect(
+    { origin: ORIGIN, token: TOKEN, mode: 'url' },
+    { timeoutMs: 30_000, fetchImpl: () => new Promise<Response>(() => {}) },
+  );
+  const started = Date.now();
+  const error = await failureOf(() =>
+    client.dispatch('download.compact', {}, { cwd: '/tmp/ws' }, { timeoutMs: 40 }),
+  );
+  expect(error.kind).toBe('unreachable');
+  expect(error.message).toContain('40ms');
   expect(Date.now() - started).toBeLessThan(2000);
 });

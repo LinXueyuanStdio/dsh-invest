@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import type { ActionResult, InvestActionInfo } from 'dsh-invest';
 
 import { attach, fail, reportError, workspaceOf, type Attached, type IO } from './attach.ts';
-import type { HostClient } from './client.ts';
+import { effectiveActionTimeout, type HostClient } from './client.ts';
 import { runDoctor, runHelp, runList, runVersion, USAGE } from './commands.ts';
 import { EXIT, exitCodeOfOutcome, outcomeOf, type OUTCOME } from './exit.ts';
 import { buildActionArgs, parseGlobal, RESERVED_FLAGS, type GlobalFlags } from './flags.ts';
@@ -248,6 +248,8 @@ async function runAction(
       action.name,
       built.args,
       sessionId === undefined ? { cwd: workspace } : { cwd: workspace, sessionId },
+      // 动作自己声明了多久就给它多久,否则 60s 的压实动作会被 30s 的传输兜底掐断。
+      { timeoutMs: effectiveActionTimeout(globals.timeoutMs, action.timeoutMs) },
     );
   } catch (error) {
     return reportError(error, io, globals);
