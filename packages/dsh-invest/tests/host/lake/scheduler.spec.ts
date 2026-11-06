@@ -9,6 +9,7 @@ import type { Intent, IntentsFile } from '../../../src/host/lake/intents.ts';
 import { seriesDir, seriesIdOf } from '../../../src/host/lake/paths.ts';
 import { recordBars } from '../../../src/host/lake/record.ts';
 import { createScheduler, type SchedulerOptions } from '../../../src/host/lake/scheduler.ts';
+import { readSettlements } from '../../../src/host/lake/settlements.ts';
 import type { SuppressionsFile } from '../../../src/host/lake/suppressions.ts';
 import { bar, TF_MS, type Bar, type LakeCache, type SeriesKey, type Timeframe } from '../../../src/host/lake/types.ts';
 import { createVenueRegistry, type VenueRegistry } from '../../../src/host/lake/venues/registry.ts';
@@ -497,6 +498,106 @@ describe('lake scheduler', () => {
     expect(fetchBars).toHaveBeenCalledTimes(1);
     expect(fetchBars.mock.calls[0]![0].tf).toBe('5m');
     expect((await readCompletions(root)).items['in_1']).toBeUndefined();
+  });
+
+  /*
+   * 结算（settlement）：一次性 Intent 到达终态的唯一事实。first-wins 由存储层保证，
+   * 这里钉调度器**什么时候**写它 —— 少写会让任务永远显示进行中，多写会把没下完的
+   * 窗口冻结成「已完成」。
+   */
+  it('settles a complete range Intent once', async () => {
+    const scheduler = schedulerOf(driverOf({ fetchBars: async (request) => barsBetween(request) }), fileOf(intent()));
+    await scheduler.tick();
+    await scheduler.tick();
+    const first = (await readSettlements(root)).items['in_1'];
+    expect(first).toMatchObject({ status: 'done', finishedAt: NOW });
+    await scheduler.tick();
+    expect((await readSettlements(root)).items['in_1']?.finishedAt).toBe(NOW);
+  });
+
+  it('does not settle a range Intent with missing coverage', async () => {
+    const scheduler = schedulerOf(driverOf({ fetchBars: async () => ({ records: [] }) }), fileOf(intent()));
+    await scheduler.tick();
+    await scheduler.tick();
+    expect((await readSettlements(root)).items['in_1']).toBeUndefined();
+  });
+
+  it('does not settle a pruned range Intent', async () => {
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars: async (request) => barsBetween(request) }),
+      fileOf(intent({ kinds: ['trade', 'markPrice'] })),
+    );
+    await scheduler.tick();
+    await scheduler.tick();
+    expect((await readSettlements(root)).items['in_1']).toBeUndefined();
+  });
+
+  it('does not settle a follow Intent', async () => {
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars: async (request) => barsBetween(request) }),
+      fileOf(intent({ target: { kind: 'follow', from: T0 } })),
+    );
+    await scheduler.tick();
+    await scheduler.tick();
+    expect((await readSettlements(root)).items['in_1']).toBeUndefined();
+  });
+
+  it('settles a range whose to is off the bar grid', async () => {
+    const fetchBars = vi.fn(async (request: BarRequest) => barsBetween(request));
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars }),
+      // UI 提交的 `to` 是本地日界 / 提交那一刻，通常不落在 UTC 00:00 的日线上。
+      fileOf(intent({ target: { kind: 'range', from: T0, to: T0 + 5 * DAY + 12 * 3_600_000 } })),
+    );
+
+    await scheduler.tick();
+    await scheduler.tick();
+
+    expect((await readSettlements(root)).items['in_1']).toMatchObject({ status: 'done', finishedAt: NOW });
+  });
+
+  it('does not settle a range whose window has not closed yet', async () => {
+    const fetchBars = vi.fn(async (request: BarRequest) => barsBetween(request));
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars }),
+      fileOf(intent({ target: { kind: 'range', from: T0 + 20 * DAY, to: T0 + 25 * DAY } })),
+    );
+
+    await scheduler.tick();
+    await scheduler.tick();
+
+    expect(fetchBars).not.toHaveBeenCalled();
+    expect((await readSettlements(root)).items['in_1']).toBeUndefined();
+  });
+
+  it('settles a latest Intent that already has a completion at its own at', async () => {
+    const key: SeriesKey = {
+      venue: 'binance',
+      marketType: 'usdm',
+      symbol: 'BTCUSDT',
+      kind: 'trade',
+      tf: '1d',
+    };
+    const records: Bar[] = [];
+    for (let time = T0; time <= T0 + 9 * DAY; time += DAY) records.push(bar(time, 1, 1, 1, 1));
+    await recordBars(
+      { root, cache: cacheNow(), warn: () => {}, now: () => NOW },
+      key,
+      records,
+    );
+    // 升级前就追平的 latest：completion 已冻结，结算补在这一刻（不是本 tick 的 NOW）。
+    await setCompletion(root, 'in_1', T0 + 9 * DAY, T0 + DAY);
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars: async (request) => barsBetween(request) }),
+      fileOf(intent({ target: { kind: 'latest', from: T0 } })),
+    );
+
+    await scheduler.tick();
+
+    expect((await readSettlements(root)).items['in_1']).toMatchObject({
+      status: 'done',
+      finishedAt: T0 + DAY,
+    });
   });
 
   it('一个坏序列不阻断另一个', async () => {
