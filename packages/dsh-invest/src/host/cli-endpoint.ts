@@ -12,9 +12,10 @@
  * @module dsh-invest/host/cli-endpoint
  */
 
-import { chmod, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import type { Dirent } from 'node:fs';
+import { chmod, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { dshHome } from './paths.ts';
 
 /** 一份宿主端点记录。CLI 只认这几个字段,加字段等于改契约。 */
 export interface EndpointRecord {
@@ -29,14 +30,13 @@ export interface EndpointRecord {
 }
 
 /**
- * 端点目录:与 `host/lake/paths.ts` 的 `lakeRoot` 同一条 home 解析规则。
+ * 端点目录:与 `lakeRoot` 同一条 home 解析规则(见 `host/paths.ts` 的 `dshHome`)。
  *
- * 这里不复用 `lakeRoot`(它带「工作区优先」与 `lake` 尾段),但 `DSH_HOME ?? ~/.dsh`
- * 这一条必须只有一份理解 —— 两个 home 概念会让 CLI 和宿主各看各的目录。
+ * 这里不复用 `lakeRoot`(它带「工作区优先」与 `lake` 尾段),但 home 必须只有一份
+ * 理解 —— 两个 home 概念会让 CLI 和宿主各看各的目录。
  */
 export function hostsDir(env: NodeJS.ProcessEnv = process.env): string {
-  const home = env.DSH_HOME ?? join(homedir(), '.dsh');
-  return join(home, 'invest', 'hosts');
+  return join(dshHome(env), 'invest', 'hosts');
 }
 
 /**
@@ -70,17 +70,20 @@ async function discard(file: string): Promise<void> {
  *
  * 目录不存在是常态(第一次运行),不是错误。坏 JSON 也算陈旧:它的 pid 已经读不出来,
  * 无法判断死活,而唯一能用到它的地方就是「解析后连上去」。
+ *
+ * 只处理普通文件:一个以 `.json` 结尾的**目录**不是记录,读它必然 `EISDIR`、删它
+ * 必然失败 —— 旧实现每次写入都要在这个名字上重试一遍注定失败的删除。
  */
 export async function pruneEndpoints(dir: string, alive: (pid: number) => boolean = isAlive): Promise<void> {
-  let names: string[];
+  let entries: Dirent[];
   try {
-    names = await readdir(dir);
+    entries = await readdir(dir, { withFileTypes: true });
   } catch {
     return;
   }
-  for (const name of names) {
-    if (!name.endsWith('.json')) continue;
-    const file = join(dir, name);
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.endsWith('.json')) continue;
+    const file = join(dir, entry.name);
     let pid: unknown;
     try {
       pid = (JSON.parse(await readFile(file, 'utf8')) as { pid?: unknown }).pid;
@@ -98,6 +101,11 @@ export async function pruneEndpoints(dir: string, alive: (pid: number) => boolea
  * 先清后写:同目录里的死记录必须在这份新记录可见之前消失,否则 CLI 可能先读到一份
  * 指向死进程的 `origin` 并连失败 —— 那看起来会像「宿主挂了」而不是「记录陈旧」。
  *
+ * **先写 `<pid>.json.tmp` 再改名**:另一个宿主进程可能正在这个目录里 prune,而它按
+ * 「读不成 JSON = 陈旧」删文件。原地写会让它读到半份记录、删掉一份**活**记录
+ * (它自己的下一次写入就会把死记录连根拔掉)。改名之后,`<pid>.json` 从出现那一刻
+ * 就是完整的。
+ *
  * 权限 0600 是硬要求:记录里有 token,而 `$DSH_HOME` 下的目录默认可能是
  * 0755。写后 `chmod` 覆盖同名旧文件的情况(同名旧文件曾是 0644 时,`mode`
  * 只在创建那一刻生效,不改它)。
@@ -111,8 +119,10 @@ export async function writeEndpoint(
   await mkdir(dir, { recursive: true });
   await pruneEndpoints(dir, alive);
   const file = join(dir, `${record.pid}.json`);
-  await writeFile(file, `${JSON.stringify(record)}\n`, { mode: 0o600 });
-  await chmod(file, 0o600);
+  const tmp = `${file}.tmp`;
+  await writeFile(tmp, `${JSON.stringify(record)}\n`, { mode: 0o600 });
+  await chmod(tmp, 0o600);
+  await rename(tmp, file);
   return file;
 }
 
@@ -124,9 +134,9 @@ export async function removeEndpoint(file: string): Promise<void> {
 /**
  * 等到 `getOrigin()` 给出一个 origin。
  *
- * getOrigin 抛错与返回空串都是同一个意思(「宿主还没打印出来」),一律重试;
- * 超时返回 `undefined` 而不是抛错 —— 调用方要决定的是「降级还是报错」,不该由
- * 一个轮询原语替它决定。
+ * getOrigin 抛错与返回空串都是同一个意思(「宿主还没打印出来」),一律重试;只有空白
+ * 的字符串也算没就绪(它不是一个能连的地址)。超时返回 `undefined` 而不是抛错 ——
+ * 调用方要决定的是「降级还是报错」,不该由一个轮询原语替它决定。
  */
 export async function waitForOrigin(
   getOrigin: () => string,
@@ -139,7 +149,7 @@ export async function waitForOrigin(
   for (;;) {
     try {
       const origin = getOrigin();
-      if (origin !== '') return origin;
+      if (origin.trim() !== '') return origin;
     } catch {
       /* 还没出现,继续等 */
     }

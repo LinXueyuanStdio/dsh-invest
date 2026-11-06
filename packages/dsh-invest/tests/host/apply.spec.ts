@@ -1,0 +1,241 @@
+/**
+ * apply 的 CLI 接线:令牌、端点记录与 extras。
+ *
+ * 这里断的不是路由行为(`handler.spec.ts` 已经覆盖),而是**装配**:
+ * webServer 到位后记录真的落到 `$DSH_HOME`,`/actions` 真的拿这份令牌放行,
+ * dispose 后记录真的消失。记录是两个进程之间唯一的通道,内存里接对了不算数 ——
+ * CLI 只看磁盘。
+ * @module tests/host/apply
+ */
+
+import { existsSync } from 'node:fs';
+import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { apply, actionFaceOf, type EndpointRecord } from '../../src/index.ts';
+import { createActionRegistry } from '../../src/shared/actions/registry.ts';
+
+/** `apply` 的 ctx 参数(宿主契约没有单独导出,从签名取)。 */
+type ApplyCtx = Parameters<typeof apply>[0];
+
+/** 注册进来的路由。 */
+interface Route {
+  kind: 'prefix' | 'exact';
+  path: string;
+  handler: (req: unknown, res: unknown) => void | Promise<void>;
+}
+
+/** 响应替身。 */
+interface FakeResponse {
+  statusCode: number;
+  headers: Record<string, string>;
+  body: string;
+}
+
+/** 用例的临时 `DSH_HOME`(也是 `DSH_INVEST_WORKSPACE`,让工作区不取决于 cwd)。 */
+let home = '';
+/** 用例开始前的环境变量,结束时原样还回去。 */
+let savedHome: string | undefined;
+let savedWorkspace: string | undefined;
+/** 本用例的 ctx;`afterEach` 兜底清理,断言中途失败也不留后台句柄。 */
+let ctx: ReturnType<typeof fakeCtx> | undefined;
+
+/**
+ * 最小宿主 ctx。
+ *
+ * `inject` 只在 webServer 这条上真的调用回调 —— 其余接缝(sessions / storageDomain /
+ * tools)在单测里本就缺席,apply 必须照常返回,不能因为它们 pending。
+ * @param hasOrigin - 替身 webServer 是否提供 `getOrigin()`(老宿主没有它)。
+ * @returns 可调用的 ctx 与它注册的路由。
+ */
+function fakeCtx(hasOrigin = true) {
+  const routes: Route[] = [];
+  const cleanups: Array<() => void> = [];
+  const webServer = {
+    register(route: Route): () => void {
+      routes.push(route);
+      return () => {};
+    },
+    registerUpgrade(_route: { path: string; handler: (...args: unknown[]) => void }): () => void {
+      return () => {};
+    },
+    ...(hasOrigin ? { getOrigin: (): string => 'http://127.0.0.1:1234' } : {}),
+  };
+  const ctx = {
+    effect(fn: () => (() => void) | void): void {
+      const cleanup = fn();
+      if (typeof cleanup === 'function') cleanups.push(cleanup);
+    },
+    inject(
+      deps: readonly string[],
+      fn: (injected: { get(name: string): unknown }) => (() => void) | void,
+    ): { dispose(): void } {
+      if (deps.includes('webServer')) {
+        fn({ get: (name) => (name === 'webServer' ? webServer : undefined) });
+      }
+      return { dispose() { /* 子 fiber 的清理由 apply 的清理链负责 */ } };
+    },
+    provide(): void { /* 服务面不是这条用例的对象 */ },
+    routes,
+    /** 跑 apply 登记的全部清理;重复调用是空操作。 */
+    disposeAll(): void {
+      for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+    },
+  };
+  return ctx;
+}
+
+/** 本进程的端点记录路径(与实现无关,由记录契约推出)。 */
+function endpointFile(): string {
+  return join(home, 'invest', 'hosts', `${process.pid}.json`);
+}
+
+/** 等记录落盘并读回来。 */
+async function readRecord(): Promise<EndpointRecord> {
+  const file = endpointFile();
+  await vi.waitFor(async () => expect((await stat(file)).isFile()).toBe(true));
+  return JSON.parse(await readFile(file, 'utf8')) as EndpointRecord;
+}
+
+/**
+ * 发一次请求给 apply 注册的 `/dsh-invest` 路由。
+ * @param routes - 注册表。
+ * @param url - 前缀之后的相对路径。
+ * @param headers - 请求头。
+ * @returns 响应替身。
+ */
+async function callRoute(
+  routes: Route[],
+  url: string,
+  headers: Record<string, string> = {},
+): Promise<FakeResponse> {
+  const route = routes.find((one) => one.path === '/dsh-invest');
+  if (route === undefined) throw new Error('apply 没有注册 /dsh-invest 路由');
+  const res: FakeResponse = { statusCode: 0, headers: {}, body: '' };
+  const response = {
+    set statusCode(value: number) { res.statusCode = value; },
+    get statusCode(): number { return res.statusCode; },
+    setHeader(name: string, value: string) { res.headers[name] = value; },
+    end(body?: string) { res.body = body ?? ''; },
+  };
+  await route.handler(
+    { method: 'GET', url, socket: { remoteAddress: '127.0.0.1' }, headers },
+    response,
+  );
+  return res;
+}
+
+beforeEach(async () => {
+  savedHome = process.env.DSH_HOME;
+  savedWorkspace = process.env.DSH_INVEST_WORKSPACE;
+  home = await mkdtemp(join(tmpdir(), 'dsh-cli-apply-'));
+  process.env.DSH_HOME = home;
+  process.env.DSH_INVEST_WORKSPACE = home;
+});
+
+afterEach(async () => {
+  ctx?.disposeAll();
+  ctx = undefined;
+  if (savedHome === undefined) delete process.env.DSH_HOME;
+  else process.env.DSH_HOME = savedHome;
+  if (savedWorkspace === undefined) delete process.env.DSH_INVEST_WORKSPACE;
+  else process.env.DSH_INVEST_WORKSPACE = savedWorkspace;
+  await rm(home, { recursive: true, force: true });
+});
+
+describe('端点记录', () => {
+  it('webServer 接上后写端点记录,dispose 时删掉', async () => {
+    ctx = fakeCtx();
+    apply(ctx as unknown as ApplyCtx, {});
+    const record = await readRecord();
+    expect(record.apiVersion).toBe(1);
+    expect(record.token).toMatch(/^[0-9a-f]{32}$/);
+    expect(record.origin).toBe('http://127.0.0.1:1234');
+    expect(record.pid).toBe(process.pid);
+    expect(record.workspace).toBe(home);
+    expect(record.startedAt).toEqual(expect.any(Number));
+
+    ctx.disposeAll();
+    await vi.waitFor(() => expect(existsSync(endpointFile())).toBe(false));
+  });
+
+  it('老宿主没有 getOrigin:不写记录,令牌仍然生效', async () => {
+    ctx = fakeCtx(false);
+    apply(ctx as unknown as ApplyCtx, {});
+    // 异步 IIFE 应当直接返回;给微任务一个落定的机会。
+    await new Promise<void>((resolve) => { setTimeout(resolve, 20); });
+    await expect(readdir(join(home, 'invest', 'hosts'))).rejects.toThrow();
+    /*
+     * 记录写不出来,但令牌门不能因此变成「没有令牌」:那会让 /actions 回 503
+     * (本部署没接 CLI 面),而真实情况是「接了,但这一位调用方不知道令牌」。
+     */
+    const res = await callRoute(ctx.routes, '/actions', { 'x-dsh-invest-token': 'whatever' });
+    expect(res.statusCode).toBe(403);
+  });
+});
+
+describe('CLI extras', () => {
+  it('端点记录里的令牌能敲开 /actions(不再是 503)', async () => {
+    ctx = fakeCtx();
+    apply(ctx as unknown as ApplyCtx, {});
+    const record = await readRecord();
+    const res = await callRoute(ctx.routes, '/actions', { 'x-dsh-invest-token': record.token });
+    expect(res.statusCode).toBe(200);
+    const body = JSON.parse(res.body) as {
+      apiVersion: number;
+      actions: Array<{ side: string; name: string }>;
+    };
+    expect(body.apiVersion).toBe(1);
+    // 宿主动作本来就在(下载/交易/回测……),装配后 CLI 应当看得见它们。
+    expect(body.actions.length).toBeGreaterThan(0);
+    expect(body.actions.every((action) => action.side === 'host')).toBe(true);
+
+    // 反证:错令牌 403 而不是 503 —— 说明门是活的,不是「缺令牌就放行」。
+    const wrong = await callRoute(ctx.routes, '/actions', { 'x-dsh-invest-token': 'nope' });
+    expect(wrong.statusCode).toBe(403);
+  });
+
+  it('/health 的 lake 带上湖根与只读状态', async () => {
+    ctx = fakeCtx();
+    apply(ctx as unknown as ApplyCtx, {});
+    await readRecord();
+    const res = await callRoute(ctx.routes, '/health');
+    expect(res.statusCode).toBe(200);
+    const lake = (JSON.parse(res.body) as { lake?: Record<string, unknown> }).lake;
+    // 只有 lakeFace 接上,doctor 才能只读 /health 回答「为什么写被拒」。
+    expect(lake).toMatchObject({
+      root: join(home, 'invest', 'lake'),
+      // 测试进程不启动湖(没有写锁),所以这里如实是只读。
+      readOnly: true,
+    });
+  });
+});
+
+describe('actionFaceOf', () => {
+  /** 造一条最小的宿主动作。 */
+  function action(name: string, side: 'host' | 'client', run: () => Promise<unknown>) {
+    return { name, side, title: name, args: {}, idempotency: 'pure' as const, run };
+  }
+
+  it('只投影宿主侧动作,并把执行结果折成结果信封', async () => {
+    const registry = createActionRegistry();
+    registry.register(action('echo', 'host', async () => ({ x: 1 })));
+    // 客户端动作在出口被滤掉:CLI 拿到也执行不了,列出来只会让 list 说谎。
+    registry.register(action('chart.set_symbol', 'client', async () => undefined));
+    const face = actionFaceOf(registry);
+    expect(face.manifest().map((one) => one.name)).toEqual(['echo']);
+    await expect(face.run('echo', {}, {})).resolves.toEqual({ ok: true, result: { x: 1 } });
+  });
+
+  it('名字不存在 / 不是宿主动作 → action-unknown;执行体抛错不吞', async () => {
+    const registry = createActionRegistry();
+    registry.register(action('chart.set_symbol', 'client', async () => undefined));
+    registry.register(action('boom', 'host', async () => { throw new Error('boom'); }));
+    const face = actionFaceOf(registry);
+    expect(await face.run('nope', {}, {})).toMatchObject({ ok: false, code: 'action-unknown' });
+    expect(await face.run('chart.set_symbol', {}, {})).toMatchObject({ ok: false, code: 'action-unknown' });
+    // 抛错留给路由折成 script-error —— 在这里吞掉,CLI 只会看到一个成功的 undefined。
+    await expect(face.run('boom', {}, {})).rejects.toThrow('boom');
+  });
+});
