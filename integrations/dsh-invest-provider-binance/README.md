@@ -13,20 +13,24 @@ DSH 应用插件:把 **Binance** 接入 [`dsh-invest`](../../packages/dsh-invest
 | `investExecutors` | `binance` / `binancefutures` 交易执行器(按工作区拿代理出站面) |
 | `investExchanges` | `binance` 交易所适配器:API Key → 账户卡 / 数据源卡 |
 | `investLakeVenues` | `binance:usdm` 行情湖驱动(历史 K 线采集) |
-| `investDetails` | `binance:depth` 标的详情盘口(现货 / 永续五档 + 24h 快照) |
+| `investDetails` | `binance:market` 标的详情：盘口 + 币种资料 + Binance 公告 |
 
-### 标的详情：只提供盘口
+### 标的详情：盘口 + 币种资料 + Binance 公告
 
-`binance:depth` 认 `binance` / `binancefutures` / `binance-testnet` 三个 venue 的
-交易对(带报价后缀的 `BTCUSDT` 这类；`AAPL` 不算)。它只实现 `depth`：
+`binance:market` 认 `binance` / `binancefutures` / `binance-testnet` 三个 venue 的
+交易对(带报价后缀的 `BTCUSDT` 这类；`AAPL` 不算)。
 
 - **盘口**：`/api/v3/depth`(永续 `/fapi/v1/depth`)的五档，买一/卖一在前；
   价或量为 0/负数的坏档直接丢掉，**不补 0**。
-- **快照统计**：`/api/v3/ticker/24hr` 的最新价、24h 开/高/低、涨跌、成交量与
+- **24h 快照**：`/api/v3/ticker/24hr` 的最新价、24h 开/高/低、涨跌、成交量与
   成交额；`timezone: 'UTC'`。24h 统计不是「昨收」，字段名仍按面板契约放在
   `prevClose`/`open` 等格子里。
-- **不提供** `news` 与 `profile`：加密没有公司 F10，面板显示空态。本包不拿
-  24h 行情编一份「币种资料」。
+- **币种资料**：Binance 公开资产目录 `bapi/asset/v2/.../get-all-asset` 的
+  全名/中文名/标签/上线时间/精度/币安介绍链接，加同一交易对的 24h 行情。
+  它是**币种资料**，不是公司 F10；目录按 10 分钟缓存，避免每次打开都拉 1 MB。
+- **资讯**：Binance CMS 公告 `bapi/composite/v1/public/cms/article/list/query`，
+  按标题里的资产代码/全名过滤（如 `BTC` / `Bitcoin`）。这是**币安公告**
+  （上币/产品/活动），不是通用币圈新闻；没有命中时给空列表，不拿公告冒充新闻。
 - 未挂牌/不存在的交易对由上游 `-1121 Invalid symbol` 折成 `not-covered`；
   429/418 折成 `rate-limited` 并进入 30s 冷却，冷却期内不再打上游。
 - 所有请求只走 `ports.fetchJson`；串行 + 250ms 最小间隔，不新增依赖。

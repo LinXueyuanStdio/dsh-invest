@@ -178,14 +178,15 @@ git commit -m "feat(fmp): cover US profile and news"
 - Create: `e2e/stock_detail/13-binance.spec.ts`
 
 **Interfaces:**
-- Produces: `binanceDetailProvider(): DetailProvider` with `id:'binance:depth'`, `depth`（`profile` 只做币种资料，可选）。
+- Produces: `binanceDetailProvider(): DetailProvider` with `id:'binance:market'`, `depth` + `profile`（从 Binance 资产目录取币种资料，不套公司 F10）+ `news`（Binance CMS 公告按资产过滤）。
 
 - [ ] **Step 1: 写失败测试**
 
 - `BTCUSDT` 五档/最新价/时间；`timezone:'UTC'`。
 - 0 档不补；429 → `rate-limited`。
 - `accepts` 只认 Binance 交易对；`AAPL` false。
-- `profile` 没有就不实现，别返回假公司资料。
+- `profile` 用 Binance 公开资产目录；没有资产行才 `not-covered`，别返回假公司资料。
+- `news` 用 Binance CMS 公告；标题按资产代码/全名过滤，空命中是 ok 空列表。
 
 - [ ] **Step 2: 跑测试确认失败**
 

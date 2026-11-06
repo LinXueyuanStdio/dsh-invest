@@ -77,13 +77,13 @@ function depthEnvelope() {
       { price: 104_005, volume: 4 },
     ],
   }, {
-    source: { id: 'binance:depth', label: { zh: 'Binance 盘口', en: 'Binance order book' } },
+    source: { id: 'binance:market', label: { zh: 'Binance', en: 'Binance' } },
     asOf: AS_OF,
   });
 }
 
 test.describe('US 标的详情 · Binance 加密盘口', () => {
-  test('BTCUSDT 盘口 ready；简况是空态（不伪造公司资料）', async ({ page }, testInfo) => {
+  test('BTCUSDT 盘口 ready；provider 不可用时简况是空态', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
     await mockDetail(page, 'news', envelope('news', { items: [] }), 200, 'BTCUSDT');
     await mockDetail(page, 'profile', {
@@ -108,9 +108,53 @@ test.describe('US 标的详情 · Binance 加密盘口', () => {
     await expect(page.locator('[data-testid="stock-detail-depth-time"]')).toContainText('2026');
     await shot(page, testInfo, 's13-binance-depth');
 
-    // 加密没有公司 F10；空态就是正确答案，e2e 不为了好看补一个假简况。
+    // provider 不可用时空态是正确答案，e2e 不为了好看补一个假简况。
     await clickTab(page, 'profile');
     await expect(page.locator('[data-testid="stock-detail-empty"]')).toBeVisible({ timeout: 20_000 });
     await shot(page, testInfo, 's13-binance-profile-empty');
+  });
+
+  test('BTCUSDT 币种资料与 Binance 公告', async ({ page }, testInfo) => {
+    test.setTimeout(240_000);
+    await mockDetail(page, 'news', envelope('news', {
+      items: [{
+        id: 'btc-1',
+        title: 'Binance Will List Bitcoin (BTC)',
+        summary: 'New Cryptocurrency Listing',
+        source: 'Binance 公告',
+        publishedAt: AS_OF,
+        url: 'https://www.binance.com/en/support/announcement/detail/btc-1',
+      }],
+    }), 200, 'BTCUSDT');
+    await mockDetail(page, 'profile', envelope('profile', {
+      title: 'Bitcoin',
+      subtitle: 'BTCUSDT · Binance',
+      sections: [
+        { id: 'asset-overview', title: '币种概况', kind: 'facts', facts: [
+          { label: '币种名称', value: 'Bitcoin' },
+          { label: '资产代码', value: 'BTC' },
+          { label: '交易状态', value: '交易中' },
+        ] },
+        { id: 'asset-market', title: '24h 行情', kind: 'facts', facts: [
+          { label: '最新价', value: '104000.00' },
+          { label: '24h涨跌', value: '0.48%' },
+        ] },
+      ],
+    }), 200, 'BTCUSDT');
+    await mockDetail(page, 'depth', depthEnvelope(), 200, 'BTCUSDT');
+
+    await seedBinanceSymbol(page);
+    const panel = await openDetail(page);
+    await expect(panel).toHaveAttribute('data-ticker', 'BTCUSDT');
+
+    await clickTab(page, 'news');
+    await expect(page.locator('[data-testid="stock-detail-news-item"]')).toContainText('Bitcoin', { timeout: 20_000 });
+    await expect(page.locator('[data-testid="stock-detail-source"]')).toContainText('Binance');
+    await shot(page, testInfo, 's13-binance-news');
+
+    await clickTab(page, 'profile');
+    await expect(page.locator('[data-testid="stock-detail-profile"]')).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('[data-testid="stock-detail-section-asset-overview"]')).toContainText('Bitcoin');
+    await shot(page, testInfo, 's13-binance-profile');
   });
 });

@@ -37,7 +37,7 @@ e2e runner 已经把核心 + 腾讯 + 东财 + 其余 provider 装进临时 web 
 | US-10 | ETF 基金资料与盘口 | SSE.HOST:510300 → 简况 → 盘口 | 基金概况/费率/规模/折溢价；五档；缺档 `—` | `s10-etf-profile`、`s10-etf-depth` |
 | US-11 | 港股/美股（opt-in） | 长桥 HK depth / US profile | 有 token 才跑；无 token 明确 skip | `s11-*`（需要 `LONGBRIDGE_*`） |
 | US-12 | 美股 FMP（opt-in） | profile/news | 有 `FMP_API_KEY` 才跑；无 Key 明确 skip | `s12-*`（需要 `FMP_API_KEY`） |
-| US-13 | 加密盘口（Binance） | BINANCE:BTCUSDT → 盘口 → 简况 | 五档 ready；简况空态（不伪造公司资料） | `s13-binance-depth`、`s13-binance-profile-empty` |
+| US-13 | 加密盘口/资料/公告（Binance） | BINANCE:BTCUSDT → 盘口 → 简况 → 资讯 | 五档 ready；币种概况/24h 行情；Binance 公告按 BTC 过滤；provider 不可用时简况空态 | `s13-binance-depth`、`s13-binance-profile`、`s13-binance-news`、`s13-binance-profile-empty` |
 | US-14 | 长尾加密盘口（CCXT） | GATE.HOST:BTC/USDT → 盘口 | mock ccxt 五档；来源 CCXT；UTC 时间 | `s14-ccxt-depth` |
 
 ## 测试数据策略

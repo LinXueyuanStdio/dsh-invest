@@ -1011,8 +1011,8 @@ DSH_E2E_PATH=e2e/stock_detail node scripts/e2e.mjs
 | 场内 ETF | `dsh-invest-provider-eastmoney` / `dsh-invest-provider-sse` / `dsh-invest-provider-szse` | ✅ 东财 | — | ✅ 东财基金资料 | ETF 的「简况」是基金资料；push2 盘口本机不可达，映射用 fixture 验证 |
 | 港股 / 美股 | `dsh-invest-provider-longbridge` | ✅ | ✅ | ✅ | 长桥 OpenAPI 的 depth/news/comp-overview 已核实 |
 | 美股 | `dsh-invest-provider-fmp` | —（无五档） | ✅ | ✅ | FMP 只有单档 quote，不伪造五档；Key 走宿主凭据缝 |
-| 加密 | `dsh-invest-provider-binance` | ✅ | — | — | depth 用 REST；没有公司简况 |
-| 加密（长尾） | `dsh-invest-provider-ccxt` | ✅ | — | — | `fetchOrderBook`；按交易所限速 |
+| 加密 | `dsh-invest-provider-binance` | ✅ | ✅ Binance 公告 | ✅ 币种资料 | 资产目录 + 24h 行情；公告按代码/全名过滤，不是通用新闻 |
+| 加密（长尾） | `dsh-invest-provider-ccxt` | ✅ | — | — | `fetchOrderBook`；按交易所限速；没有通用资料/公告 |
 | 指数 / 期货 / 期权 | 对应 provider | ⬜ 待扩 | ⬜ | ⬜ | profile 是合约规格/指数资料，不是 F10；还没有 provider |
 
 > 表里的 ⬜ 是**位子**，不是承诺。谁先做谁在对应包的 README/CHANGELOG 里写清
@@ -1123,7 +1123,7 @@ DSH_E2E_PATH=e2e/stock_detail node scripts/e2e.mjs
 | US-10 | ETF 基金资料与盘口 | `SSE.HOST:510300` → 简况 → 盘口 | 基金概况/费率/规模/折溢价；五档；缺档 `—` | `s10-etf-profile`、`s10-etf-depth` |
 | US-11 | 港股/美股（opt-in） | 长桥 HK depth / US profile | 有 token 才跑；无 token 明确 skip | `s11-*`（需要 `LONGBRIDGE_*`） |
 | US-12 | 美股 FMP（opt-in） | profile/news | 有 `FMP_API_KEY` 才跑；无 Key 明确 skip | `s12-*`（需要 `FMP_API_KEY`） |
-| US-13 | 加密盘口（Binance） | `BINANCE:BTCUSDT` → 盘口 → 简况 | 五档 ready；简况空态（不伪造公司资料） | `s13-binance-depth`、`s13-binance-profile-empty` |
+| US-13 | 加密盘口/资料/公告（Binance） | `BINANCE:BTCUSDT` → 盘口 → 简况 → 资讯 | 五档 ready；币种概况/24h 行情；Binance 公告按 BTC 过滤 | `s13-binance-depth`、`s13-binance-profile`、`s13-binance-news` |
 | US-14 | 长尾加密盘口（CCXT） | `GATE.HOST:BTC/USDT` → 盘口 | mock ccxt 五档；来源 CCXT；UTC 时间 | `s14-ccxt-depth` |
 
 > US-9 不试图点 Vela 设置对话框里的 candle 颜色控件：那一层没有稳定的
@@ -1149,7 +1149,7 @@ DSH_E2E_PATH=e2e/stock_detail node scripts/e2e.mjs
 | `10-etf.spec.ts` | US-10 | ETF 基金资料/盘口 |
 | `11-longbridge.spec.ts` | US-11 | 港股/美股 opt-in |
 | `12-fmp.spec.ts` | US-12 | 美股 FMP opt-in |
-| `13-binance.spec.ts` | US-13 | 加密盘口 |
+| `13-binance.spec.ts` | US-13 | 加密盘口/资料/公告 |
 | `14-ccxt.spec.ts` | US-14 | 长尾加密盘口 |
 
 `e2e/stock_detail/README.md` 记录：跑法、故事表、截图表、测试数据策略、已知缺口
