@@ -81,6 +81,7 @@ type LoadState =
       readonly suppressions: readonly SuppressionView[];
       readonly tasks: readonly TaskView[];
       readonly cursors: Readonly<Record<string, string | null>>;
+      readonly complete: ReadonlySet<string>;
       /** 序列读失败的 Intent 数：卡片保留，但进度不完整。 */
       readonly skipped: number;
       /**
@@ -271,6 +272,7 @@ async function firstSeriesPageOf(api: DownloadsApi, intentId: string): Promise<{
 function taskIntentsOf(
   intents: readonly IntentView[],
   series: readonly SeriesView[],
+  complete: ReadonlySet<string>,
 ): readonly IntentView[] {
   const loaded = new Map<string, Set<string>>();
   for (const row of series) {
@@ -281,6 +283,7 @@ function taskIntentsOf(
     }
   }
   return intents.map((intent) => {
+    if (complete.has(intent.id)) return intent;
     const symbols = loaded.get(intent.id);
     return {
       ...intent,
@@ -303,6 +306,7 @@ interface LoadedDownloads {
   readonly marketsError: string | undefined;
   readonly series: readonly SeriesView[];
   readonly cursors: Readonly<Record<string, string | null>>;
+  readonly complete: ReadonlySet<string>;
 }
 
 /**
@@ -343,6 +347,7 @@ async function loadDownloads(api: DownloadsApi): Promise<LoadedDownloads> {
     withTimeout(firstSeriesPageOf(api, intent.id), 8_000, `序列 ${intent.id}`)));
   const rows: SeriesView[] = [];
   const cursors: Record<string, string | null> = {};
+  const complete = new Set<string>();
   let skipped = 0;
   for (let index = 0; index < intents.intents.length; index += 1) {
     const intent = intents.intents[index]!;
@@ -354,6 +359,7 @@ async function loadDownloads(api: DownloadsApi): Promise<LoadedDownloads> {
     }
     rows.push(...result.value.rows);
     cursors[intent.id] = result.value.nextCursor;
+    if (result.value.nextCursor === null) complete.add(intent.id);
   }
   // 每条 Intent 的行是按它自己的窗口裁过的;同一条序列的多行必须先合并,否则
   // projectTasks 会丢成员资格与另一段窗口。
@@ -363,12 +369,13 @@ async function loadDownloads(api: DownloadsApi): Promise<LoadedDownloads> {
     readOnly: intents.readOnly,
     intents: intents.intents,
     suppressions,
-    tasks: projectTasks(taskIntentsOf(intents.intents, series), series, suppressions),
+    tasks: projectTasks(taskIntentsOf(intents.intents, series, complete), series, suppressions),
     skipped,
     markets,
     marketsError: error,
     series,
     cursors,
+    complete,
   };
 }
 
@@ -585,6 +592,7 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
         client.listSeries({ intentId, limit: SERIES_PAGE, cursor })));
       const rows = [...state.series];
       const cursors = { ...state.cursors };
+      const complete = new Set(state.complete);
       let skipped = state.skipped;
       for (let index = 0; index < pending.length; index += 1) {
         const [intentId] = pending[index]!;
@@ -592,13 +600,15 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
         if (result.status === 'rejected') { skipped += 1; continue; }
         rows.push(...result.value.series);
         cursors[intentId] = result.value.nextCursor;
+        if (result.value.nextCursor === null) complete.add(intentId);
       }
       const series = mergeSeriesRows(rows);
       setState({
         ...state,
         series,
-        tasks: projectTasks(taskIntentsOf(state.intents, series), series, state.suppressions),
+        tasks: projectTasks(taskIntentsOf(state.intents, series, complete), series, state.suppressions),
         cursors,
+        complete,
         skipped,
       });
     } finally {
