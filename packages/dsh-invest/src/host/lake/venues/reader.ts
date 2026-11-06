@@ -18,6 +18,7 @@ import { readIndex, readInstrument } from '../instrument.ts';
 import { seriesIdOf } from '../paths.ts';
 import { readSeries } from '../read.ts';
 import { recordBars } from '../record.ts';
+import { removeSettlement } from '../settlements.ts';
 import { TF_MS } from '../types.ts';
 import type { LakeRouteDeps } from '../routes.ts';
 import type { LakeReader, LakeReadResult, MissingSegment } from './service.ts';
@@ -30,13 +31,17 @@ const READER_INTENT_PREFIX = 'lake-reader:';
 /**
  * 删一条读面自己的回填 Intent：与 `DELETE /lake/intents/:id` 同一套清理。
  *
- * 只删命令会留下指向不存在 Intent 的暂停/完成事实（界面里表现为「暂停了一条已经不在的
- * 任务」），所以暂停与完成一起清。尝试日志是历史，保留。
+ * 只删命令会留下指向不存在 Intent 的暂停/完成/结算事实（界面里表现为「暂停了一条已经
+ * 不在的任务」），所以三样一起清。尝试日志是历史，保留。
+ *
+ * 结算孤儿不会在界面上现形（投影只遍历现存 Intent），只会在 `settlements.json` 里长期
+ * 累积已删任务 —— 正因如此它没法靠症状发现，必须与删除路由同口径在删除点清掉。
  */
 async function removeReaderIntent(current: LakeRouteDeps, intentId: string): Promise<void> {
   await current.intents.remove(intentId);
   await current.suppressions.removeIntent(intentId);
   await current.completions.remove(intentId);
+  await removeSettlement(current.root, intentId);
 }
 
 /**

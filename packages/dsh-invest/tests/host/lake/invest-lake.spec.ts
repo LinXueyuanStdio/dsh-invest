@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LakeRouteDeps } from '../../../src/host/lake/routes.ts';
 import type { LakeCache, SeriesKey } from '../../../src/host/lake/types.ts';
+import { readSettlements, settleOnce } from '../../../src/host/lake/settlements.ts';
 import { createLakeReader } from '../../../src/host/lake/venues/reader.ts';
 import { createVenueRegistry } from '../../../src/host/lake/venues/registry.ts';
 import { createLakeService, type LakeReader } from '../../../src/host/lake/venues/service.ts';
@@ -186,12 +187,20 @@ describe('createLakeReader', () => {
   it('旧的还没做完 + 窗口往后滚 → 合并窗口，丢掉旧窗口的缺口', async () => {
     const root = await tempLake();
     const { reader, create, remove, removeIntent, removeCompletion } = readerWith(root, [readerIntent()]);
+    // 换掉一条已结算的回填任务时，那条结算事实要一起走；否则 settlements.json 里会留下
+    // 一条指向已删 Intent 的孤儿（与 DELETE 路由同口径）。
+    await settleOnce(root, 'in_old', 1_000, 'done');
+    await settleOnce(root, 'in_other', 2_000);
     expect(await reader.ensure(key, { from: 30_000, to: 60_000 }, { backfill: true }))
       .toMatchObject({ jobId: 'in_new' });
     expect(remove).toHaveBeenCalledWith('in_old');
-    // 与 DELETE /lake/intents/:id 同一套清理：暂停/完成一起清，尝试日志保留。
+    // 与 DELETE /lake/intents/:id 同一套清理：暂停/完成/结算一起清，尝试日志保留。
     expect(removeIntent).toHaveBeenCalledWith('in_old');
     expect(removeCompletion).toHaveBeenCalledWith('in_old');
+    // 只清这一条：别的 Intent 的结算还在。
+    expect((await readSettlements(root)).items).toEqual({
+      in_other: { status: 'done', finishedAt: 2_000 },
+    });
     expect(create).toHaveBeenCalledWith(expect.objectContaining({
       requestId: 'lake-reader:binance:usdm:BTCUSDT:trade:5m',
       target: { kind: 'range', from: 0, to: 60_000 },
