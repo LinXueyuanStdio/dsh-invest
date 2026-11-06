@@ -110,6 +110,18 @@ describe('createDetailService', () => {
     expect(result).toMatchObject({ ok: false, code: 'upstream-error', retryable: true, message: 'boom' });
   });
 
+  test('provider 注册后缓存失效：晚到的高优先级源不会被旧缓存挡住', async () => {
+    const low = vi.fn(async (): Promise<DetailResult<NewsFeed>> => ok(1));
+    const { service, registry } = serviceOf([provider('a:low', low)]);
+    const first = await service.read('news', query, {});
+    expect(first.ok && first.source.id).toBe('a:low');
+    const high = vi.fn(async (): Promise<DetailResult<NewsFeed>> => ok(2));
+    registry.register({ ...provider('a:high', high), priority: 10 });
+    const second = await service.read('news', query, {});
+    expect(second.ok && second.source.id).toBe('a:high');
+    expect(high).toHaveBeenCalledTimes(1);
+  });
+
   test('成功结果缓存 TTL；失败不缓存', async () => {
     const news = vi.fn(async () => ok(1));
     const { service, advance } = serviceOf([provider('a:news', news)]);

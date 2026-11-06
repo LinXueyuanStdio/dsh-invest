@@ -118,7 +118,10 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
     hints: WorkspaceHints,
   ): Promise<DetailResponse<unknown>> => {
     const key = keyOf(section, query);
-    const cached = cache.get(key);
+    // provider 集合变了（插件晚到/卸载/优先级变化）时旧结果不能再当首选：
+    // 否则先注册的低优先级 provider 会被 10 分钟缓存钉住。
+    const cacheKey = `${key}\u0002${deps.registry.signature()}`;
+    const cached = cache.get(cacheKey);
     if (cached !== undefined && now() - cached.at < TTL_MS[section]) return cached.value;
 
     // 成功结果按 section/标的共享；单飞按工作区分开，避免 A 工作区的出站端口
@@ -166,7 +169,7 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
             ...(result.stale === true ? { stale: true } : {}),
             data: result.data,
           };
-          cache.set(key, { at: now(), value: response });
+          cache.set(cacheKey, { at: now(), value: response });
           return response;
         }
 
