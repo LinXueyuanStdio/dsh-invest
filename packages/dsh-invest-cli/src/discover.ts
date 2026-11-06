@@ -35,7 +35,14 @@ export type SpawnHost = (options: {
   workspace: string;
   startTimeoutMs: number;
   env: NodeJS.ProcessEnv;
-}) => Promise<{ origin: string; token: string; pid: number; stop(): Promise<void> }>;
+  keep: boolean;
+}) => Promise<{
+  origin: string;
+  token: string;
+  pid: number;
+  logPath?: string;
+  stop(): Promise<void>;
+}>;
 
 export interface DiscoveryOptions {
   /** 本次调用要写进哪个工作区；只用于排序与 spawn。 */
@@ -49,16 +56,24 @@ export interface DiscoveryOptions {
   noSpawn: boolean;
   profile: string;
   startTimeoutMs: number;
+  /** `--keep`：自起的宿主不随 CLI 退出，stdio 会改成日志文件。 */
+  keep?: boolean;
   fetchImpl?: typeof fetch;
   spawnHost?: SpawnHost;
 }
 
 export type DiscoveryResult =
   /**
-   * `stop` / `pid` **只在自己起的宿主上出现**。连上的宿主一律不碰 —— 那可能是
-   * 用户正开着的 GUI，而"用完就杀"会把他的界面带走。
+   * `stop` / `pid` / `logPath` **只在自己起的宿主上出现**。连上的宿主一律不碰 ——
+   * 那可能是用户正开着的 GUI，而"用完就杀"会把他的界面带走。
    */
-  | { ok: true; connection: HostConnection; pid?: number; stop?: () => Promise<void> }
+  | {
+      ok: true;
+      connection: HostConnection;
+      pid?: number;
+      logPath?: string;
+      stop?: () => Promise<void>;
+    }
   | { ok: false; code: number; message: string };
 
 export async function discover(options: DiscoveryOptions): Promise<DiscoveryResult> {
@@ -141,11 +156,13 @@ export async function discover(options: DiscoveryOptions): Promise<DiscoveryResu
         workspace: options.workspace,
         startTimeoutMs: options.startTimeoutMs,
         env: options.env,
+        keep: options.keep ?? false,
       });
       return {
         ok: true,
         connection: { origin: spawned.origin, token: spawned.token, mode: 'spawned' },
         pid: spawned.pid,
+        ...(spawned.logPath === undefined ? {} : { logPath: spawned.logPath }),
         stop: spawned.stop,
       };
     } catch (error) {

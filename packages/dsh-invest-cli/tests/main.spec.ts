@@ -3,10 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { InvestActionInfo } from 'dsh-invest';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import type { SpawnHost } from '../src/discover.ts';
+import { isAlive } from '../src/endpoint.ts';
 import { main, type IO } from '../src/main.ts';
-import { SpawnError } from '../src/spawn.ts';
+import { SpawnError, spawnHost as spawnRealHost } from '../src/spawn.ts';
 
 /**
  * `main` 的用法错误、参数映射与自起宿主的一生。发现层用注入的 fetch 替身，
@@ -109,6 +111,15 @@ const fetchImpl: typeof fetch = async (url, init) => {
 const cannotSpawn = async (): Promise<never> => {
   throw new Error('测试里没有注入真宿主');
 };
+
+async function waitFor(predicate: () => boolean, timeoutMs = 5000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (predicate()) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error('waitFor 超时');
+}
 
 function fakeIO(overrides: Partial<IO> = {}): IO {
   return {
@@ -331,28 +342,34 @@ it('没有宿主时 list 会尝试起一个；起不来 → 5，并把原因带�
   expect(parsed.message).toContain('dsh 不在 PATH');
 });
 
-it('自起的宿主在命令结束时被收掉；--keep 留着并打印它的 pid', async () => {
+it('自起的宿主在命令结束时被收掉；--keep 留着并打印它的 pid 与日志路径', async () => {
   const missing = { DSH_HOME: join(home, 'missing-home'), DSH_WEB_URL: '' };
   let stops = 0;
   const spawnHost = async (): Promise<{
     pid: number;
     origin: string;
     token: string;
+    logPath: string;
     stop(): Promise<void>;
   }> => ({
     pid: 4242,
     origin: 'http://127.0.0.1:43120',
     token: 'a'.repeat(32),
+    logPath: '/tmp/dsh-keep.log',
     stop: async () => {
       stops += 1;
     },
   });
+
+  const listenersBefore = process.listenerCount('SIGTERM');
 
   {
     const { io, err } = capture({ env: missing, spawnHost });
     expect(await main(['list'], io)).toBe(0);
     expect(stops).toBe(1);
     expect(err).toEqual([]);
+    // 正常结束时信号监听必须摘掉，否则下一条命令会叠一层。
+    expect(process.listenerCount('SIGTERM')).toBe(listenersBefore);
   }
 
   {
@@ -362,6 +379,95 @@ it('自起的宿主在命令结束时被收掉；--keep 留着并打印它的 pi
     expect(stops).toBe(0);
     expect(err.join('')).toContain('4242');
     expect(err.join('')).toContain('继续');
+    expect(err.join('')).toContain('/tmp/dsh-keep.log');
+    // `--keep` 的宿主不归这次命令收，也就不该装信号监听。
+    expect(process.listenerCount('SIGTERM')).toBe(listenersBefore);
+  }
+});
+
+it('自起的宿主收到 SIGTERM 时先被收掉，再按惯例退出 143', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-cli-main-signal-'));
+  tempDirs.push(dir);
+  const pidFile = join(dir, 'host.pid');
+  const bin = join(dir, 'dsh');
+  await writeFile(
+    bin,
+    `#!/usr/bin/env node
+const { writeFileSync, mkdirSync } = require('node:fs');
+writeFileSync(process.env.DSH_SPAWN_PID_FILE, String(process.pid));
+mkdirSync(process.env.DSH_HOME + '/invest/hosts', { recursive: true });
+writeFileSync(process.env.DSH_HOME + '/invest/hosts/' + process.pid + '.json', JSON.stringify({
+  apiVersion: 1, origin: 'http://127.0.0.1:1', pid: process.pid, token: 'a'.repeat(32),
+  workspace: process.env.DSH_INVEST_WORKSPACE, startedAt: Date.now(), version: 'v', build: 'b' }));
+process.on('SIGTERM', () => process.exit(0));
+setInterval(() => {}, 1000);
+`,
+    { mode: 0o755 },
+  );
+
+  const SIGNALS = ['SIGHUP', 'SIGINT', 'SIGTERM'] as const;
+  const listenersBefore = Object.fromEntries(
+    SIGNALS.map((signal) => [signal, process.listenerCount(signal)]),
+  ) as Record<(typeof SIGNALS)[number], number>;
+
+  const exitCodes: number[] = [];
+  const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+    exitCodes.push(code ?? 0);
+    return undefined as never;
+  }) as never);
+
+  let childPid = 0;
+  const spawnHost: SpawnHost = async (options) => {
+    const host = await spawnRealHost({
+      ...options,
+      bin,
+      env: { ...options.env, DSH_SPAWN_PID_FILE: pidFile },
+    });
+    childPid = host.pid;
+    return host;
+  };
+
+  // listActions 挂住：命令停在"宿主活着"的那一刻，信号才有东西可收。
+  let releaseFetch: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    releaseFetch = resolve;
+  });
+  const fetchImpl: typeof fetch = async () => {
+    await gate;
+    return new Response(
+      JSON.stringify({ apiVersion: 1, host: { version: 'v', build: 'b' }, actions: [] }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  };
+
+  const { io } = capture({
+    // 真 spawn 需要完整的 PATH（假 dsh 的 shebang 是 `/usr/bin/env node`）。
+    env: { ...process.env, DSH_HOME: dir, DSH_WEB_URL: '', DSH_INVEST_URL: '', DSH_INVEST_TOKEN: '' },
+    spawnHost,
+    fetchImpl,
+  });
+
+  const running = main(['list'], io);
+
+  try {
+    await waitFor(() => childPid > 0 && process.listenerCount('SIGTERM') > listenersBefore.SIGTERM);
+
+    process.emit('SIGTERM');
+
+    await waitFor(() => !isAlive(childPid));
+    expect(exitCodes).toEqual([143]);
+  } finally {
+    // 放行命令，让它走完 finally：正常结束必须把三个监听都摘掉。
+    releaseFetch();
+    await running.catch(() => undefined);
+    for (const signal of SIGNALS) {
+      for (const listener of process.listeners(signal).slice(listenersBefore[signal])) {
+        process.removeListener(signal, listener);
+      }
+      expect(process.listenerCount(signal)).toBe(listenersBefore[signal]);
+    }
+    exitSpy.mockRestore();
+    if (childPid > 0 && isAlive(childPid)) process.kill(childPid, 'SIGKILL');
   }
 });
 

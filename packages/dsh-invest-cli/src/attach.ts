@@ -71,22 +71,68 @@ export async function attach(
     },
   });
 
+  /*
+   * 自起的宿主在命令期间是**这个进程的责任**。只靠 `finally` 不够：Ctrl-C / SIGTERM
+   * 不会等 finally 跑完，进程一死宿主就成了孤儿，握着湖写锁 —— 下一条命令会看到 7
+   * 并得到「升级 dsh-invest」这条误导的建议。所以命令期间挂上信号监听，
+   * 正常结束（或失败）时由 `finish` 摘掉。
+   *
+   * `--keep` 的宿主不归这次命令收，没有可摘的东西，也就不装监听。
+   */
+  const releaseSignals =
+    found.stop === undefined || globals.keep ? (): void => {} : guardSignals(found.stop);
+
   return {
     ok: true,
     client,
     connection: found.connection,
     ...(found.pid === undefined ? {} : { pid: found.pid }),
     async finish(): Promise<void> {
+      releaseSignals();
       await client.close();
       if (found.stop === undefined) return;
       if (globals.keep) {
         // `--keep` 的宿主是**短命的采样器**：它随自己存活，不随 CLI。用户要知道
-        // 它还在跑，以及它的 pid（想收掉得自己去 kill）。
-        io.stderr(`本次启动的宿主（pid ${found.pid ?? '未知'}）继续运行中：--keep 让它不随 CLI 退出。\n`);
+        // 它还在跑、pid，以及日志在哪（它的 stdout/stderr 已经不在管道上了）。
+        const log = found.logPath === undefined ? '' : `日志：${found.logPath}`;
+        io.stderr(
+          `本次启动的宿主（pid ${found.pid ?? '未知'}）继续运行中：--keep 让它不随 CLI 退出。${log}\n`,
+        );
         return;
       }
       await found.stop();
     },
+  };
+}
+
+/** 进程信号 → 退出码（128 + 信号编号的惯例）。 */
+const STOP_SIGNALS: readonly { signal: NodeJS.Signals; code: number }[] = [
+  { signal: 'SIGHUP', code: 129 },
+  { signal: 'SIGINT', code: 130 },
+  { signal: 'SIGTERM', code: 143 },
+];
+
+/**
+ * 命令期间收到终止信号：先把自起的宿主收掉，再按惯例退出。
+ *
+ * 返回的清理函数必须在正常结束时调用 —— 否则监听器会跨命令累积。
+ */
+function guardSignals(stop: () => Promise<void>): () => void {
+  const handlers = STOP_SIGNALS.map(({ signal, code }) => {
+    const handler = (): void => {
+      // 信号处理函数必须是同步的；收进程与退出放进异步链，先等 stop 再退。
+      void stop()
+        .catch(() => undefined)
+        .finally(() => {
+          process.exit(code);
+        });
+    };
+    process.once(signal, handler);
+    return { signal, handler };
+  });
+
+  return () => {
+    for (const { signal, handler } of handlers) process.removeListener(signal, handler);
   };
 }
 
@@ -102,6 +148,7 @@ function discoveryOptions(
     noSpawn: globals.noSpawn || !allowSpawn,
     profile: globals.profile,
     startTimeoutMs: globals.startTimeoutMs,
+    keep: globals.keep,
     // 生产路径必须能自己起宿主；`io.spawnHost` 只是用例的替身。
     spawnHost: io.spawnHost ?? spawnRealHost,
     ...(globals.url === undefined ? {} : { url: globals.url }),

@@ -34,6 +34,18 @@ async function fakeDsh(body: string): Promise<{ dir: string; bin: string }> {
   return { dir, bin };
 }
 
+/** 轮询一个文件直到它包含某段文本（宿主的日志写入比端点记录晚）。 */
+async function waitForText(file: string, wanted: string, timeoutMs = 3000): Promise<string> {
+  const deadline = Date.now() + timeoutMs;
+  let text = '';
+  while (Date.now() < deadline) {
+    text = await readFile(file, 'utf8').catch(() => '');
+    if (text.includes(wanted)) return text;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  return text;
+}
+
 /** 写一份端点记录、回一行 argv、然后挂住等 SIGTERM 的假宿主。 */
 const COOPERATIVE = `#!/usr/bin/env node
 const { writeFileSync, mkdirSync } = require('node:fs');
@@ -151,4 +163,45 @@ setInterval(() => {}, 1000);
   const match = /pid (\d+)/.exec(message);
   expect(match).not.toBeNull();
   expect(isAlive(Number(match?.[1]))).toBe(false);
+});
+
+it('keep：stdout/stderr 落到 $DSH_HOME/invest/logs/<pid>.log，子进程没有管道', async () => {
+  const dir = await scratch();
+  const probeFile = join(dir, 'stdio.json');
+  const { bin } = await fakeDsh(`#!/usr/bin/env node
+const { writeFileSync, mkdirSync, fstatSync } = require('node:fs');
+const home = process.env.DSH_HOME;
+mkdirSync(home + '/invest/hosts', { recursive: true });
+writeFileSync(home + '/invest/hosts/' + process.pid + '.json', JSON.stringify({
+  apiVersion: 1, origin: 'http://127.0.0.1:9', pid: process.pid, token: 'b'.repeat(32),
+  workspace: process.env.DSH_INVEST_WORKSPACE, startedAt: Date.now(), version: 'x', build: 'y' }));
+writeFileSync(process.env.DSH_SPAWN_PROBE_FILE, JSON.stringify({
+  stdout: fstatSync(1).isFile(), stderr: fstatSync(2).isFile() }));
+console.log('stdout-line');
+console.error('stderr-line');
+process.on('SIGTERM', () => process.exit(0));
+setInterval(() => {}, 1000);
+`);
+
+  const host = await spawnHost({
+    profile: 'web',
+    workspace: '/tmp/ws',
+    startTimeoutMs: 3000,
+    keep: true,
+    bin,
+    env: { ...process.env, DSH_HOME: dir, DSH_SPAWN_PROBE_FILE: probeFile },
+  });
+
+  try {
+    const logPath = join(dir, 'invest', 'logs', `${host.pid}.log`);
+    expect(host.logPath).toBe(logPath);
+
+    // 两行都写进同一个追加文件；stdio 是文件而不是管道，CLI 退出后宿主再写也不会 EPIPE。
+    const text = await waitForText(logPath, 'stderr-line');
+    expect(text).toContain('stdout-line');
+    expect(text).toContain('stderr-line');
+    expect(JSON.parse(await readFile(probeFile, 'utf8'))).toEqual({ stdout: true, stderr: true });
+  } finally {
+    await host.stop();
+  }
 });
