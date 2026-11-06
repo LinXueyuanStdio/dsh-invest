@@ -50,7 +50,7 @@ test.describe('US 历史数据下载 · 分页续拉', () => {
     }));
 
     await openDownloads(page);
-    await expect(page.getByTestId('downloads-truncated')).toBeNull();
+    await expect(page.getByTestId('downloads-truncated')).toHaveCount(0);
     const more = page.locator('button[data-action="more-server"]');
     await expect(more).toBeVisible({ timeout: 20_000 });
     await more.click();
