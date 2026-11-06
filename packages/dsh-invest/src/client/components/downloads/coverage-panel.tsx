@@ -30,9 +30,27 @@
 import { useRef, useState, type ReactElement, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives';
-import type { CoverageSegmentView, CoverageStatus, SeriesView } from '../../downloads-api.ts';
+import type { CoverageSegmentView, CoverageStatus, DataKind, SeriesView, Timeframe } from '../../downloads-api.ts';
+import { displaySymbol } from '../../downloads-workspace.ts';
 import type { Translate } from '../../i18n.ts';
 import { formatDay } from './date-picker-dialog.tsx';
+
+/** 数据族的中文标签;覆盖行不能把内部枚举 `trade` 直接摆给用户。 */
+function kindLabel(t: Translate, kind: DataKind): string {
+  return t(`downloads.kind.${kind}`);
+}
+
+/** 周期的中文标签;与数据族同样的理由。 */
+function tfLabel(t: Translate, tf: Timeframe): string {
+  return t(`downloads.tf.${tf}`);
+}
+
+/** 一条序列有没有需要用户看的缺陷:全 covered / verified-empty / closed 都不算。 */
+function hasDefect(row: SeriesView): boolean {
+  if ((row.blockedBy?.length ?? 0) > 0) return true;
+  if (row.segments.length === 0) return true;
+  return row.segments.some((segment) => segment.status === 'missing' || segment.status === 'unknown');
+}
 
 /** 画图例与段色用的状态顺序(与 spec §4.3 的优先级同序)。 */
 const STATUSES: readonly CoverageStatus[] = ['covered', 'verified-empty', 'closed', 'missing', 'unknown'];
@@ -93,6 +111,10 @@ export interface CoveragePanelProps {
   readonly onOpenStorage?: (market: { readonly venue: string; readonly marketType: string }) => void;
   /** 清掉当前过滤。 */
   readonly onClearFocus?: () => void;
+  /** 序列只加载了首屏时，允许继续按 cursor 读。 */
+  readonly hasMore?: boolean;
+  readonly loadingMore?: boolean;
+  readonly onLoadMore?: () => void;
 }
 
 /** 一个市场分组。 */
@@ -140,11 +162,15 @@ function groupByMarket(series: readonly SeriesView[]): readonly Group[] {
  */
 export function CoveragePanel({
   t, series, focusMarket, focusSeriesId, onOpenIntent, onOpenStorage, onClearFocus,
+  hasMore = false, loadingMore = false, onLoadMore,
 }: CoveragePanelProps): ReactElement {
+  const [issuesOnly, setIssuesOnly] = useState(true);
   const filtered = series.filter((row) =>
     (focusMarket === undefined || (row.venue === focusMarket.venue && row.marketType === focusMarket.marketType))
     && (focusSeriesId === undefined || row.seriesId === focusSeriesId));
-  const groups = groupByMarket(filtered);
+  const defective = filtered.filter(hasDefect);
+  const shown = issuesOnly ? defective : filtered;
+  const groups = groupByMarket(shown);
   const focused = focusMarket !== undefined || focusSeriesId !== undefined;
   return (
     <section className="dsh-invest-downloads-coverage" data-testid="downloads-coverage">
@@ -158,6 +184,20 @@ export function CoveragePanel({
             {t(`downloads.coverage.status.${status}`)}
           </span>
         ))}
+      </div>
+      <div className="dsh-invest-downloads-coverage-toolbar" data-testid="downloads-coverage-summary">
+        <span>
+          {t('downloads.coverage.summary', { total: filtered.length, defects: defective.length })}
+        </span>
+        <Button
+          size="sm"
+          variant={issuesOnly ? 'primary' : 'outline'}
+          data-action="coverage-toggle-issues"
+          aria-pressed={issuesOnly}
+          onClick={() => { setIssuesOnly((value) => !value); }}
+        >
+          {issuesOnly ? t('downloads.coverage.showAll') : t('downloads.coverage.showIssues')}
+        </Button>
       </div>
       {focused ? (
         <div className="dsh-invest-downloads-filter" data-testid="downloads-coverage-filter">
@@ -174,9 +214,15 @@ export function CoveragePanel({
         </div>
       ) : null}
       {groups.length === 0 ? (
-        <p className="dsh-invest-downloads-coverage-empty" data-testid="downloads-coverage-empty">
-          {t('downloads.coverage.empty')}
-        </p>
+        filtered.length > 0 && issuesOnly ? (
+          <p className="dsh-invest-downloads-coverage-empty" data-testid="downloads-coverage-all-green">
+            {t('downloads.coverage.allGreen')}
+          </p>
+        ) : (
+          <p className="dsh-invest-downloads-coverage-empty" data-testid="downloads-coverage-empty">
+            {t('downloads.coverage.empty')}
+          </p>
+        )
       ) : (
         groups.map((group) => (
           <div key={group.key} className="dsh-invest-downloads-coverage-group" data-market={group.key}>
@@ -201,6 +247,17 @@ export function CoveragePanel({
           </div>
         ))
       )}
+      {hasMore && onLoadMore !== undefined ? (
+        <Button
+          variant="outline"
+          size="sm"
+          data-action="coverage-more"
+          disabled={loadingMore}
+          onClick={onLoadMore}
+        >
+          {loadingMore ? t('downloads.loading') : t('downloads.moreSeries')}
+        </Button>
+      ) : null}
     </section>
   );
 }
@@ -224,11 +281,12 @@ function CoverageRow({ t, row, onOpenIntent, onOpenStorage }: {
         data-testid="downloads-coverage-row"
         data-series-id={row.seriesId}
         data-symbol={row.symbol}
-        aria-label={t('downloads.coverage.open', { symbol: row.symbol, kind: row.kind, tf: row.tf })}
+        data-defect={hasDefect(row) ? 'true' : 'false'}
+        aria-label={t('downloads.coverage.open', { symbol: displaySymbol(row.symbol), kind: kindLabel(t, row.kind), tf: tfLabel(t, row.tf) })}
         onClick={() => { setOpen(true); }}
       >
-        <span className="dsh-invest-downloads-coverage-symbol" title={row.symbol}>{row.symbol}</span>
-        <span className="dsh-invest-downloads-coverage-kind">{row.kind} · {row.tf}</span>
+        <span className="dsh-invest-downloads-coverage-symbol" title={displaySymbol(row.symbol)}>{displaySymbol(row.symbol)}</span>
+        <span className="dsh-invest-downloads-coverage-kind">{kindLabel(t, row.kind)} · {tfLabel(t, row.tf)}</span>
         <SegmentsBar t={t} segments={row.segments} />
       </button>
       {open ? (
@@ -272,12 +330,12 @@ function CoverageModal({ t, row, dialogRef, onClose, onOpenIntent, onOpenStorage
           className="dsh-invest-downloads-dialog is-wide"
           role="dialog"
           aria-modal="true"
-          aria-label={t('downloads.coverage.detail', { symbol: row.symbol, kind: row.kind, tf: row.tf })}
+          aria-label={t('downloads.coverage.detail', { symbol: displaySymbol(row.symbol), kind: kindLabel(t, row.kind), tf: tfLabel(t, row.tf) })}
           data-testid="downloads-coverage-dialog"
         >
           <div className="dsh-invest-downloads-dialog-head">
             <h3 className="dsh-invest-downloads-dialog-title">
-              {t('downloads.coverage.detail', { symbol: row.symbol, kind: row.kind, tf: row.tf })}
+              {t('downloads.coverage.detail', { symbol: displaySymbol(row.symbol), kind: kindLabel(t, row.kind), tf: tfLabel(t, row.tf) })}
             </h3>
           </div>
           <div className="dsh-invest-downloads-dialog-body">

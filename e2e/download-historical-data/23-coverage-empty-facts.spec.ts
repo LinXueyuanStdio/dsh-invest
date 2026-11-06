@@ -43,6 +43,27 @@ test.describe('US 历史数据下载 · 覆盖空态与 facts', () => {
     await shot(page, testInfo, 's7-coverage-empty');
   });
 
+  test('全绿默认隐藏，切到全部后行是中文数据族与解码标的', async ({ page }, testInfo) => {
+    const symbol = '%E5%B8%81%E5%AE%89%E4%BA%BA%E7%94%9F%2FU';
+    await Promise.all(install(page, [{
+      seriesId: `binance:usdm:${symbol}:trade:1h`,
+      venue: 'binance', marketType: 'usdm', symbol, kind: 'trade', tf: '1h',
+      firstTs: T0, lastTs: T1, parts: 1, tailRows: 0, bytes: 100,
+      segments: [{ from: T0, to: T1, status: 'verified-empty' }],
+      wantedBy: [{ intentId: 'in_cov', from: T0, to: T1, target: 'range' }],
+      blockedBy: [],
+    }]));
+    await openDownloads(page);
+    await page.getByTestId('downloads-page').getByRole('tab', { name: /覆盖|Coverage/ }).click();
+    await expect(page.getByTestId('downloads-coverage-all-green')).toBeVisible();
+    await page.locator('button[data-action="coverage-toggle-issues"]').click();
+    const row = page.getByTestId('downloads-coverage-row').first();
+    await expect(row).toContainText('币安人生/U');
+    await expect(row).toContainText(/行情|Market data/);
+    await expect(row).not.toContainText('%E5');
+    await shot(page, testInfo, 's7-coverage-all-green');
+  });
+
   test('有事实：segbar、行、弹窗 facts', async ({ page }, testInfo) => {
     await Promise.all(install(page, [{
       seriesId: 'binance:usdm:BTCUSDT:trade:1h',

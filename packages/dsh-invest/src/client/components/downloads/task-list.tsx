@@ -39,7 +39,7 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { Search } from 'lucide-react';
 import { Button, Input, Pill, Tag } from '@deepseek-ai/dsh-client-ui-primitives';
-import type { IntentState } from '../../downloads-api.ts';
+import type { IntentState, IntentView } from '../../downloads-api.ts';
 import { displaySymbol, formatDuration, groupTasksByVenue, type TaskView, type VenueTaskView } from '../../downloads-workspace.ts';
 import type { Translate } from '../../i18n.ts';
 
@@ -107,6 +107,10 @@ export interface TaskListProps {
   readonly hasMore?: boolean;
   readonly loadingMore?: boolean;
   readonly onLoadMore?: () => void;
+  /** 页面轮询测出的序列完成速率（序列/分钟），按 Intent id。 */
+  readonly rates?: ReadonlyMap<string, number>;
+  /** Intent 投影；大组用它的全量 seriesDone/Total，而不是首屏 200 行。 */
+  readonly intents?: readonly IntentView[];
 }
 
 /** 一张卡的入参。 */
@@ -139,7 +143,7 @@ function actionsOf(state: IntentState): { readonly pause: boolean; readonly resu
  */
 export function TaskList({
   t, tasks, readOnly, onPause, onResume, onRetry, onDetail, onNew, canCreate,
-  hasMore = false, loadingMore = false, onLoadMore,
+  hasMore = false, loadingMore = false, onLoadMore, rates, intents = [],
 }: TaskListProps): ReactElement {
   const [query, setQuery] = useState('');
   const [stateFilter, setStateFilter] = useState<'all' | IntentState>('all');
@@ -171,7 +175,17 @@ export function TaskList({
       || (left.symbol < right.symbol ? -1 : left.symbol > right.symbol ? 1 : 0));
   }, [activeTasks, needle, stateFilter]);
 
-  const groups = useMemo(() => groupTasksByVenue(visible), [visible]);
+  const visibleIntents = useMemo(() => intents.filter((intent) =>
+    intent.state !== 'done'
+    && (stateFilter === 'all' || intent.state === stateFilter)
+    && (needle === '' || intent.venue.toLowerCase().includes(needle)
+      || intent.marketType.toLowerCase().includes(needle)
+      || intent.selector.symbols.some((symbol) => displaySymbol(symbol).toLowerCase().includes(needle)))),
+  [intents, needle, stateFilter]);
+  const groups = useMemo(
+    () => groupTasksByVenue(visible, visibleIntents).filter((group) => group.state !== 'done'),
+    [visible, visibleIntents],
+  );
   const now = useNow(groups.length > 0);
 
   if (tasks.length === 0) {
@@ -274,6 +288,7 @@ export function TaskList({
               onResume={onResume}
               onRetry={onRetry}
               onDetail={onDetail}
+              rates={rates}
             />
           ))}
         </ul>
@@ -319,10 +334,11 @@ interface VenueCardProps {
   readonly onResume: (intentIds: readonly string[]) => void;
   readonly onRetry: (intentIds: readonly string[]) => void;
   readonly onDetail: (taskId: string) => void;
+  readonly rates?: ReadonlyMap<string, number>;
 }
 
 function VenueCard({
-  t, group, now, readOnly, onPause, onResume, onRetry, onDetail,
+  t, group, now, readOnly, onPause, onResume, onRetry, onDetail, rates,
 }: VenueCardProps): ReactElement {
   // 小组默认展开；全市场那种 5000 标的的组默认收起，只留一张 venue 卡。
   const [open, setOpen] = useState(group.activeTasks.length <= PAGE_SIZE);
@@ -332,6 +348,8 @@ function VenueCard({
     if (group.activeTasks.length <= PAGE_SIZE) setOpen(true);
   }, [group.activeTasks.length]);
   const actions = actionsOf(group.state);
+  const speed = group.intentIds.reduce((sum, id) => sum + (rates?.get(id) ?? 0), 0);
+  const lastAge = group.lastAttempt === undefined ? undefined : Math.max(0, now - group.lastAttempt.at);
   const children = group.activeTasks.slice(0, shown);
   const hiddenChildren = group.activeTasks.length - children.length;
   return (
@@ -353,6 +371,11 @@ function VenueCard({
       </div>
       <p className="dsh-invest-downloads-venue-counts">
         {t('downloads.group.counts', { symbols: group.symbolCount, active: group.activeTasks.length })}
+        {' · '}
+        {speed > 0
+          ? t('downloads.group.speed', { rate: String(Math.max(1, Math.round(speed))) })
+          : t('downloads.group.waiting')}
+        {lastAge === undefined ? '' : ` · ${t('downloads.group.recent', { duration: formatDuration(lastAge) })}`}
       </p>
       {group.state === 'blocked' && group.reason !== undefined ? (
         <p className="dsh-invest-downloads-reason" data-reason={group.reason}>{t(`downloads.reason.${group.reason}`)}</p>

@@ -12649,6 +12649,16 @@ const CSS = `
   color: var(--dsw-alias-label-tertiary, inherit);
 }
 
+.dsh-invest-downloads-coverage-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
 .dsh-invest-downloads-legend-item {
   display: inline-flex;
   align-items: center;
