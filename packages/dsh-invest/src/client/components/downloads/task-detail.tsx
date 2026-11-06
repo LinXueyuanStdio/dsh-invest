@@ -238,7 +238,7 @@ export function TaskDetail({
               size="sm"
               variant="outline"
               data-action="detail-close"
-              onClick={onClose}
+              onClick={close}
             >
               {t('downloads.detail.close')}
             </Button>

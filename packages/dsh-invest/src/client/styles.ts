@@ -11681,6 +11681,17 @@ const CSS = `
   background: var(--dsw-alias-state-error-primary, #b42318);
 }
 
+/*
+ * 宿主 outline 变体的 hover/active 是 0-3-0 且会换掉背景:只写上面那条,鼠标停在
+ * 上膛的按钮上会变成「浅色底 + 白字」。这里用 0-4-0 把同样的危险实心钉住。
+ */
+.dsh-invest-downloads-danger[data-armed='true']:hover:not(:disabled),
+.dsh-invest-downloads-danger[data-armed='true']:active:not(:disabled) {
+  border-color: var(--dsw-alias-state-error-primary, currentColor);
+  background: var(--dsw-alias-state-error-primary, currentColor);
+  color: var(--dsw-alias-label-primary-foreground, #fff);
+}
+
 .dsh-invest-downloads-action.is-primary {
   border-color: transparent;
   background: var(--dsw-alias-button-primary-fill, #3a6ff8);
