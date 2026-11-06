@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parquetWriteFile } from 'hyparquet-writer';
@@ -16,7 +16,7 @@ import { createIntent, readIntents, removeIntent } from '../../../src/host/lake/
 import { createMarket } from '../../../src/host/lake/market.ts';
 import { instrumentKeyOf, partName, seriesDir, seriesIdOf, tailPath } from '../../../src/host/lake/paths.ts';
 import { listSeries } from '../../../src/host/lake/reconcile.ts';
-import { readSettlements, settleOnce } from '../../../src/host/lake/settlements.ts';
+import { readSettlements, settleOnce, settlementsPath } from '../../../src/host/lake/settlements.ts';
 import { sweepCompaction } from '../../../src/host/lake/sweep.ts';
 import { appendTail } from '../../../src/host/lake/tail.ts';
 import { seriesForIntent, symbolsOfIntent, type SeriesResolverDeps } from '../../../src/host/lake/series.ts';
@@ -585,6 +585,51 @@ describe('lake download intents', () => {
     const settlements = await readSettlements(root);
     expect(settlements.items[id]).toBeUndefined();
     expect(settlements.items['in_other']).toBeDefined();
+  });
+
+  it('corrupt settlement file: GET /lake/intents still 200, finishedAt absent', async () => {
+    const root = await freshRoot();
+    const created = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody({ to: NOW - HOUR }))), created, '/lake/downloads/static', storeDeps(root));
+    const id = JSON.parse(created.body).intent.id as string;
+    const raw = '{not json';
+    await mkdir(join(root, '_meta'), { recursive: true });
+    await writeFile(settlementsPath(root), raw, 'utf8');
+
+    const warn = vi.fn();
+    const list = fakeRes();
+    await handleLakeRoute(req('GET', '/lake/intents'), list, '/lake/intents', storeDeps(root, { warn }));
+    expect(list.status).toBe(200);
+    const views = JSON.parse(list.body).intents as Record<string, unknown>[];
+    const view = views.find((item) => item['id'] === id)!;
+    expect(view).toBeDefined();
+    // 结算读不出来 = 「还没有结算」，任务不能被整页 500 掉。
+    expect('finishedAt' in view).toBe(false);
+    expect(warn.mock.calls.map(([message]) => String(message))
+      .some((message) => message.includes('结算文件读不出来'))).toBe(true);
+    // 读侧不覆盖坏文件。
+    await expect(readFile(settlementsPath(root), 'utf8')).resolves.toBe(raw);
+  });
+
+  it('corrupt settlement file: DELETE removes the Intent and still returns 200', async () => {
+    const root = await freshRoot();
+    const created = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody({ to: NOW - HOUR }))), created, '/lake/downloads/static', storeDeps(root));
+    const id = JSON.parse(created.body).intent.id as string;
+    const raw = '{not json';
+    await mkdir(join(root, '_meta'), { recursive: true });
+    await writeFile(settlementsPath(root), raw, 'utf8');
+
+    const warn = vi.fn();
+    const res = fakeRes();
+    await handleLakeRoute(req('DELETE', `/lake/intents/${id}`), res, `/lake/intents/${id}`, storeDeps(root, { warn }));
+    // 清理结算是尽力而为：Intent 已经删了，不能把一次成功的删除报成失败。
+    expect(res.status).toBe(200);
+    expect(JSON.parse(res.body).removed).toBe(true);
+    expect((await readIntents(root)).intents).toHaveLength(0);
+    expect(warn.mock.calls.map(([message]) => String(message))
+      .some((message) => message.includes('清理结算失败'))).toBe(true);
+    await expect(readFile(settlementsPath(root), 'utf8')).resolves.toBe(raw);
   });
 
   it('a read-only instance deletes neither Intent nor settlement', async () => {

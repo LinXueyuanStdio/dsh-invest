@@ -47,15 +47,17 @@ interface Settlement {
 ### 什么时候结算
 
 - `latest`：已有 completion 时，`finishedAt = completion.at`；
-- `range`：本轮没有 work、未被 pruned、所有目标序列在
+- `range`：整圈没有 work（多窗口 Intent 要等扫描游标走完一圈、整圈都没有活，可能跨多拍；
+  不是字面意义上的一拍）、未被 pruned、所有目标序列在
   `[targetStart, targetEnd]` 上 `completeCoverage` 为真，**且**冻结的
   `target.to` 不落在未收盘的 bar 里（`target.to < lastClosedBar + TF_MS`）时，
   `finishedAt = now`；
 - 首次写入胜出，后续 tick 不再改。
 
 `range` 不靠 UI 的 coveragePct 判断；必须走与调度器相同的 coverage 事实，
-避免「索引短暂读不到 → done 退回 running」。开区间守卫让「下载到今天」多等
-一根 bar，换取 `done` 后不会再出现请求范围内的新 bar。
+避免「索引短暂读不到 → done 退回 running」。开区间守卫让「下载到今天」多等最后一根
+bar 收盘：24×7 市场上是一个周期，日历市场上这根 bar 对应一整个交易日，所以最多会晚
+一个 session 结算；换取 `done` 后不会再出现请求范围内的新 bar。
 
 ### 投影字段
 
@@ -93,7 +95,9 @@ readonly lastAttempt?: {
 
 - settlement 只在 writer 实例的 scheduler tick / delete 中写；
 - 只读实例（另一个 writer 持锁）不写 settlement，投影仍可读已有 settlement；
-- settlement 文件损坏按 Intent 损坏处理：照实抛，不回落成空。
+- settlement 文件损坏时**存储层**照实抛，不回落成空、不覆盖坏文件；
+- 读它的四个消费者（调度器、任务列表、删除、读面回填）各自兜底：告警后按「没有
+  结算」继续，因为结算只是派生的展示事实 —— 坏文件不能挡住下载、任务列表或删除。
 
 ## 测试判据
 
