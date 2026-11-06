@@ -394,6 +394,7 @@ export const DICT_EN = {
   'downloads.coverage.showIssues': 'Only defects',
   'downloads.coverage.allGreen': 'No defects: all loaded series are fully covered',
   'downloads.group.speed': '{rate} series/min',
+  'downloads.group.measuring': 'measuring rate',
   'downloads.group.waiting': 'waiting for data',
   'downloads.group.recent': 'last {duration} ago',
   'downloads.group.counts': '{symbols} symbols · {active} active',

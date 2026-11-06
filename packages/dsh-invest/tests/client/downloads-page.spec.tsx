@@ -513,6 +513,21 @@ describe('DownloadsPage 入口与页面壳', () => {
 });
 
 describe('DownloadsPage 任务列表', () => {
+  it('首屏标的都 done 但 Intent 仍在跑：仍是 venue 进行中，不能显示全部完成', async () => {
+    const symbols = ['AAAUSDT', 'BBBUSDT', 'CCCUSDT'];
+    const { api } = makeApi({
+      intents: [intentOf({ selector: { kind: 'list', symbols, frozen: true }, state: 'running', seriesTotal: 3, seriesDone: 1 })],
+      // 首屏只回来一个已经完成的标的；另外两个还没加载，但 Intent 仍 running。
+      series: [seriesOf('AAAUSDT', 'in_1', { segments: [covered(T0, T0 + 10 * DAY)] })],
+    });
+    const view = await openDownloads(api);
+    expect(view.query('[data-testid="downloads-all-done"]')).toBeNull();
+    const group = view.query('[data-testid="downloads-venue-list"] li');
+    expect(group?.getAttribute('data-state')).toBe('running');
+    expect(group?.textContent).toContain('33%');
+    view.unmount();
+  });
+
   it('533 标的分页只渲染第一页，显示剩余数量', async () => {
     const symbols = Array.from({ length: 533 }, (_, index) => `SYM${String(index).padStart(3, '0')}`);
     const { api, trace } = makeApi({

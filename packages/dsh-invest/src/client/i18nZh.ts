@@ -390,6 +390,7 @@ export const DICT_ZH = {
   'downloads.coverage.showIssues': '只看缺陷',
   'downloads.coverage.allGreen': '没有缺陷：已加载的序列全部完整覆盖',
   'downloads.group.speed': '{rate} 序列/分',
+  'downloads.group.measuring': '速率计算中',
   'downloads.group.waiting': '等待数据',
   'downloads.group.recent': '最近 {duration} 前',
   'downloads.group.counts': '{symbols} 个标的 · {active} 个进行中',

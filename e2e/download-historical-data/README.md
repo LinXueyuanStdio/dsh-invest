@@ -152,6 +152,15 @@ SQLite 只做覆盖索引。`/lake/intents` 每次要从覆盖索引投影每条
 “并发投影 + revision 感知缓存 + 覆盖 tab 分页”，而不是给任务表加索引。缓存的 bug 也修了：
 命中时不能刷新 `at`，否则 TTL 永远不过期，页面会一直看到旧的 queued 视图。
 
+真实桌面湖快照（5 条任务，5224 + 1372 + 1210 + 3524 + 659 标的）新 host 实测：
+
+- 冷读 `/lake/intents`：**4.6s**（优化前 14.3s）
+- 6s 内缓存命中：**0.03s**
+- TTL 过期后重算：**3.3s**
+
+优化点：`seriesForIntent` 对同一 Intent 的序列做有界并发（24）；`viewsOf` 对多条 Intent
+并发；`/lake/intents` 加 revision 缓存。这样首次冷读也落在客户端 10s 超时内。
+
 ### Provider 全量 latest 冒烟（真实桌面 profile）
 
 2026-11-06 用 `POST /dsh-invest/lake/downloads/latest` 对每个已注册 provider 的代表市场

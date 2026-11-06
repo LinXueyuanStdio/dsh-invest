@@ -92,6 +92,31 @@ function unique<T>(values: readonly T[]): T[] {
 }
 
 /**
+ * 有界并发 map，保持输入顺序。
+ *
+ * 覆盖解析的主要成本是每个序列的目录/tail IO；5224 条串行 await 会把一条 Intent
+ * 的冷读推到十几秒。并发只放在**同一个 Intent 的序列**上，不改变任何事实顺序。
+ */
+async function mapLimit<T, R>(
+  items: readonly T[],
+  limit: number,
+  run: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    for (;;) {
+      const index = next;
+      next += 1;
+      if (index >= items.length) return;
+      out[index] = await run(items[index]!);
+    }
+  });
+  await Promise.all(workers);
+  return out;
+}
+
+/**
  * 读面的索引租约（毫秒）。
  *
  * 页面每 5 秒轮询一次，一次要问几千条序列的覆盖；每次都把目录重新列一遍（再 stat
@@ -166,7 +191,7 @@ export async function seriesForIntent(
   const symbols = unique(options.symbols ?? await symbolsOfIntent(deps, intent));
   const now = deps.now();
   const coverageDepsOf = coverageDepsReader(deps);
-  const rows: SeriesView[] = [];
+  const specs: Array<{ key: SeriesKey; seriesId: string; from: number; to: number }> = [];
 
   for (const symbol of symbols) {
     for (const kind of kinds) {
@@ -186,24 +211,25 @@ export async function seriesForIntent(
           // 市场时钟算不出该 tf（session 太短）：调度器也会裁掉它。
           continue;
         }
-        const from = targetStart(intent, tf);
-        /*
-         * 一次补索引同时拿到段与摘要：先 `coverageOf` 再 `resolveCoverage` 会把同一
-         * 个目录列两遍、tail 读两遍 —— 一条序列 0.25ms，五千条就是 1 秒多。
-         * `to < from` 是没有可下的窗口，这时不补索引（`resolveCoverage` 同样会早退），
-         * 摘要退回只读目录的 `coverageOf`；窗口为空的行只用来展示已有事实。
-         */
-        const coverage = to < from
-          ? { segments: [] as readonly CoverageSegment[], summary: await coverageOf(deps.root, key) }
-          : await resolveCoverageWithSummary(await coverageDepsOf(key), key, { from, to });
-        // wantedBy 的窗口也要按 tf 对齐：客户端任务卡的进度分母直接取自这里，
-        // 用原始本地午夜会让 1d 卡片永远 99%。
-        const want = { ...wantOf(intent), from, to: intent.target.kind === 'range' ? to : null };
-        rows.push(viewOf(key, seriesId, coverage.summary, coverage.segments, [want]));
+        specs.push({ key, seriesId, from: targetStart(intent, tf), to });
       }
     }
   }
-  return rows;
+
+  return mapLimit(specs, 24, async ({ key, seriesId, from, to }): Promise<SeriesView> => {
+    /*
+     * 一次补索引同时拿到段与摘要：先 `coverageOf` 再 `resolveCoverage` 会把同一
+     * 个目录列两遍、tail 读两遍。`to < from` 是没有可下的窗口，这时不补索引
+     * （`resolveCoverage` 同样会早退），摘要退回只读目录的 `coverageOf`。
+     */
+    const coverage = to < from
+      ? { segments: [] as readonly CoverageSegment[], summary: await coverageOf(deps.root, key) }
+      : await resolveCoverageWithSummary(await coverageDepsOf(key), key, { from, to });
+    // wantedBy 的窗口也要按 tf 对齐：客户端任务卡的进度分母直接取自这里，
+    // 用原始本地午夜会让 1d 卡片永远 99%。
+    const want = { ...wantOf(intent), from, to: intent.target.kind === 'range' ? to : null };
+    return viewOf(key, seriesId, coverage.summary, coverage.segments, [want]);
+  });
 }
 
 /**
