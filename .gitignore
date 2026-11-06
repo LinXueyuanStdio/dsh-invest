@@ -244,6 +244,10 @@ node_modules/
 # 同样不进版本库;superpowers 那套的来源与版本记在 `.agents/.superpowers.json`,
 # 从 `references/deepseek-harness` 软链过来的插件开发 skill 记在 `.agents/.dsh-skills.json`。
 /.agents/
+# superpowers 的 sdd 过程记录(计划/报告/会话产物):和 `/.agents/` 一样是**本机工作状态**,
+# 内容取决于谁最后一次跑了哪个技能,不进版本库。目录里的 `.gitignore` 只覆盖 sdd/ 一层,
+# 这条是整个 `.superpowers/` 的兜底。
+/.superpowers/
 
 # 开发态临时文件:watch 的 pid、需要人工看的日志。
 # 这些都不该进仓库 —— 它们的内容取决于「谁最后一次跑了什么」。
