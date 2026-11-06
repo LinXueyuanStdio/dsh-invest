@@ -99,7 +99,10 @@ export function exitCodeOfOutcome(outcome: OUTCOME): number {
     case 'ok':
       return EXIT.ok;
     case 'wire':
-      return EXIT_BY_WIRE[outcome.code];
+      // 运行期可能收到**更新的宿主**发来的码：映射表是编译期封闭集合，挡不住它。
+      // 落回 internal 是刻意选的方向 —— 未知码绝不能变成 0（`process.exit(undefined)`
+      // 会退出 0，那正是这个模块要防的 fail-open）。
+      return EXIT_BY_WIRE[outcome.code] ?? EXIT.internal;
     case 'nested':
       return exitCodeOfNested(outcome.code);
   }

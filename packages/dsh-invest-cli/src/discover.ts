@@ -1,0 +1,198 @@
+import { resolve } from 'node:path';
+
+import type { EndpointRecord } from 'dsh-invest';
+
+import { hostUrl, type HostConnection } from './client.ts';
+import { endpointsDir, isAlive, readEndpoint, readEndpoints } from './endpoint.ts';
+import { EXIT } from './exit.ts';
+
+/**
+ * 发现宿主：按固定顺序试，第一个成功的赢（spec §4）。
+ *
+ * 1. `--url`（配 `--token`）—— "我知道它在哪"；
+ * 2. `DSH_INVEST_URL` / `DSH_INVEST_TOKEN` —— 人与 CI，模型 shell 里这两个会被剥掉；
+ * 3. `--endpoint <file>` —— 一份指定的记录；
+ * 4. `$DSH_HOME/invest/hosts/*.json` —— 桌面 App 与 `dsh web` 可能同时在跑；
+ * 5. `DSH_WEB_URL` —— 有宿主在跑却没有端点记录（旧版本），**不 spawn**；
+ * 6. spawn —— Task 12 接；本任务只留注入点，生产路径返回"没有找到宿主"。
+ *
+ * 第 4 步的排序只是**偏好**：桌面 App 记录的 workspace 常常是 App 自己的 cwd，
+ * 匹配不上是常态，所以匹配不上的记录仍然要试。第 6 步之前的湖写锁哨兵是 Task 11。
+ */
+
+/** 探测一条记录的超时。它在发现路径上，慢一条就把整个命令拖慢。 */
+const PROBE_TIMEOUT_MS = 500;
+
+/**
+ * 起宿主的接缝。真正的实现（`spawn.ts`）在 Task 12；这里只定义形状，
+ * 让 `discover` 的调用方可以注入一个替身。
+ */
+export type SpawnHost = (options: {
+  profile: string;
+  workspace: string;
+  startTimeoutMs: number;
+  env: NodeJS.ProcessEnv;
+}) => Promise<{ origin: string; token: string; pid: number; stop(): Promise<void> }>;
+
+export interface DiscoveryOptions {
+  /** 本次调用要写进哪个工作区；只用于排序与 spawn。 */
+  workspace: string;
+  env: NodeJS.ProcessEnv;
+  url?: string;
+  token?: string;
+  endpoint?: string;
+  /** 覆盖 `$DSH_HOME/invest/hosts`；测试用。 */
+  endpointDir?: string;
+  noSpawn: boolean;
+  profile: string;
+  startTimeoutMs: number;
+  fetchImpl?: typeof fetch;
+  spawnHost?: SpawnHost;
+}
+
+export type DiscoveryResult =
+  | { ok: true; connection: HostConnection }
+  | { ok: false; code: number; message: string };
+
+export async function discover(options: DiscoveryOptions): Promise<DiscoveryResult> {
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+
+  // 1. --url：给了就连，不探活。用户说得很清楚，替他再猜一次没有收益。
+  if (options.url !== undefined && options.url !== '') {
+    return {
+      ok: true,
+      connection: { origin: options.url, token: options.token ?? '', mode: 'url' },
+    };
+  }
+
+  // 2. 环境变量。只有 URL 存在才算数：一个孤立的 token 不知道该发给谁。
+  const envUrl = options.env.DSH_INVEST_URL;
+  if (envUrl !== undefined && envUrl !== '') {
+    return {
+      ok: true,
+      connection: { origin: envUrl, token: options.env.DSH_INVEST_TOKEN ?? '', mode: 'env' },
+    };
+  }
+
+  // 3. 指定文件：读不出就不是"没有宿主"，要说清是哪一份读不出来。
+  if (options.endpoint !== undefined && options.endpoint !== '') {
+    const record = await readEndpoint(options.endpoint);
+    if (record === undefined) {
+      return {
+        ok: false,
+        code: EXIT.unreachable,
+        message: `端点记录读不出来：${options.endpoint}`,
+      };
+    }
+    return { ok: true, connection: { origin: record.origin, token: record.token, mode: 'file', record } };
+  }
+
+  // 4. 端点目录。
+  const dir = options.endpointDir ?? endpointsDir(options.env);
+  const records = (await readEndpoints(dir)).filter((record) => isAlive(record.pid));
+  for (const record of rank(records, options.workspace)) {
+    if (await probe(fetchImpl, record.origin, record.token)) {
+      return {
+        ok: true,
+        connection: { origin: record.origin, token: record.token, mode: 'file', record },
+      };
+    }
+  }
+
+  // 5. DSH_WEB_URL：有东西在响应，却没有一条能用的端点记录 —— 宿主太旧了。
+  // 这里**不 spawn**：那会是"第二个宿主"，正是 spec §1.3 的反目标。
+  const webUrl = options.env.DSH_WEB_URL;
+  if (webUrl !== undefined && webUrl.trim() !== '') {
+    if (await reachable(fetchImpl, hostUrl(webUrl.trim(), '/health'))) {
+      return {
+        ok: false,
+        code: EXIT.incompatible,
+        message: '有宿主在跑但没有端点记录（版本太旧），升级 dsh-invest',
+      };
+    }
+  }
+
+  // 6. spawn 是 Task 12。注入点先留着：`--no-spawn` 或没有实现时都落到下面这句。
+  if (!options.noSpawn && options.spawnHost !== undefined) {
+    try {
+      const spawned = await options.spawnHost({
+        profile: options.profile,
+        workspace: options.workspace,
+        startTimeoutMs: options.startTimeoutMs,
+        env: options.env,
+      });
+      return {
+        ok: true,
+        connection: { origin: spawned.origin, token: spawned.token, mode: 'spawned' },
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        code: EXIT.unreachable,
+        message: `没有找到宿主，也起不来：${describeError(error)}`,
+      };
+    }
+  }
+
+  return { ok: false, code: EXIT.unreachable, message: '没有找到宿主' };
+}
+
+/**
+ * 先按 workspace 匹配、再按 `startedAt` 倒序。
+ *
+ * 匹配是**偏好不是过滤**：桌面 App 的 workspace 常常是 App 自己的 cwd，匹配不上
+ * 的记录仍然可能是唯一能用的那个。所以它排到后面，而不是被丢掉。
+ */
+function rank(records: readonly EndpointRecord[], workspace: string): EndpointRecord[] {
+  const wanted = resolve(workspace);
+  const matches = (record: EndpointRecord): boolean =>
+    record.workspace !== '' && resolve(record.workspace) === wanted;
+  return [...records].sort((a, b) => {
+    const byWorkspace = Number(matches(b)) - Number(matches(a));
+    if (byWorkspace !== 0) return byWorkspace;
+    return b.startedAt - a.startedAt;
+  });
+}
+
+/** 探测一条记录：`GET /actions` 有 2xx 响应就算活。令牌不对（403）也算不活。 */
+async function probe(fetchImpl: typeof fetch, origin: string, token: string): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort();
+  }, PROBE_TIMEOUT_MS);
+  try {
+    const response = await fetchImpl(hostUrl(origin, '/actions'), {
+      method: 'GET',
+      headers: { 'x-dsh-invest-token': token, 'content-type': 'application/json' },
+      signal: controller.signal,
+    });
+    return response.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * 某个 URL 上有没有东西在听。任何 HTTP 响应都算"通" —— `/health` 本身回 404
+ * 也说明 webServer 在，那已经足够证明"有一个认不出来的宿主"。
+ */
+async function reachable(fetchImpl: typeof fetch, url: string): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort();
+  }, PROBE_TIMEOUT_MS);
+  try {
+    await fetchImpl(url, { method: 'GET', signal: controller.signal });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

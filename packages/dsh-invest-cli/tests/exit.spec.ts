@@ -6,6 +6,7 @@ import {
   exitCodeOfNested,
   exitCodeOfOutcome,
   outcomeOf,
+  type OUTCOME,
 } from '../src/exit.ts';
 
 describe('EXIT', () => {
@@ -121,5 +122,16 @@ describe('outcomeOf', () => {
         outcomeOf({ ok: false, code: 'engine-missing', message: '没有引擎', retryable: false }),
       ),
     ).toBe(8);
+  });
+
+  it('映射表里没有的码回 internal（1），不是 undefined（那会 process.exit(undefined) → 0）', () => {
+    // 运行期收到一个更新的宿主发来的新码：不能 fail-open 成成功。
+    const unknown = {
+      kind: 'wire',
+      code: 'from-a-newer-host' as never,
+      message: '新码',
+      retryable: false,
+    } satisfies OUTCOME;
+    expect(exitCodeOfOutcome(unknown)).toBe(EXIT.internal);
   });
 });
