@@ -1122,15 +1122,21 @@ const CSS = `
 }
 
 /*
- * 极窄侧栏里文字标签先让位:两个中文标签约 100px,英文更长;再挤就会把 tab 条
- * 压成 0 宽。按钮仍有 aria-label 与 title,不丢可访问名称。
+ * 窄栏先让文字标签让位:两个中文标签约 100px、英文更长,再挤就会把 tab 条压成
+ * 一条缝。手机宽度(390)也落进这一档。按钮仍有 aria-label 与 title,不丢可访问
+ * 名称;40px 是触控目标下限,鼠标下同样好点。
  */
-@container dsh-invest-chart-header (max-width: 260px) {
+@container dsh-invest-chart-header (max-width: 520px) {
   .dsh-invest-chart-watchlist,
   .dsh-invest-chart-trade {
-    width: 22px;
+    width: 40px;
+    height: 40px;
     padding: 0;
     gap: 0;
+  }
+  .dsh-invest-chart-settings {
+    width: 40px;
+    height: 40px;
   }
   .dsh-invest-chart-action-label {
     display: none;
@@ -4691,6 +4697,37 @@ const CSS = `
   }
   .dsh-invest-chart-guide {
     font-size: 10.5px;
+  }
+
+  /*
+   * 布局弹层不再贴着 topbar 触发点(手机上没有 topbar):左右贴边、占满整宽,
+   * 高度让给底栏。内联坐标在 chart-page 里被清掉,这里才生效。
+   */
+  .dsh-invest-layout-popover {
+    left: 8px;
+    right: 8px;
+    top: 48px;
+    width: auto;
+    /* 底栏(53px)+ 底部交易面板(折叠 49px)+ 间距:弹层不许盖住布局入口自己。 */
+    max-height: calc(100% - 180px);
+  }
+
+  .dsh-invest-layout-subtitle {
+    font-size: 10.5px;
+  }
+
+  .dsh-invest-layout-custom-count {
+    font-size: 11px;
+  }
+
+  .dsh-invest-layout-sync-row {
+    font-size: 12px;
+  }
+
+  .dsh-invest-layout-custom-button {
+    height: 36px;
+    padding: 0 12px;
+    font-size: 12px;
   }
 }
 
@@ -10251,6 +10288,122 @@ const CSS = `
 .dsh-invest-chart-tab-close:hover {
   opacity: 1;
   background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.18));
+}
+
+/*
+ * 触屏:图表页的点击目标一律抬到 40px。宽度断点管的是「排不排得下」,这一条
+ * 问的是「手指点不点得中」—— 平板上两者可能只命中一个。底部交易面板折叠时也跟着
+ * 抬高,否则 40px 的按钮会被 36px 的外壳裁掉。
+ */
+@media (pointer: coarse) {
+  .dsh-invest-chart-watchlist,
+  .dsh-invest-chart-trade,
+  .dsh-invest-chart-settings {
+    min-width: 40px;
+    height: 40px;
+  }
+
+  .dsh-invest-chart-tabs-new,
+  .dsh-invest-chart-tabs-menu {
+    min-width: 40px;
+    height: 40px;
+  }
+
+  .dsh-invest-chart-tab {
+    height: 44px;
+  }
+
+  .dsh-invest-chart-tab-close {
+    width: 40px;
+    height: 40px;
+  }
+
+  .dsh-invest-chart-tab-close svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .dsh-invest-chart-guide-action {
+    min-height: 40px;
+    padding: 8px 12px;
+  }
+
+  .dsh-invest-chart-trading.is-collapsed {
+    height: 48px;
+  }
+
+  .dsh-invest-chart-trading-head {
+    min-height: 48px;
+  }
+
+  .dsh-invest-chart-trading-tabs button {
+    min-height: 40px;
+    padding: 8px 10px;
+  }
+
+  .dsh-invest-chart-trading-actions > button {
+    width: 40px;
+    height: 40px;
+  }
+
+  .dsh-invest-chart-trading-account select {
+    min-height: 36px;
+  }
+
+  .dsh-invest-layout-close {
+    width: 40px;
+    height: 40px;
+  }
+
+  .dsh-invest-layout-preset {
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .dsh-invest-layout-custom {
+    grid-template-columns: repeat(4, 40px);
+    gap: 4px;
+  }
+
+  .dsh-invest-layout-custom-cell {
+    width: 40px;
+    height: 40px;
+  }
+
+  .dsh-invest-layout-popover {
+    max-height: calc(100% - 180px);
+  }
+
+  .dsh-invest-layout-custom-button {
+    height: 40px;
+  }
+
+  .dsh-invest-layout-switch {
+    min-width: 44px;
+    height: 24px;
+  }
+
+  .dsh-invest-layout-sync-row {
+    min-height: 40px;
+  }
+
+  /* 标签菜单也是图表页的一部分:34px 的行在触屏上太窄,搜索框聚焦会触发 iOS 放大。 */
+  .dsh-invest-workspace-item {
+    min-height: 44px;
+  }
+
+  .dsh-invest-workspace-search {
+    height: 44px;
+  }
+
+  .dsh-invest-workspace-search-input {
+    height: 40px;
+    font-size: 16px;
+  }
+
+  .dsh-invest-workspace-apply {
+    min-height: 40px;
+  }
 }
 
 .dsh-invest-chart-tabs-page {

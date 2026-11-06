@@ -76,9 +76,11 @@ export function LayoutDialog(props: LayoutDialogProps): ReactElement {
       if (!(target instanceof Node)) return;
       if (popoverRef.current?.contains(target) === true) return;
       // 触发按钮自己的 click 会 toggle;这里不能先关,否则永远打不开。
-      // 只忽略布局按钮:回放等其他 topbar action 点击时仍应关掉菜单。
+      // 只忽略布局按钮:回放等其他 action 点击时仍应关掉菜单。手机上的布局入口
+      // 在 Vela 底栏(.vela-mb-item),不是 topbar 那颗按钮 —— 漏掉它会让再点一次
+      // 先关后开,弹层关不上。
       if (target instanceof Element) {
-        const trigger = target.closest('button.vela-widget-action-left');
+        const trigger = target.closest('button.vela-widget-action-left, .vela-mobilebar button');
         if (trigger !== null && trigger.getAttribute('aria-label') === t('layout.title')) return;
       }
       onClose();

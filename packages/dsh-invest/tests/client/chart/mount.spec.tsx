@@ -368,6 +368,9 @@ describe('挂载', () => {
     expect(ws.options['symbol']).toBe('BINANCE:ETHUSDT');
     expect(ws.options['timeframe']).toBe('240');
     expect(ws.options['theme']).toBe('dark');
+    // 手机/窄栏交给 Vela 的 auto:宽度 <640 或粗指针 <920 时切 mobile chrome。
+    // 钉成 desktop 会让 390px 下的 topbar 溢出(内容 781px 塞进 389px)。
+    expect(ws.options['layoutMode']).toBe('auto');
     // 多 cell 后端口作用在 active cell;单图时 active 就是 `c1`。
     expect(ws.active).toBe(ws.cellObject);
     controller.destroy();
