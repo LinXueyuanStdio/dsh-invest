@@ -15,7 +15,7 @@ import {
   type ActionResult,
   type ActionRunContext,
 } from '../../shared/actions.ts';
-import type { Broker, EnsurePageOutcome } from './broker.ts';
+import type { ActionManifest, Broker, EnsurePageOutcome } from './broker.ts';
 
 /** 工具渲染出的一段文本;形状对齐宿主的 content block。 */
 export interface ToolContentBlock {
@@ -104,7 +104,7 @@ export const TOOL_NAME = 'invest_action';
 
 /** 工具描述。写死「先 list_actions」,因为能力只能从清单里发现。 */
 export const TOOL_DESCRIPTION =
-  '调用 dsh-invest 的一个动作。先用 {"name":"list_actions"} 查看动作、参数 schema 与可用路径 —— 它会自动打开 dsh-invest 面板(可用 auto_open_path 指定停在哪个页面),再调用具体动作。'
+  '调用 dsh-invest 的一个动作。先用 {"name":"list_actions"} 查看动作、参数 schema 与可用路径(清单很长时用 {"name":"list_actions","args":{"query":"detail"}} 按名称/标题过滤) —— 它会自动打开 dsh-invest 面板(可用 auto_open_path 指定停在哪个页面),再调用具体动作。'
   + '除截图这类必须在页面里渲染的动作外,其余动作都在后台执行,不需要把面板开到前台;结果的展示面只是建议,用户打开界面就能看到。';
 
 /** 每个失败码的一句人话。类型保证封闭集合里一个都不缺。 */
@@ -214,32 +214,78 @@ export async function invoke(
      */
     const autoOpenPath = args?.auto_open_path;
     const target = typeof autoOpenPath === 'string' ? autoOpenPath : undefined;
+    const query = typeof args?.query === 'string' ? args.query.trim().toLowerCase() : '';
     const ensured = await broker.ensurePage(target, context);
     // 清单在**摆好之后**取:页面刚 ready 时它就是新页面的自报,agent 不必再猜。
     const manifest = broker.manifest(context);
-    if (ensured.opened) return { ok: true, result: manifest };
     /*
-     * `reminder` 必须排在 `actions` **前面**:渲染层按 4000 字符截断,而一份完整
-     * 清单放不下。写在最后等于写进被截掉的那一半 —— agent 只会看到清单、看不到
-     * 「面板没开」。
+     * `query` 是清单的窄化入口,不是新动作:动作数量已经过百,而参数 schema 是
+     * 正文里最占体积的部分。按名称/标题做子串过滤,让 agent 只读它要用的那一组。
+     */
+    const body = query === ''
+      ? manifest
+      : {
+        ...manifest,
+        actions: manifest.actions.filter((action) =>
+          `${action.name} ${action.title}`.toLowerCase().includes(query)),
+      };
+    /*
+     * 预算兜底:动作再涨下去,完整清单迟早会超。超了就把参数 schema 摘掉并明说
+     * 「用 query 读」——名字与标题仍然一条不少,绝不让后半张清单被静默截掉。
+     */
+    const bounded = JSON.stringify(body).length > MAX_MANIFEST_CHARS
+      ? compactManifest(body)
+      : body;
+    if (ensured.opened) return { ok: true, result: bounded };
+    /*
+     * `reminder` 必须排在 `actions` **前面**:渲染层按预算截断(普通结果 4000;
+     * 清单有自己的一档),清单越长越可能被截。写在最后等于写进被截掉的那一半 ——
+     * agent 只会看到清单、看不到「面板没开」。
      */
     return {
       ok: true,
-      result: { reminder: autoOpenReminder(target, ensured), ...manifest },
+      result: { reminder: autoOpenReminder(target, ensured), ...bounded },
     };
   }
   return broker.dispatch(input.name, args ?? {}, context ?? {});
 }
 
-/** 结果正文最多带这么多字符;再长就截断,别把一次动作撑满模型上下文。 */
+/** 普通结果正文最多带这么多字符;再长就截断,别把一次动作撑满模型上下文。 */
 const MAX_RESULT_CHARS = 4000;
+
+/**
+ * 清单自己的预算。
+ *
+ * 清单是**发现机制**:动作数已经过百(参数 schema 占大头),按普通结果的 4000
+ * 字符截,后半张清单(设置/图表/回测/下载/详情……)对 agent 根本不存在。这里给它
+ * 一档能装下完整清单的预算;再长就让 agent 用 `query` 窄化,而不是静默丢动作。
+ */
+const MAX_MANIFEST_CHARS = 32_000;
+
+/** 超预算时的降级清单:名字与标题保留,参数 schema 靠 `query` 按需读。 */
+function compactManifest(manifest: ActionManifest): Record<string, unknown> {
+  return {
+    ...manifest,
+    actions: manifest.actions.map((action) => ({
+      name: action.name,
+      side: action.side,
+      class: action.class,
+      title: action.title,
+      idempotency: action.idempotency,
+      ...(action.displayAt === undefined ? {} : { displayAt: action.displayAt }),
+    })),
+    hint: '清单超出单次渲染预算:上面只有动作名/标题/执行侧。'
+      + '用 {"name":"list_actions","args":{"query":"<关键词>"}} 读某一组的参数 schema。',
+  };
+}
 
 /**
  * 把结果正文压成一段可读、有界的文本。
  * @param value - `ActionResult.result`。
+ * @param maxChars - 本类结果的字符预算。
  * @returns 紧凑 JSON;序列化不了或过长时降级/截断。
  */
-function preview(value: unknown): string {
+function preview(value: unknown, maxChars: number): string {
   let text: string;
   try {
     text = JSON.stringify(value) ?? String(value);
@@ -247,8 +293,8 @@ function preview(value: unknown): string {
     // 循环引用之类:渲染不能把一次动作变成异常。
     text = String(value);
   }
-  return text.length > MAX_RESULT_CHARS
-    ? `${text.slice(0, MAX_RESULT_CHARS)}…(已截断)`
+  return text.length > maxChars
+    ? `${text.slice(0, maxChars)}…(已截断)`
     : text;
 }
 
@@ -277,9 +323,10 @@ function businessFailureOf(value: unknown): { code: string; message: string } | 
  * 渲染不需要猜,按码说话即可。成功则必须把结果正文带出去:只有 `render` 的输出
  * 会到达模型,`execute` 的返回值它看不见(否则 `list_actions` 等于没查)。
  * @param result - 动作结果。
+ * @param maxChars - 正文预算;清单走 {@link MAX_MANIFEST_CHARS},其余走默认。
  * @returns 一行文本。
  */
-export function renderResult(result: ActionResult): string {
+export function renderResult(result: ActionResult, maxChars = MAX_RESULT_CHARS): string {
   if (result.ok) {
     const rejected = businessFailureOf(result.result);
     // 业务拒绝单独一种前缀：与 `失败(码)`（工具/路由层出错）分开，模型才分得清
@@ -289,7 +336,7 @@ export function renderResult(result: ActionResult): string {
       return `未完成(${rejected.code})${detail}`;
     }
     const revision = result.revision === undefined ? '' : `revision ${result.revision}; `;
-    return `完成(${revision}${preview(result.result)})`;
+    return `完成(${revision}${preview(result.result, maxChars)})`;
   }
   const retry = result.retryable ? '(可重试)' : '';
   return `失败(${result.code}):${FAILURE_LINES[result.code]}:${result.message}${retry}`;
@@ -303,6 +350,13 @@ function isScreenshotCall(args: unknown): boolean {
   return typeof args === 'object'
     && args !== null
     && (args as { name?: unknown }).name === SCREENSHOT_ACTION;
+}
+
+/** 这个工具调用是不是清单(它走清单自己的字符预算)。 */
+function isListActionsCall(args: unknown): boolean {
+  return typeof args === 'object'
+    && args !== null
+    && (args as { name?: unknown }).name === 'list_actions';
 }
 
 /**
@@ -408,11 +462,15 @@ export function registerInvestActionTool(
         name: { type: 'string', description: '动作名,例如 chart.run_script' },
         args: {
           type: 'object',
-          description: '动作参数,缺省为空对象;list_actions 可带 auto_open_path 指定面板停在哪个页面',
+          description: '动作参数,缺省为空对象;list_actions 可带 auto_open_path 指定面板停在哪个页面,或带 query 按名称/标题过滤清单',
           properties: {
             auto_open_path: {
               type: 'string',
               description: '仅 list_actions:把面板停在哪个页面(strategy = 投资策略 tab);缺省 = 打开面板即可',
+            },
+            query: {
+              type: 'string',
+              description: '仅 list_actions:按动作名/标题的子串过滤(如 detail / download / trade)',
             },
           },
         },
@@ -421,8 +479,14 @@ export function registerInvestActionTool(
     output: {
       schema: { type: 'object' },
       // 宿主签名是 `(本次工具参数, 执行结果)`;截图在 execute 里已落盘,这里只回文本。
-      render: (_args: unknown, value: unknown) => [
-        { type: 'text', text: renderResult(value as ActionResult) },
+      render: (args: unknown, value: unknown) => [
+        {
+          type: 'text',
+          text: renderResult(
+            value as ActionResult,
+            isListActionsCall(args) ? MAX_MANIFEST_CHARS : MAX_RESULT_CHARS,
+          ),
+        },
       ],
     },
     execute: async (args: unknown, exec?: ToolRunContextLike) => {

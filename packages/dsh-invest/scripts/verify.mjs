@@ -390,9 +390,9 @@ check(json(updateNoWire)?.code === 'not-implemented', '无接线的 update-check
   );
   // storageDomain 缺席:不该有半条存储 effect 被登记(失败要互不牵连),
   // 而 health 里的 `storage` **仍然在**,状态说得出"服务还没到"。
-  // 五条 effect:交易动作、设置动作、图表文档动作、回测动作、最后那条清理链。
-  check(cleanups.length === 5 && typeof cleanups[0] === 'function',
-    'apply 登记了清理函数(交易/设置/图表/回测动作 + 路由内部 + 最后那条)', String(cleanups.length));
+  // 六条 effect:交易动作、详情动作、设置动作、图表文档动作、回测动作、最后那条清理链。
+  check(cleanups.length === 6 && typeof cleanups[0] === 'function',
+    'apply 登记了清理函数(交易/详情/设置/图表/回测动作 + 路由内部 + 最后那条)', String(cleanups.length));
   check(appliedHealth?.storage?.state === 'uninitialized',
     'storageDomain 缺席时 health 的 storage 是 uninitialized(服务还没到,而不是"没有这个字段")',
     JSON.stringify(appliedHealth?.storage));
@@ -501,8 +501,8 @@ check(json(updateNoWire)?.code === 'not-implemented', '无接线的 update-check
       return { dispose() {} };
     },
   });
-  // 交易动作 + 设置动作 + 图表文档动作 + 回测动作 + 存储 + 最后那条清理链。
-  check(cleanups.length === 6, 'storageDomain 在时,存储也接进 effect', String(cleanups.length));
+  // 交易动作 + 详情动作 + 设置动作 + 图表文档动作 + 回测动作 + 存储 + 最后那条清理链。
+  check(cleanups.length === 7, 'storageDomain 在时,存储也接进 effect', String(cleanups.length));
   // 打开是异步的:等一个宏任务,让 open 落定。
   await new Promise((resolve) => { setTimeout(resolve, 0); });
   const health = json(call(registered[0].handler, { url: '/health' }));
@@ -510,8 +510,8 @@ check(json(updateNoWire)?.code === 'not-implemented', '无接线的 update-check
     JSON.stringify(health?.storage));
   check(health?.storage?.persistent === true, '存储可持久化时 persistent 为真',
     JSON.stringify(health?.storage));
-  // 顺序就是 apply 里的注册顺序:交易、设置、图表文档、回测、**存储**,最后那条清理链。
-  cleanups[4]?.();
+  // 顺序就是 apply 里的注册顺序:交易、详情、设置、图表文档、回测、**存储**,最后那条清理链。
+  cleanups[5]?.();
   await new Promise((resolve) => { setTimeout(resolve, 0); });
   check(closed === 1, '清理时关闭了 storage domain', String(closed));
 }

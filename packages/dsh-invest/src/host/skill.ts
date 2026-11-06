@@ -57,6 +57,8 @@ invest_action { "name": "list_actions", "args": { "auto_open_path": "strategy" }
   必须在页面里渲染的动作需要一张画着本会话的页面，否则回 \`client-unavailable\`。
   **不要**因此停下、更不要说「这台机器不能交易」，也**不要**为了能调动作让用户切窗口。
 - 没有 \`reminder\` 就是开好了，不必再查 \`client.path\`。
+- 清单很长（上百条）。只想看某一组时给 \`"args": { "query": "detail" }\` 过滤，
+  匹配动作名与标题；参数 schema 就在清单里，**不要凭记忆猜参数**。
 
 ## 1. 摸清现状（一次读完；能读的别问，偏好留到下一步）
 

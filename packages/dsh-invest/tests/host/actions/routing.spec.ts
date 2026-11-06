@@ -861,7 +861,7 @@ describe('list_actions 的 auto_open_path', () => {
     expect(reminder).toContain('client-unavailable');
     // 重试在「请用户手动打开」之前：一次没开成多半是页面还在加载。
     expect(reminder.indexOf('重试')).toBeLessThan(reminder.indexOf('手动打开'));
-    // 提醒必须排在 actions **前面**：渲染层按 4000 字符截断，写在末尾等于没写。
+    // 提醒必须排在 actions **前面**：渲染层按预算截断（普通结果 4000；清单有自己的一档），写在末尾等于没写。
     expect(Object.keys(body)[0]).toBe('reminder');
   });
 
