@@ -225,6 +225,19 @@ describe('GET /health', () => {
     ]);
     expect(body.executorFactories).toEqual(['paper']);
   });
+
+  test('/health 的 lake 带上根与 readOnly（doctor 只靠这一条回答"为什么写被拒"）', async () => {
+    // 只给 lakeFace、不给 lake 路由:doctor 读的是 health,不该为两个字段再去读
+    // /lake/status —— 那等于给 CLI 开第二个能力面。
+    const withLake = createInvestHandler(DEFAULT_PREFS, undefined, {
+      lakeFace: () => ({ root: '/tmp/lake', readOnly: true, writerPid: 42 }),
+    });
+    const res = await request(withLake as unknown as Handler, { url: '/health' });
+    const body = JSON.parse(res.body);
+    expect(body.lake).toMatchObject({ root: '/tmp/lake', readOnly: true, writerPid: 42 });
+    // 命中率那几项还得在:两个字段是**合并**进同一对象,不是替换。
+    expect(body.lake).toMatchObject({ hitRate: expect.any(Number), gapFetches: expect.any(Number) });
+  });
 });
 
 describe('GET /stages', () => {
@@ -341,9 +354,20 @@ describe('GET /actions', () => {
   });
 
   test('没有接动作面 → 503 not-implemented（不是 404）', async () => {
-    const res = await request(handler, { url: '/actions' });
+    /*
+     * 只给令牌、不给 actions:令牌门放行之后才走到「动作面缺席」那条分支。
+     * 不给令牌的话 503 也成立,但它来自令牌门 —— 那个分支另有 403/503 的用例,
+     * 这里要钉的是 actions === undefined。
+     */
+    const noFace = createInvestHandler(DEFAULT_PREFS, undefined, { cliToken: 't' });
+    const res = await request(noFace as Handler, {
+      url: '/actions',
+      headers: { 'x-dsh-invest-token': 't' },
+    });
     expect(res.statusCode).toBe(503);
     expect(json(res)['code']).toBe('not-implemented');
+    // 令牌门那句带「(缺少令牌)」;这里必须是动作面缺席那句。
+    expect(String(json(res)['message'])).not.toContain('缺少令牌');
   });
 });
 
@@ -510,6 +534,8 @@ describe('POST /actions/:name', () => {
     });
     // 等它真的跑起来(取消监听器必须在 run 之前装好),再断连。
     await vi.waitFor(() => expect(seenSignal).toBeDefined());
+    // 断连之前必须还没 abort —— 否则「连上就 abort」也能让下一条断言通过。
+    expect(seenSignal?.aborted).toBe(false);
     started.res.fireClose();
     await vi.waitFor(() => expect(seenSignal?.aborted).toBe(true));
     await started.done;

@@ -652,6 +652,14 @@ export interface InvestHandlerExtras {
    * `not-implemented`,不相等回 403 `forbidden` —— 缺席不是放行。
    */
   cliToken?: string;
+  /**
+   * 行情湖的根与只读状态,`/health` 把它合并进 `lake`。
+   *
+   * CLI 的 `doctor` 只读 `lake.root` 与 `lake.readOnly` 回答「为什么写被拒」。
+   * 这两个字段必须从 `/health` 拿,不能让它去读 `/lake/status` —— 那会给 CLI
+   * 开第二个能力面。返回 undefined 表示本部署没有湖,`lake` 就只剩命中率。
+   */
+  lakeFace?: () => { root: string; readOnly: boolean; writerPid?: number } | undefined;
 }
 
 /**
@@ -1657,8 +1665,11 @@ export function createInvestHandler(
         /*
          * 行情湖的命中率:一次读是内存/实时推送/盘上/上游哪一层给的。湖如果是空转的,
          * 这个数会一直是 0 —— 那正是上一轮靠抓包才发现的问题。
+         *
+         * 根与只读状态**合并进同一个对象**,不是另起一段:doctor 只读 `lake` 这一处,
+         * 而命中率与「写不了的湖」回答的是同一个问题 —— 这个湖在不在、用没用上。
          */
-        lake: lakeStats().snapshot(),
+        lake: { ...lakeStats().snapshot(), ...(extras?.lakeFace?.() ?? {}) },
         ...(extras?.executorFactories === undefined ? {} : { executorFactories: extras.executorFactories() }),
         note: '预览版本:阶段模型 + 宿主行情缓存(/data/:venue/bars,进程内、不落盘)。',
       });
