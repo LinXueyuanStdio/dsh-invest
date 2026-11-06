@@ -169,6 +169,7 @@ export const DICT_EN = {
   'prefs.close': 'Close',
   'prefs.title': 'Settings',
   'prefs.tabs': 'Settings sections',
+  'prefs.back': 'Back',
   'prefs.tab.replay': 'Replay',
   'prefs.replay.desc': 'Defaults for chart replay. The replay itself is driven by Vela’s built-in replay engine.',
   'prefs.replay.speed': 'Replay speed',

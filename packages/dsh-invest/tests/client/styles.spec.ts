@@ -35,10 +35,35 @@ describe('STYLE_TEXT', () => {
     expect('.lc-rogue').not.toMatch(/^\.dsh-invest-[a-z0-9-]+/);
   });
 
-  test('响应式走容器查询而不是视口 media query', () => {
+  test('布局响应走容器查询,视口宽度 media query 一律不用', () => {
     // 面板宽度跟随侧栏折叠/拖拽,而视口宽度在这个过程中不动 —— media query 会漏掉它。
     expect(STYLE_TEXT).toContain('@container dsh-invest');
-    expect(STYLE_TEXT).not.toContain('@media');
+    /*
+     * 唯一的例外是**输入能力**查询(触屏 16px 输入框):它问的是有没有精确指针,
+     * 与面板多宽无关 —— 手机横屏时对话框仍有 720px 宽,容器查询覆盖不到。
+     * 宽度查询没有例外。
+     */
+    expect(STYLE_TEXT).not.toMatch(/@media[^{]*\((?:min-|max-)?width\s*[<>=:)]/);
+    expect(STYLE_TEXT).toContain('@media (pointer: coarse)');
+  });
+
+  test('触屏输入框有 16px 下限(iOS 聚焦时不会放大整页)', () => {
+    // 小于 16px 的输入框一聚焦,iOS Safari 就会把整页放大,而且没法用 JS 还原。
+    expect(STYLE_TEXT).toMatch(
+      /@media \(pointer: coarse\) \{[\s\S]*?\.dsh-invest-dialog-input \{[\s\S]*?font-size: 16px/,
+    );
+  });
+
+  test('窄对话框切成两级页面:列表与内容同一时间只画一个', () => {
+    // 342px 的卡片里留 148px 侧栏,正文会被折成竖条;窄容器里改成列表 → 内容。
+    expect(STYLE_TEXT).toContain('@container dsh-invest-dialog (max-width: 560px)');
+    expect(STYLE_TEXT).toMatch(
+      /\.dsh-invest-dialog-layout\[data-view="index"\] \.dsh-invest-dialog-main,\s*\n\s*\.dsh-invest-dialog-layout\[data-view="panel"\] \.dsh-invest-dialog-sidebar \{\s*display: none/,
+    );
+    // 反向夹具:桌面版必须两页同屏 —— 这两条不能出现在容器查询之外。
+    expect(STYLE_TEXT).not.toMatch(
+      /^\.dsh-invest-dialog-layout\[data-view=/m,
+    );
   });
 
   test('根元素是查询容器', () => {

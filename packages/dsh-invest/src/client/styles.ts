@@ -3884,11 +3884,28 @@ const CSS = `
   position: relative;
 }
 
-.dsh-invest-dialog-close {
+/*
+ * 页面栏。桌面上它只装右上角那颗关闭按钮(标题与返回是手机版才显示的,这里藏起来),
+ * 位置与原来绝对定位的关闭按钮一致,所以桌面版看起来没有变;窄容器里它变成整条
+ * 返回 / 分区名 / 关闭 —— 见下面的容器查询。
+ */
+.dsh-invest-dialog-head {
   position: absolute;
   top: 12px;
   right: 12px;
-  z-index: 1;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dsh-invest-dialog-head-title,
+.dsh-invest-dialog-back,
+.dsh-invest-dialog-tab-chevron {
+  display: none;
+}
+
+.dsh-invest-dialog-close {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -4422,6 +4439,248 @@ const CSS = `
   .dsh-invest-dialog-provider-fields,
   .dsh-invest-dialog-provider-proxy {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/*
+ * 触屏上的输入框字号必须 ≥16px:iOS Safari 聚焦更小的输入框时会把整页放大,
+ * 而放大之后没有任何 JS 能还原。
+ *
+ * 这一条**故意**用 media query:它问的是「有没有精确指针」,与面板多宽无关 ——
+ * 手机横屏时卡片仍有 720px 宽,容器查询覆盖不到,输入框照样会被放大。布局断点
+ * 仍然一律走容器查询(见 tests/client/styles.spec.ts 的同名判据)。
+ *
+ * 位置在窄容器块**之前**:两块的权重相同,竖屏手机上要由后面那块把行高抬到 48px。
+ */
+@media (pointer: coarse) {
+  .dsh-invest-dialog-input {
+    height: 40px;
+    font-size: 16px;
+  }
+
+  /* 触控目标 ≥40px:页签、按钮、开关、行内删除。 */
+  .dsh-invest-dialog-tab {
+    min-height: 40px;
+  }
+
+  .dsh-invest-dialog-button {
+    height: 40px;
+  }
+
+  .dsh-invest-dialog-switch,
+  .dsh-invest-dialog-provider-switch {
+    width: 40px;
+    height: 24px;
+  }
+
+  .dsh-invest-dialog-switch::after,
+  .dsh-invest-dialog-provider-switch::after {
+    width: 20px;
+    height: 20px;
+  }
+
+  .dsh-invest-dialog-switch:checked::after,
+  .dsh-invest-dialog-provider-switch:checked::after {
+    transform: translateX(16px);
+  }
+
+  .dsh-invest-dialog-remove {
+    height: 32px;
+  }
+}
+
+/*
+ * 手机:对话框改成两级页面 —— 先是分区列表,点进去才是那个分区的内容。
+ *
+ * 判据是**卡片自己的宽度**:342px 的卡片里塞 148px 的侧栏,正文只剩十来个字宽,
+ * 说明文字会被折成竖条、输入框窄到看不见自己的值。列表与内容分两页画之后,
+ * 正文拿回整张卡片的宽度。data-view 由 preferences-dialog.tsx 维护;桌面端这两个
+ * 属性不产生任何效果(下面的规则都在容器查询里)。
+ *
+ * 容器查询不能作用于容器自己,所以卡片本身的宽高仍由上面那条基础规则决定。
+ */
+@container dsh-invest-dialog (max-width: 560px) {
+  .dsh-invest-dialog-head {
+    position: static;
+    flex: none;
+    min-height: 52px;
+    padding: 4px 8px;
+    border-bottom: 1px solid var(--dsw-alias-border-l2, currentColor);
+    background: var(--dsw-alias-bg-layer-1, #fff);
+  }
+
+  .dsh-invest-dialog-back {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--dsw-alias-label-primary, inherit);
+    cursor: pointer;
+  }
+
+  .dsh-invest-dialog-back:hover {
+    background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+  }
+
+  .dsh-invest-dialog-back:focus-visible {
+    outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
+    outline-offset: 1px;
+  }
+
+  .dsh-invest-dialog-head-title {
+    display: block;
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .dsh-invest-dialog-close {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+  }
+
+  .dsh-invest-dialog-layout {
+    flex-direction: column;
+  }
+
+  /* 两级页面:列表页不画内容页,内容页不画列表。 */
+  .dsh-invest-dialog-layout[data-view="index"] .dsh-invest-dialog-main,
+  .dsh-invest-dialog-layout[data-view="panel"] .dsh-invest-dialog-sidebar {
+    display: none;
+  }
+
+  .dsh-invest-dialog-sidebar {
+    flex: 1;
+    width: auto;
+    padding: 10px 12px;
+    border-right: 0;
+    background: var(--dsw-alias-bg-layer-1, #fff);
+  }
+
+  .dsh-invest-dialog-tabs {
+    flex: 1;
+    gap: 2px;
+  }
+
+  .dsh-invest-dialog-tab {
+    gap: 12px;
+    min-height: 48px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    font-size: 14px;
+  }
+
+  /* 列表行不用桌面那条左侧色条:背景 + 粗体已经说明「当前分区」。 */
+  .dsh-invest-dialog-tab[data-active="true"] {
+    box-shadow: none;
+  }
+
+  .dsh-invest-dialog-tab-icon {
+    width: 18px;
+    height: 18px;
+    opacity: 0.85;
+  }
+
+  .dsh-invest-dialog-tab-chevron {
+    display: block;
+    flex: none;
+    margin-left: auto;
+    opacity: 0.45;
+  }
+
+  .dsh-invest-dialog-body {
+    padding: 16px 14px 22px;
+  }
+
+  /* 分区名已经在页面栏里,内容页只留那行说明,免得同一个标题被念两遍。 */
+  .dsh-invest-dialog-section-head {
+    padding-right: 0;
+  }
+
+  .dsh-invest-dialog-section-title {
+    display: none;
+  }
+
+  .dsh-invest-dialog-state {
+    padding: 28px 16px;
+  }
+
+  .dsh-invest-dialog-footer {
+    gap: 10px;
+    padding: 10px 14px max(10px, env(safe-area-inset-bottom));
+  }
+
+  .dsh-invest-dialog-footer .dsh-invest-dialog-button {
+    flex: 1;
+    height: 40px;
+    font-size: 14px;
+  }
+
+  .dsh-invest-dialog-button {
+    height: 40px;
+    font-size: 14px;
+  }
+
+  .dsh-invest-dialog-remove {
+    height: 32px;
+  }
+
+  .dsh-invest-dialog-input {
+    height: 40px;
+    padding: 0 10px;
+    border-radius: 8px;
+    font-size: 16px;
+  }
+
+  .dsh-invest-dialog-switch {
+    width: 40px;
+    height: 24px;
+  }
+
+  .dsh-invest-dialog-switch::after {
+    width: 20px;
+    height: 20px;
+  }
+
+  .dsh-invest-dialog-switch:checked::after {
+    transform: translateX(16px);
+  }
+
+  .dsh-invest-dialog-provider-switch {
+    width: 40px;
+    height: 24px;
+  }
+
+  .dsh-invest-dialog-provider-switch::after {
+    width: 20px;
+    height: 20px;
+  }
+
+  .dsh-invest-dialog-provider-switch:checked::after {
+    transform: translateX(16px);
+  }
+
+  .dsh-invest-dialog-meta-row {
+    grid-template-columns: 84px minmax(0, 1fr);
+  }
+
+  /* 端点/模板这类长串不能再 nowrap:窄屏上被撑出去的不是它自己,是整页。 */
+  .dsh-invest-dialog-provider-code {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 

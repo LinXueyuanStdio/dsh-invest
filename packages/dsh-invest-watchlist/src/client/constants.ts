@@ -1,7 +1,12 @@
 /** 本包的命名空间常量(打断循环 import)。 */
 export const NAMESPACE = 'dsh-invest-watchlist';
 
-/** 右侧栏 tab 的 id(kind 与它相同)。 */
+/**
+ * 右侧栏 tab 的 id(kind 与它相同)。
+ *
+ * 核心图表页右上角的「自选」按钮按这个 kind 打开本 tab(核心侧的同名常量在
+ * `dsh-invest` 的 `client/constants.ts`)。两处必须同值。
+ */
 export const WATCHLIST_TAB_ID = 'dsh-invest-watchlist';
 
 /** 工作台窗口类型 id(必须带命名空间)。 */
