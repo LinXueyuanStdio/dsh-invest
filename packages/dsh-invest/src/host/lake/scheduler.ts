@@ -48,6 +48,8 @@
  *    本地日界（或提交那一刻）永远差一小段，任务永远结算不了。被裁过（`pruned`）、暂停、
  *    `from > 终点`（区间还没开始）都不算 done；`follow` 没有终态，永不结算。detail 也
  *    不由这一层写：它是 UI 文案，要展示的「已完成」由投影/界面本地化。
+ *    结算文件读不出来时只告警并跳过本拍结算：它是派生的展示事实，坏文件不能挡住下载。
+ *    存储层仍然严格（不回落成空、不覆盖坏文件），兜底由消费者各自做。
  *
  * @module dsh-invest/host/lake/scheduler
  */
@@ -594,7 +596,15 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         readStore(options.suppressions),
         readStore(options.completions),
         readStore(options.attempts),
-        readSettlements(root),
+        /*
+         * 结算是派生的展示事实：读不出来只告警，这一拍不写结算（`settleFinished` 整段跳过），
+         * 否则一个坏文件会让所有下载停摆。坏文件原样留在盘上 —— 回落成空再写一次会抹掉
+         * 用户的完成时刻，而且下一拍会把它们重新结算成更晚的时刻。
+         */
+        readSettlements(root).catch((error: unknown) => {
+          warnOnce(`settlements:${root}`, `[lake] 结算文件读不出来，本轮不写结算：${messageOf(error)}`);
+          return undefined;
+        }),
       ]);
       for (const [marketKey, until] of backoff) {
         if (at >= until) backoff.delete(marketKey);
@@ -712,14 +722,18 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         await runItem(item, driver, request, marketKey, state);
       }
 
-      await settleFinished(
-        completionTargets,
-        prepared.pruned,
-        markets,
-        suppressions,
-        settlements,
-        at,
-      );
+      // 结算读不出来时整段跳过 `settleFinished`：本拍不写任何结算事实。latest 的完成
+      // 冻结与结算在同一处以同一个判定写出，所以坏文件修好后再一起做，而不是写半份。
+      if (settlements !== undefined) {
+        await settleFinished(
+          completionTargets,
+          prepared.pruned,
+          markets,
+          suppressions,
+          settlements,
+          at,
+        );
+      }
     },
   };
 }

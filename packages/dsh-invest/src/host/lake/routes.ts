@@ -733,14 +733,21 @@ async function viewsOf(
     deps.suppressions.read(),
     deps.completions.read(),
     deps.attempts.read(),
-    readSettlements(deps.root),
+    /*
+     * 结算是派生的展示事实，坏文件不该让任务列表整体 500：告警后按「没有结算」投影，
+     * `finishedAt` 因此缺席，界面会把它显示成进行中。文件本身原样留在盘上，等修。
+     */
+    readSettlements(deps.root).catch((error: unknown) => {
+      deps.warn(`[lake] 结算文件读不出来，按没有结算处理：${messageOf(error)}`);
+      return undefined;
+    }),
   ]);
   const active = withoutOrphans(intents, suppressions, completions);
   const views: IntentView[] = [];
   for (const intent of intents) {
     const market = deps.market(intent.venue, intent.marketType);
     const completion = completionOf(active.completions, intent.id);
-    const settlement = Object.hasOwn(settlements.items, intent.id)
+    const settlement = settlements !== undefined && Object.hasOwn(settlements.items, intent.id)
       ? settlements.items[intent.id]
       : undefined;
     const lastAttempt = lastAttemptOf(attempts, intent.id);
@@ -1725,8 +1732,16 @@ export async function handleLakeRoute(
     // 先删命令再清事实：中途失败最坏是留下几条孤儿事实，不会让一条已删的 Intent 复活。
     await deps.suppressions.removeIntent(id);
     await deps.completions.remove(id);
-    // 结算也是事实：不删就是一条永远指向已删 Intent 的孤儿记录（删除后不能复活）。
-    await removeSettlement(deps.root, id);
+    /*
+     * 结算也是事实：不删就是一条永远指向已删 Intent 的孤儿记录（删除后不能复活）。
+     * 但清理它不该让一次**已经成功**的删除返回失败：Intent 已经不在，坏文件只该告警；
+     * 这条孤儿结算等文件修好后另行清理。
+     */
+    try {
+      await removeSettlement(deps.root, id);
+    } catch (error) {
+      deps.warn(`[lake] 删除 Intent ${id} 后清理结算失败：${messageOf(error)}`);
+    }
     sendJson(res, 200, { ...envelopeOf(deps, removed.revision), removed: true });
     return true;
   }

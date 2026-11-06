@@ -36,12 +36,17 @@ const READER_INTENT_PREFIX = 'lake-reader:';
  *
  * 结算孤儿不会在界面上现形（投影只遍历现存 Intent），只会在 `settlements.json` 里长期
  * 累积已删任务 —— 正因如此它没法靠症状发现，必须与删除路由同口径在删除点清掉。
+ *
+ * 但结算清理是尽力而为：让一个坏文件挡住读面回填，比留下一条界面上看不见的孤儿结算
+ * 严重得多。Intent 已经删掉，这里只告警；坏文件原样留在盘上，等修好后再清。
  */
 async function removeReaderIntent(current: LakeRouteDeps, intentId: string): Promise<void> {
   await current.intents.remove(intentId);
   await current.suppressions.removeIntent(intentId);
   await current.completions.remove(intentId);
-  await removeSettlement(current.root, intentId);
+  await removeSettlement(current.root, intentId).catch((error: unknown) => {
+    current.warn(`[lake] 清理回填 Intent ${intentId} 的结算失败：${error instanceof Error ? error.message : String(error)}`);
+  });
 }
 
 /**

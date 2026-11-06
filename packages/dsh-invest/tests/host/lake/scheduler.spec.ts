@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,7 +9,7 @@ import type { Intent, IntentsFile } from '../../../src/host/lake/intents.ts';
 import { seriesDir, seriesIdOf } from '../../../src/host/lake/paths.ts';
 import { recordBars } from '../../../src/host/lake/record.ts';
 import { createScheduler, type SchedulerOptions } from '../../../src/host/lake/scheduler.ts';
-import { readSettlements } from '../../../src/host/lake/settlements.ts';
+import { readSettlements, settlementsPath } from '../../../src/host/lake/settlements.ts';
 import type { SuppressionsFile } from '../../../src/host/lake/suppressions.ts';
 import { bar, TF_MS, type Bar, type LakeCache, type SeriesKey, type Timeframe } from '../../../src/host/lake/types.ts';
 import { createVenueRegistry, type VenueRegistry } from '../../../src/host/lake/venues/registry.ts';
@@ -658,6 +658,26 @@ describe('lake scheduler', () => {
       status: 'done',
       finishedAt: NOW + DAY,
     });
+  });
+
+  it('结算文件损坏：告警、跳过结算，但下载照常进行且不覆盖坏文件', async () => {
+    const raw = '{not json';
+    await mkdir(join(root, '_meta'), { recursive: true });
+    await writeFile(settlementsPath(root), raw, 'utf8');
+    const warn = vi.fn();
+    const fetchBars = vi.fn(async (request: BarRequest) => barsBetween(request));
+    const scheduler = schedulerOf(driverOf({ fetchBars }), fileOf(intent()), { warn });
+
+    // 第一拍把窗口下完，第二拍没有活：两拍都不该因为读不出结算而抛。
+    await expect(scheduler.tick()).resolves.toBeUndefined();
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+    await expect(scheduler.tick()).resolves.toBeUndefined();
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+
+    // 坏文件原样留着：回落成空再写一次会抹掉已有的完成时刻。
+    await expect(readFile(settlementsPath(root), 'utf8')).resolves.toBe(raw);
+    expect(warn.mock.calls.map(([message]) => String(message))
+      .some((message) => message.includes('结算文件读不出来'))).toBe(true);
   });
 
   it('一个坏序列不阻断另一个', async () => {
