@@ -33,9 +33,49 @@ export const CCXT_CAPABILITIES = {
   perpAccount: 'perp-account',
 } as const;
 
-/** 账户执行器的 id。M4 的工厂用同一个函数，保证账户卡指得到执行器。 */
-export function executorIdFor(exchange: string, market: 'spot' | 'perp'): string {
-  return `ccxt:${exchange}:${market}`;
+/** 执行器可服务的模式。一个工厂只服务其中一个。 */
+export type CcxtExecutorMode = 'live' | 'testnet';
+
+/**
+ * 账户执行器的 id。
+ *
+ * 同时带模式与规范市场身份：`live:ccxt:okx:spot` / `testnet:ccxt:okx:linear-usdt`。
+ * M4 的工厂用同一个函数，保证账户卡指得到执行器。
+ * @param exchange - ccxt 交易所 id。
+ * @param marketType - `spot` / `linear-<settle>` / `inverse-<settle>` …
+ * @param mode - live 或 testnet。
+ * @returns 执行器 id。
+ */
+export function executorIdFor(exchange: string, marketType: string, mode: CcxtExecutorMode): string {
+  return `${mode}:ccxt:${exchange}:${marketType}`;
+}
+
+/**
+ * 一个交易所该注册哪些执行器模式。
+ *
+ * testnet 只在 ccxt 声明 `has.sandbox` 时出现：没有沙箱的交易所只注册 live，
+ * 否则会在 `/executors` 里给出一个切不过去的模式。
+ * @param info - 发现阶段读到的静态能力。
+ * @returns 模式清单（stable：live 在前）。
+ */
+export function ccxtExecutorModes(info: CcxtExchangeInfo): readonly CcxtExecutorMode[] {
+  return info.sandbox ? ['live', 'testnet'] : ['live'];
+}
+
+/**
+ * 一个粗粒度能力（spot/perp）落到真实市场身份。
+ *
+ * M3 的能力目录与账户卡仍用核心的 spot/perp 两档；这里把卡片折到该交易所真实存在
+ * 的某个市场身份上，执行器 id 才对得上。衍生品优先 linear（多数账户在 linear），
+ * 没有 linear 才用剩下的第一个身份。
+ * @param info - 交易所能力。
+ * @param kind - 粗粒度能力。
+ * @returns marketType；该交易所有没有这类市场时 undefined。
+ */
+function marketTypeOfKind(info: CcxtExchangeInfo, kind: 'spot' | 'perp'): string | undefined {
+  if (kind === 'spot') return info.marketTypes.includes('spot') ? 'spot' : undefined;
+  const derivatives = info.marketTypes.filter((marketType) => marketType !== 'spot');
+  return derivatives.find((marketType) => marketType.startsWith('linear-')) ?? derivatives[0];
 }
 
 /** ccxt 的凭据字段 → 界面字段。 */
@@ -139,11 +179,13 @@ export function createCcxtExchangeAdapter(
   const load = options.load ?? loadCcxtExchange;
   const label = info.id.charAt(0).toUpperCase() + info.id.slice(1);
 
+  const modes = ccxtExecutorModes(info);
   return {
     id: info.id,
     label,
-    modes: info.sandbox ? ['live', 'testnet'] : ['live'],
-    executorIds: [executorIdFor(info.id, 'spot'), executorIdFor(info.id, 'perp')],
+    modes,
+    // 每个真实市场身份 × 每个模式一条；没有市场证据的交易所不列执行器。
+    executorIds: info.marketTypes.flatMap((marketType) => modes.map((mode) => executorIdFor(info.id, marketType, mode))),
     credentialFields: credentialFieldsOf(info),
     capabilities: CAPABILITY_CATALOG.map((capability) => ({ ...capability })),
 
@@ -261,12 +303,14 @@ export function createCcxtExchangeAdapter(
         if (!capability.available) continue;
         const market = capability.market === 'perp' ? 'perp' as const : 'spot' as const;
         if (meta !== undefined && (market === 'spot' ? !meta.spot : !meta.perp)) continue;
+        const marketType = marketTypeOfKind(info, market);
+        if (marketType === undefined) continue;
         const suffix = market === 'spot' ? 'Spot' : 'Perp';
         if (capability.kind === 'account') {
           accounts.push({
             market,
             label: `${input.label} · ${suffix}`,
-            executorId: executorIdFor(info.id, market),
+            executorId: executorIdFor(info.id, marketType, input.mode),
             state: 'connected',
           });
         } else if (capability.kind === 'data') {
@@ -281,13 +325,14 @@ export function createCcxtExchangeAdapter(
     },
 
     venue(source: ExchangeSourceSettings): Venue | undefined {
-      const market = source.market === 'perp' ? 'perp' : 'spot';
+      const marketType = marketTypeOfKind(info, source.market === 'perp' ? 'perp' : 'spot');
+      if (marketType === undefined) return undefined;
       // 派生源的 id 是 `okx_spot_<connection>`;ccxt 交易所 id 仍是 `okx`。
       return ccxtVenue({
         id: source.id,
         exchange: info.id,
         provider: info.id,
-        market,
+        market: marketType,
       });
     },
   };

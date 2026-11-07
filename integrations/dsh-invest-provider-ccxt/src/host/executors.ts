@@ -24,16 +24,21 @@ import type {
   TradingExecutor,
 } from 'dsh-invest';
 import type { CcxtExchangeInfo } from './discovery.ts';
-import { credentialFieldsOf, ccxtFetchOf, executorIdFor } from './exchange.ts';
-import { loadCcxtExchange, type CcxtExchangeLike, type CcxtLoader } from './venue.ts';
+import { ccxtExecutorModes, credentialFieldsOf, ccxtFetchOf, executorIdFor } from './exchange.ts';
+import { isDerivativeMarketType, loadCcxtExchange, type CcxtExchangeLike, type CcxtLoader } from './venue.ts';
 
 /** 稳定币集合：现货快照把它们当现金。 */
 const STABLES = new Set(['USDT', 'USDC', 'USD', 'BUSD', 'FDUSD', 'DAI', 'TUSD']);
 
+/** 执行器可服务的模式。一个工厂只服务其中一个。 */
+export type CcxtExecutorMode = 'live' | 'testnet';
+
 /** 执行器工厂的可注入面(测试用)。 */
 export interface CcxtExecutorOptions {
   readonly info: CcxtExchangeInfo;
-  readonly market: 'spot' | 'perp';
+  /** 规范市场身份(`spot` / `linear-usdt` / `inverse-usd` …)。 */
+  readonly market: string;
+  readonly mode: CcxtExecutorMode;
   readonly scope: ExecutorScope;
   readonly load?: CcxtLoader;
 }
@@ -115,7 +120,8 @@ function isAuthError(error: unknown): boolean {
  * @returns `TradingExecutor`。
  */
 export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecutor {
-  const { info, market, scope } = options;
+  const { info, market, mode, scope } = options;
+  const derivative = isDerivativeMarketType(market);
   const load = options.load ?? loadCcxtExchange;
   const now = scope.now;
   /** 每个账户/模式/Key 尾号一份客户端:markets 与 ccxt 限速器复用才有意义。 */
@@ -130,16 +136,16 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
   }
 
   function exchangeOf(account: TradingAccount, credentials: Record<string, string>): Promise<CcxtExchangeLike> {
-    const key = `${account.id}:${account.mode}:${(credentials['apiKey'] ?? '').slice(-4)}`;
+    const key = `${account.id}:${mode}:${(credentials['apiKey'] ?? '').slice(-4)}`;
     let pending = clients.get(key);
     if (pending === undefined) {
       pending = (async () => {
         const egress = await scope.egress(account.connectionId);
         const exchange = await load(info.id, ccxtFetchOf(egress), {
           ...credentials,
-          ...(account.mode === 'testnet' ? { sandbox: true } : {}),
+          ...(mode === 'testnet' ? { sandbox: true } : {}),
         });
-        if (account.mode === 'testnet' && typeof exchange.setSandboxMode === 'function') {
+        if (mode === 'testnet' && typeof exchange.setSandboxMode === 'function') {
           exchange.setSandboxMode(true);
         }
         return exchange;
@@ -155,9 +161,11 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
   }
 
   const executor: TradingExecutor = {
-    id: executorIdFor(info.id, market),
-    modes: info.sandbox ? ['testnet', 'live'] : ['live'],
-    market,
+    id: executorIdFor(info.id, market, mode),
+    // 一个工厂只服务一个 mode：live 与 testnet 是两个注册项，不是同一个执行器的两种用法。
+    modes: [mode],
+    // 核心的 `market` 只有 spot/perp 两档；真实身份留在 id 的 marketType 段。
+    market: derivative ? 'perp' : 'spot',
     orderTypes: ['limit', 'market'],
     credentialFields: credentialFieldsOf(info),
 
@@ -166,7 +174,7 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
       const exchange = await exchangeOf(account, credentials);
       if (typeof exchange.createOrder !== 'function') throw new Error(`ccxt: ${info.id} 不支持 createOrder`);
       const symbol = symbolOf(intent.instrumentId);
-      if (market === 'perp' && intent.leverage !== undefined && typeof exchange.setLeverage === 'function') {
+      if (derivative && intent.leverage !== undefined && typeof exchange.setLeverage === 'function') {
         // 杠杆设置失败不该挡住下单:交易所可能沿用账户当前档位。
         await exchange.setLeverage(intent.leverage, symbol).catch(() => undefined);
       }
@@ -303,7 +311,7 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
         if (value !== undefined && value > 0) cash += value;
       }
 
-      if (market === 'perp') {
+      if (derivative) {
         const positions: HoldingView[] = [];
         if (typeof exchange.fetchPositions === 'function') {
           for (const row of await exchange.fetchPositions()) {
@@ -395,7 +403,7 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
     },
   };
 
-  if (market === 'perp') {
+  if (derivative) {
     executor.funding = async (
       account: TradingAccount,
       instrumentId: string,
@@ -425,45 +433,47 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
 }
 
 /**
- * 一个交易所在执行器注册表里真正该出现的市场。
+ * 一个交易所在执行器注册表里真正该出现的市场身份。
  *
- * 只读发现阶段从 ccxt `has` 读到的静态旗标,不按交易所名字硬编码:spot 对应
- * `has.spot`,perp 对应 `has.swap`/`has.future`。旗标缺失或未知时返回空 ——
- * `/executors` 是「可交易」的承诺,不应该列出用户选完才在下单时失败的市场。
+ * 只读发现阶段得到的 {@link CcxtExchangeInfo.marketTypes}；它已经按 `spot` /
+ * `linear-<settle>` / `inverse-<settle>` / `future-<settle>` / `option-<settle>`
+ * 拆开，不能再压回 spot/perp 两档。旗标缺失或未知时为空 —— `/executors` 是
+ * 「可交易」的承诺，不应该列出用户选完才在下单时失败的市场。
  *
  * @param info - 发现阶段读到的静态能力。
- * @returns 需要注册执行器工厂的市场(可能为空)。
+ * @returns 需要注册执行器工厂的市场身份（可能为空）。
  */
-export function ccxtExecutorMarkets(info: CcxtExchangeInfo): readonly ('spot' | 'perp')[] {
-  const markets: ('spot' | 'perp')[] = [];
-  if (info.spot) markets.push('spot');
-  if (info.perp) markets.push('perp');
-  return markets;
+export function ccxtExecutorMarkets(info: CcxtExchangeInfo): readonly string[] {
+  return [...info.marketTypes];
 }
 
 /**
- * 造一个执行器工厂。
+ * 造一个「交易所 × 市场身份 × 模式」的执行器工厂。
  *
- * 工厂本身不判断市场是否受支持:注册方必须先用 {@link ccxtExecutorMarkets}
- * 过滤,否则会造出一条永远下不了单的 id。
+ * 工厂本身不判断市场/模式是否受支持：注册方必须先按
+ * {@link ccxtExecutorMarkets} 与 {@link ccxtExecutorModes} 过滤，否则会造出一条
+ * 永远下不了单、或者宣称支持 testnet 却没有沙箱的 id。
  *
  * @param info - 交易所能力。
- * @param market - 现货还是永续。
- * @param options - 加载器(测试注入)。
+ * @param market - 规范市场身份（`spot` / `linear-usdt` …）。
+ * @param mode - live 或 testnet；一个工厂只服务其中一个。
+ * @param options - 加载器（测试注入）。
  * @returns `ExecutorFactory`。
  */
 export function createCcxtExecutorFactory(
   info: CcxtExchangeInfo,
-  market: 'spot' | 'perp',
+  market: string,
+  mode: CcxtExecutorMode,
   options: { readonly load?: CcxtLoader } = {},
 ): ExecutorFactory {
   return {
-    id: executorIdFor(info.id, market),
+    id: executorIdFor(info.id, market, mode),
     venue: info.id,
     create(scope: ExecutorScope): TradingExecutor {
       return createCcxtExecutor({
         info,
         market,
+        mode,
         scope,
         ...(options.load === undefined ? {} : { load: options.load }),
       });

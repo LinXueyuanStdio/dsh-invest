@@ -12,13 +12,14 @@ function fakeExchange(overrides: Partial<CcxtExchangeLike> = {}): CcxtExchangeLi
     markets: {
       'BTC/USDT': { symbol: 'BTC/USDT', base: 'BTC', quote: 'USDT', spot: true, active: true },
       'ETH/USDT': { symbol: 'ETH/USDT', base: 'ETH', quote: 'USDT', spot: true },
-      'BTC/USDT:USDT': { symbol: 'BTC/USDT:USDT', base: 'BTC', quote: 'USDT', spot: false },
+      'BTC/USDT:USDT': { symbol: 'BTC/USDT:USDT', base: 'BTC', quote: 'USDT', spot: false, contract: true, swap: true, linear: true, settle: 'USDT' },
       'OLD/USDT': { symbol: 'OLD/USDT', base: 'OLD', quote: 'USDT', spot: true, active: false },
       // 长尾交易所的市场表两类并存,且类型要等 loadMarkets() 之后才知道;'any' 用例需要纯 spot 与纯 perp 各一行。
       'DOGE/USDT': { symbol: 'DOGE/USDT', base: 'DOGE', quote: 'USDT', spot: true },
-      'SOL/USDT:USDT': { symbol: 'SOL/USDT:USDT', base: 'SOL', quote: 'USDT', spot: false, contract: true, swap: true },
-      // 下架的衍生品:用来钉住 'any' 的 active 过滤对 perp 同样生效。
-      'DEAD/USDT:USDT': { symbol: 'DEAD/USDT:USDT', base: 'DEAD', quote: 'USDT', contract: true, swap: true, active: false },
+      'SOL/USDT:USDT': { symbol: 'SOL/USDT:USDT', base: 'SOL', quote: 'USDT', spot: false, contract: true, swap: true, linear: true, settle: 'USDT' },
+      'BTC/USD:BTC': { symbol: 'BTC/USD:BTC', base: 'BTC', quote: 'USD', spot: false, contract: true, swap: true, inverse: true, settle: 'BTC' },
+      // 下架的衍生品:用来钉住 'any' 的 active 过滤对衍生品同样生效。
+      'DEAD/USDT:USDT': { symbol: 'DEAD/USDT:USDT', base: 'DEAD', quote: 'USDT', contract: true, swap: true, linear: true, settle: 'USDT', active: false },
     },
     async loadMarkets() { return this.markets; },
     async fetchOHLCV(symbol, timeframe, since, limit) {
@@ -79,9 +80,10 @@ describe('ccxtVenue', () => {
     const typeOf = (ticker: string): string | undefined =>
       symbols.find((symbol) => symbol.ticker === ticker)?.type;
 
-    // 长尾交易所的现货与永续混在同一张表里,两边都不能被过滤掉。
+    // 长尾交易所的多种市场混在同一张表里,都不能被过滤掉。
     expect(typeOf('BTC/USDT')).toBe('crypto');
     expect(typeOf('SOL/USDT:USDT')).toBe('futures');
+    expect(typeOf('BTC/USD:BTC')).toBe('futures');
 
     // active 过滤仍在:下架的现货与下架的永续一视同仁。
     expect(tickers).not.toContain('OLD/USDT');
@@ -128,16 +130,16 @@ describe('ccxtVenue', () => {
 });
 
 describe('ccxt 的永续与老 ticker 写法', () => {
-  it('perp 只枚举 contract/swap 市场,type=futures', async () => {
+  it('linear marketType 只枚举同身份的线性永续,type=futures', async () => {
     const venue = ccxtVenue({
       id: 'hyperliquid',
-      market: 'perp',
+      market: 'linear-usdc',
       load: async () => ({
         markets: {
-          'BTC/USDC:USDC': { symbol: 'BTC/USDC:USDC', base: 'BTC', quote: 'USDC', contract: true, swap: true },
-          'ETH/USDC:USDC': { symbol: 'ETH/USDC:USDC', base: 'ETH', quote: 'USDC', swap: true },
+          'BTC/USDC:USDC': { symbol: 'BTC/USDC:USDC', base: 'BTC', quote: 'USDC', contract: true, swap: true, linear: true, settle: 'USDC' },
+          'ETH/USDC:USDC': { symbol: 'ETH/USDC:USDC', base: 'ETH', quote: 'USDC', swap: true, linear: true, settle: 'USDC' },
           'BTC/USDC': { symbol: 'BTC/USDC', base: 'BTC', quote: 'USDC', spot: true },
-          'OLD/USDC:USDC': { symbol: 'OLD/USDC:USDC', base: 'OLD', quote: 'USDC', contract: true, active: false },
+          'OLD/USDC:USDC': { symbol: 'OLD/USDC:USDC', base: 'OLD', quote: 'USDC', contract: true, linear: true, settle: 'USDC', active: false },
         },
         async fetchOHLCV() { return []; },
       }),
@@ -145,6 +147,23 @@ describe('ccxt 的永续与老 ticker 写法', () => {
     await expect(venue.symbols!(ports)).resolves.toEqual([
       { ticker: 'BTC/USDC:USDC', description: 'BTC / USDC', type: 'futures' },
       { ticker: 'ETH/USDC:USDC', description: 'ETH / USDC', type: 'futures' },
+    ]);
+  });
+
+  it('inverse marketType 与 linear 互不串味', async () => {
+    const venue = ccxtVenue({
+      id: 'binancecoinm',
+      market: 'inverse-usd',
+      load: async () => ({
+        markets: {
+          'BTC/USD:BTC': { symbol: 'BTC/USD:BTC', base: 'BTC', quote: 'USD', contract: true, swap: true, inverse: true, settle: 'USD' },
+          'ETH/USDT:USDT': { symbol: 'ETH/USDT:USDT', base: 'ETH', quote: 'USDT', contract: true, swap: true, linear: true, settle: 'USDT' },
+        },
+        async fetchOHLCV() { return []; },
+      }),
+    });
+    await expect(venue.symbols!(ports)).resolves.toEqual([
+      { ticker: 'BTC/USD:BTC', description: 'BTC / USD', type: 'futures' },
     ]);
   });
 
@@ -264,7 +283,7 @@ describe('湖映射', () => {
     expect(spot.lake?.timeframe('1')).toBe('1m');
     // 湖没有 `3m`:那条读继续走上游,而不是猜一个近似的。
     expect(spot.lake?.timeframe('3')).toBeUndefined();
-    expect(ccxtVenue({ id: 'okx', market: 'perp', load: async () => ({}) as never }).lake?.marketType).toBe('perp');
+    expect(ccxtVenue({ id: 'okx', market: 'linear-usdt', load: async () => ({}) as never }).lake?.marketType).toBe('linear-usdt');
     // 长尾交易所混着现货与永续:猜一个 marketType 会把数据写进错的序列。
     expect(ccxtVenue({ id: 'okx', market: 'any', load: async () => ({}) as never }).lake).toBeUndefined();
   });

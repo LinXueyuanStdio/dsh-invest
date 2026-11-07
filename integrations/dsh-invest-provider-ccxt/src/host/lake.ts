@@ -1,9 +1,10 @@
 /**
- * 通用行情湖驱动：一个「交易所 × 市场类型」一条 `BarSource`。
+ * 通用行情湖驱动：一个「交易所 × 市场身份集合」一条 `BarSource`。
  *
- * 一个驱动服务该交易所的 spot 与 perp 两类市场：`BarRequest.marketType` 决定这次
- * 取的是哪一类,名录则按每条市场自己的 `marketType` 落盘。同步器会按 marketType
- * 过滤名录(见 `host/lake/sync.ts`),所以一个驱动服务多类市场不会串味。
+ * 一个驱动服务该交易所真实存在的全部 marketType(`spot` / `linear-usdt` /
+ * `inverse-usd` …)：`BarRequest.marketType` 决定这次取的是哪一类，名录则按每条
+ * 市场自己的身份落盘。同步器会按 marketType 过滤名录(见 `host/lake/sync.ts`)，
+ * 所以一个驱动服务多类市场不会串味。
  *
  * ccxt 的 unified symbol 带 `/` 与 `:`，而湖把它当**单个路径段**（`paths.ts` 的
  * `isPortableSegment`）。所以进湖前 `encodeURIComponent`，出站请求时再解回来。
@@ -25,13 +26,11 @@ import {
   isNotCoveredError,
   isRateLimitedError,
   loadCcxtExchange,
+  marketTypeOf,
   type CcxtExchangeLike,
   type CcxtLoader,
   type CcxtMarket,
 } from './venue.ts';
-
-/** 湖里只区分现货与永续;`future`/`option` 不在 v1 的覆盖范围。 */
-export type CcxtLakeMarketType = 'spot' | 'perp';
 
 /**
  * ccxt unified symbol → 湖里的路径安全写法。
@@ -70,11 +69,21 @@ export function weightPerMinuteOf(rateLimitMs: number | undefined): number {
   return Math.max(1, Math.floor(60_000 / rateLimitMs));
 }
 
-/** ccxt 的衍生品市场。 */
-function isDerivative(market: CcxtMarket): boolean {
-  // contract 同时覆盖 future/option；湖的 perp 只收 swap，否则 bybit 的期权
-  // 符号（DOGE...-C/-P）会进名录，调度器每次都拿到 Symbol Is Invalid。
-  return market.swap === true || market.type === 'swap';
+/**
+ * 实际市场身份落到驱动声明的身份。
+ *
+ * 发现阶段不联网时结算币可能只知 `unknown`；等真加载市场后，`linear-unknown`
+ * 驱动的市场实际是 `linear-usdt` —— 不认这条映射，驱动会看起来「有市场却一条名录
+ * 都没有」。精确声明优先，`-unknown` 只做同方向兜底。
+ */
+function servedMarketTypeOf(actual: string, advertised: readonly string[]): string | undefined {
+  if (advertised.includes(actual)) return actual;
+  if (actual !== 'spot') {
+    const prefix = actual.slice(0, actual.indexOf('-'));
+    const unknown = `${prefix}-unknown`;
+    if (advertised.includes(unknown)) return unknown;
+  }
+  return undefined;
 }
 
 /** ccxt 的 precisionMode 常量。 */
@@ -130,6 +139,13 @@ export interface CcxtBarSourceOptions {
   readonly http: FetchJson;
   /** ccxt 的 rateLimit(ms);发现阶段从交易所实例读到。 */
   readonly rateLimitMs?: number;
+  /**
+   * 这个驱动服务哪些规范 marketType（发现阶段的 `info.marketTypes`）。
+   *
+   * 与执行器工厂共用同一份集合：注册表按 `(venue, marketType)` 分键，两边不一致
+   * 会让「能交易的市场」和「能取数的市场」不是同一批。
+   */
+  readonly marketTypes: readonly string[];
   readonly now?: () => number;
   /** 加载器;缺省动态加载 ccxt。 */
   readonly load?: CcxtLoader;
@@ -141,6 +157,7 @@ export interface CcxtBarSourceOptions {
  * @returns `BarSource`。
  */
 export function createCcxtBarSource(options: CcxtBarSourceOptions): BarSource {
+  const marketTypes = [...new Set(options.marketTypes.map((marketType) => marketType.trim()).filter((marketType) => marketType !== ''))].sort();
   const now = options.now ?? (() => Date.now());
   const load = options.load ?? loadCcxtExchange;
   /** 每个驱动一份客户端:markets 与 ccxt 自己的限速器复用才有意义。 */
@@ -157,7 +174,7 @@ export function createCcxtBarSource(options: CcxtBarSourceOptions): BarSource {
 
   return {
     id: options.id,
-    marketTypes: ['spot', 'perp'],
+    marketTypes,
     kinds: ['trade'],
     limits: {
       weightPerMinute: weightPerMinuteOf(options.rateLimitMs),
@@ -175,9 +192,9 @@ export function createCcxtBarSource(options: CcxtBarSourceOptions): BarSource {
       const files: InstrumentFile[] = [];
       for (const market of Object.values(markets)) {
         if (market.active === false) continue;
-        const marketType: CcxtLakeMarketType | undefined = market.spot === true
-          ? 'spot'
-          : isDerivative(market) ? 'perp' : undefined;
+        const actual = marketTypeOf(market);
+        if (actual === undefined) continue;
+        const marketType = servedMarketTypeOf(actual, marketTypes);
         if (marketType === undefined) continue;
 
         const symbol = encodeLakeSymbol(market.symbol);
@@ -204,8 +221,8 @@ export function createCcxtBarSource(options: CcxtBarSourceOptions): BarSource {
 
     async fetchBars(request: BarRequest): Promise<BarPage> {
       if (request.kind !== 'trade') throw new TypeError(`${options.id}: 湖驱动只支持 trade`);
-      if (request.marketType !== 'spot' && request.marketType !== 'perp') {
-        throw new TypeError(`${options.id}: 湖驱动只服务 spot/perp,收到 ${request.marketType}`);
+      if (!marketTypes.includes(request.marketType)) {
+        throw new TypeError(`${options.id}: 湖驱动只服务 ${marketTypes.join('/')},收到 ${request.marketType}`);
       }
       const exchange = await clientOf();
       const symbol = decodeLakeSymbol(request.symbol);

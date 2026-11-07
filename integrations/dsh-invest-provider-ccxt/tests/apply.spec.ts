@@ -207,13 +207,14 @@ describe('applyWith', () => {
     expect(details).toEqual([]);
   });
 
-  it('发现后每个交易所注册一条湖驱动(服务 spot/perp);无 OHLCV 的跳过', async () => {
+  it('发现后每个交易所注册一条湖驱动,marketTypes 取它真实存在的身份;无 OHLCV 的跳过', async () => {
     const { ctx, lakes } = host();
     applyWith(ctx, {
       loadExchanges: async () => ({
         exchanges: ['gate', 'no-ohlcv'],
         gate: class {
           readonly has = { fetchOHLCV: true };
+          readonly options = { fetchMarkets: { types: ['spot', 'linear', 'inverse'] } };
           readonly timeframes = { '1h': 1 };
           readonly requiredCredentials = {};
           readonly rateLimit = 200;
@@ -230,7 +231,7 @@ describe('applyWith', () => {
     expect(lakes).toHaveLength(1);
     const drivers = lakes.map((factory) => factory(async () => ({ status: 200, body: {} })));
     expect(drivers.map((driver) => [driver.id, driver.marketTypes]))
-      .toEqual([['gate', ['spot', 'perp']]]);
+      .toEqual([['gate', ['inverse-unknown', 'linear-unknown', 'spot']]]);
     expect(drivers[0]?.kinds).toEqual(['trade']);
     expect(drivers[0]?.limits.weightPerMinute).toBe(300);
   });
@@ -242,6 +243,7 @@ describe('applyWith', () => {
         exchanges: ['gate', 'no-ohlcv'],
         gate: class {
           readonly has = { fetchOHLCV: true, sandbox: true };
+          readonly options = { fetchMarkets: { types: ['spot'] } };
           readonly timeframes = { '1h': 1 };
           readonly requiredCredentials = { apiKey: true, secret: true };
           readonly rateLimit = 200;
@@ -258,35 +260,65 @@ describe('applyWith', () => {
     await flush();
     expect(exchanges.map((adapter) => adapter.id)).toEqual(['gate', 'no-ohlcv']);
     expect(exchanges[0]?.modes).toEqual(['live', 'testnet']);
-    expect(exchanges[0]?.executorIds).toEqual(['ccxt:gate:spot', 'ccxt:gate:perp']);
+    expect(exchanges[0]?.executorIds).toEqual([
+      'live:ccxt:gate:spot',
+      'testnet:ccxt:gate:spot',
+    ]);
+    // 没有市场证据的交易所不列执行器(核心注册表会拒绝空清单,该条适配器缺席)。
+    expect(exchanges[1]?.executorIds).toEqual([]);
     expect(exchanges[0]?.credentialFields.map((field) => field.key)).toEqual(['apiKey', 'secret']);
   });
 
-  it('执行器工厂只按 ccxt 真实市场能力注册', async () => {
+  it('执行器工厂按真实市场身份 × 模式注册,没有粗 perp id', async () => {
     const { ctx, executors } = host();
-    /** 只改 ccxt 的静态能力旗标;其余字段足够走完发现。 */
-    const exchange = (has: Record<string, boolean>) => class {
-      readonly has = has;
+    /** 只改 ccxt 的静态市场声明;其余字段足够走完发现。 */
+    const exchange = (types: readonly string[], sandbox = false) => class {
+      readonly has = { fetchOHLCV: true, sandbox };
+      readonly options = { fetchMarkets: { types } };
       readonly timeframes = { '1h': 1 };
       readonly requiredCredentials = {};
     };
     applyWith(ctx, {
       loadExchanges: async () => ({
-        exchanges: ['both', 'spot-only', 'perp-only', 'unknown'],
-        both: exchange({ fetchOHLCV: true, spot: true, swap: true }),
-        'spot-only': exchange({ fetchOHLCV: true, spot: true }),
-        'perp-only': exchange({ fetchOHLCV: true, swap: true }),
-        // 没有 spot/swap/future 旗标:能力未知,不能猜成「两个都支持」。
-        unknown: exchange({ fetchOHLCV: true }),
+        exchanges: ['both', 'spot-only', 'inverse-only', 'unknown'],
+        both: exchange(['spot', 'linear', 'inverse']),
+        'spot-only': exchange(['spot']),
+        'inverse-only': exchange(['inverse']),
+        // 没有任何市场证据:不能猜成「两个都支持」。
+        unknown: exchange([]),
       }),
     });
     await flush();
     expect(executors.map((factory) => [factory.id, factory.venue])).toEqual([
-      ['ccxt:both:spot', 'both'],
-      ['ccxt:both:perp', 'both'],
-      ['ccxt:spot-only:spot', 'spot-only'],
-      ['ccxt:perp-only:perp', 'perp-only'],
+      ['live:ccxt:both:inverse-unknown', 'both'],
+      ['live:ccxt:both:linear-unknown', 'both'],
+      ['live:ccxt:both:spot', 'both'],
+      ['live:ccxt:spot-only:spot', 'spot-only'],
+      ['live:ccxt:inverse-only:inverse-unknown', 'inverse-only'],
     ]);
+    expect(executors.map((factory) => factory.id).some((id) => id.endsWith(':perp'))).toBe(false);
+  });
+
+  it('湖驱动的 marketTypes 与执行器工厂的市场集合一致', async () => {
+    const { ctx, lakes, executors } = host();
+    applyWith(ctx, {
+      loadExchanges: async () => ({
+        exchanges: ['gate'],
+        gate: class {
+          readonly has = { fetchOHLCV: true, sandbox: true };
+          readonly options = { fetchMarkets: { types: ['spot', 'linear', 'inverse'] } };
+          readonly timeframes = { '1h': 1 };
+          readonly requiredCredentials = {};
+        },
+      }),
+    });
+    await flush();
+    const driver = lakes[0]!(async () => ({ status: 200, body: {} }));
+    const factoryMarkets = new Set(executors.map((factory) => factory.id.split(':').at(-1)));
+    expect(factoryMarkets).toEqual(new Set(driver.marketTypes));
+    // 有 sandbox 时 live 与 testnet 都在,且 id 不同。
+    expect(executors.filter((factory) => factory.id.startsWith('live:')).length).toBe(driver.marketTypes.length);
+    expect(executors.filter((factory) => factory.id.startsWith('testnet:')).length).toBe(driver.marketTypes.length);
   });
 
   it('重复 apply 不会把 curated 注册两遍', async () => {

@@ -13,8 +13,8 @@
 /** 插件名(宿主 loader 诊断用)。 */
 export const PLUGIN_NAME = 'dsh-invest-provider-ccxt';
 
-/** 一个源以什么市场类型提供。 */
-export type CcxtMarketKind = 'spot' | 'perp';
+/** 一个源以哪个规范市场身份提供(`spot` / `linear-usdc` …)。 */
+export type CcxtMarketKind = string;
 
 /** 一条默认源。 */
 export interface CcxtSource {
@@ -23,7 +23,7 @@ export interface CcxtSource {
   readonly label: string;
   readonly description: string;
   readonly order: number;
-  /** 只在这个市场类型里枚举标的;`bars` 不受它限制。 */
+  /** 只在这个市场身份里枚举标的;`bars` 不受它限制。 */
   readonly market: CcxtMarketKind;
   /** Vela 周期;缺省用 `CCXT_TIMEFRAMES` 的全集。 */
   readonly timeframes?: readonly string[];
@@ -51,7 +51,8 @@ export const SOURCES: readonly CcxtSource[] = [
     label: 'Hyperliquid',
     description: 'Hyperliquid perpetual public data (ccxt)',
     order: 2,
-    market: 'perp',
+    // Hyperliquid 的永续以 USDC 结算；这不是默认值，是这家交易所的协议知识。
+    market: 'linear-usdc',
     timeframes: FULL,
     maxLimit: 5000,
   },

@@ -24,6 +24,16 @@ export interface CcxtMarket {
   readonly contract?: boolean;
   /** ccxt 的 market.type（spot/swap/future/option）；部分交易所没有。 */
   readonly type?: string;
+  /** ccxt 的线性/反向旗标；合约市场才有。 */
+  readonly linear?: boolean;
+  readonly inverse?: boolean;
+  /**
+   * 结算币（`USDT` / `USDC` / `BTC` …）。
+   *
+   * 它是市场身份的一半：同一交易所的 `linear-usdt` 与 `linear-usdc` 是两个市场，
+   * 不能合成一个。缺失时身份里写 `unknown`，**不默认 USDT**。
+   */
+  readonly settle?: string;
   readonly active?: boolean;
   /**
    * ccxt 的精度表。`price` 的含义由交易所的 `precisionMode` 决定 —— 是「小数位数」
@@ -35,6 +45,68 @@ export interface CcxtMarket {
     readonly amount?: { readonly min?: number };
     readonly cost?: { readonly min?: number };
   };
+}
+
+/** 结算币未知时的后缀。 */
+export const UNKNOWN_SETTLE = 'unknown';
+
+/**
+ * 一个市场的结算币。
+ * @param market - ccxt 市场。
+ * @returns 小写结算币；缺失/空白时 `unknown`。
+ */
+function settleOf(market: CcxtMarket): string {
+  if (typeof market.settle !== 'string') return UNKNOWN_SETTLE;
+  const settle = market.settle.trim().toLowerCase();
+  return settle === '' ? UNKNOWN_SETTLE : settle;
+}
+
+/**
+ * 一个 ccxt 市场的规范市场身份。
+ *
+ * 分类只看市场自己的旗标（`spot` / `linear` / `inverse` / `type`）与结算币，不看
+ * 「这个交易所有没有衍生品」这种交易所级粗分：同一个交易所里 `linear-usdt`、
+ * `inverse-usd` 与 `spot` 是三个互不相干的市场。
+ *
+ * 认不出的市场返回 `undefined` —— 给它编一个身份会把数据写进错的序列，比漏掉更难查。
+ * @param market - ccxt 市场。
+ * @returns `spot` / `linear-<settle>` / `inverse-<settle>` / `future-<settle>` /
+ * `option-<settle>`；认不出时 `undefined`。
+ */
+export function marketTypeOf(market: CcxtMarket): string | undefined {
+  if (market.spot === true || market.type === 'spot') return 'spot';
+  const settle = settleOf(market);
+  if (market.inverse === true || market.type === 'inverse') return `inverse-${settle}`;
+  if (market.linear === true || market.type === 'linear') return `linear-${settle}`;
+  if (market.type === 'future') return `future-${settle}`;
+  if (market.type === 'option') return `option-${settle}`;
+  return undefined;
+}
+
+/**
+ * 一组市场的规范身份（去重、按字典序排序：驱动的 `marketTypes` 必须是稳定顺序）。
+ * @param markets - ccxt 市场表。
+ * @returns 排序后的 marketType。
+ */
+export function marketTypesOf(markets: Iterable<CcxtMarket>): readonly string[] {
+  const types = new Set<string>();
+  for (const market of markets) {
+    const marketType = marketTypeOf(market);
+    if (marketType !== undefined) types.add(marketType);
+  }
+  return [...types].sort();
+}
+
+/**
+ * 市场身份是不是衍生品。
+ *
+ * 判据是身份本身（`spot` vs 非 `spot`），不是 `swap`/`contract` 旗标 —— 把所有
+ * 永续都叫 `perp` 正是这次要拆掉的东西。
+ * @param marketType - {@link marketTypeOf} 的结果。
+ * @returns 非现货时为 true。
+ */
+export function isDerivativeMarketType(marketType: string): boolean {
+  return marketType !== 'spot';
 }
 
 /** 我们真正用到的那一面(其余方法不声明,避免把 ccxt 的类型面拖进来)。 */
@@ -296,13 +368,13 @@ export interface CcxtVenueOptions {
   /** `provider` 段;缺省等于交易所 id。 */
   readonly provider?: string;
   /**
-   * 标的枚举只看这个市场类型;缺省 spot。
+   * 标的枚举只看这个规范市场身份；缺省 spot。
    *
-   * 'any' 是给长尾交易所用的:ccxt 的大部分交易所混着现货与衍生品,而且只有
-   * loadMarkets() 之后才知道某家有没有永续 —— 静态写死 spot 会漏掉永续,写死
-   * perp 会漏掉现货。'any' 因此不按市场类型过滤,type 交给每个市场自己的旗标决定。
+   * 'any' 是给长尾交易所用的：ccxt 的大部分交易所混着多种市场，而且只有
+   * loadMarkets() 之后才知道某家到底有哪些 —— 静态写死一个 marketType 会漏掉其余。
+   * 'any' 因此不按市场类型过滤，type 交给每个市场自己的身份决定。
    */
-  readonly market?: 'spot' | 'perp' | 'any';
+  readonly market?: string;
   /** Vela 周期表;缺省 ccxt 全集。 */
   readonly timeframes?: readonly string[];
   /** 单页上限;缺省 1000。 */
@@ -351,9 +423,9 @@ export function ccxtVenue(options: CcxtVenueOptions): Venue {
      * 湖映射:读会先查盘(K 线历史),盘上没有才回源。
      *
      * 两条边界:
-     *  1. `market: 'any'` 不声明。ccxt 的长尾交易所混着现货与永续,湖是按
+     *  1. `market: 'any'` 不声明。ccxt 的长尾交易所混着多种市场，湖是按
      *     `(venue, marketType, symbol, tf)` 分序列的 —— 猜一个 marketType 会把现货
-     *     数据写进永续序列,读出来是「有数据但不对」,比 miss 更难查。
+     *     数据写进合约序列，读出来是「有数据但不对」，比 miss 更难查。
      *  2. symbol 必须用 `encodeLakeSymbol` 编:湖把它当单个路径段,ccxt 的
      *     `BTC/USDT` 直接拼进路径会变成两级目录。
      */
@@ -407,27 +479,27 @@ export function ccxtVenue(options: CcxtVenueOptions): Venue {
       const markets = exchange.markets ?? {};
       const wanted = options.market ?? 'spot';
       const precisionMode = exchange.precisionMode;
-      const isDerivative = (market: CcxtMarket): boolean =>
-        market.contract === true || market.swap === true;
       /*
-       * 'any' 不过滤市场类型:长尾交易所的现货与永续混在同一张市场表里,而类型要等
+       * 'any' 不过滤市场类型:长尾交易所的多种市场混在同一张市场表里,而身份要等
        * loadMarkets() 之后才知道 —— 静态写死任一边都会漏掉另一半。此时 type 只能逐条
-       * 按该市场自己的旗标决定,不能沿用 venue 的选项。
+       * 按该市场自己的身份决定,不能沿用 venue 的选项。
        */
       return Object.values(markets)
-        .filter((market) => market.active !== false
-          && (wanted === 'any'
-            || (wanted === 'perp' ? isDerivative(market) : market.spot === true)))
-        .map((market): VenueSymbol => {
+        .flatMap((market): [CcxtMarket, string][] => {
+          if (market.active === false) return [];
+          const marketType = marketTypeOf(market);
+          if (marketType === undefined) return [];
+          if (wanted !== 'any' && marketType !== wanted) return [];
+          return [[market, marketType]];
+        })
+        .map(([market, marketType]): VenueSymbol => {
           const mintick = mintickOf(market, precisionMode);
           return {
             ticker: market.symbol,
             ...(market.base === undefined || market.quote === undefined
               ? {}
               : { description: `${market.base} / ${market.quote}` }),
-            type: wanted === 'perp' || (wanted === 'any' && isDerivative(market))
-              ? 'futures'
-              : 'crypto',
+            type: isDerivativeMarketType(marketType) ? 'futures' : 'crypto',
             ...(mintick === undefined ? {} : { mintick }),
           };
         });

@@ -25,8 +25,12 @@ function fakeExchange(overrides: Partial<CcxtExchangeLike> = {}): CcxtExchangeLi
       },
       'ETH/USDT:USDT': {
         symbol: 'ETH/USDT:USDT', base: 'ETH', quote: 'USDT', spot: false,
-        contract: true, swap: true, active: true,
+        contract: true, swap: true, linear: true, settle: 'USDT', active: true,
         precision: { price: 0.5 },
+      },
+      'BTC/USD:BTC': {
+        symbol: 'BTC/USD:BTC', base: 'BTC', quote: 'USD', spot: false,
+        contract: true, swap: true, inverse: true, settle: 'BTC', active: true,
       },
       'OLD/USDT': { symbol: 'OLD/USDT', base: 'OLD', quote: 'USDT', spot: true, active: false },
     },
@@ -48,6 +52,7 @@ function driver(exchange = fakeExchange()) {
     id: 'gate',
     http,
     rateLimitMs: 200,
+    marketTypes: ['inverse-btc', 'linear-usdt', 'spot'],
     now: () => NOW,
     load: async () => exchange,
   });
@@ -71,7 +76,7 @@ describe('节流权重', () => {
 });
 
 describe('listInstruments', () => {
-  it('一个驱动枚举 spot 与 perp、跳过下架,并带 tick/下限', async () => {
+  it('一个驱动按真实身份枚举 spot / linear / inverse,跳过下架,并带 tick/下限', async () => {
     const files = await driver().listInstruments();
     expect(files).toEqual([
       {
@@ -88,30 +93,57 @@ describe('listInstruments', () => {
       },
       {
         schemaVersion: 1,
-        instrumentId: 'gate:perp:ETH%2FUSDT%3AUSDT',
+        instrumentId: 'gate:linear-usdt:ETH%2FUSDT%3AUSDT',
         venue: 'gate',
-        marketType: 'perp',
+        marketType: 'linear-usdt',
         symbol: 'ETH%2FUSDT%3AUSDT',
         status: 'TRADING',
         // precisionMode=2 + price 0.5 是非整数小数位:不猜 tick。
         listings: [{ validFrom: 0 }],
       },
+      {
+        schemaVersion: 1,
+        instrumentId: 'gate:inverse-btc:BTC%2FUSD%3ABTC',
+        venue: 'gate',
+        marketType: 'inverse-btc',
+        symbol: 'BTC%2FUSD%3ABTC',
+        status: 'TRADING',
+        listings: [{ validFrom: 0 }],
+      },
     ]);
   });
 
-  it('期权（contract 但非 swap）不进 perp 名录', async () => {
+  it('只声明 spot 的驱动不列 linear/inverse(即使市场表里有)', async () => {
+    const files = await createCcxtBarSource({
+      id: 'gate', http, marketTypes: ['spot'], now: () => NOW, load: async () => fakeExchange(),
+    }).listInstruments();
+    expect(files.map((file) => file.marketType)).toEqual(['spot']);
+  });
+
+  it('发现阶段只知道 linear-unknown 时,实际 linear-usdt 落到该驱动键', async () => {
+    const files = await createCcxtBarSource({
+      id: 'gate', http, marketTypes: ['linear-unknown'], now: () => NOW, load: async () => fakeExchange(),
+    }).listInstruments();
+    expect(files.map((file) => [file.marketType, file.symbol]))
+      .toEqual([['linear-unknown', 'ETH%2FUSDT%3AUSDT']]);
+  });
+
+  it('期权归 option-<settle>,不混进 swap 身份', async () => {
     const base = fakeExchange();
     const exchange = fakeExchange({
       markets: {
         ...base.markets,
         'DOGE/USDT:USDT-261127-0.08-C': {
           symbol: 'DOGE/USDT:USDT-261127-0.08-C', base: 'DOGE', quote: 'USDT',
-          spot: false, contract: true, swap: false, type: 'option', active: true,
+          spot: false, contract: true, swap: false, type: 'option', settle: 'USDT', active: true,
         } as never,
       },
     });
-    const files = await driver(exchange).listInstruments();
-    expect(files.some((file) => file.marketType === 'perp' && file.symbol.includes('261127'))).toBe(false);
+    const files = await createCcxtBarSource({
+      id: 'gate', http, marketTypes: ['option-usdt'], now: () => NOW, load: async () => exchange,
+    }).listInstruments();
+    expect(files.map((file) => file.marketType)).toEqual(['option-usdt']);
+    expect(files[0]?.symbol).toContain('261127');
   });
 
   it('precisionMode 不可判定时不写 tickSize', async () => {
@@ -151,8 +183,8 @@ describe('fetchBars', () => {
 
   it('市场类型不符 / kind 不符直接拒绝', async () => {
     await expect(driver().fetchBars({
-      venue: 'gate', marketType: 'future', symbol: 'BTC%2FUSDT', kind: 'trade', tf: '1h', from: 1, to: 2, limit: 1,
-    })).rejects.toThrow(/spot\/perp/);
+      venue: 'gate', marketType: 'future-usdt', symbol: 'BTC%2FUSDT', kind: 'trade', tf: '1h', from: 1, to: 2, limit: 1,
+    })).rejects.toThrow(/只服务/);
     await expect(driver().fetchBars({
       venue: 'gate', marketType: 'spot', symbol: 'BTC%2FUSDT', kind: 'markPrice', tf: '1h', from: 1, to: 2, limit: 1,
     })).rejects.toThrow(/trade/);
