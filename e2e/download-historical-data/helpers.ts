@@ -52,7 +52,7 @@ export async function shot(page: Page, testInfo: TestInfo, name: string, fullPag
  * `openTrading` 已经处理了启动门、右侧栏 guide、策略工作区恢复；这里只负责
  * 进入下载页并等它自己的根节点出现。
  */
-export async function openDownloads(page: Page): Promise<Locator> {
+export async function openDownloads(page: Page, advanced = true): Promise<Locator> {
   /*
    * 不要走 openTrading：它的 enterTrading 会点「管理」，进入 legacy 的 StrategyManage
    * （没有下载入口）。这里走「图表 → 交易」，落到新的策略工作区 header。
@@ -80,6 +80,12 @@ export async function openDownloads(page: Page): Promise<Locator> {
         }
       }
       await expect(root).toBeVisible({ timeout: 20_000 });
+      // 产品默认是新安装页；历史下载故事统一从高级维护进入旧面板。
+      const advancedButton = page.locator('button[data-action="advanced-maintenance"]').first();
+      if (advanced && await advancedButton.isVisible().catch(() => false)) {
+        await advancedButton.click();
+        await expect(root).toBeVisible({ timeout: 20_000 });
+      }
       return root;
     }
 

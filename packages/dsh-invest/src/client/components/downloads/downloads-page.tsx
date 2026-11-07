@@ -27,6 +27,7 @@
  */
 
 import { ArrowLeft } from 'lucide-react';
+import { InstallationsView } from './installations-view.tsx';
 import { Button, SegmentedTabs, type SegmentedTab } from '@deepseek-ai/dsh-client-ui-primitives';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import {
@@ -415,6 +416,10 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
   const [storageFocus, setStorageFocus] = useState<{ readonly venue: string; readonly marketType: string } | undefined>(undefined);
   /** 非 undefined 表示新建表单开着;值就是它的预填。 */
   const [creating, setCreating] = useState<NewDownloadPrefill | undefined>(undefined);
+  const [installations, setInstallations] = useState<readonly import('../../downloads-api.ts').InstallationView[]>([]);
+  const [installLoading, setInstallLoading] = useState(true);
+  const [installError, setInstallError] = useState<string | undefined>(undefined);
+  const [advanced, setAdvanced] = useState(false);
   const readOnly = state.kind === 'ready' && state.readOnly;
   const markets = state.kind === 'ready' ? state.markets : [];
   const marketsError = state.kind === 'ready' ? state.marketsError : undefined;
@@ -434,6 +439,35 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
   const canCreate = state.kind === 'ready' && !readOnly && marketsError === undefined;
 
   const reload = useCallback((): void => { setReloadKey((count) => count + 1); }, []);
+
+  /*
+   * 首屏只读安装状态投影；旧的 Intent/series 读取仍在后台为「高级维护」准备，
+   * 但不再阻塞市场卡渲染。
+   */
+  useEffect(() => {
+    let cancelled = false;
+    setInstallLoading(true);
+    setInstallError(undefined);
+    const read = client.listInstallations;
+    if (typeof read !== 'function') {
+      setInstallLoading(false);
+      setInstallations([]);
+      return undefined;
+    }
+    void read.call(client).then(
+      (result) => {
+        if (cancelled) return;
+        setInstallations(result.installations);
+        setInstallLoading(false);
+      },
+      (error: unknown) => {
+        if (cancelled) return;
+        setInstallError(error instanceof Error ? error.message : String(error));
+        setInstallLoading(false);
+      },
+    );
+    return () => { cancelled = true; };
+  }, [client, reloadKey]);
 
   /*
    * 有活时 5s 轮询，闲时 30s。慢读（市场 5s / 单序列 8s 超时）比间隔长：
@@ -704,6 +738,21 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
     panelId: `downloads-panel-${one}`,
   })) as unknown as [SegmentedTab<TabId>, ...SegmentedTab<TabId>[]];
 
+  if (!advanced) {
+    return (
+      <InstallationsView
+        t={t}
+        rows={installations}
+        loading={installLoading}
+        error={installError}
+        readOnly={readOnly}
+        canInstall={canCreate}
+        onBack={onBack}
+        onInstall={() => { setAdvanced(true); openNew(); }}
+        onAdvanced={() => { setAdvanced(true); }}
+      />
+    );
+  }
   return (
     <section className="dsh-invest-downloads-page" data-testid="downloads-page" aria-label={t('downloads.title')}>
       <div className="dsh-invest-downloads-head">

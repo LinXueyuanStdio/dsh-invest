@@ -40,8 +40,11 @@ test.describe('US 历史数据下载 · 入口', () => {
     const entry = page.locator('button[data-action="downloads"]').first();
     await expect(entry).toBeVisible({ timeout: 10_000 });
     await entry.click();
-    await expect(page.getByTestId('downloads-page')).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByTestId('downloads-page').getByRole('tab', { selected: true })).toHaveAttribute('aria-selected', 'true');
+    const root = page.getByTestId('downloads-page');
+    await expect(root).toBeVisible({ timeout: 20_000 });
+    const advanced = root.locator('button[data-action="advanced-maintenance"]').first();
+    if (await advanced.isVisible().catch(() => false)) await advanced.click();
+    await expect(root.getByRole('tab', { selected: true })).toHaveAttribute('aria-selected', 'true');
     await shot(page, testInfo, 's0-reenter');
   });
 });

@@ -14309,6 +14309,62 @@ const CSS = `
   display: flex;
   gap: 6px;
 }
+
+/* 本地模拟盘安装页 */
+.dsh-invest-install-page { display: flex; flex-direction: column; gap: 16px; }
+.dsh-invest-install-head { display: flex; align-items: flex-start; gap: 12px; }
+.dsh-invest-install-head > div:nth-child(2) { flex: 1; min-width: 0; }
+.dsh-invest-install-head h2 { margin: 0; font-size: 21px; font-weight: 680; letter-spacing: -.03em; }
+.dsh-invest-install-head p { margin: 3px 0 0; color: var(--dsw-alias-label-secondary, inherit); font-size: 11.5px; }
+.dsh-invest-install-actions { display: flex; gap: 7px; }
+.dsh-invest-install-summary { display: grid; grid-template-columns: auto 1.6fr 1fr 1fr; align-items: center; gap: 12px; padding: 14px 16px; border: 1px solid var(--dsw-alias-border-l1, currentColor); border-radius: 13px; background: var(--dsw-alias-bg-layer-1, transparent); }
+.dsh-invest-install-ring { width: 50px; height: 50px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--dsw-alias-state-business-primary,#3a6ff8) calc(var(--pct) * 1%), var(--dsw-alias-bg-layer-2,#edf0f5) 0); }
+.dsh-invest-install-ring::after { content: ''; width: 39px; height: 39px; border-radius: 50%; background: var(--dsw-alias-bg-layer-1,#fff); grid-area: 1/1; }
+.dsh-invest-install-ring strong { grid-area: 1/1; position: relative; font-size: 11px; }
+.dsh-invest-install-summary h3 { margin: 0; font-size: 12px; font-weight: 650; }
+.dsh-invest-install-summary p { margin: 2px 0 0; color: var(--dsw-alias-label-secondary, inherit); font-size: 10.5px; }
+.dsh-invest-install-summary > div:not(.dsh-invest-install-ring) span { display: block; color: var(--dsw-alias-label-secondary, inherit); font-size: 10px; }
+.dsh-invest-install-summary > div:not(.dsh-invest-install-ring) strong { display: block; margin-top: 3px; font-size: 18px; line-height: 1; }
+.dsh-invest-install-summary small { color: var(--dsw-alias-label-secondary, inherit); font-size: 10px; font-weight: 500; }
+.dsh-invest-install-section { display: flex; align-items: baseline; gap: 8px; margin-top: 4px; }
+.dsh-invest-install-section h3 { margin: 0; font-size: 12.5px; font-weight: 650; }
+.dsh-invest-install-section h3 span { margin-left: 6px; padding: 1px 6px; border-radius: 99px; background: var(--dsw-alias-bg-layer-2, #eef0f4); color: var(--dsw-alias-label-secondary, inherit); font-size: 10px; }
+.dsh-invest-install-section p { margin: 0 0 0 auto; color: var(--dsw-alias-label-secondary, inherit); font-size: 10.5px; }
+.dsh-invest-install-markets { display: grid; gap: 9px; }
+.dsh-invest-install-market { display: flex; flex-direction: column; gap: 9px; padding: 13px 15px 10px; border: 1px solid var(--dsw-alias-border-l1, currentColor); border-radius: 11px; background: var(--dsw-alias-bg-layer-1, transparent); box-shadow: var(--dsw-shadow-s, 0 1px 2px rgba(20,24,33,.05)); }
+.dsh-invest-install-market-head { display: flex; align-items: flex-start; gap: 10px; }
+.dsh-invest-install-mark { width: 33px; height: 33px; border-radius: 9px; display: grid; place-items: center; flex: none; background: var(--dsw-alias-bg-layer-2, #f1f3f7); font-size: 11px; font-weight: 700; color: var(--dsw-alias-label-secondary, inherit); }
+.dsh-invest-install-identity { flex: 1; min-width: 0; }
+.dsh-invest-install-name { font-size: 13.5px; font-weight: 650; }
+.dsh-invest-install-kind { margin-left: 6px; font-size: 11px; color: var(--dsw-alias-label-secondary, inherit); }
+.dsh-invest-install-identity p { margin: 2px 0 0; color: var(--dsw-alias-label-secondary, inherit); font-size: 10.5px; }
+.dsh-invest-install-progress { display: flex; align-items: center; gap: 9px; }
+.dsh-invest-install-bar { flex: 1; height: 6px; overflow: hidden; border-radius: 99px; background: var(--dsw-alias-bg-layer-2, #edf0f5); }
+.dsh-invest-install-bar > i { display: block; height: 100%; border-radius: inherit; background: var(--dsw-alias-state-business-primary,#3a6ff8); }
+.dsh-invest-install-market[data-state="incomplete"] .dsh-invest-install-bar > i,
+.dsh-invest-install-market[data-state="paused"] .dsh-invest-install-bar > i { background: #d19a24; }
+.dsh-invest-install-progress > span { min-width: 33px; text-align: right; font-size: 11.5px; font-weight: 650; }
+.dsh-invest-install-metrics { display: flex; flex-wrap: wrap; gap: 3px 14px; color: var(--dsw-alias-label-secondary, inherit); font-size: 10.5px; }
+.dsh-invest-install-metrics b { color: var(--dsw-alias-label-primary, inherit); font-weight: 600; }
+.dsh-invest-install-foot { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--dsw-alias-border-l1, currentColor); padding-top: 8px; }
+.dsh-invest-install-hint { flex: 1; min-width: 0; overflow: hidden; color: var(--dsw-alias-label-secondary, inherit); font-size: 10.5px; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-invest-install-drawer-backdrop { position: fixed; inset: 0; z-index: 40; background: rgba(17,20,26,.32); display: flex; justify-content: flex-end; }
+.dsh-invest-install-drawer { width: min(410px, 94vw); height: 100%; display: flex; flex-direction: column; background: var(--dsw-alias-bg-layer-1,#fff); border-left: 1px solid var(--dsw-alias-border-l1,currentColor); }
+.dsh-invest-install-drawer-head { display: flex; align-items: flex-start; gap: 10px; padding: 15px 16px 11px; border-bottom: 1px solid var(--dsw-alias-border-l1,currentColor); }
+.dsh-invest-install-drawer-head > div { flex: 1; }
+.dsh-invest-install-drawer-head h3 { margin: 0; font-size: 14px; }
+.dsh-invest-install-drawer-head p { margin: 3px 0 0; color: var(--dsw-alias-label-secondary, inherit); font-size: 11px; }
+.dsh-invest-install-drawer-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; overflow: auto; }
+.dsh-invest-install-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.dsh-invest-install-facts > div { padding: 8px 9px; border: 1px solid var(--dsw-alias-border-l1,currentColor); border-radius: 8px; }
+.dsh-invest-install-facts span { display: block; color: var(--dsw-alias-label-secondary, inherit); font-size: 10px; }
+.dsh-invest-install-facts strong { display: block; margin-top: 2px; font-size: 12px; }
+.dsh-invest-install-path { padding: 9px 10px; border: 1px solid var(--dsw-alias-border-l1,currentColor); border-radius: 8px; }
+.dsh-invest-install-path span { display: block; color: var(--dsw-alias-label-secondary, inherit); font-size: 10px; }
+.dsh-invest-install-path code { display: block; margin-top: 4px; font-size: 10px; word-break: break-all; }
+.dsh-invest-install-drawer-note { margin: 0; color: var(--dsw-alias-label-secondary, inherit); font-size: 11px; line-height: 1.6; }
+.dsh-invest-install-drawer-foot { margin-top: auto; display: flex; gap: 7px; padding: 11px 16px; border-top: 1px solid var(--dsw-alias-border-l1,currentColor); }
+.dsh-invest-install-drawer-foot > * { flex: 1; justify-content: center; }
 `;
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */

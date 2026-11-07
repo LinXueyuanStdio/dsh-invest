@@ -320,6 +320,12 @@ async function openDownloads(api: DownloadsApi): Promise<Mounted> {
   await flush(() => {});
   await click(view, 'button[data-action="downloads"]');
   await flush(() => {});
+  // 默认是新安装页；旧任务/覆盖/存储故事走高级维护。
+  const advanced = document.querySelector('button[data-action="advanced-maintenance"]');
+  if (advanced !== null) {
+    (advanced as HTMLElement).click();
+    await flush(() => {});
+  }
   await openFirstMembers();
   return view;
 }
@@ -339,6 +345,12 @@ async function openDownloadsWith(api: DownloadsApi, translate: Translate): Promi
   await flush(() => {});
   await click(view, 'button[data-action="downloads"]');
   await flush(() => {});
+  // 默认是新安装页；旧任务/覆盖/存储故事走高级维护。
+  const advanced = document.querySelector('button[data-action="advanced-maintenance"]');
+  if (advanced !== null) {
+    (advanced as HTMLElement).click();
+    await flush(() => {});
+  }
   await openFirstMembers();
   return view;
 }
