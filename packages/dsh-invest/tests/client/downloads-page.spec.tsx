@@ -601,7 +601,7 @@ describe('DownloadsPage 任务列表', () => {
           lastAttempt: { at: T0 + 30_000, outcome: 'error', message: '429 too many requests' },
         }),
       ],
-      series: [seriesOf('BTCUSDT', 'in_done'), seriesOf('ETHUSDT', 'in_live')],
+      series: [seriesOf('BTCUSDT', 'in_done'), seriesOf('ETHUSDT', 'in_live', { segments: [missing(T0, T0 + 10 * DAY)] })],
     }).api);
 
     expect(view.query('[data-testid="downloads-venue-list"]')).not.toBeNull();
@@ -658,6 +658,22 @@ describe('DownloadsPage 任务列表', () => {
     expect(document.querySelector('[data-task-id] [data-action="pause"]')).toBeNull();
     expect(document.querySelector('[data-task-id] [data-action="retry"]')).toBeNull();
 
+    view.unmount();
+  });
+
+  it('单卡 100% 时不显示其他标的的退避/错误 detail', async () => {
+    const view = await openDownloads(makeApi({
+      intents: [intentOf({
+        id: 'in_all', state: 'running', selector: { kind: 'all', symbols: ['BTCUSDT'], frozen: true },
+        seriesTotal: 1, seriesDone: 1, coveragePct: 100,
+        lastAttempt: { at: T0 + 1_000, outcome: 'error', message: '上游请求正在退避，下一轮自动重试。' },
+      })],
+      series: [seriesOf('BTCUSDT', 'in_all', { segments: [covered(T0, T0 + 10 * DAY)] })],
+    }).api);
+    const card = document.querySelector('[data-task-id="task:binance:usdm:BTCUSDT"]');
+    expect(card?.getAttribute('data-state')).toBe('done');
+    expect(card?.textContent).not.toContain('退避');
+    expect(card?.textContent).not.toContain('重试');
     view.unmount();
   });
 
