@@ -80,13 +80,13 @@ describe('apply', () => {
     }
 
     expect(executors.entries.map((entry) => entry['id'])).toEqual(['testnet:binance:spot', 'testnet:binance:usdm', 'live:binance:spot', 'live:binance:usdm']);
-    expect(executors.entries.map((entry) => entry['venue'])).toEqual(['binance', 'binance', 'binance', 'binance']);
+    expect(executors.entries.map((entry) => entry['venue'])).toEqual(['binance', 'binancefutures', 'binance', 'binancefutures']);
 
     expect(exchanges.entries.map((entry) => entry['id'])).toEqual(['binance']);
     expect((exchanges.entries[0] as { executorIds?: readonly string[] }).executorIds)
       .toEqual(['testnet:binance:spot', 'testnet:binance:usdm', 'live:binance:spot', 'live:binance:usdm']);
 
-    expect(lake.entries).toHaveLength(1);
+    expect(lake.entries).toHaveLength(2);
 
     // 详情 provider 走独立的 ctx.inject(['investDetails'])：depth + 币种资料/公告。
     expect(deps).toContainEqual(['investDetails']);

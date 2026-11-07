@@ -116,7 +116,7 @@ export function listInstallations(
       bytes: agg?.bytes ?? 0,
       ...(agg?.latestAt === undefined ? {} : { latestAt: agg.latestAt }),
       intentCount: entry.count,
-      paperExecutorId: `paper:${entry.venue}`,
+      paperExecutorId: `paper:${entry.venue}:${entry.marketType}`,
       updatedAt: now,
     });
   }

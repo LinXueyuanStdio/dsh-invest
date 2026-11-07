@@ -11,12 +11,13 @@ import type { BarPage, BarRequest, BarSource, DataKind, FetchJson, VenueErrorKin
 import { bar, instrumentFileOf, TF_MS, type Bar, type Timeframe } from './lake-types.ts';
 
 const BASE = 'https://fapi.binance.com';
+const COINM_BASE = 'https://dapi.binance.com';
 const MAX_LIMIT = 1500;
 
 /** K 线 URL。 */
-export function klinesUrl(symbol: string, tf: Timeframe, startTime: number, limit: number): string {
+export function klinesUrl(symbol: string, tf: Timeframe, startTime: number, limit: number, base = BASE, prefix = 'fapi'): string {
   const capped = Math.max(1, Math.min(MAX_LIMIT, Math.floor(limit)));
-  return `${BASE}/fapi/v1/klines?symbol=${encodeURIComponent(symbol)}&interval=${tf}&startTime=${Math.floor(startTime)}&limit=${capped}`;
+  return `${base}/${prefix}/v1/klines?symbol=${encodeURIComponent(symbol)}&interval=${tf}&startTime=${Math.floor(startTime)}&limit=${capped}`;
 }
 
 /** 12 列 K 线 → `Bar`；列数或数值不对返回 `undefined`。 */
@@ -92,13 +93,23 @@ function costOf(limit: number): number {
 
 /** 造驱动。 */
 export function createBinanceUsdmDriver(http: FetchJson, now: () => number = Date.now): BarSource {
+  return createBinanceDerivativeDriver(http, now, { base: BASE, prefix: 'fapi', marketType: 'usdm' });
+}
+
+interface DerivativeDriverOptions {
+  readonly base: string;
+  readonly prefix: string;
+  readonly marketType: string;
+}
+
+function createBinanceDerivativeDriver(http: FetchJson, now: () => number, options: DerivativeDriverOptions): BarSource {
   return {
     id: 'binance',
-    marketTypes: ['usdm'],
+    marketTypes: [options.marketType],
     kinds: ['trade'],
     limits: { weightPerMinute: 2400, cost: (request: BarRequest) => costOf(request.limit) },
     async listInstruments() {
-      const response = await http(`${BASE}/fapi/v1/exchangeInfo`);
+      const response = await http(`${options.base}/${options.prefix}/v1/exchangeInfo`);
       assertHttpOk(response);
       const body = response.body as { symbols?: unknown } | undefined;
       const symbols = Array.isArray(body?.symbols) ? body!.symbols : [];
@@ -112,7 +123,7 @@ export function createBinanceUsdmDriver(http: FetchJson, now: () => number = Dat
     async fetchBars(request: BarRequest): Promise<BarPage> {
       if (request.kind !== 'trade') throw new TypeError('binance-usdm: 只支持 trade');
       const limit = Math.max(1, Math.min(MAX_LIMIT, Math.floor(request.limit)));
-      const response = await http(klinesUrl(request.symbol, request.tf, request.from, limit));
+      const response = await http(klinesUrl(request.symbol, request.tf, request.from, limit, options.base, options.prefix));
       assertHttpOk(response);
       const rows = Array.isArray(response.body) ? response.body : [];
       const tfMs = TF_MS[request.tf];
@@ -136,3 +147,8 @@ export function createBinanceUsdmDriver(http: FetchJson, now: () => number = Dat
 }
 
 export type { DataKind };
+
+/** Binance COIN-M 驱动；路径与 USDT-M 分开，但 K 线列形状相同。 */
+export function createBinanceCoinmDriver(http: FetchJson, now: () => number = Date.now): BarSource {
+  return createBinanceDerivativeDriver(http, now, { base: COINM_BASE, prefix: 'dapi', marketType: 'coinm' });
+}
