@@ -14278,6 +14278,37 @@ const CSS = `
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.dsh-invest-downloads-drawer-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  align-items: end;
+  gap: 10px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1, currentColor);
+}
+
+.dsh-invest-downloads-drawer-stats > div:not(.dsh-invest-downloads-drawer-links) {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dsh-invest-downloads-drawer-stats span {
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 10px;
+}
+
+.dsh-invest-downloads-drawer-stats strong {
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.dsh-invest-downloads-drawer-links {
+  display: flex;
+  gap: 6px;
+}
 `;
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */
