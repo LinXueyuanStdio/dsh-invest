@@ -114,6 +114,15 @@ DSH_E2E_PATH=e2e/download-historical-data node scripts/e2e.mjs
 每条都保存关键截图；负向分支用 `page.route` 注入，真实下载用 binance/usdm/BTCUSDT/1h/7d。
 
 
+## 2026-11-07 Paper 安装化
+
+历史数据下载页现在是**本地模拟盘安装**：一张市场卡就是一个 venue 的 paper executor 安装状态。
+
+- 页面标题「本地模拟盘安装」，主 tab「安装」；状态是安装中/已安装/待安装/安装失败/安装受阻。
+- 市场详情抽屉展示覆盖率、标的数，并可直接跳到覆盖明细或存储/文件路径。
+- Paper 执行器按 venue 注册为 `paper:<venue>`；通用 `paper` 已删除，旧 paper 账户与旧 Run 在恢复时清理。
+- paper 成交依赖该 venue 已下载的历史 bar：市价用最后一根 bar 收盘价，限价必须被 high/low 穿越；没有数据返回 `history-not-installed`。
+
 ## 2026-11-07 下载任务页市场卡重构
 
 按用户审批的设计，任务页从“按标的铺卡”改成“按 venue/market 市场任务”：
