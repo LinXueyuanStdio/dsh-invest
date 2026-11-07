@@ -86,7 +86,7 @@ describe('长桥交易所适配器', () => {
     expect(cards.accounts).toEqual([{
       market: 'stock',
       label: '我的长桥 · 港股/美股',
-      executorId: 'longbridge',
+      executorId: 'live:longbridge:stock',
       state: 'connected',
     }]);
     expect(cards.sources).toEqual([]);

@@ -302,7 +302,7 @@ export function createBinanceExchange(): ExchangeAdapter {
         accounts.push({
           market: 'spot',
           label: `${input.label} · Spot`,
-          executorId: 'binance',
+          executorId: `${input.mode}:binance:spot`,
           ...(input.capabilities.find((capability) => capability.id === BINANCE_CAPABILITIES.spotAccount)?.state === undefined
             ? {}
             : { state: input.capabilities.find((capability) => capability.id === BINANCE_CAPABILITIES.spotAccount)!.state }),
@@ -312,7 +312,7 @@ export function createBinanceExchange(): ExchangeAdapter {
         accounts.push({
           market: 'perp',
           label: `${input.label} · Futures`,
-          executorId: 'binancefutures',
+          executorId: `${input.mode}:binance:usdm`,
           ...(input.capabilities.find((capability) => capability.id === BINANCE_CAPABILITIES.futuresAccount)?.state === undefined
             ? {}
             : { state: input.capabilities.find((capability) => capability.id === BINANCE_CAPABILITIES.futuresAccount)!.state }),
