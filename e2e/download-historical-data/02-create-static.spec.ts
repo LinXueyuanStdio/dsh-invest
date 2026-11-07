@@ -7,7 +7,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { lakeDir, openDownloads, openFirstMembers, resetDownloads, shot } from './helpers.ts';
+import { closeMembers, lakeDir, openDownloads, openFirstMembers, resetDownloads, shot } from './helpers.ts';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -59,6 +59,14 @@ test.describe('US 历史数据下载 · 新建静态下载', () => {
     // 真实下载完成：不依赖具体 bar 数，只等状态 done。
     await expect(page.locator('[data-task-id][data-state="done"]')).toHaveCount(1, { timeout: 120_000 });
     await shot(page, testInfo, 's1-done');
+
+    // 产品首屏：刚完成的下载变成一张安装市场卡，且不再走任务列表。
+    await closeMembers(page);
+    await page.locator('button[data-action="back"]').click();
+    await openDownloads(page, false);
+    await expect(page.locator('[data-installation]').first()).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('[data-installation]').first()).toContainText(/binance|Binance/);
+    await shot(page, testInfo, 's1-installed');
 
     // 磁盘证据：intents.json 有这条静态意图，且没有 coverage 旁文件。
     const intents = JSON.parse(await readFile(join(lakeDir(), '_meta', 'intents.json'), 'utf8')) as { intents: Array<{ venue: string; marketType: string; target: { kind: string; to?: number } }> };
