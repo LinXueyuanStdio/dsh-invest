@@ -55,7 +55,7 @@ describe('长桥交易所适配器', () => {
     const adapter = createLongbridgeExchange({ env: {}, now: () => NOW, baseUrl: 'https://openapi.test' });
     expect(adapter.id).toBe('longbridge');
     expect(adapter.modes).toEqual(['live', 'testnet']);
-    expect(adapter.executorIds).toEqual(['longbridge']);
+    expect(adapter.executorIds).toEqual(['testnet:longbridge:stock', 'live:longbridge:stock']);
     expect(adapter.capabilities.map((capability) => capability.id)).toEqual(['longbridge-account']);
     expect(adapter.capabilities[0]).toMatchObject({ kind: 'account', market: 'stock' });
     expect(adapter.credentialFields.map((field) => field.key)).toEqual(['appKey', 'appSecret', 'accessToken']);

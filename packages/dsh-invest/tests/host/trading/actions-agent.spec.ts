@@ -27,9 +27,9 @@ let alive: ((sessionId: string) => boolean | undefined) | undefined;
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-agent-actions-'));
-  runtime = createTradingRuntime({ root, now: () => 1000 });
+  runtime = createTradingRuntime({ root, now: () => 1000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
   const account = parseAccount({
-    id: 'a1', label: 'paper', executorId: 'paper', mode: 'paper', balance: 1000, defaultRiskRuleId: 'full-access',
+    id: 'a1', label: 'paper', executorId: 'paper:binance:spot', mode: 'paper', balance: 1000, defaultRiskRuleId: 'full-access',
     limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] },
   });
   if (!account.ok) throw new Error(account.message);
@@ -141,22 +141,22 @@ describe('策略：建 / 改 / 删 / 正文 / 挂载', () => {
 });
 
 describe('账户：建 / 改 / 删 / 测', () => {
-  it('只给 label + mode 就能建 paper 账户，executorId 自动取 paper', async () => {
-    await expect(broker.dispatch('account.create', { label: 'Main', mode: 'paper' }, {})).resolves.toMatchObject({
-      ok: true, result: { value: { id: 'acct_main', executorId: 'paper', mode: 'paper' } },
+  it('paper 账户必须显式选 paper:<venue>:<market>', async () => {
+    await expect(broker.dispatch('account.create', { label: 'Main', mode: 'paper', executorId: 'paper:binance:spot' }, {})).resolves.toMatchObject({
+      ok: true, result: { value: { id: 'acct_main', executorId: 'paper:binance:spot', mode: 'paper' } },
     });
   });
 
   it('中文 label 转写不出 slug 时回落到 <mode>-<短随机>，不挡创建', async () => {
-    const created = await broker.dispatch('account.create', { label: '主账户', mode: 'paper' }, {});
-    expect(created).toMatchObject({ ok: true, result: { value: { executorId: 'paper', label: '主账户' } } });
+    const created = await broker.dispatch('account.create', { label: '主账户', mode: 'paper', executorId: 'paper:binance:spot' }, {});
+    expect(created).toMatchObject({ ok: true, result: { value: { executorId: 'paper:binance:spot', label: '主账户' } } });
     const id = (created as { result: { value: { id: string } } }).result.value.id;
     expect(id).toMatch(/^acct_paper-[0-9a-f]{8}$/);
   });
 
   it('testnet/live 必须显式给执行器', async () => {
     await expect(broker.dispatch('account.create', { label: 'x', mode: 'testnet' }, {})).resolves.toMatchObject({ ok: false, code: 'script-error' });
-    await expect(broker.dispatch('account.create', { label: 'x', mode: 'testnet', executorId: 'binance' }, {})).resolves.toMatchObject({ ok: true });
+    await expect(broker.dispatch('account.create', { label: 'x', mode: 'testnet', executorId: 'testnet:binance:spot' }, {})).resolves.toMatchObject({ ok: true });
   });
 
   it('label 为空与参数不合法都会被拒', async () => {
@@ -166,7 +166,7 @@ describe('账户：建 / 改 / 删 / 测', () => {
 
   it('凭据只收非空字符串；全是空串就当没给', async () => {
     await expect(broker.dispatch('account.create', {
-      label: 'keyed', mode: 'testnet', executorId: 'binance', credentials: { apiKey: 'k', apiSecret: 's' },
+      label: 'keyed', mode: 'testnet', executorId: 'testnet:binance:spot', credentials: { apiKey: 'k', apiSecret: 's' },
     }, {})).resolves.toMatchObject({ ok: true });
     await expect(broker.dispatch('account.update', { accountId: 'a1', credentials: { apiKey: '' } }, {})).resolves.toMatchObject({ ok: true });
     await expect(broker.dispatch('account.update', { accountId: 'a1' }, {})).resolves.toMatchObject({ ok: false, code: 'script-error' });
@@ -232,7 +232,7 @@ describe('剩下的「只在 HTTP 里」的能力', () => {
     const result = await broker.dispatch('executor.list', {}, {});
     if (!result.ok) throw new Error(result.message);
     const list = result.result as Array<{ id: string; modes: string[]; orderTypes: string[]; credentialFields?: unknown[] }>;
-    expect(list.find((item) => item.id === 'paper')).toMatchObject({ modes: ['paper'], orderTypes: ['limit', 'market'] });
+    expect(list.find((item) => item.id === 'paper:binance:spot')).toMatchObject({ modes: ['paper'], orderTypes: ['limit', 'market'] });
     expect(list.find((item) => item.id === 'fake-venue')).toMatchObject({
       modes: ['testnet', 'live'], orderTypes: ['limit', 'market'], credentialFields: [{ key: 'apiKey' }],
     });
@@ -342,7 +342,7 @@ describe('审批：唯一必须人做的事', () => {
     const strategy = await strategyOnSession();
     const runId = await runningRun(strategy, 's1');
     // 模拟宿主重启：同一个 root 上的新实例 recover 会把 running 标成 interrupted。
-    const restarted = createTradingRuntime({ root, now: () => 2000 });
+    const restarted = createTradingRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await restarted.recover();
     runtime = restarted;
     const resumed = await broker.dispatch('run.resume', { runId }, { sessionId: 's2' });

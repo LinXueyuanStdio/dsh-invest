@@ -2296,8 +2296,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         marks: (instrumentId) => barsCacheFor(root).marks(tickerOf(instrumentId)),
         // 每个已注册的湖 venue 一个 paper executor；只有真正安装过历史数据的
         // venue 才会在安装页显示为可启动。
-        paperVenues: () => lakeVenueRegistry.list().map((driver) => driver.id),
-        paperBar: async (venue, instrumentId) => {
+        paperMarkets: () => lakeVenueRegistry.list().flatMap((driver) => driver.marketTypes.map((marketType) => ({ venue: driver.id, marketType }))),
+        paperBar: async (venue, marketType, instrumentId) => {
           const reader = lakeReader;
           if (reader === undefined) return undefined;
           const at = instrumentId.indexOf(':');
@@ -2305,8 +2305,13 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           try {
             const listed = await reader.listSeries({ venue, symbol });
             const first = listed.find((item) => {
-              try { return parseSeriesId(item.seriesId).kind === 'trade'; } catch { return false; }
-            }) ?? listed[0];
+              try {
+                const key = parseSeriesId(item.seriesId);
+                return key.marketType === marketType && key.kind === 'trade';
+              } catch {
+                return false;
+              }
+            });
             if (first === undefined) return undefined;
             const bars = await reader.readSeries(parseSeriesId(first.seriesId), { last: 1 });
             const bar = bars.at(-1);

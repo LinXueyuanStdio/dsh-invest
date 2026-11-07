@@ -128,7 +128,7 @@ export function createLongbridgeExchange(options: LongbridgeExchangeOptions = {}
     id: EXCHANGE_ID,
     label: 'Longbridge 长桥',
     modes: ['live', 'testnet'],
-    executorIds: [EXECUTOR_ID],
+    executorIds: ['testnet:longbridge:stock', 'live:longbridge:stock'],
     credentialFields: LONGBRIDGE_CREDENTIAL_FIELDS,
     capabilities: LONGBRIDGE_CAPABILITIES,
 

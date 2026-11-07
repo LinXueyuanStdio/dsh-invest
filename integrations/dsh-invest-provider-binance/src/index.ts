@@ -112,23 +112,35 @@ function sources(): SourceRegistrationLike[] {
 export function apply(ctx: CtxLike): void {
   registerAll(ctx, {
     sources: sources(),
-    executorFactories: [
+    executorFactories: (['testnet', 'live'] as const).flatMap((mode) => [
       {
-        id: 'binance',
+        id: `${mode}:binance:spot`,
         venue: 'binance',
-        create: (scope) => createBinanceExecutor({ fetchOf: fetchOf(scope), now: scope.now }),
-      },
-      {
-        id: 'binancefutures',
-        venue: 'binancefutures',
-        create: (scope) => createBinanceFuturesExecutor({
-          fetchOf: fetchOf(scope),
-          now: scope.now,
-          // 用户数据流要自己开 WS；代理规则由宿主注入（与行情推送同一套）。
-          ...(scope.connect === undefined ? {} : { connectOf: scope.connect }),
+        mode,
+        create: (scope) => ({
+          ...createBinanceExecutor({ fetchOf: fetchOf(scope), now: scope.now }),
+          id: `${mode}:binance:spot`,
+          mode,
+          modes: [mode],
         }),
       },
-    ],
+      {
+        id: `${mode}:binance:usdm`,
+        venue: 'binance',
+        mode,
+        create: (scope) => ({
+          ...createBinanceFuturesExecutor({
+            fetchOf: fetchOf(scope),
+            now: scope.now,
+            // 用户数据流要自己开 WS；代理规则由宿主注入（与行情推送同一套）。
+            ...(scope.connect === undefined ? {} : { connectOf: scope.connect }),
+          }),
+          id: `${mode}:binance:usdm`,
+          mode,
+          modes: [mode],
+        }),
+      },
+    ]),
     exchange: createBinanceExchange(),
     lakeDrivers: [(http) => createBinanceUsdmDriver(http)],
     details: [binanceDetailProvider()],

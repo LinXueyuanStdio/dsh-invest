@@ -44,13 +44,27 @@ function fieldsOf(executor: ExecutorInfo | undefined): readonly CredentialField[
 
 /** Binance 的现货与永续共用图标、密钥入口与出口 IP 提示。 */
 function isBinance(executorId: string): boolean {
-  return executorId === 'binance' || executorId === 'binancefutures';
+  return executorId.toLowerCase().includes('binance');
+}
+
+/** `<mode>:<venue>:<market...>`；旧 id 不解析。 */
+function executorPartsOf(executorId: string): { readonly mode: string; readonly venue: string; readonly market: string } | undefined {
+  const [mode, venue, ...rest] = executorId.split(':');
+  if (mode === 'paper' || mode === 'testnet' || mode === 'live') {
+    return { mode, venue: venue ?? '', market: rest.join(':') };
+  }
+  return undefined;
 }
 
 /** 执行器的展示名。字典里没有这个执行器时退回首字母大写,不编一个品牌名。 */
 function providerName(t: Translate, executorId: string): string {
   if (executorId === 'paper') return 'Paper';
   if (executorId.startsWith('paper:')) return `Paper · ${executorId.slice('paper:'.length)}`;
+  const parts = executorPartsOf(executorId);
+  if (parts !== undefined) {
+    const venue = providerName(t, parts.venue);
+    return `${venue} · ${parts.mode} · ${parts.market}`;
+  }
   const key = `trading.provider.name.${executorId}`;
   const translated = t(key);
   if (translated !== key) return translated;

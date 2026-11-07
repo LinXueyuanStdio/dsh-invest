@@ -13,11 +13,30 @@ import type { LiveSocket } from '../feed/live.ts';
 import { describeError } from '../../shared/errors.ts';
 import type { EgressFetch } from '../feed/egress.ts';
 
+/**
+ * 执行器 id：`<mode>:<venue>:<marketType>`。
+ *
+ * testnet/live 共用实现但必须是两个 id；否则凭据、账户、审计会互相覆盖。
+ */
+export function executorIdOf(mode: ExecutionMode, venue: string, marketType: string): string {
+  const id = `${mode}:${venue}:${marketType}`;
+  if (venue === '' || marketType === '' || id.includes('::')) throw new TypeError('executor id invalid');
+  return id;
+}
+
+/** 从 id 前缀读 mode；不是三段式 id 时返回 undefined。 */
+export function modeOfExecutorId(id: string): ExecutionMode | undefined {
+  const mode = id.split(':')[0];
+  return mode === 'paper' || mode === 'testnet' || mode === 'live' ? mode : undefined;
+}
+
 /** 执行器最小面。 */
 export interface TradingExecutor {
   readonly id: string;
-  /** 这个执行器支持哪些执行模式；一个 live 账户不能落到 paper 执行器上。 */
+  /** 这个执行器支持哪些执行模式；新 id 只支持一个 mode。 */
   readonly modes: readonly ExecutionMode[];
+  /** 与 id 前缀一致的执行模式；旧执行器可省略。 */
+  readonly mode?: ExecutionMode;
   /** 这个执行器支持的订单类型；缺省只有 limit，旧插件不受影响。 */
   readonly orderTypes?: readonly OrderType[];
   /** 账户页按提供商协议渲染的凭据字段；不声明表示不需要密钥。 */
@@ -131,6 +150,8 @@ export interface ExecutorFactory {
   readonly id: string;
   /** 行情 venue;见 {@link TradingExecutor.venue}。 */
   readonly venue?: string;
+  /** 工厂只产出一个 mode；id 必须是 `<mode>:<venue>:<marketType>`。 */
+  readonly mode?: ExecutionMode;
   create(scope: ExecutorScope): TradingExecutor;
 }
 
