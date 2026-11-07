@@ -213,7 +213,14 @@ export function applyWith(ctx: CtxLike, options: CcxtApplyOptions = {}): void {
       if (extras.length > 0) registerAll(ctx, extras);
       const drivers = lakeDrivers(infos);
       if (drivers.length > 0) registerLakeDrivers(ctx, drivers);
-      const adapters = infos.map((info) => createCcxtExchangeAdapter(info));
+      /*
+       * 空 `executorIds` 的适配器会被核心判成 `declares no executor` 并逐条告警。
+       * 这种条目只可能来自连构造函数都拿不到的能力缺失；不注册它，而不是交给核心
+       * 拒收。正常发现的交易所都有至少一个市场身份（见 discovery 的现货兜底）。
+       */
+      const adapters = infos
+        .map((info) => createCcxtExchangeAdapter(info))
+        .filter((adapter) => adapter.executorIds.length > 0);
       if (adapters.length > 0) registerExchanges(ctx, adapters);
       const factories = executorFactories(infos);
       if (factories.length > 0) registerExecutors(ctx, factories);

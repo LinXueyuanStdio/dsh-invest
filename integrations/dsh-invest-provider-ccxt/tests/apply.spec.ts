@@ -264,8 +264,8 @@ describe('applyWith', () => {
       'live:ccxt:gate:spot',
       'testnet:ccxt:gate:spot',
     ]);
-    // 没有市场证据的交易所不列执行器(核心注册表会拒绝空清单,该条适配器缺席)。
-    expect(exchanges[1]?.executorIds).toEqual([]);
+    // 没有市场声明时退到现货：适配器至少有一条执行器，不会被核心拒收。
+    expect(exchanges[1]?.executorIds).toEqual(['live:ccxt:no-ohlcv:spot']);
     expect(exchanges[0]?.credentialFields.map((field) => field.key)).toEqual(['apiKey', 'secret']);
   });
 
@@ -284,7 +284,7 @@ describe('applyWith', () => {
         both: exchange(['spot', 'linear', 'inverse']),
         'spot-only': exchange(['spot']),
         'inverse-only': exchange(['inverse']),
-        // 没有任何市场证据:不能猜成「两个都支持」。
+        // 没有任何市场声明:退到现货,不生成空的适配器/执行器集合。
         unknown: exchange([]),
       }),
     });
@@ -295,6 +295,7 @@ describe('applyWith', () => {
       ['live:ccxt:both:spot', 'both'],
       ['live:ccxt:spot-only:spot', 'spot-only'],
       ['live:ccxt:inverse-only:inverse-unknown', 'inverse-only'],
+      ['live:ccxt:unknown:spot', 'unknown'],
     ]);
     expect(executors.map((factory) => factory.id).some((id) => id.endsWith(':perp'))).toBe(false);
   });
