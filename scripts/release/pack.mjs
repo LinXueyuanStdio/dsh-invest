@@ -13,7 +13,8 @@ import { mkdir, rm, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pnpmCommand, runConcurrent } from './process.mjs';
 import {
-  PUBLISH_ORDER_FILE, packedIdentity, packedManifest, tarballFiles, tarballName, validatePayload,
+  PUBLISH_ORDER_FILE, packedIdentity, packedManifest, tarballFiles, tarballName, tarballText,
+  validateBins, validatePayload,
 } from './tarball.mjs';
 
 /** 没写 `--out` 时的输出目录。 */
@@ -38,15 +39,18 @@ async function packMember(root, member, destination) {
     throw new Error(`${member.name} 没有产出 ${tarball}`);
   }
 
-  // 三件事只能在**打包之后**验:发出去的到底是哪一份清单、内容有没有夹带、
-  // workspace 协议有没有被改写成真版本。前两件在 checkout 里看都是对的。
+  // 四件事只能在**打包之后**验:发出去的到底是哪一份清单、内容有没有夹带、
+  // workspace 协议有没有被改写成真版本、声明的 bin 有没有真的打进去。
+  // 前两件在 checkout 里看都是对的。
   const packed = packedIdentity(tarball);
   if (packed.name !== member.name || packed.version !== member.version) {
     throw new Error(`${filename} 自称 ${packed.name}@${packed.version},清单里是 ${member.name}@${member.version}`);
   }
-  validatePayload(tarballFiles(tarball), member.name);
+  const files = tarballFiles(tarball);
+  validatePayload(files, member.name);
 
   const manifest = packedManifest(tarball);
+  validateBins(files, manifest, (inside) => tarballText(tarball, inside), member.name);
   for (const section of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
     for (const [target, spec] of Object.entries(manifest[section] ?? {})) {
       if (!String(spec).startsWith('workspace:')) continue;

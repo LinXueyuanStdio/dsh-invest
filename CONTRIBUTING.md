@@ -86,9 +86,9 @@ pnpm --filter dsh-invest exec vitest run -t "服务到达时序"              # 
 
 ## 📦 发布
 
-发到 npm 的是**十二个包**：核心 `dsh-invest`、引擎 `dsh-invest-pine`、自选
-`dsh-invest-watchlist`、八个 `dsh-invest-provider-*`，以及开箱装组合包
-`dsh-invest-workbench`。**顺序不是人记的,是算出来的。**
+发到 npm 的是**十六个包**：核心 `dsh-invest`、命令行 `dsh-invest-cli`、引擎
+`dsh-invest-pine`、自选 `dsh-invest-watchlist`、十一个 `dsh-invest-provider-*`，
+以及开箱装组合包 `dsh-invest-workbench`。**顺序不是人记的,是算出来的。**
 
 一条链四步（`scripts/release.mjs`，判据抄自
 `references/deepseek-harness` 的 `scripts/release/`）：
@@ -96,11 +96,11 @@ pnpm --filter dsh-invest exec vitest run -t "服务到达时序"              # 
 | 命令 | 做什么 | 要什么 |
 |---|---|---|
 | `pnpm run release:order` | 谁必须先上 registry；清单层面的全部否决项（`workspace:` 协议、`publishConfig.access`、private 包被依赖、安装边成环） | 只读 checkout |
-| `pnpm run release:pack` | 按那个次序打包进 `dist/npm/`，写下 `publish-order.txt` | 已构建的 `lib/` |
+| `pnpm run release:pack` | 按那个次序打包进 `dist/npm/`，写下 `publish-order.txt` | 已构建的 `lib/` 与 CLI 的 `bin/` |
 | `pnpm run release:verify-installed` | 把刚打的 tarball 装进一次性消费者，证明用户装得上 | 网络 |
 | `pnpm run release:publish` | 按次序上传；对着 registry 三态决定发还是跳过 | npm 凭据 |
 
-- **顺序为什么是硬的**：`dsh-invest-workbench` 的 `dependencies` 指着九个组件。它先发，
+- **顺序为什么是硬的**：`dsh-invest-workbench` 的 `dependencies` 指着十四个组件。它先发，
   用户 `pnpm add` 就会失败 —— 而那个错报在 registry 那一侧，和我们自己的代码无关。
   拓扑排序让组合包必然排在最后。
 - **重跑是安全的**：registry 上已有这个版本、且 tarball 的 sha512 与 `dist.integrity` 相同就跳过；

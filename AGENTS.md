@@ -58,6 +58,9 @@ packages/dsh-invest/       ★ 核心包(微内核;npm 包名仍是 dsh-invest)
   └─ README*.md CHANGELOG.md LICENSE THIRD-PARTY-NOTICES.md   ← 这些随包发布
 packages/dsh-invest-pine/       引擎子插件(AGPL,独立版本节奏)
 packages/dsh-invest-watchlist/  自选视图子插件
+packages/dsh-invest-cli/        命令行(bin 只有 `dsh-invest`;对核心只有类型依赖):
+                                连上运行中的宿主或自起一个,把动作注册表投影成命令。
+                                `bin/` 是构建产物、不进版本库,发布时要先 build
 integrations/              ★ 应用插件:外部数据源 / 交易所接入,只依赖核心的服务面
   ├─ dsh-invest-provider-binance/          Binance 行情 / 执行器 / 交易所适配器 / 湖驱动 / 图表 provider
   ├─ dsh-invest-provider-ccxt/             CCXT 全部交易所(curated 5 个 + 运行时发现 99 个长尾;`bars`/`symbols` SDK 接缝)
