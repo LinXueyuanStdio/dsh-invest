@@ -23,21 +23,24 @@ import { packedIdentity, packedManifest, readPublishOrder } from './tarball.mjs'
 /**
  * 自检脚本的源码。
  *
- * 只验两件装完才成立的事:每个包解析得到;每个包指向 workspace 内部成员的依赖也
- * 解析得到(有 `main` / `exports["."]` 的再 import 一次)。这两件覆盖了"用户在
- * 自己机器上看到的第一层失败"。
+ * 只验三件装完才成立的事:每个包解析得到;每个包指向 workspace 内部成员的依赖也
+ * 解析得到(有 `main` / `exports["."]` 的再 import 一次);声明了 `bin` 的包,那条
+ * 命令真的落到了消费者的 `.bin/`。第三件是 CLI 唯一的"装得上"证据 —— 它没有
+ * `main`,前两件对它恒真。
  * @param packages - 打包目录里的包与它们是否有宿主入口。
  * @returns 一段可以直接跑的 ESM 源码。
  */
 export function probeSource(packages) {
   return `// 由 scripts/release/verify-installed.mjs 生成:装完之后的解析自检。
+import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { dirname } from 'node:path'
+import { dirname, join } from 'node:path'
 
 const require = createRequire(import.meta.url)
 const spec = ${JSON.stringify(packages, undefined, 2)}
 const internal = new Set(spec.map((one) => one.name))
 const problems = []
+let binCount = 0
 
 for (const pkg of spec) {
   let manifestPath
@@ -65,13 +68,22 @@ for (const pkg of spec) {
       problems.push(\`\${pkg.name} 的宿主半 import 失败:\${error.message}\`)
     }
   }
+  const bins = typeof manifest.bin === 'string' ? { [pkg.name]: manifest.bin } : (manifest.bin ?? {})
+  for (const bin of Object.keys(bins)) {
+    // npm 把每个依赖的 bin 链到消费者的 .bin/;全局安装时那条链就是 PATH 上的命令。
+    if (!existsSync(join(process.cwd(), 'node_modules', '.bin', bin))) {
+      problems.push(\`\${pkg.name} 的 bin \${bin} 没有落到 node_modules/.bin —— 用户装完也没有这条命令\`)
+    } else {
+      binCount += 1
+    }
+  }
 }
 
 if (problems.length > 0) {
   for (const one of problems) console.error(\`  ✗ \${one}\`)
   process.exit(1)
 }
-console.log(\`  ✓ \${spec.length} 个包都装得上、依赖都解析得到\${spec.some((one) => one.entry) ? ',宿主半都能 import' : ''}\`)
+console.log(\`  ✓ \${spec.length} 个包都装得上、依赖都解析得到\${spec.some((one) => one.entry) ? ',宿主半都能 import' : ''}\${binCount > 0 ? \`,\${binCount} 条命令落到了 node_modules/.bin\` : ''}\`)
 `;
 }
 

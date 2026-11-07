@@ -83,6 +83,52 @@ const SHIPPABLE = [
 ];
 
 /**
+ * 读 tarball 里一个文件的内容。
+ * @param tarball - 绝对路径。
+ * @param inside - 包内路径(不含 `package/` 前缀)。
+ * @returns 文件内容。
+ */
+export function tarballText(tarball, inside) {
+  // 同 tarballFiles:先切到 tarball 所在目录,免得 Windows 盘符被当成远程主机。
+  return capture('tar', ['-xOzf', basename(tarball), `package/${inside}`], { cwd: dirname(tarball) });
+}
+
+/**
+ * 声明的 `bin` 列表。清单允许 `{"cmd": "./cli.js"}` 与 `"./cli.js"` 两种写法。
+ * @param manifest - 包清单。
+ * @returns 命令名 → 包内路径。
+ */
+export function declaredBins(manifest) {
+  if (typeof manifest.bin === 'string') return { [manifest.name]: manifest.bin };
+  if (manifest.bin === null || typeof manifest.bin !== 'object') return {};
+  return Object.fromEntries(Object.entries(manifest.bin).map(([bin, target]) => [bin, String(target)]));
+}
+
+/**
+ * 检查声明的 `bin` 真的在 tarball 里,而且第一行是 shebang。
+ *
+ * 只有 `bin` 的包(CLI)坏起来最安静:`files` 漏掉构建产物时包照样装得上、清单也
+ * 解析得到,而 `verify-installed` 的 import 探测看不到它 —— 这种包没有 `main`。
+ * 用户直到在 PATH 上敲不出那条命令才发现,所以必须在打包这一步就红。
+ * @param files - tarball 内的路径。
+ * @param manifest - tarball 里的清单。
+ * @param read - 读包内一个文件的内容。
+ * @param name - 包名,用于报错。
+ */
+export function validateBins(files, manifest, read, name) {
+  for (const [bin, target] of Object.entries(declaredBins(manifest))) {
+    const inside = target.replace(/^\.\//u, '');
+    if (!files.includes(`package/${inside}`)) {
+      throw new Error(`${name} 声明的 bin ${bin} → ${target} 不在 tarball 里(检查 files 与构建)`);
+    }
+    const [first] = read(inside).split(/\r?\n/u);
+    if (!first.startsWith('#!')) {
+      throw new Error(`${name} 的 bin ${inside} 第一行不是 shebang —— 装上也执行不了`);
+    }
+  }
+}
+
+/**
  * 检查一个 tarball 的内容是不是"可以发出去的东西"。
  *
  * 判据照 harness 的 `publication-payload.ts`(它拒收源码与声明映射):
