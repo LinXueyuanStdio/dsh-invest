@@ -264,9 +264,9 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       const mode = value.mode;
       const executorId = typeof value.executorId === 'string' && value.executorId !== ''
         ? value.executorId
-        // paper 的执行器是核心内置的，其余模式必须显式指定（用 executor.list 查）。
-        : (mode === 'paper' ? 'paper' : undefined);
-      if (executorId === undefined) throw new Error('account.executorId is required for testnet/live');
+        : undefined;
+      // paper 已按 venue 拆分；不再有通用的 paper 可回落（用 executor.list 查）。
+      if (executorId === undefined) throw new Error('account.executorId is required (paper uses paper:<venue>)');
       /*
        * 中文/emoji 名字转写不出 slug（`slugOf` 会抛），但账户 id 只是文件名与
        * 外键，不值得为它挡住一次创建：回落到 `<mode>-<短随机>`，之后仍可改 label。

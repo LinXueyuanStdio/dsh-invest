@@ -19,7 +19,7 @@ test.describe('US 历史数据下载 · 入口', () => {
 
     const tabs = page.getByTestId('downloads-page').getByRole('tab');
     await expect(tabs).toHaveCount(4);
-    await expect(tabs.nth(0)).toContainText(/任务|Tasks/);
+    await expect(tabs.nth(0)).toContainText(/安装|Install/);
     await expect(tabs.nth(1)).toContainText(/覆盖|Coverage/);
     await expect(tabs.nth(2)).toContainText(/市场|Markets/);
     await expect(tabs.nth(3)).toContainText(/存储|Storage/);

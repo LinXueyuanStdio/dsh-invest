@@ -2293,6 +2293,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         warn: (message) => console.warn(`[dsh-invest] ${message}`),
         // NAV 的 mark 来自行情缓存:和 K 线是同一份事实,不再另写一份观测流水。
         marks: (instrumentId) => barsCacheFor(root).marks(tickerOf(instrumentId)),
+        // 每个已注册的湖 venue 一个 paper executor；只有真正安装过历史数据的
+        // venue 才会在安装页显示为可启动。
+        paperVenues: () => lakeVenueRegistry.list().map((driver) => driver.id),
       });
       tradingRuntimes.set(path, runtime);
       // 收窄到 const：下面的闭包在 `if` 之外执行，拿不到 let 的收窄。

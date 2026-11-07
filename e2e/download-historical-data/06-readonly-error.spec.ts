@@ -44,7 +44,7 @@ test.describe('US 历史数据下载 · 只读与错误', () => {
     await expect(page.locator('button[data-action="retry-panels"]').first()).toBeVisible();
     await shot(page, testInfo, 's9-error');
     fail = false;
-    await page.getByTestId('downloads-page').getByRole('tab', { name: /任务|Tasks/ }).click();
+    await page.getByTestId('downloads-page').getByRole('tab', { name: /安装|Install/ }).click();
     await page.locator('button[data-action="retry-load"]').click();
     await expect(error).toBeHidden({ timeout: 20_000 });
     await expect(page.getByTestId('downloads-page')).toBeVisible();
