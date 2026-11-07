@@ -419,6 +419,8 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
   const [installations, setInstallations] = useState<readonly import('../../downloads-api.ts').InstallationView[]>([]);
   const [installLoading, setInstallLoading] = useState(true);
   const [installError, setInstallError] = useState<string | undefined>(undefined);
+  const [installReadOnly, setInstallReadOnly] = useState(false);
+  const [fastMarkets, setFastMarkets] = useState<readonly MarketView[]>([]);
   const [advanced, setAdvanced] = useState(false);
   const readOnly = state.kind === 'ready' && state.readOnly;
   const markets = state.kind === 'ready' ? state.markets : [];
@@ -440,6 +442,16 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
 
   const reload = useCallback((): void => { setReloadKey((count) => count + 1); }, []);
 
+  /* 新建表单只需要市场目录；市场表 50ms 级，不应被 Intent/series 挡住。 */
+  useEffect(() => {
+    let cancelled = false;
+    void client.listMarkets().then(
+      (list) => { if (!cancelled) setFastMarkets(list.markets as readonly MarketView[]); },
+      () => { if (!cancelled) setFastMarkets([]); },
+    );
+    return () => { cancelled = true; };
+  }, [client]);
+
   /*
    * 首屏只读安装状态投影；旧的 Intent/series 读取仍在后台为「高级维护」准备，
    * 但不再阻塞市场卡渲染。
@@ -458,6 +470,7 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
       (result) => {
         if (cancelled) return;
         setInstallations(result.installations);
+        setInstallReadOnly(result.readOnly);
         setInstallLoading(false);
       },
       (error: unknown) => {
@@ -481,6 +494,7 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
   }, [reload, activeWork]);
 
   useEffect(() => {
+    if (!advanced) return undefined;
     let cancelled = false;
     // 只在还没有数据时画「读取中」:写操作后的重读若把列表卸载掉,用户会看到整页闪一下,
     // 搜索词与展开的详情也跟着丢。有旧数据就让它留到新数据到达。
@@ -509,7 +523,7 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
       (error: unknown) => { if (!cancelled) setState({ kind: 'error', message: messageOf(error) }); },
     ).finally(() => { if (!cancelled) loadInFlight.current = false; });
     return () => { cancelled = true; };
-  }, [client, reloadKey]);
+  }, [advanced, client, reloadKey]);
 
   /**
    * 跑一个写入口,失败折成一句可读的话,成功与否都重读事实。
@@ -740,17 +754,30 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
 
   if (!advanced) {
     return (
-      <InstallationsView
-        t={t}
-        rows={installations}
-        loading={installLoading}
-        error={installError}
-        readOnly={readOnly}
-        canInstall={canCreate}
-        onBack={onBack}
-        onInstall={() => { setAdvanced(true); openNew(); }}
-        onAdvanced={() => { setAdvanced(true); }}
-      />
+      <>
+        <InstallationsView
+          t={t}
+          rows={installations}
+          loading={installLoading}
+          error={installError}
+          readOnly={installReadOnly}
+          canInstall={!installReadOnly && fastMarkets.length > 0}
+          onBack={onBack}
+          onInstall={() => { setCreating({}); }}
+          onAdvanced={() => { setAdvanced(true); }}
+        />
+        {creating === undefined ? null : (
+          <NewDownloadDialog
+            t={t}
+            api={client}
+            markets={fastMarkets}
+            readOnly={installReadOnly}
+            initial={creating}
+            onCancel={() => { setCreating(undefined); }}
+            onSubmit={createDownload}
+          />
+        )}
+      </>
     );
   }
   return (

@@ -17,6 +17,12 @@ test.describe('US 本地模拟盘安装 · 首屏', () => {
     // 首屏不画旧的下载任务 tab；那是高级维护。
     await expect(page.getByTestId('downloads-page').getByRole('tab')).toHaveCount(0);
     await shot(page, testInfo, 's1-installations');
+    const install = page.getByRole('button', { name: /Install market|安装市场/ }).first();
+    if (await install.isVisible().catch(() => false)) {
+      await install.click();
+      await expect(page.getByTestId('downloads-new-dialog')).toBeVisible({ timeout: 10_000 });
+      await page.getByTestId('downloads-new-dialog').getByRole('button', { name: /Cancel|取消/ }).click();
+    }
 
     const manage = page.locator('[data-installation] button').first();
     if (await manage.isVisible().catch(() => false)) {
