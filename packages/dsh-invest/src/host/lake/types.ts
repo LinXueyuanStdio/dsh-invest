@@ -275,6 +275,8 @@ export interface SeriesTailIndex {
 export interface LakeCache {
   quickCheck(): boolean;
   meta(key: string): string | undefined;
+  /** 写一份小的派生 JSON（安装状态等）；权威仍是文件，这里只是可重建缓存。 */
+  setMeta(key: string, value: string): void;
   dbBytes(): number;
   seriesCount(): number;
   seriesState(seriesId: string): SeriesState | undefined;

@@ -1,0 +1,124 @@
+/**
+ * 安装状态读模型。
+ *
+ * 产品页的首屏单位是 venue × marketType，不是 Intent × series。旧路径为了画 5 张卡
+ * 要解析上万条覆盖段（实测 6s+），这里直接读缓存里的 series_state 水位，按市场聚合
+ * 成几行；精确的缺口/标的明细仍由 /series、/storage 在用户展开时按需读取。
+ *
+ * 它不是权威：intents / settlements / series 文件才是；缓存丢了可以重建。
+ *
+ * @module dsh-invest/host/lake/installations
+ */
+
+import type { IntentsFile } from './intents.ts';
+import { parseSeriesId } from './paths.ts';
+import type { LakeRouteDeps } from './routes.ts';
+
+/** 一个市场的安装状态。 */
+export interface InstallationView {
+  readonly id: string;
+  readonly venue: string;
+  readonly marketType: string;
+  readonly state: 'installing' | 'installed' | 'incomplete' | 'failed' | 'paused';
+  readonly coveragePct: number;
+  readonly symbolsTotal: number;
+  readonly symbolsDone: number;
+  readonly seriesTotal: number;
+  readonly seriesDone: number;
+  readonly bytes: number;
+  readonly latestAt?: number;
+  readonly intentCount: number;
+  readonly paperExecutorId: string;
+  readonly updatedAt: number;
+}
+
+interface MarketAgg {
+  readonly venue: string;
+  readonly marketType: string;
+  readonly symbols: Set<string>;
+  readonly doneSymbols: Set<string>;
+  readonly series: Set<string>;
+  readonly doneSeries: Set<string>;
+  bytes: number;
+  latestAt: number | undefined;
+}
+
+
+/**
+ * 从缓存水位聚合市场安装状态。
+ *
+ * `done` 的口径只要求该 series 有落盘水位且覆盖到最近 2 天；完整缺口由详情页的
+ * `resolveCoverage` 回答。这样首屏不会为了一个百分比读上万个 part。
+ *
+ * @param deps - 湖读取依赖（只用 cache 与 intents）。
+ * @param intents - 当前 Intent 集合。
+ * @param now - 当前时间。
+ * @returns 按 venue/marketType 聚合的安装状态。
+ */
+export function listInstallations(
+  deps: Pick<LakeRouteDeps, 'cache'>,
+  intents: IntentsFile,
+  settledIntentIds: ReadonlySet<string>,
+  now: number,
+): InstallationView[] {
+  const markets = new Map<string, MarketAgg>();
+  const recentFloor = now - 2 * 24 * 60 * 60 * 1_000;
+  for (const state of deps.cache.allSeries()) {
+    let key;
+    try { key = parseSeriesId(state.seriesId); } catch { continue; }
+    const id = `${key.venue}:${key.marketType}`;
+    let agg = markets.get(id);
+    if (agg === undefined) {
+      agg = { venue: key.venue, marketType: key.marketType, symbols: new Set(), doneSymbols: new Set(), series: new Set(), doneSeries: new Set(), bytes: 0, latestAt: undefined };
+      markets.set(id, agg);
+    }
+    agg.symbols.add(key.symbol);
+    agg.series.add(state.seriesId);
+    agg.bytes += Number.isFinite(state.bytes) ? state.bytes : 0;
+    if (state.lastTs > 0) agg.latestAt = Math.max(agg.latestAt ?? 0, state.lastTs);
+    if (state.lastTs >= recentFloor) {
+      agg.doneSymbols.add(key.symbol);
+      agg.doneSeries.add(state.seriesId);
+    }
+  }
+
+  const grouped = new Map<string, { readonly venue: string; readonly marketType: string; count: number; settled: boolean }>();
+  for (const intent of intents.intents) {
+    const id = `${intent.venue}:${intent.marketType}`;
+    let entry = grouped.get(id);
+    if (entry === undefined) {
+      entry = { venue: intent.venue, marketType: intent.marketType, count: 0, settled: false };
+      grouped.set(id, entry);
+    }
+    entry.count += 1;
+    if (settledIntentIds.has(intent.id)) entry.settled = true;
+  }
+
+  const result: InstallationView[] = [];
+  for (const [id, entry] of grouped) {
+    const agg = markets.get(id);
+    const symbolsTotal = agg?.symbols.size ?? 0;
+    const symbolsDone = agg?.doneSymbols.size ?? 0;
+    const seriesTotal = agg?.series.size ?? 0;
+    const seriesDone = agg?.doneSeries.size ?? 0;
+    const coveragePct = symbolsTotal === 0 ? 0 : Math.min(100, Math.floor((symbolsDone / symbolsTotal) * 100));
+    const settled = entry.settled;
+    result.push({
+      id,
+      venue: entry.venue,
+      marketType: entry.marketType,
+      state: settled ? (coveragePct >= 95 ? 'installed' : 'incomplete') : 'installing',
+      coveragePct,
+      symbolsTotal,
+      symbolsDone,
+      seriesTotal,
+      seriesDone,
+      bytes: agg?.bytes ?? 0,
+      ...(agg?.latestAt === undefined ? {} : { latestAt: agg.latestAt }),
+      intentCount: entry.count,
+      paperExecutorId: `paper:${entry.venue}`,
+      updatedAt: now,
+    });
+  }
+  return result.sort((left, right) => `${left.venue}:${left.marketType}`.localeCompare(`${right.venue}:${right.marketType}`));
+}

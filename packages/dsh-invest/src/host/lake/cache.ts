@@ -232,6 +232,9 @@ export function openLakeCache(options: Options): LakeCache {
       const row = db.prepare('SELECT value FROM meta WHERE key=?').get(key) as Row | undefined;
       return row === undefined ? undefined : String(row['value']);
     },
+    setMeta(key: string, value: string): void {
+      db.prepare('INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)').run(key, value);
+    },
     dbBytes(): number {
       return bytesOf(db);
     },
