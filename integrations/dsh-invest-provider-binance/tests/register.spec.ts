@@ -79,12 +79,12 @@ describe('apply', () => {
       expect(entry.stream?.id).toBe(entry.descriptor.id);
     }
 
-    expect(executors.entries.map((entry) => entry['id'])).toEqual(['binance', 'binancefutures']);
-    expect(executors.entries.map((entry) => entry['venue'])).toEqual(['binance', 'binancefutures']);
+    expect(executors.entries.map((entry) => entry['id'])).toEqual(['testnet:binance:spot', 'testnet:binance:usdm', 'live:binance:spot', 'live:binance:usdm']);
+    expect(executors.entries.map((entry) => entry['venue'])).toEqual(['binance', 'binance', 'binance', 'binance']);
 
     expect(exchanges.entries.map((entry) => entry['id'])).toEqual(['binance']);
     expect((exchanges.entries[0] as { executorIds?: readonly string[] }).executorIds)
-      .toEqual(['binance', 'binancefutures']);
+      .toEqual(['testnet:binance:spot', 'testnet:binance:usdm', 'live:binance:spot', 'live:binance:usdm']);
 
     expect(lake.entries).toHaveLength(1);
 
@@ -106,9 +106,9 @@ describe('apply', () => {
       egress: async () => async () => ({ ok: true, status: 200, json: async () => ({}) }),
     };
     const spot = (executors.entries[0] as { create: (s: typeof scope) => { id: string } }).create(scope);
-    expect(spot.id).toBe('binance');
+    expect(spot.id).toBe('testnet:binance:spot');
     const futures = (executors.entries[1] as { create: (s: typeof scope) => { id: string } }).create(scope);
-    expect(futures.id).toBe('binancefutures');
+    expect(futures.id).toBe('testnet:binance:usdm');
 
     const driver = (lake.entries[0] as unknown as (http: unknown) => { id: string; marketTypes: readonly string[] })(
       async () => ({ status: 200, body: { symbols: [] } }),

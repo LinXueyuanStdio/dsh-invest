@@ -72,11 +72,17 @@ export function apply(ctx: CtxLike): void {
   };
   registerAll(ctx, {
     sources: [source],
-    executorFactories: [{
-      id: EXECUTOR_ID,
+    executorFactories: (['testnet', 'live'] as const).map((mode) => ({
+      id: `${mode}:longbridge:stock`,
       venue: SOURCE_ID,
-      create: (scope) => createLongbridgeExecutor({ fetchOf: fetchOf(scope), now: scope.now }),
-    }],
+      mode,
+      create: (scope) => ({
+        ...createLongbridgeExecutor({ fetchOf: fetchOf(scope), now: scope.now }),
+        id: `${mode}:longbridge:stock`,
+        mode,
+        modes: [mode],
+      }),
+    })),
     exchange: createLongbridgeExchange(),
     details: [longbridgeDetailProvider()],
   });

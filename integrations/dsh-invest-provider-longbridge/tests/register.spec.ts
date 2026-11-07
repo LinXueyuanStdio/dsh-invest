@@ -23,13 +23,13 @@ describe('apply', () => {
     expect(source.descriptor.label?.en).toBeTruthy();
     expect(source.venue?.id).toBe('longbridge');
 
-    expect(executors.entries).toHaveLength(1);
+    expect(executors.entries).toHaveLength(2);
     const factory = executors.entries[0] as {
       id: string;
       venue?: string;
       create: (scope: unknown) => { id: string; modes: readonly string[]; snapshot?: unknown };
     };
-    expect(factory.id).toBe('longbridge');
+    expect(factory.id).toBe('testnet:longbridge:stock');
     expect(factory.venue).toBe('longbridge');
     const executor = factory.create({
       root: '/tmp/work',
@@ -38,8 +38,8 @@ describe('apply', () => {
         throw new Error('not used');
       },
     });
-    expect(executor.id).toBe('longbridge');
-    expect(executor.modes).toContain('live');
+    expect(executor.id).toBe('testnet:longbridge:stock');
+    expect(executor.modes).toEqual(['testnet']);
     // 真实账户必须能给出快照;缺了它核心会报 snapshot-unavailable。
     expect(typeof executor.snapshot).toBe('function');
 

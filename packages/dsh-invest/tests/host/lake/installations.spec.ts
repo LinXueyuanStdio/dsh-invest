@@ -40,7 +40,7 @@ describe('安装状态读模型', () => {
     const usdm = rows.find((row) => row.id === 'binance:usdm')!;
     expect(usdm).toMatchObject({
       state: 'installing', symbolsTotal: 3, symbolsDone: 2, coveragePct: 66,
-      seriesTotal: 3, seriesDone: 2, bytes: 300, paperExecutorId: 'paper:binance',
+      seriesTotal: 3, seriesDone: 2, bytes: 300, paperExecutorId: 'paper:binance:usdm',
     });
     expect(usdm.latestAt).toBe(NOW - HOUR);
   });

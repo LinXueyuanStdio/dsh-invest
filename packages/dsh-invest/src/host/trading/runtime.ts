@@ -60,7 +60,7 @@ import { probeEgressIp } from './egress.ts';
 import { createAdmissionGate, type WakeupSink } from './admission.ts';
 import { createApprovalQueue, type ApprovalQueue, type StoredApproval } from './approval-queue.ts';
 import { createCollectionStore, type CollectionStore } from './collection-store.ts';
-import { createExecutorRegistry, type ExecutorRegistry } from './executors.ts';
+import { modeOfExecutorId, createExecutorRegistry, type ExecutorRegistry } from './executors.ts';
 import { createFileStore, listDirsOrEmpty, type FileStore } from './file-store.ts';
 import { replayFills } from './fill-replay.ts';
 import { createRunJournal, type JournalKind, type RunJournal } from './journal.ts';
@@ -318,12 +318,12 @@ export interface TradingRuntimeOptions {
    * 每个 venue 注册一个 `paper:<venue>`；通用的 `paper` 只作为旧账户的隐藏兼容
    * 执行器保留，不出现在 `/executors` 的可新建列表里。
    */
-  readonly paperVenues?: () => readonly string[];
+  readonly paperMarkets?: () => readonly { readonly venue: string; readonly marketType: string }[];
   /**
    * paper 撮合用的历史 bar。缺省时不检查（旧测试/无湖环境）；注入后没有数据
    * 就拒绝下单，而不是拿一个假价格立即成交。
    */
-  readonly paperBar?: (venue: string, instrumentId: string) => Promise<PaperHistoryBar | undefined>;
+  readonly paperBar?: (venue: string, marketType: string, instrumentId: string) => Promise<PaperHistoryBar | undefined>;
 }
 
 /** paper 撮合需要的一根历史 bar。 */
@@ -538,22 +538,23 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   if (!riskRules.list().some((rule) => rule.id === 'full-access')) riskRules.register(createFullAccessRule());
   if (!riskRules.list().some((rule) => rule.id === 'human-approval')) riskRules.register(createHumanApprovalRule());
   const executors = options.executors ?? createExecutorRegistry();
-  const paperVenues = [...new Set(options.paperVenues?.() ?? [])].filter((venue) => venue.trim() !== '');
-  for (const venue of paperVenues) {
-    const id = `paper:${venue}`;
+  const paperMarkets = (options.paperMarkets?.() ?? []).filter((market) => market.venue.trim() !== '' && market.marketType.trim() !== '');
+  for (const market of paperMarkets) {
+    const id = `paper:${market.venue}:${market.marketType}`;
     if (executors.get(id) !== undefined) continue;
     executors.register({
       id,
-      venue,
+      venue: market.venue,
+      market: market.marketType === 'spot' ? 'spot' : 'perp',
       modes: ['paper'],
       orderTypes: ['limit', 'market'],
       place: async (intent, account) => {
         const prefix = instrumentVenueOf(intent.instrumentId);
-        if (prefix !== undefined && prefix !== venue) {
-          throw new Error(`history-venue-mismatch: ${intent.instrumentId} 不属于 ${venue}`);
+        if (prefix !== undefined && prefix !== market.venue) {
+          throw new Error(`history-venue-mismatch: ${intent.instrumentId} 不属于 ${market.venue}`);
         }
         if (options.paperBar === undefined) return await paper.place(intent, account);
-        const bar = await options.paperBar(venue, intent.instrumentId);
+        const bar = await options.paperBar(market.venue, market.marketType, intent.instrumentId);
         if (bar === undefined) throw new Error('history-not-installed');
         /*
          * 市价用最后一根已下载 bar 的收盘价；限价必须被这根 bar 的 high/low
@@ -1729,6 +1730,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       if (account === undefined) throw new Error('account-not-found');
       const executor = executors.get(account.executorId);
       if (executor === undefined) throw new Error('executor-missing');
+      const idMode = modeOfExecutorId(executor.id);
+      if (idMode !== undefined && idMode !== account.mode) throw new Error('mode-unsupported');
       if (!executor.modes.includes(account.mode)) throw new Error('mode-unsupported');
       if (account.mode !== 'paper' && executor.reconcile !== undefined) {
         const reconciled = await executor.reconcile(account, await credentialsOf(account));
@@ -2838,7 +2841,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       }
       /*
        * mark 来自行情落盘缓存(按标的的一组收盘价),不是这里落盘的观测流水:
-       * 历史在 `.dsh-invest/cache/<source>/<SYMBOL>/` 里,和 K 线是同一份事实。
+       * 历史在 `.dsh-invest/cache/bars.sqlite` 里,和 K 线是同一份事实。
        *
        * 读失败只让这一段曲线缺席(NAV 仍有成交点);**不折成空数据**去冒充
        * "这段时间没有行情" —— 那会让曲线看起来像价格原地不动。

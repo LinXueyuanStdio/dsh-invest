@@ -287,7 +287,7 @@ export function createBinanceExchange(): ExchangeAdapter {
     id: 'binance',
     label: 'Binance',
     modes: ['live', 'testnet'],
-    executorIds: ['binance', 'binancefutures'],
+    executorIds: ['testnet:binance:spot', 'testnet:binance:usdm', 'live:binance:spot', 'live:binance:usdm'],
     credentialFields: BINANCE_CREDENTIAL_FIELDS,
     capabilities: BINANCE_CAPABILITY_CATALOG,
 
