@@ -560,13 +560,30 @@ describe('DownloadsPage 任务列表', () => {
     expect(trace.seriesCursors).toEqual([undefined]);
     expect(document.querySelectorAll('[data-task-id]')).toHaveLength(50);
     expect(document.body.textContent).toContain(interpolate(DICT_ZH['downloads.group.more'], { count: 150 }));
-    // 本地 200 行翻完后，由服务端 cursor 续拉下一页。
-    await click(view, 'button[data-action="more-server"]');
-    await flush(() => {});
-    expect(trace.seriesLimits).toEqual([200, 200]);
-    expect(trace.seriesCursors).toEqual([undefined, '200']);
-    expect(document.querySelectorAll('[data-task-id]')).toHaveLength(50);
+    // 主列表不再有「加载更多」；标的抽屉自己按 50 分批。
+    expect(document.querySelector('button[data-action="more-server"]')).toBeNull();
+    await clickDoc('button[data-action="venue-members-more"]');
+    expect(document.querySelectorAll('[data-task-id]')).toHaveLength(100);
+    expect(trace.seriesLimits).toEqual([200]);
 
+    view.unmount();
+  });
+
+  it('主列表有多个市场时用分页器，不用加载更多', async () => {
+    const intents = Array.from({ length: 12 }, (_, index) => intentOf({
+      id: `in_${index}`, venue: `venue${index}`, marketType: 'usdm',
+      selector: { kind: 'list', symbols: [`S${index}USDT`], frozen: true },
+    }));
+    const series = intents.map((intent, index) => seriesOf(`S${index}USDT`, intent.id));
+    const view = await openDownloads(makeApi({ intents, series }).api);
+    await clickDoc('button[data-action="venue-members-close"]');
+
+    expect(view.queryAll('[data-testid="downloads-venue-list"] li')).toHaveLength(10);
+    expect(view.query('button[data-action="more-server"]')).toBeNull();
+    expect(view.query('button[data-action="page-2"]')).not.toBeNull();
+    await click(view, 'button[data-action="page-2"]');
+    expect(view.queryAll('[data-testid="downloads-venue-list"] li')).toHaveLength(2);
+    expect(view.query('button[data-action="page-prev"]')).not.toBeNull();
     view.unmount();
   });
 
@@ -952,10 +969,10 @@ describe('DownloadsPage 任务列表', () => {
 
     expect(trace.seriesLimits).toEqual([200]);
     expect(view.query('[data-testid="downloads-truncated"]')).toBeNull();
-    expect(view.query('button[data-action="more-server"]')).not.toBeNull();
+    // 主列表不需要服务端 cursor 按钮；抽屉里才允许继续读标的。
+    expect(view.query('button[data-action="more-server"]')).toBeNull();
     expect(document.querySelectorAll('[data-task-id]')).toHaveLength(1);
-
-    await click(view, 'button[data-action="more-server"]');
+    await clickDoc('button[data-action="venue-members-server"]');
     await flush(() => {});
     expect(trace.seriesLimits).toHaveLength(2);
     expect(trace.seriesCursors[1]).toBe('200');

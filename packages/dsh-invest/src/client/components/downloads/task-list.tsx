@@ -46,6 +46,8 @@ import type { Translate } from '../../i18n.ts';
 
 /** 每页渲染多少张卡。 */
 const PAGE_SIZE = 50;
+/** 主列表的市场卡分页大小；与标的抽屉的 50 分开。 */
+const MARKET_PAGE_SIZE = 10;
 
 /**
  * 每秒推进一次的「此刻」。
@@ -148,7 +150,7 @@ export function TaskList({
 }: TaskListProps): ReactElement {
   const [query, setQuery] = useState('');
   const [stateFilter, setStateFilter] = useState<'all' | IntentState>('all');
-  const [shown, setShown] = useState(PAGE_SIZE);
+  const [pageIndex, setPageIndex] = useState(0);
   const [membersGroupId, setMembersGroupId] = useState<string | undefined>(undefined);
   const needle = query.trim().toLowerCase();
 
@@ -215,10 +217,16 @@ export function TaskList({
   }
 
   /** 改筛选条件时分页回到第一页（否则会停在一个没有意义的页码上）。 */
-  const restart = (): void => { setShown(PAGE_SIZE); };
+  const restart = (): void => { setPageIndex(0); };
 
-  const page = groups.slice(0, shown);
-  const remaining = groups.length - page.length;
+  const pageCount = Math.max(1, Math.ceil(groups.length / MARKET_PAGE_SIZE));
+  const currentPage = Math.min(pageIndex, pageCount - 1);
+  const page = groups.slice(currentPage * MARKET_PAGE_SIZE, (currentPage + 1) * MARKET_PAGE_SIZE);
+  const totalSymbols = allGroups.reduce((sum, group) => sum + group.symbolCount, 0);
+  const totalSeries = allGroups.reduce((sum, group) => sum + group.seriesTotal, 0);
+  const totalDone = allGroups.reduce((sum, group) => sum + group.seriesDone, 0);
+  const overallPct = totalSeries === 0 ? 0 : Math.floor((totalDone / totalSeries) * 100);
+  const runningCount = allGroups.filter((group) => group.state !== 'done').length;
   const cardsOf = (slice: readonly TaskView[]): ReactElement => (
     <ul className="dsh-invest-downloads-cards">
       {slice.map((task) => (
@@ -239,6 +247,32 @@ export function TaskList({
 
   return (
     <section className="dsh-invest-downloads-tasks" data-testid="downloads-task-list">
+      <div className="dsh-invest-downloads-summary" data-testid="downloads-task-summary">
+        <div className="dsh-invest-downloads-summary-head">
+          <div>
+            <p className="dsh-invest-downloads-summary-eyebrow">{t('downloads.title')}</p>
+            <h2>{t('downloads.summary.title')}</h2>
+            <p className="dsh-invest-downloads-summary-line">{t('downloads.summary.line', {
+              running: String(runningCount),
+              done: String(doneCount),
+              symbols: totalSymbols.toLocaleString(),
+            })}</p>
+          </div>
+          <div className="dsh-invest-downloads-summary-pct">
+            <strong>{overallPct}%</strong>
+            <span>{t('downloads.summary.coverage')}</span>
+          </div>
+        </div>
+        <div className="dsh-invest-downloads-summary-bar" aria-hidden="true">
+          <span style={{ width: `${overallPct}%` }} />
+        </div>
+        <div className="dsh-invest-downloads-summary-stats">
+          <div><span>{t('downloads.summary.running')}</span><strong>{runningCount} <small>{t('downloads.summary.markets')}</small></strong></div>
+          <div><span>{t('downloads.summary.done')}</span><strong>{doneCount} <small>{t('downloads.summary.markets')}</small></strong></div>
+          <div><span>{t('downloads.summary.symbols')}</span><strong>{totalSymbols.toLocaleString()}</strong></div>
+          <div><span>{t('downloads.summary.markets')}</span><strong>{allGroups.length}</strong></div>
+        </div>
+      </div>
       <div className="dsh-invest-downloads-toolbar">
         <Input
           type="search"
@@ -300,26 +334,29 @@ export function TaskList({
           ))}
         </ul>
       )}
-      {remaining > 0 ? (
-        <Button
-          variant="outline"
-          size="sm"
-          data-action="more"
-          onClick={() => { setShown((current) => current + PAGE_SIZE); }}
-        >
-          {t('downloads.more', { count: remaining })}
-        </Button>
-      ) : hasMore && onLoadMore !== undefined ? (
-        <Button
-          variant="outline"
-          size="sm"
-          data-action="more-server"
-          disabled={loadingMore}
-          onClick={onLoadMore}
-        >
-          {loadingMore ? t('downloads.loading') : t('downloads.moreServer')}
-        </Button>
-      ) : null}
+      {groups.length === 0 || pageCount <= 1 ? null : (
+        <nav className="dsh-invest-downloads-pagination" aria-label={t('downloads.pagination.page', { page: String(currentPage + 1), total: String(pageCount) })} data-testid="downloads-task-pagination">
+          <Button variant="outline" size="sm" data-action="page-prev" disabled={currentPage === 0} onClick={() => { setPageIndex((value) => Math.max(0, value - 1)); }}>
+            {t('downloads.pagination.prev')}
+          </Button>
+          <span className="dsh-invest-downloads-pagination-text">{t('downloads.pagination.page', { page: String(currentPage + 1), total: String(pageCount) })}</span>
+          {Array.from({ length: pageCount }, (_, index) => index).map((index) => (
+            <button
+              key={index}
+              type="button"
+              className="dsh-invest-downloads-page-number"
+              data-action={`page-${index + 1}`}
+              aria-current={index === currentPage ? 'page' : undefined}
+              onClick={() => { setPageIndex(index); }}
+            >
+              {index + 1}
+            </button>
+          ))}
+          <Button variant="outline" size="sm" data-action="page-next" disabled={currentPage >= pageCount - 1} onClick={() => { setPageIndex((value) => Math.min(pageCount - 1, value + 1)); }}>
+            {t('downloads.pagination.next')}
+          </Button>
+        </nav>
+      )}
       {doneGroups.length === 0 ? null : (
         <details className="dsh-invest-downloads-completed" data-testid="downloads-task-settled">
           <summary>{t('downloads.task.settled', { count: doneGroups.length })}</summary>
@@ -371,41 +408,49 @@ function VenueCard({
   const actions = actionsOf(group.state);
   const speed = group.attemptsPerMinute;
   const lastAge = group.lastAttempt === undefined ? undefined : Math.max(0, now - group.lastAttempt.at);
+  const remaining = Math.max(0, group.seriesTotal - group.seriesDone);
+  const etaMs = speed > 0 && remaining > 0 ? (remaining / speed) * 60_000 : undefined;
   return (
     <li className="dsh-invest-downloads-venue" data-venue={group.venue} data-state={group.state}>
       <div className="dsh-invest-downloads-venue-head">
-        <div className="dsh-invest-downloads-venue-title">
-          <span className="dsh-invest-downloads-venue-name">{group.venue}</span>
-          <span className="dsh-invest-downloads-venue-sub">{group.marketTypes.join(' / ')}</span>
+        <span className="dsh-invest-downloads-venue-mark" aria-hidden="true">{group.venue.slice(0, 1).toUpperCase()}</span>
+        <div className="dsh-invest-downloads-venue-identity">
+          <div className="dsh-invest-downloads-venue-title">
+            <span className="dsh-invest-downloads-venue-name">{group.venue}</span>
+            <span className="dsh-invest-downloads-venue-sub">{group.marketTypes.join(' / ')}</span>
+          </div>
+          <p className="dsh-invest-downloads-venue-counts">
+            {t('downloads.group.counts', { symbols: group.symbolCount, active: group.intentIds.length })}
+          </p>
         </div>
         <Tag tone={tagToneOf(group.state)} className="dsh-invest-downloads-state">
           {t(`downloads.state.${group.state}`)}
         </Tag>
       </div>
-      <p className="dsh-invest-downloads-venue-counts">
-        {t('downloads.group.counts', { symbols: group.symbolCount, active: group.intentIds.length })}
-        {' · '}
-        {speed > 0 ? `${t('downloads.group.speed', { rate: String(Math.round(speed)) })} · ` : ''}
-        {lastAge === undefined ? '' : t('downloads.group.recent', { duration: formatDuration(lastAge) })}
-      </p>
       {group.state === 'blocked' && group.reason !== undefined ? (
         <p className="dsh-invest-downloads-reason" data-reason={group.reason}>{t(`downloads.reason.${group.reason}`)}</p>
       ) : null}
-      <div
-        className="dsh-invest-downloads-progress"
-        role="progressbar"
-        aria-valuenow={group.coveragePct}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-label={t('downloads.series', { done: group.seriesDone, total: group.seriesTotal })}
-      >
-        <span className="dsh-invest-downloads-progress-fill" style={{ width: `${Math.max(0, Math.min(100, group.coveragePct))}%` }} />
+      <div className="dsh-invest-downloads-venue-progress">
+        <div
+          className="dsh-invest-downloads-progress"
+          role="progressbar"
+          aria-valuenow={group.coveragePct}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-label={t('downloads.series', { done: group.seriesDone, total: group.seriesTotal })}
+        >
+          <span className="dsh-invest-downloads-progress-fill" style={{ width: `${Math.max(0, Math.min(100, group.coveragePct))}%` }} />
+        </div>
+        <span className="dsh-invest-downloads-pct">{group.coveragePct}%</span>
+      </div>
+      <div className="dsh-invest-downloads-venue-metrics">
+        <span><b>{group.seriesDone.toLocaleString()}</b> / {group.seriesTotal.toLocaleString()} {t('downloads.group.seriesUnit')}</span>
+        {speed > 0 ? <span><b>{Math.round(speed)}</b> {t('downloads.group.speedUnit')}</span> : null}
+        {etaMs === undefined ? null : <span>{t('downloads.group.eta', { duration: formatDuration(etaMs) })}</span>}
+        {lastAge === undefined ? null : <span>{t('downloads.group.recent', { duration: formatDuration(lastAge) })}</span>}
       </div>
       <div className="dsh-invest-downloads-card-foot">
-        <span className="dsh-invest-downloads-pct">{group.coveragePct}%</span>
-        <span className="dsh-invest-downloads-series">
-          {t('downloads.series', { done: group.seriesDone, total: group.seriesTotal })}
-        </span>
+        <span className="dsh-invest-downloads-venue-hint">{group.detail ?? t('downloads.group.aggregate')}</span>
         <span className="dsh-invest-downloads-actions">
           {actions.pause ? (
             <Button variant="outline" size="sm" disabled={readOnly} data-action="venue-pause" onClick={() => { onPause(group.intentIds); }}>
