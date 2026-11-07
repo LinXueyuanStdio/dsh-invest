@@ -1644,7 +1644,8 @@ export async function handleLakeRoute(
         // 坏缓存按没有处理，下一次写回。
       }
     }
-    const installations = listInstallations(deps, file, settled, now);
+    const implementations = new Map(deps.registry.list().map((driver) => [driver.id, driver.implementation] as const));
+    const installations = listInstallations(deps, file, settled, now, (venue) => implementations.get(venue));
     deps.cache.setMeta('installations:v1', JSON.stringify({ at: now, rows: installations }));
     sendJson(res, 200, { ...envelopeOf(deps, file.revision), installations });
     return true;

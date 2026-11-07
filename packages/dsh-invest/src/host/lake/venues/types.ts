@@ -62,6 +62,8 @@ export interface FundingPage {
 /** funding 取数驱动；不是每个市场都有（spot 没有资金费）。 */
 export interface FundingSource {
   readonly id: string;
+  /** 实现族；ccxt 的交易所共用一个实现，paper id 需要它来对齐命名。 */
+  readonly implementation?: string;
   readonly marketTypes: readonly string[];
   fetchFunding(request: {
     readonly key: FundingSeriesKey;
@@ -75,6 +77,8 @@ export interface FundingSource {
 /** 一个交易所（一个 marketType 集合）的 K 线驱动。 */
 export interface BarSource {
   readonly id: string;
+  /** 实现族；ccxt 的交易所共用一个实现，paper id 需要它来对齐命名。 */
+  readonly implementation?: string;
   readonly marketTypes: readonly string[];
   readonly kinds: readonly DataKind[];
   /**
@@ -99,6 +103,8 @@ export interface BarSource {
  */
 export interface VenueDriver {
   readonly id: string;
+  /** 实现族；ccxt 的交易所共用一个实现，paper id 需要它来对齐命名。 */
+  readonly implementation?: string;
   readonly marketTypes: readonly string[];
   readonly kinds: readonly DataKind[];
   readonly bars: BarSource;

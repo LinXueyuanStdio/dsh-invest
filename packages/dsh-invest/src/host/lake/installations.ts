@@ -60,6 +60,7 @@ export function listInstallations(
   intents: IntentsFile,
   settledIntentIds: ReadonlySet<string>,
   now: number,
+  implementationOf?: (venue: string) => string | undefined,
 ): InstallationView[] {
   const markets = new Map<string, MarketAgg>();
   const recentFloor = now - 2 * 24 * 60 * 60 * 1_000;
@@ -116,7 +117,9 @@ export function listInstallations(
       bytes: agg?.bytes ?? 0,
       ...(agg?.latestAt === undefined ? {} : { latestAt: agg.latestAt }),
       intentCount: entry.count,
-      paperExecutorId: `paper:${entry.venue}:${entry.marketType}`,
+      paperExecutorId: implementationOf?.(entry.venue) === undefined
+        ? `paper:${entry.venue}:${entry.marketType}`
+        : `paper:${implementationOf(entry.venue)!}:${entry.venue}:${entry.marketType}`,
       updatedAt: now,
     });
   }

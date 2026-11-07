@@ -318,7 +318,7 @@ export interface TradingRuntimeOptions {
    * 每个 venue 注册一个 `paper:<venue>`；通用的 `paper` 只作为旧账户的隐藏兼容
    * 执行器保留，不出现在 `/executors` 的可新建列表里。
    */
-  readonly paperMarkets?: () => readonly { readonly venue: string; readonly marketType: string }[];
+  readonly paperMarkets?: () => readonly { readonly venue: string; readonly marketType: string; readonly implementation?: string }[];
   /**
    * paper 撮合用的历史 bar。缺省时不检查（旧测试/无湖环境）；注入后没有数据
    * 就拒绝下单，而不是拿一个假价格立即成交。
@@ -540,12 +540,15 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   const executors = options.executors ?? createExecutorRegistry();
   const paperMarkets = (options.paperMarkets?.() ?? []).filter((market) => market.venue.trim() !== '' && market.marketType.trim() !== '');
   for (const market of paperMarkets) {
-    const id = `paper:${market.venue}:${market.marketType}`;
+    const id = market.implementation === undefined
+      ? `paper:${market.venue}:${market.marketType}`
+      : `paper:${market.implementation}:${market.venue}:${market.marketType}`;
     if (executors.get(id) !== undefined) continue;
     executors.register({
       id,
       venue: market.venue,
       market: market.marketType === 'spot' ? 'spot' : 'perp',
+      mode: 'paper',
       modes: ['paper'],
       orderTypes: ['limit', 'market'],
       place: async (intent, account) => {
