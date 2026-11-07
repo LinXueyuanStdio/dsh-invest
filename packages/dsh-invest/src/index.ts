@@ -2296,7 +2296,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         marks: (instrumentId) => barsCacheFor(root).marks(tickerOf(instrumentId)),
         // 每个已注册的湖 venue 一个 paper executor；只有真正安装过历史数据的
         // venue 才会在安装页显示为可启动。
-        paperMarkets: () => lakeVenueRegistry.list().flatMap((driver) => driver.marketTypes.map((marketType) => ({ venue: driver.id, marketType }))),
+        paperMarkets: () => lakeVenueRegistry.list().flatMap((driver) => driver.marketTypes.map((marketType) => ({ venue: driver.id, marketType, ...(driver.implementation === undefined ? {} : { implementation: driver.implementation }) }))),
         paperBar: async (venue, marketType, instrumentId) => {
           const reader = lakeReader;
           if (reader === undefined) return undefined;

@@ -92,6 +92,20 @@ describe('trading runtime', () => {
     expect(local.executors.get('paper:tencent:stock')?.modes).toEqual(['paper']);
   });
 
+  it('ccxt paper id 带实现层，不与 native paper 混淆', () => {
+    const local = createTradingRuntime({
+      root,
+      now: () => 1000,
+      paperMarkets: () => [
+        { venue: 'bybit', marketType: 'linear-usdt', implementation: 'ccxt' },
+        { venue: 'binance', marketType: 'usdm' },
+      ],
+    });
+    expect(local.executors.get('paper:ccxt:bybit:linear-usdt')?.mode).toBe('paper');
+    expect(local.executors.get('paper:binance:usdm')?.mode).toBe('paper');
+    expect(local.executors.get('paper:bybit:linear-usdt')).toBeUndefined();
+  });
+
   it('paper 市价用历史 bar 收盘价，缺数据拒绝成交', async () => {
     const historical = createTradingRuntime({
       root,

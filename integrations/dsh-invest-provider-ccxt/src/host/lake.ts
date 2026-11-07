@@ -174,6 +174,7 @@ export function createCcxtBarSource(options: CcxtBarSourceOptions): BarSource {
 
   return {
     id: options.id,
+    implementation: 'ccxt',
     marketTypes,
     kinds: ['trade'],
     limits: {
