@@ -304,6 +304,31 @@ export interface CreateIntentResult {
   readonly intent?: IntentView;
 }
 
+/** 一个 venue × marketType 的安装状态（首屏读模型）。 */
+export interface InstallationView {
+  readonly id: string;
+  readonly venue: string;
+  readonly marketType: string;
+  readonly state: 'installing' | 'installed' | 'incomplete' | 'failed' | 'paused';
+  readonly coveragePct: number;
+  readonly symbolsTotal: number;
+  readonly symbolsDone: number;
+  readonly seriesTotal: number;
+  readonly seriesDone: number;
+  readonly bytes: number;
+  readonly latestAt?: number;
+  readonly intentCount: number;
+  readonly paperExecutorId: string;
+  readonly updatedAt: number;
+}
+
+/** `listInstallations` 的结果。 */
+export interface InstallationList {
+  readonly readOnly: boolean;
+  readonly revision: number;
+  readonly installations: readonly InstallationView[];
+}
+
 /** `listIntents` 的结果。 */
 export interface IntentList {
   readonly readOnly: boolean;
@@ -440,6 +465,7 @@ export interface CalendarResult {
 /** 行情湖客户端。 */
 export interface DownloadsApi {
   listIntents(): Promise<IntentList>;
+  listInstallations(): Promise<InstallationList>;
   /** 暂停清单；按 brief 返回裸数组，readOnly 从 `listIntents()` 取。 */
   listSuppressions(): Promise<readonly SuppressionView[]>;
   createStatic(input: CreateDownloadInput): Promise<CreateIntentResult>;
@@ -803,6 +829,38 @@ export function createDownloadsApi(doFetch: FetchLike, options: DownloadsApiOpti
       const intents = body['intents'];
       if (!Array.isArray(intents)) throw shapeError('意图列表');
       return { ...envelope, intents: intents.map(intentViewOf) };
+    },
+
+    async listInstallations() {
+      const body = await request('/installations');
+      const envelope = envelopeOf(body, '安装状态');
+      const rows = body['installations'];
+      if (!Array.isArray(rows)) throw shapeError('安装状态');
+      return {
+        ...envelope,
+        installations: rows.map((raw) => {
+          if (typeof raw !== 'object' || raw === null) throw shapeError('安装状态');
+          const row = raw as Record<string, unknown>;
+          const text = (key: string): string => {
+            if (typeof row[key] !== 'string') throw shapeError('安装状态');
+            return row[key];
+          };
+          const num = (key: string): number => {
+            if (typeof row[key] !== 'number' || !Number.isFinite(row[key])) throw shapeError('安装状态');
+            return row[key];
+          };
+          const state = text('state');
+          if (!['installing', 'installed', 'incomplete', 'failed', 'paused'].includes(state)) throw shapeError('安装状态');
+          return {
+            id: text('id'), venue: text('venue'), marketType: text('marketType'),
+            state: state as InstallationView['state'],
+            coveragePct: num('coveragePct'), symbolsTotal: num('symbolsTotal'), symbolsDone: num('symbolsDone'),
+            seriesTotal: num('seriesTotal'), seriesDone: num('seriesDone'), bytes: num('bytes'),
+            ...(typeof row['latestAt'] === 'number' ? { latestAt: row['latestAt'] } : {}),
+            intentCount: num('intentCount'), paperExecutorId: text('paperExecutorId'), updatedAt: num('updatedAt'),
+          };
+        }),
+      };
     },
 
     async listSuppressions() {

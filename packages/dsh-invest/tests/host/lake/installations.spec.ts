@@ -1,0 +1,55 @@
+/**
+ * 安装状态读模型：首屏只需要 venue/market 聚合，不应解析 series 覆盖段。
+ */
+import { describe, expect, it } from 'vitest';
+import { listInstallations } from '../../../src/host/lake/installations.ts';
+import type { Intent } from '../../../src/host/lake/intents.ts';
+
+const NOW = Date.UTC(2026, 10, 7, 4, 0, 0);
+const HOUR = 60 * 60 * 1_000;
+
+function intent(id: string, venue = 'binance', marketType = 'usdm'): Intent {
+  return {
+    id, venue, marketType, kinds: ['trade'], tfs: ['1h'],
+    selector: { kind: 'all' }, target: { kind: 'latest', tfs: ['1h'] },
+    createdAt: NOW - HOUR,
+  } as unknown as Intent;
+}
+
+function state(seriesId: string, lastTs: number, bytes = 100): never {
+  return {
+    seriesId, firstTs: lastTs - HOUR, lastTs,
+    parts: 1, tailRows: 0, tailBytes: 0, tailMtime: 0, hotRows: 0, bytes,
+    lastCompactedAt: 0, touchedAt: NOW,
+  } as never;
+}
+
+describe('安装状态读模型', () => {
+  it('按 venue/market 聚合，完成度来自缓存水位而不是覆盖段解析', () => {
+    const rows = listInstallations({
+      cache: {
+        allSeries: () => [
+          state('binance:usdm:BTCUSDT:trade:1h', NOW - HOUR),
+          state('binance:usdm:ETHUSDT:trade:1h', NOW - 5 * 24 * HOUR),
+          state('binance:usdm:SOLUSDT:trade:1h', NOW - HOUR),
+          state('binance:spot:BTCUSDT:trade:1h', NOW - HOUR),
+        ],
+      } as never,
+    }, { version: 1, revision: 1, intents: [intent('i1')] }, new Set(), NOW);
+    expect(rows).toHaveLength(1);
+    const usdm = rows.find((row) => row.id === 'binance:usdm')!;
+    expect(usdm).toMatchObject({
+      state: 'installing', symbolsTotal: 3, symbolsDone: 2, coveragePct: 66,
+      seriesTotal: 3, seriesDone: 2, bytes: 300, paperExecutorId: 'paper:binance',
+    });
+    expect(usdm.latestAt).toBe(NOW - HOUR);
+  });
+
+  it('有结算且覆盖 >=95% 才是 installed，否则 incomplete', () => {
+    const cache = { allSeries: () => [1, 2, 3, 4].map((n) => state(`okx:spot:S${n}:trade:1h`, NOW - HOUR)) } as never;
+    const intents = { version: 1, revision: 1, intents: [intent('i1', 'okx', 'spot')] };
+    expect(listInstallations({ cache }, intents, new Set(['i1']), NOW)[0]?.state).toBe('installed');
+    const partial = { allSeries: () => [state('okx:spot:S1:trade:1h', NOW - HOUR), state('okx:spot:S2:trade:1h', NOW - 5 * 24 * HOUR)] } as never;
+    expect(listInstallations({ cache: partial }, intents, new Set(['i1']), NOW)[0]?.state).toBe('incomplete');
+  });
+});

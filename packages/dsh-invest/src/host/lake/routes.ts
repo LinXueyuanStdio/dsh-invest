@@ -52,6 +52,7 @@ import {
 } from './series.ts';
 import { sweepCompaction } from './sweep.ts';
 import { readSettlements, removeSettlement } from './settlements.ts';
+import { listInstallations } from './installations.ts';
 import { indexSeries } from './indexer.ts';
 import { readIndex } from './instrument.ts';
 import { storageSnapshot } from './storage.ts';
@@ -1622,6 +1623,32 @@ export async function handleLakeRoute(
   }
 
   // ── Intent 读接口 ──────────────────────────────────────────────────────
+  if (route === '/lake/installations' && (method === 'GET' || method === 'HEAD')) {
+    const file = await deps.intents.read();
+    const now = deps.now();
+    const settlements = await readSettlements(deps.root).catch(() => undefined);
+    const settled = new Set(settlements === undefined ? [] : Object.keys(settlements.items));
+    /*
+     * 首屏读模型落到 SQLite 的 meta：小 JSON 不再每次从 intents 文件重新投影；
+     * 仍按 intents.revision + 短 TTL 失效，写操作后最迟 2s 看到新状态。
+     */
+    const cached = deps.cache.meta('installations:v1');
+    if (cached !== undefined) {
+      try {
+        const parsed = JSON.parse(cached) as { readonly at?: unknown; readonly rows?: unknown };
+        if (typeof parsed.at === 'number' && now - parsed.at < 2_000 && Array.isArray(parsed.rows)) {
+          sendJson(res, 200, { ...envelopeOf(deps, file.revision), installations: parsed.rows });
+          return true;
+        }
+      } catch {
+        // 坏缓存按没有处理，下一次写回。
+      }
+    }
+    const installations = listInstallations(deps, file, settled, now);
+    deps.cache.setMeta('installations:v1', JSON.stringify({ at: now, rows: installations }));
+    sendJson(res, 200, { ...envelopeOf(deps, file.revision), installations });
+    return true;
+  }
   if (route === '/lake/intents' && (method === 'GET' || method === 'HEAD')) {
     const file = await deps.intents.read();
     const now = deps.now();
