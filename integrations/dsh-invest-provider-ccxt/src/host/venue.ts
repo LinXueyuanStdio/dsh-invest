@@ -22,6 +22,8 @@ export interface CcxtMarket {
   readonly spot?: boolean;
   readonly swap?: boolean;
   readonly contract?: boolean;
+  /** ccxt 的 market.type（spot/swap/future/option）；部分交易所没有。 */
+  readonly type?: string;
   readonly active?: boolean;
   /**
    * ccxt 的精度表。`price` 的含义由交易所的 `precisionMode` 决定 —— 是「小数位数」
