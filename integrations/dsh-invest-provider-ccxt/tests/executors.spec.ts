@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { EgressFetch, ExecutorScope, OrderIntent, RestingOrder, TradingAccount } from 'dsh-invest';
 import type { CcxtExchangeInfo } from '../src/host/discovery.ts';
-import { createCcxtExecutor, createCcxtExecutorFactory } from '../src/host/executors.ts';
+import { ccxtExecutorMarkets, createCcxtExecutor, createCcxtExecutorFactory } from '../src/host/executors.ts';
 import type { CcxtExchangeLike } from '../src/host/venue.ts';
 
 const NOW = 1_700_000_000_000;
@@ -10,6 +10,8 @@ const INFO: CcxtExchangeInfo = {
   timeframes: ['1h'],
   hasFetchOHLCV: true,
   sandbox: true,
+  spot: true,
+  perp: true,
   requiredCredentials: ['apiKey', 'secret'],
   rateLimitMs: 200,
   apiUrl: 'https://gate.test/api',
@@ -98,6 +100,31 @@ describe('执行器工厂', () => {
     expect(executor.id).toBe('ccxt:gate:perp');
     expect(executor.market).toBe('perp');
     expect(executor.modes).toEqual(['testnet', 'live']);
+  });
+});
+
+describe('ccxtExecutorMarkets:按 ccxt 静态能力过滤', () => {
+  /** `INFO` 是双市场交易所;这里只改两项能力旗标。 */
+  function infoOf(spot: boolean, perp: boolean): CcxtExchangeInfo {
+    return { ...INFO, spot, perp };
+  }
+
+  it('只支持 spot 的交易所没有 perp', () => {
+    expect(ccxtExecutorMarkets(infoOf(true, false))).toEqual(['spot']);
+  });
+
+  it('只支持 perp 的交易所没有 spot', () => {
+    expect(ccxtExecutorMarkets(infoOf(false, true))).toEqual(['perp']);
+  });
+
+  it('两个市场都支持时两条都有', () => {
+    expect(ccxtExecutorMarkets(infoOf(true, true))).toEqual(['spot', 'perp']);
+  });
+
+  it('能力缺失/未知时不猜:一条都不注册', () => {
+    // discovery 对缺失的 has 旗标记 false(见 conservativeInfo);这里钉住
+    // 「未知 ≠ 两个都支持」这条保守策略。
+    expect(ccxtExecutorMarkets(infoOf(false, false))).toEqual([]);
   });
 });
 

@@ -9,6 +9,8 @@ const INFO: CcxtExchangeInfo = {
   timeframes: ['1m', '1h', '1d'],
   hasFetchOHLCV: true,
   sandbox: true,
+  spot: true,
+  perp: true,
   requiredCredentials: ['apiKey', 'secret', 'password'],
   rateLimitMs: 200,
   apiUrl: 'https://gate.test/api',

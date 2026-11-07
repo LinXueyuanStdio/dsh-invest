@@ -21,7 +21,7 @@ import type { ExecutorFactory, LakeDriverFactory, SourceRegistrationLike } from 
 import { ccxtDetailProvider } from './host/detail.ts';
 import { discoverExchanges, type CcxtExchangeInfo, type ExchangeListLoader } from './host/discovery.ts';
 import { createCcxtExchangeAdapter } from './host/exchange.ts';
-import { createCcxtExecutorFactory } from './host/executors.ts';
+import { ccxtExecutorMarkets, createCcxtExecutorFactory } from './host/executors.ts';
 import { createCcxtBarSource } from './host/lake.ts';
 import { hyperliquidStream } from './host/stream.ts';
 import { coinbaseTicker, hyperliquidTicker } from './host/ticker.ts';
@@ -120,14 +120,19 @@ function lakeDrivers(infos: readonly CcxtExchangeInfo[]): LakeDriverFactory[] {
 }
 
 /**
- * 每个交易所 × 市场类型一个执行器工厂。
+ * 每个交易所 × **它真实支持的市场**一个执行器工厂。
+ *
+ * 不能无条件 `spot`/`perp` 各来一个:104 个 ccxt 交易所有只做现货的、有只做永续的,
+ * 无条件生成的 `ccxt:xxx:perp` 会出现在 `/executors` 里被用户选中,直到下单才失败。
+ * 支持与否只取发现阶段读到的 ccxt `has` 静态旗标(见 {@link ccxtExecutorMarkets});
+ * 旗标缺失时保守地不注册,而不是猜一个。
  * @param infos - 发现到的能力清单。
  * @returns 执行器工厂。
  */
 function executorFactories(infos: readonly CcxtExchangeInfo[]): ExecutorFactory[] {
   const factories: ExecutorFactory[] = [];
   for (const info of infos) {
-    for (const market of ['spot', 'perp'] as const) {
+    for (const market of ccxtExecutorMarkets(info)) {
       factories.push(createCcxtExecutorFactory(info, market));
     }
   }

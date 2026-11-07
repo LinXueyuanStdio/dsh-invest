@@ -262,29 +262,30 @@ describe('applyWith', () => {
     expect(exchanges[0]?.credentialFields.map((field) => field.key)).toEqual(['apiKey', 'secret']);
   });
 
-  it('发现后每个交易所 × 市场注册执行器工厂', async () => {
+  it('执行器工厂只按 ccxt 真实市场能力注册', async () => {
     const { ctx, executors } = host();
+    /** 只改 ccxt 的静态能力旗标;其余字段足够走完发现。 */
+    const exchange = (has: Record<string, boolean>) => class {
+      readonly has = has;
+      readonly timeframes = { '1h': 1 };
+      readonly requiredCredentials = {};
+    };
     applyWith(ctx, {
       loadExchanges: async () => ({
-        exchanges: ['gate', 'no-ohlcv'],
-        gate: class {
-          readonly has = { fetchOHLCV: true };
-          readonly timeframes = { '1h': 1 };
-          readonly requiredCredentials = {};
-        },
-        'no-ohlcv': class {
-          readonly has = { fetchOHLCV: false };
-          readonly timeframes = {};
-          readonly requiredCredentials = {};
-        },
+        exchanges: ['both', 'spot-only', 'perp-only', 'unknown'],
+        both: exchange({ fetchOHLCV: true, spot: true, swap: true }),
+        'spot-only': exchange({ fetchOHLCV: true, spot: true }),
+        'perp-only': exchange({ fetchOHLCV: true, swap: true }),
+        // 没有 spot/swap/future 旗标:能力未知,不能猜成「两个都支持」。
+        unknown: exchange({ fetchOHLCV: true }),
       }),
     });
     await flush();
     expect(executors.map((factory) => [factory.id, factory.venue])).toEqual([
-      ['ccxt:gate:spot', 'gate'],
-      ['ccxt:gate:perp', 'gate'],
-      ['ccxt:no-ohlcv:spot', 'no-ohlcv'],
-      ['ccxt:no-ohlcv:perp', 'no-ohlcv'],
+      ['ccxt:both:spot', 'both'],
+      ['ccxt:both:perp', 'both'],
+      ['ccxt:spot-only:spot', 'spot-only'],
+      ['ccxt:perp-only:perp', 'perp-only'],
     ]);
   });
 
