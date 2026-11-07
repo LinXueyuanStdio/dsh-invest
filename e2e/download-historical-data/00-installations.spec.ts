@@ -12,6 +12,18 @@ test.describe('US 本地模拟盘安装 · 首屏', () => {
     test.slow();
     await openDownloads(page, false);
     await expect(page.getByText(/Local paper|本地模拟盘/).first()).toBeVisible({ timeout: 20_000 });
+
+    // 执行器 id：mode 在最外层，paper 按 marketType 拆；旧粗 id 不再出现。
+    const response = await page.request.get(new URL('/dsh-invest/trading/executors', page.url()).toString());
+    expect(response.ok()).toBe(true);
+    const { executors } = await response.json() as { executors: Array<{ id: string; mode?: string }> };
+    const ids = executors.map((executor) => executor.id);
+    expect(ids).toContain('live:binance:spot');
+    expect(ids).toContain('testnet:binance:usdm');
+    expect(ids.some((id) => id.startsWith('paper:binance:'))).toBe(true);
+    expect(ids).not.toContain('paper');
+    expect(ids).not.toContain('binance');
+    expect(ids).not.toContain('binancefutures');
     // 隔离环境没有历史 Intent：空态也必须先出现，证明首屏不再等 series。
     await expect(page.getByTestId('downloads-page')).toBeVisible({ timeout: 20_000 });
     // 首屏不画旧的下载任务 tab；那是高级维护。

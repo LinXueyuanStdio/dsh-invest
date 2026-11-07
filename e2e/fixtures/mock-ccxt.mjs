@@ -41,7 +41,7 @@ class MockExchange {
     this.id = id;
     this.config = config;
     this.has = {
-      fetchOHLCV: true, sandbox: true, fetchBalance: true, fetchOrder: true,
+      spot: true, swap: true, fetchOHLCV: true, sandbox: true, fetchBalance: true, fetchOrder: true,
       fetchOpenOrders: true, cancelOrder: true, fetchPositions: true,
       fetchFundingRate: true, createOrder: true,
     };
