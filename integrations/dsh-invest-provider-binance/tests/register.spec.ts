@@ -79,8 +79,22 @@ describe('apply', () => {
       expect(entry.stream?.id).toBe(entry.descriptor.id);
     }
 
-    expect(executors.entries.map((entry) => entry['id'])).toEqual(['testnet:binance:spot', 'testnet:binance:usdm', 'live:binance:spot', 'live:binance:usdm']);
-    expect(executors.entries.map((entry) => entry['venue'])).toEqual(['binance', 'binancefutures', 'binance', 'binancefutures']);
+    expect(executors.entries.map((entry) => entry['id'])).toEqual([
+      'testnet:binance:spot',
+      'testnet:binance:usdm',
+      'testnet:binance:coinm',
+      'live:binance:spot',
+      'live:binance:usdm',
+      'live:binance:coinm',
+    ]);
+    expect(executors.entries.map((entry) => entry['venue'])).toEqual([
+      'binance',
+      'binancefutures',
+      'binancecoinm',
+      'binance',
+      'binancefutures',
+      'binancecoinm',
+    ]);
 
     expect(exchanges.entries.map((entry) => entry['id'])).toEqual(['binance']);
     expect((exchanges.entries[0] as { executorIds?: readonly string[] }).executorIds)
@@ -105,10 +119,20 @@ describe('apply', () => {
       now: () => 1_700_000_000_000,
       egress: async () => async () => ({ ok: true, status: 200, json: async () => ({}) }),
     };
-    const spot = (executors.entries[0] as { create: (s: typeof scope) => { id: string } }).create(scope);
+    const spot = (executors.entries[0] as { create: (s: typeof scope) => { id: string; mode?: string; modes: readonly string[] } }).create(scope);
     expect(spot.id).toBe('testnet:binance:spot');
-    const futures = (executors.entries[1] as { create: (s: typeof scope) => { id: string } }).create(scope);
+    const futures = (executors.entries[1] as { create: (s: typeof scope) => { id: string; mode?: string; modes: readonly string[] } }).create(scope);
     expect(futures.id).toBe('testnet:binance:usdm');
+    const coinm = (executors.entries[2] as { create: (s: typeof scope) => { id: string; mode?: string; modes: readonly string[]; venue?: string; market?: string } }).create(scope);
+    expect(coinm.id).toBe('testnet:binance:coinm');
+    expect(coinm.mode).toBe('testnet');
+    expect(coinm.modes).toEqual(['testnet']);
+    expect(coinm.venue).toBe('binancecoinm');
+    expect(coinm.market).toBe('perp');
+    const liveCoinm = (executors.entries[5] as { create: (s: typeof scope) => { id: string; mode?: string; modes: readonly string[] } }).create(scope);
+    expect(liveCoinm.id).toBe('live:binance:coinm');
+    expect(liveCoinm.mode).toBe('live');
+    expect(liveCoinm.modes).toEqual(['live']);
 
     const driver = (lake.entries[0] as unknown as (http: unknown) => { id: string; marketTypes: readonly string[] })(
       async () => ({ status: 200, body: { symbols: [] } }),
