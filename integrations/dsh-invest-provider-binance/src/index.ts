@@ -20,7 +20,7 @@ import type { BinanceFetch } from './host/binance-rest.ts';
 import { createBinanceExecutor } from './host/binance-spot.ts';
 import { createBinanceFuturesExecutor } from './host/binance-futures.ts';
 import { createBinanceExchange } from './host/binance-exchange.ts';
-import { createBinanceUsdmDriver } from './host/binance-usdm.ts';
+import { createBinanceCoinmDriver, createBinanceUsdmDriver } from './host/binance-usdm.ts';
 import { binanceDetailProvider } from './host/detail.ts';
 import { binanceStreams } from './host/stream.ts';
 import { binanceFuturesVenue, binanceTestnetVenue, binanceVenue } from './host/venue.ts';
@@ -126,7 +126,7 @@ export function apply(ctx: CtxLike): void {
       },
       {
         id: `${mode}:binance:usdm`,
-        venue: 'binance',
+        venue: 'binancefutures',
         mode,
         create: (scope) => ({
           ...createBinanceFuturesExecutor({
@@ -136,13 +136,14 @@ export function apply(ctx: CtxLike): void {
             ...(scope.connect === undefined ? {} : { connectOf: scope.connect }),
           }),
           id: `${mode}:binance:usdm`,
+          venue: 'binancefutures',
           mode,
           modes: [mode],
         }),
       },
     ]),
     exchange: createBinanceExchange(),
-    lakeDrivers: [(http) => createBinanceUsdmDriver(http)],
+    lakeDrivers: [(http) => createBinanceUsdmDriver(http), (http) => createBinanceCoinmDriver(http)],
     details: [binanceDetailProvider()],
   });
 }

@@ -10,6 +10,7 @@
 import { randomUUID } from 'node:crypto';
 import { normalizeRiskLimits, parseAccount, parseAllocation, parseExecution, parseStrategy, parseOrderIntent, type Allocation, type OrderIntent, type TradingAccount } from '../../shared/trading/index.ts';
 import type { ApprovalOrder } from './approval-queue.ts';
+import { modeOfExecutorId } from './executors.ts';
 import type { TradingRuntime } from './runtime.ts';
 import { LOCALE_HEADER, SESSION_HEADER } from '../../shared/session.ts';
 import { setApprovalLocale } from './approval-locale.ts';
@@ -422,6 +423,7 @@ export async function handleTradingRoute(
           orderTypes: executor.orderTypes ?? ['limit'],
           ...(executor.market === undefined ? {} : { market: executor.market }),
           ...(executor.venue === undefined ? {} : { venue: executor.venue }),
+          ...((executor.mode ?? modeOfExecutorId(executor.id)) === undefined ? {} : { mode: executor.mode ?? modeOfExecutorId(executor.id) }),
           ...(executor.credentialFields === undefined ? {} : { credentialFields: executor.credentialFields }),
         })) });
       return true;
