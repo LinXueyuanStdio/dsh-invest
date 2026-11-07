@@ -117,6 +117,7 @@ function project(overrides: {
   readonly completion?: { readonly resolvedTo: number; readonly at: number };
   readonly settlement?: Settlement;
   readonly lastAttempt?: AttemptSummary;
+  readonly attemptsPerMinute?: number;
   readonly now?: number;
 } = {}): IntentView {
   return projectIntent({
@@ -127,6 +128,7 @@ function project(overrides: {
     ...(overrides.completion === undefined ? {} : { completion: overrides.completion }),
     ...(overrides.settlement === undefined ? {} : { settlement: overrides.settlement }),
     ...(overrides.lastAttempt === undefined ? {} : { lastAttempt: overrides.lastAttempt }),
+    ...(overrides.attemptsPerMinute === undefined ? {} : { attemptsPerMinute: overrides.attemptsPerMinute }),
     now: overrides.now ?? NOW,
   });
 }
@@ -589,6 +591,8 @@ describe('projectIntent 输出形状', () => {
       'attemptsPerMinute', 'coveragePct', 'createdAt', 'degraded', 'id', 'kinds', 'marketType',
       'selector', 'seriesDone', 'seriesTotal', 'startedAt', 'state', 'target', 'tfs', 'venue',
     ]);
+    // host 速率字段总是存在；默认 0。
+    expect(view.attemptsPerMinute).toBe(0);
     // 没有 settlement / attempt 时不能凭空出现完成时间与原因。
     expect('finishedAt' in view).toBe(false);
     expect('detail' in view).toBe(false);
