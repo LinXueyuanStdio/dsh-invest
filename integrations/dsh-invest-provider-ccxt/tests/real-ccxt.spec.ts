@@ -11,7 +11,7 @@
 import { describe, expect, it } from 'vitest';
 import { discoverExchanges } from '../src/host/discovery.ts';
 import { createCcxtExchangeAdapter } from '../src/host/exchange.ts';
-import { createCcxtExecutorFactory } from '../src/host/executors.ts';
+import { ccxtExecutorMarkets, createCcxtExecutorFactory } from '../src/host/executors.ts';
 import { createCcxtBarSource } from '../src/host/lake.ts';
 import { ccxtVenue } from '../src/host/venue.ts';
 import { CURATED_IDS } from '../src/shared/catalog.ts';
@@ -31,6 +31,8 @@ describe('真实 ccxt 104 所矩阵', () => {
       expect(Array.isArray(info.timeframes)).toBe(true);
       expect(typeof info.hasFetchOHLCV).toBe('boolean');
       expect(typeof info.sandbox).toBe('boolean');
+      expect(typeof info.spot).toBe('boolean');
+      expect(typeof info.perp).toBe('boolean');
       expect(Array.isArray(info.requiredCredentials)).toBe(true);
       expect(Number.isFinite(info.rateLimitMs)).toBe(true);
       expect(info.apiUrl).toMatch(/^https?:\/\//);
@@ -38,12 +40,21 @@ describe('真实 ccxt 104 所矩阵', () => {
 
     const capable = infos.filter((info) => info.hasFetchOHLCV);
     const conservative = infos.filter((info) => info.timeframes.length === 0);
+    const spotOnly = infos.filter((info) => info.spot && !info.perp);
+    const perpOnly = infos.filter((info) => !info.spot && info.perp);
     console.info(
       `[real-ccxt] ${infos.length} exchanges | OHLCV ${capable.length}`
+      + ` | spot ${infos.filter((info) => info.spot).length}`
+      + ` | perp ${infos.filter((info) => info.perp).length}`
       + ` | sandbox ${infos.filter((info) => info.sandbox).length}`
       + ` | credentials ${infos.filter((info) => info.requiredCredentials.length > 0).length}`
       + ` | 保守默认 ${conservative.length}${conservative.length === 0 ? '' : `: ${conservative.map((info) => info.id).join(',')}`}`,
     );
+    // 真实表里两种单市场交易所都存在;能力过滤必须有可观察的两种结果,
+    // 否则「过滤」可能只是把所有交易所都判成同一档。
+    expect(spotOnly.length).toBeGreaterThan(0);
+    expect(perpOnly.length).toBeGreaterThan(0);
+    expect(infos.filter((info) => !info.spot && !info.perp)).toEqual([]);
     // 绝大多数 ccxt 交易所都该有 K 线;如果这个数掉到一半,是 ccxt 版本形状变了。
     expect(capable.length).toBeGreaterThan(80);
   }, 60_000);
@@ -70,7 +81,9 @@ describe('真实 ccxt 104 所矩阵', () => {
         drivers += 1;
       }
 
-      for (const market of ['spot', 'perp'] as const) {
+      const markets = ccxtExecutorMarkets(info);
+      expect(markets.length).toBeGreaterThan(0);
+      for (const market of markets) {
         const factory = createCcxtExecutorFactory(info, market);
         expect(factory.id).toBe(`ccxt:${info.id}:${market}`);
         expect(factory.venue).toBe(info.id);
@@ -79,6 +92,11 @@ describe('真实 ccxt 104 所矩阵', () => {
     }
     expect(adapters).toBe(104);
     expect(drivers).toBeGreaterThan(80);
-    expect(factories).toBe(208);
+    // 不再是 104 × 2:只支持一边的交易所只注册一条。
+    expect(factories).toBe(
+      infos.reduce((count, info) => count + ccxtExecutorMarkets(info).length, 0),
+    );
+    expect(factories).toBeGreaterThan(104);
+    expect(factories).toBeLessThan(208);
   }, 60_000);
 });

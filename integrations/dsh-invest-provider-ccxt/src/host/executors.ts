@@ -425,7 +425,28 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
 }
 
 /**
+ * 一个交易所在执行器注册表里真正该出现的市场。
+ *
+ * 只读发现阶段从 ccxt `has` 读到的静态旗标,不按交易所名字硬编码:spot 对应
+ * `has.spot`,perp 对应 `has.swap`/`has.future`。旗标缺失或未知时返回空 ——
+ * `/executors` 是「可交易」的承诺,不应该列出用户选完才在下单时失败的市场。
+ *
+ * @param info - 发现阶段读到的静态能力。
+ * @returns 需要注册执行器工厂的市场(可能为空)。
+ */
+export function ccxtExecutorMarkets(info: CcxtExchangeInfo): readonly ('spot' | 'perp')[] {
+  const markets: ('spot' | 'perp')[] = [];
+  if (info.spot) markets.push('spot');
+  if (info.perp) markets.push('perp');
+  return markets;
+}
+
+/**
  * 造一个执行器工厂。
+ *
+ * 工厂本身不判断市场是否受支持:注册方必须先用 {@link ccxtExecutorMarkets}
+ * 过滤,否则会造出一条永远下不了单的 id。
+ *
  * @param info - 交易所能力。
  * @param market - 现货还是永续。
  * @param options - 加载器(测试注入)。

@@ -43,6 +43,9 @@ describe('discoverExchanges', () => {
   function fakeExchange(config: {
     fetchOHLCV?: boolean | 'emulated';
     sandbox?: boolean;
+    spot?: boolean;
+    swap?: boolean;
+    future?: boolean;
     timeframes?: Record<string, number>;
     requiredCredentials?: Record<string, boolean>;
     rateLimit?: number;
@@ -52,6 +55,9 @@ describe('discoverExchanges', () => {
       readonly has = {
         fetchOHLCV: config.fetchOHLCV ?? true,
         sandbox: config.sandbox ?? false,
+        spot: config.spot,
+        swap: config.swap,
+        future: config.future,
       };
       readonly timeframes = config.timeframes ?? {};
       readonly requiredCredentials = config.requiredCredentials ?? {};
@@ -66,11 +72,12 @@ describe('discoverExchanges', () => {
       alpha: fakeExchange({
         timeframes: { '1m': 1, '1h': 1, '1d': 1 },
         sandbox: true,
+        spot: true,
         requiredCredentials: { apiKey: true, secret: true, password: false },
         rateLimit: 200,
         urls: { api: { public: 'https://alpha.test/api' } },
       }),
-      beta: fakeExchange({ fetchOHLCV: false }),
+      beta: fakeExchange({ fetchOHLCV: false, spot: false, swap: true }),
       gamma: class { constructor() { throw new Error('boom'); } },
     });
     await expect(discoverExchanges(load)).resolves.toEqual([
@@ -79,6 +86,8 @@ describe('discoverExchanges', () => {
         timeframes: ['1m', '1h', '1d'],
         hasFetchOHLCV: true,
         sandbox: true,
+        spot: true,
+        perp: false,
         requiredCredentials: ['apiKey', 'secret'],
         rateLimitMs: 200,
         apiUrl: 'https://alpha.test/api',
@@ -88,6 +97,8 @@ describe('discoverExchanges', () => {
         timeframes: [],
         hasFetchOHLCV: false,
         sandbox: false,
+        spot: false,
+        perp: true,
         requiredCredentials: [],
         rateLimitMs: 0,
         apiUrl: 'https://beta.ccxt.invalid',
@@ -97,10 +108,26 @@ describe('discoverExchanges', () => {
         timeframes: [],
         hasFetchOHLCV: true,
         sandbox: false,
+        spot: false,
+        perp: false,
         requiredCredentials: [],
         rateLimitMs: 0,
         apiUrl: 'https://gamma.ccxt.invalid',
       },
+    ]);
+  });
+
+  it('has 旗标缺失时交易能力保守为 false', async () => {
+    const load = loaderOf({
+      exchanges: ['no-capability'],
+      'no-capability': class {
+        readonly has = { fetchOHLCV: true };
+        readonly timeframes = { '1h': 1 };
+        readonly requiredCredentials = {};
+      },
+    });
+    await expect(discoverExchanges(load)).resolves.toMatchObject([
+      { id: 'no-capability', spot: false, perp: false },
     ]);
   });
 
@@ -118,6 +145,8 @@ describe('discoverExchanges', () => {
       timeframes: [],
       hasFetchOHLCV: true,
       sandbox: false,
+      spot: false,
+      perp: false,
       requiredCredentials: [],
       rateLimitMs: 0,
       apiUrl: 'https://missing.ccxt.invalid',

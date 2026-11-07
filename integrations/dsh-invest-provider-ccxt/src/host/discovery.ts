@@ -91,6 +91,24 @@ export interface CcxtExchangeInfo {
   readonly hasFetchOHLCV: boolean;
   /** ccxt `has.sandbox`:能否切 testnet。 */
   readonly sandbox: boolean;
+  /**
+   * ccxt `has.spot`:交易所是否有现货市场。
+   *
+   * 只认 ccxt 静态旗标,不联网。旗标缺失时记 false —— 见 {@link perp} 的理由。
+   */
+  readonly spot: boolean;
+  /**
+   * ccxt `has.swap`/`has.future`:交易所是否有合约市场。
+   *
+   * 执行器的市场桶只有 spot/perp 两档,交割合约与永续都归 perp;这与
+   * `createCcxtExchangeAdapter` 的探针按 `contract || swap` 认 perp 是同一口径。
+   *
+   * 两项交易能力都只认**正面**旗标:缺失/未知一律 false。与 `hasFetchOHLCV` 的
+   * 保守方向相反,因为两者承诺的东西不同 —— 数据源可以「注册了再试一次」,而
+   * `/executors` 列出的每一条都是用户能直接下单的能力,没有证据就列出来,失败会
+   * 推迟到真正下单那一刻。
+   */
+  readonly perp: boolean;
   /** ccxt `requiredCredentials` 里为 true 的字段名。 */
   readonly requiredCredentials: readonly string[];
   /** ccxt 的节流间隔(ms);0 表示未知。 */
@@ -110,7 +128,8 @@ export interface CcxtExchangeInfo {
  *
  * 能力读不到不等于交易所不存在,所以 hasFetchOHLCV 给 true:让调用方去试一次,
  * 比因为元数据缺失就把这个交易所从清单里藏起来好。sandbox 反过来给 false:
- * 谎称支持 testnet 比不提供更糟。
+ * 谎称支持 testnet 比不提供更糟。交易能力同理给 false:没有 ccxt 旗标就不往
+ * `/executors` 里放一条下单时才失败的条目。
  */
 function conservativeInfo(id: string): CcxtExchangeInfo {
   return {
@@ -118,6 +137,8 @@ function conservativeInfo(id: string): CcxtExchangeInfo {
     timeframes: [],
     hasFetchOHLCV: true,
     sandbox: false,
+    spot: false,
+    perp: false,
     requiredCredentials: [],
     rateLimitMs: 0,
     apiUrl: `https://${id}.ccxt.invalid`,
@@ -187,6 +208,8 @@ function infoOf(id: string, Constructor: unknown): CcxtExchangeInfo {
       timeframes,
       hasFetchOHLCV: has['fetchOHLCV'] === true || has['fetchOHLCV'] === 'emulated',
       sandbox: has['sandbox'] === true,
+      spot: has['spot'] === true,
+      perp: has['swap'] === true || has['future'] === true,
       requiredCredentials,
       rateLimitMs,
       apiUrl: apiUrlOf(id, instance['urls']),
