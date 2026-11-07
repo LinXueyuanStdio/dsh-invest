@@ -2257,7 +2257,13 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const legacyAccounts = await accounts.read();
       let legacyRevision = legacyAccounts.revision;
       for (const account of legacyAccounts.items) {
-        if (account.executorId !== 'paper') continue;
+        const legacy = account.executorId === 'paper'
+          || (account.executorId.startsWith('paper:') && account.executorId.split(':').length === 2)
+          || account.executorId === 'binance'
+          || account.executorId === 'binancefutures'
+          || account.executorId === 'longbridge'
+          || account.executorId.startsWith('ccxt:');
+        if (!legacy) continue;
         legacyRevision = (await accounts.remove(account.id, legacyRevision)).revision;
         await secrets.remove(account.id).catch(() => undefined);
         await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.removed', accountId: account.id, reason: 'legacy-paper', at: now() })}\n`);
