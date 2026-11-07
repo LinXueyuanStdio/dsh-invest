@@ -6,7 +6,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openDownloads, shot } from './helpers.ts';
+import { openDoneDetail, openDoneMembers, openDownloads, shot } from './helpers.ts';
 
 const T0 = Date.UTC(2026, 9, 1);
 const T1 = T0 + 7 * 86_400_000;
@@ -79,7 +79,7 @@ test.describe('US 历史数据下载 · 慢读不卡死', () => {
     }));
 
     await openDownloads(page);
-    await expect(page.locator('[data-task-id]').filter({ hasText: 'AAAUSDT' })).toHaveCount(1, { timeout: 15_000 });
+    await openDoneDetail(page);
     await expect(page.getByTestId('downloads-skipped')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId('downloads-task-loading')).toHaveCount(0);
     await shot(page, testInfo, 's9-slow-series');

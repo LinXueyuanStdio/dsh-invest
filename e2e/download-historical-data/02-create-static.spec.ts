@@ -7,7 +7,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { lakeDir, openDownloads, resetDownloads, shot } from './helpers.ts';
+import { lakeDir, openDownloads, openFirstMembers, resetDownloads, shot } from './helpers.ts';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -50,6 +50,7 @@ test.describe('US 历史数据下载 · 新建静态下载', () => {
     await dialog.getByRole('button', { name: /开始下载|Start download/ }).click();
     await expect(dialog).toBeHidden({ timeout: 10_000 });
 
+    await openFirstMembers(page);
     const card = page.locator('[data-task-id]').first();
     await expect(card).toBeVisible({ timeout: 30_000 });
     await expect(card).toContainText('BTCUSDT');

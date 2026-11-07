@@ -5,7 +5,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openDownloads, shot } from './helpers.ts';
+import { openDownloads, openFirstMembers, shot } from './helpers.ts';
 
 const T0 = Date.UTC(2026, 9, 1);
 const T1 = T0 + 7 * 86_400_000;
@@ -53,6 +53,7 @@ test.describe('US 历史数据下载 · 暂停/继续', () => {
     });
 
     await openDownloads(page);
+    await openFirstMembers(page);
     const card = page.locator('[data-task-id]').first();
     await expect(card).toHaveAttribute('data-state', 'running', { timeout: 20_000 });
     await card.locator('button[data-action="pause"]').click();

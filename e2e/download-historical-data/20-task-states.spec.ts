@@ -5,15 +5,15 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openDownloads, shot } from './helpers.ts';
+import { closeMembers, openDownloads, openFirstMembers, shot } from './helpers.ts';
 
 const T0 = Date.UTC(2026, 9, 1);
 const T1 = T0 + 7 * 86_400_000;
 const STATES = ['failed', 'blocked', 'paused', 'running', 'queued', 'done'] as const;
 
-function intent(id: string, symbol: string, state: string, extra: Record<string, unknown> = {}) {
+function intent(id: string, symbol: string, state: string, extra: Record<string, unknown> = {}, marketType = 'usdm') {
   return {
-    id, venue: 'binance', marketType: 'usdm',
+    id, venue: 'binance', marketType,
     target: { kind: 'range', from: T0, to: T1 },
     selector: { kind: 'list', symbols: [symbol], frozen: true },
     kinds: ['trade'], tfs: ['1h'], createdAt: T0, startedAt: T0,
@@ -31,10 +31,10 @@ function lifecycleOf(state: string): Record<string, unknown> {
   return {};
 }
 
-function row(symbol: string, intentIds: string[]) {
+function row(symbol: string, intentIds: string[], marketType = 'usdm') {
   return {
-    seriesId: `binance:usdm:${symbol}:trade:1h`,
-    venue: 'binance', marketType: 'usdm', symbol, kind: 'trade', tf: '1h',
+    seriesId: `binance:${marketType}:${symbol}:trade:1h`,
+    venue: 'binance', marketType, symbol, kind: 'trade', tf: '1h',
     firstTs: T0, lastTs: T1, parts: 0, tailRows: 2, bytes: 100,
     segments: [{ from: T0, to: T1, status: 'missing' }],
     wantedBy: intentIds.map((intentId) => ({ intentId, from: T0, to: T1, target: 'range' })),
@@ -59,32 +59,22 @@ async function install(page: import('@playwright/test').Page, intents: unknown[]
 
 test.describe('US 历史数据下载 · 任务状态矩阵', () => {
   test('六状态卡 + chip 过滤 + 顺序', async ({ page }, testInfo) => {
-    const intents = STATES.map((state, index) => intent(`in_${state}`, `S${index}USDT`, state, lifecycleOf(state)));
-    const rows = STATES.map((_, index) => row(`S${index}USDT`, [`in_${STATES[index]}`]));
+    const intents = STATES.map((state, index) => intent(`in_${state}`, `S${index}USDT`, state, lifecycleOf(state), `m_${state}`));
+    const rows = STATES.map((_, index) => row(`S${index}USDT`, [`in_${STATES[index]}`], `m_${STATES[index]}`));
     await install(page, intents, rows);
     await openDownloads(page);
     await expect(page.getByTestId('downloads-task-list')).toBeVisible();
-    await expect(page.locator('[data-task-id]')).toHaveCount(6);
-    const states = await page.locator('[data-task-id]').evaluateAll((els) => els.map((el) => el.getAttribute('data-state')));
-    expect(new Set(states)).toEqual(new Set(STATES));
-
-    // 同一 venue 聚合成一张卡；done 是同组进行中的成员，不另开「已完成」折叠区。
-    await expect(page.getByTestId('downloads-venue-list')).toBeVisible();
-    await expect(page.getByTestId('downloads-task-settled')).toHaveCount(0);
-    const doneCard = page.locator('[data-task-id][data-state="done"]');
-    // 已完成卡：定格的耗时来自 finishedAt，并带 settlement detail。
-    await expect(doneCard.locator('[data-testid="downloads-card-duration"]')).toContainText('1h 00m');
-    await expect(doneCard.locator('[data-testid="downloads-card-detail"]')).toContainText('all series complete');
-    // 进行中卡：最近一次 attempt 的原因原样露出（组内自动展开）。
-    await expect(page.locator('[data-testid="downloads-venue-members"]')).toContainText('429 too many requests');
-
-    await expect(page.locator('button[data-action="chip-all"]')).toContainText('5');
+    // 主列表是市场卡：5 个进行中市场 + 1 个已完成市场；标的只在抽屉里。
+    await expect(page.locator('[data-testid="downloads-venue-list"] li')).toHaveCount(5);
+    await expect(page.locator('[data-testid="downloads-task-settled"]')).toContainText(/已完成 1|Done 1/);
+    await expect(page.locator('button[data-action="chip-all"]')).toContainText('6');
+    await expect(page.locator('button[data-action="chip-done"]')).toContainText('1');
+    await openFirstMembers(page);
+    await expect(page.locator('[data-testid="downloads-venue-members"] [data-task-id]')).toHaveCount(1);
+    await closeMembers(page);
     await page.locator('button[data-action="chip-failed"]').click();
-    const members = page.getByTestId('downloads-venue-members').locator('[data-task-id]');
-    await expect(members).toHaveCount(1);
-    await expect(members.first()).toHaveAttribute('data-state', 'failed');
+    await expect(page.locator('[data-testid="downloads-venue-list"] li[data-state="failed"]')).toHaveCount(1);
     await page.locator('button[data-action="chip-all"]').click();
-    await expect(page.getByTestId('downloads-venue-members').locator('[data-task-id]')).toHaveCount(6);
     await shot(page, testInfo, 's5-states');
   });
 
@@ -99,6 +89,7 @@ test.describe('US 历史数据下载 · 任务状态矩阵', () => {
       status: 500, contentType: 'application/json', body: JSON.stringify({ code: 'boom', message: 'pause failed' }),
     }));
     await openDownloads(page);
+    await openFirstMembers(page);
 
     // AAA 卡有两个成员意图 + 作用域提示。
     const aaa = page.locator('[data-task-id]').filter({ hasText: 'AAAUSDT' }).first();

@@ -155,6 +155,8 @@ export interface IntentView {
   readonly detail?: string;
   /** 该 Intent 最近一条 attempt（不是 retry 事件）。 */
   readonly lastAttempt?: AttemptSummary;
+  /** 最近 60 秒内的 attempt 数（取数窗口/分钟）；没有活动时为 0。 */
+  readonly attemptsPerMinute: number;
 }
 
 /**
@@ -223,6 +225,8 @@ export interface ProjectIntentArgs {
   readonly settlement?: Settlement;
   /** 该 Intent 最近一条 attempt；缺失 = 还没有任何尝试。 */
   readonly lastAttempt?: AttemptSummary;
+  /** 调用方在 `now - 60_000` 内数出的 attempt 数。 */
+  readonly attemptsPerMinute?: number;
   readonly now: number;
 }
 
@@ -257,6 +261,7 @@ const BLOCKED_REASON_RANK: Readonly<Record<BlockedReason, number>> = {
  */
 export function projectIntent(args: ProjectIntentArgs): IntentView {
   const { intent, series, market, suppressions, completion, settlement, lastAttempt, now } = args;
+  const attemptsPerMinute = args.attemptsPerMinute ?? 0;
   if (!Number.isFinite(now)) throw new TypeError('lake: now 必须是有限数');
 
   const symbols = targetSymbolsOf(intent, series);
@@ -334,6 +339,7 @@ export function projectIntent(args: ProjectIntentArgs): IntentView {
     ...(settlement === undefined ? {} : { finishedAt: settlement.finishedAt }),
     ...(detail === undefined ? {} : { detail }),
     ...(lastAttempt === undefined ? {} : { lastAttempt }),
+    attemptsPerMinute,
   };
 }
 

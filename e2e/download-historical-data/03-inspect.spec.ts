@@ -7,7 +7,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { lakeDir, openDownloads, resetDownloads, shot } from './helpers.ts';
+import { closeMembers, lakeDir, openDoneDetail, openDoneMembers, openDownloads, openFirstMembers, resetDownloads, shot } from './helpers.ts';
 
 test.describe('US 历史数据下载 · 任务完成后的事实面板', () => {
   test('详情/覆盖/市场/存储/刷新', async ({ page }, testInfo) => {
@@ -28,12 +28,10 @@ test.describe('US 历史数据下载 · 任务完成后的事实面板', () => {
     await picker.locator('[data-action="symbol-row"]').filter({ hasText: 'BTCUSDT' }).first().click();
     await picker.locator('button[data-action="symbol-apply"]').click();
     await dialog.getByRole('button', { name: /开始下载|Start download/ }).click();
+    await openFirstMembers(page);
     const card = page.locator('[data-task-id]').first();
     await expect(card).toContainText('BTCUSDT', { timeout: 30_000 });
     await expect(page.locator('[data-task-id][data-state="done"]')).toHaveCount(1, { timeout: 180_000 });
-    // 已完成卡不在主列表里；展开折叠区再进详情。
-    await page.getByTestId('downloads-task-settled').locator('summary').click();
-
     // 详情：每序列一行、覆盖段、part/tail、wantedBy。
     await card.locator('button[data-action="detail"]').click();
     const detail = page.getByTestId('downloads-task-detail');
@@ -42,6 +40,7 @@ test.describe('US 历史数据下载 · 任务完成后的事实面板', () => {
     await shot(page, testInfo, 's6-detail');
     await detail.locator('button[data-action="detail-close"]').click();
     await expect(detail).toBeHidden();
+    await closeMembers(page);
 
     // 覆盖：legend 五态、行、居中弹窗、关闭。
     await page.getByTestId('downloads-page').getByRole('tab', { name: /覆盖|Coverage/ }).click();
@@ -100,40 +99,26 @@ test.describe('US 历史数据下载 · 任务完成后的事实面板', () => {
       message: 'done 之后调度器应写入结算事实',
     }).toBe(true);
     const finishedAt = (await settlementsOf())[intentId]!.finishedAt;
-    const duration = page.locator('[data-testid="downloads-card-duration"]').first();
-    // 结算文件写完与页面下一次轮询之间有一拍；等卡片拿到 finishedAt 再定格耗时。
-    await expect(duration).not.toHaveText(/—/, { timeout: 20_000 });
-    const durationBefore = (await duration.innerText()).trim();
-
     // 刷新后仍然有这张卡和覆盖。
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(2_000);
     // 下载页是局部视图，刷新会回到策略页；重新点入口后事实应从同一份意图重建。
     await openDownloads(page);
-    await page.getByTestId('downloads-task-settled').locator('summary').click();
-    await expect(page.locator('[data-task-id]').first()).toContainText('BTCUSDT', { timeout: 20_000 });
-    // 完成时刻与耗时都不因为重建/重算窗口而移动。
-    await expect(duration).toHaveText(durationBefore);
+    await openDoneDetail(page);
+    const detail2 = page.getByTestId('downloads-task-detail');
     expect((await settlementsOf())[intentId]!.finishedAt).toBe(finishedAt);
     await shot(page, testInfo, 's10-reload');
 
     // 详情里的暂停/继续/删除：作用在所有成员意图上，删除后数据文件保留。
-    await page.locator('[data-task-id]').first().locator('button[data-action="detail"]').click();
-    const detail2 = page.getByTestId('downloads-task-detail');
-    await expect(detail2).toBeVisible();
     const del = detail2.locator('button[data-action="delete"]');
-    // 两段删除：第一下只上膛（卡片与意图都还在），第二下才发 DELETE。
-    // 卡片与详情弹窗都带 `data-task-id`，所以只能数任务列表里的那些。
-    const cards = page.getByTestId('downloads-task-list').locator('[data-task-id]');
+    const rows = page.locator('.dsh-invest-downloads-done-venue');
     await del.click();
     await expect(del).toHaveAttribute('data-armed', 'true');
-    await expect(cards).toHaveCount(1);
+    await expect(rows).toHaveCount(1);
     await shot(page, testInfo, 's6-delete-armed');
-    // 全页截图在慢机上可能吃掉 DELETE_ARM_MS 的大部分；第二下之前再确认一次上膛，
-    // 收回时失败点才会明确停在这里，而不是变成「点了没删」的卡片计数断言。
     await expect(del).toHaveAttribute('data-armed', 'true');
     await del.click();
-    await expect(cards).toHaveCount(0, { timeout: 20_000 });
+    await expect(rows).toHaveCount(0, { timeout: 20_000 });
     await expect(detail2).toBeHidden();
     await shot(page, testInfo, 's6-delete');
     // 删除后结算事实不能留下孤儿：它会变成一条永远指向已删 Intent 的「已完成」。

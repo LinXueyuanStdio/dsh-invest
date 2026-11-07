@@ -11989,6 +11989,62 @@ const CSS = `
   border-top: 1px solid var(--dsw-alias-border-l1, currentColor);
 }
 
+.dsh-invest-downloads-done-venue {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  border-radius: 9px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+}
+
+.dsh-invest-downloads-done-name {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.dsh-invest-downloads-done-name strong { font-size: 12.5px; font-weight: 600; overflow-wrap: anywhere; }
+.dsh-invest-downloads-done-name span { color: var(--dsw-alias-label-secondary, inherit); font-size: 10.5px; }
+.dsh-invest-downloads-done-venue .dsh-invest-downloads-progress { width: 110px; flex: none; }
+
+.dsh-invest-downloads-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  justify-content: flex-end;
+  background: rgba(12, 16, 23, .28);
+}
+
+.dsh-invest-downloads-drawer {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 94vw);
+  height: 100%;
+  background: var(--dsw-alias-bg-layer-1, #fff);
+  border-left: 1px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, .12));
+  box-shadow: -16px 0 38px rgba(12, 16, 23, .16);
+}
+
+.dsh-invest-downloads-drawer-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px 10px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, .08));
+}
+
+.dsh-invest-downloads-drawer-head h3 { margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.dsh-invest-downloads-drawer-head p { margin: 4px 0 0; color: var(--dsw-alias-label-secondary, inherit); font-size: 11px; }
+.dsh-invest-downloads-drawer-tools { padding: 10px 18px; }
+.dsh-invest-downloads-drawer-body { display: flex; flex-direction: column; gap: 8px; min-height: 0; padding: 0 18px 18px; overflow: auto; }
+
 .dsh-invest-downloads-completed {
   margin-top: 8px;
   color: var(--dsw-alias-label-secondary, inherit);

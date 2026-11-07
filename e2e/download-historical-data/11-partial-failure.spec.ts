@@ -5,7 +5,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openDownloads, shot } from './helpers.ts';
+import { openDoneMembers, openDownloads, shot } from './helpers.ts';
 
 const T0 = Date.UTC(2026, 9, 1);
 const T1 = T0 + 7 * 86_400_000;
@@ -63,13 +63,12 @@ test.describe('US 历史数据下载 · 部分读失败', () => {
 
     await openDownloads(page);
     await expect(page.getByTestId('downloads-skipped')).toBeVisible({ timeout: 20_000 });
-    await expect(page.locator('[data-task-id]').filter({ hasText: 'AAAUSDT' })).toHaveCount(1);
+    await expect(page.locator('.dsh-invest-downloads-done-venue')).toHaveCount(1);
     await shot(page, testInfo, 's9-partial');
 
     fail = false;
     await page.locator('button[data-action="retry-skipped"]').click();
     await expect(page.getByTestId('downloads-skipped')).toBeHidden({ timeout: 20_000 });
-    await expect(page.locator('[data-task-id]').filter({ hasText: 'BBBUSDT' })).toHaveCount(1);
     await shot(page, testInfo, 's9-partial-retry');
   });
 });

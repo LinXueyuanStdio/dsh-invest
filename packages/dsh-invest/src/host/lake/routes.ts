@@ -767,6 +767,11 @@ async function viewsOf(
       ? settlements.items[intent.id]
       : undefined;
     const lastAttempt = lastAttemptOf(attempts, intent.id);
+    const attemptsPerMinute = attempts.filter((event) =>
+      event.type === 'attempt'
+      && event.intentId === intent.id
+      && event.at > now - 60_000
+      && event.at <= now).length;
     const rows = await deps.seriesForIntent(intent, { completion });
     const rowsWithBlocked = withBlockedBy({
       rows,

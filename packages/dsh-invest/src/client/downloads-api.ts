@@ -150,6 +150,8 @@ export interface IntentView {
   /** settlement.detail 优先，其次最近一次 attempt 的 message。 */
   readonly detail?: string;
   readonly lastAttempt?: AttemptSummary;
+  /** host 最近 60 秒 attempts 数；缺省（旧 host）按 0。 */
+  readonly attemptsPerMinute?: number;
 }
 
 /** 暂停的作用域：三种粒度，任意一条命中即暂停。 */
@@ -563,6 +565,7 @@ function intentViewOf(value: unknown): IntentView {
     throw shapeError('意图');
   }
   if (intent['reason'] !== undefined && !oneOf(intent['reason'], BLOCKED_REASONS)) throw shapeError('意图');
+  if (intent['attemptsPerMinute'] !== undefined && !isNumber(intent['attemptsPerMinute'])) throw shapeError('意图');
   if (intent['resolvedTo'] !== undefined && !isNumber(intent['resolvedTo'])) throw shapeError('意图');
   if (intent['finishedAt'] !== undefined && !isNumber(intent['finishedAt'])) throw shapeError('意图');
   if (intent['detail'] !== undefined && typeof intent['detail'] !== 'string') throw shapeError('意图');
