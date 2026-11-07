@@ -286,7 +286,7 @@ account 切片同时给出两样东西：场所快照的持仓，和我方 `fill
 | HTTP | 策略正文 `GET/PUT /trading/strategies/:id/document`；文件表 `GET /trading/strategies/:id/files` |
 | HTTP | 挂载 `POST /trading/strategies/:id/attach|detach` |
 | 文件 | `strategies.json`（策略集合，CAS）；`accounts.json`（账户集合）；`allocations.json`（归因表） |
-| 文件 | 行情缓存 `cache/<source>/<SYMBOL>/<SYMBOL>_info.json` + `cache/<source>/<SYMBOL>/<SYMBOL>_<tf>.parquet`（OHLCV，按源/标的/周期分文件，每个文件滚动保留最近 20 000 根；NAV 的 mark 从这里的收盘价推导） |
+| 文件 | 行情缓存 `cache/bars.sqlite`（单文件 SQLite 行存，主键 `(symbol, source, tf, t)`，每条序列滚动保留最近 20 000 根；NAV 的 mark 从这里的收盘价推导）+ `cache/symbols/<venue>.json`（标的目录的落盘副本，不是 K 线） |
 | 文件 | `strategies/<slug>/strategy.md`、`strategies/<slug>/runs/<run>/…` |
 | 动作 | `strategy.*`、`account.*`、`run.*`、`trade.*`、`trigger.*`、`protective.*`、`approval.list`（只读）、`portfolio.list|status`（只读）、`allocation.*`、`audit.list`、`settings.*`、`source.list|configure`、`network.egress_ip`、`backtest.engines|estimate`。**没有人类专属动作**；唯一不由 agent 决定的是风控要求的那次审批结论（见 mvp2 §10.4） |
 
