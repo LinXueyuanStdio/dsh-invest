@@ -114,6 +114,19 @@ DSH_E2E_PATH=e2e/download-historical-data node scripts/e2e.mjs
 每条都保存关键截图；负向分支用 `page.route` 注入，真实下载用 binance/usdm/BTCUSDT/1h/7d。
 
 
+## 2026-11-07 下载任务页市场卡重构
+
+按用户审批的设计，任务页从“按标的铺卡”改成“按 venue/market 市场任务”：
+
+- 顶部统计与 chip 的单位是**市场任务**（全部/下载中/已完成），不再是当前加载出来的标的卡；
+- 主列表一张卡 = 一个 `venue/market`；分页只分市场卡；
+- 已完成市场进「已完成」折叠区，主列表不显示；
+- 点「展开标的」打开右侧抽屉；抽屉内搜索/每 50 个继续加载，主列表统计不受影响；
+- 已完成市场行提供「详情」直接进入第一个成员，不必先展开抽屉；
+- 速率改用 host 的 `attemptsPerMinute`（最近 60 秒 attempt 数），不再用 `seriesDone` 差值，因此不会再长期显示“计算中”。
+
+E2E 的 `[data-task-id]` 现在只在标的抽屉（或详情弹窗）里，市场卡用 `[data-venue]` / `[data-state]`。
+
 ## 2026-11-06 产品修复沉淀
 
 这一轮不是 E2E 断言本身的问题，而是从真实 5224 标的的 `tencent / stock / latest`
