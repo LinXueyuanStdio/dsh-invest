@@ -319,6 +319,20 @@ export interface TradingRuntimeOptions {
    * 执行器保留，不出现在 `/executors` 的可新建列表里。
    */
   readonly paperVenues?: () => readonly string[];
+  /**
+   * paper 撮合用的历史 bar。缺省时不检查（旧测试/无湖环境）；注入后没有数据
+   * 就拒绝下单，而不是拿一个假价格立即成交。
+   */
+  readonly paperBar?: (venue: string, instrumentId: string) => Promise<PaperHistoryBar | undefined>;
+}
+
+/** paper 撮合需要的一根历史 bar。 */
+export interface PaperHistoryBar {
+  readonly at: number;
+  readonly open: number;
+  readonly high: number;
+  readonly low: number;
+  readonly close: number;
 }
 
 /** Run 的 resume 元信息 + paper 的当前状态。 */
@@ -533,12 +547,24 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       venue,
       modes: ['paper'],
       orderTypes: ['limit', 'market'],
-      place: (intent, account) => {
+      place: async (intent, account) => {
         const prefix = instrumentVenueOf(intent.instrumentId);
         if (prefix !== undefined && prefix !== venue) {
           throw new Error(`history-venue-mismatch: ${intent.instrumentId} 不属于 ${venue}`);
         }
-        return paper.place(intent, account);
+        if (options.paperBar === undefined) return await paper.place(intent, account);
+        const bar = await options.paperBar(venue, intent.instrumentId);
+        if (bar === undefined) throw new Error('history-not-installed');
+        /*
+         * 市价用最后一根已下载 bar 的收盘价；限价必须被这根 bar 的 high/low
+         * 穿越才成交。这样模拟盘只依赖已经安装的历史数据，不偷偷读实时行情。
+         */
+        if (intent.type === 'market') return await paper.place(intent, account, bar.close);
+        const limit = intent.limitPrice;
+        if (limit === undefined || !Number.isFinite(limit)) throw new Error('paper-limit-price-required');
+        const crossed = intent.side === 'buy' ? bar.low <= limit : bar.high >= limit;
+        if (!crossed) throw new Error('paper-limit-not-crossed');
+        return await paper.place(intent, account, limit);
       },
       probe: async () => ({ state: 'connected' }),
     });
@@ -2387,6 +2413,21 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       }
       if (approvalEntries.length > 0) approvals.restore(approvalEntries);
       if (paperMissing.length > 0) await rebuildPaperFromJournals(paperMissing);
+      /*
+       * 旧 paper 账户已经被删除，挂在它下面的 Run 没有可启动的账户；按本次迁移的
+       * 口径一起删掉，避免留下“点开才报 account-not-found”的孤儿。
+       */
+      const currentAccounts = await accounts.read();
+      const liveAccountIds = new Set(currentAccounts.items.map((account) => account.id));
+      for (const run of [...runs.values()]) {
+        if (run.execution.kind === 'backtest' || liveAccountIds.has(run.execution.accountId)) continue;
+        const dir = paths.get(run.id);
+        if (dir !== undefined) await store.removeTree(dir).catch(() => undefined);
+        runs.delete(run.id);
+        paths.delete(run.id);
+        paper.forget(run.id);
+        killSwitches.delete(run.id);
+      }
       /*
        * 采样器在 recovery 之后启动：此时 runs / accounts 都已就位，
        * 第一次采样就能把台账拉回与交易所一致。

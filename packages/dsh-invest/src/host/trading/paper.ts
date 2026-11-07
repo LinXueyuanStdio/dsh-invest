@@ -48,7 +48,7 @@ export interface PaperRunState {
 
 /** 执行器。 */
 export interface PaperExecutor {
-  place(intent: OrderIntent, account: TradingAccount): Promise<PaperFill>;
+  place(intent: OrderIntent, account: TradingAccount, fillPrice?: number): Promise<PaperFill>;
   cancel(clientOrderId: string): Promise<boolean>;
   positions(runId: string): readonly PaperPosition[];
   cash(runId: string, initial?: number): number;
@@ -103,7 +103,7 @@ export function createPaperExecutor(options: PaperExecutorOptions = {}): PaperEx
   };
 
   return {
-    async place(intent, account) {
+    async place(intent, account, fillPrice) {
       // 去重按 (Run, clientOrderId)：同一个 id 在两条 Run 里是两笔互不相干的成交。
       const key = `${intent.runId}:${intent.clientOrderId}`;
       const existing = fills.get(key);
@@ -115,7 +115,7 @@ export function createPaperExecutor(options: PaperExecutorOptions = {}): PaperEx
           ? account.balance
           : 10_000;
       }
-      const price = orderPrice(intent);
+      const price = fillPrice ?? orderPrice(intent);
       const notional = intent.qty * price;
       if (intent.side === 'buy' && notional > state.cash) throw new Error('insufficient-funds');
       const current = state.positions.get(intent.instrumentId);

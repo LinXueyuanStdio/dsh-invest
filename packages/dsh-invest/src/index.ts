@@ -65,6 +65,7 @@ import { createVenueRegistry } from './host/lake/venues/registry.ts';
 import { createLakeVenueService, type InvestLakeVenues } from './host/lake/venues/service.ts';
 import { createLakeReader } from './host/lake/venues/reader.ts';
 import { handleLakeRoute, type LakeRouteDeps } from './host/lake/routes.ts';
+import { parseSeriesId } from './host/lake/paths.ts';
 import { createBarsDiskCache, type BarsDiskCache } from './host/feed/bars-cache.ts';
 import { tickerOf } from './host/feed/streams.ts';
 import { createInvestRuntime, type InvestRuntime } from './host/settings/runtime.ts';
@@ -2296,6 +2297,26 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         // 每个已注册的湖 venue 一个 paper executor；只有真正安装过历史数据的
         // venue 才会在安装页显示为可启动。
         paperVenues: () => lakeVenueRegistry.list().map((driver) => driver.id),
+        paperBar: async (venue, instrumentId) => {
+          const reader = lakeReader;
+          if (reader === undefined) return undefined;
+          const at = instrumentId.indexOf(':');
+          const symbol = at < 0 ? instrumentId : instrumentId.slice(at + 1);
+          try {
+            const listed = await reader.listSeries({ venue, symbol });
+            const first = listed.find((item) => {
+              try { return parseSeriesId(item.seriesId).kind === 'trade'; } catch { return false; }
+            }) ?? listed[0];
+            if (first === undefined) return undefined;
+            const bars = await reader.readSeries(parseSeriesId(first.seriesId), { last: 1 });
+            const bar = bars.at(-1);
+            if (bar === undefined) return undefined;
+            return { at: bar.eventTime, open: bar.open, high: bar.high, low: bar.low, close: bar.close };
+          } catch {
+            // 湖还没起来/读失败：对 paper 就是“没有已安装数据”，不要回退实时行情。
+            return undefined;
+          }
+        },
       });
       tradingRuntimes.set(path, runtime);
       // 收窄到 const：下面的闭包在 `if` 之外执行，拿不到 let 的收窄。

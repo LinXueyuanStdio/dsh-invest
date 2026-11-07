@@ -92,6 +92,29 @@ describe('trading runtime', () => {
     expect(local.executors.get('paper:tencent')?.modes).toEqual(['paper']);
   });
 
+  it('paper 市价用历史 bar 收盘价，缺数据拒绝成交', async () => {
+    const historical = createTradingRuntime({
+      root,
+      now: () => 1000,
+      paperVenues: () => ['binance'],
+      paperBar: async (venue, instrumentId) => (venue === 'binance' && instrumentId === 'BTC/USDT'
+        ? { at: 900, open: 100, high: 120, low: 90, close: 110 }
+        : undefined),
+    });
+    await seedInto(historical, account(), { limits: { ...TEST_LIMITS, symbolAllowlist: ['BTC/USDT', 'ETH/USDT'] } });
+    const run = await historical.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'Historical', slug: 'historical' });
+    await historical.startRun(run.id);
+    await expect(historical.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'h1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'market', qty: 1, basis: '' },
+    })).resolves.toMatchObject({ ok: true });
+    expect((await historical.readJournal(run.id, 'transactions')).records[0]).toMatchObject({ intent: { referencePrice: 110 } });
+    await expect(historical.placeOrder({
+      runId: run.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'h2', runId: run.id, accountId: 'a1', instrumentId: 'ETH/USDT', side: 'buy', type: 'market', qty: 1, basis: '' },
+    })).resolves.toMatchObject({ ok: false, message: 'history-not-installed' });
+  });
+
   it('creates a paper run with its own files and current state in the checkpoint', async () => {
     await seed();
     const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'BTC 突破', slug: 'btc-breakout' });
