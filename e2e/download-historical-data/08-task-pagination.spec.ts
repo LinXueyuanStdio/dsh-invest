@@ -5,7 +5,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openDownloads, shot } from './helpers.ts';
+import { closeMembers, openDownloads, openFirstMembers, shot } from './helpers.ts';
 
 const T0 = Date.UTC(2026, 9, 1);
 const T1 = Date.UTC(2026, 9, 7);
@@ -57,17 +57,19 @@ test.describe('US 历史数据下载 · 任务分页', () => {
     // 120 个标的聚合成一张 venue 卡；大组默认收起。
     await expect(page.getByTestId('downloads-venue-list')).toBeVisible();
     await expect(page.locator('[data-task-id]')).toHaveCount(0);
-    await page.locator('button[data-action="venue-members"]').click();
+    await openFirstMembers(page);
     await expect(page.locator('[data-testid="downloads-venue-members"] [data-task-id]')).toHaveCount(50, { timeout: 20_000 });
-    await expect(page.locator('button[data-action="venue-more"]')).toContainText(/还有 70|70 more/);
+    await expect(page.locator('button[data-action="venue-members-more"]')).toContainText(/还有 70|70 more/);
     await shot(page, testInfo, 's5-list');
 
-    await page.locator('button[data-action="venue-more"]').click();
+    await page.locator('button[data-action="venue-members-more"]').click();
     await expect(page.locator('[data-testid="downloads-venue-members"] [data-task-id]')).toHaveCount(100, { timeout: 20_000 });
     await shot(page, testInfo, 's5-pages');
 
+    await closeMembers(page);
     await page.getByTestId('downloads-task-search').fill('SYM119');
-    // 搜索把组缩到 1 个标的，自动展开。
+    // 搜索后主列表只剩一个市场；标的仍从抽屉看。
+    await openFirstMembers(page);
     await expect(page.locator('[data-testid="downloads-venue-members"] [data-task-id]')).toHaveCount(1);
     await expect(page.locator('[data-testid="downloads-venue-members"] [data-task-id]').first()).toContainText('SYM119USDT');
     await page.getByTestId('downloads-task-search').fill('NO-SUCH');

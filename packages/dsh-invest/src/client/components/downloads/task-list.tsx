@@ -37,6 +37,7 @@
  */
 
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
+import { createPortal } from 'react-dom';
 import { Search } from 'lucide-react';
 import { Button, Input, Pill, Tag } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { IntentState, IntentView } from '../../downloads-api.ts';
@@ -148,70 +149,49 @@ export function TaskList({
   const [query, setQuery] = useState('');
   const [stateFilter, setStateFilter] = useState<'all' | IntentState>('all');
   const [shown, setShown] = useState(PAGE_SIZE);
+  const [membersGroupId, setMembersGroupId] = useState<string | undefined>(undefined);
   const needle = query.trim().toLowerCase();
 
-  const activeTasks = useMemo(() => tasks.filter((task) => task.state !== 'done'), [tasks]);
   /*
-   * chip 数按 Intent 投影数，而不是首屏任务卡数：一个 5224 标的的 Intent 首屏
-   * 200 张卡可能都已 done，但整条任务仍 running，用任务卡数会出现 “All 0” 却有
-   * 4 张进行中 venue 卡。没有 intents（纯组件调用）时才退回任务卡。
+   * 统计单位是市场任务（group），不是标的卡，也不是当前加载的任务页。
+   * allGroups 用全部 Intent（含 done）；筛选只影响下面画哪些卡，不影响 chip 数。
    */
+  const memberTasksAll = useMemo(() => tasks.filter((task) =>
+    needle === '' || displaySymbol(task.symbol).toLowerCase().includes(needle)
+    || task.venue.toLowerCase().includes(needle)
+    || task.marketType.toLowerCase().includes(needle)), [needle, tasks]);
+  const allGroups = useMemo(() => groupTasksByVenue(memberTasksAll, intents), [memberTasksAll, intents]);
   const counts = useMemo(() => {
     const map = new Map<IntentState, number>();
-    const source = intents.length > 0 ? intents : tasks;
-    for (const item of source) {
-      if (item.state === 'done') continue;
-      map.set(item.state, (map.get(item.state) ?? 0) + 1);
-    }
+    for (const group of allGroups) map.set(group.state, (map.get(group.state) ?? 0) + 1);
     return map;
-  }, [intents, tasks]);
-  const activeCount = useMemo(
-    () => (intents.length > 0 ? intents.filter((intent) => intent.state !== 'done').length : activeTasks.length),
-    [intents, activeTasks.length],
-  );
+  }, [allGroups]);
+  const allCount = allGroups.length;
+  const doneCount = allGroups.filter((group) => group.state === 'done').length;
 
-  const visible = useMemo(() => {
-    const filtered = activeTasks.filter((task) =>
-      (stateFilter === 'all' || task.state === stateFilter)
-      && (needle === '' || displaySymbol(task.symbol).toLowerCase().includes(needle)
-        || task.venue.toLowerCase().includes(needle)
-        || task.marketType.toLowerCase().includes(needle)));
-    return [...filtered].sort((left, right) =>
-      STATE_ORDER.indexOf(left.state) - STATE_ORDER.indexOf(right.state)
-      || (left.venue < right.venue ? -1 : left.venue > right.venue ? 1 : 0)
-      || (left.marketType < right.marketType ? -1 : left.marketType > right.marketType ? 1 : 0)
-      || (left.symbol < right.symbol ? -1 : left.symbol > right.symbol ? 1 : 0));
-  }, [activeTasks, needle, stateFilter]);
-
+  const visibleIntents = useMemo(() => intents.filter((intent) =>
+    (stateFilter === 'all' || intent.state === stateFilter)
+    && (needle === '' || intent.venue.toLowerCase().includes(needle)
+      || intent.marketType.toLowerCase().includes(needle)
+      || intent.selector.symbols.some((symbol) => displaySymbol(symbol).toLowerCase().includes(needle)))),
+  [intents, needle, stateFilter]);
   const memberTasks = useMemo(() => tasks.filter((task) =>
     (stateFilter === 'all' || task.state === stateFilter)
     && (needle === '' || displaySymbol(task.symbol).toLowerCase().includes(needle)
       || task.venue.toLowerCase().includes(needle)
       || task.marketType.toLowerCase().includes(needle))), [needle, stateFilter, tasks]);
-
-  const visibleIntents = useMemo(() => intents.filter((intent) =>
-    intent.state !== 'done'
-    && (stateFilter === 'all' || intent.state === stateFilter)
-    && (needle === '' || intent.venue.toLowerCase().includes(needle)
-      || intent.marketType.toLowerCase().includes(needle)
-      || intent.selector.symbols.some((symbol) => displaySymbol(symbol).toLowerCase().includes(needle)))),
-  [intents, needle, stateFilter]);
-  /*
-   * 成员用**全部已加载任务**，不只 active：大组首屏 200 个标的可能都已 done，
-   * 只传 active 会让「展开标的」永远空。组状态仍由 Intent 投影决定。
-   */
   const groups = useMemo(
     () => groupTasksByVenue(memberTasks, visibleIntents).filter((group) => group.state !== 'done'),
     [memberTasks, visibleIntents],
   );
-  /*
-   * 进行中 venue 的成员 already 在展开区里；同一张 done 卡不能再出现在
-   * 「已完成」折叠区（DOM 里会重复，用户展开也会看到两份）。
-   */
-  const completedTasks = useMemo(() => {
-    const rendered = new Set(groups.flatMap((group) => group.tasks.map((task) => task.taskId)));
-    return tasks.filter((task) => task.state === 'done' && !rendered.has(task.taskId));
-  }, [groups, tasks]);
+  const doneGroups = useMemo(
+    () => allGroups.filter((group) => group.state === 'done' && (stateFilter === 'all' || stateFilter === 'done')),
+    [allGroups, stateFilter],
+  );
+  // 抽屉只存 groupId；读到新事实后按 id 重新取当前组，不能冻结打开时的快照。
+  const membersGroup = membersGroupId === undefined
+    ? undefined
+    : allGroups.find((group) => group.groupId === membersGroupId);
   const now = useNow(groups.length > 0);
 
   if (tasks.length === 0) {
@@ -277,9 +257,9 @@ export function TaskList({
             aria-pressed={stateFilter === 'all'}
             onClick={() => { setStateFilter('all'); restart(); }}
           >
-            {t('downloads.filter.all')} {activeCount}
+            {t('downloads.filter.all')} {allCount}
           </Pill>
-          {STATE_ORDER.filter((state) => state !== 'done').map((state) => {
+          {STATE_ORDER.map((state) => {
             const count = counts.get(state) ?? 0;
             if (count === 0) return null;
             return (
@@ -298,7 +278,7 @@ export function TaskList({
         </div>
       </div>
       {groups.length === 0 ? (
-        completedTasks.length > 0 && activeTasks.length === 0
+        doneCount > 0 && stateFilter !== 'done'
           ? <p className="dsh-invest-downloads-empty-body" data-testid="downloads-all-done">{t('downloads.allDone')}</p>
           : <p className="dsh-invest-downloads-empty-body" data-testid="downloads-task-nomatch">{t('downloads.noMatch')}</p>
       ) : (
@@ -314,6 +294,7 @@ export function TaskList({
               onResume={onResume}
               onRetry={onRetry}
               onDetail={onDetail}
+              onOpenMembers={(group) => { setMembersGroupId(group.groupId); }}
               rates={rates}
             />
           ))}
@@ -339,11 +320,31 @@ export function TaskList({
           {loadingMore ? t('downloads.loading') : t('downloads.moreServer')}
         </Button>
       ) : null}
-      {completedTasks.length === 0 ? null : (
+      {doneGroups.length === 0 ? null : (
         <details className="dsh-invest-downloads-completed" data-testid="downloads-task-settled">
-          <summary>{t('downloads.task.settled', { count: completedTasks.length })}</summary>
-          {cardsOf(completedTasks.slice(0, PAGE_SIZE))}
+          <summary>{t('downloads.task.settled', { count: doneGroups.length })}</summary>
+          <ul className="dsh-invest-downloads-venues">
+            {doneGroups.map((group) => (
+              <DoneVenueRow key={group.groupId} t={t} group={group} onOpenMembers={(item) => { setMembersGroupId(item.groupId); }} onDetail={onDetail} />
+            ))}
+          </ul>
         </details>
+      )}
+      {membersGroup === undefined ? null : (
+        <VenueMembersDrawer
+          t={t}
+          group={membersGroup}
+          now={now}
+          readOnly={readOnly}
+          onClose={() => { setMembersGroupId(undefined); }}
+          onPause={onPause}
+          onResume={onResume}
+          onRetry={onRetry}
+          onDetail={onDetail}
+          onLoadMore={onLoadMore}
+          hasMore={hasMore}
+          loadingMore={loadingMore}
+        />
       )}
     </section>
   );
@@ -361,47 +362,31 @@ interface VenueCardProps {
   readonly onRetry: (intentIds: readonly string[]) => void;
   readonly onDetail: (taskId: string) => void;
   readonly rates?: ReadonlyMap<string, number>;
+  readonly onOpenMembers: (group: VenueTaskView) => void;
 }
 
 function VenueCard({
-  t, group, now, readOnly, onPause, onResume, onRetry, onDetail, rates,
+  t, group, now, readOnly, onPause, onResume, onRetry, onOpenMembers,
 }: VenueCardProps): ReactElement {
-  // 小组默认展开；全市场那种 5000 标的的组默认收起，只留一张 venue 卡。
-  const [open, setOpen] = useState(group.tasks.length <= PAGE_SIZE);
-  const [shown, setShown] = useState(PAGE_SIZE);
-  useEffect(() => {
-    // 搜索/筛选把组缩到一屏时自动展开；大组仍保持收起。
-    if (group.tasks.length <= PAGE_SIZE) setOpen(true);
-  }, [group.tasks.length]);
   const actions = actionsOf(group.state);
-  const speed = group.intentIds.reduce((sum, id) => sum + (rates?.get(id) ?? 0), 0);
+  const speed = group.attemptsPerMinute;
   const lastAge = group.lastAttempt === undefined ? undefined : Math.max(0, now - group.lastAttempt.at);
-  const children = group.tasks.slice(0, shown);
-  const hiddenChildren = group.tasks.length - children.length;
   return (
     <li className="dsh-invest-downloads-venue" data-venue={group.venue} data-state={group.state}>
       <div className="dsh-invest-downloads-venue-head">
-        <button
-          type="button"
-          className="dsh-invest-downloads-venue-title"
-          data-action="venue-toggle"
-          aria-expanded={open}
-          onClick={() => { setOpen((value) => !value); }}
-        >
+        <div className="dsh-invest-downloads-venue-title">
           <span className="dsh-invest-downloads-venue-name">{group.venue}</span>
           <span className="dsh-invest-downloads-venue-sub">{group.marketTypes.join(' / ')}</span>
-        </button>
+        </div>
         <Tag tone={tagToneOf(group.state)} className="dsh-invest-downloads-state">
           {t(`downloads.state.${group.state}`)}
         </Tag>
       </div>
       <p className="dsh-invest-downloads-venue-counts">
-        {t('downloads.group.counts', { symbols: group.symbolCount, active: group.activeTasks.length > 0 ? group.activeTasks.length : group.intentIds.length })}
+        {t('downloads.group.counts', { symbols: group.symbolCount, active: group.intentIds.length })}
         {' · '}
-        {speed > 0
-          ? t('downloads.group.speed', { rate: String(Math.max(1, Math.round(speed))) })
-          : t('downloads.group.measuring')}
-        {lastAge === undefined ? '' : ` · ${t('downloads.group.recent', { duration: formatDuration(lastAge) })}`}
+        {speed > 0 ? `${t('downloads.group.speed', { rate: String(Math.round(speed)) })} · ` : ''}
+        {lastAge === undefined ? '' : t('downloads.group.recent', { duration: formatDuration(lastAge) })}
       </p>
       {group.state === 'blocked' && group.reason !== undefined ? (
         <p className="dsh-invest-downloads-reason" data-reason={group.reason}>{t(`downloads.reason.${group.reason}`)}</p>
@@ -437,42 +422,116 @@ function VenueCard({
               {t('downloads.retry')}
             </Button>
           ) : null}
-          <Button variant="outline" size="sm" data-action="venue-members" onClick={() => { setOpen((value) => !value); }}>
-            {open ? t('downloads.group.collapse') : t('downloads.group.expand')}
+          <Button variant="outline" size="sm" data-action="venue-members" onClick={() => { onOpenMembers(group); }}>
+            {t('downloads.group.expand')}
           </Button>
         </span>
       </div>
-      {open ? (
-        <div className="dsh-invest-downloads-venue-members" data-testid="downloads-venue-members">
-          <ul className="dsh-invest-downloads-cards">
-            {children.map((task) => (
-              <TaskCard
-                key={task.taskId}
-                t={t}
-                task={task}
-                now={now}
-                readOnly={readOnly}
-                onPause={onPause}
-                onResume={onResume}
-                onRetry={onRetry}
-                onDetail={onDetail}
-              />
-            ))}
-          </ul>
-          {hiddenChildren <= 0 ? null : (
-            <Button
-              variant="outline"
-              size="sm"
-              data-action="venue-more"
-              onClick={() => { setShown((current) => current + PAGE_SIZE); }}
-            >
-              {t('downloads.group.more', { count: hiddenChildren })}
-            </Button>
-          )}
-        </div>
-      ) : null}
     </li>
   );
+}
+
+/** 已完成市场：只画市场行，不把成员标的铺进主列表。 */
+function DoneVenueRow({ t, group, onOpenMembers, onDetail }: {
+  readonly t: Translate;
+  readonly group: VenueTaskView;
+  readonly onOpenMembers: (group: VenueTaskView) => void;
+  readonly onDetail: (taskId: string) => void;
+}): ReactElement {
+  return (
+    <li className="dsh-invest-downloads-done-venue" data-venue={group.venue} data-state="done">
+      <div className="dsh-invest-downloads-done-name">
+        <strong>{group.venue}</strong>
+        <span>{group.marketTypes.join(' / ')} · {group.symbolCount.toLocaleString()} 个标的</span>
+      </div>
+      <div className="dsh-invest-downloads-progress">
+        <span className="dsh-invest-downloads-progress-fill" style={{ width: `${group.coveragePct}%` }} />
+      </div>
+      <span className="dsh-invest-downloads-pct">{group.coveragePct}%</span>
+      <Tag tone="success" className="dsh-invest-downloads-state">{t('downloads.state.done')}</Tag>
+      <Button size="sm" variant="outline" data-action="done-detail" disabled={group.tasks.length === 0} onClick={() => {
+        const task = group.tasks[0];
+        if (task !== undefined) onDetail(task.taskId);
+      }}>
+        {t('downloads.detail.open')}
+      </Button>
+      <Button size="sm" variant="outline" data-action="venue-members" onClick={() => { onOpenMembers(group); }}>
+        {t('downloads.group.expand')}
+      </Button>
+    </li>
+  );
+}
+
+interface VenueMembersDrawerProps {
+  readonly t: Translate;
+  readonly group: VenueTaskView;
+  readonly now: number;
+  readonly readOnly: boolean;
+  readonly onClose: () => void;
+  readonly onPause: (intentIds: readonly string[]) => void;
+  readonly onResume: (intentIds: readonly string[]) => void;
+  readonly onRetry: (intentIds: readonly string[]) => void;
+  readonly onDetail: (taskId: string) => void;
+  readonly onLoadMore?: () => void;
+  readonly hasMore: boolean;
+  readonly loadingMore: boolean;
+}
+
+function VenueMembersDrawer({
+  t, group, now, readOnly, onClose, onPause, onResume, onRetry, onDetail,
+  onLoadMore, hasMore, loadingMore,
+}: VenueMembersDrawerProps): ReactElement {
+  const [query, setQuery] = useState('');
+  const [shown, setShown] = useState(PAGE_SIZE);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => { if (event.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('keydown', onKey); };
+  }, [onClose]);
+  const needle = query.trim().toLowerCase();
+  const rows = group.tasks.filter((task) => needle === ''
+    || displaySymbol(task.symbol).toLowerCase().includes(needle));
+  const page = rows.slice(0, shown);
+  const more = rows.length - page.length;
+  return createPortal(
+    <div className="dsh-invest-downloads-drawer-backdrop" onClick={onClose}>
+      <aside className="dsh-invest-downloads-drawer" role="dialog" aria-modal="true"
+        data-testid="downloads-venue-members" onClick={(event) => { event.stopPropagation(); }}>
+        <div className="dsh-invest-downloads-drawer-head">
+          <div>
+            <h3>{group.venue} · {group.marketTypes.join(' / ')}</h3>
+            <p>{t('downloads.group.memberSummary', { symbols: group.symbolCount, loaded: group.tasks.length })}</p>
+          </div>
+          <Button size="sm" variant="outline" data-action="venue-members-close" onClick={onClose}>
+            {t('downloads.close')}
+          </Button>
+        </div>
+        <div className="dsh-invest-downloads-drawer-tools">
+          <Input type="search" icon={<Search size={12} aria-hidden="true" />}
+            aria-label={t('downloads.search')} placeholder={t('downloads.search')}
+            value={query} onChange={(event) => { setQuery(event.target.value); setShown(PAGE_SIZE); }} />
+        </div>
+        <div className="dsh-invest-downloads-drawer-body">
+          {page.length === 0 ? <p className="dsh-invest-downloads-empty-body">{t('downloads.noMatch')}</p> : (
+            <ul className="dsh-invest-downloads-cards">
+              {page.map((task) => (
+                <TaskCard key={task.taskId} t={t} task={task} now={now} readOnly={readOnly}
+                  onPause={onPause} onResume={onResume} onRetry={onRetry} onDetail={onDetail} />
+              ))}
+            </ul>
+          )}
+          {more > 0 ? (
+            <Button variant="outline" size="sm" data-action="venue-members-more" onClick={() => { setShown((n) => n + PAGE_SIZE); }}>
+              {t('downloads.group.more', { count: more })}
+            </Button>
+          ) : hasMore && onLoadMore !== undefined ? (
+            <Button variant="outline" size="sm" data-action="venue-members-server" disabled={loadingMore} onClick={onLoadMore}>
+              {loadingMore ? t('downloads.loading') : t('downloads.moreServer')}
+            </Button>
+          ) : null}
+        </div>
+      </aside>
+    </div>, document.body);
 }
 
 function tagToneOf(state: IntentState): 'danger' | 'warning' | 'info' | 'success' | 'neutral' {

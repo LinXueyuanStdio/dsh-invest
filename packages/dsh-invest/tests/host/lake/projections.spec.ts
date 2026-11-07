@@ -586,8 +586,8 @@ describe('projectIntent 输出形状', () => {
     });
 
     expect(Object.keys(view).sort()).toEqual([
-      'coveragePct', 'createdAt', 'degraded', 'id', 'kinds', 'marketType', 'selector',
-      'seriesDone', 'seriesTotal', 'startedAt', 'state', 'target', 'tfs', 'venue',
+      'attemptsPerMinute', 'coveragePct', 'createdAt', 'degraded', 'id', 'kinds', 'marketType',
+      'selector', 'seriesDone', 'seriesTotal', 'startedAt', 'state', 'target', 'tfs', 'venue',
     ]);
     // 没有 settlement / attempt 时不能凭空出现完成时间与原因。
     expect('finishedAt' in view).toBe(false);

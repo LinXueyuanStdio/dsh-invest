@@ -137,3 +137,46 @@ export async function resetDownloads(page: Page): Promise<void> {
 export function activeTab(page: Page): Locator {
   return page.getByRole('tab', { selected: true });
 }
+
+/** 主列表是市场卡；标的在抽屉里。打开第一个可见市场的标的抽屉。 */
+export async function openFirstMembers(page: Page): Promise<void> {
+  // 优先点进行中市场里的按钮；没有时再点已完成折叠区里的（openDoneMembers 会先展开）。
+  const active = page.locator('[data-testid="downloads-venue-list"] button[data-action="venue-members"]:visible').first();
+  const button = (await active.count()) > 0
+    ? active
+    : page.locator('button[data-action="venue-members"]:visible').first();
+  await button.click();
+  await expect(page.getByTestId('downloads-venue-members')).toBeVisible({ timeout: 20_000 });
+}
+
+/** 关闭标的抽屉，回到市场列表。 */
+export async function closeMembers(page: Page): Promise<void> {
+  const close = page.locator('button[data-action="venue-members-close"]:visible').first();
+  if (await close.count() > 0) {
+    await close.click();
+    await expect(page.getByTestId('downloads-venue-members')).toBeHidden({ timeout: 10_000 });
+  }
+}
+
+/** 全部完成的场景：先展开「已完成」市场折叠区，再打开第一个市场标的。 */
+export async function openDoneMembers(page: Page): Promise<void> {
+  const settled = page.getByTestId('downloads-task-settled');
+  if (await settled.count() > 0) {
+    // 原生 details.open 比点 summary 更确定；某些布局下 summary 点击被行内元素吞掉。
+    await settled.evaluate((element) => {
+      if (element instanceof HTMLDetailsElement) element.open = true;
+    });
+    await page.waitForTimeout(100);
+  }
+  await openFirstMembers(page);
+}
+
+/** 展开已完成市场，点第一个市场的「详情」。 */
+export async function openDoneDetail(page: Page): Promise<void> {
+  const settled = page.getByTestId('downloads-task-settled');
+  await settled.evaluate((element) => {
+    if (element instanceof HTMLDetailsElement) element.open = true;
+  });
+  await page.locator('button[data-action="done-detail"]').first().click({ force: true });
+  await expect(page.getByTestId('downloads-task-detail')).toBeVisible({ timeout: 20_000 });
+}

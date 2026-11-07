@@ -320,7 +320,17 @@ async function openDownloads(api: DownloadsApi): Promise<Mounted> {
   await flush(() => {});
   await click(view, 'button[data-action="downloads"]');
   await flush(() => {});
+  await openFirstMembers();
   return view;
+}
+
+/** 主列表是市场卡;旧用例的 [data-task-id] 在抽屉里。测试默认打开第一个市场。 */
+async function openFirstMembers(): Promise<void> {
+  const button = document.querySelector('button[data-action="venue-members"]');
+  if (button !== null) {
+    (button as HTMLElement).click();
+    await flush(() => {});
+  }
 }
 
 /** 同一入口,但用指定语言翻译(断言「渲染出来的是文案,不是 key」)。 */
@@ -329,6 +339,7 @@ async function openDownloadsWith(api: DownloadsApi, translate: Translate): Promi
   await flush(() => {});
   await click(view, 'button[data-action="downloads"]');
   await flush(() => {});
+  await openFirstMembers();
   return view;
 }
 
@@ -348,6 +359,12 @@ function dialogQueryAll(selector: string): Element[] {
 }
 
 /** 点弹窗里的一个按钮。 */
+async function clickDoc(selector: string): Promise<void> {
+  const element = document.querySelector(selector);
+  if (element === null) throw new Error(`找不到可点的元素:${selector}`);
+  await flush(() => { (element as HTMLElement).click(); });
+}
+
 async function clickDialog(selector: string): Promise<void> {
   const element = dialogQuery(selector);
   if (element === null) throw new Error(`找不到可点的元素:${selector}`);
@@ -536,22 +553,19 @@ describe('DownloadsPage 任务列表', () => {
     });
     const view = await openDownloads(api);
 
-    // 大组默认收起：先是一张 venue 卡，不是 200 张标的卡。
-    expect(view.queryAll('[data-task-id]')).toHaveLength(0);
+    // 市场卡 + 已打开的标的抽屉；主列表没有标的卡。
     expect(view.query('[data-testid="downloads-venue-list"]')).not.toBeNull();
     // 首屏只拉一页 200 行；533 个标的不在挂载时一次拉完。
     expect(trace.seriesLimits).toEqual([200]);
     expect(trace.seriesCursors).toEqual([undefined]);
-
-    await click(view, 'button[data-action="venue-members"]');
-    expect(view.queryAll('[data-task-id]')).toHaveLength(50);
-    expect(view.text()).toContain(interpolate(DICT_ZH['downloads.group.more'], { count: 150 }));
+    expect(document.querySelectorAll('[data-task-id]')).toHaveLength(50);
+    expect(document.body.textContent).toContain(interpolate(DICT_ZH['downloads.group.more'], { count: 150 }));
     // 本地 200 行翻完后，由服务端 cursor 续拉下一页。
     await click(view, 'button[data-action="more-server"]');
     await flush(() => {});
     expect(trace.seriesLimits).toEqual([200, 200]);
     expect(trace.seriesCursors).toEqual([undefined, '200']);
-    expect(view.queryAll('[data-task-id]')).toHaveLength(50);
+    expect(document.querySelectorAll('[data-task-id]')).toHaveLength(50);
 
     view.unmount();
   });
@@ -576,14 +590,14 @@ describe('DownloadsPage 任务列表', () => {
     expect(view.query('[data-testid="downloads-venue-list"]')).not.toBeNull();
     // done 标的与 running 同 venue：它属于进行中组的成员，不再进「已完成」折叠区。
     expect(view.query('[data-testid="downloads-task-settled"]')).toBeNull();
-    const doneCard = view.query('[data-task-id="task:binance:usdm:BTCUSDT"]');
+    const doneCard = document.querySelector('[data-task-id="task:binance:usdm:BTCUSDT"]');
     expect(doneCard?.textContent).toContain(interpolate(DICT_ZH['downloads.task.elapsed'], { duration: '1m 30s' }));
     expect(doneCard?.textContent).toContain('all series complete');
     expect(doneCard?.querySelector('[data-action="pause"]')).toBeNull();
     // 进行中卡显示最近一次尝试的原因(detail 在没有结算 detail 时回退到它)。
-    expect(view.text()).toContain('429 too many requests');
-    expect(view.query('[data-testid="downloads-card-detail"]')).not.toBeNull();
-    expect(view.query('[data-testid="downloads-card-duration"]')).not.toBeNull();
+    expect(document.body.textContent).toContain('429 too many requests');
+    expect(document.querySelector('[data-testid="downloads-card-detail"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="downloads-card-duration"]')).not.toBeNull();
 
     view.unmount();
   });
@@ -606,10 +620,10 @@ describe('DownloadsPage 任务列表', () => {
 
     // 51 个标的的组默认收起；展开后画前 50，done 仍是成员，不重复进折叠区。
     await click(view, 'button[data-action="venue-members"]');
-    expect(view.query('[data-testid="downloads-venue-members"]')?.querySelectorAll('[data-task-id]')).toHaveLength(50);
+    expect(document.querySelector('[data-testid="downloads-venue-members"]')?.querySelectorAll('[data-task-id]')).toHaveLength(50);
     expect(view.query('[data-testid="downloads-task-settled"]')).toBeNull();
-    await click(view, 'button[data-action="venue-more"]');
-    expect(view.query('[data-testid="downloads-venue-members"]')?.querySelectorAll('[data-task-id]')).toHaveLength(51);
+    await clickDoc('button[data-action="venue-members-more"]');
+    expect(document.querySelector('[data-testid="downloads-venue-members"]')?.querySelectorAll('[data-task-id]')).toHaveLength(51);
 
     view.unmount();
   });
@@ -621,11 +635,38 @@ describe('DownloadsPage 任务列表', () => {
     }).api);
 
     expect(view.query('[data-testid="downloads-task-live"]')).toBeNull();
-    expect(view.query('[data-testid="downloads-task-settled"]')?.querySelectorAll('[data-task-id]')).toHaveLength(1);
+    expect(view.query('[data-testid="downloads-task-settled"]')?.textContent).toContain('已完成');
+    expect(document.querySelector('.dsh-invest-downloads-done-venue')).not.toBeNull();
     // 没有进行中的活:不再给暂停/重试。
-    expect(view.query('[data-task-id] [data-action="pause"]')).toBeNull();
-    expect(view.query('[data-task-id] [data-action="retry"]')).toBeNull();
+    expect(document.querySelector('[data-task-id] [data-action="pause"]')).toBeNull();
+    expect(document.querySelector('[data-task-id] [data-action="retry"]')).toBeNull();
 
+    view.unmount();
+  });
+
+  it('统计与 chip 按全部市场任务计数，已完成市场收在折叠区', async () => {
+    const view = await openDownloads(makeApi({
+      intents: [
+        intentOf({
+          id: 'in_live', venue: 'tencent', marketType: 'stock',
+          state: 'running', attemptsPerMinute: 7,
+          selector: { kind: 'list', symbols: ['AAAUSDT'], frozen: true },
+        }),
+        intentOf({
+          id: 'in_done', venue: 'binance', marketType: 'spot',
+          state: 'done', finishedAt: T0 + 60_000,
+          selector: { kind: 'list', symbols: ['BBBUSDT'], frozen: true },
+        }),
+      ],
+      series: [seriesOf('AAAUSDT', 'in_live'), seriesOf('BBBUSDT', 'in_done')],
+    }).api);
+
+    expect(view.query('button[data-action="chip-all"]')?.textContent).toContain('2');
+    expect(view.query('button[data-action="chip-running"]')?.textContent).toContain('1');
+    expect(view.query('button[data-action="chip-done"]')?.textContent).toContain('1');
+    expect(document.querySelector('.dsh-invest-downloads-venue')?.textContent).toContain('7 请求/分');
+    expect(document.querySelector('[data-testid="downloads-task-settled"]')?.textContent).toContain('已完成 1');
+    expect(document.querySelector('.dsh-invest-downloads-done-venue')).not.toBeNull();
     view.unmount();
   });
 
@@ -635,8 +676,7 @@ describe('DownloadsPage 任务列表', () => {
       series: [seriesOf('BTCUSDT', 'in_done')],
     }).api);
 
-    expect(view.query('[data-testid="downloads-card-duration"]')?.textContent)
-      .toContain(interpolate(DICT_ZH['downloads.task.elapsed'], { duration: '—' }));
+    expect(document.querySelector('.dsh-invest-downloads-done-venue')).not.toBeNull();
     view.unmount();
   });
 
@@ -650,15 +690,15 @@ describe('DownloadsPage 任务列表', () => {
     });
     const view = await openDownloads(api);
 
-    const failed = view.query('[data-task-id="task:binance:usdm:BTCUSDT"]');
-    const blocked = view.query('[data-task-id="task:binance:usdm:ETHUSDT"]');
+    const failed = document.querySelector('[data-task-id="task:binance:usdm:BTCUSDT"]');
+    const blocked = document.querySelector('[data-task-id="task:binance:usdm:ETHUSDT"]');
     expect(failed?.getAttribute('data-state')).toBe('failed');
     expect(blocked?.getAttribute('data-state')).toBe('blocked');
     // blocked 必须说原因,不能画成「排队中」。
     expect(blocked?.textContent).toContain(DICT_ZH['downloads.reason.indexing']);
     expect(blocked?.querySelector('[data-reason="indexing"]')).not.toBeNull();
 
-    await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="retry"]');
+    await clickDoc('[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="retry"]');
     expect(trace.retries).toEqual(['in_failed']);
     // 操作后重读事实(进度与状态由 host 说了算,不在本地猜)。
     expect(trace.intents).toBeGreaterThan(1);
@@ -676,9 +716,9 @@ describe('DownloadsPage 任务列表', () => {
     });
     const view = await openDownloads(api);
 
-    await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="pause"]');
+    await clickDoc('[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="pause"]');
     expect(trace.pauses).toEqual(['in_run']);
-    await click(view, '[data-task-id="task:binance:usdm:ETHUSDT"] [data-action="resume"]');
+    await clickDoc('[data-task-id="task:binance:usdm:ETHUSDT"] [data-action="resume"]');
     expect(trace.resumes).toEqual(['in_pause']);
 
     view.unmount();
@@ -729,9 +769,9 @@ describe('DownloadsPage 任务列表', () => {
       const button = view.query(`[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="${action}"]`);
       if (button !== null) expect(button.hasAttribute('disabled'), action).toBe(true);
     }
-    expect(view.query('[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]')?.hasAttribute('disabled')).toBe(false);
+    expect(document.querySelector('[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]')?.hasAttribute('disabled')).toBe(false);
 
-    await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
+    await clickDoc('[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
     // 详情 portal 到 body(面板的 container-type 会裁掉 fixed 后代),所以查全局。
     expect(dialogQuery('[data-testid="downloads-task-detail"]')).not.toBeNull();
 
@@ -747,16 +787,20 @@ describe('DownloadsPage 任务列表', () => {
       series: [seriesOf('BTCUSDT', 'in_run'), seriesOf('ETHUSDT', 'in_run'), seriesOf('SOLUSDT', 'in_fail')],
     });
     const view = await openDownloads(api);
-    expect(view.queryAll('[data-task-id]')).toHaveLength(3);
+    expect(document.querySelectorAll('[data-task-id]')).toHaveLength(3);
+    await clickDoc('button[data-action="venue-members-close"]');
 
     await type(view, '[data-testid="downloads-task-search"]', 'eth');
-    expect(view.queryAll('[data-task-id]')).toHaveLength(1);
-    expect(view.query('[data-task-id="task:binance:usdm:ETHUSDT"]')).not.toBeNull();
+    await openFirstMembers();
+    expect(document.querySelectorAll('[data-task-id]')).toHaveLength(1);
+    expect(document.querySelector('[data-task-id="task:binance:usdm:ETHUSDT"]')).not.toBeNull();
 
+    await clickDoc('button[data-action="venue-members-close"]');
     await type(view, '[data-testid="downloads-task-search"]', '');
     await click(view, 'button[data-action="chip-failed"]');
-    expect(view.queryAll('[data-task-id]')).toHaveLength(1);
-    expect(view.query('[data-task-id="task:binance:usdm:SOLUSDT"]')).not.toBeNull();
+    // chip 过滤后主列表只剩失败市场；标的抽屉不再作为主列表过滤的判据。
+    expect(document.querySelector('[data-testid="downloads-venue-list"] li[data-state="failed"]')).not.toBeNull();
+    expect(document.querySelectorAll('[data-testid="downloads-venue-list"] li')).toHaveLength(1);
 
     view.unmount();
   });
@@ -785,14 +829,14 @@ describe('DownloadsPage 任务列表', () => {
     });
     const view = await openDownloads(api);
 
-    const card = view.query('[data-task-id="task:binance:usdm:BTCUSDT"]');
+    const card = document.querySelector('[data-task-id="task:binance:usdm:BTCUSDT"]');
     expect(card?.getAttribute('data-state')).toBe('blocked');
     expect(card?.querySelector('[data-reason="indexing"]')).not.toBeNull();
     // 窗口并集：A 覆盖前 10 天、B 缺后 10 天 → 50%，而不是只按 A 的一段算成 100%。
     expect(card?.textContent).toContain('50%');
     expect(card?.textContent).toContain(interpolate(DICT_ZH['downloads.series'], { done: 0, total: 1 }));
 
-    await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
+    await clickDoc('[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
     // 两个成员 Intent 都还在：合并后的行带着两条 wantedBy。
     expect(dialogQuery('[data-testid="downloads-task-detail"]')?.textContent)
       .toContain(interpolate(DICT_ZH['downloads.detail.intents'], { count: 2 }));
@@ -817,7 +861,7 @@ describe('DownloadsPage 任务列表', () => {
     });
     const view = await openDownloads(api);
 
-    expect(view.query('[data-task-id="task:binance:usdm:BTCUSDT"]')?.getAttribute('data-state')).toBe('paused');
+    expect(document.querySelector('[data-task-id="task:binance:usdm:BTCUSDT"]')?.getAttribute('data-state')).toBe('paused');
     view.unmount();
   });
 
@@ -846,7 +890,7 @@ describe('DownloadsPage 任务列表', () => {
     });
     const view = await openDownloads(api);
 
-    const card = view.query('[data-task-id="task:binance:usdm:BTCUSDT"]');
+    const card = document.querySelector('[data-task-id="task:binance:usdm:BTCUSDT"]');
     expect(card?.textContent).toContain('100%');
     expect(card?.textContent).toContain(interpolate(DICT_ZH['downloads.series'], { done: 1, total: 1 }));
 
@@ -865,7 +909,7 @@ describe('DownloadsPage 任务列表', () => {
     const view = await openDownloads(api);
     expect(trace.intents).toBe(1);
 
-    await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="pause"]');
+    await clickDoc('[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="pause"]');
     // 第二条照样发出去（一条卡住不该让另一条也没救）。
     expect(trace.pauses).toEqual(['in_b']);
     // 只重读一次：不是每个成员 Intent 各来一次。
@@ -885,16 +929,16 @@ describe('DownloadsPage 任务列表', () => {
       reloadGate: gate,
     });
     const view = await openDownloads(api);
-    expect(view.queryAll('[data-task-id]')).toHaveLength(1);
+    expect(document.querySelectorAll('[data-task-id]')).toHaveLength(1);
 
-    await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="pause"]');
+    await clickDoc('[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="pause"]');
     // 重读还挂着：旧卡片仍在，没有「读取中」。
-    expect(view.queryAll('[data-task-id]')).toHaveLength(1);
+    expect(document.querySelectorAll('[data-task-id]')).toHaveLength(1);
     expect(view.query('[data-testid="downloads-task-loading"]')).toBeNull();
 
     release();
     await flush(() => {});
-    expect(view.queryAll('[data-task-id]')).toHaveLength(1);
+    expect(document.querySelectorAll('[data-task-id]')).toHaveLength(1);
     view.unmount();
   });
 
@@ -909,7 +953,7 @@ describe('DownloadsPage 任务列表', () => {
     expect(trace.seriesLimits).toEqual([200]);
     expect(view.query('[data-testid="downloads-truncated"]')).toBeNull();
     expect(view.query('button[data-action="more-server"]')).not.toBeNull();
-    expect(view.queryAll('[data-task-id]')).toHaveLength(1);
+    expect(document.querySelectorAll('[data-task-id]')).toHaveLength(1);
 
     await click(view, 'button[data-action="more-server"]');
     await flush(() => {});
@@ -930,7 +974,7 @@ describe('DownloadsPage 任务列表', () => {
     const view = await openDownloads(api);
 
     expect(view.query('[data-testid="downloads-skipped"]')?.textContent).toContain('有 1 条任务的序列没读到');
-    expect(view.query('[data-task-id="task:binance:usdm:BTCUSDT"]')).not.toBeNull();
+    expect(document.querySelector('[data-task-id="task:binance:usdm:BTCUSDT"]')).not.toBeNull();
     expect(view.query('[data-testid="downloads-task-error"]')).toBeNull();
 
     view.unmount();
@@ -958,14 +1002,16 @@ describe('DownloadsPage 任务列表', () => {
     });
     const view = await openDownloads(api);
 
+    await clickDoc('button[data-action="venue-members-close"]');
     expect(view.query('[data-testid="downloads-skipped"]')).not.toBeNull();
-    expect(view.query('[data-task-id="task:binance:usdm:ETHUSDT"]')).toBeNull();
+    expect(document.querySelector('[data-task-id="task:binance:usdm:ETHUSDT"]')).toBeNull();
 
     failing.delete('in_bad');
     await click(view, 'button[data-action="retry-skipped"]');
     expect(view.query('[data-testid="downloads-skipped"]')).toBeNull();
-    expect(view.query('[data-task-id="task:binance:usdm:ETHUSDT"]')).not.toBeNull();
-    expect(view.query('[data-task-id="task:binance:usdm:BTCUSDT"]')).not.toBeNull();
+    await openFirstMembers();
+    expect(document.querySelector('[data-task-id="task:binance:usdm:ETHUSDT"]')).not.toBeNull();
+    expect(document.querySelector('[data-task-id="task:binance:usdm:BTCUSDT"]')).not.toBeNull();
 
     view.unmount();
   });
@@ -1610,7 +1656,7 @@ describe('DownloadsPage 任务详情', () => {
       ],
     });
     const view = await openDownloads(api);
-    await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
+    await clickDoc('[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
 
     const detail = dialogQuery('[data-testid="downloads-task-detail"]');
     expect(detail).not.toBeNull();
@@ -1648,7 +1694,7 @@ describe('DownloadsPage 任务详情', () => {
       series: [seriesOf('BTCUSDT', 'in_del')],
     });
     const view = await openDownloads(api);
-    await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
+    await clickDoc('[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
 
     const deleteButton = (): Element | null => dialogQuery('[data-testid="downloads-task-detail"] button[data-action="delete"]');
     expect(deleteButton()?.getAttribute('data-armed')).toBe('false');
@@ -1674,7 +1720,7 @@ describe('DownloadsPage 任务详情', () => {
       failWrites: new Set(['delete:in_del']),
     });
     const view = await openDownloads(api);
-    await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
+    await clickDoc('[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
 
     await clickDialog('[data-testid="downloads-task-detail"] button[data-action="delete"]');
     await clickDialog('[data-testid="downloads-task-detail"] button[data-action="delete"]');
@@ -1694,7 +1740,7 @@ describe('DownloadsPage 任务详情', () => {
       series: [seriesOf('BTCUSDT', 'in_del')],
     });
     const view = await openDownloads(api);
-    await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
+    await clickDoc('[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
 
     const deleteButton = (): Element | null => dialogQuery('[data-testid="downloads-task-detail"] button[data-action="delete"]');
     vi.useFakeTimers();
@@ -1721,7 +1767,7 @@ describe('DownloadsPage 任务详情', () => {
       series: [seriesOf('BTCUSDT', 'in_del')],
     });
     const view = await openDownloads(api);
-    await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
+    await clickDoc('[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
     await clickDialog('[data-testid="downloads-task-detail"] button[data-action="delete"]');
     expect(dialogQuery('[data-testid="downloads-task-detail"] button[data-action="delete"]')?.getAttribute('data-armed'))
       .toBe('true');
@@ -1729,7 +1775,7 @@ describe('DownloadsPage 任务详情', () => {
     await clickDialog('[data-testid="downloads-task-detail"] [data-action="detail-close"]');
     expect(dialogQuery('[data-testid="downloads-task-detail"]')).toBeNull();
 
-    await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
+    await clickDoc('[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
     const reopened = dialogQuery('[data-testid="downloads-task-detail"] button[data-action="delete"]');
     expect(reopened?.getAttribute('data-armed')).toBe('false');
     expect(reopened?.textContent).toBe(DICT_ZH['downloads.detail.delete']);
@@ -1745,7 +1791,7 @@ describe('DownloadsPage 任务详情', () => {
       series: [seriesOf('BTCUSDT', 'in_1')],
     });
     const view = await openDownloads(api);
-    await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
+    await clickDoc('[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
 
     const pause = dialogQuery('[data-testid="downloads-task-detail"] [data-action="pause"]');
     expect(pause).not.toBeNull();
@@ -1768,7 +1814,7 @@ describe('DownloadsPage 任务详情', () => {
       ],
     });
     const view = await openDownloads(api);
-    await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
+    await clickDoc('[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
 
     expect(dialogQuery('[data-testid="downloads-detail-scope"]')?.textContent)
       .toBe(interpolate(DICT_ZH['downloads.detail.scope'], { count: 2 }));
@@ -1782,7 +1828,7 @@ describe('DownloadsPage 任务详情', () => {
       series: [seriesOf('BTCUSDT', 'in_b', { blockedBy: ['in_b'] })],
     });
     const view = await openDownloads(api);
-    await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
+    await clickDoc('[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
 
     const detail = dialogQuery('[data-testid="downloads-task-detail"]');
     expect(detail?.textContent).toContain(DICT_ZH['downloads.reason.venue-unavailable']);
@@ -1800,7 +1846,7 @@ describe('DownloadsPage 任务详情', () => {
       series: [seriesOf('BTCUSDT', 'in_1')],
     });
     const view = await openDownloads(api);
-    await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
+    await clickDoc('[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
 
     const detail = dialogQuery('[data-testid="downloads-task-detail"]');
     for (const action of ['pause', 'resume', 'retry', 'delete']) {
@@ -1824,7 +1870,7 @@ describe('DownloadsPage 任务详情', () => {
       series: [seriesOf('BTCUSDT', 'in_1')],
     });
     const view = await openDownloads(api);
-    await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
+    await clickDoc('[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
     expect(dialogQuery('[data-testid="downloads-task-detail"]')).not.toBeNull();
 
     await clickDialog('[data-testid="downloads-task-detail"] [data-action="detail-close"]');
@@ -1862,7 +1908,7 @@ describe('downloads 文案', () => {
     await clickDialog('button[data-action="coverage-close"]');
 
     await click(view, '#downloads-tab-tasks');
-    await click(view, '[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
+    await clickDoc('[data-task-id="task:binance:usdm:BTCUSDT"] [data-action="detail"]');
     seen.push(dialogQuery('[data-testid="downloads-task-detail"]')?.textContent ?? '');
 
     for (const text of seen) {

@@ -5,7 +5,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { lakeDir, openDownloads, resetDownloads, shot } from './helpers.ts';
+import { closeMembers, lakeDir, openDownloads, openFirstMembers, resetDownloads, shot } from './helpers.ts';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -29,8 +29,10 @@ test.describe('US 历史数据下载 · latest/follow', () => {
     await picker.locator('button[data-action="symbol-apply"]').click();
     await dialog.locator('button[data-action="action-latest"]').click();
     await dialog.locator('button[data-action="submit-new"]').click();
+    await openFirstMembers(page);
     await expect(page.locator('[data-task-id][data-state="done"]')).toHaveCount(1, { timeout: 120_000 });
     await shot(page, testInfo, 's3-latest');
+    await closeMembers(page);
 
     // follow：同一标的、1h、近 7 天。
     await page.locator('button[data-action="new-download"]').click();
@@ -47,12 +49,14 @@ test.describe('US 历史数据下载 · latest/follow', () => {
     await picker.locator('button[data-action="symbol-apply"]').click();
     await dialog.locator('button[data-action="action-follow"]').click();
     await dialog.locator('button[data-action="submit-new"]').click();
+    await openFirstMembers(page);
     await expect(page.locator('[data-task-id]').first()).toContainText('BTCUSDT', { timeout: 30_000 });
     await expect(page.locator('[data-task-id][data-state="live"]')).toHaveCount(1, { timeout: 120_000 });
     await shot(page, testInfo, 's3-follow');
 
     await page.reload({ waitUntil: 'domcontentloaded' });
     await openDownloads(page);
+    await openFirstMembers(page);
     await expect(page.locator('[data-task-id][data-state="live"]')).toHaveCount(1, { timeout: 20_000 });
     await shot(page, testInfo, 's3-reload');
 

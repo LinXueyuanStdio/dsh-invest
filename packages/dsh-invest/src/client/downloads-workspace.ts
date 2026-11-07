@@ -109,6 +109,7 @@ export interface VenueTaskView {
   readonly startedAt: number;
   readonly lastAttempt?: AttemptSummary;
   readonly detail?: string;
+  readonly attemptsPerMinute: number;
 }
 
 /**
@@ -196,6 +197,7 @@ export function groupTasksByVenue(
       && list.every((task) => task.state === 'done')) {
       state = 'done';
     }
+    const attemptsPerMinute = members.reduce((sum, intent) => sum + (intent.attemptsPerMinute ?? 0), 0);
     const lastAttempt = [...members.map((intent) => intent.lastAttempt), ...list.map((task) => task.lastAttempt)]
       .filter((attempt): attempt is AttemptSummary => attempt !== undefined)
       .sort((a, b) => b.at - a.at)[0];
@@ -219,6 +221,7 @@ export function groupTasksByVenue(
       startedAt,
       ...(lastAttempt === undefined ? {} : { lastAttempt }),
       ...(detail === undefined ? {} : { detail }),
+      attemptsPerMinute,
     });
   }
   return out.sort((a, b) => compareText(a.venue, b.venue) || compareText(a.marketTypes.join(','), b.marketTypes.join(',')));
