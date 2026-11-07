@@ -20,6 +20,8 @@ test.describe('US 本地模拟盘安装 · 首屏', () => {
     const ids = executors.map((executor) => executor.id);
     expect(ids).toContain('live:binance:spot');
     expect(ids).toContain('testnet:binance:usdm');
+    expect(ids).toContain('live:binance:coinm');
+    expect(ids).toContain('testnet:binance:coinm');
     expect(ids.some((id) => id.startsWith('paper:binance:'))).toBe(true);
     expect(ids).not.toContain('paper');
     expect(ids).not.toContain('binance');
