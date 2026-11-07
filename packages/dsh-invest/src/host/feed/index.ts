@@ -199,7 +199,7 @@ export function createFetchJson(
      */
     const wait = guard?.admit(url);
     if (wait !== undefined) {
-      throw new FeedError('rate-limited', `上游请求被退避(${Math.ceil(wait / 1_000)} 秒后重试)。`);
+      throw new FeedError('rate-limited', '上游请求正在退避，下一轮自动重试。');
     }
     let signal: AbortSignal | undefined;
     let status = 0;

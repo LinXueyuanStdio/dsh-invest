@@ -412,7 +412,15 @@ function taskOf(group: TaskGroup, index: SuppressionIndex): TaskView {
   }
   const lastAttempt = lastAttemptOf(intents);
   const finishedAt = finishedAtOf(intents);
-  const detail = taskDetailOf(intents, lastAttempt);
+  /*
+   * 成员卡的 detail 是“Intent 最近一次尝试”的结论，不是这条序列的。序列已经
+   * 100% 完成时再显示上游退避/限流，就会出现「100% + 1 秒后重试」这种自相矛盾；
+   * 只有结算事实自带的 detail 才保留。
+   */
+  const settledDetail = intents.some((intent) => intent.finishedAt !== undefined && intent.detail !== undefined);
+  const detail = seriesTotal > 0 && seriesDone === seriesTotal && !settledDetail
+    ? undefined
+    : taskDetailOf(intents, lastAttempt);
   return {
     taskId: taskIdOf(group.venue, group.marketType, group.symbol),
     venue: group.venue,
