@@ -160,7 +160,7 @@ export function createLongbridgeExchange(options: LongbridgeExchangeOptions = {}
         accounts: [{
           market: ACCOUNT_MARKET,
           label: `${input.label} · 港股/美股`,
-          executorId: EXECUTOR_ID,
+          executorId: `${input.mode}:longbridge:stock`,
           ...(account.state === undefined ? {} : { state: account.state }),
         }],
         // 核心的派生 venue 拿不到连接里的 secret(见文件头),所以这里不派生
