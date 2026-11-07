@@ -10,6 +10,11 @@
  * @module dsh-invest-provider-ccxt/host/discovery
  */
 
+import { SOURCES } from '../shared/descriptor.ts';
+
+/** 结算币未知时的后缀（与 venue 的规范 marketType 同一约定）。 */
+const UNKNOWN_SETTLE = 'unknown';
+
 /** 交易所清单加载器;测试注入,缺省动态 import('ccxt')。 */
 export type ExchangeListLoader = () => Promise<unknown>;
 
@@ -92,21 +97,24 @@ export interface CcxtExchangeInfo {
   /** ccxt `has.sandbox`:能否切 testnet。 */
   readonly sandbox: boolean;
   /**
+   * 这家交易所真实存在的规范市场身份（`spot` / `linear-usdt` / `inverse-usd` …），
+   * 已去重并按字典序排序。
+   *
+   * 它来自 ccxt **静态**元数据（`options.fetchMarkets.types` / `options.defaultSubType`
+   * / `options.defaultSettle`，缺这些时退回 `has` 旗标）。不联网读不到市场表，所以
+   * 结算币未知时后缀是 `unknown`；这是诚实的「不知道」，不是默认 USDT。
+   */
+  readonly marketTypes: readonly string[];
+  /**
    * ccxt `has.spot`:交易所是否有现货市场。
    *
-   * 只认 ccxt 静态旗标,不联网。旗标缺失时记 false —— 见 {@link perp} 的理由。
+   * 只认 ccxt 静态旗标,不联网。旗标缺失时记 false。
    */
   readonly spot: boolean;
   /**
-   * ccxt `has.swap`/`has.future`:交易所是否有合约市场。
+   * 是否有任何非现货市场（swap / future / option）。
    *
-   * 执行器的市场桶只有 spot/perp 两档,交割合约与永续都归 perp;这与
-   * `createCcxtExchangeAdapter` 的探针按 `contract || swap` 认 perp 是同一口径。
-   *
-   * 两项交易能力都只认**正面**旗标:缺失/未知一律 false。与 `hasFetchOHLCV` 的
-   * 保守方向相反,因为两者承诺的东西不同 —— 数据源可以「注册了再试一次」,而
-   * `/executors` 列出的每一条都是用户能直接下单的能力,没有证据就列出来,失败会
-   * 推迟到真正下单那一刻。
+   * 只用于旧的 M3 能力目录；执行器与湖驱动按 {@link marketTypes} 逐市场注册。
    */
   readonly perp: boolean;
   /** ccxt `requiredCredentials` 里为 true 的字段名。 */
@@ -137,6 +145,7 @@ function conservativeInfo(id: string): CcxtExchangeInfo {
     timeframes: [],
     hasFetchOHLCV: true,
     sandbox: false,
+    marketTypes: [],
     spot: false,
     perp: false,
     requiredCredentials: [],
@@ -173,6 +182,86 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
+ * curated 源手写的市场身份。
+ *
+ * 只有 curated 的五个源有这类协议知识（例如 Hyperliquid 的永续以 USDC 结算），
+ * 长尾交易所不抄第二份。它比静态推断更准：ccxt 的 `defaultSettle` 并不覆盖所有
+ * 交易所，而 venue 的湖映射必须和驱动声明的 marketType 对上。
+ */
+const CURATED_MARKET_TYPES: ReadonlyMap<string, string> = new Map(
+  SOURCES.map((source) => [source.id, source.market]),
+);
+
+/** 从 ccxt 的任意字段里读出非空小写字符串。 */
+function lowerStringsOf(value: unknown): readonly string[] {
+  if (!Array.isArray(value)) return [];
+  const strings: string[] = [];
+  for (const entry of value) {
+    if (typeof entry !== 'string') continue;
+    const normalized = entry.trim().toLowerCase();
+    if (normalized !== '') strings.push(normalized);
+  }
+  return strings;
+}
+
+/** 合并静态推断与 curated 提示；提示会替换同方向的 `-unknown`。 */
+function withCuratedHint(id: string, marketTypes: readonly string[]): readonly string[] {
+  const hint = CURATED_MARKET_TYPES.get(id);
+  if (hint === undefined) return marketTypes;
+  const prefix = hint.includes('-') ? hint.slice(0, hint.indexOf('-')) : hint;
+  const kept = marketTypes.filter((marketType) => marketType !== `${prefix}-${UNKNOWN_SETTLE}`);
+  return [...new Set([...kept, hint])].sort();
+}
+
+/**
+ * 从 ccxt 的静态元数据推出市场身份集合。
+ *
+ * 优先读 `options.fetchMarkets.types`（交易所自己声明的市场族：spot / linear /
+ * inverse / swap / future / option / contract）；没有它时退回 `has` 旗标。方向
+ * （linear/inverse）取 `types` 里的显式项与 `options.defaultSubType`，两者都没有
+ * 时才按 ccxt 的默认方向记 linear —— **结算币仍然只能来自 `options.defaultSettle`，
+ * 缺失即 `unknown`，不默认 USDT**。
+ * @param has - ccxt `has` 旗标。
+ * @param options - ccxt `options`。
+ * @returns 去重、排序后的 marketType。
+ */
+function staticMarketTypesOf(has: Readonly<Record<string, unknown>>, options: Record<string, unknown>): readonly string[] {
+  const fetchMarkets = isRecord(options['fetchMarkets']) ? options['fetchMarkets'] : {};
+  const declared = lowerStringsOf(fetchMarkets['types']);
+  const declaredSet = new Set(declared);
+
+  const hasSpot = declaredSet.has('spot') || has['spot'] === true;
+  const hasSwap = declaredSet.has('swap')
+    || declaredSet.has('contract')
+    || declaredSet.has('linear')
+    || declaredSet.has('inverse')
+    || has['swap'] === true;
+  const hasFuture = declaredSet.has('future') || has['future'] === true;
+  const hasOption = declaredSet.has('option') || has['option'] === true;
+
+  const settle = typeof options['defaultSettle'] === 'string'
+    && options['defaultSettle'].trim() !== ''
+    ? options['defaultSettle'].trim().toLowerCase()
+    : UNKNOWN_SETTLE;
+
+  const subtypes = new Set<'linear' | 'inverse'>();
+  for (const type of declared) {
+    if (type === 'linear' || type === 'inverse') subtypes.add(type);
+  }
+  const defaultSubType = options['defaultSubType'];
+  if (defaultSubType === 'linear' || defaultSubType === 'inverse') subtypes.add(defaultSubType);
+  // has.swap 但两边都没声明：ccxt 的默认方向是 linear，不是「两边都注册」。
+  if (hasSwap && subtypes.size === 0) subtypes.add('linear');
+
+  const marketTypes: string[] = [];
+  if (hasSpot) marketTypes.push('spot');
+  for (const subtype of subtypes) marketTypes.push(`${subtype}-${settle}`);
+  if (hasFuture) marketTypes.push(`future-${settle}`);
+  if (hasOption) marketTypes.push(`option-${settle}`);
+  return [...new Set(marketTypes)].sort();
+}
+
+/**
  * 用构造函数实例化一个交易所并读它的静态能力。
  *
  * 不调 loadMarkets:构造函数只填元数据,联网发生在 loadMarkets 里。
@@ -190,6 +279,8 @@ function infoOf(id: string, Constructor: unknown): CcxtExchangeInfo {
 
     // has 在个别交易所上缺省;缺省当作「没有这项能力」,不是构造失败。
     const has = isRecord(instance['has']) ? instance['has'] : {};
+    const options = isRecord(instance['options']) ? instance['options'] : {};
+    const marketTypes = withCuratedHint(id, staticMarketTypesOf(has, options));
     const timeframes = isRecord(instance['timeframes'])
       ? Object.keys(instance['timeframes']).filter((key) => key.trim() !== '')
       : [];
@@ -208,8 +299,9 @@ function infoOf(id: string, Constructor: unknown): CcxtExchangeInfo {
       timeframes,
       hasFetchOHLCV: has['fetchOHLCV'] === true || has['fetchOHLCV'] === 'emulated',
       sandbox: has['sandbox'] === true,
-      spot: has['spot'] === true,
-      perp: has['swap'] === true || has['future'] === true,
+      marketTypes,
+      spot: marketTypes.includes('spot'),
+      perp: marketTypes.some((marketType) => marketType !== 'spot'),
       requiredCredentials,
       rateLimitMs,
       apiUrl: apiUrlOf(id, instance['urls']),

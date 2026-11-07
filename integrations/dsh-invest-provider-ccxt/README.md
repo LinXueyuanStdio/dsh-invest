@@ -37,16 +37,19 @@ CCXT 是有状态客户端(自己维护 markets、分页、节流),所以本包�
   其余 `upstream-error`;核心不再一律当成上游故障。
 - **限速**:ccxt 构造时 `enableRateLimit: true`,按交易所自己的 rateLimit 节流。
 - **标的精度**:`precisionMode` + `precision.price` 能安全换算时给 `mintick`。
-- **行情湖**:每个 `has.fetchOHLCV` 的交易所注册一条 `BarSource`(同时服务 spot/perp):
-  `listInstruments` 把 ccxt markets 折成 `InstrumentFile`,`fetchBars` 走 `fetchOHLCV`,
-  权重来自 ccxt 的 `rateLimit`,错误折成 `rate-limit` / `transient` / `fatal`。
-  湖里的符号是 `encodeURIComponent(unified symbol)`(路径安全,请求时解回)。
+- **行情湖**:每个 `has.fetchOHLCV` 的交易所注册一条 `BarSource`,服务它真实存在的
+  marketType(`spot` / `linear-usdt` / `inverse-usd` …):`listInstruments` 按每条
+  ccxt market 自己的 `linear`/`inverse`/`settle` 折成 `InstrumentFile`,`fetchBars` 走
+  `fetchOHLCV`,权重来自 ccxt 的 `rateLimit`,错误折成 `rate-limit` / `transient` /
+  `fatal`。湖里的符号是 `encodeURIComponent(unified symbol)`(路径安全,请求时解回)。
 - **交易所 Key 适配器**:每个交易所注册一个 `ExchangeAdapter`。凭据字段来自 ccxt
   `requiredCredentials`(`apiKey` / `secret` / `password` / `uid` / `token`);`probe`
   用 `loadMarkets` 判行情、用 `fetchBalance` 判账户;`cards` 把可用能力折成 spot/perp
   账户卡与数据源卡;`venue` 把派生源变成 ccxt venue。`has.sandbox` 为真时才有 testnet。
-- **交易执行器**:每个交易所 × 市场注册 `ccxt:<id>:spot` / `ccxt:<id>:perp` 工厂。
-  `place` 走 `createOrder`(限价未成交返回挂单,成交返回流水;perp 先 `setLeverage`),
+- **交易执行器**:每个交易所 × 真实 marketType × 模式注册
+  `live:ccxt:<id>:<marketType>` / `testnet:ccxt:<id>:<marketType>` 工厂;没有
+  `has.sandbox` 的交易所只有 live。`place` 走 `createOrder`(限价未成交返回挂单,
+  成交返回流水;衍生品先 `setLeverage`),
   `orderStatus` 走 `fetchOrder`,`openOrders`/`cancel` 走 `fetchOpenOrders`/`cancelOrder`,
   `snapshot` 现货走 `fetchBalance`+`fetchTicker`、永续走 `fetchPositions`,
   `funding` 走 `fetchFundingRate`,`reconcile`/`probe` 走 `fetchBalance`。

@@ -10,6 +10,7 @@ const INFO: CcxtExchangeInfo = {
   timeframes: ['1h'],
   hasFetchOHLCV: true,
   sandbox: true,
+  marketTypes: ['inverse-usd', 'linear-usdt', 'spot'],
   spot: true,
   perp: true,
   requiredCredentials: ['apiKey', 'secret'],
@@ -92,46 +93,57 @@ function marketIntent(): OrderIntent {
 const credentials = { apiKey: 'key', secret: 'secret' };
 
 describe('执行器工厂', () => {
-  it('id 与 M3 适配器一致,venue 指回交易所', () => {
-    const factory = createCcxtExecutorFactory(INFO, 'perp', { load: async () => fakeExchange() });
-    expect(factory.id).toBe('ccxt:gate:perp');
+  it('id 带 mode 与真实 marketType,venue 指回交易所', () => {
+    const factory = createCcxtExecutorFactory(INFO, 'linear-usdt', 'live', { load: async () => fakeExchange() });
+    expect(factory.id).toBe('live:ccxt:gate:linear-usdt');
     expect(factory.venue).toBe('gate');
     const executor = factory.create(scope());
-    expect(executor.id).toBe('ccxt:gate:perp');
+    expect(executor.id).toBe('live:ccxt:gate:linear-usdt');
     expect(executor.market).toBe('perp');
-    expect(executor.modes).toEqual(['testnet', 'live']);
+    expect(executor.modes).toEqual(['live']);
+  });
+
+  it('同一实现的 live 与 testnet 是两个 id;testnet 出厂即沙箱', async () => {
+    const load = vi.fn(async (_id: string, _fetch: unknown, _config?: unknown) => fakeExchange({
+      setSandboxMode: vi.fn(),
+      createOrder: async () => ({ id: 'v5', status: 'closed', filled: 1, amount: 1, cost: 100 }),
+    }));
+    const live = createCcxtExecutorFactory(INFO, 'spot', 'live', { load });
+    const testnet = createCcxtExecutorFactory(INFO, 'spot', 'testnet', { load });
+    expect(live.id).not.toBe(testnet.id);
+    expect(live.id).toBe('live:ccxt:gate:spot');
+    expect(testnet.id).toBe('testnet:ccxt:gate:spot');
+    expect(live.create(scope()).modes).toEqual(['live']);
+    expect(testnet.create(scope()).modes).toEqual(['testnet']);
+
+    const executor = testnet.create(scope());
+    await executor.place(limitIntent(), { ...ACCOUNT, mode: 'testnet' } as TradingAccount, credentials);
+    expect(load.mock.calls[0]?.[2]).toMatchObject({ sandbox: true });
   });
 });
 
-describe('ccxtExecutorMarkets:按 ccxt 静态能力过滤', () => {
-  /** `INFO` 是双市场交易所;这里只改两项能力旗标。 */
-  function infoOf(spot: boolean, perp: boolean): CcxtExchangeInfo {
-    return { ...INFO, spot, perp };
-  }
-
-  it('只支持 spot 的交易所没有 perp', () => {
-    expect(ccxtExecutorMarkets(infoOf(true, false))).toEqual(['spot']);
+describe('ccxtExecutorMarkets:真实市场身份', () => {
+  it('只支持 spot 的交易所只有 spot', () => {
+    expect(ccxtExecutorMarkets({ ...INFO, marketTypes: ['spot'] })).toEqual(['spot']);
   });
 
-  it('只支持 perp 的交易所没有 spot', () => {
-    expect(ccxtExecutorMarkets(infoOf(false, true))).toEqual(['perp']);
+  it('只有反向永续的交易所只有 inverse-<settle>', () => {
+    expect(ccxtExecutorMarkets({ ...INFO, marketTypes: ['inverse-usd'] })).toEqual(['inverse-usd']);
   });
 
-  it('两个市场都支持时两条都有', () => {
-    expect(ccxtExecutorMarkets(infoOf(true, true))).toEqual(['spot', 'perp']);
+  it('spot + linear + inverse 三条都在', () => {
+    expect(ccxtExecutorMarkets(INFO)).toEqual(['inverse-usd', 'linear-usdt', 'spot']);
   });
 
-  it('能力缺失/未知时不猜:一条都不注册', () => {
-    // discovery 对缺失的 has 旗标记 false(见 conservativeInfo);这里钉住
-    // 「未知 ≠ 两个都支持」这条保守策略。
-    expect(ccxtExecutorMarkets(infoOf(false, false))).toEqual([]);
+  it('没有市场证据时一条都不注册', () => {
+    expect(ccxtExecutorMarkets({ ...INFO, marketTypes: [] })).toEqual([]);
   });
 });
 
 describe('place', () => {
   it('限价未成交 → RestingOrder;参数带 clientOrderId', async () => {
     const createOrder = vi.fn(async () => ({ id: 'v1', status: 'open', amount: 1, filled: 0 }));
-    const executor = createCcxtExecutor({ info: INFO, market: 'spot', scope: scope(), load: async () => fakeExchange({ createOrder }) });
+    const executor = createCcxtExecutor({ info: INFO, market: 'spot', mode: 'live', scope: scope(), load: async () => fakeExchange({ createOrder }) });
     const result = await executor.place(limitIntent(), ACCOUNT, credentials) as RestingOrder;
     expect(result).toMatchObject({
       resting: true, type: 'limit', clientOrderId: 'c1', accountId: 'acc-1',
@@ -144,7 +156,7 @@ describe('place', () => {
     const createOrder = vi.fn(async () => ({
       id: 'v9', status: 'closed', amount: 1, filled: 1, average: 100, cost: 100, fee: { cost: 0.1 },
     }));
-    const executor = createCcxtExecutor({ info: INFO, market: 'spot', scope: scope(), load: async () => fakeExchange({ createOrder }) });
+    const executor = createCcxtExecutor({ info: INFO, market: 'spot', mode: 'live', scope: scope(), load: async () => fakeExchange({ createOrder }) });
     const result = await executor.place(limitIntent(), ACCOUNT, credentials);
     expect(result).toMatchObject({
       clientOrderId: 'c1', accountId: 'acc-1', instrumentId: 'gate:BTC/USDT', side: 'buy',
@@ -154,7 +166,7 @@ describe('place', () => {
 
   it('市价部分成交 → 按已成交部分入账,不返回挂单', async () => {
     const createOrder = vi.fn(async () => ({ id: 'v2', status: 'open', amount: 1, filled: 0.4, cost: 40, average: 100 }));
-    const executor = createCcxtExecutor({ info: INFO, market: 'spot', scope: scope(), load: async () => fakeExchange({ createOrder }) });
+    const executor = createCcxtExecutor({ info: INFO, market: 'spot', mode: 'live', scope: scope(), load: async () => fakeExchange({ createOrder }) });
     const result = await executor.place(marketIntent(), ACCOUNT, credentials);
     expect(result).toMatchObject({ qty: 0.4, price: 100, notional: 40 });
   });
@@ -163,7 +175,7 @@ describe('place', () => {
     const createOrder = vi.fn(async () => ({ id: 'v3', status: 'open', amount: 1, filled: 0 }));
     const setLeverage = vi.fn(async () => ({}));
     const executor = createCcxtExecutor({
-      info: INFO, market: 'perp', scope: scope(),
+      info: INFO, market: 'linear-usdt', mode: 'live', scope: scope(),
       load: async () => fakeExchange({ createOrder, setLeverage }),
     });
     const intent = { ...limitIntent(), stopPrice: 95, leverage: 5 } as OrderIntent;
@@ -173,7 +185,7 @@ describe('place', () => {
   });
 
   it('缺少必需凭据时拒绝', async () => {
-    const executor = createCcxtExecutor({ info: INFO, market: 'spot', scope: scope(), load: async () => fakeExchange() });
+    const executor = createCcxtExecutor({ info: INFO, market: 'spot', mode: 'live', scope: scope(), load: async () => fakeExchange() });
     await expect(executor.place(limitIntent(), ACCOUNT, { apiKey: 'key' }))
       .rejects.toThrow(/ccxt-credentials-missing/);
   });
@@ -184,7 +196,7 @@ describe('place', () => {
       setSandboxMode,
       createOrder: async () => ({ id: 'v4', status: 'closed', filled: 1, amount: 1, cost: 100 }),
     }));
-    const executor = createCcxtExecutor({ info: INFO, market: 'spot', scope: scope('testnet'), load });
+    const executor = createCcxtExecutor({ info: INFO, market: 'spot', mode: 'testnet', scope: scope('testnet'), load });
     const account = { ...ACCOUNT, mode: 'testnet' } as TradingAccount;
     await executor.place(limitIntent(), account, credentials);
     expect(load.mock.calls[0]?.[2]).toMatchObject({ sandbox: true });
@@ -194,7 +206,7 @@ describe('place', () => {
 
 describe('订单同步', () => {
   it('orderStatus 映射成交状态', async () => {
-    const executor = createCcxtExecutor({ info: INFO, market: 'spot', scope: scope(), load: async () => fakeExchange() });
+    const executor = createCcxtExecutor({ info: INFO, market: 'spot', mode: 'live', scope: scope(), load: async () => fakeExchange() });
     const order: RestingOrder = {
       resting: true, clientOrderId: 'c1', accountId: 'acc-1', instrumentId: 'gate:BTC/USDT',
       side: 'buy', type: 'limit', qty: 1, price: 100, filledQty: 0, createdAt: NOW, venueOrderId: 'v1',
@@ -205,7 +217,7 @@ describe('订单同步', () => {
   });
 
   it('openOrders 映射成核心能读的形状', async () => {
-    const executor = createCcxtExecutor({ info: INFO, market: 'spot', scope: scope(), load: async () => fakeExchange() });
+    const executor = createCcxtExecutor({ info: INFO, market: 'spot', mode: 'live', scope: scope(), load: async () => fakeExchange() });
     await expect(executor.openOrders!(ACCOUNT, credentials)).resolves.toEqual([{
       id: 'v1', orderId: 'v1', clientOrderId: 'c1', side: 'buy', qty: 2, price: 100, filledQty: 0.5,
     }]);
@@ -213,7 +225,7 @@ describe('订单同步', () => {
 
   it('cancel 按 clientOrderId 找到交易所订单', async () => {
     const cancelOrder = vi.fn(async () => ({}));
-    const executor = createCcxtExecutor({ info: INFO, market: 'spot', scope: scope(), load: async () => fakeExchange({ cancelOrder }) });
+    const executor = createCcxtExecutor({ info: INFO, market: 'spot', mode: 'live', scope: scope(), load: async () => fakeExchange({ cancelOrder }) });
     await expect(executor.cancel!(ACCOUNT, 'c1', credentials)).resolves.toBe(true);
     expect(cancelOrder).toHaveBeenCalledWith('v1', 'BTC/USDT');
     await expect(executor.cancel!(ACCOUNT, 'nope', credentials)).resolves.toBe(false);
@@ -222,7 +234,7 @@ describe('订单同步', () => {
 
 describe('snapshot / funding / probe / reconcile', () => {
   it('现货:稳定币算现金,其它资产按 ticker 估值', async () => {
-    const executor = createCcxtExecutor({ info: INFO, market: 'spot', scope: scope(), load: async () => fakeExchange() });
+    const executor = createCcxtExecutor({ info: INFO, market: 'spot', mode: 'live', scope: scope(), load: async () => fakeExchange() });
     await expect(executor.snapshot!(ACCOUNT, credentials)).resolves.toEqual({
       cash: 100,
       positions: [{ instrumentId: 'BTC/USDT', qty: 0.5, avgPrice: 20_000, markPrice: 20_000, notional: 10_000 }],
@@ -230,7 +242,7 @@ describe('snapshot / funding / probe / reconcile', () => {
   });
 
   it('永续:持仓取 fetchPositions,权益等于现金', async () => {
-    const executor = createCcxtExecutor({ info: INFO, market: 'perp', scope: scope(), load: async () => fakeExchange() });
+    const executor = createCcxtExecutor({ info: INFO, market: 'linear-usdt', mode: 'live', scope: scope(), load: async () => fakeExchange() });
     await expect(executor.snapshot!(ACCOUNT, credentials)).resolves.toEqual({
       cash: 100,
       equity: 100,
@@ -242,24 +254,24 @@ describe('snapshot / funding / probe / reconcile', () => {
   });
 
   it('funding 取资金费率/标记价/下次结算', async () => {
-    const executor = createCcxtExecutor({ info: INFO, market: 'perp', scope: scope(), load: async () => fakeExchange() });
+    const executor = createCcxtExecutor({ info: INFO, market: 'linear-usdt', mode: 'live', scope: scope(), load: async () => fakeExchange() });
     await expect(executor.funding!(ACCOUNT, 'gate:BTC/USDT:USDT', credentials)).resolves.toEqual({
       instrumentId: 'gate:BTC/USDT:USDT', rate: 0.0001, markPrice: 100, nextFundingTime: NOW + 3_600_000,
     });
   });
 
   it('probe:成功 connected,Key 错 unauthorized,网络错 unreachable', async () => {
-    const ok = createCcxtExecutor({ info: INFO, market: 'spot', scope: scope(), load: async () => fakeExchange() });
+    const ok = createCcxtExecutor({ info: INFO, market: 'spot', mode: 'live', scope: scope(), load: async () => fakeExchange() });
     await expect(ok.probe!(ACCOUNT, credentials)).resolves.toEqual({ state: 'connected' });
 
     const denied = createCcxtExecutor({
-      info: INFO, market: 'spot', scope: scope(),
+      info: INFO, market: 'spot', mode: 'live', scope: scope(),
       load: async () => fakeExchange({ async fetchBalance() { throw new Error('Invalid API-key'); } }),
     });
     await expect(denied.probe!(ACCOUNT, credentials)).resolves.toMatchObject({ state: 'unauthorized' });
 
     const network = createCcxtExecutor({
-      info: INFO, market: 'spot', scope: scope(),
+      info: INFO, market: 'spot', mode: 'live', scope: scope(),
       load: async () => fakeExchange({ async fetchBalance() { throw new Error('ETIMEDOUT'); } }),
     });
     await expect(network.probe!(ACCOUNT, credentials)).resolves.toMatchObject({ state: 'unreachable' });
@@ -267,7 +279,7 @@ describe('snapshot / funding / probe / reconcile', () => {
 
   it('reconcile 失败不抛,折成 ok:false', async () => {
     const executor = createCcxtExecutor({
-      info: INFO, market: 'spot', scope: scope(),
+      info: INFO, market: 'spot', mode: 'live', scope: scope(),
       load: async () => fakeExchange({ async fetchBalance() { throw new Error('boom'); } }),
     });
     await expect(executor.reconcile!(ACCOUNT, credentials)).resolves.toMatchObject({ ok: false });

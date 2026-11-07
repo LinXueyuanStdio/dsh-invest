@@ -46,6 +46,10 @@ describe('discoverExchanges', () => {
     spot?: boolean;
     swap?: boolean;
     future?: boolean;
+    option?: boolean;
+    types?: readonly string[];
+    defaultSubType?: string;
+    defaultSettle?: string;
     timeframes?: Record<string, number>;
     requiredCredentials?: Record<string, boolean>;
     rateLimit?: number;
@@ -58,6 +62,12 @@ describe('discoverExchanges', () => {
         spot: config.spot,
         swap: config.swap,
         future: config.future,
+        option: config.option,
+      };
+      readonly options = {
+        ...(config.types === undefined ? {} : { fetchMarkets: { types: config.types } }),
+        ...(config.defaultSubType === undefined ? {} : { defaultSubType: config.defaultSubType }),
+        ...(config.defaultSettle === undefined ? {} : { defaultSettle: config.defaultSettle }),
       };
       readonly timeframes = config.timeframes ?? {};
       readonly requiredCredentials = config.requiredCredentials ?? {};
@@ -86,6 +96,7 @@ describe('discoverExchanges', () => {
         timeframes: ['1m', '1h', '1d'],
         hasFetchOHLCV: true,
         sandbox: true,
+        marketTypes: ['spot'],
         spot: true,
         perp: false,
         requiredCredentials: ['apiKey', 'secret'],
@@ -97,6 +108,8 @@ describe('discoverExchanges', () => {
         timeframes: [],
         hasFetchOHLCV: false,
         sandbox: false,
+        // has.swap 但没有方向声明:ccxt 的默认方向是 linear;settle 未知。
+        marketTypes: ['linear-unknown'],
         spot: false,
         perp: true,
         requiredCredentials: [],
@@ -108,6 +121,7 @@ describe('discoverExchanges', () => {
         timeframes: [],
         hasFetchOHLCV: true,
         sandbox: false,
+        marketTypes: [],
         spot: false,
         perp: false,
         requiredCredentials: [],
@@ -127,7 +141,7 @@ describe('discoverExchanges', () => {
       },
     });
     await expect(discoverExchanges(load)).resolves.toMatchObject([
-      { id: 'no-capability', spot: false, perp: false },
+      { id: 'no-capability', marketTypes: [], spot: false, perp: false },
     ]);
   });
 
@@ -145,12 +159,72 @@ describe('discoverExchanges', () => {
       timeframes: [],
       hasFetchOHLCV: true,
       sandbox: false,
+      marketTypes: [],
       spot: false,
       perp: false,
       requiredCredentials: [],
       rateLimitMs: 0,
       apiUrl: 'https://missing.ccxt.invalid',
     });
+  });
+
+  it('市场身份来自真实声明:inverse 不会被硬塞成 linear', async () => {
+    const load = loaderOf({
+      exchanges: ['coinm'],
+      coinm: fakeExchange({
+        types: ['inverse'],
+        defaultSubType: 'inverse',
+        defaultSettle: 'USD',
+        future: true,
+      }),
+    });
+    await expect(discoverExchanges(load)).resolves.toMatchObject([
+      { id: 'coinm', marketTypes: ['future-usd', 'inverse-usd'], spot: false, perp: true },
+    ]);
+  });
+
+  it('spot + linear + inverse 三种身份都注册;settle 缺失记 unknown', async () => {
+    const load = loaderOf({
+      exchanges: ['mixed'],
+      mixed: fakeExchange({
+        types: ['spot', 'linear', 'inverse'],
+        option: true,
+      }),
+    });
+    await expect(discoverExchanges(load)).resolves.toMatchObject([
+      {
+        id: 'mixed',
+        marketTypes: ['inverse-unknown', 'linear-unknown', 'option-unknown', 'spot'],
+        spot: true,
+        perp: true,
+      },
+    ]);
+  });
+
+  it('fetchMarkets.types 优先于 has;defaultSettle 折进 settle', async () => {
+    const load = loaderOf({
+      exchanges: ['bybit-like'],
+      'bybit-like': fakeExchange({
+        spot: true,
+        swap: true,
+        types: ['spot', 'linear', 'inverse', 'option'],
+        defaultSubType: 'linear',
+        defaultSettle: 'USDT',
+      }),
+    });
+    await expect(discoverExchanges(load)).resolves.toMatchObject([
+      { marketTypes: ['inverse-usdt', 'linear-usdt', 'option-usdt', 'spot'] },
+    ]);
+  });
+
+  it('curated 手写身份优先于静态推断(Hyperliquid → linear-usdc)', async () => {
+    const load = loaderOf({
+      exchanges: ['hyperliquid'],
+      hyperliquid: fakeExchange({ spot: true, swap: true, types: ['spot', 'swap', 'hip3'] }),
+    });
+    await expect(discoverExchanges(load)).resolves.toMatchObject([
+      { marketTypes: ['linear-usdc', 'spot'] },
+    ]);
   });
 
   it('形状不认 / 空清单时抛与 id 版相同的错误', async () => {

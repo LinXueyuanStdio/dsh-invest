@@ -20,8 +20,8 @@ export interface CatalogSource {
   readonly label: string;
   readonly description: string;
   readonly order: number;
-  /** 长尾源不知道具体市场类型,用 'any'(venue 侧会按 ccxt 市场表过滤)。 */
-  readonly market: 'spot' | 'perp' | 'any';
+  /** 长尾源不知道具体市场身份,用 'any'(venue 侧会按 ccxt 市场表过滤)。 */
+  readonly market: string;
   /**
    * 该交易所支持的 Vela 周期;缺省表示「不知道,用 venue 的全集」。
    *
