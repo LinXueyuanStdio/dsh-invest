@@ -134,6 +134,11 @@ export interface SymbolFilters {
   readonly minQty?: number;
   readonly marketMinQty?: number;
   readonly minNotional?: number;
+  /**
+   * COIN-M 的每张合约价值(USD)。数量按「张」计,所以名义价值必须乘它;
+   * 现货与 USDⓈ-M 的 exchangeInfo 没有这个字段,保持 undefined。
+   */
+  readonly contractSize?: number;
 }
 
 /**
@@ -224,9 +229,17 @@ export function createBinanceRest(options: BinanceRestOptions): BinanceRest {
     const origin = options.baseUrlOf(account);
     const cached = timeOffsets.get(origin);
     if (cached !== undefined && now() - cached.at < TIME_CACHE_MS) return cached.offset;
-    const timePath = account.executorId === 'binancefutures' || origin.includes('fapi')
-      ? '/fapi/v1/time'
-      : '/api/v3/time';
+    /*
+     * COIN-M 与 USDⓈ-M 共用 testnet 主机,只看 origin 分不出来;执行器 id 与
+     * live 的 `dapi` origin 都能指认它。时间端点的路径前缀必须跟着市场走,
+     * 否则 -1021 重试会打到不存在的 `/api/v3/time`。
+     */
+    const coinm = account.executorId.includes('coinm') || origin.includes('dapi');
+    const futures = account.executorId === 'binancefutures'
+      || account.executorId.includes('usdm')
+      || account.executorId.includes('futures')
+      || origin.includes('fapi');
+    const timePath = coinm ? '/dapi/v1/time' : futures ? '/fapi/v1/time' : '/api/v3/time';
     try {
       const response = await (await fetchFor(account))(`${origin}${timePath}`, {
         method: 'GET',
@@ -319,6 +332,8 @@ export function createBinanceRest(options: BinanceRestOptions): BinanceRest {
       const matched = symbols.find((row): row is Record<string, unknown> => typeof row === 'object' && row !== null
         && String(row['symbol'] ?? '').toUpperCase() === wanted);
       const first = matched ?? symbols.find((row): row is Record<string, unknown> => typeof row === 'object' && row !== null);
+      const contractSize = first === undefined ? undefined : numberField(first, 'contractSize');
+      if (contractSize !== undefined && contractSize > 0) filters = { ...filters, contractSize };
       const rows = first !== undefined && Array.isArray(first['filters']) ? first['filters'] : [];
       for (const row of rows) {
         if (typeof row !== 'object' || row === null) continue;

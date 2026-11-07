@@ -19,6 +19,7 @@ import type {
 import type { BinanceFetch } from './host/binance-rest.ts';
 import { createBinanceExecutor } from './host/binance-spot.ts';
 import { createBinanceFuturesExecutor } from './host/binance-futures.ts';
+import { createBinanceCoinmExecutor } from './host/binance-coinm.ts';
 import { createBinanceExchange } from './host/binance-exchange.ts';
 import { createBinanceCoinmDriver, createBinanceUsdmDriver } from './host/binance-usdm.ts';
 import { binanceDetailProvider } from './host/detail.ts';
@@ -137,6 +138,18 @@ export function apply(ctx: CtxLike): void {
           }),
           id: `${mode}:binance:usdm`,
           venue: 'binancefutures',
+          mode,
+          modes: [mode],
+        }),
+      },
+      {
+        id: `${mode}:binance:coinm`,
+        venue: 'binancecoinm',
+        mode,
+        create: (scope) => ({
+          ...createBinanceCoinmExecutor({ fetchOf: fetchOf(scope), now: scope.now }),
+          id: `${mode}:binance:coinm`,
+          venue: 'binancecoinm',
           mode,
           modes: [mode],
         }),
