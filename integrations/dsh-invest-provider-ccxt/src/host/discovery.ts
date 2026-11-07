@@ -103,6 +103,10 @@ export interface CcxtExchangeInfo {
    * 它来自 ccxt **静态**元数据（`options.fetchMarkets.types` / `options.defaultSubType`
    * / `options.defaultSettle`，缺这些时退回 `has` 旗标）。不联网读不到市场表，所以
    * 结算币未知时后缀是 `unknown`；这是诚实的「不知道」，不是默认 USDT。
+   *
+   * 运行环境的 ccxt 形状若只暴露 `has.fetchOHLCV`/`has.sandbox`、没有任何市场旗标，
+   * 这里退到 `['spot']`（ccxt unified 的缺省市场）—— 空集合会让适配器/驱动/执行器
+   * 一起消失。
    */
   readonly marketTypes: readonly string[];
   /**
@@ -280,7 +284,15 @@ function infoOf(id: string, Constructor: unknown): CcxtExchangeInfo {
     // has 在个别交易所上缺省;缺省当作「没有这项能力」,不是构造失败。
     const has = isRecord(instance['has']) ? instance['has'] : {};
     const options = isRecord(instance['options']) ? instance['options'] : {};
-    const marketTypes = withCuratedHint(id, staticMarketTypesOf(has, options));
+    const declared = withCuratedHint(id, staticMarketTypesOf(has, options));
+    /*
+     * 有些运行环境的 ccxt 形状只暴露 `has.fetchOHLCV`/`has.sandbox`，没有
+     * spot/swap/future/option 旗标（mock、裁剪过的构建、较旧的包装层都出现过）。
+     * 这时不能返回空集合：空集合会让适配器被核心以 `declares no executor` 拒掉，
+     * 同一个交易所的湖驱动/执行器也一起消失。ccxt unified 的缺省市场是现货，
+     * 所以退到 `spot` 是唯一有依据的一档；有旗标时永远走上面的真实身份。
+     */
+    const marketTypes = declared.length === 0 ? ['spot'] : declared;
     const timeframes = isRecord(instance['timeframes'])
       ? Object.keys(instance['timeframes']).filter((key) => key.trim() !== '')
       : [];

@@ -131,7 +131,7 @@ describe('discoverExchanges', () => {
     ]);
   });
 
-  it('has 旗标缺失时交易能力保守为 false', async () => {
+  it('只有 has.fetchOHLCV、没有任何市场旗标时退到现货，不返回空集合', async () => {
     const load = loaderOf({
       exchanges: ['no-capability'],
       'no-capability': class {
@@ -141,7 +141,7 @@ describe('discoverExchanges', () => {
       },
     });
     await expect(discoverExchanges(load)).resolves.toMatchObject([
-      { id: 'no-capability', marketTypes: [], spot: false, perp: false },
+      { id: 'no-capability', marketTypes: ['spot'], spot: true, perp: false },
     ]);
   });
 
