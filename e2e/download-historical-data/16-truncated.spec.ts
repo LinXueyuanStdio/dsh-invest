@@ -5,7 +5,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openDownloads, shot } from './helpers.ts';
+import { openDownloads, openFirstMembers, shot } from './helpers.ts';
 
 const T0 = Date.UTC(2026, 9, 1);
 const T1 = T0 + 7 * 86_400_000;
@@ -50,8 +50,9 @@ test.describe('US 历史数据下载 · 分页续拉', () => {
     }));
 
     await openDownloads(page);
+    await openFirstMembers(page);
     await expect(page.getByTestId('downloads-truncated')).toHaveCount(0);
-    const more = page.locator('button[data-action="more-server"]');
+    const more = page.locator('button[data-action="venue-members-server"]');
     await expect(more).toBeVisible({ timeout: 20_000 });
     await more.click();
     await expect(more).toBeHidden({ timeout: 20_000 });

@@ -14005,6 +14005,279 @@ const CSS = `
   }
 }
 
+/* 下载任务页：按市场任务卡重设计后的版式。 */
+.dsh-invest-downloads-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px 12px;
+  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+}
+
+.dsh-invest-downloads-summary-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.dsh-invest-downloads-summary-eyebrow {
+  margin: 0 0 2px;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 10px;
+}
+
+.dsh-invest-downloads-summary-head h2 {
+  margin: 0;
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -.01em;
+}
+
+.dsh-invest-downloads-summary-line {
+  margin: 4px 0 0;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 11px;
+}
+
+.dsh-invest-downloads-summary-pct {
+  flex: none;
+  text-align: right;
+}
+
+.dsh-invest-downloads-summary-pct strong {
+  display: block;
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 26px;
+  line-height: 1;
+  font-weight: 650;
+  letter-spacing: -.04em;
+}
+
+.dsh-invest-downloads-summary-pct span {
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 10px;
+}
+
+.dsh-invest-downloads-summary-bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--dsw-alias-bg-layer-2, rgba(0, 0, 0, .08));
+}
+
+.dsh-invest-downloads-summary-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--dsw-alias-state-business-primary, #3a6ff8);
+}
+
+.dsh-invest-downloads-summary-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  border-radius: 9px;
+  background: var(--dsw-alias-border-l1, currentColor);
+}
+
+.dsh-invest-downloads-summary-stats > div {
+  min-width: 0;
+  padding: 8px 10px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+}
+
+.dsh-invest-downloads-summary-stats span {
+  display: block;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 10px;
+}
+
+.dsh-invest-downloads-summary-stats strong {
+  display: block;
+  margin-top: 2px;
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 15px;
+  line-height: 1.2;
+  font-weight: 650;
+}
+
+.dsh-invest-downloads-summary-stats small {
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.dsh-invest-downloads-venue { /* dup-ok */
+  gap: 8px;
+  padding: 12px 14px 10px;
+  border-radius: 11px;
+  box-shadow: var(--dsw-shadow-s, 0 1px 2px rgba(20, 24, 33, .05));
+}
+
+.dsh-invest-downloads-venue-head { /* dup-ok */
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.dsh-invest-downloads-venue-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--dsw-alias-bg-layer-2, rgba(0, 0, 0, .06));
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.dsh-invest-downloads-venue-identity {
+  flex: 1;
+  min-width: 0;
+}
+
+.dsh-invest-downloads-venue-title { /* dup-ok */
+  flex-direction: row;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.dsh-invest-downloads-venue-name { /* dup-ok */
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -.01em;
+}
+
+.dsh-invest-downloads-venue-sub {
+  font-size: 11px;
+}
+
+.dsh-invest-downloads-venue-counts {
+  margin-top: 2px;
+  font-size: 10.5px;
+}
+
+.dsh-invest-downloads-venue .dsh-invest-downloads-progress {
+  height: 6px;
+  margin-top: 2px;
+}
+
+.dsh-invest-downloads-venue .dsh-invest-downloads-card-foot {
+  padding: 2px 0 0;
+  border-top: 0;
+  background: transparent;
+}
+
+.dsh-invest-downloads-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 14px 0 2px;
+  flex-wrap: wrap;
+}
+
+.dsh-invest-downloads-pagination-text {
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 11px;
+  margin: 0 4px;
+}
+
+.dsh-invest-downloads-page-number {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  border-radius: 7px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.dsh-invest-downloads-page-number[aria-current='page'] {
+  border-color: var(--dsw-alias-state-business-primary, #3a6ff8);
+  color: var(--dsw-alias-state-business-primary, #3a6ff8);
+  background: var(--dsw-alias-bg-layer-2, transparent);
+}
+
+.dsh-invest-downloads-page-number:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary, #3a6ff8);
+  outline-offset: 2px;
+}
+
+/* 已完成市场：和进行中卡同一视觉语言，但更紧凑。 */
+.dsh-invest-downloads-done-venue { /* dup-ok */
+  padding: 10px 12px;
+  border-radius: 10px;
+}
+
+.dsh-invest-downloads-done-name strong { /* dup-ok */
+  font-size: 13px;
+}
+
+.dsh-invest-downloads-done-venue .dsh-invest-downloads-pct {
+  font-size: 12px;
+}
+
+@media (max-width: 680px) {
+  .dsh-invest-downloads-summary-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dsh-invest-downloads-summary-head {
+    align-items: flex-start;
+  }
+}
+
+.dsh-invest-downloads-venue-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.dsh-invest-downloads-venue-progress .dsh-invest-downloads-progress {
+  flex: 1;
+  margin: 0;
+}
+
+.dsh-invest-downloads-venue-progress .dsh-invest-downloads-pct {
+  flex: none;
+  min-width: 34px;
+  text-align: right;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.dsh-invest-downloads-venue-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 10.5px;
+}
+
+.dsh-invest-downloads-venue-metrics b {
+  color: var(--dsw-alias-label-primary, inherit);
+  font-weight: 600;
+}
+
+.dsh-invest-downloads-venue-hint {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 `;
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */
