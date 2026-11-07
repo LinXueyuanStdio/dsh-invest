@@ -50,6 +50,7 @@ function isBinance(executorId: string): boolean {
 /** 执行器的展示名。字典里没有这个执行器时退回首字母大写,不编一个品牌名。 */
 function providerName(t: Translate, executorId: string): string {
   if (executorId === 'paper') return 'Paper';
+  if (executorId.startsWith('paper:')) return `Paper · ${executorId.slice('paper:'.length)}`;
   const key = `trading.provider.name.${executorId}`;
   const translated = t(key);
   if (translated !== key) return translated;
@@ -62,6 +63,7 @@ function providerName(t: Translate, executorId: string): string {
  */
 function providerDescription(t: Translate, executorId: string, name: string): string {
   if (executorId === 'paper') return t('trading.provider.paper.desc');
+  if (executorId.startsWith('paper:')) return t('trading.provider.paper.desc');
   const key = `trading.provider.${executorId}.desc`;
   const template = t(key);
   return template === key
@@ -475,7 +477,7 @@ export function TradingAccounts({ t, api, onChanged, onOpenExchange }: TradingAc
     setMarginMode('inherit');
   }
 
-  const orderedExecutors = [...executors].sort((a, b) => a.id === 'paper' ? -1 : b.id === 'paper' ? 1 : a.id.localeCompare(b.id));
+  const orderedExecutors = [...executors].sort((a, b) => a.id.startsWith('paper') ? -1 : b.id.startsWith('paper') ? 1 : a.id.localeCompare(b.id));
   const autoId = suggestAccountId(label, connect?.id ?? 'account', accounts.map((account) => account.id));
   const missingRequired = fieldsOf(connect).some((field) => field.required === true && (credentials[field.key] ?? '').trim() === '');
   // 纸面账户的起始现金是**输入**,不是常量:它决定 Equity/Cash 的起点。

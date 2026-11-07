@@ -57,7 +57,7 @@ async function call(route: string, options: { method?: string; body?: unknown; r
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-routes-'));
-  runtime = createTradingRuntime({ root, now: () => 1000 });
+  runtime = createTradingRuntime({ root, now: () => 1000, paperVenues: () => ['binance'] });
 });
 
 afterEach(async () => {
@@ -71,7 +71,7 @@ afterEach(async () => {
 });
 
 const account = {
-  id: 'a1', label: 'paper', executorId: 'paper', mode: 'paper', balance: 1000, defaultRiskRuleId: 'full-access',
+  id: 'a1', label: 'paper', executorId: 'paper:binance', mode: 'paper', balance: 1000, defaultRiskRuleId: 'full-access',
   limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] },
 };
 
@@ -362,7 +362,7 @@ describe('trading routes', () => {
     await expect(call('/trading/funding')).resolves.toMatchObject({ status: 400 });
     await expect(call('/trading/funding', { method: 'POST' })).resolves.toMatchObject({ status: 405 });
     // 只有现货账户时：找不到能读资金费率的场所，报可读的 400 而不是 500。
-    const spot = createTradingRuntime({ root: join(root, 'spot'), now: () => 1000 });
+    const spot = createTradingRuntime({ root: join(root, 'spot'), now: () => 1000, paperVenues: () => ['binance'] });
     const spotAccount = parseAccount({ ...account, id: 'spot1' });
     if (!spotAccount.ok) throw new Error(spotAccount.message);
     await spot.accounts.create(spotAccount.value, 0);
@@ -558,7 +558,7 @@ describe('trading routes', () => {
   });
 
   it('lists registered executors', async () => {
-    await expect(call('/trading/executors')).resolves.toMatchObject({ status: 200, body: { executors: [{ id: 'paper', modes: ['paper'], orderTypes: ['limit', 'market'] }] } });
+    await expect(call('/trading/executors')).resolves.toMatchObject({ status: 200, body: { executors: [{ id: 'paper:binance', modes: ['paper'], orderTypes: ['limit', 'market'], venue: 'binance' }] } });
     await expect(call('/trading/executors', { method: 'HEAD' })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/executors', { method: 'POST' })).resolves.toMatchObject({ status: 405 });
   });
@@ -577,10 +577,8 @@ describe('trading routes', () => {
           { key: 'apiSecret', label: 'API Secret', secret: true, required: true },
         ],
       }]));
-      const paper = (listed.body.executors as Array<{ id: string; credentialFields?: unknown }>)
-        .find((executor) => executor.id === 'paper');
-      expect(paper).toEqual({ id: 'paper', modes: ['paper'], orderTypes: ['limit', 'market'] });
-      expect(paper).not.toHaveProperty('credentialFields');
+      // 通用 paper 只为旧账户/旧 Run 保留，不出现在可新建执行器列表里。
+      expect((listed.body.executors as Array<{ id: string }>).some((executor) => executor.id === 'paper')).toBe(false);
     } finally {
       dispose();
     }
@@ -825,7 +823,7 @@ describe('trading routes', () => {
     await expect(call('/trading/accounts/a1', { method: 'PATCH', body: { label: 'Renamed', baseRevision: 2, limits: { maxOrderNotional: 5000 } } })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/accounts/a1', { method: 'PUT', body: { label: 'Renamed', defaultRiskRuleId: 'full-access', baseRevision: 3 } })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/accounts/a1', { method: 'PATCH', body: { label: 'Renamed', defaultRiskRuleId: 'nope', limits: [], baseRevision: 4 } })).resolves.toMatchObject({ status: 200 });
-    await expect(call('/trading/accounts/a1', { method: 'PATCH', body: { label: 'Renamed', mode: 'testnet', executorId: 'paper', credentialRef: { testnet: 'k' }, baseRevision: 5 } })).resolves.toMatchObject({ status: 200, body: { value: { mode: 'testnet', credentialRef: { testnet: 'k' } } } });
+    await expect(call('/trading/accounts/a1', { method: 'PATCH', body: { label: 'Renamed', mode: 'testnet', executorId: 'paper:binance', credentialRef: { testnet: 'k' }, baseRevision: 5 } })).resolves.toMatchObject({ status: 200, body: { value: { mode: 'testnet', credentialRef: { testnet: 'k' } } } });
     await expect(call('/trading/accounts/a1', { method: 'PATCH', body: { label: 'Renamed', mode: 'nope', executorId: '', baseRevision: 6 } })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/accounts/a1', { method: 'GET' })).resolves.toMatchObject({ status: 405 });
     await expect(call('/trading/accounts/a1', { method: 'PATCH', body: { label: 'x' } })).resolves.toMatchObject({ status: 400 });

@@ -92,7 +92,7 @@ export function defaultAccountFor(
   if (matched.length > 0) {
     return [...matched].sort((a, b) => modeRank(a) - modeRank(b))[0];
   }
-  const paper = accounts.filter((account) => account.executorId.toLowerCase() === 'paper');
+  const paper = accounts.filter((account) => account.executorId.toLowerCase().startsWith('paper'));
   if (paper.length > 0) return paper[0];
   return accounts[0];
 }

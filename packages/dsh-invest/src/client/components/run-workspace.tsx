@@ -124,7 +124,7 @@ function manualClientOrderId(at: number): string {
  */
 function executorEngineLabel(t: Translate, executorId: string | undefined): string | undefined {
   if (executorId === undefined || executorId === '') return undefined;
-  if (executorId === 'paper') return t('trading.provider.name.paper');
+  if (executorId === 'paper' || executorId.startsWith('paper:')) return t('trading.provider.name.paper');
   if (executorId === 'binance') return t('trading.provider.name.binance');
   if (executorId === 'binancefutures') return t('trading.provider.name.binancefutures');
   return executorId;

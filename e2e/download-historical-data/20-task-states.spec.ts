@@ -66,7 +66,7 @@ test.describe('US 历史数据下载 · 任务状态矩阵', () => {
     await expect(page.getByTestId('downloads-task-list')).toBeVisible();
     // 主列表是市场卡：5 个进行中市场 + 1 个已完成市场；标的只在抽屉里。
     await expect(page.locator('[data-testid="downloads-venue-list"] li')).toHaveCount(5);
-    await expect(page.locator('[data-testid="downloads-task-settled"]')).toContainText(/已完成 1|Done 1/);
+    await expect(page.locator('[data-testid="downloads-task-settled"]')).toContainText(/已安装 1|Installed 1/);
     await expect(page.locator('button[data-action="chip-all"]')).toContainText('6');
     await expect(page.locator('button[data-action="chip-done"]')).toContainText('1');
     await openFirstMembers(page);

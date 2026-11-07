@@ -25,6 +25,18 @@ export interface TradingExecutor {
   /** 这个执行器是现货还是衍生品；界面据此决定要不要显示杠杆/保证金字段。 */
   readonly market?: 'spot' | 'perp';
   /**
+   * 这个执行器属于哪个行情 venue。paper 执行器按 venue 拆分时必须声明它；
+   * 旧执行器不关心 venue，保持 undefined。
+   */
+  readonly venue?: string;
+  /**
+   * 是否出现在 `/executors` 的“可新建”列表里。
+   *
+   * 内置的 legacy `paper` 只为已有账户/历史 Run 保留，不能新建；它仍然要能被
+   * runtime 找到，所以不能从注册表删掉，只能标成 false 由路由过滤。
+   */
+  readonly selectable?: boolean;
+  /**
    * 可选：读某个标的的资金费率/标记价。衍生品才有；没有它界面就不画这一行。
    */
   funding?(account: TradingAccount, instrumentId: string, credentials?: Readonly<Record<string, string>>): Promise<FundingView>;

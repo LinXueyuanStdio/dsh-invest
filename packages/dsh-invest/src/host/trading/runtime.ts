@@ -312,6 +312,13 @@ export interface TradingRuntimeOptions {
   readonly executorFailure?: (executorId: string) => string | undefined;
   /** 诊断出口(读 mark 失败等旁路故障);缺省静默。 */
   readonly warn?: (message: string) => void;
+  /**
+   * 可以安装 paper executor 的 venue。
+   *
+   * 每个 venue 注册一个 `paper:<venue>`；通用的 `paper` 只作为旧账户的隐藏兼容
+   * 执行器保留，不出现在 `/executors` 的可新建列表里。
+   */
+  readonly paperVenues?: () => readonly string[];
 }
 
 /** Run 的 resume 元信息 + paper 的当前状态。 */
@@ -517,12 +524,22 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   if (!riskRules.list().some((rule) => rule.id === 'full-access')) riskRules.register(createFullAccessRule());
   if (!riskRules.list().some((rule) => rule.id === 'human-approval')) riskRules.register(createHumanApprovalRule());
   const executors = options.executors ?? createExecutorRegistry();
-  if (executors.get('paper') === undefined) {
+  const paperVenues = [...new Set(options.paperVenues?.() ?? [])].filter((venue) => venue.trim() !== '');
+  for (const venue of paperVenues) {
+    const id = `paper:${venue}`;
+    if (executors.get(id) !== undefined) continue;
     executors.register({
-      id: 'paper',
+      id,
+      venue,
       modes: ['paper'],
       orderTypes: ['limit', 'market'],
-      place: (intent, account) => paper.place(intent, account),
+      place: (intent, account) => {
+        const prefix = instrumentVenueOf(intent.instrumentId);
+        if (prefix !== undefined && prefix !== venue) {
+          throw new Error(`history-venue-mismatch: ${intent.instrumentId} 不属于 ${venue}`);
+        }
+        return paper.place(intent, account);
+      },
       probe: async () => ({ state: 'connected' }),
     });
   }
@@ -578,6 +595,14 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     if (typeof error !== 'object' || error === null) return undefined;
     const code = (error as { code?: unknown }).code;
     return typeof code === 'string' ? code : undefined;
+  }
+
+  /** 标的 id 的 venue 前缀：`TENCENT.HOST:000001` → `TENCENT.HOST`。 */
+  function instrumentVenueOf(instrumentId: string): string | undefined {
+    const at = instrumentId.indexOf(':');
+    if (at <= 0) return undefined;
+    // `TENCENT.HOST:000001` / `BINANCE:BTCUSDT` 的 venue 段可能带 `.HOST` 后缀。
+    return instrumentId.slice(0, at).toLowerCase().split('.')[0];
   }
 
   /** `BINANCE:BTCUSDT` 与 `BTC/USDT` 视为同一标的。 */
@@ -2195,6 +2220,19 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     async recover() {
       if (recovered) return;
       recovered = true;
+      /*
+       * 通用 paper 已废弃：旧账户直接删掉，不再提供兼容读取。
+       * 对应的 Run 在旧账户名下已经没有可用的执行器，恢复时不会被启动；
+       * 账户文件先清掉，避免界面留下一个点进去才报 executor-missing 的账户。
+       */
+      const legacyAccounts = await accounts.read();
+      let legacyRevision = legacyAccounts.revision;
+      for (const account of legacyAccounts.items) {
+        if (account.executorId !== 'paper') continue;
+        legacyRevision = (await accounts.remove(account.id, legacyRevision)).revision;
+        await secrets.remove(account.id).catch(() => undefined);
+        await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.removed', accountId: account.id, reason: 'legacy-paper', at: now() })}\n`);
+      }
       /*
        * paper / protective / approvals 都是 **Run 自己的状态**，文件在各自的 Run
        * 目录里；扫描 Run 目录时一份份读回来。工作区根不再有这几份文件。

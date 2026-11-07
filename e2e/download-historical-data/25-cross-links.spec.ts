@@ -78,7 +78,7 @@ test.describe('US 历史数据下载 · 覆盖↔存储联动', () => {
     const modal = page.getByTestId('downloads-coverage-dialog');
     await expect(modal).toBeVisible();
     await modal.locator('button[data-action="coverage-intent"]').first().click();
-    await expect(page.getByTestId('downloads-page').getByRole('tab', { name: /任务|Tasks/ })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('downloads-page').getByRole('tab', { name: /安装|Install/ })).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByTestId('downloads-task-detail')).toBeVisible();
     await shot(page, testInfo, 's7-coverage-to-task');
     await page.getByTestId('downloads-detail-row').first().click();

@@ -438,7 +438,7 @@ describe('DownloadsPage 入口与页面壳', () => {
   it('策略页点「下载历史数据」切到下载页，返回回到策略页', async () => {
     const view = await openDownloads(makeApi().api);
 
-    expect(view.text()).toContain('历史数据');
+    expect(view.text()).toContain('本地模拟盘安装');
     expect(view.query('[data-testid="downloads-page"]')).not.toBeNull();
 
     await click(view, 'button[data-action="back"]');
@@ -652,7 +652,7 @@ describe('DownloadsPage 任务列表', () => {
     }).api);
 
     expect(view.query('[data-testid="downloads-task-live"]')).toBeNull();
-    expect(view.query('[data-testid="downloads-task-settled"]')?.textContent).toContain('已完成');
+    expect(view.query('[data-testid="downloads-task-settled"]')?.textContent).toContain('已安装');
     expect(document.querySelector('.dsh-invest-downloads-done-venue')).not.toBeNull();
     // 没有进行中的活:不再给暂停/重试。
     expect(document.querySelector('[data-task-id] [data-action="pause"]')).toBeNull();
@@ -698,7 +698,7 @@ describe('DownloadsPage 任务列表', () => {
     expect(view.query('button[data-action="chip-running"]')?.textContent).toContain('1');
     expect(view.query('button[data-action="chip-done"]')?.textContent).toContain('1');
     expect(document.querySelector('.dsh-invest-downloads-venue')?.textContent).toContain('7 请求/分');
-    expect(document.querySelector('[data-testid="downloads-task-settled"]')?.textContent).toContain('已完成 1');
+    expect(document.querySelector('[data-testid="downloads-task-settled"]')?.textContent).toContain('已安装 1');
     expect(document.querySelector('.dsh-invest-downloads-done-venue')).not.toBeNull();
     view.unmount();
   });
