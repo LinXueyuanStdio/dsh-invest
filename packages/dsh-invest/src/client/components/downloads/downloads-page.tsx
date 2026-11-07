@@ -667,6 +667,8 @@ export function DownloadsPage({ t, api, onBack }: DownloadsPageProps): ReactElem
             loadingMore={moreLoading}
             rates={state.rates}
             intents={state.intents}
+            onOpenCoverage={(market) => { openCoverage({ market }); }}
+            onOpenStorage={(market) => { openStorage(market); }}
             onLoadMore={() => { void loadMore(); }}
             onNew={() => {
               // 模板 = 预填最近 90 个**完整**日历日:结束取昨天,今天那根日线还没收线。

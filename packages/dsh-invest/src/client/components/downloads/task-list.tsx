@@ -114,6 +114,10 @@ export interface TaskListProps {
   readonly rates?: ReadonlyMap<string, number>;
   /** Intent 投影；大组用它的全量 seriesDone/Total，而不是首屏 200 行。 */
   readonly intents?: readonly IntentView[];
+  /** 从市场详情跳到覆盖明细（按 venue/market 聚焦）。 */
+  readonly onOpenCoverage?: (market: { readonly venue: string; readonly marketType: string }) => void;
+  /** 从市场详情跳到存储/文件路径（按 venue/market 聚焦）。 */
+  readonly onOpenStorage?: (market: { readonly venue: string; readonly marketType: string }) => void;
 }
 
 /** 一张卡的入参。 */
@@ -147,6 +151,7 @@ function actionsOf(state: IntentState): { readonly pause: boolean; readonly resu
 export function TaskList({
   t, tasks, readOnly, onPause, onResume, onRetry, onDetail, onNew, canCreate,
   hasMore = false, loadingMore = false, onLoadMore, rates, intents = [],
+  onOpenCoverage, onOpenStorage,
 }: TaskListProps): ReactElement {
   const [query, setQuery] = useState('');
   const [stateFilter, setStateFilter] = useState<'all' | IntentState>('all');
@@ -381,6 +386,8 @@ export function TaskList({
           onLoadMore={onLoadMore}
           hasMore={hasMore}
           loadingMore={loadingMore}
+          {...(onOpenCoverage === undefined ? {} : { onOpenCoverage })}
+          {...(onOpenStorage === undefined ? {} : { onOpenStorage })}
         />
       )}
     </section>
@@ -520,11 +527,13 @@ interface VenueMembersDrawerProps {
   readonly onLoadMore?: () => void;
   readonly hasMore: boolean;
   readonly loadingMore: boolean;
+  readonly onOpenCoverage?: (market: { readonly venue: string; readonly marketType: string }) => void;
+  readonly onOpenStorage?: (market: { readonly venue: string; readonly marketType: string }) => void;
 }
 
 function VenueMembersDrawer({
   t, group, now, readOnly, onClose, onPause, onResume, onRetry, onDetail,
-  onLoadMore, hasMore, loadingMore,
+  onLoadMore, hasMore, loadingMore, onOpenCoverage, onOpenStorage,
 }: VenueMembersDrawerProps): ReactElement {
   const [query, setQuery] = useState('');
   const [shown, setShown] = useState(PAGE_SIZE);
@@ -550,6 +559,28 @@ function VenueMembersDrawer({
           <Button size="sm" variant="outline" data-action="venue-members-close" onClick={onClose}>
             {t('downloads.close')}
           </Button>
+        </div>
+        <div className="dsh-invest-downloads-drawer-stats">
+          <div><span>{t('downloads.series', { done: group.seriesDone.toLocaleString(), total: group.seriesTotal.toLocaleString() })}</span><strong>{group.coveragePct}%</strong></div>
+          <div><span>{t('downloads.summary.symbols')}</span><strong>{group.symbolCount.toLocaleString()}</strong></div>
+          <div className="dsh-invest-downloads-drawer-links">
+            {onOpenCoverage === undefined ? null : (
+              <Button size="sm" variant="outline" data-action="venue-open-coverage" onClick={() => {
+                onOpenCoverage({ venue: group.venue, marketType: group.marketTypes[0] ?? '' });
+                onClose();
+              }}>
+                {t('downloads.tabs.coverage')}
+              </Button>
+            )}
+            {onOpenStorage === undefined ? null : (
+              <Button size="sm" variant="outline" data-action="venue-open-storage" onClick={() => {
+                onOpenStorage({ venue: group.venue, marketType: group.marketTypes[0] ?? '' });
+                onClose();
+              }}>
+                {t('downloads.tabs.storage')}
+              </Button>
+            )}
+          </div>
         </div>
         <div className="dsh-invest-downloads-drawer-tools">
           <Input type="search" icon={<Search size={12} aria-hidden="true" />}
