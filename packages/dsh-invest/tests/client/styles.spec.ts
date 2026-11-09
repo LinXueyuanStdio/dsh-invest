@@ -270,12 +270,6 @@ describe('交易页视觉与可访问性样式', () => {
     expect(STYLE_TEXT).toContain('--dsw-alias-state-business-primary');
   });
 
-  test('Session 状态除文字外还有一个装饰圆点', () => {
-    const dot = /\.dsh-invest-workspace-session-dot\s*\{([^}]*)\}/.exec(STYLE_TEXT)?.[1] ?? '';
-    expect(dot).toContain('border-radius: 50%');
-    expect(dot).toContain('background: currentColor');
-  });
-
   test('菜单卡片最宽 320px,不把侧栏撑破', () => {
     expect(STYLE_TEXT).toMatch(/\.dsh-invest-workspace-menu-card\s*\{[^}]*max-width:\s*320px/);
   });

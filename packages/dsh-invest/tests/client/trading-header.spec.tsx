@@ -1,6 +1,5 @@
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { TradingHeader } from '../../src/client/components/trading-header.tsx';
-import { setSessionId } from '../../src/client/shell.ts';
 import type { StrategyView } from '../../src/client/trading-workspace.ts';
 import type { TradingRun } from '../../src/shared/trading/index.ts';
 import { flush, mount } from './helpers/kit.ts';
@@ -47,9 +46,6 @@ async function search(view: ReturnType<typeof mount>, value: string): Promise<vo
   });
 }
 
-/* 会话是模块级持有者:一条用例设过之后必须清掉,否则后面的用例会「恰好」通过。 */
-afterEach(() => { setSessionId(undefined); });
-
 describe('TradingHeader', () => {
   test('list shows a root breadcrumb and the new-strategy action', () => {
     const onAction = vi.fn();
@@ -59,9 +55,8 @@ describe('TradingHeader', () => {
     expect(onAction).toHaveBeenCalledWith('new-strategy');
   });
 
-  test('detail shows the strategy menu and session only when attached', () => {
+  test('detail shows the strategy menu and the run action', () => {
     const view = mount(<TradingHeader t={t} view={{ kind: 'strategy', strategyId: 'main' }} strategies={[strategy]} strategy={strategy} onNavigate={vi.fn()} onAction={vi.fn()} />);
-    expect(view.text()).not.toContain('trading.session.attached');
     expect(view.query('[data-testid="trading-run-strategy"]')).not.toBeNull();
   });
 
@@ -87,23 +82,10 @@ describe('TradingHeader', () => {
     runView.unmount();
   });
 
-  test('the attached-session indicator carries a text label, not just a colour', () => {
-    setSessionId('s1');
+  test('no longer renders a session-attached badge, even when the strategy is attached', () => {
     const attached = { ...strategy, strategy: { ...strategy.strategy, attachedSessionId: 's1' } } as StrategyView;
     const view = mount(<TradingHeader t={t} view={{ kind: 'strategy', strategyId: 'main' }} strategies={[attached]} strategy={attached} onNavigate={vi.fn()} onAction={vi.fn()} />);
-    const session = view.query('.dsh-invest-workspace-session')!;
-    expect(session.textContent).toContain('trading.session.attached');
-    const dot = session.querySelector('.dsh-invest-workspace-session-dot')!;
-    // 圆点是装饰;可读文本已在旁边,颜色不是唯一信息。
-    expect(dot.getAttribute('aria-hidden')).toBe('true');
-    view.unmount();
-  });
-
-  test('a strategy attached to another session does not claim to be attached here', () => {
-    setSessionId('s1');
-    const other = { ...strategy, strategy: { ...strategy.strategy, attachedSessionId: 's2' } } as StrategyView;
-    const view = mount(<TradingHeader t={t} view={{ kind: 'strategy', strategyId: 'main' }} strategies={[other]} strategy={other} onNavigate={vi.fn()} onAction={vi.fn()} />);
-    // 「attached」是「挂在我这个会话上」,不是「挂在某个会话上」。
+    expect(view.query('.dsh-invest-workspace-session')).toBeNull();
     expect(view.text()).not.toContain('trading.session.attached');
     view.unmount();
   });
@@ -188,11 +170,8 @@ describe('TradingHeader', () => {
   });
 
   test('a whole segment opens the strategy menu and an option navigates to detail', async () => {
-    setSessionId('s1');
     const onNavigate = vi.fn();
-    const attached = { ...strategy, strategy: { ...strategy.strategy, attachedSessionId: 's1' } } as StrategyView;
-    const view = mount(<TradingHeader t={t} view={{ kind: 'run', strategyId: 'main', runId: 'r1' }} strategies={[attached]} strategy={attached} run={run} onNavigate={onNavigate} onAction={vi.fn()} />);
-    expect(view.text()).toContain('trading.session.attached');
+    const view = mount(<TradingHeader t={t} view={{ kind: 'run', strategyId: 'main', runId: 'r1' }} strategies={[strategy]} strategy={strategy} run={run} onNavigate={onNavigate} onAction={vi.fn()} />);
     await flush(() => { (view.query('[data-testid="trading-strategy-segment"]') as HTMLButtonElement).click(); });
     expect(view.query('[role="menu"]')).not.toBeNull();
     await flush(() => { (view.query('[data-testid="trading-strategy-segment"]') as HTMLButtonElement).click(); });
