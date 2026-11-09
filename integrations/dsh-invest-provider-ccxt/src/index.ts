@@ -19,7 +19,7 @@
 
 import type { ExecutorFactory, LakeDriverFactory, PluginSourceInfo, SourceRegistrationLike } from 'dsh-invest';
 import { ccxtDetailProvider } from './host/detail.ts';
-import { discoverExchanges, type CcxtExchangeInfo, type ExchangeListLoader } from './host/discovery.ts';
+import { discoverExchanges, resolvedMarketTypes, type CcxtExchangeInfo, type ExchangeListLoader } from './host/discovery.ts';
 import { ccxtExecutorModes, createCcxtExchangeAdapter } from './host/exchange.ts';
 import { ccxtExecutorMarkets, createCcxtExecutorFactory } from './host/executors.ts';
 import { createCcxtBarSource } from './host/lake.ts';
@@ -125,12 +125,12 @@ function longTailSources(infos: readonly CcxtExchangeInfo[]): SourceRegistration
  */
 function lakeDrivers(infos: readonly CcxtExchangeInfo[]): LakeDriverFactory[] {
   return infos
-    .filter((info) => info.hasFetchOHLCV && info.marketTypes.length > 0)
+    .filter((info) => info.hasFetchOHLCV && resolvedMarketTypes(info.marketTypes).length > 0)
     .map((info) => (http) => createCcxtBarSource({
       id: info.id,
       http,
       rateLimitMs: info.rateLimitMs,
-      marketTypes: info.marketTypes,
+      marketTypes: resolvedMarketTypes(info.marketTypes),
     }));
 }
 
@@ -147,7 +147,7 @@ function lakeDrivers(infos: readonly CcxtExchangeInfo[]): LakeDriverFactory[] {
 function executorFactories(infos: readonly CcxtExchangeInfo[]): ExecutorFactory[] {
   const factories: ExecutorFactory[] = [];
   for (const info of infos) {
-    for (const marketType of ccxtExecutorMarkets(info)) {
+    for (const marketType of resolvedMarketTypes(ccxtExecutorMarkets(info))) {
       for (const mode of ccxtExecutorModes(info)) {
         factories.push(createCcxtExecutorFactory(info, marketType, mode));
       }

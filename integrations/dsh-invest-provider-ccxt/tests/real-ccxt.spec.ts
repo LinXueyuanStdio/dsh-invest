@@ -9,7 +9,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { discoverExchanges } from '../src/host/discovery.ts';
+import { discoverExchanges, resolvedMarketTypes } from '../src/host/discovery.ts';
 import { ccxtExecutorModes, createCcxtExchangeAdapter } from '../src/host/exchange.ts';
 import { ccxtExecutorMarkets, createCcxtExecutorFactory } from '../src/host/executors.ts';
 import { createCcxtBarSource } from '../src/host/lake.ts';
@@ -90,7 +90,7 @@ describe('真实 ccxt 104 所矩阵', () => {
       const adapter = createCcxtExchangeAdapter(info);
       expect(adapter.id).toBe(info.id);
       expect(adapter.executorIds).toEqual(
-        info.marketTypes.flatMap((market) => modes.map((mode) => `${mode}:ccxt:${info.id}:${market}`)),
+        resolvedMarketTypes(info.marketTypes).flatMap((market) => modes.map((mode) => `${mode}:ccxt:${info.id}:${market}`)),
       );
       adapters += 1;
 
@@ -103,14 +103,14 @@ describe('真实 ccxt 104 所矩阵', () => {
           id: info.id,
           http,
           rateLimitMs: info.rateLimitMs,
-          marketTypes: info.marketTypes,
+          marketTypes: resolvedMarketTypes(info.marketTypes),
         });
-        expect(driver.marketTypes).toEqual(info.marketTypes);
+        expect(driver.marketTypes).toEqual(resolvedMarketTypes(info.marketTypes));
         expect(driver.limits.weightPerMinute).toBeGreaterThan(0);
         drivers += 1;
       }
 
-      const markets = ccxtExecutorMarkets(info);
+      const markets = resolvedMarketTypes(ccxtExecutorMarkets(info));
       expect(markets.length).toBeGreaterThan(0);
       for (const market of markets) {
         for (const mode of modes) {

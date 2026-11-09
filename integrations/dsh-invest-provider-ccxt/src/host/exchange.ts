@@ -23,6 +23,7 @@ import type {
   Venue,
 } from 'dsh-invest';
 import type { CcxtExchangeInfo } from './discovery.ts';
+import { resolvedMarketTypes } from './discovery.ts';
 import { ccxtVenue, loadCcxtExchange, type CcxtFetch, type CcxtLoader } from './venue.ts';
 
 /** 能力目录 id;测试与适配器共用。 */
@@ -185,7 +186,7 @@ export function createCcxtExchangeAdapter(
     label,
     modes,
     // 每个真实市场身份 × 每个模式一条；没有市场证据的交易所不列执行器。
-    executorIds: info.marketTypes.flatMap((marketType) => modes.map((mode) => executorIdFor(info.id, marketType, mode))),
+    executorIds: resolvedMarketTypes(info.marketTypes).flatMap((marketType) => modes.map((mode) => executorIdFor(info.id, marketType, mode))),
     credentialFields: credentialFieldsOf(info),
     capabilities: CAPABILITY_CATALOG.map((capability) => ({ ...capability })),
 

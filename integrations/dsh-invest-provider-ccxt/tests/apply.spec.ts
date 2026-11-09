@@ -231,9 +231,9 @@ describe('applyWith', () => {
     expect(lakes).toHaveLength(1);
     const drivers = lakes.map((factory) => factory(async () => ({ status: 200, body: {} })));
     expect(drivers.map((driver) => [driver.id, driver.marketTypes]))
-      .toEqual([['gate', ['inverse-unknown', 'linear-unknown', 'spot']]]);
+      .toEqual([['gate', ['inverse', 'linear', 'spot']]]);
     expect(drivers[0]?.kinds).toEqual(['trade']);
-    expect(drivers[0]?.limits.weightPerMinute).toBe(300);
+    expect((drivers[0] as { limits?: { weightPerMinute?: number } } | undefined)?.limits?.weightPerMinute).toBe(300);
   });
 
   it('发现后为每个交易所注册适配器(含不支持的行情能力者)', async () => {
@@ -290,11 +290,11 @@ describe('applyWith', () => {
     });
     await flush();
     expect(executors.map((factory) => [factory.id, factory.venue])).toEqual([
-      ['live:ccxt:both:inverse-unknown', 'both'],
-      ['live:ccxt:both:linear-unknown', 'both'],
+      ['live:ccxt:both:inverse', 'both'],
+      ['live:ccxt:both:linear', 'both'],
       ['live:ccxt:both:spot', 'both'],
       ['live:ccxt:spot-only:spot', 'spot-only'],
-      ['live:ccxt:inverse-only:inverse-unknown', 'inverse-only'],
+      ['live:ccxt:inverse-only:inverse', 'inverse-only'],
       ['live:ccxt:unknown:spot', 'unknown'],
     ]);
     expect(executors.map((factory) => factory.id).some((id) => id.endsWith(':perp'))).toBe(false);

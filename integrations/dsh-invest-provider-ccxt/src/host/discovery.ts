@@ -331,6 +331,29 @@ function infoOf(id: string, Constructor: unknown): CcxtExchangeInfo {
  * @returns 每条都带静态能力的交易所清单,顺序与 id 清单一致。
  * @throws 加载结果形状不认或清单为空时抛与 `discoverExchangeIds` 相同的错误。
  */
+/**
+ * 可注册的市场身份。
+ *
+ * `*-unknown` 是“结算币静态元数据缺失”，不是产品应该展示的名字。注册时退到
+ * 市场族本身（`linear` / `inverse` / `future` / `option`），保留方向、不把
+ * unknown 暴露给用户；有明确 settle 的同一族仍然优先。
+ */
+export function resolvedMarketTypes(marketTypes: readonly string[]): readonly string[] {
+  const out = new Set<string>();
+  for (const marketType of marketTypes) {
+    out.add(marketType.endsWith('-unknown') ? marketType.slice(0, -'-unknown'.length) : marketType);
+  }
+  /*
+   * 同一族既有 `linear`（unknown 归一）又有 `linear-usdt` 时，后者更具体；
+   * 两者都注册会让同一个市场出现两次，因此去掉较粗的那条。
+   */
+  for (const marketType of [...out]) {
+    if (!marketType.includes('-')) continue;
+    if ([...out].some((other) => other !== marketType && other.startsWith(`${marketType}-`))) out.delete(marketType);
+  }
+  return [...out].sort();
+}
+
 export async function discoverExchanges(load?: ExchangeListLoader): Promise<readonly CcxtExchangeInfo[]> {
   const module = await (load ?? loadCcxtExchanges)();
   const namespace = namespaceOf(module) ?? {};
