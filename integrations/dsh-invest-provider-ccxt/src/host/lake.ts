@@ -80,6 +80,7 @@ function servedMarketTypeOf(actual: string, advertised: readonly string[]): stri
   if (advertised.includes(actual)) return actual;
   if (actual !== 'spot') {
     const prefix = actual.slice(0, actual.indexOf('-'));
+    if (advertised.includes(prefix)) return prefix;
     const unknown = `${prefix}-unknown`;
     if (advertised.includes(unknown)) return unknown;
   }
