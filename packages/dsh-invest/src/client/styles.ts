@@ -6838,26 +6838,6 @@ const CSS = `
   margin-left: auto;
 }
 
-.dsh-invest-workspace-session {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 8px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 999px;
-  color: var(--dsw-alias-label-secondary, inherit);
-  font-size: 10px;
-  white-space: nowrap;
-}
-
-.dsh-invest-workspace-session-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: currentColor;
-}
-
 .dsh-invest-workspace-action {
   display: inline-flex;
   align-items: center;
