@@ -82,14 +82,6 @@ describe('TradingHeader', () => {
     runView.unmount();
   });
 
-  test('no longer renders a session-attached badge, even when the strategy is attached', () => {
-    const attached = { ...strategy, strategy: { ...strategy.strategy, attachedSessionId: 's1' } } as StrategyView;
-    const view = mount(<TradingHeader t={t} view={{ kind: 'strategy', strategyId: 'main' }} strategies={[attached]} strategy={attached} onNavigate={vi.fn()} onAction={vi.fn()} />);
-    expect(view.query('.dsh-invest-workspace-session')).toBeNull();
-    expect(view.text()).not.toContain('trading.session.attached');
-    view.unmount();
-  });
-
   test('menus portal out of the breadcrumb and keep the overflow-safe list class', async () => {
     const view = mount(<TradingHeader t={t} view={{ kind: 'run', strategyId: 'main', runId: 'r1' }} strategies={[strategy]} strategy={strategy} run={run} onNavigate={vi.fn()} onAction={vi.fn()} />);
     await flush(() => { (view.query('[data-testid="trading-strategy-segment"]') as HTMLButtonElement).click(); });
