@@ -18,6 +18,12 @@ import { CURATED_IDS } from '../src/shared/catalog.ts';
 
 const http = async () => ({ status: 200, body: {} });
 
+/**
+ * 规范市场身份：发现阶段的粗键（`future-usdt` / `option-usdt`）与真加载市场后
+ * 的精确键（`future-linear-usdt-20250328` …）都要允许。
+ */
+const MARKET_TYPE_PATTERN = /^(?:spot|(?:linear|inverse)-[a-z0-9]+|future-(?:[a-z0-9]+|(?:linear|inverse)-[a-z0-9]+-\d{8})|option-(?:[a-z0-9]+|(?:linear|inverse)-[a-z0-9]+-\d{8}-[0-9.eE+-]+-[CP]))$/;
+
 describe('真实 ccxt 104 所矩阵', () => {
   it('发现 104 个交易所,能力字段形状正确', async () => {
     const infos = await discoverExchanges();
@@ -37,7 +43,7 @@ describe('真实 ccxt 104 所矩阵', () => {
       expect(typeof info.perp).toBe('boolean');
       for (const marketType of info.marketTypes) {
         // 只允许规范身份;粗 `perp` 是这次要拆掉的东西。
-        expect(marketType).toMatch(/^(spot|linear-[a-z0-9]+|inverse-[a-z0-9]+|future-[a-z0-9]+|option-[a-z0-9]+)$/);
+        expect(marketType).toMatch(MARKET_TYPE_PATTERN);
         expect(marketType).not.toBe('perp');
       }
       expect(info.spot).toBe(info.marketTypes.includes('spot'));

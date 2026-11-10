@@ -32,6 +32,23 @@ describe('lake instrument', () => {
     expect(await readInstrument(root, key)).toEqual(file);
   });
 
+  it('粗键读不到直接文件时，从索引里找到精确文件', async () => {
+    root = await mkdtemp(join(tmpdir(), 'lake-inst-'));
+    const precise = {
+      ...file,
+      instrumentId: 'gate:future-linear-usdt-20250328:BTC%2FUSDT%3AUSDT',
+      venue: 'gate',
+      marketType: 'future-linear-usdt-20250328',
+      symbol: 'BTC%2FUSDT%3AUSDT',
+    };
+    await writeInstrument(root, precise);
+    await writeIndex(root, { fetchedAt: 1, instruments: [precise] });
+    const coarse: SeriesKey = {
+      venue: 'gate', marketType: 'future-usdt', symbol: 'BTC%2FUSDT%3AUSDT', kind: 'trade', tf: '1h',
+    };
+    expect(await readInstrument(root, coarse)).toEqual(precise);
+  });
+
   it('结构校验拒绝缺 listings', () => {
     expect(instrumentFileOf({ ...file, listings: undefined })).toBeUndefined();
     expect(instrumentFileOf(file)).toBeDefined();

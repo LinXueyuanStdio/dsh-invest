@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ccxtVenue, type CcxtExchangeLike } from '../src/host/venue.ts';
+import { ccxtVenue, marketTypeOf, type CcxtExchangeLike, type CcxtMarket } from '../src/host/venue.ts';
 import { coinbaseTicker, hyperliquidTicker } from '../src/host/ticker.ts';
 
 /** 一个假的 ccxt 客户端:只记调用、回固定数据。 */
@@ -126,6 +126,68 @@ describe('ccxtVenue', () => {
       { ticker: 'BTC/USDT', timeframe: '60', from: 1, to: 2, limit: 10 },
       ports,
     )).rejects.toThrow(/不是数组/);
+  });
+});
+
+describe('marketTypeOf', () => {
+  const market = (overrides: Partial<CcxtMarket>): CcxtMarket => ({ symbol: 'X', ...overrides });
+
+  it('线性/反向永续的键保持不变', () => {
+    expect(marketTypeOf(market({ type: 'swap', swap: true, linear: true, settle: 'USDT' })))
+      .toBe('linear-usdt');
+    expect(marketTypeOf(market({ type: 'swap', swap: true, inverse: true, settle: 'BTC' })))
+      .toBe('inverse-btc');
+    // 少数交易所只把方向写在 type 上,没有 linear/inverse 旗标。
+    expect(marketTypeOf(market({ type: 'linear', settle: 'USDT' }))).toBe('linear-usdt');
+  });
+
+  it('交割合约先认 type=future,不因 linear 旗标撞进永续键', () => {
+    // 20:00 UTC 已是次日(东八区):日期必须按 UTC 折,否则同一合约会有两个键。
+    const expiry = Date.UTC(2025, 2, 28, 20);
+    expect(marketTypeOf(market({ type: 'future', future: true, linear: true, settle: 'USDT', expiry })))
+      .toBe('future-linear-usdt-20250328');
+    expect(marketTypeOf(market({ type: 'future', future: true, inverse: true, settle: 'USD', expiry })))
+      .toBe('future-inverse-usd-20250328');
+  });
+
+  it('contract + expiry 但没有 type 时也认成交割', () => {
+    expect(marketTypeOf(market({ contract: true, linear: true, settle: 'USDT', expiry: Date.UTC(2025, 2, 28) })))
+      .toBe('future-linear-usdt-20250328');
+  });
+
+  it('期权键带 margin/settle/UTC 到期日/行权价/方向', () => {
+    // 20:00 UTC 在东八区已是次日,键里的日期仍取 UTC。
+    const expiry = Date.UTC(2024, 11, 27, 20);
+    expect(marketTypeOf(market({
+      type: 'option', option: true, inverse: true, settle: 'BTC', expiry, strike: 100000, optionType: 'call',
+    }))).toBe('option-inverse-btc-20241227-100000-C');
+    expect(marketTypeOf(market({
+      type: 'option', linear: true, settle: 'USDT', expiry, strike: 0.08, optionType: 'P',
+    }))).toBe('option-linear-usdt-20241227-0.08-P');
+  });
+
+  it('结算币缺失记 unknown,不默认 USDT', () => {
+    expect(marketTypeOf(market({ swap: true, linear: true }))).toBe('linear-unknown');
+  });
+
+  it('缺 expiry / strike / optionType 时认不出,不编假日期或默认方向', () => {
+    const expiry = Date.UTC(2025, 2, 28);
+    expect(marketTypeOf(market({ type: 'future', linear: true, settle: 'USDT' }))).toBeUndefined();
+    expect(marketTypeOf(market({ type: 'future', linear: true, settle: 'USDT', expiry: Number.NaN }))).toBeUndefined();
+    expect(marketTypeOf(market({ type: 'option', linear: true, settle: 'USDT', expiry, optionType: 'call' }))).toBeUndefined();
+    expect(marketTypeOf(market({ type: 'option', linear: true, settle: 'USDT', strike: 100, optionType: 'call' }))).toBeUndefined();
+    expect(marketTypeOf(market({ type: 'option', linear: true, settle: 'USDT', expiry, strike: 100 }))).toBeUndefined();
+  });
+
+  it('没有保证金方向或认不出 type 时返回 undefined', () => {
+    expect(marketTypeOf(market({ type: 'swap', swap: true, settle: 'USDT' }))).toBeUndefined();
+    expect(marketTypeOf(market({ type: 'future', settle: 'USDT', expiry: Date.UTC(2025, 2, 28) }))).toBeUndefined();
+    expect(marketTypeOf(market({ type: 'margin', settle: 'USDT' }))).toBeUndefined();
+    expect(marketTypeOf(market({}))).toBeUndefined();
+  });
+
+  it('spot 优先级最高', () => {
+    expect(marketTypeOf(market({ spot: true, type: 'option' }))).toBe('spot');
   });
 });
 

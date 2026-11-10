@@ -27,6 +27,7 @@ import {
   isRateLimitedError,
   loadCcxtExchange,
   marketTypeOf,
+  UNKNOWN_SETTLE,
   type CcxtExchangeLike,
   type CcxtLoader,
   type CcxtMarket,
@@ -70,21 +71,46 @@ export function weightPerMinuteOf(rateLimitMs: number | undefined): number {
 }
 
 /**
- * 实际市场身份落到驱动声明的身份。
+ * 实际市场身份落到驱动声明的粗键。
  *
- * 发现阶段不联网时结算币可能只知 `unknown`；等真加载市场后，`linear-unknown`
- * 驱动的市场实际是 `linear-usdt` —— 不认这条映射，驱动会看起来「有市场却一条名录
- * 都没有」。精确声明优先，`-unknown` 只做同方向兜底。
+ * 发现阶段读不到市场表，只能给粗粒度声明：`future-usdt` / `option-usdt` 没有
+ * 保证金与到期轴，`linear-unknown` 连结算币都不知道。真加载市场后拿到的是精确键
+ * （`future-linear-usdt-20250328` …），名录仍写声明的粗键，核心的 Intent/SeriesKey
+ * 才找得到。反过来不行：带明确结算币的声明不替别的结算币兜底 ——
+ * 结算币是市场身份的一半。
+ *
+ * 这段规则与核心的 `host/lake/market-type.ts`（`marketTypeMatches`）必须一致；
+ * 改一边就改另一边。
  */
 function servedMarketTypeOf(actual: string, advertised: readonly string[]): string | undefined {
   if (advertised.includes(actual)) return actual;
-  if (actual !== 'spot') {
-    const prefix = actual.slice(0, actual.indexOf('-'));
-    if (advertised.includes(prefix)) return prefix;
-    const unknown = `${prefix}-unknown`;
-    if (advertised.includes(unknown)) return unknown;
-  }
+  if (actual === 'spot') return undefined;
+  const parts = actual.split('-');
+  const family = parts[0];
+  if (family === undefined) return undefined;
+  if (advertised.includes(family)) return family;
+  const settle = family === 'linear' || family === 'inverse' ? parts[1] : parts[2];
+  if (settle === undefined) return undefined;
+  if (advertised.includes(`${family}-${settle}`)) return `${family}-${settle}`;
+  if (advertised.includes(`${family}-${UNKNOWN_SETTLE}`)) return `${family}-${UNKNOWN_SETTLE}`;
   return undefined;
+}
+
+/** 精确实际键是否落在驱动声明的粗键集合里（`fetchBars` 的守卫用）。 */
+function isServedMarketType(actual: string, advertised: readonly string[]): boolean {
+  if (advertised.includes(actual)) return true;
+  // spot 没有结算/保证金轴，除精确匹配外没有第二种写法。
+  if (actual === 'spot') return false;
+  const parts = actual.split('-');
+  const family = parts[0];
+  if (family === undefined) return false;
+  // `resolvedMarketTypes` 会把 `linear-unknown` 折成族 `linear`：声明了族就声明了整族。
+  if (advertised.includes(family)) return true;
+  // 永续的结算币在第二段，交割/期权在第三段（前面还有 margin）。
+  const settle = family === 'linear' || family === 'inverse' ? parts[1] : parts[2];
+  if (settle === undefined) return false;
+  return advertised.includes(`${family}-${settle}`)
+    || advertised.includes(`${family}-${UNKNOWN_SETTLE}`);
 }
 
 /** ccxt 的 precisionMode 常量。 */
@@ -196,9 +222,13 @@ export function createCcxtBarSource(options: CcxtBarSourceOptions): BarSource {
         if (market.active === false) continue;
         const actual = marketTypeOf(market);
         if (actual === undefined) continue;
+        /*
+         * 名录仍是核心的粗键：核心的 Intent / SeriesKey / 索引都按发现阶段声明的
+         * `marketType` 建，写精确键会让这些读面找不到。精确键只用于分类（以及
+         * `fetchBars` 的守卫），等核心整体迁移到 marketKey 后再落盘。
+         */
         const marketType = servedMarketTypeOf(actual, marketTypes);
         if (marketType === undefined) continue;
-
         const symbol = encodeLakeSymbol(market.symbol);
         const tickSize = tickSizeOf(market, precisionMode);
         const minQty = market.limits?.amount?.min;
@@ -223,7 +253,7 @@ export function createCcxtBarSource(options: CcxtBarSourceOptions): BarSource {
 
     async fetchBars(request: BarRequest): Promise<BarPage> {
       if (request.kind !== 'trade') throw new TypeError(`${options.id}: 湖驱动只支持 trade`);
-      if (!marketTypes.includes(request.marketType)) {
+      if (!isServedMarketType(request.marketType, marketTypes)) {
         throw new TypeError(`${options.id}: 湖驱动只服务 ${marketTypes.join('/')},收到 ${request.marketType}`);
       }
       const exchange = await clientOf();

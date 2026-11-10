@@ -10,6 +10,7 @@
 import { mkdir, open, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { instrumentKeyOf } from './paths.ts';
+import { marketTypeMatches } from './market-type.ts';
 import type { SeriesKey } from './types.ts';
 
 /** 一次挂牌。 */
@@ -128,15 +129,34 @@ export async function writeJsonAtomic(path: string, value: unknown): Promise<voi
   await rename(tmp, path);
 }
 
-/** 读 `instrument.json`。 */
-export async function readInstrument(root: string, key: SeriesKey): Promise<InstrumentFile | undefined> {
-  const raw = await readFile(instrumentPath(root, key), 'utf8').catch(() => undefined);
+/** 解析一份 `instrument.json`；坏文件按没有处理。 */
+function parseInstrument(raw: string | undefined): InstrumentFile | undefined {
   if (raw === undefined) return undefined;
   try {
     return instrumentFileOf(JSON.parse(raw));
   } catch {
     return undefined;
   }
+}
+
+/**
+ * 读 `instrument.json`。
+ *
+ * 精确键直接按路径读；粗键（`future-usdt`）在名录里找不到时，回退到索引里找第一个
+ * venue/symbol 相同且 `marketTypeMatches` 的精确文件 —— 为写精确键的驱动留回退；
+ * ccxt 当前仍写粗键，所以这条回退暂时不会命中。
+ */
+export async function readInstrument(root: string, key: SeriesKey): Promise<InstrumentFile | undefined> {
+  const direct = parseInstrument(await readFile(instrumentPath(root, key), 'utf8').catch(() => undefined));
+  if (direct !== undefined) return direct;
+
+  const index = await readIndex(root).catch(() => undefined);
+  const match = index?.instruments.find((instrument) => instrument.venue === key.venue
+    && instrument.symbol === key.symbol
+    && marketTypeMatches(key.marketType, instrument.marketType));
+  if (match === undefined) return undefined;
+  return parseInstrument(await readFile(instrumentPath(root, { ...key, marketType: match.marketType }), 'utf8')
+    .catch(() => undefined));
 }
 
 /** 写 `instrument.json`。 */
