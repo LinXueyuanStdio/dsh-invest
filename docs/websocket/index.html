@@ -176,7 +176,7 @@
   <code>src/</code> 开头。</p>
   <p>证据优先级沿用仓库规矩：<strong>代码 &gt; 该版本的文档 &gt; README/愿景</strong>。官方 wiki 里的说明在本页出现时，
   都会标明它与代码是否一致。</p>
-  <p><b>2026-11 第二轮修订。</b>Part II 的注册面从「四张表」收敛为一份 manifest（<code>provideVenues(ctx, manifests)</code>），
+  <p><b>2026-11 第二轮修订。</b>Part II 的注册面从「四张表」收敛为一份 manifest（<code>ctx.invest.provideVenues(manifests)</code>），
   并就地改写了与 mvp3 冲突的六处：<code>open(spec, sink)</code> 改成 <code>connect() → ConnectionDriver</code>（重连留在 Hub）、
   能力挂在切面上而不是注册项上、周期以契约层 <code>Resolution</code> 而非 Vela 写法为准、一个交易所只注册一次、
   §28 的五层合成一层 Hub、§29 的池契约补上 <code>overflow</code> / <code>peek()</code> / 私有凭据维度。</p>
@@ -1123,7 +1123,7 @@ await exchange.close ();</code></pre>
   <text class="t2" x="34" y="530">history · catalog · snapshot · stream · lake · execution —— 同一份 manifest 的切面；每加一个交易所 = 一份 manifest</text>
 
   <line class="ln-d" x1="150" y1="490" x2="150" y2="444" marker-end="url(#ar7)"/>
-  <text class="t3" x="158" y="470">provideVenues(ctx, manifest)</text>
+  <text class="t3" x="158" y="470">ctx.invest.provideVenues(manifest)</text>
   <line class="ln-d" x1="455" y1="490" x2="455" y2="444" marker-end="url(#ar7)"/>
   <text class="t3" x="463" y="470">connect / fetch</text>
   <line class="ln-d" x1="755" y1="490" x2="755" y2="444" marker-end="url(#ar7)"/>
@@ -1142,7 +1142,7 @@ await exchange.close ();</code></pre>
 <table>
   <thead><tr><th>步骤 / 平面</th><th>落点</th><th>职责</th><th>不该做</th></tr></thead>
   <tbody>
-    <tr><td><b>注册</b></td><td><code>provideVenues(ctx, manifests)</code> → <code>ctx.invest</code></td><td>一次性、原子：整份 manifest 校验完再提交；<code>replace</code> 原子换</td><td>不做 I/O、不建连接、不读凭据</td></tr>
+    <tr><td><b>注册</b></td><td><code>ctx.invest.provideVenues(manifests)</code> → <code>ctx.invest</code></td><td>一次性、原子：整份 manifest 校验完再提交；<code>replace</code> 原子换</td><td>不做 I/O、不建连接、不读凭据</td></tr>
     <tr><td><b>控制面</b></td><td><code>ctx.invest.venues()</code> → <code>VenueInfo[]</code> + <code>VenueCaps</code></td><td>只读投影：回答「这个市场支不支持这个周期 / 通道 / 方法」</td><td>不调用 provider；不持有连接</td></tr>
     <tr><td><b>数据面</b></td><td><code>DataRouter</code> + <code>Hub</code> + 冷/热/活三段</td><td>归一、能力校验、冷热活选择、缺口、合并、单飞、配额；推送的账本与扇出</td><td>不拼上游请求、不解析交易所帧</td></tr>
     <tr><td><b>执行面</b></td><td><code>manifest.facets.execution</code> → 每工作区实例</td><td>凭据、探针、账户卡、下单 / 持仓 / 对账</td><td>不搬行情；准入与审批归 invest session 平面</td></tr>
@@ -1972,13 +1972,19 @@ export interface TradesSpec extends SeriesSpec { readonly limit?: number }</code
 <div class="codewrap">
   <div class="codebar"><span class="where">integrations/dsh-invest-provider-ccxt/src/index.ts</span><span>注册面只有一个函数</span></div>
 <pre><code>export function applyWith(ctx: InvestHostCtx, options: CcxtApplyOptions = {}): void {
-    // curated 五个：每个交易所一份 manifest，四张旧表的投影由核心算
-    for (const manifest of curatedManifests()) provideVenues(ctx, [manifest]);
+    // curated 五个：每个交易所一份 manifest，四张旧表的投影由核心算。
+    // provideVenues 返回 disposer；provider 用自己的 ctx.effect 托管，卸载时整批撤销。
+    for (const manifest of curatedManifests()) {
+        ctx.effect(() =&gt; ctx.invest.provideVenues([manifest]), `venue:${manifest.id}`);
+    }
 
     // 长尾发现是异步的：晚到的结果同样走 provideVenues。
-    // fiber 已卸载时它会抛 registration-disposed —— 调用方捕获即可，不需要自己维护 disposed 布尔量。
+    // fiber 已卸载时 ctx.effect 抛 INACTIVE_EFFECT；已释放的运行时抛 registration-disposed ——
+    // 调用方捕获即可，不需要自己维护 disposed 布尔量。
     void discoverExchanges(options.loadExchanges).then((infos) =&gt; {
-        for (const manifest of longTailManifests(infos)) provideVenues(ctx, [manifest]);
+        for (const manifest of longTailManifests(infos)) {
+            ctx.effect(() =&gt; ctx.invest.provideVenues([manifest]), `venue:${manifest.id}`);
+        }
     });
 }</code></pre>
 </div>
@@ -2295,14 +2301,15 @@ export interface DataFrame&lt;K extends FrameKind = FrameKind&gt; {
 <pre><code>export const inject = ['invest'];
 
 export function apply(ctx: InvestHostCtx): void {
-    provideVenues(ctx, binanceManifests());   // 以前是 214 行 + 一份 register.ts
+    // 返回的 disposer 交给 provider 自己的 effect；卸载时整批撤销。
+    ctx.effect(() =&gt; ctx.invest.provideVenues(binanceManifests()), 'binance:venues');
 }</code></pre>
 </div>
 
-<p><code>provideVenues</code> 内部用<strong>传入的</strong> <code>ctx.effect</code> 登记 disposer，
-所以 provider 卸载时注册自动消失；它不 import cordis，也不依赖 <code>Service</code> 的 use-site 机制
-（原因见 <a href="../mvp3/index.html">mvp3 §5.5</a>）。注册不是服务上的可变方法，
-而是一个接收 provider ctx 的函数 —— 「注册归谁的生命周期」在类型上就没有歧义。</p>
+<p><code>provideVenue(s)</code> 返回 disposer，provider 把它交给<strong>自己的</strong> <code>ctx.effect</code>，
+所以卸载时注册自动消失。核心不 import cordis，也不依赖 <code>Service</code> 的 use-site 机制
+（原因见 <a href="../mvp3/index.html">mvp3 §5.5</a>）；<code>InvestHostCtx</code> 是结构化类型。
+注册不是服务上的可变全局动作，而是「谁调 effect、谁拥有 disposer」——「注册归谁的生命周期」在类型上就没有歧义。</p>
 
 <div class="codewrap">
   <div class="codebar"><span class="where">src/index.ts</span><span>宿主：把 Router 暴露成 @Remote 服务</span></div>
@@ -2344,8 +2351,8 @@ export default class InvestMarketService extends TypertRemoteService {
     <tr><td>只有 stream，没有历史</td><td><code>caps.history</code> 缺省；Router 拒绝历史查询</td><td>图表无法回看，明确提示 <code>not-covered</code></td></tr>
     <tr><td>stream 只支持 bars</td><td><code>channels:['bars']</code>；盘口查询 <code>not-covered</code></td><td>按通道降级，不整源失效</td></tr>
     <tr><td>venue id 与别的插件撞车</td><td>整份 manifest 拒绝（all-or-nothing）；现有注册不动</td><td>该 venue 缺席，日志指名 id 与插件</td></tr>
-    <tr><td>插件卸载</td><td><code>provideVenues</code> 的 effect 撤销 → Hub 关掉该 venue 的所有 slot</td><td>相关 topic <code>down</code>，其它源不受影响</td></tr>
-    <tr><td>晚到的发现（ccxt）</td><td><code>provideVenues</code> 在 fiber 已卸载时抛 <code>registration-disposed</code></td><td>不注册；调用方捕获即可，不需要自己维护 disposed 布尔量</td></tr>
+    <tr><td>插件卸载</td><td>provider 的 <code>ctx.effect</code> 撤销 → <code>provideVenues</code> 的 disposer 撤销整批注册 → Hub 关掉该 venue 的所有 slot</td><td>相关 topic <code>down</code>，其它源不受影响</td></tr>
+    <tr><td>晚到的发现（ccxt）</td><td>fiber 已卸载时 <code>ctx.effect</code> 抛 <code>INACTIVE_EFFECT</code>；已释放的运行时上 <code>provideVenue(s)</code> 抛 <code>registration-disposed</code></td><td>不注册；调用方捕获即可，不需要自己维护 disposed 布尔量</td></tr>
     <tr><td>宿主没有 Gateway（极老版本）</td><td>不挂 Remote 流；HTTP 与轮询照常</td><td>无推送，功能降级但不报错</td></tr>
     <tr><td>插件版本落后（没有某个 feature）</td><td>provider 用 <code>features.includes()</code> 探测后自行降级</td><td>少一个可选面，不抛异常</td></tr>
   </tbody>
@@ -2371,7 +2378,7 @@ export default class InvestMarketService extends TypertRemoteService {
   <thead><tr><th>阶段</th><th>交付</th><th>兼容</th><th>验收</th></tr></thead>
   <tbody>
     <tr><td><b>M0</b> 模型</td><td><code>shared/invest/{identity,manifest,ports}.ts</code> + <code>marketKey()</code> + 归一函数 + 错误码映射 + 一致性套件；纯函数</td><td>无运行时改动</td><td>旧 <code>VENUE:TICKER</code> / <code>VenueLakeMap</code> / 契约周期三者对同一标的得到同一个 <code>SeriesKey</code></td></tr>
-    <tr><td><b>M1</b> 注册面</td><td><code>provideVenues(ctx, manifests)</code>；核心内部的四张旧表改成「由 manifest 反投影生成」，对外接口不变；先迁 binance + sse</td><td>旧注册面继续可用（内部已是适配器）</td><td>同一个 venue 只注册一次；<code>/sources</code>、<code>/data/*</code>、设置页逐字段与旧路径相等</td></tr>
+    <tr><td><b>M1</b> 注册面</td><td><code>ctx.invest.provideVenues(manifests)</code>；核心内部的四张旧表改成「由 manifest 反投影生成」，对外接口不变；先迁 binance + sse</td><td>旧注册面继续可用（内部已是适配器）</td><td>同一个 venue 只注册一次；<code>/sources</code>、<code>/data/*</code>、设置页逐字段与旧路径相等</td></tr>
     <tr><td><b>M2</b> 数据路径</td><td>Router 的 catalog / quote / history + 湖缺口；<code>DataQuery</code> 接上切面；旧 <code>/data/:venue/*</code> 变成 unary 门面</td><td>旧 HTTP 路径保留</td><td>有湖时零上游；无湖只补缺口；同一窗口并发只打一次（四份单飞合成一份）</td></tr>
     <tr><td><b>M3</b> 推送</td><td><code>@Remote</code> 流 + <code>stream</code> 切面；ccxt 实现 <code>connKey/connect</code>；<code>live.ts</code> / <code>pool.ts</code> / <code>live-registry.ts</code> 收进 Hub</td><td>旧 <code>VenueStream</code> 包一层成为「退化 driver」</td><td>两个页面同 key → 一条上游；关一个仍活、关两个才停；断线只起一条重连；新订阅者立刻拿 last</td></tr>
     <tr><td><b>M4</b> 消费者</td><td>图表 / 自选 / 交易统一走 <code>DataRouter</code> 与 Remote 流；旧 <code>/market</code> WS 标 deprecated</td><td>旧 WS 帧再留一个版本</td><td>断网恢复后图自己补齐；交易侧看到 <code>stale</code> 而不是空白</td></tr>
@@ -2414,7 +2421,7 @@ export default class InvestMarketService extends TypertRemoteService {
 <table>
   <thead><tr><th>#</th><th>决策</th><th>放弃的方案</th><th>理由</th></tr></thead>
   <tbody>
-    <tr><td><code>S-01</code></td><td>注册面收敛为 <code>provideVenues(ctx, manifests)</code>：一份 manifest / 交易所，能力挂在七个切面上</td><td>保留四张表、各加一份 capabilities；或一张万能表</td><td>四张表之间没有一致性机制（4 vs 8 的 <code>executorIds</code> 就是证据）；万能表又会让每个注册项回答无关问题</td></tr>
+    <tr><td><code>S-01</code></td><td>注册面收敛为 <code>ctx.invest.provideVenues(manifests)</code>：一份 manifest / 交易所，能力挂在七个切面上</td><td>保留四张表、各加一份 capabilities；或一张万能表</td><td>四张表之间没有一致性机制（4 vs 8 的 <code>executorIds</code> 就是证据）；万能表又会让每个注册项回答无关问题</td></tr>
     <tr><td><code>S-02</code></td><td>四个名词：Instrument / Series / Query / Frame</td><td>各路径各定义一套 query</td><td>「统一协议」首先要统一名词，否则只是统一了传输</td></tr>
     <tr><td><code>S-03</code></td><td>Router 是核心模块</td><td>每个消费者自己选源</td><td>单飞、配额、熔断、覆盖率必须集中；消费者只该看见 DataFrame</td></tr>
     <tr><td><code>S-04</code></td><td>冷/热/活三段，各一个写者</td><td>provider 内部缓存（照搬 ccxt）</td><td>湖已经是真源；再存一份就是三套历史</td></tr>

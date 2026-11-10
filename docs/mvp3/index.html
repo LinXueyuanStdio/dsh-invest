@@ -413,7 +413,7 @@
           <thead><tr><th scope="col">机制</th><th scope="col">DSH 的做法（证据）</th><th scope="col">在我们这里的对应</th><th scope="col">为什么能省掉今天的一份代码</th></tr></thead>
           <tbody>
             <tr><td><strong>一个能力一个键</strong></td><td><code>ctx.llm</code>：<code>class LlmRuntime extends …</code> / <code>super(ctx, 'llm')</code>（<code>llm/src/index.ts:354,363</code>）；类型靠 <code>declare module</code> 合并到 <code>Context</code></td><td><code>ctx.invest</code>（注册）+ <code>ctx.investMarket</code>（消费）</td><td>删掉 10 个字符串键、9 个 <code>provide*</code> 与每个 provider 的 <code>isRegistry</code> 形状再证</td></tr>
-            <tr><td><strong>注册即副作用</strong></td><td><code>ctx.effect</code>：立即执行、卸载时逆序释放、可异步（<code>fiber.ts:71-74</code>）；DSH 的 <code>Service</code> 靠 use-site 让 effect 归调用方（<code>utils.ts:167-169</code>）</td><td><code>provideVenues(ctx, …)</code> 用<strong>传入的</strong> ctx 开 effect；provider 写一行就够（为什么不用 <code>Service</code>，见 §5.5）</td><td>删掉 11 份 <code>shared/register.ts</code> 里的 <code>effect(... register ...)</code> 包装与「effect 不可用」降级</td></tr>
+            <tr><td><strong>注册即副作用</strong></td><td><code>ctx.effect</code>：立即执行、卸载时逆序释放、可异步（<code>fiber.ts:71-74</code>）；DSH 的 <code>Service</code> 靠 use-site 让 effect 归调用方（<code>utils.ts:167-169</code>）</td><td><code>ctx.invest.provideVenues(…)</code> 返回 disposer，provider 用<strong>自己的</strong> <code>ctx.effect</code> 托管；写一行就够（为什么不用 <code>Service</code>，见 §5.5）</td><td>删掉 11 份 <code>shared/register.ts</code> 里的 <code>effect(... register ...)</code> 包装与「effect 不可用」降级</td></tr>
             <tr><td><strong>依赖即声明</strong></td><td><code>inject</code> 的回调在服务变化时被卸载重跑（<code>registry.ts:164-170</code>）</td><td>provider：<code>export const inject = ['invest']</code></td><td>删掉「动态 inject + 晚到重放 + 缺席告警」三件套；核心没装时 provider 保持 pending 是正确状态</td></tr>
             <tr><td><strong>原子替换</strong></td><td><code>AdapterRegistrationHandle.replace</code>；先整体校验再提交，失败不动现状（<code>llm/src/index.ts:307-309,421,437</code>）</td><td><code>handle.replace(manifest)</code>：设置改了 base URL / 开关，不经历「删了再建」</td><td>删掉 <code>signature()</code> 字符串版本号与「先注销再注册」的时序补丁</td></tr>
             <tr><td><strong>能力是声明</strong></td><td>注册时给出 provider 与能力；消费方不认识实现（<code>capability-seams.zh.md:677</code>）</td><td>manifest 的 <code>caps</code> 是纯数据，注册时一次算清</td><td>删掉 <code>capabilitiesFor(ticker)</code> 之类「运行时才回答」的同步函数</td></tr>
@@ -453,7 +453,7 @@
 
       <h3>4.1 三步：注册 → 投影 → 执行</h3>
       <div class="grid grid-3">
-        <div class="card"><h4>① 注册 <span class="tag tag--green">一次性</span></h4><p>插件在 <code>apply</code> 里调用一次 <code>provideVenues(ctx, manifests)</code>。核心把整份 manifest 校验完再提交；失败则一条都不进。之后插件可以 <code>replace</code>，但不能再「补一条」。</p></div>
+        <div class="card"><h4>① 注册 <span class="tag tag--green">一次性</span></h4><p>插件在 <code>apply</code> 里调用一次 <code>ctx.invest.provideVenues(manifests)</code>。核心把整份 manifest 校验完再提交；失败则一条都不进。之后插件可以 <code>replace</code>，但不能再「补一条」。</p></div>
         <div class="card"><h4>② 投影 <span class="tag tag--blue">只读</span></h4><p>核心把 manifest 折成两份只读投影：给 Router/UI 的 <strong>能力表</strong>（纯数据），给 Hub/Router 的 <strong>切面句柄</strong>（带函数，核心内部）。投影由核心拥有，插件看不到也改不了。</p></div>
         <div class="card"><h4>③ 执行 <span class="tag tag--violet">按需</span></h4><p>只有真的要用时，核心才调用切面：缺历史才 <code>fetch</code>、有人订阅才 <code>connect</code>、账户启用才 <code>create</code>。调用时传入<strong>端口</strong>（出站、时钟、凭据），插件不自己造。</p></div>
       </div>
@@ -559,7 +559,7 @@
             <text class="sv-text-sm" x="814" y="488">时间只用 ClockPort</text>
 
             <path class="sv-arrow" d="M800,210 L644,210" marker-end="url(#f1-a)"/>
-            <text class="sv-mono" x="652" y="202">provideVenues(ctx)</text>
+            <text class="sv-mono" x="652" y="202">ctx.invest.provideVenues</text>
             <text class="sv-text-sm" x="652" y="226">一次 · 原子</text>
 
             <path class="sv-arrow-dash" d="M644,250 L800,250" marker-end="url(#f1-d)"/>
@@ -792,39 +792,46 @@ export interface SignalPort { readonly signal: AbortSignal }</code></pre>
       <p class="small muted">端口不是新发明：<code>Venue.bars</code> 已经收 <code>{ fetchJson }</code>（<code>host/feed/venues.ts:177</code>），<code>DetailProvider</code> 已经收 <code>ports.fetchJson</code>（<code>shared/detail.ts:73</code>），执行器已经收 <code>scope.egress()</code>。本设计只是把它统一成四个具名端口，并让<strong>所有</strong>切面都只从这里取资源。</p>
 
       <h3>5.5 注册面与服务面</h3>
-      <pre class="code-block"><code>// 核心导出：provider 侧只用这一个函数
-export function provideVenues(
-  ctx: InvestHostCtx,                            // provider 自己的 ctx（不是核心的）
-  manifests: readonly VenueManifest[],
-): VenueHandles                                  // { replace(id, manifest), dispose() }
-
-// 宿主服务面（消费方 / 诊断 / health）
+      <pre class="code-block"><code>// 宿主服务面（核心提供；provider 只拿窄的一面）
 export interface InvestRuntime {
+  /** 注册一份 manifest；返回可 replace 的句柄。 */
+  provideVenue(manifest: VenueManifest): VenueHandle
+  /** 注册一批；整批成功或整批失败，返回总 disposer。 */
+  provideVenues(manifests: readonly VenueManifest[]): () =&gt; void
   /** 投影：纯数据，不含函数。 */
   venues(): readonly VenueInfo[]
   stats(): InvestStats
-  /** 单调不减的能力清单：'manifest' | 'caps' | 'hub' | 'replace' | 'execute-waterfall'。 */
+  /** 单调不减的能力清单：'manifest' | 'provideVenue' | 'provideVenues' | 'catalog' | 'history'。 */
   readonly features: readonly string[]
+  dispose(): void
+}
+
+/** provider 看到的窄面：没有 stats / dispose。 */
+export type InvestSeam = Pick&lt;InvestRuntime, 'provideVenue' | 'provideVenues' | 'venues' | 'features'&gt;
+export interface InvestHostCtx {
+  readonly invest: InvestSeam
+  effect(fn: () =&gt; (() =&gt; void) | void, label?: string): unknown
 }</code></pre>
-      <p class="small muted">服务本身仍由核心用 <code>ctx.provide('invest', runtime)</code> 提供（与今天 10 个 <code>invest*</code> 键同一种写法）。注册<strong>不是</strong>服务上的一个可变方法，而是一个接收 provider ctx 的函数 —— 这样「注册归谁的生命周期」在类型上就没有歧义。</p>
-      <p class="small muted"><code>InvestHostCtx</code> 是核心导出的结构化类型（<code>{ invest: InvestRuntime; effect(fn, label?): unknown }</code>），与今天 11 个 provider 各自复制一份的 <code>CtxLike</code> 同形 —— 区别只是「每个包抄一份」变成「核心导出一次」。没有 <code>effect</code> 的 ctx 直接抛错（测试替身必须提供它）：不再有「<code>effect</code> 不可用 → 注册不随卸载撤销」的降级，那是静默泄漏。</p>
+      <p class="small muted">服务由核心用 <code>ctx.provide('invest', runtime)</code> 提供（与今天 10 个 <code>invest*</code> 键同一种写法）。注册<strong>不是</strong>服务上的可变全局动作，而是两个返回 disposer 的方法：provider 把 disposer 交给<strong>自己的</strong> <code>ctx.effect</code> 托管，于是「注册归谁的生命周期」在类型上就没有歧义。</p>
+      <p class="small muted"><code>InvestHostCtx</code> 是核心导出的结构化类型，与今天 11 个 provider 各自复制一份的 <code>CtxLike</code> 同形 —— 区别只是「每个包抄一份」变成「核心导出一次」。provider 不能 value-import 核心（integration 的构建自检会拒绝运行期 <code>dsh-invest</code> import），所以注册只能经服务面；<code>InvestError</code> 也不导出，provider 按 <code>error.code</code> 判断即可。</p>
 
       <pre class="code-block"><code>// 插件的全部接线（以前是 100–170 行）
 export const inject = ['invest']
 export function apply(ctx: InvestHostCtx): void {
-  provideVenues(ctx, binanceManifests())
+  // 返回的 disposer 交给 provider 自己的 effect；卸载时整批撤销。
+  ctx.effect(() =&gt; ctx.invest.provideVenues(binanceManifests()), 'binance:venues')
 }</code></pre>
 
       <div class="callout callout--amber"><span class="label">为什么不 extends Service</span>DSH 的 <code>Service</code> 能让 <code>this.ctx.effect</code> 归<strong>调用方</strong> fiber（<code>utils.ts:167-169</code>），代价是 <strong>runtime import <code>@deepseek-ai/cordis</code></strong>。而本包<strong>没有这个依赖</strong>（<code>packages/dsh-invest/package.json</code> 的 dependencies / peerDependencies 里都没有 cordis）；一旦 import，打包会内联一份 cordis，出现「两个副本各自持有状态」——正是 <a href="../architecture/06-plugin-contract.md">06 §5</a> 红线 1 要挡的事，也与 invest 文档「host 侧新增运行时依赖 = 0」冲突。所以这里用<strong>函数 + 结构化 ctx 类型</strong>拿到同样的所有权，不引入依赖。</div>
 
-      <div class="callout callout--green"><span class="label">为什么这一行成立</span><code>provideVenues</code> 拿到的是 provider 的 ctx，因此 <code>ctx.effect(...)</code> 天然归 provider 的 fiber：卸载时注册自动消失，provider 不需要判断 effect 是否可用，也不需要维护「我是不是已经卸载了」。核心服务自己则由 <code>ctx.provide</code> 归核心 fiber。两个方向的所有权都由调用点决定，而不是靠纪律。</div>
+      <div class="callout callout--green"><span class="label">为什么这一行成立</span><code>ctx.effect</code> 是 provider 自己的 ctx 上的 effect，所以它拿到的 disposer 归 provider 的 fiber：卸载时整批注册自动消失，provider 不需要判断 effect 是否可用，也不需要维护「我是不是已经卸载了」。核心服务自己则由 <code>ctx.provide</code> 归核心 fiber。两个方向的所有权都由调用点决定，而不是靠纪律。</div>
 
       <h3>5.6 与今天 API 的差异</h3>
       <div class="table-wrap">
         <table>
           <thead><tr><th scope="col">今天</th><th scope="col">目标</th><th scope="col">消失的东西</th></tr></thead>
           <tbody>
-            <tr><td><code>ctx.investSources.register({ descriptor, venue, stream })</code></td><td><code>provideVenues(ctx, [{ id, markets, facets }])</code></td><td><code>SourceRegistration</code> 与 <code>InvestSourcesRegistry</code> 的四个读取方法</td></tr>
+            <tr><td><code>ctx.investSources.register({ descriptor, venue, stream })</code></td><td><code>ctx.invest.provideVenues([{ id, markets, facets }])</code></td><td><code>SourceRegistration</code> 与 <code>InvestSourcesRegistry</code> 的四个读取方法</td></tr>
             <tr><td><code>ctx.investLakeVenues.register((http) =&gt; driver)</code></td><td><code>manifest.facets.lake.create(port)</code></td><td><code>createLakeVenueService</code> 的「Task 3/4 临时兼容层」</td></tr>
             <tr><td><code>ctx.investExchanges.register(adapter)</code></td><td><code>manifest.facets.execution</code></td><td><code>ExchangeAdapter</code> 的五个方法 + <code>ExchangeCardsInput</code> 的中转</td></tr>
             <tr><td><code>ctx.investExecutors.registerFactory(f)</code></td><td><code>execution.create(scope)</code>，id 由核心派生</td><td>手写的 <code>executorIds</code> 清单与 <code>paper:</code> / <code>testnet:</code> 的前缀约定</td></tr>
@@ -1152,7 +1159,7 @@ async *ticker(spec: SeriesSpec, signal: AbortSignal): AsyncIterable&lt;TickerFra
         <table>
           <thead><tr><th scope="col">东西</th><th scope="col">所有者</th><th scope="col">生命周期</th><th scope="col">谁释放</th></tr></thead>
           <tbody>
-            <tr><td>manifest 的<strong>声明</strong></td><td>provider 插件 fiber</td><td>插件加载 → 卸载</td><td><code>provideVenues</code> 内部用<strong>传入的</strong> <code>ctx.effect</code> 登记；disposer 逆序释放（<code>fiber.ts:71-74</code>）</td></tr>
+            <tr><td>manifest 的<strong>声明</strong></td><td>provider 插件 fiber</td><td>插件加载 → 卸载</td><td><code>provideVenue(s)</code> 返回 disposer；provider 用自己的 <code>ctx.effect</code> 托管，逆序释放（<code>fiber.ts:71-74</code>）</td></tr>
             <tr><td>manifest 的<strong>投影</strong>（VenueInfo / caps）</td><td>核心</td><td>与声明同生共死；<code>replace</code> 时原子换</td><td>核心；provider 无法直接改</td></tr>
             <tr><td>切面的<strong>无状态调用</strong></td><td>Router</td><td>一次请求</td><td>请求结束（Promise settle）</td></tr>
             <tr><td><strong>slot</strong>（物理连接）</td><td>Hub</td><td>0→1 建；1→0 等 <code>idleGraceMs</code>；熔断时立即关</td><td>Hub；provider 只在 <code>close()</code> 里收尾</td></tr>
@@ -1191,8 +1198,8 @@ async *ticker(spec: SeriesSpec, signal: AbortSignal): AsyncIterable&lt;TickerFra
 
       <h3>10.3 两个容易写错的边沿</h3>
       <div class="grid grid-2">
-        <div class="card"><h4><code>inject</code> 的重跑</h4><p>服务换代时，<code>inject</code> 回调先被卸载、再重跑（<code>registry.ts:164-170</code>）。所以 <code>provideVenues</code> 不需要自己处理「核心重启」；它需要保证的是<strong>卸载时把所有东西撤干净</strong>（effect 逆序释放，<code>fiber.ts:71-74</code>）。</p></div>
-        <div class="card"><h4>晚到的发现</h4><p>ccxt 的发现是异步的，可能在插件卸载后回来。今天用 <code>disposed</code> 布尔量挡住（<code>integrations/dsh-invest-provider-ccxt/src/index.ts:199-206</code>）。新契约下 <code>provideVenues</code> 在 fiber 已卸载时直接抛 <code>registration-disposed</code>（<code>ctx.effect</code> 本身会抛 <code>INACTIVE_EFFECT</code>）；调用方捕获即可，<strong>不再需要自己维护「我是不是已经卸载了」</strong>。</p></div>
+        <div class="card"><h4><code>inject</code> 的重跑</h4><p>服务换代时，<code>inject</code> 回调先被卸载、再重跑（<code>registry.ts:164-170</code>）。所以 <code>provideVenue(s)</code> 不需要自己处理「核心重启」；它需要保证的是<strong>卸载时把所有东西撤干净</strong>（effect 逆序释放，<code>fiber.ts:71-74</code>）。</p></div>
+        <div class="card"><h4>晚到的发现</h4><p>ccxt 的发现是异步的，可能在插件卸载后回来。今天用 <code>disposed</code> 布尔量挡住（<code>integrations/dsh-invest-provider-ccxt/src/index.ts:199-206</code>）。新契约下 provider 的 <code>ctx.effect</code> 在 fiber 已卸载时抛 <code>INACTIVE_EFFECT</code>；在已释放的运行时上调用 <code>provideVenue(s)</code> 抛 <code>registration-disposed</code>。调用方捕获即可，<strong>不再需要自己维护「我是不是已经卸载了」</strong>。</p></div>
       </div>
       <div class="callout callout--blue"><span class="label">能力清单也要过线</span>客户端靠 <code>INVEST_FEATURES</code> 探测（<code>client/invest/service.ts:53</code>）。宿主半同样需要一个单调不减的 <code>features</code> 清单：<code>'manifest'</code> / <code>'caps'</code> / <code>'hub'</code> / <code>'replace'</code> / <code>'execute-waterfall'</code>。provider 用 <code>includes()</code> 探测，不比较版本号 —— 与 06 §4 同一条纪律。</div>
     </section>
@@ -1227,7 +1234,7 @@ async *ticker(spec: SeriesSpec, signal: AbortSignal): AsyncIterable&lt;TickerFra
           <thead><tr><th scope="col">阶段</th><th scope="col">交付</th><th scope="col">兼容</th><th scope="col">验收</th></tr></thead>
           <tbody>
             <tr><td><strong>M0</strong> 模型</td><td><code>shared/invest/{identity,manifest,ports}.ts</code> + <code>marketKey()</code> + 一致性测试套件（<code>dsh-invest/testing</code> 的 <code>describeVenue</code>）；纯类型与纯函数，无运行时改动</td><td>旧路径零变化</td><td>同一个标的从 <code>VENUE:TICKER</code>、<code>VenueLakeMap</code>、Vela 周期三种写法都能归一成同一个 <code>SeriesKey</code>；props 表驱动</td></tr>
-            <tr><td><strong>M1</strong> 注册面</td><td><code>provideVenues(ctx, manifests)</code>；核心内部的旧四张表改成「由 manifest 投影生成」，对外接口不变；先迁 binance + sse 两个 provider</td><td>旧注册面继续可用（内部已变成适配器）</td><td>同一个 venue 只注册一次；<code>/sources</code>、<code>/data/*</code>、设置页逐字段与旧路径相等</td></tr>
+            <tr><td><strong>M1</strong> 注册面</td><td><code>ctx.invest.provideVenues(manifests)</code>；核心内部的旧四张表改成「由 manifest 投影生成」，对外接口不变；先迁 binance + sse 两个 provider</td><td>旧注册面继续可用（内部已变成适配器）</td><td>同一个 venue 只注册一次；<code>/sources</code>、<code>/data/*</code>、设置页逐字段与旧路径相等</td></tr>
             <tr><td><strong>M2</strong> Hub</td><td>用 <code>stream</code> 切面替换 <code>VenueStream</code>；<code>live.ts</code> / <code>pool.ts</code> / <code>live-registry.ts</code> 收进 <code>hub.ts</code>；先只接 binance</td><td>旧 <code>VenueStream</code> 包一层成为「退化 driver」</td><td>两个页面同 key → 一条上游；关一个仍活、关两个才停；断线只起一条重连；新订阅者立刻拿 last</td></tr>
             <tr><td><strong>M3</strong> Router</td><td><code>query()</code> 接上 catalog / quote / history + 湖缺口；旧 <code>/data/:venue/*</code> 变成 Router 的 unary 门面</td><td>旧 HTTP 路径保留</td><td>有湖时零上游；无湖只补缺口；四份单飞合成一份；同一窗口并发只打一次</td></tr>
             <tr><td><strong>M4</strong> 传输</td><td><code>ctx.investMarket</code> 的 <code>@Remote</code> 流 + 客户端 journal/snapshot；<code>/market</code> WS 标 deprecated</td><td>旧 WS 再留一个版本</td><td>断网恢复后图自己补齐；交易侧看到 <code>stale</code> 而不是空白；取消即释放</td></tr>
@@ -1269,7 +1276,7 @@ project(manifest) {
       </div>
       <h3>12.3 接入一个新交易所：零核心改动</h3>
       <div class="grid grid-2">
-        <div class="card"><h4>八步</h4><p>① 声明 <code>markets</code>（<code>marketKey</code> 不重复）；② 只实现你有的切面；③ 把能力写成 <code>caps</code>；④ 用 <code>provideVenues(ctx, [manifest])</code> 注册；⑤ 跑 <code>describeVenue()</code> 一致性套件；⑥ 在 workbench 的 <code>cordis.patch.yml</code> 加一行依赖；⑦ 在界面上验证一个真实标的（图 + 推送 + 账户）；⑧ 完成。核心的 <code>src/</code> 一行不改，也不需要新开服务键。</p></div>
+        <div class="card"><h4>八步</h4><p>① 声明 <code>markets</code>（<code>marketKey</code> 不重复）；② 只实现你有的切面；③ 把能力写成 <code>caps</code>；④ 用 <code>ctx.invest.provideVenues([manifest])</code> 注册；⑤ 跑 <code>describeVenue()</code> 一致性套件；⑥ 在 workbench 的 <code>cordis.patch.yml</code> 加一行依赖；⑦ 在界面上验证一个真实标的（图 + 推送 + 账户）；⑧ 完成。核心的 <code>src/</code> 一行不改，也不需要新开服务键。</p></div>
         <div class="card"><h4>与今天对比（同一个新交易所）</h4><p>注册点 <strong>5 张表 → 1 次调用</strong>；新 provider 包的接线 <strong>100–170 行 → 约 5 行</strong>（<code>inject</code> + <code>apply</code>）；身份字符串 <strong>3–5 个 → 1 个 venue + N 个 market</strong>；要理解的表 <strong>5 张 → 0 张</strong>；一致性测试 <strong>自己写 → 跑套件</strong>。省下的不是行数，是「新交易所要理解多少张表」。</p></div>
       </div>
       <p class="small muted">反过来说，这也是判断一个切面该不该存在的方法：<strong>如果它不能独立接入、独立降级、独立测试，它就不该是一个切面。</strong>七个切面各自都能单独缺席，所以七这个数字是下限而不是配额 —— 未来若要加 <code>corporateActions</code>（分红 / 拆股 / 复权因子），它必须能像 <code>detail</code> 一样独立存在（有自己的写者与 TTL）；而新闻/研报留在 <code>detail.sections</code> 里，因为它与盘口共享同一条读取路径。</p>
@@ -1384,7 +1391,7 @@ project(manifest) {
             <tr><td>§16.1 给 <code>VenueStream</code> 加 <code>open(spec, sink)</code>；§21.2 的 <code>pump()</code> 在 provider 里 <code>while</code> + <code>sleep</code></td><td>改成 <code>connect(init) → ConnectionDriver</code>；循环在 Hub</td><td>与 Part III 自己的结论（S-15 协程跟连接走、S-17 重连按连接一次）矛盾；三个可观测失败见 §7.1</td></tr>
             <tr><td>§16.2 把 <code>capabilities</code> 挂在 <code>SourceRegistration</code> 上</td><td>能力属于<strong>切面</strong>，不属于注册项</td><td>注册项回答「这是谁」；能力回答「它能做什么」。挂在注册项上会让「一块能力一个生命周期」无法表达（例如 lake 的权重预算、execution 的凭据）</td></tr>
             <tr><td>§15 「周期只认 Vela」</td><td>以契约层 <code>Resolution</code> 为准</td><td>见 D-10；Vela 是显示适配器</td></tr>
-            <tr><td>§21.1 / §22 一个交易所仍在四张表里各注册一次</td><td>一次 <code>provideVenues(ctx, manifests)</code></td><td>身份漂移（4 vs 8）与 1491 行接线；且四张表之间无一致性机制</td></tr>
+            <tr><td>§21.1 / §22 一个交易所仍在四张表里各注册一次</td><td>一次 <code>ctx.invest.provideVenues(manifests)</code></td><td>身份漂移（4 vs 8）与 1491 行接线；且四张表之间无一致性机制</td></tr>
             <tr><td>§28 接受「五层」为现状</td><td>合成一层：Hub = topic 账本 + slot 表 + sink 扇出</td><td><code>market-stream</code> 与 <code>live-registry</code> 各记一次引用计数，<code>live.ts</code>/<code>pool.ts</code> 各写一条重连链；两层账本正是「漏减/错减」的来源</td></tr>
             <tr><td>§29 的 <code>BroadcastPool</code> 契约（key / delivery / coalesce / grace / maxQueue）</td><td><strong>采纳</strong>；补 <code>overflow</code>、<code>peek()</code>，键加 <code>root</code> 与私有 <code>credentialId</code></td><td>部署形态（多工作区、多账户）决定键；<code>peek()</code> 是「迟到者立刻拿 last」的接口化</td></tr>
             <tr><td>§19–20 传输直接用 DSH Remote 流</td><td><strong>采纳</strong>，服务键为 <code>ctx.investMarket</code></td><td>不需要改；本文件只补「它和注册面的关系」</td></tr>
