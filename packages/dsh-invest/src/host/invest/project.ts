@@ -92,17 +92,6 @@ export function projectSource(manifest: VenueManifest): SourceRegistration {
   const catalog = manifest.facets.catalog;
 
   /*
-   * 旧 `Venue` 没有 adjust 轴，反投影永远请求 `'none'`。一个只支持前复权/后复权的
-   * manifest 若被接受，会在每次读图时抛出或悄悄返回未复权数据 —— 两者都比注册期
-   * 明确拒绝更坏。
-   */
-  if (history !== undefined && !history.caps.adjust.includes('none')) {
-    throw new InvestError(
-      `unsupported adjust: ${manifest.id} 的 history 不支持 'none'（旧 Venue 只有不复权）`,
-      'unsupported-feature',
-    );
-  }
-  /*
    * `caps.markets` 是「这个切面覆盖哪些市场」。M1 只投影单市场，所以当 caps 明确
    * 不含它时，这个切面就不该出现在旧 `Venue` 上 —— 否则 `venues()` 说「不支持」，
    * 而 `bars`/`symbols` 照样能取数。
@@ -111,6 +100,18 @@ export function projectSource(manifest: VenueManifest): SourceRegistration {
     && (history.caps.markets === undefined || history.caps.markets.includes(marketId));
   const catalogEnabled = catalog !== undefined
     && (catalog.caps.markets === undefined || catalog.caps.markets.includes(marketId));
+  /*
+   * 旧 `Venue` 没有 adjust 轴，反投影永远请求 `'none'`。一个只支持前复权/后复权的
+   * manifest 若被接受，会在每次读图时抛出或悄悄返回未复权数据 —— 两者都比注册期
+   * 明确拒绝更坏。只在 history 真的会被投影时检查：caps.markets 已排除该市场时，
+   * 这个切面本来就不挂上去。
+   */
+  if (historyEnabled && history !== undefined && !history.caps.adjust.includes('none')) {
+    throw new InvestError(
+      `unsupported adjust: ${manifest.id} 的 history 不支持 'none'（旧 Venue 只有不复权）`,
+      'unsupported-feature',
+    );
+  }
 
   const timeframes = !historyEnabled || history === undefined
     ? []

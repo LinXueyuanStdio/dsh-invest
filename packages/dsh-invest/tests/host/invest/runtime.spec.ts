@@ -38,7 +38,11 @@ describe('provideVenue(s)', () => {
     const runtime = harness();
     const before = runtime.revision();
     const base = sampleManifest();
-    const bad = sampleManifest({ id: 'x', facets: { ...base.facets, stream: {} } as never });
+    // 两市场能过 validateManifest，只在 projectSource 里被拒 —— 真正走投影阶段。
+    const bad = sampleManifest({
+      id: 'x',
+      markets: [base.markets[0]!, { ...base.markets[0]!, family: 'stock' }],
+    });
     expect(codeOf(() => runtime.provideVenues([sampleManifest(), bad]))).toBe('unsupported-feature');
     expect(runtime.legacySources()).toEqual([]);
     expect(runtime.revision()).toBe(before);
@@ -67,10 +71,18 @@ describe('provideVenue(s)', () => {
     const handle = runtime.provideVenue(sampleManifest());
     const after = runtime.revision();
     const base = sampleManifest();
-    const bad = sampleManifest({ facets: { ...base.facets, stream: {} } as never });
+    const bad = sampleManifest({
+      markets: [base.markets[0]!, { ...base.markets[0]!, family: 'stock' }],
+    });
     expect(codeOf(() => handle.replace(bad))).toBe('unsupported-feature');
     expect(runtime.legacySources()[0]!.descriptor.label).toEqual({ zh: '上交所 ETF', en: 'SSE ETFs' });
     expect(runtime.revision()).toBe(after);
+  });
+  it('用带空格 id 注册后，replace 同一个带空格 id 不被误判为改 id', () => {
+    const runtime = harness();
+    const handle = runtime.provideVenue(sampleManifest({ id: ' sse ' }));
+    handle.replace(sampleManifest({ id: ' sse ', display: { zh: '新', en: 'new' } }));
+    expect(runtime.venues()[0]!.display).toEqual({ zh: '新', en: 'new' });
   });
   it('replace 成功推进 revision', () => {
     const runtime = harness();
