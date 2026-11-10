@@ -62,6 +62,7 @@
   th{background:var(--code);color:var(--muted);font-size:12.5px;font-weight:650;white-space:nowrap}
   tr:last-child td{border-bottom:none}
   td code{white-space:nowrap}
+  td.nw{white-space:nowrap}
   .table-scroll{overflow-x:auto}
 
   .call{padding:12px 16px;border-radius:0 var(--radius) var(--radius) 0;margin:16px 0;font-size:14.5px;border-left:3px solid var(--accent);background:var(--accent-soft)}
@@ -163,8 +164,11 @@
 
 <div class="call">
   <b>读法</b>
-  <p>文中所有 <code>file:line</code> 都相对 <code>references/ccxt/</code>，行号只对 <code>844df9e</code> 这个 commit 成立
-  —— ccxt 的多语言产物由 CI 自动生成，行号会漂。引用时请带上 commit，不要只带版本号。</p>
+  <p>Part I 的 ccxt 引用相对 <code>references/ccxt/</code>，行号只对 <code>844df9e</code> 这个 commit 成立
+  —— ccxt 的多语言产物由 CI 自动生成，行号会漂。引用时请带上 commit，不要只带版本号。
+  §10 与 Part II/III 的本仓库引用相对 <code>main</code>；Part III 的参照项目路径相对各自的
+  <code>references/&lt;project&gt;/</code>，版本写在 §26 的表头与页脚，本仓库路径仍以 <code>packages/</code> /
+  <code>src/</code> 开头。</p>
   <p>证据优先级沿用仓库规矩：<strong>代码 &gt; 该版本的文档 &gt; README/愿景</strong>。官方 wiki 里的说明在本页出现时，
   都会标明它与代码是否一致。</p>
 </div>
@@ -1559,7 +1563,7 @@ DSH 已经有一套带类型、可重连、可取消、带游标修复的 <stron
 <code>productAnalytics</code> / <code>remoteAccess</code> 同一写法），Gateway 按描述符里的
 <code>service</code> 键解析到它。订阅的引用计数、上游复用仍然在这里 —— 框架给的是「一个客户端一条逻辑流」，
 不是「一条上游多个客户端」。这两件事要分开看：框架负责每条逻辑流的连接、代次、重试与取消；
-「一条上游多个客户端」是宿主里的广播池，Part III 把它拆开讲。</p>
+「一条上游多个客户端」是宿主里的广播池，<a href="#part3">Part III</a> 把它拆开讲。</p>
 
 <div class="codewrap">
   <div class="codebar"><span class="where">src/host/data/service.ts</span><span>@Remote 服务（节选）</span></div>
@@ -1990,7 +1994,7 @@ export default class InvestMarketService extends TypertRemoteService {
   "capabilities": { "binance": ["bars", "symbols", "tickers", "stream"], "sse": ["bars", "symbols"] },
   "lake": { "venues": 9, "series": 412, "gaps": 3 },
   "router": { "hitLake": 71, "hitCache": 18, "upstream": 11 },
-  "stream": { "clients": 3, "subscriptions": 11, "retrying": 0 },
+  "stream": { "clients": 3, "topics": 11, "upstreams": 2, "retrying": 0, "coalesced": 1043, "dropped": 0 },
   "errors": { "rate-limited": 2, "upstream-error": 1 }
 }</code></pre>
 </div>
@@ -2046,15 +2050,929 @@ export default class InvestMarketService extends TypertRemoteService {
   <b>3.</b> 任何一帧都不得引用缓存里的可变对象 —— 发出去之前必须复制（盘口尤其）。</p>
 </div>
 
+<div class="part" id="part3">
+  <div class="part-k">PART III · SHARED DATA SERVICES · 共享订阅与广播池</div>
+  <h2 class="part-t">一个上游，N 个页面</h2>
+  <p>Part I 讲的是「一个消费者如何等下一次更新」，Part II 讲的是「同一个查询如何走三条存储路径」。
+  这一部分回答第三个问题：<strong>当 N 个页面同时看同一个交易对时，谁去连交易所？</strong>
+  答案既不是「每个页面各连一条」，也不是「把连接数压到一条就完事」——
+  连接、订阅、扇出是三种不同的生命周期，必须分开记帐。这套东西的通用名字是
+  <strong>pub/sub broadcast pool for shared data services</strong>：进程内一个 broker 按 topic 记账，
+  向上游只开一条订阅，向下游扇出给 N 个订阅者。</p>
+  <p>先看五个真实引擎怎么做的（nautilus、Fincept、ccxt、dsh-trading、OpenTerminal），
+  再把它们收敛成广播池的解剖图，最后落到 dsh-invest 今天已经有的五层与仍然缺的几件事。
+  这里的引用分两种：<code>references/&lt;project&gt;</code> 下的源码带 commit 与版本，
+  本仓库 <code>main</code> 的现状带 <code>文件:行</code>；两者不混。</p>
+  <div class="part-meta">
+    <span>共享的边界是「谁拥有 socket」</span>
+    <span>引用计数不是 TTL 缓存</span>
+    <span>协程跟连接/通道走，不跟订阅者走</span>
+  </div>
+</div>
+
+<div class="call">
+  <b>一句话</b>
+  <p>上游按「谁真正稀缺」去重：连接按部署边界（workspace / venue / credential）去重，频道在同一条连接上复用；订阅按 key 的引用计数，
+  扇出是连接读循环里的一次 <code>for</code>，任务数按连接/通道固定，不按订阅者增长。
+  dsh-invest 已把这套结构落成五层（§28：<code>market-stream</code> / <code>live-registry</code> /
+  <code>live.ts</code> + <code>pool</code> / <code>shared-feed</code>）；还缺背压、通道策略、恢复语义与指标（§28.2）。</p>
+</div>
+
+<h2 id="fanout-problem"><span class="n">25</span>问题：连接与协程为什么随页面数增长</h2>
+
+<p>最直觉的服务端实现是「一个客户端订阅就对交易所建一条连接」：页面打开图表，宿主就为它订阅的
+每个交易对建一条 WebSocket，再起一个读循环。一个页面 4 格、开 3 个标签页，就是 12 条上游连接；
+如果这 12 条里有 8 条看的是同一个 <code>BTC/USDT</code>，交易所侧收到的仍然是 12 条订阅。
+连接数、心跳、TLS 握手、重连链、订阅配额全部按「页面 × 面板」增长，而它们要的数据只有一份。</p>
+
+<div class="table-scroll">
+<table>
+  <thead><tr><th>资源</th><th>谁在付</th><th>朴素实现里随什么增长</th><th>撞到上限时</th></tr></thead>
+  <tbody>
+    <tr><td class="nw">上游连接</td><td>TLS 握手、TCP、代理、交易所连接配额</td><td>页面数 × 每页订阅数（同一交易对也各算一条）</td><td>交易所按 IP 限连接数（Binance spot 是 300 次/5 分钟/IP，<span class="ref">docs/superpowers/specs/2026-11-06-combined-stream-design.md:32</span>），或直接拒绝握手</td></tr>
+    <tr><td class="nw">协程 / 任务</td><td>读循环、心跳、重连定时器</td><td>每条上游订阅一套</td><td>内存与调度开销线性涨；断线时 N 条重连链同时打同一个端点</td></tr>
+    <tr><td class="nw">扇出</td><td>JSON 解析、帧编码、socket 写缓冲</td><td>每个订阅者一份</td><td>慢页面把写缓冲撑大；广播线程被一个消费者拖住</td></tr>
+    <tr><td class="nw">订阅配额</td><td>交易所的频道数 / 消息速率</td><td>每个频道一条，重复频道也算</td><td>订阅被拒、被限速，表现为「图突然不更新」</td></tr>
+  </tbody>
+</table>
+</div>
+
+<div class="call">
+  <b>两个公式</b>
+  <p>朴素：<code>连接数 = 页面数 × 每页订阅数</code>。池：
+  <code>连接数 ≈ Σ_venue ceil(该 venue 去重后的频道数 / 每连接上限)</code>；
+  <code>协程数 ≈ 连接数 × 每连接固定任务数</code>。同一个交易对被更多页面看，不会增加连接；
+  只有新的频道才会。这就是「多开一个标签页」与「多订一个频道」的区别。</p>
+</div>
+
+<p>2026-11-03 的实测把这件事量化过：90 秒内 <strong>588 条</strong>新连接打
+<code>fapi.binance.com</code>（≈6.5 条/秒），任一时刻 <strong>60+ 条并发</strong>，全部来自
+DSH 的 node 宿主；45 秒内按每条连接 <code>download</code> 增量累加 <strong>≥21 MB/分钟</strong>（下限）。
+同一份计划还记了两个成因：同一个 <code>BTCUSDT/1m</code> 被浏览器推送和盯盘各订了一遍；
+以及一次断线后每条订阅各起一条重连链（<span class="ref">docs/superpowers/plans/2026-11-03-market-data-traffic.md:15</span>、
+<span class="ref">:25</span>、<span class="ref">docs/superpowers/specs/2026-11-06-combined-stream-design.md:176</span>）。
+所以「连接数」只是表象，真正的账是<strong>连接 × 任务 × 重复订阅</strong>三项的乘积。</p>
+
+<figure>
+<svg class="d" viewBox="0 0 960 300" role="img" aria-label="每个页面各自连交易所 vs 宿主广播池">
+  <defs>
+    <marker id="ar10" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <text class="t1" x="20" y="22">① 每个页面各自连交易所</text>
+  <text class="t2" x="20" y="40">页面数 × 面板数 = 上游连接数</text>
+
+  <rect class="box" x="24" y="56" width="112" height="40" rx="7"/>
+  <text class="t1" x="80" y="74" text-anchor="middle">页面 A</text>
+  <text class="t2" x="80" y="89" text-anchor="middle">4 个面板</text>
+  <rect class="box" x="24" y="112" width="112" height="40" rx="7"/>
+  <text class="t1" x="80" y="130" text-anchor="middle">页面 B</text>
+  <text class="t2" x="80" y="145" text-anchor="middle">4 个面板</text>
+  <rect class="box" x="24" y="168" width="112" height="40" rx="7"/>
+  <text class="t1" x="80" y="186" text-anchor="middle">页面 C</text>
+  <text class="t2" x="80" y="201" text-anchor="middle">4 个面板</text>
+
+  <rect class="box-warn" x="176" y="56" width="132" height="40" rx="7"/>
+  <text class="t2" x="242" y="80" text-anchor="middle">4 条 WS + 4 套重连</text>
+  <rect class="box-warn" x="176" y="112" width="132" height="40" rx="7"/>
+  <text class="t2" x="242" y="136" text-anchor="middle">4 条 WS + 4 套重连</text>
+  <rect class="box-warn" x="176" y="168" width="132" height="40" rx="7"/>
+  <text class="t2" x="242" y="192" text-anchor="middle">4 条 WS + 4 套重连</text>
+
+  <line class="ln" x1="136" y1="76" x2="172" y2="76" marker-end="url(#ar10)"/>
+  <line class="ln" x1="136" y1="132" x2="172" y2="132" marker-end="url(#ar10)"/>
+  <line class="ln" x1="136" y1="188" x2="172" y2="188" marker-end="url(#ar10)"/>
+
+  <line class="ln" x1="308" y1="76" x2="368" y2="118" marker-end="url(#ar10)"/>
+  <line class="ln" x1="308" y1="132" x2="368" y2="132" marker-end="url(#ar10)"/>
+  <line class="ln" x1="308" y1="188" x2="368" y2="146" marker-end="url(#ar10)"/>
+
+  <rect class="box" x="372" y="88" width="112" height="88" rx="8"/>
+  <text class="t1" x="428" y="122" text-anchor="middle">交易所</text>
+  <text class="t2" x="428" y="142" text-anchor="middle">12 条订阅</text>
+  <text class="t3" x="428" y="160" text-anchor="middle">其中 8 条重复</text>
+
+  <text class="t2" x="24" y="240">代价：12 次 TLS · 12 套心跳 · 12 条重连链</text>
+  <text class="t3" x="24" y="262">断线时 12 条重连同时打同一个端点</text>
+
+  <line class="ln-d" x1="488" y1="130" x2="516" y2="130"/>
+
+  <text class="t1" x="540" y="22">② 宿主一个广播池</text>
+  <text class="t2" x="540" y="40">页面数只影响订阅者表，不影响上游</text>
+
+  <rect class="box" x="540" y="56" width="112" height="40" rx="7"/>
+  <text class="t1" x="596" y="74" text-anchor="middle">页面 A</text>
+  <text class="t2" x="596" y="89" text-anchor="middle">一条页面 WS</text>
+  <rect class="box" x="540" y="112" width="112" height="40" rx="7"/>
+  <text class="t1" x="596" y="130" text-anchor="middle">页面 B</text>
+  <text class="t2" x="596" y="145" text-anchor="middle">一条页面 WS</text>
+  <rect class="box" x="540" y="168" width="112" height="40" rx="7"/>
+  <text class="t1" x="596" y="186" text-anchor="middle">页面 C</text>
+  <text class="t2" x="596" y="201" text-anchor="middle">一条页面 WS</text>
+
+  <line class="ln" x1="652" y1="76" x2="700" y2="106" marker-end="url(#ar10)"/>
+  <line class="ln" x1="652" y1="132" x2="700" y2="132" marker-end="url(#ar10)"/>
+  <line class="ln" x1="652" y1="188" x2="700" y2="158" marker-end="url(#ar10)"/>
+
+  <rect class="box-a" x="704" y="82" width="150" height="100" rx="8"/>
+  <text class="t1" x="779" y="105" text-anchor="middle">Host Hub</text>
+  <text class="t2" x="779" y="124" text-anchor="middle">key → refcount</text>
+  <text class="t2" x="779" y="142" text-anchor="middle">key → last value</text>
+  <text class="t3" x="779" y="162" text-anchor="middle">扇出 = 一个 for 循环</text>
+
+  <line class="ln" x1="854" y1="132" x2="884" y2="132" marker-end="url(#ar10)"/>
+
+  <rect class="box" x="888" y="92" width="56" height="80" rx="8"/>
+  <text class="t1" x="916" y="124" text-anchor="middle">交易所</text>
+  <text class="t2" x="916" y="144" text-anchor="middle">1 条</text>
+
+  <text class="t2" x="540" y="240">代价：3 条页面 WS（便宜） + 1 条上游（稀缺）</text>
+  <text class="t3" x="540" y="262">订阅者只是 sink，不是 task</text>
+</svg>
+<figcaption><b>图 10 · 两种拓扑。</b>左：页面直接拥有上游，连接数等于面板数；右：宿主拥有上游，
+页面只拥有到宿主的连接。共享发生在<em>宿主</em>，不发生在页面之间 —— 页面之间要共享只能靠
+SharedWorker / BroadcastChannel，那是另一个问题（§28 末尾）。</figcaption>
+</figure>
+
+<div class="call">
+  <b>先问「稀缺资源是什么」</b>
+  <p>浏览器到宿主的 WS 是回环连接，便宜；交易所连接与订阅配额是稀缺资源。所以池应该放在
+  <strong>拥有 socket 的那一侧</strong>：本仓库是宿主（host 半），Fincept 是桌面进程，
+  nautilus 是交易进程，ccxt 是库所在的进程。页面侧只做多路复用（一个页面一条 WS，帧里用
+  <code>id</code> 区分订阅，<span class="ref">client/chart/market-stream.ts:1-6</span>），
+  不试图在浏览器里做跨标签页的连接共享。</p>
+</div>
+
+<h2 id="engines"><span class="n">26</span>五个引擎：共享什么，键是什么，谁负责扇出</h2>
+
+<p>这五个项目的共同点不是「都用 WebSocket」，而是都把<strong>订阅意图</strong>与<strong>传输</strong>
+分开了。区别在于账本放在哪一层、生命周期怎么结束、以及扇出是「发一份」还是「每人一份」。</p>
+<p class="note">本节起，<code>DataHub.*</code> / <code>ExchangeSession*</code> 指
+<code>references/FinceptTerminal/fincept-qt/src/</code> 下的文件；<code>subscription.rs</code> /
+<code>client.rs</code> 指 <code>references/nautilus_trader/crates/network/src/websocket/</code> 下的文件；
+<code>ws_stream.py</code> 指 <code>references/FinceptTerminal/fincept-qt/scripts/exchange/</code>；
+<code>server/src/*</code> 指 <code>references/OpenTerminal/</code>，<code>packages/eventbus</code> /
+<code>packages/bot-api</code> 指 <code>references/dsh-trading/</code>。</p>
+
+<div class="table-scroll">
+<table>
+  <thead><tr><th>项目 / 版本</th><th>共享单位</th><th>去重键</th><th>生命周期</th><th>扇出</th></tr></thead>
+  <tbody>
+    <tr><td>nautilus_trader<br><span class="ref">ce453eb995 · crates 0.66.0</span></td><td>adapter 内的一条 WS 连接 + 每个 topic 的引用计数</td><td><code>channel{delimiter}symbol</code>（<span class="ref">subscription.rs:30-31</span>）</td><td>0→1 发订阅帧；1→0 发退订帧；重连保留引用计数</td><td>进程内 message bus：一次 <code>publish</code>，N 个 handler（<span class="ref">msgbus/api.rs:954-956, 1307-1309</span>）</td></tr>
+    <tr><td>FinceptTerminal<br><span class="ref">3f444cb7a · 4.5.0</span></td><td>DataHub 的 topic + 每个交易所一条 WS 子进程</td><td><code>ws:&lt;exchange&gt;:&lt;family&gt;:&lt;pair&gt;[:&lt;interval&gt;]</code>（<span class="ref">ExchangeSessionManager.cpp:100-124</span>；OHLC 多一段 interval）</td><td><code>topic_active</code> 首次订阅拉起流；<code>topic_idle</code> 最后一个走后 20s 停（仅 Hub 代建的流，<span class="ref">:170-171, :274</span>；触发点在 <span class="ref">DataHub.cpp:347, 455</span>）</td><td>Hub 线程里一个 for 循环调每个 slot（<span class="ref">DataHub.cpp:586-604</span>）</td></tr>
+    <tr><td>ccxt pro<br><span class="ref">844df9e · 4.5.89</span></td><td>每个 URL 一个 <code>WsClient</code>；每个 <code>messageHash</code> 一个在飞 future</td><td><code>url</code> + <code>messageHash</code> / <code>subscribeHash</code></td><td>client 按 URL 复用；订阅表决定是否发帧（<span class="ref">Exchange.ts:1722-1755, 1903-1906</span>）</td><td><b>不扇出</b>：同一个 future 返回给所有调用者；<code>newUpdates</code> 是缓存级的一份状态（<span class="ref">Exchange.ts:1897-1898</span>）</td></tr>
+    <tr><td>dsh-trading<br><span class="ref">294aea10 · 0.1.0</span></td><td>失效信号总线，不共享业务载荷</td><td><code>store</code> 名（封闭集合）+ per-store revision</td><td>总线不含上游 WS；SSE 客户端各订阅一次</td><td>一次 <code>emit</code> 调所有 listener；客户端收到后各自 refetch REST（<span class="ref">eventbus/src/index.ts:7-10</span>）</td></tr>
+    <tr><td>OpenTerminal<br><span class="ref">aed097c</span></td><td>REST 响应的 TTL 缓存</td><td>调用方拼的缓存 key</td><td>TTL 过期；stale 兜底</td><td>无连接层；并发 miss 各自打上游（<span class="ref">server/src/cache.ts:54-67</span>）</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p class="note">一句话：nautilus 与 Fincept 是<strong>广播池</strong>（账本 + 扇出）；ccxt 是<strong>连接池</strong>
+（复用连接，但 future 不扇出）；dsh-trading 是<strong>失效广播</strong>（不搬载荷）；OpenTerminal 是<strong>缓存</strong>
+（不解决并发冷启动）。四种东西都能省上游，但只有前两种能同时回答「N 个消费者各自拿到一份」。</p>
+
+<h3>26.1 nautilus：引用计数是账本，不是传输</h3>
+<p><code>SubscriptionState</code> 的文档把边界写得很清楚：引用计数与 ack 状态无关，
+首次引用告诉调用方「该发订阅了」，最后一次引用告诉它「该发退订了」，<strong>账本自己从不发协议消息</strong>
+（<span class="ref">crates/network/src/websocket/subscription.rs:24-26</span>）。真正发帧的是 adapter：</p>
+
+<div class="codewrap">
+  <div class="codebar"><span class="where">crates/adapters/bybit/src/websocket/client.rs:874-884</span><span>只在这条 topic 的 0→1 边界发订阅帧</span></div>
+<pre><code>// Use reference counting to deduplicate subscriptions
+let mut topics_to_send = Vec::new();
+
+for topic in topics {
+    // Returns true if this is the first subscription (ref count 0 -&gt; 1)
+    if self.subscriptions.add_reference(&amp;topic) {
+        self.subscriptions.mark_subscribe(&amp;topic);
+        topics_to_send.push(topic.clone());
+    } else {
+        log::debug!("Already subscribed to {topic}, skipping duplicate subscription");
+    }
+}</code></pre>
+</div>
+
+<p>退订是镜像：<code>remove_reference</code> 返回 <code>true</code> 才发退订帧
+（<span class="ref">:918-923</span>）。重连时 <code>reset_after_reconnect()</code> 把 confirmed 与
+pending subscribe 重新标成 pending，<strong>引用计数保留</strong>，所以重连不会把「还有 3 个消费者」的 topic 关掉
+（<span class="ref">subscription.rs:341-356</span>）。连接侧最多三条常驻任务：读任务、写任务、可选心跳
+（<span class="ref">network/src/websocket/client.rs:505, 527, 540</span>）—— 与订阅者数量无关。
+一次 <code>publish</code> 的所有 handler 在同一个循环里被调用（<span class="ref">msgbus/api.rs:954-956, 1307-1309</span>），
+没有「每个订阅者一个 task」。</p>
+
+<h3>26.2 Fincept：需求驱动的 topic 与每个交易所一条流</h3>
+<p>Fincept 的 <code>DataHub</code> 是一个进程级单例（<span class="ref">src/datahub/DataHub.h:39-43</span>），
+订阅以 <code>owner</code>（QObject）为生命周期，owner 销毁即自动退订（<span class="ref">:50-53</span>）。
+每个 topic 有一份策略：</p>
+
+<div class="codewrap">
+  <div class="codebar"><span class="where">src/datahub/TopicPolicy.h:12-15</span><span>刷新频率的下界与订阅者数量无关</span></div>
+<pre><code>/// Lower bound on refresh frequency. The scheduler will not call
+/// `Producer::refresh()` on this topic more often than this,
+/// regardless of how many subscribers request it.
+int min_interval_ms = 5'000;</code></pre>
+</div>
+
+<p><code>push_only</code> 让调度器完全不碰 WebSocket topic（<span class="ref">:23-26</span>）；
+<code>coalesce_within_ms</code> 把窗口内的高频 publish 合并成一次扇出，只送最新值（<span class="ref">:28-34</span>，
+<span class="ref">DataHub.cpp:635-655</span>）。真正把「订阅需求」翻译成「上游订阅集合」的是
+<code>ExchangeSessionManager</code>：监听 <code>topic_active</code> / <code>topic_idle</code>，把 pair 去重后
+<code>set_hub_pairs(want)</code>，只为交易所启动一条流（<span class="ref">ExchangeSessionManager.cpp:254-295</span>）。</p>
+
+<div class="codewrap">
+  <div class="codebar"><span class="where">src/trading/ExchangeSessionManager.cpp:254-265</span><span>上游集合是当前需求的投影</span></div>
+<pre><code>void ExchangeSessionManager::sync_hub_exchange(const QString&amp; exchange_id) {
+    const HubDemand demand = hub_demand_.value(exchange_id);
+
+    // Primary-feed pairs first (the first one becomes the stream's primary), then
+    // the ticker-only pairs, deduplicated.
+    QStringList want = demand.primary;
+    for (const auto&amp; pair : demand.watch)
+        want.append(pair);
+    want.removeDuplicates();
+
+    ExchangeSession* s = session(exchange_id);
+    s->set_hub_pairs(want);</code></pre>
+</div>
+
+<p>这条流的生命周期由需求决定：需求归零后先等 <code>kEsmHubIdleStopMs = 20000</code> 再停
+（<span class="ref">:22, :274</span>，只对 Hub 代建的流；屏幕自建的流由屏幕自己管，<span class="ref">:269-284</span>），
+避免「仪表盘隐藏又显示」反复拉起 Python 进程；
+启动时把屏幕自己选的主 pair 与 Hub 需要的 pair 合并，避免屏幕自建的流悄悄丢掉 Hub 的订阅
+（<span class="ref">ExchangeSession.cpp:204-209</span>）。一个交易所一个 <code>ExchangeSession</code>
+（<span class="ref">ExchangeSessionManager.cpp:76-88</span>），启动时先 <code>stop_ws()</code> 再拉起，
+所以同一时刻至多一条 WS 子进程（<span class="ref">ExchangeSession.cpp:199-200</span>）；
+子进程里再用 <code>watch_tickers</code> 一条订阅覆盖自选列表
+（<span class="ref">scripts/exchange/ws_stream.py:406-415</span>，启动参数 <code>all_symbols = sys.argv[2:]</code>
+在 <span class="ref">:654</span>）。N 个 UI 订阅者在这套结构里只是 Hub 的 slot，不是进程，也不是 asyncio task。</p>
+
+<h3>26.3 ccxt：连接复用不等于广播</h3>
+<p>ccxt 的 <code>this.clients[url]</code> 确实按 URL 复用了一个 <code>WsClient</code>
+（<span class="ref">ts/src/base/Exchange.ts:1722-1755</span>），订阅表也保证同一条订阅只发一次帧
+（<span class="ref">:1903-1906, :1921</span>）。但它共享的是<strong>在飞 future</strong>：</p>
+
+<div class="codewrap">
+  <div class="codebar"><span class="where">ts/src/base/Exchange.ts:1897-1898</span><span>同一个 messageHash 的并发调用者共享一次等待</span></div>
+<pre><code>if ((subscribeHash === undefined) &amp;&amp; (messageHash in client.futures)) {
+    return client.futures[messageHash];
+}</code></pre>
+</div>
+
+<p>这不是广播池：两个 tick loop 调同一个 <code>watchTrades('BTC/USDT')</code> 会拿到同一个 future，
+一次 <code>client.resolve</code> 让双方都醒，但 <code>newUpdates</code> 是缓存级的一份状态：谁先读、读之前有没有新的 append，会决定各自看到哪一段（§3.2 已经记过这个代价）。
+它是<strong>连接级去重 + 单消费者等待</strong>；要 N 个消费者各自拿到一份，必须另做扇出。
+把 ccxt 的 future 直接搬进多页面场景，会得到「两个图表抢同一帧」的 bug，而不是共享。
+可直接借的是<strong>连接级复用 + 订阅表</strong>；不能借的是 <strong>future 共享</strong> ——
+广播池要的是「一次解析、N 份投递」，不是「N 个等待者共享一次兑现」。</p>
+
+<h3>26.4 dsh-trading：广播失效信号，不广播载荷</h3>
+<p>dsh-trading 走了另一条路：总线只携带 store 名和单调 revision，客户端收到后自己 refetch 既有 REST。</p>
+
+<div class="codewrap">
+  <div class="codebar"><span class="where">packages/eventbus/src/index.ts:7-10</span><span>零 HTTP、零业务数据</span></div>
+<pre><code> * - **零 HTTP、零业务数据**：事件只携带 store 名 + per-store 单调 revision——
+ *   客户端收到信号后自行 refetch 既有 REST（幂等），总线不搬运任何业务负载。
+ * - 官方 remote 事件转发白名单是宿主常量、第三方插件不可追加，所以失效信号
+ *   走我们自己的 /dshtrading/api 桥（SSE）出浏览器；本服务是桥的数据源。</code></pre>
+</div>
+
+<p>SSE 桥每个浏览器连接挂一个 listener（<span class="ref">packages/bot-api/src/sse.ts:28-52</span>），
+这条总线没有上游 WebSocket，也没有「一条上游多个客户端」的问题。代价是每个客户端仍要各自发 REST；
+如果服务端没有单飞，N 个客户端同时刷新就是 N 次上游请求。这个模式适合<strong>可快照、可重取</strong>的
+状态（自选列表、策略列表、持仓），不适合逐笔/盘口这类<strong>不可重放</strong>的流。</p>
+
+<h3>26.5 OpenTerminal：缓存不是池</h3>
+<p>OpenTerminal 把共享放在 REST 缓存层（<span class="ref">server/src/cache.ts</span>），而不是连接层。
+它的 <code>cached()</code> 是典型的 check-then-act：</p>
+
+<div class="codewrap">
+  <div class="codebar"><span class="where">server/src/cache.ts:54-67</span><span>两个并发 miss 都会走到 await fn()（箭头是本文加的）</span></div>
+<pre><code>export async function cached&lt;T&gt;(key: string, ttlMs: number, fn: () =&gt; Promise&lt;T&gt;): Promise&lt;T&gt; {
+  const hit = cacheGet&lt;T&gt;(key);
+  if (hit !== undefined) return hit;
+  try {
+    const value = await fn();     // ← 两个并发 miss 都会走到这里
+    cacheSet(key, value, ttlMs);
+    staleSet(key, value);
+    return value;
+  } catch (err) {
+    const stale = staleGet&lt;T&gt;(key);
+    if (stale !== undefined) return stale;
+    throw err;
+  }
+}</code></pre>
+</div>
+
+<p>它只有 TTL 与 stale 兜底，没有 in-flight 表；<code>mapWithConcurrency</code> 只限制并发数，
+不去重相同 key（<span class="ref">server/src/concurrency.ts:1-20</span>）。所以冷启动时 10 个客户端
+同时请求同一个 key，仍然打 10 次上游；TTL 只在第一次完成<em>之后</em>才省掉后续请求。
+<strong>缓存回答「多久算旧」，池回答「谁已经在飞」</strong>，两者不能互相替代。</p>
+
+<p class="note">另外两个参照项目为什么不在表里：dsh-quant 的数据面是 Promise 接口
+<code>ticker/bars/orderbook</code>（<span class="ref">references/dsh-quant/infra/data/market.ts:12-17</span>），
+没有推送面；dsh-longbridge 把连接交给 Longbridge SDK 的 <code>QuoteContext</code>，插件自己只缓存快照
+（<span class="ref">references/dsh-longbridge/src/service.ts:19-30</span>）。它们没有广播池，不是因为解法更好，
+而是因为还没有长连接 —— 等加 WS 时，§27 的六个部件仍然适用。</p>
+
+<h3>26.6 收敛：四个角色</h3>
+<p>把五种做法拆开，会发现它们都由同样的四个角色组成，只是放在不同的层：</p>
+
+<div class="table-scroll">
+<table>
+  <thead><tr><th>角色</th><th>nautilus</th><th>Fincept</th><th>dsh-invest（现状）</th></tr></thead>
+  <tbody>
+    <tr><td><b>订阅账本</b></td><td><code>SubscriptionState</code>（引用计数 + ack 状态）</td><td><code>DataHub.subscriptions</code> + <code>topic_active/idle</code></td><td><code>market-stream.shared</code> + <code>live-registry.entries</code></td></tr>
+    <tr><td><b>需求 → 上游集合</b></td><td>adapter 的 <code>subscribe</code> 把 topic 转成频道</td><td><code>ExchangeSessionManager.sync_hub_exchange</code></td><td><code>market-stream.sharedFor</code> / <code>pool.attach</code></td></tr>
+    <tr><td><b>连接与重连</b></td><td><code>WsClient</code> 的读/写/心跳任务</td><td>每个交易所一个 Python 子进程</td><td><code>live.ts</code> 单流；<code>pool.ts</code> 合并流</td></tr>
+    <tr><td><b>扇出</b></td><td>message bus 的 handler 循环</td><td><code>DataHub.emit_to_subscribers</code></td><td><code>market-stream.broadcast</code></td></tr>
+  </tbody>
+</table>
+</div>
+
+<p class="note">表里只列三个有完整链路的实现：ccxt 只填得出「连接 + 订阅表」两列，扇出列是空的；
+OpenTerminal 只有读路径缓存，没有账本与连接。空的那一列就是它不能回答的问题。</p>
+
+<div class="call">
+  <b>最重要的分界</b>
+  <p><b>账本</b>只回答「这个 key 现在有几个订阅者、该不该向上游发帧」；它不认识协议，也不发帧。
+  <b>传输</b>只回答「这条连接怎么连、怎么重连、怎么把帧分回 key」。把两者混在一个对象里，
+  下一个改重连的人就会同时改到引用计数 —— nautilus 把 <code>SubscriptionState</code> 的注释写成
+  「tracker records state but never sends protocol messages」（<span class="ref">subscription.rs:26</span>），
+  就是为了挡住这种混合。</p>
+</div>
+
+<h2 id="anatomy"><span class="n">27</span>广播池的解剖：六个部件</h2>
+
+<p>把五个实现叠在一起，广播池不是一个类，而是六个互相独立的决定。任何一个没定，池都会以另一种方式退化：
+键太粗会把不同数据混在一起，键太细会让去重失效；引用计数漏减会让上游永不关闭，提前关闭会让另一个订阅者
+静默收不到；扇出里做重活会拖住整条连接；没有恢复语义则断线后只能等下一次推送。</p>
+
+<figure>
+<svg class="d" viewBox="0 0 900 520" role="img" aria-label="广播池的六个部件">
+  <defs>
+    <marker id="ar11" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <text class="t1" x="20" y="20">订阅者（页面 / Agent / 盯盘）</text>
+  <rect class="box" x="30" y="34" width="240" height="44" rx="7"/>
+  <text class="t1" x="150" y="54" text-anchor="middle">页面 A · 图表</text>
+  <text class="t2" x="150" y="69" text-anchor="middle">一个 sink + 一个 id</text>
+  <rect class="box" x="330" y="34" width="240" height="44" rx="7"/>
+  <text class="t1" x="450" y="54" text-anchor="middle">页面 B · 自选</text>
+  <text class="t2" x="450" y="69" text-anchor="middle">同一 key，另一个 sink</text>
+  <rect class="box" x="630" y="34" width="240" height="44" rx="7"/>
+  <text class="t1" x="750" y="54" text-anchor="middle">Agent · 盯盘</text>
+  <text class="t2" x="750" y="69" text-anchor="middle">不经过浏览器</text>
+
+  <line class="ln" x1="150" y1="78" x2="230" y2="110" marker-end="url(#ar11)"/>
+  <line class="ln" x1="450" y1="78" x2="450" y2="110" marker-end="url(#ar11)"/>
+  <line class="ln" x1="750" y1="78" x2="670" y2="110" marker-end="url(#ar11)"/>
+
+  <rect class="box-a" x="100" y="114" width="700" height="96" rx="8"/>
+  <text class="t1" x="450" y="138" text-anchor="middle">Hub（宿主进程内，一个 key 一条账本）</text>
+  <text class="t2" x="450" y="160" text-anchor="middle">topics: key → { refcount, last, sinks[] }</text>
+  <text class="t3" x="450" y="180" text-anchor="middle">publish(frame): for sink of sinks → sink.push(frame)</text>
+  <text class="t3" x="450" y="198" text-anchor="middle">0→1 打开上游；1→0 按宽限期关闭</text>
+
+  <line class="ln" x1="300" y1="210" x2="300" y2="244" marker-end="url(#ar11)"/>
+  <line class="ln" x1="600" y1="210" x2="600" y2="244" marker-end="url(#ar11)"/>
+
+  <rect class="box" x="100" y="248" width="320" height="90" rx="8"/>
+  <text class="t1" x="260" y="272" text-anchor="middle">Policy（每 topic 一份）</text>
+  <text class="t2" x="260" y="292" text-anchor="middle">delivery: latest | journal</text>
+  <text class="t2" x="260" y="310" text-anchor="middle">coalesceMs / idleGraceMs / maxQueue</text>
+  <text class="t3" x="260" y="328" text-anchor="middle">不认识策略 = 默认 journal + 不合并不丢弃</text>
+
+  <rect class="box" x="480" y="248" width="320" height="90" rx="8"/>
+  <text class="t1" x="640" y="272" text-anchor="middle">Upstream slot（每个物理资源一份）</text>
+  <text class="t2" x="640" y="292" text-anchor="middle">public: venue + credential + channel</text>
+  <text class="t2" x="640" y="310" text-anchor="middle">private: 再加 credentialId，绝不跨 credential 扇出</text>
+  <text class="t3" x="640" y="328" text-anchor="middle">一条连接装多条频道；一条频道多订阅者</text>
+
+  <line class="ln" x1="300" y1="338" x2="300" y2="370" marker-end="url(#ar11)"/>
+  <line class="ln" x1="300" y1="338" x2="300" y2="370" marker-end="url(#ar11)"/>
+
+  <rect class="box" x="100" y="374" width="320" height="66" rx="8"/>
+  <text class="t1" x="260" y="396" text-anchor="middle">Recovery</text>
+  <text class="t2" x="260" y="415" text-anchor="middle">join → last/snapshot；reconnect → replay set</text>
+  <text class="t3" x="260" y="432" text-anchor="middle">journal 还要 cursor 与 reset</text>
+
+  <path class="ln-d" d="M 800 162 L 820 162 L 820 370" marker-end="url(#ar11)"/>
+  <rect class="box" x="760" y="374" width="120" height="66" rx="8"/>
+  <text class="t1" x="820" y="396" text-anchor="middle">Stats</text>
+  <text class="t2" x="820" y="414" text-anchor="middle">subs / upstreams</text>
+  <text class="t3" x="820" y="431" text-anchor="middle">coalesced / dropped</text>
+
+  <line class="ln" x1="640" y1="338" x2="640" y2="466" marker-end="url(#ar11)"/>
+  <rect class="box" x="480" y="470" width="320" height="40" rx="7"/>
+  <text class="t1" x="640" y="495" text-anchor="middle">交易所 WebSocket / REST（唯一真正稀缺的一端）</text>
+</svg>
+<figcaption><b>图 11 · 六个部件。</b>Hub 只做账本与扇出；Policy 决定「怎么合并、什么时候关」；
+Upstream slot 决定「什么算同一条上游」；Recovery 与 Stats 是两件最容易被省掉、也最先在故障里暴露的事。</figcaption>
+</figure>
+
+<div class="table-scroll">
+<table>
+  <thead><tr><th>#</th><th>部件</th><th>回答的问题</th><th>缺了会怎样</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>Topic key</td><td>哪些订阅是「同一份数据」</td><td>键太粗：把 BTC 的 1m 与 5m 混成一条；键太细：同一份数据订 N 次</td></tr>
+    <tr><td>2</td><td>订阅账本</td><td>现在有几个订阅者、该不该向上游发帧</td><td>没有引用计数：第一个来了就订，最后一个走了不拆；或者反过来提前拆</td></tr>
+    <tr><td>3</td><td>Policy</td><td>合并多久、空闲多久、队列多长</td><td>高频流把扇出线程打满；隐藏页面继续占带宽；慢消费者把内存撑爆</td></tr>
+    <tr><td>4</td><td>Upstream slot</td><td>什么算同一条连接 / 同一条订阅</td><td>跨代理、跨凭据共用连接；或者每个订阅者各开一条</td></tr>
+    <tr><td>5</td><td>Fan-out</td><td>一帧怎么到 N 个 sink</td><td>在扇出里做阻塞 IO / await；一个订阅者抛错断掉整条连接</td></tr>
+    <tr><td>6</td><td>Recovery + Stats</td><td>断线/新加入时给什么；怎么证明池在工作</td><td>新页面空白等到下一拍；断线后静默缺一段；故障只能靠抓包</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h3>27.1 键：只放会改变数据的身份</h3>
+<p>键是池的全部身份。判据只有一句：<strong>两个订阅者用同一个键，就必须能收到完全相同的字节</strong>。
+所以页面 id、客户端 id、请求 id、订阅 id 都不能进键 —— 它们是 sink 的身份，不是数据的身份。</p>
+
+<div class="table-scroll">
+<table>
+  <thead><tr><th>维度</th><th>进不进键</th><th>理由</th></tr></thead>
+  <tbody>
+    <tr><td><code>venue</code> / <code>marketType</code> / <code>symbol</code></td><td>进</td><td>不同交易所、现货/永续、不同标的是不同的上游数据</td></tr>
+    <tr><td><code>channel</code>（bar/ticker/book/trades）</td><td>进</td><td>同一标的的 K 线与盘口是两条流，不能共用一条订阅</td></tr>
+    <tr><td><code>timeframe</code> / <code>session</code></td><td>进（如果有）</td><td>1m 与 5m、regular 与 extended 是不同序列；dsh-invest 已把 session 放进键（<span class="ref">market-stream.ts:108</span>）</td></tr>
+    <tr><td><code>workspace</code></td><td>进（本仓库）</td><td>不同工作区可以给同一 venue 配不同的代理/数据源地址；共用会让一边看到另一边的数据（<span class="ref">market-stream.ts:108-118</span>）</td></tr>
+    <tr><td><code>credentialId</code></td><td>私有流进</td><td>两个账户的订单/余额绝不能扇出到同一个 sink；公共行情不需要</td></tr>
+    <tr><td>页面 / 客户端 / 请求 / 订阅 id</td><td>不进</td><td>它们属于 sink；进了键就等于「每个页面各一条上游」</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>注意 Fincept 的 topic 里没有 workspace：它是单桌面进程，一个进程只有一套数据源配置。
+dsh-invest 是宿主服务多个工作区，所以必须把 root 放进键。这不是谁更先进，而是<strong>部署形态决定键</strong>。
+ccxt 则给了两级键：连接层用 <code>url</code>，等待层用 <code>messageHash</code>；两层键不是一回事，
+混用会让「同一个 URL 的不同频道」被误当成同一条订阅。</p>
+
+<h3>27.2 引用计数：只数订阅，不数帧</h3>
+<p>引用计数只有两个边沿有意义：<strong>0→1</strong>（该向上游发订阅）与 <strong>1→0</strong>（该向上游发退订）。
+中间的所有帧都不改变计数。nautilus 把这两个边沿做成 <code>add_reference</code> / <code>remove_reference</code>
+的布尔返回值，调用方据此决定发不发帧（<span class="ref">subscription.rs:370-385, 400-420</span>）。
+Fincept 把它拆成 <code>topic_active</code> / <code>topic_idle</code> 两个信号，
+<code>ExchangeSessionManager</code> 监听它们来拉起/停止上游（<span class="ref">ExchangeSessionManager.cpp:170-171</span>）。</p>
+
+<div class="table-scroll">
+<table>
+  <thead><tr><th>策略</th><th>1→0 时做什么</th><th>适用</th><th>代价</th></tr></thead>
+  <tbody>
+    <tr><td>立即关</td><td>马上关 socket / 发退订帧</td><td>低频、重连便宜、或上游有硬配额</td><td>页面隐藏又显示会反复重建</td></tr>
+    <tr><td>宽限关</td><td>等 <code>idleGraceMs</code>，期间回来就复用</td><td>交互式行情（dsh-invest 30s；Fincept 20s，Hub 代建流）</td><td>空连接多活一会儿</td></tr>
+    <tr><td>保留状态、关连接</td><td>关上游但留 last/snapshot，供 <code>peek</code></td><td>可快照的数据（报价、目录）</td><td>内存随看过的 key 增长；需要 idle sweep</td></tr>
+    <tr><td>保留连接</td><td>不退订，等下一个订阅者</td><td>几乎不该用</td><td>上游永远不知道你不需要了；配额被占死</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>dsh-invest 的两个宽限期是分层的：<code>market-stream</code> 在最后一个客户端 id 离开时立即删表项并
+<code>entry.live.stop()</code>（<span class="ref">market-stream.ts:199-210</span>），但真正的上游句柄在
+<code>live-registry</code> 里还有 30 秒宽限（<span class="ref">live-registry.ts:115-120</span>），
+所以 30 秒内同一个 key 回来会复用同一条上游。这种「上层立即释放、下层宽限保留」的分工，
+比在每一层都加宽限期更不容易叠出「空连接多活一分钟」。</p>
+
+<div class="call warn">
+  <b>引用计数泄漏的两种形状</b>
+  <p><b>漏减</b>：连接关闭时没有遍历该连接的全部订阅 id，上游永远不关；表现为「打开过的图越多，连接越多」。
+  <b>错减</b>：同一个 id 被减了两次，或换 key 重订阅时没先释放旧引用，上游提前关闭，另一个订阅者静默收不到。
+  两种都只能靠「关闭连接时按 id 集合逐个释放」和「重订阅前先 release」来防
+  （<span class="ref">market-stream.ts:199-230</span>；用例：<span class="ref">tests/host/feed/market-stream.spec.ts:137, 201</span>）。</p>
+</div>
+
+<h3>27.3 协程：跟连接/通道走，不跟订阅者走</h3>
+<p>「协程越开越多」通常不是语言问题，而是所有权放错了：让每个订阅者拥有读循环。正确的形状是
+<strong>连接拥有固定数量的上游任务（一个读循环，或按通道的 2–4 个 watcher），订阅者只是 sink
+列表里的一个元素</strong>。订阅者增加不会增加协程；频道增加才会。</p>
+
+<div class="codewrap">
+  <div class="codebar"><span class="where">示意（伪代码）</span><span>上：每个订阅者一条连接 / 下：一条连接多个 sink</span></div>
+<pre><code>// 错：N 个订阅者 → N 条连接 + N 个读任务 + N 套重连
+for (const sub of subscriptions) {
+    const socket = await connect(sub.venue);
+    void pump(socket, sub);              // 每个 pump 自己解析、自己重连
+}
+
+// 对（单读循环版）：一条连接 → 一个读任务 → 分给 N 个 sink
+const connection = await pool.acquire(upstreamKey);
+connection.onFrame((frame) =&gt; {
+    for (const sink of connection.sinksOf(frame.channel)) {
+        try { sink.push(frame); }        // 非阻塞；抛错只影响这个 sink
+        catch { /* 记一次，不断连接 */ }
+    }
+});</code></pre>
+</div>
+
+<div class="table-scroll">
+<table>
+  <thead><tr><th>运行时 / 项目</th><th>每条连接的常驻任务</th><th>每个订阅者的成本</th><th>证据</th></tr></thead>
+  <tbody>
+    <tr><td>Rust · nautilus</td><td>≤3：读任务 + 写任务 + 可选心跳</td><td>message bus 上一个 handler 条目</td><td><span class="ref">network/src/websocket/client.rs:505, 527, 540</span></td></tr>
+    <tr><td>Python · Fincept</td><td>1 个 WS 子进程 + 主 pair 的 2–4 个 asyncio task（按通道）</td><td>一个 Qt slot；自选列表走一条 <code>watch_tickers</code></td><td><span class="ref">ws_stream.py:406-415, 509-551</span></td></tr>
+    <tr><td>Node · dsh-invest</td><td>1 个上游 socket + 事件回调；单流路径另有轮询/重连定时器</td><td>一个 listener + map 条目；没有 per-subscriber task</td><td><span class="ref">market-stream.ts:143-198</span></td></tr>
+    <tr><td>Node · dsh-trading</td><td>没有上游 socket；每条 SSE 连接一个 response listener</td><td>一个 listener</td><td><span class="ref">bot-api/src/sse.ts:28-52</span></td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>所以协程数的上界是 <strong><code>连接数 × 每连接固定任务数</code></strong>（Fincept 的固定任务数按通道算，
+nautilus 与 dsh-invest 的合并流按连接算；dsh-invest 的单流路径见下注），不是 <code>订阅者数</code>。
+这张表的用法是估算成本，而不是比较语言。一个页面开 10 格、每格一条不同序列，在 dsh-invest 里是
+10 条上游订阅（如果源不支持合并流），但仍然是 1 条页面 WS、10 个 listener；在 nautilus 里是
+1 条到 adapter 的连接、10 个 topic 引用、10 个 handler。真正会爆的是「10 个读循环」和
+「10 条重连链」，不是 listener 的数量。</p>
+
+<p class="note">dsh-invest 的单流路径仍按订阅建 socket 与轮询/重连定时器；只有声明了 <code>batch</code>
+的源才走 <code>pool.ts</code>（<span class="ref">live.ts:376-395</span>）。这不是池的缺陷，而是
+provider 能力的边界：池只能复用「协议上允许多频道」的流。对不支持合并的源，真正减少上游的手段是
+<code>live-registry</code> 的按序列去重，而不是连接池。</p>
+
+<div class="call">
+  <b>扇出函数里不许做的事</b>
+  <p>不许 <code>await</code> 网络、不许解析大 JSON、不许写盘、不许等锁。Fincept 的
+  <code>emit_to_subscribers</code> 在 hub 线程里直接调 slot（<span class="ref">DataHub.cpp:586-604</span>），
+  nautilus 的 <code>publish_any</code> 直接调 handler（<span class="ref">msgbus/api.rs:954-956, 1307-1309</span>），
+  dsh-invest 的 <code>broadcast</code> 直接 <code>socket.send</code>（<span class="ref">market-stream.ts:143-159</span>）。
+  它们都靠「回调足够便宜」来保持读循环不被拖住；一旦某个回调变重，整条连接上的所有订阅者一起卡。</p>
+</div>
+
+<h3>27.4 投递语义：latest 还是 journal</h3>
+<p>不是所有频道都适合同一种扇出。把「状态」当成「事件流」会积压，把「事件流」当成「状态」会丢数据。
+最小可分两类：</p>
+
+<div class="table-scroll">
+<table>
+  <thead><tr><th></th><th><code>latest</code></th><th><code>journal</code></th></tr></thead>
+  <tbody>
+    <tr><td>典型数据</td><td>ticker、盘口快照、报价、资金费率</td><td>K 线、逐笔、订单/成交回报</td></tr>
+    <tr><td>合并</td><td>同一 key 只保留最新一帧；窗口内可替换</td><td>不合并；按游标追加</td></tr>
+    <tr><td>新订阅者</td><td>立刻给 <code>last</code>（没有就等下一帧）</td><td>给窗口/快照 + 游标；从游标之后继续</td></tr>
+    <tr><td>慢消费者</td><td>覆盖待发值，只发最新</td><td>有界队列；溢出时 <code>reset</code> 回快照，绝不无限堆</td></tr>
+    <tr><td>断线恢复</td><td>重订后拿最新一帧即可</td><td>重放订阅集；按游标/序号判断有没有缺口</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>Fincept 的 <code>coalesce_within_ms</code> 是 <code>latest</code> 的教科书实现：窗口内的 publish 只保留
+<code>coalesce_latest</code>，定时器到了一次性扇出（<span class="ref">DataHub.cpp:635-655</span>）。
+在 WS 这条线上，它只对 ticker 设了 50ms（20Hz），盘口/逐笔/OHLC 仍然直通
+（<span class="ref">ExchangeSessionManager.cpp:183-193</span>）—— 因为那些是 journal，合并会改变语义。</p>
+
+<div class="call danger">
+  <b>不要把一个可变对象发给 N 个订阅者</b>
+  <p>ccxt 的 <code>watchOrderBook</code> 返回的就是 <code>this.orderbooks[symbol]</code>，后续帧原地改写它
+  （Part I §6 的陷阱 1）。如果池把同一个对象引用扇出给 N 个 sink，一个 sink 的读取顺序会看到另一个
+  sink 造成的中间状态。规则：<strong>扇出前复制，或者让负载不可变</strong>；对盘口这类大对象，
+  复制 top-N 比复制整本便宜，也比让 UI 看到撕裂状态便宜。</p>
+</div>
+
+<h3>27.5 重连：一条连接一次，按订阅集重放</h3>
+<p>重连必须挂在连接上，不是挂在订阅上。一次断线应该产生<strong>一条</strong>重连链，重连成功后按
+「当前还活着的订阅集合」重建 URL / 重发订阅帧；每个订阅者只收到 <code>down</code> / <code>up</code>
+两个状态，不自己拨号。nautilus 的 <code>reset_after_reconnect</code> 把 confirmed + pending subscribe
+重新标成 pending 并保留引用计数（<span class="ref">subscription.rs:341-356</span>）；
+Fincept 的 <code>start_ws</code> 在重拉时把 <code>hub_pairs_</code> 重新并进列表
+（<span class="ref">ExchangeSession.cpp:199-209</span>）；dsh-invest 的 <code>pool</code> 在重连时
+按当前频道集合重建 URL，并且只起一条退避链（<span class="ref">pool.ts:305-325, 375-384</span>）。</p>
+
+<div class="table-scroll">
+<table>
+  <thead><tr><th>故障</th><th>连接层</th><th>订阅账本</th><th>订阅者看到</th></tr></thead>
+  <tbody>
+    <tr><td>上游断开</td><td>一条重连链，指数退避</td><td>引用计数不变，topic 仍是 desired</td><td><code>down</code> → 回退轮询；重连后 <code>up</code></td></tr>
+    <tr><td>订阅 ack 丢失</td><td>连接还在</td><td>topic 停在 pending，不重复发帧</td><td>等下一帧；超时后按失败重试</td></tr>
+    <tr><td>页面/客户端断开</td><td>连接层无关</td><td>按该客户端的 id 集合逐个 release</td><td>最后一个走了才触发上游宽限关闭</td></tr>
+    <tr><td>凭据过期</td><td>连接可能被服务端关闭</td><td>私有流要整组重订，不能只重连</td><td><code>retrying</code> / 明确错误，不假装 live</td></tr>
+    <tr><td>新订阅者加入</td><td>无需重连</td><td>refcount +1；命中已有 topic 就复用</td><td>立刻 <code>last</code>/snapshot + ack</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h3>27.6 每通道的策略表</h3>
+<div class="table-scroll">
+<table>
+  <thead><tr><th>通道</th><th>投递</th><th>合并</th><th>队列</th><th>加入时</th><th>重连后</th></tr></thead>
+  <tbody>
+    <tr><td>bars</td><td>journal（收盘）+ latest（形成中）</td><td>形成中可 250ms 合并；收盘不合并</td><td>有界；收盘帧不丢</td><td>最后 N 根 + 游标</td><td>重放订阅集；缺口用 REST 补</td></tr>
+    <tr><td>ticker</td><td>latest</td><td>50–250ms，按 UI 成本定</td><td>只留 1 个待发值</td><td><code>last</code></td><td>重订即可</td></tr>
+    <tr><td>orderbook</td><td>latest（全量 top-N）</td><td>50ms</td><td>只留 1 个待发快照</td><td>快照</td><td>重订 + 重新对齐快照</td></tr>
+    <tr><td>trades</td><td>journal</td><td>不合并</td><td>有界环；溢出 <code>reset</code></td><td>最近 N 条 + 序号</td><td>按序号判断缺口，缺口则 reset</td></tr>
+    <tr><td>orders / balance</td><td>journal</td><td>不合并</td><td>有界；对账优先</td><td>全量快照</td><td>重订 + 对账</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>这张表是契约，不是建议：只要池声称支持某个通道，就必须能回答「慢消费者、加入、重连」三列。
+否则先别加这个通道 —— 加一个只支持 <code>latest</code> 的通道，比加一个「看似 journal、实际上会丢」的通道安全。</p>
+
+<h2 id="current-pool"><span class="n">28</span>现状：dsh-invest 已经有五层</h2>
+
+<p>Part II 写于 2026-11-05，之后本仓库已经把「同一序列只建一条上游」做进了 WS 路径。
+今天不是「没有池」，而是<strong>池分了五层，每层解决不同的重复</strong>；Part II 里那些「将来要复用连接」
+的句式需要按这张表更新。</p>
+
+<div class="table-scroll">
+<table>
+  <thead><tr><th>层</th><th>代码</th><th>键</th><th>解决什么重复</th><th>证据</th></tr></thead>
+  <tbody>
+    <tr><td class="nw">页面</td><td><code>client/chart/market-stream.ts</code></td><td>页面内订阅 id</td><td>一个页面一条 WS，而不是每格一条</td><td><span class="ref">client/chart/market-stream.ts:1-6</span></td></tr>
+    <tr><td class="nw">宿主 Hub</td><td><code>host/feed/market-stream.ts</code></td><td>root + venue + ticker + tf + session</td><td>跨页面/跨单元格的同一条序列只建一条上游</td><td><span class="ref">:108, :143-198</span></td></tr>
+    <tr><td class="nw">序列注册表</td><td><code>host/feed/live-registry.ts</code></td><td>同上</td><td>浏览器推送与盯盘/Run 喂价共用一条上游；30s 宽限</td><td><span class="ref">:92-120</span></td></tr>
+    <tr><td class="nw">传输</td><td><code>host/feed/live.ts</code> + <code>pool.ts</code></td><td>单流：每条订阅；合并流：venue</td><td>同一 venue 的多条频道共用一个 socket、一条重连链</td><td><span class="ref">live.ts:308-320</span>、<span class="ref">pool.ts:149, 305</span></td></tr>
+    <tr><td class="nw">读路径</td><td><code>host/feed/shared-feed.ts</code></td><td>窗口键</td><td>同一 (series, 窗口) 的并发读只打一次上游</td><td><span class="ref">:105, :290-330</span></td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>注意传输层的键是 <code>venue</code> 而不是 root：代理是按 provider/venue 配的，而每个工作区有自己的
+<code>LiveBars</code> 实例，root 天然落在实例边界里（<span class="ref">pool.ts:10-13</span>）。
+把 root 再塞进池的键不会更安全，只会让「同一个 venue 的两条连接走两套代理」变得可能。</p>
+
+<figure>
+<svg class="d" viewBox="0 0 900 440" role="img" aria-label="dsh-invest 的推送链与读路径">
+  <defs>
+    <marker id="ar12" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="box" x="160" y="10" width="580" height="46" rx="7"/>
+  <text class="t1" x="450" y="30" text-anchor="middle">消费者：页面 A/B/C · 回测 · Agent</text>
+  <text class="t2" x="450" y="46" text-anchor="middle">页面一条 WS；回测/Agent 走读路径</text>
+
+  <text class="t2" x="40" y="78">推送路径（一条上游服务 N 个订阅者）</text>
+  <text class="t2" x="500" y="78">读路径（同一窗口只打一次上游）</text>
+
+  <line class="life" x1="450" y1="70" x2="450" y2="420"/>
+
+  <line class="ln" x1="380" y1="56" x2="230" y2="88" marker-end="url(#ar12)"/>
+  <line class="ln" x1="520" y1="56" x2="670" y2="88" marker-end="url(#ar12)"/>
+
+  <rect class="box-a" x="40" y="92" width="360" height="58" rx="8"/>
+  <text class="t1" x="220" y="114" text-anchor="middle">market-stream · key → 一条上游 + N 个 id</text>
+  <text class="t2" x="220" y="132" text-anchor="middle">最后一个 id 走 → release；迟到者拿 last</text>
+
+  <line class="ln" x1="220" y1="150" x2="220" y2="172" marker-end="url(#ar12)"/>
+
+  <rect class="box-a" x="40" y="176" width="360" height="58" rx="8"/>
+  <text class="t1" x="220" y="198" text-anchor="middle">live-registry · key → 一条 LiveBars + N 个 listener</text>
+  <text class="t2" x="220" y="216" text-anchor="middle">0→1 建；1→0 等 30s；listener 抛错不影响其它</text>
+
+  <line class="ln" x1="220" y1="234" x2="220" y2="256" marker-end="url(#ar12)"/>
+
+  <rect class="box-a" x="40" y="260" width="360" height="58" rx="8"/>
+  <text class="t1" x="220" y="282" text-anchor="middle">live.ts · 单流一条 socket；pool.ts · 同 venue 一条连接</text>
+  <text class="t2" x="220" y="300" text-anchor="middle">合并流按频道动态 SUBSCRIBE / UNSUBSCRIBE；一条重连链</text>
+
+  <line class="ln" x1="220" y1="318" x2="220" y2="340" marker-end="url(#ar12)"/>
+
+  <rect class="box" x="40" y="344" width="360" height="40" rx="7"/>
+  <text class="t1" x="220" y="369" text-anchor="middle">交易所 WebSocket（推送）</text>
+
+  <rect class="box-a" x="500" y="92" width="360" height="58" rx="8"/>
+  <text class="t1" x="680" y="114" text-anchor="middle">shared-feed · 同一窗口单飞 + 负缓存</text>
+  <text class="t2" x="680" y="132" text-anchor="middle">读路径与推送并列，不是它的下游</text>
+
+  <line class="ln" x1="610" y1="150" x2="590" y2="172" marker-end="url(#ar12)"/>
+  <line class="ln" x1="750" y1="150" x2="770" y2="172" marker-end="url(#ar12)"/>
+
+  <rect class="box" x="500" y="176" width="170" height="58" rx="8"/>
+  <text class="t1" x="585" y="198" text-anchor="middle">行情湖</text>
+  <text class="t2" x="585" y="216" text-anchor="middle">已收盘 bars / 覆盖率</text>
+
+  <rect class="box" x="690" y="176" width="170" height="58" rx="8"/>
+  <text class="t1" x="775" y="198" text-anchor="middle">REST 上游</text>
+  <text class="t2" x="775" y="216" text-anchor="middle">缺口补齐 / 实时尾巴</text>
+
+  <rect class="box" x="500" y="260" width="360" height="58" rx="8"/>
+  <text class="t1" x="680" y="282" text-anchor="middle">失败语义</text>
+  <text class="t2" x="680" y="300" text-anchor="middle">湖不可用 / 没覆盖 → 原样走上游；界面不变空</text>
+
+  <line class="ln-d" x1="400" y1="205" x2="496" y2="121" marker-end="url(#ar12)"/>
+  <text class="t2" x="430" y="150" text-anchor="middle">last()</text>
+
+  <text class="t2" x="40" y="410">两条路径只共享 key 与上游连接，不共享各自的缓存；shared-feed 可以读 live-registry 的 last，反过来不成立。</text>
+</svg>
+<figcaption><b>图 12 · 推送链与读路径并列。</b>左列是推送：页面 → market-stream → live-registry → live.ts/pool → 交易所；
+右列是读：shared-feed → 湖/REST。两者共用 key 与上游，但互不冒充对方的缓存。</figcaption>
+</figure>
+
+<div class="codewrap">
+  <div class="codebar"><span class="where">host/feed/market-stream.ts:143-158, 199-210</span><span>扇出与最后一个引用（节选）</span></div>
+<pre><code>const broadcast = (key: string, event: LiveBarEvent): void =&gt; {
+    const entry = shared.get(key);
+    if (entry === undefined) return;
+    entry.last = event;
+    for (const [client, ids] of entry.clients) {
+        for (const id of ids) {
+            send(client, { topic: 'bar', id, bar: event.bar, … });
+        }
+    }
+};
+
+const release = (client: Client, id: string): void =&gt; {
+    …
+    if (entry.clients.size === 0) {
+        entry.live.stop();
+        shared.delete(key);
+    }
+};</code></pre>
+</div>
+
+<h3>28.1 已经钉住的行为</h3>
+<div class="table-scroll">
+<table>
+  <thead><tr><th>行为</th><th>用例</th><th>断言</th></tr></thead>
+  <tbody>
+    <tr><td>两个页面同 key → 一条上游</td><td><span class="ref">tests/host/feed/market-stream.spec.ts:137</span></td><td>两个客户端各回 ack，<code>subs</code> 只有一条；一帧同时到两边</td></tr>
+    <tr><td>关一个仍活着，关两个才停</td><td><span class="ref">:137</span></td><td>第一个 close 后 <code>stopped === false</code>，第二个才 true</td></tr>
+    <tr><td>不同工作区不共用</td><td><span class="ref">:164</span></td><td>两个 session 解析出不同 root，<code>subs</code> 两条</td></tr>
+    <tr><td>迟到/重连订阅者立刻拿最近一根</td><td><span class="ref">:183</span></td><td>不依赖下一拍推送</td></tr>
+    <tr><td>注册表 0→1 建、1→0 宽限</td><td><span class="ref">tests/host/feed/live-registry.spec.ts:30, 72</span></td><td>宽限内回来复用同一条上游</td></tr>
+    <tr><td>合并连接：两个频道一条连接</td><td><span class="ref">tests/host/feed/pool.spec.ts:89</span></td><td>URL 带建连时的频道集合</td></tr>
+    <tr><td>连接失败：所有订阅者 down，只起一条重连</td><td><span class="ref">tests/host/feed/pool.spec.ts:327</span></td><td>重连按当前集合重建 URL</td></tr>
+    <tr><td>读路径单飞</td><td><span class="ref">tests/host/feed/shared-feed.spec.ts:42</span></td><td>TTL 内同一窗口只打一次上游</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h3>28.2 还缺的四件事</h3>
+<ol>
+  <li><b>页面方向的出站背压。</b><code>broadcast</code> 对每个客户端 id 直接 <code>socket.send</code>
+  （<span class="ref">market-stream.ts:143-159</span>），没有检查 <code>bufferedAmount</code>，也没有 per-client
+  有界队列。一个隐藏的慢标签页会把写缓冲撑大；而 K 线的「形成中」帧本来可以合并。
+  需要：形成中的帧按 <code>(id, bar.time)</code> 合并，已收盘帧不丢，队列超限断开该客户端。</li>
+  <li><b>通道无关的策略。</b>现在的 Hub 只认 bar 形状（<code>broadcast</code> 固定发 <code>topic:'bar'</code>）。
+  加 ticker/盘口/逐笔时，如果每加一个通道就复制一份 <code>shared</code>/<code>release</code>，
+  四个角色又会散开。需要把 §27 的 <code>TopicPolicy</code> 提炼成参数，Hub 只认 <code>key → sinks</code>。</li>
+  <li><b>恢复语义。</b><code>market-stream</code> 没有 <code>seq</code>/游标；重连后客户端重发订阅、
+  拿一次 <code>last</code>，对 K 线足够（还能用 REST 补历史），对逐笔/盘口不够。
+  需要：journal 通道带序号，溢出/缺口时发 <code>reset</code> + 快照。</li>
+  <li><b>可观测与凭据维度。</b><code>stats()</code> 已有（<code>clients</code> / <code>subscriptions</code>，后者是去重后的 topic 数），但没进 <code>/health</code>；
+  私有流将来必须以 <code>(venue, credentialId)</code> 为键，不能只按 workspace 共享。
+  需要：<code>/health</code> 增加 <code>stream: { clients, topics, upstreams, retrying, coalesced, dropped }</code>
+  （Part II §23.2 已经画过这个形状）。</li>
+</ol>
+
+<div class="call warn">
+  <b>为什么不在浏览器里做 SharedWorker</b>
+  <p>SharedWorker / BroadcastChannel 可以让多个标签页共用一条到宿主的 WS，但它把生命周期、
+  调试、Safari 兼容性和 HMR 都变复杂；而它省下的是<strong>回环连接</strong>，不是交易所连接。
+  稀缺资源在宿主那一侧，所以本仓库的选择是：一个页面一条 WS，宿主做广播池。
+  如果将来页面数真的把宿主连接数推高，再加浏览器侧多路复用，宿主协议不用改 ——
+  因为帧里已经有 <code>id</code>，多路复用的语义已经在了。</p>
+</div>
+
+<h2 id="pool-design"><span class="n">29</span>落点：把广播池做成契约</h2>
+
+<p>Part II 的 Router 回答「这次读走哪条路」，广播池回答「这条推送谁已经在听」。两者都在宿主，
+但生命周期不同：Router 是每次请求的决策，池是跨请求的账本。建议的接口只暴露三件事：
+订阅、退订、看统计；协议、连接、重连都不在池的表面上。</p>
+
+<div class="codewrap">
+  <div class="codebar"><span class="where">src/host/data/pool.ts（建议落点）</span><span>池只认 key 与 sink，不认交易所</span></div>
+<pre><code>export type Delivery = 'latest' | 'journal';
+
+export interface TopicSpec {
+    readonly key: string;                 // 归一后的身份；不含 page/client/request id
+    readonly delivery: Delivery;
+    readonly coalesceMs?: number;         // 只对 latest 有效
+    readonly idleGraceMs?: number;
+    readonly maxQueue?: number;           // journal 的 per-subscriber 上限
+}
+
+export interface TopicSink&lt;T&gt; {
+    push(frame: T): void;                 // 必须非阻塞
+    reset?(snapshot: T): void;            // 队列溢出 / 游标失效
+    status?(state: 'live' | 'retrying' | 'down'): void;
+}
+
+export interface BroadcastPool {
+    subscribe&lt;T&gt;(spec: TopicSpec, sink: TopicSink&lt;T&gt;): { stop(): void };
+    stats(): readonly {
+        readonly key: string;
+        readonly subscribers: number;
+        readonly upstream: 'connecting' | 'open' | 'down';
+        readonly coalesced: number;
+        readonly dropped: number;
+    }[];
+}</code></pre>
+</div>
+
+<p>它和 Part II 的 Remote 流是这样接的：<code>@Remote({ mode: 'stream' })</code> 仍然每个客户端一条逻辑流，
+方法体里把这条流变成一个 <code>TopicSink</code>，<code>signal</code> 取消时调 <code>handle.stop()</code>。
+框架负责每条逻辑流的连接、代次、重试与取消；池负责「这条逻辑流与别人的是不是同一个 key」。
+两者都不越界，才不会出现「框架重连一次，池以为多了一个订阅者」这种账目错乱。</p>
+
+<div class="codewrap">
+  <div class="codebar"><span class="where">src/host/data/service.ts（建议接法）</span><span>每条逻辑流 = 一个 sink</span></div>
+<pre><code>@Remote({ mode: 'stream' })
+async *ticker(spec: SeriesSpec, signal: AbortSignal): AsyncIterable&lt;TickerFrame&gt; {
+    const queue = createAsyncQueue&lt;TickerFrame&gt;({ max: 1 });   // latest：只留一个待发值
+    const handle = this.pool.subscribe(
+        { key: tickerKey(spec), delivery: 'latest', coalesceMs: 250, idleGraceMs: 30_000 },
+        {
+            push: (frame) =&gt; queue.replace(frame),
+            status: (state) =&gt; queue.push({ type: 'status', state }),
+        },
+    );
+    signal.addEventListener('abort', () =&gt; handle.stop(), { once: true });
+    try {
+        for await (const frame of queue) yield frame;
+    } finally {
+        handle.stop();
+    }
+}</code></pre>
+</div>
+
+<h3>29.1 七条实现口径</h3>
+<ol>
+  <li><b>键归一在一处。</b><code>tickerKey(spec)</code> / <code>barsKey(spec)</code> 是唯一入口；
+  页面 id 只在 <code>TopicSink</code> 外面出现。键的维度按 §27.1 的表。</li>
+  <li><b>0→1 打开，1→0 宽限关闭。</b>宽限期按通道定：ticker 5–10s，bars 30s；不做「保留连接等下一个」。</li>
+  <li><b>每条连接的上游任务数固定。</b>读循环（或按通道的 watcher）是连接层的事；扇出是同步
+  <code>for</code> + <code>try/catch</code>；sink 只能是 <code>push</code>/<code>reset</code>/<code>status</code>
+  三件事，不许在 sink 里 <code>await</code>。</li>
+  <li><b>latest 合并，journal 有界。</b>合并只替换「还没发出去的最新值」，不改变已入队帧；
+  journal 溢出时发 <code>reset(snapshot)</code>，不静默丢。</li>
+  <li><b>重连是连接级一次。</b>重连后按当前订阅集重建；新订阅者在 join 时拿 <code>last</code>/快照，
+  不等下一帧。</li>
+  <li><b>扇出前复制可变负载。</b>盘口/数组尤其；或者让 provider 返回不可变快照。</li>
+  <li><b>统计必须可读。</b><code>stats()</code> 进 <code>/health</code>；没有 <code>upstreams</code> 与
+  <code>dropped</code>，线上只能靠抓包判断池有没有在工作。</li>
+</ol>
+
+<h3>29.2 决策</h3>
+<div class="table-scroll">
+<table>
+  <thead><tr><th>#</th><th>决策</th><th>放弃的方案</th><th>理由</th></tr></thead>
+  <tbody>
+    <tr><td><code>S-12</code></td><td>广播池放在宿主，不放在浏览器，也不放进 provider</td><td>SharedWorker；每个 provider 各做一份池</td><td>稀缺资源是交易所连接与订阅配额，宿主是唯一拥有 socket/凭据/代理的一侧；provider 只该提供频道与解析</td></tr>
+    <tr><td><code>S-13</code></td><td>键只放会改变数据的身份；页面/客户端 id 只做 sink 的 id</td><td>用页面 id / 请求 id 做键</td><td>那样等于每个页面一条上游，池就退化成连接工厂</td></tr>
+    <tr><td><code>S-14</code></td><td>引用计数 + 宽限关闭；不用 TTL 代替生命周期</td><td>缓存 TTL 到期就关；或永远不关</td><td>TTL 回答「多久算旧」，不回答「还有没有人要」；OpenTerminal 的 <code>cached()</code> 就是反例</td></tr>
+    <tr><td><code>S-15</code></td><td>协程跟连接/通道走；订阅者只是 sink</td><td>每个订阅者一个读循环/重连定时器</td><td>N 个订阅者会变成 N 条重连链（2026-11-03 的形态）</td></tr>
+    <tr><td><code>S-16</code></td><td>latest 合并；journal 有界且可 reset</td><td>统一队列，或统一丢弃</td><td>状态型数据合并安全，事件型数据丢弃会缺段；两种语义不能混</td></tr>
+    <tr><td><code>S-17</code></td><td>重连按连接一次，重放订阅集；新订阅者拿 last/snapshot</td><td>每个订阅者自己重连；新订阅者等下一帧</td><td>重连风暴与「新页面空白等到下一拍」都是可观测的故障</td></tr>
+    <tr><td><code>S-18</code></td><td>私有流以 <code>(venue, credentialId)</code> 为键</td><td>按 workspace 共享所有流</td><td>两个账户的订单/余额绝不能出现在同一个 sink 里；公共行情不受影响</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h3>29.3 验证矩阵</h3>
+<div class="table-scroll">
+<table>
+  <thead><tr><th>场景</th><th>怎么造</th><th>断言</th></tr></thead>
+  <tbody>
+    <tr><td>2 个页面 / 10 个页面同 key</td><td>假客户端 + 假上游</td><td>上游只建 1 条；每个客户端都收到 ack 与帧</td></tr>
+    <tr><td>最后一个页面关闭</td><td>逐个 close</td><td>宽限期内上游仍在；超时后 <code>stop()</code> 恰好一次</td></tr>
+    <tr><td>上游断开</td><td>触发 socket error/close</td><td>所有 sink 收到 <code>down</code>；只起 1 条重连；重连后按集合重建</td></tr>
+    <tr><td>慢消费者</td><td>sink 不消费/延迟消费</td><td>latest 只留 1 个待发值；journal 队列有界；不出现无界增长</td></tr>
+    <tr><td>形成中 vs 已收盘</td><td>连续推同一根，再推下一根</td><td>形成中可合并；已收盘一帧不丢；游标只前进一次</td></tr>
+    <tr><td>新订阅者加入</td><td>在上游已开时 attach</td><td>立刻拿 <code>last</code>/snapshot，不等下一帧</td></tr>
+    <tr><td>不同 workspace / credential</td><td>两个 root；两个 credentialId</td><td>键不同，上游不共用；私有流绝不串号</td></tr>
+    <tr><td>provider 回调抛错</td><td>channelOf/subscribe 抛</td><td>只丢这一帧/这一条，不断整条连接</td></tr>
+  </tbody>
+</table>
+</div>
+
+<div class="codewrap">
+  <div class="codebar"><span class="where">GET /dsh-invest/health（建议增补）</span><span>与现有 traffic / lake 同级</span></div>
+<pre><code>"stream": {
+  "clients": 3,
+  "topics": 11,
+  "upstreams": 2,
+  "retrying": 0,
+  "coalesced": 1043,
+  "dropped": 0
+}</code></pre>
+</div>
+
+<div class="call warn">
+  <b>五条不变量</b>
+  <p><b>1.</b> 一个上游连接只有固定数量的上游任务（读循环或按通道 watcher）；订阅者是 sink，不是 task。<br>
+  <b>2.</b> 引用计数只数订阅，不数帧；1→0 是唯一的关闭信号，宽限期是它的延迟，不是替代。<br>
+  <b>3.</b> 键里只放会改变数据的身份；页面/客户端/请求 id 永远不进键。<br>
+  <b>4.</b> latest 合并、journal 有界；慢消费者可以丢形成中的帧，绝不丢已收盘的帧。<br>
+  <b>5.</b> 重连是连接级的一次；重放订阅集，新订阅者拿 last/snapshot。</p>
+</div>
 
 <footer>
-  <p>写于 2026-11-05。第一部分源码依据 <code>references/ccxt</code>（<code>844df9e</code>，ccxt 4.5.89），
+  <p>写于 2026-11-05，2026-11-10 增补 Part III。第一部分源码依据 <code>references/ccxt</code>（<code>844df9e</code>，ccxt 4.5.89），
   运行时结论来自本机安装的 ccxt 4.5.90。第二部分（第 13–24 节）的现状引用对应当前 <code>main</code>：
 <code>packages/dsh-invest/src/host/feed/</code>、<code>host/lake/venues/</code>、
 <code>host/sources/registry.ts</code> 与 <code>integrations/dsh-invest-provider-ccxt/</code>；
 传输部分依据随 DSH 0.2.1-rc.2 分发的 <code>@deepseek-ai/dsh-typert-protocol</code>、
 <code>dsh-api-gateway</code>、<code>dsh-api-remotes</code> 与 <code>dsh-client-connection</code>。
-第二部分只提出文件落点，不改动现有代码。</p>
+第三部分（第 25–29 节）的参照项目版本：<code>nautilus_trader</code> <code>ce453eb995</code>
+（crates 0.66.0）、<code>FinceptTerminal</code> <code>3f444cb7a</code>（4.5.0）、
+<code>dsh-trading</code> <code>294aea10</code>（0.1.0）、<code>OpenTerminal</code> <code>aed097c</code>。
+第三部分的现状引用对应当前 <code>main</code> 的 <code>host/feed/{market-stream,live-registry,pool,shared-feed}.ts</code>
+与 <code>client/chart/market-stream.ts</code>；§29 只提出接口与落地判据，不改动现有代码。</p>
 </footer>
 
 </article>
@@ -2088,6 +3006,12 @@ export default class InvestMarketService extends TypertRemoteService {
     <li><a href="#plugin">插件化</a></li>
     <li><a href="#migration">迁移与验证</a></li>
     <li><a href="#decisions">决策与风险</a></li>
+    <li class="toc-part">Part III · 共享订阅</li>
+    <li><a href="#fanout-problem">问题：N 个页面</a></li>
+    <li><a href="#engines">五个引擎的做法</a></li>
+    <li><a href="#anatomy">广播池解剖</a></li>
+    <li><a href="#current-pool">我们的五层</a></li>
+    <li><a href="#pool-design">契约与决策</a></li>
   </ol>
 </nav>
 
