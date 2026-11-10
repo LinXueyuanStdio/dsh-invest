@@ -24,12 +24,16 @@ export interface SlotOptions {
   schedule(fn: () => void, ms: number): () => void;
   /** 1→0 后多久关连接；缺省 30 秒。 */
   readonly graceMs?: number;
+  /** 连接 ready 后回调（Hub 用它启动帧泵）。 */
+  onDriver?(connKey: string, driver: ConnectionDriver): void;
 }
 
 /** slot 表。 */
 export interface SlotTable {
   subscribe(connKey: string, specs: readonly StreamSpec[]): Promise<{ stop(): void }>;
   stats(): readonly SlotStats[];
+  /** 关闭全部 slot（Hub 释放时调用）。 */
+  closeAll(): Promise<void>;
 }
 
 /** 一条 slot。 */
@@ -62,6 +66,7 @@ export function createSlotTable(options: SlotOptions): SlotTable {
         await driver.ready;
         slot = { connKey, driver, controller, refs: 0, closing: false };
         slots.set(connKey, slot);
+        options.onDriver?.(connKey, driver);
       } else if (slot.cancelClose !== undefined) {
         // 宽限内回来：取消关闭，连接原样复用。
         slot.cancelClose();
@@ -99,6 +104,16 @@ export function createSlotTable(options: SlotOptions): SlotTable {
         connKey: slot.connKey,
         refs: slot.refs,
         closing: slot.closing,
+      }));
+    },
+
+    async closeAll() {
+      const all = [...slots.values()];
+      slots.clear();
+      await Promise.all(all.map(async (slot) => {
+        slot.cancelClose?.();
+        slot.controller.abort();
+        await slot.driver.close();
       }));
     },
   };
