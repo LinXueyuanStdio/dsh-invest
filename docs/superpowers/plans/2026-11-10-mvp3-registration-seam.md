@@ -86,7 +86,7 @@ directEntries(): readonly string[]
 
 **Acceptance tests.** `tests/host/invest/runtime.spec.ts` (no `targets`: `legacySources/ids/revision`, `taken` collision, transactionality), `tests/host/sources/registry.spec.ts` (merge, signature, both collision directions, `directEntries`), `tests/host/invest/adapter.spec.ts` (manifest → registry visibility, replace, cancellation, cross-path collision). SSE provider is unchanged (`ctx.effect(() => ctx.invest.provideVenues(...))`).
 
-**Provider migrations (2026-11-10).** SSE, SZSE, Tencent and Eastmoney now register through `ctx.invest` (manifest = catalog + history). Lake/detail faces of Tencent and Eastmoney still use their dynamic inject paths.
+**Provider migrations (2026-11-10).** SSE, SZSE, Tencent, Eastmoney and the three Binance market sources now register through `ctx.invest`. Binance uses `stream` (via `connectBinanceStream`) and keeps executors/exchange/lake/detail on the old dynamic paths; Tencent/Eastmoney keep lake/detail there too.
 
 **Deferred: FMP.** FMP also needs a credential port and per-request `intraday` config, which static manifest caps cannot express. The 4h gap is closed (`Resolution` now has `4h` ↔ Vela `240`, 2026-11-10), so FMP stays on `investSources` only until the credential/config axis is designed. Not a blocker for M2/M3.
 
