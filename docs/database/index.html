@@ -154,12 +154,10 @@
 
 <h2 id="tree">目录</h2>
 <pre><code>~/.dsh/invest/lake/                      # 机器级；工作区存在 .dsh/invest/lake 时优先
-├── _meta/
-│   ├── subscriptions.json               # 订阅（revision）
-│   ├── schemas.json                     # 版本 + 列定义
-│   ├── instruments.index.json           # 名录缓存（TTL 24h，可重建）
-│   └── backfill.queue.json              # 回填队列（重启续跑）
-├── _cache/lake.sqlite                   # 缓存，可删
+├── _meta/                               # 迁移后基本是空的（只剩历史 .migrated）
+├── _state/invest.sqlite                 # 权威状态，不可删：Intent / 结算 / 完成 /
+│                                        #   抑制 / attempt 事件 / schemas
+├── _cache/lake.sqlite                   # 缓存，可删：热行 / 水位 / 名录表
 └── binance/
     └── usdm/
         ├── calendar.csv                 # 交易日历（可缺省 = 7×24）
@@ -230,17 +228,34 @@
 </div>
 
 <h2 id="sqlite">SQLite</h2>
-<p>位置 <code>&lt;lakeRoot&gt;/_cache/lake.sqlite</code>；单连接、宿主单写者；外部工具可只读打开（WAL）。
-整目录可删，删了从文件重建。</p>
+<p>两个库，分工是「能不能删」：<code>_cache/lake.sqlite</code> 是缓存（整目录可删，删了从文件重建），
+<code>_state/invest.sqlite</code> 是权威状态（删了就是用户的 Intent 与结算事实没了）。
+两个都单连接、宿主单写者、外部工具可只读打开（WAL）。</p>
+
+<h4 style="margin:18px 0 6px">缓存：<code>_cache/lake.sqlite</code></h4>
 <table>
   <thead><tr><th>表</th><th>内容</th><th>可重建</th></tr></thead>
   <tbody>
     <tr><td><code>series_state</code></td><td>水位：覆盖区间、part 数、tail 行/字节、<code>last_compacted_at</code>、LRU</td><td>是（扫目录 + tail 首尾）</td></tr>
     <tr><td><code>hot_bars</code></td><td>每序列最近 500 根 OHLCV</td><td>是（读最近 part + tail）</td></tr>
     <tr><td><code>indicator_cache</code></td><td>warmup 指标，键含策略/参数/序列哈希</td><td>是（重算）</td></tr>
+    <tr><td><code>instrument</code></td><td>标的名录（原 <code>_meta/instruments.index.json</code>），主键 <code>(venue, marketType, symbol)</code></td><td>是（重拉上游目录）</td></tr>
+    <tr><td><code>series_part</code> · <code>series_tail</code></td><td>part / tail 的索引行（段、行数、字节、mtime）</td><td>是（reindex）</td></tr>
     <tr><td><code>meta</code></td><td>schema 版本、湖根、构建时间</td><td>是</td></tr>
   </tbody>
 </table>
+
+<h4 style="margin:18px 0 6px">状态：<code>_state/invest.sqlite</code></h4>
+<table>
+  <thead><tr><th>表</th><th>内容</th><th>可重建</th></tr></thead>
+  <tbody>
+    <tr><td><code>object</code></td><td>JSON 信封：<code>intents</code> / <code>settlements</code> / <code>completions</code> / <code>suppressions</code> / <code>schemas</code>。值是原来那份 JSON，形状校验仍在各自模块里</td><td>否</td></tr>
+    <tr><td><code>event</code></td><td>append-only 尝试日志（原 <code>_meta/attempts.jsonl</code>）：<code>attempt</code> 带区间与结果，<code>retry</code> 只带时刻</td><td>否（历史事实）</td></tr>
+  </tbody>
+</table>
+<p class="note">状态库<b>不自动重置</b>：版本、湖根、<code>quick_check</code> 任何一条不符都不重建（重建
+<code>_cache</code> 没问题，重建 <code>_state</code> 等于删用户数据）。只在版本<b>比代码新</b>时抛错 ——
+旧代码不该写新库。也不留 <code>.migrated</code>：迁移写库后回读逐字校验，一致才删源文件。</p>
 <div class="cols">
   <div class="box"><h4>预算</h4><ul>
     <li>热表 ≤ 256 MB（只按 <code>page_count×page_size</code> 算）</li>
