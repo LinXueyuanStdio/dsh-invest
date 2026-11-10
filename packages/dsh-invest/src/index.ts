@@ -60,6 +60,7 @@ import { handleBarsRoute } from './host/feed/route.ts';
 import { trafficTotal } from './host/feed/meter.ts';
 import { createInvestDirectory, type InvestDirectory } from './host/invest/directory.ts';
 import { provideInvest } from './host/invest/index.ts';
+import { createInvestHub } from './host/invest/hub/index.ts';
 import { createInvestRouter } from './host/invest/router.ts';
 import { handleRouterRoute } from './host/invest/routes.ts';
 import { createInvestRuntime } from './host/invest/runtime.ts';
@@ -689,6 +690,8 @@ export interface InvestHandlerExtras {
   pluginSources?: () => readonly PluginSourceInfo[];
   /** M2 Router 的合并读模型;缺席时 `/router/*` 回 502 而不是落进旧分派。 */
   investDirectory?: InvestDirectory;
+  /** Hub 的统计（`/router/hub`，给 health/诊断用）。 */
+  hubStats?: () => unknown;
   /** 标的详情读取编排；缺席时 `/detail/*` 回 503。 */
   detail?: DetailService;
   /**
@@ -1424,6 +1427,11 @@ export function createInvestHandler(
      * `await` 一次,连 `/health` 都会晚一个微任务才写响应 —— 而同步调用本处理器的
      * 既有代码(用例、verify.mjs)拿到的是「还没写」的替身。
      */
+    if (route === '/router/hub') {
+      sendJson(res, 200, { ok: true, data: extras?.hubStats?.() ?? { topics: [], slots: [] }, asOf: Date.now() });
+      return;
+    }
+
     if (route.startsWith('/router/')) {
       let routerFeed: HostFeed;
       try {
@@ -2053,6 +2061,37 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   provideInvest(ctx, investRuntime);
   /** Router 的合并读模型；注册/替换/撤销都直接反映到下一次读。 */
   const investDirectory = createInvestDirectory(sourceRegistry);
+  /*
+   * 每个部署一个 Hub（不按根）：上游连接是公共行情，跨工作区共享正是省连接的目的。
+   * 出站 HTTP 端口暂时只给 Hub 的切面兜底；Binance 的 driver 走 openSocket。
+   */
+  const investHub = createInvestHub({
+    streamOf: (venue) => investRuntime.streamOf(venue),
+    port: {
+      fetchJson: async () => {
+        throw new Error('Hub 不提供 HTTP 端口；长连接切面应使用 ConnectionInit.openSocket');
+      },
+    },
+    openSocket: async (url) => {
+      const socket = new WsWebSocket(url);
+      return {
+        onOpen(handler: () => void) { socket.once('open', handler); },
+        onMessage(handler: (data: string) => void) {
+          socket.on('message', (data) => handler(typeof data === 'string' ? data : data.toString()));
+        },
+        onClose(handler: () => void) { socket.once('close', handler); },
+        onError(handler: (error: unknown) => void) { socket.once('error', handler); },
+        send(data: string) { socket.send(data); },
+        close() { socket.close(); },
+      };
+    },
+    schedule: (fn, ms) => {
+      const timer = setTimeout(fn, ms);
+      return () => clearTimeout(timer);
+    },
+    graceMs: 30_000,
+  });
+  ctx.effect(() => () => { void investHub.dispose(); }, 'invest:hub');
   const detailRegistry = createDetailRegistry({ warn: (message) => console.warn(`[dsh-invest] ${message}`) });
   provideDetails(ctx, detailRegistry);
   /*
@@ -2923,6 +2962,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           updateCheck: (hints) => runtime.updateCheck(hints),
           pluginSources: () => sourceRegistry.list(),
           investDirectory,
+          hubStats: () => investHub.stats(),
           detail: detailService,
           executorHealth: () => [...executorFailures.entries()].flatMap(([root, failures]) =>
             [...failures.entries()].map(([executor, message]) => ({ root, executor, message }))),

@@ -394,6 +394,25 @@ describe('invest 注册面', () => {
     fake.disposeAll();
   });
 
+  it('apply 建了一个 Hub，并通过 /router/hub 暴露统计', async () => {
+    const fake = fakeCtx(false);
+    apply(fake as never);
+    const route = fake.routes.find((one) => one.path === '/dsh-invest')!;
+    const res = { statusCode: 0, headers: {} as Record<string, string>, body: '' };
+    await route.handler(
+      { method: 'GET', url: '/router/hub', headers: {}, socket: { remoteAddress: '127.0.0.1' } },
+      {
+        set statusCode(value: number) { res.statusCode = value; },
+        get statusCode() { return res.statusCode; },
+        setHeader(name: string, value: string) { res.headers[name] = value; },
+        end(body?: string) { res.body = body ?? ''; },
+      },
+    );
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body)).toMatchObject({ ok: true, data: { topics: [], slots: [] } });
+    fake.disposeAll();
+  });
+
   it('apply 暴露 /router/*；feed/目录缺席时 502 而不是让旧分派回 404', async () => {
     const fake = fakeCtx(false);
     apply(fake as never);
