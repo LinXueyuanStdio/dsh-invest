@@ -16,6 +16,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apply, actionFaceOf, type EndpointRecord } from '../../src/index.ts';
 import { createActionRegistry } from '../../src/shared/actions/registry.ts';
 import { codedError } from '../../src/shared/actions.ts';
+import type { InvestRuntime } from '../../src/host/invest/runtime.ts';
+import type { InvestSourcesRegistry } from '../../src/host/sources/registry.ts';
+import { sampleManifest } from '../shared/invest/helpers.ts';
 
 /** `apply` 的 ctx 参数(宿主契约没有单独导出,从签名取)。 */
 type ApplyCtx = Parameters<typeof apply>[0];
@@ -53,8 +56,9 @@ let ctx: ReturnType<typeof fakeCtx> | undefined;
 function fakeCtx(hasOrigin = true) {
   const routes: Route[] = [];
   const cleanups: Array<() => void> = [];
-  /** apply 提供过的服务键（顺序即调用顺序）。 */
+  /** apply 提供过的服务键（顺序即调用顺序）与值。 */
   const provided: string[] = [];
+  const services = new Map<string, unknown>();
   const webServer = {
     register(route: Route): () => void {
       routes.push(route);
@@ -79,8 +83,9 @@ function fakeCtx(hasOrigin = true) {
       }
       return { dispose() { /* 子 fiber 的清理由 apply 的清理链负责 */ } };
     },
-    provide(name: string): void { provided.push(name); },
+    provide(name: string, value?: unknown): void { provided.push(name); services.set(name, value); },
     provided,
+    services,
     routes,
     /** 跑 apply 登记的全部清理;重复调用是空操作。 */
     disposeAll(): void {
@@ -371,11 +376,21 @@ describe('actionFaceOf', () => {
 });
 
 describe('invest 注册面', () => {
-  it('apply 提供 ctx.invest', () => {
+  it('apply 提供 ctx.invest，且注册真的能流到 investSources 的读取面', () => {
     // 不需要端点记录：没有 getOrigin 的老宿主路径照样提供全部服务面。
     const fake = fakeCtx(false);
     apply(fake as never);
     expect(fake.provided).toContain('invest');
+    const invest = fake.services.get('invest') as InvestRuntime;
+    const sources = fake.services.get('investSources') as InvestSourcesRegistry;
+    expect(invest).toBeDefined();
+    expect(sources).toBeDefined();
+
+    const handle = invest.provideVenue(sampleManifest());
+    expect(sources.list().map((one) => one.id)).toEqual(['sse']);
+    expect(sources.venues()[0]!.timeframes).toEqual(['D', 'W', 'M']);
+    handle();
+    expect(sources.list()).toEqual([]);
     fake.disposeAll();
   });
 });

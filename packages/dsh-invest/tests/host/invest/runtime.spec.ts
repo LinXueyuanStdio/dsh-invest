@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createInvestRuntime } from '../../../src/host/invest/runtime.ts';
 import { InvestError } from '../../../src/shared/invest/errors.ts';
-import type { ExistingVenue } from '../../../src/shared/invest/validation.ts';
+
 import { sampleManifest } from '../../shared/invest/helpers.ts';
 
 /** 一条最小运行时；`taken` 模拟旧注册表里已经直接注册的源。 */
-function harness(taken: ExistingVenue[] = []) {
+function harness(taken: string[] = []) {
   return createInvestRuntime({ taken: () => taken });
 }
 
@@ -34,12 +34,23 @@ describe('provideVenue(s)', () => {
     expect(runtime.ids()).toEqual([]);
     expect(runtime.revision()).toBeGreaterThan(before + 1);
   });
-  it('批量中第二条非法 → 一条不留、revision 不变（事务性）', () => {
+  it('批量中第二条投影失败 → 一条不留、revision 不变（事务性）', () => {
     const runtime = harness();
     const before = runtime.revision();
-    expect(codeOf(() => runtime.provideVenues([sampleManifest(), sampleManifest({ id: 'SSE' })]))).toBe('invalid-manifest');
+    const base = sampleManifest();
+    const bad = sampleManifest({ id: 'x', facets: { ...base.facets, stream: {} } as never });
+    expect(codeOf(() => runtime.provideVenues([sampleManifest(), bad]))).toBe('unsupported-feature');
     expect(runtime.legacySources()).toEqual([]);
     expect(runtime.revision()).toBe(before);
+  });
+  it('批量 disposer 只撤自己那批，不碰先前的单条注册', () => {
+    const runtime = harness();
+    const single = runtime.provideVenue(sampleManifest());
+    const disposeBatch = runtime.provideVenues([sampleManifest({ id: 'b', display: { zh: 'B', en: 'B' } })]);
+    disposeBatch();
+    expect(runtime.ids()).toEqual(['sse']);
+    single();
+    expect(runtime.ids()).toEqual([]);
   });
   it('批量内部撞 id → duplicate-venue，且一条都不注册', () => {
     const runtime = harness();
@@ -47,17 +58,26 @@ describe('provideVenue(s)', () => {
     expect(runtime.legacySources()).toEqual([]);
   });
   it('旧注册表已直接注册同 id → duplicate-venue', () => {
-    const runtime = harness([{ id: 'sse', markets: ['etf'] }]);
+    const runtime = harness(['sse']);
     expect(codeOf(() => runtime.provideVenue(sampleManifest()))).toBe('duplicate-venue');
     expect(runtime.legacySources()).toEqual([]);
   });
-  it('replace 候选非法 → 旧投影原样，revision 不变', () => {
+  it('replace 候选投影失败 → 旧投影原样，revision 不变', () => {
     const runtime = harness();
     const handle = runtime.provideVenue(sampleManifest());
     const after = runtime.revision();
-    expect(codeOf(() => handle.replace(sampleManifest({ id: 'SSE' })))).toBe('invalid-manifest');
+    const base = sampleManifest();
+    const bad = sampleManifest({ facets: { ...base.facets, stream: {} } as never });
+    expect(codeOf(() => handle.replace(bad))).toBe('unsupported-feature');
     expect(runtime.legacySources()[0]!.descriptor.label).toEqual({ zh: '上交所 ETF', en: 'SSE ETFs' });
     expect(runtime.revision()).toBe(after);
+  });
+  it('replace 成功推进 revision', () => {
+    const runtime = harness();
+    const handle = runtime.provideVenue(sampleManifest());
+    const after = runtime.revision();
+    handle.replace(sampleManifest({ display: { zh: '新', en: 'new' } }));
+    expect(runtime.revision()).toBeGreaterThan(after);
   });
   it('replace 成功 → 同一 id 的新投影替换旧投影', () => {
     const runtime = harness();
@@ -67,12 +87,25 @@ describe('provideVenue(s)', () => {
     expect(runtime.legacySources()[0]!.descriptor.label).toEqual({ zh: '新', en: 'new' });
     expect(runtime.venues()[0]!.display).toEqual({ zh: '新', en: 'new' });
   });
-  it('dispose 后 provide 抛 registration-disposed，legacySources 清空', () => {
+  it('dispose 后 provide/provideVenues 抛 registration-disposed，legacySources 清空，重复 dispose 幂等', () => {
     const runtime = harness();
     runtime.provideVenue(sampleManifest());
     runtime.dispose();
+    const after = runtime.revision();
+    runtime.dispose();
+    expect(runtime.revision()).toBe(after);
     expect(runtime.legacySources()).toEqual([]);
     expect(codeOf(() => runtime.provideVenue(sampleManifest()))).toBe('registration-disposed');
+    expect(codeOf(() => runtime.provideVenues([sampleManifest()]))).toBe('registration-disposed');
+  });
+  it('带空格的 id 落库时已经是 trim 后的值', () => {
+    const runtime = harness(['sse']);
+    expect(codeOf(() => runtime.provideVenue(sampleManifest({ id: ' sse ' })))).toBe('duplicate-venue');
+    const other = harness();
+    const handle = other.provideVenue(sampleManifest({ id: ' sse ' }));
+    expect(other.ids()).toEqual(['sse']);
+    expect(other.legacySources()[0]!.descriptor.id).toBe('sse');
+    handle();
   });
   it('features 是单调清单', () => {
     expect(harness().features).toEqual(['manifest', 'provideVenue', 'provideVenues', 'catalog', 'history']);

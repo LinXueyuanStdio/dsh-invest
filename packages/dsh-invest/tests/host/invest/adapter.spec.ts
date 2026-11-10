@@ -41,6 +41,30 @@ describe('investSources ← ctx.invest', () => {
     expect(registry.signature()).not.toBe(afterProvide);
   });
 
+  it('replace 与 dispose 都推进签名，dispose 后旧表清空', () => {
+    const { registry, runtime } = wire();
+    const handle = runtime.provideVenue(sampleManifest());
+    const afterProvide = registry.signature();
+    handle.replace(sampleManifest({ display: { zh: '新', en: 'new' } }));
+    const afterReplace = registry.signature();
+    expect(afterReplace).not.toBe(afterProvide);
+    runtime.dispose();
+    expect(registry.signature()).not.toBe(afterReplace);
+    expect(registry.list()).toEqual([]);
+  });
+
+  it('带空格的 id 与直接注册的 sse 互相撞车（trim 后是同一个 id）', () => {
+    const { registry, runtime } = wire();
+    runtime.provideVenue(sampleManifest({ id: ' sse ' }));
+    expect(() => registry.register({
+      descriptor: { id: 'sse', label: { zh: 'x', en: 'x' } },
+    })).toThrow(/已经注册/);
+
+    const other = wire();
+    other.registry.register({ descriptor: { id: 'sse', label: { zh: 'x', en: 'x' } } });
+    expect(() => other.runtime.provideVenue(sampleManifest({ id: ' sse ' }))).toThrow(/已经注册/);
+  });
+
   it('replace 只换一条投影：旧表看到新 label，不出现第二行', () => {
     const { registry, runtime } = wire();
     const handle = runtime.provideVenue(sampleManifest());

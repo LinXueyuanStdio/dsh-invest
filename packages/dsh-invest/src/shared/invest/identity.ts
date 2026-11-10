@@ -5,8 +5,10 @@
  *
  * 1. **只在一处拼键** —— {@link marketKey} 是规范市场键的唯一生成处；
  *    其它地方出现第二套拼法（`future-usdt`、`perp` 之类）都是缺陷。
- * 2. **`venue` 只 trim、不改写大小写** —— `venueId(' SSE ')` 合法、`venueId('SSE')`
- *    拒绝；静默小写化会让两个不同的 id 悄悄合并。
+ * 2. **`venue` 只 trim、不改写大小写** —— `venueId(' sse ')` 合法、`venueId('SSE')`
+ *    拒绝；静默小写化会让两个不同的 id 悄悄合并。唯一的例外是
+ *    {@link parseInstrument}：它解析的是用户手写的旧字符串，venue 段按查找 id
+ *    小写化（与历史行为一致），但声明式入口始终走 `venueId` 的严格规则。
  * 3. **`parseInstrument` 不猜 family** —— 旧的 `VENUE:TICKER` 字符串里没有市场轴，
  *    所以只拆出 `venue` 与 `symbol`；family 由 manifest / 调用方给出。
  *

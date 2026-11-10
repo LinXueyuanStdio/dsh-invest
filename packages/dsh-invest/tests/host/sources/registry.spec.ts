@@ -211,10 +211,16 @@ describe('投影适配器（ctx.invest 做权威）', () => {
     expect(() => registry.attach(projector([source('sse')]))).toThrow(/已经注册/);
   });
 
+  it('attach 只能接一次', () => {
+    const registry = createSourceRegistry();
+    registry.attach(projector([source('sse')]));
+    expect(() => registry.attach(projector([source('other')]))).toThrow(/已经接上/);
+  });
+
   it('directEntries 只报直接注册的条目（运行时用它做撞车检查）', () => {
     const registry = createSourceRegistry();
     registry.register({ descriptor: { id: 'legacy', label: text('旧源') } });
     registry.attach(projector([source('sse')]));
-    expect(registry.directEntries()).toEqual([{ id: 'legacy', markets: [] }]);
+    expect(registry.directEntries()).toEqual(['legacy']);
   });
 });

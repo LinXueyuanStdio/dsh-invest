@@ -80,49 +80,59 @@ export function validateManifest(
   manifest: VenueManifest,
   existing: readonly ExistingVenue[] = [],
 ): ValidatedManifest {
+  let id: string;
   try {
-    venueId(manifest.id);
+    id = venueId(manifest.id);
   } catch (error) {
     invalid(error instanceof Error ? error.message : `venue id 不合法：${String(manifest.id)}`);
   }
-  checkLabel(manifest);
-  if (manifest.markets.length === 0) invalid(`venue ${manifest.id} 没有声明任何市场`);
+  /*
+   * trim 是**规范化**的一部分：运行时按这个 id 存、旧表按它查重、路由按它取数。
+   * 只校验不落库会让 `' sse '` 通过校验却以带空格的 id 提交，于是 `'sse'` 与
+   * `' sse '` 在 `ids()`/`list()` 里是两行，而 `/data/sse/*` 找不到它。
+   */
+  const normalized: VenueManifest = id === manifest.id ? manifest : { ...manifest, id };
+  checkLabel(normalized);
+  if (normalized.markets.length === 0) invalid(`venue ${id} 没有声明任何市场`);
 
   let marketKeys: MarketKey[];
   try {
-    marketKeys = manifest.markets.map((decl) => marketKey(decl.family, decl.contract));
+    marketKeys = normalized.markets.map((decl) => marketKey(decl.family, decl.contract));
   } catch (error) {
     invalid(error instanceof Error ? error.message : 'marketKey 生成失败');
   }
   const unique = new Set<string>();
   for (const key of marketKeys) {
-    if (unique.has(key)) invalid(`venue ${manifest.id} 的 marketKey '${key}' 重复`);
+    if (unique.has(key)) invalid(`venue ${id} 的 marketKey '${key}' 重复`);
     unique.add(key);
   }
 
-  if (existing.some((one) => one.id === manifest.id)) {
-    throw new InvestError(`venue '${manifest.id}' 已经注册过了`, 'duplicate-venue');
+  if (existing.some((one) => one.id === id)) {
+    throw new InvestError(`venue '${id}' 已经注册过了`, 'duplicate-venue');
   }
 
-  checkFacetNames(manifest);
-  checkCapsMarkets(manifest, 'catalog', manifest.facets.catalog?.caps.markets, marketKeys);
-  const history = manifest.facets.history;
+  checkFacetNames(normalized);
+  if (Object.keys(normalized.facets).length === 0) {
+    invalid(`venue ${id} 至少要实现一个切面（catalog / history）`);
+  }
+  checkCapsMarkets(normalized, 'catalog', normalized.facets.catalog?.caps.markets, marketKeys);
+  const history = normalized.facets.history;
   if (history !== undefined) {
-    checkCapsMarkets(manifest, 'history', history.caps.markets, marketKeys);
+    checkCapsMarkets(normalized, 'history', history.caps.markets, marketKeys);
     if (history.caps.timeframes.length === 0) {
-      conflict(`venue ${manifest.id} 的 history.caps.timeframes 不能为空`);
+      conflict(`venue ${id} 的 history.caps.timeframes 不能为空`);
     }
     for (const timeframe of history.caps.timeframes) {
       if (velaTimeframe(timeframe) === undefined) {
-        conflict(`venue ${manifest.id} 的 history 周期 '${String(timeframe)}' 没有 Vela 写法`);
+        conflict(`venue ${id} 的 history 周期 '${String(timeframe)}' 没有 Vela 写法`);
       }
     }
     if (!Number.isInteger(history.caps.pageSize) || history.caps.pageSize <= 0) {
-      invalid(`venue ${manifest.id} 的 history.caps.pageSize 必须是正整数`);
+      invalid(`venue ${id} 的 history.caps.pageSize 必须是正整数`);
     }
     if (history.caps.adjust.length === 0) {
-      conflict(`venue ${manifest.id} 的 history.caps.adjust 不能为空`);
+      conflict(`venue ${id} 的 history.caps.adjust 不能为空`);
     }
   }
-  return { manifest, marketKeys };
+  return { manifest: normalized, marketKeys };
 }

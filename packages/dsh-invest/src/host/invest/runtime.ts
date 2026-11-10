@@ -78,7 +78,7 @@ export interface InvestRuntimeOptions {
    * 这个回调让运行时在注册时就能拒绝与直接注册撞 id 的 manifest（反之由旧表注册时
    * 检查 {@link InvestRuntime.ids} 兜住）。
    */
-  readonly taken?: () => readonly ExistingVenue[];
+  readonly taken?: () => readonly string[];
 }
 
 /** 一条已注册的条目。 */
@@ -112,7 +112,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
 
   /** 校验时可见的全部占用者：旧表直接注册的 + 本运行时已提交的。 */
   const existing = (): ExistingVenue[] => [
-    ...(options.taken?.() ?? []),
+    ...(options.taken?.() ?? []).map((id) => ({ id, markets: [] as readonly MarketKey[] })),
     ...[...entries.values()].map((entry) => ({ id: entry.manifest.id, markets: entry.marketKeys })),
   ];
 
