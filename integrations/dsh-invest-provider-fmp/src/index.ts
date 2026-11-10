@@ -17,19 +17,13 @@
  * @module dsh-invest-provider-fmp
  */
 
+import type { InvestHostCtx } from 'dsh-invest';
 import { readConfig, type ConfigInput } from './config.ts';
 import { createFmpAuth, type FmpCredentialOptions } from './host/auth.ts';
 import { fmpDetailProvider } from './host/detail.ts';
 import { createFmpDriver } from './host/lake.ts';
-import { createFmpVenue } from './host/venue.ts';
-import {
-  LOG_PREFIX,
-  PLUGIN_NAME,
-  SOURCE_DESCRIPTION,
-  SOURCE_ID,
-  SOURCE_LABEL,
-  SOURCE_LINKS,
-} from './shared/descriptor.ts';
+import { LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
+import { fmpManifests } from './shared/manifest.ts';
 import { registerAll, type CtxLike } from './shared/register.ts';
 
 export { Config, readConfig } from './config.ts';
@@ -37,6 +31,9 @@ export type { ConfigInput, FmpConfig } from './config.ts';
 
 /** 插件名(宿主 loader 诊断用)。 */
 export const name = PLUGIN_NAME;
+
+/** 行情源静态注入注册面；湖/详情仍各自动态注入、缺席只告警。 */
+export const inject = ['invest'];
 
 /**
  * 从宿主 context 里取凭据缝。
@@ -57,7 +54,7 @@ function credentialsOf(ctx: CtxLike): unknown {
  * @param ctx - 宿主插件 context。
  * @param config - loader 行 `config:`(三个字段都是 volatile)。
  */
-export function apply(ctx: CtxLike, config?: ConfigInput): void {
+export function apply(ctx: InvestHostCtx & CtxLike, config?: ConfigInput): void {
   /** 每次请求重新读:`apiKey` / `apiKeyEnv` / `intraday` 都是可以在线改的。 */
   const options = (): FmpCredentialOptions => readConfig(config);
 
@@ -75,22 +72,13 @@ export function apply(ctx: CtxLike, config?: ConfigInput): void {
       : '配置明文 apiKey'};盘中取数:${initial.intraday ? '开' : '关(周期表仍是全集,请求时本地拒绝)'})`,
   );
 
+  // 行情源：一份 manifest；凭据与 intraday 由闭包持有（改配置不需重注册）。
+  ctx.effect(() => ctx.invest.provideVenues(fmpManifests({
+    auth,
+    intraday: () => readConfig(config).intraday,
+  })), 'fmp:venues');
+
   registerAll(ctx, {
-    sources: [{
-      descriptor: {
-        id: SOURCE_ID,
-        label: SOURCE_LABEL,
-        description: SOURCE_DESCRIPTION,
-        assetClass: 'equity',
-        marketType: 'stock',
-        order: 14,
-        links: [...SOURCE_LINKS],
-      },
-      venue: createFmpVenue({
-        auth,
-        intraday: () => readConfig(config).intraday,
-      }),
-    }],
     lakeDrivers: [(http) => createFmpDriver(http, { auth })],
     details: [fmpDetailProvider({ auth })],
   });
