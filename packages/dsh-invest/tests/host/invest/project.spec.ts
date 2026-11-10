@@ -60,15 +60,24 @@ describe('projectSource', () => {
     expect(() => projectSource(m)).toThrow(InvestError);
     expect((() => { try { projectSource(m); } catch (error) { return (error as InvestError).code; } })()).toBe('unsupported-feature');
   });
-  it('caps.adjust 不含 none → unsupported（旧 Venue 只有不复权）', () => {
+  it('caps.adjust 只有 qfq → 旧 Venue 默认请求 qfq（它没有 adjust 轴）', async () => {
     const base = sampleManifest();
+    const seen: unknown[] = [];
     const m = sampleManifest({
       facets: {
         ...base.facets,
-        history: { ...base.facets.history!, caps: { ...base.facets.history!.caps, adjust: ['qfq'] } },
+        history: {
+          ...base.facets.history!,
+          caps: { ...base.facets.history!.caps, adjust: ['qfq'] },
+          fetch: async (q) => { seen.push(q); return { bars: [] }; },
+        },
       },
     });
-    expect((() => { try { projectSource(m); } catch (error) { return (error as InvestError).code; } })()).toBe('unsupported-feature');
+    await projectSource(m).venue!.bars!(
+      { ticker: '510050', timeframe: 'D', from: 0, to: 1, limit: 10 },
+      { fetchJson: port.fetchJson },
+    );
+    expect((seen[0] as { series: { adjust: string } }).series.adjust).toBe('qfq');
   });
   it('caps.markets 不含该市场 → 对应切面不挂到旧 Venue 上', () => {
     const base = sampleManifest();
