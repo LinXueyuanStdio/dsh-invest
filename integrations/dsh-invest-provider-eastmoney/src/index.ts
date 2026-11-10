@@ -9,33 +9,22 @@
  * @module dsh-invest-provider-eastmoney
  */
 
+import type { InvestHostCtx } from 'dsh-invest';
 import { eastmoneyDetailProvider } from './host/detail.ts';
-import { eastmoneyVenue } from './host/venue.ts';
-import {
-  SOURCE_DESCRIPTION,
-  SOURCE_ID,
-  SOURCE_LABEL,
-} from './shared/descriptor.ts';
-import { registerDetails, registerSources, type CtxLike } from './shared/register.ts';
+import { registerDetails, type CtxLike } from './shared/register.ts';
+import { eastmoneyManifests } from './shared/manifest.ts';
 
 /** 插件名(宿主 loader 诊断用)。 */
 export const name = 'dsh-invest-provider-eastmoney';
+
+/** 行情源静态注入注册面；详情 provider 仍动态注入、可缺席。 */
+export const inject = ['invest'];
 
 /**
  * 插件入口。
  * @param ctx - 宿主插件 context。
  */
-export function apply(ctx: CtxLike): void {
-  registerSources(ctx, [{
-    descriptor: {
-      id: SOURCE_ID,
-      label: SOURCE_LABEL,
-      description: SOURCE_DESCRIPTION,
-      assetClass: 'etf',
-      marketType: 'stock',
-      order: 20,
-    },
-    venue: eastmoneyVenue(),
-  }]);
+export function apply(ctx: InvestHostCtx): void {
+  ctx.effect(() => ctx.invest.provideVenues(eastmoneyManifests()), 'eastmoney:venues');
   registerDetails(ctx, [eastmoneyDetailProvider()]);
 }
