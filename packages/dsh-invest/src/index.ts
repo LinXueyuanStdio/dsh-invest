@@ -294,6 +294,11 @@ export type {
 } from './shared/invest/index.ts';
 export type { InvestRuntime, InvestSeam, InvestStats, VenueHandle, InvestHostCtx } from './host/invest/runtime.ts';
 export type { InvestErrorCode } from './shared/invest/errors.ts';
+export type {
+  ConnectionDriver, ConnectionInit, ConnectionSocket, StreamChannel,
+  StreamFrame, StreamSpec, StreamState,
+} from './shared/invest/stream.ts';
+export type { StreamCaps, StreamFacet } from './shared/invest/manifest.ts';
 
 
 /** 宿主 webServer 的最小结构切面(只用到 register / registerUpgrade / getOrigin)。 */
