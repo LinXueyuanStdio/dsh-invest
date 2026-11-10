@@ -14,7 +14,7 @@ import type {
   EgressFetch,
   ExecutorFactory,
   ExecutorScope,
-  SourceRegistrationLike,
+  InvestHostCtx,
   TradingAccount,
 } from 'dsh-invest';
 import type { BinanceFetch } from './host/binance-rest.ts';
@@ -27,19 +27,15 @@ import { createBinanceExchange } from './host/binance-exchange.ts';
 import { createBinanceCoinmDriver, createBinanceUsdmDriver } from './host/binance-usdm.ts';
 import { createBinanceUsdmFunding } from './host/binance-usdm-funding.ts';
 import { binanceDetailProvider } from './host/detail.ts';
-import { binanceStreams } from './host/stream.ts';
-import { binanceFuturesVenue, binanceTestnetVenue, binanceVenue } from './host/venue.ts';
-import {
-  FUTURES_BASE,
-  PLUGIN_NAME,
-  SOURCE_IDS,
-  SPOT_DATA_BASE,
-  SPOT_TESTNET_BASE,
-} from './shared/descriptor.ts';
+import { PLUGIN_NAME } from './shared/descriptor.ts';
+import { binanceManifests } from './shared/manifest.ts';
 import { registerAll, type CtxLike } from './shared/register.ts';
 
 /** 插件名(宿主 loader 诊断用)。 */
 export const name = PLUGIN_NAME;
+
+/** 三条行情源走静态注册面；其余面仍各自动态注入、缺席只告警。 */
+export const inject = ['invest'];
 
 /**
  * 把执行器的工作区出站面折成 Binance REST 的形状。
@@ -56,56 +52,6 @@ function fetchOf(scope: ExecutorScope): (account: TradingAccount) => Promise<Bin
       return { ok: response.ok, status: response.status, json: () => response.json() };
     };
   };
-}
-
-/** 三条公开行情源(descriptor + venue + 推送描述)。 */
-function sources(): SourceRegistrationLike[] {
-  const streams = new Map(binanceStreams().map((stream) => [stream.id, stream]));
-  const entry = (
-    descriptor: Omit<SourceRegistrationLike['descriptor'], 'venue'>,
-    venue: SourceRegistrationLike['venue'],
-  ): SourceRegistrationLike => ({
-    descriptor,
-    venue,
-    ...(streams.get(descriptor.id) === undefined ? {} : { stream: streams.get(descriptor.id)! }),
-  });
-  return [
-    entry(
-      {
-        id: SOURCE_IDS.spot,
-        label: { zh: 'Binance 现货', en: 'Binance Spot' },
-        description: { zh: 'Binance USDT 现货公开行情', en: 'Binance USDT spot public data' },
-        dynamicScreen: true,
-        assetClass: 'crypto',
-        marketType: 'spot',
-        order: 0,
-        defaultInstrument: 'BINANCE:BTCUSDT',
-      },
-      binanceVenue(SPOT_DATA_BASE),
-    ),
-    entry(
-      {
-        id: SOURCE_IDS.futures,
-        label: { zh: 'Binance 永续合约', en: 'Binance Perpetual' },
-        description: { zh: 'Binance USDⓈ-M 永续公开行情', en: 'Binance USDⓈ-M perpetual public data' },
-        assetClass: 'crypto',
-        marketType: 'perp',
-        order: 3,
-      },
-      binanceFuturesVenue(FUTURES_BASE),
-    ),
-    entry(
-      {
-        id: SOURCE_IDS.testnet,
-        label: { zh: 'Binance 测试网', en: 'Binance Testnet' },
-        description: { zh: 'Binance 现货测试网公开行情', en: 'Binance Spot Testnet public data' },
-        assetClass: 'crypto',
-        marketType: 'spot',
-        order: 4,
-      },
-      binanceTestnetVenue(SPOT_TESTNET_BASE),
-    ),
-  ];
 }
 
 /**
@@ -193,9 +139,9 @@ function executorFactories(): ExecutorFactory[] {
  * 四个面各自动态注入、各自告警:任何一个服务缺席都不该把宿主启动链拖下去。
  * @param ctx - 宿主插件 context。
  */
-export function apply(ctx: CtxLike): void {
+export function apply(ctx: InvestHostCtx & CtxLike): void {
+  ctx.effect(() => ctx.invest.provideVenues(binanceManifests()), 'binance:venues');
   registerAll(ctx, {
-    sources: sources(),
     executorFactories: executorFactories(),
     exchange: createBinanceExchange(),
     lakeDrivers: [

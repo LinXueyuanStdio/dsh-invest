@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { InvestHostCtx, VenueManifest } from 'dsh-invest';
 import { apply, name } from '../src/index.ts';
 import type { CtxLike, InjectedCtxLike } from '../src/shared/register.ts';
 
@@ -26,6 +27,7 @@ function table<T>() {
 
 /** 造一个替身宿主:五个服务都在,effect 立即执行并记住 disposer。 */
 function host() {
+  const manifests: VenueManifest[] = [];
   const sources = table<Record<string, unknown>>();
   const executors = table<Record<string, unknown>>();
   const exchanges = table<Record<string, unknown>>();
@@ -40,7 +42,7 @@ function host() {
   ]);
   const disposers: (() => void)[] = [];
   const deps: string[][] = [];
-  const ctx: CtxLike = {
+  const ctx = {
     inject(_deps: readonly string[], fn: (injected: InjectedCtxLike) => void) {
       deps.push([..._deps]);
       fn({
@@ -55,8 +57,14 @@ function host() {
       const dispose = callback();
       if (typeof dispose === 'function') disposers.push(dispose);
     },
-  };
-  return { ctx, sources, executors, exchanges, lake, details, deps, disposers };
+    invest: {
+      provideVenues(batch: readonly VenueManifest[]) {
+        manifests.push(...batch);
+        return () => { manifests.splice(0, manifests.length); };
+      },
+    },
+  } as unknown as InvestHostCtx & CtxLike;
+  return { ctx, manifests, sources, executors, exchanges, lake, details, deps, disposers };
 }
 
 describe('apply', () => {
@@ -64,19 +72,15 @@ describe('apply', () => {
     expect(name).toBe('dsh-invest-provider-binance');
   });
 
-  it('五个面都注册了,且每条都带得上实现', () => {
-    const { ctx, sources, executors, exchanges, lake, details, deps } = host();
+  it('三条行情源以 manifest 注册，其余四个面仍注册', () => {
+    const { ctx, manifests, executors, exchanges, lake, details, deps } = host();
     apply(ctx);
 
-    expect(sources.entries.map((entry) => (entry as { descriptor: { id: string } }).descriptor.id)).toEqual([
-      'binance',
-      'binancefutures',
-      'binance-testnet',
-    ]);
-    for (const source of sources.entries) {
-      const entry = source as { descriptor: { id: string }; venue?: unknown; stream?: { id?: string } };
-      expect(entry.venue).toBeDefined();
-      expect(entry.stream?.id).toBe(entry.descriptor.id);
+    expect(manifests.map((one) => one.id)).toEqual(['binance', 'binancefutures', 'binance-testnet']);
+    for (const manifest of manifests) {
+      expect(manifest.facets.catalog).toBeDefined();
+      expect(manifest.facets.history).toBeDefined();
+      expect(manifest.facets.stream).toBeDefined();
     }
 
     expect(executors.entries.map((entry) => entry['id'])).toEqual([
@@ -158,10 +162,11 @@ describe('apply', () => {
     expect(driver.marketTypes).toEqual(['usdm']);
   });
 
-  it('卸载时五个面的注册都被撤销', () => {
-    const { ctx, sources, executors, exchanges, lake, details, disposers } = host();
+  it('卸载时 manifest 与其余四个面的注册都被撤销', () => {
+    const { ctx, manifests, sources, executors, exchanges, lake, details, disposers } = host();
     apply(ctx);
     for (const dispose of disposers) dispose();
+    expect(manifests).toEqual([]);
     expect(sources.entries).toEqual([]);
     expect(executors.entries).toEqual([]);
     expect(exchanges.entries).toEqual([]);
@@ -169,7 +174,12 @@ describe('apply', () => {
     expect(details.entries).toEqual([]);
   });
 
-  it('服务缺席时只告警,不抛', () => {
-    apply({ inject: (_deps, fn) => fn({ get: () => undefined }) });
+  it('其余服务缺席时只告警,不抛', () => {
+    const ctx = {
+      inject: (_deps: readonly string[], fn: (injected: InjectedCtxLike) => void) => fn({ get: () => undefined }),
+      effect: () => {},
+      invest: { provideVenues: () => () => {} },
+    } as unknown as InvestHostCtx & CtxLike;
+    expect(() => apply(ctx)).not.toThrow();
   });
 });
