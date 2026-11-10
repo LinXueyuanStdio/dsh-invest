@@ -24,15 +24,6 @@ export const SOURCE_DESCRIPTION = {
 } as const;
 
 /**
- * 支持的 Vela 周期。
- *
- * 上游只有日线(`dayk`),所以只声明能**如实**交付的三个:周/月由本包按 ISO 周与
- * 自然月从日线聚合。声明分钟周期会得到一条「声称支持、实际没有」的源 —— 那正是
- * `timeframes` 要避免的漂移。
- */
-export const TIMEFRAMES = ['D', 'W', 'M'] as const;
-
-/**
  * 单次能返回的根数上限。
  *
  * 上游一次就回整段历史(实测 510050 回 5271 根),本包再按窗口裁;5000 与核心
