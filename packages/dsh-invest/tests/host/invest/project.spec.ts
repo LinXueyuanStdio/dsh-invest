@@ -91,6 +91,17 @@ describe('projectSource', () => {
     expect(projectSource(m).venue?.symbols).toBeUndefined();
     expect(projectSource(m).venue?.timeframes).toEqual([]);
   });
+  it('Bar.amount 映射回旧 FeedBar.quoteVolume（成交额不能丢）', async () => {
+    const m = withHistory({
+      fetch: async () => ({ bars: [{ eventTime: epochMs(1), open: 1, high: 1, low: 1, close: 1, amount: 7 }] }),
+    });
+    const bars = await projectSource(m).venue!.bars!(
+      { ticker: '510050', timeframe: 'D', from: 0, to: 1, limit: 10 },
+      { fetchJson: port.fetchJson },
+    );
+    expect(bars[0]!.quoteVolume).toBe(7);
+  });
+
   it('未知切面键拒绝', () => {
     const base = sampleManifest();
     expect(() => projectSource(sampleManifest({ facets: { ...base.facets, detail: {} } as never }))).toThrow(/unsupported/);

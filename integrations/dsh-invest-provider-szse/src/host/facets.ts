@@ -1,5 +1,5 @@
 /**
- * 深交所 venue:把核心的「一次 K 线读取」翻译成深交所的历史行情接口。
+ * 深交所 facets:把核心的 catalog / history 翻译成深交所的历史行情接口。
  *
  * 上游的列序**不是** OHLC:`picupdata` 的每一行是
  * `[date, open, close, low, high, change, pct, volume, amount]` ——
@@ -14,18 +14,16 @@
  * `parse(payload)` 拿不到 query。用 `bars(query, ports)` 从核心的出站面自己取一次
  * 日线,再按周期聚合、按窗口裁剪,全程只有一条路径。
  *
- * @module dsh-invest-provider-szse/host/venue
+ * @module dsh-invest-provider-szse/host/facets
  */
 
-import type { FeedBar, FetchJson, Venue } from 'dsh-invest';
+import type { Bar, CatalogFacet, FeedBar, FetchJson, HistoryFacet, MarketDecl, SymbolRow } from 'dsh-invest';
 import {
   KLINE_CYCLE_DAILY,
   KLINE_MARKET_ID,
   MAX_LIMIT,
   REFERER,
   SITE_BASE,
-  SOURCE_ID,
-  TIMEFRAMES,
 } from '../shared/descriptor.ts';
 import { aggregateBars, type AggregateTimeframe } from './aggregate.ts';
 import { fetchCatalog, venueSymbolOf } from './catalog.ts';
@@ -178,7 +176,7 @@ export function sliceBars(
 
 /**
  * 周期 → 聚合规则。
- * @param timeframe - 核心已校验过在 `TIMEFRAMES` 里的周期。
+ * @param timeframe - 已由切面校验过的周期（`D` / `W` / `M`）。
  * @returns 聚合周期;`D` 不走这里。
  */
 function aggregateTimeframeOf(timeframe: string): AggregateTimeframe {
@@ -203,18 +201,27 @@ async function fetchDaily(code: string, http: FetchJson, base: string): Promise<
   return parseSzseDaily(response.body);
 }
 
+/** 契约层周期 → 本包聚合用的 Vela 写法。 */
+const VELA: Readonly<Record<string, 'D' | 'W' | 'M'>> = Object.freeze({
+  '1d': 'D',
+  '1w': 'W',
+  '1M': 'M',
+});
+
+/** 深市 ETF 的标的判定；manifest 的符号语法与 `accepts` 共用。 */
+export function szseAccepts(ticker: string): boolean {
+  return szseCodeOf(ticker) !== undefined;
+}
+
 /**
- * 造深交所 venue。
- * @param base - K 线端点 origin(测试/镜像可换)。
- * @param catalogBase - 目录端点 origin(测试可换;生产与 K 线同一台主机)。
- * @returns 可注册进 `investSources` 的 venue。
+ * 深交所的市场声明。
+ * @returns 单市场（深市 ETF）+ 交易时钟。
  */
-export function szseVenue(base: string = SITE_BASE, catalogBase: string = SITE_BASE): Venue {
-  return {
-    id: SOURCE_ID,
-    provider: SOURCE_ID,
-    timeframes: [...TIMEFRAMES],
-    maxLimit: MAX_LIMIT,
+export function szseMarkets(): readonly MarketDecl[] {
+  return [{
+    family: 'etf',
+    display: { zh: '深市 ETF', en: 'SZSE ETFs' },
+    symbols: { matches: szseAccepts },
     clock: {
       timezone: 'Asia/Shanghai',
       sessions: [
@@ -223,27 +230,76 @@ export function szseVenue(base: string = SITE_BASE, catalogBase: string = SITE_B
       ],
       holidays: A_SHARE_HOLIDAYS_2026,
     },
-    // 未知代码回 200 + code:-1,没有 4xx 语义;形状由 accepts 先挡。
-    notCoveredStatus: [],
-    accepts: (ticker) => szseCodeOf(ticker) !== undefined,
+  }];
+}
 
-    async bars(query, ports) {
-      const code = szseCodeOf(query.ticker);
-      if (code === undefined) throw new Error(`${query.ticker} 不是深市 ETF 代码。`);
-      const daily = await fetchDaily(code, ports.fetchJson, base);
-      const series = query.timeframe === 'D' ? daily : aggregateBars(daily, aggregateTimeframeOf(query.timeframe));
-      return sliceBars(series, query);
+/**
+ * 标的目录切面。
+ * @param catalogBase - 目录端点 origin（测试可换；生产与 K 线同一台主机）。
+ * @returns 深交所 ETF 列表，折成 `SymbolRow`。
+ */
+export function szseCatalogFacet(catalogBase: string = SITE_BASE): CatalogFacet {
+  return {
+    caps: {},
+    async list(_market, port): Promise<readonly SymbolRow[]> {
+      const instruments = await fetchCatalog(port.fetchJson, { base: catalogBase });
+      return instruments.map((instrument) => {
+        const row = venueSymbolOf(instrument);
+        return {
+          ticker: row.ticker,
+          ...(row.description === undefined ? {} : { description: row.description }),
+          ...(row.type === undefined ? {} : { type: row.type }),
+        };
+      });
     },
+  };
+}
 
-    /*
-     * 目录走 SDK 面而不是 `symbolsRequest`:列表是 77 页的,单页拿不完整。
-     */
-    symbols: (ports) => fetchCatalog(ports.fetchJson, { base: catalogBase })
-      .then((instruments) => instruments.map(venueSymbolOf)),
+/** 旧 `FeedBar` → 契约层 `Bar`（`time` → `eventTime`，`quoteVolume` → `amount`）。 */
+function toBar(bar: FeedBar): Bar {
+  return {
+    eventTime: bar.time as Bar['eventTime'],
+    open: bar.open,
+    high: bar.high,
+    low: bar.low,
+    close: bar.close,
+    ...(bar.volume === undefined ? {} : { volume: bar.volume }),
+    ...(bar.quoteVolume === undefined ? {} : { amount: bar.quoteVolume }),
+  };
+}
 
+/**
+ * 历史 K 线切面。
+ * @param base - K 线端点 origin（测试/镜像可换）。
+ * @returns 日线请求 + 周/月聚合 + 窗口裁剪 + 错误分类。
+ */
+export function szseHistoryFacet(base: string = SITE_BASE): HistoryFacet {
+  return {
+    caps: {
+      timeframes: ['1d', '1w', '1M'],
+      pageSize: MAX_LIMIT,
+      adjust: ['none'],
+      notCoveredStatus: [],
+    },
+    async fetch(q, port) {
+      const code = szseCodeOf(q.series.symbol);
+      if (code === undefined) throw new Error(`${q.series.symbol} 不是深市 ETF 代码。`);
+      const timeframe = VELA[q.series.timeframe];
+      if (timeframe === undefined) {
+        throw new Error(`szse 不支持周期 ${String(q.series.timeframe)}。`);
+      }
+      const daily = await fetchDaily(code, port.fetchJson, base);
+      const series = timeframe === 'D' ? daily : aggregateBars(daily, timeframe);
+      const sliced = sliceBars(series, {
+        from: q.from ?? 0,
+        to: q.to ?? Number.MAX_SAFE_INTEGER,
+        limit: q.limit ?? MAX_LIMIT,
+      });
+      return { bars: sliced.map(toBar) };
+    },
     classifyError(error) {
       if (error instanceof Error && /HTTP 429/.test(error.message)) return 'rate-limited';
       return undefined;
     },
-  } satisfies Venue;
+  };
 }
