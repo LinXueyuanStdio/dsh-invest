@@ -69,26 +69,39 @@
 执行目标是 **tagged union**，不是「账户 + 模式 + 种类」三个平行字段：
 
 ```ts
+// 落盘形状：Run 只记执行目标
 type RunExecution =
   | { kind: 'backtest'; initialCash: number; engineId?: string }
   | { kind: 'paper' | 'testnet' | 'live'; accountId: string };
+
+// 新建 Run 的输入：paper 不带账户，带执行器与起始资金
+type CreateRunExecution =
+  | RunExecution
+  | { kind: 'paper'; executorId: string; initialCash: number; leverage?: number };
 ```
 
 **回测没有账户。** 回测的账本是 run 自己的模拟账本（`book = "sim:<runId>"`），
-起始资金是 `initialCash`，不由任何真实账户的余额决定。反过来，只有
-`paper/testnet/live` 才要求一个 `accountId`。
+起始资金是 `initialCash`，不由任何真实账户的余额决定。
+
+**paper 的账户属于 Run。** 新建 paper Run 时调用方只给执行器与起始资金；
+host 在同一步生成该 Run 专用的纸面账户（id `paper:<runId>`），落盘的
+`execution` 仍然是 `{ kind: 'paper', accountId }`。这个账户是内部执行件：
+不出现在 `/trading/state` 的账户列表、账户页或 `account.create` 动作里。
+`testnet/live` 才绑定用户长期管理的账户。
 
 ### 2.3 Account（交易账户）：资金与权限的边界
 
 | 项 | 内容 |
 |---|---|
-| 是什么 | 一个**外部世界的事实**：某个执行器上的一笔资金，带权限、模式、凭据引用与硬限额 |
+| 是什么 | 一个**资金与权限的边界**：testnet/live 是外部世界的事实；paper 是 Run 自带的本地账本容器（创建 Run 时生成） |
 | 存什么 | `executorId` / `mode` / 凭据引用 / 硬限额 / 默认风控模式 / 余额快照 |
 | 不存什么 | **数据源**、策略、Run 列表、组合 |
-| 生命周期 | 长期存在；与策略、Run 都无关。删账户不删策略，删策略不删账户 |
+| 生命周期 | testnet/live 长期存在；paper 账户由创建 Run 时生成，随 Run 存在（隐藏，不进账户页）。删 testnet/live 账户不删策略，删策略不删账户 |
 
 账户**不拥有** Run。Run 引用账户，账户不反向引用 Run（否则「账户里有什么」就是第二份
-权威状态，正是 [08 §5](./08-engineering.md) 那条反模式）。
+权威状态，正是 [08 §5](./08-engineering.md) 那条反模式）。唯一的例外是 paper：
+它的账户是 Run 的**执行件**，由 host 在创建 Run 时生成、id 从 runId 派生；用户不管理它，
+也不改变 testnet/live 的长期账户模型。
 
 <a id="d-19"></a>
 ### 2.4 Portfolio（投资组合）：账本的一个切片
@@ -174,7 +187,9 @@ Run 只把「这次实际用了哪个源」记进 `provenance`（快照，不参
 
 ```
 Strategy 1 ──── N Run
-Run      N ──── 1 执行目标 ──── 1 Account（仅 paper/testnet/live）
+Run      N ──── 1 执行目标
+  ├─ testnet/live：N ──── 1 用户账户（长期）
+  └─ paper：        1 ──── 1 Run 专用纸面账户（创建 Run 时生成，隐藏）
 Run      1 ──── 1 book（accountId 或 sim:<runId>）
 book     1 ──── N fill ──── N:1 position（按 instrument 派生）
 Portfolio  =  f(fill, holding, price)，按 {account | strategy} 切片
@@ -208,8 +223,9 @@ executor 上。（原样继承 [11 §2](./11-layering.md) 的判据。）
 ### 4.3 回测无账户、无真实账本
 
 `execution.kind === 'backtest'` 时：不需要 `accountId`，不读账户余额，成交进
-`sim:<runId>` 账本。反过来，`paper/testnet/live` 必须有 `accountId`，且该账户的
-`executorId` 必须支持该模式。
+`sim:<runId>` 账本。`testnet/live` 必须有用户账户的 `accountId`；`paper` 的
+`accountId` 只能指向该 Run 创建时生成的纸面账户（`paper:<runId>`），不能是用户账户。
+这三种实盘类执行的账户 `executorId` 都必须支持对应模式。
 
 ### 4.4 限额只能收紧，不能放宽
 

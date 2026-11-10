@@ -1,0 +1,336 @@
+/**
+ * Binance **USDⓈ-M 永续**模拟盘执行器。
+ *
+ * 这里钉的是「模拟盘与线上同接口，但账本在 Run、计算在执行器」：
+ *   · 成交价来自湖里最后一根已安装 bar，限价要等 bar 穿过；
+ *   · 永续开仓只动保证金与手续费，平仓才把已实现盈亏记进现金；
+ *   · 资金费按湖的结算记录逐条收/付，正费率多头付、空头收；
+ *   · 账本用 `readState` / `restoreState` 交给核心写进 Run 的 checkpoint，
+ *     执行器自己不落任何文件。
+ *
+ * 湖的数据面替换成内存替身，不碰网络、不碰磁盘。
+ * @module tests/host/trading/binance-usdm-paper
+ */
+
+import { describe, expect, it } from 'vitest';
+import type { ExecutorScope, PaperBar, PaperFundingRecord, TradingAccount } from 'dsh-invest';
+import { createBinanceUsdmPaperExecutor } from '../src/host/binance-usdm-paper.ts';
+import { binanceSymbol } from '../src/host/binance-rest.ts';
+
+const T0 = 1_700_000_000_000;
+const HOUR = 3_600_000;
+
+function account(overrides: Partial<TradingAccount> = {}): TradingAccount {
+  return {
+    id: 'a1',
+    label: 'paper perp',
+    executorId: 'paper:binance:usdm',
+    mode: 'paper',
+    balance: 1000,
+    defaultRiskRuleId: 'full-access',
+    leverage: 5,
+    createdAt: 1,
+    updatedAt: 1,
+    ...overrides,
+  };
+}
+
+interface DataOptions {
+  readonly bars?: Readonly<Record<string, PaperBar>>;
+  readonly funding?: () => readonly PaperFundingRecord[] | undefined;
+}
+
+function scope(data: DataOptions = {}): ExecutorScope {
+  return {
+    root: '/tmp/paper-test',
+    now: () => T0,
+    egress: async () => { throw new Error('paper executor should not read egress'); },
+    paper: {
+      async instrument() { return undefined; },
+      async bar(_venue, _marketType, instrumentId) {
+        return data.bars?.[binanceSymbol(instrumentId)];
+      },
+      async funding() {
+        return data.funding?.();
+      },
+    },
+  };
+}
+
+function bar(price: number, low = price, high = price): PaperBar {
+  return { at: T0, open: price, high, low, close: price };
+}
+
+function executor(
+  options: {
+    now?: () => number;
+    fundingCheckMs?: number;
+    data?: DataOptions;
+  } = {},
+) {
+  return createBinanceUsdmPaperExecutor({
+    scope: scope(options.data),
+    id: 'paper:binance:usdm',
+    venue: 'binance',
+    now: options.now ?? (() => T0),
+    fundingCheckMs: options.fundingCheckMs ?? 0,
+  });
+}
+
+function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
+  return {
+    clientOrderId: 'c1',
+    runId: 'r1',
+    accountId: 'a1',
+    instrumentId: 'BTC/USDT',
+    side: 'buy',
+    type: 'market',
+    qty: 0.01,
+    referencePrice: 60_000,
+    basis: 'sig',
+    ...overrides,
+  } as OrderIntent;
+}
+
+describe('Binance paper 执行器', () => {
+  it('与线上执行器同形状:paper 模式、永续市场、两种订单', () => {
+    const ex = executor({ data: { bars: { BTCUSDT: bar(60_000) } } });
+    expect(ex.id).toBe('paper:binance:usdm');
+    expect(ex.venue).toBe('binance');
+    expect(ex.mode).toBe('paper');
+    expect(ex.modes).toEqual(['paper']);
+    expect(ex.market).toBe('perp');
+    expect(ex.orderTypes).toEqual(['limit', 'market']);
+    expect(ex.credentialFields).toBeUndefined();
+  });
+
+  it('永续开仓只付手续费与保证金,名义本金不进现金', async () => {
+    const data = { bars: { BTCUSDT: bar(60_000) } };
+    const ex = executor({ data });
+    const fill = await ex.place(intent(), account());
+    expect(fill).toMatchObject({
+      clientOrderId: 'c1', qty: 0.01, price: 60_000, notional: 600, feeNotional: 0.3,
+    });
+    const snapshot = await ex.snapshotRun(account(), 'r1');
+    expect(snapshot.cash).toBeCloseTo(999.7, 10);
+    expect(snapshot.equity).toBeCloseTo(999.7, 10);
+    expect(snapshot.positions).toEqual([{
+      instrumentId: 'BTC/USDT', qty: 0.01, avgPrice: 60_000, markPrice: 60_000, notional: 600, leverage: 5,
+    }]);
+  });
+
+  it('市价按最后一根已安装 bar 的收盘价成交;没有数据拒绝下单', async () => {
+    const noBar = executor();
+    await expect(noBar.place(intent(), account())).rejects.toThrow('history-not-installed');
+
+    const ex = executor({ data: { bars: { BTCUSDT: bar(61_234) } } });
+    const fill = await ex.place(intent(), account()) as { price: number };
+    expect(fill.price).toBe(61_234);
+  });
+
+  it('限价单只在 bar 的 high/low 穿过时成交', async () => {
+    const data = { bars: { BTCUSDT: bar(60_000, 59_500, 60_500) } };
+    const ex = executor({ data });
+    await expect(ex.place(intent({ clientOrderId: 'l1', type: 'limit', limitPrice: 59_000 }), account()))
+      .rejects.toThrow('paper-limit-not-crossed');
+    const fill = await ex.place(intent({ clientOrderId: 'l2', type: 'limit', limitPrice: 59_800 }), account()) as { price: number; notional: number; feeNotional?: number };
+    expect(fill.price).toBe(59_800);
+    expect(fill.notional).toBe(598);
+    expect(fill.feeNotional).toBeCloseTo(0.299, 10);
+    await expect(ex.place(intent({ clientOrderId: 'l3', type: 'limit', side: 'sell', qty: 0.01, limitPrice: 61_000 }), account()))
+      .rejects.toThrow('paper-limit-not-crossed');
+  });
+
+  it('永续空头回补:已实现盈亏进现金,权益含浮盈', async () => {
+    const clock = { value: T0 };
+    let price = 60_000;
+    const data: DataOptions = { bars: { BTCUSDT: bar(60_000) } };
+    const ex = createBinanceUsdmPaperExecutor({
+      scope: {
+        ...scope(data),
+        paper: {
+          async instrument() { return undefined; },
+          async bar(_venue, _marketType, instrumentId) {
+            void instrumentId;
+            return bar(price);
+          },
+          async funding() { return []; },
+        },
+      },
+      id: 'paper:binance:usdm', venue: 'binance', now: () => clock.value, fundingCheckMs: 0,
+    });
+
+    await ex.place(intent({ clientOrderId: 's1', side: 'sell', qty: 0.01 }), account());
+    let snapshot = await ex.snapshotRun(account(), 'r1');
+    expect(snapshot.positions[0]).toMatchObject({ qty: -0.01, notional: 600 });
+    expect(snapshot.cash).toBeCloseTo(999.7, 10);
+
+    clock.value += HOUR;
+    price = 59_000;
+    snapshot = await ex.snapshotRun(account(), 'r1');
+    expect(snapshot.equity).toBeCloseTo(1_009.7, 10);
+
+    // 空头回补:毛利 10,再减一次 taker 费 0.295。
+    await ex.place(intent({ clientOrderId: 's2', side: 'buy', qty: 0.01 }), account());
+    snapshot = await ex.snapshotRun(account(), 'r1');
+    expect(snapshot.positions).toEqual([]);
+    expect(snapshot.cash).toBeCloseTo(1_009.405, 10);
+  });
+
+  it('被拒的单不留下手续费或已实现盈亏', async () => {
+    const ex = executor({ data: { bars: { BTCUSDT: bar(60_000) } } });
+    await expect(ex.place(intent({ qty: 0.1 }), account())).rejects.toThrow('insufficient-margin');
+    await ex.place(intent({ clientOrderId: 'ok' }), account());
+    const snapshot = await ex.snapshotRun(account(), 'r1');
+    expect(snapshot.fees).toBeCloseTo(0.3, 10);
+    expect(snapshot.cash).toBeCloseTo(999.7, 10);
+  });
+
+  it('保证金不足时拒绝开仓,不改账本', async () => {
+    const ex = executor({ data: { bars: { BTCUSDT: bar(60_000) } } });
+    await expect(ex.place(intent({ qty: 0.1 }), account())).rejects.toThrow('insufficient-margin');
+    const snapshot = await ex.snapshotRun(account(), 'r1');
+    expect(snapshot.positions).toEqual([]);
+    expect(snapshot.cash).toBe(1000);
+  });
+
+  it('反手:已实现盈亏进现金,新方向按成交价另起持仓', async () => {
+    let price = 60_000;
+    const data: DataOptions = { bars: { BTCUSDT: bar(price) } };
+    const ex = createBinanceUsdmPaperExecutor({
+      scope: {
+        ...scope(data),
+        paper: {
+          async instrument() { return undefined; },
+          async bar() { return bar(price); },
+          async funding() { return []; },
+        },
+      },
+      id: 'paper:binance:usdm', venue: 'binance', now: () => T0, fundingCheckMs: 0,
+    });
+    await ex.place(intent({ qty: 0.01 }), account());
+    price = 61_000;
+    await ex.place(intent({ clientOrderId: 'flip', side: 'sell', qty: 0.02 }), account());
+    const snapshot = await ex.snapshotRun(account(), 'r1');
+    expect(snapshot.positions[0]).toMatchObject({ qty: -0.01, avgPrice: 61_000 });
+    expect(snapshot.realizedPnl).toBeCloseTo(10, 10);
+    expect(snapshot.cash).toBeCloseTo(999.7 + 10 - 0.61, 10);
+  });
+
+  it('正费率多头付、空头收;资金费单独累计,不进手续费', async () => {
+    const clock = { value: T0 };
+    const settlement = T0 + 8 * HOUR;
+    const nextSettlement = T0 + 17 * HOUR;
+    const records: PaperFundingRecord[] = [
+      { at: settlement, rate: 0.0001, markPrice: 60_000 },
+      { at: nextSettlement, rate: 0.0001, markPrice: 60_000 },
+    ];
+    const ex = executor({
+      data: { bars: { BTCUSDT: bar(60_000) }, funding: () => records },
+      now: () => clock.value,
+    });
+    await ex.place(intent(), account());
+    clock.value = settlement + HOUR;
+    const long = await ex.snapshotRun(account(), 'r1');
+    // 0.01 * 60000 * 0.0001 = 0.06;开仓手续费 0.3。
+    expect(long.cash).toBeCloseTo(999.64, 10);
+    expect(long.funding).toBeCloseTo(0.06, 10);
+
+    // 同一个结算时刻只入账一次。
+    await ex.snapshotRun(account(), 'r1');
+    expect((await ex.snapshotRun(account(), 'r1')).cash).toBeCloseTo(999.64, 10);
+
+    // 空头收这笔钱：在第二个结算时刻前开空。
+    clock.value = nextSettlement - HOUR;
+    await ex.place(intent({ clientOrderId: 'short', runId: 'r2', side: 'sell', qty: 0.01 }), account());
+    clock.value = nextSettlement + HOUR;
+    const short = await ex.snapshotRun(account(), 'r2');
+    expect(short.cash).toBeCloseTo(999.7 + 0.06, 10);
+    expect(short.funding).toBeCloseTo(-0.06, 10);
+  });
+
+  it('拉不到资金费时不推进游标,下一次仍会补上', async () => {
+    const clock = { value: T0 };
+    const settlement = T0 + 8 * HOUR;
+    let available = false;
+    const data: DataOptions = {
+      bars: { BTCUSDT: bar(60_000) },
+      funding: () => available ? [{ at: settlement, rate: 0.0001, markPrice: 60_000 }] : undefined,
+    };
+    const ex = executor({ data, now: () => clock.value });
+    await ex.place(intent(), account());
+    clock.value = settlement + HOUR;
+    expect((await ex.snapshotRun(account(), 'r1')).cash).toBeCloseTo(999.7, 10);
+
+    available = true;
+    const funded = await ex.snapshotRun(account(), 'r1');
+    expect(funded.cash).toBeCloseTo(999.64, 10);
+  });
+
+  it('reduce-only 只允许减仓,数量不能超过持仓', async () => {
+    const ex = executor({ data: { bars: { BTCUSDT: bar(60_000) } } });
+    await expect(ex.place(intent({ reduceOnly: true }), account())).rejects.toThrow('reduce-only-no-position');
+    await ex.place(intent(), account());
+    await expect(ex.place(intent({ clientOrderId: 'same', reduceOnly: true }), account()))
+      .rejects.toThrow('reduce-only-wrong-side');
+    await expect(ex.place(intent({ clientOrderId: 'big', reduceOnly: true, side: 'sell', qty: 0.02 }), account()))
+      .rejects.toThrow('reduce-only-exceeds-position');
+    const closed = await ex.place(intent({ clientOrderId: 'close', reduceOnly: true, side: 'sell', qty: 0.01 }), account());
+    expect(closed).toMatchObject({ qty: 0.01, price: 60_000 });
+  });
+
+  it('账本交给核心:readState/restoreState 往返,执行器自己不落文件', async () => {
+    const data = { bars: { BTCUSDT: bar(60_000) } };
+    const first = executor({ data });
+    await first.place(intent(), account());
+    const state = first.readState('r1');
+    expect(state).toMatchObject({
+      cash: 999.7,
+      positions: [{ instrumentId: 'BTC/USDT', qty: 0.01, avgPrice: 60_000 }],
+      funding: 0,
+      kind: 'usdm',
+    });
+
+    const next = executor({ data });
+    expect(next.readState('r1')).toBeUndefined();
+    next.restoreState('r1', state);
+    const snapshot = await next.snapshotRun(account(), 'r1');
+    expect(snapshot.cash).toBeCloseTo(999.7, 10);
+    expect(snapshot.positions[0]).toMatchObject({ qty: 0.01, avgPrice: 60_000 });
+  });
+
+  it('snapshotRun 只看点名的 Run,不串账', async () => {
+    const ex = executor({ data: { bars: { BTCUSDT: bar(60_000) } } });
+    await ex.place(intent(), account());
+    await ex.place(intent({ clientOrderId: 'c2', runId: 'r2', qty: 0.02 }), account());
+    const first = await ex.snapshotRun(account(), 'r1');
+    expect(first.positions[0]).toMatchObject({ qty: 0.01 });
+    const second = await ex.snapshotRun(account(), 'r2');
+    expect(second.positions[0]).toMatchObject({ qty: 0.02 });
+  });
+
+
+  it('坏状态明确报错,不静默清空', () => {
+    const ex = executor();
+    expect(() => ex.restoreState('r1', { cash: 'bad' })).toThrow('binance-paper-state-corrupt');
+    expect(() => ex.restoreState('r1', { cash: 1, positions: [{ instrumentId: 'BTC/USDT', qty: 'bad', avgPrice: 1 }] }))
+      .toThrow('binance-paper-state-corrupt');
+  });
+
+  it('没有账本时账户快照就是起始资金 + 空仓', async () => {
+    const ex = executor();
+    await expect(ex.snapshot(account())).resolves.toMatchObject({ cash: 1000, positions: [], equity: 1000, funding: 0 });
+    await expect(ex.snapshot(account({ balance: undefined }))).resolves.toMatchObject({ cash: 10_000, positions: [], equity: 10_000 });
+  });
+
+  it('没有湖数据面时退回 intent 价格(明确降级,不出网)', async () => {
+    const ex = createBinanceUsdmPaperExecutor({
+      scope: { root: '/tmp/paper-test', now: () => T0, egress: async () => { throw new Error('unused'); } },
+      id: 'paper:binance:usdm', venue: 'binance', now: () => T0, fundingCheckMs: 0,
+    });
+    const fill = await ex.place(intent({ referencePrice: 58_888 }), account()) as { price: number };
+    expect(fill.price).toBe(58_888);
+  });
+});
+
+type OrderIntent = import('dsh-invest').OrderIntent;

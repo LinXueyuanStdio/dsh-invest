@@ -4788,37 +4788,6 @@ const CSS = `
   background: var(--dsw-alias-bg-layer-1, transparent);
 }
 
-.dsh-invest-run-mark {
-  display: grid;
-  width: 44px;
-  height: 44px;
-  flex: none;
-  align-self: center;
-  place-items: center;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 11px;
-  background: var(--dsw-alias-bg-layer-2, transparent);
-  color: var(--dsw-alias-brand-text, var(--dsw-alias-label-secondary, inherit));
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.dsh-invest-run-context[data-status='running'] .dsh-invest-run-mark {
-  border-color: var(--dsw-alias-state-success-secondary, currentColor);
-  color: var(--dsw-alias-state-success-primary, #067647);
-}
-
-.dsh-invest-run-context[data-status='paused'] .dsh-invest-run-mark {
-  border-color: var(--dsw-alias-state-warn-secondary, currentColor);
-  color: var(--dsw-alias-state-warn-primary, #b54708);
-}
-
-.dsh-invest-run-context[data-status='interrupted'] .dsh-invest-run-mark {
-  border-color: var(--dsw-alias-state-error-secondary, currentColor);
-  color: var(--dsw-alias-state-error-primary, #b42318);
-}
-
 .dsh-invest-run-ident-body {
   display: grid;
   flex: 1 1 0;
@@ -5037,6 +5006,9 @@ const CSS = `
   min-height: 30px;
   padding: 0 14px;
   border-radius: 6px;
+  /* 成功色背景必须写在这里（0,2,0）：裸 .dsh-invest-run-start 会被
+     .dsh-invest-run-controls button 的白色背景覆盖，白字白底看起来是个空盒子。 */
+  background: var(--dsw-alias-state-success-primary, #067647);
   color: #fff;
   font-size: 11px;
   font-weight: 600;
@@ -5047,7 +5019,7 @@ const CSS = `
   background: var(--dsw-alias-state-error-primary, #b42318);
 }
 
-.dsh-invest-run-controls .dsh-invest-run-start { /* dup-ok: 只补主题色,尺寸在上一组共享 */
+.dsh-invest-run-start { /* dup-ok: 只补主题色,尺寸在上一组共享 */
   border-color: var(--dsw-alias-state-success-primary, #067647);
   background: var(--dsw-alias-state-success-primary, #067647);
 }
@@ -5068,6 +5040,139 @@ const CSS = `
 }
 
 /* 四张 KPI:标签(带图标)/ 数值 / 同源附加信息。 */
+.dsh-invest-run-account-bar {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 3px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 9px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+}
+
+.dsh-invest-run-account-trigger {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.dsh-invest-run-account-trigger:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.12));
+}
+
+.dsh-invest-run-account-trigger:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary, #2962ff);
+  outline-offset: 1px;
+}
+
+.dsh-invest-run-account-trigger > svg:first-child {
+  flex: none;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-run-account-trigger > svg:last-child {
+  flex: none;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-run-account-trigger-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-run-account-menu {
+  min-width: 292px;
+  max-width: min(360px, calc(100vw - 24px));
+  padding: 4px;
+}
+
+.dsh-invest-run-account-option {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.dsh-invest-run-account-option-icon {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 7px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  color: var(--dsw-alias-brand-text, var(--dsw-alias-label-secondary, inherit));
+}
+
+.dsh-invest-run-account-option-copy {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.dsh-invest-run-account-option-copy strong {
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 11.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-run-account-option-copy small {
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-run-account-option-pnl {
+  display: grid;
+  gap: 1px;
+  justify-items: end;
+  min-width: 0;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.dsh-invest-run-account-option-pnl strong {
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.dsh-invest-run-account-option-pnl small {
+  font-size: 10px;
+}
+
+.dsh-invest-run-account-option-pnl[data-tone='up'] {
+  color: var(--dsw-alias-state-success-primary, #067647);
+}
+
+.dsh-invest-run-account-option-pnl[data-tone='down'] {
+  color: var(--dsw-alias-state-error-primary, #b42318);
+}
+
+.dsh-invest-run-account-option[data-current='true'] .dsh-invest-run-account-option-copy strong {
+  color: var(--dsw-alias-brand-text, var(--dsw-alias-label-primary, inherit));
+}
+
 .dsh-invest-run-kpis {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -6228,6 +6333,34 @@ const CSS = `
   border-color: var(--dsw-alias-brand-primary, currentColor);
   color: var(--dsw-alias-label-primary, inherit);
   background: color-mix(in srgb, var(--dsw-alias-brand-primary, #2563eb) 10%, transparent);
+}
+
+.dsh-invest-run-paper {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 6px;
+  padding: 6px 0 0;
+  border-top: 1px solid var(--dsw-alias-border-l2, currentColor);
+}
+
+.dsh-invest-run-paper label {
+  display: grid;
+  gap: 3px;
+  font-size: 10px;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-run-paper select,
+.dsh-invest-run-paper input {
+  min-height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 10px;
 }
 
 .dsh-invest-run-start {
@@ -11729,6 +11862,8 @@ const CSS = `
 }
 
 .dsh-invest-downloads-page {
+  /* 下载页是自己的具名容器：窄屏布局跟着面板宽度走，不看视口。 */
+  container: dsh-invest-downloads / inline-size;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -14207,7 +14342,7 @@ const CSS = `
   font-size: 12px;
 }
 
-@media (max-width: 680px) {
+@container dsh-invest-downloads (max-width: 680px) {
   .dsh-invest-downloads-summary-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

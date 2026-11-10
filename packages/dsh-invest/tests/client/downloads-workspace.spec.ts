@@ -167,8 +167,8 @@ describe('projectTasks 聚合', () => {
       seriesDone: 0,
     })];
     const rows = [
-      seriesView({ symbol: 'BTCUSDT', state: 'done', segments: [covered(T0, T0 + 10 * DAY)], wantedBy: [{ intentId: 'in_all', from: T0, to: null, target: 'latest' }] }),
-      seriesView({ symbol: 'ETHUSDT', state: 'running', segments: [missing(T0, T0 + 10 * DAY)], wantedBy: [{ intentId: 'in_all', from: T0, to: null, target: 'latest' }] }),
+      seriesView({ symbol: 'BTCUSDT', segments: [covered(T0, T0 + 10 * DAY)], wantedBy: [{ intentId: 'in_all', from: T0, to: null, target: 'latest' }] }),
+      seriesView({ symbol: 'ETHUSDT', segments: [missing(T0, T0 + 10 * DAY)], wantedBy: [{ intentId: 'in_all', from: T0, to: null, target: 'latest' }] }),
     ];
     const tasks = projectTasks(intents, rows, []);
     expect(tasks.find((task) => task.symbol === 'BTCUSDT')?.state).toBe('done');

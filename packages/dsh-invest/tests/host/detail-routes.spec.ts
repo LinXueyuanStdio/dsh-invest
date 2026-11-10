@@ -33,7 +33,7 @@ function okResponse(): DetailResponse<unknown> {
 
 function fakeService(result: DetailResponse<unknown> | (() => Promise<DetailResponse<unknown>>)) {
   const read = vi.fn(async () => (typeof result === 'function' ? result() : result));
-  return { read };
+  return { read, live: vi.fn(async () => undefined) };
 }
 
 async function direct(

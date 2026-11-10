@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
+import { createTestRuntime } from './test-runtime.ts';
 import { createRiskRuleRegistry } from '../../../src/host/trading/risk.ts';
 import { createFileStore } from '../../../src/host/trading/file-store.ts';
 import type { Signal } from '../../../src/shared/trading/index.ts';
@@ -60,7 +61,7 @@ async function dropCheckpointState(slug: string): Promise<void> {
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-runtime-'));
-  runtime = createTradingRuntime({ root, now: () => 1000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
+  runtime = createTestRuntime({ root, now: () => 1000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
 });
 
 afterEach(async () => {
@@ -68,19 +69,9 @@ afterEach(async () => {
 });
 
 describe('trading runtime', () => {
-  it('恢复时删除旧通用 paper 账户', async () => {
-    const legacy = parseAccount({
-      id: 'legacy', label: 'legacy', executorId: 'paper', mode: 'paper', balance: 1000, defaultRiskRuleId: 'full-access',
-    });
-    if (!legacy.ok) throw new Error(legacy.message);
-    await runtime.accounts.create(legacy.value, 0);
-    await runtime.recover();
-    const after = await runtime.accounts.read();
-    expect(after.items.some((item) => item.id === 'legacy')).toBe(false);
-  });
 
   it('按 venue × marketType 注册 paper 执行器', () => {
-    const local = createTradingRuntime({
+    const local = createTestRuntime({
       root,
       now: () => 1000,
       paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }, { venue: 'tencent', marketType: 'stock' }, { venue: 'binance', marketType: 'spot' }],
@@ -93,7 +84,7 @@ describe('trading runtime', () => {
   });
 
   it('ccxt paper id 带实现层，不与 native paper 混淆', () => {
-    const local = createTradingRuntime({
+    const local = createTestRuntime({
       root,
       now: () => 1000,
       paperMarkets: () => [
@@ -107,7 +98,7 @@ describe('trading runtime', () => {
   });
 
   it('paper 市价用历史 bar 收盘价，缺数据拒绝成交', async () => {
-    const historical = createTradingRuntime({
+    const historical = createTestRuntime({
       root,
       now: () => 1000,
       paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }],
@@ -116,22 +107,22 @@ describe('trading runtime', () => {
         : undefined),
     });
     await seedInto(historical, account(), { limits: { ...TEST_LIMITS, symbolAllowlist: ['BTC/USDT', 'ETH/USDT'] } });
-    const run = await historical.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'Historical', slug: 'historical' });
+    const run = await historical.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Historical', slug: 'historical' });
     await historical.startRun(run.id);
     await expect(historical.placeOrder({
       runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'h1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'market', qty: 1, basis: '' },
+      intent: { clientOrderId: 'h1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'market', qty: 1, referencePrice: 100, basis: '' },
     })).resolves.toMatchObject({ ok: true });
     expect((await historical.readJournal(run.id, 'transactions')).records[0]).toMatchObject({ intent: { referencePrice: 110 } });
     await expect(historical.placeOrder({
       runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'h2', runId: run.id, accountId: 'a1', instrumentId: 'ETH/USDT', side: 'buy', type: 'market', qty: 1, basis: '' },
+      intent: { clientOrderId: 'h2', runId: run.id, accountId: 'a1', instrumentId: 'ETH/USDT', side: 'buy', type: 'market', qty: 1, referencePrice: 100, basis: '' },
     })).resolves.toMatchObject({ ok: false, message: 'history-not-installed' });
   });
 
   it('creates a paper run with its own files and current state in the checkpoint', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'BTC 突破', slug: 'btc-breakout' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'BTC 突破', slug: 'btc-breakout' });
     expect(run.status).toBe('created');
     const dir = join(root, 'strategies', 'main', 'runs', 'btc-breakout');
     expect((await readdir(dir)).sort()).toEqual([
@@ -141,7 +132,7 @@ describe('trading runtime', () => {
     expect(checkpoint).toMatchObject({
       status: 'created',
       riskRuleId: 'full-access',
-      state: { cash: 1000, positions: [], positionsValue: 0, equity: 1000 },
+      state: { accounts: [{ accountId: 'a1', state: { cash: 1000, positions: [], positionsValue: 0, equity: 1000 } }] },
     });
     expect(checkpoint).not.toHaveProperty('positions');
     expect(checkpoint).not.toHaveProperty('orders');
@@ -154,7 +145,7 @@ describe('trading runtime', () => {
     });
     if (!parsed.ok) throw new Error(parsed.message);
     await seed(parsed.value);
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'No Slug' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 10_000 }] }, name: 'No Slug' });
     expect(run.slug).toBe('no-slug');
     await runtime.startRun(run.id);
     await expect(runtime.placeOrder({
@@ -173,7 +164,7 @@ describe('trading runtime', () => {
 
   it('enforces position and daily limits with live paper exposure', async () => {
     await seed(account(), { limits: { ...TEST_LIMITS, maxPositionNotional: 600, maxDailyOrders: 10 } });
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'limit', slug: 'limit' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'limit', slug: 'limit' });
     await runtime.startRun(run.id);
     const buy = (id: string) => runtime.placeOrder({
       runId: run.id, approval: 'allowed-once',
@@ -186,7 +177,7 @@ describe('trading runtime', () => {
   it('enforces the rule config snapshot and refuses an empty allowlist', async () => {
     await seed();
     const capped = await runtime.createRun({
-      strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'strategy cap', slug: 'strategy-cap',
+      strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'strategy cap', slug: 'strategy-cap',
       riskRuleConfig: { limits: { ...TEST_LIMITS, maxOrderNotional: 500 } },
     });
     await runtime.startRun(capped.id);
@@ -199,16 +190,16 @@ describe('trading runtime', () => {
 
     await runtime.stopRun(capped.id);
     const open = await runtime.createRun({
-      strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'empty allowlist', slug: 'empty-allowlist',
+      strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'empty allowlist', slug: 'empty-allowlist',
       riskRuleConfig: { limits: { ...TEST_LIMITS, symbolAllowlist: [] } },
     });
     await runtime.startRun(open.id);
     await expect(place(open.id, 'open-1', 60000)).resolves.toMatchObject({ ok: false, code: 'symbol-not-allowed' });
   });
 
-  it('marks positions to the latest observed price', async () => {
+  it('does not reprice executor-owned paper from runtime marks', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'mark', slug: 'mark' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'mark', slug: 'mark' });
     await runtime.startRun(run.id);
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 60000, at: 1 });
     await runtime.placeOrder({
@@ -219,13 +210,15 @@ describe('trading runtime', () => {
     expect(before.metrics).toMatchObject({ equity: 1000, pnl: 0 });
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 66000, at: 2 });
     const after = await runtime.readSnapshot(run.id, 'result.json') as { metrics: { equity: number; pnl: number; exposurePct: number } };
-    expect(after.metrics.equity).toBe(1060);
-    expect(after.metrics.pnl).toBe(60);
+    // 账本归执行器时，定价由执行器（湖的 bar）负责；运行时的 observePrice 不再
+    // 直接改它的现金/持仓估值。
+    expect(after.metrics.equity).toBe(1000);
+    expect(after.metrics.pnl).toBe(0);
   });
 
   it('rejects a reduce-only order without a position', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'reduce', slug: 'reduce' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'reduce', slug: 'reduce' });
     await runtime.startRun(run.id);
     await expect(runtime.placeOrder({
       runId: run.id, approval: 'allowed-once',
@@ -235,7 +228,7 @@ describe('trading runtime', () => {
 
   it('denies new orders after the drawdown limit', async () => {
     await seed(account(), { limits: { ...TEST_LIMITS, maxDrawdownPct: 1, maxDailyLoss: 1000, maxPositionNotional: 100000 } });
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'drawdown', slug: 'drawdown' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'drawdown', slug: 'drawdown' });
     await runtime.startRun(run.id);
     const buy = (id: string) => runtime.placeOrder({
       runId: run.id, approval: 'allowed-once',
@@ -253,9 +246,9 @@ describe('trading runtime', () => {
 
   it('uses the day-start equity for the daily loss limit', async () => {
     let clock = Date.UTC(2026, 0, 1, 12);
-    const local = createTradingRuntime({ root, now: () => clock, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
+    const local = createTestRuntime({ root, now: () => clock, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await seedInto(local, account(), { limits: { ...TEST_LIMITS, maxDailyLoss: 50, maxDrawdownPct: 100, maxDailyOrders: 10, maxPositionNotional: 100000 } });
-    const run = await local.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'daily', slug: 'daily' });
+    const run = await local.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'daily', slug: 'daily' });
     await local.startRun(run.id);
     await local.observePrice({ instrumentId: 'BTC/USDT', price: 60000, at: clock });
     await local.placeOrder({
@@ -272,7 +265,7 @@ describe('trading runtime', () => {
 
   it('denies new orders after consecutive losing closes', async () => {
     await seed(account(), { limits: { ...TEST_LIMITS, pauseAfterConsecutiveLosses: 1, maxDrawdownPct: 100, maxDailyLoss: 1000 } });
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'streak', slug: 'streak' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'streak', slug: 'streak' });
     await runtime.startRun(run.id);
     const place = (id: string, side: 'buy' | 'sell') => runtime.placeOrder({
       runId: run.id, approval: 'allowed-once',
@@ -290,7 +283,7 @@ describe('trading runtime', () => {
 
   it('reports a winning close in the win rate', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'win', slug: 'win' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'win', slug: 'win' });
     await runtime.startRun(run.id);
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 60000, at: 1 });
     await runtime.placeOrder({
@@ -307,7 +300,7 @@ describe('trading runtime', () => {
   });
   it('keeps a partial position open after a losing close', async () => {
     await seed(account(), { limits: { ...TEST_LIMITS, maxDrawdownPct: 100, maxDailyLoss: 1000 } });
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'partial', slug: 'partial' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'partial', slug: 'partial' });
     await runtime.startRun(run.id);
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 60000, at: 1 });
     const place = (id: string, side: 'buy' | 'sell', qty: number) => runtime.placeOrder({
@@ -322,7 +315,7 @@ describe('trading runtime', () => {
 
   it('enforces the daily order count', async () => {
     await seed(account(), { limits: { ...TEST_LIMITS, maxDailyOrders: 1, maxPositionNotional: 100000, maxDailyNotional: 100000 } });
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'orders', slug: 'orders' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'orders', slug: 'orders' });
     await runtime.startRun(run.id);
     const buy = (id: string) => runtime.placeOrder({
       runId: run.id, approval: 'allowed-once',
@@ -334,7 +327,7 @@ describe('trading runtime', () => {
 
   it('enforces the daily notional cap', async () => {
     await seed(account(), { limits: { ...TEST_LIMITS, maxDailyOrders: 10, maxPositionNotional: 100000, maxDailyNotional: 600 } });
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'notional', slug: 'notional' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'notional', slug: 'notional' });
     await runtime.startRun(run.id);
     const buy = (id: string) => runtime.placeOrder({
       runId: run.id, approval: 'allowed-once',
@@ -346,7 +339,7 @@ describe('trading runtime', () => {
 
   it('starts a paper run, places an order, pauses and stops', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'BTC 突破', slug: 'btc-breakout' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'BTC 突破', slug: 'btc-breakout' });
     await expect(runtime.placeOrder({
       runId: run.id, approval: 'allowed-once',
       intent: { clientOrderId: 'early', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
@@ -382,9 +375,9 @@ describe('trading runtime', () => {
    */
   it('stops a created run and frees the account', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'stuck', slug: 'stuck' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'stuck', slug: 'stuck' });
     await expect(runtime.stopRun(run.id)).resolves.toMatchObject({ status: 'stopped' });
-    await expect(runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'next', slug: 'next' })).resolves.toMatchObject({ status: 'created' });
+    await expect(runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'next', slug: 'next' })).resolves.toMatchObject({ status: 'created' });
     // 停掉之后不能再启动。
     await expect(runtime.startRun(run.id)).rejects.toThrow('run-not-startable');
     expect((await runtime.readAudit()).map((entry) => entry.type)).toContain('run.stopped');
@@ -392,14 +385,14 @@ describe('trading runtime', () => {
 
   it('restores paper positions and cash after a host restart', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'paper', slug: 'paper' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'paper', slug: 'paper' });
     await runtime.startRun(run.id);
     await runtime.placeOrder({
       runId: run.id, approval: 'allowed-once',
       intent: { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     });
     expect(runtime.positions('a1')[0]).toMatchObject({ qty: 0.01 });
-    const next = createTradingRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
+    const next = createTestRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await next.recover();
     expect(next.positions('a1')[0]).toMatchObject({ qty: 0.01, avgPrice: 60000 });
     await expect(next.removeAccount('a1')).rejects.toThrow('run-active');
@@ -419,9 +412,9 @@ describe('trading runtime', () => {
     expect(next.positions('a1')).toEqual([]);
   });
 
-  it('replays paper state from journals when the checkpoint has no state', async () => {
+  it('does not replay executor-owned paper state from journals', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'rebuild', slug: 'rebuild' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'rebuild', slug: 'rebuild' });
     await runtime.startRun(run.id);
     await runtime.placeOrder({
       runId: run.id, approval: 'allowed-once',
@@ -432,20 +425,15 @@ describe('trading runtime', () => {
       intent: { clientOrderId: 'c2', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 0.004, limitPrice: 50000, basis: '' },
     });
     await dropCheckpointState('rebuild');
-    const next = createTradingRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
+    const next = createTestRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await next.recover();
-    expect(next.positions('a1')).toMatchObject([{ instrumentId: 'BTC/USDT', qty: 0.006, avgPrice: 60000 }]);
-    await next.startRun(run.id);
-    const duplicate = await next.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
-    });
-    expect(duplicate).toMatchObject({ ok: true, duplicate: true });
+    // checkpoint 没有 state 时不拿成交重放去造第二本账；执行器自己没状态就是空仓。
+    expect(next.positions('a1')).toEqual([]);
   });
 
   it('replays a flat account from journals when the checkpoint has no state', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'flat', slug: 'flat' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'flat', slug: 'flat' });
     await runtime.startRun(run.id);
     await runtime.placeOrder({
       runId: run.id, approval: 'allowed-once',
@@ -460,27 +448,27 @@ describe('trading runtime', () => {
       intent: { clientOrderId: 'c3', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     });
     await dropCheckpointState('flat');
-    const next = createTradingRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
+    const next = createTestRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await next.recover();
     expect(next.positions('a1')).toEqual([]);
   });
 
   it('rejects a corrupt paper state in the checkpoint', async () => {
     await seed();
-    await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'corrupt', slug: 'corrupt' });
+    await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'corrupt', slug: 'corrupt' });
     const path = join(root, 'strategies', 'main', 'runs', 'corrupt', 'checkpoint.json');
     const checkpoint = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
-    checkpoint['state'] = { cash: 'bad', positions: [] };
+    checkpoint['state'] = { accounts: [{ accountId: 'a1', state: { cash: 'bad', positions: [] } }] };
     await writeFile(path, `${JSON.stringify(checkpoint)}\n`);
-    const next = createTradingRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
+    const next = createTestRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await expect(next.recover()).rejects.toThrow('paper-corrupt');
   });
 
   it('recovers runs after a host restart and marks running as interrupted', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one' });
     await runtime.startRun(run.id);
-    const next = createTradingRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
+    const next = createTestRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await next.recover();
     expect(next.listRuns()).toHaveLength(1);
     expect(next.status(run.id).status).toBe('interrupted');
@@ -489,7 +477,7 @@ describe('trading runtime', () => {
     // 谁 resume 谁成为操作者。
     await expect(next.startRun(run.id, undefined, undefined, 's-new')).resolves.toMatchObject({ status: 'running', sessionId: 's-new' });
     await next.pauseRun(run.id);
-    const third = createTradingRuntime({ root, now: () => 3000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
+    const third = createTestRuntime({ root, now: () => 3000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await third.recover();
     expect(third.status(run.id).status).toBe('paused');
     await third.recover();
@@ -498,15 +486,15 @@ describe('trading runtime', () => {
 
   it('stops an interrupted run so the account is usable again', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one' });
     await runtime.startRun(run.id);
-    const next = createTradingRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
+    const next = createTestRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await next.recover();
     expect(next.status(run.id).status).toBe('interrupted');
     // 未 stopped 的 Run 占着账户:interrupted 若不能 stop,这条账户就再也开不出新 Run。
-    await expect(next.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'two', slug: 'two' })).rejects.toThrow('run-active');
+    await expect(next.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'two', slug: 'two' })).rejects.toThrow('run-active');
     await expect(next.stopRun(run.id)).resolves.toMatchObject({ status: 'stopped' });
-    await expect(next.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'two', slug: 'two' })).resolves.toMatchObject({ status: 'created' });
+    await expect(next.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'two', slug: 'two' })).resolves.toMatchObject({ status: 'created' });
   });
 
   it('backfills strategyId for legacy run checkpoints, and skips runs whose strategy is gone', async () => {
@@ -525,67 +513,35 @@ describe('trading runtime', () => {
       execution: { kind: 'backtest', initialCash: 1000 }, sessionId: '',
       status: 'stopped', riskRuleId: 'full-access', createdAt: 1,
     }));
-    const next = createTradingRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
+    const next = createTestRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await next.recover();
     expect(next.listRuns().map((run) => run.id)).toEqual(['run_legacy']);
     expect(next.status('run_legacy').strategyId).toBe('pf1');
   });
 
-  it('migrates legacy runs/<strategy>/<run> directories under the strategy directory', async () => {
-    await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'Legacy', slug: 'legacy' });
-    const snapshot = await runtime.readSnapshot(run.id, 'checkpoint.json') as Record<string, unknown>;
-    // 旧布局:与 strategies/ 平级的 runs/<slug>/<run>。恢复时要搬到新位置。
-    await mkdir(join(root, 'runs', 'main', 'legacy-old'), { recursive: true });
-    await writeFile(join(root, 'runs', 'main', 'legacy-old', 'checkpoint.json'), `${JSON.stringify({
-      ...snapshot, runId: 'run_legacy', slug: 'legacy-old',
-    })}\n`);
-
-    const next = createTradingRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
-    await next.recover();
-    expect(next.listRuns().find((item) => item.id === 'run_legacy')).toMatchObject({ slug: 'legacy-old' });
-    expect(existsSync(join(root, 'strategies', 'main', 'runs', 'legacy-old', 'checkpoint.json'))).toBe(true);
-    expect(existsSync(join(root, 'runs', 'main', 'legacy-old'))).toBe(false);
-
-    /*
-     * 已经搬过一次(目标有 checkpoint)时旧目录可以被忽略:半途失败的搬迁会在下次
-     * 启动时重来,而已经完成的那份不会被一个同名旧目录覆盖。
-     */
-    await mkdir(join(root, 'runs', 'main', 'legacy'), { recursive: true });
-    await writeFile(join(root, 'runs', 'main', 'legacy', 'checkpoint.json'), `${JSON.stringify({ ...snapshot, runId: 'run_dup' })}\n`);
-    const third = createTradingRuntime({ root, now: () => 3000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
-    await third.recover();
-    expect(third.listRuns().some((item) => item.id === 'run_dup')).toBe(false);
-    expect(third.listRuns().some((item) => item.id === run.id)).toBe(true);
-
-    // 策略目录在、runs 子目录不在:不是错误,只是没有 Run。
-    await mkdir(join(root, 'strategies', 'no-runs'), { recursive: true });
-    await expect(createTradingRuntime({ root, now: () => 4000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] }).recover()).resolves.toBeUndefined();
-  });
-
   it('rethrows non-ENOENT filesystem errors during recovery', async () => {
     await writeFile(join(root, 'strategies'), 'not a directory', 'utf8');
-    await expect(createTradingRuntime({ root, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] }).recover()).rejects.toThrow();
+    await expect(createTestRuntime({ root, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] }).recover()).rejects.toThrow();
     const second = join(root, 'second');
     await mkdir(join(second, 'strategies', 'main', 'runs', 'bad'), { recursive: true });
     await mkdir(join(second, 'strategies', 'main', 'runs', 'bad', 'checkpoint.json'), { recursive: true });
-    await expect(createTradingRuntime({ root: second, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] }).recover()).rejects.toThrow();
+    await expect(createTestRuntime({ root: second, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] }).recover()).rejects.toThrow();
     // 旧布局 runs/ 下有一个普通文件:它不是策略目录,跳过而不是让启动失败。
     const third = join(root, 'third');
     await mkdir(join(third, 'runs'), { recursive: true });
     await writeFile(join(third, 'runs', 'stray.txt'), 'not a directory', 'utf8');
-    await expect(createTradingRuntime({ paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }], root: third }).recover()).resolves.toBeUndefined();
+    await expect(createTestRuntime({ paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }], root: third }).recover()).resolves.toBeUndefined();
   });
 
   it('falls back to the account limits for a checkpoint without a risk snapshot', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'No snapshot', slug: 'no-snapshot' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'No snapshot', slug: 'no-snapshot' });
     const snapshot = await runtime.readSnapshot(run.id, 'checkpoint.json') as Record<string, unknown>;
     // 旧版本 checkpoint 没有 riskLimitsSnapshot:那一份的生效上限就是账户自己的上限。
     const { riskLimitsSnapshot: _dropped, ...without } = snapshot;
     await writeFile(join(root, 'strategies', 'main', 'runs', 'no-snapshot', 'checkpoint.json'), `${JSON.stringify(without)}\n`);
 
-    const next = createTradingRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
+    const next = createTestRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await next.recover();
     await next.startRun(run.id);
     await expect(next.placeOrder({
@@ -596,7 +552,7 @@ describe('trading runtime', () => {
 
   it('drops malformed marks instead of losing the whole NAV series', async () => {
     // mark 源由装配侧注入(行情缓存);坏条目在这里被逐条丢掉,而不是让整条曲线消失。
-    const withMarks = createTradingRuntime({
+    const withMarks = createTestRuntime({
       root,
       paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }],
       marks: async () => [
@@ -606,7 +562,7 @@ describe('trading runtime', () => {
       ],
     });
     await seedInto(withMarks);
-    const run = await withMarks.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'Nav', slug: 'nav' });
+    const run = await withMarks.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Nav', slug: 'nav' });
     await withMarks.startRun(run.id);
     await withMarks.placeOrder({
       runId: run.id, approval: 'allowed-once',
@@ -620,7 +576,7 @@ describe('trading runtime', () => {
 
   it('skips a run whose journal is corrupt instead of failing the whole series', async () => {
     await seed();
-    const good = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'Good', slug: 'good' });
+    const good = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Good', slug: 'good' });
     await runtime.startRun(good.id);
     await runtime.placeOrder({
       runId: good.id, approval: 'allowed-once',
@@ -628,7 +584,7 @@ describe('trading runtime', () => {
     });
     // 第二个账户上放一条**坏 journal** 的 Run:读取它会抛,序列只该丢这一条。
     await runtime.accounts.create(account('a2'), 1);
-    const bad = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a2' }, name: 'Bad', slug: 'bad' });
+    const bad = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a2', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Bad', slug: 'bad' });
     await writeFile(join(root, 'strategies', 'main', 'runs', 'bad', 'transaction.csv'), '{not a csv header}\n', 'utf8');
     const { points } = await runtime.strategyNav('pf1');
     expect(points.map((point) => point.at)).toEqual([1000]);
@@ -644,14 +600,14 @@ describe('trading runtime', () => {
 
   it('degrades to a fill-only NAV series when the mark source throws', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'Nav', slug: 'nav' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Nav', slug: 'nav' });
     await runtime.startRun(run.id);
     await runtime.placeOrder({
       runId: run.id, approval: 'allowed-once',
       intent: { clientOrderId: 'nav-fill', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 1, limitPrice: 100, basis: '' },
     });
     const warned: string[] = [];
-    const broken = createTradingRuntime({
+    const broken = createTestRuntime({
       root,
       paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }],
       marks: async () => { throw new Error('cache-down'); },
@@ -688,12 +644,12 @@ describe('trading runtime', () => {
   it('derives a strategy NAV series from fills and sampled marks', async () => {
     let clock = 1000;
     const samples: { at: number; price: number }[] = [];
-    const timed = createTradingRuntime({ root, now: () => clock, marks: async () => samples, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
+    const timed = createTestRuntime({ root, now: () => clock, marks: async () => samples, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await timed.accounts.create(account(), 0);
     const parsed = parseStrategy({ id: 'pf1', name: 'NAV', slug: 'main', riskRuleConfig: { limits: TEST_LIMITS } });
     if (!parsed.ok) throw new Error(parsed.message);
     await timed.strategies.create(parsed.value, 0);
-    const run = await timed.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'NAV Run' });
+    const run = await timed.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'NAV Run' });
     await timed.startRun(run.id);
 
     clock = 10_000;
@@ -724,9 +680,9 @@ describe('trading runtime', () => {
   });
 
   it('recovers an empty workspace and skips runs without a checkpoint', async () => {
-    await expect(createTradingRuntime({ root, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] }).recover()).resolves.toBeUndefined();
+    await expect(createTestRuntime({ root, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] }).recover()).resolves.toBeUndefined();
     await mkdir(join(root, 'strategies', 'main', 'runs', 'empty'), { recursive: true });
-    const next = createTradingRuntime({ root, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
+    const next = createTestRuntime({ root, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await expect(next.recover()).resolves.toBeUndefined();
     expect(next.listRuns()).toEqual([]);
   });
@@ -734,22 +690,22 @@ describe('trading runtime', () => {
   it('rejects a corrupt checkpoint and a non-object checkpoint', async () => {
     await mkdir(join(root, 'strategies', 'main', 'runs', 'bad'), { recursive: true });
     await writeFile(join(root, 'strategies', 'main', 'runs', 'bad', 'checkpoint.json'), '{ bad', 'utf8');
-    await expect(createTradingRuntime({ root, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] }).recover()).rejects.toThrow('run-corrupt');
+    await expect(createTestRuntime({ root, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] }).recover()).rejects.toThrow('run-corrupt');
     await writeFile(join(root, 'strategies', 'main', 'runs', 'bad', 'checkpoint.json'), 'null', 'utf8');
-    await expect(createTradingRuntime({ root, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] }).recover()).rejects.toThrow('run-corrupt');
+    await expect(createTestRuntime({ root, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] }).recover()).rejects.toThrow('run-corrupt');
   });
 
   it('emits signals through admission and keeps an audit trail', async () => {
     await seed();
     const delivered: string[] = [];
-    const rt = createTradingRuntime({
+    const rt = createTestRuntime({
       root, now: () => 1000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }],
       wakeup: () => ({
         status: () => 'idle',
         async deliver(_sessionId, _route, signal) { delivered.push(signal.id); return true; },
       }),
     });
-    const run = await rt.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one', sessionId: 's1' });
+    const run = await rt.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one', sessionId: 's1' });
     await rt.attachStrategy('pf1', 's1');
     await rt.startRun(run.id);
     const signal: Signal = {
@@ -760,18 +716,18 @@ describe('trading runtime', () => {
     expect(delivered).toEqual(['sig1']);
     expect((await rt.readJournal(run.id, 'events')).records.some((record) => record.type === 'signal')).toBe(true);
     expect((await rt.readJournal(run.id, 'audit')).records.some((record) => record.type === 'admission')).toBe(true);
-    const absent = createTradingRuntime({ root, now: () => 1000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
+    const absent = createTestRuntime({ root, now: () => 1000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await expect(absent.emitSignal({ ...signal, id: 'sig2' })).resolves.toMatchObject({ delivery: 'queued', reason: 'agent_absent' });
   });
 
   it('emits fill and rejection signals after an order', async () => {
     await seed();
     const kinds: string[] = [];
-    const rt = createTradingRuntime({
+    const rt = createTestRuntime({
       root, now: () => 1000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }],
       wakeup: () => ({ status: () => 'idle', async deliver(_s, _r, signal) { kinds.push(signal.kind); return true; } }),
     });
-    const run = await rt.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one', sessionId: 's1' });
+    const run = await rt.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one', sessionId: 's1' });
     await rt.startRun(run.id);
     await rt.attachStrategy('pf1', 's1');
     const order = { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' };
@@ -784,7 +740,7 @@ describe('trading runtime', () => {
 
   it('挂单不冒充成交：受理为挂单不发 order.fill', async () => {
     const delivered: string[] = [];
-    const rt = createTradingRuntime({
+    const rt = createTestRuntime({
       root, now: () => 1000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }],
       wakeup: () => ({ status: () => 'idle', async deliver(_s, _r, signal) { delivered.push(signal.kind); return true; } }),
     });
@@ -818,14 +774,14 @@ describe('trading runtime', () => {
   it('同一原因反复被拒只叫醒一次（按原因合并，不按订单号）', async () => {
     await seed();
     const delivered: string[] = [];
-    const rt = createTradingRuntime({
+    const rt = createTestRuntime({
       root, now: () => 1000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }],
       wakeup: () => ({
         status: () => 'idle',
         async deliver(_sessionId, _route, signal) { delivered.push(signal.digest); return true; },
       }),
     });
-    const run = await rt.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one', sessionId: 's1' });
+    const run = await rt.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one', sessionId: 's1' });
     await rt.attachStrategy('pf1', 's1');
     await rt.startRun(run.id);
     const order = { runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 10, limitPrice: 60000, basis: '' };
@@ -838,11 +794,11 @@ describe('trading runtime', () => {
   it('observes prices through triggers and only fires for running runs', async () => {
     await seed();
     const delivered: string[] = [];
-    const rt = createTradingRuntime({
+    const rt = createTestRuntime({
       root, now: () => 1000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }],
       wakeup: () => ({ status: () => 'idle', async deliver(_s, _r, signal) { delivered.push(signal.id); return true; } }),
     });
-    const run = await rt.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one', sessionId: 's1' });
+    const run = await rt.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one', sessionId: 's1' });
     await expect(rt.addTrigger({
       id: 't1', runId: run.id, instrumentId: 'BTC/USDT', kind: 'price.cross',
       threshold: 100, direction: 'above', cooldownMs: 0,
@@ -867,34 +823,34 @@ describe('trading runtime', () => {
 
   it('persists triggers across a restart', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one' });
     await runtime.addTrigger({ id: 't1', runId: run.id, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 0 });
     await runtime.startRun(run.id);
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 99, at: 1 });
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 101, at: 2 });
-    const next = createTradingRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
+    const next = createTestRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await next.recover();
     expect(next.listTriggers(run.id)).toMatchObject([{ id: 't1', threshold: 100 }]);
     expect((await runtime.readAudit()).some((entry) => entry.type === 'trigger.added')).toBe(true);
     expect(next.listTriggerStates(run.id)).toMatchObject([{ id: 't1', fireCount: 1, lastFiredAt: 2, recentFires: [2] }]);
     await next.removeTrigger('t1');
     expect((await next.readAudit()).some((entry) => entry.type === 'trigger.removed')).toBe(true);
-    const third = createTradingRuntime({ root, now: () => 3000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
+    const third = createTestRuntime({ root, now: () => 3000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await third.recover();
     expect(third.listTriggers(run.id)).toEqual([]);
     await expect(third.removeTrigger('missing')).resolves.toBe(false);
     await writeFile(join(root, 'strategies', 'main', 'runs', 'one', 'triggers.json'), '{bad');
-    await expect(createTradingRuntime({ root, now: () => 4000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] }).recover()).rejects.toThrow();
+    await expect(createTestRuntime({ root, now: () => 4000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] }).recover()).rejects.toThrow();
   });
 
   it('recovers a trigger file without state fields', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'legacy', slug: 'legacy' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'legacy', slug: 'legacy' });
     await writeFile(join(root, 'strategies', 'main', 'runs', 'legacy', 'triggers.json'), JSON.stringify({
       schemaVersion: 1,
       triggers: [{ id: 't1', runId: run.id, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 0 }],
     }));
-    const next = createTradingRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
+    const next = createTestRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await next.recover();
     expect(next.listTriggers(run.id)).toHaveLength(1);
     expect(next.listTriggerStates(run.id)).toEqual([{ id: 't1', fireCount: 0 }]);
@@ -902,17 +858,17 @@ describe('trading runtime', () => {
 
   it('persists pending approvals across a restart', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'appr', slug: 'appr' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'appr', slug: 'appr' });
     const pending = runtime.approvals.open({ runId: run.id, summary: 'buy BTC', order: { runId: run.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 2 } });
     await new Promise((resolve) => { setTimeout(resolve, 50); });
-    const restarted = createTradingRuntime({ root, now: () => 3000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
+    const restarted = createTestRuntime({ root, now: () => 3000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await restarted.recover();
     expect(restarted.approvals.list()).toEqual([expect.objectContaining({ id: pending.id, status: 'pending' })]);
   });
 
   it('rejects restarting a running run, lists runs and reads the log', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one' });
     await runtime.startRun(run.id);
     await expect(runtime.startRun(run.id)).rejects.toThrow('run-not-startable');
     expect(runtime.listRuns()).toHaveLength(1);
@@ -942,45 +898,19 @@ describe('trading runtime', () => {
     await expect(runtime.testAccount('a3')).resolves.toMatchObject({ ok: false, code: 'probe-unsupported' });
   });
 
-  it('returns empty orders when the run account is gone', async () => {
-    await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'gone', slug: 'gone' });
-    await runtime.startRun(run.id);
-    await runtime.stopRun(run.id);
-    await runtime.removeAccount('a1');
-    await expect(runtime.openOrders(run.id)).resolves.toEqual([]);
-    await expect(runtime.cancelOrder(run.id, 'c1')).resolves.toBe(false);
-    await expect(runtime.reconcileRun(run.id)).resolves.toEqual({ ok: false, message: 'account missing' });
-  });
 
-  it('reports missing relations for run and account mutations', async () => {
+  it('reports missing strategy and invalid paper execution', async () => {
     await seed();
-    await expect(runtime.createRun({ strategyId: 'missing', execution: { kind: 'paper', accountId: 'a1' }, name: 'x' })).rejects.toThrow('strategy-not-found');
-    await expect(runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'missing' }, name: 'x' })).rejects.toThrow('account-not-found');
-    const outsider = parseAccount({ ...account(), id: 'outsider' });
-    if (!outsider.ok) throw new Error(outsider.message);
-    await runtime.accounts.create(outsider.value, (await runtime.accounts.read()).revision);
-    /*
-     * 账户与策略之间没有边:任何存在的账户都能被一条 Run 选中,
-     * 「这个账户属于哪个策略」的答案由 Run 反查得到。
-     */
     await expect(runtime.createRun({
-      strategyId: 'pf1', execution: { kind: 'paper', accountId: 'outsider' }, name: 'x', slug: 'outsider',
-    })).resolves.toMatchObject({ execution: { kind: 'paper', accountId: 'outsider' } });
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'gone', slug: 'gone' });
-    await runtime.accounts.remove('a1', (await runtime.accounts.read()).revision);
-    await expect(runtime.startRun(run.id)).rejects.toThrow('account-not-found');
-    const restored = parseAccount({ ...account(), id: 'a1' });
-    if (!restored.ok) throw new Error(restored.message);
-    await runtime.accounts.create(restored.value, (await runtime.accounts.read()).revision);
-    const started = await runtime.startRun(run.id);
-    expect(started.status).toBe('running');
-    await runtime.accounts.remove('a1', (await runtime.accounts.read()).revision);
-    await expect(runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
-    })).resolves.toMatchObject({ ok: false, code: 'account-not-found' });
-    await expect(runtime.updateAccount('a1', { label: 'x' })).rejects.toThrow('account-not-found');
+      strategyId: 'missing',
+      execution: { kind: 'paper', accounts: [{ executorId: 'paper:binance:spot', initialCash: 1000 }] },
+      name: 'x',
+    })).rejects.toThrow('strategy-not-found');
+    await expect(runtime.createRun({
+      strategyId: 'pf1',
+      execution: { kind: 'paper' } as never,
+      name: 'x',
+    })).rejects.toThrow('accounts-required');
   });
 
   it('removes an idle account and audits it without touching strategies', async () => {
@@ -1001,7 +931,7 @@ describe('trading runtime', () => {
 
   it('refuses to remove an account with an active run or open position', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one' });
     await expect(runtime.removeAccount('a1')).rejects.toThrow('run-active');
     await runtime.startRun(run.id);
     await runtime.attachStrategy('pf1', '');
@@ -1022,7 +952,7 @@ describe('trading runtime', () => {
 
   it('removes the strategy document with the strategy and refuses strategies with runs', async () => {
     await seed();
-    await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one' });
+    await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one' });
     await expect(runtime.removeStrategy('pf1', 1)).rejects.toThrow('strategy-has-runs');
 
     const temp = parseStrategy({ id: 'pf2', name: 'Temp', slug: 'temp' });
@@ -1098,7 +1028,7 @@ describe('trading runtime', () => {
   it('runs a backtest beside an active run but not two live-class runs on one account', async () => {
     await seed();
     const paper = await runtime.createRun({
-      strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'paper', slug: 'paper',
+      strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'paper', slug: 'paper',
     });
     const backtest = await runtime.createBacktestRun({
       strategyId: 'pf1', name: 'sim', initialCash: 1000, bars: [],
@@ -1111,7 +1041,7 @@ describe('trading runtime', () => {
     // 回测没有账户,不参与 run-active 检查。
     expect(runtime.listRuns().map((item) => item.id)).toEqual([paper.id, backtest.run.id]);
     await expect(runtime.createRun({
-      strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'second', slug: 'second',
+      strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'second', slug: 'second',
     })).rejects.toThrow('run-active');
   });
 
@@ -1130,7 +1060,7 @@ describe('trading runtime', () => {
 
   it('requires the run strategy to be attached to its session before ordering', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one', sessionId: 's1' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one', sessionId: 's1' });
     await runtime.startRun(run.id);
     const order = { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' };
     await expect(runtime.placeOrder({ runId: run.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'strategy-unattached' });
@@ -1140,14 +1070,14 @@ describe('trading runtime', () => {
 
   it('latches and resets the kill switch with an audit trail', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one' });
     await runtime.startRun(run.id);
     await runtime.setKillSwitch(run.id, true);
     const order = { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' };
     await expect(runtime.placeOrder({ runId: run.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'kill-switch' });
     expect((await runtime.readJournal(run.id, 'audit')).records.some((record) => record.type === 'run.kill_switch')).toBe(true);
     expect((await runtime.readAudit()).some((entry) => entry.type === 'run.kill_switch')).toBe(true);
-    const restarted = createTradingRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
+    const restarted = createTestRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await restarted.recover();
     expect(restarted.status(run.id).killSwitch).toBe(true);
     await restarted.startRun(run.id);
@@ -1157,27 +1087,24 @@ describe('trading runtime', () => {
     await expect(runtime.setKillSwitch('missing', true)).rejects.toThrow('run-not-found');
   });
 
-  it('refuses to start a run whose account executor is missing', async () => {
+  it('refuses to create a paper run whose executor is missing', async () => {
     await seed();
-    const custom = parseAccount({ ...account(), id: 'a2', executorId: 'missing' });
-    if (!custom.ok) throw new Error(custom.message);
-    await runtime.accounts.create(custom.value, 1);
-    const second = parseStrategy({ id: 'pf2', name: 'P2', slug: 'second' });
-    if (!second.ok) throw new Error(second.message);
-    await runtime.strategies.create(second.value, 1);
-    const run = await runtime.createRun({ strategyId: 'pf2', execution: { kind: 'paper', accountId: 'a2' }, name: 'two', slug: 'two' });
-    await expect(runtime.startRun(run.id)).rejects.toThrow('executor-missing');
+    await expect(runtime.createRun({
+      strategyId: 'pf1',
+      execution: { kind: 'paper', accounts: [{ executorId: 'paper:missing', initialCash: 1000 }] },
+      name: 'two', slug: 'two',
+    })).rejects.toThrow('executor-missing');
   });
 
   it('runs a plugin risk rule selected by the strategy', async () => {
     await seed();
     const registry = createRiskRuleRegistry();
     registry.register({ id: 'test:deny', evaluate: () => ({ decision: 'deny' as const, code: 'plugin-deny', detail: 'nope' }) });
-    const rt = createTradingRuntime({ root, now: () => 1000, riskRules: registry, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
+    const rt = createTestRuntime({ root, now: () => 1000, riskRules: registry, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     const selected = parseStrategy({ id: 'pf2', name: 'Selected', slug: 'selected', riskRuleId: 'test:deny' });
     if (!selected.ok) throw new Error(selected.message);
     await rt.strategies.create(selected.value, 1);
-    const run = await rt.createRun({ strategyId: 'pf2', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one' });
+    const run = await rt.createRun({ strategyId: 'pf2', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one' });
     await rt.startRun(run.id);
     const order = { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' };
     await expect(rt.placeOrder({ runId: run.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'plugin-deny' });
@@ -1185,13 +1112,13 @@ describe('trading runtime', () => {
 
   it('rejects a second unfinished run on the same account', async () => {
     await seed();
-    await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one' });
-    await expect(runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'two', slug: 'two' })).rejects.toThrow('run-active');
+    await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one' });
+    await expect(runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'two', slug: 'two' })).rejects.toThrow('run-active');
   });
 
   it('reports a missing strategy when placing an order', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'gone', slug: 'gone' });
+    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'gone', slug: 'gone' });
     await runtime.startRun(run.id);
     await runtime.strategies.remove('pf1', 1);
     await expect(runtime.placeOrder({
@@ -1419,7 +1346,7 @@ describe('trading runtime', () => {
 
   it('samples on a host-side timer without any browser tick', async () => {
     let cash = 100;
-    const local = createTradingRuntime({ root, now: () => Date.now(), executors: runtime.executors, sampleIntervalMs: 20, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
+    const local = createTestRuntime({ root, now: () => Date.now(), executors: runtime.executors, sampleIntervalMs: 20, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     local.executors.register({
       id: 'sim2', modes: ['testnet', 'live'],
       async snapshot() { return { cash, positions: [] }; },
@@ -1450,7 +1377,7 @@ describe('trading runtime', () => {
   it('writes the remote snapshot when the venue pushes an account event', async () => {
     let cash = 500;
     const listeners: Array<(event: { kind: 'account' | 'order'; at: number; clientOrderId?: string }) => void> = [];
-    const local = createTradingRuntime({ root, now: () => Date.now(), executors: runtime.executors, sampleIntervalMs: 0, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
+    const local = createTestRuntime({ root, now: () => Date.now(), executors: runtime.executors, sampleIntervalMs: 0, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     local.executors.register({
       id: 'sim3', modes: ['testnet', 'live'],
       async snapshot() { return { cash, positions: [] }; },
@@ -1600,7 +1527,7 @@ describe('trading runtime', () => {
     await expect(runtime.placeOrder(intentInput)).resolves.toMatchObject({ ok: false, code: 'order-unknown' });
     expect(calls).toBe(1);
 
-    const restarted = createTradingRuntime({ root, now: () => 1000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
+    const restarted = createTestRuntime({ root, now: () => 1000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await restarted.recover();
     restarted.executors.register({ id: 'flaky', modes: ['testnet'], snapshot: SNAPSHOT, async place() { calls += 1; throw new Error('fetch failed'); } });
     await restarted.startRun(run.id);
@@ -1638,7 +1565,7 @@ describe('trading runtime', () => {
 
   it('records account equity history and uses real funds as the run baseline', async () => {
     let clock = 1000;
-    const rt = createTradingRuntime({ root, now: () => clock, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
+    const rt = createTestRuntime({ root, now: () => clock, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     rt.executors.register({
       id: 'simeq', modes: ['testnet'],
       async place() { return {}; },
@@ -1694,7 +1621,7 @@ describe('trading runtime', () => {
 
   it('recomputes equity from position snapshots and historical marks', async () => {
     let clock = 1000;
-    const rt = createTradingRuntime({
+    const rt = createTestRuntime({
       root,
       paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }],
       now: () => clock,
@@ -1785,7 +1712,7 @@ describe('trading runtime', () => {
     const parsed = parseStrategy({ id: 'pf2', name: 'P2', slug: 'policy', riskRuleId: 'deny:test' });
     if (!parsed.ok) throw new Error(parsed.message);
     await runtime.createStrategy(parsed.value, 1);
-    const run = await runtime.createRun({ strategyId: 'pf2', execution: { kind: 'paper', accountId: 'a1' }, name: 'Policy run' });
+    const run = await runtime.createRun({ strategyId: 'pf2', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Policy run' });
     expect(run.riskRuleId).toBe('deny:test');
     const backtest = await runtime.createRun({ strategyId: 'pf2', execution: { kind: 'backtest', initialCash: 1000 }, name: 'Backtest' });
     expect(backtest.riskRuleId).toBe('deny:test');
@@ -1797,7 +1724,7 @@ describe('trading runtime', () => {
     if (!parsed.ok) throw new Error(parsed.message);
     await runtime.accounts.create(account(), 0);
     await runtime.createStrategy(parsed.value, 0);
-    const run = await runtime.createRun({ strategyId: 'pf4', execution: { kind: 'paper', accountId: 'a1' }, name: 'Fallback' });
+    const run = await runtime.createRun({ strategyId: 'pf4', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Fallback' });
     remove();
     // 一个不存在的 fallback 仍然要拒绝，不能悄悄换成任何规则。
     await expect(runtime.startRun(run.id, undefined, 'missing:rule')).rejects.toThrow('risk-rule-missing');
@@ -1813,7 +1740,7 @@ describe('trading runtime', () => {
     await runtime.accounts.create(account(), 0);
     await runtime.createStrategy(parsed.value, 0);
     remove();
-    await expect(runtime.createRun({ strategyId: 'pf3', execution: { kind: 'paper', accountId: 'a1' }, name: 'Gone' }))
+    await expect(runtime.createRun({ strategyId: 'pf3', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Gone' }))
       .rejects.toThrow('risk-rule-missing');
   });
 
@@ -1875,7 +1802,7 @@ describe('trading runtime', () => {
     await expect(runtime.syncOrder(run.id, 'c1')).resolves.toMatchObject({ status: 'filled' });
 
     // 重启后仍知道这张单：从 journal 重建，不依赖内存。
-    const restarted = createTradingRuntime({ root, now: () => 1000, executors: runtime.executors, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
+    const restarted = createTestRuntime({ root, now: () => 1000, executors: runtime.executors, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await restarted.recover();
     expect(await restarted.openOrders(run.id)).toEqual([]);
     await restarted.startRun(run.id);

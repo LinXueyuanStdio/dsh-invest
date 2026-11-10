@@ -798,7 +798,7 @@ describe('lake scheduler', () => {
     await recordBars(
       { root, cache: cacheNow(), warn: () => {}, now: () => NOW },
       key,
-      barsBetween({ key, symbol: 'BTCUSDT', from: T0, to: NOW, tf: '1d' }).records,
+      barsBetween({ ...key, from: T0, to: NOW, limit: 100 }).records,
     );
     await appendAttempt(root, {
       intentId: 'in_other',

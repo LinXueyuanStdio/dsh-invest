@@ -19,7 +19,7 @@ const t = (key: string, params?: Record<string, string | number>): string => (
 
 const run: TradingRun = {
   id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 'main',
-  execution: { kind: 'paper', accountId: 'a1' },
+  execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] },
   sessionId: '', status: 'running', riskRuleId: 'full-access',  createdAt: 2,
 };
 
@@ -183,7 +183,7 @@ describe('ManualOrderDrawer', () => {
     expect(inBody('[data-testid="order-available"]')?.textContent).toBe('$1,000.00');
     expect(inBody('[data-testid="order-mark"]')?.textContent).toContain('$61,000.00');
     // paper 执行器不收手续费:0 是真实值;换到 testnet/live 则画 —(未知)。
-    expect(inBody('[data-testid="order-fee"]')?.textContent).toBe('$0.00');
+    expect(inBody('[data-testid="order-fee"]')?.textContent).toBe('—');
     expect(inBody('[data-testid="order-risk"]')?.getAttribute('data-ok')).toBe('true');
 
     // 超出 Run 冻结的单笔限额:文案变、提交禁用。

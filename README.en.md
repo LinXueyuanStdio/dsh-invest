@@ -264,8 +264,8 @@ losing them only resets a default, never loses data.)
 **A Run's state travels with the Run.** Paper's **current** cash/positions/value live in
 `checkpoint.json`; order and position **history** live in `transaction.csv` /
 `position.csv`. Protective orders, pending approvals and the audit trail also stay under
-`runs/<runSlug>/`, not at the workspace root: two paper Runs on the same account therefore
-start from their own cash/positions and do not inherit each other's. There is no
+`runs/<runSlug>/`, not at the workspace root. A paper account belongs to its Run: one
+account per Run, created with the Run, so cash/positions never leak across Runs. There is no
 `paper.json` and no `portfolios.json` at all — a portfolio is the **derived view**
 returned by `GET /trading/portfolios`, with no file and no CRUD. `audit.jsonl` has two
 levels for the same reason: account/strategy/secret events (which belong to no Run) stay
@@ -363,7 +363,7 @@ Yes. Creating accounts, building strategies, drawing charts and placing orders a
 
 <details>
 <summary>3. Can it move my money?</summary>
-New accounts default to paper (a virtual ledger). Live trading requires you to connect an exchange key in settings; with the risk mode set to `human-approval`, every order waits for your "approve", on top of per-order / per-day / allowlist hard limits.
+Paper needs no account: when creating a Run, pick a paper executor and starting cash, and the host creates a paper account for that Run only (a virtual ledger, hidden from the account page). Live trading requires you to connect an exchange key in settings; with the risk mode set to `human-approval`, every order waits for your "approve", on top of per-order / per-day / allowlist hard limits.
 </details>
 
 <details>

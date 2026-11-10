@@ -17,7 +17,7 @@
  */
 
 import type { IndicatorBar } from '../../shared/indicator/engine.ts';
-import type { Signal, TradingRun } from '../../shared/trading/index.ts';
+import { accountIdOfRun, type Signal, type TradingRun } from '../../shared/trading/index.ts';
 import type { FeedBar } from '../feed/index.ts';
 import { createLiveBars, type LiveBars, type LiveBarEvent, type LiveSocket } from '../feed/live.ts';
 import { tickerOf } from '../feed/streams.ts';
@@ -385,10 +385,11 @@ export function createMarketWatch(deps: MarketWatchDeps): MarketWatch {
        * 下面的订阅合并逻辑不会 removeWatch 已经存在的 key(只要它在 desired 里),
        * 所以真正的保底是 allowlist 全量都在上限内 —— 见 DEFAULT_MAX_INSTRUMENTS 的注释。
        */
-      let positions = await deps.positionsOf(execution.accountId).catch(() => undefined);
+      let positions = await deps.positionsOf(accountIdOfRun(run) ?? '').catch(() => undefined);
       if (positions === undefined) {
-        positions = await deps.positionsOf(execution.accountId).catch((error: unknown) => {
-          warnOnce(`positions:${execution.accountId}`, `读取持仓失败(${execution.accountId}):${String(error)}`);
+        positions = await deps.positionsOf(accountIdOfRun(run) ?? '').catch((error: unknown) => {
+          const id = accountIdOfRun(run) ?? '';
+          warnOnce(`positions:${id}`, `读取持仓失败(${id}):${String(error)}`);
           return [] as const;
         });
       }

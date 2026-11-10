@@ -35,7 +35,7 @@ function translate(dict: Record<string, string>) {
 function tradingApi(): TradingApi {
   const run = {
     id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 'main',
-    execution: { kind: 'paper', accountId: 'a1' },
+    execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] },
     sessionId: '', status: 'running', riskRuleId: 'full-access',  createdAt: 2,
     startedAt: Date.UTC(2026, 9, 19, 8, 2),
   };

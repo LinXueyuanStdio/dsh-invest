@@ -11,7 +11,7 @@ const t = (key: string, params?: Record<string, string | number>): string => par
 const strategy = { id: 'main', slug: 'main', name: 'Main', createdAt: 1, updatedAt: 10 };
 const run = (overrides: Partial<TradingRun> = {}): TradingRun => ({
   id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 'main',
-  execution: { kind: 'paper', accountId: 'a1' },
+  execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] },
   sessionId: '', status: 'running', riskRuleId: 'full-access',  createdAt: 2, ...overrides,
 } as TradingRun);
 const summary = (overrides: Partial<RunSummary> = {}): RunSummary => ({
@@ -20,7 +20,7 @@ const summary = (overrides: Partial<RunSummary> = {}): RunSummary => ({
 
 function api(runs: readonly TradingRun[] = [run(), run({ id: 'r2', slug: 'r2', name: 'Run 2', createdAt: 3 })]): TradingApi {
   const state = {
-    accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskRuleId: 'full-access',  createdAt: 1, updatedAt: 1 }] },
+    accounts: { revision: 1, items: [{ id: 'a1', label: 'Binance testnet', executorId: 'testnet:binance:spot', mode: 'testnet', limits: {}, defaultRiskRuleId: 'full-access',  createdAt: 1, updatedAt: 1 }] },
     strategies: { revision: 1, items: [strategy] },
     runs,
   };
@@ -345,7 +345,7 @@ describe('TradingWorkspacePage', () => {
     let items: readonly TradingRun[] = [run(), run({ id: 'r2', slug: 'r2', name: 'Run 2', createdAt: 3 })];
     const client = api(items);
     client.readState = async () => ({
-      accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskRuleId: 'full-access',  createdAt: 1, updatedAt: 1 }] },
+      accounts: { revision: 1, items: [{ id: 'a1', label: 'Binance testnet', executorId: 'testnet:binance:spot', mode: 'testnet', limits: {}, defaultRiskRuleId: 'full-access',  createdAt: 1, updatedAt: 1 }] },
       strategies: { revision: 1, items: [strategy] },
       runs: items,
     } as never);
@@ -359,7 +359,7 @@ describe('TradingWorkspacePage', () => {
     await flush(() => { (document.body.querySelector('[data-mode="live"]') as HTMLButtonElement).click(); });
     await flush(() => { (document.body.querySelector('.dsh-invest-run-start') as HTMLButtonElement).click(); });
     await flush(() => {});
-    expect(createRun).toHaveBeenCalledWith({ strategyId: 'main', execution: { kind: 'paper', accountId: 'a1' }, name: 'Main · Run 3', riskRuleId: 'full-access' });
+    expect(createRun).toHaveBeenCalledWith({ strategyId: 'main', execution: { kind: 'testnet', accountId: 'a1' }, name: 'Main · Run 3', riskRuleId: 'full-access' });
     // 创建并启动成功后页面打开那条 Run,弹窗随之关掉。
     expect(view.query('.dsh-invest-run-page')).not.toBeNull();
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
@@ -407,7 +407,7 @@ describe('TradingWorkspacePage', () => {
     let items = [strategy];
     const client = api();
     client.readState = async () => ({
-      accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskRuleId: 'full-access',  createdAt: 1, updatedAt: 1 }] },
+      accounts: { revision: 1, items: [{ id: 'a1', label: 'Binance testnet', executorId: 'testnet:binance:spot', mode: 'testnet', limits: {}, defaultRiskRuleId: 'full-access',  createdAt: 1, updatedAt: 1 }] },
       strategies: { revision: items.length, items },
       runs: [],
     }) as never;
@@ -491,7 +491,7 @@ describe('TradingWorkspacePage', () => {
     const read = vi.fn()
       .mockRejectedValueOnce(new Error('state down'))
       .mockResolvedValue({
-        accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskRuleId: 'full-access',  createdAt: 1, updatedAt: 1 }] },
+        accounts: { revision: 1, items: [{ id: 'a1', label: 'Binance testnet', executorId: 'testnet:binance:spot', mode: 'testnet', limits: {}, defaultRiskRuleId: 'full-access',  createdAt: 1, updatedAt: 1 }] },
         strategies: { revision: 1, items: [strategy] },
         runs: [],
       });

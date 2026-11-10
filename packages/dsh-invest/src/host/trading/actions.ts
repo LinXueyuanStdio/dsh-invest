@@ -21,11 +21,11 @@ import {
   type RiskApprovalRequest,
   type ApprovalOutcome,
   type RunExecution,
+  type CreateRunExecution,
   type SignalKind,
   type SignalSeverity,
   type Strategy,
-  type TradingRun,
-} from '../../shared/trading/index.ts';
+  accountIdOfRun, accountIdsOfRun, type TradingRun, executionForAccount} from '../../shared/trading/index.ts';
 import { probeEgressIp } from './egress.ts';
 import { StrategyInUseError, type TradingRuntime } from './runtime.ts';
 import type { SecretValues } from './secret-store.ts';
@@ -85,9 +85,10 @@ export type ApprovalRequest = RiskApprovalRequest;
  */
 async function startApprovalRequest(rt: TradingRuntime, run: TradingRun): Promise<RiskApprovalRequest> {
   const execution = run.execution;
-  const account = execution.kind === 'backtest'
+  const accountId = execution.kind === 'backtest' ? undefined : accountIdOfRun(run);
+  const account = accountId === undefined
     ? undefined
-    : (await rt.accounts.read()).items.find((item) => item.id === execution.accountId);
+    : (await rt.accounts.read()).items.find((item) => item.id === accountId);
   return {
     kind: 'run-start',
     runId: run.id,
@@ -223,7 +224,11 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   add({
     name: 'account.list', side: 'host', title: '列出交易账户', args: { type: 'object' },
     idempotency: 'pure',
-    run: async (_args, context) => (await runtime(context)).accounts.read(),
+    run: async (_args, context) => {
+      const snapshot = await (await runtime(context)).accounts.read();
+      // paper 是每条 Run 的内部账，不出现在账户列表/动作里。
+      return { ...snapshot, items: snapshot.items.filter((account) => account.mode !== 'paper') };
+    },
   });
   add({
     name: 'account.status', side: 'host', title: '读一个交易账户', idempotency: 'pure',
@@ -232,7 +237,8 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       const rt = await runtime(context);
       const snapshot = await rt.accounts.read();
       const account = snapshot.items.find((item) => item.id === (args as { accountId: string }).accountId);
-      if (account === undefined) return null;
+      // per-Run 纸面账户不属于可查询的账户面；Run 自己的视图走 accountSummary(accountId, runId)。
+      if (account === undefined || account.mode === 'paper') return null;
       return { ...account, summary: await rt.accountSummary(account.id), positions: await rt.accountPositions(account.id) };
     },
   });
@@ -262,11 +268,15 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       const label = typeof value.label === 'string' ? value.label.trim() : '';
       if (label === '') throw new Error('account.label is required');
       const mode = value.mode;
+      // 全局 paper 账户已移除：paper 只在 Run 创建时生成。
+      if (mode === 'paper') throw new Error('paper-account-removed');
       const executorId = typeof value.executorId === 'string' && value.executorId !== ''
         ? value.executorId
         : undefined;
       // paper 已按 venue 拆分；不再有通用的 paper 可回落（用 executor.list 查）。
       if (executorId === undefined) throw new Error('account.executorId is required (paper uses paper:<venue>)');
+      // paper 执行器只服务 Run 自己的纸面账户，不能挂在用户账户上。
+      if (executorId.startsWith('paper:')) throw new Error('paper-account-removed');
       /*
        * 中文/emoji 名字转写不出 slug（`slugOf` 会抛），但账户 id 只是文件名与
        * 外键，不值得为它挡住一次创建：回落到 `<mode>-<短随机>`，之后仍可改 label。
@@ -299,10 +309,10 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
        * 这是视图，不是第二份权威状态。
        */
       const accountIds = new Set(rt.listRuns()
-        .filter((run) => run.strategyId === strategy.id && run.execution.kind !== 'backtest')
-        .map((run) => run.execution.kind === 'backtest' ? undefined : run.execution.accountId));
+        .filter((run) => run.strategyId === strategy.id)
+        .flatMap((run) => accountIdsOfRun(run)));
       const accounts = await rt.accounts.read();
-      return { ...strategy, accounts: accounts.items.filter((account) => accountIds.has(account.id)) };
+      return { ...strategy, accounts: accounts.items.filter((account) => accountIds.has(account.id) && account.mode !== 'paper') };
     },
   });
   add({
@@ -370,13 +380,25 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       type: 'object', required: ['strategyId', 'name'],
       properties: {
         strategyId: { type: 'string' }, name: { type: 'string' },
-        /** 给了账户就是 paper/testnet/live（模式取账户的）；没给就是回测。 */
+        /**
+         * 给了账户就是 testnet/live（模式取账户的）；没给时：
+         * - 给了 `executorId: paper:*` → 这条 Run 自带的纸面账户；
+         * - 否则按回测（`initialCash` 必需）。
+         */
         accountId: { type: 'string' }, initialCash: { type: 'number' },
+        executorId: { type: 'string' }, leverage: { type: 'number' },
+        accounts: {
+          type: 'array',
+          items: {
+            type: 'object', required: ['executorId', 'initialCash'],
+            properties: { executorId: { type: 'string' }, initialCash: { type: 'number' }, leverage: { type: 'number' } },
+          },
+        },
         slug: { type: 'string' }, riskRuleId: { type: 'string' },
       },
     },
     run: async (args, context) => {
-      const value = args as { strategyId: string; name: string; accountId?: string; initialCash?: number; slug?: string; riskRuleId?: string };
+      const value = args as { strategyId: string; name: string; accountId?: string; initialCash?: number; executorId?: string; leverage?: number; accounts?: Array<{ executorId: string; initialCash: number; leverage?: number }>; slug?: string; riskRuleId?: string };
       /*
        * Run 的 slug 是它自己的目录名：中文名或过短的名字转写不出合法 slug，
        * 与策略同一个判据 —— 说清楚要一个 slug，而不是替调用方猜一个。
@@ -386,15 +408,23 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         throw new Error(`run.slug is invalid: 名称「${value.name}」生成不出合法 slug（3-48 位小写字母/数字/短横线），请显式传 slug`);
       }
       const rt = await runtime(context);
-      let execution: RunExecution;
+      let execution: CreateRunExecution;
       if (value.accountId === undefined) {
-        if (value.initialCash === undefined || !(value.initialCash > 0)) throw new Error('initialCash is required for a backtest run');
-        execution = { kind: 'backtest', initialCash: value.initialCash };
+        if (value.accounts !== undefined && value.accounts.length > 0) {
+          for (const account of value.accounts) {
+            if (!account.executorId.startsWith('paper:')) throw new Error('accounts[].executorId must be a paper executor');
+            if (!(account.initialCash > 0)) throw new Error('accounts[].initialCash must be positive');
+          }
+          execution = { kind: 'paper', accounts: value.accounts };
+        } else {
+          if (value.initialCash === undefined || !(value.initialCash > 0)) throw new Error('initialCash is required for a backtest run');
+          execution = { kind: 'backtest', initialCash: value.initialCash };
+        }
       } else {
         const accounts = await rt.accounts.read();
         const account = accounts.items.find((item) => item.id === value.accountId);
         if (account === undefined) throw new Error('account-not-found');
-        execution = { kind: account.mode, accountId: account.id };
+        execution = executionForAccount(account);
       }
       const sessionId = context?.sessionId;
       /*
@@ -580,7 +610,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     args: {
       type: 'object', required: ['runId', 'instrumentId', 'side', 'qty'],
       properties: {
-        runId: { type: 'string' }, instrumentId: { type: 'string' }, side: { type: 'string', enum: ['buy', 'sell'] },
+        runId: { type: 'string' }, accountId: { type: 'string' }, instrumentId: { type: 'string' }, side: { type: 'string', enum: ['buy', 'sell'] },
         type: { type: 'string', enum: ['limit', 'market'] },
         qty: { type: 'number' }, limitPrice: { type: 'number' }, referencePrice: { type: 'number' }, basis: { type: 'string' },
         stopPrice: { type: 'number' },
@@ -591,7 +621,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
     run: async (args, context) => {
       const value = args as {
-        runId: string; instrumentId: string; side: 'buy' | 'sell'; qty: number;
+        runId: string; accountId?: string; instrumentId: string; side: 'buy' | 'sell'; qty: number;
         type?: 'limit' | 'market'; limitPrice?: number; referencePrice?: number; stopPrice?: number;
         basis?: string; exitPlan?: string; clientOrderId?: string; dryRun?: boolean; reduceOnly?: boolean;
       };
@@ -626,7 +656,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       const common = {
         clientOrderId: value.clientOrderId ?? `coid_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
         runId: value.runId,
-        accountId: run.execution.accountId,
+        accountId: value.accountId ?? accountIdOfRun(run)!,
         instrumentId: value.instrumentId,
         side: value.side,
         qty: value.qty,

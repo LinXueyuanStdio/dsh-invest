@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createProtectiveOrderStore } from '../../../src/host/trading/protective.ts';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
+import { createTestRuntime } from './test-runtime.ts';
 import { createExecutorRegistry } from '../../../src/host/trading/executors.ts';
 import { DEFAULT_RISK_LIMITS, parseAccount, parseStrategy, protectiveCrossed, protectiveLimitPrice, protectiveOrderType, protectiveSellLimit, type OrderIntent, type TradingAccount, type TradingRun } from '../../../src/shared/trading/index.ts';
 
@@ -114,7 +115,7 @@ let runtime: TradingRuntime;
 
 function account(overrides: Partial<TradingAccount> = {}): TradingAccount {
   const parsed = parseAccount({
-    id: 'a1', label: 'a1', executorId: 'paper', mode: 'paper', balance: 1000,
+    id: 'a1', label: 'a1', executorId: 'paper:binance:spot', mode: 'paper', balance: 1000,
     limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] },
     ...overrides,
   });
@@ -136,14 +137,14 @@ async function seed(accountOverrides: Partial<TradingAccount> = {}): Promise<Tra
   });
   if (!strategy.ok) throw new Error(strategy.message);
   await runtime.strategies.create(strategy.value, 0);
-  const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: acct.id }, name: 'Protective', slug: 'protective' });
+  const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: acct.id, executorId: acct.executorId, initialCash: acct.balance ?? 10_000 }] }, name: 'Protective', slug: 'protective' });
   await runtime.startRun(run.id, 'allowed-once');
   return runtime.status(run.id);
 }
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-protective-'));
-  runtime = createTradingRuntime({ root, now: () => 1000 });
+  runtime = createTestRuntime({ root, now: () => 1000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
 });
 
 afterEach(async () => {
@@ -238,7 +239,7 @@ describe('runtime protective orders', () => {
 
   it('live 保护单在**挂的那一刻**就把真条件单挂到交易所,触发时不再本地下单', async () => {
     const placed: OrderIntent[] = [];
-    const liveRuntime = createTradingRuntime({ root: join(root, 'live'), now: () => 1000 });
+    const liveRuntime = createTestRuntime({ root: join(root, 'live'), now: () => 1000 });
     liveRuntime.executors.register({
       id: 'sim-live', modes: ['live'], orderTypes: ['limit', 'market'],
       place: async (intent) => { placed.push(intent); return { ok: true }; },
@@ -281,7 +282,7 @@ describe('runtime protective orders', () => {
 
   it('交易所挂不上时退回纯本地兜底,并把 venueArmed 记成 false', async () => {
     const placed: OrderIntent[] = [];
-    const flaky = createTradingRuntime({ root: join(root, 'flaky'), now: () => 1000 });
+    const flaky = createTestRuntime({ root: join(root, 'flaky'), now: () => 1000 });
     flaky.executors.register({
       id: 'sim-flaky', modes: ['live'], orderTypes: ['limit', 'market'],
       place: async (intent) => {
@@ -340,18 +341,18 @@ describe('runtime protective orders', () => {
       runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.1, triggerPrice: 120, direction: 'above',
     })).rejects.toThrow('protective-position-required');
 
-    const limited = createTradingRuntime({ root: join(root, 'limited'), now: () => 1000 });
+    const limited = createTestRuntime({ root: join(root, 'limited'), now: () => 1000 });
     limited.executors.register({
-      id: 'sim-limit', modes: ['paper'], orderTypes: ['limit'],
+      id: 'paper:sim-limit', modes: ['paper'], orderTypes: ['limit'],
       place: async () => ({ ok: true }),
       snapshot: async () => ({ cash: 1000, positions: [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 100, notional: 100 }] }),
     });
-    const acct = account({ id: 'limited', executorId: 'sim-limit' });
+    const acct = account({ id: 'limited', executorId: 'paper:sim-limit' });
     await limited.accounts.create(acct, 0);
     const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main', riskRuleId: 'full-access', riskRuleConfig: { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] } } });
     if (!strategy.ok) throw new Error(strategy.message);
     await limited.strategies.create(strategy.value, 0);
-    const limitedRun = await limited.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'limited' }, name: 'Limit', slug: 'limit' });
+    const limitedRun = await limited.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'limited', executorId: 'paper:sim-limit', initialCash: 1000 }] }, name: 'Limit', slug: 'limit' });
     await limited.startRun(limitedRun.id, 'allowed-once');
     await expect(limited.addProtectiveOrder({
       runId: limitedRun.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 1, triggerPrice: 120, direction: 'above',
@@ -441,7 +442,7 @@ describe('runtime protective orders', () => {
       runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
       triggerPrice: 120, direction: 'above',
     });
-    const next = createTradingRuntime({ root, now: () => 1000 });
+    const next = createTestRuntime({ root, now: () => 1000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await next.recover();
     await next.startRun(run.id, 'allowed-once');
     expect(next.listProtectiveOrders(run.id)).toHaveLength(1);
@@ -467,7 +468,7 @@ describe('runtime protective orders', () => {
   it('reports a corrupt protective snapshot', async () => {
     await seed();
     await writeFile(join(root, 'strategies', 'main', 'runs', 'protective', 'protective-orders.json'), '{bad', 'utf8');
-    const next = createTradingRuntime({ root, now: () => 1000 });
+    const next = createTestRuntime({ root, now: () => 1000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await expect(next.recover()).rejects.toThrow('protective-corrupt');
   });
 
@@ -497,9 +498,9 @@ describe('runtime protective orders', () => {
   });
 
   it('rejects an executor/mode mismatch after the account mode changes', async () => {
-    const custom = createTradingRuntime({ root: join(root, 'mismatch'), now: () => 1000 });
+    const custom = createTestRuntime({ root: join(root, 'mismatch'), now: () => 1000 });
     custom.executors.register({
-      id: 'sim-venue', modes: ['testnet', 'live'], orderTypes: ['limit', 'market'],
+      id: 'sim-venue', modes: ['testnet'], orderTypes: ['limit', 'market'],
       place: async () => ({ ok: true }),
       snapshot: async () => ({ cash: 1000, positions: [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 100, notional: 100 }] }),
     });
@@ -510,7 +511,8 @@ describe('runtime protective orders', () => {
     await custom.strategies.create(strategy.value, 0);
     const run = await custom.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'a2' }, name: 'Mismatch', slug: 'mismatch' });
     await custom.startRun(run.id);
-    await custom.updateAccount('a2', { mode: 'paper' });
+    // 模拟旧数据：账户模式与执行器能力不再一致（正常路径已经不允许改成 paper）。
+    await custom.accounts.update('a2', { mode: 'live' }, 1);
     await expect(custom.addProtectiveOrder({
       runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 1, triggerPrice: 120, direction: 'above',
     })).rejects.toThrow('protective-mode-unsupported');
@@ -522,7 +524,7 @@ describe('runtime protective orders', () => {
     const armed = await runtime.addProtectiveOrder({
       runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5, triggerPrice: 120, direction: 'above',
     });
-    const next = createTradingRuntime({ root, now: () => 1000 });
+    const next = createTestRuntime({ root, now: () => 1000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await next.recover();
     expect(next.listProtectiveOrders(run.id)).toEqual([expect.objectContaining({ id: armed.id, status: 'armed' })]);
     await expect(next.cancelProtectiveOrder(armed.id)).resolves.toBe(true);

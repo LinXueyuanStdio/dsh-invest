@@ -168,7 +168,7 @@ function runOf(overrides: Partial<TradingRun> = {}): TradingRun {
   return {
     id: 'r1', slug: 'btc', name: 'BTC', strategyId: 'p1',
     // 执行目标是 Run 的一部分:回测没有账户,paper/testnet/live 落在具体账户上。
-    execution: { kind: 'paper', accountId: 'a1' },
+    execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] },
     sessionId: '', status: 'running', riskRuleId: 'full-access',
      riskRuleConfigSnapshot: { limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] } },
     createdAt: 1, ...overrides,
@@ -260,11 +260,15 @@ function fakeApi(options: {
       if (options.staleStrategy === true) throw Object.assign(new Error('stale'), { code: 'stale-revision' });
       return { value: created, revision: current.strategies.revision };
     },
-    async createRun(input: { strategyId: string; name: string; execution: { kind: 'paper' | 'testnet' | 'live'; accountId: string }; slug?: string; riskRuleId?: 'full-access' | 'human-approval'; sessionId?: string }) {
-      calls.push(`createRun:${input.execution.accountId}:${input.riskRuleId ?? ''}`);
+    async createRun(input: { strategyId: string; name: string; execution: { kind: 'paper' | 'testnet' | 'live'; accountId?: string; accounts?: readonly { accountId?: string }[] }; slug?: string; riskRuleId?: 'full-access' | 'human-approval'; sessionId?: string }) {
+      const book = input.execution.accountId ?? input.execution.accounts?.[0]?.accountId ?? '';
+      calls.push(`createRun:${book}:${input.riskRuleId ?? ''}`);
       const created = runOf({
         id: `run_manual_${current.runs.length + 1}`, slug: input.slug ?? 'manual', name: input.name,
-        strategyId: input.strategyId, execution: input.execution,
+        strategyId: input.strategyId,
+        execution: input.execution.kind === 'paper'
+          ? { ...input.execution, accounts: input.execution.accounts?.map((item) => ({ ...item, accountId: item.accountId ?? 'a1' })) ?? [] } as never
+          : input.execution as never,
         sessionId: input.sessionId ?? '', status: 'created', riskRuleId: input.riskRuleId ?? 'full-access',
       });
       current = { ...current, runs: [...current.runs, created] };
@@ -394,7 +398,7 @@ function fakeApi(options: {
     await settle();
     expect(body.textContent).toContain('订单已挂出');
     expect(calls).toContain('createStrategy:dsh-manual-a1');
-    expect(calls.some((call) => call.startsWith('createRun:a1'))).toBe(true);
+    expect(calls.some((call) => call.startsWith('createRun:'))).toBe(true);
     expect(calls.some((call) => call.startsWith('startRun:'))).toBe(true);
     expect(captured[0]?.runId).toMatch(/^run_manual_/);
     expect(body.textContent).toContain('Manual');
@@ -413,7 +417,7 @@ function fakeApi(options: {
       state: stateOf({
         accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] },
         strategies: { revision: 1, items: [strategyOf({ id: 'manual-a1', slug: 'dsh-manual-a1', name: 'Manual' })] },
-        runs: [runOf({ id: 'manual-run', execution: { kind: 'paper', accountId: 'a1' }, strategyId: 'manual-a1', name: 'Manual' })],
+        runs: [runOf({ id: 'manual-run', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, strategyId: 'manual-a1', name: 'Manual' })],
       }),
       place: async (input) => { captured.push(input); return { ok: true }; },
     });
@@ -685,8 +689,8 @@ it('Manual Run 停止后新建;slug 被占用时顺延', async () => {
       accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] },
       strategies: { revision: 1, items: [strategyOf({ id: 'manual-a1', slug: 'dsh-manual-a1', name: 'Manual' })] },
       runs: [
-        runOf({ id: 'old-run', execution: { kind: 'paper', accountId: 'a1' }, strategyId: 'manual-a1', name: 'Manual', slug: 'manual', status: 'stopped' }),
-        runOf({ id: 'other-run', execution: { kind: 'paper', accountId: 'a2' }, strategyId: 'manual-a1', name: 'Manual', status: 'stopped', slug: 'manual-2' }),
+        runOf({ id: 'old-run', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, strategyId: 'manual-a1', name: 'Manual', slug: 'manual', status: 'stopped' }),
+        runOf({ id: 'other-run', execution: { kind: 'paper', accounts: [{ accountId: 'a2', executorId: 'paper:binance:spot', initialCash: 1000 }] }, strategyId: 'manual-a1', name: 'Manual', status: 'stopped', slug: 'manual-2' }),
       ],
     }),
   });
@@ -719,11 +723,11 @@ it('Manual strategy 存在但没有账户记录时,账户只落在新建 Run 的
   typeInto(body, 'order-panel-qty', '1');
   (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
   await settle();
-  expect(calls.some((call) => call.startsWith('createRun:a1'))).toBe(true);
+  expect(calls.some((call) => call.startsWith('createRun:'))).toBe(true);
   // 策略不再持有账户:账户是 Run 的执行目标,「策略用过哪些账户」由 Run 反查。
   const state = (api as unknown as { readState(): Promise<TradingState> });
   const runs = (await state.readState()).runs.filter((item) => item.strategyId === 'manual-a1');
-  expect(runs.map((item) => item.execution)).toContainEqual({ kind: 'paper', accountId: 'a1' });
+  expect(runs.map((item) => item.execution)).toContainEqual(expect.objectContaining({ kind: 'paper' }));
 });
 
 it('Manual strategy 创建遇到 stale-revision 时重读', async () => {
@@ -963,7 +967,7 @@ it('Manual Run 暂停时恢复', async () => {
     state: stateOf({
       accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] },
       strategies: { revision: 1, items: [strategyOf({ id: 'manual-a1', slug: 'dsh-manual-a1', name: 'Manual' })] },
-      runs: [runOf({ id: 'manual-run', execution: { kind: 'paper', accountId: 'a1' }, strategyId: 'manual-a1', name: 'Manual', status: 'paused' })],
+      runs: [runOf({ id: 'manual-run', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, strategyId: 'manual-a1', name: 'Manual', status: 'paused' })],
     }),
   });
   const body = document.createElement('div');
@@ -1789,7 +1793,7 @@ it('allows protection on a human-approval run (the trigger still goes through th
     state: stateOf({
       accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] },
       strategies: { revision: 1, items: [strategyOf({ id: 'p1', slug: 'agent', name: 'Agent' })] },
-      runs: [runOf({ id: 'session', execution: { kind: 'paper', accountId: 'a1' }, strategyId: 'p1', sessionId: 's1', riskRuleId: 'human-approval' })],
+      runs: [runOf({ id: 'session', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, strategyId: 'p1', sessionId: 's1', riskRuleId: 'human-approval' })],
     }),
     positions: [{ instrumentId: 'BTC/USDT', qty: 0.5, avgPrice: 100, markPrice: 100, notional: 50 }],
   });

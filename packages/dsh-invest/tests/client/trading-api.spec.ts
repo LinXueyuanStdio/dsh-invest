@@ -102,14 +102,14 @@ describe('trading api', () => {
   });
 
 it('posts account/strategy/run and reads the run back', async () => {
-    const { api, calls } = apiWith({ revision: 1, run: { id: 'r1', strategyId: 'p1', execution: { kind: 'paper', accountId: 'a1' } } });
+    const { api, calls } = apiWith({ revision: 1, run: { id: 'r1', strategyId: 'p1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] } } });
     await api.createAccount({ id: 'a1', label: 'paper', executorId: 'paper', mode: 'paper' });
     await api.updateAccount('a1', { label: 'Paper', defaultRiskRuleId: 'human-approval', baseRevision: 1 });
     await api.createStrategy({ id: 'p1', name: 'P', slug: 'main' });
     await api.attachStrategy('p1', 's1');
     await api.detachStrategy('p1');
     // 账户是 Run 的执行目标,不是 Strategy 的成员边(18 §2.3)。
-    await expect(api.createRun({ strategyId: 'p1', name: 'R', execution: { kind: 'paper', accountId: 'a1' } })).resolves.toMatchObject({ id: 'r1' });
+    await expect(api.createRun({ strategyId: 'p1', name: 'R', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] } })).resolves.toMatchObject({ id: 'r1' });
     expect(calls.map((call) => call.url)).toEqual([
       '/dsh-invest/trading/accounts', '/dsh-invest/trading/accounts/a1', '/dsh-invest/trading/strategies',
       '/dsh-invest/trading/strategies/p1/attach', '/dsh-invest/trading/strategies/p1/detach',
@@ -122,7 +122,7 @@ it('posts account/strategy/run and reads the run back', async () => {
   });
 
   it('maps run lifecycle endpoints and order placement', async () => {
-    const { api, calls } = apiWith({ run: { id: 'r1', strategyId: 'p1', execution: { kind: 'paper', accountId: 'a1' } }, ok: true });
+    const { api, calls } = apiWith({ run: { id: 'r1', strategyId: 'p1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] } }, ok: true });
     await api.startRun('r1', 'allowed-once');
     await api.startRun('r1');
     await api.pauseRun('r1');
@@ -158,7 +158,7 @@ it('posts account/strategy/run and reads the run back', async () => {
 
   it('rejects a run response without a run and falls back on an HTTP message', async () => {
     const missing = apiWith({ ok: true });
-    await expect(missing.api.createRun({ strategyId: 'p', name: 'R', execution: { kind: 'paper', accountId: 'a' } })).rejects.toThrow('缺 run');
+    await expect(missing.api.createRun({ strategyId: 'p', name: 'R', execution: { kind: 'paper', accounts: [{ accountId: 'a', executorId: 'paper:binance:spot', initialCash: 1000 }] } })).rejects.toThrow('缺 run');
     const noMessage = apiWith({ code: 'nope' }, { ok: false, status: 500 });
     await expect(noMessage.api.stopRun('r1')).rejects.toThrow('HTTP 500');
   });
@@ -301,13 +301,6 @@ it('posts account/strategy/run and reads the run back', async () => {
     await expect(apiWith({ synced: 'x' }).api.syncOrders?.('r1')).resolves.toEqual({ synced: 0, failures: [] });
   });
 
-  it('reads a funding rate and rejects a malformed response', async () => {
-    const { api, calls } = apiWith({ funding: { instrumentId: 'BTC/USDT', rate: 0.0001, markPrice: 100, nextFundingTime: 5 } });
-    await expect(api.funding?.('BTC/USDT', 'a1')).resolves.toEqual({ instrumentId: 'BTC/USDT', rate: 0.0001, markPrice: 100, nextFundingTime: 5 });
-    expect(calls[0]?.url).toBe('/dsh-invest/trading/funding?instrumentId=BTC%2FUSDT&accountId=a1');
-    await expect(apiWith({ funding: { rate: 'x' } }).api.funding?.('BTC/USDT')).rejects.toThrow('资金费率响应形状不符');
-    await expect(apiWith({}).api.funding?.('BTC/USDT')).rejects.toThrow('资金费率响应形状不符');
-  });
 
   it('reads account positions', async () => {
     const { api } = apiWith({ positions: [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 2, markPrice: 3, notional: 3 }] });

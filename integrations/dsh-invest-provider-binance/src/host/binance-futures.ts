@@ -21,7 +21,6 @@
  */
 
 import type {
-  FundingView,
   HoldingView,
   OrderIntent,
   OrderStatusView,
@@ -495,22 +494,6 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       };
     },
 
-    async funding(account: TradingAccount, instrumentId: string): Promise<FundingView> {
-      // premiumIndex 是公开端点:不签名也能读,所以没有密钥时仍能看到资金费率。
-      const symbol = binanceSymbol(instrumentId);
-      const body = await rest.request(account, 'GET', '/fapi/v1/premiumIndex', { symbol });
-      const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
-      const rate = rest.numberField(record, 'lastFundingRate');
-      if (rate === undefined) throw new Error('binance-funding-unavailable');
-      const markPrice = rest.numberField(record, 'markPrice');
-      const nextFundingTime = rest.numberField(record, 'nextFundingTime');
-      return {
-        instrumentId,
-        rate,
-        ...(markPrice === undefined ? {} : { markPrice }),
-        ...(nextFundingTime === undefined ? {} : { nextFundingTime }),
-      };
-    },
 
     async snapshot(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<{ cash: number; positions: readonly HoldingView[]; equity: number }> {
       const credentials = rest.credentialsOf(account, supplied);

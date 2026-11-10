@@ -346,9 +346,11 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
           * 下载入口与当前停在哪个视图无关:它是**工作区级**的另一页(同一 tab 正文里
           * 的局部视图),不在策略列表/详情/Run 的层级里。
           */}
-        <button ref={downloadsButtonRef} type="button" className="dsh-invest-workspace-action" data-testid="trading-downloads" data-action="downloads" onClick={() => { onAction('downloads'); }}>
-          <Download size={12} aria-hidden="true" />{t('downloads.entry')}
-        </button>
+        {view.kind === 'list' ? (
+          <button ref={downloadsButtonRef} type="button" className="dsh-invest-workspace-action" data-testid="trading-downloads" data-action="downloads" onClick={() => { onAction('downloads'); }}>
+            <Download size={12} aria-hidden="true" />{t('downloads.entry')}
+          </button>
+        ) : null}
         {view.kind === 'list' ? (
           <button type="button" className="dsh-invest-workspace-action is-primary" data-testid="trading-new-strategy" onClick={() => { onAction('new-strategy'); }}>
             <Plus size={12} aria-hidden="true" />{t('trading.workspace.newStrategy')}

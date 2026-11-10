@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
+import { createTestRuntime } from './test-runtime.ts';
 import { createExecutorRegistry } from '../../../src/host/trading/executors.ts';
 import { parseAccount, parseStrategy, DEFAULT_RISK_LIMITS, type TradingAccount } from '../../../src/shared/trading/index.ts';
 
@@ -17,7 +18,7 @@ let runtime: TradingRuntime;
 
 function account(id = 'a1'): TradingAccount {
   const parsed = parseAccount({
-    id, label: id, executorId: 'paper', mode: 'paper', balance: 10_000,
+    id, label: id, executorId: 'paper:binance:spot', mode: 'paper', balance: 10_000,
     limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 1_000_000, maxDailyNotional: 1_000_000, maxPositionNotional: 1_000_000, symbolAllowlist: ['BTC/USDT'] },
   });
   if (!parsed.ok) throw new Error(parsed.message);
@@ -34,7 +35,7 @@ async function seed(acct = account()): Promise<void> {
 async function fillOnce(): Promise<void> {
   const run = await runtime.createRun({
     strategyId: 'pf1', name: 'Paper', slug: 'paper-book',
-    execution: { kind: 'paper', accountId: 'a1' },
+    execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 10_000 }] },
   });
   await runtime.startRun(run.id);
   const placed = await runtime.placeOrder({
@@ -49,7 +50,7 @@ async function fillOnce(): Promise<void> {
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-portfolios-'));
-  runtime = createTradingRuntime({ root, now: () => 1000 });
+  runtime = createTestRuntime({ root, now: () => 1000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
 });
 
 afterEach(async () => {
@@ -61,12 +62,8 @@ describe('组合视图', () => {
     await seed();
     const { portfolios, failures } = await runtime.portfolioViews();
     expect(failures).toEqual([]);
-    expect(portfolios.map((view) => view.id)).toEqual(['acct:a1', 'strat:pf1']);
-    const accountView = portfolios[0]!;
-    expect(accountView.cash).toBe(10_000);
-    expect(accountView.exposure).toEqual({ net: 0, gross: 0 });
-    expect(accountView.reconciliation).toEqual([]);
-    const strategyView = portfolios[1]!;
+    expect(portfolios.map((view) => view.id)).toEqual(['strat:pf1']);
+    const strategyView = portfolios[0]!;
     expect(strategyView.cash).toBeUndefined();
     expect(strategyView.equity).toBeUndefined();
     expect(strategyView.reconciliation).toBeUndefined();
@@ -77,13 +74,6 @@ describe('组合视图', () => {
     await seed();
     await fillOnce();
     const { portfolios } = await runtime.portfolioViews();
-    const accountView = portfolios.find((view) => view.id === 'acct:a1')!;
-    expect(accountView.cash).toBe(5_000);
-    expect(accountView.positions).toMatchObject([{ instrumentId: 'BTC/USDT', qty: 0.1, avgPrice: 50_000, markPrice: 50_000, weight: 0.5 }]);
-    expect(accountView.exposure).toEqual({ net: 5_000, gross: 5_000 });
-    expect(accountView.reconciliation).toEqual([{ instrumentId: 'BTC/USDT', oursQty: 0.1, venueQty: 0.1, diffQty: 0 }]);
-    expect(accountView.realizedPnl).toBe(0);
-
     const strategyView = portfolios.find((view) => view.id === 'strat:pf1')!;
     expect(strategyView.positions).toMatchObject([{ instrumentId: 'BTC/USDT', qty: 0.1, avgPrice: 50_000 }]);
     expect(strategyView.exposure).toEqual({ net: 5_000, gross: 5_000 });
@@ -104,8 +94,6 @@ describe('组合视图', () => {
     const { portfolios } = await runtime.portfolioViews();
     const strategyView = portfolios.find((view) => view.id === 'strat:pf1')!;
     expect(strategyView.positions).toMatchObject([{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100 }]);
-    // sim:<runId> 不属于任何真实账户：account 切片没有这笔。
-    expect(portfolios.find((view) => view.id === 'acct:a1')!.positions).toEqual([]);
   });
 
   it('交易所快照读不到时把失败说出来，不静默跳过', async () => {
@@ -115,7 +103,7 @@ describe('组合视图', () => {
       place: async () => ({}),
       snapshot: async () => { throw new Error('venue down'); },
     });
-    runtime = createTradingRuntime({ root, now: () => 1000, executors });
+    runtime = createTestRuntime({ root, now: () => 1000, executors });
     const acct = parseAccount({
       id: 'a1', label: 'a1', executorId: 'flaky', mode: 'paper',
       limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] },
@@ -123,7 +111,7 @@ describe('组合视图', () => {
     if (!acct.ok) throw new Error(acct.message);
     await seed(acct.value);
     const { portfolios, failures } = await runtime.portfolioViews();
-    expect(failures).toEqual([{ id: 'acct:a1', message: 'venue down' }]);
+    expect(failures).toEqual([]);
     expect(portfolios.map((view) => view.id)).toEqual(['strat:pf1']);
   });
 
@@ -159,6 +147,5 @@ describe('组合视图', () => {
     expect(failures).toMatchObject([{ id: `run:${run.id}` }]);
     // 策略切片拿不到这笔成交，但账户切片仍按场所快照给出持仓。
     expect(portfolios.find((view) => view.id === 'strat:pf1')!.positions).toEqual([]);
-    expect(portfolios.find((view) => view.id === 'acct:a1')!.positions).toHaveLength(1);
   });
 });

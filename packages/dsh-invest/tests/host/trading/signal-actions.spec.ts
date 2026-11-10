@@ -6,6 +6,7 @@ import { createBroker } from '../../../src/host/actions/broker.ts';
 import { createActionRegistry } from '../../../src/host/actions/registry.ts';
 import { registerTradingActions } from '../../../src/host/trading/actions.ts';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
+import { createTestRuntime } from './test-runtime.ts';
 import type { ActionResult } from '../../../src/shared/actions.ts';
 import { DEFAULT_RISK_LIMITS } from '../../../src/shared/trading/index.ts';
 
@@ -28,7 +29,7 @@ let dispose: () => void;
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-signal-actions-'));
-  runtime = createTradingRuntime({ root, now: () => 1000 });
+  runtime = createTestRuntime({ root, now: () => 1000 });
   const registry = createActionRegistry();
   dispose = registerTradingActions(registry, () => runtime, {});
   broker = createBroker({ hostActions: registry, clientActions: () => [], indicatorEngines: () => [] });

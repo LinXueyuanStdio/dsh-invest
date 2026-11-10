@@ -511,16 +511,15 @@ describe('DownloadsPage 入口与页面壳', () => {
     writable.unmount();
   });
 
-  it('从详情与 Run 视图也能点进下载页(入口不只在策略列表)', async () => {
+  it('下载入口只在策略列表,详情与 Run 视图不再显示', async () => {
     const strategy = {
       id: 'main', slug: 'main', name: 'Main',
       strategy: { id: 'main', slug: 'main', name: 'Main', createdAt: 1, updatedAt: 1 },
       accounts: [],
-      runs: [{ id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 'main', execution: { kind: 'paper', accountId: 'paper' }, sessionId: '', status: 'running', riskRuleId: 'full-access', createdAt: 1 }],
+      runs: [{ id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 'main', execution: { kind: 'paper', accounts: [{ accountId: 'paper', executorId: 'paper:binance:spot', initialCash: 1000 }] }, sessionId: '', status: 'running', riskRuleId: 'full-access', createdAt: 1 }],
       dataProviderIds: [],
     };
     for (const view of [{ kind: 'strategy' as const, strategyId: 'main' }, { kind: 'run' as const, strategyId: 'main', runId: 'r1' }]) {
-      const onAction = vi.fn();
       const header = mount(
         <TradingHeader
           t={t}
@@ -529,15 +528,23 @@ describe('DownloadsPage 入口与页面壳', () => {
           strategy={strategy as never}
           run={strategy.runs[0] as never}
           onNavigate={vi.fn()}
-          onAction={onAction}
+          onAction={vi.fn()}
         />,
       );
-      const entry = header.query('button[data-action="downloads"]');
-      expect(entry, view.kind).not.toBeNull();
-      await flush(() => { (entry as HTMLButtonElement).click(); });
-      expect(onAction).toHaveBeenCalledWith('downloads');
+      expect(header.query('button[data-action="downloads"]'), view.kind).toBeNull();
       header.unmount();
     }
+    const list = mount(
+      <TradingHeader
+        t={t}
+        view={{ kind: 'list' }}
+        strategies={[strategy as never]}
+        onNavigate={vi.fn()}
+        onAction={vi.fn()}
+      />,
+    );
+    expect(list.query('button[data-action="downloads"]')).not.toBeNull();
+    list.unmount();
   });
 });
 

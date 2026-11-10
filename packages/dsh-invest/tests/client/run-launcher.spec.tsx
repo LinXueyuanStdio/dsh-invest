@@ -50,7 +50,7 @@ const RESULT = {
 
 function account(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper',
+    id: 'a1', label: 'Binance testnet', executorId: 'testnet:binance:spot', mode: 'testnet',
     defaultRiskRuleId: 'full-access',
     createdAt: 1, updatedAt: 1,
     ...overrides,
@@ -60,7 +60,7 @@ function account(overrides: Record<string, unknown> = {}): Record<string, unknow
 function strategyOf(overrides: Record<string, unknown> = {}): StrategyView {
   return {
     id: 'p1', slug: 'main', name: 'Main', strategy: { id: 'p1', riskRuleConfig: { limits: { symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 1000 } } },
-    accounts: [account(), account({ id: 'a2', label: 'Binance testnet', mode: 'testnet', defaultRiskRuleId: 'human-approval' })],
+    accounts: [account(), account({ id: 'a2', label: 'Binance live', mode: 'live', defaultRiskRuleId: 'human-approval' })],
     runs: [], dataProviderIds: ['binance'],
     ...overrides,
   } as unknown as StrategyView;
@@ -131,13 +131,16 @@ describe('RunLauncher', () => {
     view.unmount();
   });
 
-  test('shows the strategy accounts read-only and starts a paper run without a confirmation', async () => {
+  test('starts a paper run from a paper executor without a confirmation', async () => {
     const createRun = vi.fn(async () => ({ id: 'run-new' }));
     const startRun = vi.fn(async () => ({ id: 'run-new' }));
     const onStarted = vi.fn();
-    const view = mountDialog(<RunLauncher t={t} api={api({ createRun, startRun })} strategy={strategyOf()} onClose={vi.fn()} onStarted={onStarted} />);
+    const listExecutors = vi.fn(async () => ([
+      { id: 'paper:binance:usdm', modes: ['paper'], mode: 'paper', market: 'perp' },
+    ]));
+    const view = mountDialog(<RunLauncher t={t} api={api({ createRun, startRun, listExecutors })} strategy={strategyOf()} onClose={vi.fn()} onStarted={onStarted} />);
     await flush(() => {});
-    // 账户来自策略配置:两枚 chips,第一枚是实际执行账户,没有可点的选择按钮。
+    // 账户来自策略配置:两枚 chips,没有可点的选择按钮。
     expect(view.queryAll('.dsh-invest-run-account')).toHaveLength(2);
     expect(view.query('[data-account="a1"]')?.getAttribute('data-active')).toBe('true');
     expect(view.text()).toContain('trading.run.accountFromStrategy');
@@ -147,10 +150,44 @@ describe('RunLauncher', () => {
     expect(view.query('[data-check="engine"]')).toBeNull();
     expect(view.query('[data-check="account"]')?.getAttribute('data-ok')).toBe('true');
 
+    // 选择 paper 执行器;起始资金默认 10000。
+    await flush(() => { setInput(view.query('[data-testid="run-paper-executor"]') as HTMLSelectElement, 'paper:binance:usdm'); });
+    expect(view.query('[data-testid="run-paper-cash"]')).not.toBeNull();
     await flush(() => { (view.query('.dsh-invest-run-start') as HTMLButtonElement).click(); });
-    expect(createRun).toHaveBeenCalledWith({ strategyId: 'p1', execution: { kind: 'paper', accountId: 'a1' }, name: 'Main · Run 1', riskRuleId: 'full-access', riskRuleConfig: { limits: { symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 1000 } } });
+    expect(createRun).toHaveBeenCalledWith({
+      strategyId: 'p1',
+      execution: { kind: 'paper', accounts: [{ executorId: 'paper:binance:usdm', initialCash: 10000 }] },
+      name: 'Main · Run 1',
+      riskRuleId: 'full-access',
+      riskRuleConfig: { limits: { symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 1000 } },
+    });
     expect(startRun).toHaveBeenCalledWith('run-new');
     expect(onStarted).toHaveBeenCalledWith('run-new');
+    view.unmount();
+  });
+
+  test('selects multiple paper markets and sends one account list', async () => {
+    const createRun = vi.fn(async () => ({ id: 'run-multi' }));
+    const listExecutors = vi.fn(async () => [
+      { id: 'paper:binance:spot', modes: ['paper'], mode: 'paper', market: 'spot' },
+      { id: 'paper:binance:usdm', modes: ['paper'], mode: 'paper', market: 'perp' },
+    ]);
+    const view = mountDialog(<RunLauncher t={t} api={api({ createRun, listExecutors })} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
+    await flush(() => {});
+    const select = view.query('[data-testid="run-paper-executor"]') as HTMLSelectElement;
+    for (const option of Array.from(select.options)) option.selected = true;
+    await flush(() => { select.dispatchEvent(new Event('change', { bubbles: true })); });
+    await flush(() => { setInput(view.query('[data-testid="run-paper-cash"]') as HTMLInputElement, '2500'); setInput(view.query('[data-testid="run-paper-leverage"]') as HTMLInputElement, '3'); });
+    await flush(() => { (view.query('.dsh-invest-run-start') as HTMLButtonElement).click(); });
+    expect(createRun).toHaveBeenCalledWith(expect.objectContaining({
+      execution: {
+        kind: 'paper',
+        accounts: [
+          { executorId: 'paper:binance:spot', initialCash: 2500 },
+          { executorId: 'paper:binance:usdm', initialCash: 2500, leverage: 3 },
+        ],
+      },
+    }));
     view.unmount();
   });
 
@@ -306,7 +343,7 @@ describe('RunLauncher', () => {
     expect(view.query('[data-check="engine"]')?.textContent).toContain('Built-in spot');
     // 数据源/账户/标的都来自策略;右侧没有重新选择的控件。
     expect(view.query('[data-check="source"]')?.textContent).toContain('BINANCE');
-    expect(view.query('[data-check="account"]')?.textContent).toContain('Paper');
+    expect(view.query('[data-check="account"]')?.textContent).toContain('Binance testnet');
     expect(view.query('[data-check="instrument"]')?.getAttribute('data-ok')).toBe('true');
     expect(view.query('[data-check="range"]')?.getAttribute('data-ok')).toBe('true');
     expect(view.query('[data-check="source"] select')).toBeNull();

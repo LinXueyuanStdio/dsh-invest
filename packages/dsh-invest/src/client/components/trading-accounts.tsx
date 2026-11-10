@@ -32,7 +32,6 @@ export interface TradingAccountsProps {
 }
 
 /** paper 账户的默认起始现金;界面上是可改的输入,不是一个隐形常量。 */
-const DEFAULT_PAPER_BALANCE = '10000';
 
 /** 密钥字段的当前输入。 */
 type Secrets = Record<string, string>;
@@ -369,7 +368,6 @@ export function TradingAccounts({ t, api, onChanged, onOpenExchange }: TradingAc
   const [mode, setMode] = useState<TradingAccount['mode']>('paper');
   const [risk, setRisk] = useState('full-access');
   const [credentials, setCredentials] = useState<Secrets>({});
-  const [balance, setBalance] = useState(DEFAULT_PAPER_BALANCE);
   const [leverage, setLeverage] = useState('');
   const [marginMode, setMarginMode] = useState<'inherit' | 'cross' | 'isolated'>('inherit');
 
@@ -476,7 +474,6 @@ export function TradingAccounts({ t, api, onChanged, onOpenExchange }: TradingAc
     setMode(nextMode);
     setLabel('');
     setCredentials({});
-    setBalance(DEFAULT_PAPER_BALANCE);
     setLeverage('');
     setMarginMode('inherit');
     setRisk(nextMode === 'live' ? 'human-approval' : 'full-access');
@@ -486,24 +483,25 @@ export function TradingAccounts({ t, api, onChanged, onOpenExchange }: TradingAc
     setConnect(undefined);
     setLabel('');
     setCredentials({});
-    setBalance(DEFAULT_PAPER_BALANCE);
     setLeverage('');
     setMarginMode('inherit');
   }
 
-  const orderedExecutors = [...executors].sort((a, b) => a.id.startsWith('paper') ? -1 : b.id.startsWith('paper') ? 1 : a.id.localeCompare(b.id));
+  /*
+   * paper 没有全局账户：paper 执行器只作为 Run 的后端，不出现在账户连接/新建里。
+   * 每条 Run 的纸面账户由 host 在创建 Run 时生成，账户列表里看不到。
+   */
+  const accountExecutors = executors.filter((item) =>
+    item.mode !== 'paper' && item.id !== 'paper' && !item.id.startsWith('paper:'));
+  const orderedExecutors = [...accountExecutors].sort((a, b) => a.id.localeCompare(b.id));
   const autoId = suggestAccountId(label, connect?.id ?? 'account', accounts.map((account) => account.id));
   const missingRequired = fieldsOf(connect).some((field) => field.required === true && (credentials[field.key] ?? '').trim() === '');
-  // 纸面账户的起始现金是**输入**,不是常量:它决定 Equity/Cash 的起点。
-  const balanceNumber = Number(balance);
-  const balanceOk = mode !== 'paper' || (Number.isFinite(balanceNumber) && balanceNumber > 0);
 
   function create(event: FormEvent): void {
     event.preventDefault();
     if (label.trim() === '') { setError(t('trading.account.idRequired')); return; }
     const input: CreateAccountInput = {
       id: autoId, label: label.trim(), executorId: connect!.id, mode,
-      ...(mode === 'paper' ? { balance: balanceNumber } : {}),
       ...(connect!.market === 'perp' && leverage.trim() !== '' ? { leverage: Number(leverage) } : {}),
       ...(connect!.market === 'perp' && marginMode !== 'inherit' ? { marginMode } : {}),
       defaultRiskRuleId: risk,
@@ -633,12 +631,6 @@ export function TradingAccounts({ t, api, onChanged, onOpenExchange }: TradingAc
                   {connect.modes.map((value) => <option key={value} value={value}>{value}</option>)}
                 </select>
               </label>
-              {/* 起始现金是纸面账户的输入;testnet/live 的余额由交易所给出,不问。 */}
-              {mode === 'paper' ? (
-                <label className="dsh-invest-connect-field"><span>{t('trading.account.balance')}</span>
-                  <input data-testid="account-balance" aria-label={t('trading.account.balance')} title={t('trading.account.balanceHint')} inputMode="decimal" value={balance} onChange={(event) => { setBalance(event.target.value); }} />
-                </label>
-              ) : null}
               {connect.market === 'perp' ? (
                 <>
                   <label className="dsh-invest-connect-field"><span>{t('trading.account.leverage')}</span>
@@ -678,7 +670,7 @@ export function TradingAccounts({ t, api, onChanged, onOpenExchange }: TradingAc
             {mode === 'live' ? <p className="dsh-invest-connect-live"><ShieldAlert size={14} aria-hidden="true" /> {t('trading.connect.liveWarning')}</p> : null}
             </div>
             <footer className="dsh-invest-connect-footer">
-              <button data-testid="account-create" className="dsh-invest-connect-submit" type="submit" disabled={busy || label.trim() === '' || missingRequired || !balanceOk || (connect.market === 'perp' && leverage.trim() !== '' && !(Number(leverage) >= 1 && Number(leverage) <= 125))}>{busy ? t('trading.connect.connecting') : t('trading.provider.connect')}</button>
+              <button data-testid="account-create" className="dsh-invest-connect-submit" type="submit" disabled={busy || label.trim() === '' || missingRequired || (connect.market === 'perp' && leverage.trim() !== '' && !(Number(leverage) >= 1 && Number(leverage) <= 125))}>{busy ? t('trading.connect.connecting') : t('trading.provider.connect')}</button>
               <button type="button" className="dsh-invest-connect-later" onClick={closeConnect}>{t('trading.connect.close')}</button>
             </footer>
           </form>

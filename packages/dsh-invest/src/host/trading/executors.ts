@@ -8,7 +8,7 @@
  * @module dsh-invest/host/trading/executors
  */
 
-import type { AccountState, CredentialField, ExecutionMode, FundingView, OrderIntent, OrderStatusView, OrderType, HoldingView, RestingOrder, TradingAccount } from '../../shared/trading/index.ts';
+import type { AccountState, CredentialField, ExecutionMode, OrderIntent, OrderStatusView, OrderType, HoldingView, RestingOrder, TradingAccount } from '../../shared/trading/index.ts';
 import type { LiveSocket } from '../feed/live.ts';
 import { describeError } from '../../shared/errors.ts';
 import type { EgressFetch } from '../feed/egress.ts';
@@ -51,14 +51,10 @@ export interface TradingExecutor {
   /**
    * 是否出现在 `/executors` 的“可新建”列表里。
    *
-   * 内置的 legacy `paper` 只为已有账户/历史 Run 保留，不能新建；它仍然要能被
-   * runtime 找到，所以不能从注册表删掉，只能标成 false 由路由过滤。
+   * 插件可以用它把执行器从可新建列表里隐藏，但保留给已有账户/历史 Run ——
+   * runtime 仍然要能找到它，所以不能从注册表删掉，只能由路由过滤。
    */
   readonly selectable?: boolean;
-  /**
-   * 可选：读某个标的的资金费率/标记价。衍生品才有；没有它界面就不画这一行。
-   */
-  funding?(account: TradingAccount, instrumentId: string, credentials?: Readonly<Record<string, string>>): Promise<FundingView>;
   /**
    * 提交订单。
    *
@@ -82,6 +78,33 @@ export interface TradingExecutor {
    * 敞口，不是买下的资产）。缺省时运行时按现货口径 `cash + Σ notional` 汇总。
    */
   snapshot?(account: TradingAccount, credentials?: Readonly<Record<string, string>>): Promise<{ cash: number; positions: readonly HoldingView[]; equity?: number }>;
+  /**
+   * 可选：**某一条 Run** 的账户快照。
+   *
+   * 有些执行器的账本按 Run 存（例如 paper），而 `snapshot` 只答「账户当前状态」。
+   * 当宿主明确点名一条 Run（Run 详情页、`result.json` 采样）时优先用它。
+   * testnet/live 不需要实现：交易所的账户状态不分 Run。
+   */
+  snapshotRun?(account: TradingAccount, runId: string, credentials?: Readonly<Record<string, string>>): Promise<{ cash: number; positions: readonly HoldingView[]; equity?: number }>;
+  /**
+   * 可选：账本由执行器持有时，返回一条 Run 的**当前状态**（可 JSON 序列化）。
+   *
+   * 核心不解释这个 blob，只把它写进该 Run 的 `checkpoint.json` 的 `state`；
+   * 恢复时原样交回 {@link restoreState}。这就是「账本在 Run 目录、计算在执行器」
+   * 的接缝：paper 的现金/持仓/资金费游标都归执行器，落盘归核心。
+   *
+   * 只给按 Run 记账的执行器（paper）实现；live/testnet 的状态在交易所。
+   * @param runId - 要读的 Run。
+   * @returns 可序列化状态；还没有账本时 `undefined`。
+   */
+  readState?(runId: string): unknown;
+  /**
+   * 可选：恢复 {@link readState} 写下的状态。
+   *
+   * 宿主重启后、Run 处于 `interrupted` 时调用；实现方应当只接受自己写过的形状，
+   * 坏数据必须抛错，不能静默清空一本可能有仓位的账。
+   */
+  restoreState?(runId: string, state: unknown): void;
   /** 可选：真实账户的未成交订单。 */
   openOrders?(account: TradingAccount, credentials?: Readonly<Record<string, string>>): Promise<readonly unknown[]>;
   /** 可选：撤单；paper 立即成交，没有可撤订单。 */
@@ -119,6 +142,54 @@ export interface ExecutorAccountEvent {
   readonly clientOrderId?: string;
 }
 
+/** 一根已安装的历史 bar（paper 撮合与估值用）。 */
+export interface PaperBar {
+  readonly at: number;
+  readonly open: number;
+  readonly high: number;
+  readonly low: number;
+  readonly close: number;
+}
+
+/** 一个标的的交易精度/最小下单约束（湖的 `instrument.json`）。 */
+export interface PaperInstrument {
+  readonly tickSize?: number;
+  readonly stepSize?: number;
+  readonly minQty?: number;
+  readonly minNotional?: number;
+  readonly pricePrecision?: number;
+  readonly quantityPrecision?: number;
+}
+
+/** 一条本地资金费结算记录（湖的 funding 序列）。 */
+export interface PaperFundingRecord {
+  readonly at: number;
+  readonly rate: number;
+  readonly markPrice?: number;
+}
+
+/**
+ * paper 执行器的**数据面**：只读本地湖，不出网。
+ *
+ * 为什么由宿主提供而不是执行器自己读：湖的存储格式、序列键与回填规则都属于
+ * 数据平面；执行器只该关心「这个标的最后一根 bar 是什么」「这段时间结算了几笔
+ * 资金费」。缺省（湖没起来/没安装）时返回 undefined，由执行器决定降级方式。
+ */
+export interface PaperMarketData {
+  /** 已安装的最后一根 trade bar；没有数据时 undefined。 */
+  bar(venue: string, marketType: string, instrumentId: string): Promise<PaperBar | undefined>;
+  /** 标的的 tick/step/minNotional；没有 instrument.json 时 undefined（不做取整）。 */
+  instrument(venue: string, marketType: string, instrumentId: string): Promise<PaperInstrument | undefined>;
+  /** 本地资金费记录；没有驱动/未回填时 undefined。 */
+  funding(
+    venue: string,
+    marketType: string,
+    instrumentId: string,
+    from: number,
+    to: number,
+  ): Promise<readonly PaperFundingRecord[] | undefined>;
+}
+
 /**
  * 一个工作区的执行器作用域。
  *
@@ -130,6 +201,13 @@ export interface ExecutorScope {
   /** 按账户所属连接(或全局)解析出站面。 */
   egress(connectionId?: string): Promise<EgressFetch>;
   readonly now: () => number;
+  /**
+   * paper 执行器的本地数据面（湖）。没有湖/未安装时缺省。
+   *
+   * 这里是**数据**不是计算：宿主只回答「哪根 bar、哪几条资金费」，手续费、保证金、
+   * 资金费怎么入账仍然在 paper 执行器里。
+   */
+  readonly paper?: PaperMarketData;
   /**
    * 建一条 WebSocket（已按工作区设置应用代理）。
    *

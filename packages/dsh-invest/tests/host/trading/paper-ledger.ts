@@ -1,8 +1,8 @@
 /**
  * 内置 paper 执行器：确定性、无 IO、立即成交。
  *
- * 状态按 **Run** 记账，不按账户：一次 paper Run 就是一次独立的模拟。账本**不落
- * 单独的 paper.json** —— 当前现金/持仓写在 `checkpoint.json` 的 `state` 里，
+ * 状态按 **Run** 记账，不按账户：一次 paper Run 就是一次独立的模拟，账户也是
+ * 创建 Run 时生成的那一个。账本**不落单独的 paper.json** —— 当前现金/持仓写在 `checkpoint.json` 的 `state` 里，
  * 历史成交在 `transaction.csv`；旧 checkpoint 没有 `state` 时才由 runtime 重放
  * 成交补齐。同一个 paper 账户上的两次 Run 因此互不继承现金/持仓 —— 账户只是
  * 起始资金与限额的配置，不是一本跨 Run 的模拟账。
@@ -10,11 +10,11 @@
  * 它只做“本地撮合”这一件事：限价单按 `limitPrice` 成交，买卖更新现金与持仓。
  * 重复的 `clientOrderId` 返回第一次的成交，不产生第二笔。
  *
- * @module dsh-invest/host/trading/paper
+ * @module tests/host/trading/paper-ledger
  */
 
-import { orderPrice } from '../../shared/trading/index.ts';
-import type { OrderIntent, TradingAccount } from '../../shared/trading/index.ts';
+import { orderPrice } from '../../../src/shared/trading/index.ts';
+import type { OrderIntent, TradingAccount } from '../../../src/shared/trading/index.ts';
 
 /** 一笔成交。 */
 export interface PaperFill {

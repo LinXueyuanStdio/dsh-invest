@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **本地模拟盘执行器**:新增 `paper:binance:spot` / `paper:binance:usdm`（现货与永续是**两个独立实现**，不共用账户/费用模型）。它们实现核心的
+  `TradingExecutor`，但账本**按 Run** 由执行器在内存计算、核心写进该 Run 的
+  `checkpoint.json`；价格与资金费只读本地湖，不拉线上行情。永续带保证金检查、
+  固定档费率与资金费结算(多头付/空头收)，现货保持只做多、零费率。核心只认接口，
+  不感知 `fundingRate` 这类交易所细节。
+- 核心 `TradingExecutor` 增加可选 `snapshotRun`：按 Run 记账的 paper 执行器可以回答
+  「点名的这条 Run」的账户快照；核心不再为自持账本的 paper 账户另建内存纸面账。
+
 - 增加 `locale/en.json` 与 `locale/zh.json`:插件页「包含的组件」里这一行的开关标题与
   说明改成可读文案(缺元数据时 DSH 会回退成包名)。
 

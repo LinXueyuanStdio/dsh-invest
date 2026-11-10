@@ -22,8 +22,8 @@ import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { RefreshCw, X } from 'lucide-react';
 import type { BacktestCostEstimate, BacktestEngineInfo, BacktestRunResult } from '../../shared/backtest/engines.ts';
 import type { Translate } from '../i18n.ts';
-import type { TradingApi } from '../trading-api.ts';
-import { riskLimitsOf, type TradingAccount } from '../../shared/trading/index.ts';
+import type { ExecutorInfo, TradingApi } from '../trading-api.ts';
+import { riskLimitsOf, executionForAccount, type CreateRunExecution, type TradingAccount } from '../../shared/trading/index.ts';
 import { messageOf } from '../trading-errors.ts';
 import type { StrategyView } from '../trading-workspace.ts';
 import { sourceLabel } from '../trading-format.ts';
@@ -97,10 +97,19 @@ function checkLabelOf(t: Translate, id: RunLauncherCheck['id']): string {
  * @returns 对话框。
  */
 export function RunLauncher({ t, api, strategy, accounts: providedAccounts, mode: initialMode = 'live', onClose, onStarted }: RunLauncherProps): ReactElement {
-  const accounts = providedAccounts ?? strategy.accounts;
+  // 账户列表里没有 paper：paper 的账本属于每条 Run，不在这里选全局账户。
+  const accounts = (providedAccounts ?? strategy.accounts).filter((item) => item.mode !== 'paper');
   const [mode, setMode] = useState<RunLauncherMode>(initialMode);
   /* 默认选策略上一次用过的账户;没有 Run 的新策略退回账户列表第一个。 */
   const [selectedAccountId, setSelectedAccountId] = useState<string>(() => strategy.accounts[0]?.id ?? (providedAccounts ?? [])[0]?.id ?? '');
+  /**
+   * paper 的账户属于每条 Run，所以这里选的是**执行后端**与起始资金，而不是一个
+   * 全局 paper 账户；选中后由 host 在创建 Run 时生成隐藏的 `paper:<runId>`。
+   */
+  const [paperExecutors, setPaperExecutors] = useState<readonly ExecutorInfo[]>([]);
+  const [paperExecutorIds, setPaperExecutorIds] = useState<readonly string[]>([]);
+  const [paperCash, setPaperCash] = useState('10000');
+  const [paperLeverage, setPaperLeverage] = useState('');
   const [engines, setEngines] = useState<readonly BacktestEngineInfo[]>([]);
   const [cash, setCash] = useState('10000');
   const [timeframe, setTimeframe] = useState('1h');
@@ -138,8 +147,23 @@ export function RunLauncher({ t, api, strategy, accounts: providedAccounts, mode
    */
   const sources = [...new Set(strategy.dataProviderIds.map((id) => id.trim().toUpperCase()).filter((id) => id !== ''))];
   const engine = engines.find((item) => sources.length > 0 && sources.every((entry) => item.sources.includes(entry)));
+  useEffect(() => {
+    if (typeof api.listExecutors !== 'function') return undefined;
+    let alive = true;
+    void api.listExecutors().then((list) => {
+      if (alive) setPaperExecutors(list.filter((item) => (item.mode ?? item.id.split(':')[0]) === 'paper'));
+    }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [api]);
   // 账户是 Run 的执行目标:用户在这里选,默认沿用策略上一次用过的那个。
   const account = accounts.find((item) => item.id === selectedAccountId) ?? accounts[0];
+  const paperSelected = paperExecutors.filter((item) => paperExecutorIds.includes(item.id));
+  const paperExecutor = paperSelected[0];
+  const paperHasPerp = paperSelected.some((item) => item.market === 'perp');
+  const paperTarget = paperSelected.length > 0;
+  const paperCashOk = !paperTarget || Number(paperCash) > 0;
+  const paperLeverageOk = !paperTarget || !paperHasPerp
+    || paperLeverage.trim() === '' || (Number(paperLeverage) >= 1 && Number(paperLeverage) <= 125);
   const instrument = riskLimitsOf(strategy.strategy.riskRuleConfig).symbolAllowlist[0];
   const from = instantOf(startDate, false);
   const to = instantOf(endDate, true);
@@ -149,10 +173,12 @@ export function RunLauncher({ t, api, strategy, accounts: providedAccounts, mode
     && api.readBars !== undefined
     && (api.runBacktestAsRun !== undefined || api.runBacktest !== undefined)
     && datesOk && cashOk;
-  const canStart = account !== undefined && createdRunId === undefined && !busy;
+  const canStart = (account !== undefined || paperTarget) && createdRunId === undefined && !busy
+    && paperCashOk && paperLeverageOk;
   /* 与 host 的判据逐字一致:只有 live + autonomous 才需要 allowed-once。 */
-  const riskRuleId = strategy.strategy.riskRuleId ?? account?.defaultRiskRuleId;
-  const needsLiveApproval = account !== undefined && account.mode === 'live' && riskRuleId === 'full-access';
+  const riskRuleId = strategy.strategy.riskRuleId ?? account?.defaultRiskRuleId ?? (paperTarget ? 'full-access' : undefined);
+  const needsLiveApproval = !paperTarget && account !== undefined && account.mode === 'live' && riskRuleId === 'full-access';
+  const hasTarget = account !== undefined || paperTarget;
 
   /*
    * 估算跟着「哪一个引擎覆盖这一组数据源」走;范围/刷新只决定重新问一次,不改变
@@ -183,9 +209,9 @@ export function RunLauncher({ t, api, strategy, accounts: providedAccounts, mode
     ...(sources.length === 0
       ? [{ id: 'source' as const, ok: false, note: t('trading.run.check.noSource') }]
       : sources.map((entry) => ({ id: 'source' as const, ok: engine !== undefined, note: entry }))),
-    ...(account === undefined
-      ? [{ id: 'account' as const, ok: false, note: t('trading.run.check.noAccount') }]
-      : [{ id: 'account' as const, ok: true, note: account.label }]),
+    ...(hasTarget
+      ? [{ id: 'account' as const, ok: true, note: paperTarget ? paperSelected.map((item) => item.id).join(', ') : account!.label }]
+      : [{ id: 'account' as const, ok: false, note: t('trading.run.check.noAccount') }]),
     { id: 'instrument', ok: instrument !== undefined, note: instrument ?? t('trading.run.check.noInstrument') },
     { id: 'range', ok: datesOk, note: datesOk ? `${startDate} → ${endDate}` : t('trading.backtest.badRange') },
   ];
@@ -230,19 +256,29 @@ export function RunLauncher({ t, api, strategy, accounts: providedAccounts, mode
   }
 
   async function startRun(): Promise<void> {
-    if (account === undefined) return;
+    if (!hasTarget) return;
     setBusy(true);
     setError(undefined);
     let created: { id: string } | undefined;
     try {
+      const execution: CreateRunExecution = paperTarget
+        ? {
+          kind: 'paper',
+          accounts: paperSelected.map((target) => ({
+            executorId: target.id,
+            initialCash: Number(paperCash),
+            ...(target.market === 'perp' && paperLeverage.trim() !== '' ? { leverage: Number(paperLeverage) } : {}),
+          })),
+        }
+        : executionForAccount(account!);
       const run = await api.createRun({
         strategyId: strategy.strategy.id,
-        execution: { kind: account.mode, accountId: account.id },
+        execution,
         // 名字按「策略 + 第几条」生成:同名 Run 在同一个 Strategy 里会被 host 拒绝
         // (slug-taken),序号让它默认就是可用的。
         name: `${strategy.name} · Run ${strategy.runs.length + 1}`,
         // 策略级风控优先:用户在向导里选的模式/上限才是这个策略的执行口径。
-        riskRuleId: strategy.strategy.riskRuleId ?? account.defaultRiskRuleId,
+        riskRuleId: strategy.strategy.riskRuleId ?? account?.defaultRiskRuleId ?? 'full-access',
         ...(strategy.strategy.riskRuleConfig === undefined ? {} : { riskRuleConfig: strategy.strategy.riskRuleConfig }),
       });
       created = run;
@@ -294,9 +330,11 @@ export function RunLauncher({ t, api, strategy, accounts: providedAccounts, mode
     ? t('trading.run.check.noBars')
     : (api.runBacktestAsRun === undefined && api.runBacktest === undefined ? t('trading.run.check.noBacktest') : '');
   const disabledReason = mode === 'live'
-    ? account === undefined
+    ? !hasTarget
       ? t('trading.run.check.noAccount')
-      : needsLiveApproval && !liveApproved ? t('trading.run.confirmLive') : ''
+      : !paperCashOk ? t('trading.backtest.badCash')
+        : !paperLeverageOk ? t('trading.run.paperLeverage')
+          : needsLiveApproval && !liveApproved ? t('trading.run.confirmLive') : ''
     : !cashOk ? t('trading.backtest.badCash')
       : !datesOk ? t('trading.backtest.badRange')
         : (checks.find((check) => !check.ok)?.note ?? capabilityReason);
@@ -346,22 +384,53 @@ export function RunLauncher({ t, api, strategy, accounts: providedAccounts, mode
                   data-account={item.id}
                   data-active={item.id === account?.id ? 'true' : 'false'}
                   aria-checked={item.id === account?.id}
-                  onClick={() => { setSelectedAccountId(item.id); }}
+                  onClick={() => { setSelectedAccountId(item.id); setPaperExecutorIds([]); }}
                 >
                   {item.label}
                 </button>
               ))}
             </div>
-            {accounts.length === 0 ? <p className="dsh-invest-trade-muted">{t('trading.run.empty')}</p> : null}
+            {accounts.length === 0 && paperExecutors.length === 0 ? <p className="dsh-invest-trade-muted">{t('trading.run.empty')}</p> : null}
+            {paperExecutors.length > 0 ? (
+              <div className="dsh-invest-run-paper" data-testid="run-paper">
+                <label>
+                  <span>{t('trading.run.paper')}</span>
+                  <select
+                    data-testid="run-paper-executor"
+                    multiple
+                    size={Math.min(4, Math.max(2, paperExecutors.length))}
+                    value={[...paperExecutorIds]}
+                    onChange={(event) => { setPaperExecutorIds(Array.from(event.target.selectedOptions).map((option) => option.value)); }}
+                  >
+                    <option value="">—</option>
+                    {paperExecutors.map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
+                  </select>
+                </label>
+                {paperTarget ? (
+                  <>
+                    <label>
+                      <span>{t('trading.run.paperCash')}</span>
+                      <input data-testid="run-paper-cash" value={paperCash} onChange={(event) => { setPaperCash(event.target.value); }} inputMode="decimal" />
+                    </label>
+                    {paperHasPerp ? (
+                      <label>
+                        <span>{t('trading.run.paperLeverage')}</span>
+                        <input data-testid="run-paper-leverage" value={paperLeverage} onChange={(event) => { setPaperLeverage(event.target.value); }} inputMode="numeric" placeholder="1" />
+                      </label>
+                    ) : null}
+                  </>
+                ) : null}
+              </div>
+            ) : null}
             {/*
               * live 不需要回测引擎,所以这里只有账户这一项校验;引擎/标的那些行是回测
               * 面板的事 —— 把回测的条件画在 live 上会让人以为实盘也要先装引擎。
               */}
             <div className="dsh-invest-run-checks" role="group" aria-label={t('trading.run.checks')}>
-              <div className="dsh-invest-run-check" data-check="account" data-ok={String(account !== undefined)}>
-                <span aria-hidden="true">{account === undefined ? '!' : '✓'}</span>
+              <div className="dsh-invest-run-check" data-check="account" data-ok={String(hasTarget)}>
+                <span aria-hidden="true">{hasTarget ? '✓' : '!'}</span>
                 <span>{checkLabelOf(t, 'account')}</span>
-                <small>{account === undefined ? t('trading.run.check.noAccount') : account.label}</small>
+                <small>{hasTarget ? (paperTarget ? paperExecutor!.id : account!.label) : t('trading.run.check.noAccount')}</small>
               </div>
             </div>
             {/* 实盘 + 自动模式:启动即下单。确认必须是勾选(不是默认值),否则禁用启动。 */}

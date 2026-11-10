@@ -10,6 +10,7 @@ import {
   type OrderIntent,
   type Strategy,
   type RiskLimits,
+  type CreateRunExecution,
   type RunExecution,
   type RunStatus,
   type SymbolLeverage,
@@ -223,8 +224,58 @@ export function parseExecution(raw: unknown): Parsed<RunExecution> {
   const kind = oneOf(value.kind, EXECUTION_MODES);
   const accountId = text(value.accountId);
   if (kind === undefined) return { ok: false, message: 'run.execution.kind is invalid' };
+  if (kind === 'paper') {
+    if (!Array.isArray(value.accounts)) return { ok: false, message: 'run.execution.accounts is required' };
+    const accounts: Array<{ accountId: string; executorId: string; initialCash: number; leverage?: number; label?: string }> = [];
+    for (const rawAccount of value.accounts) {
+      if (typeof rawAccount !== 'object' || rawAccount === null) return { ok: false, message: 'run.execution.accounts item is invalid' };
+      const row = rawAccount as Record<string, unknown>;
+      const account = text(row.accountId);
+      const executorId = text(row.executorId);
+      const initialCash = amount(row.initialCash);
+      const leverage = amount(row.leverage);
+      const label = text(row.label);
+      if (account === undefined) return { ok: false, message: 'run.execution.accounts[].accountId is required' };
+      if (executorId === undefined || !executorId.startsWith('paper:')) return { ok: false, message: 'run.execution.accounts[].executorId must be a paper executor' };
+      if (initialCash === undefined || initialCash <= 0) return { ok: false, message: 'run.execution.accounts[].initialCash must be positive' };
+      if (row.leverage !== undefined && (leverage === undefined || leverage < 1 || leverage > 125)) return { ok: false, message: 'run.execution.accounts[].leverage must be 1..125' };
+      accounts.push({ accountId: account, executorId, initialCash, ...(leverage === undefined ? {} : { leverage }), ...(label === undefined ? {} : { label }) });
+    }
+    if (accounts.length === 0) return { ok: false, message: 'run.execution.accounts must not be empty' };
+    return { ok: true, value: { kind: 'paper', accounts } };
+  }
   if (accountId === undefined) return { ok: false, message: 'run.execution.accountId is required' };
   return { ok: true, value: { kind, accountId } };
+}
+
+/**
+ * 解析「新建 Run」的执行目标：paper 允许只带执行器与起始资金，不带账户。
+ *
+ * 落盘的 `RunExecution` 仍然只有 `accountId` 形状；per-Run 纸面账户由 runtime
+ * 在创建时生成，这里只是把 API 入参收窄。
+ */
+export function parseExecutionInput(raw: unknown): Parsed<CreateRunExecution> {
+  if (typeof raw === 'object' && raw !== null) {
+    const value = raw as Record<string, unknown>;
+    if (value.kind === 'paper') {
+      if (!Array.isArray(value.accounts)) return { ok: false, message: 'run.execution.accounts is required' };
+      const accounts: Array<{ executorId: string; initialCash: number; leverage?: number }> = [];
+      for (const rawAccount of value.accounts) {
+        if (typeof rawAccount !== 'object' || rawAccount === null) return { ok: false, message: 'run.execution.accounts item is invalid' };
+        const row = rawAccount as Record<string, unknown>;
+        const executorId = text(row.executorId);
+        if (executorId === undefined || !executorId.startsWith('paper:')) return { ok: false, message: 'run.execution.accounts[].executorId must be a paper executor' };
+        const initialCash = amount(row.initialCash);
+        if (initialCash === undefined || initialCash <= 0) return { ok: false, message: 'run.execution.accounts[].initialCash must be positive' };
+        const leverage = amount(row.leverage);
+        if (row.leverage !== undefined && (leverage === undefined || leverage < 1 || leverage > 125)) return { ok: false, message: 'run.execution.accounts[].leverage must be 1..125' };
+        accounts.push({ executorId, initialCash, ...(leverage === undefined ? {} : { leverage }) });
+      }
+      if (accounts.length === 0) return { ok: false, message: 'run.execution.accounts must not be empty' };
+      return { ok: true, value: { kind: 'paper', accounts } };
+    }
+  }
+  return parseExecution(raw);
 }
 
 /** 数据来源快照；只有 providerId，形状不对就当没写。 */

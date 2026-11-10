@@ -47,6 +47,17 @@ describe('STYLE_TEXT', () => {
     expect(STYLE_TEXT).toContain('@media (pointer: coarse)');
   });
 
+  test('Run 头部的开始按钮有自己的成功色背景(不会被 controls button 的白色背景吞掉)', () => {
+    /*
+     * `.dsh-invest-run-controls button` 的背景规则（0,1,1）比裸
+     * `.dsh-invest-run-start`（0,1,0）更具体；只在裸类上写背景，开始按钮会得到
+     * 白底 + 白字，看起来是一个空盒子。背景必须写在 0,2,0 的 controls 选择器里。
+     */
+    expect(STYLE_TEXT).toMatch(
+      /\.dsh-invest-run-controls \.dsh-invest-run-stop,\s*\n\.dsh-invest-run-controls \.dsh-invest-run-start \{[^}]*background: var\(--dsw-alias-state-success-primary/,
+    );
+  });
+
   test('触屏输入框有 16px 下限(iOS 聚焦时不会放大整页)', () => {
     // 小于 16px 的输入框一聚焦,iOS Safari 就会把整页放大,而且没法用 JS 还原。
     expect(STYLE_TEXT).toMatch(

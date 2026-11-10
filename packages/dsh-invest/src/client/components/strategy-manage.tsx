@@ -8,10 +8,10 @@
  */
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactElement } from 'react';
-import { DEFAULT_RISK_LIMITS, slugOf, type TradingRun } from '../../shared/trading/index.ts';
+import { DEFAULT_RISK_LIMITS, slugOf, executionForAccount, type CreateRunExecution, type TradingRun } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import { getSessionId, getShell } from '../shell.ts';
-import type { TradingApi, TradingState } from '../trading-api.ts';
+import type { ExecutorInfo, TradingApi, TradingState } from '../trading-api.ts';
 
 /** 入参。 */
 export interface StrategyManageProps {
@@ -48,6 +48,14 @@ export function StrategyManage({ t, api, onOpenRun, onNewStrategy }: StrategyMan
   const [runSlug, setRunSlug] = useState('');
   const [slugEdited, setSlugEdited] = useState(false);
   const [runRisk, setRunRisk] = useState('full-access');
+  /*
+   * paper 没有全局账户：这里的「paper」是给这条 Run 选的执行后端 + 起始资金，
+   * host 创建 Run 时会生成该 Run 自己的隐藏账户。
+   */
+  const [paperExecutors, setPaperExecutors] = useState<readonly ExecutorInfo[]>([]);
+  const [paperExecutorIds, setPaperExecutorIds] = useState<readonly string[]>([]);
+  const [paperCash, setPaperCash] = useState('10000');
+  const [paperLeverage, setPaperLeverage] = useState('');
 
   const suggestedSlug = (() => {
     try {
@@ -63,6 +71,10 @@ export function StrategyManage({ t, api, onOpenRun, onNewStrategy }: StrategyMan
     try {
       const next = await client.readState();
       setState(next);
+      if (typeof client.listExecutors === 'function') {
+        const executors = await client.listExecutors().catch(() => []);
+        setPaperExecutors(executors.filter((item) => (item.mode ?? item.id.split(':')[0]) === 'paper'));
+      }
       setAccountId((current) => next.accounts.items.some((account) => account.id === current) ? current : next.accounts.items[0]?.id ?? '');
       setRunStrategy((current) => next.strategies.items.some((strategy) => strategy.id === current) ? current : next.strategies.items[0]?.id ?? '');
       setError(undefined);
@@ -105,12 +117,23 @@ export function StrategyManage({ t, api, onOpenRun, onNewStrategy }: StrategyMan
 
   function onCreateRun(event: FormEvent): void {
     event.preventDefault();
+    const selected = paperExecutors.filter((item) => paperExecutorIds.includes(item.id));
     const target = state?.accounts.items.find((account) => account.id === accountId);
-    if (target === undefined) { setError(t('trading.account.select')); return; }
+    if (selected.length === 0 && target === undefined) { setError(t('trading.account.select')); return; }
+    const execution: CreateRunExecution = selected.length === 0
+      ? executionForAccount(target!)
+      : {
+        kind: 'paper',
+        accounts: selected.map((item) => ({
+          executorId: item.id,
+          initialCash: Number(paperCash),
+          ...(item.market === 'perp' && paperLeverage.trim() !== '' ? { leverage: Number(paperLeverage) } : {}),
+        })),
+      };
     void perform(() => client!.createRun({
       strategyId: runStrategy,
       name: runName,
-      execution: { kind: target.mode, accountId: target.id },
+      execution,
       riskRuleId: runRisk,
       ...(effectiveSlug === '' ? {} : { slug: effectiveSlug }),
       ...(getSessionId() === undefined ? {} : { sessionId: getSessionId() }),
@@ -161,16 +184,30 @@ export function StrategyManage({ t, api, onOpenRun, onNewStrategy }: StrategyMan
           <select data-testid="run-strategy" aria-label={t('trading.run.strategy')} value={runStrategy} onChange={(event) => { setRunStrategy(event.target.value); }}>
             {state?.strategies.items.map((strategy) => <option key={strategy.id} value={strategy.id}>{strategy.name}</option>)}
           </select>
-          <select data-testid="run-account" aria-label={t('trading.run.account')} value={accountId} onChange={(event) => { setAccountId(event.target.value); }}>
+          <select data-testid="run-account" aria-label={t('trading.run.account')} value={accountId} onChange={(event) => { setAccountId(event.target.value); setPaperExecutorIds([]); }}>
             {state?.accounts.items.map((account) => <option key={account.id} value={account.id}>{account.label}</option>)}
           </select>
+          {paperExecutors.length > 0 ? (
+            <select data-testid="run-paper-executor" multiple size={Math.min(4, Math.max(2, paperExecutors.length))} aria-label={t('trading.run.paper')} value={[...paperExecutorIds]} onChange={(event) => { setPaperExecutorIds(Array.from(event.target.selectedOptions).map((option) => option.value)); }}>
+              <option value="">—</option>
+              {paperExecutors.map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
+            </select>
+          ) : null}
+          {paperExecutorIds.length > 0 ? (
+            <>
+              <input data-testid="run-paper-cash" aria-label={t('trading.run.paperCash')} value={paperCash} onChange={(event) => { setPaperCash(event.target.value); }} inputMode="decimal" />
+              {paperExecutors.some((item) => paperExecutorIds.includes(item.id) && item.market === 'perp') ? (
+                <input data-testid="run-paper-leverage" aria-label={t('trading.run.paperLeverage')} value={paperLeverage} onChange={(event) => { setPaperLeverage(event.target.value); }} inputMode="numeric" placeholder="1" />
+              ) : null}
+            </>
+          ) : null}
           <input data-testid="run-name" aria-label={t('trading.run.name')} value={runName} onChange={(event) => { setRunName(event.target.value); }} />
           <input data-testid="run-slug" aria-label={t('trading.run.slug')} value={effectiveSlug} onChange={(event) => { setSlugEdited(true); setRunSlug(event.target.value); }} />
           <select data-testid="run-risk" aria-label={t('trading.run.riskRuleId')} value={runRisk} onChange={(event) => { setRunRisk(event.target.value); }}>
             <option value="full-access">{t('trading.risk.fullAccess')}</option>
             <option value="human-approval">{t('trading.risk.human')}</option>
           </select>
-          <button type="submit" data-testid="run-create" disabled={busy || runStrategy === '' || accountId === '' || runName.trim() === ''}>{t('trading.run.create')}</button>
+          <button type="submit" data-testid="run-create" disabled={busy || runStrategy === '' || runName.trim() === '' || (paperExecutorIds.length === 0 && accountId === '') || (paperExecutorIds.length > 0 && !(Number(paperCash) > 0))}>{t('trading.run.create')}</button>
         </form>
         <ul className="dsh-invest-trade-list">
           {runs.map((run) => (

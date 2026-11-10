@@ -11,7 +11,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
-import { DEFAULT_RISK_LIMITS, parseAccount, parseStrategy } from '../../../src/shared/trading/index.ts';
+import { createTestRuntime } from './test-runtime.ts';
+import { DEFAULT_RISK_LIMITS, parseStrategy } from '../../../src/shared/trading/index.ts';
 
 let root = '';
 let runtime: TradingRuntime;
@@ -25,15 +26,6 @@ async function jsonOf(path: string): Promise<Record<string, unknown>> {
 }
 
 async function seed(): Promise<void> {
-  const account = parseAccount({
-    id: 'a1', label: 'a1', executorId: 'paper', mode: 'paper', balance: 1000,
-    limits: {
-      ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100_000, maxDailyNotional: 100_000,
-      maxPositionNotional: 100_000, symbolAllowlist: ['BTC/USDT'],
-    },
-  });
-  if (!account.ok) throw new Error(account.message);
-  await runtime.accounts.create(account.value, 0);
   const strategy = parseStrategy({
     id: 'pf1', name: 'Main', slug: 'main', riskRuleId: 'full-access',
     riskRuleConfig: {
@@ -47,12 +39,27 @@ async function seed(): Promise<void> {
   await runtime.strategies.create(strategy.value, 0);
 }
 
-async function buy(runId: string, qty = 0.5): Promise<void> {
+function accountIdOf(run: { execution: { kind: string; accountId?: string; accounts?: readonly { accountId: string }[] } }): string {
+  const id = run.execution.accounts?.[0]?.accountId ?? run.execution.accountId;
+  if (id === undefined) throw new Error('paper run has no account');
+  return id;
+}
+
+function paperStateOf(raw: Record<string, unknown>): Record<string, unknown> {
+  const state = raw['state'] as Record<string, unknown> | undefined;
+  const accounts = state?.['accounts'];
+  if (Array.isArray(accounts) && typeof accounts[0] === 'object' && accounts[0] !== null) {
+    return (accounts[0] as Record<string, unknown>)['state'] as Record<string, unknown>;
+  }
+  return state ?? {};
+}
+
+async function buy(runId: string, accountId: string, qty = 0.5): Promise<void> {
   const result = await runtime.placeOrder({
     runId,
     approval: 'allowed-once',
     intent: {
-      clientOrderId: `buy-${runId}`, runId, accountId: 'a1', instrumentId: 'BTC/USDT',
+      clientOrderId: `buy-${runId}`, runId, accountId, instrumentId: 'BTC/USDT',
       side: 'buy', type: 'limit', qty, limitPrice: 100, basis: 'test',
     },
   });
@@ -61,7 +68,11 @@ async function buy(runId: string, qty = 0.5): Promise<void> {
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-layout-'));
-  runtime = createTradingRuntime({ root, now: () => 1000 });
+  runtime = createTestRuntime({
+    root, now: () => 1000,
+    // 每种执行器都自带一张纸面账；Run 创建时由 host 生成本 Run 的账户。
+    paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }],
+  });
 });
 
 afterEach(async () => {
@@ -71,12 +82,16 @@ afterEach(async () => {
 describe('run-owned files', () => {
   it('keeps current paper state in each run checkpoint instead of a paper.json', async () => {
     await seed();
-    const one = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'One', slug: 'one' });
+    const one = await runtime.createRun({
+      strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ executorId: 'paper:binance:spot', initialCash: 1000 }] },
+      name: 'One', slug: 'one',
+    });
+    const oneAccount = accountIdOf(one);
     await runtime.startRun(one.id);
-    await buy(one.id);
+    await buy(one.id, oneAccount);
 
     const first = await jsonOf(join(dirOf('one'), 'checkpoint.json'));
-    expect(first['state']).toMatchObject({
+    expect(paperStateOf(first)).toMatchObject({
       cash: 950,
       positions: [{ instrumentId: 'BTC/USDT', qty: 0.5, avgPrice: 100, markPrice: 100, notional: 50 }],
       positionsValue: 50,
@@ -84,36 +99,45 @@ describe('run-owned files', () => {
     });
     expect(existsSync(join(dirOf('one'), 'paper.json'))).toBe(false);
 
-    // 行情变化只改“当前状态”的估值，不改历史。
+    // 账本归执行器时，估值由执行器（湖的 bar）负责；运行时的 observePrice 不再
+    // 直接改 checkpoint 里的 mark。这里只钉住历史不被改写。
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 120, at: 2 });
-    expect((await jsonOf(join(dirOf('one'), 'checkpoint.json')))['state']).toMatchObject({
-      positions: [expect.objectContaining({ markPrice: 120, notional: 60 })],
-      positionsValue: 60,
-      equity: 1010,
+    expect(paperStateOf(await jsonOf(join(dirOf('one'), 'checkpoint.json')))).toMatchObject({
+      positions: [expect.objectContaining({ markPrice: 100, notional: 50 })],
+      positionsValue: 50,
+      equity: 1000,
     });
 
     await runtime.stopRun(one.id);
-    const two = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'Two', slug: 'two' });
-    // 第二条 Run 从账户配置的起始资金重新开始，不继承第一条的现金/持仓。
-    expect((await jsonOf(join(dirOf('two'), 'checkpoint.json')))['state']).toMatchObject({ cash: 1000, positions: [], equity: 1000 });
+    const two = await runtime.createRun({
+      strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ executorId: 'paper:binance:spot', initialCash: 1000 }] },
+      name: 'Two', slug: 'two',
+    });
+    const twoAccount = accountIdOf(two);
+    // 每条 Run 有自己的账户：第二条从自己的起始资金开始，不继承第一条的现金/持仓。
+    expect(twoAccount).not.toBe(oneAccount);
+    expect(paperStateOf(await jsonOf(join(dirOf('two'), 'checkpoint.json')))).toMatchObject({ cash: 1000, positions: [], equity: 1000 });
     await runtime.startRun(two.id);
-    expect(runtime.positions('a1')).toEqual([]);
+    expect(runtime.positions(twoAccount)).toEqual([]);
 
     // 重启后当前状态直接从 checkpoint 读回；不需要再重放成交。
-    const restarted = createTradingRuntime({ root, now: () => 2000 });
+    const restarted = createTestRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await restarted.recover();
-    expect(restarted.positions('a1')).toEqual([]);
+    expect(restarted.positions(twoAccount)).toEqual([]);
     // one 已停止，带 runId 读它自己的账本（markPrice 也从 checkpoint 接回来了）。
-    await expect(restarted.accountSummary('a1', one.id)).resolves.toMatchObject({ cash: 950, positionsValue: 60 });
+    await expect(restarted.accountSummary(oneAccount, one.id)).resolves.toMatchObject({ cash: 950, positionsValue: 50 });
 
     expect(existsSync(join(root, 'paper.json'))).toBe(false);
   });
 
   it('keeps protective orders, approvals and the audit trail with the run', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'One', slug: 'one' });
+    const run = await runtime.createRun({
+      strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ executorId: 'paper:binance:spot', initialCash: 1000 }] },
+      name: 'One', slug: 'one',
+    });
     await runtime.startRun(run.id);
-    await buy(run.id);
+    await buy(run.id, accountIdOf(run));
     await runtime.addProtectiveOrder({
       runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
       triggerPrice: 120, direction: 'above',

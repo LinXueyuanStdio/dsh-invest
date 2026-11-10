@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createFileStore } from '../../../src/host/trading/file-store.ts';
 import { createRunJournal, type RunJournal } from '../../../src/host/trading/journal.ts';
 import { createOrderGate } from '../../../src/host/trading/order-gate.ts';
-import { createPaperExecutor } from '../../../src/host/trading/paper.ts';
+import { createPaperExecutor } from './paper-ledger.ts';
 import { createFullAccessRule, createHumanApprovalRule, type RiskRule } from '../../../src/host/trading/risk.ts';
 import {
   DEFAULT_RISK_LIMITS,
@@ -32,7 +32,7 @@ function account(): TradingAccount {
 function run(status: TradingRun['status'] = 'running', riskRuleId: TradingRun['riskRuleId'] = 'full-access'): TradingRun {
   const parsed = parseRun({
     id: 'r1', slug: 'btc-breakout', name: 'BTC 突破', strategyId: 'pf1',
-    execution: { kind: 'paper', accountId: 'a1' }, status, riskRuleId,
+    execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, status, riskRuleId,
   });
   if (!parsed.ok) throw new Error(parsed.message);
   return parsed.value;

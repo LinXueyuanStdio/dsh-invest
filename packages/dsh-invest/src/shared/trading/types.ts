@@ -18,9 +18,60 @@ export type RunStatus = 'created' | 'running' | 'paused' | 'stopped' | 'interrup
  * 回测**没有账户**：它的账本是 Run 自己的模拟账本，起始资金是 `initialCash`。
  * 只有 paper/testnet/live 才落在一个真实的资金边界上。
  */
+/** 一条 paper Run 里某个市场的内部账户；随 Run 的 checkpoint 持久化。 */
+export interface PaperAccountSpec {
+  readonly accountId: string;
+  readonly executorId: string;
+  readonly initialCash: number;
+  readonly leverage?: number;
+  /** 人类可读的市场名（例如 现货 / 永续），只用于展示。 */
+  readonly label?: string;
+}
+
 export type RunExecution =
   | { readonly kind: 'backtest'; readonly initialCash: number; readonly engineId?: string }
-  | { readonly kind: ExecutionMode; readonly accountId: string };
+  /*
+   * paper 账户不落 accounts.json：一个 Run 可以同时交易多个市场，所以这里是
+   * **列表**；每个元素是一本独立账。
+   */
+  | {
+    readonly kind: 'paper';
+    readonly accounts: readonly PaperAccountSpec[];
+  }
+  | { readonly kind: 'testnet' | 'live'; readonly accountId: string };
+
+/**
+ * 新建 Run 时的执行目标。
+ *
+ * paper 不再要求一个**全局**账户：每条 Run 自带起始资金与执行器，运行时就地生成
+ * 该 Run 自己的隐藏账户（`paper:<runId>`）。testnet/live 仍然绑定既有账户。
+ */
+export type CreateRunExecution =
+  | RunExecution
+  | {
+    readonly kind: 'paper';
+    readonly accounts: readonly {
+      readonly accountId?: string;
+      readonly executorId: string;
+      readonly initialCash: number;
+      readonly leverage?: number;
+    }[];
+  };
+
+/** 既有账户 → 新建 Run 的执行目标。paper 账户按它自己的一条市场列表生成。 */
+export function executionForAccount(account: TradingAccount): CreateRunExecution {
+  if (account.mode === 'paper') {
+    return {
+      kind: 'paper',
+      accounts: [{
+        executorId: account.executorId,
+        initialCash: account.balance ?? 10_000,
+        ...(account.leverage === undefined ? {} : { leverage: account.leverage }),
+      }],
+    };
+  }
+  return { kind: account.mode, accountId: account.id };
+}
 
 /**
  * 账户探活态。
@@ -199,15 +250,21 @@ export function accountIdsOfRuns(runs: readonly TradingRun[], strategyId?: strin
   const ids = new Set<string>();
   for (const run of runs) {
     if (strategyId !== undefined && run.strategyId !== strategyId) continue;
-    const id = accountIdOfRun(run);
-    if (id !== undefined) ids.add(id);
+    for (const id of accountIdsOfRun(run)) ids.add(id);
   }
   return [...ids].sort();
 }
 
-/** 实盘类 Run 的账户 id；回测没有账户。 */
+/** 一条 Run 的全部账户 id；paper 多市场时是列表，回测为空。 */
+export function accountIdsOfRun(run: TradingRun): readonly string[] {
+  if (run.execution.kind === 'backtest') return [];
+  if (run.execution.kind === 'paper') return run.execution.accounts.map((account) => account.accountId);
+  return [run.execution.accountId];
+}
+
+/** 主账户 id（多市场 paper 取第一个）；回测没有账户。 */
 export function accountIdOfRun(run: TradingRun): string | undefined {
-  return run.execution.kind === 'backtest' ? undefined : run.execution.accountId;
+  return accountIdsOfRun(run)[0];
 }
 
 /** 一次交易运行。 */
@@ -465,15 +522,6 @@ export interface HoldingView {
   readonly leverage?: number;
   /** 这个仓位的保证金模式（衍生品）。 */
   readonly marginMode?: 'cross' | 'isolated';
-}
-
-/** 永续的资金费率快照；`rate` 是小数（0.0001 = 0.01%）。 */
-export interface FundingView {
-  readonly instrumentId: string;
-  readonly rate: number;
-  readonly markPrice?: number;
-  /** 下一次结算时间（epoch 毫秒）。 */
-  readonly nextFundingTime?: number;
 }
 
 /** 账户聚合视图。 */

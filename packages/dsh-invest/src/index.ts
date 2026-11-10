@@ -99,7 +99,7 @@ import { handleTradingRoute } from './host/trading/routes.ts';
 import { createAgentWakeup } from './host/trading/wakeup.ts';
 import { createHostApproval } from './host/trading/approval.ts';
 import type { ApprovalBroker } from './host/trading/actions.ts';
-import { createExecutorRegistry, createLazyExecutorRegistry, type ExecutorRegistry, type ExecutorScope } from './host/trading/executors.ts';
+import { createExecutorRegistry, createLazyExecutorRegistry, type ExecutorRegistry, type ExecutorScope, type PaperBar, type PaperFundingRecord, type PaperInstrument } from './host/trading/executors.ts';
 import { createExchangeService, type ExchangeService } from './host/trading/exchanges.ts';
 import { createExchangeRegistry, type InvestExchanges } from './host/trading/exchange-registry.ts';
 import type { TradingAccount, TradingRun } from './shared/trading/index.ts';
@@ -252,13 +252,13 @@ export type {
   ExchangeSourceSpec,
   InvestExchanges,
 } from './host/trading/exchange-registry.ts';
-export type { ExecutorFactory, ExecutorRegistry, ExecutorScope, TradingExecutor } from './host/trading/executors.ts';
+export type { ExecutorFactory, ExecutorRegistry, ExecutorScope, PaperBar, PaperFundingRecord, PaperInstrument, PaperMarketData, TradingExecutor } from './host/trading/executors.ts';
 export type {
   AccountState,
   CredentialField,
   ExecutionMode,
-  FundingView,
   HoldingView,
+  OrderFill,
   OrderIntent,
   OrderStatusView,
   OrderType,
@@ -2130,6 +2130,85 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const proxy = connection === undefined ? settings.proxy : providerProxyOf(settings, connection);
     return createEgressFetch(proxy, { warn: (message) => console.warn(message) });
   };
+  /**
+   * paper 执行器的本地数据面：只读湖，不出网。
+   *
+   * 湖读面是晚绑定的（`lakeReader` 在 webServer 注入后才建好），所以这里是闭包，
+   * 每次取数时现读；湖还没起来/标的不存在时返回 undefined，由 paper 执行器决定
+   * 是 `history-not-installed` 还是跳过资金费结算。
+   */
+  function paperSymbolOf(instrumentId: string): string {
+    // `BINANCE:BTCUSDT` / `BTC/USDT` 都要折成湖里的 `BTCUSDT`。
+    return instrumentId.replace(/^[A-Za-z0-9_-]+:/, '').replace(/[/_-]/g, '').toUpperCase();
+  }
+
+  async function paperBarOf(venue: string, marketType: string, instrumentId: string): Promise<PaperBar | undefined> {
+    const reader = lakeReader;
+    if (reader === undefined) return undefined;
+    try {
+      const listed = await reader.listSeries({ venue, symbol: paperSymbolOf(instrumentId) });
+      const first = listed.find((item) => {
+        try {
+          const key = parseSeriesId(item.seriesId);
+          return key.marketType === marketType && key.kind === 'trade';
+        } catch {
+          return false;
+        }
+      });
+      if (first === undefined) return undefined;
+      const bars = await reader.readSeries(parseSeriesId(first.seriesId), { last: 1 });
+      const bar = bars.at(-1);
+      if (bar === undefined) return undefined;
+      return { at: bar.eventTime, open: bar.open, high: bar.high, low: bar.low, close: bar.close };
+    } catch {
+      // 湖还没起来/读失败：对 paper 就是“没有已安装数据”，不要回退实时行情。
+      return undefined;
+    }
+  }
+
+  async function paperInstrumentOf(venue: string, marketType: string, instrumentId: string): Promise<PaperInstrument | undefined> {
+    const reader = lakeReader;
+    if (reader === undefined) return undefined;
+    try {
+      const file = await reader.readInstrument({ venue, marketType, symbol: paperSymbolOf(instrumentId) });
+      if (file === undefined) return undefined;
+      return {
+        ...(file.tickSize === undefined ? {} : { tickSize: file.tickSize }),
+        ...(file.stepSize === undefined ? {} : { stepSize: file.stepSize }),
+        ...(file.minQty === undefined ? {} : { minQty: file.minQty }),
+        ...(file.minNotional === undefined ? {} : { minNotional: file.minNotional }),
+        ...(file.pricePrecision === undefined ? {} : { pricePrecision: file.pricePrecision }),
+        ...(file.quantityPrecision === undefined ? {} : { quantityPrecision: file.quantityPrecision }),
+      };
+    } catch {
+      return undefined;
+    }
+  }
+
+  async function paperFundingOf(
+    venue: string,
+    marketType: string,
+    instrumentId: string,
+    from: number,
+    to: number,
+  ): Promise<readonly PaperFundingRecord[] | undefined> {
+    const reader = lakeReader;
+    if (reader === undefined) return undefined;
+    try {
+      const records = await reader.readFunding(
+        { venue, marketType, symbol: paperSymbolOf(instrumentId) },
+        { from, to },
+      );
+      return records.map((record) => ({
+        at: record.eventTime,
+        rate: record.fundingRate,
+        ...(record.markPrice === undefined ? {} : { markPrice: record.markPrice }),
+      }));
+    } catch {
+      return undefined;
+    }
+  }
+
   const executorsForRoot = (root: string): ExecutorRegistry => {
     const failures = new Map<string, string>();
     executorFailures.set(root, failures);
@@ -2138,6 +2217,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         root,
         egress: (connectionId) => egressForRoot(root, connectionId),
         now: () => Date.now(),
+        paper: { bar: paperBarOf, instrument: paperInstrumentOf, funding: paperFundingOf },
         /*
          * 执行器跑用户数据流时要自己开 WS，而「代理怎么走」是宿主的设置 ——
          * 所以在这里注入，和行情推送用同一套规则（含 per-provider 代理）。
@@ -2294,34 +2374,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         warn: (message) => console.warn(`[dsh-invest] ${message}`),
         // NAV 的 mark 来自行情缓存:和 K 线是同一份事实,不再另写一份观测流水。
         marks: (instrumentId) => barsCacheFor(root).marks(tickerOf(instrumentId)),
-        // 每个已注册的湖 venue 一个 paper executor；只有真正安装过历史数据的
-        // venue 才会在安装页显示为可启动。
-        paperMarkets: () => lakeVenueRegistry.list().flatMap((driver) => driver.marketTypes.map((marketType) => ({ venue: driver.id, marketType, ...(driver.implementation === undefined ? {} : { implementation: driver.implementation }) }))),
-        paperBar: async (venue, marketType, instrumentId) => {
-          const reader = lakeReader;
-          if (reader === undefined) return undefined;
-          const at = instrumentId.indexOf(':');
-          const symbol = at < 0 ? instrumentId : instrumentId.slice(at + 1);
-          try {
-            const listed = await reader.listSeries({ venue, symbol });
-            const first = listed.find((item) => {
-              try {
-                const key = parseSeriesId(item.seriesId);
-                return key.marketType === marketType && key.kind === 'trade';
-              } catch {
-                return false;
-              }
-            });
-            if (first === undefined) return undefined;
-            const bars = await reader.readSeries(parseSeriesId(first.seriesId), { last: 1 });
-            const bar = bars.at(-1);
-            if (bar === undefined) return undefined;
-            return { at: bar.eventTime, open: bar.open, high: bar.high, low: bar.low, close: bar.close };
-          } catch {
-            // 湖还没起来/读失败：对 paper 就是“没有已安装数据”，不要回退实时行情。
-            return undefined;
-          }
-        },
       });
       tradingRuntimes.set(path, runtime);
       // 收窄到 const：下面的闭包在 `if` 之外执行，拿不到 let 的收窄。
@@ -2336,7 +2388,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
        * 不再回退到某个全局默认源。
        */
       const venueForRun = async (run: TradingRun): Promise<string | undefined> => {
-        const accountId = run.execution.kind === 'backtest' ? undefined : run.execution.accountId;
+        const accountId = run.execution.kind === 'backtest'
+          ? undefined
+          : run.execution.kind === 'paper' ? run.execution.accounts[0]?.accountId : run.execution.accountId;
         if (accountId !== undefined) {
           const executor = await runtime?.accountExecutor(accountId).catch(() => undefined);
           const declared = executor === undefined

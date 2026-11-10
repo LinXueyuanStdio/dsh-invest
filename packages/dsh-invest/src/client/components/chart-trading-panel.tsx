@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactElement } from 'react';
 import { Bitcoin, ChevronDown, ChevronUp, RefreshCw, SettingsIcon } from 'lucide-react';
-import { accountIdsOfRuns, accountIdOfRun, type AccountSummary, type FundingView, type Strategy, type HoldingView, type TradingAccount, type TradingRun, type TriggerSpec } from '../../shared/trading/index.ts';
+import { accountIdsOfRuns, accountIdOfRun, type AccountSummary, type Strategy, type HoldingView, type TradingAccount, type TradingRun, type TriggerSpec } from '../../shared/trading/index.ts';
 import { createFrameBatcher, type FrameScheduler } from '../frame-batch.ts';
 import type { Translate } from '../i18n.ts';
 import type { TradingApi } from '../trading-api.ts';
@@ -143,12 +143,6 @@ const ORDER_STATUS_KEYS: Readonly<Record<string, string>> = {
   rejected: 'chart.trading.orderStatus.rejected',
 };
 
-/** 协议里的订单状态 → 字典。 */
-/** 资金费率 → 百分比；没有费率时由调用方画 —。 */
-function formatFunding(rate: number): string {
-  return `${(rate * 100).toFixed(4)}%`;
-}
-
 function orderStatusLabel(t: Translate, status: string): string {
   if (status === '') return '—';
   const key = ORDER_STATUS_KEYS[status.toLowerCase()];
@@ -206,7 +200,6 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings, scheduler = F
   const [summary, setSummary] = useState<AccountSummary | undefined>(undefined);
   const [positions, setPositions] = useState<readonly HoldingView[]>([]);
   const [orders, setOrders] = useState<readonly unknown[]>([]);
-  const [funding, setFunding] = useState<Readonly<Record<string, FundingView>>>({});
   const [triggers, setTriggers] = useState<readonly TriggerSpec[]>([]);
   const [records, setRecords] = useState<ReadonlyArray<Record<string, unknown>>>([]);
   const [loading, setLoading] = useState(true);
@@ -255,18 +248,6 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings, scheduler = F
       ]);
       setSummary(nextSummary);
       setPositions(nextPositions);
-      /*
-       * 资金费率是标的级信息：只有衍生品账户有，所以按持仓逐个取、失败就当没有，
-       * 不让一个不可用的资金费率把整个持仓表变成错误。
-       */
-      const nextFunding: Record<string, FundingView> = {};
-      if (api.funding !== undefined) {
-        const entries = await Promise.all(nextPositions.map(async (position) => {
-          try { return [position.instrumentId, await api.funding!(position.instrumentId, account.id)] as const; } catch { return undefined; }
-        }));
-        for (const entry of entries) if (entry !== undefined) nextFunding[entry[0]] = entry[1];
-      }
-      setFunding(nextFunding);
       setOrders(nextOrders);
       setTriggers(nextTriggers);
       setRecords(nextJournal.records);
@@ -402,11 +383,10 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings, scheduler = F
       if (positions.length === 0) return <Empty>{t('trading.positions.empty')}</Empty>;
       return (
         <table className="dsh-invest-chart-trading-table">
-          <thead><tr><th>{t('trading.order.instrument')}</th><th>{t('trading.qty')}</th><th>{t('trading.avgPrice')}</th><th>{t('trading.markPrice')}</th><th>{t('trading.notional')}</th><th>{t('trading.funding')}</th><th>{t('trading.liqPrice')}</th></tr></thead>
+          <thead><tr><th>{t('trading.order.instrument')}</th><th>{t('trading.qty')}</th><th>{t('trading.avgPrice')}</th><th>{t('trading.markPrice')}</th><th>{t('trading.notional')}</th><th>{t('trading.liqPrice')}</th></tr></thead>
           <tbody>{positions.map((position) => (
             <tr key={position.instrumentId}>
               <td>{position.instrumentId}</td><td>{quantity(position.qty)}</td><td>{formatMoney(position.avgPrice)}</td><td>{formatMoney(position.markPrice)}</td><td>{formatMoney(position.notional)}</td>
-              <td>{funding[position.instrumentId] === undefined ? '—' : formatFunding(funding[position.instrumentId]!.rate)}</td>
               <td>{position.liquidationPrice === undefined ? '—' : formatMoney(position.liquidationPrice)}</td>
             </tr>
           ))}</tbody>

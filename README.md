@@ -387,8 +387,8 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 
 **一次 Run 的状态跟着 Run 走。** paper 的**当前**现金/持仓/总市值在
 `checkpoint.json`，订单与持仓的**历史**在 `transaction.csv` / `position.csv`；
-保护单、待审批、审计也都在 `runs/<runSlug>/` 里。同一账户上的两次
-paper Run 因此各自有独立的现金/持仓，互不继承。
+保护单、待审批、审计也都在 `runs/<runSlug>/` 里。paper 账户跟着 Run 走：
+一个 Run 一个纸面账户（创建 Run 时生成），所以每条 Run 的现金/持仓都独立，互不继承。
 `audit.jsonl` 因此有两级：账户/策略/密钥这类不属于任何 Run 的事件在工作区根，
 Run 自己的事件在该 Run 目录；界面上的 inbox 读取时合并两级。
 
@@ -443,7 +443,7 @@ Run 自己的事件在该 Run 目录；界面上的 inbox 读取时合并两级�
 
 <details>
 <summary>3. 我的钱会被动吗？</summary>
-新建账户默认是 paper（虚拟账本）。实盘要你自己在设置里连交易所 Key；风控设成 `human-approval` 时每笔单都要你点「批准」，
+paper 不需要账户：创建 Run 时选 paper 执行器与起始资金，host 会生成这条 Run 专用的纸面账户（虚拟账本，不出现在账户页）。实盘要你自己在设置里连交易所 Key；风控设成 `human-approval` 时每笔单都要你点「批准」，
 再叠上单笔 / 单日 / 白名单的硬上限。
 </details>
 

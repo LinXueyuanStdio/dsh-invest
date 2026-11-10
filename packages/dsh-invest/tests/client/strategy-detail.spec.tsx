@@ -29,7 +29,7 @@ const accounts = [{
 }];
 const run = {
   id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 'main',
-  execution: { kind: 'paper', accountId: 'paper' }, sessionId: 'sess-1', status: 'running', riskRuleId: 'full-access',
+  execution: { kind: 'paper', accounts: [{ accountId: 'paper', executorId: 'paper:binance:spot', initialCash: 1000 }] }, sessionId: 'sess-1', status: 'running', riskRuleId: 'full-access',
    createdAt: 2, startedAt: 5,
 };
 const strategy = {
@@ -133,7 +133,7 @@ describe('StrategyDetail / Runs 表', () => {
     const sparse = {
       ...strategy,
       strategy: { ...strategy, updatedAt: 0 },
-      runs: [{ ...run, execution: { kind: 'paper', accountId: 'unknown' }, sessionId: '', startedAt: undefined }],
+      runs: [{ ...run, execution: { kind: 'live', accountId: 'unknown' }, sessionId: '', startedAt: undefined }],
     } as unknown as StrategyView;
     const view = detail({ strategy: sparse });
     const row = view.query('.dsh-invest-strategy-table > tbody > tr') as HTMLTableRowElement;

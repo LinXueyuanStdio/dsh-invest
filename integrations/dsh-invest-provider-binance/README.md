@@ -10,7 +10,7 @@ DSH 应用插件:把 **Binance** 接入 [`dsh-invest`](../../packages/dsh-invest
 | 服务 | 内容 |
 | --- | --- |
 | `investSources` | `binance`(现货)、`binancefutures`(USDⓈ-M 永续)、`binance-testnet` 的公开 K 线 venue + WebSocket 推送描述 |
-| `investExecutors` | `binance` / `binancefutures` 交易执行器(按工作区拿代理出站面) |
+| `investExecutors` | `binance` / `binancefutures` 线上执行器 + `paper:binance:spot` / `paper:binance:usdm` 本地模拟盘(按工作区拿代理出站面) |
 | `investExchanges` | `binance` 交易所适配器:API Key → 账户卡 / 数据源卡 |
 | `investLakeVenues` | `binance:usdm` 行情湖驱动(历史 K 线采集) |
 | `investDetails` | `binance:market` 标的详情：盘口 + 币种资料 + Binance 公告 |
@@ -40,6 +40,30 @@ DSH 应用插件:把 **Binance** 接入 [`dsh-invest`](../../packages/dsh-invest
 
 缺了这个包,界面上的表现是:图表里没有 `BINANCE.HOST`,交易账户页没有 Binance
 连接卡,行情湖里没有这一格,标的详情没有盘口 —— 核心本身不会因此报错。
+
+### 本地模拟盘(paper):和线上同一个执行器接口
+
+`paper:binance:spot` 与 `paper:binance:usdm` 是**两个独立执行器**（现货/永续的账户与费用模型不同），
+都实现核心的 `TradingExecutor`，所以订单门、
+风控、账户页、`result.json` 采样与资金费路由都和实盘走同一条路径。不同之处都在本包内：
+
+- **本地成交**：市价按 `referencePrice`、限价按 `limitPrice`；限价单要等标记价已经
+  穿过才成交(`paper-limit-not-crossed`)，不拿没到过的价格成交。
+- **账本按 Run 记，落在 Run 目录**：执行器只持有内存账本，`readState` 交给核心写进
+  `strategies/<slug>/runs/<run>/checkpoint.json` 的 `state`；重启时核心把 state 交回
+  `restoreState`。执行器自己不落任何文件，工作区根没有 `paper/` 目录。
+- **价格/资金费来自湖**：成交用最后一根已安装 bar 的收盘价，限价要等 bar 的
+  high/low 穿过；资金费按湖的 funding 序列逐条入账。没有数据时明确报
+  `history-not-installed` / 不结算，不偷偷读实时行情。
+- **现货**：只做多、quote cash、10bps 手续费；没有保证金/杠杆/资金费。
+- **永续**：有符号持仓、`notional / leverage` 保证金检查、taker 5bps 固定档费率
+  (没有挂单队列，成交都是主动吃单)，平仓才把已实现盈亏记进现金。
+- **资金费**：正费率多头付、空头收，单独累计，不进手续费；拉不到记录时**不推进
+  游标**，下次补上；不会编一个固定费率。
+- **现货**：只做多、零费率(与核心旧纸面账口径一致)，没有 `funding`。
+
+核心不知道 `fundingRate`、保证金或费率这些词；它只调用执行器接口。这也是
+「微内核」在交易侧的判据：`dsh-invest` 里出现某个交易所的协议字段就是缺陷。
 
 ## 安装
 

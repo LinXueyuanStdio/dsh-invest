@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handleTradingRoute } from '../../../src/host/trading/routes.ts';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
+import { createTestRuntime } from './test-runtime.ts';
 import { DEFAULT_RISK_LIMITS, parseAccount, parseStrategy } from '../../../src/shared/trading/index.ts';
 
 let root = '';
@@ -41,13 +42,7 @@ async function call(route: string, method = 'GET'): Promise<CallResult> {
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-portfolios-route-'));
-  runtime = createTradingRuntime({ root, now: () => 1000 });
-  const account = parseAccount({
-    id: 'a1', label: '纸面', executorId: 'paper', mode: 'paper', balance: 1000,
-    limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] },
-  });
-  if (!account.ok) throw new Error(account.message);
-  await runtime.accounts.create(account.value, 0);
+  runtime = createTestRuntime({ root, now: () => 1000 });
   const strategy = parseStrategy({ id: 'pf1', name: '主策略', slug: 'main' });
   if (!strategy.ok) throw new Error(strategy.message);
   await runtime.strategies.create(strategy.value, 0);
@@ -58,10 +53,10 @@ afterEach(async () => {
 });
 
 describe('GET /trading/portfolios', () => {
-  it('返回两个切片与失败列表', async () => {
+  it('返回策略切片与失败列表', async () => {
     const result = await call('/trading/portfolios');
     expect(result.status).toBe(200);
-    expect(result.body.portfolios.map((view: { id: string }) => view.id)).toEqual(['acct:a1', 'strat:pf1']);
+    expect(result.body.portfolios.map((view: { id: string }) => view.id)).toEqual(['strat:pf1']);
     expect(result.body.failures).toEqual([]);
   });
 

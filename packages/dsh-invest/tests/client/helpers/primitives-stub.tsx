@@ -91,7 +91,7 @@ export const Button = forwardRef<HTMLButtonElement, {
     type: (rest['type'] as string | undefined) ?? 'button',
     'data-variant': variant,
     'data-size': size,
-  }, icon === undefined ? children : createElement('span', { className: 'stub-button-icon' }, icon, children));
+  }, (icon === undefined ? children : createElement('span', { className: 'stub-button-icon' }, icon as ReactNode, children as ReactNode)) as ReactNode);
 });
 
 /** 宿主 `Input` 的最小替身：外层 span + 原生 input（属性透传到 input）。 */
@@ -100,7 +100,7 @@ export const Input = forwardRef<HTMLInputElement, {
   readonly className?: string;
 } & Record<string, unknown>>(function Input({ icon, className, ...rest }, ref) {
   return createElement('span', { className: className === undefined ? 'stub-input' : `stub-input ${className}` },
-    icon,
+    icon as ReactNode,
     createElement('input', { ...rest, ref }));
 });
 
@@ -114,7 +114,7 @@ export const Pill = forwardRef<HTMLButtonElement, {
     type: (rest['type'] as string | undefined) ?? 'button',
     className,
     'data-active': String(active === true),
-  }, children);
+  }, children as ReactNode);
 });
 
 /** 宿主 `Tag` 的最小替身。 */

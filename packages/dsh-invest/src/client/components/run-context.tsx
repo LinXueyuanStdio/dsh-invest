@@ -88,7 +88,6 @@ function riskLabelOf(t: Translate, ruleId: string): string {
 export function RunContext({ t, run, account, startedAt, engine, agent, children }: RunContextProps): ReactElement {
   return (
     <section className="dsh-invest-run-context" data-status={run.status}>
-      <div className="dsh-invest-run-mark" aria-hidden="true">{run.name.slice(0, 1).toUpperCase() || MISSING}</div>
       <div className="dsh-invest-run-ident-body">
         <div className="dsh-invest-run-name">
           <strong>{run.name}</strong>
