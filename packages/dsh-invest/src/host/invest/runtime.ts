@@ -170,18 +170,19 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
         if (entries.get(current.manifest.id) !== current) {
           throw new InvestError(`venue ${current.manifest.id} 的注册已经撤销`, 'registration-disposed');
         }
-        if (next.id !== current.manifest.id) {
-          throw new InvestError(
-            `replace 不允许改 venue id（${current.manifest.id} → ${next.id}）`,
-            'invalid-manifest',
-          );
-        }
         /*
-         * 先校验 + 投影，再换表：候选非法时旧条目一个字节都没动。
+         * 先校验（返回 trim 后的 id，所以 `' sse '` 与 `'sse'` 是同一个身份），
+         * 再投影，最后换表：候选非法时旧条目一个字节都没动。
          * 运行时不写外部注册表，所以这里没有「撤旧失败要回滚」的问题。
          */
         const known = existing().filter((one) => one.id !== current.manifest.id);
         const validated = validateManifest(next, known);
+        if (validated.manifest.id !== current.manifest.id) {
+          throw new InvestError(
+            `replace 不允许改 venue id（${current.manifest.id} → ${validated.manifest.id}）`,
+            'invalid-manifest',
+          );
+        }
         const source = projectSource(validated.manifest);
         const replaced: Entry = {
           manifest: validated.manifest,

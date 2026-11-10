@@ -393,4 +393,17 @@ describe('invest 注册面', () => {
     expect(sources.list()).toEqual([]);
     fake.disposeAll();
   });
+
+  it('apply 的 taken 接线让运行时拒绝与直接注册撞 id 的 manifest', () => {
+    const fake = fakeCtx(false);
+    apply(fake as never);
+    const invest = fake.services.get('invest') as InvestRuntime;
+    const sources = fake.services.get('investSources') as InvestSourcesRegistry;
+    const dispose = sources.register({
+      descriptor: { id: 'sse', label: { zh: '直接注册', en: 'direct' } },
+    });
+    expect(() => invest.provideVenue(sampleManifest())).toThrow(/已经注册/);
+    dispose();
+    fake.disposeAll();
+  });
 });
