@@ -64,7 +64,7 @@ describe('插件 venue', () => {
         timeframes: ['1', 'D'],
         maxLimit: 320,
         displayName: text('腾讯行情'),
-        capabilities: { enumerate: false, stream: true, symbolInfo: false },
+        capabilities: { enumerate: false, stream: false, symbolInfo: false },
       },
     }]);
     expect(registry.venues()).toEqual([tencent]);
@@ -74,7 +74,7 @@ describe('插件 venue', () => {
       timeframes: ['1', 'D'],
       maxLimit: 320,
       displayName: text('腾讯行情'),
-      capabilities: { enumerate: false, stream: true, symbolInfo: false },
+      capabilities: { enumerate: false, stream: false, symbolInfo: false },
     });
   });
 
@@ -110,11 +110,23 @@ describe('插件 venue', () => {
       },
       symbolIcon: 'https://example.test/{ticker}.png',
       requiresApiKey: true,
-      capabilities: { enumerate: true, stream: true, symbolInfo: true },
+      capabilities: { enumerate: true, stream: false, symbolInfo: true },
     });
     expect(registry.list().find((one) => one.id === 'longbridge')?.venue).toMatchObject({
-      capabilities: { enumerate: false, stream: true, symbolInfo: true },
+      capabilities: { enumerate: false, stream: false, symbolInfo: true },
     });
+  });
+
+  it('capabilities.stream 只在真的注册了 stream 时为 true', () => {
+    const registry = createSourceRegistry();
+    registry.register({ descriptor: { id: 'poll', label: text('轮询源') }, venue: venue('poll') });
+    registry.register({
+      descriptor: { id: 'live', label: text('推送源') },
+      venue: venue('live'),
+      stream: { id: 'live', url: () => 'wss://example.test', parse: () => [] },
+    });
+    expect(registry.list().find((one) => one.id === 'poll')?.venue?.capabilities?.stream).toBe(false);
+    expect(registry.list().find((one) => one.id === 'live')?.venue?.capabilities?.stream).toBe(true);
   });
 
   it('venue id 不能为空,且必须与描述符 id 一致', () => {
