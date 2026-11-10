@@ -1,0 +1,61 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createSlotTable } from '../../../../src/host/invest/hub/slots.ts';
+
+const spec = (key: string) => ({ key, series: { venue: 'x', family: 'spot' as const, symbol: 'BTCUSDT', timeframe: '1m' as const }, channel: 'bars' as const });
+
+function driver() {
+  return {
+    ready: Promise.resolve(),
+    subscribe: vi.fn(),
+    unsubscribe: vi.fn(),
+    frames: (async function* () {})() as AsyncIterable<never>,
+    close: vi.fn(async () => {}),
+  };
+}
+
+describe('SlotTable', () => {
+  it('0→1 建连并订阅；同一 connKey 的第二条订阅复用 driver', async () => {
+    const one = driver();
+    const connect = vi.fn(async () => one);
+    const table = createSlotTable({ connect: connect as never, port: { fetchJson: vi.fn() } as never, schedule: () => () => {} });
+    const a = await table.subscribe('x#public', [spec('a')]);
+    const b = await table.subscribe('x#public', [spec('b')]);
+    expect(connect).toHaveBeenCalledTimes(1);
+    expect(one.subscribe).toHaveBeenCalledTimes(2);
+    a.stop(); b.stop();
+  });
+
+  it('1→0 延后 graceMs 才 close；宽限内再来订阅复用', async () => {
+    vi.useFakeTimers();
+    const one = driver();
+    const table = createSlotTable({
+      connect: async () => one,
+      port: {} as never,
+      schedule: (fn, ms) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); },
+      graceMs: 1000,
+    });
+    const a = await table.subscribe('x#public', [spec('a')]);
+    a.stop();
+    expect(one.close).not.toHaveBeenCalled();
+    const b = await table.subscribe('x#public', [spec('b')]);
+    vi.advanceTimersByTime(1000);
+    expect(one.close).not.toHaveBeenCalled();
+    b.stop();
+    vi.advanceTimersByTime(1000);
+    expect(one.close).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it('stop 幂等；unsubscribe 只在支持时调用', async () => {
+    const one = driver();
+    const table = createSlotTable({ connect: async () => one, port: {} as never, schedule: () => () => {} });
+    const a = await table.subscribe('x#public', [spec('a')]);
+    a.stop(); a.stop();
+    expect(one.unsubscribe).toHaveBeenCalledTimes(1);
+
+    const two = { ...driver(), unsubscribe: undefined };
+    const table2 = createSlotTable({ connect: async () => two, port: {} as never, schedule: () => () => {} });
+    const b = await table2.subscribe('x#public', [spec('b')]);
+    expect(() => b.stop()).not.toThrow();
+  });
+});
