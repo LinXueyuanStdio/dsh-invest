@@ -1017,7 +1017,7 @@ await exchange.close ();</code></pre>
   彼此对「一个标的」「一段时间」「一次失败」的定义都不一样。</p>
   <p>这一部分先把这个平台画全：谁注册、谁投影、谁存储、谁路由、谁执行、谁消费；然后才是协议、类型与插件。
   落点不再沿四张表展开，而是<strong>一份 manifest + 三个平面</strong>（注册 → 投影 → 执行）：
-  旧表在迁移期由 manifest 反投影生成，旧 HTTP / 旧 WS 保留一个版本周期。</p>
+  旧表在迁移期读穿 <code>ctx.invest</code> 的投影，旧 HTTP / 旧 WS 保留一个版本周期。</p>
   <div class="part-meta">
     <span>注册 → 投影 → 执行</span>
     <span>控制面 / 数据面 / 执行面</span>
@@ -1972,7 +1972,7 @@ export interface TradesSpec extends SeriesSpec { readonly limit?: number }</code
 <div class="codewrap">
   <div class="codebar"><span class="where">integrations/dsh-invest-provider-ccxt/src/index.ts</span><span>注册面只有一个函数</span></div>
 <pre><code>export function applyWith(ctx: InvestHostCtx, options: CcxtApplyOptions = {}): void {
-    // curated 五个：每个交易所一份 manifest，四张旧表的投影由核心算。
+    // curated 五个：每个交易所一份 manifest；旧表读取时由核心投影。
     // provideVenues 返回 disposer；provider 用自己的 ctx.effect 托管，卸载时整批撤销。
     for (const manifest of curatedManifests()) {
         ctx.effect(() =&gt; ctx.invest.provideVenues([manifest]), `venue:${manifest.id}`);
@@ -2378,7 +2378,7 @@ export default class InvestMarketService extends TypertRemoteService {
   <thead><tr><th>阶段</th><th>交付</th><th>兼容</th><th>验收</th></tr></thead>
   <tbody>
     <tr><td><b>M0</b> 模型</td><td><code>shared/invest/{identity,manifest,ports}.ts</code> + <code>marketKey()</code> + 归一函数 + 错误码映射 + 一致性套件；纯函数</td><td>无运行时改动</td><td>旧 <code>VENUE:TICKER</code> / <code>VenueLakeMap</code> / 契约周期三者对同一标的得到同一个 <code>SeriesKey</code></td></tr>
-    <tr><td><b>M1</b> 注册面</td><td><code>ctx.invest.provideVenues(manifests)</code>；核心内部的四张旧表改成「由 manifest 反投影生成」，对外接口不变；先迁 binance + sse</td><td>旧注册面继续可用（内部已是适配器）</td><td>同一个 venue 只注册一次；<code>/sources</code>、<code>/data/*</code>、设置页逐字段与旧路径相等</td></tr>
+    <tr><td><b>M1</b> 注册面</td><td><code>ctx.invest.provideVenues(manifests)</code>；核心内部的四张旧表退成「读穿 <code>ctx.invest</code> 投影的适配器」，对外接口不变；先迁 binance + sse</td><td>旧注册面继续可用（内部已是适配器）</td><td>同一个 venue 只注册一次；<code>/sources</code>、<code>/data/*</code>、设置页逐字段与旧路径相等</td></tr>
     <tr><td><b>M2</b> 数据路径</td><td>Router 的 catalog / quote / history + 湖缺口；<code>DataQuery</code> 接上切面；旧 <code>/data/:venue/*</code> 变成 unary 门面</td><td>旧 HTTP 路径保留</td><td>有湖时零上游；无湖只补缺口；同一窗口并发只打一次（四份单飞合成一份）</td></tr>
     <tr><td><b>M3</b> 推送</td><td><code>@Remote</code> 流 + <code>stream</code> 切面；ccxt 实现 <code>connKey/connect</code>；<code>live.ts</code> / <code>pool.ts</code> / <code>live-registry.ts</code> 收进 Hub</td><td>旧 <code>VenueStream</code> 包一层成为「退化 driver」</td><td>两个页面同 key → 一条上游；关一个仍活、关两个才停；断线只起一条重连；新订阅者立刻拿 last</td></tr>
     <tr><td><b>M4</b> 消费者</td><td>图表 / 自选 / 交易统一走 <code>DataRouter</code> 与 Remote 流；旧 <code>/market</code> WS 标 deprecated</td><td>旧 WS 帧再留一个版本</td><td>断网恢复后图自己补齐；交易侧看到 <code>stale</code> 而不是空白</td></tr>

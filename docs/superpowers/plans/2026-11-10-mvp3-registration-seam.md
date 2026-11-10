@@ -42,6 +42,50 @@ These are the failure modes most likely to bite a user of this seam; each gets a
 
 **Why not binance here:** its `stream` facet cannot be projected back to the legacy `VenueStream { url, subscribe, parse }`; it moves only when the Hub owns stream lifecycle. SSE is REST-only (`catalog` + `history`) and is the honest first provider.
 
+## Redesign addendum (2026-11-10, user-directed): authority in `ctx.invest`
+
+This supersedes the data path of Tasks 6–7 below. Task 5 (`projectSource`) still owns the manifest → legacy `SourceRegistration` projection; Tasks 1–4 are unchanged.
+
+**Decision.** `ctx.invest` is the single source of truth for plugin venues. The old `investSources` registry no longer receives plugin registrations: it becomes a **read-through adapter** that merges the runtime projection into its `list()` / `venues()` / `streams()` / `signature()`.
+
+**Runtime** (`createInvestRuntime`, no targets, no warn):
+
+```ts
+interface InvestRuntime {
+  provideVenue(manifest): VenueHandle
+  provideVenues(manifests): () => void
+  venues(): readonly VenueInfo[]
+  legacySources(): readonly SourceRegistration[]   // adapter reads this
+  ids(): readonly string[]                          // adapter's register() checks this
+  revision(): number                                // adapter's signature() includes this
+  stats(): InvestStats
+  readonly features: readonly string[]
+  dispose(): void
+}
+createInvestRuntime(options?: { taken?: () => readonly ExistingVenue[] }): InvestRuntime
+```
+
+`taken` returns the ids/markets that were registered **directly** into the old registry (migration period), so `validateManifest` rejects cross-path collisions. `replace` validates and projects before swapping, so an invalid candidate leaves the old entry untouched; there is no external write to roll back.
+
+**Registry** (`createSourceRegistry`):
+
+```ts
+interface SourceProjector {
+  sources(): readonly SourceRegistration[]
+  ids(): readonly string[]
+  revision(): number
+}
+// added to InvestSourcesRegistry:
+attach(projector: SourceProjector): void   // throws on id collision with direct entries
+directEntries(): readonly { id: string; markets: readonly string[] }[]
+```
+
+`list()/venues()/streams()` = direct entries first, then projected sources; `signature()` = `` `${ownRevision}:${projector.revision()}` ``; `register()` throws if a projector id already exists; `attach()` throws if a direct entry already owns an id (no silent dedupe). Core wiring, in order: `createSourceRegistry()` → `createInvestRuntime({ taken: () => registry.directEntries() })` → `registry.attach({ sources, ids, revision })` → `provideSources` / `provideInvest`.
+
+**Acceptance tests.** `tests/host/invest/runtime.spec.ts` (no `targets`: `legacySources/ids/revision`, `taken` collision, transactionality), `tests/host/sources/registry.spec.ts` (merge, signature, both collision directions, `directEntries`), `tests/host/invest/adapter.spec.ts` (manifest → registry visibility, replace, cancellation, cross-path collision). SSE provider is unchanged (`ctx.effect(() => ctx.invest.provideVenues(...))`).
+
+**Docs updated:** mvp3 §5.5/§12.1 and websocket §20/§22 now say "`ctx.invest` authoritative; old tables are read-through adapters", not "projected at commit".
+
 ## File Structure
 
 | File | Responsibility |
