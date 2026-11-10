@@ -39,6 +39,11 @@ export interface SourceRegistration {
    * 一拍更坏,所以推送必须由源的作者明确声明。
    */
   readonly stream?: VenueStream;
+  /**
+   * 这个源有长连接能力、但**不能**投影成旧 `VenueStream`（M3 的 `connect()` 驱动）。
+   * 元数据里的 `capabilities.stream` 读它；`streams()` 仍然只返回旧形状。
+   */
+  readonly streamCapable?: boolean;
 }
 
 /**
@@ -144,7 +149,9 @@ function infoOf(source: SourceRegistration): PluginSourceInfo {
     ...rest,
     id: descriptor.id.trim(),
     ...(icon === undefined ? {} : { icon }),
-    ...(venue === undefined ? {} : { venue: venueInfoOf(venue, descriptor, source.stream !== undefined) }),
+    ...(venue === undefined
+      ? {}
+      : { venue: venueInfoOf(venue, descriptor, source.stream !== undefined || source.streamCapable === true) }),
   };
 }
 

@@ -21,7 +21,7 @@ import type { MarketDecl, SymbolRow, VenueManifest } from '../../shared/invest/m
 import { timeframeOfVela, velaTimeframe } from '../../shared/invest/timeframe.ts';
 
 /** 本版本能反投影的切面。 */
-const SUPPORTED_FACETS: readonly string[] = ['catalog', 'history'];
+const SUPPORTED_FACETS: readonly string[] = ['catalog', 'history', 'stream'];
 
 /** 旧 `Venue` 的 `bars` 需要的端口形状。 */
 type LegacyPorts = { readonly fetchJson: FetchJson };
