@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { createSourceRegistry } from '../../../src/host/sources/registry.ts';
+import type { SourceRegistration } from '../../../src/host/sources/registry.ts';
 
 const text = (zh: string, en = zh) => ({ zh, en });
 
@@ -150,5 +151,70 @@ describe('插件 venue', () => {
     expect(registry.list()).toEqual([]);
     expect(registry.venues()).toEqual([]);
     expect(registry.signature()).not.toBe(registered);
+  });
+});
+
+describe('投影适配器（ctx.invest 做权威）', () => {
+  /** 一个可变的 projector 替身：sources 是“运行时当前注册的投影”。 */
+  function projector(initial: SourceRegistration[] = []) {
+    let sources = initial;
+    let rev = 0;
+    return {
+      sources: () => sources,
+      ids: () => sources.map((one) => one.descriptor.id),
+      revision: () => rev,
+      set(next: SourceRegistration[]) {
+        sources = next;
+        rev += 1;
+      },
+    };
+  }
+
+  const source = (id: string, label = id): SourceRegistration => ({
+    descriptor: { id, label: text(label) },
+    venue: {
+      id,
+      provider: id,
+      timeframes: ['1d'],
+      maxLimit: 100,
+      notCoveredStatus: [],
+      request: () => ({ url: `https://example.test/${id}` }),
+      parse: () => [],
+    },
+  });
+
+  it('list/venues/streams 合并直接注册与投影，signature 跟着 projector 的 revision 变', () => {
+    const registry = createSourceRegistry();
+    registry.register({ descriptor: { id: 'legacy', label: text('旧源') } });
+    const fake = projector([source('sse', '上交所')]);
+    registry.attach(fake);
+
+    expect(registry.list().map((one) => one.id)).toEqual(['legacy', 'sse']);
+    expect(registry.venues().map((one) => one.id)).toEqual(['sse']);
+    expect(registry.signature()).toContain(':0');
+
+    const before = registry.signature();
+    fake.set([source('sse', '上交所新')]);
+    expect(registry.list().find((one) => one.id === 'sse')!.label).toEqual(text('上交所新'));
+    expect(registry.signature()).not.toBe(before);
+  });
+
+  it('直接注册不能占用投影里的 id', () => {
+    const registry = createSourceRegistry();
+    registry.attach(projector([source('sse')]));
+    expect(() => registry.register({ descriptor: { id: 'sse', label: text('x') } })).toThrow(/已经注册/);
+  });
+
+  it('attach 时已经和直接条目撞 id → 抛错（不静默去重）', () => {
+    const registry = createSourceRegistry();
+    registry.register({ descriptor: { id: 'sse', label: text('旧源') } });
+    expect(() => registry.attach(projector([source('sse')]))).toThrow(/已经注册/);
+  });
+
+  it('directEntries 只报直接注册的条目（运行时用它做撞车检查）', () => {
+    const registry = createSourceRegistry();
+    registry.register({ descriptor: { id: 'legacy', label: text('旧源') } });
+    registry.attach(projector([source('sse')]));
+    expect(registry.directEntries()).toEqual([{ id: 'legacy', markets: [] }]);
   });
 });

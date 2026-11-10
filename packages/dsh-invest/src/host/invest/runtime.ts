@@ -1,15 +1,16 @@
 /**
- * 注册运行时：`ctx.invest` 的实现。
+ * 注册运行时：`ctx.invest` 的实现，也是插件 venue 的**唯一权威**。
  *
- * 一次注册是一个**事务**：整批 manifest 先校验、再投影，最后才逐条写进目标注册表；
- * 任何一步失败都回滚已经写入的条目。这样 provider 不会留下「半残源」。
+ * 旧的 `investSources` 不再接收插件注册，而是在读取时把 {@link InvestRuntime.legacySources}
+ * 投影并进自己的三份视图（元数据 / venue / stream）—— 旧表退化成读穿适配器，
+ * 所以「注册进 invest」与「老的 `/data/*` 能看到」之间没有第二份写入、不会漂移。
  *
- * `replace` 在 `investSources` 上没有原子 API，所以顺序是「先校验 + 投影、再撤旧、
- * 再写新」；写新失败时把旧投影写回去。非法候选根本走不到撤旧那一步。
+ * 一次注册是一个**事务**：整批 manifest 先校验、再投影，最后才一次性提交；
+ * 任何一步失败都不会留下半批。`replace` 也不碰旧表，只在运行时内部换掉一条投影。
  *
  * 运行时是普通对象（不是 Cordis `Service`）：核心用 `ctx.provide('invest', runtime)`
- * 提供它，provider 的 `ctx.inject(['invest'])` 等待它。provider 侧的 `InvestSeam`
- * 刻意去掉 `stats` / `dispose`，注册面不该暴露「关掉自己」的能力。
+ * 提供它，provider 的 `inject` 等待它。provider 侧的 `InvestSeam` 刻意去掉
+ * `stats` / `dispose` / `legacySources`，注册面不该暴露「关掉自己」或「读旧表投影」。
  *
  * @module dsh-invest/host/invest/runtime
  */
@@ -18,7 +19,7 @@ import { InvestError } from '../../shared/invest/errors.ts';
 import type { MarketKey } from '../../shared/invest/identity.ts';
 import type { VenueManifest } from '../../shared/invest/manifest.ts';
 import { projectVenueInfo, type VenueInfo } from '../../shared/invest/projection.ts';
-import { validateManifest, type ValidatedManifest } from '../../shared/invest/validation.ts';
+import { validateManifest, type ExistingVenue, type ValidatedManifest } from '../../shared/invest/validation.ts';
 import type { SourceRegistration } from '../sources/registry.ts';
 import { projectSource } from './project.ts';
 
@@ -45,6 +46,12 @@ export interface InvestRuntime {
   provideVenues(manifests: readonly VenueManifest[]): () => void;
   /** 当前注册的只读投影。 */
   venues(): readonly VenueInfo[];
+  /** 旧注册表读取的投影；`investSources` 用它合并进三份视图。 */
+  legacySources(): readonly SourceRegistration[];
+  /** 当前占用的 venue id（旧注册表的撞车检查读它）。 */
+  ids(): readonly string[];
+  /** 单调递增；任何注册/替换/撤销/释放都 +1，旧表的缓存签名读它。 */
+  revision(): number;
   /** 诊断计数。 */
   stats(): InvestStats;
   /** 单调不减的能力清单；provider 用 `includes()` 探测。 */
@@ -62,16 +69,16 @@ export interface InvestHostCtx {
   effect(fn: () => (() => void) | void, label?: string): unknown;
 }
 
-/** 目标注册表：只需 `register`。 */
-export interface InvestTargets {
-  register(source: SourceRegistration): () => void;
-}
-
 /** 构造参数。 */
 export interface InvestRuntimeOptions {
-  readonly targets: InvestTargets;
-  /** 诊断出口；清理失败走它，绝不从清理里抛。 */
-  readonly warn: (message: string) => void;
+  /**
+   * 旧注册表里已经**直接注册**的源。
+   *
+   * 迁移期两条路并存：SSE 走 `ctx.invest`，binance 等仍走 `investSources.register`。
+   * 这个回调让运行时在注册时就能拒绝与直接注册撞 id 的 manifest（反之由旧表注册时
+   * 检查 {@link InvestRuntime.ids} 兜住）。
+   */
+  readonly taken?: () => readonly ExistingVenue[];
 }
 
 /** 一条已注册的条目。 */
@@ -79,7 +86,6 @@ interface Entry {
   readonly manifest: VenueManifest;
   readonly marketKeys: readonly MarketKey[];
   readonly source: SourceRegistration;
-  readonly dispose: () => void;
 }
 
 const FEATURES = Object.freeze([
@@ -90,89 +96,69 @@ const FEATURES = Object.freeze([
   'history',
 ] as const);
 
-/** 把错误消息统一成一行。 */
-function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /**
  * 造一个注册运行时。
- * @param options - 目标注册表与诊断出口。
+ * @param options - 诊断出口与「旧表已占用的 id」。
  * @returns 运行时。
  */
-export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntime {
-  const { targets, warn } = options;
+export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestRuntime {
   const entries = new Map<string, Entry>();
   let disposed = false;
+  let revision = 0;
 
   const assertActive = (): void => {
     if (disposed) throw new InvestError('invest 注册面已经释放', 'registration-disposed');
   };
 
-  const removeEntry = (entry: Entry): void => {
-    if (entries.get(entry.manifest.id) === entry) entries.delete(entry.manifest.id);
-    try {
-      entry.dispose();
-    } catch (error) {
-      warn(`[invest] 撤销 venue ${entry.manifest.id} 的注册失败(已忽略):${describeError(error)}`);
-    }
-  };
+  /** 校验时可见的全部占用者：旧表直接注册的 + 本运行时已提交的。 */
+  const existing = (): ExistingVenue[] => [
+    ...(options.taken?.() ?? []),
+    ...[...entries.values()].map((entry) => ({ id: entry.manifest.id, markets: entry.marketKeys })),
+  ];
 
-  const commit = (manifests: readonly VenueManifest[]): Entry[] => {
-    assertActive();
-    const known = [...entries.values()].map((entry) => ({
-      id: entry.manifest.id,
-      markets: entry.marketKeys,
-    }));
+  /** 校验 + 投影；不写任何状态。 */
+  const prepare = (manifests: readonly VenueManifest[]): Entry[] => {
+    const known = existing();
     const validated: ValidatedManifest[] = [];
     for (const manifest of manifests) {
       const one = validateManifest(manifest, known);
       known.push({ id: one.manifest.id, markets: one.marketKeys });
       validated.push(one);
     }
-    // 校验与投影都在写入之前：任何一步抛错都不会留下半批。
-    const projected = validated.map((one) => projectSource(one.manifest));
-
-    const created: Entry[] = [];
-    try {
-      for (let i = 0; i < validated.length; i += 1) {
-        const one = validated[i]!;
-        const source = projected[i]!;
-        const dispose = targets.register(source);
-        created.push({ manifest: one.manifest, marketKeys: one.marketKeys, source, dispose });
-      }
-    } catch (error) {
-      for (const entry of created.reverse()) {
-        try {
-          entry.dispose();
-        } catch (cleanup) {
-          warn(`[invest] 回滚 venue ${entry.manifest.id} 失败(已忽略):${describeError(cleanup)}`);
-        }
-      }
-      throw error;
-    }
-    for (const entry of created) entries.set(entry.manifest.id, entry);
-    return created;
+    return validated.map((one) => ({
+      manifest: one.manifest,
+      marketKeys: one.marketKeys,
+      source: projectSource(one.manifest),
+    }));
   };
 
-  const batchDisposer = (created: readonly Entry[]): (() => void) => {
-    let active = true;
-    return () => {
-      if (!active) return;
-      active = false;
-      for (const entry of [...created].reverse()) removeEntry(entry);
-    };
+  const removeEntry = (entry: Entry): void => {
+    if (entries.get(entry.manifest.id) !== entry) return;
+    entries.delete(entry.manifest.id);
+    revision += 1;
   };
 
   return {
     provideVenues(manifests) {
+      assertActive();
       if (manifests.length === 0) return () => {};
-      return batchDisposer(commit(manifests));
+      const prepared = prepare(manifests);
+      for (const entry of prepared) entries.set(entry.manifest.id, entry);
+      revision += 1;
+      let active = true;
+      return () => {
+        if (!active) return;
+        active = false;
+        for (const entry of [...prepared].reverse()) removeEntry(entry);
+      };
     },
 
     provideVenue(manifest) {
-      const [entry] = commit([manifest]);
+      assertActive();
+      const [entry] = prepare([manifest]);
       if (entry === undefined) throw new InvestError('未注册任何 venue', 'invalid-manifest');
+      entries.set(entry.manifest.id, entry);
+      revision += 1;
       let current = entry;
 
       const handle = ((): void => {
@@ -190,46 +176,21 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
             'invalid-manifest',
           );
         }
-        const known = [...entries.values()]
-          .filter((one) => one !== current)
-          .map((one) => ({ id: one.manifest.id, markets: one.marketKeys }));
+        /*
+         * 先校验 + 投影，再换表：候选非法时旧条目一个字节都没动。
+         * 运行时不写外部注册表，所以这里没有「撤旧失败要回滚」的问题。
+         */
+        const known = existing().filter((one) => one.id !== current.manifest.id);
         const validated = validateManifest(next, known);
         const source = projectSource(validated.manifest);
-
-        // 旧条目先撤销，再写新的；写新失败则把旧投影写回去。
-        const previous = current;
-        entries.delete(previous.manifest.id);
-        try {
-          previous.dispose();
-        } catch (error) {
-          warn(`[invest] replace 撤销旧 venue ${previous.manifest.id} 失败(已忽略):${describeError(error)}`);
-        }
-        let dispose: () => void;
-        try {
-          dispose = targets.register(source);
-        } catch (error) {
-          const restored = projectSource(previous.manifest);
-          try {
-            const restoredDispose = targets.register(restored);
-            current = {
-              manifest: previous.manifest,
-              marketKeys: previous.marketKeys,
-              source: restored,
-              dispose: restoredDispose,
-            };
-            entries.set(current.manifest.id, current);
-          } catch (restoreError) {
-            warn(`[invest] replace 回滚 venue ${previous.manifest.id} 失败(该 venue 已缺席):${describeError(restoreError)}`);
-          }
-          throw error;
-        }
-        current = {
+        const replaced: Entry = {
           manifest: validated.manifest,
           marketKeys: validated.marketKeys,
           source,
-          dispose,
         };
-        entries.set(current.manifest.id, current);
+        entries.set(replaced.manifest.id, replaced);
+        current = replaced;
+        revision += 1;
       };
 
       return handle;
@@ -237,6 +198,18 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
 
     venues() {
       return [...entries.values()].map((entry) => projectVenueInfo(entry.manifest));
+    },
+
+    legacySources() {
+      return [...entries.values()].map((entry) => entry.source);
+    },
+
+    ids() {
+      return [...entries.keys()];
+    },
+
+    revision() {
+      return revision;
     },
 
     stats() {
@@ -254,14 +227,8 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
     dispose() {
       if (disposed) return;
       disposed = true;
-      for (const entry of [...entries.values()].reverse()) {
-        try {
-          entry.dispose();
-        } catch (error) {
-          warn(`[invest] 释放 venue ${entry.manifest.id} 失败(已忽略):${describeError(error)}`);
-        }
-      }
       entries.clear();
+      revision += 1;
     },
   };
 }

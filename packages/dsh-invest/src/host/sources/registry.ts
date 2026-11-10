@@ -41,6 +41,21 @@ export interface SourceRegistration {
   readonly stream?: VenueStream;
 }
 
+/**
+ * `ctx.invest` 的只读投影面。
+ *
+ * 运行时是插件 venue 的权威；注册表只在**读取时**把它的投影并进来，
+ * 于是老的 `list()/venues()/streams()` 仍然可用，却不再有第二份写入。
+ */
+export interface SourceProjector {
+  /** 当前所有 manifest 反投影出的旧形状。 */
+  sources(): readonly SourceRegistration[];
+  /** 当前占用的 id（直接注册侧做撞车检查）。 */
+  ids(): readonly string[];
+  /** 任何注册/替换/撤销都变；并进 `signature()` 让 HostFeed 的缓存失效。 */
+  revision(): number;
+}
+
 /** 注册表面;插件通过 `ctx.investSources` 拿到它。 */
 export interface InvestSourcesRegistry {
   /**
@@ -55,8 +70,17 @@ export interface InvestSourcesRegistry {
   venues(): readonly Venue[];
   /** 当前的插件推送描述(与 `venues()` 同一批注册)。 */
   streams(): readonly VenueStream[];
-  /** 注册表版本;每次注册/注销都变,HostFeed 的缓存签名读它。 */
+  /** 注册表版本;每次注册/注销、以及投影 revision 变化都会变，HostFeed 的缓存签名读它。 */
   signature(): string;
+  /**
+   * 接上 `ctx.invest` 的投影。
+   *
+   * 只能接一次；attach 时若投影里的 id 与直接注册的条目撞车，直接抛错
+   * （静默去重会让其中一个源永远不出现）。
+   */
+  attach(projector: SourceProjector): void;
+  /** 直接注册的条目（不含投影）；运行时用它做反向撞车检查。 */
+  directEntries(): readonly { readonly id: string; readonly markets: readonly string[] }[];
 }
 
 /** 注册表内部的一行:两份投影共用同一份事实。 */
@@ -98,11 +122,31 @@ function venueInfoOf(venue: Venue, descriptor: Omit<PluginSourceInfo, 'venue'>):
   };
 }
 
+/**
+ * 注册项 → 可过 wire 的元数据。
+ * @param source - 描述符 + 可选 venue。
+ * @returns 只含标量与数组的投影。
+ */
+function infoOf(source: SourceRegistration): PluginSourceInfo {
+  const { descriptor, venue } = source;
+  const { icon: rawIcon, ...rest } = descriptor;
+  const icon = sanitizePluginIcon(rawIcon);
+  return {
+    ...rest,
+    id: descriptor.id.trim(),
+    ...(icon === undefined ? {} : { icon }),
+    ...(venue === undefined ? {} : { venue: venueInfoOf(venue, descriptor) }),
+  };
+}
+
 /** 造一个注册表。 */
 export function createSourceRegistry(): InvestSourcesRegistry {
   const entries = new Map<string, Entry>();
   /** 单调递增。内容相同的重新注册也需要让旧 Feed 失效,所以不用内容 hash。 */
   let revision = 0;
+  let projector: SourceProjector | undefined;
+
+  const projected = (): readonly SourceRegistration[] => projector?.sources() ?? [];
 
   return {
     register(source) {
@@ -110,6 +154,7 @@ export function createSourceRegistry(): InvestSourcesRegistry {
       const id = descriptor.id.trim();
       if (id === '') throw new Error('数据源 id 不能为空');
       if (entries.has(id)) throw new Error(`数据源 ${id} 已经注册`);
+      if (projector?.ids().includes(id) === true) throw new Error(`数据源 ${id} 已经注册`);
       const label = descriptor.label;
       if (label === undefined || typeof label.zh !== 'string' || typeof label.en !== 'string'
         || label.zh.trim() === '' || label.en.trim() === '') {
@@ -134,15 +179,7 @@ export function createSourceRegistry(): InvestSourcesRegistry {
         }
       }
 
-      const { icon: rawIcon, ...rest } = descriptor;
-      const icon = sanitizePluginIcon(rawIcon);
-      const info: PluginSourceInfo = {
-        ...rest,
-        id,
-        label,
-        ...(icon === undefined ? {} : { icon }),
-        ...(venue === undefined ? {} : { venue: venueInfoOf(venue, descriptor) }),
-      };
+      const info = infoOf(source);
       const entry: Entry = {
         info,
         ...(venue === undefined ? {} : { venue }),
@@ -164,19 +201,41 @@ export function createSourceRegistry(): InvestSourcesRegistry {
     },
 
     list() {
-      return [...entries.values()].map((entry) => entry.info);
+      return [
+        ...[...entries.values()].map((entry) => entry.info),
+        ...projected().map((source) => infoOf(source)),
+      ];
     },
 
     venues() {
-      return [...entries.values()].flatMap((entry) => (entry.venue === undefined ? [] : [entry.venue]));
+      return [
+        ...[...entries.values()].flatMap((entry) => (entry.venue === undefined ? [] : [entry.venue])),
+        ...projected().flatMap((source) => (source.venue === undefined ? [] : [source.venue])),
+      ];
     },
 
     streams() {
-      return [...entries.values()].flatMap((entry) => (entry.stream === undefined ? [] : [entry.stream]));
+      return [
+        ...[...entries.values()].flatMap((entry) => (entry.stream === undefined ? [] : [entry.stream])),
+        ...projected().flatMap((source) => (source.stream === undefined ? [] : [source.stream])),
+      ];
     },
 
     signature() {
-      return String(revision);
+      return `${revision}:${projector?.revision() ?? 0}`;
+    },
+
+    attach(next) {
+      if (projector !== undefined) throw new Error('数据源注册表已经接上了一个投影');
+      for (const source of next.sources()) {
+        const id = source.descriptor.id.trim();
+        if (entries.has(id)) throw new Error(`数据源 ${id} 已经注册`);
+      }
+      projector = next;
+    },
+
+    directEntries() {
+      return [...entries.keys()].map((id) => ({ id, markets: [] }));
     },
   };
 }
