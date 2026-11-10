@@ -1249,7 +1249,7 @@ async *ticker(spec: SeriesSpec, signal: AbortSignal): AsyncIterable&lt;TickerFra
 
       <h3>12.1 M1 为什么能让旧接口「不变」</h3>
       <p>M1 的关键是<strong>把权威搬到 <code>ctx.invest</code></strong>：核心内部仍然保留 <code>investSources</code> 等表的形状：<strong>已迁移的插件不再写它们</strong>（迁移期其余 provider 如 binance 仍直接注册，旧表是两边的合并点，直到 M5） —— 注册表的 <code>list()</code> / <code>venues()</code> / <code>streams()</code> 在<strong>读取时</strong>把 <code>InvestRuntime.legacySources()</code> 的投影并进来，<code>signature()</code> 也把运行时的 <code>revision()</code> 计入。于是所有既有消费者（<code>/data/*</code>、图表、设置、交易）一行不改，而注册面只写一份、不会与旧表漂移。旧表的删除因此可以晚一步（M5），不会把迁移变成大爆炸。</p>
-      <pre class="code-block"><code>// M1 的过渡形状：ctx.invest 是唯一权威，旧表是读穿适配器
+      <pre class="code-block"><code>// M1 的过渡形状：ctx.invest 是已迁移 venue 的唯一权威，旧表是读穿适配器
 // （provideVenue(s) 内部先校验再投影；失败则整批不提交）
 provideVenue(manifest) {
   validate(manifest)                       // V1..V8，全有或全无

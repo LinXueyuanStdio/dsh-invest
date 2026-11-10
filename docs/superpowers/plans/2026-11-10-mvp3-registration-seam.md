@@ -64,7 +64,7 @@ interface InvestRuntime {
   readonly features: readonly string[]
   dispose(): void
 }
-createInvestRuntime(options?: { taken?: () => readonly ExistingVenue[] }): InvestRuntime
+createInvestRuntime(options?: { taken?: () => readonly string[] }): InvestRuntime
 ```
 
 `taken` returns the ids/markets that were registered **directly** into the old registry (migration period), so `validateManifest` rejects cross-path collisions. `replace` validates and projects before swapping, so an invalid candidate leaves the old entry untouched; there is no external write to roll back.
@@ -79,7 +79,7 @@ interface SourceProjector {
 }
 // added to InvestSourcesRegistry:
 attach(projector: SourceProjector): void   // throws on id collision with direct entries
-directEntries(): readonly { id: string; markets: readonly string[] }[]
+directEntries(): readonly string[]
 ```
 
 `list()/venues()/streams()` = direct entries first, then projected sources; `signature()` = `` `${ownRevision}:${projector.revision()}` ``; `register()` throws if a projector id already exists; `attach()` throws if a direct entry already owns an id (no silent dedupe). Core wiring, in order: `createSourceRegistry()` → `createInvestRuntime({ taken: () => registry.directEntries() })` → `registry.attach({ sources, ids, revision })` → `provideSources` / `provideInvest`.
