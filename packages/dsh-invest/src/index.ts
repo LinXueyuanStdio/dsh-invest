@@ -58,6 +58,8 @@ import { createIndicatorEngineRegistry } from './shared/indicator/registry.ts';
 import type { HostFeed } from './host/feed/index.ts';
 import { handleBarsRoute } from './host/feed/route.ts';
 import { trafficTotal } from './host/feed/meter.ts';
+import { provideInvest } from './host/invest/index.ts';
+import { createInvestRuntime } from './host/invest/runtime.ts';
 import { lakeStats } from './host/feed/lake-stats.ts';
 import { createLakeRuntime } from './host/lake/index.ts';
 import { registerDownloadActions } from './host/lake/actions.ts';
@@ -68,7 +70,10 @@ import { handleLakeRoute, type LakeRouteDeps } from './host/lake/routes.ts';
 import { parseSeriesId } from './host/lake/paths.ts';
 import { createBarsDiskCache, type BarsDiskCache } from './host/feed/bars-cache.ts';
 import { tickerOf } from './host/feed/streams.ts';
-import { createInvestRuntime, type InvestRuntime } from './host/settings/runtime.ts';
+import {
+  createInvestRuntime as createSettingsRuntime,
+  type InvestRuntime as SettingsRuntime,
+} from './host/settings/runtime.ts';
 import { createSourceRegistry } from './host/sources/registry.ts';
 import { createDetailRegistry } from './host/detail/registry.ts';
 import { registerDetailActions } from './host/detail/actions.ts';
@@ -275,6 +280,14 @@ export type { VenueRegistry } from './host/lake/venues/registry.ts';
 export type { InvestLakeVenues, LakeDriverFactory } from './host/lake/venues/service.ts';
 export type { Bar, DataKind, Timeframe } from './host/lake/types.ts';
 export type { InstrumentFile } from './host/lake/instrument.ts';
+export type {
+  VenueManifest, MarketDecl, Facets, CatalogFacet, HistoryFacet,
+  CatalogCaps, HistoryCaps, HistoryQuery, BarPage as InvestBarPage,
+  SymbolRow, SymbolGrammar, EgressPort, VenueInfo, MarketInfo, VenueCaps, CapabilityQuery,
+  VenueId, MarketFamily, ContractSpec, InstrumentRef, SeriesKey, MarketKey,
+} from './shared/invest/index.ts';
+export type { InvestRuntime, InvestSeam, InvestStats, VenueHandle, InvestHostCtx } from './host/invest/runtime.ts';
+export type { InvestErrorCode } from './shared/invest/errors.ts';
 
 
 /** 宿主 webServer 的最小结构切面(只用到 register / registerUpgrade / getOrigin)。 */
@@ -1983,6 +1996,16 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   // 内置源与插件源同一份注册表:动态分组只认这里的 dynamicScreen,不再维护第二份清单。
   for (const source of BUILTIN_SOURCES) sourceRegistry.register({ descriptor: source });
   provideSources(ctx, sourceRegistry);
+  /*
+   * 注册面:插件数据源从这里进核心。运行时只依赖 sourceRegistry —— 它的
+   * catalog / history 切面反投影成旧的 `SourceRegistration`,所以老消费者
+   * (`/data/*`、图表、设置页)一行不改。其它切面随各自的计划接入。
+   */
+  const investRuntime = createInvestRuntime({
+    targets: { register: (source) => sourceRegistry.register(source) },
+    warn: (message) => console.warn(`[dsh-invest] ${message}`),
+  });
+  provideInvest(ctx, investRuntime);
   const detailRegistry = createDetailRegistry({ warn: (message) => console.warn(`[dsh-invest] ${message}`) });
   provideDetails(ctx, detailRegistry);
   /*
@@ -2238,7 +2261,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 设置/行情运行时在下面才创建，而价格轮询在拿到 Run 之后才需要它：用 getter
    * 持有，轮询真正 tick 时它一定已经就绪。
    */
-  let settingsRuntime: InvestRuntime | undefined;
+  let settingsRuntime: SettingsRuntime | undefined;
   /** workspace 根 → 停止函数。插件卸载时统一停表。 */
   const marketWatchStops = new Map<string, () => void>();
   /** 没有 Pine 引擎只该说一次:每次 tick 都警告一遍会把日志刷满。 */
@@ -2598,7 +2621,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 运行时在那之前就得建。共享行情面通过这个闭包拿它 —— 拿不到时原样走上游。
    */
   let lakeReader: ReturnType<typeof createLakeReader> | undefined;
-  const runtime = createInvestRuntime({
+  const runtime = createSettingsRuntime({
     resolveRoot: (hints) => resolveWorkspace.resolve(hints),
     lake: () => lakeReader,
     live: () => liveRegistry,
