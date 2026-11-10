@@ -63,6 +63,8 @@
   tr:last-child td{border-bottom:none}
   td code{white-space:nowrap}
   td.nw{white-space:nowrap}
+  table.fixed{table-layout:fixed}
+  table.fixed td code{white-space:normal;overflow-wrap:anywhere}
   .table-scroll{overflow-x:auto}
 
   .call{padding:12px 16px;border-radius:0 var(--radius) var(--radius) 0;margin:16px 0;font-size:14.5px;border-left:3px solid var(--accent);background:var(--accent-soft)}
@@ -1161,7 +1163,8 @@ await exchange.close ();</code></pre>
   <p><code>loadMarkets()</code> 就是标的目录，<code>has</code> 就是能力表，<code>timeframes</code> 就是周期表，
   <code>precision</code> 就是价格精度，<code>fetchOHLCV</code> 自带分页与限速。今天这些信息在 ccxt provider 里被
   <strong>一次性翻译成 <code>Venue</code> 的四个字段</strong>，然后就丢了 —— 长尾源甚至只有 REST，没有推送。
-  重构的第一步不是加协议，而是<strong>把这些元数据留住，变成控制面的一份能力表</strong>。</p>
+  重构的第一步不是加协议，而是<strong>把这些元数据留住，变成控制面的一份能力表</strong>；
+§21.5 把这张表补全，并指出 Part II 当前契约里还缺的几个位置。</p>
 </div>
 
 <h2 id="model"><span class="n">15</span>统一模型：Instrument → Series → Query → Frame</h2>
@@ -1283,6 +1286,11 @@ export function marketKey(ref: InstrumentRef): MarketKey {
   <code>contract.settle</code>。任何地方把 <code>'perp'</code> 当缓存键、湖路径或推送键，
   都会把 <code>linear-usdt</code> 与 <code>inverse-btc</code> 合成一条序列。</p>
 </div>
+
+<p class="note">落地状态（2026-11-10）：ccxt 的 <code>marketTypeOf</code> 已经产出精确键；
+但湖名录仍写发现阶段的粗键（<code>future-usdt</code> / <code>option-usdt</code>），
+因为核心的 Intent / <code>SeriesKey</code> / 索引还没整体迁移。精确键目前用于
+<code>symbols()</code> 与 <code>fetchBars</code> 的守卫；等核心改用 <code>marketKey()</code> 后再落精确湖键。</p>
 
 <div class="codewrap">
   <div class="codebar"><span class="where">src/shared/data/model.ts</span><span>统一载荷与结果</span></div>
@@ -1955,6 +1963,9 @@ export interface TradesSpec extends SeriesSpec { readonly limit?: number }</code
 </table>
 </div>
 
+<p class="note">上表只覆盖 Part II 当前用到的六类。ccxt 的其余能力组，以及它们暴露出的三个契约缺口，
+见 §21.5。</p>
+
 <h3>21.4 错误与限速</h3>
 <div class="table-scroll">
 <table>
@@ -1972,6 +1983,196 @@ export interface TradesSpec extends SeriesSpec { readonly limit?: number }</code
 <p>限速的最后一道仍在 provider（<code>enableRateLimit</code>），因为只有它知道交易所的 <code>rateLimit</code>；
 但<strong>全局预算在 Router</strong>，按 <code>(venue, credential)</code> 而不是按实例 —— 工作区一多，
 每实例一份预算就会叠加成交易所眼里的滥用。</p>
+
+<h3 id="ccxt-capabilities">21.5 ccxt 的另外一半：能力面缺口与契约修正</h3>
+
+<p>§14 说「ccxt 已经有一半答案，我们没用」。到 §21.4 为止，真正被 Part II 用上的其实只有
+<code>loadMarkets</code>、<code>fetchOHLCV</code>、四个 <code>watch*</code>、<code>fetchTicker</code>、
+<code>fetchFundingRate</code>、<code>createOrder</code> 这几项。其余能力不是「以后再补几个方法」——
+当前有三个契约没有位置：<code>Bar</code> 只装 OHLCV，<code>FrameKind</code> 只有六种，
+<code>Venue</code> 只有 bars/symbols/tickers/stream。于是 ccxt 的 funding history、OI、liquidation、
+option chain、greeks、status/time、currencies、fees、leverage tiers、position mode 全被挡在门外。</p>
+
+<div class="table-scroll">
+<table class="fixed">
+  <colgroup><col style="width:14%"><col style="width:42%"><col style="width:24%"><col style="width:20%"></colgroup>
+  <thead><tr><th>能力组</th><th>ccxt 落点</th><th>Part II 现状</th><th>缺陷 / 修法</th></tr></thead>
+  <tbody>
+    <tr><td>目录与合约元数据</td><td><code>loadMarkets()</code> / <code>markets</code>；<code>precision.price/amount</code>、<code>limits.amount/cost</code>、<code>contractSize</code>、<code>fees</code>、<code>active</code>、<code>expiry/strike/optionType</code>（<span class="ref">ts/src/base/types.ts:239-257</span>）</td><td><code>VenueSymbol</code> 只有 <code>ticker/description/type/mintick</code>；<code>InstrumentRef</code> 新加的 <code>contract</code> 没进目录</td><td>下单/风控拿不到数量精度、限额、合约乘数、手续费；补 <code>InstrumentMeta</code></td></tr>
+    <tr><td>OHLCV 分页</td><td><code>fetchOHLCV(symbol, tf, since, limit, params)</code>（<span class="ref">Exchange.ts:5551</span>）；<code>maxEntriesPerRequest</code> / <code>paginate</code>（<span class="ref">:8630-8637</span>）</td><td><code>DataQuery{from,to,limit}</code> + 固定 <code>maxLimit</code></td><td>表达不了 <code>until</code>、<code>pageSize</code>、<code>maxPages</code>、<code>price</code>、<code>timezone</code>；补 <code>PageRequest</code></td></tr>
+    <tr><td>逐笔 / 盘口</td><td><code>fetchTrades</code>（<span class="ref">:10108</span>）、<code>fetchOrderBook</code>（<span class="ref">:10116</span>）、<code>fetchOrderBooks</code>（<span class="ref">:7342</span>）</td><td><code>FrameKind</code> 有 <code>trades/orderbook</code>，但 <code>Venue</code> 没有对应的 REST 方法，只有 <code>stream</code></td><td>没有「历史逐笔 / 盘口快照」路径；Router 只能对实时流做合并</td></tr>
+    <tr><td>资金费 / 持仓量 / 强平 / 多空比</td><td><code>fetchFundingRateHistory</code>（<span class="ref">:7539</span>）、<code>fetchOpenInterestHistory</code>（<span class="ref">:4024</span>）、<code>fetchLiquidations</code>（<span class="ref">:7485</span>）、<code>watchFundingRate</code></td><td>只有 <code>BarSource.funding</code> 单点；<code>DataKind</code> 只有四种 OHLCV 族</td><td>序列装不进 <code>Bar</code>；补 <code>SeriesKind</code> / <code>EventPoint</code></td></tr>
+    <tr><td>期权 / 希腊值</td><td><code>fetchOptionChain</code>（<span class="ref">:7497</span>）、<code>fetchGreeks</code>（<span class="ref">:7489</span>）、<code>fetchVolatilityHistory</code></td><td><code>FrameKind</code> 没有 optionChain/greeks；<code>InstrumentRef.contract</code> 有行权价但无载荷</td><td>期权只能当普通 bar；补 <code>SnapshotKind</code></td></tr>
+    <tr><td>状态 / 时间 / 币种 / 手续费 / 杠杆 / 持仓模式</td><td><code>fetchStatus</code>（<span class="ref">:7026</span>）、<code>fetchTime</code>（<span class="ref">:3798</span>）、<code>fetchCurrencies</code>（<span class="ref">:1558</span>）、<code>fetchTradingLimits</code>（<span class="ref">:3802</span>）、<code>fetchLeverageTiers</code>（<span class="ref">:3887</span>）、<code>fetchPositionMode</code>（<span class="ref">:7370</span>）、<code>fetchMarginMode</code>（<span class="ref">:3780</span>）</td><td>只有 <code>funding?: boolean</code>；没有执行/账户能力表</td><td>健康、时钟、精度、杠杆与下单校验都靠猜；补 <code>ExecutionCapabilities</code></td></tr>
+    <tr><td>流的多标的 / 取消 / 缓存</td><td><code>watchTickers</code>（<span class="ref">:10220</span>）、<code>watchOHLCVForSymbols</code>（<span class="ref">:3748</span>）、<code>unWatchTicker</code>（<span class="ref">:3764</span>）、<code>newUpdates</code>、<code>options.ws.cost</code>（<span class="ref">pro/binance.ts:200-202</span>）</td><td><code>StreamChannel</code> 只有四种；<code>StreamSpec</code> 只有单标的；没有 <code>unwatch</code></td><td>多标的/私有流/取消语义没进契约；Part I 研究过，Part II 没用</td></tr>
+    <tr><td>能力发现</td><td><code>has</code>（<span class="ref">:2802</span>）、<code>features</code>（<span class="ref">ts/src/binance.ts:1593</span>）、<code>options</code> / <code>urls</code> / <code>sandbox</code></td><td><code>SourceCapabilities</code> 是手写的六个字段</td><td>答不了「这个 venue 的 <code>fetchFundingRateHistory</code> 在 <code>linear-usdt</code> 上支不支持」；补 <code>methods</code> 投影</td></tr>
+  </tbody>
+</table>
+</div>
+
+<div class="call warn">
+  <b>三个结构性缺陷</b>
+  <p><b>1. 能力表是手抄的，不是投影。</b>ccxt 的 <code>has</code> 是方法级的 tri-state，<code>features</code>
+  还带每个方法的参数能力；<code>SourceCapabilities</code> 却把整张表压成 <code>bars/symbols/tickers/stream/funding</code>
+  六个布尔，Router 问不出「这个市场支不支持 funding history」。</p>
+  <p><b>2. 数据模型以 OHLCV 为中心。</b><code>Bar</code> 只有 open/high/low/close/volume/amount/openInterest；
+  funding、OI、强平、多空比、期权链、greeks 都没有对应的 <code>Series</code>/<code>Event</code> 形状，
+  只能被硬塞进 <code>Bar</code>，或者干脆不接。</p>
+  <p><b>3. 分页、参数、限速、新鲜度被压扁。</b><code>DataQuery</code> 只有 from/to/limit；
+  <code>DataFrame</code> 只有 asOf/source/stale。ccxt 的 <code>maxEntriesPerRequest</code>、
+  <code>paginate</code>、<code>params</code>、方法级 cost、<code>fetchedAt/revision</code> 都没有落点。</p>
+</div>
+
+<h4>21.5.1 能力表 v2：从 <code>has</code>/<code>features</code> 投影</h4>
+<p>v2 不要求一次接完 ccxt 的所有方法，只要求<strong>形状对</strong>：方法级 tri-state、每市场的元数据、
+执行面单独一张表。缺省字段仍由 v1 推断，旧 provider 不用改。</p>
+
+<p class="note">下面只列新增字段；§16 的 v1 字段（<code>bars</code> / <code>symbols</code> / <code>tickers</code> /
+<code>stream</code> / <code>lake</code> / <code>funding</code>）原样保留，旧 provider 不需要同时改。</p>
+
+<div class="codewrap">
+  <div class="codebar"><span class="where">src/host/sources/registry.ts</span><span>v2 只列新增字段</span></div>
+<pre><code>export type CapabilitySupport = true | false | 'emulated' | undefined;
+
+export type DataMethod =
+    | 'fetchOHLCV' | 'fetchTrades' | 'fetchOrderBook' | 'fetchTickers'
+    | 'fetchFundingRateHistory' | 'fetchOpenInterestHistory' | 'fetchLiquidations'
+    | 'fetchOptionChain' | 'fetchGreeks' | 'fetchStatus' | 'fetchTime'
+    | 'fetchCurrencies' | 'fetchTradingLimits' | 'fetchLeverageTiers'
+    | 'watchTicker' | 'watchTickers' | 'watchTrades' | 'watchOrderBook'
+    | 'watchOHLCVForSymbols' | 'watchFundingRate';
+
+export type ExecutionMethod =
+    | 'createOrder' | 'cancelOrder' | 'fetchBalance' | 'fetchPositions'
+    | 'fetchOrders' | 'fetchMyTrades' | 'setLeverage' | 'setMarginMode';
+
+export interface MethodCapability {
+    readonly support: CapabilitySupport;
+    readonly cost?: number;                     // ccxt options.&lt;method&gt;.cost
+    readonly maxEntriesPerRequest?: number;     // ccxt handleMaxEntriesPerRequest
+    readonly params?: readonly string[];        // provider 声明的白名单
+}
+
+export interface MarketCapability {
+    readonly timeframes?: readonly Timeframe[];
+    readonly precision?: { readonly price?: number; readonly amount?: number };
+    readonly limits?: { readonly amountMin?: number; readonly costMin?: number };
+    readonly contractSize?: number;
+    readonly fees?: { readonly maker?: number; readonly taker?: number };
+    readonly active?: boolean;
+}
+
+export interface SourceCapabilities {
+    /* v1：bars / symbols / tickers / stream / lake / funding 保留 */
+    readonly methods?: Readonly&lt;Partial&lt;Record&lt;DataMethod, MethodCapability&gt;&gt;&gt;;
+    readonly markets?: Readonly&lt;Record&lt;MarketKey, MarketCapability&gt;&gt;;
+    readonly execution?: Readonly&lt;Partial&lt;Record&lt;ExecutionMethod, MethodCapability&gt;&gt;&gt;;
+}</code></pre>
+</div>
+
+<p><code>DataMethod</code> 是平台词汇，不是 ccxt 的 <code>has</code> 键；provider 负责把
+<code>has['fetchFundingRateHistory']</code> 映射成 <code>methods['fetchFundingRateHistory']</code>。
+核心因此仍然不认识 ccxt，也不认识任何交易所。</p>
+
+<h4>21.5.2 数据面 v2：Series / Snapshot / DataFrame</h4>
+<p>v2 把「一个 kind 一帧」写进契约。K 线只是 <code>SeriesKind</code> 的一个成员；资金费、OI、
+强平、多空比是另一种 <code>Series</code>；期权链、greeks、status、time 是 <code>Snapshot</code>。
+v1 的 <code>SeriesKey</code> 等价于 <code>kind:'trade'</code>，所以旧路径不用同时改。</p>
+
+<div class="codewrap">
+  <div class="codebar"><span class="where">src/shared/data/model.ts</span><span>v2 的 kind 轴与分页/信封</span></div>
+<pre><code>export type SeriesKind =
+    | 'trade' | 'markPrice' | 'indexPrice' | 'premiumIndex'
+    | 'fundingRate' | 'openInterest' | 'longShortRatio' | 'liquidation';
+
+export type SnapshotKind =
+    | 'ticker' | 'orderbook' | 'optionChain' | 'greeks'
+    | 'status' | 'time' | 'currencies' | 'fees' | 'leverageTiers';
+
+export type FrameKind =
+    | 'bars' | 'ticker' | 'orderbook' | 'trades'
+    | 'fundingRate' | 'openInterest' | 'liquidation' | 'longShortRatio'
+    | 'optionChain' | 'greeks' | 'status' | 'time' | 'currencies' | 'fees' | 'leverageTiers'
+    | 'catalog' | 'coverage';
+
+export interface SeriesKey extends InstrumentRef {
+    readonly kind: SeriesKind;                   // v1 的 trade bars = kind:'trade'
+    readonly timeframe: Timeframe;
+}
+
+export interface PageRequest {
+    readonly limit?: number;
+    readonly pageSize?: number;                  // provider 的 maxEntriesPerRequest
+    readonly maxPages?: number;
+    readonly until?: number;
+    readonly params?: Readonly&lt;Record&lt;string, string | number | boolean&gt;&gt;;
+}
+
+export interface DataQuery {
+    readonly series?: SeriesKey;                 // kind 已在 SeriesKey 里
+    readonly instrument?: InstrumentRef;
+    readonly from?: number;
+    readonly to?: number;
+    readonly limit?: number;
+    readonly page?: PageRequest;
+    readonly freshness?: 'live' | 'any';
+}
+
+export interface DataFrame&lt;K extends FrameKind = FrameKind&gt; {
+    readonly kind: K;
+    readonly asOf: number;                       // 知识时间：宿主确认数据成立的时刻
+    readonly fetchedAt: number;                  // 实际取到的时刻
+    readonly eventTime?: number;                 // 首/末根的交易所时间
+    readonly provider: string;                   // 'ccxt:binance'
+    readonly revision: number;
+    readonly stale: boolean;
+    readonly payload: PayloadOf&lt;K&gt;;
+}</code></pre>
+</div>
+
+<p>这里有一条容易看漏的边界：<code>asOf</code> 是<strong>知识时间</strong>，不是交易所的
+<code>eventTime</code>。K 线的 <code>eventTime</code> 是这根线的起始时刻，<code>fetchedAt</code>
+是宿主拿到它的时刻；把三者压成一个 <code>asOf</code>，回测就无法回答「当时知道什么」。</p>
+
+<h4>21.5.3 五条边界</h4>
+<ol>
+  <li><b>核心不 import ccxt。</b><code>has</code>/<code>features</code> 只是 provider 的输入；
+  核心只认 <code>methods</code>/<code>markets</code> 这份投影。</li>
+  <li><b>三个平面各自一张表。</b>数据（<code>methods</code>）、账户/执行（<code>execution</code>）、
+  目录元数据（<code>markets</code>）生命周期不同，不合并成一张万能表。</li>
+  <li><b><code>params</code> 是白名单，不是任意透传。</b>provider 声明它接受哪些 <code>params</code>；
+  Router 只传声明过的键，否则核心就成了协议层。</li>
+  <li><b>一个 <code>kind</code> 可以由多个 ccxt 方法实现。</b>例如 <code>trade</code> bars 走
+  <code>fetchOHLCV</code>，<code>fundingRate</code> 走 <code>fetchFundingRateHistory</code>；
+  Router 认 <code>kind</code>，不认方法名。</li>
+  <li><b>未声明/未支持 → <code>not-covered</code>。</b>不猜 settle、不默认 linear、不把
+  <code>undefined</code> 当 <code>true</code>。</li>
+</ol>
+
+<h4>21.5.4 决策</h4>
+<div class="table-scroll">
+<table>
+  <thead><tr><th>#</th><th>决策</th><th>放弃的方案</th><th>理由</th></tr></thead>
+  <tbody>
+    <tr><td><code>C-01</code></td><td>能力表从 <code>has</code>/<code>features</code> 投影，不再手写子集</td><td>继续往 <code>SourceCapabilities</code> 加布尔</td><td>方法 × 市场 × 参数是三轴，布尔表答不了；手写表会永远落后于 ccxt</td></tr>
+    <tr><td><code>C-02</code></td><td>加 <code>SeriesKind</code>/<code>SnapshotKind</code>；<code>kind</code> 进 <code>SeriesKey</code></td><td>把 funding/OI/期权塞进 <code>Bar</code></td><td><code>Bar</code> 的列与语义只对 OHLCV 成立；硬塞会让湖 schema 和回测都错</td></tr>
+    <tr><td><code>C-03</code></td><td><code>params</code> 白名单由 provider 声明</td><td>Router 原样透传 <code>params</code></td><td>核心不该知道 <code>price</code>、<code>paginate</code>、<code>defaultType</code> 这些交易所参数</td></tr>
+    <tr><td><code>C-04</code></td><td>分页用 <code>PageRequest{pageSize,maxPages,until}</code> + provider 的 <code>maxEntriesPerRequest</code></td><td>固定 <code>maxLimit</code> 一把梭</td><td>不同交易所、不同周期的单页上限不同；固定值要么取少，要么被交易所截断</td></tr>
+    <tr><td><code>C-05</code></td><td><code>DataFrame</code> 带 <code>provider/revision/fetchedAt/eventTime</code>；<code>asOf</code> 是知识时间</td><td>只留 <code>asOf/source/stale</code></td><td>回测与图表必须能区分「事件发生」与「我何时知道」；现有 <code>SeriesResult</code> 已经是这个形状</td></tr>
+    <tr><td><code>C-06</code></td><td>账户/执行能力单独声明，仍来自同一份 <code>has</code></td><td>并进数据表，或完全不管</td><td>下单校验、杠杆、持仓模式需要它；但它的生命周期与行情不同，不能混表</td></tr>
+    <tr><td><code>C-07</code></td><td><code>StreamSpec</code> 支持 <code>symbols[]</code>、<code>unwatch</code>、<code>newUpdates</code>、<code>options.ws</code></td><td>只保留四个单标的通道</td><td>ccxt 的多标的订阅、取消与背压语义已经在 Part I 里；不建模就只能靠 provider 各写一套</td></tr>
+  </tbody>
+</table>
+</div>
+
+<div class="call">
+  <b>最小落地顺序</b>
+  <p>不要一次接完。先做 <code>C-01</code>（methods 投影）与 <code>C-02</code>（kind 轴），
+  让 Router 能回答「这个 kind 在这个市场支不支持」；再按真实需求补 <code>fundingRate</code> /
+  <code>openInterest</code> / <code>optionChain</code> 的载荷。每加一个 kind，必须同时给出
+  <code>FrameKind</code>、<code>SeriesKey.kind</code>、<code>PayloadOf</code> 与湖 schema ——
+  只加一个 ccxt 方法不算完成。</p>
+</div>
 
 <h2 id="plugin"><span class="n">22</span>插件化：注册一次，四处投影</h2>
 
@@ -3062,7 +3263,7 @@ async *ticker(spec: SeriesSpec, signal: AbortSignal): AsyncIterable&lt;TickerFra
 </div>
 
 <footer>
-  <p>写于 2026-11-05，2026-11-10 增补 Part III，并修正 <code>marketType</code> 的 <code>perp</code> 粗粒度。第一部分源码依据 <code>references/ccxt</code>（<code>844df9e</code>，ccxt 4.5.89），
+  <p>写于 2026-11-05，2026-11-10 增补 Part III，修正 <code>marketType</code> 的 <code>perp</code> 粗粒度，并补 §21.5（ccxt 能力面）。第一部分源码依据 <code>references/ccxt</code>（<code>844df9e</code>，ccxt 4.5.89），
   运行时结论来自本机安装的 ccxt 4.5.90。第二部分（第 13–24 节）的现状引用对应当前 <code>main</code>：
 <code>packages/dsh-invest/src/host/feed/</code>、<code>host/lake/venues/</code>、
 <code>host/sources/registry.ts</code> 与 <code>integrations/dsh-invest-provider-ccxt/</code>；
