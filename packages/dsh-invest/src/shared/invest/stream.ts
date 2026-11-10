@@ -40,6 +40,8 @@ export type StreamFrame =
  * 结构类型，不 import `ws`，因此 shared 层不绑定 Node 的 WebSocket 实现。
  */
 export interface ConnectionSocket {
+  /** 握手成功；driver 的 `ready` 在它之后解析。 */
+  onOpen(handler: () => void): void;
   send(data: string): void;
   close(): void;
   onMessage(handler: (data: string) => void): void;
