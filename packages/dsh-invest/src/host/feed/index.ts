@@ -366,6 +366,8 @@ export interface HostFeedBuildOptions extends FeedTransportOptions {
   readonly pluginVenues?: readonly Venue[];
   /** 交易所 Key 派生源的 venue 工厂;缺省只认核心 Binance。 */
   readonly exchangeVenueFor?: ExchangeVenueFactory;
+  /** 诊断出口；目前只用于「配置源与插件 venue 同 id」的告警。 */
+  readonly warn?: (message: string) => void;
   /** 落盘缓存;不给则不碰磁盘(测试默认不碰)。 */
   readonly diskCache?: BarsDiskCache;
   /**
@@ -395,6 +397,7 @@ export function createHostFeedFor(
     settings,
     options.pluginVenues ?? [],
     options.exchangeVenueFor,
+    options.warn,
   );
   const transports = new Map<string, FetchJson>();
   const transportFor = (venueId: string): FetchJson => {
@@ -526,7 +529,7 @@ export interface HostFeedOptions {
   /** 标的目录的落盘副本;不给则完全不碰磁盘。 */
   readonly symbolsDisk?: SymbolsDiskCache;
   /**
-   * 湖里的标的目录(`_meta/instruments.index.json`)。
+   * 湖里的标的目录(`_cache/lake.sqlite` 的 `instrument` 表)。
    *
    * 给了就**先读它**(目录与 K 线同一个来源),空/失败才落回磁盘与上游 —— 否则会
    * 出现「图上能画、选择器里搜不到」的两份缓存。

@@ -378,24 +378,35 @@ export function createVenues(
   settings: InvestSettings,
   pluginVenues: readonly Venue[] = [],
   exchangeVenueFor: ExchangeVenueFactory = defaultExchangeVenue,
+  warn?: (message: string) => void,
 ): Venue[] {
   const builtins = settings.builtins
     .filter((provider: BuiltinProviderSettings) => provider.enabled)
-    .map((provider) => BUILTIN_FACTORIES[provider.id]!(provider.baseUrl));
+    .map((provider) => ({ kind: 'builtin', venue: BUILTIN_FACTORIES[provider.id]!(provider.baseUrl) }));
   const custom = settings.custom
     .filter((provider) => provider.enabled)
-    .map(genericVenue);
+    .map((provider) => ({ kind: 'custom', venue: genericVenue(provider) }));
   const exchanges = settings.exchangeSources
     .filter((provider) => provider.enabled)
     .flatMap((source) => {
       const venue = exchangeVenueFor(source);
-      return venue === undefined ? [] : [venue];
+      return venue === undefined ? [] : [{ kind: 'exchange', venue }];
     });
-  const seen = new Set<string>();
+  const plugins = pluginVenues.map((venue) => ({ kind: 'plugin', venue }));
+  const seen = new Map<string, string>();
   const venues: Venue[] = [];
-  for (const venue of [...builtins, ...custom, ...exchanges, ...pluginVenues]) {
-    if (seen.has(venue.id)) continue;
-    seen.add(venue.id);
+  for (const { kind, venue } of [...builtins, ...custom, ...exchanges, ...plugins]) {
+    const kept = seen.get(venue.id);
+    if (kept !== undefined) {
+      /*
+       * 先到者胜出是用户配置的覆盖权（同 id 的自定义源/交易所 Key 派生源优先），
+       * 但静默丢掉插件 venue 会让「装了插件、设置里也看得见、图表却没有」这种
+       * 问题无从排查，所以留下一条点名两边的告警。
+       */
+      warn?.(`数据源 id '${venue.id}' 冲突：保留先注册的 ${kept}，忽略 plugin/${kind}`);
+      continue;
+    }
+    seen.set(venue.id, kind);
     venues.push(venue);
   }
   return venues;
