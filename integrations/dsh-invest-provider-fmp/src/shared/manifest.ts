@@ -1,0 +1,155 @@
+/**
+ * FMP 的 manifest：一个身份 + catalog / history 两个切面。
+ *
+ * 不引入凭据端口：`createFmpVenue()` 的行为已经收在 provider 里，
+ * `fmpManifests({ auth, intraday })` 只是把同一个 venue 包成切面。于是：
+ *  - caps 一次声明全集（改 `intraday` 不需要 `replace`/重启）；
+ *  - 盘中是否可取仍是**请求时**决定（与旧 venue 完全一致）；
+ *  - API Key 只在内存里解析，不进 manifest、不进错误、不进日志。
+ *
+ * 没有 stream 切面（FMP 没有推送）；湖驱动与详情 provider 仍走旧服务面。
+ *
+ * @module dsh-invest-provider-fmp/shared/manifest
+ */
+
+import type {
+  Bar,
+  CatalogFacet,
+  EgressPort,
+  HistoryFacet,
+  MarketDecl,
+  Resolution,
+  SymbolRow,
+  Venue,
+  VenueManifest,
+} from 'dsh-invest';
+import { createFmpVenue, type FmpVenueOptions } from '../host/venue.ts';
+import { fmpSymbolOf } from '../host/symbol.ts';
+import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL, SOURCE_LINKS } from './descriptor.ts';
+
+/** 契约层周期 → Vela（FMP venue 只认 Vela）。 */
+const VELA_OF: Readonly<Record<string, string>> = Object.freeze({
+  '1m': '1',
+  '5m': '5',
+  '15m': '15',
+  '30m': '30',
+  '60m': '60',
+  '4h': '240',
+  '1d': 'D',
+  '1w': 'W',
+  '1M': 'M',
+});
+
+/** Vela → 契约层；未知周期跳过。 */
+const RESOLUTION_OF: Readonly<Record<string, Resolution>> = Object.freeze(
+  Object.fromEntries(Object.entries(VELA_OF).map(([resolution, vela]) => [vela, resolution as Resolution])),
+);
+
+/** 这个 venue 能如实验证的周期。 */
+function resolutionsOf(venue: Venue): Resolution[] {
+  return venue.timeframes.flatMap((vela) => {
+    const resolution = RESOLUTION_OF[vela];
+    return resolution === undefined ? [] : [resolution];
+  });
+}
+
+/** 旧 `FeedBar` → 契约层 `Bar`。 */
+function toBar(bar: {
+  readonly time: number;
+  readonly open: number;
+  readonly high: number;
+  readonly low: number;
+  readonly close: number;
+  readonly volume?: number;
+  readonly quoteVolume?: number;
+}): Bar {
+  return {
+    eventTime: bar.time as Bar['eventTime'],
+    open: bar.open,
+    high: bar.high,
+    low: bar.low,
+    close: bar.close,
+    ...(bar.volume === undefined ? {} : { volume: bar.volume }),
+    ...(bar.quoteVolume === undefined ? {} : { amount: bar.quoteVolume }),
+  };
+}
+
+/** 引擎默认窗口：与 HostFeed 的 30 天一致；调用方给了 from/to 就用它的。 */
+const DEFAULT_WINDOW_MS = 30 * 86_400_000;
+
+/** 历史切面：委托 venue 的分块/聚合/盘中门控/窗口。 */
+function historyOf(venue: Venue): HistoryFacet {
+  return {
+    caps: {
+      timeframes: resolutionsOf(venue),
+      pageSize: venue.maxLimit,
+      adjust: ['none'],
+      notCoveredStatus: venue.notCoveredStatus,
+    },
+    async fetch(q, port: EgressPort) {
+      const vela = VELA_OF[q.series.timeframe];
+      if (vela === undefined) throw new Error(`fmp 不支持周期 ${q.series.timeframe}。`);
+      if (venue.bars === undefined) throw new Error('fmp venue 没有 bars。');
+      const to = q.to ?? Date.now();
+      const from = q.from ?? to - DEFAULT_WINDOW_MS;
+      const bars = await venue.bars(
+        {
+          ticker: q.series.symbol,
+          timeframe: vela,
+          from,
+          to,
+          limit: q.limit ?? venue.maxLimit,
+        },
+        { fetchJson: port.fetchJson },
+      );
+      return { bars: bars.map(toBar) };
+    },
+    ...(venue.classifyError === undefined ? {} : { classifyError: venue.classifyError }),
+  };
+}
+
+/** 目录切面：委托 venue 的两级目录降级。 */
+function catalogOf(venue: Venue): CatalogFacet {
+  return {
+    caps: {},
+    async list(_market, port): Promise<readonly SymbolRow[]> {
+      if (venue.symbols === undefined) throw new Error('fmp venue 没有 symbols。');
+      const rows = await venue.symbols({ fetchJson: port.fetchJson });
+      return rows.map((row) => ({
+        ticker: row.ticker,
+        ...(row.description === undefined ? {} : { description: row.description }),
+        ...(row.type === undefined ? {} : { type: row.type }),
+        ...(row.mintick === undefined ? {} : { mintick: row.mintick }),
+      }));
+    },
+  };
+}
+
+/**
+ * 造 FMP 的 manifest。
+ * @param options - 凭据解析器与实时 `intraday` 读取（与旧 venue 同一份）。
+ * @returns 单元素数组（一个 venue 一份 manifest）。
+ */
+export function fmpManifests(options: FmpVenueOptions): readonly VenueManifest[] {
+  const venue = createFmpVenue(options);
+  const market: MarketDecl = {
+    family: 'stock',
+    display: { zh: '美股', en: 'US equities' },
+    symbols: { matches: (ticker) => fmpSymbolOf(ticker) !== undefined },
+    ...(venue.clock === undefined ? {} : { clock: venue.clock }),
+  };
+  return [{
+    id: SOURCE_ID,
+    display: SOURCE_LABEL,
+    description: SOURCE_DESCRIPTION,
+    links: [...SOURCE_LINKS],
+    assetClass: 'equity',
+    marketType: 'stock',
+    order: 14,
+    markets: [market],
+    facets: {
+      catalog: catalogOf(venue),
+      history: historyOf(venue),
+    },
+  }];
+}
