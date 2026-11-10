@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest';
+import { marketKey, parseInstrument, venueId } from '../../../src/shared/invest/identity.ts';
+
+describe('marketKey', () => {
+  it('现货/股票等只用 family', () => {
+    expect(marketKey('spot')).toBe('spot');
+    expect(marketKey('etf')).toBe('etf');
+  });
+  it('永续带 margin 与 settle', () => {
+    expect(marketKey('perp', { margin: 'linear', settle: 'USDT' })).toBe('linear-usdt');
+    expect(marketKey('perp', { margin: 'inverse', settle: 'BTC' })).toBe('inverse-btc');
+  });
+  it('交割多一个 UTC 到期日', () => {
+    expect(marketKey('future', { margin: 'linear', settle: 'USDT', expiry: Date.UTC(2025, 2, 28) }))
+      .toBe('future-linear-usdt-20250328');
+  });
+  it('期权带行权价与方向', () => {
+    expect(marketKey('option', {
+      margin: 'inverse', settle: 'BTC', expiry: Date.UTC(2024, 11, 27), strike: 100000, right: 'call',
+    })).toBe('option-inverse-btc-20241227-100000-C');
+  });
+  it('perp 缺合约条款直接抛', () => {
+    expect(() => marketKey('perp')).toThrow(/contract/i);
+  });
+  it('非合约族给了 contract 也抛，不静默忽略', () => {
+    expect(() => marketKey('spot', { margin: 'linear', settle: 'USDT' })).toThrow(/contract/i);
+  });
+});
+
+describe('venueId / parseInstrument', () => {
+  it('trim 后校验小写 id 规则', () => {
+    expect(venueId(' sse ')).toBe('sse');
+    expect(() => venueId('SSE')).toThrow(/venue id/i);
+    expect(() => venueId('  ')).toThrow(/venue id/i);
+  });
+  it('只拆 venue 与 symbol，不猜 family', () => {
+    expect(parseInstrument(' BINANCE:BTCUSDT ')).toEqual({ venue: 'binance', symbol: 'BTCUSDT' });
+    expect(parseInstrument('btcusdt')).toBeUndefined();
+    expect(parseInstrument(':BTCUSDT')).toBeUndefined();
+  });
+});

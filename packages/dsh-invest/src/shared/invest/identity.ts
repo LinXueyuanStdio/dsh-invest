@@ -1,0 +1,158 @@
+/**
+ * 市场身份模型（M0）。
+ *
+ * 身份 = `venue + family + contract + symbol`。这里做三件事:
+ *
+ * 1. **只在一处拼键** —— {@link marketKey} 是规范市场键的唯一生成处；
+ *    其它地方出现第二套拼法（`future-usdt`、`perp` 之类）都是缺陷。
+ * 2. **`venue` 只 trim、不改写大小写** —— `venueId(' SSE ')` 合法、`venueId('SSE')`
+ *    拒绝；静默小写化会让两个不同的 id 悄悄合并。
+ * 3. **`parseInstrument` 不猜 family** —— 旧的 `VENUE:TICKER` 字符串里没有市场轴，
+ *    所以只拆出 `venue` 与 `symbol`；family 由 manifest / 调用方给出。
+ *
+ * 周期类型用契约层的 {@link Resolution}（`'1m'` / `'60m'` / `'1d'` / `'1M'`），
+ * 它也是 `shared/invest/timeframe.ts` 的 `Timeframe` 别名所指向的类型。
+ *
+ * @module dsh-invest/shared/invest/identity
+ */
+
+import type { Resolution } from '../market/time.ts';
+
+/** venue id 的形状：小写字母开头，只含小写字母、数字、`_`、`-`，最多 32 字符。 */
+const VENUE_ID = /^[a-z][a-z0-9_-]{0,31}$/;
+
+/** 需要合约条款的家族。 */
+const CONTRACT_FAMILIES: ReadonlySet<string> = new Set(['perp', 'future', 'option']);
+
+/**
+ * 一个上游接入点。
+ *
+ * 刻意是裸字符串而不是 brand:providers 不能 value-import 核心，brand 只能靠
+ * `as VenueId` 伪造；真正的把关在 {@link venueId} 与注册期校验。
+ */
+export type VenueId = string;
+
+/** 交易机制（family）。它只是身份的一轴；永续的线性/反向在 {@link ContractSpec} 里。 */
+export const MARKET_FAMILIES = [
+  'spot', 'margin', 'perp', 'future', 'option', 'stock', 'etf', 'fund', 'fx',
+] as const;
+
+/** 交易机制。 */
+export type MarketFamily = (typeof MARKET_FAMILIES)[number];
+
+/** 合约条款。`perp` 只说明「永续」；真正区分市场的是这五个轴。 */
+export interface ContractSpec {
+  /** 结算币，例如 `USDT` / `BTC` / `cash`。键里统一小写。 */
+  readonly settle: string;
+  readonly margin: 'linear' | 'inverse';
+  /** 到期时刻（epoch 毫秒）。`perp` 缺省；`future` / `option` 必填。 */
+  readonly expiry?: number;
+  /** 行权价；`option` 必填。 */
+  readonly strike?: number;
+  /** 看涨/看跌；`option` 必填。 */
+  readonly right?: 'call' | 'put';
+}
+
+/** 复权方式。股票才有；crypto 恒为 `none`。 */
+export type Adjust = 'none' | 'qfq' | 'hfq';
+
+/** 一个可交易的标的。 */
+export interface InstrumentRef {
+  readonly venue: VenueId;
+  readonly family: MarketFamily;
+  /** perp / future / option 必填；其余家族不允许出现。 */
+  readonly contract?: ContractSpec;
+  /** 交易所自己的代码；crypto 用 ccxt 统一符号。 */
+  readonly symbol: string;
+}
+
+/** 数据族。v1 只有 `trade`；funding / OI 等随各自计划加入。 */
+export type SeriesKind = 'trade';
+
+/** 一条可读取的序列：市场身份 + 周期 + 复权（+ 数据族）。 */
+export interface SeriesKey extends InstrumentRef {
+  /** 契约层周期：`'1m'` / `'60m'` / `'1d'` / `'1w'` / `'1M'`。 */
+  readonly timeframe: Resolution;
+  readonly adjust?: Adjust;
+  readonly kind?: SeriesKind;
+}
+
+/** 规范市场键，例如 `spot` / `linear-usdt` / `future-linear-usdt-20250328`。 */
+export type MarketKey = string;
+
+/**
+ * 校验并返回一个 venue id。
+ * @param raw - 原始 id。
+ * @returns trim 后的 id。
+ * @throws 形状不符时抛错；**绝不**改写大小写。
+ */
+export function venueId(raw: string): VenueId {
+  const value = raw.trim();
+  if (!VENUE_ID.test(value)) {
+    throw new TypeError(`venue id 必须匹配 ${String(VENUE_ID)}:${JSON.stringify(raw)}`);
+  }
+  return value;
+}
+
+/** 到期日 → `YYYYMMDD`（UTC）。键里不写毫秒，避免时区/精度产生两个键。 */
+function expiryDay(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10).replaceAll('-', '');
+}
+
+/**
+ * 规范市场键：唯一拼接处。
+ *
+ * - 非合约家族只返回 family；
+ * - `perp`：`<margin>-<settle>`（settle 小写）；
+ * - `future`：`future-<margin>-<settle>-<YYYYMMDD>`；
+ * - `option`：`option-<margin>-<settle>-<YYYYMMDD>-<strike>-<C|P>`。
+ *
+ * 非合约家族给了 contract 也抛错:静默忽略会让「多了一个轴」的调用方以为它生效了。
+ * @param family - 交易机制。
+ * @param contract - 合约条款；只有 perp / future / option 接受。
+ * @returns 规范市场键。
+ */
+export function marketKey(family: MarketFamily, contract?: ContractSpec): MarketKey {
+  const takesContract = CONTRACT_FAMILIES.has(family);
+  if (contract === undefined) {
+    if (takesContract) throw new TypeError(`marketKey: ${family} 需要 contract`);
+    return family;
+  }
+  if (!takesContract) throw new TypeError(`marketKey: ${family} 不接受 contract`);
+  if (contract.settle.trim() === '') throw new TypeError('marketKey: contract.settle 不能为空');
+
+  const settle = contract.settle.trim().toLowerCase();
+  if (family === 'perp') return `${contract.margin}-${settle}`;
+  if (contract.expiry === undefined) throw new TypeError(`marketKey: ${family} 需要 contract.expiry`);
+
+  const day = expiryDay(contract.expiry);
+  if (family === 'future') return `future-${contract.margin}-${settle}-${day}`;
+
+  if (contract.strike === undefined || contract.right === undefined) {
+    throw new TypeError('marketKey: option 需要 contract.strike 与 contract.right');
+  }
+  const right = contract.right === 'call' ? 'C' : 'P';
+  return `option-${contract.margin}-${settle}-${day}-${contract.strike}-${right}`;
+}
+
+/**
+ * 把旧的 `VENUE:TICKER` 拆成 `{ venue, symbol }`。
+ *
+ * 不返回 `InstrumentRef`：旧字符串里没有 family，猜一个（比如恒为 `spot`）会把
+ * 「未知」写成「已知」。`venue` 段按 `venueId` 的规则校验，非法时返回 undefined
+ * 而不是抛错 —— 解析用户输入不该让调用方写 try/catch。
+ * @param text - 旧写法。
+ * @returns 拆出的两段，或 undefined。
+ */
+export function parseInstrument(text: string): { venue: VenueId; symbol: string } | undefined {
+  const value = text.trim();
+  const colon = value.indexOf(':');
+  if (colon <= 0 || colon === value.length - 1) return undefined;
+  const symbol = value.slice(colon + 1).trim();
+  if (symbol === '') return undefined;
+  try {
+    return { venue: venueId(value.slice(0, colon).trim().toLowerCase()), symbol };
+  } catch {
+    return undefined;
+  }
+}
