@@ -84,6 +84,18 @@ describe('provideVenue(s)', () => {
     handle.replace(sampleManifest({ id: ' sse ', display: { zh: '新', en: 'new' } }));
     expect(runtime.venues()[0]!.display).toEqual({ zh: '新', en: 'new' });
   });
+  it('注册后改原 manifest 不影响 venues/legacySources（注册时快照）', () => {
+    const runtime = harness();
+    const m = sampleManifest();
+    const handle = runtime.provideVenue(m);
+    (m.display as { zh: string }).zh = '被改';
+    (m.markets[0]!.display as { zh: string }).zh = '市场被改';
+    (m.facets.history!.caps.timeframes as unknown as string[]).push('1h');
+    expect(runtime.venues()[0]!.display.zh).toBe('上交所 ETF');
+    expect(runtime.venues()[0]!.markets[0]!.display.zh).toBe('沪市 ETF');
+    expect(runtime.legacySources()[0]!.venue!.timeframes).toEqual(['D', 'W', 'M']);
+    handle();
+  });
   it('replace 成功推进 revision', () => {
     const runtime = harness();
     const handle = runtime.provideVenue(sampleManifest());
