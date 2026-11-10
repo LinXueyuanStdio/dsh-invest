@@ -9,7 +9,7 @@
 
 import { FeedError } from '../../feed/index.ts';
 import type { EgressPort, StreamFacet } from '../../../shared/invest/manifest.ts';
-import type { StreamSpec } from '../../../shared/invest/stream.ts';
+import type { ConnectionSocket, StreamSpec } from '../../../shared/invest/stream.ts';
 import { createBroadcastPool, type BroadcastPool, type TopicSink, type TopicSpec, type TopicStats } from './topics.ts';
 import { createSlotTable, type SlotStats } from './slots.ts';
 import { pumpDriver } from './pump.ts';
@@ -21,6 +21,8 @@ export interface InvestHubOptions {
   port: EgressPort;
   schedule(fn: () => void, ms: number): () => void;
   readonly graceMs?: number;
+  /** 核心的 WebSocket 工厂；缺席时 provider 的 connect 只能回 not-covered。 */
+  readonly openSocket?: (url: string) => Promise<ConnectionSocket> | ConnectionSocket;
 }
 
 /** 一个订阅句柄。 */
@@ -58,6 +60,7 @@ export function createInvestHub(options: InvestHubOptions): InvestHub {
     port: options.port,
     schedule: options.schedule,
     ...(options.graceMs === undefined ? {} : { graceMs: options.graceMs }),
+    ...(options.openSocket === undefined ? {} : { openSocket: options.openSocket }),
     connect: async (init) => {
       const facet = facets.get(init.connKey);
       if (facet === undefined) {

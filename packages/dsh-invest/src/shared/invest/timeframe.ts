@@ -23,6 +23,7 @@ const TO_VELA: Readonly<Record<string, string>> = Object.freeze({
   '15m': '15',
   '30m': '30',
   '60m': '60',
+  '4h': '240',
   '1d': 'D',
   '1w': 'W',
   '1M': 'M',

@@ -53,6 +53,7 @@ export const RESOLUTIONS = [
   '15m',
   '30m',
   '60m',
+  '4h',
   '1d',
   '1w',
   '1M',

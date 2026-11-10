@@ -8,7 +8,7 @@
  */
 
 import type { EgressPort } from '../../../shared/invest/manifest.ts';
-import type { ConnectionDriver, ConnectionInit, StreamSpec } from '../../../shared/invest/stream.ts';
+import type { ConnectionDriver, ConnectionInit, ConnectionSocket, StreamSpec } from '../../../shared/invest/stream.ts';
 
 /** 一条 slot 的公开统计。 */
 export interface SlotStats {
@@ -26,6 +26,8 @@ export interface SlotOptions {
   readonly graceMs?: number;
   /** 连接 ready 后回调（Hub 用它启动帧泵）。 */
   onDriver?(connKey: string, driver: ConnectionDriver): void;
+  /** 核心提供的 WebSocket 工厂；原样透传给 `connect(init)`。 */
+  readonly openSocket?: (url: string) => Promise<ConnectionSocket> | ConnectionSocket;
 }
 
 /** slot 表。 */
@@ -67,7 +69,13 @@ export function createSlotTable(options: SlotOptions): SlotTable {
       let slot = slots.get(connKey);
       if (slot === undefined) {
         const controller = new AbortController();
-        const driver = await options.connect({ connKey, specs, port: options.port, signal: controller.signal });
+        const driver = await options.connect({
+          connKey,
+          specs,
+          port: options.port,
+          signal: controller.signal,
+          ...(options.openSocket === undefined ? {} : { openSocket: options.openSocket }),
+        });
         await driver.ready;
         slot = { connKey, driver, controller, specs: new Map(), refs: 0, closing: false };
         slots.set(connKey, slot);
@@ -132,7 +140,13 @@ export function createSlotTable(options: SlotOptions): SlotTable {
       await slot.driver.close().catch(() => {});
       if (slots.get(connKey) !== slot) return undefined;
       const controller = new AbortController();
-      const driver = await options.connect({ connKey, specs: [...slot.specs.values()], port: options.port, signal: controller.signal });
+      const driver = await options.connect({
+        connKey,
+        specs: [...slot.specs.values()],
+        port: options.port,
+        signal: controller.signal,
+        ...(options.openSocket === undefined ? {} : { openSocket: options.openSocket }),
+      });
       await driver.ready;
       for (const spec of slot.specs.values()) driver.subscribe(spec);
       slot.driver = driver;
