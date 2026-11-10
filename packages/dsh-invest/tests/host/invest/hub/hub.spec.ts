@@ -139,4 +139,21 @@ describe('InvestHub', () => {
     sa.stop(); sb.stop();
     await hub.dispose();
   });
+
+  it('openSocket 透传给 provider 的 connect(init)', async () => {
+    const { facet } = fakeFacet();
+    const openSocket = vi.fn();
+    let seen: unknown;
+    const wrapped = {
+      ...facet,
+      connect: async (init: unknown) => {
+        seen = (init as { openSocket?: unknown }).openSocket;
+        return facet.connect();
+      },
+    };
+    const hub = createInvestHub({ streamOf: () => wrapped, port: {} as never, schedule: () => () => {}, openSocket });
+    await hub.subscribe('x', spec('t1'), { push: () => {} });
+    expect(seen).toBe(openSocket);
+    await hub.dispose();
+  });
 });

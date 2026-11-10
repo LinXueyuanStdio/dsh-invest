@@ -22,8 +22,9 @@ describe('timeframeOfVela', () => {
       expect(timeframeOfVela(velaTimeframe(tf)!)).toBe(tf);
     }
   });
-  it('Vela 的 240（4h）当前没有契约层写法，返回 undefined', () => {
-    expect(timeframeOfVela('240')).toBeUndefined();
+  it('Vela 的 240（4h）有契约层写法，双向可译', () => {
+    expect(velaTimeframe('4h')).toBe('240');
+    expect(timeframeOfVela('240')).toBe('4h');
   });
   it('大小写敏感：D 与 d 不是一回事', () => {
     expect(timeframeOfVela('D')).toBe('1d');

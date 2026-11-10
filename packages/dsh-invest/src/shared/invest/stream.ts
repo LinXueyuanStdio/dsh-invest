@@ -34,6 +34,19 @@ export type StreamFrame =
   | { readonly kind: 'frame'; readonly key: string; readonly payload: unknown; readonly closed?: boolean }
   | { readonly kind: 'status'; readonly state: 'live' | 'retrying' };
 
+/**
+ * provider 能用的最小 socket 面（由核心创建，代理/UA/超时归核心）。
+ *
+ * 结构类型，不 import `ws`，因此 shared 层不绑定 Node 的 WebSocket 实现。
+ */
+export interface ConnectionSocket {
+  send(data: string): void;
+  close(): void;
+  onMessage(handler: (data: string) => void): void;
+  onClose(handler: () => void): void;
+  onError(handler: (error: unknown) => void): void;
+}
+
 /** 建连入参。 */
 export interface ConnectionInit {
   /** 物理连接单位：`(venue, connKey)` 里的后半段。 */
@@ -42,6 +55,10 @@ export interface ConnectionInit {
   readonly specs: readonly StreamSpec[];
   readonly port: EgressPort;
   readonly signal: AbortSignal;
+  /**
+   * 开一条 WebSocket；核心已经应用好代理/UA/超时。缺席时 facet 只能回 not-covered。
+   */
+  readonly openSocket?: (url: string) => Promise<ConnectionSocket> | ConnectionSocket;
 }
 
 /**
