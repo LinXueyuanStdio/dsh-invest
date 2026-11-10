@@ -64,7 +64,12 @@ export interface InvestSourcesRegistry {
    * @returns 撤销注册。
    */
   register(source: SourceRegistration): () => void;
-  /** 当前注册的条目(快照,`venue` 只有元数据)。 */
+  /**
+   * 当前注册的条目(快照,`venue` 只有元数据)。
+   *
+   * 顺序是「直接注册的条目在前，`ctx.invest` 的投影在后」；本层不按 `order` 排序
+   * （排序是展示层/消费者的决定，且换序会改变 `createVenues` 的去重结果）。
+   */
   list(): readonly PluginSourceInfo[];
   /** 当前的插件 venue(host 内部取数用,含函数)。 */
   venues(): readonly Venue[];
