@@ -1,0 +1,167 @@
+/**
+ * 腾讯 facets:把核心的 catalog / history 翻译成腾讯的两个公开端点。
+ *
+ * 日/周/月走 `fqkline/get`(前复权),分钟走 `mkline`。两者共用
+ * `https://ifzq.gtimg.cn`(见 `shared/descriptor` 的 301 说明)。
+ *
+ * 分钟端点没有 `from/to`:它只给最近 N 根。所以分钟周期上 `query.from/to` 被忽略,
+ * 这是已知限制,不是漏写 —— 假装支持历史分钟窗口会让图表在平移时显示错误的一段。
+ *
+ * @module dsh-invest-provider-tencent-finance/host/facets
+ */
+
+import type { Bar, CatalogFacet, FeedBar, HistoryFacet, MarketDecl, SymbolRow } from 'dsh-invest';
+import { BASE_URL, MAX_LIMIT } from '../shared/descriptor.ts';
+import {
+  CATALOG_BASE,
+  classifyTencentError,
+  fetchCatalog,
+  httpStatusError,
+  venueSymbolOf,
+} from './catalog.ts';
+import { parseTencent, utcDateOfTime, type TencentMinute, type TencentPeriod } from './parse.ts';
+import { tencentSymbolOf } from './symbol.ts';
+
+/** Vela 分钟数 → 腾讯的分钟周期。 */
+const MINUTE_PERIODS: Readonly<Record<string, TencentMinute>> = {
+  '1m': 'm1',
+  '5m': 'm5',
+  '15m': 'm15',
+  '30m': 'm30',
+  '60m': 'm60',
+};
+
+/** Vela 的 D/W/M → 腾讯的日线周期。 */
+const DAILY_PERIODS: Readonly<Record<string, TencentPeriod>> = {
+  '1d': 'day',
+  '1w': 'week',
+  '1M': 'month',
+};
+
+/**
+ * 造腾讯 venue。
+ * @param baseUrl - K 线端点 origin(测试/代理镜像可换)。
+ * @param catalogBase - 标的目录 origin(与 K 线不同主机;测试可换)。
+ * @returns 可注册进 `investSources` 的 venue。
+ */
+/**
+ * 2026 年沪深交易所休市日（周末由 `openWindows` 默认跳过）。
+ *
+ * 来源：沪深交易所 2025-12-22 发布的 2026 年部分节假日休市安排。2027 年的安排
+ * 通常要到当年 12 月才公布；每年更新一次。
+ */
+export const A_SHARE_HOLIDAYS_2026 = [
+  '2026-01-01', '2026-01-02',
+  '2026-02-16', '2026-02-17', '2026-02-18', '2026-02-19', '2026-02-20', '2026-02-23',
+  '2026-04-06',
+  '2026-05-01', '2026-05-04', '2026-05-05',
+  '2026-06-19',
+  '2026-09-25',
+  '2026-10-01', '2026-10-02', '2026-10-05', '2026-10-06', '2026-10-07',
+] as const;
+
+/** 腾讯 A 股的标的判定；manifest 的符号语法与 `accepts` 共用。 */
+export function tencentAccepts(ticker: string): boolean {
+  return tencentSymbolOf(ticker) !== undefined;
+}
+
+/**
+ * 腾讯的市场声明。
+ * @returns 单市场（A 股 / 指数）+ 交易时钟。
+ */
+export function tencentMarkets(): readonly MarketDecl[] {
+  return [{
+    family: 'stock',
+    display: { zh: 'A 股', en: 'A-shares' },
+    symbols: { matches: tencentAccepts },
+    clock: {
+      timezone: 'Asia/Shanghai',
+      sessions: [
+        { open: '09:30', close: '11:30' },
+        { open: '13:00', close: '15:00' },
+      ],
+      holidays: A_SHARE_HOLIDAYS_2026,
+    },
+  }];
+}
+
+/**
+ * 标的目录切面。
+ * @param catalogBase - 目录端点 origin（测试可换）。
+ * @returns 腾讯的 A 股列表，折成 `SymbolRow`。
+ */
+export function tencentCatalogFacet(catalogBase: string = CATALOG_BASE): CatalogFacet {
+  return {
+    caps: {},
+    async list(_market, port): Promise<readonly SymbolRow[]> {
+      const instruments = await fetchCatalog(port.fetchJson, { base: catalogBase });
+      return instruments.map((instrument) => {
+        const row = venueSymbolOf(instrument);
+        return {
+          ticker: row.ticker,
+          ...(row.description === undefined ? {} : { description: row.description }),
+          ...(row.type === undefined ? {} : { type: row.type }),
+          ...(row.mintick === undefined ? {} : { mintick: row.mintick }),
+        };
+      });
+    },
+  };
+}
+
+/** 旧 `FeedBar` → 契约层 `Bar`（`time` → `eventTime`，`quoteVolume` → `amount`）。 */
+function toBar(bar: FeedBar): Bar {
+  return {
+    eventTime: bar.time as Bar['eventTime'],
+    open: bar.open,
+    high: bar.high,
+    low: bar.low,
+    close: bar.close,
+    ...(bar.volume === undefined ? {} : { volume: bar.volume }),
+    ...(bar.quoteVolume === undefined ? {} : { amount: bar.quoteVolume }),
+  };
+}
+
+/**
+ * 历史 K 线切面。
+ *
+ * 分钟端点只给最近 N 根（没有 from/to），这是上游限制：窗口仍按 `from/to` 过滤
+ * 一次，能拿到的部分给出诚实结果；日/周/月的 URL 带真实日期区间。
+ * @param baseUrl - K 线端点 origin（测试/代理镜像可换）。
+ * @returns 日/周/月与分钟的统一读取面。
+ */
+export function tencentHistoryFacet(baseUrl: string = BASE_URL): HistoryFacet {
+  return {
+    caps: {
+      timeframes: ['1m', '5m', '15m', '30m', '60m', '1d', '1w', '1M'],
+      pageSize: MAX_LIMIT,
+      adjust: ['qfq'],
+      notCoveredStatus: [],
+    },
+    async fetch(q, port) {
+      const symbol = tencentSymbolOf(q.series.symbol);
+      if (symbol === undefined) throw new Error(`${q.series.symbol} 不是 A 股代码。`);
+      const timeframe = q.series.timeframe;
+      const limit = q.limit ?? MAX_LIMIT;
+      const from = q.from ?? 0;
+      const to = q.to ?? Number.MAX_SAFE_INTEGER;
+
+      let url: string;
+      const minute = MINUTE_PERIODS[timeframe];
+      if (minute !== undefined) {
+        url = `${baseUrl}/appstock/app/kline/mkline?param=${symbol},${minute},,${limit}`;
+      } else {
+        const period = DAILY_PERIODS[timeframe];
+        if (period === undefined) throw new Error(`tencent 不支持周期 ${timeframe}。`);
+        url = `${baseUrl}/appstock/app/fqkline/get?param=${symbol},${period},${utcDateOfTime(from)},${utcDateOfTime(to)},${limit},qfq`;
+      }
+      const response = await port.fetchJson(url);
+      if (response.status < 200 || response.status >= 300) {
+        throw httpStatusError(response.status, '腾讯 K 线');
+      }
+      const inside = parseTencent(response.body).filter((bar) => bar.time >= from && bar.time <= to);
+      const sliced = inside.length > limit ? inside.slice(inside.length - limit) : inside;
+      return { bars: sliced.map(toBar) };
+    },
+    classifyError: classifyTencentError,
+  };
+}
