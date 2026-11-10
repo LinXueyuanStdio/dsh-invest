@@ -36,7 +36,7 @@ These are the failure modes most likely to bite a user of this seam; each gets a
 
 ## Scope
 
-**In:** M0 model (`identity`, `timeframe`, `manifest`, `projection`, `validation`), M1 runtime (`provideVenue(s)`, projection to `investSources`, dispose/replace), core wiring (`ctx.invest`), SSE migration, doc snippet sync.
+**In:** M0 model (`identity`, `timeframe`, `manifest`, `projection`, `validation`), M1 runtime (`provideVenue(s)`, read-through adapter into `investSources`, dispose/replace), core wiring (`ctx.invest`), SSE migration, doc snippet sync.
 
 **Out (separate plans):** Hub / `stream` facet, Router, Remote streams, `lake` / `execution` / `detail` / `snapshot` facets, other providers (binance, ccxt, …), conformance kit package export, removal of `signature()`.
 
@@ -46,7 +46,9 @@ These are the failure modes most likely to bite a user of this seam; each gets a
 
 This supersedes the data path of Tasks 6–7 below. Task 5 (`projectSource`) still owns the manifest → legacy `SourceRegistration` projection; Tasks 1–4 are unchanged.
 
-**Decision.** `ctx.invest` is the single source of truth for plugin venues. The old `investSources` registry no longer receives plugin registrations: it becomes a **read-through adapter** that merges the runtime projection into its `list()` / `venues()` / `streams()` / `signature()`.
+**Decision.** `ctx.invest` is the single source of truth for **migrated** plugin venues. The old `investSources` registry no longer receives registrations from those providers: it becomes a **read-through adapter** that merges the runtime projection into its `list()` / `venues()` / `streams()` / `signature()`.
+
+**Migration boundary.** Seven providers (binance, ccxt, eastmoney, fmp, longbridge, szse, tencent-finance) still call `investSources.register` directly; until M5 the registry is the merge point for both paths. Consequence for the next plan: the M2 Hub must read the **merged** registry views (`list()/venues()/streams()`), or binance must migrate first — reading `runtime.venues()` alone would see only SSE.
 
 **Runtime** (`createInvestRuntime`, no targets, no warn):
 
