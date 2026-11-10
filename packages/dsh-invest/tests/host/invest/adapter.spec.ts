@@ -32,6 +32,8 @@ describe('investSources ← ctx.invest', () => {
     expect(registry.venues().map((one) => one.id)).toEqual(['sse']);
     expect(registry.venues()[0]!.timeframes).toEqual(['D', 'W', 'M']);
     expect(registry.venues()[0]!.accepts!('510050')).toBe(true);
+    // 投影源没有 stream 切面，元数据不能声称能推。
+    expect(registry.list()[0]!.venue?.capabilities?.stream).toBe(false);
     expect(registry.signature()).not.toBe(before);
 
     const afterProvide = registry.signature();

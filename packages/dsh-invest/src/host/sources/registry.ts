@@ -96,7 +96,11 @@ interface Entry {
  * @param descriptor - 源描述符（展示名等）。
  * @returns 只含标量与数组的投影。
  */
-function venueInfoOf(venue: Venue, descriptor: Omit<PluginSourceInfo, 'venue'>): ProviderVenueInfo {
+function venueInfoOf(
+  venue: Venue,
+  descriptor: Omit<PluginSourceInfo, 'venue'>,
+  hasStream: boolean,
+): ProviderVenueInfo {
   const clock = normalizeVenueClock(venue.clock);
   const enumerate = venue.symbols !== undefined
     || (venue.symbolsRequest !== undefined && venue.parseSymbols !== undefined);
@@ -116,7 +120,7 @@ function venueInfoOf(venue: Venue, descriptor: Omit<PluginSourceInfo, 'venue'>):
      */
     capabilities: {
       enumerate,
-      stream: true,
+      stream: hasStream,
       symbolInfo: enumerate || clock !== undefined || venue.clockOf !== undefined,
     },
   };
@@ -135,7 +139,7 @@ function infoOf(source: SourceRegistration): PluginSourceInfo {
     ...rest,
     id: descriptor.id.trim(),
     ...(icon === undefined ? {} : { icon }),
-    ...(venue === undefined ? {} : { venue: venueInfoOf(venue, descriptor) }),
+    ...(venue === undefined ? {} : { venue: venueInfoOf(venue, descriptor, source.stream !== undefined) }),
   };
 }
 
