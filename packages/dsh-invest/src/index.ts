@@ -58,7 +58,10 @@ import { createIndicatorEngineRegistry } from './shared/indicator/registry.ts';
 import type { HostFeed } from './host/feed/index.ts';
 import { handleBarsRoute } from './host/feed/route.ts';
 import { trafficTotal } from './host/feed/meter.ts';
+import { createInvestDirectory, type InvestDirectory } from './host/invest/directory.ts';
 import { provideInvest } from './host/invest/index.ts';
+import { createInvestRouter } from './host/invest/router.ts';
+import { handleRouterRoute } from './host/invest/routes.ts';
 import { createInvestRuntime } from './host/invest/runtime.ts';
 import { lakeStats } from './host/feed/lake-stats.ts';
 import { createLakeRuntime } from './host/lake/index.ts';
@@ -679,6 +682,8 @@ export interface InvestHandlerExtras {
   updateCheck?: (hints: WorkspaceHints) => UpdateCheckResult | Promise<UpdateCheckResult>;
   /** 其他 DSH 插件注册的数据源元数据;设置页只读展示。 */
   pluginSources?: () => readonly PluginSourceInfo[];
+  /** M2 Router 的合并读模型;缺席时 `/router/*` 回 502 而不是落进旧分派。 */
+  investDirectory?: InvestDirectory;
   /** 标的详情读取编排；缺席时 `/detail/*` 回 503。 */
   detail?: DetailService;
   /**
@@ -1414,6 +1419,29 @@ export function createInvestHandler(
      * `await` 一次,连 `/health` 都会晚一个微任务才写响应 —— 而同步调用本处理器的
      * 既有代码(用例、verify.mjs)拿到的是「还没写」的替身。
      */
+    if (route.startsWith('/router/')) {
+      let routerFeed: HostFeed;
+      try {
+        routerFeed = typeof extras?.feed === 'function'
+          ? await extras.feed(sessionHintOf(req))
+          : extras?.feed as HostFeed;
+      } catch (error) {
+        sendError(res, route, 502, 'upstream-error', `行情配置不可用:${describeError(error)}`);
+        return;
+      }
+      if (routerFeed === undefined) {
+        sendError(res, route, 502, 'upstream-error', '行情配置不可用(宿主没有接上 feed)');
+        return;
+      }
+      const directory = extras?.investDirectory;
+      if (directory === undefined) {
+        sendError(res, route, 502, 'upstream-error', 'Router 目录不可用(宿主没有接上 investDirectory)');
+        return;
+      }
+      const router = createInvestRouter({ directory, feed: routerFeed });
+      if (await handleRouterRoute(req, res, router)) return;
+    }
+
     if (extras?.feed !== undefined && route.startsWith('/data/')) {
       let feed: HostFeed;
       try {
@@ -2018,6 +2046,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     revision: () => investRuntime.revision(),
   });
   provideInvest(ctx, investRuntime);
+  /** Router 的合并读模型；注册/替换/撤销都直接反映到下一次读。 */
+  const investDirectory = createInvestDirectory(sourceRegistry);
   const detailRegistry = createDetailRegistry({ warn: (message) => console.warn(`[dsh-invest] ${message}`) });
   provideDetails(ctx, detailRegistry);
   /*
@@ -2887,6 +2917,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           exchanges: exchangesFor,
           updateCheck: (hints) => runtime.updateCheck(hints),
           pluginSources: () => sourceRegistry.list(),
+          investDirectory,
           detail: detailService,
           executorHealth: () => [...executorFailures.entries()].flatMap(([root, failures]) =>
             [...failures.entries()].map(([executor, message]) => ({ root, executor, message }))),
