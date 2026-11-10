@@ -1,0 +1,65 @@
+/**
+ * 数据链的接缝：ctx.invest 是权威，investSources 读穿它的投影。
+ *
+ * 这里不经过 provider，也不经过 apply —— 只钉住「一次 provideVenue 之后，
+ * 老的 /data/* 与设置页到底看不看得到」这条链路。
+ * @module tests/host/invest/adapter
+ */
+import { describe, expect, it } from 'vitest';
+import { createSourceRegistry } from '../../../src/host/sources/registry.ts';
+import { createInvestRuntime } from '../../../src/host/invest/runtime.ts';
+import { sampleManifest } from '../../shared/invest/helpers.ts';
+
+/** 按 core 的接线顺序装配一遍。 */
+function wire() {
+  const registry = createSourceRegistry();
+  const runtime = createInvestRuntime({ taken: () => registry.directEntries() });
+  registry.attach({
+    sources: () => runtime.legacySources(),
+    ids: () => runtime.ids(),
+    revision: () => runtime.revision(),
+  });
+  return { registry, runtime };
+}
+
+describe('investSources ← ctx.invest', () => {
+  it('manifest 注册后旧表立刻可见；撤销后消失，签名跟着变', () => {
+    const { registry, runtime } = wire();
+    const before = registry.signature();
+    const handle = runtime.provideVenue(sampleManifest());
+
+    expect(registry.list().map((one) => one.id)).toEqual(['sse']);
+    expect(registry.venues().map((one) => one.id)).toEqual(['sse']);
+    expect(registry.venues()[0]!.timeframes).toEqual(['D', 'W', 'M']);
+    expect(registry.venues()[0]!.accepts!('510050')).toBe(true);
+    expect(registry.signature()).not.toBe(before);
+
+    const afterProvide = registry.signature();
+    handle();
+    expect(registry.list()).toEqual([]);
+    expect(registry.venues()).toEqual([]);
+    expect(registry.signature()).not.toBe(afterProvide);
+  });
+
+  it('replace 只换一条投影：旧表看到新 label，不出现第二行', () => {
+    const { registry, runtime } = wire();
+    const handle = runtime.provideVenue(sampleManifest());
+    handle.replace(sampleManifest({ display: { zh: '新', en: 'new' } }));
+    expect(registry.list()).toHaveLength(1);
+    expect(registry.list()[0]!.label).toEqual({ zh: '新', en: 'new' });
+  });
+
+  it('两条路同时占用一个 id → 后来者被拒（不静默去重）', () => {
+    const { registry, runtime } = wire();
+    runtime.provideVenue(sampleManifest());
+    expect(() => registry.register({
+      descriptor: { id: 'sse', label: { zh: '旧', en: 'old' } },
+    })).toThrow(/已经注册/);
+
+    const other = wire();
+    other.registry.register({
+      descriptor: { id: 'tencent', label: { zh: '腾讯', en: 'Tencent' } },
+    });
+    expect(() => other.runtime.provideVenue(sampleManifest({ id: 'tencent' }))).toThrow(/已经注册/);
+  });
+});

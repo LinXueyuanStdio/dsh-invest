@@ -2002,8 +2002,17 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * (`/data/*`、图表、设置页)一行不改。其它切面随各自的计划接入。
    */
   const investRuntime = createInvestRuntime({
-    targets: { register: (source) => sourceRegistry.register(source) },
-    warn: (message) => console.warn(`[dsh-invest] ${message}`),
+    taken: () => sourceRegistry.directEntries(),
+  });
+  /*
+   * 旧表退成读穿适配器：插件 venue 不再写进 investSources，而是由它读取
+   * ctx.invest 的投影并进 list/venues/streams/signature。迁移期的直接注册
+   * （binance 等）仍在旧表里，两边靠 id 撞车检查兜住。
+   */
+  sourceRegistry.attach({
+    sources: () => investRuntime.legacySources(),
+    ids: () => investRuntime.ids(),
+    revision: () => investRuntime.revision(),
   });
   provideInvest(ctx, investRuntime);
   const detailRegistry = createDetailRegistry({ warn: (message) => console.warn(`[dsh-invest] ${message}`) });
