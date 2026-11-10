@@ -19,3 +19,26 @@ if (typeof globalThis.ResizeObserver === 'undefined') {
   }
   (globalThis as { ResizeObserver?: unknown }).ResizeObserver = FakeResizeObserver;
 }
+
+// Node 25 自带一个实验性 `localStorage`（没有 clear/setItem），会遮住 jsdom 的实现。
+// 浏览器半的用例要的是 jsdom 那份完整的 Storage。
+function memoryStorage(): Storage {
+  const values = new Map<string, string>();
+  return {
+    get length() { return values.size; },
+    clear() { values.clear(); },
+    getItem(key: string) { return values.get(key) ?? null; },
+    key(index: number) { return [...values.keys()][index] ?? null; },
+    removeItem(key: string) { values.delete(key); },
+    setItem(key: string, value: string) { values.set(key, String(value)); },
+  };
+}
+
+if (typeof window !== 'undefined') {
+  for (const name of ['localStorage', 'sessionStorage'] as const) {
+    const current = window[name] as Storage | undefined;
+    const storage = current !== undefined && typeof current.removeItem === 'function' ? current : memoryStorage();
+    Object.defineProperty(window, name, { value: storage, configurable: true });
+    Object.defineProperty(globalThis, name, { value: storage, configurable: true });
+  }
+}
