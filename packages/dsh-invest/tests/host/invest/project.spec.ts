@@ -1,0 +1,67 @@
+import { describe, expect, it } from 'vitest';
+import { projectSource } from '../../../src/host/invest/project.ts';
+import { InvestError } from '../../../src/shared/invest/errors.ts';
+import { sampleManifest } from '../../shared/invest/helpers.ts';
+import type { HistoryFacet } from '../../../src/shared/invest/manifest.ts';
+import { epochMs } from '../../../src/shared/market/time.ts';
+
+const port = { fetchJson: async () => ({ status: 200, body: {} }) };
+
+/** 换掉 history 的一个字段，同时不动 readonly 的 manifest。 */
+function withHistory(patch: Partial<HistoryFacet>): ReturnType<typeof sampleManifest> {
+  const base = sampleManifest();
+  return sampleManifest({ facets: { ...base.facets, history: { ...base.facets.history!, ...patch } } });
+}
+
+describe('projectSource', () => {
+  it('descriptor 来自 manifest，venue 的周期翻回 Vela', () => {
+    const reg = projectSource(sampleManifest());
+    expect(reg.descriptor.id).toBe('sse');
+    expect(reg.descriptor.label).toEqual({ zh: '上交所 ETF', en: 'SSE ETFs' });
+    expect(reg.venue?.id).toBe('sse');
+    expect(reg.venue?.timeframes).toEqual(['D', 'W', 'M']);
+    expect(reg.venue?.accepts?.('510050')).toBe(true);
+    expect(reg.venue?.accepts?.('000001')).toBe(false);
+  });
+  it('bars 适配器把 FeedQuery 翻成 HistoryQuery，再把 Bar 翻回 FeedBar', async () => {
+    const seen: unknown[] = [];
+    const m = withHistory({
+      fetch: async (q) => {
+        seen.push(q);
+        return { bars: [{ eventTime: epochMs(1000), open: 1, high: 2, low: 0.5, close: 1.5, volume: 7 }] };
+      },
+    });
+    const bars = await projectSource(m).venue!.bars!(
+      { ticker: '510050', timeframe: 'D', from: 0, to: 2000, limit: 10 },
+      { fetchJson: port.fetchJson },
+    );
+    expect(seen).toEqual([{
+      series: { venue: 'sse', family: 'etf', symbol: '510050', timeframe: '1d', adjust: 'none' },
+      from: 0, to: 2000, limit: 10,
+    }]);
+    expect(bars).toEqual([{ time: 1000, open: 1, high: 2, low: 0.5, close: 1.5, volume: 7 }]);
+  });
+  it('目录行翻成 VenueSymbol（clock 随市场带上）', async () => {
+    const base = sampleManifest();
+    const m = sampleManifest({
+      facets: { ...base.facets, catalog: { caps: {}, list: async () => [{ ticker: '510050', description: '50ETF', type: 'etf' }] } },
+    });
+    const rows = await projectSource(m).venue!.symbols!({ fetchJson: port.fetchJson });
+    expect(rows[0]).toMatchObject({ ticker: '510050', description: '50ETF', type: 'etf' });
+    expect(rows[0]!.clock).toEqual(m.markets[0]!.clock);
+  });
+  it('分类器来自切面', () => {
+    const m = withHistory({ classifyError: () => 'rate-limited' });
+    expect(projectSource(m).venue!.classifyError!(new Error('429'))).toBe('rate-limited');
+  });
+  it('多市场 manifest 拒绝，而不是挑第一个', () => {
+    const base = sampleManifest();
+    const m = sampleManifest({ markets: [base.markets[0]!, { ...base.markets[0]!, family: 'stock' }] });
+    expect(() => projectSource(m)).toThrow(InvestError);
+    expect((() => { try { projectSource(m); } catch (error) { return (error as InvestError).code; } })()).toBe('unsupported-feature');
+  });
+  it('未知切面键拒绝', () => {
+    const base = sampleManifest();
+    expect(() => projectSource(sampleManifest({ facets: { ...base.facets, detail: {} } as never }))).toThrow(/unsupported/);
+  });
+});
