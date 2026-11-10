@@ -13,6 +13,14 @@ describe('validateManifest', () => {
     const manifest = sampleManifest();
     expect(validateManifest(manifest)).toEqual({ manifest, marketKeys: ['etf'] });
   });
+  it('id 的 trim 是规范化：返回值、查重都用 trim 后的 id', () => {
+    expect(validateManifest(sampleManifest({ id: ' sse ' })).manifest.id).toBe('sse');
+    expect(codeOf(() => validateManifest(sampleManifest({ id: ' sse ' }), [{ id: 'sse', markets: ['etf'] }])))
+      .toBe('duplicate-venue');
+  });
+  it('没有切面的 manifest 拒绝（否则会投影出一行幽灵源）', () => {
+    expect(codeOf(() => validateManifest(sampleManifest({ facets: {} })))).toBe('invalid-manifest');
+  });
   it('id 形状：空、大写、连字符开头都拒绝', () => {
     expect(codeOf(() => validateManifest(sampleManifest({ id: ' ' })))).toBe('invalid-manifest');
     expect(codeOf(() => validateManifest(sampleManifest({ id: 'SSE' })))).toBe('invalid-manifest');

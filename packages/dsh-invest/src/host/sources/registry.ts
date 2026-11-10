@@ -79,8 +79,8 @@ export interface InvestSourcesRegistry {
    * （静默去重会让其中一个源永远不出现）。
    */
   attach(projector: SourceProjector): void;
-  /** 直接注册的条目（不含投影）；运行时用它做反向撞车检查。 */
-  directEntries(): readonly { readonly id: string; readonly markets: readonly string[] }[];
+  /** 直接注册的 id（不含投影）；运行时用它做反向撞车检查。 */
+  directEntries(): readonly string[];
 }
 
 /** 注册表内部的一行:两份投影共用同一份事实。 */
@@ -235,7 +235,7 @@ export function createSourceRegistry(): InvestSourcesRegistry {
     },
 
     directEntries() {
-      return [...entries.keys()].map((id) => ({ id, markets: [] }));
+      return [...entries.keys()];
     },
   };
 }

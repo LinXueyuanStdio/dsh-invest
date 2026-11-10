@@ -60,6 +60,28 @@ describe('projectSource', () => {
     expect(() => projectSource(m)).toThrow(InvestError);
     expect((() => { try { projectSource(m); } catch (error) { return (error as InvestError).code; } })()).toBe('unsupported-feature');
   });
+  it('caps.adjust 不含 none → unsupported（旧 Venue 只有不复权）', () => {
+    const base = sampleManifest();
+    const m = sampleManifest({
+      facets: {
+        ...base.facets,
+        history: { ...base.facets.history!, caps: { ...base.facets.history!.caps, adjust: ['qfq'] } },
+      },
+    });
+    expect((() => { try { projectSource(m); } catch (error) { return (error as InvestError).code; } })()).toBe('unsupported-feature');
+  });
+  it('caps.markets 不含该市场 → 对应切面不挂到旧 Venue 上', () => {
+    const base = sampleManifest();
+    const m = sampleManifest({
+      facets: {
+        catalog: { ...base.facets.catalog!, caps: { markets: [] } },
+        history: { ...base.facets.history!, caps: { ...base.facets.history!.caps, markets: [] } },
+      },
+    });
+    expect(projectSource(m).venue?.bars).toBeUndefined();
+    expect(projectSource(m).venue?.symbols).toBeUndefined();
+    expect(projectSource(m).venue?.timeframes).toEqual([]);
+  });
   it('未知切面键拒绝', () => {
     const base = sampleManifest();
     expect(() => projectSource(sampleManifest({ facets: { ...base.facets, detail: {} } as never }))).toThrow(/unsupported/);

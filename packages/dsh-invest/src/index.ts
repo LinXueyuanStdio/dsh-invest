@@ -280,6 +280,8 @@ export type { VenueRegistry } from './host/lake/venues/registry.ts';
 export type { InvestLakeVenues, LakeDriverFactory } from './host/lake/venues/service.ts';
 export type { Bar, DataKind, Timeframe } from './host/lake/types.ts';
 export type { InstrumentFile } from './host/lake/instrument.ts';
+/** 契约层周期（`'1m'` / `'60m'` / `'1d'` / `'1w'` / `'1M'`）；`HistoryCaps.timeframes` 用的就是它。 */
+export type { Resolution } from './shared/market/time.ts';
 export type {
   VenueManifest, MarketDecl, Facets, CatalogFacet, HistoryFacet,
   CatalogCaps, HistoryCaps, HistoryQuery, BarPage as InvestBarPage,

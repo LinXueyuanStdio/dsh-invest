@@ -405,9 +405,9 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
   );
   // storageDomain 缺席:不该有半条存储 effect 被登记(失败要互不牵连),
   // 而 health 里的 `storage` **仍然在**,状态说得出"服务还没到"。
-  // 六条 effect:交易动作、详情动作、设置动作、图表文档动作、回测动作、最后那条清理链。
-  check(cleanups.length === 6 && typeof cleanups[0] === 'function',
-    'apply 登记了清理函数(交易/详情/设置/图表/回测动作 + 路由内部 + 最后那条)', String(cleanups.length));
+  // 七条 effect:交易动作、详情动作、设置动作、图表文档动作、回测动作、invest 运行时、最后那条清理链。
+  check(cleanups.length === 7 && typeof cleanups[0] === 'function',
+    'apply 登记了清理函数(交易/详情/设置/图表/回测动作 + invest 运行时 + 路由内部 + 最后那条)', String(cleanups.length));
   check(appliedHealth?.storage?.state === 'uninitialized',
     'storageDomain 缺席时 health 的 storage 是 uninitialized(服务还没到,而不是"没有这个字段")',
     JSON.stringify(appliedHealth?.storage));
