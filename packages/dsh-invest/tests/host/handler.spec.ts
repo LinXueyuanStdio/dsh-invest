@@ -21,7 +21,7 @@ import {
 } from '../../src/index.ts';
 import { createActionRegistry } from '../../src/shared/actions/registry.ts';
 import { codedError, failure } from '../../src/shared/actions.ts';
-import { createTradingRuntime } from '../../src/host/trading/runtime.ts';
+import { createTestRuntime } from './trading/test-runtime.ts';
 import { DEFAULT_RISK_LIMITS, parseAccount, parseStrategy } from '../../src/shared/trading/index.ts';
 import { DEFAULT_PREFS } from '../../src/shared/prefs.ts';
 import { INVEST_IDENTITY, LIFECYCLE_STAGES } from '../../src/shared/stages.ts';
@@ -1153,7 +1153,7 @@ describe('交易路由接线', () => {
   test('createInvestHandler 把 /trading/* 交给运行时', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-invest-route-trading-'));
     try {
-      const runtime = createTradingRuntime({ root });
+      const runtime = createTestRuntime({ root, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
       const tradingHandler = createInvestHandler(DEFAULT_PREFS, undefined, { trading: () => runtime });
       let status = 0;
       let body = '';
@@ -1182,14 +1182,15 @@ describe('行情到触发器的接线', () => {
   test('bars 结果喂给 observePrice，穿越时写 signal', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-invest-bars-trigger-'));
     try {
-      const runtime = createTradingRuntime({ root });
-      const account = parseAccount({ id: 'a1', label: 'P', executorId: 'paper', mode: 'paper', balance: 1000, limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['binance:BTCUSDT'] } });
-      if (!account.ok) throw new Error(account.message);
-      await runtime.accounts.create(account.value, 0);
+      const runtime = createTestRuntime({ root, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
       const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main' });
       if (!strategy.ok) throw new Error(strategy.message);
       await runtime.strategies.create(strategy.value, 0);
-      const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one' });
+      const run = await runtime.createRun({
+        strategyId: 'pf1',
+        execution: { kind: 'paper', accounts: [{ executorId: 'paper:binance:spot', initialCash: 1000 }] },
+        name: 'one', slug: 'one',
+      });
       await runtime.startRun(run.id);
       await runtime.addTrigger({ id: 't1', runId: run.id, instrumentId: 'binance:BTCUSDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 0 });
       let price = 99;
@@ -1228,14 +1229,15 @@ describe('行情到触发器的接线', () => {
   test('observe=0 只读行情,不调用 observePrice', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-invest-bars-observe-'));
     try {
-      const runtime = createTradingRuntime({ root });
-      const account = parseAccount({ id: 'a1', label: 'P', executorId: 'paper', mode: 'paper', balance: 1000, limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['binance:BTCUSDT'] } });
-      if (!account.ok) throw new Error(account.message);
-      await runtime.accounts.create(account.value, 0);
+      const runtime = createTestRuntime({ root, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
       const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main' });
       if (!strategy.ok) throw new Error(strategy.message);
       await runtime.strategies.create(strategy.value, 0);
-      const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'one', slug: 'one' });
+      const run = await runtime.createRun({
+        strategyId: 'pf1',
+        execution: { kind: 'paper', accounts: [{ executorId: 'paper:binance:spot', initialCash: 1000 }] },
+        name: 'one', slug: 'one',
+      });
       await runtime.startRun(run.id);
       await runtime.addTrigger({ id: 't1', runId: run.id, instrumentId: 'binance:BTCUSDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 0 });
       let price = 99;

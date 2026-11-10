@@ -27,13 +27,13 @@ const state = {
     ],
   },
   runs: [
-    { id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 'main', execution: { kind: 'paper', accountId: 'paper' }, provenance: { providerId: 'binance' }, sessionId: '', status: 'running', riskRuleId: 'full-access',  createdAt: 3 },
-    { id: 'lost', slug: 'lost', name: 'Lost', strategyId: 'gone', execution: { kind: 'paper', accountId: 'paper' }, sessionId: '', status: 'created', riskRuleId: 'full-access',  createdAt: 2 },
+    { id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 'main', execution: { kind: 'paper', accounts: [{ accountId: 'paper', executorId: 'paper:binance:spot', initialCash: 1000 }] }, provenance: { providerId: 'binance' }, sessionId: '', status: 'running', riskRuleId: 'full-access',  createdAt: 3 },
+    { id: 'lost', slug: 'lost', name: 'Lost', strategyId: 'gone', execution: { kind: 'paper', accounts: [{ accountId: 'paper', executorId: 'paper:binance:spot', initialCash: 1000 }] }, sessionId: '', status: 'created', riskRuleId: 'full-access',  createdAt: 2 },
   ],
 } as unknown as TradingState;
 
 const account = { executorId: 'paper', mode: 'paper', limits: {}, defaultRiskRuleId: 'full-access',  createdAt: 1, updatedAt: 1 };
-const run = { slug: 'r', name: 'R', execution: { kind: 'paper', accountId: 'a1' }, sessionId: '', riskRuleId: 'full-access' };
+const run = { slug: 'r', name: 'R', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, sessionId: '', riskRuleId: 'full-access' };
 const rich = {
   accounts: { revision: 1, items: [
     { ...account, id: 'a1', label: 'A1' },

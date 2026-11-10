@@ -9,7 +9,7 @@
  */
 
 import type { BacktestBar, BacktestCostEstimate, BacktestEngineInfo, BacktestRunInput, BacktestRunResult } from '../shared/backtest/engines.ts';
-import type { AccountSummary, CredentialField, EquityPoint, ExecutionMode, FundingView, OrderType, PortfolioView, RunExecution, Strategy, HoldingView, RiskLimits, RiskRuleConfig, RunSummary, StrategyFileEntry, StrategyFiles, NavPoint, Allocation, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
+import type { AccountSummary, CredentialField, EquityPoint, ExecutionMode, OrderType, PortfolioView, RunExecution, CreateRunExecution, Strategy, HoldingView, RiskLimits, RiskRuleConfig, RunSummary, StrategyFileEntry, StrategyFiles, NavPoint, Allocation, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
 import { normalizeSettings, type ExchangeCapabilitySettings, type ExchangeConnectionSettings, type InvestSettings, type ProviderProxySettings } from '../shared/settings.ts';
 import type { ExchangeDescriptor } from '../shared/exchanges.ts';
 import { parseAllocation as parseAllocationRecord } from '../shared/trading/allocation.ts';
@@ -19,6 +19,11 @@ import type { FetchInitLike, FetchLike, FetchResponseLike } from './shell.ts';
 /** `/trading/state` 的形状。 */
 export interface TradingState {
   readonly accounts: { readonly items: readonly TradingAccount[]; readonly revision: number };
+  /**
+   * per-Run paper 账户（内部账）。它们不进入 `accounts`（账户列表），但 Run 页面
+   * 需要按 `execution.accountId` 找到它们来显示执行器/打开手动下单。
+   */
+  readonly paperAccounts?: readonly TradingAccount[];
   readonly strategies: { readonly items: readonly Strategy[]; readonly revision: number };
   readonly runs: readonly TradingRun[];
 }
@@ -111,7 +116,7 @@ export interface CreateStrategyInput {
 export interface CreateRunInput {
   readonly strategyId: string;
   readonly name: string;
-  readonly execution: RunExecution;
+  readonly execution: CreateRunExecution;
   readonly slug?: string;
   readonly riskRuleId?: string;
   /** 策略级硬上限;缺省时读策略声明。 */
@@ -154,6 +159,8 @@ export interface ExecutorInfo {
   readonly credentialFields?: readonly CredentialField[];
   /** 现货还是衍生品；旧 host 没有这个字段时按现货处理。 */
   readonly market?: 'spot' | 'perp';
+  /** 执行模式；paper 执行器用于给 Run 选后端，不是可新建的账户。 */
+  readonly mode?: ExecutionMode;
 }
 
 /** 保护单方向。 */
@@ -305,7 +312,6 @@ export interface TradingApi {
   /** 与交易所同步挂单的成交；旧 host 没有这个接口时调用方跳过即可。 */
   syncOrders?(runId: string): Promise<{ readonly synced: number; readonly failures: readonly string[] }>;
   /** 资金费率；只有衍生品账户有。旧 host 没有这个接口时调用方跳过。 */
-  funding?(instrumentId: string, accountId?: string): Promise<FundingView>;
   cancelOrder(runId: string, clientOrderId: string): Promise<boolean>;
   reconcileRun(runId: string): Promise<{ ok: boolean; message?: string }>;
   resolveUnknown(runId: string, clientOrderId: string): Promise<void>;
@@ -737,20 +743,6 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       return Array.isArray(body['orders']) ? body['orders'] : [];
     },
 
-    async funding(instrumentId, accountId) {
-      const query = new URLSearchParams({ instrumentId });
-      if (accountId !== undefined) query.set('accountId', accountId);
-      const body = await request(`/funding?${query.toString()}`);
-      const funding = recordOf(body['funding']) ?? {};
-      const rate = typeof funding['rate'] === 'number' && Number.isFinite(funding['rate']) ? funding['rate'] : undefined;
-      if (rate === undefined) throw new Error('资金费率响应形状不符。');
-      return {
-        instrumentId: typeof funding['instrumentId'] === 'string' ? funding['instrumentId'] : instrumentId,
-        rate,
-        ...(typeof funding['markPrice'] === 'number' ? { markPrice: funding['markPrice'] } : {}),
-        ...(typeof funding['nextFundingTime'] === 'number' ? { nextFundingTime: funding['nextFundingTime'] } : {}),
-      };
-    },
 
     async syncOrders(runId) {
       const body = await post(`/runs/${encodeURIComponent(runId)}/sync-orders`, {});

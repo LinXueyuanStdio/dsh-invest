@@ -9,9 +9,9 @@
 
 import { shouldPollNow } from '../panel-visibility.ts';
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
-import { Toast } from '@deepseek-ai/dsh-client-ui-primitives';
-import { CalendarDays, Copy, FolderOpen, Gauge, Play, Receipt, Square, TrendingDown, TrendingUp, Wallet } from 'lucide-react';
-import { accountIdOfRun, riskLimitsOf, type AccountSummary, type EquityPoint, type HoldingView, type TradingRun, type TriggerSpec, type TriggerState } from '../../shared/trading/index.ts';
+import { Menu, MenuItemButton, Toast } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Bitcoin, CalendarDays, ChevronDown, Copy, FolderOpen, Gauge, Landmark, Play, Receipt, Square, TrendingDown, TrendingUp, Wallet } from 'lucide-react';
+import { accountIdOfRun, accountIdsOfRun, riskLimitsOf, type AccountSummary, type EquityPoint, type HoldingView, type TradingAccount, type TradingRun, type TriggerSpec, type TriggerState } from '../../shared/trading/index.ts';
 import type { BacktestEngineInfo } from '../../shared/backtest/engines.ts';
 import type { Translate } from '../i18n.ts';
 import { getSessionId, getShell } from '../shell.ts';
@@ -765,6 +765,65 @@ export function mergeEquityPoints(current: readonly EquityPoint[], next: readonl
  * @param props - 见 {@link RunWorkspaceProps}。
  * @returns 右侧栏正文。
  */
+/** 多市场 Run 的持仓：同一标的按数量/名义合并，均价按绝对值加权。 */
+function mergePositions(lists: readonly (readonly HoldingView[])[]): readonly HoldingView[] {
+  const merged = new Map<string, HoldingView>();
+  for (const list of lists) {
+    for (const position of list) {
+      const existing = merged.get(position.instrumentId);
+      if (existing === undefined) { merged.set(position.instrumentId, { ...position }); continue; }
+      const qty = existing.qty + position.qty;
+      const notional = existing.notional + position.notional;
+      const weight = Math.abs(existing.qty) + Math.abs(position.qty);
+      merged.set(position.instrumentId, {
+        ...existing,
+        qty,
+        notional,
+        avgPrice: weight === 0 ? position.avgPrice : (Math.abs(existing.qty) * existing.avgPrice + Math.abs(position.qty) * position.avgPrice) / weight,
+        markPrice: position.markPrice,
+        ...(existing.leverage === undefined && position.leverage === undefined ? {} : { leverage: Math.max(existing.leverage ?? 1, position.leverage ?? 1) }),
+      });
+    }
+  }
+  return [...merged.values()];
+}
+
+/** 执行器 id → 交易所/券商展示名与市场展示名。 */
+function accountVenue(t: Translate, executorId: string): { readonly venue: string; readonly market: string; readonly label: string } {
+  const parts = executorId.split(':');
+  const prefixed = parts[0] === 'paper' || parts[0] === 'testnet' || parts[0] === 'live' || parts[0] === 'ccxt';
+  const venue = prefixed ? parts[1] ?? executorId : executorId;
+  const market = prefixed ? parts.slice(2).join(':') : '';
+  const venueKey = `trading.provider.name.${venue}`;
+  const venueTranslated = t(venueKey);
+  const venueName = venueTranslated === venueKey
+    ? venue.charAt(0).toUpperCase() + venue.slice(1)
+    : venueTranslated;
+  const marketKey = `trading.market.${market}`;
+  const marketTranslated = market === '' ? '' : t(marketKey);
+  const marketName = market === '' ? '' : marketTranslated === marketKey ? market : marketTranslated;
+  return { venue, market, label: marketName === '' ? venueName : `${venueName} · ${marketName}` };
+}
+
+/** 账户当日的百分比变化；没有昨收基线时 undefined。 */
+function dayPctOf(summary: AccountSummary | undefined): number | undefined {
+  if (summary === undefined) return undefined;
+  const base = summary.equity - summary.dayPnl;
+  return base === 0 || !Number.isFinite(base) ? undefined : (summary.dayPnl / base) * 100;
+}
+
+function sumSummaries(list: readonly AccountSummary[]): AccountSummary {
+  const starting = list.map((summary) => summary.startingEquity).filter((value): value is number => value !== undefined);
+  return {
+    cash: list.reduce((sum, summary) => sum + summary.cash, 0),
+    positionsValue: list.reduce((sum, summary) => sum + summary.positionsValue, 0),
+    equity: list.reduce((sum, summary) => sum + summary.equity, 0),
+    pnl: list.reduce((sum, summary) => sum + summary.pnl, 0),
+    dayPnl: list.reduce((sum, summary) => sum + summary.dayPnl, 0),
+    ...(starting.length === 0 ? {} : { startingEquity: starting.reduce((sum, value) => sum + value, 0) }),
+  };
+}
+
 export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClose, locale, refreshNonce }: RunWorkspaceProps): ReactElement {
   const client = api ?? getShell()?.trading;
   /*
@@ -887,7 +946,21 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
 
   const run: TradingRun | undefined = state?.runs.find((item) => item.id === runId);
   const isBacktest = run?.execution.kind === 'backtest';
-  const account = state?.accounts.items.find((item) => item.id === (run === undefined ? undefined : accountIdOfRun(run)));
+  const allAccounts = state === undefined
+    ? []
+    : [...state.accounts.items, ...(state.paperAccounts ?? [])];
+  const runAccountIds = run === undefined ? [] : accountIdsOfRun(run);
+  const runAccounts = allAccounts.filter((item) => runAccountIds.includes(item.id));
+  const [accountViewId, setAccountViewId] = useState('all');
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [accountFacts, setAccountFacts] = useState<Readonly<Record<string, AccountSummary>>>({});
+  const accountTrigger = useRef<HTMLButtonElement | null>(null);
+  const accountAnchorRect = useCallback((): DOMRect | null => accountTrigger.current?.getBoundingClientRect() ?? null, []);
+  const selectedAccount = runAccounts.find((item) => item.id === accountViewId);
+  const account = selectedAccount ?? runAccounts[0];
+  const viewAccounts = accountViewId === 'all' || selectedAccount === undefined ? runAccounts : [selectedAccount];
+  const runAccountKey = runAccounts.map((item) => item.id).join(',');
+  const viewAccountKey = viewAccounts.map((item) => item.id).join(',');
   const strategy = state?.strategies.items.find((item) => item.id === run?.strategyId);
 
   /*
@@ -911,6 +984,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
     setEquityBackfilling(false);
     equityBackfillBusy.current = false;
     equityBackfillDone.current = false;
+    setAccountViewId('all');
   }, [runId]);
 
   useEffect(() => {
@@ -929,12 +1003,21 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
     let cancelled = false;
     // 重试/刷新时先收起上一条错误:否则读成功了还挂着旧失败说明。
     setFactsError(undefined);
-    void Promise.all([
-      client.accountPositions(execution.accountId),
-      // 带 runId:live 的 PnL 基线是这条 Run 启动时账户里真实的权益,不是 10_000。
-      client.accountSummary(execution.accountId, run.id),
-    ]).then(([nextPositions, nextSummary]) => {
-      if (!cancelled) { setPositions(nextPositions); setSummary(nextSummary); }
+    const ids = runAccounts.map((item) => item.id);
+    void Promise.all(ids.map(async (id) => {
+      const [nextPositions, nextSummary] = await Promise.all([
+        client.accountPositions(id),
+        // 带 runId:live 的 PnL 基线是这条 Run 启动时账户里真实的权益,不是 10_000。
+        client.accountSummary(id, run.id),
+      ]);
+      return { id, positions: nextPositions, summary: nextSummary };
+    })).then((facts) => {
+      if (!cancelled) {
+        setAccountFacts(Object.fromEntries(facts.map((fact) => [fact.id, fact.summary])));
+        const visible = facts.filter((fact) => viewAccounts.some((item) => item.id === fact.id));
+        setPositions(mergePositions(visible.map((fact) => fact.positions)));
+        setSummary(visible.length === 0 ? undefined : sumSummaries(visible.map((fact) => fact.summary)));
+      }
     }).catch((caught: unknown) => {
       if (cancelled) return;
       /*
@@ -950,7 +1033,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
      * `factsNonce` 是成交/审批/熔断后的重读信号:没有它,下单成功后这一页会一直
      * 显示成交前的权益与持仓。`factsAttempt` 只服务上面那条「重试」。
      */
-  }, [client, run?.execution, runId, factsNonce, factsAttempt, refreshNonce, t]);
+  }, [client, run?.execution, runId, runAccountKey, viewAccountKey, factsNonce, factsAttempt, refreshNonce, t]);
 
   /*
    * 账户市值曲线:与事实同一轮轮询(事实计数变化即重读)。host 的 GET 会按需追加
@@ -1563,6 +1646,38 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
     void copyText(reason);
   }
 
+  const executorOf = (item: TradingAccount): string => (
+    run?.execution.kind === 'paper'
+      ? run.execution.accounts.find((spec) => spec.accountId === item.id)?.executorId
+      : undefined
+  ) ?? item.executorId;
+  const overviewFacts = runAccounts
+    .map((item) => accountFacts[item.id])
+    .filter((item): item is AccountSummary => item !== undefined);
+  const overviewSummary = overviewFacts.length === runAccounts.length && runAccounts.length > 0
+    ? sumSummaries(overviewFacts)
+    : undefined;
+  const currentAccountLabel = accountViewId === 'all' && runAccounts.length > 1
+    ? t('trading.run.accountOverview')
+    : account === undefined ? t('trading.mode.paper') : accountVenue(t, executorOf(account)).label;
+  const accountOption = (id: string, label: string, icon: ReactNode, summary: AccountSummary | undefined): ReactNode => {
+    const pct = dayPctOf(summary);
+    const tone = summary === undefined ? 'flat' : pnlTone(summary.dayPnl);
+    return (
+      <span className="dsh-invest-run-account-option" data-current={id === accountViewId ? 'true' : undefined}>
+        <span className="dsh-invest-run-account-option-icon" aria-hidden="true">{icon}</span>
+        <span className="dsh-invest-run-account-option-copy">
+          <strong>{label}</strong>
+          <small>{t('trading.run.asset')} {summary === undefined ? MISSING : formatMoney(summary.equity)}</small>
+        </span>
+        <span className="dsh-invest-run-account-option-pnl" data-tone={tone}>
+          <strong>{summary === undefined ? MISSING : formatSignedMoney(summary.dayPnl)}</strong>
+          <small>{pct === undefined ? MISSING : formatPct(pct)}</small>
+        </span>
+      </span>
+    );
+  };
+
   return (
     <div className="dsh-invest-run-page">
       {toast === null ? null : (
@@ -1600,7 +1715,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                 <RunContext
                   t={t}
                   run={run}
-                  account={account?.label ?? accountIdOfRun(run)}
+                  account={currentAccountLabel}
                   startedAt={run.startedAt}
                   {...(engineLabel === undefined ? {} : { engine: engineLabel })}
                   {...(agent === undefined ? {} : { agent })}
@@ -1611,7 +1726,6 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                     */}
                   {isBacktest ? undefined : (
                     <>
-                      <button type="button" data-testid="run-reconcile" disabled={busy} onClick={() => { void perform(async () => { const result = await client!.reconcileRun(run.id); if (!result.ok) throw new Error(result.message ?? t('trading.reconcile.failed')); }, 'trading.reconcile.done'); }}>{t('trading.reconcile')}</button>
                       {run.status === 'running' ? (
                         <button type="button" data-testid="run-stop" data-action="stop" className="dsh-invest-run-stop" disabled={busy} onClick={() => { void perform(() => client!.stopRun(run.id), 'trading.run.stop'); }}>
                           <Square size={11} fill="currentColor" aria-hidden="true" />{t('trading.run.stop')}
@@ -1633,6 +1747,48 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                   )}
                 </RunContext>
               </div>
+              {runAccounts.length > 1 ? (
+                <div className="dsh-invest-run-account-bar">
+                  <Menu
+                    open={accountMenuOpen}
+                    selectedId={accountViewId}
+                    portal
+                    getAnchorRect={accountAnchorRect}
+                    listClassName="dsh-invest-run-account-menu"
+                    onClose={() => { setAccountMenuOpen(false); }}
+                    onSelect={(id) => { setAccountViewId(id); setAccountMenuOpen(false); }}
+                    items={[]}
+                    anchor={(
+                      <button
+                        ref={accountTrigger}
+                        type="button"
+                        className="dsh-invest-run-account-trigger"
+                        data-testid="run-account-view"
+                        aria-haspopup="menu"
+                        aria-expanded={accountMenuOpen}
+                        aria-label={t('trading.run.account')}
+                        onClick={() => { setAccountMenuOpen((current) => !current); }}
+                      >
+                        <Wallet size={13} aria-hidden="true" />
+                        <span className="dsh-invest-run-account-trigger-label">{currentAccountLabel}</span>
+                        <ChevronDown size={11} aria-hidden="true" />
+                      </button>
+                    )}
+                  >
+                    <MenuItemButton data-testid="run-account-option-all" key="all" onSelect={() => { setAccountViewId('all'); setAccountMenuOpen(false); }}>
+                      {accountOption('all', t('trading.run.accountOverview'), <Wallet size={13} aria-hidden="true" />, overviewSummary)}
+                    </MenuItemButton>
+                    {runAccounts.map((item) => {
+                      const meta = accountVenue(t, executorOf(item));
+                      return (
+                        <MenuItemButton data-testid={`run-account-option-${item.id}`} key={item.id} onSelect={() => { setAccountViewId(item.id); setAccountMenuOpen(false); }}>
+                          {accountOption(item.id, meta.label, item.executorId.toLowerCase().includes('binance') ? <Bitcoin size={13} aria-hidden="true" /> : <Landmark size={13} aria-hidden="true" />, accountFacts[item.id])}
+                        </MenuItemButton>
+                      );
+                    })}
+                  </Menu>
+                </div>
+              ) : null}
               {/* 回测已完成:没有控制组,用一句话说明这里为什么不能操作。 */}
               {isBacktest ? <p className="dsh-invest-trade-muted">{t('trading.run.backtest.finished')}</p> : null}
 

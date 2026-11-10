@@ -165,14 +165,16 @@ describe('结构与打开', () => {
         return { accounts: { items: [], revision: 0 }, strategies: { items: [], revision: 0 }, runs: [] };
       },
       async listExecutors() {
-        return [{ id: 'paper', modes: ['paper'] }];
+        return [{ id: 'binance', modes: ['testnet'] }];
       },
     } as unknown as TradingApi;
     render({ trading });
     await click(qa('.dsh-invest-dialog-tab').find((tab) => tab.textContent === '交易账户') ?? null);
     await flush(() => {});
-    expect(q('[data-testid="provider-paper"]')).not.toBeNull();
-    expect(q('[data-testid="provider-paper-connect"]').textContent).toContain('连接');
+    // paper 是 Run 的后端，账户页只列可连接的 testnet/live 执行器。
+    expect(document.querySelector('[data-testid="provider-paper"]')).toBeNull();
+    expect(q('[data-testid="provider-binance"]')).not.toBeNull();
+    expect(q('[data-testid="provider-binance-connect"]').textContent).toContain('连接');
     expect(qa('.dsh-invest-dialog-footer')).toEqual([]);
   });
 

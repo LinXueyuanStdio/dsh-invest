@@ -9,7 +9,7 @@ const strategy = {
   id: 'main', slug: 'main', name: 'Main',
   strategy: { id: 'main', slug: 'main', name: 'Main', createdAt: 1, updatedAt: 1 },
   accounts: [], runs: [
-    { id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 'main', execution: { kind: 'paper', accountId: 'paper' }, sessionId: '', status: 'running', riskRuleId: 'full-access',  createdAt: 1 },
+    { id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 'main', execution: { kind: 'paper', accounts: [{ accountId: 'paper', executorId: 'paper:binance:spot', initialCash: 1000 }] }, sessionId: '', status: 'running', riskRuleId: 'full-access',  createdAt: 1 },
   ], dataProviderIds: ['binance'],
 } as unknown as StrategyView;
 const run = strategy.runs[0]!;
@@ -80,14 +80,6 @@ describe('TradingHeader', () => {
     expect(runView.query('[data-testid="trading-run-segment"]')?.getAttribute('aria-current')).toBe('page');
     expect(runView.query('[data-testid="trading-run-segment"]')?.getAttribute('aria-haspopup')).toBe('menu');
     runView.unmount();
-  });
-
-  test('no longer renders a session-attached badge, even when the strategy is attached', () => {
-    const attached = { ...strategy, strategy: { ...strategy.strategy, attachedSessionId: 's1' } } as StrategyView;
-    const view = mount(<TradingHeader t={t} view={{ kind: 'strategy', strategyId: 'main' }} strategies={[attached]} strategy={attached} onNavigate={vi.fn()} onAction={vi.fn()} />);
-    expect(view.query('.dsh-invest-workspace-session')).toBeNull();
-    expect(view.text()).not.toContain('trading.session.attached');
-    view.unmount();
   });
 
   test('menus portal out of the breadcrumb and keep the overflow-safe list class', async () => {

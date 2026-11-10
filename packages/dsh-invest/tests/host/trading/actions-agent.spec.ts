@@ -13,6 +13,7 @@ import { createBroker } from '../../../src/host/actions/broker.ts';
 import { createActionRegistry, type ActionRegistry } from '../../../src/host/actions/registry.ts';
 import { registerTradingActions } from '../../../src/host/trading/actions.ts';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
+import { createTestRuntime } from './test-runtime.ts';
 import { DEFAULT_RISK_LIMITS, parseAccount } from '../../../src/shared/trading/index.ts';
 
 const TEST_RULE_CONFIG = { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] } };
@@ -27,7 +28,7 @@ let alive: ((sessionId: string) => boolean | undefined) | undefined;
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-agent-actions-'));
-  runtime = createTradingRuntime({ root, now: () => 1000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
+  runtime = createTestRuntime({ root, now: () => 1000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
   const account = parseAccount({
     id: 'a1', label: 'paper', executorId: 'paper:binance:spot', mode: 'paper', balance: 1000, defaultRiskRuleId: 'full-access',
     limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] },
@@ -141,17 +142,27 @@ describe('策略：建 / 改 / 删 / 正文 / 挂载', () => {
 });
 
 describe('账户：建 / 改 / 删 / 测', () => {
-  it('paper 账户必须显式选 paper:<venue>:<market>', async () => {
+  it('paper 账户不再单独创建；Run 创建时自带一个隐藏的纸面账户', async () => {
     await expect(broker.dispatch('account.create', { label: 'Main', mode: 'paper', executorId: 'paper:binance:spot' }, {})).resolves.toMatchObject({
-      ok: true, result: { value: { id: 'acct_main', executorId: 'paper:binance:spot', mode: 'paper' } },
+      ok: false, code: 'script-error',
     });
+    const strategyId = await strategyOnSession('paper run');
+    const created = await broker.dispatch('run.create', {
+      strategyId, name: 'paper run', slug: 'paper-run', accounts: [{ executorId: 'paper:binance:spot', initialCash: 1000 }],
+    }, { sessionId: 's1' });
+    expect(created).toMatchObject({
+      ok: true,
+      result: { execution: { kind: 'paper', accounts: [{ accountId: expect.stringMatching(/^paper:run_/) }] } },
+    });
+    const listed = await broker.dispatch('account.list', {}, {});
+    expect((listed as { result: { items: Array<{ mode: string }> } }).result.items.some((item) => item.mode === 'paper')).toBe(false);
   });
 
   it('中文 label 转写不出 slug 时回落到 <mode>-<短随机>，不挡创建', async () => {
-    const created = await broker.dispatch('account.create', { label: '主账户', mode: 'paper', executorId: 'paper:binance:spot' }, {});
-    expect(created).toMatchObject({ ok: true, result: { value: { executorId: 'paper:binance:spot', label: '主账户' } } });
+    const created = await broker.dispatch('account.create', { label: '主账户', mode: 'testnet', executorId: 'testnet:binance:spot' }, {});
+    expect(created).toMatchObject({ ok: true, result: { value: { executorId: 'testnet:binance:spot', label: '主账户' } } });
     const id = (created as { result: { value: { id: string } } }).result.value.id;
-    expect(id).toMatch(/^acct_paper-[0-9a-f]{8}$/);
+    expect(id).toMatch(/^acct_testnet-[0-9a-f]{8}$/);
   });
 
   it('testnet/live 必须显式给执行器', async () => {
@@ -165,29 +176,44 @@ describe('账户：建 / 改 / 删 / 测', () => {
   });
 
   it('凭据只收非空字符串；全是空串就当没给', async () => {
-    await expect(broker.dispatch('account.create', {
+    const created = await broker.dispatch('account.create', {
       label: 'keyed', mode: 'testnet', executorId: 'testnet:binance:spot', credentials: { apiKey: 'k', apiSecret: 's' },
-    }, {})).resolves.toMatchObject({ ok: true });
-    await expect(broker.dispatch('account.update', { accountId: 'a1', credentials: { apiKey: '' } }, {})).resolves.toMatchObject({ ok: true });
-    await expect(broker.dispatch('account.update', { accountId: 'a1' }, {})).resolves.toMatchObject({ ok: false, code: 'script-error' });
+    }, {});
+    expect(created).toMatchObject({ ok: true });
+    const accountId = (created as { result: { value: { id: string } } }).result.value.id;
+    await expect(broker.dispatch('account.update', { accountId, credentials: { apiKey: '' } }, {})).resolves.toMatchObject({ ok: true });
+    await expect(broker.dispatch('account.update', { accountId }, {})).resolves.toMatchObject({ ok: false, code: 'script-error' });
   });
 
   it('改、测、持仓、摘要、移除都在动作面上', async () => {
-    await expect(broker.dispatch('account.update', { accountId: 'a1', label: '改名', balance: 2000 }, {})).resolves.toMatchObject({
+    runtime.executors.register({
+      id: 'sim-testnet', modes: ['testnet'],
+      place: async () => ({}),
+      snapshot: async () => ({ cash: 1000, positions: [] }),
+      probe: async () => ({ state: 'connected' }),
+    });
+    const created = await broker.dispatch('account.create', {
+      label: 'sim', mode: 'testnet', executorId: 'sim-testnet', balance: 2000,
+    }, {});
+    if (!created.ok) throw new Error(created.message);
+    const accountId = (created.result as { value: { id: string } }).value.id;
+    await expect(broker.dispatch('account.update', { accountId, label: '改名', balance: 2000 }, {})).resolves.toMatchObject({
       ok: true, result: { value: { label: '改名', balance: 2000 } },
     });
     // 杠杆/保证金/持仓模式是账户级执行设置：动作面必须能改，拼错要拒。
     await expect(broker.dispatch('account.update', {
-      accountId: 'a1', leverage: 20, marginMode: 'isolated', positionMode: 'hedge',
+      accountId, leverage: 20, marginMode: 'isolated', positionMode: 'hedge',
     }, {})).resolves.toMatchObject({
       ok: true, result: { value: { leverage: 20, marginMode: 'isolated', positionMode: 'hedge' } },
     });
-    await expect(broker.dispatch('account.update', { accountId: 'a1', positionMode: 'both' }, {})).resolves.toMatchObject({ ok: false });
-    await expect(broker.dispatch('account.test', { accountId: 'a1' }, {})).resolves.toMatchObject({ ok: true, result: { ok: true, state: 'connected' } });
-    await expect(broker.dispatch('account.positions', { accountId: 'a1' }, {})).resolves.toMatchObject({ ok: true, result: [] });
-    await expect(broker.dispatch('account.summary', { accountId: 'a1' }, {})).resolves.toMatchObject({ ok: true });
-    await expect(broker.dispatch('account.remove', { accountId: 'a1' }, {})).resolves.toMatchObject({ ok: true });
-    expect((await runtime.accounts.read()).items).toHaveLength(0);
+    await expect(broker.dispatch('account.update', { accountId, positionMode: 'both' }, {})).resolves.toMatchObject({ ok: false });
+    await expect(broker.dispatch('account.test', { accountId }, {})).resolves.toMatchObject({ ok: true, result: { ok: true, state: 'connected' } });
+    await expect(broker.dispatch('account.positions', { accountId }, {})).resolves.toMatchObject({ ok: true, result: [] });
+    await expect(broker.dispatch('account.summary', { accountId }, {})).resolves.toMatchObject({ ok: true });
+    await expect(broker.dispatch('account.remove', { accountId }, {})).resolves.toMatchObject({ ok: true });
+    // 只剩 beforeEach 里那条 per-Run 的纸面账户，它不出现在账户列表里。
+    const left = await broker.dispatch('account.list', {}, {});
+    expect((left as { result: { items: unknown[] } }).result.items).toHaveLength(0);
   });
 });
 
@@ -342,7 +368,7 @@ describe('审批：唯一必须人做的事', () => {
     const strategy = await strategyOnSession();
     const runId = await runningRun(strategy, 's1');
     // 模拟宿主重启：同一个 root 上的新实例 recover 会把 running 标成 interrupted。
-    const restarted = createTradingRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
+    const restarted = createTestRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await restarted.recover();
     runtime = restarted;
     const resumed = await broker.dispatch('run.resume', { runId }, { sessionId: 's2' });
@@ -507,8 +533,8 @@ describe('组合视图 / 归因 / 审计', () => {
     const listed = await broker.dispatch('portfolio.list', {}, {});
     expect(listed).toMatchObject({ ok: true });
     const portfolios = (listed as { result: { portfolios: Array<{ id: string }> } }).result.portfolios;
-    expect(portfolios.map((item) => item.id).sort()).toEqual(['acct:a1', `strat:${id}`]);
-    await expect(broker.dispatch('portfolio.status', { id: 'acct:a1' }, {})).resolves.toMatchObject({ ok: true, result: { id: 'acct:a1' } });
+    expect(portfolios.map((item) => item.id).sort()).toEqual([`strat:${id}`]);
+    await expect(broker.dispatch('portfolio.status', { id: `strat:${id}` }, {})).resolves.toMatchObject({ ok: true, result: { id: `strat:${id}` } });
     await expect(broker.dispatch('portfolio.status', { id: 'nope' }, {})).resolves.toMatchObject({ ok: true, result: null });
   });
 

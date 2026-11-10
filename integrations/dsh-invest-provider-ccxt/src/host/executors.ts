@@ -2,7 +2,7 @@
  * 通用 ccxt 交易执行器：一个「交易所 × 市场类型」一个工厂。
  *
  * 只走 ccxt 的 unified 面：`createOrder` / `fetchOrder` / `fetchOpenOrders` /
- * `cancelOrder` / `fetchBalance` / `fetchPositions` / `fetchFundingRate`。交易所的
+ * `cancelOrder` / `fetchBalance` / `fetchPositions`。交易所的
  * 私有字段差异由 ccxt 自己吸收；ccxt 没统一的，报可读错误而不是猜。
  *
  * 执行器 id 与 M3 适配器声明的 `executorIds` 共用 {@link executorIdFor}。
@@ -15,7 +15,6 @@ import type {
   CredentialField,
   ExecutorFactory,
   ExecutorScope,
-  FundingView,
   HoldingView,
   OrderIntent,
   OrderStatusView,
@@ -402,32 +401,6 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
       }
     },
   };
-
-  if (derivative) {
-    executor.funding = async (
-      account: TradingAccount,
-      instrumentId: string,
-      supplied?: Readonly<Record<string, string>>,
-    ): Promise<FundingView> => {
-      const credentials = credentialsChecked(supplied);
-      const exchange = await exchangeOf(account, credentials);
-      if (typeof exchange.fetchFundingRate !== 'function') {
-        throw new Error(`ccxt: ${info.id} 不支持 fetchFundingRate`);
-      }
-      const symbol = symbolOf(instrumentId);
-      const raw = recordOf(await exchange.fetchFundingRate(symbol));
-      const rate = numberOf(raw, 'fundingRate');
-      if (rate === undefined) throw new Error(`ccxt: ${info.id} 没有返回资金费率`);
-      const markPrice = numberOf(raw, 'markPrice');
-      const nextFundingTime = numberOf(raw, 'nextFundingTime');
-      return {
-        instrumentId,
-        rate,
-        ...(markPrice === undefined ? {} : { markPrice }),
-        ...(nextFundingTime === undefined ? {} : { nextFundingTime }),
-      };
-    };
-  }
 
   return executor;
 }

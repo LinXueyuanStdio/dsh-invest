@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FileStore } from '../../../src/host/trading/file-store.ts';
 import { handleTradingRoute } from '../../../src/host/trading/routes.ts';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
+import { createTestRuntime } from './test-runtime.ts';
 import { listStrategyFiles } from '../../../src/host/trading/strategy-files.ts';
 import { DEFAULT_RISK_LIMITS, parseAccount, parseStrategy, type Strategy } from '../../../src/shared/trading/index.ts';
 
@@ -13,7 +14,7 @@ let runtime: TradingRuntime;
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-strategy-files-'));
-  runtime = createTradingRuntime({ root, now: () => 1000 });
+  runtime = createTestRuntime({ root, now: () => 1000 });
 });
 
 afterEach(async () => {

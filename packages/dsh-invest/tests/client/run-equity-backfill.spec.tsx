@@ -25,7 +25,7 @@ const t = (key: string): string => key;
 const point = (at: number): EquityPoint => ({ at, equity: 1000 + at, cash: 1000, positionsValue: at });
 
 function api(readRunEquity: TradingApi['readRunEquity']): TradingApi {
-  const run = { id: 'r1', name: 'Run 1', slug: 'r1', strategyId: 'p1', execution: { kind: 'paper', accountId: 'a1' }, sessionId: '', status: 'running', riskRuleId: 'full-access', createdAt: 1, startedAt: 1 };
+  const run = { id: 'r1', name: 'Run 1', slug: 'r1', strategyId: 'p1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, sessionId: '', status: 'running', riskRuleId: 'full-access', createdAt: 1, startedAt: 1 };
   return {
     async readState() {
       return {

@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createBacktestEngineRegistry, createBuiltinBacktestEngine } from '../../../src/host/backtest/engines.ts';
 import { handleTradingRoute } from '../../../src/host/trading/routes.ts';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
+import { createTestRuntime } from './test-runtime.ts';
 import type { BacktestRunResult } from '../../../src/shared/backtest/engines.ts';
 import {
   DEFAULT_RISK_LIMITS,
@@ -100,7 +101,7 @@ async function call(route: string, options: {
 /** 一个 paper 账户 + 一个策略;回测本身不需要账户,它只用来证明账户账本不受回测影响。 */
 async function seed(): Promise<void> {
   const account = parseAccount({
-    id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', balance: 10_000,
+    id: 'a1', label: 'Paper', executorId: 'paper:binance:spot', mode: 'paper', balance: 10_000,
     limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] },
   });
   if (!account.ok) throw new Error(account.message);
@@ -112,7 +113,7 @@ async function seed(): Promise<void> {
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-backtest-run-'));
-  runtime = createTradingRuntime({ root, now: () => 1000 });
+  runtime = createTestRuntime({ root, now: () => 1000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
 });
 
 afterEach(async () => {
@@ -205,7 +206,7 @@ describe('backtest runs', () => {
 
   it('persists a backtest through the route under strategies/<slug>/runs/<run>', async () => {
     await seed();
-    await runtime.createRun({ strategyId: 'p1', execution: { kind: 'paper', accountId: 'a1' }, name: 'Live run' });
+    await runtime.createRun({ strategyId: 'p1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Live run' });
     const registry = createBacktestEngineRegistry();
     registry.register(createBuiltinBacktestEngine());
 
@@ -341,7 +342,7 @@ describe('backtest runs', () => {
     const created = await runtime.createBacktestRun({
       strategyId: 'p1', name: 'Backtest run', initialCash: 10_000, bars: BARS, result: RESULT,
     });
-    const next = createTradingRuntime({ root, now: () => 2000 });
+    const next = createTestRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await next.recover();
     expect(next.status(created.run.id)).toMatchObject({ execution: { kind: 'backtest' }, status: 'stopped' });
     // 回测成交不能重放出 paper 持仓:账户仍是 10,000 现金、零仓位。
@@ -354,6 +355,6 @@ describe('backtest runs', () => {
       accountId: 'a1', executionMode: 'paper', sessionId: '', status: 'stopped', riskRuleId: 'full-access',
        createdAt: 500, lastSeq: {},
     }, null, 2)}\n`);
-    await expect(createTradingRuntime({ root, now: () => 3000 }).recover()).rejects.toThrow('run-corrupt');
+    await expect(createTestRuntime({ root, now: () => 3000 }).recover()).rejects.toThrow('run-corrupt');
   });
 });

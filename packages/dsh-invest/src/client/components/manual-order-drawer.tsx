@@ -158,8 +158,9 @@ export function ManualOrderDrawer({ t, open, onClose, run, account, summary, pos
   // 允许极小的浮点误差:0.1 * 3 = 0.30000000000000004 不该被判成超额。
   const withinLimit = orderValue !== undefined && (riskLimit === undefined || orderValue <= riskLimit + 1e-9);
   const filled = instrumentId.trim() !== '' && orderValue !== undefined;
-  // paper 执行器不收手续费(真实为 0);testnet/live 没有本地费率数据,画 —。
-  const estFee = account.mode === 'paper' ? 0 : undefined;
+  // paper 现在也按成交收费（spot 10bps / perp 5bps），但界面没有执行器的费率表：
+  // 画 — 比画一个已经不对的 0 诚实。
+  const estFee = undefined;
   /*
    * Max 的口径按方向分开:买入上限是可用现金,卖出上限是持仓数量。两者都不知道
    * 就不给按钮(禁用的 Max 比一个猜出来的数字诚实)。

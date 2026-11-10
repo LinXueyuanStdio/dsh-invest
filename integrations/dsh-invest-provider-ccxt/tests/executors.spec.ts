@@ -253,12 +253,6 @@ describe('snapshot / funding / probe / reconcile', () => {
     });
   });
 
-  it('funding 取资金费率/标记价/下次结算', async () => {
-    const executor = createCcxtExecutor({ info: INFO, market: 'linear-usdt', mode: 'live', scope: scope(), load: async () => fakeExchange() });
-    await expect(executor.funding!(ACCOUNT, 'gate:BTC/USDT:USDT', credentials)).resolves.toEqual({
-      instrumentId: 'gate:BTC/USDT:USDT', rate: 0.0001, markPrice: 100, nextFundingTime: NOW + 3_600_000,
-    });
-  });
 
   it('probe:成功 connected,Key 错 unauthorized,网络错 unreachable', async () => {
     const ok = createCcxtExecutor({ info: INFO, market: 'spot', mode: 'live', scope: scope(), load: async () => fakeExchange() });

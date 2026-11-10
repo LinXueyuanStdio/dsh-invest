@@ -77,7 +77,7 @@ for (const marker of ['ROUTE_PREFIX', 'createInvestHandler', 'LIFECYCLE_STAGES',
   }
 }
 
-for (const marker of ['fetchOHLCV', 'loadMarkets', 'okx', 'kraken', 'coinbase', 'hyperliquid', 'listInstruments', 'weightPerMinute', 'fetchBalance', 'createOrder', 'fetchFundingRate']) {
+for (const marker of ['fetchOHLCV', 'loadMarkets', 'okx', 'kraken', 'coinbase', 'hyperliquid', 'listInstruments', 'weightPerMinute', 'fetchBalance', 'createOrder']) {
   if (!indexJs.includes(marker)) problems.push(`lib/index.js 里没有「${marker}」—— 某个源没被打包。`);
 }
 for (const marker of ['coinbase', 'hyperliquid']) {

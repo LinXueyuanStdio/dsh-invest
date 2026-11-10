@@ -785,28 +785,6 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     expect(snapshot.positions[1]).not.toHaveProperty('liquidationPrice');
   });
 
-  it('读资金费率不需要私钥，缺字段时报可读错误', async () => {
-    const withCredentials = exchange({
-      '/fapi/v1/premiumIndex': () => reply({ lastFundingRate: '0.00010000', markPrice: '60000', nextFundingTime: 1_700_000_000_000 }),
-    });
-    const executor = createBinanceFuturesExecutor({ env: creds, fetch: withCredentials.fetch, now: () => 1 });
-    await expect(executor.funding?.(account('testnet'), 'BTC/USDT')).resolves.toEqual({
-      instrumentId: 'BTC/USDT', rate: 0.0001, markPrice: 60000, nextFundingTime: 1_700_000_000_000,
-    });
-    // 公共端点：请求不应该带 API Key 头。
-    expect(withCredentials.calls[0]?.init?.headers?.['X-MBX-APIKEY']).toBeUndefined();
-
-    const emptyBody = exchange({ '/fapi/v1/premiumIndex': () => reply(null) });
-    const empty = createBinanceFuturesExecutor({ env: creds, fetch: emptyBody.fetch, now: () => 1 });
-    await expect(empty.funding?.(account('testnet'), 'BTC/USDT')).rejects.toThrow('binance-funding-unavailable');
-
-    const partial = exchange({ '/fapi/v1/premiumIndex': () => reply({ markPrice: '60000' }) });
-    const missing = createBinanceFuturesExecutor({ env: {}, fetch: partial.fetch, now: () => 1 });
-    await expect(missing.funding?.(account('testnet'), 'BTC/USDT')).rejects.toThrow('binance-funding-unavailable');
-    const bare = exchange({ '/fapi/v1/premiumIndex': () => reply({ lastFundingRate: '0.0001' }) });
-    const minimal = createBinanceFuturesExecutor({ env: creds, fetch: bare.fetch, now: () => 1 });
-    await expect(minimal.funding?.(account('testnet'), 'BTC/USDT')).resolves.toEqual({ instrumentId: 'BTC/USDT', rate: 0.0001 });
-  });
 
   /*
    * 交易所侧止损限价单（币安 STOP）。

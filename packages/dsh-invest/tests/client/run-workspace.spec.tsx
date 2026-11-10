@@ -19,7 +19,7 @@ function toastText(): string {
   return [...document.body.querySelectorAll('[role="alert"]')].map((node) => node.textContent ?? '').join('\n');
 }
 
-const run: TradingRun = { id: 'r1', name: 'Run 1', slug: 'r1', strategyId: 'p1', execution: { kind: 'paper', accountId: 'a1' }, sessionId: '', status: 'running', riskRuleId: 'full-access',  createdAt: 1, startedAt: Date.UTC(2026, 9, 19, 8, 2) };
+const run: TradingRun = { id: 'r1', name: 'Run 1', slug: 'r1', strategyId: 'p1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, sessionId: '', status: 'running', riskRuleId: 'full-access',  createdAt: 1, startedAt: Date.UTC(2026, 9, 19, 8, 2) };
 
 /** 点一个页签。 */
 async function clickTab(view: ReturnType<typeof mount>, testId: string): Promise<void> {
@@ -180,15 +180,13 @@ describe('RunWorkspace', () => {
     expect(view.text()).toContain('trading.trigger.fired');
     await clickTab(view, 'run-tab-trades');
     expect(view.text()).toContain('c1');
-    // 控制组只有对账与停止;暂停/熔断已经删掉(输入:没用)。运行中不画 Start。
-    for (const id of ['run-stop', 'run-reconcile']) expect(view.query(`[data-testid="${id}"]`)).not.toBeNull();
+    // 控制组只有停止;暂停/熔断/对账已经删掉。运行中不画 Start。
+    expect(view.query('[data-testid="run-stop"]')).not.toBeNull();
     expect(view.query('[data-testid="run-start"]')).toBeNull();
     expect(view.query('[data-testid="run-pause"]')).toBeNull();
     expect(view.query('[data-testid="run-kill"]')).toBeNull();
     await flush(() => { (view.query('[data-testid="run-stop"]') as HTMLButtonElement).click(); });
     expect(toastText()).toContain('trading.run.stop');
-    await flush(() => { (view.query('[data-testid="run-reconcile"]') as HTMLButtonElement).click(); });
-    expect(toastText()).toContain('trading.reconcile.done');
     const created = mount(<RunWorkspace t={t} api={api({ async readState() { return { accounts: { revision: 1, items: [] }, strategies: { revision: 1, items: [] }, runs: [{ ...run, status: 'created' }] } as never; } })} runId="r1" />);
     await flush(() => {});
     await flush(() => { (created.query('[data-testid="run-start"]') as HTMLButtonElement).click(); });
@@ -531,12 +529,6 @@ describe('RunWorkspace', () => {
     expect(paused.query('[data-testid="run-pause"]')).toBeNull();
     await flush(() => { (paused.query('[data-testid="run-start"]') as HTMLButtonElement).click(); });
     paused.unmount();
-
-    const reconcile = mount(<RunWorkspace t={t} api={api({ async reconcileRun() { return { ok: false, message: 'nope' }; } })} runId="r1" />);
-    await flush(() => {});
-    await flush(() => { (reconcile.query('[data-testid="run-reconcile"]') as HTMLButtonElement).click(); });
-    expect(reconcile.text()).toContain('nope');
-    reconcile.unmount();
 
     const expired = mount(<RunWorkspace t={t} api={api({ async placeOrder() { return { approval: { id: 'ap2', runId: 'r1', summary: 'old', createdAt: 1, status: 'pending', expiresAt: Date.now() - 1000 } }; } })} runId="r1" manualOrderOpen />);
     await flush(() => {});
@@ -881,7 +873,7 @@ describe('RunWorkspace', () => {
     expect(context.textContent).toContain('trading.mode.paper');
     expect(context.textContent).toContain('trading.run.startedAt:2026-10-19 08:02');
     // 账户/引擎/风控是带图标的事实,不再拼「账户 {x}」这种前缀。
-    expect(context.textContent).toContain('Paper');
+    expect(context.textContent).toContain('Binance · spot');
     expect(context.textContent).toContain('trading.provider.name.paper');
     expect(context.textContent).toContain('trading.risk.fullAccess');
     expect(context.querySelectorAll('.dsh-invest-run-fact')).toHaveLength(4);
@@ -922,6 +914,60 @@ describe('RunWorkspace', () => {
     view.unmount();
   });
 
+  test('scopes KPI and positions by account, with a portfolio overview option', async () => {
+    const multiRun: TradingRun = {
+      ...run,
+      execution: { kind: 'paper', accounts: [
+        { accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000, label: 'Spot' },
+        { accountId: 'a2', executorId: 'paper:binance:usdm', initialCash: 2000, label: 'Perp' },
+      ] },
+    };
+    const summaries: string[] = [];
+    const view = mount(<RunWorkspace t={t} api={api({
+      async readState() {
+        return {
+          accounts: { revision: 1, items: [] },
+          paperAccounts: [
+            { id: 'a1', label: 'Spot', executorId: 'paper:binance:spot', mode: 'paper', limits: {}, defaultRiskRuleId: 'full-access' },
+            { id: 'a2', label: 'Perp', executorId: 'paper:binance:usdm', mode: 'paper', limits: {}, defaultRiskRuleId: 'full-access' },
+          ],
+          strategies: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', createdAt: 1, updatedAt: 1 }] },
+          runs: [multiRun],
+        } as never;
+      },
+      async accountSummary(accountId: string) {
+        summaries.push(accountId);
+        return accountId === 'a1'
+          ? { cash: 1000, positionsValue: 0, equity: 1000, pnl: 0, dayPnl: 0, startingEquity: 1000 }
+          : { cash: 2000, positionsValue: 0, equity: 2000, pnl: 0, dayPnl: 0, startingEquity: 2000 };
+      },
+      async accountPositions(accountId: string) {
+        return accountId === 'a1' ? [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 100, notional: 100 }] : [];
+      },
+    })} runId="r1" />);
+    await flush(() => {});
+    expect(view.query('.dsh-invest-run-mark')).toBeNull();
+    const trigger = view.query('[data-testid="run-account-view"]') as HTMLButtonElement;
+    expect(trigger.textContent).toContain('trading.run.accountOverview');
+    const bar = view.query('.dsh-invest-run-account-bar') as HTMLElement;
+    const kpis = view.query('.dsh-invest-run-kpis') as HTMLElement;
+    expect(bar.compareDocumentPosition(kpis) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(view.query('[data-kpi="equity"]')?.textContent).toContain('$3,000.00');
+    await flush(() => { trigger.click(); });
+    await flush(() => {});
+    const options = [...document.body.querySelectorAll('.dsh-invest-run-account-option')];
+    expect(options.map((option) => option.textContent)).toHaveLength(3);
+    const a1 = options.find((option) => option.textContent?.includes('Binance · spot')) as HTMLElement;
+    const a2 = options.find((option) => option.textContent?.includes('Binance · usdm')) as HTMLElement;
+    expect(a1.textContent).toContain('Binance · spot');
+    expect(a2.textContent).toContain('Binance · usdm');
+    expect(a1.textContent).toContain('trading.run.asset $1,000.00');
+    await flush(() => { (a2.closest('button') as HTMLButtonElement).click(); });
+    expect(view.query('[data-kpi="equity"]')?.textContent).toContain('$2,000.00');
+    expect(summaries).toContain('a2');
+    view.unmount();
+  });
+
   test('labels the live engine from the account executor', async () => {
     const stateWith = (executorId: string | undefined) => ({
       accounts: { revision: 1, items: executorId === undefined ? [] : [{ id: 'a1', label: 'Paper', ...(executorId === undefined ? {} : { executorId }), mode: 'paper', limits: {}, defaultRiskRuleId: 'full-access' }] },
@@ -946,6 +992,24 @@ describe('RunWorkspace', () => {
     await flush(() => {});
     expect(missing.query('[data-kind="engine"]')?.textContent).toBe('—');
     missing.unmount();
+  });
+
+  test('finds the per-Run paper account from paperAccounts, not the account list', async () => {
+    const paperAccount = { id: 'a1', label: 'Paper 内部账', executorId: 'paper:binance:usdm', mode: 'paper', limits: {}, defaultRiskRuleId: 'full-access' };
+    const view = mount(<RunWorkspace t={t} api={api({
+      async readState() {
+        return {
+          accounts: { revision: 1, items: [] },
+          paperAccounts: [paperAccount],
+          strategies: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', createdAt: 1, updatedAt: 1 }] },
+          runs: [run],
+        } as never;
+      },
+    })} runId="r1" />);
+    await flush(() => {});
+    // 账户列表里没有它，但 Run 页面仍能从 paperAccounts 找到执行器。
+    expect(view.query('[data-kind="engine"]')?.textContent).toBe('trading.provider.name.paper');
+    view.unmount();
   });
 
   test('folds a canceled order into its single decision post with canceled status', async () => {
@@ -1078,7 +1142,7 @@ describe('RunWorkspace', () => {
     expect(view.queryAll('[data-testid="run-panel-history"] li')).toHaveLength(2);
     expect(view.text()).toContain('trading.run.backtest.finished');
     // 回测已经结束:控制组整组不画(不是画一排灰按钮让人猜)。
-    for (const id of ['run-start', 'run-stop', 'run-reconcile']) {
+    for (const id of ['run-start', 'run-stop']) {
       expect(view.query(`[data-testid="${id}"]`), id).toBeNull();
     }
     // 持仓是账户事实,不属于回测:整张卡不出现。
@@ -1182,7 +1246,6 @@ describe('RunWorkspace', () => {
     expect(stop.className).toContain('dsh-invest-run-stop');
     // 停止带图标;对账不带(普通按钮)。
     expect(stop.querySelector('svg')).not.toBeNull();
-    expect(view.query('[data-testid="run-reconcile"]')?.querySelector('svg')).toBeNull();
     expect(view.query('[data-testid="run-pause"]')).toBeNull();
     expect(view.query('[data-testid="run-kill"]')).toBeNull();
     view.unmount();
@@ -1225,7 +1288,6 @@ describe('RunWorkspace', () => {
 
   test('RunContext dashes missing props instead of inventing them', () => {
     const dashed = mount(<RunContext t={t} run={{ ...run, name: 'lowercase run' }} startedAt={Number.NaN} />);
-    expect(dashed.query('.dsh-invest-run-mark')?.textContent).toBe('L');
     // 路径不属于这张卡:有没有都画不出来。
     expect(dashed.query('.dsh-invest-run-path')).toBeNull();
     expect(dashed.text()).toContain('trading.run.startedAt:—');

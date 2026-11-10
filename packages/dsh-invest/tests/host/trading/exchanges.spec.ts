@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createExchangeService } from '../../../src/host/trading/exchanges.ts';
 import { createExchangeRegistry, type ExchangeAdapter } from '../../../src/host/trading/exchange-registry.ts';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
+import { createTestRuntime } from './test-runtime.ts';
 import { createSettingsStore, type SettingsStore } from '../../../src/host/settings/store.ts';
 import type { EgressFetch } from '../../../src/host/feed/egress.ts';
 import type { ExchangeCapabilitySettings } from '../../../src/shared/settings.ts';
@@ -113,7 +114,7 @@ function input(extra: Partial<{ exchange: string; mode: 'live' | 'testnet'; apiK
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-exchanges-'));
-  runtime = createTradingRuntime({ root, now: () => 1000 });
+  runtime = createTestRuntime({ root, now: () => 1000 });
   store = createSettingsStore({ file: join(root, 'settings.json') });
   available = { spotData: true, perpData: true, spotAccount: true, perpAccount: true };
   spotReadOnly = false;

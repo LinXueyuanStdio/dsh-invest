@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createPaperExecutor } from '../../../src/host/trading/paper.ts';
+import { createPaperExecutor } from './paper-ledger.ts';
 import { DEFAULT_RISK_LIMITS, parseAccount, type OrderIntent, type TradingAccount } from '../../../src/shared/trading/index.ts';
 
 function account(id = 'a1', balance: number | null = 1000): TradingAccount {

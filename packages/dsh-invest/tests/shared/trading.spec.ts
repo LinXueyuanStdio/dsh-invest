@@ -74,21 +74,21 @@ describe('trading contracts', () => {
   it('parses a run and keeps risk fields frozen', () => {
     const ok = parseRun({
       id: 'run_1', slug: 'btc-breakout', name: 'BTC 突破', strategyId: 'pf_1',
-      execution: { kind: 'paper', accountId: 'acct_1' },
+      execution: { kind: 'paper', accounts: [{ accountId: 'acct_1', executorId: 'paper:binance:spot', initialCash: 1000 }] },
       riskRuleId: 'human-approval', 
       riskRuleConfigSnapshot: { limits: { maxOrderNotional: 50 } },
     });
     expect(ok.ok).toBe(true);
     if (ok.ok) {
       expect(ok.value.status).toBe('created');
-      expect(ok.value.execution).toEqual({ kind: 'paper', accountId: 'acct_1' });
+      expect(ok.value.execution).toEqual({ kind: 'paper', accounts: [{ accountId: 'acct_1', executorId: 'paper:binance:spot', initialCash: 1000 }] });
       expect(ok.value.riskRuleId).toBe('human-approval');
       expect(ok.value.riskRuleConfigSnapshot?.limits.maxOrderNotional).toBe(50);
     }
     // 规则 id 是开放的（插件可以注册任意 id），存在性由创建/启动时校验。
     expect(parseRun({
       id: 'run_1', slug: 'valid-run', name: 'n', strategyId: 'p',
-      execution: { kind: 'paper', accountId: 'a' }, riskRuleId: 'nope',
+      execution: { kind: 'paper', accounts: [{ accountId: 'a', executorId: 'paper:binance:spot', initialCash: 1000 }] }, riskRuleId: 'nope',
     }).ok).toBe(true);
   });
 
@@ -131,12 +131,12 @@ describe('trading contracts', () => {
       if (!parsed.ok) throw new Error(parsed.message);
       return parsed.value;
     };
-    const paper = parse('r-paper', 'paper-run', { kind: 'paper', accountId: 'a1' });
+    const paper = parse('r-paper', 'paper-run', { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] });
     const live = parse('r-live', 'live-run', { kind: 'live', accountId: 'a2' });
     // 同一账户的第二条 Run 不产生第二个账户 id。
     const again = parse('r-again', 'again-run', { kind: 'testnet', accountId: 'a1' });
     const backtest = parse('r-bt', 'bt-run', { kind: 'backtest', initialCash: 1000 });
-    const other = parse('r-other', 'other-run', { kind: 'paper', accountId: 'a3' });
+    const other = parse('r-other', 'other-run', { kind: 'paper', accounts: [{ accountId: 'a3', executorId: 'paper:binance:spot', initialCash: 1000 }] });
     const runs = [paper, live, again, backtest, { ...other, strategyId: 'pf-2' }];
 
     expect(runs.map(executionModeOf)).toEqual(['paper', 'live', 'testnet', 'backtest', 'paper']);
@@ -223,7 +223,7 @@ describe('risk rule config schema branches', () => {
     }
     const run = parseRun({
       id: 'r', slug: 'main-run', name: 'R', strategyId: 'p', riskRuleId: 'full-access',
-      execution: { kind: 'paper', accountId: 'a' }, riskRuleConfigSnapshot: 'nope',
+      execution: { kind: 'paper', accounts: [{ accountId: 'a', executorId: 'paper:binance:spot', initialCash: 1000 }] }, riskRuleConfigSnapshot: 'nope',
     });
     expect(run.ok).toBe(true);
     if (run.ok) expect(run.value.riskRuleConfigSnapshot).toBeUndefined();
@@ -303,7 +303,7 @@ describe('trading schema branches', () => {
     // 形状不对的 provenance 当作没写。
     const drifted = parseRun({
       id: 'r', slug: 'main', name: 'R', strategyId: 'p',
-      execution: { kind: 'paper', accountId: 'a' }, riskRuleId: 'full-access',
+      execution: { kind: 'paper', accounts: [{ accountId: 'a', executorId: 'paper:binance:spot', initialCash: 1000 }] }, riskRuleId: 'full-access',
       provenance: 'binance', status: 'nope',
     });
     expect(drifted.ok).toBe(true);
@@ -314,7 +314,7 @@ describe('trading schema branches', () => {
     }
     const emptyProvider = parseRun({
       id: 'r', slug: 'main', name: 'R', strategyId: 'p',
-      execution: { kind: 'paper', accountId: 'a' }, riskRuleId: 'full-access',
+      execution: { kind: 'paper', accounts: [{ accountId: 'a', executorId: 'paper:binance:spot', initialCash: 1000 }] }, riskRuleId: 'full-access',
       provenance: { providerId: '  ' },
     });
     expect(emptyProvider.ok && emptyProvider.value.provenance).toBeUndefined();
@@ -350,7 +350,7 @@ describe('trading schema required-field branches', () => {
     expect(parseStrategy({ ...baseStrategy, slug: 'x' }).ok).toBe(false);
     const baseRun = {
       id: 'r', slug: 'main', name: 'R', strategyId: 'p',
-      execution: { kind: 'paper', accountId: 'a' }, riskRuleId: 'full-access',
+      execution: { kind: 'paper', accounts: [{ accountId: 'a', executorId: 'paper:binance:spot', initialCash: 1000 }] }, riskRuleId: 'full-access',
     };
     expect(parseRun({ ...baseRun, killSwitch: true }).ok && (parseRun({ ...baseRun, killSwitch: true }) as { value: { killSwitch?: boolean } }).value.killSwitch).toBe(true);
     expect(parseRun({ ...baseRun, id: '' }).ok).toBe(false);

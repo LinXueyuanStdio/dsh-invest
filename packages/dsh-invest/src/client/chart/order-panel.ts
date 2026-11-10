@@ -14,6 +14,7 @@
 import {
   accountIdOfRun,
   DEFAULT_RISK_LIMITS,
+  executionForAccount,
   protectiveOrderType,
   type AccountSummary,
   type HoldingView,
@@ -1824,7 +1825,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       strategyId: strategy.id,
       name: 'Manual',
       slug: runSlug,
-      execution: { kind: account.mode, accountId: account.id },
+      execution: executionForAccount(account),
       riskRuleId: account.mode === 'live' ? 'human-approval' : account.defaultRiskRuleId,
     });
     next = await api.readState();

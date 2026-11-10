@@ -341,7 +341,7 @@ export function StrategyDetail({
       const account = strategy.accounts.find((item) => item.id === accountIdOfRun(run));
       const all: Readonly<Record<RunColumn, string>> = {
         type: t(`trading.mode.${executionModeOf(run)}`),
-        accounts: account?.label ?? MISSING,
+        accounts: account?.label ?? (run.execution.kind === 'paper' ? t('trading.mode.paper') : MISSING),
         risk: riskLabel(t, run.riskRuleId),
         started: run.startedAt === undefined ? MISSING : formatDate(run.startedAt, locale),
         duration: summary === undefined ? MISSING : durationOf(summary.durationMs),
@@ -515,7 +515,7 @@ export function StrategyDetail({
                     </td>
                     <td data-col="status"><StatusPill status={run.status} label={t(`trading.run.status.${run.status}`)} /></td>
                     {columnOn('type') ? <td data-col="type">{t(`trading.mode.${executionModeOf(run)}`)}</td> : null}
-                    {columnOn('accounts') ? <td data-col="accounts">{account?.label ?? MISSING}</td> : null}
+                    {columnOn('accounts') ? <td data-col="accounts">{account?.label ?? (run.execution.kind === 'paper' ? t('trading.mode.paper') : MISSING)}</td> : null}
                     {columnOn('risk') ? <td data-col="risk">{riskLabel(t, run.riskRuleId)}</td> : null}
                     {columnOn('started') ? <td data-col="started">{run.startedAt === undefined ? MISSING : formatDate(run.startedAt, locale)}</td> : null}
                     {columnOn('duration') ? <td data-col="duration">{summary === undefined ? MISSING : durationOf(summary.durationMs)}</td> : null}

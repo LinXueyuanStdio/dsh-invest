@@ -143,6 +143,7 @@ function intentView(overrides: Partial<IntentView> & Pick<IntentView, 'id'>): In
     kinds: overrides.kinds ?? ['trade'],
     tfs: overrides.tfs ?? ['1d'],
     createdAt: overrides.createdAt ?? T0,
+    attemptsPerMinute: overrides.attemptsPerMinute ?? 0,
     startedAt: overrides.startedAt ?? overrides.createdAt ?? T0,
     state: overrides.state ?? 'running',
     ...(overrides.reason === undefined ? {} : { reason: overrides.reason }),

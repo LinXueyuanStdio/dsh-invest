@@ -6,6 +6,7 @@ import { createBroker } from '../../../src/host/actions/broker.ts';
 import { createActionRegistry, type ActionRegistry } from '../../../src/host/actions/registry.ts';
 import { registerTradingActions } from '../../../src/host/trading/actions.ts';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
+import { createTestRuntime } from './test-runtime.ts';
 import { DEFAULT_RISK_LIMITS, parseAccount, parseStrategy } from '../../../src/shared/trading/index.ts';
 
 const TEST_RULE_CONFIG = { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] } };
@@ -18,9 +19,9 @@ let dispose: () => void;
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-actions-'));
-  runtime = createTradingRuntime({ root, now: () => 1000 });
+  runtime = createTestRuntime({ root, now: () => 1000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
   const account = parseAccount({
-    id: 'a1', label: 'paper', executorId: 'paper', mode: 'paper', balance: 1000, defaultRiskRuleId: 'full-access',
+    id: 'a1', label: 'paper', executorId: 'paper:binance:spot', mode: 'paper', balance: 1000, defaultRiskRuleId: 'full-access',
     limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] },
   });
   if (!account.ok) throw new Error(account.message);
@@ -176,17 +177,25 @@ describe('trading actions', () => {
   });
 
   it('covers account/strategy status and human create bodies', async () => {
-    await expect(registry.get('account.status')!.run({ accountId: 'a1' }, {})).resolves.toMatchObject({ id: 'a1', summary: { cash: expect.any(Number), equity: expect.any(Number) }, positions: [] });
+    // per-Run 纸面账户不属于可查询的账户面。
+    await expect(registry.get('account.status')!.run({ accountId: 'a1' }, {})).resolves.toBeNull();
     /*
-     * 账户不是策略的字段:strategy.status 只能从它的 Run 反查。没有 Run 时是空数组,
-     * 建一条 paper Run 之后 a1 才出现。
+     * 账户不是策略的字段:strategy.status 只能从它的 Run 反查，而且不列 paper 账户。
+     * 没有 Run 时是空数组，建一条 paper Run 之后仍然是空数组。
      */
     await expect(registry.get('strategy.status')!.run({ strategyId: 'pf1' }, {})).resolves.toMatchObject({ id: 'pf1', accounts: [] });
-    await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'status', slug: 'status' });
-    await expect(registry.get('strategy.status')!.run({ strategyId: 'pf1' }, {})).resolves.toMatchObject({ id: 'pf1', accounts: [{ id: 'a1' }] });
+    await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'status', slug: 'status' });
+    await expect(registry.get('strategy.status')!.run({ strategyId: 'pf1' }, {})).resolves.toMatchObject({ id: 'pf1', accounts: [] });
+    // 普通账户能建 testnet/live；paper 只能由 Run 创建时生成。
+    runtime.executors.register({
+      id: 'testnet:binance:spot', modes: ['testnet'],
+      place: async () => ({}),
+      snapshot: async () => ({ cash: 1000, positions: [] }),
+    });
     await expect(registry.get('account.create')!.run({
-      id: 'a2', label: 'second', executorId: 'paper', mode: 'paper', baseRevision: 1, balance: 500,
+      id: 'a2', label: 'second', executorId: 'testnet:binance:spot', mode: 'testnet', baseRevision: 1,
     }, {})).resolves.toMatchObject({ revision: 2 });
+    await expect(registry.get('account.status')!.run({ accountId: 'a2' }, {})).resolves.toMatchObject({ id: 'a2' });
     await expect(registry.get('strategy.create')!.run({
       id: 'pf2', name: '第二组', slug: 'second', baseRevision: 1,
     }, {})).resolves.toMatchObject({ revision: 2 });

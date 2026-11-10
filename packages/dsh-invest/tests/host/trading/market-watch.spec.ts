@@ -15,7 +15,7 @@ function bar(time: number, close = 100): FeedBar {
 function run(overrides: Partial<TradingRun> = {}): TradingRun {
   return {
     id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 's1',
-    execution: { kind: 'paper', accountId: 'a1' },
+    execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] },
     sessionId: 'sess', status: 'running', riskRuleId: 'full-access',
     riskRuleConfigSnapshot: { limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] } },
     createdAt: 1,

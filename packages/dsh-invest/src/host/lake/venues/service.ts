@@ -33,8 +33,14 @@ import type {
   VenueDriver,
 } from './types.ts';
 
-/** 驱动工厂:核心给出站面,插件给驱动。 */
-export type LakeDriverFactory = (http: FetchJson) => BarSource;
+/**
+ * 驱动工厂:核心给出站面,插件给驱动。
+ *
+ * 仍接受旧的 bar-only 工厂（`BarSource`），也接受新的 `VenueDriver`（带可选的
+ * `funding`）。两者都收是为了让 `investLakeVenues` 的临时兼容层能保留资金费
+ * 驱动——否则 funding 序列永远没有生产者。
+ */
+export type LakeDriverFactory = (http: FetchJson) => BarSource | VenueDriver;
 
 /** 注册表面;插件通过 `ctx.investLakeVenues` 拿到它。 */
 export interface InvestLakeVenues {
@@ -63,21 +69,24 @@ export function createLakeVenueService(
   return {
     register(factory) {
       if (factories.includes(factory)) throw new Error('lake: 同一个驱动工厂重复注册');
-      const bars = factory(async (url, init) => {
+      /*
+       * 临时兼容(Task 3/4 删除):provider 仍在用旧的 `(http) => BarSource` 工厂,
+       * 而注册表已经只认 `VenueDriver`。这里把 bar-only 驱动包一层;如果工厂返回
+       * 的是 `VenueDriver`,则把它的 `funding` 一起带进注册表。
+       */
+      const driver: BarSource | VenueDriver = factory(async (url, init) => {
         const fetchJson = http();
         if (fetchJson === undefined) throw new Error('lake: 出站面尚未就绪');
         return fetchJson(url, init);
       });
-      /*
-       * 临时兼容(Task 3/4 删除):provider 仍在用旧的 `(http) => BarSource` 工厂,
-       * 而注册表已经只认 `VenueDriver`。这里把 bar-only 驱动包一层;
-       * 服务面的 `list()` 再映射回 `BarSource[]`,旧调用方的类型不用动。
-       */
+      const bars = 'bars' in driver ? driver.bars : driver;
+      const funding = 'funding' in driver ? driver.funding : undefined;
       const disposeDriver = registry.register({
         id: bars.id,
         marketTypes: bars.marketTypes,
         kinds: bars.kinds,
         bars,
+        ...(funding === undefined ? {} : { funding }),
       });
       factories.push(factory);
       const dispose = (): void => {

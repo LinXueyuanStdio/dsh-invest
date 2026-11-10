@@ -47,7 +47,7 @@ describe('安装状态读模型', () => {
 
   it('有结算且覆盖 >=95% 才是 installed，否则 incomplete', () => {
     const cache = { allSeries: () => [1, 2, 3, 4].map((n) => state(`okx:spot:S${n}:trade:1h`, NOW - HOUR)) } as never;
-    const intents = { version: 1, revision: 1, intents: [intent('i1', 'okx', 'spot')] };
+    const intents = { version: 1 as const, revision: 1, intents: [intent('i1', 'okx', 'spot')] };
     expect(listInstallations({ cache }, intents, new Set(['i1']), NOW)[0]?.state).toBe('installed');
     const partial = { allSeries: () => [state('okx:spot:S1:trade:1h', NOW - HOUR), state('okx:spot:S2:trade:1h', NOW - 5 * 24 * HOUR)] } as never;
     expect(listInstallations({ cache: partial }, intents, new Set(['i1']), NOW)[0]?.state).toBe('incomplete');

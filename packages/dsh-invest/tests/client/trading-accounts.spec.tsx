@@ -13,14 +13,13 @@ const t = (key: string, params?: Record<string, string | number>): string => {
 
 function account(overrides: Partial<TradingAccount> = {}): TradingAccount {
   return {
-    id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper',
+    id: 'a1', label: 'Binance testnet', executorId: 'binance', mode: 'testnet',
     defaultRiskRuleId: 'full-access', 
     createdAt: 1, updatedAt: 1, ...overrides,
   } as TradingAccount;
 }
 
 const EXECUTORS = [
-  { id: 'paper', modes: ['paper'] },
   { id: 'binance', modes: ['testnet', 'live'], credentialFields: [
     { key: 'apiKey', label: 'API Key', required: true },
     { key: 'apiSecret', label: 'API Secret', secret: true, required: true },
@@ -28,6 +27,7 @@ const EXECUTORS = [
   { id: 'kraken', modes: ['testnet'], credentialFields: [
     { key: 'apiKey', label: 'API Key', required: true },
   ] },
+  { id: 'wallet', modes: ['live'] },
 ] as const satisfies readonly ExecutorInfo[];
 
 function fakeApi(options: { accounts?: TradingAccount[]; fail?: boolean; executors?: readonly ExecutorInfo[] } = {}) {
@@ -129,64 +129,34 @@ function submit(view: ReturnType<typeof mount>): Promise<void> {
 }
 
 describe('TradingAccounts', () => {
-  test('creates a paper account', async () => {
-    const { api, calls } = fakeApi();
+  test('does not offer a paper account in the account page', async () => {
+    const { api } = fakeApi({ executors: [
+      { id: 'paper', modes: ['paper'], mode: 'paper' },
+      { id: 'binance', modes: ['testnet'], credentialFields: [] },
+    ] });
     const view = mount(<TradingAccounts t={t} api={api} />);
     await flush(() => {});
-    await openProvider(view, 'paper');
-    await fill(view, 'account-label', 'Paper One');
-    await flush(() => { (view.query('[data-testid="account-create"]') as HTMLButtonElement).click(); });
-    expect(calls.find((call) => call.kind === 'create')?.value).toMatchObject({
-      id: 'paper-one', label: 'Paper One', executorId: 'paper', mode: 'paper',
-      // 起始现金是显式输入(默认 10000),不是写死在请求体里的隐形常量。
-      balance: 10000,
-    });
+    // paper 是 Run 的后端，不是用户可管理的账户提供商。
+    expect(view.query('[data-testid="provider-paper-connect"]')).toBeNull();
+    expect(view.query('[data-testid="provider-binance-connect"]')).not.toBeNull();
     view.unmount();
   });
 
-  test('only paper sends a starting balance; testnet/live keep the safe defaults', async () => {
+  test('testnet/live keep the safe defaults and never send a starting balance', async () => {
     const { api, calls } = fakeApi();
     const view = mount(<TradingAccounts t={t} api={api} />);
     await flush(() => {});
-    await openProvider(view, 'paper');
-    // paper 的起始现金可改;清空/非法时不能提交。
-    const balance = view.query('[data-testid="account-balance"]') as HTMLInputElement;
-    expect(balance.value).toBe('10000');
-    await setInputValue(balance, '2500');
-    await fill(view, 'account-label', 'Paper Two');
-    await submitModal(view);
-    expect(calls.find((call) => call.kind === 'create')?.value).toMatchObject({ balance: 2500 });
-    view.unmount();
-
-    const testnet = fakeApi();
-    const second = mount(<TradingAccounts t={t} api={testnet.api} />);
-    await flush(() => {});
-    await openProvider(second, 'binance');
-    // testnet/live 不给初始资金:余额由交易所给出,编一个会盖掉真实值。
-    expect(second.query('[data-testid="account-balance"]')).toBeNull();
-    await fill(second, 'account-label', 'Binance Key');
+    await openProvider(view, 'binance');
+    // 余额由交易所给出；编一个会盖掉真实值。
+    expect(view.query('[data-testid="account-balance"]')).toBeNull();
+    await fill(view, 'account-label', 'Binance Key');
     for (const [label, value] of [['API Key', 'k'], ['API Secret', 's']] as const) {
-      await setInputValue(second.query(`input[aria-label="${label}"]`) as HTMLInputElement, value);
+      await setInputValue(view.query(`input[aria-label="${label}"]`) as HTMLInputElement, value);
     }
-    await submitModal(second);
-    const created = testnet.calls.find((call) => call.kind === 'create')?.value as { balance?: unknown };
+    await submitModal(view);
+    const created = calls.find((call) => call.kind === 'create')?.value as { balance?: unknown };
     expect(created).toBeDefined();
     expect(created.balance).toBeUndefined();
-    second.unmount();
-  });
-
-  test('a paper balance must be a positive number before the account can be created', async () => {
-    const { api } = fakeApi();
-    const view = mount(<TradingAccounts t={t} api={api} />);
-    await flush(() => {});
-    await openProvider(view, 'paper');
-    await fill(view, 'account-label', 'Paper Zero');
-    const create = view.query('[data-testid="account-create"]') as HTMLButtonElement;
-    expect(create.disabled).toBe(false);
-    await setInputValue(view.query('[data-testid="account-balance"]') as HTMLInputElement, '0');
-    expect(create.disabled).toBe(true);
-    await setInputValue(view.query('[data-testid="account-balance"]') as HTMLInputElement, '');
-    expect(create.disabled).toBe(true);
     view.unmount();
   });
 
@@ -353,7 +323,7 @@ describe('TradingAccounts', () => {
     const { api, calls } = fakeApi({ accounts: [account()] });
     const view = mount(<TradingAccounts t={t} api={api} />);
     await flush(() => {});
-    expect(view.text()).toContain('Paper');
+    expect(view.text()).toContain('Binance testnet');
     await flush(() => { ([...view.queryAll('button')].find((button) => button.textContent === 'Test connection') as HTMLButtonElement).click(); });
     expect(calls).toContainEqual({ kind: 'test', value: 'a1' });
     await flush(() => { ([...view.queryAll('button')].find((button) => button.textContent === 'Remove account') as HTMLButtonElement).click(); });
@@ -464,21 +434,21 @@ describe('TradingAccounts', () => {
     const { api, calls } = fakeApi();
     const view = mount(<TradingAccounts t={t} api={api} />);
     await flush(() => {});
-    await openProvider(view, 'paper');
+    await openProvider(view, 'wallet');
     expect((view.query('[data-testid="account-create"]') as HTMLButtonElement).disabled).toBe(true);
     await submit(view);
     expect(view.text()).toContain(t('trading.account.idRequired'));
-    await fill(view, 'account-label', 'My Paper!');
+    await fill(view, 'account-label', 'My Wallet!');
     expect((view.query('[data-testid="account-create"]') as HTMLButtonElement).disabled).toBe(false);
-    expect((view.query('[data-testid="account-id"]') as HTMLElement).textContent).toBe('my-paper');
+    expect((view.query('[data-testid="account-id"]') as HTMLElement).textContent).toBe('my-wallet');
     expect(calls.some((call) => call.kind === 'create')).toBe(false);
     view.unmount();
   });
 
   test('slugs labels and avoids id collisions', () => {
-    expect(accountSlug('Hello, World!', 'paper')).toBe('hello-world');
+    expect(accountSlug('Hello, World!', 'wallet')).toBe('hello-world');
     expect(accountSlug('币安 主账户', 'binance')).toBe('binance');
-    expect(suggestAccountId('Paper', 'paper', ['paper', 'paper-2'])).toBe('paper-3');
+    expect(suggestAccountId('Wallet', 'wallet', ['wallet', 'wallet-2'])).toBe('wallet-3');
   });
 
   test('surfaces a create failure', async () => {
@@ -486,7 +456,7 @@ describe('TradingAccounts', () => {
     api.createAccount = async () => { throw new Error('create rejected'); };
     const view = mount(<TradingAccounts t={t} api={api} />);
     await flush(() => {});
-    await openProvider(view, 'paper');
+    await openProvider(view, 'wallet');
     await fill(view, 'account-label', 'Broken');
     await submitModal(view);
     await flush(() => {});
@@ -534,10 +504,10 @@ describe('TradingAccounts', () => {
       return found as HTMLSelectElement;
     };
 
-    // paper 执行器不声明 secret 字段:编辑区不该凭空长出密钥输入。
-    expect(row.querySelectorAll('input[type="password"]').length).toBe(0);
+    // Binance 声明了 secret 字段：编辑区按执行器声明渲染，密钥始终为空。
+    expect(row.querySelectorAll('input[type="password"]').length).toBe(1);
 
-    await setInputValue(input('input[aria-label="Account label"]'), 'Paper Renamed');
+    await setInputValue(input('input[aria-label="Account label"]'), 'Renamed');
     await setSelectValue(select('select[aria-label="Execution mode"]'), 'testnet');
     expect(select('select[aria-label="Executor"]').value).toBe('binance');
     // 两个 testnet 执行器之间切换:凭据输入随之重置。
@@ -555,7 +525,7 @@ describe('TradingAccounts', () => {
     expect(first).toMatchObject({
       id: 'a1',
       value: {
-        label: 'Paper Renamed', mode: 'testnet', executorId: 'binance',
+        label: 'Renamed', mode: 'testnet', executorId: 'binance',
         defaultRiskRuleId: 'human-approval',
         baseRevision: 3,
       },
@@ -796,15 +766,15 @@ describe('TradingAccounts', () => {
     view.unmount();
   });
 
-  test('creates an account for a non-paper executor card', async () => {
-    const { api, calls } = fakeApi({ executors: [{ id: 'paper-binance', modes: ['paper', 'testnet'] }] });
+  test('creates an account for a provider card without credential fields', async () => {
+    const { api, calls } = fakeApi({ executors: [{ id: 'wallet', modes: ['testnet', 'live'] }] });
     const view = mount(<TradingAccounts t={t} api={api} />);
     await flush(() => {});
-    await openProvider(view, 'paper-binance');
+    await openProvider(view, 'wallet');
     await fill(view, 'account-label', 'Fallback');
     await submitModal(view);
     expect(calls.find((call) => call.kind === 'create')?.value).toMatchObject({
-      executorId: 'paper-binance', mode: 'paper',
+      executorId: 'wallet', mode: 'testnet',
     });
     view.unmount();
   });

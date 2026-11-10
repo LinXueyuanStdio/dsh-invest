@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handleTradingRoute } from '../../../src/host/trading/routes.ts';
 import { listRunFiles, type RunFile } from '../../../src/host/trading/run-files.ts';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
+import { createTestRuntime } from './test-runtime.ts';
 import type { FileStore } from '../../../src/host/trading/file-store.ts';
 import { DEFAULT_RISK_LIMITS, parseAccount, parseStrategy } from '../../../src/shared/trading/index.ts';
 
@@ -13,7 +14,7 @@ let runtime: TradingRuntime;
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-run-files-'));
-  runtime = createTradingRuntime({ root, now: () => 1000 });
+  runtime = createTestRuntime({ root, now: () => 1000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
 });
 
 afterEach(async () => {
@@ -23,7 +24,7 @@ afterEach(async () => {
 /** 建一个账期与组合,再建一个 Run;返回 Run id 与它的落盘目录。 */
 async function seedRun(): Promise<string> {
   const account = parseAccount({
-    id: 'a1', label: 'a1', executorId: 'paper', mode: 'paper', balance: 1000,
+    id: 'a1', label: 'a1', executorId: 'paper:binance:spot', mode: 'paper', balance: 1000,
     limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] },
   });
   if (!account.ok) throw new Error(account.message);
@@ -31,7 +32,7 @@ async function seedRun(): Promise<string> {
   const strategy = parseStrategy({ id: 'pf1', name: 'Main', slug: 'main' });
   if (!strategy.ok) throw new Error(strategy.message);
   await runtime.strategies.create(strategy.value, 0);
-  const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: 'BTC Breakout', slug: 'btc-breakout' });
+  const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: account.value.executorId, initialCash: 1000 }] }, name: 'BTC Breakout', slug: 'btc-breakout' });
   return run.id;
 }
 

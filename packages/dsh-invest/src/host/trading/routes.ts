@@ -8,7 +8,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { normalizeRiskLimits, parseAccount, parseAllocation, parseExecution, parseStrategy, parseOrderIntent, type Allocation, type OrderIntent, type TradingAccount } from '../../shared/trading/index.ts';
+import { accountIdOfRun, normalizeRiskLimits, parseAccount, parseAllocation, parseExecutionInput, parseStrategy, parseOrderIntent, type Allocation, type OrderIntent, type TradingAccount } from '../../shared/trading/index.ts';
 import type { ApprovalOrder } from './approval-queue.ts';
 import { modeOfExecutorId } from './executors.ts';
 import type { TradingRuntime } from './runtime.ts';
@@ -126,7 +126,6 @@ function statusOf(code: string): number {
   if (code === 'risk-rule-missing') return 409;
   if (code === 'protective-not-found') return 404;
   if (code.startsWith('protective-')) return 400;
-  if (code === 'funding-unsupported') return 400;
   return 500;
 }
 
@@ -394,22 +393,6 @@ export async function handleTradingRoute(
       return true;
     }
 
-    if (path === '/funding') {
-      if (method !== 'GET' && method !== 'HEAD') {
-        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
-        return true;
-      }
-      const query = new URL(req.url ?? '/', 'http://localhost').searchParams;
-      const instrumentId = query.get('instrumentId')?.trim() ?? '';
-      if (instrumentId === '') {
-        send(res, 400, { code: 'bad-args', message: 'instrumentId 必填。' });
-        return true;
-      }
-      const accountId = query.get('accountId')?.trim();
-      send(res, 200, { funding: await runtime.funding(instrumentId, accountId === undefined || accountId === '' ? undefined : accountId) });
-      return true;
-    }
-
     if (path === '/executors') {
       if (method !== 'GET' && method !== 'HEAD') {
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
@@ -503,7 +486,14 @@ export async function handleTradingRoute(
         return true;
       }
       const [accounts, strategies] = await Promise.all([runtime.accounts.read(), runtime.strategies.read()]);
-      send(res, 200, { accounts, strategies, runs: runtime.listRuns() });
+      // paper 账户是每条 Run 的内部账，不属于用户可管理的账户列表；Run 页面
+      // 通过单独的 `paperAccounts` 按 accountId 找到它。
+      const visibleAccounts = { ...accounts, items: accounts.items.filter((account) => account.mode !== 'paper') };
+      const synthesized = runtime.paperAccounts();
+      const known = new Set(synthesized.map((account) => account.id));
+      // 旧数据的 paper 账户可能还在 accounts.json；新数据只从 Run 的 execution 合成。
+      const paperAccounts = [...synthesized, ...accounts.items.filter((account) => account.mode === 'paper' && !known.has(account.id))];
+      send(res, 200, { accounts: visibleAccounts, ...(paperAccounts.length === 0 ? {} : { paperAccounts }), strategies, runs: runtime.listRuns() });
       return true;
     }
 
@@ -532,6 +522,10 @@ export async function handleTradingRoute(
       const parsed = parseAccount(raw);
       if (!parsed.ok) {
         send(res, 400, { code: 'bad-args', message: parsed.message });
+        return true;
+      }
+      if (parsed.value.mode === 'paper' || parsed.value.executorId.startsWith('paper:')) {
+        send(res, 400, { code: 'paper-account-removed', message: 'paper 账户属于每一条 Run，不再单独创建。' });
         return true;
       }
       const result = await runtime.createAccount(parsed.value, typeof raw.baseRevision === 'number' ? raw.baseRevision : 0, credentialsOf(raw));
@@ -601,7 +595,7 @@ export async function handleTradingRoute(
         send(res, 400, { code: 'bad-args', message: 'strategyId/name are required' });
         return true;
       }
-      const execution = parseExecution(raw.execution);
+      const execution = parseExecutionInput(raw.execution);
       if (!execution.ok) {
         send(res, 400, { code: 'bad-args', message: execution.message });
         return true;
@@ -705,8 +699,18 @@ export async function handleTradingRoute(
         }
         patch.positionMode = raw.positionMode;
       }
-      if (raw.mode === 'paper' || raw.mode === 'testnet' || raw.mode === 'live') patch.mode = raw.mode;
-      if (typeof raw.executorId === 'string' && raw.executorId.trim() !== '') patch.executorId = raw.executorId;
+      if (raw.mode === 'paper') {
+        send(res, 400, { code: 'paper-account-removed', message: 'paper 账户属于每一条 Run，不能改成 paper。' });
+        return true;
+      }
+      if (raw.mode === 'testnet' || raw.mode === 'live') patch.mode = raw.mode;
+      if (typeof raw.executorId === 'string' && raw.executorId.trim() !== '') {
+        if (raw.executorId.startsWith('paper:')) {
+          send(res, 400, { code: 'paper-account-removed', message: 'paper 执行器只服务 Run 自己的纸面账户。' });
+          return true;
+        }
+        patch.executorId = raw.executorId;
+      }
       if (typeof raw.credentialRef === 'object' && raw.credentialRef !== null && !Array.isArray(raw.credentialRef)) {
         patch.credentialRef = raw.credentialRef as TradingAccount['credentialRef'];
       }
@@ -1012,7 +1016,7 @@ export async function handleTradingRoute(
         const body = await readJson(req);
         const raw = body.ok && typeof body.value === 'object' && body.value !== null ? body.value as Record<string, unknown> : {};
         const approval = raw.approval === 'allowed-once' || raw.approval === 'rejected' || raw.approval === 'unavailable' ? raw.approval : undefined;
-        send(res, 200, { run: await runtime.startRun(runId, approval) });
+        send(res, 200, { run: await runtime.startRun(runId, approval, undefined, sessionOf(req)) });
         return true;
       }
       if (action === 'pause') {
@@ -1027,7 +1031,7 @@ export async function handleTradingRoute(
       const raw = body.ok && typeof body.value === 'object' && body.value !== null ? body.value as Record<string, unknown> : {};
       const approval = raw.approval === 'allowed-once' || raw.approval === 'rejected' || raw.approval === 'unavailable' ? raw.approval : undefined;
       const riskRuleId = typeof raw.riskRuleId === 'string' && raw.riskRuleId !== '' ? raw.riskRuleId : undefined;
-      send(res, 200, { run: await runtime.startRun(runId, approval, riskRuleId) });
+      send(res, 200, { run: await runtime.startRun(runId, approval, riskRuleId, sessionOf(req)) });
       return true;
     }
 
@@ -1186,7 +1190,7 @@ export async function handleTradingRoute(
       const parsed = parseOrderIntent({
         clientOrderId: typeof raw.clientOrderId === 'string' ? raw.clientOrderId : `coid_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
         runId,
-        accountId: run.execution.accountId,
+        accountId: accountIdOfRun(run) ?? '',
         instrumentId: raw.instrumentId,
         side: raw.side,
         type: raw.type === 'market' ? 'market' : 'limit',

@@ -12,6 +12,7 @@
 
 import type {
   EgressFetch,
+  ExecutorFactory,
   ExecutorScope,
   SourceRegistrationLike,
   TradingAccount,
@@ -20,8 +21,11 @@ import type { BinanceFetch } from './host/binance-rest.ts';
 import { createBinanceExecutor } from './host/binance-spot.ts';
 import { createBinanceFuturesExecutor } from './host/binance-futures.ts';
 import { createBinanceCoinmExecutor } from './host/binance-coinm.ts';
+import { createBinanceSpotPaperExecutor } from './host/binance-spot-paper.ts';
+import { createBinanceUsdmPaperExecutor } from './host/binance-usdm-paper.ts';
 import { createBinanceExchange } from './host/binance-exchange.ts';
 import { createBinanceCoinmDriver, createBinanceUsdmDriver } from './host/binance-usdm.ts';
+import { createBinanceUsdmFunding } from './host/binance-usdm-funding.ts';
 import { binanceDetailProvider } from './host/detail.ts';
 import { binanceStreams } from './host/stream.ts';
 import { binanceFuturesVenue, binanceTestnetVenue, binanceVenue } from './host/venue.ts';
@@ -105,20 +109,45 @@ function sources(): SourceRegistrationLike[] {
 }
 
 /**
- * 插件入口。
- *
- * 四个面各自动态注入、各自告警:任何一个服务缺席都不该把宿主启动链拖下去。
- * @param ctx - 宿主插件 context。
+ * 本地模拟盘支持的 Binance 市场。
  */
-export function apply(ctx: CtxLike): void {
-  registerAll(ctx, {
-    sources: sources(),
-    executorFactories: (['testnet', 'live'] as const).flatMap((mode) => [
+const PAPER_MARKETS = [
+  { id: 'paper:binance:spot', venue: 'binance', marketType: 'spot' },
+  { id: 'paper:binance:usdm', venue: 'binance', marketType: 'usdm' },
+] as const;
+
+/**
+ * 执行器工厂：线上三档 + 本地模拟盘。
+ *
+ * paper 与 testnet/live 走同一个 `ExecutorFactory` 面 —— 核心不需要知道哪一个是
+ * 模拟；费率、保证金、资金费的差异全部在两个实现内部。
+ */
+function executorFactories(): ExecutorFactory[] {
+  return [
+    ...PAPER_MARKETS.map((paper) => ({
+      id: paper.id,
+      venue: paper.venue,
+      mode: 'paper' as const,
+      create: (scope: ExecutorScope) => paper.marketType === 'spot'
+        ? createBinanceSpotPaperExecutor({
+          scope,
+          id: paper.id,
+          venue: paper.venue,
+          now: scope.now,
+        })
+        : createBinanceUsdmPaperExecutor({
+          scope,
+          id: paper.id,
+          venue: paper.venue,
+          now: scope.now,
+        }),
+    })),
+    ...(['testnet', 'live'] as const).flatMap((mode) => [
       {
         id: `${mode}:binance:spot`,
         venue: 'binance',
         mode,
-        create: (scope) => ({
+        create: (scope: ExecutorScope) => ({
           ...createBinanceExecutor({ fetchOf: fetchOf(scope), now: scope.now }),
           id: `${mode}:binance:spot`,
           mode,
@@ -129,7 +158,7 @@ export function apply(ctx: CtxLike): void {
         id: `${mode}:binance:usdm`,
         venue: 'binancefutures',
         mode,
-        create: (scope) => ({
+        create: (scope: ExecutorScope) => ({
           ...createBinanceFuturesExecutor({
             fetchOf: fetchOf(scope),
             now: scope.now,
@@ -146,7 +175,7 @@ export function apply(ctx: CtxLike): void {
         id: `${mode}:binance:coinm`,
         venue: 'binancecoinm',
         mode,
-        create: (scope) => ({
+        create: (scope: ExecutorScope) => ({
           ...createBinanceCoinmExecutor({ fetchOf: fetchOf(scope), now: scope.now }),
           id: `${mode}:binance:coinm`,
           venue: 'binancecoinm',
@@ -155,8 +184,31 @@ export function apply(ctx: CtxLike): void {
         }),
       },
     ]),
+  ];
+}
+
+/**
+ * 插件入口。
+ *
+ * 四个面各自动态注入、各自告警:任何一个服务缺席都不该把宿主启动链拖下去。
+ * @param ctx - 宿主插件 context。
+ */
+export function apply(ctx: CtxLike): void {
+  registerAll(ctx, {
+    sources: sources(),
+    executorFactories: executorFactories(),
     exchange: createBinanceExchange(),
-    lakeDrivers: [(http) => createBinanceUsdmDriver(http), (http) => createBinanceCoinmDriver(http)],
+    lakeDrivers: [
+      // 永续驱动同时提供 bar 与 funding：paper 的资金费只读本地 funding 序列。
+      (http) => ({
+        id: 'binance',
+        marketTypes: ['usdm'],
+        kinds: ['trade'],
+        bars: createBinanceUsdmDriver(http),
+        funding: createBinanceUsdmFunding(http),
+      }),
+      (http) => createBinanceCoinmDriver(http),
+    ],
     details: [binanceDetailProvider()],
   });
 }

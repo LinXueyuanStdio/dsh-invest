@@ -1,0 +1,473 @@
+/**
+ * Binance **USDⓈ-M 永续**模拟盘执行器（`paper:binance:usdm`）。
+ *
+ * 与现货执行器是两个独立实现：永续是 wallet + 有符号持仓，开仓只占保证金、
+ * 平仓才把已实现盈亏记进现金；有资金费结算（正费率多头付、空头收）。共享的
+ * 只有 bar 穿越/精度取整这些纯函数，账户与费用模型不共用。
+ *
+ * 价格与资金费只读本地湖：没有数据就报 `history-not-installed` 或不结算，
+ * 不偷偷读实时行情。
+ *
+ * @module dsh-invest-provider-binance/host/binance-usdm-paper
+ */
+
+import type {
+  ExecutorScope,
+  HoldingView,
+  OrderFill,
+  OrderIntent,
+  PaperBar,
+  PaperFundingRecord,
+  PaperMarketData,
+  TradingAccount,
+  TradingExecutor,
+} from 'dsh-invest';
+import { binanceSymbol } from './binance-rest.ts';
+import { paperInstrumentIdOf, paperMatchBar, paperSizeOrder, paperVenueOf } from './binance-paper-shared.ts';
+
+/** 一个永续持仓；`qty` 带符号（负=空）。 */
+interface PerpPositionState {
+  qty: number;
+  avgPrice: number;
+  leverage: number;
+}
+
+/** 一条 Run 的永续模拟账。 */
+interface PerpRunBook {
+  cash: number;
+  realizedPnl: number;
+  fees: number;
+  /** 正数=已支付，负数=已收取。 */
+  funding: number;
+  readonly positions: Record<string, PerpPositionState>;
+  readonly fundingAt: Record<string, number>;
+  readonly checkedAt: Record<string, number>;
+  seq: number;
+  readonly startingEquity: number;
+  readonly openedAt: number;
+}
+
+/** checkpoint 里的形状；核心不解释，只负责原样存回。 */
+interface PerpStateBlob {
+  cash: number;
+  positions: readonly (PerpPositionState & { instrumentId: string; markPrice: number; notional: number })[];
+  positionsValue: number;
+  equity: number;
+  kind: 'usdm';
+  realizedPnl: number;
+  fees: number;
+  funding: number;
+  fundingAt: Record<string, number>;
+  checkedAt: Record<string, number>;
+  seq: number;
+  startingEquity: number;
+  openedAt: number;
+}
+
+/** 构造参数。 */
+export interface BinanceUsdmPaperOptions {
+  readonly scope: ExecutorScope;
+  readonly id: string;
+  readonly venue: string;
+  readonly now?: () => number;
+  /** 覆盖永续费率（基点）；缺省 VIP0 固定档 2/5。 */
+  readonly fees?: { readonly makerBps?: number; readonly takerBps?: number };
+  /** 资金费重查节流；缺省 60s。 */
+  readonly fundingCheckMs?: number;
+}
+
+const DEFAULT_FEES = { makerBps: 2, takerBps: 5 } as const;
+const MARK_TTL_MS = 5_000;
+const MAX_LEVERAGE = 125;
+
+function finite(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function parseState(raw: unknown): { book: PerpRunBook; marks: Map<string, number> } {
+  const fail = (): never => { throw new Error('binance-paper-state-corrupt'); };
+  if (typeof raw !== 'object' || raw === null) return fail();
+  const value = raw as Record<string, unknown>;
+  const cash = value['cash'];
+  if (!finite(cash)) return fail();
+  const positions: Record<string, PerpPositionState> = {};
+  const marks = new Map<string, number>();
+  if (!Array.isArray(value['positions'])) return fail();
+  for (const row of value['positions']) {
+    if (typeof row !== 'object' || row === null) return fail();
+    const position = row as Record<string, unknown>;
+    const instrumentId = position['instrumentId'];
+    const qty = position['qty'];
+    const avgPrice = position['avgPrice'];
+    if (typeof instrumentId !== 'string' || !finite(qty) || qty === 0 || !finite(avgPrice)) return fail();
+    const symbol = binanceSymbol(instrumentId);
+    positions[symbol] = {
+      qty,
+      avgPrice,
+      leverage: finite(position['leverage']) && position['leverage'] > 0 ? position['leverage'] : 1,
+    };
+    if (finite(position['markPrice']) && position['markPrice'] > 0) marks.set(symbol, position['markPrice']);
+  }
+  const fundingAt: Record<string, number> = {};
+  for (const [symbol, at] of Object.entries(typeof value['fundingAt'] === 'object' && value['fundingAt'] !== null ? value['fundingAt'] as Record<string, unknown> : {})) {
+    if (finite(at)) fundingAt[symbol] = at;
+  }
+  const checkedAt: Record<string, number> = {};
+  for (const [symbol, at] of Object.entries(typeof value['checkedAt'] === 'object' && value['checkedAt'] !== null ? value['checkedAt'] as Record<string, unknown> : {})) {
+    if (finite(at)) checkedAt[symbol] = at;
+  }
+  const startingEquity = value['startingEquity'];
+  const openedAt = value['openedAt'];
+  const realizedPnl = value['realizedPnl'];
+  const fees = value['fees'];
+  const funding = value['funding'];
+  const seq = value['seq'];
+  return {
+    book: {
+      cash,
+      realizedPnl: finite(realizedPnl) ? realizedPnl : 0,
+      fees: finite(fees) ? fees : 0,
+      funding: finite(funding) ? funding : 0,
+      positions,
+      fundingAt,
+      checkedAt,
+      seq: finite(seq) ? seq : 0,
+      startingEquity: finite(startingEquity) ? startingEquity : cash,
+      openedAt: finite(openedAt) ? openedAt : 0,
+    },
+    marks,
+  };
+}
+
+/** 永续模拟盘执行器：`TradingExecutor` + 账目明细。 */
+export interface BinanceUsdmPaperExecutor extends TradingExecutor {
+  place(intent: OrderIntent, account: TradingAccount): Promise<OrderFill>;
+  snapshot(account: TradingAccount): Promise<UsdmSnapshot>;
+  snapshotRun(account: TradingAccount, runId: string): Promise<UsdmSnapshot>;
+  readState(runId: string): unknown;
+  restoreState(runId: string, state: unknown): void;
+}
+
+/** 一次账户快照。 */
+export interface UsdmSnapshot {
+  readonly cash: number;
+  readonly positions: readonly HoldingView[];
+  readonly equity: number;
+  readonly realizedPnl: number;
+  readonly fees: number;
+  readonly funding: number;
+}
+
+/**
+ * 造一个 Binance USDⓈ-M 永续模拟盘执行器。
+ * @param options - 工作区作用域、费率与资金费节流。
+ * @returns `TradingExecutor`。
+ */
+export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions): BinanceUsdmPaperExecutor {
+  const now = options.now ?? (() => Date.now());
+  const data: PaperMarketData | undefined = options.scope.paper;
+  const fundingCheckMs = options.fundingCheckMs ?? 60_000;
+  const fees = {
+    makerBps: options.fees?.makerBps ?? DEFAULT_FEES.makerBps,
+    takerBps: options.fees?.takerBps ?? DEFAULT_FEES.takerBps,
+  };
+  const books = new Map<string, PerpRunBook>();
+  const marks = new Map<string, { readonly at: number; readonly price: number }>();
+
+  async function markOf(symbol: string, fallback: number): Promise<number> {
+    const cached = marks.get(symbol);
+    const at = now();
+    if (cached !== undefined && at - cached.at < MARK_TTL_MS) return cached.price;
+    if (data === undefined) return cached?.price ?? fallback;
+    try {
+      const bar = await data.bar(options.venue, 'usdm', paperInstrumentIdOf(symbol));
+      if (bar === undefined || !Number.isFinite(bar.close) || bar.close <= 0) return cached?.price ?? fallback;
+      marks.set(symbol, { at, price: bar.close });
+      return bar.close;
+    } catch {
+      return cached?.price ?? fallback;
+    }
+  }
+
+  function bookOf(account: TradingAccount, runId: string): PerpRunBook {
+    const existing = books.get(runId);
+    if (existing !== undefined) return existing;
+    const startingEquity = account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0
+      ? account.balance
+      : 10_000;
+    const created: PerpRunBook = {
+      cash: startingEquity,
+      realizedPnl: 0,
+      fees: 0,
+      funding: 0,
+      positions: {},
+      fundingAt: {},
+      checkedAt: {},
+      seq: 0,
+      startingEquity,
+      openedAt: now(),
+    };
+    books.set(runId, created);
+    return created;
+  }
+
+  /**
+   * 把游标之后、`at` 之前的资金费入账。
+   *
+   * 必须在下单改变持仓**之前**调用：结算用的是当时那个数量。读不到本地资金费
+   * 时不推进游标，下次仍会补。
+   */
+  async function settleFunding(book: PerpRunBook, at: number): Promise<void> {
+    if (data === undefined) return;
+    for (const [symbol, position] of Object.entries(book.positions)) {
+      if (position.qty === 0) continue;
+      const checkedAt = book.checkedAt[symbol] ?? 0;
+      if (at - checkedAt < fundingCheckMs) continue;
+      const cursor = book.fundingAt[symbol];
+      if (cursor === undefined) {
+        book.fundingAt[symbol] = at;
+        book.checkedAt[symbol] = at;
+        continue;
+      }
+      if (at <= cursor) {
+        book.checkedAt[symbol] = at;
+        continue;
+      }
+      let records: readonly PaperFundingRecord[] | undefined;
+      try {
+        records = await data.funding(options.venue, 'usdm', paperInstrumentIdOf(symbol), cursor, at);
+      } catch {
+        continue;
+      }
+      if (records === undefined) continue;
+      const fallbackMark = await markOf(symbol, position.avgPrice);
+      let lastSettled = cursor;
+      // 湖按 eventTime 排序；这里再排一次，坏驱动/坏文件也不会让游标倒退。
+      for (const record of [...records].sort((left, right) => left.at - right.at)) {
+        if (record.at <= lastSettled || record.at > at || !Number.isFinite(record.rate)) continue;
+        const mark = record.markPrice !== undefined && record.markPrice > 0 ? record.markPrice : fallbackMark;
+        const amount = position.qty * mark * record.rate;
+        if (Number.isFinite(amount) && amount !== 0) {
+          // 正费率多头付、空头收：qty 的符号已经包含方向。
+          book.cash -= amount;
+          book.funding += amount;
+        }
+        lastSettled = record.at;
+      }
+      book.fundingAt[symbol] = lastSettled;
+      book.checkedAt[symbol] = at;
+    }
+  }
+
+  /** 永续手续费：成交名义 × taker 基点；只算不记，被拒的单不留累计。 */
+  function feeOf(notional: number): number {
+    const bps = fees.takerBps;
+    return Number.isFinite(bps) && bps > 0 ? notional * (bps / 10_000) : 0;
+  }
+
+  function applyFill(book: PerpRunBook, intent: OrderIntent, price: number, at: number, fallbackLeverage?: number): OrderFill {
+    const notional = intent.qty * price;
+    const fee = feeOf(notional);
+    const symbol = binanceSymbol(intent.instrumentId);
+    const current = book.positions[symbol];
+    const held = current?.qty ?? 0;
+    const signed = intent.side === 'buy' ? intent.qty : -intent.qty;
+    const leverage = Math.min(MAX_LEVERAGE, Math.max(1, intent.leverage ?? fallbackLeverage ?? 1));
+    if (intent.reduceOnly === true) {
+      if (held === 0) throw new Error('reduce-only-no-position');
+      if (Math.sign(held) === Math.sign(signed)) throw new Error('reduce-only-wrong-side');
+      if (intent.qty > Math.abs(held)) throw new Error('reduce-only-exceeds-position');
+    }
+    const sameDirection = held === 0 || Math.sign(held) === Math.sign(signed);
+    if (sameDirection) {
+      // 开仓/加仓：只占保证金，名义本金不进现金。
+      const unrealized = held === 0 ? 0 : held * (price - (current?.avgPrice ?? price));
+      const marginUsed = Math.abs(held) * (current?.avgPrice ?? price) / (current?.leverage ?? leverage);
+      if (notional / leverage + fee > book.cash + unrealized - marginUsed) throw new Error('insufficient-margin');
+      book.cash -= fee;
+      const qty = held + signed;
+      const avgPrice = held === 0
+        ? price
+        : (Math.abs(held) * (current?.avgPrice ?? price) + Math.abs(signed) * price) / Math.abs(qty);
+      book.positions[symbol] = { qty, avgPrice, leverage };
+      book.fundingAt[symbol] ??= at;
+    } else {
+      /*
+       * 减仓/平仓/反手：反手剩下的那一半是新仓，保证金不足时必须整张单被拒——
+       * 先判再落账。
+       */
+      const closeQty = Math.min(Math.abs(signed), Math.abs(held));
+      const realized = (price - (current?.avgPrice ?? price)) * closeQty * Math.sign(held);
+      const qty = held + signed;
+      const flipping = qty !== 0 && Math.sign(qty) !== Math.sign(held);
+      if (flipping && Math.abs(qty) * price / leverage > book.cash + realized - fee) {
+        throw new Error('insufficient-margin');
+      }
+      book.realizedPnl += realized;
+      book.cash += realized - fee;
+      if (qty === 0) {
+        delete book.positions[symbol];
+        delete book.fundingAt[symbol];
+        delete book.checkedAt[symbol];
+      } else if (flipping) {
+        book.positions[symbol] = { qty, avgPrice: price, leverage };
+        book.fundingAt[symbol] = at;
+        book.checkedAt[symbol] = at;
+      } else {
+        book.positions[symbol] = { qty, avgPrice: current?.avgPrice ?? price, leverage: current?.leverage ?? leverage };
+      }
+    }
+    book.fees += fee;
+    book.seq += 1;
+    marks.set(symbol, { at, price });
+    return {
+      clientOrderId: intent.clientOrderId,
+      fillId: `${intent.clientOrderId}:${book.seq}`,
+      accountId: intent.accountId,
+      instrumentId: intent.instrumentId,
+      side: intent.side,
+      qty: intent.qty,
+      price,
+      notional,
+      ...(fee > 0 ? { feeNotional: fee } : {}),
+      at,
+    };
+  }
+
+  async function snapshotOf(account: TradingAccount, runId: string): Promise<UsdmSnapshot> {
+    const book = bookOf(account, runId);
+    await settleFunding(book, now());
+    let unrealized = 0;
+    let positionsValue = 0;
+    const positions: HoldingView[] = [];
+    for (const [symbol, position] of Object.entries(book.positions)) {
+      if (position.qty === 0) continue;
+      const mark = await markOf(symbol, position.avgPrice);
+      const notional = Math.abs(position.qty) * mark;
+      const pnl = position.qty * (mark - position.avgPrice);
+      unrealized += pnl;
+      positionsValue += notional;
+      positions.push({
+        instrumentId: paperInstrumentIdOf(symbol),
+        qty: position.qty,
+        avgPrice: position.avgPrice,
+        markPrice: mark,
+        notional,
+        leverage: position.leverage,
+      });
+    }
+    return {
+      cash: book.cash,
+      positions,
+      equity: book.cash + unrealized,
+      realizedPnl: book.realizedPnl,
+      fees: book.fees,
+      funding: book.funding,
+    };
+  }
+
+  return {
+    id: options.id,
+    venue: options.venue,
+    market: 'perp',
+    mode: 'paper',
+    modes: ['paper'],
+    orderTypes: ['limit', 'market'],
+    selectable: true,
+
+    async place(intent, account) {
+      const prefix = paperVenueOf(intent.instrumentId);
+      if (prefix !== undefined && prefix !== options.venue) {
+        throw new Error(`history-venue-mismatch: ${intent.instrumentId} 不属于 ${options.venue}`);
+      }
+      const book = bookOf(account, intent.runId);
+      const at = now();
+      let price: number;
+      let adjusted: OrderIntent = intent;
+      if (data !== undefined) {
+        const bar: PaperBar | undefined = await data.bar(options.venue, 'usdm', intent.instrumentId);
+        if (bar === undefined) throw new Error('history-not-installed');
+        const matched = paperMatchBar(intent, bar);
+        if ('error' in matched) throw new Error(matched.error);
+        price = matched.price;
+        const instrument = await data.instrument(options.venue, 'usdm', intent.instrumentId);
+        const sized = paperSizeOrder(instrument, intent.qty, price);
+        if ('error' in sized) throw new Error(sized.error);
+        if (sized.qty !== intent.qty || sized.price !== price) {
+          adjusted = {
+            ...intent,
+            qty: sized.qty,
+            ...(intent.type === 'limit' ? { limitPrice: sized.price } : { referencePrice: sized.price }),
+          };
+        }
+        price = sized.price;
+      } else {
+        price = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
+        if (!Number.isFinite(price) || price <= 0) throw new Error('binance-paper-price-required');
+        if (!Number.isFinite(intent.qty) || intent.qty <= 0) throw new Error('binance-paper-qty-invalid');
+      }
+      // 先按旧持仓结算资金费，再改仓。
+      await settleFunding(book, at);
+      return applyFill(book, adjusted, price, at, account.leverage);
+    },
+
+    async cancel() {
+      return false;
+    },
+
+    probe: async () => ({ state: 'connected' }),
+    reconcile: async () => ({ ok: true }),
+
+    async snapshot(account) {
+      const cash = account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0
+        ? account.balance
+        : 10_000;
+      return { cash, positions: [], equity: cash, realizedPnl: 0, fees: 0, funding: 0 };
+    },
+
+    async snapshotRun(account, runId) {
+      return await snapshotOf(account, runId);
+    },
+
+    readState(runId) {
+      const book = books.get(runId);
+      if (book === undefined) return undefined;
+      const positions: PerpStateBlob['positions'] = Object.entries(book.positions).map(([symbol, position]) => {
+        const markPrice = marks.get(symbol)?.price ?? position.avgPrice;
+        return {
+          instrumentId: paperInstrumentIdOf(symbol),
+          qty: position.qty,
+          avgPrice: position.avgPrice,
+          leverage: position.leverage,
+          markPrice,
+          notional: Math.abs(position.qty) * markPrice,
+        };
+      });
+      const positionsValue = positions.reduce((sum, position) => sum + position.notional, 0);
+      const unrealized = positions.reduce((sum, position) => sum + position.qty * (position.markPrice - position.avgPrice), 0);
+      const state: PerpStateBlob = {
+        cash: book.cash,
+        positions,
+        positionsValue,
+        equity: book.cash + unrealized,
+        kind: 'usdm',
+        realizedPnl: book.realizedPnl,
+        fees: book.fees,
+        funding: book.funding,
+        fundingAt: { ...book.fundingAt },
+        checkedAt: { ...book.checkedAt },
+        seq: book.seq,
+        startingEquity: book.startingEquity,
+        openedAt: book.openedAt,
+      };
+      return state;
+    },
+
+    restoreState(runId, state) {
+      const parsed = parseState(state);
+      books.set(runId, parsed.book);
+      for (const [symbol, price] of parsed.marks) marks.set(symbol, { at: now(), price });
+    },
+
+  };
+}

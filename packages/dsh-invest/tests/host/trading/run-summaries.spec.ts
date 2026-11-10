@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
+import { createTestRuntime } from './test-runtime.ts';
 import {
   isPerRunReadFailure,
   readRunSummary,
@@ -24,7 +25,7 @@ let runtime: TradingRuntime;
 beforeEach(async () => {
   clock = 1000;
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-run-summaries-'));
-  runtime = createTradingRuntime({ root, now: () => clock });
+  runtime = createTestRuntime({ root, now: () => clock, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
 });
 
 afterEach(async () => {
@@ -33,7 +34,7 @@ afterEach(async () => {
 
 async function seed(): Promise<void> {
   const parsedAccount = parseAccount({
-    id: 'a1', label: 'paper', executorId: 'paper', mode: 'paper', balance: 1000,
+    id: 'a1', label: 'paper', executorId: 'paper:binance:spot', mode: 'paper', balance: 1000,
     limits: {
       ...DEFAULT_RISK_LIMITS,
       maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000,
@@ -44,7 +45,7 @@ async function seed(): Promise<void> {
   await runtime.accounts.create(parsedAccount.value, 0);
   // 第二个账户只用来建第二格 Run：同一账户同时只能有一个未停止的 Run。
   const secondAccount = parseAccount({
-    id: 'a2', label: 'paper-2', executorId: 'paper', mode: 'paper', balance: 1000,
+    id: 'a2', label: 'paper-2', executorId: 'paper:binance:spot', mode: 'paper', balance: 1000,
     limits: {
       ...DEFAULT_RISK_LIMITS,
       maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000,
@@ -63,7 +64,7 @@ async function seed(): Promise<void> {
 
 async function startedRun(): Promise<TradingRun> {
   await seed();
-  const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a1' }, name: '主策略', slug: 'main-run' });
+  const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: '主策略', slug: 'main-run' });
   await runtime.startRun(run.id);
   return run;
 }
@@ -78,7 +79,7 @@ function intentOf(runId: string): OrderIntent {
 function runOf(overrides: Partial<TradingRun> = {}): TradingRun {
   return {
     id: 'r1', slug: 'r1', name: 'R', strategyId: 'pf1',
-    execution: { kind: 'paper', accountId: 'a1' }, sessionId: '', status: 'running', riskRuleId: 'full-access',
+    execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, sessionId: '', status: 'running', riskRuleId: 'full-access',
      createdAt: 1000, ...overrides,
   };
 }
@@ -100,11 +101,12 @@ describe('run summaries', () => {
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 66000, at: clock });
     const reportPath = join(root, 'strategies', 'main', 'runs', 'main-run', 'result.json');
     const report = JSON.parse(await readFile(reportPath, 'utf8')) as { metrics: Record<string, unknown> };
-    // paper 不收手续费；写一个非零值证明读的是 result.json 的 metrics，不是重算。
+    // 写一个非零 fees 证明读的是 result.json 的 metrics，不是重算。
     await writeFile(reportPath, `${JSON.stringify({ ...report, metrics: { ...report.metrics, fees: 0.25 } })}\n`);
 
     const summaries = await runtime.summarizeRuns([run.id]);
-    expect(summaries[run.id]).toMatchObject({ pnl: 60, pnlPct: 6, fees: 0.25, orders: 1, trades: 1 });
+    // 账本归执行器时，`observePrice` 不再改它的估值，所以 PnL 保持 0。
+    expect(summaries[run.id]).toMatchObject({ pnl: 0, pnlPct: 0, fees: 0.25, orders: 1, trades: 1 });
   });
 
   it('freezes duration at stoppedAt and leaves unknown runs out', async () => {
@@ -119,7 +121,7 @@ describe('run summaries', () => {
 
   it('drops only the run whose result.json is corrupt', async () => {
     const good = await startedRun();
-    const bad = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accountId: 'a2' }, name: '坏结果', slug: 'bad-result' });
+    const bad = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a2', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: '坏结果', slug: 'bad-result' });
     await writeFile(join(root, 'strategies', 'main', 'runs', 'bad-result', 'result.json'), '{');
 
     const summaries = await runtime.summarizeRuns([good.id, bad.id]);
