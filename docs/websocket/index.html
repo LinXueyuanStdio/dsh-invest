@@ -1148,7 +1148,7 @@ await exchange.close ();</code></pre>
     <tr><td>传输</td><td>自建 <code>/dsh-invest/market</code> WS + 自定义帧；DSH 的 Remote 流并行存在但没用上</td><td>重连、背压、取消、鉴权各写一遍</td></tr>
     <tr><td>标的身份</td><td>图表用 <code>VENUE:TICKER</code>；湖用 <code>VenueLakeMap.ticker()</code> 再编码一次；ccxt 用统一符号</td><td>同一个标的在三处拼法不同，跨源对齐只能靠人肉映射</td></tr>
     <tr><td>周期</td><td>Vela 分钟数 <code>'1'</code>；湖 <code>Timeframe</code>；交易所 <code>'1m'</code>；ccxt <code>timeframes</code></td><td>每加一个源就要再写一张映射表，且没有一处能回答「这个周期有没有」</td></tr>
-    <tr><td>复权/合约</td><td>A 股源各自处理前复权；crypto 的 spot/perp 靠 venue id 后缀</td><td>同一根 K 线在不同入口含义不同，回测与图表对不上</td></tr>
+    <tr><td>复权/合约</td><td>A 股源各自处理前复权；crypto 的 <code>perp</code> 把线性/反向、结算币压成一个词，<code>future</code>/<code>option</code> 在旧 union 里没有位置，只能靠 venue id 或 symbol 后缀区分</td><td>同一根 K 线在不同入口含义不同，回测与图表对不上</td></tr>
     <tr><td>「新鲜」</td><td>HostFeed <code>asOf</code> + <code>liveTtlMs</code>；湖的 coverage；推送的 <code>transport</code></td><td>界面无法用一句话回答「这份数据现在是旧的还是没数据」</td></tr>
     <tr><td>限速</td><td>HostFeed guard/meter；湖 <code>weightPerMinute</code>；ccxt <code>enableRateLimit</code>（每实例）</td><td>三个预算各自为政，工作区一多就超交易所的全局额度</td></tr>
     <tr><td>能力</td><td>ccxt <code>has</code>；<code>Venue.timeframes/maxLimit</code>；湖 <code>kinds</code>；执行器 id</td><td>没有一处能回答「这个源能做什么」，UI 只能按 id 猜</td></tr>
@@ -1170,15 +1170,31 @@ await exchange.close ();</code></pre>
 
 <div class="codewrap">
   <div class="codebar"><span class="where">src/shared/data/model.ts</span><span>四个名词</span></div>
-<pre><code>/** 一个可交易的标的。venue + marketType 是「哪个交易所的哪个市场」。 */
+<pre><code>/** 交易机制（family）。它不是完整身份 —— 永续的线性/反向、结算币在 ContractSpec 里。 */
+export type MarketType =
+    | 'spot' | 'margin'
+    | 'perp' | 'future' | 'option'
+    | 'stock' | 'etf' | 'fund' | 'fx';
+
+/** 一个可交易的标的。市场身份 = venue + marketType + contract + symbol。 */
 export interface InstrumentRef {
     readonly venue: string;                       // 'binance' | 'okx' | 'sse' | 'tencent'
-    readonly marketType: MarketType;              // 'spot' | 'perp' | 'stock' | 'etf' | 'fund' | 'fx'
+    readonly marketType: MarketType;              // 机制；perp 只是「永续」这一族
+    readonly contract?: ContractSpec;             // perp/future/option 必填；spot/stock/etf/fund/fx 缺省
     readonly symbol: string;                      // 交易所自己的代码；crypto 用 ccxt 统一符号
     readonly adjust?: 'none' | 'qfq' | 'hfq';     // 股票才有；crypto 恒为 none
 }
 
-/** 一条可读取的序列：标的身上的一个周期。 */
+/** 合约条款。`perp` 只说明「永续」；真正区分市场的是这五个轴。 */
+export interface ContractSpec {
+    readonly settle: string;                      // 'USDT' | 'USDC' | 'BTC' | 'cash'
+    readonly margin: 'linear' | 'inverse';
+    readonly expiry?: number;                     // perp 缺省；future/option 必填
+    readonly strike?: number;                     // option 必填
+    readonly right?: 'call' | 'put';              // option 必填
+}
+
+/** 一条可读取的序列：市场身份 + 周期 + 复权。 */
 export interface SeriesKey extends InstrumentRef {
     readonly timeframe: Timeframe;                // Vela 的 '1' | '60' | 'D' | 'W' | 'M'
 }
@@ -1193,6 +1209,79 @@ export interface DataQuery {
     /** 'live' = 需要形成中的最后一根；'any' = 收盘即可，可以吃缓存。 */
     readonly freshness?: 'live' | 'any';
 }</code></pre>
+</div>
+
+<h3 id="market-key">15.1 为什么 <code>perp</code> 不能当身份</h3>
+
+<p><code>'perp'</code> 只说明「这是永续」，没有说明它是线性还是反向、拿什么结算、合约乘数多少。
+同一个交易所里，<code>BTC/USDT</code> 的 USDT 本位永续与 <code>BTC/USD</code> 的币本位永续是<strong>两个市场</strong>：
+结算币不同、保证金不同、强平规则不同、资金费不同。把它们都叫 <code>perp</code>，要么在键里合并（错），
+要么靠 symbol 后缀区分（脆）。交割合约再多一个到期轴，期权再多行权价与方向。</p>
+
+<div class="table-scroll">
+<table>
+  <thead><tr><th>市场</th><th><code>marketType</code></th><th><code>contract</code></th><th>规范键</th></tr></thead>
+  <tbody>
+    <tr><td>Binance 现货 BTC/USDT</td><td><code>spot</code></td><td>—</td><td><code>spot</code></td></tr>
+    <tr><td>Binance USDⓈ-M BTCUSDT 永续</td><td><code>perp</code></td><td>linear / USDT</td><td><code>linear-usdt</code></td></tr>
+    <tr><td>Binance COIN-M BTCUSD_PERP</td><td><code>perp</code></td><td>inverse / BTC</td><td><code>inverse-btc</code></td></tr>
+    <tr><td>Binance BTCUSDT 250328 交割</td><td><code>future</code></td><td>linear / USDT / 2025-03-28</td><td><code>future-linear-usdt-20250328</code></td></tr>
+    <tr><td>Deribit BTC-27DEC24-100000-C</td><td><code>option</code></td><td>inverse / BTC / 2024-12-27 / 100000 / call</td><td><code>option-inverse-btc-20241227-100000-C</code></td></tr>
+    <tr><td>SSE 600519</td><td><code>stock</code></td><td>—</td><td><code>stock</code></td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>参照实现里没有「一个 <code>perp</code> 枚举」：ccxt 的市场有 <code>type</code> / <code>linear</code> /
+<code>inverse</code> / <code>settle</code> / <code>contract</code> / <code>expiry</code> / <code>strike</code> /
+<code>optionType</code> 八个字段（<span class="ref">ts/src/base/types.ts:239-257</span>）；nautilus 用不同的类分开
+—— <code>CryptoPerpetual</code> 带 <code>settlement_currency</code> 与 <code>is_inverse</code>
+（<span class="ref">crates/model/src/instruments/crypto_perpetual.rs:59-62</span>），<code>CryptoFuture</code>
+再加 <code>expiration_ns</code>（<span class="ref">crates/model/src/instruments/crypto_future.rs:58-65</span>）。
+本仓库的 ccxt 驱动也已经把市场身份写成 <code>linear-usdt</code> / <code>inverse-btc</code> / <code>future-usdt</code>
+（<span class="ref">integrations/dsh-invest-provider-ccxt/src/host/venue.ts:76-84</span>），注释还写着
+「把所有永续都叫 <code>perp</code> 正是这次要拆掉的东西」（<span class="ref">:105-109</span>）——
+文档里的 <code>'perp'</code> 落后于代码。</p>
+
+<div class="codewrap">
+  <div class="codebar"><span class="where">src/shared/data/model.ts</span><span>规范市场键：唯一拼接处</span></div>
+<pre><code>export type MarketKey = string;
+
+/** 到期日 → YYYYMMDD（UTC）：键里不写毫秒，避免同一合约因时区/精度产生两个键。 */
+const expiryDay = (ms: number): string =&gt;
+    new Date(ms).toISOString().slice(0, 10).replaceAll('-', '');
+const rightCode = (right: 'call' | 'put'): string =&gt; right === 'call' ? 'C' : 'P';
+
+export function marketKey(ref: InstrumentRef): MarketKey {
+    const c = ref.contract;
+    if (ref.marketType === 'perp' &amp;&amp; c !== undefined) {
+        return `${c.margin}-${c.settle}`;           // linear-usdt / inverse-btc
+    }
+    if (ref.marketType === 'future' &amp;&amp; c?.expiry !== undefined) {
+        return `future-${c.margin}-${c.settle}-${expiryDay(c.expiry)}`;
+    }
+    if (ref.marketType === 'option' &amp;&amp; c?.expiry !== undefined
+        &amp;&amp; c.strike !== undefined &amp;&amp; c.right !== undefined) {
+        return `option-${c.margin}-${c.settle}-${expiryDay(c.expiry)}-${c.strike}-${rightCode(c.right)}`;
+    }
+    return ref.marketType;                          // spot / margin / stock / etf / fund / fx
+}</code></pre>
+</div>
+
+<p class="note">旧数据里的 <code>future-usdt</code> 没带 margin/expiry；更糟的是，ccxt 驱动按
+<code>linear</code> 先判，带 <code>linear</code> 旗标的交割合约会被写成 <code>linear-usdt</code>，
+直接和永续撞键（<span class="ref">integrations/dsh-invest-provider-ccxt/src/host/venue.ts:76-84</span>）。
+新写入一律走 <code>marketKey()</code>。另外，<code>stock</code> / <code>etf</code> / <code>fund</code>
+严格说是资产类别、不是交易机制；把它们拆成 <code>assetClass</code> 是另一条迁移，本节只拆合约轴，避免一次改两层。
+另外，<code>PluginSourceInfo.marketType</code> 是展示/筛股用的粗粒度字段；湖路径与 <code>SeriesKey</code>
+用 <code>marketKey()</code>，两者不能互相赋值。</p>
+
+<div class="call">
+  <b>身份判据</b>
+  <p>身份 = <code>venue + marketType + contract + symbol</code>。<code>perp</code> 只是
+  <code>marketType</code> 的一个 family；真正区分永续的是 <code>contract.margin</code> 与
+  <code>contract.settle</code>。任何地方把 <code>'perp'</code> 当缓存键、湖路径或推送键，
+  都会把 <code>linear-usdt</code> 与 <code>inverse-btc</code> 合成一条序列。</p>
 </div>
 
 <div class="codewrap">
@@ -1225,13 +1314,16 @@ export interface DataError {
 
 <div class="grid2">
   <div>
-    <h4>三条归一规则</h4>
+    <h4>四条归一规则</h4>
     <ul>
-      <li><b>身份只在一处拼</b>：<code>SymbolRef.of(venue, marketType, symbol)</code> 是唯一入口；
+      <li><b>身份只在一处拼</b>：<code>marketKey(ref)</code> 是唯一入口；
         旧 <code>VENUE:TICKER</code> 变成一个解析函数，而不是第二套真源</li>
       <li><b>周期只认 Vela</b>：<code>Timeframe</code> 是内部唯一写法；交易所写法在 provider 的
         <code>timeframe()</code> 里翻译（现有 <code>VenueLakeMap.timeframe</code> 已经是这个形状）</li>
       <li><b>复权是标的一部分</b>：<code>adjust</code> 进 <code>SeriesKey</code>，回测与图表不再各自解释</li>
+      <li><b>合约轴进 <code>contract</code></b>：<code>marketType</code> 只表达 family；
+        <code>settle</code> / <code>margin</code> / <code>expiry</code> / <code>strike</code> / <code>right</code>
+        由 <code>ContractSpec</code> 承载，规范键由 <code>marketKey()</code> 生成</li>
     </ul>
   </div>
   <div>
@@ -1239,7 +1331,7 @@ export interface DataError {
     <ul>
       <li><code>VenueLakeMap.ticker()</code> → <code>SymbolRef.toLake()</code> 的唯一实现</li>
       <li><code>FeedQuery{ticker,timeframe,from,to,limit}</code> → <code>DataQuery</code> 的一次投影</li>
-      <li><code>BarRequest{venue,marketType,symbol,tf,...}</code> → <code>SeriesKey</code> + 窗口</li>
+      <li><code>BarRequest{venue,marketType,symbol,tf,...}</code> + <code>contract</code> → <code>SeriesKey</code> + 窗口</li>
       <li><code>MarketStreamQuery{venue,ticker,timeframe}</code> → <code>SeriesKey</code></li>
       <li><code>FeedBar</code> / <code>Bar</code> / Vela <code>OHLCV</code> → 一份 <code>FramePayload</code></li>
     </ul>
@@ -1260,7 +1352,7 @@ export interface DataError {
 
 export interface StreamSpec&lt;C extends StreamChannel = StreamChannel&gt; {
     readonly channel: C;
-    readonly series: SeriesKey;                    // venue/marketType/symbol/timeframe
+    readonly series: SeriesKey;                    // venue/marketType/contract/symbol/timeframe
     readonly depth?: number;                       // orderbook
     readonly limit?: number;                       // trades / bars
 }
@@ -1309,7 +1401,7 @@ export interface SourceCapabilities {
         readonly channels: readonly StreamChannel[];
         readonly timeframes?: readonly Timeframe[];
     };
-    readonly lake?: { readonly marketTypes: readonly MarketType[]; readonly kinds: readonly DataKind[] };
+    readonly lake?: { readonly marketTypes: readonly MarketKey[]; readonly kinds: readonly DataKind[] };
     readonly funding?: boolean;
 }</code></pre>
 </div>
@@ -1759,7 +1851,7 @@ export interface TradesSpec extends SeriesSpec { readonly limit?: number }</code
 <table>
   <thead><tr><th>ccxt</th><th>我们的能力</th><th>落到哪张表</th><th>关键映射</th></tr></thead>
   <tbody>
-    <tr><td><code>loadMarkets()</code> / <code>markets</code></td><td>目录 + 能力</td><td><code>investSources</code>（symbols / capabilities）</td><td><code>market.id ↔ symbol</code>；<code>type/linear/inverse/settle → marketType</code>；<code>precision.price → tickSize</code></td></tr>
+    <tr><td><code>loadMarkets()</code> / <code>markets</code></td><td>目录 + 能力</td><td><code>investSources</code>（symbols / capabilities）</td><td><code>market.id ↔ symbol</code>；<code>type</code> + <code>linear/inverse</code> + <code>settle</code> + <code>expiry</code> + <code>strike</code> + <code>optionType</code> → <code>marketType</code> + <code>contract</code>；<code>precision.price → tickSize</code></td></tr>
     <tr><td><code>fetchOHLCV(symbol, tf, since, limit)</code></td><td>历史 bars</td><td><code>Venue.bars</code> + <code>BarSource.fetchBars</code></td><td>分页直到 <code>to</code>；<code>since</code> 对齐周期边界</td></tr>
     <tr><td><code>watchOHLCV/Ticker/Trades/OrderBook</code></td><td>推送</td><td><code>SourceRegistration.stream</code>（扩展 <code>open</code>）</td><td>统一成 <code>StreamSpec → PayloadOf&lt;C&gt;</code>；形成中 K 线按「出现更晚一根」判收盘</td></tr>
     <tr><td><code>fetchTicker(s)</code></td><td>快照</td><td><code>Venue.tickers</code></td><td>24h 涨跌幅、计价成交额</td></tr>
@@ -1786,6 +1878,10 @@ export interface TradesSpec extends SeriesSpec { readonly limit?: number }</code
 }</code></pre>
 </div>
 
+<p class="note"><code>descriptor.marketType</code> 只服务于展示/筛股（<code>spot</code> / <code>perp</code> / …）；
+<code>lake.marketTypes</code> 是 <code>marketKey()</code> 的规范键（<code>linear-usdt</code> / <code>inverse-btc</code> / …）。
+代码里这两个字段经常被混用，正是 §15.1 要挡的错。</p>
+
 <div class="codewrap">
   <div class="codebar"><span class="where">同一份注册项</span><span>descriptor + venue + stream + capabilities</span></div>
 <pre><code>{
@@ -1798,12 +1894,12 @@ export interface TradesSpec extends SeriesSpec { readonly limit?: number }</code
         symbols: (ports) =&gt; listSymbolsViaCcxt(ports),
         tickers: { request: …, parse: … },
     },
-    stream: ccxtStream({ venue: 'binance', marketType: 'spot' }),   // 实现 channels() + open()
+    stream: ccxtStream({ venue: 'binance', market: 'spot' }),   // 实现 channels() + open()
     capabilities: {
         bars: { timeframes: ['1', '5', '15', '60', '240', 'D'], maxLimit: 1000 },
         symbols: true, tickers: true,
         stream: { channels: ['bars', 'ticker', 'orderbook', 'trades'] },
-        lake: { marketTypes: ['spot', 'perp'], kinds: ['bars', 'funding'] },
+        lake: { marketTypes: ['spot', 'linear-usdt', 'inverse-btc'], kinds: ['bars', 'funding'] },
         funding: true,
     },
 }</code></pre>
@@ -1812,7 +1908,7 @@ export interface TradesSpec extends SeriesSpec { readonly limit?: number }</code
 <h3>21.2 stream 适配器的形状</h3>
 <div class="codewrap">
   <div class="codebar"><span class="where">integrations/dsh-invest-provider-ccxt/src/host/stream.ts</span><span>实现扩展后的 VenueStream</span></div>
-<pre><code>export function ccxtStream(venue: string, marketType: MarketType): VenueStream {
+<pre><code>export function ccxtStream(venue: string, market: MarketKey): VenueStream {
     return {
         id: venue,
         // 旧三件套留空：新路径走 open；老路径不会调它
@@ -1829,7 +1925,7 @@ export interface TradesSpec extends SeriesSpec { readonly limit?: number }</code
     };
 
     async function pump&lt;C extends StreamChannel&gt;(spec: StreamSpec&lt;C&gt;, sink: StreamSink&lt;C&gt;, signal: AbortSignal) {
-        const exchange = await pool(venue, marketType, await root());
+        const exchange = await pool(venue, market, await root());
         await exchange.loadMarkets();
         while (!signal.aborted) {
             try {
@@ -1852,7 +1948,7 @@ export interface TradesSpec extends SeriesSpec { readonly limit?: number }</code
   <thead><tr><th>东西</th><th>规则</th><th>为什么</th></tr></thead>
   <tbody>
     <tr><td>symbol</td><td>crypto 用 ccxt 统一符号（<code>BTC/USDT</code>、<code>BTC/USDT:USDT</code>）；股票用交易所代码</td><td>ccxt 的所有 <code>watch*</code> 都吃统一符号；混用会在 <code>market()</code> 里抛 <code>BadSymbol</code></td></tr>
-    <tr><td>marketType</td><td><code>market.type</code> + <code>linear/inverse/settle</code> → 我们的 <code>MarketType</code></td><td>同一个 <code>BTC/USDT</code> 在 spot 与 perp 是两条序列，不能共键</td></tr>
+    <tr><td>marketType / contract</td><td><code>type</code> + <code>linear/inverse</code> + <code>settle</code> + <code>expiry/strike/optionType</code> → <code>marketType</code> + <code>contract</code>；<code>marketKey()</code> 生成规范键</td><td>线性/反向、结算币、到期、行权价任一不同就是另一条序列；<code>perp</code> 一个词不够</td></tr>
     <tr><td>timeframe</td><td>能力表里只放 <code>exchange.timeframes</code> 认的档位；内部仍是 Vela 写法</td><td>声称支持但拼不出请求，会在第一次取数时变成 <code>upstream-error</code></td></tr>
     <tr><td>价格/数量精度</td><td><code>precision.price</code> → <code>tickSize</code>，随目录一起下发</td><td>图表坐标轴与下单校验用同一份精度</td></tr>
   </tbody>
@@ -2497,15 +2593,19 @@ Upstream slot 决定「什么算同一条上游」；Recovery 与 Stats 是两�
 <table>
   <thead><tr><th>维度</th><th>进不进键</th><th>理由</th></tr></thead>
   <tbody>
-    <tr><td><code>venue</code> / <code>marketType</code> / <code>symbol</code></td><td>进</td><td>不同交易所、现货/永续、不同标的是不同的上游数据</td></tr>
+    <tr><td><code>venue</code> / <code>marketType</code> / <code>contract</code> / <code>symbol</code></td><td>进</td><td>不同交易所、现货/永续/交割/期权，以及不同的 <code>settle</code>/<code>margin</code>/<code>expiry</code>/<code>strike</code>/<code>right</code>，都是不同的上游数据</td></tr>
     <tr><td><code>channel</code>（bar/ticker/book/trades）</td><td>进</td><td>同一标的的 K 线与盘口是两条流，不能共用一条订阅</td></tr>
-    <tr><td><code>timeframe</code> / <code>session</code></td><td>进（如果有）</td><td>1m 与 5m、regular 与 extended 是不同序列；dsh-invest 已把 session 放进键（<span class="ref">market-stream.ts:108</span>）</td></tr>
+    <tr><td><code>timeframe</code> / <code>session</code> / <code>adjust</code></td><td>进（如果有）</td><td>1m 与 5m、regular 与 extended、前复权与不复权是不同序列；dsh-invest 已把 session 放进键（<span class="ref">market-stream.ts:108</span>）</td></tr>
     <tr><td><code>workspace</code></td><td>进（本仓库）</td><td>不同工作区可以给同一 venue 配不同的代理/数据源地址；共用会让一边看到另一边的数据（<span class="ref">market-stream.ts:108-118</span>）</td></tr>
     <tr><td><code>credentialId</code></td><td>私有流进</td><td>两个账户的订单/余额绝不能扇出到同一个 sink；公共行情不需要</td></tr>
     <tr><td>页面 / 客户端 / 请求 / 订阅 id</td><td>不进</td><td>它们属于 sink；进了键就等于「每个页面各一条上游」</td></tr>
   </tbody>
 </table>
 </div>
+
+<p><code>perp</code> 本身不是一个键：<code>linear-usdt</code> 与 <code>inverse-btc</code> 是两个上游频道，
+<code>marketKey()</code> 已经把它们拆开（§15.1）。键里只写 <code>'perp'</code> 的池会把这两个市场合成一条订阅 ——
+这比「多开一条连接」更难查，因为数据看起来一直有，只是有一半是别的市场的。</p>
 
 <p>注意 Fincept 的 topic 里没有 workspace：它是单桌面进程，一个进程只有一套数据源配置。
 dsh-invest 是宿主服务多个工作区，所以必须把 root 放进键。这不是谁更先进，而是<strong>部署形态决定键</strong>。
@@ -2962,7 +3062,7 @@ async *ticker(spec: SeriesSpec, signal: AbortSignal): AsyncIterable&lt;TickerFra
 </div>
 
 <footer>
-  <p>写于 2026-11-05，2026-11-10 增补 Part III。第一部分源码依据 <code>references/ccxt</code>（<code>844df9e</code>，ccxt 4.5.89），
+  <p>写于 2026-11-05，2026-11-10 增补 Part III，并修正 <code>marketType</code> 的 <code>perp</code> 粗粒度。第一部分源码依据 <code>references/ccxt</code>（<code>844df9e</code>，ccxt 4.5.89），
   运行时结论来自本机安装的 ccxt 4.5.90。第二部分（第 13–24 节）的现状引用对应当前 <code>main</code>：
 <code>packages/dsh-invest/src/host/feed/</code>、<code>host/lake/venues/</code>、
 <code>host/sources/registry.ts</code> 与 <code>integrations/dsh-invest-provider-ccxt/</code>；
