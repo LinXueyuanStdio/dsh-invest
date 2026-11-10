@@ -16,7 +16,7 @@
 import { FeedError, type FeedBar, type FetchJson, type Venue, type VenueSymbol } from '../feed/index.ts';
 import type { SourceRegistration } from '../sources/registry.ts';
 import { InvestError } from '../../shared/invest/errors.ts';
-import { marketKey } from '../../shared/invest/identity.ts';
+import { marketKey, type Adjust } from '../../shared/invest/identity.ts';
 import type { MarketDecl, SymbolRow, VenueManifest } from '../../shared/invest/manifest.ts';
 import { timeframeOfVela, velaTimeframe } from '../../shared/invest/timeframe.ts';
 
@@ -100,18 +100,6 @@ export function projectSource(manifest: VenueManifest): SourceRegistration {
     && (history.caps.markets === undefined || history.caps.markets.includes(marketId));
   const catalogEnabled = catalog !== undefined
     && (catalog.caps.markets === undefined || catalog.caps.markets.includes(marketId));
-  /*
-   * 旧 `Venue` 没有 adjust 轴，反投影永远请求 `'none'`。一个只支持前复权/后复权的
-   * manifest 若被接受，会在每次读图时抛出或悄悄返回未复权数据 —— 两者都比注册期
-   * 明确拒绝更坏。只在 history 真的会被投影时检查：caps.markets 已排除该市场时，
-   * 这个切面本来就不挂上去。
-   */
-  if (historyEnabled && history !== undefined && !history.caps.adjust.includes('none')) {
-    throw new InvestError(
-      `unsupported adjust: ${manifest.id} 的 history 不支持 'none'（旧 Venue 只有不复权）`,
-      'unsupported-feature',
-    );
-  }
 
   const timeframes = !historyEnabled || history === undefined
     ? []
@@ -119,6 +107,14 @@ export function projectSource(manifest: VenueManifest): SourceRegistration {
       const vela = velaTimeframe(timeframe);
       return vela === undefined ? [] : [vela];
     });
+  /*
+   * 旧 `Venue` 没有 adjust 轴：它拿到什么就画什么。所以投影挑 manifest 的默认值 ——
+   * 有 `'none'` 就用它（未复权是旧行为），否则用声明的第一档（东财这类只有 qfq 的
+   * 源）。真正的「按查询选复权」由 Router 的 `SeriesKey.adjust` 承担，等 M2 接上。
+   */
+  const adjust: Adjust = historyEnabled && history !== undefined
+    ? (history.caps.adjust.includes('none') ? 'none' : (history.caps.adjust[0] ?? 'none'))
+    : 'none';
 
   const classify = history?.classifyError;
   const venue: Venue = {
@@ -144,7 +140,7 @@ export function projectSource(manifest: VenueManifest): SourceRegistration {
               ...(market.contract === undefined ? {} : { contract: market.contract }),
               symbol: query.ticker,
               timeframe,
-              adjust: 'none',
+              adjust,
             },
             ...(query.from === undefined ? {} : { from: query.from }),
             ...(query.to === undefined ? {} : { to: query.to }),
