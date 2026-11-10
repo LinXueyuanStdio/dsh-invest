@@ -86,6 +86,10 @@ directEntries(): readonly string[]
 
 **Acceptance tests.** `tests/host/invest/runtime.spec.ts` (no `targets`: `legacySources/ids/revision`, `taken` collision, transactionality), `tests/host/sources/registry.spec.ts` (merge, signature, both collision directions, `directEntries`), `tests/host/invest/adapter.spec.ts` (manifest → registry visibility, replace, cancellation, cross-path collision). SSE provider is unchanged (`ctx.effect(() => ctx.invest.provideVenues(...))`).
 
+**Provider migrations (2026-11-10).** SSE, SZSE, Tencent and Eastmoney now register through `ctx.invest` (manifest = catalog + history). Lake/detail faces of Tencent and Eastmoney still use their dynamic inject paths.
+
+**Deferred: FMP.** FMP declares Vela `240` (4h), which has no `Resolution` spelling (mvp3 D-10 deliberately leaves 240 unmapped), so a manifest cannot declare it. FMP also needs a credential port and per-request `intraday` config, which static manifest caps cannot express. It stays on `investSources` until (a) 4h gets a contract spelling or is dropped, and (b) the credential/config axis is designed. Not a blocker for M2.
+
 **Docs updated:** mvp3 §5.5/§12.1 and websocket §20/§22 now say "`ctx.invest` authoritative; old tables are read-through adapters", not "projected at commit".
 
 ## File Structure
