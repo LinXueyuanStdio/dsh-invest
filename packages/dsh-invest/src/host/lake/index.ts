@@ -20,6 +20,7 @@ import { migrateLegacyQueue, migrateSubscriptions } from './migrate.ts';
 import { createInstrumentRefresher, INSTRUMENT_REFRESH_MS } from './instruments-refresh.ts';
 import { healthMap, type MarketHealth } from './health.ts';
 import { readIndex } from './instrument.ts';
+import { marketTypeMatches } from './market-type.ts';
 import { projectIntent } from './projections.ts';
 import {
   createIntent,
@@ -151,7 +152,7 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
   ): Promise<readonly string[]> {
     const index = await readIndex(root).catch(() => undefined);
     const cached = (index?.instruments ?? [])
-      .filter((instrument) => instrument.venue === venue && instrument.marketType === marketType)
+      .filter((instrument) => instrument.venue === venue && marketTypeMatches(marketType, instrument.marketType))
       .map((instrument) => instrument.symbol);
     // 排序：索引里的顺序是刷新时的合并顺序，不该让 `rank` 的先后随它漂。
     if (cached.length > 0) return [...new Set(cached)].sort();

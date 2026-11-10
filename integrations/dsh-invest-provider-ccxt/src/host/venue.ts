@@ -21,12 +21,20 @@ export interface CcxtMarket {
   readonly quote?: string;
   readonly spot?: boolean;
   readonly swap?: boolean;
+  readonly future?: boolean;
+  readonly option?: boolean;
   readonly contract?: boolean;
   /** ccxt 的 market.type（spot/swap/future/option）；部分交易所没有。 */
   readonly type?: string;
   /** ccxt 的线性/反向旗标；合约市场才有。 */
   readonly linear?: boolean;
   readonly inverse?: boolean;
+  /** 交割/期权的到期时刻（毫秒）。ccxt 的字段名是 `expiry`。 */
+  readonly expiry?: number;
+  /** 期权的行权价。 */
+  readonly strike?: number;
+  /** 期权的方向：ccxt 写 `call` / `put`，也有交易所写 `C` / `P`。 */
+  readonly optionType?: string;
   /**
    * 结算币（`USDT` / `USDC` / `BTC` …）。
    *
@@ -62,24 +70,103 @@ function settleOf(market: CcxtMarket): string {
 }
 
 /**
+ * 保证金方向。
+ *
+ * `inverse` 旗标优先：同一张市场表里偶尔会同时带 `linear` 与 `inverse`，此时按
+ * 反向处理才和 ccxt 的 `inverse` 语义一致。两者都没有时不猜 —— 方向写错会把
+ * 币本位数据记进 U 本位序列。
+ * @param market - ccxt 市场。
+ * @returns `inverse` / `linear`；没有方向证据时 `undefined`。
+ */
+function marginOf(market: CcxtMarket): 'inverse' | 'linear' | undefined {
+  if (market.inverse === true || market.type === 'inverse') return 'inverse';
+  if (market.linear === true || market.type === 'linear') return 'linear';
+  return undefined;
+}
+
+/**
+ * 到期日 → 键里的 `YYYYMMDD`。
+ *
+ * 用 UTC 而不是本地时区：同一个合约不该因运行机器的时区而得到两个键。
+ * 非有限数、或超出 Date 可表示范围的数都当作没给 —— 编一个日期会让不同合约撞键。
+ * @param expiry - ccxt 的 `expiry`（毫秒）。
+ * @returns `YYYYMMDD`；取不到合法到期日时 `undefined`。
+ */
+function expiryDayOf(expiry: number | undefined): string | undefined {
+  if (typeof expiry !== 'number' || !Number.isFinite(expiry)) return undefined;
+  const date = new Date(expiry);
+  if (!Number.isFinite(date.getTime())) return undefined;
+  return date.toISOString().slice(0, 10).replaceAll('-', '');
+}
+
+/**
+ * 有限行权价。
+ * @param strike - ccxt 的 `strike`。
+ * @returns 有限数；否则 `undefined`（键里不写 NaN/Infinity）。
+ */
+function strikeOf(strike: number | undefined): number | undefined {
+  return typeof strike === 'number' && Number.isFinite(strike) ? strike : undefined;
+}
+
+/**
+ * 期权方向 → 键里的 `C` / `P`。
+ * @param optionType - ccxt 的 `optionType`。
+ * @returns `C` / `P`；认不出时 `undefined`（不默认方向）。
+ */
+function rightCodeOf(optionType: string | undefined): 'C' | 'P' | undefined {
+  if (typeof optionType !== 'string') return undefined;
+  const normalized = optionType.trim().toLowerCase();
+  if (normalized === 'call' || normalized === 'c') return 'C';
+  if (normalized === 'put' || normalized === 'p') return 'P';
+  return undefined;
+}
+
+/**
  * 一个 ccxt 市场的规范市场身份。
  *
- * 分类只看市场自己的旗标（`spot` / `linear` / `inverse` / `type`）与结算币，不看
- * 「这个交易所有没有衍生品」这种交易所级粗分：同一个交易所里 `linear-usdt`、
- * `inverse-usd` 与 `spot` 是三个互不相干的市场。
+ * 分类只看市场自己的旗标（`spot` / `type` / `linear` / `inverse` / `expiry` …）与结算币，
+ * 不看「这个交易所有没有衍生品」这种交易所级粗分：同一个交易所里 `linear-usdt`、
+ * `inverse-btc` 与 `spot` 是三个互不相干的市场。
+ *
+ * **先认机制、再认方向**：交割合约也带 `linear` 旗标，若先判 linear 就会把它写成
+ * 永续键，和同方向的永续撞进同一条序列。所以 `type === 'future'` / `option` 必须
+ * 在 linear/inverse 之前判。到期日与行权价进键，永续键保持原样（已有湖数据不迁移）。
  *
  * 认不出的市场返回 `undefined` —— 给它编一个身份会把数据写进错的序列，比漏掉更难查。
  * @param market - ccxt 市场。
- * @returns `spot` / `linear-<settle>` / `inverse-<settle>` / `future-<settle>` /
- * `option-<settle>`；认不出时 `undefined`。
+ * @returns `spot` / `linear-<settle>` / `inverse-<settle>` /
+ * `future-<margin>-<settle>-<YYYYMMDD>` /
+ * `option-<margin>-<settle>-<YYYYMMDD>-<strike>-<C|P>`；认不出时 `undefined`。
  */
 export function marketTypeOf(market: CcxtMarket): string | undefined {
   if (market.spot === true || market.type === 'spot') return 'spot';
   const settle = settleOf(market);
-  if (market.inverse === true || market.type === 'inverse') return `inverse-${settle}`;
-  if (market.linear === true || market.type === 'linear') return `linear-${settle}`;
-  if (market.type === 'future') return `future-${settle}`;
-  if (market.type === 'option') return `option-${settle}`;
+  const margin = marginOf(market);
+  const expiryDay = expiryDayOf(market.expiry);
+
+  if (market.type === 'option' || market.option === true) {
+    const strike = strikeOf(market.strike);
+    const right = rightCodeOf(market.optionType);
+    if (margin === undefined || expiryDay === undefined || strike === undefined || right === undefined) {
+      return undefined;
+    }
+    return `option-${margin}-${settle}-${expiryDay}-${strike}-${right}`;
+  }
+
+  /*
+   * `contract === true && expiry !== undefined` 是给不写 `type`/`future` 旗标的交易所
+   * 留的判据：到期轴本身已经说明这是交割合约。永续没有 expiry，不会被这条吃掉。
+   */
+  if (market.type === 'future' || market.future === true || (market.contract === true && expiryDay !== undefined)) {
+    if (margin === undefined || expiryDay === undefined) return undefined;
+    return `future-${margin}-${settle}-${expiryDay}`;
+  }
+
+  if (market.type === 'swap' || market.swap === true || market.type === 'linear' || market.type === 'inverse') {
+    if (margin === undefined) return undefined;
+    return `${margin}-${settle}`;
+  }
+
   return undefined;
 }
 

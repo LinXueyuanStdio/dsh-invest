@@ -41,6 +41,7 @@ import {
 } from './calendar.ts';
 import { type Intent, type IntentsFile, type Selector, type Target } from './intents.ts';
 import type { Market } from './market.ts';
+import { marketTypeMatches } from './market-type.ts';
 import { projectIntent, type AttemptSummary, type IntentView, type SeriesView } from './projections.ts';
 import { isPortableSegment, listParts, parseSeriesId, seriesDir, seriesIdOf, listSeriesDirs, tailPath } from './paths.ts';
 import { clipSegments, subtractSegments } from './segments.ts';
@@ -628,7 +629,7 @@ async function symbolsOfMarket(
 ): Promise<string[]> {
   const index = await readIndex(deps.root).catch(() => undefined);
   const cached = (index?.instruments ?? [])
-    .filter((instrument) => instrument.venue === venue && instrument.marketType === marketType)
+    .filter((instrument) => instrument.venue === venue && marketTypeMatches(marketType, instrument.marketType))
     .map((instrument) => instrument.symbol);
   if (cached.length > 0) return [...new Set(cached)].sort(compareText);
   const driver = deps.registry.get(venue, marketType);

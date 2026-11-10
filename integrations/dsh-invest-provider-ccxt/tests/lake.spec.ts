@@ -135,8 +135,9 @@ describe('listInstruments', () => {
         ...base.markets,
         'DOGE/USDT:USDT-261127-0.08-C': {
           symbol: 'DOGE/USDT:USDT-261127-0.08-C', base: 'DOGE', quote: 'USDT',
-          spot: false, contract: true, swap: false, type: 'option', settle: 'USDT', active: true,
-        } as never,
+          spot: false, contract: true, swap: false, type: 'option', linear: true,
+          settle: 'USDT', expiry: Date.UTC(2026, 10, 27), strike: 0.08, optionType: 'call', active: true,
+        },
       },
     });
     const files = await createCcxtBarSource({
@@ -144,6 +145,24 @@ describe('listInstruments', () => {
     }).listInstruments();
     expect(files.map((file) => file.marketType)).toEqual(['option-usdt']);
     expect(files[0]?.symbol).toContain('261127');
+  });
+
+  it('交割合约:粗声明 future-usdt 服务实际 future,名录仍写驱动键', async () => {
+    const base = fakeExchange();
+    const exchange = fakeExchange({
+      markets: {
+        ...base.markets,
+        'BTC/USDT:USDT-250328': {
+          symbol: 'BTC/USDT:USDT-250328', base: 'BTC', quote: 'USDT',
+          spot: false, contract: true, type: 'future', future: true, linear: true,
+          settle: 'USDT', expiry: Date.UTC(2025, 2, 28), active: true,
+        },
+      },
+    });
+    const files = await createCcxtBarSource({
+      id: 'gate', http, marketTypes: ['future-usdt'], now: () => NOW, load: async () => exchange,
+    }).listInstruments();
+    expect(files.map((file) => file.marketType)).toEqual(['future-usdt']);
   });
 
   it('precisionMode 不可判定时不写 tickSize', async () => {
@@ -179,6 +198,25 @@ describe('fetchBars', () => {
     expect(calls).toEqual([{ symbol: 'BTC/USDT', timeframe: '1h', since: NOW - 4 * HOUR, limit: 10 }]);
     expect(page.records.map((record) => record.eventTime)).toEqual([NOW - 3 * HOUR, NOW - 2 * HOUR]);
     expect(page.nextFrom).toBe(NOW - HOUR);
+  });
+
+  it('粗声明能服务精确实际键;结算币不同仍然拒绝', async () => {
+    const source = createCcxtBarSource({
+      id: 'gate', http, marketTypes: ['future-usdt', 'option-usdt'], now: () => NOW, load: async () => fakeExchange(),
+    });
+    const page = await source.fetchBars({
+      venue: 'gate', marketType: 'future-linear-usdt-20250328', symbol: 'BTC%2FUSDT%3AUSDT',
+      kind: 'trade', tf: '1h', from: NOW - 4 * HOUR, to: NOW, limit: 10,
+    });
+    expect(page.records).toHaveLength(2);
+    await expect(source.fetchBars({
+      venue: 'gate', marketType: 'option-linear-usdt-20261127-0.08-C', symbol: 'BTC%2FUSDT%3AUSDT',
+      kind: 'trade', tf: '1h', from: NOW - 4 * HOUR, to: NOW, limit: 10,
+    })).resolves.toBeDefined();
+    await expect(source.fetchBars({
+      venue: 'gate', marketType: 'future-linear-usdc-20250328', symbol: 'BTC%2FUSDT%3AUSDT',
+      kind: 'trade', tf: '1h', from: 1, to: 2, limit: 1,
+    })).rejects.toThrow(/只服务/);
   });
 
   it('市场类型不符 / kind 不符直接拒绝', async () => {
