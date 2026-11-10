@@ -1,0 +1,105 @@
+/**
+ * Hub 的 slot 表：`connKey` → 一条物理连接。
+ *
+ * 引用计数、0→1 建连、1→0 宽限、按连接退订都在这里；provider 的驱动里没有定时器。
+ * 时间全部注入（`schedule`），测试可以用假时钟把宽限与关闭钉死。
+ *
+ * @module dsh-invest/host/invest/hub/slots
+ */
+
+import type { EgressPort } from '../../../shared/invest/manifest.ts';
+import type { ConnectionDriver, ConnectionInit, StreamSpec } from '../../../shared/invest/stream.ts';
+
+/** 一条 slot 的公开统计。 */
+export interface SlotStats {
+  readonly connKey: string;
+  readonly refs: number;
+  readonly closing: boolean;
+}
+
+/** 造 slot 表的入参。 */
+export interface SlotOptions {
+  connect(init: ConnectionInit): Promise<ConnectionDriver>;
+  port: EgressPort;
+  schedule(fn: () => void, ms: number): () => void;
+  /** 1→0 后多久关连接；缺省 30 秒。 */
+  readonly graceMs?: number;
+}
+
+/** slot 表。 */
+export interface SlotTable {
+  subscribe(connKey: string, specs: readonly StreamSpec[]): Promise<{ stop(): void }>;
+  stats(): readonly SlotStats[];
+}
+
+/** 一条 slot。 */
+interface Slot {
+  readonly connKey: string;
+  readonly driver: ConnectionDriver;
+  readonly controller: AbortController;
+  refs: number;
+  closing: boolean;
+  cancelClose?: () => void;
+}
+
+const DEFAULT_GRACE_MS = 30_000;
+
+/**
+ * 造一个 slot 表。
+ * @param options - 连接工厂、端口、定时器与宽限。
+ * @returns slot 表。
+ */
+export function createSlotTable(options: SlotOptions): SlotTable {
+  const slots = new Map<string, Slot>();
+  const graceMs = options.graceMs ?? DEFAULT_GRACE_MS;
+
+  return {
+    async subscribe(connKey, specs) {
+      let slot = slots.get(connKey);
+      if (slot === undefined) {
+        const controller = new AbortController();
+        const driver = await options.connect({ connKey, specs, port: options.port, signal: controller.signal });
+        await driver.ready;
+        slot = { connKey, driver, controller, refs: 0, closing: false };
+        slots.set(connKey, slot);
+      } else if (slot.cancelClose !== undefined) {
+        // 宽限内回来：取消关闭，连接原样复用。
+        slot.cancelClose();
+        slot.cancelClose = undefined;
+        slot.closing = false;
+      }
+
+      slot.refs += 1;
+      for (const spec of specs) slot.driver.subscribe(spec);
+
+      const subscribed = slot;
+      let active = true;
+      return {
+        stop() {
+          if (!active) return;
+          active = false;
+          subscribed.refs -= 1;
+          for (const spec of specs) subscribed.driver.unsubscribe?.(spec);
+          if (subscribed.refs > 0 || subscribed.closing) return;
+          subscribed.closing = true;
+          subscribed.cancelClose = options.schedule(() => {
+            subscribed.cancelClose = undefined;
+            if (subscribed.refs > 0 || slots.get(connKey) !== subscribed) return;
+            subscribed.controller.abort();
+            void subscribed.driver.close().finally(() => {
+              if (slots.get(connKey) === subscribed) slots.delete(connKey);
+            });
+          }, graceMs);
+        },
+      };
+    },
+
+    stats() {
+      return [...slots.values()].map((slot) => ({
+        connKey: slot.connKey,
+        refs: slot.refs,
+        closing: slot.closing,
+      }));
+    },
+  };
+}
