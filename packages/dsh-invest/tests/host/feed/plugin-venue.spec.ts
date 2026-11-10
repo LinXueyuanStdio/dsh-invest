@@ -38,6 +38,25 @@ describe('createVenues 合并插件 venue', () => {
     expect(ids.at(-1)).toBe('tencent');
   });
 
+  it('同 id 冲突不再静默：告警点名保留与忽略的源', () => {
+    const settings = {
+      ...DEFAULT_SETTINGS,
+      custom: [{
+        id: 'binance',
+        label: '自定义 binance',
+        urlTemplate: 'https://example.test/{ticker}',
+        enabled: true,
+        proxy: { mode: 'global' as const, url: '' },
+      }],
+    };
+    const messages: string[] = [];
+    const venues = createVenues(settings, [stockVenue('binance')], undefined, (message) => messages.push(message));
+    expect(venues.filter((venue) => venue.id === 'binance')).toHaveLength(1);
+    expect(messages.join('\n')).toMatch(/binance/);
+    expect(messages.join('\n')).toMatch(/冲突/);
+    expect(messages.join('\n')).toMatch(/plugin/);
+  });
+
   it('同 id 先到者胜出,不抛', () => {
     const venues = createVenues(DEFAULT_SETTINGS, [stockVenue('binance')]);
     expect(venues.filter((venue) => venue.id === 'binance')).toHaveLength(1);
