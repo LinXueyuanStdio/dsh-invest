@@ -1,0 +1,128 @@
+/**
+ * 注册期校验：整份 manifest 一次说清哪里不对。
+ *
+ * 这里只做**纯数据**校验，不碰注册表、不建连接。规则与 mvp3 §06.2 对应:
+ * id 形状 / 双语 label / markets 非空且键唯一 / 切面键必须被本版本实现 /
+ * caps.markets 是声明市场的子集 / history 周期能翻成 Vela / pageSize 为正。
+ *
+ * 失败一律抛 {@link InvestError}，消息里点名字段，方便注册方直接定位。
+ *
+ * @module dsh-invest/shared/invest/validation
+ */
+
+import { InvestError } from './errors.ts';
+import { marketKey, venueId, type MarketKey } from './identity.ts';
+import type { VenueManifest } from './manifest.ts';
+import { velaTimeframe } from './timeframe.ts';
+
+/** 本版本实现的切面。新增切面时**同时**在这里加名字，否则会被当成未知切面拒绝。 */
+const SUPPORTED_FACETS: readonly string[] = ['catalog', 'history'];
+
+/** 一条已注册的 venue（只供撞 id 判断）。 */
+export interface ExistingVenue {
+  readonly id: string;
+  readonly markets: readonly MarketKey[];
+}
+
+/** 校验通过的结果。 */
+export interface ValidatedManifest {
+  readonly manifest: VenueManifest;
+  readonly marketKeys: readonly MarketKey[];
+}
+
+/** 抛一个 `invalid-manifest`。 */
+function invalid(message: string): never {
+  throw new InvestError(message, 'invalid-manifest');
+}
+
+/** 抛一个 `capability-conflict`。 */
+function conflict(message: string): never {
+  throw new InvestError(message, 'capability-conflict');
+}
+
+/** 双语且都非空。 */
+function checkLabel(manifest: VenueManifest): void {
+  const label = manifest.display;
+  if (typeof label.zh !== 'string' || typeof label.en !== 'string'
+    || label.zh.trim() === '' || label.en.trim() === '') {
+    invalid(`venue ${manifest.id} 的 display 必须双语且非空`);
+  }
+}
+
+/** 切面键必须被本版本实现；未知键拒绝，不静默忽略。 */
+function checkFacetNames(manifest: VenueManifest): void {
+  for (const name of Object.keys(manifest.facets)) {
+    if (!SUPPORTED_FACETS.includes(name)) {
+      throw new InvestError(
+        `venue ${manifest.id} 声明了本版本不支持的切面 '${name}'（支持：${SUPPORTED_FACETS.join(' / ')}）`,
+        'unsupported-feature',
+      );
+    }
+  }
+}
+
+/** caps.markets ⊆ 声明的市场。 */
+function checkCapsMarkets(
+  manifest: VenueManifest,
+  facet: string,
+  capsMarkets: readonly MarketKey[] | undefined,
+  marketKeys: readonly MarketKey[],
+): void {
+  for (const market of capsMarkets ?? []) {
+    if (!marketKeys.includes(market)) {
+      conflict(`venue ${manifest.id} 的 ${facet}.caps.markets 含未声明的市场 '${market}'`);
+    }
+  }
+}
+
+/** 校验一份 manifest。 */
+export function validateManifest(
+  manifest: VenueManifest,
+  existing: readonly ExistingVenue[] = [],
+): ValidatedManifest {
+  try {
+    venueId(manifest.id);
+  } catch (error) {
+    invalid(error instanceof Error ? error.message : `venue id 不合法：${String(manifest.id)}`);
+  }
+  checkLabel(manifest);
+  if (manifest.markets.length === 0) invalid(`venue ${manifest.id} 没有声明任何市场`);
+
+  let marketKeys: MarketKey[];
+  try {
+    marketKeys = manifest.markets.map((decl) => marketKey(decl.family, decl.contract));
+  } catch (error) {
+    invalid(error instanceof Error ? error.message : 'marketKey 生成失败');
+  }
+  const unique = new Set<string>();
+  for (const key of marketKeys) {
+    if (unique.has(key)) invalid(`venue ${manifest.id} 的 marketKey '${key}' 重复`);
+    unique.add(key);
+  }
+
+  if (existing.some((one) => one.id === manifest.id)) {
+    throw new InvestError(`venue '${manifest.id}' 已经注册过了`, 'duplicate-venue');
+  }
+
+  checkFacetNames(manifest);
+  checkCapsMarkets(manifest, 'catalog', manifest.facets.catalog?.caps.markets, marketKeys);
+  const history = manifest.facets.history;
+  if (history !== undefined) {
+    checkCapsMarkets(manifest, 'history', history.caps.markets, marketKeys);
+    if (history.caps.timeframes.length === 0) {
+      conflict(`venue ${manifest.id} 的 history.caps.timeframes 不能为空`);
+    }
+    for (const timeframe of history.caps.timeframes) {
+      if (velaTimeframe(timeframe) === undefined) {
+        conflict(`venue ${manifest.id} 的 history 周期 '${String(timeframe)}' 没有 Vela 写法`);
+      }
+    }
+    if (!Number.isInteger(history.caps.pageSize) || history.caps.pageSize <= 0) {
+      invalid(`venue ${manifest.id} 的 history.caps.pageSize 必须是正整数`);
+    }
+    if (history.caps.adjust.length === 0) {
+      conflict(`venue ${manifest.id} 的 history.caps.adjust 不能为空`);
+    }
+  }
+  return { manifest, marketKeys };
+}

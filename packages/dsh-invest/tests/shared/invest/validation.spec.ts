@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest';
+import { InvestError } from '../../../src/shared/invest/errors.ts';
+import { validateManifest } from '../../../src/shared/invest/validation.ts';
+import type { HistoryCaps, VenueManifest } from '../../../src/shared/invest/manifest.ts';
+import { sampleManifest } from './helpers.ts';
+
+const codeOf = (fn: () => unknown): string => {
+  try { fn(); return '(no error)'; } catch (error) { return error instanceof InvestError ? error.code : '(wrong type)'; }
+};
+
+describe('validateManifest', () => {
+  it('合法 manifest 返回市场键', () => {
+    const manifest = sampleManifest();
+    expect(validateManifest(manifest)).toEqual({ manifest, marketKeys: ['etf'] });
+  });
+  it('id 形状：空、大写、连字符开头都拒绝', () => {
+    expect(codeOf(() => validateManifest(sampleManifest({ id: ' ' })))).toBe('invalid-manifest');
+    expect(codeOf(() => validateManifest(sampleManifest({ id: 'SSE' })))).toBe('invalid-manifest');
+    expect(codeOf(() => validateManifest(sampleManifest({ id: '-sse' })))).toBe('invalid-manifest');
+  });
+  it('label 必须双语且非空', () => {
+    expect(codeOf(() => validateManifest(sampleManifest({ display: { zh: 'x', en: '' } })))).toBe('invalid-manifest');
+  });
+  it('markets 不能为空，marketKey 不能重复', () => {
+    expect(codeOf(() => validateManifest(sampleManifest({ markets: [] })))).toBe('invalid-manifest');
+    const dup = sampleManifest().markets[0]!;
+    expect(codeOf(() => validateManifest(sampleManifest({ markets: [dup, dup] })))).toBe('invalid-manifest');
+  });
+  const withHistoryCaps = (caps: Partial<HistoryCaps>): VenueManifest => {
+    const base = sampleManifest();
+    return sampleManifest({ facets: { ...base.facets, history: { ...base.facets.history!, caps: { ...base.facets.history!.caps, ...caps } } } });
+  };
+  it('caps.markets 必须是 markets 的子集', () => {
+    expect(codeOf(() => validateManifest(withHistoryCaps({ markets: ['spot'] })))).toBe('capability-conflict');
+  });
+  it('history 周期必须非空且都能翻成 Vela', () => {
+    expect(codeOf(() => validateManifest(withHistoryCaps({ timeframes: [] })))).toBe('capability-conflict');
+    expect(codeOf(() => validateManifest(withHistoryCaps({ timeframes: ['1q'] as never })))).toBe('capability-conflict');
+  });
+  it('pageSize 必须是正整数', () => {
+    expect(codeOf(() => validateManifest(withHistoryCaps({ pageSize: 0 })))).toBe('invalid-manifest');
+  });
+  it('未知切面键 → unsupported-feature（不静默忽略）', () => {
+    const bad = sampleManifest({ facets: { ...sampleManifest().facets, stream: {} } as never });
+    expect(codeOf(() => validateManifest(bad))).toBe('unsupported-feature');
+  });
+  it('与已注册的 venue 撞 id → duplicate-venue', () => {
+    expect(codeOf(() => validateManifest(sampleManifest(), [{ id: 'sse', markets: ['etf'] }]))).toBe('duplicate-venue');
+  });
+});
