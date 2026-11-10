@@ -23,16 +23,6 @@ export const SOURCE_DESCRIPTION = {
 } as const;
 
 /**
- * 支持的 Vela 周期。
- *
- * 上游只有日线(`cycleType=32`),所以这里只声明能**如实**交付的三个周期:
- * 周/月由本包按 ISO 周与自然月从日线聚合(见 `host/aggregate.ts`)。
- * 上游没有分钟线(实测 `cycleType=31` 回空数组),声明 `1/5/...` 只会得到一条
- * 「声称支持、实际空」的源 —— 那正是 `timeframes` 要避免的漂移。
- */
-export const TIMEFRAMES = ['D', 'W', 'M'] as const;
-
-/**
  * 调用方一次能拿到的根数上限。
  *
  * 上游回的是一段固定深度的历史(实测 159915 回 201 根,2025-12-30 起),本包按

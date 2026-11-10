@@ -7,7 +7,13 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { szseVenue } from '../src/host/venue.ts';
+import type { FetchJson } from 'dsh-invest';
+import {
+  szseAccepts,
+  szseCatalogFacet,
+  szseHistoryFacet,
+  szseMarkets,
+} from '../src/host/facets.ts';
 import { szseCodeOf } from '../src/host/symbol.ts';
 
 /** 线上 159915 的两根真实日线(字符串与数字的混用也和线上一致)。 */
@@ -43,6 +49,28 @@ const WINDOW = {
   to: Date.UTC(2030, 0, 1),
   limit: 300,
 };
+
+type Timeframe = '1d' | '1w' | '1M';
+
+/** 调一次 history 切面，返回 Bar[]. */
+async function fetchBars(
+  fetchJson: FetchJson,
+  options: { symbol?: string; timeframe?: Timeframe; base?: string; from?: number; to?: number; limit?: number } = {},
+) {
+  const page = await szseHistoryFacet(options.base).fetch({
+    series: {
+      venue: 'szse',
+      family: 'etf',
+      symbol: options.symbol ?? '159915',
+      timeframe: options.timeframe ?? '1d',
+      adjust: 'none',
+    },
+    from: options.from ?? WINDOW.from,
+    to: options.to ?? WINDOW.to,
+    limit: options.limit ?? WINDOW.limit,
+  }, { fetchJson });
+  return page.bars;
+}
 
 /** 记录调用并回固定 body 的读取面。 */
 function fakeFetch(body: unknown, status = 200): {
@@ -81,22 +109,19 @@ describe('symbol', () => {
 
 describe('venue', () => {
   it('accepts 用同一只筛子:非深市 ETF 在请求前就被拒', () => {
-    const venue = szseVenue();
-    expect(venue.accepts!('159915')).toBe(true);
-    expect(venue.accepts!('sz158065')).toBe(true);
-    expect(venue.accepts!('600519')).toBe(false);
-    expect(venue.accepts!('510050')).toBe(false);
+    expect(szseAccepts('159915')).toBe(true);
+    expect(szseAccepts('sz158065')).toBe(true);
+    expect(szseAccepts('600519')).toBe(false);
+    expect(szseAccepts('510050')).toBe(false);
   });
 
-  it('只声明 D/W/M(上游没有分钟线)', () => {
-    const venue = szseVenue();
-    expect(venue.timeframes).toEqual(['D', 'W', 'M']);
+  it('只声明 1d/1w/1M(上游没有分钟线)', () => {
+    expect(szseHistoryFacet().caps.timeframes).toEqual(['1d', '1w', '1M']);
   });
 
   it('K 线 URL 带 cycleType=32 / marketId=1 / code,并带 Referer', async () => {
-    const venue = szseVenue('http://kline.test', 'http://catalog.test');
     const { calls, fetchJson } = fakeFetch(KLINE);
-    await venue.bars!({ ticker: 'sz159915', timeframe: 'D', ...WINDOW }, { fetchJson });
+    await fetchBars(fetchJson, { base: 'http://kline.test' });
     const url = new URL(calls[0]!.url);
     expect(url.origin).toBe('http://kline.test');
     expect(url.pathname).toBe('/api/market/ssjjhq/getHistoryData');
@@ -108,89 +133,78 @@ describe('venue', () => {
   });
 
   it('列序是 date, open, close, low, high(第 3 列收盘、第 4 列最低、第 5 列最高)', async () => {
-    const venue = szseVenue();
     const { fetchJson } = fakeFetch(KLINE);
-    const bars = await venue.bars!({ ticker: '159915', timeframe: 'D', ...WINDOW }, { fetchJson });
+    const bars = await fetchBars(fetchJson);
     expect(bars).toHaveLength(2);
     // 若把第 4 列当 high,这里会得到 high=3.229 < close=3.234 —— 不可能的价格。
     expect(bars[0]).toMatchObject({ open: 3.19, close: 3.229, low: 3.19, high: 3.234, volume: 11809655 });
-    expect(bars[0]!.quoteVolume).toBe(3800219967);
+    expect(bars[0]!.amount).toBe(3800219967);
     expect(bars[1]).toMatchObject({ open: 3.23, close: 3.186, low: 3.182, high: 3.239, volume: 7178897 });
   });
 
   it('日线时间戳 = 该交易日 00:00 UTC', async () => {
-    const venue = szseVenue();
     const { fetchJson } = fakeFetch(KLINE);
-    const bars = await venue.bars!({ ticker: '159915', timeframe: 'D', ...WINDOW }, { fetchJson });
-    expect(bars[0]!.time).toBe(Date.UTC(2025, 11, 30));
-    expect(new Date(bars[0]!.time).toISOString()).toBe('2025-12-30T00:00:00.000Z');
-    expect(bars[0]!.time).toBeLessThan(bars[1]!.time);
+    const bars = await fetchBars(fetchJson);
+    expect(bars[0]!.eventTime).toBe(Date.UTC(2025, 11, 30));
+    expect(new Date(bars[0]!.eventTime).toISOString()).toBe('2025-12-30T00:00:00.000Z');
+    expect(bars[0]!.eventTime).toBeLessThan(bars[1]!.eventTime);
   });
 
   it('按窗口裁剪:limit 取最后 N 根,from/to 过滤', async () => {
-    const venue = szseVenue();
     const { fetchJson } = fakeFetch(KLINE);
-    const last = await venue.bars!({ ticker: '159915', timeframe: 'D', ...WINDOW, limit: 1 }, { fetchJson });
+    const last = await fetchBars(fetchJson, { limit: 1 });
     expect(last).toHaveLength(1);
-    expect(last[0]!.time).toBe(Date.UTC(2025, 11, 31));
+    expect(last[0]!.eventTime).toBe(Date.UTC(2025, 11, 31));
 
-    const onlyFirst = await venue.bars!({
-      ticker: '159915',
-      timeframe: 'D',
+    const onlyFirst = await fetchBars(fetchJson, {
       from: Date.UTC(2025, 11, 30),
       to: Date.UTC(2025, 11, 30),
       limit: 300,
-    }, { fetchJson });
+    });
     expect(onlyFirst).toHaveLength(1);
-    expect(onlyFirst[0]!.time).toBe(Date.UTC(2025, 11, 30));
+    expect(onlyFirst[0]!.eventTime).toBe(Date.UTC(2025, 11, 30));
   });
 
   it('周/月由日线聚合(时间落在周期起点)', async () => {
-    const venue = szseVenue();
     const { fetchJson } = fakeFetch(THREE_DAYS);
-    const weekly = await venue.bars!({ ticker: '159915', timeframe: 'W', ...WINDOW }, { fetchJson });
-    expect(weekly.map((bar) => bar.time)).toEqual([Date.UTC(2026, 9, 26), Date.UTC(2026, 10, 2)]);
+    const weekly = await fetchBars(fetchJson, { timeframe: '1w' });
+    expect(weekly.map((bar) => bar.eventTime)).toEqual([Date.UTC(2026, 9, 26), Date.UTC(2026, 10, 2)]);
     expect(weekly[0]).toMatchObject({ open: 3.10, close: 3.25, high: 3.30, low: 3.05, volume: 300 });
 
-    const monthly = await venue.bars!({ ticker: '159915', timeframe: 'M', ...WINDOW }, { fetchJson });
-    expect(monthly.map((bar) => bar.time)).toEqual([Date.UTC(2026, 9, 1), Date.UTC(2026, 10, 1)]);
+    const monthly = await fetchBars(fetchJson, { timeframe: '1M' });
+    expect(monthly.map((bar) => bar.eventTime)).toEqual([Date.UTC(2026, 9, 1), Date.UTC(2026, 10, 1)]);
     expect(monthly[0]).toMatchObject({ open: 3.10, close: 3.25, high: 3.30, low: 3.05, volume: 300 });
   });
 
   it('上游 code 非 0 折成可读错误(未知代码 / 沪市代码都是 200 + code:-1)', async () => {
-    const venue = szseVenue();
     const failed = {
       code: '-1',
       data: { code: null, name: null, picupdata: null, picdowndata: null },
       message: '历史K线数据获取失败',
     };
     const { fetchJson } = fakeFetch(failed);
-    await expect(venue.bars!({ ticker: '159915', timeframe: 'D', ...WINDOW }, { fetchJson }))
+    await expect(fetchBars(fetchJson))
       .rejects.toThrow(/code=-1:历史K线数据获取失败/);
   });
 
   it('缺 picupdata 是上游形状错误,不是「这段没有 K 线」', async () => {
-    const venue = szseVenue();
     const { fetchJson } = fakeFetch({ code: '0', data: { code: '159915', picupdata: null }, message: '成功' });
-    await expect(venue.bars!({ ticker: '159915', timeframe: 'D', ...WINDOW }, { fetchJson }))
+    await expect(fetchBars(fetchJson))
       .rejects.toThrow(/没有 picupdata/);
   });
 
   it('非深市 ETF 不打上游', async () => {
-    const venue = szseVenue();
     const { calls, fetchJson } = fakeFetch(KLINE);
-    await expect(venue.bars!({ ticker: '600519', timeframe: 'D', ...WINDOW }, { fetchJson }))
+    await expect(fetchBars(fetchJson, { symbol: '600519' }))
       .rejects.toThrow(/不是深市 ETF 代码/);
     expect(calls).toHaveLength(0);
   });
 
   it('HTTP 429 折成 rate-limited(核心据此回 429 而不是 502)', async () => {
-    const venue = szseVenue();
     const { fetchJson } = fakeFetch(null, 429);
-    const error = await venue.bars!({ ticker: '159915', timeframe: 'D', ...WINDOW }, { fetchJson })
-      .then(() => undefined, (reason: unknown) => reason);
+    const error = await fetchBars(fetchJson).then(() => undefined, (reason: unknown) => reason);
     expect(error).toBeInstanceOf(Error);
-    expect(venue.classifyError!(error)).toBe('rate-limited');
+    expect(szseHistoryFacet().classifyError!(error)).toBe('rate-limited');
   });
 
   it('目录走 symbols 面,上报 type: etf', async () => {
@@ -208,9 +222,8 @@ describe('venue', () => {
         },
       ],
     }];
-    const venue = szseVenue('http://kline.test', 'http://catalog.test');
     const { calls, fetchJson } = fakeFetch(catalog);
-    const symbols = await venue.symbols!({ fetchJson });
+    const symbols = await szseCatalogFacet('http://catalog.test').list('etf', { fetchJson });
     expect(symbols).toEqual([
       { ticker: '159915', description: '创业板ETF易方达', type: 'etf' },
       { ticker: '158065', description: '粮食ETF招商', type: 'etf' },
@@ -233,22 +246,21 @@ describe('venue', () => {
         },
       ],
     }];
-    const venue = szseVenue();
     const { fetchJson } = fakeFetch(catalog);
-    const symbols = await venue.symbols!({ fetchJson });
+    const symbols = await szseCatalogFacet().list('etf', { fetchJson });
     expect(symbols.map((one) => one.ticker)).toEqual(['159915']);
   });
 });
 
 describe('交易时钟', () => {
   it('声明 A 股连续竞价（午休两段）', () => {
-    expect(szseVenue().clock).toMatchObject({
+    expect(szseMarkets()[0]!.clock).toMatchObject({
       timezone: 'Asia/Shanghai',
       sessions: [
         { open: '09:30', close: '11:30' },
         { open: '13:00', close: '15:00' },
       ],
     });
-    expect(szseVenue().clock?.holidays).toContain('2026-10-01');
+    expect(szseMarkets()[0]!.clock?.holidays).toContain('2026-10-01');
   });
 });

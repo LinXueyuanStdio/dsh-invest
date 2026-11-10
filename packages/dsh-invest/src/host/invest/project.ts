@@ -42,6 +42,7 @@ function feedBarOf(bar: {
   readonly low: number;
   readonly close: number;
   readonly volume?: number;
+  readonly amount?: number;
 }): FeedBar {
   return {
     time: bar.eventTime,
@@ -50,6 +51,7 @@ function feedBarOf(bar: {
     low: bar.low,
     close: bar.close,
     ...(bar.volume === undefined ? {} : { volume: bar.volume }),
+    ...(bar.amount === undefined ? {} : { quoteVolume: bar.amount }),
   };
 }
 
