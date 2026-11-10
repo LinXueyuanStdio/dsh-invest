@@ -55,6 +55,7 @@ let ctx: ReturnType<typeof fakeCtx> | undefined;
  */
 function fakeCtx(hasOrigin = true) {
   const routes: Route[] = [];
+  const upgrades: string[] = [];
   const cleanups: Array<() => void> = [];
   /** apply 提供过的服务键（顺序即调用顺序）与值。 */
   const provided: string[] = [];
@@ -64,7 +65,8 @@ function fakeCtx(hasOrigin = true) {
       routes.push(route);
       return () => {};
     },
-    registerUpgrade(_route: { path: string; handler: (...args: unknown[]) => void }): () => void {
+    registerUpgrade(route: { path: string; handler: (...args: unknown[]) => void }): () => void {
+      upgrades.push(route.path);
       return () => {};
     },
     ...(hasOrigin ? { getOrigin: (): string => 'http://127.0.0.1:1234' } : {}),
@@ -87,6 +89,7 @@ function fakeCtx(hasOrigin = true) {
     provided,
     services,
     routes,
+    upgrades,
     /** 跑 apply 登记的全部清理;重复调用是空操作。 */
     disposeAll(): void {
       for (const cleanup of cleanups.splice(0).reverse()) cleanup();
@@ -391,6 +394,13 @@ describe('invest 注册面', () => {
     expect(sources.venues()[0]!.timeframes).toEqual(['D', 'W', 'M']);
     handle();
     expect(sources.list()).toEqual([]);
+    fake.disposeAll();
+  });
+
+  it('apply 注册了 Hub 的浏览器通道 /dsh-invest/stream', () => {
+    const fake = fakeCtx(false);
+    apply(fake as never);
+    expect(fake.upgrades).toContain('/dsh-invest/stream');
     fake.disposeAll();
   });
 
