@@ -48,8 +48,32 @@ describe('validateManifest', () => {
   it('pageSize 必须是正整数', () => {
     expect(codeOf(() => validateManifest(withHistoryCaps({ pageSize: 0 })))).toBe('invalid-manifest');
   });
+  it('stream 切面被接受；空 channels 或空 connKey → capability-conflict', () => {
+    const base = sampleManifest();
+    const probe = (spec: { series: { symbol: string } }) => `sse#${spec.series.symbol}`;
+    const connect = async () => ({
+      ready: Promise.resolve(),
+      subscribe: () => {},
+      frames: (async function* () {})(),
+      close: async () => {},
+    });
+    const ok = sampleManifest({
+      facets: { ...base.facets, stream: { caps: { channels: ['bars'], connKey: probe }, connect } },
+    });
+    expect(validateManifest(ok).manifest.facets.stream).toBeDefined();
+
+    const empty = sampleManifest({
+      facets: { ...base.facets, stream: { caps: { channels: [], connKey: probe }, connect } as never },
+    });
+    expect(codeOf(() => validateManifest(empty))).toBe('capability-conflict');
+
+    const badKey = sampleManifest({
+      facets: { ...base.facets, stream: { caps: { channels: ['bars'], connKey: () => '  ' }, connect } },
+    });
+    expect(codeOf(() => validateManifest(badKey))).toBe('capability-conflict');
+  });
   it('未知切面键 → unsupported-feature（不静默忽略）', () => {
-    const bad = sampleManifest({ facets: { ...sampleManifest().facets, stream: {} } as never });
+    const bad = sampleManifest({ facets: { ...sampleManifest().facets, detail: {} } as never });
     expect(codeOf(() => validateManifest(bad))).toBe('unsupported-feature');
   });
   it('与已注册的 venue 撞 id → duplicate-venue', () => {

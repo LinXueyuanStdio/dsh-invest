@@ -13,10 +13,12 @@
 import { InvestError } from './errors.ts';
 import { marketKey, venueId, type MarketKey } from './identity.ts';
 import type { VenueManifest } from './manifest.ts';
+import type { StreamChannel, StreamSpec } from './stream.ts';
 import { velaTimeframe } from './timeframe.ts';
 
 /** 本版本实现的切面。新增切面时**同时**在这里加名字，否则会被当成未知切面拒绝。 */
-const SUPPORTED_FACETS: readonly string[] = ['catalog', 'history'];
+const SUPPORTED_FACETS: readonly string[] = ['catalog', 'history', 'stream'];
+const STREAM_CHANNELS: readonly StreamChannel[] = ['bars', 'ticker', 'orderbook', 'trades'];
 
 /** 一条已注册的 venue（只供撞 id 判断）。 */
 export interface ExistingVenue {
@@ -132,6 +134,31 @@ export function validateManifest(
     }
     if (history.caps.adjust.length === 0) {
       conflict(`venue ${id} 的 history.caps.adjust 不能为空`);
+    }
+  }
+  const stream = normalized.facets.stream;
+  if (stream !== undefined) {
+    if (stream.caps.channels.length === 0) {
+      conflict(`venue ${id} 的 stream.caps.channels 不能为空`);
+    }
+    for (const channel of stream.caps.channels) {
+      if (!STREAM_CHANNELS.includes(channel)) {
+        invalid(`venue ${id} 的 stream 通道 '${String(channel)}' 不认识`);
+      }
+      const sample: StreamSpec = {
+        key: 'probe',
+        series: {
+          venue: id,
+          family: normalized.markets[0]!.family,
+          symbol: 'PROBE',
+          timeframe: '1m',
+        },
+        channel,
+      };
+      const key = stream.caps.connKey(sample);
+      if (typeof key !== 'string' || key.trim() === '') {
+        conflict(`venue ${id} 的 stream.caps.connKey(channel '${channel}') 返回空`);
+      }
     }
   }
   return { manifest: normalized, marketKeys };

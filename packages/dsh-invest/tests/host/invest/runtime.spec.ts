@@ -122,6 +122,32 @@ describe('provideVenue(s)', () => {
     expect(codeOf(() => runtime.provideVenue(sampleManifest()))).toBe('registration-disposed');
     expect(codeOf(() => runtime.provideVenues([sampleManifest()]))).toBe('registration-disposed');
   });
+  it('stream 切面：可查询、计入 streamIds，旧投影带 streamCapable', () => {
+    const runtime = harness();
+    const base = sampleManifest();
+    const withStream = sampleManifest({
+      facets: {
+        ...base.facets,
+        stream: {
+          caps: { channels: ['bars'], connKey: () => 'sse#public' },
+          connect: async () => ({
+            ready: Promise.resolve(),
+            subscribe: () => {},
+            frames: (async function* () {})(),
+            close: async () => {},
+          }),
+        },
+      },
+    });
+    const handle = runtime.provideVenue(withStream);
+    expect(runtime.streamIds()).toEqual(['sse']);
+    expect(runtime.streamOf('sse')?.caps.channels).toEqual(['bars']);
+    expect(runtime.streamOf('nope')).toBeUndefined();
+    expect(runtime.legacySources()[0]!.streamCapable).toBe(true);
+    handle();
+    expect(runtime.streamIds()).toEqual([]);
+  });
+
   it('带空格的 id 落库时已经是 trim 后的值', () => {
     const runtime = harness(['sse']);
     expect(codeOf(() => runtime.provideVenue(sampleManifest({ id: ' sse ' })))).toBe('duplicate-venue');

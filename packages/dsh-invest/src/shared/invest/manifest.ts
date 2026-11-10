@@ -25,6 +25,7 @@ import type {
   VenueId,
 } from './identity.ts';
 import type { Timeframe } from './timeframe.ts';
+import type { ConnectionDriver, ConnectionInit, StreamChannel, StreamSpec } from './stream.ts';
 
 /** 一条可枚举的标的（宿主自己的形状，客户端再映射成 Vela 的 SymbolDescriptor）。 */
 export interface SymbolRow {
@@ -119,10 +120,28 @@ export interface HistoryFacet {
   classifyError?(error: unknown): 'rate-limited' | 'not-covered' | 'upstream-error' | undefined;
 }
 
-/** 可选的切面集合（M1 只有这两个）。 */
+/** 长连接切面的能力（M3）。 */
+export interface StreamCaps {
+  /** 支持的通道；至少一个。 */
+  readonly channels: readonly StreamChannel[];
+  /**
+   * 哪些 spec 共用一条物理连接；必须对 caps 覆盖的 spec 返回非空字符串。
+   * 不能合并的源返回 `${venue}#${symbol}`，能合并的返回 `${venue}#public`。
+   */
+  connKey(spec: StreamSpec): string;
+}
+
+/** 长连接切面：provider 只描述「怎么连」，生命周期在 Hub。 */
+export interface StreamFacet {
+  readonly caps: StreamCaps;
+  connect(init: ConnectionInit): Promise<ConnectionDriver>;
+}
+
+/** 可选的切面集合。 */
 export interface Facets {
   readonly catalog?: CatalogFacet;
   readonly history?: HistoryFacet;
+  readonly stream?: StreamFacet;
 }
 
 /** 一份 venue manifest。 */

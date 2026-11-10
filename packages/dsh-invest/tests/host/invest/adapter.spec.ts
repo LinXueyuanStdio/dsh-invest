@@ -43,6 +43,26 @@ describe('investSources ← ctx.invest', () => {
     expect(registry.signature()).not.toBe(afterProvide);
   });
 
+  it('manifest 的 stream 切面让旧元数据报 capabilities.stream=true', () => {
+    const { registry, runtime } = wire();
+    const base = sampleManifest();
+    runtime.provideVenue(sampleManifest({
+      facets: {
+        ...base.facets,
+        stream: {
+          caps: { channels: ['bars'], connKey: () => 'sse#public' },
+          connect: async () => ({
+            ready: Promise.resolve(),
+            subscribe: () => {},
+            frames: (async function* () {})(),
+            close: async () => {},
+          }),
+        },
+      },
+    }));
+    expect(registry.list()[0]!.venue?.capabilities?.stream).toBe(true);
+  });
+
   it('replace 与 dispose 都推进签名，dispose 后旧表清空', () => {
     const { registry, runtime } = wire();
     const handle = runtime.provideVenue(sampleManifest());

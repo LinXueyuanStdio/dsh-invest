@@ -17,7 +17,7 @@
 
 import { InvestError } from '../../shared/invest/errors.ts';
 import type { MarketKey } from '../../shared/invest/identity.ts';
-import type { VenueManifest } from '../../shared/invest/manifest.ts';
+import type { StreamFacet, VenueManifest } from '../../shared/invest/manifest.ts';
 import { projectVenueInfo, type VenueInfo } from '../../shared/invest/projection.ts';
 import { validateManifest, type ExistingVenue, type ValidatedManifest } from '../../shared/invest/validation.ts';
 import type { SourceRegistration } from '../sources/registry.ts';
@@ -50,6 +50,10 @@ export interface InvestRuntime {
   legacySources(): readonly SourceRegistration[];
   /** 当前占用的 venue id（旧注册表的撞车检查读它）。 */
   ids(): readonly string[];
+  /** 一个 venue 的长连接切面；没有 stream 切面时 undefined。 */
+  streamOf(venue: string): StreamFacet | undefined;
+  /** 当前带 stream 切面的 venue id（Hub 用）。 */
+  streamIds(): readonly string[];
   /** 单调递增；任何注册/替换/撤销/释放都 +1，旧表的缓存签名读它。 */
   revision(): number;
   /** 诊断计数。 */
@@ -129,6 +133,17 @@ function snapshotManifest(manifest: VenueManifest): VenueManifest {
               ...(manifest.facets.catalog.caps.markets === undefined
                 ? {}
                 : { markets: [...manifest.facets.catalog.caps.markets] }),
+            },
+          },
+        }),
+      ...(manifest.facets.stream === undefined
+        ? {}
+        : {
+          stream: {
+            ...manifest.facets.stream,
+            caps: {
+              ...manifest.facets.stream.caps,
+              channels: [...manifest.facets.stream.caps.channels],
             },
           },
         }),
@@ -273,11 +288,23 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
     },
 
     legacySources() {
-      return [...entries.values()].map((entry) => entry.source);
+      return [...entries.values()].map((entry) => entry.manifest.facets.stream === undefined
+        ? entry.source
+        : { ...entry.source, streamCapable: true });
     },
 
     ids() {
       return [...entries.keys()];
+    },
+
+    streamOf(venue) {
+      return entries.get(venue)?.manifest.facets.stream;
+    },
+
+    streamIds() {
+      return [...entries.values()]
+        .filter((entry) => entry.manifest.facets.stream !== undefined)
+        .map((entry) => entry.manifest.id);
     },
 
     revision() {
