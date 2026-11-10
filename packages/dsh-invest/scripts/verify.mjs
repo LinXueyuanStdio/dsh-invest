@@ -984,6 +984,12 @@ if (!(await exists(pineClientPath))) {
   );
 
   for (const entry of pinePkg.files ?? []) {
+    // 通配条目不是字面路径；至少验证它的目录与一个实际文件存在。
+    if (entry.includes('*')) {
+      const dir = entry.slice(0, entry.indexOf('*'));
+      check(await exists(new URL(`${dir}en.json`, PINE_ROOT)), `pine files 通配条目有匹配(${entry})`);
+      continue;
+    }
     check(await exists(new URL(entry, PINE_ROOT)), `pine files 条目存在(${entry})`);
   }
 
