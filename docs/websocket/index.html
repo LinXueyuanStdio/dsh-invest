@@ -2343,7 +2343,7 @@ export default class InvestMarketService extends TypertRemoteService {
 </div>
 
 <h3>22.0 M2 已实现的路由端点</h3>
-<p><code>GET /dsh-invest/router/catalog</code> 与 <code>GET /dsh-invest/router/history</code> 读合并视图，返回 <code>{ ok, data, asOf }</code> / <code>{ ok:false, code, message }</code>；<code>stale</code> 只做载荷标记。旧的 <code>/data/:venue/*</code> 保持。Remote 流、Hub slot、journal/snapshot 仍在 M3/M4。</p>
+<p><code>GET /dsh-invest/router/catalog</code> 与 <code>GET /dsh-invest/router/history</code> 读合并视图，返回 <code>{ ok, data, asOf }</code> / <code>{ ok:false, code, message }</code>；<code>stale</code> 只做载荷标记。旧的 <code>/data/:venue/*</code> 保持。Remote 流暂缓（保留 <code>/dsh-invest/stream</code> 作为传输）；journal/snapshot 属后续版本。</p>
 
 <h3>22.1 生命周期与半残状态</h3>
 <div class="table-scroll">
