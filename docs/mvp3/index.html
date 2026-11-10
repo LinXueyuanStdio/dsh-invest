@@ -1265,6 +1265,17 @@ signature() =&gt; `${ownRevision}:${runtime.revision()}`
 // 撞车：runtime 用 registry.directEntries() 查重；registry 用 runtime.ids() 查重</code></pre>
       <p class="small muted">M1 之后，<code>projectSource</code> 是唯一知道旧 <code>SourceRegistration</code> 形状的代码；它在 M5 被删除。这也是为什么 M0 必须先有 <code>marketKey()</code>：投影要把 manifest 的 <code>markets</code> 折成旧表的 <code>id</code> / <code>marketType</code>；<code>connKey</code> 属于 M3 的 <code>stream</code> 切面，不在 M1。</p>
 
+      <h3>12.1.1 M2 路由器端点（已实现）</h3>
+      <p>两条新的 unary 路由读的是<strong>合并视图</strong>（已迁移 manifest 的投影 + 迁移期直接注册的源），旧的 <code>/data/:venue/*</code> 一行不变：</p>
+      <pre class="code-block"><code>GET /dsh-invest/router/catalog?venue=&amp;market=
+GET /dsh-invest/router/history?instrument=sse:510050&amp;timeframe=1d&amp;from=&amp;to=&amp;limit=
+
+// 成功
+{ "ok": true, "data": { "venue": "sse", "bars": [...] }, "asOf": 1730000000000 }
+// 失败（数据面封闭码表；stale 是载荷标记，不是错误）
+{ "ok": false, "code": "not-covered", "message": "..." }</code></pre>
+      <p class="small muted">状态码：<code>bad-args</code> 400 / <code>not-covered</code> 404 / <code>rate-limited</code> 429 / <code>cancelled</code> 499 / <code>upstream-error</code> 502。Router 只选源与折信封；取数、缓存、单飞仍在 <code>HostFeed</code>。Remote 流与 Hub slot 属于 M3/M4。</p>
+
       <h3>12.2 风险与缓解</h3>
       <div class="table-wrap">
         <table>
