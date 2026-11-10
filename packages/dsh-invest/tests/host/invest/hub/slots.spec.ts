@@ -58,4 +58,20 @@ describe('SlotTable', () => {
     const b = await table2.subscribe('x#public', [spec('b')]);
     expect(() => b.stop()).not.toThrow();
   });
+
+  it('onDriver 在 ready 后调用；closeAll 关闭所有 slot', async () => {
+    const one = driver();
+    const seen: string[] = [];
+    const table = createSlotTable({
+      connect: async () => one,
+      port: {} as never,
+      schedule: () => () => {},
+      onDriver: (key) => seen.push(key),
+    });
+    const a = await table.subscribe('x#public', [spec('a')]);
+    expect(seen).toEqual(['x#public']);
+    await table.closeAll();
+    expect(one.close).toHaveBeenCalledTimes(1);
+    a.stop();
+  });
 });
