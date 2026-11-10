@@ -83,9 +83,75 @@ export interface InvestRuntimeOptions {
 
 /** 一条已注册的条目。 */
 interface Entry {
+  /** 注册时的快照；provider 之后改自己的对象不会影响这里。 */
   readonly manifest: VenueManifest;
   readonly marketKeys: readonly MarketKey[];
   readonly source: SourceRegistration;
+  /** 注册时算好；`venues()` 直接返回它，避免每次重算与投影漂移。 */
+  readonly info: VenueInfo;
+}
+
+/**
+ * 注册时对 manifest 做一层**数据快照**。
+ *
+ * 函数（切面的 `fetch` / `list` / `classifyError`）保持引用——它们不是数据，
+ * 复制没有意义；被复制的是会被 `venues()` / `legacySources()` 读到的对象与数组
+ * （display、markets、clock、caps）。这样 provider 在注册后改自己的 manifest
+ * 不会让两份投影各说各话；要改就走 `replace`。
+ * @param manifest - 已校验的 manifest。
+ * @returns 数据层独立的副本。
+ */
+function snapshotManifest(manifest: VenueManifest): VenueManifest {
+  const clock = (value: NonNullable<VenueManifest['markets'][number]['clock']>) => ({
+    ...value,
+    sessions: value.sessions.map((session) => ({ ...session })),
+    holidays: [...(value.holidays ?? [])],
+  });
+  return {
+    ...manifest,
+    display: { ...manifest.display },
+    ...(manifest.description === undefined ? {} : { description: { ...manifest.description } }),
+    ...(manifest.links === undefined ? {} : { links: manifest.links.map((link) => ({ ...link })) }),
+    ...(manifest.aliases === undefined ? {} : { aliases: [...manifest.aliases] }),
+    markets: manifest.markets.map((market) => ({
+      ...market,
+      display: { ...market.display },
+      ...(market.clock === undefined ? {} : { clock: clock(market.clock) }),
+    })),
+    facets: {
+      ...(manifest.facets.catalog === undefined
+        ? {}
+        : {
+          catalog: {
+            ...manifest.facets.catalog,
+            caps: {
+              ...manifest.facets.catalog.caps,
+              ...(manifest.facets.catalog.caps.markets === undefined
+                ? {}
+                : { markets: [...manifest.facets.catalog.caps.markets] }),
+            },
+          },
+        }),
+      ...(manifest.facets.history === undefined
+        ? {}
+        : {
+          history: {
+            ...manifest.facets.history,
+            caps: {
+              ...manifest.facets.history.caps,
+              ...(manifest.facets.history.caps.markets === undefined
+                ? {}
+                : { markets: [...manifest.facets.history.caps.markets] }),
+              timeframes: [...manifest.facets.history.caps.timeframes],
+              adjust: [...manifest.facets.history.caps.adjust],
+              ...(manifest.facets.history.caps.notCoveredStatus === undefined
+                ? {}
+                : { notCoveredStatus: [...manifest.facets.history.caps.notCoveredStatus] }),
+            },
+          },
+        }),
+    },
+  };
 }
 
 const FEATURES = Object.freeze([
@@ -125,11 +191,15 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
       known.push({ id: one.manifest.id, markets: one.marketKeys });
       validated.push(one);
     }
-    return validated.map((one) => ({
-      manifest: one.manifest,
-      marketKeys: one.marketKeys,
-      source: projectSource(one.manifest),
-    }));
+    return validated.map((one) => {
+      const manifest = snapshotManifest(one.manifest);
+      return {
+        manifest,
+        marketKeys: one.marketKeys,
+        source: projectSource(manifest),
+        info: projectVenueInfo(manifest),
+      };
+    });
   };
 
   const removeEntry = (entry: Entry): void => {
@@ -183,11 +253,12 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
             'invalid-manifest',
           );
         }
-        const source = projectSource(validated.manifest);
+        const manifest = snapshotManifest(validated.manifest);
         const replaced: Entry = {
-          manifest: validated.manifest,
+          manifest,
           marketKeys: validated.marketKeys,
-          source,
+          source: projectSource(manifest),
+          info: projectVenueInfo(manifest),
         };
         entries.set(replaced.manifest.id, replaced);
         current = replaced;
@@ -198,7 +269,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
     },
 
     venues() {
-      return [...entries.values()].map((entry) => projectVenueInfo(entry.manifest));
+      return [...entries.values()].map((entry) => entry.info);
     },
 
     legacySources() {
