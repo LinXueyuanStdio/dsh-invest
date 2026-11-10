@@ -1777,6 +1777,11 @@ export function createInvestHandler(
          */
         lake: { ...lakeStats().snapshot(), ...(extras?.lakeFace?.() ?? {}) },
         ...(extras?.executorFactories === undefined ? {} : { executorFactories: extras.executorFactories() }),
+        /*
+         * Hub 的账本（topic/slot 数、dropped）。没有它，「现在一共几条上游、谁在丢帧」
+         * 只能靠抓包；它是 mvp3 §10.5 要求的唯一可观测出口。
+         */
+        ...(extras?.hubStats === undefined ? {} : { hub: extras.hubStats() }),
         note: '预览版本:阶段模型 + 宿主行情缓存(/data/:venue/bars,进程内、不落盘)。',
       });
       return;

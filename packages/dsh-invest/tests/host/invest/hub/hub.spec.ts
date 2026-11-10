@@ -156,4 +156,46 @@ describe('InvestHub', () => {
     expect(seen).toBe(openSocket);
     await hub.dispose();
   });
+
+  it('退避按 1s/2s/4s 增长；全部退订后定时器不再重连', async () => {
+    const queue = frameQueue();
+    const driver = {
+      ready: Promise.resolve(),
+      subscribe: vi.fn(),
+      unsubscribe: vi.fn(),
+      frames: queue.frames,
+      close: vi.fn(async () => { queue.end(); }),
+    };
+    let calls = 0;
+    const connect = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) return driver;
+      throw new Error('down');
+    });
+    const facet = { caps: { channels: ['bars'] as const, connKey: () => 'x#public' }, connect };
+    const delays: number[] = [];
+    const timers: Array<() => void> = [];
+    const hub = createInvestHub({
+      streamOf: () => facet,
+      port: {} as never,
+      schedule: (fn, ms) => { delays.push(ms); timers.push(fn); return () => {}; },
+    });
+    const sub = await hub.subscribe('x', spec('t1'), { push: () => {} });
+
+    queue.end();
+    await vi.waitFor(() => expect(delays).toEqual([1000]));
+    timers[0]!();
+    await vi.waitFor(() => expect(delays).toHaveLength(2));
+    expect(delays[1]).toBe(2000);
+    timers[1]!();
+    await vi.waitFor(() => expect(delays).toHaveLength(3));
+    expect(delays[2]).toBe(4000);
+
+    sub.stop();
+    const before = connect.mock.calls.length;
+    timers[2]!();
+    await new Promise((resolve) => { setTimeout(resolve, 10); });
+    expect(connect.mock.calls.length).toBe(before);
+    await hub.dispose();
+  });
 });
