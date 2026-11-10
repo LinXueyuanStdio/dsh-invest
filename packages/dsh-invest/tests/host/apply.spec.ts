@@ -394,6 +394,26 @@ describe('invest 注册面', () => {
     fake.disposeAll();
   });
 
+  it('apply 暴露 /router/*；feed/目录缺席时 502 而不是让旧分派回 404', async () => {
+    const fake = fakeCtx(false);
+    apply(fake as never);
+    const route = fake.routes.find((one) => one.path === '/dsh-invest')!;
+    const res = { statusCode: 0, headers: {} as Record<string, string>, body: '' };
+    await route.handler(
+      { method: 'GET', url: '/router/catalog', headers: {}, socket: { remoteAddress: '127.0.0.1' } },
+      {
+        set statusCode(value: number) { res.statusCode = value; },
+        get statusCode() { return res.statusCode; },
+        setHeader(name: string, value: string) { res.headers[name] = value; },
+        end(body?: string) { res.body = body ?? ''; },
+      },
+    );
+    // 没有注册任何源：Router 分支必须回答 not-covered，而不是让旧分派回 not-found。
+    expect(res.statusCode).toBe(404);
+    expect(JSON.parse(res.body).code).toBe('not-covered');
+    fake.disposeAll();
+  });
+
   it('apply 的 taken 接线让运行时拒绝与直接注册撞 id 的 manifest', () => {
     const fake = fakeCtx(false);
     apply(fake as never);
