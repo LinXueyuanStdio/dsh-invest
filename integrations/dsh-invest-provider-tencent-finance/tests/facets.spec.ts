@@ -1,0 +1,198 @@
+/**
+ * facets：周期映射、请求 URL、窗口裁剪、分类器与目录。
+ *
+ * `parseTencent` 的推导（日线 key `qfqday`/`day`、分钟 key `m5`）由
+ * `parse.spec.ts` 钉住；这里只关心切面交给上游的 URL 与交给核心的 `Bar`。
+ * @module tests/facets
+ */
+
+import { describe, expect, it } from 'vitest';
+import type { FetchJson } from 'dsh-invest';
+import { BASE_URL } from '../src/shared/descriptor.ts';
+import {
+  tencentAccepts,
+  tencentCatalogFacet,
+  tencentHistoryFacet,
+  tencentMarkets,
+} from '../src/host/facets.ts';
+import { parseTencent } from '../src/host/parse.ts';
+
+const WINDOW = {
+  from: Date.parse('2026-09-20T00:00:00Z'),
+  to: Date.parse('2026-10-21T00:00:00Z'),
+  limit: 40,
+};
+
+type Timeframe = '1m' | '5m' | '15m' | '30m' | '60m' | '1d' | '1w' | '1M';
+
+/** 最小可解析响应（URL 断言只需要 parse 不抛）。 */
+const DAY_BODY = {
+  code: 0,
+  data: { sh600519: { qfqday: [['2026-10-20', '1', '1', '1', '1', '1']] } },
+};
+const MINUTE_BODY = {
+  code: 0,
+  data: { sh600519: { m5: [['202610201500', '1', '1', '1', '1', '1', {}, '1']] } },
+};
+
+/** 固定响应的出站面，记下 URL。 */
+function stub(body: unknown, status = 200): { fetchJson: FetchJson; calls: string[] } {
+  const calls: string[] = [];
+  return {
+    calls,
+    fetchJson: async (url) => {
+      calls.push(url);
+      return { status, body };
+    },
+  };
+}
+
+/** 调一次 history 切面，返回 Bar[]。 */
+async function fetchBars(
+  fetchJson: FetchJson,
+  options: { symbol?: string; timeframe?: Timeframe; base?: string; from?: number; to?: number; limit?: number } = {},
+) {
+  const page = await tencentHistoryFacet(options.base).fetch({
+    series: {
+      venue: 'tencent',
+      family: 'stock',
+      symbol: options.symbol ?? '600519',
+      timeframe: options.timeframe ?? '1d',
+      adjust: 'qfq',
+    },
+    from: options.from ?? WINDOW.from,
+    to: options.to ?? WINDOW.to,
+    limit: options.limit ?? WINDOW.limit,
+  }, { fetchJson });
+  return page.bars;
+}
+
+describe('tencent facets', () => {
+  it('声明八档契约周期、320 根上限、qfq', () => {
+    const caps = tencentHistoryFacet().caps;
+    expect(caps.timeframes).toEqual(['1m', '5m', '15m', '30m', '60m', '1d', '1w', '1M']);
+    expect(caps.pageSize).toBe(320);
+    expect(caps.adjust).toEqual(['qfq']);
+    expect(caps.notCoveredStatus).toEqual([]);
+  });
+
+  it('声明 A 股连续竞价时钟（午休两段）', () => {
+    expect(tencentMarkets()[0]!.clock).toMatchObject({
+      timezone: 'Asia/Shanghai',
+      sessions: [
+        { open: '09:30', close: '11:30' },
+        { open: '13:00', close: '15:00' },
+      ],
+    });
+    expect(tencentMarkets()[0]!.clock?.holidays).toContain('2026-10-01');
+  });
+
+  it('accepts 只认 A 股形状', () => {
+    expect(tencentAccepts('600519')).toBe(true);
+    expect(tencentAccepts('sh600519')).toBe(true);
+    expect(tencentAccepts('BTCUSDT')).toBe(false);
+  });
+
+  it('日线请求带 UTC 日期、qfq、根数,并归一化代码', async () => {
+    const { calls, fetchJson } = stub(DAY_BODY);
+    await fetchBars(fetchJson);
+    expect(calls[0]).toBe(
+      `${BASE_URL}/appstock/app/fqkline/get?param=sh600519,day,2026-09-20,2026-10-21,40,qfq`,
+    );
+  });
+
+  it('周/月线用 week/month', async () => {
+    const { calls, fetchJson } = stub(DAY_BODY);
+    await fetchBars(fetchJson, { timeframe: '1w' });
+    await fetchBars(fetchJson, { timeframe: '1M' });
+    expect(calls[0]).toContain(',week,');
+    expect(calls[1]).toContain(',month,');
+  });
+
+  it('分钟请求走 mkline,并忽略 from/to', async () => {
+    const { calls, fetchJson } = stub(MINUTE_BODY);
+    await fetchBars(fetchJson, { timeframe: '5m' });
+    expect(calls[0]).toBe(`${BASE_URL}/appstock/app/kline/mkline?param=sh600519,m5,,40`);
+    expect(calls[0]).not.toContain('2026-');
+  });
+
+  it('坏 ticker 在请求前就抛', async () => {
+    const { calls, fetchJson } = stub({ code: 0, data: {} });
+    await expect(fetchBars(fetchJson, { symbol: 'BTCUSDT' })).rejects.toThrow(/不是 A 股/);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('不支持的周期在请求前就抛', async () => {
+    const { calls, fetchJson } = stub({ code: 0, data: {} });
+    await expect(fetchBars(fetchJson, { timeframe: '1q' as never })).rejects.toThrow(/不支持周期 1q/);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('baseUrl 可注入(测试/代理镜像)', async () => {
+    const { calls, fetchJson } = stub(DAY_BODY);
+    await fetchBars(fetchJson, { base: 'https://mirror.test' });
+    expect(calls[0]).toMatch(/^https:\/\/mirror\.test\/appstock\//);
+  });
+
+  it('结果翻成 Bar:eventTime 是 UTC 零点,成交额进 amount', async () => {
+    const { fetchJson } = stub({
+      code: 0,
+      data: {
+        sh600519: {
+          qfqday: [['2026-10-20', '1321.01', '1331.88', '1335.00', '1316.14', '34136']],
+        },
+      },
+    });
+    const bars = await fetchBars(fetchJson);
+    expect(bars[0]).toMatchObject({ open: 1321.01, close: 1331.88, high: 1335, low: 1316.14 });
+    expect(bars[0]!.eventTime).toBe(Date.parse('2026-10-20T00:00:00Z'));
+  });
+
+  it('parse 对空/坏的 data 报可读错误(切面原样透出)', () => {
+    expect(() => parseTencent({ code: 0, data: {} })).toThrow(/没有数据/);
+    expect(() => parseTencent({ code: 0, data: { sh600519: {} } })).toThrow(/没有数据/);
+    expect(() => parseTencent({ code: 0 })).toThrow(/没有数据/);
+  });
+
+  it('HTTP 429 / 5xx 分类', () => {
+    const classify = tencentHistoryFacet().classifyError!;
+    expect(classify(Object.assign(new Error('x'), { status: 429 }))).toBe('rate-limited');
+    expect(classify(Object.assign(new Error('x'), { status: 500 }))).toBe('upstream-error');
+    expect(classify(new Error('别的东西'))).toBeUndefined();
+  });
+
+  it('非 2xx 折成带状态码的错误', async () => {
+    const { fetchJson } = stub(null, 503);
+    const error = await fetchBars(fetchJson).then(() => undefined, (reason: unknown) => reason);
+    expect((error as Error).message).toMatch(/503/);
+  });
+});
+
+describe('标的目录', () => {
+  it('catalog 用目录端点,把股票折成裸代码并带上中文名', async () => {
+    const requests: string[] = [];
+    const symbols = await tencentCatalogFacet('https://catalog.test').list('stock', {
+      fetchJson: async (url) => {
+        requests.push(url);
+        return {
+          status: 200,
+          body: {
+            code: 0,
+            data: {
+              total: 2,
+              rank_list: [
+                { code: 'sh600519', name: '贵州茅台', stock_type: 'GP-A' },
+                { code: 'sz000001', name: '平安银行', stock_type: 'GP-A' },
+              ],
+            },
+          },
+        };
+      },
+    });
+    expect(requests[0]).toMatch(/^https:\/\/catalog\.test\/cgi\/cgi-bin\/rank\/hs\/getBoardRankList\?/);
+    expect(symbols).toEqual([
+      { ticker: '600519', description: '贵州茅台', type: 'stock', mintick: 0.01 },
+      { ticker: '000001', description: '平安银行', type: 'stock', mintick: 0.01 },
+    ]);
+  });
+});

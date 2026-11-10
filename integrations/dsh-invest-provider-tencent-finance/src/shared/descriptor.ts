@@ -27,13 +27,5 @@ export const SOURCE_DESCRIPTION = {
  */
 export const BASE_URL = 'https://ifzq.gtimg.cn';
 
-/**
- * 支持的 Vela 周期。
- *
- * 腾讯只有 `m1/m5/m15/m30/m60` 与 `day/week/month` —— **没有 4 小时**。
- * 写进来会让周期选择器出现一个点了就报错的档位。
- */
-export const TIMEFRAMES = ['1', '5', '15', '30', '60', 'D', 'W', 'M'] as const;
-
 /** 单次请求的根数上限:腾讯一次最多给约 320 根。 */
 export const MAX_LIMIT = 320;

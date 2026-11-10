@@ -12,18 +12,17 @@
  * @module dsh-invest-provider-tencent-finance
  */
 
+import type { InvestHostCtx } from 'dsh-invest';
 import { tencentDetailProvider } from './host/detail.ts';
 import { createTencentStockDriver } from './host/lake.ts';
-import { tencentVenue } from './host/venue.ts';
-import {
-  SOURCE_DESCRIPTION,
-  SOURCE_ID,
-  SOURCE_LABEL,
-} from './shared/descriptor.ts';
-import { registerAll, type CtxLike } from './shared/register.ts';
+import { registerAll } from './shared/register.ts';
+import { tencentManifests } from './shared/manifest.ts';
 
 /** 插件名(宿主 loader 诊断用)。 */
 export const name = 'dsh-invest-provider-tencent-finance';
+
+/** 注册面是静态依赖；湖/详情仍各自动态注入（它们可以缺席）。 */
+export const inject = ['invest'];
 
 /**
  * 插件入口。
@@ -31,19 +30,12 @@ export const name = 'dsh-invest-provider-tencent-finance';
  * 两个面各自动态注入、各自告警:任何一个服务缺席都不该把宿主启动链拖下去。
  * @param ctx - 宿主插件 context。
  */
-export function apply(ctx: CtxLike): void {
+export function apply(ctx: InvestHostCtx): void {
+  // 行情源：一份 manifest（catalog + history），注册随 provider fiber 撤销。
+  ctx.effect(() => ctx.invest.provideVenues(tencentManifests()), 'tencent:venues');
+
+  // 湖驱动与详情 provider 仍是旧服务面；两者各自动态注入、缺席只告警。
   registerAll(ctx, {
-    sources: [{
-      descriptor: {
-        id: SOURCE_ID,
-        label: SOURCE_LABEL,
-        description: SOURCE_DESCRIPTION,
-        assetClass: 'equity',
-        marketType: 'stock',
-        order: 10,
-      },
-      venue: tencentVenue(),
-    }],
     lakeDrivers: [(http) => createTencentStockDriver(http)],
     details: [tencentDetailProvider()],
   });

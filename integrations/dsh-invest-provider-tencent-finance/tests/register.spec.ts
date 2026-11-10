@@ -7,7 +7,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { tencentVenue } from '../src/host/venue.ts';
+import type { Venue } from 'dsh-invest';
 import { registerSource, type CtxLike, type SourceRegistrationLike } from '../src/shared/register.ts';
 
 /** 一个最小的源描述。 */
@@ -20,7 +20,15 @@ const source: SourceRegistrationLike = {
     marketType: 'stock',
     order: 10,
   },
-  venue: tencentVenue(),
+  venue: {
+    id: 'tencent',
+    provider: 'tencent',
+    timeframes: ['D'],
+    maxLimit: 320,
+    notCoveredStatus: [],
+    request: () => ({ url: 'https://example.test' }),
+    parse: () => [],
+  } satisfies Venue,
 };
 
 afterEach(() => {
