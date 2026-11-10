@@ -53,6 +53,8 @@ let ctx: ReturnType<typeof fakeCtx> | undefined;
 function fakeCtx(hasOrigin = true) {
   const routes: Route[] = [];
   const cleanups: Array<() => void> = [];
+  /** apply 提供过的服务键（顺序即调用顺序）。 */
+  const provided: string[] = [];
   const webServer = {
     register(route: Route): () => void {
       routes.push(route);
@@ -77,7 +79,8 @@ function fakeCtx(hasOrigin = true) {
       }
       return { dispose() { /* 子 fiber 的清理由 apply 的清理链负责 */ } };
     },
-    provide(): void { /* 服务面不是这条用例的对象 */ },
+    provide(name: string): void { provided.push(name); },
+    provided,
     routes,
     /** 跑 apply 登记的全部清理;重复调用是空操作。 */
     disposeAll(): void {
@@ -364,5 +367,15 @@ describe('actionFaceOf', () => {
       ok: false,
       code: 'stale-revision',
     });
+  });
+});
+
+describe('invest 注册面', () => {
+  it('apply 提供 ctx.invest', () => {
+    // 不需要端点记录：没有 getOrigin 的老宿主路径照样提供全部服务面。
+    const fake = fakeCtx(false);
+    apply(fake as never);
+    expect(fake.provided).toContain('invest');
+    fake.disposeAll();
   });
 });
