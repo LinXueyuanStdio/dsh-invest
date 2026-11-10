@@ -397,6 +397,14 @@ describe('invest 注册面', () => {
     fake.disposeAll();
   });
 
+  it('/health 带上 Hub 统计（/router/hub 之外的诊断入口）', async () => {
+    const fake = fakeCtx(false);
+    apply(fake as never);
+    const res = await callRoute(fake.routes, '/health');
+    expect(JSON.parse(res.body).hub).toEqual({ topics: [], slots: [] });
+    fake.disposeAll();
+  });
+
   it('apply 注册了 Hub 的浏览器通道 /dsh-invest/stream', () => {
     const fake = fakeCtx(false);
     apply(fake as never);
