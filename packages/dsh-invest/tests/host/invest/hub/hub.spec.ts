@@ -94,4 +94,49 @@ describe('InvestHub', () => {
     await hub.dispose();
     expect(driver.close).toHaveBeenCalledTimes(1);
   });
+
+  it('帧流结束后按退避重连；同一 connKey 只有一条重连链', async () => {
+    const queues: ReturnType<typeof frameQueue>[] = [];
+    const drivers: Array<{ subscribe: ReturnType<typeof vi.fn> }> = [];
+    const connect = vi.fn(async () => {
+      const q = frameQueue();
+      queues.push(q);
+      const d = {
+        ready: Promise.resolve(),
+        subscribe: vi.fn(),
+        unsubscribe: vi.fn(),
+        frames: q.frames,
+        close: vi.fn(async () => { q.end(); }),
+      };
+      drivers.push(d);
+      return d;
+    });
+    const facet = { caps: { channels: ['bars'] as const, connKey: () => 'x#public' }, connect };
+    const retries: Array<() => void> = [];
+    const states: string[] = [];
+    const hub = createInvestHub({
+      streamOf: () => facet,
+      port: {} as never,
+      schedule: (fn) => { retries.push(fn); return () => {}; },
+    });
+    const a: unknown[] = [];
+    const b: unknown[] = [];
+    const sa = await hub.subscribe('x', spec('t1'), { push: (f) => a.push(f), status: (s) => states.push(s) });
+    const sb = await hub.subscribe('x', spec('t2'), { push: (f) => b.push(f) });
+    expect(connect).toHaveBeenCalledTimes(1);
+
+    queues[0]!.end();
+    await vi.waitFor(() => expect(states).toContain('retrying'));
+    // 两个订阅者共用一条 slot：只排一次重连。
+    expect(retries).toHaveLength(1);
+    retries[0]!();
+    await vi.waitFor(() => expect(connect).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(drivers[1]!.subscribe).toHaveBeenCalledTimes(2));
+
+    queues[1]!.push({ kind: 'frame', key: 't1', payload: 1 });
+    await vi.waitFor(() => expect(a).toHaveLength(1));
+
+    sa.stop(); sb.stop();
+    await hub.dispose();
+  });
 });

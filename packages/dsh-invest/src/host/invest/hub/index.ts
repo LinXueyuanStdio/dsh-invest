@@ -48,6 +48,9 @@ export interface InvestHub {
  */
 export function createInvestHub(options: InvestHubOptions): InvestHub {
   const pool: BroadcastPool = createBroadcastPool();
+  let disposed = false;
+  /** connKey → 退避状态；一个 slot 只允许一条待重连链。 */
+  const retries = new Map<string, { cancel?: () => void; attempt: number }>();
   /** connKey → facet；slot 的 connect 只拿到 init，需要从这里反查。 */
   const facets = new Map<string, StreamFacet>();
 
@@ -62,11 +65,34 @@ export function createInvestHub(options: InvestHubOptions): InvestHub {
       }
       return facet.connect(init);
     },
-    onDriver: (_connKey, driver) => {
-      // 帧泵的生命周期跟着连接走；迭代结束/抛错都只影响状态，不在这里重连。
-      void pumpDriver(driver, pool).catch(() => pool.status('down'));
+    onDriver: (connKey, driver) => {
+      // 帧泵结束时进入该 slot 的退避链；不在这里直接重连，保证一条连接一条链。
+      void pumpDriver(driver, pool)
+        .then(() => retryLater(connKey))
+        .catch(() => retryLater(connKey));
     },
   });
+
+  /** 帧泵结束后的退避；同一 connKey 已有待执行的链就直接返回。 */
+  const retryLater = (connKey: string): void => {
+    if (disposed || slots.refs(connKey) <= 0) return;
+    pool.status('retrying');
+    const state = retries.get(connKey) ?? { attempt: 0 };
+    if (state.cancel !== undefined) return;
+    const delay = Math.min(30_000, 1_000 * 2 ** state.attempt);
+    state.cancel = options.schedule(() => {
+      state.cancel = undefined;
+      if (disposed || slots.refs(connKey) <= 0) return;
+      void slots.reconnect(connKey).then(() => {
+        state.attempt = 0;
+        pool.status('live');
+      }).catch(() => {
+        state.attempt += 1;
+        retryLater(connKey);
+      });
+    }, delay);
+    retries.set(connKey, state);
+  };
 
   return {
     async subscribe(venue, spec, sink, topic = {}) {
@@ -106,6 +132,9 @@ export function createInvestHub(options: InvestHubOptions): InvestHub {
     },
 
     dispose() {
+      disposed = true;
+      for (const state of retries.values()) state.cancel?.();
+      retries.clear();
       return slots.closeAll();
     },
   };

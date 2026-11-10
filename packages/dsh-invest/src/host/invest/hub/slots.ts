@@ -32,6 +32,10 @@ export interface SlotOptions {
 export interface SlotTable {
   subscribe(connKey: string, specs: readonly StreamSpec[]): Promise<{ stop(): void }>;
   stats(): readonly SlotStats[];
+  /** 当前引用数；重连前 Hub 用它判断还有没有人要。 */
+  refs(connKey: string): number;
+  /** 断开旧驱动、按当前 spec 集合重连一次（Hub 的退避链调用）。 */
+  reconnect(connKey: string): Promise<ConnectionDriver | undefined>;
   /** 关闭全部 slot（Hub 释放时调用）。 */
   closeAll(): Promise<void>;
 }
@@ -39,8 +43,9 @@ export interface SlotTable {
 /** 一条 slot。 */
 interface Slot {
   readonly connKey: string;
-  readonly driver: ConnectionDriver;
-  readonly controller: AbortController;
+  driver: ConnectionDriver;
+  controller: AbortController;
+  readonly specs: Map<string, StreamSpec>;
   refs: number;
   closing: boolean;
   cancelClose?: () => void;
@@ -64,7 +69,7 @@ export function createSlotTable(options: SlotOptions): SlotTable {
         const controller = new AbortController();
         const driver = await options.connect({ connKey, specs, port: options.port, signal: controller.signal });
         await driver.ready;
-        slot = { connKey, driver, controller, refs: 0, closing: false };
+        slot = { connKey, driver, controller, specs: new Map(), refs: 0, closing: false };
         slots.set(connKey, slot);
         options.onDriver?.(connKey, driver);
       } else if (slot.cancelClose !== undefined) {
@@ -75,7 +80,10 @@ export function createSlotTable(options: SlotOptions): SlotTable {
       }
 
       slot.refs += 1;
-      for (const spec of specs) slot.driver.subscribe(spec);
+      for (const spec of specs) {
+        slot.specs.set(spec.key, spec);
+        slot.driver.subscribe(spec);
+      }
 
       const subscribed = slot;
       let active = true;
@@ -84,7 +92,10 @@ export function createSlotTable(options: SlotOptions): SlotTable {
           if (!active) return;
           active = false;
           subscribed.refs -= 1;
-          for (const spec of specs) subscribed.driver.unsubscribe?.(spec);
+          for (const spec of specs) {
+            subscribed.specs.delete(spec.key);
+            subscribed.driver.unsubscribe?.(spec);
+          }
           if (subscribed.refs > 0 || subscribed.closing) return;
           subscribed.closing = true;
           subscribed.cancelClose = options.schedule(() => {
@@ -105,6 +116,29 @@ export function createSlotTable(options: SlotOptions): SlotTable {
         refs: slot.refs,
         closing: slot.closing,
       }));
+    },
+
+    refs(connKey) {
+      return slots.get(connKey)?.refs ?? 0;
+    },
+
+    async reconnect(connKey) {
+      const slot = slots.get(connKey);
+      if (slot === undefined) return undefined;
+      slot.cancelClose?.();
+      slot.cancelClose = undefined;
+      slot.closing = false;
+      slot.controller.abort();
+      await slot.driver.close().catch(() => {});
+      if (slots.get(connKey) !== slot) return undefined;
+      const controller = new AbortController();
+      const driver = await options.connect({ connKey, specs: [...slot.specs.values()], port: options.port, signal: controller.signal });
+      await driver.ready;
+      for (const spec of slot.specs.values()) driver.subscribe(spec);
+      slot.driver = driver;
+      slot.controller = controller;
+      options.onDriver?.(connKey, driver);
+      return driver;
     },
 
     async closeAll() {
