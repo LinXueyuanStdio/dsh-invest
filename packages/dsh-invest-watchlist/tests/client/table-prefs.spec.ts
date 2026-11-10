@@ -190,7 +190,7 @@ describe('呈现偏好 store(同页两个表面共享)', () => {
   });
 
   it('setTablePrefs 与最新值合并、归一化,并且一次写盘', () => {
-    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+    const setItem = vi.spyOn(localStorage, 'setItem');
     try {
       setTablePrefs({ fullNames: true });
       // 第二次只改工具栏顺序:fullNames 是**上一次写入之后**的值,不是默认值。

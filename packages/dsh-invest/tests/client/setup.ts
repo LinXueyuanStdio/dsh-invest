@@ -45,3 +45,25 @@ class SilentWebSocket {
 
 (globalThis as { WebSocket?: unknown }).WebSocket = SilentWebSocket;
 
+/*
+ * Node 25 自带一个全局 localStorage（在 `--localstorage-file` 缺路径时只有空壳，
+ * 连 `clear` 都没有），而且会比 jsdom 的那份先挂在 global 上。测试需要的是
+ * 可用的存储：优先用 jsdom 实现，没有就补一个内存版。
+ */
+if (typeof (globalThis as { localStorage?: { clear?: unknown } }).localStorage?.clear !== 'function') {
+  const fromWindow = typeof window === 'undefined' ? undefined : window.localStorage;
+  const store = new Map<string, string>();
+  const memory = {
+    get length() { return store.size; },
+    clear() { store.clear(); },
+    getItem(key: string) { return store.get(key) ?? null; },
+    key(index: number) { return [...store.keys()][index] ?? null; },
+    removeItem(key: string) { store.delete(key); },
+    setItem(key: string, value: string) { store.set(key, String(value)); },
+  };
+  Object.defineProperty(globalThis, 'localStorage', {
+    value: typeof fromWindow?.clear === 'function' ? fromWindow : memory,
+    configurable: true,
+  });
+}
+
