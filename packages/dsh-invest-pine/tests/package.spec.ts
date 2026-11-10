@@ -41,6 +41,7 @@ describe('package.json', () => {
     expect(manifest.exports).toEqual({
       '.': './lib/index.js',
       './client': './lib/client.js',
+      './locale/*.json': './locale/*.json',
       './package.json': './package.json',
     });
   });
