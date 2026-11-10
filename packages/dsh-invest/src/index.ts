@@ -61,6 +61,7 @@ import { trafficTotal } from './host/feed/meter.ts';
 import { createInvestDirectory, type InvestDirectory } from './host/invest/directory.ts';
 import { provideInvest } from './host/invest/index.ts';
 import { createInvestHub } from './host/invest/hub/index.ts';
+import { createHubStreamChannel } from './host/invest/hub/stream-channel.ts';
 import { createInvestRouter } from './host/invest/router.ts';
 import { handleRouterRoute } from './host/invest/routes.ts';
 import { createInvestRuntime } from './host/invest/runtime.ts';
@@ -2092,6 +2093,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     graceMs: 30_000,
   });
   ctx.effect(() => () => { void investHub.dispose(); }, 'invest:hub');
+  const hubStream = createHubStreamChannel({
+    hub: investHub,
+    warn: (message) => console.warn(`[dsh-invest] ${message}`),
+  });
   const detailRegistry = createDetailRegistry({ warn: (message) => console.warn(`[dsh-invest] ${message}`) });
   provideDetails(ctx, detailRegistry);
   /*
@@ -3080,6 +3085,23 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           disposers.push(disposeMarket);
         }
         disposers.push(() => marketServer.close());
+
+        /*
+         * Hub 的浏览器通道：一条 WS 复用多个逻辑订阅，帧由 Hub 的 topic/slot 扇出。
+         * 与 `/market` 并存；旧路径在 Remote 接上后再标 deprecated。
+         */
+        const streamServer = new WebSocketServer({ noServer: true }) as unknown as UpgradeServerLike;
+        const disposeStream = webServer.registerUpgrade({
+          path: `${ROUTE_PREFIX}/stream`,
+          handler: createUpgradeHandler({
+            channel: { attach: (socket) => hubStream.attach(socket) },
+            server: streamServer,
+            isLoopback,
+            warn: (message) => console.warn(`[dsh-invest] ${message}`),
+          }),
+        });
+        if (typeof disposeStream === 'function') disposers.push(disposeStream);
+        disposers.push(() => streamServer.close());
 
         // 详情推送：同一套 upgrade 门，独立的协议与连接池。
         const detailServer = new WebSocketServer({ noServer: true }) as unknown as UpgradeServerLike;
