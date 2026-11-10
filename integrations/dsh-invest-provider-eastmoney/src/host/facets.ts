@@ -1,5 +1,5 @@
 /**
- * 东方财富 venue:把核心的「一次 K 线读取」翻译成东财的 `kline/get`。
+ * 东方财富 facets:把核心的 catalog / history 翻译成东财的 `kline/get`。
  *
  * 上游的列序**不是** OHLC:`f51..f57` 是 `date, open, close, high, low, volume,
  * amount` —— 第 3 列是收盘。这种错误最贵:图能画出来、数字全错,而且要到某根
@@ -9,32 +9,30 @@
  * 自选把日界对齐到 UTC,用上海零点会让每个交易日都被判成「缺少今日」);分钟线按
  * 上海时区换算成 epoch 毫秒。
  *
- * @module dsh-invest-provider-eastmoney/host/venue
+ * @module dsh-invest-provider-eastmoney/host/facets
  */
 
-import type { FeedBar, Venue } from 'dsh-invest';
+import type { Bar, CatalogFacet, FeedBar, HistoryFacet, MarketDecl, SymbolRow } from 'dsh-invest';
 import {
   CATALOG_BASE,
   CATALOG_HOSTS,
   KLINE_BASE,
   KLINE_UT,
   MAX_LIMIT,
-  SOURCE_ID,
-  TIMEFRAMES,
 } from '../shared/descriptor.ts';
 import { fetchCatalog, venueSymbolOf } from './catalog.ts';
 import { eastmoneySymbolOf } from './symbol.ts';
 
-/** Vela 周期 → 东财的 `klt`。 */
+/** 契约层周期 → 东财的 `klt`。 */
 const KLT: Readonly<Record<string, number>> = {
-  '1': 1,
-  '5': 5,
-  '15': 15,
-  '30': 30,
-  '60': 60,
-  'D': 101,
-  'W': 102,
-  'M': 103,
+  '1m': 1,
+  '5m': 5,
+  '15m': 15,
+  '30m': 30,
+  '60m': 60,
+  '1d': 101,
+  '1w': 102,
+  '1M': 103,
 };
 
 /** 对象但不是数组。 */
@@ -168,12 +166,20 @@ export function parseEastmoneyKline(payload: unknown): FeedBar[] {
  * @param catalogBase - 目录端点 origin(测试可换)。
  * @returns 可注册进 `investSources` 的 venue。
  */
-export function eastmoneyVenue(baseUrl: string = KLINE_BASE, catalogBase: string = CATALOG_BASE): Venue {
-  return {
-    id: SOURCE_ID,
-    provider: SOURCE_ID,
-    timeframes: [...TIMEFRAMES],
-    maxLimit: MAX_LIMIT,
+/** 场内基金的标的判定；manifest 的符号语法与 `accepts` 共用。 */
+export function eastmoneyAccepts(ticker: string): boolean {
+  return eastmoneySymbolOf(ticker) !== undefined;
+}
+
+/**
+ * 东方财富的市场声明。
+ * @returns 单市场（场内 ETF / LOF）+ 交易时钟。
+ */
+export function eastmoneyMarkets(): readonly MarketDecl[] {
+  return [{
+    family: 'etf',
+    display: { zh: '场内基金', en: 'On-exchange funds' },
+    symbols: { matches: eastmoneyAccepts },
     clock: {
       timezone: 'Asia/Shanghai',
       sessions: [
@@ -182,58 +188,97 @@ export function eastmoneyVenue(baseUrl: string = KLINE_BASE, catalogBase: string
       ],
       holidays: A_SHARE_HOLIDAYS_2026,
     },
-    /*
-     * 没有可映射的 4xx:不存在的代码回 HTTP 200 + `{ rc: 100, data: null }`
-     * (实测 2026-11-02,`secid=1.999999`)。`accepts` 只挡形状,挡不住「形状对
-     * 但代码不存在」—— 那一种会以 `rc` 折成 upstream-error(核心对 REST 源的约定)。
-     */
-    notCoveredStatus: [],
-    accepts: (ticker) => eastmoneySymbolOf(ticker) !== undefined,
+  }];
+}
 
-    request(query) {
-      const symbol = eastmoneySymbolOf(query.ticker);
-      if (symbol === undefined) throw new Error(`${query.ticker} 不是场内基金代码。`);
-      const klt = KLT[query.timeframe];
-      if (klt === undefined) throw new Error(`eastmoney 不支持周期 ${query.timeframe}。`);
-      const limit = Math.max(1, Math.min(MAX_LIMIT, Math.floor(query.limit)));
-      const beg = query.from > 0 ? dateStampOf(query.from) : '0';
-      const end = query.to > 0 ? dateStampOf(query.to) : '20500101';
+/**
+ * 标的目录切面。
+ *
+ * 主机回退交给 `fetchCatalog`：只有测试/代理镜像才把 `catalogBase` 钉成单主机；
+ * 生产传 `CATALOG_HOSTS`，主站挂掉时还能换。
+ * @param catalogBase - 目录端点 origin 或镜像。
+ * @returns 场内基金列表，折成 `SymbolRow`。
+ */
+export function eastmoneyCatalogFacet(catalogBase: string = CATALOG_BASE): CatalogFacet {
+  return {
+    caps: {},
+    async list(_market, port): Promise<readonly SymbolRow[]> {
+      const instruments = await fetchCatalog(port.fetchJson, {
+        hosts: catalogBase === CATALOG_BASE ? CATALOG_HOSTS : [catalogBase],
+      });
+      return instruments.map((instrument) => {
+        const row = venueSymbolOf(instrument);
+        return {
+          ticker: row.ticker,
+          ...(row.description === undefined ? {} : { description: row.description }),
+          ...(row.type === undefined ? {} : { type: row.type }),
+        };
+      });
+    },
+  };
+}
+
+/** 旧 `FeedBar` → 契约层 `Bar`（`time` → `eventTime`，`quoteVolume` → `amount`）。 */
+function toBar(bar: FeedBar): Bar {
+  return {
+    eventTime: bar.time as Bar['eventTime'],
+    open: bar.open,
+    high: bar.high,
+    low: bar.low,
+    close: bar.close,
+    ...(bar.volume === undefined ? {} : { volume: bar.volume }),
+    ...(bar.quoteVolume === undefined ? {} : { amount: bar.quoteVolume }),
+  };
+}
+
+/**
+ * 历史 K 线切面。
+ *
+ * 东财的 `lmt` 实测不生效，边界由 `beg`/`end` 决定；拿回全量后再按窗口裁
+ * （与核心 `windowOf` 同一条规则）。
+ * @param baseUrl - K 线端点 origin（测试/代理镜像可换）。
+ * @returns 日/周/月与分钟的统一读取面。
+ */
+export function eastmoneyHistoryFacet(baseUrl: string = KLINE_BASE): HistoryFacet {
+  return {
+    caps: {
+      timeframes: ['1m', '5m', '15m', '30m', '60m', '1d', '1w', '1M'],
+      pageSize: MAX_LIMIT,
+      adjust: ['qfq'],
+      notCoveredStatus: [],
+    },
+    async fetch(q, port) {
+      const symbol = eastmoneySymbolOf(q.series.symbol);
+      if (symbol === undefined) throw new Error(`${q.series.symbol} 不是场内基金代码。`);
+      const klt = KLT[q.series.timeframe];
+      if (klt === undefined) {
+        throw new Error(`eastmoney 不支持周期 ${String(q.series.timeframe)}。`);
+      }
+      const limit = Math.max(1, Math.min(MAX_LIMIT, Math.floor(q.limit ?? MAX_LIMIT)));
+      const from = q.from ?? 0;
+      const to = q.to ?? 0;
       const params = new URLSearchParams({
         secid: `${symbol.market}.${symbol.code}`,
         ut: KLINE_UT,
         fields1: 'f1,f2,f3,f4,f5,f6',
         fields2: 'f51,f52,f53,f54,f55,f56,f57',
         klt: String(klt),
-        // 前复权:与腾讯源同一口径,否则同一只 ETF 在两个源上画出的历史不重合。
         fqt: '1',
-        beg,
-        end,
-        /*
-         * `lmt` 实测不生效(2026-11-02:`lmt=1` 仍回全量 5271 根),真正的边界是
-         * `beg`/`end`。仍带着它:它是这个端点的标准参数,镜像/未来的上游可能认;
-         * 但**不能**把「单次最多 limit 根」寄托在它上面 —— `from` 的窗口才是那只手。
-         */
+        beg: from > 0 ? dateStampOf(from) : '0',
+        end: to > 0 ? dateStampOf(to) : '20500101',
         lmt: String(limit),
       });
-      return { url: `${baseUrl}/api/qt/stock/kline/get?${params.toString()}` };
+      const response = await port.fetchJson(`${baseUrl}/api/qt/stock/kline/get?${params.toString()}`);
+      if (response.status < 200 || response.status >= 300) {
+        throw new Error(`东方财富 K 线接口返回 HTTP ${response.status}。`);
+      }
+      const inside = parseEastmoneyKline(response.body).filter((bar) => bar.time >= from && bar.time <= to);
+      const sliced = inside.length > limit ? inside.slice(inside.length - limit) : inside;
+      return { bars: sliced.map(toBar) };
     },
-
-    parse: parseEastmoneyKline,
-
-    /*
-     * 目录走 SDK 面而不是 `symbolsRequest`:列表是多页的,单页拿不完整。
-     */
-    /*
-     * 主机回退交给 `fetchCatalog`:只把「用哪一组主机」传进去。传 `base` 会把它
-     * 钉成单主机(那是测试/代理镜像的语义),主站一挂就整份目录为空。
-     */
-    symbols: (ports) => fetchCatalog(ports.fetchJson, {
-      hosts: catalogBase === CATALOG_BASE ? CATALOG_HOSTS : [catalogBase],
-    }).then((instruments) => instruments.map(venueSymbolOf)),
-
     classifyError(error) {
       if (error instanceof Error && /HTTP 429/.test(error.message)) return 'rate-limited';
       return undefined;
     },
-  } satisfies Venue;
+  };
 }

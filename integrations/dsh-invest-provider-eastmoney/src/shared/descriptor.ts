@@ -22,9 +22,6 @@ export const SOURCE_DESCRIPTION = {
   en: 'Listed-ETF catalog + forward-adjusted K-lines (daily/weekly/monthly/intraday)',
 } as const;
 
-/** 支持的 Vela 周期。东财的 `klt` 覆盖分钟到月线,所以这里给满。 */
-export const TIMEFRAMES = ['1', '5', '15', '30', '60', 'D', 'W', 'M'] as const;
-
 /**
  * 单次请求的根数上限。
  *
