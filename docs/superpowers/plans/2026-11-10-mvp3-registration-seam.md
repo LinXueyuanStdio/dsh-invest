@@ -88,7 +88,7 @@ directEntries(): readonly string[]
 
 **Provider migrations (2026-11-10).** SSE, SZSE, Tencent, Eastmoney and the three Binance market sources now register through `ctx.invest`. Binance uses `stream` (via `connectBinanceStream`) and keeps executors/exchange/lake/detail on the old dynamic paths; Tencent/Eastmoney keep lake/detail there too.
 
-**Deferred: FMP.** FMP also needs a credential port and per-request `intraday` config, which static manifest caps cannot express. The 4h gap is closed (`Resolution` now has `4h` ↔ Vela `240`, 2026-11-10), so FMP stays on `investSources` only until the credential/config axis is designed. Not a blocker for M2/M3.
+**FMP (resolved 2026-11-10).** FMP now registers through `ctx.invest` without a credential port: `fmpManifests({ auth, intraday })` closes over the provider's resolver and the volatile intraday flag, so caps declare the full timeframe set and config changes need no `replace`. The 4h gap was closed earlier (`Resolution` has `4h`). All market sources are on `ctx.invest`; lake/execution/detail faces of Tencent, Eastmoney and FMP still use their dynamic inject paths.
 
 **Docs updated:** mvp3 §5.5/§12.1 and websocket §20/§22 now say "`ctx.invest` authoritative; old tables are read-through adapters", not "projected at commit".
 
