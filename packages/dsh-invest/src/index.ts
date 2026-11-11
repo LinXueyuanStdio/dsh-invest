@@ -62,6 +62,7 @@ import { createInvestDirectory, type InvestDirectory } from './host/invest/direc
 import { provideInvest } from './host/invest/index.ts';
 import { createInvestHub } from './host/invest/hub/index.ts';
 import { createHubStreamChannel } from './host/invest/hub/stream-channel.ts';
+import { createManifestLive } from './host/invest/live.ts';
 import { createInvestRouter } from './host/invest/router.ts';
 import { handleRouterRoute } from './host/invest/routes.ts';
 import { createInvestRuntime } from './host/invest/runtime.ts';
@@ -2105,6 +2106,17 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     graceMs: 30_000,
   });
   ctx.effect(() => () => { void investHub.dispose(); }, 'invest:hub');
+  const manifestLive = createManifestLive({
+    hub: investHub,
+    hasStream: (venue) => investRuntime.streamOf(venue) !== undefined,
+    familyOf: (venue) => {
+      const market = investRuntime.venues().find((info) => info.id === venue)?.markets[0];
+      return market === undefined
+        ? undefined
+        : { family: market.family, ...(market.contract === undefined ? {} : { contract: market.contract }) };
+    },
+    warn: (message) => console.warn(`[dsh-invest] ${message}`),
+  });
   const hubStream = createHubStreamChannel({
     hub: investHub,
     warn: (message) => console.warn(`[dsh-invest] ${message}`),
@@ -2432,7 +2444,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         },
         warn: (message) => console.warn(`[dsh-invest] ${message}`),
       });
-      liveBarsByRoot.set(root, live);
+      const base = live as LiveBars;
+      liveBarsByRoot.set(root, {
+        subscribe: (query, onBar) => investRuntime.streamOf(query.venue) === undefined
+          ? base.subscribe(query, onBar)
+          : manifestLive.subscribe(query, onBar),
+        transports: () => [...base.transports(), ...manifestLive.transports()],
+        stopAll: () => { manifestLive.stopAll(); base.stopAll(); },
+      });
     }
     return live;
   };
