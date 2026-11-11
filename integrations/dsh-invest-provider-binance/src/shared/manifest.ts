@@ -15,6 +15,7 @@ import type {
   CatalogFacet,
   EgressPort,
   HistoryFacet,
+  LakeFacet,
   MarketDecl,
   Resolution,
   StreamFacet,
@@ -25,6 +26,8 @@ import type {
 } from 'dsh-invest';
 import { connectBinanceStream } from '../host/stream-driver.ts';
 import { binanceStreams } from '../host/stream.ts';
+import { createBinanceUsdmDriver } from '../host/binance-usdm.ts';
+import { createBinanceUsdmFunding } from '../host/binance-usdm-funding.ts';
 import { binanceFuturesVenue, binanceTestnetVenue, binanceVenue } from '../host/venue.ts';
 import {
   FUTURES_BASE,
@@ -175,6 +178,7 @@ function manifestOf(options: {
   readonly venue: Venue;
   readonly market: MarketDecl;
   readonly defaultInstrument?: string;
+  readonly lake?: LakeFacet;
 }): VenueManifest {
   const stream = streamOf(options.id);
   const snapshot = snapshotOf(options.venue);
@@ -192,6 +196,24 @@ function manifestOf(options: {
       history: historyOf(options.venue),
       ...(snapshot === undefined ? {} : { snapshot }),
       ...(stream === undefined ? {} : { stream }),
+      ...(options.lake === undefined ? {} : { lake: options.lake }),
+    },
+  };
+}
+
+/** USDⓈ-M 的湖切面：v1 只迁 usdm；coinm 仍直接注册。 */
+function usdmLake(): LakeFacet {
+  return {
+    caps: { markets: ['linear-usdt'], kinds: ['trade'], weightPerMinute: 2400 },
+    create(port) {
+      const bars = createBinanceUsdmDriver(port.fetchJson as never);
+      return {
+        id: 'binance',
+        marketTypes: ['usdm'],
+        kinds: ['trade'],
+        bars,
+        funding: createBinanceUsdmFunding(port.fetchJson as never),
+      };
     },
   };
 }
@@ -228,6 +250,7 @@ export function binanceManifests(): readonly VenueManifest[] {
         display: { zh: 'USDⓈ-M 永续', en: 'USDⓈ-M perpetual' },
         symbols: { matches: () => true },
       },
+      lake: usdmLake(),
     }),
     manifestOf({
       id: SOURCE_IDS.testnet,

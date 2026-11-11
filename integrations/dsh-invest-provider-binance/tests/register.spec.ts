@@ -108,7 +108,10 @@ describe('apply', () => {
     expect((exchanges.entries[0] as { executorIds?: readonly string[] }).executorIds)
       .toEqual(['testnet:binance:spot', 'testnet:binance:usdm', 'live:binance:spot', 'live:binance:usdm']);
 
-    expect(lake.entries).toHaveLength(2);
+    expect(lake.entries).toHaveLength(1);
+    const futuresManifest = manifests.find((one) => one.id === 'binancefutures')!;
+    expect(futuresManifest.facets.lake).toBeDefined();
+    expect(futuresManifest.facets.lake!.caps).toMatchObject({ markets: ['linear-usdt'], kinds: ['trade'] });
 
     // 详情 provider 走独立的 ctx.inject(['investDetails'])：depth + 币种资料/公告。
     expect(deps).toContainEqual(['investDetails']);
@@ -119,7 +122,7 @@ describe('apply', () => {
   });
 
   it('工厂真的能造出执行器与湖驱动(出站面按调用点解析)', async () => {
-    const { ctx, executors, lake } = host();
+    const { ctx, manifests, executors, lake } = host();
     apply(ctx);
 
     const scope = {
@@ -159,7 +162,11 @@ describe('apply', () => {
       async () => ({ status: 200, body: { symbols: [] } }),
     );
     expect(driver.id).toBe('binance');
-    expect(driver.marketTypes).toEqual(['usdm']);
+    expect(driver.marketTypes).toEqual(['coinm']);
+    const futuresManifest = manifests.find((one) => one.id === 'binancefutures')!;
+    const created = futuresManifest.facets.lake!.create({ fetchJson: async () => ({ status: 200, body: { symbols: [] } }) });
+    const usdm = Array.isArray(created) ? created[0]! : created;
+    expect(usdm.marketTypes).toEqual(['usdm']);
   });
 
   it('卸载时 manifest 与其余四个面的注册都被撤销', () => {
