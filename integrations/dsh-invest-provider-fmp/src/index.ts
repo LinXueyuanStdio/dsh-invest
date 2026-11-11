@@ -20,10 +20,9 @@
 import type { InvestHostCtx } from 'dsh-invest';
 import { readConfig, type ConfigInput } from './config.ts';
 import { createFmpAuth, type FmpCredentialOptions } from './host/auth.ts';
-import { createFmpDriver } from './host/lake.ts';
 import { LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
 import { fmpManifests } from './shared/manifest.ts';
-import { registerAll, type CtxLike } from './shared/register.ts';
+import { type CtxLike } from './shared/register.ts';
 
 export { Config, readConfig } from './config.ts';
 export type { ConfigInput, FmpConfig } from './config.ts';
@@ -77,7 +76,4 @@ export function apply(ctx: InvestHostCtx & CtxLike, config?: ConfigInput): void 
     intraday: () => readConfig(config).intraday,
   })), 'fmp:venues');
 
-  registerAll(ctx, {
-    lakeDrivers: [(http) => createFmpDriver(http, { auth })],
-  });
 }

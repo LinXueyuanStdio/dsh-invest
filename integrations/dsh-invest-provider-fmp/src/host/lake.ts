@@ -44,7 +44,7 @@ const DAILY_CLOSE_OFFSET_MS = 21 * 60 * 60 * 1000;
  * 每天几家。20/min 对 FMP 的付费档(300+/min)是保守值,也让一次 200 只的回填
  * 至少摊到 10 分钟,不至于在几分钟内把免费额度打光。
  */
-const WEIGHT_PER_MINUTE = 20;
+export const WEIGHT_PER_MINUTE = 20;
 
 /** 造驱动的入参。 */
 export interface FmpDriverOptions {
