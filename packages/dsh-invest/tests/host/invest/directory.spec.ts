@@ -50,6 +50,16 @@ describe('InvestDirectory', () => {
     expect(directory.resolveHistory('sse:510050', 'W')).toEqual({ kind: 'no-timeframe', venue: expect.objectContaining({ id: 'sse' }) });
   });
 
+  it('resolveQuote：有前缀只认那个 venue，裸 ticker 取第一个 accepts 的', () => {
+    const registry = createSourceRegistry();
+    registry.register(source('a', venue('a', ['D'], () => true)));
+    registry.register(source('b', venue('b', ['D'], (t) => t === '600519')));
+    const directory = createInvestDirectory(registry);
+    expect(directory.resolveQuote('sse:510050')).toEqual({ kind: 'no-venue' });
+    expect(directory.resolveQuote('a:510050')).toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'a' }) });
+    expect(directory.resolveQuote('600519')).toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'a' }) });
+  });
+
   it('resolveCatalog 只留能枚举的 venue，可按 id 过滤', () => {
     const registry = createSourceRegistry();
     registry.register(source('a', venue('a', ['D'], () => true), true));

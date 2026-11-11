@@ -14,7 +14,7 @@
  */
 
 import type { VenueSymbol } from '../feed/index.ts';
-import { FeedError, type FeedBar, type HostFeed } from '../feed/index.ts';
+import { FeedError, type FeedBar, type HostFeed, type VenueTicker } from '../feed/index.ts';
 import { describeError } from '../../shared/errors.ts';
 import type { InvestDirectory } from './directory.ts';
 import { parseInstrument } from '../../shared/invest/identity.ts';
@@ -50,6 +50,18 @@ export interface HistoryData {
   readonly bars: readonly FeedBar[];
 }
 
+/** 一次报价读取。 */
+export interface QuoteRequest {
+  /** `VENUE:TICKER` 或裸 ticker。 */
+  readonly instrument: string;
+}
+
+/** 报价结果。 */
+export interface QuoteData {
+  readonly venue: string;
+  readonly ticker: VenueTicker;
+}
+
 /** 一次目录读取。 */
 export interface CatalogRequest {
   /** 只读这一个 venue；缺省合并所有能枚举的源。 */
@@ -68,6 +80,7 @@ export interface CatalogData {
 export interface InvestRouter {
   history(q: HistoryRequest): Promise<DataResult<HistoryData>>;
   catalog(q?: CatalogRequest): Promise<DataResult<CatalogData>>;
+  quote(q: QuoteRequest): Promise<DataResult<QuoteData>>;
 }
 
 /** 构造参数。 */
@@ -123,6 +136,32 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
         if (error instanceof FeedError) return fail(error.code, error.message);
         if (error instanceof Error && error.name === 'AbortError') {
           return fail('cancelled', `读取 ${q.instrument} 被取消`);
+        }
+        return fail('upstream-error', describeError(error));
+      }
+    },
+
+    async quote(q) {
+      const resolution = directory.resolveQuote(q.instrument);
+      if (resolution.kind === 'no-venue') {
+        return fail('not-covered', `没有覆盖 ${q.instrument} 的 venue`);
+      }
+      if (feed.tickers === undefined) {
+        return fail('not-covered', `venue ${resolution.venue.id} 没有快照能力`);
+      }
+      const parsed = parseInstrument(q.instrument);
+      const symbol = parsed?.symbol ?? q.instrument.trim();
+      try {
+        const snapshot = await feed.tickers(resolution.venue.id);
+        const ticker = snapshot.tickers.find((one) => one.ticker === symbol);
+        if (ticker === undefined) {
+          return fail('not-covered', `${resolution.venue.id} 的快照里没有 ${symbol}`);
+        }
+        return { ok: true, data: { venue: resolution.venue.id, ticker }, asOf: snapshot.asOf };
+      } catch (error) {
+        if (error instanceof FeedError) return fail(error.code, error.message);
+        if (error instanceof Error && error.name === 'AbortError') {
+          return fail('cancelled', `读取 ${q.instrument} 的报价被取消`);
         }
         return fail('upstream-error', describeError(error));
       }
