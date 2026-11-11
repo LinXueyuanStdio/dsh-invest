@@ -184,6 +184,24 @@ function streamOf(source: CcxtSource): StreamFacet | undefined {
   };
 }
 
+/** curated 源的 lake 切面：市场身份直接来自 source，权重用保守缺省。 */
+function lakeOfSource(source: CcxtSource): LakeFacet {
+  const marketKey = source.market === 'spot'
+    ? 'spot'
+    : `${source.market.split('-')[0]}-${(source.market.split('-')[1] ?? '').toLowerCase()}`;
+  return {
+    caps: { markets: [marketKey], kinds: ['trade'], weightPerMinute: weightPerMinuteOf(undefined) },
+    create(port) {
+      const bars = createCcxtBarSource({
+        id: source.id,
+        http: port.fetchJson as never,
+        marketTypes: [source.market],
+      });
+      return { id: bars.id, marketTypes: bars.marketTypes, kinds: bars.kinds, bars };
+    },
+  };
+}
+
 /** 一个 manifest。 */
 function manifestOf(source: CcxtSource): VenueManifest {
   const venue = ccxtVenue({
@@ -204,6 +222,7 @@ function manifestOf(source: CcxtSource): VenueManifest {
       catalog: catalogOf(venue),
       history: historyOf(venue, { timeframes: resolutionsOf(source), pageSize: source.maxLimit ?? 1000 }),
       ...(streamOf(source) === undefined ? {} : { stream: streamOf(source)! }),
+      lake: lakeOfSource(source),
     },
   };
 }

@@ -174,7 +174,7 @@ export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOption
       if (extras.length > 0) registerAll(ctx, extras);
       // 已迁到 manifest lake 切面的长尾不再直接注册；curated 仍走旧表（它们没有 lake facet）。
       const migrated = new Set(manifests.map((manifest) => manifest.id));
-      const lakeInfos = infos.filter((info) => !migrated.has(info.id) || CURATED_IDS.includes(info.id));
+      const lakeInfos = infos.filter((info) => !migrated.has(info.id));
       const drivers = lakeDrivers(lakeInfos);
       if (drivers.length > 0) registerLakeDrivers(ctx, drivers);
       /*
