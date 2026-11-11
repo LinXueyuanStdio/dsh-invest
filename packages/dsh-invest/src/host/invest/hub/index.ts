@@ -22,7 +22,7 @@ export interface InvestHubOptions {
   schedule(fn: () => void, ms: number): () => void;
   readonly graceMs?: number;
   /** 核心的 WebSocket 工厂；缺席时 provider 的 connect 只能回 not-covered。 */
-  readonly openSocket?: (url: string) => Promise<ConnectionSocket> | ConnectionSocket;
+  readonly openSocket?: (url: string, opts?: { readonly workspace?: string }) => Promise<ConnectionSocket> | ConnectionSocket;
 }
 
 /** 一个订阅句柄。 */

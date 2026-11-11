@@ -27,7 +27,7 @@ export interface SlotOptions {
   /** 连接 ready 后回调（Hub 用它启动帧泵）。 */
   onDriver?(connKey: string, driver: ConnectionDriver): void;
   /** 核心提供的 WebSocket 工厂；原样透传给 `connect(init)`。 */
-  readonly openSocket?: (url: string) => Promise<ConnectionSocket> | ConnectionSocket;
+  readonly openSocket?: (url: string, opts?: { readonly workspace?: string }) => Promise<ConnectionSocket> | ConnectionSocket;
 }
 
 /** slot 表。 */
@@ -74,7 +74,9 @@ export function createSlotTable(options: SlotOptions): SlotTable {
           specs,
           port: options.port,
           signal: controller.signal,
-          ...(options.openSocket === undefined ? {} : { openSocket: options.openSocket }),
+          ...(options.openSocket === undefined ? {} : {
+            openSocket: (url: string) => options.openSocket!(url, { workspace: specs[0]?.workspace }),
+          }),
         });
         await driver.ready;
         slot = { connKey, driver, controller, specs: new Map(), refs: 0, closing: false };
@@ -140,12 +142,15 @@ export function createSlotTable(options: SlotOptions): SlotTable {
       await slot.driver.close().catch(() => {});
       if (slots.get(connKey) !== slot) return undefined;
       const controller = new AbortController();
+      const specs = [...slot.specs.values()];
       const driver = await options.connect({
         connKey,
-        specs: [...slot.specs.values()],
+        specs,
         port: options.port,
         signal: controller.signal,
-        ...(options.openSocket === undefined ? {} : { openSocket: options.openSocket }),
+        ...(options.openSocket === undefined ? {} : {
+          openSocket: (url: string) => options.openSocket!(url, { workspace: specs[0]?.workspace }),
+        }),
       });
       await driver.ready;
       for (const spec of slot.specs.values()) driver.subscribe(spec);

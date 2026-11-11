@@ -2087,7 +2087,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 每个部署一个 Hub（不按根）：上游连接是公共行情，跨工作区共享正是省连接的目的。
    * 出站 HTTP 端口暂时只给 Hub 的切面兜底；Binance 的 driver 走 openSocket。
    */
-  let openHubSocket: ((url: string) => Promise<ConnectionSocket>) | undefined;
+  let openHubSocket: ((url: string, opts?: { readonly workspace?: string }) => Promise<ConnectionSocket>) | undefined;
   const investHub = createInvestHub({
     streamOf: (venue) => investRuntime.streamOf(venue),
     port: {
@@ -2106,7 +2106,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     graceMs: 30_000,
   });
   ctx.effect(() => () => { void investHub.dispose(); }, 'invest:hub');
-  const manifestLive = createManifestLive({
+  const manifestLiveFor = (root: string) => createManifestLive({
     hub: investHub,
     hasStream: (venue) => investRuntime.streamOf(venue) !== undefined,
     familyOf: (venue) => {
@@ -2115,6 +2115,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         ? undefined
         : { family: market.family, ...(market.contract === undefined ? {} : { contract: market.contract }) };
     },
+    workspace: root,
     warn: (message) => console.warn(`[dsh-invest] ${message}`),
   });
   const hubStream = createHubStreamChannel({
@@ -2445,6 +2446,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         warn: (message) => console.warn(`[dsh-invest] ${message}`),
       });
       const base = live as LiveBars;
+      const manifestLive = manifestLiveFor(root);
       liveBarsByRoot.set(root, {
         subscribe: (query, onBar) => investRuntime.streamOf(query.venue) === undefined
           ? base.subscribe(query, onBar)
@@ -2768,10 +2770,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     diskCacheFor: barsCacheFor,
   });
   settingsRuntime = runtime;
-  openHubSocket = async (url) => {
+  openHubSocket = async (url, opts) => {
     let proxy: ProxySettings = { enabled: false, url: '' };
     try {
-      const current = await runtime.read();
+      const current = await runtime.read(opts?.workspace === undefined ? {} : { cwd: opts.workspace });
       proxy = current.proxy;
     } catch {
       // 读不到设置时直连：与详情推送同一降级。
