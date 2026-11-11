@@ -193,10 +193,19 @@ export function createMarketStream(options: MarketStreamOptions): MarketStream {
       attempts = 0;
       notify();
       if (hub) {
-        // Hub 用会话 id 解析工作区（代理按工作区选）；重连后重发。
-        const sessionId = getSessionId();
-        if (sessionId !== undefined) sendFrame({ op: 'hello', sessionId });
-        for (const [id, sub] of subs) sendFrame(subscribeFrame(id, sub));
+        // Hub 用会话 id 解析工作区（代理按工作区选）。socket 可能在会话就绪前
+        // 就 open；先等会话，避免用默认工作区建出一条代理错误的连接。
+        const announce = (): void => {
+          if (disposed || socket !== next) return;
+          const sessionId = getSessionId();
+          if (sessionId === undefined) {
+            setTimeout(announce, 250);
+            return;
+          }
+          sendFrame({ op: 'hello', sessionId });
+          for (const [id, sub] of subs) sendFrame(subscribeFrame(id, sub));
+        };
+        announce();
         return;
       }
       // 会话只在连接时给一次:宿主据此解析工作区(与动作通道的 ready 同一信任模型)。
