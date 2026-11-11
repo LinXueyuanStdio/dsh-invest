@@ -25,7 +25,7 @@ describe('provideVenue(s)', () => {
     expect(runtime.legacySources()[0]!.descriptor.id).toBe('sse');
     expect(runtime.legacySources()[0]!.venue?.timeframes).toEqual(['D', 'W', 'M']);
     expect(runtime.legacySources()[0]!.venue?.accepts?.('510050')).toBe(true);
-    expect(runtime.stats()).toEqual({ venues: 1, facets: { catalog: 1, history: 1, snapshot: 0, stream: 0, detail: 0, lake: 0 } });
+    expect(runtime.stats()).toEqual({ venues: 1, facets: { catalog: 1, history: 1, snapshot: 0, stream: 0, detail: 0, lake: 0, execution: 0 } });
     expect(runtime.revision()).toBeGreaterThan(before);
 
     handle();
@@ -150,7 +150,7 @@ describe('provideVenue(s)', () => {
     handle();
   });
   it('features 是单调清单', () => {
-    expect(harness().features).toEqual(['manifest', 'provideVenue', 'provideVenues', 'catalog', 'history', 'snapshot', 'stream', 'detail', 'lake']);
+    expect(harness().features).toEqual(['manifest', 'provideVenue', 'provideVenues', 'catalog', 'history', 'snapshot', 'stream', 'detail', 'lake', 'execution']);
   });
 
   it('detailProviders 投影一份 provider；replace 后原子换掉', () => {

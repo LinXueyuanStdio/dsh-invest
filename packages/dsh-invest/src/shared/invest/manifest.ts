@@ -14,6 +14,10 @@
 import type { Bar } from '../market/series.ts';
 import type { InstrumentRef } from './identity.ts';
 import type { DataKind, MarketCalendar, VenueDriver } from '../lake/driver.ts';
+import type { ExchangeCredentialField } from '../exchanges.ts';
+import type { ExecutionMode } from '../trading/types.ts';
+/* type-only：执行器契约仍在 host，等 shared 化后再撤掉这条依赖。 */
+import type { ExecutorScope, TradingExecutor } from '../../host/trading/executors.ts';
 import type { LocalizedText } from '../locale.ts';
 import type {
   DepthSnapshot,
@@ -209,6 +213,25 @@ export interface LakeFacet {
   create(port: EgressPort): VenueDriver | readonly VenueDriver[];
 }
 
+/** 执行面支持的方法。 */
+export type ExecutionMethod =
+  | 'createOrder' | 'cancelOrder' | 'fetchBalance' | 'fetchPositions'
+  | 'fetchOrders' | 'fetchMyTrades' | 'setLeverage' | 'setMarginMode';
+
+/** 执行切面的能力。 */
+export interface ExecutionCaps {
+  readonly modes: readonly ExecutionMode[];
+  readonly markets: readonly MarketKey[];
+  readonly methods: readonly ExecutionMethod[];
+}
+
+/** 带凭据的执行切面：按工作区 × 账户实例化。 */
+export interface ExecutionFacet {
+  readonly caps: ExecutionCaps;
+  readonly credential: readonly ExchangeCredentialField[];
+  create(mode: ExecutionMode, scope: ExecutorScope): TradingExecutor;
+}
+
 /** 可选的切面集合。 */
 export interface Facets {
   readonly catalog?: CatalogFacet;
@@ -217,6 +240,7 @@ export interface Facets {
   readonly stream?: StreamFacet;
   readonly detail?: DetailFacet;
   readonly lake?: LakeFacet;
+  readonly execution?: ExecutionFacet;
 }
 
 /** 一份 venue manifest。 */
