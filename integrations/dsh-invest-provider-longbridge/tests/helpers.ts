@@ -1,4 +1,4 @@
-import type { FetchJson } from 'dsh-invest';
+import type { FetchJson, InvestHostCtx, VenueManifest } from 'dsh-invest';
 import type { CtxLike, InjectedCtxLike } from '../src/shared/register.ts';
 
 /** 一次请求的记录。 */
@@ -85,6 +85,7 @@ export function table<T>() {
 
 /** 替身宿主:四张服务表都在,effect 立即执行并记住 disposer。 */
 export function host() {
+  const manifests: VenueManifest[] = [];
   const sources = table<Record<string, unknown>>();
   const executors = table<Record<string, unknown>>();
   const exchanges = table<Record<string, unknown>>();
@@ -96,7 +97,7 @@ export function host() {
     ['investDetails', details],
   ]);
   const disposers: (() => void)[] = [];
-  const ctx: CtxLike = {
+  const ctx = {
     inject(_deps: readonly string[], fn: (injected: InjectedCtxLike) => void) {
       fn({
         get: (key: string) => registries.get(key),
@@ -110,8 +111,14 @@ export function host() {
       const dispose = callback();
       if (typeof dispose === 'function') disposers.push(dispose);
     },
-  };
-  return { ctx, sources, executors, exchanges, details, disposers };
+    invest: {
+      provideVenues(batch: readonly VenueManifest[]) {
+        manifests.push(...batch);
+        return () => { manifests.splice(0, manifests.length); };
+      },
+    },
+  } as unknown as InvestHostCtx & CtxLike;
+  return { ctx, manifests, sources, executors, exchanges, details, disposers };
 }
 
 /** 解析一个 JSON 请求体。 */

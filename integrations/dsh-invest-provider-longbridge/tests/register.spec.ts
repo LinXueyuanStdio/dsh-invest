@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { apply, name } from '../src/index.ts';
 import type { InjectedCtxLike } from '../src/shared/register.ts';
 import { host } from './helpers.ts';
@@ -8,20 +8,18 @@ describe('apply', () => {
     expect(name).toBe('dsh-invest-provider-longbridge');
   });
 
-  it('四个面都注册了,且每条都带得上实现', () => {
-    const { ctx, sources, executors, exchanges } = host();
+  it('行情源注册为 manifest，执行器/交易所/详情仍注册', () => {
+    const { ctx, manifests, sources, executors, exchanges } = host();
     apply(ctx);
 
-    expect(sources.entries).toHaveLength(1);
-    const source = sources.entries[0] as {
-      descriptor: { id: string; defaultInstrument?: string; label?: { zh?: string; en?: string } };
-      venue?: { id?: string };
-    };
-    expect(source.descriptor.id).toBe('longbridge');
-    expect(source.descriptor.defaultInstrument).toBe('LONGBRIDGE.HOST:700.HK');
-    expect(source.descriptor.label?.zh).toBeTruthy();
-    expect(source.descriptor.label?.en).toBeTruthy();
-    expect(source.venue?.id).toBe('longbridge');
+    expect(manifests).toHaveLength(1);
+    const manifest = manifests[0]!;
+    expect(manifest.id).toBe('longbridge');
+    expect(manifest.defaultInstrument).toBe('LONGBRIDGE.HOST:700.HK');
+    expect(manifest.display.zh).toBeTruthy();
+    expect(manifest.display.en).toBeTruthy();
+    expect(manifest.markets[0]!.family).toBe('stock');
+    expect(sources.entries).toEqual([]);
 
     expect(executors.entries).toHaveLength(2);
     const factory = executors.entries[0] as {
@@ -68,10 +66,11 @@ describe('apply', () => {
   });
 
   it('卸载时撤销全部注册', () => {
-    const { ctx, sources, executors, exchanges, details, disposers } = host();
+    const { ctx, manifests, sources, executors, exchanges, details, disposers } = host();
     apply(ctx);
     expect(disposers).toHaveLength(4);
     for (const dispose of disposers) dispose();
+    expect(manifests).toEqual([]);
     expect(sources.entries).toEqual([]);
     expect(executors.entries).toEqual([]);
     expect(exchanges.entries).toEqual([]);
@@ -79,7 +78,10 @@ describe('apply', () => {
   });
 
   it('没有 ctx.inject 时只告警,不抛(宿主启动链不被拖下去)', () => {
-    expect(() => apply({})).not.toThrow();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(() => apply({} as never)).not.toThrow();
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it('注册表形状不符时只告警', () => {
@@ -91,7 +93,9 @@ describe('apply', () => {
         inject(_deps: readonly string[], fn: (injected: InjectedCtxLike) => void) {
           fn({ get: () => undefined, effect: (callback: () => (() => void) | void) => { callback(); } });
         },
-      });
+        effect: (callback: () => (() => void) | void) => { callback(); },
+        invest: { provideVenues: () => () => {} },
+      } as never);
     } finally {
       console.warn = warn;
     }

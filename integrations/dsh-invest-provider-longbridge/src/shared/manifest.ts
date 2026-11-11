@@ -1,0 +1,115 @@
+/**
+ * Longbridge 的 manifest：单市场（港/美股票）+ history。
+ *
+ * 长桥没有全量标的目录，也没有推送/快照切面；行情面只有「按交易对取 K 线」。
+ * 市场身份沿用旧 venue 的粗粒度 `stock`（HK/US/SG 由 symbol 的 clockOf 区分，
+ * 不是三套 marketKey）。
+ *
+ * @module dsh-invest-provider-longbridge/shared/manifest
+ */
+
+import type { Bar, HistoryFacet, MarketDecl, Resolution, VenueManifest } from 'dsh-invest';
+import { createLongbridgeVenue, type LongbridgeVenueOptions } from '../host/venue.ts';
+import { normalizeLongbridgeSymbol } from '../host/symbol.ts';
+import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
+
+/** 契约层周期 → Vela。 */
+const VELA_OF: Readonly<Record<string, string>> = Object.freeze({
+  '1m': '1',
+  '5m': '5',
+  '15m': '15',
+  '30m': '30',
+  '60m': '60',
+  '4h': '240',
+  '1d': 'D',
+  '1w': 'W',
+  '1M': 'M',
+});
+
+/** Vela → 契约层。 */
+const RESOLUTION_OF: Readonly<Record<string, Resolution>> = Object.freeze(
+  Object.fromEntries(Object.entries(VELA_OF).map(([resolution, vela]) => [vela, resolution as Resolution])),
+);
+
+/** 旧 `FeedBar` → 契约层 `Bar`。 */
+function toBar(bar: {
+  readonly time: number;
+  readonly open: number;
+  readonly high: number;
+  readonly low: number;
+  readonly close: number;
+  readonly volume?: number;
+  readonly quoteVolume?: number;
+}): Bar {
+  return {
+    eventTime: bar.time as Bar['eventTime'],
+    open: bar.open,
+    high: bar.high,
+    low: bar.low,
+    close: bar.close,
+    ...(bar.volume === undefined ? {} : { volume: bar.volume }),
+    ...(bar.quoteVolume === undefined ? {} : { amount: bar.quoteVolume }),
+  };
+}
+
+/** 默认窗口：与 HostFeed 的 30 天一致。 */
+const DEFAULT_WINDOW_MS = 30 * 86_400_000;
+
+/**
+ * 造 Longbridge 的注册项。
+ * @param options - 环境/网关/时钟注入（与旧 venue 同一份）。
+ * @returns 单元素数组。
+ */
+export function longbridgeManifests(options: LongbridgeVenueOptions = {}): readonly VenueManifest[] {
+  const venue = createLongbridgeVenue(options);
+  const timeframes = venue.timeframes.flatMap((vela) => {
+    const resolution = RESOLUTION_OF[vela];
+    return resolution === undefined ? [] : [resolution];
+  });
+  const market: MarketDecl = {
+    family: 'stock',
+    display: { zh: '港美股', en: 'HK/US stocks' },
+    symbols: {
+      matches: (ticker) => {
+        try {
+          normalizeLongbridgeSymbol(ticker);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+    },
+  };
+  const history: HistoryFacet = {
+    caps: {
+      timeframes,
+      pageSize: venue.maxLimit,
+      adjust: ['none'],
+      notCoveredStatus: venue.notCoveredStatus,
+    },
+    async fetch(q, port) {
+      const vela = VELA_OF[q.series.timeframe];
+      if (vela === undefined) throw new Error(`longbridge 不支持周期 ${q.series.timeframe}。`);
+      if (venue.bars === undefined) throw new Error('longbridge venue 没有 bars。');
+      const to = q.to ?? Date.now();
+      const from = q.from ?? to - DEFAULT_WINDOW_MS;
+      const bars = await venue.bars(
+        { ticker: q.series.symbol, timeframe: vela, from, to, limit: q.limit ?? venue.maxLimit },
+        { fetchJson: port.fetchJson },
+      );
+      return { bars: bars.map(toBar) };
+    },
+    ...(venue.classifyError === undefined ? {} : { classifyError: venue.classifyError }),
+  };
+  return [{
+    id: SOURCE_ID,
+    display: SOURCE_LABEL,
+    description: SOURCE_DESCRIPTION,
+    assetClass: 'equity',
+    marketType: 'stock',
+    order: 11,
+    defaultInstrument: 'LONGBRIDGE.HOST:700.HK',
+    markets: [market],
+    facets: { history },
+  }];
+}
