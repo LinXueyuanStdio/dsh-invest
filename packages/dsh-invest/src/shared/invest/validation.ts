@@ -17,7 +17,7 @@ import type { StreamChannel, StreamSpec } from './stream.ts';
 import { velaTimeframe } from './timeframe.ts';
 
 /** 本版本实现的切面。新增切面时**同时**在这里加名字，否则会被当成未知切面拒绝。 */
-const SUPPORTED_FACETS: readonly string[] = ['catalog', 'history', 'stream'];
+const SUPPORTED_FACETS: readonly string[] = ['catalog', 'history', 'snapshot', 'stream'];
 const STREAM_CHANNELS: readonly StreamChannel[] = ['bars', 'ticker', 'orderbook', 'trades'];
 
 /** 一条已注册的 venue（只供撞 id 判断）。 */
@@ -118,6 +118,7 @@ export function validateManifest(
     invalid(`venue ${id} 至少要实现一个切面（catalog / history）`);
   }
   checkCapsMarkets(normalized, 'catalog', normalized.facets.catalog?.caps.markets, marketKeys);
+  checkCapsMarkets(normalized, 'snapshot', normalized.facets.snapshot?.caps.markets, marketKeys);
   const history = normalized.facets.history;
   if (history !== undefined) {
     checkCapsMarkets(normalized, 'history', history.caps.markets, marketKeys);

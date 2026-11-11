@@ -96,6 +96,13 @@ export interface Venue {
     request(): { url: string; init?: VenueInit };
     parse(payload: unknown): VenueTicker[];
   };
+
+  /**
+   * 带出站端口的快照读取（manifest 投影的路径）。
+   *
+   * 与 `tickers` 二选一：有它时 `HostFeed.tickers` 优先走它，缓存/单飞/TTL 不变。
+   */
+  readonly tickersRead?: (ports: { readonly fetchJson: FetchJson }) => Promise<FeedTickersResult>;
   /**
    * 这个源在行情湖里的身份;不声明就表示「不参与湖」,读取永远走上游(旧行为)。
    */

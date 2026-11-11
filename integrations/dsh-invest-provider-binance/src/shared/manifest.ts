@@ -19,6 +19,7 @@ import type {
   Resolution,
   StreamFacet,
   SymbolRow,
+  SnapshotFacet,
   Venue,
   VenueManifest,
 } from 'dsh-invest';
@@ -133,6 +134,23 @@ function catalogOf(venue: Venue): CatalogFacet {
   };
 }
 
+/** 快照切面：旧 `venue.tickers` 的 request/parse 外面套一个出站端口。 */
+function snapshotOf(venue: Venue): SnapshotFacet | undefined {
+  const tickers = venue.tickers;
+  if (tickers === undefined) return undefined;
+  return {
+    caps: {},
+    async read(port) {
+      const request = tickers.request();
+      const response = await port.fetchJson(request.url, request.init);
+      if (response.status < 200 || response.status >= 300) {
+        throw new Error(`binance 快照 HTTP ${response.status}`);
+      }
+      return { tickers: tickers.parse(response.body), asOf: Date.now() };
+    },
+  };
+}
+
 /** 推送切面：`connKey` 用 venue 级 public（组合流一条连接）。 */
 function streamOf(venueId: string): StreamFacet | undefined {
   const stream = binanceStreams().find((one) => one.id === venueId);
@@ -159,6 +177,7 @@ function manifestOf(options: {
   readonly defaultInstrument?: string;
 }): VenueManifest {
   const stream = streamOf(options.id);
+  const snapshot = snapshotOf(options.venue);
   return {
     id: options.id,
     display: options.display,
@@ -171,6 +190,7 @@ function manifestOf(options: {
     facets: {
       catalog: catalogOf(options.venue),
       history: historyOf(options.venue),
+      ...(snapshot === undefined ? {} : { snapshot }),
       ...(stream === undefined ? {} : { stream }),
     },
   };

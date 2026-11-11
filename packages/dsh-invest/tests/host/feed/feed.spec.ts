@@ -901,6 +901,24 @@ describe('24 小时快照(/data/:venue/tickers)', () => {
     };
   }
 
+  it('tickersRead 优先于 request/parse，且不触网', async () => {
+    const calls: string[] = [];
+    const venue: Venue = {
+      ...TEST_VENUE,
+      tickers: {
+        request: () => { throw new Error('不该走 request'); },
+        parse: () => { throw new Error('不该走 parse'); },
+      },
+      tickersRead: async () => ({ tickers: [{ ticker: 'X', price: 1 }], asOf: 42 }),
+    };
+    const feed = createHostFeed({
+      fetchJson: async (url) => { calls.push(url); return { status: 200, body: [] }; },
+      venues: [venue],
+    });
+    expect(await feed.tickers!('binance')).toEqual({ tickers: [{ ticker: 'X', price: 1 }], asOf: 42 });
+    expect(calls).toEqual([]);
+  });
+
   it('一分钟内只打一次上游(一份快照几百 KB)', async () => {
     let now = 1_700_000_000_000;
     const calls: string[] = [];

@@ -1106,7 +1106,7 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
   const tickersOf = async (venueId: string): Promise<FeedTickersResult> => {
     const venue = venues.find((candidate) => candidate.id === venueId);
     if (venue === undefined) throw new FeedError('not-covered', `没有这个 venue:${String(venueId)}。`);
-    if (venue.tickers === undefined) {
+    if (venue.tickers === undefined && venue.tickersRead === undefined) {
       throw new FeedError('not-covered', `${venue.id} 不提供 24 小时快照。`);
     }
     const cached = tickerCache.get(venue.id);
@@ -1114,29 +1114,39 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
     const existing = tickerFlights.get(venue.id);
     if (existing !== undefined) return existing;
     const flight = (async (): Promise<FeedTickersResult> => {
-      const request = venue.tickers!.request();
-      let response: { status: number; body: unknown };
-      try {
-        response = await fetchJsonFor(venue.id)(request.url, request.init);
-      } catch (error) {
-        throw new FeedError('upstream-error', `${venue.id} 请求 24 小时快照失败:${describeError(error)}`);
+      let result: FeedTickersResult;
+      if (venue.tickersRead !== undefined) {
+        try {
+          result = await venue.tickersRead({ fetchJson: fetchJsonFor(venue.id) });
+        } catch (error) {
+          if (error instanceof FeedError) throw error;
+          throw new FeedError('upstream-error', `${venue.id} 读取 24 小时快照失败:${describeError(error)}`);
+        }
+      } else {
+        const request = venue.tickers!.request();
+        let response: { status: number; body: unknown };
+        try {
+          response = await fetchJsonFor(venue.id)(request.url, request.init);
+        } catch (error) {
+          throw new FeedError('upstream-error', `${venue.id} 请求 24 小时快照失败:${describeError(error)}`);
+        }
+        if (response.status === 429) {
+          throw new FeedError('rate-limited', `${venue.id} 上游限速(HTTP 429),请稍后再试。`);
+        }
+        if (venue.notCoveredStatus.includes(response.status)) {
+          throw new FeedError('not-covered', `${venue.id} 没有 24 小时快照(HTTP ${response.status})。`);
+        }
+        if (response.status < 200 || response.status >= 300) {
+          throw new FeedError('upstream-error', `${venue.id} 上游返回 HTTP ${response.status}。`);
+        }
+        let tickers: VenueTicker[];
+        try {
+          tickers = venue.tickers!.parse(response.body);
+        } catch (error) {
+          throw new FeedError('upstream-error', `${venue.id} 快照解析失败:${describeError(error)}`);
+        }
+        result = { tickers, asOf: now() };
       }
-      if (response.status === 429) {
-        throw new FeedError('rate-limited', `${venue.id} 上游限速(HTTP 429),请稍后再试。`);
-      }
-      if (venue.notCoveredStatus.includes(response.status)) {
-        throw new FeedError('not-covered', `${venue.id} 没有 24 小时快照(HTTP ${response.status})。`);
-      }
-      if (response.status < 200 || response.status >= 300) {
-        throw new FeedError('upstream-error', `${venue.id} 上游返回 HTTP ${response.status}。`);
-      }
-      let tickers: VenueTicker[];
-      try {
-        tickers = venue.tickers!.parse(response.body);
-      } catch (error) {
-        throw new FeedError('upstream-error', `${venue.id} 快照解析失败:${describeError(error)}`);
-      }
-      const result: FeedTickersResult = { tickers, asOf: now() };
       tickerCache.set(venue.id, { result, expiresAt: now() + TICKERS_TTL_MS });
       return result;
     })().finally(() => { tickerFlights.delete(venue.id); });
