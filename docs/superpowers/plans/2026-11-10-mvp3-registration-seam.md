@@ -90,6 +90,8 @@ directEntries(): readonly string[]
 
 **FMP (resolved 2026-11-10).** FMP now registers through `ctx.invest` without a credential port: `fmpManifests({ auth, intraday })` closes over the provider's resolver and the volatile intraday flag, so caps declare the full timeframe set and config changes need no `replace`. The 4h gap was closed earlier (`Resolution` has `4h`). All market sources are on `ctx.invest`; lake/execution/detail faces of Tencent, Eastmoney and FMP still use their dynamic inject paths.
 
+**CCXT curated (2026-11-11).** Coinbase/Hyperliquid/OKX/Bybit/Kraken register through `ctx.invest` (`ccxtManifests()`); Hyperliquid also has a `stream` facet (`connectCcxtStream`, one socket per `venue#symbol#timeframe`). Long-tail discovery still uses `registerAll`: its `market: 'any'` cannot be represented by one `marketKey`, so multi-market manifests are a prerequisite for migrating it. Lake drivers, exchange adapters, executors and the depth detail provider stay on their dynamic paths.
+
 **Docs updated:** mvp3 §5.5/§12.1 and websocket §20/§22 now say "`ctx.invest` authoritative; old tables are read-through adapters", not "projected at commit".
 
 ## File Structure
