@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createMarketStream, type MarketSocketLike } from '../../../src/client/chart/market-stream.ts';
+import { setSessionId } from '../../../src/client/session.ts';
 
 /** 可手动触发事件的 socket 替身。 */
 class FakeSocket implements MarketSocketLike {
@@ -41,12 +42,16 @@ function stream() {
 }
 
 describe('Hub /stream 协议', () => {
+  beforeEach(() => setSessionId('hub-test'));
+  afterEach(() => setSessionId(undefined));
   it('open 后按 Vela 周期发 subscribe，frame 按 id 投递', () => {
     const { market, socket } = stream();
     const bars: unknown[] = [];
     market.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '60', family: 'spot' }, (bar) => bars.push(bar));
     socket().fire('open', {});
-    expect(socket().sent.map((one) => JSON.parse(one))).toEqual([{
+    expect(socket().sent.map((one) => JSON.parse(one))).toEqual([
+      { op: 'hello', sessionId: 'hub-test' },
+      {
       op: 'subscribe', id: 'm1', venue: 'binance', family: 'spot',
       symbol: 'BTCUSDT', timeframe: '60m', channel: 'bars',
     }]);
@@ -60,7 +65,7 @@ describe('Hub /stream 协议', () => {
     const errors: string[] = [];
     market.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '60' }, () => {}, (code) => errors.push(code));
     socket().fire('open', {});
-    const id = (JSON.parse(socket().sent[0]!) as { id: string }).id;
+    const id = (JSON.parse(socket().sent[1]!) as { id: string }).id;
     socket().fire('message', { data: JSON.stringify({ op: 'error', id, code: 'not-covered', message: 'no' }) });
     expect(errors).toEqual(['not-covered']);
     market.dispose();
