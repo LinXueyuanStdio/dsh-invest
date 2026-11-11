@@ -92,6 +92,8 @@ directEntries(): readonly string[]
 
 **CCXT curated (2026-11-11).** Coinbase/Hyperliquid/OKX/Bybit/Kraken register through `ctx.invest` (`ccxtManifests()`); Hyperliquid also has a `stream` facet (`connectCcxtStream`, one socket per `venue#symbol#timeframe`). Long-tail discovery still uses `registerAll`: its `market: 'any'` cannot be represented by one `marketKey`, so multi-market manifests are a prerequisite for migrating it. Lake drivers, exchange adapters, executors and the depth detail provider stay on their dynamic paths.
 
+**Multi-market manifests (2026-11-11).** `projectSource` now accepts N markets: accepts is the union, `bars` requires a unique matching market (0 → not-covered, >1 → bad-args), the catalog merges per market with first-ticker-wins, and clock survives only on full agreement. CCXT long-tail venues whose discovered market types are all expressible register through `ctx.invest` one manifest at a time; inexpressible ones (e.g. `linear` without settle) stay on `registerAll`.
+
 **Docs updated:** mvp3 §5.5/§12.1 and websocket §20/§22 now say "`ctx.invest` authoritative; old tables are read-through adapters", not "projected at commit".
 
 ## File Structure

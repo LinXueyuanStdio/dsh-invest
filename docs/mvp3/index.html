@@ -1240,7 +1240,7 @@ async *ticker(spec: SeriesSpec, signal: AbortSignal): AsyncIterable&lt;TickerFra
           <thead><tr><th scope="col">阶段</th><th scope="col">交付</th><th scope="col">兼容</th><th scope="col">验收</th></tr></thead>
           <tbody>
             <tr><td><strong>M0</strong> 模型</td><td><code>shared/invest/{identity,manifest,ports}.ts</code> + <code>marketKey()</code> + 一致性测试套件（<code>dsh-invest/testing</code> 的 <code>describeVenue</code>）；纯类型与纯函数，无运行时改动</td><td>旧路径零变化</td><td>同一个标的从 <code>VENUE:TICKER</code>、<code>VenueLakeMap</code>、Vela 周期三种写法都能归一成同一个 <code>SeriesKey</code>；props 表驱动</td></tr>
-            <tr><td><strong>M1</strong> 注册面</td><td><code>ctx.invest.provideVenues(manifests)</code>；核心内部的旧四张表退成「读穿 <code>ctx.invest</code> 投影的适配器」，对外接口不变；已迁 sse / szse / tencent / eastmoney / binance（含 stream）/ fmp / ccxt curated 5（Hyperliquid 含 stream）；ccxt 长尾与 longbridge 仍走旧面</td><td>旧注册面继续可用（内部已变成适配器）</td><td>同一个 venue 只注册一次；<code>/sources</code>、<code>/data/*</code>、设置页逐字段与旧路径相等</td></tr>
+            <tr><td><strong>M1</strong> 注册面</td><td><code>ctx.invest.provideVenues(manifests)</code>；核心内部的旧四张表退成「读穿 <code>ctx.invest</code> 投影的适配器」，对外接口不变；已迁 sse / szse / tencent / eastmoney / binance（含 stream）/ fmp / ccxt curated 5 + 可表达长尾（Hyperliquid 含 stream）；不可表达长尾与 longbridge 仍走旧面</td><td>旧注册面继续可用（内部已变成适配器）</td><td>同一个 venue 只注册一次；<code>/sources</code>、<code>/data/*</code>、设置页逐字段与旧路径相等</td></tr>
             <tr><td><strong>M2</strong> Hub</td><td>用 <code>stream</code> 切面替换 <code>VenueStream</code>；<code>live.ts</code> / <code>pool.ts</code> / <code>live-registry.ts</code> 收进 <code>hub.ts</code>；先只接 binance</td><td>旧 <code>VenueStream</code> 包一层成为「退化 driver」</td><td>两个页面同 key → 一条上游；关一个仍活、关两个才停；断线只起一条重连；新订阅者立刻拿 last</td></tr>
             <tr><td><strong>M3</strong> Router</td><td><code>query()</code> 接上 catalog / quote / history + 湖缺口；旧 <code>/data/:venue/*</code> 变成 Router 的 unary 门面</td><td>旧 HTTP 路径保留</td><td>有湖时零上游；无湖只补缺口；四份单飞合成一份；同一窗口并发只打一次</td></tr>
             <tr><td><strong>M4</strong> 传输</td><td><code>ctx.investMarket</code> 的 <code>@Remote</code> 流 + 客户端 journal/snapshot；<code>/market</code> WS 标 deprecated</td><td>旧 WS 再留一个版本</td><td>断网恢复后图自己补齐；交易侧看到 <code>stale</code> 而不是空白；取消即释放</td></tr>
@@ -1267,7 +1267,9 @@ signature() =&gt; `${ownRevision}:${runtime.revision()}`
 // 撞车：runtime 用 registry.directEntries() 查重；registry 用 runtime.ids() 查重</code></pre>
       <p class="small muted">M1 之后，<code>projectSource</code> 是唯一知道旧 <code>SourceRegistration</code> 形状的代码；它在 M5 被删除。这也是为什么 M0 必须先有 <code>marketKey()</code>：投影要把 manifest 的 <code>markets</code> 折成旧表的 <code>id</code> / <code>marketType</code>；<code>connKey</code> 属于 M3 的 <code>stream</code> 切面，不在 M1。</p>
 
-      <h3>12.1.1 M2 路由器端点（已实现）</h3>
+      <p class="small muted"><strong>多市场投影（2026-11-11）。</strong>一份 manifest 可以声明多个市场；旧 <code>Venue</code> 没有市场轴，投影按三条显式规则折叠：<code>accepts</code> 取并集；<code>bars</code> 必须由 ticker 唯一确定市场（0 个 → <code>not-covered</code>，多个 → <code>bad-args</code>，绝不猜第一个）；<code>catalog</code> 按市场合并、同 ticker 保留先声明的一行。时钟只在所有市场完全一致时保留。这样「多市场」可用，但不会静默丢信息。</p>
+
+<h3>12.1.1 M2 路由器端点（已实现）</h3>
       <p>两条新的 unary 路由读的是<strong>合并视图</strong>（已迁移 manifest 的投影 + 迁移期直接注册的源），旧的 <code>/data/:venue/*</code> 一行不变：</p>
       <pre class="code-block"><code>GET /dsh-invest/router/catalog?venue=&amp;market=
 GET /dsh-invest/router/history?instrument=sse:510050&amp;timeframe=1d&amp;from=&amp;to=&amp;limit=
