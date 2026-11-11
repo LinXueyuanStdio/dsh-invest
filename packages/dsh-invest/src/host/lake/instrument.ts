@@ -16,30 +16,8 @@ import { dirname, join } from 'node:path';
 import { instrumentKeyOf } from './paths.ts';
 import type { LakeCache, SeriesKey } from './types.ts';
 
-/** 一次挂牌。 */
-export interface InstrumentListing {
-  readonly validFrom: number;
-  readonly validTo?: number;
-}
-
-/** `instrument.json`。 */
-export interface InstrumentFile {
-  readonly schemaVersion: 1;
-  readonly instrumentId: string;
-  readonly venue: string;
-  readonly marketType: string;
-  readonly symbol: string;
-  readonly status: string;
-  readonly tickSize?: number;
-  readonly stepSize?: number;
-  readonly minQty?: number;
-  readonly minNotional?: number;
-  readonly pricePrecision?: number;
-  readonly quantityPrecision?: number;
-  readonly listedAt?: number;
-  readonly listings: readonly InstrumentListing[];
-  readonly adjustments?: readonly Record<string, unknown>[];
-}
+import type { InstrumentFile, InstrumentListing } from '../../shared/lake/driver.ts';
+export type { InstrumentFile, InstrumentListing } from '../../shared/lake/driver.ts';
 
 /** 一个市场的标的数。 */
 export interface InstrumentMarketCount {

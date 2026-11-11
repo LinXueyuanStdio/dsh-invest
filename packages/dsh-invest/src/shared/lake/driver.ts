@@ -1,0 +1,166 @@
+/**
+ * 湖驱动契约：纯数据 + 函数形状，放在 shared 供 manifest 的 `lake` 切面命名。
+ *
+ * 这里没有文件系统、SQLite 或 HTTP 实现；生命周期与存储仍在 `host/lake`。
+ *
+ * @module dsh-invest/shared/lake/driver
+ */
+
+import type { Bar } from '../market/series.ts';
+
+/** v1 的四个 OHLCV 族。 */
+export const DATA_KINDS = ['trade', 'markPrice', 'indexPrice', 'premiumIndex'] as const;
+
+/** 行情族。 */
+export type DataKind = (typeof DATA_KINDS)[number];
+
+/** 湖的周期集合（与契约层 `Resolution` 不是同一套）。 */
+export const TIMEFRAMES = ['1m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '8h', '12h', '1d'] as const;
+
+/** 湖周期。 */
+export type Timeframe = (typeof TIMEFRAMES)[number];
+
+/** 周期毫秒数。 */
+export const TF_MS: Readonly<Record<Timeframe, number>> = {
+  '1m': 60_000,
+  '5m': 300_000,
+  '15m': 900_000,
+  '30m': 1_800_000,
+  '1h': 3_600_000,
+  '2h': 7_200_000,
+  '4h': 14_400_000,
+  '6h': 21_600_000,
+  '8h': 28_800_000,
+  '12h': 43_200_000,
+  '1d': 86_400_000,
+};
+
+/** 一次取数请求（归一化）。 */
+export interface BarRequest {
+  readonly venue: string;
+  readonly marketType: string;
+  readonly symbol: string;
+  readonly kind: DataKind;
+  readonly tf: Timeframe;
+  readonly from: number;
+  readonly to: number;
+  readonly limit: number;
+}
+
+/** 一页 bar。 */
+export interface BarPage {
+  readonly records: readonly Bar[];
+  readonly nextFrom?: number;
+}
+
+/** 错误分类。 */
+export type VenueErrorKind = {
+  readonly kind: 'rate-limit' | 'transient' | 'fatal';
+  readonly retryAfterMs?: number;
+};
+
+/** 一条资金费记录。 */
+export interface FundingRecord {
+  readonly eventTime: number;
+  readonly fundingRate: number;
+  readonly markPrice?: number;
+}
+
+/** funding 序列的逻辑键。 */
+export interface FundingSeriesKey {
+  readonly venue: string;
+  readonly marketType: string;
+  readonly symbol: string;
+}
+
+/** 一页资金费。 */
+export interface FundingPage {
+  readonly records: readonly FundingRecord[];
+  readonly nextFrom?: number;
+}
+
+/** funding 取数驱动。 */
+export interface FundingSource {
+  readonly id: string;
+  readonly implementation?: string;
+  readonly marketTypes: readonly string[];
+  fetchFunding(request: {
+    readonly key: FundingSeriesKey;
+    readonly from: number;
+    readonly to: number;
+    readonly limit: number;
+  }): Promise<FundingPage>;
+  classifyError(error: unknown): VenueErrorKind;
+}
+
+/** 一个交易所的 K 线驱动。 */
+export interface BarSource {
+  readonly id: string;
+  readonly implementation?: string;
+  readonly marketTypes: readonly string[];
+  readonly kinds: readonly DataKind[];
+  readonly calendar?: MarketCalendar;
+  readonly limits: {
+    readonly weightPerMinute: number;
+    cost(request: BarRequest): number;
+  };
+  listInstruments(): Promise<readonly InstrumentFile[]>;
+  fetchBars(request: BarRequest): Promise<BarPage>;
+  classifyError(error: unknown): VenueErrorKind;
+}
+
+/** 一个交易所的驱动：K 线必需，资金费可选。 */
+export interface VenueDriver {
+  readonly id: string;
+  readonly implementation?: string;
+  readonly marketTypes: readonly string[];
+  readonly kinds: readonly DataKind[];
+  readonly bars: BarSource;
+  readonly funding?: FundingSource;
+}
+
+/** 一个交易时段的当地钟面。 */
+export interface MarketSession {
+  readonly open: string;
+  readonly close: string;
+}
+
+/** 市场日历：显式列出休市日（周末也必须列）。 */
+export interface MarketCalendar {
+  readonly timezone: string;
+  readonly sessions: readonly MarketSession[];
+  readonly holidays: readonly string[];
+}
+
+/** provider 可选提供的市场元数据。 */
+export interface MarketMeta {
+  readonly label?: string;
+  readonly timeframes?: readonly Timeframe[];
+  readonly calendar?: MarketCalendar;
+  readonly volumeOf?: (symbol: string) => Promise<number | undefined>;
+}
+
+/** 一次挂牌。 */
+export interface InstrumentListing {
+  readonly validFrom: number;
+  readonly validTo?: number;
+}
+
+/** `instrument.json`。 */
+export interface InstrumentFile {
+  readonly schemaVersion: 1;
+  readonly instrumentId: string;
+  readonly venue: string;
+  readonly marketType: string;
+  readonly symbol: string;
+  readonly status: string;
+  readonly tickSize?: number;
+  readonly stepSize?: number;
+  readonly minQty?: number;
+  readonly minNotional?: number;
+  readonly pricePrecision?: number;
+  readonly quantityPrecision?: number;
+  readonly listedAt?: number;
+  readonly listings: readonly InstrumentListing[];
+  readonly adjustments?: readonly Record<string, unknown>[];
+}
