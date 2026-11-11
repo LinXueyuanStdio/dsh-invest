@@ -110,7 +110,9 @@ export function createInvestHub(options: InvestHubOptions): InvestHub {
       facets.set(connKey, facet);
       const topicSub = pool.subscribe({ key: spec.key, delivery: 'latest', ...topic }, sink);
       try {
-        const slotSub = await slots.subscribe(connKey, [spec]);
+        // 不同工作区的代理不同，物理连接不能跨工作区复用；connKey 仍给 facet。
+        const slotKey = `${spec.workspace ?? ''}\u0000${connKey}`;
+        const slotSub = await slots.subscribe(connKey, [spec], slotKey);
         let active = true;
         return {
           stop() {

@@ -32,18 +32,21 @@ export interface SlotOptions {
 
 /** slot 表。 */
 export interface SlotTable {
-  subscribe(connKey: string, specs: readonly StreamSpec[]): Promise<{ stop(): void }>;
+  subscribe(connKey: string, specs: readonly StreamSpec[], slotKey?: string): Promise<{ stop(): void }>;
   stats(): readonly SlotStats[];
   /** 当前引用数；重连前 Hub 用它判断还有没有人要。 */
-  refs(connKey: string): number;
+  refs(slotKey: string): number;
   /** 断开旧驱动、按当前 spec 集合重连一次（Hub 的退避链调用）。 */
-  reconnect(connKey: string): Promise<ConnectionDriver | undefined>;
+  reconnect(slotKey: string): Promise<ConnectionDriver | undefined>;
   /** 关闭全部 slot（Hub 释放时调用）。 */
   closeAll(): Promise<void>;
 }
 
 /** 一条 slot。 */
 interface Slot {
+  /** 物理连接键；不同工作区可不同。 */
+  readonly key: string;
+  /** provider 的 connKey（facet 查找用）。 */
   readonly connKey: string;
   driver: ConnectionDriver;
   controller: AbortController;
@@ -65,8 +68,8 @@ export function createSlotTable(options: SlotOptions): SlotTable {
   const graceMs = options.graceMs ?? DEFAULT_GRACE_MS;
 
   return {
-    async subscribe(connKey, specs) {
-      let slot = slots.get(connKey);
+    async subscribe(connKey, specs, slotKey = connKey) {
+      let slot = slots.get(slotKey);
       if (slot === undefined) {
         const controller = new AbortController();
         const driver = await options.connect({
@@ -79,9 +82,9 @@ export function createSlotTable(options: SlotOptions): SlotTable {
           }),
         });
         await driver.ready;
-        slot = { connKey, driver, controller, specs: new Map(), refs: 0, closing: false };
-        slots.set(connKey, slot);
-        options.onDriver?.(connKey, driver);
+        slot = { key: slotKey, connKey, driver, controller, specs: new Map(), refs: 0, closing: false };
+        slots.set(slotKey, slot);
+        options.onDriver?.(slotKey, driver);
       } else if (slot.cancelClose !== undefined) {
         // 宽限内回来：取消关闭，连接原样复用。
         slot.cancelClose();
@@ -128,23 +131,23 @@ export function createSlotTable(options: SlotOptions): SlotTable {
       }));
     },
 
-    refs(connKey) {
-      return slots.get(connKey)?.refs ?? 0;
+    refs(slotKey) {
+      return slots.get(slotKey)?.refs ?? 0;
     },
 
-    async reconnect(connKey) {
-      const slot = slots.get(connKey);
+    async reconnect(slotKey) {
+      const slot = slots.get(slotKey);
       if (slot === undefined) return undefined;
       slot.cancelClose?.();
       slot.cancelClose = undefined;
       slot.closing = false;
       slot.controller.abort();
       await slot.driver.close().catch(() => {});
-      if (slots.get(connKey) !== slot) return undefined;
+      if (slots.get(slotKey) !== slot) return undefined;
       const controller = new AbortController();
       const specs = [...slot.specs.values()];
       const driver = await options.connect({
-        connKey,
+        connKey: slot.connKey,
         specs,
         port: options.port,
         signal: controller.signal,
@@ -156,7 +159,7 @@ export function createSlotTable(options: SlotOptions): SlotTable {
       for (const spec of slot.specs.values()) driver.subscribe(spec);
       slot.driver = driver;
       slot.controller = controller;
-      options.onDriver?.(connKey, driver);
+      options.onDriver?.(slotKey, driver);
       return driver;
     },
 
