@@ -25,7 +25,6 @@ import { createBinanceSpotPaperExecutor } from './host/binance-spot-paper.ts';
 import { createBinanceUsdmPaperExecutor } from './host/binance-usdm-paper.ts';
 import { createBinanceExchange } from './host/binance-exchange.ts';
 import { createBinanceCoinmDriver, createBinanceUsdmDriver } from './host/binance-usdm.ts';
-import { createBinanceUsdmFunding } from './host/binance-usdm-funding.ts';
 import { binanceDetailProvider } from './host/detail.ts';
 import { PLUGIN_NAME } from './shared/descriptor.ts';
 import { binanceManifests } from './shared/manifest.ts';
@@ -145,14 +144,7 @@ export function apply(ctx: InvestHostCtx & CtxLike): void {
     executorFactories: executorFactories(),
     exchange: createBinanceExchange(),
     lakeDrivers: [
-      // 永续驱动同时提供 bar 与 funding：paper 的资金费只读本地 funding 序列。
-      (http) => ({
-        id: 'binance',
-        marketTypes: ['usdm'],
-        kinds: ['trade'],
-        bars: createBinanceUsdmDriver(http),
-        funding: createBinanceUsdmFunding(http),
-      }),
+      // usdm 已走 manifest lake 切面；coinm 仍直接注册。
       (http) => createBinanceCoinmDriver(http),
     ],
     details: [binanceDetailProvider()],
