@@ -26,6 +26,12 @@ describe('timeframeOfVela', () => {
     expect(velaTimeframe('4h')).toBe('240');
     expect(timeframeOfVela('240')).toBe('4h');
   });
+  it('ccxt 的 2h/6h/8h/12h 双向可译', () => {
+    for (const [tf, vela] of [['2h', '120'], ['6h', '360'], ['8h', '480'], ['12h', '720']] as const) {
+      expect(velaTimeframe(tf)).toBe(vela);
+      expect(timeframeOfVela(vela)).toBe(tf);
+    }
+  });
   it('大小写敏感：D 与 d 不是一回事', () => {
     expect(timeframeOfVela('D')).toBe('1d');
     expect(timeframeOfVela('d')).toBeUndefined();
