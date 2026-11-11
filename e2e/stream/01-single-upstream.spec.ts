@@ -137,6 +137,14 @@ test.describe('US 合并推送', () => {
         return body.run.id;
       }, { strategy: strategyId, workspacePath: workspace });
       expect(runId).toBeTruthy();
+      const runState = await page.evaluate(async ({ id, workspacePath }) => {
+        const headers = { 'x-dsh-invest-workspace': workspacePath };
+        const response = await fetch(`/dsh-invest/trading/runs/${id}`, { headers });
+        return { status: response.status, body: await response.text() };
+      }, { id: runId, workspacePath: workspace });
+      // eslint-disable-next-line no-console
+      console.log('[e2e] run state:', runState.status, runState.body.slice(0, 2000));
+
 
       // 3) 等盯盘订阅生效：上游隧道必须出现，而且**只能**有一条。
       const deadline = Date.now() + 90_000;
