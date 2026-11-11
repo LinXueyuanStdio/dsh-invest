@@ -21,7 +21,7 @@ import type { MarketDecl, SymbolRow, VenueManifest } from '../../shared/invest/m
 import { timeframeOfVela, velaTimeframe } from '../../shared/invest/timeframe.ts';
 
 /** 本版本能反投影的切面。 */
-const SUPPORTED_FACETS: readonly string[] = ['catalog', 'history', 'stream'];
+const SUPPORTED_FACETS: readonly string[] = ['catalog', 'history', 'snapshot', 'stream'];
 
 /** 旧 `Venue` 的 `bars` 需要的端口形状。 */
 type LegacyPorts = { readonly fetchJson: FetchJson };
@@ -93,6 +93,7 @@ export function projectSource(manifest: VenueManifest): SourceRegistration {
   const marketIds = entries.map((entry) => entry.id);
   const history = manifest.facets.history;
   const catalog = manifest.facets.catalog;
+  const snapshot = manifest.facets.snapshot;
 
   /*
    * 旧 `Venue` 只有一个 `clock`。只有所有市场声明了**完全相同**的时钟才保留；
@@ -114,6 +115,8 @@ export function projectSource(manifest: VenueManifest): SourceRegistration {
   const historyEnabled = history !== undefined && historyIds.some((id) => marketIds.includes(id));
   const catalogIds = catalog === undefined ? [] : (catalog.caps.markets ?? marketIds);
   const catalogEnabled = catalog !== undefined && catalogIds.some((id) => marketIds.includes(id));
+  const snapshotIds = snapshot === undefined ? [] : (snapshot.caps.markets ?? marketIds);
+  const snapshotEnabled = snapshot !== undefined && snapshotIds.some((id) => marketIds.includes(id));
 
   const timeframes = !historyEnabled || history === undefined
     ? []
@@ -192,6 +195,17 @@ export function projectSource(manifest: VenueManifest): SourceRegistration {
             }
           }
           return out;
+        },
+      }),
+    ...(snapshot === undefined || !snapshotEnabled
+      ? {}
+      : {
+        tickersRead: async (ports: LegacyPorts) => {
+          const page = await snapshot.read({ fetchJson: ports.fetchJson });
+          return {
+            tickers: page.tickers.map((ticker) => ({ ...ticker })),
+            asOf: page.asOf,
+          };
         },
       }),
     ...(classify === undefined

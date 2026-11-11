@@ -16,6 +16,7 @@ describe('binanceManifests', () => {
       expect(manifest.facets.catalog).toBeDefined();
       expect(manifest.facets.history).toBeDefined();
       expect(manifest.facets.stream).toBeDefined();
+      expect(manifest.facets.snapshot).toBeDefined();
       expect(manifest.markets).toHaveLength(1);
     }
   });
@@ -35,5 +36,17 @@ describe('binanceManifests', () => {
       expect(manifest.facets.stream!.caps.connKey(spec(manifest.id))).toBe(`${manifest.id}#public`);
       expect(manifest.facets.stream!.caps.channels).toEqual(['bars']);
     }
+  });
+
+  it('snapshot 切面读取走上游端口并解析 ticker', async () => {
+    const [spot] = binanceManifests();
+    const page = await spot!.facets.snapshot!.read({
+      fetchJson: async () => ({
+        status: 200,
+        body: [{ symbol: 'BTCUSDT', lastPrice: '100', priceChangePercent: '1.5', quoteVolume: '9' }],
+      }),
+    });
+    expect(page.tickers).toEqual([{ ticker: 'BTCUSDT', price: 100, changePct: 1.5, quoteVolume: 9 }]);
+    expect(page.asOf).toBeGreaterThan(0);
   });
 });

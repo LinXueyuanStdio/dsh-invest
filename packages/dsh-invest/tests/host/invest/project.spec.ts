@@ -166,6 +166,25 @@ describe('projectSource', () => {
     expect(rows[1]!.clock).toEqual(perpClock);
   });
 
+  it('snapshot 切面投影到 tickersRead（有端口、带 asOf）', async () => {
+    const base = sampleManifest();
+    const manifest = sampleManifest({
+      facets: {
+        ...base.facets,
+        snapshot: {
+          caps: {},
+          read: async () => ({ tickers: [{ ticker: 'X', price: 1 }], asOf: 9 }),
+        },
+      },
+    });
+    const venue = projectSource(manifest).venue!;
+    expect(venue.tickersRead).toBeTypeOf('function');
+    expect(await venue.tickersRead!({ fetchJson: port.fetchJson })).toEqual({
+      tickers: [{ ticker: 'X', price: 1 }],
+      asOf: 9,
+    });
+  });
+
   it('未知切面键拒绝', () => {
     const base = sampleManifest();
     expect(() => projectSource(sampleManifest({ facets: { ...base.facets, detail: {} } as never }))).toThrow(/unsupported/);

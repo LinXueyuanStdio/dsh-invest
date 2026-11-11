@@ -137,10 +137,42 @@ export interface StreamFacet {
   connect(init: ConnectionInit): Promise<ConnectionDriver>;
 }
 
+/** 24 小时快照里的一行。 */
+export interface SnapshotTicker {
+  readonly ticker: string;
+  readonly price: number;
+  /** 24 小时涨跌幅（百分数）。 */
+  readonly changePct?: number;
+  /** 24 小时计价成交额。 */
+  readonly quoteVolume?: number;
+}
+
+/** 一次快照读取。 */
+export interface SnapshotPage {
+  readonly tickers: readonly SnapshotTicker[];
+  /** 拿到这份快照的时刻（epoch ms）。 */
+  readonly asOf: number;
+}
+
+/** 快照能力。 */
+export interface SnapshotCaps {
+  /** 支持的市场；缺省 = manifest 声明的全部市场。 */
+  readonly markets?: readonly MarketKey[];
+}
+
+/** 24 小时快照切面。 */
+export interface SnapshotFacet {
+  readonly caps: SnapshotCaps;
+  read(port: EgressPort): Promise<SnapshotPage>;
+  /** 把 provider 的异常折成数据面错误码；返回 undefined 按 `upstream-error`。 */
+  classifyError?(error: unknown): 'rate-limited' | 'not-covered' | 'upstream-error' | undefined;
+}
+
 /** 可选的切面集合。 */
 export interface Facets {
   readonly catalog?: CatalogFacet;
   readonly history?: HistoryFacet;
+  readonly snapshot?: SnapshotFacet;
   readonly stream?: StreamFacet;
 }
 

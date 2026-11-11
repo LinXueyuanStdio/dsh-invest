@@ -289,8 +289,9 @@ export type { InstrumentFile } from './host/lake/instrument.ts';
 /** 契约层周期（`'1m'` / `'60m'` / `'1d'` / `'1w'` / `'1M'`）；`HistoryCaps.timeframes` 用的就是它。 */
 export type { Resolution } from './shared/market/time.ts';
 export type {
-  VenueManifest, MarketDecl, Facets, CatalogFacet, HistoryFacet,
-  CatalogCaps, HistoryCaps, HistoryQuery, BarPage as InvestBarPage,
+  VenueManifest, MarketDecl, Facets, CatalogFacet, HistoryFacet, SnapshotFacet,
+  CatalogCaps, HistoryCaps, SnapshotCaps, SnapshotTicker, SnapshotPage,
+  HistoryQuery, BarPage as InvestBarPage,
   SymbolRow, SymbolGrammar, EgressPort, VenueInfo, MarketInfo, VenueCaps, CapabilityQuery,
   VenueId, MarketFamily, ContractSpec, InstrumentRef, SeriesKey, MarketKey,
 } from './shared/invest/index.ts';
