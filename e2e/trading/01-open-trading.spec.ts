@@ -21,10 +21,9 @@ test.describe('US-1 从投资进入交易并选择执行器', () => {
     const tab = dialog.getByRole('tab', { name: /交易账户|Trading accounts/i }).first();
     await expect(tab).toHaveAttribute('aria-selected', 'true');
 
-    // 两张提供商卡：Paper 与真实宿主注册的 Binance。
-    await expect(accounts.getByTestId('provider-paper')).toBeVisible();
-    await expect(accounts.getByTestId('provider-binance')).toBeVisible();
-    await expect(accounts.getByTestId('provider-binance')).toContainText(/Binance/);
+    // 真实宿主注册的提供商卡（paper 已不再出现在账户连接里）。
+    await expect(accounts.locator('section[data-testid^="provider-binance"]').first()).toBeVisible();
+    await expect(accounts.locator('section[data-testid^="provider-binance"]').first()).toContainText(/Binance/);
     await page.screenshot({ path: testInfo.outputPath('us1-providers.png'), fullPage: true });
 
     // 点 Binance「添加 Key」：跳到交易所页，不再在这里手工建账户。
