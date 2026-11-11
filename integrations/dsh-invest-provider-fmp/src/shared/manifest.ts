@@ -18,6 +18,7 @@ import type {
   DetailFacet,
   DetailPorts,
   EgressPort,
+  LakeFacet,
   HistoryFacet,
   MarketDecl,
   Resolution,
@@ -26,6 +27,7 @@ import type {
   VenueManifest,
 } from 'dsh-invest';
 import { fmpDetailProvider } from '../host/detail.ts';
+import { createFmpDriver, WEIGHT_PER_MINUTE } from '../host/lake.ts';
 import { createFmpVenue, type FmpVenueOptions } from '../host/venue.ts';
 import { fmpSymbolOf } from '../host/symbol.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL, SOURCE_LINKS } from './descriptor.ts';
@@ -145,6 +147,20 @@ function detailOf(options: FmpVenueOptions): DetailFacet {
   };
 }
 
+/** 湖切面：复用旧驱动，caps 用规范 marketKey（`stock`）。 */
+function lakeOf(options: FmpVenueOptions): LakeFacet {
+  return {
+    caps: { markets: ['stock'], kinds: ['trade'], weightPerMinute: WEIGHT_PER_MINUTE },
+    create(port: EgressPort) {
+      const bars = createFmpDriver(port.fetchJson as never, {
+        auth: options.auth,
+        ...(options.base === undefined ? {} : { base: options.base }),
+      });
+      return { id: bars.id, marketTypes: bars.marketTypes, kinds: bars.kinds, bars };
+    },
+  };
+}
+
 /**
  * 造 FMP 的 manifest。
  * @param options - 凭据解析器与实时 `intraday` 读取（与旧 venue 同一份）。
@@ -171,6 +187,7 @@ export function fmpManifests(options: FmpVenueOptions): readonly VenueManifest[]
       catalog: catalogOf(venue),
       history: historyOf(venue),
       detail: detailOf(options),
+      lake: lakeOf(options),
     },
   }];
 }

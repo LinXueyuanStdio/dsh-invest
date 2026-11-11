@@ -192,4 +192,28 @@ describe('provideVenue(s)', () => {
     handle();
     expect(runtime.lakeFactories()).toEqual([]);
   });
+
+  it('lakeSink 随提交/替换/撤销同步注册与注销', () => {
+    const registered: unknown[] = [];
+    const disposed: unknown[] = [];
+    const runtime = createInvestRuntime({
+      lakeSink: (factory) => { registered.push(factory); return () => { disposed.push(factory); }; },
+    });
+    const withLake = (label: string) => sampleManifest({
+      display: { zh: label, en: label },
+      facets: {
+        lake: {
+          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1 },
+          create: () => ({ id: 'sse', marketTypes: ['etf'], kinds: ['trade'], bars: {} }) as never,
+        },
+      },
+    });
+    const handle = runtime.provideVenue(withLake('一'));
+    expect(registered).toHaveLength(1);
+    handle.replace(withLake('二'));
+    expect(registered).toHaveLength(2);
+    expect(disposed).toHaveLength(1);
+    handle();
+    expect(disposed).toHaveLength(2);
+  });
 });

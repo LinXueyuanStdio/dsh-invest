@@ -51,7 +51,7 @@ describe('apply', () => {
     expect(name).toBe('dsh-invest-provider-fmp');
   });
 
-  it('注册一份 fmp manifest，并保留湖驱动与详情 provider', () => {
+  it('注册一份 fmp manifest（含详情与湖切面）', () => {
     vi.spyOn(console, 'info').mockImplementation(() => {});
     const { ctx, manifests, drivers, details } = harness();
     apply(ctx);
@@ -59,12 +59,12 @@ describe('apply', () => {
     expect(manifests[0]!.id).toBe('fmp');
     expect(manifests[0]!.assetClass).toBe('equity');
     expect(manifests[0]!.marketType).toBe('stock');
-    expect(Object.keys(manifests[0]!.facets).sort()).toEqual(['catalog', 'detail', 'history']);
-    expect(drivers).toHaveLength(1);
+    expect(Object.keys(manifests[0]!.facets).sort()).toEqual(['catalog', 'detail', 'history', 'lake']);
+    expect(drivers).toHaveLength(0);
     expect(details).toHaveLength(0);
     expect(manifests[0]!.facets.detail).toBeDefined();
     expect(manifests[0]!.facets.detail!.caps.sections).toEqual(['profile', 'news']);
-    expect(typeof drivers[0]).toBe('function');
+    expect(manifests[0]!.facets.lake).toBeDefined();
   });
 
   it('只报「Key 从哪来」,不报值', () => {
@@ -83,15 +83,13 @@ describe('apply', () => {
     expect(info.mock.calls[0]?.join(' ')).toContain(DEFAULT_API_KEY_ENV);
   });
 
-  it('没有 ctx.inject 时只告警,不抛', () => {
+  it('没有 ctx.inject 时也不抛（已经没有动态注入面）', () => {
     vi.spyOn(console, 'info').mockImplementation(() => {});
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const ctx = {
       effect: () => {},
       invest: { provideVenues: () => () => {} },
     } as unknown as InvestHostCtx & CtxLike;
     expect(() => apply(ctx)).not.toThrow();
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('ctx.inject 不可用'));
   });
 
   it('周期表是全集(不随 volatile 配置漂移,免重启)', () => {

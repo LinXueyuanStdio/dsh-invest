@@ -95,6 +95,13 @@ export interface InvestRuntimeOptions {
    * 检查 {@link InvestRuntime.ids} 兜住）。
    */
   readonly taken?: () => readonly string[];
+  /**
+   * 把 manifest 的 lake 工厂同步进真实湖注册表。
+   *
+   * 湖运行时读的是实际 registry，而不是运行时里的数组；所以每次提交/替换/撤销
+   * 都要把工厂注册/注销。返回 disposer。
+   */
+  readonly lakeSink?: (factory: LakeDriverFactory) => () => void;
 }
 
 /** 一条已注册的条目。 */
@@ -238,6 +245,7 @@ const FEATURES = Object.freeze([
  */
 export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestRuntime {
   const entries = new Map<string, Entry>();
+  const lakeDisposers = new Map<Entry, () => void>();
   let disposed = false;
   let revision = 0;
 
@@ -277,8 +285,22 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
     });
   };
 
+  const attachLake = (entry: Entry): void => {
+    const factory = entry.lakeFactory;
+    if (factory === undefined || options.lakeSink === undefined) return;
+    lakeDisposers.set(entry, options.lakeSink(factory));
+  };
+
+  const detachLake = (entry: Entry): void => {
+    const dispose = lakeDisposers.get(entry);
+    if (dispose === undefined) return;
+    lakeDisposers.delete(entry);
+    dispose();
+  };
+
   const removeEntry = (entry: Entry): void => {
     if (entries.get(entry.manifest.id) !== entry) return;
+    detachLake(entry);
     entries.delete(entry.manifest.id);
     revision += 1;
   };
@@ -288,6 +310,16 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
       assertActive();
       if (manifests.length === 0) return () => {};
       const prepared = prepare(manifests);
+      const attached: Entry[] = [];
+      try {
+        for (const entry of prepared) {
+          attachLake(entry);
+          attached.push(entry);
+        }
+      } catch (error) {
+        for (const entry of attached.reverse()) detachLake(entry);
+        throw error;
+      }
       for (const entry of prepared) entries.set(entry.manifest.id, entry);
       revision += 1;
       let active = true;
@@ -302,6 +334,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
       assertActive();
       const [entry] = prepare([manifest]);
       if (entry === undefined) throw new InvestError('未注册任何 venue', 'invalid-manifest');
+      attachLake(entry);
       entries.set(entry.manifest.id, entry);
       revision += 1;
       let current = entry;
@@ -341,6 +374,8 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
             ? undefined
             : projectLake(manifest, manifest.facets.lake),
         };
+        attachLake(replaced);
+        detachLake(current);
         entries.set(replaced.manifest.id, replaced);
         current = replaced;
         revision += 1;
@@ -408,6 +443,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
     dispose() {
       if (disposed) return;
       disposed = true;
+      for (const entry of [...entries.values()]) detachLake(entry);
       entries.clear();
       revision += 1;
     },

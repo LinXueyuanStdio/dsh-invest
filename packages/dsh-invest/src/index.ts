@@ -69,7 +69,7 @@ import { lakeStats } from './host/feed/lake-stats.ts';
 import { createLakeRuntime } from './host/lake/index.ts';
 import { registerDownloadActions } from './host/lake/actions.ts';
 import { createVenueRegistry } from './host/lake/venues/registry.ts';
-import { createLakeVenueService, type InvestLakeVenues } from './host/lake/venues/service.ts';
+import { createLakeVenueService, type InvestLakeVenues, type LakeDriverFactory } from './host/lake/venues/service.ts';
 import { createLakeReader } from './host/lake/venues/reader.ts';
 import { handleLakeRoute, type LakeRouteDeps } from './host/lake/routes.ts';
 import { parseSeriesId } from './host/lake/paths.ts';
@@ -290,7 +290,7 @@ export type { InstrumentFile } from './host/lake/instrument.ts';
 /** 契约层周期（`'1m'` / `'60m'` / `'1d'` / `'1w'` / `'1M'`）；`HistoryCaps.timeframes` 用的就是它。 */
 export type { Resolution } from './shared/market/time.ts';
 export type {
-  VenueManifest, MarketDecl, Facets, CatalogFacet, HistoryFacet, SnapshotFacet, DetailFacet,
+  VenueManifest, MarketDecl, Facets, CatalogFacet, HistoryFacet, SnapshotFacet, DetailFacet, LakeFacet, LakeCaps,
   CatalogCaps, HistoryCaps, SnapshotCaps, SnapshotTicker, SnapshotPage,
   HistoryQuery, BarPage as InvestBarPage,
   SymbolRow, SymbolGrammar, EgressPort, VenueInfo, MarketInfo, VenueCaps, CapabilityQuery,
@@ -2054,8 +2054,13 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * catalog / history 切面反投影成旧的 `SourceRegistration`,所以老消费者
    * (`/data/*`、图表、设置页)一行不改。其它切面随各自的计划接入。
    */
+  let lakeVenuesForManifests: ((factory: LakeDriverFactory) => () => void) | undefined;
   const investRuntime = createInvestRuntime({
     taken: () => sourceRegistry.directEntries(),
+    lakeSink: (factory) => {
+      if (lakeVenuesForManifests === undefined) throw new Error('lake 注册面尚未就绪');
+      return lakeVenuesForManifests(factory);
+    },
   });
   /*
    * 旧表退成读穿适配器：插件 venue 不再写进 investSources，而是由它读取
@@ -2196,6 +2201,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const lakeVenueRegistry = createVenueRegistry();
   let lakeHttp: import('./host/feed/index.ts').FetchJson | undefined;
   const lakeVenues: InvestLakeVenues = createLakeVenueService(lakeVenueRegistry, () => lakeHttp);
+  lakeVenuesForManifests = (factory) => lakeVenues.register(factory);
   let wakeupSink: WakeupSink | undefined;
   let approvalBroker: ApprovalBroker | undefined;
   let userQuestions: unknown;
