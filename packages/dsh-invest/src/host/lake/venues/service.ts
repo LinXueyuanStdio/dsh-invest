@@ -50,6 +50,8 @@ export interface InvestLakeVenues {
    * @returns 撤销注册。
    */
   register(factory: LakeDriverFactory): () => void;
+  /** 一个工厂返回多个驱动（manifest 的 lake 切面）；未实现时核心会报错。 */
+  registerMany?(factory: (http: FetchJson) => readonly VenueDriver[]): () => void;
   /** 当前已注册的驱动(诊断用)。 */
   list(): readonly BarSource[];
 }
@@ -66,28 +68,29 @@ export function createLakeVenueService(
 ): InvestLakeVenues {
   const factories: LakeDriverFactory[] = [];
   const disposers = new Map<LakeDriverFactory, () => void>();
+  const lateHttp: FetchJson = async (url, init) => {
+    const fetchJson = http();
+    if (fetchJson === undefined) throw new Error('lake: 出站面尚未就绪');
+    return fetchJson(url, init);
+  };
+
+  /** 把一个已实例化的驱动注册进真表；返回撤销。 */
+  const registerDriver = (driver: BarSource | VenueDriver): (() => void) => {
+    const bars = 'bars' in driver ? driver.bars : driver;
+    const funding = 'funding' in driver ? driver.funding : undefined;
+    return registry.register({
+      id: bars.id,
+      marketTypes: bars.marketTypes,
+      kinds: bars.kinds,
+      bars,
+      ...(funding === undefined ? {} : { funding }),
+    });
+  };
+
   return {
     register(factory) {
       if (factories.includes(factory)) throw new Error('lake: 同一个驱动工厂重复注册');
-      /*
-       * 临时兼容(Task 3/4 删除):provider 仍在用旧的 `(http) => BarSource` 工厂,
-       * 而注册表已经只认 `VenueDriver`。这里把 bar-only 驱动包一层;如果工厂返回
-       * 的是 `VenueDriver`,则把它的 `funding` 一起带进注册表。
-       */
-      const driver: BarSource | VenueDriver = factory(async (url, init) => {
-        const fetchJson = http();
-        if (fetchJson === undefined) throw new Error('lake: 出站面尚未就绪');
-        return fetchJson(url, init);
-      });
-      const bars = 'bars' in driver ? driver.bars : driver;
-      const funding = 'funding' in driver ? driver.funding : undefined;
-      const disposeDriver = registry.register({
-        id: bars.id,
-        marketTypes: bars.marketTypes,
-        kinds: bars.kinds,
-        bars,
-        ...(funding === undefined ? {} : { funding }),
-      });
+      const disposeDriver = registerDriver(factory(lateHttp));
       factories.push(factory);
       const dispose = (): void => {
         if (!disposers.has(factory)) return;
@@ -98,6 +101,14 @@ export function createLakeVenueService(
       };
       disposers.set(factory, dispose);
       return dispose;
+    },
+
+    registerMany(factory) {
+      const drivers = factory(lateHttp);
+      const disposersList = drivers.map((driver) => registerDriver(driver));
+      return () => {
+        for (const dispose of disposersList.reverse()) dispose();
+      };
     },
     list: () => registry.list().map((driver) => driver.bars),
   };
