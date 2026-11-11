@@ -28,4 +28,18 @@ describe('ccxtManifests', () => {
     expect(coinbase.facets.history!.caps.timeframes).toContain('6h');
     expect(coinbase.facets.history!.caps.timeframes).toEqual(['1m', '5m', '15m', '60m', '6h', '1d']);
   });
+
+  it('只有 Hyperliquid 有 stream；connKey 按 symbol + timeframe 分开', () => {
+    const manifests = ccxtManifests();
+    const hyper = manifests.find((one) => one.id === 'hyperliquid')!;
+    expect(hyper.facets.stream).toBeDefined();
+    expect(manifests.filter((one) => one.id !== 'hyperliquid').every((one) => one.facets.stream === undefined)).toBe(true);
+    const spec = (timeframe: '1m' | '1d') => ({
+      key: 'x',
+      series: { venue: 'hyperliquid', family: 'perp' as const, symbol: 'BTC/USDC:USDC', timeframe },
+      channel: 'bars' as const,
+    });
+    expect(hyper.facets.stream!.caps.connKey(spec('1m'))).toBe('hyperliquid#BTC/USDC:USDC#1');
+    expect(hyper.facets.stream!.caps.connKey(spec('1d'))).toBe('hyperliquid#BTC/USDC:USDC#D');
+  });
 });

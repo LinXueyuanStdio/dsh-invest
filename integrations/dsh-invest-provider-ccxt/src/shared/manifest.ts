@@ -15,10 +15,13 @@ import type {
   HistoryFacet,
   MarketDecl,
   Resolution,
+  StreamFacet,
   SymbolRow,
   Venue,
   VenueManifest,
 } from 'dsh-invest';
+import { hyperliquidStream } from '../host/stream.ts';
+import { connectCcxtStream } from '../host/stream-driver.ts';
 import { CCXT_TIMEFRAMES, ccxtVenue } from '../host/venue.ts';
 import { SOURCES, type CcxtSource } from './descriptor.ts';
 
@@ -149,6 +152,19 @@ function catalogOf(venue: Venue): CatalogFacet {
   };
 }
 
+/** 只有 Hyperliquid 有可用的推送描述；其它 curated 源没有 WS。 */
+function streamOf(source: CcxtSource): StreamFacet | undefined {
+  if (source.id !== 'hyperliquid') return undefined;
+  return {
+    caps: {
+      channels: ['bars'],
+      // 非合并流：一条 socket 只装一个 symbol+timeframe。
+      connKey: (spec) => `${source.id}#${spec.series.symbol}#${VELA_OF[spec.series.timeframe] ?? ''}`,
+    },
+    connect: connectCcxtStream(hyperliquidStream(), (timeframe) => VELA_OF[timeframe]),
+  };
+}
+
 /** 一个 manifest。 */
 function manifestOf(source: CcxtSource): VenueManifest {
   const venue = ccxtVenue({
@@ -165,7 +181,11 @@ function manifestOf(source: CcxtSource): VenueManifest {
     marketType: source.market === 'spot' ? 'spot' : 'perp',
     order: source.order,
     markets: [ccxtMarketDecl(source.market)],
-    facets: { catalog: catalogOf(venue), history: historyOf(venue, source) },
+    facets: {
+      catalog: catalogOf(venue),
+      history: historyOf(venue, source),
+      ...(streamOf(source) === undefined ? {} : { stream: streamOf(source)! }),
+    },
   };
 }
 
