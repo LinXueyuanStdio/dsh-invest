@@ -20,7 +20,6 @@
 import type { InvestHostCtx } from 'dsh-invest';
 import { readConfig, type ConfigInput } from './config.ts';
 import { createFmpAuth, type FmpCredentialOptions } from './host/auth.ts';
-import { fmpDetailProvider } from './host/detail.ts';
 import { createFmpDriver } from './host/lake.ts';
 import { LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
 import { fmpManifests } from './shared/manifest.ts';
@@ -80,6 +79,5 @@ export function apply(ctx: InvestHostCtx & CtxLike, config?: ConfigInput): void 
 
   registerAll(ctx, {
     lakeDrivers: [(http) => createFmpDriver(http, { auth })],
-    details: [fmpDetailProvider({ auth })],
   });
 }

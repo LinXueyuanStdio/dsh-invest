@@ -59,10 +59,11 @@ describe('apply', () => {
     expect(manifests[0]!.id).toBe('fmp');
     expect(manifests[0]!.assetClass).toBe('equity');
     expect(manifests[0]!.marketType).toBe('stock');
-    expect(Object.keys(manifests[0]!.facets).sort()).toEqual(['catalog', 'history']);
+    expect(Object.keys(manifests[0]!.facets).sort()).toEqual(['catalog', 'detail', 'history']);
     expect(drivers).toHaveLength(1);
-    expect(details).toHaveLength(1);
-    expect((details[0] as { id: string }).id).toBe('fmp:stock');
+    expect(details).toHaveLength(0);
+    expect(manifests[0]!.facets.detail).toBeDefined();
+    expect(manifests[0]!.facets.detail!.caps.sections).toEqual(['profile', 'news']);
     expect(typeof drivers[0]).toBe('function');
   });
 

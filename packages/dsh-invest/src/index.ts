@@ -80,6 +80,7 @@ import {
   type InvestRuntime as SettingsRuntime,
 } from './host/settings/runtime.ts';
 import { createSourceRegistry } from './host/sources/registry.ts';
+import { createMergedDetailRegistry } from './host/detail/merged.ts';
 import { createDetailRegistry } from './host/detail/registry.ts';
 import { registerDetailActions } from './host/detail/actions.ts';
 import { createDetailService, type DetailService } from './host/detail/service.ts';
@@ -103,7 +104,7 @@ import { createMarketStreams } from './host/feed/market-stream.ts';
 import { createLiveRegistry } from './host/feed/live-registry.ts';
 import { MARKET_STREAM_PATH } from './shared/market-stream.ts';
 import { DETAIL_STREAM_PATH } from './shared/detail-stream.ts';
-import type { DetailConnect } from './shared/detail.ts';
+import type { DetailConnect, InvestDetailsRegistry } from './shared/detail.ts';
 import { selectSignalPlot } from './host/trading/signal-script.ts';
 import { handleTradingRoute } from './host/trading/routes.ts';
 import { createAgentWakeup } from './host/trading/wakeup.ts';
@@ -289,7 +290,7 @@ export type { InstrumentFile } from './host/lake/instrument.ts';
 /** 契约层周期（`'1m'` / `'60m'` / `'1d'` / `'1w'` / `'1M'`）；`HistoryCaps.timeframes` 用的就是它。 */
 export type { Resolution } from './shared/market/time.ts';
 export type {
-  VenueManifest, MarketDecl, Facets, CatalogFacet, HistoryFacet, SnapshotFacet,
+  VenueManifest, MarketDecl, Facets, CatalogFacet, HistoryFacet, SnapshotFacet, DetailFacet,
   CatalogCaps, HistoryCaps, SnapshotCaps, SnapshotTicker, SnapshotPage,
   HistoryQuery, BarPage as InvestBarPage,
   SymbolRow, SymbolGrammar, EgressPort, VenueInfo, MarketInfo, VenueCaps, CapabilityQuery,
@@ -1993,7 +1994,7 @@ function provideSources(ctx: HostCtx, sources: ReturnType<typeof createSourceReg
  * @param ctx - 宿主上下文。
  * @param registry - 详情 provider 注册表。
  */
-function provideDetails(ctx: HostCtx, registry: ReturnType<typeof createDetailRegistry>): void {
+function provideDetails(ctx: HostCtx, registry: InvestDetailsRegistry): void {
   if (typeof ctx.provide !== 'function') {
     console.warn('[dsh-invest] ctx.provide 不可用,investDetails 未提供(详情 provider 无法注册)。');
     return;
@@ -2104,7 +2105,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     hub: investHub,
     warn: (message) => console.warn(`[dsh-invest] ${message}`),
   });
-  const detailRegistry = createDetailRegistry({ warn: (message) => console.warn(`[dsh-invest] ${message}`) });
+  const directDetails = createDetailRegistry({ warn: (message) => console.warn(`[dsh-invest] ${message}`) });
+  const detailRegistry = createMergedDetailRegistry({
+    direct: directDetails,
+    extra: () => investRuntime.detailProviders(),
+    extraRevision: () => investRuntime.revision(),
+  });
   provideDetails(ctx, detailRegistry);
   /*
    * 宿主动作注册表:先建、先提供。子插件(自选/交易/数据源)把能力注册进来,
