@@ -18,9 +18,11 @@
 import { InvestError } from '../../shared/invest/errors.ts';
 import type { MarketKey } from '../../shared/invest/identity.ts';
 import type { StreamFacet, VenueManifest } from '../../shared/invest/manifest.ts';
+import type { DetailProvider } from '../../shared/detail.ts';
 import { projectVenueInfo, type VenueInfo } from '../../shared/invest/projection.ts';
 import { validateManifest, type ExistingVenue, type ValidatedManifest } from '../../shared/invest/validation.ts';
 import type { SourceRegistration } from '../sources/registry.ts';
+import { projectDetail } from './detail.ts';
 import { projectSource } from './project.ts';
 
 /** 每个切面已注册的数量。 */
@@ -54,6 +56,8 @@ export interface InvestRuntime {
   streamOf(venue: string): StreamFacet | undefined;
   /** 当前带 stream 切面的 venue id（Hub 用）。 */
   streamIds(): readonly string[];
+  /** `detail` 切面的旧 provider 投影；合并进 `investDetails`。 */
+  detailProviders(): readonly DetailProvider[];
   /** 单调递增；任何注册/替换/撤销/释放都 +1，旧表的缓存签名读它。 */
   revision(): number;
   /** 诊断计数。 */
@@ -93,6 +97,7 @@ interface Entry {
   readonly source: SourceRegistration;
   /** 注册时算好；`venues()` 直接返回它，避免每次重算与投影漂移。 */
   readonly info: VenueInfo;
+  readonly detail: DetailProvider | undefined;
 }
 
 /**
@@ -147,6 +152,27 @@ function snapshotManifest(manifest: VenueManifest): VenueManifest {
             },
           },
         }),
+      ...(manifest.facets.snapshot === undefined
+        ? {}
+        : {
+          snapshot: {
+            ...manifest.facets.snapshot,
+            caps: {
+              ...manifest.facets.snapshot.caps,
+              ...(manifest.facets.snapshot.caps.markets === undefined
+                ? {}
+                : { markets: [...manifest.facets.snapshot.caps.markets] }),
+            },
+          },
+        }),
+      ...(manifest.facets.detail === undefined
+        ? {}
+        : {
+          detail: {
+            ...manifest.facets.detail,
+            caps: { sections: [...manifest.facets.detail.caps.sections] },
+          },
+        }),
       ...(manifest.facets.history === undefined
         ? {}
         : {
@@ -175,6 +201,9 @@ const FEATURES = Object.freeze([
   'provideVenues',
   'catalog',
   'history',
+  'snapshot',
+  'stream',
+  'detail',
 ] as const);
 
 /**
@@ -213,6 +242,9 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
         marketKeys: one.marketKeys,
         source: projectSource(manifest),
         info: projectVenueInfo(manifest),
+        detail: manifest.facets.detail === undefined
+          ? undefined
+          : projectDetail(manifest, manifest.facets.detail),
       };
     });
   };
@@ -274,6 +306,9 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
           marketKeys: validated.marketKeys,
           source: projectSource(manifest),
           info: projectVenueInfo(manifest),
+          detail: manifest.facets.detail === undefined
+            ? undefined
+            : projectDetail(manifest, manifest.facets.detail),
         };
         entries.set(replaced.manifest.id, replaced);
         current = replaced;
@@ -305,6 +340,10 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
       return [...entries.values()]
         .filter((entry) => entry.manifest.facets.stream !== undefined)
         .map((entry) => entry.manifest.id);
+    },
+
+    detailProviders() {
+      return [...entries.values()].flatMap((entry) => entry.detail === undefined ? [] : [entry.detail]);
     },
 
     revision() {
