@@ -94,6 +94,8 @@ directEntries(): readonly string[]
 
 **Multi-market manifests (2026-11-11).** `projectSource` now accepts N markets: accepts is the union, `bars` requires a unique matching market (0 → not-covered, >1 → bad-args), the catalog merges per market with first-ticker-wins, and clock survives only on full agreement. CCXT long-tail venues whose discovered market types are all expressible register through `ctx.invest` one manifest at a time; inexpressible ones (e.g. `linear` without settle) stay on `registerAll`.
 
+**Longbridge (2026-11-11).** The last market source registers through `ctx.invest`: one stock market + a history facet; no catalog or stream (upstream has neither). Executor/exchange/detail stay on `registerAll`.
+
 **Docs updated:** mvp3 §5.5/§12.1 and websocket §20/§22 now say "`ctx.invest` authoritative; old tables are read-through adapters", not "projected at commit".
 
 ## File Structure
