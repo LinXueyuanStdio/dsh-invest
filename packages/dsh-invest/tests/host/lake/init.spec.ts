@@ -1,10 +1,11 @@
-import { mkdtemp, readFile, rm, stat, writeFile, mkdir } from 'node:fs/promises';
+import { mkdtemp, rm, stat, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ensureLake } from '../../../src/host/lake/init.ts';
 import { acquireWriterLock } from '../../../src/host/lake/lock.ts';
 import { readScope, writeScope, DEFAULT_SCOPE } from '../../../src/host/lake/scope.ts';
+import { stateDbFor } from '../../../src/host/lake/state.ts';
 
 async function exists(path: string): Promise<boolean> {
   return stat(path).then(() => true, () => false);
@@ -31,10 +32,10 @@ describe('lake init and lock', () => {
     expect(edited.revision).toBe(2);
   });
 
-  it('schemas.json 写四种 kind', async () => {
+  it('schemas 写四种 kind', async () => {
     root = await mkdtemp(join(tmpdir(), 'lake-init-'));
     await ensureLake(root);
-    const schemas = JSON.parse(await readFile(join(root, '_meta', 'schemas.json'), 'utf8'));
+    const schemas = JSON.parse(stateDbFor(root).read('schemas') as string);
     expect(Object.keys(schemas.kinds)).toEqual(['trade', 'markPrice', 'indexPrice', 'premiumIndex']);
     expect(schemas.kinds.trade[0]).toEqual({ name: 'eventTime', type: 'INT64' });
   });

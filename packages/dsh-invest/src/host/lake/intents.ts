@@ -7,14 +7,14 @@
  *
  * 三处刻意的取舍：
  *
- * 1. **坏文件不回落成空**。`scope.ts` 缺失与损坏都回落默认值，对订阅可以接受
+ * 1. **坏数据不回落成空**。`scope.ts` 缺失与损坏都回落默认值，对订阅可以接受
  *    （最坏是少采），对 Intent 不行：回空之后再写一次，用户的 Intent 就没了。
- *    所以这里只把 ENOENT 当空文件；JSON 解析失败、形状不合法、以及 EACCES 这类
- *    读错误都**照实抛出**，由调用方决定是修文件还是报警。
+ *    所以这里只把「库里没有这一行」当空；JSON 解析失败、形状不合法、以及库读不出
+ *    都**照实抛出**，由调用方决定是修数据还是报警。
  * 2. **单写者**。跨进程由湖的 `.writer.lock` 保证（见 `lock.ts`），本模块只做
  *    进程内串行：`writeIntents` 与 `createIntent` 的读-比-写整段都在互斥链里，
  *    所以直接调用 `writeIntents` 也不会与并发写互相丢失更新。
- * 3. **互斥键是文件路径**：不同湖（不同 root）互不阻塞。`serial.ts` 的锁不可重入，
+ * 3. **互斥键是状态库路径**：不同湖（不同 root）互不阻塞。`serial.ts` 的锁不可重入，
  *    所以锁内只调用 `writeIntentsUnlocked`，不在锁里再包一层公开写入口。
  *
  * 未知字段一律**拒绝**，不做静默丢弃：未来加字段（例如 `supersedes`）必须同时改
@@ -30,9 +30,8 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { mkdir, open, readFile, rename, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
 import { withSeriesLock } from './serial.ts';
+import { readState, stateDbFor, stateDbPath } from './state.ts';
 import { DATA_KINDS, TIMEFRAMES, type DataKind, type Timeframe } from './types.ts';
 
 /**
@@ -89,11 +88,11 @@ export class IntentConflictError extends Error {
 }
 
 /**
- * 盘上的 Intent 文件读不懂。
+ * 库里的 Intent 读不懂。
  *
  * 独立成一个错误类而不是返回空文件，是为了让上层（路由 / 调度器）能把「没有
  * Intent」和「Intent 读不出来」分开说 —— 两者都可能表现为「什么都没在下载」，
- * 但修法完全不同。文件**原样留在盘上**，不会被下一次写入覆盖。
+ * 但修法完全不同。坏值**原样留在库里**，不会被下一次写入覆盖。
  */
 export class IntentsCorruptError extends Error {
   constructor(readonly path: string, readonly reason: string, cause?: unknown) {
@@ -105,9 +104,17 @@ export class IntentsCorruptError extends Error {
   }
 }
 
-/** 盘上位置；导出是为了让迁移/修复代码不必再拼一遍 `_meta`。 */
+/** 状态库里的 key（原 `_meta/intents.json` 的正文）。 */
+const INTENTS_KEY = 'intents';
+
+/**
+ * 状态位置：`_state/invest.sqlite`。
+ *
+ * 导出的是**库文件**，不是某一行 —— 它同时是锁键（`serial.ts` 按它串行）与损坏
+ * 错误里的位置。具体行由 {@link INTENTS_KEY} 定位。
+ */
 export function intentsPath(root: string): string {
-  return join(root, '_meta', 'intents.json');
+  return stateDbPath(root);
 }
 
 function emptyFile(): IntentsFile {
@@ -324,28 +331,16 @@ function normalizeFile(file: IntentsFile): IntentsFile {
   return { version: 1, revision: file.revision, intents: file.intents.map(normalizeIntent) };
 }
 
-function isErrno(error: unknown, code: string): boolean {
-  return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === code;
-}
-
-/** 读文本；只有 ENOENT 当「没有」，其余错误照实抛。 */
-async function readTextIfExists(path: string): Promise<string | undefined> {
-  return readFile(path, 'utf8').catch((error: unknown) => {
-    if (isErrno(error, 'ENOENT')) return undefined;
-    throw error;
-  });
-}
-
 /**
- * 读 Intent 文件。
+ * 读 Intent。
  *
- * 文件不存在 → `{ version: 1, revision: 0, intents: [] }`（不落盘、不建目录）。
- * 存在但读不懂 → 抛 {@link IntentsCorruptError}，**不**回落成空文件。
+ * 库里没有这一行 → `{ version: 1, revision: 0, intents: [] }`（不写库、不建目录）。
+ * 有但读不懂 → 抛 {@link IntentsCorruptError}，**不**回落成空。
  * 多余字段同样是「读不懂」：静默丢弃会让旧代码抹掉新版写入的字段。
  */
 export async function readIntents(root: string): Promise<IntentsFile> {
   const path = intentsPath(root);
-  const raw = await readTextIfExists(path);
+  const raw = readState(root, INTENTS_KEY);
   if (raw === undefined) return emptyFile();
   let parsed: unknown;
   try {
@@ -363,8 +358,8 @@ export async function readIntents(root: string): Promise<IntentsFile> {
  * 成功后 `revision + 1`。
  *
  * 入参的 `revision` **被忽略**（由 CAS 结果决定），形状不合法抛 `TypeError`，
- * 且在任何磁盘动作之前就抛 —— 不能把一份坏数据写进去、再让下一次读不出来。
- * 原子替换：tmp → fsync → rename。
+ * 且在任何写库动作之前就抛 —— 不能把一份坏数据写进去、再让下一次读不出来。
+ * 落库是单语句 upsert（`_state/invest.sqlite` 的 `object` 行），读者看不到半份。
  *
  * 读-比-写必须整段在锁里，否则两个并发写都读到同一个 revision、都通过 CAS、
  * 后写的那份把先写的静默盖掉。取锁的包装见 {@link writeIntents}；已经在锁里的
@@ -386,17 +381,8 @@ async function writeIntentsUnlocked(
     revision: current.revision + 1,
     intents: normalizeFile(file).intents,
   };
-  const target = intentsPath(root);
-  await mkdir(dirname(target), { recursive: true });
-  const tmp = `${target}.tmp`;
-  await writeFile(tmp, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
-  const handle = await open(tmp, 'r+');
-  try {
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-  await rename(tmp, target);
+  // 单语句 upsert + IMMEDIATE 事务：读者看不到半份，也不需要 tmp/rename。
+  stateDbFor(root).write(INTENTS_KEY, `${JSON.stringify(next, null, 2)}\n`);
   return next;
 }
 

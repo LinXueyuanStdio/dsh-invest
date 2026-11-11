@@ -34,7 +34,7 @@ const READER_INTENT_PREFIX = 'lake-reader:';
  * 只删命令会留下指向不存在 Intent 的暂停/完成/结算事实（界面里表现为「暂停了一条已经
  * 不在的任务」），所以三样一起清。尝试日志是历史，保留。
  *
- * 结算孤儿不会在界面上现形（投影只遍历现存 Intent），只会在 `settlements.json` 里长期
+ * 结算孤儿不会在界面上现形（投影只遍历现存 Intent），只会在结算表里长期
  * 累积已删任务 —— 正因如此它没法靠症状发现，必须与删除路由同口径在删除点清掉。
  *
  * 但结算清理是尽力而为：让一个坏文件挡住读面回填，比留下一条界面上看不见的孤儿结算
@@ -163,7 +163,7 @@ export function createLakeReader(deps: () => LakeRouteDeps | undefined): LakeRea
        * 精确到一条序列、快照冻结，调度器按覆盖续拉。返回值从队列号变成 Intent id。
        *
        * 每条序列**只留一条** reader 自己的 Intent（requestId 固定为序列 id）：读面的
-       * 窗口是滚动的，按 `from/to` 建单会让 intents.json 随每次读长一条、已完成的
+       * 窗口是滚动的，按 `from/to` 建单会让 Intent 表随每次读长一条、已完成的
        * 一次性 Intent 永远没人回收。
        *
        * 替换的判据是「旧的**已完成**」而不是「旧的没盖住当前窗口」：

@@ -19,6 +19,7 @@ import { createScheduler, type Scheduler } from './scheduler.ts';
 import { migrateLegacyQueue, migrateSubscriptions } from './migrate.ts';
 import { createInstrumentRefresher, INSTRUMENT_REFRESH_MS } from './instruments-refresh.ts';
 import { healthMap, type MarketHealth } from './health.ts';
+import { closeStateDbs } from './state.ts';
 import { readIndex } from './instrument.ts';
 import { marketTypeMatches } from './market-type.ts';
 import { projectIntent } from './projections.ts';
@@ -431,7 +432,8 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
     start(): Promise<void> {
       if (starting !== undefined) return starting;
       starting = (async (): Promise<void> => {
-        await ensureLake(root);
+        // 先只建目录：旧状态迁移会删文件，必须等写锁在手才做（见下面第二次 ensureLake）。
+        await ensureLake(root, warn, { migrate: false });
         if (closed) return;
         if (ensureCache() === undefined) { readOnly = true; return; }
         lock = await acquireWriterLock(root, now);
@@ -447,6 +449,13 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
          * 迁移失败不阻断启动 —— 旧的订阅文件仍在盘上，下一次启动会再试。
          */
         if (!readOnly) {
+          /*
+           * 拿到写锁之后再迁移旧状态：`_meta/*.json` 迁移完会删源文件，只读实例做这件事
+           * 等于在写者的背后动它的盘。第二次 `ensureLake` 顺带补上 schemas。
+           */
+          await ensureLake(root, warn).catch((error: unknown) => {
+            warn(`[lake] 旧状态迁移失败（文件保留，下次启动重试）: ${error instanceof Error ? error.message : String(error)}`);
+          });
           await migrateSubscriptions(root, now(), warn).catch((error: unknown) => {
             warn(`[lake] 订阅迁移失败: ${error instanceof Error ? error.message : String(error)}`);
           });
@@ -506,6 +515,12 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
       for (const timer of timers) clearInterval(timer);
       timers.length = 0;
       try { cache?.close(); } catch { /* 已关闭 */ }
+      /*
+       * 状态库的连接是进程级复用的（`_state/invest.sqlite`）：不关就会拖住 WAL 与
+       * 文件句柄。这里只关本湖根的 —— `closeStateDbs` 关全部，因为测试会在同一进程里
+       * 反复建/删临时湖；生产里通常也只有一个。
+       */
+      closeStateDbs();
       await lock?.release();
       lock = undefined;
     },

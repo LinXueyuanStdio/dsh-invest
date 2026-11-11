@@ -1,34 +1,31 @@
 /**
- * 尝试日志：append-only JSONL，`_meta/attempts.jsonl`。
+ * 尝试日志：append-only，`_state/invest.sqlite` 的 `event` 表。
  *
  * 一条 attempt 记「这段区间试过、结果是什么」，一条 retry 记「用户按了重试」。
  * 日志只追加，不修改已写的事实；retry 靠时间戳把计数重新开始，历史保留。
  *
- * 四处刻意的取舍：
+ * 位置换了（原 `_meta/attempts.jsonl`），语义没换。原来手写的那套「未写完的尾行
+ * 容错」随 JSONL 一起作废：单条 INSERT 自带原子性，不存在半行，也就不存在
+ * 「追加前先修残片」这条路径。
+ *
+ * 三处刻意的取舍：
  *
  * 1. **只有致命错误才落成 `outcome:'error'`**。限流 / 瞬时故障是退避状态，不是
  *    关于这个窗口的事实 —— 把一次 429 也写进来，{@link blockedWindows} 会把一个
  *    完全正常的窗口永久标记为不可用。调度器必须在 `classifyError` 之后只追加 fatal。
- * 2. **未写完的尾行容错**。`appendFile` 不是原子操作，崩溃可能截出半行；那半条事件
- *    从未发生，跳过它，而不是让整份日志读不出来。已换行的坏行仍然照实抛
- *    {@link AttemptsCorruptError}。下一次 append 会先原子重写掉尾部残片
- *    （见 {@link repairTornTail}），否则后续追加会黏在半行后面，把日志永久弄坏。
- * 3. **append 不扫描旧行（fail-stop）**。追加只保证自己这一行完整，不会为了「救」
- *    一份已损坏的日志去读/改/删已有内容；中间坏行要等到 `readAttempts` 抛
- *    `AttemptsCorruptError` 才暴露，且修好之前所有读都失败。这既是 append-only 的
- *    本意（不静默改写事实），也避免每次追加都整文件解析。残片修复是唯一的例外，
- *    它只处理**没有换行**的尾部，不碰任何完整行。
- * 4. **`blockedWindows` 只看 `at >= sinceRetry`**。retry 事件本身不带 seriesId，
+ * 2. **append 不扫描旧行**。追加只写自己这一行，不为「救」一份损坏的日志去读/改/删
+ *    已有内容；这既是 append-only 的本意（不静默改写事实），也避免每次追加都整表读。
+ * 3. **`blockedWindows` 只看 `at >= sinceRetry`**。retry 事件本身不带 seriesId，
  *    无法在纯函数里按序列过滤 —— 调用方从该 Intent 最近一次 retry 算出 horizon
  *    传进来。
  *
  * @module dsh-invest/host/lake/attempts
  */
 
-import { appendFile, mkdir, open, readFile, rename, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { readFile, unlink } from 'node:fs/promises';
+import { join } from 'node:path';
 import { mergeSegments, type Segment } from './segments.ts';
-import { withSeriesLock } from './serial.ts';
+import { existingStateDb, stateDbFor, stateDbPath } from './state.ts';
 
 /** 一次尝试的结果。`error` 只用于**致命**错误（见模块注释）。 */
 export type AttemptOutcome = 'bars' | 'empty' | 'error';
@@ -69,18 +66,17 @@ export interface RetryRecord {
 /** 日志里的一行。 */
 export type AttemptEvent = AttemptRecord | RetryRecord;
 
-/** 盘上的尝试日志读不懂（已换行的坏行）。 */
-export class AttemptsCorruptError extends Error {
-  constructor(readonly path: string, readonly reason: string, readonly line?: number) {
-    super(
-      `lake: 尝试日志损坏（${path}${line === undefined ? '' : ` 第 ${line} 行`}）：${reason}`,
-    );
-    this.name = 'AttemptsCorruptError';
-  }
+/**
+ * 状态位置：`_state/invest.sqlite`。
+ *
+ * 导出的是**库文件**，不是某一行 —— 错误信息与迁移代码按它定位。
+ */
+export function attemptsPath(root: string): string {
+  return stateDbPath(root);
 }
 
-/** 盘上位置；导出是为了让路由/修复代码不必再拼一遍 `_meta`。 */
-export function attemptsPath(root: string): string {
+/** 旧 JSONL 日志的位置（只剩迁移意义）。 */
+export function legacyAttemptsPath(root: string): string {
   return join(root, '_meta', 'attempts.jsonl');
 }
 
@@ -177,106 +173,101 @@ function normalizeEvent(event: AttemptEvent): AttemptEvent {
   };
 }
 
-type ParsedLine =
-  | { readonly ok: true; readonly event: AttemptEvent }
-  | { readonly ok: false; readonly reason: string };
-
-function parseLine(line: string): ParsedLine {
-  if (line.trim() === '') return { ok: false, reason: '空行' };
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(line);
-  } catch (error) {
-    return { ok: false, reason: `JSON 解析失败：${(error as Error).message}` };
-  }
-  const problem = eventProblem(parsed);
-  if (problem !== undefined) return { ok: false, reason: problem };
-  return { ok: true, event: normalizeEvent(parsed as AttemptEvent) };
-}
-
-function isErrno(error: unknown, code: string): boolean {
-  return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === code;
-}
-
-/** 读文本；只有 ENOENT 当「没有」，其余错误照实抛。 */
-async function readTextIfExists(path: string): Promise<string | undefined> {
-  return readFile(path, 'utf8').catch((error: unknown) => {
-    if (isErrno(error, 'ENOENT')) return undefined;
-    throw error;
-  });
-}
-
 /**
- * 读整份尝试日志（按文件顺序）。
+ * 读整份尝试日志（按写入顺序）。
  *
- * 文件不存在 → 空数组。末尾未换行的半行（append 被打断）**跳过**：它从未发生。
- * 其余坏行抛 {@link AttemptsCorruptError} 并带行号；文件原样留在盘上。
+ * 库是 append-only 的事实表：没有「半行」这种状态，所以这里不吞任何东西 ——
+ * 读出来的每一条都是当初成功写入的那一条。形状不认识的行跳过：写入端已经校验过，
+ * 能出现的只可能是手改或跨版本残留。
  */
 export async function readAttempts(root: string): Promise<AttemptEvent[]> {
-  const path = attemptsPath(root);
-  const raw = await readTextIfExists(path);
-  if (raw === undefined || raw === '') return [];
-  const terminated = raw.endsWith('\n');
-  const lines = raw.split('\n');
-  if (terminated) lines.pop();
-
   const events: AttemptEvent[] = [];
-  for (const [index, line] of lines.entries()) {
-    const parsed = parseLine(line);
-    if (!parsed.ok) {
-      if (!terminated && index === lines.length - 1) continue;
-      throw new AttemptsCorruptError(path, parsed.reason, index + 1);
+  for (const row of existingStateDb(root)?.events() ?? []) {
+    if (row.type === 'retry') {
+      events.push({ type: 'retry', intentId: row.intentId, at: row.at });
+      continue;
     }
-    events.push(parsed.event);
+    if (!isName(row.seriesId) || !isTimestamp(row.from) || !isTimestamp(row.to)
+      || !isTimestamp(row.at) || !isOutcome(row.outcome)) {
+      continue;
+    }
+    events.push({
+      type: 'attempt',
+      intentId: row.intentId,
+      seriesId: row.seriesId,
+      from: row.from,
+      to: row.to,
+      at: row.at,
+      outcome: row.outcome,
+      ...(row.code === undefined ? {} : { code: row.code }),
+      ...(row.message === undefined ? {} : { message: row.message }),
+    });
   }
   return events;
 }
 
 /**
- * 若文件尾部有未换行的残片，返回修好后的完整文本；否则返回 `undefined`。
+ * 追加一条事件。
  *
- * 只缺换行的完整事件是真事实，保留；截断的半行从未发生，丢掉。返回值**总是**
- * 以 `\n` 结尾或不含任何内容，调用方直接接上新的一行即可。
+ * 单条 INSERT 自带原子性：没有「两行粘一起」，也就不需要按序列加锁。去重不在这里
+ * —— 同一窗口重试一次就该留下两条事实，挡掉它会让 `blockedWindows` 数不到。
  */
-async function repairTornTail(path: string): Promise<string | undefined> {
-  const raw = await readTextIfExists(path);
-  if (raw === undefined || raw === '' || raw.endsWith('\n')) return undefined;
-  const cut = raw.lastIndexOf('\n');
-  const tail = raw.slice(cut + 1);
-  return parseLine(tail).ok ? `${raw}\n` : raw.slice(0, cut + 1);
-}
-
-/** 原子替换（tmp → fsync → rename）；只用于修复残片这种罕见路径。 */
-async function writeAtomic(path: string, text: string): Promise<void> {
-  const tmp = `${path}.tmp`;
-  await writeFile(tmp, text, 'utf8');
-  const handle = await open(tmp, 'r+');
-  try {
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-  await rename(tmp, path);
+async function appendEvent(root: string, event: AttemptEvent): Promise<void> {
+  stateDbFor(root).appendEvent(event);
 }
 
 /**
- * 追加一行：正常路径用 `appendFile`；若尾部有残片，先原子重写掉残片再一次写入。
+ * 把旧 `_meta/attempts.jsonl` 灌进 `event` 表（一次性；灌完改名 `.migrated`）。
  *
- * 进程内按文件路径串行，所以并发的 append 不会把两行拼在一起；文件不存在时
- * `appendFile` 会创建它（目录先建好）。
+ * 旧日志可能带着一次崩溃留下的残片：末尾没有换行的那半行**跳过**（它从未发生），
+ * 已换行但读不懂的行也只告警、不阻断 —— 迁移的判据是「能救多少救多少」，而源文件
+ * 只有在整份读完（或跳过）之后才改名，失败时原样留着等下次启动再试。
+ *
+ * @returns 本次是否真的迁了（没有旧文件、或表里已有事件时为 `false`）。
  */
-async function appendEvent(root: string, event: AttemptEvent): Promise<void> {
-  const path = attemptsPath(root);
-  const line = `${JSON.stringify(event)}\n`;
-  await withSeriesLock(path, async () => {
-    await mkdir(dirname(path), { recursive: true });
-    const repaired = await repairTornTail(path);
-    if (repaired === undefined) {
-      await appendFile(path, line, 'utf8');
-      return;
+export async function migrateLegacyAttempts(
+  root: string,
+  warn?: (message: string) => void,
+): Promise<boolean> {
+  const path = legacyAttemptsPath(root);
+  const raw = await readFile(path, 'utf8').catch(() => undefined);
+  if (raw === undefined) return false;
+  const db = stateDbFor(root);
+  if (db.events().length > 0) {
+    warn?.('[lake] 尝试日志表非空，跳过旧 attempts.jsonl 的迁移（文件保留）');
+    return false;
+  }
+  const terminated = raw.endsWith('\n');
+  const lines = raw.split('\n');
+  if (terminated) lines.pop();
+  let imported = 0;
+  for (const [index, line] of lines.entries()) {
+    if (line.trim() === '') continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      // 残片与坏行：迁移不是修复工具，跳过并让人看得见。
+      warn?.(`[lake] 旧尝试日志第 ${index + 1} 行读不懂，跳过`);
+      continue;
     }
-    await writeAtomic(path, `${repaired}${line}`);
+    const problem = eventProblem(parsed);
+    if (problem !== undefined) {
+      warn?.(`[lake] 旧尝试日志第 ${index + 1} 行不合法（${problem}），跳过`);
+      continue;
+    }
+    db.appendEvent(normalizeEvent(parsed as AttemptEvent));
+    imported += 1;
+  }
+  // 回读校验：能读懂的那些行必须真的进了表，再删源文件。
+  if (db.events().length < imported) {
+    warn?.('[lake] 旧尝试日志写入后行数不符，保留源文件');
+    return false;
+  }
+  await unlink(path).catch((error: unknown) => {
+    warn?.(`[lake] 旧尝试日志迁移成功但删不掉（不影响使用）：${error instanceof Error ? error.message : String(error)}`);
   });
+  return true;
 }
 
 /**

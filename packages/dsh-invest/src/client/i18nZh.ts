@@ -346,7 +346,7 @@ export const DICT_ZH = {
   'downloads.storage.parts': '分区',
   'downloads.storage.tail': '尾段',
   'downloads.storage.cache': '缓存',
-  'downloads.storage.meta': '索引',
+  'downloads.storage.meta': '元数据',
   'downloads.storage.total': '合计',
   'downloads.storage.free': '剩余空间',
   'downloads.storage.series': '序列 {total} 条(已索引 {indexed},未索引 {unindexed};当前下载 {wanted})',

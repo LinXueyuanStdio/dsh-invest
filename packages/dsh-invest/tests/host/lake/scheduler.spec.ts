@@ -10,6 +10,7 @@ import { seriesDir, seriesIdOf } from '../../../src/host/lake/paths.ts';
 import { recordBars } from '../../../src/host/lake/record.ts';
 import { createScheduler, type SchedulerOptions } from '../../../src/host/lake/scheduler.ts';
 import { readSettlements, settlementsPath } from '../../../src/host/lake/settlements.ts';
+import { stateDbFor } from '../../../src/host/lake/state.ts';
 import type { SuppressionsFile } from '../../../src/host/lake/suppressions.ts';
 import { bar, TF_MS, type Bar, type LakeCache, type SeriesKey, type Timeframe } from '../../../src/host/lake/types.ts';
 import { createVenueRegistry, type VenueRegistry } from '../../../src/host/lake/venues/registry.ts';
@@ -662,8 +663,7 @@ describe('lake scheduler', () => {
 
   it('结算文件损坏：告警、跳过结算，但下载照常进行且不覆盖坏文件', async () => {
     const raw = '{not json';
-    await mkdir(join(root, '_meta'), { recursive: true });
-    await writeFile(settlementsPath(root), raw, 'utf8');
+    stateDbFor(root).write('settlements', raw);
     const warn = vi.fn();
     const fetchBars = vi.fn(async (request: BarRequest) => barsBetween(request));
     const scheduler = schedulerOf(driverOf({ fetchBars }), fileOf(intent()), { warn });
@@ -675,15 +675,14 @@ describe('lake scheduler', () => {
     expect(fetchBars).toHaveBeenCalledTimes(1);
 
     // 坏文件原样留着：回落成空再写一次会抹掉已有的完成时刻。
-    await expect(readFile(settlementsPath(root), 'utf8')).resolves.toBe(raw);
+    expect(stateDbFor(root).read('settlements')).toBe(raw);
     expect(warn.mock.calls.map(([message]) => String(message))
       .some((message) => message.includes('结算文件读不出来'))).toBe(true);
   });
 
   it('结算文件损坏时仍冻结 latest completion，只是不写 settlement', async () => {
     const raw = '{not json';
-    await mkdir(join(root, '_meta'), { recursive: true });
-    await writeFile(settlementsPath(root), raw, 'utf8');
+    stateDbFor(root).write('settlements', raw);
     const scheduler = schedulerOf(
       driverOf({ fetchBars: async (request) => barsBetween(request) }),
       fileOf(intent({ target: { kind: 'latest', from: T0 } })),
@@ -692,7 +691,7 @@ describe('lake scheduler', () => {
     await scheduler.tick();
 
     expect((await readCompletions(root)).items['in_1']).toBeDefined();
-    await expect(readFile(settlementsPath(root), 'utf8')).resolves.toBe(raw);
+    expect(stateDbFor(root).read('settlements')).toBe(raw);
   });
 
   it('range 结算不写 detail（改由投影/界面本地化）', async () => {

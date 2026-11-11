@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -12,6 +12,7 @@ import {
   type Intent,
   type IntentsFile,
 } from '../../../src/host/lake/intents.ts';
+import { stateDbFor, stateDbPath } from '../../../src/host/lake/state.ts';
 
 const T0 = Date.UTC(2026, 10, 2, 0, 0, 0);
 const TF = 300_000;
@@ -45,8 +46,9 @@ function emptyFile(revision = 0): IntentsFile {
   return { version: 1, revision, intents: [] };
 }
 
-async function readDisk(root: string): Promise<IntentsFile> {
-  return JSON.parse(await readFile(intentsPath(root), 'utf8')) as IntentsFile;
+/** 直接读库里的那一行，绕开 store（用来确认「落盘的就是这份」）。 */
+function readDisk(root: string): IntentsFile {
+  return JSON.parse(stateDbFor(root).read('intents') as string) as IntentsFile;
 }
 
 /** 盘上一份形状合法的 Intent；`overrides` 用来单独弄坏某一处。 */
@@ -74,31 +76,29 @@ describe('readIntents', () => {
   it('缺失时返回空文件，且不创建目录', async () => {
     const root = await tempRoot();
     expect(await readIntents(root)).toEqual({ version: 1, revision: 0, intents: [] });
-    await expect(readdir(join(root, '_meta'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(readdir(join(root, '_state'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('每次都从盘上读，不缓存', async () => {
     const root = await tempRoot();
     await writeIntents(root, emptyFile(), 0);
     // 绕过 store 直接改盘：读函数如果缓存了上一次的结果，这里就看不出来。
-    await writeFile(intentsPath(root), JSON.stringify({ version: 1, revision: 7, intents: [] }), 'utf8');
+    stateDbFor(root).write('intents', JSON.stringify({ version: 1, revision: 7, intents: [] }));
     expect((await readIntents(root)).revision).toBe(7);
   });
 
   it('坏 JSON 抛 IntentsCorruptError（cause 是解析错误），不静默当空文件', async () => {
     const root = await tempRoot();
-    await mkdir(join(root, '_meta'), { recursive: true });
-    await writeFile(intentsPath(root), '{not json', 'utf8');
+    stateDbFor(root).write('intents', '{not json');
     const error = await readIntents(root).catch((value: unknown) => value);
     expect(error).toBeInstanceOf(IntentsCorruptError);
     expect((error as Error).cause).toBeInstanceOf(SyntaxError);
     // 损坏的内容必须原样留在盘上 —— 静默回空再写一次就是把用户的 Intent 抹掉。
-    expect(await readFile(intentsPath(root), 'utf8')).toBe('{not json');
+    expect(stateDbFor(root).read('intents')).toBe('{not json');
   });
 
   it('形状不合法按损坏处理（版本/选择器/重复 id/重复 requestId/未知字段）', async () => {
     const root = await tempRoot();
-    await mkdir(join(root, '_meta'), { recursive: true });
     const cases: unknown[] = [
       { version: 2, revision: 1, intents: [] },
       { version: 1, revision: 1, intents: [rawIntent({ selector: { kind: 'vibes', symbols: [], frozen: false } })] },
@@ -117,37 +117,36 @@ describe('readIntents', () => {
       { version: 1, revision: 1, intents: [rawIntent({ selector: { kind: 'all', symbols: ['BTC:USDT'], frozen: false } })] },
     ];
     for (const bad of cases) {
-      await writeFile(intentsPath(root), JSON.stringify(bad), 'utf8');
+      stateDbFor(root).write('intents', JSON.stringify(bad));
       await expect(readIntents(root)).rejects.toBeInstanceOf(IntentsCorruptError);
     }
   });
 
   it('没有 venue/marketType 的旧文件按损坏拒收', async () => {
     const root = await tempRoot();
-    await mkdir(join(root, '_meta'), { recursive: true });
     const raw = JSON.stringify({ version: 1, revision: 1, intents: [legacyIntent()] });
-    await writeFile(intentsPath(root), raw, 'utf8');
+    stateDbFor(root).write('intents', raw);
     await expect(readIntents(root)).rejects.toBeInstanceOf(IntentsCorruptError);
     // 旧文件原样留着：迁移（Task 15）要读它，不能被这里抹掉。
-    expect(await readFile(intentsPath(root), 'utf8')).toBe(raw);
+    expect(stateDbFor(root).read('intents')).toBe(raw);
   });
 
   it('含冒号的标的按损坏拒收', async () => {
     const root = await tempRoot();
-    await mkdir(join(root, '_meta'), { recursive: true });
     const raw = JSON.stringify({
       version: 1,
       revision: 1,
       intents: [rawIntent({ selector: { kind: 'all', symbols: ['BTC:USDT'], frozen: false } })],
     });
-    await writeFile(intentsPath(root), raw, 'utf8');
+    stateDbFor(root).write('intents', raw);
     await expect(readIntents(root)).rejects.toBeInstanceOf(IntentsCorruptError);
   });
 
-  it('非 ENOENT 的读错误照实抛出，不当成空文件', async () => {
+  it('库读不出来时照实抛出，不当成空文件', async () => {
     const root = await tempRoot();
+    // 库文件的位置被一个目录占住：打不开就必须抛，而不是回一份空 Intent。
     await mkdir(intentsPath(root), { recursive: true });
-    await expect(readIntents(root)).rejects.toMatchObject({ code: 'EISDIR' });
+    await expect(readIntents(root)).rejects.toThrow();
   });
 });
 
@@ -156,12 +155,12 @@ describe('writeIntents', () => {
     const root = await tempRoot();
     const first = await writeIntents(root, emptyFile(), 0);
     expect(first.revision).toBe(1);
-    // 路径是契约：`_meta/intents.json`，不是别处。
-    expect(intentsPath(root)).toBe(join(root, '_meta', 'intents.json'));
+    // 位置是契约：`_state/invest.sqlite`，不是别处。
+    expect(intentsPath(root)).toBe(stateDbPath(root));
     expect(await readDisk(root)).toEqual({ version: 1, revision: 1, intents: [] });
     expect((await readIntents(root)).revision).toBe(1);
-    // 原子替换不留 tmp；留下它就是「下一次写入会踩到半成品」。
-    expect(await readdir(join(root, '_meta'))).toEqual(['intents.json']);
+    // 一条 upsert，不留 tmp 文件。
+    expect(await readdir(join(root, '_state'))).toContain('invest.sqlite');
 
     const second = await writeIntents(root, emptyFile(), 1);
     expect(second.revision).toBe(2);
@@ -194,7 +193,7 @@ describe('writeIntents', () => {
       })],
     } as unknown as IntentsFile;
     await expect(writeIntents(root, bad, 0)).rejects.toBeInstanceOf(TypeError);
-    await expect(readdir(join(root, '_meta'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(readdir(join(root, '_state'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('拒绝重复 id / 重复 requestId / 未知字段，且不落盘', async () => {
@@ -209,7 +208,7 @@ describe('writeIntents', () => {
     for (const bad of cases) {
       await expect(writeIntents(root, bad as IntentsFile, 0)).rejects.toBeInstanceOf(TypeError);
     }
-    await expect(readdir(join(root, '_meta'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(readdir(join(root, '_state'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('并发直接写只有一次通过 CAS（读-比-写在锁里）', async () => {
@@ -227,10 +226,8 @@ describe('writeIntents', () => {
     expect((await readIntents(root)).revision).toBe(1);
   });
 
-  it('保留 Intent 顺序，并清掉预置的坏 tmp', async () => {
+  it('保留 Intent 的创建顺序', async () => {
     const root = await tempRoot();
-    await mkdir(join(root, '_meta'), { recursive: true });
-    await writeFile(`${intentsPath(root)}.tmp`, 'half-written', 'utf8');
     const created = await createIntent(root, listInput(), T0);
     const second = await createIntent(root, {
       ...listInput(),
@@ -241,7 +238,7 @@ describe('writeIntents', () => {
       created.intent.id,
       second.intent.id,
     ]);
-    expect(await readdir(join(root, '_meta'))).toEqual(['intents.json']);
+    expect(await readdir(join(root, '_state'))).toContain('invest.sqlite');
   });
 });
 
@@ -401,10 +398,9 @@ describe('createIntent', () => {
 
   it('store 损坏时拒绝创建，不覆盖坏文件', async () => {
     const root = await tempRoot();
-    await mkdir(join(root, '_meta'), { recursive: true });
-    await writeFile(intentsPath(root), '{not json', 'utf8');
+    stateDbFor(root).write('intents', '{not json');
     await expect(createIntent(root, listInput(), T0)).rejects.toBeInstanceOf(IntentsCorruptError);
-    expect(await readFile(intentsPath(root), 'utf8')).toBe('{not json');
+    expect(stateDbFor(root).read('intents')).toBe('{not json');
   });
 
   it('拒绝非法输入', async () => {

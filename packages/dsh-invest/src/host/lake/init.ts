@@ -1,5 +1,5 @@
 /**
- * 自举：建目录、写 schemas，幂等。
+ * 自举：建目录、迁移旧状态、写 schemas，幂等。
  *
  * **不再创建 `subscriptions.json`**：旧订阅已迁移成 follow Intent
  * （`migrate.ts`），再写一份空文件只会让下次启动再迁一次、再归档一次。
@@ -11,27 +11,13 @@
  * @module dsh-invest/host/lake/init
  */
 
-import { access, mkdir, open, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { legacyObjectPath, migrateLegacyState } from './migrate-state.ts';
 import { readScope, writeScope, type ScopeFile } from './scope.ts';
+import { stateDbFor } from './state.ts';
 import { columnsFor, DATA_KINDS, LAKE_SCHEMA_VERSION } from './types.ts';
-
-async function exists(path: string): Promise<boolean> {
-  return access(path).then(() => true, () => false);
-}
-
-async function writeJsonAtomic(path: string, value: unknown): Promise<void> {
-  const tmp = `${path}.tmp`;
-  await writeFile(tmp, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
-  const handle = await open(tmp, 'r+');
-  try {
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-  const { rename } = await import('node:fs/promises');
-  await rename(tmp, path);
-}
 
 /** 旧默认值(2026-11 之前)的那唯一一条订阅。 */
 const LEGACY_DEFAULT_ENTRY = {
@@ -65,9 +51,27 @@ function isLegacyDefaultScope(scope: ScopeFile): boolean {
  * 确保湖的最小结构存在。
  * @returns 当前订阅（可能不存在：旧订阅文件第一次启动时会被迁移归档）。
  */
-export async function ensureLake(root: string): Promise<{ scope: ScopeFile }> {
+/**
+ * @param options.migrate - 是否跑旧 `_meta/*.json` 迁移。缺省 `true`。
+ *   运行时会先用 `false` 建目录（那一步在拿到写锁**之前**），拿到锁之后再来一次 ——
+ *   迁移会删用户的旧文件，只读实例不该做。
+ */
+export async function ensureLake(
+  root: string,
+  warn?: (message: string) => void,
+  options: { readonly migrate?: boolean } = {},
+): Promise<{ scope: ScopeFile }> {
   await mkdir(join(root, '_meta'), { recursive: true });
   await mkdir(join(root, '_cache'), { recursive: true });
+  await mkdir(join(root, '_state'), { recursive: true });
+  if (options.migrate !== false) {
+    /*
+     * 先把旧 `_meta/*.json` 搬进 `_state/invest.sqlite`，再决定要不要写 schemas ——
+     * 反过来的话，ensureLake 会先写一份空的 schemas 行，迁移看到「键已有值」就把用户
+     * 那份旧文件直接归档，等于丢掉它。
+     */
+    await migrateLegacyState(root, warn);
+  }
 
   /*
    * 一次性迁移:2026-11 之前 `DEFAULT_SCOPE` 是「binance/usdm 全市场 × 5m + 1h」,
@@ -82,12 +86,17 @@ export async function ensureLake(root: string): Promise<{ scope: ScopeFile }> {
     await writeScope(root, { version: 1, revision: current.revision, subscriptions: [] });
   }
 
-  const schemasPath = join(root, '_meta', 'schemas.json');
-  if (!(await exists(schemasPath))) {
-    await writeJsonAtomic(schemasPath, {
+  const state = stateDbFor(root);
+  /*
+   * 旧 `schemas.json` 还在盘上时别写空行：这一次可能是「只建目录、不迁移」的那一遍，
+   * 写了之后迁移会把用户那份当成「已经迁过」删掉。
+   */
+  const legacySchemas = existsSync(legacyObjectPath(root, 'schemas.json'));
+  if (!legacySchemas && state.read('schemas') === undefined) {
+    state.write('schemas', `${JSON.stringify({
       schemaVersion: LAKE_SCHEMA_VERSION,
       kinds: Object.fromEntries(DATA_KINDS.map((kind) => [kind, columnsFor(kind)])),
-    });
+    }, null, 2)}\n`);
   }
 
   return { scope: await readScope(root) };
