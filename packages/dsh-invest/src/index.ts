@@ -2779,18 +2779,43 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       // 读不到设置时直连：与详情推送同一降级。
     }
     const socket = openLiveSocket(url, proxy);
+    let opened = false;
+    let onErrorHandler: ((error: unknown) => void) | undefined;
+    const timer = setTimeout(() => {
+      if (opened) return;
+      console.warn(`[dsh-invest] Hub WS 握手超时(8s):${url} proxy=${proxy.enabled ? proxy.url : 'off'}`);
+      onErrorHandler?.(new Error('Hub WebSocket 握手超时'));
+      try { socket.close(); } catch { /* 已关闭 */ }
+    }, 8_000);
+    timer.unref?.();
+    socket.onerror = (event) => {
+      clearTimeout(timer);
+      console.warn(`[dsh-invest] Hub WS 连接错误:${url} proxy=${proxy.enabled ? proxy.url : 'off'}:${String(event)}`);
+      onErrorHandler?.(event);
+    };
     return {
-      onOpen(handler: () => void) { socket.onopen = () => handler(); },
+      onOpen(handler: () => void) {
+        socket.onopen = () => {
+          opened = true;
+          clearTimeout(timer);
+          handler();
+        };
+      },
       onMessage(handler: (data: string) => void) {
         socket.onmessage = (event) => {
           const data: unknown = event.data;
           handler(typeof data === 'string' ? data : String(data));
         };
       },
-      onClose(handler: () => void) { socket.onclose = () => handler(); },
-      onError(handler: (error: unknown) => void) { socket.onerror = (error) => handler(error); },
+      onClose(handler: () => void) {
+        socket.onclose = () => {
+          clearTimeout(timer);
+          handler();
+        };
+      },
+      onError(handler: (error: unknown) => void) { onErrorHandler = handler; },
       send(data: string) { socket.send(data); },
-      close() { socket.close(); },
+      close() { clearTimeout(timer); socket.close(); },
     };
   };
   const detailConnect: DetailConnect = async (url, hints = {}) => {
