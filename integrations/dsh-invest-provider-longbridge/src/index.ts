@@ -13,25 +13,22 @@
 import type {
   EgressFetch,
   ExecutorScope,
-  SourceRegistrationLike,
+  InvestHostCtx,
   TradingAccount,
 } from 'dsh-invest';
 import { longbridgeDetailProvider } from './host/detail.ts';
 import { createLongbridgeExchange } from './host/exchange.ts';
 import { createLongbridgeExecutor } from './host/executor.ts';
 import type { LongbridgeFetch } from './host/rest.ts';
-import { createLongbridgeVenue } from './host/venue.ts';
-import {
-  EXECUTOR_ID,
-  PLUGIN_NAME,
-  SOURCE_DESCRIPTION,
-  SOURCE_ID,
-  SOURCE_LABEL,
-} from './shared/descriptor.ts';
+import { EXECUTOR_ID, PLUGIN_NAME, SOURCE_ID } from './shared/descriptor.ts';
+import { longbridgeManifests } from './shared/manifest.ts';
 import { registerAll, type CtxLike } from './shared/register.ts';
 
 /** 插件名(宿主 loader 诊断用)。 */
 export const name = PLUGIN_NAME;
+
+/** 行情源走静态注册面；执行器/交易所/详情仍动态注入。 */
+export const inject = ['invest'];
 
 /**
  * 把执行器的工作区出站面折成长桥需要的形状。
@@ -56,22 +53,14 @@ function fetchOf(scope: ExecutorScope): (account: TradingAccount) => Promise<Lon
  * 三个面各自动态注入、各自告警:任何一个服务缺席都不该把宿主启动链拖下去。
  * @param ctx - 宿主插件 context。
  */
-export function apply(ctx: CtxLike): void {
-  const source: SourceRegistrationLike = {
-    descriptor: {
-      id: SOURCE_ID,
-      label: SOURCE_LABEL,
-      description: SOURCE_DESCRIPTION,
-      // 没有全量标的目录(长桥只给「按市场+类别」的可交易列表),所以不参与筛股。
-      assetClass: 'equity',
-      marketType: 'stock',
-      order: 11,
-      defaultInstrument: 'LONGBRIDGE.HOST:700.HK',
-    },
-    venue: createLongbridgeVenue(),
-  };
+export function apply(ctx: InvestHostCtx & CtxLike): void {
+  if (typeof ctx.effect !== 'function' || ctx.invest === undefined) {
+    console.warn('[dsh-invest-provider-longbridge] ctx.invest 不可用,行情源未注册');
+  } else {
+    ctx.effect(() => ctx.invest.provideVenues(longbridgeManifests()), 'longbridge:venues');
+  }
+
   registerAll(ctx, {
-    sources: [source],
     executorFactories: (['testnet', 'live'] as const).map((mode) => ({
       id: `${mode}:longbridge:stock`,
       venue: SOURCE_ID,
