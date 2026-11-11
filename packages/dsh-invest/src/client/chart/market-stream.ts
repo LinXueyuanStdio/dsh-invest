@@ -19,6 +19,9 @@
 
 import { parseMarketHostFrame, MARKET_STREAM_PATH } from '../../shared/market-stream.ts';
 import type { OHLCV } from '@luxalgo/vela';
+import type { MarketFamily } from '../../shared/invest/identity.ts';
+import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
+import type { Timeframe } from '../../shared/invest/timeframe.ts';
 import { getSessionId } from '../session.ts';
 
 /** 浏览器 `WebSocket` 的最小面(测试注入替身)。 */
@@ -35,6 +38,8 @@ export interface MarketStreamQuery {
   readonly timeframe: string;
   /** 交易时段；缺省 = `regular`。宿主按它分开上游订阅。 */
   readonly session?: 'regular' | 'extended';
+  /** Hub 协议要的市场族；缺省 `spot`。 */
+  readonly family?: MarketFamily;
 }
 
 /** 客户端推送面。 */
@@ -66,6 +71,8 @@ export interface MarketStreamOptions {
   readonly WebSocketImpl?: new (url: string) => MarketSocketLike;
   /** 重连参数;缺省 500 ms → 30 s,±20% 抖动。 */
   readonly reconnect?: { baseMs?: number; maxMs?: number; jitter?: number };
+  /** 协议：旧 `/market`（缺省）或 Hub `/stream`。 */
+  readonly protocol?: 'market' | 'hub';
 }
 
 /** 一条内部订阅。 */
@@ -123,6 +130,50 @@ export function createMarketStream(options: MarketStreamOptions): MarketStream {
     }
   };
 
+  const hub = options.protocol === 'hub';
+
+  /** 一帧订阅/退订；两种协议字段不同。 */
+  const subscribeFrame = (id: string, sub: Sub): unknown => {
+    if (!hub) return { topic: 'subscribe', id, ...sub.query };
+    const timeframe = timeframeOfVela(sub.query.timeframe as Timeframe);
+    return {
+      op: 'subscribe',
+      id,
+      venue: sub.query.venue,
+      family: sub.query.family ?? 'spot',
+      symbol: sub.query.ticker,
+      timeframe: timeframe ?? sub.query.timeframe,
+      channel: 'bars',
+    };
+  };
+  const unsubscribeFrame = (id: string): unknown => (hub ? { op: 'unsubscribe', id } : { topic: 'unsubscribe', id });
+
+  /** Hub 帧：`{op:'frame', id, payload, closed?}` / `error` / `status`。 */
+  const handleHubFrame = (raw: unknown): void => {
+    let frame: Record<string, unknown>;
+    try {
+      frame = JSON.parse(String(raw)) as Record<string, unknown>;
+    } catch {
+      return;
+    }
+    const id = typeof frame['id'] === 'string' ? frame['id'] : undefined;
+    if (id === undefined) return;
+    const sub = subs.get(id);
+    if (sub === undefined) return;
+    if (frame['op'] === 'frame') {
+      const payload = frame['payload'];
+      if (typeof payload !== 'object' || payload === null) return;
+      sub.onBar({ ...(payload as OHLCV) });
+      return;
+    }
+    if (frame['op'] === 'error') {
+      sub.onError?.(
+        typeof frame['code'] === 'string' ? frame['code'] : 'upstream-error',
+        typeof frame['message'] === 'string' ? frame['message'] : '推送失败',
+      );
+    }
+  };
+
   /** 打开(或重开)连接。 */
   const connect = (): void => {
     if (disposed || socket !== undefined || Impl === undefined) return;
@@ -141,6 +192,11 @@ export function createMarketStream(options: MarketStreamOptions): MarketStream {
       opened = true;
       attempts = 0;
       notify();
+      if (hub) {
+        // Hub 通道不带工作区会话；重连后按当前订阅集重发。
+        for (const [id, sub] of subs) sendFrame(subscribeFrame(id, sub));
+        return;
+      }
       // 会话只在连接时给一次:宿主据此解析工作区(与动作通道的 ready 同一信任模型)。
       const sessionId = getSessionId();
       sendFrame(sessionId === undefined ? { topic: 'hello' } : { topic: 'hello', sessionId });
@@ -151,6 +207,10 @@ export function createMarketStream(options: MarketStreamOptions): MarketStream {
     });
     next.addEventListener('message', (event) => {
       if (disposed || socket !== next) return;
+      if (hub) {
+        handleHubFrame(event?.data);
+        return;
+      }
       const frame = parseMarketHostFrame(event?.data);
       if (frame === undefined) return;
       const sub = subs.get(frame.id);
@@ -193,10 +253,10 @@ export function createMarketStream(options: MarketStreamOptions): MarketStream {
       const id = `m${++lastId}`;
       subs.set(id, { query, onBar, onError });
       if (socket === undefined) connect();
-      else if (opened) sendFrame({ topic: 'subscribe', id, ...query });
+      else if (opened) sendFrame(subscribeFrame(id, { query, onBar, onError }));
       return () => {
         if (!subs.delete(id)) return;
-        sendFrame({ topic: 'unsubscribe', id });
+        sendFrame(unsubscribeFrame(id));
       };
     },
     onStatus(callback) {
@@ -224,6 +284,13 @@ export function marketStreamUrl(): string {
   if (typeof location === 'undefined') return '';
   const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${scheme}//${location.host}${MARKET_STREAM_PATH}`;
+}
+
+/** Hub 端点：同源 `ws(s)://<host>/dsh-invest/stream`；没有 `location` 时空串。 */
+export function hubStreamUrl(): string {
+  if (typeof location === 'undefined') return '';
+  const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${scheme}//${location.host}/dsh-invest/stream`;
 }
 
 /** 页面级单例(所有图表适配器共用一条连接)。 */

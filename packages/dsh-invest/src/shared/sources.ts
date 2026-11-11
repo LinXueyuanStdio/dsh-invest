@@ -37,6 +37,8 @@ export interface ProviderVenueInfo {
   readonly displayName?: LocalizedText;
   /** 这个源是否需要 API Key（提示用；值始终由宿主侧持有）。 */
   readonly requiresApiKey?: boolean;
+  /** 粗粒度市场类型；Hub 推送用它选市场族（spot/perp/stock…）。 */
+  readonly marketType?: 'spot' | 'perp' | 'future' | 'option' | 'stock' | 'fx';
   /**
    * venue 级时钟;缺省 = 连续市场。
    *
