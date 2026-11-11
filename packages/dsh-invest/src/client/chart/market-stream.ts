@@ -193,7 +193,9 @@ export function createMarketStream(options: MarketStreamOptions): MarketStream {
       attempts = 0;
       notify();
       if (hub) {
-        // Hub 通道不带工作区会话；重连后按当前订阅集重发。
+        // Hub 用会话 id 解析工作区（代理按工作区选）；重连后重发。
+        const sessionId = getSessionId();
+        if (sessionId !== undefined) sendFrame({ op: 'hello', sessionId });
         for (const [id, sub] of subs) sendFrame(subscribeFrame(id, sub));
         return;
       }
