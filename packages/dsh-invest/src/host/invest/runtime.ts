@@ -31,6 +31,9 @@ export interface InvestStats {
   readonly facets: {
     readonly catalog: number;
     readonly history: number;
+    readonly snapshot: number;
+    readonly stream: number;
+    readonly detail: number;
   };
 }
 
@@ -353,11 +356,17 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
     stats() {
       let catalog = 0;
       let history = 0;
+      let snapshot = 0;
+      let stream = 0;
+      let detail = 0;
       for (const entry of entries.values()) {
         if (entry.manifest.facets.catalog !== undefined) catalog += 1;
         if (entry.manifest.facets.history !== undefined) history += 1;
+        if (entry.manifest.facets.snapshot !== undefined) snapshot += 1;
+        if (entry.manifest.facets.stream !== undefined) stream += 1;
+        if (entry.manifest.facets.detail !== undefined) detail += 1;
       }
-      return { venues: entries.size, facets: { catalog, history } };
+      return { venues: entries.size, facets: { catalog, history, snapshot, stream, detail } };
     },
 
     features: FEATURES,
