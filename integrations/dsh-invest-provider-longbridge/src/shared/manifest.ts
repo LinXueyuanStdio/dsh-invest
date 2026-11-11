@@ -8,7 +8,7 @@
  * @module dsh-invest-provider-longbridge/shared/manifest
  */
 
-import type { Bar, HistoryFacet, MarketDecl, Resolution, VenueManifest } from 'dsh-invest';
+import type { Bar, ExecutionFacet, HistoryFacet, MarketDecl, Resolution, VenueManifest } from 'dsh-invest';
 import { createLongbridgeVenue, type LongbridgeVenueOptions } from '../host/venue.ts';
 import { normalizeLongbridgeSymbol } from '../host/symbol.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
@@ -60,7 +60,10 @@ const DEFAULT_WINDOW_MS = 30 * 86_400_000;
  * @param options - 环境/网关/时钟注入（与旧 venue 同一份）。
  * @returns 单元素数组。
  */
-export function longbridgeManifests(options: LongbridgeVenueOptions = {}): readonly VenueManifest[] {
+export function longbridgeManifests(
+  options: LongbridgeVenueOptions = {},
+  execution?: ExecutionFacet,
+): readonly VenueManifest[] {
   const venue = createLongbridgeVenue(options);
   const timeframes = venue.timeframes.flatMap((vela) => {
     const resolution = RESOLUTION_OF[vela];
@@ -110,6 +113,6 @@ export function longbridgeManifests(options: LongbridgeVenueOptions = {}): reado
     order: 11,
     defaultInstrument: 'LONGBRIDGE.HOST:700.HK',
     markets: [market],
-    facets: { history },
+    facets: { history, ...(execution === undefined ? {} : { execution }) },
   }];
 }

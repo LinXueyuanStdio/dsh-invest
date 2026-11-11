@@ -111,7 +111,7 @@ import { handleTradingRoute } from './host/trading/routes.ts';
 import { createAgentWakeup } from './host/trading/wakeup.ts';
 import { createHostApproval } from './host/trading/approval.ts';
 import type { ApprovalBroker } from './host/trading/actions.ts';
-import { createExecutorRegistry, createLazyExecutorRegistry, type ExecutorRegistry, type ExecutorScope, type PaperBar, type PaperFundingRecord, type PaperInstrument } from './host/trading/executors.ts';
+import { createExecutorRegistry, createLazyExecutorRegistry, type ExecutorFactory, type ExecutorRegistry, type ExecutorScope, type PaperBar, type PaperFundingRecord, type PaperInstrument } from './host/trading/executors.ts';
 import { createExchangeService, type ExchangeService } from './host/trading/exchanges.ts';
 import { createExchangeRegistry, type InvestExchanges } from './host/trading/exchange-registry.ts';
 import type { TradingAccount, TradingRun } from './shared/trading/index.ts';
@@ -291,7 +291,7 @@ export type { InstrumentFile } from './host/lake/instrument.ts';
 /** 契约层周期（`'1m'` / `'60m'` / `'1d'` / `'1w'` / `'1M'`）；`HistoryCaps.timeframes` 用的就是它。 */
 export type { Resolution } from './shared/market/time.ts';
 export type {
-  VenueManifest, MarketDecl, Facets, CatalogFacet, HistoryFacet, SnapshotFacet, DetailFacet, LakeFacet, LakeCaps,
+  VenueManifest, MarketDecl, Facets, CatalogFacet, HistoryFacet, SnapshotFacet, DetailFacet, LakeFacet, LakeCaps, ExecutionFacet,
   CatalogCaps, HistoryCaps, SnapshotCaps, SnapshotTicker, SnapshotPage,
   HistoryQuery, BarPage as InvestBarPage,
   SymbolRow, SymbolGrammar, EgressPort, VenueInfo, MarketInfo, VenueCaps, CapabilityQuery,
@@ -2056,11 +2056,16 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * (`/data/*`、图表、设置页)一行不改。其它切面随各自的计划接入。
    */
   let lakeVenuesForManifests: ((factory: ManifestLakeFactory) => () => void) | undefined;
+  let executorSinkForManifests: ((factory: ExecutorFactory) => () => void) | undefined;
   const investRuntime = createInvestRuntime({
     taken: () => sourceRegistry.directEntries(),
     lakeSink: (factory) => {
       if (lakeVenuesForManifests === undefined) throw new Error('lake 注册面尚未就绪');
       return lakeVenuesForManifests(factory);
+    },
+    executorSink: (factory) => {
+      if (executorSinkForManifests === undefined) throw new Error('执行器注册面尚未就绪');
+      return executorSinkForManifests(factory);
     },
   });
   /*
@@ -2195,6 +2200,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const tradingExecutors: ExecutorRegistry = createExecutorRegistry();
   /** 交易所适配器:核心不内置任何实现,全部由插件 `ctx.investExchanges` 注册。 */
   const exchangeRegistry = createExchangeRegistry();
+  executorSinkForManifests = (factory) => tradingExecutors.registerFactory(factory);
   /*
    * 行情湖驱动表:核心不内置任何交易所。插件注册进同一张表,所以「晚到」的驱动
    * 在湖运行时下一次取数时就生效(registry 是活引用,不是快照)。
