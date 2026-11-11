@@ -173,4 +173,23 @@ describe('provideVenue(s)', () => {
     handle();
     expect(runtime.detailProviders()).toEqual([]);
   });
+
+  it('lakeFactories 投影工厂；replace/dispose 原子更新', () => {
+    const runtime = harness();
+    const withLake = (label: string) => sampleManifest({
+      display: { zh: label, en: label },
+      facets: {
+        lake: {
+          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1 },
+          create: () => ({ id: 'sse', marketTypes: ['etf'], kinds: ['trade'], bars: {} }) as never,
+        },
+      },
+    });
+    const handle = runtime.provideVenue(withLake('一'));
+    expect(runtime.lakeFactories()).toHaveLength(1);
+    handle.replace(withLake('二'));
+    expect(runtime.lakeFactories()).toHaveLength(1);
+    handle();
+    expect(runtime.lakeFactories()).toEqual([]);
+  });
 });

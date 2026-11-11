@@ -19,10 +19,12 @@ import { InvestError } from '../../shared/invest/errors.ts';
 import type { MarketKey } from '../../shared/invest/identity.ts';
 import type { StreamFacet, VenueManifest } from '../../shared/invest/manifest.ts';
 import type { DetailProvider } from '../../shared/detail.ts';
+import type { LakeDriverFactory } from '../lake/venues/service.ts';
 import { projectVenueInfo, type VenueInfo } from '../../shared/invest/projection.ts';
 import { validateManifest, type ExistingVenue, type ValidatedManifest } from '../../shared/invest/validation.ts';
 import type { SourceRegistration } from '../sources/registry.ts';
 import { projectDetail } from './detail.ts';
+import { projectLake } from './lake.ts';
 import { projectSource } from './project.ts';
 
 /** 每个切面已注册的数量。 */
@@ -62,6 +64,8 @@ export interface InvestRuntime {
   streamIds(): readonly string[];
   /** `detail` 切面的旧 provider 投影；合并进 `investDetails`。 */
   detailProviders(): readonly DetailProvider[];
+  /** `lake` 切面的旧工厂投影；合并进 `investLakeVenues`。 */
+  lakeFactories(): readonly LakeDriverFactory[];
   /** 单调递增；任何注册/替换/撤销/释放都 +1，旧表的缓存签名读它。 */
   revision(): number;
   /** 诊断计数。 */
@@ -102,6 +106,7 @@ interface Entry {
   /** 注册时算好；`venues()` 直接返回它，避免每次重算与投影漂移。 */
   readonly info: VenueInfo;
   readonly detail: DetailProvider | undefined;
+  readonly lakeFactory: LakeDriverFactory | undefined;
 }
 
 /**
@@ -265,6 +270,9 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
         detail: manifest.facets.detail === undefined
           ? undefined
           : projectDetail(manifest, manifest.facets.detail),
+        lakeFactory: manifest.facets.lake === undefined
+          ? undefined
+          : projectLake(manifest, manifest.facets.lake),
       };
     });
   };
@@ -329,6 +337,9 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
           detail: manifest.facets.detail === undefined
             ? undefined
             : projectDetail(manifest, manifest.facets.detail),
+          lakeFactory: manifest.facets.lake === undefined
+            ? undefined
+            : projectLake(manifest, manifest.facets.lake),
         };
         entries.set(replaced.manifest.id, replaced);
         current = replaced;
@@ -364,6 +375,10 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
 
     detailProviders() {
       return [...entries.values()].flatMap((entry) => entry.detail === undefined ? [] : [entry.detail]);
+    },
+
+    lakeFactories() {
+      return [...entries.values()].flatMap((entry) => entry.lakeFactory === undefined ? [] : [entry.lakeFactory]);
     },
 
     revision() {
