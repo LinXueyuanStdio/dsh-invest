@@ -13,6 +13,7 @@
 import type {
   EgressFetch,
   ExecutorScope,
+  ExecutionFacet,
   InvestHostCtx,
   TradingAccount,
 } from 'dsh-invest';
@@ -57,21 +58,27 @@ export function apply(ctx: InvestHostCtx & CtxLike): void {
   if (typeof ctx.effect !== 'function' || ctx.invest === undefined) {
     console.warn('[dsh-invest-provider-longbridge] ctx.invest 不可用,行情源未注册');
   } else {
-    ctx.effect(() => ctx.invest.provideVenues(longbridgeManifests()), 'longbridge:venues');
+    const execution: ExecutionFacet = {
+      caps: {
+        modes: ['testnet', 'live'],
+        markets: ['stock'],
+        methods: ['createOrder', 'cancelOrder', 'fetchBalance', 'fetchPositions', 'fetchOrders', 'fetchMyTrades'],
+      },
+      credential: [],
+      create(mode, scope) {
+        return {
+          ...createLongbridgeExecutor({ fetchOf: fetchOf(scope), now: scope.now }),
+          id: `${mode}:${SOURCE_ID}:stock`,
+          mode,
+          modes: [mode],
+        };
+      },
+    };
+    ctx.effect(() => ctx.invest.provideVenues(longbridgeManifests({}, execution)), 'longbridge:venues');
   }
 
+  // 执行器工厂已走 manifest execution 切面；交易所适配器/详情仍走旧面。
   registerAll(ctx, {
-    executorFactories: (['testnet', 'live'] as const).map((mode) => ({
-      id: `${mode}:longbridge:stock`,
-      venue: SOURCE_ID,
-      mode,
-      create: (scope) => ({
-        ...createLongbridgeExecutor({ fetchOf: fetchOf(scope), now: scope.now }),
-        id: `${mode}:longbridge:stock`,
-        mode,
-        modes: [mode],
-      }),
-    })),
     exchange: createLongbridgeExchange(),
     details: [longbridgeDetailProvider()],
   });

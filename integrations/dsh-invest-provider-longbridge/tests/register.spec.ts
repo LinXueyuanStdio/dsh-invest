@@ -21,15 +21,10 @@ describe('apply', () => {
     expect(manifest.markets[0]!.family).toBe('stock');
     expect(sources.entries).toEqual([]);
 
-    expect(executors.entries).toHaveLength(2);
-    const factory = executors.entries[0] as {
-      id: string;
-      venue?: string;
-      create: (scope: unknown) => { id: string; modes: readonly string[]; snapshot?: unknown };
-    };
-    expect(factory.id).toBe('testnet:longbridge:stock');
-    expect(factory.venue).toBe('longbridge');
-    const executor = factory.create({
+    expect(executors.entries).toHaveLength(0);
+    const facet = manifest.facets.execution!;
+    expect(facet.caps).toMatchObject({ modes: ['testnet', 'live'], markets: ['stock'] });
+    const executor = facet.create('testnet', {
       root: '/tmp/work',
       now: () => 0,
       egress: async () => {
@@ -68,7 +63,7 @@ describe('apply', () => {
   it('卸载时撤销全部注册', () => {
     const { ctx, manifests, sources, executors, exchanges, details, disposers } = host();
     apply(ctx);
-    expect(disposers).toHaveLength(4);
+    expect(disposers).toHaveLength(3);
     for (const dispose of disposers) dispose();
     expect(manifests).toEqual([]);
     expect(sources.entries).toEqual([]);
@@ -99,7 +94,7 @@ describe('apply', () => {
     } finally {
       console.warn = warn;
     }
-    expect(messages.length).toBeGreaterThanOrEqual(3);
+    expect(messages.length).toBeGreaterThanOrEqual(2);
     expect(messages.every((message) => message.includes('dsh-invest-provider-longbridge'))).toBe(true);
   });
 });
