@@ -265,6 +265,22 @@ export interface ProxyResponse {
  * @param secure - 目标是 `wss:`(需要再叠一层 TLS)。
  * @returns 给 `ws` 的 `agent` 选项。
  */
+/**
+ * 建一条到目标的代理隧道；`secure` 时在隧道上再做 TLS。
+ * 供 `ws` 的 `createConnection` 使用（ws 8 不经过自定义 Agent 的 createConnection）。
+ */
+export function openProxiedTunnel(
+  proxy: ProxyEndpoint,
+  host: string,
+  port: number,
+  secure: boolean,
+  servername?: string,
+): Promise<Socket> {
+  return openTunnel(proxy, host, port).then((socket) => secure
+    ? secureSocket(socket, servername ?? host)
+    : socket);
+}
+
 export function createWebSocketAgent(proxy: ProxyEndpoint, secure: boolean): Agent {
   const agent = secure ? new HttpsAgent({ keepAlive: false }) : new Agent({ keepAlive: false });
   (agent as unknown as {
