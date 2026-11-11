@@ -16,6 +16,7 @@ import type {
   MarketDecl,
   Resolution,
   StreamFacet,
+  SymbolGrammar,
   SymbolRow,
   Venue,
   VenueManifest,
@@ -24,6 +25,9 @@ import { hyperliquidStream } from '../host/stream.ts';
 import { connectCcxtStream } from '../host/stream-driver.ts';
 import { CCXT_TIMEFRAMES, ccxtVenue } from '../host/venue.ts';
 import { SOURCES, type CcxtSource } from './descriptor.ts';
+import type { CcxtExchangeInfo } from '../host/discovery.ts';
+import { resolvedMarketTypes } from '../host/discovery.ts';
+import { ccxtVelaTimeframes } from './catalog.ts';
 
 /** Vela → 契约层；`360` 这类 ccxt 周期现在有写法了（Task 1）。 */
 const RESOLUTION_OF: Readonly<Record<string, Resolution>> = Object.freeze({
@@ -71,9 +75,22 @@ function displayOf(market: string): { zh: string; en: string } {
  * @param market - `spot` / `linear-usdc` / `inverse-btc` …
  * @returns family + contract；`any` 或未知形状直接抛。
  */
+export function ccxtSymbolGrammar(market: string): SymbolGrammar {
+  if (market === 'spot') {
+    return { matches: (ticker) => !ticker.includes(':') && !ticker.includes('-') };
+  }
+  if (market.startsWith('linear-') || market.startsWith('inverse-')) {
+    return { matches: (ticker) => ticker.includes(':') };
+  }
+  if (market.startsWith('future-') || market.startsWith('option-')) {
+    return { matches: (ticker) => ticker.includes('-') };
+  }
+  throw new Error(`ccxt: 不认识的 market '${market}'（长尾的 'any' 不能折成一个 marketKey）`);
+}
+
 export function ccxtMarketDecl(market: string): MarketDecl {
   if (market === 'spot') {
-    return { family: 'spot', display: displayOf(market), symbols: { matches: () => true } };
+    return { family: 'spot', display: displayOf(market), symbols: ccxtSymbolGrammar(market) };
   }
   const [margin, settle] = market.split('-');
   if ((margin === 'linear' || margin === 'inverse') && settle !== undefined && settle !== '') {
@@ -81,7 +98,7 @@ export function ccxtMarketDecl(market: string): MarketDecl {
       family: 'perp',
       contract: { margin, settle: settle.toUpperCase() },
       display: displayOf(market),
-      symbols: { matches: () => true },
+      symbols: ccxtSymbolGrammar(market),
     };
   }
   throw new Error(`ccxt: 不认识的 market '${market}'（长尾的 'any' 不能折成一个 marketKey）`);
@@ -109,11 +126,11 @@ function toBar(bar: {
 }
 
 /** 历史切面：委托 `ccxtVenue.bars`（它自己管 ccxt 客户端与周期表）。 */
-function historyOf(venue: Venue, source: CcxtSource): HistoryFacet {
+function historyOf(venue: Venue, caps: { readonly timeframes: readonly Resolution[]; readonly pageSize: number }): HistoryFacet {
   return {
     caps: {
-      timeframes: resolutionsOf(source),
-      pageSize: source.maxLimit ?? 1000,
+      timeframes: caps.timeframes,
+      pageSize: caps.pageSize,
       adjust: ['none'],
       notCoveredStatus: [],
     },
@@ -121,7 +138,7 @@ function historyOf(venue: Venue, source: CcxtSource): HistoryFacet {
       const vela = VELA_OF[q.series.timeframe];
       if (vela === undefined) throw new Error(`ccxt 不支持周期 ${q.series.timeframe}。`);
       if (venue.bars === undefined) throw new Error(`ccxt venue ${venue.id} 没有 bars。`);
-      const limit = Math.max(1, q.limit ?? source.maxLimit ?? 1000);
+      const limit = Math.max(1, q.limit ?? caps.pageSize);
       const from = q.from ?? 0;
       const to = q.to ?? Number.MAX_SAFE_INTEGER;
       const bars = await venue.bars(
@@ -183,7 +200,7 @@ function manifestOf(source: CcxtSource): VenueManifest {
     markets: [ccxtMarketDecl(source.market)],
     facets: {
       catalog: catalogOf(venue),
-      history: historyOf(venue, source),
+      history: historyOf(venue, { timeframes: resolutionsOf(source), pageSize: source.maxLimit ?? 1000 }),
       ...(streamOf(source) === undefined ? {} : { stream: streamOf(source)! }),
     },
   };
@@ -196,4 +213,49 @@ function manifestOf(source: CcxtSource): VenueManifest {
  */
 export function ccxtManifests(sources: readonly CcxtSource[] = SOURCES): readonly VenueManifest[] {
   return sources.map(manifestOf);
+}
+
+export function ccxtLongTailManifests(infos: readonly CcxtExchangeInfo[]): {
+  readonly manifests: readonly VenueManifest[];
+  readonly legacy: readonly CcxtExchangeInfo[];
+} {
+  const manifests: VenueManifest[] = [];
+  const legacy: CcxtExchangeInfo[] = [];
+  for (const info of infos) {
+    if (!info.hasFetchOHLCV) {
+      legacy.push(info);
+      continue;
+    }
+    let markets: MarketDecl[];
+    try {
+      markets = resolvedMarketTypes(info.marketTypes).map(ccxtMarketDecl);
+    } catch {
+      legacy.push(info);
+      continue;
+    }
+    if (markets.length === 0) {
+      legacy.push(info);
+      continue;
+    }
+    const vela = ccxtVelaTimeframes(info.timeframes) ?? Object.keys(CCXT_TIMEFRAMES);
+    const resolutions = vela.flatMap((timeframe) => {
+      const resolution = RESOLUTION_OF[timeframe];
+      return resolution === undefined ? [] : [resolution];
+    });
+    const venue = ccxtVenue({ id: info.id, market: 'any', timeframes: vela, maxLimit: 1000 });
+    manifests.push({
+      id: info.id,
+      display: { zh: info.id, en: info.id },
+      description: { zh: `${info.id} public data (ccxt)`, en: `${info.id} public data (ccxt)` },
+      assetClass: 'crypto',
+      marketType: markets.some((market) => market.family === 'perp') ? 'perp' : 'spot',
+      order: 100 + manifests.length,
+      markets,
+      facets: {
+        catalog: catalogOf(venue),
+        history: historyOf(venue, { timeframes: resolutions, pageSize: 1000 }),
+      },
+    });
+  }
+  return { manifests, legacy };
 }
