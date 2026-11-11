@@ -23,12 +23,20 @@ import type { HubSubscription, InvestHub } from './index.ts';
 /** 构造参数。 */
 export interface HubStreamChannelOptions {
   readonly hub: InvestHub;
+  /** 把浏览器会话 id 解析成工作区根；用于按工作区选代理。 */
+  readonly workspaceOf?: (sessionId: string) => Promise<string | undefined> | string | undefined;
   readonly warn?: (message: string) => void;
 }
 
 /** 通道面：`createUpgradeHandler` 只要 `attach`。 */
 export interface HubStreamChannel {
   attach(socket: ChannelSocket): () => void;
+}
+
+/** 浏览器连接的工作区声明。 */
+interface HelloFrame {
+  readonly op: 'hello';
+  readonly sessionId?: string;
 }
 
 /** 一条订阅的入参。 */
@@ -70,6 +78,7 @@ export function createHubStreamChannel(options: HubStreamChannelOptions): HubStr
     attach(socket) {
       const subscriptions = new Map<string, Promise<HubSubscription>>();
       let closed = false;
+      let workspace: Promise<string | undefined> = Promise.resolve(undefined);
 
       const send = (payload: unknown): void => {
         if (closed) return;
@@ -90,8 +99,10 @@ export function createHubStreamChannel(options: HubStreamChannelOptions): HubStr
       };
 
       const subscribe = async (frame: SubscribeFrame): Promise<void> => {
+        const resolvedWorkspace = await workspace;
         const spec: StreamSpec = {
           key: frame.id,
+          ...(resolvedWorkspace === undefined ? {} : { workspace: resolvedWorkspace }),
           series: {
             venue: frame.venue,
             family: frame.family ?? 'spot',
@@ -122,6 +133,13 @@ export function createHubStreamChannel(options: HubStreamChannelOptions): HubStr
           frame = JSON.parse(textOf(raw)) as { op?: unknown; id?: unknown };
         } catch {
           send({ op: 'error', code: 'bad-args', message: '帧不是合法 JSON' });
+          return;
+        }
+        if (frame.op === 'hello') {
+          const hello = frame as unknown as HelloFrame;
+          if (typeof hello.sessionId === 'string' && options.workspaceOf !== undefined) {
+            workspace = Promise.resolve(options.workspaceOf(hello.sessionId)).catch(() => undefined);
+          }
           return;
         }
         if (frame.op === 'subscribe') {

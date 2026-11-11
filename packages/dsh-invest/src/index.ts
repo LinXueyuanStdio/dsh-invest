@@ -2120,6 +2120,13 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   });
   const hubStream = createHubStreamChannel({
     hub: investHub,
+    workspaceOf: async (sessionId) => {
+      try {
+        return await resolveWorkspace.resolve({ sessionId });
+      } catch {
+        return undefined;
+      }
+    },
     warn: (message) => console.warn(`[dsh-invest] ${message}`),
   });
   const directDetails = createDetailRegistry({ warn: (message) => console.warn(`[dsh-invest] ${message}`) });
