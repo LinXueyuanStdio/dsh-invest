@@ -18,6 +18,7 @@ import { deflateSync, gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
 import { createProxyFetch, createWebSocketAgent, decodeBody, parseProxyUrl } from '../../../src/host/feed/proxy.ts';
+import { openProxiedSocket } from '../../../src/host/feed/proxy-socket.ts';
 
 /** 一个本机回环服务器。 */
 interface Server {
@@ -412,6 +413,30 @@ describe('WebSocket 经 HTTP 代理', () => {
       expect(await echoOnce(client, 'secure')).toBe('echo:secure');
       expect(proxy.connects).toEqual([`CONNECT localhost:${target.port} HTTP/1.1`]);
       client.close();
+    } finally {
+      await proxy.close();
+      await target.close();
+    }
+  });
+
+  it('openProxiedSocket 的 wss 路径真的经代理发出 CONNECT', async () => {
+    const target = await wsTarget(true);
+    const proxy = await proxyServer();
+    process.env['NODE_TLS_REJECT_UNAUTHORIZED'] = '0';
+    try {
+      const socket = openProxiedSocket(
+        `wss://localhost:${target.port}`,
+        { enabled: true, url: `http://127.0.0.1:${proxy.port}` },
+        () => { /* 代理不可用才告警 */ },
+      );
+      const echoed = await new Promise<string>((resolve, reject) => {
+        socket.onopen = () => { socket.send('proxied'); };
+        socket.onmessage = (event) => { resolve(String(event.data)); };
+        socket.onerror = (error) => { reject(error); };
+      });
+      expect(echoed).toBe('echo:proxied');
+      expect(proxy.connects).toContain(`CONNECT localhost:${target.port} HTTP/1.1`);
+      socket.close();
     } finally {
       await proxy.close();
       await target.close();

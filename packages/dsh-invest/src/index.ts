@@ -63,6 +63,7 @@ import { provideInvest } from './host/invest/index.ts';
 import { createInvestHub } from './host/invest/hub/index.ts';
 import { createHubStreamChannel } from './host/invest/hub/stream-channel.ts';
 import { createManifestLive } from './host/invest/live.ts';
+import { openProxiedSocket } from './host/feed/proxy-socket.ts';
 import { createInvestRouter } from './host/invest/router.ts';
 import { handleRouterRoute } from './host/invest/routes.ts';
 import { createInvestRuntime } from './host/invest/runtime.ts';
@@ -2406,18 +2407,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 只支持 `http://` 的 CONNECT 隧道,与 feed 的声明一致;地址不可用时回退直连并告警。
    */
   const openLiveSocket = (url: string, proxy: ProxySettings): LiveSocket => {
-    if (!proxy.enabled) return new WsWebSocket(url) as unknown as LiveSocket;
-    const endpoint = parseProxyUrl(proxy.url);
-    if (endpoint === undefined) {
-      if (!warnedBadWsProxy) {
-        warnedBadWsProxy = true;
-        console.warn(`[dsh-invest] 代理地址不可用(只支持 http://),WebSocket 已回退直连:${proxy.url}`);
-      }
-      return new WsWebSocket(url) as unknown as LiveSocket;
-    }
-    return new WsWebSocket(url, {
-      agent: createWebSocketAgent(endpoint, url.startsWith('wss:')),
-    }) as unknown as LiveSocket;
+    return openProxiedSocket(url, proxy, (message) => {
+      if (warnedBadWsProxy) return;
+      warnedBadWsProxy = true;
+      console.warn(`[dsh-invest] ${message}`);
+    });
   };
 
   /*
