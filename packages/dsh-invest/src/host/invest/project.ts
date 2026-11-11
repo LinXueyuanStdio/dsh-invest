@@ -81,27 +81,39 @@ export function projectSource(manifest: VenueManifest): SourceRegistration {
       );
     }
   }
-  const only = manifest.markets[0];
-  if (manifest.markets.length !== 1 || only === undefined) {
-    throw new InvestError(
-      `unsupported manifest: M1 只能投影单市场（收到 ${manifest.markets.length} 个）`,
-      'unsupported-feature',
-    );
+  if (manifest.markets.length === 0) {
+    throw new InvestError('unsupported manifest: 没有声明任何市场', 'invalid-manifest');
   }
-  const market = only;
-  const marketId = marketKey(market.family, market.contract);
+  /** 每个市场的键与筛子；投影期只算一次。 */
+  const entries = manifest.markets.map((market) => ({
+    market,
+    id: marketKey(market.family, market.contract),
+    matcher: matcherOf(market),
+  }));
+  const marketIds = entries.map((entry) => entry.id);
   const history = manifest.facets.history;
   const catalog = manifest.facets.catalog;
+
+  /*
+   * 旧 `Venue` 只有一个 `clock`。只有所有市场声明了**完全相同**的时钟才保留；
+   * 一个缺失或不同就省略 —— 猜一个会让别的市场在错误的时段里开市。
+   */
+  const clock = (() => {
+    const first = entries[0]?.market.clock;
+    if (first === undefined) return undefined;
+    const key = JSON.stringify(first);
+    return entries.every((entry) => JSON.stringify(entry.market.clock) === key) ? first : undefined;
+  })();
 
   /*
    * `caps.markets` 是「这个切面覆盖哪些市场」。M1 只投影单市场，所以当 caps 明确
    * 不含它时，这个切面就不该出现在旧 `Venue` 上 —— 否则 `venues()` 说「不支持」，
    * 而 `bars`/`symbols` 照样能取数。
    */
-  const historyEnabled = history !== undefined
-    && (history.caps.markets === undefined || history.caps.markets.includes(marketId));
-  const catalogEnabled = catalog !== undefined
-    && (catalog.caps.markets === undefined || catalog.caps.markets.includes(marketId));
+  const historyIds = history === undefined ? [] : (history.caps.markets ?? marketIds);
+  const historyEnabled = history !== undefined && historyIds.some((id) => marketIds.includes(id));
+  const catalogIds = catalog === undefined ? [] : (catalog.caps.markets ?? marketIds);
+  const catalogEnabled = catalog !== undefined && catalogIds.some((id) => marketIds.includes(id));
 
   const timeframes = !historyEnabled || history === undefined
     ? []
@@ -125,8 +137,8 @@ export function projectSource(manifest: VenueManifest): SourceRegistration {
     timeframes,
     maxLimit: history?.caps.pageSize ?? 5000,
     notCoveredStatus: history?.caps.notCoveredStatus ?? [],
-    ...(market.clock === undefined ? {} : { clock: market.clock }),
-    accepts: matcherOf(market),
+    ...(clock === undefined ? {} : { clock }),
+    accepts: (ticker) => entries.some((entry) => entry.matcher(ticker)),
     ...(history === undefined || !historyEnabled
       ? {}
       : {
@@ -135,11 +147,23 @@ export function projectSource(manifest: VenueManifest): SourceRegistration {
           if (timeframe === undefined) {
             throw new FeedError('bad-args', `不支持的周期 ${String(query.timeframe)}`);
           }
+          /*
+           * 旧 `Venue.bars` 只有 ticker，没有市场轴。多市场时必须能唯一确定市场：
+           * 0 个 → not-covered；>1 个 → bad-args（绝不猜第一个）。
+           */
+          const matches = entries.filter((entry) => entry.matcher(query.ticker));
+          if (matches.length === 0) {
+            throw new FeedError('not-covered', `${query.ticker} 不在 ${manifest.id} 的任何市场里`);
+          }
+          if (matches.length > 1) {
+            throw new FeedError('bad-args', `${query.ticker} 同时匹配 ${matches.length} 个市场，无法从旧接口确定`);
+          }
+          const chosen = matches[0]!;
           const page = await history.fetch({
             series: {
               venue: manifest.id,
-              family: market.family,
-              ...(market.contract === undefined ? {} : { contract: market.contract }),
+              family: chosen.market.family,
+              ...(chosen.market.contract === undefined ? {} : { contract: chosen.market.contract }),
               symbol: query.ticker,
               timeframe,
               adjust,
@@ -155,8 +179,19 @@ export function projectSource(manifest: VenueManifest): SourceRegistration {
       ? {}
       : {
         symbols: async (ports: LegacyPorts) => {
-          const rows = await catalog.list(marketId, { fetchJson: ports.fetchJson });
-          return rows.map((row) => venueSymbolOf(row, market));
+          const covered = entries.filter((entry) => catalogIds.includes(entry.id));
+          const seen = new Set<string>();
+          const out: VenueSymbol[] = [];
+          for (const entry of covered) {
+            const rows = await catalog.list(entry.id, { fetchJson: ports.fetchJson });
+            for (const row of rows) {
+              // 旧 `VenueSymbol` 只有 ticker，没有市场轴；重复时保留先声明的那一行。
+              if (seen.has(row.ticker)) continue;
+              seen.add(row.ticker);
+              out.push(venueSymbolOf(row, entry.market));
+            }
+          }
+          return out;
         },
       }),
     ...(classify === undefined

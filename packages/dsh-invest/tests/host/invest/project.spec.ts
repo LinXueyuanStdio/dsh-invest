@@ -54,12 +54,6 @@ describe('projectSource', () => {
     const m = withHistory({ classifyError: () => 'rate-limited' });
     expect(projectSource(m).venue!.classifyError!(new Error('429'))).toBe('rate-limited');
   });
-  it('多市场 manifest 拒绝，而不是挑第一个', () => {
-    const base = sampleManifest();
-    const m = sampleManifest({ markets: [base.markets[0]!, { ...base.markets[0]!, family: 'stock' }] });
-    expect(() => projectSource(m)).toThrow(InvestError);
-    expect((() => { try { projectSource(m); } catch (error) { return (error as InvestError).code; } })()).toBe('unsupported-feature');
-  });
   it('caps.adjust 只有 qfq → 旧 Venue 默认请求 qfq（它没有 adjust 轴）', async () => {
     const base = sampleManifest();
     const seen: unknown[] = [];
@@ -100,6 +94,76 @@ describe('projectSource', () => {
       { fetchJson: port.fetchJson },
     );
     expect(bars[0]!.quoteVolume).toBe(7);
+  });
+
+  it('多市场：accepts 是并集，bars 按 ticker 选唯一市场', async () => {
+    const base = sampleManifest();
+    const seen: unknown[] = [];
+    const manifest = sampleManifest({
+      markets: [
+        { ...base.markets[0]!, family: 'spot', symbols: { matches: (t) => !t.includes(':') } },
+        { ...base.markets[0]!, family: 'perp', contract: { margin: 'linear', settle: 'USDT' }, symbols: { matches: (t) => t.includes(':') } },
+      ],
+      facets: {
+        ...base.facets,
+        history: { ...base.facets.history!, fetch: async (q) => { seen.push(q.series); return { bars: [] }; } },
+      },
+    });
+    const venue = projectSource(manifest).venue!;
+    expect(venue.accepts!('BTC/USDT')).toBe(true);
+    expect(venue.accepts!('BTC/USDT:USDT')).toBe(true);
+    await venue.bars!({ ticker: 'BTC/USDT:USDT', timeframe: 'D', from: 0, to: 1, limit: 10 }, { fetchJson: port.fetchJson });
+    expect((seen[0] as { family: string }).family).toBe('perp');
+  });
+
+  it('多市场：同一 ticker 被两个市场接受 → bad-args，不猜第一个', async () => {
+    const base = sampleManifest();
+    const manifest = sampleManifest({
+      markets: [
+        { ...base.markets[0]!, family: 'spot', symbols: { matches: () => true } },
+        { ...base.markets[0]!, family: 'perp', contract: { margin: 'linear', settle: 'USDT' }, symbols: { matches: () => true } },
+      ],
+    });
+    const venue = projectSource(manifest).venue!;
+    await expect(venue.bars!({ ticker: 'BTCUSDT', timeframe: 'D', from: 0, to: 1, limit: 10 }, { fetchJson: port.fetchJson }))
+      .rejects.toMatchObject({ code: 'bad-args' });
+  });
+
+  it('时钟：全部一致才保留，否则省略', () => {
+    const base = sampleManifest();
+    const perp = { ...base.markets[0]!, family: 'perp' as const, contract: { margin: 'linear' as const, settle: 'USDT' } };
+    expect(projectSource(sampleManifest({ markets: [base.markets[0]!, perp] })).venue?.clock).toBeDefined();
+    const different = { ...perp, clock: { timezone: 'UTC', sessions: [{ open: '00:00', close: '23:59' }] } };
+    expect(projectSource(sampleManifest({ markets: [base.markets[0]!, different] })).venue?.clock).toBeUndefined();
+  });
+
+  it('多市场目录合并：同 ticker 首行胜出，各带自己的时钟', async () => {
+    const base = sampleManifest();
+    const spot = { ...base.markets[0]!, family: 'spot' as const, symbols: { matches: (t: string) => !t.includes(':') } };
+    const perpClock = { timezone: 'UTC', sessions: [{ open: '00:00', close: '23:59' }] };
+    const perp = {
+      ...base.markets[0]!,
+      family: 'perp' as const,
+      contract: { margin: 'linear' as const, settle: 'USDT' },
+      symbols: { matches: (t: string) => t.includes(':') },
+      clock: perpClock,
+    };
+    const manifest = sampleManifest({
+      markets: [spot, perp],
+      facets: {
+        catalog: {
+          caps: {},
+          list: async (market) => market === 'spot'
+            ? [{ ticker: 'X', description: 'spot-X' }]
+            : [{ ticker: 'X', description: 'perp-X' }, { ticker: 'Y', description: 'perp-Y' }],
+        },
+        history: base.facets.history!,
+      },
+    });
+    const rows = await projectSource(manifest).venue!.symbols!({ fetchJson: port.fetchJson });
+    expect(rows.map((row) => row.ticker)).toEqual(['X', 'Y']);
+    expect(rows[0]).toMatchObject({ description: 'spot-X', clock: spot.clock });
+    expect(rows[1]!.clock).toEqual(perpClock);
   });
 
   it('未知切面键拒绝', () => {
