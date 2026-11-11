@@ -8,7 +8,11 @@
  */
 
 import type { LakeFacet, VenueManifest } from '../../shared/invest/manifest.ts';
-import type { LakeDriverFactory } from '../lake/venues/service.ts';
+import type { VenueDriver } from '../../shared/lake/driver.ts';
+import type { FetchJson } from '../feed/index.ts';
+
+/** 晚绑定 http，返回 1..N 个驱动（binance 一个切面有 usdm + coinm）。 */
+export type ManifestLakeFactory = (http: FetchJson) => readonly VenueDriver[];
 
 /**
  * 把一个 lake 切面折成旧注册表能收的工厂。
@@ -16,6 +20,9 @@ import type { LakeDriverFactory } from '../lake/venues/service.ts';
  * @param facet - 它的 lake 切面。
  * @returns 晚绑定 http 的工厂。
  */
-export function projectLake(_manifest: VenueManifest, facet: LakeFacet): LakeDriverFactory {
-  return (http) => facet.create({ fetchJson: http });
+export function projectLake(_manifest: VenueManifest, facet: LakeFacet): ManifestLakeFactory {
+  return (http) => {
+    const created = facet.create({ fetchJson: http });
+    return Array.isArray(created) ? created : [created];
+  };
 }

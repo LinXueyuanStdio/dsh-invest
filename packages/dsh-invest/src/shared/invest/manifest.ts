@@ -206,7 +206,7 @@ export interface LakeCaps {
 /** 长任务切面：`create()` 返回一个驱动，生命周期归湖同步器。 */
 export interface LakeFacet {
   readonly caps: LakeCaps;
-  create(port: EgressPort): VenueDriver;
+  create(port: EgressPort): VenueDriver | readonly VenueDriver[];
 }
 
 /** 可选的切面集合。 */
