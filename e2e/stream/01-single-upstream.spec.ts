@@ -21,13 +21,7 @@ import net from 'node:net';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { dismissStartupGates, openChartTabs } from '../charts/helpers.ts';
-import {
-  closeSettings,
-  createPaperAccount,
-  enterTrading,
-  openTrading,
-  unique,
-} from '../trading/helpers.ts';
+import { enterTrading, unique } from '../trading/helpers.ts';
 
 /** 只做 CONNECT 隧道、并把目标 host 记下来的本地代理。 */
 async function startProxy(): Promise<{
@@ -109,12 +103,8 @@ test.describe('US 合并推送', () => {
     );
     const upstream = (): string[] => proxy.openTunnels().filter((host) => host === 'data-stream.binance.vision');
     try {
-      // 2) paper 账户 + 策略（白名单两只）走界面；Run 走 HTTP —— 表单里没有
-      //    `sourceId`，而盯盘要的正是「这条 Run 绑了哪个数据源」（agent 建 Run 走的就是
-      //    同一个路由）。没有它 host 会跳过订阅（日志是「没有绑定数据源」）。
-      await openTrading(page, { accounts: true });
-      const account = await createPaperAccount(page);
-      await closeSettings(page);
+      // 2) 策略走界面；Run 走 HTTP。paper Run 自带 per-Run 账户（executor + 起始资金），
+      //    `sourceId` 是盯盘订阅绑定数据源的唯一来源。
       await enterTrading(page);
 
       const strategyId = unique('e2e-stream');
@@ -124,7 +114,7 @@ test.describe('US 合并推送', () => {
       await page.getByTestId('strategy-create').click();
       await expect(page.getByTestId(`strategy-${strategyId}-attach`)).toBeVisible({ timeout: 20_000 });
 
-      const runId = await page.evaluate(async ({ strategy, accountId, workspacePath }) => {
+      const runId = await page.evaluate(async ({ strategy, workspacePath }) => {
         const headers = { 'content-type': 'application/json', 'x-dsh-invest-workspace': workspacePath };
         const created = await fetch('/dsh-invest/trading/runs', {
           method: 'POST',
@@ -132,7 +122,10 @@ test.describe('US 合并推送', () => {
           body: JSON.stringify({
             strategyId: strategy,
             name: 'E2E Stream Run',
-            execution: { kind: 'paper', accountId },
+            execution: {
+              kind: 'paper',
+              accounts: [{ executorId: 'paper:binance:spot', initialCash: 10_000 }],
+            },
             riskRuleId: 'full-access',
             sourceId: 'binance',
           }),
@@ -142,7 +135,7 @@ test.describe('US 合并推送', () => {
         const started = await fetch(`/dsh-invest/trading/runs/${body.run.id}/start`, { method: 'POST', headers });
         if (!started.ok) throw new Error(`启动 Run 失败：${await started.text()}`);
         return body.run.id;
-      }, { strategy: strategyId, accountId: account, workspacePath: workspace });
+      }, { strategy: strategyId, workspacePath: workspace });
       expect(runId).toBeTruthy();
 
       // 3) 等盯盘订阅生效：上游隧道必须出现，而且**只能**有一条。

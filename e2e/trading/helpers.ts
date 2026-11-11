@@ -187,7 +187,7 @@ export async function openTradingAccounts(page: Page): Promise<Locator> {
   await expect(accounts).toBeVisible({ timeout: 20_000 });
 
   // 执行器列表是异步读的；等提供商卡出现，避免在列表到达前操作。
-  await expect(accounts.getByTestId('provider-paper')).toBeVisible({ timeout: 20_000 });
+  await expect(accounts.locator('section[data-testid^="provider-"]').first()).toBeVisible({ timeout: 20_000 });
   return accounts;
 }
 
@@ -299,7 +299,7 @@ export async function openTrading(page: Page, options: OpenTradingOptions = {}):
  */
 export async function createPaperAccount(page: Page, label = 'E2E Paper'): Promise<string> {
   const accounts = await openTradingAccounts(page);
-  await accounts.getByTestId('provider-paper-connect').click();
+  await accounts.locator('section[data-testid^="provider-paper"] button[data-testid$="-connect"]').first().click();
   const form = accounts.locator('.dsh-invest-trade-account-create');
   await form.getByTestId('account-label').fill(label);
   await expect(form.getByTestId('account-mode')).toHaveValue('paper');
