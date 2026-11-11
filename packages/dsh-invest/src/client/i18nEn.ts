@@ -350,7 +350,7 @@ export const DICT_EN = {
   'downloads.storage.parts': 'Parts',
   'downloads.storage.tail': 'Tail',
   'downloads.storage.cache': 'Cache',
-  'downloads.storage.meta': 'Index',
+  'downloads.storage.meta': 'Metadata',
   'downloads.storage.total': 'Total',
   'downloads.storage.free': 'Free space',
   'downloads.storage.series': '{total} series ({indexed} indexed, {unindexed} unindexed; {wanted} wanted)',

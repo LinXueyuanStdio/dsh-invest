@@ -22,9 +22,8 @@
  * @module dsh-invest/host/lake/suppressions
  */
 
-import { mkdir, open, readFile, rename, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
 import { withSeriesLock } from './serial.ts';
+import { readState, stateDbFor, stateDbPath } from './state.ts';
 
 /** 暂停的三种粒度。 */
 export type SuppressionScope =
@@ -77,8 +76,17 @@ export class SuppressionsCorruptError extends Error {
 }
 
 /** 盘上位置；导出是为了让路由/修复代码不必再拼一遍 `_meta`。 */
+/** 状态库里的 key（原 `_meta/suppressions.json` 的正文）。 */
+const KEY = 'suppressions';
+
+/**
+ * 状态位置：`_state/invest.sqlite`。
+ *
+ * 导出的是**库文件**，不是某一行 —— 它同时是锁键（`serial.ts` 按它串行）与损坏
+ * 错误里的位置。具体行由 {@link KEY} 定位。
+ */
 export function suppressionsPath(root: string): string {
-  return join(root, '_meta', 'suppressions.json');
+  return stateDbPath(root);
 }
 
 function emptyFile(): SuppressionsFile {
@@ -210,17 +218,6 @@ function scopeKey(scope: SuppressionScope): string {
   }
 }
 
-function isErrno(error: unknown, code: string): boolean {
-  return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === code;
-}
-
-/** 读文本；只有 ENOENT 当「没有」，其余错误照实抛。 */
-async function readTextIfExists(path: string): Promise<string | undefined> {
-  return readFile(path, 'utf8').catch((error: unknown) => {
-    if (isErrno(error, 'ENOENT')) return undefined;
-    throw error;
-  });
-}
 
 /**
  * 读暂停文件。
@@ -231,7 +228,7 @@ async function readTextIfExists(path: string): Promise<string | undefined> {
  */
 export async function readSuppressions(root: string): Promise<SuppressionsFile> {
   const path = suppressionsPath(root);
-  const raw = await readTextIfExists(path);
+  const raw = readState(root, KEY);
   if (raw === undefined) return emptyFile();
   let parsed: unknown;
   try {
@@ -257,17 +254,8 @@ async function writeSuppressionsUnlocked(
   const problem = fileProblem(file);
   if (problem !== undefined) throw new TypeError(`lake: 暂停文件形状不合法（${problem}）`);
   const next = normalizeFile(file);
-  const target = suppressionsPath(root);
-  await mkdir(dirname(target), { recursive: true });
-  const tmp = `${target}.tmp`;
-  await writeFile(tmp, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
-  const handle = await open(tmp, 'r+');
-  try {
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-  await rename(tmp, target);
+  // 单语句 upsert（IMMEDIATE 事务）：读者看不到半份，也不需要 tmp/rename。
+  stateDbFor(root).write(KEY, `${JSON.stringify(next, null, 2)}\n`);
   return next;
 }
 

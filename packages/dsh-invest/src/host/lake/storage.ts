@@ -6,7 +6,8 @@
  * （signal timed out）。索引由 record/index/compact 维护，已经是盘上事实的摘要；
  * 未索引的旧文件要等 reindex 后才进入统计。
  *
- * `_meta` 很小，单独走一次目录（Intent / attempts / 名录索引）；`total` =
+ * 元数据两处各走一次目录：`_meta`（迁移后只剩 `.migrated` 之类）与 `_state`
+ * （`invest.sqlite`：Intent / 结算 / 完成 / 抑制 / attempt）。`total` =
  * parts + tail + cache + meta。per-market 的 `bytes` 只含 parts + tail。
  *
  * @module dsh-invest/host/lake/storage
@@ -32,7 +33,7 @@ export interface StorageBytes {
   readonly parts: number;
   readonly tail: number;
   readonly cache: number;
-  /** `_meta` 目录（Intent / attempts / 名录索引）的字节；不是每序列旁车。 */
+  /** `_meta` 与 `_state`（`invest.sqlite`）的字节；不是每序列旁车。 */
   readonly meta: number;
   readonly total: number;
 }
@@ -177,7 +178,7 @@ async function computeStorageSnapshot(deps: StorageDeps): Promise<StorageSnapsho
       unindexedSeries: bucket.unindexedSeries,
     }));
 
-  const metaBytes = await dirBytes(join(deps.root, '_meta'));
+  const metaBytes = await dirBytes(join(deps.root, '_meta')) + await dirBytes(join(deps.root, '_state'));
   return {
     bytes: {
       parts: partTotal,

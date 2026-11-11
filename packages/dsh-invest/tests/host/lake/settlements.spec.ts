@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -10,6 +10,7 @@ import {
   settleOnce,
   settlementsPath,
 } from '../../../src/host/lake/settlements.ts';
+import { stateDbFor, stateDbPath } from '../../../src/host/lake/state.ts';
 
 let root = '';
 afterEach(async () => {
@@ -22,10 +23,9 @@ async function fresh(): Promise<string> {
   return root;
 }
 
-/** 直接落一份原文；`_meta/` 由读侧按需创建，测试里要自己先建。 */
-async function writeRaw(path: string, text: string): Promise<void> {
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, text, 'utf8');
+/** 直接把一份原文写进状态库的那一行。 */
+function writeRaw(text: string): void {
+  stateDbFor(root).write('settlements', text);
 }
 
 describe('lake settlements', () => {
@@ -50,7 +50,7 @@ describe('lake settlements', () => {
 
   it('rejects a corrupt file instead of treating it as empty', async () => {
     const at = await fresh();
-    await writeRaw(settlementsPath(at), '{not json');
+    writeRaw('{not json');
     await expect(readSettlements(at)).rejects.toThrow(/settlements/i);
   });
 });
@@ -58,9 +58,9 @@ describe('lake settlements', () => {
 describe('settlement file shape', () => {
   it('缺失时返回空文件，且不创建目录、不落盘', async () => {
     const at = await fresh();
-    expect(settlementsPath(at)).toBe(join(at, '_meta', 'settlements.json'));
+    expect(settlementsPath(at)).toBe(stateDbPath(at));
     expect(await readSettlements(at)).toEqual({ version: 1, revision: 0, items: {} });
-    await expect(readdir(join(at, '_meta'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(readdir(join(at, '_state'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('每次写入 revision 加一，删掉不存在的条目不写盘', async () => {
@@ -113,7 +113,7 @@ describe('settlement file shape', () => {
       { version: 1, revision: 0, items: { '': done } },
     ];
     for (const bad of cases) {
-      await writeRaw(settlementsPath(at), JSON.stringify(bad));
+      writeRaw(JSON.stringify(bad));
       const error = await readSettlements(at).catch((value: unknown) => value);
       expect(error, JSON.stringify(bad)).toBeInstanceOf(SettlementsCorruptError);
       expect((error as Error).message).toMatch(/settlements/i);
@@ -122,10 +122,10 @@ describe('settlement file shape', () => {
 
   it('坏文件不被写入覆盖，仍原样留在盘上', async () => {
     const at = await fresh();
-    await writeRaw(settlementsPath(at), '{not json');
+    writeRaw('{not json');
     await expect(settleOnce(at, 'in_1', 1_000)).rejects.toBeInstanceOf(SettlementsCorruptError);
     await expect(removeSettlement(at, 'in_1')).rejects.toBeInstanceOf(SettlementsCorruptError);
-    await expect(readdir(join(at, '_meta'))).resolves.toEqual(['settlements.json']);
+    expect(stateDbFor(at).read('settlements')).toBe('{not json');
     await expect(readSettlements(at)).rejects.toMatchObject({
       path: settlementsPath(at),
     });
@@ -137,7 +137,7 @@ describe('settlement file shape', () => {
     await expect(settleOnce(at, 'in_1', 1.5)).rejects.toBeInstanceOf(TypeError);
     await expect(settleOnce(at, 'in_1', Number.NaN)).rejects.toBeInstanceOf(TypeError);
     await expect(removeSettlement(at, '')).rejects.toBeInstanceOf(TypeError);
-    await expect(readdir(join(at, '_meta'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(readdir(join(at, '_state'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('并发 settleOnce 同一 Intent 只有一个 created，其余读到同一条', async () => {
@@ -150,6 +150,6 @@ describe('settlement file shape', () => {
     expect(finishedAt.size).toBe(1);
     const settled = (await readSettlements(at)).items['in_1'];
     expect(settled?.finishedAt).toBe([...finishedAt][0]);
-    expect(await readdir(join(at, '_meta'))).toEqual(['settlements.json']);
+    expect(await readdir(join(at, '_state'))).toContain('invest.sqlite');
   });
 });

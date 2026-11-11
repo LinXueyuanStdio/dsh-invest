@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -6,8 +6,9 @@ import {
   appendAttempt,
   appendRetry,
   attemptsPath,
-  AttemptsCorruptError,
   blockedWindows,
+  legacyAttemptsPath,
+  migrateLegacyAttempts,
   readAttempts,
   type AttemptInput,
   type AttemptRecord,
@@ -29,6 +30,7 @@ import {
   type SuppressionScope,
   type SuppressionsFile,
 } from '../../../src/host/lake/suppressions.ts';
+import { stateDbFor, stateDbPath } from '../../../src/host/lake/state.ts';
 
 const T0 = Date.UTC(2026, 10, 2, 0, 0, 0);
 const TF = 300_000;
@@ -48,9 +50,9 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-async function writeRaw(path: string, text: string): Promise<void> {
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, text, 'utf8');
+/** 直接把一份原文写进状态库的某个信封。 */
+function writeRaw(root: string, key: string, text: string): void {
+  stateDbFor(root).write(key, text);
 }
 
 const intentScope = (intentId = 'in_1'): SuppressionScope => ({ kind: 'intent', intentId });
@@ -172,17 +174,17 @@ describe('suppressions', () => {
 
   it('写入是原子替换：路径是契约，目录里不残留 tmp', async () => {
     const root = await tempRoot();
-    expect(suppressionsPath(root)).toBe(join(root, '_meta', 'suppressions.json'));
+    expect(suppressionsPath(root)).toBe(stateDbPath(root));
     await setSuppression(root, symbolScope(), true, T0);
-    expect(await readdir(join(root, '_meta'))).toEqual(['suppressions.json']);
-    const disk = JSON.parse(await readFile(suppressionsPath(root), 'utf8')) as SuppressionsFile;
+    expect(await readdir(join(root, '_state'))).toContain('invest.sqlite');
+    const disk = JSON.parse(stateDbFor(root).read('suppressions') as string) as SuppressionsFile;
     expect(disk).toEqual(suppressionFile({ scope: symbolScope(), pausedAt: T0 }));
   });
 
   it('手写的 reason 在别的 scope 变更后仍然保留', async () => {
     const root = await tempRoot();
     // spec §3.1 的文件形状带可选 reason；本任务的写入口不产生它，但不能把它抹掉。
-    await writeRaw(suppressionsPath(root), JSON.stringify(suppressionFile(
+    writeRaw(root, 'suppressions', JSON.stringify(suppressionFile(
       { scope: intentScope(), pausedAt: T0, reason: 'user' },
     )));
     await setSuppression(root, symbolScope(), true, T0 + 1);
@@ -195,12 +197,12 @@ describe('suppressions', () => {
 
   it('坏文件抛 SuppressionsCorruptError，且 setSuppression 不覆盖它', async () => {
     const root = await tempRoot();
-    await writeRaw(suppressionsPath(root), '{not json');
+    writeRaw(root, 'suppressions', '{not json');
     const error = await readSuppressions(root).catch((value: unknown) => value);
     expect(error).toBeInstanceOf(SuppressionsCorruptError);
     expect((error as Error).cause).toBeInstanceOf(SyntaxError);
     await expect(setSuppression(root, symbolScope(), true, T0)).rejects.toBeInstanceOf(SuppressionsCorruptError);
-    expect(await readFile(suppressionsPath(root), 'utf8')).toBe('{not json');
+    expect(stateDbFor(root).read('suppressions')).toBe('{not json');
   });
 
   it('形状不合法按损坏处理（版本/未知字段/重复 scope/非法 scope）', async () => {
@@ -218,7 +220,7 @@ describe('suppressions', () => {
       ] },
     ];
     for (const bad of cases) {
-      await writeRaw(suppressionsPath(root), JSON.stringify(bad));
+      writeRaw(root, 'suppressions', JSON.stringify(bad));
       await expect(readSuppressions(root)).rejects.toBeInstanceOf(SuppressionsCorruptError);
     }
   });
@@ -236,7 +238,7 @@ describe('suppressions', () => {
       await expect(setSuppression(root, scope as SuppressionScope, true, T0)).rejects.toBeInstanceOf(TypeError);
     }
     await expect(setSuppression(root, symbolScope(), true, Number.NaN)).rejects.toBeInstanceOf(TypeError);
-    await expect(readdir(join(root, '_meta'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(readdir(join(root, '_state'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('并发 pause 不同 scope 全部落盘（读-改-写在锁里）', async () => {
@@ -260,7 +262,7 @@ describe('completions', () => {
 
   it('upsert：同一 Intent 只留一条，后写覆盖前值', async () => {
     const root = await tempRoot();
-    expect(completionsPath(root)).toBe(join(root, '_meta', 'completions.json'));
+    expect(completionsPath(root)).toBe(stateDbPath(root));
 
     await setCompletion(root, 'in_1', T0, T0 + 1);
     const first = await readCompletions(root);
@@ -272,7 +274,7 @@ describe('completions', () => {
       version: 1,
       items: { in_1: { resolvedTo: T0 + TF, at: T0 + 2 } },
     });
-    expect(await readdir(join(root, '_meta'))).toEqual(['completions.json']);
+    expect(await readdir(join(root, '_state'))).toContain('invest.sqlite');
   });
 
   it('upsert 不动其它 Intent 的完成事实', async () => {
@@ -288,12 +290,12 @@ describe('completions', () => {
 
   it('坏文件抛 CompletionsCorruptError，且 setCompletion 不覆盖它', async () => {
     const root = await tempRoot();
-    await writeRaw(completionsPath(root), '{not json');
+    writeRaw(root, 'completions', '{not json');
     const error = await readCompletions(root).catch((value: unknown) => value);
     expect(error).toBeInstanceOf(CompletionsCorruptError);
     expect((error as Error).cause).toBeInstanceOf(SyntaxError);
     await expect(setCompletion(root, 'in_1', T0, T0)).rejects.toBeInstanceOf(CompletionsCorruptError);
-    expect(await readFile(completionsPath(root), 'utf8')).toBe('{not json');
+    expect(stateDbFor(root).read('completions')).toBe('{not json');
   });
 
   it('形状不合法按损坏处理（版本/未知字段/非整数时间）', async () => {
@@ -308,7 +310,7 @@ describe('completions', () => {
       { version: 1, items: [] },
     ];
     for (const bad of cases) {
-      await writeRaw(completionsPath(root), JSON.stringify(bad));
+      writeRaw(root, 'completions', JSON.stringify(bad));
       await expect(readCompletions(root)).rejects.toBeInstanceOf(CompletionsCorruptError);
     }
   });
@@ -318,7 +320,7 @@ describe('completions', () => {
     await expect(setCompletion(root, '', T0, T0)).rejects.toBeInstanceOf(TypeError);
     await expect(setCompletion(root, 'in_1', Number.NaN, T0)).rejects.toBeInstanceOf(TypeError);
     await expect(setCompletion(root, 'in_1', T0, 1.5)).rejects.toBeInstanceOf(TypeError);
-    await expect(readdir(join(root, '_meta'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(readdir(join(root, '_state'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('并发 upsert 不同 Intent 全部落盘（读-改-写在锁里）', async () => {
@@ -344,9 +346,9 @@ describe('attempts', () => {
     ...overrides,
   });
 
-  it('appendAttempt / appendRetry 追加成 JSONL，读回原样、顺序不变', async () => {
+  it('appendAttempt / appendRetry 追加成行，读回原样、顺序不变', async () => {
     const root = await tempRoot();
-    expect(attemptsPath(root)).toBe(join(root, '_meta', 'attempts.jsonl'));
+    expect(attemptsPath(root)).toBe(stateDbPath(root));
 
     await appendAttempt(root, attemptInput({ outcome: 'empty' }));
     await appendAttempt(root, attemptInput({ outcome: 'error', code: '-1121', at: T0 + 1 }));
@@ -358,13 +360,9 @@ describe('attempts', () => {
       errorEvent(T0, T0 + TF, T0 + 1),
       retryEvent(T0 + 2),
     ]);
-    // 每行都是独立 JSON，末尾有换行 —— appendFile 的下一次追加不会黏在上一行后面。
-    const text = await readFile(attemptsPath(root), 'utf8');
-    expect(text.endsWith('\n')).toBe(true);
-    const lines = text.trimEnd().split('\n');
-    expect(lines).toHaveLength(3);
-    for (const line of lines) expect(() => JSON.parse(line)).not.toThrow();
-    expect(await readdir(join(root, '_meta'))).toEqual(['attempts.jsonl']);
+    // 一条事实一行，顺序就是写入顺序（`event.seq`）。
+    expect(stateDbFor(root).events().map((event) => event.type)).toEqual(['attempt', 'attempt', 'retry']);
+    expect(await readdir(join(root, '_state'))).toContain('invest.sqlite');
   });
 
   it('缺失时返回空数组；append 不删历史', async () => {
@@ -504,74 +502,25 @@ describe('attempts', () => {
     expect(blockedWindows([retryEvent(T0)], SERIES, 0)).toEqual([]);
   });
 
-  it('坏行（已换行）抛 AttemptsCorruptError 并给出行号，文件不动', async () => {
+  it('旧 attempts.jsonl 一次性迁进 event 表：坏行与残片跳过，文件改名归档', async () => {
     const root = await tempRoot();
+    await mkdir(join(root, '_meta'), { recursive: true });
     const good = JSON.stringify(emptyEvent());
-    const text = `${good}\n{not json}\n`;
-    await writeRaw(attemptsPath(root), text);
-    const error = await readAttempts(root).catch((value: unknown) => value);
-    expect(error).toBeInstanceOf(AttemptsCorruptError);
-    expect((error as AttemptsCorruptError).line).toBe(2);
-    expect(await readFile(attemptsPath(root), 'utf8')).toBe(text);
-  });
-
-  it('形状不合法的行按损坏处理', async () => {
-    const root = await tempRoot();
-    const cases: unknown[] = [
-      { type: 'attempt', intentId: 'in_1', seriesId: SERIES, from: T0, to: T0, at: T0, outcome: 'vibes' },
-      { type: 'attempt', intentId: 'in_1', seriesId: SERIES, from: T0 + TF, to: T0, at: T0, outcome: 'empty' },
-      { type: 'attempt', intentId: 'in_1', seriesId: SERIES, from: T0, to: T0 + TF, at: T0, outcome: 'empty', extra: 1 },
-      { type: 'retry', intentId: 'in_1' },
-      { type: 'vibes', intentId: 'in_1', at: T0 },
-      { intentId: 'in_1', at: T0 },
-      { type: 'retry', intentId: '', at: T0 },
-    ];
-    for (const bad of cases) {
-      await writeRaw(attemptsPath(root), `${JSON.stringify(bad)}\n`);
-      await expect(readAttempts(root)).rejects.toBeInstanceOf(AttemptsCorruptError);
-    }
-  });
-
-  it('未写完的尾行容错：读时忽略，下一次 append 修好而不是覆盖历史', async () => {
-    const root = await tempRoot();
-    const first = JSON.stringify(emptyEvent());
-    await writeRaw(attemptsPath(root), `${first}\n{"type":"attempt","intentId":"in_1"`);
-    expect(await readAttempts(root)).toEqual([emptyEvent()]);
-
-    await appendAttempt(root, attemptInput({ outcome: 'bars', at: T0 + 1 }));
-    const events = await readAttempts(root);
-    expect(events).toEqual([emptyEvent(), barsEvent(T0, T0 + TF, T0 + 1)]);
-    expect((await readFile(attemptsPath(root), 'utf8')).endsWith('\n')).toBe(true);
-  });
-
-  it('未换行但合法的尾事件是完整事实：读得到，append 修复后也不丢', async () => {
-    const root = await tempRoot();
-    const first = JSON.stringify(emptyEvent());
-    const second = JSON.stringify(barsEvent(T0, T0 + TF, T0 + 1));
-    // 只缺一个换行，JSON 本身完整（不是崩溃截断的半行）。
-    await writeRaw(attemptsPath(root), `${first}\n${second}`);
+    const withBars = JSON.stringify(barsEvent(T0, T0 + TF, T0 + 1));
+    /*
+     * 第一行好、第二行坏、第三行好、第四行是崩溃留下的半行（没有换行）。
+     * 迁移不是修复工具：坏行与残片都只告警跳过，能救的事实一条不丢。
+     */
+    await writeFile(legacyAttemptsPath(root), `${good}\n{broken}\n${withBars}\n{"type":"att`, 'utf8');
+    const warnings: string[] = [];
+    expect(await migrateLegacyAttempts(root, (message) => warnings.push(message))).toBe(true);
     expect(await readAttempts(root)).toEqual([emptyEvent(), barsEvent(T0, T0 + TF, T0 + 1)]);
-
-    await appendRetry(root, 'in_1', T0 + 2);
-    expect(await readAttempts(root)).toEqual([
-      emptyEvent(),
-      barsEvent(T0, T0 + TF, T0 + 1),
-      retryEvent(T0 + 2),
-    ]);
-    expect((await readFile(attemptsPath(root), 'utf8')).endsWith('\n')).toBe(true);
-  });
-
-  it('append 不扫描旧行（fail-stop）：中间坏行时追加仍成功，但读继续抛错', async () => {
-    const root = await tempRoot();
-    const bad = `${JSON.stringify(emptyEvent())}\n{broken}\n`;
-    await writeRaw(attemptsPath(root), bad);
-    // append-only 不替损坏的日志做决定：只追加，不读/改/删已有完整行。
-    await appendRetry(root, 'in_1', T0 + 1);
-    const onDisk = await readFile(attemptsPath(root), 'utf8');
-    expect(onDisk.startsWith(bad)).toBe(true);
-    expect(onDisk.trimEnd().split('\n')).toHaveLength(3);
-    // 损坏要人工修；修之前读一律失败，不会把坏行跳过。
-    await expect(readAttempts(root)).rejects.toBeInstanceOf(AttemptsCorruptError);
+    expect(warnings).toHaveLength(2);
+    // 回读校验通过后源文件被删掉，不再留一份 `.migrated`。
+    expect(await readdir(join(root, '_meta'))).toEqual([]);
+    // 幂等：源文件已经改名，第二次什么都不做。
+    expect(await migrateLegacyAttempts(root)).toBe(false);
+    expect(await readAttempts(root)).toHaveLength(2);
   });
 
   it('非法追加入参在磁盘动作之前抛 TypeError', async () => {
@@ -590,6 +539,6 @@ describe('attempts', () => {
     }
     await expect(appendRetry(root, '', T0)).rejects.toBeInstanceOf(TypeError);
     await expect(appendRetry(root, 'in_1', Number.NaN)).rejects.toBeInstanceOf(TypeError);
-    await expect(readdir(join(root, '_meta'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(readdir(join(root, '_state'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 });

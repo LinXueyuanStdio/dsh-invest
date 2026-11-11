@@ -221,7 +221,7 @@ export interface ProjectIntentArgs {
   readonly market?: Market;
   readonly suppressions: SuppressionsFile;
   readonly completion?: Completion;
-  /** 该 Intent 的终态结算事实（`_meta/settlements.json`）；缺失 = 还没结算。 */
+  /** 该 Intent 的终态结算事实（`_state/invest.sqlite` 的 `settlements` 行）；缺失 = 还没结算。 */
   readonly settlement?: Settlement;
   /** 该 Intent 最近一条 attempt；缺失 = 还没有任何尝试。 */
   readonly lastAttempt?: AttemptSummary;

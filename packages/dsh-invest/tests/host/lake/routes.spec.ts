@@ -17,6 +17,7 @@ import { createMarket } from '../../../src/host/lake/market.ts';
 import { instrumentKeyOf, partName, seriesDir, seriesIdOf, tailPath } from '../../../src/host/lake/paths.ts';
 import { listSeries } from '../../../src/host/lake/reconcile.ts';
 import { readSettlements, settleOnce, settlementsPath } from '../../../src/host/lake/settlements.ts';
+import { stateDbFor } from '../../../src/host/lake/state.ts';
 import { sweepCompaction } from '../../../src/host/lake/sweep.ts';
 import { appendTail } from '../../../src/host/lake/tail.ts';
 import { seriesForIntent, symbolsOfIntent, type SeriesResolverDeps } from '../../../src/host/lake/series.ts';
@@ -593,8 +594,7 @@ describe('lake download intents', () => {
     await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody({ to: NOW - HOUR }))), created, '/lake/downloads/static', storeDeps(root));
     const id = JSON.parse(created.body).intent.id as string;
     const raw = '{not json';
-    await mkdir(join(root, '_meta'), { recursive: true });
-    await writeFile(settlementsPath(root), raw, 'utf8');
+    stateDbFor(root).write('settlements', raw);
 
     const warn = vi.fn();
     const list = fakeRes();
@@ -608,7 +608,7 @@ describe('lake download intents', () => {
     expect(warn.mock.calls.map(([message]) => String(message))
       .some((message) => message.includes('结算文件读不出来'))).toBe(true);
     // 读侧不覆盖坏文件。
-    await expect(readFile(settlementsPath(root), 'utf8')).resolves.toBe(raw);
+    expect(stateDbFor(root).read('settlements')).toBe(raw);
   });
 
   it('corrupt settlement file: DELETE removes the Intent and still returns 200', async () => {
@@ -617,8 +617,7 @@ describe('lake download intents', () => {
     await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody({ to: NOW - HOUR }))), created, '/lake/downloads/static', storeDeps(root));
     const id = JSON.parse(created.body).intent.id as string;
     const raw = '{not json';
-    await mkdir(join(root, '_meta'), { recursive: true });
-    await writeFile(settlementsPath(root), raw, 'utf8');
+    stateDbFor(root).write('settlements', raw);
 
     const warn = vi.fn();
     const res = fakeRes();
@@ -629,7 +628,7 @@ describe('lake download intents', () => {
     expect((await readIntents(root)).intents).toHaveLength(0);
     expect(warn.mock.calls.map(([message]) => String(message))
       .some((message) => message.includes('清理结算失败'))).toBe(true);
-    await expect(readFile(settlementsPath(root), 'utf8')).resolves.toBe(raw);
+    expect(stateDbFor(root).read('settlements')).toBe(raw);
   });
 
   it('a read-only instance deletes neither Intent nor settlement', async () => {

@@ -21,9 +21,8 @@
  * @module dsh-invest/host/lake/completions
  */
 
-import { mkdir, open, readFile, rename, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
 import { withSeriesLock } from './serial.ts';
+import { readState, stateDbFor, stateDbPath } from './state.ts';
 
 /** 一次完成事实：`resolvedTo` 是冻结的终点，`at` 是写入时刻。 */
 export interface Completion {
@@ -49,8 +48,17 @@ export class CompletionsCorruptError extends Error {
 }
 
 /** 盘上位置；导出是为了让路由/修复代码不必再拼一遍 `_meta`。 */
+/** 状态库里的 key（原 `_meta/completions.json` 的正文）。 */
+const KEY = 'completions';
+
+/**
+ * 状态位置：`_state/invest.sqlite`。
+ *
+ * 导出的是**库文件**，不是某一行 —— 它同时是锁键（`serial.ts` 按它串行）与损坏
+ * 错误里的位置。具体行由 {@link KEY} 定位。
+ */
 export function completionsPath(root: string): string {
-  return join(root, '_meta', 'completions.json');
+  return stateDbPath(root);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -103,22 +111,11 @@ function normalizeFile(file: CompletionsFile): CompletionsFile {
   };
 }
 
-function isErrno(error: unknown, code: string): boolean {
-  return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === code;
-}
-
-/** 读文本；只有 ENOENT 当「没有」，其余错误照实抛。 */
-async function readTextIfExists(path: string): Promise<string | undefined> {
-  return readFile(path, 'utf8').catch((error: unknown) => {
-    if (isErrno(error, 'ENOENT')) return undefined;
-    throw error;
-  });
-}
 
 /** 读完成文件；不存在 → 空表。读不懂 → {@link CompletionsCorruptError}。 */
 export async function readCompletions(root: string): Promise<CompletionsFile> {
   const path = completionsPath(root);
-  const raw = await readTextIfExists(path);
+  const raw = readState(root, KEY);
   if (raw === undefined) return { version: 1, items: {} };
   let parsed: unknown;
   try {
@@ -142,17 +139,8 @@ async function writeCompletionsUnlocked(
   const problem = fileProblem(file);
   if (problem !== undefined) throw new TypeError(`lake: 完成文件形状不合法（${problem}）`);
   const next = normalizeFile(file);
-  const target = completionsPath(root);
-  await mkdir(dirname(target), { recursive: true });
-  const tmp = `${target}.tmp`;
-  await writeFile(tmp, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
-  const handle = await open(tmp, 'r+');
-  try {
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-  await rename(tmp, target);
+  // 单语句 upsert（IMMEDIATE 事务）：读者看不到半份，也不需要 tmp/rename。
+  stateDbFor(root).write(KEY, `${JSON.stringify(next, null, 2)}\n`);
   return next;
 }
 

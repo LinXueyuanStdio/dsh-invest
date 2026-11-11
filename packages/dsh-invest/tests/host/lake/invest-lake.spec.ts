@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LakeRouteDeps } from '../../../src/host/lake/routes.ts';
 import type { LakeCache, SeriesKey } from '../../../src/host/lake/types.ts';
 import { readSettlements, settleOnce, settlementsPath } from '../../../src/host/lake/settlements.ts';
+import { stateDbFor } from '../../../src/host/lake/state.ts';
 import { createLakeReader } from '../../../src/host/lake/venues/reader.ts';
 import { createVenueRegistry } from '../../../src/host/lake/venues/registry.ts';
 import { createLakeService, type LakeReader } from '../../../src/host/lake/venues/service.ts';
@@ -218,8 +219,7 @@ describe('createLakeReader', () => {
   it('结算文件损坏时，替换回填 Intent 只告警、不抛错', async () => {
     const root = await tempLake();
     const raw = '{not json';
-    await mkdir(join(root, '_meta'), { recursive: true });
-    await writeFile(settlementsPath(root), raw, 'utf8');
+    stateDbFor(root).write('settlements', raw);
     const warn = vi.fn();
     const { reader, remove, create } = readerWith(root, [readerIntent()], [], warn);
 
@@ -231,7 +231,7 @@ describe('createLakeReader', () => {
     expect(warn.mock.calls.map(([message]) => String(message))
       .some((message) => message.includes('结算失败'))).toBe(true);
     // 坏文件不被覆盖。
-    await expect(readFile(settlementsPath(root), 'utf8')).resolves.toBe(raw);
+    expect(stateDbFor(root).read('settlements')).toBe(raw);
   });
 
   it('旧的还没做完、这次只要其中一段 → 复用旧的，不删不建', async () => {
