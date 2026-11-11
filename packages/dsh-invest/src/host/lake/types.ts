@@ -26,32 +26,15 @@ export const HOT_CACHE_LIMIT_BYTES = 256 * 1024 * 1024;
 /** 指标缓存预算。 */
 export const INDICATOR_CACHE_LIMIT_BYTES = 128 * 1024 * 1024;
 
-/** v1 的四个 OHLCV 族（`metrics` / `fundingRate` 装不进 `Bar`，等契约扩字段）。 */
-export const DATA_KINDS = ['trade', 'markPrice', 'indexPrice', 'premiumIndex'] as const;
+import type { DataKind, Timeframe } from '../../shared/lake/driver.ts';
 
-/** 行情族。 */
-export type DataKind = (typeof DATA_KINDS)[number];
-
-/** 周期集合。 */
-export const TIMEFRAMES = ['1m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '8h', '12h', '1d'] as const;
-
-/** 周期。 */
-export type Timeframe = (typeof TIMEFRAMES)[number];
-
-/** 周期毫秒数。 */
-export const TF_MS: Readonly<Record<Timeframe, number>> = {
-  '1m': 60_000,
-  '5m': 300_000,
-  '15m': 900_000,
-  '30m': 1_800_000,
-  '1h': 3_600_000,
-  '2h': 7_200_000,
-  '4h': 14_400_000,
-  '6h': 21_600_000,
-  '8h': 28_800_000,
-  '12h': 43_200_000,
-  '1d': 86_400_000,
-};
+export {
+  DATA_KINDS,
+  TF_MS,
+  TIMEFRAMES,
+  type DataKind,
+  type Timeframe,
+} from '../../shared/lake/driver.ts';
 
 /**
  * 一个序列的键。
