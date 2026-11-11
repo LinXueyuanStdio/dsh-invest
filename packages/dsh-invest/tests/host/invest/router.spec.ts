@@ -127,3 +127,48 @@ describe('router.catalog', () => {
     expect(await router.catalog()).toEqual({ ok: false, code: 'rate-limited', message: expect.any(String) });
   });
 });
+
+describe('router.quote', () => {
+  const ticker = { ticker: 'BTCUSDT', price: 100, changePct: 1.5, quoteVolume: 9 };
+  const quoteFeed = (impl: () => Promise<{ tickers: typeof ticker[]; asOf: number }>) => ({
+    bars: vi.fn(),
+    symbols: vi.fn(async () => []),
+    tickers: vi.fn(impl),
+  } as unknown as HostFeed);
+
+  it('成功：venue + ticker + asOf', async () => {
+    const router = createInvestRouter({
+      directory: directoryFor(['D'], () => true),
+      feed: quoteFeed(async () => ({ tickers: [ticker], asOf: 5 })),
+    });
+    expect(await router.quote({ instrument: 'sse:BTCUSDT' })).toEqual({
+      ok: true, data: { venue: 'sse', ticker }, asOf: 5,
+    });
+  });
+
+  it('无 venue / 源没有快照能力 / 快照里没有这个 ticker → not-covered', async () => {
+    const noVenue = createInvestRouter({ directory: directoryFor(['D'], () => false), feed: quoteFeed(async () => ({ tickers: [], asOf: 1 })) });
+    expect(await noVenue.quote({ instrument: 'BTCUSDT' })).toMatchObject({ ok: false, code: 'not-covered' });
+
+    const noTickers = createInvestRouter({ directory: directoryFor(['D'], () => true), feed: { bars: vi.fn(), symbols: vi.fn() } as unknown as HostFeed });
+    expect(await noTickers.quote({ instrument: 'BTCUSDT' })).toMatchObject({ ok: false, code: 'not-covered' });
+
+    const missing = createInvestRouter({ directory: directoryFor(['D'], () => true), feed: quoteFeed(async () => ({ tickers: [], asOf: 1 })) });
+    expect(await missing.quote({ instrument: 'BTCUSDT' })).toMatchObject({ ok: false, code: 'not-covered' });
+  });
+
+  it('FeedError 码透出；未知异常 → upstream-error；中止 → cancelled', async () => {
+    const cases: Array<[unknown, string]> = [
+      [new FeedError('rate-limited', '429'), 'rate-limited'],
+      [new Error('boom'), 'upstream-error'],
+      [Object.assign(new Error('aborted'), { name: 'AbortError' }), 'cancelled'],
+    ];
+    for (const [error, code] of cases) {
+      const router = createInvestRouter({
+        directory: directoryFor(['D'], () => true),
+        feed: quoteFeed(async () => { throw error; }),
+      });
+      expect(await router.quote({ instrument: 'BTCUSDT' })).toMatchObject({ ok: false, code });
+    }
+  });
+});

@@ -85,9 +85,19 @@ export async function handleRouterRoute(
   router: InvestRouter,
 ): Promise<boolean> {
   const url = new URL(req.url ?? '/', 'http://router.local');
-  if (url.pathname !== '/router/catalog' && url.pathname !== '/router/history') return false;
+  if (url.pathname !== '/router/catalog' && url.pathname !== '/router/history' && url.pathname !== '/router/quote') return false;
   if (!METHODS.has((req.method ?? 'GET').toUpperCase())) {
     write(res, req, 405, { ok: false, code: 'bad-args', message: '只支持 GET / HEAD' });
+    return true;
+  }
+
+  if (url.pathname === '/router/quote') {
+    const instrument = stringParam(url.searchParams, 'instrument');
+    if (instrument === undefined) {
+      write(res, req, 400, { ok: false, code: 'bad-args', message: 'instrument 必填' });
+      return true;
+    }
+    writeResult(req, res, await router.quote({ instrument }));
     return true;
   }
 

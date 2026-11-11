@@ -55,4 +55,21 @@ describe('handleRouterRoute', () => {
     await handleRouterRoute({ url: '/router/catalog?venue=sse&market=etf' }, res, router);
     expect(captured.statusCode).toBe(200);
   });
+
+  it('quote: instrument 必填，200 + JSON', async () => {
+    const { res, captured } = fakeRes();
+    const router = {
+      quote: async (q: unknown) => {
+        expect(q).toEqual({ instrument: 'sse:BTCUSDT' });
+        return ok({ venue: 'sse', ticker: { ticker: 'BTCUSDT', price: 1 } });
+      },
+    } as unknown as InvestRouter;
+    await handleRouterRoute({ url: '/router/quote?instrument=sse%3ABTCUSDT' }, res, router);
+    expect(captured.statusCode).toBe(200);
+    expect(JSON.parse(captured.body)).toMatchObject({ ok: true, data: { venue: 'sse' } });
+
+    const missing = fakeRes();
+    await handleRouterRoute({ url: '/router/quote' }, missing.res, router);
+    expect(missing.captured.statusCode).toBe(400);
+  });
 });

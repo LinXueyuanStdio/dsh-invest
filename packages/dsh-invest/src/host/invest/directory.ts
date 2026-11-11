@@ -25,6 +25,11 @@ export type HistoryResolution =
   | { readonly kind: 'no-venue' }
   | { readonly kind: 'no-timeframe'; readonly venue: Venue };
 
+/** `resolveQuote` 的结果。 */
+export type QuoteResolution =
+  | { readonly kind: 'ok'; readonly venue: Venue }
+  | { readonly kind: 'no-venue' };
+
 /** Router 读的合并目录。 */
 export interface InvestDirectory {
   /** 合并后的元数据（直接注册 + `ctx.invest` 投影）。 */
@@ -46,6 +51,11 @@ export interface InvestDirectory {
    * @param venueId - 可选的 venue id。
    */
   resolveCatalog(venueId?: string): readonly Venue[];
+  /**
+   * 为一个 `instrument` 选报价源（没有周期轴）。
+   * @param instrument - `VENUE:TICKER` 或裸 ticker。
+   */
+  resolveQuote(instrument: string): QuoteResolution;
 }
 
 /** 这个 venue 能不能枚举标的。 */
@@ -78,6 +88,16 @@ export function createInvestDirectory(sources: InvestSourcesRegistry): InvestDir
       const exact = accepting.find((venue) => venue.timeframes.includes(vela));
       if (exact !== undefined) return { kind: 'ok', venue: exact };
       return { kind: 'no-timeframe', venue: accepting[0]! };
+    },
+
+    resolveQuote(instrument) {
+      const parsed = parseInstrument(instrument);
+      const ticker = parsed?.symbol ?? instrument.trim();
+      const candidates = parsed === undefined
+        ? allVenues()
+        : allVenues().filter((venue) => venue.id === parsed.venue);
+      const match = candidates.find((venue) => venue.accepts?.(ticker) ?? true);
+      return match === undefined ? { kind: 'no-venue' } : { kind: 'ok', venue: match };
     },
 
     resolveCatalog(venueId) {
