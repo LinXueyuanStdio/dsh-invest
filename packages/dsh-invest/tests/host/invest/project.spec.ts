@@ -187,6 +187,6 @@ describe('projectSource', () => {
 
   it('未知切面键拒绝', () => {
     const base = sampleManifest();
-    expect(() => projectSource(sampleManifest({ facets: { ...base.facets, detail: {} } as never }))).toThrow(/unsupported/);
+    expect(() => projectSource(sampleManifest({ facets: { ...base.facets, lake: {} } as never }))).toThrow(/unsupported/);
   });
 });
