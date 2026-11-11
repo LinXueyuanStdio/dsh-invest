@@ -172,7 +172,10 @@ export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOption
       }
       const extras = longTailSources(legacy);
       if (extras.length > 0) registerAll(ctx, extras);
-      const drivers = lakeDrivers(infos);
+      // 已迁到 manifest lake 切面的长尾不再直接注册；curated 仍走旧表（它们没有 lake facet）。
+      const migrated = new Set(manifests.map((manifest) => manifest.id));
+      const lakeInfos = infos.filter((info) => !migrated.has(info.id) || CURATED_IDS.includes(info.id));
+      const drivers = lakeDrivers(lakeInfos);
       if (drivers.length > 0) registerLakeDrivers(ctx, drivers);
       /*
        * 空 `executorIds` 的适配器会被核心判成 `declares no executor` 并逐条告警。

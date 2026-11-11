@@ -13,6 +13,7 @@ import type {
   CatalogFacet,
   EgressPort,
   HistoryFacet,
+  LakeFacet,
   MarketDecl,
   Resolution,
   StreamFacet,
@@ -21,6 +22,7 @@ import type {
   Venue,
   VenueManifest,
 } from 'dsh-invest';
+import { createCcxtBarSource, weightPerMinuteOf } from '../host/lake.ts';
 import { hyperliquidStream } from '../host/stream.ts';
 import { connectCcxtStream } from '../host/stream-driver.ts';
 import { CCXT_TIMEFRAMES, ccxtVenue } from '../host/venue.ts';
@@ -215,6 +217,28 @@ export function ccxtManifests(sources: readonly CcxtSource[] = SOURCES): readonl
   return sources.map(manifestOf);
 }
 
+/** 长尾 manifest 的 lake 切面：驱动仍是 ccxt，caps 用规范 marketKey。 */
+function lakeOf(info: CcxtExchangeInfo, markets: readonly MarketDecl[]): LakeFacet {
+  return {
+    caps: {
+      markets: markets.map((market) => market.family === 'spot'
+        ? 'spot'
+        : `${market.contract!.margin}-${market.contract!.settle.toLowerCase()}`),
+      kinds: ['trade'],
+      weightPerMinute: weightPerMinuteOf(info.rateLimitMs),
+    },
+    create(port) {
+      const bars = createCcxtBarSource({
+        id: info.id,
+        http: port.fetchJson as never,
+        ...(info.rateLimitMs === undefined ? {} : { rateLimitMs: info.rateLimitMs }),
+        marketTypes: resolvedMarketTypes(info.marketTypes),
+      });
+      return { id: bars.id, marketTypes: bars.marketTypes, kinds: bars.kinds, bars };
+    },
+  };
+}
+
 export function ccxtLongTailManifests(infos: readonly CcxtExchangeInfo[]): {
   readonly manifests: readonly VenueManifest[];
   readonly legacy: readonly CcxtExchangeInfo[];
@@ -254,6 +278,7 @@ export function ccxtLongTailManifests(infos: readonly CcxtExchangeInfo[]): {
       facets: {
         catalog: catalogOf(venue),
         history: historyOf(venue, { timeframes: resolutions, pageSize: 1000 }),
+        lake: lakeOf(info, markets),
       },
     });
   }

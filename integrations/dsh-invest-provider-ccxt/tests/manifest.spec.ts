@@ -64,6 +64,8 @@ describe('ccxtLongTailManifests', () => {
     const { manifests, legacy } = ccxtLongTailManifests([okInfo, badInfo] as never);
     expect(manifests.map((one) => one.id)).toEqual(['gate']);
     expect(manifests[0]!.markets.map((one) => one.family)).toEqual(['perp', 'spot']);
+    expect(manifests[0]!.facets.lake).toBeDefined();
+    expect(manifests[0]!.facets.lake!.caps).toMatchObject({ markets: ['linear-usdt', 'spot'], kinds: ['trade'] });
     expect(legacy.map((one) => one.id)).toEqual(['weird']);
   });
 });
