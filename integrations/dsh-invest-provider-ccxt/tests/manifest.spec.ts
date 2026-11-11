@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ccxtManifests, ccxtMarketDecl } from '../src/shared/manifest.ts';
+import { ccxtLongTailManifests, ccxtManifests, ccxtMarketDecl, ccxtSymbolGrammar } from '../src/shared/manifest.ts';
 
 describe('ccxtMarketDecl', () => {
   it('spot / linear / inverse', () => {
@@ -41,5 +41,29 @@ describe('ccxtManifests', () => {
     });
     expect(hyper.facets.stream!.caps.connKey(spec('1m'))).toBe('hyperliquid#BTC/USDC:USDC#1');
     expect(hyper.facets.stream!.caps.connKey(spec('1d'))).toBe('hyperliquid#BTC/USDC:USDC#D');
+  });
+});
+
+describe('ccxtSymbolGrammar', () => {
+  const matches = (market: string) => (ticker: string) => {
+    const grammar = ccxtSymbolGrammar(market);
+    return 'matches' in grammar ? grammar.matches(ticker) : grammar.includes(ticker);
+  };
+  it('spot/perp 的语法互斥', () => {
+    expect(matches('spot')('BTC/USDT')).toBe(true);
+    expect(matches('spot')('BTC/USDT:USDT')).toBe(false);
+    expect(matches('linear-usdt')('BTC/USDT:USDT')).toBe(true);
+    expect(matches('linear-usdt')('BTC/USDT')).toBe(false);
+  });
+});
+
+describe('ccxtLongTailManifests', () => {
+  it('全部市场可表达才迁；否则整条留在 legacy', () => {
+    const okInfo = { id: 'gate', marketTypes: ['spot', 'linear-usdt'], hasFetchOHLCV: true, timeframes: ['1m', '1d'] };
+    const badInfo = { id: 'weird', marketTypes: ['linear'], hasFetchOHLCV: true, timeframes: ['1m'] };
+    const { manifests, legacy } = ccxtLongTailManifests([okInfo, badInfo] as never);
+    expect(manifests.map((one) => one.id)).toEqual(['gate']);
+    expect(manifests[0]!.markets.map((one) => one.family)).toEqual(['perp', 'spot']);
+    expect(legacy.map((one) => one.id)).toEqual(['weird']);
   });
 });

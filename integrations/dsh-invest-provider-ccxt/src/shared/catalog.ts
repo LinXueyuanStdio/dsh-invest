@@ -55,7 +55,7 @@ const VELA_TIMEFRAMES: Record<string, string> = {
  * @param value - ccxt 的 key 数组(不保证形状)。
  * @returns 去重后的 Vela 周期;一个都认不出时 undefined(交给 venue 的全集)。
  */
-function velaTimeframesOf(value: unknown): readonly string[] | undefined {
+export function ccxtVelaTimeframes(value: unknown): readonly string[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const mapped: string[] = [];
   for (const raw of value) {
@@ -120,7 +120,7 @@ export function catalogSources(ids: readonly unknown[]): CatalogSource[] {
       ? undefined
       : info.hasFetchOHLCV === false
         ? ([] as const)
-        : velaTimeframesOf(info.timeframes);
+        : ccxtVelaTimeframes(info.timeframes);
     // 100 起排:curated 的名次(1–22 之间)不因发现了多少交易所而变,长尾始终在末尾。
     sources.push({
       id,
