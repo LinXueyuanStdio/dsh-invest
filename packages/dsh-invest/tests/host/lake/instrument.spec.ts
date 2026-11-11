@@ -1,15 +1,19 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { openLakeCache } from '../../../src/host/lake/cache.ts';
 import {
-  instrumentFileOf, readIndex, readInstrument, writeIndex, writeInstrument,
+  instrumentFileOf, legacyIndexPath, migrateLegacyIndex, readInstrument, writeInstrument,
 } from '../../../src/host/lake/instrument.ts';
-import type { SeriesKey } from '../../../src/host/lake/types.ts';
+import type { LakeCache, SeriesKey } from '../../../src/host/lake/types.ts';
 
 const key: SeriesKey = { venue: 'binance', marketType: 'usdm', symbol: 'BTCUSDT', kind: 'trade', tf: '5m' };
 let root = '';
+let cache: LakeCache | undefined;
 afterEach(async () => {
+  cache?.close();
+  cache = undefined;
   if (root !== '') await rm(root, { recursive: true, force: true });
   root = '';
 });
@@ -25,15 +29,27 @@ const file = {
   listings: [{ validFrom: 1_577_836_800_000 }],
 };
 
+async function open(): Promise<LakeCache> {
+  root = await mkdtemp(join(tmpdir(), 'lake-inst-'));
+  await mkdir(join(root, '_meta'), { recursive: true });
+  cache = openLakeCache({
+    path: join(root, '_cache', 'lake.sqlite'),
+    lakeRoot: root,
+    now: () => Date.now(),
+    warn: () => { /* 测试里不关心告警 */ },
+  });
+  return cache;
+}
+
 describe('lake instrument', () => {
   it('写入可读回', async () => {
-    root = await mkdtemp(join(tmpdir(), 'lake-inst-'));
+    const c = await open();
     await writeInstrument(root, file);
-    expect(await readInstrument(root, key)).toEqual(file);
+    expect(await readInstrument(root, c, key)).toEqual(file);
   });
 
-  it('粗键读不到直接文件时，从索引里找到精确文件', async () => {
-    root = await mkdtemp(join(tmpdir(), 'lake-inst-'));
+  it('粗键读不到直接文件时，从名录表里找到精确文件', async () => {
+    const c = await open();
     const precise = {
       ...file,
       instrumentId: 'gate:future-linear-usdt-20250328:BTC%2FUSDT%3AUSDT',
@@ -42,11 +58,18 @@ describe('lake instrument', () => {
       symbol: 'BTC%2FUSDT%3AUSDT',
     };
     await writeInstrument(root, precise);
-    await writeIndex(root, { fetchedAt: 1, instruments: [precise] });
+    c.replaceInstruments([precise], 1);
     const coarse: SeriesKey = {
       venue: 'gate', marketType: 'future-usdt', symbol: 'BTC%2FUSDT%3AUSDT', kind: 'trade', tf: '1h',
     };
-    expect(await readInstrument(root, coarse)).toEqual(precise);
+    expect(await readInstrument(root, c, coarse)).toEqual(precise);
+  });
+
+  it('缓存缺席时只剩直接读，不抛', async () => {
+    await open();
+    await writeInstrument(root, file);
+    expect(await readInstrument(root, undefined, key)).toEqual(file);
+    expect(await readInstrument(root, undefined, { ...key, symbol: 'NOPE' })).toBeUndefined();
   });
 
   it('结构校验拒绝缺 listings', () => {
@@ -54,27 +77,68 @@ describe('lake instrument', () => {
     expect(instrumentFileOf(file)).toBeDefined();
   });
 
-  it('名录索引往返', async () => {
-    root = await mkdtemp(join(tmpdir(), 'lake-inst-'));
-    expect(await readIndex(root)).toBeUndefined();
-    await writeIndex(root, { fetchedAt: 1, instruments: [file] });
-    expect((await readIndex(root))?.instruments).toHaveLength(1);
+  it('名录往返：按市场、按标的、计数', async () => {
+    const c = await open();
+    expect(c.instrumentCount()).toBe(0);
+    expect(c.instrumentFetchedAt()).toBe(0);
+    c.replaceInstruments([file, { ...file, instrumentId: 'binance:usdm:ETHUSDT', symbol: 'ETHUSDT' }], 7);
+    expect(c.instrumentCount()).toBe(2);
+    expect(c.instrumentFetchedAt()).toBe(7);
+    expect(c.symbolsOf('binance', 'usdm')).toEqual(['BTCUSDT', 'ETHUSDT']);
+    expect(c.instrumentsOf('binance', 'usdm')).toHaveLength(2);
+    expect(c.instrumentMarkets()).toEqual([{ venue: 'binance', marketType: 'usdm', count: 2 }]);
+    expect(c.findInstrument('binance', 'BTCUSDT', 'usdm')).toEqual(file);
   });
 
   /*
-   * 索引在真实湖上是几十 MB：读面每几秒轮询一次，重复解析会反复分配几百 MB。
-   * 记忆按文件身份失效，所以「重写后必须读到新内容」这条不能破。
+   * 粗市场声明（future-usdt / linear-unknown）必须在表里服务到精确市场键，
+   * 否则「有市场却一条名录都没有」；而 spot 只认自己。
    */
-  it('名录索引按文件身份记忆：同一份不重解析，重写后读到新内容', async () => {
-    root = await mkdtemp(join(tmpdir(), 'lake-inst-'));
-    await writeIndex(root, { fetchedAt: 1, instruments: [file] });
-    const first = await readIndex(root);
-    const again = await readIndex(root);
-    expect(again).toBe(first);
+  it('粗市场声明按 marketTypeMatches 服务到精确键', async () => {
+    const c = await open();
+    const precise = {
+      ...file,
+      venue: 'gate',
+      marketType: 'future-linear-usdt-20250328',
+      instrumentId: 'gate:future-linear-usdt-20250328:BTCUSDT',
+    };
+    c.replaceInstruments([precise], 1);
+    expect(c.symbolsOf('gate', 'future-usdt')).toEqual(['BTCUSDT']);
+    expect(c.symbolsOf('gate', 'future')).toEqual(['BTCUSDT']);
+    expect(c.symbolsOf('gate', 'spot')).toEqual([]);
+    expect(c.symbolsOf('gate', 'future-eur')).toEqual([]);
+    // 同一个 family 的精确声明不替别的结算币兜底。
+    expect(c.symbolsOf('gate', 'future-usdt')).not.toContain('ETHUSDT');
+  });
 
-    await writeIndex(root, { fetchedAt: 2, instruments: [file, { ...file, instrumentId: 'binance:usdm:ETHUSDT', symbol: 'ETHUSDT' }] });
-    const rebuilt = await readIndex(root);
-    expect(rebuilt?.fetchedAt).toBe(2);
-    expect(rebuilt?.instruments).toHaveLength(2);
+  it('upsert 不删别的市场：spot 与 usdm 各占各的行', async () => {
+    const c = await open();
+    c.replaceInstruments([file], 1);
+    c.replaceInstruments([{ ...file, marketType: 'spot', instrumentId: 'binance:spot:BTCUSDT' }], 2);
+    expect(c.instrumentCount()).toBe(2);
+    expect(c.instrumentsOf('binance', 'spot')).toHaveLength(1);
+    expect(c.instrumentsOf('binance', 'usdm')).toHaveLength(1);
+  });
+
+  it('旧 instruments.index.json 一次性灌进表并改名归档', async () => {
+    const c = await open();
+    await writeFile(legacyIndexPath(root), JSON.stringify({ fetchedAt: 3, instruments: [file] }), 'utf8');
+    expect(await migrateLegacyIndex(root, c)).toBe(true);
+    expect(c.instrumentCount()).toBe(1);
+    expect(c.instrumentFetchedAt()).toBe(3);
+    // 回读校验通过后源文件被删掉：74 MB 的缓存不该再留一份副本。
+    expect(await readdir(join(root, '_meta'))).toEqual([]);
+    // 幂等：文件已经改名，第二次什么都不做。
+    expect(await migrateLegacyIndex(root, c)).toBe(false);
+    expect(c.instrumentCount()).toBe(1);
+  });
+
+  it('表非空时跳过旧文件迁移，避免用旧快照盖掉刷新结果', async () => {
+    const c = await open();
+    c.replaceInstruments([{ ...file, symbol: 'NEWUSDT' }], 9);
+    await writeFile(legacyIndexPath(root), JSON.stringify({ fetchedAt: 3, instruments: [file] }), 'utf8');
+    expect(await migrateLegacyIndex(root, c)).toBe(false);
+    expect(c.symbolsOf('binance', 'usdm')).toEqual(['NEWUSDT']);
+    expect(await readdir(join(root, '_meta'))).toContain('instruments.index.json');
   });
 });

@@ -11,6 +11,7 @@
 import type { Bar } from '../../shared/market/series.ts';
 import type { EpochMs } from '../../shared/market/time.ts';
 import { epochMs } from '../../shared/market/time.ts';
+import type { InstrumentFile, InstrumentMarketCount } from './instrument.ts';
 import type { Segment } from './segments.ts';
 
 /** 湖的文件/表结构版本。 */
@@ -301,6 +302,23 @@ export interface LakeCache {
   indicatorGet(key: string): { value: Uint8Array; watermark: number } | undefined;
   indicatorPut(key: string, value: Uint8Array, watermark: number): void;
   indicatorEvict(limitBytes: number): number;
+  /**
+   * 标的名录（原 `_meta/instruments.index.json`）。
+   *
+   * 真实湖上十万级标的、几十 MB：整份读出来再在 JS 里 filter 会让一个读接口变成
+   * 几百毫秒并临时分配几百 MB，所以读面只给「按市场」「按标的」两种定向查询。
+   * 全表只有写入口（刷新）与 `/lake/storage` 的计数会碰。
+   */
+  instrumentMarkets(): InstrumentMarketCount[];
+  /** 名录里最后一次刷新时刻；表空时为 0。 */
+  instrumentFetchedAt(): number;
+  instrumentCount(): number;
+  /** 粗市场声明服务到的全部符号（按索引取列，不整表读）。 */
+  symbolsOf(venue: string, marketType: string): string[];
+  instrumentsOf(venue: string, marketType?: string): InstrumentFile[];
+  findInstrument(venue: string, symbol: string, marketType?: string): InstrumentFile | undefined;
+  /** 名录刷新：按 (venue, marketType, symbol) upsert，整批一个事务。 */
+  replaceInstruments(instruments: readonly InstrumentFile[], fetchedAt: number): void;
   close(): void;
 }
 

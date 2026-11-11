@@ -11,6 +11,8 @@ import { mkdirSync } from 'node:fs';
 import { renameSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import type { InstrumentFile, InstrumentListing, InstrumentMarketCount } from './instrument.ts';
+import { marketTypeMatches } from './market-type.ts';
 import type { Segment } from './segments.ts';
 import {
   bar, HOT_BARS, LAKE_SCHEMA_VERSION, type Bar, type LakeCache, type SeriesFacts, type SeriesPart,
@@ -58,6 +60,22 @@ function ddl(): string {
       series_id TEXT PRIMARY KEY, segments TEXT NOT NULL, rows INTEGER NOT NULL,
       bytes INTEGER NOT NULL, mtime INTEGER NOT NULL
     ) WITHOUT ROWID;
+    /*
+     * 标的名录（原 _meta/instruments.index.json）。真实湖上十万级标的、几十 MB，
+     * 整份 JSON 每次读要解析几百毫秒并临时分配几百 MB；拆成表后「这个市场有哪些标的」
+     * 「这个标的是不是存在」都是一次索引查询。listings / adjustments 仍是 JSON 文本：
+     * 它们只被整体读写，展开成表只会在 SQLite 里再做一遍同一套形状校验。
+     */
+    CREATE TABLE IF NOT EXISTS instrument(
+      venue TEXT NOT NULL, market_type TEXT NOT NULL, symbol TEXT NOT NULL,
+      instrument_id TEXT NOT NULL, status TEXT NOT NULL,
+      tick_size REAL, step_size REAL, min_qty REAL, min_notional REAL,
+      price_precision REAL, quantity_precision REAL, listed_at REAL,
+      listings TEXT NOT NULL, adjustments TEXT,
+      fetched_at INTEGER NOT NULL,
+      PRIMARY KEY(venue, market_type, symbol)
+    ) WITHOUT ROWID;
+    CREATE INDEX IF NOT EXISTS instrument_symbol ON instrument(venue, symbol);
   `;
 }
 
@@ -104,6 +122,19 @@ function segmentsFromJson(raw: unknown): Segment[] {
     }
   }
   return out;
+}
+
+/**
+ * 粗市场声明在表里服务哪些精确市场键。
+ *
+ * `marketTypeMatches` 是 JS 谓词，没法直接写进 SQL；先把该 venue 的**市场键**取出来
+ * （一行一个市场，不是一行一个标的），再按谓词筛。这样 IN 列表很短，查询仍走索引。
+ */
+function servedMarketTypes(db: DatabaseSync, venue: string, marketType: string): string[] {
+  const rows = db.prepare('SELECT DISTINCT market_type FROM instrument WHERE venue=?').all(venue) as Row[];
+  return rows
+    .map((row) => String(row['market_type']))
+    .filter((actual) => marketTypeMatches(marketType, actual));
 }
 
 function bytesOf(database: DatabaseSync): number {
@@ -162,6 +193,33 @@ function rowToTail(row: Row): SeriesTailIndex {
     rows: Number(row['rows']),
     bytes: Number(row['bytes']),
     mtime: Number(row['mtime']),
+  };
+}
+
+/** 可选实数列：SQLite 里缺席是 NULL。 */
+function maybeNumber(value: unknown): number | undefined {
+  return typeof value === 'number' ? value : undefined;
+}
+
+function rowToInstrument(row: Row): InstrumentFile {
+  const listings = JSON.parse(String(row['listings'])) as InstrumentListing[];
+  const adjustments = row['adjustments'];
+  return {
+    schemaVersion: 1,
+    instrumentId: String(row['instrument_id']),
+    venue: String(row['venue']),
+    marketType: String(row['market_type']),
+    symbol: String(row['symbol']),
+    status: String(row['status']),
+    ...(maybeNumber(row['tick_size']) === undefined ? {} : { tickSize: maybeNumber(row['tick_size']) }),
+    ...(maybeNumber(row['step_size']) === undefined ? {} : { stepSize: maybeNumber(row['step_size']) }),
+    ...(maybeNumber(row['min_qty']) === undefined ? {} : { minQty: maybeNumber(row['min_qty']) }),
+    ...(maybeNumber(row['min_notional']) === undefined ? {} : { minNotional: maybeNumber(row['min_notional']) }),
+    ...(maybeNumber(row['price_precision']) === undefined ? {} : { pricePrecision: maybeNumber(row['price_precision']) }),
+    ...(maybeNumber(row['quantity_precision']) === undefined ? {} : { quantityPrecision: maybeNumber(row['quantity_precision']) }),
+    ...(maybeNumber(row['listed_at']) === undefined ? {} : { listedAt: maybeNumber(row['listed_at']) }),
+    listings,
+    ...(typeof adjustments === 'string' ? { adjustments: JSON.parse(adjustments) as Record<string, unknown>[] } : {}),
   };
 }
 
@@ -392,6 +450,79 @@ export function openLakeCache(options: Options): LakeCache {
         count += 1;
       }
       return count;
+    },
+    instrumentMarkets(): InstrumentMarketCount[] {
+      const rows = db.prepare(`SELECT venue, market_type, COUNT(*) AS n FROM instrument
+        GROUP BY venue, market_type ORDER BY venue, market_type`).all() as Row[];
+      return rows.map((row) => ({
+        venue: String(row['venue']),
+        marketType: String(row['market_type']),
+        count: Number(row['n']),
+      }));
+    },
+    instrumentFetchedAt(): number {
+      const row = db.prepare('SELECT MAX(fetched_at) AS n FROM instrument').get() as Row | undefined;
+      return Number(row?.['n'] ?? 0);
+    },
+    instrumentCount(): number {
+      const row = db.prepare('SELECT COUNT(*) AS n FROM instrument').get() as Row | undefined;
+      return Number(row?.['n'] ?? 0);
+    },
+    symbolsOf(venue: string, marketType: string): string[] {
+      const types = servedMarketTypes(db, venue, marketType);
+      if (types.length === 0) return [];
+      const marks = types.map(() => '?').join(',');
+      const rows = db.prepare(`SELECT DISTINCT symbol FROM instrument
+        WHERE venue=? AND market_type IN (${marks}) ORDER BY symbol`).all(venue, ...types) as Row[];
+      return rows.map((row) => String(row['symbol']));
+    },
+    instrumentsOf(venue: string, marketType?: string): InstrumentFile[] {
+      const rows = marketType === undefined
+        ? db.prepare('SELECT * FROM instrument WHERE venue=? ORDER BY market_type, symbol').all(venue) as Row[]
+        : (() => {
+          const types = servedMarketTypes(db, venue, marketType);
+          if (types.length === 0) return [] as Row[];
+          const marks = types.map(() => '?').join(',');
+          return db.prepare(`SELECT * FROM instrument WHERE venue=? AND market_type IN (${marks})
+            ORDER BY market_type, symbol`).all(venue, ...types) as Row[];
+        })();
+      return rows.map(rowToInstrument);
+    },
+    findInstrument(venue: string, symbol: string, marketType?: string): InstrumentFile | undefined {
+      const exact = marketType === undefined
+        ? undefined
+        : db.prepare('SELECT * FROM instrument WHERE venue=? AND market_type=? AND symbol=?')
+          .get(venue, marketType, symbol) as Row | undefined;
+      if (exact !== undefined) return rowToInstrument(exact);
+      const rows = db.prepare('SELECT * FROM instrument WHERE venue=? AND symbol=?').all(venue, symbol) as Row[];
+      const match = marketType === undefined
+        ? rows[0]
+        : rows.find((row) => marketTypeMatches(marketType, String(row['market_type'])));
+      return match === undefined ? undefined : rowToInstrument(match);
+    },
+    replaceInstruments(instruments: readonly InstrumentFile[], fetchedAt: number): void {
+      const statement = db.prepare(`INSERT OR REPLACE INTO instrument(
+        venue, market_type, symbol, instrument_id, status,
+        tick_size, step_size, min_qty, min_notional,
+        price_precision, quantity_precision, listed_at,
+        listings, adjustments, fetched_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        for (const value of instruments) {
+          statement.run(
+            value.venue, value.marketType, value.symbol, value.instrumentId, value.status,
+            value.tickSize ?? null, value.stepSize ?? null, value.minQty ?? null, value.minNotional ?? null,
+            value.pricePrecision ?? null, value.quantityPrecision ?? null, value.listedAt ?? null,
+            JSON.stringify(value.listings),
+            value.adjustments === undefined ? null : JSON.stringify(value.adjustments),
+            fetchedAt,
+          );
+        }
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
     },
     close(): void {
       try {

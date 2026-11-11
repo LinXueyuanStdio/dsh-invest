@@ -10,17 +10,40 @@ import {
   createInstrumentRefresher,
   INSTRUMENT_REFRESH_MS,
 } from '../../../src/host/lake/instruments-refresh.ts';
-import { readIndex, type InstrumentFile } from '../../../src/host/lake/instrument.ts';
+import type { InstrumentFile } from '../../../src/host/lake/instrument.ts';
+import { openLakeCache } from '../../../src/host/lake/cache.ts';
+import type { LakeCache } from '../../../src/host/lake/types.ts';
 import type { VenueRegistry } from '../../../src/host/lake/venues/registry.ts';
 
 const NOW = Date.UTC(2026, 10, 5, 12, 0, 0);
 const http: FetchJson = async () => ({ status: 200, body: { symbols: [] } });
 
 let root = '';
+const caches = new Map<string, LakeCache>();
 afterEach(async () => {
+  for (const cache of caches.values()) cache.close();
+  caches.clear();
   if (root !== '') await rm(root, { recursive: true, force: true });
   root = '';
 });
+
+/**
+ * 名录现在住在 `_cache/lake.sqlite`，断言要一个同根的缓存句柄。
+ *
+ * 与运行时各开一条连接（WAL 允许），读到的都是已提交的行。
+ */
+function cacheAt(at: string): LakeCache {
+  const existing = caches.get(at);
+  if (existing !== undefined) return existing;
+  const cache = openLakeCache({
+    path: join(at, '_cache', 'lake.sqlite'),
+    lakeRoot: at,
+    now: () => NOW,
+    warn: () => {},
+  });
+  caches.set(at, cache);
+  return cache;
+}
 
 async function freshRoot(): Promise<string> {
   root = await mkdtemp(join(tmpdir(), 'lake-instruments-'));
@@ -97,22 +120,21 @@ describe('lake instruments refresh', () => {
     ]);
     const refresher = createInstrumentRefresher({
       root: at,
+      cache: () => cacheAt(at),
       registry: registryOf([usdm, spot]),
       now: () => NOW,
       warn: () => {},
     });
     expect(await refresher.maybeRefresh()).toMatchObject({ markets: 2, instruments: 3 });
-    const index = await readIndex(at);
-    expect(index?.instruments.map((file) => file.instrumentId).sort()).toEqual([
-      'binance:spot:BTCUSDT',
-      'binance:spot:ETHUSDT',
-      'binance:usdm:BTCUSDT',
-    ]);
+    const cache = cacheAt(at);
+    expect(cache.instrumentCount()).toBe(3);
+    expect(cache.symbolsOf('binance', 'spot')).toEqual(['BTCUSDT', 'ETHUSDT']);
+    expect(cache.symbolsOf('binance', 'usdm')).toEqual(['BTCUSDT']);
     expect(await exists(instrumentPath(at, 'binance', 'spot', 'ETHUSDT'))).toBe(true);
 
     // 幂等：再刷一次不产生重复条目。
     expect(await refresher.maybeRefresh(true)).toMatchObject({ markets: 2, instruments: 3 });
-    expect((await readIndex(at))?.instruments).toHaveLength(3);
+    expect(cacheAt(at).instrumentCount()).toBe(3);
   });
 
   it('TTL：未到期直接跳过，到期/force 才再问上游', async () => {
@@ -120,6 +142,7 @@ describe('lake instruments refresh', () => {
     const list = vi.fn(async () => [instrument('fake', 'spot', 'AAA')]);
     const refresher = createInstrumentRefresher({
       root: at,
+      cache: () => cacheAt(at),
       registry: registryOf([driverOf('fake', 'spot', [], { listInstruments: list })]),
       now: () => NOW,
       warn: () => {},
@@ -132,6 +155,7 @@ describe('lake instruments refresh', () => {
     const gated = deferred<readonly InstrumentFile[]>();
     const slow = createInstrumentRefresher({
       root: at,
+      cache: () => cacheAt(at),
       registry: registryOf([driverOf('fake', 'spot', [], { listInstruments: vi.fn(() => gated.promise) })]),
       now: () => NOW + 2 * INSTRUMENT_REFRESH_MS,
       warn: () => {},
@@ -145,6 +169,7 @@ describe('lake instruments refresh', () => {
 
     const later = createInstrumentRefresher({
       root: at,
+      cache: () => cacheAt(at),
       registry: registryOf([driverOf('fake', 'spot', [], { listInstruments: list })]),
       now: () => NOW + INSTRUMENT_REFRESH_MS,
       warn: () => {},
@@ -158,6 +183,7 @@ describe('lake instruments refresh', () => {
     const list = vi.fn(async () => [instrument('fake', 'spot', 'AAA')]);
     const refresher = createInstrumentRefresher({
       root: at,
+      cache: () => cacheAt(at),
       registry: registryOf([
         driverOf('fake', 'spot', [], { listInstruments: list }),
         driverOf('fake', 'spot', [], { listInstruments: list }),
@@ -175,6 +201,7 @@ describe('lake instruments refresh', () => {
     const warnings: string[] = [];
     const refresher = createInstrumentRefresher({
       root: at,
+      cache: () => cacheAt(at),
       registry: registryOf([driverOf('fake', 'spot', [], { listInstruments: list })]),
       now: () => NOW,
       warn: (message) => warnings.push(message),
@@ -184,7 +211,7 @@ describe('lake instruments refresh', () => {
     expect(await refresher.maybeRefresh()).toEqual({ markets: 0, instruments: 0 });
     expect(list).toHaveBeenCalledTimes(2);
     expect(warnings.join('\n')).toContain('名录刷新失败');
-    expect(await readIndex(at)).toBeUndefined();
+    expect(cacheAt(at).instrumentCount()).toBe(0);
   });
 });
 
@@ -200,24 +227,37 @@ describe('lake instruments on the runtime', () => {
     });
     await runtime.start();
     // 初始刷新在后台跑：等到索引落盘（start 不再 await 它）。
-    await waitFor(async () => (await readIndex(at)) !== undefined);
-    const index = await readIndex(at);
-    expect(index?.instruments.map((file) => file.instrumentId)).toEqual(['fake:spot:AAA']);
+    await waitFor(async () => cacheAt(at).instrumentCount() > 0);
+    expect(cacheAt(at).symbolsOf('fake', 'spot')).toEqual(['AAA']);
     // 名录入库，新湖的市场不再被当成「0 标的」。
     const res = fakeRes();
     await runtime.handle(fakeReq('GET', '/lake/markets'), res as never, '/lake/markets');
     expect(res.statusCode).toBe(200);
     expect(JSON.parse(res.body).markets[0]).toMatchObject({ venue: 'fake', marketType: 'spot', symbols: 1 });
 
-    // 索引被删（刷新失败的新湖）：/markets 不再逐市场问上游（那会卡住页面），
-    // 只报 0 + symbolsIndexed:false，前端知道这是「未知」；也不重新写盘。
-    await rm(join(at, '_meta', 'instruments.index.json'));
-    const fallback = fakeRes();
-    await runtime.handle(fakeReq('GET', '/lake/markets'), fallback as never, '/lake/markets');
-    expect(JSON.parse(fallback.body).markets[0]).toMatchObject({ symbols: 0, symbolsIndexed: false });
-    expect(await exists(join(at, '_meta', 'instruments.index.json'))).toBe(false);
-
     await runtime.stop();
+
+    /*
+     * 名录还没建的新湖（刷新失败）：/markets 不再逐市场问上游（那会卡住页面），
+     * 只报 0 + symbolsIndexed:false，前端知道这是「未知」。
+     * 名录在缓存里，可删 —— 删掉 `_cache` 就是「新湖」。
+     */
+    caches.get(at)?.close();
+    caches.delete(at);
+    await rm(join(at, '_cache'), { recursive: true, force: true });
+    const cold = createLakeRuntime({
+      root: at,
+      http,
+      warn: () => {},
+      drivers: [driverOf('fake', 'spot', [], { listInstruments: async () => { throw new Error('上游挂了'); } })],
+      now: () => NOW,
+    });
+    await cold.start();
+    const fallback = fakeRes();
+    await cold.handle(fakeReq('GET', '/lake/markets'), fallback as never, '/lake/markets');
+    expect(JSON.parse(fallback.body).markets[0]).toMatchObject({ symbols: 0, symbolsIndexed: false });
+    expect(cacheAt(at).instrumentCount()).toBe(0);
+    await cold.stop();
   });
 
   it('初始刷新不挡启动与调度器第一拍：gated 目录就绪后索引才落盘', async () => {
@@ -237,7 +277,7 @@ describe('lake instruments on the runtime', () => {
     // 目录还是 pending 时 start 必须已经返回。
     await runtime.start();
     expect(list).toHaveBeenCalled();
-    expect(await readIndex(at)).toBeUndefined();
+    expect(cacheAt(at).instrumentCount()).toBe(0);
 
     // 调度器第一拍照常跑：建一条 static Intent 并 tick，取数发生、目录仍未就绪。
     const res = fakeRes();
@@ -249,12 +289,12 @@ describe('lake instruments on the runtime', () => {
     expect(res.statusCode).toBe(202);
     await runtime.tick();
     expect(fetch).toHaveBeenCalled();
-    expect(await readIndex(at)).toBeUndefined();
+    expect(cacheAt(at).instrumentCount()).toBe(0);
 
     // 目录回来之后，后台刷新把索引写好。
     gate.resolve([instrument('fake', 'spot', 'AAA')]);
-    await waitFor(async () => (await readIndex(at)) !== undefined);
-    expect((await readIndex(at))?.instruments.map((file) => file.instrumentId)).toEqual(['fake:spot:AAA']);
+    await waitFor(async () => cacheAt(at).instrumentCount() > 0);
+    expect(cacheAt(at).symbolsOf('fake', 'spot')).toEqual(['AAA']);
     await runtime.stop();
   });
 
@@ -269,7 +309,7 @@ describe('lake instruments on the runtime', () => {
     });
     await expect(runtime.start()).resolves.toBeUndefined();
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(await readIndex(at)).toBeUndefined();
+    expect(cacheAt(at).instrumentCount()).toBe(0);
     await runtime.stop();
   });
 
@@ -291,6 +331,7 @@ describe('lake instruments on the runtime', () => {
     ));
     const refresher = createInstrumentRefresher({
       root: at,
+      cache: () => cacheAt(at),
       registry: registryOf(drivers),
       now: () => NOW,
       warn: () => {},
@@ -313,7 +354,7 @@ describe('lake instruments on the runtime', () => {
       now: () => NOW,
     });
     await runtime.start();
-    expect(await readIndex(at)).toBeUndefined();
+    expect(cacheAt(at).instrumentCount()).toBe(0);
     expect(await exists(instrumentPath(at, 'fake', 'spot', 'AAA'))).toBe(false);
     await runtime.stop();
     await held?.release();

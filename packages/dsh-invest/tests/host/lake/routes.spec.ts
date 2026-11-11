@@ -11,7 +11,7 @@ import { DEFAULT_SCOPE } from '../../../src/host/lake/scope.ts';
 import { appendAttempt, appendRetry, readAttempts } from '../../../src/host/lake/attempts.ts';
 import { openLakeCache } from '../../../src/host/lake/cache.ts';
 import { readCompletions, removeCompletion, setCompletion } from '../../../src/host/lake/completions.ts';
-import { writeIndex, type InstrumentFile } from '../../../src/host/lake/instrument.ts';
+import type { InstrumentFile } from '../../../src/host/lake/instrument.ts';
 import { createIntent, readIntents, removeIntent } from '../../../src/host/lake/intents.ts';
 import { createMarket } from '../../../src/host/lake/market.ts';
 import { instrumentKeyOf, partName, seriesDir, seriesIdOf, tailPath } from '../../../src/host/lake/paths.ts';
@@ -971,7 +971,7 @@ describe('lake 事实读接口', () => {
       status: 'TRADING',
       listings: [{ validFrom: NOW - DAY }],
     }));
-    await writeIndex(root, { fetchedAt: NOW, instruments });
+    cache.replaceInstruments(instruments, NOW);
     const deps = lakeDeps(root, cache);
 
     const markets = fakeRes();
@@ -1025,7 +1025,7 @@ describe('lake 事实读接口', () => {
       status: 'TRADING',
       listings: [{ validFrom: NOW - DAY }],
     }));
-    await writeIndex(root, { fetchedAt: NOW, instruments });
+    cache.replaceInstruments(instruments, NOW);
     const deps = lakeDeps(root, cache);
 
     // keyset：cursor 已经越过最后一个标的，必须给空页 + null，而不是从头再来。

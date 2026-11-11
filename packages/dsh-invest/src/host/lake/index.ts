@@ -18,10 +18,9 @@ import { listSeries, reconcileAll, rebuildCache as rebuildCacheDb } from './reco
 import { createScheduler, type Scheduler } from './scheduler.ts';
 import { migrateLegacyQueue, migrateSubscriptions } from './migrate.ts';
 import { createInstrumentRefresher, INSTRUMENT_REFRESH_MS } from './instruments-refresh.ts';
-import { healthMap, type MarketHealth } from './health.ts';
+import { migrateLegacyIndex } from './instrument.ts';
 import { closeStateDbs } from './state.ts';
-import { readIndex } from './instrument.ts';
-import { marketTypeMatches } from './market-type.ts';
+import { healthMap, type MarketHealth } from './health.ts';
 import { projectIntent } from './projections.ts';
 import {
   createIntent,
@@ -106,7 +105,7 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
    * 名录刷新器。旧 syncer 下线时把「唯一的名录写入口」一起带走了，所以它必须在运行时里
    * 重建：新湖的 `/lake/markets` 与新建下载的标的选择器都靠这份索引。
    */
-  const instruments = createInstrumentRefresher({ root, registry, now, warn });
+  const instruments = createInstrumentRefresher({ root, registry, now, warn, cache: () => ensureCache() });
 
   const ensureCache = (): LakeCache | undefined => {
     if (cache !== undefined) return cache;
@@ -151,12 +150,9 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
     marketType: string,
     driver: VenueDriver,
   ): Promise<readonly string[]> {
-    const index = await readIndex(root).catch(() => undefined);
-    const cached = (index?.instruments ?? [])
-      .filter((instrument) => instrument.venue === venue && marketTypeMatches(marketType, instrument.marketType))
-      .map((instrument) => instrument.symbol);
-    // 排序：索引里的顺序是刷新时的合并顺序，不该让 `rank` 的先后随它漂。
-    if (cached.length > 0) return [...new Set(cached)].sort();
+    // 名录在 `_cache/lake.sqlite`；`symbolsOf` 已按 symbol 排序，`rank` 的先后不随刷新顺序漂。
+    const cached = ensureCache()?.symbolsOf(venue, marketType) ?? [];
+    if (cached.length > 0) return cached;
     return (await driver.bars.listInstruments()).map((instrument) => instrument.symbol);
   }
 
@@ -455,6 +451,9 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
            */
           await ensureLake(root, warn).catch((error: unknown) => {
             warn(`[lake] 旧状态迁移失败（文件保留，下次启动重试）: ${error instanceof Error ? error.message : String(error)}`);
+          });
+          await migrateLegacyIndex(root, ensureCache() as LakeCache, warn).catch((error: unknown) => {
+            warn(`[lake] 旧名录索引迁移失败: ${error instanceof Error ? error.message : String(error)}`);
           });
           await migrateSubscriptions(root, now(), warn).catch((error: unknown) => {
             warn(`[lake] 订阅迁移失败: ${error instanceof Error ? error.message : String(error)}`);
