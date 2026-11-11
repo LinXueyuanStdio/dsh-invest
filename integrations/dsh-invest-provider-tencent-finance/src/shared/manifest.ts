@@ -7,9 +7,21 @@
  * @module dsh-invest-provider-tencent-finance/shared/manifest
  */
 
-import type { VenueManifest } from 'dsh-invest';
+import type { LakeFacet, VenueManifest } from 'dsh-invest';
 import { tencentCatalogFacet, tencentHistoryFacet, tencentMarkets } from '../host/facets.ts';
+import { createTencentStockDriver, LAKE_CALENDAR } from '../host/lake.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
+
+/** 湖切面：A 股交易时段日历 + 1 请求/秒的保守权重。 */
+function tencentLakeFacet(): LakeFacet {
+  return {
+    caps: { markets: ['stock'], kinds: ['trade'], weightPerMinute: 60, calendars: { stock: LAKE_CALENDAR } },
+    create(port) {
+      const bars = createTencentStockDriver(port.fetchJson as never);
+      return { id: bars.id, marketTypes: bars.marketTypes, kinds: bars.kinds, bars };
+    },
+  };
+}
 
 /**
  * 腾讯的注册项。
@@ -24,6 +36,10 @@ export function tencentManifests(): readonly VenueManifest[] {
     marketType: 'stock',
     order: 10,
     markets: tencentMarkets(),
-    facets: { catalog: tencentCatalogFacet(), history: tencentHistoryFacet() },
+    facets: {
+      catalog: tencentCatalogFacet(),
+      history: tencentHistoryFacet(),
+      lake: tencentLakeFacet(),
+    },
   }];
 }

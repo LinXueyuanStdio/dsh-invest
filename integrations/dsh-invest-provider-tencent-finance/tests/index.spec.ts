@@ -63,15 +63,16 @@ describe('apply', () => {
     expect(inject).toEqual(['invest']);
   });
 
-  it('注册 tencent 的 manifest，并登记湖驱动与详情 provider', () => {
+  it('注册 tencent 的 manifest（含湖切面）与详情 provider', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { ctx, manifests, lake, details, disposers } = host();
     apply(ctx);
 
     expect(manifests).toHaveLength(1);
     expect(manifests[0]!.id).toBe('tencent');
-    expect(Object.keys(manifests[0]!.facets).sort()).toEqual(['catalog', 'history']);
-    expect(lake.entries).toHaveLength(1);
+    expect(Object.keys(manifests[0]!.facets).sort()).toEqual(['catalog', 'history', 'lake']);
+    expect(lake.entries).toHaveLength(0);
+    expect(manifests[0]!.facets.lake).toBeDefined();
     expect(details.entries).toHaveLength(1);
 
     for (const dispose of disposers) dispose();
@@ -80,15 +81,14 @@ describe('apply', () => {
     expect(details.entries).toEqual([]);
   });
 
-  it('湖驱动工厂真的能造出 tencent/stock 驱动', () => {
+  it('lake 切面造出 tencent/stock 驱动，caps 带交易日历', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { ctx, lake } = host();
+    const { ctx, manifests } = host();
     apply(ctx);
-    const driver = (lake.entries[0] as unknown as (http: unknown) => {
-      id: string;
-      marketTypes: readonly string[];
-      kinds: readonly string[];
-    })(async () => ({ status: 200, body: {} }));
+    const facet = manifests[0]!.facets.lake!;
+    expect(facet.caps).toMatchObject({ markets: ['stock'], kinds: ['trade'], weightPerMinute: 60 });
+    expect(facet.caps.calendars?.stock).toBeDefined();
+    const driver = facet.create({ fetchJson: async () => ({ status: 200, body: {} }) });
     expect(driver.id).toBe('tencent');
     expect(driver.marketTypes).toEqual(['stock']);
     expect(driver.kinds).toEqual(['trade']);

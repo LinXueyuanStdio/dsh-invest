@@ -65,7 +65,7 @@ function weekendHolidays(fromYear: number, toYear: number): string[] {
   return out;
 }
 
-const LAKE_CALENDAR: MarketCalendar = {
+export const LAKE_CALENDAR: MarketCalendar = {
   timezone: 'UTC',
   sessions: [{ open: '00:00', close: '24:00' }],
   holidays: [...A_SHARE_HOLIDAYS_2026, ...weekendHolidays(2020, 2030)],
