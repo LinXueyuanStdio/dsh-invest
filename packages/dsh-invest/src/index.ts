@@ -71,6 +71,7 @@ import { registerDownloadActions } from './host/lake/actions.ts';
 import { createVenueRegistry } from './host/lake/venues/registry.ts';
 import { createLakeVenueService, type InvestLakeVenues } from './host/lake/venues/service.ts';
 import type { ManifestLakeFactory } from './host/invest/lake.ts';
+import type { ConnectionSocket } from './shared/invest/stream.ts';
 import { createLakeReader } from './host/lake/venues/reader.ts';
 import { handleLakeRoute, type LakeRouteDeps } from './host/lake/routes.ts';
 import { parseSeriesId } from './host/lake/paths.ts';
@@ -2085,6 +2086,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 每个部署一个 Hub（不按根）：上游连接是公共行情，跨工作区共享正是省连接的目的。
    * 出站 HTTP 端口暂时只给 Hub 的切面兜底；Binance 的 driver 走 openSocket。
    */
+  let openHubSocket: ((url: string) => Promise<ConnectionSocket>) | undefined;
   const investHub = createInvestHub({
     streamOf: (venue) => investRuntime.streamOf(venue),
     port: {
@@ -2093,17 +2095,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       },
     },
     openSocket: async (url) => {
-      const socket = new WsWebSocket(url);
-      return {
-        onOpen(handler: () => void) { socket.once('open', handler); },
-        onMessage(handler: (data: string) => void) {
-          socket.on('message', (data) => handler(typeof data === 'string' ? data : data.toString()));
-        },
-        onClose(handler: () => void) { socket.once('close', handler); },
-        onError(handler: (error: unknown) => void) { socket.once('error', handler); },
-        send(data: string) { socket.send(data); },
-        close() { socket.close(); },
-      };
+      if (openHubSocket === undefined) throw new Error('Hub 的 WebSocket 打开器尚未就绪');
+      return openHubSocket(url);
     },
     schedule: (fn, ms) => {
       const timer = setTimeout(fn, ms);
@@ -2756,6 +2749,29 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     diskCacheFor: barsCacheFor,
   });
   settingsRuntime = runtime;
+  openHubSocket = async (url) => {
+    let proxy: ProxySettings = { enabled: false, url: '' };
+    try {
+      const current = await runtime.read();
+      proxy = current.proxy;
+    } catch {
+      // 读不到设置时直连：与详情推送同一降级。
+    }
+    const socket = openLiveSocket(url, proxy);
+    return {
+      onOpen(handler: () => void) { socket.onopen = () => handler(); },
+      onMessage(handler: (data: string) => void) {
+        socket.onmessage = (event) => {
+          const data: unknown = event.data;
+          handler(typeof data === 'string' ? data : String(data));
+        };
+      },
+      onClose(handler: () => void) { socket.onclose = () => handler(); },
+      onError(handler: (error: unknown) => void) { socket.onerror = (error) => handler(error); },
+      send(data: string) { socket.send(data); },
+      close() { socket.close(); },
+    };
+  };
   const detailConnect: DetailConnect = async (url, hints = {}) => {
     /*
      * 详情推送与行情 WS 走同一份代理规则：按工作区读设置，再按 venue 取 custom
