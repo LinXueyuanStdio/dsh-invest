@@ -19,11 +19,13 @@ import { InvestError } from '../../shared/invest/errors.ts';
 import type { MarketKey } from '../../shared/invest/identity.ts';
 import type { StreamFacet, VenueManifest } from '../../shared/invest/manifest.ts';
 import type { DetailProvider } from '../../shared/detail.ts';
+import type { ExecutorFactory } from '../trading/executors.ts';
 
 import { projectVenueInfo, type VenueInfo } from '../../shared/invest/projection.ts';
 import { validateManifest, type ExistingVenue, type ValidatedManifest } from '../../shared/invest/validation.ts';
 import type { SourceRegistration } from '../sources/registry.ts';
 import { projectDetail } from './detail.ts';
+import { projectExecution } from './execution.ts';
 import { projectLake, type ManifestLakeFactory } from './lake.ts';
 import { projectSource } from './project.ts';
 
@@ -67,6 +69,8 @@ export interface InvestRuntime {
   detailProviders(): readonly DetailProvider[];
   /** `lake` 切面的旧工厂投影；合并进 `investLakeVenues`。 */
   lakeFactories(): readonly ManifestLakeFactory[];
+  /** `execution` 切面的旧工厂投影；合并进 `investExecutors`。 */
+  executorFactories(): readonly ExecutorFactory[];
   /** 单调递增；任何注册/替换/撤销/释放都 +1，旧表的缓存签名读它。 */
   revision(): number;
   /** 诊断计数。 */
@@ -103,6 +107,8 @@ export interface InvestRuntimeOptions {
    * 都要把工厂注册/注销。返回 disposer。
    */
   readonly lakeSink?: (factory: ManifestLakeFactory) => () => void;
+  /** 把 manifest 的执行器工厂同步进真实 `investExecutors`。 */
+  readonly executorSink?: (factory: ExecutorFactory) => () => void;
 }
 
 /** 一条已注册的条目。 */
@@ -115,6 +121,7 @@ interface Entry {
   readonly info: VenueInfo;
   readonly detail: DetailProvider | undefined;
   readonly lakeFactory: ManifestLakeFactory | undefined;
+  readonly executors: readonly ExecutorFactory[];
 }
 
 /**
@@ -297,8 +304,33 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
         lakeFactory: manifest.facets.lake === undefined
           ? undefined
           : projectLake(manifest, manifest.facets.lake),
+        executors: manifest.facets.execution === undefined
+          ? []
+          : projectExecution(manifest, manifest.facets.execution),
       };
     });
+  };
+
+  const executorDisposers = new Map<Entry, (() => void)[]>();
+
+  const attachExecutors = (entry: Entry): void => {
+    const sink = options.executorSink;
+    if (sink === undefined || entry.executors.length === 0) return;
+    const disposers: (() => void)[] = [];
+    try {
+      for (const factory of entry.executors) disposers.push(sink(factory));
+    } catch (error) {
+      for (const dispose of disposers.reverse()) dispose();
+      throw error;
+    }
+    executorDisposers.set(entry, disposers);
+  };
+
+  const detachExecutors = (entry: Entry): void => {
+    const disposers = executorDisposers.get(entry);
+    if (disposers === undefined) return;
+    executorDisposers.delete(entry);
+    for (const dispose of disposers.reverse()) dispose();
   };
 
   const attachLake = (entry: Entry): void => {
@@ -316,6 +348,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
 
   const removeEntry = (entry: Entry): void => {
     if (entries.get(entry.manifest.id) !== entry) return;
+    detachExecutors(entry);
     detachLake(entry);
     entries.delete(entry.manifest.id);
     revision += 1;
@@ -330,10 +363,14 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
       try {
         for (const entry of prepared) {
           attachLake(entry);
+          attachExecutors(entry);
           attached.push(entry);
         }
       } catch (error) {
-        for (const entry of attached.reverse()) detachLake(entry);
+        for (const entry of attached.reverse()) {
+          detachExecutors(entry);
+          detachLake(entry);
+        }
         throw error;
       }
       for (const entry of prepared) entries.set(entry.manifest.id, entry);
@@ -351,6 +388,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
       const [entry] = prepare([manifest]);
       if (entry === undefined) throw new InvestError('未注册任何 venue', 'invalid-manifest');
       attachLake(entry);
+      attachExecutors(entry);
       entries.set(entry.manifest.id, entry);
       revision += 1;
       let current = entry;
@@ -389,8 +427,12 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
           lakeFactory: manifest.facets.lake === undefined
             ? undefined
             : projectLake(manifest, manifest.facets.lake),
+          executors: manifest.facets.execution === undefined
+            ? [] : projectExecution(manifest, manifest.facets.execution),
         };
         attachLake(replaced);
+        attachExecutors(replaced);
+        detachExecutors(current);
         detachLake(current);
         entries.set(replaced.manifest.id, replaced);
         current = replaced;
@@ -432,6 +474,10 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
       return [...entries.values()].flatMap((entry) => entry.lakeFactory === undefined ? [] : [entry.lakeFactory]);
     },
 
+    executorFactories() {
+      return [...entries.values()].flatMap((entry) => entry.executors);
+    },
+
     revision() {
       return revision;
     },
@@ -461,7 +507,10 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
     dispose() {
       if (disposed) return;
       disposed = true;
-      for (const entry of [...entries.values()]) detachLake(entry);
+      for (const entry of [...entries.values()]) {
+        detachExecutors(entry);
+        detachLake(entry);
+      }
       entries.clear();
       revision += 1;
     },

@@ -216,4 +216,30 @@ describe('provideVenue(s)', () => {
     handle();
     expect(disposed).toHaveLength(2);
   });
+
+  it('executorSink 随提交/替换/撤销同步注册与注销', () => {
+    const registered: unknown[] = [];
+    const disposed: unknown[] = [];
+    const runtime = createInvestRuntime({
+      executorSink: (factory) => { registered.push(factory); return () => { disposed.push(factory); }; },
+    });
+    const withExec = (label: string) => sampleManifest({
+      display: { zh: label, en: label },
+      facets: {
+        execution: {
+          caps: { modes: ['testnet', 'live'], markets: ['etf'], methods: ['createOrder'] },
+          credential: [],
+          create: (mode) => ({ id: `${mode}:sse:etf`, modes: [mode], mode }) as never,
+        },
+      },
+    });
+    const handle = runtime.provideVenue(withExec('一'));
+    expect(registered).toHaveLength(2);
+    expect(runtime.executorFactories()).toHaveLength(2);
+    handle.replace(withExec('二'));
+    expect(registered).toHaveLength(4);
+    expect(disposed).toHaveLength(2);
+    handle();
+    expect(disposed).toHaveLength(4);
+  });
 });
