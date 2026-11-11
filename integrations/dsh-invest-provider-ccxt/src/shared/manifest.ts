@@ -1,0 +1,179 @@
+/**
+ * CCXT 的 curated manifest：一个源一份 catalog + history。
+ *
+ * 长尾交易所**不在**这里：它们的 `market: 'any'` 混着多种市场身份，不能诚实地折成
+ * 一个 `marketKey`；宽进宽出会把「未知」写成「已知」。长尾继续走旧注册面，直到
+ * 多市场 manifest 被设计出来。
+ *
+ * @module dsh-invest-provider-ccxt/shared/manifest
+ */
+
+import type {
+  Bar,
+  CatalogFacet,
+  EgressPort,
+  HistoryFacet,
+  MarketDecl,
+  Resolution,
+  SymbolRow,
+  Venue,
+  VenueManifest,
+} from 'dsh-invest';
+import { CCXT_TIMEFRAMES, ccxtVenue } from '../host/venue.ts';
+import { SOURCES, type CcxtSource } from './descriptor.ts';
+
+/** Vela → 契约层；`360` 这类 ccxt 周期现在有写法了（Task 1）。 */
+const RESOLUTION_OF: Readonly<Record<string, Resolution>> = Object.freeze({
+  '1': '1m',
+  '5': '5m',
+  '15': '15m',
+  '30': '30m',
+  '60': '60m',
+  '120': '2h',
+  '240': '4h',
+  '360': '6h',
+  '480': '8h',
+  '720': '12h',
+  D: '1d',
+  W: '1w',
+  M: '1M',
+});
+
+/** 契约层 → Vela。 */
+const VELA_OF: Readonly<Record<string, string>> = Object.freeze(
+  Object.fromEntries(Object.entries(RESOLUTION_OF).map(([vela, resolution]) => [resolution, vela])),
+);
+
+/** 一条源能如实验证的周期。 */
+function resolutionsOf(source: CcxtSource): Resolution[] {
+  const timeframes = source.timeframes ?? Object.keys(CCXT_TIMEFRAMES);
+  return timeframes.flatMap((vela) => {
+    const resolution = RESOLUTION_OF[vela];
+    return resolution === undefined ? [] : [resolution];
+  });
+}
+
+/** 市场身份的展示文案。 */
+function displayOf(market: string): { zh: string; en: string } {
+  if (market === 'spot') return { zh: '现货', en: 'Spot' };
+  const [margin, settle = ''] = market.split('-');
+  if (margin === 'linear' || margin === 'inverse') {
+    return { zh: `${settle.toUpperCase()} 永续`, en: `${settle.toUpperCase()} perpetual` };
+  }
+  return { zh: market, en: market };
+}
+
+/**
+ * 把 ccxt 的 market 字符串折成 manifest 的市场声明。
+ * @param market - `spot` / `linear-usdc` / `inverse-btc` …
+ * @returns family + contract；`any` 或未知形状直接抛。
+ */
+export function ccxtMarketDecl(market: string): MarketDecl {
+  if (market === 'spot') {
+    return { family: 'spot', display: displayOf(market), symbols: { matches: () => true } };
+  }
+  const [margin, settle] = market.split('-');
+  if ((margin === 'linear' || margin === 'inverse') && settle !== undefined && settle !== '') {
+    return {
+      family: 'perp',
+      contract: { margin, settle: settle.toUpperCase() },
+      display: displayOf(market),
+      symbols: { matches: () => true },
+    };
+  }
+  throw new Error(`ccxt: 不认识的 market '${market}'（长尾的 'any' 不能折成一个 marketKey）`);
+}
+
+/** 旧 `FeedBar` → 契约层 `Bar`。 */
+function toBar(bar: {
+  readonly time: number;
+  readonly open: number;
+  readonly high: number;
+  readonly low: number;
+  readonly close: number;
+  readonly volume?: number;
+  readonly quoteVolume?: number;
+}): Bar {
+  return {
+    eventTime: bar.time as Bar['eventTime'],
+    open: bar.open,
+    high: bar.high,
+    low: bar.low,
+    close: bar.close,
+    ...(bar.volume === undefined ? {} : { volume: bar.volume }),
+    ...(bar.quoteVolume === undefined ? {} : { amount: bar.quoteVolume }),
+  };
+}
+
+/** 历史切面：委托 `ccxtVenue.bars`（它自己管 ccxt 客户端与周期表）。 */
+function historyOf(venue: Venue, source: CcxtSource): HistoryFacet {
+  return {
+    caps: {
+      timeframes: resolutionsOf(source),
+      pageSize: source.maxLimit ?? 1000,
+      adjust: ['none'],
+      notCoveredStatus: [],
+    },
+    async fetch(q, port: EgressPort) {
+      const vela = VELA_OF[q.series.timeframe];
+      if (vela === undefined) throw new Error(`ccxt 不支持周期 ${q.series.timeframe}。`);
+      if (venue.bars === undefined) throw new Error(`ccxt venue ${venue.id} 没有 bars。`);
+      const limit = Math.max(1, q.limit ?? source.maxLimit ?? 1000);
+      const from = q.from ?? 0;
+      const to = q.to ?? Number.MAX_SAFE_INTEGER;
+      const bars = await venue.bars(
+        { ticker: q.series.symbol, timeframe: vela, from, to, limit },
+        { fetchJson: port.fetchJson },
+      );
+      const inside = bars.filter((bar) => bar.time >= from && bar.time <= to);
+      const sliced = inside.length > limit ? inside.slice(inside.length - limit) : inside;
+      return { bars: sliced.map(toBar) };
+    },
+  };
+}
+
+/** 目录切面：委托 `ccxtVenue.symbols`（按 `market` 过滤）。 */
+function catalogOf(venue: Venue): CatalogFacet {
+  return {
+    caps: {},
+    async list(_market, port): Promise<readonly SymbolRow[]> {
+      if (venue.symbols === undefined) throw new Error(`ccxt venue ${venue.id} 没有 symbols。`);
+      const rows = await venue.symbols({ fetchJson: port.fetchJson });
+      return rows.map((row) => ({
+        ticker: row.ticker,
+        ...(row.description === undefined ? {} : { description: row.description }),
+        ...(row.type === undefined ? {} : { type: row.type }),
+        ...(row.mintick === undefined ? {} : { mintick: row.mintick }),
+      }));
+    },
+  };
+}
+
+/** 一个 manifest。 */
+function manifestOf(source: CcxtSource): VenueManifest {
+  const venue = ccxtVenue({
+    id: source.id,
+    market: source.market,
+    ...(source.timeframes === undefined ? {} : { timeframes: source.timeframes }),
+    ...(source.maxLimit === undefined ? {} : { maxLimit: source.maxLimit }),
+  });
+  return {
+    id: source.id,
+    display: { zh: source.label, en: source.label },
+    description: { zh: source.description, en: source.description },
+    assetClass: 'crypto',
+    marketType: source.market === 'spot' ? 'spot' : 'perp',
+    order: source.order,
+    markets: [ccxtMarketDecl(source.market)],
+    facets: { catalog: catalogOf(venue), history: historyOf(venue, source) },
+  };
+}
+
+/**
+ * curated 的 manifest（长尾不在此列）。
+ * @param sources - 缺省为 `SOURCES`（五个 curated）。
+ * @returns 每个源一份 manifest。
+ */
+export function ccxtManifests(sources: readonly CcxtSource[] = SOURCES): readonly VenueManifest[] {
+  return sources.map(manifestOf);
+}
