@@ -34,16 +34,11 @@ describe('provideVenue(s)', () => {
     expect(runtime.ids()).toEqual([]);
     expect(runtime.revision()).toBeGreaterThan(before + 1);
   });
-  it('批量中第二条投影失败 → 一条不留、revision 不变（事务性）', () => {
+  it('批量中第二条非法 → 一条不留、revision 不变（事务性）', () => {
     const runtime = harness();
     const before = runtime.revision();
-    const base = sampleManifest();
-    // 两市场能过 validateManifest，只在 projectSource 里被拒 —— 真正走投影阶段。
-    const bad = sampleManifest({
-      id: 'x',
-      markets: [base.markets[0]!, { ...base.markets[0]!, family: 'stock' }],
-    });
-    expect(codeOf(() => runtime.provideVenues([sampleManifest(), bad]))).toBe('unsupported-feature');
+    const bad = sampleManifest({ id: 'SSE' });
+    expect(codeOf(() => runtime.provideVenues([sampleManifest(), bad]))).toBe('invalid-manifest');
     expect(runtime.legacySources()).toEqual([]);
     expect(runtime.revision()).toBe(before);
   });
@@ -66,15 +61,12 @@ describe('provideVenue(s)', () => {
     expect(codeOf(() => runtime.provideVenue(sampleManifest()))).toBe('duplicate-venue');
     expect(runtime.legacySources()).toEqual([]);
   });
-  it('replace 候选投影失败 → 旧投影原样，revision 不变', () => {
+  it('replace 候选非法 → 旧投影原样，revision 不变', () => {
     const runtime = harness();
     const handle = runtime.provideVenue(sampleManifest());
     const after = runtime.revision();
-    const base = sampleManifest();
-    const bad = sampleManifest({
-      markets: [base.markets[0]!, { ...base.markets[0]!, family: 'stock' }],
-    });
-    expect(codeOf(() => handle.replace(bad))).toBe('unsupported-feature');
+    const bad = sampleManifest({ display: { zh: '', en: '' } });
+    expect(codeOf(() => handle.replace(bad))).toBe('invalid-manifest');
     expect(runtime.legacySources()[0]!.descriptor.label).toEqual({ zh: '上交所 ETF', en: 'SSE ETFs' });
     expect(runtime.revision()).toBe(after);
   });
