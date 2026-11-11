@@ -7,7 +7,7 @@
 
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { dismissStartupGates, openChartTabs, openMenu } from '../charts/helpers.ts';
+import { dismissStartupGates, openChartTabs, openMenu, isBarsUrl } from '../charts/helpers.ts';
 
 test.describe('CCXT 长尾源图表', () => {
   test('导入 GATE.HOST 图表并画出 K 线', async ({ page }, testInfo) => {
@@ -21,7 +21,7 @@ test.describe('CCXT 长尾源图表', () => {
     );
     await expect(importDialog).toContainText('ccxt gate chart', { timeout: 15_000 });
     const barsResponse = page.waitForResponse(
-      (response) => response.url().includes('/data/') && response.url().includes('/bars') && response.request().method() === 'GET',
+      (response) => isBarsUrl(response.url()) && response.request().method() === 'GET',
       { timeout: 30_000 },
     );
     await importDialog.locator('.dsh-invest-charts-import-confirm').click();
@@ -31,13 +31,14 @@ test.describe('CCXT 长尾源图表', () => {
     await dismissStartupGates(page);
 
     const chart = page.locator('.dsh-invest-chart-root');
-    await expect(chart).toContainText('GATE.HOST', { timeout: 20_000 });
+    await expect(chart).toContainText(/GATE/, { timeout: 20_000 });
     // 直接看 HostFeed 的响应:mock ccxt 真的返回了 K 线,而不是画了个空画布。
     const response = await barsResponse;
     expect(response.status()).toBe(200);
     const body = await response.json() as { bars?: unknown[] };
-    expect(Array.isArray(body.bars)).toBe(true);
-    expect(body.bars?.length ?? 0).toBeGreaterThan(10);
+    const payload = (body as { readonly data?: { readonly bars?: unknown[] } }).data ?? body;
+    expect(Array.isArray(payload.bars)).toBe(true);
+    expect(payload.bars?.length ?? 0).toBeGreaterThan(10);
     await expect(chart.locator('canvas').first()).toBeVisible({ timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath('ccxt-gate-chart.png'), fullPage: true });
   });

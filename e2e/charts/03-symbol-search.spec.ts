@@ -15,7 +15,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { openChartTabs } from './helpers.ts';
+import { openChartTabs, isBarsUrl } from './helpers.ts';
 
 /** 工作区里所有 chart.json 的 `symbol`（调试持久化用）。 */
 async function chartSymbols(): Promise<string[]> {
@@ -46,10 +46,10 @@ test.describe('US 图表 Symbol Search', () => {
     const requests: string[] = [];
     const responses: string[] = [];
     page.on('request', (request) => {
-      if (request.url().includes('/dsh-invest/data/')) requests.push(request.url());
+      if (request.url().includes('/dsh-invest/data/') || isBarsUrl(request.url())) requests.push(request.url());
     });
     page.on('response', (response) => {
-      if (response.url().includes('/dsh-invest/data/')) responses.push(`${String(response.status())} ${response.url()}`);
+      if (response.url().includes('/dsh-invest/data/') || isBarsUrl(response.url())) responses.push(`${String(response.status())} ${response.url()}`);
     });
 
     await openChartTabs(page);
@@ -88,8 +88,11 @@ test.describe('US 图表 Symbol Search', () => {
     // 顶栏的标的真的换了。
     await expect(page.getByRole('button', { name: '600519', exact: true }).first()).toBeVisible({ timeout: 20_000 });
     // 取数真的发生过，而且成功。
-    expect(responses.some((one) => one.startsWith('200 ') && one.includes('/data/tencent/bars'))).toBe(true);
-    expect(requests.some((one) => one.includes('ticker=600519'))).toBe(true);
+    const tencentBars = (url: string) => url.includes('/router/history')
+      ? /instrument=tencent(%3A|:)/u.test(url)
+      : url.includes('/data/tencent/bars');
+    expect(responses.some((one) => one.startsWith('200 ') && tencentBars(one))).toBe(true);
+    expect(requests.some((one) => one.includes('ticker=600519') || /instrument=tencent(%3A|:)600519/u.test(one))).toBe(true);
 
     // 落盘了吗：chart.json 的 symbol 必须是新的（刷新能否恢复就看这里）。
     let persisted: string[] = [];

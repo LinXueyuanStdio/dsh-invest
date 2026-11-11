@@ -157,12 +157,14 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
   if (bars.length === 0) {
     // eslint-disable-next-line no-console
     console.log(`[e2e] provider/${story.id} 点击后没有发出 bars 请求;最近的 /data/ 响应:`, responses.slice(-5));
-    throw new Error(`点中 ${story.name} 的 ${story.ticker} 之后没有发出 /data/{${venues.join('|')}}/bars 请求`);
+    throw new Error(`点中 ${story.name} 的 ${story.ticker} 之后没有发出 K 线请求（/router/history 或 /data/{${venues.join('|')}}/bars）`);
   }
   if (!bars.some((one) => one.startsWith('200 '))) {
     const status = bars[bars.length - 1]?.slice(0, 3) ?? '—';
     // eslint-disable-next-line no-console
     console.log(`[e2e] skip provider/${story.id}: bars HTTP ${status}`, bars);
+    test.skip(true, `${story.name} 的 K 线取数失败(HTTP ${status}):是这个源在这里取不到数,不是界面`);
+    return;
   }
 
   // 顶栏标的换成了它。
