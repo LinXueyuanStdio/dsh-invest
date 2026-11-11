@@ -115,6 +115,13 @@ function host() {
         manifests.push(...batch);
         return () => { manifests.splice(0, manifests.length); };
       },
+      provideVenue(manifest: VenueManifest) {
+        manifests.push(manifest);
+        return () => {
+          const index = manifests.indexOf(manifest);
+          if (index >= 0) manifests.splice(index, 1);
+        };
+      },
     },
   } as unknown as InvestHostCtx & CtxLike;
   return { ctx, manifests, sources, lakes, exchanges, executors, details, disposers };
@@ -159,8 +166,8 @@ describe('applyWith', () => {
     expect(provider.accepts({ venue: 'tencent', ticker: '600519' })).toBe(false);
   });
 
-  it('长尾源带上 ccxt 的能力周期;不支持的交易所周期表为空', async () => {
-    const { ctx, sources } = host();
+  it('可表达的长尾走 manifest；不支持 OHLCV 的留在旧表且周期为空', async () => {
+    const { ctx, manifests, sources } = host();
     applyWith(ctx, {
       loadExchanges: async () => ({
         exchanges: ['gate', 'no-ohlcv'],
@@ -177,8 +184,8 @@ describe('applyWith', () => {
       }),
     });
     await flush();
-    expect(sources.entries.find((entry) => entry.descriptor.id === 'gate')?.venue?.timeframes)
-      .toEqual(['1', '60', 'D']);
+    expect(manifests.find((entry) => entry.id === 'gate')?.facets.history!.caps.timeframes)
+      .toEqual(['1m', '60m', '1d']);
     expect(sources.entries.find((entry) => entry.descriptor.id === 'no-ohlcv')?.venue?.timeframes)
       .toEqual([]);
   });
