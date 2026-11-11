@@ -138,7 +138,7 @@ export interface LakeReader {
    */
   record(key: SeriesKey, bars: readonly Bar[]): Promise<void>;
   /**
-   * 湖里某个 venue 的标的目录(`_meta/instruments.index.json`,同步器写的那一份)。
+   * 湖里某个 venue 的标的目录(`_cache/lake.sqlite` 的 `instrument` 表,名录刷新写的那一份)。
    *
    * 让 `/data/:venue/symbols` 先读它:目录与 K 线用**同一个**来源,才不会出现
    * 「图上能画、选择器里搜不到」的两份缓存。

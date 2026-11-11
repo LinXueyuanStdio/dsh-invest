@@ -20,8 +20,9 @@
  * @module dsh-invest/host/lake/instruments-refresh
  */
 
-import { readIndex, writeIndex, writeInstrument } from './instrument.ts';
+import { writeInstrument } from './instrument.ts';
 import type { InstrumentFile } from './instrument.ts';
+import type { LakeCache } from './types.ts';
 import type { VenueRegistry } from './venues/registry.ts';
 
 /** 名录的 TTL：目录是慢变量，6 小时足够。 */
@@ -34,6 +35,13 @@ const DEFAULT_CONCURRENCY = 4;
 export interface InstrumentRefresherOptions {
   readonly root: string;
   readonly registry: VenueRegistry;
+  /**
+   * 名录表所在的缓存（`_cache/lake.sqlite`）。
+   *
+   * 是取值函数而不是实例：缓存由运行时懒开，刷新器在 `apply` 时就建好了。
+   * 取不到（缓存打不开）时只写每标的的 `instrument.json`，名录表留待下次。
+   */
+  readonly cache?: () => LakeCache | undefined;
   readonly now?: () => number;
   readonly warn?: (message: string) => void;
   /** 测试用；缺省 {@link INSTRUMENT_REFRESH_MS}。 */
@@ -119,14 +127,19 @@ export function createInstrumentRefresher(options: InstrumentRefresherOptions): 
 
     // 一个市场都没问成时不算刷新成功：下一次调用立刻重试，而不是等满 6 小时。
     if (markets === 0) return { markets, instruments: 0 };
-    // 索引只写一次：按 instrumentId 合并，spot/usdm 不互相覆盖；并发读改写会丢条目。
-    const existing = await readIndex(options.root);
-    const merged = new Map((existing?.instruments ?? []).map((file) => [file.instrumentId, file]));
-    for (const file of files) merged.set(file.instrumentId, file);
-    try {
-      await writeIndex(options.root, { fetchedAt: at, instruments: [...merged.values()] });
-    } catch (error) {
-      warn(`[lake] 名录索引写不进去：${error instanceof Error ? error.message : String(error)}`);
+    /*
+     * 名录只写一次：表的主键是 (venue, marketType, symbol)，upsert 天然让 spot/usdm
+     * 各占各的行 —— 不需要先读全表再合并（那样每次刷新都要把二十万行读出来）。
+     */
+    const cache = options.cache?.();
+    if (cache === undefined) {
+      warn('[lake] 缓存不可用，本次名录只写 instrument.json（表留待缓存可用时再补）');
+    } else {
+      try {
+        cache.replaceInstruments(files, at);
+      } catch (error) {
+        warn(`[lake] 名录写不进缓存：${error instanceof Error ? error.message : String(error)}`);
+      }
     }
     lastAt = at;
     return { markets, instruments: files.length };

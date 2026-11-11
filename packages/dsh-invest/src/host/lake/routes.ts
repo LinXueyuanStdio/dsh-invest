@@ -55,7 +55,6 @@ import { sweepCompaction } from './sweep.ts';
 import { readSettlements, removeSettlement } from './settlements.ts';
 import { listInstallations } from './installations.ts';
 import { indexSeries } from './indexer.ts';
-import { readIndex } from './instrument.ts';
 import { storageSnapshot } from './storage.ts';
 import { targetEnd } from './work.ts';
 import type { SuppressionScope, SuppressionsFile } from './suppressions.ts';
@@ -176,7 +175,7 @@ function messageOf(error: unknown): string {
 /**
  * `/lake/markets` 的一行：市场能力 + 名录标的数 + 运行时健康/速率。
  *
- * `symbols` 优先取 `_meta/instruments.index.json` 的条数；索引里没有这个市场时改问上游
+ * `symbols` 优先取 `_cache/lake.sqlite` 的 `instrument` 表条数；表里没有这个市场时改问上游
  * 一次（只读兜底）——新湖/刷新失败时它仍然如实回答，而不是把市场藏起来。
  * `rate` 只有 `weightPerMinute` 是驱动契约字段，另外两个没有真源时如实写 `null`。
  */
@@ -627,11 +626,8 @@ async function symbolsOfMarket(
   venue: string,
   marketType: string,
 ): Promise<string[]> {
-  const index = await readIndex(deps.root).catch(() => undefined);
-  const cached = (index?.instruments ?? [])
-    .filter((instrument) => instrument.venue === venue && marketTypeMatches(marketType, instrument.marketType))
-    .map((instrument) => instrument.symbol);
-  if (cached.length > 0) return [...new Set(cached)].sort(compareText);
+  const cached = deps.cache.symbolsOf(venue, marketType);
+  if (cached.length > 0) return cached;
   const driver = deps.registry.get(venue, marketType);
   if (driver === undefined) return [];
   const live = await driver.bars.listInstruments().catch(() => undefined);
@@ -1139,11 +1135,9 @@ export async function handleLakeRoute(
 
   if (route === '/lake/markets' && (method === 'GET' || method === 'HEAD')) {
     const file = await deps.intents.read();
-    const index = await readIndex(deps.root).catch(() => undefined);
     const counts = new Map<string, number>();
-    for (const instrument of index?.instruments ?? []) {
-      const key = `${instrument.venue}:${instrument.marketType}`;
-      counts.set(key, (counts.get(key) ?? 0) + 1);
+    for (const row of deps.cache.instrumentMarkets()) {
+      counts.set(`${row.venue}:${row.marketType}`, row.count);
     }
     const markets: MarketView[] = [];
     for (const driver of deps.registry.list()) {

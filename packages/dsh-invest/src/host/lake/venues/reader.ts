@@ -14,7 +14,7 @@
 import type { RangeSpec } from '../../../shared/market/series.ts';
 import { coverageOf } from '../coverage.ts';
 import { fundingCoverage, readFunding } from '../funding.ts';
-import { readIndex, readInstrument } from '../instrument.ts';
+import { readInstrument } from '../instrument.ts';
 import { seriesIdOf } from '../paths.ts';
 import { readSeries } from '../read.ts';
 import { recordBars } from '../record.ts';
@@ -122,7 +122,8 @@ export function createLakeReader(deps: () => LakeRouteDeps | undefined): LakeRea
 
     async readInstrument(key) {
       // instrument.json 的路径只由 venue/marketType/symbol 决定；kind/tf 是 SeriesKey 的结构占位。
-      return await readInstrument(required().root, { ...key, kind: 'trade', tf: '5m' });
+      const current = required();
+      return await readInstrument(current.root, current.cache, { ...key, kind: 'trade', tf: '5m' });
     },
 
     async coverage(key) {
@@ -134,10 +135,8 @@ export function createLakeReader(deps: () => LakeRouteDeps | undefined): LakeRea
     },
 
     async instruments(venue, marketType) {
-      const index = await readIndex(required().root).catch(() => undefined);
-      if (index === undefined) return undefined;
-      return index.instruments.filter((file) => file.venue === venue
-        && (marketType === undefined || file.marketType === marketType));
+      // 名录在 `_cache/lake.sqlite`：按市场定向查，不把二十万行读出来再 filter。
+      return required().cache.instrumentsOf(venue, marketType);
     },
 
     async record(key, bars): Promise<void> {

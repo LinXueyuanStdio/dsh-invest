@@ -3,11 +3,11 @@ import { bar } from '../../../src/host/lake/types.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { openLakeCache } from '../../../src/host/lake/cache.ts';
 import { createLakeRuntime } from '../../../src/host/lake/index.ts';
 import type { FetchJson } from '../../../src/host/feed/index.ts';
 import { acquireWriterLock } from '../../../src/host/lake/lock.ts';
 import { createIntent, readIntents } from '../../../src/host/lake/intents.ts';
-import { writeIndex } from '../../../src/host/lake/instrument.ts';
 import { readAttempts } from '../../../src/host/lake/attempts.ts';
 import { readCompletions } from '../../../src/host/lake/completions.ts';
 
@@ -296,7 +296,10 @@ describe('selector 解析走名录索引', () => {
       schemaVersion: 1 as const, instrumentId: `fake:spot:${symbol}`, venue: 'fake', marketType: 'spot',
       symbol, status: 'TRADING', listings: [{ validFrom: 0 }],
     });
-    await writeIndex(root, { fetchedAt: 1, instruments: [instrument('BBB'), instrument('AAA')] });
+    // 名录在 `_cache/lake.sqlite`：写好后关掉，运行时自己再开同一条连接。
+    const seed = openLakeCache({ path: join(root, '_cache', 'lake.sqlite'), lakeRoot: root, now: () => 1, warn: () => {} });
+    seed.replaceInstruments([instrument('BBB'), instrument('AAA')], 1);
+    seed.close();
     const runtime = createLakeRuntime({ root, http, warn: () => {}, drivers: [{ id: driver.id, marketTypes: driver.marketTypes, kinds: driver.kinds, bars: driver }] });
 
     // 不 start：启动会触发后台名录刷新（那是另一条路径，这里只看 selector 解析）。
