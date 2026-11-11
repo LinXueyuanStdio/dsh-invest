@@ -156,7 +156,7 @@ export function hostProviderFor(providerId: string): HostProvider {
    */
   let provider = HOST_PROVIDERS.get(providerId);
   if (provider === undefined) {
-    provider = createHostProvider(providerId);
+    provider = createHostProvider(providerId, undefined, { router: true });
     HOST_PROVIDERS.set(providerId, provider);
   }
   return provider;

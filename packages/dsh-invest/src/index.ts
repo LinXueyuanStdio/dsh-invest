@@ -1384,7 +1384,8 @@ export function createInvestHandler(
     // req.url 通常是路由前缀之后的相对路径(宿主已按前缀派发),但两种形态都容错:
     // 有的载体给全路径,有的带 query。先归一化路径只是为了**选信封**,门仍然在最前面。
     const raw = req.url ?? '/';
-    const path = (raw.startsWith(ROUTE_PREFIX) ? raw.slice(ROUTE_PREFIX.length) : raw).split('?')[0] ?? '';
+    const relative = raw.startsWith(ROUTE_PREFIX) ? raw.slice(ROUTE_PREFIX.length) : raw;
+    const path = relative.split('?')[0] ?? '';
     const route = path === '' ? '/' : path;
     // 门在最前面:连"这个方法支不支持"都不该告诉非本机调用方。
     if (!isLoopback(req)) {
@@ -1454,7 +1455,7 @@ export function createInvestHandler(
         return;
       }
       const router = createInvestRouter({ directory, feed: routerFeed });
-      if (await handleRouterRoute(req, res, router)) return;
+      if (await handleRouterRoute({ ...req, url: relative }, res, router)) return;
     }
 
     if (extras?.feed !== undefined && route.startsWith('/data/')) {

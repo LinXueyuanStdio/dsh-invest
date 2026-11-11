@@ -114,6 +114,33 @@ describe('URL 与查询参数', () => {
     expect(url.searchParams.get('to')).toBe('1600000000000');
   });
 
+  it('router 开启时走 /router/history，读 data.bars 的 eventTime', async () => {
+    const { fetchImpl, calls } = stubFetch({
+      body: {
+        ok: true,
+        data: { bars: [{ eventTime: 1_600_000_000_000, open: 1, high: 2, low: 0.5, close: 1.5 }] },
+        asOf: 1_700_000_000_000,
+      },
+    });
+    const bars = await createHostProvider('binance', fetchImpl, { router: true })
+      .getBars('BTCUSDT', '60', { from: 1000, to: 2000, limit: 50 });
+    const url = new URL(calls[0]?.url ?? '', 'http://localhost');
+    expect(url.pathname).toBe('/dsh-invest/router/history');
+    expect(url.searchParams.get('instrument')).toBe('binance:BTCUSDT');
+    expect(url.searchParams.get('timeframe')).toBe('60m');
+    expect(url.searchParams.get('limit')).toBe('50');
+    expect(bars[0]?.time).toBe(1_600_000_000_000);
+  });
+
+  it('router 开启但扩展时段仍走旧 /data（Router 还没有 session 轴）', async () => {
+    const { fetchImpl, calls } = stubFetch({ body: SUCCESS });
+    await createHostProvider('binance', fetchImpl, { router: true })
+      .getBars('BTCUSDT', '60', { session: 'extended' });
+    const url = new URL(calls[0]?.url ?? '', 'http://localhost');
+    expect(url.pathname).toBe('/dsh-invest/data/binance/bars');
+    expect(url.searchParams.get('session')).toBe('extended');
+  });
+
   it('limit 不合法时收成至少 1 根(路由不接受 0/负数)', async () => {
     const { fetchImpl, calls } = stubFetch({ body: SUCCESS });
     await createHostProvider('binance', fetchImpl).getBars('BTCUSDT', '60', { limit: 0 });
