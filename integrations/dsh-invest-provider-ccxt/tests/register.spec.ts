@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { DetailProvider } from 'dsh-invest';
+import type { DetailProvider, InvestHostCtx, VenueManifest } from 'dsh-invest';
 import { applyWith, name } from '../src/index.ts';
 import { registerAll } from '../src/shared/register.ts';
 import type { CtxLike, InjectedCtxLike } from '../src/shared/register.ts';
@@ -35,11 +35,12 @@ function detailTable() {
 }
 
 function host() {
+  const manifests: VenueManifest[] = [];
   const sources = sourceTable();
   const details = detailTable();
   const disposers: (() => void)[] = [];
-  const ctx: CtxLike = {
-    inject(_deps, fn: (injected: InjectedCtxLike) => void) {
+  const ctx = {
+    inject(_deps: readonly string[], fn: (injected: InjectedCtxLike) => void) {
       fn({
         get: (key: string) => {
           if (key === 'investSources') return sources;
@@ -52,12 +53,22 @@ function host() {
         },
       });
     },
-  };
-  return { ctx, sources, details, disposers };
+    effect: (callback: () => (() => void) | void) => {
+      const dispose = callback();
+      if (typeof dispose === 'function') disposers.push(dispose);
+    },
+    invest: {
+      provideVenues(batch: readonly VenueManifest[]) {
+        manifests.push(...batch);
+        return () => { manifests.splice(0, manifests.length); };
+      },
+    },
+  } as unknown as InvestHostCtx & CtxLike;
+  return { ctx, manifests, sources, details, disposers };
 }
 
 /** 只测注册面:发现永不落定,避免真的 import ccxt(测试机不一定装)。 */
-function applyQuiet(ctx: CtxLike): void {
+function applyQuiet(ctx: InvestHostCtx & CtxLike): void {
   applyWith(ctx, { loadExchanges: () => new Promise(() => {}) });
 }
 
@@ -66,30 +77,29 @@ describe('apply', () => {
     expect(name).toBe('dsh-invest-provider-ccxt');
   });
 
-  it('每条默认源都注册了 venue,且 venue id 与源 id 一致', () => {
-    const { ctx, sources } = host();
+  it('五条 curated 都注册为 manifest；只有 Hyperliquid 有 stream', () => {
+    const { ctx, manifests } = host();
     applyQuiet(ctx);
-    type Entry = { descriptor: { id: string; marketType?: string }; venue?: { id?: string }; stream?: { id?: string } };
-    const entries = sources.entries as Entry[];
-    expect(entries.map((entry) => entry.descriptor.id)).toEqual([
+    expect(manifests.map((entry) => entry.id)).toEqual([
       'coinbase', 'hyperliquid', 'okx', 'bybit', 'kraken',
     ]);
-    for (const source of entries) {
-      expect(source.venue?.id).toBe(source.descriptor.id);
+    for (const manifest of manifests) {
+      expect(manifest.facets.catalog).toBeDefined();
+      expect(manifest.facets.history).toBeDefined();
     }
-    // Hyperliquid 是永续,而且带 WS 推送;其余是现货。
-    const hyperliquid = entries.find((entry) => entry.descriptor.id === 'hyperliquid')!;
-    expect(hyperliquid.descriptor.marketType).toBe('perp');
-    expect(hyperliquid.stream?.id).toBe('hyperliquid');
-    expect(entries.filter((entry) => entry.descriptor.id !== 'hyperliquid')
-      .every((entry) => entry.descriptor.marketType === 'spot')).toBe(true);
+    const hyperliquid = manifests.find((entry) => entry.id === 'hyperliquid')!;
+    expect(hyperliquid.marketType).toBe('perp');
+    expect(hyperliquid.facets.stream).toBeDefined();
+    expect(manifests.filter((entry) => entry.id !== 'hyperliquid')
+      .every((entry) => entry.facets.stream === undefined && entry.marketType === 'spot')).toBe(true);
   });
 
   it('卸载时撤销注册', () => {
-    const { ctx, sources, details, disposers } = host();
+    const { ctx, manifests, sources, details, disposers } = host();
     applyQuiet(ctx);
     expect(details.entries.map((one) => one.id)).toEqual(['ccxt:depth']);
     for (const dispose of disposers) dispose();
+    expect(manifests).toEqual([]);
     expect(sources.entries).toEqual([]);
     expect(details.entries).toEqual([]);
   });
@@ -104,7 +114,12 @@ describe('apply', () => {
   });
 
   it('服务缺席时只告警,不抛', () => {
-    applyQuiet({ inject: (_deps, fn) => fn({ get: () => undefined }) });
+    const ctx = {
+      inject: (_deps: readonly string[], fn: (injected: { get(): unknown }) => void) => fn({ get: () => undefined }),
+      effect: () => {},
+      invest: { provideVenues: () => () => {} },
+    } as unknown as InvestHostCtx & CtxLike;
+    expect(() => applyQuiet(ctx)).not.toThrow();
   });
 
   it('investDetails 形状不认识时只告警一次,不抛', () => {
@@ -112,7 +127,12 @@ describe('apply', () => {
     const original = console.warn;
     console.warn = (...args: unknown[]) => { warnings.push(args.map(String).join(' ')); };
     try {
-      applyQuiet({ inject: (_deps, fn) => fn({ get: () => undefined }) });
+      const ctx = {
+        inject: (_deps: readonly string[], fn: (injected: { get(): unknown }) => void) => fn({ get: () => undefined }),
+        effect: () => {},
+        invest: { provideVenues: () => () => {} },
+      } as unknown as InvestHostCtx & CtxLike;
+      applyQuiet(ctx);
     } finally {
       console.warn = original;
     }
