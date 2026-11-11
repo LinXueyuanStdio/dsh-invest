@@ -26,6 +26,8 @@ export interface ManifestLiveOptions {
   readonly hasStream: (venue: string) => boolean;
   /** 取一个 venue 的市场身份（取第一个声明市场）。 */
   readonly familyOf: (venue: string) => VenueFamily | undefined;
+  /** 订阅所属工作区；Hub 用它选代理。 */
+  readonly workspace?: string;
   readonly warn?: (message: string) => void;
 }
 
@@ -55,6 +57,7 @@ export function createManifestLive(options: ManifestLiveOptions): LiveBars {
       let subscription: HubSubscription | undefined;
       const spec: StreamSpec = {
         key,
+        ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
         series: {
           venue: query.venue,
           family: family?.family ?? 'spot',

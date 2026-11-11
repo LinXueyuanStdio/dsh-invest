@@ -20,6 +20,8 @@ export interface StreamSpec {
   readonly key: string;
   readonly series: SeriesKey;
   readonly channel: StreamChannel;
+  /** 服务端盯盘所属工作区；浏览器订阅可缺省。 */
+  readonly workspace?: string;
   /** 盘口档数；只对 `orderbook` 有意义。 */
   readonly depth?: number;
   /** 成交/bar 的条数上限。 */
@@ -60,7 +62,7 @@ export interface ConnectionInit {
   /**
    * 开一条 WebSocket；核心已经应用好代理/UA/超时。缺席时 facet 只能回 not-covered。
    */
-  readonly openSocket?: (url: string) => Promise<ConnectionSocket> | ConnectionSocket;
+  readonly openSocket?: (url: string, opts?: { readonly workspace?: string }) => Promise<ConnectionSocket> | ConnectionSocket;
 }
 
 /**
