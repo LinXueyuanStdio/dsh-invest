@@ -50,21 +50,6 @@
 - [ ] **Step 1: Failing test**
 
 ```ts
-const twoMarkets = (): VenueManifest => {
-  const base = sampleManifest();
-  return sampleManifest({
-    markets: [
-      { ...base.markets[0]!, family: 'spot', symbols: { matches: (t) => t.includes('/') && !t.includes(':') } },
-      { ...base.markets[0]!, family: 'perp', contract: { margin: 'linear', settle: 'USDT' },
-        symbols: { matches: (t) => t.includes(':') } },
-    ],
-    facets: {
-      catalog: { caps: {}, list: async () => [] },
-      history: { ...base.facets.history!, caps: { timeframes: ['1m'], pageSize: 100, adjust: ['none'] } },
-    },
-  });
-};
-
 it('多市场：accepts 是并集，bars 按 ticker 选唯一市场', async () => {
   const seen: unknown[] = [];
   const base = sampleManifest();
@@ -158,7 +143,7 @@ it('全部市场可表达才迁；否则整条留在 legacy', () => {
 
 - [ ] **Step 1: Failing test** — discovery returns `gate` (spot+linear-usdt) and `weird` (linear); after flush, `manifests` contains `gate`, `sources` contains `weird` only; curated unaffected.
 - [ ] **Step 2: Run fail.**
-- [ ] **Step 3: Implement** — on discovery: `const { manifests, legacy } = ccxtLongTailManifests(infos)`; `ctx.inspect` … no — call `ctx.effect(() => ctx.invest.provideVenues(manifests), 'ccxt:longtail')` if non-empty; `registerAll` only `legacy.map(toSourceRegistration)`; lake/executors/exchange unchanged (all infos).
+- [ ] **Step 3: Implement** — on discovery: `const { manifests, legacy } = ccxtLongTailManifests(infos)`; if `manifests.length > 0`, `ctx.effect(() => ctx.invest.provideVenues(manifests), 'ccxt:longtail')`; register only the legacy infos through the existing `longTailSources(legacy)` + `registerAll`; lake/executors/exchange keep using **all** infos.
 - [ ] **Step 4: Pass + full ccxt tests + build; commit.**
 
 ### Task 5: Docs
