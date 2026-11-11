@@ -25,7 +25,7 @@ import { ccxtExecutorMarkets, createCcxtExecutorFactory } from './host/executors
 import { createCcxtBarSource } from './host/lake.ts';
 import { ccxtVenue } from './host/venue.ts';
 import { catalogSources, CURATED_IDS } from './shared/catalog.ts';
-import { ccxtManifests } from './shared/manifest.ts';
+import { ccxtLongTailManifests, ccxtManifests } from './shared/manifest.ts';
 import { PLUGIN_NAME, SOURCES, type CcxtSource } from './shared/descriptor.ts';
 import {
   registerAll,
@@ -160,7 +160,17 @@ export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOption
     .then((infos) => {
       if (disposed) return;
       for (const info of infos) knownExchanges.add(info.id);
-      const extras = longTailSources(infos);
+      // 全部市场身份都可表达的交易所走 manifest；其余整条留在旧注册面。
+      const { manifests, legacy } = ccxtLongTailManifests(infos);
+      for (const manifest of manifests) {
+        // 逐条注册：某个长尾 id 与别的插件撞车时，只让那一条缺席。
+        try {
+          ctx.effect(() => ctx.invest.provideVenue(manifest), `ccxt:${manifest.id}`);
+        } catch (error) {
+          warn(`${PLUGIN_NAME} 长尾源 ${manifest.id} 未注册:${describeError(error)}`);
+        }
+      }
+      const extras = longTailSources(legacy);
       if (extras.length > 0) registerAll(ctx, extras);
       const drivers = lakeDrivers(infos);
       if (drivers.length > 0) registerLakeDrivers(ctx, drivers);
