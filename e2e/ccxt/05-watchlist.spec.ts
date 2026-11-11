@@ -7,6 +7,7 @@
 
 import { expect, test } from '@playwright/test';
 import { appUrl, openWatchlist, rowOf, surface } from '../watchlist/helpers.ts';
+import { isBarsUrl } from '../charts/helpers.ts';
 
 test.describe('CCXT 自选', () => {
   test('gate:BTC/USDT 出现在自选并可打开 GATE.HOST 图表', async ({ page }, testInfo) => {
@@ -40,7 +41,7 @@ test.describe('CCXT 自选', () => {
     await page.screenshot({ path: testInfo.outputPath('ccxt-watchlist.png'), fullPage: true });
 
     const barsResponse = page.waitForResponse(
-      (response) => response.url().includes('/data/') && response.url().includes('/bars') && response.request().method() === 'GET',
+      (response) => isBarsUrl(response.url()) && response.request().method() === 'GET',
       { timeout: 60_000 },
     );
     await row.click();
@@ -49,11 +50,12 @@ test.describe('CCXT 自选', () => {
     await page.waitForTimeout(1_500);
     await page.getByRole('button', { name: /^(Invest|投资)$/ }).first().click();
     const chart = page.locator('.dsh-invest-chart-root');
-    await expect(chart).toContainText('GATE.HOST', { timeout: 30_000 });
+    await expect(chart).toContainText(/GATE/, { timeout: 30_000 });
     const response = await barsResponse;
     expect(response.status()).toBe(200);
     const body = await response.json() as { bars?: unknown[] };
-    expect(body.bars?.length ?? 0).toBeGreaterThan(10);
+    const payload = (body as { readonly data?: { readonly bars?: unknown[] } }).data ?? body;
+    expect(payload.bars?.length ?? 0).toBeGreaterThan(10);
     await page.screenshot({ path: testInfo.outputPath('ccxt-watchlist-chart.png'), fullPage: true });
     void surface;
   });

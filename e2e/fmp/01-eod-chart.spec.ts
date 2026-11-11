@@ -23,6 +23,7 @@ import {
   openAllLayouts,
   openChartTabs,
   openMenu,
+  isBarsUrl,
 } from '../charts/helpers.ts';
 
 /** 导入的布局在标签条上的 slug(由文档 name 派生)。 */
@@ -40,7 +41,7 @@ test.describe('FMP-1 EOD 图表', () => {
     test.setTimeout(240_000);
     const responses: string[] = [];
     page.on('response', (response) => {
-      if (response.url().includes('/dsh-invest/data/')) {
+      if (response.url().includes('/dsh-invest/data/') || isBarsUrl(response.url())) {
         responses.push(`${String(response.status())} ${response.url()}`);
       }
     });
@@ -84,9 +85,10 @@ test.describe('FMP-1 EOD 图表', () => {
     const response = await barsResponse;
     expect(response.status()).toBe(200);
     const body = await response.json() as { bars?: unknown[]; asOf?: number };
-    expect(Array.isArray(body.bars)).toBe(true);
+    const payload = (body as { readonly data?: { readonly bars?: unknown[] } }).data ?? body;
+    expect(Array.isArray(payload.bars)).toBe(true);
     // 日线窗口默认 300 根上下;免费订阅的 AAPL 有几十年历史,不该只有零星几根。
-    expect(body.bars?.length ?? 0).toBeGreaterThan(30);
+    expect(payload.bars?.length ?? 0).toBeGreaterThan(30);
     expect(typeof body.asOf).toBe('number');
 
     // 画布真的在(不是只有一个空壳)。
@@ -140,6 +142,9 @@ test.describe('FMP-1 EOD 图表', () => {
 
     // eslint-disable-next-line no-console
     console.log('data responses:', responses.filter((one) => one.includes('fmp')));
-    expect(responses.some((one) => one.startsWith('200 ') && one.includes('/data/fmp/bars'))).toBe(true);
+    const fmpBars = (url: string) => url.includes('/router/history')
+      ? /instrument=fmp(%3A|:)/u.test(url)
+      : url.includes('/data/fmp/bars');
+    expect(responses.some((one) => one.startsWith('200 ') && fmpBars(one))).toBe(true);
   });
 });

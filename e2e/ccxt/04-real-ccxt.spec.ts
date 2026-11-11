@@ -8,7 +8,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { dismissStartupGates, openChartTabs } from '../charts/helpers.ts';
+import { dismissStartupGates, openChartTabs, isBarsUrl } from '../charts/helpers.ts';
 
 const CASES = [
   { id: 'gate', label: 'Gate', host: 'GATE.HOST', fixture: 'gate-real-chart.json' },
@@ -47,7 +47,7 @@ test.describe('真实 ccxt 公网图表', () => {
       const tab = page.locator(`.dsh-invest-chart-tabs [role="tab"][data-slug="${slug}"]`);
       await expect(tab).toBeVisible({ timeout: 30_000 });
       const barsResponse = page.waitForResponse(
-        (response) => response.url().includes('/data/') && response.url().includes('/bars') && response.request().method() === 'GET',
+        (response) => isBarsUrl(response.url()) && response.request().method() === 'GET',
         { timeout: 90_000 },
       );
       await tab.click();
@@ -56,7 +56,8 @@ test.describe('真实 ccxt 公网图表', () => {
       const response = await barsResponse;
       expect(response.status()).toBe(200);
       const body = await response.json() as { bars?: unknown[] };
-      expect(body.bars?.length ?? 0).toBeGreaterThanOrEqual(1);
+    const payload = (body as { readonly data?: { readonly bars?: unknown[] } }).data ?? body;
+      expect(payload.bars?.length ?? 0).toBeGreaterThanOrEqual(1);
       await page.waitForTimeout(1_500);
       await page.screenshot({ path: testInfo.outputPath(`ccxt-${item.id}-real.png`), fullPage: true });
     });

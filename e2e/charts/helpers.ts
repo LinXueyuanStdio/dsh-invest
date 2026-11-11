@@ -46,6 +46,18 @@ export async function dismissStartupGates(page: Page): Promise<void> {
 }
 
 /** 打开 DSH 并等到标签条出现。 */
+/**
+ * 这条 URL 是不是一次 K 线读取。
+ *
+ * 图表常规时段走 `/router/history`，扩展时段/未映射周期仍走 `/data/:venue/bars`；
+ * e2e 不应该再只认后者。
+ * @param url - 响应/请求 URL。
+ * @returns 是 K 线路径时为 true。
+ */
+export function isBarsUrl(url: string): boolean {
+  return /\/dsh-invest\/(?:router\/history|data\/[^/]+\/bars)(?:[?#]|$)/u.test(url);
+}
+
 export async function openChartTabs(page: Page): Promise<Locator> {
   /*
    * 宿主偶尔会把已注册的 tab 渲染成「Nothing here can view this kind of content」

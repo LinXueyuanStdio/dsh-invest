@@ -20,6 +20,7 @@ import {
   openAllLayouts,
   openChartTabs,
   openMenu,
+  isBarsUrl,
 } from '../charts/helpers.ts';
 
 interface Story {
@@ -58,7 +59,7 @@ const US: Story = {
 async function importAndDraw(page: Page, testInfo: TestInfo, story: Story): Promise<void> {
   const responses: string[] = [];
   page.on('response', (response) => {
-    if (response.url().includes('/dsh-invest/data/')) {
+    if (response.url().includes('/dsh-invest/data/') || isBarsUrl(response.url())) {
       responses.push(`${String(response.status())} ${response.url()}`);
     }
   });
@@ -94,9 +95,10 @@ async function importAndDraw(page: Page, testInfo: TestInfo, story: Story): Prom
   const response = await barsResponse;
   expect(response.status()).toBe(200);
   const body = await response.json() as { bars?: unknown[]; asOf?: number };
-  expect(Array.isArray(body.bars)).toBe(true);
+    const payload = (body as { readonly data?: { readonly bars?: unknown[] } }).data ?? body;
+  expect(Array.isArray(payload.bars)).toBe(true);
   // 日线窗口默认 300 根上下;长桥对 700.HK / AAPL.US 都有几十年的历史。
-  expect(body.bars?.length ?? 0).toBeGreaterThan(30);
+  expect(payload.bars?.length ?? 0).toBeGreaterThan(30);
   expect(typeof body.asOf).toBe('number');
 
   // 画布真的在(不是只有一个空壳)。
@@ -107,7 +109,10 @@ async function importAndDraw(page: Page, testInfo: TestInfo, story: Story): Prom
 
   // eslint-disable-next-line no-console
   console.log('data responses:', responses.filter((one) => one.includes('longbridge')));
-  expect(responses.some((one) => one.startsWith('200 ') && one.includes('/data/longbridge/bars'))).toBe(true);
+  const lbBars = (url: string) => url.includes('/router/history')
+    ? /instrument=longbridge(%3A|:)/u.test(url)
+    : url.includes('/data/longbridge/bars');
+  expect(responses.some((one) => one.startsWith('200 ') && lbBars(one))).toBe(true);
 }
 
 /** 清场:这个故事往共享工作区里塞了一张图,后续故事不该被它影响。 */
@@ -133,7 +138,11 @@ async function expectInstalled(page: Page, testInfo: TestInfo): Promise<void> {
   await page.keyboard.press('Escape');
 }
 
+const HAS_CREDENTIALS = (process.env.LONGBRIDGE_OAUTH_TOKEN ?? '') !== ''
+  || (process.env.LONGBRIDGE_ACCESS_TOKEN ?? '') !== '';
+
 test.describe('LB-1 长桥行情', () => {
+  test.skip(!HAS_CREDENTIALS, '没有长桥凭据：设置 LONGBRIDGE_OAUTH_TOKEN 或 LONGBRIDGE_ACCESS_TOKEN 再跑');
   test('港股 700.HK 日线 → 真实 bars 200 → 画出 K 线 → 设置里看见插件', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
     await importAndDraw(page, testInfo, HK);
