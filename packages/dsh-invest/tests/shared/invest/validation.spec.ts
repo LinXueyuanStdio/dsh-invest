@@ -48,6 +48,26 @@ describe('validateManifest', () => {
   it('pageSize 必须是正整数', () => {
     expect(codeOf(() => validateManifest(withHistoryCaps({ pageSize: 0 })))).toBe('invalid-manifest');
   });
+  it('detail 切面：sections 必须与实现一致；detail-only manifest 合法', () => {
+    const profile = async () => ({ ok: false as const, code: 'not-covered' as const, message: 'x' });
+    const detail = (sections: readonly string[], methods: Record<string, unknown>) => ({
+      caps: { sections },
+      accepts: () => true,
+      ...methods,
+    });
+    const ok = sampleManifest({ facets: { detail: detail(['profile'], { profile }) as never } });
+    expect(validateManifest(ok).marketKeys).toEqual(['etf']);
+    // 声明了没实现
+    expect(codeOf(() => validateManifest(sampleManifest({ facets: { detail: detail(['news'], { profile }) as never } }))))
+      .toBe('capability-conflict');
+    // 实现了没声明
+    expect(codeOf(() => validateManifest(sampleManifest({ facets: { detail: detail(['profile'], { profile, news: profile }) as never } }))))
+      .toBe('capability-conflict');
+    // 空 sections
+    expect(codeOf(() => validateManifest(sampleManifest({ facets: { detail: detail([], {}) as never } }))))
+      .toBe('invalid-manifest');
+  });
+
   it('stream 切面被接受；空 channels 或空 connKey → capability-conflict', () => {
     const base = sampleManifest();
     const probe = (spec: { series: { symbol: string } }) => `sse#${spec.series.symbol}`;
@@ -73,7 +93,7 @@ describe('validateManifest', () => {
     expect(codeOf(() => validateManifest(badKey))).toBe('capability-conflict');
   });
   it('未知切面键 → unsupported-feature（不静默忽略）', () => {
-    const bad = sampleManifest({ facets: { ...sampleManifest().facets, detail: {} } as never });
+    const bad = sampleManifest({ facets: { ...sampleManifest().facets, lake: {} } as never });
     expect(codeOf(() => validateManifest(bad))).toBe('unsupported-feature');
   });
   it('与已注册的 venue 撞 id → duplicate-venue', () => {

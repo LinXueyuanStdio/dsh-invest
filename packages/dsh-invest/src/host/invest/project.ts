@@ -21,7 +21,7 @@ import type { MarketDecl, SymbolRow, VenueManifest } from '../../shared/invest/m
 import { timeframeOfVela, velaTimeframe } from '../../shared/invest/timeframe.ts';
 
 /** 本版本能反投影的切面。 */
-const SUPPORTED_FACETS: readonly string[] = ['catalog', 'history', 'snapshot', 'stream'];
+const SUPPORTED_FACETS: readonly string[] = ['catalog', 'history', 'snapshot', 'stream', 'detail'];
 
 /** 旧 `Venue` 的 `bars` 需要的端口形状。 */
 type LegacyPorts = { readonly fetchJson: FetchJson };
@@ -76,7 +76,7 @@ export function projectSource(manifest: VenueManifest): SourceRegistration {
   for (const name of Object.keys(manifest.facets)) {
     if (!SUPPORTED_FACETS.includes(name)) {
       throw new InvestError(
-        `unsupported facet '${name}'（M1 只支持 catalog / history）`,
+        `unsupported facet '${name}'（M1 支持 catalog / history / snapshot / stream / detail）`,
         'unsupported-feature',
       );
     }

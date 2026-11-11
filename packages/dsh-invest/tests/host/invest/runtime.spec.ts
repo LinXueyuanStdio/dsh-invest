@@ -150,6 +150,27 @@ describe('provideVenue(s)', () => {
     handle();
   });
   it('features 是单调清单', () => {
-    expect(harness().features).toEqual(['manifest', 'provideVenue', 'provideVenues', 'catalog', 'history']);
+    expect(harness().features).toEqual(['manifest', 'provideVenue', 'provideVenues', 'catalog', 'history', 'snapshot', 'stream', 'detail']);
+  });
+
+  it('detailProviders 投影一份 provider；replace 后原子换掉', () => {
+    const runtime = harness();
+    const withDetail = (label: string) => sampleManifest({
+      display: { zh: label, en: label },
+      facets: {
+        detail: {
+          caps: { sections: ['profile'] },
+          accepts: () => true,
+          profile: async () => ({ ok: false, code: 'not-covered', message: 'x' }),
+        },
+      },
+    });
+    const handle = runtime.provideVenue(withDetail('一'));
+    expect(runtime.detailProviders().map((one) => one.id)).toEqual(['sse:detail']);
+    handle.replace(withDetail('二'));
+    expect(runtime.detailProviders()).toHaveLength(1);
+    expect(runtime.detailProviders()[0]!.label.zh).toBe('二');
+    handle();
+    expect(runtime.detailProviders()).toEqual([]);
   });
 });

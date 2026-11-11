@@ -1,10 +1,9 @@
 /**
  * venue manifest：一个身份 + 可选切面。
  *
- * M1 只声明并实现两个切面 —— `catalog` 与 `history`；`stream` / `snapshot` /
- * `lake` / `execution` / `detail` **刻意不在这里**，因为核心还没有能投影它们的
- * 生命周期（推送归 Hub、回填归湖、执行按工作区实例化）。提前声明会诱使 provider
- * 依赖一个本版本还不支持的字段。
+ * 已实现的切面：`catalog` / `history` / `snapshot` / `stream` / `detail`；
+ * `lake` / `execution` 仍刻意不在类型里 —— 它们的生命周期不同（回填归湖、执行按
+ * 工作区实例化），提前声明会诱使 provider 依赖还没实现的字段。
  *
  * 身份（`markets`）与能力（每个切面的 `caps`）都在这里，但两者是分开的:
  * `caps.markets` 省略时表示「全部声明市场」，由 `projection.ts` 补齐。
@@ -13,7 +12,16 @@
  */
 
 import type { Bar } from '../market/series.ts';
+import type { InstrumentRef } from './identity.ts';
 import type { LocalizedText } from '../locale.ts';
+import type {
+  DepthSnapshot,
+  DetailQuery,
+  DetailResult,
+  DetailSection,
+  NewsFeed,
+  ProfileDocument,
+} from '../detail.ts';
 import type { PluginIcon, PluginLink } from '../sources.ts';
 import type { VenueClock } from '../venue-clock.ts';
 import type {
@@ -168,12 +176,31 @@ export interface SnapshotFacet {
   classifyError?(error: unknown): 'rate-limited' | 'not-covered' | 'upstream-error' | undefined;
 }
 
+/** 标的详情的能力。 */
+export interface DetailCaps {
+  /** 这个 provider 提供哪些 section；必须与下面的方法一一对应。 */
+  readonly sections: readonly DetailSection[];
+}
+
+/** 标的详情切面：一个 venue 的新闻/简况/盘口。 */
+export interface DetailFacet {
+  readonly caps: DetailCaps;
+  /** 同一 section 多个 provider 时的排序，小的先；缺省 100。 */
+  readonly priority?: number;
+  /** 纯函数；抛错按 false。 */
+  accepts(ref: InstrumentRef): boolean;
+  news?(q: DetailQuery, port: EgressPort): Promise<DetailResult<NewsFeed>>;
+  profile?(q: DetailQuery, port: EgressPort): Promise<DetailResult<ProfileDocument>>;
+  depth?(q: DetailQuery, port: EgressPort): Promise<DetailResult<DepthSnapshot>>;
+}
+
 /** 可选的切面集合。 */
 export interface Facets {
   readonly catalog?: CatalogFacet;
   readonly history?: HistoryFacet;
   readonly snapshot?: SnapshotFacet;
   readonly stream?: StreamFacet;
+  readonly detail?: DetailFacet;
 }
 
 /** 一份 venue manifest。 */

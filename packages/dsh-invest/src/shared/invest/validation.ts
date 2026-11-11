@@ -14,10 +14,11 @@ import { InvestError } from './errors.ts';
 import { marketKey, venueId, type MarketKey } from './identity.ts';
 import type { VenueManifest } from './manifest.ts';
 import type { StreamChannel, StreamSpec } from './stream.ts';
+import { DETAIL_SECTIONS } from '../detail.ts';
 import { velaTimeframe } from './timeframe.ts';
 
 /** 本版本实现的切面。新增切面时**同时**在这里加名字，否则会被当成未知切面拒绝。 */
-const SUPPORTED_FACETS: readonly string[] = ['catalog', 'history', 'snapshot', 'stream'];
+const SUPPORTED_FACETS: readonly string[] = ['catalog', 'history', 'snapshot', 'stream', 'detail'];
 const STREAM_CHANNELS: readonly StreamChannel[] = ['bars', 'ticker', 'orderbook', 'trades'];
 
 /** 一条已注册的 venue（只供撞 id 判断）。 */
@@ -135,6 +136,23 @@ export function validateManifest(
     }
     if (history.caps.adjust.length === 0) {
       conflict(`venue ${id} 的 history.caps.adjust 不能为空`);
+    }
+  }
+  const detail = normalized.facets.detail;
+  if (detail !== undefined) {
+    if (!Array.isArray(detail.caps.sections) || detail.caps.sections.length === 0) {
+      invalid(`venue ${id} 的 detail.caps.sections 不能为空`);
+    }
+    if (typeof detail.accepts !== 'function') invalid(`venue ${id} 的 detail 缺少 accepts()`);
+    for (const section of DETAIL_SECTIONS) {
+      const advertised = detail.caps.sections.includes(section);
+      const implemented = typeof detail[section] === 'function';
+      if (advertised && !implemented) {
+        conflict(`venue ${id} 的 detail 声明了 '${section}' 却没有实现`);
+      }
+      if (implemented && !advertised) {
+        conflict(`venue ${id} 的 detail 实现了 '${section}' 却没有在 caps.sections 里声明`);
+      }
     }
   }
   const stream = normalized.facets.stream;
