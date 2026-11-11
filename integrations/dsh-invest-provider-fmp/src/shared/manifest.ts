@@ -15,6 +15,8 @@
 import type {
   Bar,
   CatalogFacet,
+  DetailFacet,
+  DetailPorts,
   EgressPort,
   HistoryFacet,
   MarketDecl,
@@ -23,6 +25,7 @@ import type {
   Venue,
   VenueManifest,
 } from 'dsh-invest';
+import { fmpDetailProvider } from '../host/detail.ts';
 import { createFmpVenue, type FmpVenueOptions } from '../host/venue.ts';
 import { fmpSymbolOf } from '../host/symbol.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL, SOURCE_LINKS } from './descriptor.ts';
@@ -125,6 +128,23 @@ function catalogOf(venue: Venue): CatalogFacet {
   };
 }
 
+/** profile/news 的 detail 切面：复用旧 provider 的解析与凭据解析。 */
+function detailOf(options: FmpVenueOptions): DetailFacet {
+  const provider = fmpDetailProvider({ auth: options.auth, ...(options.base === undefined ? {} : { base: options.base }) });
+  const shim = (port: EgressPort): DetailPorts => ({
+    fetchJson: port.fetchJson,
+    now: Date.now,
+    warn: (message: string) => console.warn(`[dsh-invest-provider-fmp] ${message}`),
+  });
+  return {
+    caps: { sections: ['profile', 'news'] },
+    priority: provider.priority ?? 100,
+    accepts: (ref) => provider.accepts({ venue: ref.venue, ticker: ref.symbol }),
+    profile: (q, port) => provider.profile!(q, shim(port)),
+    news: (q, port) => provider.news!(q, shim(port)),
+  };
+}
+
 /**
  * 造 FMP 的 manifest。
  * @param options - 凭据解析器与实时 `intraday` 读取（与旧 venue 同一份）。
@@ -150,6 +170,7 @@ export function fmpManifests(options: FmpVenueOptions): readonly VenueManifest[]
     facets: {
       catalog: catalogOf(venue),
       history: historyOf(venue),
+      detail: detailOf(options),
     },
   }];
 }
