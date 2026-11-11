@@ -34,6 +34,7 @@ export interface InvestStats {
     readonly snapshot: number;
     readonly stream: number;
     readonly detail: number;
+    readonly lake: number;
   };
 }
 
@@ -168,6 +169,21 @@ function snapshotManifest(manifest: VenueManifest): VenueManifest {
             },
           },
         }),
+      ...(manifest.facets.lake === undefined
+        ? {}
+        : {
+          lake: {
+            ...manifest.facets.lake,
+            caps: {
+              ...manifest.facets.lake.caps,
+              markets: [...manifest.facets.lake.caps.markets],
+              kinds: [...manifest.facets.lake.caps.kinds],
+              ...(manifest.facets.lake.caps.calendars === undefined
+                ? {}
+                : { calendars: { ...manifest.facets.lake.caps.calendars } }),
+            },
+          },
+        }),
       ...(manifest.facets.detail === undefined
         ? {}
         : {
@@ -207,6 +223,7 @@ const FEATURES = Object.freeze([
   'snapshot',
   'stream',
   'detail',
+  'lake',
 ] as const);
 
 /**
@@ -359,14 +376,16 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
       let snapshot = 0;
       let stream = 0;
       let detail = 0;
+      let lake = 0;
       for (const entry of entries.values()) {
         if (entry.manifest.facets.catalog !== undefined) catalog += 1;
         if (entry.manifest.facets.history !== undefined) history += 1;
         if (entry.manifest.facets.snapshot !== undefined) snapshot += 1;
         if (entry.manifest.facets.stream !== undefined) stream += 1;
         if (entry.manifest.facets.detail !== undefined) detail += 1;
+        if (entry.manifest.facets.lake !== undefined) lake += 1;
       }
-      return { venues: entries.size, facets: { catalog, history, snapshot, stream, detail } };
+      return { venues: entries.size, facets: { catalog, history, snapshot, stream, detail, lake } };
     },
 
     features: FEATURES,

@@ -68,6 +68,24 @@ describe('validateManifest', () => {
       .toBe('invalid-manifest');
   });
 
+  it('lake 切面：caps 必须自洽；lake-only manifest 合法', () => {
+    const create = () => ({ id: 'sse', marketTypes: ['etf'], kinds: ['trade'], bars: {} }) as never;
+    const lake = (caps: Record<string, unknown>) => ({ caps, create });
+    const ok = sampleManifest({
+      facets: { lake: lake({ markets: ['etf'], kinds: ['trade'], weightPerMinute: 60 }) as never },
+    });
+    expect(validateManifest(ok).marketKeys).toEqual(['etf']);
+    expect(codeOf(() => validateManifest(sampleManifest({
+      facets: { lake: lake({ markets: ['etf'], kinds: [], weightPerMinute: 60 }) as never },
+    })))).toBe('capability-conflict');
+    expect(codeOf(() => validateManifest(sampleManifest({
+      facets: { lake: lake({ markets: ['etf'], kinds: ['trade'], weightPerMinute: 0 }) as never },
+    })))).toBe('invalid-manifest');
+    expect(codeOf(() => validateManifest(sampleManifest({
+      facets: { lake: lake({ markets: ['etf'], kinds: ['trade'], weightPerMinute: 60, calendars: { spot: {} } }) as never },
+    })))).toBe('capability-conflict');
+  });
+
   it('stream 切面被接受；空 channels 或空 connKey → capability-conflict', () => {
     const base = sampleManifest();
     const probe = (spec: { series: { symbol: string } }) => `sse#${spec.series.symbol}`;
@@ -93,7 +111,7 @@ describe('validateManifest', () => {
     expect(codeOf(() => validateManifest(badKey))).toBe('capability-conflict');
   });
   it('未知切面键 → unsupported-feature（不静默忽略）', () => {
-    const bad = sampleManifest({ facets: { ...sampleManifest().facets, lake: {} } as never });
+    const bad = sampleManifest({ facets: { ...sampleManifest().facets, execution: {} } as never });
     expect(codeOf(() => validateManifest(bad))).toBe('unsupported-feature');
   });
   it('与已注册的 venue 撞 id → duplicate-venue', () => {

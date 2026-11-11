@@ -18,7 +18,7 @@ import { DETAIL_SECTIONS } from '../detail.ts';
 import { velaTimeframe } from './timeframe.ts';
 
 /** 本版本实现的切面。新增切面时**同时**在这里加名字，否则会被当成未知切面拒绝。 */
-const SUPPORTED_FACETS: readonly string[] = ['catalog', 'history', 'snapshot', 'stream', 'detail'];
+const SUPPORTED_FACETS: readonly string[] = ['catalog', 'history', 'snapshot', 'stream', 'detail', 'lake'];
 const STREAM_CHANNELS: readonly StreamChannel[] = ['bars', 'ticker', 'orderbook', 'trades'];
 
 /** 一条已注册的 venue（只供撞 id 判断）。 */
@@ -154,6 +154,20 @@ export function validateManifest(
         conflict(`venue ${id} 的 detail 实现了 '${section}' 却没有在 caps.sections 里声明`);
       }
     }
+  }
+  const lake = normalized.facets.lake;
+  if (lake !== undefined) {
+    checkCapsMarkets(normalized, 'lake', lake.caps.markets, marketKeys);
+    if (lake.caps.kinds.length === 0) conflict(`venue ${id} 的 lake.caps.kinds 不能为空`);
+    if (!Number.isFinite(lake.caps.weightPerMinute) || lake.caps.weightPerMinute <= 0) {
+      invalid(`venue ${id} 的 lake.caps.weightPerMinute 必须是正数`);
+    }
+    for (const market of Object.keys(lake.caps.calendars ?? {})) {
+      if (!lake.caps.markets.includes(market)) {
+        conflict(`venue ${id} 的 lake.caps.calendars 含未声明的市场 '${market}'`);
+      }
+    }
+    if (typeof lake.create !== 'function') invalid(`venue ${id} 的 lake 缺少 create()`);
   }
   const stream = normalized.facets.stream;
   if (stream !== undefined) {

@@ -13,6 +13,7 @@
 
 import type { Bar } from '../market/series.ts';
 import type { InstrumentRef } from './identity.ts';
+import type { DataKind, MarketCalendar, VenueDriver } from '../lake/driver.ts';
 import type { LocalizedText } from '../locale.ts';
 import type {
   DepthSnapshot,
@@ -194,6 +195,20 @@ export interface DetailFacet {
   depth?(q: DetailQuery, port: EgressPort): Promise<DetailResult<DepthSnapshot>>;
 }
 
+/** 湖回填的能力。 */
+export interface LakeCaps {
+  readonly markets: readonly MarketKey[];
+  readonly kinds: readonly DataKind[];
+  readonly weightPerMinute: number;
+  readonly calendars?: Readonly<Record<MarketKey, MarketCalendar>>;
+}
+
+/** 长任务切面：`create()` 返回一个驱动，生命周期归湖同步器。 */
+export interface LakeFacet {
+  readonly caps: LakeCaps;
+  create(port: EgressPort): VenueDriver;
+}
+
 /** 可选的切面集合。 */
 export interface Facets {
   readonly catalog?: CatalogFacet;
@@ -201,6 +216,7 @@ export interface Facets {
   readonly snapshot?: SnapshotFacet;
   readonly stream?: StreamFacet;
   readonly detail?: DetailFacet;
+  readonly lake?: LakeFacet;
 }
 
 /** 一份 venue manifest。 */
