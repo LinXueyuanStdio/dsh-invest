@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest';
+import { createMarketStream, type MarketSocketLike } from '../../../src/client/chart/market-stream.ts';
+
+/** 可手动触发事件的 socket 替身。 */
+class FakeSocket implements MarketSocketLike {
+  static last: FakeSocket | undefined;
+  readonly sent: string[] = [];
+  closed = false;
+  private listeners = new Map<string, (event: any) => void>();
+
+  constructor(readonly url: string) {
+    FakeSocket.last = this;
+  }
+
+  addEventListener(type: string, listener: (event: any) => void): void {
+    this.listeners.set(type, listener);
+  }
+
+  send(data: string): void {
+    this.sent.push(data);
+  }
+
+  close(): void {
+    this.closed = true;
+    this.fire('close', {});
+  }
+
+  fire(type: string, event: unknown): void {
+    this.listeners.get(type)?.(event);
+  }
+}
+
+function stream() {
+  const market = createMarketStream({
+    url: () => 'ws://test/dsh-invest/stream',
+    WebSocketImpl: FakeSocket as unknown as new (url: string) => MarketSocketLike,
+    protocol: 'hub',
+    reconnect: { baseMs: 1, maxMs: 1 },
+  });
+  return { market, socket: () => FakeSocket.last! };
+}
+
+describe('Hub /stream 协议', () => {
+  it('open 后按 Vela 周期发 subscribe，frame 按 id 投递', () => {
+    const { market, socket } = stream();
+    const bars: unknown[] = [];
+    market.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '60', family: 'spot' }, (bar) => bars.push(bar));
+    socket().fire('open', {});
+    expect(socket().sent.map((one) => JSON.parse(one))).toEqual([{
+      op: 'subscribe', id: 'm1', venue: 'binance', family: 'spot',
+      symbol: 'BTCUSDT', timeframe: '60m', channel: 'bars',
+    }]);
+    socket().fire('message', { data: JSON.stringify({ op: 'frame', id: 'm1', payload: { time: 5, open: 1, high: 2, low: 0.5, close: 1.5 } }) });
+    expect(bars).toEqual([{ time: 5, open: 1, high: 2, low: 0.5, close: 1.5 }]);
+    market.dispose();
+  });
+
+  it('error 帧调用 onError；dispose 关连接', () => {
+    const { market, socket } = stream();
+    const errors: string[] = [];
+    market.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '60' }, () => {}, (code) => errors.push(code));
+    socket().fire('open', {});
+    const id = (JSON.parse(socket().sent[0]!) as { id: string }).id;
+    socket().fire('message', { data: JSON.stringify({ op: 'error', id, code: 'not-covered', message: 'no' }) });
+    expect(errors).toEqual(['not-covered']);
+    market.dispose();
+    expect(socket().closed).toBe(true);
+  });
+});

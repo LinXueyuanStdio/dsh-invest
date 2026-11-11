@@ -52,7 +52,7 @@ import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 import type { Timeframe } from '../../shared/invest/timeframe.ts';
 import { shouldPollNow } from '../panel-visibility.ts';
 import { withSessionHeader } from '../session.ts';
-import { sharedMarketStream, type MarketStream } from './market-stream.ts';
+import { createMarketStream, hubStreamUrl, sharedMarketStream, type MarketStream } from './market-stream.ts';
 import { clientChartProviderOf } from './provider-registry.ts';
 
 /** fetch 响应的最小切面。 */
@@ -421,6 +421,32 @@ function errorText(body: Record<string, unknown> | null, status: number): string
  * @param options - 注入的推送连接(测试用);缺省用页面级单例。
  * @returns 可注册进 Vela 的 provider。
  */
+/** 每个 stream 能力的 venue 一条 Hub 连接；没能力的仍共旧 `/market`。 */
+const hubStreams = new Map<string, MarketStream>();
+function hubStreamFor(venueId: string): MarketStream {
+  let stream = hubStreams.get(venueId);
+  if (stream === undefined) {
+    stream = createMarketStream({ url: hubStreamUrl, protocol: 'hub' });
+    hubStreams.set(venueId, stream);
+  }
+  return stream;
+}
+
+/** 宿主声明的 marketType → Hub 的市场族；认不出就交给协议缺省。 */
+function familyOf(marketType: ProviderVenueInfo['marketType']): 'spot' | 'perp' | 'future' | 'option' | 'stock' | 'fx' | undefined {
+  switch (marketType) {
+    case 'spot':
+    case 'perp':
+    case 'future':
+    case 'option':
+    case 'stock':
+    case 'fx':
+      return marketType;
+    default:
+      return undefined;
+  }
+}
+
 export function createHostProvider(
   venueId: string,
   fetchImpl?: FetchLike,
@@ -615,7 +641,8 @@ export function createHostProvider(
      * Vela 的 `applyBar` 对相同时间戳是幂等的,所以短暂重叠不会画出花来。
      */
     subscribe(ticker, timeframe, onBar, opts) {
-      const live = stream ?? sharedMarketStream();
+      const meta = metaOf(venueId);
+      const live = stream ?? (meta?.capabilities?.stream === true ? hubStreamFor(venueId) : sharedMarketStream());
       const session = opts?.session === 'regular' || opts?.session === 'extended' ? opts.session : undefined;
       let pollTimer: ReturnType<typeof setInterval> | undefined;
       let stopped = false;
@@ -649,11 +676,13 @@ export function createHostProvider(
         if (connected) stopPolling();
         else startPolling();
       });
+      const family = familyOf(meta?.marketType);
       const off = live.subscribe({
         venue: venueId,
         ticker,
         timeframe,
         ...(session === undefined ? {} : { session }),
+        ...(family === undefined ? {} : { family }),
       }, (bar) => {
         if (!stopped) onBar(bar);
       }, () => {

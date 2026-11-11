@@ -119,6 +119,7 @@ function venueInfoOf(
     timeframes: [...venue.timeframes],
     maxLimit: venue.maxLimit,
     displayName: descriptor.label,
+    ...(descriptor.marketType === undefined ? {} : { marketType: descriptor.marketType }),
     ...(venue.requiresApiKey === true ? { requiresApiKey: true } : {}),
     ...(clock === undefined ? {} : { clock }),
     ...(venue.symbolIcon === undefined || venue.symbolIcon.trim() === ''
