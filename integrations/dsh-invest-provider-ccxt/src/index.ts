@@ -17,16 +17,15 @@
  * @module dsh-invest-provider-ccxt
  */
 
-import type { ExecutorFactory, LakeDriverFactory, PluginSourceInfo, SourceRegistrationLike } from 'dsh-invest';
+import type { ExecutorFactory, InvestHostCtx, LakeDriverFactory, SourceRegistrationLike } from 'dsh-invest';
 import { ccxtDetailProvider } from './host/detail.ts';
 import { discoverExchanges, resolvedMarketTypes, type CcxtExchangeInfo, type ExchangeListLoader } from './host/discovery.ts';
 import { ccxtExecutorModes, createCcxtExchangeAdapter } from './host/exchange.ts';
 import { ccxtExecutorMarkets, createCcxtExecutorFactory } from './host/executors.ts';
 import { createCcxtBarSource } from './host/lake.ts';
-import { hyperliquidStream } from './host/stream.ts';
-import { coinbaseTicker, hyperliquidTicker } from './host/ticker.ts';
 import { ccxtVenue } from './host/venue.ts';
 import { catalogSources, CURATED_IDS } from './shared/catalog.ts';
+import { ccxtManifests } from './shared/manifest.ts';
 import { PLUGIN_NAME, SOURCES, type CcxtSource } from './shared/descriptor.ts';
 import {
   registerAll,
@@ -40,63 +39,14 @@ import {
 /** 插件名(宿主 loader 诊断用)。 */
 export const name = PLUGIN_NAME;
 
+/** curated 行情源走静态注册面；长尾/湖/执行器/详情仍动态注入。 */
+export const inject = ['invest'];
+
 /** 诊断里只放一行人类可读的消息。 */
 function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** 真实市场身份 → 核心展示用的粗粒度市场类型（核心的 union 还没有 settle 段）。 */
-function descriptorMarketTypeOf(marketType: string): NonNullable<PluginSourceInfo['marketType']> {
-  if (marketType === 'spot') return 'spot';
-  const prefix = marketType.split('-')[0];
-  if (prefix === 'future') return 'future';
-  if (prefix === 'option') return 'option';
-  return 'perp';
-}
-
-/**
- * 把一个 curated 源折成注册项。
- *
- * ticker 映射与 WS 推送只对这两个交易所存在;其余源不写这些字段,避免每加一个源都要
- * 在入口里加一个分支。
- */
-function curatedSource(source: CcxtSource, stream: ReturnType<typeof hyperliquidStream> | undefined): SourceRegistrationLike {
-  return {
-    descriptor: {
-      id: source.id,
-      label: { zh: source.label, en: source.label },
-      description: { zh: source.description, en: source.description },
-      dynamicScreen: true,
-      assetClass: 'crypto',
-      marketType: descriptorMarketTypeOf(source.market),
-      order: source.order,
-    },
-    venue: ccxtVenue({
-      id: source.id,
-      market: source.market,
-      ...(source.timeframes === undefined ? {} : { timeframes: source.timeframes }),
-      ...(source.maxLimit === undefined ? {} : { maxLimit: source.maxLimit }),
-      ...(source.id === 'coinbase' ? { ticker: coinbaseTicker } : {}),
-      ...(source.id === 'hyperliquid' ? { ticker: hyperliquidTicker } : {}),
-    }),
-    ...(stream === undefined ? {} : { stream }),
-  };
-}
-
-/** curated 五个源(与 `SOURCES` 顺序一致)。 */
-function curatedSources(): SourceRegistrationLike[] {
-  return SOURCES.map((source) => curatedSource(
-    source,
-    source.id === 'hyperliquid' ? hyperliquidStream() : undefined,
-  ));
-}
-
-/**
- * 长尾源:没有周期表/上限/ticker 的知识,统一用 venue 的缺省值。
- *
- * `dynamicScreen` 刻意不打开:一次筛股打 100 个端点既慢又容易被限速;只有 curated
- * 的现货源参与动态分组。
- */
 function longTailSources(infos: readonly CcxtExchangeInfo[]): SourceRegistrationLike[] {
   return catalogSources(infos).map((source) => ({
     descriptor: {
@@ -168,7 +118,7 @@ export interface CcxtApplyOptions {
  * 插件入口(宿主 loader 调用的那个)。
  * @param ctx - 宿主插件 context。
  */
-export function apply(ctx: CtxLike): void {
+export function apply(ctx: InvestHostCtx & CtxLike): void {
   applyWith(ctx, {});
 }
 
@@ -181,7 +131,7 @@ export function apply(ctx: CtxLike): void {
  * @param ctx - 宿主插件 context。
  * @param options - 注入面。
  */
-export function applyWith(ctx: CtxLike, options: CcxtApplyOptions = {}): void {
+export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOptions = {}): void {
   const warn = options.warn ?? ((message: string) => console.warn(message));
 
   /**
@@ -192,7 +142,8 @@ export function applyWith(ctx: CtxLike, options: CcxtApplyOptions = {}): void {
    */
   const knownExchanges = new Set<string>(CURATED_IDS);
 
-  registerAll(ctx, curatedSources());
+  // curated 五个走 manifest；长尾发现仍走旧的注册面（见 shared/manifest.ts 的说明）。
+  ctx.effect(() => ctx.invest.provideVenues(ccxtManifests()), 'ccxt:curated');
   registerDetails(ctx, [ccxtDetailProvider({ exchanges: () => knownExchanges })]);
 
   /** 卸载后到达的发现结果不再注册。 */

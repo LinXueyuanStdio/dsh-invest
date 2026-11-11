@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyWith, name } from '../src/index.ts';
-import type { DetailProvider, ExchangeAdapter, ExecutorFactory, LakeDriverFactory } from 'dsh-invest';
+import type { DetailProvider, ExchangeAdapter, ExecutorFactory, InvestHostCtx, LakeDriverFactory, VenueManifest } from 'dsh-invest';
 import { CURATED_IDS } from '../src/shared/catalog.ts';
 import type { CtxLike, InjectedCtxLike } from '../src/shared/register.ts';
 
@@ -31,6 +31,7 @@ function sourceTable() {
 }
 
 function host() {
+  const manifests: VenueManifest[] = [];
   const sources = sourceTable();
   const lakes: LakeDriverFactory[] = [];
   const lake = {
@@ -88,8 +89,8 @@ function host() {
       };
     },
   };
-  const ctx: CtxLike = {
-    inject(_deps, fn: (injected: InjectedCtxLike) => void) {
+  const ctx = {
+    inject(_deps: readonly string[], fn: (injected: InjectedCtxLike) => void) {
       fn({
         get: (key: string) => {
           if (key === 'investSources') return sources;
@@ -105,12 +106,18 @@ function host() {
         },
       });
     },
-    effect: (callback) => {
+    effect: (callback: () => (() => void) | void) => {
       const dispose = callback();
       if (typeof dispose === 'function') disposers.push(dispose);
     },
-  };
-  return { ctx, sources, lakes, exchanges, executors, details, disposers };
+    invest: {
+      provideVenues(batch: readonly VenueManifest[]) {
+        manifests.push(...batch);
+        return () => { manifests.splice(0, manifests.length); };
+      },
+    },
+  } as unknown as InvestHostCtx & CtxLike;
+  return { ctx, manifests, sources, lakes, exchanges, executors, details, disposers };
 }
 
 /** 等到发现链的微任务/下一拍结束。 */
@@ -123,15 +130,14 @@ describe('applyWith', () => {
     expect(name).toBe('dsh-invest-provider-ccxt');
   });
 
-  it('curated 五个同步注册,长尾在发现完成后补注册', async () => {
-    const { ctx, sources } = host();
+  it('curated 五个同步注册为 manifest,长尾在发现完成后补注册到旧表', async () => {
+    const { ctx, manifests, sources } = host();
     applyWith(ctx, { loadExchanges: async () => ({ exchanges: ['gate', 'mexc', 'binance', ...CURATED_IDS] }) });
-    // 同步阶段只有 curated:发现还没回来。
-    expect(sources.entries.map((entry) => entry.descriptor.id)).toEqual([...CURATED_IDS]);
+    // 同步阶段只有 curated manifest:发现还没回来。
+    expect(manifests.map((entry) => entry.id)).toEqual([...CURATED_IDS]);
+    expect(sources.entries).toEqual([]);
     await flush();
-    expect(sources.entries.map((entry) => entry.descriptor.id)).toEqual([
-      ...CURATED_IDS, 'gate', 'mexc', 'binance',
-    ]);
+    expect(sources.entries.map((entry) => entry.descriptor.id)).toEqual(['gate', 'mexc', 'binance']);
     const gate = sources.entries.find((entry) => entry.descriptor.id === 'gate')!;
     expect(gate.descriptor.order).toBe(100);
     expect(gate.descriptor.dynamicScreen).toBeUndefined();
@@ -178,23 +184,25 @@ describe('applyWith', () => {
   });
 
   it('发现失败时只告警,curated 仍然可用', async () => {
-    const { ctx, sources } = host();
+    const { ctx, manifests, sources } = host();
     const warnings: string[] = [];
     applyWith(ctx, {
       loadExchanges: async () => { throw new Error('ccxt 未安装'); },
       warn: (message) => warnings.push(message),
     });
     await flush();
-    expect(sources.entries.map((entry) => entry.descriptor.id)).toEqual([...CURATED_IDS]);
+    expect(manifests.map((entry) => entry.id)).toEqual([...CURATED_IDS]);
+    expect(sources.entries).toEqual([]);
     expect(warnings.join('\n')).toContain('ccxt 未安装');
   });
 
   it('卸载后到达的发现结果不再注册', async () => {
-    const { ctx, sources, lakes, exchanges, executors, details, disposers } = host();
+    const { ctx, manifests, sources, lakes, exchanges, executors, details, disposers } = host();
     let release: (value: unknown) => void = () => {};
     const pending = new Promise<unknown>((resolve) => { release = resolve; });
     applyWith(ctx, { loadExchanges: () => pending });
-    expect(sources.entries.map((entry) => entry.descriptor.id)).toEqual([...CURATED_IDS]);
+    expect(manifests.map((entry) => entry.id)).toEqual([...CURATED_IDS]);
+    expect(sources.entries).toEqual([]);
     expect(details.map((one) => one.id)).toEqual(['ccxt:depth']);
 
     for (const dispose of disposers) dispose();
@@ -322,13 +330,12 @@ describe('applyWith', () => {
     expect(executors.filter((factory) => factory.id.startsWith('testnet:')).length).toBe(driver.marketTypes.length);
   });
 
-  it('重复 apply 不会把 curated 注册两遍', async () => {
+  it('重复 apply 不会把长尾注册两遍（curated 由运行时按 id 去重）', async () => {
     const { ctx, sources } = host();
     applyWith(ctx, { loadExchanges: async () => ({ exchanges: ['gate'] }) });
     applyWith(ctx, { loadExchanges: async () => ({ exchanges: ['gate'] }) });
     await flush();
-    // 第二次的每一条都会被注册表按 id 拒绝,但不会影响已有条目;
-    // 第一次发现到的 gate 仍然在表里。
-    expect(sources.entries.map((entry) => entry.descriptor.id)).toEqual([...CURATED_IDS, 'gate']);
+    // 第二次的每一条都会被注册表按 id 拒绝,但不会影响已有条目。
+    expect(sources.entries.map((entry) => entry.descriptor.id)).toEqual(['gate']);
   });
 });
