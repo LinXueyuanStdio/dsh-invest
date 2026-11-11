@@ -14,7 +14,6 @@
 
 import type { InvestHostCtx } from 'dsh-invest';
 import { tencentDetailProvider } from './host/detail.ts';
-import { createTencentStockDriver } from './host/lake.ts';
 import { registerAll } from './shared/register.ts';
 import { tencentManifests } from './shared/manifest.ts';
 
@@ -34,9 +33,8 @@ export function apply(ctx: InvestHostCtx): void {
   // 行情源：一份 manifest（catalog + history），注册随 provider fiber 撤销。
   ctx.effect(() => ctx.invest.provideVenues(tencentManifests()), 'tencent:venues');
 
-  // 湖驱动与详情 provider 仍是旧服务面；两者各自动态注入、缺席只告警。
+  // 详情 provider 仍是旧服务面；缺席只告警。
   registerAll(ctx, {
-    lakeDrivers: [(http) => createTencentStockDriver(http)],
     details: [tencentDetailProvider()],
   });
 }
