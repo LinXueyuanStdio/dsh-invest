@@ -1270,15 +1270,16 @@ signature() =&gt; `${ownRevision}:${runtime.revision()}`
       <p class="small muted"><strong>多市场投影（2026-11-11）。</strong>一份 manifest 可以声明多个市场；旧 <code>Venue</code> 没有市场轴，投影按三条显式规则折叠：<code>accepts</code> 取并集；<code>bars</code> 必须由 ticker 唯一确定市场（0 个 → <code>not-covered</code>，多个 → <code>bad-args</code>，绝不猜第一个）；<code>catalog</code> 按市场合并、同 ticker 保留先声明的一行。时钟只在所有市场完全一致时保留。这样「多市场」可用，但不会静默丢信息。</p>
 
 <h3>12.1.1 M2 路由器端点（已实现）</h3>
-      <p>两条新的 unary 路由读的是<strong>合并视图</strong>（已迁移 manifest 的投影 + 迁移期直接注册的源），旧的 <code>/data/:venue/*</code> 一行不变：</p>
+      <p>三条 unary 路由读的是<strong>合并视图</strong>（已迁移 manifest 的投影 + 迁移期直接注册的源），旧的 <code>/data/:venue/*</code> 一行不变：</p>
       <pre class="code-block"><code>GET /dsh-invest/router/catalog?venue=&amp;market=
 GET /dsh-invest/router/history?instrument=sse:510050&amp;timeframe=1d&amp;from=&amp;to=&amp;limit=
+GET /dsh-invest/router/quote?instrument=BINANCE:BTCUSDT
 
 // 成功
 { "ok": true, "data": { "venue": "sse", "bars": [...] }, "asOf": 1730000000000 }
 // 失败（数据面封闭码表；stale 是载荷标记，不是错误）
 { "ok": false, "code": "not-covered", "message": "..." }</code></pre>
-      <p class="small muted">状态码：<code>bad-args</code> 400 / <code>not-covered</code> 404 / <code>rate-limited</code> 429 / <code>cancelled</code> 499 / <code>upstream-error</code> 502。Router 只选源与折信封；取数、缓存、单飞仍在 <code>HostFeed</code>。Remote 流与 Hub slot 属于 M3/M4。</p>
+      <p class="small muted">状态码：<code>bad-args</code> 400 / <code>not-covered</code> 404 / <code>rate-limited</code> 429 / <code>cancelled</code> 499 / <code>upstream-error</code> 502。<code>quote</code> 复用 <code>HostFeed.tickers(venue)</code>（源没有快照能力或快照里没有该 ticker 都是 <code>not-covered</code>）。Router 只选源与折信封；取数、缓存、单飞仍在 <code>HostFeed</code>。Remote 流与 Hub slot 属于 M3/M4。</p>
 
       <h3>12.2 风险与缓解</h3>
       <div class="table-wrap">
