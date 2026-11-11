@@ -10,7 +10,7 @@
 
 import { WebSocket } from 'ws';
 import type { LiveSocket } from './live.ts';
-import { createWebSocketAgent, parseProxyUrl } from './proxy.ts';
+import { openProxiedTunnel, parseProxyUrl } from './proxy.ts';
 import type { ProxySettings } from '../../shared/settings.ts';
 
 /**
@@ -31,7 +31,21 @@ export function openProxiedSocket(
     warn(`代理地址不可用(只支持 http://),WebSocket 已回退直连:${proxy.url}`);
     return new WebSocket(url) as unknown as LiveSocket;
   }
+  const target = new URL(url);
+  const secure = url.startsWith('wss:');
+  const port = target.port === '' ? (secure ? 443 : 80) : Number(target.port);
+  /*
+   * ws 8 的 `agent` 不一定走自定义 createConnection；显式给 `createConnection`，
+   * 隧道与 TLS 都由这里建，才能保证代理真的收到 CONNECT。
+   */
   return new WebSocket(url, {
-    agent: createWebSocketAgent(endpoint, url.startsWith('wss:')),
-  }) as unknown as LiveSocket;
+    createConnection: (
+      options: { readonly host?: string; readonly port?: number | string; readonly servername?: string },
+      callback: (error: Error | null, socket?: unknown) => void,
+    ) => {
+      const host = options.host ?? target.hostname;
+      void openProxiedTunnel(endpoint, host, Number(options.port ?? port), secure, options.servername)
+        .then((socket) => callback(null, socket), (error: unknown) => callback(error instanceof Error ? error : new Error(String(error))));
+    },
+  } as never) as unknown as LiveSocket;
 }
