@@ -86,6 +86,27 @@ describe('validateManifest', () => {
     })))).toBe('capability-conflict');
   });
 
+  it('execution 切面：modes/methods 非空、markets 子集、credential 数组', () => {
+    const create = () => ({ id: 'sse:live:etf', modes: ['live'] }) as never;
+    const exec = (caps: Record<string, unknown>, credential: unknown = []) => ({ caps, credential, create });
+    const ok = sampleManifest({
+      facets: { execution: exec({ modes: ['live'], markets: ['etf'], methods: ['createOrder'] }) as never },
+    });
+    expect(validateManifest(ok).marketKeys).toEqual(['etf']);
+    expect(codeOf(() => validateManifest(sampleManifest({
+      facets: { execution: exec({ modes: [], markets: ['etf'], methods: ['createOrder'] }) as never },
+    })))).toBe('capability-conflict');
+    expect(codeOf(() => validateManifest(sampleManifest({
+      facets: { execution: exec({ modes: ['live'], markets: ['etf'], methods: [] }) as never },
+    })))).toBe('capability-conflict');
+    expect(codeOf(() => validateManifest(sampleManifest({
+      facets: { execution: exec({ modes: ['live'], markets: ['spot'], methods: ['createOrder'] }) as never },
+    })))).toBe('capability-conflict');
+    expect(codeOf(() => validateManifest(sampleManifest({
+      facets: { execution: exec({ modes: ['live'], markets: ['etf'], methods: ['createOrder'] }, null) as never },
+    })))).toBe('invalid-manifest');
+  });
+
   it('stream 切面被接受；空 channels 或空 connKey → capability-conflict', () => {
     const base = sampleManifest();
     const probe = (spec: { series: { symbol: string } }) => `sse#${spec.series.symbol}`;
@@ -111,7 +132,7 @@ describe('validateManifest', () => {
     expect(codeOf(() => validateManifest(badKey))).toBe('capability-conflict');
   });
   it('未知切面键 → unsupported-feature（不静默忽略）', () => {
-    const bad = sampleManifest({ facets: { ...sampleManifest().facets, execution: {} } as never });
+    const bad = sampleManifest({ facets: { ...sampleManifest().facets, orders: {} } as never });
     expect(codeOf(() => validateManifest(bad))).toBe('unsupported-feature');
   });
   it('与已注册的 venue 撞 id → duplicate-venue', () => {

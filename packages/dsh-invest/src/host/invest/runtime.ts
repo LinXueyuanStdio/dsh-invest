@@ -37,6 +37,7 @@ export interface InvestStats {
     readonly stream: number;
     readonly detail: number;
     readonly lake: number;
+    readonly execution: number;
   };
 }
 
@@ -181,6 +182,20 @@ function snapshotManifest(manifest: VenueManifest): VenueManifest {
             },
           },
         }),
+      ...(manifest.facets.execution === undefined
+        ? {}
+        : {
+          execution: {
+            ...manifest.facets.execution,
+            caps: {
+              ...manifest.facets.execution.caps,
+              modes: [...manifest.facets.execution.caps.modes],
+              markets: [...manifest.facets.execution.caps.markets],
+              methods: [...manifest.facets.execution.caps.methods],
+            },
+            credential: [...manifest.facets.execution.credential],
+          },
+        }),
       ...(manifest.facets.lake === undefined
         ? {}
         : {
@@ -236,6 +251,7 @@ const FEATURES = Object.freeze([
   'stream',
   'detail',
   'lake',
+  'execution',
 ] as const);
 
 /**
@@ -427,6 +443,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
       let stream = 0;
       let detail = 0;
       let lake = 0;
+      let execution = 0;
       for (const entry of entries.values()) {
         if (entry.manifest.facets.catalog !== undefined) catalog += 1;
         if (entry.manifest.facets.history !== undefined) history += 1;
@@ -434,8 +451,9 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
         if (entry.manifest.facets.stream !== undefined) stream += 1;
         if (entry.manifest.facets.detail !== undefined) detail += 1;
         if (entry.manifest.facets.lake !== undefined) lake += 1;
+        if (entry.manifest.facets.execution !== undefined) execution += 1;
       }
-      return { venues: entries.size, facets: { catalog, history, snapshot, stream, detail, lake } };
+      return { venues: entries.size, facets: { catalog, history, snapshot, stream, detail, lake, execution } };
     },
 
     features: FEATURES,

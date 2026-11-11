@@ -18,7 +18,7 @@ import { DETAIL_SECTIONS } from '../detail.ts';
 import { velaTimeframe } from './timeframe.ts';
 
 /** 本版本实现的切面。新增切面时**同时**在这里加名字，否则会被当成未知切面拒绝。 */
-const SUPPORTED_FACETS: readonly string[] = ['catalog', 'history', 'snapshot', 'stream', 'detail', 'lake'];
+const SUPPORTED_FACETS: readonly string[] = ['catalog', 'history', 'snapshot', 'stream', 'detail', 'lake', 'execution'];
 const STREAM_CHANNELS: readonly StreamChannel[] = ['bars', 'ticker', 'orderbook', 'trades'];
 
 /** 一条已注册的 venue（只供撞 id 判断）。 */
@@ -168,6 +168,14 @@ export function validateManifest(
       }
     }
     if (typeof lake.create !== 'function') invalid(`venue ${id} 的 lake 缺少 create()`);
+  }
+  const execution = normalized.facets.execution;
+  if (execution !== undefined) {
+    checkCapsMarkets(normalized, 'execution', execution.caps.markets, marketKeys);
+    if (execution.caps.modes.length === 0) conflict(`venue ${id} 的 execution.caps.modes 不能为空`);
+    if (execution.caps.methods.length === 0) conflict(`venue ${id} 的 execution.caps.methods 不能为空`);
+    if (!Array.isArray(execution.credential)) invalid(`venue ${id} 的 execution.credential 必须是数组`);
+    if (typeof execution.create !== 'function') invalid(`venue ${id} 的 execution 缺少 create()`);
   }
   const stream = normalized.facets.stream;
   if (stream !== undefined) {
