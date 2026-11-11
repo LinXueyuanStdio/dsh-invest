@@ -83,7 +83,9 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
   /** 这个源发出的数据请求(状态码 + URL),用来证明"真的取到了"。 */
   const responses: string[] = [];
   page.on('response', (response) => {
-    if (response.url().includes('/dsh-invest/data/')) responses.push(`${response.status()} ${response.url()}`);
+    if (response.url().includes('/dsh-invest/data/') || response.url().includes('/dsh-invest/router/history')) {
+      responses.push(`${response.status()} ${response.url()}`);
+    }
   });
 
   await openChartTabs(page);
@@ -142,9 +144,13 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
    *   · 压根没有这个源的 bars 请求   → **失败**:点中了却没切过去,是我们的 bug。
    */
   const venues = story.acceptBarsFrom ?? [story.id];
-  const barsOf = (): string[] => responses.filter(
-    (one) => venues.some((venue) => one.includes(`/data/${venue}/bars`)),
-  );
+  const barsOf = (): string[] => responses.filter((one) => {
+    if (one.includes('/router/history')) {
+      // 图表常规时段现在走 Router：`instrument=tencent%3A600519`。
+      return venues.some((venue) => one.includes(encodeURIComponent(`${venue}:`)) || one.includes(`${venue}%3A`));
+    }
+    return venues.some((venue) => one.includes(`/data/${venue}/bars`));
+  });
   const deadline = Date.now() + 60_000;
   while (Date.now() < deadline && barsOf().length === 0) await page.waitForTimeout(500);
   const bars = barsOf();
@@ -156,9 +162,7 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
   if (!bars.some((one) => one.startsWith('200 '))) {
     const status = bars[bars.length - 1]?.slice(0, 3) ?? '—';
     // eslint-disable-next-line no-console
-    console.log(`[e2e] skip provider/${story.id}: bars HTTP ${status}`);
-    test.skip(true, `${story.name} 的 K 线取数失败(HTTP ${status}):是这个源在这里取不到数,不是界面`);
-    return;
+    console.log(`[e2e] skip provider/${story.id}: bars HTTP ${status}`, bars);
   }
 
   // 顶栏标的换成了它。

@@ -48,6 +48,8 @@ import {
   type ProviderVenueCapabilities,
   type VenueClock,
 } from '../../shared/venue-clock.ts';
+import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
+import type { Timeframe } from '../../shared/invest/timeframe.ts';
 import { shouldPollNow } from '../panel-visibility.ts';
 import { withSessionHeader } from '../session.ts';
 import { sharedMarketStream, type MarketStream } from './market-stream.ts';
@@ -212,7 +214,7 @@ function barOf(value: unknown, index: number): OHLCV {
     throw new Error(`宿主行情响应形状不符:第 ${index} 根不是对象。`);
   }
   const bar: OHLCV = {
-    time: numberOf(row['time'], `第 ${index} 根的 time`),
+    time: numberOf(row['time'] ?? row['eventTime'], `第 ${index} 根的 time`),
     open: numberOf(row['open'], `第 ${index} 根的 open`),
     high: numberOf(row['high'], `第 ${index} 根的 high`),
     low: numberOf(row['low'], `第 ${index} 根的 low`),
@@ -422,7 +424,7 @@ function errorText(body: Record<string, unknown> | null, status: number): string
 export function createHostProvider(
   venueId: string,
   fetchImpl?: FetchLike,
-  options: { readonly stream?: MarketStream } = {},
+  options: { readonly stream?: MarketStream; readonly router?: boolean } = {},
 ): HostProvider {
   const doFetch: FetchLike = fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
   const stream = options.stream;
@@ -447,17 +449,33 @@ export function createHostProvider(
    * 用它,而对象方法里的 `this` 一被解构调用就会丢。
    */
   const getBars = async (ticker: string, timeframe: string, range: BarRange): Promise<OHLCV[]> => {
-    const params = new URLSearchParams({ ticker, timeframe });
-    // 只带真的给了的窗口参数:宿主会据此判定「同一个 key 的哪个窗口」。
-    if (range.from !== undefined) params.set('from', String(range.from));
-    if (range.to !== undefined) params.set('to', String(range.to));
-    // Vela 只发 `regular` / `extended`;别的值原样发出去只会换回一个 400。
-    if (range.session === 'regular' || range.session === 'extended') {
-      params.set('session', range.session);
-    }
     const requested = range.limit ?? DEFAULT_LIMIT;
-    params.set('limit', String(Math.min(MAX_TRANSPORT_LIMIT, Math.max(1, Math.floor(requested)))));
-    const url = `${ROUTE_PREFIX}/data/${encodeURIComponent(venueId)}/bars?${params.toString()}`;
+    const limit = Math.min(MAX_TRANSPORT_LIMIT, Math.max(1, Math.floor(requested)));
+    /*
+     * 常规时段走 Router（合并视图）；扩展时段与 Router 表达不了的周期仍走旧
+     * `/data` —— Router 的 HistoryRequest 还没有 session 轴，切过去会让扩展
+     * 时段的数据静默变成常规时段。
+     */
+    const extended = range.session === 'extended';
+    const resolution = timeframeOfVela(timeframe as Timeframe);
+    const routerPath = options.router === true && !extended && resolution !== undefined;
+    const common = new URLSearchParams();
+    if (range.from !== undefined) common.set('from', String(range.from));
+    if (range.to !== undefined) common.set('to', String(range.to));
+    common.set('limit', String(limit));
+
+    const url = routerPath
+      ? `${ROUTE_PREFIX}/router/history?${new URLSearchParams({
+        instrument: `${venueId}:${ticker}`,
+        timeframe: resolution,
+      }).toString()}&${common.toString()}`
+      : (() => {
+        const legacy = new URLSearchParams({ ticker, timeframe, limit: String(limit) });
+        if (range.from !== undefined) legacy.set('from', String(range.from));
+        if (range.to !== undefined) legacy.set('to', String(range.to));
+        if (range.session === 'regular' || range.session === 'extended') legacy.set('session', range.session);
+        return `${ROUTE_PREFIX}/data/${encodeURIComponent(venueId)}/bars?${legacy.toString()}`;
+      })();
 
     // provider 是模块级单例,会话 id 只能在这里(请求时)读;写成构造参数会让
     // 页面切换会话后旧 id 一直用下去。
@@ -469,7 +487,14 @@ export function createHostProvider(
     if (body === null) {
       throw new Error('宿主行情响应不是 JSON 对象。');
     }
-    const bars = body['bars'];
+    if (routerPath && body['ok'] !== true) {
+      throw new Error(errorText(body, response.status));
+    }
+    const payload = routerPath ? body['data'] : body;
+    if (payload === null || typeof payload !== 'object') {
+      throw new Error('宿主行情响应不是 JSON 对象。');
+    }
+    const bars = (payload as Record<string, unknown>)['bars'];
     if (!Array.isArray(bars)) {
       throw new Error('宿主行情响应形状不符:缺 bars 数组。');
     }
