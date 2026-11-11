@@ -116,7 +116,7 @@ export function validateManifest(
 
   checkFacetNames(normalized);
   if (Object.keys(normalized.facets).length === 0) {
-    invalid(`venue ${id} 至少要实现一个切面（catalog / history）`);
+    invalid(`venue ${id} 至少要实现一个切面（catalog / history / snapshot / stream / detail）`);
   }
   checkCapsMarkets(normalized, 'catalog', normalized.facets.catalog?.caps.markets, marketKeys);
   checkCapsMarkets(normalized, 'snapshot', normalized.facets.snapshot?.caps.markets, marketKeys);
