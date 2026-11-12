@@ -253,7 +253,7 @@ describe('applyWith', () => {
     });
     await flush();
     const gate = manifests.find((manifest) => manifest.id === 'gate')!;
-    const created = gate.facets.lake!.create(async () => ({ status: 200, body: {} }));
+    const created = gate.facets.lake!.create({ fetchJson: async () => ({ status: 200, body: {} }) });
     const driver = Array.isArray(created) ? created[0]! : created;
     expect(driver.id).toBe('gate');
     expect(driver.marketTypes).toEqual(['inverse', 'linear', 'spot']);
@@ -333,7 +333,7 @@ describe('applyWith', () => {
     });
     await flush();
     const gate = manifests.find((manifest) => manifest.id === 'gate')!;
-    const created = gate.facets.lake!.create(async () => ({ status: 200, body: {} }));
+    const created = gate.facets.lake!.create({ fetchJson: async () => ({ status: 200, body: {} }) });
     const driver = Array.isArray(created) ? created[0]! : created;
     expect(gate.facets.execution!.caps.markets).toEqual(['inverse-btc', 'linear-usdt', 'spot']);
     expect(driver.marketTypes).toHaveLength(3);
