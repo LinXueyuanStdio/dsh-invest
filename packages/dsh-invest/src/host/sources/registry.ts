@@ -142,7 +142,7 @@ function venueInfoOf(
  * @param source - 描述符 + 可选 venue。
  * @returns 只含标量与数组的投影。
  */
-function infoOf(source: SourceRegistration): PluginSourceInfo {
+export function sourceInfoOf(source: SourceRegistration): PluginSourceInfo {
   const { descriptor, venue } = source;
   const { icon: rawIcon, ...rest } = descriptor;
   const icon = sanitizePluginIcon(rawIcon);
@@ -196,7 +196,7 @@ export function createSourceRegistry(): InvestSourcesRegistry {
         }
       }
 
-      const info = infoOf(source);
+      const info = sourceInfoOf(source);
       const entry: Entry = {
         info,
         ...(venue === undefined ? {} : { venue }),
@@ -220,7 +220,7 @@ export function createSourceRegistry(): InvestSourcesRegistry {
     list() {
       return [
         ...[...entries.values()].map((entry) => entry.info),
-        ...projected().map((source) => infoOf(source)),
+        ...projected().map((source) => sourceInfoOf(source)),
       ];
     },
 
