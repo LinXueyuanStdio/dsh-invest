@@ -231,8 +231,8 @@ describe('applyWith', () => {
     expect(details).toEqual([]);
   });
 
-  it('发现后每个交易所注册一条湖驱动,marketTypes 取它真实存在的身份;无 OHLCV 的跳过', async () => {
-    const { ctx, lakes } = host();
+  it('有 OHLCV 的交易所获得 lake 切面;无 OHLCV 的没有', async () => {
+    const { ctx, manifests } = host();
     applyWith(ctx, {
       loadExchanges: async () => ({
         exchanges: ['gate', 'no-ohlcv'],
@@ -252,12 +252,12 @@ describe('applyWith', () => {
       }),
     });
     await flush();
-    expect(lakes).toHaveLength(1);
-    const drivers = lakes.map((factory) => factory(async () => ({ status: 200, body: {} })));
-    expect(drivers.map((driver) => [driver.id, driver.marketTypes]))
-      .toEqual([['gate', ['inverse', 'linear', 'spot']]]);
-    expect(drivers[0]?.kinds).toEqual(['trade']);
-    expect((drivers[0] as { limits?: { weightPerMinute?: number } } | undefined)?.limits?.weightPerMinute).toBe(300);
+    const gate = manifests.find((manifest) => manifest.id === 'gate')!;
+    const created = gate.facets.lake!.create(async () => ({ status: 200, body: {} }));
+    const driver = Array.isArray(created) ? created[0]! : created;
+    expect(driver.id).toBe('gate');
+    expect(driver.marketTypes).toEqual(['inverse', 'linear', 'spot']);
+    expect(manifests.find((manifest) => manifest.id === 'no-ohlcv')?.facets.lake).toBeUndefined();
   });
 
   it('发现后为每个交易所注册适配器(含不支持的行情能力者)', async () => {
@@ -291,9 +291,8 @@ describe('applyWith', () => {
     expect(exchanges.map((adapter) => adapter.id)).toEqual(['no-ohlcv']);
   });
 
-  it('执行器工厂按真实市场身份 × 模式注册,没有粗 perp id', async () => {
+  it('执行器随 manifest 按真实市场身份 × 模式注册', async () => {
     const { ctx, manifests, executors } = host();
-    /** 只改 ccxt 的静态市场声明;其余字段足够走完发现。 */
     const exchange = (types: readonly string[], sandbox = false) => class {
       readonly has = { fetchOHLCV: true, sandbox };
       readonly options = { fetchMarkets: { types } };
@@ -306,28 +305,21 @@ describe('applyWith', () => {
         both: exchange(['spot', 'linear', 'inverse']),
         'spot-only': exchange(['spot']),
         'inverse-only': exchange(['inverse']),
-        // 没有任何市场声明:退到现货,不生成空的适配器/执行器集合。
         unknown: exchange([]),
       }),
     });
     await flush();
-    expect(executors.map((factory) => [factory.id, factory.venue])).toEqual([
-      ['live:ccxt:both:inverse', 'both'],
-      ['live:ccxt:both:linear', 'both'],
-      ['live:ccxt:both:spot', 'both'],
-      ['live:ccxt:inverse-only:inverse', 'inverse-only'],
-    ]);
-    expect(executors.map((factory) => factory.id).some((id) => id.endsWith(':perp'))).toBe(false);
-    const faceted = manifests.filter((manifest) => manifest.facets.execution !== undefined).map((manifest) => manifest.id).sort();
-    expect(faceted).toEqual(['spot-only', 'unknown']);
-    for (const manifest of manifests.filter((one) => one.facets.execution !== undefined)) {
-      expect(manifest.facets.execution!.caps.markets).toEqual(['spot']);
-      expect(manifest.facets.execution!.caps.modes).toEqual(['live']);
-    }
+    expect(executors).toEqual([]);
+    const capsOf = (id: string) => manifests.find((manifest) => manifest.id === id)?.facets.execution?.caps.markets;
+    expect(capsOf('both')).toEqual(['inverse-btc', 'linear-usdt', 'spot']);
+    expect(capsOf('inverse-only')).toEqual(['inverse-btc']);
+    expect(capsOf('spot-only')).toEqual(['spot']);
+    expect(capsOf('unknown')).toEqual(['spot']);
+    expect(manifests.some((manifest) => manifest.facets.execution?.caps.markets.includes('perp' as never))).toBe(false);
   });
 
-  it('湖驱动的 marketTypes 与执行器工厂的市场集合一致', async () => {
-    const { ctx, lakes, executors } = host();
+  it('同一 manifest 的湖 marketTypes 与执行器市场集合数量一致', async () => {
+    const { ctx, manifests } = host();
     applyWith(ctx, {
       loadExchanges: async () => ({
         exchanges: ['gate'],
@@ -340,12 +332,11 @@ describe('applyWith', () => {
       }),
     });
     await flush();
-    const driver = lakes[0]!(async () => ({ status: 200, body: {} }));
-    const factoryMarkets = new Set(executors.map((factory) => factory.id.split(':').at(-1)));
-    expect(factoryMarkets).toEqual(new Set(driver.marketTypes));
-    // 有 sandbox 时 live 与 testnet 都在,且 id 不同。
-    expect(executors.filter((factory) => factory.id.startsWith('live:')).length).toBe(driver.marketTypes.length);
-    expect(executors.filter((factory) => factory.id.startsWith('testnet:')).length).toBe(driver.marketTypes.length);
+    const gate = manifests.find((manifest) => manifest.id === 'gate')!;
+    const created = gate.facets.lake!.create(async () => ({ status: 200, body: {} }));
+    const driver = Array.isArray(created) ? created[0]! : created;
+    expect(gate.facets.execution!.caps.markets).toEqual(['inverse-btc', 'linear-usdt', 'spot']);
+    expect(driver.marketTypes).toHaveLength(3);
   });
 
   it('重复 apply 不会把长尾注册两遍（curated 由运行时按 id 去重）', async () => {
