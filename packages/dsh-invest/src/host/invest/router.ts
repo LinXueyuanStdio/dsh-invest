@@ -42,6 +42,8 @@ export interface HistoryRequest {
   readonly from?: number;
   readonly to?: number;
   readonly limit?: number;
+  /** 常规/扩展时段；缺省 regular。 */
+  readonly session?: 'regular' | 'extended';
 }
 
 /** 历史结果。 */
@@ -125,6 +127,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
           ...(q.from === undefined ? {} : { from: q.from }),
           ...(q.to === undefined ? {} : { to: q.to }),
           ...(q.limit === undefined ? {} : { limit: q.limit }),
+          ...(q.session === undefined ? {} : { session: q.session }),
         });
         return {
           ok: true,
