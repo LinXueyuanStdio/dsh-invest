@@ -109,6 +109,12 @@ test.describe('US 合并推送', () => {
     }
     await page.waitForTimeout(31_000);
 
+    // 保存故事前的设置，结束时恢复（默认代理是后续故事访问公网的前提）。
+    const before = await (await page.request.get(api('/dsh-invest/settings'), { headers })).json() as {
+      settings?: unknown;
+    };
+    const originalSettings = before.settings ?? before;
+
     // 1) 起代理并写进工作区设置：宿主之后的每一条上游 WS 都会经过它。
     const proxy = await startProxy();
     await mkdir(join(workspace, '.dsh-invest'), { recursive: true });
@@ -171,9 +177,15 @@ test.describe('US 合并推送', () => {
       console.log('CONNECT 隧道:', proxy.tunnels.join(', '));
     } finally {
       // 后续故事共用同一工作区；代理关掉后必须把设置恢复，否则它们的出站都会打到死端口。
+      // 工作区设置可能是之前故事留下的 disabled；恢复成宿主环境的 HTTP 代理，
+      // 后续下载/行情故事才能访问公网。
+      const envProxy = process.env['http_proxy'] ?? process.env['HTTP_PROXY'];
+      const restore = envProxy === undefined || envProxy === ''
+        ? originalSettings
+        : { schemaVersion: 1, proxy: { enabled: true, url: envProxy } };
       await page.request.put(api('/dsh-invest/settings'), {
         headers: { ...headers, 'content-type': 'application/json' },
-        data: { schemaVersion: 1, proxy: { enabled: false, url: '' } },
+        data: restore,
       }).catch(() => undefined);
       await proxy.close();
     }

@@ -19,12 +19,15 @@ export default defineConfig({
    */
   projects: [
     /*
-     * 流故事需要一份没有被前面故事改过 session/workspace 的宿主：它把工作区代理
-     * 换成故事代理并断言只有一条上游。放在最前面，和 ccxt 放最后同理。
+     * 下载故事要求空湖且不被其它故事的运行中 Run 占用，放在最前。
+     * 流故事会替换工作区代理；它跑在下载之后，结束时恢复环境代理并停掉 Run。
      */
-    { name: 'stream', testMatch: 'stream/**' },
-    { name: 'main', testIgnore: ['ccxt/**', 'stream/**'] },
-    { name: 'ccxt', testMatch: 'ccxt/**' },
+    { name: 'stream', testMatch: 'stream/**/*.spec.ts' },
+    { name: 'stock-detail', testMatch: 'stock-detail/**/*.spec.ts', testIgnore: '**/10-etf.spec.ts' },
+    { name: 'stock-etf', testMatch: '**/10-etf.spec.ts' },
+    { name: 'download', testMatch: 'download-historical-data/**/*.spec.ts' },
+    { name: 'main', testIgnore: ['ccxt/**', 'stream/**', 'stock-detail/**', 'download-historical-data/**'] },
+    { name: 'ccxt', testMatch: 'ccxt/**/*.spec.ts' },
   ],
   reporter: [
     ['list'],
