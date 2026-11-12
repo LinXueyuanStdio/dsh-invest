@@ -36,8 +36,9 @@ describe('apply', () => {
     // 真实账户必须能给出快照;缺了它核心会报 snapshot-unavailable。
     expect(typeof executor.snapshot).toBe('function');
 
-    expect(exchanges.entries).toHaveLength(1);
-    expect((exchanges.entries[0] as { id: string }).id).toBe('longbridge');
+    expect(exchanges.entries).toHaveLength(0);
+    expect(facet.adapter).toBeDefined();
+    expect(facet.adapter!.id).toBe('longbridge');
   });
 
   it('详情 provider 注册到 investDetails', () => {
@@ -63,7 +64,7 @@ describe('apply', () => {
   it('卸载时撤销全部注册', () => {
     const { ctx, manifests, sources, executors, exchanges, details, disposers } = host();
     apply(ctx);
-    expect(disposers).toHaveLength(3);
+    expect(disposers).toHaveLength(2);
     for (const dispose of disposers) dispose();
     expect(manifests).toEqual([]);
     expect(sources.entries).toEqual([]);
@@ -94,7 +95,7 @@ describe('apply', () => {
     } finally {
       console.warn = warn;
     }
-    expect(messages.length).toBeGreaterThanOrEqual(2);
+    expect(messages.length).toBeGreaterThanOrEqual(1);
     expect(messages.every((message) => message.includes('dsh-invest-provider-longbridge'))).toBe(true);
   });
 });

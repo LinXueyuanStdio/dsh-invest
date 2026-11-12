@@ -65,6 +65,7 @@ export function apply(ctx: InvestHostCtx & CtxLike): void {
         methods: ['createOrder', 'cancelOrder', 'fetchBalance', 'fetchPositions', 'fetchOrders', 'fetchMyTrades'],
       },
       credential: [],
+      adapter: createLongbridgeExchange(),
       create(mode, scope) {
         return {
           ...createLongbridgeExecutor({ fetchOf: fetchOf(scope), now: scope.now }),
@@ -77,9 +78,8 @@ export function apply(ctx: InvestHostCtx & CtxLike): void {
     ctx.effect(() => ctx.invest.provideVenues(longbridgeManifests({}, execution)), 'longbridge:venues');
   }
 
-  // 执行器工厂已走 manifest execution 切面；交易所适配器/详情仍走旧面。
+  // 执行器工厂与交易所适配器都已走 manifest execution 切面；只剩详情。
   registerAll(ctx, {
-    exchange: createLongbridgeExchange(),
     details: [longbridgeDetailProvider()],
   });
 }

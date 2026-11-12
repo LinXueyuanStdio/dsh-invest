@@ -20,6 +20,7 @@ import type { MarketKey } from '../../shared/invest/identity.ts';
 import type { StreamFacet, VenueManifest } from '../../shared/invest/manifest.ts';
 import type { DetailProvider } from '../../shared/detail.ts';
 import type { ExecutorFactory } from '../trading/executors.ts';
+import type { ExchangeAdapter } from '../trading/exchange-registry.ts';
 
 import { projectVenueInfo, type VenueInfo } from '../../shared/invest/projection.ts';
 import { validateManifest, type ExistingVenue, type ValidatedManifest } from '../../shared/invest/validation.ts';
@@ -71,6 +72,8 @@ export interface InvestRuntime {
   lakeFactories(): readonly ManifestLakeFactory[];
   /** `execution` 切面的旧工厂投影；合并进 `investExecutors`。 */
   executorFactories(): readonly ExecutorFactory[];
+  /** `execution.adapter` 的旧适配器投影；合并进 `investExchanges`。 */
+  exchangeAdapters(): readonly ExchangeAdapter[];
   /** 单调递增；任何注册/替换/撤销/释放都 +1，旧表的缓存签名读它。 */
   revision(): number;
   /** 诊断计数。 */
@@ -109,6 +112,8 @@ export interface InvestRuntimeOptions {
   readonly lakeSink?: (factory: ManifestLakeFactory) => () => void;
   /** 把 manifest 的执行器工厂同步进真实 `investExecutors`。 */
   readonly executorSink?: (factory: ExecutorFactory) => () => void;
+  /** 把 manifest 的交易所适配器同步进真实 `investExchanges`。 */
+  readonly exchangeSink?: (adapter: ExchangeAdapter) => () => void;
 }
 
 /** 一条已注册的条目。 */
@@ -122,6 +127,7 @@ interface Entry {
   readonly detail: DetailProvider | undefined;
   readonly lakeFactory: ManifestLakeFactory | undefined;
   readonly executors: readonly ExecutorFactory[];
+  readonly adapter: ExchangeAdapter | undefined;
 }
 
 /**
@@ -307,11 +313,25 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
         executors: manifest.facets.execution === undefined
           ? []
           : projectExecution(manifest, manifest.facets.execution),
+        adapter: manifest.facets.execution?.adapter,
       };
     });
   };
 
   const executorDisposers = new Map<Entry, (() => void)[]>();
+  const adapterDisposers = new Map<Entry, () => void>();
+
+  const attachAdapter = (entry: Entry): void => {
+    if (entry.adapter === undefined || options.exchangeSink === undefined) return;
+    adapterDisposers.set(entry, options.exchangeSink(entry.adapter));
+  };
+
+  const detachAdapter = (entry: Entry): void => {
+    const dispose = adapterDisposers.get(entry);
+    if (dispose === undefined) return;
+    adapterDisposers.delete(entry);
+    dispose();
+  };
 
   const attachExecutors = (entry: Entry): void => {
     const sink = options.executorSink;
@@ -348,6 +368,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
 
   const removeEntry = (entry: Entry): void => {
     if (entries.get(entry.manifest.id) !== entry) return;
+    detachAdapter(entry);
     detachExecutors(entry);
     detachLake(entry);
     entries.delete(entry.manifest.id);
@@ -364,10 +385,12 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
         for (const entry of prepared) {
           attachLake(entry);
           attachExecutors(entry);
+          attachAdapter(entry);
           attached.push(entry);
         }
       } catch (error) {
         for (const entry of attached.reverse()) {
+          detachAdapter(entry);
           detachExecutors(entry);
           detachLake(entry);
         }
@@ -389,6 +412,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
       if (entry === undefined) throw new InvestError('未注册任何 venue', 'invalid-manifest');
       attachLake(entry);
       attachExecutors(entry);
+      attachAdapter(entry);
       entries.set(entry.manifest.id, entry);
       revision += 1;
       let current = entry;
@@ -429,9 +453,12 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
             : projectLake(manifest, manifest.facets.lake),
           executors: manifest.facets.execution === undefined
             ? [] : projectExecution(manifest, manifest.facets.execution),
+          adapter: manifest.facets.execution?.adapter,
         };
         attachLake(replaced);
         attachExecutors(replaced);
+        attachAdapter(replaced);
+        detachAdapter(current);
         detachExecutors(current);
         detachLake(current);
         entries.set(replaced.manifest.id, replaced);
@@ -478,6 +505,10 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
       return [...entries.values()].flatMap((entry) => entry.executors);
     },
 
+    exchangeAdapters() {
+      return [...entries.values()].flatMap((entry) => entry.adapter === undefined ? [] : [entry.adapter]);
+    },
+
     revision() {
       return revision;
     },
@@ -508,6 +539,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
       if (disposed) return;
       disposed = true;
       for (const entry of [...entries.values()]) {
+        detachAdapter(entry);
         detachExecutors(entry);
         detachLake(entry);
       }

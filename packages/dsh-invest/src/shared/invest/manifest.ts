@@ -18,6 +18,7 @@ import type { ExchangeCredentialField } from '../exchanges.ts';
 import type { ExecutionMode } from '../trading/types.ts';
 /* type-only：执行器契约仍在 host，等 shared 化后再撤掉这条依赖。 */
 import type { ExecutorScope, TradingExecutor } from '../../host/trading/executors.ts';
+import type { ExchangeAdapter } from '../../host/trading/exchange-registry.ts';
 import type { LocalizedText } from '../locale.ts';
 import type {
   DepthSnapshot,
@@ -229,6 +230,8 @@ export interface ExecutionCaps {
 export interface ExecutionFacet {
   readonly caps: ExecutionCaps;
   readonly credential: readonly ExchangeCredentialField[];
+  /** 凭据/探针/账户卡；与执行器工厂一起构成一个交易 venue。 */
+  readonly adapter?: ExchangeAdapter;
   create(mode: ExecutionMode, scope: ExecutorScope): TradingExecutor;
 }
 

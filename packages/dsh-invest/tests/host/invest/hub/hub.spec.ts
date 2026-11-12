@@ -153,7 +153,9 @@ describe('InvestHub', () => {
     };
     const hub = createInvestHub({ streamOf: () => wrapped, port: {} as never, schedule: () => () => {}, openSocket });
     await hub.subscribe('x', spec('t1'), { push: () => {} });
-    expect(seen).toBe(openSocket);
+    expect(typeof seen).toBe('function');
+    await (seen as (url: string, opts?: { workspace?: string }) => Promise<unknown>)('wss://x', { workspace: 'ws' });
+    expect(openSocket).toHaveBeenCalledWith('wss://x', { workspace: 'ws' });
     await hub.dispose();
   });
 

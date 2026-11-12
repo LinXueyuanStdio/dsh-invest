@@ -116,7 +116,7 @@ import { createHostApproval } from './host/trading/approval.ts';
 import type { ApprovalBroker } from './host/trading/actions.ts';
 import { createExecutorRegistry, createLazyExecutorRegistry, type ExecutorFactory, type ExecutorRegistry, type ExecutorScope, type PaperBar, type PaperFundingRecord, type PaperInstrument } from './host/trading/executors.ts';
 import { createExchangeService, type ExchangeService } from './host/trading/exchanges.ts';
-import { createExchangeRegistry, type InvestExchanges } from './host/trading/exchange-registry.ts';
+import { createExchangeRegistry, type ExchangeAdapter, type InvestExchanges } from './host/trading/exchange-registry.ts';
 import type { TradingAccount, TradingRun } from './shared/trading/index.ts';
 import { createEgressFetch, type EgressFetch } from './host/feed/egress.ts';
 import type { WakeupSink } from './host/trading/admission.ts';
@@ -2060,6 +2060,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    */
   let lakeVenuesForManifests: ((factory: ManifestLakeFactory) => () => void) | undefined;
   let executorSinkForManifests: ((factory: ExecutorFactory) => () => void) | undefined;
+  let exchangeSinkForManifests: ((adapter: ExchangeAdapter) => () => void) | undefined;
   const investRuntime = createInvestRuntime({
     taken: () => sourceRegistry.directEntries(),
     lakeSink: (factory) => {
@@ -2069,6 +2070,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     executorSink: (factory) => {
       if (executorSinkForManifests === undefined) throw new Error('执行器注册面尚未就绪');
       return executorSinkForManifests(factory);
+    },
+    exchangeSink: (adapter) => {
+      if (exchangeSinkForManifests === undefined) throw new Error('交易所注册面尚未就绪');
+      return exchangeSinkForManifests(adapter);
     },
   });
   /*
@@ -2215,6 +2220,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   /** 交易所适配器:核心不内置任何实现,全部由插件 `ctx.investExchanges` 注册。 */
   const exchangeRegistry = createExchangeRegistry();
   executorSinkForManifests = (factory) => tradingExecutors.registerFactory(factory);
+  exchangeSinkForManifests = (adapter) => exchangeRegistry.register(adapter);
   /*
    * 行情湖驱动表:核心不内置任何交易所。插件注册进同一张表,所以「晚到」的驱动
    * 在湖运行时下一次取数时就生效(registry 是活引用,不是快照)。
