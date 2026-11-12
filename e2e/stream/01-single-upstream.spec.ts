@@ -93,6 +93,22 @@ test.describe('US 合并推送', () => {
     const workspace = process.env.DSH_E2E_WORKSPACE ?? '';
     expect(workspace).not.toBe('');
 
+    /*
+     * 前面的故事可能留下仍在运行的 Run；盯盘订阅会一直占着 binance 的 Hub slot，
+     * 而 slot 会按 workspace 复用旧连接（旧代理）。先停掉它们并等宽限期过去，
+     * 否则本故事拿到的不是自己新建的代理连接。
+     */
+    const base = process.env['DSH_E2E_URL'] ?? '';
+    const api = (path: string): string => new URL(path, base).toString();
+    const headers = { 'x-dsh-invest-workspace': workspace };
+    const stateResponse = await page.request.get(api('/dsh-invest/trading/state'), { headers });
+    const state = await stateResponse.json() as { runs?: Array<{ id?: string; status?: string }> };
+    for (const run of state.runs ?? []) {
+      if (run.id === undefined || run.status !== 'running') continue;
+      await page.request.post(api(`/dsh-invest/trading/runs/${encodeURIComponent(run.id)}/stop`), { headers });
+    }
+    await page.waitForTimeout(31_000);
+
     // 1) 起代理并写进工作区设置：宿主之后的每一条上游 WS 都会经过它。
     const proxy = await startProxy();
     await mkdir(join(workspace, '.dsh-invest'), { recursive: true });
