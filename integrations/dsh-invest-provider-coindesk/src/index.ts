@@ -11,12 +11,15 @@
  * @module dsh-invest-provider-coindesk
  */
 
+import type { InvestHostCtx } from 'dsh-invest';
 import { coindeskDetailProvider } from './host/detail.ts';
 import { PLUGIN_NAME } from './shared/descriptor.ts';
-import { registerAll, type CtxLike } from './shared/register.ts';
 
 /** 插件名(宿主 loader 诊断用)。 */
 export const name = PLUGIN_NAME;
+
+/** 只依赖投资注册面。 */
+export const inject = ['invest'];
 
 /**
  * 插件入口。
@@ -25,6 +28,7 @@ export const name = PLUGIN_NAME;
  * 上,只是不贡献资讯。
  * @param ctx - 宿主插件 context。
  */
-export function apply(ctx: CtxLike): void {
-  registerAll(ctx, { details: [coindeskDetailProvider()] });
+export function apply(ctx: InvestHostCtx): void {
+  const provider = coindeskDetailProvider();
+  ctx.effect(() => ctx.invest.provideDetail(provider), 'coindesk:detail');
 }

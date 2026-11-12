@@ -68,6 +68,9 @@ export interface InvestRuntime {
   streamIds(): readonly string[];
   /** `detail` 切面的旧 provider 投影；合并进 `investDetails`。 */
   detailProviders(): readonly DetailProvider[];
+  /** venue 无关的 detail provider（新闻源）注册；与 manifest detail 合并。 */
+  provideDetail(provider: DetailProvider): () => void;
+  detailExtras(): readonly DetailProvider[];
   /** `lake` 切面的旧工厂投影；合并进 `investLakeVenues`。 */
   lakeFactories(): readonly ManifestLakeFactory[];
   /** `execution` 切面的旧工厂投影；合并进 `investExecutors`。 */
@@ -85,7 +88,7 @@ export interface InvestRuntime {
 }
 
 /** provider 能看到的注册面。 */
-export type InvestSeam = Pick<InvestRuntime, 'provideVenue' | 'provideVenues' | 'venues' | 'features'>;
+export type InvestSeam = Pick<InvestRuntime, 'provideVenue' | 'provideVenues' | 'venues' | 'features' | 'provideDetail'>;
 
 /** provider 的上下文切面（静态 `inject = ['invest']`）。 */
 export interface InvestHostCtx {
@@ -320,6 +323,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
 
   const executorDisposers = new Map<Entry, (() => void)[]>();
   const adapterDisposers = new Map<Entry, () => void>();
+  const detailExtras = new Map<string, DetailProvider>();
 
   const attachAdapter = (entry: Entry): void => {
     if (entry.adapter === undefined || options.exchangeSink === undefined) return;
@@ -495,6 +499,20 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
 
     detailProviders() {
       return [...entries.values()].flatMap((entry) => entry.detail === undefined ? [] : [entry.detail]);
+    },
+
+    provideDetail(provider) {
+      if (detailExtras.has(provider.id)) throw new Error(`detail provider '${provider.id}' 已经注册过了`);
+      detailExtras.set(provider.id, provider);
+      revision += 1;
+      return () => {
+        if (!detailExtras.delete(provider.id)) return;
+        revision += 1;
+      };
+    },
+
+    detailExtras() {
+      return [...detailExtras.values()];
     },
 
     lakeFactories() {

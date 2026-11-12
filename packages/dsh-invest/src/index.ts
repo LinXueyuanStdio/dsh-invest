@@ -2138,7 +2138,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const directDetails = createDetailRegistry({ warn: (message) => console.warn(`[dsh-invest] ${message}`) });
   const detailRegistry = createMergedDetailRegistry({
     direct: directDetails,
-    extra: () => investRuntime.detailProviders(),
+    extra: () => [...investRuntime.detailProviders(), ...investRuntime.detailExtras()],
     extraRevision: () => investRuntime.revision(),
   });
   provideDetails(ctx, detailRegistry);
