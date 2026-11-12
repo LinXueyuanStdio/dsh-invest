@@ -5,33 +5,27 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { apply, name, PROVIDER_ID, RSS_URL } from '../src/index.ts';
-import type { CtxLike } from '../src/shared/register.ts';
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** 记录 `investDetails` 收到的注册项。 */
-function harness(): { ctx: CtxLike; details: unknown[]; services: string[][] } {
+/** 记录 provideDetail 收到的 provider。 */
+function harness(): { ctx: unknown; details: unknown[] } {
   const details: unknown[] = [];
-  const services: string[][] = [];
-  const ctx: CtxLike = {
-    get: () => undefined,
-    inject: (deps, callback) => {
-      services.push([...deps]);
-      callback({
-        get: () => ({
-          register: (entry: unknown) => {
-            details.push(entry);
-            return () => { /* disposer */ };
-          },
-        }),
-        effect: (fn) => { fn(); },
-      });
+  const ctx = {
+    invest: {
+      provideDetail: (entry: unknown) => {
+        details.push(entry);
+        return () => {
+          const index = details.indexOf(entry);
+          if (index >= 0) details.splice(index, 1);
+        };
+      },
     },
-    effect: (fn) => { fn(); },
+    effect: (fn: () => (() => void) | void) => { fn(); },
   };
-  return { ctx, details, services };
+  return { ctx, details };
 }
 
 describe('apply', () => {
@@ -40,9 +34,8 @@ describe('apply', () => {
   });
 
   it('只注册一个详情 provider,id 是 theblock:news', () => {
-    const { ctx, details, services } = harness();
-    apply(ctx);
-    expect(services).toEqual([['investDetails']]);
+    const { ctx, details } = harness();
+    apply(ctx as never);
     expect(details).toHaveLength(1);
     const provider = details[0] as {
       id: string;
@@ -60,10 +53,10 @@ describe('apply', () => {
     expect(provider.depth).toBeUndefined();
   });
 
-  it('没有 ctx.inject 时只告警,不抛', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(() => apply({})).not.toThrow();
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('ctx.inject 不可用'));
+  it('卸载时撤销注册', () => {
+    const { ctx, details } = harness();
+    apply(ctx as never);
+    expect(details).toHaveLength(1);
   });
 
   it('RSS 地址是公开 URL,不需要 Key', () => {

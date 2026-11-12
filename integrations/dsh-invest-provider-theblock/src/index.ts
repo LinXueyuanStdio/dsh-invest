@@ -14,9 +14,9 @@
  * @module dsh-invest-provider-theblock
  */
 
+import type { InvestHostCtx } from 'dsh-invest';
 import { theBlockNewsProvider } from './host/detail.ts';
 import { PLUGIN_NAME } from './shared/descriptor.ts';
-import { registerDetails, type CtxLike } from './shared/register.ts';
 
 export { theBlockNewsProvider } from './host/detail.ts';
 export type { ParsedTheBlockNews, TheBlockDetailOptions } from './host/detail.ts';
@@ -45,6 +45,9 @@ export const name = PLUGIN_NAME;
  * 启动链拖下去。
  * @param ctx - 宿主插件 context。
  */
-export function apply(ctx: CtxLike): void {
-  registerDetails(ctx, [theBlockNewsProvider()]);
+export const inject = ['invest'];
+
+export function apply(ctx: InvestHostCtx): void {
+  const provider = theBlockNewsProvider();
+  ctx.effect(() => ctx.invest.provideDetail(provider), 'theblock:detail');
 }

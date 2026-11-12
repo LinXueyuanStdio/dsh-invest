@@ -108,7 +108,7 @@ import { createMarketStreams } from './host/feed/market-stream.ts';
 import { createLiveRegistry } from './host/feed/live-registry.ts';
 import { MARKET_STREAM_PATH } from './shared/market-stream.ts';
 import { DETAIL_STREAM_PATH } from './shared/detail-stream.ts';
-import type { DetailConnect, InvestDetailsRegistry } from './shared/detail.ts';
+import type { DetailConnect } from './shared/detail.ts';
 import { selectSignalPlot } from './host/trading/signal-script.ts';
 import { handleTradingRoute } from './host/trading/routes.ts';
 import { createAgentWakeup } from './host/trading/wakeup.ts';
@@ -1993,22 +1993,6 @@ function provideSources(ctx: HostCtx, sources: ReturnType<typeof createSourceReg
   }
 }
 
-/**
- * 把标的详情注册表提供出去。与 investSources 同一条纪律：已提供时告警并跳过。
- * @param ctx - 宿主上下文。
- * @param registry - 详情 provider 注册表。
- */
-function provideDetails(ctx: HostCtx, registry: InvestDetailsRegistry): void {
-  if (typeof ctx.provide !== 'function') {
-    console.warn('[dsh-invest] ctx.provide 不可用,investDetails 未提供(详情 provider 无法注册)。');
-    return;
-  }
-  try {
-    ctx.provide('investDetails', registry);
-  } catch (error) {
-    console.warn(`[dsh-invest] investDetails 未提供(可能已被提供):${describeError(error)}`);
-  }
-}
 
 /**
  * 把自选 host 服务提供出去。
@@ -2141,7 +2125,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     extra: () => [...investRuntime.detailProviders(), ...investRuntime.detailExtras()],
     extraRevision: () => investRuntime.revision(),
   });
-  provideDetails(ctx, detailRegistry);
   /*
    * 宿主动作注册表:先建、先提供。子插件(自选/交易/数据源)把能力注册进来,
    * agent 侧只有一个 `invest_action` 工具,靠 `list_actions` 在运行期发现它们 ——
