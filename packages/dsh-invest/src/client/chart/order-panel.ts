@@ -99,6 +99,18 @@ export function defaultAccountFor(
 }
 
 /**
+ * 面板可选的账户：真实账户 + 每条 Run 的 paper 账户。
+ *
+ * paper 不再是全局账户：它随 Run 生成，只出现在 `/trading/state.paperAccounts`，
+ * 而图表随手单仍要能把它选成执行目标。
+ * @param snapshot - 交易状态快照。
+ * @returns 账户列表（真实在前，paper 在后）。
+ */
+export function accountItemsOf(snapshot: TradingState): readonly TradingAccount[] {
+  return [...snapshot.accounts.items, ...(snapshot.paperAccounts ?? [])];
+}
+
+/**
  * Manual Run 所属 strategy 的 slug。
  *
  * 用账户 id 派生,一个账户一条;它同时也是恢复时找回 Manual Run 的键。
@@ -1727,7 +1739,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       /* v8 ignore next -- 卸载后落地的一次读取不再画。 */
       if (destroyed) return;
       state = next;
-      accounts = next.accounts.items;
+      accounts = accountItemsOf(next);
       accountId = accountTouched && accounts.some((item) => item.id === accountId)
         ? accountId
         : defaultAccountFor(accounts, currentSymbol)?.id;
@@ -1772,7 +1784,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     if (account === undefined) throw new Error('account-not-found');
     let next = await api.readState();
     state = next;
-    accounts = next.accounts.items;
+    accounts = accountItemsOf(next);
     const sessionRun = sessionId === undefined
       ? undefined
       : next.runs.find((item) => item.sessionId === sessionId && accountIdOfRun(item) === account.id);
@@ -1806,7 +1818,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       }
       next = await api.readState();
       state = next;
-      accounts = next.accounts.items;
+      accounts = accountItemsOf(next);
       strategy = next.strategies.items.find((item) => item.slug === slug);
       if (strategy === undefined) throw new Error('strategy-not-found');
     }
@@ -1830,7 +1842,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     });
     next = await api.readState();
     state = next;
-    accounts = next.accounts.items;
+    accounts = accountItemsOf(next);
     return await api.startRun(created.id);
   }
 

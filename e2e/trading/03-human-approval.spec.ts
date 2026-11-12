@@ -1,27 +1,23 @@
 /**
  * 用户故事 3：human-approval 下，下单先停下来等人。
  *
- * 行为轨迹：设置 → 交易账户建 paper 账户 → 关设置 → 图表钱包进交易
- * → 建 Strategy/Run（human-approval）→ 启动 → 下单 → 看到「等待确认」
- * → 点「批准」→ 订单提交 → 面包屑 inbox 的审计里留下审批记录。
+ * 行为轨迹：进交易 → 建 Strategy/Run（human-approval，paper 执行器 + 起始资金）
+ * → 启动 → 下单 → 看到「等待确认」→ 点「批准」→ 订单提交 → 面包屑 inbox 的
+ * 审计里留下审批记录。
  */
 
 import { expect, test } from '@playwright/test';
 import {
-  acknowledgeManualRisk, addAccountAndAttach, closeSettings, createPaperAccount, createStrategy, createRun,
-  enterTrading, openInbox, openManualOrder, openTrading, selectRun, startRun, unique,
+  acknowledgeManualRisk, attachStrategy, createStrategy, createRun,
+  openInbox, openManualOrder, openTrading, selectRun, startRun, unique,
 } from './helpers.ts';
 
 test.describe('US-3 人工审批', () => {
   test('下单暂停，批准后继续', async ({ page }, testInfo) => {
-    await openTrading(page, { accounts: true });
-    const account = await createPaperAccount(page, 'E2E Approval');
-    await closeSettings(page);
-
-    await enterTrading(page);
+    await openTrading(page);
     const strategy = await createStrategy(page, unique('e2e-pf'), 'E2E Approval');
-    await addAccountAndAttach(page, strategy, account);
-    await createRun(page, 'E2E Approval Run', 'human-approval');
+    await attachStrategy(page, strategy);
+    await createRun(page, 'E2E Approval Run', 'human-approval', { executorId: 'paper:binance:spot', cash: '10000' });
     await startRun(page);
     await selectRun(page, 'E2E Approval Run');
 

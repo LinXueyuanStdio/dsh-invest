@@ -2,21 +2,18 @@
  * 用户故事 7:策略详情里跑一次真实回测,结果落成一条 Run 并能再次打开。
  *
  * 策略由**新建向导**创建,但账户不绑在策略上(见 ui.md 0.2.1):回测只校验策略
- * 自己的数据源;执行账户在「运行新实例」弹窗里选。
+ * 自己的数据源;它没有执行账户,paper 账户由每条 Run 自己带。
  *
  * 行情用 Playwright route 替身(测试环境不保证能出网),但引擎发现、回测执行、
  * Run 持久化与结果渲染都走真实 HTTP/后端。
  */
 
 import { expect, test } from '@playwright/test';
-import { closeSettings, createPaperAccount, enterTrading, openTrading, unique } from './helpers.ts';
+import { openTrading, unique } from './helpers.ts';
 
 test.describe('US-7 策略回测', () => {
   test('跑完回测后关闭弹窗,从策略详情重新打开这条 Run 仍能看到期末权益', async ({ page }, testInfo) => {
-    await openTrading(page, { accounts: true });
-    const account = await createPaperAccount(page);
-    await closeSettings(page);
-    await enterTrading(page);
+    await openTrading(page);
 
     // enterTrading 会停在旧的平铺工作区;向导与列表都在新策略列表上。
     await page.locator('.dsh-invest-workspace-legacy-bar button').click();
@@ -80,15 +77,10 @@ test.describe('US-7 策略回测', () => {
     const dialog = page.getByRole('dialog', { name: /运行|Run|回测|Backtest/i });
     await expect(dialog).toBeVisible();
     await expect(dialog.locator('[data-mode="live"]')).toHaveAttribute('aria-pressed', 'true');
-    // 工作区里可能有别的故事留下的账户:显式选中本故事创建的那个。
-    const accountChip = dialog.locator(`.dsh-invest-run-account[data-account="${account}"]`);
-    await expect(accountChip).toBeVisible({ timeout: 15_000 });
-    await accountChip.click();
-    await expect(accountChip).toHaveAttribute('data-active', 'true');
     await dialog.locator('[data-mode="backtest"]').click();
     await expect(dialog.locator('[data-mode="backtest"]')).toHaveAttribute('aria-pressed', 'true');
 
-    // 数据源/账户来自策略配置,弹窗里不再重新选择;开始按钮在 footer。
+    // 数据源/标的是来自策略配置,弹窗里不再重新选择;回测没有执行账户。开始按钮在 footer。
     await dialog.locator('.dsh-invest-run-start').click();
 
     // 回测成功后弹窗关闭,页面直接打开刚建出来的 Run。

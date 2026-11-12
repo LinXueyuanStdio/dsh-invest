@@ -1,9 +1,10 @@
 /**
  * 用户故事 12:策略详情(P2)的版式、工具条与窄屏降级。
  *
- * 轨迹:建 paper 账户 → 管理工作区建 Strategy/Run → 返回策略列表 → 点策略名 →
- * 截图 → 核对规格:第一行是 Runs 表、下面 GitHub 式两栏(窄面板退回单栏)、
- * 右栏 About 里有 Configuration 与 Hard limits、文件表列是 Name/Size/Updated。
+ * 轨迹:进交易 → 管理工作区建 Strategy/Run（paper 执行器 + 起始资金）→ 返回策略
+ * 列表 → 点策略名 → 截图 → 核对规格:第一行是 Runs 表、下面 GitHub 式两栏
+ * (窄面板退回单栏)、右栏 About 里有 Configuration 与 Hard limits、文件表列是
+ * Name/Size/Updated。
  *
  * 窄屏不是「把视口改小」:交易页住在右侧栏里,宽度由侧栏拖拽决定,视口一毫米
  * 都没动。所以这里直接改插件根节点的宽度,让容器查询真正生效,再截图与量边界。
@@ -11,8 +12,7 @@
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
-  addAccountAndAttach, closeSettings, createPaperAccount, createStrategy, createRun,
-  enterTrading, openTrading, unique,
+  attachStrategy, createStrategy, createRun, openTrading, unique,
 } from './helpers.ts';
 
 /** 把插件根节点固定成指定宽度;容器查询读的是它,不是视口。 */
@@ -98,15 +98,12 @@ async function expectFits(page: Page, width: number): Promise<Layout> {
 
 test.describe('US-12 策略详情', () => {
   test('第一行 Runs,下面是 GitHub 两栏,About 合并 Configuration 与 Hard limits', async ({ page }, testInfo) => {
-    await openTrading(page, { accounts: true });
-    const account = await createPaperAccount(page);
-    await closeSettings(page);
-    await enterTrading(page);
+    await openTrading(page);
 
     const name = unique('Detail Strategy');
     const strategy = await createStrategy(page, unique('e2e-detail'), name);
-    await addAccountAndAttach(page, strategy, account);
-    await createRun(page, 'Detail Run', 'human-approval');
+    await attachStrategy(page, strategy);
+    await createRun(page, 'Detail Run', 'human-approval', { executorId: 'paper:binance:spot', cash: '10000' });
     await page.locator('.dsh-invest-workspace-legacy-bar button').click();
 
     const list = page.locator('.dsh-invest-strategy-list');

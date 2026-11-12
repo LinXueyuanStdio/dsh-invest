@@ -7,7 +7,7 @@
 
 import { expect, test } from '@playwright/test';
 import {
-  addAccountAndAttach, closeSettings, createRun, createStrategy, enterTrading,
+  attachStrategy, closeSettings, createRun, createStrategy, enterTrading,
   openExchangeTab, openManualOrder, openTradingAccounts, selectRun,
 } from '../trading/helpers.ts';
 
@@ -49,7 +49,9 @@ test.describe('CCXT 账户下单', () => {
     await closeSettings(page);
     await enterTrading(page);
     const strategy = await createStrategy(page, `e2e-ccxt-${Date.now().toString(36)}`, 'E2E CCXT Strategy');
-    await addAccountAndAttach(page, strategy, accountId);
+    await attachStrategy(page, strategy);
+    // 真实账户（CCXT gate 的两张派生卡）在 Run 表单里选；paper 才有 run-paper-executor。
+    await page.getByTestId('run-account').selectOption(accountId);
     await createRun(page, 'E2E CCXT Run', 'full-access');
     await page.getByRole('button', { name: /^(Open|打开)$/i }).last().click({ timeout: 15_000 });
     await expect(page.getByTestId('run-start')).toBeVisible({ timeout: 15_000 });

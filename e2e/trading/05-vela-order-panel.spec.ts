@@ -1,14 +1,15 @@
 import { expect, test } from '@playwright/test';
-import { closeSettings, createPaperAccount, openChart, unique } from './helpers.ts';
+import { createPaperRun, openChart, unique } from './helpers.ts';
 
 /**
  * 用户故事 6：Vela 侧栏的下单面板。
  *
- * 行为轨迹：图表 → 顶部面板组的「订单」→ 空态给出连接入口 → 设置里建 paper 账户
- * → 回图表刷新面板 → 填限价/数量 → 提交 → 状态行说订单已提交。
+ * 行为轨迹：图表 → 顶部面板组的「订单」→ 空态给出连接入口（或已有账户时直接
+ * 列出）→ 在交易页把 paper Run（执行器 + 起始资金）建起来并启动 → 回图表刷新
+ * 面板 → 选中该 Run 的 paper 账户 → 填限价/数量 → 提交 → 状态行说订单已提交。
  *
- * 这是唯一一条走「没有会话 Run 时自动维护 Manual Run」的端到端故事：面板不要求
- * 用户先去交易页建 Run，但订单仍然落在真实的风控/审计/journal 链上。
+ * paper 不再是全局账户：面板列出的是 `state.paperAccounts` 里每条 Run 的隐藏账本，
+ * 所以下单前必须先有一条 paper Run。
  */
 test('Vela 侧栏下单面板:空态、连账户、随手单提交', async ({ page }, testInfo) => {
   await openChart(page);
@@ -36,12 +37,13 @@ test('Vela 侧栏下单面板:空态、连账户、随手单提交', async ({ pa
   await page.keyboard.press('Escape');
   await expect(panel.getByTestId('order-panel-advanced-menu')).toBeHidden();
 
-  const accountId = await createPaperAccount(page, unique('E2E Vela Order'));
-  await closeSettings(page);
+  const accountId = await createPaperRun(page, unique('E2E Vela Order'));
+  await openChart(page);
   if (!(await panel.isVisible().catch(() => false))) await toggle.click();
   await panel.getByTestId('order-panel-refresh').click();
   // 只有一个账户时,面板把它显示在副标题里,没有下拉可切;多账户才出现下拉。
   if (await accountSelect.isVisible().catch(() => false)) {
+    await expect(accountSelect.locator(`option[value="${accountId}"]`)).toHaveCount(1, { timeout: 20_000 });
     await accountSelect.selectOption(accountId);
   }
   await panel.getByTestId('order-panel-price').fill('100');

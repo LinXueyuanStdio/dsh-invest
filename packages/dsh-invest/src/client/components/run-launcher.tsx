@@ -169,7 +169,7 @@ export function RunLauncher({ t, api, strategy, accounts: providedAccounts, mode
   const to = instantOf(endDate, true);
   const datesOk = from !== undefined && to !== undefined && to > from;
   const cashOk = Number(cash) > 0;
-  const canRun = engine !== undefined && account !== undefined && instrument !== undefined
+  const canRun = engine !== undefined && instrument !== undefined
     && api.readBars !== undefined
     && (api.runBacktestAsRun !== undefined || api.runBacktest !== undefined)
     && datesOk && cashOk;
@@ -209,15 +209,12 @@ export function RunLauncher({ t, api, strategy, accounts: providedAccounts, mode
     ...(sources.length === 0
       ? [{ id: 'source' as const, ok: false, note: t('trading.run.check.noSource') }]
       : sources.map((entry) => ({ id: 'source' as const, ok: engine !== undefined, note: entry }))),
-    ...(hasTarget
-      ? [{ id: 'account' as const, ok: true, note: paperTarget ? paperSelected.map((item) => item.id).join(', ') : account!.label }]
-      : [{ id: 'account' as const, ok: false, note: t('trading.run.check.noAccount') }]),
     { id: 'instrument', ok: instrument !== undefined, note: instrument ?? t('trading.run.check.noInstrument') },
     { id: 'range', ok: datesOk, note: datesOk ? `${startDate} → ${endDate}` : t('trading.backtest.badRange') },
   ];
 
   async function runBacktest(): Promise<void> {
-    if (!canRun || engine === undefined || instrument === undefined || account === undefined || from === undefined || to === undefined) return;
+    if (!canRun || engine === undefined || instrument === undefined || from === undefined || to === undefined) return;
     setBusy(true);
     setError(undefined);
     setResult(undefined);

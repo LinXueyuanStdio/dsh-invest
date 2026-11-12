@@ -8,25 +8,17 @@
 
 import { expect, test } from '@playwright/test';
 import {
-  addAccountAndAttach, closeSettings, createPaperAccount, createStrategy, createRun,
-  enterTrading, openRunLogTab, openTrading, placePaperOrder, selectRun, startRun, unique,
+  attachStrategy, createStrategy, createRun, enterTrading, openRunLogTab, openTrading,
+  placePaperOrder, selectRun, startRun, unique,
 } from './helpers.ts';
 
 test.describe('US-2 paper Run 下单闭环', () => {
   test('创建、启动、成交，并在日志时间线留下证据', async ({ page }, testInfo) => {
-    await openTrading(page, { accounts: true });
-    const account = await createPaperAccount(page);
-    const accountRow = page.locator('.dsh-invest-account-row').filter({ hasText: account }).first();
-    await accountRow.getByRole('button', { name: /编辑账户|Edit account/i }).click();
-    await expect(page.locator('.dsh-invest-account-dialog')).toBeVisible();
-    await page.screenshot({ path: testInfo.outputPath('us2-edit-account.png'), fullPage: true });
-    await page.locator('.dsh-invest-account-dialog').locator('.dsh-invest-account-cancel').click();
-    await closeSettings(page);
-
-    await enterTrading(page);
+    // paper 账户是 **per-Run** 的执行目标，不再有交易账户页的 paper 提供商。
+    await openTrading(page);
     const strategy = await createStrategy(page, unique('e2e-pf'), 'E2E Strategy');
-    await addAccountAndAttach(page, strategy, account);
-    await createRun(page, 'E2E Paper Run', 'full-access');
+    await attachStrategy(page, strategy);
+    await createRun(page, 'E2E Paper Run', 'full-access', { executorId: 'paper:binance:spot', cash: '10000' });
     await startRun(page);
     await selectRun(page, 'E2E Paper Run');
     await placePaperOrder(page);
@@ -49,6 +41,5 @@ test.describe('US-2 paper Run 下单闭环', () => {
     await expect(page.getByTestId('feed-tab-activity')).toHaveCount(0);
 
     await page.screenshot({ path: testInfo.outputPath('us2-paper-order.png'), fullPage: true });
-    expect(account).toContain('e2e-paper');
   });
 });

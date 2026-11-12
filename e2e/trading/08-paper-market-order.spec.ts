@@ -1,11 +1,12 @@
 import { expect, test } from '@playwright/test';
-import { closeSettings, createPaperAccount, openChart, unique } from './helpers.ts';
+import { createPaperRun, openChart, unique } from './helpers.ts';
 
 /**
  * 用户故事：paper 账户通过 Vela 面板下市价单。
  *
  * 市价的价格来自图表最近一根 bar；面板不要求用户再填限价，提交时把
- * referencePrice 交给 host，由 paper 执行器按参考价成交。
+ * referencePrice 交给 host，由 paper 执行器按参考价成交。paper 账户属于 Run，
+ * 所以先在交易页建一条带执行器/起始资金的 paper Run，再回图表从面板选它。
  */
 test('paper 账户通过 Vela 面板下市价单', async ({ page }, testInfo) => {
   await openChart(page);
@@ -15,12 +16,15 @@ test('paper 账户通过 Vela 面板下市价单', async ({ page }, testInfo) =>
   if (!(await panel.isVisible().catch(() => false))) await toggle.click();
   await expect(panel).toBeVisible({ timeout: 20_000 });
 
-  const accountId = await createPaperAccount(page, unique('E2E Market'));
-  await closeSettings(page);
+  const accountId = await createPaperRun(page, unique('E2E Market'));
+  await openChart(page);
   if (!(await panel.isVisible().catch(() => false))) await toggle.click();
   await panel.getByTestId('order-panel-refresh').click();
   const accountSelect = panel.getByTestId('order-panel-account');
-  if (await accountSelect.isVisible().catch(() => false)) await accountSelect.selectOption(accountId);
+  if (await accountSelect.isVisible().catch(() => false)) {
+    await expect(accountSelect.locator(`option[value="${accountId}"]`)).toHaveCount(1, { timeout: 20_000 });
+    await accountSelect.selectOption(accountId);
+  }
 
   const market = panel.getByTestId('order-panel-market');
   await expect(market).toBeEnabled({ timeout: 20_000 });

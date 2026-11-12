@@ -341,9 +341,8 @@ describe('RunLauncher', () => {
     await toBacktest(view);
     expect(view.query('[data-check="engine"]')?.getAttribute('data-ok')).toBe('true');
     expect(view.query('[data-check="engine"]')?.textContent).toContain('Built-in spot');
-    // 数据源/账户/标的都来自策略;右侧没有重新选择的控件。
+    // 数据源/标的都来自策略;右侧没有重新选择的控件。回测不把账户作为执行目标。
     expect(view.query('[data-check="source"]')?.textContent).toContain('BINANCE');
-    expect(view.query('[data-check="account"]')?.textContent).toContain('Binance testnet');
     expect(view.query('[data-check="instrument"]')?.getAttribute('data-ok')).toBe('true');
     expect(view.query('[data-check="range"]')?.getAttribute('data-ok')).toBe('true');
     expect(view.query('[data-check="source"] select')).toBeNull();
@@ -570,16 +569,15 @@ describe('RunLauncher', () => {
     negative.unmount();
   });
 
-  test('explains missing sources and accounts in the validation list', async () => {
+  test('explains missing sources and instrument in the validation list', async () => {
     const bare = strategyOf({ dataProviderIds: [], accounts: [], strategy: { id: 'p1', riskRuleConfig: { limits: { symbolAllowlist: [] } } } });
     const view = mountDialog(<RunLauncher t={t} api={api({ async listBacktestEngines() { return []; } })} strategy={bare} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
     await toBacktest(view);
     expect(view.text()).toContain('trading.run.check.noSource');
-    expect(view.text()).toContain('trading.run.check.noAccount');
     expect(view.text()).toContain('trading.run.check.noInstrument');
     expect(view.query('[data-check="source"]')?.getAttribute('data-ok')).toBe('false');
-    expect(view.query('[data-check="account"]')?.getAttribute('data-ok')).toBe('false');
+    expect(view.query('[data-check="account"]')).toBeNull();
     view.unmount();
   });
 
