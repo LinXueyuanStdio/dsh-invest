@@ -86,7 +86,7 @@ export function ccxtSymbolGrammar(market: string): SymbolGrammar {
   if (market === 'spot') {
     return { matches: (ticker) => !ticker.includes(':') && !ticker.includes('-') };
   }
-  if (market.startsWith('linear-') || market.startsWith('inverse-')) {
+  if (market === 'linear' || market === 'inverse' || market.startsWith('linear-') || market.startsWith('inverse-')) {
     return { matches: (ticker) => ticker.includes(':') };
   }
   if (market.startsWith('future-') || market.startsWith('option-')) {
@@ -304,12 +304,8 @@ function lakeOf(info: CcxtExchangeInfo, markets: readonly MarketDecl[]): LakeFac
   };
 }
 
-export function ccxtLongTailManifests(infos: readonly CcxtExchangeInfo[]): {
-  readonly manifests: readonly VenueManifest[];
-  readonly legacy: readonly CcxtExchangeInfo[];
-} {
+export function ccxtLongTailManifests(infos: readonly CcxtExchangeInfo[]): readonly VenueManifest[] {
   const manifests: VenueManifest[] = [];
-  const legacy: CcxtExchangeInfo[] = [];
   const curated = new Set(SOURCES.map((source) => source.id));
   for (const info of infos) {
     // curated 已有手写 manifest；发现结果里的同 id 不能再产一份（会撞 venue id）。
@@ -319,13 +315,10 @@ export function ccxtLongTailManifests(infos: readonly CcxtExchangeInfo[]): {
       const types = info.marketTypes.length === 0 ? ['spot'] : resolvedMarketTypes(info.marketTypes);
       markets = types.map(ccxtMarketDecl);
     } catch {
-      legacy.push(info);
+      // 连市场身份都落不出来：不注册，交给诊断日志，而不是退回旧表。
       continue;
     }
-    if (markets.length === 0) {
-      legacy.push(info);
-      continue;
-    }
+    if (markets.length === 0) continue;
     const vela = ccxtVelaTimeframes(info.timeframes) ?? Object.keys(CCXT_TIMEFRAMES);
     const resolutions = vela.flatMap((timeframe) => {
       const resolution = RESOLUTION_OF[timeframe];
@@ -354,5 +347,5 @@ export function ccxtLongTailManifests(infos: readonly CcxtExchangeInfo[]): {
       },
     });
   }
-  return { manifests, legacy };
+  return manifests;
 }

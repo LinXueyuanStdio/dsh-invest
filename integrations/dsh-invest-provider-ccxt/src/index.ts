@@ -158,7 +158,7 @@ export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOption
       if (disposed) return;
       for (const info of infos) knownExchanges.add(info.id);
       // 全部市场身份都可表达的交易所走 manifest；其余整条留在旧注册面。
-      const { manifests, legacy } = ccxtLongTailManifests(infos);
+      const manifests = ccxtLongTailManifests(infos);
       for (const manifest of manifests) {
         // 逐条注册：某个长尾 id 与别的插件撞车时，只让那一条缺席。
         try {
@@ -167,13 +167,6 @@ export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOption
           warn(`${PLUGIN_NAME} 长尾源 ${manifest.id} 未注册:${describeError(error)}`);
         }
       }
-      const extras = longTailSources(legacy);
-      if (extras.length > 0) registerAll(ctx, extras);
-      // 已迁到 manifest lake 切面的长尾不再直接注册；curated 仍走旧表（它们没有 lake facet）。
-      const migrated = new Set(manifests.map((manifest) => manifest.id));
-      const lakeInfos = infos.filter((info) => !migrated.has(info.id));
-      const drivers = lakeDrivers(lakeInfos);
-      if (drivers.length > 0) registerLakeDrivers(ctx, drivers);
       /*
        * 空 `executorIds` 的适配器会被核心判成 `declares no executor` 并逐条告警。
        * 这种条目只可能来自连构造函数都拿不到的能力缺失；不注册它，而不是交给核心
@@ -189,9 +182,8 @@ export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOption
       const factories = executorFactories(infos.filter((info) => !executorMigrated.has(info.id)));
       if (factories.length > 0) registerExecutors(ctx, factories);
       console.info(
-        `${PLUGIN_NAME}: 发现 ${infos.length} 个 ccxt 交易所,注册 ${extras.length} 个长尾源`
-        + `、${drivers.length} 个湖驱动、${adapters.length} 个交易所适配器`
-        + `、${factories.length} 个执行器工厂`,
+        `${PLUGIN_NAME}: 发现 ${infos.length} 个 ccxt 交易所,注册 ${manifests.length} 个长尾 manifest`
+        + `、${adapters.length} 个交易所适配器、${factories.length} 个执行器工厂`,
       );
     })
     .catch((error: unknown) => {

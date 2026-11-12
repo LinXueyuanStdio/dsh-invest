@@ -58,14 +58,14 @@ describe('ccxtSymbolGrammar', () => {
 });
 
 describe('ccxtLongTailManifests', () => {
-  it('全部市场可表达才迁；否则整条留在 legacy', () => {
-    const okInfo = { id: 'gate', marketTypes: ['spot', 'linear-usdt'], hasFetchOHLCV: true, timeframes: ['1m', '1d'] };
-    const badInfo = { id: 'weird', marketTypes: ['linear'], hasFetchOHLCV: true, timeframes: ['1m'] };
-    const { manifests, legacy } = ccxtLongTailManifests([okInfo, badInfo] as never);
+  it('可表达的进 manifest；落不出 marketKey 的直接跳过', () => {
+    const okInfo = { id: 'gate', marketTypes: ['spot', 'linear'], hasFetchOHLCV: true, timeframes: ['1m', '1d'] };
+    const badInfo = { id: 'weird', marketTypes: ['option-btc'], hasFetchOHLCV: true, timeframes: ['1m'] };
+    const manifests = ccxtLongTailManifests([okInfo, badInfo] as never);
     expect(manifests.map((one) => one.id)).toEqual(['gate']);
+    // 粗 `linear` 默认按 USDT 落 key。
     expect(manifests[0]!.markets.map((one) => one.family)).toEqual(['perp', 'spot']);
     expect(manifests[0]!.facets.lake).toBeDefined();
     expect(manifests[0]!.facets.lake!.caps).toMatchObject({ markets: ['linear-usdt', 'spot'], kinds: ['trade'] });
-    expect(legacy.map((one) => one.id)).toEqual(['weird']);
   });
 });
