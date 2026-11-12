@@ -287,7 +287,10 @@ export function ccxtLongTailManifests(infos: readonly CcxtExchangeInfo[]): {
 } {
   const manifests: VenueManifest[] = [];
   const legacy: CcxtExchangeInfo[] = [];
+  const curated = new Set(SOURCES.map((source) => source.id));
   for (const info of infos) {
+    // curated 已有手写 manifest；发现结果里的同 id 不能再产一份（会撞 venue id）。
+    if (curated.has(info.id)) continue;
     if (!info.hasFetchOHLCV) {
       legacy.push(info);
       continue;

@@ -350,3 +350,26 @@ describe('applyWith', () => {
     expect(sources.entries.map((entry) => entry.descriptor.id)).toEqual(['gate']);
   });
 });
+
+describe('curated 发现结果', () => {
+  it('不再重复产 manifest，curated 执行器仍直注册', async () => {
+    const { ctx, manifests, executors } = host();
+    applyWith(ctx, {
+      loadExchanges: async () => ({
+        exchanges: ['okx'],
+        okx: class {
+          readonly has = { fetchOHLCV: true, sandbox: true };
+          readonly options = { fetchMarkets: { types: ['spot'] } };
+          readonly timeframes = { '1h': 1 };
+          readonly requiredCredentials = { apiKey: true, secret: true };
+        },
+      }),
+    });
+    await flush();
+    expect(manifests.filter((manifest) => manifest.id === 'okx')).toHaveLength(1);
+    expect(executors.map((factory) => factory.id)).toEqual(expect.arrayContaining([
+      'live:ccxt:okx:spot',
+      'testnet:ccxt:okx:spot',
+    ]));
+  });
+});
