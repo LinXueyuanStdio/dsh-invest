@@ -142,6 +142,8 @@ export async function openDownloads(page: Page, advanced = true): Promise<Locato
  */
 export async function resetDownloads(page: Page): Promise<void> {
   await openDownloads(page);
+  // 前面的流故事可能留下暂停/占用中的湖；恢复后再建下载。
+  await page.evaluate(async () => { await fetch('/dsh-invest/lake/resume', { method: 'POST' }); });
   const ids = await page.evaluate(async () => {
     const body = await (await fetch('/dsh-invest/lake/intents')).json() as { intents?: Array<{ id: string }> };
     return (body.intents ?? []).map((one) => one.id);

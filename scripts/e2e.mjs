@@ -371,6 +371,11 @@ async function main() {
     if (process.env.DSH_E2E_GREP !== undefined && process.env.DSH_E2E_GREP !== '') {
       playwrightArgs.push('--grep', process.env.DSH_E2E_GREP);
     }
+    if (process.env.DSH_E2E_PROJECTS !== undefined && process.env.DSH_E2E_PROJECTS !== '') {
+      for (const project of process.env.DSH_E2E_PROJECTS.split(',').map((one) => one.trim()).filter(Boolean)) {
+        playwrightArgs.push('--project', project);
+      }
+    }
     await runAsync('pnpm', playwrightArgs, {
       cwd: ROOT,
       env: {
