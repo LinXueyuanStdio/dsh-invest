@@ -182,12 +182,13 @@ export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOption
        * 这种条目只可能来自连构造函数都拿不到的能力缺失；不注册它，而不是交给核心
        * 拒收。正常发现的交易所都有至少一个市场身份（见 discovery 的现货兜底）。
        */
+      // 已有 execution facet 的长尾由 manifest 提供适配器与工厂，不再直注册。
+      const executorMigrated = new Set(manifests.filter((manifest) => manifest.facets.execution !== undefined).map((manifest) => manifest.id));
       const adapters = infos
+        .filter((info) => !executorMigrated.has(info.id))
         .map((info) => createCcxtExchangeAdapter(info))
         .filter((adapter) => adapter.executorIds.length > 0);
       if (adapters.length > 0) registerExchanges(ctx, adapters);
-      // 已有 execution facet 的长尾由 manifest 提供工厂，不再直注册。
-      const executorMigrated = new Set(manifests.filter((manifest) => manifest.facets.execution !== undefined).map((manifest) => manifest.id));
       const factories = executorFactories(infos.filter((info) => !executorMigrated.has(info.id)));
       if (factories.length > 0) registerExecutors(ctx, factories);
       console.info(

@@ -252,7 +252,7 @@ describe('applyWith', () => {
   });
 
   it('发现后为每个交易所注册适配器(含不支持的行情能力者)', async () => {
-    const { ctx, exchanges } = host();
+    const { ctx, manifests, exchanges } = host();
     applyWith(ctx, {
       loadExchanges: async () => ({
         exchanges: ['gate', 'no-ohlcv'],
@@ -273,15 +273,13 @@ describe('applyWith', () => {
       }),
     });
     await flush();
-    expect(exchanges.map((adapter) => adapter.id)).toEqual(['gate', 'no-ohlcv']);
-    expect(exchanges[0]?.modes).toEqual(['live', 'testnet']);
-    expect(exchanges[0]?.executorIds).toEqual([
-      'live:ccxt:gate:spot',
-      'testnet:ccxt:gate:spot',
-    ]);
-    // 没有市场声明时退到现货：适配器至少有一条执行器，不会被核心拒收。
-    expect(exchanges[1]?.executorIds).toEqual(['live:ccxt:no-ohlcv:spot']);
-    expect(exchanges[0]?.credentialFields.map((field) => field.key)).toEqual(['apiKey', 'secret']);
+    // gate 已迁到 execution facet；只有无 OHLCV 的旧长尾还直注册。
+    const gate = manifests.find((manifest) => manifest.id === 'gate')!.facets.execution!;
+    expect(gate.adapter?.id).toBe('gate');
+    expect(gate.adapter?.modes).toEqual(['live', 'testnet']);
+    expect(gate.adapter?.executorIds).toEqual(['live:ccxt:gate:spot', 'testnet:ccxt:gate:spot']);
+    expect(gate.adapter?.credentialFields.map((field) => field.key)).toEqual(['apiKey', 'secret']);
+    expect(exchanges.map((adapter) => adapter.id)).toEqual(['no-ohlcv']);
   });
 
   it('执行器工厂按真实市场身份 × 模式注册,没有粗 perp id', async () => {

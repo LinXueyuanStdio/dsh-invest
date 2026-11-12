@@ -24,7 +24,7 @@ import type {
   VenueManifest,
 } from 'dsh-invest';
 import { createCcxtExecutorFactory } from '../host/executors.ts';
-import { ccxtExecutorModes } from '../host/exchange.ts';
+import { ccxtExecutorModes, createCcxtExchangeAdapter } from '../host/exchange.ts';
 import { createCcxtBarSource, weightPerMinuteOf } from '../host/lake.ts';
 import { hyperliquidStream } from '../host/stream.ts';
 import { connectCcxtStream } from '../host/stream-driver.ts';
@@ -247,6 +247,7 @@ function executionOf(info: CcxtExchangeInfo, markets: readonly MarketDecl[]): Ex
     ? 'spot'
     : `${market.contract!.margin}-${market.contract!.settle.toLowerCase()}`);
   return {
+    ...(Array.isArray(info.requiredCredentials) ? { adapter: createCcxtExchangeAdapter(info) } : {}),
     caps: {
       modes,
       markets: marketKeys,
