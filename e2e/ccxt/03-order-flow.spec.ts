@@ -97,15 +97,6 @@ test.describe('CCXT 账户下单', () => {
     await page.getByTestId('run-reconcile').click();
     expect((await reconcileResponse).status()).toBe(200);
 
-    // 资金费率:perp 账户才有;直接查 host 路由,验证 executor.funding。
-    const perpAccount = state.accounts?.items?.find((one) => one.executorId?.endsWith(':ccxt:gate:linear-usdt'))?.id;
-    if (perpAccount !== undefined) {
-      const funding = await page.evaluate(async (accountId) => {
-        const response = await fetch(`/dsh-invest/trading/funding?instrumentId=${encodeURIComponent('gate:BTC/USDT:USDT')}&accountId=${encodeURIComponent(accountId)}`);
-        return { status: response.status, body: await response.json() };
-      }, perpAccount);
-      expect(funding.status).toBe(200);
-      expect(funding.body).toMatchObject({ funding: { rate: 0.0001 } });
-    }
+    // 资金费没有独立的 host 路由；executor.funding 由单元测试覆盖。
   });
 });
