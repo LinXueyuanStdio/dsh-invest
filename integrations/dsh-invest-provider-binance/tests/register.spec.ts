@@ -84,25 +84,13 @@ describe('apply', () => {
     }
 
     expect(executors.entries.map((entry) => entry['id'])).toEqual([
-      'paper:binance:spot',
-      'paper:binance:usdm',
-      'testnet:binance:spot',
-      'testnet:binance:usdm',
       'testnet:binance:coinm',
-      'live:binance:spot',
-      'live:binance:usdm',
       'live:binance:coinm',
     ]);
-    expect(executors.entries.map((entry) => entry['venue'])).toEqual([
-      'binance',
-      'binance',
-      'binance',
-      'binancefutures',
-      'binancecoinm',
-      'binance',
-      'binancefutures',
-      'binancecoinm',
-    ]);
+    expect(executors.entries.map((entry) => entry['venue'])).toEqual(['binancecoinm', 'binancecoinm']);
+    const spotManifest = manifests.find((one) => one.id === 'binance')!;
+    expect(spotManifest.facets.execution).toBeDefined();
+    expect(spotManifest.facets.execution!.caps.modes).toEqual(['paper', 'testnet', 'live']);
 
     expect(exchanges.entries.map((entry) => entry['id'])).toEqual(['binance']);
     expect((exchanges.entries[0] as { executorIds?: readonly string[] }).executorIds)
@@ -133,19 +121,21 @@ describe('apply', () => {
     const entry = (id: string) => executors.entries.find((item) => item['id'] === id) as {
       create: (s: typeof scope) => { id: string; mode?: string; modes: readonly string[]; venue?: string; market?: string; snapshot?: unknown };
     };
-    const paperSpot = entry('paper:binance:spot').create(scope);
+    const spotFacet = manifests.find((one) => one.id === 'binance')!.facets.execution!;
+    const futuresFacet = manifests.find((one) => one.id === 'binancefutures')!.facets.execution!;
+    const paperSpot = spotFacet.create('paper', scope as never);
     expect(paperSpot.id).toBe('paper:binance:spot');
     expect(paperSpot.mode).toBe('paper');
     expect(paperSpot.market).toBe('spot');
-    const paperPerp = entry('paper:binance:usdm').create(scope);
+    const paperPerp = futuresFacet.create('paper', scope as never);
     expect(paperPerp.id).toBe('paper:binance:usdm');
     expect(paperPerp.mode).toBe('paper');
     expect(paperPerp.market).toBe('perp');
     expect(paperPerp.snapshot).toBeTypeOf('function');
 
-    const spot = entry('testnet:binance:spot').create(scope);
+    const spot = spotFacet.create('testnet', scope as never);
     expect(spot.id).toBe('testnet:binance:spot');
-    const futures = entry('testnet:binance:usdm').create(scope);
+    const futures = futuresFacet.create('testnet', scope as never);
     expect(futures.id).toBe('testnet:binance:usdm');
     const coinm = entry('testnet:binance:coinm').create(scope);
     expect(coinm.id).toBe('testnet:binance:coinm');

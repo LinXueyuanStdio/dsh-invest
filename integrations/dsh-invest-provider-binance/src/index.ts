@@ -12,6 +12,7 @@
 
 import type {
   EgressFetch,
+  ExecutionFacet,
   ExecutorFactory,
   ExecutorScope,
   InvestHostCtx,
@@ -68,68 +69,64 @@ const PAPER_MARKETS = [
  * 模拟；费率、保证金、资金费的差异全部在两个实现内部。
  */
 function executorFactories(): ExecutorFactory[] {
-  return [
-    ...PAPER_MARKETS.map((paper) => ({
-      id: paper.id,
-      venue: paper.venue,
-      mode: 'paper' as const,
-      create: (scope: ExecutorScope) => paper.marketType === 'spot'
-        ? createBinanceSpotPaperExecutor({
-          scope,
-          id: paper.id,
-          venue: paper.venue,
-          now: scope.now,
-        })
-        : createBinanceUsdmPaperExecutor({
-          scope,
-          id: paper.id,
-          venue: paper.venue,
-          now: scope.now,
-        }),
-    })),
-    ...(['testnet', 'live'] as const).flatMap((mode) => [
-      {
+  // spot / usdm 已走 manifest execution 切面；这里只剩 coinm（无 manifest venue）。
+  return (['testnet', 'live'] as const).map((mode) => ({
+    id: `${mode}:binance:coinm`,
+    venue: 'binancecoinm',
+    mode,
+    create: (scope: ExecutorScope) => ({
+      ...createBinanceCoinmExecutor({ fetchOf: fetchOf(scope), now: scope.now }),
+      id: `${mode}:binance:coinm`,
+      venue: 'binancecoinm',
+      mode,
+      modes: [mode],
+    }),
+  }));
+}
+
+/** spot 的执行切面：paper/testnet/live 共用一个 id 语法。 */
+function spotExecution(): ExecutionFacet {
+  return {
+    caps: { modes: ['paper', 'testnet', 'live'], markets: ['spot'], methods: ['createOrder', 'cancelOrder', 'fetchBalance'] },
+    credential: [],
+    executorId: (mode) => `${mode}:binance:spot`,
+    create(mode, scope) {
+      if (mode === 'paper') {
+        return createBinanceSpotPaperExecutor({ scope, id: 'paper:binance:spot', venue: 'binance', now: scope.now });
+      }
+      return {
+        ...createBinanceExecutor({ fetchOf: fetchOf(scope), now: scope.now }),
         id: `${mode}:binance:spot`,
-        venue: 'binance',
         mode,
-        create: (scope: ExecutorScope) => ({
-          ...createBinanceExecutor({ fetchOf: fetchOf(scope), now: scope.now }),
-          id: `${mode}:binance:spot`,
-          mode,
-          modes: [mode],
+        modes: [mode],
+      };
+    },
+  };
+}
+
+/** USDⓈ-M 的执行切面：旧 id 用 `usdm`，不是 marketKey。 */
+function futuresExecution(): ExecutionFacet {
+  return {
+    caps: { modes: ['paper', 'testnet', 'live'], markets: ['linear-usdt'], methods: ['createOrder', 'cancelOrder', 'fetchPositions'] },
+    credential: [],
+    executorId: (mode) => `${mode}:binance:usdm`,
+    create(mode, scope) {
+      if (mode === 'paper') {
+        return createBinanceUsdmPaperExecutor({ scope, id: 'paper:binance:usdm', venue: 'binance', now: scope.now });
+      }
+      return {
+        ...createBinanceFuturesExecutor({
+          fetchOf: fetchOf(scope),
+          now: scope.now,
+          ...(scope.connect === undefined ? {} : { connectOf: scope.connect }),
         }),
-      },
-      {
         id: `${mode}:binance:usdm`,
         venue: 'binancefutures',
         mode,
-        create: (scope: ExecutorScope) => ({
-          ...createBinanceFuturesExecutor({
-            fetchOf: fetchOf(scope),
-            now: scope.now,
-            // 用户数据流要自己开 WS；代理规则由宿主注入（与行情推送同一套）。
-            ...(scope.connect === undefined ? {} : { connectOf: scope.connect }),
-          }),
-          id: `${mode}:binance:usdm`,
-          venue: 'binancefutures',
-          mode,
-          modes: [mode],
-        }),
-      },
-      {
-        id: `${mode}:binance:coinm`,
-        venue: 'binancecoinm',
-        mode,
-        create: (scope: ExecutorScope) => ({
-          ...createBinanceCoinmExecutor({ fetchOf: fetchOf(scope), now: scope.now }),
-          id: `${mode}:binance:coinm`,
-          venue: 'binancecoinm',
-          mode,
-          modes: [mode],
-        }),
-      },
-    ]),
-  ];
+        modes: [mode],
+      };
+    },
+  };
 }
 
 /**
@@ -139,7 +136,7 @@ function executorFactories(): ExecutorFactory[] {
  * @param ctx - 宿主插件 context。
  */
 export function apply(ctx: InvestHostCtx & CtxLike): void {
-  ctx.effect(() => ctx.invest.provideVenues(binanceManifests()), 'binance:venues');
+  ctx.effect(() => ctx.invest.provideVenues(binanceManifests({ spot: spotExecution(), futures: futuresExecution() })), 'binance:venues');
   registerAll(ctx, {
     executorFactories: executorFactories(),
     exchange: createBinanceExchange(),

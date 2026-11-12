@@ -25,7 +25,7 @@ export function projectExecution(
   if (market === undefined) return [];
   const suffix = marketKey(market.family, market.contract);
   return facet.caps.modes.map((mode) => ({
-    id: `${mode}:${manifest.id}:${suffix}`,
+    id: facet.executorId?.(mode, suffix) ?? `${mode}:${manifest.id}:${suffix}`,
     venue: manifest.id,
     mode,
     create: (scope) => facet.create(mode, scope),
