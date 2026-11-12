@@ -191,6 +191,8 @@ function manifestOf(options: {
     display: options.display,
     description: options.description,
     assetClass: options.assetClass,
+    // Binance 是手工维护的已知源,允许进全局 symbol search / 动态分组。
+    dynamicScreen: true,
     marketType: options.marketType,
     order: options.order,
     ...(options.defaultInstrument === undefined ? {} : { defaultInstrument: options.defaultInstrument }),

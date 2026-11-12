@@ -1726,6 +1726,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                     */}
                   {isBacktest ? undefined : (
                     <>
+                      <button type="button" data-testid="run-reconcile" disabled={busy} onClick={() => { void perform(async () => { const result = await client!.reconcileRun(run.id); if (!result.ok) throw new Error(result.message ?? t('trading.reconcile.failed')); }, 'trading.reconcile.done'); }}>{t('trading.reconcile')}</button>
                       {run.status === 'running' ? (
                         <button type="button" data-testid="run-stop" data-action="stop" className="dsh-invest-run-stop" disabled={busy} onClick={() => { void perform(() => client!.stopRun(run.id), 'trading.run.stop'); }}>
                           <Square size={11} fill="currentColor" aria-hidden="true" />{t('trading.run.stop')}
