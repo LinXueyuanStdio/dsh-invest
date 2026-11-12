@@ -345,15 +345,17 @@ export async function createPaperRun(
   await openTrading(page);
   const strategy = await createStrategy(page, unique('e2e-paper'), name);
   await attachStrategy(page, strategy);
-  const slug = await createRun(page, name, 'full-access', { executorId, cash });
+  await createRun(page, name, 'full-access', { executorId, cash });
+  const testId = await page.locator('[data-testid^="manage-run-open-"]').last().getAttribute('data-testid');
+  const runId = testId?.replace('manage-run-open-', '') ?? '';
   await startRun(page);
-  const accountId = await page.evaluate(async (runSlug) => {
+  const accountId = await page.evaluate(async (id) => {
     const response = await fetch('/dsh-invest/trading/state');
     const state = await response.json() as {
-      runs?: Array<{ slug?: string; execution?: { accounts?: Array<{ accountId?: string }> } }>;
+      runs?: Array<{ id?: string; execution?: { accounts?: Array<{ accountId?: string }> } }>;
     };
-    return state.runs?.find((run) => run.slug === runSlug)?.execution?.accounts?.[0]?.accountId ?? '';
-  }, slug);
+    return state.runs?.find((run) => run.id === id)?.execution?.accounts?.[0]?.accountId ?? '';
+  }, runId);
   if (accountId === '') throw new Error(`paper run ${name} has no account`);
   return accountId;
 }
