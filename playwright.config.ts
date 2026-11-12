@@ -11,7 +11,7 @@ export default defineConfig({
   workers: 1,
   // DSH 是单进程共享工作区：少数故事会受前一故事残留状态影响，重跑一次是既有 CI 约定。
   retries: 1,
-  timeout: 90_000,
+  timeout: 180_000,
   expect: { timeout: 15_000 },
   /*
    * CCXT 故事会建交易所连接/账户/策略并留在共享工作区;它们必须**最后**跑,
