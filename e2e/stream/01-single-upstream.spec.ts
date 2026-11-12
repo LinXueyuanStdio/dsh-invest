@@ -21,7 +21,7 @@ import net from 'node:net';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { dismissStartupGates, openChartTabs } from '../charts/helpers.ts';
-import { enterTrading, unique } from '../trading/helpers.ts';
+import { attachStrategy, createRun, enterTrading, startRun, unique } from '../trading/helpers.ts';
 
 /** 只做 CONNECT 隧道、并把目标 host 记下来的本地代理。 */
 async function startProxy(): Promise<{
@@ -117,21 +117,16 @@ test.describe('US 合并推送', () => {
       JSON.stringify({ schemaVersion: 1, proxy: { enabled: true, url: proxy.url } }, null, 2),
       'utf8',
     );
-    // 设置读取有内存缓存；外部改文件不会让它失效。走一次 PUT，确保 Hub 也看到新代理。
-    await page.goto(process.env['DSH_E2E_URL'] ?? '', { waitUntil: 'domcontentloaded' });
-    const settingsStatus = await page.evaluate(async ({ workspacePath, url }) => {
-      const response = await fetch('/dsh-invest/settings', {
-        method: 'PUT',
-        headers: { 'content-type': 'application/json', 'x-dsh-invest-workspace': workspacePath },
-        body: JSON.stringify({ schemaVersion: 1, proxy: { enabled: true, url } }),
-      });
-      return response.status;
-    }, { workspacePath: workspace, url: proxy.url });
-    expect(settingsStatus).toBe(200);
+    // 设置读取有内存缓存；外部改文件不会让它失效。用 API PUT，且不要先加载页面：
+    // 页面一加载就可能建 Hub slot，之后的 PUT 改不了那条旧连接的代理。
+    const settingsResponse = await page.request.put(api('/dsh-invest/settings'), {
+      headers: { ...headers, 'content-type': 'application/json' },
+      data: { schemaVersion: 1, proxy: { enabled: true, url: proxy.url } },
+    });
+    expect(settingsResponse.status()).toBe(200);
     const upstream = (): string[] => proxy.openTunnels().filter((host) => host === 'data-stream.binance.vision');
     try {
-      // 2) 策略走界面；Run 走 HTTP。paper Run 自带 per-Run 账户（executor + 起始资金），
-      //    `sourceId` 是盯盘订阅绑定数据源的唯一来源。
+      // 2) 策略与 Run 都走界面。paper Run 自带 per-Run 账户。
       await enterTrading(page);
 
       const strategyId = unique('e2e-stream');
@@ -141,37 +136,10 @@ test.describe('US 合并推送', () => {
       await page.getByTestId('strategy-create').click();
       await expect(page.getByTestId(`strategy-${strategyId}-attach`)).toBeVisible({ timeout: 20_000 });
 
-      const runId = await page.evaluate(async ({ strategy, workspacePath }) => {
-        const headers = { 'content-type': 'application/json', 'x-dsh-invest-workspace': workspacePath };
-        const created = await fetch('/dsh-invest/trading/runs', {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            strategyId: strategy,
-            name: 'E2E Stream Run',
-            execution: {
-              kind: 'paper',
-              accounts: [{ executorId: 'paper:binance:spot', initialCash: 10_000 }],
-            },
-            riskRuleId: 'full-access',
-            sourceId: 'binance',
-          }),
-        });
-        const body = await created.json() as { run?: { id?: string }, message?: string };
-        if (body.run?.id === undefined) throw new Error(`建 Run 失败：${body.message ?? JSON.stringify(body)}`);
-        const started = await fetch(`/dsh-invest/trading/runs/${body.run.id}/start`, { method: 'POST', headers });
-        if (!started.ok) throw new Error(`启动 Run 失败：${await started.text()}`);
-        return body.run.id;
-      }, { strategy: strategyId, workspacePath: workspace });
-      expect(runId).toBeTruthy();
-      const runState = await page.evaluate(async ({ id, workspacePath }) => {
-        const headers = { 'x-dsh-invest-workspace': workspacePath };
-        const response = await fetch(`/dsh-invest/trading/runs/${id}`, { headers });
-        return { status: response.status, body: await response.text() };
-      }, { id: runId, workspacePath: workspace });
-      // eslint-disable-next-line no-console
-      console.log('[e2e] run state:', runState.status, runState.body.slice(0, 2000));
-
+      // Run 走界面：HTTP 建 Run 没有 sessionId，盯盘会按默认工作区解析代理。
+      await attachStrategy(page, strategyId);
+      await createRun(page, 'E2E Stream Run', 'full-access', { executorId: 'paper:binance:spot', cash: '10000' });
+      await startRun(page);
 
       // 3) 等盯盘订阅生效：上游隧道必须出现，而且**只能**有一条。
       const deadline = Date.now() + 90_000;

@@ -9,7 +9,8 @@ export default defineConfig({
   // DSH 是单进程、单工作区；故事顺序共享同一份 profile/布局，必须串行。
   fullyParallel: false,
   workers: 1,
-  retries: process.env.CI === 'true' ? 1 : 0,
+  // DSH 是单进程共享工作区：少数故事会受前一故事残留状态影响，重跑一次是既有 CI 约定。
+  retries: 1,
   timeout: 90_000,
   expect: { timeout: 15_000 },
   /*
@@ -17,7 +18,12 @@ export default defineConfig({
    * 否则后面依赖「干净工作区」的故事(US-4/US-5)会看到残留卡片。
    */
   projects: [
-    { name: 'main', testIgnore: 'ccxt/**' },
+    /*
+     * 流故事需要一份没有被前面故事改过 session/workspace 的宿主：它把工作区代理
+     * 换成故事代理并断言只有一条上游。放在最前面，和 ccxt 放最后同理。
+     */
+    { name: 'stream', testMatch: 'stream/**' },
+    { name: 'main', testIgnore: ['ccxt/**', 'stream/**'] },
     { name: 'ccxt', testMatch: 'ccxt/**' },
   ],
   reporter: [
