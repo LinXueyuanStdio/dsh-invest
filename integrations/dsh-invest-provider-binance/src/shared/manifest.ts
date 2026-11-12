@@ -16,6 +16,7 @@ import type {
   EgressPort,
   HistoryFacet,
   LakeFacet,
+  ExecutionFacet,
   MarketDecl,
   Resolution,
   StreamFacet,
@@ -179,6 +180,7 @@ function manifestOf(options: {
   readonly market: MarketDecl;
   readonly defaultInstrument?: string;
   readonly lake?: LakeFacet;
+  readonly execution?: ExecutionFacet;
 }): VenueManifest {
   const stream = streamOf(options.id);
   const snapshot = snapshotOf(options.venue);
@@ -197,6 +199,7 @@ function manifestOf(options: {
       ...(snapshot === undefined ? {} : { snapshot }),
       ...(stream === undefined ? {} : { stream }),
       ...(options.lake === undefined ? {} : { lake: options.lake }),
+      ...(options.execution === undefined ? {} : { execution: options.execution }),
     },
   };
 }
@@ -219,7 +222,7 @@ function usdmLake(): LakeFacet {
 }
 
 /** 三个公开行情源的 manifest（顺序与旧注册一致）。 */
-export function binanceManifests(): readonly VenueManifest[] {
+export function binanceManifests(execution: { readonly spot?: ExecutionFacet; readonly futures?: ExecutionFacet } = {}): readonly VenueManifest[] {
   return [
     manifestOf({
       id: SOURCE_IDS.spot,
@@ -235,6 +238,7 @@ export function binanceManifests(): readonly VenueManifest[] {
         symbols: { matches: () => true },
       },
       defaultInstrument: 'BINANCE:BTCUSDT',
+      ...(execution.spot === undefined ? {} : { execution: execution.spot }),
     }),
     manifestOf({
       id: SOURCE_IDS.futures,
@@ -251,6 +255,7 @@ export function binanceManifests(): readonly VenueManifest[] {
         symbols: { matches: () => true },
       },
       lake: usdmLake(),
+      ...(execution.futures === undefined ? {} : { execution: execution.futures }),
     }),
     manifestOf({
       id: SOURCE_IDS.testnet,

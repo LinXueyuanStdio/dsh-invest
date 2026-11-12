@@ -232,6 +232,8 @@ export interface ExecutionFacet {
   readonly credential: readonly ExchangeCredentialField[];
   /** 凭据/探针/账户卡；与执行器工厂一起构成一个交易 venue。 */
   readonly adapter?: ExchangeAdapter;
+  /** 覆盖派生出的 executor id（旧 id 语法不同的 provider 用）。 */
+  readonly executorId?: (mode: ExecutionMode, market: MarketKey) => string;
   create(mode: ExecutionMode, scope: ExecutorScope): TradingExecutor;
 }
 

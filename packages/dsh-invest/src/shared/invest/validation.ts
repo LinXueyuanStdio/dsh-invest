@@ -176,6 +176,9 @@ export function validateManifest(
     if (execution.caps.methods.length === 0) conflict(`venue ${id} 的 execution.caps.methods 不能为空`);
     if (!Array.isArray(execution.credential)) invalid(`venue ${id} 的 execution.credential 必须是数组`);
     if (typeof execution.create !== 'function') invalid(`venue ${id} 的 execution 缺少 create()`);
+    if (execution.executorId !== undefined && typeof execution.executorId !== 'function') {
+      invalid(`venue ${id} 的 execution.executorId 必须是函数`);
+    }
   }
   const stream = normalized.facets.stream;
   if (stream !== undefined) {
