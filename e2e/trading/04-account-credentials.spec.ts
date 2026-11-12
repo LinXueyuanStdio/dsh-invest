@@ -18,6 +18,7 @@ test.describe('US-4 只看行情的 Key', () => {
   test('账户无权仍可连接，只生成数据源卡', async ({ page }, testInfo) => {
     test.setTimeout(120_000);
     const panel = await openExchangeTab(page);
+    await panel.getByTestId('exchange-id').selectOption('binance');
     await panel.getByTestId('exchange-label').fill('E2E Data Only');
     await panel.getByTestId('exchange-api-key').fill('invalid-api-key');
     await panel.getByTestId('exchange-api-secret').fill('invalid-api-secret');
