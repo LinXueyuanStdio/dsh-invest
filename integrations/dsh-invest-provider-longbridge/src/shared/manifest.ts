@@ -8,7 +8,7 @@
  * @module dsh-invest-provider-longbridge/shared/manifest
  */
 
-import type { Bar, ExecutionFacet, HistoryFacet, MarketDecl, Resolution, VenueManifest } from 'dsh-invest';
+import type { Bar, DetailFacet, ExecutionFacet, HistoryFacet, MarketDecl, Resolution, VenueManifest } from 'dsh-invest';
 import { createLongbridgeVenue, type LongbridgeVenueOptions } from '../host/venue.ts';
 import { normalizeLongbridgeSymbol } from '../host/symbol.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
@@ -63,6 +63,7 @@ const DEFAULT_WINDOW_MS = 30 * 86_400_000;
 export function longbridgeManifests(
   options: LongbridgeVenueOptions = {},
   execution?: ExecutionFacet,
+  detail?: DetailFacet,
 ): readonly VenueManifest[] {
   const venue = createLongbridgeVenue(options);
   const timeframes = venue.timeframes.flatMap((vela) => {
@@ -113,6 +114,6 @@ export function longbridgeManifests(
     order: 11,
     defaultInstrument: 'LONGBRIDGE.HOST:700.HK',
     markets: [market],
-    facets: { history, ...(execution === undefined ? {} : { execution }) },
+    facets: { history, ...(execution === undefined ? {} : { execution }), ...(detail === undefined ? {} : { detail }) },
   }];
 }

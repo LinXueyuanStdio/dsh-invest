@@ -11,7 +11,9 @@
  */
 
 import type {
+  DetailFacet,
   EgressFetch,
+  EgressPort,
   ExecutorScope,
   ExecutionFacet,
   InvestHostCtx,
@@ -23,7 +25,7 @@ import { createLongbridgeExecutor } from './host/executor.ts';
 import type { LongbridgeFetch } from './host/rest.ts';
 import { EXECUTOR_ID, PLUGIN_NAME, SOURCE_ID } from './shared/descriptor.ts';
 import { longbridgeManifests } from './shared/manifest.ts';
-import { registerAll, type CtxLike } from './shared/register.ts';
+import type { CtxLike } from './shared/register.ts';
 
 /** 插件名(宿主 loader 诊断用)。 */
 export const name = PLUGIN_NAME;
@@ -75,11 +77,23 @@ export function apply(ctx: InvestHostCtx & CtxLike): void {
         };
       },
     };
-    ctx.effect(() => ctx.invest.provideVenues(longbridgeManifests({}, execution)), 'longbridge:venues');
+    const detail: DetailFacet = (() => {
+      const provider = longbridgeDetailProvider();
+      const shim = (port: EgressPort) => ({
+        fetchJson: port.fetchJson,
+        now: Date.now,
+        warn: (message: string) => console.warn(`[dsh-invest-provider-longbridge] ${message}`),
+      });
+      return {
+        caps: { sections: ['depth', 'news', 'profile'] },
+        priority: provider.priority ?? 100,
+        accepts: (ref) => provider.accepts({ venue: ref.venue, ticker: ref.symbol }),
+        depth: (q, port) => provider.depth!(q, shim(port)),
+        news: (q, port) => provider.news!(q, shim(port)),
+        profile: (q, port) => provider.profile!(q, shim(port)),
+      };
+    })();
+    ctx.effect(() => ctx.invest.provideVenues(longbridgeManifests({}, execution, detail)), 'longbridge:venues');
   }
 
-  // 执行器工厂与交易所适配器都已走 manifest execution 切面；只剩详情。
-  registerAll(ctx, {
-    details: [longbridgeDetailProvider()],
-  });
 }
