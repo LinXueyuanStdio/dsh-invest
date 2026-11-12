@@ -7,7 +7,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { closeMembers, lakeDir, openDoneDetail, openDoneMembers, openDownloads, openFirstMembers, resetDownloads, shot } from './helpers.ts';
+import { closeMembers, lakeDir, openDoneDetail, openDoneMembers, openDownloads, openFirstMembers, resetDownloads, shot, workspace } from './helpers.ts';
 
 test.describe('US 历史数据下载 · 任务完成后的事实面板', () => {
   test('详情/覆盖/市场/存储/刷新', async ({ page }, testInfo) => {
@@ -75,30 +75,27 @@ test.describe('US 历史数据下载 · 任务完成后的事实面板', () => {
      * 从此定格。它比 done 晚一拍 —— done 由覆盖算出，结算只在整圈无活的那一拍写 ——
      * 所以先等文件里出现这条事实，再取耗时。
      */
-    const fs = await import('node:fs/promises');
-    const settlementsFile = `${lakeDir()}/_meta/settlements.json`;
-    const settlementsOf = async (): Promise<Record<string, { finishedAt: number }>> => {
-      try {
-        const body = JSON.parse(await fs.readFile(settlementsFile, 'utf8')) as {
-          items?: Record<string, { finishedAt: number }>;
-        };
-        return body.items ?? {};
-      } catch {
-        // 还没写过（ENOENT）就是「没有结算」；轮询会接着等。
-        return {};
-      }
+    /*
+     * 结算事实现在是 `/lake/intents` 视图里的 `settlement` 字段（持久化在
+     * `_state/invest.sqlite`），不再有 `_meta/settlements.json`。
+     */
+    const intentViews = async (): Promise<Array<{ id: string; settlement?: { finishedAt: number } }>> => {
+      return await page.evaluate(async (root) => {
+        const response = await fetch('/dsh-invest/lake/intents', {
+          headers: { 'x-dsh-invest-workspace': root },
+        });
+        const body = await response.json() as { intents?: Array<{ id: string; settlement?: { finishedAt: number } }> };
+        return body.intents ?? [];
+      }, workspace());
     };
-    const intentIds = await page.evaluate(async () => {
-      const body = await (await fetch('/dsh-invest/lake/intents')).json() as { intents?: Array<{ id: string }> };
-      return (body.intents ?? []).map((one) => one.id);
-    });
-    expect(intentIds).toHaveLength(1);
-    const intentId = intentIds[0]!;
-    await expect.poll(async () => Object.hasOwn(await settlementsOf(), intentId), {
+    const views = await intentViews();
+    expect(views).toHaveLength(1);
+    const intentId = views[0]!.id;
+    await expect.poll(async () => (await intentViews())[0]?.settlement !== undefined, {
       timeout: 60_000,
       message: 'done 之后调度器应写入结算事实',
     }).toBe(true);
-    const finishedAt = (await settlementsOf())[intentId]!.finishedAt;
+    const finishedAt = (await intentViews())[0]!.settlement!.finishedAt;
     // 刷新后仍然有这张卡和覆盖。
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(2_000);
@@ -106,7 +103,7 @@ test.describe('US 历史数据下载 · 任务完成后的事实面板', () => {
     await openDownloads(page);
     await openDoneDetail(page);
     const detail2 = page.getByTestId('downloads-task-detail');
-    expect((await settlementsOf())[intentId]!.finishedAt).toBe(finishedAt);
+    expect((await intentViews())[0]!.settlement!.finishedAt).toBe(finishedAt);
     await shot(page, testInfo, 's10-reload');
 
     // 详情里的暂停/继续/删除：作用在所有成员意图上，删除后数据文件保留。
@@ -122,12 +119,13 @@ test.describe('US 历史数据下载 · 任务完成后的事实面板', () => {
     await expect(detail2).toBeHidden();
     await shot(page, testInfo, 's6-delete');
     // 删除后结算事实不能留下孤儿：它会变成一条永远指向已删 Intent 的「已完成」。
-    await expect.poll(async () => Object.hasOwn(await settlementsOf(), intentId), {
+    await expect.poll(async () => (await intentViews())[0]?.settlement !== undefined, {
       timeout: 20_000,
       message: '删除意图后结算事实应一起消失',
     }).toBe(false);
 
     // 磁盘：part/tail 存在，没有覆盖旁文件；意图删了，数据还在。
+    const fs = await import('node:fs/promises');
     const seriesDir = `${lakeDir()}/binance/usdm/BTCUSDT/trade/1h`;
     const files = await fs.readdir(seriesDir);
     expect(files.some((name) => name.endsWith('.parquet') || name === 'tail.jsonl')).toBe(true);
