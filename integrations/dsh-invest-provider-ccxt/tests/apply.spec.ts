@@ -285,7 +285,7 @@ describe('applyWith', () => {
   });
 
   it('执行器工厂按真实市场身份 × 模式注册,没有粗 perp id', async () => {
-    const { ctx, executors } = host();
+    const { ctx, manifests, executors } = host();
     /** 只改 ccxt 的静态市场声明;其余字段足够走完发现。 */
     const exchange = (types: readonly string[], sandbox = false) => class {
       readonly has = { fetchOHLCV: true, sandbox };
@@ -308,11 +308,15 @@ describe('applyWith', () => {
       ['live:ccxt:both:inverse', 'both'],
       ['live:ccxt:both:linear', 'both'],
       ['live:ccxt:both:spot', 'both'],
-      ['live:ccxt:spot-only:spot', 'spot-only'],
       ['live:ccxt:inverse-only:inverse', 'inverse-only'],
-      ['live:ccxt:unknown:spot', 'unknown'],
     ]);
     expect(executors.map((factory) => factory.id).some((id) => id.endsWith(':perp'))).toBe(false);
+    const faceted = manifests.filter((manifest) => manifest.facets.execution !== undefined).map((manifest) => manifest.id).sort();
+    expect(faceted).toEqual(['spot-only', 'unknown']);
+    for (const manifest of manifests.filter((one) => one.facets.execution !== undefined)) {
+      expect(manifest.facets.execution!.caps.markets).toEqual(['spot']);
+      expect(manifest.facets.execution!.caps.modes).toEqual(['live']);
+    }
   });
 
   it('湖驱动的 marketTypes 与执行器工厂的市场集合一致', async () => {

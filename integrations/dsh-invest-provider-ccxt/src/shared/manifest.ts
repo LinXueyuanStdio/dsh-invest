@@ -13,6 +13,7 @@ import type {
   CatalogFacet,
   EgressPort,
   HistoryFacet,
+  ExecutionFacet,
   LakeFacet,
   MarketDecl,
   Resolution,
@@ -22,6 +23,8 @@ import type {
   Venue,
   VenueManifest,
 } from 'dsh-invest';
+import { createCcxtExecutorFactory } from '../host/executors.ts';
+import { ccxtExecutorModes } from '../host/exchange.ts';
 import { createCcxtBarSource, weightPerMinuteOf } from '../host/lake.ts';
 import { hyperliquidStream } from '../host/stream.ts';
 import { connectCcxtStream } from '../host/stream-driver.ts';
@@ -236,6 +239,26 @@ export function ccxtManifests(sources: readonly CcxtSource[] = SOURCES): readonl
   return sources.map(manifestOf);
 }
 
+/** 长尾 manifest 的 execution 切面：一个 venue × 每个市场身份一个工厂。 */
+function executionOf(info: CcxtExchangeInfo, markets: readonly MarketDecl[]): ExecutionFacet | undefined {
+  const modes = ccxtExecutorModes(info);
+  if (modes.length === 0) return undefined;
+  const marketKeys = markets.map((market) => market.family === 'spot'
+    ? 'spot'
+    : `${market.contract!.margin}-${market.contract!.settle.toLowerCase()}`);
+  return {
+    caps: {
+      modes,
+      markets: marketKeys,
+      methods: ['createOrder', 'cancelOrder', 'fetchBalance', 'fetchPositions', 'fetchOrders', 'fetchMyTrades', 'setLeverage', 'setMarginMode'],
+    },
+    credential: [],
+    perMarket: true,
+    executorId: (mode, market) => `${mode}:ccxt:${info.id}:${market}`,
+    createIn: (mode, market, scope) => createCcxtExecutorFactory(info, market, mode as never).create(scope),
+  };
+}
+
 /** 长尾 manifest 的 lake 切面：驱动仍是 ccxt，caps 用规范 marketKey。 */
 function lakeOf(info: CcxtExchangeInfo, markets: readonly MarketDecl[]): LakeFacet {
   return {
@@ -298,6 +321,7 @@ export function ccxtLongTailManifests(infos: readonly CcxtExchangeInfo[]): {
         catalog: catalogOf(venue),
         history: historyOf(venue, { timeframes: resolutions, pageSize: 1000 }),
         lake: lakeOf(info, markets),
+        ...(executionOf(info, markets) === undefined ? {} : { execution: executionOf(info, markets)! }),
       },
     });
   }

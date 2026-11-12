@@ -234,7 +234,11 @@ export interface ExecutionFacet {
   readonly adapter?: ExchangeAdapter;
   /** 覆盖派生出的 executor id（旧 id 语法不同的 provider 用）。 */
   readonly executorId?: (mode: ExecutionMode, market: MarketKey) => string;
-  create(mode: ExecutionMode, scope: ExecutorScope): TradingExecutor;
+  /** 一个切面按 market 拆多个执行器（CCXT 这种一 venue 多市场的源）。 */
+  readonly perMarket?: boolean;
+  create?(mode: ExecutionMode, scope: ExecutorScope): TradingExecutor;
+  /** `perMarket: true` 时使用；market 是 caps.markets 里的规范键。 */
+  createIn?(mode: ExecutionMode, market: MarketKey, scope: ExecutorScope): TradingExecutor;
 }
 
 /** 可选的切面集合。 */

@@ -24,10 +24,19 @@ export function projectExecution(
   const market = manifest.markets[0];
   if (market === undefined) return [];
   const suffix = marketKey(market.family, market.contract);
+  if (facet.perMarket === true) {
+    if (facet.createIn === undefined) return [];
+    return facet.caps.modes.flatMap((mode) => facet.caps.markets.map((market) => ({
+      id: facet.executorId?.(mode, market) ?? `${mode}:${manifest.id}:${market}`,
+      venue: manifest.id,
+      mode,
+      create: (scope) => facet.createIn!(mode, market, scope),
+    })));
+  }
   return facet.caps.modes.map((mode) => ({
     id: facet.executorId?.(mode, suffix) ?? `${mode}:${manifest.id}:${suffix}`,
     venue: manifest.id,
     mode,
-    create: (scope) => facet.create(mode, scope),
+    create: (scope) => facet.create!(mode, scope),
   }));
 }
