@@ -42,7 +42,7 @@ test.describe('CCXT 账户下单', () => {
     };
     const derived = (state.accounts?.items ?? []).filter((one) => one.connectionId === latest?.id);
     expect(derived).toHaveLength(2);
-    const accountId = derived.find((one) => one.executorId === 'ccxt:gate:spot')?.id;
+    const accountId = derived.find((one) => one.executorId?.endsWith(':ccxt:gate:spot'))?.id;
     expect(accountId).toBeTruthy();
     if (accountId === undefined) return;
 
@@ -98,7 +98,7 @@ test.describe('CCXT 账户下单', () => {
     expect((await reconcileResponse).status()).toBe(200);
 
     // 资金费率:perp 账户才有;直接查 host 路由,验证 executor.funding。
-    const perpAccount = state.accounts?.items?.find((one) => one.executorId === 'ccxt:gate:perp')?.id;
+    const perpAccount = state.accounts?.items?.find((one) => one.executorId?.endsWith(':ccxt:gate:linear-usdt'))?.id;
     if (perpAccount !== undefined) {
       const funding = await page.evaluate(async (accountId) => {
         const response = await fetch(`/dsh-invest/trading/funding?instrumentId=${encodeURIComponent('gate:BTC/USDT:USDT')}&accountId=${encodeURIComponent(accountId)}`);

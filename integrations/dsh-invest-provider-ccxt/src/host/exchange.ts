@@ -59,6 +59,17 @@ export function executorIdFor(exchange: string, marketType: string, mode: CcxtEx
  * @param info - 发现阶段读到的静态能力。
  * @returns 模式清单（stable：live 在前）。
  */
+/** ccxt 的粗 marketType → 与 manifest 一致的规范 marketKey。 */
+export function ccxtExecutorMarketKey(marketType: string): string {
+  if (marketType === 'spot') return 'spot';
+  const [margin, settle] = marketType.split('-');
+  if (margin !== 'linear' && margin !== 'inverse') return marketType;
+  const effective = settle !== undefined && settle !== '' && settle !== 'unknown'
+    ? settle.toUpperCase()
+    : margin === 'linear' ? 'USDT' : 'BTC';
+  return `${margin}-${effective.toLowerCase()}`;
+}
+
 export function ccxtExecutorModes(info: CcxtExchangeInfo): readonly CcxtExecutorMode[] {
   return info.sandbox ? ['live', 'testnet'] : ['live'];
 }
@@ -186,7 +197,7 @@ export function createCcxtExchangeAdapter(
     label,
     modes,
     // 每个真实市场身份 × 每个模式一条；没有市场证据的交易所不列执行器。
-    executorIds: resolvedMarketTypes(info.marketTypes).flatMap((marketType) => modes.map((mode) => executorIdFor(info.id, marketType, mode))),
+    executorIds: resolvedMarketTypes(info.marketTypes).flatMap((marketType) => modes.map((mode) => executorIdFor(info.id, ccxtExecutorMarketKey(marketType), mode))),
     credentialFields: credentialFieldsOf(info),
     capabilities: CAPABILITY_CATALOG.map((capability) => ({ ...capability })),
 
@@ -311,7 +322,7 @@ export function createCcxtExchangeAdapter(
           accounts.push({
             market,
             label: `${input.label} · ${suffix}`,
-            executorId: executorIdFor(info.id, marketType, input.mode),
+            executorId: executorIdFor(info.id, ccxtExecutorMarketKey(marketType), input.mode),
             state: 'connected',
           });
         } else if (capability.kind === 'data') {
