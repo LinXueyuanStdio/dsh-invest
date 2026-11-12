@@ -150,20 +150,25 @@ describe('applyWith', () => {
     expect(gate.descriptor.dynamicScreen).toBeUndefined();
   });
 
-  it('详情 provider 同步注册;长尾交易所要等发现完成才 accepts', async () => {
-    const { ctx, details } = host();
-    applyWith(ctx, { loadExchanges: async () => ({ exchanges: ['gate', 'mexc', ...CURATED_IDS] }) });
-    expect(details.map((one) => one.id)).toEqual(['ccxt:depth']);
-    const provider = details[0]!;
-    // curated 的 venue 同步注册,所以详情立即可用。
-    expect(provider.accepts({ venue: 'coinbase', ticker: 'BTC-USD' })).toBe(true);
-    // 长尾在发现回来之前必须保持 not-covered,不能拿交易所 id 去猜。
-    expect(provider.accepts({ venue: 'gate', ticker: 'BTC/USDT' })).toBe(false);
+  it('详情随 manifest 注册;长尾交易所要等发现完成', async () => {
+    const { ctx, manifests, details } = host();
+    const exchange = () => class {
+      readonly has = { fetchOHLCV: true };
+      readonly options = { fetchMarkets: { types: ['spot'] } };
+      readonly timeframes = { '1h': 1 };
+      readonly requiredCredentials = {};
+    };
+    applyWith(ctx, {
+      loadExchanges: async () => ({ exchanges: ['gate', 'mexc', ...CURATED_IDS], gate: exchange(), mexc: exchange() }),
+    });
+    expect(details).toEqual([]);
+    const detailOf = (id: string) => manifests.find((manifest) => manifest.id === id)?.facets.detail;
+    expect(detailOf('coinbase')?.accepts({ venue: 'coinbase', family: 'spot', symbol: 'BTC-USD' })).toBe(true);
+    expect(detailOf('gate')).toBeUndefined();
     await flush();
-    expect(provider.accepts({ venue: 'gate', ticker: 'BTC/USDT' })).toBe(true);
-    expect(provider.accepts({ venue: 'mexc', ticker: 'ETH/USDT' })).toBe(true);
-    // 非 ccxt venue 永远不认。
-    expect(provider.accepts({ venue: 'tencent', ticker: '600519' })).toBe(false);
+    expect(detailOf('gate')?.accepts({ venue: 'gate', family: 'spot', symbol: 'BTC/USDT' })).toBe(true);
+    expect(detailOf('mexc')?.accepts({ venue: 'mexc', family: 'spot', symbol: 'ETH/USDT' })).toBe(true);
+    expect(detailOf('coinbase')?.accepts({ venue: 'tencent', family: 'stock', symbol: '600519' })).toBe(false);
   });
 
   it('可表达的长尾走 manifest；不支持 OHLCV 的留在旧表且周期为空', async () => {
@@ -210,7 +215,7 @@ describe('applyWith', () => {
     applyWith(ctx, { loadExchanges: () => pending });
     expect(manifests.map((entry) => entry.id)).toEqual([...CURATED_IDS]);
     expect(sources.entries).toEqual([]);
-    expect(details.map((one) => one.id)).toEqual(['ccxt:depth']);
+    expect(details).toEqual([]);
 
     for (const dispose of disposers) dispose();
     release({ exchanges: ['gate'] });
