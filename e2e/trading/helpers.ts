@@ -323,6 +323,18 @@ export async function attachStrategy(page: Page, strategyId: string): Promise<vo
   await page.waitForTimeout(500);
   await attach.click();
   await expect(page.getByText(/取消挂载|^Detach$/i).first()).toBeVisible({ timeout: 15_000 });
+  // 一个会话同时只留一条挂载：故事共享同一个会话，别的策略继续挂着会让
+  // 下单面板拿到一条不是本故事的 strategy。
+  await page.evaluate(async (target) => {
+    const response = await fetch('/dsh-invest/trading/state');
+    const state = await response.json() as {
+      strategies?: { items?: Array<{ id?: string; attachedSessionId?: string }> };
+    };
+    for (const item of state.strategies?.items ?? []) {
+      if (item.id === undefined || item.id === target || item.attachedSessionId === undefined) continue;
+      await fetch(`/dsh-invest/trading/strategies/${encodeURIComponent(item.id)}/detach`, { method: 'POST' });
+    }
+  }, strategyId);
 }
 
 /**
@@ -346,16 +358,17 @@ export async function createPaperRun(
   const strategy = await createStrategy(page, unique('e2e-paper'), name);
   await attachStrategy(page, strategy);
   await createRun(page, name, 'full-access', { executorId, cash });
-  const testId = await page.locator('[data-testid^="manage-run-open-"]').last().getAttribute('data-testid');
-  const runId = testId?.replace('manage-run-open-', '') ?? '';
   await startRun(page);
-  const accountId = await page.evaluate(async (id) => {
-    const response = await fetch('/dsh-invest/trading/state');
+  const workspacePath = process.env['DSH_E2E_WORKSPACE'];
+  const accountId = await page.evaluate(async ({ runName, workspace }) => {
+    const response = await fetch('/dsh-invest/trading/state', {
+      headers: workspace === undefined || workspace === '' ? {} : { 'x-dsh-invest-workspace': workspace },
+    });
     const state = await response.json() as {
-      runs?: Array<{ id?: string; execution?: { accounts?: Array<{ accountId?: string }> } }>;
+      runs?: Array<{ name?: string; execution?: { accounts?: Array<{ accountId?: string }> } }>;
     };
-    return state.runs?.find((run) => run.id === id)?.execution?.accounts?.[0]?.accountId ?? '';
-  }, runId);
+    return state.runs?.find((run) => run.name === runName)?.execution?.accounts?.[0]?.accountId ?? '';
+  }, { runName: name, workspace: workspacePath });
   if (accountId === '') throw new Error(`paper run ${name} has no account`);
   return accountId;
 }
