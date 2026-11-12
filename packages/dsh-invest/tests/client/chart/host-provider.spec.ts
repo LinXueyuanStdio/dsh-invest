@@ -767,7 +767,7 @@ describe('venue 元数据：能力、时钟、日历、图标', () => {
     expect(info).toMatchObject({ session: '0930-1500', timezone: 'Asia/Shanghai' });
   });
 
-  it('enumerate=false 时 listSymbols 直接拒绝，不发请求', async () => {
+  it('enumerate=false 时 listSymbols 返回空，不发请求', async () => {
     registerHostVenue({
       id: 'no-list-test',
       timeframes: ['D'],
@@ -775,8 +775,7 @@ describe('venue 元数据：能力、时钟、日历、图标', () => {
       capabilities: { enumerate: false, stream: true, symbolInfo: false },
     });
     const { fetchImpl, calls } = stubFetch({ body: { symbols: [] } });
-    await expect(createHostProvider('no-list-test', fetchImpl).listSymbols())
-      .rejects.toThrow(/不提供标的列表/);
+    await expect(createHostProvider('no-list-test', fetchImpl).listSymbols()).resolves.toEqual([]);
     expect(calls).toHaveLength(0);
   });
 

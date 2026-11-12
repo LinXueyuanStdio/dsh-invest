@@ -536,10 +536,8 @@ export function createHostProvider(
 
   const listSymbols = async (): Promise<SymbolDescriptor[]> => {
     if (symbols !== undefined) return symbols;
-    // 宿主已经把「这个源没有目录」写在 capabilities 里了：不再打一次注定 404 的请求。
-    if (metaOf(venueId)?.capabilities?.enumerate === false) {
-      throw new Error(`${venueId} 不提供标的列表。`);
-    }
+    // 没有目录的源（例如 COIN-M）返回空列表：symbol search 索引不能因为它整页失败。
+    if (metaOf(venueId)?.capabilities?.enumerate === false) return [];
     if (symbolsInFlight !== undefined) return symbolsInFlight;
     const routerPath = options.router === true;
     const url = routerPath
