@@ -21,17 +21,16 @@ test.describe('US-1 从投资进入交易并选择执行器', () => {
     const tab = dialog.getByRole('tab', { name: /交易账户|Trading accounts/i }).first();
     await expect(tab).toHaveAttribute('aria-selected', 'true');
 
-    // 真实宿主注册的提供商卡（paper 已不再出现在账户连接里）。执行器 id 不再是
-    // 单一的 provider-binance：Binance 现货/合约各有自己的卡，所以按文案选。
-    const binance = accounts.locator('section[data-testid^="provider-"]').filter({ hasText: /Binance/ }).first();
-    await expect(binance).toBeVisible();
-    await expect(binance).toContainText(/Binance/);
+    // 交易所管理的执行器（spot）在卡上直接跳「交易所」页；coinm 没有 adapter，仍走手工连接。
+    const binanceSpot = accounts.locator('section[data-testid="provider-live:binance:spot"]');
+    await expect(binanceSpot).toBeVisible();
+    await expect(binanceSpot).toContainText(/Binance/);
     await page.screenshot({ path: testInfo.outputPath('us1-providers.png'), fullPage: true });
 
-    // 点 Binance「添加 Key」：跳到交易所页，不再在这里手工建账户。
-    await binance.locator('button[data-testid$="-connect"]').click();
+    await binanceSpot.locator('button[data-testid$="-connect"]').click();
     const exchange = page.locator('.dsh-invest-exchange');
     await expect(exchange).toBeVisible({ timeout: 20_000 });
+    await exchange.getByTestId('exchange-id').selectOption('binance');
     await expect(exchange.getByTestId('exchange-mode')).toHaveValue('live');
     await expect(exchange.getByTestId('exchange-api-key')).toBeVisible();
     await expect(exchange.getByTestId('exchange-api-secret')).toBeVisible();
