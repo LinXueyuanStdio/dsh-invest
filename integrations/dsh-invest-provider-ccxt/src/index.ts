@@ -186,7 +186,9 @@ export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOption
         .map((info) => createCcxtExchangeAdapter(info))
         .filter((adapter) => adapter.executorIds.length > 0);
       if (adapters.length > 0) registerExchanges(ctx, adapters);
-      const factories = executorFactories(infos);
+      // 已有 execution facet 的长尾由 manifest 提供工厂，不再直注册。
+      const executorMigrated = new Set(manifests.filter((manifest) => manifest.facets.execution !== undefined).map((manifest) => manifest.id));
+      const factories = executorFactories(infos.filter((info) => !executorMigrated.has(info.id)));
       if (factories.length > 0) registerExecutors(ctx, factories);
       console.info(
         `${PLUGIN_NAME}: 发现 ${infos.length} 个 ccxt 交易所,注册 ${extras.length} 个长尾源`
