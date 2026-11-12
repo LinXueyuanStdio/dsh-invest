@@ -101,6 +101,17 @@ test.describe('US 合并推送', () => {
       JSON.stringify({ schemaVersion: 1, proxy: { enabled: true, url: proxy.url } }, null, 2),
       'utf8',
     );
+    // 设置读取有内存缓存；外部改文件不会让它失效。走一次 PUT，确保 Hub 也看到新代理。
+    await page.goto(process.env['DSH_E2E_URL'] ?? '', { waitUntil: 'domcontentloaded' });
+    const settingsStatus = await page.evaluate(async ({ workspacePath, url }) => {
+      const response = await fetch('/dsh-invest/settings', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json', 'x-dsh-invest-workspace': workspacePath },
+        body: JSON.stringify({ schemaVersion: 1, proxy: { enabled: true, url } }),
+      });
+      return response.status;
+    }, { workspacePath: workspace, url: proxy.url });
+    expect(settingsStatus).toBe(200);
     const upstream = (): string[] => proxy.openTunnels().filter((host) => host === 'data-stream.binance.vision');
     try {
       // 2) 策略走界面；Run 走 HTTP。paper Run 自带 per-Run 账户（executor + 起始资金），
