@@ -123,19 +123,19 @@ describe('apply', () => {
     };
     const spotFacet = manifests.find((one) => one.id === 'binance')!.facets.execution!;
     const futuresFacet = manifests.find((one) => one.id === 'binancefutures')!.facets.execution!;
-    const paperSpot = spotFacet.create('paper', scope as never);
+    const paperSpot = spotFacet.create!('paper', scope as never);
     expect(paperSpot.id).toBe('paper:binance:spot');
     expect(paperSpot.mode).toBe('paper');
     expect(paperSpot.market).toBe('spot');
-    const paperPerp = futuresFacet.create('paper', scope as never);
+    const paperPerp = futuresFacet.create!('paper', scope as never);
     expect(paperPerp.id).toBe('paper:binance:usdm');
     expect(paperPerp.mode).toBe('paper');
     expect(paperPerp.market).toBe('perp');
     expect(paperPerp.snapshot).toBeTypeOf('function');
 
-    const spot = spotFacet.create('testnet', scope as never);
+    const spot = spotFacet.create!('testnet', scope as never);
     expect(spot.id).toBe('testnet:binance:spot');
-    const futures = futuresFacet.create('testnet', scope as never);
+    const futures = futuresFacet.create!('testnet', scope as never);
     expect(futures.id).toBe('testnet:binance:usdm');
     const coinm = entry('testnet:binance:coinm').create(scope);
     expect(coinm.id).toBe('testnet:binance:coinm');

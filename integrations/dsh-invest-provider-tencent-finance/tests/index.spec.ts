@@ -88,7 +88,8 @@ describe('apply', () => {
     const facet = manifests[0]!.facets.lake!;
     expect(facet.caps).toMatchObject({ markets: ['stock'], kinds: ['trade'], weightPerMinute: 60 });
     expect(facet.caps.calendars?.stock).toBeDefined();
-    const driver = facet.create({ fetchJson: async () => ({ status: 200, body: {} }) });
+    const created = facet.create({ fetchJson: async () => ({ status: 200, body: {} }) });
+    const driver = Array.isArray(created) ? created[0]! : created;
     expect(driver.id).toBe('tencent');
     expect(driver.marketTypes).toEqual(['stock']);
     expect(driver.kinds).toEqual(['trade']);
