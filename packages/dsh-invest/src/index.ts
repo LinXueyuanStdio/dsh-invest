@@ -102,7 +102,6 @@ import { createTradingRuntime, type TradingRuntime } from './host/trading/runtim
 import { createMarketWatch } from './host/trading/market-watch.ts';
 import { createWebSocketAgent, parseProxyUrl } from './host/feed/proxy.ts';
 import { createLiveBars, type LiveBars, type LiveBarEvent, type LiveSocket, type LiveTransport } from './host/feed/live.ts';
-import { VENUE_STREAMS } from './host/feed/streams.ts';
 import { createLiveRegistry } from './host/feed/live-registry.ts';
 import { DETAIL_STREAM_PATH } from './shared/detail-stream.ts';
 import type { DetailConnect } from './shared/detail.ts';
@@ -2340,7 +2339,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const cached = liveBarsByRoot.get(root);
     if (cached !== undefined) return cached;
     const base = createLiveBars({
-      streams: [...VENUE_STREAMS, ...sourceRegistry.streams()],
+      streams: [],
       bars: async ({ venue, ticker, timeframe, limit, session }) => {
         const settings = settingsRuntime;
         if (settings === undefined) return [];
