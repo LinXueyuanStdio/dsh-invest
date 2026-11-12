@@ -18,4 +18,21 @@ describe('projectExecution', () => {
     factories[1]!.create(scope);
     expect(f.create).toHaveBeenCalledWith('live', scope);
   });
+
+  it('perMarket 生成 mode × market 的工厂，id 可用 executorId 覆盖', () => {
+    const createIn = vi.fn((mode, market) => ({ id: `${mode}:sse:${market}`, modes: [mode] }) as never);
+    const factories = projectExecution(sampleManifest(), {
+      caps: { modes: ['testnet', 'live'], markets: ['spot', 'linear-usdt'], methods: ['createOrder'] },
+      credential: [],
+      perMarket: true,
+      executorId: (mode, market) => `${mode}:custom:${market}`,
+      createIn,
+    });
+    expect(factories.map((factory) => factory.id)).toEqual([
+      'testnet:custom:spot', 'testnet:custom:linear-usdt',
+      'live:custom:spot', 'live:custom:linear-usdt',
+    ]);
+    factories[0]!.create({} as never);
+    expect(createIn).toHaveBeenCalledWith('testnet', 'spot', {});
+  });
 });
