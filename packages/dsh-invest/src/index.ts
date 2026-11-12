@@ -66,7 +66,7 @@ import { createManifestLive } from './host/invest/live.ts';
 import { openProxiedSocket } from './host/feed/proxy-socket.ts';
 import { createInvestRouter } from './host/invest/router.ts';
 import { handleRouterRoute } from './host/invest/routes.ts';
-import { createInvestRuntime } from './host/invest/runtime.ts';
+import { createInvestRuntime, type InvestRuntime } from './host/invest/runtime.ts';
 import { lakeStats } from './host/feed/lake-stats.ts';
 import { createLakeRuntime } from './host/lake/index.ts';
 import { registerDownloadActions } from './host/lake/actions.ts';
@@ -83,7 +83,7 @@ import {
   createInvestRuntime as createSettingsRuntime,
   type InvestRuntime as SettingsRuntime,
 } from './host/settings/runtime.ts';
-import { createSourceRegistry } from './host/sources/registry.ts';
+import { createRuntimeSources } from './host/sources/runtime.ts';
 import { createMergedDetailRegistry } from './host/detail/merged.ts';
 import { createDetailRegistry } from './host/detail/registry.ts';
 import { registerDetailActions } from './host/detail/actions.ts';
@@ -92,7 +92,6 @@ import { createDetailStreams } from './host/detail/stream.ts';
 import { handleDetailRoute } from './host/detail/routes.ts';
 import { ChartsError, createChartsStore, type ChartsStore } from './host/charts/index.ts';
 import { CLOUD_CAPABILITIES, CLOUD_UNAVAILABLE, type CloudProvider } from './host/cloud/index.ts';
-import { BUILTIN_SOURCES } from './shared/sources.ts';
 import { BUILTIN_PROVIDERS } from './shared/settings.ts';
 import { registerSettingsActions } from './host/actions/settings.ts';
 import { registerChartDocumentActions } from './host/charts/actions.ts';
@@ -1969,9 +1968,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const backtestEngines = createBacktestEngineRegistry((message) => console.warn(`[dsh-invest] ${message}`));
   backtestEngines.register(createBuiltinBacktestEngine());
   provideBacktestEngines(ctx, backtestEngines);
-  const sourceRegistry = createSourceRegistry();
   // 内置源与插件源同一份注册表:动态分组只认这里的 dynamicScreen,不再维护第二份清单。
-  for (const source of BUILTIN_SOURCES) sourceRegistry.register({ descriptor: source });
   /*
    * 注册面:插件数据源从这里进核心。运行时只依赖 sourceRegistry —— 它的
    * catalog / history 切面反投影成旧的 `SourceRegistration`,所以老消费者
@@ -1980,8 +1977,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   let lakeVenuesForManifests: ((factory: ManifestLakeFactory) => () => void) | undefined;
   let executorSinkForManifests: ((factory: ExecutorFactory) => () => void) | undefined;
   let exchangeSinkForManifests: ((adapter: ExchangeAdapter) => () => void) | undefined;
-  const investRuntime = createInvestRuntime({
-    taken: () => sourceRegistry.directEntries(),
+  let investRuntime: InvestRuntime;
+  investRuntime = createInvestRuntime({
+    taken: () => investRuntime.ids(),
     lakeSink: (factory) => {
       if (lakeVenuesForManifests === undefined) throw new Error('lake 注册面尚未就绪');
       return lakeVenuesForManifests(factory);
@@ -1995,16 +1993,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       return exchangeSinkForManifests(adapter);
     },
   });
+  const sourceRegistry = createRuntimeSources(investRuntime);
   /*
    * 旧表退成读穿适配器：插件 venue 不再写进 investSources，而是由它读取
    * ctx.invest 的投影并进 list/venues/streams/signature。迁移期的直接注册
    * （binance 等）仍在旧表里，两边靠 id 撞车检查兜住。
    */
-  sourceRegistry.attach({
-    sources: () => investRuntime.legacySources(),
-    ids: () => investRuntime.ids(),
-    revision: () => investRuntime.revision(),
-  });
   provideInvest(ctx, investRuntime);
   /** Router 的合并读模型；注册/替换/撤销都直接反映到下一次读。 */
   const investDirectory = createInvestDirectory(sourceRegistry);
