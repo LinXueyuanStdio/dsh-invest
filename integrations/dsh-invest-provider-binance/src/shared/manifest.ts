@@ -13,6 +13,7 @@
 
 import type {
   CatalogFacet,
+  DetailFacet,
   EgressPort,
   HistoryFacet,
   LakeFacet,
@@ -25,6 +26,7 @@ import type {
   Venue,
   VenueManifest,
 } from 'dsh-invest';
+import { binanceDetailProvider } from '../host/detail.ts';
 import { connectBinanceStream } from '../host/stream-driver.ts';
 import { binanceStreams } from '../host/stream.ts';
 import { createBinanceUsdmDriver } from '../host/binance-usdm.ts';
@@ -197,10 +199,25 @@ function manifestOf(options: {
       catalog: catalogOf(options.venue),
       history: historyOf(options.venue),
       ...(snapshot === undefined ? {} : { snapshot }),
+      detail: detailOf(),
       ...(stream === undefined ? {} : { stream }),
       ...(options.lake === undefined ? {} : { lake: options.lake }),
       ...(options.execution === undefined ? {} : { execution: options.execution }),
     },
+  };
+}
+
+/** 详情切面：盘口支持 WS 推送，profile/news 走同一个 provider。 */
+function detailOf(): DetailFacet {
+  const provider = binanceDetailProvider();
+  return {
+    caps: { sections: ['depth', 'news', 'profile'] },
+    priority: provider.priority ?? 100,
+    accepts: (ref) => provider.accepts({ venue: ref.venue, ticker: ref.symbol }),
+    profile: (q, ports) => provider.profile!(q, ports),
+    news: (q, ports) => provider.news!(q, ports),
+    depth: (q, ports) => provider.depth!(q, ports),
+    live: (section, q, ports, onResult) => provider.live!(section, q, ports, onResult),
   };
 }
 

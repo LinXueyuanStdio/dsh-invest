@@ -19,6 +19,7 @@ import type { ExecutionMode } from '../trading/types.ts';
 /* type-only：执行器契约仍在 host，等 shared 化后再撤掉这条依赖。 */
 import type { ExecutorScope, TradingExecutor } from '../../host/trading/executors.ts';
 import type { ExchangeAdapter } from '../../host/trading/exchange-registry.ts';
+import type { DetailLive, DetailLivePorts, DetailPorts } from '../../shared/detail.ts';
 import type { LocalizedText } from '../locale.ts';
 import type {
   DepthSnapshot,
@@ -195,9 +196,15 @@ export interface DetailFacet {
   readonly priority?: number;
   /** 纯函数；抛错按 false。 */
   accepts(ref: InstrumentRef): boolean;
-  news?(q: DetailQuery, port: EgressPort): Promise<DetailResult<NewsFeed>>;
-  profile?(q: DetailQuery, port: EgressPort): Promise<DetailResult<ProfileDocument>>;
-  depth?(q: DetailQuery, port: EgressPort): Promise<DetailResult<DepthSnapshot>>;
+  news?(q: DetailQuery, ports: DetailPorts): Promise<DetailResult<NewsFeed>>;
+  profile?(q: DetailQuery, ports: DetailPorts): Promise<DetailResult<ProfileDocument>>;
+  depth?(q: DetailQuery, ports: DetailPorts): Promise<DetailResult<DepthSnapshot>>;
+  live?(
+    section: 'news' | 'profile' | 'depth',
+    q: DetailQuery,
+    ports: DetailLivePorts,
+    onResult: (result: DetailResult<unknown>) => void,
+  ): Promise<DetailLive | undefined>;
 }
 
 /** 湖回填的能力。 */
