@@ -9,7 +9,7 @@
 
 import type { StreamFacet, VenueManifest } from '../../shared/invest/manifest.ts';
 import type { InvestRuntime } from '../invest/runtime.ts';
-import type { InvestSourcesRegistry, SourceRegistration } from './registry.ts';
+import { sourceInfoOf, type InvestSourcesRegistry } from './registry.ts';
 
 /**
  * 包一层 runtime，只暴露旧读面。
@@ -21,7 +21,7 @@ export function createRuntimeSources(runtime: InvestRuntime): InvestSourcesRegis
     register(): () => void {
       throw new Error('investSources 已退役：请用 ctx.invest.provideVenue/provideVenues 注册 manifest');
     },
-    list: () => runtime.legacySources().map((source) => source.descriptor),
+    list: () => runtime.legacySources().map((source) => sourceInfoOf(source)),
     venues: () => runtime.legacySources().flatMap((source) => source.venue === undefined ? [] : [source.venue]),
     streams: () => runtime.legacySources().flatMap((source) => source.stream === undefined ? [] : [source.stream]),
     signature: () => String(runtime.revision()),
