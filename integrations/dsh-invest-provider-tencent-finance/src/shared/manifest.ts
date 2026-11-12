@@ -2,7 +2,7 @@
  * 腾讯的 manifest：一个身份 + 两个切面。
  *
  * 腾讯还有行情湖驱动与详情 provider 两个面；它们不在 M1 的 manifest 里，
- * 仍由 `registerAll` 动态注入（见 `src/index.ts`）。
+ * 已随 manifest 注册；lake 不再单独注入。
  *
  * @module dsh-invest-provider-tencent-finance/shared/manifest
  */
