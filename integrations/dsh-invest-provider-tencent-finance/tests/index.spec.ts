@@ -70,10 +70,10 @@ describe('apply', () => {
 
     expect(manifests).toHaveLength(1);
     expect(manifests[0]!.id).toBe('tencent');
-    expect(Object.keys(manifests[0]!.facets).sort()).toEqual(['catalog', 'history', 'lake']);
+    expect(Object.keys(manifests[0]!.facets).sort()).toEqual(['catalog', 'detail', 'history', 'lake']);
     expect(lake.entries).toHaveLength(0);
     expect(manifests[0]!.facets.lake).toBeDefined();
-    expect(details.entries).toHaveLength(1);
+    expect(details.entries).toHaveLength(0);
 
     for (const dispose of disposers) dispose();
     expect(manifests).toEqual([]);
@@ -95,8 +95,7 @@ describe('apply', () => {
     expect(driver.kinds).toEqual(['trade']);
   });
 
-  it('湖/详情服务缺席时只告警，manifest 照常注册', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  it('没有旧的湖/详情服务时 manifest 照常注册', () => {
     const manifests: VenueManifest[] = [];
     const ctx = {
       effect(callback: () => (() => void) | void) { callback(); },
@@ -112,6 +111,6 @@ describe('apply', () => {
     } as unknown as InvestHostCtx & CtxLike;
     expect(() => apply(ctx)).not.toThrow();
     expect(manifests).toHaveLength(1);
-    expect(warn).toHaveBeenCalled();
+    expect(manifests[0]!.facets.detail).toBeDefined();
   });
 });
