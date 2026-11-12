@@ -288,7 +288,8 @@ describe('applyWith', () => {
     expect(gate.adapter?.modes).toEqual(['live', 'testnet']);
     expect(gate.adapter?.executorIds).toEqual(['live:ccxt:gate:spot', 'testnet:ccxt:gate:spot']);
     expect(gate.adapter?.credentialFields.map((field) => field.key)).toEqual(['apiKey', 'secret']);
-    expect(exchanges.map((adapter) => adapter.id)).toEqual(['no-ohlcv']);
+    expect(exchanges).toEqual([]);
+    expect(manifests.find((manifest) => manifest.id === 'no-ohlcv')?.facets.execution).toBeUndefined();
   });
 
   it('执行器随 manifest 按真实市场身份 × 模式注册', async () => {
@@ -351,7 +352,7 @@ describe('applyWith', () => {
 });
 
 describe('curated 发现结果', () => {
-  it('不再重复产 manifest，curated 执行器仍直注册', async () => {
+  it('不再重复产 manifest，curated 执行器随 execution facet 注册', async () => {
     const { ctx, manifests, executors } = host();
     applyWith(ctx, {
       loadExchanges: async () => ({
@@ -366,9 +367,10 @@ describe('curated 发现结果', () => {
     });
     await flush();
     expect(manifests.filter((manifest) => manifest.id === 'okx')).toHaveLength(1);
-    expect(executors.map((factory) => factory.id)).toEqual(expect.arrayContaining([
-      'live:ccxt:okx:spot',
-      'testnet:ccxt:okx:spot',
-    ]));
+    expect(executors).toEqual([]);
+    const okx = manifests.find((manifest) => manifest.id === 'okx')!.facets.execution!;
+    expect(okx.adapter?.id).toBe('okx');
+    expect(okx.adapter?.executorIds).toEqual(['live:ccxt:okx:spot', 'testnet:ccxt:okx:spot']);
+    expect(okx.caps.modes).toEqual(['live', 'testnet']);
   });
 });

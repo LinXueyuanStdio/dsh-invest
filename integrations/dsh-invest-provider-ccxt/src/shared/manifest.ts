@@ -237,6 +237,7 @@ function manifestOf(source: CcxtSource): VenueManifest {
       ...(streamOf(source) === undefined ? {} : { stream: streamOf(source)! }),
       lake: lakeOfSource(source),
       detail: detailOf(source.id),
+      execution: executionOf(sourceInfo(source), [ccxtMarketDecl(source.market)]),
     },
   };
 }
@@ -248,6 +249,23 @@ function manifestOf(source: CcxtSource): VenueManifest {
  */
 export function ccxtManifests(sources: readonly CcxtSource[] = SOURCES): readonly VenueManifest[] {
   return sources.map(manifestOf);
+}
+
+/** curated 源没有发现结果；用描述符拼一个最小 info 供执行/适配器使用。 */
+function sourceInfo(source: CcxtSource): CcxtExchangeInfo {
+  const market = source.market;
+  return {
+    id: source.id,
+    marketTypes: [market],
+    hasFetchOHLCV: true,
+    timeframes: source.timeframes ?? Object.keys(CCXT_TIMEFRAMES),
+    requiredCredentials: ['apiKey', 'secret'],
+    sandbox: source.sandbox === true,
+    rateLimitMs: 0,
+    apiUrl: `https://${source.id}.ccxt.invalid`,
+    spot: market === 'spot',
+    perp: market !== 'spot',
+  };
 }
 
 /** depth 详情切面：每个 venue 只认自己的 ticker，depth 由共享 provider 解析。 */
