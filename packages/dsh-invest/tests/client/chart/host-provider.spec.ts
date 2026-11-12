@@ -848,3 +848,20 @@ describe('capabilitiesFor 的逐标的缓存', () => {
     expect(provider.capabilitiesFor!('X')).toEqual({ enumerate: false, stream: true, symbolInfo: true });
   });
 });
+
+describe('Router catalog', () => {
+  it('router 开启时标的列表走 /router/catalog 并读 data.rows', async () => {
+    const { fetchImpl, calls } = stubFetch({
+      body: {
+        ok: true,
+        data: { venues: ['binance'], rows: [{ ticker: 'BTCUSDT', description: 'BTC / USDT', type: 'crypto' }] },
+        asOf: 1,
+      },
+    });
+    const symbols = await createHostProvider('binance', fetchImpl, { router: true }).listSymbols();
+    const url = new URL(calls[0]?.url ?? '', 'http://localhost');
+    expect(url.pathname).toBe('/dsh-invest/router/catalog');
+    expect(url.searchParams.get('venue')).toBe('binance');
+    expect(symbols.map((one) => one.ticker)).toEqual(['BTCUSDT']);
+  });
+});
