@@ -2485,7 +2485,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
        * 直接用该工作区的 manifest live（Hub）建独立订阅。
        */
       const manifest = investRuntime.streamOf(query.venue) !== undefined;
-      console.info(`[stream-debug] liveSource ${query.venue}|${query.ticker}|${query.timeframe} manifest=${String(manifest)}`);
       if (manifest) {
         return liveForRoot(root).subscribe(query, onBar);
       }
