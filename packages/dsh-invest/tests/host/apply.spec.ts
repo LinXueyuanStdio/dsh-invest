@@ -379,21 +379,22 @@ describe('actionFaceOf', () => {
 });
 
 describe('invest 注册面', () => {
-  it('apply 提供 ctx.invest，且注册真的能流到 investSources 的读取面', () => {
+  it('apply 提供 ctx.invest；旧的 investSources/executors/exchanges/lake 不再提供', () => {
     // 不需要端点记录：没有 getOrigin 的老宿主路径照样提供全部服务面。
     const fake = fakeCtx(false);
     apply(fake as never);
     expect(fake.provided).toContain('invest');
     const invest = fake.services.get('invest') as InvestRuntime;
-    const sources = fake.services.get('investSources') as InvestSourcesRegistry;
     expect(invest).toBeDefined();
-    expect(sources).toBeDefined();
+    expect(fake.services.has('investSources')).toBe(false);
+    expect(fake.services.has('investExecutors')).toBe(false);
+    expect(fake.services.has('investExchanges')).toBe(false);
+    expect(fake.services.has('investLakeVenues')).toBe(false);
 
     const handle = invest.provideVenue(sampleManifest());
-    expect(sources.list().map((one) => one.id)).toEqual(['sse']);
-    expect(sources.venues()[0]!.timeframes).toEqual(['D', 'W', 'M']);
+    expect(invest.venues().map((one) => one.id)).toEqual(['sse']);
     handle();
-    expect(sources.list()).toEqual([]);
+    expect(invest.venues()).toEqual([]);
     fake.disposeAll();
   });
 
@@ -451,16 +452,5 @@ describe('invest 注册面', () => {
     fake.disposeAll();
   });
 
-  it('apply 的 taken 接线让运行时拒绝与直接注册撞 id 的 manifest', () => {
-    const fake = fakeCtx(false);
-    apply(fake as never);
-    const invest = fake.services.get('invest') as InvestRuntime;
-    const sources = fake.services.get('investSources') as InvestSourcesRegistry;
-    const dispose = sources.register({
-      descriptor: { id: 'sse', label: { zh: '直接注册', en: 'direct' } },
-    });
-    expect(() => invest.provideVenue(sampleManifest())).toThrow(/已经注册/);
-    dispose();
-    fake.disposeAll();
-  });
+
 });
