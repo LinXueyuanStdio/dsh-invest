@@ -24,7 +24,7 @@ describe('apply', () => {
     expect(executors.entries).toHaveLength(0);
     const facet = manifest.facets.execution!;
     expect(facet.caps).toMatchObject({ modes: ['testnet', 'live'], markets: ['stock'] });
-    const executor = facet.create('testnet', {
+    const executor = facet.create!('testnet', {
       root: '/tmp/work',
       now: () => 0,
       egress: async () => {
@@ -41,21 +41,15 @@ describe('apply', () => {
     expect(facet.adapter!.id).toBe('longbridge');
   });
 
-  it('详情 provider 注册到 investDetails', () => {
-    const { ctx, details } = host();
+  it('详情 provider 进 manifest detail 切面', () => {
+    const { ctx, manifests, details } = host();
     apply(ctx);
 
-    expect(details.entries).toHaveLength(1);
-    const provider = details.entries[0] as {
-      id: string;
-      accepts: (query: { venue: string; ticker: string }) => boolean;
-      depth?: unknown;
-      news?: unknown;
-      profile?: unknown;
-    };
-    expect(provider.id).toBe('longbridge:stock');
-    expect(provider.accepts({ venue: 'longbridge', ticker: '700.HK' })).toBe(true);
-    expect(provider.accepts({ venue: 'longbridge', ticker: '600519' })).toBe(false);
+    expect(details.entries).toHaveLength(0);
+    const provider = manifests[0]!.facets.detail!;
+    expect(provider.caps.sections).toEqual(['depth', 'news', 'profile']);
+    expect(provider.accepts({ venue: 'longbridge', symbol: '700.HK', family: 'stock' })).toBe(true);
+    expect(provider.accepts({ venue: 'longbridge', symbol: 'BTCUSDT', family: 'stock' })).toBe(false);
     expect(typeof provider.depth).toBe('function');
     expect(typeof provider.news).toBe('function');
     expect(typeof provider.profile).toBe('function');
@@ -64,7 +58,7 @@ describe('apply', () => {
   it('卸载时撤销全部注册', () => {
     const { ctx, manifests, sources, executors, exchanges, details, disposers } = host();
     apply(ctx);
-    expect(disposers).toHaveLength(2);
+    expect(disposers).toHaveLength(1);
     for (const dispose of disposers) dispose();
     expect(manifests).toEqual([]);
     expect(sources.entries).toEqual([]);
@@ -80,7 +74,7 @@ describe('apply', () => {
     warn.mockRestore();
   });
 
-  it('注册表形状不符时只告警', () => {
+  it('最小 ctx 下 apply 不抛也不告警', () => {
     const warn = console.warn;
     const messages: string[] = [];
     console.warn = (message: string) => { messages.push(String(message)); };
@@ -95,7 +89,6 @@ describe('apply', () => {
     } finally {
       console.warn = warn;
     }
-    expect(messages.length).toBeGreaterThanOrEqual(1);
-    expect(messages.every((message) => message.includes('dsh-invest-provider-longbridge'))).toBe(true);
+    expect(messages).toEqual([]);
   });
 });
