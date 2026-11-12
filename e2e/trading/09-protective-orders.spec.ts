@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { seedChartSymbol } from '../stock-detail/helpers.ts';
 import { createPaperRun, openChart, unique } from './helpers.ts';
 
 /**
@@ -17,7 +18,7 @@ test('paper 持仓可以从 Vela 面板挂止盈止损', async ({ page }, testIn
   await expect(panel).toBeVisible({ timeout: 20_000 });
 
   const accountId = await createPaperRun(page, unique('E2E Protect'));
-  await openChart(page);
+  await seedChartSymbol(page, 'BINANCE:BTCUSDT');
   if (!(await panel.isVisible().catch(() => false))) await toggle.click();
   await panel.getByTestId('order-panel-refresh').click();
   const accountSelect = panel.getByTestId('order-panel-account');

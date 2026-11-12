@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { seedChartSymbol } from '../stock-detail/helpers.ts';
 import { createPaperRun, openChart, unique } from './helpers.ts';
 
 /**
@@ -17,7 +18,7 @@ test('paper 账户通过 Vela 面板下市价单', async ({ page }, testInfo) =>
   await expect(panel).toBeVisible({ timeout: 20_000 });
 
   const accountId = await createPaperRun(page, unique('E2E Market'));
-  await openChart(page);
+  await seedChartSymbol(page, 'BINANCE:BTCUSDT');
   if (!(await panel.isVisible().catch(() => false))) await toggle.click();
   await panel.getByTestId('order-panel-refresh').click();
   const accountSelect = panel.getByTestId('order-panel-account');

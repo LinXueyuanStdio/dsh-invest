@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { seedChartSymbol } from '../stock-detail/helpers.ts';
 import { createPaperRun, openChart, unique } from './helpers.ts';
 
 /**
@@ -38,7 +39,7 @@ test('Vela 侧栏下单面板:空态、连账户、随手单提交', async ({ pa
   await expect(panel.getByTestId('order-panel-advanced-menu')).toBeHidden();
 
   const accountId = await createPaperRun(page, unique('E2E Vela Order'));
-  await openChart(page);
+  await seedChartSymbol(page, 'BINANCE:BTCUSDT');
   if (!(await panel.isVisible().catch(() => false))) await toggle.click();
   await panel.getByTestId('order-panel-refresh').click();
   // 只有一个账户时,面板把它显示在副标题里,没有下拉可切;多账户才出现下拉。
