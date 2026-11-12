@@ -112,7 +112,10 @@ function host() {
     },
     invest: {
       provideVenues(batch: readonly VenueManifest[]) {
-        manifests.push(...batch);
+        // 与真实 runtime 一样按 id 去重；不然「重复 apply」测不到真实行为。
+        for (const manifest of batch) {
+          if (!manifests.some((known) => known.id === manifest.id)) manifests.push(manifest);
+        }
         return () => { manifests.splice(0, manifests.length); };
       },
       provideVenue(manifest: VenueManifest) {
@@ -137,17 +140,17 @@ describe('applyWith', () => {
     expect(name).toBe('dsh-invest-provider-ccxt');
   });
 
-  it('curated 五个同步注册为 manifest,长尾在发现完成后补注册到旧表', async () => {
+  it('curated 五个同步注册为 manifest,长尾在发现完成后也进 manifest', async () => {
     const { ctx, manifests, sources } = host();
     applyWith(ctx, { loadExchanges: async () => ({ exchanges: ['gate', 'mexc', 'binance', ...CURATED_IDS] }) });
     // 同步阶段只有 curated manifest:发现还没回来。
     expect(manifests.map((entry) => entry.id)).toEqual([...CURATED_IDS]);
     expect(sources.entries).toEqual([]);
     await flush();
-    expect(sources.entries.map((entry) => entry.descriptor.id)).toEqual(['gate', 'mexc', 'binance']);
-    const gate = sources.entries.find((entry) => entry.descriptor.id === 'gate')!;
-    expect(gate.descriptor.order).toBe(100);
-    expect(gate.descriptor.dynamicScreen).toBeUndefined();
+    expect(sources.entries).toEqual([]);
+    expect(manifests.map((entry) => entry.id)).toEqual(expect.arrayContaining(['gate', 'mexc', 'binance']));
+    const gate = manifests.find((entry) => entry.id === 'gate')!;
+    expect(gate.order).toBe(100);
   });
 
   it('详情随 manifest 注册;长尾交易所要等发现完成', async () => {
@@ -191,8 +194,9 @@ describe('applyWith', () => {
     await flush();
     expect(manifests.find((entry) => entry.id === 'gate')?.facets.history!.caps.timeframes)
       .toEqual(['1m', '60m', '1d']);
-    expect(sources.entries.find((entry) => entry.descriptor.id === 'no-ohlcv')?.venue?.timeframes)
-      .toEqual([]);
+    const noOhlcv = manifests.find((entry) => entry.id === 'no-ohlcv')!;
+    expect(noOhlcv.facets.catalog).toBeDefined();
+    expect(noOhlcv.facets.history).toBeUndefined();
   });
 
   it('发现失败时只告警,curated 仍然可用', async () => {
@@ -345,12 +349,13 @@ describe('applyWith', () => {
   });
 
   it('重复 apply 不会把长尾注册两遍（curated 由运行时按 id 去重）', async () => {
-    const { ctx, sources } = host();
+    const { ctx, manifests, sources } = host();
     applyWith(ctx, { loadExchanges: async () => ({ exchanges: ['gate'] }) });
     applyWith(ctx, { loadExchanges: async () => ({ exchanges: ['gate'] }) });
     await flush();
-    // 第二次的每一条都会被注册表按 id 拒绝,但不会影响已有条目。
-    expect(sources.entries.map((entry) => entry.descriptor.id)).toEqual(['gate']);
+    // 第二次的同 id manifest 会被运行时拒绝，但不会影响已有条目。
+    expect(sources.entries).toEqual([]);
+    expect(manifests.some((manifest) => manifest.id === 'gate')).toBe(true);
   });
 });
 

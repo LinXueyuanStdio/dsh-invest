@@ -314,13 +314,10 @@ export function ccxtLongTailManifests(infos: readonly CcxtExchangeInfo[]): {
   for (const info of infos) {
     // curated 已有手写 manifest；发现结果里的同 id 不能再产一份（会撞 venue id）。
     if (curated.has(info.id)) continue;
-    if (!info.hasFetchOHLCV) {
-      legacy.push(info);
-      continue;
-    }
     let markets: MarketDecl[];
     try {
-      markets = resolvedMarketTypes(info.marketTypes).map(ccxtMarketDecl);
+      const types = info.marketTypes.length === 0 ? ['spot'] : resolvedMarketTypes(info.marketTypes);
+      markets = types.map(ccxtMarketDecl);
     } catch {
       legacy.push(info);
       continue;
@@ -345,10 +342,15 @@ export function ccxtLongTailManifests(infos: readonly CcxtExchangeInfo[]): {
       markets,
       facets: {
         catalog: catalogOf(venue),
-        history: historyOf(venue, { timeframes: resolutions, pageSize: 1000 }),
-        lake: lakeOf(info, markets),
         detail: detailOf(info.id),
-        ...(executionOf(info, markets) === undefined ? {} : { execution: executionOf(info, markets)! }),
+        // 没有 OHLCV 的交易所只提供目录/详情，不伪造历史或湖能力。
+        ...(info.hasFetchOHLCV
+          ? {
+            history: historyOf(venue, { timeframes: resolutions, pageSize: 1000 }),
+            lake: lakeOf(info, markets),
+            ...(executionOf(info, markets) === undefined ? {} : { execution: executionOf(info, markets)! }),
+          }
+          : {}),
       },
     });
   }
