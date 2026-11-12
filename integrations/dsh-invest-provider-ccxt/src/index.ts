@@ -28,7 +28,6 @@ import { ccxtLongTailManifests, ccxtManifests } from './shared/manifest.ts';
 import { PLUGIN_NAME, SOURCES, type CcxtSource } from './shared/descriptor.ts';
 import {
   registerAll,
-  registerDetails,
   registerExchanges,
   registerExecutors,
   registerLakeDrivers,
