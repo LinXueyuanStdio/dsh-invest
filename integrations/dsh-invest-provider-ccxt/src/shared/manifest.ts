@@ -228,6 +228,8 @@ function manifestOf(source: CcxtSource): VenueManifest {
     display: { zh: source.label, en: source.label },
     description: { zh: source.description, en: source.description },
     assetClass: 'crypto',
+    // curated 的五个是手工维护的已知源，允许进全局 symbol search；长尾仍靠 dynamicScreen 过滤。
+    dynamicScreen: true,
     marketType: source.market === 'spot' ? 'spot' : 'perp',
     order: source.order,
     markets: [ccxtMarketDecl(source.market)],
