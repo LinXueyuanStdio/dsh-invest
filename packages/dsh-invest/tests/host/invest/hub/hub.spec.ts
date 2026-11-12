@@ -90,7 +90,7 @@ describe('InvestHub', () => {
   it('dispose 关闭 driver', async () => {
     const { facet, driver } = fakeFacet();
     const hub = createInvestHub({ streamOf: () => facet, port: {} as never, schedule: () => () => {} });
-    await hub.subscribe('x', spec('t1'), { push: () => {} });
+    await hub.subscribe('x', { ...spec('t1'), workspace: 'ws' }, { push: () => {} });
     await hub.dispose();
     expect(driver.close).toHaveBeenCalledTimes(1);
   });
@@ -152,7 +152,7 @@ describe('InvestHub', () => {
       },
     };
     const hub = createInvestHub({ streamOf: () => wrapped, port: {} as never, schedule: () => () => {}, openSocket });
-    await hub.subscribe('x', spec('t1'), { push: () => {} });
+    await hub.subscribe('x', { ...spec('t1'), workspace: 'ws' }, { push: () => {} });
     expect(typeof seen).toBe('function');
     await (seen as (url: string, opts?: { workspace?: string }) => Promise<unknown>)('wss://x', { workspace: 'ws' });
     expect(openSocket).toHaveBeenCalledWith('wss://x', { workspace: 'ws' });
@@ -182,7 +182,7 @@ describe('InvestHub', () => {
       port: {} as never,
       schedule: (fn, ms) => { delays.push(ms); timers.push(fn); return () => {}; },
     });
-    const sub = await hub.subscribe('x', spec('t1'), { push: () => {} });
+    const sub = await hub.subscribe('x', { ...spec('t1'), workspace: 'ws' }, { push: () => {} });
 
     queue.end();
     await vi.waitFor(() => expect(delays).toEqual([1000]));
