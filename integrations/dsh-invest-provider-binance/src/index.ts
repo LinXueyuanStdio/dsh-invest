@@ -26,7 +26,6 @@ import { createBinanceSpotPaperExecutor } from './host/binance-spot-paper.ts';
 import { createBinanceUsdmPaperExecutor } from './host/binance-usdm-paper.ts';
 import { createBinanceExchange } from './host/binance-exchange.ts';
 import { createBinanceCoinmDriver } from './host/binance-usdm.ts';
-import { binanceDetailProvider } from './host/detail.ts';
 import { PLUGIN_NAME } from './shared/descriptor.ts';
 import { binanceManifests } from './shared/manifest.ts';
 import { registerAll, type CtxLike } from './shared/register.ts';
@@ -144,6 +143,5 @@ export function apply(ctx: InvestHostCtx & CtxLike): void {
       // usdm 已走 manifest lake 切面；coinm 仍直接注册。
       (http) => createBinanceCoinmDriver(http),
     ],
-    details: [binanceDetailProvider()],
   });
 }

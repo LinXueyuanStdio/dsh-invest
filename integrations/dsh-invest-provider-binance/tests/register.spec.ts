@@ -101,12 +101,13 @@ describe('apply', () => {
     expect(futuresManifest.facets.lake).toBeDefined();
     expect(futuresManifest.facets.lake!.caps).toMatchObject({ markets: ['linear-usdt'], kinds: ['trade'] });
 
-    // 详情 provider 走独立的 ctx.inject(['investDetails'])：depth + 币种资料/公告。
-    expect(deps).toContainEqual(['investDetails']);
-    expect(details.entries.map((entry) => entry['id'])).toEqual(['binance:market']);
-    expect(details.entries[0]?.['profile']).toBeTypeOf('function');
-    expect(details.entries[0]?.['news']).toBeTypeOf('function');
-    expect(details.entries[0]?.['depth']).toBeTypeOf('function');
+    // 详情随 manifest 注册；旧 details 表不再有直注册。
+    expect(deps).not.toContainEqual(['investDetails']);
+    expect(details.entries).toEqual([]);
+    const spotFacet = manifests.find((one) => one.id === 'binance')!.facets.detail!;
+    expect(spotFacet.caps.sections).toEqual(['depth', 'news', 'profile']);
+    expect(spotFacet.depth).toBeTypeOf('function');
+    expect(spotFacet.live).toBeTypeOf('function');
   });
 
   it('工厂真的能造出执行器与湖驱动(出站面按调用点解析)', async () => {

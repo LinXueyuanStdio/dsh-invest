@@ -8,7 +8,7 @@
  */
 
 import type { DetailFacet, VenueManifest } from '../../shared/invest/manifest.ts';
-import type { DetailPorts, DetailProvider } from '../../shared/detail.ts';
+import type { DetailProvider } from '../../shared/detail.ts';
 
 /**
  * 把一个 detail 切面折成旧注册表能收的 provider。
@@ -17,9 +17,6 @@ import type { DetailPorts, DetailProvider } from '../../shared/detail.ts';
  * @returns `id = <venue>:detail` 的 provider。
  */
 export function projectDetail(manifest: VenueManifest, facet: DetailFacet): DetailProvider {
-  const portsOf = (ports: DetailPorts): { fetchJson: DetailPorts['fetchJson'] } => ({
-    fetchJson: ports.fetchJson,
-  });
   return {
     id: `${manifest.id}:detail`,
     label: manifest.display,
@@ -38,14 +35,9 @@ export function projectDetail(manifest: VenueManifest, facet: DetailFacet): Deta
         return false;
       }
     },
-    ...(facet.news === undefined
-      ? {}
-      : { news: (query, ports) => facet.news!(query, portsOf(ports)) }),
-    ...(facet.profile === undefined
-      ? {}
-      : { profile: (query, ports) => facet.profile!(query, portsOf(ports)) }),
-    ...(facet.depth === undefined
-      ? {}
-      : { depth: (query, ports) => facet.depth!(query, portsOf(ports)) }),
+    ...(facet.news === undefined ? {} : { news: (query, ports) => facet.news!(query, ports) }),
+    ...(facet.profile === undefined ? {} : { profile: (query, ports) => facet.profile!(query, ports) }),
+    ...(facet.depth === undefined ? {} : { depth: (query, ports) => facet.depth!(query, ports) }),
+    ...(facet.live === undefined ? {} : { live: (section, query, ports, onResult) => facet.live!(section, query, ports, onResult) }),
   };
 }
