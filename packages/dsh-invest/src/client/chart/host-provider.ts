@@ -542,7 +542,10 @@ export function createHostProvider(
       throw new Error(`${venueId} 不提供标的列表。`);
     }
     if (symbolsInFlight !== undefined) return symbolsInFlight;
-    const url = `${ROUTE_PREFIX}/data/${encodeURIComponent(venueId)}/symbols`;
+    const routerPath = options.router === true;
+    const url = routerPath
+      ? `${ROUTE_PREFIX}/router/catalog?venue=${encodeURIComponent(venueId)}`
+      : `${ROUTE_PREFIX}/data/${encodeURIComponent(venueId)}/symbols`;
     const flight = (async (): Promise<SymbolDescriptor[]> => {
       const response = await doFetch(url, { method: 'GET', headers: withSessionHeader() });
       const body = await bodyOf(response);
@@ -552,9 +555,16 @@ export function createHostProvider(
       if (body === null) {
         throw new Error('宿主标的列表不是 JSON 对象。');
       }
-      const rows = body['symbols'];
+      if (routerPath && body['ok'] !== true) {
+        throw new Error(errorText(body, response.status));
+      }
+      const payload = routerPath ? body['data'] : body;
+      if (payload === null || typeof payload !== 'object') {
+        throw new Error('宿主标的列表不是 JSON 对象。');
+      }
+      const rows = (payload as Record<string, unknown>)[routerPath ? 'rows' : 'symbols'];
       if (!Array.isArray(rows)) {
-        throw new Error('宿主标的列表形状不符:缺 symbols 数组。');
+        throw new Error('宿主标的列表形状不符:缺标的数组。');
       }
       const mapped = rows.map((row, index) => symbolOf(row, index));
       symbols = mapped;
