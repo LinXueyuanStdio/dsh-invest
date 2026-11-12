@@ -202,6 +202,11 @@ test.describe('US 合并推送', () => {
       // eslint-disable-next-line no-console
       console.log('CONNECT 隧道:', proxy.tunnels.join(', '));
     } finally {
+      // 后续故事共用同一工作区；代理关掉后必须把设置恢复，否则它们的出站都会打到死端口。
+      await page.request.put(api('/dsh-invest/settings'), {
+        headers: { ...headers, 'content-type': 'application/json' },
+        data: { schemaVersion: 1, proxy: { enabled: false, url: '' } },
+      }).catch(() => undefined);
       await proxy.close();
     }
   });
