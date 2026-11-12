@@ -13,8 +13,6 @@
  */
 
 import type { InvestHostCtx } from 'dsh-invest';
-import { tencentDetailProvider } from './host/detail.ts';
-import { registerAll } from './shared/register.ts';
 import { tencentManifests } from './shared/manifest.ts';
 
 /** 插件名(宿主 loader 诊断用)。 */
@@ -33,8 +31,4 @@ export function apply(ctx: InvestHostCtx): void {
   // 行情源：一份 manifest（catalog + history），注册随 provider fiber 撤销。
   ctx.effect(() => ctx.invest.provideVenues(tencentManifests()), 'tencent:venues');
 
-  // 详情 provider 仍是旧服务面；缺席只告警。
-  registerAll(ctx, {
-    details: [tencentDetailProvider()],
-  });
 }
