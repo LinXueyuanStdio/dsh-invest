@@ -103,9 +103,7 @@ import { createMarketWatch } from './host/trading/market-watch.ts';
 import { createWebSocketAgent, parseProxyUrl } from './host/feed/proxy.ts';
 import { createLiveBars, type LiveBars, type LiveBarEvent, type LiveSocket, type LiveTransport } from './host/feed/live.ts';
 import { VENUE_STREAMS } from './host/feed/streams.ts';
-import { createMarketStreams } from './host/feed/market-stream.ts';
 import { createLiveRegistry } from './host/feed/live-registry.ts';
-import { MARKET_STREAM_PATH } from './shared/market-stream.ts';
 import { DETAIL_STREAM_PATH } from './shared/detail-stream.ts';
 import type { DetailConnect } from './shared/detail.ts';
 import { selectSignalPlot } from './host/trading/signal-script.ts';
@@ -2414,11 +2412,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       };
     },
   });
-  const marketStreams = createMarketStreams({
-    liveFor: (root) => liveSourceFor(root),
-    resolveRoot: async (sessionId) => resolveWorkspace.resolve(sessionId === undefined ? {} : { sessionId }),
-    warn: (message) => console.warn(`[dsh-invest] ${message}`),
-  });
 
   /**
    * 按根缓存的行情落盘实例。
@@ -3087,21 +3080,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
          * 行情推送走**另一条** upgrade 路由:动作通道与会话/活动页面绑定,行情要的
          * 是多工作区、多订阅的复用;混在一条连接上会让两种语义互相牵制。
          */
-        const marketServer = new WebSocketServer({ noServer: true }) as unknown as UpgradeServerLike;
-        const disposeMarket = webServer.registerUpgrade({
-          path: MARKET_STREAM_PATH,
-          handler: createUpgradeHandler({
-            channel: { attach: (socket) => marketStreams.attach(socket) },
-            server: marketServer,
-            isLoopback,
-            warn: (message) => console.warn(`[dsh-invest] ${message}`),
-          }),
-        });
-        if (typeof disposeMarket === 'function') {
-          disposers.push(disposeMarket);
-        }
-        disposers.push(() => marketServer.close());
-
         /*
          * Hub 的浏览器通道：一条 WS 复用多个逻辑订阅，帧由 Hub 的 topic/slot 扇出。
          * 与 `/market` 并存；旧路径在 Remote 接上后再标 deprecated。
@@ -3136,11 +3114,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         disposers.push(() => detailServer.close());
         disposers.push(() => detailStreams.stop());
         disposers.push(() => {
-          marketStreams.stop();
           for (const live of liveBarsByRoot.values()) live.stopAll();
           liveBarsByRoot.clear();
         });
-        console.info(`[dsh-invest] 已注册 ${ROUTE_PREFIX}/ws、${MARKET_STREAM_PATH} 与 ${DETAIL_STREAM_PATH} (WebSocket,仅本机)`);
+        console.info(`[dsh-invest] 已注册 ${ROUTE_PREFIX}/ws 与 ${DETAIL_STREAM_PATH} (WebSocket,仅本机)`);
       } else {
         console.info('[dsh-invest] webServer 没有 registerUpgrade,/dsh-invest/ws 未注册(HTTP 路由不受影响)。');
       }
