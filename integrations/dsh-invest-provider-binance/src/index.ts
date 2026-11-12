@@ -25,7 +25,7 @@ import { createBinanceCoinmExecutor } from './host/binance-coinm.ts';
 import { createBinanceSpotPaperExecutor } from './host/binance-spot-paper.ts';
 import { createBinanceUsdmPaperExecutor } from './host/binance-usdm-paper.ts';
 import { createBinanceExchange } from './host/binance-exchange.ts';
-import { createBinanceCoinmDriver, createBinanceUsdmDriver } from './host/binance-usdm.ts';
+import { createBinanceCoinmDriver } from './host/binance-usdm.ts';
 import { binanceDetailProvider } from './host/detail.ts';
 import { PLUGIN_NAME } from './shared/descriptor.ts';
 import { binanceManifests } from './shared/manifest.ts';
