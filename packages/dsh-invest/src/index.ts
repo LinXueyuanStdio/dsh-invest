@@ -1887,56 +1887,8 @@ function provideRiskRules(ctx: HostCtx, registry: RiskRuleRegistry): void {
   }
 }
 
-/**
- * 把交易所适配器注册表作为 `investExchanges` 服务提供出去。
- * @param ctx - 宿主上下文。
- * @param registry - 交易所注册表。
- */
-function provideExchanges(ctx: HostCtx, registry: InvestExchanges): void {
-  if (typeof ctx.provide !== 'function') {
-    console.warn('[dsh-invest] ctx.provide 不可用,investExchanges 未提供(插件交易所无法注册)。');
-    return;
-  }
-  try {
-    ctx.provide('investExchanges', registry);
-  } catch (error) {
-    console.warn(`[dsh-invest] investExchanges 未提供(可能已被提供):${describeError(error)}`);
-  }
-}
 
-/**
- * 把行情湖驱动注册面作为 `investLakeVenues` 服务提供出去。
- * @param ctx - 宿主上下文。
- * @param service - 注册面。
- */
-function provideLakeVenues(ctx: HostCtx, service: InvestLakeVenues): void {
-  if (typeof ctx.provide !== 'function') {
-    console.warn('[dsh-invest] ctx.provide 不可用,investLakeVenues 未提供(湖驱动插件无法注册)。');
-    return;
-  }
-  try {
-    ctx.provide('investLakeVenues', service);
-  } catch (error) {
-    console.warn(`[dsh-invest] investLakeVenues 未提供(可能已被提供):${describeError(error)}`);
-  }
-}
 
-/**
- * 把执行器注册表作为 `investExecutors` 服务提供出去。
- * @param ctx - 宿主上下文。
- * @param registry - 执行器注册表。
- */
-function provideExecutors(ctx: HostCtx, registry: ExecutorRegistry): void {
-  if (typeof ctx.provide !== 'function') {
-    console.warn('[dsh-invest] ctx.provide 不可用,investExecutors 未提供(插件执行器无法注册)。');
-    return;
-  }
-  try {
-    ctx.provide('investExecutors', registry);
-  } catch (error) {
-    console.warn(`[dsh-invest] investExecutors 未提供(可能已被提供):${describeError(error)}`);
-  }
-}
 
 /**
  * 把回测引擎注册表作为 `investBacktestEngines` 服务提供出去。
@@ -1976,22 +1928,6 @@ function provideIndicatorEngines(ctx: HostCtx, indicatorEngines: ReturnType<type
   }
 }
 
-/**
- * 把插件数据源注册表提供给其他 DSH 插件。
- * @param ctx - 宿主上下文。
- * @param sources - 注册表。
- */
-function provideSources(ctx: HostCtx, sources: ReturnType<typeof createSourceRegistry>): void {
-  if (typeof ctx.provide !== 'function') {
-    console.warn('[dsh-invest] ctx.provide 不可用,investSources 未提供(插件数据源无法注册)。');
-    return;
-  }
-  try {
-    ctx.provide('investSources', sources);
-  } catch (error) {
-    console.warn(`[dsh-invest] investSources 未提供(可能已被提供):${describeError(error)}`);
-  }
-}
 
 
 /**
@@ -2036,7 +1972,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const sourceRegistry = createSourceRegistry();
   // 内置源与插件源同一份注册表:动态分组只认这里的 dynamicScreen,不再维护第二份清单。
   for (const source of BUILTIN_SOURCES) sourceRegistry.register({ descriptor: source });
-  provideSources(ctx, sourceRegistry);
   /*
    * 注册面:插件数据源从这里进核心。运行时只依赖 sourceRegistry —— 它的
    * catalog / history 切面反投影成旧的 `SourceRegistration`,所以老消费者
@@ -2656,9 +2591,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   riskRules.register(createFullAccessRule());
   riskRules.register(createHumanApprovalRule());
   provideRiskRules(ctx, riskRules);
-  provideExecutors(ctx, tradingExecutors);
-  provideExchanges(ctx, exchangeRegistry);
-  provideLakeVenues(ctx, lakeVenues);
   ctx.effect(() => registerTradingActions(hostActions, async (context) => {
     const root = await resolveWorkspace.resolve({
       ...(context?.cwd === undefined ? {} : { cwd: context.cwd }),

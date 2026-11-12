@@ -881,8 +881,8 @@ describe('apply 的接线', () => {
     apply(ctx as never);
     expect(provided.has('investRiskRules')).toBe(true);
     expect(provided.has('investIndicatorEngines')).toBe(true);
-    expect(provided.has('investSources')).toBe(true);
-    expect(provided.has('investExecutors')).toBe(true);
+    expect(provided.has('investSources')).toBe(false);
+    expect(provided.has('investExecutors')).toBe(false);
   });
 
   test('tools 服务缺席时不抛错,路由照常注册', () => {
