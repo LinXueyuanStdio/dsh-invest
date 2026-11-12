@@ -13,7 +13,6 @@
 import type {
   EgressFetch,
   ExecutionFacet,
-  ExecutorFactory,
   ExecutorScope,
   InvestHostCtx,
   TradingAccount,
@@ -28,7 +27,7 @@ import { createBinanceExchange } from './host/binance-exchange.ts';
 import { createBinanceCoinmDriver } from './host/binance-usdm.ts';
 import { PLUGIN_NAME } from './shared/descriptor.ts';
 import { binanceManifests } from './shared/manifest.ts';
-import { registerAll, type CtxLike } from './shared/register.ts';
+import type { CtxLike } from './shared/register.ts';
 
 /** 插件名(宿主 loader 诊断用)。 */
 export const name = PLUGIN_NAME;
@@ -61,33 +60,12 @@ const PAPER_MARKETS = [
   { id: 'paper:binance:usdm', venue: 'binance', marketType: 'usdm' },
 ] as const;
 
-/**
- * 执行器工厂：线上三档 + 本地模拟盘。
- *
- * paper 与 testnet/live 走同一个 `ExecutorFactory` 面 —— 核心不需要知道哪一个是
- * 模拟；费率、保证金、资金费的差异全部在两个实现内部。
- */
-function executorFactories(): ExecutorFactory[] {
-  // spot / usdm 已走 manifest execution 切面；这里只剩 coinm（无 manifest venue）。
-  return (['testnet', 'live'] as const).map((mode) => ({
-    id: `${mode}:binance:coinm`,
-    venue: 'binancecoinm',
-    mode,
-    create: (scope: ExecutorScope) => ({
-      ...createBinanceCoinmExecutor({ fetchOf: fetchOf(scope), now: scope.now }),
-      id: `${mode}:binance:coinm`,
-      venue: 'binancecoinm',
-      mode,
-      modes: [mode],
-    }),
-  }));
-}
-
 /** spot 的执行切面：paper/testnet/live 共用一个 id 语法。 */
 function spotExecution(): ExecutionFacet {
   return {
     caps: { modes: ['paper', 'testnet', 'live'], markets: ['spot'], methods: ['createOrder', 'cancelOrder', 'fetchBalance'] },
     credential: [],
+    adapter: createBinanceExchange(),
     executorId: (mode) => `${mode}:binance:spot`,
     create(mode, scope) {
       if (mode === 'paper') {
@@ -128,6 +106,24 @@ function futuresExecution(): ExecutionFacet {
   };
 }
 
+/** COIN-M 的执行切面。 */
+function coinmExecution(): ExecutionFacet {
+  return {
+    caps: { modes: ['testnet', 'live'], markets: ['inverse-btc'], methods: ['createOrder', 'cancelOrder', 'fetchPositions'] },
+    credential: [],
+    executorId: (mode) => `${mode}:binance:coinm`,
+    create(mode, scope) {
+      return {
+        ...createBinanceCoinmExecutor({ fetchOf: fetchOf(scope), now: scope.now }),
+        id: `${mode}:binance:coinm`,
+        venue: 'binancecoinm',
+        mode,
+        modes: [mode],
+      };
+    },
+  };
+}
+
 /**
  * 插件入口。
  *
@@ -135,13 +131,9 @@ function futuresExecution(): ExecutionFacet {
  * @param ctx - 宿主插件 context。
  */
 export function apply(ctx: InvestHostCtx & CtxLike): void {
-  ctx.effect(() => ctx.invest.provideVenues(binanceManifests({ spot: spotExecution(), futures: futuresExecution() })), 'binance:venues');
-  registerAll(ctx, {
-    executorFactories: executorFactories(),
-    exchange: createBinanceExchange(),
-    lakeDrivers: [
-      // usdm 已走 manifest lake 切面；coinm 仍直接注册。
-      (http) => createBinanceCoinmDriver(http),
-    ],
-  });
+  ctx.effect(() => ctx.invest.provideVenues(binanceManifests({
+    spot: spotExecution(),
+    futures: futuresExecution(),
+    coinm: coinmExecution(),
+  })), 'binance:venues');
 }

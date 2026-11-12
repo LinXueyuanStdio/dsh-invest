@@ -76,30 +76,30 @@ describe('apply', () => {
     const { ctx, manifests, executors, exchanges, lake, details, deps } = host();
     apply(ctx);
 
-    expect(manifests.map((one) => one.id)).toEqual(['binance', 'binancefutures', 'binance-testnet']);
-    for (const manifest of manifests) {
+    expect(manifests.map((one) => one.id)).toEqual(['binance', 'binancefutures', 'binancecoinm', 'binance-testnet']);
+    for (const manifest of manifests.filter((one) => one.id !== 'binancecoinm')) {
       expect(manifest.facets.catalog).toBeDefined();
       expect(manifest.facets.history).toBeDefined();
       expect(manifest.facets.stream).toBeDefined();
     }
 
-    expect(executors.entries.map((entry) => entry['id'])).toEqual([
-      'testnet:binance:coinm',
-      'live:binance:coinm',
-    ]);
-    expect(executors.entries.map((entry) => entry['venue'])).toEqual(['binancecoinm', 'binancecoinm']);
+    // 执行器、adapter、湖、详情全部随 manifest；旧表不再有直注册。
+    expect(executors.entries).toEqual([]);
+    expect(exchanges.entries).toEqual([]);
+    expect(lake.entries).toEqual([]);
     const spotManifest = manifests.find((one) => one.id === 'binance')!;
-    expect(spotManifest.facets.execution).toBeDefined();
     expect(spotManifest.facets.execution!.caps.modes).toEqual(['paper', 'testnet', 'live']);
+    expect(spotManifest.facets.execution!.adapter?.id).toBe('binance');
+    expect(spotManifest.facets.execution!.adapter?.executorIds).toEqual([
+      'testnet:binance:spot', 'testnet:binance:usdm', 'testnet:binance:coinm',
+      'live:binance:spot', 'live:binance:usdm', 'live:binance:coinm',
+    ]);
 
-    expect(exchanges.entries.map((entry) => entry['id'])).toEqual(['binance']);
-    expect((exchanges.entries[0] as { executorIds?: readonly string[] }).executorIds)
-      .toEqual(['testnet:binance:spot', 'testnet:binance:usdm', 'live:binance:spot', 'live:binance:usdm']);
-
-    expect(lake.entries).toHaveLength(1);
     const futuresManifest = manifests.find((one) => one.id === 'binancefutures')!;
-    expect(futuresManifest.facets.lake).toBeDefined();
     expect(futuresManifest.facets.lake!.caps).toMatchObject({ markets: ['linear-usdt'], kinds: ['trade'] });
+    const coinmManifest = manifests.find((one) => one.id === 'binancecoinm')!;
+    expect(coinmManifest.facets.lake!.caps).toMatchObject({ markets: ['inverse-btc'], kinds: ['trade'] });
+    expect(coinmManifest.facets.execution!.caps.markets).toEqual(['inverse-btc']);
 
     // 详情随 manifest 注册；旧 details 表不再有直注册。
     expect(deps).not.toContainEqual(['investDetails']);
@@ -119,9 +119,6 @@ describe('apply', () => {
       now: () => 1_700_000_000_000,
       egress: async () => async () => ({ ok: true, status: 200, json: async () => ({}) }),
     };
-    const entry = (id: string) => executors.entries.find((item) => item['id'] === id) as {
-      create: (s: typeof scope) => { id: string; mode?: string; modes: readonly string[]; venue?: string; market?: string; snapshot?: unknown };
-    };
     const spotFacet = manifests.find((one) => one.id === 'binance')!.facets.execution!;
     const futuresFacet = manifests.find((one) => one.id === 'binancefutures')!.facets.execution!;
     const paperSpot = spotFacet.create!('paper', scope as never);
@@ -138,22 +135,24 @@ describe('apply', () => {
     expect(spot.id).toBe('testnet:binance:spot');
     const futures = futuresFacet.create!('testnet', scope as never);
     expect(futures.id).toBe('testnet:binance:usdm');
-    const coinm = entry('testnet:binance:coinm').create(scope);
+    const coinmFacet = manifests.find((one) => one.id === 'binancecoinm')!.facets.execution!;
+    const coinm = coinmFacet.create!('testnet', scope as never);
     expect(coinm.id).toBe('testnet:binance:coinm');
     expect(coinm.mode).toBe('testnet');
     expect(coinm.modes).toEqual(['testnet']);
     expect(coinm.venue).toBe('binancecoinm');
     expect(coinm.market).toBe('perp');
-    const liveCoinm = entry('live:binance:coinm').create(scope);
+    const liveCoinm = coinmFacet.create!('live', scope as never);
     expect(liveCoinm.id).toBe('live:binance:coinm');
     expect(liveCoinm.mode).toBe('live');
     expect(liveCoinm.modes).toEqual(['live']);
 
-    const driver = (lake.entries[0] as unknown as (http: unknown) => { id: string; marketTypes: readonly string[] })(
-      async () => ({ status: 200, body: { symbols: [] } }),
-    );
-    expect(driver.id).toBe('binance');
-    expect(driver.marketTypes).toEqual(['coinm']);
+    const coinmCreated = coinmFacet.caps.markets.length > 0
+      ? manifests.find((one) => one.id === 'binancecoinm')!.facets.lake!.create({ fetchJson: async () => ({ status: 200, body: { symbols: [] } }) })
+      : undefined;
+    const coinmDriver = Array.isArray(coinmCreated) ? coinmCreated[0]! : coinmCreated!;
+    expect(coinmDriver.id).toBe('binance');
+    expect(coinmDriver.marketTypes).toEqual(['coinm']);
     const futuresManifest = manifests.find((one) => one.id === 'binancefutures')!;
     const created = futuresManifest.facets.lake!.create({ fetchJson: async () => ({ status: 200, body: { symbols: [] } }) });
     const usdm = Array.isArray(created) ? created[0]! : created;

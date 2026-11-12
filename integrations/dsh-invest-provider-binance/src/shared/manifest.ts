@@ -29,7 +29,7 @@ import type {
 import { binanceDetailProvider } from '../host/detail.ts';
 import { connectBinanceStream } from '../host/stream-driver.ts';
 import { binanceStreams } from '../host/stream.ts';
-import { createBinanceUsdmDriver } from '../host/binance-usdm.ts';
+import { createBinanceCoinmDriver, createBinanceUsdmDriver } from '../host/binance-usdm.ts';
 import { createBinanceUsdmFunding } from '../host/binance-usdm-funding.ts';
 import { binanceFuturesVenue, binanceTestnetVenue, binanceVenue } from '../host/venue.ts';
 import {
@@ -238,8 +238,23 @@ function usdmLake(): LakeFacet {
   };
 }
 
-/** 三个公开行情源的 manifest（顺序与旧注册一致）。 */
-export function binanceManifests(execution: { readonly spot?: ExecutionFacet; readonly futures?: ExecutionFacet } = {}): readonly VenueManifest[] {
+/** COIN-M 的湖切面（只有采集驱动，没有公开 K 线）。 */
+function coinmLake(): LakeFacet {
+  return {
+    caps: { markets: ['inverse-btc'], kinds: ['trade'], weightPerMinute: 2400 },
+    create(port) {
+      const bars = createBinanceCoinmDriver(port.fetchJson as never);
+      return { id: bars.id, marketTypes: bars.marketTypes, kinds: bars.kinds, bars };
+    },
+  };
+}
+
+/** 四个公开行情源的 manifest（顺序与旧注册一致）。 */
+export function binanceManifests(execution: {
+  readonly spot?: ExecutionFacet;
+  readonly futures?: ExecutionFacet;
+  readonly coinm?: ExecutionFacet;
+} = {}): readonly VenueManifest[] {
   return [
     manifestOf({
       id: SOURCE_IDS.spot,
@@ -274,6 +289,24 @@ export function binanceManifests(execution: { readonly spot?: ExecutionFacet; re
       lake: usdmLake(),
       ...(execution.futures === undefined ? {} : { execution: execution.futures }),
     }),
+    {
+      id: 'binancecoinm',
+      display: { zh: 'Binance 币本位', en: 'Binance COIN-M' },
+      description: { zh: 'Binance COIN-M 永续公开行情', en: 'Binance COIN-M perpetual public data' },
+      assetClass: 'crypto',
+      marketType: 'perp',
+      order: 5,
+      markets: [{
+        family: 'perp',
+        contract: { margin: 'inverse', settle: 'BTC' },
+        display: { zh: 'COIN-M 永续', en: 'COIN-M perpetual' },
+        symbols: { matches: () => true },
+      }],
+      facets: {
+        lake: coinmLake(),
+        ...(execution.coinm === undefined ? {} : { execution: execution.coinm }),
+      },
+    },
     manifestOf({
       id: SOURCE_IDS.testnet,
       display: { zh: 'Binance 测试网', en: 'Binance Testnet' },
