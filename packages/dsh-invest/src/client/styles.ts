@@ -10266,6 +10266,11 @@ const CSS = `
   scroll-behavior: smooth;
 }
 
+.dsh-invest-chart-tabs-scroll.is-many {
+  /* 多张时占满剩余宽度，新建按钮被钉在右侧动作按钮左边；重排不下就横向滚动。 */
+  flex: 1 1 auto;
+}
+
 .dsh-invest-chart-tabs-scroll::-webkit-scrollbar {
   display: none;
 }
