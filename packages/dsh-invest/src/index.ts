@@ -2421,43 +2421,43 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    */
   const liveBarsByRoot = new Map<string, LiveBars>();
   const liveForRoot = (root: string): LiveBars => {
-    let live = liveBarsByRoot.get(root);
-    if (live === undefined) {
-      live = createLiveBars({
-        streams: [...VENUE_STREAMS, ...sourceRegistry.streams()],
-        bars: async ({ venue, ticker, timeframe, limit, session }) => {
-          const settings = settingsRuntime;
-          if (settings === undefined) return [];
-          const feed = await settings.feed({ cwd: root });
-          return (await feed.bars({
-            venue,
-            ticker,
-            timeframe,
-            limit,
-            ...(session === undefined ? {} : { session }),
-          })).bars;
-        },
-        connect: async (url, query) => {
-          const settings = settingsRuntime;
-          if (settings === undefined) return new WsWebSocket(url) as unknown as LiveSocket;
-          const current = await settings.read({ cwd: root });
-          const provider = hostProviderOf(current, query.venue);
-          return openLiveSocket(url, provider === undefined ? current.proxy : providerProxyOf(current, provider));
-        },
-        warn: (message) => console.warn(`[dsh-invest] ${message}`),
-      });
-      const base = live as LiveBars;
-      const manifestLive = manifestLiveFor(root);
-      liveBarsByRoot.set(root, {
-        subscribe: (query, onBar) => investRuntime.streamOf(query.venue) === undefined
-          ? base.subscribe(query, onBar)
-          : manifestLive.subscribe(query, onBar),
-        transports: () => [...base.transports(), ...manifestLive.transports()],
-        stopAll: () => { manifestLive.stopAll(); base.stopAll(); },
-      });
-    }
+    const cached = liveBarsByRoot.get(root);
+    if (cached !== undefined) return cached;
+    const base = createLiveBars({
+      streams: [...VENUE_STREAMS, ...sourceRegistry.streams()],
+      bars: async ({ venue, ticker, timeframe, limit, session }) => {
+        const settings = settingsRuntime;
+        if (settings === undefined) return [];
+        const feed = await settings.feed({ cwd: root });
+        return (await feed.bars({
+          venue,
+          ticker,
+          timeframe,
+          limit,
+          ...(session === undefined ? {} : { session }),
+        })).bars;
+      },
+      connect: async (url, query) => {
+        const settings = settingsRuntime;
+        if (settings === undefined) return new WsWebSocket(url) as unknown as LiveSocket;
+        const current = await settings.read({ cwd: root });
+        const provider = hostProviderOf(current, query.venue);
+        return openLiveSocket(url, provider === undefined ? current.proxy : providerProxyOf(current, provider));
+      },
+      warn: (message) => console.warn(`[dsh-invest] ${message}`),
+    });
+    const manifestLive = manifestLiveFor(root);
+    const live: LiveBars = {
+      subscribe: (query, onBar) => investRuntime.streamOf(query.venue) === undefined
+        ? base.subscribe(query, onBar)
+        : manifestLive.subscribe(query, onBar),
+      transports: () => [...base.transports(), ...manifestLive.transports()],
+      stopAll: () => { manifestLive.stopAll(); base.stopAll(); },
+    };
+    liveBarsByRoot.set(root, live);
     return live;
   };
+
   /*
    * 共享实时订阅:盯盘(给 Run 喂价、触发保护单)与浏览器推送要的是**同一份**数据,
    * 各自建一条上游等于两条 WS + 两套轮询回退。注册表把 `(root, venue, ticker, tf)`
@@ -2479,6 +2479,16 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       },
       onBar: (event: LiveBarEvent) => void,
     ) => {
+      /*
+       * manifest 流的 venue 不经过 liveRegistry：浏览器可能已用旧 `/market`
+       * 为同一 (venue,ticker,tf) 建过一条 polling 条目，盯盘若复用就永远轮询。
+       * 直接用该工作区的 manifest live（Hub）建独立订阅。
+       */
+      const manifest = investRuntime.streamOf(query.venue) !== undefined;
+      console.info(`[stream-debug] liveSource ${query.venue}|${query.ticker}|${query.timeframe} manifest=${String(manifest)}`);
+      if (manifest) {
+        return liveForRoot(root).subscribe(query, onBar);
+      }
       const handle = liveRegistry.subscribe({ root, ...query }, onBar);
       return {
         query,
@@ -2774,7 +2784,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   openHubSocket = async (url, opts) => {
     let proxy: ProxySettings = { enabled: false, url: '' };
     try {
-      const current = await runtime.read(opts?.workspace === undefined ? {} : { cwd: opts.workspace });
+      const current = await runtime.read(opts?.workspace === undefined ? {} : { workspace: opts.workspace });
       proxy = current.proxy;
     } catch {
       // 读不到设置时直连：与详情推送同一降级。
