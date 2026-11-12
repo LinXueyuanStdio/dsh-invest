@@ -7,9 +7,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { closeMembers, lakeDir, openDownloads, openFirstMembers, resetDownloads, shot } from './helpers.ts';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { closeMembers, lakeIntents, openDownloads, openFirstMembers, resetDownloads, shot } from './helpers.ts';
 
 test.describe('US 历史数据下载 · 新建静态下载', () => {
   test('空态 CTA 预填 90 天，默认 1d 的 BTCUSDT 下载到完成', async ({ page }, testInfo) => {
@@ -69,7 +67,7 @@ test.describe('US 历史数据下载 · 新建静态下载', () => {
     await shot(page, testInfo, 's1-installed');
 
     // 磁盘证据：intents.json 有这条静态意图，且没有 coverage 旁文件。
-    const intents = JSON.parse(await readFile(join(lakeDir(), '_meta', 'intents.json'), 'utf8')) as { intents: Array<{ venue: string; marketType: string; target: { kind: string; to?: number } }> };
-    expect(intents.intents.some((one) => one.venue === 'binance' && one.marketType === 'usdm' && one.target.kind === 'range' && typeof one.target.to === 'number')).toBe(true);
+    const intents = await lakeIntents(page);
+    expect(intents.some((one) => one.venue === 'binance' && one.marketType === 'usdm' && one.target.kind === 'range' && typeof one.target.to === 'number')).toBe(true);
   });
 });

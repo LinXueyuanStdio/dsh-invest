@@ -5,9 +5,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { closeMembers, lakeDir, openDownloads, openFirstMembers, resetDownloads, shot } from './helpers.ts';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { closeMembers, lakeIntents, openDownloads, openFirstMembers, resetDownloads, shot } from './helpers.ts';
 
 test.describe('US 历史数据下载 · latest/follow', () => {
   test('latest 完成，follow 追平，刷新后仍 live', async ({ page }, testInfo) => {
@@ -60,8 +58,8 @@ test.describe('US 历史数据下载 · latest/follow', () => {
     await expect(page.locator('[data-task-id][data-state="live"]')).toHaveCount(1, { timeout: 20_000 });
     await shot(page, testInfo, 's3-reload');
 
-    const intents = JSON.parse(await readFile(join(lakeDir(), '_meta', 'intents.json'), 'utf8')) as { intents: Array<{ target: { kind: string } }> };
-    const kinds = intents.intents.map((one) => one.target.kind).sort();
+    const intents = await lakeIntents(page);
+    const kinds = intents.map((one) => one.target.kind).sort();
     expect(kinds).toEqual(['follow', 'latest']);
   });
 });

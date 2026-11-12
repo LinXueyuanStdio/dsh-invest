@@ -40,6 +40,22 @@ export function lakeDir(): string {
  * `testInfo.outputPath` 落在 `artifacts/e2e/results-<RUN_ID>/`（已 gitignore），
  * 截图由 CI 作为 artifact 上传。
  */
+/** 通过宿主 API 读 lake 意图（文件布局已不再是对外契约）。 */
+export async function lakeIntents(page: Page): Promise<readonly {
+  readonly id: string;
+  readonly venue: string;
+  readonly marketType: string;
+  readonly target: { readonly kind: string; readonly to?: number };
+}[]> {
+  return await page.evaluate(async (root) => {
+    const response = await fetch('/dsh-invest/lake/intents', {
+      headers: { 'x-dsh-invest-workspace': root },
+    });
+    const body = await response.json() as { intents?: unknown };
+    return Array.isArray(body.intents) ? body.intents as never : [];
+  }, workspace());
+}
+
 export async function shot(page: Page, testInfo: TestInfo, name: string, fullPage = true): Promise<void> {
   const png = await page.screenshot({ fullPage });
   await writeFile(testInfo.outputPath(`${name}.png`), png);
