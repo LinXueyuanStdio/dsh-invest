@@ -10,7 +10,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { discoverExchanges, resolvedMarketTypes } from '../src/host/discovery.ts';
-import { ccxtExecutorModes, createCcxtExchangeAdapter } from '../src/host/exchange.ts';
+import { ccxtExecutorMarketKey, ccxtExecutorModes, createCcxtExchangeAdapter } from '../src/host/exchange.ts';
 import { ccxtExecutorMarkets, createCcxtExecutorFactory } from '../src/host/executors.ts';
 import { createCcxtBarSource } from '../src/host/lake.ts';
 import { ccxtVenue } from '../src/host/venue.ts';
@@ -96,7 +96,7 @@ describe('真实 ccxt 104 所矩阵', () => {
       const adapter = createCcxtExchangeAdapter(info);
       expect(adapter.id).toBe(info.id);
       expect(adapter.executorIds).toEqual(
-        resolvedMarketTypes(info.marketTypes).flatMap((market) => modes.map((mode) => `${mode}:ccxt:${info.id}:${market}`)),
+        resolvedMarketTypes(info.marketTypes).flatMap((market) => modes.map((mode) => `${mode}:ccxt:${info.id}:${ccxtExecutorMarketKey(market)}`)),
       );
       adapters += 1;
 
