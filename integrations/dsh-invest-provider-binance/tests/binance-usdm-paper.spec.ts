@@ -119,9 +119,10 @@ describe('Binance paper 执行器', () => {
     }]);
   });
 
-  it('市价按最后一根已安装 bar 的收盘价成交;没有数据拒绝下单', async () => {
+  it('市价按最后一根已安装 bar 的收盘价成交;没有数据按参考价成交', async () => {
     const noBar = executor();
-    await expect(noBar.place(intent(), account())).rejects.toThrow('history-not-installed');
+    const fallback = await noBar.place(intent(), account()) as { price: number };
+    expect(fallback.price).toBe(60_000);
 
     const ex = executor({ data: { bars: { BTCUSDT: bar(61_234) } } });
     const fill = await ex.place(intent(), account()) as { price: number };

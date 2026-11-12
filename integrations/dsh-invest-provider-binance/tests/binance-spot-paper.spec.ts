@@ -141,8 +141,9 @@ describe('Binance 现货 paper 执行器', () => {
     await expect(cheap.place(intent({ clientOrderId: 'notional', qty: 0.001 }), account())).rejects.toThrow('order-too-small');
   });
 
-  it('没有已安装 bar 时拒绝成交', async () => {
-    await expect(executor().place(intent(), account())).rejects.toThrow('history-not-installed');
+  it('没有已安装 bar 时按订单参考价成交', async () => {
+    const fill = await executor().place(intent(), account()) as { price: number };
+    expect(fill.price).toBe(60_000);
   });
 
   it('账本交给核心:readState/restoreState 往返', async () => {

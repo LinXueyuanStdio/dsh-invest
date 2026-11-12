@@ -23,7 +23,7 @@ import type {
   TradingExecutor,
 } from 'dsh-invest';
 import { binanceSymbol } from './binance-rest.ts';
-import { paperInstrumentIdOf, paperMatchBar, paperSizeOrder, paperVenueOf } from './binance-paper-shared.ts';
+import { paperInstrumentIdOf, paperMatchBar, paperPriceOf, paperSizeOrder, paperVenueOf } from './binance-paper-shared.ts';
 
 /** 一个永续持仓；`qty` 带符号（负=空）。 */
 interface PerpPositionState {
@@ -386,7 +386,11 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
       let adjusted: OrderIntent = intent;
       if (data !== undefined) {
         const bar: PaperBar | undefined = await data.bar(options.venue, 'usdm', intent.instrumentId);
-        if (bar === undefined) throw new Error('history-not-installed');
+        if (bar === undefined) {
+          const reference = paperPriceOf(intent);
+          if (!Number.isFinite(reference) || reference <= 0) throw new Error('binance-paper-price-required');
+          return applyFill(book, intent, reference, now());
+        }
         const matched = paperMatchBar(intent, bar);
         if ('error' in matched) throw new Error(matched.error);
         price = matched.price;
