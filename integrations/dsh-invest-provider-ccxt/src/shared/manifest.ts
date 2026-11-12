@@ -13,6 +13,7 @@ import type {
   CatalogFacet,
   EgressPort,
   HistoryFacet,
+  DetailFacet,
   ExecutionFacet,
   LakeFacet,
   MarketDecl,
@@ -23,6 +24,7 @@ import type {
   Venue,
   VenueManifest,
 } from 'dsh-invest';
+import { ccxtDetailProvider } from '../host/detail.ts';
 import { createCcxtExecutorFactory } from '../host/executors.ts';
 import { ccxtExecutorModes, createCcxtExchangeAdapter } from '../host/exchange.ts';
 import { createCcxtBarSource, weightPerMinuteOf } from '../host/lake.ts';
@@ -98,10 +100,18 @@ export function ccxtMarketDecl(market: string): MarketDecl {
     return { family: 'spot', display: displayOf(market), symbols: ccxtSymbolGrammar(market) };
   }
   const [margin, settle] = market.split('-');
-  if ((margin === 'linear' || margin === 'inverse') && settle !== undefined && settle !== '') {
+  if (margin === 'linear' || margin === 'inverse') {
+    /*
+     * ccxt 的粗粒度声明只有 `linear` / `inverse`，没有 settle。这里给一个保守默认：
+     * 线性按 USDT、反向按 BTC；显式的 `linear-usdc` 等仍然优先（resolvedMarketTypes
+     * 会先去掉较粗的那条）。
+     */
+    const effective = settle !== undefined && settle !== ''
+      ? settle.toUpperCase()
+      : margin === 'linear' ? 'USDT' : 'BTC';
     return {
       family: 'perp',
-      contract: { margin, settle: settle.toUpperCase() },
+      contract: { margin, settle: effective },
       display: displayOf(market),
       symbols: ccxtSymbolGrammar(market),
     };
@@ -226,6 +236,7 @@ function manifestOf(source: CcxtSource): VenueManifest {
       history: historyOf(venue, { timeframes: resolutionsOf(source), pageSize: source.maxLimit ?? 1000 }),
       ...(streamOf(source) === undefined ? {} : { stream: streamOf(source)! }),
       lake: lakeOfSource(source),
+      detail: detailOf(source.id),
     },
   };
 }
@@ -237,6 +248,17 @@ function manifestOf(source: CcxtSource): VenueManifest {
  */
 export function ccxtManifests(sources: readonly CcxtSource[] = SOURCES): readonly VenueManifest[] {
   return sources.map(manifestOf);
+}
+
+/** depth 详情切面：每个 venue 只认自己的 ticker，depth 由共享 provider 解析。 */
+function detailOf(venueId: string): DetailFacet {
+  const provider = ccxtDetailProvider();
+  return {
+    caps: { sections: ['depth'] },
+    priority: provider.priority ?? 200,
+    accepts: (ref) => ref.venue === venueId,
+    depth: (q, ports) => provider.depth!(q, ports),
+  };
 }
 
 /** 长尾 manifest 的 execution 切面：一个 venue × 每个市场身份一个工厂。 */
@@ -325,6 +347,7 @@ export function ccxtLongTailManifests(infos: readonly CcxtExchangeInfo[]): {
         catalog: catalogOf(venue),
         history: historyOf(venue, { timeframes: resolutions, pageSize: 1000 }),
         lake: lakeOf(info, markets),
+        detail: detailOf(info.id),
         ...(executionOf(info, markets) === undefined ? {} : { execution: executionOf(info, markets)! }),
       },
     });

@@ -97,20 +97,19 @@ describe('apply', () => {
   it('卸载时撤销注册', () => {
     const { ctx, manifests, sources, details, disposers } = host();
     applyQuiet(ctx);
-    expect(details.entries.map((one) => one.id)).toEqual(['ccxt:depth']);
+    expect(details.entries).toEqual([]);
     for (const dispose of disposers) dispose();
     expect(manifests).toEqual([]);
     expect(sources.entries).toEqual([]);
     expect(details.entries).toEqual([]);
   });
 
-  it('详情 provider 注册到 investDetails,id 是 ccxt:depth', () => {
-    const { ctx, details } = host();
+  it('详情随 curated manifest 注册', () => {
+    const { ctx, manifests } = host();
     applyQuiet(ctx);
-    expect(details.entries.map((one) => one.id)).toEqual(['ccxt:depth']);
-    expect(details.entries[0]?.label.zh).not.toBe('');
-    expect(details.entries[0]?.label.en).not.toBe('');
-    expect(details.entries[0]?.depth).toBeTypeOf('function');
+    const detail = manifests.find((manifest) => manifest.id === 'coinbase')!.facets.detail!;
+    expect(detail.caps.sections).toEqual(['depth']);
+    expect(detail.depth).toBeTypeOf('function');
   });
 
   it('服务缺席时只告警,不抛', () => {
@@ -120,24 +119,6 @@ describe('apply', () => {
       invest: { provideVenues: () => () => {} },
     } as unknown as InvestHostCtx & CtxLike;
     expect(() => applyQuiet(ctx)).not.toThrow();
-  });
-
-  it('investDetails 形状不认识时只告警一次,不抛', () => {
-    const warnings: string[] = [];
-    const original = console.warn;
-    console.warn = (...args: unknown[]) => { warnings.push(args.map(String).join(' ')); };
-    try {
-      const ctx = {
-        inject: (_deps: readonly string[], fn: (injected: { get(): unknown }) => void) => fn({ get: () => undefined }),
-        effect: () => {},
-        invest: { provideVenues: () => () => {} },
-      } as unknown as InvestHostCtx & CtxLike;
-      applyQuiet(ctx);
-    } finally {
-      console.warn = original;
-    }
-    expect(warnings.join('\n')).toContain('investDetails');
-    expect(warnings.join('\n')).toContain('详情 provider');
   });
 
   it('一条源撞车只让那一条缺席,同批其它源照常注册', () => {

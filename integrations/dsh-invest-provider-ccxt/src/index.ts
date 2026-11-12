@@ -18,7 +18,6 @@
  */
 
 import type { ExecutorFactory, InvestHostCtx, LakeDriverFactory, SourceRegistrationLike } from 'dsh-invest';
-import { ccxtDetailProvider } from './host/detail.ts';
 import { discoverExchanges, resolvedMarketTypes, type CcxtExchangeInfo, type ExchangeListLoader } from './host/discovery.ts';
 import { ccxtExecutorModes, createCcxtExchangeAdapter } from './host/exchange.ts';
 import { ccxtExecutorMarkets, createCcxtExecutorFactory } from './host/executors.ts';
@@ -144,7 +143,6 @@ export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOption
 
   // curated 五个走 manifest；长尾发现仍走旧的注册面（见 shared/manifest.ts 的说明）。
   ctx.effect(() => ctx.invest.provideVenues(ccxtManifests()), 'ccxt:curated');
-  registerDetails(ctx, [ccxtDetailProvider({ exchanges: () => knownExchanges })]);
 
   /** 卸载后到达的发现结果不再注册。 */
   let disposed = false;
