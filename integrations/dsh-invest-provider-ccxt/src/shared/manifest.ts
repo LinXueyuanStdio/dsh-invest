@@ -272,7 +272,7 @@ function sourceInfo(source: CcxtSource): CcxtExchangeInfo {
 
 /** depth 详情切面：每个 venue 只认自己的 ticker，depth 由共享 provider 解析。 */
 function detailOf(venueId: string): DetailFacet {
-  const provider = ccxtDetailProvider();
+  const provider = ccxtDetailProvider({ exchanges: () => [venueId] });
   return {
     caps: { sections: ['depth'] },
     priority: provider.priority ?? 200,
