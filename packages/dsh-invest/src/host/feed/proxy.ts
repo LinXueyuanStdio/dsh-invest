@@ -30,7 +30,7 @@
 import { Agent, request as httpRequest } from 'node:http';
 import { gunzipSync, inflateSync } from 'node:zlib';
 import { Agent as HttpsAgent } from 'node:https';
-import { isIP, type Socket } from 'node:net';
+import { connect as netConnect, isIP, type Socket } from 'node:net';
 import { connect as tlsConnect } from 'node:tls';
 import type { FetchImpl, FetchJsonInit } from './index.ts';
 
@@ -92,32 +92,56 @@ function openTunnel(
   port: number,
   signal?: AbortSignal,
 ): Promise<Socket> {
+  /*
+   * 不能走 `http.request`：宿主/环境可能设置 `NODE_USE_ENV_PROXY`，那会把「到
+   * 配置代理的 CONNECT」再代理一次，真实代理永远收不到请求。直接 TCP 连代理，
+   * 自己写 CONNECT。
+   */
   return new Promise((resolve, reject) => {
     const authority = `${host}:${port}`;
-    const request = httpRequest({
-      host: proxy.host,
-      port: proxy.port,
-      method: 'CONNECT',
-      path: authority,
-      headers: {
-        host: authority,
-        ...(proxy.authorization === undefined ? {} : { 'proxy-authorization': proxy.authorization }),
-      },
-      ...(signal === undefined ? {} : { signal }),
-    });
-    request.once('connect', (response, socket, head) => {
-      if (response.statusCode !== 200) {
-        socket.destroy();
-        reject(new Error(`代理拒绝 CONNECT(HTTP ${String(response.statusCode)})。`));
+    const socket = netConnect({ host: proxy.host, port: proxy.port });
+    let buffer = Buffer.alloc(0);
+    let settled = false;
+    const fail = (error: Error): void => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      reject(error);
+    };
+    const onAbort = (): void => {
+      const error = new Error('代理 CONNECT 被取消。');
+      error.name = 'AbortError';
+      fail(error);
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    socket.once('error', fail);
+    socket.once('close', () => { if (!settled) fail(new Error('代理连接提前关闭。')); });
+    const onData = (chunk: Buffer): void => {
+      buffer = Buffer.concat([buffer, chunk]);
+      const end = buffer.indexOf('\r\n\r\n');
+      if (end < 0) return;
+      socket.off('data', onData);
+      const head = buffer.subarray(0, end).toString('latin1');
+      const status = Number(/^HTTP\/1\.[01] (\d{3})/i.exec(head)?.[1] ?? 0);
+      if (status !== 200) {
+        fail(new Error(`代理拒绝 CONNECT(HTTP ${String(status)})。`));
         return;
       }
-      // 隧道里多读出来的字节属于目标连接,必须放回流里,否则第一段响应会丢。
-      if (head.length > 0) socket.unshift(head);
+      settled = true;
+      signal?.removeEventListener('abort', onAbort);
+      const rest = buffer.subarray(end + 4);
+      if (rest.length > 0) socket.unshift(rest);
       resolve(socket);
+    };
+    socket.on('data', onData);
+    socket.once('connect', () => {
+      socket.write([
+        `CONNECT ${authority} HTTP/1.1`,
+        `Host: ${authority}`,
+        ...(proxy.authorization === undefined ? [] : [`Proxy-Authorization: ${proxy.authorization}`]),
+        '', '',
+      ].join('\r\n'));
     });
-    // 不监听 error 会让一次代理拒绝变成整个进程的 uncaughtException。
-    request.once('error', reject);
-    request.end();
   });
 }
 
