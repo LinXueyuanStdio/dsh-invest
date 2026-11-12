@@ -254,7 +254,12 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
       let price: number;
       if (data !== undefined) {
         const bar: PaperBar | undefined = await data.bar(options.venue, 'spot', intent.instrumentId);
-        if (bar === undefined) throw new Error('history-not-installed');
+        if (bar === undefined) {
+          // 本地没有这个标的的 bar 时，限价/参考价仍然足以成交；不因为没有湖数据拒单。
+          const reference = paperPriceOf(intent);
+          if (!Number.isFinite(reference) || reference <= 0) throw new Error('binance-paper-price-required');
+          return applyFill(bookOf(account, intent.runId), intent, reference, now());
+        }
         const matched = paperMatchBar(intent, bar);
         if ('error' in matched) throw new Error(matched.error);
         price = matched.price;
