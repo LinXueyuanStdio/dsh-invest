@@ -79,23 +79,23 @@ test.describe('US 历史数据下载 · 任务完成后的事实面板', () => {
      * 结算事实现在是 `/lake/intents` 视图里的 `settlement` 字段（持久化在
      * `_state/invest.sqlite`），不再有 `_meta/settlements.json`。
      */
-    const intentViews = async (): Promise<Array<{ id: string; settlement?: { finishedAt: number } }>> => {
+    const intentViews = async (): Promise<Array<{ id: string; finishedAt?: number }>> => {
       return await page.evaluate(async (root) => {
         const response = await fetch('/dsh-invest/lake/intents', {
           headers: { 'x-dsh-invest-workspace': root },
         });
-        const body = await response.json() as { intents?: Array<{ id: string; settlement?: { finishedAt: number } }> };
+        const body = await response.json() as { intents?: Array<{ id: string; finishedAt?: number }> };
         return body.intents ?? [];
       }, workspace());
     };
     const views = await intentViews();
     expect(views).toHaveLength(1);
     const intentId = views[0]!.id;
-    await expect.poll(async () => (await intentViews())[0]?.settlement !== undefined, {
+    await expect.poll(async () => (await intentViews())[0]?.finishedAt !== undefined, {
       timeout: 60_000,
       message: 'done 之后调度器应写入结算事实',
     }).toBe(true);
-    const finishedAt = (await intentViews())[0]!.settlement!.finishedAt;
+    const finishedAt = (await intentViews())[0]!.finishedAt!;
     // 刷新后仍然有这张卡和覆盖。
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(2_000);
@@ -103,7 +103,7 @@ test.describe('US 历史数据下载 · 任务完成后的事实面板', () => {
     await openDownloads(page);
     await openDoneDetail(page);
     const detail2 = page.getByTestId('downloads-task-detail');
-    expect((await intentViews())[0]!.settlement!.finishedAt).toBe(finishedAt);
+    expect((await intentViews())[0]!.finishedAt!).toBe(finishedAt);
     await shot(page, testInfo, 's10-reload');
 
     // 详情里的暂停/继续/删除：作用在所有成员意图上，删除后数据文件保留。
@@ -119,7 +119,7 @@ test.describe('US 历史数据下载 · 任务完成后的事实面板', () => {
     await expect(detail2).toBeHidden();
     await shot(page, testInfo, 's6-delete');
     // 删除后结算事实不能留下孤儿：它会变成一条永远指向已删 Intent 的「已完成」。
-    await expect.poll(async () => (await intentViews())[0]?.settlement !== undefined, {
+    await expect.poll(async () => (await intentViews())[0]?.finishedAt !== undefined, {
       timeout: 20_000,
       message: '删除意图后结算事实应一起消失',
     }).toBe(false);
