@@ -21,7 +21,6 @@ import {
   type HostFrame,
 } from '../../../src/host/channel/frames.ts';
 import { apply, isLoopback } from '../../../src/index.ts';
-import { MARKET_STREAM_PATH } from '../../../src/shared/market-stream.ts';
 import type { InvestActionInfo } from '../../../src/shared/actions.ts';
 import type { IndicatorEngineInfo } from '../../../src/shared/indicator/engine.ts';
 
@@ -1350,7 +1349,7 @@ describe('apply 的 upgrade 接线', () => {
     };
   }
 
-  test('registerUpgrade 在场时注册 /dsh-invest/ws 与行情升级路由,清理时撤销', () => {
+  test('registerUpgrade 在场时注册 /ws 与 Hub/详情升级路由,清理时撤销', () => {
     vi.spyOn(console, 'info').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const host = fakeHost({ withUpgrade: true });
@@ -1360,7 +1359,6 @@ describe('apply 的 upgrade 接线', () => {
     // 两条升级路由:动作通道与会话绑定,行情要跨工作区复用订阅,混在一条上会互相牵制。
     expect(host.upgrades.map((route) => route.path)).toEqual([
       '/dsh-invest/ws',
-      MARKET_STREAM_PATH,
       '/dsh-invest/stream',
       '/dsh-invest/detail/ws',
     ]);
@@ -1368,8 +1366,8 @@ describe('apply 的 upgrade 接线', () => {
 
     // 清理链是最后注册的那条 effect(回测动作的注册在它前面)。
     host.cleanups.at(-1)?.();
-    // HTTP 前缀 + 四条升级路由（动作/行情/Hub/详情），各一条 disposer。
-    expect(host.disposed()).toBe(5);
+    // HTTP 前缀 + 三条升级路由（动作/Hub/详情），各一条 disposer。
+    expect(host.disposed()).toBe(4);
   });
 
   test('registerUpgrade 缺席时不抛错,HTTP 路由照常', () => {

@@ -52,7 +52,7 @@ import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 import type { Timeframe } from '../../shared/invest/timeframe.ts';
 import { shouldPollNow } from '../panel-visibility.ts';
 import { withSessionHeader } from '../session.ts';
-import { createMarketStream, hubStreamUrl, sharedMarketStream, type MarketStream } from './market-stream.ts';
+import { createMarketStream, hubStreamUrl, type MarketStream } from './market-stream.ts';
 import { clientChartProviderOf } from './provider-registry.ts';
 
 /** fetch 响应的最小切面。 */
@@ -651,7 +651,7 @@ export function createHostProvider(
      */
     subscribe(ticker, timeframe, onBar, opts) {
       const meta = metaOf(venueId);
-      const live = stream ?? (meta?.capabilities?.stream === true ? hubStreamFor(venueId) : sharedMarketStream());
+      const live = stream ?? (meta?.capabilities?.stream === true ? hubStreamFor(venueId) : undefined);
       const session = opts?.session === 'regular' || opts?.session === 'extended' ? opts.session : undefined;
       let pollTimer: ReturnType<typeof setInterval> | undefined;
       let stopped = false;
@@ -680,6 +680,11 @@ export function createHostProvider(
         clearInterval(pollTimer);
         pollTimer = undefined;
       };
+      // 没有 stream 切面：只轮询，不再回退旧的 /market。
+      if (live === undefined) {
+        startPolling();
+        return () => { stopped = true; stopPolling(); };
+      }
       // 连接状态会立刻回调一次:初始就是断开的话,轮询从这里开始。
       const offStatus = live.onStatus((connected) => {
         if (connected) stopPolling();
