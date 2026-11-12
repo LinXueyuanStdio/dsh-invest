@@ -478,13 +478,11 @@ export function createHostProvider(
     const requested = range.limit ?? DEFAULT_LIMIT;
     const limit = Math.min(MAX_TRANSPORT_LIMIT, Math.max(1, Math.floor(requested)));
     /*
-     * 常规时段走 Router（合并视图）；扩展时段与 Router 表达不了的周期仍走旧
-     * `/data` —— Router 的 HistoryRequest 还没有 session 轴，切过去会让扩展
-     * 时段的数据静默变成常规时段。
+     * 常规/扩展时段都走 Router（合并视图 + session 轴）；只有 Router 表达不了的
+     * 周期才退回旧 `/data`。
      */
-    const extended = range.session === 'extended';
     const resolution = timeframeOfVela(timeframe as Timeframe);
-    const routerPath = options.router === true && !extended && resolution !== undefined;
+    const routerPath = options.router === true && resolution !== undefined;
     const common = new URLSearchParams();
     if (range.from !== undefined) common.set('from', String(range.from));
     if (range.to !== undefined) common.set('to', String(range.to));
@@ -494,6 +492,7 @@ export function createHostProvider(
       ? `${ROUTE_PREFIX}/router/history?${new URLSearchParams({
         instrument: `${venueId}:${ticker}`,
         timeframe: resolution,
+        ...(range.session === 'regular' || range.session === 'extended' ? { session: range.session } : {}),
       }).toString()}&${common.toString()}`
       : (() => {
         const legacy = new URLSearchParams({ ticker, timeframe, limit: String(limit) });
