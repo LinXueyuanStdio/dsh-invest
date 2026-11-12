@@ -1361,14 +1361,15 @@ describe('apply 的 upgrade 接线', () => {
     expect(host.upgrades.map((route) => route.path)).toEqual([
       '/dsh-invest/ws',
       MARKET_STREAM_PATH,
+      '/dsh-invest/stream',
       '/dsh-invest/detail/ws',
     ]);
     for (const route of host.upgrades) expect(typeof route.handler).toBe('function');
 
     // 清理链是最后注册的那条 effect(回测动作的注册在它前面)。
     host.cleanups.at(-1)?.();
-    // HTTP 前缀 + 三条升级路由（动作/行情/详情），各一条 disposer。
-    expect(host.disposed()).toBe(4);
+    // HTTP 前缀 + 四条升级路由（动作/行情/Hub/详情），各一条 disposer。
+    expect(host.disposed()).toBe(5);
   });
 
   test('registerUpgrade 缺席时不抛错,HTTP 路由照常', () => {

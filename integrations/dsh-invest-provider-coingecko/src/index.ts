@@ -23,7 +23,8 @@ import {
   LOG_PREFIX,
   PLUGIN_NAME,
 } from './shared/descriptor.ts';
-import { registerAll, type CtxLike } from './shared/register.ts';
+import type { InvestHostCtx } from 'dsh-invest';
+import type { CtxLike } from './shared/register.ts';
 
 export { Config, readConfig } from './config.ts';
 export type { CoingeckoConfig, ConfigInput } from './config.ts';
@@ -50,7 +51,9 @@ function credentialsOf(ctx: CtxLike): unknown {
  * @param ctx - 宿主插件 context。
  * @param config - loader 行 `config:`(两个字段都是 volatile)。
  */
-export function apply(ctx: CtxLike, config?: ConfigInput): void {
+export const inject = ['invest'];
+
+export function apply(ctx: InvestHostCtx & CtxLike, config?: ConfigInput): void {
   /** 每次请求重新读:`apiKey` / `apiKeyEnv` 都是可以在线改的。 */
   const options = (): ReturnType<typeof readConfig> => readConfig(config);
 
@@ -70,5 +73,6 @@ export function apply(ctx: CtxLike, config?: ConfigInput): void {
     };无 Key 时使用公共端点,受免费额度限制)`,
   );
 
-  registerAll(ctx, { details: [coingeckoDetailProvider({ auth })] });
+  const provider = coingeckoDetailProvider({ auth });
+  ctx.effect(() => ctx.invest.provideDetail(provider), 'coingecko:detail');
 }

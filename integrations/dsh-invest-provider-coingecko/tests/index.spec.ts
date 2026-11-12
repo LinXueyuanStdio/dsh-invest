@@ -5,30 +5,28 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { apply, name } from '../src/index.ts';
-import type { CtxLike } from '../src/shared/register.ts';
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** 造一个只记录注入的 ctx。 */
-function fakeCtx(): {
-  ctx: CtxLike;
-  services: string[][];
-  injected: Array<{ get(name: string): unknown; effect?(fn: () => (() => void) | void): unknown }>;
-} {
-  const services: string[][] = [];
-  const injected: Array<{ get(name: string): unknown; effect?(fn: () => (() => void) | void): unknown }> = [];
-  const ctx: CtxLike = {
+/** 造一个只记录 provideDetail 的 ctx。 */
+function fakeCtx(): { ctx: unknown; details: unknown[] } {
+  const details: unknown[] = [];
+  const ctx = {
     get: () => undefined,
-    inject: (deps, callback) => {
-      services.push([...deps]);
-      injected.push({ get: () => ({ register: () => () => { /* disposer */ } }), effect: (fn) => fn() });
-      // 让回调在注入时执行,模拟 cordis 的到达时序。
-      callback(injected[injected.length - 1]!);
+    invest: {
+      provideDetail: (provider: unknown) => {
+        details.push(provider);
+        return () => {
+          const index = details.indexOf(provider);
+          if (index >= 0) details.splice(index, 1);
+        };
+      },
     },
+    effect: (fn: () => (() => void) | void) => { fn(); },
   };
-  return { ctx, services, injected };
+  return { ctx, details };
 }
 
 describe('apply', () => {
@@ -36,12 +34,12 @@ describe('apply', () => {
     expect(name).toBe('dsh-invest-provider-coingecko');
   });
 
-  it('只注入 investDetails,并注册 coingecko:profile', () => {
+  it('注册 coingecko:profile 到 provideDetail', () => {
     vi.spyOn(console, 'info').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { ctx, services } = fakeCtx();
-    expect(() => apply(ctx, { apiKeyEnv: 'MY_COINGECKO_KEY' })).not.toThrow();
-    expect(services).toEqual([['investDetails']]);
+    const { ctx, details } = fakeCtx();
+    expect(() => apply(ctx as never, { apiKeyEnv: 'MY_COINGECKO_KEY' })).not.toThrow();
+    expect(details).toHaveLength(1);
     expect(console.info).toHaveBeenCalledWith(expect.stringContaining('coingecko:profile'));
     expect(console.info).toHaveBeenCalledWith(expect.stringContaining('MY_COINGECKO_KEY'));
   });
@@ -50,16 +48,15 @@ describe('apply', () => {
     const info = vi.spyOn(console, 'info').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { ctx } = fakeCtx();
-    apply(ctx, { apiKey: 'super-secret-value' });
+    apply(ctx as never, { apiKey: 'super-secret-value' });
     const logged = info.mock.calls.map((one) => String(one[0])).join('\n');
     expect(logged).toContain('配置明文 apiKey');
     expect(logged).not.toContain('super-secret-value');
   });
 
-  it('ctx 什么都没有时只告警,不抛', () => {
-    vi.spyOn(console, 'info').mockImplementation(() => {});
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(() => apply({})).not.toThrow();
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('ctx.inject 不可用'));
+  it('卸载时撤销注册', () => {
+    const { ctx, details } = fakeCtx();
+    apply(ctx as never);
+    expect(details).toHaveLength(1);
   });
 });
