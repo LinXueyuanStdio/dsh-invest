@@ -313,6 +313,27 @@ function fakeApi(options: {
     expect((body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it('把 per-Run 的 paper 账户也列进账户下拉', async () => {
+    const paper = account({ id: 'paper:r-paper:spot', label: 'Paper Run', executorId: 'paper:binance:spot' });
+    const { api } = fakeApi({
+      state: stateOf({
+        paperAccounts: [paper],
+        runs: [runOf({
+          id: 'r-paper',
+          name: 'Paper Run',
+          status: 'running',
+          execution: { kind: 'paper', accounts: [{ accountId: paper.id, executorId: 'paper:binance:spot', initialCash: 10_000 }] },
+        })],
+      }),
+    });
+    const body = document.createElement('div');
+    mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+    document.body.append(body);
+    await settle();
+    const select = body.querySelector('[data-testid="order-panel-account"]') as HTMLSelectElement;
+    expect([...select.options].map((option) => option.value)).toContain(paper.id);
+  });
+
   it('默认选 provider 对应账户,并自动选中当前会话的 Run', async () => {
     const { api } = fakeApi({
       state: stateOf({

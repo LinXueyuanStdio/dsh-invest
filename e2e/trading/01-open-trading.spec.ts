@@ -2,9 +2,9 @@
  * 用户故事 1：账户管理搬进设置后，第一次从投资进入交易。
  *
  * 行为轨迹：打开 DSH → 新会话 → 右侧栏「投资」→ 图表右上角设置 → 交易账户
- * → 看到 Paper / Binance 提供商卡 → 点 Binance 跳到「交易所」页，看到 API Key/
- * API Secret 与探针按钮 → 关闭设置 → 图表右上角钱包 → 交易页，确认交易页只剩
- * 只读账户入口。
+ * → 看到 Binance 提供商卡（paper 已随 Run 走，不在账户页）→ 点 Binance 跳到
+ * 「交易所」页，看到 API Key/API Secret 与探针按钮 → 关闭设置 → 图表右上角钱包
+ * → 交易页，确认交易页只剩只读账户入口。
  */
 
 import { expect, test } from '@playwright/test';
@@ -21,13 +21,15 @@ test.describe('US-1 从投资进入交易并选择执行器', () => {
     const tab = dialog.getByRole('tab', { name: /交易账户|Trading accounts/i }).first();
     await expect(tab).toHaveAttribute('aria-selected', 'true');
 
-    // 真实宿主注册的提供商卡（paper 已不再出现在账户连接里）。
-    await expect(accounts.locator('section[data-testid^="provider-binance"]').first()).toBeVisible();
-    await expect(accounts.locator('section[data-testid^="provider-binance"]').first()).toContainText(/Binance/);
+    // 真实宿主注册的提供商卡（paper 已不再出现在账户连接里）。执行器 id 不再是
+    // 单一的 provider-binance：Binance 现货/合约各有自己的卡，所以按文案选。
+    const binance = accounts.locator('section[data-testid^="provider-"]').filter({ hasText: /Binance/ }).first();
+    await expect(binance).toBeVisible();
+    await expect(binance).toContainText(/Binance/);
     await page.screenshot({ path: testInfo.outputPath('us1-providers.png'), fullPage: true });
 
     // 点 Binance「添加 Key」：跳到交易所页，不再在这里手工建账户。
-    await accounts.getByTestId('provider-binance-connect').click();
+    await binance.locator('button[data-testid$="-connect"]').click();
     const exchange = page.locator('.dsh-invest-exchange');
     await expect(exchange).toBeVisible({ timeout: 20_000 });
     await expect(exchange.getByTestId('exchange-mode')).toHaveValue('live');

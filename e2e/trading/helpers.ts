@@ -123,6 +123,17 @@ export async function openChart(page: Page): Promise<Locator> {
     return chart;
   }
 
+  /*
+   * 交易页住在另一个 tab（「投资策略」）里；图表 tab 还开着时，用户点回它就行。
+   * 没有这一步的话，从交易页回图表只能走 reload，而 reload 恢复的是刚才那个 tab。
+   */
+  const strip = page.locator('[data-dockkit-strip]').first();
+  const chartTab = strip.getByRole('tab', { name: /投资(?!策略)|Invest(?!\s*Strategy)/i }).first();
+  if (await chartTab.count() > 0) {
+    await chartTab.click({ timeout: 8000 }).catch(() => {});
+    if (await chart.isVisible().catch(() => false)) return chart;
+  }
+
   await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
   await expect(page.locator('body')).toContainText(/探索|DeepSeek|Harness/, { timeout: 20_000 });
   await page.waitForTimeout(1200);
@@ -287,37 +298,13 @@ export async function openTrading(page: Page, options: OpenTradingOptions = {}):
   return options.accounts === true ? openTradingAccounts(page) : enterTrading(page);
 }
 
-/**
- * 在「设置 → 交易账户」里创建一个 paper 账户。
- *
- * 账户面板没开时会先打开设置；创建成功后用列表行确认已经落盘（而不是只看提示）。
- * @param page - Playwright 页面。
- * @param id - 账户 id。
- * @param label - 账户显示名。
- * @param symbols - 标的白名单；空字符串表示谁都不许下。
- * @returns 账户 id。
- */
-export async function createPaperAccount(page: Page, label = 'E2E Paper'): Promise<string> {
-  const accounts = await openTradingAccounts(page);
-  await accounts.locator('section[data-testid^="provider-paper"] button[data-testid$="-connect"]').first().click();
-  const form = accounts.locator('.dsh-invest-trade-account-create');
-  await form.getByTestId('account-label').fill(label);
-  await expect(form.getByTestId('account-mode')).toHaveValue('paper');
-  await expect(form.getByTestId('account-create')).toBeEnabled({ timeout: 15_000 });
-  const id = (await form.getByTestId('account-id').textContent() ?? '').trim();
-  expect(id).not.toBe('');
-  await form.getByTestId('account-create').click();
-
-  const row = accounts.locator('.dsh-invest-account-row').filter({ hasText: id }).first();
-  await expect(row).toBeVisible({ timeout: 20_000 });
-  await expect(row).toContainText(label);
-  return id;
-}
-
 /** 创建一个 Strategy。 */
 export async function createStrategy(page: Page, id = unique('e2e-pf'), name = 'E2E Strategy'): Promise<string> {
   await page.getByTestId('strategy-id').fill(id);
   await page.getByTestId('strategy-name').fill(name);
+  // 单笔上限要容得下故事里的市价单（默认 100 会把 0.01 BTC 挡掉）；故事共享同一个
+  // 工作区，所以用面板随手单同款的 100_000。
+  await page.getByTestId('strategy-max-order').fill('100000');
   await page.getByTestId('strategy-allowlist').fill('BTC/USDT');
   await page.getByTestId('strategy-create').click();
   await expect(page.locator('li.dsh-invest-trade-run').filter({ hasText: name }).first()).toBeVisible({ timeout: 15_000 });
@@ -325,28 +312,69 @@ export async function createStrategy(page: Page, id = unique('e2e-pf'), name = '
 }
 
 /**
- * 把策略挂到当前会话，并为接下来的 Run 选中账户。
+ * 把策略挂到当前会话。
  *
- * 账户**不属于**策略（策略不绑账户）：它只出现在 Run 的执行目标里。所以这里没有
- * 「加账户到策略」这一步，只在建 Run 的表单里选中账户。
+ * 账户**不属于**策略（策略不绑账户）：paper 是 Run 的执行后端与起始资金，在
+ * {@link createRun} 的 `paper` 参数里选；真实账户在 Run 表单的 `run-account` 里选。
  */
-export async function addAccountAndAttach(page: Page, strategyId: string, accountId: string): Promise<void> {
+export async function attachStrategy(page: Page, strategyId: string): Promise<void> {
   const attach = page.getByTestId(`strategy-${strategyId}-attach`);
   await expect(attach).toBeVisible({ timeout: 10_000 });
   await page.waitForTimeout(500);
   await attach.click();
   await expect(page.getByText(/取消挂载|^Detach$/i).first()).toBeVisible({ timeout: 15_000 });
-  // 紧接着的 createRun 会读这个表单的账户；先选好，默认值之外也更明确。
-  await page.getByTestId('run-account').selectOption(accountId);
 }
 
-/** 创建一个 Run。 */
+/**
+ * 建一条 paper Run 并启动，返回它的隐藏 paper 账户 id。
+ *
+ * paper 账本随 Run 生成（`paper:<runId>:…`），Vela 下单面板按这个 id 选执行目标；
+ * 所以要先在交易页用真实点击建 Strategy/Run，再回图表用它下单。
+ * @param page - Playwright 页面。
+ * @param name - Run 显示名（同时作为 Strategy 名）。
+ * @param executorId - paper 执行器 id。
+ * @param cash - 起始资金。
+ * @returns paper 账户 id。
+ */
+export async function createPaperRun(
+  page: Page,
+  name: string,
+  executorId = 'paper:binance:spot',
+  cash = '10000',
+): Promise<string> {
+  await openTrading(page);
+  const strategy = await createStrategy(page, unique('e2e-paper'), name);
+  await attachStrategy(page, strategy);
+  const slug = await createRun(page, name, 'full-access', { executorId, cash });
+  await startRun(page);
+  const accountId = await page.evaluate(async (runSlug) => {
+    const response = await fetch('/dsh-invest/trading/state');
+    const state = await response.json() as {
+      runs?: Array<{ slug?: string; execution?: { accounts?: Array<{ accountId?: string }> } }>;
+    };
+    return state.runs?.find((run) => run.slug === runSlug)?.execution?.accounts?.[0]?.accountId ?? '';
+  }, slug);
+  if (accountId === '') throw new Error(`paper run ${name} has no account`);
+  return accountId;
+}
+
+/**
+ * 创建一个 Run。
+ *
+ * `paper` 给出执行后端与起始资金（如 `{ executorId: 'paper:binance:spot', cash: '10000' }`）：
+ * paper 账本属于 Run，host 在创建时生成隐藏账户，所以这里不选全局账户。
+ */
 export async function createRun(
   page: Page,
   name = 'E2E Run',
   riskRuleId: 'full-access' | 'human-approval' = 'full-access',
+  paper?: { readonly executorId: string; readonly cash?: string },
 ): Promise<string> {
   const slug = unique('e2e-run');
+  if (paper !== undefined) {
+    await page.getByTestId('run-paper-executor').selectOption(paper.executorId);
+    await page.getByTestId('run-paper-cash').fill(paper.cash ?? '10000');
+  }
   await page.getByTestId('run-name').fill(name);
   await page.getByTestId('run-slug').fill(slug);
   await page.getByTestId('run-risk').selectOption(riskRuleId);

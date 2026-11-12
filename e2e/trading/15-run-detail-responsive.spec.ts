@@ -1,8 +1,8 @@
 /**
  * 用户故事 13：Run 详情页在真实右侧栏里的版式与响应式。
  *
- * 行为轨迹：建 paper 账户 → 进交易 → 建 Strategy/Run → 启动 → 手下一笔单
- * → 看身份条/持仓/日志 → 拖窄右侧栏 → 再看同一页。
+ * 行为轨迹：进交易 → 建 Strategy/Run（paper 执行器 + 起始资金）→ 启动 →
+ * 手下一笔单 → 看身份条/持仓/日志 → 拖窄右侧栏 → 再看同一页。
  *
  * 这里钉的是**版式与逻辑**，不是组件结构：
  *  · 默认侧栏宽度下两栏放不下，右栏必须落到左栏下方，不能把表格/页签挤坏；
@@ -14,8 +14,8 @@
 
 import { expect, test, type Page } from '@playwright/test';
 import {
-  addAccountAndAttach, closeSettings, createPaperAccount, createStrategy, createRun,
-  enterTrading, openRunLogTab, openTrading, placePaperOrder, startRun, unique,
+  attachStrategy, createStrategy, createRun, openRunLogTab, openTrading,
+  placePaperOrder, startRun, unique,
 } from './helpers.ts';
 
 /**
@@ -41,14 +41,11 @@ async function dragSidebar(page: Page, deltaX: number): Promise<void> {
 test.describe('US-13 Run 详情版式与响应式', () => {
   test('默认与窄侧栏下都不挤坏，宽侧栏恢复两栏', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
-    await openTrading(page, { accounts: true });
-    const account = await createPaperAccount(page, 'E2E Run Detail');
-    await closeSettings(page);
-    await enterTrading(page);
+    await openTrading(page);
 
     const strategy = await createStrategy(page, unique('e2e-run-detail'), 'Run Detail Strategy');
-    await addAccountAndAttach(page, strategy, account);
-    await createRun(page, 'Run Detail', 'full-access');
+    await attachStrategy(page, strategy);
+    await createRun(page, 'Run Detail', 'full-access', { executorId: 'paper:binance:spot', cash: '10000' });
     await startRun(page);
     await placePaperOrder(page);
 

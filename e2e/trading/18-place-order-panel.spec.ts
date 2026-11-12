@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { closeSettings, createPaperAccount, openChart, unique } from './helpers.ts';
+import { createPaperRun, openChart, unique } from './helpers.ts';
 
 // 参考图是 590×1072 的长图；这里给同一个面板一个接近的画布，截图才好逐块比。
 test.use({ viewport: { width: 1440, height: 1100 } });
@@ -7,13 +7,13 @@ test.use({ viewport: { width: 1440, height: 1100 } });
 /**
  * 下单面板的形态回归：对照 `docs/trading/place_order_panel`。
  *
- * 这条故事只做“用户能点到的形态”这一件事：建一个 paper 账户看现货布局，再建一个
+ * 这条故事只做“用户能点到的形态”这一件事：建一条 paper Run 看现货布局，再建一个
  * 永续账户看保证金/杠杆胶囊与「调整杠杆」弹层。截图都是面板元素本身，便于和参考
  * 图逐块对比；深色是 Binance 参考图的底色，所以先把宿主切到深色再截。
  *
  * 永续账户用真实的 `POST /trading/accounts` 建（不带 Key）：这条轨迹在真实界面里
  * 也有（账户可以先建、Key 后补），只是设置页的表单要求 Key，所以测试从 API 建，
- * 之后所有面板操作仍然是真实点击。
+ * 之后所有面板操作仍然是真实点击。paper 账户则随 Run 生成，不在设置页。
  */
 
 /** 打开右侧栏里的图表，并把宿主切到深色（Vela 会跟着 setTheme 重建一次）。 */
@@ -69,7 +69,7 @@ async function createPerpAccount(page: Page, label: string): Promise<string> {
       body: JSON.stringify({
         id: accountId,
         label: accountLabel,
-        executorId: 'binancefutures',
+        executorId: 'testnet:binance:usdm',
         mode: 'testnet',
         defaultRiskRuleId: 'full-access',
         leverage: 20,
@@ -96,9 +96,9 @@ async function selectAccount(page: Page, panel: Locator, accountId: string): Pro
 test('下单面板对照参考图:现货、永续与调整杠杆', async ({ page }, testInfo) => {
   await openDarkChart(page);
 
-  // 设置里建 paper 账户（真实点击），关掉设置后回到面板。
-  const paperId = await createPaperAccount(page, unique('E2E Design Paper'));
-  await closeSettings(page);
+  // 先在交易页建一条 paper Run（执行器 + 起始资金），回图表后从面板选它的 paper 账户。
+  const paperId = await createPaperRun(page, unique('E2E Design Paper'));
+  await openChart(page);
   await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', 'dark'); });
   await page.waitForTimeout(800);
   const panel = await openOrderPanel(page);

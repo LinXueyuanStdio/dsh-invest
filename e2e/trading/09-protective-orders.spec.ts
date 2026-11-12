@@ -1,11 +1,12 @@
 import { expect, test } from '@playwright/test';
-import { closeSettings, createPaperAccount, openChart, unique } from './helpers.ts';
+import { createPaperRun, openChart, unique } from './helpers.ts';
 
 /**
  * 用户故事：paper 持仓从 Vela 面板挂止盈/止损。
  *
  * 先通过面板买 0.001 BTC，再以图表最新价为基准挂一对 OCO 保护单；本故事只
- * 验证“挂上”，触发执行由 host 的 protective-order runtime 测试覆盖。
+ * 验证“挂上”，触发执行由 host 的 protective-order runtime 测试覆盖。paper 账户
+ * 属于 Run，所以先在交易页建一条并启动，再回图表从面板选它。
  */
 test('paper 持仓可以从 Vela 面板挂止盈止损', async ({ page }, testInfo) => {
   await openChart(page);
@@ -15,12 +16,15 @@ test('paper 持仓可以从 Vela 面板挂止盈止损', async ({ page }, testIn
   if (!(await panel.isVisible().catch(() => false))) await toggle.click();
   await expect(panel).toBeVisible({ timeout: 20_000 });
 
-  const accountId = await createPaperAccount(page, unique('E2E Protect'));
-  await closeSettings(page);
+  const accountId = await createPaperRun(page, unique('E2E Protect'));
+  await openChart(page);
   if (!(await panel.isVisible().catch(() => false))) await toggle.click();
   await panel.getByTestId('order-panel-refresh').click();
   const accountSelect = panel.getByTestId('order-panel-account');
-  if (await accountSelect.isVisible().catch(() => false)) await accountSelect.selectOption(accountId);
+  if (await accountSelect.isVisible().catch(() => false)) {
+    await expect(accountSelect.locator(`option[value="${accountId}"]`)).toHaveCount(1, { timeout: 20_000 });
+    await accountSelect.selectOption(accountId);
+  }
 
   await panel.getByTestId('order-panel-price').fill('100');
   await panel.getByTestId('order-panel-qty').fill('0.001');

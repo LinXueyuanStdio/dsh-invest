@@ -1,28 +1,24 @@
 /**
  * 用户故事 6:策略工作区壳。
  *
- * 行为轨迹:建 paper 账户 → 管理工作区建 Strategy/Run → 返回策略列表
- * → 打开策略详情 → 打开 Run → 用面包屑菜单回到策略详情。
+ * 行为轨迹:进交易 → 管理工作区建 Strategy/Run（paper 执行器 + 起始资金）
+ * → 返回策略列表 → 打开策略详情 → 打开 Run → 用面包屑菜单回到策略详情。
  *
  * 这一条只钉**导航与布局**,不替代 US-2 的下单闭环。
  */
 
 import { expect, test } from '@playwright/test';
 import {
-  addAccountAndAttach, closeSettings, createPaperAccount, createStrategy, createRun,
-  enterTrading, openTrading, unique,
+  attachStrategy, createStrategy, createRun, openTrading, unique,
 } from './helpers.ts';
 
 test.describe('US-6 策略工作区壳', () => {
   test('列表、详情、Run 与面包屑菜单可用', async ({ page }, testInfo) => {
-    await openTrading(page, { accounts: true });
-    const account = await createPaperAccount(page);
-    await closeSettings(page);
-    await enterTrading(page);
+    await openTrading(page);
 
     const strategy = await createStrategy(page, unique('e2e-workspace'), 'Workspace Strategy');
-    await addAccountAndAttach(page, strategy, account);
-    await createRun(page, 'Workspace Run', 'full-access');
+    await attachStrategy(page, strategy);
+    await createRun(page, 'Workspace Run', 'full-access', { executorId: 'paper:binance:spot', cash: '10000' });
 
     await page.locator('.dsh-invest-workspace-legacy-bar button').click();
     const list = page.locator('.dsh-invest-strategy-list');

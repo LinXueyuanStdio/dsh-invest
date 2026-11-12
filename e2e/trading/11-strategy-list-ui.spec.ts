@@ -1,8 +1,8 @@
 /**
  * 用户故事 7:策略列表的版式。
  *
- * 行为轨迹:建 paper 账户 → 管理工作区建 Strategy/Run → 返回策略列表 →
- * 截图默认宽度下的卡片头/表格 → 打开「更多」→ Esc 关闭。
+ * 行为轨迹:进交易 → 管理工作区建 Strategy/Run（paper 执行器 + 起始资金）→
+ * 返回策略列表 → 截图默认宽度下的卡片头/表格 → 打开「更多」→ Esc 关闭。
  *
  * 这里断言的是**看得见的版式**:标题与工具条同一行、动作按钮贴右、更多菜单
  * 可开可关。列降级与窄面板滚动由 US-6 负责,不在这里重复。
@@ -10,20 +10,16 @@
 
 import { expect, test } from '@playwright/test';
 import {
-  addAccountAndAttach, closeSettings, createPaperAccount, createStrategy, createRun,
-  enterTrading, openTrading, unique,
+  attachStrategy, createStrategy, createRun, openTrading, unique,
 } from './helpers.ts';
 
 test.describe('US-7 策略列表版式', () => {
   test('标题与工具条同一行,动作贴右,工具条每个按钮都真的做事', async ({ page }, testInfo) => {
-    await openTrading(page, { accounts: true });
-    const account = await createPaperAccount(page);
-    await closeSettings(page);
-    await enterTrading(page);
+    await openTrading(page);
 
     const strategy = await createStrategy(page, unique('e2e-list-ui'), 'List Layout Strategy');
-    await addAccountAndAttach(page, strategy, account);
-    await createRun(page, 'Layout Run', 'full-access');
+    await attachStrategy(page, strategy);
+    await createRun(page, 'Layout Run', 'full-access', { executorId: 'paper:binance:spot', cash: '10000' });
     await page.locator('.dsh-invest-workspace-legacy-bar button').click();
 
     const list = page.locator('.dsh-invest-strategy-list');

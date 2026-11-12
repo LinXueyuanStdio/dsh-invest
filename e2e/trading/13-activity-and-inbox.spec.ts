@@ -1,7 +1,7 @@
 /**
  * 用户故事：活动属于 Run，待审批与审计属于工作区。
  *
- * 行为轨迹：设置里建 paper 账户 → 进交易 → 建 Strategy/Run → 打开 Run →
+ * 行为轨迹：进交易 → 建 Strategy/Run（paper 执行器 + 起始资金）→ 打开 Run →
  * 右侧 panel 切到「日志」看时间线 → 点面包屑末尾的 inbox 看「待审批与审计」。
  *
  * 这条钉的是**归属**：时间线是 Run 级证据（交易 + 事件 + Run 审计），入口是 Run
@@ -12,8 +12,7 @@
 
 import { expect, test } from '@playwright/test';
 import {
-  addAccountAndAttach, closeInbox, closeSettings, createPaperAccount, createStrategy,
-  createRun, enterTrading, openInbox, openRunLogTab, openTrading, unique,
+  attachStrategy, closeInbox, createStrategy, createRun, openInbox, openRunLogTab, openTrading, unique,
 } from './helpers.ts';
 
 /** 右侧栏的 tab 条：chip 由 dockkit 画，role=tab。 */
@@ -23,14 +22,11 @@ function stripOf(page: import('@playwright/test').Page) {
 
 test.describe('US-10 活动与待审批各自的归属', () => {
   test('Run 的活动在右侧 panel，工作区的 inbox 在面包屑末尾', async ({ page }, testInfo) => {
-    await openTrading(page, { accounts: true });
-    const account = await createPaperAccount(page, 'E2E Activity');
-    await closeSettings(page);
-    await enterTrading(page);
+    await openTrading(page);
 
     const strategy = await createStrategy(page, unique('e2e-activity'), 'Activity Strategy');
-    await addAccountAndAttach(page, strategy, account);
-    await createRun(page, 'Activity Run', 'full-access');
+    await attachStrategy(page, strategy);
+    await createRun(page, 'Activity Run', 'full-access', { executorId: 'paper:binance:spot', cash: '10000' });
 
     // 管理工作区的列表里直接打开刚建的 Run。
     await page.locator('[data-testid^="manage-run-open-"]').last().click();
@@ -64,8 +60,8 @@ test.describe('US-10 活动与待审批各自的归属', () => {
     await expect(inbox).toContainText(/审计|Audit/i);
     // 空态要说话,而不是一张空白表。
     await expect(inbox).toContainText(/没有待审批订单|No pending approvals/i);
-    // 审计读到的是工作区的账:刚才建账户/组合都留了痕。
-    await expect(inbox).toContainText(/account\.created/i);
+    // 审计读到的是工作区的账:刚才建的策略与 Run 都留了痕（paper 账户不写 accounts.json）。
+    await expect(inbox).toContainText(/strategy\.created|run\.created/i);
     // Modal 有淡入动画:截图前等它落定,否则截到的是半透明的中间帧。
     await page.waitForTimeout(350);
     await page.screenshot({ path: testInfo.outputPath('us10-inbox.png'), fullPage: true });
