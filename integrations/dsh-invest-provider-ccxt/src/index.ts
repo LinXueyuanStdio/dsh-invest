@@ -26,13 +26,7 @@ import { ccxtVenue } from './host/venue.ts';
 import { catalogSources, CURATED_IDS } from './shared/catalog.ts';
 import { ccxtLongTailManifests, ccxtManifests } from './shared/manifest.ts';
 import { PLUGIN_NAME, SOURCES, type CcxtSource } from './shared/descriptor.ts';
-import {
-  registerAll,
-  registerExchanges,
-  registerExecutors,
-  registerLakeDrivers,
-  type CtxLike,
-} from './shared/register.ts';
+import type { CtxLike } from './shared/register.ts';
 
 /** 插件名(宿主 loader 诊断用)。 */
 export const name = PLUGIN_NAME;
@@ -138,7 +132,6 @@ export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOption
    * 它必须**先于**发现存在(详情注册是同步的),又要在发现回来后补上长尾 ——
    * 所以传的是一个活集合的快照函数,而不是一份拷贝。
    */
-  const knownExchanges = new Set<string>(CURATED_IDS);
 
   // curated 五个走 manifest；长尾发现仍走旧的注册面（见 shared/manifest.ts 的说明）。
   ctx.effect(() => ctx.invest.provideVenues(ccxtManifests()), 'ccxt:curated');
@@ -156,7 +149,6 @@ export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOption
   void discoverExchanges(options.loadExchanges)
     .then((infos) => {
       if (disposed) return;
-      for (const info of infos) knownExchanges.add(info.id);
       // 全部市场身份都可表达的交易所走 manifest；其余整条留在旧注册面。
       const manifests = ccxtLongTailManifests(infos);
       for (const manifest of manifests) {
@@ -172,18 +164,9 @@ export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOption
        * 这种条目只可能来自连构造函数都拿不到的能力缺失；不注册它，而不是交给核心
        * 拒收。正常发现的交易所都有至少一个市场身份（见 discovery 的现货兜底）。
        */
-      // 已有 execution facet 的长尾由 manifest 提供适配器与工厂，不再直注册。
-      const executorMigrated = new Set(manifests.filter((manifest) => manifest.facets.execution !== undefined).map((manifest) => manifest.id));
-      const adapters = infos
-        .filter((info) => !executorMigrated.has(info.id))
-        .map((info) => createCcxtExchangeAdapter(info))
-        .filter((adapter) => adapter.executorIds.length > 0);
-      if (adapters.length > 0) registerExchanges(ctx, adapters);
-      const factories = executorFactories(infos.filter((info) => !executorMigrated.has(info.id)));
-      if (factories.length > 0) registerExecutors(ctx, factories);
       console.info(
         `${PLUGIN_NAME}: 发现 ${infos.length} 个 ccxt 交易所,注册 ${manifests.length} 个长尾 manifest`
-        + `、${adapters.length} 个交易所适配器、${factories.length} 个执行器工厂`,
+        + '（适配器/执行器/湖/详情均随 manifest）',
       );
     })
     .catch((error: unknown) => {

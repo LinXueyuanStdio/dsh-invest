@@ -29,6 +29,8 @@ export interface CcxtSource {
   readonly timeframes?: readonly string[];
   /** 单页上限;缺省 1000。 */
   readonly maxLimit?: number;
+  /** curated 源是否支持 sandbox;缺省 false。 */
+  readonly sandbox?: boolean;
 }
 
 /** Binance 之外、ccxt 统一写法下的常用周期。 */
@@ -56,7 +58,7 @@ export const SOURCES: readonly CcxtSource[] = [
     timeframes: FULL,
     maxLimit: 5000,
   },
-  { id: 'okx', label: 'OKX', description: 'OKX spot public data (ccxt)', order: 20, market: 'spot' },
-  { id: 'bybit', label: 'Bybit', description: 'Bybit spot public data (ccxt)', order: 21, market: 'spot' },
-  { id: 'kraken', label: 'Kraken', description: 'Kraken spot public data (ccxt)', order: 22, market: 'spot' },
+  { id: 'okx', label: 'OKX', description: 'OKX spot public data (ccxt)', order: 20, market: 'spot', sandbox: true },
+  { id: 'bybit', label: 'Bybit', description: 'Bybit spot public data (ccxt)', order: 21, market: 'spot', sandbox: true },
+  { id: 'kraken', label: 'Kraken', description: 'Kraken spot public data (ccxt)', order: 22, market: 'spot', sandbox: true },
 ];
