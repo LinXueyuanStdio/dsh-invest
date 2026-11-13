@@ -36,7 +36,7 @@ const HK: Story = {
   fixture: 'longbridge-hk-daily.json',
   slug: 'longbridge-hk-daily',
   name: 'longbridge hk daily',
-  providerTicker: 'LONGBRIDGE.HOST',
+  providerTicker: 'LONGBRIDGE',
   ticker: '700.HK',
   screenshot: 'longbridge-hk-daily.png',
 };
@@ -45,7 +45,7 @@ const US: Story = {
   fixture: 'longbridge-us-daily.json',
   slug: 'longbridge-us-daily',
   name: 'longbridge us daily',
-  providerTicker: 'LONGBRIDGE.HOST',
+  providerTicker: 'LONGBRIDGE',
   ticker: 'AAPL.US',
   screenshot: 'longbridge-us-daily.png',
 };
@@ -76,7 +76,8 @@ async function importAndDraw(page: Page, testInfo: TestInfo, story: Story): Prom
 
   // 响应监听要在点 tab 之前挂好:图表一挂载就会取数。
   const barsResponse = page.waitForResponse(
-    (response) => response.url().includes('/data/longbridge/bars')
+    (response) => (response.url().includes('/data/longbridge/bars')
+      || response.url().includes('/router/history'))
       && response.request().method() === 'GET',
     { timeout: 60_000 },
   );
