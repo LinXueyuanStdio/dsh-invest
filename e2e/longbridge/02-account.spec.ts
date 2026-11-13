@@ -78,7 +78,7 @@ test.describe('LB-2 长桥账户', () => {
     };
     const derived = (state.accounts?.items ?? []).filter((one) => one.connectionId === latest?.id);
     expect(derived).toHaveLength(1);
-    expect(derived[0]?.executorId).toBe('longbridge');
+    expect(derived[0]?.executorId).toBe('live:longbridge:stock');
     const accountId = derived[0]?.id;
     expect(accountId).toBeTruthy();
     if (accountId === undefined) return;
