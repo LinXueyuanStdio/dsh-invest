@@ -484,8 +484,8 @@ export function createHostProvider(
     const resolution = timeframeOfVela(timeframe as Timeframe);
     const routerPath = options.router === true && resolution !== undefined;
     const common = new URLSearchParams();
-    if (range.from !== undefined) common.set('from', String(range.from));
-    if (range.to !== undefined) common.set('to', String(range.to));
+    if (range.from !== undefined && range.from > 0) common.set('from', String(range.from));
+    if (range.to !== undefined && range.to > 0) common.set('to', String(range.to));
     common.set('limit', String(limit));
 
     const url = routerPath
@@ -496,8 +496,8 @@ export function createHostProvider(
       }).toString()}&${common.toString()}`
       : (() => {
         const legacy = new URLSearchParams({ ticker, timeframe, limit: String(limit) });
-        if (range.from !== undefined) legacy.set('from', String(range.from));
-        if (range.to !== undefined) legacy.set('to', String(range.to));
+        if (range.from !== undefined && range.from > 0) legacy.set('from', String(range.from));
+        if (range.to !== undefined && range.to > 0) legacy.set('to', String(range.to));
         if (range.session === 'regular' || range.session === 'extended') legacy.set('session', range.session);
         return `${ROUTE_PREFIX}/data/${encodeURIComponent(venueId)}/bars?${legacy.toString()}`;
       })();
