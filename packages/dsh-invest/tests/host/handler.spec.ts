@@ -1284,3 +1284,26 @@ describe('行情到触发器的接线', () => {
     }
   });
 });
+
+describe('/data 的 unary 门面', () => {
+  test('有 investDirectory 时 bars 经 Router 选源，路径与响应形状不变', async () => {
+    const bars = vi.fn(async () => ({ bars: [{ time: 1, open: 1, high: 1, low: 1, close: 1 }], asOf: 9 }));
+    const resolveHistory = vi.fn(() => ({ kind: 'ok' as const, venue: { id: 'binance' } }));
+    const facadeHandler = createInvestHandler(DEFAULT_PREFS, undefined, {
+      feed: { bars, symbols: vi.fn() } as never,
+      investDirectory: {
+        list: () => [],
+        venues: () => [],
+        resolveHistory,
+        resolveQuote: () => ({ kind: 'no-venue' as const }),
+        resolveCatalog: () => [],
+      } as never,
+    });
+    const { res, done } = start(facadeHandler, { url: '/data/binance/bars?ticker=BTCUSDT&timeframe=60' });
+    await done;
+    expect(res.statusCode).toBe(200);
+    expect(resolveHistory).toHaveBeenCalledWith('binance:BTCUSDT', '60');
+    expect(bars).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(res.body)).toMatchObject({ asOf: 9, bars: [{ time: 1 }] });
+  });
+});

@@ -17,13 +17,9 @@
  * @module dsh-invest-provider-ccxt
  */
 
-import type { ExecutorFactory, InvestHostCtx, LakeDriverFactory, SourceRegistrationLike } from 'dsh-invest';
-import { discoverExchanges, resolvedMarketTypes, type CcxtExchangeInfo, type ExchangeListLoader } from './host/discovery.ts';
-import { ccxtExecutorModes, createCcxtExchangeAdapter } from './host/exchange.ts';
-import { ccxtExecutorMarkets, createCcxtExecutorFactory } from './host/executors.ts';
-import { createCcxtBarSource } from './host/lake.ts';
+import type { InvestHostCtx } from 'dsh-invest';
+import { discoverExchanges, type ExchangeListLoader } from './host/discovery.ts';
 import { ccxtVenue } from './host/venue.ts';
-import { catalogSources, CURATED_IDS } from './shared/catalog.ts';
 import { ccxtLongTailManifests, ccxtManifests } from './shared/manifest.ts';
 import { PLUGIN_NAME, SOURCES, type CcxtSource } from './shared/descriptor.ts';
 import type { CtxLike } from './shared/context.ts';
@@ -37,65 +33,6 @@ export const inject = ['invest'];
 /** 诊断里只放一行人类可读的消息。 */
 function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-function longTailSources(infos: readonly CcxtExchangeInfo[]): SourceRegistrationLike[] {
-  return catalogSources(infos).map((source) => ({
-    descriptor: {
-      id: source.id,
-      label: { zh: source.label, en: source.label },
-      description: { zh: source.description, en: source.description },
-      assetClass: 'crypto',
-      order: source.order,
-    },
-    venue: ccxtVenue({
-      id: source.id,
-      market: source.market,
-      ...(source.timeframes === undefined ? {} : { timeframes: source.timeframes }),
-    }),
-  }));
-}
-
-/**
- * 每个交易所一条湖驱动，服务它真实存在的全部 marketType。
- *
- * `has.fetchOHLCV === false` 或没有任何市场身份的交易所不注册 —— 挂了也取不到历史，
- * 没有市场类型则注册表本身就会拒绝。驱动与执行器共用同一份 `info.marketTypes`，
- * 所以两边的市场集合不会漂移。
- * @param infos - 发现到的能力清单。
- * @returns 湖驱动工厂。
- */
-function lakeDrivers(infos: readonly CcxtExchangeInfo[]): LakeDriverFactory[] {
-  return infos
-    .filter((info) => info.hasFetchOHLCV && resolvedMarketTypes(info.marketTypes).length > 0)
-    .map((info) => (http) => createCcxtBarSource({
-      id: info.id,
-      http,
-      rateLimitMs: info.rateLimitMs,
-      marketTypes: resolvedMarketTypes(info.marketTypes),
-    }));
-}
-
-/**
- * 每个交易所 × **它真实存在的市场身份** × **它支持的模式** 一个执行器工厂。
- *
- * 不能无条件 `spot`/`perp` 各来一个:104 个 ccxt 交易所有只做现货的、有只做反向
- * 永续的,无条件生成的粗 id 会出现在 `/executors` 里被用户选中,直到下单才失败。
- * 市场身份取发现阶段的 {@link CcxtExchangeInfo.marketTypes},模式取 `has.sandbox`
- * (见 {@link ccxtExecutorModes});没有证据时保守地不注册,而不是猜一个。
- * @param infos - 发现到的能力清单。
- * @returns 执行器工厂。
- */
-function executorFactories(infos: readonly CcxtExchangeInfo[]): ExecutorFactory[] {
-  const factories: ExecutorFactory[] = [];
-  for (const info of infos) {
-    for (const marketType of resolvedMarketTypes(ccxtExecutorMarkets(info))) {
-      for (const mode of ccxtExecutorModes(info)) {
-        factories.push(createCcxtExecutorFactory(info, marketType, mode));
-      }
-    }
-  }
-  return factories;
 }
 
 /** `applyWith` 的可注入面(测试用)。 */

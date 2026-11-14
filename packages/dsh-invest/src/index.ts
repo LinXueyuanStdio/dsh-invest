@@ -65,6 +65,7 @@ import { createHubStreamChannel } from './host/invest/hub/stream-channel.ts';
 import { createManifestLive } from './host/invest/live.ts';
 import { openProxiedSocket } from './host/feed/proxy-socket.ts';
 import { createInvestRouter } from './host/invest/router.ts';
+import { createRouterBackedFeed } from './host/invest/feed-facade.ts';
 import { handleRouterRoute } from './host/invest/routes.ts';
 import { createInvestRuntime, type InvestRuntime } from './host/invest/runtime.ts';
 import { lakeStats } from './host/feed/lake-stats.ts';
@@ -1465,9 +1466,17 @@ export function createInvestHandler(
         sendError(res, route, 502, 'upstream-error', `行情配置不可用:${describeError(error)}`);
         return;
       }
+      /*
+       * `/data/:venue/*` 是 Router 的 unary 门面：有目录时 bars 走
+       * `router.history`（选源/错误码/能力判断与 `/router` 同一份），
+       * 其余路径仍直通 feed。契约层不认识的旧周期原样回落。
+       */
+      const dataFeed = extras?.investDirectory === undefined
+        ? feed
+        : createRouterBackedFeed(createInvestRouter({ directory: extras.investDirectory, feed }), feed);
       // 历史区间读取不观察(见 observesPrice);回测再额外用 observe=0 显式关掉。
       const observe = observesPrice(raw);
-      if (await handleBarsRoute(req, res, feed, async (query, result) => {
+      if (await handleBarsRoute(req, res, dataFeed, async (query, result) => {
         if (!observe) return;
         // 回退的旧数据不能当实时价:它会让触发器在几小时前的价格上"穿越",并给
         // 持仓打一个错误的 mark。要喂价就等上游恢复。

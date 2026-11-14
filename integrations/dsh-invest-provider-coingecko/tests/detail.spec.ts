@@ -14,7 +14,7 @@
 import { describe, expect, test, vi } from 'vitest';
 import type { DetailFetchJson, DetailPorts, ProfileDocument } from 'dsh-invest';
 import { coingeckoDetailProvider } from '../src/host/detail.ts';
-import { CACHE_TTL_MS, DETAIL_ID } from '../src/shared/descriptor.ts';
+import { DETAIL_ID } from '../src/shared/descriptor.ts';
 import coinBitcoin from './fixtures/coin-bitcoin.json';
 import coinShib from './fixtures/coin-shib.json';
 import searchBitcoin from './fixtures/search-bitcoin.json';
@@ -307,8 +307,8 @@ describe('失败分类', () => {
   });
 });
 
-describe('缓存', () => {
-  test('10 分钟内两次读取只打两跳一次', async () => {
+describe('不缓存（I-04）', () => {
+  test('provider 不跨请求缓存：两次读取就两次上游', async () => {
     let now = NOW;
     const { http, calls } = router();
     const detail = provider(fixedAuth(undefined));
@@ -321,22 +321,14 @@ describe('缓存', () => {
     now = NOW + 60_000;
     const second = await detail.profile!(QUERY, port);
     expect(second.ok).toBe(true);
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(4);
     if (!second.ok) return;
-    // asOf/updatedAt 是本次取数时刻,即使数据来自缓存。
+    // asOf/updatedAt 是本次取数时刻，不是「缓存写入时刻」。
     expect(second.asOf).toBe(now);
     expect(second.data.updatedAt).toBe(now);
-
-    now = NOW + CACHE_TTL_MS - 1;
-    expect((await detail.profile!(QUERY, port)).ok).toBe(true);
-    expect(calls).toHaveLength(2);
-
-    now = NOW + CACHE_TTL_MS;
-    expect((await detail.profile!(QUERY, port)).ok).toBe(true);
-    expect(calls).toHaveLength(4);
   });
 
-  test('失败不写缓存:429 之后下一次还会重试', async () => {
+  test('失败后下一次会重试', async () => {
     let now = NOW;
     let callsToSearch = 0;
     const { http, calls } = fakeHttp((url) => {

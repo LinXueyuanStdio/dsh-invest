@@ -10,8 +10,8 @@
  *  1. `GET /api/v3/search?query=<base>` 拿到候选币种(交易对已经归一成币种代码);
  *  2. `GET /api/v3/coins/<id>?localization=false&…` 拿资料。
  *
- * 两跳的结果都缓存 10 分钟(公共端点按 IP 限速,免费档很容易 429;面板切 tab 会
- * 重复读同一只币)。缓存只在成功时写入,失败不会把「限速」记成 10 分钟。
+ * 两跳都**不缓存**:跨请求缓存会让同一份数据在 10 分钟内假装是新的(I-04)。
+ * 面板切 tab 的重复读取由宿主的详情服务按 TTL 合并,provider 只负责取数。
  *
  * 三条纪律:
  *
@@ -33,7 +33,6 @@ import type {
 import {
   API_BASE,
   API_KEY_HEADER,
-  CACHE_TTL_MS,
   DEFAULT_API_KEY_ENV,
   DETAIL_ID,
   DETAIL_LABEL,
@@ -59,12 +58,6 @@ type Read<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly failure: DetailFailure };
 
-/** 缓存项。 */
-interface CacheEntry<T> {
-  readonly at: number;
-  readonly value: T;
-}
-
 /** 造详情 provider 的入参。 */
 export interface CoingeckoDetailOptions {
   /**
@@ -74,8 +67,6 @@ export interface CoingeckoDetailOptions {
   readonly auth?: CoingeckoAuth;
   /** 端点 origin(测试/代理镜像可换)。 */
   readonly base?: string;
-  /** 缓存有效期;缺省 10 分钟。 */
-  readonly cacheTtlMs?: number;
 }
 
 /** 没有显式解析器时的兜底:只读启动环境。 */
@@ -159,10 +150,6 @@ function failureOf(status: number, what: string, locale: 'zh' | 'en'): DetailFai
 export function coingeckoDetailProvider(options: CoingeckoDetailOptions = {}): DetailProvider {
   const auth = options.auth ?? environmentAuth;
   const baseUrl = options.base ?? API_BASE;
-  const ttl = options.cacheTtlMs ?? CACHE_TTL_MS;
-
-  const searchCache = new Map<string, CacheEntry<readonly CoinSearchHit[]>>();
-  const profileCache = new Map<string, CacheEntry<CoinProfile>>();
 
   /** 解析一次 Key;失败/没配都按「公共端点」处理。 */
   async function headersOf(): Promise<Record<string, string> | undefined> {
@@ -205,17 +192,12 @@ export function coingeckoDetailProvider(options: CoingeckoDetailOptions = {}): D
     }
   }
 
-  /** 搜索(带缓存)。 */
+  /** 搜索。 */
   async function readSearch(
     base: string,
     ports: DetailPorts,
     locale: 'zh' | 'en',
   ): Promise<Read<readonly CoinSearchHit[]>> {
-    const cached = searchCache.get(base);
-    if (cached !== undefined && ports.now() - cached.at < ttl) {
-      return { ok: true, value: cached.value };
-    }
-
     const read = await fetchJson(searchUrl(base, baseUrl), ports, 'CoinGecko 搜索', locale);
     if (!read.ok) return read;
 
@@ -232,21 +214,15 @@ export function coingeckoDetailProvider(options: CoingeckoDetailOptions = {}): D
       };
     }
 
-    searchCache.set(base, { at: ports.now(), value: hits });
     return { ok: true, value: hits };
   }
 
-  /** 资料(带缓存)。 */
+  /** 资料。 */
   async function readCoin(
     id: string,
     ports: DetailPorts,
     locale: 'zh' | 'en',
   ): Promise<Read<CoinProfile>> {
-    const cached = profileCache.get(id);
-    if (cached !== undefined && ports.now() - cached.at < ttl) {
-      return { ok: true, value: cached.value };
-    }
-
     const read = await fetchJson(coinUrl(id, baseUrl), ports, 'CoinGecko 币种资料', locale);
     if (!read.ok) return read;
 
@@ -264,7 +240,6 @@ export function coingeckoDetailProvider(options: CoingeckoDetailOptions = {}): D
       };
     }
 
-    profileCache.set(id, { at: ports.now(), value: profile });
     return { ok: true, value: profile };
   }
 

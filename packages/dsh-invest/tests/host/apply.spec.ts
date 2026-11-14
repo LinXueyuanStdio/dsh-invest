@@ -379,7 +379,7 @@ describe('actionFaceOf', () => {
 });
 
 describe('invest 注册面', () => {
-  it('apply 提供 ctx.invest 与只读 investSources；executors/exchanges/lake 不再提供', () => {
+  it('apply 只提供 ctx.invest；investSources/executors/exchanges/lake 都不再提供', () => {
     // 不需要端点记录：没有 getOrigin 的老宿主路径照样提供全部服务面。
     const fake = fakeCtx(false);
     apply(fake as never);

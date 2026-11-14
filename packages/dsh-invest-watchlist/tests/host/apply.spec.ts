@@ -5,6 +5,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { apply, name } from '../../src/index.ts';
 import type { WatchlistHostService } from 'dsh-invest/client/service';
+import { DYNAMIC_PREFIX } from '../../src/host/dynamic.ts';
 
 /** 一个最小 ctx。 */
 function makeCtx() {
@@ -108,5 +109,58 @@ describe('host 入口', () => {
       },
     };
     expect(() => apply(ctx as never)).not.toThrow();
+  });
+
+  it('动态分组的数据源来自 ctx.invest.sources()，不是旧的 investSources 服务', async () => {
+    const routes: Array<{ path: string; handler: (req: unknown, res: unknown) => Promise<boolean> }> = [];
+    const service = {
+      get: async () => ({ ok: true, document: {}, source: 'file' }),
+      commit: async () => ({ ok: true, document: {} }),
+    } as unknown as WatchlistHostService;
+    const values: Record<string, unknown> = {
+      webServer: {
+        register: (route: { path: string; handler: (req: unknown, res: unknown) => Promise<boolean> }) => {
+          routes.push(route);
+          return () => {};
+        },
+      },
+      investWatchlists: service,
+      llm: {},
+      sessions: {},
+      invest: {
+        sources: () => [
+          { id: 'binance', label: { zh: '币安', en: 'Binance' }, dynamicScreen: true, order: 1, assetClass: 'crypto', marketType: 'spot' },
+          { id: 'news', label: { zh: '资讯', en: 'News' }, dynamicScreen: false },
+        ],
+      },
+      agentDefaultModel: {},
+      investActions: { register: () => () => {} },
+    };
+    const ctx = {
+      effect() { /* 无 */ },
+      inject(deps: readonly string[], fn: (injected: { get(name: string): unknown }) => (() => void) | void) {
+        if (!deps.every((dep) => values[dep] !== undefined)) return { dispose() {} };
+        const off = fn({ get: (name) => values[name] });
+        return { dispose: () => { if (typeof off === 'function') off(); } };
+      },
+    };
+    apply(ctx as never);
+    expect(routes).toHaveLength(1);
+    expect(routes[0]!.path).toBe(DYNAMIC_PREFIX);
+
+    const res = {
+      statusCode: 0,
+      body: '',
+      setHeader() { /* 无 */ },
+      end(value?: string) { res.body = value ?? ''; },
+    };
+    await routes[0]!.handler(
+      { url: `${DYNAMIC_PREFIX}/dynamic/sources`, method: 'GET', socket: { remoteAddress: '127.0.0.1' } },
+      res,
+    );
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body)).toEqual({
+      sources: [{ id: 'binance', label: '币安', assetClass: 'crypto', marketType: 'spot' }],
+    });
   });
 });

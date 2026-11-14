@@ -1,7 +1,7 @@
 /**
  * 动态分组的数据源类型（host/client 共用）。
  *
- * **可用数据源列表不在这里**：它来自 core 的 `ctx.investSources`，host 通过
+ * **可用数据源列表不在这里**：它来自 core 的 `ctx.invest.sources()`，host 通过
  * `/dsh-invest-watchlist/dynamic/sources` 交给弹窗。这里只保留旧的默认值与
  * 规整函数，供没有 sources 字段的历史分组做兼容。
  *

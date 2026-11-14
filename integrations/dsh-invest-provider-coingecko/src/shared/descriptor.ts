@@ -58,4 +58,3 @@ export const API_KEY_HEADER = 'x-cg-demo-api-key';
  * 重开面板都会重复读同一只币。10 分钟足够覆盖一次浏览,又不会让新币/改名
  * 在界面里长期缺席。
  */
-export const CACHE_TTL_MS = 10 * 60_000;
