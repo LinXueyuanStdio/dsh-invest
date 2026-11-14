@@ -1,5 +1,5 @@
 /**
- * `VenueStream` → `ConnectionDriver` 的适配器。
+ * Binance 频道素材 → `ConnectionDriver` 的适配器。
  *
  * 旧路径把「建连/重连/扇出」交给核心的 `live.ts`/`pool.ts`；M3 的 Hub 只接受
  * `connect(init) → ConnectionDriver`。这里把已有的 `url/subscribe/parse` 折成
@@ -13,8 +13,8 @@ import type {
   ConnectionInit,
   StreamFrame,
   StreamSpec,
-  VenueStream,
 } from 'dsh-invest';
+import type { BinanceStream } from './stream.ts';
 
 /** 契约层周期 → Vela 写法；没有映射时返回 undefined。 */
 export type VelaTimeframeOf = (timeframe: string) => string | undefined;
@@ -33,7 +33,7 @@ function queryOf(spec: StreamSpec, velaOf: VelaTimeframeOf): { ticker: string; t
  * @returns `connect(init)`。
  */
 export function connectBinanceStream(
-  stream: VenueStream,
+  stream: BinanceStream,
   velaOf: VelaTimeframeOf,
 ): (init: ConnectionInit) => Promise<ConnectionDriver> {
   return async (init) => {
