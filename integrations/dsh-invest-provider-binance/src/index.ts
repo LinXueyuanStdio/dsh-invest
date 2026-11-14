@@ -23,7 +23,7 @@ import { createBinanceFuturesExecutor } from './host/binance-futures.ts';
 import { createBinanceCoinmExecutor } from './host/binance-coinm.ts';
 import { createBinanceSpotPaperExecutor } from './host/binance-spot-paper.ts';
 import { createBinanceUsdmPaperExecutor } from './host/binance-usdm-paper.ts';
-import { createBinanceExchange } from './host/binance-exchange.ts';
+import { BINANCE_CREDENTIAL_FIELDS, createBinanceExchange } from './host/binance-exchange.ts';
 import { createBinanceCoinmDriver } from './host/binance-usdm.ts';
 import { PLUGIN_NAME } from './shared/descriptor.ts';
 import { binanceManifests } from './shared/manifest.ts';
@@ -63,7 +63,7 @@ const PAPER_MARKETS = [
 function spotExecution(): ExecutionFacet {
   return {
     caps: { modes: ['paper', 'testnet', 'live'], markets: ['spot'], methods: ['createOrder', 'cancelOrder', 'fetchBalance'] },
-    credential: [],
+    credential: BINANCE_CREDENTIAL_FIELDS,
     adapter: createBinanceExchange(),
     executorId: (mode) => `${mode}:binance:spot`,
     create(mode, scope) {
@@ -84,7 +84,7 @@ function spotExecution(): ExecutionFacet {
 function futuresExecution(): ExecutionFacet {
   return {
     caps: { modes: ['paper', 'testnet', 'live'], markets: ['linear-usdt'], methods: ['createOrder', 'cancelOrder', 'fetchPositions'] },
-    credential: [],
+    credential: BINANCE_CREDENTIAL_FIELDS,
     executorId: (mode) => `${mode}:binance:usdm`,
     create(mode, scope) {
       if (mode === 'paper') {
@@ -109,7 +109,7 @@ function futuresExecution(): ExecutionFacet {
 function coinmExecution(): ExecutionFacet {
   return {
     caps: { modes: ['testnet', 'live'], markets: ['inverse-btc'], methods: ['createOrder', 'cancelOrder', 'fetchPositions'] },
-    credential: [],
+    credential: BINANCE_CREDENTIAL_FIELDS,
     executorId: (mode) => `${mode}:binance:coinm`,
     create(mode, scope) {
       return {

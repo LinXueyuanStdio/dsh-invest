@@ -20,7 +20,7 @@ import type {
   TradingAccount,
 } from 'dsh-invest';
 import { longbridgeDetailProvider } from './host/detail.ts';
-import { createLongbridgeExchange } from './host/exchange.ts';
+import { createLongbridgeExchange, LONGBRIDGE_CREDENTIAL_FIELDS } from './host/exchange.ts';
 import { createLongbridgeExecutor } from './host/executor.ts';
 import type { LongbridgeFetch } from './host/rest.ts';
 import { EXECUTOR_ID, PLUGIN_NAME, SOURCE_ID } from './shared/descriptor.ts';
@@ -66,7 +66,7 @@ export function apply(ctx: InvestHostCtx & CtxLike): void {
         markets: ['stock'],
         methods: ['createOrder', 'cancelOrder', 'fetchBalance', 'fetchPositions', 'fetchOrders', 'fetchMyTrades'],
       },
-      credential: [],
+      credential: LONGBRIDGE_CREDENTIAL_FIELDS,
       adapter: createLongbridgeExchange(),
       create(mode, scope) {
         return {
