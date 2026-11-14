@@ -6,7 +6,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { InvestHostCtx, VenueManifest } from 'dsh-invest';
 import { apply, Config, name, readConfig } from '../src/index.ts';
-import type { CtxLike } from '../src/shared/register.ts';
 import { DEFAULT_API_KEY_ENV } from '../src/shared/descriptor.ts';
 
 afterEach(() => {
@@ -15,7 +14,7 @@ afterEach(() => {
 
 /** 记录 manifest 与两个动态服务各自的注册项。 */
 function harness(): {
-  ctx: InvestHostCtx & CtxLike;
+  ctx: InvestHostCtx;
   manifests: VenueManifest[];
   drivers: unknown[];
   details: unknown[];
@@ -42,7 +41,7 @@ function harness(): {
         return () => { manifests.splice(0, manifests.length); };
       },
     },
-  } as unknown as InvestHostCtx & CtxLike;
+  } as unknown as InvestHostCtx;
   return { ctx, manifests, drivers, details };
 }
 
@@ -88,7 +87,7 @@ describe('apply', () => {
     const ctx = {
       effect: () => {},
       invest: { provideVenues: () => () => {} },
-    } as unknown as InvestHostCtx & CtxLike;
+    } as unknown as InvestHostCtx;
     expect(() => apply(ctx)).not.toThrow();
   });
 
