@@ -6,7 +6,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { InvestHostCtx, VenueManifest } from 'dsh-invest';
 import { apply, inject, name } from '../src/index.ts';
-import type { CtxLike } from '../src/shared/register.ts';
 
 /** 一张只记账的注册表。 */
 function table<T>() {
@@ -53,7 +52,7 @@ function host() {
         },
       });
     },
-  } as unknown as InvestHostCtx & CtxLike;
+  } as unknown as InvestHostCtx;
   return { ctx, manifests, lake, details, disposers };
 }
 
@@ -108,7 +107,7 @@ describe('apply', () => {
       inject(_deps: readonly string[], fn: (injected: { get(): unknown }) => void) {
         fn({ get: () => undefined });
       },
-    } as unknown as InvestHostCtx & CtxLike;
+    } as unknown as InvestHostCtx;
     expect(() => apply(ctx)).not.toThrow();
     expect(manifests).toHaveLength(1);
     expect(manifests[0]!.facets.detail).toBeDefined();
