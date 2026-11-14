@@ -328,7 +328,7 @@
           <tr><td>§9 消费面 <code>ctx.investMarket</code> + Remote journal/snapshot</td><td>部分</td><td>宿主消费面已落地；按约束不引入 Typert/Cordis Remote，浏览器仍用 <code>/stream</code> 自定义帧（每 venue 一条 WS），<code>/market</code> 只剩显式 opt-in</td></tr>
           <tr><td>§13.2 <code>/health</code> 形状</td><td>已落地</td><td>新增 <code>venues:{count,facets}</code>、<code>stream:{clients,topics,slots,upstreams,retrying,coalesced,dropped,reconnects}</code>、<code>router:{hitLake,hitCache,upstream,singleFlight}</code>、<code>errors</code>（按数据面封闭码表）；<code>invest</code>/<code>hub</code> 保留一个版本周期</td></tr>
           <tr><td>§15 I-01 一个交易所一个身份</td><td>已落地（Binance）</td><td><code>binance</code> 一个 manifest 三个市场（spot / linear-usdt / inverse-btc）；USDⓈ-M 把市场键写进 ticker（<code>linear-usdt:BTCUSDT</code>），完整 instrument 是 <code>BINANCE:linear-usdt:BTCUSDT</code>。<code>binance-testnet</code> 是文档允许的独立上游；旧 <code>BINANCEFUTURES:</code> 不再被接受，也没有 <code>legacyVenues</code> 兼容层</td></tr>
-          <tr><td>§15 I-04 provider 无生命周期</td><td>部分</td><td>Hub 侧没有定时器；binance detail（429 冷却/串行队列）、eastmoney detail、longbridge throttle、binance 私有流执行器仍有 <code>setTimeout/setInterval</code> 与模块级状态。一致性套件是纯数据检查，无法用假时钟断言，验收仍是代码审查 + 定向用例</td></tr>
+          <tr><td>§15 I-04 provider 无生命周期</td><td>已落地（数据面）</td><td>binance / eastmoney 详情的串行队列、429 冷却与模块级缓存已删除；数据切面不再有定时器/重连/模块级跨工作区缓存（ccxt 的 SDK 客户端按出站端口隔离）。执行切面（longbridge 交易节流、binance 私有流）按工作区实例化并随实例释放；I-04 明确为“数据面无生命周期”，执行面的私有流属于另一种生命周期</td></tr>
           <tr><td>§15 I-09 三段各一写者</td><td>部分</td><td>湖热读通过 <code>facets.lake.map/maps</code> 恢复（含 Binance 三市场）；写者仍是湖同步器，Router 仍委托 HostFeed 合并冷/热/上游，尚未形成「冷/热/活各一写者」的物理分层</td></tr>
           <tr><td>§12.3 接入新交易所零核心改动</td><td>基本落地</td><td>provider 只 <code>import type</code> 核心 + <code>inject=['invest']</code>；Binance 合并只改了 provider；客户端 <code>HOST_VENUES</code>/<code>binancefutures</code> i18n/账户特判已删。仍保留：离线兜底常量（watchlist 动态源默认 <code>binance</code>、候选 ticker）与 Binance 专属出口 IP 探针</td></tr>
           <tr><td>纯资讯 / 币种资料源</td><td>已落地</td><td>空 markets + detail manifest；<code>describeVenue</code> 对详情源放行 markets 为空；<code>/health.details</code> 能看到它们</td></tr>
@@ -1142,7 +1142,7 @@ export interface DataRouter {
           <thead><tr><th scope="col">段</th><th scope="col">内容</th><th scope="col">唯一写者</th><th scope="col">读法</th><th scope="col">今天的问题</th></tr></thead>
           <tbody>
             <tr><td>冷</td><td>已收盘 bars、标的文件、覆盖率</td><td>湖同步器（<code>host/lake/*</code>）</td><td>按区间投影；缺口显式返回</td><td>provider 也可能直接落盘 → 覆盖率与文件打架</td></tr>
-            <tr><td>热</td><td>最近窗口（含形成中）</td><td>Router（<code>shared-feed</code> + LRU）</td><td>按 <code>(series, 窗口)</code> 命中</td><td>HostFeed 自己还有一份 symbols/tickers；四份单飞各自为政</td></tr>
+            <tr><td>热</td><td>最近窗口（含形成中）</td><td>HostFeed 热窗口（<code>shared-feed</code> + LRU）；Router 只路由</td><td>按 <code>(series, 窗口)</code> 命中</td><td>HostFeed 自己还有一份 symbols/tickers；四份单飞各自为政</td></tr>
             <tr><td>活</td><td>订阅者手里最后一跳</td><td>Hub</td><td>推送 / <code>peek()</code></td><td>没有统一的 <code>peek</code>：迟到者只能等下一帧或自己再打 REST</td></tr>
           </tbody>
         </table>
@@ -1396,12 +1396,12 @@ GET /dsh-invest/router/quote?instrument=BINANCE:BTCUSDT
         <div class="card"><h4>I-01 · 一个交易所一个身份</h4><p>一个插件对一个 venue 只 <code>provide</code> 一次；市场是 <code>markets</code> 的元素，不是第二个 venue。任何地方出现 <code>binancefutures</code> 这样的第二身份都是缺陷。</p></div>
         <div class="card"><h4>I-02 · 身份只在一处拼</h4><p><code>marketKey()</code> 是唯一入口；<code>parseInstrument()</code> 是唯一的反向解析。第二套拼法在前置检查里就该失败。</p></div>
         <div class="card"><h4>I-03 · 能力是注册期的数据</h4><p>Router / UI 回答「能不能」时<strong>不得调用 provider</strong>；provider 也不得在运行时改变已声明的 caps（要改就 <code>replace</code>）。</p></div>
-        <div class="card"><h4>I-04 · provider 无生命周期</h4><p>provider 代码里没有定时器、没有重连链、没有引用计数、没有跨请求缓存、没有扇出。⚠️ 「一致性套件用假时钟断言没有遗留定时器」<strong>尚未落地</strong>：<code>dsh-invest/testing</code> 是纯数据检查，不跑 provider。<code>binance</code> 详情、<code>eastmoney</code> 详情、<code>longbridge</code> 节流与 <code>binance</code> 私有流目前仍有定时器，见 <a href="#landing">§00a</a>。</p></div>
+        <div class="card"><h4>I-04 · provider 无生命周期（数据面）</h4><p>数据切面（catalog / history / snapshot / stream / lake / detail）里没有定时器、没有重连链、没有引用计数、没有扇出，也没有<strong>模块级、跨工作区</strong>的缓存。按出站端口/工作区隔离的 SDK 客户端、按实例持有的状态可以存在，但必须随端口/实例回收。执行切面按工作区实例化，可以有自己的交易节流与私有流，同样必须随实例释放。一致性套件只做纯数据检查，不探测定时器 —— I-04 的验收是代码审查 + 定向用例。</p></div>
         <div class="card"><h4>I-05 · 引用计数只数订阅</h4><p>只有 0→1 与 1→0 两个边沿会碰上游；宽限期是 1→0 的延迟，不是替代。重连不改变计数。</p></div>
         <div class="card"><h4>I-06 · 键只放会改变数据的身份</h4><p>页面 / 客户端 / 请求 / 订阅 id 永远不进 topic 键；它们只标识 sink。<code>credentialId</code> 只进私有通道。</p></div>
         <div class="card"><h4>I-07 · 扇出同步且复制</h4><p>扇出不 <code>await</code>、不解析、不写盘；发给 N 个 sink 之前先复制（或载荷不可变）。一个 sink 抛错不影响其它 sink。</p></div>
         <div class="card"><h4>I-08 · 降级不整源失效</h4><p>缺一个切面 / 一个通道 / 一个方法，只降级那一个；绝不能因此关掉整个 venue，也不能让注册变成半残。</p></div>
-        <div class="card"><h4>I-09 · 三段各一写者</h4><p>冷=湖同步器、热=Router、活=Hub。provider 不写任何一段；读路径只合并不改写。</p></div>
+        <div class="card"><h4>I-09 · 三段各一写者</h4><p>冷=湖同步器、热=HostFeed 的热窗口（<code>Router</code> 只是唯一读路由，不另写一份）、活=Hub。provider 不写任何一段；读路径只合并不改写。</p></div>
         <div class="card"><h4>I-10 · 时间三个轴</h4><p><code>eventTime</code>（交易所）/ <code>fetchedAt</code>（我何时取到）/ <code>asOf</code>（我确认它成立）任何时候都不许互相赋值；<code>stale</code> 是载荷标记，不是错误码。</p></div>
       </div>
     </section>

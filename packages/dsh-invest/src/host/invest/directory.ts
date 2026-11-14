@@ -17,6 +17,7 @@ import type { PluginSourceInfo } from '../../shared/sources.ts';
 import type { Venue } from '../feed/venues.ts';
 import type { InvestSourcesRegistry } from '../sources/contracts.ts';
 import { parseInstrument, type MarketKey } from '../../shared/invest/identity.ts';
+import { supports, type VenueCaps } from '../../shared/invest/projection.ts';
 import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 
 /** `resolveHistory` 的结果:显式区分「没有源」与「源不支持这个周期」。 */
@@ -66,6 +67,18 @@ export interface InvestDirectory {
   resolveQuote(instrument: string): QuoteResolution;
 }
 
+/** 从 ticker 前缀/唯一声明市场推出这次读的市场键；推不出返回 undefined。 */
+function marketOfRead(venue: Venue, ticker: string): MarketKey | undefined {
+  const lower = ticker.toLowerCase();
+  const prefixed = venue.markets?.find((market) => lower.startsWith(`${market.toLowerCase()}:`));
+  if (prefixed !== undefined) return prefixed;
+  const declared = venue.markets
+    ?? venue.caps?.history?.markets
+    ?? venue.caps?.snapshot?.markets
+    ?? venue.caps?.catalog?.markets;
+  return declared?.length === 1 ? declared[0] : undefined;
+}
+
 /** 这个 venue 能不能枚举标的。 */
 function enumerates(venue: Venue): boolean {
   return venue.symbols !== undefined
@@ -107,9 +120,11 @@ export function createInvestDirectory(
       if (accepting.length === 0) return { kind: 'no-venue' };
       const resolution = timeframeOfVela(vela);
       const exact = accepting.find((venue) => {
-        const caps = venue.caps?.history?.timeframes;
-        if (caps === undefined) return venue.timeframes.includes(vela);
-        return resolution !== undefined && caps.includes(resolution);
+        const caps = venue.caps as VenueCaps | undefined;
+        if (caps?.history === undefined) return venue.timeframes.includes(vela);
+        const market = marketOfRead(venue, ticker);
+        if (market === undefined || resolution === undefined) return false;
+        return supports(caps, { kind: 'history', market, timeframe: resolution });
       });
       if (exact !== undefined) return { kind: 'ok', venue: exact };
       return { kind: 'no-timeframe', venue: accepting[0]! };
@@ -121,7 +136,14 @@ export function createInvestDirectory(
       const candidates = parsed === undefined
         ? allVenues()
         : allVenues().filter((venue) => venue.id === parsed.venue);
-      const match = candidates.find((venue) => venue.accepts?.(ticker) ?? true);
+      const match = candidates.find((venue) => {
+        if (!(venue.accepts?.(ticker) ?? true)) return false;
+        const caps = venue.caps as VenueCaps | undefined;
+        // 没有 caps 的旧注册项只能按 accepts 认；有 caps 的 manifest 必须由能力表回答。
+        if (caps === undefined) return true;
+        const market = marketOfRead(venue, ticker);
+        return market !== undefined && supports(caps, { kind: 'snapshot', market });
+      });
       return match === undefined ? { kind: 'no-venue' } : { kind: 'ok', venue: match };
     },
 
@@ -129,9 +151,10 @@ export function createInvestDirectory(
       return allVenues().filter((venue) => {
         if (venueId !== undefined && venue.id !== venueId) return false;
         if (!enumerates(venue)) return false;
-        // manifest 投影带 caps 时先按市场筛，避免为不覆盖的市场白打一次目录。
-        const covered = venue.caps?.catalog?.markets;
-        return market === undefined || covered === undefined || covered.includes(market);
+        // manifest 投影带 caps 时用同一个 `supports()` 判据，避免为不覆盖的市场白打一次目录。
+        const caps = venue.caps as VenueCaps | undefined;
+        if (caps === undefined) return true;
+        return supports(caps, { kind: 'catalog', ...(market === undefined ? {} : { market }) });
       });
     },
   };

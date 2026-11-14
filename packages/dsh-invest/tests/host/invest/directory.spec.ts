@@ -69,3 +69,28 @@ describe('InvestDirectory', () => {
     expect(directory.resolveCatalog('b')).toEqual([]);
   });
 });
+
+describe('InvestDirectory 用 supports() 判能力', () => {
+  it('旧 timeframes 含 W，但 caps.history 不含 1w → no-timeframe', () => {
+    const registry = createTestSources();
+    registry.register(source('sse', {
+      ...venue('sse', ['D', 'W'], () => true),
+      caps: { history: { markets: ['etf'], timeframes: ['1d'], pageSize: 100, adjust: ['none'] } },
+    } as never));
+    const directory = createInvestDirectory(registry);
+    expect(directory.resolveHistory('sse:510050', 'D')).toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'sse' }) });
+    expect(directory.resolveHistory('sse:510050', 'W')).toEqual({ kind: 'no-timeframe', venue: expect.objectContaining({ id: 'sse' }) });
+  });
+
+  it('caps.snapshot 缺席 → quote 不选它；caps.catalog 不覆盖市场 → 目录过滤', () => {
+    const registry = createTestSources();
+    registry.register(source('sse', {
+      ...venue('sse', ['D'], () => true),
+      caps: { catalog: { markets: ['etf'] }, history: { markets: ['etf'], timeframes: ['1d'], pageSize: 100, adjust: ['none'] } },
+    } as never));
+    const directory = createInvestDirectory(registry);
+    expect(directory.resolveQuote('sse:510050')).toEqual({ kind: 'no-venue' });
+    expect(directory.resolveCatalog(undefined, 'spot')).toEqual([]);
+    expect(directory.resolveCatalog(undefined, 'etf')).toHaveLength(1);
+  });
+});

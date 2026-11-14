@@ -37,7 +37,7 @@ export default defineConfig({
         test: {
           name: 'host',
           // tests/build 是构建配置的静态判据(读脚本与清单),与 host 同为 node 环境。
-          include: ['tests/host/**/*.spec.ts', 'tests/shared/**/*.spec.ts', 'tests/build/**/*.spec.ts'],
+          include: ['tests/host/**/*.spec.ts', 'tests/shared/**/*.spec.ts', 'tests/build/**/*.spec.ts', 'tests/scripts/**/*.spec.ts'],
           environment: 'node',
         },
       },

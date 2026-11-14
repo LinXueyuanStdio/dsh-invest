@@ -206,8 +206,22 @@ export function projectSource(manifest: VenueManifest): SourceRegistration {
         },
         timeframe: lakeTimeframe,
       };
+  const clocks = entries.reduce<Record<string, NonNullable<typeof entries[number]['market']['clocks']>[string]>>(
+    (all, entry) => ({ ...all, ...(entry.market.clocks ?? {}) }),
+    {},
+  );
+  /** 后缀 → 时钟；key 统一成 `SUFFIX`（带点、大写）。 */
+  const clockOf = Object.keys(clocks).length === 0
+    ? undefined
+    : (ticker: string): ReturnType<NonNullable<Venue['clockOf']>> => {
+      const at = ticker.lastIndexOf('.');
+      if (at < 0) return undefined;
+      const suffix = ticker.slice(at).toUpperCase();
+      return Object.entries(clocks).find(([key]) => (key.startsWith('.') ? key : `.${key}`).toUpperCase() === suffix)?.[1];
+    };
   const venue: Venue = {
     caps: projectVenueInfo(manifest).caps,
+    ...(clockOf === undefined ? {} : { clockOf }),
     markets: marketIds,
     ...(manifest.defaultMarket === undefined ? {} : { defaultMarket: manifest.defaultMarket }),
     ...(lake === undefined ? {} : { lake }),
