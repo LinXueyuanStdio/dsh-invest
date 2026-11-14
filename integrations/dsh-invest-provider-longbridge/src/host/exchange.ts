@@ -1,7 +1,7 @@
 /**
  * 长桥交易所适配器:Key → 账户卡。
  *
- * 只派生**账户卡**。行情那一面由 `investSources` 的公开 venue 负责,而核心的
+ * 只派生**账户卡**。行情那一面由 `ctx.invest` 的公开 venue 负责,而核心的
  * `ExchangeAdapter.venue(source)` 拿不到连接里的 secret —— 一条派生数据源在
  * 运行时无法签名,所以在这里给它一张数据源卡等于画一个永远取不到数的源。
  * 行情凭据请放在环境变量里(见 `shared/descriptor.ts` 与 README)。

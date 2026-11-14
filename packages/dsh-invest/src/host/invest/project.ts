@@ -1,5 +1,5 @@
 /**
- * 反投影：manifest → 今天 `investSources` 认识的 `SourceRegistration`。
+ * 反投影：manifest → 今天 `ctx.invest` 认识的 `SourceRegistration`。
  *
  * 这是 M1 的全部分量所在：核心内部仍然维护旧的 `Venue` / `SourceRegistration`，
  * 但它们不再由 provider 手写，而是由一份 manifest 生成。消费者（`/data/*`、
@@ -69,7 +69,7 @@ function venueSymbolOf(row: SymbolRow, market: MarketDecl): VenueSymbol {
 /**
  * 把一份 manifest 折成旧的注册项。
  * @param manifest - 已通过校验的 manifest（本函数只额外拦 M1 形状限制）。
- * @returns 可以直接交给 `investSources.register` 的一条。
+ * @returns 可以直接交给核心读面的注册项。
  * @throws {InvestError} 声明了本版本不支持的切面，或声明了多个市场。
  */
 export function projectSource(manifest: VenueManifest): SourceRegistration {

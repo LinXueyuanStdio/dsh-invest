@@ -49,7 +49,7 @@ export interface InvestRuntimeOptions {
   readonly now?: () => number;
   /** 当前注册表里的插件 venue(每次造 feed 时读)。 */
   readonly pluginVenues?: () => readonly Venue[];
-  /** 交易所 Key 派生源的 venue 工厂(来自 `ctx.investExchanges`)。 */
+  /** 交易所 Key 派生源的 venue 工厂(来自 `ctx.execution 切面`)。 */
   readonly exchangeVenueFor?: ExchangeVenueFactory;
   /** 注册表版本;它变了就必须重建 feed(插件可能比第一次取数晚注册)。 */
   readonly venueSignature?: () => string;

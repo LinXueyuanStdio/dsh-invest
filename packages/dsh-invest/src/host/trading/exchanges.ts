@@ -49,7 +49,7 @@ export class ExchangeError extends Error {
 
 /** 建连接的输入(HTTP body 已收窄过)。 */
 export interface CreateExchangeInput {
-  /** 适配器 id(`ctx.investExchanges` 注册的 id)。 */
+  /** 适配器 id(`ctx.execution 切面` 注册的 id)。 */
   readonly exchange: string;
   readonly mode: 'live' | 'testnet';
   readonly label?: string;
@@ -74,7 +74,7 @@ export interface ExchangeService {
 export interface ExchangeServiceOptions {
   readonly runtime: TradingRuntime;
   readonly settings: () => Promise<SettingsStore>;
-  /** 适配器注册表(`ctx.investExchanges` 的同一份事实)。 */
+  /** 适配器注册表(`ctx.execution 切面` 的同一份事实)。 */
   readonly exchanges: InvestExchanges;
   readonly now?: () => number;
   /** 出站面工厂(测试注入);缺省按代理设置造。 */

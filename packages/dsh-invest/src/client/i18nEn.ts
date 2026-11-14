@@ -985,7 +985,7 @@ export const DICT_EN = {
   'prefs.exchange.desc': 'One API key per connection: the probe discovers usable market/account capabilities and generates account and data-source cards that cannot be edited separately.',
   'prefs.exchange.addTitle': 'Add an exchange API key',
   'prefs.exchange.addHint': 'After saving, the probe checks the capabilities declared by this exchange; only usable capabilities become cards.',
-  'prefs.exchange.noAdapters': 'No exchange is registered. Application plugins can register one through ctx.investExchanges.',
+  'prefs.exchange.noAdapters': 'No exchange is registered. Application plugins can register one through ctx.execution 切面.',
   'prefs.exchange.exchange': 'Exchange',
   'prefs.exchange.mode': 'Mode',
   'prefs.exchange.label': 'Label',

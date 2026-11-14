@@ -2,7 +2,7 @@
  * 行情湖的服务面：驱动注册 + 读取。
  *
  * `investLake` 是唯一入口（Task 3 起）：`registerVenue` 收 `VenueDriver`，读方法全部
- * 委托给 `LakeReader`。`investLakeVenues` 是 Task 1 留下的临时兼容层（provider 仍用
+ * 委托给 `LakeReader`。`lake 切面` 是 Task 1 留下的临时兼容层（provider 仍用
  * `(http) => BarSource` 工厂），Task 4 迁完后删除。
  *
  * 微内核不内置任何交易所驱动。插件按**工厂**注册:工厂拿到核心的出站面
@@ -37,12 +37,12 @@ import type {
  * 驱动工厂:核心给出站面,插件给驱动。
  *
  * 仍接受旧的 bar-only 工厂（`BarSource`），也接受新的 `VenueDriver`（带可选的
- * `funding`）。两者都收是为了让 `investLakeVenues` 的临时兼容层能保留资金费
+ * `funding`）。两者都收是为了让 `lake 切面` 的临时兼容层能保留资金费
  * 驱动——否则 funding 序列永远没有生产者。
  */
 export type LakeDriverFactory = (http: FetchJson) => BarSource | VenueDriver;
 
-/** 注册表面;插件通过 `ctx.investLakeVenues` 拿到它。 */
+/** 注册表面;插件通过 `ctx.lake 切面` 拿到它。 */
 export interface InvestLakeVenues {
   /**
    * 注册一个驱动工厂。

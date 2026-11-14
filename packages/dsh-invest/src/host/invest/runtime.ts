@@ -1,7 +1,7 @@
 /**
  * 注册运行时：`ctx.invest` 的实现，也是插件 venue 的**唯一权威**。
  *
- * 旧的 `investSources` 不再接收插件注册，而是在读取时把 {@link InvestRuntime.legacySources}
+ * 旧的 `ctx.invest` 不再接收插件注册，而是在读取时把 {@link InvestRuntime.legacySources}
  * 投影并进自己的三份视图（元数据 / venue / stream）—— 旧表退化成读穿适配器，
  * 所以「注册进 invest」与「老的 `/data/*` 能看到」之间没有第二份写入、不会漂移。
  *
@@ -59,7 +59,7 @@ export interface InvestRuntime {
   provideVenues(manifests: readonly VenueManifest[]): () => void;
   /** 当前注册的只读投影。 */
   venues(): readonly VenueInfo[];
-  /** 旧注册表读取的投影；`investSources` 用它合并进三份视图。 */
+  /** 旧注册表读取的投影；`ctx.invest` 用它合并进三份视图。 */
   legacySources(): readonly SourceRegistration[];
   /** 当前源的只读元数据；给 watchlist/设置页等跨插件消费者。 */
   sources(): readonly import('../../shared/sources.ts').PluginSourceInfo[];
@@ -69,16 +69,16 @@ export interface InvestRuntime {
   streamOf(venue: string): StreamFacet | undefined;
   /** 当前带 stream 切面的 venue id（Hub 用）。 */
   streamIds(): readonly string[];
-  /** `detail` 切面的旧 provider 投影；合并进 `investDetails`。 */
+  /** `detail` 切面的旧 provider 投影；合并进 `detail 切面`。 */
   detailProviders(): readonly DetailProvider[];
   /** venue 无关的 detail provider（新闻源）注册；与 manifest detail 合并。 */
   provideDetail(provider: DetailProvider): () => void;
   detailExtras(): readonly DetailProvider[];
-  /** `lake` 切面的旧工厂投影；合并进 `investLakeVenues`。 */
+  /** `lake` 切面的旧工厂投影；合并进 `lake 切面`。 */
   lakeFactories(): readonly ManifestLakeFactory[];
-  /** `execution` 切面的旧工厂投影；合并进 `investExecutors`。 */
+  /** `execution` 切面的旧工厂投影；合并进 `execution 切面`。 */
   executorFactories(): readonly ExecutorFactory[];
-  /** `execution.adapter` 的旧适配器投影；合并进 `investExchanges`。 */
+  /** `execution.adapter` 的旧适配器投影；合并进 `execution 切面`。 */
   exchangeAdapters(): readonly ExchangeAdapter[];
   /** 单调递增；任何注册/替换/撤销/释放都 +1，旧表的缓存签名读它。 */
   revision(): number;
@@ -104,7 +104,7 @@ export interface InvestRuntimeOptions {
   /**
    * 旧注册表里已经**直接注册**的源。
    *
-   * 迁移期两条路并存：SSE 走 `ctx.invest`，binance 等仍走 `investSources.register`。
+   * 迁移期两条路并存：SSE 走 `ctx.invest`，binance 等仍走 `ctx.invest.register`。
    * 这个回调让运行时在注册时就能拒绝与直接注册撞 id 的 manifest（反之由旧表注册时
    * 检查 {@link InvestRuntime.ids} 兜住）。
    */
@@ -116,9 +116,9 @@ export interface InvestRuntimeOptions {
    * 都要把工厂注册/注销。返回 disposer。
    */
   readonly lakeSink?: (factory: ManifestLakeFactory) => () => void;
-  /** 把 manifest 的执行器工厂同步进真实 `investExecutors`。 */
+  /** 把 manifest 的执行器工厂同步进真实 `execution 切面`。 */
   readonly executorSink?: (factory: ExecutorFactory) => () => void;
-  /** 把 manifest 的交易所适配器同步进真实 `investExchanges`。 */
+  /** 把 manifest 的交易所适配器同步进真实 `execution 切面`。 */
   readonly exchangeSink?: (adapter: ExchangeAdapter) => () => void;
 }
 

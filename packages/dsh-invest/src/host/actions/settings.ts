@@ -17,7 +17,7 @@ import type { InvestRuntime } from '../settings/runtime.ts';
 /** 注册选项。 */
 export interface SettingsActionsOptions {
   /**
-   * 插件注册的数据源（`investSources`）。
+   * 插件注册的数据源（`ctx.invest`）。
    *
    * 做成回调而不是数组:插件可以在 apply 之后才注册,拿一份快照就会把晚到的源
    * 永久漏掉。清单只用于「告诉 agent 有哪些 venue 可选」,不参与取数。

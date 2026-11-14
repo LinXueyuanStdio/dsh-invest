@@ -4,7 +4,7 @@
  * 这两个交易所原本由核心自带(核心既提供宿主 venue,也 import Vela 的
  * `CoinbaseProvider` / `HyperliquidProvider` 给浏览器直连)。微内核之后两半都在这里:
  *
- * - 宿主 venue 走 `investSources`(ccxt 的 `fetchOHLCV`);
+ * - 宿主 venue 走 `ctx.invest`(ccxt 的 `fetchOHLCV`);
  * - 浏览器直连 provider 与周期表走 `ctx.invest.charts`。
  *
  * @module dsh-invest-provider-ccxt/client

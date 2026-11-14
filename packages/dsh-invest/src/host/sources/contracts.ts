@@ -1,7 +1,7 @@
 /**
  * 插件源的只读读面。
  *
- * M5 之后所有源都是 manifest；旧的 `investSources` 服务只是给 watchlist/设置页
+ * M5 之后所有源都是 manifest；旧的 `ctx.invest` 服务只是给 watchlist/设置页
  * 等尚未切到 `ctx.invest` 的消费者看的一份只读投影，不再有 register/attach。
  *
  * @module dsh-invest/host/sources/contracts

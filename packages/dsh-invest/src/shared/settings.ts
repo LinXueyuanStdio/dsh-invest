@@ -33,7 +33,7 @@ export interface BuiltinProviderPreset {
  * 内置宿主源 —— 顺序即设置页里的顺序。
  *
  * 微内核之后**为空**:每一个交易所(Coinbase / Hyperliquid / Binance …)都由
- * `integrations/dsh-invest-provider-*` 通过 `investSources` 注册。这里保留空数组,
+ * `integrations/dsh-invest-provider-*` 通过 `ctx.invest` 注册。这里保留空数组,
  * 是因为设置模型、规整器与设置页都按「可能有一个核心自带源」写;新增核心自带源时
  * 只需补这一处。
  */
@@ -125,7 +125,7 @@ export interface ExchangeCapabilitySettings {
  */
 export interface ExchangeConnectionSettings {
   readonly id: string;
-  /** 适配器 id(`ctx.investExchanges` 注册的 id)。旧文件里的 `exchange` 会迁移到这里。 */
+  /** 适配器 id(`ctx.execution 切面` 注册的 id)。旧文件里的 `exchange` 会迁移到这里。 */
   readonly exchangeId: string;
   /** 适配器展示名;插件卸载后仍能让用户认出这是哪家交易所。 */
   readonly exchangeLabel?: string;
@@ -330,7 +330,7 @@ function normalizeCustom(raw: unknown): CustomProviderSettings[] {
 
 /** 交易所连接 id 的形状(可以带连字符;它不是 venue/标的段)。 */
 const EXCHANGE_ID = /^[a-z][a-z0-9-]{1,47}$/;
-/** 适配器 id 的形状;由 `ctx.investExchanges` 注册时保证。 */
+/** 适配器 id 的形状;由 `ctx.execution 切面` 注册时保证。 */
 const EXCHANGE_ADAPTER_ID = /^[a-z][a-z0-9_-]{0,31}$/;
 /** 派生数据源 id 的形状:Vela 的 provider 段只认 `[A-Za-z0-9_.]`。 */
 const EXCHANGE_SOURCE_ID = /^[a-z][a-z0-9_]{1,47}$/;

@@ -2,7 +2,7 @@
  * Binance 公开 K 线 venue(现货 / 测试网 / USDⓈ-M 永续)。
  *
  * 这一份原本在核心的 `host/feed/venues.ts` 里。移到本包之后,核心只认识
- * `Venue` 契约与 `investSources` 注册表,不再知道 `klines`、`exchangeInfo` 或
+ * `Venue` 契约与 `ctx.invest` 注册表,不再知道 `klines`、`exchangeInfo` 或
  * `PERPETUAL` 这些字段名 —— 这就是「微内核」的具体含义。
  *
  * @module dsh-invest-provider-binance/host/venue

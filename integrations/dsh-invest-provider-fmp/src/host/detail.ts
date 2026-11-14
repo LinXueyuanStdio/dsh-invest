@@ -319,7 +319,7 @@ function limitOf(limit: number | undefined): number {
  *
  * 返回 `id: 'fmp:stock'`,只提供 `profile` 与 `news`(见模块注释:不编盘口)。
  * @param options - 凭据解析器与端点 origin。
- * @returns 可注册进 `investDetails` 的 provider。
+ * @returns 可注册进 `detail 切面` 的 provider。
  */
 export function fmpDetailProvider(options: FmpDetailOptions): DetailProvider {
   const base = options.base ?? API_BASE;

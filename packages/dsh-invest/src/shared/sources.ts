@@ -2,7 +2,7 @@
  * 数据源描述:核心内置源与其它 DSH 插件注册的源共用这一形状。
  *
  * 这一层承载「有哪些源、能不能用于动态选股」的元数据,不承载取数协议:
- * 数据源挂在 `ctx.investSources` 注册表上,设置页/动态分组通过 Host 只读路由读它。
+ * 数据源挂在 `ctx.ctx.invest` 注册表上,设置页/动态分组通过 Host 只读路由读它。
  * 真正的行情接入仍由各源自己的 host/client 适配器负责,核心不 import 它们。
  *
  * @module dsh-invest/shared/sources
@@ -94,7 +94,7 @@ export interface PluginSourceInfo {
 /**
  * 核心内置的公开行情源。
  *
- * 它们和插件源走同一个 `ctx.investSources` 注册表,所以动态分组不需要再维护
+ * 它们和插件源走同一个 `ctx.ctx.invest` 注册表,所以动态分组不需要再维护
  * 第二份「可用数据源」清单。
  */
 export const BUILTIN_SOURCES: readonly Omit<PluginSourceInfo, 'venue'>[] = [];

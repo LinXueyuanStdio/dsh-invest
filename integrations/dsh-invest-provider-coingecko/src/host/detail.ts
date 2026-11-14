@@ -154,7 +154,7 @@ function failureOf(status: number, what: string, locale: 'zh' | 'en'): DetailFai
  * 不会互相污染。
  *
  * @param options - 凭据解析器、端点 origin 与缓存有效期。
- * @returns 可注册进 `investDetails` 的 provider(只有 `profile`)。
+ * @returns 可注册进 `detail 切面` 的 provider(只有 `profile`)。
  */
 export function coingeckoDetailProvider(options: CoingeckoDetailOptions = {}): DetailProvider {
   const auth = options.auth ?? environmentAuth;

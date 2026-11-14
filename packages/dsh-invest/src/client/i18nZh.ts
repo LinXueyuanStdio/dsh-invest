@@ -891,7 +891,7 @@ export const DICT_ZH = {
   'prefs.exchange.desc': '一把 API Key 一项连接：探针出可用的市场与账户能力，并自动生成不可单独编辑的账户卡与数据源卡。',
   'prefs.exchange.addTitle': '添加交易所 API Key',
   'prefs.exchange.addHint': '保存后立即探针该交易所声明的能力；只有可用的能力会生成卡片。',
-  'prefs.exchange.noAdapters': '没有注册任何交易所。应用层插件可以通过 ctx.investExchanges 注册。',
+  'prefs.exchange.noAdapters': '没有注册任何交易所。应用层插件可以通过 ctx.execution 切面 注册。',
   'prefs.exchange.exchange': '交易所',
   'prefs.exchange.mode': '模式',
   'prefs.exchange.label': '名称',
