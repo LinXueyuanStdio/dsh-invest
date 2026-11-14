@@ -90,6 +90,13 @@ export interface FeedQuery {
    */
   session?: 'regular' | 'extended';
   /**
+   * 这次读取可用的账户凭据（字段名由 provider 决定）。
+   *
+   * 行情默认不碰凭据；只有 `requiresApiKey` 的 venue（长桥这类）在宿主按工作区
+   * 解出连接密钥后才会带上它。**绝不进缓存键、不进日志、不回给客户端**。
+   */
+  credentials?: Readonly<Record<string, string>>;
+  /**
    * 这份快照可以旧多久(毫秒)。缺省按 `liveTtlMs`(1 秒)。
    *
    * 自选日线这种「已收盘、只是拿来算前收」的读可以要 60 秒;图表要实时尾巴,不传。
@@ -379,6 +386,11 @@ export interface HostFeedBuildOptions extends FeedTransportOptions {
   /** 湖里的标的目录(见 `HostFeedOptions.lakeIndex`)。 */
   readonly lakeIndex?: (query: { readonly venue: string; readonly marketType: string })
     => Promise<readonly LakeInstrumentRow[] | undefined>;
+  /**
+   * 按 venue 解析工作区里的账户凭据；只有 `requiresApiKey` 的 venue 会调用。
+   * 没有凭据服务/没有连接时返回 undefined，provider 自己回退到环境变量或报缺凭据。
+   */
+  readonly credentialsForExchange?: (venue: string) => Promise<Readonly<Record<string, string>> | undefined>;
 }
 
 /**
@@ -418,6 +430,7 @@ export function createHostFeedFor(
     ...(options.diskCache === undefined ? {} : { diskCache: options.diskCache }),
     ...(options.symbolsDisk === undefined ? {} : { symbolsDisk: options.symbolsDisk }),
     ...(options.lakeIndex === undefined ? {} : { lakeIndex: options.lakeIndex }),
+    ...(options.credentialsForExchange === undefined ? {} : { credentialsForExchange: options.credentialsForExchange }),
   });
 }
 
@@ -544,6 +557,8 @@ export interface HostFeedOptions {
     readonly venue: string;
     readonly marketType: string;
   }) => Promise<readonly LakeInstrumentRow[] | undefined>;
+  /** 见 {@link HostFeedBuildOptions.credentialsForExchange}。 */
+  readonly credentialsForExchange?: (venue: string) => Promise<Readonly<Record<string, string>> | undefined>;
 }
 
 /** 湖里的一行标的(只取目录需要的字段)。 */
@@ -626,6 +641,8 @@ interface NormalizedQuery {
   readonly barEnd: number;
   /** 归一后的时段；缺省 `regular`。 */
   readonly session: 'regular' | 'extended';
+  /** 只在 `requiresApiKey` 的 venue 上有值；不参与缓存键。 */
+  readonly credentials?: Readonly<Record<string, string>>;
   readonly cacheKey: string;
   readonly windowKey: string;
   readonly ttlMs?: number;
@@ -704,6 +721,7 @@ function normalizeQuery(
     limit,
     barEnd: bucketOf(to, barMs) + barMs,
     session,
+    ...(query.credentials === undefined ? {} : { credentials: query.credentials }),
     // 缓存键:**不含窗口**。窗口记在缓存值上(见文件头不变量 3)。
     // 时段必须进键:同一根 bar 的 regular 与 extended 是两份不同的答案。
     cacheKey: [venue.id, ticker, query.timeframe, session].join('\u0000'),
@@ -785,6 +803,7 @@ async function fetchBars(
         to: request.to,
         limit: request.limit,
         session: request.session,
+        ...(request.credentials === undefined ? {} : { credentials: request.credentials }),
       }, { fetchJson });
     } catch (error) {
       // SDK 源自己知道限速/未知标的;核心保留它给的分类,不一律折成 upstream-error。
@@ -1267,7 +1286,17 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
 
   return {
     async bars(query) {
-      const request = normalizeQuery(query, venues, now);
+      let request = normalizeQuery(query, venues, now);
+      /*
+       * 需要 Key 的源（长桥这类）由宿主按工作区解一次连接密钥。只在 venue 自己
+       * 声明 `requiresApiKey` 时查 —— 普通公共行情不该因为一次凭据文件读而变慢。
+       */
+      if (request.credentials === undefined
+        && request.venue.requiresApiKey === true
+        && options.credentialsForExchange !== undefined) {
+        const credentials = await options.credentialsForExchange(request.venue.id).catch(() => undefined);
+        if (credentials !== undefined) request = { ...request, credentials };
+      }
       const at = now();
       const cached = cache.get(request.cacheKey);
       if (

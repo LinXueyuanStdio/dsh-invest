@@ -148,7 +148,7 @@ export function projectSource(manifest: VenueManifest): SourceRegistration {
     ...(history === undefined || !historyEnabled
       ? {}
       : {
-        bars: async (query: { ticker: string; timeframe: string; from?: number; to?: number; limit?: number; session?: 'regular' | 'extended' }, ports: LegacyPorts) => {
+        bars: async (query: { ticker: string; timeframe: string; from?: number; to?: number; limit?: number; session?: 'regular' | 'extended'; credentials?: Readonly<Record<string, string>> }, ports: LegacyPorts) => {
           const timeframe = timeframeOfVela(query.timeframe);
           if (timeframe === undefined) {
             throw new FeedError('bad-args', `不支持的周期 ${String(query.timeframe)}`);
@@ -178,6 +178,7 @@ export function projectSource(manifest: VenueManifest): SourceRegistration {
             ...(query.to === undefined ? {} : { to: query.to }),
             ...(query.limit === undefined ? {} : { limit: query.limit }),
             ...(query.session === undefined ? {} : { session: query.session }),
+            ...(query.credentials === undefined ? {} : { credentials: query.credentials }),
           }, { fetchJson: ports.fetchJson });
           return page.bars.map(feedBarOf);
         },
