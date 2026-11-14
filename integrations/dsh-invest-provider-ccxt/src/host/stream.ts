@@ -1,13 +1,20 @@
 /**
  * Hyperliquid 的 WebSocket 推送描述。
  *
- * 从核心搬来:频道怎么拼、帧怎么读属于交易所知识;核心只保留 `VenueStream`
- * 契约与连接/重连/轮询回退的通用实现。
+ * 频道怎么拼、帧怎么读属于交易所知识；核心只保留 Hub 的 ConnectionDriver。
  *
  * @module dsh-invest-provider-ccxt/host/stream
  */
 
-import type { FeedBar, VenueStream } from 'dsh-invest';
+import type { FeedBar } from 'dsh-invest';
+
+/** Hyperliquid 自己的频道描述。 */
+export interface HyperliquidStream {
+  readonly id: string;
+  url(query: { readonly ticker: string; readonly timeframe: string }): string | undefined;
+  subscribe(query: { readonly ticker: string; readonly timeframe: string }): unknown;
+  parse(payload: unknown): StreamBar[];
+}
 
 /** 上游帧解析结果(与核心 `StreamBar` 同形)。 */
 export interface StreamBar {
@@ -75,7 +82,7 @@ export function parseHyperliquidFrame(payload: unknown): StreamBar[] {
 }
 
 /** Hyperliquid 的推送描述。 */
-export function hyperliquidStream(): VenueStream {
+export function hyperliquidStream(): HyperliquidStream {
   return {
     id: 'hyperliquid',
     url() {

@@ -1,5 +1,5 @@
 /**
- * 非合并 `VenueStream` → `ConnectionDriver` 的适配器。
+ * 非合并 Hyperliquid 频道素材 → `ConnectionDriver` 的适配器。
  *
  * CCXT 的 Hyperliquid 推送是**一条订阅一条 socket**（URL 固定、建连后发 subscribe
  * 帧）。所以 `connKey` 是 per-series 的：同一 symbol+timeframe 复用一条连接，不同
@@ -13,8 +13,8 @@ import type {
   ConnectionInit,
   StreamFrame,
   StreamSpec,
-  VenueStream,
 } from 'dsh-invest';
+import type { HyperliquidStream } from './stream.ts';
 
 /** 契约层周期 → Vela。 */
 export type VelaTimeframeOf = (timeframe: string) => string | undefined;
@@ -27,13 +27,13 @@ function queryOf(spec: StreamSpec, velaOf: VelaTimeframeOf): { ticker: string; t
 }
 
 /**
- * 把一条非合并的 `VenueStream` 折成驱动。
+ * 把一条非合并频道折成驱动。
  * @param stream - `hyperliquidStream()` 这类描述。
  * @param velaOf - 契约周期 → Vela。
  * @returns `connect(init)`。
  */
 export function connectCcxtStream(
-  stream: VenueStream,
+  stream: HyperliquidStream,
   velaOf: VelaTimeframeOf,
 ): (init: ConnectionInit) => Promise<ConnectionDriver> {
   return async (init) => {

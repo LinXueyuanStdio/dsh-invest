@@ -1,14 +1,14 @@
 /**
  * Binance 现货 / 测试网 / 永续的 WebSocket 推送描述。
  *
- * 与 `venue.ts` 同一条纪律:核心只保留 Hub 的 `ConnectionDriver`；旧 `VenueStream` 已删除，这里保留本包的频道素材,频道怎么拼、帧怎么读留在本包。
+ * 与 `venue.ts` 同一条纪律:核心只保留 Hub 的 `ConnectionDriver`；频道怎么拼、帧怎么读留在本包。
  *
  * @module dsh-invest-provider-binance/host/stream
  */
 
 import type { FeedBar } from 'dsh-invest';
 
-/** Binance 自己的频道描述（核心的 VenueStream 已删除；这里只是本包的建连素材）。 */
+/** Binance 自己的频道描述（本包的建连素材）。 */
 export interface BinanceStream {
   readonly id: string;
   url(query: { readonly ticker: string; readonly timeframe: string }): string | undefined;
