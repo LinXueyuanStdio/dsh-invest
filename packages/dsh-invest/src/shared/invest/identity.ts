@@ -158,3 +158,25 @@ export function parseInstrument(text: string): { venue: VenueId; symbol: string 
     return undefined;
   }
 }
+
+/**
+ * 规范市场键 → `family + contract`。
+ *
+ * 反向解析只服务「已经从 manifest 拿到市场键」的调用方（流订阅、旧 venue 别名），
+ * 不从 ticker 猜。解析不了返回 undefined。
+ * @param key - `marketKey()` 产出的键。
+ * @returns 身份轴，或 undefined。
+ */
+export function marketOfKey(key: string): { readonly family: MarketFamily; readonly contract?: ContractSpec } | undefined {
+  if ((MARKET_FAMILIES as readonly string[]).includes(key)) {
+    return { family: key as MarketFamily };
+  }
+  const parts = key.split('-');
+  const margin = parts[0];
+  if (margin !== 'linear' && margin !== 'inverse') return undefined;
+  if (parts[1] === undefined || parts[1] === '') return undefined;
+  if (parts.length === 2) {
+    return { family: 'perp', contract: { margin, settle: parts[1].toUpperCase() } };
+  }
+  return undefined;
+}

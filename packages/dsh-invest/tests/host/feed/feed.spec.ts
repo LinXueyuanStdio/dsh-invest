@@ -145,7 +145,10 @@ describe('createHostFeed:缓存与单飞', () => {
     const first = await feed.bars(query());
     const second = await feed.bars(query());
     expect(calls).toHaveLength(1);
-    expect(second).toEqual(first);
+    // 第二次是内存命中：数据与 asOf 一样，但 `sources` 如实换了归属。
+    expect(second.bars).toEqual(first.bars);
+    expect(second.asOf).toBe(first.asOf);
+    expect(second.sources).toEqual({ lake: 0, cache: first.bars.length, upstream: 0 });
     expect(first.asOf).toBe(1_700_000_000_001);
     expect(first.bars).toHaveLength(1);
   });
@@ -1133,5 +1136,69 @@ describe('session', () => {
       timeframe: '60',
       session: 'foo' as never,
     })).rejects.toMatchObject({ code: 'bad-args' });
+  });
+});
+
+describe('FeedResult.sources：这次读由哪层给', () => {
+  it('上游首次读记 upstream，内存命中记 cache', async () => {
+    const { feed } = makeFeed();
+    const first = await feed.bars(query());
+    expect(first.sources).toEqual({ lake: 0, cache: 0, upstream: first.bars.length });
+    const second = await feed.bars(query());
+    expect(second.sources).toEqual({ lake: 0, cache: second.bars.length, upstream: 0 });
+  });
+
+  it('上游失败回退落盘缓存时记 cache（旧数据不是这次的上游流量）', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-invest-feed-sources-'));
+    try {
+      await createHostFeed({
+        fetchJson: async () => ({ status: 200, body: [kline(1_600_000_000_000, '2.5')] }),
+        venues: [...VENUES, TEST_VENUE],
+        now: () => 1_700_000_000_000,
+        diskCache: createBarsDiskCache({ root }),
+      }).bars(query());
+      const offline = createHostFeed({
+        fetchJson: async () => ({ status: 502, body: undefined }),
+        venues: [...VENUES, TEST_VENUE],
+        now: () => 1_700_000_000_000,
+        diskCache: createBarsDiskCache({ root }),
+      });
+      const result = await offline.bars(query());
+      expect(result.stale).toBe(true);
+      expect(result.sources).toEqual({ lake: 0, cache: result.bars.length, upstream: 0 });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('legacyVenues（身份合并后的读迁移）', () => {
+  it('旧 venue id 归一到当前身份，补市场与 ticker 后缀', async () => {
+    const seen: FeedQuery[] = [];
+    const venue: Venue = {
+      id: 'binance',
+      provider: 'binance',
+      timeframes: ['D'],
+      maxLimit: 100,
+      notCoveredStatus: [],
+      markets: ['spot', 'linear-usdt'],
+      bars: async (query) => {
+        seen.push(query as FeedQuery);
+        return [];
+      },
+    };
+    const feed = createHostFeed({
+      venues: [venue],
+      now: () => 1_700_000_000_000,
+      legacyVenues: () => ({
+        binancefutures: { venue: 'binance', market: 'linear-usdt', symbolSuffix: '.P' },
+      }),
+    });
+    expect(feed.resolveVenue?.('binancefutures', 'BTCUSDT')).toEqual({
+      venue: 'binance', ticker: 'BTCUSDT.P', market: 'linear-usdt',
+    });
+    expect(feed.resolveVenue?.('binancefutures', 'BTCUSDT.P').ticker).toBe('BTCUSDT.P');
+    await feed.bars({ venue: 'binancefutures', ticker: 'BTCUSDT', timeframe: 'D', from: 0, to: 1_700_000_000_000 });
+    expect(seen[0]).toMatchObject({ ticker: 'BTCUSDT.P', market: 'linear-usdt' });
   });
 });

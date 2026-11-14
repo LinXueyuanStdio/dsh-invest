@@ -25,10 +25,12 @@ import type {
   FeedBar,
   FeedQuery,
   FeedResult,
+  FeedSources,
   HostFeed,
   VenueSymbol,
 } from './index.ts';
 import { DEFAULT_LIMIT, FeedError, MAX_LIMIT, timeframeMs } from './index.ts';
+import { barGaps } from './gaps.ts';
 import type { LiveRegistry } from './live-registry.ts';
 import { lakeStats, type FeedSource } from './lake-stats.ts';
 import type { Venue } from './venues.ts';
@@ -134,10 +136,12 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
     if (map === undefined) return undefined;
     const tf = map.timeframe(query.timeframe);
     if (tf === undefined) return undefined;
+    const symbol = map.ticker(query.ticker);
+    const target = map.marketOf?.(symbol) ?? { venue: map.venue, marketType: map.marketType };
     return {
-      venue: map.venue,
-      marketType: map.marketType,
-      symbol: map.ticker(query.ticker),
+      venue: target.venue,
+      marketType: target.marketType,
+      symbol,
       kind: 'trade',
       tf,
     } as SeriesKey;
@@ -150,6 +154,20 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
   const countGap = (bars: number): void => {
     try { lakeStats().recordGap(bars); } catch { /* 忽略 */ }
   };
+
+  /*
+   * 内层结果没带 `sources` 时按「全部来自上游」计：这一层只知道它把请求转给了
+   * 内层，而内层没埋点说明它没有更细的归属。宁可多说一次上游，也不把归属猜成
+   * 缓存 —— 后者会让 `/health` 的命中率看起来比实际好。
+   */
+  const sourcesOf = (result: FeedResult): FeedSources =>
+    result.sources ?? { lake: 0, cache: 0, upstream: result.bars.length };
+
+  const addSources = (left: FeedSources, right: FeedSources): FeedSources => ({
+    lake: left.lake + right.lake,
+    cache: left.cache + right.cache,
+    upstream: left.upstream + right.upstream,
+  });
 
   const toFeedBar = (bar: LakeBar): FeedBar => ({
     time: bar.eventTime,
@@ -181,6 +199,7 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
   }
 
   return {
+    resolveVenue: (venue, ticker) => options.inner.resolveVenue?.(venue, ticker) ?? (ticker === undefined ? { venue } : { venue, ticker }),
     async bars(query) {
       const at = now();
       const tfMs = timeframeMs(query.timeframe);
@@ -189,7 +208,11 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
       const cached = windows.get(window.key);
       if (cached !== undefined && at - cached.at < Math.max(ttlMs, query.ttlMs ?? 0)) {
         count('memory');
-        return { bars: [...cached.bars], asOf: cached.asOf };
+        return {
+          bars: [...cached.bars],
+          asOf: cached.asOf,
+          sources: { lake: 0, cache: cached.bars.length, upstream: 0 },
+        };
       }
 
       const venue = venueOf(query.venue);
@@ -216,7 +239,8 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
         count('live');
         const bars = [liveBar.bar];
         windows.set(window.key, { bars, asOf: at, at });
-        return { bars, asOf: at };
+        // 推送里的那一根属于热层：它省掉了一次 REST。
+        return { bars, asOf: at, sources: { lake: 0, cache: bars.length, upstream: 0 } };
       }
 
       /*
@@ -243,6 +267,11 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
             if (last.time + tfMs < lakeTo) segments.push({ from: last.time + tfMs, to: lakeTo });
             if (first.time > window.from + tfMs) segments.push({ from: window.from, to: first.time - tfMs });
             const fetched: FeedBar[] = [];
+            /*
+             * 缺口补取的来源要原样继承内层的归属:补到的那几段可能命中内层的
+             * 内存/落盘缓存,一律记成 upstream 会虚增上游流量。
+             */
+            let fetchedSources: FeedSources = { lake: 0, cache: 0, upstream: 0 };
             for (const segment of segments) {
               try {
                 const page = await options.inner.bars({
@@ -252,6 +281,7 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
                   limit: Math.max(1, Math.min(MAX_LIMIT, Math.ceil((segment.to - segment.from + 1) / tfMs))),
                 });
                 fetched.push(...page.bars);
+                fetchedSources = addSources(fetchedSources, sourcesOf(page));
               } catch (error) {
                 // 补不到就用盘上那份:盘上的数据是「旧」,不是「错」。
                 warn(`[dsh-invest] 行情湖缺口补取失败,先用盘上那份:${error instanceof Error ? error.message : String(error)}`);
@@ -273,7 +303,19 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
             count('lake');
             if (fetched.length > 0) countGap(fetched.length);
             windows.set(window.key, { bars: merged, asOf, at });
-            return { bars: merged, asOf };
+            return {
+              bars: merged,
+              asOf,
+              /*
+               * 湖这几根 + 缺口补取各自的归属。计数是「贡献」而不是「最终留下
+               * 的」—— `limit` 可能把某一层贡献的头部剪掉，但「这次读有没有
+               * 打上游」不该因此变成没有。
+               */
+              sources: addSources(
+                { lake: cached.length, cache: 0, upstream: 0 },
+                fetchedSources,
+              ),
+            };
           }
         } catch (error) {
           warn(`[dsh-invest] 读行情湖失败,回退上游:${error instanceof Error ? error.message : String(error)}`);
@@ -313,8 +355,15 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
           void reader.touch?.(key, Math.max(0, at - window.from)).catch(() => undefined);
         }
         // 推送比这次 REST 更新时,把那一根并进来(否则图表最后一根会落后一拍)。
-        if (liveFresh) return { ...result, bars: mergeBars(result.bars, [liveBar.bar], window.limit) };
-        return result;
+        // 归属沿用内层结果:那一根来自活层,不属于 cold/hot/upstream 任何一档。
+        if (liveFresh) {
+          return {
+            ...result,
+            bars: mergeBars(result.bars, [liveBar.bar], window.limit),
+            sources: sourcesOf(result),
+          };
+        }
+        return { ...result, sources: sourcesOf(result) };
       }, (error: unknown) => {
         /*
          * 只缓存**暂时性**失败。参数/标的不对是永久的,缓存它只会把一个立刻可诊断
@@ -333,6 +382,32 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
 
     symbols(venueId) {
       return options.inner.symbols(venueId);
+    },
+
+    /*
+     * 冷段覆盖：只读湖，不补缺口、不写盘。没有湖/没有映射时「冷段覆盖为零」是
+     * 事实而不是错误 —— 调用方据此知道这段必须回源，Router 不该把一次覆盖查询
+     * 变成一次上游读。
+     */
+    async coverage(query) {
+      const full = { from: query.from, to: query.to };
+      const key = lakeKeyOf(venueOf(query.venue), query);
+      const reader = options.lake?.();
+      if (reader === undefined || key === undefined) {
+        return { complete: false, bars: 0, gaps: [full] };
+      }
+      try {
+        const bars = await reader.readSeries(key, {
+          from: query.from as EpochMs,
+          to: query.to as EpochMs,
+        });
+        const gaps = barGaps(full, bars.map((bar) => bar.eventTime), timeframeMs(query.timeframe));
+        return { complete: gaps.length === 0, bars: bars.length, gaps };
+      } catch (error) {
+        // 读不动湖时如实说「冷段没有可用覆盖」，而不是回一份看起来完整的区间。
+        warn(`[dsh-invest] 读行情湖覆盖失败:${error instanceof Error ? error.message : String(error)}`);
+        return { complete: false, bars: 0, gaps: [full] };
+      }
     },
 
     ...(options.inner.symbolInfo === undefined ? {} : {

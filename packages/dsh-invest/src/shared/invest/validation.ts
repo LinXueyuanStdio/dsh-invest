@@ -96,7 +96,21 @@ export function validateManifest(
    */
   const normalized: VenueManifest = id === manifest.id ? manifest : { ...manifest, id };
   checkLabel(normalized);
-  if (normalized.markets.length === 0) invalid(`venue ${id} 没有声明任何市场`);
+  /*
+   * 空 markets 只对「详情源」合法：RSS / 币种资料没有市场轴，硬塞一个假市场等于
+   * 把「不知道」写成「知道」。反过来，带市场轴的切面没有市场声明就是自相矛盾。
+   */
+  const marketFacets = ['catalog', 'history', 'snapshot', 'stream', 'lake', 'execution'] as const;
+  if (normalized.markets.length === 0) {
+    if (normalized.facets.detail === undefined) {
+      invalid(`venue ${id} 没有声明任何市场，也没有 detail 切面`);
+    }
+    for (const name of marketFacets) {
+      if (normalized.facets[name] !== undefined) {
+        invalid(`venue ${id} 没有声明市场，却声明了带市场轴的 ${name} 切面`);
+      }
+    }
+  }
 
   let marketKeys: MarketKey[];
   try {
@@ -114,9 +128,21 @@ export function validateManifest(
     throw new InvestError(`venue '${id}' 已经注册过了`, 'duplicate-venue');
   }
 
+  for (const alias of Object.keys(normalized.legacyVenues ?? {})) {
+    if (venueId(alias) !== alias) invalid(`venue ${id} 的 legacyVenues 键 '${alias}' 不是合法 venue id`);
+    if (alias === id) invalid(`venue ${id} 的 legacyVenues 不能指向自己`);
+    const mapping = normalized.legacyVenues![alias]!;
+    if (!marketKeys.includes(mapping.market)) {
+      conflict(`venue ${id} 的 legacyVenues['${alias}'].market '${mapping.market}' 未声明`);
+    }
+  }
+  if (normalized.defaultMarket !== undefined && !marketKeys.includes(normalized.defaultMarket)) {
+    conflict(`venue ${id} 的 defaultMarket '${normalized.defaultMarket}' 未声明`);
+  }
+
   checkFacetNames(normalized);
   if (Object.keys(normalized.facets).length === 0) {
-    invalid(`venue ${id} 至少要实现一个切面（catalog / history / snapshot / stream / detail）`);
+    invalid(`venue ${id} 至少要实现一个切面（catalog / history / snapshot / stream / detail / lake / execution）`);
   }
   checkCapsMarkets(normalized, 'catalog', normalized.facets.catalog?.caps.markets, marketKeys);
   checkCapsMarkets(normalized, 'snapshot', normalized.facets.snapshot?.caps.markets, marketKeys);
@@ -173,7 +199,9 @@ export function validateManifest(
      */
     if (lake.caps.backfillOnly !== true) {
       const readable = new Set<MarketKey>(history === undefined ? [] : (history.caps.markets ?? marketKeys));
+      const exempt = new Set<MarketKey>(lake.caps.backfillOnlyMarkets ?? []);
       for (const market of lake.caps.markets) {
+        if (exempt.has(market)) continue;
         if (!readable.has(market)) {
           conflict(`venue ${id} 的 lake.caps.markets 含不可读的市场 '${market}'（没有 history；只回填请设 backfillOnly）`);
         }
@@ -202,9 +230,9 @@ export function validateManifest(
     if (adapter !== undefined && Array.isArray(adapter.executorIds)) {
       const suffix = marketKeys[0]!;
       const projected = execution.perMarket === true
-        ? execution.caps.modes.flatMap((mode) => execution.caps.markets.map((market) =>
+        ? execution.caps.markets.flatMap((market) => (execution.modesFor?.(market) ?? execution.caps.modes).map((mode) =>
           execution.executorId?.(mode, market) ?? `${mode}:${id}:${market}`))
-        : execution.caps.modes.map((mode) => execution.executorId?.(mode, suffix) ?? `${mode}:${id}:${suffix}`);
+        : (execution.modesFor?.(suffix) ?? execution.caps.modes).map((mode) => execution.executorId?.(mode, suffix) ?? `${mode}:${id}:${suffix}`);
       for (const executorId of projected) {
         if (!adapter.executorIds.includes(executorId)) {
           conflict(`venue ${id} 的 execution 会创建 '${executorId}'，但 adapter 的 executorIds 没有声明它`);

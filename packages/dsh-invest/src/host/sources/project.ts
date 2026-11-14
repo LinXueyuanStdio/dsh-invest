@@ -32,6 +32,8 @@ function venueInfoOf(
     maxLimit: venue.maxLimit,
     displayName: descriptor.label,
     ...(descriptor.marketType === undefined ? {} : { marketType: descriptor.marketType }),
+    ...(venue.markets === undefined ? {} : { markets: [...venue.markets] }),
+    ...(venue.defaultMarket === undefined ? {} : { defaultMarket: venue.defaultMarket }),
     ...(venue.requiresApiKey === true ? { requiresApiKey: true } : {}),
     ...(clock === undefined ? {} : { clock }),
     ...(venue.symbolIcon === undefined || venue.symbolIcon.trim() === ''

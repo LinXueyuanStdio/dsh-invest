@@ -21,6 +21,7 @@ import type {
 import { GENERIC_TIMEFRAMES } from '../../shared/sources.ts';
 import type { ProviderVenueCapabilities, VenueClock } from '../../shared/venue-clock.ts';
 import type { VenueCaps } from '../../shared/invest/projection.ts';
+import type { MarketKey } from '../../shared/invest/identity.ts';
 import type { FeedBar, FetchJson, VenueSymbol } from './index.ts';
 
 /** 一次上游请求的初始化面(`fetch` 的子集)。 */
@@ -33,6 +34,8 @@ export interface VenueInit {
 /** 已经过校验的请求参数。 */
 export interface VenueQuery {
   readonly ticker: string;
+  /** manifest 的市场键；多市场 venue 用它选市场（缺省按 ticker 唯一匹配）。 */
+  readonly market?: string;
   readonly timeframe: string;
   readonly from: number;
   readonly to: number;
@@ -64,6 +67,11 @@ export interface VenueLakeMap {
   readonly marketType: string;
   /** 行情面的 ticker → 湖里落盘的 symbol。 */
   readonly ticker: (ticker: string) => string;
+  /**
+   * 多市场 venue：按 ticker 选湖身份（ticker 已经过 `ticker()`）。
+   * 缺省 = 用上面的 `venue/marketType`。
+   */
+  readonly marketOf?: (ticker: string) => { readonly venue: string; readonly marketType: string } | undefined;
   /** Vela 周期 → 湖的周期;不支持的返回 `undefined`(该读直接走上游)。 */
   readonly timeframe: (timeframe: string) => string | undefined;
 }
@@ -118,6 +126,10 @@ export interface Venue {
    * Router 选源时优先读它，`timeframes` 只是旧兼容面。
    */
   readonly caps?: VenueCaps;
+  /** manifest 声明的市场键（多市场 venue 靠它做选择/展示）；旧注册项没有。 */
+  readonly markets?: readonly MarketKey[];
+  /** 未限定市场时的默认市场（`BINANCE:BTCUSDT` 这类旧 instrument 用）。 */
+  readonly defaultMarket?: MarketKey;
   /** venue id,也是路由里的 `:venue`。 */
   readonly id: string;
   /** Vela 的 provider 名(`coinbase` / `hyperliquid`,或插件注册的任意 id)。 */

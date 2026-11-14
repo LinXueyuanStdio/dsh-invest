@@ -43,7 +43,7 @@ export interface InvestStats {
     readonly lake: number;
     readonly execution: number;
   };
-  /** 详情 provider 总数：manifest 的 detail 切面 + `provideDetail` 的额外 provider。 */
+  /** 详情 provider 总数（manifest 的 detail 切面；详情源也是 manifest）。 */
   readonly detailProviders: number;
 }
 
@@ -65,6 +65,13 @@ export interface InvestRuntime {
   legacySources(): readonly SourceRegistration[];
   /** 当前源的只读元数据；给 watchlist/设置页等跨插件消费者。 */
   sources(): readonly import('../../shared/sources.ts').PluginSourceInfo[];
+  /**
+   * 旧 venue id → 新身份（manifest 的 `legacyVenues` 投影）。
+   *
+   * 只用于读迁移期数据：旧图表里的 `BINANCEFUTURES:BTCUSDT` 要解析成
+   * `binance` + `linear-usdt` + `.P`。合并身份之后它不是第二个 venue。
+   */
+  aliases(): Readonly<Record<string, { readonly venue: string; readonly market: MarketKey; readonly symbolSuffix?: string }>>;
   /** 当前占用的 venue id（旧注册表的撞车检查读它）。 */
   ids(): readonly string[];
   /** 一个 venue 的长连接切面；没有 stream 切面时 undefined。 */
@@ -73,9 +80,6 @@ export interface InvestRuntime {
   streamIds(): readonly string[];
   /** `detail` 切面的旧 provider 投影；合并进 `detail 切面`。 */
   detailProviders(): readonly DetailProvider[];
-  /** venue 无关的 detail provider（新闻源）注册；与 manifest detail 合并。 */
-  provideDetail(provider: DetailProvider): () => void;
-  detailExtras(): readonly DetailProvider[];
   /** `lake` 切面的旧工厂投影；合并进 `lake 切面`。 */
   lakeFactories(): readonly ManifestLakeFactory[];
   /** `execution` 切面的旧工厂投影；合并进 `execution 切面`。 */
@@ -93,7 +97,7 @@ export interface InvestRuntime {
 }
 
 /** provider 能看到的注册面。 */
-export type InvestSeam = Pick<InvestRuntime, 'provideVenue' | 'provideVenues' | 'venues' | 'sources' | 'features' | 'provideDetail'>;
+export type InvestSeam = Pick<InvestRuntime, 'provideVenue' | 'provideVenues' | 'venues' | 'sources' | 'features'>;
 
 /** provider 的上下文切面（静态 `inject = ['invest']`）。 */
 export interface InvestHostCtx {
@@ -162,6 +166,9 @@ function snapshotManifest(manifest: VenueManifest): VenueManifest {
     ...(manifest.description === undefined ? {} : { description: { ...manifest.description } }),
     ...(manifest.links === undefined ? {} : { links: manifest.links.map((link) => ({ ...link })) }),
     ...(manifest.aliases === undefined ? {} : { aliases: [...manifest.aliases] }),
+    ...(manifest.legacyVenues === undefined
+      ? {}
+      : { legacyVenues: Object.fromEntries(Object.entries(manifest.legacyVenues).map(([alias, mapping]) => [alias, { ...mapping }])) }),
     markets: manifest.markets.map((market) => ({
       ...market,
       display: { ...market.display },
@@ -237,6 +244,9 @@ function snapshotManifest(manifest: VenueManifest): VenueManifest {
               ...(manifest.facets.lake.caps.calendars === undefined
                 ? {}
                 : { calendars: { ...manifest.facets.lake.caps.calendars } }),
+              ...(manifest.facets.lake.caps.backfillOnlyMarkets === undefined
+                ? {}
+                : { backfillOnlyMarkets: [...manifest.facets.lake.caps.backfillOnlyMarkets] }),
             },
           },
         }),
@@ -336,7 +346,6 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
 
   const executorDisposers = new Map<Entry, (() => void)[]>();
   const adapterDisposers = new Map<Entry, () => void>();
-  const detailExtras = new Map<string, DetailProvider>();
 
   const attachAdapter = (entry: Entry): void => {
     if (entry.adapter === undefined || options.exchangeSink === undefined) return;
@@ -514,11 +523,36 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
     },
 
     venues() {
-      return [...entries.values()].map((entry) => entry.info);
+      /*
+       * 详情源（空 markets）不是 venue：它没有可读的序列，出现在图表/选择器里
+       * 只会多一个点了就 not-covered 的条目。它的展示走 `detailProviders()`。
+       */
+      return [...entries.values()]
+        .filter((entry) => entry.manifest.markets.length > 0)
+        .map((entry) => entry.info);
     },
 
     sources() {
-      return [...entries.values()].map((entry) => sourceInfoOf(entry.source, entry.manifest.facets.stream !== undefined));
+      return [...entries.values()].map((entry) => {
+        const info = sourceInfoOf(entry.source, entry.manifest.facets.stream !== undefined);
+        const legacy = Object.keys(entry.manifest.legacyVenues ?? {});
+        if (legacy.length === 0) return info;
+        return { ...info, aliases: [...new Set([...(info.aliases ?? []), ...legacy])] };
+      });
+    },
+
+    aliases() {
+      const out: Record<string, { venue: string; market: MarketKey; symbolSuffix?: string }> = {};
+      for (const entry of entries.values()) {
+        for (const [alias, mapping] of Object.entries(entry.manifest.legacyVenues ?? {})) {
+          out[alias] = {
+            venue: entry.manifest.id,
+            market: mapping.market,
+            ...(mapping.symbolSuffix === undefined ? {} : { symbolSuffix: mapping.symbolSuffix }),
+          };
+        }
+      }
+      return out;
     },
 
     legacySources() {
@@ -541,21 +575,6 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
 
     detailProviders() {
       return [...entries.values()].flatMap((entry) => entry.detail === undefined ? [] : [entry.detail]);
-    },
-
-    provideDetail(provider) {
-      assertActive();
-      if (detailExtras.has(provider.id)) throw new Error(`detail provider '${provider.id}' 已经注册过了`);
-      detailExtras.set(provider.id, provider);
-      revision += 1;
-      return () => {
-        if (!detailExtras.delete(provider.id)) return;
-        revision += 1;
-      };
-    },
-
-    detailExtras() {
-      return [...detailExtras.values()];
     },
 
     lakeFactories() {
@@ -592,9 +611,9 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
         if (entry.manifest.facets.execution !== undefined) execution += 1;
       }
       return {
-        venues: entries.size,
+        venues: [...entries.values()].filter((entry) => entry.manifest.markets.length > 0).length,
         facets: { catalog, history, snapshot, stream, detail, lake, execution },
-        detailProviders: detail + detailExtras.size,
+        detailProviders: detail,
       };
     },
 
@@ -609,7 +628,6 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
         detachLake(entry);
       }
       entries.clear();
-      detailExtras.clear();
       revision += 1;
     },
   };

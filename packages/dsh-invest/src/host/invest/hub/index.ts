@@ -46,7 +46,16 @@ export interface InvestHub {
   ): Promise<HubSubscription>;
   /** 按身份取 last；不需要（也不接受）调用方造 key。 */
   peek(request: StreamRequest): unknown;
-  stats(): { readonly topics: readonly TopicStats[]; readonly slots: readonly SlotStats[] };
+  stats(): {
+    readonly topics: readonly TopicStats[];
+    readonly slots: readonly SlotStats[];
+    /** 逻辑订阅（还有 sink 的 slot）与物理连接数分开报。 */
+    readonly upstreams: number;
+    readonly retrying: number;
+    readonly reconnects: number;
+    readonly coalesced: number;
+    readonly dropped: number;
+  };
   /** venue 卸载：关它的 slot、停帧泵，并把状态告诉它的订阅者。 */
   releaseVenue(venue: string): Promise<void>;
   dispose(): Promise<void>;
@@ -62,6 +71,7 @@ export function createInvestHub(options: InvestHubOptions): InvestHub {
   let disposed = false;
   /** slotKey → 退避状态；一条物理连接只允许一条待重连链。 */
   const retries = new Map<string, { cancel?: () => void; attempt: number }>();
+  let reconnects = 0;
   /** `venue\0connKey` → facet；slot 的 connect 只拿到 init，需要从这里反查。 */
   const facets = new Map<string, StreamFacet>();
   const facetKeyOf = (venue: string, connKey: string): string => `${venue}\u0000${connKey}`;
@@ -97,7 +107,8 @@ export function createInvestHub(options: InvestHubOptions): InvestHub {
     state.cancel = options.schedule(() => {
       state.cancel = undefined;
       if (disposed || slots.refs(slotKey) <= 0) return;
-      void slots.reconnect(slotKey).then(() => {
+      void slots.reconnect(slotKey).then((driver) => {
+        if (driver !== undefined) reconnects += 1;
         state.attempt = 0;
         pool.status('live', new Set(slots.topicKeys(slotKey)));
       }).catch(() => {
@@ -165,7 +176,17 @@ export function createInvestHub(options: InvestHubOptions): InvestHub {
     },
 
     stats() {
-      return { topics: pool.stats(), slots: slots.stats() };
+      const topics = pool.stats();
+      const list = slots.stats();
+      return {
+        topics,
+        slots: list,
+        upstreams: list.filter((slot) => slot.refs > 0).length,
+        retrying: retries.size,
+        reconnects,
+        coalesced: pool.counters().coalesced,
+        dropped: topics.reduce((sum, topic) => sum + topic.dropped, 0),
+      };
     },
 
     async releaseVenue(venue) {

@@ -39,6 +39,10 @@ export interface ProviderVenueInfo {
   readonly requiresApiKey?: boolean;
   /** 粗粒度市场类型；Hub 推送用它选市场族（spot/perp/stock…）。 */
   readonly marketType?: 'spot' | 'perp' | 'future' | 'option' | 'stock' | 'fx';
+  /** manifest 声明的规范市场键；多市场 venue 靠它区分，不再猜 marketType。 */
+  readonly markets?: readonly string[];
+  /** 未限定市场时的默认市场。 */
+  readonly defaultMarket?: string;
   /**
    * venue 级时钟;缺省 = 连续市场。
    *

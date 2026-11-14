@@ -15,6 +15,19 @@ import type { InvestRuntime } from './runtime.ts';
 
 export * from './runtime.ts';
 
+/**
+ * 消费面看到的 `ctx.investMarket`。
+ *
+ * 消费者（自选、CLI、未来的 Remote 投影）只需要「现在有哪些源/venue」，
+ * 拿不到注册方法。类型上是窄面，运行时也只 provide 这一个冻结对象 —— 不是把
+ * 整个 runtime 换个名字。
+ */
+export interface InvestMarketSeam {
+  venues(): ReturnType<InvestRuntime['venues']>;
+  sources(): ReturnType<InvestRuntime['sources']>;
+  revision(): number;
+}
+
 /** 宿主 context 的最小切面。 */
 interface HostCtxLike {
   provide?(name: string, value: unknown): unknown;
@@ -33,6 +46,12 @@ export function provideInvest(ctx: HostCtxLike, runtime: InvestRuntime): void {
   }
   try {
     ctx.provide('invest', runtime);
+    const market: InvestMarketSeam = Object.freeze({
+      venues: () => runtime.venues(),
+      sources: () => runtime.sources(),
+      revision: () => runtime.revision(),
+    });
+    ctx.provide('investMarket', market);
     ctx.effect(() => () => runtime.dispose(), 'invest:runtime');
   } catch (error) {
     console.warn(`[dsh-invest] invest 未提供(可能已被提供):${describeError(error)}`);

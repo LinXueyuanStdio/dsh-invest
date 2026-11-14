@@ -8,7 +8,11 @@
   "exports": {
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
-    "./testing": "./lib/testing.js",
+    "./testing": {
+      "types": "./lib/testing.d.ts",
+      "import": "./lib/testing.js",
+      "default": "./lib/testing.js"
+    },
     "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json"
   },
@@ -41,6 +45,7 @@
     "lib/index.js",
     "lib/client.js",
     "lib/testing.js",
+    "lib/**/*.d.ts",
     "locale/*.json",
     "cordis.patch.yml",
     "icon.svg",
@@ -66,7 +71,7 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "build": "node scripts/build.mjs",
+    "build": "node scripts/build.mjs && node scripts/build-types.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.tests.json",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -77,7 +82,8 @@
     "dev:web": "node scripts/web.mjs",
     "dev:register": "node scripts/register.mjs",
     "check:all": "pnpm run build && pnpm run typecheck && pnpm run check && pnpm run verify && pnpm run verify:plugin && pnpm run test",
-    "prepublishOnly": "pnpm run check:all"
+    "prepublishOnly": "pnpm run check:all",
+    "build:types": "node scripts/build-types.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-client-ui-dockkit": ">=0.2.0-rc.2",

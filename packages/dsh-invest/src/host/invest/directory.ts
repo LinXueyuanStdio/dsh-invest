@@ -32,6 +32,15 @@ export type QuoteResolution =
 
 /** Router 读的合并目录。 */
 export interface InvestDirectory {
+  /**
+   * 把 `VENUE:TICKER` 归一成当前身份（旧 venue id → 当前 venue + 市场后缀）。
+   * @param instrument - 用户/文档里的写法。
+   */
+  resolveInstrument?(instrument: string): {
+    readonly venue: Venue;
+    readonly ticker: string;
+    readonly market?: MarketKey;
+  } | undefined;
   /** 合并后的元数据（直接注册 + `ctx.invest` 投影）。 */
   list(): readonly PluginSourceInfo[];
   /** 合并后的 venue（带函数，host-only）。 */
@@ -70,20 +79,56 @@ function enumerates(venue: Venue): boolean {
  */
 export function createInvestDirectory(
   sources: InvestSourcesRegistry,
-  options: { readonly revision?: () => number } = {},
+  options: {
+    readonly revision?: () => number;
+    /** 旧 venue id → 当前身份；迁移期读旧文档用。 */
+    readonly aliases?: () => Readonly<Record<string, {
+      readonly venue: string;
+      readonly market: MarketKey;
+      readonly symbolSuffix?: string;
+    }>>;
+  } = {},
 ): InvestDirectory {
   const allVenues = (): readonly Venue[] => sources.venues();
+  const resolve = (instrument: string) => {
+    const parsed = parseInstrument(instrument);
+    if (parsed === undefined) {
+      const ticker = instrument.trim();
+      return ticker === '' ? undefined : { venue: undefined, ticker, market: undefined };
+    }
+    const alias = options.aliases?.()[parsed.venue];
+    const ticker = alias?.symbolSuffix !== undefined && !parsed.symbol.endsWith(alias.symbolSuffix)
+      ? `${parsed.symbol}${alias.symbolSuffix}`
+      : parsed.symbol;
+    return {
+      venue: alias?.venue ?? parsed.venue,
+      ticker,
+      ...(alias === undefined ? {} : { market: alias.market }),
+    };
+  };
   return {
     list: () => sources.list(),
     venues: allVenues,
     revision: () => String(options.revision?.() ?? 0),
 
-    resolveHistory(instrument, vela) {
-      const parsed = parseInstrument(instrument);
-      const ticker = parsed?.symbol ?? instrument.trim();
-      const candidates = parsed === undefined
+    resolveInstrument(instrument) {
+      const resolved = resolve(instrument);
+      if (resolved === undefined) return undefined;
+      const candidates = resolved.venue === undefined
         ? allVenues()
-        : allVenues().filter((venue) => venue.id === parsed.venue);
+        : allVenues().filter((venue) => venue.id === resolved.venue);
+      const venue = candidates.find((one) => one.accepts?.(resolved.ticker) ?? true);
+      return venue === undefined
+        ? undefined
+        : { venue, ticker: resolved.ticker, ...(resolved.market === undefined ? {} : { market: resolved.market }) };
+    },
+
+    resolveHistory(instrument, vela) {
+      const resolved = resolve(instrument);
+      const ticker = resolved?.ticker ?? instrument.trim();
+      const candidates = resolved?.venue === undefined
+        ? allVenues()
+        : allVenues().filter((venue) => venue.id === resolved!.venue);
       const accepting = candidates.filter((venue) => venue.accepts?.(ticker) ?? true);
       if (accepting.length === 0) return { kind: 'no-venue' };
       const resolution = timeframeOfVela(vela);
@@ -97,18 +142,19 @@ export function createInvestDirectory(
     },
 
     resolveQuote(instrument) {
-      const parsed = parseInstrument(instrument);
-      const ticker = parsed?.symbol ?? instrument.trim();
-      const candidates = parsed === undefined
+      const resolved = resolve(instrument);
+      const ticker = resolved?.ticker ?? instrument.trim();
+      const candidates = resolved?.venue === undefined
         ? allVenues()
-        : allVenues().filter((venue) => venue.id === parsed.venue);
+        : allVenues().filter((venue) => venue.id === resolved!.venue);
       const match = candidates.find((venue) => venue.accepts?.(ticker) ?? true);
       return match === undefined ? { kind: 'no-venue' } : { kind: 'ok', venue: match };
     },
 
     resolveCatalog(venueId, market) {
+      const requested = venueId === undefined ? undefined : resolve(venueId)?.venue ?? venueId;
       return allVenues().filter((venue) => {
-        if (venueId !== undefined && venue.id !== venueId) return false;
+        if (requested !== undefined && venue.id !== requested) return false;
         if (!enumerates(venue)) return false;
         // manifest 投影带 caps 时先按市场筛，避免为不覆盖的市场白打一次目录。
         const covered = venue.caps?.catalog?.markets;

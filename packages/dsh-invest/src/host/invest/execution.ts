@@ -26,14 +26,14 @@ export function projectExecution(
   const suffix = marketKey(market.family, market.contract);
   if (facet.perMarket === true) {
     if (facet.createIn === undefined) return [];
-    return facet.caps.modes.flatMap((mode) => facet.caps.markets.map((market) => ({
+    return facet.caps.markets.flatMap((market) => (facet.modesFor?.(market) ?? facet.caps.modes).map((mode) => ({
       id: facet.executorId?.(mode, market) ?? `${mode}:${manifest.id}:${market}`,
       venue: manifest.id,
       mode,
       create: (scope) => facet.createIn!(mode, market, scope),
     })));
   }
-  return facet.caps.modes.map((mode) => ({
+  return (facet.modesFor?.(suffix) ?? facet.caps.modes).map((mode) => ({
     id: facet.executorId?.(mode, suffix) ?? `${mode}:${manifest.id}:${suffix}`,
     venue: manifest.id,
     mode,

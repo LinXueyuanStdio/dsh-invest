@@ -261,6 +261,8 @@ if (pack !== null && pack !== undefined) {
   const required = [
     norm(pkg.main),
     'lib/client.js',
+    'lib/testing.js',
+    'lib/testing.d.ts',
     norm(patchPath),
     'package.json',
     'README.md',

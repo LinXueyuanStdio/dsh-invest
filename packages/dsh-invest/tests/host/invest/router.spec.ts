@@ -66,6 +66,19 @@ describe('router.history', () => {
       .toEqual({ ok: true, data: { venue: 'sse', bars: [BAR] }, asOf: 7, stale: true });
   });
 
+  /*
+   * history 是图表已在消费的既有契约，空数组仍是「这段时间没有 bar」的合法答案；
+   * 把空读折成 not-covered 的是 query（新契约明确要求）。
+   */
+  it('空数组仍是成功（与 query 的 not-covered 分开）', async () => {
+    const router = createInvestRouter({
+      directory: directoryFor(['D'], () => true),
+      feed: feed(async () => ({ bars: [], asOf: 3 })),
+    });
+    expect(await router.history({ instrument: '510050', timeframe: '1d' }))
+      .toEqual({ ok: true, data: { venue: 'sse', bars: [] }, asOf: 3 });
+  });
+
   it('FeedError 的码原样透出；未知异常 → upstream-error；中止 → cancelled', async () => {
     const cases: Array<[unknown, string]> = [
       [new FeedError('rate-limited', '429'), 'rate-limited'],
@@ -215,5 +228,313 @@ describe('router.quote', () => {
       });
       expect(await router.quote({ instrument: 'BTCUSDT' })).toMatchObject({ ok: false, code });
     }
+  });
+});
+
+/** 一个带 `sources`/`coverage` 的 feed 替身；bars 的调用记在 `bars` 上。 */
+function seriesFeed(
+  impl: () => Promise<{ bars: Array<typeof BAR>; asOf: number; stale?: boolean; sources?: { lake: number; cache: number; upstream: number } }>,
+  coverage?: HostFeed['coverage'],
+): { feed: HostFeed; bars: ReturnType<typeof vi.fn> } {
+  const bars = vi.fn(impl);
+  const fake = {
+    bars,
+    symbols: vi.fn(async () => ({ symbols: [], asOf: 1 })),
+    ...(coverage === undefined ? {} : { coverage }),
+  } as unknown as HostFeed;
+  return { feed: fake, bars };
+}
+
+/** 目录替身：可以给 venue 补 caps。 */
+function directoryWith(timeframes: readonly string[], caps?: object) {
+  const registry = createTestSources();
+  registry.register({
+    descriptor: { id: 'sse', label: text('上交所') },
+    venue: {
+      id: 'sse', provider: 'sse', timeframes, maxLimit: 100, notCoveredStatus: [],
+      accepts: () => true,
+      ...(caps === undefined ? {} : { caps }),
+    },
+  } as never);
+  return createInvestDirectory(registry);
+}
+
+const DAY = 86_400_000;
+
+describe('router.query', () => {
+  it('成功时返回 venue/ticker/timeframe/bars，并按 sources 标出来源', async () => {
+    const { feed } = seriesFeed(async () => ({
+      bars: [{ ...BAR, time: 0 }], asOf: 9, sources: { lake: 1, cache: 0, upstream: 0 },
+    }));
+    const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed });
+    expect(await router.query({ instrument: 'sse:510050', timeframe: '1d' })).toEqual({
+      ok: true,
+      data: {
+        venue: 'sse', ticker: '510050', timeframe: '1d', bars: [{ ...BAR, time: 0 }], source: 'cold',
+      },
+      asOf: 9,
+    });
+  });
+
+  it('sources 决定 source：hot / mixed / unknown', async () => {
+    const cases: Array<{ sources?: { lake: number; cache: number; upstream: number }; source: string }> = [
+      { sources: { lake: 0, cache: 2, upstream: 0 }, source: 'hot' },
+      { sources: { lake: 0, cache: 1, upstream: 1 }, source: 'mixed' },
+      { sources: { lake: 1, cache: 0, upstream: 1 }, source: 'mixed' },
+      { sources: undefined, source: 'unknown' },
+    ];
+    for (const one of cases) {
+      const { feed } = seriesFeed(async () => ({
+        bars: [{ ...BAR, time: 0 }], asOf: 1, ...(one.sources === undefined ? {} : { sources: one.sources }),
+      }));
+      const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed });
+      const result = await router.query({ instrument: '510050', timeframe: '1d' });
+      expect(result).toMatchObject({ ok: true, data: { source: one.source } });
+    }
+  });
+
+  it('未知 venue / 不支持的周期 / 一根 bar 都没有 → not-covered，且不碰 feed', async () => {
+    const { feed, bars } = seriesFeed(async () => ({ bars: [], asOf: 1 }));
+    const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed });
+    expect(await router.query({ instrument: 'nope:510050', timeframe: '1d' }))
+      .toMatchObject({ ok: false, code: 'not-covered' });
+    expect(await router.query({ instrument: '510050', timeframe: '1w' }))
+      .toMatchObject({ ok: false, code: 'not-covered' });
+    expect(bars).toHaveBeenCalledTimes(0);
+
+    const empty = createInvestRouter({
+      directory: directoryFor(['D'], () => true),
+      feed: seriesFeed(async () => ({ bars: [], asOf: 1 })).feed,
+    });
+    expect(await empty.query({ instrument: '510050', timeframe: '1d', from: 0, to: DAY }))
+      .toMatchObject({ ok: false, code: 'not-covered' });
+  });
+
+  it('参数错误 → bad-args，且不碰 feed', async () => {
+    const { feed, bars } = seriesFeed(async () => ({ bars: [BAR], asOf: 1 }));
+    const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed });
+    expect(await router.query({ instrument: '510050', timeframe: 'tick' }))
+      .toMatchObject({ ok: false, code: 'bad-args' });
+    expect(await router.query({ instrument: '510050', timeframe: '1d', from: 2, to: 1 }))
+      .toMatchObject({ ok: false, code: 'bad-args' });
+    expect(await router.query({ instrument: '510050', timeframe: '1d', limit: 0 }))
+      .toMatchObject({ ok: false, code: 'bad-args' });
+    expect(await router.query({ instrument: '510050', timeframe: '1d', from: Number.NaN }))
+      .toMatchObject({ ok: false, code: 'bad-args' });
+    expect(bars).not.toHaveBeenCalled();
+  });
+
+  it('并发的同一次读只打一次 feed，并记一次 single-flight', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const bars = vi.fn(async () => {
+      await gate;
+      return { bars: [BAR], asOf: 1, sources: { lake: 0, cache: 0, upstream: 1 } };
+    });
+    const router = createInvestRouter({
+      directory: directoryFor(['D'], () => true),
+      feed: { bars, symbols: vi.fn() } as unknown as HostFeed,
+    });
+    const first = router.query({ instrument: '510050', timeframe: '1d', from: 0, to: DAY });
+    const second = router.query({ instrument: '510050', timeframe: '1d', from: 0, to: DAY });
+    release();
+    const [left, right] = await Promise.all([first, second]);
+    expect(left).toEqual(right);
+    expect(bars).toHaveBeenCalledTimes(1);
+    expect(router.stats()).toMatchObject({ singleFlight: 1, upstream: 1 });
+  });
+
+  it('from/to 都给了且中间有洞：ok + stale + gaps', async () => {
+    const { feed } = seriesFeed(async () => ({
+      bars: [
+        { ...BAR, time: 0 },
+        { ...BAR, time: 3 * DAY },
+      ],
+      asOf: 3 * DAY,
+      sources: { lake: 2, cache: 0, upstream: 0 },
+    }));
+    const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed });
+    expect(await router.query({ instrument: '510050', timeframe: '1d', from: 0, to: 3 * DAY })).toEqual({
+      ok: true,
+      data: {
+        venue: 'sse',
+        ticker: '510050',
+        timeframe: '1d',
+        bars: [{ ...BAR, time: 0 }, { ...BAR, time: 3 * DAY }],
+        source: 'cold',
+        stale: true,
+        gaps: [{ from: 0, to: 3 * DAY }],
+      },
+      asOf: 3 * DAY,
+      stale: true,
+    });
+  });
+
+  it('limit 主动截断时不假装有缺口', async () => {
+    const { feed } = seriesFeed(async () => ({
+      bars: [{ ...BAR, time: 3 * DAY }], asOf: 1, sources: { lake: 1, cache: 0, upstream: 0 },
+    }));
+    const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed });
+    const result = await router.query({ instrument: '510050', timeframe: '1d', from: 0, to: 3 * DAY, limit: 1 });
+    expect(result).toMatchObject({ ok: true, data: { source: 'cold' } });
+    if (result.ok) {
+      expect(result.data.gaps).toBeUndefined();
+      expect(result.stale).toBeUndefined();
+    }
+  });
+
+  it('FeedError 的码原样透出；中止 → cancelled；未知异常 → upstream-error', async () => {
+    const cases: Array<[unknown, string]> = [
+      [new FeedError('rate-limited', '429'), 'rate-limited'],
+      [Object.assign(new Error('aborted'), { name: 'AbortError' }), 'cancelled'],
+      [new Error('boom'), 'upstream-error'],
+    ];
+    for (const [error, code] of cases) {
+      const router = createInvestRouter({
+        directory: directoryFor(['D'], () => true),
+        feed: seriesFeed(async () => { throw error; }).feed,
+      });
+      expect(await router.query({ instrument: '510050', timeframe: '1d' }))
+        .toMatchObject({ ok: false, code });
+    }
+  });
+
+  it('计数按参与读取的层各加一；stats 返回快照', async () => {
+    const { feed } = seriesFeed(async () => ({
+      bars: [BAR], asOf: 1, sources: { lake: 1, cache: 2, upstream: 3 },
+    }));
+    const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed });
+    await router.query({ instrument: '510050', timeframe: '1d' });
+    const snapshot = router.stats();
+    expect(snapshot).toMatchObject({ hitLake: 1, hitCache: 1, upstream: 1, singleFlight: 0 });
+    snapshot.hitLake = 99;
+    expect(router.stats().hitLake).toBe(1);
+  });
+
+  it('装配侧传入的计数对象被就地累加（/health 读的就是它）', async () => {
+    const shared = { hitLake: 0, hitCache: 0, upstream: 0, singleFlight: 0, errors: { 'bad-args': 0, 'not-covered': 0, 'rate-limited': 0, 'upstream-error': 0, cancelled: 0 } };
+    const { feed } = seriesFeed(async () => ({
+      bars: [BAR], asOf: 1, sources: { lake: 0, cache: 0, upstream: 1 },
+    }));
+    const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed, stats: shared });
+    await router.query({ instrument: '510050', timeframe: '1d' });
+    expect(shared.upstream).toBe(1);
+    expect(router.stats()).toEqual(shared);
+  });
+});
+
+describe('router.coverage', () => {
+  it('只问冷段：把 venue/ticker/契约周期/区间交给 feed.coverage', async () => {
+    const coverage = vi.fn(async () => ({ complete: false, bars: 2, gaps: [{ from: DAY, to: 2 * DAY }] }));
+    const { feed } = seriesFeed(async () => ({ bars: [BAR], asOf: 1 }), coverage as never);
+    const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed });
+    expect(await router.coverage({ instrument: '510050', timeframe: '1d', from: 0, to: 2 * DAY }))
+      .toMatchObject({ ok: true, data: { complete: false, bars: 2, gaps: [{ from: DAY, to: 2 * DAY }] } });
+    expect(coverage).toHaveBeenCalledWith({
+      venue: 'sse', ticker: '510050', timeframe: 'D', from: 0, to: 2 * DAY,
+    });
+  });
+
+  it('没有冷段读面时如实回答「零覆盖」，而不是假装完整', async () => {
+    const { feed } = seriesFeed(async () => ({ bars: [BAR], asOf: 1 }));
+    const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed });
+    expect(await router.coverage({ instrument: '510050', timeframe: '1d', from: 0, to: DAY }))
+      .toMatchObject({
+        ok: true,
+        data: { complete: false, bars: 0, gaps: [{ from: 0, to: DAY }] },
+      });
+  });
+
+  it('参数错误 → bad-args；未知 venue → not-covered', async () => {
+    const router = createInvestRouter({
+      directory: directoryFor(['D'], () => true),
+      feed: seriesFeed(async () => ({ bars: [BAR], asOf: 1 })).feed,
+    });
+    expect(await router.coverage({ instrument: '510050', timeframe: '1d', from: 2, to: 1 }))
+      .toMatchObject({ ok: false, code: 'bad-args' });
+    expect(await router.coverage({ instrument: '510050', timeframe: '1d', from: 0, to: Number.NaN }))
+      .toMatchObject({ ok: false, code: 'bad-args' });
+    expect(await router.coverage({ instrument: 'nope:X', timeframe: '1d', from: 0, to: 1 }))
+      .toMatchObject({ ok: false, code: 'not-covered' });
+  });
+});
+
+describe('router.open', () => {
+  const sink = { push: vi.fn() };
+
+  it('走 Hub.subscribe：SeriesKey 带 venue/ticker/timeframe 与市场身份', async () => {
+    const stop = vi.fn();
+    const subscribe = vi.fn(async () => ({ key: 'topic', stop }));
+    const router = createInvestRouter({
+      directory: directoryWith(['D'], { stream: { channels: ['bars'], markets: ['linear-usdt'], unwatch: false, connKey: () => 'k' } }),
+      feed: seriesFeed(async () => ({ bars: [BAR], asOf: 1 })).feed,
+      hub: { subscribe } as never,
+    });
+    const result = await router.open({ instrument: '510050', timeframe: '1d' }, sink);
+    expect(result).toMatchObject({ ok: true });
+    expect(subscribe).toHaveBeenCalledWith(
+      'sse',
+      {
+        series: {
+          venue: 'sse',
+          family: 'perp',
+          contract: { margin: 'linear', settle: 'usdt' },
+          symbol: '510050',
+          timeframe: '1d',
+        },
+        channel: 'bars',
+      },
+      sink,
+    );
+    if (result.ok) {
+      result.data.stop();
+      result.data.stop();
+    }
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('signal 取消时 stop 订阅', async () => {
+    const stop = vi.fn();
+    const router = createInvestRouter({
+      directory: directoryFor(['D'], () => true),
+      feed: seriesFeed(async () => ({ bars: [BAR], asOf: 1 })).feed,
+      hub: { subscribe: vi.fn(async () => ({ key: 'topic', stop })) } as never,
+    });
+    const controller = new AbortController();
+    const result = await router.open({ instrument: '510050', timeframe: '1d' }, sink, controller.signal);
+    expect(result.ok).toBe(true);
+    controller.abort();
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('缺席 Hub / 已取消的 signal → not-covered / cancelled，且不订阅', async () => {
+    const subscribe = vi.fn();
+    const bare = createInvestRouter({
+      directory: directoryFor(['D'], () => true),
+      feed: seriesFeed(async () => ({ bars: [BAR], asOf: 1 })).feed,
+    });
+    expect(await bare.open({ instrument: '510050', timeframe: '1d' }, sink))
+      .toMatchObject({ ok: false, code: 'not-covered' });
+
+    const withHub = createInvestRouter({
+      directory: directoryFor(['D'], () => true),
+      feed: seriesFeed(async () => ({ bars: [BAR], asOf: 1 })).feed,
+      hub: { subscribe } as never,
+    });
+    const controller = new AbortController();
+    controller.abort();
+    expect(await withHub.open({ instrument: '510050', timeframe: '1d' }, sink, controller.signal))
+      .toMatchObject({ ok: false, code: 'cancelled' });
+    expect(subscribe).not.toHaveBeenCalled();
+  });
+
+  it('Hub 的 FeedError 码透出（没有 stream 切面 → not-covered）', async () => {
+    const router = createInvestRouter({
+      directory: directoryFor(['D'], () => true),
+      feed: seriesFeed(async () => ({ bars: [BAR], asOf: 1 })).feed,
+      hub: { subscribe: vi.fn(async () => { throw new FeedError('not-covered', '没有 stream 切面'); }) } as never,
+    });
+    expect(await router.open({ instrument: '510050', timeframe: '1d' }, sink))
+      .toMatchObject({ ok: false, code: 'not-covered' });
   });
 });

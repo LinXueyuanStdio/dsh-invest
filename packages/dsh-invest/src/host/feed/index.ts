@@ -78,6 +78,11 @@ export interface FeedBar {
 export interface FeedQuery {
   venue: string;
   ticker: string;
+  /**
+   * manifest 的市场键；多市场 venue 用它选具体市场。
+   * 缺省时由 `Venue.bars` 按 ticker 唯一匹配（多匹配则 bad-args）。
+   */
+  market?: string;
   timeframe: string;
   from?: number;
   to?: number;
@@ -105,6 +110,19 @@ export interface FeedQuery {
   ttlMs?: number;
 }
 
+/**
+ * 这次读取由哪几层各贡献了多少根 bar。
+ *
+ * `lake` 是冷段（行情湖）、`cache` 是热段（内存窗口与落盘缓存）、`upstream` 是
+ * 这次真的打到了上游；活层（Hub 推送）不在这里，它没有落成一份 bar 来源。
+ * Router 只凭这一份计数回答「数据从哪来」与「是不是混的」，不必再猜缓存实现。
+ */
+export interface FeedSources {
+  readonly lake: number;
+  readonly cache: number;
+  readonly upstream: number;
+}
+
 /** 一次读取结果。`asOf` 是这次**真正打到上游**的时刻,缓存命中时保持原值。 */
 export interface FeedResult {
   bars: FeedBar[];
@@ -116,6 +134,8 @@ export interface FeedResult {
    * 拿三小时前的收盘价冒充实时价,会让一次成交看起来"刚好穿过了阈值"。
    */
   stale?: boolean;
+  /** 各层贡献的 bar 条数；没有埋点的旧实现不给这个字段（Router 会当成 `unknown`）。 */
+  sources?: FeedSources;
 }
 
 /** 失败码的封闭集合 —— 路由与客户端适配器都按它翻译。 */
@@ -391,6 +411,12 @@ export interface HostFeedBuildOptions extends FeedTransportOptions {
    * 没有凭据服务/没有连接时返回 undefined，provider 自己回退到环境变量或报缺凭据。
    */
   readonly credentialsForExchange?: (venue: string) => Promise<Readonly<Record<string, string>> | undefined>;
+  /** 见 {@link HostFeedOptions.legacyVenues}。 */
+  readonly legacyVenues?: () => Readonly<Record<string, {
+    readonly venue: string;
+    readonly market: string;
+    readonly symbolSuffix?: string;
+  }>>;
 }
 
 /**
@@ -431,6 +457,7 @@ export function createHostFeedFor(
     ...(options.symbolsDisk === undefined ? {} : { symbolsDisk: options.symbolsDisk }),
     ...(options.lakeIndex === undefined ? {} : { lakeIndex: options.lakeIndex }),
     ...(options.credentialsForExchange === undefined ? {} : { credentialsForExchange: options.credentialsForExchange }),
+    ...(options.legacyVenues === undefined ? {} : { legacyVenues: options.legacyVenues }),
   });
 }
 
@@ -479,8 +506,31 @@ export interface FeedSymbolsResult {
   asOf: number;
 }
 
+/** 冷段（湖）覆盖查询。只读冷段，不触发上游。 */
+export interface FeedCoverageQuery {
+  readonly venue: string;
+  readonly ticker: string;
+  readonly market?: string;
+  readonly timeframe: string;
+  readonly from: number;
+  readonly to: number;
+}
+
+/** 冷段覆盖：`bars` 是湖里这个区间的根数，`gaps` 是湖没覆盖到的区间。 */
+export interface FeedCoverage {
+  readonly complete: boolean;
+  readonly bars: number;
+  readonly gaps: readonly { readonly from: number; readonly to: number }[];
+}
+
 /** 宿主行情缓存。 */
 export interface HostFeed {
+  /**
+   * 把旧 venue id 归一成当前身份（迁移期读）。
+   * @param venue - 可能是 `legacyVenues` 里的旧 id。
+   * @param ticker - 可选 ticker；旧身份带后缀时会一并补上。
+   */
+  resolveVenue?(venue: string, ticker?: string): { readonly venue: string; readonly ticker?: string; readonly market?: string };
   /** 读一段序列。失败以 `FeedError` reject。 */
   bars(query: FeedQuery): Promise<FeedResult>;
   /**
@@ -522,6 +572,13 @@ export interface HostFeed {
    * 需要一次。「前端不取数」之后这就是唯一的来源。
    */
   tickers?(venue: string): Promise<FeedTickersResult>;
+  /**
+   * 冷段（行情湖）在 `[from, to]` 内的覆盖（可选能力）。
+   *
+   * 刻意**只读湖**：不补缺口、不触发上游、不写盘。Router 的 `coverage()` 用它
+   * 回答「这段值不值得回源」，而不是让一次覆盖查询自己变成一次上游读。
+   */
+  coverage?(query: FeedCoverageQuery): Promise<FeedCoverage>;
 }
 
 /** 构造参数。 */
@@ -559,6 +616,17 @@ export interface HostFeedOptions {
   }) => Promise<readonly LakeInstrumentRow[] | undefined>;
   /** 见 {@link HostFeedBuildOptions.credentialsForExchange}。 */
   readonly credentialsForExchange?: (venue: string) => Promise<Readonly<Record<string, string>> | undefined>;
+  /**
+   * 旧 venue id → 新身份（manifest 的 `legacyVenues`）。
+   *
+   * 只用于读迁移期数据：旧文档里的 `BINANCEFUTURES:BTCUSDT` 要落到
+   * `binance` 的 `linear-usdt` 市场，ticker 补 `.P`。合并之后旧 id 不再是 venue。
+   */
+  readonly legacyVenues?: () => Readonly<Record<string, {
+    readonly venue: string;
+    readonly market: string;
+    readonly symbolSuffix?: string;
+  }>>;
 }
 
 /** 湖里的一行标的(只取目录需要的字段)。 */
@@ -633,6 +701,8 @@ function bucketOf(time: number, barMs: number): number {
 interface NormalizedQuery {
   readonly venue: Venue;
   readonly ticker: string;
+  /** 显式市场；缺省由 venue 按 ticker 唯一匹配。 */
+  readonly market?: string;
   readonly timeframe: string;
   readonly from: number;
   readonly to: number;
@@ -715,6 +785,7 @@ function normalizeQuery(
   return {
     venue,
     ticker,
+    ...(query.market === undefined ? {} : { market: query.market }),
     timeframe: query.timeframe,
     from,
     to,
@@ -724,7 +795,7 @@ function normalizeQuery(
     ...(query.credentials === undefined ? {} : { credentials: query.credentials }),
     // 缓存键:**不含窗口**。窗口记在缓存值上(见文件头不变量 3)。
     // 时段必须进键:同一根 bar 的 regular 与 extended 是两份不同的答案。
-    cacheKey: [venue.id, ticker, query.timeframe, session].join('\u0000'),
+    cacheKey: [venue.id, query.market ?? '', ticker, query.timeframe, session].join('\u0000'),
     // 调用方声明的「可以旧多久」;非法值忽略(不因为一个提示字段把读打回 400)。
     ...(typeof query.ttlMs === 'number' && Number.isFinite(query.ttlMs) && query.ttlMs >= 0
       ? { ttlMs: query.ttlMs }
@@ -798,6 +869,7 @@ async function fetchBars(
     try {
       sdkBars = await request.venue.bars({
         ticker: request.ticker,
+        ...(request.market === undefined ? {} : { market: request.market }),
         timeframe: request.timeframe,
         from: request.from,
         to: request.to,
@@ -1006,6 +1078,20 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
       ?? (() => { throw new Error('HostFeed 没有配置上游读取面。'); }));
   const venues = options.venues ?? VENUES;
   const now = options.now ?? (() => Date.now());
+  /** 旧 venue id → 当前身份；迁移期读旧文档/旧标签页的唯一入口。 */
+  const resolveVenue = (venue: string, ticker?: string): { venue: string; ticker?: string; market?: string } => {
+    const mapping = options.legacyVenues?.()[venue];
+    if (mapping === undefined) return ticker === undefined ? { venue } : { venue, ticker };
+    const suffix = mapping.symbolSuffix;
+    const nextTicker = ticker === undefined
+      ? undefined
+      : suffix !== undefined && !ticker.endsWith(suffix) ? `${ticker}${suffix}` : ticker;
+    return {
+      venue: mapping.venue,
+      ...(nextTicker === undefined ? {} : { ticker: nextTicker }),
+      market: mapping.market,
+    };
+  };
   const liveTtlMs = options.liveTtlMs ?? DEFAULT_LIVE_TTL_MS;
   const symbolsTtlMs = options.symbolsTtlMs ?? DEFAULT_SYMBOLS_TTL_MS;
   const cache = createLru<string, CacheEntry>({ capacity: options.capacity ?? DEFAULT_CAPACITY });
@@ -1286,7 +1372,14 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
 
   return {
     async bars(query) {
-      let request = normalizeQuery(query, venues, now);
+      const resolved = resolveVenue(query.venue, query.ticker);
+      const normalizedQuery: FeedQuery = {
+        ...query,
+        venue: resolved.venue,
+        ...(resolved.ticker === undefined ? {} : { ticker: resolved.ticker }),
+        ...(query.market === undefined && resolved.market !== undefined ? { market: resolved.market } : {}),
+      };
+      let request = normalizeQuery(normalizedQuery, venues, now);
       /*
        * 需要 Key 的源（长桥这类）由宿主按工作区解一次连接密钥。只在 venue 自己
        * 声明 `requiresApiKey` 时查 —— 普通公共行情不该因为一次凭据文件读而变慢。
@@ -1304,7 +1397,12 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
         && cached.windowKey === request.windowKey
         && at <= cached.freshUntil
       ) {
-        return { bars: cloneBars(cached.bars), asOf: cached.asOf };
+        return {
+          bars: cloneBars(cached.bars),
+          asOf: cached.asOf,
+          // 内存窗口命中算热层：它不是这次的上游流量。
+          sources: { lake: 0, cache: cached.bars.length, upstream: 0 },
+        };
       }
       const flightKey = `${request.cacheKey}\u0000${request.windowKey}`;
       const existing = flights.get(flightKey);
@@ -1331,7 +1429,7 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
            * 影响 —— 一次缓存写坏了不该让图表少一根 K 线。
            */
           if (disk !== undefined && diskEligible) await disk.write(key, result.bars, result.asOf);
-          return result;
+          return { ...result, sources: { lake: 0, cache: 0, upstream: result.bars.length } };
         }, async (error: unknown) => {
           /*
            * 上游失败时只回退到**旧数据**,而且只对「上游暂时不可用」这一类回退:
@@ -1349,7 +1447,13 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
            * 当前窗口,图上会是一段"看起来还在更新"的旧价格 —— 比空白更容易误导。
            */
           if (bars.length === 0) throw error;
-          return { bars, asOf: hit.updatedAt, stale: true };
+          return {
+            bars,
+            asOf: hit.updatedAt,
+            stale: true,
+            // 回退读的是盘上缓存：数据旧，但没打上游。
+            sources: { lake: 0, cache: bars.length, upstream: 0 },
+          };
         })
         .finally(() => {
           flights.delete(flightKey);
@@ -1370,6 +1474,7 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
      * 这颗 feed 认识的 venue 列表(含插件与交易所派生源)。共享层要用它查
      * `venue.lake` —— 没有它,`binancefutures` 就没法映射到湖里的 `binance/usdm`。
      */
+    resolveVenue,
     venues,
     calendar: calendarOf,
     tickers: tickersOf,
