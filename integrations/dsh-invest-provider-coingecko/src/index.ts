@@ -24,7 +24,6 @@ import {
   PLUGIN_NAME,
 } from './shared/descriptor.ts';
 import type { InvestHostCtx } from 'dsh-invest';
-import type { CtxLike } from './shared/register.ts';
 
 export { Config, readConfig } from './config.ts';
 export type { CoingeckoConfig, ConfigInput } from './config.ts';
@@ -40,7 +39,7 @@ export const name = PLUGIN_NAME;
  * @param ctx - 宿主 context。
  * @returns `ctx.credentials`(没有就是 undefined)。
  */
-function credentialsOf(ctx: CtxLike): unknown {
+function credentialsOf(ctx: { get?(name: string): unknown }): unknown {
   return typeof ctx.get === 'function' ? ctx.get('credentials') : undefined;
 }
 
@@ -53,7 +52,7 @@ function credentialsOf(ctx: CtxLike): unknown {
  */
 export const inject = ['invest'];
 
-export function apply(ctx: InvestHostCtx & CtxLike, config?: ConfigInput): void {
+export function apply(ctx: InvestHostCtx & { get?(name: string): unknown }, config?: ConfigInput): void {
   /** 每次请求重新读:`apiKey` / `apiKeyEnv` 都是可以在线改的。 */
   const options = (): ReturnType<typeof readConfig> => readConfig(config);
 
