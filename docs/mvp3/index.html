@@ -903,7 +903,7 @@ export function supports(caps: VenueCaps, q: Query): boolean</code></pre>
             <tr><td>V3</td><td>每个切面的 <code>caps.markets ⊆ markets</code></td><td><code>capability-conflict</code></td><td>声明了一个自己没定义的市场</td></tr>
             <tr><td>V4</td><td><code>history.caps.timeframes ⊆</code> 契约周期集合；<code>stream.caps.channels</code> 是封闭集合</td><td><code>capability-conflict</code></td><td>「声称支持 4h、实际拼出 4H」</td></tr>
             <tr><td>V5</td><td><code>stream.connKey(spec)</code> 对 caps 覆盖的所有 spec 都返回非空字符串（用假 spec 抽样跑一遍）</td><td><code>invalid-manifest</code></td><td>协议不支持合并却声明了通道</td></tr>
-            <tr><td>V6</td><td><code>execution.accounts()</code> 返回的 <code>executorId</code> 必须属于 <code>executorIdOf(mode, venue, market)</code> 的闭集</td><td><code>capability-conflict</code></td><td>「注册了 8 个、目录里只有 4 个」</td></tr>
+            <tr><td>V6</td><td>manifest 会创建的 <code>executorId</code>（<code>mode × market</code> 派生）必须都在 <code>execution.adapter.executorIds</code> 里（闭集；<code>accounts()</code> 尚未落地）</td><td><code>capability-conflict</code></td><td>「注册了 8 个、目录里只有 4 个」</td></tr>
             <tr><td>V7</td><td><code>lake.caps.markets ⊆ history.caps.markets</code>（允许显式 <code>backfillOnly</code> 例外）</td><td><code>capability-conflict</code></td><td>能回填但读不出来，或反之</td></tr>
             <tr><td>V8</td><td>图标 SVG / 外链走既有的 <code>sanitizePluginIcon</code>（<code>shared/sources.ts:143</code>）</td><td><code>invalid-manifest</code></td><td>坏图标让整条源注册不上（失败开放）</td></tr>
           </tbody>

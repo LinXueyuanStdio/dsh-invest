@@ -167,6 +167,14 @@
   <span class="chip">Part III · 共享订阅</span>
 </div>
 
+<div class="call warn">
+  <b>当前实现口径（2026-11）</b>
+  <p>本文的 M4 传输层仍是<strong>目标设计</strong>：实现按明确约束不引入 Typert Remote，
+  浏览器行情走 <code>/dsh-invest/stream</code> 的 Hub 通道（topic / slot / pump 已落地），
+  journal / snapshot 与「一个页面一条 WS」尚未实现。读 Remote 相关章节时请按设计目标理解，
+  不要把本文当成现状。</p>
+</div>
+
 <div class="call">
   <b>读法</b>
   <p>Part I 的 ccxt 引用相对 <code>references/ccxt/</code>，行号只对 <code>844df9e</code> 这个 commit 成立
