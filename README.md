@@ -319,14 +319,14 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 
 | 注册面 | 挂什么 | 现成示例 |
 |---|---|---|
-| `investSources` | 数据源 | 腾讯 A 股（`dsh-invest-provider-tencent-finance`）、FMP 美股（`dsh-invest-provider-fmp`） |
-| `investExchanges` | 交易所适配器 | Binance 现货 / 永续 |
-| `investExecutors` | 执行器 | paper / testnet / live  / dsh 插件可注册新的执行器 |
+| `ctx.invest.provideVenue(s)` | 一份 manifest（catalog / history / snapshot / stream / lake / execution / detail 七个切面） | 腾讯 A 股（`dsh-invest-provider-tencent-finance`）、FMP 美股（`dsh-invest-provider-fmp`）、Binance、CCXT、长桥 |
+| `ctx.invest.provideDetail(provider)` | 不挂 venue 的详情 provider | CoinDesk / The Block / CoinGecko / 东方财富 |
 | `investRiskRules` | 风控规则 | `full-access` / `human-approval` / dsh 插件自定义风控规则 |
 | `investIndicatorEngines` | 指标引擎 | Pine（`dsh-invest-pine`） |
 | `investBacktestEngines` | 回测引擎 | 核心内置的确定性引擎，dsh 插件可注册新的回测引擎 |
 | `investWatchlists` | 自选视图 | 自选主表（`dsh-invest-watchlist`） |
 
+交易所适配器、执行器、湖驱动（以及推送连接）不再是独立注册表：它们分别是 manifest 的 `execution.adapter`、`execution`、`lake`、`stream` 切面，随 venue 一次注册。
 账户不是单独一类东西，而是「执行器 × 交易所」：一次交易所连接会同时派生出只读的账户卡与数据源卡，密钥只进 `credentials.json`。
 
 多市场、多标的、多账户、多策略不是七套开关，而是同一份工作区文件上的几组目录：`accounts.json`、`strategies/<slug>/`、`charts/<slug>/`、`watchlist.json`。
@@ -460,7 +460,7 @@ paper 不需要账户：创建 Run 时选 paper 执行器与起始资金，host 
 
 <details>
 <summary>6. 支持哪些市场？</summary>
-Binance 由 `dsh-invest-provider-binance` 提供（现货 / 永续 / 执行器 / 交易所适配器），CCXT 多交易所由 `dsh-invest-provider-ccxt`，腾讯 A 股 / 指数由 `dsh-invest-provider-tencent-finance`，长桥港股 / 美股行情与交易由 `dsh-invest-provider-longbridge`。核心是微内核：再加一个市场，就是往 `investSources` 等注册表注册一个数据源（或执行器 / 适配器 / 湖驱动），不改核心。
+Binance 由 `dsh-invest-provider-binance` 提供（现货 / 永续 / 执行器 / 交易所适配器），CCXT 多交易所由 `dsh-invest-provider-ccxt`，腾讯 A 股 / 指数由 `dsh-invest-provider-tencent-finance`，长桥港股 / 美股行情与交易由 `dsh-invest-provider-longbridge`。核心是微内核：再加一个市场，就是写一份 manifest 经 `ctx.invest.provideVenue(s)` 注册（执行器 / 适配器 / 湖驱动 / 推送都是它的切面），不改核心。
 </details>
 
 ## 🛠️ 开发

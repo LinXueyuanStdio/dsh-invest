@@ -65,7 +65,7 @@ export interface DynamicRunInput {
   readonly candidates: readonly DynamicCandidate[];
 }
 
-/** core `ctx.investSources` 的一条记录（结构类型）。 */
+/** core `ctx.invest.sources()` 的一条记录（`PluginSourceInfo` 的结构类型）。 */
 export interface SourceLike {
   readonly id: string;
   readonly label: string;
@@ -77,7 +77,7 @@ export interface SourceLike {
   readonly order?: number;
 }
 
-/** core `ctx.investSources` 的最小切面。 */
+/** core `ctx.invest.sources()` 的最小切面。 */
 export interface SourcesLike {
   list(): readonly SourceLike[];
 }
