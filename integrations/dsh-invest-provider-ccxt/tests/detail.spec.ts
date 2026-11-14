@@ -249,6 +249,42 @@ describe('ccxtDetailProvider / depth', () => {
     expect(loadCalls.count).toBe(0);
   });
 
+  it('两个出站面各用各的客户端:盘口请求不会串到另一个工作区的代理', async () => {
+    const seen: string[] = [];
+    const portOf = (label: string): DetailPorts['fetchJson'] => async (url) => {
+      seen.push(`${label}:${url}`);
+      return { status: 200, body: {} };
+    };
+    const loadCalls: string[] = [];
+    const provider = ccxtDetailProvider({
+      exchanges: () => ['gate'],
+      load: async (_exchange, fetchImpl) => {
+        loadCalls.push('load');
+        return exchangeOf(async () => {
+          // 真实 ccxt 的每个请求都经过它自己的 fetch;这里显式走一遍端口。
+          await fetchImpl('https://gate.test/orderbook');
+          return BOOK;
+        });
+      },
+    });
+    const portsWith = (fetchJson: DetailPorts['fetchJson']): DetailPorts => ({
+      fetchJson,
+      now: () => 1_700_000_123_456,
+      warn: () => { /* 测试里不需要诊断出口 */ },
+    });
+
+    const portA = portOf('A');
+    await provider.depth!(query(), portsWith(portA));
+    await provider.depth!(query(), portsWith(portOf('B')));
+
+    expect(seen).toEqual(['A:https://gate.test/orderbook', 'B:https://gate.test/orderbook']);
+    expect(loadCalls).toHaveLength(2);
+
+    // 同一端口再来一次仍复用已加载的客户端。
+    await provider.depth!(query(), portsWith(portA));
+    expect(loadCalls).toHaveLength(2);
+  });
+
   it('响应形状不认识 → upstream-error,不把空对象当空盘口', async () => {
     const provider = providerOf(exchangeOf(async () => ({ bids: 'nope' })));
     const result = await provider.depth!(query(), ports());

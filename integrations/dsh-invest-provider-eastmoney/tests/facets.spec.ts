@@ -1,6 +1,6 @@
 /** venue:请求 URL、列序、时间口径与"不在覆盖内"的判定。 */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { FetchJson } from 'dsh-invest';
 import {
   eastmoneyAccepts,
@@ -66,17 +66,38 @@ describe('venue', () => {
     expect(url.searchParams.get('lmt')).toBe('120');
   });
 
-  it('分钟周期用分钟 klt,窗口缺省时给全量区间', async () => {
-    const calls: string[] = [];
-    const fetchJson: FetchJson = async (url) => { calls.push(url); return { status: 200, body: KLINE }; };
-    await eastmoneyHistoryFacet().fetch({
-      series: { venue: 'eastmoney', family: 'etf', symbol: '510050', timeframe: '15m', adjust: 'qfq' },
-      limit: 50,
-    }, { fetchJson });
-    const url = new URL(calls[0]!);
-    expect(url.searchParams.get('klt')).toBe('15');
-    expect(url.searchParams.get('beg')).toBe('0');
-    expect(url.searchParams.get('end')).toBe('20500101');
+  it('分钟周期用分钟 klt,窗口缺省时给「从最早到现在」的区间', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-11-02T12:00:00+08:00'));
+      const calls: string[] = [];
+      const fetchJson: FetchJson = async (url) => { calls.push(url); return { status: 200, body: KLINE }; };
+      await eastmoneyHistoryFacet().fetch({
+        series: { venue: 'eastmoney', family: 'etf', symbol: '510050', timeframe: '15m', adjust: 'qfq' },
+        limit: 50,
+      }, { fetchJson });
+      const url = new URL(calls[0]!);
+      expect(url.searchParams.get('klt')).toBe('15');
+      expect(url.searchParams.get('beg')).toBe('0');
+      expect(url.searchParams.get('end')).toBe('20261102');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('不传 to 时用当前时间做上界,不把 bars 全过滤成空', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-11-02T12:00:00+08:00'));
+      const fetchJson: FetchJson = async () => ({ status: 200, body: KLINE });
+      const page = await eastmoneyHistoryFacet().fetch({
+        series: { venue: 'eastmoney', family: 'etf', symbol: '510050', timeframe: '1d', adjust: 'qfq' },
+        limit: 50,
+      }, { fetchJson });
+      expect(page.bars).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('不认识的周期在请求前就抛(不打上游)', async () => {

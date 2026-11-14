@@ -30,7 +30,7 @@ import type { CtxLike } from './shared/context.ts';
 /** 插件名(宿主 loader 诊断用)。 */
 export const name = PLUGIN_NAME;
 
-/** 行情源走静态注册面；执行器/交易所/详情仍动态注入。 */
+/** 行情/执行/详情都由 `ctx.invest` 注册；缺席任何一个服务不应把宿主启动链拖下去。 */
 export const inject = ['invest'];
 
 /**

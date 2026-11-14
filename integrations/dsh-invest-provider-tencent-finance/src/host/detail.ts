@@ -20,8 +20,24 @@ import type {
 import { SOURCE_LABEL } from '../shared/descriptor.ts';
 import { tencentSymbolOf } from './symbol.ts';
 
+/**
+ * 名称缓存上限。
+ *
+ * 名称只用于展示，跨请求共享是合理的；但缓存随「请求过的标的数」单调增长，
+ * 不封顶就是一条长跑进程里的泄漏（I-04）。导出是为了让用例按同一个上限造边界。
+ */
+export const NAME_CACHE_LIMIT = 5000;
+
 /** 名称缓存：腾讯 symbol → UTF-8 名称。 */
 const names = new Map<string, string>();
+
+/** 写入名称缓存；超过上限时按插入顺序淘汰最早的条目。 */
+function rememberName(symbol: string, name: string): void {
+  names.set(symbol, name);
+  if (names.size <= NAME_CACHE_LIMIT) return;
+  const oldest = names.keys().next();
+  if (oldest.done !== true) names.delete(oldest.value);
+}
 
 /** 测试用：清掉名称缓存。 */
 export function resetTencentDetailCache(): void {
@@ -190,7 +206,7 @@ export function tencentDetailProvider(): DetailProvider {
           if (status >= 200 && status < 300) {
             values = quoteFromKline(body, symbol);
             const rawName = values?.[1];
-            if (typeof rawName === 'string' && rawName.trim() !== '') names.set(symbol, rawName.trim());
+            if (typeof rawName === 'string' && rawName.trim() !== '') rememberName(symbol, rawName.trim());
           } else {
             ports.warn(`腾讯盘口首次请求失败(HTTP ${status})，回退 qt。`);
           }

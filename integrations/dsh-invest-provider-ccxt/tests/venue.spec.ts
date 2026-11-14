@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { FetchJson } from 'dsh-invest';
 import { ccxtVenue, marketTypeOf, type CcxtExchangeLike, type CcxtMarket } from '../src/host/venue.ts';
 import { coinbaseTicker, hyperliquidTicker } from '../src/host/ticker.ts';
 
@@ -109,6 +110,42 @@ describe('ccxtVenue', () => {
       ports,
     );
     expect(bars).toHaveLength(2);
+  });
+
+  it('两个出站面各用各的客户端:后一个工作区不会走前一个的代理', async () => {
+    const seen: string[] = [];
+    const port = (label: string): FetchJson => async (url) => {
+      seen.push(`${label}:${url}`);
+      return { status: 200, body: {} };
+    };
+    const portA = port('A');
+    const portB = port('B');
+    const loadCalls: string[] = [];
+    const venue = ccxtVenue({
+      id: 'okx',
+      load: async (_exchange, fetchImpl) => {
+        loadCalls.push('load');
+        return fakeExchange({
+          async fetchOHLCV() {
+            // 真实 ccxt 的每个请求都经过它自己的 fetch;这里显式走一遍端口。
+            await fetchImpl('https://okx.test/ohlcv');
+            return [[1_600_000_000_000, 1, 2, 0.5, 1.5, 100]];
+          },
+        });
+      },
+    });
+
+    const query = { ticker: 'BTC/USDT', timeframe: '60', from: 1, to: 2, limit: 10 };
+    await venue.bars!(query, { fetchJson: portA });
+    await venue.bars!(query, { fetchJson: portB });
+
+    // 两个端口各被自己的请求打了一次,没有任何一次串到对方。
+    expect(seen).toEqual(['A:https://okx.test/ohlcv', 'B:https://okx.test/ohlcv']);
+    expect(loadCalls).toHaveLength(2);
+
+    // 同一端口再来一次仍复用已加载的客户端(缓存没有被拆成每次请求一个)。
+    await venue.bars!(query, { fetchJson: portA });
+    expect(loadCalls).toHaveLength(2);
   });
 
   it('ccxt 的坏行(非数字/非数组)抛错,不把 0 当价格', async () => {

@@ -76,6 +76,34 @@ describe('connectCcxtStream', () => {
     await driver.close();
   });
 
+  it('积压超过上限时丢最旧的帧,队列长度不超过上限', async () => {
+    const socket = fakeSocket();
+    const warnings: string[] = [];
+    const driver = await connectCcxtStream(hyperliquidStream(), velaOf, {
+      maxQueued: 3,
+      warn: (message) => warnings.push(message),
+    })(init(socket));
+    socket.fireOpen();
+    await driver.ready;
+
+    // 消费者还没开始读:先塞 5 帧进去。
+    for (const t of [1, 2, 3, 4, 5]) {
+      socket.fireMessage({ data: { t, o: '1', h: '2', l: '0.5', c: '1.5', v: '1' } });
+    }
+
+    const frames = driver.frames[Symbol.asyncIterator]();
+    const seen: number[] = [];
+    for (let index = 0; index < 3; index += 1) {
+      const frame = await frames.next();
+      seen.push((frame.value!.payload as { readonly time: number }).time);
+    }
+    // 只剩最新三帧:1、2 被丢,内存队列没有长过上限。
+    expect(seen).toEqual([3, 4, 5]);
+    expect(warnings).toHaveLength(1);
+
+    await driver.close();
+  });
+
   it('没有 socket 端口 → 建连前失败', async () => {
     await expect(connectCcxtStream(hyperliquidStream(), velaOf)({
       connKey: 'x', specs: [spec()], port: {} as never, signal: new AbortController().signal,

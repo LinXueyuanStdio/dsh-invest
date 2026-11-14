@@ -27,7 +27,7 @@ import type { CtxLike } from './shared/context.ts';
 /** 插件名(宿主 loader 诊断用)。 */
 export const name = PLUGIN_NAME;
 
-/** curated 行情源走静态注册面；长尾/湖/执行器/详情仍动态注入。 */
+/** curated 与长尾都走 `ctx.invest`；curated 先注册发现前的最小面，发现后再 `replace` 补 execution。 */
 export const inject = ['invest'];
 
 /** 诊断里只放一行人类可读的消息。 */
@@ -117,7 +117,7 @@ export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOption
           warn(`${PLUGIN_NAME} curated 源 ${id} 的执行切面未注册:${describeError(error)}`);
         }
       }
-      // 全部市场身份都可表达的交易所走 manifest；其余整条留在旧注册面。
+      // 全部市场身份都可表达的交易所走 manifest；表达不出的整条不注册（见共享 manifest 的说明）。
       const manifests = ccxtLongTailManifests(infos);
       for (const manifest of manifests) {
         // 逐条注册：某个长尾 id 与别的插件撞车时，只让那一条缺席。
