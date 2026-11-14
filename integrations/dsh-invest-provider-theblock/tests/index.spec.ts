@@ -1,5 +1,5 @@
 /**
- * 入口:导出 `apply` / 插件名,且只注册一个 `investDetails` provider。
+ * 入口:导出 `apply` / 插件名,且只通过 `provideDetail` 注册一个详情 provider。
  * @module tests/index
  */
 

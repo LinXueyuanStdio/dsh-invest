@@ -27,10 +27,8 @@ function harness(): {
     inject: (services: readonly string[], callback: (injected: { get(): unknown; effect(fn: () => (() => void) | void): unknown }) => void) => {
       const [service] = services;
       callback({
-        get: () => ({ register: (entry: unknown) => {
-          (service === 'investDetails' ? details : drivers).push(entry);
-          return () => { /* disposer */ };
-        } }),
+        // 旧表已退役：provider 若退回 investLakeVenues/investDetails，这里直接抛。
+        get: () => ({ register: () => { throw new Error('旧注册表已退役，provider 必须走 ctx.invest'); } }),
         effect: (fn: () => (() => void) | void) => fn(),
       });
     },

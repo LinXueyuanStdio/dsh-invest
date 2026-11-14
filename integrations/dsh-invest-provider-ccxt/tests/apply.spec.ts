@@ -20,6 +20,7 @@ function sourceTable() {
   return {
     entries,
     register(entry: Entry) {
+      throw new Error('旧 investSources 已退役，provider 必须走 ctx.invest');
       if (entries.some((one) => one.descriptor.id === entry.descriptor.id)) throw new Error(`duplicate source ${entry.descriptor.id}`);
       entries.push(entry);
       return () => {
@@ -37,7 +38,7 @@ function host() {
   const lake = {
     entries: lakes,
     register(factory: LakeDriverFactory) {
-      lakes.push(factory);
+      throw new Error('旧 investLakeVenues 已退役，provider 必须走 ctx.invest');
       return () => {
         const index = lakes.indexOf(factory);
         if (index >= 0) lakes.splice(index, 1);
@@ -48,6 +49,7 @@ function host() {
   const exchangeTable = {
     entries: exchanges,
     register(adapter: ExchangeAdapter) {
+      throw new Error('旧 investExchanges 已退役，provider 必须走 ctx.invest');
       if (exchanges.some((one) => one.id === adapter.id)) throw new Error(`duplicate adapter ${adapter.id}`);
       exchanges.push(adapter);
       return () => {
@@ -60,6 +62,7 @@ function host() {
   const executorTable = {
     entries: executors,
     register(factory: ExecutorFactory) {
+      throw new Error('旧 investExecutors 已退役，provider 必须走 ctx.invest');
       if (executors.some((one) => one.id === factory.id)) throw new Error(`duplicate executor ${factory.id}`);
       executors.push(factory);
       return () => {
@@ -81,6 +84,7 @@ function host() {
   const detailTable = {
     entries: details,
     register(provider: DetailProvider) {
+      throw new Error('旧 investDetails 已退役，provider 必须走 ctx.invest');
       if (details.some((one) => one.id === provider.id)) throw new Error(`duplicate detail ${provider.id}`);
       details.push(provider);
       return () => {

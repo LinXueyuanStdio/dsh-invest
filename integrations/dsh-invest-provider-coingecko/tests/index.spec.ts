@@ -1,5 +1,5 @@
 /**
- * 插件入口:只注册 investDetails、日志不泄漏 Key、服务缺席也不抛。
+ * 插件入口:只通过 provideDetail 注册一个详情 provider;日志不泄漏 Key、服务缺席也不抛。
  * @module tests/index
  */
 

@@ -64,23 +64,8 @@ export function fakeFetchJson(handler: (call: Call) => { status: number; body: u
 /** 一张只记账的注册表。 */
 export function table<T>() {
   const entries: T[] = [];
-  return {
-    entries,
-    register(entry: T) {
-      entries.push(entry);
-      return () => {
-        const index = entries.indexOf(entry);
-        if (index >= 0) entries.splice(index, 1);
-      };
-    },
-    registerFactory(entry: T) {
-      entries.push(entry);
-      return () => {
-        const index = entries.indexOf(entry);
-        if (index >= 0) entries.splice(index, 1);
-      };
-    },
-  };
+  const retired = (): never => { throw new Error('旧注册表已退役，provider 必须走 ctx.invest'); };
+  return { entries, register: retired, registerFactory: retired };
 }
 
 /** 替身宿主:四张服务表都在,effect 立即执行并记住 disposer。 */
