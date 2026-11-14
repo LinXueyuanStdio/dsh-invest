@@ -23,7 +23,7 @@ import type {
   Venue,
 } from 'dsh-invest';
 import type { CcxtExchangeInfo } from './discovery.ts';
-import { resolvedMarketTypes } from './discovery.ts';
+import { canonicalMarketKeyOf } from './discovery.ts';
 import { ccxtVenue, loadCcxtExchange, type CcxtFetch, type CcxtLoader } from './venue.ts';
 
 /** 能力目录 id;测试与适配器共用。 */
@@ -59,17 +59,6 @@ export function executorIdFor(exchange: string, marketType: string, mode: CcxtEx
  * @param info - 发现阶段读到的静态能力。
  * @returns 模式清单（stable：live 在前）。
  */
-/** ccxt 的粗 marketType → 与 manifest 一致的规范 marketKey。 */
-export function ccxtExecutorMarketKey(marketType: string): string {
-  if (marketType === 'spot') return 'spot';
-  const [margin, settle] = marketType.split('-');
-  if (margin !== 'linear' && margin !== 'inverse') return marketType;
-  const effective = settle !== undefined && settle !== '' && settle !== 'unknown'
-    ? settle.toUpperCase()
-    : margin === 'linear' ? 'USDT' : 'BTC';
-  return `${margin}-${effective.toLowerCase()}`;
-}
-
 export function ccxtExecutorModes(info: CcxtExchangeInfo): readonly CcxtExecutorMode[] {
   return info.sandbox ? ['live', 'testnet'] : ['live'];
 }
@@ -79,15 +68,21 @@ export function ccxtExecutorModes(info: CcxtExchangeInfo): readonly CcxtExecutor
  *
  * M3 的能力目录与账户卡仍用核心的 spot/perp 两档；这里把卡片折到该交易所真实存在
  * 的某个市场身份上，执行器 id 才对得上。衍生品优先 linear（多数账户在 linear），
- * 没有 linear 才用剩下的第一个身份。
+ * 并且只取能落成 marketKey 的那条：settle 未知的粗身份对应不到任何已注册的执行器，
+ * 拿它当卡片目标只会得到一个点不动的账户。
  * @param info - 交易所能力。
  * @param kind - 粗粒度能力。
- * @returns marketType；该交易所有没有这类市场时 undefined。
+ * @returns 规范 marketKey（`spot` / `linear-usdt` …）；没有可注册市场时 undefined。
  */
 function marketTypeOfKind(info: CcxtExchangeInfo, kind: 'spot' | 'perp'): string | undefined {
   if (kind === 'spot') return info.marketTypes.includes('spot') ? 'spot' : undefined;
   const derivatives = info.marketTypes.filter((marketType) => marketType !== 'spot');
-  return derivatives.find((marketType) => marketType.startsWith('linear-')) ?? derivatives[0];
+  const ordered = [...derivatives.filter((marketType) => marketType.startsWith('linear-')), ...derivatives];
+  for (const marketType of ordered) {
+    const marketKey = canonicalMarketKeyOf(marketType);
+    if (marketKey !== undefined) return marketKey;
+  }
+  return undefined;
 }
 
 /** ccxt 的凭据字段 → 界面字段。 */
@@ -196,8 +191,15 @@ export function createCcxtExchangeAdapter(
     id: info.id,
     label,
     modes,
-    // 每个真实市场身份 × 每个模式一条；没有市场证据的交易所不列执行器。
-    executorIds: resolvedMarketTypes(info.marketTypes).flatMap((marketType) => modes.map((mode) => executorIdFor(info.id, ccxtExecutorMarketKey(marketType), mode))),
+    /*
+     * 每个可注册的市场身份 × 每个模式一条；settle 未知 / future / option 不产生 id。
+     * 这里与 manifest 共用 `canonicalMarketKeyOf`，否则适配器会声明一条 manifest
+     * 永远不会创建的执行器。
+     */
+    executorIds: info.marketTypes.flatMap((marketType) => {
+      const marketKey = canonicalMarketKeyOf(marketType);
+      return marketKey === undefined ? [] : modes.map((mode) => executorIdFor(info.id, marketKey, mode));
+    }),
     credentialFields: credentialFieldsOf(info),
     capabilities: CAPABILITY_CATALOG.map((capability) => ({ ...capability })),
 
@@ -315,14 +317,14 @@ export function createCcxtExchangeAdapter(
         if (!capability.available) continue;
         const market = capability.market === 'perp' ? 'perp' as const : 'spot' as const;
         if (meta !== undefined && (market === 'spot' ? !meta.spot : !meta.perp)) continue;
-        const marketType = marketTypeOfKind(info, market);
-        if (marketType === undefined) continue;
+        const marketKey = marketTypeOfKind(info, market);
+        if (marketKey === undefined) continue;
         const suffix = market === 'spot' ? 'Spot' : 'Perp';
         if (capability.kind === 'account') {
           accounts.push({
             market,
             label: `${input.label} · ${suffix}`,
-            executorId: executorIdFor(info.id, ccxtExecutorMarketKey(marketType), input.mode),
+            executorId: executorIdFor(info.id, marketKey, input.mode),
             state: 'connected',
           });
         } else if (capability.kind === 'data') {
@@ -337,14 +339,14 @@ export function createCcxtExchangeAdapter(
     },
 
     venue(source: ExchangeSourceSettings): Venue | undefined {
-      const marketType = marketTypeOfKind(info, source.market === 'perp' ? 'perp' : 'spot');
-      if (marketType === undefined) return undefined;
+      const marketKey = marketTypeOfKind(info, source.market === 'perp' ? 'perp' : 'spot');
+      if (marketKey === undefined) return undefined;
       // 派生源的 id 是 `okx_spot_<connection>`;ccxt 交易所 id 仍是 `okx`。
       return ccxtVenue({
         id: source.id,
         exchange: info.id,
         provider: info.id,
-        market: marketType,
+        market: marketKey,
       });
     },
   };

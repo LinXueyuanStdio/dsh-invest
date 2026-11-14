@@ -117,7 +117,7 @@ export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOption
           warn(`${PLUGIN_NAME} curated 源 ${id} 的执行切面未注册:${describeError(error)}`);
         }
       }
-      // 全部市场身份都可表达的交易所走 manifest；表达不出的整条不注册（见共享 manifest 的说明）。
+      // 长尾按市场身份逐个过滤：settle 未知 / future / option 跳过，一个都不剩才整条不注册（见共享 manifest）。
       const manifests = ccxtLongTailManifests(infos);
       for (const manifest of manifests) {
         // 逐条注册：某个长尾 id 与别的插件撞车时，只让那一条缺席。

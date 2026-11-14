@@ -24,6 +24,7 @@ import type {
   TradingExecutor,
 } from 'dsh-invest';
 import type { CcxtExchangeInfo } from './discovery.ts';
+import { canonicalMarketKeyOf } from './discovery.ts';
 import { ccxtExecutorModes, credentialFieldsOf, ccxtFetchOf, executorIdFor } from './exchange.ts';
 import { isDerivativeMarketType, loadCcxtExchange, type CcxtExchangeLike, type CcxtLoader } from './venue.ts';
 
@@ -416,16 +417,16 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
 /**
  * 一个交易所在执行器注册表里真正该出现的市场身份。
  *
- * 只读发现阶段得到的 {@link CcxtExchangeInfo.marketTypes}；它已经按 `spot` /
- * `linear-<settle>` / `inverse-<settle>` / `future-<settle>` / `option-<settle>`
- * 拆开，不能再压回 spot/perp 两档。旗标缺失或未知时为空 —— `/executors` 是
- * 「可交易」的承诺，不应该列出用户选完才在下单时失败的市场。
+ * 只读发现阶段得到的 {@link CcxtExchangeInfo.marketTypes}，再按
+ * `canonicalMarketKeyOf` 折成规范键：settle 未知、future / option 都不产出身份
+ * （它们的 expiry / strike 或结算币不在静态元数据里，见 `shared/manifest` 的模块
+ * 注释）。`/executors` 是「可交易」的承诺，不应该列出用户选完才在下单时失败的市场。
  *
  * @param info - 发现阶段读到的静态能力。
  * @returns 需要注册执行器工厂的市场身份（可能为空）。
  */
 export function ccxtExecutorMarkets(info: CcxtExchangeInfo): readonly string[] {
-  return [...info.marketTypes];
+  return info.marketTypes.flatMap((marketType) => canonicalMarketKeyOf(marketType) ?? []);
 }
 
 /**

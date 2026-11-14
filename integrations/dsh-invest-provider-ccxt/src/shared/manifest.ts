@@ -1,9 +1,17 @@
 /**
  * CCXT 的 curated manifest：一个源一份 catalog + history。
  *
+ * **能力边界**：本 provider 只声明 `spot` 与永续（`linear` / `inverse`）。
+ * future / option 的 expiry、strike 不在 ccxt 的**静态**元数据里（要 `loadMarkets`
+ * 之后才有），静态注册只能给出半张表；所以它们一律不注册 —— 这是本 provider 的
+ * 能力边界，不是核心的错误。同理，settle 也不再猜：静态元数据里没有结算币时，
+ * 那个市场的键就是不知道，宁可不注册，也不写一个可能错的 `linear-usdt` /
+ * `inverse-btc`。
+ *
  * 长尾交易所**不在**这里：它们的 `market: 'any'` 混着多种市场身份，不能诚实地折成
  * 一个 `marketKey`；宽进宽出会把「未知」写成「已知」。长尾由 `ccxtLongTailManifests`
- * 按发现结果逐条注册（多市场拆成多份 manifest），不再有旧注册面。
+ * 按发现结果逐条注册（能表达的市场逐个保留，一个都不剩就不注册该 venue），不再有
+ * 旧注册面。
  *
  * @module dsh-invest-provider-ccxt/shared/manifest
  */
@@ -32,8 +40,8 @@ import { hyperliquidStream } from '../host/stream.ts';
 import { connectCcxtStream } from '../host/stream-driver.ts';
 import { CCXT_TIMEFRAMES, ccxtVenue } from '../host/venue.ts';
 import { SOURCES, type CcxtSource } from './descriptor.ts';
-import type { CcxtExchangeInfo } from '../host/discovery.ts';
-import { resolvedMarketTypes } from '../host/discovery.ts';
+import type { CcxtExchangeInfo, CcxtExecutionHas } from '../host/discovery.ts';
+import { canonicalMarketKeyOf, resolvedMarketTypes } from '../host/discovery.ts';
 import { ccxtVelaTimeframes } from './catalog.ts';
 
 /** Vela → 契约层；`360` 这类 ccxt 周期现在有写法了（Task 1）。 */
@@ -80,43 +88,54 @@ function displayOf(market: string): { zh: string; en: string } {
 /**
  * 把 ccxt 的 market 字符串折成 manifest 的市场声明。
  * @param market - `spot` / `linear-usdc` / `inverse-btc` …
- * @returns family + contract；`any` 或未知形状直接抛。
+ * @returns family + contract；`any`、future / option 或未知形状直接抛。
  */
 export function ccxtSymbolGrammar(market: string): SymbolGrammar {
   if (market === 'spot') {
     return { matches: (ticker) => !ticker.includes(':') && !ticker.includes('-') };
   }
-  if (market === 'linear' || market === 'inverse' || market.startsWith('linear-') || market.startsWith('inverse-')) {
+  if (market.startsWith('linear') || market.startsWith('inverse')) {
     return { matches: (ticker) => ticker.includes(':') };
   }
   if (market.startsWith('future-') || market.startsWith('option-')) {
-    return { matches: (ticker) => ticker.includes('-') };
+    throw new Error(`ccxt: 不注册 ${market.split('-')[0]} 市场（expiry/strike 不在静态元数据里，本 provider 只声明 spot / 永续）`);
   }
   throw new Error(`ccxt: 不认识的 market '${market}'（长尾的 'any' 不能折成一个 marketKey）`);
 }
 
+/**
+ * 一个市场身份的声明。
+ *
+ * settle 只能来自 ccxt 的静态元数据（`options.defaultSettle` 或显式的
+ * `linear-usdc`）。以前这里缺 settle 时补 USDT/BTC「保守默认」，但猜错的方向与
+ * 结算币会产出指向另一条序列的 marketKey —— 缺席比错误的键更容易发现。
+ * `resolvedMarketTypes` 会把 `linear-unknown` 折成 `linear`，同样落在这一档。
+ * 「能不能注册」与适配器/执行面共用 {@link canonicalMarketKeyOf} 一份判据。
+ *
+ * @throws settle 未知、future / option 或未知形状时抛（本 provider 只声明 spot / 永续）。
+ */
 export function ccxtMarketDecl(market: string): MarketDecl {
-  if (market === 'spot') {
-    return { family: 'spot', display: displayOf(market), symbols: ccxtSymbolGrammar(market) };
+  const key = canonicalMarketKeyOf(market);
+  if (key === undefined) {
+    if (market.startsWith('future-') || market.startsWith('option-')) {
+      // 与 grammar 同一个答案：不注册。显式抛是为了让调用方看见边界，而不是静默半张表。
+      throw new Error(`ccxt: 不注册 ${market.split('-')[0]} 市场（expiry/strike 不在静态元数据里，本 provider 只声明 spot / 永续）`);
+    }
+    if (market.startsWith('linear') || market.startsWith('inverse')) {
+      throw new Error(`ccxt: market '${market}' 的 settle 未知，不注册（不按 USDT/BTC 猜）`);
+    }
+    throw new Error(`ccxt: 不认识的 market '${market}'（长尾的 'any' 不能折成一个 marketKey）`);
   }
-  const [margin, settle] = market.split('-');
-  if (margin === 'linear' || margin === 'inverse') {
-    /*
-     * ccxt 的粗粒度声明只有 `linear` / `inverse`，没有 settle。这里给一个保守默认：
-     * 线性按 USDT、反向按 BTC；显式的 `linear-usdc` 等仍然优先（resolvedMarketTypes
-     * 会先去掉较粗的那条）。
-     */
-    const effective = settle !== undefined && settle !== ''
-      ? settle.toUpperCase()
-      : margin === 'linear' ? 'USDT' : 'BTC';
-    return {
-      family: 'perp',
-      contract: { margin, settle: effective },
-      display: displayOf(market),
-      symbols: ccxtSymbolGrammar(market),
-    };
+  if (key === 'spot') {
+    return { family: 'spot', display: displayOf(key), symbols: ccxtSymbolGrammar(key) };
   }
-  throw new Error(`ccxt: 不认识的 market '${market}'（长尾的 'any' 不能折成一个 marketKey）`);
+  const [margin, settle] = key.split('-') as ['linear' | 'inverse', string];
+  return {
+    family: 'perp',
+    contract: { margin, settle: settle.toUpperCase() },
+    display: displayOf(key),
+    symbols: ccxtSymbolGrammar(key),
+  };
 }
 
 /** 旧 `FeedBar` → 契约层 `Bar`。 */
@@ -271,19 +290,51 @@ function detailOf(venueId: string): DetailFacet {
   };
 }
 
+/**
+ * 执行切面 `caps.methods` 的全集与顺序。
+ *
+ * 与 discovery 的 `has` 子集一一对应；写死的是**名字**（它们就是契约层
+ * `ExecutionMethod` 的取值），不是主张——真正声明哪些方法由 `executionMethodsOf`
+ * 按 ccxt 的 `has` 过滤。
+ */
+const EXECUTION_METHODS = [
+  'createOrder',
+  'cancelOrder',
+  'fetchBalance',
+  'fetchPositions',
+  'fetchOrders',
+  'fetchMyTrades',
+  'setLeverage',
+  'setMarginMode',
+] as const satisfies readonly (keyof CcxtExecutionHas)[];
+
+/** 按 ccxt `has` 投影：交易所没声明的方法不进 `caps.methods`。 */
+function executionMethodsOf(info: CcxtExchangeInfo): (keyof CcxtExecutionHas)[] {
+  return EXECUTION_METHODS.filter((method) => info.has[method]);
+}
+
+/** 一个市场声明 → 规范 marketKey（执行面与湖共用同一份身份）。 */
+function marketKeyOf(market: MarketDecl): string {
+  return market.family === 'spot' ? 'spot' : `${market.contract!.margin}-${market.contract!.settle.toLowerCase()}`;
+}
+
 /** 长尾 manifest 的 execution 切面：一个 venue × 每个市场身份一个工厂。 */
 function executionOf(info: CcxtExchangeInfo, markets: readonly MarketDecl[]): ExecutionFacet | undefined {
   const modes = ccxtExecutorModes(info);
   if (modes.length === 0) return undefined;
-  const marketKeys = markets.map((market) => market.family === 'spot'
-    ? 'spot'
-    : `${market.contract!.margin}-${market.contract!.settle.toLowerCase()}`);
+  const methods = executionMethodsOf(info);
+  /*
+   * 核心拒收空的 `caps.methods`（`venue ... 的 execution.caps.methods 不能为空`）。
+   * 一个方法都没有就不提供交易切面：manifest 仍能读行情，只是不能下单——比注册一条
+   * 点下去必然失败的 execution 更诚实。
+   */
+  if (methods.length === 0) return undefined;
   return {
     ...(Array.isArray(info.requiredCredentials) ? { adapter: createCcxtExchangeAdapter(info) } : {}),
     caps: {
       modes,
-      markets: marketKeys,
-      methods: ['createOrder', 'cancelOrder', 'fetchBalance', 'fetchPositions', 'fetchOrders', 'fetchMyTrades', 'setLeverage', 'setMarginMode'],
+      markets: markets.map(marketKeyOf),
+      methods,
     },
     credential: Array.isArray(info.requiredCredentials) ? credentialFieldsOf(info) : [],
     perMarket: true,
@@ -292,14 +343,19 @@ function executionOf(info: CcxtExchangeInfo, markets: readonly MarketDecl[]): Ex
   };
 }
 
-/** 长尾 manifest 的 lake 切面：驱动仍是 ccxt，caps 用规范 marketKey。 */
+/**
+ * 长尾 manifest 的 lake 切面：驱动仍是 ccxt，caps 用规范 marketKey。
+ *
+ * 驱动的 marketTypes 也用**已声明**的市场键，而不是发现阶段的粗声明：湖调度器按
+ * `driver.marketTypes` 逐市场采集（核心 `host/lake/scheduler` 的 `marketsOf`），
+ * 把 `linear` 这种「settle 未知、manifest 没声明」的族塞回去，会让湖去采集一个
+ * 用户看不到也读不到的市场。
+ */
 function lakeOf(info: CcxtExchangeInfo, markets: readonly MarketDecl[]): LakeFacet {
-  const lakeMarketTypes = resolvedMarketTypes(info.marketTypes);
+  const lakeMarketTypes = markets.map(marketKeyOf);
   return {
     caps: {
-      markets: markets.map((market) => market.family === 'spot'
-        ? 'spot'
-        : `${market.contract!.margin}-${market.contract!.settle.toLowerCase()}`),
+      markets: lakeMarketTypes,
       kinds: ['trade'],
       weightPerMinute: weightPerMinuteOf(info.rateLimitMs),
     },
@@ -325,14 +381,20 @@ export function ccxtLongTailManifests(infos: readonly CcxtExchangeInfo[]): reado
   for (const info of infos) {
     // curated 已有手写 manifest；发现结果里的同 id 不能再产一份（会撞 venue id）。
     if (curated.has(info.id)) continue;
-    let markets: MarketDecl[];
-    try {
-      const types = info.marketTypes.length === 0 ? ['spot'] : resolvedMarketTypes(info.marketTypes);
-      markets = types.map(ccxtMarketDecl);
-    } catch {
-      // 连市场身份都落不出来：不注册，交给诊断日志，而不是退回旧表。
-      continue;
+    /*
+     * 逐类型尝试：settle 未知、future / option 都会让 `ccxtMarketDecl` 抛，而那是
+     * 刻意的答案（不知道就不注册）。但一个类型抛不能带走同 venue 的 spot —— 整份
+     * `types.map(...)` 会让一家既有 spot 又有远期合约的交易所整个消失。
+     */
+    const markets: MarketDecl[] = [];
+    for (const type of resolvedMarketTypes(info.marketTypes)) {
+      try {
+        markets.push(ccxtMarketDecl(type));
+      } catch {
+        // 这个身份表达不了：跳过，不拿别的身份顶替。
+      }
     }
+    // 一个都落不出 marketKey（例如只有 future / option）时不注册该 venue。
     if (markets.length === 0) continue;
     const vela = ccxtVelaTimeframes(info.timeframes) ?? Object.keys(CCXT_TIMEFRAMES);
     const resolutions = vela.flatMap((timeframe) => {

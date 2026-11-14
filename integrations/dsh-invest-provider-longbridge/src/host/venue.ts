@@ -43,13 +43,6 @@ import {
 } from './symbol.ts';
 
 /**
- * 三个市场的连续竞价时段。
- *
- * 长桥一个 venue 覆盖 HK/US/SG，而 Vela 的 `SymbolInfo.session` 是**逐标的**的 ——
- * 所以用 `clockOf(ticker)` 按后缀分派，而不是 venue 级 `clock`。假期留空
- * （v1 已知缺口：假日当天日历仍按工作日回答）。
- */
-/**
  * 2026 年各市场休市日（周末由 `openWindows` 默认跳过）。
  *
  * - HK：HKEX 通告 CT/075/25《2026 年香港證券市場假期》；
@@ -76,7 +69,16 @@ const SG_HOLIDAYS_2026 = [
   '2026-11-09', '2026-12-25',
 ] as const;
 
-const MARKET_CLOCKS = {
+/**
+ * 三个市场的交易时段。
+ *
+ * 长桥一个 venue 覆盖 HK/US/SG，而 Vela 的 `SymbolInfo.session` 是**逐标的**的 ——
+ * 所以 venue 用 `clockOf(ticker)` 按后缀分派，manifest 用同一份数据填
+ * `MarketDecl.clocks`，投影后仍是 `Venue.clockOf`。这里必须是**纯数据**（manifest
+ * 会被序列化/校验），所以没有函数。假期只列 2026（v1 已知缺口：假日当天日历仍按
+ * 工作日回答）。
+ */
+export const MARKET_CLOCKS = {
   HK: {
     timezone: 'Asia/Hong_Kong',
     sessions: [{ open: '09:30', close: '12:00' }, { open: '13:00', close: '16:00' }],

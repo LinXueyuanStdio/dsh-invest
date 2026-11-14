@@ -5,6 +5,10 @@
  * {@link currentValue}**:`.volatile()` 解析出来是 cosmokit 的 `Volatile` 引用,
  * 直接读会得到 `{}`。`chat` 面同理 —— 引用名改了,下一次请求就用新名字。
  *
+ * 但三者**生效时机不同**:`apiKey`/`apiKeyEnv` 每次请求重新解析;`intraday` 决定
+ * manifest 的周期表,而 manifest 是注册期数据 —— 在线改它只改到下一次注册,要换
+ * 周期表必须重新加载插件。README 与注册日志都写了这条。
+ *
  * `apiKey` 是**明文逃生口**(`role('secret')` 让宿主把它当密码框),`apiKeyEnv` 才是
  * 正路:一个**引用名**,值由宿主凭据域/启动环境持有。本包不新增任何密钥存储。
  *
@@ -82,7 +86,7 @@ export interface FmpConfig {
   readonly literalApiKey?: string;
   /** 凭据引用名;空串保留(表示用户明确不要引用)。 */
   readonly credentialRef: string;
-  /** 是否声明盘中周期(需要付费订阅)。 */
+  /** 是否声明盘中周期(需要付费订阅);manifest 在注册期只读它一次。 */
   readonly intraday: boolean;
 }
 

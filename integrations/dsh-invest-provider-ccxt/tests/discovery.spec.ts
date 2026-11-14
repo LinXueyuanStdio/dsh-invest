@@ -39,6 +39,18 @@ describe('discoverExchangeIds', () => {
 });
 
 describe('discoverExchanges', () => {
+  /** 执行方法全为 false 的 `has` 子集:只有行情能力的假交易所。 */
+  const NO_METHODS = {
+    createOrder: false,
+    cancelOrder: false,
+    fetchBalance: false,
+    fetchPositions: false,
+    fetchOrders: false,
+    fetchMyTrades: false,
+    setLeverage: false,
+    setMarginMode: false,
+  };
+
   /** 一个够用的假交易所类:构造函数只填静态元数据,不联网。 */
   function fakeExchange(config: {
     fetchOHLCV?: boolean | 'emulated';
@@ -54,6 +66,8 @@ describe('discoverExchanges', () => {
     requiredCredentials?: Record<string, boolean>;
     rateLimit?: number;
     urls?: unknown;
+    /** 执行方法的 `has` 旗标;未写的视为 false。 */
+    execution?: Readonly<Record<string, boolean | 'emulated'>>;
   }) {
     return class Fake {
       readonly has = {
@@ -63,6 +77,7 @@ describe('discoverExchanges', () => {
         swap: config.swap,
         future: config.future,
         option: config.option,
+        ...(config.execution ?? {}),
       };
       readonly options = {
         ...(config.types === undefined ? {} : { fetchMarkets: { types: config.types } }),
@@ -99,6 +114,7 @@ describe('discoverExchanges', () => {
         marketTypes: ['spot'],
         spot: true,
         perp: false,
+        has: NO_METHODS,
         requiredCredentials: ['apiKey', 'secret'],
         rateLimitMs: 200,
         apiUrl: 'https://alpha.test/api',
@@ -112,6 +128,7 @@ describe('discoverExchanges', () => {
         marketTypes: ['linear-unknown'],
         spot: false,
         perp: true,
+        has: NO_METHODS,
         requiredCredentials: [],
         rateLimitMs: 0,
         apiUrl: 'https://beta.ccxt.invalid',
@@ -121,9 +138,11 @@ describe('discoverExchanges', () => {
         timeframes: [],
         hasFetchOHLCV: true,
         sandbox: false,
-        marketTypes: [],
-        spot: false,
+        // 构造失败时退到 ccxt unified 的缺省市场(现货),不是空集合。
+        marketTypes: ['spot'],
+        spot: true,
         perp: false,
+        has: NO_METHODS,
         requiredCredentials: [],
         rateLimitMs: 0,
         apiUrl: 'https://gamma.ccxt.invalid',
@@ -159,16 +178,49 @@ describe('discoverExchanges', () => {
       timeframes: [],
       hasFetchOHLCV: true,
       sandbox: false,
-      marketTypes: [],
-      spot: false,
+      marketTypes: ['spot'],
+      spot: true,
       perp: false,
+      has: NO_METHODS,
       requiredCredentials: [],
       rateLimitMs: 0,
       apiUrl: 'https://missing.ccxt.invalid',
     });
   });
 
-  it('市场身份来自真实声明:inverse 不会被硬塞成 linear', async () => {
+  it("执行能力从 has 投影;'emulated' 与 true 一样算有", async () => {
+    const load = loaderOf({
+      exchanges: ['trader'],
+      trader: fakeExchange({
+        types: ['spot'],
+        execution: {
+          createOrder: true,
+          cancelOrder: 'emulated',
+          fetchBalance: true,
+          fetchPositions: 'emulated',
+          fetchOrders: false,
+          setMarginMode: false,
+        },
+      }),
+    });
+    await expect(discoverExchanges(load)).resolves.toMatchObject([
+      {
+        id: 'trader',
+        has: {
+          createOrder: true,
+          cancelOrder: true,
+          fetchBalance: true,
+          fetchPositions: true,
+          fetchOrders: false,
+          fetchMyTrades: false,
+          setLeverage: false,
+          setMarginMode: false,
+        },
+      },
+    ]);
+  });
+
+  it('市场身份来自真实声明:inverse 不会被硬塞成 linear;future 不进可注册市场', async () => {
     const load = loaderOf({
       exchanges: ['coinm'],
       coinm: fakeExchange({
@@ -179,7 +231,8 @@ describe('discoverExchanges', () => {
       }),
     });
     await expect(discoverExchanges(load)).resolves.toMatchObject([
-      { id: 'coinm', marketTypes: ['future-usd', 'inverse-usd'], spot: false, perp: true },
+      // future 是 provider 的能力边界:它不在输出里,也不该把 inverse 挤掉。
+      { id: 'coinm', marketTypes: ['inverse-usd'], spot: false, perp: true },
     ]);
   });
 
@@ -194,10 +247,20 @@ describe('discoverExchanges', () => {
     await expect(discoverExchanges(load)).resolves.toMatchObject([
       {
         id: 'mixed',
-        marketTypes: ['inverse-unknown', 'linear-unknown', 'option-unknown', 'spot'],
+        marketTypes: ['inverse-unknown', 'linear-unknown', 'spot'],
         spot: true,
         perp: true,
       },
+    ]);
+  });
+
+  it('只有 future / option 时不给假身份，也不退到现货', async () => {
+    const load = loaderOf({
+      exchanges: ['future-only'],
+      'future-only': fakeExchange({ types: ['future', 'option'], defaultSettle: 'USDT' }),
+    });
+    await expect(discoverExchanges(load)).resolves.toMatchObject([
+      { id: 'future-only', marketTypes: [], spot: false, perp: false },
     ]);
   });
 
@@ -213,7 +276,7 @@ describe('discoverExchanges', () => {
       }),
     });
     await expect(discoverExchanges(load)).resolves.toMatchObject([
-      { marketTypes: ['inverse-usdt', 'linear-usdt', 'option-usdt', 'spot'] },
+      { marketTypes: ['inverse-usdt', 'linear-usdt', 'spot'] },
     ]);
   });
 

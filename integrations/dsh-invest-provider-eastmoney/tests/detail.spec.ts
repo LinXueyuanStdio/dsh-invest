@@ -1,9 +1,8 @@
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import type { DetailFetchJson, DetailPorts } from 'dsh-invest';
 import {
   eastmoneyDetailProvider,
   parseEastmoneyNews,
-  resetEastmoneyDetailQueue,
 } from '../src/host/detail.ts';
 
 const NOW = Date.parse('2026-11-05T12:00:00+08:00');
@@ -26,8 +25,6 @@ function newsRow(index: number) {
 function ports(fetchJson: DetailFetchJson): DetailPorts {
   return { fetchJson, now: () => NOW, warn: () => {} };
 }
-
-beforeEach(() => { resetEastmoneyDetailQueue(); });
 
 describe('eastmoney news provider', () => {
   test('解析标题/摘要/来源/时间/URL，pageSize+nextCursor', async () => {
@@ -74,7 +71,6 @@ describe('eastmoney news provider', () => {
       ports(missing),
     )).toMatchObject({ ok: false, code: 'not-covered' });
 
-    resetEastmoneyDetailQueue();
     const limited = vi.fn(async () => ({ status: 429, body: {} })) as unknown as DetailFetchJson;
     expect(await eastmoneyDetailProvider().news!(
       { venue: 'tencent', ticker: '600519', locale: 'zh' },
@@ -93,25 +89,30 @@ describe('eastmoney news provider', () => {
     expect(provider.accepts({ venue: 'binance', ticker: '510300' })).toBe(false);
   });
 
-  test('东财请求串行：两次调用至少隔 1s', async () => {
-    vi.useFakeTimers();
-    try {
-      const times: number[] = [];
-      const fetchJson = vi.fn(async () => {
-        times.push(Date.now());
-        return { status: 200, body: bodyOf([newsRow(1)]) };
-      }) as unknown as DetailFetchJson;
-      const provider = eastmoneyDetailProvider();
-      const first = provider.news!({ venue: 'tencent', ticker: '600519', locale: 'zh' }, ports(fetchJson));
-      const second = provider.news!({ venue: 'tencent', ticker: '600519', locale: 'zh' }, ports(fetchJson));
-      await vi.advanceTimersByTimeAsync(0);
-      await vi.advanceTimersByTimeAsync(1_500);
-      await Promise.all([first, second]);
-      expect(times).toHaveLength(2);
-      expect((times[1] as number) - (times[0] as number)).toBeGreaterThanOrEqual(1_000);
-    } finally {
-      vi.useRealTimers();
-    }
+  test('连续两次请求都到达上游：没有隐藏队列/抖动等待', async () => {
+    const fetchJson = vi.fn(async () => (
+      { status: 200, body: bodyOf([newsRow(1)]) }
+    )) as unknown as DetailFetchJson;
+    const provider = eastmoneyDetailProvider();
+    const first = await provider.news!({ venue: 'tencent', ticker: '600519', locale: 'zh' }, ports(fetchJson));
+    const second = await provider.news!({ venue: 'tencent', ticker: '600519', locale: 'zh' }, ports(fetchJson));
+    expect(first.ok).toBe(true);
+    expect(second.ok).toBe(true);
+    expect(fetchJson).toHaveBeenCalledTimes(2);
+  });
+
+  test('429 不做 provider 侧冷却：下一次仍打上游', async () => {
+    const limited = vi.fn(async () => ({ status: 429, body: {} })) as unknown as DetailFetchJson;
+    const provider = eastmoneyDetailProvider();
+    expect(await provider.news!(
+      { venue: 'tencent', ticker: '600519', locale: 'zh' },
+      ports(limited),
+    )).toMatchObject({ ok: false, code: 'rate-limited', retryable: true });
+    expect(await provider.news!(
+      { venue: 'tencent', ticker: '600519', locale: 'zh' },
+      ports(limited),
+    )).toMatchObject({ ok: false, code: 'rate-limited', retryable: true });
+    expect(limited).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -212,7 +213,6 @@ describe('eastmoney profile (F10)', () => {
       expect(optional.data.sections.some((one) => one.id === 'overview')).toBe(true);
     }
 
-    resetEastmoneyDetailQueue();
     const required = await eastmoneyDetailProvider().profile!(
       { venue: 'tencent', ticker: '600519', locale: 'zh' },
       ports(profileFetch('CompanySurvey') as unknown as DetailFetchJson),
@@ -221,7 +221,6 @@ describe('eastmoney profile (F10)', () => {
   });
 
   test('200 但没有 jbzl → upstream-error，不把空 F10 当 ready', async () => {
-    resetEastmoneyDetailQueue();
     const fetchJson = vi.fn(async () => ({ status: 200, body: {} })) as unknown as DetailFetchJson;
     const result = await eastmoneyDetailProvider().profile!(
       { venue: 'tencent', ticker: '600519', locale: 'zh' },
@@ -382,14 +381,12 @@ describe('eastmoney ETF（场内基金）', () => {
   });
 
   test('基金概况读不到 → upstream-error；净值/行情失败只进 warnings', async () => {
-    resetEastmoneyDetailQueue();
     const required = await eastmoneyDetailProvider().profile!(
       { venue: 'eastmoney', ticker: '510300', locale: 'zh' },
       ports(etfFetch({ detailStatus: 500 }) as unknown as DetailFetchJson),
     );
     expect(required).toMatchObject({ ok: false, code: 'upstream-error', retryable: true });
 
-    resetEastmoneyDetailQueue();
     const optional = await eastmoneyDetailProvider().profile!(
       { venue: 'eastmoney', ticker: '510300', locale: 'zh' },
       ports(etfFetch({ baseStatus: 500, quoteStatus: 500 }) as unknown as DetailFetchJson),
@@ -445,7 +442,6 @@ describe('eastmoney ETF（场内基金）', () => {
   });
 
   test('ETF depth 缺档不补 0；空 data 是 not-covered；429 是 rate-limited', async () => {
-    resetEastmoneyDetailQueue();
     const sparse = await eastmoneyDetailProvider().depth!(
       { venue: 'eastmoney', ticker: '510300', locale: 'zh' },
       ports(etfFetch({
@@ -462,14 +458,12 @@ describe('eastmoney ETF（场内基金）', () => {
       expect(sparse.data.bids.every((one) => one.volume > 0)).toBe(true);
     }
 
-    resetEastmoneyDetailQueue();
     const empty = await eastmoneyDetailProvider().depth!(
       { venue: 'eastmoney', ticker: '510300', locale: 'zh' },
       ports(etfFetch({ quote: { rc: 0, data: null } }) as unknown as DetailFetchJson),
     );
     expect(empty).toMatchObject({ ok: false, code: 'not-covered' });
 
-    resetEastmoneyDetailQueue();
     const limited = await eastmoneyDetailProvider().depth!(
       { venue: 'eastmoney', ticker: '510300', locale: 'zh' },
       ports(etfFetch({ quoteStatus: 429 }) as unknown as DetailFetchJson),

@@ -1,12 +1,10 @@
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import type { DetailLivePorts, DetailPorts, DetailProvider, DetailQuery } from 'dsh-invest';
 import {
   BINANCE_DETAIL_ID,
-  DETAIL_MIN_INTERVAL_MS,
   binanceDetailProvider,
   parseBinanceDepth,
   parseBinanceTicker,
-  resetBinanceDetailState,
 } from '../src/host/detail.ts';
 
 const CLOSE_TIME = Date.UTC(2026, 10, 6, 0, 0, 0);
@@ -90,8 +88,6 @@ function successReply(url: string): Reply {
     ? { status: 200, body: depthBody() }
     : { status: 200, body: tickerBody() };
 }
-
-beforeEach(() => { resetBinanceDetailState(); });
 
 describe('binance depth provider', () => {
   test('id 是 binance:market；depth / news / profile 都有实现', () => {
@@ -178,7 +174,7 @@ describe('binance depth provider', () => {
     expect(result).toMatchObject({ ok: false, code: 'not-covered' });
   });
 
-  test('429 → rate-limited；冷却期内不再打上游', async () => {
+  test('429 → rate-limited，不做 provider 侧冷却：下一次仍打上游', async () => {
     const { ports, calls } = fakePorts(() => ({
       status: 429,
       body: { code: -1003, msg: 'Too many requests.' },
@@ -188,9 +184,10 @@ describe('binance depth provider', () => {
     expect(first).toMatchObject({ ok: false, code: 'rate-limited', retryable: true });
     expect(calls).toHaveLength(1);
 
+    // 退避是面板/核心的职责；provider 不该记住「刚被限速」而吞掉下一次请求。
     const second = await depthOf(provider)(query(), ports);
     expect(second).toMatchObject({ ok: false, code: 'rate-limited', retryable: true });
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(2);
   });
 
   test('5xx → upstream-error, retryable', async () => {
@@ -218,25 +215,16 @@ describe('binance depth provider', () => {
     expect(calls[1]).toContain('/fapi/v1/ticker/24hr?symbol=BTCUSDT');
   });
 
-  test('串行限速：两次调用之间至少隔 DETAIL_MIN_INTERVAL_MS', async () => {
-    vi.useFakeTimers();
-    try {
-      const { ports, calls, times } = fakePorts(successReply, () => Date.now());
-      const provider = binanceDetailProvider();
-      const first = depthOf(provider)(query(), ports);
-      const second = depthOf(provider)(query(), ports);
-      await vi.advanceTimersByTimeAsync(0);
-      await vi.advanceTimersByTimeAsync(DETAIL_MIN_INTERVAL_MS * 8);
-      const results = await Promise.all([first, second]);
-      expect(results.every((one) => one.ok)).toBe(true);
-      expect(calls).toHaveLength(4);
-      for (let index = 1; index < times.length; index += 1) {
-        expect((times[index] as number) - (times[index - 1] as number))
-          .toBeGreaterThanOrEqual(DETAIL_MIN_INTERVAL_MS);
-      }
-    } finally {
-      vi.useRealTimers();
-    }
+  test('两次连续请求都到上游：没有隐藏队列/最小间隔', async () => {
+    const { ports, calls, times } = fakePorts(successReply);
+    const provider = binanceDetailProvider();
+    const first = await depthOf(provider)(query(), ports);
+    const second = await depthOf(provider)(query(), ports);
+    expect(first.ok).toBe(true);
+    expect(second.ok).toBe(true);
+    // 每次 depth 两个请求（depth + ticker），两次调用共 4 个，且没有任何等待。
+    expect(calls).toHaveLength(4);
+    expect(times.every((one) => one === CLOSE_TIME)).toBe(true);
   });
 });
 

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { createHostFeed } from '../../../packages/dsh-invest/src/host/feed/index.ts';
+import { projectSource } from '../../../packages/dsh-invest/src/host/invest/project.ts';
 import { longbridgeManifests } from '../src/shared/manifest.ts';
 
 describe('longbridgeManifests', () => {
@@ -20,5 +22,50 @@ describe('longbridgeManifests', () => {
     expect(caps.timeframes).toEqual(['1m', '5m', '15m', '30m', '60m', '4h', '1d', '1w', '1M']);
     expect(caps.pageSize).toBe(1000);
     expect(caps.adjust).toEqual(['none']);
+  });
+});
+
+/** manifest 投影成旧 `Venue` 后的形状 —— `/data` 与开市窗口实际走的那条路。 */
+function projectedVenue() {
+  const venue = projectSource(longbridgeManifests()[0]!).venue;
+  if (venue === undefined) throw new Error('longbridge manifest 没有投影出 venue');
+  return venue;
+}
+
+describe('manifest 投影后的逐标的时钟', () => {
+  it('`.HK`/`.US`/`.SG` 各给各的时区与时段，非法后缀 undefined', () => {
+    const venue = projectedVenue();
+    expect(venue.clockOf?.('700.HK')).toMatchObject({
+      timezone: 'Asia/Hong_Kong',
+      sessions: [{ open: '09:30', close: '12:00' }, { open: '13:00', close: '16:00' }],
+    });
+    expect(venue.clockOf?.('AAPL.US')).toMatchObject({
+      timezone: 'America/New_York',
+      sessions: [{ open: '09:30', close: '16:00' }],
+    });
+    expect(venue.clockOf?.('D05.SG')).toMatchObject({
+      timezone: 'Asia/Singapore',
+      sessions: [{ open: '09:00', close: '12:00' }, { open: '13:00', close: '17:00' }],
+    });
+    expect(venue.clockOf?.('700.HK')?.holidays).toContain('2026-10-01');
+    // 没有市场后缀 / 不认识的市场的标的不能得到任何一个时钟。
+    expect(venue.clockOf?.('700')).toBeUndefined();
+    expect(venue.clockOf?.('BAD.XX')).toBeUndefined();
+  });
+
+  it('/data 的 symbolInfo 能带出 clock（长桥没有标的目录）', async () => {
+    const feed = createHostFeed({ venues: [projectedVenue()] });
+    const hk = await feed.symbolInfo!('longbridge', '700.HK');
+    expect(hk).toMatchObject({
+      ticker: '700.HK',
+      clock: {
+        timezone: 'Asia/Hong_Kong',
+        sessions: [{ open: '09:30', close: '12:00' }, { open: '13:00', close: '16:00' }],
+      },
+    });
+    const us = await feed.symbolInfo!('longbridge', 'AAPL.US');
+    expect(us.clock?.timezone).toBe('America/New_York');
+    const sg = await feed.symbolInfo!('longbridge', 'D05.SG');
+    expect(sg.clock?.timezone).toBe('Asia/Singapore');
   });
 });

@@ -103,8 +103,9 @@ export const DAILY_TIMEFRAMES = ['D', 'W', 'M'] as const;
  * 盘中周期。
  *
  * FMP 的 `/historical-chart/*` 在免费订阅上一律回 402,而订阅等级在 venue 里
- * **看不出来**(要打一次才知道),所以这些周期照常声明;真正是否取数由配置的
- * `intraday` 在**请求时**决定(见 `host/venue.ts` 的本地拒绝)。
+ * **看不出来**(要打一次才知道)。所以这些周期由配置的 `intraday` 在**注册期**
+ * 决定是否写进 caps:写进去就一定取得到(否则上游 402),没写进去核心会在校验层
+ * 挡掉。改开关需要重新加载插件。
  */
 export const INTRADAY_TIMEFRAMES = ['1', '5', '15', '30', '60', '240'] as const;
 

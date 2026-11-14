@@ -7,7 +7,7 @@ const auth = { resolve: vi.fn(async () => 'test-key'), refName: () => 'TEST_KEY'
 
 describe('fmpManifests', () => {
   it('一份 manifest：catalog + history，没有 stream', () => {
-    const [manifest] = fmpManifests({ auth, intraday: () => true });
+    const [manifest] = fmpManifests({ auth, intraday: true });
     expect(manifest!.id).toBe('fmp');
     expect(manifest!.assetClass).toBe('equity');
     expect(manifest!.marketType).toBe('stock');
@@ -17,21 +17,26 @@ describe('fmpManifests', () => {
     expect(manifest!.facets.stream).toBeUndefined();
   });
 
-  it('周期表是全集，含 4h；adjust 只有 none', () => {
-    const [manifest] = fmpManifests({ auth, intraday: () => false });
-    const caps = manifest!.facets.history!.caps;
-    expect(caps.timeframes).toEqual(['1m', '5m', '15m', '30m', '60m', '4h', '1d', '1w', '1M']);
-    expect(caps.adjust).toEqual(['none']);
-    expect(caps.pageSize).toBe(5000);
+  it('intraday 开：caps 含分钟周期与 4h', () => {
+    const [manifest] = fmpManifests({ auth, intraday: true });
+    expect(manifest!.facets.history!.caps.timeframes)
+      .toEqual(['1m', '5m', '15m', '30m', '60m', '4h', '1d', '1w', '1M']);
   });
 
-  it('intraday 关闭时分钟请求在本地拒绝，且不触网', async () => {
-    const [manifest] = fmpManifests({ auth, intraday: () => false });
-    const fetchJson = vi.fn();
-    await expect(manifest!.facets.history!.fetch({
-      series: { venue: 'fmp', family: 'stock', symbol: 'AAPL', timeframe: '1m', adjust: 'none' },
-    }, { fetchJson })).rejects.toMatchObject({ code: 'not-covered' });
-    expect(fetchJson).not.toHaveBeenCalled();
+  it('intraday 关：caps 只有日/周/月，不含任何分钟周期', () => {
+    const [manifest] = fmpManifests({ auth, intraday: false });
+    const timeframes = manifest!.facets.history!.caps.timeframes;
+    expect(timeframes).toEqual(['1d', '1w', '1M']);
+    for (const minute of ['1m', '5m', '15m', '30m', '60m', '4h'] as const) {
+      expect(timeframes).not.toContain(minute);
+    }
+  });
+
+  it('adjust 只有 none，pageSize 是上游上限', () => {
+    const [manifest] = fmpManifests({ auth, intraday: true });
+    const caps = manifest!.facets.history!.caps;
+    expect(caps.adjust).toEqual(['none']);
+    expect(caps.pageSize).toBe(5000);
   });
 
   it('缺 Key 的失败消息不包含 Key 值', async () => {
@@ -39,7 +44,7 @@ describe('fmpManifests', () => {
       resolve: vi.fn(async () => { throw new Error('FMP 缺少 API Key（凭据/环境 FMP_API_KEY 都为空）。'); }),
       refName: () => 'FMP_API_KEY',
     } as unknown as FmpAuth;
-    const [manifest] = fmpManifests({ auth: missing, intraday: () => true });
+    const [manifest] = fmpManifests({ auth: missing, intraday: true });
     await expect(manifest!.facets.catalog!.list('stock', { fetchJson: vi.fn() }))
       .rejects.toThrow(/API Key/);
   });
