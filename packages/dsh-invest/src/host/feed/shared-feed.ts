@@ -104,7 +104,6 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
   const root = options.root ?? '';
   const warn = options.warn ?? (() => { /* 没有诊断出口时静默 */ });
   const windows = new Map<string, CachedWindow>();
-  const flights = new Map<string, Promise<FeedResult>>();
   /** 失败负缓存:存**错误本身**(不是一句话),重抛时调用方还看得见 FeedError 的码。 */
   const failures = new Map<string, { at: number; error: FeedError }>();
   const venueOf = (venueId: string): Venue | undefined =>
@@ -329,10 +328,14 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
         throw failed.error;
       }
 
-      const inFlight = flights.get(window.key);
-      if (inFlight !== undefined) return inFlight;
-
-      const flight = options.inner.bars(query).then(async (result) => {
+      /*
+       * 单飞不再在共享层维护第四份 Map：`HostFeed` 的账本是所有读路径的公共
+       * 底座，键带 `window:` 命名空间。这样「同一窗口并发只打一次」在内层与
+       * 共享层是同一架飞机，`/health` 也能报出唯一的在飞数。
+       */
+      const flight = options.inner.fly?.(`window\u0000${window.key}`, () => options.inner.bars(query))
+        ?? { promise: options.inner.bars(query), joined: false };
+      const promise = flight.promise.then(async (result) => {
         count('upstream');
         failures.delete(window.key);
         windows.set(window.key, { bars: [...result.bars], asOf: result.asOf, at });
@@ -373,11 +376,8 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
           failures.set(window.key, { at: now(), error });
         }
         throw error;
-      }).finally(() => {
-        flights.delete(window.key);
       });
-      flights.set(window.key, flight);
-      return flight;
+      return promise;
     },
 
     symbols(venueId) {
