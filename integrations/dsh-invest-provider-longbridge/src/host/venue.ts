@@ -24,12 +24,12 @@ import {
   asRecord,
   baseUrlOf,
   buildSignedRequest,
-  credentialsFromEnv,
   isRateLimited,
   LongbridgeApiError,
   LongbridgeRateLimitError,
   MISSING_CREDENTIALS_MESSAGE,
   numberOf,
+  resolveCredentials,
   textOf,
   unwrapEnvelope,
   type EnvLike,
@@ -199,9 +199,17 @@ export function createLongbridgeVenue(options: LongbridgeVenueOptions = {}): Ven
   };
   const now = options.now ?? (() => Date.now());
 
-  async function fetchCandles(query: CandleQuery, ports: { readonly fetchJson: FetchJson }): Promise<FeedBar[]> {
+  async function fetchCandles(
+    query: CandleQuery,
+    ports: { readonly fetchJson: FetchJson },
+    supplied?: Readonly<Record<string, string>>,
+  ): Promise<FeedBar[]> {
     const env = envOf();
-    const credentials = credentialsFromEnv(env);
+    /*
+     * 有工作区连接凭据就用它（设置 → 交易所连接），否则回退到启动环境。
+     * 这样 K 线与执行器用的是同一份 App Key / Access Token，而不是两套。
+     */
+    const credentials = resolveCredentials(supplied, env);
     if (credentials === undefined) throw new Error(MISSING_CREDENTIALS_MESSAGE);
     const baseUrl = options.baseUrl ?? baseUrlOf(env);
     const signed = buildSignedRequest({
@@ -290,7 +298,7 @@ export function createLongbridgeVenue(options: LongbridgeVenueOptions = {}): Ven
         period: info.period,
         count,
         ...candles,
-      }, ports);
+      }, ports, query.credentials);
       return bars
         .filter((bar) => bar.time >= query.from && bar.time <= query.to)
         .sort((left, right) => left.time - right.time);

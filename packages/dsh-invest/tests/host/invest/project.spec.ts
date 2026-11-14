@@ -85,6 +85,16 @@ describe('projectSource', () => {
     expect(projectSource(m).venue?.symbols).toBeUndefined();
     expect(projectSource(m).venue?.timeframes).toEqual([]);
   });
+  it('credentials 从旧 Venue.bars 透传到 history.fetch', async () => {
+    const seen: Array<Readonly<Record<string, string>> | undefined> = [];
+    const m = withHistory({ fetch: async (q) => { seen.push(q.credentials); return { bars: [] }; } });
+    await projectSource(m).venue!.bars!(
+      { ticker: '510050', timeframe: 'D', from: 0, to: 1, limit: 10, credentials: { appKey: 'k' } },
+      { fetchJson: port.fetchJson },
+    );
+    expect(seen).toEqual([{ appKey: 'k' }]);
+  });
+
   it('session 从旧 Venue.bars 透传到 history.fetch', async () => {
     const seen: Array<string | undefined> = [];
     const m = withHistory({ fetch: async (q) => { seen.push(q.session); return { bars: [] }; } });

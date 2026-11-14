@@ -125,6 +125,11 @@ export interface HistoryQuery {
    * Router 从查询串透传到这里，provider 不认识就忽略。
    */
   readonly session?: 'regular' | 'extended';
+  /**
+   * 宿主按工作区解出的账户凭据（字段名由 provider 决定）。
+   * 只在该 venue 声明 `requiresApiKey` 时由核心查一次；provider 不认就忽略。
+   */
+  readonly credentials?: Readonly<Record<string, string>>;
 }
 
 /** 一页历史 K 线。 */

@@ -2680,6 +2680,22 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     // 交易所派生源由适配器折成 venue;适配器增删也要让 feed 缓存失效。
     exchangeVenueFor: (source) => exchangeRegistry.venueFor(source),
     venueSignature: () => `${investRuntime.revision()}:${exchangeRegistry.signature()}`,
+    /*
+     * 需要 Key 的行情源（长桥）用工作区里**交易所连接**的凭据，而不是另一套环境变量。
+     * 只在该 venue 声明 `requiresApiKey` 时被调用；读不到就返回 undefined，由 provider
+     * 回退到启动环境或报缺凭据。这里只读密钥、不落日志。
+     */
+    credentialsForExchange: async (root, venue) => {
+      try {
+        const { connections } = await exchangeServiceFor(root).list();
+        const pool = connections.filter((connection) => connection.exchangeId === venue);
+        const connection = pool.find((one) => one.mode === 'live') ?? pool[0];
+        if (connection === undefined) return undefined;
+        return await tradingRuntimeFor(root).readExchangeSecret(connection.id);
+      } catch {
+        return undefined;
+      }
+    },
     // 装配侧按根注入,保证行情、NAV、盯盘共用一份写队列。
     diskCacheFor: barsCacheFor,
   });

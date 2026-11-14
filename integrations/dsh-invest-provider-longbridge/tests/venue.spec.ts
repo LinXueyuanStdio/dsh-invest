@@ -40,6 +40,32 @@ function venueOf(handler: Parameters<typeof fakeFetchJson>[0] = () => ({
   return { venue, ...fake };
 }
 
+describe('长桥 K 线凭据', () => {
+  it('优先用宿主按工作区解出的连接凭据，而不是环境变量', async () => {
+    const fake = fakeFetchJson(() => ({
+      status: 200,
+      body: { code: 0, message: 'success', data: { symbol: 'AAPL.US', candlesticks: [] } },
+    }));
+    const venue = createLongbridgeVenue({ env: {}, now: () => NOW, baseUrl: 'https://openapi.test' });
+    await venue.bars!(
+      {
+        ticker: 'AAPL.US', timeframe: 'D', from: FROM, to: TO, limit: 300,
+        credentials: { appKey: 'ws_key', appSecret: 'ws_secret', accessToken: 'ws_token' },
+      },
+      { fetchJson: fake.fetchJson },
+    );
+    expect(fake.calls).toHaveLength(1);
+    expect(fake.calls[0]!.headers['x-api-key']).toBe('ws_key');
+    expect(fake.calls[0]!.headers['authorization']).toBe('ws_token');
+  });
+
+  it('没有工作区凭据时仍回退环境变量', async () => {
+    const { venue, fetchJson, calls } = venueOf();
+    await venue.bars!({ ticker: 'AAPL.US', timeframe: 'D', from: FROM, to: TO, limit: 300 }, { fetchJson });
+    expect(calls[0]!.headers['x-api-key']).toBe('ap_key');
+  });
+});
+
 describe('长桥 venue 元数据', () => {
   it('id/provider 与图表前缀一致,周期是 Vela 规范字符串', () => {
     const { venue } = venueOf();

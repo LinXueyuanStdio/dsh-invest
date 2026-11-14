@@ -54,6 +54,12 @@ export interface InvestRuntimeOptions {
   /** 注册表版本;它变了就必须重建 feed(插件可能比第一次取数晚注册)。 */
   readonly venueSignature?: () => string;
   /**
+   * 按工作区根 + venue 解出交易所连接凭据（只有 `requiresApiKey` 的 venue 会调用）。
+   * 不读凭据的部署不传；插件自己回退环境变量。
+   */
+  readonly credentialsForExchange?: (root: string, venue: string)
+    => Promise<Readonly<Record<string, string>> | undefined>;
+  /**
    * 按工作区根取落盘缓存实例。不给时这里按根自建一个 —— 但同一个根在进程里
    * 只应有**一份**写队列,所以有多个消费者(行情、NAV、盯盘)时由装配侧注入。
    */
@@ -174,6 +180,9 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
          * 目录先问湖:与 K 线同一个来源,才不会「图能画、选择器搜不到」。
          * 湖没起来 / 索引没有 —— 一律 undefined,由磁盘与上游兜底。
          */
+        ...(options.credentialsForExchange === undefined ? {} : {
+          credentialsForExchange: (venue: string) => options.credentialsForExchange!(root, venue),
+        }),
         lakeIndex: async ({ venue, marketType }) => {
           const reader = options.lake?.();
           if (reader?.instruments === undefined) return undefined;

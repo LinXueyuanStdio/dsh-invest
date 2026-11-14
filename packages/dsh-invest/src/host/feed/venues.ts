@@ -42,6 +42,11 @@ export interface VenueQuery {
    * 参数由 HostFeed 归一成封闭集合，venue 不需要再校验。
    */
   readonly session?: 'regular' | 'extended';
+  /**
+   * 宿主按工作区解出的账户凭据（只有需要 Key 的源才会带）。
+   * provider 自己决定字段名；不合法/缺失时按自己的缺凭据路径失败。
+   */
+  readonly credentials?: Readonly<Record<string, string>>;
 }
 
 /**
