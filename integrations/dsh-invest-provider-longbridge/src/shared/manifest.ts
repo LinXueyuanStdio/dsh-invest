@@ -1,15 +1,16 @@
 /**
- * Longbridge 的 manifest：单市场（港/美股票）+ history。
+ * Longbridge 的 manifest：单市场（港/美/新股票）+ history。
  *
  * 长桥没有全量标的目录，也没有推送/快照切面；行情面只有「按交易对取 K 线」。
- * 市场身份沿用旧 venue 的粗粒度 `stock`（HK/US/SG 由 symbol 的 clockOf 区分，
- * 不是三套 marketKey）。
+ * 市场身份沿用旧 venue 的粗粒度 `stock`（HK/US/SG 由 symbol 的时钟区分，不是三套
+ * marketKey）。逐标的时钟走 `MarketDecl.clocks`：投影成 `Venue.clockOf`，`/data`
+ * 的 `symbolInfo` 与开市窗口都从那里取 —— 少了它，`session` 会退化成 24x7。
  *
  * @module dsh-invest-provider-longbridge/shared/manifest
  */
 
 import type { Bar, DetailFacet, ExecutionFacet, HistoryFacet, MarketDecl, Resolution, VenueManifest } from 'dsh-invest';
-import { createLongbridgeVenue, type LongbridgeVenueOptions } from '../host/venue.ts';
+import { createLongbridgeVenue, MARKET_CLOCKS, type LongbridgeVenueOptions } from '../host/venue.ts';
 import { normalizeLongbridgeSymbol } from '../host/symbol.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
 
@@ -82,6 +83,15 @@ export function longbridgeManifests(
           return false;
         }
       },
+    },
+    /*
+     * 一个 market 覆盖三个交易所，venue 级 `clock` 表达不了 —— 按标的后缀分派。
+     * 值与 venue 的 `clockOf` 是同一份纯数据（core 投影时 key 带不带点、大小写都认）。
+     */
+    clocks: {
+      '.HK': MARKET_CLOCKS.HK,
+      '.US': MARKET_CLOCKS.US,
+      '.SG': MARKET_CLOCKS.SG,
     },
   };
   const history: HistoryFacet = {

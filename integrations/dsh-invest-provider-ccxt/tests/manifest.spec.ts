@@ -1,8 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import { ccxtLongTailManifests, ccxtManifests, ccxtMarketDecl, ccxtSymbolGrammar } from '../src/shared/manifest.ts';
 
+/** 长尾 manifest 的假发现结果;`has` 只声明这里测得到的那几个方法。 */
+function infoOf(id: string, marketTypes: readonly string[], has: Record<string, boolean> = {}) {
+  return {
+    id,
+    marketTypes,
+    hasFetchOHLCV: true,
+    timeframes: ['1m', '1d'],
+    has,
+  };
+}
+
+/** 一个市场声明 → 规范 marketKey(测试里只用来断言,不引生产代码)。 */
+function keyOf(market: { family: string; contract?: { margin: string; settle: string } }): string {
+  return market.family === 'spot' ? 'spot' : `${market.contract!.margin}-${market.contract!.settle.toLowerCase()}`;
+}
+
 describe('ccxtMarketDecl', () => {
-  it('spot / linear / inverse', () => {
+  it('spot / 显式 settle 的永续', () => {
     expect(ccxtMarketDecl('spot')).toMatchObject({ family: 'spot' });
     expect(ccxtMarketDecl('linear-usdc')).toMatchObject({
       family: 'perp', contract: { margin: 'linear', settle: 'USDC' },
@@ -12,12 +28,29 @@ describe('ccxtMarketDecl', () => {
     });
     expect(() => ccxtMarketDecl('any')).toThrow(/market/i);
   });
+
+  it('settle 未知时不含糊：不产出 linear-usdt / inverse-btc', () => {
+    expect(() => ccxtMarketDecl('linear')).toThrow(/settle/i);
+    expect(() => ccxtMarketDecl('inverse')).toThrow(/settle/i);
+    // resolvedMarketTypes 已把 `-unknown` 折成族名,这里守住“折过也不再猜”。
+    expect(() => ccxtMarketDecl('linear-unknown')).toThrow(/settle/i);
+  });
+
+  it('future / option 是显式能力边界：不注册', () => {
+    expect(() => ccxtMarketDecl('future-usdt')).toThrow(/future/i);
+    expect(() => ccxtMarketDecl('option-usdt')).toThrow(/option/i);
+    expect(() => ccxtSymbolGrammar('future-usdt')).toThrow(/future/i);
+    expect(() => ccxtSymbolGrammar('option-usdt')).toThrow(/option/i);
+  });
 });
 
 describe('ccxtManifests', () => {
-  it('五条 curated：id 与市场身份', () => {
+  it('五条 curated：id 与市场身份（都有显式 market，不受 settle 规则影响）', () => {
     const manifests = ccxtManifests();
     expect(manifests.map((one) => one.id)).toEqual(['coinbase', 'hyperliquid', 'okx', 'bybit', 'kraken']);
+    expect(manifests.map((one) => keyOf(one.markets[0]!))).toEqual([
+      'spot', 'linear-usdc', 'spot', 'spot', 'spot',
+    ]);
     expect(manifests[1]!.markets[0]).toMatchObject({
       family: 'perp', contract: { margin: 'linear', settle: 'USDC' },
     });
@@ -58,14 +91,52 @@ describe('ccxtSymbolGrammar', () => {
 });
 
 describe('ccxtLongTailManifests', () => {
-  it('可表达的进 manifest；落不出 marketKey 的直接跳过', () => {
-    const okInfo = { id: 'gate', marketTypes: ['spot', 'linear'], hasFetchOHLCV: true, timeframes: ['1m', '1d'] };
-    const badInfo = { id: 'weird', marketTypes: ['option-btc'], hasFetchOHLCV: true, timeframes: ['1m'] };
-    const manifests = ccxtLongTailManifests([okInfo, badInfo] as never);
+  it('缺 settle 的 linear 不产出 linear-usdt；同 venue 的 spot 保留', () => {
+    const manifests = ccxtLongTailManifests([infoOf('gate', ['spot', 'linear', 'inverse'])] as never);
     expect(manifests.map((one) => one.id)).toEqual(['gate']);
-    // 粗 `linear` 默认按 USDT 落 key。
-    expect(manifests[0]!.markets.map((one) => one.family)).toEqual(['perp', 'spot']);
-    expect(manifests[0]!.facets.lake).toBeDefined();
-    expect(manifests[0]!.facets.lake!.caps).toMatchObject({ markets: ['linear-usdt', 'spot'], kinds: ['trade'] });
+    expect(manifests[0]!.markets.map(keyOf)).toEqual(['spot']);
+    expect(manifests[0]!.facets.lake!.caps).toMatchObject({ markets: ['spot'], kinds: ['trade'] });
+  });
+
+  it('能表达的市场逐个保留；future / option 跳过但带走同 venue 的 spot/perp', () => {
+    const manifests = ccxtLongTailManifests([
+      infoOf('mixed', ['spot', 'linear-usdt', 'inverse', 'future-usdt', 'option-usdt'], { createOrder: true }),
+    ] as never);
+    expect(manifests.map((one) => one.id)).toEqual(['mixed']);
+    expect(manifests[0]!.markets.map(keyOf)).toEqual(['linear-usdt', 'spot']);
+    // 湖驱动只服务已声明的市场,不再把粗 `inverse` / future / option 塞回去。
+    expect(manifests[0]!.facets.lake!.caps.markets).toEqual(['linear-usdt', 'spot']);
+    expect(manifests[0]!.facets.execution!.caps.markets).toEqual(['linear-usdt', 'spot']);
+  });
+
+  it('一个市场都表达不出的 venue 不注册', () => {
+    const manifests = ccxtLongTailManifests([
+      infoOf('weird', ['option-btc']),
+      infoOf('nosettle', ['linear-unknown', 'inverse-unknown']),
+      infoOf('has-spot', ['spot']),
+    ] as never);
+    expect(manifests.map((one) => one.id)).toEqual(['has-spot']);
+  });
+
+  it('execution methods 只声明 has 里真的有的方法', () => {
+    const manifests = ccxtLongTailManifests([
+      infoOf('trader', ['spot'], {
+        createOrder: true,
+        cancelOrder: true,
+        fetchBalance: true,
+        fetchPositions: false,
+        fetchOrders: false,
+        fetchMyTrades: false,
+        setLeverage: false,
+        setMarginMode: false,
+      }),
+    ] as never);
+    expect(manifests[0]!.facets.execution!.caps.methods).toEqual(['createOrder', 'cancelOrder', 'fetchBalance']);
+  });
+
+  it('一个执行方法都没有时不注册 execution 切面（核心拒收空 methods）', () => {
+    const manifests = ccxtLongTailManifests([infoOf('data-only', ['spot'])] as never);
+    expect(manifests[0]!.facets.catalog).toBeDefined();
+    expect(manifests[0]!.facets.execution).toBeUndefined();
   });
 });

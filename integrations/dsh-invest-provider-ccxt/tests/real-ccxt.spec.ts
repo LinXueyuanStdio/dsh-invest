@@ -9,8 +9,8 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { discoverExchanges, resolvedMarketTypes } from '../src/host/discovery.ts';
-import { ccxtExecutorMarketKey, ccxtExecutorModes, createCcxtExchangeAdapter } from '../src/host/exchange.ts';
+import { canonicalMarketKeyOf, discoverExchanges } from '../src/host/discovery.ts';
+import { ccxtExecutorModes, createCcxtExchangeAdapter } from '../src/host/exchange.ts';
 import { ccxtExecutorMarkets, createCcxtExecutorFactory } from '../src/host/executors.ts';
 import { createCcxtBarSource } from '../src/host/lake.ts';
 import { ccxtVenue } from '../src/host/venue.ts';
@@ -19,10 +19,11 @@ import { CURATED_IDS } from '../src/shared/catalog.ts';
 const http = async () => ({ status: 200, body: {} });
 
 /**
- * 规范市场身份：发现阶段的粗键（`future-usdt` / `option-usdt`）与真加载市场后
- * 的精确键（`future-linear-usdt-20250328` …）都要允许。
+ * 发现输出只允许**本 provider 能注册**的市场身份：spot 与带明确 settle 的永续。
+ * future / option 的 expiry / strike 不在静态元数据里，settle 未知的永续也不能
+ * 写一个假键 —— 两者都不该出现在这里（provider 能力边界，见 shared/manifest）。
  */
-const MARKET_TYPE_PATTERN = /^(?:spot|(?:linear|inverse)-[a-z0-9]+|future-(?:[a-z0-9]+|(?:linear|inverse)-[a-z0-9]+-\d{8})|option-(?:[a-z0-9]+|(?:linear|inverse)-[a-z0-9]+-\d{8}-[0-9.eE+-]+-[CP]))$/;
+const MARKET_TYPE_PATTERN = /^(?:spot|(?:linear|inverse)-[a-z0-9]+)$/;
 
 describe('真实 ccxt 104 所矩阵', () => {
   it('发现 104 个交易所,能力字段形状正确', async () => {
@@ -41,10 +42,18 @@ describe('真实 ccxt 104 所矩阵', () => {
       expect(info.marketTypes.length).toBeGreaterThan(0);
       expect(typeof info.spot).toBe('boolean');
       expect(typeof info.perp).toBe('boolean');
+      // 执行能力是 boolean 投影;ccxt 的 'emulated' 在发现阶段已折算成 true。
+      expect(Object.keys(info.has).sort()).toEqual([
+        'cancelOrder', 'createOrder', 'fetchBalance', 'fetchMyTrades',
+        'fetchOrders', 'fetchPositions', 'setLeverage', 'setMarginMode',
+      ]);
+      for (const value of Object.values(info.has)) expect(typeof value).toBe('boolean');
       for (const marketType of info.marketTypes) {
         // 只允许规范身份;粗 `perp` 是这次要拆掉的东西。
         expect(marketType).toMatch(MARKET_TYPE_PATTERN);
         expect(marketType).not.toBe('perp');
+        // future / option 是能力边界:它们不该出现在发现输出里（expiry/strike 静态读不到）。
+        expect(marketType).not.toMatch(/^(?:future|option)-/);
       }
       expect(info.spot).toBe(info.marketTypes.includes('spot'));
       expect(Array.isArray(info.requiredCredentials)).toBe(true);
@@ -96,7 +105,10 @@ describe('真实 ccxt 104 所矩阵', () => {
       const adapter = createCcxtExchangeAdapter(info);
       expect(adapter.id).toBe(info.id);
       expect(adapter.executorIds).toEqual(
-        resolvedMarketTypes(info.marketTypes).flatMap((market) => modes.map((mode) => `${mode}:ccxt:${info.id}:${ccxtExecutorMarketKey(market)}`)),
+        info.marketTypes.flatMap((marketType) => {
+          const market = canonicalMarketKeyOf(marketType);
+          return market === undefined ? [] : modes.map((mode) => `${mode}:ccxt:${info.id}:${market}`);
+        }),
       );
       adapters += 1;
 
@@ -104,21 +116,22 @@ describe('真实 ccxt 104 所矩阵', () => {
       expect(venue.id).toBe(info.id);
       expect(venue.timeframes.length).toBeGreaterThan(0);
 
-      if (info.hasFetchOHLCV) {
+      const lakeMarkets = info.marketTypes.flatMap((marketType) => canonicalMarketKeyOf(marketType) ?? []);
+      if (info.hasFetchOHLCV && lakeMarkets.length > 0) {
         const driver = createCcxtBarSource({
           id: info.id,
           http,
           rateLimitMs: info.rateLimitMs,
-          marketTypes: resolvedMarketTypes(info.marketTypes),
+          marketTypes: lakeMarkets,
         });
-        expect(driver.marketTypes).toEqual(resolvedMarketTypes(info.marketTypes));
+        expect(driver.marketTypes).toEqual(lakeMarkets);
         expect(driver.limits.weightPerMinute).toBeGreaterThan(0);
         drivers += 1;
       }
 
-      const markets = resolvedMarketTypes(ccxtExecutorMarkets(info));
-      expect(markets.length).toBeGreaterThan(0);
+      const markets = ccxtExecutorMarkets(info);
       for (const market of markets) {
+        expect(market).toMatch(MARKET_TYPE_PATTERN);
         for (const mode of modes) {
           const factory = createCcxtExecutorFactory(info, market, mode);
           expect(factory.id).toBe(`${mode}:ccxt:${info.id}:${market}`);
@@ -129,8 +142,16 @@ describe('真实 ccxt 104 所矩阵', () => {
       }
     }
     expect(adapters).toBe(104);
-    expect(drivers).toBeGreaterThan(80);
-    // 每个交易所 × 真实 marketType × 它支持的模式;不再有粗 spot/perp 两档。
+    // 湖驱动只给「有 K 线且至少一个可注册市场」的交易所;其余是只有 settle 未知
+    // 或 future / option 的交易所,按能力边界不注册。
+    expect(drivers).toBeGreaterThan(60);
+    /*
+     * 有些交易所只有 settle 未知的永续或 future / option:它们没有任何可注册的
+     * 执行器市场。这是 provider 的能力边界,不是漏注册。
+     */
+    const withoutMarkets = infos.filter((info) => ccxtExecutorMarkets(info).length === 0);
+    expect(withoutMarkets.length).toBeGreaterThan(0);
+    // 每个交易所 × 可注册 marketKey × 它支持的模式;不再有粗 spot/perp 两档。
     expect(factories).toBe(
       infos.reduce((count, info) => {
         return count + ccxtExecutorMarkets(info).length * ccxtExecutorModes(info).length;

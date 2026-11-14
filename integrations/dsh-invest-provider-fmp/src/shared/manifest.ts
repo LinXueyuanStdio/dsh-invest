@@ -3,8 +3,11 @@
  *
  * 不引入凭据端口：`createFmpVenue()` 的行为已经收在 provider 里，
  * `fmpManifests({ auth, intraday })` 只是把同一个 venue 包成切面。于是：
- *  - caps 一次声明全集（改 `intraday` 不需要 `replace`/重启）；
- *  - 盘中是否可取仍是**请求时**决定（与旧 venue 完全一致）；
+ *  - `intraday` 是**注册期**输入，直接决定 `history.caps.timeframes`
+ *    （开 = 全周期，关 = 只有日/周/月）；caps 没说支持的周期核心会先挡掉，
+ *    所以能力表与行为不会再打架（没有「菜单里有、点了报错」）；
+ *  - 配置字段本身仍是 volatile，但 manifest 是注册期数据 —— 在线改开关不会换
+ *    周期表，需要重新加载插件（注册日志与 README 都写了这条）；
  *  - API Key 只在内存里解析，不进 manifest、不进错误、不进日志。
  *
  * 没有 stream 切面（FMP 没有推送）；湖驱动与详情 provider 仍走旧服务面。
@@ -82,7 +85,7 @@ function toBar(bar: {
 /** 引擎默认窗口：与 HostFeed 的 30 天一致；调用方给了 from/to 就用它的。 */
 const DEFAULT_WINDOW_MS = 30 * 86_400_000;
 
-/** 历史切面：委托 venue 的分块/聚合/盘中门控/窗口。 */
+/** 历史切面：委托 venue 的分块/聚合/窗口；周期表就是 venue 的 `timeframes`。 */
 function historyOf(venue: Venue): HistoryFacet {
   return {
     caps: {
@@ -164,7 +167,7 @@ function lakeOf(options: FmpVenueOptions): LakeFacet {
 
 /**
  * 造 FMP 的 manifest。
- * @param options - 凭据解析器与实时 `intraday` 读取（与旧 venue 同一份）。
+ * @param options - 凭据解析器与注册期的 `intraday`（决定 caps 的周期表）。
  * @returns 单元素数组（一个 venue 一份 manifest）。
  */
 export function fmpManifests(options: FmpVenueOptions): readonly VenueManifest[] {

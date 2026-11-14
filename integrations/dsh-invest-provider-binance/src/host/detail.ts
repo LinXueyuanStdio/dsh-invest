@@ -10,9 +10,10 @@
  * 编一份「币种资料」—— 面板的 `not-covered` 才是正确答案。
  *
  * 限速：Binance 按请求权重计费，不是按请求数。`depth(limit=5)` 与单标的
- * `ticker/24hr` 各 2 权重，面板 3s 轮询远低于 6000/min 的额度；这里仍串行并
- * 留出最小间隔，避免切 tab/重试时的并发突发。429/418 之后进入冷却期，冷却期
- * 内不再打上游，也不自动重试——重试由面板的用户动作或退避轮询发起。
+ * `ticker/24hr` 各 2 权重，面板 3s 轮询远低于 6000/min 的额度；并发/限速由核心
+ * 出站层（代理 + 并发闸 + 退避）统一负责，本 provider 不排队、不等待、不冷却。
+ * 429/418 原样折成 `rate-limited` 交给面板退避——在 provider 里替上游数着时间
+ * 只会让跨工作区共用一个看不见的串行队列。
  *
  * @module dsh-invest-provider-binance/host/detail
  */
@@ -37,15 +38,6 @@ import { isPerpTicker, stripPerpPrefix } from '../shared/market.ts';
 
 /** 注册表 id（`<plugin>:<local>`）。 */
 export const BINANCE_DETAIL_ID = 'binance:market';
-
-/** 两次上游请求之间的最小间隔。 */
-export const DETAIL_MIN_INTERVAL_MS = 250;
-
-/** 被限速后的冷却期。 */
-export const DETAIL_COOLDOWN_MS = 30_000;
-
-/** 币种目录缓存：`get-all-asset` 一次 1 MB 级，不能每个 profile 都打。 */
-const ASSET_TTL_MS = 10 * 60_000;
 
 /** Binance 网页公开接口：币种目录与公告。 */
 const ASSETS_URL = 'https://www.binance.com/bapi/asset/v2/public/asset/asset/get-all-asset';
@@ -122,28 +114,6 @@ const QUOTES_BY_LENGTH = [...QUOTES].sort((left, right) => right.length - left.l
 
 /** 交易对形状：大写字母/数字，长度覆盖 `1INCHUSDT` 与 `1000SHIBUSDT`。 */
 const SYMBOL_SHAPE = /^[A-Z0-9]{4,24}$/;
-
-/** 串行队列。 */
-let chain: Promise<void> = Promise.resolve();
-
-/** 上一次真正发请求的时刻。 */
-let lastAt = 0;
-
-/** 限速冷却截止时刻。 */
-let blockedUntil = 0;
-
-/** 币种目录缓存与单飞。 */
-let assetCache: { readonly at: number; readonly rows: readonly Record<string, unknown>[] } | undefined;
-let assetFlight: Promise<readonly Record<string, unknown>[] | undefined> | undefined;
-
-/** 测试用：清掉串行队列与冷却状态。 */
-export function resetBinanceDetailState(): void {
-  chain = Promise.resolve();
-  lastAt = 0;
-  blockedUntil = 0;
-  assetCache = undefined;
-  assetFlight = undefined;
-}
 
 /** 对象但不是数组。 */
 function recordOf(value: unknown): Record<string, unknown> | undefined {
@@ -312,48 +282,21 @@ function failureOf(
   return undefined;
 }
 
-/** 等待。 */
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => { setTimeout(resolve, ms); });
-}
-
-/**
- * 串行 + 最小间隔。
- *
- * 队列是模块级的：同一个宿主里给详情面板服务的只有这一份出站面，没必要按
- * provider 实例拆。`now` 由调用方注入，测试可以用假时钟。
- */
-async function throttled<T>(now: () => number, task: () => Promise<T>): Promise<T> {
-  const run = chain.then(async () => {
-    const wait = Math.max(0, DETAIL_MIN_INTERVAL_MS - (now() - lastAt));
-    if (wait > 0) await sleep(wait);
-    lastAt = now();
-    return task();
-  });
-  chain = run.then(() => undefined, () => undefined);
-  return run;
-}
-
 /** 一次读取：成功给 body，失败给 provider 结果。 */
 type UpstreamRead =
   | { readonly ok: true; readonly body: unknown }
   | { readonly ok: false; readonly failure: DetailFailure };
 
-/** 发一次请求并把状态码折成结果；429 会打开冷却。 */
+/** 发一次请求并把状态码折成结果；不排队、不冷却，429 直接交给调用方退避。 */
 async function read(
   ports: DetailPorts,
   url: string,
   locale: 'zh' | 'en',
 ): Promise<UpstreamRead> {
   try {
-    const response = await throttled(ports.now, () => ports.fetchJson(url));
+    const response = await ports.fetchJson(url);
     const failure = failureOf(response.status, response.body, locale);
-    if (failure !== undefined) {
-      if (failure.code === 'rate-limited') {
-        blockedUntil = Math.max(blockedUntil, ports.now() + DETAIL_COOLDOWN_MS);
-      }
-      return { ok: false, failure };
-    }
+    if (failure !== undefined) return { ok: false, failure };
     return { ok: true, body: response.body };
   } catch (error) {
     return {
@@ -425,50 +368,32 @@ function dayText(value: unknown): string {
   return number === undefined || number <= 0 ? '—' : new Date(number).toISOString().slice(0, 10);
 }
 
-/** 读币种目录；10 分钟内复用，并发共用一次请求。 */
+/**
+ * 读币种目录。
+ *
+ * 这份 1 MB 级响应不在 provider 里缓存：核心详情服务对 `profile` 有 10 分钟
+ * TTL 缓存（`host/detail/service.ts`），跨请求复用那一层就够；provider 再存一份
+ * 只会变成跨工作区共享的模块级大对象。
+ */
 type AssetsRead =
   | { readonly ok: true; readonly rows: readonly Record<string, unknown>[] }
   | { readonly ok: false; readonly failure: DetailFailure };
 
 async function readAssets(ports: DetailPorts, locale: 'zh' | 'en'): Promise<AssetsRead> {
-  if (assetCache !== undefined && ports.now() - assetCache.at < ASSET_TTL_MS) {
-    return { ok: true, rows: assetCache.rows };
-  }
-  if (assetFlight !== undefined) {
-    return assetFlight.then((rows) => (rows === undefined
-      ? { ok: false, failure: {
-        ok: false as const,
-        code: 'upstream-error' as const,
-        message: say(locale, 'Binance 币种目录读取失败。', 'Binance asset catalog failed.'),
-        retryable: true,
-      } }
-      : { ok: true as const, rows }));
-  }
-  const flight = (async (): Promise<readonly Record<string, unknown>[] | undefined> => {
-    const response = await read(ports, ASSETS_URL, locale);
-    if (!response.ok) return undefined;
-    const rows = assetRowsOf(response.body);
-    if (rows === undefined) return undefined;
-    assetCache = { at: ports.now(), rows };
-    return rows;
-  })();
-  assetFlight = flight;
-  try {
-    const rows = await flight;
-    return rows === undefined
-      ? {
+  const response = await read(ports, ASSETS_URL, locale);
+  if (!response.ok) return { ok: false, failure: response.failure };
+  const rows = assetRowsOf(response.body);
+  return rows === undefined
+    ? {
+      ok: false,
+      failure: {
         ok: false,
-        failure: {
-          ok: false,
-          code: 'upstream-error',
-          message: say(locale, 'Binance 币种目录响应不认识。', 'Binance returned an unrecognized asset catalog.'),
-          retryable: true,
-        },
-      }
-      : { ok: true, rows };
-  } finally {
-    assetFlight = undefined;
-  }
+        code: 'upstream-error',
+        message: say(locale, 'Binance 币种目录响应不认识。', 'Binance returned an unrecognized asset catalog.'),
+        retryable: true,
+      },
+    }
+    : { ok: true, rows };
 }
 
 /** 币种简况的 3–4 段；资产行缺失时仍然给交易对/行情。 */
@@ -654,9 +579,6 @@ export function binanceDetailProvider(): DetailProvider {
       if (endpoints === undefined || symbol === undefined) {
         return { ok: false, code: 'not-covered', message: say(query.locale, 'Binance 不认这个交易对。', 'Binance does not know this pair.') };
       }
-      if (ports.now() < blockedUntil) {
-        return { ok: false, code: 'rate-limited', message: say(query.locale, 'Binance 限速冷却中，请稍后重试。', 'Binance rate-limit cooldown; try again later.'), retryable: true };
-      }
       const assets = await readAssets(ports, query.locale);
       if (!assets.ok) return assets.failure;
       if (assets.rows.length === 0) {
@@ -685,9 +607,6 @@ export function binanceDetailProvider(): DetailProvider {
       const symbol = binanceSymbolOf(query.ticker);
       if (symbol === undefined) {
         return { ok: false, code: 'not-covered', message: say(query.locale, 'Binance 不认这个交易对。', 'Binance does not know this pair.') };
-      }
-      if (ports.now() < blockedUntil) {
-        return { ok: false, code: 'rate-limited', message: say(query.locale, 'Binance 限速冷却中，请稍后重试。', 'Binance rate-limit cooldown; try again later.'), retryable: true };
       }
       const page = Math.max(1, Number(query.cursor ?? '1') || 1);
       const pageSize = Math.max(1, Math.min(20, Math.floor(query.limit ?? 20)));
@@ -769,15 +688,6 @@ export function binanceDetailProvider(): DetailProvider {
           message: say(query.locale, 'Binance 不认这个交易对。', 'Binance does not know this pair.'),
         };
       }
-      if (ports.now() < blockedUntil) {
-        return {
-          ok: false,
-          code: 'rate-limited',
-          message: say(query.locale, 'Binance 限速冷却中，请稍后重试。', 'Binance rate-limit cooldown; try again later.'),
-          retryable: true,
-        };
-      }
-
       // 先读盘口：它是这个 section 的主体。盘口失败就不再打第二个请求。
       const depthRead = await read(
         ports,

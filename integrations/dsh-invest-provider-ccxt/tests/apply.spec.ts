@@ -267,7 +267,9 @@ describe('applyWith', () => {
     const created = gate.facets.lake!.create({ fetchJson: async () => ({ status: 200, body: {} }) });
     const driver = Array.isArray(created) ? created[0]! : created;
     expect(driver.id).toBe('gate');
-    expect(driver.marketTypes).toEqual(['inverse', 'linear', 'spot']);
+    // settle 未知的 linear/inverse 不注册,湖驱动也就不再声明它们。
+    expect(driver.marketTypes).toEqual(['spot']);
+    expect(gate.facets.lake!.caps.markets).toEqual(['spot']);
     expect(manifests.find((manifest) => manifest.id === 'no-ohlcv')?.facets.lake).toBeUndefined();
   });
 
@@ -277,7 +279,14 @@ describe('applyWith', () => {
       loadExchanges: async () => ({
         exchanges: ['gate', 'no-ohlcv'],
         gate: class {
-          readonly has = { fetchOHLCV: true, sandbox: true };
+          readonly has = {
+            fetchOHLCV: true,
+            sandbox: true,
+            createOrder: true,
+            cancelOrder: true,
+            fetchBalance: true,
+            fetchPositions: true,
+          };
           readonly options = { fetchMarkets: { types: ['spot'] } };
           readonly timeframes = { '1h': 1 };
           readonly requiredCredentials = { apiKey: true, secret: true };
@@ -299,45 +308,111 @@ describe('applyWith', () => {
     expect(gate.adapter?.modes).toEqual(['live', 'testnet']);
     expect(gate.adapter?.executorIds).toEqual(['live:ccxt:gate:spot', 'testnet:ccxt:gate:spot']);
     expect(gate.adapter?.credentialFields.map((field) => field.key)).toEqual(['apiKey', 'secret']);
+    // methods 来自 ccxt has,不再写死 8 个。
+    expect(gate.caps.methods).toEqual(['createOrder', 'cancelOrder', 'fetchBalance', 'fetchPositions']);
     expect(exchanges).toEqual([]);
     expect(manifests.find((manifest) => manifest.id === 'no-ohlcv')?.facets.execution).toBeUndefined();
   });
 
+  it('execution methods 随 has 变化;全 false 时不注册 execution', async () => {
+    const { ctx, manifests } = host();
+    const exchange = (execution: Readonly<Record<string, boolean | 'emulated'>>) => class {
+      readonly has = { fetchOHLCV: true, ...execution };
+      readonly options = { fetchMarkets: { types: ['spot'] } };
+      readonly timeframes = { '1h': 1 };
+      readonly requiredCredentials = {};
+    };
+    applyWith(ctx, {
+      loadExchanges: async () => ({
+        exchanges: ['partial', 'no-methods'],
+        partial: exchange({
+          createOrder: true,
+          cancelOrder: 'emulated',
+          fetchBalance: true,
+          fetchPositions: false,
+          fetchOrders: 'emulated',
+          fetchMyTrades: false,
+          setLeverage: false,
+          setMarginMode: false,
+        }),
+        'no-methods': exchange({ createOrder: false, fetchBalance: false }),
+      }),
+    });
+    await flush();
+    const partial = manifests.find((manifest) => manifest.id === 'partial')!.facets.execution!;
+    // 'emulated' 与 true 一样保留;false 的不进 caps.methods。
+    expect(partial.caps.methods).toEqual(['createOrder', 'cancelOrder', 'fetchBalance', 'fetchOrders']);
+    const dataOnly = manifests.find((manifest) => manifest.id === 'no-methods')!;
+    // 行情照旧,只是没有交易切面。
+    expect(dataOnly.facets.catalog).toBeDefined();
+    expect(dataOnly.facets.execution).toBeUndefined();
+  });
+
   it('执行器随 manifest 按真实市场身份 × 模式注册', async () => {
     const { ctx, manifests, executors } = host();
-    const exchange = (types: readonly string[], sandbox = false) => class {
-      readonly has = { fetchOHLCV: true, sandbox };
-      readonly options = { fetchMarkets: { types } };
+    const exchange = (types: readonly string[], settle?: string, sandbox = false) => class {
+      readonly has = { fetchOHLCV: true, sandbox, createOrder: true };
+      readonly options = {
+        fetchMarkets: { types },
+        ...(settle === undefined ? {} : { defaultSettle: settle }),
+      };
       readonly timeframes = { '1h': 1 };
       readonly requiredCredentials = {};
     };
     applyWith(ctx, {
       loadExchanges: async () => ({
         exchanges: ['both', 'spot-only', 'inverse-only', 'unknown'],
-        both: exchange(['spot', 'linear', 'inverse']),
+        both: exchange(['spot', 'linear', 'inverse'], 'USDT'),
         'spot-only': exchange(['spot']),
-        'inverse-only': exchange(['inverse']),
+        'inverse-only': exchange(['inverse'], 'USD'),
         unknown: exchange([]),
       }),
     });
     await flush();
     expect(executors).toEqual([]);
     const capsOf = (id: string) => manifests.find((manifest) => manifest.id === id)?.facets.execution?.caps.markets;
-    expect(capsOf('both')).toEqual(['inverse-btc', 'linear-usdt', 'spot']);
-    expect(capsOf('inverse-only')).toEqual(['inverse-btc']);
+    expect(capsOf('both')).toEqual(['inverse-usdt', 'linear-usdt', 'spot']);
+    expect(capsOf('inverse-only')).toEqual(['inverse-usd']);
     expect(capsOf('spot-only')).toEqual(['spot']);
     expect(capsOf('unknown')).toEqual(['spot']);
     expect(manifests.some((manifest) => manifest.facets.execution?.caps.markets.includes('perp' as never))).toBe(false);
   });
 
-  it('同一 manifest 的湖 marketTypes 与执行器市场集合数量一致', async () => {
+  it('settle 未知的长尾连 execution 一起缺席（不猜 USDT/BTC）', async () => {
+    const { ctx, manifests } = host();
+    applyWith(ctx, {
+      loadExchanges: async () => ({
+        exchanges: ['no-settle', 'mixed'],
+        'no-settle': class {
+          readonly has = { fetchOHLCV: true, createOrder: true };
+          readonly options = { fetchMarkets: { types: ['linear', 'inverse'] } };
+          readonly timeframes = { '1h': 1 };
+          readonly requiredCredentials = {};
+        },
+        mixed: class {
+          readonly has = { fetchOHLCV: true, createOrder: true };
+          readonly options = { fetchMarkets: { types: ['spot', 'linear', 'future'] } };
+          readonly timeframes = { '1h': 1 };
+          readonly requiredCredentials = {};
+        },
+      }),
+    });
+    await flush();
+    // 一个可表达的市场都不剩:整条不注册。
+    expect(manifests.some((manifest) => manifest.id === 'no-settle')).toBe(false);
+    const mixed = manifests.find((manifest) => manifest.id === 'mixed')!;
+    expect(mixed.markets.map((market) => market.family)).toEqual(['spot']);
+    expect(mixed.facets.execution!.caps.markets).toEqual(['spot']);
+  });
+
+  it('同一 manifest 的湖 marketTypes 与执行器市场集合一致', async () => {
     const { ctx, manifests } = host();
     applyWith(ctx, {
       loadExchanges: async () => ({
         exchanges: ['gate'],
         gate: class {
-          readonly has = { fetchOHLCV: true, sandbox: true };
-          readonly options = { fetchMarkets: { types: ['spot', 'linear', 'inverse'] } };
+          readonly has = { fetchOHLCV: true, sandbox: true, createOrder: true };
+          readonly options = { fetchMarkets: { types: ['spot', 'linear', 'inverse'] }, defaultSettle: 'USDT' };
           readonly timeframes = { '1h': 1 };
           readonly requiredCredentials = {};
         },
@@ -347,8 +422,9 @@ describe('applyWith', () => {
     const gate = manifests.find((manifest) => manifest.id === 'gate')!;
     const created = gate.facets.lake!.create({ fetchJson: async () => ({ status: 200, body: {} }) });
     const driver = Array.isArray(created) ? created[0]! : created;
-    expect(gate.facets.execution!.caps.markets).toEqual(['inverse-btc', 'linear-usdt', 'spot']);
-    expect(driver.marketTypes).toHaveLength(3);
+    expect(gate.facets.execution!.caps.markets).toEqual(['inverse-usdt', 'linear-usdt', 'spot']);
+    expect(gate.facets.lake!.caps.markets).toEqual(['inverse-usdt', 'linear-usdt', 'spot']);
+    expect(driver.marketTypes).toEqual(['inverse-usdt', 'linear-usdt', 'spot']);
   });
 
   it('重复 apply 不会把长尾注册两遍（curated 由运行时按 id 去重）', async () => {
@@ -380,7 +456,13 @@ describe('curated 发现结果', () => {
       loadExchanges: async () => ({
         exchanges: ['okx'],
         okx: class {
-          readonly has = { fetchOHLCV: true, sandbox: true };
+          readonly has = {
+            fetchOHLCV: true,
+            sandbox: true,
+            createOrder: true,
+            cancelOrder: true,
+            fetchBalance: true,
+          };
           readonly options = { fetchMarkets: { types: ['spot'] } };
           readonly timeframes = { '1h': 1 };
           readonly requiredCredentials = { apiKey: true, secret: true };
@@ -394,5 +476,6 @@ describe('curated 发现结果', () => {
     expect(okx.adapter?.id).toBe('okx');
     expect(okx.adapter?.executorIds).toEqual(['live:ccxt:okx:spot', 'testnet:ccxt:okx:spot']);
     expect(okx.caps.modes).toEqual(['live', 'testnet']);
+    expect(okx.caps.methods).toEqual(['createOrder', 'cancelOrder', 'fetchBalance']);
   });
 });

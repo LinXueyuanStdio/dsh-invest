@@ -89,12 +89,25 @@ describe('apply', () => {
     expect(() => apply(ctx)).not.toThrow();
   });
 
-  it('周期表是全集(不随 volatile 配置漂移,免重启)', () => {
+  it('周期表按注册期的 intraday 决定(改开关要重载,不再「菜单里有、点了报错」)', () => {
     vi.spyOn(console, 'info').mockImplementation(() => {});
-    const { ctx, manifests } = harness();
-    apply(ctx, { intraday: false });
-    expect(manifests[0]!.facets.history!.caps.timeframes)
+    const closed = harness();
+    apply(closed.ctx, { intraday: false });
+    expect(closed.manifests[0]!.facets.history!.caps.timeframes).toEqual(['1d', '1w', '1M']);
+
+    const open = harness();
+    apply(open.ctx, { intraday: true });
+    expect(open.manifests[0]!.facets.history!.caps.timeframes)
       .toEqual(['1m', '5m', '15m', '30m', '60m', '4h', '1d', '1w', '1M']);
+  });
+
+  it('日志说明「关」时周期表只有日/周/月，且要重载插件才换表', () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const { ctx } = harness();
+    apply(ctx, { intraday: false });
+    const line = info.mock.calls.map((call) => call.join(' ')).join('\n');
+    expect(line).toContain('1D/1W/1M');
+    expect(line).toContain('重新加载插件');
   });
 
   it('readConfig 从入口重新导出(宿主/测试都用同一份)', () => {

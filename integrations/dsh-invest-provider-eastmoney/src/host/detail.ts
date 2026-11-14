@@ -4,8 +4,10 @@
  * ETF 与 A 股走**不同的上游**：A 股的简况是公司 F10，ETF 的简况是基金资料
  * （跟踪指数/费率/规模），两者不能互相顶替。ETF 的盘口走东财行情快照。
  *
- * 所有东财请求共用一个串行队列：最小间隔 1s + 0–250ms 抖动。东财不是交易所，
- * 它是借用的公开端点，并发会把 IP 送进风控。
+ * 所有请求都直接走 `ports.fetchJson`：并发/限速是核心出站层的职责。东财不是
+ * 交易所、并发会把 IP 送进风控，所以那条限速能力必须留在出站层（跨工作区共用
+ * 一份），而不是在 provider 里排队——provider 的模块级队列会被所有工作区共享，
+ * 却看不见谁在用。
  *
  * @module dsh-invest-provider-eastmoney/host/detail
  */
@@ -28,34 +30,7 @@ import { eastmoneySymbolOf, type EastmoneySymbol } from './symbol.ts';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36';
 const NEWS_URL = 'https://search-api-web.eastmoney.com/search/jsonp';
-const MIN_INTERVAL_MS = 1_000;
 const CN_VENUES = new Set(['tencent', 'eastmoney', 'sse', 'szse']);
-
-let chain: Promise<void> = Promise.resolve();
-let lastAt = 0;
-
-/** 测试用：清掉串行队列。 */
-export function resetEastmoneyDetailQueue(): void {
-  chain = Promise.resolve();
-  lastAt = 0;
-}
-
-/** 等待。 */
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => { setTimeout(resolve, ms); });
-}
-
-/** 串行限流：所有东财详情请求共用。 */
-async function throttled<T>(now: () => number, task: () => Promise<T>): Promise<T> {
-  const run = chain.then(async () => {
-    const wait = Math.max(0, MIN_INTERVAL_MS - (now() - lastAt));
-    if (wait > 0) await sleep(wait + Math.floor(Math.random() * 250));
-    lastAt = now();
-    return task();
-  });
-  chain = run.then(() => undefined, () => undefined);
-  return run;
-}
 
 /** 对象但不是数组。 */
 function recordOf(value: unknown): Record<string, unknown> | undefined {
@@ -353,7 +328,7 @@ async function readJson(
   label: string,
 ): Promise<Record<string, unknown> | undefined> {
   try {
-    const { status, body } = await throttled(ports.now, () => ports.fetchJson(url, { headers }));
+    const { status, body } = await ports.fetchJson(url, { headers });
     if (status < 200 || status >= 300) {
       warnings.push(locale === 'en' ? `${label} failed (HTTP ${status}).` : `${label}读取失败（HTTP ${status}）。`);
       return undefined;
@@ -411,7 +386,7 @@ async function readQuoteOptional(
   label: string,
 ): Promise<Record<string, unknown> | undefined> {
   try {
-    const { status, body } = await throttled(ports.now, () => ports.fetchJson(quoteUrl(symbol), { headers: QUOTE_HEADERS }));
+    const { status, body } = await ports.fetchJson(quoteUrl(symbol), { headers: QUOTE_HEADERS });
     if (status < 200 || status >= 300) {
       warnings.push(locale === 'en' ? `${label} failed (HTTP ${status}).` : `${label}读取失败（HTTP ${status}）。`);
       return undefined;
@@ -903,9 +878,9 @@ export function eastmoneyDetailProvider(): DetailProvider {
       });
       const url = `${NEWS_URL}?cb=&param=${encodeURIComponent(inner)}`;
       try {
-        const { status, body } = await throttled(ports.now, () => ports.fetchJson(url, {
+        const { status, body } = await ports.fetchJson(url, {
           headers: { 'user-agent': UA, referer: 'https://so.eastmoney.com/' },
-        }));
+        });
         const failed = failureOf(status);
         if (failed !== undefined) return failed;
         const parsed = parseEastmoneyNews(body, ports.now());
@@ -939,7 +914,7 @@ export function eastmoneyDetailProvider(): DetailProvider {
         return { ok: false, code: 'not-covered', message: '东财详情 provider 只给场内 ETF 提供盘口。' };
       }
       try {
-        const { status, body } = await throttled(ports.now, () => ports.fetchJson(quoteUrl(target.symbol), { headers: QUOTE_HEADERS }));
+        const { status, body } = await ports.fetchJson(quoteUrl(target.symbol), { headers: QUOTE_HEADERS });
         if (status === 404) return { ok: false, code: 'not-covered', message: '东财没有这只 ETF 的行情。' };
         if (status === 429) return { ok: false, code: 'rate-limited', message: '东财限速，请稍后重试。', retryable: true };
         if (status < 200 || status >= 300) {

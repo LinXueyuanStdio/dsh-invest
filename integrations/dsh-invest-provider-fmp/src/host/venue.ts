@@ -9,14 +9,14 @@
  *  3. **402 的含义要就地解释**:同一个状态码在「盘中端点」与「这个标的」上给的
  *     动作完全不同(换周期 / 换标的 / 升级订阅),只有知道 query 的那一层能说清。
  *
- * **周期表恒为全集**(1/5/15/30/60/240/D/W/M)。为什么不按 `intraday` 少声明几档:
- * 源码注册表把 `venue.timeframes` 的投影**冻结在 register 那一刻**(核心的
- * `venueInfoOf` 读一次就存进描述符),而 `intraday` 是 volatile 字段 —— 在线打开它
- * 不会重挂 entry,于是 `/sources` 里的周期表永远停在注册时的那一份。用户打开开关、
- * 刷新页面,菜单里依然没有 5 分钟,只能重启 dsh 才「突然出现」。所以这里恒声明全集,
- * 由 `bars()` 在**请求时**读实时配置:关着就本地拒绝(不打上游,也不烧免费配额),
- * 开着就直接取数。代价是免费用户会看到一档「点了会得到一句说明」的周期 —— 那句
- * 说明比一个重启才会出现的菜单更可查。
+ * **周期表由注册期读到的 `intraday` 决定**(开 = 1/5/15/30/60/240/D/W/M,关 =
+ * D/W/M)。这里与旧版相反:旧版恒声明全集、在 `bars()` 里按实时配置拒绝,因为核心
+ * 把投影冻结在 register 那一刻,按 volatile 配置少声明会让「在线打开开关」永远不
+ * 出现在菜单里。可那份菜单是假的:点下去只得到 not-covered。现在 caps 与行为一致
+ * ——`intraday` 是**注册期**输入(manifest 构造时读一次),改它要重新加载插件;
+ * caps 没声明的周期由核心在校验层(`Venue.timeframes` / Router 的 caps 检查)挡掉,
+ * 所以 `bars()` 不再本地拒绝,同一件事只留一个判据。代价从「菜单里有、点了报错」
+ * 换成「改开关要重载」——前者是缺陷,后者是一句写在日志与 README 里的约束。
  *
  * @module dsh-invest-provider-fmp/host/venue
  */
@@ -57,8 +57,8 @@ const INTRADAY_SEGMENTS: Readonly<Record<string, string>> = {
 export interface FmpVenueOptions {
   /** 凭据解析器(每次请求解析一次)。 */
   readonly auth: FmpAuth;
-  /** 是否声明盘中周期(读实时配置;付费订阅才该打开)。 */
-  readonly intraday: () => boolean;
+  /** 是否声明盘中周期(注册期读一次;付费订阅才该打开)。 */
+  readonly intraday: boolean;
   /** 端点 origin(测试/代理镜像可换)。 */
   readonly base?: string;
 }
@@ -68,11 +68,6 @@ function isDaily(timeframe: string): timeframe is BarTimeframe {
   return (DAILY_TIMEFRAMES as readonly string[]).includes(timeframe);
 }
 
-/**
- * 造 FMP venue。
- * @param options - 凭据、实时配置与端点。
- * @returns 可注册进 `ctx.invest` 的 venue。
- */
 /**
  * 2026 年 NYSE 休市日（周末由 `openWindows` 默认跳过）。
  *
@@ -92,13 +87,18 @@ const US_HOLIDAYS_2026 = [
   '2026-12-25', // Christmas
 ] as const;
 
+/**
+ * 造 FMP venue。
+ * @param options - 凭据、注册期的 `intraday` 与端点。
+ * @returns 可注册进 `ctx.invest` 的 venue。
+ */
 export function createFmpVenue(options: FmpVenueOptions): Venue {
   const base = options.base ?? API_BASE;
 
   return {
     id: SOURCE_ID,
     provider: SOURCE_ID,
-    timeframes: [...ALL_TIMEFRAMES],
+    timeframes: options.intraday ? [...ALL_TIMEFRAMES] : [...DAILY_TIMEFRAMES],
     maxLimit: MAX_LIMIT,
     /*
      * 美股常规时段 09:30–16:00 America/New_York。**不声明 extended**：FMP 的
@@ -147,20 +147,6 @@ export function createFmpVenue(options: FmpVenueOptions): Venue {
       const segment = INTRADAY_SEGMENTS[timeframe];
       if (segment === undefined) {
         throw fmpError('upstream-error', `fmp 不支持周期 ${String(timeframe)}。`);
-      }
-      if (!options.intraday()) {
-        /*
-         * 本地拒绝:免费订阅的配额是 250 次/天,而自选每几秒就会问一次分钟线 ——
-         * 让这些请求打到上游再收 402,既烧配额又只能得到同一个状态码。所以关着的时候
-         * 连一个字节都不发。
-         */
-        // 这是「这个部署没有覆盖该周期」，不是上游故障：not-covered 让图表
-        // 回退到日线并给出一句可操作的话，而不是把整块涂成 502。
-        throw fmpError(
-          'not-covered',
-          `FMP 盘中 K 线(周期 ${timeframe})未启用:免费订阅没有这个端点,付费订阅请在插件配置里设 intraday: true;`
-          + '否则把图表周期切到 1D/1W/1M。',
-        );
       }
       const apiKey = await options.auth.resolve();
       const response = await ports.fetchJson(

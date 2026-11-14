@@ -27,7 +27,7 @@ function venueOf(overrides: {
   const fake = overrides.http ?? fakeHttp(overrides.handler ?? (() => ({ status: 200, body: [] })));
   const venue = createFmpVenue({
     auth: fixedAuth(),
-    intraday: () => overrides.intraday ?? false,
+    intraday: overrides.intraday ?? false,
   });
   return { venue, fake };
 }
@@ -41,9 +41,11 @@ describe('createFmpVenue 的静态面', () => {
     expect(venue.notCoveredStatus).toEqual([]);
   });
 
-  it('周期表恒为全集(投影在注册时冻结,不能跟着 volatile 配置变)', () => {
-    const venue = createFmpVenue({ auth: fixedAuth(), intraday: () => false });
-    expect(venue.timeframes).toEqual(['1', '5', '15', '30', '60', '240', 'D', 'W', 'M']);
+  it('周期表按注册期的 intraday 声明:关只有日/周/月,开才是全集', () => {
+    expect(createFmpVenue({ auth: fixedAuth(), intraday: false }).timeframes)
+      .toEqual(['D', 'W', 'M']);
+    expect(createFmpVenue({ auth: fixedAuth(), intraday: true }).timeframes)
+      .toEqual(['1', '5', '15', '30', '60', '240', 'D', 'W', 'M']);
   });
 
   it('声明美股常规时段，不猜盘前盘后', () => {
@@ -168,16 +170,6 @@ describe('日线取数', () => {
 });
 
 describe('盘中取数', () => {
-  it('未打开 intraday 时本地拒绝:一个字节都不发(不烧免费配额)', async () => {
-    const { venue, fake } = venueOf({ handler: () => ({ status: 200, body: [] }) });
-    const error = await venue.bars!({ ...dayQuery, timeframe: '60' }, { fetchJson: fake.http })
-      .catch((one: unknown) => one);
-    expect((error as { code?: string }).code).toBe('not-covered');
-    expect((error as Error).message).toMatch(/intraday: true/);
-    expect((error as Error).message).toMatch(/1D\/1W\/1M/);
-    expect(fake.calls).toHaveLength(0);
-  });
-
   it('打开后打 historical-chart,时间按美东换算', async () => {
     const { venue, fake } = venueOf({
       intraday: true,

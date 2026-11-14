@@ -87,6 +87,23 @@ export async function discoverExchangeIds(load?: ExchangeListLoader): Promise<re
   return normalizedIdsOf(namespaceOf(module)?.['exchanges']);
 }
 
+/**
+ * ccxt `has` 里属于执行切面的那组旗标。
+ *
+ * ccxt 的值可能是 `true` / `'emulated'` / `false`；`'emulated'` 表示 ccxt 自己用
+ * 别的端点拼出来，能力上算有，所以在发现阶段已经折算成 boolean。
+ */
+export interface CcxtExecutionHas {
+  readonly createOrder: boolean;
+  readonly cancelOrder: boolean;
+  readonly fetchBalance: boolean;
+  readonly fetchPositions: boolean;
+  readonly fetchOrders: boolean;
+  readonly fetchMyTrades: boolean;
+  readonly setLeverage: boolean;
+  readonly setMarginMode: boolean;
+}
+
 /** 一个交易所的静态能力(不联网)。 */
 export interface CcxtExchangeInfo {
   readonly id: string;
@@ -97,30 +114,38 @@ export interface CcxtExchangeInfo {
   /** ccxt `has.sandbox`:能否切 testnet。 */
   readonly sandbox: boolean;
   /**
-   * 这家交易所真实存在的规范市场身份（`spot` / `linear-usdt` / `inverse-usd` …），
-   * 已去重并按字典序排序。
+   * 这家交易所**本 provider 能注册**的市场身份（`spot` / `linear-usdt` / `inverse-usd` …），
+   * 已去重并按字典序排序。空集合 = 只有 future / option，本 provider 一个都不声明。
    *
    * 它来自 ccxt **静态**元数据（`options.fetchMarkets.types` / `options.defaultSubType`
    * / `options.defaultSettle`，缺这些时退回 `has` 旗标）。不联网读不到市场表，所以
    * 结算币未知时后缀是 `unknown`；这是诚实的「不知道」，不是默认 USDT。
    *
-   * 运行环境的 ccxt 形状若只暴露 `has.fetchOHLCV`/`has.sandbox`、没有任何市场旗标，
-   * 这里退到 `['spot']`（ccxt unified 的缺省市场）—— 空集合会让适配器/驱动/执行器
-   * 一起消失。
+   * future / option 不在这里：它们的 expiry / strike 只有 `loadMarkets` 之后才有，
+   * 静态注册只能给出半张表（见 `shared/manifest` 的模块注释）。
+   *
+   * 运行环境的 ccxt 形状若只暴露 `has.fetchOHLCV`/`has.sandbox`、没有任何市场族旗标，
+   * 这里退到 `['spot']`（ccxt unified 的缺省市场）；声明了却只有 future / option 时
+   * 保持空集合 —— 不能把「不注册的市场」猜成现货。
    */
   readonly marketTypes: readonly string[];
   /**
-   * ccxt `has.spot`:交易所是否有现货市场。
-   *
-   * 只认 ccxt 静态旗标,不联网。旗标缺失时记 false。
+   * 本 provider 是否注册现货市场（取自 {@link marketTypes}）。
    */
   readonly spot: boolean;
   /**
-   * 是否有任何非现货市场（swap / future / option）。
+   * 是否有任何非现货市场身份（含 settle 未知的永续，它们会出现在 {@link marketTypes}
+   * 里但未必注册；future / option 不算）。
    *
-   * 只用于旧的 M3 能力目录；执行器与湖驱动按 {@link marketTypes} 逐市场注册。
+   * 只用于能力目录/诊断；执行器与湖按 {@link marketTypes} 逐市场注册。
    */
   readonly perp: boolean;
+  /**
+   * 执行切面的能力来源：`shared/manifest` 的 `caps.methods` 由它投影。
+   *
+   * 没声明的能力不进 `/executors`，而不是列出一条下单时才失败的条目。
+   */
+  readonly has: CcxtExecutionHas;
   /** ccxt `requiredCredentials` 里为 true 的字段名。 */
   readonly requiredCredentials: readonly string[];
   /** ccxt 的节流间隔(ms);0 表示未知。 */
@@ -140,8 +165,11 @@ export interface CcxtExchangeInfo {
  *
  * 能力读不到不等于交易所不存在,所以 hasFetchOHLCV 给 true:让调用方去试一次,
  * 比因为元数据缺失就把这个交易所从清单里藏起来好。sandbox 反过来给 false:
- * 谎称支持 testnet 比不提供更糟。交易能力同理给 false:没有 ccxt 旗标就不往
+ * 谎称支持 testnet 比不提供更糟。交易能力同理全给 false:没有 ccxt 旗标就不往
  * `/executors` 里放一条下单时才失败的条目。
+ *
+ * marketTypes 给 `['spot']` 是同一档保守默认：ccxt unified 的缺省市场是现货，而
+ * 空集合会让这家交易所从长尾注册里整个消失 —— 与「元数据缺失」不等价。
  */
 function conservativeInfo(id: string): CcxtExchangeInfo {
   return {
@@ -149,13 +177,29 @@ function conservativeInfo(id: string): CcxtExchangeInfo {
     timeframes: [],
     hasFetchOHLCV: true,
     sandbox: false,
-    marketTypes: [],
-    spot: false,
+    marketTypes: ['spot'],
+    spot: true,
     perp: false,
+    has: {
+      createOrder: false,
+      cancelOrder: false,
+      fetchBalance: false,
+      fetchPositions: false,
+      fetchOrders: false,
+      fetchMyTrades: false,
+      setLeverage: false,
+      setMarginMode: false,
+    },
     requiredCredentials: [],
     rateLimitMs: 0,
     apiUrl: `https://${id}.ccxt.invalid`,
   };
+}
+
+/** ccxt 的能力旗标：`true` 与 `'emulated'` 都算有；缺省、`false` 与其它值算没有。 */
+function hasFlag(has: Readonly<Record<string, unknown>>, name: string): boolean {
+  const value = has[name];
+  return value === true || value === 'emulated';
 }
 
 /**
@@ -225,11 +269,20 @@ function withCuratedHint(id: string, marketTypes: readonly string[]): readonly s
  * （linear/inverse）取 `types` 里的显式项与 `options.defaultSubType`，两者都没有
  * 时才按 ccxt 的默认方向记 linear —— **结算币仍然只能来自 `options.defaultSettle`，
  * 缺失即 `unknown`，不默认 USDT**。
+ *
+ * future / option 被有意排除在返回值之外：它们的 expiry / strike 不在静态元数据里，
+ * 本 provider 永远不注册（见 `shared/manifest` 的模块注释）。这是能力边界，不是
+ * 核心的错误；`sawFamily` 仍把它们算作「元数据谈到过市场族」，免得只有 future /
+ * option 的交易所被误退到现货。
+ *
  * @param has - ccxt `has` 旗标。
  * @param options - ccxt `options`。
- * @returns 去重、排序后的 marketType。
+ * @returns 可注册的市场身份（去重、排序）+ 是否谈到过任何市场族。
  */
-function staticMarketTypesOf(has: Readonly<Record<string, unknown>>, options: Record<string, unknown>): readonly string[] {
+function staticMarketTypesOf(
+  has: Readonly<Record<string, unknown>>,
+  options: Record<string, unknown>,
+): { readonly types: readonly string[]; readonly sawFamily: boolean } {
   const fetchMarkets = isRecord(options['fetchMarkets']) ? options['fetchMarkets'] : {};
   const declared = lowerStringsOf(fetchMarkets['types']);
   const declaredSet = new Set(declared);
@@ -257,12 +310,13 @@ function staticMarketTypesOf(has: Readonly<Record<string, unknown>>, options: Re
   // has.swap 但两边都没声明：ccxt 的默认方向是 linear，不是「两边都注册」。
   if (hasSwap && subtypes.size === 0) subtypes.add('linear');
 
-  const marketTypes: string[] = [];
-  if (hasSpot) marketTypes.push('spot');
-  for (const subtype of subtypes) marketTypes.push(`${subtype}-${settle}`);
-  if (hasFuture) marketTypes.push(`future-${settle}`);
-  if (hasOption) marketTypes.push(`option-${settle}`);
-  return [...new Set(marketTypes)].sort();
+  const types: string[] = [];
+  if (hasSpot) types.push('spot');
+  for (const subtype of subtypes) types.push(`${subtype}-${settle}`);
+  return {
+    types: [...new Set(types)].sort(),
+    sawFamily: declared.length > 0 || hasSpot || hasSwap || hasFuture || hasOption,
+  };
 }
 
 /**
@@ -284,15 +338,16 @@ function infoOf(id: string, Constructor: unknown): CcxtExchangeInfo {
     // has 在个别交易所上缺省;缺省当作「没有这项能力」,不是构造失败。
     const has = isRecord(instance['has']) ? instance['has'] : {};
     const options = isRecord(instance['options']) ? instance['options'] : {};
-    const declared = withCuratedHint(id, staticMarketTypesOf(has, options));
+    const statics = staticMarketTypesOf(has, options);
+    const declared = withCuratedHint(id, statics.types);
     /*
      * 有些运行环境的 ccxt 形状只暴露 `has.fetchOHLCV`/`has.sandbox`，没有
      * spot/swap/future/option 旗标（mock、裁剪过的构建、较旧的包装层都出现过）。
-     * 这时不能返回空集合：空集合会让适配器被核心以 `declares no executor` 拒掉，
-     * 同一个交易所的湖驱动/执行器也一起消失。ccxt unified 的缺省市场是现货，
-     * 所以退到 `spot` 是唯一有依据的一档；有旗标时永远走上面的真实身份。
+     * 这时不能返回空集合：ccxt unified 的缺省市场是现货，退到 `spot` 是唯一有依据
+     * 的一档。元数据谈到过市场族、但只剩 future / option 时保持空集合 —— 那些市场
+     * 本 provider 不注册，不能猜成现货。
      */
-    const marketTypes = declared.length === 0 ? ['spot'] : declared;
+    const marketTypes = declared.length === 0 && !statics.sawFamily ? ['spot'] : declared;
     const timeframes = isRecord(instance['timeframes'])
       ? Object.keys(instance['timeframes']).filter((key) => key.trim() !== '')
       : [];
@@ -309,11 +364,21 @@ function infoOf(id: string, Constructor: unknown): CcxtExchangeInfo {
     return {
       id,
       timeframes,
-      hasFetchOHLCV: has['fetchOHLCV'] === true || has['fetchOHLCV'] === 'emulated',
+      hasFetchOHLCV: hasFlag(has, 'fetchOHLCV'),
       sandbox: has['sandbox'] === true,
       marketTypes,
       spot: marketTypes.includes('spot'),
       perp: marketTypes.some((marketType) => marketType !== 'spot'),
+      has: {
+        createOrder: hasFlag(has, 'createOrder'),
+        cancelOrder: hasFlag(has, 'cancelOrder'),
+        fetchBalance: hasFlag(has, 'fetchBalance'),
+        fetchPositions: hasFlag(has, 'fetchPositions'),
+        fetchOrders: hasFlag(has, 'fetchOrders'),
+        fetchMyTrades: hasFlag(has, 'fetchMyTrades'),
+        setLeverage: hasFlag(has, 'setLeverage'),
+        setMarginMode: hasFlag(has, 'setMarginMode'),
+      },
       requiredCredentials,
       rateLimitMs,
       apiUrl: apiUrlOf(id, instance['urls']),
@@ -335,8 +400,9 @@ function infoOf(id: string, Constructor: unknown): CcxtExchangeInfo {
  * 可注册的市场身份。
  *
  * `*-unknown` 是“结算币静态元数据缺失”，不是产品应该展示的名字。注册时退到
- * 市场族本身（`linear` / `inverse` / `future` / `option`），保留方向、不把
- * unknown 暴露给用户；有明确 settle 的同一族仍然优先。
+ * 市场族本身（`linear` / `inverse`），保留方向、不把 unknown 暴露给用户；有明确
+ * settle 的同一族仍然优先。future / option 不会出现在发现输出里，这里也就不再
+ * 为它们保留族名（见 `shared/manifest` 的模块注释）。
  */
 export function resolvedMarketTypes(marketTypes: readonly string[]): readonly string[] {
   const out = new Set<string>();
@@ -352,6 +418,26 @@ export function resolvedMarketTypes(marketTypes: readonly string[]): readonly st
     if ([...out].some((other) => other !== marketType && other.startsWith(`${marketType}-`))) out.delete(marketType);
   }
   return [...out].sort();
+}
+
+/**
+ * 一个 ccxt 市场身份 → 注册用的规范 marketKey；不注册的身份得到 undefined。
+ *
+ * 这是「哪些市场能注册」的唯一判据：manifest 的市场声明、执行面的市场集合、
+ * 适配器声明的 executor id 都从它派生，避免一边猜 settle 一边不猜。
+ *
+ * 返回 undefined 的三类：settle 未知（`linear` / `linear-unknown`）、future、
+ * option —— 前者的结算币只能来自静态元数据，后两者的 expiry / strike 只有
+ * `loadMarkets` 之后才有（见 `shared/manifest` 的模块注释）。
+ *
+ * @param marketType - `spot` / `linear-usdt` / `inverse-unknown` …
+ */
+export function canonicalMarketKeyOf(marketType: string): string | undefined {
+  if (marketType === 'spot') return 'spot';
+  const [margin, settle] = marketType.split('-');
+  if (margin !== 'linear' && margin !== 'inverse') return undefined;
+  if (settle === undefined || settle === '' || settle === UNKNOWN_SETTLE) return undefined;
+  return `${margin}-${settle.toLowerCase()}`;
 }
 
 export async function discoverExchanges(load?: ExchangeListLoader): Promise<readonly CcxtExchangeInfo[]> {

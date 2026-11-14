@@ -5,6 +5,17 @@ DSH 应用插件:把 **Binance** 接入 [`dsh-invest`](../../packages/dsh-invest
 它是 [D-18 / 微内核拆分](../../docs/architecture/17-data-source-plugins.md) 的第一个落地:
 核心只保留契约与空注册表,交易所实现全部在这里。
 
+## 从旧身份升级
+
+核心不再接受 `BINANCEFUTURES:` / `BINANCECOINM:` 与 `.P` 写法。已有工作区用一次性脚本迁移
+（只改图库/自选文件，不改运行时）：
+
+```bash
+node packages/dsh-invest/scripts/migrate-binance-identity.mjs <workspace> --write
+```
+
+脚本默认只打印将改的文件；`--write` 落盘并留 `.bak-identity`。
+
 ## 注册的身份与切面
 
 只注册两份 manifest：`binance`（一个身份，三个市场）与 `binance-testnet`

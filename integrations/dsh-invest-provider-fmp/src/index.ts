@@ -52,7 +52,7 @@ function credentialsOf(ctx: { get?(name: string): unknown }): unknown {
  * @param config - loader 行 `config:`(三个字段都是 volatile)。
  */
 export function apply(ctx: InvestHostCtx & { get?(name: string): unknown }, config?: ConfigInput): void {
-  /** 每次请求重新读:`apiKey` / `apiKeyEnv` / `intraday` 都是可以在线改的。 */
+  /** 每次请求重新读 `apiKey` / `apiKeyEnv`:换 Key 或引用名不需要重启。 */
   const options = (): FmpCredentialOptions => readConfig(config);
 
   const auth = createFmpAuth({
@@ -66,13 +66,19 @@ export function apply(ctx: InvestHostCtx & { get?(name: string): unknown }, conf
   console.info(
     `${LOG_PREFIX} 数据源 fmp 已注册(Key 来源:${initial.literalApiKey === undefined
       ? `凭据/环境 ${initial.credentialRef === '' ? '(未配置)' : initial.credentialRef}`
-      : '配置明文 apiKey'};盘中取数:${initial.intraday ? '开' : '关(周期表仍是全集,请求时本地拒绝)'})`,
+      : '配置明文 apiKey'};盘中取数:${initial.intraday
+      ? '开(周期表含分钟)'
+      : '关(周期表只有 1D/1W/1M;改开关需重新加载插件)'})`,
   );
 
-  // 行情源：一份 manifest；凭据与 intraday 由闭包持有（改配置不需重注册）。
+  /*
+   * 行情源：一份 manifest。`intraday` 只在注册期读这一次 —— manifest 是注册期
+   * 数据，capabilities 与 `venue.timeframes` 都从它派生；在线改配置不会换周期表，
+   * 必须重新加载插件（与日志里的那句话一致）。
+   */
   ctx.effect(() => ctx.invest.provideVenues(fmpManifests({
     auth,
-    intraday: () => readConfig(config).intraday,
+    intraday: initial.intraday,
   })), 'fmp:venues');
 
 }
