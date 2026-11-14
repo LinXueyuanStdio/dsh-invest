@@ -27,7 +27,6 @@ import { createBinanceExchange } from './host/binance-exchange.ts';
 import { createBinanceCoinmDriver } from './host/binance-usdm.ts';
 import { PLUGIN_NAME } from './shared/descriptor.ts';
 import { binanceManifests } from './shared/manifest.ts';
-import type { CtxLike } from './shared/register.ts';
 
 /** 插件名(宿主 loader 诊断用)。 */
 export const name = PLUGIN_NAME;
@@ -130,7 +129,7 @@ function coinmExecution(): ExecutionFacet {
  * 四个面各自动态注入、各自告警:任何一个服务缺席都不该把宿主启动链拖下去。
  * @param ctx - 宿主插件 context。
  */
-export function apply(ctx: InvestHostCtx & CtxLike): void {
+export function apply(ctx: InvestHostCtx): void {
   ctx.effect(() => ctx.invest.provideVenues(binanceManifests({
     spot: spotExecution(),
     futures: futuresExecution(),
