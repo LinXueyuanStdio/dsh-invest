@@ -8,6 +8,7 @@
   "exports": {
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
+    "./testing": "./lib/testing.js",
     "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json"
   },
@@ -39,6 +40,7 @@
   "files": [
     "lib/index.js",
     "lib/client.js",
+    "lib/testing.js",
     "locale/*.json",
     "cordis.patch.yml",
     "icon.svg",

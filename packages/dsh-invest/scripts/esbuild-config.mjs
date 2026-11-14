@@ -103,6 +103,20 @@ export const HOST_BUILD = {
   define,
 };
 
+/** 一致性套件入口：给 provider 测试用的纯函数，不打进 host/client 产物。 */
+export const TESTING_BUILD = {
+  entryPoints: ['src/testing.ts'],
+  outfile: 'lib/testing.js',
+  bundle: true,
+  format: 'esm',
+  platform: 'node',
+  target: 'node20',
+  sourcemap: true,
+  external: ['@deepseek-ai/*', 'ws'],
+  charset: 'utf8',
+  define,
+};
+
 /** 浏览器半:CJS factory,react 与 @deepseek-ai/* 由宿主模块表解析。 */
 export const CLIENT_BUILD = {
   entryPoints: ['src/client/index.ts'],
