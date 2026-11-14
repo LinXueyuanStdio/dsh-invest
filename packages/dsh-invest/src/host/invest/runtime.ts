@@ -163,6 +163,9 @@ function snapshotManifest(manifest: VenueManifest): VenueManifest {
       ...market,
       display: { ...market.display },
       ...(market.clock === undefined ? {} : { clock: clock(market.clock) }),
+      ...(market.clocks === undefined
+        ? {}
+        : { clocks: Object.fromEntries(Object.entries(market.clocks).map(([key, value]) => [key, clock(value)])) }),
     })),
     facets: {
       ...(manifest.facets.catalog === undefined
