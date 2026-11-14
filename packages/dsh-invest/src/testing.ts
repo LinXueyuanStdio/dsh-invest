@@ -1,0 +1,289 @@
+/**
+ * provider 一致性套件（`dsh-invest/testing`）。
+ *
+ * 文档把「一个新 provider 合不合格」从人工审查变成一次 `describeVenue(manifest)`。
+ * 这里只做**纯数据**检查：不建连接、不打网络、不造定时器，所以它能在任何
+ * provider 的单元测试里跑，也能在 CI 里对每个 manifest 跑一遍。
+ *
+ * 用法（provider 测试里）:
+ *
+ * ```ts
+ * for (const check of describeVenue(manifest)) it(check.name, check.run);
+ * ```
+ *
+ * 或一次性断言：`assertVenue(manifest)`。
+ *
+ * @module dsh-invest/testing
+ */
+
+import { DETAIL_SECTIONS, type DetailSection } from './shared/detail.ts';
+import { InvestError } from './shared/invest/errors.ts';
+import { marketKey, type MarketKey } from './shared/invest/identity.ts';
+import type { Facets, VenueManifest } from './shared/invest/manifest.ts';
+import { velaTimeframe } from './shared/invest/timeframe.ts';
+import { validateManifest, type ExistingVenue } from './shared/invest/validation.ts';
+import { sanitizePluginIcon } from './shared/sources.ts';
+
+/** 一条一致性检查。 */
+export interface VenueCheck {
+  /** 给人看的一句话；测试里直接当用例名。 */
+  readonly name: string;
+  /** 失败就抛；成功返回 void。 */
+  run(): void;
+}
+
+/** `describeVenue` 的入参。 */
+export interface DescribeVenueOptions {
+  /** 已注册的 venue（用于 V1 撞 id 检查）；provider 自测通常不传。 */
+  readonly existing?: readonly ExistingVenue[];
+}
+
+/** 抛一条带 venue id 的失败。 */
+function fail(manifest: VenueManifest, message: string): never {
+  throw new Error(`${manifest.id}: ${message}`);
+}
+
+/** 断言一个值是非空字符串。 */
+function requireText(manifest: VenueManifest, where: string, value: unknown): void {
+  if (typeof value !== 'string' || value.trim() === '') fail(manifest, `${where} 必须是非空字符串`);
+}
+
+/** 递归确认一个值是 JSON 纯数据（没有函数/undefined/循环）。 */
+function plain(value: unknown, path: string, seen: Set<object>): void {
+  if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return;
+  if (typeof value === 'function') throw new Error(`${path} 是函数，caps 必须是纯数据`);
+  if (typeof value === 'object') {
+    if (seen.has(value)) throw new Error(`${path} 有循环引用`);
+    seen.add(value);
+    if (Array.isArray(value)) {
+      value.forEach((one, index) => plain(one, `${path}[${index}]`, seen));
+      return;
+    }
+    for (const [key, one] of Object.entries(value)) plain(one, `${path}.${key}`, seen);
+  }
+}
+
+/** 市场键（已声明的 markets，顺序与 `validateManifest` 一致）。 */
+function marketKeysOf(manifest: VenueManifest): MarketKey[] {
+  return manifest.markets.map((decl) => marketKey(decl.family, decl.contract));
+}
+
+/** 带 caps.markets 的切面。 */
+const MARKET_FACETS = ['catalog', 'history', 'snapshot', 'stream', 'lake', 'execution'] as const;
+
+/**
+ * 生成一个 manifest 的一致性检查。
+ *
+ * 每条检查独立可跑；它们合起来覆盖 V1–V8 里**纯数据**能判的部分。
+ * @param manifest - 待检查的 manifest。
+ * @param options - 已注册 venue（撞 id）等。
+ * @returns 检查列表，顺序稳定。
+ */
+export function describeVenue(
+  manifest: VenueManifest,
+  options: DescribeVenueOptions = {},
+): readonly VenueCheck[] {
+  const existing = options.existing ?? [];
+  const checks: VenueCheck[] = [];
+
+  checks.push({
+    name: '注册期校验（V1–V7）',
+    run() {
+      validateManifest(manifest, existing);
+    },
+  });
+
+  checks.push({
+    name: 'markets 非空、marketKey 可重现且不重复',
+    run() {
+      if (manifest.markets.length === 0) fail(manifest, 'markets 不能为空');
+      const keys = marketKeysOf(manifest);
+      const unique = new Set(keys);
+      if (unique.size !== keys.length) fail(manifest, `marketKey 重复：${keys.join(' / ')}`);
+      const validated = validateManifest(manifest, existing);
+      const expected = [...validated.marketKeys];
+      if (JSON.stringify(keys) !== JSON.stringify(expected)) {
+        fail(manifest, `marketKey 投影不一致：${keys.join(',')} vs ${expected.join(',')}`);
+      }
+    },
+  });
+
+  checks.push({
+    name: '每个市场的 display 是双语且非空',
+    run() {
+      for (const decl of manifest.markets) {
+        requireText(manifest, 'markets[].display.zh', decl.display.zh);
+        requireText(manifest, 'markets[].display.en', decl.display.en);
+      }
+    },
+  });
+
+  checks.push({
+    name: '每个切面的 caps.markets 都属于声明市场',
+    run() {
+      const keys = new Set(marketKeysOf(manifest));
+      for (const facet of MARKET_FACETS) {
+        const caps = (manifest.facets as Facets)[facet]?.caps as { readonly markets?: readonly MarketKey[] } | undefined;
+        for (const market of caps?.markets ?? []) {
+          if (!keys.has(market)) fail(manifest, `${facet}.caps.markets 含未声明市场 '${market}'`);
+        }
+      }
+    },
+  });
+
+  checks.push({
+    name: 'history 周期能翻成 Vela、pageSize 为正',
+    run() {
+      const history = manifest.facets.history;
+      if (history === undefined) return;
+      if (history.caps.timeframes.length === 0) fail(manifest, 'history.caps.timeframes 不能为空');
+      for (const timeframe of history.caps.timeframes) {
+        if (velaTimeframe(timeframe) === undefined) fail(manifest, `history 周期 '${String(timeframe)}' 没有 Vela 写法`);
+      }
+      if (!Number.isInteger(history.caps.pageSize) || history.caps.pageSize <= 0) {
+        fail(manifest, 'history.caps.pageSize 必须是正整数');
+      }
+    },
+  });
+
+  checks.push({
+    name: 'stream 每个 channel × market 的 connKey 非空，且声明 unwatch',
+    run() {
+      const stream = manifest.facets.stream;
+      if (stream === undefined) return;
+      if (typeof stream.caps.unwatch !== 'boolean') fail(manifest, 'stream.caps.unwatch 必须是布尔值');
+      for (const channel of stream.caps.channels) {
+        for (const decl of manifest.markets) {
+          const key = stream.caps.connKey({
+            key: 'probe',
+            series: {
+              venue: manifest.id,
+              family: decl.family,
+              ...(decl.contract === undefined ? {} : { contract: decl.contract }),
+              symbol: 'PROBE',
+              timeframe: '1m',
+            },
+            channel,
+          });
+          requireText(manifest, `stream.caps.connKey(channel='${channel}')`, key);
+        }
+      }
+    },
+  });
+
+  checks.push({
+    name: 'detail 的 sections 与实现一一对应',
+    run() {
+      const detail = manifest.facets.detail;
+      if (detail === undefined) return;
+      for (const section of DETAIL_SECTIONS) {
+        const advertised = detail.caps.sections.includes(section as DetailSection);
+        const implemented = typeof detail[section] === 'function';
+        if (advertised !== implemented) {
+          fail(manifest, `detail '${section}' 声明=${String(advertised)} 实现=${String(implemented)}`);
+        }
+      }
+      if (detail.caps.sections.length === 0) fail(manifest, 'detail.caps.sections 不能为空');
+    },
+  });
+
+  checks.push({
+    name: 'lake 的市场在 history 里可读，或显式 backfillOnly',
+    run() {
+      const lake = manifest.facets.lake;
+      if (lake === undefined) return;
+      if (lake.caps.backfillOnly === true) return;
+      const history = manifest.facets.history;
+      const readable = new Set<MarketKey>(history === undefined
+        ? []
+        : (history.caps.markets ?? marketKeysOf(manifest)));
+      for (const market of lake.caps.markets) {
+        if (!readable.has(market)) fail(manifest, `lake 市场 '${market}' 没有 history，也没声明 backfillOnly`);
+      }
+    },
+  });
+
+  checks.push({
+    name: 'execution caps 非空，且执行器都有 adapter 声明',
+    run() {
+      const execution = manifest.facets.execution;
+      if (execution === undefined) return;
+      if (execution.caps.modes.length === 0) fail(manifest, 'execution.caps.modes 不能为空');
+      if (execution.caps.markets.length === 0) fail(manifest, 'execution.caps.markets 不能为空');
+      if (execution.caps.methods.length === 0) fail(manifest, 'execution.caps.methods 不能为空');
+      if (!Array.isArray(execution.credential)) fail(manifest, 'execution.credential 必须是数组');
+      const adapter = execution.adapter;
+      if (adapter === undefined) return;
+      if (!Array.isArray(adapter.executorIds)) fail(manifest, 'adapter.executorIds 必须是数组');
+      const suffix = marketKeysOf(manifest)[0]!;
+      const projected = execution.perMarket === true
+        ? execution.caps.modes.flatMap((mode) => execution.caps.markets.map((market) =>
+          execution.executorId?.(mode, market) ?? `${mode}:${manifest.id}:${market}`))
+        : execution.caps.modes.map((mode) =>
+          execution.executorId?.(mode, suffix) ?? `${mode}:${manifest.id}:${suffix}`);
+      for (const id of projected) {
+        if (!adapter.executorIds.includes(id)) fail(manifest, `executor '${id}' 没有被 adapter 声明`);
+      }
+    },
+  });
+
+  checks.push({
+    name: '图标经过 sanitize 后不含可执行内容',
+    run() {
+      const icon = sanitizePluginIcon(manifest.icon);
+      if (icon === undefined) return;
+      const text = JSON.stringify(icon);
+      if (/<script|javascript:|on\w+\s*=/i.test(text)) fail(manifest, 'sanitize 后图标仍含可执行内容');
+    },
+  });
+
+  checks.push({
+    name: 'caps 是可 JSON 序列化的纯数据（stream.connKey 除外）',
+    run() {
+      for (const facet of MARKET_FACETS) {
+        const caps = (manifest.facets as Facets)[facet]?.caps as Record<string, unknown> | undefined;
+        if (caps === undefined) continue;
+        const copy = facet === 'stream'
+          ? Object.fromEntries(Object.entries(caps).filter(([key]) => key !== 'connKey'))
+          : caps;
+        plain(copy, `${facet}.caps`, new Set());
+        const round = JSON.parse(JSON.stringify(copy)) as unknown;
+        if (JSON.stringify(round) !== JSON.stringify(copy)) fail(manifest, `${facet}.caps JSON 往返不一致`);
+      }
+    },
+  });
+
+  checks.push({
+    name: 'display/description 是双语且非空',
+    run() {
+      for (const [where, value] of [['display', manifest.display], ['description', manifest.description]] as const) {
+        if (value === undefined) continue;
+        requireText(manifest, `${where}.zh`, value.zh);
+        requireText(manifest, `${where}.en`, value.en);
+      }
+    },
+  });
+
+  return checks;
+}
+
+/**
+ * 一次跑完全部检查；失败时把**所有**失败列在一句话里。
+ * @param manifest - 待检查的 manifest。
+ * @param options - 已注册 venue 等。
+ * @throws Error 含每条失败的检查名与原因。
+ */
+export function assertVenue(manifest: VenueManifest, options: DescribeVenueOptions = {}): void {
+  const failures: string[] = [];
+  for (const check of describeVenue(manifest, options)) {
+    try {
+      check.run();
+    } catch (error) {
+      if (error instanceof InvestError) failures.push(`${check.name} [${error.code}] ${error.message}`);
+      else failures.push(`${check.name} ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  if (failures.length > 0) {
+    throw new Error(`venue ${manifest.id} 一致性检查失败:\n- ${failures.join('\n- ')}`);
+  }
+}

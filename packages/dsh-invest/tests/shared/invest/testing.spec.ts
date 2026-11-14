@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import { assertVenue, describeVenue } from '../../../src/testing.ts';
+import { sampleManifest } from './helpers.ts';
+
+describe('describeVenue', () => {
+  it('示例 manifest 全部通过', () => {
+    const checks = describeVenue(sampleManifest());
+    expect(checks.length).toBeGreaterThanOrEqual(12);
+    for (const check of checks) expect(() => check.run(), check.name).not.toThrow();
+  });
+
+  it('每一条都是独立可跑的用例名', () => {
+    const names = describeVenue(sampleManifest()).map((one) => one.name);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names).toContain('注册期校验（V1–V7）');
+    expect(names).toContain('stream 每个 channel × market 的 connKey 非空，且声明 unwatch');
+    expect(names).toContain('execution caps 非空，且执行器都有 adapter 声明');
+  });
+
+  it('坏 connKey / 缺 unwatch 会被对应检查抓住', () => {
+    const base = sampleManifest();
+    const stream = {
+      caps: { channels: ['bars' as const], unwatch: true, connKey: () => '  ' },
+      connect: async () => ({ ready: Promise.resolve(), subscribe: () => {}, frames: (async function* () {})(), close: async () => {} }),
+    };
+    const badKey = sampleManifest({ facets: { ...base.facets, stream } });
+    const failed = describeVenue(badKey).filter((check) => {
+      try { check.run(); return false; } catch { return true; }
+    }).map((check) => check.name);
+    expect(failed).toContain('stream 每个 channel × market 的 connKey 非空，且声明 unwatch');
+
+    const noUnwatch = sampleManifest({
+      facets: { ...base.facets, stream: { ...stream, caps: { channels: ['bars'], connKey: () => 'sse#public' } } as never },
+    });
+    expect(() => assertVenue(noUnwatch)).toThrow(/unwatch/);
+  });
+
+  it('assertVenue 把所有失败列在一条消息里', () => {
+    const base = sampleManifest();
+    const broken = sampleManifest({
+      display: { zh: 'x', en: '' },
+      facets: { ...base.facets, stream: { caps: { channels: ['bars'], unwatch: true, connKey: () => '' }, connect: async () => ({}) } as never },
+    });
+    let message = '';
+    try { assertVenue(broken); } catch (error) { message = error instanceof Error ? error.message : String(error); }
+    expect(message).toContain('display/description 是双语且非空');
+    expect(message).toContain('stream 每个 channel × market 的 connKey 非空');
+  });
+});
