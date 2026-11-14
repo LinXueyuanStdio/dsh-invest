@@ -11,7 +11,6 @@
 
 import type { InvestHostCtx } from 'dsh-invest';
 import { eastmoneyDetailProvider } from './host/detail.ts';
-import { registerDetails, type CtxLike } from './shared/register.ts';
 import { eastmoneyManifests } from './shared/manifest.ts';
 
 /** 插件名(宿主 loader 诊断用)。 */
@@ -26,5 +25,10 @@ export const inject = ['invest'];
  */
 export function apply(ctx: InvestHostCtx): void {
   ctx.effect(() => ctx.invest.provideVenues(eastmoneyManifests()), 'eastmoney:venues');
-  registerDetails(ctx, [eastmoneyDetailProvider()]);
+  const detail = eastmoneyDetailProvider();
+  try {
+    ctx.effect(() => ctx.invest.provideDetail(detail), 'eastmoney:detail');
+  } catch (error) {
+    console.warn(`[dsh-invest-provider-eastmoney] 详情 provider 注册失败:${error instanceof Error ? error.message : String(error)}`);
+  }
 }
