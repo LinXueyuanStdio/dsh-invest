@@ -62,6 +62,8 @@ export interface BroadcastPool {
   publish(key: string, payload: unknown): void;
   status(state: StreamState, keys?: ReadonlySet<string>): void;
   stats(): readonly TopicStats[];
+  /** 累计计数（合并掉的帧）；`/health` 的 `coalesced`。 */
+  counters(): { readonly coalesced: number };
   /** 取消待扇出的合并窗口；Hub 释放时调用。 */
   dispose(): void;
 }
@@ -97,6 +99,7 @@ const DEFAULT_MAX_QUEUE = 64;
 export function createBroadcastPool(options: BroadcastPoolOptions = {}): BroadcastPool {
   const topics = new Map<string, Topic>();
   const schedule = options.schedule;
+  let coalesced = 0;
 
   const topicOf = (spec: TopicSpec): Topic => {
     const existing = topics.get(spec.key);
@@ -252,7 +255,8 @@ export function createBroadcastPool(options: BroadcastPoolOptions = {}): Broadca
       }
       const coalesceMs = topic.spec.coalesceMs ?? 0;
       if (coalesceMs > 0 && schedule !== undefined && topic.entries.size > 0) {
-        // 窗口内只扇出一次；`last` 已被最新值覆盖。
+        // 窗口内只扇出一次；`last` 已被最新值覆盖。被覆盖掉的帧数就是 coalesced。
+        if (topic.cancelFlush !== undefined) coalesced += 1;
         topic.cancelFlush ??= schedule(() => {
           topic.cancelFlush = undefined;
           fanout(topic, topic.last);
@@ -279,6 +283,10 @@ export function createBroadcastPool(options: BroadcastPoolOptions = {}): Broadca
           }
         }
       }
+    },
+
+    counters() {
+      return { coalesced };
     },
 
     stats() {

@@ -60,12 +60,12 @@ import { handleBarsRoute } from './host/feed/route.ts';
 import { trafficTotal } from './host/feed/meter.ts';
 import { createInvestDirectory, type InvestDirectory } from './host/invest/directory.ts';
 import { provideInvest } from './host/invest/index.ts';
-import { createInvestHub } from './host/invest/hub/index.ts';
+import { createInvestHub, type InvestHub } from './host/invest/hub/index.ts';
 import { createHubStreamChannel } from './host/invest/hub/stream-channel.ts';
 import { createManifestLive } from './host/invest/live.ts';
 import { openProxiedSocket } from './host/feed/proxy-socket.ts';
-import { createInvestRouter } from './host/invest/router.ts';
-import { createRouterBackedFeed } from './host/invest/feed-facade.ts';
+import { createInvestRouter, createRouterStats, type RouterStats } from './host/invest/router.ts';
+import { createRouterQueryFacade } from './host/invest/feed-facade.ts';
 import { handleRouterRoute } from './host/invest/routes.ts';
 import { createInvestRuntime, type InvestRuntime, type InvestStats } from './host/invest/runtime.ts';
 import { lakeStats } from './host/feed/lake-stats.ts';
@@ -694,8 +694,24 @@ export interface InvestHandlerExtras {
   investDirectory?: InvestDirectory;
   /** Hub 的统计（`/router/hub`，给 health/诊断用）。 */
   hubStats?: () => unknown;
+  /**
+   * Hub 的订阅面，交给 Router 的 `open()`。
+   *
+   * 与 `hubStats` 分开：诊断只需要一个读数，订阅面是活的句柄；不接 Hub 的部署
+   * 仍然可以有 Router（`open()` 回 `not-covered`）。
+   */
+  hub?: Pick<InvestHub, 'subscribe'>;
+  /**
+   * Router 的命中计数（`/health` 的 `router` 段）。
+   *
+   * 计数对象由装配侧持有并在每次建 Router 时传进去 —— Router 是按工作区懒建的，
+   * 让计数跟着实例走会让 `/health` 只看到最后一次请求的那一份。
+   */
+  routerStats?: () => RouterStats;
   /** 注册面的统计（venues / facets / detailProviders）。 */
   investStats?: () => InvestStats;
+  /** `/stream` 的浏览器连接数（Hub 之外的独立账本）。 */
+  streamClients?: () => { readonly clients: number };
   /** 详情 provider 的目录（manifest 切面 + provideDetail），health 用。 */
   detailProviders?: () => readonly DetailProviderInfo[];
   /** 标的详情读取编排；缺席时 `/detail/*` 回 503。 */
@@ -1467,7 +1483,12 @@ export function createInvestHandler(
         sendError(res, route, 502, 'upstream-error', 'Router 目录不可用(宿主没有接上 investDirectory)');
         return;
       }
-      const router = createInvestRouter({ directory, feed: routerFeed });
+      const router = createInvestRouter({
+        directory,
+        feed: routerFeed,
+        ...(extras?.hub === undefined ? {} : { hub: extras.hub }),
+        ...(extras?.routerStats === undefined ? {} : { stats: extras.routerStats() }),
+      });
       if (await handleRouterRoute({ ...req, url: relative }, res, router)) return;
     }
 
@@ -1481,12 +1502,17 @@ export function createInvestHandler(
       }
       /*
        * `/data/:venue/*` 是 Router 的 unary 门面：有目录时 bars 走
-       * `router.history`（选源/错误码/能力判断与 `/router` 同一份），
+       * `router.query`（选源/错误码/来源/缺口与 `/router/query` 同一份），
        * 其余路径仍直通 feed。契约层不认识的旧周期原样回落。
        */
       const dataFeed = extras?.investDirectory === undefined
         ? feed
-        : createRouterBackedFeed(createInvestRouter({ directory: extras.investDirectory, feed }), feed);
+        : createRouterQueryFacade(createInvestRouter({
+          directory: extras.investDirectory,
+          feed,
+          ...(extras.hub === undefined ? {} : { hub: extras.hub }),
+          ...(extras.routerStats === undefined ? {} : { stats: extras.routerStats() }),
+        }), feed);
       // 历史区间读取不观察(见 observesPrice);回测再额外用 observe=0 显式关掉。
       const observe = observesPrice(raw);
       if (await handleBarsRoute(req, res, dataFeed, async (query, result) => {
@@ -1806,12 +1832,51 @@ export function createInvestHandler(
          */
         ...(extras?.hubStats === undefined ? {} : { hub: extras.hubStats() }),
         /*
-         * 详情 provider 的目录：manifest 的 detail 切面 + `provideDetail`（资讯/币种
-         * 资料这类没有 market 的源）。它们不是 venue，但必须能在 health 里看见
+         * Router 的命中计数：一次读是湖、缓存还是上游给的，以及被单飞合并掉
+         * 多少并发。湖命中率说明湖有没有被用上，这一项说明**这条路**有没有白跑。
+         */
+        ...(extras?.routerStats === undefined ? {} : { router: extras.routerStats() }),
+        ...(extras?.routerStats === undefined ? {} : { errors: extras.routerStats().errors }),
+        /*
+         * 详情 provider 的目录：全部来自 manifest 的 detail 切面。空 markets 的
+         * 详情源（资讯/币种资料）不是 venue，但必须能在 health 里看见
          * 「装了哪些详情源、各自有哪些 section」。
          */
         ...(extras?.detailProviders === undefined ? {} : { details: extras.detailProviders() }),
         ...(extras?.investStats === undefined ? {} : { invest: extras.investStats() }),
+        /*
+         * mvp3 §13.2 的三段投影：venues 是注册面，stream 是 Hub 的账本，
+         * router 是读路径的命中计数。`invest`/`hub` 保留一个版本周期，避免
+         * 已经读旧字段的脚本立刻断掉。
+         */
+        ...(() => {
+          const stats = extras?.investStats?.();
+          return stats === undefined ? {} : { venues: { count: stats.venues, facets: stats.facets } };
+        })(),
+        ...(() => {
+          const hub = extras?.hubStats?.() as {
+            topics?: readonly { dropped: number }[];
+            slots?: readonly unknown[];
+            upstreams?: number;
+            retrying?: number;
+            reconnects?: number;
+            coalesced?: number;
+            dropped?: number;
+          } | undefined;
+          if (hub === undefined) return {};
+          return {
+            stream: {
+              clients: extras?.streamClients?.().clients ?? 0,
+              topics: hub.topics?.length ?? 0,
+              slots: hub.slots?.length ?? 0,
+              upstreams: hub.upstreams ?? 0,
+              retrying: hub.retrying ?? 0,
+              coalesced: hub.coalesced ?? 0,
+              dropped: hub.dropped ?? hub.topics?.reduce((sum, topic) => sum + topic.dropped, 0) ?? 0,
+              reconnects: hub.reconnects ?? 0,
+            },
+          };
+        })(),
         note: '预览版本:阶段模型 + 宿主行情缓存(/data/:venue/bars,进程内、不落盘)。',
       });
       return;
@@ -2032,7 +2097,15 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    */
   provideInvest(ctx, investRuntime);
   /** Router 的合并读模型；注册/替换/撤销都直接反映到下一次读。 */
-  const investDirectory = createInvestDirectory(sourceRegistry, { revision: () => investRuntime.revision() });
+  const investDirectory = createInvestDirectory(sourceRegistry, {
+    revision: () => investRuntime.revision(),
+    aliases: () => investRuntime.aliases(),
+  });
+  /*
+   * 计数跟部署走、不跟 Router 实例走：Router 是每次请求按工作区懒建的，计数若
+   * 挂在实例上，`/health` 只会看到最后一次请求的那一份。
+   */
+  const routerStats = createRouterStats();
   /*
    * 每个部署一个 Hub（不按根）：上游连接是公共行情，跨工作区共享正是省连接的目的。
    * 出站 HTTP 端口暂时只给 Hub 的切面兜底；Binance 的 driver 走 openSocket。
@@ -2074,6 +2147,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   });
   const hubStream = createHubStreamChannel({
     hub: investHub,
+    aliases: () => investRuntime.aliases(),
     workspaceOf: async (sessionId) => {
       try {
         return await resolveWorkspace.resolve({ sessionId });
@@ -2084,8 +2158,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     warn: (message) => console.warn(`[dsh-invest] ${message}`),
   });
   const detailRegistry = createMergedDetailRegistry({
-    extra: () => [...investRuntime.detailProviders(), ...investRuntime.detailExtras()],
-    extraRevision: () => investRuntime.revision(),
+    providers: () => investRuntime.detailProviders(),
+    revision: () => investRuntime.revision(),
   });
   /*
    * 宿主动作注册表:先建、先提供。子插件(自选/交易/数据源)把能力注册进来,
@@ -2716,6 +2790,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
      * 只在该 venue 声明 `requiresApiKey` 时被调用；读不到就返回 undefined，由 provider
      * 回退到启动环境或报缺凭据。这里只读密钥、不落日志。
      */
+    legacyVenues: () => investRuntime.aliases(),
     credentialsForExchange: async (root, venue) => {
       try {
         const { connections } = await exchangeServiceFor(root).list();
@@ -3020,6 +3095,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           pluginSources: () => sourceRegistry.list(),
           investDirectory,
           hubStats: () => investHub.stats(),
+          streamClients: () => hubStream.stats(),
+          hub: investHub,
+          routerStats: () => routerStats,
           investStats: () => investRuntime.stats(),
           detailProviders: () => detailRegistry.list(),
           detail: detailService,

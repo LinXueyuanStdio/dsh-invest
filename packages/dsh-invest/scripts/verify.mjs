@@ -900,18 +900,26 @@ check(!('pinets' in coreDependencies), '核心 dependencies 不含 pinets');
 // 磁盘级判据:glob 条目(`locale/*.json`)逐个展开,而不是假定目录存在。
 for (const entry of corePkg.files ?? []) {
   if (entry.includes('*')) {
-    const slash = entry.lastIndexOf('/');
-    const suffix = entry.slice(slash + 1).replace('*', '');
-    let names = [];
-    try {
-      names = await readdir(new URL(entry.slice(0, slash + 1), CORE_ROOT));
-    } catch {
-      names = [];
-    }
+    const suffix = entry.slice(entry.lastIndexOf('*') + 1);
+    // `**` 要递归；只读一层会把 `lib/**/*.d.ts` 误判成空。
+    const base = entry.includes('**')
+      ? entry.slice(0, entry.indexOf('**'))
+      : entry.slice(0, entry.lastIndexOf('/') + 1);
+    const names = [];
+    const walk = async (dir) => {
+      let entries = [];
+      try { entries = await readdir(dir, { withFileTypes: true }); } catch { return; }
+      for (const one of entries) {
+        const next = new URL(`${one.name}/`, dir);
+        if (one.isDirectory()) await walk(next);
+        else names.push(one.name);
+      }
+    };
+    await walk(new URL(base, CORE_ROOT));
     check(
       names.some((one) => one.endsWith(suffix)),
       `核心 files 的通配条目在磁盘上有匹配(${entry})`,
-      names.join(', '),
+      names.slice(0, 10).join(', '),
     );
     continue;
   }

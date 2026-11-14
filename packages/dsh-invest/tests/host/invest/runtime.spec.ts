@@ -124,12 +124,32 @@ describe('provideVenue(s)', () => {
     expect(removed).toEqual(['sse']);
   });
 
-  it('dispose 后 provideDetail 也抛 registration-disposed，不会往已清空的表里再写', () => {
+  it('legacyVenues 投影成 aliases()，撤销后消失', () => {
     const runtime = harness();
-    runtime.dispose();
-    const provider = { id: 'late:news', priority: 1, accepts: () => true, news: async () => ({ section: 'news' as const, items: [] }) } as never;
-    expect(codeOf(() => runtime.provideDetail(provider))).toBe('registration-disposed');
-    expect(runtime.detailExtras()).toEqual([]);
+    const handle = runtime.provideVenue(sampleManifest({
+      legacyVenues: { old: { market: 'etf', symbolSuffix: '.X' } },
+    }));
+    expect(runtime.aliases()).toEqual({ old: { venue: 'sse', market: 'etf', symbolSuffix: '.X' } });
+    handle();
+    expect(runtime.aliases()).toEqual({});
+  });
+
+  it('空 markets 的详情源注册为 detail provider，不冒充 venue', () => {
+    const runtime = harness();
+    const facets = {
+      detail: {
+        caps: { sections: ['news' as const] },
+        accepts: () => true,
+        news: async () => ({ ok: true as const, data: { section: 'news' as const, items: [] }, asOf: 1 }),
+      },
+    };
+    const handle = runtime.provideVenue(sampleManifest({ id: 'news', display: { zh: '资讯', en: 'News' }, markets: [], facets }));
+    expect(runtime.venues()).toEqual([]);
+    expect(runtime.detailProviders().map((one) => one.id)).toEqual(['news:detail']);
+    expect(runtime.stats()).toMatchObject({ venues: 0, facets: { detail: 1 }, detailProviders: 1 });
+    expect(runtime.sources().map((one) => one.id)).toEqual(['news']);
+    handle();
+    expect(runtime.detailProviders()).toEqual([]);
   });
   it('stream 切面：可查询、计入 streamIds，旧投影带 streamCapable', () => {
     const runtime = harness();
@@ -345,11 +365,22 @@ describe('provideVenue(s)', () => {
     handle();
   });
 
-  it('dispose 清掉 detailExtras', () => {
+  it('dispose 清掉详情源', () => {
     const runtime = harness();
-    runtime.provideDetail({ id: 'news', caps: { sections: [] }, describe: () => undefined, read: async () => ({}) } as never);
-    expect(runtime.detailExtras()).toHaveLength(1);
+    runtime.provideVenue(sampleManifest({
+      id: 'news',
+      display: { zh: '资讯', en: 'News' },
+      markets: [],
+      facets: {
+        detail: {
+          caps: { sections: ['news'] },
+          accepts: () => true,
+          news: async () => ({ ok: true as const, data: { section: 'news' as const, items: [] }, asOf: 1 }),
+        },
+      },
+    }));
+    expect(runtime.detailProviders()).toHaveLength(1);
     runtime.dispose();
-    expect(runtime.detailExtras()).toEqual([]);
+    expect(runtime.detailProviders()).toEqual([]);
   });
 });

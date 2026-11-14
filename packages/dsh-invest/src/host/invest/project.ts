@@ -80,6 +80,23 @@ function venueSymbolOf(row: SymbolRow, market: MarketDecl): VenueSymbol {
   };
 }
 
+/** 旧 `SourceRegistration.descriptor`：只含 wire 安全的展示字段。 */
+function descriptorOf(manifest: VenueManifest): SourceRegistration['descriptor'] {
+  return {
+    id: manifest.id,
+    label: manifest.display,
+    ...(manifest.description === undefined ? {} : { description: manifest.description }),
+    ...(manifest.icon === undefined ? {} : { icon: manifest.icon }),
+    ...(manifest.links === undefined ? {} : { links: manifest.links }),
+    ...(manifest.assetClass === undefined ? {} : { assetClass: manifest.assetClass }),
+    ...(manifest.marketType === undefined ? {} : { marketType: manifest.marketType }),
+    ...(manifest.order === undefined ? {} : { order: manifest.order }),
+    ...(manifest.dynamicScreen === true ? { dynamicScreen: true } : {}),
+    ...(manifest.defaultInstrument === undefined ? {} : { defaultInstrument: manifest.defaultInstrument }),
+    ...(manifest.aliases === undefined ? {} : { aliases: manifest.aliases }),
+  };
+}
+
 /**
  * 把一份 manifest 折成旧的注册项。
  * @param manifest - 已通过校验的 manifest（本函数只额外拦 M1 形状限制）。
@@ -95,9 +112,12 @@ export function projectSource(manifest: VenueManifest): SourceRegistration {
       );
     }
   }
-  if (manifest.markets.length === 0) {
-    throw new InvestError('unsupported manifest: 没有声明任何市场', 'invalid-manifest');
-  }
+  /*
+   * 详情源没有市场轴：它只需要 descriptor（给设置页/诊断看「装了哪个源」），
+   * 不产生旧 `Venue`。伪造成一个空市场会让 `/data/:venue/*` 与图表选择器多出
+   * 一个什么都点不了的条目。
+   */
+  if (manifest.markets.length === 0) return { descriptor: descriptorOf(manifest) };
   /** 每个市场的键与筛子；投影期只算一次。 */
   const entries = manifest.markets.map((market) => ({
     market,
@@ -153,20 +173,43 @@ export function projectSource(manifest: VenueManifest): SourceRegistration {
    * 顺手挂上的；反投影重建 `Venue` 后这个字段没人填，于是「有湖时零上游」对所有
    * manifest venue 静默失效 —— 读路径退化成每次都打上游，指标还显示湖是健康的。
    */
-  const lakeMap = manifest.facets.lake?.map;
-  const lake = lakeMap === undefined
-    ? undefined
-    : {
+  const lakeFacet = manifest.facets.lake;
+  const lakeMaps = lakeFacet?.maps;
+  const lakeMap = lakeFacet?.map;
+  const lakeTimeframe = (vela: string): string | undefined => {
+    const resolution = timeframeOfVela(vela);
+    return resolution === undefined ? undefined : LAKE_TIMEFRAME_OF[resolution];
+  };
+  const lake = lakeMap !== undefined
+    ? {
       venue: lakeMap.venue,
       marketType: lakeMap.marketType,
       ticker: lakeMap.ticker ?? ((ticker: string) => ticker),
-      timeframe: (vela: string): string | undefined => {
-        const resolution = timeframeOfVela(vela);
-        return resolution === undefined ? undefined : LAKE_TIMEFRAME_OF[resolution];
-      },
-    };
+      timeframe: lakeTimeframe,
+    }
+    : lakeMaps === undefined
+      ? undefined
+      : {
+        // 多市场：`VenueLakeMap` 仍需一个静态 venue/marketType 占位，真正选谁由
+        // `marketOf` 按 ticker 决定（每个市场的 symbols 语法互斥）。
+        venue: Object.values(lakeMaps)[0]!.venue,
+        marketType: Object.values(lakeMaps)[0]!.marketType,
+        ticker: (ticker: string) => {
+          const entry = entries.find((one) => one.matcher(ticker));
+          const map = entry === undefined ? undefined : lakeMaps[entry.id];
+          return map?.ticker === undefined ? ticker : map.ticker(ticker);
+        },
+        marketOf: (ticker: string) => {
+          const entry = entries.find((one) => one.matcher(ticker));
+          const map = entry === undefined ? undefined : lakeMaps[entry.id];
+          return map === undefined ? undefined : { venue: map.venue, marketType: map.marketType };
+        },
+        timeframe: lakeTimeframe,
+      };
   const venue: Venue = {
     caps: projectVenueInfo(manifest).caps,
+    markets: marketIds,
+    ...(manifest.defaultMarket === undefined ? {} : { defaultMarket: manifest.defaultMarket }),
     ...(lake === undefined ? {} : { lake }),
     id: manifest.id,
     provider: manifest.id,
@@ -178,23 +221,36 @@ export function projectSource(manifest: VenueManifest): SourceRegistration {
     ...(history === undefined || !historyEnabled
       ? {}
       : {
-        bars: async (query: { ticker: string; timeframe: string; from?: number; to?: number; limit?: number; session?: 'regular' | 'extended'; credentials?: Readonly<Record<string, string>> }, ports: LegacyPorts) => {
+        bars: async (query: { ticker: string; market?: string; timeframe: string; from?: number; to?: number; limit?: number; session?: 'regular' | 'extended'; credentials?: Readonly<Record<string, string>> }, ports: LegacyPorts) => {
           const timeframe = timeframeOfVela(query.timeframe);
           if (timeframe === undefined) {
             throw new FeedError('bad-args', `不支持的周期 ${String(query.timeframe)}`);
           }
           /*
-           * 旧 `Venue.bars` 只有 ticker，没有市场轴。多市场时必须能唯一确定市场：
-           * 0 个 → not-covered；>1 个 → bad-args（绝不猜第一个）。
+           * 市场解析顺序：显式 market > ticker 唯一匹配 > 声明的 defaultMarket。
+           * 绝不按「第一个匹配」猜：spot 与 USDM 的 BTCUSDT 是两个市场，猜错会
+           * 把现货价画进永续图（而且往往看不出来）。
            */
           const matches = entries.filter((entry) => entry.matcher(query.ticker));
-          if (matches.length === 0) {
+          const explicit = query.market === undefined
+            ? undefined
+            : entries.find((entry) => entry.id === query.market);
+          if (query.market !== undefined && explicit === undefined) {
+            throw new FeedError('not-covered', `${manifest.id} 没有市场 ${query.market}`);
+          }
+          if (explicit !== undefined && !explicit.matcher(query.ticker)) {
+            throw new FeedError('not-covered', `${query.ticker} 不在 ${manifest.id} 的市场 ${explicit.id} 里`);
+          }
+          const defaulted = matches.length > 1 && manifest.defaultMarket !== undefined
+            ? entries.find((entry) => entry.id === manifest.defaultMarket)
+            : undefined;
+          const chosen = explicit ?? defaulted ?? matches[0];
+          if (chosen === undefined) {
             throw new FeedError('not-covered', `${query.ticker} 不在 ${manifest.id} 的任何市场里`);
           }
-          if (matches.length > 1) {
+          if (explicit === undefined && defaulted === undefined && matches.length > 1) {
             throw new FeedError('bad-args', `${query.ticker} 同时匹配 ${matches.length} 个市场，无法从旧接口确定`);
           }
-          const chosen = matches[0]!;
           const page = await history.fetch({
             series: {
               venue: manifest.id,
@@ -248,20 +304,5 @@ export function projectSource(manifest: VenueManifest): SourceRegistration {
       : { classifyError: (error: unknown) => classify(error) }),
   };
 
-  return {
-    descriptor: {
-      id: manifest.id,
-      label: manifest.display,
-      ...(manifest.description === undefined ? {} : { description: manifest.description }),
-      ...(manifest.icon === undefined ? {} : { icon: manifest.icon }),
-      ...(manifest.links === undefined ? {} : { links: manifest.links }),
-      ...(manifest.assetClass === undefined ? {} : { assetClass: manifest.assetClass }),
-      ...(manifest.marketType === undefined ? {} : { marketType: manifest.marketType }),
-      ...(manifest.order === undefined ? {} : { order: manifest.order }),
-      ...(manifest.dynamicScreen === true ? { dynamicScreen: true } : {}),
-      ...(manifest.defaultInstrument === undefined ? {} : { defaultInstrument: manifest.defaultInstrument }),
-      ...(manifest.aliases === undefined ? {} : { aliases: manifest.aliases }),
-    },
-    venue,
-  };
+  return { descriptor: descriptorOf(manifest), venue };
 }

@@ -59,6 +59,12 @@ export interface InvestRuntimeOptions {
    */
   readonly credentialsForExchange?: (root: string, venue: string)
     => Promise<Readonly<Record<string, string>> | undefined>;
+  /** 旧 venue id → 当前身份（manifest 的 `legacyVenues`），迁移期读用。 */
+  readonly legacyVenues?: () => Readonly<Record<string, {
+    readonly venue: string;
+    readonly market: string;
+    readonly symbolSuffix?: string;
+  }>>;
   /**
    * 按工作区根取落盘缓存实例。不给时这里按根自建一个 —— 但同一个根在进程里
    * 只应有**一份**写队列,所以有多个消费者(行情、NAV、盯盘)时由装配侧注入。
@@ -183,6 +189,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
         ...(options.credentialsForExchange === undefined ? {} : {
           credentialsForExchange: (venue: string) => options.credentialsForExchange!(root, venue),
         }),
+        ...(options.legacyVenues === undefined ? {} : { legacyVenues: options.legacyVenues }),
         lakeIndex: async ({ venue, marketType }) => {
           const reader = options.lake?.();
           if (reader?.instruments === undefined) return undefined;

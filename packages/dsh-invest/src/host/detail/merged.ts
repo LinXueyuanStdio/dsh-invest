@@ -1,7 +1,7 @@
 /**
- * 详情 provider 的只读合并视图：manifest detail 切面 + `provideDetail` 的额外 provider。
+ * 详情 provider 的只读合并视图（全部来自 manifest 的 detail 切面）。
  *
- * 没有直接注册表；extra 每次读时现取，因此 replace/dispose 立刻可见。
+ * 没有直接注册表；providers 每次读时现取，因此 replace/dispose 立刻可见。
  *
  * @module dsh-invest/host/detail/merged
  */
@@ -16,10 +16,10 @@ import {
 
 /** 构造参数。 */
 export interface MergedDetailOptions {
-  /** manifest 投影与 provideDetail 的 provider（每次读时现取）。 */
-  readonly extra: () => readonly DetailProvider[];
-  /** manifest 侧的版本号；replace 同 id 时签名也要变。 */
-  readonly extraRevision?: () => number;
+  /** manifest 投影的 provider（每次读时现取）。 */
+  readonly providers: () => readonly DetailProvider[];
+  /** 注册面版本号；replace 同 id 时签名也要变。 */
+  readonly revision?: () => number;
 }
 
 /** 一个 provider 的 wire 投影。 */
@@ -38,11 +38,11 @@ function infoOf(provider: DetailProvider): DetailProviderInfo {
  * @returns 只读目录。
  */
 export function createMergedDetailRegistry(options: MergedDetailOptions): InvestDetailsCatalog {
-  const { extra, extraRevision } = options;
+  const { providers, revision } = options;
 
   /** manifest 侧的 provider；同 id 直接报错，避免静默覆盖。 */
   const extras = (): readonly DetailProvider[] => {
-    const list = extra();
+    const list = providers();
     const seen = new Set<string>();
     for (const provider of list) {
       if (seen.has(provider.id)) {
@@ -75,8 +75,7 @@ export function createMergedDetailRegistry(options: MergedDetailOptions): Invest
     },
 
     signature() {
-      const revision = extraRevision?.() ?? 0;
-      return `${revision}:${extras().map((provider) => provider.id).join(',')}`;
+      return `${revision?.() ?? 0}:${extras().map((provider) => provider.id).join(',')}`;
     },
   };
 }

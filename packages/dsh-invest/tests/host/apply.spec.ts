@@ -402,7 +402,7 @@ describe('invest 注册面', () => {
     const fake = fakeCtx(false);
     apply(fake as never);
     const res = await callRoute(fake.routes, '/health');
-    expect(JSON.parse(res.body).hub).toEqual({ topics: [], slots: [] });
+    expect(JSON.parse(res.body).hub).toMatchObject({ topics: [], slots: [], upstreams: 0, retrying: 0 });
     fake.disposeAll();
   });
 

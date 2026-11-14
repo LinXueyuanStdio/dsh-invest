@@ -29,8 +29,8 @@ describe('projectExecution', () => {
       createIn,
     });
     expect(factories.map((factory) => factory.id)).toEqual([
-      'testnet:custom:spot', 'testnet:custom:linear-usdt',
-      'live:custom:spot', 'live:custom:linear-usdt',
+      'testnet:custom:spot', 'live:custom:spot',
+      'testnet:custom:linear-usdt', 'live:custom:linear-usdt',
     ]);
     factories[0]!.create({} as never);
     expect(createIn).toHaveBeenCalledWith('testnet', 'spot', {});

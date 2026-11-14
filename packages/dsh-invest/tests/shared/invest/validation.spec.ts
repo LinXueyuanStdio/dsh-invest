@@ -192,3 +192,24 @@ describe('validateManifest', () => {
     expect(codeOf(() => validateManifest(sampleManifest(), [{ id: 'sse', markets: ['etf'] }]))).toBe('duplicate-venue');
   });
 });
+
+describe('空 markets 的详情源', () => {
+  it('只有 detail 切面时允许空 markets', () => {
+    const manifest = sampleManifest({
+      markets: [],
+      facets: {
+        detail: {
+          caps: { sections: ['news'] },
+          accepts: () => true,
+          news: async () => ({ ok: true as const, data: { section: 'news' as const, items: [] }, asOf: 1 }),
+        },
+      },
+    });
+    expect(() => validateManifest(manifest)).not.toThrow();
+  });
+
+  it('空 markets 且没有 detail → invalid-manifest', () => {
+    expect(() => validateManifest(sampleManifest({ markets: [], facets: {} })))
+      .toThrow(/没有声明任何市场/);
+  });
+});

@@ -320,18 +320,19 @@
       <div class="table-wrap"><table>
         <thead><tr><th>设计点</th><th>状态</th><th>证据 / 缺口</th></tr></thead>
         <tbody>
-          <tr><td>§5.5 一个注册面 <code>ctx.invest.provideVenue(s)</code>；旧四张表删除、读面退成适配器</td><td>已落地</td><td><code>host/invest/runtime.ts</code>；<code>host/sources/runtime.ts</code> 只剩 <code>list/venues</code>；<code>grep investSources</code> 在 <code>src/</code> 与 <code>integrations/*/src</code> 为零</td></tr>
-          <tr><td>§5.2 一份 manifest + 七个可选切面，注册期 V1–V8</td><td>已落地</td><td><code>shared/invest/{manifest,validation}.ts</code>；<code>dsh-invest/testing</code> 的 12 条检查；provider 各自 <code>tests/conformance.spec.ts</code>（V1 现在会累积前一份 manifest）</td></tr>
-          <tr><td>§6 能力投影 <code>VenueCaps</code> + <code>supports()</code></td><td>部分</td><td>投影已进 <code>VenueInfo.caps</code> 并被 Hub/Router 的入口校验使用；<code>supports()</code> 仍无生产调用点（只有单测），UI 侧仍读旧反投影</td></tr>
-          <tr><td>§7 Hub：topic / slot / 0→1 / 1→0 宽限 / 单条重连链</td><td>已落地，本轮补了四处</td><td>并发同 <code>connKey</code> 只建一条连接；<code>driver.ready</code> 有 15s 上限；状态只广播给本连接上的 topic；venue 卸载会关它的 slot。按通道的 <code>idleGraceMs</code>、journal/coalesce 的生产消费方仍未接</td></tr>
-          <tr><td>§8 <code>/data/:venue/bars</code> 收进 Router 门面</td><td>部分</td><td><code>bars</code> 走 <code>createRouterBackedFeed</code>；<code>symbols/tickers/symbol/calendar</code> 仍直连 <code>HostFeed</code>；<code>query/coverage/open</code> 与三段存储路由未实现，四份单飞仍在 <code>host/feed</code></td></tr>
-          <tr><td>§9 消费面 <code>ctx.investMarket</code> + Remote journal/snapshot</td><td>未落地（已裁定暂缓）</td><td>按约束不引入 Typert/Cordis Remote；浏览器用 <code>/stream</code> 自定义帧，每 venue 一条 WS；浏览器现在会把 Hub 的 <code>retrying/down</code> 当 <code>connected=false</code> 回退轮询</td></tr>
-          <tr><td>§13.2 <code>/health</code> 的 stream/router/errors 形状</td><td>部分</td><td>已有 <code>invest</code>（venues/facets/detailProviders）与 <code>hub</code>（topics/slots）；缺 <code>clients/upstreams/retrying/coalesced/reconnects</code> 与 Router 命中计数</td></tr>
-          <tr><td>§15 I-01 一个交易所一个身份</td><td><strong>未落地（Binance）</strong></td><td><code>binance</code> / <code>binancefutures</code> / <code>binancecoinm</code> 仍是三个 venue（<code>binance-testnet</code> 是文档允许的独立上游）。合并需要用户手写 id 带市场轴：<code>parseInstrument</code> 现在只拆 <code>venue + symbol</code>（<code>identity.ts</code>），而 spot 与 USDM 同为 <code>BTCUSDT</code>，<code>Venue.bars</code> 会以 bad-args 拒绝。这是 §5.1 的签名与多市场现实冲突，不是一次改名</td></tr>
-          <tr><td>§15 I-04 provider 无生命周期</td><td>部分</td><td>Hub 侧没有定时器；但 binance detail（429 冷却/串行队列）、eastmoney detail（抖动睡眠）、longbridge throttle、binance futures 执行器仍有 <code>setTimeout/setInterval</code>，且是模块级/跨工作区状态。一致性套件是纯数据检查，<strong>无法</strong>用假时钟断言「没有遗留定时器」——本轮已把这句话从验收承诺改为代码审查项</td></tr>
-          <tr><td>§15 I-09 三段各一写者</td><td>部分</td><td>湖的写者仍是同步器；热读此前的 <code>Venue.lake</code> 在反投影后无人填写，对 manifest venue 全部失效。本轮补了 <code>facets.lake.map</code> → <code>Venue.lake</code>（binance spot/usdm、tencent、fmp、ccxt），无 map 的切面只回填不热读</td></tr>
-          <tr><td>§12.3 接入新交易所零核心改动</td><td>基本落地</td><td>provider 只 <code>import type</code> 核心 + <code>inject=['invest']</code>；例外是客户端仍硬编码 <code>HOST_VENUES</code>、<code>binancefutures</code> i18n 与交易账户特判，以及 three 个资讯源走 <code>provideDetail</code>（见下）</td></tr>
-          <tr><td>纯资讯 / 币种资料源（coindesk、theblock、coingecko）</td><td>文档缺口</td><td>文档说「RSS 源只有 detail」，但 V2 要求 <code>markets</code> 非空、detail caps 又没有市场轴，三者合起来写不出一份合法 manifest。实现用 <code>ctx.invest.provideDetail</code> 注册，能力表里没有它们的别名 —— 需要一次设计裁决</td></tr>
+          <tr><td>§5.5 一个注册面 <code>ctx.invest.provideVenue(s)</code>；消费面 <code>ctx.investMarket</code></td><td>已落地</td><td><code>host/invest/runtime.ts</code>；<code>provideInvest</code> 另提供冻结的 <code>investMarket</code>（只有 <code>venues/sources/revision</code>）；watchlist 已改读它；旧四张表只剩读适配器</td></tr>
+          <tr><td>§5.2 一份 manifest + 七个可选切面；markets 允许为空</td><td>已落地</td><td><code>shared/invest/{manifest,validation}.ts</code>：空 markets 只允许与 detail 同现；coindesk/theblock/coingecko 已是 detail-only manifest，<code>provideDetail</code> 已删除</td></tr>
+          <tr><td>§6 能力投影 <code>VenueCaps</code> + <code>supports()</code></td><td>部分</td><td>投影进 <code>VenueInfo.caps</code>；Hub 订阅前按 caps 校验通道/市场/周期；<code>supports()</code> 仍只在测试里调用，UI 改读 <code>markets/defaultMarket</code> 而不是 <code>marketType</code></td></tr>
+          <tr><td>§7 Hub：topic / slot / 0→1 / 1→0 宽限 / 单条重连链</td><td>已落地（含本轮收口）</td><td>并发同 connKey 只建一条连接；<code>driver.ready</code> 超时；状态只发给本连接 topic；venue 卸载关 slot；<code>/stream</code> 按 <code>bufferedAmount</code> 记背压；统计含 <code>upstreams/retrying/reconnects/coalesced/dropped</code>。按通道 <code>idleGraceMs</code> 与 journal 的生产消费方仍未接</td></tr>
+          <tr><td>§8 Router <code>query/coverage/open</code>、单飞、缺口</td><td>已落地</td><td><code>host/invest/router.ts</code>：query 带 <code>source/gaps/stale</code>，Router 内 single-flight + 计数；<code>coverage</code> 只读冷段；<code>open</code> 走 Hub；<code>/data/:venue/bars</code> 已改走 <code>router.query</code>；<code>/router/query|coverage</code> 已开。分段级「哪几段来自上游」仍只有 <code>source:'mixed'</code>，没有逐段标注</td></tr>
+          <tr><td>§9 消费面 <code>ctx.investMarket</code> + Remote journal/snapshot</td><td>部分</td><td>宿主消费面已落地；按约束不引入 Typert/Cordis Remote，浏览器仍用 <code>/stream</code> 自定义帧（每 venue 一条 WS），<code>/market</code> 只剩显式 opt-in</td></tr>
+          <tr><td>§13.2 <code>/health</code> 形状</td><td>已落地</td><td>新增 <code>venues:{count,facets}</code>、<code>stream:{clients,topics,slots,upstreams,retrying,coalesced,dropped,reconnects}</code>、<code>router:{hitLake,hitCache,upstream,singleFlight}</code>、<code>errors</code>（按数据面封闭码表）；<code>invest</code>/<code>hub</code> 保留一个版本周期</td></tr>
+          <tr><td>§15 I-01 一个交易所一个身份</td><td>已落地（Binance）</td><td><code>binance</code> 一个 manifest 三个市场（spot / linear-usdt / inverse-btc），ticker 用 <code>.P</code> 区分 USDⓈ-M；<code>binance-testnet</code> 是文档允许的独立上游；<code>legacyVenues</code> 把 <code>binancefutures</code>/<code>binancecoinm</code> 在 Feed/Directory/Stream 入口归一</td></tr>
+          <tr><td>§15 I-04 provider 无生命周期</td><td>部分</td><td>Hub 侧没有定时器；binance detail（429 冷却/串行队列）、eastmoney detail、longbridge throttle、binance 私有流执行器仍有 <code>setTimeout/setInterval</code> 与模块级状态。一致性套件是纯数据检查，无法用假时钟断言，验收仍是代码审查 + 定向用例</td></tr>
+          <tr><td>§15 I-09 三段各一写者</td><td>部分</td><td>湖热读通过 <code>facets.lake.map/maps</code> 恢复（含 Binance 三市场）；写者仍是湖同步器，Router 仍委托 HostFeed 合并冷/热/上游，尚未形成「冷/热/活各一写者」的物理分层</td></tr>
+          <tr><td>§12.3 接入新交易所零核心改动</td><td>基本落地</td><td>provider 只 <code>import type</code> 核心 + <code>inject=['invest']</code>；Binance 合并只改了 provider；客户端 <code>HOST_VENUES</code>/<code>binancefutures</code> i18n/账户特判已删。仍保留：离线兜底常量（watchlist 动态源默认 <code>binance</code>、候选 ticker）与 Binance 专属出口 IP 探针</td></tr>
+          <tr><td>纯资讯 / 币种资料源</td><td>已落地</td><td>空 markets + detail manifest；<code>describeVenue</code> 对详情源放行 markets 为空；<code>/health.details</code> 能看到它们</td></tr>
+          <tr><td><code>dsh-invest/testing</code> 类型面</td><td>已落地</td><td><code>tsconfig.dts.json</code> + <code>scripts/build-types.mjs</code> 产出 <code>lib/**/*.d.ts</code>；<code>exports["./testing"].types</code>；11 份 conformance 都改 <code>import … from 'dsh-invest/testing'</code></td></tr>
         </tbody>
       </table></div>
       <div class="callout callout--blue"><span class="label">怎么读这张表</span>标「已落地」的项有测试钉住；标「部分」的项是「接口在、消费方或边沿没齐」；标「未落地」的项不要按文档描述去假设行为。每次改动后更新这一节，而不是在正文里改口径。</div>
@@ -684,7 +685,7 @@ export interface VenueManifest {
   readonly description?: LocalizedText
   readonly icon?: PluginIcon
   readonly links?: readonly PluginLink[]
-  readonly markets: readonly MarketDecl[]         // 至少一个；marketKey 不得重复
+  readonly markets: readonly MarketDecl[]         // marketKey 不得重复；detail-only 源允许为空
   readonly facets: Facets
 }
 
@@ -706,7 +707,7 @@ export interface Facets {
   readonly execution?: ExecutionFacet             // 凭据、探针、执行器
   readonly detail?: DetailFacet                   // 标的详情（资讯/简况/盘口）
 }</code></pre>
-      <p class="small muted">七个切面是<strong>可选且不相交</strong>的：一个 REST 源通常只有 <code>catalog + history + snapshot</code>；一个交易所有 <code>history + stream + lake + execution</code>；RSS 源只有 <code>detail</code>。切面之间不共享状态，也不共享生命周期 —— 这正是它们不该被合成一张表的原因。</p>
+      <p class="small muted">七个切面是<strong>可选且不相交</strong>的：一个 REST 源通常只有 <code>catalog + history + snapshot</code>；一个交易所有 <code>history + stream + lake + execution</code>；RSS 源只有 <code>detail</code>（<code>markets: []</code>，因为 detail caps 没有市场轴）。切面之间不共享状态，也不共享生命周期 —— 这正是它们不该被合成一张表的原因。</p>
 
       <h3>5.3 切面：能力（数据）+ 行为（函数）+ 生命周期（由种类决定）</h3>
       
@@ -1360,6 +1361,7 @@ GET /dsh-invest/router/quote?instrument=BINANCE:BTCUSDT
   "errors": { "not-covered": 2, "rate-limited": 2, "upstream-error": 1 }
 }</code></pre>
       <div class="callout"><span class="label">只加字段不改形状</span><code>/health</code> 已经是三态回报（AGENTS.md），这里只增字段。<code>slots</code> 与 <code>upstreams</code> 分开报：前者是物理连接，后者是逻辑订阅 —— Hub 出问题时，两者比值就是第一个诊断信号。</div>
+      <div class="callout callout--amber"><span class="label">现状（2026-11）</span>四段都已落地；<code>invest</code> 与 <code>hub</code> 作为旧字段保留一个版本周期。偏差只有一处：<code>stream.upstreams</code> 是「还有 sink 的 slot 数」，物理连接看 <code>slots</code>。逐段来源见 <a href="#landing">§00a</a>。</div>
     </section>
 
     <section class="section" id="decisions">

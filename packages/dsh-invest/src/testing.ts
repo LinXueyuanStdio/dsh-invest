@@ -22,6 +22,8 @@ import { marketKey, type MarketKey } from './shared/invest/identity.ts';
 import type { Facets, VenueManifest } from './shared/invest/manifest.ts';
 import { velaTimeframe } from './shared/invest/timeframe.ts';
 import { validateManifest, type ExistingVenue } from './shared/invest/validation.ts';
+
+export type { ExistingVenue } from './shared/invest/validation.ts';
 import { sanitizePluginIcon } from './shared/sources.ts';
 
 /** 一条一致性检查。 */
@@ -94,9 +96,11 @@ export function describeVenue(
   });
 
   checks.push({
-    name: 'markets 非空、marketKey 可重现且不重复',
+    name: 'markets 合法（详情源允许为空）、marketKey 可重现且不重复',
     run() {
-      if (manifest.markets.length === 0) fail(manifest, 'markets 不能为空');
+      if (manifest.markets.length === 0 && manifest.facets.detail === undefined) {
+        fail(manifest, 'markets 为空时必须提供 detail 切面');
+      }
       const keys = marketKeysOf(manifest);
       const unique = new Set(keys);
       if (unique.size !== keys.length) fail(manifest, `marketKey 重复：${keys.join(' / ')}`);
@@ -200,7 +204,9 @@ export function describeVenue(
       const readable = new Set<MarketKey>(history === undefined
         ? []
         : (history.caps.markets ?? marketKeysOf(manifest)));
+      const exempt = new Set<MarketKey>(lake.caps.backfillOnlyMarkets ?? []);
       for (const market of lake.caps.markets) {
+        if (exempt.has(market)) continue;
         if (!readable.has(market)) fail(manifest, `lake 市场 '${market}' 没有 history，也没声明 backfillOnly`);
       }
     },
@@ -220,9 +226,9 @@ export function describeVenue(
       if (!Array.isArray(adapter.executorIds)) fail(manifest, 'adapter.executorIds 必须是数组');
       const suffix = marketKeysOf(manifest)[0]!;
       const projected = execution.perMarket === true
-        ? execution.caps.modes.flatMap((mode) => execution.caps.markets.map((market) =>
+        ? execution.caps.markets.flatMap((market) => (execution.modesFor?.(market) ?? execution.caps.modes).map((mode) =>
           execution.executorId?.(mode, market) ?? `${mode}:${manifest.id}:${market}`))
-        : execution.caps.modes.map((mode) =>
+        : (execution.modesFor?.(suffix) ?? execution.caps.modes).map((mode) =>
           execution.executorId?.(mode, suffix) ?? `${mode}:${manifest.id}:${suffix}`);
       for (const id of projected) {
         if (!adapter.executorIds.includes(id)) fail(manifest, `executor '${id}' 没有被 adapter 声明`);

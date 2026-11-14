@@ -226,12 +226,18 @@ value-import 都会把核心打进子插件产物（两份注册表），构建�
 
 ```ts
 import { describe, it } from 'vitest';
-import { describeVenue } from 'dsh-invest/testing';
+import { describeVenue, type ExistingVenue } from 'dsh-invest/testing';
 
+const existing: ExistingVenue[] = [];
 for (const manifest of myManifests()) {
-  for (const check of describeVenue(manifest)) it(check.name, check.run);
+  const known = [...existing];
+  for (const check of describeVenue(manifest, { existing: known })) it(check.name, check.run);
+  existing.push({ id: manifest.id, markets: [] });
 }
 ```
+
+子导出自带类型（`lib/testing.d.ts`），provider 的 `tsconfig` 不需要再把核心源码目录
+当类型 ABI。传 `existing` 才会检查跨 manifest 撞 id（V1）。
 
 `describeVenue(manifest)` 返回 12 条独立检查：注册期校验（V1–V7）、marketKey、
 caps ⊆ markets、history 周期、stream `connKey`/`unwatch`、detail sections、

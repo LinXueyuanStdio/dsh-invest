@@ -208,12 +208,23 @@ export interface DetailCaps {
 }
 
 /** 标的详情切面：一个 venue 的新闻/简况/盘口。 */
+/**
+ * 详情切面认领的标的。
+ *
+ * 没有 family/contract：详情通常只按 `venue + symbol` 决定（资讯源甚至只看 venue）。
+ * 用 `InstrumentRef` 会逼 provider 猜市场，而详情切面的 caps 本来就没有市场轴。
+ */
+export interface DetailTarget {
+  readonly venue: string;
+  readonly symbol: string;
+}
+
 export interface DetailFacet {
   readonly caps: DetailCaps;
   /** 同一 section 多个 provider 时的排序，小的先；缺省 100。 */
   readonly priority?: number;
   /** 纯函数；抛错按 false。 */
-  accepts(ref: InstrumentRef): boolean;
+  accepts(ref: DetailTarget): boolean;
   news?(q: DetailQuery, ports: DetailPorts): Promise<DetailResult<NewsFeed>>;
   profile?(q: DetailQuery, ports: DetailPorts): Promise<DetailResult<ProfileDocument>>;
   depth?(q: DetailQuery, ports: DetailPorts): Promise<DetailResult<DepthSnapshot>>;
@@ -236,6 +247,18 @@ export interface LakeCaps {
    * 只有确实只采集不读的场景才该打开；它让 V7（lake ⊆ history）放行。
    */
   readonly backfillOnly?: boolean;
+  /** 只对这些市场豁免 V7（多市场切面里只有部分市场没有公开历史）。 */
+  readonly backfillOnlyMarkets?: readonly MarketKey[];
+}
+
+/** 一个市场在湖里的读身份。 */
+export interface LakeMap {
+  /** 湖驱动的 id（`VenueDriver.id`）。 */
+  readonly venue: string;
+  /** 湖里的 marketType（`VenueDriver.marketTypes` 的成员）。 */
+  readonly marketType: string;
+  /** 行情面 ticker → 湖里的 symbol；缺省原样。 */
+  readonly ticker?: (ticker: string) => string;
 }
 
 /** 长任务切面：`create()` 返回一个驱动，生命周期归湖同步器。 */
@@ -252,14 +275,9 @@ export interface LakeFacet {
    * `Venue` 还没有市场轴,所以一个 manifest 只允许一个映射 —— 多市场 manifest
    * 要等多市场 `Venue` 落地后再扩。
    */
-  readonly map?: {
-    /** 湖驱动的 id（`VenueDriver.id`）。 */
-    readonly venue: string;
-    /** 湖里的 marketType（`VenueDriver.marketTypes` 的成员）。 */
-    readonly marketType: string;
-    /** 行情面 ticker → 湖里的 symbol；缺省原样。 */
-    readonly ticker?: (ticker: string) => string;
-  };
+  readonly map?: LakeMap;
+  /** 多市场切面：每个市场一份湖身份（与 `map` 二选一）。 */
+  readonly maps?: Readonly<Record<MarketKey, LakeMap>>;
 }
 
 /** 执行面支持的方法。 */
@@ -284,6 +302,14 @@ export interface ExecutionFacet {
   readonly executorId?: (mode: ExecutionMode, market: MarketKey) => string;
   /** 一个切面按 market 拆多个执行器（CCXT 这种一 venue 多市场的源）。 */
   readonly perMarket?: boolean;
+  /**
+   * 某个市场真正支持的模式；缺省 = `caps.modes`。
+   *
+   * 契约是「caps 是注册期数据」，所以这里只能返回静态集合，不能看设置/探测结果。
+   * 多市场 manifest 里模式常常不同（Binance 的 COIN-M 没有 paper），用全局
+   * `caps.modes` 会投影出点不动的执行器。
+   */
+  readonly modesFor?: (market: MarketKey) => readonly ExecutionMode[];
   create?(mode: ExecutionMode, scope: ExecutorScope): TradingExecutor;
   /** `perMarket: true` 时使用；market 是 caps.markets 里的规范键。 */
   createIn?(mode: ExecutionMode, market: MarketKey, scope: ExecutorScope): TradingExecutor;
@@ -315,7 +341,27 @@ export interface VenueManifest {
   readonly dynamicScreen?: boolean;
   readonly defaultInstrument?: string;
   readonly aliases?: readonly string[];
+  /**
+   * 旧 venue id → 本 manifest 的某个市场。
+   *
+   * 只用于**迁移**：图表/自选里已经存下的 `BINANCEFUTURES:BTCUSDT` 这类字符串
+   * 不能因为合并身份就变成 not-covered。`symbolSuffix` 是旧 ticker 在新市场里的
+   * 后缀（Binance USDⓈ-M 用 `.P` 与现货区分）。
+   */
+  readonly legacyVenues?: Readonly<Record<string, {
+    readonly market: MarketKey;
+    readonly symbolSuffix?: string;
+  }>>;
+  /** 未限定市场时用哪个市场解析 `VENUE:TICKER`；缺省 = 唯一匹配（多匹配则 bad-args）。 */
+  readonly defaultMarket?: MarketKey;
   /** 至少一个；`marketKey()` 不得重复。 */
+  /**
+   * 声明的市场；`marketKey` 不得重复。
+   *
+   * **允许为空**：只提供 `detail` 的源（RSS / 币种资料）没有市场轴，硬塞一个假市场
+   * 会把「不知道」写成「知道」。空 markets 只允许与 `detail` 切面同时出现，
+   * 且不允许任何带市场轴的切面（见 `validation.ts`）。
+   */
   readonly markets: readonly MarketDecl[];
   readonly facets: Facets;
 }

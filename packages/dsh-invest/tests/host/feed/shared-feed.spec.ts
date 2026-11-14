@@ -283,3 +283,82 @@ describe('session 在共享层', () => {
     expect(writes).toHaveLength(0);
   });
 });
+
+describe('共享层的来源计数（给 Router 算 source）', () => {
+  it('湖整段覆盖 → 只记 lake', async () => {
+    const { calls, inner } = fakeInner();
+    const lake = {
+      ensure: async () => ({ complete: true, missing: [] }),
+      readSeries: async () => [{ eventTime: 60_000, open: 1, high: 1, low: 1, close: 1 }],
+      coverage: async () => undefined,
+      record: async () => undefined,
+    };
+    const feed = createSharedFeed({ inner, lake: () => lake as never, now: () => 200_000 });
+    const result = await feed.bars({ ...QUERY, from: 60_000, to: 120_000, limit: 10 });
+    expect(calls).toHaveLength(0);
+    expect(result.sources).toEqual({ lake: 1, cache: 0, upstream: 0 });
+  });
+
+  it('湖只覆盖一部分 → 补取的那几根按内层归属记 upstream（混合）', async () => {
+    const lakeRows = [{ eventTime: 60_000, open: 1, high: 1, low: 1, close: 1 }];
+    const { inner } = fakeInner([{ time: 120_000, open: 1, high: 1, low: 1, close: 2 }]);
+    const lake = {
+      ensure: async () => ({ complete: true, missing: [] }),
+      readSeries: async () => lakeRows,
+      coverage: async () => undefined,
+      record: async () => undefined,
+    };
+    const feed = createSharedFeed({ inner, lake: () => lake as never, now: () => 200_000 });
+    const result = await feed.bars({ ...QUERY, from: 60_000, to: 180_000, limit: 3 });
+    expect(result.sources).toEqual({ lake: 1, cache: 0, upstream: 1 });
+  });
+
+  it('内存窗口命中 → 记 cache；完全走上游 → 记 upstream', async () => {
+    let now = 10_000;
+    const { inner } = fakeInner([{ time: 9_940, open: 1, high: 2, low: 1, close: 1.5 }]);
+    const feed = createSharedFeed({ inner, lake: () => undefined, now: () => now });
+    const first = await feed.bars({ ...QUERY, limit: 2 });
+    expect(first.sources).toEqual({ lake: 0, cache: 0, upstream: 1 });
+    now = 12_000;
+    const second = await feed.bars({ ...QUERY, limit: 2 });
+    expect(second.sources).toEqual({ lake: 0, cache: 1, upstream: 0 });
+  });
+});
+
+describe('共享层的冷段覆盖（只读湖、不写盘）', () => {
+  it('按湖里实际的 bar 回答 complete/bars/gaps，且不写盘', async () => {
+    let recorded = 0;
+    let innerCalls = 0;
+    const inner = {
+      bars: async () => { innerCalls += 1; return { bars: [], asOf: 1 }; },
+      symbols: async () => ({ symbols: [], asOf: 0 }),
+      venues: [VENUE],
+    } as unknown as HostFeed;
+    const lake = {
+      ensure: async () => ({ complete: true, missing: [] }),
+      readSeries: async () => [{ eventTime: 60_000, open: 1, high: 1, low: 1, close: 1 }],
+      coverage: async () => undefined,
+      record: async () => { recorded += 1; },
+      touch: async () => { recorded += 1; },
+    };
+    const feed = createSharedFeed({ inner, lake: () => lake as never, now: () => 200_000 });
+    const result = await feed.coverage!({
+      venue: 'binancefutures', ticker: 'BTCUSDT', timeframe: '1', from: 0, to: 180_000,
+    });
+    expect(result).toEqual({
+      complete: false,
+      bars: 1,
+      gaps: [{ from: 60_000, to: 180_000 }],
+    });
+    expect(innerCalls).toBe(0);
+    expect(recorded).toBe(0);
+  });
+
+  it('没有湖（或 venue 没有湖映射）时报零覆盖，而不是抛出', async () => {
+    const { inner } = fakeInner();
+    const noLake = createSharedFeed({ inner, lake: () => undefined });
+    await expect(noLake.coverage!({
+      venue: 'binancefutures', ticker: 'BTCUSDT', timeframe: '1', from: 0, to: 100,
+    })).resolves.toEqual({ complete: false, bars: 0, gaps: [{ from: 0, to: 100 }] });
+  });
+});

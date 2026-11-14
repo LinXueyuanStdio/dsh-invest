@@ -22,15 +22,10 @@ export function projectDetail(manifest: VenueManifest, facet: DetailFacet): Deta
     label: manifest.display,
     priority: facet.priority ?? 100,
     accepts: (ref) => {
-      const [market] = manifest.markets;
-      if (market === undefined) return false;
       try {
-        return facet.accepts({
-          venue: manifest.id,
-          family: market.family,
-          ...(market.contract === undefined ? {} : { contract: market.contract }),
-          symbol: ref.ticker,
-        });
+        // 详情切面认领的是「目标标的」，不是「manifest 自己的市场」：资讯源可以
+        // 同时服务多个 venue（空 markets 的 manifest 正是这么用的）。
+        return facet.accepts({ venue: ref.venue, symbol: ref.ticker });
       } catch {
         return false;
       }
