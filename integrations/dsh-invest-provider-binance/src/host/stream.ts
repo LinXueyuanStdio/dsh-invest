@@ -1,13 +1,26 @@
 /**
  * Binance 现货 / 测试网 / 永续的 WebSocket 推送描述。
  *
- * 与 `venue.ts` 同一条纪律:核心只保留「推送描述」这个契约(`VenueStream`)与
- * 连接/重连/轮询回退的通用实现,频道怎么拼、帧怎么读留在本包。
+ * 与 `venue.ts` 同一条纪律:核心只保留 Hub 的 `ConnectionDriver`；旧 `VenueStream` 已删除，这里保留本包的频道素材,频道怎么拼、帧怎么读留在本包。
  *
  * @module dsh-invest-provider-binance/host/stream
  */
 
-import type { FeedBar, VenueStream } from 'dsh-invest';
+import type { FeedBar } from 'dsh-invest';
+
+/** Binance 自己的频道描述（核心的 VenueStream 已删除；这里只是本包的建连素材）。 */
+export interface BinanceStream {
+  readonly id: string;
+  url(query: { readonly ticker: string; readonly timeframe: string }): string | undefined;
+  parse(payload: unknown): StreamBar[];
+  readonly batch?: {
+    channel(query: { readonly ticker: string; readonly timeframe: string }): string | undefined;
+    url(channels: readonly string[]): string | undefined;
+    subscribe(channels: readonly string[]): unknown;
+    unsubscribe(channels: readonly string[]): unknown;
+    channelOf(payload: unknown): string | undefined;
+  };
+}
 
 /** 上游帧解析结果(与核心 `StreamBar` 同形)。 */
 export interface StreamBar {
@@ -91,7 +104,7 @@ export function parseBinanceFrame(payload: unknown): StreamBar[] {
  * @param origin - WebSocket origin(不含 `/ws`)。
  * @param path - 频道路径前缀;现货与永续都是 `/ws`。
  */
-export function binanceStream(id: string, origin: string, path = '/ws'): VenueStream {
+export function binanceStream(id: string, origin: string, path = '/ws'): BinanceStream {
   /** 一条 kline 频道的名字(不含 URL);周期不支持时 undefined。 */
   const klineChannel = (query: { readonly ticker: string; readonly timeframe: string }): string | undefined => {
     const interval = BINANCE_STREAM_INTERVALS[query.timeframe];
@@ -142,7 +155,7 @@ function nextControlId(): number {
 }
 
 /** 三个 Binance venue 的推送描述。 */
-export function binanceStreams(): VenueStream[] {
+export function binanceStreams(): BinanceStream[] {
   return [
     binanceStream('binance', 'wss://data-stream.binance.vision'),
     binanceStream('binance-testnet', 'wss://stream.testnet.binance.vision'),
