@@ -10,7 +10,7 @@
 import { shouldPollNow } from '../panel-visibility.ts';
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { Menu, MenuItemButton, Toast } from '@deepseek-ai/dsh-client-ui-primitives';
-import { Bitcoin, CalendarDays, ChevronDown, Copy, FolderOpen, Gauge, Landmark, Play, Receipt, Square, TrendingDown, TrendingUp, Wallet } from 'lucide-react';
+import { CalendarDays, ChevronDown, Copy, FolderOpen, Gauge, Landmark, Play, Receipt, Square, TrendingDown, TrendingUp, Wallet } from 'lucide-react';
 import { accountIdOfRun, accountIdsOfRun, riskLimitsOf, type AccountSummary, type EquityPoint, type HoldingView, type TradingAccount, type TradingRun, type TriggerSpec, type TriggerState } from '../../shared/trading/index.ts';
 import type { BacktestEngineInfo } from '../../shared/backtest/engines.ts';
 import type { Translate } from '../i18n.ts';
@@ -125,8 +125,10 @@ function manualClientOrderId(at: number): string {
 function executorEngineLabel(t: Translate, executorId: string | undefined): string | undefined {
   if (executorId === undefined || executorId === '') return undefined;
   if (executorId === 'paper' || executorId.startsWith('paper:')) return t('trading.provider.name.paper');
-  if (executorId === 'binance') return t('trading.provider.name.binance');
-  return executorId;
+  // 已知执行器的名字来自字典;未知 id 原样保留(客户端不认识具体交易所)。
+  const key = `trading.provider.name.${executorId}`;
+  const translated = t(key);
+  return translated === key ? executorId : translated;
 }
 
 /** Run 页的四个明细页签。 */
@@ -1782,7 +1784,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                       const meta = accountVenue(t, executorOf(item));
                       return (
                         <MenuItemButton data-testid={`run-account-option-${item.id}`} key={item.id} onSelect={() => { setAccountViewId(item.id); setAccountMenuOpen(false); }}>
-                          {accountOption(item.id, meta.label, item.executorId.toLowerCase().includes('binance') ? <Bitcoin size={13} aria-hidden="true" /> : <Landmark size={13} aria-hidden="true" />, accountFacts[item.id])}
+                          {accountOption(item.id, meta.label, <Landmark size={13} aria-hidden="true" />, accountFacts[item.id])}
                         </MenuItemButton>
                       );
                     })}

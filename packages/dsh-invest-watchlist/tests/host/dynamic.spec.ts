@@ -323,6 +323,34 @@ describe('动态路由', () => {
     expect(commits).toHaveLength(1);
   });
 
+  it('缺 sources 时拒绝,不替用户挑一个默认源', async () => {
+    const res = response();
+    const { sources: _omit, ...withoutSources } = input;
+    await dynamicRoute.handleDynamicRoute(
+      bodyRequest(withoutSources),
+      res.res,
+      { service: fakeService().service, llm: fakeLlm('{"symbols":[]}'), sources: SOURCES, sessions: { get: () => ({ header: { cwd: '/w' } }) } },
+    );
+    expect(res.captured.status).toBe(400);
+    expect(res.captured.body).toMatchObject({ code: 'bad-args' });
+  });
+
+  it('空注册表给可读错误(不是默认一个源)', async () => {
+    const res = response();
+    await dynamicRoute.handleDynamicRoute(
+      bodyRequest(input),
+      res.res,
+      {
+        service: fakeService().service,
+        llm: fakeLlm('{"symbols":[]}'),
+        sources: { list: () => [] },
+        sessions: { get: () => ({ header: { cwd: '/w' } }) },
+      },
+    );
+    expect(res.captured.status).toBe(400);
+    expect(res.captured.body).toMatchObject({ code: 'bad-args', message: '没有可用的动态数据源' });
+  });
+
   it('错误 body / 方法 / 无模型', async () => {
     let res = response();
     await dynamicRoute.handleDynamicRoute(bodyRequest({ prompt: 1 }, '/dsh-invest-watchlist/dynamic/create'), res.res, {

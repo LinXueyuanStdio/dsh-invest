@@ -11,6 +11,10 @@ import { flush, mount } from './helpers/kit.ts';
 const t: Translate = (key, vars) => interpolate(DICT_EN[key as keyof typeof DICT_EN] ?? String(key), vars);
 
 const api = {
+  symbols: async (venue: string) => venue === 'binance'
+    ? [{ ticker: 'BTCUSDT', description: 'BTC / USDT' }]
+    : [],
+  tickers: async () => [],
   quotes: async () => ({
     ok: true,
     quotes: [{ instrumentId: 'binance:BTCUSDT', price: 100, pct: 1, amount: 5, name: 'Bitcoin' }],
@@ -72,11 +76,13 @@ describe('动态分组弹窗', () => {
     expect(view.text()).toContain('Market data is loaded when you create the group');
     const binance = view.query('[data-testid="dynamic-source-binance"]') as HTMLInputElement;
     const coinbase = view.query('[data-testid="dynamic-source-coinbase"]') as HTMLInputElement;
-    expect(binance.checked).toBe(true);
+    // 没有默认源:不勾就不发 create。
+    expect(binance.checked).toBe(false);
     expect(coinbase.checked).toBe(false);
     expect(binance.closest('label')?.textContent).toContain('SPOT');
     expect((view.query('[data-testid="dynamic-source-hyperliquid"]') as HTMLInputElement)
       .closest('label')?.textContent).toContain('PERP');
+    await flush(() => binance.click());
     await flush(() => coinbase.click());
 
     await flush(async () => {
@@ -109,6 +115,37 @@ describe('动态分组弹窗', () => {
       candidates: [expect.objectContaining({ instrumentId: 'binance:BTCUSDT' })],
     }));
     expect(tokens).toContain('g-new');
+    view.unmount();
+  });
+
+  it('给已有动态分组重新选源时走 run,不新建分组', async () => {
+    const run = vi.fn(async () => ({ ok: true as const, groupId: 'g-old' }));
+    const updated: string[] = [];
+    const view = mount(
+      <DynamicGroupDialog
+        t={t}
+        api={api}
+        dynamicApi={dynamicApi({ run })}
+        scope="workspace"
+        group={{
+          id: 'g-old', name: '老分组', prompt: 'top volume', provider: 'p2', model: 'm2',
+          autoRefresh: false, intervalSec: 3600, sources: [],
+        }}
+        onCreated={() => {}}
+        onUpdated={(id) => updated.push(id)}
+        onClose={() => {}}
+      />,
+    );
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    // 历史分组没有 sources:不预勾任何源,由用户重新选。
+    expect((view.query('[data-testid="dynamic-source-binance"]') as HTMLInputElement).checked).toBe(false);
+    expect((view.query('[data-testid="dynamic-prompt"]') as HTMLTextAreaElement).value).toBe('top volume');
+    await flush(() => (view.query('[data-testid="dynamic-source-binance"]') as HTMLInputElement).click());
+    await flush(async () => {});
+    (view.query('[data-testid="dynamic-create"]') as HTMLButtonElement).click();
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 500)); });
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ groupId: 'g-old', sources: ['binance'] }));
+    expect(updated).toContain('g-old');
     view.unmount();
   });
 
@@ -148,10 +185,28 @@ describe('动态分组弹窗', () => {
     const prompt = view.query('[data-testid="dynamic-prompt"]') as HTMLTextAreaElement;
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(prompt, 'top volume');
     prompt.dispatchEvent(new Event('input', { bubbles: true }));
+    await flush(() => { (view.query('[data-testid="dynamic-source-binance"]') as HTMLInputElement).click(); });
     await flush(async () => {});
     (view.query('[data-testid="dynamic-create"]') as HTMLButtonElement).click();
     await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(create).toHaveBeenCalledWith(expect.not.objectContaining({ name: expect.anything() }));
+    view.unmount();
+  });
+
+  it('注册表为空时是空态,创建按钮禁用', async () => {
+    const view = mount(
+      <DynamicGroupDialog
+        t={t}
+        api={api}
+        dynamicApi={dynamicApi({ sources: async () => ({ ok: true, sources: [] }) })}
+        scope="workspace"
+        onCreated={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(view.text()).toContain(t('dynamic.noSources'));
+    expect((view.query('[data-testid="dynamic-create"]') as HTMLButtonElement).disabled).toBe(true);
     view.unmount();
   });
 
@@ -182,6 +237,7 @@ describe('动态分组弹窗', () => {
       />,
     );
     await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    await flush(() => { (view2.query('[data-testid="dynamic-source-binance"]') as HTMLInputElement).click(); });
     (view2.query('[data-testid="dynamic-create"]') as HTMLButtonElement).click();
     await flush(async () => {});
     expect(view2.text()).toContain('Enter a screen prompt.');

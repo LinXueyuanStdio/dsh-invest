@@ -200,18 +200,14 @@ function normalizeInput(raw: unknown, allowed: readonly string[]): { input: Dyna
   const model = typeof body.model === 'string' ? body.model.trim() : '';
   if (provider === '' || model === '') return { error: 'provider/model 不能为空' };
   if (allowed.length === 0) return { error: '没有可用的动态数据源' };
-  let sources: string[];
-  if (body.sources === undefined) {
-    sources = [allowed[0]!];
-  } else {
-    if (!Array.isArray(body.sources) || body.sources.length === 0 || body.sources.length > 8) {
-      return { error: 'sources 必须是 1..8 个数据源' };
-    }
-    if (body.sources.some((one) => typeof one !== 'string' || !allowed.includes(one))) {
-      return { error: 'sources 包含未注册或不支持动态选股的数据源' };
-    }
-    sources = [...new Set(body.sources as string[])];
+  // 没有默认数据源:历史分组缺 sources 时由客户端显示空态并让用户重选。
+  if (!Array.isArray(body.sources) || body.sources.length === 0 || body.sources.length > 8) {
+    return { error: 'sources 必须是 1..8 个数据源' };
   }
+  if (body.sources.some((one) => typeof one !== 'string' || !allowed.includes(one))) {
+    return { error: 'sources 包含未注册或不支持动态选股的数据源' };
+  }
+  const sources = [...new Set(body.sources as string[])];
   if (typeof body.autoRefresh !== 'boolean') return { error: 'autoRefresh 必须是布尔值' };
   const intervalSec = typeof body.intervalSec === 'number' && Number.isFinite(body.intervalSec)
     ? Math.floor(body.intervalSec)

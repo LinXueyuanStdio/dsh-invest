@@ -4,8 +4,8 @@
  * ## 交易所是注册表,不是 if/else
  *
  * 表单的交易所下拉、模式、凭据字段与能力目录都来自 `GET /trading/exchanges` 的
- * `exchanges` 投影;核心只内置 Binance,应用层插件通过 `execution 切面` 注册
- * 自己的适配器。组件不知道任何交易所协议。
+ * `exchanges` 投影;核心不认识任何交易所品牌,应用层插件通过 `execution 切面`
+ * 注册自己的适配器。组件不知道任何交易所协议。
  *
  * ## 为什么没有「编辑账户卡」
  *
@@ -17,7 +17,7 @@
  */
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactElement } from 'react';
-import { Bitcoin, Check, CircleAlert, CircleCheck, Landmark, Loader2, Lock, Plus, RefreshCw, ShieldAlert, Trash2 } from 'lucide-react';
+import { Check, CircleAlert, CircleCheck, Landmark, Loader2, Lock, Plus, RefreshCw, ShieldAlert, Trash2 } from 'lucide-react';
 import { describeError } from '../../shared/errors.ts';
 import {
   exchangeMarketKind,
@@ -33,7 +33,6 @@ import type {
 import type { TradingAccount } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import type { ExchangeProbeDetails, TradingApi } from '../trading-api.ts';
-import { EgressIpPanel } from './egress-ip-panel.tsx';
 
 /** 入参。 */
 export interface ExchangeConnectionsProps {
@@ -58,20 +57,13 @@ type ProbeState =
   | { readonly kind: 'failed'; readonly capabilities: readonly ExchangeCapabilitySettings[]; readonly message: string }
   | { readonly kind: 'done'; readonly capabilities: readonly ExchangeCapabilitySettings[] };
 
-/** 已知能力的字典 key 后缀(核心 Binance);插件能力用目录里的 label。 */
+/** 已知能力的通用字典 key 后缀;目录里带了 label 时优先用 label。 */
 const CAPABILITY_KEY: Record<string, string> = {
   'spot-data': 'spotData',
   'futures-data': 'futuresData',
   'spot-account': 'spotAccount',
   'futures-account': 'futuresAccount',
 };
-
-/** 已知交易所的品牌图标;未知交易所用通用图标。 */
-function ExchangeIcon({ exchangeId, size = 16 }: { exchangeId: string; size?: number }): ReactElement {
-  return exchangeId === 'binance'
-    ? <Bitcoin size={size} aria-hidden="true" />
-    : <Landmark size={size} aria-hidden="true" />;
-}
 
 /** 把宿主的失败码折成一句界面语言的话。 */
 function exchangeErrorText(t: Translate, failure: unknown): string {
@@ -82,10 +74,9 @@ function exchangeErrorText(t: Translate, failure: unknown): string {
   return message;
 }
 
-/** 能力的展示名:核心 Binance 能力走字典,插件能力用目录 label。 */
-function capabilityLabel(t: Translate, capability: { id: string; label?: string }, exchangeId?: string): string {
-  // 插件可能复用 `spot-data` 这类 id;非 Binance 交易所优先用适配器自己的 label。
-  if (capability.label !== undefined && exchangeId !== undefined && exchangeId !== 'binance') return capability.label;
+/** 能力的展示名:目录里的 label 优先,通用能力 id 才走字典。 */
+function capabilityLabel(t: Translate, capability: { id: string; label?: string }): string {
+  if (capability.label !== undefined) return capability.label;
   const key = CAPABILITY_KEY[capability.id];
   if (key !== undefined) {
     const translated = t(`prefs.exchange.capability.${key}`);
@@ -113,12 +104,11 @@ function capabilityStateLabel(t: Translate, capability: ExchangeCapabilitySettin
 }
 
 /** 一个能力行。 */
-function CapabilityRow({ t, descriptor, capability, probing, exchangeId }: {
+function CapabilityRow({ t, descriptor, capability, probing }: {
   t: Translate;
   descriptor: ExchangeCapabilityDescriptor;
   capability?: ExchangeCapabilitySettings;
   probing: boolean;
-  exchangeId?: string;
 }): ReactElement {
   const available = capability?.available === true;
   return (
@@ -130,7 +120,7 @@ function CapabilityRow({ t, descriptor, capability, probing, exchangeId }: {
             ? <CircleCheck size={13} />
             : <CircleAlert size={13} />}
       </span>
-      <span className="dsh-invest-exchange-capability-name">{capabilityLabel(t, descriptor, exchangeId)}</span>
+      <span className="dsh-invest-exchange-capability-name">{capabilityLabel(t, descriptor)}</span>
       <span className="dsh-invest-exchange-capability-state">{capabilityStateLabel(t, capability, probing)}</span>
       {capability?.message === undefined || capability.available ? null : (
         <span className="dsh-invest-exchange-capability-message" title={capability.message}>{capability.message}</span>
@@ -426,9 +416,7 @@ export function ExchangeConnections({ t, api, sources, onCardsChanged }: Exchang
               </label>
             ) : null}
           </div>
-          {proxyMode === 'custom'
-            ? <p className="dsh-invest-dialog-hint">{t('prefs.exchange.customProxyEgress')}</p>
-            : <EgressIpPanel t={t} {...(api === undefined ? {} : { api })} />}
+          <p className="dsh-invest-dialog-hint">{t('prefs.exchange.customProxyEgress')}</p>
           <p className="dsh-invest-exchange-security"><ShieldAlert size={12} aria-hidden="true" /> {t('prefs.exchange.security')}</p>
           <div className="dsh-invest-dialog-actions">
             <button data-testid="exchange-probe" type="submit" className="dsh-invest-dialog-button dsh-invest-dialog-primary" disabled={!canSubmit}>
@@ -461,7 +449,6 @@ export function ExchangeConnections({ t, api, sources, onCardsChanged }: Exchang
                     descriptor={descriptor}
                     capability={probing ? undefined : probeCapabilities.find((item) => item.id === descriptor.id)}
                     probing={probing}
-                    exchangeId={selected?.id}
                   />
                 ))}
               </ul>
@@ -498,7 +485,7 @@ export function ExchangeConnections({ t, api, sources, onCardsChanged }: Exchang
           <section key={connection.id} className="dsh-invest-exchange-card" data-testid={`exchange-${connection.id}`}>
             <header className="dsh-invest-exchange-card-head">
               <span className="dsh-invest-exchange-card-main">
-                <span className="dsh-invest-exchange-card-icon"><ExchangeIcon exchangeId={connection.exchangeId} /></span>
+                <span className="dsh-invest-exchange-card-icon"><Landmark size={16} aria-hidden="true" /></span>
                 <span className="dsh-invest-exchange-card-title">
                   <span className="dsh-invest-exchange-card-name">{connection.label}</span>
                   <span className="dsh-invest-trade-muted">
@@ -558,7 +545,6 @@ export function ExchangeConnections({ t, api, sources, onCardsChanged }: Exchang
                     }}
                     capability={capability}
                     probing={false}
-                    exchangeId={connection.exchangeId}
                   />
                 );
               })}

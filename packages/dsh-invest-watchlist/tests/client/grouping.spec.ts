@@ -11,6 +11,7 @@ import {
   rowsOf,
   tickerKeyOf,
   venueOf,
+  type VenueMetaLookup,
 } from '../../src/client/grouping.ts';
 import {
   DEFAULT_ROW_VIEW,
@@ -36,6 +37,15 @@ function item(instrumentId: string, patch: Partial<WatchlistItem> = {}): Watchli
   };
 }
 
+/** 数据源投影的替身:资产/市场类别只能来自这里,不是客户端常量。 */
+const VENUES: VenueMetaLookup = new Map([
+  ['binance', { assetClass: 'crypto', marketType: 'spot' }],
+  ['coinbase', { assetClass: 'crypto', marketType: 'spot' }],
+  ['hyperliquid', { assetClass: 'crypto', marketType: 'perp' }],
+  ['fx', { assetClass: 'fx', marketType: 'fx' }],
+  ['cn', { assetClass: 'equity', marketType: 'spot' }],
+]);
+
 const GROUPS: readonly WatchlistGroup[] = [
   { id: 'g1', name: '核心', parentId: null, order: 0 },
   { id: 'g2', name: '科技', parentId: null, order: 1 },
@@ -46,27 +56,32 @@ describe('venue / asset / market', () => {
     expect(venueOf(item('binance:BTCUSDT'))).toBe('binance');
     expect(venueOf(item('cn:600519'))).toBe('cn');
     expect(venueOf(item('noColon'))).toBe('noColon');
-    expect(assetOf(item('binance:BTCUSDT'))).toBe('crypto');
-    expect(assetOf(item('hyperliquid:BTC'))).toBe('crypto');
-    expect(assetOf(item('fx:EURUSD'))).toBe('fx');
-    expect(assetOf(item('cn:600519'))).toBe('stocks');
-    expect(marketOf(item('hyperliquid:BTC'))).toBe('perp');
-    expect(marketOf(item('binance:BTCUSDT'))).toBe('spot');
+    expect(assetOf(item('binance:BTCUSDT'), VENUES)).toBe('crypto');
+    expect(assetOf(item('hyperliquid:BTC'), VENUES)).toBe('crypto');
+    expect(assetOf(item('fx:EURUSD'), VENUES)).toBe('fx');
+    expect(assetOf(item('cn:600519'), VENUES)).toBe('stocks');
+    expect(marketOf(item('hyperliquid:BTC'), VENUES)).toBe('perp');
+    expect(marketOf(item('binance:BTCUSDT'), VENUES)).toBe('spot');
+    // 没有源投影时不认识任何 venue,落回通用桶而不是猜交易所。
+    expect(assetOf(item('binance:BTCUSDT'))).toBe('stocks');
+    expect(marketOf(item('hyperliquid:BTC'))).toBe('spot');
   });
 });
 
 describe('聚合规则', () => {
   it('crypto 去掉计价后缀;外汇的 USD 是身份的一部分', () => {
-    expect(tickerKeyOf(item('binance:BTCUSDT'))).toBe('BTC');
-    expect(tickerKeyOf(item('hyperliquid:BTC'))).toBe('BTC');
-    expect(tickerKeyOf(item('coinbase:ETH-USD'))).toBe('ETH');
-    expect(tickerKeyOf(item('fx:EURUSD'))).toBe('EURUSD');
-    expect(tickerKeyOf(item('cn:600519'))).toBe('600519');
+    expect(tickerKeyOf(item('binance:BTCUSDT'), VENUES)).toBe('BTC');
+    expect(tickerKeyOf(item('hyperliquid:BTC'), VENUES)).toBe('BTC');
+    expect(tickerKeyOf(item('coinbase:ETH-USD'), VENUES)).toBe('ETH');
+    expect(tickerKeyOf(item('fx:EURUSD'), VENUES)).toBe('EURUSD');
+    expect(tickerKeyOf(item('cn:600519'), VENUES)).toBe('600519');
+    // 没有源投影就不去后缀:客户端不按前缀猜哪家是 crypto。
+    expect(tickerKeyOf(item('binance:BTCUSDT'))).toBe('BTCUSDT');
     // 畸形身份保持原样,不编一个空代码。
-    expect(tickerKeyOf(item('binance:'))).toBe('');
-    expect(tickerKeyOf(item('noColon'))).toBe('NOCOLON');
+    expect(tickerKeyOf(item('binance:'), VENUES)).toBe('');
+    expect(tickerKeyOf(item('noColon'), VENUES)).toBe('NOCOLON');
     // 去后缀后什么都不剩时不清成空串。
-    expect(tickerKeyOf(item('binance:USDT'))).toBe('USDT');
+    expect(tickerKeyOf(item('binance:USDT'), VENUES)).toBe('USDT');
   });
 
   it('同一代码跨场所折成一行;代表取视图里第一条;场所计数去重', () => {
@@ -75,7 +90,7 @@ describe('聚合规则', () => {
       item('hyperliquid:BTC', { id: 'b', order: 1 }),
       item('binance:SOLUSDT', { id: 'c', order: 2 }),
       item('binance:BTCUSDT', { id: 'd', order: 3 }),
-    ]);
+    ], VENUES);
     expect(rows.map((row) => row.item.id)).toEqual(['a', 'c']);
     expect(rows[0]?.venues).toEqual(['binance', 'hyperliquid']);
     expect(rows[1]?.venues).toEqual(['binance']);
@@ -88,7 +103,7 @@ describe('聚合规则', () => {
   });
 
   it('外汇/股票不跟 crypto 合并(USDT 与 USD 不是同一个代码)', () => {
-    const rows = aggregateRows([item('binance:EURUSDT'), item('fx:EURUSD')]);
+    const rows = aggregateRows([item('binance:EURUSDT'), item('fx:EURUSD')], VENUES);
     expect(rows).toHaveLength(2);
   });
 });
@@ -102,37 +117,37 @@ describe('分组', () => {
   ]);
 
   it('不分组:一个无标题段,组内保持视图顺序', () => {
-    const sections = groupRows(rows, 'none', { groups: GROUPS, t });
+    const sections = groupRows(rows, 'none', { groups: GROUPS, t, venues: VENUES });
     expect(sections).toHaveLength(1);
     expect(sections[0]?.label).toBe('');
     expect(sections[0]?.rows.map((row) => row.item.id)).toEqual(['hl', 'bn', 'cn', 'fx']);
   });
 
   it('空视图没有组', () => {
-    expect(groupRows([], 'venue', { groups: GROUPS, t })).toEqual([]);
+    expect(groupRows([], 'venue', { groups: GROUPS, t, venues: VENUES })).toEqual([]);
   });
 
   it('venue:按 venue 名称排序,组内保持视图顺序', () => {
-    const sections = groupRows(rows, 'venue', { groups: GROUPS, t });
+    const sections = groupRows(rows, 'venue', { groups: GROUPS, t, venues: VENUES });
     expect(sections.map((section) => section.label)).toEqual(['BINANCE', 'CN', 'FX', 'HYPERLIQUID']);
     expect(sections[0]?.rows.map((row) => row.item.id)).toEqual(['bn']);
     expect(sections[3]?.rows.map((row) => row.item.id)).toEqual(['hl']);
   });
 
   it('asset:固定 crypto→stocks→fx 顺序(不是译名字典序)', () => {
-    const sections = groupRows(rows, 'asset', { groups: GROUPS, t });
+    const sections = groupRows(rows, 'asset', { groups: GROUPS, t, venues: VENUES });
     expect(sections.map((section) => section.label))
       .toEqual(['filter.crypto', 'filter.stocks', 'filter.fx']);
   });
 
   it('market:spot 在 perp 前', () => {
-    const sections = groupRows(rows, 'market', { groups: GROUPS, t });
+    const sections = groupRows(rows, 'market', { groups: GROUPS, t, venues: VENUES });
     expect(sections.map((section) => section.label)).toEqual(['filter.spot', 'filter.perp']);
   });
 
   it('section/sector:provider 没有元数据,只有一个未分类桶', () => {
     for (const mode of ['section', 'sector'] as const) {
-      const sections = groupRows(rows, mode, { groups: GROUPS, t });
+      const sections = groupRows(rows, mode, { groups: GROUPS, t, venues: VENUES });
       expect(sections).toHaveLength(1);
       expect(sections[0]?.label).toBe('rowMode.unclassified');
       expect(sections[0]?.rows).toHaveLength(4);
@@ -145,11 +160,11 @@ describe('分组', () => {
       item('binance:ETHUSDT', { id: 'ghost', groupId: 'ghost' }),
       item('binance:SOLUSDT', { id: 'g1-1', groupId: 'g1' }),
     ]);
-    const sections = groupRows(mixed, 'manual', { groups: GROUPS, t });
+    const sections = groupRows(mixed, 'manual', { groups: GROUPS, t, venues: VENUES });
     expect(sections.map((section) => section.label)).toEqual(['核心', '科技', 'ghost']);
     expect(sections[0]?.rows.map((row) => row.item.id)).toEqual(['g1-1']);
     // 没有 groupId 的行落到「未分类」,不显示一个空标题。
-    const orphan = groupRows(rowsOf([item('binance:BTCUSDT', { groupId: '' })]), 'manual', { groups: GROUPS, t });
+    const orphan = groupRows(rowsOf([item('binance:BTCUSDT', { groupId: '' })]), 'manual', { groups: GROUPS, t, venues: VENUES });
     expect(orphan[0]?.label).toBe('rowMode.unclassified');
   });
 });

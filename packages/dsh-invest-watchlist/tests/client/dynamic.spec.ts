@@ -77,4 +77,15 @@ describe('动态 API', () => {
     }, INPUT.candidates);
     expect(input).toMatchObject({ prompt: 'p', provider: 'a', model: 'm', autoRefresh: true, intervalSec: 900 });
   });
+
+  it('历史分组没有 sources 时不补默认源', () => {
+    const input = inputFromDynamic({
+      prompt: 'p', provider: 'a', model: 'm', autoRefresh: false, intervalSec: 900,
+    }, INPUT.candidates);
+    expect(input.sources).toEqual([]);
+    expect(inputFromDynamic({
+      prompt: 'p', provider: 'a', model: 'm', autoRefresh: false, intervalSec: 900,
+      sources: ['acme', 'acme', ''],
+    }, INPUT.candidates).sources).toEqual(['acme']);
+  });
 });

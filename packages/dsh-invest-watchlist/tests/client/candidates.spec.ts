@@ -17,6 +17,18 @@ beforeEach(() => { vi.resetModules(); });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('动态候选池', () => {
+  it('没有选源就是空池,不去读任何目录', async () => {
+    const api = {
+      symbols: vi.fn(async () => []),
+      tickers: vi.fn(async () => []),
+      quotes: vi.fn(async () => ({ ok: true as const, quotes: [] })),
+    } as unknown as WatchlistApi;
+    const { loadDynamicCandidates } = await import('../../src/client/candidates.ts');
+    expect(await loadDynamicCandidates(api, 'workspace')).toEqual([]);
+    expect(api.symbols).not.toHaveBeenCalled();
+    expect(api.quotes).not.toHaveBeenCalled();
+  });
+
   it('目录从宿主来,按真实成交额排序,没有 quote 的剔除', async () => {
     const api = {
       symbols: vi.fn(async () => [
@@ -36,23 +48,23 @@ describe('动态候选池', () => {
       })),
     } as unknown as WatchlistApi;
     const { loadDynamicCandidates } = await import('../../src/client/candidates.ts');
-    const result = await loadDynamicCandidates(api, 'workspace');
+    const result = await loadDynamicCandidates(api, 'workspace', ['binance']);
     expect(result.map((one) => one.instrumentId)).toEqual(['binance:ETHUSDT', 'binance:BTCUSDT']);
     expect(api.symbols).toHaveBeenCalledWith('binance');
     expect(fetch).toBeDefined();
   });
 
-  it('目录请求失败时仍用内置真实代码,行情失败则返回空池', async () => {
+  it('目录请求失败时返回空池,不拿客户端常量兜底', async () => {
     const api = {
       symbols: vi.fn(async () => { throw new Error('offline'); }),
       tickers: vi.fn(async () => { throw new Error('offline'); }),
       quotes: vi.fn(async () => ({ ok: false as const, code: 'x', message: 'no' })),
     } as unknown as WatchlistApi;
     const { loadDynamicCandidates } = await import('../../src/client/candidates.ts');
-    expect(await loadDynamicCandidates(api, 'workspace')).toEqual([]);
+    expect(await loadDynamicCandidates(api, 'workspace', ['binance'])).toEqual([]);
   });
 
-  it('Binance 全市场一次 24h 快照:不再截到 300', async () => {
+  it('任一源给的 24h 快照都优先于逐只 quotes(不按交易所 id 分支)', async () => {
     const rows = Array.from({ length: 511 }, (_, index) => symbolRow(`C${index}USDT`, `C${index}`));
     const api = {
       symbols: vi.fn(async () => rows),
@@ -65,7 +77,7 @@ describe('动态候选池', () => {
       quotes: vi.fn(async () => ({ ok: true as const, quotes: [] })),
     } as unknown as WatchlistApi;
     const { loadDynamicCandidates } = await import('../../src/client/candidates.ts');
-    const result = await loadDynamicCandidates(api, 'workspace', ['binance']);
+    const result = await loadDynamicCandidates(api, 'workspace', ['acme']);
     expect(result).toHaveLength(511);
     // 有 24h 快照就不必逐只问 quotes。
     expect(api.quotes).not.toHaveBeenCalled();
@@ -102,6 +114,6 @@ describe('动态候选池', () => {
       quotes: vi.fn(async () => ({ ok: false as const, code: 'x', message: 'no' })),
     } as unknown as WatchlistApi;
     const { loadDynamicCandidates } = await import('../../src/client/candidates.ts');
-    expect(await loadDynamicCandidates(api, 'workspace')).toEqual([]);
+    expect(await loadDynamicCandidates(api, 'workspace', ['binance'])).toEqual([]);
   });
 });

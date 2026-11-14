@@ -1,8 +1,9 @@
 /**
  * 新建动态分组弹窗。
  *
- * 用户输入自然语言问句、选择宿主模型、是否自动更新与周期。候选池是真实的
- * Binance USDT 现货（目录 + 核心 quotes）；不在候选池里的标的不会被写入。
+ * 用户输入自然语言问句、选择数据源/宿主模型、是否自动更新与周期。候选池来自
+ * 所选数据源的目录 + 核心 quotes；不在候选池里的标的不会被写入。创建与「给已
+ * 有分组重新选源」共用这一个弹窗：后者走 run，把新选源写回同一个分组。
  *
  * @module dsh-invest-watchlist/client/components/dynamic-group-dialog
  */
@@ -11,7 +12,7 @@ import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import type { WatchlistApi } from '../api.ts';
 import type { DynamicApi, DynamicCandidateInput, DynamicModelInfo } from '../dynamic.ts';
 import { loadDynamicCandidates } from '../candidates.ts';
-import { DEFAULT_DYNAMIC_SOURCES, type DynamicSourceInfo } from '../../shared/dynamic.ts';
+import type { DynamicSourceInfo } from '../../shared/dynamic.ts';
 import { flattenLabel } from '../dynamic.ts';
 import { DEFAULT_LOCALE, type Translate } from '../i18n.ts';
 
@@ -22,8 +23,26 @@ export interface DynamicGroupDialogProps {
   readonly api: WatchlistApi;
   readonly dynamicApi: DynamicApi;
   readonly scope: 'workspace' | 'global';
+  /**
+   * 已存在的动态分组。有它就编辑并重新运行这一组（run），没有就新建（create）。
+   * 历史分组可能没有 `sources`；那正是用户需要在这里重新选源的场景。
+   */
+  readonly group?: DynamicGroupInitial;
   readonly onCreated: (groupId: string) => void;
+  readonly onUpdated?: (groupId: string) => void;
   readonly onClose: () => void;
+}
+
+/** 编辑已有动态分组时预填的字段。 */
+export interface DynamicGroupInitial {
+  readonly id: string;
+  readonly name: string;
+  readonly prompt: string;
+  readonly provider: string;
+  readonly model: string;
+  readonly autoRefresh: boolean;
+  readonly intervalSec: number;
+  readonly sources?: readonly string[];
 }
 
 const MODEL_STORAGE_KEY = 'dsh-invest-watchlist:dynamic-model';
@@ -39,10 +58,10 @@ const INTERVALS: ReadonlyArray<readonly [number, string]> = [
 export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement {
   const { t } = props;
   const locale = props.locale ?? DEFAULT_LOCALE;
-  const [name, setName] = useState('');
-  const [prompt, setPrompt] = useState('');
-  const [autoRefresh, setAutoRefresh] = useState(false);
-  const [intervalSec, setIntervalSec] = useState(3_600);
+  const [name, setName] = useState(props.group?.name ?? '');
+  const [prompt, setPrompt] = useState(props.group?.prompt ?? '');
+  const [autoRefresh, setAutoRefresh] = useState(props.group?.autoRefresh ?? false);
+  const [intervalSec, setIntervalSec] = useState(props.group?.intervalSec ?? 3_600);
   const [availableSources, setAvailableSources] = useState<readonly DynamicSourceInfo[]>([]);
   const [sources, setSources] = useState<readonly string[]>([]);
   const [models, setModels] = useState<readonly DynamicModelInfo[]>([]);
@@ -61,6 +80,10 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
     return () => { globalThis.removeEventListener?.('keydown', onKey); };
   }, [props.onClose]);
 
+  /*
+   * 只认分组的**身份**:文档在后台刷新会换一个新对象,按对象重跑会把用户刚勾的
+   * 源又重置回存储里的那份。
+   */
   useEffect(() => {
     let cancelled = false;
     setModelLoading(true);
@@ -72,9 +95,9 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
       if (cancelled) return;
       if (sourceResult.ok) {
         setAvailableSources(sourceResult.sources);
-        const fallback = sourceResult.sources.find((source) => source.id === DEFAULT_DYNAMIC_SOURCES[0])
-          ?? sourceResult.sources[0];
-        setSources(fallback === undefined ? [] : [fallback.id]);
+        // 只保留仍在注册表里的历史选择；没有就保持空，让用户自己选。
+        const stored = props.group?.sources ?? [];
+        setSources(stored.filter((id) => sourceResult.sources.some((source) => source.id === id)));
       } else {
         setError(sourceResult.message);
       }
@@ -82,8 +105,10 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
         setModels(modelResult.models);
         let saved = '';
         try { saved = globalThis.localStorage?.getItem(MODEL_STORAGE_KEY) ?? ''; } catch { saved = ''; }
-        const preferred = modelResult.models.find((model) =>
-          `${model.provider}::${model.id}` === saved)
+        const preferred = (props.group === undefined
+          ? modelResult.models.find((model) => `${model.provider}::${model.id}` === saved)
+          : modelResult.models.find((model) =>
+            model.provider === props.group!.provider && model.id === props.group!.model))
           ?? modelResult.models.find((model) =>
             model.provider === modelResult.default?.provider && model.id === modelResult.default.id)
           ?? modelResult.models[0];
@@ -94,7 +119,7 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
       setModelLoading(false);
     })();
     return () => { cancelled = true; };
-  }, [props.dynamicApi]);
+  }, [props.dynamicApi, props.group?.id]);
 
   const sourceType = (source: DynamicSourceInfo | undefined): string =>
     source?.marketType === undefined ? '' : source.marketType.toUpperCase();
@@ -144,7 +169,7 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
       setCandidates(list);
       setPhase('generating');
       const typedName = name.trim();
-      const result = await props.dynamicApi.create({
+      const input = {
         ...(typedName === '' ? {} : { name: typedName }),
         prompt: text,
         provider,
@@ -153,12 +178,16 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
         autoRefresh,
         intervalSec,
         candidates: list,
-      });
+      };
+      const result = props.group === undefined
+        ? await props.dynamicApi.create(input)
+        : await props.dynamicApi.run({ ...input, groupId: props.group.id });
       if (!result.ok) { setPhase('idle'); setError(result.message); return; }
       try { globalThis.localStorage?.setItem(MODEL_STORAGE_KEY, modelKey); } catch { /* 隐私模式 */ }
       setPhase('done');
       await new Promise((resolve) => setTimeout(resolve, 450));
-      props.onCreated(result.groupId);
+      if (props.group === undefined) props.onCreated(result.groupId);
+      else (props.onUpdated ?? props.onCreated)(result.groupId);
     } finally {
       setBusy(false);
     }
@@ -170,7 +199,7 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
       <div className="dsh-invest-watchlist-dynamic" role="dialog" aria-modal="true"
         aria-label={t('dynamic.title')} data-testid="dynamic-dialog">
         <header className="dsh-invest-watchlist-dynamic-head">
-          <h3>{t('dynamic.title')}</h3>
+          <h3>{t(props.group === undefined ? 'dynamic.title' : 'dynamic.editTitle')}</h3>
           <button type="button" className="dsh-invest-watchlist-settings-close"
             aria-label={t('tableSettings.close')} onClick={props.onClose}>×</button>
         </header>
@@ -308,7 +337,7 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
             disabled={busy || modelLoading || sources.length === 0
               || availableSources.length === 0 || models.length === 0}
             onClick={() => { void submit(); }}>
-            {busy ? t('dynamic.creating') : t('dynamic.create')}
+            {busy ? t('dynamic.creating') : t(props.group === undefined ? 'dynamic.create' : 'dynamic.update')}
           </button>
         </footer>
       </div>

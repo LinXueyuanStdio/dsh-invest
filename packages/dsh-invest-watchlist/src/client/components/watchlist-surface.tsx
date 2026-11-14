@@ -88,7 +88,7 @@ import type {
   WatchlistItem,
 } from 'dsh-invest/client/service';
 import { WATCHLIST_WINDOW_ID } from '../constants.ts';
-import { createWatchlistApi, type FetchLike } from '../api.ts';
+import { createWatchlistApi, type FetchLike, type WatchlistSourceInfo } from '../api.ts';
 import { observePanelVisibility } from '../visibility.ts';
 import { createWatchlistStore } from '../store.ts';
 import {
@@ -135,6 +135,8 @@ import {
   marketOf,
   rowsOf,
   venueOf,
+  type VenueMeta,
+  type VenueMetaLookup,
 } from '../grouping.ts';
 import {
   GROUP_MODES,
@@ -165,7 +167,6 @@ import { AddSymbolDialog } from './add-symbol-dialog.tsx';
 import { DynamicGroupDialog } from './dynamic-group-dialog.tsx';
 import { createDynamicApi, inputFromDynamic } from '../dynamic.ts';
 import { loadDynamicCandidates } from '../candidates.ts';
-import { DEFAULT_DYNAMIC_SOURCES } from '../../shared/dynamic.ts';
 import { ContextMenu } from './context-menu.tsx';
 import {
   createRowActions,
@@ -429,12 +430,12 @@ interface ListFilter {
 
 const EMPTY_FILTER: ListFilter = { asset: 'all', venue: 'all', market: 'all', favoritesOnly: false };
 
-/** 一个条目是否通过筛选。 */
-function matchesFilter(item: WatchlistItem, filter: ListFilter): boolean {
+/** 一个条目是否通过筛选。资产/市场类别来自数据源投影,没有就按通用桶处理。 */
+function matchesFilter(item: WatchlistItem, filter: ListFilter, venues: VenueMetaLookup): boolean {
   if (filter.favoritesOnly && item.pinned !== true) return false;
-  if (filter.asset !== 'all' && assetOf(item) !== filter.asset) return false;
+  if (filter.asset !== 'all' && assetOf(item, venues) !== filter.asset) return false;
   if (filter.venue !== 'all' && venueOf(item) !== filter.venue) return false;
-  if (filter.market !== 'all' && marketOf(item) !== filter.market) return false;
+  if (filter.market !== 'all' && marketOf(item, venues) !== filter.market) return false;
   return true;
 }
 
@@ -595,6 +596,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [dynamicOpen, setDynamicOpen] = useState(false);
+  /** 打开弹窗是为了给**当前**动态分组重新选源,而不是新建。 */
+  const [dynamicEditing, setDynamicEditing] = useState(false);
   const [dynamicBusy, setDynamicBusy] = useState(false);
   const [dynamicError, setDynamicError] = useState<string | undefined>(undefined);
   /**
@@ -733,6 +736,25 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     fetcher: browserFetch,
     sessionId: () => props.sessionId,
   }), [props.sessionId]);
+  /*
+   * 数据源投影:资产类别、市场类型、加标的弹窗的源列表都从这里来。读不到就是
+   * 空列表(界面显示空态),绝不用客户端常量补一个默认交易所。
+   */
+  const [sources, setSources] = useState<readonly WatchlistSourceInfo[] | undefined>(undefined);
+  const reloadSources = useCallback(async (): Promise<void> => {
+    try {
+      setSources(await api.sources());
+    } catch {
+      setSources([]);
+    }
+  }, [api]);
+  useEffect(() => { void reloadSources(); }, [reloadSources]);
+  const venueMeta = useMemo<VenueMetaLookup>(() => new Map(
+    (sources ?? []).map((source): [string, VenueMeta] => [source.id, {
+      ...(source.assetClass === undefined ? {} : { assetClass: source.assetClass }),
+      ...(source.marketType === undefined ? {} : { marketType: source.marketType }),
+    }]),
+  ), [sources]);
 
   useEffect(() => () => store.dispose(), [store]);
   /*
@@ -840,15 +862,31 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const items = useMemo(() => {
     if (document === undefined) return [];
     const filtered = filterItems(document, { q, groupId: activeGroup }, state.quotes)
-      .filter((item) => matchesFilter(item, filter));
+      .filter((item) => matchesFilter(item, filter, venueMeta));
     return sortItems(filtered, state.quotes, document.labels, sortKind, sort.dir);
-  }, [document, q, activeGroup, state.quotes, sortKind, sort.dir, filter]);
+  }, [document, q, activeGroup, state.quotes, sortKind, sort.dir, filter, venueMeta]);
 
   /** 当前选中的动态分组定义（普通分组为 undefined）。 */
   const activeDynamic = useMemo(() => {
     const group = (document?.groups ?? []).find((one) => one.id === groupId);
     return group?.dynamic;
   }, [document, groupId]);
+  /** 给当前动态分组重新选源时,弹窗要预填的字段。 */
+  const dynamicEditGroup = useMemo(() => {
+    if (!dynamicOpen || !dynamicEditing) return undefined;
+    const group = (document?.groups ?? []).find((one) => one.id === activeGroup);
+    if (group?.dynamic === undefined) return undefined;
+    return {
+      id: group.id,
+      name: group.name,
+      prompt: group.dynamic.prompt,
+      provider: group.dynamic.provider,
+      model: group.dynamic.model,
+      autoRefresh: group.dynamic.autoRefresh,
+      intervalSec: group.dynamic.intervalSec,
+      ...(group.dynamic.sources === undefined ? {} : { sources: group.dynamic.sources }),
+    };
+  }, [activeGroup, document, dynamicEditing, dynamicOpen]);
 
   /**
    * 跑一次指定动态分组。候选池每次都重新读真实行情；模型只从候选池里选，
@@ -857,13 +895,18 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const runGroupDynamic = useCallback(async (group: WatchlistGroup | undefined): Promise<void> => {
     const dynamic = group?.dynamic;
     if (group === undefined || dynamic === undefined || dynamicBusy) return;
+    const selected = dynamic.sources ?? [];
+    if (selected.length === 0) {
+      setDynamicError(t('dynamic.noSources'));
+      return;
+    }
     setDynamicBusy(true);
     setDynamicError(undefined);
     try {
       const candidates = await loadDynamicCandidates(
         api,
         props.scope.kind === 'global' ? 'global' : 'workspace',
-        dynamic.sources ?? DEFAULT_DYNAMIC_SOURCES,
+        selected,
       );
       if (candidates.length === 0) {
         setDynamicError(t('dynamic.candidatesFailed'));
@@ -908,8 +951,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 改文档。聚合的代表行是第一行(视图顺序),见 grouping.ts 的规则。
    */
   const viewRows = useMemo(
-    () => (rowView.mode === 'aggregated' ? aggregateRows(items) : rowsOf(items)),
-    [items, rowView.mode],
+    () => (rowView.mode === 'aggregated' ? aggregateRows(items, venueMeta) : rowsOf(items)),
+    [items, rowView.mode, venueMeta],
   );
   /** 表格真正画的数据行(聚合后);计数/均值/键盘移动都以它为准。 */
   const viewItems = useMemo(() => viewRows.map((row) => row.item), [viewRows]);
@@ -919,8 +962,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 看到的是另一屏。
    */
   const sections = useMemo(
-    () => groupRows(viewRows, rowView.group, { groups, t }),
-    [viewRows, rowView.group, groups, t],
+    () => groupRows(viewRows, rowView.group, { groups, t, venues: venueMeta }),
+    [viewRows, rowView.group, groups, t, venueMeta],
   );
   /*
    * 交给 Grid 的行:分组时在每组前插一条标题行,其余情况就是数据行。标题行是
@@ -1982,7 +2025,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
           role: 'menuitem',
           className: 'dsh-invest-watchlist-group-menu-item is-action',
           'data-testid': 'group-dynamic-new',
-          onClick: () => { closeGroup(false); setDynamicOpen(true); },
+          onClick: () => { closeGroup(false); setDynamicEditing(false); setDynamicOpen(true); },
         }, `+ ${t('dynamic.new')}`),
         groupDraft === null
           ? createElement('button', {
@@ -2324,12 +2367,24 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     ? createElement('span', { className: 'dsh-invest-watchlist-dynamic-bar-error', title: activeDynamic.lastError },
       t('dynamic.failed'))
     : null,
+  (activeDynamic.sources ?? []).length === 0
+    ? createElement('span', { className: 'dsh-invest-watchlist-dynamic-bar-error', 'data-testid': 'dynamic-no-sources' },
+      t('dynamic.noSources'))
+    : null,
   dynamicError === undefined ? null : createElement('span', { className: 'dsh-invest-watchlist-dynamic-bar-error' }, dynamicError),
+  (activeDynamic.sources ?? []).length === 0
+    ? createElement('button', {
+      type: 'button',
+      className: 'dsh-invest-watchlist-button',
+      'data-testid': 'dynamic-pick-sources',
+      onClick: () => { setDynamicEditing(true); setDynamicOpen(true); },
+    }, t('dynamic.pickSources'))
+    : null,
   createElement('button', {
     type: 'button',
     className: 'dsh-invest-watchlist-button',
     'data-testid': 'dynamic-refresh',
-    disabled: dynamicBusy,
+    disabled: dynamicBusy || (activeDynamic.sources ?? []).length === 0,
     onClick: () => { void refreshDynamic(); },
   }, dynamicBusy ? t('dynamic.refreshing') : t('dynamic.refresh'))),
   createElement('div', { className: 'dsh-invest-watchlist-content' },
@@ -2387,13 +2442,22 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       api,
       dynamicApi,
       scope: props.scope.kind === 'global' ? 'global' : 'workspace',
+      ...(dynamicEditGroup === undefined ? {} : { group: dynamicEditGroup }),
       onCreated: (id) => {
         setDynamicOpen(false);
+        setDynamicEditing(false);
         setGroupId(id);
         notify(t('dynamic.created'));
         void store.refresh();
       },
-      onClose: () => setDynamicOpen(false),
+      onUpdated: (id) => {
+        setDynamicOpen(false);
+        setDynamicEditing(false);
+        setGroupId(id);
+        notify(t('dynamic.updated'));
+        void store.refresh();
+      },
+      onClose: () => { setDynamicOpen(false); setDynamicEditing(false); },
     }), globalThis.document.body)
     : null,
   addOpen
@@ -2402,6 +2466,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       api,
       scope: props.scope.kind === 'global' ? 'global' : 'workspace',
       ...(addGroupId === undefined ? {} : { groupId: addGroupId }),
+      locale,
+      ...(sources === undefined ? {} : { sources }),
+      onReloadSources: reloadSources,
       quotes: state.quotes,
       watchlistIds: new Set((document?.items ?? []).map((item) => String(item.instrumentId))),
       existingIds: addExisting,
