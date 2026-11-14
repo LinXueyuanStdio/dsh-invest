@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { InvestHostCtx, VenueManifest } from 'dsh-invest';
 import { apply, name } from '../src/index.ts';
-import type { CtxLike, InjectedCtxLike } from '../src/shared/register.ts';
+
+type InjectedCtxLike = {
+  get(name: string): unknown;
+  effect?(fn: () => (() => void) | void): unknown;
+};
 
 /** 一张只记账的注册表。 */
 function table<T>() {
@@ -63,7 +67,7 @@ function host() {
         return () => { manifests.splice(0, manifests.length); };
       },
     },
-  } as unknown as InvestHostCtx & CtxLike;
+  } as unknown as InvestHostCtx;
   return { ctx, manifests, sources, executors, exchanges, lake, details, deps, disposers };
 }
 
@@ -176,7 +180,7 @@ describe('apply', () => {
       inject: (_deps: readonly string[], fn: (injected: InjectedCtxLike) => void) => fn({ get: () => undefined }),
       effect: () => {},
       invest: { provideVenues: () => () => {} },
-    } as unknown as InvestHostCtx & CtxLike;
+    } as unknown as InvestHostCtx;
     expect(() => apply(ctx)).not.toThrow();
   });
 });
