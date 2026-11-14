@@ -8,6 +8,7 @@
  */
 
 import { FeedError } from '../../feed/index.ts';
+import { marketKey } from '../../../shared/invest/identity.ts';
 import type { EgressPort, StreamFacet } from '../../../shared/invest/manifest.ts';
 import { streamTopicKey } from '../../../shared/invest/stream.ts';
 import type { ConnectionSocket, StreamRequest, StreamSpec } from '../../../shared/invest/stream.ts';
@@ -22,6 +23,8 @@ export interface InvestHubOptions {
   port: EgressPort;
   schedule(fn: () => void, ms: number): () => void;
   readonly graceMs?: number;
+  /** `driver.ready` 的上限；缺省 10 秒。 */
+  readonly readyTimeoutMs?: number;
   /** 核心的 WebSocket 工厂；缺席时 provider 的 connect 只能回 not-covered。 */
   readonly openSocket?: (url: string, opts?: { readonly workspace?: string }) => Promise<ConnectionSocket> | ConnectionSocket;
 }
@@ -44,6 +47,8 @@ export interface InvestHub {
   /** 按身份取 last；不需要（也不接受）调用方造 key。 */
   peek(request: StreamRequest): unknown;
   stats(): { readonly topics: readonly TopicStats[]; readonly slots: readonly SlotStats[] };
+  /** venue 卸载：关它的 slot、停帧泵，并把状态告诉它的订阅者。 */
+  releaseVenue(venue: string): Promise<void>;
   dispose(): Promise<void>;
 }
 
@@ -57,16 +62,18 @@ export function createInvestHub(options: InvestHubOptions): InvestHub {
   let disposed = false;
   /** slotKey → 退避状态；一条物理连接只允许一条待重连链。 */
   const retries = new Map<string, { cancel?: () => void; attempt: number }>();
-  /** connKey → facet；slot 的 connect 只拿到 init，需要从这里反查。 */
+  /** `venue\0connKey` → facet；slot 的 connect 只拿到 init，需要从这里反查。 */
   const facets = new Map<string, StreamFacet>();
+  const facetKeyOf = (venue: string, connKey: string): string => `${venue}\u0000${connKey}`;
 
   const slots = createSlotTable({
     port: options.port,
     schedule: options.schedule,
     ...(options.graceMs === undefined ? {} : { graceMs: options.graceMs }),
+    ...(options.readyTimeoutMs === undefined ? {} : { readyTimeoutMs: options.readyTimeoutMs }),
     ...(options.openSocket === undefined ? {} : { openSocket: options.openSocket }),
     connect: async (init) => {
-      const facet = facets.get(init.connKey);
+      const facet = facets.get(facetKeyOf(init.venue ?? '', init.connKey));
       if (facet === undefined) {
         throw new FeedError('not-covered', `没有为 connKey '${init.connKey}' 注册 stream 切面`);
       }
@@ -74,7 +81,7 @@ export function createInvestHub(options: InvestHubOptions): InvestHub {
     },
     onDriver: (slotKey, driver) => {
       // 帧泵结束时进入该 slot 的退避链；不在这里直接重连，保证一条连接一条链。
-      void pumpDriver(driver, pool)
+      void pumpDriver(driver, pool, () => new Set(slots.topicKeys(slotKey)))
         .then(() => retryLater(slotKey))
         .catch(() => retryLater(slotKey));
     },
@@ -83,7 +90,7 @@ export function createInvestHub(options: InvestHubOptions): InvestHub {
   /** 帧泵结束后的退避；同一 slotKey 已有待执行的链就直接返回。 */
   const retryLater = (slotKey: string): void => {
     if (disposed || slots.refs(slotKey) <= 0) return;
-    pool.status('retrying');
+    pool.status('retrying', new Set(slots.topicKeys(slotKey)));
     const state = retries.get(slotKey) ?? { attempt: 0 };
     if (state.cancel !== undefined) return;
     const delay = Math.min(30_000, 1_000 * 2 ** state.attempt);
@@ -92,7 +99,7 @@ export function createInvestHub(options: InvestHubOptions): InvestHub {
       if (disposed || slots.refs(slotKey) <= 0) return;
       void slots.reconnect(slotKey).then(() => {
         state.attempt = 0;
-        pool.status('live');
+        pool.status('live', new Set(slots.topicKeys(slotKey)));
       }).catch(() => {
         state.attempt += 1;
         retryLater(slotKey);
@@ -109,14 +116,29 @@ export function createInvestHub(options: InvestHubOptions): InvestHub {
       }
       const key = streamTopicKey(request);
       const spec: StreamSpec = { ...request, key };
+      /*
+       * 能力是注册期数据（I-03）：订阅前先按 caps 判一次。少了这一步，一个只声明
+       * `bars` 的源也能收到 `orderbook` 订阅，错误会推迟到「上游不认这条订阅」才出现，
+       * 而且降级变成了失败驱动而不是能力驱动。
+       */
+      if (!facet.caps.channels.includes(spec.channel)) {
+        throw new FeedError('not-covered', `venue ${venue} 没有 ${spec.channel} 通道`);
+      }
+      const market = marketKey(spec.series.family, spec.series.contract);
+      if (facet.caps.markets !== undefined && !facet.caps.markets.includes(market)) {
+        throw new FeedError('not-covered', `venue ${venue} 的 stream 不覆盖市场 ${market}`);
+      }
+      if (spec.channel === 'bars' && facet.caps.timeframes !== undefined && !facet.caps.timeframes.includes(spec.series.timeframe)) {
+        throw new FeedError('not-covered', `venue ${venue} 的 stream 不覆盖周期 ${spec.series.timeframe}`);
+      }
       const connKey = facet.caps.connKey(spec);
       if (connKey.trim() === '') {
         throw new FeedError('not-covered', `venue ${venue} 没有为 ${spec.channel} 提供 connKey`);
       }
-      facets.set(connKey, facet);
-      // 不同工作区的代理不同，物理连接不能跨工作区复用；connKey 仍给 facet。
-      const slotKey = `${spec.workspace ?? ''}\u0000${connKey}`;
-      const slotSub = await slots.subscribe(connKey, [spec], slotKey);
+      facets.set(facetKeyOf(venue, connKey), facet);
+      // 不同工作区的代理不同、不同 venue 的 connKey 可能同字，物理连接都不能复用。
+      const slotKey = `${spec.workspace ?? ''}\u0000${venue}\u0000${connKey}`;
+      const slotSub = await slots.subscribe(connKey, [spec], slotKey, venue);
       let topicSub: { stop(): void };
       try {
         // 先挂 slot 再挂 topic：两步之间到达的帧会以 `last` 留在账本里，
@@ -144,6 +166,15 @@ export function createInvestHub(options: InvestHubOptions): InvestHub {
 
     stats() {
       return { topics: pool.stats(), slots: slots.stats() };
+    },
+
+    async releaseVenue(venue) {
+      const keys = await slots.closeVenue(venue);
+      if (keys.length > 0) pool.status('down', new Set(keys));
+      const prefix = `${venue}\u0000`;
+      for (const key of [...facets.keys()]) {
+        if (key.startsWith(prefix)) facets.delete(key);
+      }
     },
 
     dispose() {

@@ -101,12 +101,18 @@ export function createMarketStream(options: MarketStreamOptions): MarketStream {
   const statusListeners = new Set<(connected: boolean) => void>();
   let socket: MarketSocketLike | undefined;
   let opened = false;
+  /*
+   * socket 打开 ≠ 上游可用：Hub 会在连接不断的情况下报 `retrying`/`down`。
+   * 把它并进 `connected`，上层才能回退轮询；否则一张图会安静地停在断线那一刻，
+   * 而 socket 明明是开的。
+   */
+  let upstreamLive = true;
   let disposed = false;
   let attempts = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const notify = (): void => {
-    for (const listener of [...statusListeners]) listener(opened);
+    for (const listener of [...statusListeners]) listener(opened && upstreamLive);
   };
 
   /** 重连退避:指数 + 抖动(与动作通道同一套,避免整页在同一秒重连)。 */
@@ -166,6 +172,15 @@ export function createMarketStream(options: MarketStreamOptions): MarketStream {
       sub.onBar({ ...(payload as OHLCV) });
       return;
     }
+    if (frame['op'] === 'status') {
+      const state = frame['state'];
+      if (state !== 'live' && state !== 'retrying' && state !== 'down') return;
+      const next = state === 'live';
+      if (next === upstreamLive) return;
+      upstreamLive = next;
+      notify();
+      return;
+    }
     if (frame['op'] === 'error') {
       sub.onError?.(
         typeof frame['code'] === 'string' ? frame['code'] : 'upstream-error',
@@ -190,6 +205,7 @@ export function createMarketStream(options: MarketStreamOptions): MarketStream {
     next.addEventListener('open', () => {
       if (disposed || socket !== next) return;
       opened = true;
+      upstreamLive = true;
       attempts = 0;
       notify();
       if (hub) {
@@ -274,11 +290,11 @@ export function createMarketStream(options: MarketStreamOptions): MarketStream {
     },
     onStatus(callback) {
       statusListeners.add(callback);
-      callback(opened);
+      callback(opened && upstreamLive);
       return () => { statusListeners.delete(callback); };
     },
     get connected() {
-      return opened;
+      return opened && upstreamLive;
     },
     dispose() {
       if (disposed) return;

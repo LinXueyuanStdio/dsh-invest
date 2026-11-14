@@ -72,10 +72,18 @@ export interface CatalogRequest {
   readonly market?: string;
 }
 
-/** 目录结果：用到的 venue + 按 ticker 去重后的行。 */
+/** 一个 venue 的目录读取失败（不阻塞其它 venue）。 */
+export interface CatalogFailure {
+  readonly venue: string;
+  readonly code: DataErrorCode;
+  readonly message: string;
+}
+
+/** 目录结果：用到的 venue + 按 ticker 去重后的行 + 被降级的 venue。 */
 export interface CatalogData {
   readonly venues: readonly string[];
   readonly rows: readonly VenueSymbol[];
+  readonly failures?: readonly CatalogFailure[];
 }
 
 /** Router 面。 */
@@ -181,6 +189,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
       const used: string[] = [];
       const seen = new Set<string>();
       const rows: VenueSymbol[] = [];
+      const failures: CatalogFailure[] = [];
       for (const venue of venues) {
         try {
           const result = await feed.symbols(venue.id);
@@ -195,17 +204,32 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
             rows.push(row);
           }
         } catch (error) {
-          if (error instanceof FeedError) return fail(error.code, error.message);
+          /*
+           * 一个源坏了只降级那一个（I-08）：目录是「能搜到什么」的答案，
+           * 让一个源的 502 把整次搜索结果变成错误，会把本来能用的源一起藏起来。
+           */
           if (error instanceof Error && error.name === 'AbortError') {
             return fail('cancelled', `读取 ${venue.id} 的标的目录被取消`);
           }
-          return fail('upstream-error', describeError(error));
+          failures.push({
+            venue: venue.id,
+            code: error instanceof FeedError ? error.code : 'upstream-error',
+            message: describeError(error),
+          });
         }
+      }
+      if (used.length === 0 && failures.length > 0) {
+        const first = failures[0]!;
+        return fail(first.code, first.message);
       }
       if (market !== undefined && rows.length === 0) {
         return fail('not-covered', `没有 venue 覆盖市场 '${market}'`);
       }
-      return { ok: true, data: { venues: used, rows }, asOf: Date.now() };
+      return {
+        ok: true,
+        data: { venues: used, rows, ...(failures.length === 0 ? {} : { failures }) },
+        asOf: Date.now(),
+      };
     },
   };
 }

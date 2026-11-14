@@ -135,6 +135,30 @@ describe('router.catalog', () => {
       .toEqual({ ok: false, code: 'not-covered', message: expect.any(String) });
   });
 
+  it('一个 venue 失败只降级它，其它 venue 的行仍然返回', async () => {
+    const registry = createTestSources();
+    for (const id of ['good', 'bad']) {
+      registry.register({
+        descriptor: { id, label: text(id) },
+        venue: { id, provider: id, timeframes: ['D'], maxLimit: 100, notCoveredStatus: [], symbols: async () => [] },
+      } as never);
+    }
+    const router = createInvestRouter({
+      directory: createInvestDirectory(registry),
+      feed: {
+        bars: vi.fn(),
+        symbols: vi.fn(async (venue: string) => {
+          if (venue === 'bad') throw new FeedError('upstream-error', '502');
+          return { symbols: [{ ticker: 'X', market: 'spot' }], asOf: 1 };
+        }),
+      } as unknown as HostFeed,
+    });
+    expect(await router.catalog()).toMatchObject({
+      ok: true,
+      data: { venues: ['good'], rows: [{ ticker: 'X' }], failures: [{ venue: 'bad', code: 'upstream-error' }] },
+    });
+  });
+
   it('feed.symbols 抛 FeedError → 原码；其它异常 → upstream-error', async () => {
     const registry = createTestSources();
     registry.register({

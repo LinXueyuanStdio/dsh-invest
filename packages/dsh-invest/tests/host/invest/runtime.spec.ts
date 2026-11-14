@@ -114,6 +114,23 @@ describe('provideVenue(s)', () => {
     expect(codeOf(() => runtime.provideVenue(sampleManifest()))).toBe('registration-disposed');
     expect(codeOf(() => runtime.provideVenues([sampleManifest()]))).toBe('registration-disposed');
   });
+  it('venue 撤销/释放通知宿主；replace 不通知（连接不该被换一份 manifest 打断）', () => {
+    const removed: string[] = [];
+    const runtime = createInvestRuntime({ taken: () => [], onVenueRemoved: (venue) => { removed.push(venue); } });
+    const handle = runtime.provideVenue(sampleManifest());
+    handle.replace(sampleManifest({ display: { zh: '新', en: 'new' } }));
+    expect(removed).toEqual([]);
+    handle();
+    expect(removed).toEqual(['sse']);
+  });
+
+  it('dispose 后 provideDetail 也抛 registration-disposed，不会往已清空的表里再写', () => {
+    const runtime = harness();
+    runtime.dispose();
+    const provider = { id: 'late:news', priority: 1, accepts: () => true, news: async () => ({ section: 'news' as const, items: [] }) } as never;
+    expect(codeOf(() => runtime.provideDetail(provider))).toBe('registration-disposed');
+    expect(runtime.detailExtras()).toEqual([]);
+  });
   it('stream 切面：可查询、计入 streamIds，旧投影带 streamCapable', () => {
     const runtime = harness();
     const base = sampleManifest();

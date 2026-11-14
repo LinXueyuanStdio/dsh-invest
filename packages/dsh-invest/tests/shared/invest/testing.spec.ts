@@ -5,7 +5,7 @@ import { sampleManifest } from './helpers.ts';
 describe('describeVenue', () => {
   it('示例 manifest 全部通过', () => {
     const checks = describeVenue(sampleManifest());
-    expect(checks.length).toBeGreaterThanOrEqual(12);
+    expect(checks).toHaveLength(12);
     for (const check of checks) expect(() => check.run(), check.name).not.toThrow();
   });
 
@@ -33,6 +33,22 @@ describe('describeVenue', () => {
       facets: { ...base.facets, stream: { ...stream, caps: { channels: ['bars'], connKey: () => 'sse#public' } } as never },
     });
     expect(() => assertVenue(noUnwatch)).toThrow(/unwatch/);
+  });
+
+  it('execution 检查真的会跑：executorId 不在 adapter 闭集里就失败', () => {
+    const base = sampleManifest();
+    const execution = {
+      caps: { modes: ['paper' as const, 'live' as const], markets: ['etf'], methods: ['createOrder' as const] },
+      credential: [],
+      probe: async () => ({ ok: true }),
+      accounts: async () => [],
+      create: () => ({}) as never,
+      adapter: { id: 'sse', executorIds: ['paper:sse:etf'], credentialFields: [] } as never,
+    };
+    const manifest = sampleManifest({ facets: { ...base.facets, execution } as never });
+    const names = describeVenue(manifest).map((check) => check.name);
+    expect(names).toContain('execution caps 非空，且执行器都有 adapter 声明');
+    expect(() => assertVenue(manifest)).toThrow(/live:sse:etf/);
   });
 
   it('assertVenue 把所有失败列在一条消息里', () => {

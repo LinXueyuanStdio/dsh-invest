@@ -52,6 +52,9 @@ interface SubscribeFrame {
   readonly limit?: number;
 }
 
+/** 写缓冲高水位：超过它就先不写，交给 topic 层的「只留最新」兜住。 */
+const HIGH_WATER_BYTES = 1 << 20;
+
 /** 把 ws 的消息（string/Buffer/ArrayBuffer）读成文本。 */
 function textOf(raw: unknown): string {
   if (typeof raw === 'string') return raw;
@@ -113,14 +116,29 @@ export function createHubStreamChannel(options: HubStreamChannelOptions): HubStr
           ...(frame.limit === undefined ? {} : { limit: frame.limit }),
         };
         const pending = hub.subscribe(frame.venue, request, {
-          push: (payload) => send({ op: 'frame', id: frame.id, ...(payload as Record<string, unknown>) }),
+          /*
+           * 慢消费者必须被**记为没接住**，而不是让 `socket.send` 排进无界缓冲。
+           * 返回 false 时 topic 层只保留一个待发值（latest）或触发 reset（journal），
+           * 这是唯一能阻止一个卡住的标签页把宿主内存吃满的地方。
+           */
+          push: (payload) => {
+            const buffered = (socket as { readonly bufferedAmount?: number }).bufferedAmount ?? 0;
+            if (buffered > HIGH_WATER_BYTES) return false;
+            send({ op: 'frame', id: frame.id, ...(payload as Record<string, unknown>) });
+            return true;
+          },
           status: (state) => send({ op: 'status', id: frame.id, state }),
         });
         subscriptions.set(frame.id, pending);
         try {
           await pending;
-          send({ op: 'subscribed', id: frame.id });
+          /*
+           * ack 之前客户端可能已经 `unsubscribe`（或断开）：那时条目已被删掉，
+           * 再补一个 `subscribed` 会让客户端以为订阅还活着。只回仍然在册的那条。
+           */
+          if (subscriptions.get(frame.id) === pending) send({ op: 'subscribed', id: frame.id });
         } catch (error) {
+          if (subscriptions.get(frame.id) !== pending) return;
           subscriptions.delete(frame.id);
           send({ op: 'error', id: frame.id, code: codeOf(error), message: error instanceof Error ? error.message : String(error) });
         }

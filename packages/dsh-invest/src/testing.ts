@@ -152,8 +152,11 @@ export function describeVenue(
       const stream = manifest.facets.stream;
       if (stream === undefined) return;
       if (typeof stream.caps.unwatch !== 'boolean') fail(manifest, 'stream.caps.unwatch 必须是布尔值');
+      // 只对切面声明覆盖的市场抽样：`caps.markets` 允许是 manifest 市场的子集
+      // （多市场 venue 里只有部分市场有推送）。遍历全部市场会误报。
+      const covered = new Set(stream.caps.markets ?? marketKeysOf(manifest));
       for (const channel of stream.caps.channels) {
-        for (const decl of manifest.markets) {
+        for (const decl of manifest.markets.filter((one) => covered.has(marketKey(one.family, one.contract)))) {
           const key = stream.caps.connKey({
             key: 'probe',
             series: {

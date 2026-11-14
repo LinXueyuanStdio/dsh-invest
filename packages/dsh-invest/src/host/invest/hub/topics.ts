@@ -60,7 +60,7 @@ export interface BroadcastPool {
   subscribe<T>(spec: TopicSpec, sink: TopicSink<T>): { stop(): void };
   peek<T>(spec: Pick<TopicSpec, 'key'>): T | undefined;
   publish(key: string, payload: unknown): void;
-  status(state: StreamState): void;
+  status(state: StreamState, keys?: ReadonlySet<string>): void;
   stats(): readonly TopicStats[];
   /** 取消待扇出的合并窗口；Hub 释放时调用。 */
   dispose(): void;
@@ -262,8 +262,9 @@ export function createBroadcastPool(options: BroadcastPoolOptions = {}): Broadca
       fanout(topic, payload);
     },
 
-    status(state) {
+    status(state, keys) {
       for (const topic of topics.values()) {
+        if (keys !== undefined && !keys.has(topic.spec.key)) continue;
         for (const entry of [...topic.entries]) {
           if (entry.stopped) continue;
           if (state === 'live') {

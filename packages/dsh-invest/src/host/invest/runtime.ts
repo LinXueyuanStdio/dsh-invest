@@ -122,6 +122,8 @@ export interface InvestRuntimeOptions {
   readonly executorSink?: (factory: ExecutorFactory) => () => void;
   /** 把 manifest 的交易所适配器同步进真实 `execution 切面`。 */
   readonly exchangeSink?: (adapter: ExchangeAdapter) => () => void;
+  /** venue 被撤销/替换时通知宿主（Hub 用它关掉该 venue 的 slot）。 */
+  readonly onVenueRemoved?: (venue: string) => void;
 }
 
 /** 一条已注册的条目。 */
@@ -388,6 +390,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
     detachLake(entry);
     entries.delete(entry.manifest.id);
     revision += 1;
+    options.onVenueRemoved?.(entry.manifest.id);
   };
 
   return {
@@ -541,6 +544,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
     },
 
     provideDetail(provider) {
+      assertActive();
       if (detailExtras.has(provider.id)) throw new Error(`detail provider '${provider.id}' 已经注册过了`);
       detailExtras.set(provider.id, provider);
       revision += 1;

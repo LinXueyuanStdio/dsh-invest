@@ -1,9 +1,9 @@
 /**
  * venue manifest：一个身份 + 可选切面。
  *
- * 已实现的切面：`catalog` / `history` / `snapshot` / `stream` / `detail`；
- * `lake` / `execution` 仍刻意不在类型里 —— 它们的生命周期不同（回填归湖、执行按
- * 工作区实例化），提前声明会诱使 provider 依赖还没实现的字段。
+ * 七个切面（`catalog` / `history` / `snapshot` / `stream` / `lake` /
+ * `execution` / `detail`）都在类型里；生命周期由切面种类决定，不是由插件作者决定
+ * （回填归湖、执行按工作区实例化、stream 的账本在 Hub）。
  *
  * 身份（`markets`）与能力（每个切面的 `caps`）都在这里，但两者是分开的:
  * `caps.markets` 省略时表示「全部声明市场」，由 `projection.ts` 补齐。
@@ -242,6 +242,24 @@ export interface LakeCaps {
 export interface LakeFacet {
   readonly caps: LakeCaps;
   create(port: EgressPort): VenueDriver | readonly VenueDriver[];
+  /**
+   * 热读路径（`shared-feed`）把一次 K 线读翻成湖里序列键所需的映射。
+   *
+   * 这是「读写同一份身份」的唯一来源:湖驱动按 `create()` 落盘,读取按这份 map 反查;
+   * 两者必须指向同一个 `venue/marketType`。缺席 = 这个切面只回填、不供热读
+   * （例如 COIN-M 只有采集驱动）。
+   *
+   * `Venue` 还没有市场轴,所以一个 manifest 只允许一个映射 —— 多市场 manifest
+   * 要等多市场 `Venue` 落地后再扩。
+   */
+  readonly map?: {
+    /** 湖驱动的 id（`VenueDriver.id`）。 */
+    readonly venue: string;
+    /** 湖里的 marketType（`VenueDriver.marketTypes` 的成员）。 */
+    readonly marketType: string;
+    /** 行情面 ticker → 湖里的 symbol；缺省原样。 */
+    readonly ticker?: (ticker: string) => string;
+  };
 }
 
 /** 执行面支持的方法。 */

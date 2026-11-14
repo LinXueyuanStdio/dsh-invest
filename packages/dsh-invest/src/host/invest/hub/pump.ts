@@ -15,10 +15,15 @@ import type { BroadcastPool } from './topics.ts';
  * @param driver - 已经 `ready` 的连接。
  * @param pool - topic 账本。
  */
-export async function pumpDriver(driver: ConnectionDriver, pool: BroadcastPool): Promise<void> {
+export async function pumpDriver(
+  driver: ConnectionDriver,
+  pool: BroadcastPool,
+  keys?: () => ReadonlySet<string>,
+): Promise<void> {
   for await (const frame of driver.frames) {
     if (frame.kind === 'status') {
-      pool.status(frame.state);
+      // 状态只属于这条连接上的 topic：广播给全 Hub 会让别的 venue 的 sink 被清队。
+      pool.status(frame.state, keys?.());
       continue;
     }
     pool.publish(frame.key, {
