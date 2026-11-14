@@ -17,7 +17,7 @@
 import { FeedError } from '../../feed/index.ts';
 import type { ChannelSocket } from '../../channel/server.ts';
 import type { MarketFamily } from '../../../shared/invest/identity.ts';
-import type { StreamChannel, StreamSpec } from '../../../shared/invest/stream.ts';
+import type { StreamChannel, StreamRequest, StreamSpec } from '../../../shared/invest/stream.ts';
 import type { HubSubscription, InvestHub } from './index.ts';
 
 /** 构造参数。 */
@@ -100,8 +100,7 @@ export function createHubStreamChannel(options: HubStreamChannelOptions): HubStr
 
       const subscribe = async (frame: SubscribeFrame): Promise<void> => {
         const resolvedWorkspace = await workspace;
-        const spec: StreamSpec = {
-          key: frame.id,
+        const request: StreamRequest = {
           ...(resolvedWorkspace === undefined ? {} : { workspace: resolvedWorkspace }),
           series: {
             venue: frame.venue,
@@ -113,7 +112,7 @@ export function createHubStreamChannel(options: HubStreamChannelOptions): HubStr
           ...(frame.depth === undefined ? {} : { depth: frame.depth }),
           ...(frame.limit === undefined ? {} : { limit: frame.limit }),
         };
-        const pending = hub.subscribe(frame.venue, spec, {
+        const pending = hub.subscribe(frame.venue, request, {
           push: (payload) => send({ op: 'frame', id: frame.id, ...(payload as Record<string, unknown>) }),
           status: (state) => send({ op: 'status', id: frame.id, state }),
         });

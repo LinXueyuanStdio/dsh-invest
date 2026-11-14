@@ -171,20 +171,25 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
     },
 
     async catalog(q = {}) {
-      const venues = directory.resolveCatalog(q.venue);
+      const venues = directory.resolveCatalog(q.venue, q.market?.trim());
       if (venues.length === 0) {
         return fail('not-covered', q.venue === undefined
           ? '没有能枚举标的的 venue'
           : `venue ${q.venue} 不存在或不能枚举标的`);
       }
+      const market = q.market?.trim();
       const used: string[] = [];
       const seen = new Set<string>();
       const rows: VenueSymbol[] = [];
       for (const venue of venues) {
         try {
           const result = await feed.symbols(venue.id);
+          const covered = market === undefined
+            ? result.symbols
+            : result.symbols.filter((row) => row.market === market);
+          if (market !== undefined && covered.length === 0) continue;
           used.push(venue.id);
-          for (const row of result.symbols) {
+          for (const row of covered) {
             if (seen.has(row.ticker)) continue;
             seen.add(row.ticker);
             rows.push(row);
@@ -196,6 +201,9 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
           }
           return fail('upstream-error', describeError(error));
         }
+      }
+      if (market !== undefined && rows.length === 0) {
+        return fail('not-covered', `没有 venue 覆盖市场 '${market}'`);
       }
       return { ok: true, data: { venues: used, rows }, asOf: Date.now() };
     },

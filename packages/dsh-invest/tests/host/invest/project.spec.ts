@@ -47,7 +47,7 @@ describe('projectSource', () => {
       facets: { ...base.facets, catalog: { caps: {}, list: async () => [{ ticker: '510050', description: '50ETF', type: 'etf' }] } },
     });
     const rows = await projectSource(m).venue!.symbols!({ fetchJson: port.fetchJson });
-    expect(rows[0]).toMatchObject({ ticker: '510050', description: '50ETF', type: 'etf' });
+    expect(rows[0]).toMatchObject({ ticker: '510050', description: '50ETF', type: 'etf', market: 'etf' });
     expect(rows[0]!.clock).toEqual(m.markets[0]!.clock);
   });
   it('分类器来自切面', () => {
@@ -85,6 +85,16 @@ describe('projectSource', () => {
     expect(projectSource(m).venue?.symbols).toBeUndefined();
     expect(projectSource(m).venue?.timeframes).toEqual([]);
   });
+  it('session 从旧 Venue.bars 透传到 history.fetch', async () => {
+    const seen: Array<string | undefined> = [];
+    const m = withHistory({ fetch: async (q) => { seen.push(q.session); return { bars: [] }; } });
+    await projectSource(m).venue!.bars!(
+      { ticker: '510050', timeframe: 'D', from: 0, to: 1, limit: 10, session: 'extended' },
+      { fetchJson: port.fetchJson },
+    );
+    expect(seen).toEqual(['extended']);
+  });
+
   it('Bar.amount 映射回旧 FeedBar.quoteVolume（成交额不能丢）', async () => {
     const m = withHistory({
       fetch: async () => ({ bars: [{ eventTime: epochMs(1), open: 1, high: 1, low: 1, close: 1, amount: 7 }] }),

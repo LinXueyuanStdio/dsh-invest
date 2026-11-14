@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createInvestHub } from '../../../../src/host/invest/hub/index.ts';
-import type { StreamFrame } from '../../../../src/shared/invest/stream.ts';
+import type { StreamFrame, StreamRequest } from '../../../../src/shared/invest/stream.ts';
 
 /** 一个可由测试推帧的异步序列。 */
 function frameQueue() {
@@ -36,53 +36,89 @@ function fakeFacet() {
   return {
     queue,
     driver,
-    facet: { caps: { channels: ['bars'] as const, connKey: () => 'x#public' }, connect: vi.fn(async () => driver) },
+    facet: { caps: { channels: ['bars'] as const, unwatch: true, connKey: () => 'x#public' }, connect: vi.fn(async () => driver) },
   };
 }
 
-const spec = (key: string) => ({
-  key,
-  series: { venue: 'x', family: 'spot' as const, symbol: 'BTCUSDT', timeframe: '1m' as const },
-  channel: 'bars' as const,
+const request = (symbol = 'BTCUSDT'): StreamRequest => ({
+  series: { venue: 'x', family: 'spot', symbol, timeframe: '1m' },
+  channel: 'bars',
 });
 
 describe('InvestHub', () => {
-  it('订阅后把 driver 的帧投给 sink；peek 拿到最后一帧', async () => {
+  it('订阅后把 driver 的帧投给 sink；peek 按身份拿到最后一帧', async () => {
     const { facet, queue } = fakeFacet();
     const hub = createInvestHub({ streamOf: (venue) => (venue === 'x' ? facet : undefined), port: {} as never, schedule: () => () => {} });
     const got: unknown[] = [];
-    const sub = await hub.subscribe('x', spec('t1'), { push: (frame) => got.push(frame) });
+    const sub = await hub.subscribe('x', request(), { push: (frame) => { got.push(frame); } });
 
-    queue.push({ kind: 'frame', key: 't1', payload: { n: 1 } });
+    queue.push({ kind: 'frame', key: sub.key, payload: { n: 1 } });
     await vi.waitFor(() => expect(got).toEqual([{ payload: { n: 1 } }]));
-    expect(hub.peek(spec('t1'))).toEqual({ payload: { n: 1 } });
+    expect(hub.peek(request())).toEqual({ payload: { n: 1 } });
+    expect(hub.peek(request('ETHUSDT'))).toBeUndefined();
 
     sub.stop();
     await hub.dispose();
   });
 
-  it('同一 connKey 的第二个订阅复用 driver，两个 sink 都收到', async () => {
-    const { facet, driver, queue } = fakeFacet();
+  it('同一 connKey 的不同标的是不同 topic，互不串帧', async () => {
+    const { facet, queue } = fakeFacet();
     const hub = createInvestHub({ streamOf: () => facet, port: {} as never, schedule: () => () => {} });
     const a: unknown[] = [];
     const b: unknown[] = [];
-    const sa = await hub.subscribe('x', spec('t1'), { push: (f) => a.push(f) });
-    const sb = await hub.subscribe('x', spec('t2'), { push: (f) => b.push(f) });
+    const sa = await hub.subscribe('x', request('BTCUSDT'), { push: (f) => { a.push(f); } });
+    const sb = await hub.subscribe('x', request('ETHUSDT'), { push: (f) => { b.push(f); } });
+    expect(sa.key).not.toBe(sb.key);
     expect(facet.connect).toHaveBeenCalledTimes(1);
-    expect(driver.subscribe).toHaveBeenCalledTimes(2);
 
-    queue.push({ kind: 'frame', key: 't1', payload: 1 });
-    queue.push({ kind: 'frame', key: 't2', payload: 2 });
-    await vi.waitFor(() => expect(a).toHaveLength(1));
-    await vi.waitFor(() => expect(b).toHaveLength(1));
+    queue.push({ kind: 'frame', key: sa.key, payload: 1 });
+    await vi.waitFor(() => expect(a).toEqual([{ payload: 1 }]));
+    expect(b).toEqual([]);
 
     sa.stop(); sb.stop();
     await hub.dispose();
   });
 
+  it('同一标的两条订阅共用一个 topic；先走一个不退订上游频道', async () => {
+    const { facet, driver, queue } = fakeFacet();
+    const hub = createInvestHub({ streamOf: () => facet, port: {} as never, schedule: () => () => {} });
+    const a: unknown[] = [];
+    const b: unknown[] = [];
+    const sa = await hub.subscribe('x', request(), { push: (f) => { a.push(f); } });
+    const sb = await hub.subscribe('x', request(), { push: (f) => { b.push(f); } });
+    expect(sa.key).toBe(sb.key);
+    expect(driver.subscribe).toHaveBeenCalledTimes(1);
+
+    sa.stop();
+    expect(driver.unsubscribe).not.toHaveBeenCalled();
+
+    queue.push({ kind: 'frame', key: sa.key, payload: 2 });
+    await vi.waitFor(() => expect(b).toEqual([{ payload: 2 }]));
+    expect(a).toEqual([]);
+
+    sb.stop();
+    expect(driver.unsubscribe).toHaveBeenCalledTimes(1);
+    await hub.dispose();
+  });
+
+  it('迟到者订阅立刻拿 last，不等下一帧', async () => {
+    const { facet, queue } = fakeFacet();
+    const hub = createInvestHub({ streamOf: () => facet, port: {} as never, schedule: () => () => {} });
+    const first: unknown[] = [];
+    const sa = await hub.subscribe('x', request(), { push: (f) => { first.push(f); } });
+    queue.push({ kind: 'frame', key: sa.key, payload: { n: 1 } });
+    await vi.waitFor(() => expect(first).toHaveLength(1));
+
+    const late = await hub.subscribe('x', request(), { push: (f) => { first.push(f); } });
+    expect(first.at(-1)).toEqual({ payload: { n: 1 } });
+
+    late.stop(); sa.stop();
+    await hub.dispose();
+  });
+
   it('没有 stream 切面的 venue → not-covered', async () => {
     const hub = createInvestHub({ streamOf: () => undefined, port: {} as never, schedule: () => () => {} });
-    await expect(hub.subscribe('nope', spec('t1'), { push: () => {} }))
+    await expect(hub.subscribe('nope', request(), { push: () => {} }))
       .rejects.toMatchObject({ code: 'not-covered' });
     await hub.dispose();
   });
@@ -90,9 +126,28 @@ describe('InvestHub', () => {
   it('dispose 关闭 driver', async () => {
     const { facet, driver } = fakeFacet();
     const hub = createInvestHub({ streamOf: () => facet, port: {} as never, schedule: () => () => {} });
-    await hub.subscribe('x', { ...spec('t1'), workspace: 'ws' }, { push: () => {} });
+    await hub.subscribe('x', { ...request(), workspace: 'ws' }, { push: () => {} });
     await hub.dispose();
     expect(driver.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('带工作区的订阅：最后一个走完宽限后关连接', async () => {
+    const { facet, driver } = fakeFacet();
+    const timers: Array<() => void> = [];
+    const hub = createInvestHub({
+      streamOf: () => facet,
+      port: {} as never,
+      schedule: (fn) => { timers.push(fn); return () => {}; },
+      graceMs: 1000,
+    });
+    const sub = await hub.subscribe('x', { ...request(), workspace: 'ws' }, { push: () => {} });
+    sub.stop();
+    expect(timers).toHaveLength(1);
+    expect(driver.close).not.toHaveBeenCalled();
+    timers[0]!();
+    await vi.waitFor(() => expect(driver.close).toHaveBeenCalledTimes(1));
+    expect(hub.stats().slots).toEqual([]);
+    await hub.dispose();
   });
 
   it('帧流结束后按退避重连；同一 connKey 只有一条重连链', async () => {
@@ -111,7 +166,7 @@ describe('InvestHub', () => {
       drivers.push(d);
       return d;
     });
-    const facet = { caps: { channels: ['bars'] as const, connKey: () => 'x#public' }, connect };
+    const facet = { caps: { channels: ['bars'] as const, unwatch: true, connKey: () => 'x#public' }, connect };
     const retries: Array<() => void> = [];
     const states: string[] = [];
     const hub = createInvestHub({
@@ -121,8 +176,8 @@ describe('InvestHub', () => {
     });
     const a: unknown[] = [];
     const b: unknown[] = [];
-    const sa = await hub.subscribe('x', spec('t1'), { push: (f) => a.push(f), status: (s) => states.push(s) });
-    const sb = await hub.subscribe('x', spec('t2'), { push: (f) => b.push(f) });
+    const sa = await hub.subscribe('x', request('BTCUSDT'), { push: (f) => { a.push(f); }, status: (s) => states.push(s) });
+    const sb = await hub.subscribe('x', request('ETHUSDT'), { push: (f) => { b.push(f); } });
     expect(connect).toHaveBeenCalledTimes(1);
 
     queues[0]!.end();
@@ -133,7 +188,7 @@ describe('InvestHub', () => {
     await vi.waitFor(() => expect(connect).toHaveBeenCalledTimes(2));
     await vi.waitFor(() => expect(drivers[1]!.subscribe).toHaveBeenCalledTimes(2));
 
-    queues[1]!.push({ kind: 'frame', key: 't1', payload: 1 });
+    queues[1]!.push({ kind: 'frame', key: sa.key, payload: 1 });
     await vi.waitFor(() => expect(a).toHaveLength(1));
 
     sa.stop(); sb.stop();
@@ -152,7 +207,7 @@ describe('InvestHub', () => {
       },
     };
     const hub = createInvestHub({ streamOf: () => wrapped, port: {} as never, schedule: () => () => {}, openSocket });
-    await hub.subscribe('x', { ...spec('t1'), workspace: 'ws' }, { push: () => {} });
+    await hub.subscribe('x', { ...request(), workspace: 'ws' }, { push: () => {} });
     expect(typeof seen).toBe('function');
     await (seen as (url: string, opts?: { workspace?: string }) => Promise<unknown>)('wss://x', { workspace: 'ws' });
     expect(openSocket).toHaveBeenCalledWith('wss://x', { workspace: 'ws' });
@@ -174,7 +229,7 @@ describe('InvestHub', () => {
       if (calls === 1) return driver;
       throw new Error('down');
     });
-    const facet = { caps: { channels: ['bars'] as const, connKey: () => 'x#public' }, connect };
+    const facet = { caps: { channels: ['bars'] as const, unwatch: true, connKey: () => 'x#public' }, connect };
     const delays: number[] = [];
     const timers: Array<() => void> = [];
     const hub = createInvestHub({
@@ -182,7 +237,7 @@ describe('InvestHub', () => {
       port: {} as never,
       schedule: (fn, ms) => { delays.push(ms); timers.push(fn); return () => {}; },
     });
-    const sub = await hub.subscribe('x', { ...spec('t1'), workspace: 'ws' }, { push: () => {} });
+    const sub = await hub.subscribe('x', { ...request(), workspace: 'ws' }, { push: () => {} });
 
     queue.end();
     await vi.waitFor(() => expect(delays).toEqual([1000]));

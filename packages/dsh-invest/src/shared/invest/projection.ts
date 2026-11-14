@@ -17,8 +17,22 @@ import {
   type MarketKey,
   type VenueId,
 } from './identity.ts';
-import type { CatalogCaps, HistoryCaps, VenueManifest } from './manifest.ts';
+import type {
+  CatalogCaps,
+  DetailCaps,
+  ExecutionCaps,
+  ExecutionMethod,
+  HistoryCaps,
+  LakeCaps,
+  SnapshotCaps,
+  StreamCaps,
+  VenueManifest,
+} from './manifest.ts';
+import type { StreamChannel } from './stream.ts';
 import type { Timeframe } from './timeframe.ts';
+import type { DataKind } from '../lake/driver.ts';
+import type { ExecutionMode } from '../trading/types.ts';
+import type { DetailSection } from '../detail.ts';
 
 /** 一个市场的只读投影。 */
 export interface MarketInfo {
@@ -29,10 +43,15 @@ export interface MarketInfo {
   readonly clock?: VenueClock;
 }
 
-/** 能力投影。 */
+/** 能力投影。七个切面都有各自的 caps，Router / UI 不必再问 provider。 */
 export interface VenueCaps {
   readonly catalog?: CatalogCaps;
   readonly history?: HistoryCaps;
+  readonly snapshot?: SnapshotCaps;
+  readonly stream?: StreamCaps;
+  readonly lake?: LakeCaps;
+  readonly execution?: ExecutionCaps;
+  readonly detail?: DetailCaps;
 }
 
 /** 一份 venue 的只读投影。 */
@@ -47,7 +66,12 @@ export interface VenueInfo {
 /** 一次能力查询。 */
 export type CapabilityQuery =
   | { readonly kind: 'history'; readonly market: MarketKey; readonly timeframe: Timeframe }
-  | { readonly kind: 'catalog'; readonly market?: MarketKey };
+  | { readonly kind: 'catalog'; readonly market?: MarketKey }
+  | { readonly kind: 'snapshot'; readonly market?: MarketKey }
+  | { readonly kind: 'stream'; readonly market: MarketKey; readonly channel: StreamChannel; readonly timeframe?: Timeframe }
+  | { readonly kind: 'lake'; readonly market: MarketKey; readonly dataKind: DataKind }
+  | { readonly kind: 'execution'; readonly market: MarketKey; readonly mode: ExecutionMode; readonly method: ExecutionMethod }
+  | { readonly kind: 'detail'; readonly section: DetailSection };
 
 /** 补全省略的 `caps.markets`。 */
 function withMarkets<T extends { readonly markets?: readonly MarketKey[] }>(
@@ -78,6 +102,21 @@ export function projectVenueInfo(manifest: VenueManifest): VenueInfo {
     ...(manifest.facets.history === undefined
       ? {}
       : { history: withMarkets(manifest.facets.history.caps, marketKeys) }),
+    ...(manifest.facets.snapshot === undefined
+      ? {}
+      : { snapshot: withMarkets(manifest.facets.snapshot.caps, marketKeys) }),
+    ...(manifest.facets.stream === undefined
+      ? {}
+      : { stream: withMarkets(manifest.facets.stream.caps, marketKeys) }),
+    ...(manifest.facets.lake === undefined
+      ? {}
+      : { lake: { ...manifest.facets.lake.caps, markets: [...manifest.facets.lake.caps.markets] } }),
+    ...(manifest.facets.execution === undefined
+      ? {}
+      : { execution: { ...manifest.facets.execution.caps, markets: [...manifest.facets.execution.caps.markets] } }),
+    ...(manifest.facets.detail === undefined
+      ? {}
+      : { detail: { sections: [...manifest.facets.detail.caps.sections] } }),
   };
   return {
     id: manifest.id,
@@ -103,7 +142,37 @@ export function supports(caps: VenueCaps, q: CapabilityQuery): boolean {
     if (!history.timeframes.includes(q.timeframe)) return false;
     return (history.markets ?? []).includes(q.market);
   }
-  const catalog = caps.catalog;
-  if (catalog === undefined) return false;
-  return q.market === undefined || (catalog.markets ?? []).includes(q.market);
+  if (q.kind === 'catalog') {
+    const catalog = caps.catalog;
+    if (catalog === undefined) return false;
+    return q.market === undefined || (catalog.markets ?? []).includes(q.market);
+  }
+  if (q.kind === 'snapshot') {
+    const snapshot = caps.snapshot;
+    if (snapshot === undefined) return false;
+    return q.market === undefined || (snapshot.markets ?? []).includes(q.market);
+  }
+  if (q.kind === 'stream') {
+    const stream = caps.stream;
+    if (stream === undefined) return false;
+    if (!stream.channels.includes(q.channel)) return false;
+    if (!(stream.markets ?? []).includes(q.market)) return false;
+    return q.timeframe === undefined
+      || stream.timeframes === undefined
+      || stream.timeframes.includes(q.timeframe);
+  }
+  if (q.kind === 'lake') {
+    const lake = caps.lake;
+    if (lake === undefined) return false;
+    return lake.markets.includes(q.market) && lake.kinds.includes(q.dataKind);
+  }
+  if (q.kind === 'execution') {
+    const execution = caps.execution;
+    if (execution === undefined) return false;
+    return execution.markets.includes(q.market)
+      && execution.modes.includes(q.mode)
+      && execution.methods.includes(q.method);
+  }
+  const detail = caps.detail;
+  return detail !== undefined && detail.sections.includes(q.section);
 }

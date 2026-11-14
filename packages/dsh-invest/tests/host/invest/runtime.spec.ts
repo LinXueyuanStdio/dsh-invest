@@ -121,7 +121,7 @@ describe('provideVenue(s)', () => {
       facets: {
         ...base.facets,
         stream: {
-          caps: { channels: ['bars'], connKey: () => 'sse#public' },
+          caps: { channels: ['bars'], unwatch: true, connKey: () => 'sse#public' },
           connect: async () => ({
             ready: Promise.resolve(),
             subscribe: () => {},
@@ -180,7 +180,7 @@ describe('provideVenue(s)', () => {
       display: { zh: label, en: label },
       facets: {
         lake: {
-          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1 },
+          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1, backfillOnly: true },
           create: () => ({ id: 'sse', marketTypes: ['etf'], kinds: ['trade'], bars: {} }) as never,
         },
       },
@@ -203,7 +203,7 @@ describe('provideVenue(s)', () => {
       display: { zh: label, en: label },
       facets: {
         lake: {
-          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1 },
+          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1, backfillOnly: true },
           create: () => ({ id: 'sse', marketTypes: ['etf'], kinds: ['trade'], bars: {} }) as never,
         },
       },
@@ -241,5 +241,98 @@ describe('provideVenue(s)', () => {
     expect(disposed).toHaveLength(2);
     handle();
     expect(disposed).toHaveLength(4);
+  });
+
+  it('provideVenue 半途失败 → 已挂上的湖/执行器全部回滚', () => {
+    const disposed: string[] = [];
+    const runtime = createInvestRuntime({
+      lakeSink: () => () => { disposed.push('lake'); },
+      executorSink: () => { throw new Error('boom'); },
+    });
+    const manifest = sampleManifest({
+      facets: {
+        lake: {
+          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1, backfillOnly: true },
+          create: () => ({ id: 'sse', marketTypes: ['etf'], kinds: ['trade'], bars: {} }) as never,
+        },
+        execution: {
+          caps: { modes: ['testnet', 'live'], markets: ['etf'], methods: ['createOrder'] },
+          credential: [],
+          create: (mode) => ({ id: `${mode}:sse:etf`, modes: [mode], mode }) as never,
+        },
+      },
+    });
+    expect(() => runtime.provideVenue(manifest)).toThrow('boom');
+    expect(disposed).toEqual(['lake']);
+    expect(runtime.ids()).toEqual([]);
+  });
+
+  it('provideVenues 第二条挂失败 → 失败那条自己的半成品也回滚', () => {
+    const lakeDisposed: string[] = [];
+    let executorCalls = 0;
+    const runtime = createInvestRuntime({
+      lakeSink: () => () => { lakeDisposed.push('lake'); },
+      executorSink: () => {
+        executorCalls += 1;
+        // a 的两个执行器先挂上；b 的第一个执行器挂失败。
+        if (executorCalls === 3) throw new Error('boom');
+        return () => {};
+      },
+    });
+    const withFacets = (id: string) => sampleManifest({
+      id,
+      display: { zh: id, en: id },
+      facets: {
+        lake: {
+          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1, backfillOnly: true },
+          create: () => ({ id, marketTypes: ['etf'], kinds: ['trade'], bars: {} }) as never,
+        },
+        execution: {
+          caps: { modes: ['testnet', 'live'], markets: ['etf'], methods: ['createOrder'] },
+          credential: [],
+          create: (mode) => ({ id: `${mode}:${id}:etf`, modes: [mode], mode }) as never,
+        },
+      },
+    });
+    expect(() => runtime.provideVenues([withFacets('a'), withFacets('b')])).toThrow('boom');
+    expect(runtime.ids()).toEqual([]);
+    expect(lakeDisposed).toHaveLength(2);
+  });
+
+  it('replace 挂新失败 → 旧条目挂回去，后续 replace 仍可用', () => {
+    let failNext = false;
+    const runtime = createInvestRuntime({
+      executorSink: () => {
+        if (failNext) { failNext = false; throw new Error('boom'); }
+        return () => {};
+      },
+    });
+    const withExec = (label: string) => sampleManifest({
+      display: { zh: label, en: label },
+      facets: {
+        execution: {
+          caps: { modes: ['testnet', 'live'], markets: ['etf'], methods: ['createOrder'] },
+          credential: [],
+          create: (mode) => ({ id: `${mode}:sse:etf`, modes: [mode], mode }) as never,
+        },
+      },
+    });
+    const handle = runtime.provideVenue(withExec('一'));
+    failNext = true;
+    expect(() => handle.replace(withExec('二'))).toThrow('boom');
+    expect(runtime.venues()[0]!.display).toEqual({ zh: '一', en: '一' });
+    expect(runtime.executorFactories()).toHaveLength(2);
+
+    handle.replace(withExec('三'));
+    expect(runtime.venues()[0]!.display).toEqual({ zh: '三', en: '三' });
+    handle();
+  });
+
+  it('dispose 清掉 detailExtras', () => {
+    const runtime = harness();
+    runtime.provideDetail({ id: 'news', caps: { sections: [] }, describe: () => undefined, read: async () => ({}) } as never);
+    expect(runtime.detailExtras()).toHaveLength(1);
+    runtime.dispose();
+    expect(runtime.detailExtras()).toEqual([]);
   });
 });

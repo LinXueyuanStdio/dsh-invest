@@ -185,6 +185,12 @@ function snapshotManifest(manifest: VenueManifest): VenueManifest {
             caps: {
               ...manifest.facets.stream.caps,
               channels: [...manifest.facets.stream.caps.channels],
+              ...(manifest.facets.stream.caps.markets === undefined
+                ? {}
+                : { markets: [...manifest.facets.stream.caps.markets] }),
+              ...(manifest.facets.stream.caps.timeframes === undefined
+                ? {}
+                : { timeframes: [...manifest.facets.stream.caps.timeframes] }),
             },
           },
         }),
@@ -390,10 +396,11 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
       const attached: Entry[] = [];
       try {
         for (const entry of prepared) {
+          // 先入列再挂：这样失败的那一条自己也会被回滚，而不是只撤掉前几条。
+          attached.push(entry);
           attachLake(entry);
           attachExecutors(entry);
           attachAdapter(entry);
-          attached.push(entry);
         }
       } catch (error) {
         for (const entry of attached.reverse()) {
@@ -417,9 +424,17 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
       assertActive();
       const [entry] = prepare([manifest]);
       if (entry === undefined) throw new InvestError('未注册任何 venue', 'invalid-manifest');
-      attachLake(entry);
-      attachExecutors(entry);
-      attachAdapter(entry);
+      try {
+        attachLake(entry);
+        attachExecutors(entry);
+        attachAdapter(entry);
+      } catch (error) {
+        // 半注册比不注册更糟：已经挂上的湖/执行器/适配器全部撤掉。
+        detachAdapter(entry);
+        detachExecutors(entry);
+        detachLake(entry);
+        throw error;
+      }
       entries.set(entry.manifest.id, entry);
       revision += 1;
       let current = entry;
@@ -462,12 +477,29 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
             ? [] : projectExecution(manifest, manifest.facets.execution),
           adapter: manifest.facets.execution?.adapter,
         };
-        attachLake(replaced);
-        attachExecutors(replaced);
-        attachAdapter(replaced);
+        // 注册表同 id 会抛，所以必须先撤旧再挂新。新条目挂不上时把旧条目挂回去；
+        // 连旧条目都挂不回来，就只能让它从表里消失（宁可没有，也不要半注册）。
         detachAdapter(current);
         detachExecutors(current);
         detachLake(current);
+        try {
+          attachLake(replaced);
+          attachExecutors(replaced);
+          attachAdapter(replaced);
+        } catch (error) {
+          detachAdapter(replaced);
+          detachExecutors(replaced);
+          detachLake(replaced);
+          try {
+            attachLake(current);
+            attachExecutors(current);
+            attachAdapter(current);
+          } catch {
+            entries.delete(current.manifest.id);
+            revision += 1;
+          }
+          throw error;
+        }
         entries.set(replaced.manifest.id, replaced);
         current = replaced;
         revision += 1;
@@ -567,6 +599,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
         detachLake(entry);
       }
       entries.clear();
+      detailExtras.clear();
       revision += 1;
     },
   };

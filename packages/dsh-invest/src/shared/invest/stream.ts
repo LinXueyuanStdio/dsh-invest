@@ -8,16 +8,20 @@
  * @module dsh-invest/shared/invest/stream
  */
 
+import { marketKey } from './identity.ts';
 import type { EgressPort } from './manifest.ts';
 import type { SeriesKey } from './identity.ts';
 
 /** 一条流的通道。M3 只实现 bars；其余留给各自的数据面计划。 */
 export type StreamChannel = 'bars' | 'ticker' | 'orderbook' | 'trades';
 
-/** Hub 的订阅单位（不含页面 / 客户端 / 请求 id）。 */
-export interface StreamSpec {
-  /** 核心分配；帧必须原样带回。 */
-  readonly key: string;
+/**
+ * 一个订阅里**由调用方决定**的部分：身份 + 通道 + 可选参数。
+ *
+ * 不含 key —— key 由 Hub 从身份派生，调用方（浏览器请求 id、页面局部 id）不能
+ * 参与，否则两个标签页的第一条订阅会撞成同一个 topic。
+ */
+export interface StreamRequest {
   readonly series: SeriesKey;
   readonly channel: StreamChannel;
   /** 服务端盯盘所属工作区；浏览器订阅可缺省。 */
@@ -26,6 +30,43 @@ export interface StreamSpec {
   readonly depth?: number;
   /** 成交/bar 的条数上限。 */
   readonly limit?: number;
+}
+
+/** Hub 的订阅单位（不含页面 / 客户端 / 请求 id）。 */
+export interface StreamSpec extends StreamRequest {
+  /** 核心分配（{@link streamTopicKey}）；帧必须原样带回。 */
+  readonly key: string;
+}
+
+/**
+ * topic 键：工作区 + 市场身份 + 周期 + 通道（+ 盘口档数/条数）。
+ *
+ * 这是**唯一**的拼法。页面 id、WS 请求 id、连接序号都不进这个键 —— 两个标签页
+ * 订阅同一个标的必须命中同一个 topic，订阅不同标的绝不能共用。
+ * @param spec - 至少带身份、通道与工作区。
+ * @returns 稳定的 topic 键。
+ */
+export function streamTopicKey(spec: StreamRequest): string {
+  const series = spec.series;
+  return [
+    spec.workspace ?? '',
+    series.venue,
+    marketOf(series),
+    series.symbol,
+    series.timeframe,
+    spec.channel,
+    spec.depth ?? '',
+    spec.limit ?? '',
+  ].join('\u0000');
+}
+
+/** 市场轴；合约家族缺 contract 时保留一个「不完整」段，避免不同合约悄悄合并。 */
+function marketOf(series: SeriesKey): string {
+  try {
+    return marketKey(series.family, series.contract);
+  } catch {
+    return `${series.family}\u0001incomplete`;
+  }
 }
 
 /** 流的状态；`down` 只在宽限关停或失败放弃时出现。 */

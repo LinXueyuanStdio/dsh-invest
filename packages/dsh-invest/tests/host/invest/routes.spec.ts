@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { handleRouterRoute } from '../../../src/host/invest/routes.ts';
 import type { InvestRouter } from '../../../src/host/invest/router.ts';
 
@@ -37,6 +37,27 @@ describe('handleRouterRoute', () => {
     expect(handled).toBe(true);
     expect(captured.statusCode).toBe(200);
     expect(JSON.parse(captured.body)).toEqual({ ok: true, data: { venue: 'sse', bars: [] }, asOf: 1 });
+  });
+
+  it('history: session 透传；非法 session → 400', async () => {
+    const { res } = fakeRes();
+    const router = {
+      history: async (q: unknown) => {
+        expect(q).toMatchObject({ instrument: 'fmp:AAPL', timeframe: '1m', session: 'extended' });
+        return ok({ venue: 'fmp', bars: [] });
+      },
+    } as unknown as InvestRouter;
+    await handleRouterRoute({ url: '/router/history?instrument=fmp%3AAAPL&timeframe=1m&session=extended' }, res, router);
+
+    const bad = fakeRes();
+    const called = vi.fn();
+    await handleRouterRoute(
+      { url: '/router/history?instrument=fmp%3AAAPL&timeframe=1m&session=overnight' },
+      bad.res,
+      { history: called } as unknown as InvestRouter,
+    );
+    expect(bad.captured.statusCode).toBe(400);
+    expect(called).not.toHaveBeenCalled();
   });
 
   it('失败码映射状态：bad-args 400，not-covered 404，rate-limited 429，其余 502', async () => {

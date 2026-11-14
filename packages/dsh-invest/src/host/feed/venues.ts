@@ -20,6 +20,7 @@ import type {
 } from '../../shared/settings.ts';
 import { GENERIC_TIMEFRAMES } from '../../shared/sources.ts';
 import type { ProviderVenueCapabilities, VenueClock } from '../../shared/venue-clock.ts';
+import type { VenueCaps } from '../../shared/invest/projection.ts';
 import type { FeedBar, FetchJson, VenueSymbol } from './index.ts';
 
 /** 一次上游请求的初始化面(`fetch` 的子集)。 */
@@ -107,6 +108,11 @@ export interface Venue {
    * 这个源在行情湖里的身份;不声明就表示「不参与湖」,读取永远走上游(旧行为)。
    */
   readonly lake?: VenueLakeMap;
+  /**
+   * manifest 投影出来的七切面能力（纯数据）；旧注册项没有它。
+   * Router 选源时优先读它，`timeframes` 只是旧兼容面。
+   */
+  readonly caps?: VenueCaps;
   /** venue id,也是路由里的 `:venue`。 */
   readonly id: string;
   /** Vela 的 provider 名(`coinbase` / `hyperliquid`,或插件注册的任意 id)。 */

@@ -108,6 +108,27 @@ describe('router.catalog', () => {
     expect(result.data.rows[0]!.description).toBe('A');
   });
 
+  it('market 过滤：只留该市场的行与真正贡献了行的 venue', async () => {
+    const registry = createTestSources();
+    for (const id of ['a', 'b']) {
+      registry.register({
+        descriptor: { id, label: text(id) },
+        venue: { id, provider: id, timeframes: ['D'], maxLimit: 100, notCoveredStatus: [], symbols: async () => [] },
+      } as never);
+    }
+    const fakeSymbols = async (venue: string) => venue === 'a'
+      ? { symbols: [{ ticker: 'X', market: 'spot' }, { ticker: 'Y', market: 'linear-usdt' }], asOf: 1 }
+      : { symbols: [{ ticker: 'Z', market: 'inverse-btc' }], asOf: 1 };
+    const router = createInvestRouter({
+      directory: createInvestDirectory(registry),
+      feed: { bars: vi.fn(), symbols: vi.fn(fakeSymbols) } as unknown as HostFeed,
+    });
+    const spot = await router.catalog({ market: 'spot' });
+    expect(spot).toMatchObject({ ok: true, data: { venues: ['a'], rows: [{ ticker: 'X' }] } });
+    expect(await router.catalog({ market: 'option' }))
+      .toMatchObject({ ok: false, code: 'not-covered' });
+  });
+
   it('指定不存在的 venue → not-covered；指定不能枚举的 venue 也 → not-covered', async () => {
     const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed: feed(async () => ({ bars: [], asOf: 1 })) });
     expect(await router.catalog({ venue: 'nope' }))

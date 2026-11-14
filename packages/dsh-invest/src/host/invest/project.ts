@@ -17,6 +17,7 @@ import { FeedError, type FeedBar, type FetchJson, type Venue, type VenueSymbol }
 import type { SourceRegistration } from '../sources/contracts.ts';
 import { InvestError } from '../../shared/invest/errors.ts';
 import { marketKey, type Adjust } from '../../shared/invest/identity.ts';
+import { projectVenueInfo } from '../../shared/invest/projection.ts';
 import type { MarketDecl, SymbolRow, VenueManifest } from '../../shared/invest/manifest.ts';
 import { timeframeOfVela, velaTimeframe } from '../../shared/invest/timeframe.ts';
 
@@ -59,6 +60,7 @@ function feedBarOf(bar: {
 function venueSymbolOf(row: SymbolRow, market: MarketDecl): VenueSymbol {
   return {
     ticker: row.ticker,
+    market: marketKey(market.family, market.contract),
     ...(row.description === undefined ? {} : { description: row.description }),
     ...(row.type === undefined ? {} : { type: row.type }),
     ...(row.mintick === undefined ? {} : { mintick: row.mintick }),
@@ -135,6 +137,7 @@ export function projectSource(manifest: VenueManifest): SourceRegistration {
 
   const classify = history?.classifyError;
   const venue: Venue = {
+    caps: projectVenueInfo(manifest).caps,
     id: manifest.id,
     provider: manifest.id,
     timeframes,
@@ -145,7 +148,7 @@ export function projectSource(manifest: VenueManifest): SourceRegistration {
     ...(history === undefined || !historyEnabled
       ? {}
       : {
-        bars: async (query: { ticker: string; timeframe: string; from?: number; to?: number; limit?: number }, ports: LegacyPorts) => {
+        bars: async (query: { ticker: string; timeframe: string; from?: number; to?: number; limit?: number; session?: 'regular' | 'extended' }, ports: LegacyPorts) => {
           const timeframe = timeframeOfVela(query.timeframe);
           if (timeframe === undefined) {
             throw new FeedError('bad-args', `不支持的周期 ${String(query.timeframe)}`);
@@ -174,6 +177,7 @@ export function projectSource(manifest: VenueManifest): SourceRegistration {
             ...(query.from === undefined ? {} : { from: query.from }),
             ...(query.to === undefined ? {} : { to: query.to }),
             ...(query.limit === undefined ? {} : { limit: query.limit }),
+            ...(query.session === undefined ? {} : { session: query.session }),
           }, { fetchJson: ports.fetchJson });
           return page.bars.map(feedBarOf);
         },

@@ -16,7 +16,8 @@
 import type { PluginSourceInfo } from '../../shared/sources.ts';
 import type { Venue } from '../feed/venues.ts';
 import type { InvestSourcesRegistry } from '../sources/contracts.ts';
-import { parseInstrument } from '../../shared/invest/identity.ts';
+import { parseInstrument, type MarketKey } from '../../shared/invest/identity.ts';
+import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 
 /** `resolveHistory` 的结果:显式区分「没有源」与「源不支持这个周期」。 */
 export type HistoryResolution =
@@ -48,7 +49,7 @@ export interface InvestDirectory {
    * 能枚举标的的 venue；`venueId` 给了就只留那一个（不存在时返回空）。
    * @param venueId - 可选的 venue id。
    */
-  resolveCatalog(venueId?: string): readonly Venue[];
+  resolveCatalog(venueId?: string, market?: MarketKey): readonly Venue[];
   /**
    * 为一个 `instrument` 选报价源（没有周期轴）。
    * @param instrument - `VENUE:TICKER` 或裸 ticker。
@@ -85,7 +86,12 @@ export function createInvestDirectory(
         : allVenues().filter((venue) => venue.id === parsed.venue);
       const accepting = candidates.filter((venue) => venue.accepts?.(ticker) ?? true);
       if (accepting.length === 0) return { kind: 'no-venue' };
-      const exact = accepting.find((venue) => venue.timeframes.includes(vela));
+      const resolution = timeframeOfVela(vela);
+      const exact = accepting.find((venue) => {
+        const caps = venue.caps?.history?.timeframes;
+        if (caps === undefined) return venue.timeframes.includes(vela);
+        return resolution !== undefined && caps.includes(resolution);
+      });
       if (exact !== undefined) return { kind: 'ok', venue: exact };
       return { kind: 'no-timeframe', venue: accepting[0]! };
     },
@@ -100,9 +106,14 @@ export function createInvestDirectory(
       return match === undefined ? { kind: 'no-venue' } : { kind: 'ok', venue: match };
     },
 
-    resolveCatalog(venueId) {
-      return allVenues().filter((venue) => (venueId === undefined || venue.id === venueId)
-        && enumerates(venue));
+    resolveCatalog(venueId, market) {
+      return allVenues().filter((venue) => {
+        if (venueId !== undefined && venue.id !== venueId) return false;
+        if (!enumerates(venue)) return false;
+        // manifest 投影带 caps 时先按市场筛，避免为不覆盖的市场白打一次目录。
+        const covered = venue.caps?.catalog?.markets;
+        return market === undefined || covered === undefined || covered.includes(market);
+      });
     },
   };
 }

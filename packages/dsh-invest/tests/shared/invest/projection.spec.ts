@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { projectVenueInfo, supports } from '../../../src/shared/invest/projection.ts';
+import { projectVenueInfo, supports, type VenueCaps } from '../../../src/shared/invest/projection.ts';
 import { sampleManifest } from './helpers.ts';
 
 describe('projectVenueInfo', () => {
@@ -28,5 +28,26 @@ describe('supports', () => {
   it('catalog 按市场判断，缺 caps 即不支持', () => {
     expect(supports(caps, { kind: 'catalog', market: 'etf' })).toBe(true);
     expect(supports({}, { kind: 'catalog' })).toBe(false);
+  });
+
+  it('其余五个切面也有纯函数判据', () => {
+    const all: VenueCaps = {
+      snapshot: { markets: ['spot'] },
+      stream: { channels: ['bars'], markets: ['spot'], timeframes: ['1m'], unwatch: true, connKey: () => 'x' },
+      lake: { markets: ['spot'], kinds: ['trade'], weightPerMinute: 1 },
+      execution: { modes: ['live'], markets: ['spot'], methods: ['createOrder'] },
+      detail: { sections: ['news'] },
+    };
+    expect(supports(all, { kind: 'snapshot', market: 'spot' })).toBe(true);
+    expect(supports(all, { kind: 'snapshot', market: 'etf' })).toBe(false);
+    expect(supports(all, { kind: 'stream', market: 'spot', channel: 'bars', timeframe: '1m' })).toBe(true);
+    expect(supports(all, { kind: 'stream', market: 'spot', channel: 'bars', timeframe: '1d' })).toBe(false);
+    expect(supports(all, { kind: 'stream', market: 'spot', channel: 'trades' })).toBe(false);
+    expect(supports(all, { kind: 'lake', market: 'spot', dataKind: 'trade' })).toBe(true);
+    expect(supports(all, { kind: 'lake', market: 'spot', dataKind: 'markPrice' })).toBe(false);
+    expect(supports(all, { kind: 'execution', market: 'spot', mode: 'live', method: 'createOrder' })).toBe(true);
+    expect(supports(all, { kind: 'execution', market: 'spot', mode: 'paper', method: 'createOrder' })).toBe(false);
+    expect(supports(all, { kind: 'detail', section: 'news' })).toBe(true);
+    expect(supports(all, { kind: 'detail', section: 'profile' })).toBe(false);
   });
 });
