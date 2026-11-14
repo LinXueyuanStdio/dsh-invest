@@ -8,7 +8,7 @@
  */
 
 import { FeedError } from '../../feed/index.ts';
-import { marketKey } from '../../../shared/invest/identity.ts';
+import { marketKey, marketOfKey } from '../../../shared/invest/identity.ts';
 import type { EgressPort, StreamFacet } from '../../../shared/invest/manifest.ts';
 import { streamTopicKey } from '../../../shared/invest/stream.ts';
 import type { ConnectionSocket, StreamRequest, StreamSpec } from '../../../shared/invest/stream.ts';
@@ -125,8 +125,26 @@ export function createInvestHub(options: InvestHubOptions): InvestHub {
       if (facet === undefined) {
         throw new FeedError('not-covered', `venue ${venue} 没有 stream 切面`);
       }
-      const key = streamTopicKey(request);
-      const spec: StreamSpec = { ...request, key };
+      /*
+       * 多市场 venue 把市场键写在 ticker 前缀里（`linear-usdt:BTCUSDT`）。这里
+       * 按 caps 声明的市场键把它翻回 family/contract —— 是通用规则，不认识任何
+       * 交易所；客户端订阅只带 venue 级 family 时也能落到正确市场。
+       */
+      const prefix = (facet.caps.markets ?? []).find((market) =>
+        request.series.symbol.toLowerCase().startsWith(`${market.toLowerCase()}:`));
+      const prefixIdentity = prefix === undefined ? undefined : marketOfKey(prefix);
+      const normalized: StreamRequest = prefixIdentity === undefined
+        ? request
+        : {
+          ...request,
+          series: {
+            ...request.series,
+            family: prefixIdentity.family,
+            ...(prefixIdentity.contract === undefined ? {} : { contract: prefixIdentity.contract }),
+          },
+        };
+      const key = streamTopicKey(normalized);
+      const spec: StreamSpec = { ...normalized, key };
       /*
        * 能力是注册期数据（I-03）：订阅前先按 caps 判一次。少了这一步，一个只声明
        * `bars` 的源也能收到 `orderbook` 订阅，错误会推迟到「上游不认这条订阅」才出现，
