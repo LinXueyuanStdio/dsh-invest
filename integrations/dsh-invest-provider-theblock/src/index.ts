@@ -3,7 +3,8 @@
  *
  * 只面向一个面:
  *
- *  · `detail 切面` —— 标的详情的 `news` provider(`theblock:news`)
+ *  · `detail 切面` —— detail-only manifest `theblock`(投影成
+ *    `theblock:detail`),提供标的详情的 `news`。它没有市场轴,所以 `markets` 为空。
  *
  * 本模块**不** value-import 核心,也不被核心 import —— 两侧只共享类型契约。
  * 核心不认识 The Block;缺了这个包,详情面板的资讯 tab 只会显示其它 provider
@@ -15,8 +16,8 @@
  */
 
 import type { InvestHostCtx } from 'dsh-invest';
-import { theBlockNewsProvider } from './host/detail.ts';
-import { PLUGIN_NAME } from './shared/descriptor.ts';
+import { LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
+import { theblockManifest } from './shared/manifest.ts';
 
 export { theBlockNewsProvider } from './host/detail.ts';
 export type { ParsedTheBlockNews, TheBlockDetailOptions } from './host/detail.ts';
@@ -31,9 +32,11 @@ export {
   NEWS_SOURCE,
   PLUGIN_NAME,
   PRIORITY,
-  PROVIDER_ID,
   RSS_URL,
+  VENUE_DESCRIPTION,
+  VENUE_ID,
 } from './shared/descriptor.ts';
+export { theblockManifest } from './shared/manifest.ts';
 
 /** 插件名(宿主 loader 诊断用)。 */
 export const name = PLUGIN_NAME;
@@ -48,6 +51,10 @@ export const name = PLUGIN_NAME;
 export const inject = ['invest'];
 
 export function apply(ctx: InvestHostCtx): void {
-  const provider = theBlockNewsProvider();
-  ctx.effect(() => ctx.invest.provideDetail(provider), 'theblock:detail');
+  const manifest = theblockManifest();
+  try {
+    ctx.effect(() => ctx.invest.provideVenue(manifest), 'theblock:detail');
+  } catch (error) {
+    console.warn(`${LOG_PREFIX} 详情切面注册失败:${error instanceof Error ? error.message : String(error)}`);
+  }
 }

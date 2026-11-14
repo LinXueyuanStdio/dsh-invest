@@ -282,7 +282,9 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
   };
 
   return {
-    id: 'binancefutures',
+    // 行情身份已合并成 `binance`；注册表里的执行器 id 仍由 manifest 的
+    // `executorId(mode, market)` 给（`<mode>:binance:usdm`）。
+    id: 'binance',
     modes: ['testnet', 'live'],
     market: 'perp',
     orderTypes: ['limit', 'market'],

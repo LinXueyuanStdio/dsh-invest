@@ -203,13 +203,16 @@ export function binanceTestnetVenue(baseUrl: string): Venue {
   return { ...venue, id: 'binance-testnet', provider: 'binance-testnet' };
 }
 
-/** Binance USDⓈ-M 永续的 K 线。 */
+/**
+ * Binance USDⓈ-M 永续的 K 线。
+ *
+ * 身份与现货相同（合并后的 `binance`）：它只是切面内部按市场选中的上游，
+ * 不再注册成第二个 venue。
+ */
 export function binanceFuturesVenue(baseUrl: string): Venue {
   const spot = binanceVenue(baseUrl);
   return {
     ...spot,
-    id: 'binancefutures',
-    provider: 'binancefutures',
     maxLimit: 1500,
     lake: USDM_LAKE,
 

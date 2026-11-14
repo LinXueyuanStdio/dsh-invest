@@ -31,10 +31,10 @@ import {
   MAX_LIMIT,
   NEWS_SOURCE,
   PRIORITY,
-  PROVIDER_ID,
   RSS_ACCEPT,
   RSS_URL,
   USER_AGENT,
+  VENUE_ID,
 } from '../shared/descriptor.ts';
 import { parseRssItems } from './rss.ts';
 import { baseAssetOf, cryptoPairOf, isCryptoVenue, titleMatches } from './symbol.ts';
@@ -201,7 +201,8 @@ export function theBlockNewsProvider(options: TheBlockDetailOptions = {}): Detai
   const rssUrl = options.rssUrl ?? RSS_URL;
 
   return {
-    id: PROVIDER_ID,
+    // 与核心的投影同名(`<manifest.id>:detail`),注册表里看到的就是这一份。
+    id: `${VENUE_ID}:detail`,
     label: DETAIL_LABEL,
     priority: PRIORITY,
 

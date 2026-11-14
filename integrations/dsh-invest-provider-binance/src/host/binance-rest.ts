@@ -13,6 +13,7 @@
 
 import { createHmac } from 'node:crypto';
 import type { OrderStatusView, TradingAccount } from 'dsh-invest';
+import { PERP_SUFFIX } from '../shared/market.ts';
 
 /** 最小 fetch 面,便于测试注入。 */
 export interface BinanceFetchResponse {
@@ -46,9 +47,15 @@ export function credentialPrefixOf(account: TradingAccount, defaults: Credential
   return ref === undefined || ref === '' ? fallback : ref;
 }
 
-/** 把 `BTC/USDT` / `BINANCE:BTCUSDT` 折成 Binance 的 `BTCUSDT`。 */
+/**
+ * 把 `BTC/USDT` / `BINANCE:BTCUSDT` / `BINANCE:BTCUSDT.P` 折成 Binance 的 `BTCUSDT`。
+ *
+ * `.P` 是行情面给 USDⓈ-M 加的后缀（见 `shared/market.ts`），上游不认；发单、
+ * 查单、读湖都必须用剥掉后的 symbol，否则 USDⓈ-M 图上的每张单都会带着它出站。
+ */
 export function binanceSymbol(instrumentId: string): string {
-  return instrumentId.replace(/^[A-Za-z0-9_-]+:/, '').replace(/[/_-]/g, '').toUpperCase();
+  const symbol = instrumentId.replace(/^[A-Za-z0-9_-]+:/, '').replace(/[/_-]/g, '').toUpperCase();
+  return symbol.endsWith(PERP_SUFFIX) ? symbol.slice(0, -PERP_SUFFIX.length) : symbol;
 }
 
 /** 数字转成 Binance 接受的字符串,避免科学计数法。 */
@@ -235,8 +242,7 @@ export function createBinanceRest(options: BinanceRestOptions): BinanceRest {
      * 否则 -1021 重试会打到不存在的 `/api/v3/time`。
      */
     const coinm = account.executorId.includes('coinm') || origin.includes('dapi');
-    const futures = account.executorId === 'binancefutures'
-      || account.executorId.includes('usdm')
+    const futures = account.executorId.includes('usdm')
       || account.executorId.includes('futures')
       || origin.includes('fapi');
     const timePath = coinm ? '/dapi/v1/time' : futures ? '/fapi/v1/time' : '/api/v3/time';

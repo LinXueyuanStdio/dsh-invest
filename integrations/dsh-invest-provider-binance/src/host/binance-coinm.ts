@@ -234,11 +234,13 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
   }
 
   return {
-    id: 'binancecoinm',
+    // 行情身份已合并成 `binance`；注册表里的执行器 id 仍由 manifest 的
+    // `executorId(mode, market)` 给（`<mode>:binance:coinm`）。
+    id: 'binance',
     modes: ['testnet', 'live'],
     market: 'perp',
     orderTypes: ['limit', 'market'],
-    venue: 'binancecoinm',
+    venue: 'binance',
     credentialFields: [
       { key: 'apiKey', label: 'API Key', required: true },
       { key: 'apiSecret', label: 'API Secret', secret: true, required: true },

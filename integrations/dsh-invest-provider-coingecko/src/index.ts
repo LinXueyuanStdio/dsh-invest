@@ -2,8 +2,9 @@
  * 宿主半入口:把 CoinGecko 的币种资料注册进核心的「标的详情」。
  *
  * 只有一个面:
- *  · `detail 切面` —— `coingecko:profile`,给加密标的的「简况」tab 提供
- *    币种概况 / 简介 / 市场行情 / 相关链接。
+ *  · `detail 切面` —— detail-only manifest `coingecko`(投影成
+ *    `coingecko:detail`),给加密标的的「简况」tab 提供币种概况 / 简介 /
+ *    市场行情 / 相关链接。它没有市场轴,所以 `markets` 为空。
  *
  * 本模块**不** value-import 核心,也不被核心 import —— 两侧只共享类型契约。
  * 核心不认识 CoinGecko;缺了这个包,加密标的的简况 tab 只会显示 `not-covered`。
@@ -17,12 +18,8 @@
 
 import { readConfig, type ConfigInput } from './config.ts';
 import { createCoingeckoAuth } from './host/auth.ts';
-import { coingeckoDetailProvider } from './host/detail.ts';
-import {
-  DETAIL_ID,
-  LOG_PREFIX,
-  PLUGIN_NAME,
-} from './shared/descriptor.ts';
+import { LOG_PREFIX, PLUGIN_NAME, VENUE_ID } from './shared/descriptor.ts';
+import { coingeckoManifest } from './shared/manifest.ts';
 import type { InvestHostCtx } from 'dsh-invest';
 
 export { Config, readConfig } from './config.ts';
@@ -65,13 +62,17 @@ export function apply(ctx: InvestHostCtx & { get?(name: string): unknown }, conf
   const initial = options();
   // 只报「从哪来」,不报值:日志会被贴进 issue。
   console.info(
-    `${LOG_PREFIX} 详情 provider ${DETAIL_ID} 已注册(仅简况;Key 来源:${
+    `${LOG_PREFIX} 详情切面 ${VENUE_ID}:detail 已注册(仅简况;Key 来源:${
       initial.literalApiKey === undefined
         ? `凭据/环境 ${initial.credentialRef === '' ? '(未配置)' : initial.credentialRef}`
         : '配置明文 apiKey'
     };无 Key 时使用公共端点,受免费额度限制)`,
   );
 
-  const provider = coingeckoDetailProvider({ auth });
-  ctx.effect(() => ctx.invest.provideDetail(provider), 'coingecko:detail');
+  const manifest = coingeckoManifest({ auth });
+  try {
+    ctx.effect(() => ctx.invest.provideVenue(manifest), 'coingecko:detail');
+  } catch (error) {
+    console.warn(`${LOG_PREFIX} 详情切面注册失败:${error instanceof Error ? error.message : String(error)}`);
+  }
 }

@@ -23,7 +23,7 @@ import type {
   ProfileFact,
   ProfileSection,
 } from 'dsh-invest';
-import { DETAIL_LABEL } from '../shared/descriptor.ts';
+import { DETAIL_LABEL, SOURCE_ID } from '../shared/descriptor.ts';
 import { eastmoneySymbolOf, type EastmoneySymbol } from './symbol.ts';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36';
@@ -861,7 +861,8 @@ async function etfProfile(symbol: EastmoneySymbol, query: DetailQuery, ports: De
 /** 东财个股新闻 + 公司 F10 + 场内 ETF 基金资料/盘口 provider。 */
 export function eastmoneyDetailProvider(): DetailProvider {
   return {
-    id: 'eastmoney:stock',
+    // 与核心的投影同名(`<manifest.id>:detail`),注册表里看到的就是这一份。
+    id: `${SOURCE_ID}:detail`,
     label: DETAIL_LABEL,
     priority: 100,
     accepts: ({ venue, ticker }) => CN_VENUES.has(venue.toLowerCase()) && targetOf(ticker) !== undefined,

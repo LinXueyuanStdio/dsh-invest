@@ -14,11 +14,13 @@ function kline(time: number, close = '1.5'): unknown[] {
 }
 
 describe('Binance venue 元数据', () => {
-  it('id 与 Vela provider 名一致,测试网是独立一份', () => {
+  it('现货与 USDⓈ-M 共用 binance 身份,测试网是独立一份', () => {
     expect(BINANCE.id).toBe('binance');
     expect(BINANCE.provider).toBe('binance');
-    expect(BINANCE_FUTURES.id).toBe('binancefutures');
-    expect(BINANCE_FUTURES.provider).toBe('binancefutures');
+    // 上游不同,但合并后是同一个 venue;区别只在端点与 marketType。
+    expect(BINANCE_FUTURES.id).toBe('binance');
+    expect(BINANCE_FUTURES.provider).toBe('binance');
+    expect(BINANCE_FUTURES.lake?.marketType).toBe('usdm');
     expect(binanceTestnetVenue('https://testnet.binance.vision').id).toBe('binance-testnet');
   });
 
@@ -150,11 +152,11 @@ describe('Binance venue 标的枚举', () => {
 describe('24 小时快照', () => {
   it('现货与永续各用自己的端点,解析同一份形状', () => {
     const row = { symbol: 'BTCUSDT', lastPrice: '100.5', priceChangePercent: '1.25', quoteVolume: '9999' };
-    for (const [venue, path] of [
-      [binanceVenue('https://data-api.binance.vision'), '/api/v3/ticker/24hr'],
-      [binanceFuturesVenue('https://fapi.binance.com'), '/fapi/v1/ticker/24hr'],
+    for (const [venue, url] of [
+      [binanceVenue('https://data-api.binance.vision'), 'https://data-api.binance.vision/api/v3/ticker/24hr'],
+      [binanceFuturesVenue('https://fapi.binance.com'), 'https://fapi.binance.com/fapi/v1/ticker/24hr'],
     ] as const) {
-      expect(venue.tickers?.request().url).toBe(`https://${venue.id === 'binance' ? 'data-api.binance.vision' : 'fapi.binance.com'}${path}`);
+      expect(venue.tickers?.request().url).toBe(url);
       expect(venue.tickers?.parse([row])).toEqual([
         { ticker: 'BTCUSDT', price: 100.5, changePct: 1.25, quoteVolume: 9999 },
       ]);

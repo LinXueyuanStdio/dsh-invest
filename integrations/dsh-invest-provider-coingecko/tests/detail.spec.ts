@@ -14,7 +14,7 @@
 import { describe, expect, test, vi } from 'vitest';
 import type { DetailFetchJson, DetailPorts, ProfileDocument } from 'dsh-invest';
 import { coingeckoDetailProvider } from '../src/host/detail.ts';
-import { DETAIL_ID } from '../src/shared/descriptor.ts';
+import { VENUE_ID } from '../src/shared/descriptor.ts';
 import coinBitcoin from './fixtures/coin-bitcoin.json';
 import coinShib from './fixtures/coin-shib.json';
 import searchBitcoin from './fixtures/search-bitcoin.json';
@@ -67,8 +67,9 @@ function sectionOf(document: ProfileDocument, id: string) {
 describe('provider 形状', () => {
   test('id / label / priority / 只有 profile', () => {
     const detail = provider();
-    expect(detail.id).toBe(DETAIL_ID);
-    expect(detail.id).toBe('coingecko:profile');
+    // 核心把 manifest 的 detail 切面投影成 `<manifest.id>:detail`。
+    expect(detail.id).toBe(`${VENUE_ID}:detail`);
+    expect(detail.id).toBe('coingecko:detail');
     expect(detail.label).toEqual({ zh: 'CoinGecko', en: 'CoinGecko' });
     expect(detail.priority).toBe(40);
     expect(typeof detail.profile).toBe('function');

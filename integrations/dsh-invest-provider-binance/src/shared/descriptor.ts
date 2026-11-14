@@ -4,6 +4,8 @@
  * 字符串同时出现在三处:注册表 id、`/data/:venue/bars` 的 venue、图表标的
  * `BINANCE.HOST` 的 provider 段。只留一份字面量。
  *
+ * 合并身份之后只剩两个源 id:合并后的 `binance` 与独立上游的 `binance-testnet`。
+ *
  * @module dsh-invest-provider-binance/shared/descriptor
  */
 
@@ -22,12 +24,8 @@ export const FUTURES_BASE = 'https://fapi.binance.com';
 /** 交易所适配器 id。 */
 export const EXCHANGE_ID = 'binance';
 
-/** 执行器 id(现货 / 永续)。 */
-export const EXECUTOR_IDS = { spot: 'binance', futures: 'binancefutures' } as const;
-
-/** 源 id。 */
+/** 源 id：合并后的主身份 + 独立的测试网。 */
 export const SOURCE_IDS = {
-  spot: 'binance',
-  futures: 'binancefutures',
+  main: 'binance',
   testnet: 'binance-testnet',
 } as const;

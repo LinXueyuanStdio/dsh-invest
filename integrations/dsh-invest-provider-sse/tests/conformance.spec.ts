@@ -1,6 +1,5 @@
 import { describe, it } from 'vitest';
-import { describeVenue } from '../../../packages/dsh-invest/src/testing.ts';
-import type { ExistingVenue } from '../../../packages/dsh-invest/src/shared/invest/validation.ts';
+import { describeVenue, type ExistingVenue } from 'dsh-invest/testing';
 import { sseManifests } from '../src/shared/manifest.ts';
 
 /*

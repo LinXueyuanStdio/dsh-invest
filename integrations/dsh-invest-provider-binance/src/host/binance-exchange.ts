@@ -85,8 +85,8 @@ function binanceFetchOf(fetchImpl: EgressFetch): BinanceFetch {
   };
 }
 
-/** 探针用的假账户:只用来让共享 REST 面知道 mode(选 live/testnet)。 */
-function probeAccount(mode: 'live' | 'testnet', executorId: 'binance' | 'binancefutures'): TradingAccount {
+/** 探针用的假账户:只用来让共享 REST 面知道 mode(选 live/testnet)与市场(选时间端点)。 */
+function probeAccount(mode: 'live' | 'testnet', executorId: string): TradingAccount {
   return {
     id: 'probe',
     label: 'probe',
@@ -211,8 +211,8 @@ export async function probeBinance(
   }
   const now = input.now;
   const fetchImpl = binanceFetchOf(input.fetch);
-  const spotAccount = probeAccount(input.mode, 'binance');
-  const futuresAccount = probeAccount(input.mode, 'binancefutures');
+  const spotAccount = probeAccount(input.mode, `${input.mode}:binance:spot`);
+  const futuresAccount = probeAccount(input.mode, `${input.mode}:binance:usdm`);
   const spotRest = createBinanceRest({
     fetch: fetchImpl,
     now,
@@ -288,6 +288,8 @@ export function createBinanceExchange(): ExchangeAdapter {
     label: 'Binance',
     modes: ['live', 'testnet'],
     // 与 manifest 的执行器投影逐条对齐（含 paper）；交易账户页靠它隐藏「手工连接」。
+    // COIN-M 没有本地模拟盘（`modesFor` 只给它 testnet/live），所以这里没有
+    // `paper:binance:coinm`。
     executorIds: [
       'paper:binance:spot', 'paper:binance:usdm',
       'testnet:binance:spot', 'testnet:binance:usdm', 'testnet:binance:coinm',

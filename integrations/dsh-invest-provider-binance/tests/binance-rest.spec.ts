@@ -23,7 +23,7 @@ function account(
   credentialRef?: { testnet?: string; live?: string },
 ): TradingAccount {
   return {
-    id: 'a1', label: 'rest', executorId: 'binancefutures', mode,
+    id: 'a1', label: 'rest', executorId: 'live:binance:usdm', mode,
     ...(credentialRef === undefined ? {} : { credentialRef }),
     limits: DEFAULT_RISK_LIMITS, defaultRiskRuleId: 'full-access', 
     createdAt: 1, updatedAt: 1,

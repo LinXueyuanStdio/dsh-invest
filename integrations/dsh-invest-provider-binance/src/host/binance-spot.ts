@@ -8,8 +8,8 @@
  *
  * live 与 testnet 使用同一个实现,只换 base URL;`testnet` 走 Binance Spot Testnet。
  *
- * 签名/凭据/过滤器这些与市场无关的部分在 {@link ./binance-rest.ts};永续执行器
- * (`binancefutures`)共用同一层,所以两者的错误映射与精度处理不会各自漂移。
+ * 签名/凭据/过滤器这些与市场无关的部分在 {@link ./binance-rest.ts};USDⓈ-M 与
+ * COIN-M 永续执行器共用同一层,所以三者的错误映射与精度处理不会各自漂移。
  *
  * @module dsh-invest/host/trading/binance
  */

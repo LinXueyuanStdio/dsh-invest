@@ -1,31 +1,48 @@
 /**
- * 入口:导出 `apply` / 插件名,且只通过 `provideDetail` 注册一个详情 provider。
+ * 入口:导出 `apply` / 插件名,并通过 `provideVenue` 注册一份 detail-only manifest。
  * @module tests/index
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { apply, name, PROVIDER_ID, RSS_URL } from '../src/index.ts';
+import type { DetailFacet, VenueManifest } from 'dsh-invest';
+import { apply, name, RSS_URL, VENUE_ID } from '../src/index.ts';
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** 记录 provideDetail 收到的 provider。 */
-function harness(): { ctx: unknown; details: unknown[] } {
-  const details: unknown[] = [];
+/** 记录 `provideVenue` 收到的 manifest(连同撤销器)。 */
+function harness(): {
+  ctx: unknown;
+  manifests: VenueManifest[];
+  disposers: Array<() => void>;
+} {
+  const manifests: VenueManifest[] = [];
+  const disposers: Array<() => void> = [];
   const ctx = {
     invest: {
-      provideDetail: (entry: unknown) => {
-        details.push(entry);
-        return () => {
-          const index = details.indexOf(entry);
-          if (index >= 0) details.splice(index, 1);
+      provideVenue: (manifest: VenueManifest) => {
+        manifests.push(manifest);
+        const dispose = () => {
+          const index = manifests.indexOf(manifest);
+          if (index >= 0) manifests.splice(index, 1);
         };
+        return dispose;
       },
     },
-    effect: (fn: () => (() => void) | void) => { fn(); },
+    effect: (fn: () => (() => void) | void) => {
+      const dispose = fn();
+      if (typeof dispose === 'function') disposers.push(dispose);
+    },
   };
-  return { ctx, details };
+  return { ctx, manifests, disposers };
+}
+
+/** 取出唯一那份 manifest 的详情切面。 */
+function facetOf(manifests: readonly VenueManifest[]): DetailFacet {
+  const facet = manifests[0]?.facets.detail;
+  if (facet === undefined) throw new Error('expected a detail facet');
+  return facet;
 }
 
 describe('apply', () => {
@@ -33,30 +50,53 @@ describe('apply', () => {
     expect(name).toBe('dsh-invest-provider-theblock');
   });
 
-  it('只注册一个详情 provider,id 是 theblock:news', () => {
-    const { ctx, details } = harness();
+  it('只注册一份 detail-only manifest,id 是 theblock', () => {
+    const { ctx, manifests } = harness();
     apply(ctx as never);
-    expect(details).toHaveLength(1);
-    const provider = details[0] as {
-      id: string;
-      label: { zh: string; en: string };
-      priority: number;
-      news?: unknown;
-      profile?: unknown;
-      depth?: unknown;
+
+    expect(manifests).toHaveLength(1);
+    const manifest = manifests[0]!;
+    expect(manifest.id).toBe(VENUE_ID);
+    expect(manifest.id).toBe('theblock');
+    expect(manifest.id).not.toContain(':');
+    expect(manifest.display).toEqual({ zh: 'The Block', en: 'The Block' });
+    expect(manifest.markets).toEqual([]);
+    expect(Object.keys(manifest.facets)).toEqual(['detail']);
+
+    const detail = facetOf(manifests);
+    expect(detail.caps.sections).toEqual(['news']);
+    expect(detail.priority).toBe(45);
+    expect(typeof detail.news).toBe('function');
+    expect(detail.profile).toBeUndefined();
+    expect(detail.depth).toBeUndefined();
+  });
+
+  it('切面的 accepts 收到的是目标标的 { venue, symbol }', () => {
+    const { ctx, manifests } = harness();
+    apply(ctx as never);
+    const detail = facetOf(manifests);
+    expect(detail.accepts({ venue: 'binance', symbol: 'BTCUSDT' })).toBe(true);
+    expect(detail.accepts({ venue: 'some-new-exchange', symbol: 'ETHUSDT' })).toBe(true);
+    expect(detail.accepts({ venue: 'tencent', symbol: '600519' })).toBe(false);
+    expect(detail.accepts({ venue: 'fmp', symbol: 'AAPL' })).toBe(false);
+  });
+
+  it('注册失败只告警,不抛', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const ctx = {
+      invest: { provideVenue: () => { throw new Error('duplicate venue'); } },
+      effect: (fn: () => void) => { fn(); },
     };
-    expect(provider.id).toBe(PROVIDER_ID);
-    expect(provider.label).toEqual({ zh: 'The Block', en: 'The Block' });
-    expect(provider.priority).toBe(45);
-    expect(typeof provider.news).toBe('function');
-    expect(provider.profile).toBeUndefined();
-    expect(provider.depth).toBeUndefined();
+    expect(() => apply(ctx as never)).not.toThrow();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('duplicate venue'));
   });
 
   it('卸载时撤销注册', () => {
-    const { ctx, details } = harness();
+    const { ctx, manifests, disposers } = harness();
     apply(ctx as never);
-    expect(details).toHaveLength(1);
+    expect(manifests).toHaveLength(1);
+    for (const dispose of disposers) dispose();
+    expect(manifests).toEqual([]);
   });
 
   it('RSS 地址是公开 URL,不需要 Key', () => {

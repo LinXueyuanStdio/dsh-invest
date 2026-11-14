@@ -19,13 +19,13 @@ function binanceFrame(overrides: Record<string, unknown> = {}): unknown {
 }
 
 describe('Binance 推送', () => {
-  it('现货/测试网/永续各拼各的频道 URL', () => {
-    const byId = new Map(binanceStreams().map((stream) => [stream.id, stream]));
-    expect(byId.get('binance')?.url({ ticker: 'BTC/USDT', timeframe: '1' }))
+  it('现货/永续/测试网各拼各的频道 URL', () => {
+    const streams = binanceStreams();
+    expect(streams.spot.url({ ticker: 'BTC/USDT', timeframe: '1' }))
       .toBe('wss://data-stream.binance.vision/ws/btcusdt@kline_1m');
-    expect(byId.get('binance-testnet')?.url({ ticker: 'BTCUSDT', timeframe: '60' }))
+    expect(streams.testnet.url({ ticker: 'BTCUSDT', timeframe: '60' }))
       .toBe('wss://stream.testnet.binance.vision/ws/btcusdt@kline_1h');
-    expect(byId.get('binancefutures')?.url({ ticker: 'ETHUSDT', timeframe: 'D' }))
+    expect(streams.futures.url({ ticker: 'ETHUSDT', timeframe: 'D' }))
       .toBe('wss://fstream.binance.com/ws/ethusdt@kline_1d');
   });
 

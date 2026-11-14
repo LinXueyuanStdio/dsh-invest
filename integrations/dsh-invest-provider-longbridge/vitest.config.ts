@@ -5,6 +5,7 @@ import { defineConfig } from 'vitest/config';
  * 出站面测试。浏览器半只登记一张周期表,没有 DOM 可测,所以不需要 jsdom。
  */
 export default defineConfig({
+  resolve: { alias: { 'dsh-invest/testing': new URL('../../packages/dsh-invest/src/testing.ts', import.meta.url).pathname } },
   test: {
     environment: 'node',
     include: ['tests/**/*.spec.ts'],

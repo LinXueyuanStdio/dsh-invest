@@ -18,7 +18,7 @@ import {
   theBlockNewsProvider,
 } from '../src/host/detail.ts';
 import { baseAssetOf, cryptoPairOf, titleMatches } from '../src/host/symbol.ts';
-import { PRIORITY, PROVIDER_ID, RSS_URL } from '../src/shared/descriptor.ts';
+import { PRIORITY, RSS_URL, VENUE_ID } from '../src/shared/descriptor.ts';
 
 const FIXTURE = readFileSync(new URL('./fixtures/theblock-rss.xml', import.meta.url), 'utf8');
 const NOW = Date.parse('2026-11-05T12:00:00Z');
@@ -124,8 +124,9 @@ describe('accepts', () => {
 
   test('元数据:id / label / priority / 只提供 news', () => {
     const detail = theBlockNewsProvider();
-    expect(detail.id).toBe(PROVIDER_ID);
-    expect(detail.id).toBe('theblock:news');
+    // 核心把 manifest 的 detail 切面投影成 `<manifest.id>:detail`。
+    expect(detail.id).toBe(`${VENUE_ID}:detail`);
+    expect(detail.id).toBe('theblock:detail');
     expect(detail.label).toEqual({ zh: 'The Block', en: 'The Block' });
     expect(detail.priority).toBe(PRIORITY);
     expect(detail.priority).toBe(45);

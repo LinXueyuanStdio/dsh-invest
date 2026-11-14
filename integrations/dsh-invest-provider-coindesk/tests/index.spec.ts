@@ -1,49 +1,97 @@
 /**
- * 宿主入口:名字、注入的服务名、注册的 provider。
+ * 宿主入口:名字、注入的服务名、注册的 detail-only manifest。
  *
  * @module tests/index
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { DetailProvider } from 'dsh-invest';
+import type { DetailFacet, VenueManifest } from 'dsh-invest';
 import { apply, name } from '../src/index.ts';
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** 造一个只记录 `provideVenue` 的 ctx(连同它的撤销器)。 */
+function fakeCtx(): {
+  ctx: unknown;
+  manifests: VenueManifest[];
+  disposers: Array<() => void>;
+} {
+  const manifests: VenueManifest[] = [];
+  const disposers: Array<() => void> = [];
+  const ctx = {
+    invest: {
+      provideVenue: (manifest: VenueManifest) => {
+        manifests.push(manifest);
+        const dispose = () => {
+          const index = manifests.indexOf(manifest);
+          if (index >= 0) manifests.splice(index, 1);
+        };
+        return dispose;
+      },
+    },
+    effect: (fn: () => (() => void) | void) => {
+      const dispose = fn();
+      if (typeof dispose === 'function') disposers.push(dispose);
+    },
+  };
+  return { ctx, manifests, disposers };
+}
+
+/** 取出唯一那份 manifest 的详情切面。 */
+function facetOf(manifests: readonly VenueManifest[]): DetailFacet {
+  const facet = manifests[0]?.facets.detail;
+  if (facet === undefined) throw new Error('expected a detail facet');
+  return facet;
+}
+
 describe('apply', () => {
   it('名字是包名', () => {
     expect(name).toBe('dsh-invest-provider-coindesk');
   });
 
-  it('把 coindesk:news 注册到 invest.provideDetail', () => {
-    const entries: DetailProvider[] = [];
-    const disposers: Array<() => void> = [];
-    const ctx = {
-      invest: {
-        provideDetail: (provider: DetailProvider) => {
-          entries.push(provider);
-          return () => {
-            const index = entries.indexOf(provider);
-            if (index >= 0) entries.splice(index, 1);
-          };
-        },
-      },
-      effect: (fn: () => (() => void) | void) => {
-        const dispose = fn();
-        if (typeof dispose === 'function') disposers.push(dispose);
-      },
-    };
+  it('把 coindesk 这份 detail-only manifest 注册进 invest.provideVenue', () => {
+    const { ctx, manifests, disposers } = fakeCtx();
 
     apply(ctx as never);
-    expect(entries).toHaveLength(1);
-    expect(entries[0]?.id).toBe('coindesk:news');
-    expect(entries[0]?.label).toEqual({ zh: 'CoinDesk', en: 'CoinDesk' });
-    expect(entries[0]?.priority).toBe(40);
+
+    expect(manifests).toHaveLength(1);
+    const manifest = manifests[0]!;
+    expect(manifest.id).toBe('coindesk');
+    expect(manifest.id).not.toContain(':');
+    expect(manifest.display).toEqual({ zh: 'CoinDesk', en: 'CoinDesk' });
+    expect(manifest.markets).toEqual([]);
+    expect(Object.keys(manifest.facets)).toEqual(['detail']);
+
+    const detail = facetOf(manifests);
+    expect(detail.caps.sections).toEqual(['news']);
+    expect(detail.priority).toBe(40);
+    expect(typeof detail.news).toBe('function');
+    expect(detail.profile).toBeUndefined();
+    expect(detail.depth).toBeUndefined();
 
     for (const dispose of disposers) dispose();
-    expect(entries).toEqual([]);
+    expect(manifests).toEqual([]);
   });
 
+  it('切面的 accepts 收到的是目标标的 { venue, symbol }', () => {
+    const { ctx, manifests } = fakeCtx();
+    apply(ctx as never);
+    const detail = facetOf(manifests);
+    expect(detail.accepts({ venue: 'binance', symbol: 'BTCUSDT' })).toBe(true);
+    expect(detail.accepts({ venue: 'gate', symbol: 'BTC/USDT' })).toBe(true);
+    expect(detail.accepts({ venue: 'tencent', symbol: '600519' })).toBe(false);
+    expect(detail.accepts({ venue: 'fmp', symbol: 'AAPL' })).toBe(false);
+  });
+
+  it('注册失败只告警,不抛', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const ctx = {
+      invest: { provideVenue: () => { throw new Error('duplicate venue'); } },
+      effect: (fn: () => void) => { fn(); },
+    };
+    expect(() => apply(ctx as never)).not.toThrow();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('duplicate venue'));
+  });
 });

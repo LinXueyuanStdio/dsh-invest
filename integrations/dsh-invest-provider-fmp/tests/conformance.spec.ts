@@ -1,10 +1,8 @@
 import { describe, it } from 'vitest';
-import { describeVenue } from '../../../packages/dsh-invest/src/testing.ts';
-import type { ExistingVenue } from '../../../packages/dsh-invest/src/shared/invest/validation.ts';
+import { describeVenue, type ExistingVenue } from 'dsh-invest/testing';
 import { fmpManifests } from '../src/shared/manifest.ts';
 import { fixedAuth } from './helpers.ts';
 
-import type { ExistingVenue } from '../../../packages/dsh-invest/src/shared/invest/validation.ts';
 
 const manifests = fmpManifests({ auth: fixedAuth(), intraday: () => true });
 const existing: ExistingVenue[] = [];

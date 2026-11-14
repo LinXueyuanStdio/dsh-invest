@@ -21,7 +21,7 @@ function account(
   credentialRef?: { testnet?: string; live?: string },
 ): TradingAccount {
   return {
-    id: 'fut1', label: 'binance perpetual', executorId: 'binancefutures', mode,
+    id: 'fut1', label: 'binance perpetual', executorId: 'live:binance:usdm', mode,
     ...(credentialRef === undefined ? {} : { credentialRef }),
     defaultRiskRuleId: 'full-access',  state: 'connected', createdAt: 1, updatedAt: 1,
   } as TradingAccount;
@@ -74,7 +74,7 @@ const creds = { BINANCE_FUTURES_TESTNET_API_KEY: 'key', BINANCE_FUTURES_TESTNET_
 describe('Binance USDⓈ-M 永续执行器', () => {
   it('声明永续执行器的模式、订单类型与凭据字段', () => {
     const executor = createBinanceFuturesExecutor({ env: {}, fetch: async () => reply({}) });
-    expect(executor.id).toBe('binancefutures');
+    expect(executor.id).toBe('binance');
     expect(executor.modes).toEqual(['testnet', 'live']);
     expect(executor.orderTypes).toEqual(['limit', 'market']);
     expect(executor.market).toBe('perp');
@@ -118,6 +118,18 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     expect(query.get('newClientOrderId')).toBe('c1');
     expect(query.get('reduceOnly')).toBeNull();
     expect(query.get('signature')).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('行情面 ticker 的 .P 在发单前摘掉（合并身份后的 USDⓈ-M 写法）', async () => {
+    const { fetch, calls } = exchange({
+      '/fapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),
+      '/fapi/v1/order': () => reply({ orderId: 14, status: 'FILLED', executedQty: '0.01', avgPrice: '60000', cumQuote: '600' }),
+    });
+    const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 3 });
+    await executor.place({ ...intent, instrumentId: 'BINANCE:BTCUSDT.P' }, account('testnet'));
+
+    const post = calls.find((call) => call.init?.method === 'POST')!;
+    expect(new URL(post.url).searchParams.get('symbol')).toBe('BTCUSDT');
   });
 
   it('市价单用 MARKET_LOT_SIZE,参考价偏离交给 risk rule', async () => {

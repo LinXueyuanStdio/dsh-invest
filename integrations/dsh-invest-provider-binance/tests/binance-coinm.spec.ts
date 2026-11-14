@@ -20,7 +20,7 @@ import type { TradingAccount } from '../../../packages/dsh-invest/src/shared/tra
 
 function account(mode: TradingAccount['mode'] = 'testnet'): TradingAccount {
   return {
-    id: 'cm1', label: 'binance coinm', executorId: 'binancecoinm', mode,
+    id: 'cm1', label: 'binance coinm', executorId: 'live:binance:coinm', mode,
     defaultRiskRuleId: 'full-access', state: 'connected', createdAt: 1, updatedAt: 1,
   } as TradingAccount;
 }
@@ -75,10 +75,11 @@ const testnetCreds = {
 describe('Binance COIN-M 永续执行器', () => {
   it('声明执行器身份、模式与独立凭据前缀', () => {
     const executor = createBinanceCoinmExecutor({ env: {}, fetch: async () => reply({}) });
-    expect(executor.id).toBe('binancecoinm');
+    expect(executor.id).toBe('binance');
     expect(executor.modes).toEqual(['testnet', 'live']);
     expect(executor.market).toBe('perp');
-    expect(executor.venue).toBe('binancecoinm');
+    // 合并后只有一个行情身份；注册表的执行器 id 由 manifest 给。
+    expect(executor.venue).toBe('binance');
     expect(executor.orderTypes).toEqual(['limit', 'market']);
     expect(executor.credentialFields?.map((field) => field.key)).toEqual(['apiKey', 'apiSecret']);
     expect(binanceCoinmCredentialPrefix(account('testnet'))).toBe('BINANCE_COINM_TESTNET');

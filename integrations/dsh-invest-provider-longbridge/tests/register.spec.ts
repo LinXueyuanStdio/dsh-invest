@@ -48,8 +48,8 @@ describe('apply', () => {
     expect(details.entries).toHaveLength(0);
     const provider = manifests[0]!.facets.detail!;
     expect(provider.caps.sections).toEqual(['depth', 'news', 'profile']);
-    expect(provider.accepts({ venue: 'longbridge', symbol: '700.HK', family: 'stock' })).toBe(true);
-    expect(provider.accepts({ venue: 'longbridge', symbol: 'BTCUSDT', family: 'stock' })).toBe(false);
+    expect(provider.accepts({ venue: 'longbridge', symbol: '700.HK' })).toBe(true);
+    expect(provider.accepts({ venue: 'longbridge', symbol: 'BTCUSDT' })).toBe(false);
     expect(typeof provider.depth).toBe('function');
     expect(typeof provider.news).toBe('function');
     expect(typeof provider.profile).toBe('function');
