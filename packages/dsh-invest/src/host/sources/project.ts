@@ -54,7 +54,7 @@ function venueInfoOf(
  * @param source - 描述符 + 可选 venue。
  * @returns 只含标量与数组的投影。
  */
-export function sourceInfoOf(source: SourceRegistration): PluginSourceInfo {
+export function sourceInfoOf(source: SourceRegistration, hasStream = false): PluginSourceInfo {
   const { descriptor, venue } = source;
   const { icon: rawIcon, ...rest } = descriptor;
   const icon = sanitizePluginIcon(rawIcon);
@@ -64,7 +64,7 @@ export function sourceInfoOf(source: SourceRegistration): PluginSourceInfo {
     ...(icon === undefined ? {} : { icon }),
     ...(venue === undefined
       ? {}
-      : { venue: venueInfoOf(venue, descriptor, source.stream !== undefined || source.streamCapable === true) }),
+      : { venue: venueInfoOf(venue, descriptor, hasStream) }),
   };
 }
 

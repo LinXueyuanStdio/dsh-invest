@@ -481,13 +481,11 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
     },
 
     sources() {
-      return [...entries.values()].map((entry) => sourceInfoOf(entry.source));
+      return [...entries.values()].map((entry) => sourceInfoOf(entry.source, entry.manifest.facets.stream !== undefined));
     },
 
     legacySources() {
-      return [...entries.values()].map((entry) => entry.manifest.facets.stream === undefined
-        ? entry.source
-        : { ...entry.source, streamCapable: true });
+      return [...entries.values()].map((entry) => entry.source);
     },
 
     ids() {
