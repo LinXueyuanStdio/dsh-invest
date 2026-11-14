@@ -78,7 +78,7 @@ import { createLakeReader } from './host/lake/venues/reader.ts';
 import { handleLakeRoute, type LakeRouteDeps } from './host/lake/routes.ts';
 import { parseSeriesId } from './host/lake/paths.ts';
 import { createBarsDiskCache, type BarsDiskCache } from './host/feed/bars-cache.ts';
-import { tickerOf } from './host/feed/streams.ts';
+import { tickerOf } from './host/feed/live.ts';
 import {
   createInvestRuntime as createSettingsRuntime,
   type InvestRuntime as SettingsRuntime,
@@ -277,7 +277,6 @@ export type {
   TradingRun,
 } from './shared/trading/index.ts';
 export type { InvestSourcesRegistry, SourceRegistration as SourceRegistrationLike } from './host/sources/contracts.ts';
-export type { StreamBar, VenueStream, VenueStreamBatch } from './host/feed/streams.ts';
 export type { EgressFetch, EgressResponse } from './host/feed/egress.ts';
 export type { FetchImpl, FetchJson, FetchJsonInit } from './host/feed/index.ts';
 /** 湖的 `BarPage` 是分页结果 `{ records, nextFrom }`；插件的 `HistoryFacet` 用 `InvestBarPage`（`{ bars }`）。 */
@@ -2336,7 +2335,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const cached = liveBarsByRoot.get(root);
     if (cached !== undefined) return cached;
     const base = createLiveBars({
-      streams: [],
       bars: async ({ venue, ticker, timeframe, limit, session }) => {
         const settings = settingsRuntime;
         if (settings === undefined) return [];
@@ -2348,13 +2346,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           limit,
           ...(session === undefined ? {} : { session }),
         })).bars;
-      },
-      connect: async (url, query) => {
-        const settings = settingsRuntime;
-        if (settings === undefined) return new WsWebSocket(url) as unknown as LiveSocket;
-        const current = await settings.read({ cwd: root });
-        const provider = hostProviderOf(current, query.venue);
-        return openLiveSocket(url, provider === undefined ? current.proxy : providerProxyOf(current, provider));
       },
       warn: (message) => console.warn(`[dsh-invest] ${message}`),
     });
