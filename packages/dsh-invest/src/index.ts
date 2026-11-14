@@ -1865,7 +1865,7 @@ export function createInvestHandler(
 }
 
 /**
- * 把风控策略注册表提供出去。与 investSources 同一条纪律：已提供时告警并跳过。
+ * 把风控策略注册表提供出去。与 ctx.invest 同一条纪律：已提供时告警并跳过。
  * @param ctx - 宿主上下文。
  * @param registry - 风控注册表。
  */
@@ -1927,7 +1927,7 @@ function provideIndicatorEngines(ctx: HostCtx, indicatorEngines: ReturnType<type
 /**
  * 把自选 host 服务提供出去。
  *
- * 与 `investIndicatorEngines` / `investSources` 同一条纪律:已被提供时 cordis 会抛,
+ * 与 `investIndicatorEngines` / `ctx.invest` 同一条纪律:已被提供时 cordis 会抛,
  * 那是重装/多实例共用的正常路径 —— 告警并跳过,绝不让它挡住界面。
  * @param ctx - 宿主上下文。
  * @param service - 自选服务。
@@ -1990,7 +1990,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   });
   const sourceRegistry = createRuntimeSources(investRuntime);
   /*
-   * 旧表退成读穿适配器：插件 venue 不再写进 investSources，而是由它读取
+   * 旧表退成读穿适配器：插件 venue 不再写进 ctx.invest，而是由它读取
    * ctx.invest 的投影并进 list/venues/streams/signature。迁移期的直接注册
    * （binance 等）仍在旧表里，两边靠 id 撞车检查兜住。
    */
@@ -2122,7 +2122,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   /** 工作区根 → 执行器工厂 id → 实例化失败原因。/health 与 executor-missing 都读它。 */
   const executorFailures = new Map<string, Map<string, string>>();
   const tradingExecutors: ExecutorRegistry = createExecutorRegistry();
-  /** 交易所适配器:核心不内置任何实现,全部由插件 `ctx.investExchanges` 注册。 */
+  /** 交易所适配器:核心不内置任何实现,全部由插件 `ctx.execution 切面` 注册。 */
   const exchangeRegistry = createExchangeRegistry();
   executorSinkForManifests = (factory) => tradingExecutors.registerFactory(factory);
   exchangeSinkForManifests = (adapter) => exchangeRegistry.register(adapter);
@@ -2783,7 +2783,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   });
   /*
    * 详情读取也进动作面:agent 读「资讯 / 简况 / 盘口」不该被迫打开面板再截图。
-   * 数据仍由 `ctx.investDetails` 的 provider 提供,动作只是 DetailService 的代理,
+   * 数据仍由 `ctx.detail 切面` 的 provider 提供,动作只是 DetailService 的代理,
    * 所以这里不新增任何市场知识。
    */
   ctx.effect(

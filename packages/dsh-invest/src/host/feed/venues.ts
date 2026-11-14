@@ -356,7 +356,7 @@ function genericVenue(provider: CustomProviderSettings): Venue {
 /**
  * 缺省的派生数据源工厂。
  *
- * 微内核不内置任何交易所适配器:派生 venue 必须来自 `ctx.investExchanges` 注册的
+ * 微内核不内置任何交易所适配器:派生 venue 必须来自 `ctx.execution 切面` 注册的
  * 适配器。没有注册表(测试/简化部署)时,派生源就是「不可取数」。
  * @param _source - 派生数据源设置。
  * @returns 永远是 undefined。

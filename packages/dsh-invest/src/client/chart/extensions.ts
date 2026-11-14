@@ -1313,7 +1313,7 @@ export function installVelaExtensions(): void {
   registerSidePanel(pine);
 
   /*
-   * 标的详情：核心自带的面板。数据面是 ctx.investDetails；provider 缺席时三个 tab
+   * 标的详情：核心自带的面板。数据面是 ctx.detail 切面；provider 缺席时三个 tab
    * 都给可读空态，面板本身仍然存在（不能因为没装数据源就少一个面板）。
    */
   const detail: SidePanelDescriptor = {

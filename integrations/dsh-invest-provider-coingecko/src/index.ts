@@ -2,7 +2,7 @@
  * 宿主半入口:把 CoinGecko 的币种资料注册进核心的「标的详情」。
  *
  * 只有一个面:
- *  · `investDetails` —— `coingecko:profile`,给加密标的的「简况」tab 提供
+ *  · `detail 切面` —— `coingecko:profile`,给加密标的的「简况」tab 提供
  *    币种概况 / 简介 / 市场行情 / 相关链接。
  *
  * 本模块**不** value-import 核心,也不被核心 import —— 两侧只共享类型契约。
@@ -46,7 +46,7 @@ function credentialsOf(ctx: { get?(name: string): unknown }): unknown {
 /**
  * 插件入口。
  *
- * 只注册 `investDetails` 一个面;服务缺席/形状不符只告警,不拖住宿主启动链。
+ * 只注册 `detail 切面` 一个面;服务缺席/形状不符只告警,不拖住宿主启动链。
  * @param ctx - 宿主插件 context。
  * @param config - loader 行 `config:`(两个字段都是 volatile)。
  */

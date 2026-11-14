@@ -1,7 +1,7 @@
 /**
  * `detail.*` 宿主动作:让 agent 通过唯一的 `invest_action` 读标的详情。
  *
- * 详情数据本来就由 `ctx.investDetails` 的 provider 提供,核心的 `DetailService`
+ * 详情数据本来就由 `ctx.detail 切面` 的 provider 提供,核心的 `DetailService`
  * 负责选源、缓存、单飞与错误归一。动作只是它的一层代理 —— 所以**不按 provider
  * 拆动作**:每加一个市场就让模型重新学一组名字,而回退顺序核心早就算好了。
  *

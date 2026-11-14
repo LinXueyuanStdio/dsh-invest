@@ -119,7 +119,7 @@ export const ALL_TIMEFRAMES = [...INTRADAY_TIMEFRAMES, ...DAILY_TIMEFRAMES] as c
 export const MAX_LIMIT = 5000;
 
 /**
- * 湖里的市场类型,与 `investSources` 的 `marketType` 同一取值。
+ * 湖里的市场类型,与 `ctx.invest` 的 `marketType` 同一取值。
  *
  * FMP 的 EOD 覆盖股票、ETF、指数与部分国际代码,但都没有「资产类别」字段可判;
  * 目录里能确定的只有「这是一个可交易的美股标的」。

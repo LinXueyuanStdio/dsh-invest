@@ -71,7 +71,7 @@ function isDaily(timeframe: string): timeframe is BarTimeframe {
 /**
  * 造 FMP venue。
  * @param options - 凭据、实时配置与端点。
- * @returns 可注册进 `investSources` 的 venue。
+ * @returns 可注册进 `ctx.invest` 的 venue。
  */
 /**
  * 2026 年 NYSE 休市日（周末由 `openWindows` 默认跳过）。

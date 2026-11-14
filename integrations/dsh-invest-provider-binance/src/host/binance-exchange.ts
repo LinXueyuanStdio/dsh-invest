@@ -1,7 +1,7 @@
 /**
  * 内置 Binance 交易所适配器。
  *
- * 它是 `ctx.investExchanges` 的**第一个实现**,也是「适配器应该长什么样」的参考:
+ * 它是 `ctx.execution 切面` 的**第一个实现**,也是「适配器应该长什么样」的参考:
  * probe 只回答能力,cards 只把能力折成卡片,venue 只把数据源折成 HostFeed 的
  * 请求配置。核心的设置/账户/卡片存储逻辑完全不知道 Binance 协议。
  *

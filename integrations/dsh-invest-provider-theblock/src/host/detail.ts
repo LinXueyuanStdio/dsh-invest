@@ -195,7 +195,7 @@ function failureOf(status: number, locale: 'zh' | 'en'): DetailResult<never> | u
  * 只实现 `news`;The Block 没有公司简况,也没有盘口,拿它编 `profile`/`depth`
  * 只会把空态伪装成数据。
  * @param options - RSS 地址(测试/镜像可换)。
- * @returns 可注册进 `investDetails` 的 provider。
+ * @returns 可注册进 `detail 切面` 的 provider。
  */
 export function theBlockNewsProvider(options: TheBlockDetailOptions = {}): DetailProvider {
   const rssUrl = options.rssUrl ?? RSS_URL;

@@ -1,5 +1,5 @@
 /**
- * `ctx.investExchanges` 的注册表与适配器契约。
+ * `ctx.execution 切面` 的注册表与适配器契约。
  *
  * 核心不内置任何交易所;实现由应用层插件注册(`integrations/dsh-invest-provider-*`)。
  * 注册表是**唯一**知道「怎么探针、
@@ -7,7 +7,7 @@
  * 的 venue 都从同一份适配器投影出来,插件卸载后旧连接仍然画得出来(目录字段跟着
  * 连接落盘)。
  *
- * 与 `investSources` 的分工:数据源注册表管「public venue」;这里管「由 API Key
+ * 与 `ctx.invest` 的分工:数据源注册表管「public venue」;这里管「由 API Key
  * 派生的、与账户绑定的那一层」。适配器自己决定用哪个 venue 工厂。
  *
  * @module dsh-invest/host/trading/exchange-registry
@@ -96,7 +96,7 @@ export interface ExchangeAdapter {
   venue(source: ExchangeSourceSettings): Venue | undefined;
 }
 
-/** 注册表面;插件通过 `ctx.investExchanges` 拿到它。 */
+/** 注册表面;插件通过 `ctx.execution 切面` 拿到它。 */
 export interface InvestExchanges {
   register(adapter: ExchangeAdapter): () => void;
   get(id: string): ExchangeAdapter | undefined;

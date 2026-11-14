@@ -25,7 +25,7 @@ import { parseDaily, utcDateOfTime } from './parse.ts';
 import { tencentSymbolOf } from './symbol.ts';
 import { A_SHARE_HOLIDAYS_2026 } from './facets.ts';
 
-/** 湖里的市场类型,与 `investSources` 的 `marketType` 同一取值。 */
+/** 湖里的市场类型,与 `ctx.invest` 的 `marketType` 同一取值。 */
 export const LAKE_MARKET_TYPE = 'stock';
 
 /** 日线端点一次最多给约 320 根。 */

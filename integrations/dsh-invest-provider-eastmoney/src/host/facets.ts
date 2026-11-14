@@ -164,7 +164,7 @@ export function parseEastmoneyKline(payload: unknown): FeedBar[] {
  * 造东财 venue。
  * @param baseUrl - K 线端点 origin(测试/代理镜像可换)。
  * @param catalogBase - 目录端点 origin(测试可换)。
- * @returns 可注册进 `investSources` 的 venue。
+ * @returns 可注册进 `ctx.invest` 的 venue。
  */
 /** 场内基金的标的判定；manifest 的符号语法与 `accepts` 共用。 */
 export function eastmoneyAccepts(ticker: string): boolean {

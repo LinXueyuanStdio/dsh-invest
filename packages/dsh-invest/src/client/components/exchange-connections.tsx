@@ -4,7 +4,7 @@
  * ## 交易所是注册表,不是 if/else
  *
  * 表单的交易所下拉、模式、凭据字段与能力目录都来自 `GET /trading/exchanges` 的
- * `exchanges` 投影;核心只内置 Binance,应用层插件通过 `ctx.investExchanges` 注册
+ * `exchanges` 投影;核心只内置 Binance,应用层插件通过 `execution 切面` 注册
  * 自己的适配器。组件不知道任何交易所协议。
  *
  * ## 为什么没有「编辑账户卡」

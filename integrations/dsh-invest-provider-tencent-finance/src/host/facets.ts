@@ -42,7 +42,7 @@ const DAILY_PERIODS: Readonly<Record<string, TencentPeriod>> = {
  * 造腾讯 venue。
  * @param baseUrl - K 线端点 origin(测试/代理镜像可换)。
  * @param catalogBase - 标的目录 origin(与 K 线不同主机;测试可换)。
- * @returns 可注册进 `investSources` 的 venue。
+ * @returns 可注册进 `ctx.invest` 的 venue。
  */
 /**
  * 2026 年沪深交易所休市日（周末由 `openWindows` 默认跳过）。

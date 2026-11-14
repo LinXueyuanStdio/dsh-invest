@@ -2,9 +2,9 @@
  * 宿主半入口:把 Financial Modeling Prep 的美股行情注册进核心的微内核。
  *
  * 三个面:
- *  · `investSources`    —— 美股 EOD venue(图表 / 自选 / 标的目录)
- *  · `investLakeVenues` —— 日线历史采集驱动
- *  · `investDetails`    —— 标的详情的简况 / 资讯(美股)
+ *  · `ctx.invest`    —— 美股 EOD venue(图表 / 自选 / 标的目录)
+ *  · `lake 切面` —— 日线历史采集驱动
+ *  · `detail 切面`    —— 标的详情的简况 / 资讯(美股)
  *
  * 本模块**不** value-import 核心,也不被核心 import —— 两侧只共享类型契约。
  * 核心不认识 FMP;缺了这个包,图表里就没有 `FMP.HOST`,湖里也没有 `fmp/stock`,

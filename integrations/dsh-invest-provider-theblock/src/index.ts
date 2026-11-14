@@ -3,7 +3,7 @@
  *
  * 只面向一个面:
  *
- *  · `investDetails` —— 标的详情的 `news` provider(`theblock:news`)
+ *  · `detail 切面` —— 标的详情的 `news` provider(`theblock:news`)
  *
  * 本模块**不** value-import 核心,也不被核心 import —— 两侧只共享类型契约。
  * 核心不认识 The Block;缺了这个包,详情面板的资讯 tab 只会显示其它 provider

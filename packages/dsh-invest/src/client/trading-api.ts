@@ -41,7 +41,7 @@ export interface ExchangeProbeDetails {
 
 /** 建交易所连接的入参。 */
 export interface CreateExchangeInput {
-  /** 适配器 id(`ctx.investExchanges` 注册的 id)。 */
+  /** 适配器 id(`ctx.execution 切面` 注册的 id)。 */
   readonly exchange: string;
   readonly mode: 'live' | 'testnet';
   readonly label?: string;
