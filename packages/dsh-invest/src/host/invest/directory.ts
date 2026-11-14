@@ -2,7 +2,7 @@
  * 合并读模型：`ctx.invest` 的投影 + 迁移期直接注册的源，在 Router 眼里是同一张表。
  *
  * 这一层只做**选源**，不做取数、不碰网络:
- *  - `list()/venues()/streams()` 直接读 `investSources` 的合并视图；
+ *  - `list()/venues()` 直接读 manifest 投影；
  *  - `resolveHistory(instrument, velaTimeframe)` 按 `VENUE:` 前缀、`accepts`
  *    与 `timeframes` 选出唯一一个 venue；
  *  - `resolveCatalog(venueId?)` 只留能枚举标的的 venue。
@@ -15,7 +15,6 @@
 
 import type { PluginSourceInfo } from '../../shared/sources.ts';
 import type { Venue } from '../feed/venues.ts';
-import type { VenueStream } from '../feed/streams.ts';
 import type { InvestSourcesRegistry } from '../sources/contracts.ts';
 import { parseInstrument } from '../../shared/invest/identity.ts';
 
@@ -37,7 +36,6 @@ export interface InvestDirectory {
   /** 合并后的 venue（带函数，host-only）。 */
   venues(): readonly Venue[];
   /** 合并后的推送描述（M2 还没有 stream 切面，通常为空）。 */
-  streams(): readonly VenueStream[];
   /** 注册表签名；投影/直接注册变化都会让字符串变化。 */
   revision(): string;
   /**
@@ -69,13 +67,15 @@ function enumerates(venue: Venue): boolean {
  * @param sources - 注册表（内部已经是直接注册 + `ctx.invest` 投影的合并视图）。
  * @returns 只读目录。
  */
-export function createInvestDirectory(sources: InvestSourcesRegistry): InvestDirectory {
+export function createInvestDirectory(
+  sources: InvestSourcesRegistry,
+  options: { readonly revision?: () => number } = {},
+): InvestDirectory {
   const allVenues = (): readonly Venue[] => sources.venues();
   return {
     list: () => sources.list(),
     venues: allVenues,
-    streams: () => sources.streams(),
-    revision: () => sources.signature(),
+    revision: () => String(options.revision?.() ?? 0),
 
     resolveHistory(instrument, vela) {
       const parsed = parseInstrument(instrument);

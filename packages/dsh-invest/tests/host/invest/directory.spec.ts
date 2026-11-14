@@ -17,13 +17,13 @@ function source(id: string, one: ReturnType<typeof venue>, withSymbols = true): 
 }
 
 describe('InvestDirectory', () => {
-  it('合并视图与 revision 来自注册表', () => {
+  it('合并视图来自注册表，revision 由调用方注入', () => {
     const registry = createTestSources();
     registry.register(source('sse', venue('sse', ['D'], (t) => t.startsWith('5'))));
-    const directory = createInvestDirectory(registry);
+    const directory = createInvestDirectory(registry, { revision: () => 7 });
     expect(directory.venues().map((one) => one.id)).toEqual(['sse']);
     expect(directory.list().map((one) => one.id)).toEqual(['sse']);
-    expect(directory.revision()).toBe(registry.signature());
+    expect(directory.revision()).toBe('7');
   });
 
   it('无前缀 ticker：按 accepts + timeframe 选第一个 venue', () => {

@@ -21,7 +21,7 @@ function wire() {
 describe('source projection ← ctx.invest', () => {
   it('manifest 注册后读面立刻可见；撤销后消失，签名跟着变', () => {
     const { registry, runtime } = wire();
-    const before = registry.signature();
+    const before = String(runtime.revision());
     const handle = runtime.provideVenue(sampleManifest());
 
     expect(registry.list().map((one) => one.id)).toEqual(['sse']);
@@ -30,13 +30,13 @@ describe('source projection ← ctx.invest', () => {
     expect(registry.venues()[0]!.accepts!('510050')).toBe(true);
     // 投影源没有 stream 切面，元数据不能声称能推。
     expect(registry.list()[0]!.venue?.capabilities?.stream).toBe(false);
-    expect(registry.signature()).not.toBe(before);
+    expect(String(runtime.revision())).not.toBe(before);
 
-    const afterProvide = registry.signature();
+    const afterProvide = String(runtime.revision());
     handle();
     expect(registry.list()).toEqual([]);
     expect(registry.venues()).toEqual([]);
-    expect(registry.signature()).not.toBe(afterProvide);
+    expect(String(runtime.revision())).not.toBe(afterProvide);
   });
 
   it('manifest 的 stream 切面让元数据报 capabilities.stream=true', () => {
@@ -62,12 +62,12 @@ describe('source projection ← ctx.invest', () => {
   it('replace 与 dispose 都推进签名，dispose 后读面清空', () => {
     const { registry, runtime } = wire();
     const handle = runtime.provideVenue(sampleManifest());
-    const afterProvide = registry.signature();
+    const afterProvide = String(runtime.revision());
     handle.replace(sampleManifest({ display: { zh: '新', en: 'new' } }));
-    const afterReplace = registry.signature();
+    const afterReplace = String(runtime.revision());
     expect(afterReplace).not.toBe(afterProvide);
     runtime.dispose();
-    expect(registry.signature()).not.toBe(afterReplace);
+    expect(String(runtime.revision())).not.toBe(afterReplace);
     expect(registry.list()).toEqual([]);
   });
 

@@ -1997,7 +1997,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    */
   provideInvest(ctx, investRuntime);
   /** Router 的合并读模型；注册/替换/撤销都直接反映到下一次读。 */
-  const investDirectory = createInvestDirectory(sourceRegistry);
+  const investDirectory = createInvestDirectory(sourceRegistry, { revision: () => investRuntime.revision() });
   /*
    * 每个部署一个 Hub（不按根）：上游连接是公共行情，跨工作区共享正是省连接的目的。
    * 出站 HTTP 端口暂时只给 Hub 的切面兜底；Binance 的 driver 走 openSocket。
@@ -2679,7 +2679,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     pluginVenues: () => sourceRegistry.venues(),
     // 交易所派生源由适配器折成 venue;适配器增删也要让 feed 缓存失效。
     exchangeVenueFor: (source) => exchangeRegistry.venueFor(source),
-    venueSignature: () => `${sourceRegistry.signature()}:${exchangeRegistry.signature()}`,
+    venueSignature: () => `${investRuntime.revision()}:${exchangeRegistry.signature()}`,
     // 装配侧按根注入,保证行情、NAV、盯盘共用一份写队列。
     diskCacheFor: barsCacheFor,
   });
