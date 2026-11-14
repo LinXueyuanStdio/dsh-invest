@@ -19,7 +19,7 @@
 
 import { parseMarketHostFrame, MARKET_STREAM_PATH } from '../../shared/market-stream.ts';
 import type { OHLCV } from '@luxalgo/vela';
-import type { MarketFamily } from '../../shared/invest/identity.ts';
+import type { ContractSpec, MarketFamily } from '../../shared/invest/identity.ts';
 import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 import type { Timeframe } from '../../shared/invest/timeframe.ts';
 import { getSessionId } from '../session.ts';
@@ -38,8 +38,10 @@ export interface MarketStreamQuery {
   readonly timeframe: string;
   /** 交易时段；缺省 = `regular`。宿主按它分开上游订阅。 */
   readonly session?: 'regular' | 'extended';
-  /** Hub 协议要的市场族；缺省 `spot`。 */
+  /** Hub 协议要的市场族；缺省 `spot`。来自 `venue-market.ts` 的市场键推导。 */
   readonly family?: MarketFamily;
+  /** 合约条款（linear/inverse 与结算币）；`perp`/`future`/`option` 才有。 */
+  readonly contract?: ContractSpec;
 }
 
 /** 客户端推送面。 */
@@ -71,7 +73,7 @@ export interface MarketStreamOptions {
   readonly WebSocketImpl?: new (url: string) => MarketSocketLike;
   /** 重连参数;缺省 500 ms → 30 s,±20% 抖动。 */
   readonly reconnect?: { baseMs?: number; maxMs?: number; jitter?: number };
-  /** 协议：旧 `/market`（缺省）或 Hub `/stream`。 */
+  /** 协议：Hub `/stream`（缺省）或旧 `/market`（只有显式传 `'market'` 才走）。 */
   readonly protocol?: 'market' | 'hub';
 }
 
@@ -136,7 +138,11 @@ export function createMarketStream(options: MarketStreamOptions): MarketStream {
     }
   };
 
-  const hub = options.protocol === 'hub';
+  /*
+   * Hub 是缺省协议：旧 `/market` 只剩显式传 `'market'` 的调用方（历史部署/测试），
+   * 默认走旧通道会让新宿主的订阅帧永远收不到。
+   */
+  const hub = options.protocol !== 'market';
 
   /** 一帧订阅/退订；两种协议字段不同。 */
   const subscribeFrame = (id: string, sub: Sub): unknown => {
@@ -147,6 +153,7 @@ export function createMarketStream(options: MarketStreamOptions): MarketStream {
       id,
       venue: sub.query.venue,
       family: sub.query.family ?? 'spot',
+      ...(sub.query.contract === undefined ? {} : { contract: sub.query.contract }),
       symbol: sub.query.ticker,
       timeframe: timeframe ?? sub.query.timeframe,
       channel: 'bars',
@@ -308,7 +315,11 @@ export function createMarketStream(options: MarketStreamOptions): MarketStream {
   };
 }
 
-/** 默认端点:同源 `ws(s)://<host>/dsh-invest/market`;没有 `location` 时空串。 */
+/**
+ * 旧协议端点：同源 `ws(s)://<host>/dsh-invest/market`；没有 `location` 时空串。
+ *
+ * 只有显式 `protocol: 'market'` 的调用方还会用它；页面级单例走 Hub。
+ */
 export function marketStreamUrl(): string {
   if (typeof location === 'undefined') return '';
   const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -330,7 +341,8 @@ let shared: MarketStream | undefined;
  * @returns 单例。
  */
 export function sharedMarketStream(): MarketStream {
-  if (shared === undefined) shared = createMarketStream({ url: marketStreamUrl });
+  // 缺省就是 Hub：单例是页面里唯一一条连接，没有理由再落到旧协议上。
+  if (shared === undefined) shared = createMarketStream({ url: hubStreamUrl, protocol: 'hub' });
   return shared;
 }
 

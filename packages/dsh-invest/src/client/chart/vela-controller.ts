@@ -49,6 +49,7 @@ import { describeError } from '../../shared/errors.ts';
 import { bareSymbol } from '../../shared/settings.ts';
 import { actionError } from './actions.ts';
 import {
+  clientChartProviderOf,
   clientChartProviders,
   type ClientChartProvider,
 } from './provider-registry.ts';
@@ -106,18 +107,6 @@ const DEEPEN_TIMEOUT_MS = 20_000;
 const DEFAULT_DRAWING_COLOR = '#2962ff';
 
 /**
- * 宿主适配器的**兼容名单**(注册名 `<id>.host` 的前缀)。
- *
- * `binance` 的实现已经搬到 `dsh-invest-provider-binance`;它留在这里是因为这张表
- * 按名字建唯一实例,而文档里既有的 `BINANCE.HOST` 标的仍要能解析。插件缺席时
- * 它只是一个没有数据的适配器,不会让页面起不来。
- */
-export const HOST_VENUES = ['binance', 'coinbase', 'hyperliquid'] as const;
-
-/** 一个宿主 venue。 */
-export type HostVenue = (typeof HOST_VENUES)[number];
-
-/**
  * 存储适配器的返回值可能是同步的(内存/localStorage)也可能是 Promise(chart.json)。
  *
  * 包装层必须保持同步性:Vela 只在 `get()` **同步**返回字符串时才在首帧前恢复,
@@ -136,8 +125,8 @@ function isThenable<T>(value: T | Promise<T>): value is Promise<T> {
  * 每次给 Vela 一个新实例就等于每次都把「宿主缓存有多新」重置成"不知道"。状态行
  * 与 Vela 拿到的是同一个对象,这个值才有意义。
  *
- * 键是任意 provider id(内置三个 + 用户自定义),不是 `HostVenue` 联合 —— 自定义
- * 数据源与内置源走的是同一条宿主路由。
+ * 键是任意 provider id(设置里的内置/自定义源、`/sources` 的插件 venue),不预设
+ * 名单 —— 客户端不认识具体交易所,同一个 id 就只该有一个实例。
  */
 const HOST_PROVIDERS = new Map<string, HostProvider>();
 
@@ -152,7 +141,7 @@ export function hostProviderFor(providerId: string): HostProvider {
    *
    * id 是设置里的那个字符串,标的前缀也是它;我们改一次大小写,同一个源就会变成
    * 两个 key(两份实例、两份 lastAsOf),而界面上又会显示第三种写法。Vela 匹配
-   * provider 段本身是大小写不敏感的,老文档里的 `BINANCE:` 仍然能认领到 `binance`。
+   * provider 段本身是大小写不敏感的,老文档里的 `BINANCE:` 仍然能认领到同名源。
    */
   let provider = HOST_PROVIDERS.get(providerId);
   if (provider === undefined) {
@@ -161,13 +150,6 @@ export function hostProviderFor(providerId: string): HostProvider {
   }
   return provider;
 }
-
-/** 宿主适配器的兼容导出(状态行与既有测试都按名字读)。 */
-export const hostProviders: Record<HostVenue, HostProvider> = {
-  binance: hostProviderFor('binance'),
-  coinbase: hostProviderFor('coinbase'),
-  hyperliquid: hostProviderFor('hyperliquid'),
-};
 
 /**
  * 某个 provider 最近一次成功响应的 `asOf`。
@@ -183,43 +165,49 @@ export function lastAsOfOf(providerId: string): number | undefined {
 }
 
 /**
- * Vela 的数据源表:核心自带的直连源 + 插件注册的直连源 + 宿主适配器。
+ * 一个 provider id 该用哪个 Vela 工厂：注册表里的 `create` 优先，没有才回退宿主
+ * `/data` 适配器。
  *
- * 注册名刻意取小写并带 `.host` 后缀:文档里的标的写作 `BINANCE.HOST:BTCUSDT`,
- * Vela 按 `:` 前面的段匹配 provider(大小写不敏感),`.host` 让人一眼看出这份数据
- * 来自本地文件而不是交易所。
- * @param providerIds - 设置里启用的 provider id(含自定义);缺省是兼容名单。
- * @param registered - 插件注册的直连 provider;缺省读模块级注册表。
+ * 为什么允许 `create` 再次优先：注册面（`ctx.invest.charts.register`）是插件声明
+ * 「这个源由我直接喂给 Vela」的地方。核心不自带任何交易所，也就不该再替插件决定
+ * 数据从哪来；只有插件没给 `create` 的源才落到宿主路由（代理 / 行情湖 / 计量都在
+ * 那一侧）。
+ * @param providerId - 源 id（大小写不敏感地匹配注册项）。
+ * @param creates - 注册项的 create 表；缺省读**当下**的模块级注册表（注册可能比建表晚）。
+ * @returns 工厂；`create` 缺席时是宿主适配器（模块级单例）。
+ */
+function providerFactoryOf(
+  providerId: string,
+  creates?: ReadonlyMap<string, (() => unknown) | undefined>,
+): () => DataProvider {
+  const create = creates === undefined
+    ? clientChartProviderOf(providerId)?.create
+    : creates.get(providerId.trim().toLowerCase());
+  return create === undefined ? () => hostProviderFor(providerId) : () => create() as DataProvider;
+}
+
+/**
+ * Vela 的数据源表:注册表里的直连 provider 优先,其余交给宿主适配器。
+ *
+ * 每个启用的源**只有一个** key:裸 id(`binance` / `coinbase` / 自定义 id …)。
+ * 同时给 `binance` 与 `binance.host` 会让 Vela 把同一个源索引两遍(它按 key 建索引);
+ * 历史写法(文档里的 `BINANCE.HOST:BTCUSDT`)由 `bareSymbol()` 在读入时归一。
+ * @param providerIds - 要进表的源 id;缺省空表（客户端不再自带任何 venue）。
+ * @param registered - 插件注册的图表 provider;缺省读模块级注册表。
  * @returns provider 工厂表(交给 `VelaWorkspace` 的 `providers` 选项)。
  */
 export function createVelaProviders(
-  providerIds: readonly string[] = HOST_VENUES,
-  /*
-   * 保留这个参数是为了不打断既有调用方与插件注册面,但**它已经不参与建表**:
-   * 浏览器直连的 provider 一律不再接(见下)。
-   */
+  providerIds: readonly string[] = [],
   registered: readonly ClientChartProvider[] = clientChartProviders(),
 ): Record<string, () => DataProvider> {
-  void registered;
-  /*
-   * 每个启用的源**只有一个** key:裸 id(`binance` / `binancefutures` / `coinbase` …),
-   * 且**全部指向宿主适配器**。
-   *
-   * 两条理由:
-   *  1. 前端不再直连任何交易所。Vela 自带 Binance/Coinbase/Hyperliquid provider,
-   *     它们是浏览器直连 —— 实测 `api.binance.com` ≈1 MB、`api.hyperliquid.xyz`
-   *     ≈0.8 MB,而且 Vela 建索引时按 provider 逐个拉,页面开着就每分钟重来一遍。
-   *     走宿主才有代理、gzip、行情湖与 `/health` 计量。
-   *  2. 一个源只该有一个名字。同时给 `binance` 与 `binance.host` 会让 Vela 把同一个
-   *     源索引两遍(它按 key 建索引)。
-   *
-   * 历史写法(文档里的 `BINANCE.HOST:BTCUSDT`)由 `bareSymbol()` 在读入时归一,
-   * 不需要第二个 key 去认领。
-   */
+  const creates = new Map<string, (() => unknown) | undefined>();
+  for (const entry of registered) creates.set(entry.id.trim().toLowerCase(), entry.create);
   const providers: Record<string, () => DataProvider> = {};
   for (const providerId of providerIds) {
     // 原样作 key:注册名、标的前缀、设置里的 id 是同一个字符串。
-    providers[providerId] = () => hostProviderFor(providerId);
+    const key = providerId.trim();
+    if (key === '') continue;
+    providers[key] = providerFactoryOf(key, creates);
   }
   return providers;
 }
@@ -403,7 +391,8 @@ export function createVelaController(
       const key = providerId.trim();
       if (key === '' || registeredProviders.has(key)) continue;
       registeredProviders.add(key);
-      currentCell().chart.data.registerProvider(key, hostProviderFor(key));
+      // 与建表同一套取舍:注册表给了 create 就用它,否则走宿主适配器。
+      currentCell().chart.data.registerProvider(key, providerFactoryOf(key)());
     }
   };
   /** 正在加深深度的市场(`cell|symbol|timeframe`),防止连续拖动重复下发。 */

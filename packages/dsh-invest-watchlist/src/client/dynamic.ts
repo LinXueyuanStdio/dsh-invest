@@ -57,8 +57,6 @@ interface Options {
   readonly fetcher: FetchLike;
   readonly sessionId?: () => string | undefined;
   readonly basePath?: string;
-  /** 当前语言;目录里的 `label` 是双语的,渲染层只该拿到字符串。 */
-  readonly locale?: () => string | undefined;
 }
 
 /**
@@ -71,7 +69,7 @@ interface Options {
  * @param locale - 当前语言,缺省按 en → zh 回退。
  * @returns 一行字符串;形状不认识时返回空串。
  */
-function flattenLabel(value: unknown, locale: string | undefined): string {
+export function flattenLabel(value: unknown, locale: string | undefined): string {
   if (typeof value === 'string') return value;
   if (typeof value !== 'object' || value === null) return '';
   const record = value as Record<string, unknown>;
@@ -131,16 +129,23 @@ export function createDynamicApi(options: Options): DynamicApi {
       if (!result.ok) return result;
       const sources = (result.payload as { sources?: unknown }).sources;
       if (!Array.isArray(sources)) return { ok: false, message: '数据源列表形状不对' };
-      const locale = options.locale?.();
-      // 在这里折平 label:再往里走一步就会有人把它当字符串用。
+      /*
+       * label 原样保留双语:折平要发生在**渲染**那一刻(弹窗持有当前 locale),
+       * 在这里折会让语言切换后已经拿到的列表停在旧语言。
+       */
       const flat = sources.flatMap((raw) => {
         if (typeof raw !== 'object' || raw === null) return [];
         const record = raw as Record<string, unknown>;
         if (typeof record['id'] !== 'string' || record['id'] === '') return [];
+        const label = record['label'];
+        if (typeof label !== 'object' || label === null) return [];
+        const zh = (label as Record<string, unknown>)['zh'];
+        const en = (label as Record<string, unknown>)['en'];
+        if (typeof zh !== 'string' || typeof en !== 'string') return [];
         return [{
           ...record,
           id: record['id'],
-          label: flattenLabel(record['label'], locale) || record['id'],
+          label: { zh, en },
         } as DynamicSourceInfo];
       });
       return { ok: true, sources: flat };

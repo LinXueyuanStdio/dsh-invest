@@ -17,6 +17,7 @@ import { Bitcoin, Check, CircleAlert, CircleCheck, CircleX, Eye, EyeOff, Link2, 
 import { describeError } from '../../shared/errors.ts';
 import { DEFAULT_RISK_LIMITS, type CredentialField, type TradingAccount } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
+import type { PluginLink, PluginSourceInfo } from '../../shared/sources.ts';
 import type { CreateAccountInput, ExecutorInfo, TradingApi } from '../trading-api.ts';
 import { formatMoney } from '../trading-format.ts';
 import { EgressIpPanel } from './egress-ip-panel.tsx';
@@ -29,6 +30,11 @@ export interface TradingAccountsProps {
   readonly onChanged?: () => void;
   /** 跳到「交易所」页:Binance 账户只从那里派生,不再在这里手工连接。 */
   readonly onOpenExchange?: () => void;
+  /**
+   * `/sources` 的注册面。只用于展示面(API Key 外链等):链接由源自己声明,
+   * 客户端不写任何交易所 URL。读不到就不渲染那一行。
+   */
+  readonly sources?: readonly PluginSourceInfo[];
 }
 
 /** paper 账户的默认起始现金;界面上是可改的输入,不是一个隐形常量。 */
@@ -72,28 +78,66 @@ function providerName(t: Translate, executorId: string): string {
 
 /**
  * 执行器的说明。现货/永续不能共用一条「现货」文案 —— 那正是永续卡片最容易被
- * 认错的地方。不认识的执行器退回现货那条,与旧版行为一致。
+ * 认错的地方。执行器没有自己的文案时按它声明的市场走通用那一条。
  */
-function providerDescription(t: Translate, executorId: string, name: string): string {
-  if (executorId === 'paper') return t('trading.provider.paper.desc');
-  if (executorId.startsWith('paper:')) return t('trading.provider.paper.desc');
+function providerDescription(t: Translate, executor: ExecutorInfo | undefined, name: string): string {
+  const executorId = executor?.id ?? '';
+  if (executorId === 'paper' || executorId.startsWith('paper:')) return t('trading.provider.paper.desc');
+  /*
+   * 永续优先于按 id 的文案:同一个执行器 id 的现货卡与永续卡不能共用一条「现货」。
+   * 按 id 的文案只在该执行器没有声明市场时兜底。
+   */
+  if (executor?.market === 'perp') return t('trading.provider.market.perp.desc', { provider: name });
   const key = `trading.provider.${executorId}.desc`;
   const template = t(key);
-  return template === key
-    ? t('trading.provider.binance.desc', { provider: name })
-    : t(key, { provider: name });
+  if (template !== key) return t(key, { provider: name });
+  return t('trading.provider.market.spot.desc', { provider: name });
 }
 
-/** 去交易所创建 API Key 的地址;测试网与实盘不是同一个站。 */
-function apiKeyUrl(executorId: string, mode: TradingAccount['mode']): string {
-  if (executorId === 'binancefutures') {
-    return mode === 'testnet'
-      ? 'https://testnet.binancefuture.com/'
-      : 'https://www.binance.com/en/my/settings/api-management';
-  }
-  return mode === 'testnet'
-    ? 'https://testnet.binance.vision/'
-    : 'https://www.binance.com/en/my/settings/api-management';
+/**
+ * 执行器 id 的 venue 段（`testnet:binance:spot` → `binance`）。
+ *
+ * 旧 id（没有 `mode:venue:market` 结构）原样返回；认不出来就等于「不知道是哪个源」。
+ */
+function executorVenueOf(executorId: string): string {
+  return (executorPartsOf(executorId)?.venue ?? executorId).trim().toLowerCase();
+}
+
+/**
+ * 这个执行器对应的数据源。
+ *
+ * 只按**声明过的身份**匹配（源 id / venue id / aliases），不做前缀猜测：猜错会把
+ * 别家的链接挂到这张卡上，而这张卡正是用户要去申请密钥的地方。
+ */
+function sourceOfExecutor(
+  sources: readonly PluginSourceInfo[] | undefined,
+  executorId: string,
+): PluginSourceInfo | undefined {
+  const venue = executorVenueOf(executorId);
+  if (venue === '') return undefined;
+  return (sources ?? []).find((source) => {
+    const ids = [source.id, source.venue?.id, ...(source.aliases ?? [])];
+    return ids.some((id) => id !== undefined && id.trim().toLowerCase() === venue);
+  });
+}
+
+/**
+ * 去源自己声明的地址创建 API Key。
+ *
+ * 链接来自 `/sources` 的 `links[].rel === 'api-key'`；先挑模式匹配的那条，再退
+ * 「不分模式」的通用条目。一条都读不到就返回 undefined —— 不编 URL。
+ */
+function apiKeyLinkOf(
+  sources: readonly PluginSourceInfo[] | undefined,
+  executorId: string,
+  mode: TradingAccount['mode'],
+): PluginLink | undefined {
+  const links = (sourceOfExecutor(sources, executorId)?.links ?? []).filter((link) => link.rel === 'api-key');
+  if (links.length === 0) return undefined;
+  const wanted = mode === 'testnet' || mode === 'live' ? mode : undefined;
+  return links.find((link) => link.mode === wanted)
+    ?? links.find((link) => link.mode === undefined)
+    ?? links[0];
 }
 
 /** 把用户可读的 label 变成稳定、可放进 URL/文件名的 id。 */
@@ -350,7 +394,7 @@ function AccountRow({ account, t, api, error, busy, testing, testResult, executo
  * @param props - 见 {@link TradingAccountsProps}。
  * @returns 提供商卡片 + 连接表单。
  */
-export function TradingAccounts({ t, api, onChanged, onOpenExchange }: TradingAccountsProps): ReactElement {
+export function TradingAccounts({ t, api, onChanged, onOpenExchange, sources }: TradingAccountsProps): ReactElement {
   const [accounts, setAccounts] = useState<readonly TradingAccount[]>([]);
   const [executors, setExecutors] = useState<readonly ExecutorInfo[]>([]);
   /** 由某个交易所适配器创建的执行器;它们的账户只能从交易所页派生。 */
@@ -496,6 +540,8 @@ export function TradingAccounts({ t, api, onChanged, onOpenExchange }: TradingAc
   const orderedExecutors = [...accountExecutors].sort((a, b) => a.id.localeCompare(b.id));
   const autoId = suggestAccountId(label, connect?.id ?? 'account', accounts.map((account) => account.id));
   const missingRequired = fieldsOf(connect).some((field) => field.required === true && (credentials[field.key] ?? '').trim() === '');
+  /** 当前连接表单的「创建密钥」入口；源没声明就没有这一行。 */
+  const apiKeyLink = connect === undefined ? undefined : apiKeyLinkOf(sources, connect.id, mode);
 
   function create(event: FormEvent): void {
     event.preventDefault();
@@ -546,7 +592,7 @@ export function TradingAccounts({ t, api, onChanged, onOpenExchange }: TradingAc
                 </span>
               </header>
               <div className="dsh-invest-provider-body">
-                <p className="dsh-invest-provider-desc">{providerDescription(t, executor.id, name)}</p>
+                <p className="dsh-invest-provider-desc">{providerDescription(t, executor, name)}</p>
                 {exchangeExecutor && onOpenExchange !== undefined ? (
                   <>
                     <button data-testid={`provider-${executor.id}-connect`} type="button" onClick={() => { onOpenExchange(); }}>
@@ -655,11 +701,11 @@ export function TradingAccounts({ t, api, onChanged, onOpenExchange }: TradingAc
               <>
                 <div className="dsh-invest-connect-section-head">
                   <span className="dsh-invest-connect-section">{t('trading.connect.credentialSection')}</span>
-                  {isBinance(connect.id) ? (
-                    <a className="dsh-invest-connect-link" href={apiKeyUrl(connect.id, mode)} target="_blank" rel="noreferrer">
+                  {apiKeyLink === undefined ? null : (
+                    <a className="dsh-invest-connect-link" href={apiKeyLink.url} target="_blank" rel="noreferrer">
                       {t('trading.connect.createKey', { provider: providerName(t, connect.id) })}
                     </a>
-                  ) : null}
+                  )}
                 </div>
                 <CredentialInputs t={t} fields={fieldsOf(connect)} values={credentials} editing={false} showHint={false} onChange={(key, value) => { setCredentials((current) => ({ ...current, [key]: value })); }} />
                 <p className="dsh-invest-connect-scope">{t('trading.connect.scope')}</p>

@@ -188,6 +188,8 @@ export function PreferencesDialog({
   const [add, setAdd] = useState<AddDraft>(EMPTY_ADD);
   const [addError, setAddError] = useState<string | undefined>(undefined);
   const [pluginSources, setPluginSources] = useState<readonly PluginSourceInfo[]>([]);
+  /** 未过滤的 `/sources` 快照:交易账户页要用源自己声明的外链(含内置源)。 */
+  const [registrySources, setRegistrySources] = useState<readonly PluginSourceInfo[]>([]);
   const [pluginError, setPluginError] = useState<string | undefined>(undefined);
   const [pluginLoaded, setPluginLoaded] = useState(false);
   const [pluginReload, setPluginReload] = useState(0);
@@ -210,6 +212,7 @@ export function PreferencesDialog({
       try {
         const sources = await loadSources();
         if (cancelled) return;
+        setRegistrySources(sources);
         // 内置源已经在「数据源」列表里;插件区只列真正的插件源。
         setPluginSources(sources.filter((source) => source.builtin !== true));
         setPluginError(undefined);
@@ -1004,6 +1007,7 @@ export function PreferencesDialog({
       <TradingAccounts
         t={t}
         {...(trading === undefined ? {} : { api: trading })}
+        sources={registrySources}
         onOpenExchange={() => { setTab('exchange'); }}
       />
     </div>

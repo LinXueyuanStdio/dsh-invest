@@ -54,11 +54,6 @@ vi.mock('../../src/client/chart/vela-controller.ts', () => ({
     retry() { /* 不在这一层 */ },
   }),
   createVelaProviders: () => ({}),
-  hostProviders: {
-    binance: { lastAsOf: () => undefined },
-    coinbase: { lastAsOf: () => undefined },
-    hyperliquid: { lastAsOf: () => undefined },
-  },
   lastAsOfOf: () => undefined,
   readDocumentTheme: () => 'light',
 }));

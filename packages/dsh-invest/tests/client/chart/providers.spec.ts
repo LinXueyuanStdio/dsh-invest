@@ -1,10 +1,10 @@
 /**
- * Vela 的数据源表:每个启用的源都必须由**宿主**提供服务。
+ * Vela 的数据源表：注册表里的 `create` 优先，其余交给宿主适配器。
  *
- * 为什么这条要钉:Vela 自带内置的 Binance/Coinbase/Hyperliquid provider,它们从
- * 浏览器**直连交易所**拉整份目录(实测 api.binance.com ≈1 MB、api.hyperliquid.xyz
- * ≈0.8 MB,而且每分钟左右重来一次)。只要表里缺一个 key,老图文档里的
- * `BINANCE:BTCUSDT` 就会落到 Vela 的内置实现上 —— 绕开宿主的代理、gzip 与缓存。
+ * 为什么这条要钉：核心不自带任何交易所，`ctx.invest.charts.register({ create })`
+ * 是插件声明「这个源由我喂给 Vela」的唯一入口；没有 `create` 的源必须落在宿主
+ * `/data` 路由上（代理、gzip、行情湖、计量都在那一侧）。写错方向的表现是：插件
+ * 给了实现却永远用不到，或者前端又去直连交易所。
  *
  * @module tests/client/chart/providers
  */
@@ -13,22 +13,45 @@ import { describe, expect, it } from 'vitest';
 import { createVelaProviders, hostProviderFor } from '../../../src/client/chart/vela-controller.ts';
 
 describe('createVelaProviders', () => {
-  it('每个启用源只有一个裸 id,而且全部来自宿主', () => {
+  it('注册了 create 的源用它,没注册的源回退宿主适配器', () => {
     const sentinel = { sentinel: true, listSymbols: async () => [] };
-    const providers = createVelaProviders(['binance', 'binancefutures', 'coinbase'], [
-      // 插件的浏览器直连实现:不再进表(前端不取数)。
+    const providers = createVelaProviders(['binance', 'coinbase'], [
       { id: 'coinbase', create: () => sentinel as never },
     ]);
-    expect(Object.keys(providers).sort()).toEqual(['binance', 'binancefutures', 'coinbase']);
-    for (const id of ['binance', 'binancefutures', 'coinbase']) {
-      expect(providers[id]!(), id).toBe(hostProviderFor(id));
-      expect(providers[id]!()).not.toBe(sentinel);
-    }
+    expect(Object.keys(providers).sort()).toEqual(['binance', 'coinbase']);
+    // 注册表优先：插件声明的实现赢过宿主回退。
+    expect(providers['coinbase']!()).toBe(sentinel);
+    expect(providers['binance']!()).toBe(hostProviderFor('binance'));
     expect(providers['binance.host']).toBeUndefined();
   });
 
-  it('没有列进 providerIds 的源不在表里', () => {
-    const providers = createVelaProviders(['binance'], []);
+  it('create 是每次调用都造的工厂:表里存的是工厂,不是实例', () => {
+    let created = 0;
+    const providers = createVelaProviders(['myapi'], [
+      { id: 'myapi', create: () => { created += 1; return { n: created }; } },
+    ]);
+    expect(providers['myapi']!()).toEqual({ n: 1 });
+    expect(providers['myapi']!()).toEqual({ n: 2 });
+    expect(created).toBe(2);
+  });
+
+  it('缺省不建任何源:客户端不再自带 venue 名单', () => {
+    expect(createVelaProviders()).toEqual({});
+  });
+
+  it('没有列进 providerIds 的源不在表里;注册表里有 create 也不例外', () => {
+    const providers = createVelaProviders(['binance'], [
+      { id: 'kraken', create: () => ({ kind: 'fake' }) },
+    ]);
     expect(Object.keys(providers)).toEqual(['binance']);
+  });
+
+  it('注册名按 id 大小写不敏感地匹配 create,但 key 原样保留调用方的写法', () => {
+    const sentinel = { sentinel: true };
+    const providers = createVelaProviders(['BINANCE'], [
+      { id: 'binance', create: () => sentinel as never },
+    ]);
+    expect(Object.keys(providers)).toEqual(['BINANCE']);
+    expect(providers['BINANCE']!()).toBe(sentinel);
   });
 });

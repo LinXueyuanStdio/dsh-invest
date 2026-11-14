@@ -551,6 +551,26 @@ describe('subscribe', () => {
     }
   });
 
+  it('Hub 的 family/contract 从 markets/defaultMarket 推导（不是 marketType）', async () => {
+    registerHostVenue({
+      id: 'merged-test-venue',
+      timeframes: ['60'],
+      maxLimit: 0,
+      // 多个市场:粗声明 marketType 只能给一个,键才能区分。
+      markets: ['spot', 'linear-usdt'],
+      defaultMarket: 'linear-usdt',
+      marketType: 'spot',
+    });
+    const stream = new FakeStream();
+    stream.connected = true;
+    const provider = createHostProvider('merged-test-venue', stubFetch({ body: SUCCESS }).fetchImpl, { stream });
+    const off = provider.subscribe!('BTCUSDT.P', '60', () => {});
+    const query = [...stream.subs.values()][0]!.query;
+    expect(query.family).toBe('perp');
+    expect(query.contract).toEqual({ margin: 'linear', settle: 'usdt' });
+    off();
+  });
+
   it('宿主拒绝这条订阅 → 先把轮询顶上来', async () => {
     vi.useFakeTimers();
     try {

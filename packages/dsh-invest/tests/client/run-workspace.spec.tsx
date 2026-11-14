@@ -977,8 +977,7 @@ describe('RunWorkspace', () => {
 
     for (const [executorId, expected] of [
       ['binance', 'trading.provider.name.binance'],
-      ['binancefutures', 'trading.provider.name.binancefutures'],
-      // 未知执行器原样保留 id:诊断新执行器时比 — 有用。
+      // 未知执行器原样保留 id(包括已合并的旧 id):诊断新执行器时比 — 有用。
       ['kraken', 'kraken'],
     ] as const) {
       const view = mount(<RunWorkspace t={t} api={api({ async readState() { return stateWith(executorId); } })} runId="r1" />);

@@ -15,6 +15,8 @@ import {
   type OrderPanelContext,
 } from '../../../src/client/chart/order-panel.ts';
 import { DEFAULT_RISK_LIMITS, type TradingAccount } from '../../../src/shared/trading/index.ts';
+import { registerHostVenue } from '../../../src/client/chart/host-provider.ts';
+import { registerClientChartProvider } from '../../../src/client/chart/provider-registry.ts';
 
 /** 往输入框里敲一个值并触发 input。 */
 function typeInto(root: HTMLElement, testId: string, value: string): void {
@@ -136,6 +138,19 @@ describe('tradingErrorText', () => {
 
   it('未知失败码原样返回', () => {
     expect(tradingErrorText('something-else', 'zh')).toBe('something-else');
+  });
+
+  it('历史 binance-* 码按通用文案翻,不再引用交易所名', () => {
+    for (const [code, locale] of [
+      ['binance-order-not-filled', 'en'],
+      ['binance-credentials-missing', 'en'],
+      ['binance-order-not-filled', 'zh'],
+      ['binance-credentials-missing', 'zh'],
+    ] as const) {
+      const text = tradingErrorText(code, locale);
+      expect(text, code).not.toBe(code);
+      expect(text.toLowerCase(), code).not.toContain('binance');
+    }
   });
 });
 
@@ -1871,6 +1886,36 @@ it('falls back to the chart provider for a last price', async () => {
   expect((body.querySelector('[data-testid="order-panel-market"]') as HTMLButtonElement).disabled).toBe(false);
 });
 
+it('last-price fallback 的候选源来自 /sources 与图表注册表,不来自常量名单', async () => {
+  registerHostVenue({ id: 'orderpanel-src', timeframes: ['60'], maxLimit: 0 });
+  const off = registerClientChartProvider({ id: 'orderpanel-chart', timeframes: ['60'] });
+  const asked: string[] = [];
+  try {
+    const ctx = fakeContext();
+    (ctx.chart as unknown as { data: unknown }).data = {
+      resolve: () => null,
+      providerInstance: (name: string) => {
+        asked.push(name);
+        return undefined;
+      },
+    };
+    const { api } = fakeApi({
+      state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    });
+    const body = document.createElement('div');
+    mountOrderPanel({ ctx, body, locale: 'zh', api, sessionId: 's1' });
+    document.body.append(body);
+    await settle();
+    expect(asked).toContain('orderpanel-src');
+    expect(asked).toContain('orderpanel-chart');
+    // 曾经的硬编码名单不再出现(源缺席时它们只是两次必然落空的请求)。
+    expect(asked).not.toContain('coinbase');
+    expect(asked).not.toContain('hyperliquid');
+  } finally {
+    off();
+  }
+});
+
 it('tolerates a chart provider that cannot serve bars', async () => {
   const ctx = fakeContext();
   (ctx.chart as unknown as { data: unknown }).data = {
@@ -1894,14 +1939,14 @@ it('永续账户画出保证金/杠杆胶囊、开仓平仓与强平价', async 
       accounts: {
         revision: 1,
         items: [account({
-          id: 'f1', label: 'Binance Perp', executorId: 'binancefutures', mode: 'testnet',
+          id: 'f1', label: 'Acme Perp', executorId: 'acme-perp', mode: 'testnet',
           leverage: 20, marginMode: 'cross',
         })],
       },
     }),
     listExecutors: async () => [
       { id: 'paper', modes: ['paper'], orderTypes: ['limit', 'market'] },
-      { id: 'binancefutures', modes: ['testnet', 'live'], orderTypes: ['limit', 'market'], market: 'perp' },
+      { id: 'acme-perp', modes: ['testnet', 'live'], orderTypes: ['limit', 'market'], market: 'perp' },
     ],
     positions: [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 90, markPrice: 100, notional: 100, liquidationPrice: 80, leverage: 20 }],
     place: async (input) => { captured.push(input); return { ok: true }; },
@@ -1942,13 +1987,13 @@ it('永续的调整杠杆弹层能改倍数与保证金模式', async () => {
       accounts: {
         revision: 1,
         items: [account({
-          id: 'f1', label: 'Binance Perp', executorId: 'binancefutures', mode: 'testnet',
+          id: 'f1', label: 'Acme Perp', executorId: 'acme-perp', mode: 'testnet',
           leverage: 20, marginMode: 'cross',
         })],
       },
     }),
     listExecutors: async () => [
-      { id: 'binancefutures', modes: ['testnet', 'live'], orderTypes: ['limit', 'market'], market: 'perp' },
+      { id: 'acme-perp', modes: ['testnet', 'live'], orderTypes: ['limit', 'market'], market: 'perp' },
     ],
   });
   const body = document.createElement('div');

@@ -9,6 +9,7 @@
  */
 
 import { resolvePrefs, type ConfigInput, type WatchlistPrefs } from './config.ts';
+import type { DynamicSourceLabel } from './shared/dynamic.ts';
 import {
   actionRegistryOf,
   registerWatchlistActions,
@@ -28,6 +29,25 @@ export { Config } from './config.ts';
 
 /** 插件名(宿主 loader 诊断用)。 */
 export const name = 'dsh-invest-watchlist';
+
+/**
+ * 消费面读注册面的**过渡**窄接口。
+ *
+ * 这里只声明实际用到的那一件(`sources()`),不把 `invest` 的整张服务面拉进本包。
+ * 消费面是 `ctx.investMarket`;注册面（`ctx.invest.provideVenue`）不在这里注入。
+ */
+interface InvestSourcesFace {
+  sources(): readonly {
+    id: string;
+    label: DynamicSourceLabel;
+    description?: DynamicSourceLabel;
+    builtin?: boolean;
+    dynamicScreen?: boolean;
+    assetClass?: string;
+    marketType?: string;
+    order?: number;
+  }[];
+}
 
 /** host 半的 ctx 最小切面。 */
 export interface HostCtx {
@@ -55,7 +75,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     console.info('[dsh-invest-watchlist] ctx.inject 不可用,watchlist.* 动作未注册。');
     return;
   }
-  ctx.inject(['webServer', 'investWatchlists', 'llm', 'sessions', 'invest', 'agentDefaultModel'], (injected) => {
+  ctx.inject(['webServer', 'investWatchlists', 'llm', 'sessions', 'investMarket', 'agentDefaultModel'], (injected) => {
     const webServer = injected.get('webServer') as {
       register?: (route: {
         kind: 'prefix';
@@ -76,21 +96,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         llm: injected.get('llm') as LlmLike | undefined,
         sources: {
           list: () => {
-            const invest = injected.get('invest') as {
-              sources?: () => readonly {
-                id: string;
-                label: { zh: string; en: string };
-                description?: { zh: string; en: string };
-                builtin?: boolean;
-                dynamicScreen?: boolean;
-                assetClass?: string;
-                marketType?: string;
-                order?: number;
-              }[];
-            } | undefined;
-            return (invest?.sources?.() ?? []).map((source) => ({
+            // 消费面只看 `ctx.investMarket`:注册面（provideVenue）不在窄面上。
+            const market = injected.get('investMarket') as InvestSourcesFace | undefined;
+            return (market?.sources?.() ?? []).map((source) => ({
               id: source.id,
-              label: source.label.zh,
+              // 双语原样传下去:浏览器按当前 locale 折,而不是在这里钉成中文。
+              label: source.label,
               ...(source.description === undefined ? {} : { description: source.description.zh }),
               ...(source.builtin === undefined ? {} : { builtin: source.builtin }),
               ...(source.dynamicScreen === undefined ? {} : { dynamicScreen: source.dynamicScreen }),

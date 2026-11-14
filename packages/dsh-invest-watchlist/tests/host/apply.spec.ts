@@ -127,7 +127,7 @@ describe('host 入口', () => {
       investWatchlists: service,
       llm: {},
       sessions: {},
-      invest: {
+      investMarket: {
         sources: () => [
           { id: 'binance', label: { zh: '币安', en: 'Binance' }, dynamicScreen: true, order: 1, assetClass: 'crypto', marketType: 'spot' },
           { id: 'news', label: { zh: '资讯', en: 'News' }, dynamicScreen: false },
@@ -159,8 +159,14 @@ describe('host 入口', () => {
       res,
     );
     expect(res.statusCode).toBe(200);
+    // label 必须**双语原样**下去:折成中文会让英文界面的源名永远是中文。
     expect(JSON.parse(res.body)).toEqual({
-      sources: [{ id: 'binance', label: '币安', assetClass: 'crypto', marketType: 'spot' }],
+      sources: [{
+        id: 'binance',
+        label: { zh: '币安', en: 'Binance' },
+        assetClass: 'crypto',
+        marketType: 'spot',
+      }],
     });
   });
 });

@@ -1,0 +1,77 @@
+/**
+ * 市场键 → 市场身份的唯一推导处。
+ *
+ * 钉住两条：`linear-*` / `inverse-*` 必须读成 `perp` + contract（多市场 venue 的
+ * 后半段），非合约家族直接映射；读不回来时返回 undefined，而不是猜一个家族。
+ *
+ * @module tests/client/chart/venue-market
+ */
+
+import { describe, expect, it } from 'vitest';
+import {
+  marketIdentityOfKey,
+  marketKeysOf,
+  selectedMarketOf,
+  venueMarketOf,
+} from '../../../src/client/chart/venue-market.ts';
+
+describe('marketIdentityOfKey', () => {
+  it('非合约家族直接映射', () => {
+    expect(marketIdentityOfKey('spot')).toEqual({ family: 'spot' });
+    expect(marketIdentityOfKey('stock')).toEqual({ family: 'stock' });
+    expect(marketIdentityOfKey('etf')).toEqual({ family: 'etf' });
+    expect(marketIdentityOfKey(' fx ')).toEqual({ family: 'fx' });
+  });
+
+  it('linear-* / inverse-* 读成 perp + contract', () => {
+    expect(marketIdentityOfKey('linear-usdt')).toEqual({
+      family: 'perp', contract: { margin: 'linear', settle: 'usdt' },
+    });
+    expect(marketIdentityOfKey('inverse-btc')).toEqual({
+      family: 'perp', contract: { margin: 'inverse', settle: 'btc' },
+    });
+  });
+
+  it('future / option 的键带回到期日与行权价', () => {
+    const future = marketIdentityOfKey('future-linear-usdt-20250328');
+    expect(future).toEqual({
+      family: 'future',
+      contract: { margin: 'linear', settle: 'usdt', expiry: Date.UTC(2025, 2, 28) },
+    });
+    expect(marketIdentityOfKey('option-inverse-btc-20250328-100000-C')).toEqual({
+      family: 'option',
+      contract: {
+        margin: 'inverse', settle: 'btc', expiry: Date.UTC(2025, 2, 28), strike: 100_000, right: 'call',
+      },
+    });
+  });
+
+  it('读不回来的键是 undefined,不猜家族', () => {
+    for (const key of ['', '  ', 'perp', 'usdt', 'linear', 'linear-', 'future-usdt-20250101', 'option-linear-usdt']) {
+      expect(marketIdentityOfKey(key), key).toBeUndefined();
+    }
+  });
+});
+
+describe('selectedMarketOf / venueMarketOf', () => {
+  it('显式选择 → defaultMarket → 声明的第一个', () => {
+    const info = { markets: ['spot', 'linear-usdt'], defaultMarket: 'linear-usdt' };
+    expect(selectedMarketOf(info, 'spot')).toBe('spot');
+    expect(selectedMarketOf(info)).toBe('linear-usdt');
+    expect(selectedMarketOf({ markets: ['stock', 'etf'] })).toBe('stock');
+    expect(selectedMarketOf({})).toBeUndefined();
+  });
+
+  it('默认市场是 spot 时 family 就是 spot —— marketType 不参与', () => {
+    // 合并 venue 的粗 marketType 可能写着 spot,真正的市场轴在 markets/defaultMarket。
+    expect(venueMarketOf({ markets: ['spot', 'linear-usdt'], defaultMarket: 'spot' }))
+      .toEqual({ family: 'spot' });
+    expect(venueMarketOf({ markets: ['spot', 'linear-usdt'], defaultMarket: 'linear-usdt' }))
+      .toEqual({ family: 'perp', contract: { margin: 'linear', settle: 'usdt' } });
+  });
+
+  it('市场键去空去重保序', () => {
+    expect(marketKeysOf({ markets: [' spot ', '', 'spot', 'linear-usdt'] }))
+      .toEqual(['spot', 'linear-usdt']);
+  });
+});

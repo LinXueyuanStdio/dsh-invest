@@ -41,9 +41,9 @@ const input: DynamicRunInput = {
 
 const SOURCES = {
   list: () => [
-    { id: 'binance', label: 'Binance', dynamicScreen: true, order: 0 },
-    { id: 'coinbase', label: 'Coinbase', dynamicScreen: true, order: 1 },
-    { id: 'metadata-only', label: 'Metadata only', dynamicScreen: false, order: 2 },
+    { id: 'binance', label: { zh: '币安', en: 'Binance' }, dynamicScreen: true, order: 0 },
+    { id: 'coinbase', label: { zh: 'Coinbase', en: 'Coinbase' }, dynamicScreen: true, order: 1 },
+    { id: 'metadata-only', label: { zh: '仅元数据', en: 'Metadata only' }, dynamicScreen: false, order: 2 },
   ],
 };
 
@@ -279,8 +279,8 @@ describe('动态路由', () => {
     );
     expect(res.captured.status).toBe(200);
     expect(res.captured.body).toEqual({ sources: [
-      { id: 'binance', label: 'Binance' },
-      { id: 'coinbase', label: 'Coinbase' },
+      { id: 'binance', label: { zh: '币安', en: 'Binance' } },
+      { id: 'coinbase', label: { zh: 'Coinbase', en: 'Coinbase' } },
     ] });
   });
 
