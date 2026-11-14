@@ -19,8 +19,7 @@
 import type { IndicatorBar } from '../../shared/indicator/engine.ts';
 import { accountIdOfRun, type Signal, type TradingRun } from '../../shared/trading/index.ts';
 import type { FeedBar } from '../feed/index.ts';
-import { createLiveBars, type LiveBars, type LiveBarEvent, type LiveSocket } from '../feed/live.ts';
-import { tickerOf } from '../feed/streams.ts';
+import { createLiveBars, tickerOf, type LiveBars, type LiveBarEvent, type LiveSocket } from '../feed/live.ts';
 import { signalTransitions, type StrategySignalScript } from './signal-script.ts';
 
 /** 一次订阅的标识。 */
@@ -182,7 +181,6 @@ export function createMarketWatch(deps: MarketWatchDeps): MarketWatch {
   const live: Pick<LiveBars, 'subscribe'> = deps.live ?? createLiveBars({
     bars: deps.bars,
     warn,
-    ...(deps.connect === undefined ? {} : { connect: deps.connect }),
   });
   let timer: ReturnType<typeof setInterval> | undefined;
 
