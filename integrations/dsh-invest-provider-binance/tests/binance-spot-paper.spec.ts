@@ -9,6 +9,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ExecutorScope, OrderIntent, PaperBar, PaperInstrument, TradingAccount } from 'dsh-invest';
 import { createBinanceSpotPaperExecutor } from '../src/host/binance-spot-paper.ts';
+import { expectExecutionFailure, expectSyncExecutionFailure } from './helpers.ts';
 
 const T0 = 1_700_000_000_000;
 const HOUR = 3_600_000;
@@ -118,12 +119,18 @@ describe('Binance 现货 paper 执行器', () => {
   it('限价单只在 bar 的 high/low 穿过时成交', async () => {
     const data = { bars: { BTCUSDT: bar(60_000, 59_500, 60_500) } };
     const ex = executor({ data });
-    await expect(ex.place(intent({ type: 'limit', limitPrice: 59_000 }), account()))
-      .rejects.toThrow('paper-limit-not-crossed');
+    await expectExecutionFailure(
+      ex.place(intent({ type: 'limit', limitPrice: 59_000 }), account()),
+      'rejected',
+      'paper-limit-not-crossed',
+    );
     const fill = await ex.place(intent({ clientOrderId: 'l2', type: 'limit', limitPrice: 59_800 }), account()) as { price: number };
     expect(fill.price).toBe(59_800);
-    await expect(ex.place(intent({ clientOrderId: 'l3', type: 'limit', side: 'sell', qty: 0.1, limitPrice: 61_000 }), account()))
-      .rejects.toThrow('paper-limit-not-crossed');
+    await expectExecutionFailure(
+      ex.place(intent({ clientOrderId: 'l3', type: 'limit', side: 'sell', qty: 0.1, limitPrice: 61_000 }), account()),
+      'rejected',
+      'paper-limit-not-crossed',
+    );
   });
 
   it('用 instrument.json 的 tick/step/minQty/minNotional 约束', async () => {
@@ -133,12 +140,20 @@ describe('Binance 现货 paper 执行器', () => {
     const fill = await ex.place(intent({ qty: 0.0109 }), account()) as { qty: number; price: number };
     expect(fill.qty).toBe(0.01);
     expect(fill.price).toBe(60_000);
-    await expect(ex.place(intent({ clientOrderId: 'tiny', qty: 0.0001 }), account())).rejects.toThrow('order-too-small');
+    await expectExecutionFailure(
+      ex.place(intent({ clientOrderId: 'tiny', qty: 0.0001 }), account()),
+      'rejected',
+      'order-too-small',
+    );
 
     const cheap = executor({
       data: { bars: { BTCUSDT: bar(1_000) }, instrument: { stepSize: 0.001, minQty: 0.001, minNotional: 5 } },
     });
-    await expect(cheap.place(intent({ clientOrderId: 'notional', qty: 0.001 }), account())).rejects.toThrow('order-too-small');
+    await expectExecutionFailure(
+      cheap.place(intent({ clientOrderId: 'notional', qty: 0.001 }), account()),
+      'rejected',
+      'order-too-small',
+    );
   });
 
   it('没有已安装 bar 时按订单参考价成交', async () => {
@@ -166,9 +181,12 @@ describe('Binance 现货 paper 执行器', () => {
 
   it('坏状态/负持仓明确报错,不静默清空', () => {
     const ex = executor();
-    expect(() => ex.restoreState('r1', { cash: 'bad' })).toThrow('binance-paper-state-corrupt');
-    expect(() => ex.restoreState('r1', { cash: 1, positions: [{ instrumentId: 'BTC/USDT', qty: -1, avgPrice: 1 }] }))
-      .toThrow('binance-paper-state-corrupt');
+    expectSyncExecutionFailure(() => ex.restoreState('r1', { cash: 'bad' }), 'venue-error', 'binance-paper-state-corrupt');
+    expectSyncExecutionFailure(
+      () => ex.restoreState('r1', { cash: 1, positions: [{ instrumentId: 'BTC/USDT', qty: -1, avgPrice: 1 }] }),
+      'venue-error',
+      'binance-paper-state-corrupt',
+    );
   });
 
   it('没有账本时账户快照就是起始资金 + 空仓', async () => {
@@ -183,5 +201,46 @@ describe('Binance 现货 paper 执行器', () => {
     });
     const fill = await ex.place(intent({ referencePrice: 58_888 }), account()) as { price: number };
     expect(fill.price).toBe(58_888);
+  });
+});
+
+describe('执行面封闭码', () => {
+  it('撮合层的私有码也映射到封闭码（message 保留原文）', async () => {
+    const broken = executor({ data: { bars: { BTCUSDT: bar(0) } } });
+    await expectExecutionFailure(
+      broken.place(intent(), account()),
+      'not-covered',
+      'history-not-installed',
+    );
+    const noPrice = executor({ data: { bars: { BTCUSDT: bar(60_000, 59_500, 60_500) } } });
+    await expectExecutionFailure(
+      noPrice.place(intent({ type: 'limit', limitPrice: Number.NaN }), account()),
+      'rejected',
+      'paper-limit-price-required',
+    );
+  });
+
+  it('非法的参考价/数量映射到 rejected（私有串留在 message）', async () => {
+    // 没有 paper 数据面：走纯本地账本分支，才到得了 qty 校验。
+    const bare = createBinanceSpotPaperExecutor({
+      scope: {
+        root: '/tmp/paper-test',
+        now: () => T0,
+        egress: async () => { throw new Error('paper executor should not read egress'); },
+      },
+      id: 'paper:binance:spot',
+      venue: 'binance',
+      now: () => T0,
+    });
+    await expectExecutionFailure(
+      bare.place(intent({ referencePrice: 0 }), account()),
+      'rejected',
+      'binance-paper-price-required',
+    );
+    await expectExecutionFailure(
+      bare.place(intent({ qty: 0 }), account()),
+      'rejected',
+      'binance-paper-qty-invalid',
+    );
   });
 });

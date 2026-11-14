@@ -378,8 +378,10 @@ function normalizeExchanges(raw: unknown): ExchangeConnectionSettings[] {
     const id = textOf(item['id']).toLowerCase();
     if (!EXCHANGE_ID.test(id) || seen.has(id)) continue;
     // 旧文件用 `exchange: 'binance'`;新文件用 `exchangeId`。两者都认。
-    const exchangeId = textOf(item['exchangeId'] ?? item['exchange']).toLowerCase() || 'binance';
-    if (!EXCHANGE_ADAPTER_ID.test(exchangeId)) continue;
+    // 两个都缺时不猜 `binance`:那会把一条不知道属于哪个交易所的连接
+    // 派生成 binance 的凭证/账户，读档失败反而是更安全的结果。
+    const exchangeId = textOf(item['exchangeId'] ?? item['exchange']).toLowerCase();
+    if (exchangeId === '' || !EXCHANGE_ADAPTER_ID.test(exchangeId)) continue;
     const mode = item['mode'];
     if (mode !== 'live' && mode !== 'testnet') continue;
     seen.add(id);

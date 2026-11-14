@@ -320,16 +320,17 @@
       <div class="table-wrap"><table>
         <thead><tr><th>设计点</th><th>状态</th><th>证据 / 缺口</th></tr></thead>
         <tbody>
-          <tr><td>§5.5 一个注册面 <code>ctx.invest.provideVenue(s)</code>；消费面 <code>ctx.investMarket</code></td><td>已落地</td><td><code>host/invest/runtime.ts</code>；<code>provideInvest</code> 另提供冻结的 <code>investMarket</code>（只有 <code>venues/sources/revision</code>）；watchlist 已改读它；旧四张表只剩读适配器</td></tr>
-          <tr><td>§5.2 一份 manifest + 七个可选切面；markets 允许为空</td><td>已落地</td><td><code>shared/invest/{manifest,validation}.ts</code>：空 markets 只允许与 detail 同现；coindesk/theblock/coingecko 已是 detail-only manifest，<code>provideDetail</code> 已删除</td></tr>
-          <tr><td>§6 能力投影 <code>VenueCaps</code> + <code>supports()</code></td><td>已落地</td><td>投影进 <code>VenueInfo.caps</code>；Hub 订阅前按 caps 校验通道/市场/周期；<code>InvestDirectory</code> 的 history/snapshot/catalog 选源统一走 <code>supports()</code>；UI 读 <code>markets/defaultMarket</code> 而不是 <code>marketType</code></td></tr>
-          <tr><td>§7 Hub：topic / slot / 0→1 / 1→0 宽限 / 单条重连链</td><td>已落地（含本轮收口）</td><td>并发同 connKey 只建一条连接；<code>driver.ready</code> 超时；状态只发给本连接 topic；venue 卸载关 slot；<code>/stream</code> 按 <code>bufferedAmount</code> 记背压；统计含 <code>upstreams/retrying/reconnects/coalesced/dropped</code>。每通道 <code>idleGraceMs</code> 与 journal 投递属于通道策略 v2（M3 交付的是全局 grace + latest + 背压），不是本阶段验收项</td></tr>
-          <tr><td>§8 Router <code>query/coverage/open</code>、单飞、缺口</td><td>已落地</td><td><code>host/invest/router.ts</code>：query 带 <code>source/gaps/stale</code>；single-flight 收成 HostFeed 的一本 <code>FlightLedger</code>，Router 用 <code>feed.fly()</code> 复用并计 <code>joined</code>；<code>coverage</code> 只读冷段；<code>open</code> 走 Hub；<code>/data/:venue/bars</code> 已改走 <code>router.query</code>；<code>/router/query|coverage</code> 已开。<code>source</code> 是本次读的分层计数投影；逐段来源标注不在 query 契约里（需要更细的 source 段数组，属后续接口扩展）</td></tr>
-          <tr><td>§9 消费面 <code>ctx.investMarket</code> + Remote journal/snapshot</td><td>已落地（按项目约束）</td><td>宿主消费面已落地；项目约束明确不引入 Typert/Cordis Remote，传输用 <code>/stream</code> 自定义帧（每 venue 一条 WS），<code>/market</code> 只剩显式 opt-in</td></tr>
+          <tr><td>§5.5 一个注册面 <code>ctx.invest.provideVenue(s)</code>；消费面 <code>ctx.investMarket</code></td><td>已落地</td><td><code>host/invest/runtime.ts</code>；<code>provideInvest</code> 另提供冻结的 <code>investMarket</code>（只有 <code>venues/sources/revision</code>）；watchlist 已改读它；旧四张表已删除，<code>SourceRegistration</code> 适配层移除后只剩 <code>InvestSourcesRegistry</code> 的 <code>list/venues</code> 读面</td></tr>
+          <tr><td>§5.2 一份 manifest + 七个可选切面；markets 允许为空</td><td>已落地</td><td><code>shared/invest/{manifest,validation}.ts</code>：空 markets 只允许与 detail 同现；coindesk/theblock/coingecko 已是 detail-only manifest，<code>provideDetail</code> 已删除；<code>legacySources()</code> 与 <code>SourceRegistration</code> 适配层已删除（<code>src/</code> 与 <code>tests/</code> 的 grep 均为零）</td></tr>
+          <tr><td>§5.4 端口：出站 / 时钟 / 凭据 / 取消</td><td>已落地（按现有契约承载）</td><td><code>EgressPort</code> 在 <code>shared/invest/manifest.ts</code>，catalog/history/snapshot/stream/lake 都只从它取网；凭据经 <code>HistoryQuery.credentials</code>、<code>DetailQuery.credentials</code> / <code>DetailPorts.credentials</code>、<code>ExecutionFacet.credential</code> 与 <code>ExecutorScope</code> 按工作区注入；取消用 <code>AbortSignal</code>（<code>ConnectionInit.signal</code> / <code>open(signal)</code>）；时钟由注入的 <code>now()</code> 提供。没有另立四个空壳类型——四种能力都已有真实消费方，这是实现形状，不是缺项</td></tr>
+          <tr><td>§6 能力投影 <code>VenueCaps</code> + <code>supports()</code></td><td>已落地（caps 已上 wire）</td><td>投影进 <code>VenueInfo.caps</code>；Hub 订阅前按 caps 校验通道/市场/周期；<code>InvestDirectory</code> 的 history/snapshot/catalog 选源统一走 <code>supports()</code>；<code>/sources</code> 的 <code>source.venue.caps</code> 是同一份投影（<code>host/sources/project.ts</code>），客户端 <code>settings-api.ts</code> 解析后由 <code>chart-page.tsx</code> 判断可浏览/可画，Router 与 UI 共用同一份 caps；UI 读 <code>markets/defaultMarket</code> 而不是 <code>marketType</code></td></tr>
+          <tr><td>§7 Hub：topic / slot / 0→1 / 1→0 宽限 / 单条重连链</td><td>已落地（含本轮收口）</td><td>并发同 connKey 只建一条连接；<code>driver.ready</code> 超时；状态只发给本连接 topic；venue 卸载关 slot；<code>/stream</code> 按 <code>bufferedAmount</code> 记背压；统计含 <code>upstreams/retrying/reconnects/coalesced/dropped</code>。每通道 <code>idleGraceMs</code> 与 journal 投递属于通道策略 v2（M3 交付的是全局 grace + latest + 背压），不是本阶段验收项。统计里 <code>retrying</code>/<code>coalesced</code>/<code>dropped</code> 是真实计数：<code>hub/index.ts</code> 的 <code>retries.size</code>、TopicPool 的 <code>counters().coalesced</code>、逐 topic 累加的 <code>dropped</code>，不是占位 0</td></tr>
+          <tr><td>§8 Router <code>query/coverage/open</code>、单飞、缺口</td><td>已落地</td><td><code>host/invest/router.ts</code>：query 带 <code>source/gaps/stale</code>；single-flight 收成 HostFeed 的一本 <code>FlightLedger</code> —— <code>shared-feed.ts</code> 透出 <code>fly()</code>，Router 用同一个账本（<code>feed.fly(…)</code>）并计 <code>joined</code>；<code>coverage</code> 只读冷段；<code>open</code> 走 Hub；<code>/data/:venue/bars</code> 已改走 <code>router.query</code>；<code>/router/query|coverage</code> 已开。<code>source</code> 是本次读的分层计数投影；逐段来源标注不在 query 契约里（需要更细的 source 段数组，属后续接口扩展）</td></tr>
+          <tr><td>§9 消费面 <code>ctx.investMarket</code> + Remote journal/snapshot</td><td>已落地（按项目约束）</td><td>宿主消费面已落地；项目约束明确不引入 Typert/Cordis Remote，传输用 <code>/stream</code> 自定义帧（浏览器一个页面一条 WS、订阅用帧内 id 复用；宿主 Hub 按 <code>(workspace, venue, connKey)</code> 聚合上游），<code>/market</code> 只剩显式 opt-in</td></tr>
           <tr><td>§13.2 <code>/health</code> 形状</td><td>已落地</td><td>新增 <code>venues:{count,facets}</code>、<code>stream:{clients,topics,slots,upstreams,retrying,coalesced,dropped,reconnects}</code>、<code>router:{hitLake,hitCache,upstream,singleFlight}</code>、<code>errors</code>（按数据面封闭码表）；<code>invest</code>/<code>hub</code> 保留一个版本周期</td></tr>
           <tr><td>§15 I-01 一个交易所一个身份</td><td>已落地（Binance）</td><td><code>binance</code> 一个 manifest 三个市场（spot / linear-usdt / inverse-btc）；USDⓈ-M 把市场键写进 ticker（<code>linear-usdt:BTCUSDT</code>），完整 instrument 是 <code>BINANCE:linear-usdt:BTCUSDT</code>。<code>binance-testnet</code> 是文档允许的独立上游；旧 <code>BINANCEFUTURES:</code> 不再被接受，也没有 <code>legacyVenues</code> 兼容层</td></tr>
           <tr><td>§15 I-04 provider 无生命周期</td><td>已落地（数据面）</td><td>binance / eastmoney 详情的串行队列、429 冷却与模块级缓存已删除；数据切面不再有定时器/重连/模块级跨工作区缓存（ccxt 的 SDK 客户端按出站端口隔离）。执行切面（longbridge 交易节流、binance 私有流）按工作区实例化并随实例释放；I-04 明确为“数据面无生命周期”，执行面的私有流属于另一种生命周期</td></tr>
-          <tr><td>§15 I-09 三段各一写者</td><td>已落地</td><td>冷=湖同步器；热=HostFeed 实例（shared-feed 窗口 + LRU，同一实例内的两层索引，Router 只路由不另写）；活=Hub。provider 不写任何一段，读路径只合并不改写</td></tr>
+          <tr><td>§15 I-09 三段各一写者</td><td>已落地</td><td>冷=湖同步器；热=HostFeed 实例（shared-feed 窗口 + LRU，同一实例内的两层索引，Router 只路由不另写）；活=Hub。provider 不写任何一段；读路径不再写冷段 —— <code>shared-feed.ts</code> 只 <code>reader.readSeries()</code> 合并湖/缓存/上游，落盘只发生在湖同步器</td></tr>
           <tr><td>§12.3 接入新交易所零核心改动</td><td>已落地</td><td>provider 只 <code>import type</code> 核心 + <code>inject=['invest']</code>；Binance 合并只改了 provider；客户端 <code>HOST_VENUES</code>/<code>binancefutures</code> i18n/账户特判/离线兜底常量/出口 IP 探针全部删除，来源改读 <code>/sources</code> 与会话源</td></tr>
           <tr><td>纯资讯 / 币种资料源</td><td>已落地</td><td>空 markets + detail manifest；<code>describeVenue</code> 对详情源放行 markets 为空；<code>/health.details</code> 能看到它们</td></tr>
           <tr><td><code>dsh-invest/testing</code> 类型面</td><td>已落地</td><td><code>tsconfig.dts.json</code> + <code>scripts/build-types.mjs</code> 产出 <code>lib/**/*.d.ts</code>；<code>exports["./testing"].types</code>；11 份 conformance 都改 <code>import … from 'dsh-invest/testing'</code></td></tr>
@@ -824,8 +825,6 @@ export interface InvestRuntime {
   provideVenues(manifests: readonly VenueManifest[]): () =&gt; void
   /** 投影：纯数据，不含函数。 */
   venues(): readonly VenueInfo[]
-  /** 旧注册表读取的投影（host 内部；不在 provider 的窄面上）。 */
-  legacySources(): readonly SourceRegistration[]
   ids(): readonly string[]
   revision(): number
   stats(): InvestStats
@@ -1274,22 +1273,8 @@ async *ticker(spec: SeriesSpec, signal: AbortSignal): AsyncIterable&lt;TickerFra
       </div>
 
       <h3>12.1 M1 为什么能让旧接口「不变」</h3>
-      <p>M1 的关键是<strong>把权威搬到 <code>ctx.invest</code></strong>：核心内部仍然保留 <code>investSources</code> 等表的形状：<strong>已迁移的插件不再写它们</strong>（迁移期其余 provider 如 binance 仍直接注册，旧表是两边的合并点，直到 M5） —— 注册表的 <code>list()</code> / <code>venues()</code> / <code>streams()</code> 在<strong>读取时</strong>把 <code>InvestRuntime.legacySources()</code> 的投影并进来，<code>signature()</code> 也把运行时的 <code>revision()</code> 计入。于是所有既有消费者（<code>/data/*</code>、图表、设置、交易）一行不改，而注册面只写一份、不会与旧表漂移。旧表的删除因此可以晚一步（M5），不会把迁移变成大爆炸。</p>
-      <pre class="code-block"><code>// M1 的过渡形状：ctx.invest 是已迁移 venue 的唯一权威，旧表是读穿适配器
-// （provideVenue(s) 内部先校验再投影；失败则整批不提交）
-provideVenue(manifest) {
-  validate(manifest)                       // V1..V8，全有或全无
-  const source = projectSource(manifest)   // 旧 SourceRegistration（descriptor + venue）
-  entries.set(manifest.id, { manifest, source })
-  revision += 1
-}
-
-// investSources 的读取路径（已迁移插件不再 register；迁移期直接注册保留）
-list()      =&gt; [...directInfos, ...runtime.legacySources().map(infoOf)]
-venues()    =&gt; [...directVenues, ...runtime.legacySources().flatMap(s =&gt; s.venue)]
-signature() =&gt; `${ownRevision}:${runtime.revision()}`
-// 撞车：runtime 用 registry.directEntries() 查重；registry 用 runtime.ids() 查重</code></pre>
-      <p class="small muted">M1 之后，<code>projectSource</code> 是唯一知道旧 <code>SourceRegistration</code> 形状的代码；它在 M5 被删除。这也是为什么 M0 必须先有 <code>marketKey()</code>：投影要把 manifest 的 <code>markets</code> 折成旧表的 <code>id</code> / <code>marketType</code>；<code>connKey</code> 属于 M3 的 <code>stream</code> 切面，不在 M1。</p>
+      <p>M1 曾经让核心保留 <code>investSources</code> 等旧表的形状：已迁移的插件不再写它们，注册表在读取时把 <code>ctx.invest</code> 的投影并进来，于是既有消费者一行不改、注册面只写一份。M5 已把这条过渡路径删除：<code>legacySources()</code>、<code>SourceRegistration</code> 与旧的读穿适配器都不再存在，<code>ctx.invest</code> 直接投影出 <code>sources()</code>、<code>venues()</code> 与取数 venue。</p>
+      <p class="small muted">现在 manifest → <code>Venue</code> 只经过 <code>host/invest/project.ts</code>；展示字段由 <code>host/sources/project.ts</code> 直接从 manifest 投影，没有第二张注册形状。M0 先有 <code>marketKey()</code> 仍然成立：投影要把 <code>markets</code> 折成稳定的市场键；<code>connKey</code> 属于 <code>stream</code> 切面。</p>
 
       <p class="small muted"><strong>多市场投影（2026-11-11）。</strong>一份 manifest 可以声明多个市场；旧 <code>Venue</code> 没有市场轴，投影按三条显式规则折叠：<code>accepts</code> 取并集；<code>bars</code> 必须由 ticker 唯一确定市场（0 个 → <code>not-covered</code>，多个 → <code>bad-args</code>，绝不猜第一个）；<code>catalog</code> 按市场合并、同 ticker 保留先声明的一行。时钟只在所有市场完全一致时保留。这样「多市场」可用，但不会静默丢信息。</p>
 

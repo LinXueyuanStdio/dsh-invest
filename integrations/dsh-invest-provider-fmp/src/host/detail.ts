@@ -325,7 +325,9 @@ export function fmpDetailProvider(options: FmpDetailOptions): DetailProvider {
   const base = options.base ?? API_BASE;
 
   /** 解析一次 Key;失败折成 `unavailable`,不抛。 */
-  async function keyOf(): Promise<{ key: string } | { failure: DetailResult<never> }> {
+  async function keyOf(credentials?: Readonly<Record<string, string>>): Promise<{ key: string } | { failure: DetailResult<never> }> {
+    const supplied = credentials?.['FMP_API_KEY']?.trim() ?? credentials?.['apiKey']?.trim();
+    if (supplied !== undefined && supplied !== '') return { key: supplied };
     try {
       return { key: await options.auth.resolve() };
     } catch (error) {
@@ -351,7 +353,7 @@ export function fmpDetailProvider(options: FmpDetailOptions): DetailProvider {
       if (symbol === undefined) {
         return { ok: false, code: 'bad-args', message: `${query.ticker} 不是 FMP 代码。` };
       }
-      const resolved = await keyOf();
+      const resolved = await keyOf(query.credentials);
       if ('failure' in resolved) return resolved.failure;
 
       try {
@@ -380,7 +382,7 @@ export function fmpDetailProvider(options: FmpDetailOptions): DetailProvider {
       if (symbol === undefined) {
         return { ok: false, code: 'bad-args', message: `${query.ticker} 不是 FMP 代码。` };
       }
-      const resolved = await keyOf();
+      const resolved = await keyOf(query.credentials);
       if ('failure' in resolved) return resolved.failure;
 
       const page = pageOf(query.cursor);

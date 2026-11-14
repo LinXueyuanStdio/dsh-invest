@@ -368,6 +368,84 @@ describe('文档来源与降级', () => {
     view.unmount();
   });
 
+  it('source=default 且没有 binance 源时改选第一个可用源的 defaultInstrument', async () => {
+    const tencent = {
+      id: 'tencent',
+      defaultInstrument: 'TENCENT:600519',
+      venue: {
+        id: 'tencent',
+        timeframes: ['D'],
+        maxLimit: 320,
+        caps: { history: { markets: ['stock'], timeframes: ['1d'], pageSize: 320, adjust: ['none'] } },
+      },
+    };
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT, 'default')], undefined, undefined, [tencent]);
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+
+    // 文档仍是默认来源（状态行会说明），但交给 Vela 的标的换成了源声明的那个。
+    expect(view.text()).toContain(DICT_ZH['chart.document.default']);
+    expect(controller().options['symbol']).toBe('TENCENT:600519');
+    view.unmount();
+  });
+
+  it('source=default 且 binance 源在场时保留默认标的', async () => {
+    const binance = {
+      id: 'binance',
+      defaultInstrument: 'BINANCE:BTCUSDT',
+      venue: {
+        id: 'binance',
+        timeframes: ['D'],
+        maxLimit: 1000,
+        caps: { history: { markets: ['spot'], timeframes: ['1d'], pageSize: 1000, adjust: ['none'] } },
+      },
+    };
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT, 'default')], undefined, undefined, [binance]);
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+    expect(controller().options['symbol']).toBe(DEFAULT_CHART_DOCUMENT.symbol);
+    view.unmount();
+  });
+
+  it('source=default 但没有源声明 defaultInstrument 时保留空态（不编标的）', async () => {
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT, 'default')], undefined, undefined, [{
+      id: 'tencent',
+      venue: { id: 'tencent', timeframes: ['D'], maxLimit: 320 },
+    }]);
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+    expect(controller().options['symbol']).toBe(DEFAULT_CHART_DOCUMENT.symbol);
+    view.unmount();
+  });
+
+  it('source=default 时优先选 caps 声明了 history 的源，跳过不能画图的', async () => {
+    const noHistory = {
+      id: 'catalog-only',
+      defaultInstrument: 'CATALOG:ONLY',
+      venue: {
+        id: 'catalog-only',
+        timeframes: ['D'],
+        maxLimit: 0,
+        caps: { catalog: { markets: ['stock'] } },
+      },
+    };
+    const tencent = {
+      id: 'tencent',
+      defaultInstrument: 'TENCENT:600519',
+      venue: {
+        id: 'tencent',
+        timeframes: ['D'],
+        maxLimit: 320,
+        caps: { history: { markets: ['stock'], timeframes: ['1d'], pageSize: 320, adjust: ['none'] } },
+      },
+    };
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT, 'default')], undefined, undefined, [noHistory, tencent]);
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+    expect(controller().options['symbol']).toBe('TENCENT:600519');
+    view.unmount();
+  });
+
   it('source=file → 不提文档来源(正常情况不该有噪音)', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT, 'file')]);
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
@@ -1086,6 +1164,62 @@ describe('插件 venue', () => {
     // 图里只有 BTCUSDT;腾讯没被用到,但它是「挑一只」型数据源 —— 不预注册的话,
     // 用户除了手写 `TENCENT.HOST:600519` 就没有别的路能切到 A 股。
     expect(providerIdsSeen.at(-1)).toContain('tencent');
+    view.unmount();
+  });
+
+  it('caps 优先判断可浏览：没有 catalog 切面的股票源不预注册', async () => {
+    const used = {
+      id: 'aaa',
+      venue: { id: 'aaa', timeframes: ['D'], maxLimit: 0 },
+    };
+    const noCatalog = {
+      id: 'stockcap',
+      assetClass: 'equity',
+      venue: {
+        id: 'stockcap',
+        timeframes: ['D'],
+        maxLimit: 0,
+        // 有 caps 且没有 catalog => 不能列标的，即便旧布尔默认为 true。
+        caps: { history: { markets: ['stock'], timeframes: ['1d'], pageSize: 100, adjust: ['none'] } },
+      },
+    };
+    mountTestShell(
+      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'AAA:T' })],
+      undefined,
+      undefined,
+      [used, noCatalog],
+    );
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+    expect(providerIdsSeen.at(-1)).toContain('aaa');
+    expect(providerIdsSeen.at(-1)).not.toContain('stockcap');
+    view.unmount();
+  });
+
+  it('caps 声明 catalog 时照旧预注册（与旧布尔同一结论）', async () => {
+    const used = {
+      id: 'aaa',
+      venue: { id: 'aaa', timeframes: ['D'], maxLimit: 0 },
+    };
+    const browsable = {
+      id: 'stockcap',
+      assetClass: 'equity',
+      venue: {
+        id: 'stockcap',
+        timeframes: ['D'],
+        maxLimit: 0,
+        caps: { catalog: { markets: ['stock'] }, history: { markets: ['stock'], timeframes: ['1d'], pageSize: 100, adjust: ['none'] } },
+      },
+    };
+    mountTestShell(
+      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'AAA:T' })],
+      undefined,
+      undefined,
+      [used, browsable],
+    );
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+    expect(providerIdsSeen.at(-1)).toContain('stockcap');
     view.unmount();
   });
 

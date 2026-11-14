@@ -61,9 +61,16 @@ export interface BroadcastPool {
   peek<T>(spec: Pick<TopicSpec, 'key'>): T | undefined;
   publish(key: string, payload: unknown): void;
   status(state: StreamState, keys?: ReadonlySet<string>): void;
+  /**
+   * venue 卸载：摘掉这些 topic 的全部 sink 并发 `down`。
+   *
+   * 计数是 pool 级累计，所以这里既不重置也不丢弃 `dropped/coalesced`。topic 本身
+   * 也一并移除：provider 已经撤销，留着 `last` 只会让重新订阅的页面先看到旧帧。
+   */
+  drop(keys: Iterable<string>): void;
   stats(): readonly TopicStats[];
-  /** 累计计数（合并掉的帧）；`/health` 的 `coalesced`。 */
-  counters(): { readonly coalesced: number };
+  /** pool 级累计计数（合并/丢弃的帧）；`/health` 的 `coalesced` / `dropped`。 */
+  counters(): { readonly coalesced: number; readonly dropped: number };
   /** 取消待扇出的合并窗口；Hub 释放时调用。 */
   dispose(): void;
 }
@@ -92,6 +99,24 @@ interface Entry {
 const DEFAULT_MAX_QUEUE = 64;
 
 /**
+ * 给每个 sink 的独立副本。
+ *
+ * 只复制一层 envelope 与它自己的 `payload`：topic 帧的形状就是
+ * `{ payload, closed? }`，而 market payload 本身就是可变对象。复制到这一层足以
+ * 让一个订阅者改写自己收到的 bar 时不影响别人；再深就会在每帧上做整树克隆，
+ * 与「push 必须便宜」的约束冲突。
+ */
+function copyFrame<T>(payload: T): T {
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return payload;
+  const copy = { ...(payload as Record<string, unknown>) };
+  const inner = copy['payload'];
+  if (typeof inner === 'object' && inner !== null && !Array.isArray(inner)) {
+    copy['payload'] = { ...(inner as Record<string, unknown>) };
+  }
+  return copy as T;
+}
+
+/**
  * 造一个 topic 账本。
  * @param options - 可选定时器（只为 `coalesceMs`）。
  * @returns 内存账本；不自己造定时器。
@@ -100,6 +125,11 @@ export function createBroadcastPool(options: BroadcastPoolOptions = {}): Broadca
   const topics = new Map<string, Topic>();
   const schedule = options.schedule;
   let coalesced = 0;
+  /**
+   * pool 级丢弃计数。不能挂在 topic 上：最后一个 sink 离开后 topic 会从 stats 里
+   * 消失，而 `/health` 要回答的是「这个进程一共丢过多少帧」。
+   */
+  let dropped = 0;
 
   const topicOf = (spec: TopicSpec): Topic => {
     const existing = topics.get(spec.key);
@@ -126,12 +156,13 @@ export function createBroadcastPool(options: BroadcastPoolOptions = {}): Broadca
     topic.entries.delete(entry);
   };
 
-  /** 投一帧；抛错的 sink 摘掉并计入 dropped。 */
+  /** 投一帧；抛错的 sink 摘掉并计入 dropped。每个 sink 收到独立副本。 */
   const deliver = (topic: Topic, entry: Entry, payload: unknown): 'ok' | 'retry' | 'dropped' => {
     try {
-      return entry.sink.push(payload) === false ? 'retry' : 'ok';
+      return entry.sink.push(copyFrame(payload)) === false ? 'retry' : 'ok';
     } catch {
       topic.dropped += 1;
+      dropped += 1;
       remove(topic, entry);
       try {
         entry.sink.status?.('down');
@@ -155,10 +186,14 @@ export function createBroadcastPool(options: BroadcastPoolOptions = {}): Broadca
     }
   };
 
-  /** journal 溢出：清队列，发快照或断开。 */
+  /** journal 溢出：清队列，发快照或断开；被清掉的帧计入 dropped。 */
   const overflow = (topic: Topic, entry: Entry, payload: unknown): void => {
+    const discarded = entry.queue.length;
     entry.queue.length = 0;
     if ((topic.spec.overflow ?? 'reset') === 'disconnect' || entry.sink.reset === undefined) {
+      // 连当前这一帧也没交出去：队列里的 + 刚到的都算丢弃。
+      topic.dropped += discarded + 1;
+      dropped += discarded + 1;
       remove(topic, entry);
       try {
         entry.sink.status?.('down');
@@ -167,11 +202,15 @@ export function createBroadcastPool(options: BroadcastPoolOptions = {}): Broadca
       }
       return;
     }
+    // 快照替换掉了队列里的旧帧；当前帧本身通过 reset 送达，不算丢。
+    topic.dropped += discarded;
+    dropped += discarded;
     entry.overflowed = true;
     try {
-      entry.sink.reset(payload);
+      entry.sink.reset(copyFrame(payload));
     } catch {
       topic.dropped += 1;
+      dropped += 1;
       remove(topic, entry);
     }
   };
@@ -182,9 +221,11 @@ export function createBroadcastPool(options: BroadcastPoolOptions = {}): Broadca
     for (const entry of [...topic.entries]) {
       if (entry.stopped) continue;
       if (!isJournal) {
-        // latest：只留最新的待发值，慢消费者不堆积。
+        // latest：只留最新的待发值，慢消费者不堆积。被替换掉的那一帧是合并。
+        const replaced = entry.queue.length;
         entry.queue.length = 0;
-        if (deliver(topic, entry, payload) === 'retry') entry.queue.push(payload);
+        coalesced += replaced;
+        if (deliver(topic, entry, payload) === 'retry') entry.queue.push(copyFrame(payload));
         continue;
       }
       if (entry.overflowed) {
@@ -193,9 +234,10 @@ export function createBroadcastPool(options: BroadcastPoolOptions = {}): Broadca
           continue;
         }
         try {
-          entry.sink.reset(payload);
+          entry.sink.reset(copyFrame(payload));
         } catch {
           topic.dropped += 1;
+          dropped += 1;
           remove(topic, entry);
         }
         continue;
@@ -204,7 +246,7 @@ export function createBroadcastPool(options: BroadcastPoolOptions = {}): Broadca
         overflow(topic, entry, payload);
         continue;
       }
-      entry.queue.push(payload);
+      entry.queue.push(copyFrame(payload));
       drain(topic, entry);
     }
   };
@@ -218,13 +260,14 @@ export function createBroadcastPool(options: BroadcastPoolOptions = {}): Broadca
         if (topic.spec.delivery === 'journal') {
           if (entry.sink.reset !== undefined) {
             try {
-              entry.sink.reset(topic.last);
+              entry.sink.reset(copyFrame(topic.last));
             } catch {
               topic.dropped += 1;
+              dropped += 1;
             }
           }
         } else if (deliver(topic, entry, topic.last) === 'retry') {
-          entry.queue.push(topic.last);
+          entry.queue.push(copyFrame(topic.last));
         }
       }
       let active = true;
@@ -248,9 +291,14 @@ export function createBroadcastPool(options: BroadcastPoolOptions = {}): Broadca
         topic = { spec: { key, delivery: 'latest' }, last: undefined, entries: new Set(), dropped: 0, synthetic: true };
         topics.set(key, topic);
       }
-      topic.last = payload;
+      /*
+       * `last` 存副本，不是调用方那个引用：发布者随后改写自己的对象（采集驱动
+       * 复用同一个 buffer 是常见做法）不能反过来改掉迟到者拿到的历史帧。
+       */
+      const frame = copyFrame(payload);
+      topic.last = frame;
       if (topic.spec.delivery === 'journal') {
-        fanout(topic, payload);
+        fanout(topic, frame);
         return;
       }
       const coalesceMs = topic.spec.coalesceMs ?? 0;
@@ -263,7 +311,7 @@ export function createBroadcastPool(options: BroadcastPoolOptions = {}): Broadca
         }, coalesceMs);
         return;
       }
-      fanout(topic, payload);
+      fanout(topic, frame);
     },
 
     status(state, keys) {
@@ -286,7 +334,25 @@ export function createBroadcastPool(options: BroadcastPoolOptions = {}): Broadca
     },
 
     counters() {
-      return { coalesced };
+      return { coalesced, dropped };
+    },
+
+    drop(keys) {
+      for (const key of keys) {
+        const topic = topics.get(key);
+        if (topic === undefined) continue;
+        topic.cancelFlush?.();
+        topic.cancelFlush = undefined;
+        for (const entry of [...topic.entries]) {
+          remove(topic, entry);
+          try {
+            entry.sink.status?.('down');
+          } catch {
+            // 卸载时的状态通知失败不能反过来卡住释放。
+          }
+        }
+        topics.delete(key);
+      }
     },
 
     stats() {

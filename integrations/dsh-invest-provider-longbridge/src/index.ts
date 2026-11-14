@@ -60,40 +60,70 @@ export function apply(ctx: InvestHostCtx & CtxLike): void {
   if (typeof ctx.effect !== 'function' || ctx.invest === undefined) {
     console.warn('[dsh-invest-provider-longbridge] ctx.invest 不可用,行情源未注册');
   } else {
-    const execution: ExecutionFacet = {
-      caps: {
-        modes: ['testnet', 'live'],
-        markets: ['stock'],
-        methods: ['createOrder', 'cancelOrder', 'fetchBalance', 'fetchPositions', 'fetchOrders', 'fetchMyTrades'],
-      },
-      credential: LONGBRIDGE_CREDENTIAL_FIELDS,
-      adapter: createLongbridgeExchange(),
-      create(mode, scope) {
-        return {
-          ...createLongbridgeExecutor({ fetchOf: fetchOf(scope), now: scope.now }),
-          id: `${mode}:${SOURCE_ID}:stock`,
-          mode,
-          modes: [mode],
-        };
-      },
-    };
-    const detail: DetailFacet = (() => {
-      const provider = longbridgeDetailProvider();
-      const shim = (port: EgressPort) => ({
-        fetchJson: port.fetchJson,
-        now: Date.now,
-        warn: (message: string) => console.warn(`[dsh-invest-provider-longbridge] ${message}`),
-      });
-      return {
-        caps: { sections: ['depth', 'news', 'profile'] },
-        priority: provider.priority ?? 100,
-        accepts: (ref) => provider.accepts({ venue: ref.venue, ticker: ref.symbol }),
-        depth: (q, port) => provider.depth!(q, shim(port)),
-        news: (q, port) => provider.news!(q, shim(port)),
-        profile: (q, port) => provider.profile!(q, shim(port)),
-      };
-    })();
-    ctx.effect(() => ctx.invest.provideVenues(longbridgeManifests({}, execution, detail)), 'longbridge:venues');
+    ctx.effect(
+      () => ctx.invest.provideVenues(longbridgeManifests({}, longbridgeExecutionFacet(), longbridgeDetailFacet())),
+      'longbridge:venues',
+    );
   }
+}
 
+/**
+ * 长桥的执行切面。
+ *
+ * `caps.methods` 只列**执行器真的实现**的方法：
+ *
+ * - `createOrder` ↔ `place`；
+ * - `cancelOrder` ↔ `cancel`；
+ * - `fetchBalance` / `fetchPositions` ↔ `snapshot`（余额与持仓在同一个账户快照里）。
+ *
+ * 执行器没有 `fetchMyTrades`（成交回报只随下单/查单回来的成交额），`openOrders`
+ * 也不是核心语义里的「历史委托」—— 所以两者都不声明。声明一个没实现的方法，
+ * UI 会给出一个点下去必然失败的入口。
+ *
+ * 导出给一致性测试：conformance 必须用与 `apply()` 相同的参数，空构造会放过
+ * adapter/executor 的投影缺陷。
+ * @returns 执行切面。
+ */
+export function longbridgeExecutionFacet(): ExecutionFacet {
+  return {
+    caps: {
+      modes: ['testnet', 'live'],
+      markets: ['stock'],
+      methods: ['createOrder', 'cancelOrder', 'fetchBalance', 'fetchPositions'],
+    },
+    credential: LONGBRIDGE_CREDENTIAL_FIELDS,
+    adapter: createLongbridgeExchange(),
+    create(mode, scope) {
+      return {
+        ...createLongbridgeExecutor({ fetchOf: fetchOf(scope), now: scope.now }),
+        id: `${mode}:${SOURCE_ID}:stock`,
+        mode,
+        modes: [mode],
+      };
+    },
+  };
+}
+
+/**
+ * 长桥的详情切面。
+ *
+ * 核心当前的 `DetailQuery` 没有 `credentials` 字段（见 README 的「核心缺口」），
+ * 所以详情只能沿用环境变量/构造注入；等核心补上后这里再透传。
+ * @returns 详情切面。
+ */
+export function longbridgeDetailFacet(): DetailFacet {
+  const provider = longbridgeDetailProvider();
+  const shim = (port: EgressPort) => ({
+    fetchJson: port.fetchJson,
+    now: Date.now,
+    warn: (message: string) => console.warn(`[dsh-invest-provider-longbridge] ${message}`),
+  });
+  return {
+    caps: { sections: ['depth', 'news', 'profile'] },
+    priority: provider.priority ?? 100,
+    accepts: (ref) => provider.accepts({ venue: ref.venue, ticker: ref.symbol }),
+    depth: (q, port) => provider.depth!(q, shim(port)),
+    news: (q, port) => provider.news!(q, shim(port)),
+    profile: (q, port) => provider.profile!(q, shim(port)),
+  };
 }

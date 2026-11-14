@@ -1,8 +1,8 @@
 /**
  * manifest 投影 → 可过 wire 的元数据。
  *
- * 这是 M5 后唯一还认识「旧 SourceRegistration 形状」的地方；注册表类已经删除，
- * `/sources`、feed、设置页拿到的都是这份纯数据投影。
+ * M5 之后没有第二份注册形状：`/sources`、feed、设置页都从 manifest 直接投影。
+ * 展示字段只在这里读一次，取数 venue 由 `host/invest/project.ts` 单独生成。
  *
  * @module dsh-invest/host/sources/project
  */
@@ -10,17 +10,21 @@
 import { sanitizePluginIcon, type PluginSourceInfo, type ProviderVenueInfo } from '../../shared/sources.ts';
 import { normalizeVenueClock } from '../../shared/venue-clock.ts';
 import type { Venue } from '../feed/venues.ts';
-import type { SourceRegistration } from './contracts.ts';
+import type { VenueManifest } from '../../shared/invest/manifest.ts';
+import { projectVenueInfo, type VenueCaps } from '../../shared/invest/projection.ts';
 
 /**
  * `Venue` → 可过 wire 的元数据。
- * @param venue - 插件 venue。
- * @param descriptor - 源描述符（展示名等）。
+ * @param venue - manifest 投影出的取数 venue。
+ * @param manifest - 同一份 manifest（展示名与能力来自它）。
+ * @param caps - 已补全 `caps.markets` 的能力投影。
+ * @param hasStream - 是否声明了 stream 切面。
  * @returns 只含标量与数组的投影。
  */
 function venueInfoOf(
   venue: Venue,
-  descriptor: Omit<PluginSourceInfo, 'venue'>,
+  manifest: VenueManifest,
+  caps: VenueCaps,
   hasStream: boolean,
 ): ProviderVenueInfo {
   const clock = normalizeVenueClock(venue.clock);
@@ -30,8 +34,8 @@ function venueInfoOf(
     id: venue.id,
     timeframes: [...venue.timeframes],
     maxLimit: venue.maxLimit,
-    displayName: descriptor.label,
-    ...(descriptor.marketType === undefined ? {} : { marketType: descriptor.marketType }),
+    displayName: { ...manifest.display },
+    ...(manifest.marketType === undefined ? {} : { marketType: manifest.marketType }),
     ...(venue.markets === undefined ? {} : { markets: [...venue.markets] }),
     ...(venue.defaultMarket === undefined ? {} : { defaultMarket: venue.defaultMarket }),
     ...(venue.requiresApiKey === true ? { requiresApiKey: true } : {}),
@@ -48,26 +52,36 @@ function venueInfoOf(
       stream: hasStream,
       symbolInfo: enumerate || clock !== undefined || venue.clockOf !== undefined,
     },
+    caps,
   };
 }
 
 /**
- * 注册项 → 可过 wire 的元数据。
- * @param source - 描述符 + 可选 venue。
+ * manifest → 可过 wire 的源元数据。
+ * @param manifest - 已注册（或待注册）的 manifest。
+ * @param venue - 取数 venue；detail-only 源为 undefined。
+ * @param hasStream - 是否声明了 stream 切面。
  * @returns 只含标量与数组的投影。
  */
-export function sourceInfoOf(source: SourceRegistration, hasStream = false): PluginSourceInfo {
-  const { descriptor, venue } = source;
-  const { icon: rawIcon, ...rest } = descriptor;
-  const icon = sanitizePluginIcon(rawIcon);
+export function sourceInfoOf(
+  manifest: VenueManifest,
+  venue: Venue | undefined,
+  hasStream: boolean,
+): PluginSourceInfo {
+  const icon = sanitizePluginIcon(manifest.icon);
+  const caps = venue === undefined ? undefined : projectVenueInfo(manifest).caps;
   return {
-    ...rest,
-    id: descriptor.id.trim(),
+    id: manifest.id,
+    label: { ...manifest.display },
+    ...(manifest.description === undefined ? {} : { description: { ...manifest.description } }),
     ...(icon === undefined ? {} : { icon }),
-    ...(venue === undefined
-      ? {}
-      : { venue: venueInfoOf(venue, descriptor, hasStream) }),
+    ...(manifest.links === undefined ? {} : { links: manifest.links.map((link) => ({ ...link })) }),
+    ...(manifest.assetClass === undefined ? {} : { assetClass: manifest.assetClass }),
+    ...(manifest.marketType === undefined ? {} : { marketType: manifest.marketType }),
+    ...(manifest.order === undefined ? {} : { order: manifest.order }),
+    ...(manifest.dynamicScreen === true ? { dynamicScreen: true } : {}),
+    ...(manifest.defaultInstrument === undefined ? {} : { defaultInstrument: manifest.defaultInstrument }),
+    ...(manifest.aliases === undefined ? {} : { aliases: [...manifest.aliases] }),
+    ...(venue === undefined || caps === undefined ? {} : { venue: venueInfoOf(venue, manifest, caps, hasStream) }),
   };
 }
-
-/** 造一个注册表。 */

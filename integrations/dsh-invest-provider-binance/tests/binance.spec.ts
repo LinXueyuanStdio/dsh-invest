@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createHmac } from 'node:crypto';
 import { binanceCredentialPrefix, binanceSymbol, createBinanceExecutor, type BinanceFetch } from '../src/host/binance-spot.ts';
 import { DEFAULT_RISK_LIMITS, type TradingAccount } from '../../../packages/dsh-invest/src/shared/trading/index.ts';
+import { expectExecutionFailure } from './helpers.ts';
 
 function account(mode: TradingAccount['mode'] = 'testnet', credentialRef?: { testnet?: string; live?: string }): TradingAccount {
   return {
@@ -92,10 +93,10 @@ describe('Binance Spot executor', () => {
       },
       now: () => 1000,
     });
-    await expect(executor.place({
+    await expectExecutionFailure(executor.place({
       clientOrderId: 'c-market', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
       side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000, basis: 'sig',
-    }, account('testnet'))).rejects.toThrow('binance-order-not-filled');
+    }, account('testnet')), 'rejected', 'binance-order-not-filled');
     expect(calls.some((entry) => entry.init?.method === 'DELETE')).toBe(false);
   });
 
@@ -176,7 +177,7 @@ describe('Binance Spot executor', () => {
 
   it('rejects a missing credential but keeps an unfilled limit order as resting', async () => {
     const executor = createBinanceExecutor({ env: {}, fetch: async () => reply({}) });
-    await expect(executor.place(intent, account('testnet'))).rejects.toThrow('binance-credentials-missing');
+    await expectExecutionFailure(executor.place(intent, account('testnet')), 'unauthorized', 'binance-credentials-missing');
     const unfilled = createBinanceExecutor({
       env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
       fetch: async () => reply({ orderId: 21, status: 'NEW', executedQty: '0' }),
@@ -207,7 +208,7 @@ describe('Binance Spot executor', () => {
     const query = new URL(orderUrl).searchParams;
     expect(query.get('quantity')).toBe('0.012');
     expect(query.get('price')).toBe('60000.0');
-    await expect(executor.place({ ...intent, qty: 0.0005, limitPrice: 60000 }, account('testnet'))).rejects.toThrow('binance-order-too-small');
+    await expectExecutionFailure(executor.place({ ...intent, qty: 0.0005, limitPrice: 60000 }, account('testnet')), 'rejected', 'binance-order-too-small');
   });
 
   it('floors to the exchange step without losing a step to binary float error', async () => {
@@ -275,7 +276,7 @@ describe('Binance Spot executor', () => {
         return reply({});
       },
     });
-    await expect(strict.place(intent, account('testnet'))).rejects.toThrow('binance-order-too-small');
+    await expectExecutionFailure(strict.place(intent, account('testnet')), 'rejected', 'binance-order-too-small');
   });
 
   it('keeps a partially filled limit order resting with its filled part', async () => {
@@ -455,9 +456,9 @@ describe('Binance Spot executor', () => {
 
   it('requires credentials for snapshots and order queries', async () => {
     const executor = createBinanceExecutor({ env: {}, fetch: async () => reply({}) });
-    await expect(executor.snapshot?.(account('testnet'))).rejects.toThrow('binance-credentials-missing');
-    await expect(executor.openOrders?.(account('testnet'))).rejects.toThrow('binance-credentials-missing');
-    await expect(executor.cancel?.(account('testnet'), 'c1')).rejects.toThrow('binance-credentials-missing');
+    await expectExecutionFailure(executor.snapshot?.(account('testnet')), 'unauthorized', 'binance-credentials-missing');
+    await expectExecutionFailure(executor.openOrders?.(account('testnet')), 'unauthorized', 'binance-credentials-missing');
+    await expectExecutionFailure(executor.cancel?.(account('testnet'), 'c1'), 'unauthorized', 'binance-credentials-missing');
   });
 
   it('probes, reconciles and explains missing credentials', async () => {
@@ -590,9 +591,9 @@ describe('Binance Spot executor', () => {
       side: 'buy', type: 'limit', qty: 0.01, price: 60000, filledQty: 0, venueOrderId: '77', createdAt: 1,
     })).resolves.toMatchObject({ status: 'filled', filledNotional: 600, venueOrderId: '77' });
     const missing = createBinanceExecutor({ env: {}, fetch: async () => reply({}) });
-    await expect(missing.orderStatus?.(account('testnet'), {
+    await expectExecutionFailure(missing.orderStatus?.(account('testnet'), {
       resting: true, clientOrderId: 'c1', accountId: 'a1', instrumentId: 'BTC/USDT',
       side: 'buy', type: 'limit', qty: 0.01, price: 60000, filledQty: 0, createdAt: 1,
-    })).rejects.toThrow('binance-credentials-missing');
+    }), 'unauthorized', 'binance-credentials-missing');
   });
 });

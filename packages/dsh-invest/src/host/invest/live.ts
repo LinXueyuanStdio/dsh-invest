@@ -1,31 +1,24 @@
 /**
- * 把 Hub 的 `stream` 切面接成服务端盯盘用的 `LiveBars`。
+ * 把 Router 的 `open` 接成服务端盯盘用的 `LiveBars`。
  *
  * 浏览器已经走 `/stream`，但盯盘循环还在用旧的 `VENUE_STREAMS`；迁移到 manifest 的
- * provider 在旧表里没有流，于是盯盘静默降级成轮询。这里让盯盘优先用 Hub。
+ * provider 在旧表里没有流，于是盯盘静默降级成轮询。这里让盯盘优先用 Router ——
+ * 与图表、Agent 走同一条选源/身份/错误码路径，而不是自己再拼一份 `StreamRequest`。
  *
  * @module dsh-invest/host/invest/live
  */
 
 import type { FeedBar } from '../feed/index.ts';
 import type { LiveBarEvent, LiveBars, LiveTransport } from '../feed/live.ts';
-import type { StreamRequest, StreamSpec } from '../../shared/invest/stream.ts';
-import type { MarketFamily } from '../../shared/invest/identity.ts';
-import type { HubSubscription, InvestHub } from './hub/index.ts';
-
-/** 一个 venue 的市场身份；Hub spec 需要 family/contract。 */
-export interface VenueFamily {
-  readonly family: MarketFamily;
-  readonly contract?: { readonly margin: 'linear' | 'inverse'; readonly settle: string };
-}
+import type { TopicSink } from './hub/topics.ts';
+import type { DataResult, InvestRouter, OpenData } from './router.ts';
 
 /** 构造参数。 */
 export interface ManifestLiveOptions {
-  readonly hub: InvestHub;
+  /** Router 的订阅面；`open` 负责选源、市场身份与错误码。 */
+  readonly open: InvestRouter['open'];
   /** venue 是否已经有 manifest 流切面。 */
   readonly hasStream: (venue: string) => boolean;
-  /** 取一个 venue 的市场身份（取第一个声明市场）。 */
-  readonly familyOf: (venue: string) => VenueFamily | undefined;
   /** 订阅所属工作区；Hub 用它选代理。 */
   readonly workspace?: string;
   readonly warn?: (message: string) => void;
@@ -47,33 +40,22 @@ function frameOf(payload: unknown): { bar?: FeedBar; closed?: boolean } | undefi
 }
 
 /**
- * 造一个走 Hub 的 `LiveBars`。
- * @param options - Hub、能力探测与市场身份。
+ * 造一个走 Router 的 `LiveBars`。
+ * @param options - Router 订阅面与能力探测。
  * @returns 只处理有流切面的 venue；其余 venue 由调用方回退旧实现。
  */
 export function createManifestLive(options: ManifestLiveOptions): LiveBars {
-  const { hub, familyOf, warn } = options;
+  const { open, warn } = options;
   const subs = new Map<string, { query: { venue: string; ticker: string; timeframe: string }; transport: () => LiveTransport; stop: () => void }>();
 
   return {
     subscribe(query, onBar) {
       const key = `${query.venue}|${query.ticker}|${query.timeframe}`;
-      const family = familyOf(query.venue);
       let transport: LiveTransport = 'connecting';
       let stopped = false;
-      let subscription: HubSubscription | undefined;
-      const request: StreamRequest = {
-        ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
-        series: {
-          venue: query.venue,
-          family: family?.family ?? 'spot',
-          ...(family?.contract === undefined ? {} : { contract: family.contract }),
-          symbol: query.ticker,
-          timeframe: query.timeframe as StreamSpec['series']['timeframe'],
-        },
-        channel: 'bars',
-      };
-      void hub.subscribe(query.venue, request, {
+      let subscription: OpenData | undefined;
+      const controller = new AbortController();
+      const sink: TopicSink<unknown> = {
         push: (payload) => {
           const frame = frameOf(payload);
           if (frame?.bar === undefined) return;
@@ -88,9 +70,22 @@ export function createManifestLive(options: ManifestLiveOptions): LiveBars {
           // retrying 不是「已连上」：报 websocket 会让盯盘以为自己有推送而不再回退。
           transport = state === 'live' ? 'websocket' : state === 'down' ? 'polling' : 'connecting';
         },
-      }).then((created) => {
-        if (stopped) { void created.stop(); return; }
-        subscription = created;
+      };
+      void open({
+        instrument: `${query.venue}:${query.ticker}`,
+        timeframe: query.timeframe,
+        ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
+      }, sink, controller.signal).then((result: DataResult<OpenData>) => {
+        if (stopped) {
+          if (result.ok) result.data.stop();
+          return;
+        }
+        if (!result.ok) {
+          transport = 'polling';
+          warn?.(`${query.venue}/${query.ticker} 的 Hub 流不可用(${result.code}: ${result.message}),盯盘继续走轮询`);
+          return;
+        }
+        subscription = result.data;
         transport = 'websocket';
       }).catch((error: unknown) => {
         transport = 'polling';
@@ -103,6 +98,9 @@ export function createManifestLive(options: ManifestLiveOptions): LiveBars {
           if (stopped) return;
           stopped = true;
           subs.delete(key);
+          // 先取消「还在路上的订阅」，再停已经建好的那条：否则 open 晚到时会留下
+          // 一个没人持有的 Hub 订阅。
+          controller.abort();
           void subscription?.stop();
         },
       };

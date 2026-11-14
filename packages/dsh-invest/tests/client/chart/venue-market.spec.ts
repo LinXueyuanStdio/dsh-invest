@@ -25,10 +25,10 @@ describe('marketIdentityOfKey', () => {
 
   it('linear-* / inverse-* 读成 perp + contract', () => {
     expect(marketIdentityOfKey('linear-usdt')).toEqual({
-      family: 'perp', contract: { margin: 'linear', settle: 'usdt' },
+      family: 'perp', contract: { margin: 'linear', settle: 'USDT' },
     });
     expect(marketIdentityOfKey('inverse-btc')).toEqual({
-      family: 'perp', contract: { margin: 'inverse', settle: 'btc' },
+      family: 'perp', contract: { margin: 'inverse', settle: 'BTC' },
     });
   });
 
@@ -36,12 +36,12 @@ describe('marketIdentityOfKey', () => {
     const future = marketIdentityOfKey('future-linear-usdt-20250328');
     expect(future).toEqual({
       family: 'future',
-      contract: { margin: 'linear', settle: 'usdt', expiry: Date.UTC(2025, 2, 28) },
+      contract: { margin: 'linear', settle: 'USDT', expiry: Date.UTC(2025, 2, 28) },
     });
     expect(marketIdentityOfKey('option-inverse-btc-20250328-100000-C')).toEqual({
       family: 'option',
       contract: {
-        margin: 'inverse', settle: 'btc', expiry: Date.UTC(2025, 2, 28), strike: 100_000, right: 'call',
+        margin: 'inverse', settle: 'BTC', expiry: Date.UTC(2025, 2, 28), strike: 100_000, right: 'call',
       },
     });
   });
@@ -67,7 +67,7 @@ describe('selectedMarketOf / venueMarketOf', () => {
     expect(venueMarketOf({ markets: ['spot', 'linear-usdt'], defaultMarket: 'spot' }))
       .toEqual({ family: 'spot' });
     expect(venueMarketOf({ markets: ['spot', 'linear-usdt'], defaultMarket: 'linear-usdt' }))
-      .toEqual({ family: 'perp', contract: { margin: 'linear', settle: 'usdt' } });
+      .toEqual({ family: 'perp', contract: { margin: 'linear', settle: 'USDT' } });
   });
 
   it('市场键去空去重保序', () => {

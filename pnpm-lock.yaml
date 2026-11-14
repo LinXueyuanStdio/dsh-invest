@@ -77,9 +77,6 @@ importers:
 
   integrations/dsh-invest-provider-ccxt:
     devDependencies:
-      '@luxalgo/vela':
-        specifier: ^0.8.4
-        version: 0.8.4
       '@types/node':
         specifier: ^22.20.5
         version: 22.20.5

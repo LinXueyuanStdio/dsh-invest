@@ -267,7 +267,11 @@ export const CCXT_TIMEFRAMES: Record<string, string> = {
   '15': '15m',
   '30': '30m',
   '60': '1h',
+  '120': '2h',
   '240': '4h',
+  '360': '6h',
+  '480': '8h',
+  '720': '12h',
   D: '1d',
   W: '1w',
   M: '1M',
@@ -440,7 +444,15 @@ export function isNotCoveredError(error: unknown): boolean {
     && /does not have market symbol|unknown symbol|invalid symbol|market .* not found/i.test(message);
 }
 
-function classifyCcxtError(error: unknown): 'rate-limited' | 'not-covered' | 'upstream-error' {
+/**
+ * ccxt 异常 → 核心数据面的三个错误码。
+ *
+ * `history` 切面直接把它挂到 `classifyError`；核心投影会原样带到
+ * `Venue.classifyError`，所以 429 不会被折成通用 502。
+ * @param error - `bars()`/`symbols()` 抛出来的东西。
+ * @returns 核心的错误码；认不出来时是 `upstream-error`。
+ */
+export function classifyCcxtError(error: unknown): 'rate-limited' | 'not-covered' | 'upstream-error' {
   if (isRateLimitedError(error)) return 'rate-limited';
   if (isNotCoveredError(error)) return 'not-covered';
   return 'upstream-error';

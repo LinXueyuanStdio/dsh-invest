@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { ccxtLongTailManifests, ccxtManifests, ccxtMarketDecl, ccxtSymbolGrammar } from '../src/shared/manifest.ts';
+import { describe, expect, it, vi } from 'vitest';
+import { projectVenue } from '../../../packages/dsh-invest/src/host/invest/project.ts';
+import { catalogOf, ccxtLongTailManifests, ccxtManifests, ccxtMarketDecl, ccxtSymbolGrammar } from '../src/shared/manifest.ts';
 
 /** 长尾 manifest 的假发现结果;`has` 只声明这里测得到的那几个方法。 */
 function infoOf(id: string, marketTypes: readonly string[], has: Record<string, boolean> = {}) {
@@ -62,6 +63,25 @@ describe('ccxtManifests', () => {
     expect(coinbase.facets.history!.caps.timeframes).toEqual(['1m', '5m', '15m', '60m', '6h', '1d']);
   });
 
+  it('history 切面挂了 classifyError（核心投影会带到 Venue.classifyError）', () => {
+    const history = ccxtManifests()[0]!.facets.history!;
+    expect(history.classifyError).toBeTypeOf('function');
+    const classify = history.classifyError!;
+    expect(classify(Object.assign(new Error('slow'), { name: 'RateLimitExceeded' }))).toBe('rate-limited');
+    expect(classify(Object.assign(new Error('missing'), { name: 'BadSymbol' }))).toBe('not-covered');
+    expect(classify(new Error('boom'))).toBe('upstream-error');
+  });
+
+  it('核心投影把 history.classifyError 带到 Venue.classifyError', () => {
+    const venue = projectVenue(ccxtManifests()[0]!);
+    expect(venue).toBeDefined();
+    expect(venue!.classifyError).toBeTypeOf('function');
+    expect(venue!.classifyError!(Object.assign(new Error('slow'), { name: 'RateLimitExceeded' })))
+      .toBe('rate-limited');
+    expect(venue!.classifyError!(Object.assign(new Error('missing'), { name: 'BadSymbol' })))
+      .toBe('not-covered');
+  });
+
   it('只有 Hyperliquid 有 stream；connKey 按 symbol + timeframe 分开', () => {
     const manifests = ccxtManifests();
     const hyper = manifests.find((one) => one.id === 'hyperliquid')!;
@@ -87,6 +107,14 @@ describe('ccxtSymbolGrammar', () => {
     expect(matches('spot')('BTC/USDT:USDT')).toBe(false);
     expect(matches('linear-usdt')('BTC/USDT:USDT')).toBe(true);
     expect(matches('linear-usdt')('BTC/USDT')).toBe(false);
+  });
+
+  it('交割/期权与别的结算币都不算永续', () => {
+    expect(matches('linear-usdt')('BTC/USDT:USDT-251226')).toBe(false);
+    expect(matches('linear-usdt')('BTC/USD:BTC-251226-30000-C')).toBe(false);
+    // 结算币也参与匹配：inverse 的币本位永续不属于 linear-usdt。
+    expect(matches('linear-usdt')('BTC/USD:BTC')).toBe(false);
+    expect(matches('inverse-btc')('BTC/USD:BTC')).toBe(true);
   });
 });
 
@@ -138,5 +166,53 @@ describe('ccxtLongTailManifests', () => {
     const manifests = ccxtLongTailManifests([infoOf('data-only', ['spot'])] as never);
     expect(manifests[0]!.facets.catalog).toBeDefined();
     expect(manifests[0]!.facets.execution).toBeUndefined();
+  });
+});
+
+describe('catalogOf 按市场过滤', () => {
+  /** 一张混着 spot / 永续 / 交割 / 期权的 ccxt 市场表。 */
+  const rows = [
+    'BTC/USDT',
+    'BTC/USDT:USDT',
+    'BTC/USD:BTC',
+    'BTC/USDT:USDT-251226',
+    'BTC/USD:BTC-251226-30000-C',
+  ].map((ticker) => ({ ticker, type: 'crypto' }));
+
+  /** 只实现 `symbols()` 的 venue 替身（catalog 只用到它）。 */
+  const venue = {
+    id: 'mixed',
+    symbols: async () => rows,
+  } as never;
+
+  const markets = [
+    ccxtMarketDecl('spot'),
+    ccxtMarketDecl('linear-usdt'),
+    ccxtMarketDecl('inverse-btc'),
+  ];
+
+  it('spot / linear / inverse 各自只返回自己语法接受的 ticker', async () => {
+    const facet = catalogOf(venue, markets);
+    const port = { fetchJson: async () => ({ status: 200, body: {} }) };
+
+    await expect(facet.list('spot', port)).resolves.toEqual([{ ticker: 'BTC/USDT', type: 'crypto' }]);
+    await expect(facet.list('linear-usdt', port)).resolves.toEqual([{ ticker: 'BTC/USDT:USDT', type: 'crypto' }]);
+    await expect(facet.list('inverse-btc', port)).resolves.toEqual([{ ticker: 'BTC/USD:BTC', type: 'crypto' }]);
+  });
+
+  it('交割 / 期权行不会进任何已声明市场', async () => {
+    const facet = catalogOf(venue, markets);
+    const port = { fetchJson: async () => ({ status: 200, body: {} }) };
+    for (const market of ['spot', 'linear-usdt', 'inverse-btc']) {
+      const listed = await facet.list(market, port);
+      expect(listed.map((row) => row.ticker), market).not.toContain('BTC/USDT:USDT-251226');
+      expect(listed.map((row) => row.ticker), market).not.toContain('BTC/USD:BTC-251226-30000-C');
+    }
+  });
+
+  it('未声明的市场在请求前就抛（接线错误不静默成空目录）', async () => {
+    const facet = catalogOf(venue, markets);
+    await expect(facet.list('future-linear-usdt-20261231', { fetchJson: vi.fn() }))
+      .rejects.toThrow(/没有市场/);
   });
 });

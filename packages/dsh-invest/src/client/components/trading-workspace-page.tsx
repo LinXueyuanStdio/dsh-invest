@@ -14,6 +14,7 @@ import { shouldPollNow } from '../panel-visibility.ts';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import type { RunSummary } from '../../shared/trading/index.ts';
+import { DEFAULT_LOCALE, resolveText, type LocaleId, type LocalizedText } from '../../shared/locale.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
 import type { SettingsApi } from '../settings-api.ts';
 import type { Translate } from '../i18n.ts';
@@ -38,6 +39,26 @@ import { TradingHeader, type TradingHeaderAction } from './trading-header.tsx';
 
 /** 本页路径的 sessionStorage 前缀;关掉侧栏 tab 再回来不该退回策略列表。 */
 const VIEW_KEY_PREFIX = 'dsh-invest:workspace-view:';
+
+/**
+ * `/sources` 的 `label` 是双语的（{@link LocalizedText}），不是字符串。
+ *
+ * 与 `settings-api.ts` 的 `localizedOf` 同一判据：两种语言都非空才收；缺一种
+ * 就退回 id，而不是把整条源丢掉。按当前界面语言选，不按浏览器语言猜 ——
+ * `t.locale` 是语言服务给的那一个，没有语言服务时用共享的默认语言。
+ * @param value - wire 上的 `label`。
+ * @param fallback - 形状不认时的展示名（通常是源 id）。
+ * @param locale - 当前界面语言。
+ * @returns 该语言下的展示名。
+ */
+function sourceLabelOf(value: unknown, fallback: string, locale: LocaleId): string {
+  if (typeof value !== 'object' || value === null) return fallback;
+  const record = value as Record<string, unknown>;
+  const zh = record['zh'];
+  const en = record['en'];
+  if (typeof zh !== 'string' || typeof en !== 'string' || zh.trim() === '' || en.trim() === '') return fallback;
+  return resolveText({ zh, en }, locale);
+}
 
 /** 读回上次停的页面;非法/形状不对一律当没有。 */
 function restoreView(sessionId: string | undefined): TradingWorkspaceView | undefined {
@@ -127,6 +148,8 @@ export function refreshesTradingPage(action: string): boolean {
 
 export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSettings, downloadsApi }: TradingWorkspacePageProps): ReactElement {
   const client = api ?? getShell()?.trading;
+  /** `/sources` 的双语字段按界面语言选；语言变了要重读那一次投影。 */
+  const sourceLocale = t.locale ?? DEFAULT_LOCALE;
   /*
    * 会话 id 可能晚于 tab 正文到达。第一次 load 若不带会话头,Host 会回退到默认
    * 工作区,读出一份空策略列表;之后 id 到了,页面却不知道该重读。订阅它,并把
@@ -489,13 +512,12 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
           const id = entry['id'];
           if (typeof id !== 'string' || id === '') return [];
           if (typeof entry['venue'] !== 'object' || entry['venue'] === null) return [];
-          const label = typeof entry['label'] === 'string' && entry['label'] !== '' ? entry['label'] : id;
-          return [{ id, label }];
+          return [{ id, label: sourceLabelOf(entry['label'], id, sourceLocale) }];
         }));
       })
       .catch(() => undefined);
     return () => { cancelled = true; };
-  }, [settingsReload]);
+  }, [settingsReload, sourceLocale]);
 
   /** 第 3 步的「添加数据源 / 添加交易账户」:打开同一份设置对话框。 */
   const openSettings = useCallback((tab: SettingsDialogTab): void => { setSettingsTab(tab); }, []);

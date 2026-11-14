@@ -1,9 +1,9 @@
 /**
- * 反投影：manifest → 今天 `ctx.invest` 认识的 `SourceRegistration`。
+ * 反投影：manifest → 核心的 `Venue`（取数面）。
  *
- * 这是 M1 的全部分量所在：核心内部仍然维护旧的 `Venue` / `SourceRegistration`，
- * 但它们不再由 provider 手写，而是由一份 manifest 生成。消费者（`/data/*`、
- * 图表、设置页）一行不改，注册面却已经只剩 `ctx.invest`。
+ * 这是唯一还认识旧 `Venue` 形状的地方：provider 只写 manifest，`/data/*`、
+ * HostFeed、设置页读的都是这里生成的 venue。展示字段走 `sources/project.ts`，
+ * 不再经过旧的注册项形状。
  *
  * 一条 M1 限制由旧 `Venue` 形状决定，不是偷懒：旧 `Venue` 没有市场轴，所以
  * `bars` 必须能从 ticker 唯一确定市场（0 个 → not-covered，多个 → bad-args，
@@ -14,7 +14,6 @@
  */
 
 import { FeedError, type FeedBar, type FetchJson, type Venue, type VenueSymbol } from '../feed/index.ts';
-import type { SourceRegistration } from '../sources/contracts.ts';
 import { InvestError } from '../../shared/invest/errors.ts';
 import { marketKey, type Adjust } from '../../shared/invest/identity.ts';
 import { projectVenueInfo } from '../../shared/invest/projection.ts';
@@ -80,30 +79,13 @@ function venueSymbolOf(row: SymbolRow, market: MarketDecl): VenueSymbol {
   };
 }
 
-/** 旧 `SourceRegistration.descriptor`：只含 wire 安全的展示字段。 */
-function descriptorOf(manifest: VenueManifest): SourceRegistration['descriptor'] {
-  return {
-    id: manifest.id,
-    label: manifest.display,
-    ...(manifest.description === undefined ? {} : { description: manifest.description }),
-    ...(manifest.icon === undefined ? {} : { icon: manifest.icon }),
-    ...(manifest.links === undefined ? {} : { links: manifest.links }),
-    ...(manifest.assetClass === undefined ? {} : { assetClass: manifest.assetClass }),
-    ...(manifest.marketType === undefined ? {} : { marketType: manifest.marketType }),
-    ...(manifest.order === undefined ? {} : { order: manifest.order }),
-    ...(manifest.dynamicScreen === true ? { dynamicScreen: true } : {}),
-    ...(manifest.defaultInstrument === undefined ? {} : { defaultInstrument: manifest.defaultInstrument }),
-    ...(manifest.aliases === undefined ? {} : { aliases: manifest.aliases }),
-  };
-}
-
 /**
- * 把一份 manifest 折成旧的注册项。
- * @param manifest - 已通过校验的 manifest（本函数只额外拦 M1 形状限制）。
- * @returns 可以直接交给核心读面的注册项。
- * @throws {InvestError} 声明了本版本不支持的切面，或声明了多个市场。
+ * 把一份 manifest 折成取数用的 `Venue`。
+ * @param manifest - 已通过校验的 manifest。
+ * @returns 取数 venue；detail-only 源返回 undefined。
+ * @throws {InvestError} 声明了本版本不支持的切面。
  */
-export function projectSource(manifest: VenueManifest): SourceRegistration {
+export function projectVenue(manifest: VenueManifest): Venue | undefined {
   for (const name of Object.keys(manifest.facets)) {
     if (!SUPPORTED_FACETS.includes(name)) {
       throw new InvestError(
@@ -113,11 +95,11 @@ export function projectSource(manifest: VenueManifest): SourceRegistration {
     }
   }
   /*
-   * 详情源没有市场轴：它只需要 descriptor（给设置页/诊断看「装了哪个源」），
-   * 不产生旧 `Venue`。伪造成一个空市场会让 `/data/:venue/*` 与图表选择器多出
+   * 详情源没有市场轴：它只需要展示投影（`sources()` 直接读 manifest），不产生
+   * 取数 `Venue`。伪造成一个空市场会让 `/data/:venue/*` 与图表选择器多出
    * 一个什么都点不了的条目。
    */
-  if (manifest.markets.length === 0) return { descriptor: descriptorOf(manifest) };
+  if (manifest.markets.length === 0) return undefined;
   /** 每个市场的键与筛子；投影期只算一次。 */
   const entries = manifest.markets.map((market) => ({
     market,
@@ -224,6 +206,7 @@ export function projectSource(manifest: VenueManifest): SourceRegistration {
     ...(clockOf === undefined ? {} : { clockOf }),
     markets: marketIds,
     ...(manifest.defaultMarket === undefined ? {} : { defaultMarket: manifest.defaultMarket }),
+    ...(manifest.requiresApiKey === true ? { requiresApiKey: true } : {}),
     ...(lake === undefined ? {} : { lake }),
     id: manifest.id,
     provider: manifest.id,
@@ -318,5 +301,5 @@ export function projectSource(manifest: VenueManifest): SourceRegistration {
       : { classifyError: (error: unknown) => classify(error) }),
   };
 
-  return { descriptor: descriptorOf(manifest), venue };
+  return venue;
 }

@@ -30,7 +30,8 @@ import type {
   VenueSymbol,
 } from './index.ts';
 import { DEFAULT_LIMIT, FeedError, MAX_LIMIT, timeframeMs } from './index.ts';
-import { barGaps } from './gaps.ts';
+import type { Flight } from './flight.ts';
+import { barGaps, calendarGaps } from './gaps.ts';
 import type { LiveRegistry } from './live-registry.ts';
 import { lakeStats, type FeedSource } from './lake-stats.ts';
 import type { Venue } from './venues.ts';
@@ -73,11 +74,18 @@ export interface SharedFeedOptions {
   readonly ttlMs?: number;
   /** 上游失败后的负缓存;缺省 5 秒。 */
   readonly negativeTtlMs?: number;
+  /** 内存窗口条数上限;缺省 512。压住「每次查询一个新窗口」的长期常驻。 */
+  readonly maxWindows?: number;
+  /** 负缓存条数上限;缺省 256。 */
+  readonly maxFailures?: number;
   readonly warn?: (message: string) => void;
 }
 
 const DEFAULT_TTL_MS = 5_000;
 const DEFAULT_NEGATIVE_TTL_MS = 5_000;
+/** 两份内存表的上限：行情读的窗口是「标的 × 区间 × 周期」，不封顶就会一直涨。 */
+const DEFAULT_MAX_WINDOWS = 512;
+const DEFAULT_MAX_FAILURES = 256;
 /**
  * 只用实时尾巴回答的 `limit` 上限。
  *
@@ -106,6 +114,24 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
   const windows = new Map<string, CachedWindow>();
   /** 失败负缓存:存**错误本身**(不是一句话),重抛时调用方还看得见 FeedError 的码。 */
   const failures = new Map<string, { at: number; error: FeedError }>();
+  const maxWindows = Math.max(1, options.maxWindows ?? DEFAULT_MAX_WINDOWS);
+  const maxFailures = Math.max(1, options.maxFailures ?? DEFAULT_MAX_FAILURES);
+
+  /**
+   * 写入有界表：命中时先删再插（LRU），超上限时淘汰最旧的那条。
+   *
+   * 不封顶的话，一个长时间开着的页面会为每个 `(标的, 区间, 周期)` 留一份窗口，
+   * 而其中绝大多数再也不会被读到。
+   */
+  const remember = <V>(map: Map<string, V>, key: string, value: V, capacity: number): void => {
+    map.delete(key);
+    map.set(key, value);
+    while (map.size > capacity) {
+      const oldest = map.keys().next().value;
+      if (oldest === undefined) break;
+      map.delete(oldest);
+    }
+  };
   const venueOf = (venueId: string): Venue | undefined =>
     options.inner.venues?.find((venue) => venue.id === venueId);
 
@@ -178,16 +204,6 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
     ...(bar.amount === undefined ? {} : { quoteVolume: bar.amount }),
   });
 
-  const toLakeBar = (bar: FeedBar): LakeBar => ({
-    eventTime: bar.time,
-    open: bar.open,
-    high: bar.high,
-    low: bar.low,
-    close: bar.close,
-    ...(bar.volume === undefined ? {} : { volume: bar.volume }),
-    ...(bar.quoteVolume === undefined ? {} : { amount: bar.quoteVolume }),
-  } as LakeBar);
-
   /** 按时间合并、后者覆盖同刻、升序。 */
   function mergeBars(base: readonly FeedBar[], extra: readonly FeedBar[], limit: number): FeedBar[] {
     const byTime = new Map<number, FeedBar>();
@@ -198,6 +214,18 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
   }
 
   return {
+    /*
+     * 单飞账本必须原样转出去：Router 的 `singleFlight` 计数与「同一窗口只打一次」
+     * 都建立在「所有读路径共用内层那一本账」上。在共享层再包一份就等于没去重。
+     */
+    fly<T>(key: string, work: () => Promise<T>): Flight<T> {
+      const fly = options.inner.fly;
+      return fly === undefined ? { promise: work(), joined: false } : fly(key, work);
+    },
+    flightStats() {
+      return options.inner.flightStats?.() ?? { inflight: 0, joined: 0, completed: 0 };
+    },
+
     async bars(query) {
       const at = now();
       const tfMs = timeframeMs(query.timeframe);
@@ -205,6 +233,8 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
 
       const cached = windows.get(window.key);
       if (cached !== undefined && at - cached.at < Math.max(ttlMs, query.ttlMs ?? 0)) {
+        // 命中即刷新 LRU 位置：热窗口不该比一次性的冷窗口先被淘汰。
+        remember(windows, window.key, cached, maxWindows);
         count('memory');
         return {
           bars: [...cached.bars],
@@ -236,7 +266,7 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
       if (liveFresh && window.limit <= LIVE_TAIL_MAX_LIMIT) {
         count('live');
         const bars = [liveBar.bar];
-        windows.set(window.key, { bars, asOf: at, at });
+        remember(windows, window.key, { bars, asOf: at, at }, maxWindows);
         // 推送里的那一根属于热层：它省掉了一次 REST。
         return { bars, asOf: at, sources: { lake: 0, cache: bars.length, upstream: 0 } };
       }
@@ -270,6 +300,8 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
              * 内存/落盘缓存,一律记成 upstream 会虚增上游流量。
              */
             let fetchedSources: FeedSources = { lake: 0, cache: 0, upstream: 0 };
+            /** 至少有一段补取失败：盘上那份仍然是可用的，但必须标成旧数据。 */
+            let backfillFailed = false;
             for (const segment of segments) {
               try {
                 const page = await options.inner.bars({
@@ -282,28 +314,20 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
                 fetchedSources = addSources(fetchedSources, sourcesOf(page));
               } catch (error) {
                 // 补不到就用盘上那份:盘上的数据是「旧」,不是「错」。
+                backfillFailed = true;
                 warn(`[dsh-invest] 行情湖缺口补取失败,先用盘上那份:${error instanceof Error ? error.message : String(error)}`);
               }
             }
             const merged = mergeBars([...cached, ...fetched], liveFresh ? [liveBar.bar] : [], window.limit);
-            if (fetched.length > 0 && reader.record !== undefined) {
-              const closed = fetched.filter((bar) => bar.time + tfMs <= at);
-              if (closed.length > 0) {
-                try {
-                  await reader.record(key, closed.map(toLakeBar));
-                } catch {
-                  // 写湖是旁路。
-                }
-              }
-            }
             const asOf = merged[merged.length - 1]!.time;
             // 盘上那份算一次湖命中;缺口补取单独计数(它才是额外的流量)。
             count('lake');
             if (fetched.length > 0) countGap(fetched.length);
-            windows.set(window.key, { bars: merged, asOf, at });
+            remember(windows, window.key, { bars: merged, asOf, at }, maxWindows);
             return {
               bars: merged,
               asOf,
+              ...(backfillFailed ? { stale: true } : {}),
               /*
                * 湖这几根 + 缺口补取各自的归属。计数是「贡献」而不是「最终留下
                * 的」—— `limit` 可能把某一层贡献的头部剪掉，但「这次读有没有
@@ -337,18 +361,12 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
       const promise = flight.promise.then(async (result) => {
         count('upstream');
         failures.delete(window.key);
-        windows.set(window.key, { bars: [...result.bars], asOf: result.asOf, at });
-        if (useLake && reader !== undefined && key !== undefined && reader.record !== undefined) {
-          const closed = result.bars.filter((bar) => bar.time + tfMs <= at);
-          if (closed.length > 0) {
-            try {
-              await reader.record(key, closed.map(toLakeBar));
-            } catch (error) {
-              // 写湖是旁路:失败只影响下一轮能不能读盘,不影响这次读。
-              warn(`[dsh-invest] 写行情湖失败(已忽略):${error instanceof Error ? error.message : String(error)}`);
-            }
-          }
-        }
+        /*
+         * 读路径**只读不写**冷段：什么时候能写湖是采集驱动的事（它知道
+         * 「已收盘」与批次边界）。在这里补写会让一次普通查询顺手改盘，也会把
+         * 失败恢复的语义和存储的语义搅在一起。
+         */
+        remember(windows, window.key, { bars: [...result.bars], asOf: result.asOf, at }, maxWindows);
         /*
          * 这条序列被读过 → 让湖把它订阅上(读即订阅)。串行 await 会拖慢这次读,
          * 失败也只是少一条自动订阅,所以 fire-and-forget。
@@ -372,7 +390,7 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
          * 的错藏成「稍后重试」(与 `guard.ts` 的 4xx 决定同一条理由)。
          */
         if (error instanceof FeedError && (error.code === 'upstream-error' || error.code === 'rate-limited')) {
-          failures.set(window.key, { at: now(), error });
+          remember(failures, window.key, { at: now(), error }, maxFailures);
         }
         throw error;
       });
@@ -400,7 +418,25 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
           from: query.from as EpochMs,
           to: query.to as EpochMs,
         });
-        const gaps = barGaps(full, bars.map((bar) => bar.eventTime), timeframeMs(query.timeframe));
+        const step = timeframeMs(query.timeframe);
+        const times = bars.map((bar) => bar.eventTime);
+        /*
+         * 有交易所时钟时按开市窗口算缺口：周末/休市不是「冷段没覆盖到」。拿不到
+         * 日历时退回纯时间轴口径（旧行为），宁可多报也不静默少报。
+         */
+        let gaps = barGaps(full, times, step);
+        if (options.inner.calendar !== undefined) {
+          try {
+            const calendar = await options.inner.calendar(query.venue, query.ticker, {
+              from: query.from,
+              to: query.to,
+              session: 'regular',
+            });
+            gaps = calendarGaps(full, calendar.windows, times, step);
+          } catch {
+            // 日历失败只是一次降级，不影响已读到的覆盖事实。
+          }
+        }
         return { complete: gaps.length === 0, bars: bars.length, gaps };
       } catch (error) {
         // 读不动湖时如实说「冷段没有可用覆盖」，而不是回一份看起来完整的区间。

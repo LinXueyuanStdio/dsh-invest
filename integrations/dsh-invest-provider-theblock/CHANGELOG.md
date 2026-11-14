@@ -1,11 +1,13 @@
 # Changelog
 
+> **历史迁移说明**：下文提到的五个旧注册面（`investSources` / `investExecutors` / `investExchanges` / `investLakeVenues` / `investDetails`）**已删除**（M5），现为 `ctx.invest.provideVenues` + manifest 切面；条目保留以记录当时版本。
+
 ## Unreleased
 
 - 增加 `locale/en.json` 与 `locale/zh.json`:插件页「包含的组件」里这一行的开关标题与
   说明改成可读文案(缺元数据时 DSH 会回退成包名)。
 
-- 新增标的详情 provider `theblock:news`（`investDetails`）：读取 The Block 的全站
+- 新增标的详情 provider `theblock:news`（`investDetails`（已删除））：读取 The Block 的全站
   加密资讯 RSS（`https://www.theblock.co/rss.xml`），按标题匹配 base 资产
   （代码或全名别名），`limit` 收进 1–50，`cursor` 忽略、无 `nextCursor`。
   `NewsItem.source='The Block'`，`kind='news'`，外链只留 `http(s)`。

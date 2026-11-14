@@ -30,6 +30,11 @@ export interface DetailQuery {
   readonly limit?: number;
   /** news 的翻页游标；provider 自定义，核心只透传。 */
   readonly cursor?: string;
+  /**
+   * 宿主按工作区解出的账户凭据（字段名由 provider 决定）。
+   * 只有声明了 `requiresApiKey`（或详情 provider 需要签名）的源才会拿到值。
+   */
+  readonly credentials?: Readonly<Record<string, string>>;
 }
 
 /** 出站请求的初始化面（`FetchJsonInit` 的结构子集）。 */
@@ -77,6 +82,8 @@ export interface DetailPorts {
   readonly warn: (message: string) => void;
   /** 上游推送面；只有 live 方法需要，REST provider 不用看。 */
   readonly connect?: DetailConnect;
+  /** 与 `DetailQuery.credentials` 同值；provider 不必再从环境变量读 Key。 */
+  readonly credentials?: Readonly<Record<string, string>>;
 }
 
 /** 一个上游推送句柄。 */

@@ -1125,10 +1125,11 @@ describe('经 apply 注册的宿主动作', () => {
     const listed = (await tool.execute({ name: 'backtest.engines' })) as ActionResult;
     if (!listed.ok) throw new Error(listed.message);
     const engines = listed.result as Array<{ id: string; sources: string[] }>;
-    expect(engines.find((engine) => engine.id === 'builtin:simple')).toMatchObject({ sources: ['BINANCE', 'BINANCE_TESTNET'] });
+    // 裸 apply 没有注册任何 provider：内置引擎的来源表为空，不写死 Binance。
+    expect(engines.find((engine) => engine.id === 'builtin:simple')).toMatchObject({ sources: [] });
 
     const estimated = (await tool.execute({ name: 'backtest.estimate', args: { sources: ['BINANCE'] } })) as ActionResult;
-    expect(estimated).toMatchObject({ ok: true, result: { engine: { id: 'builtin:simple' }, estimate: { feeBps: 10 } } });
+    expect(estimated).toMatchObject({ ok: false, code: 'script-error' });
 
     // 没有引擎覆盖这组数据源时是一句可读的失败，不是空对象。
     const missing = (await tool.execute({ name: 'backtest.estimate', args: { sources: ['NOPE'] } })) as ActionResult;

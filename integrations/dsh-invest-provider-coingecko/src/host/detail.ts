@@ -33,7 +33,6 @@ import type {
 import {
   API_BASE,
   API_KEY_HEADER,
-  DEFAULT_API_KEY_ENV,
   DETAIL_LABEL,
   DETAIL_PRIORITY,
   VENUE_ID,
@@ -58,25 +57,19 @@ type Read<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly failure: DetailFailure };
 
-/** 造详情 provider 的入参。 */
+/**
+ * 造详情 provider 的入参。
+ *
+ * `auth` 是**必填**的注入点：provider 自己不再读 `process.env`。插件入口传的是
+ * 带凭据域（并允许环境兜底）的解析器；测试传固定 Key 或 undefined。这样
+ * 「Key 从哪来」只有一处决定，显式注入永远优先于环境。
+ */
 export interface CoingeckoDetailOptions {
-  /**
-   * 凭据解析器(每次请求解析一次;本包只经由它拿 Key)。
-   * 缺省读启动环境的 `COINGECKO_API_KEY`;插件入口总会传入带凭据域的解析器。
-   */
-  readonly auth?: CoingeckoAuth;
+  /** 凭据解析器(每次请求解析一次;本包只经由它拿 Key)。 */
+  readonly auth: CoingeckoAuth;
   /** 端点 origin(测试/代理镜像可换)。 */
   readonly base?: string;
 }
-
-/** 没有显式解析器时的兜底:只读启动环境。 */
-const environmentAuth: CoingeckoAuth = {
-  async resolve() {
-    const text = process.env[DEFAULT_API_KEY_ENV]?.trim();
-    return text === undefined || text === '' ? undefined : text;
-  },
-  refName: () => DEFAULT_API_KEY_ENV,
-};
 
 /** 按界面语言选一句。 */
 function say(locale: 'zh' | 'en', zh: string, en: string): string {
@@ -147,12 +140,14 @@ function failureOf(status: number, what: string, locale: 'zh' | 'en'): DetailFai
  * @param options - 凭据解析器、端点 origin 与缓存有效期。
  * @returns 可注册进 `detail 切面` 的 provider(只有 `profile`)。
  */
-export function coingeckoDetailProvider(options: CoingeckoDetailOptions = {}): DetailProvider {
-  const auth = options.auth ?? environmentAuth;
+export function coingeckoDetailProvider(options: CoingeckoDetailOptions): DetailProvider {
+  const auth = options.auth;
   const baseUrl = options.base ?? API_BASE;
 
   /** 解析一次 Key;失败/没配都按「公共端点」处理。 */
-  async function headersOf(): Promise<Record<string, string> | undefined> {
+  async function headersOf(credentials?: Readonly<Record<string, string>>): Promise<Record<string, string> | undefined> {
+    const supplied = credentials?.['COINGECKO_API_KEY']?.trim() ?? credentials?.['apiKey']?.trim();
+    if (supplied !== undefined && supplied !== '') return { [API_KEY_HEADER]: supplied };
     try {
       const key = await auth.resolve();
       return key === undefined ? undefined : { [API_KEY_HEADER]: key };
@@ -170,7 +165,7 @@ export function coingeckoDetailProvider(options: CoingeckoDetailOptions = {}): D
     locale: 'zh' | 'en',
   ): Promise<Read<unknown>> {
     try {
-      const headers = await headersOf();
+      const headers = await headersOf(ports.credentials);
       const response = await ports.fetchJson(url, headers === undefined ? undefined : { headers });
       const failure = failureOf(response.status, what, locale);
       if (failure !== undefined) return { ok: false, failure };

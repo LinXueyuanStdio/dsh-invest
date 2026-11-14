@@ -1,5 +1,7 @@
 # Changelog
 
+> **历史迁移说明**：下文提到的五个旧注册面（`investSources` / `investExecutors` / `investExchanges` / `investLakeVenues` / `investDetails`）**已删除**（M5），现为 `ctx.invest.provideVenues` + manifest 切面；条目保留以记录当时版本。
+
 ## Unreleased
 
 - 增加 `locale/en.json` 与 `locale/zh.json`:插件页「包含的组件」里这一行的开关标题与
@@ -10,7 +12,7 @@
 
 ## 0.1.0
 
-- 首个版本：向核心 `investSources` 注册 venue `szse`（深交所 ETF）。
+- 首个版本：向核心 `investSources`（已删除） 注册 venue `szse`（深交所 ETF）。
 - 目录：深交所「ETF列表」（`CATALOGID=1945`），77 页 / 约 770 只串行读完，
   按 `type: etf` 上报；单元格 HTML 取代码与简称，坏行只丢那一行。
 - K 线：深交所 `getHistoryData`（`cycleType=32` 日线），时间戳为该交易日

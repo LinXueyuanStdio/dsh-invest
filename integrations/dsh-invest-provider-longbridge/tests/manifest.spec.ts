@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createHostFeed } from '../../../packages/dsh-invest/src/host/feed/index.ts';
-import { projectSource } from '../../../packages/dsh-invest/src/host/invest/project.ts';
+import { projectVenue } from '../../../packages/dsh-invest/src/host/invest/project.ts';
 import { longbridgeManifests } from '../src/shared/manifest.ts';
 
 describe('longbridgeManifests', () => {
@@ -27,7 +27,7 @@ describe('longbridgeManifests', () => {
 
 /** manifest 投影成旧 `Venue` 后的形状 —— `/data` 与开市窗口实际走的那条路。 */
 function projectedVenue() {
-  const venue = projectSource(longbridgeManifests()[0]!).venue;
+  const venue = projectVenue(longbridgeManifests()[0]!);
   if (venue === undefined) throw new Error('longbridge manifest 没有投影出 venue');
   return venue;
 }

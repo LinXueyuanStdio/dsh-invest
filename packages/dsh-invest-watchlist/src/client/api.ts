@@ -38,6 +38,8 @@ export interface WatchlistSourceInfo {
   readonly assetClass?: string;
   readonly marketType?: string;
   readonly order?: number;
+  /** 旧 venue / 旧 provider 段；TradingView 导入按它把前缀解析到这条源。 */
+  readonly aliases?: readonly string[];
 }
 
 /** 读文档的结论。 */
@@ -201,12 +203,16 @@ export function createWatchlistApi(options: WatchlistApiOptions): WatchlistApi {
           : undefined;
         const zh = typeof label?.['zh'] === 'string' && label['zh'] !== '' ? label['zh'] : id;
         const en = typeof label?.['en'] === 'string' && label['en'] !== '' ? label['en'] : id;
+        const aliases = Array.isArray(item['aliases'])
+          ? item['aliases'].filter((one): one is string => typeof one === 'string' && one.trim() !== '')
+          : [];
         return [{
           id,
           label: { zh, en },
           ...(typeof item['assetClass'] === 'string' ? { assetClass: item['assetClass'] } : {}),
           ...(typeof item['marketType'] === 'string' ? { marketType: item['marketType'] } : {}),
           ...(typeof item['order'] === 'number' && Number.isFinite(item['order']) ? { order: item['order'] } : {}),
+          ...(aliases.length === 0 ? {} : { aliases }),
         }];
       });
     },

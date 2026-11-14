@@ -52,7 +52,7 @@ import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 import type { Timeframe } from '../../shared/invest/timeframe.ts';
 import { shouldPollNow } from '../panel-visibility.ts';
 import { withSessionHeader } from '../session.ts';
-import { createMarketStream, hubStreamUrl, type MarketStream } from './market-stream.ts';
+import { sharedMarketStream, type MarketStream } from './market-stream.ts';
 import { clientChartProviderOf } from './provider-registry.ts';
 import { venueMarketOf } from './venue-market.ts';
 
@@ -433,15 +433,15 @@ function errorText(body: Record<string, unknown> | null, status: number): string
  * @param options - 注入的推送连接(测试用);缺省用页面级单例。
  * @returns 可注册进 Vela 的 provider。
  */
-/** 每个 stream 能力的 venue 一条 Hub 连接；没能力的仍共旧 `/market`。 */
-const hubStreams = new Map<string, MarketStream>();
-function hubStreamFor(venueId: string): MarketStream {
-  let stream = hubStreams.get(venueId);
-  if (stream === undefined) {
-    stream = createMarketStream({ url: hubStreamUrl, protocol: 'hub' });
-    hubStreams.set(venueId, stream);
-  }
-  return stream;
+/**
+ * 页面里只有一条 Hub 连接。
+ *
+ * 与「每个 venue 一条」的旧写法相比，这里省掉的不只是 socket：每条连接都有自己的
+ * 重连退避与订阅集重放，多开一条就多一套会在断线时同时重试的定时器。venue 的区分
+ * 已经由订阅帧里的 `venue` 字段承担。
+ */
+function hubStreamFor(_venueId: string): MarketStream {
+  return sharedMarketStream();
 }
 
 export function createHostProvider(

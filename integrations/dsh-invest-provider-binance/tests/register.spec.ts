@@ -2,49 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { ExecutorScope, InvestHostCtx, VenueManifest } from 'dsh-invest';
 import { apply, name } from '../src/index.ts';
 
-type InjectedCtxLike = {
-  get(name: string): unknown;
-  effect?(fn: () => (() => void) | void): unknown;
-};
-
-/**
- * 一张**已退役**的注册表：只保留 `entries` 供断言，任何写操作都抛。
- * provider 若退回旧五张表，这里会立刻炸，而不是让测试继续绿。
- */
-function table<T>() {
-  const entries: T[] = [];
-  const retired = (): never => { throw new Error('旧注册表已退役，provider 必须走 ctx.invest'); };
-  return { entries, register: retired, registerFactory: retired };
-}
-
-/** 造一个替身宿主:五个服务都在,effect 立即执行并记住 disposer。 */
+/** 造一个替身宿主：只有 `ctx.invest` 与 `ctx.effect`（注册面已收敛到 manifest）。 */
 function host() {
   const manifests: VenueManifest[] = [];
-  const sources = table<Record<string, unknown>>();
-  const executors = table<Record<string, unknown>>();
-  const exchanges = table<Record<string, unknown>>();
-  const lake = table<Record<string, unknown>>();
-  const details = table<Record<string, unknown>>();
-  const registries = new Map<string, unknown>([
-    ['investSources', sources],
-    ['investExecutors', executors],
-    ['investExchanges', exchanges],
-    ['investLakeVenues', lake],
-    ['investDetails', details],
-  ]);
   const disposers: (() => void)[] = [];
-  const deps: string[][] = [];
   const ctx = {
-    inject(_deps: readonly string[], fn: (injected: InjectedCtxLike) => void) {
-      deps.push([..._deps]);
-      fn({
-        get: (key: string) => registries.get(key),
-        effect: (callback: () => (() => void) | void) => {
-          const dispose = callback();
-          if (typeof dispose === 'function') disposers.push(dispose);
-        },
-      });
-    },
     effect: (callback: () => (() => void) | void) => {
       const dispose = callback();
       if (typeof dispose === 'function') disposers.push(dispose);
@@ -56,7 +18,7 @@ function host() {
       },
     },
   } as unknown as InvestHostCtx;
-  return { ctx, manifests, sources, executors, exchanges, lake, details, deps, disposers };
+  return { ctx, manifests, disposers };
 }
 
 /** 执行器工厂只用到 `now` 与按需解析的 `egress`。 */
@@ -72,7 +34,7 @@ describe('apply', () => {
   });
 
   it('只注册两份 manifest，七个面都随 manifest 走', () => {
-    const { ctx, manifests, executors, exchanges, lake, details } = host();
+    const { ctx, manifests } = host();
     apply(ctx);
 
     expect(manifests.map((one) => one.id)).toEqual(['binance', 'binance-testnet']);
@@ -84,11 +46,7 @@ describe('apply', () => {
     expect(testnet.facets.execution).toBeUndefined();
     expect(testnet.facets.lake).toBeUndefined();
 
-    // 执行器、adapter、湖、详情全部随 manifest；旧表不再有直注册。
-    expect(executors.entries).toEqual([]);
-    expect(exchanges.entries).toEqual([]);
-    expect(lake.entries).toEqual([]);
-    expect(details.entries).toEqual([]);
+    // 执行器、adapter、湖、详情全部随 manifest 走。
     expect(manifests.find((one) => one.id === 'binance')!.facets.detail!.caps.sections)
       .toEqual(['depth', 'news', 'profile']);
   });
@@ -181,23 +139,9 @@ describe('apply', () => {
   });
 
   it('卸载时 manifest 的注册被撤销', () => {
-    const { ctx, manifests, sources, executors, exchanges, lake, details, disposers } = host();
+    const { ctx, manifests, disposers } = host();
     apply(ctx);
     for (const dispose of disposers) dispose();
     expect(manifests).toEqual([]);
-    expect(sources.entries).toEqual([]);
-    expect(executors.entries).toEqual([]);
-    expect(exchanges.entries).toEqual([]);
-    expect(lake.entries).toEqual([]);
-    expect(details.entries).toEqual([]);
-  });
-
-  it('其余服务缺席时只告警,不抛', () => {
-    const ctx = {
-      inject: (_deps: readonly string[], fn: (injected: InjectedCtxLike) => void) => fn({ get: () => undefined }),
-      effect: () => {},
-      invest: { provideVenues: () => () => {} },
-    } as unknown as InvestHostCtx;
-    expect(() => apply(ctx)).not.toThrow();
   });
 });

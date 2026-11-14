@@ -292,6 +292,11 @@ describe('listSources 的 venue 投影', () => {
             },
             symbolIcon: 'https://example.test/{ticker}.png',
             capabilities: { enumerate: true, stream: true, symbolInfo: true },
+            caps: {
+              catalog: { markets: ['stock'] },
+              history: { markets: ['stock'], timeframes: ['1d'], pageSize: 320, adjust: ['none'] },
+              stream: { channels: ['bars'], markets: ['stock'], unwatch: true },
+            },
           },
         },
         {
@@ -310,6 +315,7 @@ describe('listSources 的 venue 投影', () => {
             id: 'broken-caps',
             timeframes: ['D'],
             capabilities: { enumerate: 'yes', stream: true, symbolInfo: true },
+            caps: { history: 'nope', catalog: [] },
           },
         },
       ],
@@ -328,6 +334,11 @@ describe('listSources 的 venue 投影', () => {
       },
       symbolIcon: 'https://example.test/{ticker}.png',
       capabilities: { enumerate: true, stream: true, symbolInfo: true },
+      caps: {
+        catalog: { markets: ['stock'] },
+        history: { markets: ['stock'], timeframes: ['1d'], pageSize: 320, adjust: ['none'] },
+        stream: { channels: ['bars'], markets: ['stock'], unwatch: true },
+      },
     });
     expect(sources[1]?.venue).toEqual({ id: 'broken-clock', timeframes: ['D'], maxLimit: 0 });
     expect(sources[2]?.venue).toEqual({ id: 'broken-caps', timeframes: ['D'], maxLimit: 0 });

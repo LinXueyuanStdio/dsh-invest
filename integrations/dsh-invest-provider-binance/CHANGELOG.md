@@ -1,5 +1,7 @@
 # Changelog
 
+> **历史迁移说明**：下文提到的五个旧注册面（`investSources` / `investExecutors` / `investExchanges` / `investLakeVenues` / `investDetails`）**已删除**（M5），现为 `ctx.invest.provideVenues` + manifest 切面；条目保留以记录当时版本。
+
 ## Unreleased
 
 - **本地模拟盘执行器**:新增 `paper:binance:spot` / `paper:binance:usdm`（现货与永续是**两个独立实现**，不共用账户/费用模型）。它们实现核心的
@@ -14,7 +16,7 @@
   说明改成可读文案(缺元数据时 DSH 会回退成包名)。
 
 - 声明加密标的图标模板 `{base}`。
-- **标的详情**:向 `investDetails` 注册 `binance:market`,提供现货 / USDⓈ-M
+- **标的详情**:向 `investDetails`（已删除） 注册 `binance:market`,提供现货 / USDⓈ-M
   永续 / 测试网的 `/depth` 五档与 `/ticker/24hr` 快照(`timezone: 'UTC'`)。
   新增 `profile`(Binance 资产目录：全名/标签/上线时间/介绍链接 + 24h 行情)
   与 `news`(Binance CMS 公告按资产代码/全名过滤)。`profile` 是币种资料，不是
@@ -25,7 +27,7 @@
 
 ## 0.1.1
 
-- **执行器工厂注册修正**:`investExecutors` 改用 `registerFactory`;误用 `register`
+- **执行器工厂注册修正**:`investExecutors`（已删除） 改用 `registerFactory`;误用 `register`
   会让 `/executors` 里只有 id、没有 modes,交易账户页看不到 Binance 提供商。
 
 ## 0.1.0

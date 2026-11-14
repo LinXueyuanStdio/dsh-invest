@@ -73,8 +73,9 @@ pnpm dev:web                                       # 重启 dsh web
 
 - 创建/刷新由 host 路由 `/dsh-invest-watchlist/dynamic/create|run` 执行；模型只允许从
   请求携带的**真实候选池**里选，服务端会再校验一次，不接受模型编造的 instrumentId。
-- 可选数据源**不在插件里硬编码**：host 从核心 `ctx.invest.sources()` 读取所有
-  `dynamicScreen: true` 的源（内置 Binance/Coinbase/Hyperliquid 也注册在这张表里），
+- 可选数据源**不在插件里硬编码**：host 从核心消费面 `ctx.investMarket.sources()`
+  读取所有 `dynamicScreen: true` 的 manifest 投影（Binance/Coinbase/Hyperliquid 等
+  由各自 provider 经 `ctx.invest.provideVenue(s)` 注册，核心不内置），
   经 `/dsh-invest-watchlist/dynamic/sources` 交给弹窗；插件只保留目录适配器。
 - 当前适配器的目录：Binance `exchangeInfo`、Coinbase `products`、Hyperliquid `meta`；
   Binance 的筛选指标用一次 `/ticker/24hr` 覆盖全市场（不再截到 300），其它源用核心

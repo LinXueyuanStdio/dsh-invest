@@ -12,7 +12,7 @@
  * @module dsh-invest/client/chart/venue-market
  */
 
-import type { ContractSpec, MarketFamily } from '../../shared/invest/identity.ts';
+import { marketOfKey, type ContractSpec, type MarketFamily } from '../../shared/invest/identity.ts';
 import type { ProviderVenueInfo } from '../../shared/sources.ts';
 
 /** 市场身份：Hub 订阅与身份解析共用。 */
@@ -21,65 +21,16 @@ export interface VenueMarketIdentity {
   readonly contract?: ContractSpec;
 }
 
-/** 没有合约条款的家族；其余家族必须能从键里读回合约。 */
-const NON_CONTRACT_FAMILIES: ReadonlySet<string> = new Set([
-  'spot', 'margin', 'stock', 'etf', 'fund', 'fx',
-]);
-
-/** `YYYYMMDD` → epoch ms（UTC）；不是八位日期时 undefined。 */
-function expiryOf(day: string | undefined): number | undefined {
-  if (day === undefined || !/^\d{8}$/.test(day)) return undefined;
-  const at = Date.UTC(Number(day.slice(0, 4)), Number(day.slice(4, 6)) - 1, Number(day.slice(6, 8)));
-  return Number.isFinite(at) ? at : undefined;
-}
-
-/** 合约的 `margin` 轴只认这两个值。 */
-function marginOf(value: string | undefined): 'linear' | 'inverse' | undefined {
-  return value === 'linear' || value === 'inverse' ? value : undefined;
-}
-
 /**
  * 规范市场键 → 市场身份。
  *
- * 只认 `marketKey()` 写出来的语法：
- *  - 非合约家族直接映射（`spot` / `stock` / `etf` …）；
- *  - `linear-<settle>` / `inverse-<settle>` → `perp` + contract；
- *  - `future-<margin>-<settle>-<YYYYMMDD>` → `future` + contract；
- *  - `option-<margin>-<settle>-<YYYYMMDD>-<strike>-<C|P>` → `option` + contract。
- * 读不回时 undefined：宁可让协议用缺省，也不猜一个家族。
+ * 语法只在 `shared/invest/identity.ts` 的 {@link marketOfKey} 里读一次：客户端与
+ * 宿主各写一份反解析，迟早会对同一个键给出两种身份。这里只做委托。
  * @param key - 规范市场键。
  * @returns 市场身份；语法不认识时 undefined。
  */
 export function marketIdentityOfKey(key: string): VenueMarketIdentity | undefined {
-  const value = key.trim();
-  if (value === '') return undefined;
-  if (NON_CONTRACT_FAMILIES.has(value)) return { family: value as MarketFamily };
-  const parts = value.split('-');
-  if (parts[0] === 'future') {
-    const margin = marginOf(parts[1]);
-    const settle = parts[2];
-    const expiry = expiryOf(parts[3]);
-    if (parts.length !== 4 || margin === undefined || settle === undefined || settle === '' || expiry === undefined) {
-      return undefined;
-    }
-    return { family: 'future', contract: { margin, settle, expiry } };
-  }
-  if (parts[0] === 'option') {
-    const margin = marginOf(parts[1]);
-    const settle = parts[2];
-    const expiry = expiryOf(parts[3]);
-    const strike = Number(parts[4]);
-    const right = parts[5] === 'C' ? 'call' : parts[5] === 'P' ? 'put' : undefined;
-    if (parts.length !== 6 || margin === undefined || settle === undefined || settle === ''
-      || expiry === undefined || !Number.isFinite(strike) || strike <= 0 || right === undefined) {
-      return undefined;
-    }
-    return { family: 'option', contract: { margin, settle, expiry, strike, right } };
-  }
-  const margin = marginOf(parts[0]);
-  const settle = parts[1];
-  if (parts.length !== 2 || margin === undefined || settle === undefined || settle === '') return undefined;
-  return { family: 'perp', contract: { margin, settle } };
+  return marketOfKey(key);
 }
 
 /**

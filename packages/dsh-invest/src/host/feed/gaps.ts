@@ -22,6 +22,105 @@ export interface BarGap {
 /** 缺口容差：1.5 个周期。 */
 const GAP_FACTOR = 1.5;
 
+/** 一天的毫秒数：日线及以上与分钟级走两种缺口口径。 */
+const DAY_MS = 86_400_000;
+
+/**
+ * 按交易日历找缺口。
+ *
+ * `barGaps` 只看时间轴，会把周末/休市当成「缺了」。有了 `feed.calendar` 给出的
+ * 开市窗口后，缺口只能落在窗口内：
+ *  - 分钟级：逐个窗口跑 `barGaps`，窗口之间的休市不算缺口；
+ *  - 日线及以上：按窗口覆盖的**交易日数**比较。周末没有窗口，自然不期望 bar。
+ *
+ * @param range - 请求区间（两端闭）。
+ * @param windows - 开市窗口（两端半开，升序）。
+ * @param times - 已有记录的时刻。
+ * @param stepMs - 周期步长（毫秒）。
+ * @returns 缺失段；空数组表示窗口内完整。
+ */
+export function calendarGaps(
+  range: { readonly from: number; readonly to: number },
+  windows: ReadonlyArray<readonly [number, number]>,
+  times: readonly number[],
+  stepMs: number,
+): BarGap[] {
+  if (range.to < range.from) return [];
+  const inside = times.filter((time) => time >= range.from && time <= range.to).sort((left, right) => left - right);
+  // 整段休市：没有任何窗口，也就没有任何「该有却没有」的 bar。
+  if (windows.length === 0) return [];
+
+  // 周线/月线：步长已经大于一个周末，`barGaps` 本身不会把休市误报成缺口。
+  if (stepMs >= 2 * DAY_MS) return barGaps(range, inside, stepMs);
+
+  if (stepMs >= DAY_MS) {
+    /*
+     * 日线及以上：窗口按 UTC 日期归并成「交易日」。
+     *
+     * 日线的 `eventTime` 通常固定在当日 00:00 UTC（A 股/美股都是这个约定），
+     * 而窗口起点在同一天的开市时刻 —— 用日期而不是时刻比较，才不会被时区差距
+     * 误判成缺口。
+     *
+     * 连续市场（没有时钟）的窗口会横跨多天，这里按天拆开：否则整段会被当成
+     * 一个「交易日」，日线的缺口就永远报不出来。
+     */
+    const days = new Map<string, { from: number; to: number }>();
+    const addDay = (key: string, from: number, to: number): void => {
+      const existing = days.get(key);
+      days.set(key, existing === undefined ? { from, to } : { from: Math.min(existing.from, from), to: Math.max(existing.to, to) });
+    };
+    for (const [rawFrom, rawTo] of windows) {
+      const from = Math.max(range.from, rawFrom);
+      const to = Math.min(range.to, rawTo);
+      if (to < from) continue;
+      let dayStart = Date.UTC(
+        new Date(from).getUTCFullYear(),
+        new Date(from).getUTCMonth(),
+        new Date(from).getUTCDate(),
+      );
+      // 窗口右界是半开的：`to` 那一刻不属于这个窗口，别把下一天也算成交易日。
+      const lastMoment = to > from ? to - 1 : to;
+      while (dayStart <= lastMoment) {
+        const key = new Date(dayStart).toISOString().slice(0, 10);
+        const segmentFrom = Math.max(from, dayStart);
+        const segmentTo = Math.min(lastMoment, dayStart + DAY_MS - 1);
+        if (segmentTo >= segmentFrom) addDay(key, segmentFrom, segmentTo);
+        dayStart += DAY_MS;
+      }
+    }
+    if (days.size === 0) return [];
+    const expected = [...days.entries()].sort(([left], [right]) => left.localeCompare(right));
+    const indexOf = new Map(expected.map(([key], index) => [key, index]));
+    const bucketSize = Math.max(1, Math.round(stepMs / DAY_MS));
+    const covered = new Set<number>();
+    for (const time of inside) {
+      const index = indexOf.get(new Date(time).toISOString().slice(0, 10));
+      if (index !== undefined) covered.add(Math.floor(index / bucketSize));
+    }
+    const gaps: BarGap[] = [];
+    for (let bucket = 0; bucket < Math.ceil(expected.length / bucketSize); bucket += 1) {
+      if (covered.has(bucket)) continue;
+      const first = expected[Math.min(bucket * bucketSize, expected.length - 1)]![1];
+      const last = expected[Math.min((bucket + 1) * bucketSize - 1, expected.length - 1)]![1];
+      gaps.push({ from: first.from, to: last.to });
+    }
+    return gaps;
+  }
+
+  const gaps: BarGap[] = [];
+  for (const [rawFrom, rawTo] of windows) {
+    const from = Math.max(range.from, rawFrom);
+    const to = Math.min(range.to, rawTo);
+    if (to < from) continue;
+    gaps.push(...barGaps(
+      { from, to },
+      inside.filter((time) => time >= from && time <= to),
+      stepMs,
+    ));
+  }
+  return gaps;
+}
+
 /**
  * 找 `[range.from, range.to]` 内按步长算的缺口。
  * @param range - 请求区间（两端闭）。

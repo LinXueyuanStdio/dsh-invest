@@ -135,10 +135,10 @@ interface DetailProvider {
 注册走核心的服务面，**不 value-import 核心**（核心只在 `peerDependencies`）：
 
 ```ts
-ctx.inject(['investDetails'], (injected) => {
-  injected.get('investDetails').register(theBlockNewsProvider());
-});
+ctx.effect(() => ctx.invest.provideVenue(theblockManifest()), 'theblock:detail');
 ```
+
+manifest 是 detail-only 的（`markets` 为空），`detail` 切面提供 `news`。
 
 注册包在 `ctx.effect` 里，卸载插件时会撤销；服务缺席、形状不符、同 id 已注册都
 只告警，不把宿主启动链拖下去。

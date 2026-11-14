@@ -84,12 +84,15 @@ COINGECKO_API_KEY=你的demo key dsh web
     apiKeyEnv: MY_COINGECKO_KEY
 ```
 
-三条纪律:
+四条纪律:
 
 - **Key 只在请求头**:作为 `x-cg-demo-api-key` 发送;URL 会进代理日志、错误消息与
   「最近请求」这类诊断,所以 Key 不进 URL。
 - **每次操作解析一次**:改引用名/换 Key 不需要重启插件;值只活在这一次调用里,
   不落字段、不打日志。
+- **provider 不读 `process.env`**:`coingeckoDetailProvider()` 的 `auth` 是必填的
+  构造参数,单元格测试也必须显式注入;「明文 → 凭据域 → 启动环境」这条兜底链只在
+  入口 `apply()` 组装的那个解析器里,环境是**最后一级**。显式注入永远优先于 env。
 - **没配 Key 不是错误**:直接走公共端点;解析器不会抛「缺少 Key」。
 
 ## 缓存与限速

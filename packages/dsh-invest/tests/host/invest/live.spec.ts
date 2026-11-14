@@ -9,35 +9,25 @@
 import { describe, expect, it } from 'vitest';
 
 import { createManifestLive } from '../../../src/host/invest/live.ts';
-import type { HubSubscription, InvestHub } from '../../../src/host/invest/hub/index.ts';
+import type { InvestRouter } from '../../../src/host/invest/router.ts';
 import type { TopicSink } from '../../../src/host/invest/hub/topics.ts';
-import type { StreamRequest } from '../../../src/shared/invest/stream.ts';
 
-/** 一条只记录 sink、不建连接的假 Hub。 */
-function fakeHub(): {
-  hub: InvestHub;
+/** 一条只记录 sink、不建连接的假 Router.open。 */
+function fakeOpen(): {
+  open: InvestRouter['open'];
   sink: () => TopicSink<unknown>;
   stopped: () => boolean;
 } {
   let captured: TopicSink<unknown> | undefined;
   let stopped = false;
-  const subscription: HubSubscription = {
-    key: 'topic',
-    stop: () => { stopped = true; },
+  const open: InvestRouter['open'] = (_query, sink) => {
+    captured = sink;
+    return Promise.resolve({ ok: true, data: { stop: () => { stopped = true; } }, asOf: 1 });
   };
-  const hub = {
-    subscribe: (_venue: string, _request: StreamRequest, sink: TopicSink<unknown>) => {
-      captured = sink;
-      return Promise.resolve(subscription);
-    },
-    peek: () => undefined,
-    stats: () => ({ topics: [], slots: [] }),
-    dispose: () => Promise.resolve(),
-  } as unknown as InvestHub;
   return {
-    hub,
+    open,
     sink: () => {
-      if (captured === undefined) throw new Error('Hub 还没有收到订阅');
+      if (captured === undefined) throw new Error('Router 还没有收到订阅');
       return captured;
     },
     stopped: () => stopped,
@@ -48,12 +38,11 @@ const query = { venue: 'binance', ticker: 'BTCUSDT', timeframe: '1m' } as const;
 const bar = { time: 1_700_000_000_000, open: 1, high: 2, low: 0.5, close: 1.5, volume: 10 };
 
 describe('manifest 盯盘桥', () => {
-  it('消费 Hub 的 {payload,closed} 信封，而不是驱动层的 kind:frame', async () => {
-    const { hub, sink } = fakeHub();
+  it('消费 Router 的 {payload,closed} 信封，而不是驱动层的 kind:frame', async () => {
+    const { open, sink } = fakeOpen();
     const live = createManifestLive({
-      hub,
+      open,
       hasStream: () => true,
-      familyOf: () => ({ family: 'spot' }),
     });
     const seen: unknown[] = [];
     const handle = live.subscribe(query, (event) => seen.push(event));
@@ -75,11 +64,10 @@ describe('manifest 盯盘桥', () => {
   });
 
   it('retrying 报 connecting、down 报 polling，状态只降不冒充', async () => {
-    const { hub, sink } = fakeHub();
+    const { open, sink } = fakeOpen();
     const live = createManifestLive({
-      hub,
+      open,
       hasStream: () => true,
-      familyOf: () => ({ family: 'spot' }),
     });
     const events: { transport: string }[] = [];
     live.subscribe(query, (event) => events.push(event));
@@ -99,11 +87,10 @@ describe('manifest 盯盘桥', () => {
   });
 
   it('stop 之后不再把迟到的订阅留在 Hub 里', async () => {
-    const { hub, stopped } = fakeHub();
+    const { open, stopped } = fakeOpen();
     const live = createManifestLive({
-      hub,
+      open,
       hasStream: () => true,
-      familyOf: () => ({ family: 'spot' }),
     });
     const handle = live.subscribe(query, () => {});
     handle.stop();

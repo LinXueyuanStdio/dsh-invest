@@ -24,6 +24,7 @@ import type {
 } from 'dsh-invest';
 import { binanceSymbol } from './binance-rest.ts';
 import { paperInstrumentIdOf, paperMatchBar, paperPriceOf, paperSizeOrder, paperVenueOf } from './binance-paper-shared.ts';
+import { executionError, paperExecutionError } from './execution-error.ts';
 
 /** 一个永续持仓；`qty` 带符号（负=空）。 */
 interface PerpPositionState {
@@ -85,7 +86,7 @@ function finite(value: unknown): value is number {
 }
 
 function parseState(raw: unknown): { book: PerpRunBook; marks: Map<string, number> } {
-  const fail = (): never => { throw new Error('binance-paper-state-corrupt'); };
+  const fail = (): never => { throw executionError('venue-error', 'binance-paper-state-corrupt'); };
   if (typeof raw !== 'object' || raw === null) return fail();
   const value = raw as Record<string, unknown>;
   const cash = value['cash'];
@@ -388,15 +389,15 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
         const bar: PaperBar | undefined = await data.bar(options.venue, 'usdm', intent.instrumentId);
         if (bar === undefined) {
           const reference = paperPriceOf(intent);
-          if (!Number.isFinite(reference) || reference <= 0) throw new Error('binance-paper-price-required');
+          if (!Number.isFinite(reference) || reference <= 0) throw executionError('rejected', 'binance-paper-price-required');
           return applyFill(book, intent, reference, now());
         }
         const matched = paperMatchBar(intent, bar);
-        if ('error' in matched) throw new Error(matched.error);
+        if ('error' in matched) throw paperExecutionError(matched.error);
         price = matched.price;
         const instrument = await data.instrument(options.venue, 'usdm', intent.instrumentId);
         const sized = paperSizeOrder(instrument, intent.qty, price);
-        if ('error' in sized) throw new Error(sized.error);
+        if ('error' in sized) throw paperExecutionError(sized.error);
         if (sized.qty !== intent.qty || sized.price !== price) {
           adjusted = {
             ...intent,
@@ -407,8 +408,8 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
         price = sized.price;
       } else {
         price = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
-        if (!Number.isFinite(price) || price <= 0) throw new Error('binance-paper-price-required');
-        if (!Number.isFinite(intent.qty) || intent.qty <= 0) throw new Error('binance-paper-qty-invalid');
+        if (!Number.isFinite(price) || price <= 0) throw executionError('rejected', 'binance-paper-price-required');
+        if (!Number.isFinite(intent.qty) || intent.qty <= 0) throw executionError('rejected', 'binance-paper-qty-invalid');
       }
       // 先按旧持仓结算资金费，再改仓。
       await settleFunding(book, at);

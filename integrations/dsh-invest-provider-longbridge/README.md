@@ -9,12 +9,14 @@ DSH 应用插件:把 **长桥(Longbridge)** 的港股/美股行情、账户与�
 
 ## 注册的四个面
 
-| 服务 | 内容 |
+注册面只有 `ctx.invest.provideVenues`：host 半注册**一份 manifest**，下面三样都是
+它的切面（`investSources` 之类的旧注册表已删除）：
+
+| manifest 切面 | 内容 |
 | --- | --- |
-| `investSources` | `longbridge` 港股/美股 K 线 venue(图表 / 自选 / 状态行) |
-| `investExecutors` | `longbridge` 交易执行器:下单、查单、撤单、账户快照、挂单、对账、探测 |
-| `investExchanges` | `longbridge` 交易所适配器:App Key → 账户卡(实盘 / 模拟盘) |
-| `investDetails` | `longbridge:stock` 标的详情:盘口 / 资讯 / 简况(见下) |
+| `history` | `longbridge` 港股/美股 K 线(图表 / 自选 / 状态行) |
+| `execution` | 交易执行器(下单/查单/撤单/账户快照/挂单/对账/探测) + 交易所适配器(App Key → 账户卡，实盘 / 模拟盘) |
+| `detail` | `longbridge:stock` 标的详情:盘口 / 资讯 / 简况(见下) |
 | `ctx.invest.charts`(浏览器半) | `LONGBRIDGE.HOST` 的周期表(没有浏览器直连 provider) |
 
 装上之后图表里的标的长这样:`LONGBRIDGE.HOST:700.HK`、`LONGBRIDGE.HOST:AAPL.US`。
@@ -41,12 +43,12 @@ DSH 应用插件:把 **长桥(Longbridge)** 的港股/美股行情、账户与�
   简况里**没有「行业」一行**;美股的基本面/新闻上游按 `symbol` 请求,没有的票返回
   `not-covered` 而不是空表。
 
-## 凭据:行情与交易是两条来源(这是核心契约的现状,不是本包的偏好)
+## 凭据:行情优先工作区连接,详情仍是环境变量
 
 | 面 | 凭据从哪里来 | 为什么 |
 | --- | --- | --- |
-| 行情(K 线 / 自选报价) | **环境变量** | 核心的 `Venue` 契约(`packages/dsh-invest/src/host/feed/venues.ts` 的 `Venue`)没有账户参数;交易所 Key 派生的 venue 也拿不到 secret。插件不越过服务面去读 core 的 secret 文件。 |
-| 标的详情(盘口/资讯/简况) | **环境变量**(与行情同一组) | 详情的 `DetailPorts` 只有出站面,没有账户上下文;走同一套 `credentialsFromEnv`。 |
+| 行情(K 线 / 自选报价) | **工作区连接凭据**(`history.fetch` 的 `q.credentials`)→ 读不到才回退**环境变量** | manifest 声明了 `requiresApiKey: true`,宿主按工作区解出交易所连接凭据并透传;环境变量只作显式/测试兜底(构造时注入 `env`,生产缺省仍是 `process.env` 的最后一级)。 |
+| 标的详情(盘口/资讯/简况) | **环境变量**(与行情同一组) | **核心缺口**:`DetailQuery` 还没有 `credentials` 字段,`DetailPorts` 也只有出站面。本包已经把凭据来源收在一个解析器里,等核心补字段后直接透传。 |
 | 账户 / 交易 | 设置 → 交易所连接里填凭据(core 的 secret store) | 执行器由 core 按账户注入密钥(`ExecutorScope` / `credentialsOf`),这是它的正常路径。 |
 
 两种认证方式都支持:

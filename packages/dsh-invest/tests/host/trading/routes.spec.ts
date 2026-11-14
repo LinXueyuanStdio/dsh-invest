@@ -172,7 +172,7 @@ async function readSecrets(): Promise<Record<string, any> | undefined> {
 describe('trading routes', () => {
   it('lists registered backtest engines and rejects methods', async () => {
     const registry = createBacktestEngineRegistry();
-    registry.register(createBuiltinBacktestEngine());
+    registry.register(createBuiltinBacktestEngine({ sources: () => ['BINANCE'] }));
     await expect(call('/trading/backtest-engines', { backtestEngines: registry })).resolves.toMatchObject({ status: 200, body: { engines: registry.list() } });
     await expect(call('/trading/backtest-engines', { method: 'POST', backtestEngines: registry })).resolves.toMatchObject({ status: 405 });
     await expect(call('/trading/backtest-engines')).resolves.toMatchObject({ status: 503 });
@@ -180,7 +180,7 @@ describe('trading routes', () => {
 
   it('runs a backtest through a registered engine', async () => {
     const registry = createBacktestEngineRegistry();
-    registry.register(createBuiltinBacktestEngine());
+    registry.register(createBuiltinBacktestEngine({ sources: () => ['BINANCE'] }));
     const bars = [
       { time: 1, open: 100, high: 110, low: 90, close: 105 },
       { time: 2, open: 105, high: 115, low: 100, close: 110 },
@@ -201,7 +201,7 @@ describe('trading routes', () => {
 
   it('estimates backtest costs through the covering engine', async () => {
     const registry = createBacktestEngineRegistry();
-    registry.register(createBuiltinBacktestEngine());
+    registry.register(createBuiltinBacktestEngine({ sources: () => ['BINANCE'] }));
     const estimated = await call('/trading/backtest/estimate', {
       method: 'POST', backtestEngines: registry, body: { sources: ['BINANCE'] },
     });

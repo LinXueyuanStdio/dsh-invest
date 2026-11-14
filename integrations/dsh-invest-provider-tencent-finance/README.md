@@ -16,7 +16,7 @@
 
 ## 详情面板
 
-本包向 `ctx.investDetails` 注册 `tencent:depth`：
+本包在 manifest 的 `detail` 切面提供 `tencent:depth`：
 
 - `depth`：A 股五档 + 最新/昨收/开高低/量额/换手/涨跌停；
 - 首次用 `fqkline/get` 拿 UTF-8 名称与第一屏，之后轮询 `qt.gtimg.cn`；
@@ -44,7 +44,8 @@ pnpm add dsh-invest-provider-tencent-finance
 
 ## 契约
 
-两条注册面，各自动态注入、各自失败开放：
+一份 manifest（`catalog` / `history` / `lake` / `detail` 四个切面）；注册包在
+`ctx.effect` 里，失败回滚与卸载都由它管：
 
 ```ts
 // 行情 / 目录
@@ -69,19 +70,14 @@ interface BarSource {
 }
 ```
 
-插件通过核心的注册表登记它们：
+插件只向 `ctx.invest.provideVenues` 注册一份 manifest：
 
 ```ts
-ctx.inject(['investSources'], (injected) => {
-  const registry = injected.get('investSources');
-  ctx.effect(() => registry.register({ ..., venue }), '数据源:host');
-});
-
-ctx.inject(['investLakeVenues'], (injected) => {
-  const registry = injected.get('investLakeVenues');
-  ctx.effect(() => registry.register((http) => createTencentStockDriver(http)), '行情湖驱动:host');
-});
+ctx.effect(() => ctx.invest.provideVenues(tencentManifests()), 'tencent:venues');
 ```
+
+`catalog` / `history` / `lake` / `detail` 都是这份 manifest 的切面 —— 没有第二张
+注册表，也没有「事后补一个卸载守卫」的窗口。
 
 `dsh-invest` 只在 `peerDependencies`——**绝不**进 `dependencies`，否则 profile 里会装出
 第二份核心（两份注册表、两套状态）。

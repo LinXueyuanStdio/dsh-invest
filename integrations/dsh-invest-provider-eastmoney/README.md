@@ -14,7 +14,7 @@
 
 ## 详情面板
 
-本包向 `ctx.investDetails` 注册 `eastmoney:stock`：
+本包在 manifest 的 `detail` 切面提供 `eastmoney:stock`：
 
 - `news`：A 股个股新闻与场内 ETF 新闻（标题/摘要/来源/时间/外链，支持翻页）；
 - `profile`：A 股是 15 段 F10（公司概况、发行上市、所属板块、核心题材、主要财务、

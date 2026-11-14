@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { marketKey, parseInstrument, venueId } from '../../../src/shared/invest/identity.ts';
+import { marketKey, marketOfKey, parseInstrument, venueId } from '../../../src/shared/invest/identity.ts';
 
 describe('marketKey', () => {
   it('现货/股票等只用 family', () => {
@@ -24,6 +24,43 @@ describe('marketKey', () => {
   });
   it('非合约族给了 contract 也抛，不静默忽略', () => {
     expect(() => marketKey('spot', { margin: 'linear', settle: 'USDT' })).toThrow(/contract/i);
+  });
+});
+
+describe('marketOfKey', () => {
+  it('非合约家族与 perp 能读回', () => {
+    expect(marketOfKey('spot')).toEqual({ family: 'spot' });
+    expect(marketOfKey('margin')).toEqual({ family: 'margin' });
+    expect(marketOfKey('stock')).toEqual({ family: 'stock' });
+    expect(marketOfKey('etf')).toEqual({ family: 'etf' });
+    expect(marketOfKey('fund')).toEqual({ family: 'fund' });
+    expect(marketOfKey('fx')).toEqual({ family: 'fx' });
+    expect(marketOfKey(' fx ')).toEqual({ family: 'fx' });
+    expect(marketOfKey('linear-usdt')).toEqual({
+      family: 'perp', contract: { margin: 'linear', settle: 'USDT' },
+    });
+    expect(marketOfKey('inverse-btc')).toEqual({
+      family: 'perp', contract: { margin: 'inverse', settle: 'BTC' },
+    });
+  });
+
+  it('future / option 与 marketKey 往返一致', () => {
+    const futureContract = { margin: 'linear' as const, settle: 'USDT', expiry: Date.UTC(2025, 2, 28) };
+    expect(marketOfKey(marketKey('future', futureContract))).toEqual({
+      family: 'future', contract: futureContract,
+    });
+    const optionContract = {
+      margin: 'inverse' as const, settle: 'BTC', expiry: Date.UTC(2024, 11, 27), strike: 100_000, right: 'call' as const,
+    };
+    expect(marketOfKey(marketKey('option', optionContract))).toEqual({
+      family: 'option', contract: optionContract,
+    });
+  });
+
+  it('读不回来的键是 undefined，不猜家族', () => {
+    for (const key of ['', '  ', 'perp', 'future', 'option', 'usdt', 'linear', 'linear-', 'future-usdt-20250101', 'option-linear-usdt']) {
+      expect(marketOfKey(key), key).toBeUndefined();
+    }
   });
 });
 

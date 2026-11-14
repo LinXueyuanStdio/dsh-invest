@@ -134,13 +134,29 @@ describe('成功路径', () => {
     }
   });
 
-  test('没传解析器时读启动环境的 COINGECKO_API_KEY(可选 Key 的默认缝)', async () => {
-    vi.stubEnv('COINGECKO_API_KEY', KEY);
+  test('显式注入的解析器优先于环境变量(provider 不再直接读 env)', async () => {
+    vi.stubEnv('COINGECKO_API_KEY', 'env-key-should-lose');
     try {
       const { http, calls } = router();
-      const result = await coingeckoDetailProvider({ base: BASE }).profile!(QUERY, portOf(http));
+      const result = await provider(fixedAuth(KEY)).profile!(QUERY, portOf(http));
       expect(result.ok).toBe(true);
-      expect(calls[0]?.headers).toEqual({ 'x-cg-demo-api-key': KEY });
+      for (const call of calls) {
+        expect(call.headers).toEqual({ 'x-cg-demo-api-key': KEY });
+        expect(JSON.stringify(call.headers)).not.toContain('env-key-should-lose');
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  test('env 只由入口的 auth 解析器兜底(构造器没有默认 env 读取)', async () => {
+    // 构造器必填 auth;这里传一个「什么都没配」的解析器,请求必须不带 Key。
+    vi.stubEnv('COINGECKO_API_KEY', 'env-key-should-not-be-read');
+    try {
+      const { http, calls } = router();
+      const result = await provider(fixedAuth(undefined)).profile!(QUERY, portOf(http));
+      expect(result.ok).toBe(true);
+      expect(calls[0]?.headers).toEqual({});
     } finally {
       vi.unstubAllEnvs();
     }

@@ -16,7 +16,7 @@
  * 市场时钟:`700.HK` 用 `Asia/Hong_Kong`、`AAPL.US` 用 `America/New_York`;
  * 时区来自标的后缀(与 K 线 venue 同一份),不从响应里猜。
  *
- * 凭据只从环境变量/宿主凭据缝读(`rest.ts` 的 `credentialsFromEnv`),值不进
+ * 凭据优先用宿主按工作区注入的 `ports.credentials`，缺省回退环境变量(`rest.ts` 的 `resolveCredentials`)，值不进
  * 代码、URL 或日志;缺失时返回 `unavailable` 并指路变量名,不抛。
  *
  * @module dsh-invest-provider-longbridge/host/detail
@@ -40,7 +40,7 @@ import {
   asRecord,
   baseUrlOf,
   buildSignedRequest,
-  credentialsFromEnv,
+  resolveCredentials,
   isRateLimited,
   isUnauthorized,
   LongbridgeApiError,
@@ -244,7 +244,7 @@ export function longbridgeDetailProvider(options: LongbridgeDetailOptions = {}):
     parse: (data: unknown) => T | undefined,
   ): Promise<DetailResult<T>> {
     const env = envOf();
-    const credentials = credentialsFromEnv(env);
+    const credentials = resolveCredentials(ports.credentials, env);
     if (credentials === undefined) {
       return { ok: false, code: 'unavailable', message: MISSING_CREDENTIALS_MESSAGE };
     }

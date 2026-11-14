@@ -26,6 +26,7 @@ import type {
 } from 'dsh-invest';
 import { binanceFuturesVenue, binanceVenue } from './venue.ts';
 import { createBinanceRest, type BinanceFetch } from './binance-rest.ts';
+import { binanceExecutorIds } from '../shared/descriptor.ts';
 
 /** 探针用到的四个 origin。 */
 export interface BinanceBases {
@@ -288,13 +289,9 @@ export function createBinanceExchange(): ExchangeAdapter {
     label: 'Binance',
     modes: ['live', 'testnet'],
     // 与 manifest 的执行器投影逐条对齐（含 paper）；交易账户页靠它隐藏「手工连接」。
-    // COIN-M 没有本地模拟盘（`modesFor` 只给它 testnet/live），所以这里没有
-    // `paper:binance:coinm`。
-    executorIds: [
-      'paper:binance:spot', 'paper:binance:usdm',
-      'testnet:binance:spot', 'testnet:binance:usdm', 'testnet:binance:coinm',
-      'live:binance:spot', 'live:binance:usdm', 'live:binance:coinm',
-    ],
+    // 从 `binanceModesFor` / `EXECUTOR_SEGMENT` 派生：COIN-M 没有本地模拟盘，
+    // 所以这里不会出现 `paper:binance:coinm`。
+    executorIds: binanceExecutorIds(),
     credentialFields: BINANCE_CREDENTIAL_FIELDS,
     capabilities: BINANCE_CAPABILITY_CATALOG,
 

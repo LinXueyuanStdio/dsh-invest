@@ -1,11 +1,13 @@
 # Changelog
 
+> **历史迁移说明**：下文提到的五个旧注册面（`investSources` / `investExecutors` / `investExchanges` / `investLakeVenues` / `investDetails`）**已删除**（M5），现为 `ctx.invest.provideVenues` + manifest 切面；条目保留以记录当时版本。
+
 ## Unreleased
 
 - 增加 `locale/en.json` 与 `locale/zh.json`:插件页「包含的组件」里这一行的开关标题与
   说明改成可读文案(缺元数据时 DSH 会回退成包名)。
 
-- 新增标的详情 provider `fmp:stock`(`investDetails`):美股「简况」走
+- 新增标的详情 provider `fmp:stock`(`investDetails`（已删除）):美股「简况」走
   `stable/profile`(公司概况 / 公司简介 / 代码与识别),「资讯」走
   `stable/news/stock`(`cursor` 当页码透传)。**不提供盘口**:FMP 的 quote 只有
   一档 bid/ask,不拿它冒充五档。缺 Key → `unavailable`(指路凭据缝),402/404 →
@@ -15,7 +17,7 @@
 
 ## 0.1.0
 
-- 首个版本:向核心 `investSources` 注册 venue `fmp`,向 `investLakeVenues` 注册
+- 首个版本:向核心 `investSources`（已删除） 注册 venue `fmp`,向 `investLakeVenues`（已删除） 注册
   `fmp/stock` 日线驱动。
 - 日线走 `stable/historical-price-eod/full`(UTC 日界),窗口按 ≤500 天**分块**读取:
   FMP 的大窗口响应(1000 天实测 9.6~13.5s)会撞上核心 10s 的单请求超时,分块后

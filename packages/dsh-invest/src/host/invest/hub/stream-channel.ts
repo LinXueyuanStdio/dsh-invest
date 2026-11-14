@@ -16,7 +16,7 @@
 
 import { FeedError } from '../../feed/index.ts';
 import type { ChannelSocket } from '../../channel/server.ts';
-import type { MarketFamily } from '../../../shared/invest/identity.ts';
+import type { ContractSpec, MarketFamily } from '../../../shared/invest/identity.ts';
 import type { StreamChannel, StreamRequest, StreamSpec } from '../../../shared/invest/stream.ts';
 import type { HubSubscription, InvestHub } from './index.ts';
 
@@ -50,12 +50,44 @@ interface SubscribeFrame {
   readonly symbol: string;
   readonly timeframe: string;
   readonly channel?: StreamChannel;
+  /** 合约条款；`perp`/`future`/`option` 必须在帧里带全，否则 Hub 拒为 bad-args。 */
+  readonly contract?: unknown;
+  /** 常规/扩展时段；缺省 regular。 */
+  readonly session?: unknown;
   readonly depth?: number;
   readonly limit?: number;
 }
 
 /** 写缓冲高水位：超过它就先不写，交给 topic 层的「只留最新」兜住。 */
 const HIGH_WATER_BYTES = 1 << 20;
+
+/**
+ * 校验订阅帧里的合约条款。
+ * @param value - 原始 JSON 值。
+ * @returns `undefined` = 没给；`null` = 形状不合法；否则规整后的合约。
+ */
+function contractOf(value: unknown): ContractSpec | undefined | null {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const row = value as Record<string, unknown>;
+  const margin = row['margin'];
+  if (margin !== 'linear' && margin !== 'inverse') return null;
+  const settle = row['settle'];
+  if (typeof settle !== 'string' || settle.trim() === '') return null;
+  const expiry = row['expiry'];
+  if (expiry !== undefined && (typeof expiry !== 'number' || !Number.isFinite(expiry))) return null;
+  const strike = row['strike'];
+  if (strike !== undefined && (typeof strike !== 'number' || !Number.isFinite(strike) || strike <= 0)) return null;
+  const right = row['right'];
+  if (right !== undefined && right !== 'call' && right !== 'put') return null;
+  return {
+    margin,
+    settle: settle.trim(),
+    ...(expiry === undefined ? {} : { expiry }),
+    ...(strike === undefined ? {} : { strike }),
+    ...(right === undefined ? {} : { right }),
+  };
+}
 
 /** 把 ws 的消息（string/Buffer/ArrayBuffer）读成文本。 */
 function textOf(raw: unknown): string {
@@ -69,6 +101,12 @@ function codeOf(error: unknown): string {
   if (error instanceof FeedError) return error.code;
   const code = (error as { code?: unknown } | null)?.code;
   return typeof code === 'string' ? code : 'bad-args';
+}
+
+/** 校验过的一帧。 */
+interface ValidSubscription extends Omit<SubscribeFrame, 'contract' | 'session'> {
+  readonly contract?: ContractSpec;
+  readonly session?: 'regular' | 'extended';
 }
 
 /**
@@ -110,17 +148,19 @@ export function createHubStreamChannel(options: HubStreamChannelOptions): HubStr
         subscriptions.clear();
       };
 
-      const subscribe = async (frame: SubscribeFrame): Promise<void> => {
+      const subscribe = async (frame: ValidSubscription): Promise<void> => {
         const resolvedWorkspace = await workspace;
         const request: StreamRequest = {
           ...(resolvedWorkspace === undefined ? {} : { workspace: resolvedWorkspace }),
           series: {
             venue: frame.venue,
             family: frame.family ?? 'spot',
+            ...(frame.contract === undefined ? {} : { contract: frame.contract }),
             symbol: frame.symbol,
             timeframe: frame.timeframe as StreamSpec['series']['timeframe'],
           },
           channel: frame.channel ?? 'bars',
+          ...(frame.session === undefined ? {} : { session: frame.session }),
           ...(frame.depth === undefined ? {} : { depth: frame.depth }),
           ...(frame.limit === undefined ? {} : { limit: frame.limit }),
         };
@@ -177,11 +217,32 @@ export function createHubStreamChannel(options: HubStreamChannelOptions): HubStr
             send({ op: 'error', code: 'bad-args', message: 'subscribe 缺 id/venue/symbol/timeframe' });
             return;
           }
+          if (one.session !== undefined && one.session !== 'regular' && one.session !== 'extended') {
+            send({ op: 'error', id: one.id, code: 'bad-args', message: `session 只能是 regular 或 extended` });
+            return;
+          }
+          const contract = contractOf(one.contract);
+          if (contract === null) {
+            send({ op: 'error', id: one.id, code: 'bad-args', message: 'contract 需要 margin/settle，可选 expiry/strike/right' });
+            return;
+          }
           if (subscriptions.has(one.id)) {
             send({ op: 'error', id: one.id, code: 'bad-args', message: `订阅 id '${one.id}' 重复` });
             return;
           }
-          void subscribe(one);
+          void subscribe({
+            op: 'subscribe',
+            id: one.id,
+            venue: one.venue,
+            symbol: one.symbol,
+            timeframe: one.timeframe,
+            ...(one.family === undefined ? {} : { family: one.family }),
+            ...(one.channel === undefined ? {} : { channel: one.channel }),
+            ...(one.depth === undefined ? {} : { depth: one.depth }),
+            ...(one.limit === undefined ? {} : { limit: one.limit }),
+            ...(contract === undefined ? {} : { contract }),
+            ...(one.session === undefined ? {} : { session: one.session }),
+          });
           return;
         }
         if (frame.op === 'unsubscribe') {

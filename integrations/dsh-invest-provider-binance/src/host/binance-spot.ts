@@ -32,6 +32,7 @@ import {
   type BinanceFetch,
   type CredentialPrefixDefaults,
 } from './binance-rest.ts';
+import { executionError } from './execution-error.ts';
 
 /** 订单的参考价(与核心 `shared/trading` 的同类函数同义)。 */
 const orderPrice = (intent: OrderIntent): number =>
@@ -104,15 +105,15 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
 
     async place(intent: OrderIntent, account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<unknown> {
       const credentials = rest.credentialsOf(account, supplied);
-      if (credentials === undefined) throw new Error('binance-credentials-missing');
+      if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       const symbol = binanceSymbol(intent.instrumentId);
       const filters = await rest.filtersFor(account, symbol, '/api/v3/exchangeInfo');
       const quantity = formatStep(intent.qty, filters.stepSize);
       const referencePrice = orderPrice(intent);
       const price = formatStep(referencePrice, filters.tickSize);
-      if (Number(quantity) <= 0) throw new Error('binance-order-too-small');
-      if (filters.minQty !== undefined && Number(quantity) < filters.minQty) throw new Error('binance-order-too-small');
-      if (filters.minNotional !== undefined && Number(quantity) * Number(price) < filters.minNotional) throw new Error('binance-order-too-small');
+      if (Number(quantity) <= 0) throw executionError('rejected', 'binance-order-too-small');
+      if (filters.minQty !== undefined && Number(quantity) < filters.minQty) throw executionError('rejected', 'binance-order-too-small');
+      if (filters.minNotional !== undefined && Number(quantity) * Number(price) < filters.minNotional) throw executionError('rejected', 'binance-order-too-small');
       if (intent.type === 'market') {
         const [baseAsset = '', quoteAsset = ''] = intent.instrumentId.split('/');
         if (quoteAsset === 'USDT') {
@@ -173,7 +174,7 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
           createdAt: now(),
         };
       }
-      if (qty <= 0) throw new Error('binance-order-not-filled');
+      if (qty <= 0) throw executionError('rejected', 'binance-order-not-filled');
       return {
         clientOrderId: intent.clientOrderId,
         accountId: account.id,
@@ -190,7 +191,7 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
 
     async orderStatus(account: TradingAccount, order: RestingOrder, supplied?: Readonly<Record<string, string>>): Promise<OrderStatusView> {
       const credentials = rest.credentialsOf(account, supplied);
-      if (credentials === undefined) throw new Error('binance-credentials-missing');
+      if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       const symbol = binanceSymbol(order.instrumentId);
       const body = await rest.request(account, 'GET', '/api/v3/order', {
         symbol,
@@ -225,7 +226,7 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
 
     async snapshot(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<{ cash: number; positions: readonly HoldingView[] }> {
       const credentials = rest.credentialsOf(account, supplied);
-      if (credentials === undefined) throw new Error('binance-credentials-missing');
+      if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       const body = await rest.request(account, 'GET', '/api/v3/account', {}, credentials);
       const balances = rest.rowsOf(body, 'balances');
       let cash = 0;
@@ -252,13 +253,13 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
 
     async openOrders(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<readonly unknown[]> {
       const credentials = rest.credentialsOf(account, supplied);
-      if (credentials === undefined) throw new Error('binance-credentials-missing');
+      if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       return rest.rowsOf(await rest.request(account, 'GET', '/api/v3/openOrders', {}, credentials), 'openOrders');
     },
 
     async cancel(account: TradingAccount, clientOrderId: string, supplied?: Readonly<Record<string, string>>): Promise<boolean> {
       const credentials = rest.credentialsOf(account, supplied);
-      if (credentials === undefined) throw new Error('binance-credentials-missing');
+      if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       const open = rest.rowsOf(await rest.request(account, 'GET', '/api/v3/openOrders', {}, credentials), 'openOrders');
       const order = open.find((row) => row['clientOrderId'] === clientOrderId);
       if (order === undefined || typeof order['symbol'] !== 'string') return false;

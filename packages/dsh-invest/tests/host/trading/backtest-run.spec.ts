@@ -208,7 +208,7 @@ describe('backtest runs', () => {
     await seed();
     await runtime.createRun({ strategyId: 'p1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Live run' });
     const registry = createBacktestEngineRegistry();
-    registry.register(createBuiltinBacktestEngine());
+    registry.register(createBuiltinBacktestEngine({ sources: () => ['BINANCE'] }));
 
     // 调用方声明了 instrumentId 时才写进成交:组合归因靠它,不靠引擎自造。
     const created = await call('/trading/backtest/runs', {
@@ -314,7 +314,7 @@ describe('backtest runs', () => {
   it('rejects malformed body and engine coverage but never needs an account', async () => {
     await seed();
     const registry = createBacktestEngineRegistry();
-    registry.register(createBuiltinBacktestEngine());
+    registry.register(createBuiltinBacktestEngine({ sources: () => ['BINANCE'] }));
     const withEngine = { method: 'POST' as const, backtestEngines: registry };
 
     await expect(call('/trading/backtest/runs', { method: 'GET', backtestEngines: registry })).resolves.toMatchObject({ status: 405 });

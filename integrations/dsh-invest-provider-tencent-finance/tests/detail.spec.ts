@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import type { DetailFetchJson, DetailPorts } from 'dsh-invest';
-import { resetTencentDetailCache, NAME_CACHE_LIMIT, tencentDetailProvider } from '../src/host/detail.ts';
+import { NAME_CACHE_LIMIT, tencentDetailProvider } from '../src/host/detail.ts';
 
 const ASOF = Date.parse('2026-11-05T14:32:05+08:00');
 
@@ -37,8 +37,6 @@ function ports(fetchJson: DetailFetchJson, now = ASOF): DetailPorts {
 function fqklineBody(symbol: string, values: string[]) {
   return { data: { [symbol]: { qt: { [symbol]: values } } } };
 }
-
-beforeEach(() => { resetTencentDetailCache(); });
 
 describe('tencent depth provider', () => {
   test('首次 fqkline：名称、五档、统计、量单位、时间', async () => {
@@ -108,7 +106,6 @@ describe('tencent depth provider', () => {
     );
     expect(missingResult).toMatchObject({ ok: false, code: 'not-covered' });
 
-    resetTencentDetailCache();
     const limited = vi.fn(async () => ({ status: 429, body: {} })) as unknown as DetailFetchJson;
     const limitedResult = await tencentDetailProvider().depth!(
       { venue: 'tencent', ticker: '600519', locale: 'zh' },
@@ -173,5 +170,34 @@ describe('tencent depth provider', () => {
     expect(provider.accepts({ venue: 'eastmoney', ticker: '600519' })).toBe(true);
     expect(provider.accepts({ venue: 'tencent', ticker: '510300' })).toBe(false);
     expect(provider.accepts({ venue: 'tencent', ticker: '700.HK' })).toBe(false);
+  });
+});
+
+describe('名称缓存是实例级的', () => {
+  test('两个 provider 不共享名称缓存（模块没有顶层缓存）', async () => {
+    const fqklineSymbols: string[] = [];
+    const fetchJson = vi.fn(async (url: string) => {
+      const parsed = new URL(url);
+      if (parsed.pathname.endsWith('/fqkline/get')) {
+        const symbol = parsed.searchParams.get('param')!.split(',')[0]!;
+        fqklineSymbols.push(symbol);
+        return { status: 200, body: fqklineBody(symbol, quote()) };
+      }
+      const symbol = parsed.pathname.replace(/^\/q=/, '').replace(/&.*$/, '');
+      return { status: 200, body: { [symbol]: quote() } };
+    }) as unknown as DetailFetchJson;
+
+    const first = tencentDetailProvider();
+    const second = tencentDetailProvider();
+    const query = { venue: 'tencent', ticker: '600519', locale: 'zh' } as const;
+
+    await first.depth!(query, ports(fetchJson));
+    expect(fqklineSymbols).toEqual(['sh600519']);
+    // 第二个实例有自己的缓存：同一个标的必须重新走 fqkline。
+    await second.depth!(query, ports(fetchJson));
+    expect(fqklineSymbols).toEqual(['sh600519', 'sh600519']);
+    // 第一个实例仍然命中自己的缓存，不再打 fqkline。
+    await first.depth!(query, ports(fetchJson));
+    expect(fqklineSymbols).toEqual(['sh600519', 'sh600519']);
   });
 });

@@ -38,7 +38,7 @@ import { ccxtExecutorModes, createCcxtExchangeAdapter, credentialFieldsOf } from
 import { createCcxtBarSource, encodeLakeSymbol, weightPerMinuteOf } from '../host/lake.ts';
 import { hyperliquidStream } from '../host/stream.ts';
 import { connectCcxtStream } from '../host/stream-driver.ts';
-import { CCXT_TIMEFRAMES, ccxtVenue } from '../host/venue.ts';
+import { CCXT_TIMEFRAMES, ccxtVenue, classifyCcxtError } from '../host/venue.ts';
 import { SOURCES, type CcxtSource } from './descriptor.ts';
 import type { CcxtExchangeInfo, CcxtExecutionHas } from '../host/discovery.ts';
 import { canonicalMarketKeyOf, resolvedMarketTypes } from '../host/discovery.ts';
@@ -87,6 +87,11 @@ function displayOf(market: string): { zh: string; en: string } {
 
 /**
  * 把 ccxt 的 market 字符串折成 manifest 的市场声明。
+ *
+ * 永续的语法比「带冒号」更严：冒号后必须是**结算币本身**，不能带 `-`。ccxt 的
+ * 交割合约写作 `BTC/USDT:USDT-251226`、期权写作 `BTC/USD:BTC-251226-30000-C`，
+ * 只判 `includes(':')` 会把它们塞进 spot/linear 目录。结算币也参与匹配：同一家
+ * 交易所的 `BTC/USD:BTC` 属于 inverse-btc，不该出现在 linear-usdt 里。
  * @param market - `spot` / `linear-usdc` / `inverse-btc` …
  * @returns family + contract；`any`、future / option 或未知形状直接抛。
  */
@@ -95,7 +100,20 @@ export function ccxtSymbolGrammar(market: string): SymbolGrammar {
     return { matches: (ticker) => !ticker.includes(':') && !ticker.includes('-') };
   }
   if (market.startsWith('linear') || market.startsWith('inverse')) {
-    return { matches: (ticker) => ticker.includes(':') };
+    const settle = market.split('-')[1]?.toUpperCase();
+    return {
+      matches: (ticker) => {
+        const at = ticker.indexOf(':');
+        if (at <= 0) return false;
+        const pair = ticker.slice(0, at);
+        const suffix = ticker.slice(at + 1);
+        // `-` 表示到期日/行权价段：交割与期权都不是永续。
+        if (pair.includes('-') || suffix === '' || suffix.includes('-')) return false;
+        return settle === undefined || settle === '' || settle === 'UNKNOWN'
+          ? true
+          : suffix.toUpperCase() === settle;
+      },
+    };
   }
   if (market.startsWith('future-') || market.startsWith('option-')) {
     throw new Error(`ccxt: 不注册 ${market.split('-')[0]} 市场（expiry/strike 不在静态元数据里，本 provider 只声明 spot / 永续）`);
@@ -183,22 +201,44 @@ function historyOf(venue: Venue, caps: { readonly timeframes: readonly Resolutio
       const sliced = inside.length > limit ? inside.slice(inside.length - limit) : inside;
       return { bars: sliced.map(toBar) };
     },
+    // 核心把这份 classifier 投影到 `Venue.classifyError`：429 → rate-limited，
+    // 未知 symbol → not-covered，不再一律折成 502。
+    classifyError: classifyCcxtError,
   };
 }
 
-/** 目录切面：委托 `ccxtVenue.symbols`（按 `market` 过滤）。 */
-function catalogOf(venue: Venue): CatalogFacet {
+/** 市场声明接受的 ticker（显式数组或纯谓词）。 */
+function acceptsSymbol(decl: MarketDecl, ticker: string): boolean {
+  return 'matches' in decl.symbols ? decl.symbols.matches(ticker) : decl.symbols.includes(ticker);
+}
+
+/**
+ * 目录切面：委托 `ccxtVenue.symbols`，再按**被请求的市场**过滤。
+ *
+ * 长尾交易所的 venue 用 `market: 'any'` 枚举全部市场（一张表里 spot / 永续 /
+ * 交割 / 期权混在一起），所以不按 manifest 的市场语法过滤就会把 `future-...` /
+ * `option-...` 行塞进 spot/linear 目录 —— 每一行都点不动，因为 history 只声明了
+ * spot / 永续。过滤用声明本身的 grammar，不另写第二份判据。
+ * @param venue - 已按它的选项枚举过的 ccxt venue。
+ * @param markets - 这份 manifest 声明的市场。
+ * @returns 按市场过滤的目录切面。
+ */
+export function catalogOf(venue: Venue, markets: readonly MarketDecl[]): CatalogFacet {
   return {
-    caps: {},
-    async list(_market, port): Promise<readonly SymbolRow[]> {
+    caps: { markets: markets.map(marketKeyOf) },
+    async list(market, port): Promise<readonly SymbolRow[]> {
       if (venue.symbols === undefined) throw new Error(`ccxt venue ${venue.id} 没有 symbols。`);
+      const decl = markets.find((one) => marketKeyOf(one) === market);
+      if (decl === undefined) throw new Error(`ccxt venue ${venue.id} 没有市场 ${market} 的目录。`);
       const rows = await venue.symbols({ fetchJson: port.fetchJson });
-      return rows.map((row) => ({
-        ticker: row.ticker,
-        ...(row.description === undefined ? {} : { description: row.description }),
-        ...(row.type === undefined ? {} : { type: row.type }),
-        ...(row.mintick === undefined ? {} : { mintick: row.mintick }),
-      }));
+      return rows
+        .filter((row) => acceptsSymbol(decl, row.ticker))
+        .map((row) => ({
+          ticker: row.ticker,
+          ...(row.description === undefined ? {} : { description: row.description }),
+          ...(row.type === undefined ? {} : { type: row.type }),
+          ...(row.mintick === undefined ? {} : { mintick: row.mintick }),
+        }));
     },
   };
 }
@@ -246,6 +286,7 @@ function manifestOf(source: CcxtSource, info?: CcxtExchangeInfo): VenueManifest 
     ...(source.timeframes === undefined ? {} : { timeframes: source.timeframes }),
     ...(source.maxLimit === undefined ? {} : { maxLimit: source.maxLimit }),
   });
+  const markets = [ccxtMarketDecl(source.market)];
   return {
     id: source.id,
     display: { zh: source.label, en: source.label },
@@ -255,14 +296,14 @@ function manifestOf(source: CcxtSource, info?: CcxtExchangeInfo): VenueManifest 
     dynamicScreen: true,
     marketType: source.market === 'spot' ? 'spot' : 'perp',
     order: source.order,
-    markets: [ccxtMarketDecl(source.market)],
+    markets,
     facets: {
-      catalog: catalogOf(venue),
+      catalog: catalogOf(venue, markets),
       history: historyOf(venue, { timeframes: resolutionsOf(source), pageSize: source.maxLimit ?? 1000 }),
       ...(streamOf(source) === undefined ? {} : { stream: streamOf(source)! }),
       lake: lakeOfSource(source),
       detail: detailOf(source.id),
-      ...(info === undefined ? {} : { execution: executionOf(info, [ccxtMarketDecl(source.market)]) }),
+      ...(info === undefined ? {} : { execution: executionOf(info, markets) }),
     },
   };
 }
@@ -411,7 +452,7 @@ export function ccxtLongTailManifests(infos: readonly CcxtExchangeInfo[]): reado
       order: 100 + manifests.length,
       markets,
       facets: {
-        catalog: catalogOf(venue),
+        catalog: catalogOf(venue, markets),
         detail: detailOf(info.id),
         // 没有 OHLCV 的交易所只提供目录/详情，不伪造历史或湖能力。
         ...(info.hasFetchOHLCV

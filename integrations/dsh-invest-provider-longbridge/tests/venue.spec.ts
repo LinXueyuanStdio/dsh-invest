@@ -46,7 +46,8 @@ describe('长桥 K 线凭据', () => {
       status: 200,
       body: { code: 0, message: 'success', data: { symbol: 'AAPL.US', candlesticks: [] } },
     }));
-    const venue = createLongbridgeVenue({ env: {}, now: () => NOW, baseUrl: 'https://openapi.test' });
+    // env 里放的是**另一组**凭据：请求头里只能出现工作区那一组。
+    const venue = createLongbridgeVenue({ env: ENV, now: () => NOW, baseUrl: 'https://openapi.test' });
     await venue.bars!(
       {
         ticker: 'AAPL.US', timeframe: 'D', from: FROM, to: TO, limit: 300,

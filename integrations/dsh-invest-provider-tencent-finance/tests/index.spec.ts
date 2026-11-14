@@ -7,22 +7,9 @@ import { describe, expect, it, vi } from 'vitest';
 import type { InvestHostCtx, VenueManifest } from 'dsh-invest';
 import { apply, inject, name } from '../src/index.ts';
 
-/** 一张只记账的注册表。 */
-function table<T>() {
-  const entries: T[] = [];
-  const retired = (): never => { throw new Error('旧注册表已退役，provider 必须走 ctx.invest'); };
-  return { entries, register: retired, registerFactory: retired };
-}
-
-/** 造一个替身宿主：invest 为静态面，湖/详情走 inject。 */
+/** 造一个替身宿主：只有 `ctx.invest` 与 `ctx.effect`（注册面已收敛到 manifest）。 */
 function host() {
   const manifests: VenueManifest[] = [];
-  const lake = table<Record<string, unknown>>();
-  const details = table<Record<string, unknown>>();
-  const registries = new Map<string, unknown>([
-    ['investLakeVenues', lake],
-    ['investDetails', details],
-  ]);
   const disposers: Array<() => void> = [];
   const ctx = {
     effect(callback: () => (() => void) | void) {
@@ -35,17 +22,8 @@ function host() {
         return () => { manifests.splice(0, manifests.length); };
       },
     },
-    inject(_deps: readonly string[], fn: (injected: { get(key: string): unknown; effect?: (cb: () => (() => void) | void) => unknown }) => void) {
-      fn({
-        get: (key: string) => registries.get(key),
-        effect: (callback: () => (() => void) | void) => {
-          const dispose = callback();
-          if (typeof dispose === 'function') disposers.push(dispose);
-        },
-      });
-    },
   } as unknown as InvestHostCtx;
-  return { ctx, manifests, lake, details, disposers };
+  return { ctx, manifests, disposers };
 }
 
 describe('apply', () => {
@@ -54,22 +32,18 @@ describe('apply', () => {
     expect(inject).toEqual(['invest']);
   });
 
-  it('注册 tencent 的 manifest（含湖切面）与详情 provider', () => {
+  it('注册 tencent 的 manifest（湖与详情都是切面）', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { ctx, manifests, lake, details, disposers } = host();
+    const { ctx, manifests, disposers } = host();
     apply(ctx);
 
     expect(manifests).toHaveLength(1);
     expect(manifests[0]!.id).toBe('tencent');
     expect(Object.keys(manifests[0]!.facets).sort()).toEqual(['catalog', 'detail', 'history', 'lake']);
-    expect(lake.entries).toHaveLength(0);
     expect(manifests[0]!.facets.lake).toBeDefined();
-    expect(details.entries).toHaveLength(0);
 
     for (const dispose of disposers) dispose();
     expect(manifests).toEqual([]);
-    expect(lake.entries).toEqual([]);
-    expect(details.entries).toEqual([]);
   });
 
   it('lake 切面造出 tencent/stock 驱动，caps 带交易日历', () => {
@@ -86,7 +60,7 @@ describe('apply', () => {
     expect(driver.kinds).toEqual(['trade']);
   });
 
-  it('没有旧的湖/详情服务时 manifest 照常注册', () => {
+  it('最小 ctx 下 apply 不抛，detail 随 manifest 注册', () => {
     const manifests: VenueManifest[] = [];
     const ctx = {
       effect(callback: () => (() => void) | void) { callback(); },
@@ -95,9 +69,6 @@ describe('apply', () => {
           manifests.push(...batch);
           return () => {};
         },
-      },
-      inject(_deps: readonly string[], fn: (injected: { get(): unknown }) => void) {
-        fn({ get: () => undefined });
       },
     } as unknown as InvestHostCtx;
     expect(() => apply(ctx)).not.toThrow();

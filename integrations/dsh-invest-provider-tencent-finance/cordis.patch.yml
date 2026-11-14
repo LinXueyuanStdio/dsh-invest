@@ -1,8 +1,8 @@
 # dsh-invest-provider-tencent-finance:把腾讯 A 股 / 指数行情注册进核心的微内核。
 #
-# 本包只有 host 半(没有浏览器半),注册两个面:
-#  · investSources    —— 公开 K 线 venue + A 股标的目录
-#  · investLakeVenues —— 日线历史采集驱动
+# 本包只有 host 半(没有浏览器半),只向 `ctx.invest.provideVenues` 注册一份
+# manifest,catalog(标的目录)、history(K 线)、lake(日线采集)与 detail(五档盘口)
+# 都是它的切面。
 #
 # 图表/自选都经核心的 `/dsh-invest/data/:venue/bars` 取数;湖走 `tencent/stock`。
 - insert:

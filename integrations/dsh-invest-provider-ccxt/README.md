@@ -29,7 +29,8 @@ CCXT 是有状态客户端(自己维护 markets、分页、节流),所以本包�
 - **全部注册,不做静态排除**:104 个全部进入注册尝试(5 curated + 99 长尾)。
   `binance` 与原生 `dsh-invest-provider-binance` 撞 venue id 时,注册表会拒绝那一条
   —— 这是**运行时让位**,不是从清单里删掉:没装原生插件时 ccxt 的 `binance` 照常可用。
-- **失败隔离**:一条源注册撞车只让那一条缺席,不会把同批其它源一起废掉。
+- **失败隔离**:每条源在自己的 `ctx.effect(() => ctx.invest.provideVenue(manifest))` 里注册;
+  一条撞车/校验失败只让那一条缺席(失败的那条不留下半条注册),不会把同批其它源一起废掉。
 - **能力来自 ccxt 元数据**:发现阶段会实例化每个交易所、读 `has` / `timeframes` /
   `requiredCredentials`(不联网)。长尾源的周期表是 ccxt 认的档位;`has.fetchOHLCV`
   为 false 的交易所仍然注册,但周期表是空的 —— 取数会被明确判成 not-covered。
@@ -70,7 +71,7 @@ CCXT 是有状态客户端(自己维护 markets、分页、节流),所以本包�
 
 ## 标的详情（盘口）
 
-本包通过 `investDetails` 注册一个 **`ccxt:depth`** provider，给「标的详情」的
+本包通过 manifest 的 `detail` 切面注册一个 **`ccxt:depth`** provider，给「标的详情」的
 `盘口` tab 供长尾加密交易所的五档：
 
 - **只提供 `depth`**：调用 ccxt unified `fetchOrderBook` 取五档。加密没有统一的

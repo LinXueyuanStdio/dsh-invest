@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { projectSource } from '../../../src/host/invest/project.ts';
+import { projectVenue } from '../../../src/host/invest/project.ts';
 import { InvestError } from '../../../src/shared/invest/errors.ts';
 import { sampleManifest } from '../../shared/invest/helpers.ts';
 import type { HistoryFacet } from '../../../src/shared/invest/manifest.ts';
@@ -13,15 +13,13 @@ function withHistory(patch: Partial<HistoryFacet>): ReturnType<typeof sampleMani
   return sampleManifest({ facets: { ...base.facets, history: { ...base.facets.history!, ...patch } } });
 }
 
-describe('projectSource', () => {
-  it('descriptor 来自 manifest，venue 的周期翻回 Vela', () => {
-    const reg = projectSource(sampleManifest());
-    expect(reg.descriptor.id).toBe('sse');
-    expect(reg.descriptor.label).toEqual({ zh: '上交所 ETF', en: 'SSE ETFs' });
-    expect(reg.venue?.id).toBe('sse');
-    expect(reg.venue?.timeframes).toEqual(['D', 'W', 'M']);
-    expect(reg.venue?.accepts?.('510050')).toBe(true);
-    expect(reg.venue?.accepts?.('000001')).toBe(false);
+describe('projectVenue', () => {
+  it('venue 的周期翻回 Vela，身份来自 manifest', () => {
+    const venue = projectVenue(sampleManifest());
+    expect(venue?.id).toBe('sse');
+    expect(venue?.timeframes).toEqual(['D', 'W', 'M']);
+    expect(venue?.accepts?.('510050')).toBe(true);
+    expect(venue?.accepts?.('000001')).toBe(false);
   });
   it('bars 适配器把 FeedQuery 翻成 HistoryQuery，再把 Bar 翻回 FeedBar', async () => {
     const seen: unknown[] = [];
@@ -31,7 +29,7 @@ describe('projectSource', () => {
         return { bars: [{ eventTime: epochMs(1000), open: 1, high: 2, low: 0.5, close: 1.5, volume: 7 }] };
       },
     });
-    const bars = await projectSource(m).venue!.bars!(
+    const bars = await projectVenue(m)!.bars!(
       { ticker: '510050', timeframe: 'D', from: 0, to: 2000, limit: 10 },
       { fetchJson: port.fetchJson },
     );
@@ -46,13 +44,13 @@ describe('projectSource', () => {
     const m = sampleManifest({
       facets: { ...base.facets, catalog: { caps: {}, list: async () => [{ ticker: '510050', description: '50ETF', type: 'etf' }] } },
     });
-    const rows = await projectSource(m).venue!.symbols!({ fetchJson: port.fetchJson });
+    const rows = await projectVenue(m)!.symbols!({ fetchJson: port.fetchJson });
     expect(rows[0]).toMatchObject({ ticker: '510050', description: '50ETF', type: 'etf', market: 'etf' });
     expect(rows[0]!.clock).toEqual(m.markets[0]!.clock);
   });
   it('分类器来自切面', () => {
     const m = withHistory({ classifyError: () => 'rate-limited' });
-    expect(projectSource(m).venue!.classifyError!(new Error('429'))).toBe('rate-limited');
+    expect(projectVenue(m)!.classifyError!(new Error('429'))).toBe('rate-limited');
   });
   it('caps.adjust 只有 qfq → 旧 Venue 默认请求 qfq（它没有 adjust 轴）', async () => {
     const base = sampleManifest();
@@ -67,7 +65,7 @@ describe('projectSource', () => {
         },
       },
     });
-    await projectSource(m).venue!.bars!(
+    await projectVenue(m)!.bars!(
       { ticker: '510050', timeframe: 'D', from: 0, to: 1, limit: 10 },
       { fetchJson: port.fetchJson },
     );
@@ -81,14 +79,14 @@ describe('projectSource', () => {
         history: { ...base.facets.history!, caps: { ...base.facets.history!.caps, markets: [] } },
       },
     });
-    expect(projectSource(m).venue?.bars).toBeUndefined();
-    expect(projectSource(m).venue?.symbols).toBeUndefined();
-    expect(projectSource(m).venue?.timeframes).toEqual([]);
+    expect(projectVenue(m)?.bars).toBeUndefined();
+    expect(projectVenue(m)?.symbols).toBeUndefined();
+    expect(projectVenue(m)?.timeframes).toEqual([]);
   });
   it('credentials 从旧 Venue.bars 透传到 history.fetch', async () => {
     const seen: Array<Readonly<Record<string, string>> | undefined> = [];
     const m = withHistory({ fetch: async (q) => { seen.push(q.credentials); return { bars: [] }; } });
-    await projectSource(m).venue!.bars!(
+    await projectVenue(m)!.bars!(
       { ticker: '510050', timeframe: 'D', from: 0, to: 1, limit: 10, credentials: { appKey: 'k' } },
       { fetchJson: port.fetchJson },
     );
@@ -98,7 +96,7 @@ describe('projectSource', () => {
   it('session 从旧 Venue.bars 透传到 history.fetch', async () => {
     const seen: Array<string | undefined> = [];
     const m = withHistory({ fetch: async (q) => { seen.push(q.session); return { bars: [] }; } });
-    await projectSource(m).venue!.bars!(
+    await projectVenue(m)!.bars!(
       { ticker: '510050', timeframe: 'D', from: 0, to: 1, limit: 10, session: 'extended' },
       { fetchJson: port.fetchJson },
     );
@@ -109,7 +107,7 @@ describe('projectSource', () => {
     const m = withHistory({
       fetch: async () => ({ bars: [{ eventTime: epochMs(1), open: 1, high: 1, low: 1, close: 1, amount: 7 }] }),
     });
-    const bars = await projectSource(m).venue!.bars!(
+    const bars = await projectVenue(m)!.bars!(
       { ticker: '510050', timeframe: 'D', from: 0, to: 1, limit: 10 },
       { fetchJson: port.fetchJson },
     );
@@ -129,7 +127,7 @@ describe('projectSource', () => {
         history: { ...base.facets.history!, fetch: async (q) => { seen.push(q.series); return { bars: [] }; } },
       },
     });
-    const venue = projectSource(manifest).venue!;
+    const venue = projectVenue(manifest)!;
     expect(venue.accepts!('BTC/USDT')).toBe(true);
     expect(venue.accepts!('BTC/USDT:USDT')).toBe(true);
     await venue.bars!({ ticker: 'BTC/USDT:USDT', timeframe: 'D', from: 0, to: 1, limit: 10 }, { fetchJson: port.fetchJson });
@@ -144,7 +142,7 @@ describe('projectSource', () => {
         { ...base.markets[0]!, family: 'perp', contract: { margin: 'linear', settle: 'USDT' }, symbols: { matches: () => true } },
       ],
     });
-    const venue = projectSource(manifest).venue!;
+    const venue = projectVenue(manifest)!;
     await expect(venue.bars!({ ticker: 'BTCUSDT', timeframe: 'D', from: 0, to: 1, limit: 10 }, { fetchJson: port.fetchJson }))
       .rejects.toMatchObject({ code: 'bad-args' });
   });
@@ -152,9 +150,9 @@ describe('projectSource', () => {
   it('时钟：全部一致才保留，否则省略', () => {
     const base = sampleManifest();
     const perp = { ...base.markets[0]!, family: 'perp' as const, contract: { margin: 'linear' as const, settle: 'USDT' } };
-    expect(projectSource(sampleManifest({ markets: [base.markets[0]!, perp] })).venue?.clock).toBeDefined();
+    expect(projectVenue(sampleManifest({ markets: [base.markets[0]!, perp] }))?.clock).toBeDefined();
     const different = { ...perp, clock: { timezone: 'UTC', sessions: [{ open: '00:00', close: '23:59' }] } };
-    expect(projectSource(sampleManifest({ markets: [base.markets[0]!, different] })).venue?.clock).toBeUndefined();
+    expect(projectVenue(sampleManifest({ markets: [base.markets[0]!, different] }))?.clock).toBeUndefined();
   });
 
   it('多市场目录合并：同 ticker 首行胜出，各带自己的时钟', async () => {
@@ -180,7 +178,7 @@ describe('projectSource', () => {
         history: base.facets.history!,
       },
     });
-    const rows = await projectSource(manifest).venue!.symbols!({ fetchJson: port.fetchJson });
+    const rows = await projectVenue(manifest)!.symbols!({ fetchJson: port.fetchJson });
     expect(rows.map((row) => row.ticker)).toEqual(['X', 'Y']);
     expect(rows[0]).toMatchObject({ description: 'spot-X', clock: spot.clock });
     expect(rows[1]!.clock).toEqual(perpClock);
@@ -197,7 +195,7 @@ describe('projectSource', () => {
         },
       },
     });
-    const venue = projectSource(manifest).venue!;
+    const venue = projectVenue(manifest)!;
     expect(venue.tickersRead).toBeTypeOf('function');
     expect(await venue.tickersRead!({ fetchJson: port.fetchJson })).toEqual({
       tickers: [{ ticker: 'X', price: 1 }],
@@ -207,7 +205,7 @@ describe('projectSource', () => {
 
   it('未知切面键拒绝', () => {
     const base = sampleManifest();
-    expect(() => projectSource(sampleManifest({ facets: { ...base.facets, orders: {} } as never }))).toThrow(/unsupported/);
+    expect(() => projectVenue(sampleManifest({ facets: { ...base.facets, orders: {} } as never }))).toThrow(/unsupported/);
   });
 });
 
@@ -224,7 +222,7 @@ describe('projectSource 的湖热读映射', () => {
         },
       },
     });
-    const lake = projectSource(m).venue!.lake!;
+    const lake = projectVenue(m)!.lake!;
     expect(lake.venue).toBe('sse');
     expect(lake.marketType).toBe('etf');
     expect(lake.ticker('510050')).toBe('510050');
@@ -245,11 +243,11 @@ describe('projectSource 的湖热读映射', () => {
         },
       },
     });
-    expect(projectSource(m).venue!.lake).toBeUndefined();
+    expect(projectVenue(m)!.lake).toBeUndefined();
   });
 });
 
-describe('projectSource 的逐标的时钟', () => {
+describe('projectVenue 的逐标的时钟', () => {
   it('MarketDecl.clocks 投影成 Venue.clockOf（后缀大小写/带点都认）', () => {
     const base = sampleManifest();
     const m = sampleManifest({
@@ -261,7 +259,7 @@ describe('projectSource 的逐标的时钟', () => {
         },
       }],
     });
-    const venue = projectSource(m).venue!;
+    const venue = projectVenue(m)!;
     expect(venue.clockOf!('700.HK')?.timezone).toBe('Asia/Hong_Kong');
     expect(venue.clockOf!('AAPL.US')?.timezone).toBe('America/New_York');
     expect(venue.clockOf!('510050')).toBeUndefined();

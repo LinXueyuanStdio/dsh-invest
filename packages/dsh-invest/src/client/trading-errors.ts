@@ -8,7 +8,15 @@
  * @module dsh-invest/client/trading-errors
  */
 
+import { DEFAULT_LOCALE, resolveText, type LocalizedText } from '../shared/locale.ts';
 import type { Translate } from './i18n.ts';
+
+/** 不经过字典的通用兜底文案（封闭码不属于任何交易所，也不该为它扩字典）。 */
+const GENERIC_TEXT: Record<string, LocalizedText> = {
+  'unauthorized': { zh: '该账户未授权：缺少 API 密钥或权限不足。', en: 'That account is unauthorized: missing API key or insufficient permission.' },
+  'venue-error': { zh: '交易所返回错误，稍后再试。', en: 'The venue returned an error; try again later.' },
+  'not-covered': { zh: '这个标的或市场不在当前数据源覆盖范围内。', en: 'This instrument or market is not covered by the current source.' },
+};
 
 /** host 错误码 → 字典 key。 */
 export const ERROR_KEYS: Record<string, string> = {
@@ -24,8 +32,8 @@ export const ERROR_KEYS: Record<string, string> = {
   'instrument-not-tradable': 'trading.error.instrumentNotTradable',
   'executor-missing': 'trading.error.executorMissing',
   'stale-revision': 'trading.error.staleRevision',
-  // 码本身带历史前缀(host 契约),界面文案按通用「未立即成交」翻。
-  'binance-order-not-filled': 'trading.error.orderNotFilled',
+  // 交易所无关的封闭码：provider 把「缺密钥 / 拒单 / 上游错误」折成这三类。
+  'rejected': 'trading.error.orderNotFilled',
   'approval-rejected': 'trading.error.approvalRejected',
   'slug-taken': 'trading.error.slugTaken',
   'account-not-in-strategy': 'trading.error.accountNotInStrategy',
@@ -64,5 +72,8 @@ export function messageOf(error: unknown, t: Translate): string {
    */
   const coded = typeof code === 'string' && code !== '' ? ERROR_KEYS[code] : undefined;
   const key = coded ?? ERROR_KEYS[raw.trim()];
-  return key === undefined ? raw : t(key);
+  if (key !== undefined) return t(key);
+  // 封闭码的通用文案不依赖字典：字典加键是另一条改动线，而这是交易所无关的兜底。
+  const generic = typeof code === 'string' && code !== '' ? GENERIC_TEXT[code] : undefined;
+  return generic === undefined ? raw : resolveText(generic, t.locale ?? DEFAULT_LOCALE);
 }

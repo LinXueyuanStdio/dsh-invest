@@ -37,13 +37,19 @@ pnpm add dsh-invest-provider-fmp
 
 ## API Key(本包与其它 provider 的唯一差别)
 
-FMP 的每个端点都要 Key。三种给法,优先级从高到低:
+FMP 的每个端点都要 Key。manifest 声明了 `requiresApiKey: true`,所以宿主会按
+**工作区**把交易所连接凭据放进 `history.fetch` 的 `q.credentials`;这是第一优先级:
 
 | 方式 | 怎么配 | 适合 |
 |---|---|---|
+| 工作区凭据(最高) | `q.credentials['FMP_API_KEY']`(也认 `apiKey`);由宿主按 `requiresApiKey` 查交易所连接 | 正常用法 |
 | 明文 `apiKey` | 插件配置里的 `apiKey`(`role('secret')`,设置页是密码框) | 没有凭据服务的部署、临时调试 |
 | 凭据引用 `apiKeyEnv` | 插件配置里的 `apiKeyEnv`,**默认 `FMP_API_KEY`**;值由宿主 `ctx.credentials` 持有 | 正常用法 |
-| 启动环境 | 启动 dsh 的进程里有同名环境变量 | CI / e2e / 容器 |
+| 启动环境 | 启动 dsh 的进程里有同名环境变量 | CI / e2e / 容器(**只在上面都读不到时兜底**) |
+
+> **核心缺口(2026-11)**:`DetailQuery` 还没有 `credentials` 字段,所以「简况 / 资讯」
+> 两个 detail section 目前只能走配置/凭据域/环境(与行情同一组 Key),拿不到
+> `q.credentials`。等核心补上后本包会直接透传;行情侧已经优先用工作区凭据。
 
 ```bash
 # 启动环境(与 e2e 用的同一条路径)
@@ -172,7 +178,8 @@ manifest 不会跟着变:打开开关后,周期菜单要**重新加载插件**�
 
 ## 契约
 
-三条注册面,各自动态注入、各自失败开放:
+实现上仍是三个面（取数 / 湖 / 详情），注册时是**一份 manifest 的三个切面**
+（`history` / `lake` / `detail`），各自失败开放：
 
 ```ts
 // 行情 / 目录
@@ -203,19 +210,17 @@ interface DetailProvider {
 }
 ```
 
-插件通过核心的注册表登记它们:
+插件只向 `ctx.invest.provideVenues` 注册一份 manifest:
 
 ```ts
-ctx.inject(['investSources'], (injected) => {
-  injected.get('investSources').register({ descriptor, venue });
-});
-ctx.inject(['investLakeVenues'], (injected) => {
-  injected.get('investLakeVenues').register((http) => createFmpDriver(http, { auth }));
-});
-ctx.inject(['investDetails'], (injected) => {
-  injected.get('investDetails').register(fmpDetailProvider({ auth }));
-});
+ctx.effect(
+  () => ctx.invest.provideVenues(fmpManifests({ auth, intraday })),
+  'fmp:venues',
+);
 ```
+
+`catalog` / `history` / `lake` / `detail` 都是这份 manifest 的切面 —— 没有第二张
+注册表。注册包在 `ctx.effect` 里，卸载与失败回滚都由它管。
 
 `dsh-invest` 只在 `peerDependencies`——**绝不**进 `dependencies`,否则 profile 里会装出
 第二份核心(两份注册表、两套状态)。`@deepseek-ai/schemastery` 是 `Config` 的运行时

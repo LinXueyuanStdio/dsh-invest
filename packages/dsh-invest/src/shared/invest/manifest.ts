@@ -71,6 +71,8 @@ export interface MarketDecl {
   readonly symbols: SymbolGrammar;
   /** 市场级时钟；缺省 = 连续市场。 */
   readonly clock?: VenueClock;
+  /** 最小价格/数量变动；纯数据，给下单与图表刻度用。 */
+  readonly tick?: { readonly price: number; readonly amount: number };
   /**
    * 按标的后缀分派的时钟（长桥的 `.HK` / `.US` / `.SG`）。
    *
@@ -340,6 +342,8 @@ export interface VenueManifest {
   readonly description?: LocalizedText;
   readonly icon?: PluginIcon;
   readonly links?: readonly PluginLink[];
+  /** 这条源是否需要宿主按工作区注入凭据（`HistoryQuery.credentials`）。 */
+  readonly requiresApiKey?: boolean;
   /** 展示/筛股用；与 `markets[].family` 不是同一个轴。 */
   readonly assetClass?: 'crypto' | 'equity' | 'etf' | 'fund' | 'index' | 'bond'
     | 'convertible' | 'future' | 'option' | 'fx' | 'macro';

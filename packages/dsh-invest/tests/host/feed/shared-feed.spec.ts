@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { createSharedFeed } from '../../../src/host/feed/shared-feed.ts';
+import { createFlightLedger } from '../../../src/host/feed/flight.ts';
 import { lakeStats } from '../../../src/host/feed/lake-stats.ts';
 import { FeedError } from '../../../src/host/feed/index.ts';
 import type { FeedBar, FeedQuery, HostFeed, Venue } from '../../../src/host/feed/index.ts';
@@ -52,6 +53,46 @@ describe('shared feed', () => {
     expect(calls).toHaveLength(2);
   });
 
+  it('窗口缓存有上限：超过上限后旧键被淘汰，不会无限增长', async () => {
+    let now = 10_000;
+    let calls = 0;
+    const inner = {
+      bars: async () => {
+        calls += 1;
+        return { bars: [{ time: 60_000, open: 1, high: 2, low: 1, close: 1.5 }], asOf: 1_000 };
+      },
+      symbols: async () => ({ symbols: [], asOf: 0 }),
+      venues: [VENUE],
+    } as unknown as HostFeed;
+    const feed = createSharedFeed({ inner, lake: () => undefined, now: () => now, maxWindows: 2 });
+    await feed.bars({ ...QUERY, from: 0, to: 60_000, limit: 2 });
+    await feed.bars({ ...QUERY, from: 60_000, to: 120_000, limit: 2 });
+    await feed.bars({ ...QUERY, from: 120_000, to: 180_000, limit: 2 });
+    expect(calls).toBe(3);
+
+    now += 6_000;
+    // 第一个窗口已经被挤出去：它必须重新回源，而不是假装还缓存着。
+    await feed.bars({ ...QUERY, from: 0, to: 60_000, limit: 2 });
+    expect(calls).toBe(4);
+  });
+
+  it('负缓存也有上限：更旧的失败被淘汰后重试会重新回源', async () => {
+    let now = 10_000;
+    let calls = 0;
+    const inner = {
+      bars: async () => { calls += 1; throw new FeedError('upstream-error', 'ETIMEDOUT'); },
+      symbols: async () => ({ symbols: [], asOf: 0 }),
+      venues: [VENUE],
+    } as unknown as HostFeed;
+    const feed = createSharedFeed({ inner, lake: () => undefined, now: () => now, maxFailures: 1 });
+    await expect(feed.bars({ ...QUERY, from: 0, to: 60_000, limit: 2 })).rejects.toThrow();
+    await expect(feed.bars({ ...QUERY, from: 60_000, to: 120_000, limit: 2 })).rejects.toThrow();
+    expect(calls).toBe(2);
+    // 第一次的失败已被挤出负缓存，因此这一读重新回源（而不是直接重抛旧错误）。
+    await expect(feed.bars({ ...QUERY, from: 0, to: 60_000, limit: 2 })).rejects.toThrow();
+    expect(calls).toBe(3);
+  });
+
   it('已收盘的窗口优先读湖,不打上游', async () => {
     const { calls, inner } = fakeInner();
     const recorded: unknown[] = [];
@@ -67,21 +108,25 @@ describe('shared feed', () => {
     expect(calls).toHaveLength(0);
   });
 
-  it('形成中的那根不写湖', async () => {
+  it('读路径只 touch 冷段，不写湖：已收盘的 bar 也不 record', async () => {
     const { inner } = fakeInner([
       { time: 60_000, open: 1, high: 1, low: 1, close: 1 },
       { time: 120_000, open: 1, high: 1, low: 1, close: 2 },
     ]);
     const recorded: Array<{ eventTime: number }> = [];
+    let touched = 0;
     const lake = {
       ensure: async () => ({ complete: false, missing: [] }),
       readSeries: async () => [],
       coverage: async () => undefined,
       record: async (_key: unknown, bars: readonly { eventTime: number }[]) => { recorded.push(...bars); },
+      touch: async () => { touched += 1; },
     };
     const feed = createSharedFeed({ inner, lake: () => lake as never, now: () => 120_500 });
     await feed.bars({ ...QUERY, limit: 2 });
-    expect(recorded.map((bar) => bar.eventTime)).toEqual([60_000]);
+    // 写湖是采集驱动的职责：一次普通查询不能顺手改盘。
+    expect(recorded).toEqual([]);
+    expect(touched).toBe(1);
   });
 
   it('实时尾巴在,就不为那一根打上游', async () => {
@@ -147,7 +192,32 @@ describe('湖里的数据不完整时', () => {
     // 只补一次,而且只补缺口那一窗(从第三根开始),不是整段。
     expect(calls).toHaveLength(1);
     expect(calls[0]?.from).toBe(180_000);
-    expect(written).toHaveLength(10);
+    // 补到的那几段也不写回冷段：读路径没有写盘职责。
+    expect(written).toEqual([]);
+  });
+
+  it('湖有数据但某段补取失败：保留盘上那份并标 stale', async () => {
+    const lakeRows = Array.from({ length: 2 }, (_, index) => ({
+      eventTime: 60_000 + index * 60_000,
+      open: 1, high: 1, low: 1, close: 1,
+    }));
+    const inner = {
+      bars: async () => { throw new FeedError('upstream-error', '补取失败'); },
+      symbols: async () => ({ symbols: [], asOf: 0 }),
+      venues: [VENUE],
+    } as unknown as HostFeed;
+    const lake = {
+      ensure: async () => ({ complete: false, missing: [] }),
+      readSeries: async () => lakeRows,
+      coverage: async () => undefined,
+      record: async () => undefined,
+      touch: async () => undefined,
+    };
+    const feed = createSharedFeed({ inner, lake: () => lake as never, now: () => 700_000 });
+    const result = await feed.bars({ ...QUERY, from: 60_000, to: 660_000, limit: 10 });
+    expect(result.stale).toBe(true);
+    // 盘上那两根仍然可用：旧数据不是错数据。
+    expect(result.bars.map((bar) => bar.time)).toEqual([60_000, 120_000]);
   });
 
   it('盘上够、只差形成中的那一根时打一次上游补尾巴', async () => {
@@ -241,6 +311,25 @@ describe('湖命中率', () => {
 });
 
 describe('shared feed 的 venue 元数据透传', () => {
+  it('单飞账本与统计原样转出内层（Router 的 singleFlight 依赖它）', async () => {
+    const ledger = createFlightLedger();
+    const { inner } = fakeInner([{ time: 60_000, open: 1, high: 1, low: 1, close: 1 }]);
+    const withFlights = {
+      ...inner,
+      fly: <T>(key: string, work: () => Promise<T>) => ledger.run(key, work),
+      flightStats: () => ledger.stats(),
+    } as unknown as HostFeed;
+    const feed = createSharedFeed({ inner: withFlights, lake: () => undefined });
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const first = feed.fly!('k', async () => { await gate; return 1; });
+    const second = feed.fly!('k', async () => { await gate; return 2; });
+    expect(second.joined).toBe(true);
+    release();
+    await expect(Promise.all([first.promise, second.promise])).resolves.toEqual([1, 1]);
+    expect(feed.flightStats!()).toMatchObject({ joined: 1 });
+  });
+
   it('inner 有 calendar 时外层有；没有时外层没有', async () => {
     const { inner } = fakeInner();
     const withCalendar = {
@@ -352,6 +441,39 @@ describe('共享层的冷段覆盖（只读湖、不写盘）', () => {
     });
     expect(innerCalls).toBe(0);
     expect(recorded).toBe(0);
+  });
+
+  it('有交易所日历时按交易日算覆盖：跨周末不算缺口', async () => {
+    const FRIDAY = Date.UTC(2025, 2, 28);
+    const MONDAY = Date.UTC(2025, 2, 31);
+    const hours = (day: number, from: number, to: number) => [day + from * 3_600_000, day + to * 3_600_000] as const;
+    const inner = {
+      bars: async () => ({ bars: [], asOf: 1 }),
+      symbols: async () => ({ symbols: [], asOf: 0 }),
+      venues: [VENUE],
+      calendar: async (_venue: string, _ticker: string, range: { from: number; to: number }) => ({
+        windows: [
+          hours(FRIDAY, 1.5, 3.5), hours(FRIDAY, 5, 7),
+          hours(MONDAY, 1.5, 3.5), hours(MONDAY, 5, 7),
+        ].filter(([from, to]) => to > range.from && from < range.to),
+      }),
+    } as unknown as HostFeed;
+    const lake = {
+      ensure: async () => ({ complete: true, missing: [] }),
+      readSeries: async () => [
+        { eventTime: FRIDAY, open: 1, high: 1, low: 1, close: 1 },
+        { eventTime: MONDAY, open: 1, high: 1, low: 1, close: 1 },
+      ],
+      coverage: async () => undefined,
+      record: async () => undefined,
+      touch: async () => undefined,
+    };
+    const feed = createSharedFeed({ inner, lake: () => lake as never, now: () => Date.UTC(2025, 3, 3) });
+    const result = await feed.coverage!({
+      venue: 'binance', ticker: 'BTCUSDT', timeframe: 'D', from: FRIDAY, to: MONDAY + 86_400_000,
+    });
+    expect(result.complete).toBe(true);
+    expect(result.gaps).toEqual([]);
   });
 
   it('没有湖（或 venue 没有湖映射）时报零覆盖，而不是抛出', async () => {

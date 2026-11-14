@@ -171,7 +171,7 @@
   <b>当前实现口径（2026-11）</b>
   <p>本文的 M4 传输层仍是<strong>目标设计</strong>：实现按明确约束不引入 Typert Remote，
   浏览器行情走 <code>/dsh-invest/stream</code> 的 Hub 通道（topic / slot / pump 已落地），
-  journal / snapshot 与「一个页面一条 WS」尚未实现。读 Remote 相关章节时请按设计目标理解，
+  journal / snapshot 仍是目标设计。「一个页面一条 WS」已实现：<code>client/chart/market-stream.ts</code> 每个页面一条 socket、订阅在帧里用 <code>id</code> 多路复用；宿主侧 Hub 按 <code>(workspace, venue, connKey)</code> 聚合上游，不是每页面/每格一条。读 Remote 相关章节时请按设计目标理解，
   不要把本文当成现状。</p>
 </div>
 
@@ -3116,7 +3116,7 @@ Fincept 的 <code>start_ws</code> 在重拉时把 <code>hub_pairs_</code> 重新
 <table>
   <thead><tr><th>层</th><th>代码</th><th>键</th><th>解决什么重复</th><th>证据</th></tr></thead>
   <tbody>
-    <tr><td class="nw">页面</td><td><code>client/chart/market-stream.ts</code></td><td>页面内订阅 id</td><td>一个页面一条 WS，而不是每格一条</td><td><span class="ref">client/chart/market-stream.ts:1-6</span></td></tr>
+    <tr><td class="nw">页面</td><td><code>client/chart/market-stream.ts</code></td><td>页面内订阅 id</td><td>浏览器一个页面一条 WS（已实现，而不是每格一条）；宿主上游按 <code>(workspace, venue, connKey)</code> 聚合</td><td><span class="ref">client/chart/market-stream.ts:1-6</span></td></tr>
     <tr><td class="nw">宿主 Hub</td><td><code>host/feed/market-stream.ts</code></td><td>root + venue + ticker + tf + session</td><td>跨页面/跨单元格的同一条序列只建一条上游</td><td><span class="ref">:108, :143-198</span></td></tr>
     <tr><td class="nw">序列注册表</td><td><code>host/feed/live-registry.ts</code></td><td>同上</td><td>浏览器推送与盯盘/Run 喂价共用一条上游；30s 宽限</td><td><span class="ref">:92-120</span></td></tr>
     <tr><td class="nw">传输</td><td><code>host/feed/live.ts</code> + <code>pool.ts</code></td><td>单流：每条订阅；合并流：venue</td><td>同一 venue 的多条频道共用一个 socket、一条重连链</td><td><span class="ref">live.ts:308-320</span>、<span class="ref">pool.ts:149, 305</span></td></tr>
@@ -3262,7 +3262,7 @@ const release = (client: Client, id: string): void =&gt; {
   <b>为什么不在浏览器里做 SharedWorker</b>
   <p>SharedWorker / BroadcastChannel 可以让多个标签页共用一条到宿主的 WS，但它把生命周期、
   调试、Safari 兼容性和 HMR 都变复杂；而它省下的是<strong>回环连接</strong>，不是交易所连接。
-  稀缺资源在宿主那一侧，所以本仓库的选择是：一个页面一条 WS，宿主做广播池。
+  稀缺资源在宿主那一侧，所以本仓库的选择是：浏览器一个页面一条 WS（已实现），宿主做广播池；宿主侧的上游按 <code>(workspace, venue, connKey)</code> 聚合（<span class="ref">host/invest/hub/index.ts</span>），既不是每页面一条，也不是粗口径的「每 venue 一条」——同一个 venue 的不同 <code>connKey</code> 不能共用连接。
   如果将来页面数真的把宿主连接数推高，再加浏览器侧多路复用，宿主协议不用改 ——
   因为帧里已经有 <code>id</code>，多路复用的语义已经在了。</p>
 </div>

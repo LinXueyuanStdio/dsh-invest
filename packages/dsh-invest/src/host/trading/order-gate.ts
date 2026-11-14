@@ -73,6 +73,10 @@ export interface OrderGateDeps {
 }
 
 /** 失败。 */
+const EXECUTION_ERROR_CODES: ReadonlySet<string> = new Set([
+  'unauthorized', 'not-covered', 'rejected', 'venue-error', 'unknown',
+]);
+
 function failure(code: string, message: string): OrderResult {
   return { ok: false, code, message };
 }
@@ -251,19 +255,27 @@ export function createOrderGate(deps: OrderGateDeps) {
       try {
         outcome = await deps.executor.place(input.intent, input.account);
       } catch (error) {
-        const code = error instanceof Error ? error.message : 'execution-failed';
+        const message = error instanceof Error ? error.message : 'execution-failed';
+        /*
+         * 执行面错误码是封闭集合（unauthorized / not-covered / rejected /
+         * venue-error / unknown）。provider 把私有串放在 message 里、封闭码放在
+         * `error.code`；这里优先读 code，不能拿 message 当码 —— 否则客户端会
+         * 收到 `binance-credentials-missing` 这种第二套码表。
+         */
+        const raw = (error as { readonly code?: unknown } | null)?.code;
+        const closed = typeof raw === 'string' && EXECUTION_ERROR_CODES.has(raw) ? raw : undefined;
         /*
          * 网络层失败不等于交易所拒绝：请求可能已经到了交易所。把它记成 unknown，
          * 保留 clientOrderId，重启/重试时先对账，绝不自动重发。
          */
-        if (/fetch failed|network|timeout|timed out|econn|etimedout|aborted|socket/i.test(code)) {
-          await deps.journal.append('transactions', { type: 'order-unknown', intent: input.intent, error: code });
+        if (/fetch failed|network|timeout|timed out|econn|etimedout|aborted|socket/i.test(message)) {
+          await deps.journal.append('transactions', { type: 'order-unknown', intent: input.intent, error: message });
           unknowns.add(input.intent.clientOrderId);
           await audit('order_unknown', input, verdict);
-          return failure('order-unknown', code);
+          return failure('order-unknown', message);
         }
         await audit('order_rejected', input, verdict);
-        return failure(code, code);
+        return failure(closed ?? message, message);
       }
       const resting = restingOrderOf(outcome);
       if (resting !== undefined) {

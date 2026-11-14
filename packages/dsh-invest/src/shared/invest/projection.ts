@@ -41,6 +41,8 @@ export interface MarketInfo {
   readonly contract?: ContractSpec;
   readonly display: LocalizedText;
   readonly clock?: VenueClock;
+  /** 最小价格/数量变动。 */
+  readonly tick?: { readonly price: number; readonly amount: number };
 }
 
 /** 能力投影。七个切面都有各自的 caps，Router / UI 不必再问 provider。 */
@@ -93,6 +95,7 @@ export function projectVenueInfo(manifest: VenueManifest): VenueInfo {
     ...(decl.contract === undefined ? {} : { contract: decl.contract }),
     display: decl.display,
     ...(decl.clock === undefined ? {} : { clock: decl.clock }),
+    ...(decl.tick === undefined ? {} : { tick: { ...decl.tick } }),
   }));
   const marketKeys = markets.map((one) => one.market);
   const caps: VenueCaps = {

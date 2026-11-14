@@ -143,7 +143,9 @@ export function tencentHistoryFacet(baseUrl: string = BASE_URL): HistoryFacet {
       const timeframe = q.series.timeframe;
       const limit = q.limit ?? MAX_LIMIT;
       const from = q.from ?? 0;
-      const to = q.to ?? Number.MAX_SAFE_INTEGER;
+      // 缺 `to` 表示「到此刻为止」。用 MAX_SAFE_INTEGER 会让日期格式化成
+      // `+275760-09-13`(甚至 RangeError),上游直接拒。
+      const to = q.to ?? Date.now();
 
       let url: string;
       const minute = MINUTE_PERIODS[timeframe];

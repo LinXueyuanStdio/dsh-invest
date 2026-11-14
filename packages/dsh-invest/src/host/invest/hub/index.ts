@@ -99,24 +99,48 @@ export function createInvestHub(options: InvestHubOptions): InvestHub {
 
   /** 帧泵结束后的退避；同一 slotKey 已有待执行的链就直接返回。 */
   const retryLater = (slotKey: string): void => {
-    if (disposed || slots.refs(slotKey) <= 0) return;
+    if (disposed || slots.refs(slotKey) <= 0) {
+      // 放弃重连：没有人再要这条连接，retrying 不能永远留在账上。
+      retries.delete(slotKey);
+      return;
+    }
     pool.status('retrying', new Set(slots.topicKeys(slotKey)));
     const state = retries.get(slotKey) ?? { attempt: 0 };
     if (state.cancel !== undefined) return;
     const delay = Math.min(30_000, 1_000 * 2 ** state.attempt);
     state.cancel = options.schedule(() => {
       state.cancel = undefined;
-      if (disposed || slots.refs(slotKey) <= 0) return;
+      if (disposed || slots.refs(slotKey) <= 0) {
+        retries.delete(slotKey);
+        return;
+      }
       void slots.reconnect(slotKey).then((driver) => {
-        if (driver !== undefined) reconnects += 1;
+        // 成功或「slot 已经不在了」都意味着这条退避链结束。
+        retries.delete(slotKey);
+        if (driver === undefined) return;
+        reconnects += 1;
         state.attempt = 0;
         pool.status('live', new Set(slots.topicKeys(slotKey)));
       }).catch(() => {
         state.attempt += 1;
+        if (disposed || slots.refs(slotKey) <= 0) {
+          retries.delete(slotKey);
+          return;
+        }
         retryLater(slotKey);
       });
     }, delay);
     retries.set(slotKey, state);
+  };
+
+  /** venue 卸载时清掉它的全部待重连链；定时器也要取消。 */
+  const dropRetriesFor = (venue: string): void => {
+    for (const [slotKey, state] of [...retries]) {
+      // slotKey = `<workspace>\0<venue>\0<connKey>`。
+      if (slotKey.split('\u0000')[1] !== venue) continue;
+      state.cancel?.();
+      retries.delete(slotKey);
+    }
   };
 
   return {
@@ -196,20 +220,24 @@ export function createInvestHub(options: InvestHubOptions): InvestHub {
     stats() {
       const topics = pool.stats();
       const list = slots.stats();
+      const counters = pool.counters();
       return {
         topics,
         slots: list,
         upstreams: list.filter((slot) => slot.refs > 0).length,
         retrying: retries.size,
         reconnects,
-        coalesced: pool.counters().coalesced,
-        dropped: topics.reduce((sum, topic) => sum + topic.dropped, 0),
+        coalesced: counters.coalesced,
+        dropped: counters.dropped,
       };
     },
 
     async releaseVenue(venue) {
       const keys = await slots.closeVenue(venue);
-      if (keys.length > 0) pool.status('down', new Set(keys));
+      // 先摘 topic（发 down、清 sink）再清退避链：顺序反过来会让释放期间新排的
+      // 一条重连在「已卸载」之后仍然活着。
+      if (keys.length > 0) pool.drop(keys);
+      dropRetriesFor(venue);
       const prefix = `${venue}\u0000`;
       for (const key of [...facets.keys()]) {
         if (key.startsWith(prefix)) facets.delete(key);

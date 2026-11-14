@@ -23,6 +23,7 @@ import type {
 } from 'dsh-invest';
 import { binanceSymbol } from './binance-rest.ts';
 import { paperInstrumentIdOf, paperMatchBar, paperPriceOf, paperSizeOrder, paperVenueOf } from './binance-paper-shared.ts';
+import { executionError, paperExecutionError } from './execution-error.ts';
 
 /** 一个现货持仓（只做多）。 */
 interface SpotPositionState {
@@ -71,7 +72,7 @@ function finite(value: unknown): value is number {
 }
 
 function parseState(raw: unknown): { book: SpotRunBook; marks: Map<string, number> } {
-  const fail = (): never => { throw new Error('binance-paper-state-corrupt'); };
+  const fail = (): never => { throw executionError('venue-error', 'binance-paper-state-corrupt'); };
   if (typeof raw !== 'object' || raw === null) return fail();
   const value = raw as Record<string, unknown>;
   const cash = value['cash'];
@@ -257,26 +258,26 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
         if (bar === undefined) {
           // 本地没有这个标的的 bar 时，限价/参考价仍然足以成交；不因为没有湖数据拒单。
           const reference = paperPriceOf(intent);
-          if (!Number.isFinite(reference) || reference <= 0) throw new Error('binance-paper-price-required');
+          if (!Number.isFinite(reference) || reference <= 0) throw executionError('rejected', 'binance-paper-price-required');
           return applyFill(bookOf(account, intent.runId), intent, reference, now());
         }
         const matched = paperMatchBar(intent, bar);
-        if ('error' in matched) throw new Error(matched.error);
+        if ('error' in matched) throw paperExecutionError(matched.error);
         price = matched.price;
         const instrument = await data.instrument(options.venue, 'spot', intent.instrumentId);
         const sized = paperSizeOrder(instrument, intent.qty, price);
-        if ('error' in sized) throw new Error(sized.error);
+        if ('error' in sized) throw paperExecutionError(sized.error);
         const adjusted: OrderIntent = sized.qty === intent.qty && sized.price === price
           ? intent
           : { ...intent, qty: sized.qty, ...(intent.type === 'limit' ? { limitPrice: sized.price } : { referencePrice: sized.price }) };
         return applyFill(bookOf(account, adjusted.runId), adjusted, sized.price, now());
       }
       if (!Number.isFinite(paperPriceOf(intent)) || paperPriceOf(intent) <= 0) {
-        throw new Error('binance-paper-price-required');
+        throw executionError('rejected', 'binance-paper-price-required');
       }
       price = paperPriceOf(intent);
       const book = bookOf(account, intent.runId);
-      if (!Number.isFinite(intent.qty) || intent.qty <= 0) throw new Error('binance-paper-qty-invalid');
+      if (!Number.isFinite(intent.qty) || intent.qty <= 0) throw executionError('rejected', 'binance-paper-qty-invalid');
       return applyFill(book, intent, price, now());
     },
 

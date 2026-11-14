@@ -17,6 +17,7 @@ import {
 } from '../src/host/binance-coinm.ts';
 import type { BinanceFetch, BinanceFetchResponse } from '../src/host/binance-rest.ts';
 import type { TradingAccount } from '../../../packages/dsh-invest/src/shared/trading/index.ts';
+import { expectExecutionFailure } from './helpers.ts';
 
 function account(mode: TradingAccount['mode'] = 'testnet'): TradingAccount {
   return {
@@ -158,8 +159,7 @@ describe('Binance COIN-M 永续执行器', () => {
 
   it('明确拒绝条件单,不把 stopPrice 丢掉当普通限价单发', async () => {
     const executor = createBinanceCoinmExecutor({ env: testnetCreds, fetch: async () => reply({}) });
-    await expect(executor.place({ ...intent, stopPrice: 59_000 }, account('testnet')))
-      .rejects.toThrow('binance-coinm-conditional-unsupported');
+    await expectExecutionFailure(executor.place({ ...intent, stopPrice: 59_000 }, account('testnet')), 'not-covered', 'binance-coinm-conditional-unsupported');
   });
 
   it('账户快照读 /dapi/v1/account 的 assets[] 与 positions[],并结合 positionRisk', async () => {
@@ -290,8 +290,19 @@ describe('Binance COIN-M 永续执行器', () => {
 
   it('快照与挂单需要凭据', async () => {
     const executor = createBinanceCoinmExecutor({ env: {}, fetch: async () => reply({}) });
-    await expect(executor.snapshot?.(account('testnet'))).rejects.toThrow('binance-credentials-missing');
-    await expect(executor.openOrders?.(account('testnet'))).rejects.toThrow('binance-credentials-missing');
-    await expect(executor.cancel?.(account('testnet'), 'c1')).rejects.toThrow('binance-credentials-missing');
+    await expectExecutionFailure(executor.snapshot?.(account('testnet')), 'unauthorized', 'binance-credentials-missing');
+    await expectExecutionFailure(executor.openOrders?.(account('testnet')), 'unauthorized', 'binance-credentials-missing');
+    await expectExecutionFailure(executor.cancel?.(account('testnet'), 'c1'), 'unauthorized', 'binance-credentials-missing');
+  });
+});
+
+describe('执行面封闭码', () => {
+  it('空 symbol 映射到 not-covered（私有串留在 message）', async () => {
+    const executor = createBinanceCoinmExecutor({ env: testnetCreds, fetch: async () => reply({}) });
+    await expectExecutionFailure(
+      executor.place({ ...intent, instrumentId: '' }, account('testnet')),
+      'not-covered',
+      'binance-coinm-symbol-missing',
+    );
   });
 });

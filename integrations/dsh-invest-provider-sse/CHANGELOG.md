@@ -1,5 +1,7 @@
 # Changelog
 
+> **历史迁移说明**：下文提到的五个旧注册面（`investSources` / `investExecutors` / `investExchanges` / `investLakeVenues` / `investDetails`）**已删除**（M5），现为 `ctx.invest.provideVenues` + manifest 切面；条目保留以记录当时版本。
+
 ## Unreleased
 
 - 增加 `locale/en.json` 与 `locale/zh.json`:插件页「包含的组件」里这一行的开关标题与
@@ -10,7 +12,7 @@
 
 ## 0.1.0
 
-- 首个版本：向核心 `investSources` 注册 venue `sse`（上交所场内 ETF）。
+- 首个版本：向核心 `investSources`（已删除） 注册 venue `sse`（上交所场内 ETF）。
 - 目录：`commonQuery.do` 的「ETF 基金列表」分页（一页 100 条，串行读完），
   `type: etf`，只收沪市 ETF 代码段。
 - K 线：`yunhq` 的 `dayk` 日线，`D / W / M`；周/月由日线按 ISO 周与自然月聚合。

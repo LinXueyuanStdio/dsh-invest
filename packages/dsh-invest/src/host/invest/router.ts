@@ -29,11 +29,12 @@ import type {
   VenueSymbol,
 } from '../feed/index.ts';
 import { DEFAULT_LIMIT, FeedError, MAX_LIMIT, timeframeMs } from '../feed/index.ts';
-import { barGaps, type BarGap } from '../feed/gaps.ts';
+import { barGaps, calendarGaps, type BarGap } from '../feed/gaps.ts';
 import { describeError } from '../../shared/errors.ts';
 import { createFlightLedger } from '../feed/flight.ts';
 import type { InvestDirectory } from './directory.ts';
 import {
+  marketOfKey,
   parseInstrument,
   type ContractSpec,
   type MarketFamily,
@@ -202,7 +203,11 @@ export interface InvestRouter {
   /** 冷段（湖）覆盖；不触发上游。 */
   coverage(q: CoverageRequest): Promise<DataResult<CoverageData>>;
   /** 走 Hub 订阅 bars；`signal` 取消即停。 */
-  open(q: { readonly instrument: string; readonly timeframe: string }, sink: TopicSink<unknown>, signal?: AbortSignal): Promise<DataResult<OpenData>>;
+  open(
+    q: { readonly instrument: string; readonly timeframe: string; readonly workspace?: string },
+    sink: TopicSink<unknown>,
+    signal?: AbortSignal,
+  ): Promise<DataResult<OpenData>>;
   /** 命中计数的快照。 */
   stats(): RouterStats;
 }
@@ -304,13 +309,17 @@ function sourceOf(sources: FeedSources | undefined): DataFrameSource {
  * 只在两端都给了、而且 `limit` 没有主动截断时才断言完整性：`limit` 小于区间
  * 期望根数时，返回的头部本来就会被切掉，那不是「缺数据」。未来时段也不算缺口
  * —— 没发生的那几根不是丢了。
+ *
+ * 有交易所日历时改按开市窗口算（周末/休市不是缺口）；`feed.calendar` 缺席或
+ * 失败时退回纯时间轴口径。
  */
-function gapsOf(
+async function gapsOf(
+  feed: HostFeed,
   resolved: ResolvedSeries,
   q: SeriesQuery,
   bars: readonly FeedBar[],
   at: number,
-): readonly BarGap[] | undefined {
+): Promise<readonly BarGap[] | undefined> {
   if (q.from === undefined || q.to === undefined) return undefined;
   const end = Math.min(q.to, at);
   if (end < q.from) return undefined;
@@ -328,43 +337,19 @@ function gapsOf(
     .map((bar) => bar.time)
     .filter((time) => time >= q.from! && time <= end)
     .sort((left, right) => left - right);
+  if (feed.calendar !== undefined) {
+    try {
+      const calendar = await feed.calendar(resolved.venue.id, resolved.ticker, {
+        from: q.from,
+        to: end,
+        session: q.session ?? 'regular',
+      });
+      return calendarGaps({ from: q.from, to: end }, calendar.windows, times, step);
+    } catch {
+      // 日历拿不到就退回旧口径：宁可多报缺口，也不能把「不知道」说成完整。
+    }
+  }
   return barGaps({ from: q.from, to: end }, times, step);
-}
-
-/** 规范市场键 → 市场身份（`marketKey` 的读回，语法见 `shared/invest/identity.ts`）。 */
-const NON_CONTRACT_FAMILIES: ReadonlySet<string> = new Set([
-  'spot', 'margin', 'stock', 'etf', 'fund', 'fx',
-]);
-
-function marketOfKey(key: string): { family: MarketFamily; contract?: ContractSpec } | undefined {
-  if (NON_CONTRACT_FAMILIES.has(key)) return { family: key as MarketFamily };
-  const parts = key.split('-');
-  const margin = parts[0];
-  if (margin !== 'linear' && margin !== 'inverse') return undefined;
-  if (parts.length === 2) {
-    return { family: 'perp', contract: { margin, settle: parts[1]! } };
-  }
-  const expiry = expiryOf(parts[3]);
-  if (parts.length === 4 && parts[0] === 'future' && expiry !== undefined) {
-    return { family: 'future', contract: { margin, settle: parts[2]!, expiry } };
-  }
-  if (parts.length === 6 && parts[0] === 'option' && expiry !== undefined) {
-    const strike = Number(parts[4]);
-    const right = parts[5] === 'C' ? 'call' : parts[5] === 'P' ? 'put' : undefined;
-    if (!Number.isFinite(strike) || right === undefined) return undefined;
-    return { family: 'option', contract: { margin, settle: parts[2]!, expiry, strike, right } };
-  }
-  return undefined;
-}
-
-/** `YYYYMMDD` → epoch ms（UTC）。 */
-function expiryOf(day: string | undefined): number | undefined {
-  if (day === undefined || !/^\d{8}$/.test(day)) return undefined;
-  const year = Number(day.slice(0, 4));
-  const month = Number(day.slice(4, 6));
-  const date = Number(day.slice(6, 8));
-  const at = Date.UTC(year, month - 1, date);
-  return Number.isNaN(at) ? undefined : at;
 }
 
 /**
@@ -427,7 +412,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
         );
       }
       const at = now();
-      const gaps = gapsOf(resolved, q, result.bars, at);
+      const gaps = await gapsOf(feed, resolved, q, result.bars, at);
       const stale = result.stale === true || (gaps !== undefined && gaps.length > 0);
       return {
         ok: true,
@@ -478,15 +463,23 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
   const api: InvestRouter = {
     async history(q) {
       /*
-       * history 保持 M2 的形状与行为（空数组也是成功、不计数、不进 query 的单飞）：
+       * history 保持 M2 的形状与行为（空数组也是成功、不进 query 的单飞）：
        * `/router/history` 是图表已经在消费的既有契约，`source/gaps` 属于 query。
        * 相同的参数仍会在 `HostFeed` 里命中同一次上游读，所以这里不重复一层单飞。
+       *
+       * 命中计数与 query 同口径：`/health` 的命中率不能被「哪条路径读的」左右。
        */
       const checked = resolveSeriesOf(directory, q.instrument, q.timeframe);
       if (!checked.ok) return checked.result;
       const resolved = checked.value;
       try {
         const result = await barsOf(resolved, q);
+        const sources = result.sources;
+        if (sources !== undefined) {
+          if (sources.lake > 0) stats.hitLake += 1;
+          if (sources.cache > 0) stats.hitCache += 1;
+          if (sources.upstream > 0) stats.upstream += 1;
+        }
         return {
           ok: true,
           data: { venue: resolved.venue.id, bars: result.bars },
@@ -552,7 +545,11 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
       try {
         const subscription = await hub.subscribe(
           resolved.venue.id,
-          { series, channel: 'bars' },
+          {
+            series,
+            channel: 'bars',
+            ...(q.workspace === undefined ? {} : { workspace: q.workspace }),
+          },
           sink,
         );
         if (aborted()) {

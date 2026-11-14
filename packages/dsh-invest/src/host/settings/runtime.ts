@@ -76,6 +76,8 @@ export interface InvestRuntime {
   write(raw: unknown, hints?: WorkspaceHints): Promise<InvestSettings>;
   /** 按当前设置造好的行情缓存(设置变了就重建)。 */
   feed(hints?: WorkspaceHints): Promise<HostFeed>;
+  /** 按工作区根 + venue 解一次凭据；没有配置或部署没接凭据面时 undefined。 */
+  credentialsFor(hints: WorkspaceHints, venue: string): Promise<Readonly<Record<string, string>> | undefined>;
   /**
    * 这个工作区的出站读取面(与行情**共用**同一份计量、退避与并发闸)。
    *
@@ -224,6 +226,11 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
     settings: settingsOf,
     read,
     feed: feedOf,
+    async credentialsFor(hints, venue) {
+      if (options.credentialsForExchange === undefined) return undefined;
+      const root = await options.resolveRoot(hints);
+      return options.credentialsForExchange(root, venue);
+    },
 
     async write(raw, hints = {}) {
       return (await settingsOf(hints)).write(raw);
