@@ -1285,6 +1285,26 @@ describe('行情到触发器的接线', () => {
   });
 });
 
+describe('/health 的注册面', () => {
+  test('带详情 provider 目录与 venues/facets/detailProviders 统计', () => {
+    const detailProvider = {
+      id: 'coindesk:news', label: { zh: 'CoinDesk', en: 'CoinDesk' }, sections: ['news' as const], priority: 100,
+    };
+    const stats = {
+      venues: 2,
+      facets: { catalog: 2, history: 2, snapshot: 0, stream: 1, detail: 1, lake: 1, execution: 1 },
+      detailProviders: 2,
+    };
+    const res = call(createInvestHandler(DEFAULT_PREFS, undefined, {
+      detailProviders: () => [detailProvider],
+      investStats: () => stats,
+    }), { url: '/health' });
+    const body = JSON.parse(res.body) as { details?: unknown; invest?: unknown };
+    expect(body.details).toEqual([detailProvider]);
+    expect(body.invest).toEqual(stats);
+  });
+});
+
 describe('/data 的 unary 门面', () => {
   test('有 investDirectory 时 bars 经 Router 选源，路径与响应形状不变', async () => {
     const bars = vi.fn(async () => ({ bars: [{ time: 1, open: 1, high: 1, low: 1, close: 1 }], asOf: 9 }));

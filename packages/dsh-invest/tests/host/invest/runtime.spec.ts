@@ -25,7 +25,7 @@ describe('provideVenue(s)', () => {
     expect(runtime.legacySources()[0]!.descriptor.id).toBe('sse');
     expect(runtime.legacySources()[0]!.venue?.timeframes).toEqual(['D', 'W', 'M']);
     expect(runtime.legacySources()[0]!.venue?.accepts?.('510050')).toBe(true);
-    expect(runtime.stats()).toEqual({ venues: 1, facets: { catalog: 1, history: 1, snapshot: 0, stream: 0, detail: 0, lake: 0, execution: 0 } });
+    expect(runtime.stats()).toEqual({ venues: 1, facets: { catalog: 1, history: 1, snapshot: 0, stream: 0, detail: 0, lake: 0, execution: 0 }, detailProviders: 0 });
     expect(runtime.revision()).toBeGreaterThan(before);
 
     handle();
