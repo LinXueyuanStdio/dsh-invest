@@ -1,0 +1,247 @@
+# 01 · 数据源检查清单（history / catalog / lake）
+
+适用：新增或修改 `HistoryFacet`、`CatalogFacet`、`LakeFacet`，以及“图表只有 1 根 K 线 /
+拉不到历史 / 价格不对 / 时间轴不对 / 搜不到标的”这类故障。
+
+先读 [`../protocol.md`](../protocol.md) §3–§5。这里只列**能被测试钉住**的判据。
+
+---
+
+## 0 · 先跑最小回归：三条 P0 语义
+
+### 0.1 空页是合法页
+
+- [ ] **P0** 请求“上市前 / 长假 / 停牌”的窗口时，上游返回 `[]` → 你的 `fetch` 返回
+  `{ bars: [] }`，**不抛错**、不返回 `not-covered`、不把窗口放宽成“最新 N 根”。
+- [ ] **P0** 空页不会被当成 `upstream-error`（路由 502）。
+
+**为什么**：Vela 为凑够一屏会一页页向更早请求。上市前那一页返回空是**正常终止条件**。
+把它当 502 会：① 让 progressive load 整体失败，已画出的批次被丢掉；② 3 秒后的
+`limit=2` 轮询只补回最新 1 根 —— 用户看到的就是 **“只有 1 根 K 线”**。
+2026-11-14 的腾讯 688836 日线事故正是这个形状。
+
+**回归测试**：stub 一个合法包络 + 空 K 线数组 + “代码存在”的信号（如腾讯的
+`qt.<symbol>` 非空），断言 `fetch()` 解析成 `[]`；再 stub 一个“代码不存在”的信号，
+断言仍然可读地失败。
+
+### 0.2 每页是紧邻 `to` 之前的那一页
+
+- [ ] **P0** 在 `[from, to]` 内解析、升序、按 `eventTime` 去重后，若超过 `limit`，
+  取 **tail**（`slice(length - limit)`），不是 head。
+- [ ] **P0** 第二页（`to = 第一页 oldest - 1`）的 oldest **严格更小**，且与第一页无重叠/空洞。
+- [ ] **P0** 不忽略 `to` 去返回“最新 N 根”来冒充历史页；那会让翻页停在第 1 页。
+
+**回归测试**：两次 `fetch`（第一次无 `to`，第二次 `to = oldest - 1`），断言
+`page2.oldest < page1.oldest`、`page1` 与 `page2` 的时间集合不重叠，且合计覆盖两页。
+
+### 0.3 日线时间戳是 UTC 零点（**所有市场**）
+
+- [ ] **P0** 日线 `eventTime = Date.UTC(y, m-1, d)`（该交易日 `00:00 UTC`）。
+- [ ] **P0** 不要因为“美股在纽约”就改成 `America/New_York` 零点。核心的日界、自选的
+  “上一交易日”、湖的日线桶全部按 UTC 对齐；改成市场本地零点会让日界在另一个方向错一天。
+- [ ] **P0** 分钟线是 bar 开盘时刻的 epoch ms，按交易所时区（含 DST）换算，不是宿主进程时区。
+- [ ] **P0** 日期串用 `Date.UTC(y, m - 1, d)` 从组件构造，并做往返校验（`2026-02-31` 会被
+  滚到 3 月）。不要依赖 `new Date('2026-10-20')` “恰好”按 UTC 解析：date-only 是巧合，
+  带时间/斜杠的字符串会按宿主进程时区解析（在 Asia/Shanghai 会早一天）。
+
+**为什么**：这条最容易被“看起来很对”的时区直觉改错。FMP（美股）也刻意用 UTC 零点，
+见 `provider-fmp/src/host/parse.ts` 的文件头。图表的显示时区是**渲染**的事，不是
+`Bar.eventTime` 的事。
+
+**回归测试**：固定 `2026-10-20` 的日线 fixture，断言
+`eventTime === Date.parse('2026-10-20T00:00:00Z')`；分钟 fixture 断言纽约 09:30 的
+夏令时/冬令时两个值；再加一条 `2026-10-20 00:00`/`2026/10/20` 这种“非 date-only”输入
+不会按宿主时区漂移。
+
+### 0.4 两个最小回归（直接抄）
+
+```ts
+// T1：空页是空页，不是 502
+const empty = async () => ({ status: 200, body: { data: [] } });
+await expect(facet.fetch(q({ limit: 100 }), { fetchJson: empty }))
+  .resolves.toEqual({ bars: [] });
+
+// T2：两页 tiling —— 第二页紧邻 to，且不与第一页重叠
+const p1 = await facet.fetch(q({ limit: 4 }), port);                 // 最新 4 根
+const p2 = await facet.fetch(
+  q({ to: p1.bars[0].eventTime - 1, limit: 4 }),
+  port,
+);
+expect(p2.bars.at(-1)!.eventTime).toBeLessThan(p1.bars[0]!.eventTime);
+expect(new Set([...p1.bars, ...p2.bars].map((b) => b.eventTime)).size).toBe(8);
+```
+
+这两条仍不能替代真实页面：e2e 必须解析响应并断言 `bars.length > 1`（见 §8 与
+`05-packaging-and-verification.md`）。
+
+---
+
+## 1 · 身份、周期、能力
+
+- [ ] **P0** `caps.timeframes` 用**契约周期**：`1m/5m/15m/30m/60m/2h/4h/6h/8h/12h/1d/1w/1M`。
+  不是 Vela 写法（`1/5/60/D/W/M`）。验证期会拒没有 Vela 映射的周期。
+- [ ] **P0** 只声明**真的能兑现**的周期；声明 `1w/1M` 却返回日线是撒谎。周/月可以由日线聚合
+  （见 FMP/SSE 的 `aggregate.ts`），但要在 `fetch` 里真的做。
+- [ ] **P0** `pageSize` = 上游**单次真实上限**（如 200/320/1000），不是路由的 5000。
+  它会被投影成 `Venue.maxLimit`，HostFeed 用它夹 `limit`。
+- [ ] **P0** `adjust` 只声明能兑现的复权方式；旧投影优先 `none`，没有 `none` 才用第一档。
+  只有前复权就只写 `['qfq']`，不要写 `['none']`。
+- [ ] **P1** `notCoveredStatus` 只在 `request/parse` 路径生效；manifest `fetch` 路径要在
+  `classifyError` 里自己映射 404/未知标的（见 §4）。
+- [ ] **P1** `markets` 可以省略（= 全部声明市场）；写了就必须是声明市场的子集。
+- [ ] **P1** `accepts` 是纯函数：不联网、不读文件、不抛错（抛错按 `false` 处理）。
+
+**回归测试**：`manifest.spec` 断言 caps 的每个值；再加一条“Vela 写法会被验证拒绝”的用例
+（如果直接调 `validateManifest` 不可行，就在 e2e/插件加载层验证）。
+
+---
+
+## 2 · 请求窗口
+
+- [ ] **P0** 用 host 给的 `from`/`to`（epoch ms，闭区间），不要自己用 `Date.now()` 重开窗；
+  自己重开会绕过缓存键与分页。
+- [ ] **P0** `from > to` 不会发生在你这里（HostFeed 已拦），但你的 URL 构造仍要能处理
+  任意合法区间，不要假设 `from` 一定早于上市日。
+- [ ] **P0** `limit` 是**每次请求**的根数，不是总历史；不要把它当“要拉多少年”。
+- [ ] **P0** 上游按“日期范围 + count”返回时，count 可能从 `from` 往后数，也可能从 `to`
+  往前数；**先探测真实语义**，再决定是否要额外翻页，不能靠猜。
+- [ ] **P1** 上游只支持“最新 N 根”时：要么只承诺最新一段并明确声明（不要伪装成历史窗口），
+  要么用日期范围端点；不要把 latest N 用 `from/to` 过滤成空（盘前/周末会整段空）。
+- [ ] **P1** 对 `limit` 很小的请求（图表轮询 `limit=2`）也能返回**最近** 2 根，而不是窗口
+  里最旧的 2 根。
+
+**回归测试**：同一 fixture，`limit=2` 断言返回最后两根；`limit=200` 且窗口内有 500 根时
+断言返回第 301–500 根；`to=oldest-1` 断言第二页紧邻。
+
+---
+
+## 3 · 解析、列序、单位
+
+- [ ] **P0** 用 fixture 钉住**列序**。很多上游不是 OHLC：腾讯日线是
+  `[date, open, close, high, low, volume]`；FMP 盘中是 `[date, open, low, high, close, volume]`。
+  按 OHLC 读会把高低点对调、把收盘读成成交量 —— 图能画出来，数字全错。
+- [ ] **P0** 数字只接受有限数或**非空数字字符串**；`''`、`'-'`、`null`、布尔、缺列 → 抛可读错误，
+  **不补 0**。`0` 是真实价格/成交量，缺失不是 0。
+- [ ] **P0** 缺 `volume` 时保持 `undefined`，不要写 `0`；`0` 表示“真的没有成交”。
+- [ ] **P0** 明确 `volume`（base 量）与 `amount`（quote 额）的口径；手/股、base/quote
+  的换算写清并测试。少乘 100 会让成交额差两个数量级。
+- [ ] **P0** 时间戳按 §0.3；周/月用周期起点（或与核心聚合约定一致），且跨请求稳定。
+- [ ] **P0** 升序、按 `eventTime` 去重（同刻留**最后**一条）。在 **slice 之前**去重，
+  否则重复行会让这一页少几根。
+- [ ] **P1** `ticker` 做 URL 编码；`&`、`#`、`/`、空格会截断查询串。
+- [ ] **P1** 不把 `openInterest`/盘口等字段塞进 `Bar` 的未声明字段；`Bar` 只认
+  `eventTime/open/high/low/close/volume?/amount?/openInterest?`。
+
+**回归测试**：每个字段一条坏值用例（缺列、`'-'`、`null`、`'1.5'` 字符串、`0` 合法）；
+一条列序 fixture；一条“重复时间留最后”的用例。
+
+---
+
+## 4 · 空数据、错误、限速
+
+- [ ] **P0** `200 + []` = 空页（§0.1）。
+- [ ] **P0** 上游 429 → `classifyError` 返回 `'rate-limited'`；不要吞成空数组或 502。
+- [ ] **P0** 上游 404/明确“未知标的” → `'not-covered'`；5xx/超时/网络/解析错误 →
+  `'upstream-error'`（或 `undefined` 让它默认）。
+- [ ] **P0** `classifyError` 只返回 `'rate-limited' | 'not-covered' | 'upstream-error' | undefined`。
+- [ ] **P0** 错误信息不含 API key、完整 URL 里的 token、账户号；日志同理。
+- [ ] **P1** 上游 200 但 `code !== 0` / 业务错误：抛带原因的 `Error`，不要当成空页。
+- [ ] **P1** 不要把“暂时取不到”缓存成永久失败；宿主已有失败负缓存（只缓存临时性错误），
+  你的 provider 不要自己再缓存失败。
+
+**回归测试**：429/404/500/超时各一条，断言 `classifyError` 的码；一条“空数组不抛”的用例。
+
+---
+
+## 5 · 时钟、时段、会话
+
+- [ ] **P0** `clock.timezone` 正确；`sessions` 用交易所本地时刻（A 股两段 09:30–11:30 /
+  13:00–15:00；美股 09:30–16:00）。
+- [ ] **P0** `holidays` 是**额外**休市日；feed 口径默认周末休市，不要重复列周末。
+  湖的 `MarketCalendar` 相反：**周末要显式列进 holidays**。两套口径不要混用。
+- [ ] **P1** 只有上游真的有盘前/盘后数据时才声明 `clock.extended`；否则不要把
+  pre/post bar 混进 regular。
+- [ ] **P1** `q.session === 'extended'` 要么真的过滤/请求扩展时段，要么明确忽略并保持一致；
+  不要用 regular 数据回答 extended。
+- [ ] **P1** 分钟 bar 的时间戳落在 session 内；日线 `00:00 UTC` 不要被错误地拿去和
+  09:30–16:00 的 session 轴比较；日线的开市判断用“整天”口径。
+
+**回归测试**：A 股午休、美股 DST 边界、周末、节假日各一条；`session='extended'` 的
+fixture 断言 pre/post 是否出现。
+
+---
+
+## 6 · 标的目录
+
+- [ ] **P0** 分页拉全（A 股约 5500 行），去重；只拉第一页是最常见的“搜不到”。
+- [ ] **P0** 目录的 `ticker` 与 `bars`/`accepts` 是**同一套写法**；不要把 `sh600519`
+  放进目录却在 `accepts` 里只认 `600519`。
+- [ ] **P0** 目录失败不能拖垮 bars：手写 `VENUE:TICKER` 仍然可用；`/symbols` 失败只让
+  搜索缺失。
+- [ ] **P1** `description`/`type`/`mintick` 有就填；`mintick` 影响价格轴小数位，
+  `/symbols` 路由会剥掉它，但 `symbolInfo` 会用到。
+- [ ] **P1** 目录调用有上限/超时；不要每次图表加载都打上游（宿主有 1h 缓存 + 磁盘副本）。
+- [ ] **P1** 目录行的 `type` 用粗粒度词（`stock`/`etf`/`index`/`crypto`），不要塞上游私有枚举。
+
+**回归测试**：两页目录合并、重复 ticker 去重、空页停止、坏行只丢那一行、目录失败不影响
+`history.fetch`。
+
+---
+
+## 7 · 行情湖（只有声明 `lake` 时）
+
+- [ ] **P0** `lake.caps.markets` 用**契约 marketKey**（`stock` / `linear-usdt` / `inverse-btc`），
+  不是上游词（`usdm` / `spot`）。`caps.kinds` 非空。
+- [ ] **P0** `calendars` 的 key 是 marketKey；周末显式列进 `holidays`（与 feed clock 不同）。
+- [ ] **P0** `create(port)` 返回的驱动 `fetchBars(request)` 只返回**已收线**的 bar；时间戳、
+  单位、复权口径与 `history` **完全一致**。两套口径不一致会在 shared-feed 合并时重复/缺口。
+- [ ] **P0** `nextFrom` 严格前进；不前进会让回填循环卡住或重复。
+- [ ] **P0** 只采集不读的源设 `backfillOnly: true`；否则 V7 会因为“湖里的市场没有 history”
+  拒绝注册。
+- [ ] **P1** `weightPerMinute` 诚实（请求/分钟），宁保守勿激进。
+- [ ] **P1** 写湖是旁路：写失败只告警，不影响这次读。
+
+**回归测试**：上市前窗口的空页 → `{records: []}`；当天未收盘的 bar 不入湖；收盘后入湖；
+`nextFrom` 前进；`backfillOnly` 的 manifest 能通过 V7。
+
+---
+
+## 8 · 测试与证据
+
+- [ ] **P0** 单测覆盖：列序、时区（日线 UTC / 分钟 DST）、空页、分页 tail、`limit` 夹紧、
+  错误分类、目录分页/去重。
+- [ ] **P0** 真实 e2e：搜到 → 点中 → `/router/history`（或 `/data/:venue/bars`）返回
+  **非空且 bars.length > 1**；不能只断言 200。最好再选一只**短历史的新股**，确认不是 1 根。
+- [ ] **P1** 非交易时段打开不显示“Data source unavailable”（或明确说明只显示最近一段）。
+- [ ] **P1** 失败有可重试的文本；状态行不永远转圈。
+- [ ] **P1** 把 `pnpm --filter dsh-invest-provider-<slug> run check:all` 和真实 e2e 都跑过，
+  不是只看单测。
+
+---
+
+## 9 · 常见错误速查（症状 → 原因 → 修法）
+
+| # | 症状 | 常见原因 | 修法 / 回归 |
+|---|---|---|---|
+| 1 | **图表只有 1 根 K 线**；控制台/网络有 502 | 上市前/空窗口返回空数组被当错误；progressive 整批丢失，轮询只补 1 根 | 空页返回 `[]`；测“上市前窗口 → 200 + 0 根” |
+| 2 | 图只有一页，往左拖永远没数据 | 忽略 `to`、每页都返回最新 N；或返回窗口**头部** N 根 | 按 `to` 向前翻；`slice(-limit)`；测两页 oldest 递减 |
+| 3 | 图上日期差一天/自选“缺少今日” | 日线用了市场本地零点 | 一律 `00:00 UTC`；测 `Date.UTC` |
+| 4 | 分钟图时间平移 8 小时/1 小时 | 用宿主进程时区解析 naive 时间 | 按交易所时区 + DST 换算；测 DST 两侧 |
+| 5 | 图能画但 OHLC 全错 | 按 OHLC 列序读了 OCHL/OCLH 的上游 | fixture 钉列序；测 high/low 不被对调 |
+| 6 | 价格为 0 的假 K 线 | 缺列/空串被 `Number()` 成 0 | 抛错，不补 0；测 `''`/`'-'`/`null` |
+| 7 | 成交量/成交额差 100 倍 | 手 vs 股、base vs quote 混用 | 明确单位并测；`volume` 与 `amount` 分开 |
+| 8 | 回溯拉不到、或页与页重复 | 忽略 `from/to`；`limit` 当总数；`pageSize` 写 5000 | 用窗口 + tail；`pageSize` 用真实上限；测两页 |
+| 9 | 搜不到大部分标的 | 目录只拉第一页 / 目录 `ticker` 与 bars 不一致 | 分页拉全、去重；用同一套 ticker |
+| 10 | 不存在的代码变成 502 | 没映射 404/未知标的；`notCoveredStatus` 不生效于 fetch | `classifyError → not-covered`；测 404 |
+| 11 | 429 变成 502 | 没有 `classifyError` | 映射 `rate-limited`；测 429 |
+| 12 | 注册期就失败 | caps 写了 Vela 周期 / `pageSize` 非正整数 / `adjust` 为空 | 用契约周期；看 `validation.ts` 的报错 |
+| 13 | 插件装了但图表里没这个源 | `/sources` 没有 venue；id 带 `_`/`-`；`assetClass` 缺失被当 crypto | 只用小写字母数字 id；`assetClass:'equity'`；看 `/sources` |
+| 14 | 图上没有图标/周期不对 | `/sources` 投影缺字段；`timeframes` 没映射 | 检查 `venue.timeframes/maxLimit/clock` 与 provider `info()` |
+| 15 | 湖与图重复/缺口 | 湖和 history 时间戳/单位/复权口径不一致 | 同一套口径；测湖记录与 history 对齐 |
+| 16 | 日志/错误里出现 key | 把请求 URL 原样抛进错误 | 脱敏；只留状态码与上游错误码 |
+| 17 | e2e 绿了但线上仍 1 根 | 只断言 200，没断言 bars 数量 | e2e 解析 body，断言 `bars.length > 1` |
+
+> 第 1 条是 2026-11-14 腾讯 `tencent:688836` 日线的真实事故；修复在
+> `integrations/dsh-invest-provider-tencent-finance/src/host/parse.ts`
+> 的 `instrumentKnown`（空数组 + `qt` 空 = 代码不存在；`qt` 非空 = 该区间无交易日）。
+> 它不是“腾讯特有”的技巧，而是“空页语义”的一个实现示例。
