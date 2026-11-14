@@ -8,7 +8,7 @@
  * 2. 其余交易所由 `discoverExchangeIds()` 在 `import('ccxt')` 成功后注册成长尾源。
  *    发现失败只告警:插件照常可用,只是没有长尾。
  *
- * 注册是**逐条隔离**的(见 `shared/register.ts`):一个 venue id 与别的插件撞车,
+ * 注册是**逐条隔离**的(见 `shared/context.ts`):一个 venue id 与别的插件撞车,
  * 只让那一条缺席,不会把同批其它源一起废掉。
  *
  * 除了行情,本包还给「标的详情」的盘口 tab 提供一个 `ccxt:depth` provider。它和
@@ -26,7 +26,7 @@ import { ccxtVenue } from './host/venue.ts';
 import { catalogSources, CURATED_IDS } from './shared/catalog.ts';
 import { ccxtLongTailManifests, ccxtManifests } from './shared/manifest.ts';
 import { PLUGIN_NAME, SOURCES, type CcxtSource } from './shared/descriptor.ts';
-import type { CtxLike } from './shared/register.ts';
+import type { CtxLike } from './shared/context.ts';
 
 /** 插件名(宿主 loader 诊断用)。 */
 export const name = PLUGIN_NAME;

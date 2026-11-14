@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { applyWith, name } from '../src/index.ts';
 import type { DetailProvider, ExchangeAdapter, ExecutorFactory, InvestHostCtx, LakeDriverFactory, VenueManifest } from 'dsh-invest';
 import { CURATED_IDS } from '../src/shared/catalog.ts';
-import type { CtxLike, InjectedCtxLike } from '../src/shared/register.ts';
+import type { CtxLike, InjectedCtxLike } from '../src/shared/context.ts';
 
 interface Entry {
   readonly descriptor: {
