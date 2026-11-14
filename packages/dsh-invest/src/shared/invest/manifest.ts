@@ -120,6 +120,11 @@ export interface HistoryQuery {
   readonly from?: number;
   readonly to?: number;
   readonly limit?: number;
+  /**
+   * 交易时段。缺省 = 常规时段；只有声明了 `clock.sessions` 的源才需要关心它。
+   * Router 从查询串透传到这里，provider 不认识就忽略。
+   */
+  readonly session?: 'regular' | 'extended';
 }
 
 /** 一页历史 K 线。 */
@@ -139,6 +144,14 @@ export interface HistoryFacet {
 export interface StreamCaps {
   /** 支持的通道；至少一个。 */
   readonly channels: readonly StreamChannel[];
+  /** 支持的市场；缺省 = manifest 声明的全部市场（同其它切面的 caps 约定）。 */
+  readonly markets?: readonly MarketKey[];
+  /** bars 通道支持的周期；缺省 = 声明市场支持的全部周期。 */
+  readonly timeframes?: readonly Timeframe[];
+  /** 一条连接最多装多少个 symbol（0/缺省 = 不限制）。 */
+  readonly maxSymbolsPerConn?: number;
+  /** 驱动能否真的发退订帧；`false` 时 Hub 只能靠重连退订。 */
+  readonly unwatch: boolean;
   /**
    * 哪些 spec 共用一条物理连接；必须对 caps 覆盖的 spec 返回非空字符串。
    * 不能合并的源返回 `${venue}#${symbol}`，能合并的返回 `${venue}#public`。
@@ -213,6 +226,11 @@ export interface LakeCaps {
   readonly kinds: readonly DataKind[];
   readonly weightPerMinute: number;
   readonly calendars?: Readonly<Record<MarketKey, MarketCalendar>>;
+  /**
+   * 显式声明「这些市场只回填、没有可读的 history 切面」。
+   * 只有确实只采集不读的场景才该打开；它让 V7（lake ⊆ history）放行。
+   */
+  readonly backfillOnly?: boolean;
 }
 
 /** 长任务切面：`create()` 返回一个驱动，生命周期归湖同步器。 */

@@ -9,7 +9,7 @@
 
 import type { FeedBar } from '../feed/index.ts';
 import type { LiveBarEvent, LiveBars, LiveTransport } from '../feed/live.ts';
-import type { StreamSpec } from '../../shared/invest/stream.ts';
+import type { StreamRequest, StreamSpec } from '../../shared/invest/stream.ts';
 import type { MarketFamily } from '../../shared/invest/identity.ts';
 import type { HubSubscription, InvestHub } from './hub/index.ts';
 
@@ -55,8 +55,7 @@ export function createManifestLive(options: ManifestLiveOptions): LiveBars {
       let transport: LiveTransport = 'connecting';
       let stopped = false;
       let subscription: HubSubscription | undefined;
-      const spec: StreamSpec = {
-        key,
+      const request: StreamRequest = {
         ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
         series: {
           venue: query.venue,
@@ -67,7 +66,7 @@ export function createManifestLive(options: ManifestLiveOptions): LiveBars {
         },
         channel: 'bars',
       };
-      void hub.subscribe(query.venue, spec, {
+      void hub.subscribe(query.venue, request, {
         push: (payload) => {
           const frame = frameOf(payload);
           if (frame?.bar === undefined) return;

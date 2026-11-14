@@ -5,6 +5,12 @@
  * 解析大 JSON、不许写盘）。一个 sink 抛错不能影响其它 sink；错误计入 `dropped`
  * 并把该 sink 摘掉。
  *
+ * 两种投递语义（docs/websocket §27.4）:
+ * - `latest`：新订阅者立刻拿 `last`；慢消费者只留 1 个待发值；`coalesceMs`
+ *   把窗口内的多次 publish 合成一次扇出。
+ * - `journal`：按序每一帧；`push` 返回 `false` 表示这一帧没接住，进有界队列，
+ *   **下一次 publish 时重试**。溢出时不静默丢：走 `reset(last)`（快照）或断开。
+ *
  * @module dsh-invest/host/invest/hub/topics
  */
 
@@ -30,7 +36,8 @@ export interface TopicSpec {
 
 /** 一个订阅者的投递目标。三个方法都必须非阻塞。 */
 export interface TopicSink<T> {
-  push(frame: T): void;
+  /** 返回 `false` = 这一帧没接住（journal 会入队重试）。 */
+  push(frame: T): void | boolean;
   reset?(snapshot: T): void;
   status?(state: StreamState): void;
 }
@@ -43,6 +50,11 @@ export interface TopicStats {
   readonly dropped: number;
 }
 
+/** 造账本的入参；合并窗口需要一个注入的定时器。 */
+export interface BroadcastPoolOptions {
+  schedule?(fn: () => void, ms: number): () => void;
+}
+
 /** Hub 对内的 topic 面（pump / slot 调用）。 */
 export interface BroadcastPool {
   subscribe<T>(spec: TopicSpec, sink: TopicSink<T>): { stop(): void };
@@ -50,21 +62,26 @@ export interface BroadcastPool {
   publish(key: string, payload: unknown): void;
   status(state: StreamState): void;
   stats(): readonly TopicStats[];
+  /** 取消待扇出的合并窗口；Hub 释放时调用。 */
+  dispose(): void;
 }
 
 /** 一条已存在的 topic。 */
 interface Topic {
-  readonly spec: TopicSpec;
+  spec: TopicSpec;
   last: unknown;
   readonly entries: Set<Entry>;
   dropped: number;
+  /** `publish` 先于订阅建账：第一个订阅者带来真正的 spec（delivery 等）。 */
+  synthetic: boolean;
+  cancelFlush?: () => void;
 }
 
 /** 一个 sink 的账本项。 */
 interface Entry {
   readonly sink: TopicSink<unknown>;
   stopped: boolean;
-  /** journal 已投递但未被消费的帧数（同步 sink 只是计数）。 */
+  /** 没被接住的帧（journal 按序，latest 至多 1 个）。 */
   queue: unknown[];
   /** 一次溢出后进入「快照模式」：后续帧走 reset，直到 status('live') 或重新订阅。 */
   overflowed: boolean;
@@ -74,20 +91,27 @@ const DEFAULT_MAX_QUEUE = 64;
 
 /**
  * 造一个 topic 账本。
- * @returns 内存账本；不持有定时器。
+ * @param options - 可选定时器（只为 `coalesceMs`）。
+ * @returns 内存账本；不自己造定时器。
  */
-export function createBroadcastPool(): BroadcastPool {
+export function createBroadcastPool(options: BroadcastPoolOptions = {}): BroadcastPool {
   const topics = new Map<string, Topic>();
+  const schedule = options.schedule;
 
   const topicOf = (spec: TopicSpec): Topic => {
     const existing = topics.get(spec.key);
     if (existing !== undefined) {
+      if (existing.synthetic) {
+        existing.spec = spec;
+        existing.synthetic = false;
+        return existing;
+      }
       if (existing.spec.delivery !== spec.delivery) {
         throw new Error(`topic ${spec.key} 的 delivery 不一致：已有 ${existing.spec.delivery}，新来 ${spec.delivery}`);
       }
       return existing;
     }
-    const created: Topic = { spec, last: undefined, entries: new Set(), dropped: 0 };
+    const created: Topic = { spec, last: undefined, entries: new Set(), dropped: 0, synthetic: false };
     topics.set(spec.key, created);
     return created;
   };
@@ -99,11 +123,107 @@ export function createBroadcastPool(): BroadcastPool {
     topic.entries.delete(entry);
   };
 
+  /** 投一帧；抛错的 sink 摘掉并计入 dropped。 */
+  const deliver = (topic: Topic, entry: Entry, payload: unknown): 'ok' | 'retry' | 'dropped' => {
+    try {
+      return entry.sink.push(payload) === false ? 'retry' : 'ok';
+    } catch {
+      topic.dropped += 1;
+      remove(topic, entry);
+      try {
+        entry.sink.status?.('down');
+      } catch {
+        // 状态回调本身失败也只能吞掉：它不能反过来打断扇出。
+      }
+      return 'dropped';
+    }
+  };
+
+  /** 按序重试队列；遇到 `retry` 停下，等下一次 publish。 */
+  const drain = (topic: Topic, entry: Entry): void => {
+    while (entry.queue.length > 0 && !entry.stopped) {
+      const result = deliver(topic, entry, entry.queue[0]);
+      if (result === 'retry') return;
+      entry.queue.shift();
+      if (result === 'dropped') {
+        entry.queue.length = 0;
+        return;
+      }
+    }
+  };
+
+  /** journal 溢出：清队列，发快照或断开。 */
+  const overflow = (topic: Topic, entry: Entry, payload: unknown): void => {
+    entry.queue.length = 0;
+    if ((topic.spec.overflow ?? 'reset') === 'disconnect' || entry.sink.reset === undefined) {
+      remove(topic, entry);
+      try {
+        entry.sink.status?.('down');
+      } catch {
+        // 同上。
+      }
+      return;
+    }
+    entry.overflowed = true;
+    try {
+      entry.sink.reset(payload);
+    } catch {
+      topic.dropped += 1;
+      remove(topic, entry);
+    }
+  };
+
+  const fanout = (topic: Topic, payload: unknown): void => {
+    const isJournal = topic.spec.delivery === 'journal';
+    const maxQueue = Math.max(1, topic.spec.maxQueue ?? DEFAULT_MAX_QUEUE);
+    for (const entry of [...topic.entries]) {
+      if (entry.stopped) continue;
+      if (!isJournal) {
+        // latest：只留最新的待发值，慢消费者不堆积。
+        entry.queue.length = 0;
+        if (deliver(topic, entry, payload) === 'retry') entry.queue.push(payload);
+        continue;
+      }
+      if (entry.overflowed) {
+        if (entry.sink.reset === undefined) {
+          remove(topic, entry);
+          continue;
+        }
+        try {
+          entry.sink.reset(payload);
+        } catch {
+          topic.dropped += 1;
+          remove(topic, entry);
+        }
+        continue;
+      }
+      if (entry.queue.length >= maxQueue) {
+        overflow(topic, entry, payload);
+        continue;
+      }
+      entry.queue.push(payload);
+      drain(topic, entry);
+    }
+  };
+
   return {
     subscribe(spec, sink) {
       const topic = topicOf(spec);
       const entry: Entry = { sink: sink as TopicSink<unknown>, stopped: false, queue: [], overflowed: false };
       topic.entries.add(entry);
+      if (topic.last !== undefined) {
+        if (topic.spec.delivery === 'journal') {
+          if (entry.sink.reset !== undefined) {
+            try {
+              entry.sink.reset(topic.last);
+            } catch {
+              topic.dropped += 1;
+            }
+          }
+        } else if (deliver(topic, entry, topic.last) === 'retry') {
+          entry.queue.push(topic.last);
+        }
+      }
       let active = true;
       return {
         stop() {
@@ -122,58 +242,24 @@ export function createBroadcastPool(): BroadcastPool {
       let topic = topics.get(key);
       if (topic === undefined) {
         // 没有订阅者也要留住 last：迟到者靠 peek 拿到「现在是什么」。
-        topic = { spec: { key, delivery: 'latest' }, last: undefined, entries: new Set(), dropped: 0 };
+        topic = { spec: { key, delivery: 'latest' }, last: undefined, entries: new Set(), dropped: 0, synthetic: true };
         topics.set(key, topic);
       }
       topic.last = payload;
-      const isJournal = topic.spec.delivery === 'journal';
-      const maxQueue = topic.spec.maxQueue ?? DEFAULT_MAX_QUEUE;
-      for (const entry of [...topic.entries]) {
-        if (entry.stopped) continue;
-        if (isJournal) {
-          if (entry.overflowed) {
-            // 已经判定跟不上：继续给完整快照，而不是把队列越堆越长。
-            try {
-              entry.sink.reset?.(payload);
-            } catch {
-              topic.dropped += 1;
-            }
-            continue;
-          }
-          if (entry.queue.length >= maxQueue) {
-            entry.queue.length = 0;
-            const overflow = topic.spec.overflow ?? 'reset';
-            if (overflow === 'disconnect') {
-              remove(topic, entry);
-              try {
-                entry.sink.status?.('down');
-              } catch {
-                // 状态回调失败不能反过来打断扇出。
-              }
-            } else {
-              entry.overflowed = true;
-              try {
-                entry.sink.reset?.(payload);
-              } catch {
-                topic.dropped += 1;
-              }
-            }
-            continue;
-          }
-          entry.queue.push(payload);
-        }
-        try {
-          entry.sink.push(payload);
-        } catch {
-          topic.dropped += 1;
-          remove(topic, entry);
-          try {
-            entry.sink.status?.('down');
-          } catch {
-            // 状态回调本身失败也只能吞掉：它不能反过来打断扇出。
-          }
-        }
+      if (topic.spec.delivery === 'journal') {
+        fanout(topic, payload);
+        return;
       }
+      const coalesceMs = topic.spec.coalesceMs ?? 0;
+      if (coalesceMs > 0 && schedule !== undefined && topic.entries.size > 0) {
+        // 窗口内只扇出一次；`last` 已被最新值覆盖。
+        topic.cancelFlush ??= schedule(() => {
+          topic.cancelFlush = undefined;
+          fanout(topic, topic.last);
+        }, coalesceMs);
+        return;
+      }
+      fanout(topic, payload);
     },
 
     status(state) {
@@ -203,6 +289,11 @@ export function createBroadcastPool(): BroadcastPool {
           sinks: topic.entries.size,
           dropped: topic.dropped,
         }));
+    },
+
+    dispose() {
+      for (const topic of topics.values()) topic.cancelFlush?.();
+      topics.clear();
     },
   };
 }

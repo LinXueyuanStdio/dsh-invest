@@ -167,6 +167,18 @@ export function validateManifest(
         conflict(`venue ${id} 的 lake.caps.calendars 含未声明的市场 '${market}'`);
       }
     }
+    /*
+     * V7：能回填的市场必须也能读，否则湖里的数据没有出口。只采集不读的源
+     * （Binance COIN-M 这种）用 `backfillOnly` 显式豁免，而不是让检查静默放过。
+     */
+    if (lake.caps.backfillOnly !== true) {
+      const readable = new Set<MarketKey>(history === undefined ? [] : (history.caps.markets ?? marketKeys));
+      for (const market of lake.caps.markets) {
+        if (!readable.has(market)) {
+          conflict(`venue ${id} 的 lake.caps.markets 含不可读的市场 '${market}'（没有 history；只回填请设 backfillOnly）`);
+        }
+      }
+    }
     if (typeof lake.create !== 'function') invalid(`venue ${id} 的 lake 缺少 create()`);
   }
   const execution = normalized.facets.execution;
@@ -184,26 +196,43 @@ export function validateManifest(
   }
   const stream = normalized.facets.stream;
   if (stream !== undefined) {
+    checkCapsMarkets(normalized, 'stream', stream.caps.markets, marketKeys);
     if (stream.caps.channels.length === 0) {
       conflict(`venue ${id} 的 stream.caps.channels 不能为空`);
     }
+    if (typeof stream.caps.unwatch !== 'boolean') {
+      invalid(`venue ${id} 的 stream.caps.unwatch 必须是布尔值`);
+    }
+    if (stream.caps.maxSymbolsPerConn !== undefined
+      && (!Number.isInteger(stream.caps.maxSymbolsPerConn) || stream.caps.maxSymbolsPerConn < 0)) {
+      invalid(`venue ${id} 的 stream.caps.maxSymbolsPerConn 必须是非负整数`);
+    }
+    for (const timeframe of stream.caps.timeframes ?? []) {
+      if (velaTimeframe(timeframe) === undefined) {
+        conflict(`venue ${id} 的 stream 周期 '${String(timeframe)}' 没有 Vela 写法`);
+      }
+    }
+    // V5：对 caps 覆盖的**每个**通道 × 每个市场抽样，contract 家族必须带上条款。
     for (const channel of stream.caps.channels) {
       if (!STREAM_CHANNELS.includes(channel)) {
         invalid(`venue ${id} 的 stream 通道 '${String(channel)}' 不认识`);
       }
-      const sample: StreamSpec = {
-        key: 'probe',
-        series: {
-          venue: id,
-          family: normalized.markets[0]!.family,
-          symbol: 'PROBE',
-          timeframe: '1m',
-        },
-        channel,
-      };
-      const key = stream.caps.connKey(sample);
-      if (typeof key !== 'string' || key.trim() === '') {
-        conflict(`venue ${id} 的 stream.caps.connKey(channel '${channel}') 返回空`);
+      for (const market of normalized.markets) {
+        const sample: StreamSpec = {
+          key: 'probe',
+          series: {
+            venue: id,
+            family: market.family,
+            ...(market.contract === undefined ? {} : { contract: market.contract }),
+            symbol: 'PROBE',
+            timeframe: '1m',
+          },
+          channel,
+        };
+        const key = stream.caps.connKey(sample);
+        if (typeof key !== 'string' || key.trim() === '') {
+          conflict(`venue ${id} 的 stream.caps.connKey(channel '${channel}', market '${marketKey(market.family, market.contract)}') 返回空`);
+        }
       }
     }
   }

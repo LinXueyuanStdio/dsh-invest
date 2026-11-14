@@ -190,6 +190,8 @@ function streamOf(source: CcxtSource): StreamFacet | undefined {
   return {
     caps: {
       channels: ['bars'],
+      timeframes: resolutionsOf(source),
+      unwatch: true,
       // 非合并流：一条 socket 只装一个 symbol+timeframe。
       connKey: (spec) => `${source.id}#${spec.series.symbol}#${VELA_OF[spec.series.timeframe] ?? ''}`,
     },

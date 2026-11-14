@@ -9,7 +9,8 @@
 
 import { FeedError } from '../../feed/index.ts';
 import type { EgressPort, StreamFacet } from '../../../shared/invest/manifest.ts';
-import type { ConnectionSocket, StreamSpec } from '../../../shared/invest/stream.ts';
+import { streamTopicKey } from '../../../shared/invest/stream.ts';
+import type { ConnectionSocket, StreamRequest, StreamSpec } from '../../../shared/invest/stream.ts';
 import { createBroadcastPool, type BroadcastPool, type TopicSink, type TopicSpec, type TopicStats } from './topics.ts';
 import { createSlotTable, type SlotStats } from './slots.ts';
 import { pumpDriver } from './pump.ts';
@@ -27,6 +28,8 @@ export interface InvestHubOptions {
 
 /** 一个订阅句柄。 */
 export interface HubSubscription {
+  /** Hub 分配的 topic 键（== `streamTopicKey(request)`）。 */
+  readonly key: string;
   stop(): void;
 }
 
@@ -34,11 +37,12 @@ export interface HubSubscription {
 export interface InvestHub {
   subscribe(
     venue: string,
-    spec: StreamSpec,
+    request: StreamRequest,
     sink: TopicSink<unknown>,
     topic?: Partial<Pick<TopicSpec, 'delivery' | 'maxQueue' | 'overflow' | 'coalesceMs'>>,
   ): Promise<HubSubscription>;
-  peek(spec: Pick<StreamSpec, 'key'>): unknown;
+  /** 按身份取 last；不需要（也不接受）调用方造 key。 */
+  peek(request: StreamRequest): unknown;
   stats(): { readonly topics: readonly TopicStats[]; readonly slots: readonly SlotStats[] };
   dispose(): Promise<void>;
 }
@@ -49,9 +53,9 @@ export interface InvestHub {
  * @returns Hub 面。
  */
 export function createInvestHub(options: InvestHubOptions): InvestHub {
-  const pool: BroadcastPool = createBroadcastPool();
+  const pool: BroadcastPool = createBroadcastPool({ schedule: options.schedule });
   let disposed = false;
-  /** connKey → 退避状态；一个 slot 只允许一条待重连链。 */
+  /** slotKey → 退避状态；一条物理连接只允许一条待重连链。 */
   const retries = new Map<string, { cancel?: () => void; attempt: number }>();
   /** connKey → facet；slot 的 connect 只拿到 init，需要从这里反查。 */
   const facets = new Map<string, StreamFacet>();
@@ -68,68 +72,74 @@ export function createInvestHub(options: InvestHubOptions): InvestHub {
       }
       return facet.connect(init);
     },
-    onDriver: (connKey, driver) => {
+    onDriver: (slotKey, driver) => {
       // 帧泵结束时进入该 slot 的退避链；不在这里直接重连，保证一条连接一条链。
       void pumpDriver(driver, pool)
-        .then(() => retryLater(connKey))
-        .catch(() => retryLater(connKey));
+        .then(() => retryLater(slotKey))
+        .catch(() => retryLater(slotKey));
     },
   });
 
-  /** 帧泵结束后的退避；同一 connKey 已有待执行的链就直接返回。 */
-  const retryLater = (connKey: string): void => {
-    if (disposed || slots.refs(connKey) <= 0) return;
+  /** 帧泵结束后的退避；同一 slotKey 已有待执行的链就直接返回。 */
+  const retryLater = (slotKey: string): void => {
+    if (disposed || slots.refs(slotKey) <= 0) return;
     pool.status('retrying');
-    const state = retries.get(connKey) ?? { attempt: 0 };
+    const state = retries.get(slotKey) ?? { attempt: 0 };
     if (state.cancel !== undefined) return;
     const delay = Math.min(30_000, 1_000 * 2 ** state.attempt);
     state.cancel = options.schedule(() => {
       state.cancel = undefined;
-      if (disposed || slots.refs(connKey) <= 0) return;
-      void slots.reconnect(connKey).then(() => {
+      if (disposed || slots.refs(slotKey) <= 0) return;
+      void slots.reconnect(slotKey).then(() => {
         state.attempt = 0;
         pool.status('live');
       }).catch(() => {
         state.attempt += 1;
-        retryLater(connKey);
+        retryLater(slotKey);
       });
     }, delay);
-    retries.set(connKey, state);
+    retries.set(slotKey, state);
   };
 
   return {
-    async subscribe(venue, spec, sink, topic = {}) {
+    async subscribe(venue, request, sink, topic = {}) {
       const facet = options.streamOf(venue);
       if (facet === undefined) {
         throw new FeedError('not-covered', `venue ${venue} 没有 stream 切面`);
       }
+      const key = streamTopicKey(request);
+      const spec: StreamSpec = { ...request, key };
       const connKey = facet.caps.connKey(spec);
       if (connKey.trim() === '') {
         throw new FeedError('not-covered', `venue ${venue} 没有为 ${spec.channel} 提供 connKey`);
       }
       facets.set(connKey, facet);
-      const topicSub = pool.subscribe({ key: spec.key, delivery: 'latest', ...topic }, sink);
+      // 不同工作区的代理不同，物理连接不能跨工作区复用；connKey 仍给 facet。
+      const slotKey = `${spec.workspace ?? ''}\u0000${connKey}`;
+      const slotSub = await slots.subscribe(connKey, [spec], slotKey);
+      let topicSub: { stop(): void };
       try {
-        // 不同工作区的代理不同，物理连接不能跨工作区复用；connKey 仍给 facet。
-        const slotKey = `${spec.workspace ?? ''}\u0000${connKey}`;
-        const slotSub = await slots.subscribe(connKey, [spec], slotKey);
-        let active = true;
-        return {
-          stop() {
-            if (!active) return;
-            active = false;
-            topicSub.stop();
-            slotSub.stop();
-          },
-        };
+        // 先挂 slot 再挂 topic：两步之间到达的帧会以 `last` 留在账本里，
+        // `subscribe` 立刻回放，不会出现「订阅已 ack 却等下一拍」的空窗。
+        topicSub = pool.subscribe({ key, delivery: 'latest', ...topic }, sink);
       } catch (error) {
-        topicSub.stop();
+        slotSub.stop();
         throw error;
       }
+      let active = true;
+      return {
+        key,
+        stop() {
+          if (!active) return;
+          active = false;
+          topicSub.stop();
+          slotSub.stop();
+        },
+      };
     },
 
-    peek(spec) {
-      return pool.peek(spec);
+    peek(request) {
+      return pool.peek({ key: streamTopicKey(request) });
     },
 
     stats() {
@@ -138,6 +148,7 @@ export function createInvestHub(options: InvestHubOptions): InvestHub {
 
     dispose() {
       disposed = true;
+      pool.dispose();
       for (const state of retries.values()) state.cancel?.();
       retries.clear();
       return slots.closeAll();

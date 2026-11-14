@@ -46,7 +46,7 @@ describe('source projection ← ctx.invest', () => {
       facets: {
         ...base.facets,
         stream: {
-          caps: { channels: ['bars'], connKey: () => 'sse#public' },
+          caps: { channels: ['bars'], unwatch: true, connKey: () => 'sse#public' },
           connect: async () => ({
             ready: Promise.resolve(),
             subscribe: () => {},

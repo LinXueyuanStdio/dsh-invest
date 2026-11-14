@@ -68,13 +68,26 @@ describe('validateManifest', () => {
       .toBe('invalid-manifest');
   });
 
-  it('lake 切面：caps 必须自洽；lake-only manifest 合法', () => {
+  it('lake 切面：caps 必须自洽；lake-only 需要 backfillOnly', () => {
     const create = () => ({ id: 'sse', marketTypes: ['etf'], kinds: ['trade'], bars: {} }) as never;
     const lake = (caps: Record<string, unknown>) => ({ caps, create });
     const ok = sampleManifest({
-      facets: { lake: lake({ markets: ['etf'], kinds: ['trade'], weightPerMinute: 60 }) as never },
+      facets: { lake: lake({ markets: ['etf'], kinds: ['trade'], weightPerMinute: 60, backfillOnly: true }) as never },
     });
     expect(validateManifest(ok).marketKeys).toEqual(['etf']);
+    // 没有 history 又没声明 backfillOnly：能回填却读不出来。
+    expect(codeOf(() => validateManifest(sampleManifest({
+      facets: { lake: lake({ markets: ['etf'], kinds: ['trade'], weightPerMinute: 60 }) as never },
+    })))).toBe('capability-conflict');
+    // 湖的市场不在 history.caps.markets 里：同样拒绝。
+    const base = sampleManifest();
+    expect(codeOf(() => validateManifest(sampleManifest({
+      facets: {
+        ...base.facets,
+        history: { ...base.facets.history!, caps: { ...base.facets.history!.caps, markets: ['etf'] } },
+        lake: lake({ markets: ['spot'], kinds: ['trade'], weightPerMinute: 60 }) as never,
+      },
+    })))).toBe('capability-conflict');
     expect(codeOf(() => validateManifest(sampleManifest({
       facets: { lake: lake({ markets: ['etf'], kinds: [], weightPerMinute: 60 }) as never },
     })))).toBe('capability-conflict');
@@ -117,19 +130,37 @@ describe('validateManifest', () => {
       close: async () => {},
     });
     const ok = sampleManifest({
-      facets: { ...base.facets, stream: { caps: { channels: ['bars'], connKey: probe }, connect } },
+      facets: { ...base.facets, stream: { caps: { channels: ['bars'], unwatch: true, connKey: probe }, connect } },
     });
     expect(validateManifest(ok).manifest.facets.stream).toBeDefined();
 
     const empty = sampleManifest({
-      facets: { ...base.facets, stream: { caps: { channels: [], connKey: probe }, connect } as never },
+      facets: { ...base.facets, stream: { caps: { channels: [], unwatch: true, connKey: probe }, connect } as never },
     });
     expect(codeOf(() => validateManifest(empty))).toBe('capability-conflict');
 
     const badKey = sampleManifest({
-      facets: { ...base.facets, stream: { caps: { channels: ['bars'], connKey: () => '  ' }, connect } },
+      facets: { ...base.facets, stream: { caps: { channels: ['bars'], unwatch: true, connKey: () => '  ' }, connect } },
     });
     expect(codeOf(() => validateManifest(badKey))).toBe('capability-conflict');
+
+    // V4：unwatch 是协议事实，不能缺；周期要能翻成 Vela；markets 必须是声明市场的子集。
+    const noUnwatch = sampleManifest({
+      facets: { ...base.facets, stream: { caps: { channels: ['bars'], connKey: probe }, connect } as never },
+    });
+    expect(codeOf(() => validateManifest(noUnwatch))).toBe('invalid-manifest');
+    const badTimeframe = sampleManifest({
+      facets: { ...base.facets, stream: { caps: { channels: ['bars'], unwatch: true, timeframes: ['1q'], connKey: probe }, connect } as never },
+    });
+    expect(codeOf(() => validateManifest(badTimeframe))).toBe('capability-conflict');
+    const badMarket = sampleManifest({
+      facets: { ...base.facets, stream: { caps: { channels: ['bars'], unwatch: true, markets: ['spot'], connKey: probe }, connect } as never },
+    });
+    expect(codeOf(() => validateManifest(badMarket))).toBe('capability-conflict');
+    const badMax = sampleManifest({
+      facets: { ...base.facets, stream: { caps: { channels: ['bars'], unwatch: true, maxSymbolsPerConn: -1, connKey: probe }, connect } as never },
+    });
+    expect(codeOf(() => validateManifest(badMax))).toBe('invalid-manifest');
   });
   it('未知切面键 → unsupported-feature（不静默忽略）', () => {
     const bad = sampleManifest({ facets: { ...sampleManifest().facets, orders: {} } as never });

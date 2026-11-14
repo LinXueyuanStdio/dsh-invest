@@ -28,6 +28,7 @@
 
 import { describeError } from '../../shared/errors.ts';
 import type { InvestSettings, ProxySettings } from '../../shared/settings.ts';
+import type { MarketKey } from '../../shared/invest/identity.ts';
 import {
   normalizeVenueCapabilities,
   normalizeVenueClock,
@@ -429,6 +430,11 @@ export function createHostFeedFor(
 export interface VenueSymbol {
   /** 上游认的写法(路由的 `ticker`)。 */
   ticker: string;
+  /**
+   * 这个标的属于哪个市场（规范 `marketKey`）。manifest 投影会带上它，
+   * Router 的 `catalog({market})` 靠它过滤；旧注册项没有这一轴。
+   */
+  market?: MarketKey;
   /** 人类可读的一行,如 `BTC / USDT`。 */
   description?: string;
   /** 资产类别,如 `crypto` / `futures`。 */

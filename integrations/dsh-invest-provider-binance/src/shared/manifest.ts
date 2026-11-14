@@ -164,6 +164,7 @@ function streamOf(venueId: string): StreamFacet | undefined {
   return {
     caps: {
       channels: ['bars'],
+      unwatch: true,
       connKey: () => `${venueId}#public`,
     },
     connect: connectBinanceStream(stream, (timeframe) => VELA_OF[timeframe]),
@@ -243,7 +244,13 @@ function usdmLake(): LakeFacet {
 /** COIN-M 的湖切面（只有采集驱动，没有公开 K 线）。 */
 function coinmLake(): LakeFacet {
   return {
-    caps: { markets: ['inverse-btc'], kinds: ['trade'], weightPerMinute: 2400 },
+    caps: {
+      markets: ['inverse-btc'],
+      kinds: ['trade'],
+      weightPerMinute: 2400,
+      // coinm 只有采集驱动，没有公开 K 线：显式豁免 V7。
+      backfillOnly: true,
+    },
     create(port) {
       const bars = createBinanceCoinmDriver(port.fetchJson as never);
       return { id: bars.id, marketTypes: bars.marketTypes, kinds: bars.kinds, bars };

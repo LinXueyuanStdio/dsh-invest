@@ -9,7 +9,7 @@ describe('pumpDriver', () => {
     const pool = createBroadcastPool();
     const got: unknown[] = [];
     const states: string[] = [];
-    pool.subscribe({ key: 't1', delivery: 'latest' }, { push: (f) => got.push(f), status: (s) => states.push(s) });
+    pool.subscribe({ key: 't1', delivery: 'latest' }, { push: (f) => { got.push(f); }, status: (s) => states.push(s) });
     const driver = {
       ready: Promise.resolve(), subscribe: () => {}, unsubscribe: () => {},
       frames: stream([

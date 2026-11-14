@@ -74,4 +74,36 @@ describe('SlotTable', () => {
     expect(one.close).toHaveBeenCalledTimes(1);
     a.stop();
   });
+
+  it('带工作区的 slot：宽限到点按 slotKey 关闭，不会因为 key 不同而泄漏', async () => {
+    const one = driver();
+    const timers: Array<() => void> = [];
+    const table = createSlotTable({
+      connect: async () => one,
+      port: {} as never,
+      schedule: (fn) => { timers.push(fn); return () => {}; },
+      graceMs: 1000,
+    });
+    const slotKey = 'ws\u0000x#public';
+    const a = await table.subscribe('x#public', [spec('a')], slotKey);
+    expect(table.refs(slotKey)).toBe(1);
+    a.stop();
+    expect(timers).toHaveLength(1);
+    timers[0]!();
+    await vi.waitFor(() => expect(one.close).toHaveBeenCalledTimes(1));
+    expect(table.refs(slotKey)).toBe(0);
+  });
+
+  it('同一 spec 的两条订阅：先走一个不退订，最后一个走才退订', async () => {
+    const one = driver();
+    const table = createSlotTable({ connect: async () => one, port: {} as never, schedule: () => () => {} });
+    const a = await table.subscribe('x#public', [spec('same')]);
+    const b = await table.subscribe('x#public', [spec('same')]);
+    expect(one.subscribe).toHaveBeenCalledTimes(1);
+
+    a.stop();
+    expect(one.unsubscribe).not.toHaveBeenCalled();
+    b.stop();
+    expect(one.unsubscribe).toHaveBeenCalledTimes(1);
+  });
 });

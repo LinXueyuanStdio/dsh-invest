@@ -117,6 +117,11 @@ export async function handleRouterRoute(
     write(res, req, 400, { ok: false, code: 'bad-args', message: 'instrument 与 timeframe 必填' });
     return true;
   }
+  const session = stringParam(url.searchParams, 'session');
+  if (session !== undefined && session !== 'regular' && session !== 'extended') {
+    write(res, req, 400, { ok: false, code: 'bad-args', message: 'session 只能是 regular 或 extended' });
+    return true;
+  }
   for (const name of ['from', 'to', 'limit']) {
     if (url.searchParams.has(name) && numberParam(url.searchParams, name) === undefined) {
       write(res, req, 400, { ok: false, code: 'bad-args', message: `${name} 必须是有限数` });
@@ -129,6 +134,7 @@ export async function handleRouterRoute(
     ...(numberParam(url.searchParams, 'from') === undefined ? {} : { from: numberParam(url.searchParams, 'from')! }),
     ...(numberParam(url.searchParams, 'to') === undefined ? {} : { to: numberParam(url.searchParams, 'to')! }),
     ...(numberParam(url.searchParams, 'limit') === undefined ? {} : { limit: numberParam(url.searchParams, 'limit')! }),
+    ...(session === undefined ? {} : { session }),
   }));
   return true;
 }

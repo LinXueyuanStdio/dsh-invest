@@ -7,12 +7,49 @@ describe('latest topics', () => {
   it('一个 sink 收到后续帧；stop 之后不再收', () => {
     const pool = createBroadcastPool();
     const got: unknown[] = [];
-    const sub = pool.subscribe(latest('t1'), { push: (frame) => got.push(frame) });
+    const sub = pool.subscribe(latest('t1'), { push: (frame) => { got.push(frame); } });
     pool.publish('t1', { n: 1 });
     pool.publish('t1', { n: 2 });
     sub.stop();
     pool.publish('t1', { n: 3 });
     expect(got).toEqual([{ n: 1 }, { n: 2 }]);
+  });
+
+  it('新订阅者立刻拿 last，不等下一帧', () => {
+    const pool = createBroadcastPool();
+    pool.publish('t1', { n: 1 });
+    const got: unknown[] = [];
+    pool.subscribe(latest('t1'), { push: (frame) => { got.push(frame); } });
+    expect(got).toEqual([{ n: 1 }]);
+  });
+
+  it('慢消费者只留 1 个待发值，恢复后拿最新值', () => {
+    const pool = createBroadcastPool();
+    let accept = false;
+    const got: unknown[] = [];
+    pool.subscribe(latest('t1'), {
+      push: (frame) => { if (!accept) return false; got.push(frame); },
+    });
+    pool.publish('t1', 1);
+    pool.publish('t1', 2);
+    pool.publish('t1', 3);
+    accept = true;
+    pool.publish('t1', 4);
+    expect(got).toEqual([4]);
+  });
+
+  it('coalesceMs 把窗口内的 publish 合成一次扇出', () => {
+    const timers: Array<() => void> = [];
+    const pool = createBroadcastPool({ schedule: (fn) => { timers.push(fn); return () => {}; } });
+    const got: unknown[] = [];
+    pool.subscribe({ ...latest('t1'), coalesceMs: 250 }, { push: (frame) => { got.push(frame); } });
+    pool.publish('t1', 1);
+    pool.publish('t1', 2);
+    pool.publish('t1', 3);
+    expect(got).toEqual([]);
+    expect(timers).toHaveLength(1);
+    timers[0]!();
+    expect(got).toEqual([3]);
   });
 
   it('peek 给迟到者最后一帧；没有帧时 undefined', () => {
@@ -28,7 +65,7 @@ describe('latest topics', () => {
     const pool = createBroadcastPool();
     const got: unknown[] = [];
     pool.subscribe(latest('t1'), { push: () => { throw new Error('boom'); } });
-    pool.subscribe(latest('t1'), { push: (frame) => got.push(frame) });
+    pool.subscribe(latest('t1'), { push: (frame) => { got.push(frame); } });
     pool.publish('t1', { n: 1 });
     expect(got).toEqual([{ n: 1 }]);
     expect(pool.stats().find((one) => one.key === 't1')?.dropped).toBe(1);
@@ -54,22 +91,39 @@ describe('latest topics', () => {
 describe('journal topics', () => {
   const journal = (key: string, overflow?: 'reset' | 'disconnect') => ({ key, delivery: 'journal' as const, maxQueue: 2, ...(overflow === undefined ? {} : { overflow }) });
 
-  it('顺序投递所有帧', () => {
+  it('顺序投递所有帧；同步 sink 不进队列也不溢出', () => {
     const pool = createBroadcastPool();
     const got: unknown[] = [];
-    pool.subscribe(journal('j1'), { push: (frame) => got.push(frame) });
+    pool.subscribe(journal('j1'), { push: (frame) => { got.push(frame); } });
+    for (let n = 1; n <= 100; n += 1) pool.publish('j1', n);
+    expect(got).toHaveLength(100);
+    expect(got[99]).toBe(100);
+  });
+
+  it('慢消费者：push 返回 false 时入队，下一次 publish 按序补发', () => {
+    const pool = createBroadcastPool();
+    let accept = false;
+    const got: unknown[] = [];
+    pool.subscribe(journal('j1'), {
+      push: (frame) => { if (!accept) return false; got.push(frame); },
+    });
     pool.publish('j1', 1);
+    expect(got).toEqual([]);
+    accept = true;
     pool.publish('j1', 2);
     expect(got).toEqual([1, 2]);
   });
 
-  it('overflow:reset 丢掉最旧的并调用 reset(last)', () => {
+  it('overflow:reset 丢掉队列并调 reset(last)', () => {
     const pool = createBroadcastPool();
     const pushed: unknown[] = [];
     const reset: unknown[] = [];
-    pool.subscribe(journal('j1', 'reset'), { push: (f) => pushed.push(f), reset: (f) => reset.push(f) });
+    pool.subscribe(journal('j1', 'reset'), {
+      push: () => false,
+      reset: (f) => reset.push(f),
+    });
     for (const n of [1, 2, 3, 4]) pool.publish('j1', n);
-    expect(pushed).toEqual([1, 2]);
+    expect(pushed).toEqual([]);
     expect(reset).toEqual([3, 4]);
   });
 
@@ -77,9 +131,21 @@ describe('journal topics', () => {
     const pool = createBroadcastPool();
     const states: string[] = [];
     const pushed: unknown[] = [];
-    pool.subscribe(journal('j1', 'disconnect'), { push: (f) => pushed.push(f), status: (s) => states.push(s) });
+    pool.subscribe(journal('j1', 'disconnect'), {
+      push: () => false,
+      status: (s) => states.push(s),
+    });
     for (const n of [1, 2, 3]) pool.publish('j1', n);
-    expect(pushed).toEqual([1, 2]);
+    expect(pushed).toEqual([]);
     expect(states).toEqual(['down']);
+  });
+
+  it('新订阅者拿 reset(last) 作为快照边界', () => {
+    const pool = createBroadcastPool();
+    pool.publish('j1', 1);
+    pool.publish('j1', 2);
+    const reset: unknown[] = [];
+    pool.subscribe(journal('j1'), { push: () => {}, reset: (f) => reset.push(f) });
+    expect(reset).toEqual([2]);
   });
 });
