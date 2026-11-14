@@ -32,6 +32,7 @@ function detailOf(): DetailFacet {
 function tencentLakeFacet(): LakeFacet {
   return {
     caps: { markets: ['stock'], kinds: ['trade'], weightPerMinute: 60, calendars: { stock: LAKE_CALENDAR } },
+    map: { venue: SOURCE_ID, marketType: 'stock' },
     create(port) {
       const bars = createTencentStockDriver(port.fetchJson as never);
       return { id: bars.id, marketTypes: bars.marketTypes, kinds: bars.kinds, bars };

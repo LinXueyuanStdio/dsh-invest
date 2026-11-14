@@ -2,8 +2,8 @@
  * CCXT 的 curated manifest：一个源一份 catalog + history。
  *
  * 长尾交易所**不在**这里：它们的 `market: 'any'` 混着多种市场身份，不能诚实地折成
- * 一个 `marketKey`；宽进宽出会把「未知」写成「已知」。长尾继续走旧注册面，直到
- * 多市场 manifest 被设计出来。
+ * 一个 `marketKey`；宽进宽出会把「未知」写成「已知」。长尾由 `ccxtLongTailManifests`
+ * 按发现结果逐条注册（多市场拆成多份 manifest），不再有旧注册面。
  *
  * @module dsh-invest-provider-ccxt/shared/manifest
  */
@@ -27,7 +27,7 @@ import type {
 import { ccxtDetailProvider } from '../host/detail.ts';
 import { createCcxtExecutorFactory } from '../host/executors.ts';
 import { ccxtExecutorModes, createCcxtExchangeAdapter, credentialFieldsOf } from '../host/exchange.ts';
-import { createCcxtBarSource, weightPerMinuteOf } from '../host/lake.ts';
+import { createCcxtBarSource, encodeLakeSymbol, weightPerMinuteOf } from '../host/lake.ts';
 import { hyperliquidStream } from '../host/stream.ts';
 import { connectCcxtStream } from '../host/stream-driver.ts';
 import { CCXT_TIMEFRAMES, ccxtVenue } from '../host/venue.ts';
@@ -206,6 +206,8 @@ function lakeOfSource(source: CcxtSource): LakeFacet {
     : `${source.market.split('-')[0]}-${(source.market.split('-')[1] ?? '').toLowerCase()}`;
   return {
     caps: { markets: [marketKey], kinds: ['trade'], weightPerMinute: weightPerMinuteOf(undefined) },
+    // 湖把 ccxt 的 `BTC/USDT` 当单个路径段，所以读写两侧必须用同一份编码。
+    map: { venue: source.id, marketType: source.market, ticker: encodeLakeSymbol },
     create(port) {
       const bars = createCcxtBarSource({
         id: source.id,
@@ -292,6 +294,7 @@ function executionOf(info: CcxtExchangeInfo, markets: readonly MarketDecl[]): Ex
 
 /** 长尾 manifest 的 lake 切面：驱动仍是 ccxt，caps 用规范 marketKey。 */
 function lakeOf(info: CcxtExchangeInfo, markets: readonly MarketDecl[]): LakeFacet {
+  const lakeMarketTypes = resolvedMarketTypes(info.marketTypes);
   return {
     caps: {
       markets: markets.map((market) => market.family === 'spot'
@@ -300,12 +303,16 @@ function lakeOf(info: CcxtExchangeInfo, markets: readonly MarketDecl[]): LakeFac
       kinds: ['trade'],
       weightPerMinute: weightPerMinuteOf(info.rateLimitMs),
     },
+    // 长尾可能同时有 spot 与 perp，`Venue` 的市场轴表达不了；只在唯一市场时供热读。
+    ...(lakeMarketTypes.length === 1
+      ? { map: { venue: info.id, marketType: lakeMarketTypes[0]!, ticker: encodeLakeSymbol } }
+      : {}),
     create(port) {
       const bars = createCcxtBarSource({
         id: info.id,
         http: port.fetchJson as never,
         ...(info.rateLimitMs === undefined ? {} : { rateLimitMs: info.rateLimitMs }),
-        marketTypes: resolvedMarketTypes(info.marketTypes),
+        marketTypes: lakeMarketTypes,
       });
       return { id: bars.id, marketTypes: bars.marketTypes, kinds: bars.kinds, bars };
     },

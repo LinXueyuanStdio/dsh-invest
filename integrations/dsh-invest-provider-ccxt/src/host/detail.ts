@@ -26,7 +26,7 @@ import type {
 import { CURATED_IDS } from '../shared/catalog.ts';
 import { coinbaseTicker, hyperliquidTicker } from './ticker.ts';
 import {
-  fetchImplOf,
+  createClientCache,
   isNotCoveredError,
   isRateLimitedError,
   loadCcxtExchange,
@@ -214,21 +214,14 @@ function knownPredicate(exchanges: CcxtDetailOptions['exchanges']): (id: string)
 export function ccxtDetailProvider(options: CcxtDetailOptions = {}): DetailProvider {
   const isKnown = knownPredicate(options.exchanges);
   const load = options.load ?? loadCcxtExchange;
-  /** 每个交易所一份客户端:markets 缓存与 ccxt 自己的节流器复用才有意义。 */
-  const clients = new Map<string, Promise<CcxtExchangeLike>>();
-
-  const clientOf = (exchange: string, ports: DetailPorts): Promise<CcxtExchangeLike> => {
-    let client = clients.get(exchange);
-    if (client === undefined) {
-      client = load(exchange, fetchImplOf(ports.fetchJson));
-      clients.set(exchange, client);
-      // 构造失败不缓存:下一次请求可以重试(ccxt 可能刚装好 / 代理刚恢复)。
-      void client.catch(() => {
-        if (clients.get(exchange) === client) clients.delete(exchange);
-      });
-    }
-    return client;
-  };
+  /**
+   * 每个 (出站面, 交易所) 一份客户端:markets 缓存与 ccxt 自己的节流器复用才有意义。
+   * provider 实例是跨工作区共享的,所以 key 里**必须**带端口,否则 A 工作区的代理
+   * 会被 B 工作区的盘口请求继承。
+   */
+  const clients = createClientCache(load);
+  const clientOf = (exchange: string, ports: DetailPorts): Promise<CcxtExchangeLike> =>
+    clients(ports.fetchJson, exchange);
 
   return {
     id: 'ccxt:depth',

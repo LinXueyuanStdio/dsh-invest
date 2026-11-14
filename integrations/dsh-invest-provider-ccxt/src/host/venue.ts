@@ -343,6 +343,40 @@ export function fetchImplOf(fetchJson: FetchJson): CcxtFetch {
   };
 }
 
+/**
+ * 造一个按**出站面**隔离的 ccxt 客户端缓存。
+ *
+ * 为什么 key 是 `fetchJson` 而不是交易所 id:venue / depth / 湖驱动的对象都是跨工作区
+ * 共享的长命对象,而出站面是**按工作区与设置**生成的(代理、退避、并发闸都在里面)。
+ * 只按交易所缓存一份客户端,会把「第一次传进来的那个端口」永久钉死 —— 之后 B 工作区
+ * 的请求全走 A 工作区的代理。插件看不见工作区,端口是它唯一能拿到的身份;同一工作区、
+ * 同一设置下端口是稳定的,所以命中率不受影响。
+ *
+ * WeakMap 让端口被回收时客户端跟着回收:ccxt 实例带着连接池与市场表,不该活过它
+ * 服务的那份设置。
+ * @param load - 交易所加载器(测试可注入)。
+ * @returns `(fetchJson, exchange) => 客户端`。
+ */
+export function createClientCache(
+  load: CcxtLoader,
+): (fetchJson: FetchJson, exchange: string) => Promise<CcxtExchangeLike> {
+  const byPort = new WeakMap<FetchJson, Map<string, Promise<CcxtExchangeLike>>>();
+  return (fetchJson, exchange) => {
+    const table = byPort.get(fetchJson) ?? new Map<string, Promise<CcxtExchangeLike>>();
+    byPort.set(fetchJson, table);
+    let client = table.get(exchange);
+    if (client === undefined) {
+      client = load(exchange, fetchImplOf(fetchJson));
+      table.set(exchange, client);
+      // 加载失败不缓存:下一次取数可以重试(ccxt 可能刚装好 / 代理刚恢复)。
+      void client.catch(() => {
+        if (table.get(exchange) === client) table.delete(exchange);
+      });
+    }
+    return client;
+  };
+}
+
 /** 有限数;非数抛错(一根 NaN 的 K 线画不出来,0 会被当成真实价格)。 */
 function numberOf(value: unknown, where: string): number {
   const parsed = typeof value === 'number'
@@ -486,17 +520,12 @@ export interface CcxtVenueOptions {
 export function ccxtVenue(options: CcxtVenueOptions): Venue {
   const load = options.load ?? loadCcxtExchange;
   const exchangeId = options.exchange ?? options.id;
-  /** 每个 venue 一份客户端:markets 与连接池复用才有意义。 */
-  let client: Promise<CcxtExchangeLike> | undefined;
-  const clientOf = (fetchJson: FetchJson): Promise<CcxtExchangeLike> => {
-    client ??= load(exchangeId, fetchImplOf(fetchJson));
-    // 加载失败不缓存:下次取数可以重试。
-    client = client.catch((error: unknown) => {
-      client = undefined;
-      throw error;
-    });
-    return client;
-  };
+  /**
+   * 每个出站面一份客户端:markets 与连接池复用才有意义,但绝不能跨工作区复用 ——
+   * 见 {@link createClientCache}。
+   */
+  const clients = createClientCache(load);
+  const clientOf = (fetchJson: FetchJson): Promise<CcxtExchangeLike> => clients(fetchJson, exchangeId);
 
   return {
     id: options.id,

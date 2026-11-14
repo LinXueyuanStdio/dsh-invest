@@ -229,6 +229,7 @@ function detailOf(): DetailFacet {
 function spotLake(): LakeFacet {
   return {
     caps: { markets: ['spot'], kinds: ['trade'], weightPerMinute: 1200 },
+    map: { venue: 'binance', marketType: 'spot', ticker: (ticker) => ticker.trim().toUpperCase() },
     create(port) {
       return createBinanceSpotLakeDriver(port.fetchJson as never);
     },
@@ -239,6 +240,7 @@ function spotLake(): LakeFacet {
 function usdmLake(): LakeFacet {
   return {
     caps: { markets: ['linear-usdt'], kinds: ['trade'], weightPerMinute: 2400 },
+    map: { venue: 'binance', marketType: 'usdm', ticker: (ticker) => ticker.trim().toUpperCase() },
     create(port) {
       const bars = createBinanceUsdmDriver(port.fetchJson as never);
       return {

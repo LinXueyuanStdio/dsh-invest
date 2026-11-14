@@ -98,7 +98,15 @@ export function longbridgeManifests(
       const to = q.to ?? Date.now();
       const from = q.from ?? to - DEFAULT_WINDOW_MS;
       const bars = await venue.bars(
-        { ticker: q.series.symbol, timeframe: vela, from, to, limit: q.limit ?? venue.maxLimit },
+        {
+          ticker: q.series.symbol,
+          timeframe: vela,
+          from,
+          to,
+          limit: q.limit ?? venue.maxLimit,
+          // 设置页填的工作区凭据要一路到签名，否则 K 线只剩环境变量这一条来源。
+          credentials: q.credentials,
+        },
         { fetchJson: port.fetchJson },
       );
       return { bars: bars.map(toBar) };

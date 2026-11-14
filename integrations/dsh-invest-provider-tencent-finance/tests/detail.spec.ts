@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { DetailFetchJson, DetailPorts } from 'dsh-invest';
-import { resetTencentDetailCache, tencentDetailProvider } from '../src/host/detail.ts';
+import { resetTencentDetailCache, NAME_CACHE_LIMIT, tencentDetailProvider } from '../src/host/detail.ts';
 
 const ASOF = Date.parse('2026-11-05T14:32:05+08:00');
 
@@ -115,6 +115,44 @@ describe('tencent depth provider', () => {
       ports(limited),
     );
     expect(limitedResult).toMatchObject({ ok: false, code: 'rate-limited', retryable: true });
+  });
+
+  test('名称缓存超过上限后最早条目被淘汰，最近写入的仍命中', async () => {
+    const fqklineSymbols: string[] = [];
+    const fetchJson = vi.fn(async (url: string) => {
+      const parsed = new URL(url);
+      if (parsed.pathname.endsWith('/fqkline/get')) {
+        const symbol = parsed.searchParams.get('param')!.split(',')[0]!;
+        fqklineSymbols.push(symbol);
+        return { status: 200, body: fqklineBody(symbol, quote({ 1: `名称${symbol}` })) };
+      }
+      // qt 的 symbol 在路径里（`/q=sh600519&fmt=json`，没有 `?`）。
+      const symbol = parsed.pathname.replace(/^\/q=/, '').replace(/&.*$/, '');
+      return { status: 200, body: { [symbol]: quote({ 1: `名称${symbol}` }) } };
+    }) as unknown as DetailFetchJson;
+    const provider = tencentDetailProvider();
+    const symbolAt = (index: number): string => `sh${String(600_000 + index)}`;
+    const tickerOf = (index: number): string => symbolAt(index).slice(2);
+    const total = NAME_CACHE_LIMIT + 1;
+    const ask = async (index: number) => provider.depth!(
+      { venue: 'tencent', ticker: tickerOf(index), locale: 'zh' },
+      ports(fetchJson),
+    );
+
+    for (let index = 0; index < total; index += 1) {
+      expect((await ask(index)).ok).toBe(true);
+    }
+    expect(fqklineSymbols).toHaveLength(total);
+
+    // 上限 +1 个之后第一个已被淘汰：重问它必须重新走 fqkline。
+    await ask(0);
+    expect(fqklineSymbols.filter((symbol) => symbol === symbolAt(0))).toHaveLength(2);
+
+    // 最近写入的还在缓存里：只走 qt，名称照样命中。
+    const recent = await ask(total - 1);
+    expect(fqklineSymbols.filter((symbol) => symbol === symbolAt(total - 1))).toHaveLength(1);
+    expect(recent.ok).toBe(true);
+    if (recent.ok) expect(recent.data.name).toBe(`名称${symbolAt(total - 1)}`);
   });
 
   test('stale 由「无成交」或「时间超过 5 分钟」标出', async () => {

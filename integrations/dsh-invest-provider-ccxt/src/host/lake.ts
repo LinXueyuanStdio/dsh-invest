@@ -22,7 +22,7 @@ import type {
 } from 'dsh-invest';
 import { bar, instrumentFileOf, TF_MS, type Bar, type Timeframe } from './lake-types.ts';
 import {
-  fetchImplOf,
+  createClientCache,
   isNotCoveredError,
   isRateLimitedError,
   loadCcxtExchange,
@@ -187,17 +187,15 @@ export function createCcxtBarSource(options: CcxtBarSourceOptions): BarSource {
   const marketTypes = [...new Set(options.marketTypes.map((marketType) => marketType.trim()).filter((marketType) => marketType !== ''))].sort();
   const now = options.now ?? (() => Date.now());
   const load = options.load ?? loadCcxtExchange;
-  /** 每个驱动一份客户端:markets 与 ccxt 自己的限速器复用才有意义。 */
-  let client: Promise<CcxtExchangeLike> | undefined;
-  const clientOf = (): Promise<CcxtExchangeLike> => {
-    client ??= load(options.id, fetchImplOf(options.http));
-    // 加载失败不缓存:下次同步可以重试。
-    client = client.catch((error: unknown) => {
-      client = undefined;
-      throw error;
-    });
-    return client;
-  };
+  /**
+   * 每个出站面一份客户端:markets 与 ccxt 自己的限速器复用才有意义。
+   *
+   * 驱动现在只拿得到一个固定端口,但注册面把驱动建在**工作区之外** —— 一旦某个
+   * 装配方按工作区重新 `create`(或改用会随设置变化的晚绑定端口),单份 `client`
+   * 就会把第一个工作区的代理钉死。用同一份按端口隔离的缓存,长度退化成 1 也无妨。
+   */
+  const clients = createClientCache(load);
+  const clientOf = (): Promise<CcxtExchangeLike> => clients(options.http, options.id);
 
   return {
     id: options.id,

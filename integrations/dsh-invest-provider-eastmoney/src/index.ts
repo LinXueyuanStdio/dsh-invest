@@ -16,7 +16,7 @@ import { eastmoneyManifests } from './shared/manifest.ts';
 /** 插件名(宿主 loader 诊断用)。 */
 export const name = 'dsh-invest-provider-eastmoney';
 
-/** 行情源静态注入注册面；详情 provider 仍动态注入、可缺席。 */
+/** 行情走 manifest；详情走 `provideDetail`（它没有市场轴，见 docs/mvp3 §00a）。 */
 export const inject = ['invest'];
 
 /**

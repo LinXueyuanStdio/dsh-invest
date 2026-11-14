@@ -13,6 +13,7 @@
 import type {
   AccountState,
   CredentialField,
+  EgressFetch,
   ExecutorFactory,
   ExecutorScope,
   HoldingView,
@@ -139,8 +140,16 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
     let pending = clients.get(key);
     if (pending === undefined) {
       pending = (async () => {
-        const egress = await scope.egress(account.connectionId);
-        const exchange = await load(info.id, ccxtFetchOf(egress), {
+        /*
+         * 晚绑定:客户端按账户复用,出站面**每次请求现解析**。
+         *
+         * `scope.egress` 每次都按当前设置(含代理)造一个新的出站面 —— 把某一次的
+         * 结果钉进长命客户端,等于让旧代理一直生效;账户 id 跨工作区重名时还会把
+         * A 工作区的出口带给 B。
+         */
+        const lateEgress: EgressFetch = async (url, init) =>
+          (await scope.egress(account.connectionId))(url, init);
+        const exchange = await load(info.id, ccxtFetchOf(lateEgress), {
           ...credentials,
           ...(mode === 'testnet' ? { sandbox: true } : {}),
         });
@@ -149,12 +158,11 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
         }
         return exchange;
       })();
-      // 加载失败不缓存:下一次可以重试。
-      pending = pending.catch((error: unknown) => {
-        clients.delete(key);
-        throw error;
-      });
       clients.set(key, pending);
+      // 加载失败不缓存:下一次可以重试。
+      void pending.catch(() => {
+        if (clients.get(key) === pending) clients.delete(key);
+      });
     }
     return pending;
   }

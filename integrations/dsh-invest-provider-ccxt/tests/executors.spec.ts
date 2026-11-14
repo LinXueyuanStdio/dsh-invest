@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { EgressFetch, ExecutorScope, OrderIntent, RestingOrder, TradingAccount } from 'dsh-invest';
 import type { CcxtExchangeInfo } from '../src/host/discovery.ts';
 import { ccxtExecutorMarkets, createCcxtExecutor, createCcxtExecutorFactory } from '../src/host/executors.ts';
-import type { CcxtExchangeLike } from '../src/host/venue.ts';
+import type { CcxtExchangeLike, CcxtFetch } from '../src/host/venue.ts';
 
 const NOW = 1_700_000_000_000;
 const INFO: CcxtExchangeInfo = {
@@ -201,6 +201,39 @@ describe('place', () => {
     await executor.place(limitIntent(), account, credentials);
     expect(load.mock.calls[0]?.[2]).toMatchObject({ sandbox: true });
     expect(setSandboxMode).toHaveBeenCalledWith(true);
+  });
+
+  it('缓存的客户端不钉死第一次解析出来的出站面', async () => {
+    const seen: string[] = [];
+    let current = 'A';
+    const load = vi.fn(async (_id: string, fetchImpl: CcxtFetch) => fakeExchange({
+      async createOrder() {
+        await fetchImpl('https://gate.test/order');
+        return { id: 'v1', status: 'closed', filled: 1, amount: 1, cost: 100 };
+      },
+    }));
+    const executor = createCcxtExecutor({
+      info: INFO,
+      market: 'spot',
+      mode: 'live',
+      scope: {
+        root: '/tmp/ccxt-exec',
+        egress: async (): Promise<EgressFetch> => async () => {
+          seen.push(current);
+          return { ok: true, status: 200, json: async () => ({}), text: async () => '' };
+        },
+        now: () => NOW,
+      },
+      load,
+    });
+
+    await executor.place(limitIntent(), ACCOUNT, credentials);
+    // 用户在这两单之间改了代理:下一单必须走新端口,不能沿用加载时那一条。
+    current = 'B';
+    await executor.place(limitIntent(), ACCOUNT, credentials);
+
+    expect(load).toHaveBeenCalledTimes(1); // 客户端按账户复用(不是每单重建)
+    expect(seen).toEqual(['A', 'B']); // 但出站面每单现解析
   });
 });
 

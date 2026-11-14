@@ -151,6 +151,7 @@ function detailOf(options: FmpVenueOptions): DetailFacet {
 function lakeOf(options: FmpVenueOptions): LakeFacet {
   return {
     caps: { markets: ['stock'], kinds: ['trade'], weightPerMinute: WEIGHT_PER_MINUTE },
+    map: { venue: SOURCE_ID, marketType: 'stock' },
     create(port: EgressPort) {
       const bars = createFmpDriver(port.fetchJson as never, {
         auth: options.auth,

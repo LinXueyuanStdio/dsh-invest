@@ -256,7 +256,8 @@ export function eastmoneyHistoryFacet(baseUrl: string = KLINE_BASE): HistoryFace
       }
       const limit = Math.max(1, Math.min(MAX_LIMIT, Math.floor(q.limit ?? MAX_LIMIT)));
       const from = q.from ?? 0;
-      const to = q.to ?? 0;
+      // `to` 是可选的；缺省成 0 会让下面的窗口过滤恒假，把整页 K 线裁空。
+      const to = q.to ?? Date.now();
       const params = new URLSearchParams({
         secid: `${symbol.market}.${symbol.code}`,
         ut: KLINE_UT,
