@@ -19,7 +19,7 @@ import type { BinanceStream } from './stream.ts';
 /** 契约层周期 → Vela 写法；没有映射时返回 undefined。 */
 export type VelaTimeframeOf = (timeframe: string) => string | undefined;
 
-/** 驱动的查询形状（`VenueStream` 的 channel/url/subscribe 只认这两个字段）。 */
+/** 驱动的查询形状（channel/url/subscribe 只认这两个字段）。 */
 function queryOf(spec: StreamSpec, velaOf: VelaTimeframeOf): { ticker: string; timeframe: string } | undefined {
   const timeframe = velaOf(spec.series.timeframe);
   if (timeframe === undefined) return undefined;

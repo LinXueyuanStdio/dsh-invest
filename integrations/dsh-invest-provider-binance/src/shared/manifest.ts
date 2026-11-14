@@ -4,7 +4,7 @@
  * 身份与能力都从现有 `Venue` 推导，避免第二套时间表：
  *  - `history` 复用 venue 的 `request/parse`，窗口仍由本侧裁；
  *  - `catalog` 复用 venue 的 `symbols`；
- *  - `stream` 用 `connectBinanceStream` 把旧 `VenueStream` 折成驱动。
+ *  - `stream` 用 `connectBinanceStream` 折成驱动。
  *
  * 执行器 / 交易所适配器 / 湖驱动 / 详情仍是旧服务面，不在 manifest 里。
  *
