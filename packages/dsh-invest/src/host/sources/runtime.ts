@@ -10,7 +10,7 @@
 import type { StreamFacet, VenueManifest } from '../../shared/invest/manifest.ts';
 import type { InvestRuntime } from '../invest/runtime.ts';
 import type { InvestSourcesRegistry } from './contracts.ts';
-import { sourceInfoOf } from './registry.ts';
+import { sourceInfoOf } from './project.ts';
 
 /**
  * 包一层 runtime，只暴露旧读面。

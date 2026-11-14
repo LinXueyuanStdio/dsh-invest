@@ -17,7 +17,7 @@ import { apply, actionFaceOf, type EndpointRecord } from '../../src/index.ts';
 import { createActionRegistry } from '../../src/shared/actions/registry.ts';
 import { codedError } from '../../src/shared/actions.ts';
 import type { InvestRuntime } from '../../src/host/invest/runtime.ts';
-import type { InvestSourcesRegistry } from '../../src/host/sources/registry.ts';
+import type { InvestSourcesRegistry } from '../../src/host/sources/contracts.ts';
 import { sampleManifest } from '../shared/invest/helpers.ts';
 
 /** `apply` 的 ctx 参数(宿主契约没有单独导出,从签名取)。 */

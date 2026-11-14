@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createInvestRouter } from '../../../src/host/invest/router.ts';
 import { createInvestDirectory } from '../../../src/host/invest/directory.ts';
-import { createSourceRegistry } from '../../../src/host/sources/registry.ts';
+import { createTestSources } from '../../helpers/source-registry.ts';
 import { FeedError } from '../../../src/host/feed/index.ts';
 import type { HostFeed } from '../../../src/host/feed/index.ts';
 
@@ -17,7 +17,7 @@ function feed(handler: () => Promise<{ bars: typeof BAR[]; asOf: number; stale?:
 }
 
 function directoryFor(timeframes: readonly string[], accepts: (ticker: string) => boolean) {
-  const registry = createSourceRegistry();
+  const registry = createTestSources();
   registry.register({
     descriptor: { id: 'sse', label: text('上交所') },
     venue: { id: 'sse', provider: 'sse', timeframes, maxLimit: 100, notCoveredStatus: [], accepts },
@@ -86,7 +86,7 @@ describe('router.history', () => {
 
 describe('router.catalog', () => {
   it('合并能枚举的 venue；同 ticker 只留第一行，并列出用到的 venue', async () => {
-    const registry = createSourceRegistry();
+    const registry = createTestSources();
     for (const id of ['a', 'b']) {
       registry.register({
         descriptor: { id, label: text(id) },
@@ -115,7 +115,7 @@ describe('router.catalog', () => {
   });
 
   it('feed.symbols 抛 FeedError → 原码；其它异常 → upstream-error', async () => {
-    const registry = createSourceRegistry();
+    const registry = createTestSources();
     registry.register({
       descriptor: { id: 'bad', label: text('bad') },
       venue: { id: 'bad', provider: 'bad', timeframes: ['D'], maxLimit: 100, notCoveredStatus: [], symbols: async () => [] },

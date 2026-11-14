@@ -1,29 +1,25 @@
 /**
- * 数据链的接缝：ctx.invest 是权威，investSources 读穿它的投影。
+ * 数据链的接缝：ctx.invest 是权威，`/sources` 与设置页读只读投影。
  *
  * 这里不经过 provider，也不经过 apply —— 只钉住「一次 provideVenue 之后，
  * 老的 /data/* 与设置页到底看不看得到」这条链路。
  * @module tests/host/invest/adapter
  */
 import { describe, expect, it } from 'vitest';
-import { createSourceRegistry } from '../../../src/host/sources/registry.ts';
-import { createInvestRuntime } from '../../../src/host/invest/runtime.ts';
+import { createInvestRuntime, type InvestRuntime } from '../../../src/host/invest/runtime.ts';
+import { createRuntimeSources } from '../../../src/host/sources/runtime.ts';
 import { sampleManifest } from '../../shared/invest/helpers.ts';
 
 /** 按 core 的接线顺序装配一遍。 */
 function wire() {
-  const registry = createSourceRegistry();
-  const runtime = createInvestRuntime({ taken: () => registry.directEntries() });
-  registry.attach({
-    sources: () => runtime.legacySources(),
-    ids: () => runtime.ids(),
-    revision: () => runtime.revision(),
-  });
+  let runtime!: InvestRuntime;
+  runtime = createInvestRuntime({ taken: () => runtime.ids() });
+  const registry = createRuntimeSources(runtime);
   return { registry, runtime };
 }
 
-describe('investSources ← ctx.invest', () => {
-  it('manifest 注册后旧表立刻可见；撤销后消失，签名跟着变', () => {
+describe('source projection ← ctx.invest', () => {
+  it('manifest 注册后读面立刻可见；撤销后消失，签名跟着变', () => {
     const { registry, runtime } = wire();
     const before = registry.signature();
     const handle = runtime.provideVenue(sampleManifest());
@@ -43,7 +39,7 @@ describe('investSources ← ctx.invest', () => {
     expect(registry.signature()).not.toBe(afterProvide);
   });
 
-  it('manifest 的 stream 切面让旧元数据报 capabilities.stream=true', () => {
+  it('manifest 的 stream 切面让元数据报 capabilities.stream=true', () => {
     const { registry, runtime } = wire();
     const base = sampleManifest();
     runtime.provideVenue(sampleManifest({
@@ -63,7 +59,7 @@ describe('investSources ← ctx.invest', () => {
     expect(registry.list()[0]!.venue?.capabilities?.stream).toBe(true);
   });
 
-  it('replace 与 dispose 都推进签名，dispose 后旧表清空', () => {
+  it('replace 与 dispose 都推进签名，dispose 后读面清空', () => {
     const { registry, runtime } = wire();
     const handle = runtime.provideVenue(sampleManifest());
     const afterProvide = registry.signature();
@@ -75,37 +71,11 @@ describe('investSources ← ctx.invest', () => {
     expect(registry.list()).toEqual([]);
   });
 
-  it('带空格的 id 与直接注册的 sse 互相撞车（trim 后是同一个 id）', () => {
-    const { registry, runtime } = wire();
-    runtime.provideVenue(sampleManifest({ id: ' sse ' }));
-    expect(() => registry.register({
-      descriptor: { id: 'sse', label: { zh: 'x', en: 'x' } },
-    })).toThrow(/已经注册/);
-
-    const other = wire();
-    other.registry.register({ descriptor: { id: 'sse', label: { zh: 'x', en: 'x' } } });
-    expect(() => other.runtime.provideVenue(sampleManifest({ id: ' sse ' }))).toThrow(/已经注册/);
-  });
-
-  it('replace 只换一条投影：旧表看到新 label，不出现第二行', () => {
+  it('replace 只换一条投影：读面看到新 label，不出现第二行', () => {
     const { registry, runtime } = wire();
     const handle = runtime.provideVenue(sampleManifest());
     handle.replace(sampleManifest({ display: { zh: '新', en: 'new' } }));
     expect(registry.list()).toHaveLength(1);
     expect(registry.list()[0]!.label).toEqual({ zh: '新', en: 'new' });
-  });
-
-  it('两条路同时占用一个 id → 后来者被拒（不静默去重）', () => {
-    const { registry, runtime } = wire();
-    runtime.provideVenue(sampleManifest());
-    expect(() => registry.register({
-      descriptor: { id: 'sse', label: { zh: '旧', en: 'old' } },
-    })).toThrow(/已经注册/);
-
-    const other = wire();
-    other.registry.register({
-      descriptor: { id: 'tencent', label: { zh: '腾讯', en: 'Tencent' } },
-    });
-    expect(() => other.runtime.provideVenue(sampleManifest({ id: 'tencent' }))).toThrow(/已经注册/);
   });
 });
