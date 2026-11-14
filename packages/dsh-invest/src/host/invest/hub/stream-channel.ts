@@ -16,7 +16,7 @@
 
 import { FeedError } from '../../feed/index.ts';
 import type { ChannelSocket } from '../../channel/server.ts';
-import { marketOfKey, type MarketFamily } from '../../../shared/invest/identity.ts';
+import type { MarketFamily } from '../../../shared/invest/identity.ts';
 import type { StreamChannel, StreamRequest, StreamSpec } from '../../../shared/invest/stream.ts';
 import type { HubSubscription, InvestHub } from './index.ts';
 
@@ -25,12 +25,6 @@ export interface HubStreamChannelOptions {
   readonly hub: InvestHub;
   /** 把浏览器会话 id 解析成工作区根；用于按工作区选代理。 */
   readonly workspaceOf?: (sessionId: string) => Promise<string | undefined> | string | undefined;
-  /** 旧 venue id → 当前身份（迁移期旧的图表/标签页还会这么订）。 */
-  readonly aliases?: () => Readonly<Record<string, {
-    readonly venue: string;
-    readonly market: string;
-    readonly symbolSuffix?: string;
-  }>>;
   readonly warn?: (message: string) => void;
 }
 
@@ -118,23 +112,12 @@ export function createHubStreamChannel(options: HubStreamChannelOptions): HubStr
 
       const subscribe = async (frame: SubscribeFrame): Promise<void> => {
         const resolvedWorkspace = await workspace;
-        /*
-         * 旧 venue id 在入口归一成当前身份：合并 Binance 后 `BINANCEFUTURES:BTCUSDT`
-         * 仍是合法读法，但它不是第二个 venue。市场由别名带出，family/contract 从
-         * 规范市场键反解，不猜。
-         */
-        const alias = options.aliases?.()[frame.venue.toLowerCase()];
-        const identity = alias === undefined ? undefined : marketOfKey(alias.market);
-        const symbol = alias?.symbolSuffix !== undefined && !frame.symbol.endsWith(alias.symbolSuffix)
-          ? `${frame.symbol}${alias.symbolSuffix}`
-          : frame.symbol;
         const request: StreamRequest = {
           ...(resolvedWorkspace === undefined ? {} : { workspace: resolvedWorkspace }),
           series: {
-            venue: alias?.venue ?? frame.venue,
-            family: identity?.family ?? frame.family ?? 'spot',
-            ...(identity?.contract === undefined ? {} : { contract: identity.contract }),
-            symbol,
+            venue: frame.venue,
+            family: frame.family ?? 'spot',
+            symbol: frame.symbol,
             timeframe: frame.timeframe as StreamSpec['series']['timeframe'],
           },
           channel: frame.channel ?? 'bars',
