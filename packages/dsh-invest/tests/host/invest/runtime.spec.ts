@@ -124,16 +124,6 @@ describe('provideVenue(s)', () => {
     expect(removed).toEqual(['sse']);
   });
 
-  it('legacyVenues 投影成 aliases()，撤销后消失', () => {
-    const runtime = harness();
-    const handle = runtime.provideVenue(sampleManifest({
-      legacyVenues: { old: { market: 'etf', symbolSuffix: '.X' } },
-    }));
-    expect(runtime.aliases()).toEqual({ old: { venue: 'sse', market: 'etf', symbolSuffix: '.X' } });
-    handle();
-    expect(runtime.aliases()).toEqual({});
-  });
-
   it('空 markets 的详情源注册为 detail provider，不冒充 venue', () => {
     const runtime = harness();
     const facets = {

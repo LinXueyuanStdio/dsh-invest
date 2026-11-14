@@ -82,7 +82,7 @@ describe('apply', () => {
     apply(ctx as never);
     const detail = facetOf(manifests);
     expect(detail.accepts({ venue: 'binance', symbol: 'BTCUSDT' })).toBe(true);
-    expect(detail.accepts({ venue: 'binancefutures', symbol: 'BTC/USDT' })).toBe(true);
+    expect(detail.accepts({ venue: 'binance', symbol: 'BTC/USDT' })).toBe(true);
     expect(detail.accepts({ venue: 'fmp', symbol: 'AAPL' })).toBe(false);
     expect(detail.accepts({ venue: 'tencent', symbol: '600519' })).toBe(false);
   });

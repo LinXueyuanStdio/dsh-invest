@@ -412,13 +412,7 @@ export interface HostFeedBuildOptions extends FeedTransportOptions {
    * 没有凭据服务/没有连接时返回 undefined，provider 自己回退到环境变量或报缺凭据。
    */
   readonly credentialsForExchange?: (venue: string) => Promise<Readonly<Record<string, string>> | undefined>;
-  /** 见 {@link HostFeedOptions.legacyVenues}。 */
-  readonly legacyVenues?: () => Readonly<Record<string, {
-    readonly venue: string;
-    readonly market: string;
-    readonly symbolSuffix?: string;
-  }>>;
-}
+};
 
 /**
  * 按设置造一个宿主行情缓存。
@@ -458,7 +452,6 @@ export function createHostFeedFor(
     ...(options.symbolsDisk === undefined ? {} : { symbolsDisk: options.symbolsDisk }),
     ...(options.lakeIndex === undefined ? {} : { lakeIndex: options.lakeIndex }),
     ...(options.credentialsForExchange === undefined ? {} : { credentialsForExchange: options.credentialsForExchange }),
-    ...(options.legacyVenues === undefined ? {} : { legacyVenues: options.legacyVenues }),
   });
 }
 
@@ -526,12 +519,6 @@ export interface FeedCoverage {
 
 /** 宿主行情缓存。 */
 export interface HostFeed {
-  /**
-   * 把旧 venue id 归一成当前身份（迁移期读）。
-   * @param venue - 可能是 `legacyVenues` 里的旧 id。
-   * @param ticker - 可选 ticker；旧身份带后缀时会一并补上。
-   */
-  resolveVenue?(venue: string, ticker?: string): { readonly venue: string; readonly ticker?: string; readonly market?: string };
   /**
    * 单飞账本的入口。Router 用它把「同一窗口只打一次上游」并进同一本账；
    * 没有它（测试替身）时调用方自己退化为直接调用。
@@ -624,18 +611,7 @@ export interface HostFeedOptions {
   }) => Promise<readonly LakeInstrumentRow[] | undefined>;
   /** 见 {@link HostFeedBuildOptions.credentialsForExchange}。 */
   readonly credentialsForExchange?: (venue: string) => Promise<Readonly<Record<string, string>> | undefined>;
-  /**
-   * 旧 venue id → 新身份（manifest 的 `legacyVenues`）。
-   *
-   * 只用于读迁移期数据：旧文档里的 `BINANCEFUTURES:BTCUSDT` 要落到
-   * `binance` 的 `linear-usdt` 市场，ticker 补 `.P`。合并之后旧 id 不再是 venue。
-   */
-  readonly legacyVenues?: () => Readonly<Record<string, {
-    readonly venue: string;
-    readonly market: string;
-    readonly symbolSuffix?: string;
-  }>>;
-}
+};
 
 /** 湖里的一行标的(只取目录需要的字段)。 */
 export interface LakeInstrumentRow {
@@ -1086,20 +1062,6 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
       ?? (() => { throw new Error('HostFeed 没有配置上游读取面。'); }));
   const venues = options.venues ?? VENUES;
   const now = options.now ?? (() => Date.now());
-  /** 旧 venue id → 当前身份；迁移期读旧文档/旧标签页的唯一入口。 */
-  const resolveVenue = (venue: string, ticker?: string): { venue: string; ticker?: string; market?: string } => {
-    const mapping = options.legacyVenues?.()[venue];
-    if (mapping === undefined) return ticker === undefined ? { venue } : { venue, ticker };
-    const suffix = mapping.symbolSuffix;
-    const nextTicker = ticker === undefined
-      ? undefined
-      : suffix !== undefined && !ticker.endsWith(suffix) ? `${ticker}${suffix}` : ticker;
-    return {
-      venue: mapping.venue,
-      ...(nextTicker === undefined ? {} : { ticker: nextTicker }),
-      market: mapping.market,
-    };
-  };
   const liveTtlMs = options.liveTtlMs ?? DEFAULT_LIVE_TTL_MS;
   const symbolsTtlMs = options.symbolsTtlMs ?? DEFAULT_SYMBOLS_TTL_MS;
   const cache = createLru<string, CacheEntry>({ capacity: options.capacity ?? DEFAULT_CAPACITY });
@@ -1373,14 +1335,7 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
     fly: (key, work) => flights.run(key, work),
     flightStats: () => flights.stats(),
     async bars(query) {
-      const resolved = resolveVenue(query.venue, query.ticker);
-      const normalizedQuery: FeedQuery = {
-        ...query,
-        venue: resolved.venue,
-        ...(resolved.ticker === undefined ? {} : { ticker: resolved.ticker }),
-        ...(query.market === undefined && resolved.market !== undefined ? { market: resolved.market } : {}),
-      };
-      let request = normalizeQuery(normalizedQuery, venues, now);
+      let request = normalizeQuery(query, venues, now);
       /*
        * 需要 Key 的源（长桥这类）由宿主按工作区解一次连接密钥。只在 venue 自己
        * 声明 `requiresApiKey` 时查 —— 普通公共行情不该因为一次凭据文件读而变慢。
@@ -1467,9 +1422,8 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
 
     /*
      * 这颗 feed 认识的 venue 列表(含插件与交易所派生源)。共享层要用它查
-     * `venue.lake` —— 没有它,`binancefutures` 就没法映射到湖里的 `binance/usdm`。
+     * `venue.lake` —— 没有它,USDⓈ-M 的 ticker 就没法映射到湖里的 `binance/usdm`。
      */
-    resolveVenue,
     venues,
     calendar: calendarOf,
     tickers: tickersOf,

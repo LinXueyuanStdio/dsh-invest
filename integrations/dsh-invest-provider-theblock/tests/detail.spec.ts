@@ -96,7 +96,7 @@ describe('accepts', () => {
       ['binance', 'BTCUSDT'],
       ['binance', 'BTC/USDT'],
       ['binance', 'BINANCE:BTCUSDT'],
-      ['binancefutures', 'ETHUSDT'],
+      ['binance', 'ETHUSDT'],
       ['coinbase', 'BTC/USD'],
       ['okx', 'SOL-USDT'],
       ['gate', 'BTC/USDT'],

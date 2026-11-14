@@ -11,8 +11,8 @@ import { FeedError } from '../../../src/host/feed/index.ts';
 import type { FeedBar, FeedQuery, HostFeed, Venue } from '../../../src/host/feed/index.ts';
 
 const VENUE: Venue = {
-  id: 'binancefutures',
-  provider: 'binancefutures',
+  id: 'binance',
+  provider: 'binance',
   timeframes: ['1'],
   maxLimit: 1500,
   notCoveredStatus: [400],
@@ -24,7 +24,7 @@ const VENUE: Venue = {
   },
 };
 
-const QUERY: FeedQuery = { venue: 'binancefutures', ticker: 'BTCUSDT', timeframe: '1' };
+const QUERY: FeedQuery = { venue: 'binance', ticker: 'BTCUSDT', timeframe: '1' };
 
 /** 一个记账用的内层 feed。 */
 function fakeInner(rows: readonly FeedBar[] = []) {
@@ -248,7 +248,7 @@ describe('shared feed 的 venue 元数据透传', () => {
       calendar: async () => ({ windows: [[1, 2]] as Array<[number, number]> }),
     } as unknown as HostFeed;
     const feed = createSharedFeed({ inner: withCalendar, lake: () => undefined });
-    await expect(feed.calendar!('binancefutures', 'BTCUSDT', {
+    await expect(feed.calendar!('binance', 'BTCUSDT', {
       from: 1, to: 2, session: 'regular',
     })).resolves.toEqual({ windows: [[1, 2]] });
 
@@ -343,7 +343,7 @@ describe('共享层的冷段覆盖（只读湖、不写盘）', () => {
     };
     const feed = createSharedFeed({ inner, lake: () => lake as never, now: () => 200_000 });
     const result = await feed.coverage!({
-      venue: 'binancefutures', ticker: 'BTCUSDT', timeframe: '1', from: 0, to: 180_000,
+      venue: 'binance', ticker: 'BTCUSDT', timeframe: '1', from: 0, to: 180_000,
     });
     expect(result).toEqual({
       complete: false,
@@ -358,7 +358,7 @@ describe('共享层的冷段覆盖（只读湖、不写盘）', () => {
     const { inner } = fakeInner();
     const noLake = createSharedFeed({ inner, lake: () => undefined });
     await expect(noLake.coverage!({
-      venue: 'binancefutures', ticker: 'BTCUSDT', timeframe: '1', from: 0, to: 100,
+      venue: 'binance', ticker: 'BTCUSDT', timeframe: '1', from: 0, to: 100,
     })).resolves.toEqual({ complete: false, bars: 0, gaps: [{ from: 0, to: 100 }] });
   });
 });

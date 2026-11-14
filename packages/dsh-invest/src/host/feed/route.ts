@@ -150,11 +150,6 @@ export async function handleBarsRoute(
       throw new FeedError('bad-args', 'venue 不是合法的 URL 编码。');
     }
     /*
-     * 旧 venue id 的读迁移：目录/快照/日历按当前身份读；`bars` 仍把原 venue 交给
-     * HostFeed —— 它还要给 ticker 补旧身份的市场后缀（`BINANCEFUTURES:BTCUSDT`）。
-     */
-    const venueId = feed.resolveVenue?.(venue).venue ?? venue;
-    /*
      * 标的枚举/元数据、开市日历与 K 线共用这一条路由:宿主只允许注册一条前缀路由,
      * 而它们是同一份「按 venue 取数据」的形状 —— 分开注册只会让路径分派多出一份。
      */
@@ -177,11 +172,11 @@ export async function handleBarsRoute(
       if (session !== 'regular' && session !== 'extended') {
         throw new FeedError('bad-args', 'session 只能是 regular 或 extended。');
       }
-      sendJson(res, 200, await calendar(venueId, ticker, { from, to, session }));
+      sendJson(res, 200, await calendar(venue, ticker, { from, to, session }));
       return true;
     }
     if (symbolsMatch !== null) {
-      const result = await feed.symbols(venueId);
+      const result = await feed.symbols(venue);
       // 紧凑输出 + 剥掉只给元数据用的 `mintick`:一份现货目录上千条,缩进会翻倍。
       sendJson(res, 200, {
         asOf: result.asOf,
@@ -195,19 +190,19 @@ export async function handleBarsRoute(
     }
     if (tickersMatch !== null) {
       if (feed.tickers === undefined) {
-        throw new FeedError('not-covered', `${venueId} 不提供 24 小时快照。`);
+        throw new FeedError('not-covered', `${venue} 不提供 24 小时快照。`);
       }
       // 紧凑输出:一份全市场快照几百到上千行,缩进会翻倍。
-      sendJson(res, 200, await feed.tickers(venueId), false);
+      sendJson(res, 200, await feed.tickers(venue), false);
       return true;
     }
     if (symbolMatch !== null) {
       const ticker = (url.searchParams.get('ticker') ?? '').trim();
       if (ticker === '') throw new FeedError('bad-args', '缺少 ticker。');
       if (feed.symbolInfo === undefined) {
-        throw new FeedError('not-covered', `${venueId} 不提供标的元数据。`);
+        throw new FeedError('not-covered', `${venue} 不提供标的元数据。`);
       }
-      sendJson(res, 200, await feed.symbolInfo(venueId, ticker));
+      sendJson(res, 200, await feed.symbolInfo(venue, ticker));
       return true;
     }
     const params = url.searchParams;

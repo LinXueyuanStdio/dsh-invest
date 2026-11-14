@@ -341,17 +341,6 @@ export interface VenueManifest {
   readonly dynamicScreen?: boolean;
   readonly defaultInstrument?: string;
   readonly aliases?: readonly string[];
-  /**
-   * 旧 venue id → 本 manifest 的某个市场。
-   *
-   * 只用于**迁移**：图表/自选里已经存下的 `BINANCEFUTURES:BTCUSDT` 这类字符串
-   * 不能因为合并身份就变成 not-covered。`symbolSuffix` 是旧 ticker 在新市场里的
-   * 后缀（Binance USDⓈ-M 用 `.P` 与现货区分）。
-   */
-  readonly legacyVenues?: Readonly<Record<string, {
-    readonly market: MarketKey;
-    readonly symbolSuffix?: string;
-  }>>;
   /** 未限定市场时用哪个市场解析 `VENUE:TICKER`；缺省 = 唯一匹配（多匹配则 bad-args）。 */
   readonly defaultMarket?: MarketKey;
   /** 至少一个；`marketKey()` 不得重复。 */

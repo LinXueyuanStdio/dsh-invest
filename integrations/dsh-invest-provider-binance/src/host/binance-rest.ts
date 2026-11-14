@@ -13,7 +13,7 @@
 
 import { createHmac } from 'node:crypto';
 import type { OrderStatusView, TradingAccount } from 'dsh-invest';
-import { PERP_SUFFIX } from '../shared/market.ts';
+import { LINEAR_PREFIX } from '../shared/market.ts';
 
 /** 最小 fetch 面,便于测试注入。 */
 export interface BinanceFetchResponse {
@@ -48,14 +48,18 @@ export function credentialPrefixOf(account: TradingAccount, defaults: Credential
 }
 
 /**
- * 把 `BTC/USDT` / `BINANCE:BTCUSDT` / `BINANCE:BTCUSDT.P` 折成 Binance 的 `BTCUSDT`。
+ * 把 `BTC/USDT` / `BINANCE:BTCUSDT` / `BINANCE:linear-usdt:BTCUSDT` 折成
+ * Binance 的 `BTCUSDT`。
  *
- * `.P` 是行情面给 USDⓈ-M 加的后缀（见 `shared/market.ts`），上游不认；发单、
- * 查单、读湖都必须用剥掉后的 symbol，否则 USDⓈ-M 图上的每张单都会带着它出站。
+ * USDⓈ-M 的市场键前缀（见 `shared/market.ts`）上游不认；发单、查单、读湖都必须
+ * 用剥掉后的 symbol，否则 USDⓈ-M 图上的每张单都会带着它出站。
  */
 export function binanceSymbol(instrumentId: string): string {
-  const symbol = instrumentId.replace(/^[A-Za-z0-9_-]+:/, '').replace(/[/_-]/g, '').toUpperCase();
-  return symbol.endsWith(PERP_SUFFIX) ? symbol.slice(0, -PERP_SUFFIX.length) : symbol;
+  // 只剥第一段 venue；剩下如果以市场键开头，再剥市场键（前缀里的 `-` 不能被当成
+  // 符号分隔符删掉，否则 `linear-usdt:BTCUSDT` 会变成 `linearusdtBTCUSDT`）。
+  let text = instrumentId.trim().replace(/^[A-Za-z0-9_-]+:/, '');
+  if (text.toUpperCase().startsWith(LINEAR_PREFIX.toUpperCase())) text = text.slice(LINEAR_PREFIX.length);
+  return text.replace(/[/_-]/g, '').toUpperCase();
 }
 
 /** 数字转成 Binance 接受的字符串,避免科学计数法。 */

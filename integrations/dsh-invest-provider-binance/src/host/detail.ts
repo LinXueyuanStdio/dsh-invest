@@ -3,7 +3,7 @@
  *
  * Binance 的 `depth` 只有买卖档，没有最新价、昨收或数据点时间；快照统计来自
  * `ticker/24hr`。两个请求都只认 `ports.fetchJson`，端点按 venue + ticker 分：
- * `binance` 的现货 ticker 走现货公共数据镜像，带 `.P` 的走 fapi；
+ * `binance` 的现货 ticker 走现货公共数据镜像，带 `linear-usdt:` 市场键前缀的走 fapi；
  * `binance-testnet` 走测试网。
  *
  * 这里**只**实现 `depth`。加密没有公司 F10，`profile` 留空态；也不拿 24h 行情
@@ -33,7 +33,7 @@ import type {
   ProfileSection,
 } from 'dsh-invest';
 import { FUTURES_BASE, SPOT_DATA_BASE, SPOT_TESTNET_BASE } from '../shared/descriptor.ts';
-import { isPerpTicker, stripPerpSuffix } from '../shared/market.ts';
+import { isPerpTicker, stripPerpPrefix } from '../shared/market.ts';
 
 /** 注册表 id（`<plugin>:<local>`）。 */
 export const BINANCE_DETAIL_ID = 'binance:market';
@@ -74,7 +74,7 @@ const ENDPOINTS = new Map<string, Endpoints>([
   [ 'binance-testnet', { base: SPOT_TESTNET_BASE, depth: '/api/v3/depth', ticker: '/api/v3/ticker/24hr', ws: 'wss://stream.testnet.binance.vision' } ],
 ]);
 
-/** USDⓈ-M 端点：合并身份后仍由 `binance` 名下经 `.P` 后缀指认。 */
+/** USDⓈ-M 端点：合并身份后仍由 `binance` 名下经市场键前缀指认。 */
 const FUTURES_ENDPOINTS: Endpoints = {
   base: FUTURES_BASE,
   depth: '/fapi/v1/depth',
@@ -85,8 +85,8 @@ const FUTURES_ENDPOINTS: Endpoints = {
 /**
  * 这次详情请求打哪一侧的端点。
  *
- * 详情只有 `venue + ticker`，没有市场轴；合并身份后 `.P` 是 USDⓈ-M 的唯一信号，
- * 与 `Venue.bars` 的唯一市场判定同一套写法。摘掉后缀后再交给上游。
+ * 详情只有 `venue + ticker`，没有市场轴；合并身份后市场键前缀是 USDⓈ-M 的唯一信号，
+ * 与 `Venue.bars` 的唯一市场判定同一套写法。摘掉前缀后再交给上游。
  * @param venue - manifest id（`binance` / `binance-testnet`）。
  * @param rawTicker - 行情面 ticker。
  * @returns 端点与上游 symbol；认不出时 undefined。
@@ -94,9 +94,9 @@ const FUTURES_ENDPOINTS: Endpoints = {
 function endpointsOf(venue: string, rawTicker: string): { endpoints: Endpoints; symbol: string } | undefined {
   const ticker = rawTicker.trim();
   const perp = isPerpTicker(ticker);
-  // USDⓈ-M 后缀只属于线上 `binance`；测试网没有永续行情，别把 .P 当成现货符号。
+  // USDⓈ-M 前缀只属于线上 `binance`；测试网没有永续行情，别把前缀当成现货符号。
   if (perp && venue !== 'binance') return undefined;
-  const symbol = binanceSymbolOf(perp ? stripPerpSuffix(ticker) : ticker);
+  const symbol = binanceSymbolOf(perp ? stripPerpPrefix(ticker) : ticker);
   if (symbol === undefined) return undefined;
   if (perp) return { endpoints: FUTURES_ENDPOINTS, symbol };
   const endpoints = ENDPOINTS.get(venue);

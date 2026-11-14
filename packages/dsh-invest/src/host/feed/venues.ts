@@ -56,7 +56,7 @@ export interface VenueQuery {
  * 一个 venue 在行情湖里的身份。
  *
  * 为什么由 provider 声明而不是核心推导:湖的驱动键是交易所自己的一套
- * (`binance/usdm/5m`),行情面用的是另一套(`binancefutures` + Vela 的 `'1'`);两边
+ * (`binance/usdm/5m`),行情面用的是另一套(`BINANCE:linear-usdt:BTCUSDT` + Vela 的 `'1'`);两边
  * 的符号写法也可能不同(ccxt 是 `BTC/USDT` 再编码,usdm 是 `BTCUSDT`)。这段知识
  * 属于交易所,核心只把它当三个函数用。
  */

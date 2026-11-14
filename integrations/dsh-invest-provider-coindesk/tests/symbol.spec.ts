@@ -63,7 +63,7 @@ describe('matchesHeadline', () => {
 
 describe('isCryptoVenue', () => {
   test('已知加密交易所与 ccxt 长尾', () => {
-    for (const venue of ['binance', 'binancefutures', 'binance-testnet', 'coinbase', 'gate', 'kucoin', 'some-new-exchange']) {
+    for (const venue of ['binance', 'binance', 'binance-testnet', 'coinbase', 'gate', 'kucoin', 'some-new-exchange']) {
       expect(isCryptoVenue(venue), venue).toBe(true);
     }
   });

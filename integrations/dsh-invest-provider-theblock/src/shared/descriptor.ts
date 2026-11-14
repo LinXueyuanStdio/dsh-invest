@@ -75,7 +75,7 @@ export const MAX_LIMIT = 50;
  * {@link isCryptoVenue} 的「不是已知传统市场就按候选处理」分支兜住。
  */
 export const CRYPTO_VENUES: readonly string[] = [
-  'binance', 'binancefutures', 'binance-testnet', 'coinbase', 'hyperliquid',
+  'binance', 'binance-testnet', 'coinbase', 'hyperliquid',
   'okx', 'bybit', 'kraken', 'gate', 'bitfinex', 'bitstamp', 'kucoin', 'mexc',
   'bitget', 'htx', 'huobi', 'upbit', 'bithumb', 'gemini', 'poloniex', 'deribit',
   'bitmex', 'phemex', 'coinex', 'bingx', 'bitmart', 'lbank', 'whitebit',

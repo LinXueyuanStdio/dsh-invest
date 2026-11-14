@@ -2,9 +2,8 @@
  * Binance 的 manifest：一个身份（`binance`，三个市场）+ 保留的测试网。
  *
  * 合并的是**行情面身份**，不是上游:现货、USDⓈ-M、COIN-M 仍是三个不同的 origin，
- * 切面内部按市场分派到原来的 venue/驱动。这样图里只有一条 `binance`，迁移表
- * （`legacyVenues`）负责把旧的 `BINANCEFUTURES:` / `BINANCECOINM:` 存盘字符串
- * 落到对应市场。
+ * 切面内部按市场分派到原来的 venue/驱动。这样图里只有一条 `binance`；市场由
+ * ticker 前缀表达（`linear-usdt:BTCUSDT`），旧 venue 名不再被接受。
  *
  * 测试网是独立上游（`testnet.binance.vision`），数据不能与线上混用，所以它保留
  * 自己的 manifest，不并进 `binance`。
@@ -46,13 +45,13 @@ import {
 import {
   INVERSE_MARKET,
   LINEAR_MARKET,
-  PERP_SUFFIX,
+  LINEAR_PREFIX,
   SPOT_MARKET,
   isInverseTicker,
   isPerpTicker,
   isSpotTicker,
   marketOfSeries,
-  stripPerpSuffix,
+  stripPerpPrefix,
 } from './market.ts';
 
 /** 三个上游 venue；只在切面内部出现，不构成第二份身份。 */
@@ -131,9 +130,9 @@ function venueOfMarket(market: MarketKey): Venue {
   throw new Error(`binance: ${market} 没有公开 K 线。`);
 }
 
-/** 行情面 ticker → 该市场的上游 symbol（只有线性永续需要摘 `.P`）。 */
+/** 行情面 ticker → 该市场的上游 symbol（只有线性永续需要摘市场键前缀）。 */
 function symbolOfMarket(market: MarketKey, ticker: string): string {
-  return market === LINEAR_MARKET ? stripPerpSuffix(ticker) : ticker.trim();
+  return market === LINEAR_MARKET ? stripPerpPrefix(ticker) : ticker.trim();
 }
 
 /** 一页 K 线：两个 venue 共用同一套窗口裁剪，只有 `request/parse` 不同。 */
@@ -194,10 +193,10 @@ function venueHistory(venue: Venue): HistoryFacet {
   };
 }
 
-/** 目录行：线性永续在行情面加 `.P`，其余原样。 */
-function catalogRowsOf(rows: readonly SymbolRow[], suffix: string): readonly SymbolRow[] {
-  if (suffix === '') return rows;
-  return rows.map((row) => ({ ...row, ticker: `${row.ticker}${suffix}` }));
+/** 目录行：线性永续在 ticker 前加市场键（`linear-usdt:BTCUSDT`），其余原样。 */
+function catalogRowsOf(rows: readonly SymbolRow[], market: MarketKey): readonly SymbolRow[] {
+  if (market !== LINEAR_MARKET) return rows;
+  return rows.map((row) => ({ ...row, ticker: `${LINEAR_PREFIX}${row.ticker}` }));
 }
 
 /** 上游目录：`Venue` 的公开枚举面是 request/parse 两个函数（`symbols` 是可选捷径）。 */
@@ -218,13 +217,12 @@ async function venueRows(venue: Venue, port: EgressPort): Promise<readonly Symbo
 function catalogOf(
   venueOf: (market: MarketKey) => Venue,
   markets: readonly MarketKey[],
-  suffixOf: (market: MarketKey) => string,
 ): CatalogFacet {
   return {
     caps: { markets },
     async list(market, port) {
       const rows = await venueRows(venueOf(market), port);
-      return catalogRowsOf(rows, suffixOf(market));
+      return catalogRowsOf(rows, market);
     },
   };
 }
@@ -241,7 +239,7 @@ async function snapshotOfVenue(venue: Venue, port: EgressPort): Promise<readonly
   return tickers.parse(response.body);
 }
 
-/** 合并快照：现货原样，USDⓈ-M 行加 `.P`（两个市场才都落得进唯一市场判定）。 */
+/** 合并快照：现货原样，USDⓈ-M 行加市场键前缀（两个市场才都落得进唯一市场判定）。 */
 function mergedSnapshot(): SnapshotFacet {
   return {
     caps: { markets: [...READABLE_MARKETS] },
@@ -253,7 +251,7 @@ function mergedSnapshot(): SnapshotFacet {
       return {
         tickers: [
           ...spot,
-          ...usdm.map((ticker) => ({ ...ticker, ticker: `${ticker.ticker}${PERP_SUFFIX}` })),
+          ...usdm.map((ticker) => ({ ...ticker, ticker: `${LINEAR_PREFIX}${ticker.ticker}` })),
         ],
         asOf: Date.now(),
       };
@@ -278,7 +276,7 @@ function mergedStream(): StreamFacet {
       channels: ['bars'],
       markets: [...READABLE_MARKETS],
       unwatch: true,
-      // 按 ticker 而不是 family:客户端订阅只带 venue 级 marketType，`.P` 是它
+      // 按 ticker 而不是 family:客户端订阅只带 venue 级 marketType，市场键前缀是它
       // 唯一能表达「USDⓈ-M」的信号。同一市场的 spec 才共享一条物理连接。
       connKey: (spec) => `${SOURCE_IDS.main}:${marketOfSeries(spec.series)}#public`,
     },
@@ -316,7 +314,7 @@ function detailOf(): DetailFacet {
   };
 }
 
-/** 湖里的读身份：ticker 大小写归一，线性永续先摘 `.P`。 */
+/** 湖里的读身份：ticker 大小写归一，线性永续先摘市场键前缀。 */
 function lakeMap(marketType: string, ticker: (ticker: string) => string) {
   return { venue: 'binance', marketType, ticker };
 }
@@ -336,7 +334,7 @@ function mergedLake(): LakeFacet {
     },
     maps: {
       [SPOT_MARKET]: lakeMap('spot', (ticker) => ticker.trim().toUpperCase()),
-      [LINEAR_MARKET]: lakeMap('usdm', (ticker) => stripPerpSuffix(ticker).toUpperCase()),
+      [LINEAR_MARKET]: lakeMap('usdm', (ticker) => stripPerpPrefix(ticker).toUpperCase()),
       [INVERSE_MARKET]: lakeMap('coinm', (ticker) => ticker.trim().toUpperCase()),
     },
     create(port) {
@@ -374,12 +372,6 @@ function mainManifest(execution: ExecutionFacet | undefined): VenueManifest {
     order: 0,
     defaultMarket: SPOT_MARKET,
     defaultInstrument: 'BINANCE:BTCUSDT',
-    // 核心尚未消费,先声明:旧的 `BINANCEFUTURES:` / `BINANCECOINM:` 存盘字符串
-    // 必须还能落到对应市场,而不是因为合并身份变成 not-covered。
-    legacyVenues: {
-      binancefutures: { market: LINEAR_MARKET, symbolSuffix: PERP_SUFFIX },
-      binancecoinm: { market: INVERSE_MARKET },
-    },
     markets: [
       {
         family: 'spot',
@@ -400,7 +392,7 @@ function mainManifest(execution: ExecutionFacet | undefined): VenueManifest {
       },
     ],
     facets: {
-      catalog: catalogOf(venueOfMarket, READABLE_MARKETS, (market) => (market === LINEAR_MARKET ? PERP_SUFFIX : '')),
+      catalog: catalogOf(venueOfMarket, READABLE_MARKETS),
       history: mergedHistory(),
       snapshot: mergedSnapshot(),
       detail: detailOf(),
@@ -427,7 +419,7 @@ function testnetManifest(): VenueManifest {
       symbols: { matches: isSpotTicker },
     }],
     facets: {
-      catalog: catalogOf(() => TESTNET_VENUE, [SPOT_MARKET], () => ''),
+      catalog: catalogOf(() => TESTNET_VENUE, [SPOT_MARKET]),
       history: venueHistory(TESTNET_VENUE),
       snapshot: venueSnapshot(TESTNET_VENUE),
       detail: detailOf(),
