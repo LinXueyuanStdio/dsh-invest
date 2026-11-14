@@ -1435,7 +1435,16 @@ export function createInvestHandler(
      * 既有代码(用例、verify.mjs)拿到的是「还没写」的替身。
      */
     if (route === '/router/hub') {
-      sendJson(res, 200, { ok: true, data: extras?.hubStats?.() ?? { topics: [], slots: [] }, asOf: Date.now() });
+      if (method !== 'GET' && method !== 'HEAD') {
+        sendError(res, route, 405, 'method-not-allowed', '只接受 GET。');
+        return;
+      }
+      if (extras?.hubStats === undefined) {
+        // 没有 Hub 的部署（内核单独装配）不该假报一份空账本。
+        sendError(res, route, 503, 'not-implemented', '这个部署没有接 Hub。');
+        return;
+      }
+      sendJson(res, 200, { ok: true, data: extras.hubStats(), asOf: Date.now() });
       return;
     }
 
@@ -1993,8 +2002,15 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   let executorSinkForManifests: ((factory: ExecutorFactory) => () => void) | undefined;
   let exchangeSinkForManifests: ((adapter: ExchangeAdapter) => () => void) | undefined;
   let investRuntime: InvestRuntime;
+  /*
+   * 注册运行时与 Hub 互相需要、但构造有先后：运行时先建，Hub 要读它的 stream 切面；
+   * Hub 又要能在 venue 卸载时关 slot。用一个可后填的钩子解开这个环，而不是把
+   * 「Hub 在不在」也塞进运行时。
+   */
+  const hubRemoval: { hook?: (venue: string) => void } = {};
   investRuntime = createInvestRuntime({
     taken: () => investRuntime.ids(),
+    onVenueRemoved: (venue) => hubRemoval.hook?.(venue),
     lakeSink: (factory) => {
       if (lakeVenuesForManifests === undefined) throw new Error('lake 注册面尚未就绪');
       return lakeVenuesForManifests(factory);
@@ -2038,7 +2054,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       return () => clearTimeout(timer);
     },
     graceMs: 30_000,
+    // provider 的 connect 可能挂住（DNS/握手/上游不回 ack）；没有上限时订阅会永久
+    // pending，调用方只看到「一直 connecting」。超时后由 Hub 的退避链接手。
+    readyTimeoutMs: 15_000,
   });
+  hubRemoval.hook = (venue) => { void investHub.releaseVenue(venue); };
   ctx.effect(() => () => { void investHub.dispose(); }, 'invest:hub');
   const manifestLiveFor = (root: string) => createManifestLive({
     hub: investHub,

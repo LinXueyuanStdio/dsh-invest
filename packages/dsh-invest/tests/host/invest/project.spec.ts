@@ -210,3 +210,41 @@ describe('projectSource', () => {
     expect(() => projectSource(sampleManifest({ facets: { ...base.facets, orders: {} } as never }))).toThrow(/unsupported/);
   });
 });
+
+describe('projectSource 的湖热读映射', () => {
+  it('facets.lake.map → Venue.lake，周期从契约层翻成湖周期', () => {
+    const base = sampleManifest();
+    const m = sampleManifest({
+      facets: {
+        ...base.facets,
+        lake: {
+          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 60 },
+          map: { venue: 'sse', marketType: 'etf', ticker: (ticker) => ticker.toLowerCase() },
+          create: () => ({ id: 'sse', marketTypes: ['etf'], kinds: ['trade'], bars: {} }) as never,
+        },
+      },
+    });
+    const lake = projectSource(m).venue!.lake!;
+    expect(lake.venue).toBe('sse');
+    expect(lake.marketType).toBe('etf');
+    expect(lake.ticker('510050')).toBe('510050');
+    expect(lake.timeframe('60')).toBe('1h');
+    expect(lake.timeframe('D')).toBe('1d');
+    // 湖没有周/月；不允许的周期必须返回 undefined，让读路径直接走上游。
+    expect(lake.timeframe('W')).toBeUndefined();
+  });
+
+  it('没有 map 的湖切面只回填，不伪造热读身份', () => {
+    const base = sampleManifest();
+    const m = sampleManifest({
+      facets: {
+        ...base.facets,
+        lake: {
+          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 60, backfillOnly: true },
+          create: () => ({ id: 'sse', marketTypes: ['etf'], kinds: ['trade'], bars: {} }) as never,
+        },
+      },
+    });
+    expect(projectSource(m).venue!.lake).toBeUndefined();
+  });
+});

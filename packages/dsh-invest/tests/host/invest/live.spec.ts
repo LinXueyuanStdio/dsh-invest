@@ -1,0 +1,115 @@
+/**
+ * Hub → 服务端盯盘的桥。
+ *
+ * 这里钉住的是一条很容易再犯的缺陷:Hub 的 topic 层发的是 `{ payload, closed? }`,
+ * 而驱动的 `StreamFrame` 才带 `kind:'frame'`。桥若照驱动形状解帧,浏览器仍然正常
+ * （它直接透传 payload），只有服务端盯盘会静默丢帧 —— 没有报错、没有状态变化。
+ */
+
+import { describe, expect, it } from 'vitest';
+
+import { createManifestLive } from '../../../src/host/invest/live.ts';
+import type { HubSubscription, InvestHub } from '../../../src/host/invest/hub/index.ts';
+import type { TopicSink } from '../../../src/host/invest/hub/topics.ts';
+import type { StreamRequest } from '../../../src/shared/invest/stream.ts';
+
+/** 一条只记录 sink、不建连接的假 Hub。 */
+function fakeHub(): {
+  hub: InvestHub;
+  sink: () => TopicSink<unknown>;
+  stopped: () => boolean;
+} {
+  let captured: TopicSink<unknown> | undefined;
+  let stopped = false;
+  const subscription: HubSubscription = {
+    key: 'topic',
+    stop: () => { stopped = true; },
+  };
+  const hub = {
+    subscribe: (_venue: string, _request: StreamRequest, sink: TopicSink<unknown>) => {
+      captured = sink;
+      return Promise.resolve(subscription);
+    },
+    peek: () => undefined,
+    stats: () => ({ topics: [], slots: [] }),
+    dispose: () => Promise.resolve(),
+  } as unknown as InvestHub;
+  return {
+    hub,
+    sink: () => {
+      if (captured === undefined) throw new Error('Hub 还没有收到订阅');
+      return captured;
+    },
+    stopped: () => stopped,
+  };
+}
+
+const query = { venue: 'binance', ticker: 'BTCUSDT', timeframe: '1m' } as const;
+const bar = { time: 1_700_000_000_000, open: 1, high: 2, low: 0.5, close: 1.5, volume: 10 };
+
+describe('manifest 盯盘桥', () => {
+  it('消费 Hub 的 {payload,closed} 信封，而不是驱动层的 kind:frame', async () => {
+    const { hub, sink } = fakeHub();
+    const live = createManifestLive({
+      hub,
+      hasStream: () => true,
+      familyOf: () => ({ family: 'spot' }),
+    });
+    const seen: unknown[] = [];
+    const handle = live.subscribe(query, (event) => seen.push(event));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    sink().push?.({ payload: bar });
+    sink().push?.({ payload: bar, closed: true });
+    // 旧驱动信封也认；否则升级期的混跑会一半有帧一半没有。
+    sink().push?.({ kind: 'frame', payload: bar });
+
+    expect(seen).toHaveLength(3);
+    expect(seen).toMatchObject([
+      { bar, closed: false, transport: 'websocket' },
+      { bar, closed: true, transport: 'websocket' },
+      { bar, closed: false, transport: 'websocket' },
+    ]);
+    handle.stop();
+  });
+
+  it('retrying 报 connecting、down 报 polling，状态只降不冒充', async () => {
+    const { hub, sink } = fakeHub();
+    const live = createManifestLive({
+      hub,
+      hasStream: () => true,
+      familyOf: () => ({ family: 'spot' }),
+    });
+    const events: { transport: string }[] = [];
+    live.subscribe(query, (event) => events.push(event));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const status = sink().status as (state: 'live' | 'retrying' | 'down') => void;
+    status('retrying');
+    sink().push?.({ payload: bar });
+    status('live');
+    sink().push?.({ payload: bar });
+    status('down');
+    sink().push?.({ payload: bar });
+
+    expect(events.map((one) => one.transport)).toEqual(['connecting', 'websocket', 'polling']);
+    expect(live.transports()[0]?.transport).toBe('polling');
+  });
+
+  it('stop 之后不再把迟到的订阅留在 Hub 里', async () => {
+    const { hub, stopped } = fakeHub();
+    const live = createManifestLive({
+      hub,
+      hasStream: () => true,
+      familyOf: () => ({ family: 'spot' }),
+    });
+    const handle = live.subscribe(query, () => {});
+    handle.stop();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(stopped()).toBe(true);
+    expect(live.transports()).toHaveLength(0);
+  });
+});

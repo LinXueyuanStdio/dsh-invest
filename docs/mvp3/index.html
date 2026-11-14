@@ -315,6 +315,28 @@
       <div class="callout callout--green"><span class="label">一句话判据</span>如果一处改动要求「消费者知道 provider 的名字 / 表的名字 / 键的拼法」，它就该在注册面或投影面解决；如果它要求「provider 知道重连或缓存」，它就该在核心解决。本文件后面所有的取舍都可以用这两句话检验。</div>
     </section>
 
+    <section class="section" id="landing">
+      <div class="sec-head"><div class="sec-num">00a</div><div><h2>落地状态（2026-11-14 审计）</h2><p>这一节不是设计，是现状；每条都能指到文件或一条明确的缺口。设计判据仍以正文为准，冲突时先改代码或先改设计，不要两边都当真。</p></div></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>设计点</th><th>状态</th><th>证据 / 缺口</th></tr></thead>
+        <tbody>
+          <tr><td>§5.5 一个注册面 <code>ctx.invest.provideVenue(s)</code>；旧四张表删除、读面退成适配器</td><td>已落地</td><td><code>host/invest/runtime.ts</code>；<code>host/sources/runtime.ts</code> 只剩 <code>list/venues</code>；<code>grep investSources</code> 在 <code>src/</code> 与 <code>integrations/*/src</code> 为零</td></tr>
+          <tr><td>§5.2 一份 manifest + 七个可选切面，注册期 V1–V8</td><td>已落地</td><td><code>shared/invest/{manifest,validation}.ts</code>；<code>dsh-invest/testing</code> 的 12 条检查；provider 各自 <code>tests/conformance.spec.ts</code>（V1 现在会累积前一份 manifest）</td></tr>
+          <tr><td>§6 能力投影 <code>VenueCaps</code> + <code>supports()</code></td><td>部分</td><td>投影已进 <code>VenueInfo.caps</code> 并被 Hub/Router 的入口校验使用；<code>supports()</code> 仍无生产调用点（只有单测），UI 侧仍读旧反投影</td></tr>
+          <tr><td>§7 Hub：topic / slot / 0→1 / 1→0 宽限 / 单条重连链</td><td>已落地，本轮补了四处</td><td>并发同 <code>connKey</code> 只建一条连接；<code>driver.ready</code> 有 15s 上限；状态只广播给本连接上的 topic；venue 卸载会关它的 slot。按通道的 <code>idleGraceMs</code>、journal/coalesce 的生产消费方仍未接</td></tr>
+          <tr><td>§8 <code>/data/:venue/bars</code> 收进 Router 门面</td><td>部分</td><td><code>bars</code> 走 <code>createRouterBackedFeed</code>；<code>symbols/tickers/symbol/calendar</code> 仍直连 <code>HostFeed</code>；<code>query/coverage/open</code> 与三段存储路由未实现，四份单飞仍在 <code>host/feed</code></td></tr>
+          <tr><td>§9 消费面 <code>ctx.investMarket</code> + Remote journal/snapshot</td><td>未落地（已裁定暂缓）</td><td>按约束不引入 Typert/Cordis Remote；浏览器用 <code>/stream</code> 自定义帧，每 venue 一条 WS；浏览器现在会把 Hub 的 <code>retrying/down</code> 当 <code>connected=false</code> 回退轮询</td></tr>
+          <tr><td>§13.2 <code>/health</code> 的 stream/router/errors 形状</td><td>部分</td><td>已有 <code>invest</code>（venues/facets/detailProviders）与 <code>hub</code>（topics/slots）；缺 <code>clients/upstreams/retrying/coalesced/reconnects</code> 与 Router 命中计数</td></tr>
+          <tr><td>§15 I-01 一个交易所一个身份</td><td><strong>未落地（Binance）</strong></td><td><code>binance</code> / <code>binancefutures</code> / <code>binancecoinm</code> 仍是三个 venue（<code>binance-testnet</code> 是文档允许的独立上游）。合并需要用户手写 id 带市场轴：<code>parseInstrument</code> 现在只拆 <code>venue + symbol</code>（<code>identity.ts</code>），而 spot 与 USDM 同为 <code>BTCUSDT</code>，<code>Venue.bars</code> 会以 bad-args 拒绝。这是 §5.1 的签名与多市场现实冲突，不是一次改名</td></tr>
+          <tr><td>§15 I-04 provider 无生命周期</td><td>部分</td><td>Hub 侧没有定时器；但 binance detail（429 冷却/串行队列）、eastmoney detail（抖动睡眠）、longbridge throttle、binance futures 执行器仍有 <code>setTimeout/setInterval</code>，且是模块级/跨工作区状态。一致性套件是纯数据检查，<strong>无法</strong>用假时钟断言「没有遗留定时器」——本轮已把这句话从验收承诺改为代码审查项</td></tr>
+          <tr><td>§15 I-09 三段各一写者</td><td>部分</td><td>湖的写者仍是同步器；热读此前的 <code>Venue.lake</code> 在反投影后无人填写，对 manifest venue 全部失效。本轮补了 <code>facets.lake.map</code> → <code>Venue.lake</code>（binance spot/usdm、tencent、fmp、ccxt），无 map 的切面只回填不热读</td></tr>
+          <tr><td>§12.3 接入新交易所零核心改动</td><td>基本落地</td><td>provider 只 <code>import type</code> 核心 + <code>inject=['invest']</code>；例外是客户端仍硬编码 <code>HOST_VENUES</code>、<code>binancefutures</code> i18n 与交易账户特判，以及 three 个资讯源走 <code>provideDetail</code>（见下）</td></tr>
+          <tr><td>纯资讯 / 币种资料源（coindesk、theblock、coingecko）</td><td>文档缺口</td><td>文档说「RSS 源只有 detail」，但 V2 要求 <code>markets</code> 非空、detail caps 又没有市场轴，三者合起来写不出一份合法 manifest。实现用 <code>ctx.invest.provideDetail</code> 注册，能力表里没有它们的别名 —— 需要一次设计裁决</td></tr>
+        </tbody>
+      </table></div>
+      <div class="callout callout--blue"><span class="label">怎么读这张表</span>标「已落地」的项有测试钉住；标「部分」的项是「接口在、消费方或边沿没齐」；标「未落地」的项不要按文档描述去假设行为。每次改动后更新这一节，而不是在正文里改口径。</div>
+    </section>
+
     <section class="section" id="status-quo">
       <div class="sec-head"><div class="sec-num">01</div><div><h2>今天：一个交易所，五种身份</h2><p>微内核的方向是对的。问题在拆的方式：每个切面各开一张表，而每张表自带键语法、身份命名和生命周期。</p></div></div>
       <p class="lead-para">核心确实只认识契约与空表（<code>VENUES</code> / <code>VENUE_STREAMS</code> / <code>BUILTIN_SOURCES</code> 全是空数组）。但「空表」不等于「一个注册面」：核心一共提供了 <strong>10 个宿主服务键</strong>（<code>investSources</code> / <code>investLakeVenues</code> / <code>investExchanges</code> / <code>investExecutors</code> / <code>investDetails</code> / <code>investRiskRules</code> / <code>investBacktestEngines</code> / <code>investIndicatorEngines</code> / <code>investWatchlists</code> / <code>investActions</code>），其中前五个是同一件事的五个切面。客户端半反而做对了：只有一个 <code>ctx.invest</code>，能力用一份 <code>INVEST_FEATURES</code> 清单声明（<code>client/invest/service.ts:45-53</code>）。</p>
@@ -649,8 +671,9 @@ export interface SeriesKey extends InstrumentRef {
   readonly kind?: SeriesKind                     // 缺省 'trade'
 }
 
-/** 'BINANCE:BTCUSDT' 只在这里被读成身份；第二套拼法在前置检查里就是缺陷。 */
-export function parseInstrument(text: string): InstrumentRef | undefined</code></pre>
+/** 'BINANCE:BTCUSDT' 只拆成 `venue + symbol`；family 由 manifest / 调用方给出（§5.1 的代码注释说明了原因）。 */
+export function parseInstrument(text: string): { venue: VenueId; symbol: string } | undefined</code></pre>
+      <div class="callout callout--amber"><span class="label">与旧签名的差异</span>本节最初写成 <code>InstrumentRef</code>（含 <code>family</code>）。多市场 manifest 落地后这个签名不成立：<code>BINANCE:BTCUSDT</code> 在 spot 与 USDM 里同名，字符串里没有市场轴，猜 family 就是把「不知道」写成「知道」。实现（<code>shared/invest/identity.ts</code>）只返回 <code>venue + symbol</code>，市场由 <code>Venue.bars</code>/Router 在能唯一确定时解析，多个匹配一律 <code>bad-args</code>。这也是 I-01 合并 Binance 前必须先补「用户手写 id 带市场轴」的原因。</div>
       <div class="callout callout--amber"><span class="label">周期选型</span><code>Timeframe</code> 直接用契约层已有的 <code>Resolution</code>（<code>shared/market/time.ts:49-64</code>），<strong>不采用 Vela 的 <code>'60'</code></strong>。理由：Vela 的写法是「显示适配器」的词汇，把 <code>'60'</code> 当领域模型会让湖、回测、Agent 都要反解「60 是分钟还是别的」；而 <code>'60m'</code> 与 <code>'1M'</code> 的大小写敏感在 <code>time.ts:44-47</code> 已经论证过。Vela 与湖的写法只在两个边界函数里翻译，共用一张表。这一条与 websocket §15 的「周期只认 Vela」不同，见 <a href="#appendix-diff">§17.2</a>。</div>
 
       <h3 id="c-manifest">5.2 manifest：一个身份，七个可选切面</h3>
@@ -1371,7 +1394,7 @@ GET /dsh-invest/router/quote?instrument=BINANCE:BTCUSDT
         <div class="card"><h4>I-01 · 一个交易所一个身份</h4><p>一个插件对一个 venue 只 <code>provide</code> 一次；市场是 <code>markets</code> 的元素，不是第二个 venue。任何地方出现 <code>binancefutures</code> 这样的第二身份都是缺陷。</p></div>
         <div class="card"><h4>I-02 · 身份只在一处拼</h4><p><code>marketKey()</code> 是唯一入口；<code>parseInstrument()</code> 是唯一的反向解析。第二套拼法在前置检查里就该失败。</p></div>
         <div class="card"><h4>I-03 · 能力是注册期的数据</h4><p>Router / UI 回答「能不能」时<strong>不得调用 provider</strong>；provider 也不得在运行时改变已声明的 caps（要改就 <code>replace</code>）。</p></div>
-        <div class="card"><h4>I-04 · provider 无生命周期</h4><p>provider 代码里没有定时器、没有重连链、没有引用计数、没有跨请求缓存、没有扇出。一致性套件用假时钟断言「没有遗留定时器」。</p></div>
+        <div class="card"><h4>I-04 · provider 无生命周期</h4><p>provider 代码里没有定时器、没有重连链、没有引用计数、没有跨请求缓存、没有扇出。⚠️ 「一致性套件用假时钟断言没有遗留定时器」<strong>尚未落地</strong>：<code>dsh-invest/testing</code> 是纯数据检查，不跑 provider。<code>binance</code> 详情、<code>eastmoney</code> 详情、<code>longbridge</code> 节流与 <code>binance</code> 私有流目前仍有定时器，见 <a href="#landing">§00a</a>。</p></div>
         <div class="card"><h4>I-05 · 引用计数只数订阅</h4><p>只有 0→1 与 1→0 两个边沿会碰上游；宽限期是 1→0 的延迟，不是替代。重连不改变计数。</p></div>
         <div class="card"><h4>I-06 · 键只放会改变数据的身份</h4><p>页面 / 客户端 / 请求 / 订阅 id 永远不进 topic 键；它们只标识 sink。<code>credentialId</code> 只进私有通道。</p></div>
         <div class="card"><h4>I-07 · 扇出同步且复制</h4><p>扇出不 <code>await</code>、不解析、不写盘；发给 N 个 sink 之前先复制（或载荷不可变）。一个 sink 抛错不影响其它 sink。</p></div>

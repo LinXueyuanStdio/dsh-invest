@@ -42,11 +42,15 @@ pnpm add dsh-invest-pine
 interface IndicatorEngine {
   language: 'pine';
   side: 'host' | 'client';
-  capabilities: { incremental: true; visibleRange: true; inputs: true };
+  capabilities: { incremental: boolean; visibleRange: boolean; inputs: boolean };
   run(script, bars, opts?): Promise<IndicatorOutput>;
   velaEngine?(): unknown; // 只有 client 半有
 }
 ```
+
+当前实现：host 半三项全 `false`（批量执行，没有增量/可视区间，inputs 未转发）；
+client 半 `incremental/visibleRange` 为 `true`、`inputs` 仍为 `false`。这三项是
+**能力声明**，不是「计划要支持」，所以先诚实报 false。
 
 `bars` 是 `IndicatorBar[]`(`time` 为 epoch 毫秒)。本包把它映射成 pinets 需要的
 `openTime` / `closeTime` / OHLCV。`plots` 的 `values` 与输入 bars 等长,缺失点是

@@ -44,6 +44,29 @@ describe('createHubStreamChannel', () => {
     expect(socket.sent).toContainEqual(frame({ op: 'unsubscribed', id: 'a' }));
   });
 
+  it('ack 之前就 unsubscribe：不再补 subscribed，且订阅被停掉', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const stop = vi.fn();
+    const hub = {
+      subscribe: vi.fn(async () => {
+        await gate;
+        return { key: 'k', stop };
+      }),
+    } as unknown as InvestHub;
+    const channel = createHubStreamChannel({ hub });
+    const socket = fakeSocket();
+    channel.attach(socket as unknown as ChannelSocket);
+
+    socket.fire('message', frame({ op: 'subscribe', id: 'a', venue: 'binance', family: 'spot', symbol: 'BTCUSDT', timeframe: '1m', channel: 'bars' }));
+    await vi.waitFor(() => expect(hub.subscribe).toHaveBeenCalledTimes(1));
+    socket.fire('message', frame({ op: 'unsubscribe', id: 'a' }));
+    release();
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
+    expect(socket.sent).toContainEqual(frame({ op: 'unsubscribed', id: 'a' }));
+    expect(socket.sent).not.toContainEqual(frame({ op: 'subscribed', id: 'a' }));
+  });
+
   it('坏消息 / 未知 op / hub 拒绝都是 error 帧，不断连接', async () => {
     const hub = { subscribe: vi.fn(async () => { throw Object.assign(new Error('no stream'), { code: 'not-covered' }); }) } as unknown as InvestHub;
     const channel = createHubStreamChannel({ hub });

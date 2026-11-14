@@ -3,7 +3,7 @@
 # 这个包没有运行期代码 —— 它全部的内容就是这份 patch 加一份 `dependencies` 清单。
 # 每一行都指向**另一个包**,组件靠依赖边传递:
 #
-#   · `dependencies` 让 pnpm 在装 workbench 时把十二个包一并装上;
+#   · `dependencies` 让 pnpm 在装 workbench 时把十四个包一并装上;
 #   · DSH 的 profile 解析会把「被选中 bundle 的依赖闭包」交给 Loader
 #     (app-boot 的 collectProfileScopePackages → dependencyClosure),
 #     所以这些行名在装了 workbench 的机器上都能解析,不需要用户再逐个装;

@@ -60,6 +60,21 @@ describe('Hub /stream 协议', () => {
     market.dispose();
   });
 
+  it('status retrying/down 让 connected 变 false，live 恢复', () => {
+    const { market, socket } = stream();
+    const states: boolean[] = [];
+    market.onStatus((connected) => states.push(connected));
+    market.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '60', family: 'spot' }, () => {});
+    socket().fire('open', {});
+    const id = (JSON.parse(socket().sent[1]!) as { id: string }).id;
+    socket().fire('message', { data: JSON.stringify({ op: 'status', id, state: 'retrying' }) });
+    expect(market.connected).toBe(false);
+    socket().fire('message', { data: JSON.stringify({ op: 'status', id, state: 'live' }) });
+    expect(market.connected).toBe(true);
+    expect(states).toEqual([false, true, false, true]);
+    market.dispose();
+  });
+
   it('error 帧调用 onError；dispose 关连接', () => {
     const { market, socket } = stream();
     const errors: string[] = [];

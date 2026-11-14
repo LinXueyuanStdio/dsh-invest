@@ -5,10 +5,10 @@
  * 但它们不再由 provider 手写，而是由一份 manifest 生成。消费者（`/data/*`、
  * 图表、设置页）一行不改，注册面却已经只剩 `ctx.invest`。
  *
- * 两条 M1 限制，都是旧 `Venue` 形状决定的，不是偷懒:
- *  - 只能单市场（旧 `Venue` 没有 market 轴）；
- *  - 只能 `catalog` / `history`（`stream` 需要 Hub、`lake` / `execution` /
- *    `detail` 各自的生命周期尚未接入）。
+ * 一条 M1 限制由旧 `Venue` 形状决定，不是偷懒：旧 `Venue` 没有市场轴，所以
+ * `bars` 必须能从 ticker 唯一确定市场（0 个 → not-covered，多个 → bad-args，
+ * 绝不猜第一个）。七个切面都已投影：`stream`/`execution`/`detail` 各有自己的
+ * 消费方；`lake` 的读写映射来自 `facets.lake.map`，没有它就只能回填、不能热读。
  *
  * @module dsh-invest/host/invest/project
  */
@@ -23,6 +23,18 @@ import { timeframeOfVela, velaTimeframe } from '../../shared/invest/timeframe.ts
 
 /** 本版本能反投影的切面。 */
 const SUPPORTED_FACETS: readonly string[] = ['catalog', 'history', 'snapshot', 'stream', 'detail', 'lake', 'execution'];
+
+/**
+ * 契约周期 → 湖周期。
+ *
+ * 两套周期都叫 `Timeframe`，但集合不同（湖没有 `1w`/`1M`）。换算只发生在这一张表，
+ * 所以 provider 的 manifest 不必再抄一份 `LAKE_TIMEFRAMES`。
+ */
+const LAKE_TIMEFRAME_OF: Readonly<Record<string, string>> = {
+  '1m': '1m', '5m': '5m', '15m': '15m', '30m': '30m',
+  '60m': '1h', '2h': '2h', '4h': '4h', '6h': '6h', '8h': '8h', '12h': '12h',
+  '1d': '1d',
+};
 
 /** 旧 `Venue` 的 `bars` 需要的端口形状。 */
 type LegacyPorts = { readonly fetchJson: FetchJson };
@@ -136,8 +148,26 @@ export function projectSource(manifest: VenueManifest): SourceRegistration {
     : 'none';
 
   const classify = history?.classifyError;
+  /*
+   * 热读只认 manifest 声明的映射。以前 `Venue.lake` 是 provider 在构造 `Venue` 时
+   * 顺手挂上的；反投影重建 `Venue` 后这个字段没人填，于是「有湖时零上游」对所有
+   * manifest venue 静默失效 —— 读路径退化成每次都打上游，指标还显示湖是健康的。
+   */
+  const lakeMap = manifest.facets.lake?.map;
+  const lake = lakeMap === undefined
+    ? undefined
+    : {
+      venue: lakeMap.venue,
+      marketType: lakeMap.marketType,
+      ticker: lakeMap.ticker ?? ((ticker: string) => ticker),
+      timeframe: (vela: string): string | undefined => {
+        const resolution = timeframeOfVela(vela);
+        return resolution === undefined ? undefined : LAKE_TIMEFRAME_OF[resolution];
+      },
+    };
   const venue: Venue = {
     caps: projectVenueInfo(manifest).caps,
+    ...(lake === undefined ? {} : { lake }),
     id: manifest.id,
     provider: manifest.id,
     timeframes,

@@ -96,6 +96,13 @@ export interface ConnectionSocket {
 export interface ConnectionInit {
   /** 物理连接单位：`(venue, connKey)` 里的后半段。 */
   readonly connKey: string;
+  /**
+   * 这个 connKey 属于哪个 venue。
+   *
+   * 核心用它把「同 connKey、不同 venue」的两条连接分开（`venue#public` 这种写法
+   * 在两个交易所之间会撞）。provider 不需要读它，写进类型只是让 Hub 能原样带回。
+   */
+  readonly venue?: string;
   /** 建连时一起上路的订阅集合。 */
   readonly specs: readonly StreamSpec[];
   readonly port: EgressPort;
