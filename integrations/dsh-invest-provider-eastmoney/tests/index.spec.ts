@@ -5,16 +5,10 @@ import type { InvestHostCtx, VenueManifest } from 'dsh-invest';
 import { apply, inject, name } from '../src/index.ts';
 
 describe('apply', () => {
-  it('向 invest 注册 eastmoney，并向 investDetails 注册详情 provider', () => {
+  it('向 invest 注册 eastmoney 与详情 provider', () => {
     const manifests: VenueManifest[] = [];
     const details: Array<{ readonly id: string }> = [];
     const disposers: Array<() => void> = [];
-    const registry = {
-      register(provider: { readonly id: string }) {
-        details.push(provider);
-        return () => { details.splice(details.indexOf(provider), 1); };
-      },
-    };
     const ctx = {
       effect(run: () => (() => void) | void) {
         const dispose = run();
@@ -25,15 +19,10 @@ describe('apply', () => {
           manifests.push(...batch);
           return () => { manifests.splice(0, manifests.length); };
         },
-      },
-      inject(_deps: readonly string[], fn: (injected: { get(): unknown; effect: (cb: () => (() => void) | void) => unknown }) => void) {
-        fn({
-          get: () => registry,
-          effect: (callback) => {
-            const dispose = callback();
-            if (typeof dispose === 'function') disposers.push(dispose);
-          },
-        });
+        provideDetail(provider: { readonly id: string }) {
+          details.push(provider);
+          return () => { details.splice(details.indexOf(provider), 1); };
+        },
       },
     } as unknown as InvestHostCtx;
 
@@ -51,9 +40,9 @@ describe('apply', () => {
     expect(details).toEqual([]);
   });
 
-  it('详情服务缺席时只告警，manifest 照常注册', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  it('详情 provider 注册失败时不拖垮 manifest', () => {
     const manifests: VenueManifest[] = [];
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const ctx = {
       effect(callback: () => (() => void) | void) { callback(); },
       invest: {
@@ -61,9 +50,7 @@ describe('apply', () => {
           manifests.push(...batch);
           return () => {};
         },
-      },
-      inject(_deps: readonly string[], fn: (injected: { get(): unknown }) => void) {
-        fn({ get: () => undefined });
+        provideDetail() { throw new Error('duplicate detail'); },
       },
     } as unknown as InvestHostCtx;
     expect(() => apply(ctx)).not.toThrow();

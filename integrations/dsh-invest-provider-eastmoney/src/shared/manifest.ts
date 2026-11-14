@@ -1,7 +1,7 @@
 /**
  * 东方财富的 manifest：一个身份 + 两个切面。
  *
- * 详情 provider 仍走旧的动态注入（`registerDetails`），不在 M1 的 manifest 里。
+ * 详情 provider 走 `ctx.invest.provideDetail`（跨 venue 的盘口/简况/资讯），不在 manifest 里。
  *
  * @module dsh-invest-provider-eastmoney/shared/manifest
  */
