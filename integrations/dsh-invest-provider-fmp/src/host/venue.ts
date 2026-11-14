@@ -154,8 +154,10 @@ export function createFmpVenue(options: FmpVenueOptions): Venue {
          * 让这些请求打到上游再收 402,既烧配额又只能得到同一个状态码。所以关着的时候
          * 连一个字节都不发。
          */
+        // 这是「这个部署没有覆盖该周期」，不是上游故障：not-covered 让图表
+        // 回退到日线并给出一句可操作的话，而不是把整块涂成 502。
         throw fmpError(
-          'upstream-error',
+          'not-covered',
           `FMP 盘中 K 线(周期 ${timeframe})未启用:免费订阅没有这个端点,付费订阅请在插件配置里设 intraday: true;`
           + '否则把图表周期切到 1D/1W/1M。',
         );

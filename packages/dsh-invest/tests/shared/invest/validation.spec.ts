@@ -120,6 +120,28 @@ describe('validateManifest', () => {
     })))).toBe('invalid-manifest');
   });
 
+  it('V6：manifest 会创建的 executorId 必须在 adapter 的闭集里', () => {
+    const create = () => ({ id: 'sse:live:etf', modes: ['live'] }) as never;
+    const adapter = (ids: string[]) => ({ executorIds: ids }) as never;
+    const manifest = (ids: string[], executorId?: (mode: string, market: string) => string) => sampleManifest({
+      facets: {
+        execution: {
+          caps: { modes: ['live'], markets: ['etf'], methods: ['createOrder'] },
+          credential: [],
+          create,
+          adapter: adapter(ids),
+          ...(executorId === undefined ? {} : { executorId: executorId as never }),
+        },
+      },
+    });
+    expect(validateManifest(manifest(['live:sse:etf'])).marketKeys).toEqual(['etf']);
+    expect(codeOf(() => validateManifest(manifest(['live:other:etf'])))).toBe('capability-conflict');
+    // 自定义 id 语法也只认 adapter 里的那一份。
+    expect(codeOf(() => validateManifest(manifest(['live:sse:etf'], () => 'custom:live'))))
+      .toBe('capability-conflict');
+    expect(validateManifest(manifest(['custom:live'], () => 'custom:live')).marketKeys).toEqual(['etf']);
+  });
+
   it('stream 切面被接受；空 channels 或空 connKey → capability-conflict', () => {
     const base = sampleManifest();
     const probe = (spec: { series: { symbol: string } }) => `sse#${spec.series.symbol}`;

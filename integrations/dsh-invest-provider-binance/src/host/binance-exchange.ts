@@ -287,7 +287,9 @@ export function createBinanceExchange(): ExchangeAdapter {
     id: 'binance',
     label: 'Binance',
     modes: ['live', 'testnet'],
+    // 与 manifest 的执行器投影逐条对齐（含 paper）；交易账户页靠它隐藏「手工连接」。
     executorIds: [
+      'paper:binance:spot', 'paper:binance:usdm',
       'testnet:binance:spot', 'testnet:binance:usdm', 'testnet:binance:coinm',
       'live:binance:spot', 'live:binance:usdm', 'live:binance:coinm',
     ],

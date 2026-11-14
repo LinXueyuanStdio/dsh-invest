@@ -95,10 +95,21 @@ describe('apply', () => {
     expect(spotManifest.facets.execution!.caps.modes).toEqual(['paper', 'testnet', 'live']);
     expect(spotManifest.facets.execution!.adapter?.id).toBe('binance');
     expect(spotManifest.facets.execution!.adapter?.executorIds).toEqual([
+      'paper:binance:spot', 'paper:binance:usdm',
       'testnet:binance:spot', 'testnet:binance:usdm', 'testnet:binance:coinm',
       'live:binance:spot', 'live:binance:usdm', 'live:binance:coinm',
     ]);
+    // adapter 与 manifest 不能再漂移：每个切面声明的 mode 都必须有一条 executorId。
+    for (const manifest of manifests) {
+      const execution = manifest.facets.execution;
+      if (execution === undefined || execution.adapter === undefined) continue;
+      for (const mode of execution.caps.modes) {
+        const expected = execution.executorId?.(mode, execution.caps.markets[0]!) ?? `${mode}:${manifest.id}:${execution.caps.markets[0]}`;
+        expect(execution.adapter.executorIds).toContain(expected);
+      }
+    }
 
+    expect(spotManifest.facets.lake!.caps).toMatchObject({ markets: ['spot'], kinds: ['trade'] });
     const futuresManifest = manifests.find((one) => one.id === 'binancefutures')!;
     expect(futuresManifest.facets.lake!.caps).toMatchObject({ markets: ['linear-usdt'], kinds: ['trade'] });
     const coinmManifest = manifests.find((one) => one.id === 'binancecoinm')!;
