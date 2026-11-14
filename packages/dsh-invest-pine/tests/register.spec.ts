@@ -58,7 +58,19 @@ function setup(options: CtxOptions = {}) {
   const serviceAtInject = 'serviceAtInject' in options ? options.serviceAtInject : registry;
   const effects: { dispose: () => void; label?: string }[] = [];
   const injectedEffects: { dispose: () => void; label?: string }[] = [];
+  const chartRegistrations: Array<{ id: string; language: string; make(): unknown }> = [];
   let pending: ((injected: InjectedLike) => void) | undefined;
+  const investService = {
+    chart: {
+      defaultEngine: (contribution: { id: string; language: string; make(): unknown }) => {
+        chartRegistrations.push(contribution);
+        return () => {
+          const index = chartRegistrations.indexOf(contribution);
+          if (index >= 0) chartRegistrations.splice(index, 1);
+        };
+      },
+    },
+  };
 
   const injected = (service: unknown): InjectedLike => {
     const face: InjectedLike = { get: () => service };
@@ -80,6 +92,10 @@ function setup(options: CtxOptions = {}) {
   }
   if (options.withInject !== false) {
     ctx.inject = (deps: readonly string[], fn: (injectedFace: InjectedLike) => void): void => {
+      if (deps.includes('invest')) {
+        fn(injected(investService));
+        return;
+      }
       expect(deps).toEqual(['investIndicatorEngines']);
       if (options.defer === true) pending = fn;
       else fn(injected(serviceAtInject));
@@ -92,7 +108,7 @@ function setup(options: CtxOptions = {}) {
     };
   }
 
-  return { ctx, registry, effects, injectedEffects, deliver };
+  return { ctx, registry, effects, injectedEffects, chartRegistrations, deliver };
 }
 
 let warn: ReturnType<typeof vi.spyOn>;
@@ -130,10 +146,10 @@ describe.each([
       side,
       incremental: side === 'client',
     }]);
-    expect(effects).toHaveLength(1);
-    expect(effects[0]?.label).toBe(`pine:${side}`);
+    const engineEffect = effects.find((one) => one.label === `pine:${side}`);
+    expect(engineEffect).toBeDefined();
 
-    effects[0]?.dispose();
+    engineEffect?.dispose();
     expect(registry.get('pine')).toBeUndefined();
     // 没有服务缺席/形状不符的告警:这是一条干净路径。
     expect(warn).not.toHaveBeenCalled();
@@ -144,11 +160,11 @@ describe.each([
     half.apply(ctx as never);
 
     expect(effects).toHaveLength(0);
-    expect(injectedEffects).toHaveLength(1);
-    expect(injectedEffects[0]?.label).toBe(`pine:${side}`);
+    const engineEffect = injectedEffects.find((one) => one.label === `pine:${side}`);
+    expect(engineEffect).toBeDefined();
     expect(registry.get('pine')).toBeDefined();
 
-    injectedEffects[0]?.dispose();
+    engineEffect?.dispose();
     expect(registry.get('pine')).toBeUndefined();
   });
 
@@ -159,7 +175,7 @@ describe.each([
     const { ctx, effects } = setup({ serviceAtApply: failing, serviceAtInject: failing });
 
     expect(() => half.apply(ctx as never)).not.toThrow();
-    expect(effects).toHaveLength(1);
+    expect(effects.some((one) => one.label === `pine:${side}`)).toBe(true);
     expect(String(warn.mock.calls[0]?.[0])).toContain('引擎注册失败');
     expect(String(warn.mock.calls[0]?.[0])).toContain('duplicate pine');
   });
@@ -212,6 +228,18 @@ describe.each([
     expect(() => half.apply(ctx as never)).not.toThrow();
     expect(registry.get('pine')).toBeDefined();
     expect(String(warn.mock.calls[0]?.[0])).toContain('ctx.effect 不可用');
+  });
+
+  it('客户端把 pine 挂到图表 defaultEngine；host 半不碰图表接缝', () => {
+    const { ctx, chartRegistrations } = setup();
+    half.apply(ctx as never);
+    if (side === 'client') {
+      expect(chartRegistrations).toHaveLength(1);
+      expect(chartRegistrations[0]).toMatchObject({ id: 'dsh-invest-pine:default-engine', language: 'pine' });
+      expect(chartRegistrations[0]!.make()).toBeDefined();
+    } else {
+      expect(chartRegistrations).toHaveLength(0);
+    }
   });
 
   it('ctx.get 缺席时不误报「服务尚未就绪」', () => {
