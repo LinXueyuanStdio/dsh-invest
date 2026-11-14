@@ -14,7 +14,7 @@
  */
 
 import { FeedError, type FeedBar, type FetchJson, type Venue, type VenueSymbol } from '../feed/index.ts';
-import type { SourceRegistration } from '../sources/registry.ts';
+import type { SourceRegistration } from '../sources/contracts.ts';
 import { InvestError } from '../../shared/invest/errors.ts';
 import { marketKey, type Adjust } from '../../shared/invest/identity.ts';
 import type { MarketDecl, SymbolRow, VenueManifest } from '../../shared/invest/manifest.ts';

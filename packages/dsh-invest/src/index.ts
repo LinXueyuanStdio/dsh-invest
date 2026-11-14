@@ -277,7 +277,7 @@ export type {
   TradingAccount,
   TradingRun,
 } from './shared/trading/index.ts';
-export type { InvestSourcesRegistry, SourceRegistration as SourceRegistrationLike } from './host/sources/registry.ts';
+export type { InvestSourcesRegistry, SourceRegistration as SourceRegistrationLike } from './host/sources/contracts.ts';
 export type { StreamBar, VenueStream, VenueStreamBatch } from './host/feed/streams.ts';
 export type { EgressFetch, EgressResponse } from './host/feed/egress.ts';
 export type { FetchImpl, FetchJson, FetchJsonInit } from './host/feed/index.ts';
@@ -1991,13 +1991,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     },
   });
   const sourceRegistry = createRuntimeSources(investRuntime);
-  // 只读服务：watchlist 动态分组等旧消费者仍按 ctx.investSources.list() 读；没有写入口。
-  try {
-    if (typeof ctx.provide !== 'function') throw new Error('ctx.provide 不可用');
-    ctx.provide('investSources', sourceRegistry);
-  } catch (error) {
-    console.warn(`[dsh-invest] investSources 未提供(只读适配器):${describeError(error)}`);
-  }
   /*
    * 旧表退成读穿适配器：插件 venue 不再写进 investSources，而是由它读取
    * ctx.invest 的投影并进 list/venues/streams/signature。迁移期的直接注册

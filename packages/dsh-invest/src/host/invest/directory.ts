@@ -16,7 +16,7 @@
 import type { PluginSourceInfo } from '../../shared/sources.ts';
 import type { Venue } from '../feed/venues.ts';
 import type { VenueStream } from '../feed/streams.ts';
-import type { InvestSourcesRegistry } from '../sources/registry.ts';
+import type { InvestSourcesRegistry } from '../sources/contracts.ts';
 import { parseInstrument } from '../../shared/invest/identity.ts';
 
 /** `resolveHistory` 的结果:显式区分「没有源」与「源不支持这个周期」。 */
