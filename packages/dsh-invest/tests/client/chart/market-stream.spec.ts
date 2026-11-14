@@ -9,6 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createMarketStream,
+  hubStreamUrl,
   marketStreamUrl,
   resetSharedMarketStream,
   sharedMarketStream,
@@ -76,7 +77,7 @@ afterEach(() => {
 describe('createMarketStream', () => {
   it('订阅先于连接:连上后先发 hello(带会话)再补发订阅帧', () => {
     setSessionId('session-a');
-    const stream = createMarketStream({ url: () => 'ws://x/dsh-invest/market', WebSocketImpl: FakeSocket });
+    const stream = createMarketStream({ protocol: 'market', url: () => 'ws://x/dsh-invest/market', WebSocketImpl: FakeSocket });
     stream.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1' }, () => {});
     expect(FakeSocket.created).toHaveLength(1);
     expect(stream.connected).toBe(false);
@@ -90,8 +91,20 @@ describe('createMarketStream', () => {
     stream.dispose();
   });
 
+  it('缺省协议是 Hub:不传 protocol 也发 op 帧,不走旧 /market', () => {
+    setSessionId('session-hub');
+    const stream = createMarketStream({ url: () => 'ws://x/dsh-invest/stream', WebSocketImpl: FakeSocket });
+    stream.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '60', family: 'spot' }, () => {});
+    last().emit('open');
+    expect(last().sent[0]).toEqual({ op: 'hello', sessionId: 'session-hub' });
+    expect(last().sent[1]).toMatchObject({
+      op: 'subscribe', venue: 'binance', family: 'spot', symbol: 'BTCUSDT', timeframe: '60m', channel: 'bars',
+    });
+    stream.dispose();
+  });
+
   it('bar 帧按订阅 id 路由给 onBar;未知 id 忽略', () => {
-    const stream = createMarketStream({ url: () => 'ws://x/market', WebSocketImpl: FakeSocket });
+    const stream = createMarketStream({ protocol: 'market', url: () => 'ws://x/market', WebSocketImpl: FakeSocket });
     const bars: unknown[] = [];
     stream.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1' }, (bar) => { bars.push(bar); });
     last().emit('open');
@@ -109,7 +122,7 @@ describe('createMarketStream', () => {
   });
 
   it('退订发 unsubscribe 帧', () => {
-    const stream = createMarketStream({ url: () => 'ws://x/market', WebSocketImpl: FakeSocket });
+    const stream = createMarketStream({ protocol: 'market', url: () => 'ws://x/market', WebSocketImpl: FakeSocket });
     const off = stream.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1' }, () => {});
     last().emit('open');
     const subscribed = last().sent[1] as { id: string };
@@ -121,6 +134,7 @@ describe('createMarketStream', () => {
   it('断线后按当前订阅集重订阅(重连成功)', () => {
     vi.useFakeTimers();
     const stream = createMarketStream({
+      protocol: 'market',
       url: () => 'ws://x/market',
       WebSocketImpl: FakeSocket,
       reconnect: { baseMs: 10, maxMs: 10, jitter: 0 },
@@ -142,6 +156,7 @@ describe('createMarketStream', () => {
   it('dispose 之后不再重连,也不再收帧', () => {
     vi.useFakeTimers();
     const stream = createMarketStream({
+      protocol: 'market',
       url: () => 'ws://x/market',
       WebSocketImpl: FakeSocket,
       reconnect: { baseMs: 10, maxMs: 10, jitter: 0 },
@@ -164,7 +179,7 @@ describe('createMarketStream', () => {
   });
 
   it('onStatus 立即给当前值,并在连接变化时通知(provider 靠它回退轮询)', () => {
-    const stream = createMarketStream({ url: () => 'ws://x/market', WebSocketImpl: FakeSocket });
+    const stream = createMarketStream({ protocol: 'market', url: () => 'ws://x/market', WebSocketImpl: FakeSocket });
     const seen: boolean[] = [];
     const off = stream.onStatus((connected) => { seen.push(connected); });
     expect(seen).toEqual([false]);
@@ -178,7 +193,7 @@ describe('createMarketStream', () => {
   });
 
   it('error 帧转成 onError(宿主明确拒绝这条订阅)', () => {
-    const stream = createMarketStream({ url: () => 'ws://x/market', WebSocketImpl: FakeSocket });
+    const stream = createMarketStream({ protocol: 'market', url: () => 'ws://x/market', WebSocketImpl: FakeSocket });
     const errors: string[][] = [];
     stream.subscribe(
       { venue: 'myapi', ticker: 'X', timeframe: '60' },
@@ -198,7 +213,7 @@ describe('createMarketStream', () => {
     // 显式传 undefined:与真正没有 WebSocket 的环境同一条分支。
     delete globalWithWs.WebSocket;
     try {
-      const stream = createMarketStream({ url: () => 'ws://x/market' });
+      const stream = createMarketStream({ protocol: 'market', url: () => 'ws://x/market' });
       const seen: boolean[] = [];
       stream.onStatus((connected) => { seen.push(connected); });
       stream.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1' }, () => {});
@@ -217,17 +232,39 @@ describe('页面级单例与端点', () => {
     expect(marketStreamUrl()).toBe(`ws://${location.host}/dsh-invest/market`);
   });
 
+  it('Hub 端点由 location 推出', () => {
+    expect(hubStreamUrl()).toBe(`ws://${location.host}/dsh-invest/stream`);
+  });
+
   it('sharedMarketStream 只建一次;reset 之后是新的', () => {
     const first = sharedMarketStream();
     expect(sharedMarketStream()).toBe(first);
     resetSharedMarketStream();
     expect(sharedMarketStream()).not.toBe(first);
   });
+
+  it('sharedMarketStream 缺省走 Hub 端点与 Hub 帧(单例不再落回旧协议)', () => {
+    const globalWithWs = globalThis as { WebSocket?: unknown };
+    const original = globalWithWs.WebSocket;
+    globalWithWs.WebSocket = FakeSocket;
+    FakeSocket.created.length = 0;
+    setSessionId('session-shared');
+    try {
+      const stream = sharedMarketStream();
+      stream.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '60' }, () => {});
+      expect(last().url).toBe(`ws://${location.host}/dsh-invest/stream`);
+      last().emit('open');
+      expect(last().sent[1]).toMatchObject({ op: 'subscribe', family: 'spot', symbol: 'BTCUSDT' });
+    } finally {
+      if (original === undefined) delete globalWithWs.WebSocket;
+      else globalWithWs.WebSocket = original;
+    }
+  });
 });
 
 describe('subscribe 的 session', () => {
   it('订阅帧带 session；缺省不带', () => {
-    const stream = createMarketStream({ url: () => 'ws://x/market', WebSocketImpl: FakeSocket });
+    const stream = createMarketStream({ protocol: 'market', url: () => 'ws://x/market', WebSocketImpl: FakeSocket });
     stream.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1', session: 'extended' }, () => {});
     last().emit('open');
     expect(last().sent[1]).toMatchObject({ topic: 'subscribe', session: 'extended' });

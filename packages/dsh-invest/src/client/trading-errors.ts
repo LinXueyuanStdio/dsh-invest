@@ -24,7 +24,8 @@ export const ERROR_KEYS: Record<string, string> = {
   'instrument-not-tradable': 'trading.error.instrumentNotTradable',
   'executor-missing': 'trading.error.executorMissing',
   'stale-revision': 'trading.error.staleRevision',
-  'binance-order-not-filled': 'trading.error.binanceNotFilled',
+  // 码本身带历史前缀(host 契约),界面文案按通用「未立即成交」翻。
+  'binance-order-not-filled': 'trading.error.orderNotFilled',
   'approval-rejected': 'trading.error.approvalRejected',
   'slug-taken': 'trading.error.slugTaken',
   'account-not-in-strategy': 'trading.error.accountNotInStrategy',

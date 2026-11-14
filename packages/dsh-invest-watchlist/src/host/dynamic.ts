@@ -12,7 +12,7 @@
  * @module dsh-invest-watchlist/host/dynamic
  */
 
-import type { DynamicSourceInfo } from '../shared/dynamic.ts';
+import type { DynamicSourceInfo, DynamicSourceLabel } from '../shared/dynamic.ts';
 import { compileFilter, filterCandidates } from './filter.ts';
 import type {
   WatchlistDocument,
@@ -68,7 +68,8 @@ export interface DynamicRunInput {
 /** core `ctx.invest.sources()` 的一条记录（`PluginSourceInfo` 的结构类型）。 */
 export interface SourceLike {
   readonly id: string;
-  readonly label: string;
+  /** 双语原样传下去；折成一种语言是浏览器侧按 locale 的事。 */
+  readonly label: DynamicSourceLabel;
   readonly description?: string;
   readonly builtin?: boolean;
   readonly dynamicScreen?: boolean;
@@ -579,7 +580,8 @@ export async function runDynamic(
 export function dynamicSources(sources: SourcesLike): DynamicSourceInfo[] {
   return sources.list()
     .filter((source) => source.dynamicScreen === true)
-    .sort((a, b) => (a.order ?? 999) - (b.order ?? 999) || a.label.localeCompare(b.label))
+    // 排序与展示语言无关：按 `order`，再按中文名（与旧行为同一个稳定序）。
+    .sort((a, b) => (a.order ?? 999) - (b.order ?? 999) || a.label.zh.localeCompare(b.label.zh))
     .map((source) => ({
       id: source.id,
       label: source.label,

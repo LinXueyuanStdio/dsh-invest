@@ -732,9 +732,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const dynamicApi = useMemo(() => createDynamicApi({
     fetcher: browserFetch,
     sessionId: () => props.sessionId,
-    // 目录的 label 是双语的,在这个边界上折成当前语言。
-    locale: () => locale,
-  }), [props.sessionId, locale]);
+  }), [props.sessionId]);
 
   useEffect(() => () => store.dispose(), [store]);
   /*
@@ -2385,6 +2383,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   dynamicOpen
     ? createPortal(createElement(DynamicGroupDialog, {
       t,
+      locale,
       api,
       dynamicApi,
       scope: props.scope.kind === 'global' ? 'global' : 'workspace',

@@ -8,10 +8,21 @@
  * @module dsh-invest-watchlist/shared/dynamic
  */
 
-/** 一个可筛选的数据源（来自 core registry 的投影）。 */
+/** 双语文案（与 core 的 `LocalizedText` 同形，但本包对核心只有类型依赖）。 */
+export interface DynamicSourceLabel {
+  readonly zh: string;
+  readonly en: string;
+}
+
+/**
+ * 一个可筛选的数据源（来自 core registry 的投影）。
+ *
+ * `label` 保持**双语原样**：`/sources` 已经带了两种语言，host 折成中文会让英文界面
+ * 永远显示中文。客户端按当下 locale 解析（`client/dynamic.ts` 的 `flattenLabel`）。
+ */
 export interface DynamicSourceInfo {
   readonly id: string;
-  readonly label: string;
+  readonly label: DynamicSourceLabel;
   readonly description?: string;
   readonly assetClass?: string;
   readonly marketType?: string;

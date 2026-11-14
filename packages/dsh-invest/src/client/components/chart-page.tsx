@@ -227,8 +227,9 @@ function workspaceSymbols(document: ChartDocument): string[] {
  * (`listSymbols()`),而那份目录动辄几百 KB 到 1 MB。用户没看 Coinbase,就不该为
  * 它付一次目录请求 —— 实测「全注册」让页面每隔一分钟打三个交易所,合计 ~1.9 MB。
  *
- * 用到 = 文档里出现过的标的 + 当前活动标的 + **可浏览的源** + 兜底 `binance`;
- * 切到别的源时 `setSymbol` 会把它补登记(`ensureProviders`)。
+ * 用到 = 文档里出现过的标的 + 当前活动标的 + **可浏览的源**;空图时取可用源的
+ * 第一个,一个可用源都没有就保持空表。切到别的源时 `setSymbol` 会把它补登记
+ * (`ensureProviders`)。
  *
  * 「可浏览」这一项是必需的:选择器的股票/ETF 页签只列**已注册 provider** 的标的,
  * 而用户的图里通常只有 `BTCUSDT` —— 不给这些源注册,他们除了手写
@@ -265,8 +266,15 @@ function providerIdsOf(
   for (const symbol of symbols) push(venueOfSymbol(symbol));
   // 没在用的可浏览源也要注册:选择器要能搜到它们,否则股票/ETF 永远搜不到。
   for (const id of browsableVenueIds) push(id);
-  // 一张图都没有的时候仍然要能画默认视图。
-  if (used.length === 0 && known.has('binance')) used.push('binance');
+  /*
+   * 一张图都没有的时候仍然要能画默认视图,但**不编一个 venue**:取当前可用源里
+   * 的第一个(设置顺序 → `/sources` 顺序)。一个源都没有时保持空表 —— 空态由
+   * 图表页自己回答,总比把不存在的 `binance` 注册进 Vela 好。
+   */
+  if (used.length === 0) {
+    const first = known.values().next();
+    if (first.done !== true) used.push(first.value);
+  }
   return used;
 }
 

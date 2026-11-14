@@ -22,9 +22,9 @@ function dynamicApi(overrides: Partial<DynamicApi> = {}): DynamicApi {
     sources: async () => ({
       ok: true,
       sources: [
-        { id: 'binance', label: 'Binance', marketType: 'spot' },
-        { id: 'coinbase', label: 'Coinbase', marketType: 'spot' },
-        { id: 'hyperliquid', label: 'Hyperliquid', marketType: 'perp' },
+        { id: 'binance', label: { zh: '币安', en: 'Binance' }, marketType: 'spot' },
+        { id: 'coinbase', label: { zh: 'Coinbase 中文', en: 'Coinbase' }, marketType: 'spot' },
+        { id: 'hyperliquid', label: { zh: 'Hyperliquid 中文', en: 'Hyperliquid' }, marketType: 'perp' },
       ],
     }),
     models: async () => ({
@@ -110,6 +110,26 @@ describe('动态分组弹窗', () => {
     }));
     expect(tokens).toContain('g-new');
     view.unmount();
+  });
+
+  it('数据源名按当前 locale 解析双语 label(host 不折平)', async () => {
+    for (const [locale, expected] of [['zh', '币安'], ['en', 'Binance']] as const) {
+      const view = mount(
+        <DynamicGroupDialog
+          t={t}
+          locale={locale}
+          api={api}
+          dynamicApi={dynamicApi()}
+          scope="workspace"
+          onCreated={() => {}}
+          onClose={() => {}}
+        />,
+      );
+      await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+      const binance = view.query('[data-testid="dynamic-source-binance"]') as HTMLInputElement;
+      expect(binance.closest('label')?.textContent, locale).toContain(expected);
+      view.unmount();
+    }
   });
 
   it('名称留空时不把 prompt 当名称发给 host', async () => {

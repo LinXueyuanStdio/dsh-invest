@@ -241,6 +241,39 @@ describe('listSources 的 venue 投影', () => {
     expect(sources[5]?.venue).toEqual({ id: 'mixed', timeframes: ['D'], maxLimit: 0 });
   });
 
+  it('保留 markets/defaultMarket(多市场 venue 的 family 来源);坏项逐条丢', async () => {
+    const { fetch } = fakeFetch(ok({
+      sources: [
+        {
+          id: 'merged',
+          label: 'Merged',
+          venue: {
+            id: 'merged',
+            timeframes: ['60'],
+            maxLimit: 500,
+            markets: ['spot', '', 7, 'linear-usdt'],
+            defaultMarket: 'linear-usdt',
+          },
+        },
+        {
+          id: 'bad-default',
+          label: 'Bad default',
+          venue: { id: 'bad-default', timeframes: ['60'], markets: 'spot', defaultMarket: 7 },
+        },
+      ],
+    }));
+    const sources = await createSettingsApi({ fetchImpl: fetch }).listSources();
+    expect(sources[0]?.venue).toEqual({
+      id: 'merged',
+      timeframes: ['60'],
+      maxLimit: 500,
+      markets: ['spot', 'linear-usdt'],
+      defaultMarket: 'linear-usdt',
+    });
+    // 形状不对的字段只是缺席,不连累整条 venue。
+    expect(sources[1]?.venue).toEqual({ id: 'bad-default', timeframes: ['60'], maxLimit: 0 });
+  });
+
   it('保留 clock/symbolIcon/capabilities;坏 clock 只丢时钟,不丢整条源', async () => {
     const { fetch } = fakeFetch(ok({
       sources: [

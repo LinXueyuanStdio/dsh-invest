@@ -233,7 +233,6 @@ import {
   createVelaProviders,
   hostProviderFor,
   fromVela,
-  hostProviders,
   lastAsOfOf,
   readDocumentTheme,
   seriesKey,
@@ -598,38 +597,40 @@ describe('外观配置持久化', () => {
 });
 
 describe('providers', () => {
-  it('每个启用的源只有一个裸 key,而且全部来自宿主', () => {
-    const providers = createVelaProviders();
+  it('每个启用的源只有一个裸 key;没给 create 的源来自宿主', () => {
+    const providers = createVelaProviders(['binance', 'coinbase', 'hyperliquid'], []);
     /*
      * 只有裸 id:一个源一个名字。Vela 按 provider 建标的索引,同一源注册两次
-     * (`binance` 与 `binance.host`)就会索引两遍;而 `binance.host` 那种后缀是
-     * 浏览器直连时代的产物 —— 现在前端不取数。
+     * (`binance` 与 `binance.host`)就会索引两遍。
      */
     expect(Object.keys(providers).sort()).toEqual(['binance', 'coinbase', 'hyperliquid']);
-    expect(providers['binance']?.()).toBe(hostProviders.binance);
-    expect(providers['coinbase']?.()).toBe(hostProviders.coinbase);
+    expect(providers['binance']?.()).toBe(hostProviderFor('binance'));
+    expect(providers['coinbase']?.()).toBe(hostProviderFor('coinbase'));
   });
 
-  it('插件注册的浏览器直连 provider **不**进表(前端不取数)', () => {
+  it('插件注册的 create **进表并优先**(只有列进 providerIds 的源才进)', () => {
+    const fake = { kind: 'fake' };
     const off = registerClientChartProvider({
       id: 'kraken',
-      create: () => ({ kind: 'fake' }),
+      create: () => fake,
       timeframes: ['60'],
     });
     try {
-      const providers = createVelaProviders();
-      expect(providers['kraken']).toBeUndefined();
+      // 没列进 providerIds:连注册表里的 create 也不建表。
+      expect(createVelaProviders([], undefined)['kraken']).toBeUndefined();
+      // 列进来之后:create 赢过宿主回退。
+      expect(createVelaProviders(['kraken'])['kraken']?.()).toBe(fake);
     } finally {
       off();
     }
   });
 
   it('宿主适配器是**同一个实例**(否则 lastAsOf 永远读到 undefined)', () => {
-    const providers = createVelaProviders();
-    expect(providers['binance']?.()).toBe(hostProviders.binance);
+    const providers = createVelaProviders(['binance', 'coinbase', 'hyperliquid'], []);
+    expect(providers['binance']?.()).toBe(hostProviderFor('binance'));
     expect(providers['binance']?.()).toBe(providers['binance']?.());
-    expect(providers['coinbase']?.()).toBe(hostProviders.coinbase);
-    expect(providers['hyperliquid']?.()).toBe(hostProviders.hyperliquid);
+    expect(providers['coinbase']?.()).toBe(hostProviderFor('coinbase'));
+    expect(providers['hyperliquid']?.()).toBe(hostProviderFor('hyperliquid'));
   });
 
   it('screenshot 透传 workspace 的 PNG;未挂载时返回 null', () => {
@@ -658,7 +659,7 @@ describe('providers', () => {
   });
 
   it('lastAsOfOf 只读已存在的适配器:未知 id 是 undefined', () => {
-    expect(lastAsOfOf('binance')).toBe(hostProviders.binance.lastAsOf());
+    expect(lastAsOfOf('binance')).toBe(hostProviderFor('binance').lastAsOf());
     expect(lastAsOfOf('kraken')).toBeUndefined();
     // 大小写不敏感:.HOST 标的里的写法由用户/文档决定。
     expect(lastAsOfOf('BINANCE')).toBe(lastAsOfOf('binance'));
@@ -666,10 +667,16 @@ describe('providers', () => {
 
   it('ensureProviders:只登记新的、幂等、销毁后是空操作', () => {
     vela.registered.length = 0;
-    const { controller } = mounted();
+    const { controller } = mounted({
+      theme: 'light',
+      providers: createVelaProviders(['binance', 'coinbase'], []),
+      engines: {},
+      symbol: 'BINANCE:BTCUSDT',
+      timeframe: '60',
+    });
     controller.ensureProviders(['myapi', 'binance']);
     expect(vela.registered.map((one) => one.name)).toEqual(['myapi']);
-    // 内置三个已经在构造时进了表,重复传不会重复注册。
+    // 构造时已经在表里的源,重复传不会重复注册。
     controller.ensureProviders(['myapi', 'coinbase']);
     expect(vela.registered.map((one) => one.name)).toEqual(['myapi']);
     expect(vela.registered[0]?.provider).toBe(createVelaProviders(['myapi'])['myapi']?.());

@@ -11,6 +11,11 @@ const t = (key: string, params?: Record<string, string | number>): string => {
   return text;
 };
 
+/** 字典里没有该执行器时的展示名(首字母大写),与组件同一套回退。 */
+function providerNameFor(executorId: string): string {
+  return executorId.charAt(0).toUpperCase() + executorId.slice(1);
+}
+
 function account(overrides: Partial<TradingAccount> = {}): TradingAccount {
   return {
     id: 'a1', label: 'Binance testnet', executorId: 'binance', mode: 'testnet',
@@ -206,39 +211,75 @@ describe('TradingAccounts', () => {
     view.unmount();
   });
 
-  test('shows the perpetual provider with its own copy, testnet link and egress IP', async () => {
-    const { api } = fakeApi({ executors: [{ id: 'binancefutures', modes: ['testnet', 'live'], credentialFields: [
+  test('shows the perpetual provider with its own copy, and no invented API-key link', async () => {
+    const { api } = fakeApi({ executors: [{ id: 'acme-perp', modes: ['testnet', 'live'], market: 'perp', credentialFields: [
       { key: 'apiKey', label: 'API Key', required: true },
       { key: 'apiSecret', label: 'API Secret', secret: true, required: true },
     ] }] });
     const view = mount(<TradingAccounts t={t} api={api} />);
     await flush(() => {});
-    const name = t('trading.provider.name.binancefutures');
-    expect(name).not.toBe('trading.provider.name.binancefutures');
+    const name = providerNameFor('acme-perp');
     expect(view.text()).toContain(name);
-    // 永续卡片不能说成「现货」:文案必须是它自己的那一条。
-    expect(view.text()).toContain(t('trading.provider.binancefutures.desc', { provider: name }));
-    expect(view.text()).not.toContain(t('trading.provider.binance.desc', { provider: name }));
+    // 永续卡片不能说成「现货」:文案必须是永续那一条。
+    expect(view.text()).toContain(t('trading.provider.market.perp.desc', { provider: name }));
+    expect(view.text()).not.toContain(t('trading.provider.market.spot.desc', { provider: name }));
 
-    await openProvider(view, 'binancefutures');
+    await openProvider(view, 'acme-perp');
     await flush(() => {});
-    expect((view.query('.dsh-invest-connect-link') as HTMLAnchorElement).href).toBe('https://testnet.binancefuture.com/');
+    // 源没声明 links → 不渲染任何「创建密钥」链接(客户端不编 URL)。
+    expect(view.query('.dsh-invest-connect-link')).toBeNull();
+    view.unmount();
+  });
+
+  test('API-key links come from the source registry, split by mode', async () => {
+    const { api } = fakeApi({ executors: [{ id: 'binance', modes: ['testnet', 'live'], credentialFields: [
+      { key: 'apiKey', label: 'API Key', required: true },
+    ] }] });
+    const sources = [{
+      id: 'binance',
+      label: { zh: 'Binance', en: 'Binance' },
+      links: [
+        { rel: 'api-key' as const, url: 'https://keys.example.test/live', mode: 'live' as const },
+        { rel: 'api-key' as const, url: 'https://keys.example.test/testnet', mode: 'testnet' as const },
+        { rel: 'homepage' as const, url: 'https://example.test/' },
+      ],
+    }];
+    const view = mount(<TradingAccounts t={t} api={api} sources={sources} />);
+    await flush(() => {});
+    await openProvider(view, 'binance');
+    await flush(() => {});
+    expect((view.query('.dsh-invest-connect-link') as HTMLAnchorElement).href)
+      .toBe('https://keys.example.test/testnet');
+    // Binance 的出口 IP 提示仍按执行器显示(与链接来源无关)。
     expect(view.text()).toContain('203.0.113.7');
 
     const mode = view.query('[data-testid="account-mode"]') as HTMLSelectElement;
-    await flush(() => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
-      setter.call(mode, 'live');
-      mode.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+    await setSelectValue(mode, 'live');
     expect((view.query('.dsh-invest-connect-link') as HTMLAnchorElement).href)
-      .toBe('https://www.binance.com/en/my/settings/api-management');
+      .toBe('https://keys.example.test/live');
+    view.unmount();
+  });
+
+  test('a non-api-key link is not treated as the key-creation URL', async () => {
+    const { api } = fakeApi({ executors: [{ id: 'binance', modes: ['testnet'], credentialFields: [
+      { key: 'apiKey', label: 'API Key', required: true },
+    ] }] });
+    const sources = [{
+      id: 'binance',
+      label: { zh: 'Binance', en: 'Binance' },
+      links: [{ rel: 'homepage' as const, url: 'https://example.test/' }],
+    }];
+    const view = mount(<TradingAccounts t={t} api={api} sources={sources} />);
+    await flush(() => {});
+    await openProvider(view, 'binance');
+    await flush(() => {});
+    expect(view.query('.dsh-invest-connect-link')).toBeNull();
     view.unmount();
   });
 
   test('collects leverage and margin mode for a perpetual executor', async () => {
     const { api, calls } = fakeApi({ executors: [{
-      id: 'binancefutures', modes: ['testnet', 'live'], market: 'perp',
+      id: 'acme-perp', modes: ['testnet', 'live'], market: 'perp',
       credentialFields: [
         { key: 'apiKey', label: 'API Key', required: true },
         { key: 'apiSecret', label: 'API Secret', secret: true, required: true },
@@ -247,7 +288,7 @@ describe('TradingAccounts', () => {
     const view = mount(<TradingAccounts t={t} api={api} />);
     await flush(() => {});
     expect(view.query('[data-testid="account-leverage"]')).toBeNull();
-    await openProvider(view, 'binancefutures');
+    await openProvider(view, 'acme-perp');
     await flush(() => {});
     const leverage = view.query('[data-testid="account-leverage"]') as HTMLInputElement;
     expect(leverage).not.toBeNull();
@@ -267,7 +308,7 @@ describe('TradingAccounts', () => {
     expect(calls.find((call) => call.kind === 'create')?.value).toMatchObject({ leverage: 5, marginMode: 'isolated' });
 
     // 超出 1–125 的杠杆不允许提交，输入框旁不是静默失败。
-    await openProvider(view, 'binancefutures');
+    await openProvider(view, 'acme-perp');
     await flush(() => {});
     await fill(view, 'account-leverage', '200');
     expect((view.query('[data-testid="account-create"]') as HTMLButtonElement).disabled).toBe(true);
@@ -548,8 +589,8 @@ describe('TradingAccounts', () => {
 
   test('edits leverage and margin mode on a perpetual account', async () => {
     const { api, calls } = fakeApi({
-      accounts: [account({ id: 'fut1', executorId: 'binancefutures', mode: 'testnet', leverage: 5, marginMode: 'isolated' })],
-      executors: [{ id: 'binancefutures', modes: ['testnet', 'live'], market: 'perp', credentialFields: [] }],
+      accounts: [account({ id: 'fut1', executorId: 'acme-perp', mode: 'testnet', leverage: 5, marginMode: 'isolated' })],
+      executors: [{ id: 'acme-perp', modes: ['testnet', 'live'], market: 'perp', credentialFields: [] }],
     });
     const view = mount(<TradingAccounts t={t} api={api} />);
     await flush(() => {});
@@ -575,8 +616,8 @@ describe('TradingAccounts', () => {
 
   test('omits an untouched leverage and margin mode when saving a perpetual account', async () => {
     const { api, calls } = fakeApi({
-      accounts: [account({ id: 'fut2', executorId: 'binancefutures', mode: 'testnet' })],
-      executors: [{ id: 'binancefutures', modes: ['testnet', 'live'], market: 'perp', credentialFields: [] }],
+      accounts: [account({ id: 'fut2', executorId: 'acme-perp', mode: 'testnet' })],
+      executors: [{ id: 'acme-perp', modes: ['testnet', 'live'], market: 'perp', credentialFields: [] }],
     });
     const view = mount(<TradingAccounts t={t} api={api} />);
     await flush(() => {});

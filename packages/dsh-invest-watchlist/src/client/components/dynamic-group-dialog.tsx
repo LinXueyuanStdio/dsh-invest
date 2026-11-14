@@ -12,10 +12,13 @@ import type { WatchlistApi } from '../api.ts';
 import type { DynamicApi, DynamicCandidateInput, DynamicModelInfo } from '../dynamic.ts';
 import { loadDynamicCandidates } from '../candidates.ts';
 import { DEFAULT_DYNAMIC_SOURCES, type DynamicSourceInfo } from '../../shared/dynamic.ts';
-import type { Translate } from '../i18n.ts';
+import { flattenLabel } from '../dynamic.ts';
+import { DEFAULT_LOCALE, type Translate } from '../i18n.ts';
 
 export interface DynamicGroupDialogProps {
   readonly t: Translate;
+  /** 当前语言:源的 label 是双语的,只在渲染时按它折平。 */
+  readonly locale?: string;
   readonly api: WatchlistApi;
   readonly dynamicApi: DynamicApi;
   readonly scope: 'workspace' | 'global';
@@ -35,6 +38,7 @@ const INTERVALS: ReadonlyArray<readonly [number, string]> = [
 /** 新建动态分组。 */
 export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement {
   const { t } = props;
+  const locale = props.locale ?? DEFAULT_LOCALE;
   const [name, setName] = useState('');
   const [prompt, setPrompt] = useState('');
   const [autoRefresh, setAutoRefresh] = useState(false);
@@ -94,6 +98,9 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
 
   const sourceType = (source: DynamicSourceInfo | undefined): string =>
     source?.marketType === undefined ? '' : source.marketType.toUpperCase();
+  /** 源名按当前语言折平;形状不认识时退回 id(不显示空标签)。 */
+  const labelOf = (source: DynamicSourceInfo | undefined): string =>
+    source === undefined ? '' : flattenLabel(source.label, locale) || source.id;
   const sourceCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const candidate of candidates) {
@@ -102,11 +109,11 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
     }
     return sources.map((id) => ({
       id,
-      label: availableSources.find((source) => source.id === id)?.label ?? id,
+      label: labelOf(availableSources.find((source) => source.id === id)) || id,
       type: sourceType(availableSources.find((source) => source.id === id)),
       count: counts.get(id) ?? 0,
     }));
-  }, [availableSources, candidates, sources]);
+  }, [availableSources, candidates, sources, locale]);
 
   const grouped = useMemo(() => {
     const map = new Map<string, DynamicModelInfo[]>();
@@ -207,7 +214,7 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
                     setError(undefined);
                   }}
                 />
-                <span>{source.label}</span>
+                <span>{labelOf(source)}</span>
                 {source.marketType === undefined ? null : (
                   <em className="dsh-invest-watchlist-dynamic-source-kind">{sourceType(source)}</em>
                 )}

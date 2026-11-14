@@ -39,8 +39,9 @@ function capabilitiesOf(value: unknown): ProviderVenueCapabilities | undefined {
  * 读一条 `venue` 投影。
  *
  * 只认能画图的最小形状:id 非空、timeframes 是至少一项的字符串数组。缺
- * `maxLimit` 时用 0(宿主读侧只会用它做提示);形状不认就**整条丢掉** ——
- * 一个坏 venue 不该让设置页连带失败。
+ * `maxLimit` 时用 0(宿主读侧只会用它做提示);`markets` / `defaultMarket` 是
+ * 多市场 venue 的 family 来源,原样收下(推导见 `chart/venue-market.ts`)。
+ * 形状不认就**整条丢掉** —— 一个坏 venue 不该让设置页连带失败。
  * @param value - 响应里的 `source.venue`。
  * @returns 投影;形状不认时 undefined。
  */
@@ -62,12 +63,24 @@ function venueInfoOf(value: unknown): ProviderVenueInfo | undefined {
   const capabilities = capabilitiesOf(record['capabilities']);
   const displayName = localizedOf(record['displayName']);
   const requiresApiKey = record['requiresApiKey'] === true ? true : undefined;
+  /*
+   * 多市场 venue 的市场轴。坏项/空串逐条丢掉,但**不**因为一条坏键就丢整份 venue:
+   * 缺省的 `defaultMarket` 仍能解析出 family,丢整份会让这个源彻底不能画图。
+   */
+  const markets = Array.isArray(record['markets'])
+    ? record['markets'].filter((one): one is string => typeof one === 'string' && one.trim() !== '')
+    : [];
+  const defaultMarket = typeof record['defaultMarket'] === 'string' && record['defaultMarket'].trim() !== ''
+    ? record['defaultMarket'].trim()
+    : undefined;
   return {
     id,
     timeframes,
     maxLimit,
     ...(displayName === undefined ? {} : { displayName }),
     ...(requiresApiKey === undefined ? {} : { requiresApiKey }),
+    ...(markets.length === 0 ? {} : { markets }),
+    ...(defaultMarket === undefined ? {} : { defaultMarket }),
     ...(clock === undefined ? {} : { clock }),
     ...(symbolIcon === undefined ? {} : { symbolIcon }),
     ...(capabilities === undefined ? {} : { capabilities }),

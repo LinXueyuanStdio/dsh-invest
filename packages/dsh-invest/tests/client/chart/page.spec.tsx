@@ -1110,6 +1110,35 @@ describe('插件 venue', () => {
     view.unmount();
   });
 
+  it('空图兜底取当前可用 venue 的第一个,而不是写死的 binance', async () => {
+    const longTail = {
+      id: 'kucoin',
+      label: 'KuCoin',
+      assetClass: 'crypto',
+      venue: { id: 'kucoin', timeframes: ['D'], maxLimit: 500 },
+    };
+    mountTestShell(
+      [okDocument(DEFAULT_CHART_DOCUMENT)],
+      undefined,
+      undefined,
+      [longTail],
+    );
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+
+    expect(providerIdsSeen.at(-1)).toEqual(['kucoin']);
+    view.unmount();
+  });
+
+  it('一个可用源都没有时保持空表,不编一个 venue 出来', async () => {
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+
+    expect(providerIdsSeen.at(-1)).toEqual([]);
+    view.unmount();
+  });
+
   it('插件源读取失败:图表照常画,只是少一个 provider', async () => {
     mountTestShell(
       [okDocument(DEFAULT_CHART_DOCUMENT)],

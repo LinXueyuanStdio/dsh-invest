@@ -25,6 +25,7 @@ import { ArrowLeftRight, ChevronDown, Gem, Info, Minus, Percent, Plus, RefreshCw
 import { sharedBarStore } from '@luxalgo/vela';
 import type { ExecutorInfo, PendingApproval, PlaceOrderInput, TradingApi, TradingState } from '../trading-api.ts';
 import { clientChartProviders } from './provider-registry.ts';
+import { hostVenueIds } from './host-provider.ts';
 
 /** 面板语言。 */
 export type OrderPanelLocale = 'zh' | 'en';
@@ -142,8 +143,9 @@ const ERROR_TEXT: Record<string, readonly [string, string]> = {
   'account-not-found': ['账户不存在,可能已被移除。', 'The account no longer exists.'],
   'strategy-not-found': ['Strategy 不存在。', 'The strategy no longer exists.'],
   'executor-missing': ['这个执行器没有注册。', 'That executor is not registered.'],
-  'binance-credentials-missing': ['该账户缺少 Binance 密钥。', 'That account has no Binance credentials.'],
-  'binance-order-not-filled': ['Binance 没有立即成交。', 'Binance did not fill the order immediately.'],
+  // 码是 host 的稳定契约(带历史前缀),文案在这里只说「账户/订单」,不认交易所。
+  'binance-credentials-missing': ['该账户缺少 API 密钥。', 'That account has no API credentials.'],
+  'binance-order-not-filled': ['订单没有立即成交,已尝试撤掉余量。', 'The order did not fill immediately; any remainder was cancelled.'],
   'approval-rejected': ['审批被拒绝。', 'The approval was rejected.'],
   'approval-unavailable': ['审批通道不可用。', 'The approval channel is unavailable.'],
   'stale-revision': ['数据已被另一处改动,刷新后再试。', 'The data changed elsewhere; refresh and retry.'],
@@ -900,13 +902,16 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
         const symbols = [currentSymbol, marketSymbol, ctx.symbol, instrumentId.replace(/\//g, ''), instrumentId]
           .filter((symbol): symbol is string => typeof symbol === 'string' && symbol !== '');
         const ticker = instrumentId.replace(/\//g, '');
-        // 候选 provider:当前标的的宿主源 + 核心自带的两个 + 插件注册的直连源。
+        /*
+         * 候选 provider 全部来自**运行期**的注册面:当前标的的源、`/sources` 的
+         * venue、插件注册的图表 provider。客户端不认识任何具体交易所 —— 写死
+         * 名单会在源缺席时打空请求,也会在新源出现时永远漏掉它。
+         */
         const providerNames = [...new Set([
           venueOfSymbol(currentSymbol),
-          'coinbase',
-          'hyperliquid',
+          ...hostVenueIds(),
           ...clientChartProviders().map((provider) => provider.id),
-        ])];
+        ])].filter((name) => name !== '');
         const attempts: Array<{ provider: string; ticker: string }> = [];
         for (const symbol of symbols) {
           const resolved = data.resolve(symbol);

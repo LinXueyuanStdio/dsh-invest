@@ -54,6 +54,7 @@ import { shouldPollNow } from '../panel-visibility.ts';
 import { withSessionHeader } from '../session.ts';
 import { createMarketStream, hubStreamUrl, type MarketStream } from './market-stream.ts';
 import { clientChartProviderOf } from './provider-registry.ts';
+import { venueMarketOf } from './venue-market.ts';
 
 /** fetch 响应的最小切面。 */
 export interface FetchResponseLike {
@@ -139,6 +140,17 @@ function longestPrefixOf(venueId: string): ProviderVenueInfo | undefined {
     if (best === undefined || id.length > best.id.length) best = { id, meta };
   }
   return best?.meta;
+}
+
+/**
+ * 当前登记过的 venue id（`/sources` 的 `venue` 投影，按登记顺序）。
+ *
+ * 给「只认识 provider 名字」的调用方用（下单面板的最近价回退）：宿主的可用源
+ * 不在客户端常量表里，只能读这张由 `/sources` 填的表。
+ * @returns venue id 快照。
+ */
+export function hostVenueIds(): readonly string[] {
+  return [...HOST_VENUES_META.keys()];
 }
 
 /**
@@ -432,21 +444,6 @@ function hubStreamFor(venueId: string): MarketStream {
   return stream;
 }
 
-/** 宿主声明的 marketType → Hub 的市场族；认不出就交给协议缺省。 */
-function familyOf(marketType: ProviderVenueInfo['marketType']): 'spot' | 'perp' | 'future' | 'option' | 'stock' | 'fx' | undefined {
-  switch (marketType) {
-    case 'spot':
-    case 'perp':
-    case 'future':
-    case 'option':
-    case 'stock':
-    case 'fx':
-      return marketType;
-    default:
-      return undefined;
-  }
-}
-
 export function createHostProvider(
   venueId: string,
   fetchImpl?: FetchLike,
@@ -688,13 +685,18 @@ export function createHostProvider(
         if (connected) stopPolling();
         else startPolling();
       });
-      const family = familyOf(meta?.marketType);
+      /*
+       * family 只能从 venue 声明的市场键推导（`venue-market.ts`）：合并后的 venue
+       * 同时声明 spot 与 linear/inverse，按 `marketType` 取会把两者读成同一个市场。
+       */
+      const identity = meta === undefined ? undefined : venueMarketOf(meta);
       const off = live.subscribe({
         venue: venueId,
         ticker,
         timeframe,
         ...(session === undefined ? {} : { session }),
-        ...(family === undefined ? {} : { family }),
+        ...(identity === undefined ? {} : { family: identity.family }),
+        ...(identity?.contract === undefined ? {} : { contract: identity.contract }),
       }, (bar) => {
         if (!stopped) onBar(bar);
       }, () => {

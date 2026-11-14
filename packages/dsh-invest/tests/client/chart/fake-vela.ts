@@ -64,7 +64,7 @@ export interface FakeVelaController extends ChartController {
 export const fake = {
   /** 造出来的控制器。 */
   created: [] as FakeVelaController[],
-  /** `hostProviders.*.lastAsOf()` 的返回值。 */
+  /** 状态行读到的「宿主缓存 · asOf」（由用例决定有没有）。 */
   asOf: undefined as number | undefined,
   /** `getState().bars` 的返回值;`run_script`/`apply_script` 需要非空。 */
   bars: [] as IndicatorBar[],
@@ -318,19 +318,6 @@ export function createVelaProviders(providerIds: readonly string[] = []): Record
 
 /** 页面交给 `createVelaProviders` 的 provider id(断言「自定义源真的进了表」)。 */
 export const providerIdsSeen: string[][] = [];
-
-/** 替身的宿主 provider(状态行读 `lastAsOf`)。 */
-export const hostProviders = {
-  binance: { lastAsOf: () => fake.asOf },
-  coinbase: { lastAsOf: () => fake.asOf },
-  hyperliquid: { lastAsOf: () => fake.asOf },
-};
-
-/** 状态行读的 `lastAsOf` 查找:只认真的注册进 Vela 的 provider(与真实现一致)。 */
-export function lastAsOfOf(providerId: string): number | undefined {
-  const known = new Set(['binance', 'coinbase', 'hyperliquid', ...providerIdsSeen.flat()]);
-  return known.has(providerId.toLowerCase()) ? fake.asOf : undefined;
-}
 
 /** 替身主题(页面只把它转交给工厂)。 */
 export function readDocumentTheme(): 'dark' | 'light' {
