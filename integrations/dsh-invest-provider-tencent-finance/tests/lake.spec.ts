@@ -158,9 +158,20 @@ describe('fetchBars', () => {
     await expect(driver.fetchBars({ ...request, symbol: 'BTCUSDT' })).rejects.toThrow(/不是 A 股/);
   });
 
-  it('空数组是可读失败,不是空页', async () => {
+  it('空数组是空页;上游不认识的代码才是失败', async () => {
+    /*
+     * 湖也会请求上市前的窗口(新股回填),`qfqday: []` 是正常终止条件。上游用
+     * `qt[symbol]` 是空数组明确说"没这个代码"时才该是失败。
+     */
     const driver = createTencentStockDriver(async () => ({ status: 200, body: envelope('sh600519', []) }), () => 0);
-    await expect(driver.fetchBars(request)).rejects.toThrow(/代码可能不存在/);
+    const page = await driver.fetchBars(request);
+    expect(page).toEqual({ records: [] });
+
+    const unknown = createTencentStockDriver(async () => ({
+      status: 200,
+      body: { code: 0, data: { sh600519: { qfqday: [], qt: { sh600519: [] } } } },
+    }), () => 0);
+    await expect(unknown.fetchBars(request)).rejects.toThrow(/代码可能不存在/);
   });
 });
 

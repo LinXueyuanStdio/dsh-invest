@@ -116,6 +116,32 @@ describe('tencent facets', () => {
     expect(calls[0]).not.toContain('2026-');
   });
 
+  it('上市前的空区间是空结果,不是 502(图表回溯分页的终止条件)', async () => {
+    /*
+     * 688836 于 2026-08 上市;Vela 为凑够一屏会请求更早的窗口。腾讯返回合法包络
+     * 但 `day: []`,这里必须落成空数组 —— 抛错会让图只剩订阅轮询来的那 1 根。
+     */
+    const { fetchJson } = stub({
+      code: 0,
+      data: { sh688836: { day: [], qt: { sh688836: ['1', '宇树科技-W', '688836'] } } },
+    });
+    const bars = await fetchBars(fetchJson, {
+      symbol: '688836',
+      timeframe: '1d',
+      from: Date.parse('2023-01-01T00:00:00Z'),
+      to: Date.parse('2023-06-30T00:00:00Z'),
+    });
+    expect(bars).toEqual([]);
+  });
+
+  it('上游不认识的代码仍然是失败', async () => {
+    const { fetchJson } = stub({
+      code: 0,
+      data: { sh600519: { day: [], qt: { sh600519: [] } } },
+    });
+    await expect(fetchBars(fetchJson, { timeframe: '1d' })).rejects.toThrow(/代码可能不存在/);
+  });
+
   it('坏 ticker 在请求前就抛', async () => {
     const { calls, fetchJson } = stub({ code: 0, data: {} });
     await expect(fetchBars(fetchJson, { symbol: 'BTCUSDT' })).rejects.toThrow(/不是 A 股/);
