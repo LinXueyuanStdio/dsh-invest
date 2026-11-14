@@ -15,7 +15,6 @@ import { describe, expect, test, vi } from 'vitest';
 import type { DetailFetchJson, DetailPorts } from 'dsh-invest';
 import { createFmpAuth } from '../src/host/auth.ts';
 import { fmpDetailProvider } from '../src/host/detail.ts';
-import { registerAll, type CtxLike } from '../src/shared/register.ts';
 import newsFixture from './fixtures/news-aapl.json';
 import profileFixture from './fixtures/profile-aapl.json';
 
@@ -286,53 +285,5 @@ describe('news', () => {
     const broken = await provider().news!(QUERY, ports(httpOf(500, []).fetchJson));
     expect(broken.ok).toBe(false);
     if (!broken.ok) expect(broken.code).toBe('upstream-error');
-  });
-});
-
-describe('注册', () => {
-  test('注册到 investDetails,并随 effect 撤销', () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const disposer = vi.fn();
-    const registered: unknown[] = [];
-    const services: string[][] = [];
-    const effects: Array<() => void> = [];
-    const ctx: CtxLike = {
-      get: () => undefined,
-      inject: (deps, callback) => {
-        services.push([...deps]);
-        callback({
-          get: () => ({
-            register: (entry: unknown) => { registered.push(entry); return disposer; },
-          }),
-          effect: (fn) => {
-            const dispose = fn();
-            if (typeof dispose === 'function') effects.push(dispose);
-          },
-        });
-      },
-      effect: () => { /* 注入作用域的 effect 优先 */ },
-    };
-
-    const detail = provider();
-    registerAll(ctx, { details: [detail] });
-
-    expect(services).toEqual([['investDetails']]);
-    expect(registered).toEqual([detail]);
-    expect(effects).toHaveLength(1);
-    effects[0]?.();
-    expect(disposer).toHaveBeenCalledTimes(1);
-    vi.restoreAllMocks();
-  });
-
-  test('investDetails 形状不认识只告警,不抛', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    let callback: ((injected: { get(name: string): unknown }) => void) | undefined;
-    const ctx: CtxLike = {
-      inject: (_deps, fn) => { callback = fn; },
-    };
-    expect(() => registerAll(ctx, { details: [provider()] })).not.toThrow();
-    expect(() => callback?.({ get: () => ({ nope: true }) })).not.toThrow();
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('investDetails'));
-    vi.restoreAllMocks();
   });
 });

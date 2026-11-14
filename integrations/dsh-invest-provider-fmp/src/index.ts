@@ -22,7 +22,6 @@ import { readConfig, type ConfigInput } from './config.ts';
 import { createFmpAuth, type FmpCredentialOptions } from './host/auth.ts';
 import { LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
 import { fmpManifests } from './shared/manifest.ts';
-import { type CtxLike } from './shared/register.ts';
 
 export { Config, readConfig } from './config.ts';
 export type { ConfigInput, FmpConfig } from './config.ts';
@@ -41,7 +40,7 @@ export const inject = ['invest'];
  * @param ctx - 宿主 context。
  * @returns `ctx.credentials`(没有就是 undefined)。
  */
-function credentialsOf(ctx: CtxLike): unknown {
+function credentialsOf(ctx: { get?(name: string): unknown }): unknown {
   return typeof ctx.get === 'function' ? ctx.get('credentials') : undefined;
 }
 
@@ -52,7 +51,7 @@ function credentialsOf(ctx: CtxLike): unknown {
  * @param ctx - 宿主插件 context。
  * @param config - loader 行 `config:`(三个字段都是 volatile)。
  */
-export function apply(ctx: InvestHostCtx & CtxLike, config?: ConfigInput): void {
+export function apply(ctx: InvestHostCtx & { get?(name: string): unknown }, config?: ConfigInput): void {
   /** 每次请求重新读:`apiKey` / `apiKeyEnv` / `intraday` 都是可以在线改的。 */
   const options = (): FmpCredentialOptions => readConfig(config);
 
