@@ -10,7 +10,7 @@
  * @module dsh-invest-provider-ccxt/client
  */
 
-import type { CtxLike, InjectedCtxLike } from '../shared/register.ts';
+import type { CtxLike, InjectedCtxLike } from '../shared/context.ts';
 
 /** 插件名(宿主 loader 诊断用,必须与包名一致)。 */
 export const name = 'dsh-invest-provider-ccxt';
