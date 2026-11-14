@@ -976,11 +976,13 @@ describe('RunWorkspace', () => {
     } as never);
 
     for (const [executorId, expected] of [
-      ['binance', 'trading.provider.name.binance'],
+      // 已知执行器走字典里的展示名;这里是真实中文名,不是 key。
+      ['binance', zh('trading.provider.name.binance')],
+      ['kraken', zh('trading.provider.name.kraken')],
       // 未知执行器原样保留 id(包括已合并的旧 id):诊断新执行器时比 — 有用。
-      ['kraken', 'kraken'],
+      ['acme-unknown', 'acme-unknown'],
     ] as const) {
-      const view = mount(<RunWorkspace t={t} api={api({ async readState() { return stateWith(executorId); } })} runId="r1" />);
+      const view = mount(<RunWorkspace t={zh} api={api({ async readState() { return stateWith(executorId); } })} runId="r1" />);
       await flush(() => {});
       expect(view.query('[data-kind="engine"]')?.textContent).toBe(expected);
       view.unmount();

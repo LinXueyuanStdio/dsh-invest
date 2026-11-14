@@ -5,11 +5,12 @@
  *
  * 「聚合」把**同一代码在不同交易场所**的 membership 折成一行:
  *
- *  1. 代码 = `instrumentId` 冒号后的 ticker(大写)。对 crypto venue
- *     (`binance`/`coinbase`/`hyperliquid`)再去掉 `USDT`/`USDC`/`USD` 计价后缀 ——
- *     否则 `binance:BTCUSDT` 与 `hyperliquid:BTC` 永远不会是同一只票。
+ *  1. 代码 = `instrumentId` 冒号后的 ticker(大写)。只有**数据源投影声明为
+ *     crypto** 的 venue 才去掉 `USDT`/`USDC`/`USD` 计价后缀 —— 否则
+ *     `binance:BTCUSDT` 与 `hyperliquid:BTC` 永远不会是同一只票。
  *     非 crypto venue 原样保留:外汇 `fx:EURUSD` 的 `USD` 是货币对的一半,不是
- *     计价后缀,去掉会把它折成 `EUR`。
+ *     计价后缀,去掉会把它折成 `EUR`。客户端不维护交易所名单,资产类别来自
+ *     `/sources` 的 `assetClass`。
  *  2. 同一代码按**视图顺序**取第一条作为代表行;后面的 membership 只贡献
  *     「交易场所计数」,不再各占一行。
  *  3. 行上的价格/涨跌**始终是代表行那一份行情**,不求和、不平均 —— 不同场所的
@@ -30,8 +31,14 @@ import type { WatchlistGroup, WatchlistItem } from 'dsh-invest/client/service';
 import type { Translate } from './i18n.ts';
 import type { GroupMode } from './rowmode.ts';
 
-/** 本插件认识的 crypto venue(聚合时去计价后缀、资产分类都依据它)。 */
-const CRYPTO_VENUES: ReadonlySet<string> = new Set(['binance', 'coinbase', 'hyperliquid']);
+/** 数据源投影里与本视图有关的两个字段。 */
+export interface VenueMeta {
+  readonly assetClass?: string;
+  readonly marketType?: string;
+}
+
+/** venue id → 投影元数据;缺省/读不到时按「非 crypto」处理。 */
+export type VenueMetaLookup = ReadonlyMap<string, VenueMeta>;
 
 /** 资产类别(与表格筛选、分组菜单共用同一套判据)。 */
 export type AssetClass = 'crypto' | 'stocks' | 'fx';
@@ -43,17 +50,17 @@ export function venueOf(item: WatchlistItem): string {
   return index > 0 ? value.slice(0, index) : value;
 }
 
-/** 标的的资产类别:当前 provider 只覆盖 crypto/fx/股票的识别名。 */
-export function assetOf(item: WatchlistItem): AssetClass {
-  const venue = venueOf(item);
-  if (CRYPTO_VENUES.has(venue)) return 'crypto';
-  if (venue === 'fx') return 'fx';
+/** 标的的资产类别:由数据源投影的 `assetClass` 决定,不认识具体交易所。 */
+export function assetOf(item: WatchlistItem, venues?: VenueMetaLookup): AssetClass {
+  const assetClass = venues?.get(venueOf(item))?.assetClass;
+  if (assetClass === 'crypto') return 'crypto';
+  if (assetClass === 'fx') return 'fx';
   return 'stocks';
 }
 
-/** 标的市场类型:Hyperliquid 是永续,其余现货。 */
-export function marketOf(item: WatchlistItem): 'spot' | 'perp' {
-  return venueOf(item) === 'hyperliquid' ? 'perp' : 'spot';
+/** 标的市场类型:由数据源投影的 `marketType` 决定;只有 perp 是衍生品。 */
+export function marketOf(item: WatchlistItem, venues?: VenueMetaLookup): 'spot' | 'perp' {
+  return venues?.get(venueOf(item))?.marketType === 'perp' ? 'perp' : 'spot';
 }
 
 /**
@@ -62,14 +69,14 @@ export function marketOf(item: WatchlistItem): 'spot' | 'perp' {
  * 只对 crypto venue 去计价后缀:那个后缀在跨场所比较里没有信息;股票/外汇代码里
  * 的 `USD` 是身份的一部分。
  * @param item - membership。
+ * @param venues - 数据源投影;决定这个 venue 是不是 crypto。
  * @returns 规范化后的代码键。
  */
-export function tickerKeyOf(item: WatchlistItem): string {
+export function tickerKeyOf(item: WatchlistItem, venues?: VenueMetaLookup): string {
   const raw = String(item.instrumentId);
   const colon = raw.indexOf(':');
-  const venue = colon < 0 ? '' : raw.slice(0, colon).trim().toLowerCase();
   const ticker = (colon < 0 ? raw : raw.slice(colon + 1)).trim().toUpperCase();
-  if (!CRYPTO_VENUES.has(venue)) return ticker;
+  if (assetOf(item, venues) !== 'crypto') return ticker;
   const match = /(USDT|USDC|USD)$/.exec(ticker);
   if (match === null || ticker.length === (match[1] ?? '').length) return ticker;
   // `coinbase:ETH-USD` 的分离符要一起去掉,否则键会停在 `ETH-`。
@@ -94,12 +101,13 @@ export function rowsOf(items: readonly WatchlistItem[]): RowItem[] {
 /**
  * 按代码聚合(规则见模块注释)。
  * @param items - 当前视图顺序的 membership。
+ * @param venues - 数据源投影;决定哪些 venue 的计价后缀可以折掉。
  * @returns 代表行;顺序是**第一次出现**的顺序。
  */
-export function aggregateRows(items: readonly WatchlistItem[]): RowItem[] {
+export function aggregateRows(items: readonly WatchlistItem[], venues?: VenueMetaLookup): RowItem[] {
   const byTicker = new Map<string, { item: WatchlistItem; venues: string[] }>();
   for (const item of items) {
-    const key = tickerKeyOf(item);
+    const key = tickerKeyOf(item, venues);
     const venue = venueOf(item);
     const existing = byTicker.get(key);
     if (existing === undefined) {
@@ -124,6 +132,8 @@ export interface ItemSection {
 export interface GroupRowsOptions {
   readonly groups: readonly WatchlistGroup[];
   readonly t: Translate;
+  /** 数据源投影;资产类别/市场类型只从这里读。 */
+  readonly venues?: VenueMetaLookup;
 }
 
 /** 资产类别的固定枚举顺序(与筛选菜单一致)。 */
@@ -162,10 +172,10 @@ export function groupRows(
       const venue = venueOf(item);
       add(`venue:${venue}`, venue.toUpperCase(), row);
     } else if (mode === 'asset') {
-      const asset = assetOf(item);
+      const asset = assetOf(item, options.venues);
       add(`asset:${asset}`, assetLabel(asset, t), row);
     } else if (mode === 'market') {
-      const market = marketOf(item);
+      const market = marketOf(item, options.venues);
       add(`market:${market}`, t(market === 'perp' ? 'filter.perp' : 'filter.spot'), row);
     } else if (mode === 'manual') {
       add(`manual:${item.groupId}`, manualLabel(item.groupId, options.groups, t), row);

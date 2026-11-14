@@ -31,6 +31,15 @@ export type FetchLike = (input: string, init?: FetchInitLike) => Promise<FetchRe
 /** 自选作用域。 */
 export type WatchlistScopeKind = 'workspace' | 'global';
 
+/** 核心 `/sources` 的一条数据源投影(只保留本插件用到的字段)。 */
+export interface WatchlistSourceInfo {
+  readonly id: string;
+  readonly label: { readonly zh: string; readonly en: string };
+  readonly assetClass?: string;
+  readonly marketType?: string;
+  readonly order?: number;
+}
+
 /** 读文档的结论。 */
 export type ReadResult =
   | {
@@ -76,6 +85,13 @@ export interface WatchlistApiOptions {
 
 /** 客户端 API。 */
 export interface WatchlistApi {
+  /**
+   * 读核心注册的数据源投影(`/dsh-invest/sources`)。
+   *
+   * 目录、资产类别、市场类型与展示名都只从这里来 —— 客户端不认识任何具体交易所。
+   * @returns 数据源列表;失败时抛错(调用方自行降级为空态)。
+   */
+  sources(): Promise<readonly WatchlistSourceInfo[]>;
   /**
    * 从**宿主**读某个 venue 的标的目录。
    *
@@ -166,6 +182,35 @@ export function createWatchlistApi(options: WatchlistApiOptions): WatchlistApi {
   };
 
   return {
+    async sources() {
+      const response = await send('/dsh-invest/sources', {
+        headers: headersOf({ accept: 'application/json' }),
+      });
+      if (!response.ok) {
+        throw new Error(messageOf(response.payload, `读取数据源失败(HTTP ${response.status})`));
+      }
+      const rows = (response.payload as { sources?: unknown })?.sources;
+      if (!Array.isArray(rows)) throw new Error('数据源列表形状不对');
+      return rows.flatMap((row): WatchlistSourceInfo[] => {
+        if (typeof row !== 'object' || row === null) return [];
+        const item = row as Record<string, unknown>;
+        const id = typeof item['id'] === 'string' ? item['id'] : '';
+        if (id === '') return [];
+        const label = typeof item['label'] === 'object' && item['label'] !== null
+          ? item['label'] as Record<string, unknown>
+          : undefined;
+        const zh = typeof label?.['zh'] === 'string' && label['zh'] !== '' ? label['zh'] : id;
+        const en = typeof label?.['en'] === 'string' && label['en'] !== '' ? label['en'] : id;
+        return [{
+          id,
+          label: { zh, en },
+          ...(typeof item['assetClass'] === 'string' ? { assetClass: item['assetClass'] } : {}),
+          ...(typeof item['marketType'] === 'string' ? { marketType: item['marketType'] } : {}),
+          ...(typeof item['order'] === 'number' && Number.isFinite(item['order']) ? { order: item['order'] } : {}),
+        }];
+      });
+    },
+
     async read(scope) {
       const response = await send(query(scope), { method: 'GET', headers: headersOf() });
       if (!response.ok) {

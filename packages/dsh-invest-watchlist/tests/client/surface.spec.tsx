@@ -207,7 +207,27 @@ interface FetchOptions {
   readonly noQuotes?: boolean;
   /** 第一次成功之后,后续的行情请求失败(用来观察「刷新失败」那一帧)。 */
   readonly failQuoteRefresh?: boolean;
+  /** `/dsh-invest/sources` 的投影;`[]` 用来测空注册表的空态。 */
+  readonly sources?: readonly unknown[];
+  /** `/data/:venue/symbols` 的目录;缺省给一个只有两个 crypto 标的的源。 */
+  readonly symbolsByVenue?: Readonly<Record<string, ReadonlyArray<{ ticker: string; description?: string }>>>;
 }
+
+/** `/sources` 的默认替身:资产/市场类别来自投影,不是客户端常量。 */
+const DEFAULT_SOURCES = [
+  { id: 'binance', label: { zh: '币安', en: 'Binance' }, assetClass: 'crypto', marketType: 'spot' },
+  { id: 'hyperliquid', label: { zh: 'Hyperliquid', en: 'Hyperliquid' }, assetClass: 'crypto', marketType: 'perp' },
+  { id: 'fx', label: { zh: '外汇', en: 'FX' }, assetClass: 'fx', marketType: 'fx' },
+  { id: 'cn', label: { zh: 'A股', en: 'A-shares' }, assetClass: 'equity', marketType: 'spot' },
+];
+
+/** 目录替身:只有 binance 声明目录,其它源就是空目录。 */
+const DEFAULT_SYMBOLS: Readonly<Record<string, ReadonlyArray<{ ticker: string; description?: string }>>> = {
+  binance: [
+    { ticker: 'BTCUSDT', description: 'BTC / USDT' },
+    { ticker: 'ETHUSDT', description: 'ETH / USDT' },
+  ],
+};
 
 /** 一个按 URL 分派的 fetch。 */
 function makeFetch(initial: WatchlistDocument = baseDocument(), options: FetchOptions = {}) {
@@ -222,6 +242,14 @@ function makeFetch(initial: WatchlistDocument = baseDocument(), options: FetchOp
   const fetch = vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
     const method = init?.method ?? 'GET';
     calls.push({ url, method, ...(init?.body === undefined ? {} : { body: JSON.parse(init.body) }) });
+    if (method === 'GET' && url.includes('/dsh-invest/sources')) {
+      return { ok: true, status: 200, json: async () => ({ sources: options.sources ?? DEFAULT_SOURCES }) };
+    }
+    if (method === 'GET' && /\/dsh-invest\/data\/([^/]+)\/symbols/.test(url)) {
+      const venue = /\/dsh-invest\/data\/([^/]+)\/symbols/.exec(url)?.[1] ?? '';
+      const symbols = options.symbolsByVenue ?? DEFAULT_SYMBOLS;
+      return { ok: true, status: 200, json: async () => ({ symbols: symbols[venue] ?? [] }) };
+    }
     if (method === 'GET' && url.includes('/watchlist') && holdNext) {
       holdNext = false;
       return new Promise((resolve) => {
@@ -2300,6 +2328,20 @@ describe('批量加入', () => {
     view.unmount();
   });
 
+  it('数据源注册表为空时,多选器是空态并可重试', async () => {
+    makeFetch(baseDocument(), { sources: [] });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'batch-add-button'));
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    const empty = document.querySelector('[data-testid="add-no-sources"]');
+    expect(empty).not.toBeNull();
+    expect(empty?.textContent).toContain(DICT_EN['dynamic.noSources']);
+    // 不再画任何写死的候选行。
+    expect(document.querySelectorAll('.dsh-invest-watchlist-add-row')).toHaveLength(0);
+    view.unmount();
+  });
+
   it('+ 打开多选器,一次 PUT 加入多个市场', async () => {
     const fake = makeFetch();
     const { view, onNotify } = render();
@@ -3261,6 +3303,7 @@ describe('动态分组', () => {
           prompt: '成交额前 5',
           provider: 'deepseek-account',
           model: 'deepseek-flash',
+          sources: ['binance'],
           autoRefresh: false,
           intervalSec: 3600,
           lastRunAt: 1_700_000_000_000,
@@ -3284,6 +3327,34 @@ describe('动态分组', () => {
     view.unmount();
   });
 
+  it('历史分组没有 sources 时显示空态、刷新禁用,并允许重新选源', async () => {
+    const base = baseDocument();
+    const doc = {
+      ...base,
+      groups: [{
+        ...base.groups[0]!,
+        dynamic: {
+          prompt: '成交额前 5', provider: 'deepseek-account', model: 'deepseek-flash',
+          autoRefresh: false, intervalSec: 3600, lastStatus: 'ok' as const,
+        },
+      }, ...base.groups.slice(1)],
+    };
+    makeFetch(doc);
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await chooseGroup(view, 'g1');
+    expect(part(view, 'dynamic-no-sources')?.textContent).toContain(DICT_EN['dynamic.noSources']);
+    expect((part(view, 'dynamic-refresh') as HTMLButtonElement).disabled).toBe(true);
+    await click(part(view, 'dynamic-pick-sources'));
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    const dialog = document.querySelector('[data-testid="dynamic-dialog"]');
+    expect(dialog).not.toBeNull();
+    // 预填这一组原来的问句,用户只需要重新勾源。
+    expect((document.querySelector('[data-testid="dynamic-prompt"]') as HTMLTextAreaElement).value)
+      .toBe('成交额前 5');
+    view.unmount();
+  });
+
   it('刷新按钮跑一次动态选股并重读文档', async () => {
     const base = baseDocument();
     const doc = {
@@ -3292,6 +3363,7 @@ describe('动态分组', () => {
         ...base.groups[0]!,
         dynamic: {
           prompt: '成交额前 5', provider: 'deepseek-account', model: 'deepseek-flash',
+          sources: ['binance'],
           autoRefresh: false, intervalSec: 3600, lastRunAt: 1, lastStatus: 'ok' as const,
         },
       }, ...base.groups.slice(1)],
@@ -3331,6 +3403,7 @@ describe('动态分组', () => {
         ...base.groups[0]!,
         dynamic: {
           prompt: 'p', provider: 'deepseek-account', model: 'deepseek-flash',
+          sources: ['binance'],
           autoRefresh: true, intervalSec: 60, lastRunAt: Date.now() - 120_000, lastStatus: 'ok' as const,
         },
       }, ...base.groups.slice(1)],

@@ -2,33 +2,41 @@
  * 「添加标的」多选弹窗。
  *
  * 版式参考 `docs/watchlist/screenshots/add.png`:顶部搜索、资产类别 tab、左侧
- * 结果列表、右侧市场(venue)多选、底部键盘提示与添加按钮。标的目录来自
- * Binance `exchangeInfo` 真实市场列表;行情/走势仍走核心 `/watchlist/quotes`。
+ * 结果列表、右侧市场多选、底部键盘提示与添加按钮。
+ *
+ * 标的目录与市场名**全部来自宿主投影**:`/sources` 给出有哪些源，`/data/:venue/symbols`
+ * 给出每个源的目录。客户端不写死交易所、代码或「某个代码在别处也叫什么」的映射；
+ * 取不到就是空态，并提供重试。
  *
  * @module dsh-invest-watchlist/client/components/add-symbol-dialog
  */
 
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import type { WatchlistQuote } from 'dsh-invest/client/service';
-import type { WatchlistApi, WatchlistScopeKind } from '../api.ts';
+import type { WatchlistApi, WatchlistScopeKind, WatchlistSourceInfo } from '../api.ts';
 import type { Translate } from '../i18n.ts';
 import { formatPrice, sparkDataUri } from '../grid.ts';
 import { CRYPTO_ICON_SVG } from '../crypto-icons.ts';
 import { manualInstrumentOf } from '../manual.ts';
 
-/** 一个可添加的标的。 */
-interface CatalogSymbol {
+/** 一个可添加的标的(来自某个源的真实目录)。 */
+interface CatalogEntry {
+  readonly instrumentId: string;
+  readonly venue: string;
+  readonly venueLabel: string;
+  readonly sourceAssetClass?: string;
+  readonly sourceMarketType?: string;
   readonly ticker: string;
   readonly base: string;
   readonly quote: string;
+  readonly name?: string;
 }
 
-/** 一个可添加的市场。 */
-interface VenueRow {
-  readonly instrumentId: string;
-  readonly venue: string;
-  readonly mode: 'spot' | 'perp';
-  readonly ticker: string;
+/** 同一代码在多个源的目录里出现时,聚成一个可展开的行。 */
+interface CatalogSymbol {
+  readonly base: string;
+  readonly name?: string;
+  readonly entries: readonly CatalogEntry[];
 }
 
 /** 弹窗入参。 */
@@ -40,51 +48,14 @@ export interface AddSymbolDialogProps {
   readonly quotes: ReadonlyMap<string, WatchlistQuote>;
   readonly watchlistIds: ReadonlySet<string>;
   readonly existingIds: ReadonlySet<string>;
+  /** 当前语言:数据源 label 是双语的,只在这里折平。 */
+  readonly locale?: string;
+  /** `/sources` 的投影;`undefined` 表示仍在读取。 */
+  readonly sources?: readonly WatchlistSourceInfo[];
+  /** 重新读 `/sources`(空态里的重试)。 */
+  readonly onReloadSources?: () => Promise<void>;
   readonly onAdd: (items: ReadonlyArray<{ instrumentId: string; groupId: string }>) => Promise<boolean>;
   readonly onClose: () => void;
-}
-
-const FULL_NAMES: Readonly<Record<string, string>> = {
-  BTC: 'Bitcoin', ETH: 'Ethereum', SOL: 'Solana', BNB: 'BNB', XRP: 'XRP',
-  DOGE: 'Dogecoin', ADA: 'Cardano', AVAX: 'Avalanche', LINK: 'Chainlink',
-  DOT: 'Polkadot', LTC: 'Litecoin', BCH: 'Bitcoin Cash', TRX: 'TRON',
-  TON: 'Toncoin', SHIB: 'Shiba Inu', SUI: 'Sui', APT: 'Aptos',
-  ARB: 'Arbitrum', OP: 'Optimism', MATIC: 'Polygon',
-};
-
-const MAJORS = new Set(['BTC', 'ETH', 'SOL', 'BNB', 'XRP', 'DOGE', 'ADA', 'AVAX']);
-
-/** 网络失败时的最小真实目录(代码本身仍是真实市场代码)。 */
-const FALLBACK: readonly CatalogSymbol[] = [
-  ['BTCUSDT', 'BTC', 'USDT'], ['ETHUSDT', 'ETH', 'USDT'], ['SOLUSDT', 'SOL', 'USDT'],
-  ['BNBUSDT', 'BNB', 'USDT'], ['XRPUSDT', 'XRP', 'USDT'], ['DOGEUSDT', 'DOGE', 'USDT'],
-  ['ADAUSDT', 'ADA', 'USDT'], ['AVAXUSDT', 'AVAX', 'USDT'], ['LINKUSDT', 'LINK', 'USDT'],
-  ['DOTUSDT', 'DOT', 'USDT'],
-].map(([ticker, base, quote]) => ({ ticker: ticker!, base: base!, quote: quote! }));
-
-/** 一个标的的全部市场(只在能确定映射时才给多个 venue)。 */
-function venuesOf(symbol: CatalogSymbol): VenueRow[] {
-  const rows: VenueRow[] = [{
-    instrumentId: `binance:${symbol.ticker}`,
-    venue: 'BINANCE',
-    mode: 'spot',
-    ticker: symbol.ticker,
-  }];
-  if (symbol.quote === 'USDT' && MAJORS.has(symbol.base)) {
-    rows.push({
-      instrumentId: `coinbase:${symbol.base}-USD`,
-      venue: 'COINBASE',
-      mode: 'spot',
-      ticker: `${symbol.base}-USD`,
-    });
-    rows.push({
-      instrumentId: `hyperliquid:${symbol.base}`,
-      venue: 'HYPERLIQUID',
-      mode: 'perp',
-      ticker: symbol.base,
-    });
-  }
-  return rows;
 }
 
 /** 资产图标(真实 logo 资源未随包分发时的稳定替代)。 */
@@ -100,24 +71,7 @@ function AssetMark({ base, size = 28 }: { base: string; size?: number }): ReactE
       />
     );
   }
-  const glyph = (() => {
-    if (base === 'BTC') {
-      return <svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="#f7931a" /><text x="16" y="23" textAnchor="middle" fill="#fff" fontSize="19" fontWeight="700">₿</text></svg>;
-    }
-    if (base === 'ETH') {
-      return <svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="#627eea" /><polygon points="16,5 24,16 16,20 8,16" fill="#fff" opacity="0.95" /><polygon points="16,20 24,16 16,27" fill="#fff" opacity="0.6" /></svg>;
-    }
-    if (base === 'SOL') {
-      return <svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="#12121a" /><path d="M9 20.5h15l-3.5 3H5.5z" fill="#14f195" /><path d="M9 14.5h15L20.5 17.5h-15z" fill="#9945ff" /><path d="M9 8.5h15L20.5 11.5h-15z" fill="#14f195" /></svg>;
-    }
-    if (base === 'BNB') {
-      return <svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="#f3ba2f" /><path d="M16 7l3 3-3 3-3-3zm-6 6l3 3-3 3-3-3zm12 0l3 3-3 3-3-3zm-6 6l3 3-3 3-3-3z" fill="#fff" /></svg>;
-    }
-    if (base === 'XRP') {
-      return <svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="#23292f" /><path d="M10 10l12 12M22 10L10 22" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" /></svg>;
-    }
-    return base.slice(0, 1);
-  })();
+  const glyph = base.slice(0, 1).toUpperCase();
   return (
     <span
       className={`dsh-invest-watchlist-asset-icon is-add-icon asset-${base.toLowerCase()}`}
@@ -141,17 +95,63 @@ function Spark({ quote }: { quote?: WatchlistQuote }): ReactElement {
   );
 }
 
+/** 数据源 label 按当前语言折平;形状不认识时退回 id。 */
+function sourceLabelOf(source: WatchlistSourceInfo, locale: string | undefined): string {
+  return (locale === 'zh' ? source.label.zh : source.label.en) || source.id;
+}
+
+/** 资产类别 tab 只按数据源投影的 `assetClass` 过滤;没有声明的类别不猜。 */
+function matchesAssetTab(tab: string, assetClass: string | undefined): boolean {
+  if (tab === 'all') return true;
+  if (tab === 'crypto') return assetClass === 'crypto';
+  if (tab === 'stocks') {
+    return assetClass === 'equity' || assetClass === 'etf' || assetClass === 'fund'
+      || assetClass === 'index' || assetClass === 'bond' || assetClass === 'convertible';
+  }
+  if (tab === 'fx') return assetClass === 'fx';
+  if (tab === 'cme') return assetClass === 'future' || assetClass === 'option';
+  if (tab === 'commodities') return assetClass === 'future';
+  // economy / predictions:注册表还没有对应的 assetClass,不编。
+  return false;
+}
+
+/** 一个源的目录行 → 一条候选。描述里的 `BASE / QUOTE` 只在真的成对时拆。 */
+function entryOf(
+  source: WatchlistSourceInfo,
+  locale: string | undefined,
+  row: { readonly ticker: string; readonly description?: string },
+): CatalogEntry {
+  const description = row.description?.trim() ?? '';
+  const paired = description.includes('/');
+  const [pairBase = '', pairQuote = ''] = description.split('/').map((part) => part.trim());
+  const base = paired && pairBase !== '' ? pairBase : row.ticker;
+  return {
+    instrumentId: `${source.id}:${row.ticker}`,
+    venue: source.id,
+    venueLabel: sourceLabelOf(source, locale),
+    ...(source.assetClass === undefined ? {} : { sourceAssetClass: source.assetClass }),
+    ...(source.marketType === undefined ? {} : { sourceMarketType: source.marketType }),
+    ticker: row.ticker,
+    base,
+    quote: paired ? pairQuote : '',
+    ...(paired || description === '' ? {} : { name: description }),
+  };
+}
+
 /** 多选添加弹窗。 */
 export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
   const { t } = props;
   const existingIds = props.existingIds;
-  const [catalog, setCatalog] = useState<readonly CatalogSymbol[]>(FALLBACK);
+  const [catalog, setCatalog] = useState<readonly CatalogEntry[]>([]);
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogFailed, setCatalogFailed] = useState(false);
+  const [retryToken, setRetryToken] = useState(0);
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState('all');
   const [star, setStar] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [market, setMarket] = useState<'all' | 'spot' | 'perp'>('all');
-  const [focused, setFocused] = useState<string>('BTCUSDT');
+  const [focused, setFocused] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [quotes, setQuotes] = useState<Map<string, WatchlistQuote>>(new Map());
   const [manual, setManual] = useState('');
@@ -169,52 +169,78 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
   }, [props]);
 
   useEffect(() => {
+    if (props.sources === undefined) { setCatalogLoading(true); return undefined; }
     let cancelled = false;
+    setCatalogLoading(true);
+    setCatalogFailed(false);
     /*
      * 目录从**宿主**取:前端不直连交易所(代理、gzip、24 小时目录缓存与计量都在
      * 宿主那一侧;浏览器直连还会把 IP 暴露给交易所)。
      */
-    void props.api.symbols('binance')
-      .then((rows) => {
-        if (cancelled) return;
-        const parsed = rows.flatMap((row): CatalogSymbol[] => {
-          // 宿主已经按「可交易 + USDT 计价」筛过;这里从描述里取 base/quote
-          // (`BTC / USDT`),取不到就丢掉这一行。
-          const [base = '', quote = ''] = (row.description ?? '').split('/').map((part) => part.trim());
-          return base === '' || quote === '' ? [] : [{ ticker: row.ticker, base, quote }];
-        });
-        if (parsed.length > 0) setCatalog(parsed);
-      })
-      .catch(() => { /* 保留真实代码的最小目录(宿主不可用时不只是空列表) */ });
+    void (async () => {
+      let failed = 0;
+      const lists = await Promise.all(props.sources!.map(async (source): Promise<CatalogEntry[]> => {
+        try {
+          const rows = await props.api.symbols(source.id);
+          return rows.map((row) => entryOf(source, props.locale, row));
+        } catch {
+          failed += 1;
+          return [];
+        }
+      }));
+      if (cancelled) return;
+      setCatalog(lists.flat());
+      setCatalogFailed(props.sources!.length > 0 && failed === props.sources!.length);
+      setCatalogLoading(false);
+    })();
     return () => { cancelled = true; };
-  }, []);
+  }, [props.api, props.locale, props.sources, retryToken]);
+
+  const symbols = useMemo(() => {
+    const byBase = new Map<string, CatalogEntry[]>();
+    for (const entry of catalog) {
+      const key = entry.base.toUpperCase();
+      const list = byBase.get(key);
+      if (list === undefined) byBase.set(key, [entry]);
+      else list.push(entry);
+    }
+    return [...byBase.values()]
+      .map((entries): CatalogSymbol => ({
+        base: entries[0]!.base,
+        ...(entries.find((entry) => entry.name !== undefined)?.name === undefined
+          ? {}
+          : { name: entries.find((entry) => entry.name !== undefined)!.name }),
+        entries,
+      }))
+      .sort((a, b) => a.base.localeCompare(b.base));
+  }, [catalog]);
 
   const filtered = useMemo(() => {
     const needle = query.trim().toUpperCase();
-    const list = catalog.filter((symbol) => {
-      if (tab !== 'all' && tab !== 'crypto') return false;
-      if (star && !props.watchlistIds.has(`binance:${symbol.ticker}`)) return false;
+    const list = symbols.filter((symbol) => {
+      if (star && !symbol.entries.some((entry) => props.watchlistIds.has(entry.instrumentId))) return false;
+      if (!symbol.entries.some((entry) => matchesAssetTab(tab, entry.sourceAssetClass))) return false;
+      if (market !== 'all' && !symbol.entries.some((entry) => marketOfEntry(entry) === market)) return false;
       if (needle === '') return true;
-      return symbol.ticker.includes(needle)
-        || symbol.base.includes(needle)
-        || (FULL_NAMES[symbol.base] ?? '').toUpperCase().includes(needle);
+      return symbol.entries.some((entry) =>
+        entry.ticker.toUpperCase().includes(needle)
+        || entry.base.toUpperCase().includes(needle)
+        || (entry.name ?? '').toUpperCase().includes(needle)
+        || entry.venueLabel.toUpperCase().includes(needle));
     });
-    const priority = (symbol: CatalogSymbol): number => {
-      const index = ['BTC', 'ETH', 'SOL', 'BNB', 'XRP', 'DOGE', 'ADA', 'AVAX'].indexOf(symbol.base);
-      return index < 0 ? 100 : index;
-    };
-    return [...list].sort((a, b) => (priority(a) - priority(b)) || a.ticker.localeCompare(b.ticker));
-  }, [catalog, query, tab, star, props.watchlistIds]);
+    return list;
+  }, [symbols, query, tab, star, market, props.watchlistIds]);
 
-  const focusedSymbol = filtered.find((one) => one.ticker === focused) ?? filtered[0];
-  const venueRows = focusedSymbol === undefined ? [] : venuesOf(focusedSymbol)
-    .filter((row) => market === 'all' || row.mode === market);
+  const focusedSymbol = filtered.find((one) => one.base === focused) ?? filtered[0];
+  const venueRows = focusedSymbol?.entries ?? [];
 
   const quoteOf = (instrumentId: string): WatchlistQuote | undefined =>
     quotes.get(instrumentId) ?? props.quotes.get(instrumentId);
 
   useEffect(() => {
-    const ids = filtered.slice(0, 10).map((symbol) => `binance:${symbol.ticker}`);
+    const ids = filtered.slice(0, 10)
+      .map((symbol) => symbol.entries[0]?.instrumentId)
+      .filter((id): id is string => id !== undefined);
     const missing = ids.filter((id) => !requested.current.has(id) && quoteOf(id) === undefined);
     if (missing.length === 0) return;
     for (const id of missing) requested.current.add(id);
@@ -229,8 +255,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
   }, [filtered, props.api, props.quotes, props.scope]);
 
   useEffect(() => {
-    if (focusedSymbol === undefined) return;
-    const ids = venuesOf(focusedSymbol)
+    const ids = venueRows
       .map((row) => row.instrumentId)
       .filter((id) => !requested.current.has(id) && quoteOf(id) === undefined);
     if (ids.length === 0) return;
@@ -243,7 +268,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
         return next;
       });
     });
-  }, [focusedSymbol, props.api, props.quotes, props.scope]);
+  }, [venueRows, props.api, props.quotes, props.scope]);
 
   const toggle = (instrumentId: string): void => {
     setSelected((current) => {
@@ -253,16 +278,15 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
     });
   };
   const toggleSymbol = (symbol: CatalogSymbol): void => {
-    const rows = venuesOf(symbol);
-    const chosen = rows.find((row) => selected.has(row.instrumentId));
+    const chosen = symbol.entries.find((entry) => selected.has(entry.instrumentId));
     if (chosen !== undefined) {
       setSelected((current) => {
         const next = new Set(current);
         next.delete(chosen.instrumentId);
         return next;
       });
-    } else if (rows[0] !== undefined) {
-      toggle(rows[0].instrumentId);
+    } else if (symbol.entries[0] !== undefined) {
+      toggle(symbol.entries[0].instrumentId);
     }
   };
 
@@ -270,15 +294,15 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
     const onKey = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') { props.onClose(); return; }
       if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Enter') return;
-     event.preventDefault();
+      event.preventDefault();
       const index = focusedSymbol === undefined
         ? -1
-        : filtered.findIndex((symbol) => symbol.ticker === focusedSymbol.ticker);
+        : filtered.findIndex((symbol) => symbol.base === focusedSymbol.base);
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         if (filtered.length === 0) return;
         const delta = event.key === 'ArrowDown' ? 1 : -1;
         const next = (index + delta + filtered.length) % filtered.length;
-        setFocused(filtered[next]!.ticker);
+        setFocused(filtered[next]!.base);
         return;
       }
       if (focusedSymbol !== undefined) toggleSymbol(focusedSymbol);
@@ -288,6 +312,11 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
   }, [filtered, focusedSymbol, selected, props]);
 
   const count = selected.size;
+  /** 空态的重试:既重读源列表,也重读目录。 */
+  const retry = (): void => {
+    void props.onReloadSources?.();
+    setRetryToken((value) => value + 1);
+  };
   const submit = async (): Promise<void> => {
     if (count === 0 || props.groupId === undefined) return;
     const ok = await props.onAdd([...selected].map((instrumentId) => ({ instrumentId, groupId: props.groupId! })));
@@ -328,6 +357,8 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
     ['economy', t('add.tabEconomy')],
     ['predictions', t('add.tabPredictions')],
   ];
+  const sourcesReady = props.sources !== undefined;
+  const noSources = sourcesReady && props.sources!.length === 0;
 
   return (
     <div
@@ -338,7 +369,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
         <header className="dsh-invest-watchlist-add-search">
           <span className="dsh-invest-watchlist-add-search-icon" aria-hidden="true">⌕</span>
           {focusedSymbol === undefined ? null : (
-            <span className="dsh-invest-watchlist-add-chip">{focusedSymbol.ticker}</span>
+            <span className="dsh-invest-watchlist-add-chip">{focusedSymbol.base}</span>
           )}
           <input
             ref={inputRef}
@@ -365,7 +396,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
             onKeyDown={(event) => {
               if (event.key !== 'Enter') return;
               event.preventDefault();
-              // 弹窗的全局键处理也听 Enter:不拦住会把焦点里的 crypto 标的也选上。
+              // 弹窗的全局键处理也听 Enter:不拦住会把焦点里的标的也选上。
               event.stopPropagation();
               void addManual();
             }}
@@ -413,31 +444,45 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
 
         <div className="dsh-invest-watchlist-add-body">
           <section className="dsh-invest-watchlist-add-list">
-            <div className="dsh-invest-watchlist-add-section">{t('add.cryptoSection')}</div>
-            {filtered.length === 0 ? (
+            <div className="dsh-invest-watchlist-add-section">{t('add.sourcesSection')}</div>
+            {!sourcesReady || catalogLoading ? (
+              <p className="dsh-invest-watchlist-add-empty">{t('surface.loading')}</p>
+            ) : noSources ? (
+              <p className="dsh-invest-watchlist-add-empty" data-testid="add-no-sources">
+                {t('dynamic.noSources')}
+                {' '}
+                <button type="button" className="dsh-invest-watchlist-add-more" onClick={retry}>{t('surface.retry')}</button>
+              </p>
+            ) : catalogFailed ? (
+              <p className="dsh-invest-watchlist-add-empty" data-testid="add-sources-failed">
+                {t('add.sourcesUnavailable')}
+                {' '}
+                <button type="button" className="dsh-invest-watchlist-add-more" onClick={retry}>{t('surface.retry')}</button>
+              </p>
+            ) : filtered.length === 0 ? (
               <p className="dsh-invest-watchlist-add-empty">{t('add.empty')}</p>
             ) : filtered.slice(0, expanded || query.trim() !== '' ? 40 : 3).map((symbol) => {
-              const id = `binance:${symbol.ticker}`;
-              const quote = quoteOf(id);
-              const checked = venuesOf(symbol).some((row) => selected.has(row.instrumentId));
+              const primary = symbol.entries[0]!;
+              const quote = quoteOf(primary.instrumentId);
+              const checked = symbol.entries.some((entry) => selected.has(entry.instrumentId));
               return (
                 <div
-                  key={symbol.ticker}
-                  className={`dsh-invest-watchlist-add-row${focusedSymbol?.ticker === symbol.ticker ? ' is-focused' : ''}`}
-                  onClick={() => setFocused(symbol.ticker)}
+                  key={symbol.base}
+                  className={`dsh-invest-watchlist-add-row${focusedSymbol?.base === symbol.base ? ' is-focused' : ''}`}
+                  onClick={() => setFocused(symbol.base)}
                 >
                   <input
                     type="checkbox"
-                    checked={checked || existingIds.has(id)}
-                    disabled={existingIds.has(id)}
-                    aria-label={symbol.ticker}
+                    checked={checked || existingIds.has(primary.instrumentId)}
+                    disabled={existingIds.has(primary.instrumentId)}
+                    aria-label={primary.ticker}
                     onClick={(event) => event.stopPropagation()}
                     onChange={() => toggleSymbol(symbol)}
                   />
                   <AssetMark base={symbol.base} />
                   <span className="dsh-invest-watchlist-add-name">
                     <strong>{symbol.base}</strong>
-                    <small>{FULL_NAMES[symbol.base] ?? symbol.base} · {t('add.cryptoSection')}</small>
+                    <small>{symbol.name ?? primary.venueLabel} · {t('add.venues', { n: symbol.entries.length })}</small>
                   </span>
                   <Spark quote={quote} />
                   <span className="dsh-invest-watchlist-add-price">
@@ -466,7 +511,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
                   <AssetMark base={focusedSymbol.base} size={44} />
                   <span>
                     <strong>{focusedSymbol.base}</strong>
-                    <small>{FULL_NAMES[focusedSymbol.base] ?? focusedSymbol.base} · {t('add.cryptoSection')}</small>
+                    <small>{focusedSymbol.name ?? focusedSymbol.entries[0]?.venueLabel ?? ''}</small>
                   </span>
                 </header>
                 <div className="dsh-invest-watchlist-add-detail-meta">
@@ -488,7 +533,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
                         <span className="dsh-invest-watchlist-add-venue-mark" aria-hidden="true">◆</span>
                         <span className="dsh-invest-watchlist-add-venue-name">
                           <strong>{row.ticker}</strong>
-                          <small>{row.venue} <em>{row.mode === 'perp' ? 'PERP' : 'SPOT'}</em></small>
+                          <small>{row.venueLabel}{row.quote === '' ? null : <em>{row.quote}</em>}</small>
                         </span>
                         <Spark quote={quote} />
                         <span className="dsh-invest-watchlist-add-price">
@@ -526,4 +571,9 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
       </div>
     </div>
   );
+}
+
+/** 目录行没有市场类型字段;现货/永续筛选只能按数据源投影判断。 */
+function marketOfEntry(entry: CatalogEntry): 'spot' | 'perp' {
+  return entry.sourceMarketType === 'perp' ? 'perp' : 'spot';
 }
