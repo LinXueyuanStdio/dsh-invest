@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createBroker } from '../../../src/host/actions/broker.ts';
 import { createActionRegistry } from '../../../src/host/actions/registry.ts';
 import { createDetailActions, registerDetailActions } from '../../../src/host/detail/actions.ts';
-import { createDetailRegistry } from '../../../src/host/detail/registry.ts';
+import { createTestDetails } from '../../helpers/detail-catalog.ts';
 import { createDetailService } from '../../../src/host/detail/service.ts';
 import type {
   DetailProvider,
@@ -59,7 +59,7 @@ function testProvider(spy?: (query: DetailQuery) => void): DetailProvider {
 
 /** 造一套生产路径上的服务与动作。 */
 function setup(providers: DetailProvider[]) {
-  const details = createDetailRegistry();
+  const details = createTestDetails();
   for (const provider of providers) details.register(provider);
   const service = createDetailService({
     registry: details,
@@ -219,7 +219,7 @@ describe('detail.providers', () => {
 
 describe('注册', () => {
   it('注册两条动作并随 disposer 撤销', () => {
-    const details = createDetailRegistry();
+    const details = createTestDetails();
     details.register(testProvider());
     const service = createDetailService({
       registry: details,

@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
-import { createDetailRegistry } from '../../src/host/detail/registry.ts';
+import { createTestDetails } from '../helpers/detail-catalog.ts';
 import { createDetailService } from '../../src/host/detail/service.ts';
 import type {
   DetailProvider,
@@ -31,7 +31,7 @@ function serviceOf(providers: readonly DetailProvider[], options: {
   now?: () => number;
   fetchJsonFor?: () => Promise<never>;
 } = {}) {
-  const registry = createDetailRegistry();
+  const registry = createTestDetails();
   for (const item of providers) registry.register(item);
   let clock = 1_000;
   const now = options.now ?? (() => clock);

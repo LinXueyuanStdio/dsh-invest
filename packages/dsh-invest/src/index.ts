@@ -85,7 +85,6 @@ import {
 } from './host/settings/runtime.ts';
 import { createRuntimeSources } from './host/sources/runtime.ts';
 import { createMergedDetailRegistry } from './host/detail/merged.ts';
-import { createDetailRegistry } from './host/detail/registry.ts';
 import { registerDetailActions } from './host/detail/actions.ts';
 import { createDetailService, type DetailService } from './host/detail/service.ts';
 import { createDetailStreams } from './host/detail/stream.ts';
@@ -236,7 +235,7 @@ export type {
   DetailSource,
   DepthLevel,
   DepthSnapshot,
-  InvestDetailsRegistry,
+  InvestDetailsCatalog,
   NewsFeed,
   NewsItem,
   ProfileDocument,
@@ -2045,9 +2044,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     },
     warn: (message) => console.warn(`[dsh-invest] ${message}`),
   });
-  const directDetails = createDetailRegistry({ warn: (message) => console.warn(`[dsh-invest] ${message}`) });
   const detailRegistry = createMergedDetailRegistry({
-    direct: directDetails,
     extra: () => [...investRuntime.detailProviders(), ...investRuntime.detailExtras()],
     extraRevision: () => investRuntime.revision(),
   });
