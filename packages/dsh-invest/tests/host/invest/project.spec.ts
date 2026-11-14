@@ -248,3 +248,22 @@ describe('projectSource 的湖热读映射', () => {
     expect(projectSource(m).venue!.lake).toBeUndefined();
   });
 });
+
+describe('projectSource 的逐标的时钟', () => {
+  it('MarketDecl.clocks 投影成 Venue.clockOf（后缀大小写/带点都认）', () => {
+    const base = sampleManifest();
+    const m = sampleManifest({
+      markets: [{
+        ...base.markets[0]!,
+        clocks: {
+          '.HK': { timezone: 'Asia/Hong_Kong', sessions: [{ open: '09:30', close: '16:00' }] },
+          US: { timezone: 'America/New_York', sessions: [{ open: '09:30', close: '16:00' }] },
+        },
+      }],
+    });
+    const venue = projectSource(m).venue!;
+    expect(venue.clockOf!('700.HK')?.timezone).toBe('Asia/Hong_Kong');
+    expect(venue.clockOf!('AAPL.US')?.timezone).toBe('America/New_York');
+    expect(venue.clockOf!('510050')).toBeUndefined();
+  });
+});

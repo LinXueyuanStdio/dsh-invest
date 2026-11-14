@@ -71,6 +71,13 @@ export interface MarketDecl {
   readonly symbols: SymbolGrammar;
   /** 市场级时钟；缺省 = 连续市场。 */
   readonly clock?: VenueClock;
+  /**
+   * 按标的后缀分派的时钟（长桥的 `.HK` / `.US` / `.SG`）。
+   *
+   * 一个市场覆盖多个交易所时，venue 级 `clock` 表达不了；key 带不带点都认，
+   * 大小写不敏感。投影成 `Venue.clockOf`，仍然只是数据。
+   */
+  readonly clocks?: Readonly<Record<string, VenueClock>>;
 }
 
 /**
