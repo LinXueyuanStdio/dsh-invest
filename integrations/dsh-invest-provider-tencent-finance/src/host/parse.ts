@@ -89,7 +89,36 @@ function nodeOfPayload(payload: unknown): { symbol: string; node: Record<string,
   return { symbol, node: node as Record<string, unknown> };
 }
 
-/** 读一段 K 线数组;缺了/空了都给可读原因。 */
+/**
+ * 上游这个 `symbol` 到底存不存在。
+ *
+ * 空数组有两种完全不同的含义,而**响应本身把它们长得一模一样**:
+ *  - 代码不存在(同一包络里 `qt[symbol]` 也是空数组);
+ *  - 代码存在,但这段区间没有交易日(上市前 / 长假 / 停牌)。
+ *
+ * 把后者当成错误会毁掉图表的**回溯分页**:Vela 为凑够一屏会一页页往上市日之前
+ * 请求,那一页返回空是正常终止条件;一旦变成 502,已画出的那批也会被丢掉。
+ * 所以只有 `qt[symbol]` **明确是空数组**时才判成"代码不存在"。
+ * @param node - `data[symbol]` 节点。
+ * @param symbol - 腾讯 symbol。
+ * @returns 上游是否认识这个代码。
+ */
+function instrumentKnown(node: Record<string, unknown>, symbol: string): boolean {
+  const qt = node['qt'];
+  if (typeof qt !== 'object' || qt === null || Array.isArray(qt)) return true;
+  const row = (qt as Record<string, unknown>)[symbol];
+  if (!Array.isArray(row)) return true;
+  return row.length > 0;
+}
+
+/**
+ * 读一段 K 线数组;缺了给可读原因,空了交给调用方按 `qt` 判别。
+ * @param node - `data[symbol]` 节点。
+ * @param keys - 可接受的数组 key(如 `qfqday` / `day`)。
+ * @param symbol - 腾讯 symbol(错误文案用)。
+ * @param period - 周期名(错误文案用)。
+ * @returns 行;可能是空数组。
+ */
 function rowsOf(
   node: Record<string, unknown>,
   keys: readonly string[],
@@ -99,15 +128,29 @@ function rowsOf(
   const key = keys.find((candidate) => Array.isArray(node[candidate]));
   if (key === undefined) throw new Error(`腾讯没有 ${symbol} 的 ${period} 数据。`);
   const rows = node[key] as unknown[];
-  if (rows.length === 0) {
-    throw new Error(
-      `腾讯没有 ${symbol} 的 ${period} 数据(代码可能不存在,或区间没有交易日)。`,
-    );
-  }
   return rows.map((row, index) => {
     if (!Array.isArray(row)) throw new Error(`腾讯第 ${index} 行不是数组。`);
     return row;
   });
+}
+
+/**
+ * 空区间 → 空结果;空区间 + 上游不认识这个代码 → 带原因的失败。
+ * @param node - `data[symbol]` 节点。
+ * @param symbol - 腾讯 symbol。
+ * @param period - 周期名。
+ * @returns 空时返回空数组。
+ * @throws 代码不存在时。
+ */
+function emptyOrUnknown(
+  node: Record<string, unknown>,
+  symbol: string,
+  period: string,
+): [] {
+  if (!instrumentKnown(node, symbol)) {
+    throw new Error(`腾讯没有 ${symbol} 的 ${period} 数据(代码可能不存在)。`);
+  }
+  return [];
 }
 
 /**
@@ -166,6 +209,7 @@ export function normalizeBars(bars: readonly FeedBar[]): FeedBar[] {
 export function parseDaily(payload: unknown, symbol: string, period: TencentPeriod): FeedBar[] {
   const { node } = nodeOfPayload(payload);
   const rows = rowsOf(node, [`qfq${period}`, period], symbol, period);
+  if (rows.length === 0) return emptyOrUnknown(node, symbol, period);
   return normalizeBars(rows.map((row, index) => {
     const where = `腾讯第 ${index} 行`;
     if (row.length < 6) throw new Error(`${where}不足 6 列`);
@@ -196,6 +240,7 @@ export function parseDaily(payload: unknown, symbol: string, period: TencentPeri
 export function parseMinute(payload: unknown, symbol: string, minute: TencentMinute): FeedBar[] {
   const { node } = nodeOfPayload(payload);
   const rows = rowsOf(node, [minute], symbol, minute);
+  if (rows.length === 0) return emptyOrUnknown(node, symbol, minute);
   return normalizeBars(rows.map((row, index) => {
     const where = `腾讯第 ${index} 行`;
     if (row.length < 6) throw new Error(`${where}不足 6 列`);

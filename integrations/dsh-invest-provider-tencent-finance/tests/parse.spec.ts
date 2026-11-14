@@ -104,13 +104,33 @@ describe('parseDaily', () => {
       .toThrow(/code=1/);
   });
 
-  it('缺 data / 缺 symbol / 空数组都报可读错误', () => {
+  it('缺 data / 缺 symbol 报可读错误', () => {
     expect(() => parseDaily([], 'sh600519', 'day')).toThrow(/不是对象/);
     expect(() => parseDaily({ code: 0 }, 'sh600519', 'day')).toThrow(/腾讯没有数据/);
     expect(() => parseDaily(envelope('sh600519', null), 'sh600519', 'day')).toThrow(/没有 sh600519 的数据/);
-    expect(() => parseDaily(envelope('sz000001', { qfqday: [] }), 'sh600519', 'day')).toThrow(/没有 sh600519/);
-    expect(() => parseDaily(envelope('sh600519', { qfqday: [] }), 'sh600519', 'day'))
-      .toThrow(/代码可能不存在.*区间没有交易日/);
+    // 上游明确不认识这个代码:`qt[symbol]` 是空数组。
+    expect(() => parseDaily(
+      envelope('sh600519', { qfqday: [], qt: { sh600519: [] } }),
+      'sh600519',
+      'day',
+    )).toThrow(/代码可能不存在/);
+  });
+
+  it('代码存在但区间没有交易日 → 空数组,不是错误', () => {
+    /*
+     * Vela 的回溯分页会一直往上市日之前请求;那一页返回 `qfqday: []` 是正常终止,
+     * 变成异常会把已画出的整批 K 线一起丢掉(2026-11-14:688836 的日线只剩 1 根)。
+     */
+    expect(parseDaily(
+      envelope('sh688836', { day: [], qt: { sh688836: ['1', '宇树科技-W', '688836'] } }),
+      'sh688836',
+      'day',
+    )).toEqual([]);
+    expect(parseDaily(
+      envelope('sh600519', { qfqday: [], qt: { sh600519: ['1', '贵州茅台', '600519'] } }),
+      'sh600519',
+      'day',
+    )).toEqual([]);
   });
 
   it('缺列 / 非数 / 坏日期都抛错,不补 0', () => {
@@ -161,10 +181,18 @@ describe('parseMinute', () => {
     expect(bars.map((bar) => bar.close)).toEqual([1.5, 2.5]);
   });
 
-  it('缺分钟数组 / 空数组报错', () => {
+  it('缺分钟数组报错;空数组按 qt 区分未知代码与空区间', () => {
     expect(() => parseMinute(envelope('sh600519', {}), 'sh600519', 'm5')).toThrow(/没有 sh600519/);
-    expect(() => parseMinute(envelope('sh600519', { m5: [] }), 'sh600519', 'm5'))
-      .toThrow(/代码可能不存在.*区间没有交易日/);
+    expect(() => parseMinute(
+      envelope('sh600519', { m5: [], qt: { sh600519: [] } }),
+      'sh600519',
+      'm5',
+    )).toThrow(/代码可能不存在/);
+    expect(parseMinute(
+      envelope('sh600519', { m5: [], qt: { sh600519: ['1', '贵州茅台', '600519'] } }),
+      'sh600519',
+      'm5',
+    )).toEqual([]);
   });
 
   it('坏时间戳 / 坏数字报错', () => {

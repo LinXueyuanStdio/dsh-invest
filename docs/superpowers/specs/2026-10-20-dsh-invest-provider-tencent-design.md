@@ -294,12 +294,13 @@ packages/dsh-invest-provider-tencent/
 ### 6.1 `Venue` 实现要点
 
 - `id/provider`: `tencent`；`maxLimit: 320`（腾讯一次最多给约 320 根）；
-  `notCoveredStatus: []`（未知代码是 200 + 空数组，靠 `accepts` 拦截形状）。
+  `notCoveredStatus: []`（形状不对靠 `accepts` 拦；形状对但代码不存在由 `qt.<sym>`
+  空数组判成可读错误，见 §6.1）。
 - `timeframes`: `['1','5','15','30','60','D','W','M']`。
 - `accepts(ticker)`: `tencentSymbolOf(ticker) !== undefined`。
   形状不对（`BTCUSDT`、7 位数字）→ 404 `not-covered`；形状对但不存在
-  （`sh999999`）→ 空数组 → `upstream-error`，错误文案必须同时说明
-  「代码可能不存在，或这个区间没有交易日」，不能只说「上游挂了」。
+  （`sh999999`）→ `qt.<sym>` 空数组 → `upstream-error`「代码可能不存在」，
+  不能只说「上游挂了」。代码存在而区间没有交易日不是错误（见下面 parse 一节）。
 - `request(query)`：
   - 日/周/月：`/appstock/app/fqkline/get?param=<sym>,<period>,<start>,<end>,<limit>,qfq`；
     `start` / `end` 用 `toISOString().slice(0,10)`（UTC 日界，见 §4.4）。
@@ -310,7 +311,14 @@ packages/dsh-invest-provider-tencent/
   - 空串、`"-"`、缺列、布尔、`null` → 抛错（不补 0）；
   - 升序去重自己实现（不 import 核心的运行期 `normalizeBars`，构建闸禁止
     `lib/index.js` 运行期 import `dsh-invest`）。
-- 空数组 / `code !== 0` / 缺 `data.<sym>` → 抛可读错误。
+- 空数组分两种，靠同一包络里的 `qt.<sym>` 区分（2026-11-14 补裁）：
+  - `qt.<sym>` 是空数组 → 上游不认识这个代码 → 抛可读错误
+    （「代码可能不存在」）；
+  - `qt.<sym>` 非空 → 代码存在、只是这段区间没有交易日（上市前 / 长假 / 停牌）
+    → **返回空数组**，不是错误。Vela 的回溯分页会请求上市日之前的窗口，那一页
+    返回空是正常终止条件；报 502 会让已画出的整批 K 线被丢掉（688836 日线只剩
+    1 根的现场）。
+- `code !== 0` / 缺 `data.<sym>` / 缺对应的 K 线数组 → 抛可读错误。
 
 ### 6.2 类型从哪来（评审问题）
 
@@ -440,7 +448,7 @@ export type { Venue, VenueInit, VenueQuery } from './host/feed/venues.ts';
 | 3 | `web.ifzq.gtimg.cn` 的 `mkline` 301，且 `web3` 在当前网络 TLS 失败 | 两个端点统一用 `https://ifzq.gtimg.cn` | §4.2 / `descriptor.ts` |
 | 4 | 上游数字全是字符串，核心 `numberOf` 的严格版会拒绝每一行 | 本包自带 `numberOf`，接受非空数字字符串 | §6.1 / `parse.ts` |
 | 5 | 分钟端点没有 `from/to`，历史窗口取不到 | v1 明确只承诺「最近 N 根」，文档与测试都写清 | §4.2 / §6.1 |
-| 6 | 形状合法但不存在的代码返回 200 + 空数组，会被说成「上游挂了」 | 空数组 → `upstream-error`，文案同时提「代码可能不存在 / 区间没有交易日」 | §5.4 / §6.1 |
+| 6 | 形状合法但不存在的代码返回 200 + 空数组，会被说成「上游挂了」 | 空数组 → `upstream-error`，文案提到「代码可能不存在」；**2026-11-14 修正**：`qt.<sym>` 非空时空数组改判为「该区间没有交易日」的正常空结果，否则图表的回溯分页会被 502 打断 | §5.4 / §6.1 |
 | 7 | 插件从哪拿 `Venue` / `FeedBar` 类型 | 核心 `src/index.ts` 补四个**类型**导出；注册表用局部结构类型 | §6.2 |
 
 另两条小裁：`cn:` 不做别名（§7）；手动输入不前置检查 tencent 是否安装（§7）。
