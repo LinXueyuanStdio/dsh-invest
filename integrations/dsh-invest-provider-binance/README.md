@@ -5,20 +5,27 @@ DSH 应用插件:把 **Binance** 接入 [`dsh-invest`](../../packages/dsh-invest
 它是 [D-18 / 微内核拆分](../../docs/architecture/17-data-source-plugins.md) 的第一个落地:
 核心只保留契约与空注册表,交易所实现全部在这里。
 
-## 注册的五个面
+## 注册的身份与切面
 
-| 服务 | 内容 |
+只注册两份 manifest：`binance`（一个身份，三个市场）与 `binance-testnet`
+（独立上游）。四个上游 origin 仍在切面内部分派，但不再是四个 venue。
+
+| manifest facet | 内容 |
 | --- | --- |
-| `investSources` | `binance`(现货)、`binancefutures`(USDⓈ-M 永续)、`binance-testnet` 的公开 K 线 venue + WebSocket 推送描述 |
-| `investExecutors` | `binance` / `binancefutures` 线上执行器 + `paper:binance:spot` / `paper:binance:usdm` 本地模拟盘(按工作区拿代理出站面) |
-| `investExchanges` | `binance` 交易所适配器:API Key → 账户卡 / 数据源卡 |
-| `investLakeVenues` | `binance:usdm` 行情湖驱动(历史 K 线采集) |
-| `investDetails` | `binance:market` 标的详情：盘口 + 币种资料 + Binance 公告 |
+| `catalog` / `history` / `snapshot` | 现货与 USDⓈ-M 的公开行情；COIN-M 没有公开 K 线 |
+| `stream` | 现货 / USDⓈ-M 的 K 线推送；一条连接只装一个市场 |
+| `lake` | 三个驱动（spot / usdm / coinm），COIN-M 只回填 |
+| `execution` | `paper`（仅现货与 USDⓈ-M）/ `testnet` / `live` 执行器 + Binance 交易所适配器 |
+| `detail` | 盘口 + 币种资料 + Binance 公告 |
+
+市场写在 ticker 里：`BINANCE:BTCUSDT`（现货）、`BINANCE:linear-usdt:BTCUSDT`
+（USDⓈ-M）、`BINANCE:inverse-btc:BTCUSD_PERP`（COIN-M）。上游 API 前会摘掉
+`linear-usdt:` 前缀；不再接受 `BINANCEFUTURES:` 这类旧 venue 名。
 
 ### 标的详情：盘口 + 币种资料 + Binance 公告
 
-`binance:market` 认 `binance` / `binancefutures` / `binance-testnet` 三个 venue 的
-交易对(带报价后缀的 `BTCUSDT` 这类；`AAPL` 不算)。
+`binance` 的详情切面认线上 `binance` 与 `binance-testnet` 的交易对；USDⓈ-M 用
+`linear-usdt:` 前缀指认（`AAPL` 不算）。
 
 - **盘口**：`/api/v3/depth`(永续 `/fapi/v1/depth`)的五档，买一/卖一在前；
   价或量为 0/负数的坏档直接丢掉，**不补 0**。

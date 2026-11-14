@@ -268,7 +268,7 @@ export function matchesHeadline(title: string, base: string): boolean {
  * {@link isCryptoVenue} 的兜底分支处理。
  */
 const CRYPTO_VENUES = new Set([
-  'binance', 'binancefutures', 'binance-testnet', 'coinbase', 'hyperliquid',
+  'binance', 'binance-testnet', 'coinbase', 'hyperliquid',
   'okx', 'bybit', 'kraken', 'gate', 'bitfinex', 'bitstamp', 'kucoin', 'mexc',
   'bitget', 'htx', 'huobi', 'upbit', 'bithumb', 'gemini', 'poloniex', 'deribit',
   'bitmex', 'phemex', 'coinex', 'bingx', 'bitmart', 'lbank', 'whitebit',

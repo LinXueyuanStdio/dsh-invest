@@ -198,7 +198,6 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
   }
 
   return {
-    resolveVenue: (venue, ticker) => options.inner.resolveVenue?.(venue, ticker) ?? (ticker === undefined ? { venue } : { venue, ticker }),
     async bars(query) {
       const at = now();
       const tfMs = timeframeMs(query.timeframe);

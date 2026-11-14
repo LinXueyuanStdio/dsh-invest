@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { createLiveRegistry } from '../../../src/host/feed/live-registry.ts';
 import type { LiveBarEvent } from '../../../src/host/feed/live.ts';
 
-const KEY = { root: '/ws', venue: 'binancefutures', ticker: 'BTCUSDT', timeframe: '1' } as const;
+const KEY = { root: '/ws', venue: 'binance', ticker: 'BTCUSDT', timeframe: '1' } as const;
 
 /** 一个记下 subscribe/stop 的假实时源。 */
 function fakeSource() {

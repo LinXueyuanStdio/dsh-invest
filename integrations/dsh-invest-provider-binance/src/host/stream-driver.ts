@@ -18,7 +18,7 @@ import type {
   StreamFrame,
   StreamSpec,
 } from 'dsh-invest';
-import { marketOfSeries, stripPerpSuffix } from '../shared/market.ts';
+import { marketOfSeries, stripPerpPrefix } from '../shared/market.ts';
 import type { BinanceStream } from './stream.ts';
 
 /** 契约层周期 → Vela 写法；没有映射时返回 undefined。 */
@@ -28,7 +28,7 @@ export type VelaTimeframeOf = (timeframe: string) => string | undefined;
  * 把一条 Binance 推送描述折成驱动工厂。
  * @param stream - `binanceStream()` 造出的描述。
  * @param velaOf - 契约周期 → Vela 周期。
- * @param symbolOf - 行情面 ticker → 上游 symbol；合并后线性永续要在这里摘掉 `.P`。
+ * @param symbolOf - 行情面 ticker → 上游 symbol；合并后线性永续要在这里摘掉市场键前缀。
  * @returns `connect(init)`。
  */
 export function connectBinanceStream(
@@ -197,6 +197,6 @@ export function connectBinanceMarkets(
     if (stream === undefined) {
       throw new Error(`binance: 市场 ${market} 没有推送上游`);
     }
-    return connectBinanceStream(stream, velaOf, stripPerpSuffix)(init);
+    return connectBinanceStream(stream, velaOf, stripPerpPrefix)(init);
   };
 }

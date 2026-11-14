@@ -25,7 +25,6 @@
  */
 export const CRYPTO_VENUES: ReadonlySet<string> = new Set([
   'binance',
-  'binancefutures',
   'binance-testnet',
   'coinbase',
   'hyperliquid',

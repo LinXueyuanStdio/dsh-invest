@@ -1172,33 +1172,3 @@ describe('FeedResult.sources：这次读由哪层给', () => {
   });
 });
 
-describe('legacyVenues（身份合并后的读迁移）', () => {
-  it('旧 venue id 归一到当前身份，补市场与 ticker 后缀', async () => {
-    const seen: FeedQuery[] = [];
-    const venue: Venue = {
-      id: 'binance',
-      provider: 'binance',
-      timeframes: ['D'],
-      maxLimit: 100,
-      notCoveredStatus: [],
-      markets: ['spot', 'linear-usdt'],
-      bars: async (query) => {
-        seen.push(query as FeedQuery);
-        return [];
-      },
-    };
-    const feed = createHostFeed({
-      venues: [venue],
-      now: () => 1_700_000_000_000,
-      legacyVenues: () => ({
-        binancefutures: { venue: 'binance', market: 'linear-usdt', symbolSuffix: '.P' },
-      }),
-    });
-    expect(feed.resolveVenue?.('binancefutures', 'BTCUSDT')).toEqual({
-      venue: 'binance', ticker: 'BTCUSDT.P', market: 'linear-usdt',
-    });
-    expect(feed.resolveVenue?.('binancefutures', 'BTCUSDT.P').ticker).toBe('BTCUSDT.P');
-    await feed.bars({ venue: 'binancefutures', ticker: 'BTCUSDT', timeframe: 'D', from: 0, to: 1_700_000_000_000 });
-    expect(seen[0]).toMatchObject({ ticker: 'BTCUSDT.P', market: 'linear-usdt' });
-  });
-});

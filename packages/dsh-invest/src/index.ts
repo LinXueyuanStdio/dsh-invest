@@ -2099,7 +2099,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   /** Router 的合并读模型；注册/替换/撤销都直接反映到下一次读。 */
   const investDirectory = createInvestDirectory(sourceRegistry, {
     revision: () => investRuntime.revision(),
-    aliases: () => investRuntime.aliases(),
   });
   /*
    * 计数跟部署走、不跟 Router 实例走：Router 是每次请求按工作区懒建的，计数若
@@ -2147,7 +2146,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   });
   const hubStream = createHubStreamChannel({
     hub: investHub,
-    aliases: () => investRuntime.aliases(),
     workspaceOf: async (sessionId) => {
       try {
         return await resolveWorkspace.resolve({ sessionId });
@@ -2790,7 +2788,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
      * 只在该 venue 声明 `requiresApiKey` 时被调用；读不到就返回 undefined，由 provider
      * 回退到启动环境或报缺凭据。这里只读密钥、不落日志。
      */
-    legacyVenues: () => investRuntime.aliases(),
     credentialsForExchange: async (root, venue) => {
       try {
         const { connections } = await exchangeServiceFor(root).list();

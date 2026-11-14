@@ -152,7 +152,7 @@ describe('成功路径', () => {
       coin: () => ({ status: 200, body: coinShib }),
     });
     const result = await provider().profile!(
-      { venue: 'binancefutures', ticker: '1000SHIBUSDT', locale: 'zh' },
+      { venue: 'binance', ticker: '1000SHIBUSDT', locale: 'zh' },
       portOf(http),
     );
 

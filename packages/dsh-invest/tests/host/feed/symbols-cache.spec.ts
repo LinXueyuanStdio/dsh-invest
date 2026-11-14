@@ -24,8 +24,8 @@ async function tempRoot(): Promise<string> {
 describe('symbols disk cache', () => {
   it('写进去、换一个实例还能读回来(模拟重启)', async () => {
     const root = await tempRoot();
-    await createSymbolsDiskCache({ root }).write('binancefutures', SYMBOLS, 1_700_000_000_000);
-    const hit = await createSymbolsDiskCache({ root }).read('binancefutures');
+    await createSymbolsDiskCache({ root }).write('binance', SYMBOLS, 1_700_000_000_000);
+    const hit = await createSymbolsDiskCache({ root }).read('binance');
     expect(hit?.fetchedAt).toBe(1_700_000_000_000);
     expect(hit?.symbols.map((one) => one.ticker)).toEqual(['BTCUSDT', 'ETHUSDT']);
     expect(hit?.symbols[0]?.mintick).toBe(0.1);

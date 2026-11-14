@@ -128,14 +128,6 @@ export function validateManifest(
     throw new InvestError(`venue '${id}' 已经注册过了`, 'duplicate-venue');
   }
 
-  for (const alias of Object.keys(normalized.legacyVenues ?? {})) {
-    if (venueId(alias) !== alias) invalid(`venue ${id} 的 legacyVenues 键 '${alias}' 不是合法 venue id`);
-    if (alias === id) invalid(`venue ${id} 的 legacyVenues 不能指向自己`);
-    const mapping = normalized.legacyVenues![alias]!;
-    if (!marketKeys.includes(mapping.market)) {
-      conflict(`venue ${id} 的 legacyVenues['${alias}'].market '${mapping.market}' 未声明`);
-    }
-  }
   if (normalized.defaultMarket !== undefined && !marketKeys.includes(normalized.defaultMarket)) {
     conflict(`venue ${id} 的 defaultMarket '${normalized.defaultMarket}' 未声明`);
   }

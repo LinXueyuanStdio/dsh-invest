@@ -67,7 +67,7 @@ describe('baseAssetOf', () => {
 describe('acceptsCryptoPair', () => {
   test('已知加密 venue 上的交易对都认', () => {
     expect(acceptsCryptoPair('binance', 'BTCUSDT')).toBe(true);
-    expect(acceptsCryptoPair('binancefutures', 'BTCUSDT')).toBe(true);
+    expect(acceptsCryptoPair('binance', 'BTCUSDT')).toBe(true);
     expect(acceptsCryptoPair('binance-testnet', 'BTCUSDT')).toBe(true);
     expect(acceptsCryptoPair('coinbase', 'BTC/USDT')).toBe(true);
     expect(acceptsCryptoPair('okx', '1000SHIBUSDT')).toBe(true);

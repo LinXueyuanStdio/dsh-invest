@@ -120,13 +120,13 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     expect(query.get('signature')).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it('行情面 ticker 的 .P 在发单前摘掉（合并身份后的 USDⓈ-M 写法）', async () => {
+  it('行情面 ticker 的市场键前缀在发单前摘掉（合并身份后的 USDⓈ-M 写法）', async () => {
     const { fetch, calls } = exchange({
       '/fapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),
       '/fapi/v1/order': () => reply({ orderId: 14, status: 'FILLED', executedQty: '0.01', avgPrice: '60000', cumQuote: '600' }),
     });
     const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 3 });
-    await executor.place({ ...intent, instrumentId: 'BINANCE:BTCUSDT.P' }, account('testnet'));
+    await executor.place({ ...intent, instrumentId: 'BINANCE:linear-usdt:BTCUSDT' }, account('testnet'));
 
     const post = calls.find((call) => call.init?.method === 'POST')!;
     expect(new URL(post.url).searchParams.get('symbol')).toBe('BTCUSDT');

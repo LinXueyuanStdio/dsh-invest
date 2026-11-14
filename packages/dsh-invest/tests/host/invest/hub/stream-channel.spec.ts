@@ -44,29 +44,6 @@ describe('createHubStreamChannel', () => {
     expect(socket.sent).toContainEqual(frame({ op: 'unsubscribed', id: 'a' }));
   });
 
-  it('旧 venue id 在入口归一并补市场身份；不把别名当第二身份', async () => {
-    const seen: { venue: string; series: { family: string; symbol: string; contract?: unknown } }[] = [];
-    const hub = {
-      subscribe: vi.fn(async (venue: string, request: { series: { family: string; symbol: string; contract?: unknown } }) => {
-        seen.push({ venue, series: request.series });
-        return { key: 'k', stop: vi.fn() };
-      }),
-    } as unknown as InvestHub;
-    const channel = createHubStreamChannel({
-      hub,
-      aliases: () => ({ old: { venue: 'binance', market: 'linear-usdt', symbolSuffix: '.P' } }),
-    });
-    const socket = fakeSocket();
-    channel.attach(socket as unknown as ChannelSocket);
-    socket.fire('message', frame({ op: 'subscribe', id: 'a', venue: 'OLD', family: 'spot', symbol: 'BTCUSDT', timeframe: '1m', channel: 'bars' }));
-    await vi.waitFor(() => expect(seen).toHaveLength(1));
-    expect(seen[0]).toMatchObject({
-      venue: 'binance',
-      series: { family: 'perp', symbol: 'BTCUSDT.P', contract: { margin: 'linear', settle: 'USDT' } },
-    });
-    socket.fire('close');
-  });
-
   it('ack 之前就 unsubscribe：不再补 subscribed，且订阅被停掉', async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });

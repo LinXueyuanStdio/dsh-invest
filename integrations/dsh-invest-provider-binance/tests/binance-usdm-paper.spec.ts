@@ -104,10 +104,10 @@ describe('Binance paper 执行器', () => {
     expect(ex.credentialFields).toBeUndefined();
   });
 
-  it('行情面 ticker 的 .P 在 paper 账本里也摘掉', async () => {
+  it('行情面 ticker 的市场键前缀在 paper 账本里也摘掉', async () => {
     const data = { bars: { BTCUSDT: bar(60_000) } };
     const ex = executor({ data });
-    const fill = await ex.place(intent({ instrumentId: 'BINANCE:BTCUSDT.P' }), account()) as { price: number };
+    const fill = await ex.place(intent({ instrumentId: 'BINANCE:linear-usdt:BTCUSDT' }), account()) as { price: number };
     expect(fill.price).toBe(60_000);
     const snapshot = await ex.snapshotRun(account(), 'r1');
     expect(snapshot.positions[0]?.instrumentId).toBe('BTC/USDT');

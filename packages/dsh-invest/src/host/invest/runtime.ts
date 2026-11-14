@@ -65,13 +65,6 @@ export interface InvestRuntime {
   legacySources(): readonly SourceRegistration[];
   /** 当前源的只读元数据；给 watchlist/设置页等跨插件消费者。 */
   sources(): readonly import('../../shared/sources.ts').PluginSourceInfo[];
-  /**
-   * 旧 venue id → 新身份（manifest 的 `legacyVenues` 投影）。
-   *
-   * 只用于读迁移期数据：旧图表里的 `BINANCEFUTURES:BTCUSDT` 要解析成
-   * `binance` + `linear-usdt` + `.P`。合并身份之后它不是第二个 venue。
-   */
-  aliases(): Readonly<Record<string, { readonly venue: string; readonly market: MarketKey; readonly symbolSuffix?: string }>>;
   /** 当前占用的 venue id（旧注册表的撞车检查读它）。 */
   ids(): readonly string[];
   /** 一个 venue 的长连接切面；没有 stream 切面时 undefined。 */
@@ -166,9 +159,6 @@ function snapshotManifest(manifest: VenueManifest): VenueManifest {
     ...(manifest.description === undefined ? {} : { description: { ...manifest.description } }),
     ...(manifest.links === undefined ? {} : { links: manifest.links.map((link) => ({ ...link })) }),
     ...(manifest.aliases === undefined ? {} : { aliases: [...manifest.aliases] }),
-    ...(manifest.legacyVenues === undefined
-      ? {}
-      : { legacyVenues: Object.fromEntries(Object.entries(manifest.legacyVenues).map(([alias, mapping]) => [alias, { ...mapping }])) }),
     markets: manifest.markets.map((market) => ({
       ...market,
       display: { ...market.display },
@@ -533,26 +523,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
     },
 
     sources() {
-      return [...entries.values()].map((entry) => {
-        const info = sourceInfoOf(entry.source, entry.manifest.facets.stream !== undefined);
-        const legacy = Object.keys(entry.manifest.legacyVenues ?? {});
-        if (legacy.length === 0) return info;
-        return { ...info, aliases: [...new Set([...(info.aliases ?? []), ...legacy])] };
-      });
-    },
-
-    aliases() {
-      const out: Record<string, { venue: string; market: MarketKey; symbolSuffix?: string }> = {};
-      for (const entry of entries.values()) {
-        for (const [alias, mapping] of Object.entries(entry.manifest.legacyVenues ?? {})) {
-          out[alias] = {
-            venue: entry.manifest.id,
-            market: mapping.market,
-            ...(mapping.symbolSuffix === undefined ? {} : { symbolSuffix: mapping.symbolSuffix }),
-          };
-        }
-      }
-      return out;
+      return [...entries.values()].map((entry) => sourceInfoOf(entry.source, entry.manifest.facets.stream !== undefined));
     },
 
     legacySources() {
