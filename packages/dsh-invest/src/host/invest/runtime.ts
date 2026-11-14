@@ -90,7 +90,7 @@ export interface InvestRuntime {
 }
 
 /** provider 能看到的注册面。 */
-export type InvestSeam = Pick<InvestRuntime, 'provideVenue' | 'provideVenues' | 'venues' | 'sources' | 'features'>;
+export type InvestSeam = Pick<InvestRuntime, 'provideVenue' | 'provideVenues' | 'venues' | 'features'>;
 
 /** provider 的上下文切面（静态 `inject = ['invest']`）。 */
 export interface InvestHostCtx {
