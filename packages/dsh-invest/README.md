@@ -220,6 +220,25 @@ ctx.inject(['invest'], (injected) => {
 value-import 都会把核心打进子插件产物（两份注册表），构建期由
 `tests/build/watchlist-entry.spec.ts` 拦下。
 
+### provider 一致性套件（`dsh-invest/testing`）
+
+数据源/交易所插件可以用同一份纯数据检查验收 manifest，不需要先接宿主：
+
+```ts
+import { describe, it } from 'vitest';
+import { describeVenue } from 'dsh-invest/testing';
+
+for (const manifest of myManifests()) {
+  for (const check of describeVenue(manifest)) it(check.name, check.run);
+}
+```
+
+`describeVenue(manifest)` 返回 12 条独立检查：注册期校验（V1–V7）、marketKey、
+caps ⊆ markets、history 周期、stream `connKey`/`unwatch`、detail sections、
+lake ⊆ history、execution/adapter 闭集、图标 sanitize、caps 纯数据、双语 label。
+`assertVenue(manifest)` 一次跑完并把所有失败列在一条消息里。套件不建连接、不打网络、
+不造定时器。
+
 ## 会话绑定（P0a 的边界）
 
 `invest_action` 的动作按 **agent 会话**路由：host 从工具上下文取
