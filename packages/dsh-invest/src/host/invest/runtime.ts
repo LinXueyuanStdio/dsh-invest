@@ -43,6 +43,8 @@ export interface InvestStats {
     readonly lake: number;
     readonly execution: number;
   };
+  /** 详情 provider 总数：manifest 的 detail 切面 + `provideDetail` 的额外 provider。 */
+  readonly detailProviders: number;
 }
 
 /** 一条注册的句柄：调用即撤销；`replace` 原子换一份 manifest。 */
@@ -585,7 +587,11 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
         if (entry.manifest.facets.lake !== undefined) lake += 1;
         if (entry.manifest.facets.execution !== undefined) execution += 1;
       }
-      return { venues: entries.size, facets: { catalog, history, snapshot, stream, detail, lake, execution } };
+      return {
+        venues: entries.size,
+        facets: { catalog, history, snapshot, stream, detail, lake, execution },
+        detailProviders: detail + detailExtras.size,
+      };
     },
 
     features: FEATURES,

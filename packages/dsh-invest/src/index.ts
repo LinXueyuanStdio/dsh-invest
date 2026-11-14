@@ -67,7 +67,7 @@ import { openProxiedSocket } from './host/feed/proxy-socket.ts';
 import { createInvestRouter } from './host/invest/router.ts';
 import { createRouterBackedFeed } from './host/invest/feed-facade.ts';
 import { handleRouterRoute } from './host/invest/routes.ts';
-import { createInvestRuntime, type InvestRuntime } from './host/invest/runtime.ts';
+import { createInvestRuntime, type InvestRuntime, type InvestStats } from './host/invest/runtime.ts';
 import { lakeStats } from './host/feed/lake-stats.ts';
 import { createLakeRuntime } from './host/lake/index.ts';
 import { registerDownloadActions } from './host/lake/actions.ts';
@@ -104,7 +104,7 @@ import { createWebSocketAgent, parseProxyUrl } from './host/feed/proxy.ts';
 import { createLiveBars, type LiveBars, type LiveBarEvent, type LiveSocket, type LiveTransport } from './host/feed/live.ts';
 import { createLiveRegistry } from './host/feed/live-registry.ts';
 import { DETAIL_STREAM_PATH } from './shared/detail-stream.ts';
-import type { DetailConnect } from './shared/detail.ts';
+import type { DetailConnect, DetailProviderInfo } from './shared/detail.ts';
 import { selectSignalPlot } from './host/trading/signal-script.ts';
 import { handleTradingRoute } from './host/trading/routes.ts';
 import { createAgentWakeup } from './host/trading/wakeup.ts';
@@ -694,6 +694,10 @@ export interface InvestHandlerExtras {
   investDirectory?: InvestDirectory;
   /** Hub 的统计（`/router/hub`，给 health/诊断用）。 */
   hubStats?: () => unknown;
+  /** 注册面的统计（venues / facets / detailProviders）。 */
+  investStats?: () => InvestStats;
+  /** 详情 provider 的目录（manifest 切面 + provideDetail），health 用。 */
+  detailProviders?: () => readonly DetailProviderInfo[];
   /** 标的详情读取编排；缺席时 `/detail/*` 回 503。 */
   detail?: DetailService;
   /**
@@ -1792,6 +1796,13 @@ export function createInvestHandler(
          * 只能靠抓包；它是 mvp3 §10.5 要求的唯一可观测出口。
          */
         ...(extras?.hubStats === undefined ? {} : { hub: extras.hubStats() }),
+        /*
+         * 详情 provider 的目录：manifest 的 detail 切面 + `provideDetail`（资讯/币种
+         * 资料这类没有 market 的源）。它们不是 venue，但必须能在 health 里看见
+         * 「装了哪些详情源、各自有哪些 section」。
+         */
+        ...(extras?.detailProviders === undefined ? {} : { details: extras.detailProviders() }),
+        ...(extras?.investStats === undefined ? {} : { invest: extras.investStats() }),
         note: '预览版本:阶段模型 + 宿主行情缓存(/data/:venue/bars,进程内、不落盘)。',
       });
       return;
@@ -2989,6 +3000,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           pluginSources: () => sourceRegistry.list(),
           investDirectory,
           hubStats: () => investHub.stats(),
+          investStats: () => investRuntime.stats(),
+          detailProviders: () => detailRegistry.list(),
           detail: detailService,
           executorHealth: () => [...executorFailures.entries()].flatMap(([root, failures]) =>
             [...failures.entries()].map(([executor, message]) => ({ root, executor, message }))),
