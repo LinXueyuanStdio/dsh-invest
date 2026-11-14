@@ -25,7 +25,7 @@ import { createLongbridgeExecutor } from './host/executor.ts';
 import type { LongbridgeFetch } from './host/rest.ts';
 import { EXECUTOR_ID, PLUGIN_NAME, SOURCE_ID } from './shared/descriptor.ts';
 import { longbridgeManifests } from './shared/manifest.ts';
-import type { CtxLike } from './shared/register.ts';
+import type { CtxLike } from './shared/context.ts';
 
 /** 插件名(宿主 loader 诊断用)。 */
 export const name = PLUGIN_NAME;
