@@ -17,7 +17,7 @@
 export const MARKET_STREAM_PATH = '/dsh-invest/market';
 
 /** 推送的三种传输状态(与 host/feed/live 的 `LiveTransport` 同一套取值)。 */
-export type MarketTransport = 'connecting' | 'websocket' | 'polling';
+export type StreamTransport = 'connecting' | 'websocket' | 'polling';
 
 /** 浏览器 → 宿主。 */
 export type MarketClientFrame =
@@ -29,14 +29,14 @@ export type MarketClientFrame =
 /** 宿主 → 浏览器。 */
 export type MarketHostFrame =
   /** 订阅已建立;`transport` 是**此刻**的传输方式(之后可能从 polling 回到 websocket)。 */
-  | { topic: 'subscribed'; id: string; transport: MarketTransport }
+  | { topic: 'subscribed'; id: string; transport: StreamTransport }
   /** 一根形成中/刚收盘的 K 线。 */
   | {
     topic: 'bar';
     id: string;
     bar: { time: number; open: number; high: number; low: number; close: number; volume?: number };
     closed: boolean;
-    transport: MarketTransport;
+    transport: StreamTransport;
   }
   /** 订阅失败(源不可用/参数不合法)。订阅方应回退自己的轮询。 */
   | { topic: 'error'; id: string; code: 'bad-args' | 'not-covered' | 'unavailable'; message: string };
@@ -185,6 +185,6 @@ export function parseMarketHostFrame(raw: unknown): MarketHostFrame | undefined 
 }
 
 /** 传输方式的封闭集合。 */
-function transportOf(value: unknown): MarketTransport | undefined {
+function transportOf(value: unknown): StreamTransport | undefined {
   return value === 'connecting' || value === 'websocket' || value === 'polling' ? value : undefined;
 }
