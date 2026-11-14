@@ -172,6 +172,7 @@ describe('盘中取数', () => {
     const { venue, fake } = venueOf({ handler: () => ({ status: 200, body: [] }) });
     const error = await venue.bars!({ ...dayQuery, timeframe: '60' }, { fetchJson: fake.http })
       .catch((one: unknown) => one);
+    expect((error as { code?: string }).code).toBe('not-covered');
     expect((error as Error).message).toMatch(/intraday: true/);
     expect((error as Error).message).toMatch(/1D\/1W\/1M/);
     expect(fake.calls).toHaveLength(0);

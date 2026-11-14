@@ -30,7 +30,7 @@ describe('fmpManifests', () => {
     const fetchJson = vi.fn();
     await expect(manifest!.facets.history!.fetch({
       series: { venue: 'fmp', family: 'stock', symbol: 'AAPL', timeframe: '1m', adjust: 'none' },
-    }, { fetchJson })).rejects.toThrow(/intraday|盘中/);
+    }, { fetchJson })).rejects.toMatchObject({ code: 'not-covered' });
     expect(fetchJson).not.toHaveBeenCalled();
   });
 

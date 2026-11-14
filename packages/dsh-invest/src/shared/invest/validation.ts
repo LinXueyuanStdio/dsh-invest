@@ -193,6 +193,24 @@ export function validateManifest(
     if (execution.executorId !== undefined && typeof execution.executorId !== 'function') {
       invalid(`venue ${id} 的 execution.executorId 必须是函数`);
     }
+    /*
+     * V6（闭集）：manifest 会创建的执行器必须都在 adapter 的 executorIds 里。
+     * 反方向不检查 —— 一个 adapter 可以被多个 manifest 共用（Binance 的
+     * spot/futures/coinm 用同一个），它多声明的 id 属于别的 manifest。
+     */
+    const adapter = execution.adapter;
+    if (adapter !== undefined && Array.isArray(adapter.executorIds)) {
+      const suffix = marketKeys[0]!;
+      const projected = execution.perMarket === true
+        ? execution.caps.modes.flatMap((mode) => execution.caps.markets.map((market) =>
+          execution.executorId?.(mode, market) ?? `${mode}:${id}:${market}`))
+        : execution.caps.modes.map((mode) => execution.executorId?.(mode, suffix) ?? `${mode}:${id}:${suffix}`);
+      for (const executorId of projected) {
+        if (!adapter.executorIds.includes(executorId)) {
+          conflict(`venue ${id} 的 execution 会创建 '${executorId}'，但 adapter 的 executorIds 没有声明它`);
+        }
+      }
+    }
   }
   const stream = normalized.facets.stream;
   if (stream !== undefined) {

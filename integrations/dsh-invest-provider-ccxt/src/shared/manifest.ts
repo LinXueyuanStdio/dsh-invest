@@ -217,8 +217,8 @@ function lakeOfSource(source: CcxtSource): LakeFacet {
   };
 }
 
-/** 一个 manifest。 */
-function manifestOf(source: CcxtSource): VenueManifest {
+/** 一个 manifest。`info` 缺席时不投影 execution：宁可不提供，也不拿占位 URL/凭据冒充。 */
+function manifestOf(source: CcxtSource, info?: CcxtExchangeInfo): VenueManifest {
   const venue = ccxtVenue({
     id: source.id,
     market: source.market,
@@ -241,7 +241,7 @@ function manifestOf(source: CcxtSource): VenueManifest {
       ...(streamOf(source) === undefined ? {} : { stream: streamOf(source)! }),
       lake: lakeOfSource(source),
       detail: detailOf(source.id),
-      execution: executionOf(sourceInfo(source), [ccxtMarketDecl(source.market)]),
+      ...(info === undefined ? {} : { execution: executionOf(info, [ccxtMarketDecl(source.market)]) }),
     },
   };
 }
@@ -251,25 +251,11 @@ function manifestOf(source: CcxtSource): VenueManifest {
  * @param sources - 缺省为 `SOURCES`（五个 curated）。
  * @returns 每个源一份 manifest。
  */
-export function ccxtManifests(sources: readonly CcxtSource[] = SOURCES): readonly VenueManifest[] {
-  return sources.map(manifestOf);
-}
-
-/** curated 源没有发现结果；用描述符拼一个最小 info 供执行/适配器使用。 */
-function sourceInfo(source: CcxtSource): CcxtExchangeInfo {
-  const market = source.market;
-  return {
-    id: source.id,
-    marketTypes: [market],
-    hasFetchOHLCV: true,
-    timeframes: source.timeframes ?? Object.keys(CCXT_TIMEFRAMES),
-    requiredCredentials: ['apiKey', 'secret'],
-    sandbox: source.sandbox === true,
-    rateLimitMs: 0,
-    apiUrl: `https://${source.id}.ccxt.invalid`,
-    spot: market === 'spot',
-    perp: market !== 'spot',
-  };
+export function ccxtManifests(
+  sources: readonly CcxtSource[] = SOURCES,
+  infos?: ReadonlyMap<string, CcxtExchangeInfo>,
+): readonly VenueManifest[] {
+  return sources.map((source) => manifestOf(source, infos?.get(source.id)));
 }
 
 /** depth 详情切面：每个 venue 只认自己的 ticker，depth 由共享 provider 解析。 */

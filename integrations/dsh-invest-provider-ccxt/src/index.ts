@@ -17,7 +17,7 @@
  * @module dsh-invest-provider-ccxt
  */
 
-import type { InvestHostCtx } from 'dsh-invest';
+import type { InvestHostCtx, VenueHandle } from 'dsh-invest';
 import { discoverExchanges, type ExchangeListLoader } from './host/discovery.ts';
 import { ccxtVenue } from './host/venue.ts';
 import { ccxtLongTailManifests, ccxtManifests } from './shared/manifest.ts';
@@ -70,8 +70,26 @@ export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOption
    * 所以传的是一个活集合的快照函数,而不是一份拷贝。
    */
 
-  // curated 五个走 manifest；长尾发现仍走旧的注册面（见 shared/manifest.ts 的说明）。
-  ctx.effect(() => ctx.invest.provideVenues(ccxtManifests()), 'ccxt:curated');
+  /*
+   * curated 五个先注册 manifest（catalog/history/stream/lake/detail）。
+   * execution 刻意不在这里投影：curated 的 apiUrl/requiredCredentials 只能从
+   * ccxt 实例读到，手写一份就是第二套元数据（`.ccxt.invalid` 这种占位值会进
+   * 账户卡）。发现回来后再用真实 info `replace` 一次。
+   */
+  const curated = new Map<string, VenueHandle>();
+  for (const source of SOURCES) {
+    try {
+      const handle = ctx.invest.provideVenue(ccxtManifests([source])[0]!);
+      curated.set(source.id, handle);
+      try {
+        ctx.effect(() => handle, `ccxt:${source.id}`);
+      } catch (error) {
+        warn(`${PLUGIN_NAME} 源 ${source.id} 的卸载守卫注册失败:${describeError(error)}`);
+      }
+    } catch (error) {
+      warn(`${PLUGIN_NAME} curated 源 ${source.id} 未注册:${describeError(error)}`);
+    }
+  }
 
   /** 卸载后到达的发现结果不再注册。 */
   let disposed = false;
@@ -86,6 +104,19 @@ export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOption
   void discoverExchanges(options.loadExchanges)
     .then((infos) => {
       if (disposed) return;
+      const byId = new Map(infos.map((info) => [info.id, info]));
+      // curated 的 execution 切面用真实发现信息补上（apiUrl/requiredCredentials 不再手写）。
+      for (const [id, handle] of curated) {
+        const info = byId.get(id);
+        if (info === undefined) continue;
+        const replacement = ccxtManifests(SOURCES.filter((source) => source.id === id), byId)[0];
+        if (replacement === undefined) continue;
+        try {
+          handle.replace(replacement);
+        } catch (error) {
+          warn(`${PLUGIN_NAME} curated 源 ${id} 的执行切面未注册:${describeError(error)}`);
+        }
+      }
       // 全部市场身份都可表达的交易所走 manifest；其余整条留在旧注册面。
       const manifests = ccxtLongTailManifests(infos);
       for (const manifest of manifests) {

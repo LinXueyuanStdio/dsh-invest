@@ -119,11 +119,18 @@ function host() {
         return () => { manifests.splice(0, manifests.length); };
       },
       provideVenue(manifest: VenueManifest) {
-        manifests.push(manifest);
-        return () => {
-          const index = manifests.indexOf(manifest);
+        let current = manifest;
+        manifests.push(current);
+        const handle = (() => {
+          const index = manifests.indexOf(current);
           if (index >= 0) manifests.splice(index, 1);
+        }) as (() => void) & { replace(next: VenueManifest): void };
+        handle.replace = (next: VenueManifest) => {
+          const index = manifests.indexOf(current);
+          if (index >= 0) manifests[index] = next;
+          current = next;
         };
+        return handle;
       },
     },
   } as unknown as InvestHostCtx & CtxLike;
@@ -348,6 +355,17 @@ describe('applyWith', () => {
     // 第二次的同 id manifest 会被运行时拒绝，但不会影响已有条目。
     expect(sources.entries).toEqual([]);
     expect(manifests.some((manifest) => manifest.id === 'gate')).toBe(true);
+  });
+});
+
+describe('curated 的执行切面', () => {
+  it('发现前不投影 execution：不拿 .ccxt.invalid / 手写凭据冒充真实元数据', async () => {
+    const { ctx, manifests } = host();
+    applyWith(ctx, { loadExchanges: async () => { throw new Error('ccxt 未安装'); } });
+    await flush();
+    const okx = manifests.find((manifest) => manifest.id === 'okx')!;
+    expect(okx.facets.history).toBeDefined();
+    expect(okx.facets.execution).toBeUndefined();
   });
 });
 

@@ -30,6 +30,7 @@ import { binanceDetailProvider } from '../host/detail.ts';
 import { connectBinanceStream } from '../host/stream-driver.ts';
 import { binanceStreams } from '../host/stream.ts';
 import { createBinanceCoinmDriver, createBinanceUsdmDriver } from '../host/binance-usdm.ts';
+import { createBinanceSpotLakeDriver } from '../host/binance-spot-lake.ts';
 import { createBinanceUsdmFunding } from '../host/binance-usdm-funding.ts';
 import { binanceFuturesVenue, binanceTestnetVenue, binanceVenue } from '../host/venue.ts';
 import {
@@ -224,6 +225,16 @@ function detailOf(): DetailFacet {
   };
 }
 
+/** 现货湖切面：spot klines 回填（此前驱动已实现但没有 manifest 引用）。 */
+function spotLake(): LakeFacet {
+  return {
+    caps: { markets: ['spot'], kinds: ['trade'], weightPerMinute: 1200 },
+    create(port) {
+      return createBinanceSpotLakeDriver(port.fetchJson as never);
+    },
+  };
+}
+
 /** USDⓈ-M 的湖切面：v1 只迁 usdm；coinm 仍直接注册。 */
 function usdmLake(): LakeFacet {
   return {
@@ -279,6 +290,7 @@ export function binanceManifests(execution: {
         symbols: { matches: () => true },
       },
       defaultInstrument: 'BINANCE:BTCUSDT',
+      lake: spotLake(),
       ...(execution.spot === undefined ? {} : { execution: execution.spot }),
     }),
     manifestOf({
