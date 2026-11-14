@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createInvestDirectory } from '../../../src/host/invest/directory.ts';
-import { createSourceRegistry } from '../../../src/host/sources/registry.ts';
-import type { SourceRegistration } from '../../../src/host/sources/registry.ts';
+import { createTestSources } from '../../helpers/source-registry.ts';
+import type { SourceRegistration } from '../../../src/host/sources/contracts.ts';
 
 const text = (zh: string, en = zh) => ({ zh, en });
 
@@ -18,7 +18,7 @@ function source(id: string, one: ReturnType<typeof venue>, withSymbols = true): 
 
 describe('InvestDirectory', () => {
   it('合并视图与 revision 来自注册表', () => {
-    const registry = createSourceRegistry();
+    const registry = createTestSources();
     registry.register(source('sse', venue('sse', ['D'], (t) => t.startsWith('5'))));
     const directory = createInvestDirectory(registry);
     expect(directory.venues().map((one) => one.id)).toEqual(['sse']);
@@ -27,7 +27,7 @@ describe('InvestDirectory', () => {
   });
 
   it('无前缀 ticker：按 accepts + timeframe 选第一个 venue', () => {
-    const registry = createSourceRegistry();
+    const registry = createTestSources();
     registry.register(source('a', venue('a', ['D'], () => true)));
     registry.register(source('b', venue('b', ['D', 'W'], (t) => t === '600519')));
     const directory = createInvestDirectory(registry);
@@ -36,7 +36,7 @@ describe('InvestDirectory', () => {
   });
 
   it('带前缀 ticker：只认那个 venue；不存在 → no-venue', () => {
-    const registry = createSourceRegistry();
+    const registry = createTestSources();
     registry.register(source('sse', venue('sse', ['D'], () => true)));
     const directory = createInvestDirectory(registry);
     expect(directory.resolveHistory('nope:510050', 'D')).toEqual({ kind: 'no-venue' });
@@ -44,14 +44,14 @@ describe('InvestDirectory', () => {
   });
 
   it('venue 接受 ticker 但不支持该周期 → no-timeframe', () => {
-    const registry = createSourceRegistry();
+    const registry = createTestSources();
     registry.register(source('sse', venue('sse', ['D'], () => true)));
     const directory = createInvestDirectory(registry);
     expect(directory.resolveHistory('sse:510050', 'W')).toEqual({ kind: 'no-timeframe', venue: expect.objectContaining({ id: 'sse' }) });
   });
 
   it('resolveQuote：有前缀只认那个 venue，裸 ticker 取第一个 accepts 的', () => {
-    const registry = createSourceRegistry();
+    const registry = createTestSources();
     registry.register(source('a', venue('a', ['D'], () => true)));
     registry.register(source('b', venue('b', ['D'], (t) => t === '600519')));
     const directory = createInvestDirectory(registry);
@@ -61,7 +61,7 @@ describe('InvestDirectory', () => {
   });
 
   it('resolveCatalog 只留能枚举的 venue，可按 id 过滤', () => {
-    const registry = createSourceRegistry();
+    const registry = createTestSources();
     registry.register(source('a', venue('a', ['D'], () => true), true));
     registry.register(source('b', venue('b', ['D'], () => true), false));
     const directory = createInvestDirectory(registry);

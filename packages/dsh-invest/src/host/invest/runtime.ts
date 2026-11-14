@@ -21,7 +21,7 @@ import type { StreamFacet, VenueManifest } from '../../shared/invest/manifest.ts
 import type { DetailProvider } from '../../shared/detail.ts';
 import type { ExecutorFactory } from '../trading/executors.ts';
 import type { ExchangeAdapter } from '../trading/exchange-registry.ts';
-import { sourceInfoOf } from '../sources/registry.ts';
+import { sourceInfoOf } from '../sources/project.ts';
 
 import { projectVenueInfo, type VenueInfo } from '../../shared/invest/projection.ts';
 import { validateManifest, type ExistingVenue, type ValidatedManifest } from '../../shared/invest/validation.ts';
