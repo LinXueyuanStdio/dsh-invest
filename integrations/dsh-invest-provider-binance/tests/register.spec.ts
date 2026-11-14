@@ -7,26 +7,14 @@ type InjectedCtxLike = {
   effect?(fn: () => (() => void) | void): unknown;
 };
 
-/** 一张只记账的注册表。 */
+/**
+ * 一张**已退役**的注册表：只保留 `entries` 供断言，任何写操作都抛。
+ * provider 若退回旧五张表，这里会立刻炸，而不是让测试继续绿。
+ */
 function table<T>() {
   const entries: T[] = [];
-  return {
-    entries,
-    register(entry: T) {
-      entries.push(entry);
-      return () => {
-        const index = entries.indexOf(entry);
-        if (index >= 0) entries.splice(index, 1);
-      };
-    },
-    registerFactory(entry: T) {
-      entries.push(entry);
-      return () => {
-        const index = entries.indexOf(entry);
-        if (index >= 0) entries.splice(index, 1);
-      };
-    },
-  };
+  const retired = (): never => { throw new Error('旧注册表已退役，provider 必须走 ctx.invest'); };
+  return { entries, register: retired, registerFactory: retired };
 }
 
 /** 造一个替身宿主:五个服务都在,effect 立即执行并记住 disposer。 */
