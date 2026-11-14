@@ -14,115 +14,51 @@ interface Entry {
   readonly venue?: { readonly timeframes?: readonly string[] };
 }
 
-/** 只记账的数据源注册表。 */
-function sourceTable() {
-  const entries: Entry[] = [];
-  return {
-    entries,
-    register(entry: Entry) {
-      throw new Error('旧 investSources 已退役，provider 必须走 ctx.invest');
-      if (entries.some((one) => one.descriptor.id === entry.descriptor.id)) throw new Error(`duplicate source ${entry.descriptor.id}`);
-      entries.push(entry);
-      return () => {
-        const index = entries.indexOf(entry);
-        if (index >= 0) entries.splice(index, 1);
-      };
-    },
-  };
-}
-
-function host() {
+/**
+ * 替身宿主：只提供 `ctx.invest` 与 `ctx.effect`（注册面已收敛到 manifest）。
+ *
+ * `provideVenue` 在 effect 外被调用时直接抛：旧写法（先注册、事后补一个卸载守卫）
+ * 会让这里的用例立刻红，而不是靠注释约定。
+ * @param options - 需要模拟失败的 venue id。
+ */
+function host(options: { readonly failIds?: readonly string[] } = {}) {
+  const failIds = new Set(options.failIds ?? []);
   const manifests: VenueManifest[] = [];
-  const sources = sourceTable();
-  const lakes: LakeDriverFactory[] = [];
-  const lake = {
-    entries: lakes,
-    register(factory: LakeDriverFactory) {
-      throw new Error('旧 investLakeVenues 已退役，provider 必须走 ctx.invest');
-      return () => {
-        const index = lakes.indexOf(factory);
-        if (index >= 0) lakes.splice(index, 1);
-      };
-    },
-  };
-  const exchanges: ExchangeAdapter[] = [];
-  const exchangeTable = {
-    entries: exchanges,
-    register(adapter: ExchangeAdapter) {
-      throw new Error('旧 investExchanges 已退役，provider 必须走 ctx.invest');
-      if (exchanges.some((one) => one.id === adapter.id)) throw new Error(`duplicate adapter ${adapter.id}`);
-      exchanges.push(adapter);
-      return () => {
-        const index = exchanges.indexOf(adapter);
-        if (index >= 0) exchanges.splice(index, 1);
-      };
-    },
-  };
-  const executors: ExecutorFactory[] = [];
-  const executorTable = {
-    entries: executors,
-    register(factory: ExecutorFactory) {
-      throw new Error('旧 investExecutors 已退役，provider 必须走 ctx.invest');
-      if (executors.some((one) => one.id === factory.id)) throw new Error(`duplicate executor ${factory.id}`);
-      executors.push(factory);
-      return () => {
-        const index = executors.indexOf(factory);
-        if (index >= 0) executors.splice(index, 1);
-      };
-    },
-    registerFactory(factory: ExecutorFactory) {
-      if (executors.some((one) => one.id === factory.id)) throw new Error(`duplicate executor ${factory.id}`);
-      executors.push(factory);
-      return () => {
-        const index = executors.indexOf(factory);
-        if (index >= 0) executors.splice(index, 1);
-      };
-    },
-  };
   const disposers: (() => void)[] = [];
-  const details: DetailProvider[] = [];
-  const detailTable = {
-    entries: details,
-    register(provider: DetailProvider) {
-      throw new Error('旧 investDetails 已退役，provider 必须走 ctx.invest');
-      if (details.some((one) => one.id === provider.id)) throw new Error(`duplicate detail ${provider.id}`);
-      details.push(provider);
-      return () => {
-        const index = details.indexOf(provider);
-        if (index >= 0) details.splice(index, 1);
-      };
-    },
-  };
+  const effectLabels: string[] = [];
+  let insideEffect = false;
   const ctx = {
-    inject(_deps: readonly string[], fn: (injected: InjectedCtxLike) => void) {
-      fn({
-        get: (key: string) => {
-          if (key === 'investSources') return sources;
-          if (key === 'investLakeVenues') return lake;
-          if (key === 'investExchanges') return exchangeTable;
-          if (key === 'investExecutors') return executorTable;
-          if (key === 'investDetails') return detailTable;
-          return undefined;
-        },
-        effect: (callback) => {
-          const dispose = callback();
-          if (typeof dispose === 'function') disposers.push(dispose);
-        },
-      });
-    },
-    effect: (callback: () => (() => void) | void) => {
-      const dispose = callback();
+    effect(callback: () => (() => void) | void, label?: string) {
+      effectLabels.push(label ?? '');
+      insideEffect = true;
+      let dispose: (() => void) | void;
+      try {
+        dispose = callback();
+      } finally {
+        insideEffect = false;
+      }
       if (typeof dispose === 'function') disposers.push(dispose);
+      return dispose;
     },
     invest: {
       provideVenues(batch: readonly VenueManifest[]) {
-        // 与真实 runtime 一样按 id 去重；不然「重复 apply」测不到真实行为。
+        if (!insideEffect) throw new Error('provideVenues 必须在 ctx.effect 内');
         for (const manifest of batch) {
-          if (!manifests.some((known) => known.id === manifest.id)) manifests.push(manifest);
+          if (failIds.has(manifest.id)) throw new Error(`reject ${manifest.id}`);
+          if (manifests.some((one) => one.id === manifest.id)) throw new Error(`duplicate venue ${manifest.id}`);
         }
-        return () => { manifests.splice(0, manifests.length); };
+        manifests.push(...batch);
+        return () => {
+          for (const manifest of batch) {
+            const index = manifests.indexOf(manifest);
+            if (index >= 0) manifests.splice(index, 1);
+          }
+        };
       },
       provideVenue(manifest: VenueManifest) {
+        if (!insideEffect) throw new Error('provideVenue 必须在 ctx.effect 内');
+        if (failIds.has(manifest.id)) throw new Error(`reject ${manifest.id}`);
+        if (manifests.some((one) => one.id === manifest.id)) throw new Error(`duplicate venue ${manifest.id}`);
         let current = manifest;
         manifests.push(current);
         const handle = (() => {
@@ -138,7 +74,7 @@ function host() {
       },
     },
   } as unknown as InvestHostCtx & CtxLike;
-  return { ctx, manifests, sources, lakes, exchanges, executors, details, disposers };
+  return { ctx, manifests, disposers, effectLabels };
 }
 
 /** 等到发现链的微任务/下一拍结束。 */
@@ -152,20 +88,18 @@ describe('applyWith', () => {
   });
 
   it('curated 五个同步注册为 manifest,长尾在发现完成后也进 manifest', async () => {
-    const { ctx, manifests, sources } = host();
+    const { ctx, manifests } = host();
     applyWith(ctx, { loadExchanges: async () => ({ exchanges: ['gate', 'mexc', 'binance', ...CURATED_IDS] }) });
     // 同步阶段只有 curated manifest:发现还没回来。
     expect(manifests.map((entry) => entry.id)).toEqual([...CURATED_IDS]);
-    expect(sources.entries).toEqual([]);
     await flush();
-    expect(sources.entries).toEqual([]);
     expect(manifests.map((entry) => entry.id)).toEqual(expect.arrayContaining(['gate', 'mexc', 'binance']));
     const gate = manifests.find((entry) => entry.id === 'gate')!;
     expect(gate.order).toBe(100);
   });
 
   it('详情随 manifest 注册;长尾交易所要等发现完成', async () => {
-    const { ctx, manifests, details } = host();
+    const { ctx, manifests } = host();
     const exchange = () => class {
       readonly has = { fetchOHLCV: true };
       readonly options = { fetchMarkets: { types: ['spot'] } };
@@ -175,7 +109,6 @@ describe('applyWith', () => {
     applyWith(ctx, {
       loadExchanges: async () => ({ exchanges: ['gate', 'mexc', ...CURATED_IDS], gate: exchange(), mexc: exchange() }),
     });
-    expect(details).toEqual([]);
     const detailOf = (id: string) => manifests.find((manifest) => manifest.id === id)?.facets.detail;
     expect(detailOf('coinbase')?.accepts({ venue: 'coinbase', symbol: 'BTC-USD' })).toBe(true);
     expect(detailOf('gate')).toBeUndefined();
@@ -186,7 +119,7 @@ describe('applyWith', () => {
   });
 
   it('可表达的长尾走 manifest；不支持 OHLCV 的留在旧表且周期为空', async () => {
-    const { ctx, manifests, sources } = host();
+    const { ctx, manifests } = host();
     applyWith(ctx, {
       loadExchanges: async () => ({
         exchanges: ['gate', 'no-ohlcv'],
@@ -211,7 +144,7 @@ describe('applyWith', () => {
   });
 
   it('发现失败时只告警,curated 仍然可用', async () => {
-    const { ctx, manifests, sources } = host();
+    const { ctx, manifests } = host();
     const warnings: string[] = [];
     applyWith(ctx, {
       loadExchanges: async () => { throw new Error('ccxt 未安装'); },
@@ -219,27 +152,38 @@ describe('applyWith', () => {
     });
     await flush();
     expect(manifests.map((entry) => entry.id)).toEqual([...CURATED_IDS]);
-    expect(sources.entries).toEqual([]);
     expect(warnings.join('\n')).toContain('ccxt 未安装');
   });
 
   it('卸载后到达的发现结果不再注册', async () => {
-    const { ctx, manifests, sources, lakes, exchanges, executors, details, disposers } = host();
+    const { ctx, manifests, disposers } = host();
     let release: (value: unknown) => void = () => {};
     const pending = new Promise<unknown>((resolve) => { release = resolve; });
     applyWith(ctx, { loadExchanges: () => pending });
     expect(manifests.map((entry) => entry.id)).toEqual([...CURATED_IDS]);
-    expect(sources.entries).toEqual([]);
-    expect(details).toEqual([]);
 
     for (const dispose of disposers) dispose();
     release({ exchanges: ['gate'] });
     await flush();
-    expect(sources.entries).toEqual([]);
-    expect(lakes).toEqual([]);
-    expect(exchanges).toEqual([]);
-    expect(executors).toEqual([]);
-    expect(details).toEqual([]);
+    expect(manifests).toEqual([]);
+  });
+
+  it('注册发生在 ctx.effect 里：单条失败只让那一条缺席', async () => {
+    const { ctx, manifests, effectLabels } = host({ failIds: ['okx', 'gate'] });
+    applyWith(ctx, { loadExchanges: async () => ({ exchanges: ['gate', 'mexc'] }) });
+    // curated：okx 被拒，其余四条仍在；每条都尝试过自己的 effect。
+    expect(manifests.map((entry) => entry.id)).toEqual(['coinbase', 'hyperliquid', 'bybit', 'kraken']);
+    await flush();
+    expect(manifests.map((entry) => entry.id)).toEqual(['coinbase', 'hyperliquid', 'bybit', 'kraken', 'mexc']);
+    expect(effectLabels).toEqual(expect.arrayContaining(['ccxt:okx', 'ccxt:coinbase', 'ccxt:discovery', 'ccxt:gate']));
+  });
+
+  it('长尾逐条隔离：一条被拒不影响同批其它源', async () => {
+    const { ctx, manifests } = host({ failIds: ['gate'] });
+    applyWith(ctx, { loadExchanges: async () => ({ exchanges: ['gate', 'mexc'] }) });
+    await flush();
+    expect(manifests.map((entry) => entry.id)).toEqual(expect.arrayContaining(['mexc']));
+    expect(manifests.some((entry) => entry.id === 'gate')).toBe(false);
   });
 
   it('有 OHLCV 的交易所获得 lake 切面;无 OHLCV 的没有', async () => {
@@ -274,7 +218,7 @@ describe('applyWith', () => {
   });
 
   it('发现后为每个交易所注册适配器(含不支持的行情能力者)', async () => {
-    const { ctx, manifests, exchanges } = host();
+    const { ctx, manifests } = host();
     applyWith(ctx, {
       loadExchanges: async () => ({
         exchanges: ['gate', 'no-ohlcv'],
@@ -310,7 +254,6 @@ describe('applyWith', () => {
     expect(gate.adapter?.credentialFields.map((field) => field.key)).toEqual(['apiKey', 'secret']);
     // methods 来自 ccxt has,不再写死 8 个。
     expect(gate.caps.methods).toEqual(['createOrder', 'cancelOrder', 'fetchBalance', 'fetchPositions']);
-    expect(exchanges).toEqual([]);
     expect(manifests.find((manifest) => manifest.id === 'no-ohlcv')?.facets.execution).toBeUndefined();
   });
 
@@ -349,7 +292,7 @@ describe('applyWith', () => {
   });
 
   it('执行器随 manifest 按真实市场身份 × 模式注册', async () => {
-    const { ctx, manifests, executors } = host();
+    const { ctx, manifests } = host();
     const exchange = (types: readonly string[], settle?: string, sandbox = false) => class {
       readonly has = { fetchOHLCV: true, sandbox, createOrder: true };
       readonly options = {
@@ -369,7 +312,6 @@ describe('applyWith', () => {
       }),
     });
     await flush();
-    expect(executors).toEqual([]);
     const capsOf = (id: string) => manifests.find((manifest) => manifest.id === id)?.facets.execution?.caps.markets;
     expect(capsOf('both')).toEqual(['inverse-usdt', 'linear-usdt', 'spot']);
     expect(capsOf('inverse-only')).toEqual(['inverse-usd']);
@@ -428,12 +370,11 @@ describe('applyWith', () => {
   });
 
   it('重复 apply 不会把长尾注册两遍（curated 由运行时按 id 去重）', async () => {
-    const { ctx, manifests, sources } = host();
+    const { ctx, manifests } = host();
     applyWith(ctx, { loadExchanges: async () => ({ exchanges: ['gate'] }) });
     applyWith(ctx, { loadExchanges: async () => ({ exchanges: ['gate'] }) });
     await flush();
     // 第二次的同 id manifest 会被运行时拒绝，但不会影响已有条目。
-    expect(sources.entries).toEqual([]);
     expect(manifests.some((manifest) => manifest.id === 'gate')).toBe(true);
   });
 });
@@ -451,7 +392,7 @@ describe('curated 的执行切面', () => {
 
 describe('curated 发现结果', () => {
   it('不再重复产 manifest，curated 执行器随 execution facet 注册', async () => {
-    const { ctx, manifests, executors } = host();
+    const { ctx, manifests } = host();
     applyWith(ctx, {
       loadExchanges: async () => ({
         exchanges: ['okx'],
@@ -471,7 +412,6 @@ describe('curated 发现结果', () => {
     });
     await flush();
     expect(manifests.filter((manifest) => manifest.id === 'okx')).toHaveLength(1);
-    expect(executors).toEqual([]);
     const okx = manifests.find((manifest) => manifest.id === 'okx')!.facets.execution!;
     expect(okx.adapter?.id).toBe('okx');
     expect(okx.adapter?.executorIds).toEqual(['live:ccxt:okx:spot', 'testnet:ccxt:okx:spot']);

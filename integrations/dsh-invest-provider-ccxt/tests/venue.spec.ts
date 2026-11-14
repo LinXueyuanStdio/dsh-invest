@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FetchJson } from 'dsh-invest';
-import { ccxtVenue, marketTypeOf, type CcxtExchangeLike, type CcxtMarket } from '../src/host/venue.ts';
+import { CCXT_TIMEFRAMES, ccxtVenue, marketTypeOf, type CcxtExchangeLike, type CcxtMarket } from '../src/host/venue.ts';
 import { coinbaseTicker, hyperliquidTicker } from '../src/host/ticker.ts';
 
 /** 一个假的 ccxt 客户端:只记调用、回固定数据。 */
@@ -63,6 +63,28 @@ describe('ccxtVenue', () => {
       { ticker: 'BTC/USDT', timeframe: '2', from: 1, to: 2, limit: 10 },
       ports,
     )).rejects.toThrow(/不支持周期/);
+  });
+
+  it('CCXT_TIMEFRAMES 有 2h / 6h / 8h / 12h 四档', () => {
+    expect(CCXT_TIMEFRAMES).toMatchObject({ '120': '2h', '360': '6h', '480': '8h', '720': '12h' });
+  });
+
+  it('6h / 8h / 12h / 2h 不再抛「不支持周期」', async () => {
+    const cases = [
+      ['120', '2h'],
+      ['360', '6h'],
+      ['480', '8h'],
+      ['720', '12h'],
+    ] as const;
+    for (const [vela, ccxtTimeframe] of cases) {
+      const exchange = fakeExchange();
+      const venue = ccxtVenue({ id: 'okx', load: async () => exchange });
+      await expect(venue.bars!(
+        { ticker: 'BTC/USDT', timeframe: vela, from: 1_600_000_000_000, to: 1_600_100_000_000, limit: 10 },
+        ports,
+      )).resolves.toHaveLength(2);
+      expect(exchange.calls[0]?.timeframe).toBe(ccxtTimeframe);
+    }
   });
 
   it('标的枚举只留 spot 且未下架的市场', async () => {

@@ -39,13 +39,47 @@ export function createBacktestEngineRegistry(warn: (message: string) => void = (
   };
 }
 
-/** 内置的最简现货引擎:只声明它真正会算的两项成本。 */
-export function createBuiltinBacktestEngine(): BacktestEngine {
+/** 内置引擎的装配参数。 */
+export interface BuiltinBacktestEngineOptions {
+  /**
+   * 当前已注册 venue 的 id 提供者。
+   *
+   * 必须是**函数**而不是快照：provider 在 `apply` 之后才注册，快照一份会让
+   * 后装的源永远回测不了。id 统一成大写，与策略里存的 `BINANCE` / `TENCENT`
+   * 以及 `LIST` 面的匹配口径一致。
+   *
+   * 缺省 = 空表：内置引擎不覆盖任何源。没有任何写死的交易所，装配处给什么
+   * 就是什么（见 `src/index.ts`）。
+   */
+  readonly sources?: () => readonly string[];
+}
+
+/**
+ * 内置的最简现货引擎:只声明它真正会算的两项成本。
+ *
+ * `info.sources` 是 getter，每次读都问一遍 {@link BuiltinBacktestEngineOptions.sources}：
+ * 注册表 `find()`、`/trading/backtest-engines` 与动作面因此看到同一份**当下**的
+ * 覆盖表，而不是引擎装配那一刻的快照。
+ *
+ * @param options - 见 {@link BuiltinBacktestEngineOptions}。
+ * @returns 一个不联网、只用调用方提供的 K 线做买卖的引擎。
+ */
+export function createBuiltinBacktestEngine(options: BuiltinBacktestEngineOptions = {}): BacktestEngine {
+  /** 当前覆盖的源；空表 = 一个都不覆盖（`engineCovers` 对非空请求返回 false）。 */
+  const declaredSources = (): readonly string[] => {
+    const sources = options.sources?.() ?? [];
+    const seen = new Set<string>();
+    for (const source of sources) {
+      const id = source.trim().toUpperCase();
+      if (id !== '') seen.add(id);
+    }
+    return [...seen];
+  };
   return {
     info: {
       id: 'builtin:simple',
       label: 'Built-in spot',
-      sources: ['BINANCE', 'BINANCE_TESTNET'],
+      get sources() { return declaredSources(); },
       assetClasses: ['spot'],
       capabilities: { fees: true, slippage: true, funding: false },
     },

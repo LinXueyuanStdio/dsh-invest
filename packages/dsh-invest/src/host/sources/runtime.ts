@@ -1,8 +1,8 @@
 /**
- * `ctx.invest` → 旧读面（`list/venues/streams/signature`）的只读适配器。
+ * 注册运行时 → 读面（`list/venues`）的只读视图。
  *
- * M5 之后没有「直接注册的数据源」了：所有源都是 manifest。核心还保留这层适配器，
- * 是因为 `/data`、HostFeed、settings 仍按旧接口读；它不再持有任何表。
+ * 所有源都是 manifest；这一层不持有表，只是把运行时的投影换成 feed/settings
+ * 认识的接口。
  *
  * @module dsh-invest/host/sources/runtime
  */
@@ -19,6 +19,6 @@ import type { InvestSourcesRegistry } from './contracts.ts';
 export function createRuntimeSources(runtime: InvestRuntime): InvestSourcesRegistry {
   return {
     list: () => runtime.sources(),
-    venues: () => runtime.legacySources().flatMap((source) => source.venue === undefined ? [] : [source.venue]),
+    venues: () => runtime.venueObjects(),
   };
 }

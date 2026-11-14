@@ -16,7 +16,6 @@ import type {
   ExecutionMode,
   ExecutorScope,
   InvestHostCtx,
-  MarketKey,
   TradingAccount,
 } from 'dsh-invest';
 import type { BinanceFetch } from './host/binance-rest.ts';
@@ -27,7 +26,13 @@ import { createBinanceSpotPaperExecutor } from './host/binance-spot-paper.ts';
 import { createBinanceUsdmPaperExecutor } from './host/binance-usdm-paper.ts';
 import { BINANCE_CREDENTIAL_FIELDS, createBinanceExchange } from './host/binance-exchange.ts';
 import { INVERSE_MARKET, LINEAR_MARKET, SPOT_MARKET } from './shared/market.ts';
-import { PLUGIN_NAME } from './shared/descriptor.ts';
+import {
+  EXECUTION_MARKETS,
+  EXECUTION_MODES,
+  PLUGIN_NAME,
+  binanceExecutorId,
+  binanceModesFor,
+} from './shared/descriptor.ts';
 import { binanceManifests } from './shared/manifest.ts';
 
 /** 插件名(宿主 loader 诊断用)。 */
@@ -35,24 +40,6 @@ export const name = PLUGIN_NAME;
 
 /** 行情源走静态注册面；其余面随 manifest 一起注册。 */
 export const inject = ['invest'];
-
-/** 执行切面覆盖的市场；顺序与 manifest 的 markets 一致。 */
-const EXECUTION_MARKETS = [SPOT_MARKET, LINEAR_MARKET, INVERSE_MARKET] as const;
-
-/** 所有市场都支持的模式；COIN-M 单独收窄。 */
-const ALL_MODES: readonly ExecutionMode[] = ['paper', 'testnet', 'live'];
-
-/**
- * 执行器 id 的市场段。
- *
- * 保留旧 id 语法（`<mode>:binance:usdm` / `coinm`）：交易账户与 paper 账本都按
- * executor id 索引，合并行情身份不能改它们。
- */
-const EXECUTOR_SEGMENT: Readonly<Record<MarketKey, string>> = {
-  [SPOT_MARKET]: 'spot',
-  [LINEAR_MARKET]: 'usdm',
-  [INVERSE_MARKET]: 'coinm',
-};
 
 /**
  * 把执行器的工作区出站面折成 Binance REST 的形状。
@@ -115,20 +102,26 @@ function coinmExecutor(mode: ExecutionMode, scope: ExecutorScope) {
   };
 }
 
-/** 合并后的单份执行切面：一个身份、三个市场，模式按市场收窄。 */
-function binanceExecution(): ExecutionFacet {
+/**
+ * 合并后的单份执行切面：一个身份、三个市场，模式按市场收窄。
+ *
+ * 导出给一致性测试：它需要与 `apply()` 注册的**同一份**参数，而不是为了跑
+ * `describeVenue` 再手搓一份空 execution（空构造会放过投影缺陷）。
+ * @returns 执行切面。
+ */
+export function binanceExecutionFacet(): ExecutionFacet {
   return {
     perMarket: true,
     caps: {
-      modes: [...ALL_MODES],
+      modes: [...EXECUTION_MODES],
       markets: [...EXECUTION_MARKETS],
       methods: ['createOrder', 'cancelOrder', 'fetchBalance', 'fetchPositions'],
     },
     credential: BINANCE_CREDENTIAL_FIELDS,
     adapter: createBinanceExchange(),
-    executorId: (mode, market) => `${mode}:binance:${EXECUTOR_SEGMENT[market] ?? market}`,
+    executorId: binanceExecutorId,
     // COIN-M 没有 paper；全局 caps.modes 表达不了，必须按市场收窄。
-    modesFor: (market) => (market === INVERSE_MARKET ? (['testnet', 'live'] as const) : ALL_MODES),
+    modesFor: binanceModesFor,
     createIn(mode, market, scope) {
       if (market === SPOT_MARKET) return spotExecutor(mode, scope);
       if (market === LINEAR_MARKET) return usdmExecutor(mode, scope);
@@ -147,7 +140,7 @@ function binanceExecution(): ExecutionFacet {
  */
 export function apply(ctx: InvestHostCtx): void {
   ctx.effect(
-    () => ctx.invest.provideVenues(binanceManifests(binanceExecution())),
+    () => ctx.invest.provideVenues(binanceManifests(binanceExecutionFacet())),
     'binance:venues',
   );
 }

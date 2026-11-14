@@ -184,14 +184,41 @@ describe('InvestHub', () => {
     await vi.waitFor(() => expect(states).toContain('retrying'));
     // 两个订阅者共用一条 slot：只排一次重连。
     expect(retries).toHaveLength(1);
+    expect(hub.stats().retrying).toBe(1);
     retries[0]!();
     await vi.waitFor(() => expect(connect).toHaveBeenCalledTimes(2));
     await vi.waitFor(() => expect(drivers[1]!.subscribe).toHaveBeenCalledTimes(2));
+    // 重连成功后这条退避链必须从账上消失，否则 /health 永远报 retrying=1。
+    await vi.waitFor(() => expect(hub.stats().retrying).toBe(0));
 
     queues[1]!.push({ kind: 'frame', key: sa.key, payload: 1 });
     await vi.waitFor(() => expect(a).toHaveLength(1));
 
     sa.stop(); sb.stop();
+    await hub.dispose();
+  });
+
+  it('stats 的 dropped/coalesced 读 pool 累计计数：sink 走掉后也不回落', async () => {
+    const { facet, queue } = fakeFacet();
+    const hub = createInvestHub({ streamOf: () => facet, port: {} as never, schedule: () => () => {} });
+    const failing = await hub.subscribe('x', request('BTCUSDT'), { push: () => { throw new Error('boom'); } });
+    queue.push({ kind: 'frame', key: failing.key, payload: 1 });
+    await vi.waitFor(() => expect(hub.stats().dropped).toBe(1));
+
+    let accept = false;
+    const slow = await hub.subscribe('x', request('ETHUSDT'), {
+      push: () => { if (!accept) return false; },
+    });
+    queue.push({ kind: 'frame', key: slow.key, payload: 1 });
+    queue.push({ kind: 'frame', key: slow.key, payload: 2 });
+    queue.push({ kind: 'frame', key: slow.key, payload: 3 });
+    await vi.waitFor(() => expect(hub.stats().coalesced).toBe(2));
+
+    failing.stop();
+    slow.stop();
+    // topic 从 stats.topics 里消失，但 pool 级累计必须还在。
+    expect(hub.stats().topics).toEqual([]);
+    expect(hub.stats()).toMatchObject({ dropped: 1, coalesced: 2 });
     await hub.dispose();
   });
 
@@ -258,6 +285,37 @@ describe('InvestHub', () => {
 });
 
 describe('InvestHub 的卸载', () => {
+  it('releaseVenue 回收 topic 与 sink、清掉退避链，并把 down 告诉订阅者', async () => {
+    const { facet, queue } = fakeFacet();
+    const retries: Array<() => void> = [];
+    const states: string[] = [];
+    const hub = createInvestHub({
+      streamOf: () => facet,
+      port: {} as never,
+      schedule: (fn) => { retries.push(fn); return () => {}; },
+    });
+    const sub = await hub.subscribe('x', { ...request(), workspace: 'ws' }, { push: () => {}, status: (state) => states.push(state) });
+    expect(hub.stats().topics).toHaveLength(1);
+
+    // 帧流断掉 → 退避链接手，retrying=1。
+    queue.end();
+    await vi.waitFor(() => expect(hub.stats().retrying).toBe(1));
+
+    await hub.releaseVenue('x');
+    expect(states).toContain('down');
+    expect(hub.stats().topics).toEqual([]);
+    expect(hub.stats().slots).toEqual([]);
+    expect(hub.stats().retrying).toBe(0);
+
+    // 释放之后的预约重连不能再把连接建回来。
+    const connects = (facet.connect as unknown as { mock: { calls: unknown[] } }).mock.calls.length;
+    for (const retry of retries) retry();
+    await new Promise((resolve) => { setTimeout(resolve, 10); });
+    expect((facet.connect as unknown as { mock: { calls: unknown[] } }).mock.calls.length).toBe(connects);
+    sub.stop();
+    await hub.dispose();
+  });
+
   it('releaseVenue 关掉该 venue 的连接，并把 down 告诉它的 sink', async () => {
     const left = fakeFacet();
     const hub = createInvestHub({ streamOf: (venue) => (venue === 'x' ? left.facet : undefined), port: {} as never, schedule: () => () => {} });

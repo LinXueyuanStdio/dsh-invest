@@ -40,6 +40,7 @@ import {
   type CredentialPrefixDefaults,
   type SymbolFilters,
 } from './binance-rest.ts';
+import { executionError } from './execution-error.ts';
 
 /** 订单的参考价(与核心 `shared/trading` 的同类函数同义)。 */
 const orderPrice = (intent: OrderIntent): number =>
@@ -248,31 +249,31 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
 
     async place(intent: OrderIntent, account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<unknown> {
       const credentials = rest.credentialsOf(account, supplied);
-      if (credentials === undefined) throw new Error('binance-credentials-missing');
+      if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       /*
        * COIN-M 的条件单在另一本账上(CM 迁移后 `/dapi/v1/order` 也拒 `STOP*`)。
        * 核心没有 COIN-M 条件单的账本模型,所以这里明确拒绝,而不是把 `stopPrice`
        * 丢掉后发一张普通限价单 —— 那会让用户以为止损已经挂上了。
        */
       if (intent.type === 'limit' && Number.isFinite(intent.stopPrice) && (intent.stopPrice ?? 0) > 0) {
-        throw new Error('binance-coinm-conditional-unsupported');
+        throw executionError('not-covered', 'binance-coinm-conditional-unsupported');
       }
       const symbol = binanceCoinmSymbol(intent.instrumentId);
-      if (symbol === '') throw new Error('binance-coinm-symbol-missing');
+      if (symbol === '') throw executionError('not-covered', 'binance-coinm-symbol-missing');
       const filters = await rest.filtersFor(account, symbol, '/dapi/v1/exchangeInfo');
       const stepSize = intent.type === 'market' ? filters.marketStepSize ?? filters.stepSize : filters.stepSize;
       const minQty = intent.type === 'market' ? filters.marketMinQty ?? filters.minQty : filters.minQty;
       const quantity = formatStep(intent.qty, stepSize);
       const referencePrice = orderPrice(intent);
       const price = formatStep(referencePrice, filters.tickSize);
-      if (Number(quantity) <= 0) throw new Error('binance-order-too-small');
-      if (minQty !== undefined && Number(quantity) < minQty) throw new Error('binance-order-too-small');
+      if (Number(quantity) <= 0) throw executionError('rejected', 'binance-order-too-small');
+      if (minQty !== undefined && Number(quantity) < minQty) throw executionError('rejected', 'binance-order-too-small');
       if (filters.minNotional !== undefined) {
         // 数量是张数;名义价值 = 张数 × 每张 USD,不是 张数 × 币价。
         const notional = filters.contractSize === undefined
           ? Number(quantity) * Number(price)
           : Number(quantity) * filters.contractSize;
-        if (notional < filters.minNotional) throw new Error('binance-order-too-small');
+        if (notional < filters.minNotional) throw executionError('rejected', 'binance-order-too-small');
       }
       await alignAccount(account, credentials, symbol, intent.leverage ?? account.leverage);
       const positionSide = account.positionMode === 'hedge'
@@ -345,7 +346,7 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
           createdAt: now(),
         };
       }
-      if (qty <= 0) throw new Error('binance-order-not-filled');
+      if (qty <= 0) throw executionError('rejected', 'binance-order-not-filled');
       return {
         clientOrderId: intent.clientOrderId,
         accountId: account.id,
@@ -362,7 +363,7 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
 
     async orderStatus(account: TradingAccount, order: RestingOrder, supplied?: Readonly<Record<string, string>>): Promise<OrderStatusView> {
       const credentials = rest.credentialsOf(account, supplied);
-      if (credentials === undefined) throw new Error('binance-credentials-missing');
+      if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       const symbol = binanceCoinmSymbol(order.instrumentId);
       const body = await rest.request(account, 'GET', '/dapi/v1/order', {
         symbol,
@@ -404,7 +405,7 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
 
     async snapshot(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<{ cash: number; positions: readonly HoldingView[]; equity: number }> {
       const credentials = rest.credentialsOf(account, supplied);
-      if (credentials === undefined) throw new Error('binance-credentials-missing');
+      if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       const body = await rest.request(account, 'GET', '/dapi/v1/account', {}, credentials);
       const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
       /*
@@ -474,14 +475,14 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
 
     async openOrders(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<readonly unknown[]> {
       const credentials = rest.credentialsOf(account, supplied);
-      if (credentials === undefined) throw new Error('binance-credentials-missing');
+      if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       // COIN-M 的 openOrders 也是裸数组;条件单不在这个账上(本执行器不支持)。
       return rest.arrayOf(await rest.request(account, 'GET', '/dapi/v1/openOrders', {}, credentials));
     },
 
     async cancel(account: TradingAccount, clientOrderId: string, supplied?: Readonly<Record<string, string>>): Promise<boolean> {
       const credentials = rest.credentialsOf(account, supplied);
-      if (credentials === undefined) throw new Error('binance-credentials-missing');
+      if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       const open = rest.arrayOf(await rest.request(account, 'GET', '/dapi/v1/openOrders', {}, credentials));
       const order = open.find((row) => row['clientOrderId'] === clientOrderId);
       if (order === undefined || typeof order['symbol'] !== 'string') return false;

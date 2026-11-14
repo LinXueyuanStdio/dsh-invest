@@ -146,3 +146,50 @@ describe('A 股交易所', () => {
     });
   });
 });
+
+describe('优先用 /sources 的 id/aliases 解析', () => {
+  it('表外新 provider 只要在 /sources 里，就不再被跳过', () => {
+    expect(parseTradingViewList('NASDAQ:AAPL\nFMP:MSFT', [
+      { id: 'nasdaq' },
+      { id: 'fmp' },
+    ])).toEqual({
+      instrumentIds: ['nasdaq:AAPL', 'fmp:MSFT'],
+      skipped: 0,
+    });
+  });
+
+  it('aliases 把 TradingView 前缀映射到宿主 venue id', () => {
+    expect(parseTradingViewList('SSE:600519\nSZSE:000001\nBSE:430047', [
+      { id: 'tencent', aliases: ['SSE', 'SZSE', 'BSE'] },
+    ])).toEqual({
+      instrumentIds: ['tencent:600519', 'tencent:000001', 'tencent:430047'],
+      skipped: 0,
+    });
+  });
+
+  it('动态源优先于静态缺省表；没命中的前缀仍退到缺省表', () => {
+    expect(parseTradingViewList('BINANCE:BTCUSDT\nFX:EURUSD', [
+      { id: 'mirror', aliases: ['BINANCE'] },
+    ])).toEqual({
+      instrumentIds: ['mirror:BTCUSDT', 'fx:EURUSD'],
+      skipped: 0,
+    });
+  });
+
+  it('精确 id 比别名优先；前缀大小写不敏感', () => {
+    expect(parseTradingViewList('nasdaq:aapl', [
+      { id: 'mega', aliases: ['NASDAQ'] },
+      { id: 'nasdaq' },
+    ])).toEqual({
+      instrumentIds: ['nasdaq:AAPL'],
+      skipped: 0,
+    });
+  });
+
+  it('两边都不认的前缀照旧跳过', () => {
+    expect(parseTradingViewList('UNKNOWN:AAPL', [{ id: 'nasdaq' }])).toEqual({
+      instrumentIds: [],
+      skipped: 1,
+    });
+  });
+});

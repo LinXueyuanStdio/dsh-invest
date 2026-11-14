@@ -5,7 +5,14 @@
  */
 
 import { describe, expect, test } from 'vitest';
-import { cryptoPairOf, isCryptoVenue, matchesHeadline, termsFor } from '../src/host/symbol.ts';
+import {
+  cryptoPairOf,
+  isCryptoVenue,
+  matchesHeadline,
+  PATTERN_CACHE_LIMIT,
+  patternCacheSize,
+  termsFor,
+} from '../src/host/symbol.ts';
 
 describe('cryptoPairOf', () => {
   test('裸写法 / 斜杠写法 / 带 venue 的写法都归一到同一对', () => {
@@ -72,5 +79,20 @@ describe('isCryptoVenue', () => {
     for (const venue of ['tencent', 'eastmoney', 'sse', 'szse', 'fmp', 'longbridge', 'nasdaq', '']) {
       expect(isCryptoVenue(venue), venue).toBe(false);
     }
+  });
+});
+
+describe('正则缓存有界', () => {
+  test('看过超过上限的标的后，缓存条目不超过上限', () => {
+    for (let index = 0; index < PATTERN_CACHE_LIMIT + 50; index += 1) {
+      matchesHeadline(`Asset ${index}`, `TESTASSET${index}`);
+    }
+    expect(patternCacheSize()).toBeLessThanOrEqual(PATTERN_CACHE_LIMIT);
+  });
+
+  test('淘汰后重新匹配仍然正确（缓存不是正确性来源）', () => {
+    // 上面已经把这个 term 挤出缓存；再匹配必须重新建 pattern 并给出正确结果。
+    expect(matchesHeadline('TESTASSET0 is up', 'TESTASSET0')).toBe(true);
+    expect(matchesHeadline('TESTASSET1 is up', 'TESTASSET0')).toBe(false);
   });
 });

@@ -13,6 +13,7 @@ import {
   registerHostVenue,
   type FetchLike,
 } from '../../../src/client/chart/host-provider.ts';
+import { resetSharedMarketStream } from '../../../src/client/chart/market-stream.ts';
 import type { MarketStream, MarketStreamQuery } from '../../../src/client/chart/market-stream.ts';
 import type { OHLCV } from '@luxalgo/vela';
 import { setSessionId } from '../../../src/client/session.ts';
@@ -567,7 +568,7 @@ describe('subscribe', () => {
     const off = provider.subscribe!('BTCUSDT.P', '60', () => {});
     const query = [...stream.subs.values()][0]!.query;
     expect(query.family).toBe('perp');
-    expect(query.contract).toEqual({ margin: 'linear', settle: 'usdt' });
+    expect(query.contract).toEqual({ margin: 'linear', settle: 'USDT' });
     off();
   });
 
@@ -589,6 +590,48 @@ describe('subscribe', () => {
       off();
     } finally {
       vi.useRealTimers();
+    }
+  });
+  it('订阅时把 session 带进推送查询（客户端订阅帧据此区分 regular/extended）', () => {
+    const stream = new FakeStream();
+    stream.connected = true;
+    const provider = createHostProvider('binance', stubFetch({ body: SUCCESS }).fetchImpl, { stream });
+    const off = provider.subscribe!('BTCUSDT', '1', () => {}, { session: 'extended' });
+    expect([...stream.subs.values()][0]!.query.session).toBe('extended');
+    off();
+  });
+
+  it('两个 venue 复用页面级同一条 Hub 连接，而不是各开一条', () => {
+    resetSharedMarketStream();
+    const constructed: string[] = [];
+    class CountingSocket {
+      constructor(readonly url: string) { constructed.push(url); }
+      addEventListener(): void {}
+      send(): void {}
+      close(): void {}
+    }
+    const original = (globalThis as { WebSocket?: unknown }).WebSocket;
+    (globalThis as { WebSocket?: unknown }).WebSocket = CountingSocket;
+    try {
+      for (const id of ['shared-a', 'shared-b']) {
+        registerHostVenue({
+          id,
+          timeframes: ['1'],
+          maxLimit: 0,
+          capabilities: { enumerate: true, stream: true, symbolInfo: true },
+        });
+      }
+      const first = createHostProvider('shared-a', stubFetch({ body: SUCCESS }).fetchImpl);
+      const second = createHostProvider('shared-b', stubFetch({ body: SUCCESS }).fetchImpl);
+      const offFirst = first.subscribe!('X', '1', () => {});
+      const offSecond = second.subscribe!('Y', '1', () => {});
+      // 一条 WS 足够：订阅帧里的 venue 字段负责区分标的来源。
+      expect(constructed).toHaveLength(1);
+      offFirst();
+      offSecond();
+    } finally {
+      (globalThis as { WebSocket?: unknown }).WebSocket = original;
+      resetSharedMarketStream();
     }
   });
 });

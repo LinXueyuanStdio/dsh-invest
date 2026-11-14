@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createHubStreamChannel } from '../../../../src/host/invest/hub/stream-channel.ts';
+import { createInvestHub } from '../../../../src/host/invest/hub/index.ts';
 import type { InvestHub } from '../../../../src/host/invest/hub/index.ts';
 import type { ChannelSocket } from '../../../../src/host/channel/server.ts';
+import { streamTopicKey } from '../../../../src/shared/invest/stream.ts';
+import type { StreamRequest } from '../../../../src/shared/invest/stream.ts';
 
 /** 记录发出的文本，测试手动触发消息/关闭。 */
 function fakeSocket() {
@@ -79,6 +82,77 @@ describe('createHubStreamChannel', () => {
     await vi.waitFor(() => expect(JSON.parse(socket.sent[1]!)).toMatchObject({ op: 'error', code: 'bad-args' }));
     socket.fire('message', frame({ op: 'subscribe', id: 'b', venue: 'x', family: 'spot', symbol: 'BTCUSDT', timeframe: '1m', channel: 'bars' }));
     await vi.waitFor(() => expect(JSON.parse(socket.sent[2]!)).toMatchObject({ op: 'error', id: 'b', code: 'not-covered' }));
+    socket.fire('close');
+  });
+
+  it('带 contract 的 perp 订阅不再被 Hub 判成 bad-args', async () => {
+    const driver = {
+      ready: Promise.resolve(),
+      subscribe: vi.fn(),
+      unsubscribe: vi.fn(),
+      frames: (async function* () {})() as AsyncIterable<never>,
+      close: async () => {},
+    };
+    const facet = {
+      caps: { channels: ['bars'] as const, markets: ['spot', 'linear-usdt'], unwatch: true, connKey: () => 'k#public' },
+      connect: async () => driver,
+    };
+    const hub = createInvestHub({ streamOf: () => facet, port: {} as never, schedule: () => () => {} });
+    const channel = createHubStreamChannel({ hub });
+    const socket = fakeSocket();
+    channel.attach(socket as unknown as ChannelSocket);
+
+    socket.fire('message', frame({
+      op: 'subscribe', id: 'a', venue: 'binance', family: 'perp', symbol: 'BTCUSDT', timeframe: '1m', channel: 'bars',
+      contract: { margin: 'linear', settle: 'USDT' },
+    }));
+    await vi.waitFor(() => expect(socket.sent).toContainEqual(frame({ op: 'subscribed', id: 'a' })));
+    // perp 的市场键由 contract 拼出，Hub 才会放行 linear-usdt。
+    expect(driver.subscribe).toHaveBeenCalledTimes(1);
+    expect(socket.sent.some((one) => (JSON.parse(one) as { op?: string }).op === 'error')).toBe(false);
+
+    // 形状不对的 contract 仍然在通道层就被挡住。
+    socket.fire('message', frame({
+      op: 'subscribe', id: 'b', venue: 'binance', family: 'perp', symbol: 'ETHUSDT', timeframe: '1m', channel: 'bars',
+      contract: { margin: 'cross' },
+    }));
+    await vi.waitFor(() => expect(socket.sent.some((one) => {
+      const value = JSON.parse(one) as { op?: string; id?: string; code?: string };
+      return value.op === 'error' && value.id === 'b' && value.code === 'bad-args';
+    })).toBe(true));
+    socket.fire('close');
+    await hub.dispose();
+  });
+
+  it('session 进 StreamRequest，且不同 session 是不同的 topic', async () => {
+    const captured: StreamRequest[] = [];
+    const hub = {
+      subscribe: vi.fn(async (_venue: string, request: StreamRequest) => {
+        captured.push(request);
+        return { key: 'k', stop: () => {} };
+      }),
+    } as unknown as InvestHub;
+    const channel = createHubStreamChannel({ hub });
+    const socket = fakeSocket();
+    channel.attach(socket as unknown as ChannelSocket);
+
+    socket.fire('message', frame({
+      op: 'subscribe', id: 'r', venue: 'sse', family: 'stock', symbol: '510050', timeframe: '1m', channel: 'bars', session: 'regular',
+    }));
+    socket.fire('message', frame({
+      op: 'subscribe', id: 'x', venue: 'sse', family: 'stock', symbol: '510050', timeframe: '1m', channel: 'bars', session: 'extended',
+    }));
+    await vi.waitFor(() => expect(captured).toHaveLength(2));
+    expect(captured.map((request) => request.session)).toEqual(['regular', 'extended']);
+    expect(streamTopicKey(captured[0]!)).not.toBe(streamTopicKey(captured[1]!));
+
+    socket.fire('message', frame({
+      op: 'subscribe', id: 'y', venue: 'sse', family: 'stock', symbol: '510050', timeframe: '1m', channel: 'bars', session: 'overnight',
+    }));
+    await vi.waitFor(() => expect(socket.sent.some((one) => {
+      const value = JSON.parse(one) as { op?: string; id?: string; code?: string };
+      return value.op === 'error' && value.id === 'y' && value.code === 'bad-args';
+    })).toBe(true));
     socket.fire('close');
   });
 

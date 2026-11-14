@@ -222,3 +222,40 @@ describe('标的目录', () => {
     ]);
   });
 });
+
+describe('缺省窗口', () => {
+  it('不传 to 不抛 RangeError（用当前时刻收口）', async () => {
+    const { calls, fetchJson } = stub(DAY_BODY);
+    const page = await tencentHistoryFacet().fetch({
+      series: {
+        venue: 'tencent',
+        family: 'stock',
+        symbol: '600519',
+        timeframe: '1d',
+        adjust: 'qfq',
+      },
+      from: WINDOW.from,
+      limit: 40,
+    }, { fetchJson });
+    // 2026-10-20 的 K 线落在 [from, now] 内，说明窗口没有退化成空。
+    expect(page.bars).toHaveLength(1);
+    const today = new Date().toISOString().slice(0, 10);
+    expect(calls[0]).toContain(`,${today},40,qfq`);
+  });
+
+  it('不传 from 时窗口从 1970 开始，不传 to 时不产生非法日期', async () => {
+    const { calls, fetchJson } = stub(DAY_BODY);
+    await expect(tencentHistoryFacet().fetch({
+      series: {
+        venue: 'tencent',
+        family: 'stock',
+        symbol: '600519',
+        timeframe: '1d',
+        adjust: 'qfq',
+      },
+      limit: 10,
+    }, { fetchJson })).resolves.toBeDefined();
+    expect(calls[0]).toContain(',1970-01-01,');
+    expect(calls[0]).not.toContain('275760');
+  });
+});

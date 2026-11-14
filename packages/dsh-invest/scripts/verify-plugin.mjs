@@ -276,6 +276,17 @@ if (pack !== null && pack !== undefined) {
     check(files.includes(one), `包里含 ${one}`);
   }
   /*
+   * `exports` 的每个 `types` 路径都必须在包里。只看固定清单会漏掉将来新增的
+   * 子路径（例如 `./testing` 的 d.ts 换了位置），而用户装包后是 TypeScript 先报错。
+   */
+  for (const [key, value] of Object.entries(pkg.exports ?? {})) {
+    if (value === null || typeof value !== 'object') continue;
+    const types = value.types;
+    if (typeof types !== 'string') continue;
+    const path = norm(types);
+    check(files.includes(path), `exports[${key}].types 指向的文件在包里（${path}）`);
+  }
+  /*
    * sourcemap 与源码**不进包**是刻意的:
    *  · map 里内嵌全部源码(`sourcesContent`),发出去等于把源码又发了一份;
    *  · `src/**` 不是运行所需的,`files` 白名单必须挡住它。

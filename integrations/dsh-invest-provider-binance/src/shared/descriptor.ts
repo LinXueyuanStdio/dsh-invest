@@ -9,6 +9,9 @@
  * @module dsh-invest-provider-binance/shared/descriptor
  */
 
+import type { ExecutionMode, MarketKey } from 'dsh-invest';
+import { INVERSE_MARKET, LINEAR_MARKET, SPOT_MARKET } from './market.ts';
+
 /** 插件名(宿主 loader 诊断用)。 */
 export const PLUGIN_NAME = 'dsh-invest-provider-binance';
 
@@ -29,3 +32,44 @@ export const SOURCE_IDS = {
   main: 'binance',
   testnet: 'binance-testnet',
 } as const;
+
+/** 执行切面覆盖的市场；顺序与 manifest 的 markets 一致。 */
+export const EXECUTION_MARKETS = [SPOT_MARKET, LINEAR_MARKET, INVERSE_MARKET] as const;
+
+/** 所有市场都支持的模式；COIN-M 由 {@link modesFor} 单独收窄。 */
+export const EXECUTION_MODES: readonly ExecutionMode[] = ['paper', 'testnet', 'live'];
+
+/**
+ * 执行器 id 的市场段。
+ *
+ * 保留旧 id 语法（`<mode>:binance:usdm` / `coinm`）：交易账户与 paper 账本都按
+ * executor id 索引，合并行情身份不能改它们。
+ */
+export const EXECUTOR_SEGMENT: Readonly<Record<MarketKey, string>> = {
+  [SPOT_MARKET]: 'spot',
+  [LINEAR_MARKET]: 'usdm',
+  [INVERSE_MARKET]: 'coinm',
+};
+
+/** 某个市场真正支持的模式：COIN-M 没有本地模拟盘。 */
+export function binanceModesFor(market: MarketKey): readonly ExecutionMode[] {
+  return market === INVERSE_MARKET ? ['testnet', 'live'] : EXECUTION_MODES;
+}
+
+/** 模式 × 市场 → 执行器 id（manifest 投影与 adapter.executorIds 的唯一来源）。 */
+export function binanceExecutorId(mode: ExecutionMode, market: MarketKey): string {
+  return `${mode}:binance:${EXECUTOR_SEGMENT[market] ?? market}`;
+}
+
+/**
+ * adapter 声明会创建的全部执行器 id。
+ *
+ * 从市场与 {@link binanceModesFor} 派生，而不是手抄一份顺序表：两份清单一旦漂移，
+ * 交易账户页就会出现点不动的条目（或漏掉能创建的条目）。
+ * @returns 先按模式、再按市场展开（与运行期的 mode-major 投影一致）。
+ */
+export function binanceExecutorIds(): string[] {
+  return EXECUTION_MODES.flatMap((mode) => EXECUTION_MARKETS
+    .filter((market) => binanceModesFor(market).includes(mode))
+    .map((market) => binanceExecutorId(mode, market)));
+}

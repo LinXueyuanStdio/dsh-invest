@@ -31,9 +31,14 @@ describe('messageOf', () => {
     expect(messageOf(Object.assign(new Error('run-active'), { code: 7 }), t)).toBe('trading.error.runActive');
   });
 
-  test('历史 binance-* code 映射到通用文案 key,不引用交易所名', () => {
-    const error = Object.assign(new Error('whatever'), { code: 'binance-order-not-filled' });
-    expect(messageOf(error, t)).toBe('trading.error.orderNotFilled');
+  test('封闭码走通用文案，不再有交易所专属分支', () => {
+    expect(messageOf(Object.assign(new Error('whatever'), { code: 'rejected' }), t))
+      .toBe('trading.error.orderNotFilled');
+    for (const code of ['unauthorized', 'venue-error', 'not-covered']) {
+      const text = messageOf(Object.assign(new Error('whatever'), { code }), Object.assign(t, { locale: 'en' as const }));
+      expect(text, code).not.toBe(code);
+      expect(text.toLowerCase(), code).not.toContain('binance');
+    }
   });
 
   test('maps every known code to an existing dictionary key', () => {

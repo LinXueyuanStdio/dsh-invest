@@ -1,16 +1,26 @@
 /** 测试用的可写源表；生产侧只有只读投影。 */
-import type { InvestSourcesRegistry, SourceRegistration } from '../../src/host/sources/contracts.ts';
-import { sourceInfoOf } from '../../src/host/sources/project.ts';
+import type { InvestSourcesRegistry } from '../../src/host/sources/contracts.ts';
 import type { PluginSourceInfo } from '../../src/shared/sources.ts';
 import type { Venue } from '../../src/host/feed/venues.ts';
 
+/** 测试里注册的一条源：展示描述 + 取数 venue。 */
+export interface TestSource {
+  readonly descriptor: Omit<PluginSourceInfo, 'venue'>;
+  readonly venue?: Venue;
+}
+
 export interface TestSourcesRegistry extends InvestSourcesRegistry {
-  register(source: SourceRegistration): () => void;
+  register(source: TestSource): () => void;
   signature(): string;
 }
 
+/** 与本包 `sourceInfoOf` 的 wire 投影同形；测试只关心 id/label 与 venue。 */
+function infoOf(source: TestSource): PluginSourceInfo {
+  return { ...source.descriptor, ...(source.venue === undefined ? {} : { venue: source.venue }) } as PluginSourceInfo;
+}
+
 export function createTestSources(): TestSourcesRegistry {
-  const entries = new Map<string, SourceRegistration>();
+  const entries = new Map<string, TestSource>();
   let revision = 0;
   return {
     register(source) {
@@ -25,7 +35,7 @@ export function createTestSources(): TestSourcesRegistry {
       };
     },
     list(): readonly PluginSourceInfo[] {
-      return [...entries.values()].map((one) => sourceInfoOf(one));
+      return [...entries.values()].map(infoOf);
     },
     venues(): readonly Venue[] {
       return [...entries.values()].flatMap((one) => one.venue === undefined ? [] : [one.venue]);

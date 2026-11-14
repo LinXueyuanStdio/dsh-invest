@@ -18,6 +18,7 @@ import type { ProxyTestResult } from '../host/feed/egress.ts';
 import type { PluginIcon, PluginLink, PluginSourceInfo, ProviderVenueInfo } from '../shared/sources.ts';
 import type { ProviderVenueCapabilities } from '../shared/venue-clock.ts';
 import { normalizeVenueClock } from '../shared/venue-clock.ts';
+import type { VenueCaps } from '../shared/invest/projection.ts';
 import type { LocalizedText } from '../shared/locale.ts';
 import { withSessionHeader } from './session.ts';
 import type { FetchLike, FetchResponseLike } from './shell.ts';
@@ -33,6 +34,31 @@ function capabilitiesOf(value: unknown): ProviderVenueCapabilities | undefined {
     return undefined;
   }
   return { enumerate, stream, symbolInfo };
+}
+
+/** `VenueCaps` 的七个切面键。 */
+const CAP_KEYS = ['catalog', 'history', 'snapshot', 'stream', 'lake', 'execution', 'detail'] as const;
+
+/**
+ * 读一份 `caps` 投影。
+ *
+ * 它是**纯 JSON**：函数（`stream.connKey`）已经被序列化丢掉，所以客户端只做
+ * 「七个键里哪些是普通对象」的形状校验，内部字段原样交给消费者。坏项逐条丢，
+ * 一个坏切面不该连累整条 venue —— 消费者拿不到 caps 时会回退到布尔能力。
+ * @param value - 响应里的 `source.venue.caps`。
+ * @returns 能力投影；一个可认的切面都没有时 undefined。
+ */
+function capsOf(value: unknown): VenueCaps | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  const caps: Record<string, unknown> = {};
+  for (const key of CAP_KEYS) {
+    const facet = record[key];
+    if (typeof facet === 'object' && facet !== null && !Array.isArray(facet)) {
+      caps[key] = { ...(facet as Record<string, unknown>) };
+    }
+  }
+  return Object.keys(caps).length === 0 ? undefined : caps as VenueCaps;
 }
 
 /**
@@ -61,6 +87,7 @@ function venueInfoOf(value: unknown): ProviderVenueInfo | undefined {
     ? record['symbolIcon'].trim()
     : undefined;
   const capabilities = capabilitiesOf(record['capabilities']);
+  const caps = capsOf(record['caps']);
   const displayName = localizedOf(record['displayName']);
   const requiresApiKey = record['requiresApiKey'] === true ? true : undefined;
   /*
@@ -84,6 +111,7 @@ function venueInfoOf(value: unknown): ProviderVenueInfo | undefined {
     ...(clock === undefined ? {} : { clock }),
     ...(symbolIcon === undefined ? {} : { symbolIcon }),
     ...(capabilities === undefined ? {} : { capabilities }),
+    ...(caps === undefined ? {} : { caps }),
   };
 }
 

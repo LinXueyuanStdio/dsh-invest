@@ -305,10 +305,82 @@ function browsableVenueIdsOf(sources: readonly PluginSourceInfo[]): string[] {
     // 资产类别缺省当加密:宁可少注册,也不要因为一个没写的字段把长尾全放进来。
     const crypto = (source.assetClass ?? 'crypto') === 'crypto';
     if (crypto && source.dynamicScreen !== true) return [];
+    /*
+     * 能不能「挑一只」优先看 caps：`caps.catalog` 存在 = 真能列标的。旧宿主没有
+     * caps 时才退回 `capabilities.enumerate`（再缺省沿用今天的「全 true」）。
+     */
+    const caps = source.venue.caps;
+    const canBrowse = caps === undefined
+      ? source.venue.capabilities?.enumerate !== false
+      : caps.catalog !== undefined;
+    if (!canBrowse) return [];
     return [source.venue.id];
   }))];
 }
 
+
+/**
+ * 这条插件源能不能读历史 K 线。
+ *
+ * 优先读 manifest 的能力投影（`caps.history` 存在 = 有 history 切面）；旧宿主
+ * 没有 `caps` 时退回「`timeframes` 非空」这条粗信号 —— 它正是设置页今天判断
+ * 一个源能不能画图用的字段。
+ * @param source - `/sources` 的一条源。
+ * @returns 能读历史时为 true。
+ */
+function servesHistoryOf(source: PluginSourceInfo): boolean {
+  const venue = source.venue;
+  if (venue === undefined) return false;
+  return venue.caps === undefined ? venue.timeframes.length > 0 : venue.caps.history !== undefined;
+}
+
+/**
+ * 这条源是不是某个 provider 段（id / 旧别名 / venue id）。
+ * @param source - `/sources` 的一条源。
+ * @param venue - 标的里的 provider 段，例如 `BINANCE`。
+ * @returns 命中时为 true（大小写不敏感）。
+ */
+function sourceMatchesVenue(source: PluginSourceInfo, venue: string): boolean {
+  const wanted = venue.trim().toLowerCase().replace(/\.host$/i, '');
+  // 没有 venue 的元数据源（详情源）不提供行情，不能算「这个标的有主人」。
+  if (wanted === '' || source.venue === undefined) return false;
+  const names = [source.id, ...(source.aliases ?? []), source.venue.id];
+  return names.some((name) => name.trim().toLowerCase().replace(/\.host$/i, '') === wanted);
+}
+
+/**
+ * 默认文档里的标的在当前源里是否有主人；没有就改选第一个能画图的默认标的。
+ *
+ * 只用源自己声明的 `defaultInstrument`：核心不猜「第一个标的」，也不认识任何
+ * 交易所。没有任何源、或没有源声明默认标的时返回 undefined，调用方保留空态。
+ * @param sources - 当前 `/sources` 投影。
+ * @returns 可用的默认标的；没有时 undefined。
+ */
+export function defaultInstrumentOf(sources: readonly PluginSourceInfo[]): string | undefined {
+  for (const source of sources) {
+    const instrument = source.defaultInstrument?.trim();
+    if (instrument === undefined || instrument === '') continue;
+    if (!servesHistoryOf(source)) continue;
+    return instrument;
+  }
+  return undefined;
+}
+
+/**
+ * 默认文档的标的选择：当前 provider 有源就保留，没有就换第一个可画的默认标的。
+ *
+ * `DEFAULT_CHART_DOCUMENT.symbol` 是刻意的 fail-open（见 `shared/document.ts`），
+ * 不能删；但它只在 binance 源在场时画得出来。一个源都没有时保留原标的（空态），
+ * 不编一个不存在的 venue。
+ * @param symbol - 默认文档里的标的。
+ * @param sources - 当前 `/sources` 投影。
+ * @returns 实际交给控制器的标的。
+ */
+function defaultSymbolOf(symbol: string, sources: readonly PluginSourceInfo[]): string {
+  const currentVenue = venueOfSymbol(symbol);
+  if (currentVenue !== '' && sources.some((source) => sourceMatchesVenue(source, currentVenue))) return symbol;
+  return defaultInstrumentOf(sources) ?? symbol;
+}
 
 /**
  * 把注册表里带 Vela 适配器的引擎收成工厂表。
@@ -821,6 +893,22 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       }
 
       const document = read.document;
+      /*
+       * 默认文档是刻意的 fail-open：文档不存在时先画 `BINANCE:BTCUSDT`。但那个标的
+       * 只在宿主真的有 binance 源时才画得出来 —— 没有就改选第一个能画图的源声明的
+       * `defaultInstrument`；一个都没有时保持原样（空态），不猜、不编 venue。
+       */
+      let symbol = document.symbol;
+      if (read.source === 'default') {
+        let sources: readonly PluginSourceInfo[] = [];
+        try {
+          sources = await shell.settings.listSources();
+        } catch {
+          // 读不到源 = 没有可换的默认标的；状态行已经说明文档来源，不另外炸一页。
+        }
+        if (disposed) return;
+        symbol = defaultSymbolOf(symbol, sources);
+      }
       const hasWorkspace = document.workspace !== undefined;
       const savedCustomLayout = dshExtensionsOf(document).customLayout;
       workspaceReadyRef.current = hasWorkspace;
@@ -828,9 +916,9 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       try {
         const vela = await import('../chart/vela-controller.ts');
         if (disposed) return;
-        symbolsRef.current = [...new Set([document.symbol, ...workspaceSymbols(document), ...symbolsRef.current])];
+        symbolsRef.current = [...new Set([symbol, ...workspaceSymbols(document), ...symbolsRef.current])];
         documentStateRef.current = {
-          symbol: document.symbol,
+          symbol,
           timeframe: document.timeframe,
           ...(document.priceStyle === undefined ? {} : { priceStyle: document.priceStyle }),
           source: read.source,
@@ -846,14 +934,14 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           providers: vela.createVelaProviders(providerIdsOf(
             settingsRef.current,
             pluginVenueIdsRef.current,
-            [document.symbol, ...workspaceSymbols(document)],
+            [symbol, ...workspaceSymbols(document)],
             browsableVenueIdsRef.current,
           )),
           engines: engineFactories(indicatorEngines),
           initialLayout: '1',
           ...(savedCustomLayout === undefined ? {} : { registerLayouts: [savedCustomLayout] }),
           workspaceStorage,
-          symbol: document.symbol,
+          symbol,
           timeframe: document.timeframe,
           ...(hasWorkspace
             ? {}

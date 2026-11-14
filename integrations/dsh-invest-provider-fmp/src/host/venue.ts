@@ -26,6 +26,7 @@ import {
   ALL_TIMEFRAMES,
   API_BASE,
   DAILY_TIMEFRAMES,
+  DEFAULT_API_KEY_ENV,
   MAX_LIMIT,
   SOURCE_ID,
 } from '../shared/descriptor.ts';
@@ -66,6 +67,22 @@ export interface FmpVenueOptions {
 /** 判断一个周期是不是日线族。 */
 function isDaily(timeframe: string): timeframe is BarTimeframe {
   return (DAILY_TIMEFRAMES as readonly string[]).includes(timeframe);
+}
+
+/**
+ * 宿主按工作区注入的 Key。
+ *
+ * 字段名用 provider 自己的约定（`FMP_API_KEY`），另外兼容交易所连接字段名
+ * `apiKey`。空串/空白算没给 —— 否则会在请求头里塞一个空 Key。
+ * @param credentials - `Venue.bars` 的 `query.credentials`。
+ * @returns 非空 Key；没有时 undefined（交给 `auth.resolve()` 的降级链）。
+ */
+function suppliedApiKeyOf(credentials: Readonly<Record<string, string>> | undefined): string | undefined {
+  if (credentials === undefined) return undefined;
+  const raw = credentials[DEFAULT_API_KEY_ENV] ?? credentials['apiKey'];
+  if (typeof raw !== 'string') return undefined;
+  const text = raw.trim();
+  return text === '' ? undefined : text;
 }
 
 /**
@@ -126,6 +143,8 @@ export function createFmpVenue(options: FmpVenueOptions): Venue {
         throw fmpError('not-covered', `${query.ticker} 不是 FMP 代码(字母/数字/./-)。`);
       }
       const timeframe = query.timeframe;
+      // 工作区凭据优先；没给才走 auth（配置明文 → 凭据域 → 启动环境）。
+      const supplied = suppliedApiKeyOf(query.credentials);
 
       if (isDaily(timeframe)) {
         /*
@@ -134,7 +153,7 @@ export function createFmpVenue(options: FmpVenueOptions): Venue {
          */
         const daily = await fetchDailyBars({
           http: ports.fetchJson,
-          apiKey: await options.auth.resolve(),
+          apiKey: supplied ?? await options.auth.resolve(),
           symbol,
           from: query.from,
           to: query.to,
@@ -148,7 +167,7 @@ export function createFmpVenue(options: FmpVenueOptions): Venue {
       if (segment === undefined) {
         throw fmpError('upstream-error', `fmp 不支持周期 ${String(timeframe)}。`);
       }
-      const apiKey = await options.auth.resolve();
+      const apiKey = supplied ?? await options.auth.resolve();
       const response = await ports.fetchJson(
         intradayUrl(segment, symbol, query.from, query.to, base),
         { headers: { apikey: apiKey } },

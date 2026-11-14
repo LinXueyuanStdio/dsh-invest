@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { FetchJson } from 'dsh-invest';
 import type { FmpAuth } from '../src/host/auth.ts';
 import { fmpManifests } from '../src/shared/manifest.ts';
 
@@ -37,6 +38,48 @@ describe('fmpManifests', () => {
     const caps = manifest!.facets.history!.caps;
     expect(caps.adjust).toEqual(['none']);
     expect(caps.pageSize).toBe(5000);
+  });
+
+  it('声明 requiresApiKey（宿主据此查工作区凭据）', () => {
+    const [manifest] = fmpManifests({ auth, intraday: true });
+    expect(manifest!.requiresApiKey).toBe(true);
+  });
+
+  it('intraday=false 时分钟周期在发请求前抛 not-covered', async () => {
+    const [manifest] = fmpManifests({ auth, intraday: false });
+    const http = vi.fn();
+    const error = await manifest!.facets.history!.fetch({
+      series: { venue: 'fmp', family: 'stock', symbol: 'AAPL', timeframe: '1m' },
+      from: Date.UTC(2026, 0, 1),
+      to: Date.UTC(2026, 0, 10),
+      limit: 10,
+    }, { fetchJson: http as unknown as FetchJson }).then(() => undefined, (reason: unknown) => reason);
+
+    expect((error as { code?: string }).code).toBe('not-covered');
+    expect(manifest!.facets.history!.classifyError!(error)).toBe('not-covered');
+    expect(http).not.toHaveBeenCalled();
+  });
+
+  it('history 优先用 q.credentials 的 FMP_API_KEY，而不是 auth/环境', async () => {
+    const resolve = vi.fn(async () => 'env-key');
+    const withSpy = { resolve, refName: () => 'FMP_API_KEY' } as unknown as FmpAuth;
+    const [manifest] = fmpManifests({ auth: withSpy, intraday: false });
+    const calls: Array<{ headers: Readonly<Record<string, string>> }> = [];
+    const http: FetchJson = async (_url, init) => {
+      calls.push({ headers: init?.headers ?? {} });
+      return { status: 200, body: [] };
+    };
+
+    await manifest!.facets.history!.fetch({
+      series: { venue: 'fmp', family: 'stock', symbol: 'AAPL', timeframe: '1d' },
+      from: Date.UTC(2026, 0, 1),
+      to: Date.UTC(2026, 0, 10),
+      limit: 10,
+      credentials: { FMP_API_KEY: 'workspace-key' },
+    }, { fetchJson: http });
+
+    expect(calls[0]!.headers['apikey']).toBe('workspace-key');
+    expect(resolve).not.toHaveBeenCalled();
   });
 
   it('缺 Key 的失败消息不包含 Key 值', async () => {

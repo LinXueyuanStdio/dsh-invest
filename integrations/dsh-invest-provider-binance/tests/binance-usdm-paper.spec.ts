@@ -16,6 +16,7 @@ import { describe, expect, it } from 'vitest';
 import type { ExecutorScope, PaperBar, PaperFundingRecord, TradingAccount } from 'dsh-invest';
 import { createBinanceUsdmPaperExecutor } from '../src/host/binance-usdm-paper.ts';
 import { binanceSymbol } from '../src/host/binance-rest.ts';
+import { expectExecutionFailure, expectSyncExecutionFailure } from './helpers.ts';
 
 const T0 = 1_700_000_000_000;
 const HOUR = 3_600_000;
@@ -141,14 +142,20 @@ describe('Binance paper 执行器', () => {
   it('限价单只在 bar 的 high/low 穿过时成交', async () => {
     const data = { bars: { BTCUSDT: bar(60_000, 59_500, 60_500) } };
     const ex = executor({ data });
-    await expect(ex.place(intent({ clientOrderId: 'l1', type: 'limit', limitPrice: 59_000 }), account()))
-      .rejects.toThrow('paper-limit-not-crossed');
+    await expectExecutionFailure(
+      ex.place(intent({ clientOrderId: 'l1', type: 'limit', limitPrice: 59_000 }), account()),
+      'rejected',
+      'paper-limit-not-crossed',
+    );
     const fill = await ex.place(intent({ clientOrderId: 'l2', type: 'limit', limitPrice: 59_800 }), account()) as { price: number; notional: number; feeNotional?: number };
     expect(fill.price).toBe(59_800);
     expect(fill.notional).toBe(598);
     expect(fill.feeNotional).toBeCloseTo(0.299, 10);
-    await expect(ex.place(intent({ clientOrderId: 'l3', type: 'limit', side: 'sell', qty: 0.01, limitPrice: 61_000 }), account()))
-      .rejects.toThrow('paper-limit-not-crossed');
+    await expectExecutionFailure(
+      ex.place(intent({ clientOrderId: 'l3', type: 'limit', side: 'sell', qty: 0.01, limitPrice: 61_000 }), account()),
+      'rejected',
+      'paper-limit-not-crossed',
+    );
   });
 
   it('永续空头回补:已实现盈亏进现金,权益含浮盈', async () => {
@@ -322,9 +329,12 @@ describe('Binance paper 执行器', () => {
 
   it('坏状态明确报错,不静默清空', () => {
     const ex = executor();
-    expect(() => ex.restoreState('r1', { cash: 'bad' })).toThrow('binance-paper-state-corrupt');
-    expect(() => ex.restoreState('r1', { cash: 1, positions: [{ instrumentId: 'BTC/USDT', qty: 'bad', avgPrice: 1 }] }))
-      .toThrow('binance-paper-state-corrupt');
+    expectSyncExecutionFailure(() => ex.restoreState('r1', { cash: 'bad' }), 'venue-error', 'binance-paper-state-corrupt');
+    expectSyncExecutionFailure(
+      () => ex.restoreState('r1', { cash: 1, positions: [{ instrumentId: 'BTC/USDT', qty: 'bad', avgPrice: 1 }] }),
+      'venue-error',
+      'binance-paper-state-corrupt',
+    );
   });
 
   it('没有账本时账户快照就是起始资金 + 空仓', async () => {
@@ -340,6 +350,47 @@ describe('Binance paper 执行器', () => {
     });
     const fill = await ex.place(intent({ referencePrice: 58_888 }), account()) as { price: number };
     expect(fill.price).toBe(58_888);
+  });
+});
+
+describe('执行面封闭码', () => {
+  it('撮合层的私有码也映射到封闭码（message 保留原文）', async () => {
+    const broken = executor({ data: { bars: { BTCUSDT: bar(0) } } });
+    await expectExecutionFailure(
+      broken.place(intent(), account()),
+      'not-covered',
+      'history-not-installed',
+    );
+    const noPrice = executor({ data: { bars: { BTCUSDT: bar(60_000, 59_500, 60_500) } } });
+    await expectExecutionFailure(
+      noPrice.place(intent({ type: 'limit', limitPrice: Number.NaN }), account()),
+      'rejected',
+      'paper-limit-price-required',
+    );
+  });
+
+  it('非法的参考价/数量映射到 rejected（私有串留在 message）', async () => {
+    // 没有 paper 数据面：走纯本地账本分支，才到得了 qty 校验。
+    const bare = createBinanceUsdmPaperExecutor({
+      scope: {
+        root: '/tmp/paper-test',
+        now: () => T0,
+        egress: async () => { throw new Error('paper executor should not read egress'); },
+      },
+      id: 'paper:binance:usdm',
+      venue: 'binance',
+      now: () => T0,
+    });
+    await expectExecutionFailure(
+      bare.place(intent({ referencePrice: 0 }), account()),
+      'rejected',
+      'binance-paper-price-required',
+    );
+    await expectExecutionFailure(
+      bare.place(intent({ qty: 0 }), account()),
+      'rejected',
+      'binance-paper-qty-invalid',
+    );
   });
 });
 

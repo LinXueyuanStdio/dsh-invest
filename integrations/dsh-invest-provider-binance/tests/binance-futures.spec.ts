@@ -15,6 +15,7 @@ import {
 import { binanceSymbol, type BinanceFetch } from '../src/host/binance-spot.ts';
 import type { BinanceFetchResponse } from '../src/host/binance-rest.ts';
 import { DEFAULT_RISK_LIMITS, type TradingAccount } from '../../../packages/dsh-invest/src/shared/trading/index.ts';
+import { expectExecutionFailure } from './helpers.ts';
 
 function account(
   mode: TradingAccount['mode'] = 'testnet',
@@ -335,7 +336,7 @@ describe('Binance USDⓈ-M 永续执行器', () => {
       '/fapi/v1/exchangeInfo': () => reply({ symbols: [{ filters: [{ filterType: 'MIN_NOTIONAL', notional: '1000' }] }] }),
     });
     const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 1 });
-    await expect(executor.place(intent, account('testnet'))).rejects.toThrow('binance-order-too-small');
+    await expectExecutionFailure(executor.place(intent, account('testnet')), 'rejected', 'binance-order-too-small');
   });
 
   it('读多空双向持仓,现金取钱包余额、权益取保证金余额', async () => {
@@ -409,9 +410,9 @@ describe('Binance USDⓈ-M 永续执行器', () => {
 
   it('快照、挂单与撤单都要求凭据', async () => {
     const executor = createBinanceFuturesExecutor({ env: {}, fetch: async () => reply({}) });
-    await expect(executor.snapshot?.(account('testnet'))).rejects.toThrow('binance-credentials-missing');
-    await expect(executor.openOrders?.(account('testnet'))).rejects.toThrow('binance-credentials-missing');
-    await expect(executor.cancel?.(account('testnet'), 'c1')).rejects.toThrow('binance-credentials-missing');
+    await expectExecutionFailure(executor.snapshot?.(account('testnet')), 'unauthorized', 'binance-credentials-missing');
+    await expectExecutionFailure(executor.openOrders?.(account('testnet')), 'unauthorized', 'binance-credentials-missing');
+    await expectExecutionFailure(executor.cancel?.(account('testnet'), 'c1'), 'unauthorized', 'binance-credentials-missing');
   });
 
   it('列表与撤单走 fapi 的裸数组响应', async () => {
@@ -579,7 +580,7 @@ describe('Binance USDⓈ-M 永续执行器', () => {
 
   it('缺凭据、交易所错误与畸形响应都有可读结果', async () => {
     const missing = createBinanceFuturesExecutor({ env: {}, fetch: async () => reply({}) });
-    await expect(missing.place(intent, account('testnet'))).rejects.toThrow('binance-credentials-missing');
+    await expectExecutionFailure(missing.place(intent, account('testnet')), 'unauthorized', 'binance-credentials-missing');
 
     const rejected = createBinanceFuturesExecutor({
       env: creds,
@@ -649,7 +650,7 @@ describe('Binance USDⓈ-M 永续执行器', () => {
       side: 'buy' as const, type: 'limit' as const, qty: 0.01, price: 60000, filledQty: 0, createdAt: 1,
     };
     const missing = createBinanceFuturesExecutor({ env: {}, fetch: async () => reply({}) });
-    await expect(missing.orderStatus?.(account('testnet'), order)).rejects.toThrow('binance-credentials-missing');
+    await expectExecutionFailure(missing.orderStatus?.(account('testnet'), order), 'unauthorized', 'binance-credentials-missing');
     const rejected = createBinanceFuturesExecutor({
       env: creds,
       fetch: async () => reply({ code: -2013, msg: 'Order does not exist.' }, 400),

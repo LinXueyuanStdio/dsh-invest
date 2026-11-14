@@ -30,10 +30,17 @@ import type {
   VenueManifest,
 } from 'dsh-invest';
 import { fmpDetailProvider } from '../host/detail.ts';
+import { fmpError } from '../host/errors.ts';
 import { createFmpDriver, WEIGHT_PER_MINUTE } from '../host/lake.ts';
 import { createFmpVenue, type FmpVenueOptions } from '../host/venue.ts';
 import { fmpSymbolOf } from '../host/symbol.ts';
-import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL, SOURCE_LINKS } from './descriptor.ts';
+import {
+  INTRADAY_TIMEFRAMES,
+  SOURCE_DESCRIPTION,
+  SOURCE_ID,
+  SOURCE_LABEL,
+  SOURCE_LINKS,
+} from './descriptor.ts';
 
 /** 契约层周期 → Vela（FMP venue 只认 Vela）。 */
 const VELA_OF: Readonly<Record<string, string>> = Object.freeze({
@@ -87,14 +94,31 @@ const DEFAULT_WINDOW_MS = 30 * 86_400_000;
 
 /** 历史切面：委托 venue 的分块/聚合/窗口；周期表就是 venue 的 `timeframes`。 */
 function historyOf(venue: Venue): HistoryFacet {
+  const timeframes = resolutionsOf(venue);
   return {
     caps: {
-      timeframes: resolutionsOf(venue),
+      timeframes,
       pageSize: venue.maxLimit,
       adjust: ['none'],
       notCoveredStatus: venue.notCoveredStatus,
     },
     async fetch(q, port: EgressPort) {
+      /*
+       * `intraday` 是注册期开关：关掉时 caps 里没有分钟周期，核心会在校验层挡掉；
+       * 但直接走 venue / 老路由仍可能把 `1m` 送进来。这里与 sse/szse 同型，先按
+       * caps 拒绝（not-covered），而不是让 `bars()` 报 upstream-error —— 后者会
+       * 让图表把「这个源没开这个周期」当成上游故障去重试。
+       */
+      if (!timeframes.includes(q.series.timeframe)) {
+        throw fmpError(
+          'not-covered',
+          `fmp 不提供周期 ${String(q.series.timeframe)}:${
+            (INTRADAY_TIMEFRAMES as readonly string[]).includes(q.series.timeframe)
+              ? '盘中周期需要在插件设置里打开 intraday 并重新加载插件'
+              : '未知周期'
+          }。`,
+        );
+      }
       const vela = VELA_OF[q.series.timeframe];
       if (vela === undefined) throw new Error(`fmp 不支持周期 ${q.series.timeframe}。`);
       if (venue.bars === undefined) throw new Error('fmp venue 没有 bars。');
@@ -107,6 +131,7 @@ function historyOf(venue: Venue): HistoryFacet {
           from,
           to,
           limit: q.limit ?? venue.maxLimit,
+          ...(q.credentials === undefined ? {} : { credentials: q.credentials }),
         },
         { fetchJson: port.fetchJson },
       );
@@ -183,6 +208,9 @@ export function fmpManifests(options: FmpVenueOptions): readonly VenueManifest[]
     display: SOURCE_LABEL,
     description: SOURCE_DESCRIPTION,
     links: [...SOURCE_LINKS],
+    // 宿主按工作区解析交易所连接凭据（`HistoryQuery.credentials`）；
+    // 读不到时 provider 自己回退配置明文 / 凭据域 / 启动环境。
+    requiresApiKey: true,
     assetClass: 'equity',
     marketType: 'stock',
     order: 14,

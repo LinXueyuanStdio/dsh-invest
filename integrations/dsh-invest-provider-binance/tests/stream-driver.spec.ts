@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ConnectionInit, StreamSpec } from 'dsh-invest';
 import { binanceStream } from '../src/host/stream.ts';
-import { connectBinanceStream } from '../src/host/stream-driver.ts';
+import { connectBinanceStream, MAX_QUEUED_FRAMES } from '../src/host/stream-driver.ts';
 
 const VELA: Readonly<Record<string, string>> = { '1m': '1', '1d': 'D' };
 const velaOf = (timeframe: string) => VELA[timeframe];
@@ -83,5 +83,42 @@ describe('connectBinanceStream', () => {
     await expect(connectBinanceStream(stream, velaOf)({
       connKey: 'binance#public', specs: [spec('t1')], port: {} as never, signal: new AbortController().signal,
     })).rejects.toThrow(/WebSocket/);
+  });
+
+  it('积压超过上限时丢最旧的帧,队列长度不超过上限,只告警一次', async () => {
+    const stream = binanceStream('binance', 'wss://stream.test');
+    const socket = fakeSocket();
+    const warnings: string[] = [];
+    const driver = await connectBinanceStream(stream, velaOf, (ticker) => ticker, {
+      maxQueued: 3,
+      warn: (message) => warnings.push(message),
+    })(init(socket, [spec('t1')]));
+    socket.fireOpen();
+    await driver.ready;
+
+    // 消费者还没开始读:先塞 5 帧进去。
+    for (const t of [1, 2, 3, 4, 5]) {
+      socket.fireMessage({
+        stream: 'btcusdt@kline_1m',
+        data: { e: 'kline', k: { t, o: '1', h: '2', l: '0.5', c: '1.5', v: '7', x: false } },
+      });
+    }
+
+    const frames = driver.frames[Symbol.asyncIterator]();
+    const seen: number[] = [];
+    for (let index = 0; index < 3; index += 1) {
+      const frame = await frames.next();
+      seen.push((frame.value!.payload as { readonly time: number }).time);
+    }
+    // 只剩最新三帧:1、2 被丢,内存队列没有长过上限。
+    expect(seen).toEqual([3, 4, 5]);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('3 帧');
+
+    await driver.close();
+  });
+
+  it('默认上限是 1024(不是无界)', () => {
+    expect(MAX_QUEUED_FRAMES).toBe(1024);
   });
 });

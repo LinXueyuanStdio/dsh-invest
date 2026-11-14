@@ -20,7 +20,7 @@ import { DETAIL_LABEL, DETAIL_PRIORITY, VENUE_DESCRIPTION, VENUE_ID } from './de
  * @param options - 凭据解析器与端点覆盖。
  * @returns 只声明 `profile` 的详情切面。
  */
-export function coingeckoDetailFacet(options: CoingeckoDetailOptions = {}): DetailFacet {
+export function coingeckoDetailFacet(options: CoingeckoDetailOptions): DetailFacet {
   const provider = coingeckoDetailProvider(options);
   return {
     caps: { sections: ['profile'] },
@@ -35,7 +35,7 @@ export function coingeckoDetailFacet(options: CoingeckoDetailOptions = {}): Deta
  * @param options - 凭据解析器与端点覆盖。
  * @returns `markets: []` 的单切面 manifest。
  */
-export function coingeckoManifest(options: CoingeckoDetailOptions = {}): VenueManifest {
+export function coingeckoManifest(options: CoingeckoDetailOptions): VenueManifest {
   return {
     id: VENUE_ID,
     display: DETAIL_LABEL,

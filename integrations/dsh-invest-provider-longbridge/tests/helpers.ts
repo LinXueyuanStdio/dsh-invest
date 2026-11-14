@@ -1,5 +1,5 @@
 import type { FetchJson, InvestHostCtx, VenueManifest } from 'dsh-invest';
-import type { CtxLike, InjectedCtxLike } from '../src/shared/context.ts';
+import type { CtxLike } from '../src/shared/context.ts';
 
 /** 一次请求的记录。 */
 export interface Call {
@@ -61,49 +61,32 @@ export function fakeFetchJson(handler: (call: Call) => { status: number; body: u
   return { fetchJson, calls };
 }
 
-/** 一张只记账的注册表。 */
-export function table<T>() {
-  const entries: T[] = [];
-  const retired = (): never => { throw new Error('旧注册表已退役，provider 必须走 ctx.invest'); };
-  return { entries, register: retired, registerFactory: retired };
-}
-
-/** 替身宿主:四张服务表都在,effect 立即执行并记住 disposer。 */
+/** 造一个替身宿主：只有 `ctx.invest` 与 `ctx.effect`（注册面已收敛到 manifest）。 */
 export function host() {
   const manifests: VenueManifest[] = [];
-  const sources = table<Record<string, unknown>>();
-  const executors = table<Record<string, unknown>>();
-  const exchanges = table<Record<string, unknown>>();
-  const details = table<Record<string, unknown>>();
-  const registries = new Map<string, unknown>([
-    ['investSources', sources],
-    ['investExecutors', executors],
-    ['investExchanges', exchanges],
-    ['investDetails', details],
-  ]);
   const disposers: (() => void)[] = [];
+  let insideEffect = false;
   const ctx = {
-    inject(_deps: readonly string[], fn: (injected: InjectedCtxLike) => void) {
-      fn({
-        get: (key: string) => registries.get(key),
-        effect: (callback: () => (() => void) | void) => {
-          const dispose = callback();
-          if (typeof dispose === 'function') disposers.push(dispose);
-        },
-      });
-    },
-    effect: (callback: () => (() => void) | void) => {
-      const dispose = callback();
+    effect(callback: () => (() => void) | void) {
+      insideEffect = true;
+      let dispose: (() => void) | void;
+      try {
+        dispose = callback();
+      } finally {
+        insideEffect = false;
+      }
       if (typeof dispose === 'function') disposers.push(dispose);
+      return dispose;
     },
     invest: {
       provideVenues(batch: readonly VenueManifest[]) {
+        if (!insideEffect) throw new Error('provideVenues 必须在 ctx.effect 内');
         manifests.push(...batch);
         return () => { manifests.splice(0, manifests.length); };
       },
     },
   } as unknown as InvestHostCtx & CtxLike;
-  return { ctx, manifests, sources, executors, exchanges, details, disposers };
+  return { ctx, manifests, disposers };
 }
 
 /** 解析一个 JSON 请求体。 */

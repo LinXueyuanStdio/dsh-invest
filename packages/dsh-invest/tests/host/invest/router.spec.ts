@@ -4,6 +4,8 @@ import { createInvestDirectory } from '../../../src/host/invest/directory.ts';
 import { createTestSources } from '../../helpers/source-registry.ts';
 import { FeedError } from '../../../src/host/feed/index.ts';
 import type { HostFeed } from '../../../src/host/feed/index.ts';
+import { createSharedFeed } from '../../../src/host/feed/shared-feed.ts';
+import { createFlightLedger } from '../../../src/host/feed/flight.ts';
 
 const text = (zh: string, en = zh) => ({ zh, en });
 const BAR = { time: 1, open: 1, high: 2, low: 0.5, close: 1.5, volume: 7 };
@@ -94,6 +96,18 @@ describe('router.history', () => {
       expect(await router.history({ instrument: '510050', timeframe: '1d' }))
         .toEqual({ ok: false, code, message: expect.any(String) });
     }
+  });
+
+  it('history 的 bars 命中同样累加 hitLake/hitCache/upstream', async () => {
+    const router = createInvestRouter({
+      directory: directoryFor(['D'], () => true),
+      feed: {
+        bars: vi.fn(async () => ({ bars: [BAR], asOf: 1, sources: { lake: 1, cache: 2, upstream: 3 } })),
+        symbols: vi.fn(async () => []),
+      } as unknown as HostFeed,
+    });
+    await router.history({ instrument: '510050', timeframe: '1d' });
+    expect(router.stats()).toMatchObject({ hitLake: 1, hitCache: 1, upstream: 1 });
   });
 });
 
@@ -344,6 +358,32 @@ describe('router.query', () => {
     expect(router.stats()).toMatchObject({ singleFlight: 1, upstream: 1 });
   });
 
+  it('真实 shared-feed 包住真 inner 时，单飞也记在 Router 的 singleFlight 上', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const ledger = createFlightLedger();
+    const inner = {
+      bars: vi.fn(async () => {
+        await gate;
+        return { bars: [BAR], asOf: 1 };
+      }),
+      symbols: vi.fn(async () => ({ symbols: [], asOf: 0 })),
+      venues: [],
+      fly: <T>(key: string, work: () => Promise<T>) => ledger.run(key, work),
+      flightStats: () => ledger.stats(),
+    } as unknown as HostFeed;
+    const feed = createSharedFeed({ inner, lake: () => undefined, now: () => 10_000 });
+    const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed, now: () => 10_000 });
+
+    const first = router.query({ instrument: '510050', timeframe: '1d', from: 0, to: DAY });
+    const second = router.query({ instrument: '510050', timeframe: '1d', from: 0, to: DAY });
+    release();
+    const [left, right] = await Promise.all([first, second]);
+    expect(left).toEqual(right);
+    expect(inner.bars).toHaveBeenCalledTimes(1);
+    expect(router.stats().singleFlight).toBe(1);
+  });
+
   it('from/to 都给了且中间有洞：ok + stale + gaps', async () => {
     const { feed } = seriesFeed(async () => ({
       bars: [
@@ -368,6 +408,55 @@ describe('router.query', () => {
       asOf: 3 * DAY,
       stale: true,
     });
+  });
+
+  it('有交易日历时不把周末算缺口：跨周末无缺口、缺两个交易日仍报缺口', async () => {
+    const FRIDAY = Date.UTC(2025, 2, 28);
+    const MONDAY = Date.UTC(2025, 2, 31);
+    const TUESDAY = Date.UTC(2025, 3, 1);
+    const WEDNESDAY = Date.UTC(2025, 3, 2);
+    // 每个交易日两个开市窗口（与 A 股的 09:30-11:30 / 13:00-15:00 同形）。
+    const windows = (days: readonly number[]) => days.flatMap((day) => [
+      [day + 1.5 * 3_600_000, day + 3.5 * 3_600_000] as const,
+      [day + 5 * 3_600_000, day + 7 * 3_600_000] as const,
+    ]);
+    const bar = (time: number) => ({ ...BAR, time });
+    const at = Date.UTC(2025, 3, 3);
+
+    /** 交易时段与 bar 都由假 calendar/clock 给出。 */
+    const feedFor = (bars: ReturnType<typeof bar>[], tradingDays: readonly number[]): HostFeed => ({
+      bars: vi.fn(async () => ({ bars, asOf: at, sources: { lake: bars.length, cache: 0, upstream: 0 } })),
+      symbols: vi.fn(async () => []),
+      calendar: vi.fn(async (_venue: string, _ticker: string, range: { from: number; to: number }) => ({
+        windows: windows(tradingDays).filter(([from, to]) => to > range.from && from < range.to),
+      })),
+    } as unknown as HostFeed);
+
+    const weekendOnly = createInvestRouter({
+      directory: directoryFor(['D'], () => true),
+      feed: feedFor([bar(FRIDAY), bar(MONDAY)], [FRIDAY, MONDAY]),
+      now: () => at,
+    });
+    const bridged = await weekendOnly.query({ instrument: '510050', timeframe: '1d', from: FRIDAY, to: MONDAY + DAY });
+    expect(bridged).toMatchObject({ ok: true });
+    if (bridged.ok) {
+      expect(bridged.data.gaps).toBeUndefined();
+      expect(bridged.stale).toBeUndefined();
+      expect(bridged.data.bars).toHaveLength(2);
+    }
+
+    const missing = createInvestRouter({
+      directory: directoryFor(['D'], () => true),
+      feed: feedFor([bar(FRIDAY), bar(WEDNESDAY)], [FRIDAY, MONDAY, TUESDAY, WEDNESDAY]),
+      now: () => at + 3 * DAY,
+    });
+    const holed = await missing.query({ instrument: '510050', timeframe: '1d', from: FRIDAY, to: WEDNESDAY + DAY });
+    expect(holed).toMatchObject({ ok: true, stale: true });
+    if (holed.ok) {
+      // 周一、周二各一段单日缺口。
+      expect(holed.data.gaps?.length).toBeGreaterThan(0);
+      expect(holed.data.bars).toHaveLength(2);
+    }
   });
 
   it('limit 主动截断时不假装有缺口', async () => {
@@ -478,7 +567,7 @@ describe('router.open', () => {
         series: {
           venue: 'sse',
           family: 'perp',
-          contract: { margin: 'linear', settle: 'usdt' },
+          contract: { margin: 'linear', settle: 'USDT' },
           symbol: '510050',
           timeframe: '1d',
         },

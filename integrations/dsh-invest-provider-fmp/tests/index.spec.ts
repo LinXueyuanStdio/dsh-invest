@@ -12,26 +12,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** 记录 manifest 与两个动态服务各自的注册项。 */
-function harness(): {
-  ctx: InvestHostCtx;
-  manifests: VenueManifest[];
-  drivers: unknown[];
-  details: unknown[];
-} {
+/** 造一个替身宿主：只有 `ctx.invest` 与 `ctx.effect`（注册面已收敛到 manifest）。 */
+function harness(): { ctx: InvestHostCtx; manifests: VenueManifest[] } {
   const manifests: VenueManifest[] = [];
-  const drivers: unknown[] = [];
-  const details: unknown[] = [];
   const ctx = {
     get: () => undefined,
-    inject: (services: readonly string[], callback: (injected: { get(): unknown; effect(fn: () => (() => void) | void): unknown }) => void) => {
-      const [service] = services;
-      callback({
-        // 旧表已退役：provider 若退回 investLakeVenues/investDetails，这里直接抛。
-        get: () => ({ register: () => { throw new Error('旧注册表已退役，provider 必须走 ctx.invest'); } }),
-        effect: (fn: () => (() => void) | void) => fn(),
-      });
-    },
     effect: (fn: () => (() => void) | void) => { fn(); },
     invest: {
       provideVenues(batch: readonly VenueManifest[]) {
@@ -40,7 +25,7 @@ function harness(): {
       },
     },
   } as unknown as InvestHostCtx;
-  return { ctx, manifests, drivers, details };
+  return { ctx, manifests };
 }
 
 describe('apply', () => {
@@ -50,15 +35,13 @@ describe('apply', () => {
 
   it('注册一份 fmp manifest（含详情与湖切面）', () => {
     vi.spyOn(console, 'info').mockImplementation(() => {});
-    const { ctx, manifests, drivers, details } = harness();
+    const { ctx, manifests } = harness();
     apply(ctx);
     expect(manifests).toHaveLength(1);
     expect(manifests[0]!.id).toBe('fmp');
     expect(manifests[0]!.assetClass).toBe('equity');
     expect(manifests[0]!.marketType).toBe('stock');
     expect(Object.keys(manifests[0]!.facets).sort()).toEqual(['catalog', 'detail', 'history', 'lake']);
-    expect(drivers).toHaveLength(0);
-    expect(details).toHaveLength(0);
     expect(manifests[0]!.facets.detail).toBeDefined();
     expect(manifests[0]!.facets.detail!.caps.sections).toEqual(['profile', 'news']);
     expect(manifests[0]!.facets.lake).toBeDefined();
@@ -80,7 +63,7 @@ describe('apply', () => {
     expect(info.mock.calls[0]?.join(' ')).toContain(DEFAULT_API_KEY_ENV);
   });
 
-  it('没有 ctx.inject 时也不抛（已经没有动态注入面）', () => {
+  it('最小 ctx 下 apply 不抛（已经没有动态注入面）', () => {
     vi.spyOn(console, 'info').mockImplementation(() => {});
     const ctx = {
       effect: () => {},

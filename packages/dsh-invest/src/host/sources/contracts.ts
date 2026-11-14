@@ -1,20 +1,14 @@
 /**
  * 插件源的只读读面。
  *
- * M5 之后所有源都是 manifest；旧的 `ctx.invest` 服务只是给 watchlist/设置页
- * 等尚未切到 `ctx.invest` 的消费者看的一份只读投影，不再有 register/attach。
+ * 所有源都是 manifest；这一层只是「当前有哪些源、各自的 host venue」的只读面，
+ * 由注册运行时直接投影，不再有 register/attach，也没有第二份注册形状。
  *
  * @module dsh-invest/host/sources/contracts
  */
 
 import type { PluginSourceInfo } from '../../shared/sources.ts';
 import type { Venue } from '../feed/venues.ts';
-
-/** 一条 manifest 反投影出的旧形状。 */
-export interface SourceRegistration {
-  readonly descriptor: Omit<PluginSourceInfo, 'venue'>;
-  readonly venue?: Venue;
-}
 
 /** 只读源表。 */
 export interface InvestSourcesRegistry {

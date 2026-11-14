@@ -277,7 +277,7 @@ export type {
   TradingAccount,
   TradingRun,
 } from './shared/trading/index.ts';
-export type { InvestSourcesRegistry, SourceRegistration as SourceRegistrationLike } from './host/sources/contracts.ts';
+export type { InvestSourcesRegistry } from './host/sources/contracts.ts';
 export type { EgressFetch, EgressResponse } from './host/feed/egress.ts';
 export type { FetchImpl, FetchJson, FetchJsonInit } from './host/feed/index.ts';
 /** 湖的 `BarPage` 是分页结果 `{ records, nextFrom }`；插件的 `HistoryFacet` 用 `InvestBarPage`（`{ bars }`）。 */
@@ -2055,13 +2055,15 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const hostIndicatorEngines = createIndicatorEngineRegistry((message) => console.warn(`[dsh-invest] ${message}`));
   provideIndicatorEngines(ctx, hostIndicatorEngines);
   const backtestEngines = createBacktestEngineRegistry((message) => console.warn(`[dsh-invest] ${message}`));
-  backtestEngines.register(createBuiltinBacktestEngine());
+  // 覆盖表跟着注册面走：插件晚注册的 venue 也能回测，不再写死任何交易所。
+  backtestEngines.register(createBuiltinBacktestEngine({
+    sources: () => investRuntime.venues().map((venue) => venue.id),
+  }));
   provideBacktestEngines(ctx, backtestEngines);
   // 内置源与插件源同一份注册表:动态分组只认这里的 dynamicScreen,不再维护第二份清单。
   /*
-   * 注册面:插件数据源从这里进核心。运行时只依赖 sourceRegistry —— 它的
-   * catalog / history 切面反投影成旧的 `SourceRegistration`,所以老消费者
-   * (`/data/*`、图表、设置页)一行不改。其它切面随各自的计划接入。
+   * 注册面:插件数据源从这里进核心。运行时直接投影出元数据、取数 venue 与
+   * 能力表；`/data/*`、图表、设置页读的都是同一份 manifest，没有第二张表。
    */
   let lakeVenuesForManifests: ((factory: ManifestLakeFactory) => () => void) | undefined;
   let executorSinkForManifests: ((factory: ExecutorFactory) => () => void) | undefined;
@@ -2133,14 +2135,23 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   hubRemoval.hook = (venue) => { void investHub.releaseVenue(venue); };
   ctx.effect(() => () => { void investHub.dispose(); }, 'invest:hub');
   const manifestLiveFor = (root: string) => createManifestLive({
-    hub: investHub,
-    hasStream: (venue) => investRuntime.streamOf(venue) !== undefined,
-    familyOf: (venue) => {
-      const market = investRuntime.venues().find((info) => info.id === venue)?.markets[0];
-      return market === undefined
-        ? undefined
-        : { family: market.family, ...(market.contract === undefined ? {} : { contract: market.contract }) };
+    // 盯盘走 Router 的 `open`：与图表/Agent 共用选源、市场身份与错误码，不再自己拼
+    // StreamRequest。feed 按工作区懒取，所以 Router 也只能在订阅时建。
+    open: async (query, sink, signal) => {
+      const settings = settingsRuntime;
+      if (settings === undefined) {
+        return { ok: false, code: 'not-covered', message: '行情配置不可用(设置还没就绪)' };
+      }
+      const feed = await settings.feed({ cwd: root });
+      const router = createInvestRouter({
+        directory: investDirectory,
+        feed,
+        hub: investHub,
+        stats: routerStats,
+      });
+      return router.open(query, sink, signal);
     },
+    hasStream: (venue) => investRuntime.streamOf(venue) !== undefined,
     workspace: root,
     warn: (message) => console.warn(`[dsh-invest] ${message}`),
   });
@@ -2900,6 +2911,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const detailService = createDetailService({
     registry: detailRegistry,
     fetchJsonFor: (hints) => runtime.fetchJson(hints),
+    credentialsFor: (venue, hints) => runtime.credentialsFor(hints, venue),
     connect: detailConnect,
     warn: (message) => console.warn(`[dsh-invest] ${message}`),
   });

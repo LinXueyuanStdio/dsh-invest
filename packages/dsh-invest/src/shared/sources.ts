@@ -10,6 +10,7 @@
 
 import type { LocalizedText } from './locale.ts';
 import type { ProviderVenueCapabilities, VenueClock } from './venue-clock.ts';
+import type { VenueCaps } from './invest/projection.ts';
 
 /**
  * 通用自定义数据源（URL 模板）支持的 Vela 周期。
@@ -59,6 +60,11 @@ export interface ProviderVenueInfo {
    * `/sources` 里,默认 false 会把它们的标的搜索关掉。
    */
   readonly capabilities?: ProviderVenueCapabilities;
+  /**
+   * manifest 的能力投影：Router、设置页、图表选择器共用同一份判据。
+   * 缺省（旧宿主）时客户端按 `markets`/`timeframes` 的粗字段降级。
+   */
+  readonly caps?: VenueCaps;
 }
 
 /** 一条数据源。核心内置源与插件源共用同一形状。 */

@@ -140,12 +140,16 @@ describe('tradingErrorText', () => {
     expect(tradingErrorText('something-else', 'zh')).toBe('something-else');
   });
 
-  it('历史 binance-* 码按通用文案翻,不再引用交易所名', () => {
+  it('封闭码按通用文案翻,不再引用交易所名', () => {
     for (const [code, locale] of [
-      ['binance-order-not-filled', 'en'],
-      ['binance-credentials-missing', 'en'],
-      ['binance-order-not-filled', 'zh'],
-      ['binance-credentials-missing', 'zh'],
+      ['rejected', 'en'],
+      ['unauthorized', 'en'],
+      ['venue-error', 'en'],
+      ['not-covered', 'en'],
+      ['rejected', 'zh'],
+      ['unauthorized', 'zh'],
+      ['venue-error', 'zh'],
+      ['not-covered', 'zh'],
     ] as const) {
       const text = tradingErrorText(code, locale);
       expect(text, code).not.toBe(code);

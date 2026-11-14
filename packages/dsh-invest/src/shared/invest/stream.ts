@@ -26,6 +26,8 @@ export interface StreamRequest {
   readonly channel: StreamChannel;
   /** 服务端盯盘所属工作区；浏览器订阅可缺省。 */
   readonly workspace?: string;
+  /** 常规/扩展时段；缺省 regular。同一标的的不同时段是不同的 topic。 */
+  readonly session?: 'regular' | 'extended';
   /** 盘口档数；只对 `orderbook` 有意义。 */
   readonly depth?: number;
   /** 成交/bar 的条数上限。 */
@@ -39,7 +41,7 @@ export interface StreamSpec extends StreamRequest {
 }
 
 /**
- * topic 键：工作区 + 市场身份 + 周期 + 通道（+ 盘口档数/条数）。
+ * topic 键：工作区 + 市场身份 + 周期 + 通道（+ 时段/盘口档数/条数）。
  *
  * 这是**唯一**的拼法。页面 id、WS 请求 id、连接序号都不进这个键 —— 两个标签页
  * 订阅同一个标的必须命中同一个 topic，订阅不同标的绝不能共用。
@@ -55,6 +57,7 @@ export function streamTopicKey(spec: StreamRequest): string {
     series.symbol,
     series.timeframe,
     spec.channel,
+    spec.session ?? '',
     spec.depth ?? '',
     spec.limit ?? '',
   ].join('\u0000');

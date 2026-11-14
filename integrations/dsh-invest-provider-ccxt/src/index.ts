@@ -63,30 +63,29 @@ export function apply(ctx: InvestHostCtx & CtxLike): void {
 export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOptions = {}): void {
   const warn = options.warn ?? ((message: string) => console.warn(message));
 
-  /**
-   * 详情 provider 认的交易所集合。
-   *
-   * 它必须**先于**发现存在(详情注册是同步的),又要在发现回来后补上长尾 ——
-   * 所以传的是一个活集合的快照函数,而不是一份拷贝。
-   */
-
   /*
    * curated 五个先注册 manifest（catalog/history/stream/lake/detail）。
    * execution 刻意不在这里投影：curated 的 apiUrl/requiredCredentials 只能从
    * ccxt 实例读到，手写一份就是第二套元数据（`.ccxt.invalid` 这种占位值会进
    * 账户卡）。发现回来后再用真实 info `replace` 一次。
+   *
+   * 注册本身就是一次 `ctx.effect`：注销/失败回滚都归它管，不再有「先注册、
+   * 事后补一个卸载守卫」的窗口 —— 那个窗口里抛错会让源活过插件生命周期。
    */
   const curated = new Map<string, VenueHandle>();
   for (const source of SOURCES) {
+    let registered: VenueHandle | undefined;
     try {
-      const handle = ctx.invest.provideVenue(ccxtManifests([source])[0]!);
-      curated.set(source.id, handle);
-      try {
-        ctx.effect(() => handle, `ccxt:${source.id}`);
-      } catch (error) {
-        warn(`${PLUGIN_NAME} 源 ${source.id} 的卸载守卫注册失败:${describeError(error)}`);
-      }
+      ctx.effect(() => {
+        const handle = ctx.invest.provideVenue(ccxtManifests([source])[0]!);
+        registered = handle;
+        curated.set(source.id, handle);
+        return handle;
+      }, `ccxt:${source.id}`);
     } catch (error) {
+      // effect 在回调之后自己抛错时，注册已经发生：显式撤掉，不留半条。
+      registered?.();
+      curated.delete(source.id);
       warn(`${PLUGIN_NAME} curated 源 ${source.id} 未注册:${describeError(error)}`);
     }
   }
@@ -120,10 +119,16 @@ export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOption
       // 长尾按市场身份逐个过滤：settle 未知 / future / option 跳过，一个都不剩才整条不注册（见共享 manifest）。
       const manifests = ccxtLongTailManifests(infos);
       for (const manifest of manifests) {
-        // 逐条注册：某个长尾 id 与别的插件撞车时，只让那一条缺席。
+        // 逐条注册（每条各一个 effect）：某个长尾 id 与别的插件撞车时，只让那一条
+        // 缺席；失败的那条不留下半条注册。
+        let registered: VenueHandle | undefined;
         try {
-          ctx.effect(() => ctx.invest.provideVenue(manifest), `ccxt:${manifest.id}`);
+          ctx.effect(() => {
+            registered = ctx.invest.provideVenue(manifest);
+            return registered;
+          }, `ccxt:${manifest.id}`);
         } catch (error) {
+          registered?.();
           warn(`${PLUGIN_NAME} 长尾源 ${manifest.id} 未注册:${describeError(error)}`);
         }
       }

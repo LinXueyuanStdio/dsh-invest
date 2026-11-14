@@ -35,6 +35,7 @@ import { binanceStreams } from '../host/stream.ts';
 import { createBinanceCoinmDriver, createBinanceUsdmDriver } from '../host/binance-usdm.ts';
 import { createBinanceSpotLakeDriver } from '../host/binance-spot-lake.ts';
 import { createBinanceUsdmFunding } from '../host/binance-usdm-funding.ts';
+import { assertHttpOk } from '../host/binance-usdm.ts';
 import { binanceFuturesVenue, binanceTestnetVenue, binanceVenue } from '../host/venue.ts';
 import {
   FUTURES_BASE,
@@ -135,6 +136,25 @@ function symbolOfMarket(market: MarketKey, ticker: string): string {
   return market === LINEAR_MARKET ? stripPerpPrefix(ticker) : ticker.trim();
 }
 
+/**
+ * 数据面错误分类：HTTP 状态挂在错误上（{@link assertHttpOk}），这里只翻译。
+ *
+ * 418 是 Binance 的「已封禁」，与 429 一样是限速，不是标的缺失；400/404 才是
+ * 「上游没有这个标的/周期」。其余（5xx、超时、解析失败）都是上游故障。
+ * @param error - `readBars` 抛出的异常。
+ * @returns 核心的错误码。
+ */
+export function classifyBinanceHistoryError(
+  error: unknown,
+): 'rate-limited' | 'not-covered' | 'upstream-error' | undefined {
+  const status = typeof error === 'object' && error !== null
+    ? (error as { status?: unknown }).status
+    : undefined;
+  if (status === 418 || status === 429) return 'rate-limited';
+  if (status === 400 || status === 404) return 'not-covered';
+  return 'upstream-error';
+}
+
 /** 一页 K 线：两个 venue 共用同一套窗口裁剪，只有 `request/parse` 不同。 */
 async function readBars(venue: Venue, symbol: string, q: HistoryQuery, port: EgressPort): Promise<InvestBarPage> {
   const vela = velaOf(q.series.timeframe);
@@ -151,9 +171,8 @@ async function readBars(venue: Venue, symbol: string, q: HistoryQuery, port: Egr
     limit,
   });
   const response = await port.fetchJson(request.url, request.init);
-  if (response.status < 200 || response.status >= 300) {
-    throw new Error(`Binance K 线接口返回 HTTP ${response.status}。`);
-  }
+  // 非 2xx 要**抛**，而且把状态挂在错误上：classifyError 只认这个字段。
+  assertHttpOk(response);
   const from = q.from ?? 0;
   const to = q.to ?? Number.MAX_SAFE_INTEGER;
   const inside = venue.parse(response.body).filter((bar) => bar.time >= from && bar.time <= to);
@@ -180,6 +199,7 @@ function mergedHistory(): HistoryFacet {
       const market = marketOfSeries(q.series);
       return readBars(venueOfMarket(market), symbolOfMarket(market, q.series.symbol), q, port);
     },
+    classifyError: classifyBinanceHistoryError,
   };
 }
 
@@ -190,6 +210,7 @@ function venueHistory(venue: Venue): HistoryFacet {
     async fetch(q, port) {
       return readBars(venue, q.series.symbol.trim(), q, port);
     },
+    classifyError: classifyBinanceHistoryError,
   };
 }
 

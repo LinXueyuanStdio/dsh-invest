@@ -157,6 +157,7 @@ export function createMarketStream(options: MarketStreamOptions): MarketStream {
       symbol: sub.query.ticker,
       timeframe: timeframe ?? sub.query.timeframe,
       channel: 'bars',
+      ...(sub.query.session === undefined ? {} : { session: sub.query.session }),
     };
   };
   const unsubscribeFrame = (id: string): unknown => (hub ? { op: 'unsubscribe', id } : { topic: 'unsubscribe', id });

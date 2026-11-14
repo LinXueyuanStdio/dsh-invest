@@ -11,7 +11,7 @@
  */
 
 import { describeError } from '../../shared/errors.ts';
-import type { InvestRuntime } from './runtime.ts';
+import type { InvestRuntime, InvestSeam } from './runtime.ts';
 
 export * from './runtime.ts';
 
@@ -45,7 +45,18 @@ export function provideInvest(ctx: HostCtxLike, runtime: InvestRuntime): void {
     return;
   }
   try {
-    ctx.provide('invest', runtime);
+    /*
+     * 提供的是**窄面**，不是 runtime 本身：消费者拿不到 `dispose()` / `stats()` /
+     * 取数 venue。注册方法绑定 runtime，其余是只读投影。
+     */
+    const seam: InvestSeam = Object.freeze({
+      provideVenue: (manifest) => runtime.provideVenue(manifest),
+      provideVenues: (manifests) => runtime.provideVenues(manifests),
+      venues: () => runtime.venues(),
+      sources: () => runtime.sources(),
+      features: runtime.features,
+    });
+    ctx.provide('invest', seam);
     const market: InvestMarketSeam = Object.freeze({
       venues: () => runtime.venues(),
       sources: () => runtime.sources(),

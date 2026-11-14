@@ -216,6 +216,24 @@ describe('交易所 Key 派生的数据源', () => {
       .toBe('binance_spot_liveliveabc123');
   });
 
+  it('缺 exchangeId（且没有旧 exchange 字段）的连接被丢弃，不猜 binance', () => {
+    const settings = normalizeSettings({
+      exchanges: [{
+        id: 'mystery-live-abc123',
+        mode: 'live',
+        label: '不知道属于哪个交易所',
+        createdAt: 1,
+        updatedAt: 2,
+        capabilities: [],
+        accountIds: [],
+        sourceIds: [],
+      }],
+    });
+    expect(settings.exchanges).toEqual([]);
+    // 旧文件只写 `exchange` 的那条路仍在：别名不是「缺失」。
+    expect(normalizeSettings({ exchanges: [connection] }).exchanges[0]?.exchangeId).toBe('binance');
+  });
+
   it('旧档案里的 degraded 能力状态并回 connected,而不是丢掉这条连接', () => {
     // 曾经把「Key 还能提现」记成 degraded。它既不是降级,也不该让读档失败。
     const settings = normalizeSettings({

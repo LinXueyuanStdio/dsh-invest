@@ -162,21 +162,68 @@ export function parseInstrument(text: string): { venue: VenueId; symbol: string 
 /**
  * 规范市场键 → `family + contract`。
  *
- * 反向解析只服务「已经从 manifest 拿到市场键」的调用方（流订阅、旧 venue 别名），
- * 不从 ticker 猜。解析不了返回 undefined。
+ * 反向解析只服务「已经从 manifest 拿到市场键」的调用方（流订阅、旧 venue 别名、
+ * 浏览器侧的市场选择器），不从 ticker 猜。语法与 {@link marketKey} 严格对称：
+ * `spot` / `linear-usdt` / `future-linear-usdt-20250328` /
+ * `option-inverse-btc-20241227-100000-C`。解析不了返回 undefined。
+ *
+ * settle 统一**大写**返回（`marketKey` 里写进键的是小写）；它是合约条款，不是键
+ * 的一部分，两个大小写不该产生两种身份。
  * @param key - `marketKey()` 产出的键。
  * @returns 身份轴，或 undefined。
  */
 export function marketOfKey(key: string): { readonly family: MarketFamily; readonly contract?: ContractSpec } | undefined {
-  if ((MARKET_FAMILIES as readonly string[]).includes(key)) {
-    return { family: key as MarketFamily };
-  }
-  const parts = key.split('-');
-  const margin = parts[0];
-  if (margin !== 'linear' && margin !== 'inverse') return undefined;
-  if (parts[1] === undefined || parts[1] === '') return undefined;
+  const value = key.trim();
+  if (value === '') return undefined;
+  if (NON_CONTRACT_FAMILIES.has(value)) return { family: value as MarketFamily };
+  const parts = value.split('-');
+
+  // perp：`<margin>-<settle>`
   if (parts.length === 2) {
-    return { family: 'perp', contract: { margin, settle: parts[1].toUpperCase() } };
+    const margin = marginOf(parts[0]);
+    const settle = parts[1];
+    if (margin === undefined || settle === undefined || settle === '') return undefined;
+    return { family: 'perp', contract: { margin, settle: settle.toUpperCase() } };
+  }
+
+  // future：`future-<margin>-<settle>-<YYYYMMDD>`
+  if (parts.length === 4 && parts[0] === 'future') {
+    const margin = marginOf(parts[1]);
+    const settle = parts[2];
+    const expiry = expiryOf(parts[3]);
+    if (margin === undefined || settle === undefined || settle === '' || expiry === undefined) return undefined;
+    return { family: 'future', contract: { margin, settle: settle.toUpperCase(), expiry } };
+  }
+
+  // option：`option-<margin>-<settle>-<YYYYMMDD>-<strike>-<C|P>`
+  if (parts.length === 6 && parts[0] === 'option') {
+    const margin = marginOf(parts[1]);
+    const settle = parts[2];
+    const expiry = expiryOf(parts[3]);
+    const strike = Number(parts[4]);
+    const right = parts[5] === 'C' ? 'call' : parts[5] === 'P' ? 'put' : undefined;
+    if (margin === undefined || settle === undefined || settle === '' || expiry === undefined
+      || !Number.isFinite(strike) || strike <= 0 || right === undefined) {
+      return undefined;
+    }
+    return { family: 'option', contract: { margin, settle: settle.toUpperCase(), expiry, strike, right } };
   }
   return undefined;
+}
+
+/** 没有合约条款的家族；其余家族必须能从键里读回合约。 */
+const NON_CONTRACT_FAMILIES: ReadonlySet<string> = new Set([
+  'spot', 'margin', 'stock', 'etf', 'fund', 'fx',
+]);
+
+/** 合约的 `margin` 轴只认这两个值。 */
+function marginOf(value: string | undefined): 'linear' | 'inverse' | undefined {
+  return value === 'linear' || value === 'inverse' ? value : undefined;
+}
+
+/** `YYYYMMDD` → epoch ms（UTC）；不是八位日期时 undefined。 */
+function expiryOf(day: string | undefined): number | undefined {
+  if (day === undefined || !/^\d{8}$/.test(day)) return undefined;
+  const at = Date.UTC(Number(day.slice(0, 4)), Number(day.slice(4, 6)) - 1, Number(day.slice(6, 8)));
+  return Number.isFinite(at) ? at : undefined;
 }

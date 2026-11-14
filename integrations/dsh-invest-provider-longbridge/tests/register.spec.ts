@@ -8,8 +8,8 @@ describe('apply', () => {
     expect(name).toBe('dsh-invest-provider-longbridge');
   });
 
-  it('行情源注册为 manifest，执行器/交易所/详情仍注册', () => {
-    const { ctx, manifests, sources, executors, exchanges } = host();
+  it('行情源注册为 manifest，执行器/交易所/详情都随切面走', () => {
+    const { ctx, manifests } = host();
     apply(ctx);
 
     expect(manifests).toHaveLength(1);
@@ -19,9 +19,6 @@ describe('apply', () => {
     expect(manifest.display.zh).toBeTruthy();
     expect(manifest.display.en).toBeTruthy();
     expect(manifest.markets[0]!.family).toBe('stock');
-    expect(sources.entries).toEqual([]);
-
-    expect(executors.entries).toHaveLength(0);
     const facet = manifest.facets.execution!;
     expect(facet.caps).toMatchObject({ modes: ['testnet', 'live'], markets: ['stock'] });
     const executor = facet.create!('testnet', {
@@ -36,16 +33,14 @@ describe('apply', () => {
     // 真实账户必须能给出快照;缺了它核心会报 snapshot-unavailable。
     expect(typeof executor.snapshot).toBe('function');
 
-    expect(exchanges.entries).toHaveLength(0);
     expect(facet.adapter).toBeDefined();
     expect(facet.adapter!.id).toBe('longbridge');
   });
 
   it('详情 provider 进 manifest detail 切面', () => {
-    const { ctx, manifests, details } = host();
+    const { ctx, manifests } = host();
     apply(ctx);
 
-    expect(details.entries).toHaveLength(0);
     const provider = manifests[0]!.facets.detail!;
     expect(provider.caps.sections).toEqual(['depth', 'news', 'profile']);
     expect(provider.accepts({ venue: 'longbridge', symbol: '700.HK' })).toBe(true);
@@ -56,15 +51,11 @@ describe('apply', () => {
   });
 
   it('卸载时撤销全部注册', () => {
-    const { ctx, manifests, sources, executors, exchanges, details, disposers } = host();
+    const { ctx, manifests, disposers } = host();
     apply(ctx);
     expect(disposers).toHaveLength(1);
     for (const dispose of disposers) dispose();
     expect(manifests).toEqual([]);
-    expect(sources.entries).toEqual([]);
-    expect(executors.entries).toEqual([]);
-    expect(exchanges.entries).toEqual([]);
-    expect(details.entries).toEqual([]);
   });
 
   it('没有 ctx.inject 时只告警,不抛(宿主启动链不被拖下去)', () => {

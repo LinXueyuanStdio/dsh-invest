@@ -19,7 +19,7 @@
 import { DETAIL_SECTIONS, type DetailSection } from './shared/detail.ts';
 import { InvestError } from './shared/invest/errors.ts';
 import { marketKey, type MarketKey } from './shared/invest/identity.ts';
-import type { Facets, VenueManifest } from './shared/invest/manifest.ts';
+import type { Facets, MarketDecl, VenueManifest } from './shared/invest/manifest.ts';
 import { velaTimeframe } from './shared/invest/timeframe.ts';
 import { validateManifest, type ExistingVenue } from './shared/invest/validation.ts';
 
@@ -70,6 +70,29 @@ function marketKeysOf(manifest: VenueManifest): MarketKey[] {
   return manifest.markets.map((decl) => marketKey(decl.family, decl.contract));
 }
 
+/**
+ * 一份**独立于 `marketKey()`** 的期望键。
+ *
+ * 之前这里用 `validateManifest()` 的返回值与 `marketKeysOf()` 比，两边都调
+ * `marketKey()` —— 键拼错了也永远相等，等于没有断言。这个函数按文档语法手写，
+ * 专门用来抓「`marketKey()` 被改坏」。
+ */
+function expectedKeyOf(decl: MarketDecl): string {
+  const contract = decl.contract;
+  if (decl.family === 'perp') {
+    if (contract === undefined) throw new Error('perp 缺 contract');
+    return `${contract.margin}-${contract.settle.trim().toLowerCase()}`;
+  }
+  if (decl.family === 'future' || decl.family === 'option') {
+    if (contract === undefined || contract.expiry === undefined) throw new Error(`${decl.family} 缺 contract.expiry`);
+    const day = new Date(contract.expiry).toISOString().slice(0, 10).replaceAll('-', '');
+    if (decl.family === 'future') return `future-${contract.margin}-${contract.settle.trim().toLowerCase()}-${day}`;
+    if (contract.strike === undefined || contract.right === undefined) throw new Error('option 缺 strike/right');
+    return `option-${contract.margin}-${contract.settle.trim().toLowerCase()}-${day}-${contract.strike}-${contract.right === 'call' ? 'C' : 'P'}`;
+  }
+  return decl.family;
+}
+
 /** 带 caps.markets 的切面。 */
 const MARKET_FACETS = ['catalog', 'history', 'snapshot', 'stream', 'lake', 'execution'] as const;
 
@@ -104,10 +127,9 @@ export function describeVenue(
       const keys = marketKeysOf(manifest);
       const unique = new Set(keys);
       if (unique.size !== keys.length) fail(manifest, `marketKey 重复：${keys.join(' / ')}`);
-      const validated = validateManifest(manifest, existing);
-      const expected = [...validated.marketKeys];
+      const expected = manifest.markets.map(expectedKeyOf);
       if (JSON.stringify(keys) !== JSON.stringify(expected)) {
-        fail(manifest, `marketKey 投影不一致：${keys.join(',')} vs ${expected.join(',')}`);
+        fail(manifest, `marketKey 与文档语法不一致：${keys.join(',')} vs ${expected.join(',')}`);
       }
     },
   });

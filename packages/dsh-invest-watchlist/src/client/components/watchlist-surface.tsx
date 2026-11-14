@@ -1123,7 +1123,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     setImportNotice(undefined);
     const text = await pickTextFile();
     if (text === null) return;
-    const parsed = parseTradingViewList(text);
+    // `/sources` 还没回来时退到缺省表；回来了就按源自己的 id/aliases 解析。
+    const parsed = parseTradingViewList(text, sources);
     if (parsed.instrumentIds.length === 0) {
       announceImport(t('notice.importTradingViewEmpty', { skipped: parsed.skipped }));
       return;

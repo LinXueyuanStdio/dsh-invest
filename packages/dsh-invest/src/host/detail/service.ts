@@ -43,6 +43,12 @@ export interface DetailServiceDeps {
   readonly fetchJsonFor: (hints: WorkspaceHints) => Promise<DetailFetchJson>;
   /** 上游 WS 面；缺省时所有 provider 都退回 REST 轮询。 */
   readonly connect?: DetailConnect;
+  /**
+   * 按工作区解一次凭据。只有源声明了 `requiresApiKey` 或有签名需求时才会被
+   * provider 读取；核心不判断哪个源需要，统一注入，provider 不认就忽略。
+   */
+  readonly credentialsFor?: (venue: string, hints: WorkspaceHints)
+    => Promise<Readonly<Record<string, string>> | undefined>;
   readonly now?: () => number;
   readonly warn?: (message: string) => void;
 }
@@ -149,6 +155,15 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
       } catch (error) {
         return failure('upstream-error', `读取行情配置失败：${describeError(error)}`);
       }
+      /*
+       * 凭据与出站面同一条工作区解析：provider 只拿到 `q.credentials`，不再自己
+       * 读 `process.env`。解不到不阻塞公共详情（资讯/简况本来就不需要 Key）。
+       */
+      let effective = query;
+      if (effective.credentials === undefined && deps.credentialsFor !== undefined) {
+        const credentials = await deps.credentialsFor(effective.venue, hints).catch(() => undefined);
+        if (credentials !== undefined) effective = { ...effective, credentials };
+      }
 
       const candidates = deps.registry
         .providers({ venue: query.venue, ticker: query.ticker })
@@ -163,7 +178,10 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
         ) => Promise<DetailResult<unknown>>;
         let result: DetailResult<unknown>;
         try {
-          result = await method.call(provider, query, { fetchJson, now, warn });
+          result = await method.call(provider, effective, {
+            fetchJson, now, warn,
+            ...(effective.credentials === undefined ? {} : { credentials: effective.credentials }),
+          });
         } catch (error) {
           const thrown = failure('upstream-error', describeError(error));
           warn(`详情 ${section} ${provider.id}: ${thrown.ok === false ? thrown.message : ''}`);
@@ -222,15 +240,21 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
       warn(`详情 ${section} 推送：读取行情配置失败：${describeError(error)}`);
       return undefined;
     }
+    let effective = query;
+    if (effective.credentials === undefined && deps.credentialsFor !== undefined) {
+      const credentials = await deps.credentialsFor(effective.venue, hints).catch(() => undefined);
+      if (credentials !== undefined) effective = { ...effective, credentials };
+    }
     for (const provider of candidates) {
       try {
         const handle = await provider.live!(
           section,
-          query,
+          effective,
           {
             fetchJson,
             now,
             warn,
+            ...(effective.credentials === undefined ? {} : { credentials: effective.credentials }),
             connect: (url, extra) => deps.connect!(url, {
               ...(hints.workspace === undefined ? {} : { workspace: hints.workspace }),
               ...(typeof hints.sessionId === 'string' ? { sessionId: hints.sessionId } : {}),

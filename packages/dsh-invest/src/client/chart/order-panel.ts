@@ -143,9 +143,14 @@ const ERROR_TEXT: Record<string, readonly [string, string]> = {
   'account-not-found': ['账户不存在,可能已被移除。', 'The account no longer exists.'],
   'strategy-not-found': ['Strategy 不存在。', 'The strategy no longer exists.'],
   'executor-missing': ['这个执行器没有注册。', 'That executor is not registered.'],
-  // 码是 host 的稳定契约(带历史前缀),文案在这里只说「账户/订单」,不认交易所。
-  'binance-credentials-missing': ['该账户缺少 API 密钥。', 'That account has no API credentials.'],
-  'binance-order-not-filled': ['订单没有立即成交,已尝试撤掉余量。', 'The order did not fill immediately; any remainder was cancelled.'],
+  /*
+   * 交易所无关的封闭码：provider 自己把「缺密钥 / 拒单 / 上游错误」折成这三类，
+   * 界面因此不需要知道任何交易所的名字。
+   */
+  'unauthorized': ['该账户缺少可用的 API 密钥或权限不足。', 'That account has no usable API key or permission.'],
+  'rejected': ['交易所拒绝了这笔订单,可能没有立即成交。', 'The venue rejected the order; it may not have filled immediately.'],
+  'venue-error': ['交易所返回错误,稍后再试。', 'The venue returned an error; try again later.'],
+  'not-covered': ['这个标的或市场不在当前数据源覆盖范围内。', 'This instrument or market is not covered by the current source.'],
   'approval-rejected': ['审批被拒绝。', 'The approval was rejected.'],
   'approval-unavailable': ['审批通道不可用。', 'The approval channel is unavailable.'],
   'stale-revision': ['数据已被另一处改动,刷新后再试。', 'The data changed elsewhere; refresh and retry.'],

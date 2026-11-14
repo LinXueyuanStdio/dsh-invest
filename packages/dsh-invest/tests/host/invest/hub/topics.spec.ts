@@ -23,7 +23,7 @@ describe('latest topics', () => {
     expect(got).toEqual([{ n: 1 }]);
   });
 
-  it('慢消费者只留 1 个待发值，恢复后拿最新值', () => {
+  it('慢消费者只留 1 个待发值，恢复后拿最新值；被替换的帧计入 coalesced', () => {
     const pool = createBroadcastPool();
     let accept = false;
     const got: unknown[] = [];
@@ -33,6 +33,7 @@ describe('latest topics', () => {
     pool.publish('t1', 1);
     pool.publish('t1', 2);
     pool.publish('t1', 3);
+    expect(pool.counters().coalesced).toBe(2);
     accept = true;
     pool.publish('t1', 4);
     expect(got).toEqual([4]);
@@ -69,6 +70,56 @@ describe('latest topics', () => {
     pool.publish('t1', { n: 1 });
     expect(got).toEqual([{ n: 1 }]);
     expect(pool.stats().find((one) => one.key === 't1')?.dropped).toBe(1);
+    expect(pool.counters().dropped).toBe(1);
+  });
+
+  it('扇出时每个 sink 收到独立浅拷贝，last 也存拷贝', () => {
+    const pool = createBroadcastPool();
+    const a: Array<{ payload: { n: number } }> = [];
+    const b: Array<{ payload: { n: number } }> = [];
+    pool.subscribe<{ payload: { n: number } }>(latest('t1'), { push: (frame) => { a.push(frame); } });
+    pool.subscribe<{ payload: { n: number } }>(latest('t1'), { push: (frame) => { b.push(frame); } });
+
+    const published = { payload: { n: 1 } };
+    pool.publish('t1', published);
+    expect(a[0]).not.toBe(b[0]);
+    expect(a[0]!.payload).not.toBe(b[0]!.payload);
+    expect(a[0]!.payload).not.toBe(published.payload);
+
+    // 订阅者改写自己收到的那一份，不能影响另一个订阅者，也不能污染 last。
+    a[0]!.payload.n = 99;
+    expect(b[0]!.payload.n).toBe(1);
+    expect(pool.peek<{ payload: { n: number } }>(latest('t1'))?.payload.n).toBe(1);
+
+    // 发布者随后改写自己的对象，同样不能改到 last。
+    published.payload.n = 7;
+    expect(pool.peek<{ payload: { n: number } }>(latest('t1'))?.payload.n).toBe(1);
+  });
+
+  it('最后一个 sink 离开后 dropped 仍是 pool 级累计，不会从统计里消失', () => {
+    const pool = createBroadcastPool();
+    const sub = pool.subscribe(latest('t1'), { push: () => { throw new Error('boom'); } });
+    pool.publish('t1', { n: 1 });
+    expect(pool.counters().dropped).toBe(1);
+    sub.stop();
+    expect(pool.stats()).toEqual([]);
+    expect(pool.counters().dropped).toBe(1);
+  });
+
+  it('drop(keys) 摘掉全部 sink、发 down，且保留累计计数', () => {
+    const pool = createBroadcastPool();
+    const states: string[] = [];
+    pool.subscribe(latest('t1'), { push: () => { throw new Error('boom'); } });
+    const other = pool.subscribe(latest('t2'), { push: () => {}, status: (state) => { states.push(state); } });
+    pool.publish('t1', 1);
+    pool.publish('t2', 1);
+    other.stop();
+
+    pool.subscribe(latest('t2'), { push: () => {}, status: (state) => { states.push(state); } });
+    pool.drop(['t1', 't2']);
+    expect(states.at(-1)).toBe('down');
+    expect(pool.stats()).toEqual([]);
+    expect(pool.counters().dropped).toBeGreaterThan(0);
   });
 
   it('stop 幂等；没有订阅者的 topic 不出现在 stats', () => {
@@ -114,7 +165,7 @@ describe('journal topics', () => {
     expect(got).toEqual([1, 2]);
   });
 
-  it('overflow:reset 丢掉队列并调 reset(last)', () => {
+  it('overflow:reset 丢掉队列并调 reset(last)，被丢的帧计入 dropped', () => {
     const pool = createBroadcastPool();
     const pushed: unknown[] = [];
     const reset: unknown[] = [];
@@ -125,9 +176,11 @@ describe('journal topics', () => {
     for (const n of [1, 2, 3, 4]) pool.publish('j1', n);
     expect(pushed).toEqual([]);
     expect(reset).toEqual([3, 4]);
+    // 3 到来时队列里的 1、2 被快照替换掉，这就是两次丢弃。
+    expect(pool.counters().dropped).toBe(2);
   });
 
-  it('overflow:disconnect 调 status(down) 并停止投递', () => {
+  it('overflow:disconnect 调 status(down) 并停止投递，队列与当前帧都计入 dropped', () => {
     const pool = createBroadcastPool();
     const states: string[] = [];
     const pushed: unknown[] = [];
@@ -138,6 +191,7 @@ describe('journal topics', () => {
     for (const n of [1, 2, 3]) pool.publish('j1', n);
     expect(pushed).toEqual([]);
     expect(states).toEqual(['down']);
+    expect(pool.counters().dropped).toBe(3);
   });
 
   it('新订阅者拿 reset(last) 作为快照边界', () => {

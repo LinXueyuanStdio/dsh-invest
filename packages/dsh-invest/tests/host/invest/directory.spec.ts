@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createInvestDirectory } from '../../../src/host/invest/directory.ts';
 import { createTestSources } from '../../helpers/source-registry.ts';
-import type { SourceRegistration } from '../../../src/host/sources/contracts.ts';
+import type { TestSource } from '../../helpers/source-registry.ts';
 
 const text = (zh: string, en = zh) => ({ zh, en });
 
@@ -9,11 +9,11 @@ function venue(id: string, timeframes: readonly string[], accepts: (ticker: stri
   return { id, provider: id, timeframes, maxLimit: 100, notCoveredStatus: [], accepts };
 }
 
-function source(id: string, one: ReturnType<typeof venue>, withSymbols = true): SourceRegistration {
+function source(id: string, one: ReturnType<typeof venue>, withSymbols = true): TestSource {
   return {
     descriptor: { id, label: text(id) },
     venue: { ...one, ...(withSymbols ? { symbols: async () => [] } : {}) },
-  } as SourceRegistration;
+  } as TestSource;
 }
 
 describe('InvestDirectory', () => {

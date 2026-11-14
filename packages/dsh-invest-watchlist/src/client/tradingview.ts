@@ -3,11 +3,17 @@
  *
  * ## 只映射宿主真能报价的交易所
  *
- * 映射是**精确**的:BINANCE / COINBASE / HYPERLIQUID / FX 四个前缀换成宿主的
- * venue id,ticker 统一大写;A 股的 SSE / SZSE / BSE 都映射到 `tencent`(它们的
- * 代码本身已经带了 sh/sz/bj 的语义)。别的交易所(如 `NASDAQ:AAPL`)不是一个
- * 「暂时取不到行情」的标的,而是一个宿主根本没有的 venue —— 放进去只会在表里留
- * 一行永远空白的价格。所以它按跳过处理,由界面把数量报给用户。
+ * 解析优先读**调用方给的 `/sources` 投影**:源的 `id` 与 `aliases` 就是
+ * TradingView 前缀（大小写不敏感）。所以插件新装的 provider（例如 `NASDAQ`、
+ * `FMP`）不必改这张表，只要它在 `/sources` 里声明了对应的 id/alias。
+ *
+ * `VENUES` 只是**缺省**：内核不内置交易所，导入面板也可能在 `/sources` 回来
+ * 之前被使用。缺省表里的 BINANCE / COINBASE / HYPERLIQUID / FX 与 A 股的
+ * SSE / SZSE / BSE（都映射到 `tencent`，代码本身已经带了 sh/sz/bj 的语义）
+ * 在没有任何动态源时仍然可用。
+ *
+ * 两边都不认的前缀（如 `UNKNOWN:AAPL`）仍按跳过处理：那是一个宿主根本没有的
+ * venue，放进去只会在表里留一行永远空白的价格。由界面把数量报给用户。
  *
  * ## skipped 的语义
  *
@@ -33,10 +39,24 @@ export interface TradingViewParse {
 }
 
 /**
- * TradingView 的交易所前缀 → 宿主 venue id。
+ * `/sources` 里解析前缀需要的字段。
  *
- * 键大写:比较前把前缀统一大写,于是 `binance:` / `Binance:` 都命中,而表本身
- * 只有四个键 —— 新增一个交易所必须同时确认宿主能报价它,不是加一行字符串。
+ * 故意只声明最小形状:解析器不该依赖 watchlist 的 `WatchlistSourceInfo`，
+ * 这样测试可以直接给字面量，调用方也能传任意来源。
+ */
+export interface TradingViewVenue {
+  /** 宿主 venue / 源 id。 */
+  readonly id: string;
+  /** 旧 provider 段或交易所前缀；与 `id` 一起参与前缀匹配。 */
+  readonly aliases?: readonly string[];
+}
+
+/**
+ * TradingView 的交易所前缀 → 宿主 venue id（缺省表）。
+ *
+ * 只在动态 `/sources` 投影里找不到前缀时使用。键大写:比较前把前缀统一大写,
+ * 于是 `binance:` / `Binance:` 都命中。新增的交易所优先靠 `/sources` 的
+ * id/aliases 解析,不要再往这张表里加。
  */
 const VENUES: Readonly<Record<string, string>> = Object.freeze({
   BINANCE: 'binance',
@@ -78,6 +98,32 @@ const TICKER = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
 const CELL_SEPARATOR = /[,\t;]/;
 
 /**
+ * 把 `/sources` 投影折成「大写前缀 → venue id」。
+ *
+ * 分两遍：先登记所有 `id`，再登记 `aliases`。同一条源里 id 是规范名；跨源时
+ * 精确 id 也比别人的旧别名更有资格认领这个前缀。空串一律跳过。
+ * @param venues - 当前源的 id/aliases；缺省时返回空表。
+ * @returns 前缀映射。
+ */
+function venueMapOf(venues: readonly TradingViewVenue[] | undefined): ReadonlyMap<string, string> {
+  const map = new Map<string, string>();
+  const add = (prefix: string, id: string): void => {
+    const key = prefix.trim().toUpperCase();
+    if (key !== '' && !map.has(key)) map.set(key, id);
+  };
+  for (const venue of venues ?? []) {
+    const id = venue.id.trim();
+    if (id !== '') add(id, id);
+  }
+  for (const venue of venues ?? []) {
+    const id = venue.id.trim();
+    if (id === '') continue;
+    for (const alias of venue.aliases ?? []) add(alias, id);
+  }
+  return map;
+}
+
+/**
  * 取一行的第一个单元格。
  *
  * 整行被引号包住(`"BINANCE:BTCUSDT"`)与带名字的 CSV 行(`"BINANCE:BTCUSDT",BTC`)
@@ -102,11 +148,13 @@ function firstCell(line: string): string | undefined {
  * 解析永不抛错:一份全是坏行的文件返回空数组加一个等于行数的 `skipped`,界面
  * 据此提示,而不是让导入按钮炸掉。
  * @param text - 导出文件的全文(可带 BOM、CRLF、引号与注释)。
+ * @param venues - 当前 `/sources` 的 id/aliases；匹配前缀时优先于缺省表。
  * @returns 去重后的 instrumentId 与跳过的行数。
  */
-export function parseTradingViewList(text: string): TradingViewParse {
+export function parseTradingViewList(text: string, venues?: readonly TradingViewVenue[]): TradingViewParse {
   const instrumentIds: string[] = [];
   const seen = new Set<string>();
+  const dynamicVenues = venueMapOf(venues);
   let skipped = 0;
 
   for (const raw of text.split(/\r\n|\r|\n/)) {
@@ -128,7 +176,8 @@ export function parseTradingViewList(text: string): TradingViewParse {
       skipped += 1;
       continue;
     }
-    const venue = VENUES[symbol.slice(0, colon).trim().toUpperCase()];
+    const prefix = symbol.slice(0, colon).trim().toUpperCase();
+    const venue = dynamicVenues.get(prefix) ?? VENUES[prefix];
     const ticker = symbol.slice(colon + 1).trim().toUpperCase();
     if (venue === undefined || !TICKER.test(ticker)) {
       skipped += 1;

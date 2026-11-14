@@ -212,8 +212,21 @@ for (const group of ALIAS_GROUPS) {
   }
 }
 
+/**
+ * 正则缓存上限。
+ *
+ * 标题过滤是热路径，但缓存键来自 ticker（用户可输入任意市场代码），不封顶就是
+ * 一条随「看过多少只币」单调增长的无界 memo。满了按插入顺序淘汰最早的条目。
+ */
+export const PATTERN_CACHE_LIMIT = 256;
+
 /** 正则缓存:标题过滤是热路径,同一个币的 pattern 每次重建没有意义。 */
 const PATTERNS = new Map<string, RegExp>();
+
+/** 当前缓存条目数(测试/诊断用)。 */
+export function patternCacheSize(): number {
+  return PATTERNS.size;
+}
 
 /** 转义 + 词边界:`BTC` 匹配 `BTC` / `BTC:` / `BTC?`,不匹配 `xbtc` / `BTCUSDT`。 */
 function patternOf(term: string): RegExp {
@@ -222,6 +235,10 @@ function patternOf(term: string): RegExp {
   const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const pattern = new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`, 'i');
   PATTERNS.set(term, pattern);
+  if (PATTERNS.size > PATTERN_CACHE_LIMIT) {
+    const oldest = PATTERNS.keys().next();
+    if (oldest.done !== true) PATTERNS.delete(oldest.value);
+  }
   return pattern;
 }
 

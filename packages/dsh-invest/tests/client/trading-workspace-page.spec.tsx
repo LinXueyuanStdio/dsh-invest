@@ -41,7 +41,7 @@ function api(runs: readonly TradingRun[] = [run(), run({ id: 'r2', slug: 'r2', n
 }
 
 /* 免责确认记在 sessionStorage,弹层 portal 在 body:两条都要在用例之间清掉。 */
-afterEach(() => { document.body.innerHTML = ''; sessionStorage.clear(); localStorage.clear(); setSessionId(undefined); setRequestWorkspace(undefined); });
+afterEach(() => { document.body.innerHTML = ''; sessionStorage.clear(); localStorage.clear(); setSessionId(undefined); setRequestWorkspace(undefined); vi.unstubAllGlobals(); });
 
 /** 走一次会话级免责门:勾选并确认。 */
 async function passDisclaimer(): Promise<void> {
@@ -560,6 +560,78 @@ describe('TradingWorkspacePage / 对话框接线', () => {
     // 设置关掉后向导还在(输入没有丢)。
     expect(document.body.querySelector('.dsh-invest-dialog')).toBeNull();
     expect(document.body.querySelector('[data-testid="strategy-wizard"]')).not.toBeNull();
+    view.unmount();
+    document.body.innerHTML = '';
+  });
+});
+
+describe('插件源 label 的双语解析', () => {
+  /** 把源投影塞进全局 fetch（本页的 `/sources` 是不经壳客户端的裸请求）。 */
+  function stubSources(): void {
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      async json() {
+        return {
+          sources: [{
+            id: 'tencent',
+            label: { zh: '腾讯行情', en: 'Tencent Finance' },
+            venue: { id: 'tencent', timeframes: ['D'], maxLimit: 0 },
+          }, {
+            id: 'broken',
+            // 旧宿主/坏 wire：label 还是字符串。两种语言都认不出来时退回 id。
+            label: 'Broken String',
+            venue: { id: 'broken', timeframes: ['D'], maxLimit: 0 },
+          }],
+        };
+      },
+    })));
+  }
+
+  /** 走到向导第 3 步（数据源绑定），返回页面。 */
+  async function openBindings(t: (key: string, params?: Record<string, string | number>) => string) {
+    const view = mount(<TradingWorkspacePage t={t} api={api()} />);
+    await flush(() => {});
+    // `/sources` 读回来的这一帧必须先生效，否则第 3 步只有设置里的源。
+    await flush(() => {});
+    await flush(() => { (view.query('[data-testid="trading-new-strategy"]') as HTMLButtonElement).click(); });
+    await passDisclaimer();
+    await flush(() => { (document.body.querySelector('[data-testid="wizard-choice-prompt"]') as HTMLButtonElement).click(); });
+    const prompt = document.body.querySelector('[data-testid="wizard-prompt"]') as HTMLTextAreaElement;
+    await flush(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(prompt, 'buy the breakout');
+      prompt.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await flush(() => { (document.body.querySelector('[data-testid="wizard-next"]') as HTMLButtonElement).click(); });
+    const name = document.body.querySelector('[data-testid="wizard-name"]') as HTMLInputElement;
+    await flush(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(name, 'Labels');
+      name.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await flush(() => { (document.body.querySelector('[data-testid="wizard-next"]') as HTMLButtonElement).click(); });
+    return view;
+  }
+
+  test('label 是 LocalizedText：中文界面显示中文，不把对象/英文当字符串', async () => {
+    stubSources();
+    const tZh = Object.assign((key: string) => key, { locale: 'zh' as const });
+    const view = await openBindings(tZh);
+    const row = document.body.querySelector('[data-testid="wizard-source-tencent"]')?.closest('label');
+    expect(row?.textContent).toContain('腾讯行情');
+    expect(row?.textContent).not.toContain('Tencent Finance');
+    view.unmount();
+    document.body.innerHTML = '';
+  });
+
+  test('英语界面选英文；label 形状不认时退回源 id', async () => {
+    stubSources();
+    const tEn = Object.assign((key: string) => key, { locale: 'en' as const });
+    const view = await openBindings(tEn);
+    const row = document.body.querySelector('[data-testid="wizard-source-tencent"]')?.closest('label');
+    expect(row?.textContent).toContain('Tencent Finance');
+    expect(row?.textContent).not.toContain('腾讯行情');
+    const broken = document.body.querySelector('[data-testid="wizard-source-broken"]')?.closest('label');
+    expect(broken?.textContent).toContain('broken');
+    expect(broken?.textContent).not.toContain('Broken String');
     view.unmount();
     document.body.innerHTML = '';
   });

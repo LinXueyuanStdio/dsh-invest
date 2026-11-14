@@ -124,6 +124,13 @@ export function validateManifest(
     unique.add(key);
   }
 
+  for (const decl of normalized.markets) {
+    if (decl.tick === undefined) continue;
+    if (!(decl.tick.price > 0) || !(decl.tick.amount > 0)) {
+      invalid(`venue ${id} 的 markets[].tick 必须是两个正数`);
+    }
+  }
+
   if (existing.some((one) => one.id === id)) {
     throw new InvestError(`venue '${id}' 已经注册过了`, 'duplicate-venue');
   }
@@ -204,6 +211,7 @@ export function validateManifest(
   const execution = normalized.facets.execution;
   if (execution !== undefined) {
     checkCapsMarkets(normalized, 'execution', execution.caps.markets, marketKeys);
+    if (execution.caps.markets.length === 0) conflict(`venue ${id} 的 execution.caps.markets 不能为空`);
     if (execution.caps.modes.length === 0) conflict(`venue ${id} 的 execution.caps.modes 不能为空`);
     if (execution.caps.methods.length === 0) conflict(`venue ${id} 的 execution.caps.methods 不能为空`);
     if (!Array.isArray(execution.credential)) invalid(`venue ${id} 的 execution.credential 必须是数组`);

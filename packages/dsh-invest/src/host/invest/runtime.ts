@@ -1,16 +1,16 @@
 /**
  * 注册运行时：`ctx.invest` 的实现，也是插件 venue 的**唯一权威**。
  *
- * 旧的 `ctx.invest` 不再接收插件注册，而是在读取时把 {@link InvestRuntime.legacySources}
- * 投影并进自己的三份视图（元数据 / venue / stream）—— 旧表退化成读穿适配器，
- * 所以「注册进 invest」与「老的 `/data/*` 能看到」之间没有第二份写入、不会漂移。
+ * 注册只有这一条路：provider 提交 manifest，运行时同时产出只读元数据
+ * （{@link InvestRuntime.sources}）、取数 venue（{@link InvestRuntime.venueObjects}）
+ * 与能力投影（{@link InvestRuntime.venues}）。没有第二张注册表，也没有旧表适配器。
  *
  * 一次注册是一个**事务**：整批 manifest 先校验、再投影，最后才一次性提交；
  * 任何一步失败都不会留下半批。`replace` 也不碰旧表，只在运行时内部换掉一条投影。
  *
  * 运行时是普通对象（不是 Cordis `Service`）：核心用 `ctx.provide('invest', runtime)`
  * 提供它，provider 的 `inject` 等待它。provider 侧的 `InvestSeam` 刻意去掉
- * `stats` / `dispose` / `legacySources`，注册面不该暴露「关掉自己」或「读旧表投影」。
+ * `stats` / `dispose` / `venueObjects`，注册面不该暴露「关掉自己」或宿主取数对象。
  *
  * @module dsh-invest/host/invest/runtime
  */
@@ -22,14 +22,14 @@ import type { DetailProvider } from '../../shared/detail.ts';
 import type { ExecutorFactory } from '../trading/executors.ts';
 import type { ExchangeAdapter } from '../trading/exchange-registry.ts';
 import { sourceInfoOf } from '../sources/project.ts';
+import type { Venue } from '../feed/venues.ts';
 
 import { projectVenueInfo, type VenueInfo } from '../../shared/invest/projection.ts';
 import { validateManifest, type ExistingVenue, type ValidatedManifest } from '../../shared/invest/validation.ts';
-import type { SourceRegistration } from '../sources/contracts.ts';
 import { projectDetail } from './detail.ts';
 import { projectExecution } from './execution.ts';
 import { projectLake, type ManifestLakeFactory } from './lake.ts';
-import { projectSource } from './project.ts';
+import { projectVenue } from './project.ts';
 
 /** 每个切面已注册的数量。 */
 export interface InvestStats {
@@ -61,8 +61,8 @@ export interface InvestRuntime {
   provideVenues(manifests: readonly VenueManifest[]): () => void;
   /** 当前注册的只读投影。 */
   venues(): readonly VenueInfo[];
-  /** 旧注册表读取的投影；`ctx.invest` 用它合并进三份视图。 */
-  legacySources(): readonly SourceRegistration[];
+  /** 取数用的 venue（已投影；detail-only 源不在其中）。 */
+  venueObjects(): readonly Venue[];
   /** 当前源的只读元数据；给 watchlist/设置页等跨插件消费者。 */
   sources(): readonly import('../../shared/sources.ts').PluginSourceInfo[];
   /** 当前占用的 venue id（旧注册表的撞车检查读它）。 */
@@ -128,7 +128,7 @@ interface Entry {
   /** 注册时的快照；provider 之后改自己的对象不会影响这里。 */
   readonly manifest: VenueManifest;
   readonly marketKeys: readonly MarketKey[];
-  readonly source: SourceRegistration;
+  readonly venue: Venue | undefined;
   /** 注册时算好；`venues()` 直接返回它，避免每次重算与投影漂移。 */
   readonly info: VenueInfo;
   readonly detail: DetailProvider | undefined;
@@ -141,7 +141,7 @@ interface Entry {
  * 注册时对 manifest 做一层**数据快照**。
  *
  * 函数（切面的 `fetch` / `list` / `classifyError`）保持引用——它们不是数据，
- * 复制没有意义；被复制的是会被 `venues()` / `legacySources()` 读到的对象与数组
+ * 复制没有意义；被复制的是会被 `venues()` / `sources()` 读到的对象与数组
  * （display、markets、clock、caps）。这样 provider 在注册后改自己的 manifest
  * 不会让两份投影各说各话；要改就走 `replace`。
  * @param manifest - 已校验的 manifest。
@@ -321,7 +321,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
       return {
         manifest,
         marketKeys: one.marketKeys,
-        source: projectSource(manifest),
+        venue: projectVenue(manifest),
         info: projectVenueInfo(manifest),
         detail: manifest.facets.detail === undefined
           ? undefined
@@ -472,7 +472,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
         const replaced: Entry = {
           manifest,
           marketKeys: validated.marketKeys,
-          source: projectSource(manifest),
+          venue: projectVenue(manifest),
           info: projectVenueInfo(manifest),
           detail: manifest.facets.detail === undefined
             ? undefined
@@ -521,16 +521,17 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
        * 只会多一个点了就 not-covered 的条目。它的展示走 `detailProviders()`。
        */
       return [...entries.values()]
-        .filter((entry) => entry.manifest.markets.length > 0)
+        .filter((entry) => entry.venue !== undefined)
         .map((entry) => entry.info);
     },
 
     sources() {
-      return [...entries.values()].map((entry) => sourceInfoOf(entry.source, entry.manifest.facets.stream !== undefined));
+      return [...entries.values()].map((entry) =>
+        sourceInfoOf(entry.manifest, entry.venue, entry.manifest.facets.stream !== undefined));
     },
 
-    legacySources() {
-      return [...entries.values()].map((entry) => entry.source);
+    venueObjects() {
+      return [...entries.values()].flatMap((entry) => (entry.venue === undefined ? [] : [entry.venue]));
     },
 
     ids() {
@@ -585,7 +586,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
         if (entry.manifest.facets.execution !== undefined) execution += 1;
       }
       return {
-        venues: [...entries.values()].filter((entry) => entry.manifest.markets.length > 0).length,
+        venues: [...entries.values()].filter((entry) => entry.venue !== undefined).length,
         facets: { catalog, history, snapshot, stream, detail, lake, execution },
         detailProviders: detail,
       };

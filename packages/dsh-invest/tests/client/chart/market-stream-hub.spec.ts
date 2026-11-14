@@ -75,6 +75,17 @@ describe('Hub /stream 协议', () => {
     market.dispose();
   });
 
+  it('session 随 subscribe 帧发出；缺省不带这个字段', () => {
+    const { market, socket } = stream();
+    market.subscribe({ venue: 'sse', ticker: '510050', timeframe: '60', family: 'stock', session: 'extended' }, () => {});
+    market.subscribe({ venue: 'sse', ticker: '510050', timeframe: '60', family: 'stock' }, () => {});
+    socket().fire('open', {});
+    const frames = socket().sent.map((one) => JSON.parse(one) as Record<string, unknown>);
+    expect(frames[1]).toMatchObject({ op: 'subscribe', session: 'extended' });
+    expect(frames[2]).not.toHaveProperty('session');
+    market.dispose();
+  });
+
   it('error 帧调用 onError；dispose 关连接', () => {
     const { market, socket } = stream();
     const errors: string[] = [];

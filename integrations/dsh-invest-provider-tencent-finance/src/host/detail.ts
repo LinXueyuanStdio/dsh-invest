@@ -28,22 +28,6 @@ import { tencentSymbolOf } from './symbol.ts';
  */
 export const NAME_CACHE_LIMIT = 5000;
 
-/** 名称缓存：腾讯 symbol → UTF-8 名称。 */
-const names = new Map<string, string>();
-
-/** 写入名称缓存；超过上限时按插入顺序淘汰最早的条目。 */
-function rememberName(symbol: string, name: string): void {
-  names.set(symbol, name);
-  if (names.size <= NAME_CACHE_LIMIT) return;
-  const oldest = names.keys().next();
-  if (oldest.done !== true) names.delete(oldest.value);
-}
-
-/** 测试用：清掉名称缓存。 */
-export function resetTencentDetailCache(): void {
-  names.clear();
-}
-
 const UA = 'Mozilla/5.0 (compatible; dsh-invest detail)';
 const CN_VENUES = new Set(['tencent', 'eastmoney', 'sse', 'szse']);
 
@@ -108,8 +92,13 @@ function levelAt(values: readonly unknown[], priceAt: number, volumeAt: number, 
   return { price, volume };
 }
 
-/** 把腾讯的 88 字段数组折成 `DepthSnapshot`。 */
-function snapshotOf(values: readonly unknown[], symbol: string, now: number): DetailResult<DepthSnapshot> {
+/** 把腾讯的 88 字段数组折成 `DepthSnapshot`；`name` 来自 provider 实例的缓存。 */
+function snapshotOf(
+  values: readonly unknown[],
+  symbol: string,
+  now: number,
+  name?: string,
+): DetailResult<DepthSnapshot> {
   if (values.length < 53) {
     return { ok: false, code: 'upstream-error', message: '腾讯行情字段不足 53 个。', retryable: true };
   }
@@ -137,7 +126,7 @@ function snapshotOf(values: readonly unknown[], symbol: string, now: number): De
     asOf,
     ...(stale ? { stale: true } : {}),
     data: {
-      ...(names.get(symbol) === undefined ? {} : { name: names.get(symbol) }),
+      ...(name === undefined ? {} : { name }),
       last,
       prevClose,
       open: numberOf(values[5]),
@@ -184,6 +173,21 @@ function failureOf(status: number, what: string): DetailResult<never> | undefine
 
 /** 腾讯盘口 provider。 */
 export function tencentDetailProvider(): DetailProvider {
+  /**
+   * 名称缓存：腾讯 symbol → UTF-8 名称。
+   *
+   * 每个 provider 实例一份，不是模块级单例：注册表里只有一个实例（跨请求共享是
+   * 合理的），但测试/多实例之间不该互相看到对方缓存的名称。上限仍然是
+   * {@link NAME_CACHE_LIMIT}，按插入顺序淘汰最早的条目。
+   */
+  const names = new Map<string, string>();
+  const rememberName = (symbol: string, name: string): void => {
+    names.set(symbol, name);
+    if (names.size <= NAME_CACHE_LIMIT) return;
+    const oldest = names.keys().next();
+    if (oldest.done !== true) names.delete(oldest.value);
+  };
+
   return {
     id: 'tencent:depth',
     label: SOURCE_LABEL,
@@ -237,7 +241,7 @@ export function tencentDetailProvider(): DetailProvider {
       if (values === undefined) {
         return { ok: false, code: 'not-covered', message: '腾讯没有返回这只标的的盘口。' };
       }
-      return snapshotOf(values, symbol, ports.now());
+      return snapshotOf(values, symbol, ports.now(), names.get(symbol));
     },
   };
 }
