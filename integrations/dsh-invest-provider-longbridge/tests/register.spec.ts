@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { apply, name } from '../src/index.ts';
-import type { InjectedCtxLike } from '../src/shared/register.ts';
+import type { InjectedCtxLike } from '../src/shared/context.ts';
 import { host } from './helpers.ts';
 
 describe('apply', () => {

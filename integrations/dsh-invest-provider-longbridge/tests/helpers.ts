@@ -1,5 +1,5 @@
 import type { FetchJson, InvestHostCtx, VenueManifest } from 'dsh-invest';
-import type { CtxLike, InjectedCtxLike } from '../src/shared/register.ts';
+import type { CtxLike, InjectedCtxLike } from '../src/shared/context.ts';
 
 /** 一次请求的记录。 */
 export interface Call {

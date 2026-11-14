@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { apply, name } from '../src/client/index.ts';
-import type { CtxLike, InjectedCtxLike } from '../src/shared/register.ts';
+import type { CtxLike, InjectedCtxLike } from '../src/shared/context.ts';
 
 interface Entry {
   readonly id: string;
