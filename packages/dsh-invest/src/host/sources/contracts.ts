@@ -9,14 +9,11 @@
 
 import type { PluginSourceInfo } from '../../shared/sources.ts';
 import type { Venue } from '../feed/venues.ts';
-import type { VenueStream } from '../feed/streams.ts';
 
 /** 一条 manifest 反投影出的旧形状。 */
 export interface SourceRegistration {
   readonly descriptor: Omit<PluginSourceInfo, 'venue'>;
   readonly venue?: Venue;
-  readonly stream?: VenueStream;
-  readonly streamCapable?: boolean;
 }
 
 /** 只读源表。 */

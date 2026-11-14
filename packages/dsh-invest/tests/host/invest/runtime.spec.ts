@@ -135,7 +135,7 @@ describe('provideVenue(s)', () => {
     expect(runtime.streamIds()).toEqual(['sse']);
     expect(runtime.streamOf('sse')?.caps.channels).toEqual(['bars']);
     expect(runtime.streamOf('nope')).toBeUndefined();
-    expect(runtime.legacySources()[0]!.streamCapable).toBe(true);
+    expect(runtime.sources()[0]!.venue?.capabilities?.stream).toBe(true);
     handle();
     expect(runtime.streamIds()).toEqual([]);
   });

@@ -10,7 +10,6 @@
 import type { StreamFacet, VenueManifest } from '../../shared/invest/manifest.ts';
 import type { InvestRuntime } from '../invest/runtime.ts';
 import type { InvestSourcesRegistry } from './contracts.ts';
-import { sourceInfoOf } from './project.ts';
 
 /**
  * 包一层 runtime，只暴露旧读面。
@@ -19,7 +18,7 @@ import { sourceInfoOf } from './project.ts';
  */
 export function createRuntimeSources(runtime: InvestRuntime): InvestSourcesRegistry {
   return {
-    list: () => runtime.legacySources().map((source) => sourceInfoOf(source)),
+    list: () => runtime.sources(),
     venues: () => runtime.legacySources().flatMap((source) => source.venue === undefined ? [] : [source.venue]),
   };
 }
