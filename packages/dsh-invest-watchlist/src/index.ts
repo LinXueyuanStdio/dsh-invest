@@ -55,7 +55,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     console.info('[dsh-invest-watchlist] ctx.inject 不可用,watchlist.* 动作未注册。');
     return;
   }
-  ctx.inject(['webServer', 'investWatchlists', 'llm', 'sessions', 'investSources', 'agentDefaultModel'], (injected) => {
+  ctx.inject(['webServer', 'investWatchlists', 'llm', 'sessions', 'invest', 'agentDefaultModel'], (injected) => {
     const webServer = injected.get('webServer') as {
       register?: (route: {
         kind: 'prefix';
@@ -74,7 +74,32 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       handler: (req, res) => handleDynamicRoute(req, res, {
         service,
         llm: injected.get('llm') as LlmLike | undefined,
-        sources: injected.get('investSources') as SourcesLike,
+        sources: {
+          list: () => {
+            const invest = injected.get('invest') as {
+              sources?: () => readonly {
+                id: string;
+                label: { zh: string; en: string };
+                description?: { zh: string; en: string };
+                builtin?: boolean;
+                dynamicScreen?: boolean;
+                assetClass?: string;
+                marketType?: string;
+                order?: number;
+              }[];
+            } | undefined;
+            return (invest?.sources?.() ?? []).map((source) => ({
+              id: source.id,
+              label: source.label.zh,
+              ...(source.description === undefined ? {} : { description: source.description.zh }),
+              ...(source.builtin === undefined ? {} : { builtin: source.builtin }),
+              ...(source.dynamicScreen === undefined ? {} : { dynamicScreen: source.dynamicScreen }),
+              ...(source.assetClass === undefined ? {} : { assetClass: source.assetClass }),
+              ...(source.marketType === undefined ? {} : { marketType: source.marketType }),
+              ...(source.order === undefined ? {} : { order: source.order }),
+            }));
+          },
+        } satisfies SourcesLike,
         sessions: injected.get('sessions') as SessionsLike | undefined,
         defaultModel: (() => {
           try {

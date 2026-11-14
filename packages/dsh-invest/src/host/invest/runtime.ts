@@ -21,10 +21,11 @@ import type { StreamFacet, VenueManifest } from '../../shared/invest/manifest.ts
 import type { DetailProvider } from '../../shared/detail.ts';
 import type { ExecutorFactory } from '../trading/executors.ts';
 import type { ExchangeAdapter } from '../trading/exchange-registry.ts';
+import { sourceInfoOf } from '../sources/registry.ts';
 
 import { projectVenueInfo, type VenueInfo } from '../../shared/invest/projection.ts';
 import { validateManifest, type ExistingVenue, type ValidatedManifest } from '../../shared/invest/validation.ts';
-import type { SourceRegistration } from '../sources/registry.ts';
+import type { SourceRegistration } from '../sources/contracts.ts';
 import { projectDetail } from './detail.ts';
 import { projectExecution } from './execution.ts';
 import { projectLake, type ManifestLakeFactory } from './lake.ts';
@@ -60,6 +61,8 @@ export interface InvestRuntime {
   venues(): readonly VenueInfo[];
   /** 旧注册表读取的投影；`investSources` 用它合并进三份视图。 */
   legacySources(): readonly SourceRegistration[];
+  /** 当前源的只读元数据；给 watchlist/设置页等跨插件消费者。 */
+  sources(): readonly import('../../shared/sources.ts').PluginSourceInfo[];
   /** 当前占用的 venue id（旧注册表的撞车检查读它）。 */
   ids(): readonly string[];
   /** 一个 venue 的长连接切面；没有 stream 切面时 undefined。 */
@@ -88,7 +91,7 @@ export interface InvestRuntime {
 }
 
 /** provider 能看到的注册面。 */
-export type InvestSeam = Pick<InvestRuntime, 'provideVenue' | 'provideVenues' | 'venues' | 'features' | 'provideDetail'>;
+export type InvestSeam = Pick<InvestRuntime, 'provideVenue' | 'provideVenues' | 'venues' | 'sources' | 'features' | 'provideDetail'>;
 
 /** provider 的上下文切面（静态 `inject = ['invest']`）。 */
 export interface InvestHostCtx {
@@ -475,6 +478,10 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
 
     venues() {
       return [...entries.values()].map((entry) => entry.info);
+    },
+
+    sources() {
+      return [...entries.values()].map((entry) => sourceInfoOf(entry.source));
     },
 
     legacySources() {

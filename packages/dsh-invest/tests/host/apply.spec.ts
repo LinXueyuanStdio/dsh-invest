@@ -386,7 +386,7 @@ describe('invest 注册面', () => {
     expect(fake.provided).toContain('invest');
     const invest = fake.services.get('invest') as InvestRuntime;
     expect(invest).toBeDefined();
-    expect(fake.services.has('investSources')).toBe(true);
+    expect(fake.services.has('investSources')).toBe(false);
     expect(fake.services.has('investExecutors')).toBe(false);
     expect(fake.services.has('investExchanges')).toBe(false);
     expect(fake.services.has('investLakeVenues')).toBe(false);
