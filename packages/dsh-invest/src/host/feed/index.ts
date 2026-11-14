@@ -36,6 +36,7 @@ import {
   type VenueClock,
 } from '../../shared/venue-clock.ts';
 import type { BarsDiskCache } from './bars-cache.ts';
+import { createFlightLedger, type Flight } from './flight.ts';
 import { createLru } from './lru.ts';
 import type { TrafficMeter } from './meter.ts';
 import type { OutboundGuard, Semaphore } from './guard.ts';
@@ -531,6 +532,13 @@ export interface HostFeed {
    * @param ticker - 可选 ticker；旧身份带后缀时会一并补上。
    */
   resolveVenue?(venue: string, ticker?: string): { readonly venue: string; readonly ticker?: string; readonly market?: string };
+  /**
+   * 单飞账本的入口。Router 用它把「同一窗口只打一次上游」并进同一本账；
+   * 没有它（测试替身）时调用方自己退化为直接调用。
+   */
+  fly?<T>(key: string, work: () => Promise<T>): Flight<T>;
+  /** 账本快照（诊断用）。 */
+  flightStats?(): { readonly inflight: number; readonly joined: number; readonly completed: number };
   /** 读一段序列。失败以 `FeedError` reject。 */
   bars(query: FeedQuery): Promise<FeedResult>;
   /**
@@ -1095,10 +1103,10 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
   const liveTtlMs = options.liveTtlMs ?? DEFAULT_LIVE_TTL_MS;
   const symbolsTtlMs = options.symbolsTtlMs ?? DEFAULT_SYMBOLS_TTL_MS;
   const cache = createLru<string, CacheEntry>({ capacity: options.capacity ?? DEFAULT_CAPACITY });
-  const flights = new Map<string, Promise<FeedResult>>();
+  const flights = createFlightLedger();
   /** 标的列表按 venue 各一份(不进 LRU:venue 就那么多,而列表体积不该挤掉 K 线)。 */
   const symbolCache = new Map<string, SymbolCacheEntry>();
-  const symbolFlights = new Map<string, Promise<FeedSymbolsResult>>();
+
   /** 读磁盘副本;没接落盘时恒为 undefined。 */
   const readSymbolsDisk = async (venueId: string): Promise<SymbolsDiskEntry | undefined> => {
     if (options.symbolsDisk === undefined) return undefined;
@@ -1173,9 +1181,7 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
       });
       return { symbols: cloneSymbols(disk.symbols), asOf: disk.fetchedAt };
     }
-    const existing = symbolFlights.get(key);
-    if (existing !== undefined) return existing;
-    const flight = (request === undefined
+    const flight = flights.run(`symbols\u0000${key}`, () => (request === undefined
       ? fetchSymbolsSdk(venue, sdkSymbols!, fetchJsonFor(venue.id), now)
       : fetchSymbols(venue, request, fetchJsonFor(venue.id), now))
       .then(async (result) => {
@@ -1197,17 +1203,13 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
          */
         if (disk !== undefined) return { symbols: cloneSymbols(disk.symbols), asOf: disk.fetchedAt };
         throw error;
-      })
-      .finally(() => {
-        symbolFlights.delete(key);
-      });
-    symbolFlights.set(key, flight);
-    return flight;
+      }));
+    return flight.promise;
   };
 
   /** 24 小时快照的缓存(按 venue);TTL 60 秒,单飞。 */
   const tickerCache = new Map<string, { result: FeedTickersResult; expiresAt: number }>();
-  const tickerFlights = new Map<string, Promise<FeedTickersResult>>();
+
 
   /**
    * 读一个 venue 的 24 小时快照。
@@ -1222,9 +1224,7 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
     }
     const cached = tickerCache.get(venue.id);
     if (cached !== undefined && now() < cached.expiresAt) return cached.result;
-    const existing = tickerFlights.get(venue.id);
-    if (existing !== undefined) return existing;
-    const flight = (async (): Promise<FeedTickersResult> => {
+    const flight = flights.run(`tickers\u0000${venue.id}`, async (): Promise<FeedTickersResult> => {
       let result: FeedTickersResult;
       if (venue.tickersRead !== undefined) {
         try {
@@ -1260,9 +1260,8 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
       }
       tickerCache.set(venue.id, { result, expiresAt: now() + TICKERS_TTL_MS });
       return result;
-    })().finally(() => { tickerFlights.delete(venue.id); });
-    tickerFlights.set(venue.id, flight);
-    return flight;
+    });
+    return flight.promise;
   };
 
   /**
@@ -1371,6 +1370,8 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
   };
 
   return {
+    fly: (key, work) => flights.run(key, work),
+    flightStats: () => flights.stats(),
     async bars(query) {
       const resolved = resolveVenue(query.venue, query.ticker);
       const normalizedQuery: FeedQuery = {
@@ -1405,8 +1406,6 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
         };
       }
       const flightKey = `${request.cacheKey}\u0000${request.windowKey}`;
-      const existing = flights.get(flightKey);
-      if (existing !== undefined) return existing;
       const disk = options.diskCache;
       /*
        * 落盘缓存一条序列只装一套时段。非 regular 的读既不写也不回退读 ——
@@ -1415,7 +1414,7 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
        */
       const diskEligible = request.session === 'regular';
       const key = { source: request.venue.id, symbol: request.ticker, timeframe: request.timeframe };
-      const flight = fetchBars(request, fetchJsonFor(request.venue.id), now)
+      const flight = flights.run(`bars\u0000${flightKey}`, () => fetchBars(request, fetchJsonFor(request.venue.id), now)
         .then(async (result) => {
           // 存副本:调用方拿到的数组与缓存里的是两份,改哪一份都不影响另一份。
           cache.set(request.cacheKey, {
@@ -1454,12 +1453,8 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
             // 回退读的是盘上缓存：数据旧，但没打上游。
             sources: { lake: 0, cache: bars.length, upstream: 0 },
           };
-        })
-        .finally(() => {
-          flights.delete(flightKey);
-        });
-      flights.set(flightKey, flight);
-      return flight;
+        }));
+      return flight.promise;
     },
 
     symbolInfo(venueId, ticker) {

@@ -31,6 +31,7 @@ import type {
 import { DEFAULT_LIMIT, FeedError, MAX_LIMIT, timeframeMs } from '../feed/index.ts';
 import { barGaps, type BarGap } from '../feed/gaps.ts';
 import { describeError } from '../../shared/errors.ts';
+import { createFlightLedger } from '../feed/flight.ts';
 import type { InvestDirectory } from './directory.ts';
 import {
   parseInstrument,
@@ -395,8 +396,8 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
   const { directory, feed, hub } = options;
   const now = options.now ?? Date.now;
   const stats = options.stats ?? createRouterStats();
-  /** 规范化查询键 → 唯一在飞的那次读。 */
-  const flights = new Map<string, Promise<DataResult<DataFrame>>>();
+  /** 只有测试替身没有 `feed.fly` 时才用的兜底账本；生产走 HostFeed 那一本。 */
+  const fallbackFlights = createFlightLedger();
 
   const barsOf = (resolved: ResolvedSeries, q: SeriesQuery): Promise<FeedResult> =>
     feed.bars({
@@ -464,16 +465,14 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
       q.limit ?? '',
       q.session ?? 'regular',
     ].join('\u0000');
-    const inFlight = flights.get(key);
-    if (inFlight !== undefined) {
-      stats.singleFlight += 1;
-      return inFlight;
-    }
-    const flight = read(resolved, q).finally(() => {
-      flights.delete(key);
-    });
-    flights.set(key, flight);
-    return flight;
+    /*
+     * 单飞并进 HostFeed 的账本：同一窗口可能在 Router、盯盘、自选里各被读一次，
+     * 各记一本就等于没去重。`joined` 才是「这次搭了车」的唯一判据。
+     */
+    const flight = feed.fly?.(`router\u0000${key}`, () => read(resolved, q))
+      ?? fallbackFlights.run(`router\u0000${key}`, () => read(resolved, q));
+    if (flight.joined) stats.singleFlight += 1;
+    return flight.promise;
   };
 
   const api: InvestRouter = {
