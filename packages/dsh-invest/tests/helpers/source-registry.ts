@@ -3,10 +3,10 @@ import type { InvestSourcesRegistry, SourceRegistration } from '../../src/host/s
 import { sourceInfoOf } from '../../src/host/sources/project.ts';
 import type { PluginSourceInfo } from '../../src/shared/sources.ts';
 import type { Venue } from '../../src/host/feed/venues.ts';
-import type { VenueStream } from '../../src/host/feed/streams.ts';
 
 export interface TestSourcesRegistry extends InvestSourcesRegistry {
   register(source: SourceRegistration): () => void;
+  signature(): string;
 }
 
 export function createTestSources(): TestSourcesRegistry {
@@ -30,11 +30,6 @@ export function createTestSources(): TestSourcesRegistry {
     venues(): readonly Venue[] {
       return [...entries.values()].flatMap((one) => one.venue === undefined ? [] : [one.venue]);
     },
-    streams(): readonly VenueStream[] {
-      return [...entries.values()].flatMap((one) => one.stream === undefined ? [] : [one.stream]);
-    },
-    signature(): string {
-      return `${revision}:${[...entries.keys()].join(',')}`;
-    },
+    signature: () => String(revision),
   };
 }

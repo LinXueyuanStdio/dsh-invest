@@ -21,7 +21,5 @@ export function createRuntimeSources(runtime: InvestRuntime): InvestSourcesRegis
   return {
     list: () => runtime.legacySources().map((source) => sourceInfoOf(source)),
     venues: () => runtime.legacySources().flatMap((source) => source.venue === undefined ? [] : [source.venue]),
-    streams: () => runtime.legacySources().flatMap((source) => source.stream === undefined ? [] : [source.stream]),
-    signature: () => String(runtime.revision()),
   };
 }

@@ -25,8 +25,4 @@ export interface InvestSourcesRegistry {
   list(): readonly PluginSourceInfo[];
   /** 当前源的 host venue（取数用）。 */
   venues(): readonly Venue[];
-  /** 旧推送描述；新代码应读 manifest stream facet。 */
-  streams(): readonly VenueStream[];
-  /** 版本号；HostFeed 的缓存签名读它。 */
-  signature(): string;
 }
