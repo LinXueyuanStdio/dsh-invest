@@ -1,12 +1,13 @@
 /**
- * Binance 三个公开行情源的 manifest：catalog + history + stream。
+ * Binance 的 manifest：一个身份（`binance`，三个市场）+ 保留的测试网。
  *
- * 身份与能力都从现有 `Venue` 推导，避免第二套时间表：
- *  - `history` 复用 venue 的 `request/parse`，窗口仍由本侧裁；
- *  - `catalog` 复用 venue 的 `symbols`；
- *  - `stream` 用 `connectBinanceStream` 折成驱动。
+ * 合并的是**行情面身份**，不是上游:现货、USDⓈ-M、COIN-M 仍是三个不同的 origin，
+ * 切面内部按市场分派到原来的 venue/驱动。这样图里只有一条 `binance`，迁移表
+ * （`legacyVenues`）负责把旧的 `BINANCEFUTURES:` / `BINANCECOINM:` 存盘字符串
+ * 落到对应市场。
  *
- * 执行器 / 交易所适配器 / 湖驱动 / 详情仍是旧服务面，不在 manifest 里。
+ * 测试网是独立上游（`testnet.binance.vision`），数据不能与线上混用，所以它保留
+ * 自己的 manifest，不并进 `binance`。
  *
  * @module dsh-invest-provider-binance/shared/manifest
  */
@@ -15,19 +16,22 @@ import type {
   CatalogFacet,
   DetailFacet,
   EgressPort,
-  HistoryFacet,
-  LakeFacet,
   ExecutionFacet,
-  MarketDecl,
+  HistoryFacet,
+  HistoryQuery,
+  InvestBarPage,
+  LakeFacet,
+  MarketKey,
   Resolution,
+  SnapshotFacet,
+  SnapshotTicker,
   StreamFacet,
   SymbolRow,
-  SnapshotFacet,
   Venue,
   VenueManifest,
 } from 'dsh-invest';
 import { binanceDetailProvider } from '../host/detail.ts';
-import { connectBinanceStream } from '../host/stream-driver.ts';
+import { connectBinanceMarkets, connectBinanceStream } from '../host/stream-driver.ts';
 import { binanceStreams } from '../host/stream.ts';
 import { createBinanceCoinmDriver, createBinanceUsdmDriver } from '../host/binance-usdm.ts';
 import { createBinanceSpotLakeDriver } from '../host/binance-spot-lake.ts';
@@ -39,6 +43,29 @@ import {
   SPOT_DATA_BASE,
   SPOT_TESTNET_BASE,
 } from './descriptor.ts';
+import {
+  INVERSE_MARKET,
+  LINEAR_MARKET,
+  PERP_SUFFIX,
+  SPOT_MARKET,
+  isInverseTicker,
+  isPerpTicker,
+  isSpotTicker,
+  marketOfSeries,
+  stripPerpSuffix,
+} from './market.ts';
+
+/** 三个上游 venue；只在切面内部出现，不构成第二份身份。 */
+const SPOT_VENUE = binanceVenue(SPOT_DATA_BASE);
+const FUTURES_VENUE = binanceFuturesVenue(FUTURES_BASE);
+const TESTNET_VENUE = binanceTestnetVenue(SPOT_TESTNET_BASE);
+const STREAMS = binanceStreams();
+
+/** 有 catalog / history / snapshot 的市场（COIN-M 没有公开 K 线）。 */
+const READABLE_MARKETS = [SPOT_MARKET, LINEAR_MARKET] as const;
+
+/** 执行 / 湖覆盖的市场。 */
+const ALL_MARKETS = [SPOT_MARKET, LINEAR_MARKET, INVERSE_MARKET] as const;
 
 /** Vela 周期 → 契约层周期。 */
 const RESOLUTION_OF: Readonly<Record<string, Resolution>> = Object.freeze({
@@ -58,12 +85,22 @@ const VELA_OF: Readonly<Record<string, string>> = Object.freeze(
   Object.fromEntries(Object.entries(RESOLUTION_OF).map(([vela, resolution]) => [resolution, vela])),
 );
 
+/** 周期 → Vela 的查表函数（stream driver 只认这个形状）。 */
+const velaOf = (timeframe: string): string | undefined => VELA_OF[timeframe];
+
 /** 这个 venue 能如实验证的周期。 */
 function resolutionsOf(venue: Venue): Resolution[] {
   return venue.timeframes.flatMap((vela) => {
     const resolution = RESOLUTION_OF[vela];
     return resolution === undefined ? [] : [resolution];
   });
+}
+
+/** 多个 venue 都支持的周期：合并切面只能声明交集，否则会投影出点不动的周期。 */
+function sharedResolutions(venues: readonly Venue[]): Resolution[] {
+  if (venues.length === 0) return [];
+  const lists = venues.map((venue) => resolutionsOf(venue));
+  return lists[0]!.filter((resolution) => lists.every((list) => list.includes(resolution)));
 }
 
 /** 旧 `FeedBar` → 契约层 `Bar`。 */
@@ -87,127 +124,181 @@ function toBar(bar: {
   } as never;
 }
 
-/** 历史切面：包一层旧 `request/parse`。 */
-function historyOf(venue: Venue): HistoryFacet {
+/** 市场 → 上游 venue。COIN-M 没有公开 K 线，走到这里说明调用方越过了 caps。 */
+function venueOfMarket(market: MarketKey): Venue {
+  if (market === LINEAR_MARKET) return FUTURES_VENUE;
+  if (market === SPOT_MARKET) return SPOT_VENUE;
+  throw new Error(`binance: ${market} 没有公开 K 线。`);
+}
+
+/** 行情面 ticker → 该市场的上游 symbol（只有线性永续需要摘 `.P`）。 */
+function symbolOfMarket(market: MarketKey, ticker: string): string {
+  return market === LINEAR_MARKET ? stripPerpSuffix(ticker) : ticker.trim();
+}
+
+/** 一页 K 线：两个 venue 共用同一套窗口裁剪，只有 `request/parse` 不同。 */
+async function readBars(venue: Venue, symbol: string, q: HistoryQuery, port: EgressPort): Promise<InvestBarPage> {
+  const vela = velaOf(q.series.timeframe);
+  if (vela === undefined) throw new Error(`binance 不支持周期 ${q.series.timeframe}。`);
+  if (venue.request === undefined || venue.parse === undefined) {
+    throw new Error(`binance venue ${venue.id} 没有 request/parse。`);
+  }
+  const limit = Math.max(1, q.limit ?? venue.maxLimit);
+  const request = venue.request({
+    ticker: symbol,
+    timeframe: vela,
+    from: q.from ?? 0,
+    to: q.to ?? 0,
+    limit,
+  });
+  const response = await port.fetchJson(request.url, request.init);
+  if (response.status < 200 || response.status >= 300) {
+    throw new Error(`Binance K 线接口返回 HTTP ${response.status}。`);
+  }
+  const from = q.from ?? 0;
+  const to = q.to ?? Number.MAX_SAFE_INTEGER;
+  const inside = venue.parse(response.body).filter((bar) => bar.time >= from && bar.time <= to);
+  const sliced = inside.length > limit ? inside.slice(inside.length - limit) : inside;
+  return { bars: sliced.map(toBar) };
+}
+
+/** 周期与 pageSize 只由实际参与读的 venue 决定（合并切面取交集与最小值）。 */
+function historyCapsOf(venues: readonly Venue[], markets: readonly MarketKey[]): HistoryFacet['caps'] {
   return {
-    caps: {
-      timeframes: resolutionsOf(venue),
-      pageSize: venue.maxLimit,
-      adjust: ['none'],
-      notCoveredStatus: venue.notCoveredStatus,
-    },
-    async fetch(q, port: EgressPort) {
-      const vela = VELA_OF[q.series.timeframe];
-      if (vela === undefined) throw new Error(`binance 不支持周期 ${q.series.timeframe}。`);
-      if (venue.request === undefined || venue.parse === undefined) {
-        throw new Error(`binance venue ${venue.id} 没有 request/parse。`);
-      }
-      const limit = Math.max(1, q.limit ?? venue.maxLimit);
-      const request = venue.request({
-        ticker: q.series.symbol,
-        timeframe: vela,
-        from: q.from ?? 0,
-        to: q.to ?? 0,
-        limit,
-      });
-      const response = await port.fetchJson(request.url, request.init);
-      if (response.status < 200 || response.status >= 300) {
-        throw new Error(`Binance K 线接口返回 HTTP ${response.status}。`);
-      }
-      const from = q.from ?? 0;
-      const to = q.to ?? Number.MAX_SAFE_INTEGER;
-      const inside = venue.parse(response.body).filter((bar) => bar.time >= from && bar.time <= to);
-      const sliced = inside.length > limit ? inside.slice(inside.length - limit) : inside;
-      return { bars: sliced.map(toBar) };
-    },
-    ...(venue.classifyError === undefined ? {} : { classifyError: venue.classifyError }),
+    markets,
+    timeframes: sharedResolutions(venues),
+    pageSize: Math.min(...venues.map((venue) => venue.maxLimit)),
+    adjust: ['none'],
+    notCoveredStatus: [400],
   };
 }
 
-/** 目录切面：包一层旧 `symbols`。 */
-function catalogOf(venue: Venue): CatalogFacet {
+/** 市场 → 市场键分派的 history 切面（`binance`）。 */
+function mergedHistory(): HistoryFacet {
   return {
-    caps: {},
-    async list(_market, port): Promise<readonly SymbolRow[]> {
-      if (venue.symbols === undefined) throw new Error(`binance venue ${venue.id} 没有 symbols。`);
-      const rows = await venue.symbols({ fetchJson: port.fetchJson });
-      return rows.map((row) => ({
-        ticker: row.ticker,
-        ...(row.description === undefined ? {} : { description: row.description }),
-        ...(row.type === undefined ? {} : { type: row.type }),
-        ...(row.mintick === undefined ? {} : { mintick: row.mintick }),
-      }));
+    caps: historyCapsOf([SPOT_VENUE, FUTURES_VENUE], READABLE_MARKETS),
+    async fetch(q, port) {
+      const market = marketOfSeries(q.series);
+      return readBars(venueOfMarket(market), symbolOfMarket(market, q.series.symbol), q, port);
     },
   };
 }
 
-/** 快照切面：旧 `venue.tickers` 的 request/parse 外面套一个出站端口。 */
-function snapshotOf(venue: Venue): SnapshotFacet | undefined {
+/** 单上游的 history 切面（测试网）。 */
+function venueHistory(venue: Venue): HistoryFacet {
+  return {
+    caps: historyCapsOf([venue], [SPOT_MARKET]),
+    async fetch(q, port) {
+      return readBars(venue, q.series.symbol.trim(), q, port);
+    },
+  };
+}
+
+/** 目录行：线性永续在行情面加 `.P`，其余原样。 */
+function catalogRowsOf(rows: readonly SymbolRow[], suffix: string): readonly SymbolRow[] {
+  if (suffix === '') return rows;
+  return rows.map((row) => ({ ...row, ticker: `${row.ticker}${suffix}` }));
+}
+
+/** 上游目录：`Venue` 的公开枚举面是 request/parse 两个函数（`symbols` 是可选捷径）。 */
+async function venueRows(venue: Venue, port: EgressPort): Promise<readonly SymbolRow[]> {
+  if (venue.symbols !== undefined) return venue.symbols({ fetchJson: port.fetchJson });
+  if (venue.symbolsRequest === undefined || venue.parseSymbols === undefined) {
+    throw new Error(`binance venue ${venue.id} 没有 symbols。`);
+  }
+  const request = venue.symbolsRequest();
+  const response = await port.fetchJson(request.url, request.init);
+  if (response.status < 200 || response.status >= 300) {
+    throw new Error(`Binance 目录接口返回 HTTP ${response.status}。`);
+  }
+  return venue.parseSymbols(response.body);
+}
+
+/** 目录切面：按 market 分派到对应的上游 `symbols`。 */
+function catalogOf(
+  venueOf: (market: MarketKey) => Venue,
+  markets: readonly MarketKey[],
+  suffixOf: (market: MarketKey) => string,
+): CatalogFacet {
+  return {
+    caps: { markets },
+    async list(market, port) {
+      const rows = await venueRows(venueOf(market), port);
+      return catalogRowsOf(rows, suffixOf(market));
+    },
+  };
+}
+
+/** 一份 `ticker/24hr` 快照。 */
+async function snapshotOfVenue(venue: Venue, port: EgressPort): Promise<readonly SnapshotTicker[]> {
   const tickers = venue.tickers;
-  if (tickers === undefined) return undefined;
+  if (tickers === undefined) throw new Error(`binance venue ${venue.id} 没有 tickers。`);
+  const request = tickers.request();
+  const response = await port.fetchJson(request.url, request.init);
+  if (response.status < 200 || response.status >= 300) {
+    throw new Error(`binance 快照 HTTP ${response.status}`);
+  }
+  return tickers.parse(response.body);
+}
+
+/** 合并快照：现货原样，USDⓈ-M 行加 `.P`（两个市场才都落得进唯一市场判定）。 */
+function mergedSnapshot(): SnapshotFacet {
   return {
-    caps: {},
+    caps: { markets: [...READABLE_MARKETS] },
     async read(port) {
-      const request = tickers.request();
-      const response = await port.fetchJson(request.url, request.init);
-      if (response.status < 200 || response.status >= 300) {
-        throw new Error(`binance 快照 HTTP ${response.status}`);
-      }
-      return { tickers: tickers.parse(response.body), asOf: Date.now() };
+      const [spot, usdm] = await Promise.all([
+        snapshotOfVenue(SPOT_VENUE, port),
+        snapshotOfVenue(FUTURES_VENUE, port),
+      ]);
+      return {
+        tickers: [
+          ...spot,
+          ...usdm.map((ticker) => ({ ...ticker, ticker: `${ticker.ticker}${PERP_SUFFIX}` })),
+        ],
+        asOf: Date.now(),
+      };
     },
   };
 }
 
-/** 推送切面：`connKey` 用 venue 级 public（组合流一条连接）。 */
-function streamOf(venueId: string): StreamFacet | undefined {
-  const stream = binanceStreams().find((one) => one.id === venueId);
-  if (stream === undefined) return undefined;
+/** 单上游快照（测试网）。 */
+function venueSnapshot(venue: Venue): SnapshotFacet {
+  return {
+    caps: { markets: [SPOT_MARKET] },
+    async read(port) {
+      return { tickers: await snapshotOfVenue(venue, port), asOf: Date.now() };
+    },
+  };
+}
+
+/** 合并推送：一条连接只装一个市场的频道，建连时按 ticker 挑上游。 */
+function mergedStream(): StreamFacet {
   return {
     caps: {
       channels: ['bars'],
+      markets: [...READABLE_MARKETS],
       unwatch: true,
-      connKey: () => `${venueId}#public`,
+      // 按 ticker 而不是 family:客户端订阅只带 venue 级 marketType，`.P` 是它
+      // 唯一能表达「USDⓈ-M」的信号。同一市场的 spec 才共享一条物理连接。
+      connKey: (spec) => `${SOURCE_IDS.main}:${marketOfSeries(spec.series)}#public`,
     },
-    connect: connectBinanceStream(stream, (timeframe) => VELA_OF[timeframe]),
+    connect: connectBinanceMarkets(
+      { [SPOT_MARKET]: STREAMS.spot, [LINEAR_MARKET]: STREAMS.futures },
+      velaOf,
+    ),
   };
 }
 
-/** 一个 manifest。 */
-function manifestOf(options: {
-  readonly id: string;
-  readonly display: { zh: string; en: string };
-  readonly description: { zh: string; en: string };
-  readonly assetClass: NonNullable<VenueManifest['assetClass']>;
-  readonly marketType: NonNullable<VenueManifest['marketType']>;
-  readonly order: number;
-  readonly venue: Venue;
-  readonly market: MarketDecl;
-  readonly defaultInstrument?: string;
-  readonly lake?: LakeFacet;
-  readonly execution?: ExecutionFacet;
-}): VenueManifest {
-  const stream = streamOf(options.id);
-  const snapshot = snapshotOf(options.venue);
+/** 测试网推送（独立上游、独立连接）。 */
+function testnetStream(): StreamFacet {
   return {
-    id: options.id,
-    display: options.display,
-    description: options.description,
-    assetClass: options.assetClass,
-    // Binance 是手工维护的已知源,允许进全局 symbol search / 动态分组。
-    dynamicScreen: true,
-    marketType: options.marketType,
-    order: options.order,
-    ...(options.defaultInstrument === undefined ? {} : { defaultInstrument: options.defaultInstrument }),
-    markets: [options.market],
-    facets: {
-      catalog: catalogOf(options.venue),
-      history: historyOf(options.venue),
-      ...(snapshot === undefined ? {} : { snapshot }),
-      detail: detailOf(),
-      ...(stream === undefined ? {} : { stream }),
-      ...(options.lake === undefined ? {} : { lake: options.lake }),
-      ...(options.execution === undefined ? {} : { execution: options.execution }),
+    caps: {
+      channels: ['bars'],
+      markets: [SPOT_MARKET],
+      unwatch: true,
+      connKey: () => `${SOURCE_IDS.testnet}#public`,
     },
+    connect: connectBinanceStream(STREAMS.testnet, velaOf),
   };
 }
 
@@ -225,126 +316,133 @@ function detailOf(): DetailFacet {
   };
 }
 
-/** 现货湖切面：spot klines 回填（此前驱动已实现但没有 manifest 引用）。 */
-function spotLake(): LakeFacet {
-  return {
-    caps: { markets: ['spot'], kinds: ['trade'], weightPerMinute: 1200 },
-    map: { venue: 'binance', marketType: 'spot', ticker: (ticker) => ticker.trim().toUpperCase() },
-    create(port) {
-      return createBinanceSpotLakeDriver(port.fetchJson as never);
-    },
-  };
+/** 湖里的读身份：ticker 大小写归一，线性永续先摘 `.P`。 */
+function lakeMap(marketType: string, ticker: (ticker: string) => string) {
+  return { venue: 'binance', marketType, ticker };
 }
 
-/** USDⓈ-M 的湖切面：v1 只迁 usdm；coinm 仍直接注册。 */
-function usdmLake(): LakeFacet {
-  return {
-    caps: { markets: ['linear-usdt'], kinds: ['trade'], weightPerMinute: 2400 },
-    map: { venue: 'binance', marketType: 'usdm', ticker: (ticker) => ticker.trim().toUpperCase() },
-    create(port) {
-      const bars = createBinanceUsdmDriver(port.fetchJson as never);
-      return {
-        id: 'binance',
-        marketTypes: ['usdm'],
-        kinds: ['trade'],
-        bars,
-        funding: createBinanceUsdmFunding(port.fetchJson as never),
-      };
-    },
-  };
-}
-
-/** COIN-M 的湖切面（只有采集驱动，没有公开 K 线）。 */
-function coinmLake(): LakeFacet {
+/** 合并湖切面：一个 manifest 三个驱动（spot / usdm / coinm）。 */
+function mergedLake(): LakeFacet {
   return {
     caps: {
-      markets: ['inverse-btc'],
+      markets: [...ALL_MARKETS],
       kinds: ['trade'],
-      weightPerMinute: 2400,
-      // coinm 只有采集驱动，没有公开 K 线：显式豁免 V7。
-      backfillOnly: true,
+      // 三个驱动各自的预算不同（现货 1200、两个衍生品 2400）；切面只声明最保守的
+      // 那个，避免把「一个驱动能打多少」误读成「整个切面能打多少」。
+      weightPerMinute: 1200,
+      // COIN-M 只有采集驱动，没有公开 K 线：只豁免这一个市场，现货与 USDⓈ-M
+      // 仍然必须能在 history 里读到。
+      backfillOnlyMarkets: [INVERSE_MARKET],
+    },
+    maps: {
+      [SPOT_MARKET]: lakeMap('spot', (ticker) => ticker.trim().toUpperCase()),
+      [LINEAR_MARKET]: lakeMap('usdm', (ticker) => stripPerpSuffix(ticker).toUpperCase()),
+      [INVERSE_MARKET]: lakeMap('coinm', (ticker) => ticker.trim().toUpperCase()),
     },
     create(port) {
-      const bars = createBinanceCoinmDriver(port.fetchJson as never);
-      return { id: bars.id, marketTypes: bars.marketTypes, kinds: bars.kinds, bars };
+      const http = port.fetchJson as never;
+      const spot = createBinanceSpotLakeDriver(http);
+      const usdmBars = createBinanceUsdmDriver(http);
+      const usdm = {
+        id: 'binance',
+        marketTypes: ['usdm'] as const,
+        kinds: ['trade'] as const,
+        bars: usdmBars,
+        funding: createBinanceUsdmFunding(http),
+      };
+      const coinmBars = createBinanceCoinmDriver(http);
+      const coinm = { id: coinmBars.id, marketTypes: coinmBars.marketTypes, kinds: coinmBars.kinds, bars: coinmBars };
+      return [spot, usdm, coinm];
     },
   };
 }
 
-/** 四个公开行情源的 manifest（顺序与旧注册一致）。 */
-export function binanceManifests(execution: {
-  readonly spot?: ExecutionFacet;
-  readonly futures?: ExecutionFacet;
-  readonly coinm?: ExecutionFacet;
-} = {}): readonly VenueManifest[] {
-  return [
-    manifestOf({
-      id: SOURCE_IDS.spot,
-      display: { zh: 'Binance 现货', en: 'Binance Spot' },
-      description: { zh: 'Binance USDT 现货公开行情', en: 'Binance USDT spot public data' },
-      assetClass: 'crypto',
-      marketType: 'spot',
-      order: 0,
-      venue: binanceVenue(SPOT_DATA_BASE),
-      market: {
+/** 一个身份 + 三个市场。 */
+function mainManifest(execution: ExecutionFacet | undefined): VenueManifest {
+  return {
+    id: SOURCE_IDS.main,
+    display: { zh: 'Binance', en: 'Binance' },
+    description: {
+      zh: 'Binance 现货与 USDⓈ-M / COIN-M 永续公开行情',
+      en: 'Binance spot and USDⓈ-M / COIN-M perpetual public data',
+    },
+    assetClass: 'crypto',
+    // Binance 是手工维护的已知源,允许进全局 symbol search / 动态分组。
+    dynamicScreen: true,
+    // 展示/筛选仍按现货写;市场轴由 markets[] 表达。
+    marketType: 'spot',
+    order: 0,
+    defaultMarket: SPOT_MARKET,
+    defaultInstrument: 'BINANCE:BTCUSDT',
+    // 核心尚未消费,先声明:旧的 `BINANCEFUTURES:` / `BINANCECOINM:` 存盘字符串
+    // 必须还能落到对应市场,而不是因为合并身份变成 not-covered。
+    legacyVenues: {
+      binancefutures: { market: LINEAR_MARKET, symbolSuffix: PERP_SUFFIX },
+      binancecoinm: { market: INVERSE_MARKET },
+    },
+    markets: [
+      {
         family: 'spot',
         display: { zh: '现货', en: 'Spot' },
-        symbols: { matches: () => true },
+        symbols: { matches: isSpotTicker },
       },
-      defaultInstrument: 'BINANCE:BTCUSDT',
-      lake: spotLake(),
-      ...(execution.spot === undefined ? {} : { execution: execution.spot }),
-    }),
-    manifestOf({
-      id: SOURCE_IDS.futures,
-      display: { zh: 'Binance 永续合约', en: 'Binance Perpetual' },
-      description: { zh: 'Binance USDⓈ-M 永续公开行情', en: 'Binance USDⓈ-M perpetual public data' },
-      assetClass: 'crypto',
-      marketType: 'perp',
-      order: 3,
-      venue: binanceFuturesVenue(FUTURES_BASE),
-      market: {
+      {
         family: 'perp',
         contract: { margin: 'linear', settle: 'USDT' },
         display: { zh: 'USDⓈ-M 永续', en: 'USDⓈ-M perpetual' },
-        symbols: { matches: () => true },
+        symbols: { matches: isPerpTicker },
       },
-      lake: usdmLake(),
-      ...(execution.futures === undefined ? {} : { execution: execution.futures }),
-    }),
-    {
-      id: 'binancecoinm',
-      display: { zh: 'Binance 币本位', en: 'Binance COIN-M' },
-      description: { zh: 'Binance COIN-M 永续公开行情', en: 'Binance COIN-M perpetual public data' },
-      assetClass: 'crypto',
-      marketType: 'perp',
-      order: 5,
-      markets: [{
+      {
         family: 'perp',
         contract: { margin: 'inverse', settle: 'BTC' },
         display: { zh: 'COIN-M 永续', en: 'COIN-M perpetual' },
-        symbols: { matches: () => true },
-      }],
-      facets: {
-        lake: coinmLake(),
-        ...(execution.coinm === undefined ? {} : { execution: execution.coinm }),
+        symbols: { matches: isInverseTicker },
       },
+    ],
+    facets: {
+      catalog: catalogOf(venueOfMarket, READABLE_MARKETS, (market) => (market === LINEAR_MARKET ? PERP_SUFFIX : '')),
+      history: mergedHistory(),
+      snapshot: mergedSnapshot(),
+      detail: detailOf(),
+      stream: mergedStream(),
+      lake: mergedLake(),
+      ...(execution === undefined ? {} : { execution }),
     },
-    manifestOf({
-      id: SOURCE_IDS.testnet,
-      display: { zh: 'Binance 测试网', en: 'Binance Testnet' },
-      description: { zh: 'Binance 现货测试网公开行情', en: 'Binance Spot Testnet public data' },
-      assetClass: 'crypto',
-      marketType: 'spot',
-      order: 4,
-      venue: binanceTestnetVenue(SPOT_TESTNET_BASE),
-      market: {
-        family: 'spot',
-        display: { zh: '测试网现货', en: 'Testnet spot' },
-        symbols: { matches: () => true },
-      },
-    }),
-  ];
+  };
+}
+
+/** 测试网：独立上游，保留独立身份。 */
+function testnetManifest(): VenueManifest {
+  return {
+    id: SOURCE_IDS.testnet,
+    display: { zh: 'Binance 测试网', en: 'Binance Testnet' },
+    description: { zh: 'Binance 现货测试网公开行情', en: 'Binance Spot Testnet public data' },
+    assetClass: 'crypto',
+    dynamicScreen: true,
+    marketType: 'spot',
+    order: 4,
+    markets: [{
+      family: 'spot',
+      display: { zh: '测试网现货', en: 'Testnet spot' },
+      symbols: { matches: isSpotTicker },
+    }],
+    facets: {
+      catalog: catalogOf(() => TESTNET_VENUE, [SPOT_MARKET], () => ''),
+      history: venueHistory(TESTNET_VENUE),
+      snapshot: venueSnapshot(TESTNET_VENUE),
+      detail: detailOf(),
+      stream: testnetStream(),
+    },
+  };
+}
+
+/**
+ * 两份公开行情 manifest：合并后的 `binance` 与独立的 `binance-testnet`。
+ * @param execution - 合并后的单份执行切面；测试网不参与。
+ * @returns 顺序稳定：主身份在前。
+ */
+export function binanceManifests(execution?: ExecutionFacet): readonly VenueManifest[] {
+  return [mainManifest(execution), testnetManifest()];
 }
 
 /** 契约周期 → Vela（测试/诊断用）。 */

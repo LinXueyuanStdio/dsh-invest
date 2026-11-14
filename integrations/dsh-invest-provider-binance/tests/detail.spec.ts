@@ -104,13 +104,18 @@ describe('binance depth provider', () => {
     expect(provider.label.en).not.toBe('');
   });
 
-  test('accepts 只认 Binance 交易对：venue + 报价后缀', () => {
+  test('accepts 只认 Binance 交易对：venue + 报价后缀；.P 指认 USDⓈ-M', () => {
     const provider = binanceDetailProvider();
     expect(provider.accepts({ venue: 'binance', ticker: 'BTCUSDT' })).toBe(true);
     expect(provider.accepts({ venue: 'binance', ticker: 'btcusdt' })).toBe(true);
-    expect(provider.accepts({ venue: 'binancefutures', ticker: 'ETHUSDT' })).toBe(true);
+    expect(provider.accepts({ venue: 'binance', ticker: 'BTCUSDT.P' })).toBe(true);
     expect(provider.accepts({ venue: 'binance-testnet', ticker: 'BTCUSDT' })).toBe(true);
     expect(provider.accepts({ venue: 'binance', ticker: 'ETHBTC' })).toBe(true);
+    // 旧 venue id 不再是身份；存盘字符串由 core 的 legacyVenues 迁移，迁移前不再认。
+    expect(provider.accepts({ venue: 'binancefutures', ticker: 'ETHUSDT' })).toBe(false);
+    // COIN-M 的详情面（dapi depth）本 provider 没有实现。
+    expect(provider.accepts({ venue: 'binance', ticker: 'BTCUSD_PERP' })).toBe(false);
+    expect(provider.accepts({ venue: 'binance-testnet', ticker: 'BTCUSDT.P' })).toBe(false);
     expect(provider.accepts({ venue: 'binance', ticker: 'AAPL' })).toBe(false);
     expect(provider.accepts({ venue: 'binance', ticker: '600519' })).toBe(false);
     expect(provider.accepts({ venue: 'binance', ticker: 'BTC/USDT' })).toBe(false);
@@ -203,10 +208,10 @@ describe('binance depth provider', () => {
     expect(result).toMatchObject({ ok: false, code: 'upstream-error', retryable: true });
   });
 
-  test('永续走 fapi 端点', async () => {
+  test('USDⓈ-M（.P）走 fapi 端点', async () => {
     const { ports, calls } = fakePorts(successReply);
     const result = await depthOf(binanceDetailProvider())(
-      query({ venue: 'binancefutures' }),
+      query({ venue: 'binance', ticker: 'BTCUSDT.P' }),
       ports,
     );
     expect(result.ok).toBe(true);

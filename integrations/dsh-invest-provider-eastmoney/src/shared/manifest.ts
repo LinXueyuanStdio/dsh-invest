@@ -1,14 +1,35 @@
 /**
- * 东方财富的 manifest：一个身份 + 两个切面。
+ * 东方财富的 manifest：一个身份 + 三个切面（catalog / history / detail）。
  *
- * 详情 provider 走 `ctx.invest.provideDetail`（跨 venue 的盘口/简况/资讯），不在 manifest 里。
+ * 详情切面原先走 `ctx.invest.provideDetail`（跨 venue），现在并进同一份 manifest：
+ * 它认的是**目标标的** `{ venue, symbol }`（CN 四家 venue 上的 A 股/场内基金），
+ * 而不是本 venue 自己的市场 —— 所以 `accepts` 仍按原 provider 的规则判断。
  *
  * @module dsh-invest-provider-eastmoney/shared/manifest
  */
 
-import type { VenueManifest } from 'dsh-invest';
+import type { DetailFacet, VenueManifest } from 'dsh-invest';
+import { eastmoneyDetailProvider } from '../host/detail.ts';
 import { eastmoneyCatalogFacet, eastmoneyHistoryFacet, eastmoneyMarkets } from '../host/facets.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
+
+/**
+ * 造东方财富的详情切面。
+ *
+ * 取数/解析全部留在 `host/detail.ts`；这里只做 manifest 要求的形状转换。
+ * @returns 声明 `news` / `profile` / `depth` 的详情切面。
+ */
+export function eastmoneyDetailFacet(): DetailFacet {
+  const provider = eastmoneyDetailProvider();
+  return {
+    caps: { sections: ['news', 'profile', 'depth'] },
+    priority: provider.priority ?? 100,
+    accepts: (ref) => provider.accepts({ venue: ref.venue, ticker: ref.symbol }),
+    news: (query, ports) => provider.news!(query, ports),
+    profile: (query, ports) => provider.profile!(query, ports),
+    depth: (query, ports) => provider.depth!(query, ports),
+  };
+}
 
 /**
  * 东方财富的注册项。
@@ -23,6 +44,10 @@ export function eastmoneyManifests(): readonly VenueManifest[] {
     marketType: 'stock',
     order: 20,
     markets: eastmoneyMarkets(),
-    facets: { catalog: eastmoneyCatalogFacet(), history: eastmoneyHistoryFacet() },
+    facets: {
+      catalog: eastmoneyCatalogFacet(),
+      history: eastmoneyHistoryFacet(),
+      detail: eastmoneyDetailFacet(),
+    },
   }];
 }

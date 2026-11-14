@@ -15,7 +15,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import type { DetailFetchJson, DetailPorts, DetailQuery, NewsItem } from 'dsh-invest';
 import { coindeskDetailProvider } from '../src/host/detail.ts';
-import { DETAIL_ID, DETAIL_LABEL, DETAIL_PRIORITY, FEED_URL } from '../src/shared/descriptor.ts';
+import { DETAIL_LABEL, DETAIL_PRIORITY, FEED_URL, VENUE_ID } from '../src/shared/descriptor.ts';
 
 const XML = readFileSync(new URL('./fixtures/coindesk-rss.xml', import.meta.url), 'utf8');
 const NOW = Date.parse('2026-11-06T12:00:00Z');
@@ -66,8 +66,9 @@ function firstOf(items: readonly NewsItem[]): NewsItem {
 describe('provider 形状', () => {
   test('id / label / priority,只提供 news', () => {
     const detail = provider();
-    expect(detail.id).toBe(DETAIL_ID);
-    expect(detail.id).toBe('coindesk:news');
+    // 核心把 manifest 的 detail 切面投影成 `<manifest.id>:detail`。
+    expect(detail.id).toBe(`${VENUE_ID}:detail`);
+    expect(detail.id).toBe('coindesk:detail');
     expect(detail.label).toEqual(DETAIL_LABEL);
     expect(detail.label).toEqual({ zh: 'CoinDesk', en: 'CoinDesk' });
     expect(detail.priority).toBe(DETAIL_PRIORITY);

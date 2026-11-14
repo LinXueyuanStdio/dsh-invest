@@ -34,9 +34,9 @@ import {
   API_BASE,
   API_KEY_HEADER,
   DEFAULT_API_KEY_ENV,
-  DETAIL_ID,
   DETAIL_LABEL,
   DETAIL_PRIORITY,
+  VENUE_ID,
 } from '../shared/descriptor.ts';
 import type { CoingeckoAuth } from './auth.ts';
 import {
@@ -244,7 +244,8 @@ export function coingeckoDetailProvider(options: CoingeckoDetailOptions = {}): D
   }
 
   return {
-    id: DETAIL_ID,
+    // 与核心的投影同名(`<manifest.id>:detail`),注册表里看到的就是这一份。
+    id: `${VENUE_ID}:detail`,
     label: DETAIL_LABEL,
     priority: DETAIL_PRIORITY,
     accepts: ({ venue, ticker }) => acceptsCryptoPair(venue, ticker),

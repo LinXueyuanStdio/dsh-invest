@@ -5,37 +5,44 @@
  * `connect(init) → ConnectionDriver`。这里把已有的 `url/subscribe/parse` 折成
  * 一个驱动：**建连一次、按频道增订/退订、把帧按频道映射回 spec.key**，重连仍归 Hub。
  *
+ * 合并身份后现货与 USDⓈ-M 是两个 origin，所以多一层「按市场挑上游」：
+ * Hub 用 `stream.caps.connKey` 把同一市场的 spec 分到一条连接，`connect` 只认那一个。
+ *
  * @module dsh-invest-provider-binance/host/stream-driver
  */
 
 import type {
   ConnectionDriver,
   ConnectionInit,
+  MarketKey,
   StreamFrame,
   StreamSpec,
 } from 'dsh-invest';
+import { marketOfSeries, stripPerpSuffix } from '../shared/market.ts';
 import type { BinanceStream } from './stream.ts';
 
 /** 契约层周期 → Vela 写法；没有映射时返回 undefined。 */
 export type VelaTimeframeOf = (timeframe: string) => string | undefined;
 
-/** 驱动的查询形状（channel/url/subscribe 只认这两个字段）。 */
-function queryOf(spec: StreamSpec, velaOf: VelaTimeframeOf): { ticker: string; timeframe: string } | undefined {
-  const timeframe = velaOf(spec.series.timeframe);
-  if (timeframe === undefined) return undefined;
-  return { ticker: spec.series.symbol, timeframe };
-}
-
 /**
  * 把一条 Binance 推送描述折成驱动工厂。
  * @param stream - `binanceStream()` 造出的描述。
  * @param velaOf - 契约周期 → Vela 周期。
+ * @param symbolOf - 行情面 ticker → 上游 symbol；合并后线性永续要在这里摘掉 `.P`。
  * @returns `connect(init)`。
  */
 export function connectBinanceStream(
   stream: BinanceStream,
   velaOf: VelaTimeframeOf,
+  symbolOf: (ticker: string) => string = (ticker) => ticker,
 ): (init: ConnectionInit) => Promise<ConnectionDriver> {
+  /** 驱动的查询形状（channel/url/subscribe 只认这两个字段）。 */
+  const queryOf = (spec: StreamSpec): { ticker: string; timeframe: string } | undefined => {
+    const timeframe = velaOf(spec.series.timeframe);
+    if (timeframe === undefined) return undefined;
+    return { ticker: symbolOf(spec.series.symbol), timeframe };
+  };
+
   return async (init) => {
     if (init.openSocket === undefined) {
       throw new Error('binance: 宿主没有提供 WebSocket 端口（ConnectionInit.openSocket）');
@@ -46,7 +53,7 @@ export function connectBinanceStream(
     const channelToKey = new Map<string, string>();
 
     const channelOf = (spec: StreamSpec): string | undefined => {
-      const query = queryOf(spec, velaOf);
+      const query = queryOf(spec);
       if (query === undefined) return undefined;
       return stream.batch?.channel(query) ?? stream.url(query)?.split('/').pop();
     };
@@ -62,7 +69,7 @@ export function connectBinanceStream(
 
     const url = stream.batch !== undefined
       ? stream.batch.url(initialChannels)
-      : (init.specs[0] === undefined ? undefined : stream.url(queryOf(init.specs[0], velaOf) ?? { ticker: '', timeframe: '' }));
+      : (init.specs[0] === undefined ? undefined : stream.url(queryOf(init.specs[0]) ?? { ticker: '', timeframe: '' }));
     if (url === undefined) {
       throw new Error(`binance: venue ${stream.id} 的推送频道拼不出来`);
     }
@@ -164,5 +171,32 @@ export function connectBinanceStream(
         socket.close();
       },
     };
+  };
+}
+
+/**
+ * 合并身份的驱动：一条连接只装一个市场的 spec，建连前按市场挑现货 / USDⓈ-M 上游。
+ *
+ * `connKey` 已经按市场分组，所以这里拿到混合市场就是接线错误 —— 明确抛错，
+ * 而不是把 USDⓈ-M 的频道拼到现货 origin 上（那会静默订到不存在的流）。
+ * @param streams - 市场 → 上游推送描述。
+ * @param velaOf - 契约周期 → Vela 周期。
+ * @returns `connect(init)`。
+ */
+export function connectBinanceMarkets(
+  streams: Readonly<Record<MarketKey, BinanceStream>>,
+  velaOf: VelaTimeframeOf,
+): (init: ConnectionInit) => Promise<ConnectionDriver> {
+  return async (init) => {
+    const markets = new Set(init.specs.map((spec) => marketOfSeries(spec.series)));
+    if (markets.size !== 1) {
+      throw new Error(`binance: 一条连接只能装一个市场的频道（收到 ${[...markets].join(' / ') || '空'}）`);
+    }
+    const market = [...markets][0]!;
+    const stream = streams[market];
+    if (stream === undefined) {
+      throw new Error(`binance: 市场 ${market} 没有推送上游`);
+    }
+    return connectBinanceStream(stream, velaOf, stripPerpSuffix)(init);
   };
 }

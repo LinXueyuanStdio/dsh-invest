@@ -2,8 +2,9 @@
  * Binance 盘口 provider：给「标的详情」的 `depth` tab 供现货 / USDⓈ-M 永续五档。
  *
  * Binance 的 `depth` 只有买卖档，没有最新价、昨收或数据点时间；快照统计来自
- * `ticker/24hr`。两个请求都只认 `ports.fetchJson`，端点按 venue 分：
- * `binance` 走现货公共数据镜像，`binancefutures` 走 fapi，`binance-testnet` 走测试网。
+ * `ticker/24hr`。两个请求都只认 `ports.fetchJson`，端点按 venue + ticker 分：
+ * `binance` 的现货 ticker 走现货公共数据镜像，带 `.P` 的走 fapi；
+ * `binance-testnet` 走测试网。
  *
  * 这里**只**实现 `depth`。加密没有公司 F10，`profile` 留空态；也不拿 24h 行情
  * 编一份「币种资料」—— 面板的 `not-covered` 才是正确答案。
@@ -32,6 +33,7 @@ import type {
   ProfileSection,
 } from 'dsh-invest';
 import { FUTURES_BASE, SPOT_DATA_BASE, SPOT_TESTNET_BASE } from '../shared/descriptor.ts';
+import { isPerpTicker, stripPerpSuffix } from '../shared/market.ts';
 
 /** 注册表 id（`<plugin>:<local>`）。 */
 export const BINANCE_DETAIL_ID = 'binance:market';
@@ -69,9 +71,37 @@ interface Endpoints {
  */
 const ENDPOINTS = new Map<string, Endpoints>([
   [ 'binance', { base: SPOT_DATA_BASE, depth: '/api/v3/depth', ticker: '/api/v3/ticker/24hr', ws: 'wss://stream.binance.com:9443' } ],
-  [ 'binancefutures', { base: FUTURES_BASE, depth: '/fapi/v1/depth', ticker: '/fapi/v1/ticker/24hr', ws: 'wss://fstream.binance.com' } ],
   [ 'binance-testnet', { base: SPOT_TESTNET_BASE, depth: '/api/v3/depth', ticker: '/api/v3/ticker/24hr', ws: 'wss://stream.testnet.binance.vision' } ],
 ]);
+
+/** USDⓈ-M 端点：合并身份后仍由 `binance` 名下经 `.P` 后缀指认。 */
+const FUTURES_ENDPOINTS: Endpoints = {
+  base: FUTURES_BASE,
+  depth: '/fapi/v1/depth',
+  ticker: '/fapi/v1/ticker/24hr',
+  ws: 'wss://fstream.binance.com',
+};
+
+/**
+ * 这次详情请求打哪一侧的端点。
+ *
+ * 详情只有 `venue + ticker`，没有市场轴；合并身份后 `.P` 是 USDⓈ-M 的唯一信号，
+ * 与 `Venue.bars` 的唯一市场判定同一套写法。摘掉后缀后再交给上游。
+ * @param venue - manifest id（`binance` / `binance-testnet`）。
+ * @param rawTicker - 行情面 ticker。
+ * @returns 端点与上游 symbol；认不出时 undefined。
+ */
+function endpointsOf(venue: string, rawTicker: string): { endpoints: Endpoints; symbol: string } | undefined {
+  const ticker = rawTicker.trim();
+  const perp = isPerpTicker(ticker);
+  // USDⓈ-M 后缀只属于线上 `binance`；测试网没有永续行情，别把 .P 当成现货符号。
+  if (perp && venue !== 'binance') return undefined;
+  const symbol = binanceSymbolOf(perp ? stripPerpSuffix(ticker) : ticker);
+  if (symbol === undefined) return undefined;
+  if (perp) return { endpoints: FUTURES_ENDPOINTS, symbol };
+  const endpoints = ENDPOINTS.get(venue);
+  return endpoints === undefined ? undefined : { endpoints, symbol };
+}
 
 /**
  * Binance 的报价资产。
@@ -616,10 +646,11 @@ export function binanceDetailProvider(): DetailProvider {
     id: BINANCE_DETAIL_ID,
     label: { zh: 'Binance', en: 'Binance' },
     priority: 100,
-    accepts: ({ venue, ticker }) => ENDPOINTS.has(venue) && binanceSymbolOf(ticker) !== undefined,
+    accepts: ({ venue, ticker }) => endpointsOf(venue, ticker) !== undefined,
     async profile(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<ProfileDocument>> {
-      const endpoints = ENDPOINTS.get(query.venue);
-      const symbol = binanceSymbolOf(query.ticker);
+      const resolved = endpointsOf(query.venue, query.ticker);
+      const endpoints = resolved?.endpoints;
+      const symbol = resolved?.symbol;
       if (endpoints === undefined || symbol === undefined) {
         return { ok: false, code: 'not-covered', message: say(query.locale, 'Binance 不认这个交易对。', 'Binance does not know this pair.') };
       }
@@ -691,8 +722,9 @@ export function binanceDetailProvider(): DetailProvider {
       onResult: (result: DetailResult<unknown>) => void,
     ): Promise<DetailLive | undefined> {
       if (section !== 'depth') return undefined;
-      const endpoints = ENDPOINTS.get(query.venue);
-      const symbol = binanceSymbolOf(query.ticker);
+      const resolved = endpointsOf(query.venue, query.ticker);
+      const endpoints = resolved?.endpoints;
+      const symbol = resolved?.symbol;
       if (endpoints === undefined || symbol === undefined) return undefined;
       let ticker: BinanceTickerFields | undefined;
       // 先补一次 24h 快照：WS 只给档位，没有最新价/涨跌。读失败不阻断推送。
@@ -727,8 +759,9 @@ export function binanceDetailProvider(): DetailProvider {
       };
     },
     async depth(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<DepthSnapshot>> {
-      const endpoints = ENDPOINTS.get(query.venue);
-      const symbol = binanceSymbolOf(query.ticker);
+      const resolved = endpointsOf(query.venue, query.ticker);
+      const endpoints = resolved?.endpoints;
+      const symbol = resolved?.symbol;
       if (endpoints === undefined || symbol === undefined) {
         return {
           ok: false,

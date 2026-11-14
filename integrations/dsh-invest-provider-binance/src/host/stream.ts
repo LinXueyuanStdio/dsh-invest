@@ -154,11 +154,21 @@ function nextControlId(): number {
   return controlId;
 }
 
-/** 三个 Binance venue 的推送描述。 */
-export function binanceStreams(): BinanceStream[] {
-  return [
-    binanceStream('binance', 'wss://data-stream.binance.vision'),
-    binanceStream('binance-testnet', 'wss://stream.testnet.binance.vision'),
-    binanceStream('binancefutures', 'wss://fstream.binance.com'),
-  ];
+/**
+ * 三个上游的推送描述。
+ *
+ * 现货与 USDⓈ-M 属于同一个 `binance` 身份，但仍是两个 WebSocket origin；
+ * 合并切面按市场挑其中一个。`id` 只是连接标签（错误信息里指认是哪一侧），
+ * 不是 venue id。
+ */
+export function binanceStreams(): {
+  readonly spot: BinanceStream;
+  readonly futures: BinanceStream;
+  readonly testnet: BinanceStream;
+} {
+  return {
+    spot: binanceStream('binance', 'wss://data-stream.binance.vision'),
+    futures: binanceStream('binance-usdm', 'wss://fstream.binance.com'),
+    testnet: binanceStream('binance-testnet', 'wss://stream.testnet.binance.vision'),
+  };
 }

@@ -1,13 +1,12 @@
-/** 入口：行情源走静态 invest，详情 provider 走动态注入且可缺席。 */
+/** 入口：行情与详情都在同一份 manifest 里，走静态 invest 注入。 */
 
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { InvestHostCtx, VenueManifest } from 'dsh-invest';
 import { apply, inject, name } from '../src/index.ts';
 
 describe('apply', () => {
-  it('向 invest 注册 eastmoney 与详情 provider', () => {
+  it('向 invest 注册一份同时带 history 与 detail 的 eastmoney manifest', () => {
     const manifests: VenueManifest[] = [];
-    const details: Array<{ readonly id: string }> = [];
     const disposers: Array<() => void> = [];
     const ctx = {
       effect(run: () => (() => void) | void) {
@@ -19,10 +18,6 @@ describe('apply', () => {
           manifests.push(...batch);
           return () => { manifests.splice(0, manifests.length); };
         },
-        provideDetail(provider: { readonly id: string }) {
-          details.push(provider);
-          return () => { details.splice(details.indexOf(provider), 1); };
-        },
       },
     } as unknown as InvestHostCtx;
 
@@ -31,30 +26,41 @@ describe('apply', () => {
     apply(ctx);
 
     expect(manifests).toHaveLength(1);
-    expect(manifests[0]!.id).toBe('eastmoney');
-    expect(Object.keys(manifests[0]!.facets).sort()).toEqual(['catalog', 'history']);
-    expect(details.map((one) => one.id)).toEqual(['eastmoney:stock']);
+    const manifest = manifests[0]!;
+    expect(manifest.id).toBe('eastmoney');
+    expect(Object.keys(manifest.facets).sort()).toEqual(['catalog', 'detail', 'history']);
+    expect(manifest.markets.length).toBeGreaterThan(0);
+
+    const detail = manifest.facets.detail!;
+    expect(detail.caps.sections).toEqual(['news', 'profile', 'depth']);
+    expect(detail.priority).toBe(100);
+    expect(typeof detail.news).toBe('function');
+    expect(typeof detail.profile).toBe('function');
+    expect(typeof detail.depth).toBe('function');
 
     for (const dispose of disposers) dispose();
     expect(manifests).toEqual([]);
-    expect(details).toEqual([]);
   });
 
-  it('详情 provider 注册失败时不拖垮 manifest', () => {
+  it('详情切面的 accepts 认 CN 四家 venue,不认其它 venue', () => {
     const manifests: VenueManifest[] = [];
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const ctx = {
-      effect(callback: () => (() => void) | void) { callback(); },
+      effect(run: () => (() => void) | void) { run(); },
       invest: {
         provideVenues(batch: readonly VenueManifest[]) {
           manifests.push(...batch);
           return () => {};
         },
-        provideDetail() { throw new Error('duplicate detail'); },
       },
     } as unknown as InvestHostCtx;
-    expect(() => apply(ctx)).not.toThrow();
-    expect(manifests).toHaveLength(1);
-    expect(warn).toHaveBeenCalled();
+    apply(ctx);
+
+    const detail = manifests[0]!.facets.detail!;
+    expect(detail.accepts({ venue: 'sse', symbol: '510050' })).toBe(true);
+    expect(detail.accepts({ venue: 'szse', symbol: '159915' })).toBe(true);
+    expect(detail.accepts({ venue: 'eastmoney', symbol: '510300' })).toBe(true);
+    expect(detail.accepts({ venue: 'tencent', symbol: '600519' })).toBe(true);
+    expect(detail.accepts({ venue: 'binance', symbol: '510050' })).toBe(false);
+    expect(detail.accepts({ venue: 'fmp', symbol: 'AAPL' })).toBe(false);
   });
 });

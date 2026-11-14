@@ -7,8 +7,20 @@
  * @module dsh-invest-provider-theblock/shared/descriptor
  */
 
-/** 注册表 id(`<plugin>:<local>`)。 */
-export const PROVIDER_ID = 'theblock:news';
+/**
+ * venue / manifest id。
+ *
+ * 资讯源没有市场轴(同一份 RSS 服务所有加密 venue),所以它是一份 `markets: []`
+ * 的 detail-only manifest。manifest id 不能带冒号 —— 冒号留给
+ * `<manifest.id>:detail` 的 provider 投影。
+ */
+export const VENUE_ID = 'theblock';
+
+/** manifest 的一句话说明(设置页的插件数据源列表读它)。 */
+export const VENUE_DESCRIPTION = {
+  zh: 'The Block 全站加密资讯(RSS),按标题里的币种过滤',
+  en: 'The Block site-wide crypto news (RSS), filtered by the coin named in the headline',
+} as const;
 
 /** 插件的 loader 名(诊断/日志前缀都用它)。 */
 export const PLUGIN_NAME = 'dsh-invest-provider-theblock';

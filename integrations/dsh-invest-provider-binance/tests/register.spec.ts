@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { InvestHostCtx, VenueManifest } from 'dsh-invest';
+import type { ExecutorScope, InvestHostCtx, VenueManifest } from 'dsh-invest';
 import { apply, name } from '../src/index.ts';
 
 type InjectedCtxLike = {
@@ -59,111 +59,128 @@ function host() {
   return { ctx, manifests, sources, executors, exchanges, lake, details, deps, disposers };
 }
 
+/** 执行器工厂只用到 `now` 与按需解析的 `egress`。 */
+const scope = {
+  root: '/tmp/ws',
+  now: () => 1_700_000_000_000,
+  egress: async () => async () => ({ ok: true, status: 200, json: async () => ({}) }),
+} as unknown as ExecutorScope;
+
 describe('apply', () => {
   it('插件名与宿主 loader 的诊断名一致', () => {
     expect(name).toBe('dsh-invest-provider-binance');
   });
 
-  it('三条行情源以 manifest 注册，其余四个面仍注册', () => {
-    const { ctx, manifests, executors, exchanges, lake, details, deps } = host();
+  it('只注册两份 manifest，七个面都随 manifest 走', () => {
+    const { ctx, manifests, executors, exchanges, lake, details } = host();
     apply(ctx);
 
-    expect(manifests.map((one) => one.id)).toEqual(['binance', 'binancefutures', 'binancecoinm', 'binance-testnet']);
-    for (const manifest of manifests.filter((one) => one.id !== 'binancecoinm')) {
-      expect(manifest.facets.catalog).toBeDefined();
-      expect(manifest.facets.history).toBeDefined();
-      expect(manifest.facets.stream).toBeDefined();
+    expect(manifests.map((one) => one.id)).toEqual(['binance', 'binance-testnet']);
+    const main = manifests.find((one) => one.id === 'binance')!;
+    for (const facet of ['catalog', 'history', 'snapshot', 'stream', 'detail', 'lake', 'execution'] as const) {
+      expect(main.facets[facet], facet).toBeDefined();
     }
+    const testnet = manifests.find((one) => one.id === 'binance-testnet')!;
+    expect(testnet.facets.execution).toBeUndefined();
+    expect(testnet.facets.lake).toBeUndefined();
 
     // 执行器、adapter、湖、详情全部随 manifest；旧表不再有直注册。
     expect(executors.entries).toEqual([]);
     expect(exchanges.entries).toEqual([]);
     expect(lake.entries).toEqual([]);
-    const spotManifest = manifests.find((one) => one.id === 'binance')!;
-    expect(spotManifest.facets.execution!.caps.modes).toEqual(['paper', 'testnet', 'live']);
-    expect(spotManifest.facets.execution!.credential).toEqual(spotManifest.facets.execution!.adapter!.credentialFields);
-    expect(spotManifest.facets.execution!.adapter?.id).toBe('binance');
-    expect(spotManifest.facets.execution!.adapter?.executorIds).toEqual([
+    expect(details.entries).toEqual([]);
+    expect(manifests.find((one) => one.id === 'binance')!.facets.detail!.caps.sections)
+      .toEqual(['depth', 'news', 'profile']);
+  });
+
+  it('单份执行切面：按市场分派，adapter 声明会创建的每一条 id', () => {
+    const { ctx, manifests } = host();
+    apply(ctx);
+    const execution = manifests.find((one) => one.id === 'binance')!.facets.execution!;
+
+    expect(execution.perMarket).toBe(true);
+    expect(execution.caps).toMatchObject({
+      markets: ['spot', 'linear-usdt', 'inverse-btc'],
+      modes: ['paper', 'testnet', 'live'],
+      methods: ['createOrder', 'cancelOrder', 'fetchBalance', 'fetchPositions'],
+    });
+    expect(execution.executorId!('paper', 'spot')).toBe('paper:binance:spot');
+    expect(execution.executorId!('testnet', 'linear-usdt')).toBe('testnet:binance:usdm');
+    expect(execution.executorId!('live', 'inverse-btc')).toBe('live:binance:coinm');
+    expect(execution.modesFor!('spot')).toEqual(['paper', 'testnet', 'live']);
+    expect(execution.modesFor!('linear-usdt')).toEqual(['paper', 'testnet', 'live']);
+    expect(execution.modesFor!('inverse-btc')).toEqual(['testnet', 'live']);
+
+    const adapter = execution.adapter!;
+    expect(adapter.id).toBe('binance');
+    expect(execution.credential).toEqual(adapter.credentialFields);
+    expect(adapter.executorIds).toEqual([
       'paper:binance:spot', 'paper:binance:usdm',
       'testnet:binance:spot', 'testnet:binance:usdm', 'testnet:binance:coinm',
       'live:binance:spot', 'live:binance:usdm', 'live:binance:coinm',
     ]);
-    // adapter 与 manifest 不能再漂移：每个切面声明的 mode 都必须有一条 executorId。
-    for (const manifest of manifests) {
-      const execution = manifest.facets.execution;
-      if (execution === undefined || execution.adapter === undefined) continue;
-      for (const mode of execution.caps.modes) {
-        const expected = execution.executorId?.(mode, execution.caps.markets[0]!) ?? `${mode}:${manifest.id}:${execution.caps.markets[0]}`;
-        expect(execution.adapter.executorIds).toContain(expected);
+    // 投影出来的每一条（按 modesFor 收窄，不是 caps.modes × caps.markets 的笛卡尔积）
+    // 都必须在 adapter 里声明。
+    for (const market of execution.caps.markets) {
+      for (const mode of execution.modesFor!(market)) {
+        expect(adapter.executorIds).toContain(execution.executorId!(mode, market));
       }
     }
-
-    expect(spotManifest.facets.lake!.caps).toMatchObject({ markets: ['spot'], kinds: ['trade'] });
-    const futuresManifest = manifests.find((one) => one.id === 'binancefutures')!;
-    expect(futuresManifest.facets.lake!.caps).toMatchObject({ markets: ['linear-usdt'], kinds: ['trade'] });
-    const coinmManifest = manifests.find((one) => one.id === 'binancecoinm')!;
-    expect(coinmManifest.facets.lake!.caps).toMatchObject({ markets: ['inverse-btc'], kinds: ['trade'] });
-    expect(coinmManifest.facets.execution!.caps.markets).toEqual(['inverse-btc']);
-
-    // 详情随 manifest 注册；旧 details 表不再有直注册。
-    expect(deps).not.toContainEqual(['investDetails']);
-    expect(details.entries).toEqual([]);
-    const spotFacet = manifests.find((one) => one.id === 'binance')!.facets.detail!;
-    expect(spotFacet.caps.sections).toEqual(['depth', 'news', 'profile']);
-    expect(spotFacet.depth).toBeTypeOf('function');
-    expect(spotFacet.live).toBeTypeOf('function');
+    expect(adapter.executorIds).not.toContain('paper:binance:coinm');
   });
 
-  it('工厂真的能造出执行器与湖驱动(出站面按调用点解析)', async () => {
-    const { ctx, manifests, executors, lake } = host();
+  it('createIn 分派到现货 / USDⓈ-M / COIN-M；coinm 没有 paper', () => {
+    const { ctx, manifests } = host();
     apply(ctx);
+    const execution = manifests.find((one) => one.id === 'binance')!.facets.execution!;
 
-    const scope = {
-      root: '/tmp/ws',
-      now: () => 1_700_000_000_000,
-      egress: async () => async () => ({ ok: true, status: 200, json: async () => ({}) }),
-    };
-    const spotFacet = manifests.find((one) => one.id === 'binance')!.facets.execution!;
-    const futuresFacet = manifests.find((one) => one.id === 'binancefutures')!.facets.execution!;
-    const paperSpot = spotFacet.create!('paper', scope as never);
+    const paperSpot = execution.createIn!('paper', 'spot', scope);
     expect(paperSpot.id).toBe('paper:binance:spot');
     expect(paperSpot.mode).toBe('paper');
     expect(paperSpot.market).toBe('spot');
-    const paperPerp = futuresFacet.create!('paper', scope as never);
+    expect(paperSpot.venue).toBe('binance');
+
+    const paperPerp = execution.createIn!('paper', 'linear-usdt', scope);
     expect(paperPerp.id).toBe('paper:binance:usdm');
     expect(paperPerp.mode).toBe('paper');
     expect(paperPerp.market).toBe('perp');
     expect(paperPerp.snapshot).toBeTypeOf('function');
 
-    const spot = spotFacet.create!('testnet', scope as never);
+    const spot = execution.createIn!('testnet', 'spot', scope);
     expect(spot.id).toBe('testnet:binance:spot');
-    const futures = futuresFacet.create!('testnet', scope as never);
+    expect(spot.venue).toBe('binance');
+    const futures = execution.createIn!('testnet', 'linear-usdt', scope);
     expect(futures.id).toBe('testnet:binance:usdm');
-    const coinmFacet = manifests.find((one) => one.id === 'binancecoinm')!.facets.execution!;
-    const coinm = coinmFacet.create!('testnet', scope as never);
+    expect(futures.venue).toBe('binance');
+    const coinm = execution.createIn!('testnet', 'inverse-btc', scope);
     expect(coinm.id).toBe('testnet:binance:coinm');
     expect(coinm.mode).toBe('testnet');
     expect(coinm.modes).toEqual(['testnet']);
-    expect(coinm.venue).toBe('binancecoinm');
+    expect(coinm.venue).toBe('binance');
     expect(coinm.market).toBe('perp');
-    const liveCoinm = coinmFacet.create!('live', scope as never);
+    const liveCoinm = execution.createIn!('live', 'inverse-btc', scope);
     expect(liveCoinm.id).toBe('live:binance:coinm');
     expect(liveCoinm.mode).toBe('live');
-    expect(liveCoinm.modes).toEqual(['live']);
 
-    const coinmCreated = coinmFacet.caps.markets.length > 0
-      ? manifests.find((one) => one.id === 'binancecoinm')!.facets.lake!.create({ fetchJson: async () => ({ status: 200, body: { symbols: [] } }) })
-      : undefined;
-    const coinmDriver = Array.isArray(coinmCreated) ? coinmCreated[0]! : coinmCreated!;
-    expect(coinmDriver.id).toBe('binance');
-    expect(coinmDriver.marketTypes).toEqual(['coinm']);
-    const futuresManifest = manifests.find((one) => one.id === 'binancefutures')!;
-    const created = futuresManifest.facets.lake!.create({ fetchJson: async () => ({ status: 200, body: { symbols: [] } }) });
-    const usdm = Array.isArray(created) ? created[0]! : created;
-    expect(usdm.marketTypes).toEqual(['usdm']);
+    expect(() => execution.createIn!('paper', 'inverse-btc', scope)).toThrow(/COIN-M/);
   });
 
-  it('卸载时 manifest 与其余四个面的注册都被撤销', () => {
+  it('湖切面一个 create 返回 spot / usdm / coinm 三个驱动', () => {
+    const { ctx, manifests } = host();
+    apply(ctx);
+    const lake = manifests.find((one) => one.id === 'binance')!.facets.lake!;
+    expect(lake.caps).toMatchObject({
+      markets: ['spot', 'linear-usdt', 'inverse-btc'],
+      kinds: ['trade'],
+      backfillOnlyMarkets: ['inverse-btc'],
+    });
+    const created = lake.create({ fetchJson: async () => ({ status: 200, body: { symbols: [] } }) });
+    const drivers = Array.isArray(created) ? created : [created];
+    expect(drivers.map((driver) => driver.marketTypes)).toEqual([['spot'], ['usdm'], ['coinm']]);
+    expect(drivers.every((driver) => driver.id === 'binance')).toBe(true);
+  });
+
+  it('卸载时 manifest 的注册被撤销', () => {
     const { ctx, manifests, sources, executors, exchanges, lake, details, disposers } = host();
     apply(ctx);
     for (const dispose of disposers) dispose();

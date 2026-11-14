@@ -1,8 +1,9 @@
 /**
  * 宿主半入口:把 CoinDesk 的通用加密资讯注册进核心的微内核。
  *
- * 本包只有一面:`detail 切面`(详情面板的 `news` tab)。它不注册行情 venue、
- * 不注册湖驱动、也不需要浏览器半 —— CoinDesk 只提供新闻。
+ * 本包只有一面:`detail 切面`(详情面板的 `news` tab),登记为 detail-only
+ * manifest `coindesk`(投影成 `coindesk:detail`)。它不注册行情 venue、不注册
+ * 湖驱动、也不需要浏览器半 —— CoinDesk 只提供新闻。
  *
  * 本模块**不** value-import 核心,也不被核心 import —— 两侧只共享类型契约。
  * 缺了这个包,加密标的的资讯会由 Binance 公告 / The Block 提供;装上它之后,
@@ -12,8 +13,8 @@
  */
 
 import type { InvestHostCtx } from 'dsh-invest';
-import { coindeskDetailProvider } from './host/detail.ts';
-import { PLUGIN_NAME } from './shared/descriptor.ts';
+import { LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
+import { coindeskManifest } from './shared/manifest.ts';
 
 /** 插件名(宿主 loader 诊断用)。 */
 export const name = PLUGIN_NAME;
@@ -29,6 +30,10 @@ export const inject = ['invest'];
  * @param ctx - 宿主插件 context。
  */
 export function apply(ctx: InvestHostCtx): void {
-  const provider = coindeskDetailProvider();
-  ctx.effect(() => ctx.invest.provideDetail(provider), 'coindesk:detail');
+  const manifest = coindeskManifest();
+  try {
+    ctx.effect(() => ctx.invest.provideVenue(manifest), 'coindesk:detail');
+  } catch (error) {
+    console.warn(`${LOG_PREFIX} 详情切面注册失败:${error instanceof Error ? error.message : String(error)}`);
+  }
 }

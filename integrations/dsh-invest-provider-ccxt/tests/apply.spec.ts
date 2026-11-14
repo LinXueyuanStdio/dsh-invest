@@ -177,12 +177,12 @@ describe('applyWith', () => {
     });
     expect(details).toEqual([]);
     const detailOf = (id: string) => manifests.find((manifest) => manifest.id === id)?.facets.detail;
-    expect(detailOf('coinbase')?.accepts({ venue: 'coinbase', family: 'spot', symbol: 'BTC-USD' })).toBe(true);
+    expect(detailOf('coinbase')?.accepts({ venue: 'coinbase', symbol: 'BTC-USD' })).toBe(true);
     expect(detailOf('gate')).toBeUndefined();
     await flush();
-    expect(detailOf('gate')?.accepts({ venue: 'gate', family: 'spot', symbol: 'BTC/USDT' })).toBe(true);
-    expect(detailOf('mexc')?.accepts({ venue: 'mexc', family: 'spot', symbol: 'ETH/USDT' })).toBe(true);
-    expect(detailOf('coinbase')?.accepts({ venue: 'tencent', family: 'stock', symbol: '600519' })).toBe(false);
+    expect(detailOf('gate')?.accepts({ venue: 'gate', symbol: 'BTC/USDT' })).toBe(true);
+    expect(detailOf('mexc')?.accepts({ venue: 'mexc', symbol: 'ETH/USDT' })).toBe(true);
+    expect(detailOf('coinbase')?.accepts({ venue: 'tencent', symbol: '600519' })).toBe(false);
   });
 
   it('可表达的长尾走 manifest；不支持 OHLCV 的留在旧表且周期为空', async () => {

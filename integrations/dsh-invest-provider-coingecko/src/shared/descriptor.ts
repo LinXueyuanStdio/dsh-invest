@@ -6,11 +6,23 @@
  * @module dsh-invest-provider-coingecko/shared/descriptor
  */
 
-/** 注册表 / 面板「来源」处的 provider id。必须是 `<plugin>:<local>`。 */
-export const DETAIL_ID = 'coingecko:profile';
+/**
+ * venue / manifest id。
+ *
+ * 币种资料服务的是「任意加密 venue 上的这个币」,没有自己的市场轴,所以它是一份
+ * `markets: []` 的 detail-only manifest。manifest id 不能带冒号(冒号留给
+ * `<manifest.id>:detail` 的 provider 投影)。
+ */
+export const VENUE_ID = 'coingecko';
 
-/** 详情 provider 的展示名(双语)。 */
+/** 详情 provider 的展示名(双语);manifest 的 display 也用它。 */
 export const DETAIL_LABEL = { zh: 'CoinGecko', en: 'CoinGecko' } as const;
+
+/** manifest 的一句话说明(设置页的插件数据源列表读它)。 */
+export const VENUE_DESCRIPTION = {
+  zh: '加密币种资料(CoinGecko):概况、简介、市场行情与相关链接',
+  en: 'Crypto coin profiles from CoinGecko: overview, description, market data and links',
+} as const;
 
 /**
  * 同一 section 多 provider 时的排序(小的先)。

@@ -30,13 +30,13 @@ import type {
 } from 'dsh-invest';
 import {
   DEFAULT_NEWS_LIMIT,
-  DETAIL_ID,
   DETAIL_LABEL,
   DETAIL_PRIORITY,
   FEED_URL,
   MAX_NEWS_LIMIT,
   NEWS_SOURCE,
   USER_AGENT,
+  VENUE_ID,
 } from '../shared/descriptor.ts';
 import { parseRssFeed, type RssItem } from './rss.ts';
 import { cryptoPairOf, isCryptoVenue, matchesHeadline } from './symbol.ts';
@@ -145,7 +145,7 @@ function failureOf(status: number, locale: 'zh' | 'en'): DetailFailure | undefin
  * 造 CoinDesk 详情 provider。
  *
  * @param options - 端点覆盖（测试/镜像）。
- * @returns `id: 'coindesk:news'`，只实现 `news`。
+ * @returns `id: 'coindesk:detail'`（与核心的投影同名），只实现 `news`。
  */
 export function coindeskDetailProvider(options: CoinDeskDetailOptions = {}): DetailProvider {
   const feedUrl = options.feedUrl ?? FEED_URL;
@@ -259,7 +259,8 @@ export function coindeskDetailProvider(options: CoinDeskDetailOptions = {}): Det
   }
 
   return {
-    id: DETAIL_ID,
+    // 与核心的投影同名(`<manifest.id>:detail`),注册表里看到的就是这一份。
+    id: `${VENUE_ID}:detail`,
     label: DETAIL_LABEL,
     priority: DETAIL_PRIORITY,
     accepts: ({ venue, ticker }) => isCryptoVenue(venue) && cryptoPairOf(ticker) !== undefined,

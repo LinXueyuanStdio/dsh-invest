@@ -54,7 +54,7 @@ for (const marker of [
   'coindesk.com',
   '/arc/outboundfeeds/rss',
   'CoinDesk',
-  'coindesk:news',
+  'coindesk:detail',
   'pubDate',
   'description',
 ]) {

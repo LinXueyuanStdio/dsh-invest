@@ -53,7 +53,7 @@ for (const marker of ['ROUTE_PREFIX', 'createInvestHandler', 'LIFECYCLE_STAGES',
 // 入口必须真的带上了资讯面;否则构建成功、装上详情面板仍然一片空。
 for (const marker of [
   'https://www.theblock.co/rss.xml',
-  'theblock:news',
+  'theblock:detail',
   'The Block',
   '<item',
   'not-covered',

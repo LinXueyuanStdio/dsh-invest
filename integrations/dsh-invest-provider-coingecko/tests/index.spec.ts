@@ -1,32 +1,50 @@
 /**
- * 插件入口:只通过 provideDetail 注册一个详情 provider;日志不泄漏 Key、服务缺席也不抛。
+ * 插件入口:通过 `provideVenue` 注册一份 detail-only manifest;日志不泄漏 Key、
+ * 服务缺席/注册失败也不抛。
  * @module tests/index
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { DetailFacet, VenueManifest } from 'dsh-invest';
 import { apply, name } from '../src/index.ts';
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** 造一个只记录 provideDetail 的 ctx。 */
-function fakeCtx(): { ctx: unknown; details: unknown[] } {
-  const details: unknown[] = [];
+/** 造一个只记录 `provideVenue` 的 ctx(连同它的撤销器)。 */
+function fakeCtx(): {
+  ctx: unknown;
+  manifests: VenueManifest[];
+  disposers: Array<() => void>;
+} {
+  const manifests: VenueManifest[] = [];
+  const disposers: Array<() => void> = [];
   const ctx = {
     get: () => undefined,
     invest: {
-      provideDetail: (provider: unknown) => {
-        details.push(provider);
-        return () => {
-          const index = details.indexOf(provider);
-          if (index >= 0) details.splice(index, 1);
+      provideVenue: (manifest: VenueManifest) => {
+        manifests.push(manifest);
+        const dispose = () => {
+          const index = manifests.indexOf(manifest);
+          if (index >= 0) manifests.splice(index, 1);
         };
+        return dispose;
       },
     },
-    effect: (fn: () => (() => void) | void) => { fn(); },
+    effect: (fn: () => (() => void) | void) => {
+      const dispose = fn();
+      if (typeof dispose === 'function') disposers.push(dispose);
+    },
   };
-  return { ctx, details };
+  return { ctx, manifests, disposers };
+}
+
+/** 取出唯一那份 manifest 的详情切面。 */
+function facetOf(manifests: readonly VenueManifest[]): DetailFacet {
+  const facet = manifests[0]?.facets.detail;
+  if (facet === undefined) throw new Error('expected a detail facet');
+  return facet;
 }
 
 describe('apply', () => {
@@ -34,14 +52,39 @@ describe('apply', () => {
     expect(name).toBe('dsh-invest-provider-coingecko');
   });
 
-  it('注册 coingecko:profile 到 provideDetail', () => {
+  it('注册 coingecko 这份 detail-only manifest(markets 为空)', () => {
     vi.spyOn(console, 'info').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { ctx, details } = fakeCtx();
+    const { ctx, manifests } = fakeCtx();
     expect(() => apply(ctx as never, { apiKeyEnv: 'MY_COINGECKO_KEY' })).not.toThrow();
-    expect(details).toHaveLength(1);
-    expect(console.info).toHaveBeenCalledWith(expect.stringContaining('coingecko:profile'));
+
+    expect(manifests).toHaveLength(1);
+    const manifest = manifests[0]!;
+    expect(manifest.id).toBe('coingecko');
+    expect(manifest.id).not.toContain(':');
+    expect(manifest.markets).toEqual([]);
+    expect(Object.keys(manifest.facets)).toEqual(['detail']);
+
+    const detail = facetOf(manifests);
+    expect(detail.caps.sections).toEqual(['profile']);
+    expect(detail.priority).toBe(40);
+    expect(typeof detail.profile).toBe('function');
+    expect(detail.news).toBeUndefined();
+    expect(detail.depth).toBeUndefined();
+
+    expect(console.info).toHaveBeenCalledWith(expect.stringContaining('coingecko:detail'));
     expect(console.info).toHaveBeenCalledWith(expect.stringContaining('MY_COINGECKO_KEY'));
+  });
+
+  it('切面的 accepts 收到的是目标标的 { venue, symbol }', () => {
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+    const { ctx, manifests } = fakeCtx();
+    apply(ctx as never);
+    const detail = facetOf(manifests);
+    expect(detail.accepts({ venue: 'binance', symbol: 'BTCUSDT' })).toBe(true);
+    expect(detail.accepts({ venue: 'binancefutures', symbol: 'BTC/USDT' })).toBe(true);
+    expect(detail.accepts({ venue: 'fmp', symbol: 'AAPL' })).toBe(false);
+    expect(detail.accepts({ venue: 'tencent', symbol: '600519' })).toBe(false);
   });
 
   it('配了明文 Key 时日志只说来源,不回显值', () => {
@@ -54,9 +97,24 @@ describe('apply', () => {
     expect(logged).not.toContain('super-secret-value');
   });
 
+  it('注册失败只告警,不抛', () => {
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const ctx = {
+      get: () => undefined,
+      invest: { provideVenue: () => { throw new Error('duplicate venue'); } },
+      effect: (fn: () => void) => { fn(); },
+    };
+    expect(() => apply(ctx as never)).not.toThrow();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('duplicate venue'));
+  });
+
   it('卸载时撤销注册', () => {
-    const { ctx, details } = fakeCtx();
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+    const { ctx, manifests, disposers } = fakeCtx();
     apply(ctx as never);
-    expect(details).toHaveLength(1);
+    expect(manifests).toHaveLength(1);
+    for (const dispose of disposers) dispose();
+    expect(manifests).toEqual([]);
   });
 });
