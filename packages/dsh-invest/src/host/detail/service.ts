@@ -24,7 +24,7 @@ import type {
   DetailResponse,
   DetailResult,
   DetailSection,
-  InvestDetailsRegistry,
+  InvestDetailsCatalog,
 } from '../../shared/detail.ts';
 
 /** 每个 section 的缓存 TTL。 */
@@ -39,7 +39,7 @@ const CACHE_ENTRIES = 96;
 
 /** 构造参数。 */
 export interface DetailServiceDeps {
-  readonly registry: InvestDetailsRegistry;
+  readonly registry: InvestDetailsCatalog;
   readonly fetchJsonFor: (hints: WorkspaceHints) => Promise<DetailFetchJson>;
   /** 上游 WS 面；缺省时所有 provider 都退回 REST 轮询。 */
   readonly connect?: DetailConnect;

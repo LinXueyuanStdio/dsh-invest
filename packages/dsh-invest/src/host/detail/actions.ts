@@ -33,7 +33,7 @@ import {
   type DetailQuery,
   type DetailResponse,
   type DetailSection,
-  type InvestDetailsRegistry,
+  type InvestDetailsCatalog,
   type ProfileDocument,
 } from '../../shared/detail.ts';
 import type { ActionRegistry } from '../actions/registry.ts';
@@ -188,7 +188,7 @@ function profileView(
  */
 export function createDetailActions(
   service: DetailService,
-  details: InvestDetailsRegistry,
+  details: InvestDetailsCatalog,
 ): InvestAction[] {
   const read: InvestAction = {
     name: 'detail.read',
@@ -281,7 +281,7 @@ export function createDetailActions(
 export function registerDetailActions(
   registry: ActionRegistry,
   service: DetailService,
-  details: InvestDetailsRegistry,
+  details: InvestDetailsCatalog,
 ): () => void {
   const disposers = createDetailActions(service, details).map((action) => registry.register(action));
   return () => {

@@ -279,9 +279,8 @@ export interface DetailProviderInfo {
   readonly priority: number;
 }
 
-/** `ctx.investDetails` 的注册面。 */
-export interface InvestDetailsRegistry {
-  register(provider: DetailProvider): () => void;
+/** 详情 provider 的只读目录。 */
+export interface InvestDetailsCatalog {
   /** wire 安全的投影：没有函数。 */
   list(): readonly DetailProviderInfo[];
   /** 按 accepts 过滤后的候选，已按 priority + 注册序排序。 */
