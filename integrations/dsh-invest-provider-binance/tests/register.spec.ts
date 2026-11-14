@@ -93,6 +93,7 @@ describe('apply', () => {
     expect(lake.entries).toEqual([]);
     const spotManifest = manifests.find((one) => one.id === 'binance')!;
     expect(spotManifest.facets.execution!.caps.modes).toEqual(['paper', 'testnet', 'live']);
+    expect(spotManifest.facets.execution!.credential).toEqual(spotManifest.facets.execution!.adapter!.credentialFields);
     expect(spotManifest.facets.execution!.adapter?.id).toBe('binance');
     expect(spotManifest.facets.execution!.adapter?.executorIds).toEqual([
       'paper:binance:spot', 'paper:binance:usdm',

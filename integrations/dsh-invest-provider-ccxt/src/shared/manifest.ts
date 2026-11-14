@@ -26,7 +26,7 @@ import type {
 } from 'dsh-invest';
 import { ccxtDetailProvider } from '../host/detail.ts';
 import { createCcxtExecutorFactory } from '../host/executors.ts';
-import { ccxtExecutorModes, createCcxtExchangeAdapter } from '../host/exchange.ts';
+import { ccxtExecutorModes, createCcxtExchangeAdapter, credentialFieldsOf } from '../host/exchange.ts';
 import { createCcxtBarSource, weightPerMinuteOf } from '../host/lake.ts';
 import { hyperliquidStream } from '../host/stream.ts';
 import { connectCcxtStream } from '../host/stream-driver.ts';
@@ -283,7 +283,7 @@ function executionOf(info: CcxtExchangeInfo, markets: readonly MarketDecl[]): Ex
       markets: marketKeys,
       methods: ['createOrder', 'cancelOrder', 'fetchBalance', 'fetchPositions', 'fetchOrders', 'fetchMyTrades', 'setLeverage', 'setMarginMode'],
     },
-    credential: [],
+    credential: Array.isArray(info.requiredCredentials) ? credentialFieldsOf(info) : [],
     perMarket: true,
     executorId: (mode, market) => `${mode}:ccxt:${info.id}:${market}`,
     createIn: (mode, market, scope) => createCcxtExecutorFactory(info, market, mode as never).create(scope),
