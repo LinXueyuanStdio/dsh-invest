@@ -1,7 +1,7 @@
 /**
  * 历史数据下载故事共用的点击动作。
  *
- * 入口在「投资策略」固定页的 header 上；不能走图表那条「返回图表」路径，
+ * 入口在策略页的 header 上；不能走图表那条「返回图表」路径，
  * 因为策略 tab 是 page 级固定页面（见 invest-tab.tsx 的 page 说明）。
  *
  * @module e2e/download-historical-data/helpers
@@ -63,7 +63,7 @@ export async function shot(page: Page, testInfo: TestInfo, name: string, fullPag
 }
 
 /**
- * 打开「投资策略」固定页，再点 header 的「下载历史数据」。
+ * 打开策略页，再点 header 的「下载历史数据」。
  *
  * `openTrading` 已经处理了启动门、右侧栏 guide、策略工作区恢复；这里只负责
  * 进入下载页并等它自己的根节点出现。
@@ -114,7 +114,7 @@ export async function openDownloads(page: Page, advanced = true): Promise<Locato
 
     try {
       await openChart(page);
-      const trade = page.locator('.dsh-invest-chart-trade').first();
+      const trade = page.locator('.dsh-invest-nav-item[data-nav-id="strategy"]').first();
       await expect(trade).toBeVisible({ timeout: 20_000 });
       await trade.click();
       await page.waitForTimeout(500);

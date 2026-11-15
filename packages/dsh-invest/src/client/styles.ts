@@ -219,6 +219,127 @@ const CSS = `
   min-height: 0;
 }
 
+/*
+ * 页面 + 一级导航组。宽档:导航在左、竖排、贴顶;窄档(InvestApp 量宽度后写
+ * data-layout)翻成底部横排。同一份 DOM 两档共用,切宽度不 remount 页面。
+ */
+.dsh-invest-app {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: row;
+  min-width: 0;
+  min-height: 0;
+}
+
+.dsh-invest-nav {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  width: 72px;
+  padding: 8px 6px;
+  border-right: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
+  box-sizing: border-box;
+  overflow-y: auto;
+}
+
+.dsh-invest-nav-item {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 52px;
+  padding: 6px 2px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.1;
+  cursor: pointer;
+}
+
+.dsh-invest-nav-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+}
+
+.dsh-invest-nav-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  letter-spacing: 0.01em;
+}
+
+@media (hover: hover) {
+  .dsh-invest-nav-item:hover {
+    background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.12));
+    color: var(--dsw-alias-label-primary, inherit);
+  }
+}
+
+.dsh-invest-nav-item:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
+}
+
+.dsh-invest-nav-item[aria-current="page"] {
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.16));
+  color: var(--dsw-alias-brand-primary, var(--dsw-alias-label-primary, inherit));
+}
+
+.dsh-invest-app-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/*
+ * 一级导航:移动端与窄侧栏。
+ *
+ * 这里不能用容器查询:容器查询要求容器带 container-type,而那会成为所有
+ * position: fixed 后代的包含块 —— 自选页里的添加/动态分组/表格设置三个弹层
+ * 都是页面内联的 fixed 覆盖层,一旦被换掉包含块就会缩进面板里。
+ * 所以改由 InvestApp 量自己的宽度,在同一个元素上写 data-layout;判据仍然跟着
+ * 面板宽度走(不是视口),只是测量方式从 CSS 换成了一次 ResizeObserver。
+ * 没有横向 media query。
+ */
+.dsh-invest-app[data-layout="bottom"] {
+  flex-direction: column;
+}
+
+.dsh-invest-app[data-layout="bottom"] .dsh-invest-nav {
+  order: 2;
+  flex-direction: row;
+  align-items: stretch;
+  width: 100%;
+  min-height: 56px;
+  padding: 4px 6px max(4px, env(safe-area-inset-bottom));
+  border-right: 0;
+  border-top: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.dsh-invest-app[data-layout="bottom"] .dsh-invest-nav-item {
+  flex: 1 1 0;
+  min-width: 56px;
+  min-height: 48px;
+  height: auto;
+}
+
+.dsh-invest-app[data-layout="bottom"] .dsh-invest-app-body {
+  order: 1;
+}
+
 /* 只读不是错误:用提示色而不是错误色,且放在页面外面(页面自己可能整块滚走)。 */
 .dsh-invest-readonly {
   flex: none;
@@ -556,14 +677,13 @@ const CSS = `
 }
 
 /*
- * 第一行:标签条 + 右侧动作(自选 / 策略 / 设置),三者共用一条 header。
+ * 第一行:标签条 + 右侧设置。自选/策略搬到一级导航组(见 .dsh-invest-nav),
+ * 不再挤在这条 header 里。
  * 状态/引导另占一行,只在「有话说」时出现(见 .dsh-invest-chart-status)。
  *
  * 左右 12px 与画布容器对齐;顶部留 8px,避免贴着 tab 标题。
  */
 .dsh-invest-chart-tabs-header {
-  /* 动作按钮的文字标签在窄栏里收起(容器查询只能作用于后代,所以容器就是这一行)。 */
-  container: dsh-invest-chart-header / inline-size;
   display: flex;
   align-items: center;
   flex: none;
@@ -1083,16 +1203,14 @@ const CSS = `
   color: #fff;
 }
 
-.dsh-invest-chart-settings,
-.dsh-invest-chart-watchlist,
-.dsh-invest-chart-trade {
+.dsh-invest-chart-settings {
   flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  width: 22px;
   height: 22px;
-  padding: 0 6px;
+  padding: 0;
   border: 1px solid transparent;
   border-radius: 5px;
   background: transparent;
@@ -1103,51 +1221,14 @@ const CSS = `
   cursor: pointer;
 }
 
-/* 设置没有文字标签:保持方形的纯图标按钮。 */
-.dsh-invest-chart-settings {
-  width: 22px;
-  padding: 0;
-}
-
-.dsh-invest-chart-action-label {
-  flex: none;
-  letter-spacing: 0.01em;
-}
-
-.dsh-invest-chart-settings:hover,
-.dsh-invest-chart-watchlist:hover,
-.dsh-invest-chart-trade:hover {
+.dsh-invest-chart-settings:hover {
   border-color: var(--dsw-alias-border-l2, currentColor);
   background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
   color: var(--dsw-alias-label-primary, inherit);
 }
 
-.dsh-invest-chart-settings:focus-visible,
-.dsh-invest-chart-watchlist:focus-visible,
-.dsh-invest-chart-trade:focus-visible {
+.dsh-invest-chart-settings:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
-}
-
-/*
- * 窄栏先让文字标签让位:两个中文标签约 100px、英文更长,再挤就会把 tab 条压成
- * 一条缝。手机宽度(390)也落进这一档。按钮仍有 aria-label 与 title,不丢可访问
- * 名称;40px 是触控目标下限,鼠标下同样好点。
- */
-@container dsh-invest-chart-header (max-width: 520px) {
-  .dsh-invest-chart-watchlist,
-  .dsh-invest-chart-trade {
-    width: 40px;
-    height: 40px;
-    padding: 0;
-    gap: 0;
-  }
-  .dsh-invest-chart-settings {
-    width: 40px;
-    height: 40px;
-  }
-  .dsh-invest-chart-action-label {
-    display: none;
-  }
 }
 
 .dsh-invest-chart-state {
@@ -10437,11 +10518,14 @@ const CSS = `
  * 抬高,否则 40px 的按钮会被 36px 的外壳裁掉。
  */
 @media (pointer: coarse) {
-  .dsh-invest-chart-watchlist,
-  .dsh-invest-chart-trade,
   .dsh-invest-chart-settings {
     min-width: 40px;
     height: 40px;
+  }
+
+  /* 一级导航按钮:底部横排时已经是 48px 高,这里只保证手指点得中。 */
+  .dsh-invest-nav-item {
+    min-height: 56px;
   }
 
   .dsh-invest-chart-tabs-new,

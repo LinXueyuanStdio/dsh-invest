@@ -1,12 +1,13 @@
 /**
  * 用户故事：图表页在手机上的 chrome。
  *
- * 轨迹：390×844（触屏）打开图表 → Vela 从 desktop topbar 切成 mobile 底栏 →
- * 打开布局弹层 / 更多抽屉 → 展开底部交易面板 → 再压到 320、横屏 844×390。
+ * 轨迹：390×844（触屏）打开图表 → 一级导航翻到底部横排（图标上、文字下）
+ * → Vela 从 desktop topbar 切成 mobile 底栏 → 打开布局弹层 / 更多抽屉
+ * → 展开底部交易面板 → 再压到 320、横屏 844×390、平板 768×1024。
  *
  * 断言的是「手机版是不是重新排布」而不是「缩小后还能看」：topbar 必须退场、
- * 底栏入口（布局/回放/更多）必须都在、可点目标 ≥40px、整页没有横向溢出。
- * 桌面回归单独一条：1440 下仍是 topbar + 文字标签。
+ * 底部导航与 Vela 底栏的入口必须都在、可点目标 ≥48px、整页没有横向溢出。
+ * 桌面回归单独一条：1440 下仍是 topbar + 左侧竖排导航（图标上、文字下）。
  *
  * @module e2e/charts/mobile
  */
@@ -23,6 +24,16 @@ interface Rect {
   readonly bottom: number;
 }
 
+interface NavItemFacts {
+  readonly id: string | null;
+  readonly label: string | null;
+  readonly w: number;
+  readonly h: number;
+  readonly centerX: number;
+  readonly centerY: number;
+  readonly labelDisplay: string;
+}
+
 interface MobileFacts {
   readonly layout: string | null;
   readonly topbar: string | null;
@@ -30,8 +41,12 @@ interface MobileFacts {
   readonly bodyOverflowX: number;
   readonly pageOverflowX: number;
   readonly rootOverflowX: number;
-  readonly labelDisplay: string;
-  readonly actions: readonly { w: number; h: number }[];
+  readonly navLayout: string | null;
+  readonly navDirection: string;
+  readonly nav: Rect | null;
+  readonly app: Rect | null;
+  readonly navItems: readonly NavItemFacts[];
+  readonly settings: Rect | null;
   readonly tabClose: Rect | null;
   readonly mobileItems: readonly { label: string | null; h: number; hidden: boolean }[];
 }
@@ -48,7 +63,8 @@ async function factsOf(page: Page): Promise<MobileFacts> {
     const root = document.querySelector('.dsh-invest-chart-root') as HTMLElement | null;
     const vela = document.querySelector('.dsh-invest-chart-canvas .vela-workspace') as HTMLElement | null;
     const topbar = document.querySelector('.vela-widget-topbar') as HTMLElement | null;
-    const label = document.querySelector('.dsh-invest-chart-action-label') as HTMLElement | null;
+    const navEl = document.querySelector<HTMLElement>('.dsh-invest-nav');
+    const appEl = document.querySelector<HTMLElement>('.dsh-invest-app');
     return {
       layout: vela?.dataset['layout'] ?? null,
       topbar: topbar === null ? null : getComputedStyle(topbar).display,
@@ -56,13 +72,24 @@ async function factsOf(page: Page): Promise<MobileFacts> {
       bodyOverflowX: document.body.scrollWidth - document.body.clientWidth,
       pageOverflowX: document.documentElement.scrollWidth - innerWidth,
       rootOverflowX: root === null ? 0 : root.scrollWidth - root.clientWidth,
-      labelDisplay: label === null ? '' : getComputedStyle(label).display,
-      actions: [...document.querySelectorAll<HTMLElement>(
-        '.dsh-invest-chart-watchlist, .dsh-invest-chart-trade, .dsh-invest-chart-settings',
-      )].map((el) => {
+      navLayout: appEl?.getAttribute('data-layout') ?? null,
+      navDirection: navEl === null ? '' : getComputedStyle(navEl).flexDirection,
+      nav: rect('.dsh-invest-nav'),
+      app: rect('.dsh-invest-app'),
+      navItems: [...document.querySelectorAll<HTMLElement>('.dsh-invest-nav-item')].map((el) => {
         const box = el.getBoundingClientRect();
-        return { w: box.width, h: box.height };
+        const label = el.querySelector<HTMLElement>('.dsh-invest-nav-label');
+        return {
+          id: el.getAttribute('data-nav-id'),
+          label: label?.textContent ?? null,
+          w: box.width,
+          h: box.height,
+          centerX: box.x + box.width / 2,
+          centerY: box.y + box.height / 2,
+          labelDisplay: label === null ? '' : getComputedStyle(label).display,
+        };
       }),
+      settings: rect('.dsh-invest-chart-settings'),
       tabClose: rect('.dsh-invest-chart-tab-close'),
       mobileItems: [...document.querySelectorAll<HTMLElement>('.vela-mobilebar .vela-mb-item')].map((el) => {
         const box = el.getBoundingClientRect();
@@ -75,7 +102,7 @@ async function factsOf(page: Page): Promise<MobileFacts> {
 test.describe('图表的手机 chrome', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test('390 下切 Vela mobile 底栏；布局/更多/交易面板都能操作', async ({ page }, testInfo) => {
+  test('390 下导航翻到底部、切 Vela mobile 底栏；布局/更多/交易面板都能操作', async ({ page }, testInfo) => {
     test.slow();
     await openChartTabs(page);
     await expect(page.locator('.dsh-invest-chart-canvas .vela-workspace')).toBeVisible({ timeout: 20_000 });
@@ -90,17 +117,41 @@ test.describe('图表的手机 chrome', () => {
     expect(phone.bodyOverflowX).toBe(0);
     expect(phone.pageOverflowX).toBe(0);
     expect(phone.rootOverflowX).toBe(0);
-    expect(phone.labelDisplay).toBe('none');
-    expect(phone.actions).toHaveLength(3);
-    for (const action of phone.actions) {
-      expect(action.w).toBeGreaterThanOrEqual(40);
-      expect(action.h).toBeGreaterThanOrEqual(40);
+
+    // 一级导航：底部横排、三个按钮、图标上文字下、每个 ≥48px。
+    expect(phone.navLayout).toBe('bottom');
+    expect(phone.navDirection).toBe('row');
+    expect(phone.navItems.map((one) => one.id)).toEqual(['chart', 'watchlist', 'strategy']);
+    for (const item of phone.navItems) {
+      expect(item.label, item.id ?? 'item').not.toBe('');
+      expect(item.labelDisplay, item.id ?? 'item').not.toBe('none');
+      expect(item.h, item.id ?? 'item').toBeGreaterThanOrEqual(48);
+      expect(item.w, item.id ?? 'item').toBeGreaterThanOrEqual(56);
     }
+    // 水平排列：中心点在一条线上，x 递增。
+    const first = phone.navItems[0]!;
+    for (const item of phone.navItems) {
+      expect(Math.abs(item.centerY - first.centerY)).toBeLessThan(2);
+    }
+    for (let index = 1; index < phone.navItems.length; index += 1) {
+      expect(phone.navItems[index]!.centerX).toBeGreaterThan(phone.navItems[index - 1]!.centerX);
+    }
+    // 导航贴在页面底部（在图表内容之下），而不是挤在顶部。
+    expect(phone.nav).not.toBeNull();
+    expect(phone.app).not.toBeNull();
+    expect(phone.nav!.bottom).toBeLessThanOrEqual(phone.app!.bottom + 1);
+    expect(phone.nav!.bottom).toBeGreaterThan(phone.app!.bottom - 4);
+    expect(phone.nav!.y).toBeGreaterThan(phone.app!.y + phone.app!.h / 2);
+    // 设置按钮还在（图表页自己的动作），触控目标 40px。
+    expect(phone.settings).not.toBeNull();
+    expect(phone.settings!.w).toBeGreaterThanOrEqual(40);
+    expect(phone.settings!.h).toBeGreaterThanOrEqual(40);
+
     expect(phone.tabClose).not.toBeNull();
     expect(phone.tabClose!.w).toBeGreaterThanOrEqual(40);
     expect(phone.tabClose!.h).toBeGreaterThanOrEqual(40);
 
-    // 底栏入口：布局、回放、更多都在；可见项一律 44px 高。
+    // Vela 底栏入口：布局、回放、更多都在；可见项一律 44px 高。
     const bar = page.locator('.vela-mobilebar');
     await expect(bar.getByRole('button', { name: /布局|Layout/ })).toBeVisible();
     await expect(bar.getByRole('button', { name: /回放|Replay/ })).toBeVisible();
@@ -162,7 +213,7 @@ test.describe('图表的手机 chrome', () => {
     await collapse.click();
     await expect(page.locator('.dsh-invest-chart-trading')).toHaveClass(/is-collapsed/, { timeout: 10_000 });
 
-    // 320 回归档：仍不横向溢出，标签仍然让位。
+    // 320 回归档：仍不横向溢出，底部导航仍完整。
     await page.setViewportSize({ width: 320, height: 568 });
     await page.waitForTimeout(400);
     const small = await factsOf(page);
@@ -170,25 +221,32 @@ test.describe('图表的手机 chrome', () => {
     expect(small.bodyOverflowX).toBe(0);
     expect(small.pageOverflowX).toBe(0);
     expect(small.rootOverflowX).toBe(0);
-    expect(small.labelDisplay).toBe('none');
+    expect(small.navLayout).toBe('bottom');
+    for (const item of small.navItems) expect(item.h, item.id ?? 'item').toBeGreaterThanOrEqual(48);
     await page.screenshot({ path: testInfo.outputPath('chart-mobile-320.png') });
 
-    // 横屏 844×390：底栏还在，但高度不能再被顶部 chrome 吃掉。
+    // 横屏 844×390：够宽但很矮，导航仍走底部（高度比宽度更紧）。
     await page.setViewportSize({ width: 844, height: 390 });
     await page.waitForTimeout(400);
     const landscape = await factsOf(page);
     expect(landscape.layout).toBe('mobile');
     expect(landscape.pageOverflowX).toBe(0);
     expect(landscape.mobilebar).not.toBeNull();
+    expect(landscape.navLayout).toBe('bottom');
+    expect(landscape.navDirection).toBe('row');
     await page.screenshot({ path: testInfo.outputPath('chart-mobile-landscape.png') });
 
-    // 平板 768×1024：仍是 mobile(粗指针 <920)，不能因为变宽就退回溢出 topbar。
+    // 平板 768×1024：Vela 仍是 mobile(粗指针)；右侧栏面板没有变宽到 720 以上，
+    // 所以导航继续底部横排（左侧竖排由桌面全屏侧栏那条故事覆盖）。
     await page.setViewportSize({ width: 768, height: 1024 });
     await page.waitForTimeout(400);
     const tablet = await factsOf(page);
     expect(tablet.layout).toBe('mobile');
     expect(tablet.pageOverflowX).toBe(0);
     expect(tablet.rootOverflowX).toBe(0);
+    expect(tablet.navLayout).toBe('bottom');
+    expect(tablet.navDirection).toBe('row');
+    for (const item of tablet.navItems) expect(item.h, item.id ?? 'item').toBeGreaterThanOrEqual(48);
     await page.screenshot({ path: testInfo.outputPath('chart-mobile-tablet.png') });
   });
 });
@@ -196,7 +254,7 @@ test.describe('图表的手机 chrome', () => {
 test.describe('图表的桌面回归', () => {
   test.use({ viewport: { width: 1440, height: 900 }, hasTouch: false });
 
-  test('1440 下仍是 topbar + 文字标签，没有被手机档波及', async ({ page }, testInfo) => {
+  test('1440 下仍是 Vela topbar；默认侧栏走底部导航，全屏侧栏才竖排到左侧', async ({ page }, testInfo) => {
     test.slow();
     await openChartTabs(page);
     await expect(page.locator('.dsh-invest-chart-canvas .vela-workspace')).toBeVisible({ timeout: 20_000 });
@@ -207,13 +265,57 @@ test.describe('图表的桌面回归', () => {
     expect(desktop.topbar).not.toBe('none');
     expect(desktop.mobilebar).not.toBeNull();
     expect(desktop.mobilebar!.w).toBe(0);
-    expect(desktop.labelDisplay).not.toBe('none');
     expect(desktop.bodyOverflowX).toBe(0);
     expect(desktop.pageOverflowX).toBe(0);
-    for (const action of desktop.actions) {
-      expect(action.h).toBeLessThan(40);
-    }
 
+    /*
+     * 默认右侧栏约 600~660px：竖栏会吃掉 72px 并把 Vela 挤进手机布局，所以
+     * 这一档走底部横排（图标上文字下），图表宽度保持与改动前一致。
+     */
+    expect(desktop.navLayout).toBe('bottom');
+    expect(desktop.navDirection).toBe('row');
+    expect(desktop.navItems.map((one) => one.id)).toEqual(['chart', 'watchlist', 'strategy']);
+    for (const item of desktop.navItems) {
+      expect(item.labelDisplay).not.toBe('none');
+      expect(item.h).toBeGreaterThanOrEqual(48);
+    }
+    // 设置仍是小图标按钮（22px），没被手机档抬成 40px。
+    expect(desktop.settings).not.toBeNull();
+    expect(desktop.settings!.h).toBeLessThan(40);
     await page.screenshot({ path: testInfo.outputPath('chart-desktop.png') });
+
+    /*
+     * 宽档在**全屏侧栏**里出现：竖排、贴顶、图标上文字下。默认 600 的侧栏
+     * 不算宽屏 —— 判据跟随面板宽度，而不是视口。
+     */
+    const fullscreen = page.getByRole('button', { name: /^(Fullscreen|全屏)$/ }).first();
+    await expect(fullscreen).toBeVisible({ timeout: 10_000 });
+    await fullscreen.click();
+    await page.waitForTimeout(600);
+
+    const wide = await factsOf(page);
+    expect(wide.navLayout).toBe('rail');
+    expect(wide.navDirection).toBe('column');
+    expect(wide.nav).not.toBeNull();
+    expect(wide.navItems.map((one) => one.id)).toEqual(['chart', 'watchlist', 'strategy']);
+    const first = wide.navItems[0]!;
+    for (const item of wide.navItems) {
+      expect(Math.abs(item.centerX - first.centerX)).toBeLessThan(2);
+      expect(item.h).toBeGreaterThanOrEqual(52);
+      expect(item.labelDisplay).not.toBe('none');
+    }
+    for (let index = 1; index < wide.navItems.length; index += 1) {
+      expect(wide.navItems[index]!.centerY).toBeGreaterThan(wide.navItems[index - 1]!.centerY);
+    }
+    // 顶部对齐：第一个按钮的上沿贴着导航条的上内边距，而不是垂直居中。
+    expect(wide.navItems[0]!.centerY - wide.nav!.y).toBeLessThan(wide.nav!.h / 2);
+    await page.screenshot({ path: testInfo.outputPath('chart-desktop-fullscreen.png') });
+
+    // 退出全屏，别把宽档布局留给后面的故事。
+    const exit = page.getByRole('button', { name: /^(Exit fullscreen|退出全屏)$/ }).first();
+    if (await exit.isVisible().catch(() => false)) {
+      await exit.click();
+      await page.waitForTimeout(400);
+    }
   });
 });

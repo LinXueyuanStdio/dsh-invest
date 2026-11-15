@@ -16,7 +16,6 @@ import type {
   LocaleFace,
   NotificationsLike,
   ShortcutsLike,
-  SidebarRightTabsLike,
   SlotsLike,
 } from './types.ts';
 import type { InvestWorkbenchServiceLike } from 'dsh-invest/client/service';
@@ -28,32 +27,6 @@ export function asRecord(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-/**
- * 这一页的席位账本里是否已经坐着 `name` 席位上的 `id`。
- *
- * 与核心 `entrySeated` 同一条理由:client-plugin runner 每次注册都分配新的
- * shadowing priority,跨两次挂载时注册表自带的同 id 去重永远不触发。判据读原始
- * 账本(宿主真的会画的条目)。**失败开放**:探测失误只该导致重复注册,不该不注册。
- * @param ctx - 客户端 context。
- * @param name - 席位名。
- * @param id - 注册用的 id 或 key。
- * @returns 已经坐着时为 true。
- */
-export function entrySeated(ctx: ClientCtx, name: string, id: string): boolean {
-  try {
-    const entries = ctx.slots?.entries?.(name);
-    if (!Array.isArray(entries)) return false;
-    for (const entry of entries) {
-      const options = asRecord(asRecord(entry)?.options);
-      if (options === null) continue;
-      if (options.id === id || options.key === id) return true;
-    }
-    return false;
-  } catch {
-    return false;
-  }
-}
-
 /** 取出席位系统并再证形状。 */
 export function slotsOf(ctx: ClientCtx): SlotsLike | undefined {
   const slots = ctx.slots;
@@ -62,11 +35,6 @@ export function slotsOf(ctx: ClientCtx): SlotsLike | undefined {
   return slots;
 }
 
-/** 右侧栏 tab 注册表。 */
-export function sidebarTabsOf(value: unknown): SidebarRightTabsLike | undefined {
-  const face = asRecord(value);
-  return face !== null && typeof face.register === 'function' ? value as SidebarRightTabsLike : undefined;
-}
 
 /** 语言面。 */
 export function localeFaceOf(value: unknown): LocaleFace | undefined {

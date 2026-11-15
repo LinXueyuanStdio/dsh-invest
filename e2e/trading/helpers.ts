@@ -89,12 +89,8 @@ async function openInvestTab(page: Page): Promise<void> {
 
   // 指南里的入口按钮名字是「标题 + 描述」，所以不能按精确名匹配。
   const guide = page.locator('[data-sidebar-right-guide]');
-  /*
-   * 有两个中文都以「投资」开头的 tab:图表的「投资」与交易工作区的「投资策略」。
-   * 负向前瞻把策略 tab 排除掉,否则这里会点进策略 tab 然后等一个永远不会出现的
-   * 图表根节点。
-   */
-  const chartTab = /投资(?!策略)|Invest(?!\s*Strategy)/i;
+  // 右侧栏只有一个「投资」tab；图表/自选/策略是它内部的一级页面。
+  const chartTab = /^(投资|Invest)(\s|$)/;
   let invest = guide.getByRole('button', { name: chartTab }).first();
   if (await invest.count() === 0) {
     invest = page.getByRole('button', { name: chartTab }).first();
@@ -124,11 +120,20 @@ export async function openChart(page: Page): Promise<Locator> {
   }
 
   /*
-   * 交易页住在另一个 tab（「投资策略」）里；图表 tab 还开着时，用户点回它就行。
-   * 没有这一步的话，从交易页回图表只能走 reload，而 reload 恢复的是刚才那个 tab。
+   * 投资 tab 可能停在策略页：先点一级导航的「图表」切回来。这一步不能省 ——
+   * 三个页面共用一个 tab，点 tab 只会把它提到前台，不会切页。
+   */
+  const chartNav = page.locator('.dsh-invest-nav-item[data-nav-id="chart"]');
+  if (await chartNav.isVisible().catch(() => false)) {
+    await chartNav.click({ timeout: 8000 }).catch(() => {});
+    if (await chart.isVisible().catch(() => false)) return chart;
+  }
+
+  /*
+   * 还没有投资 tab 时，点 tab 条上的「投资」把它打开（旧行为保留）。
    */
   const strip = page.locator('[data-dockkit-strip]').first();
-  const chartTab = strip.getByRole('tab', { name: /投资(?!策略)|Invest(?!\s*Strategy)/i }).first();
+  const chartTab = strip.getByRole('tab', { name: /^(投资|Invest)(\s|$)/ }).first();
   if (await chartTab.count() > 0) {
     await chartTab.click({ timeout: 8000 }).catch(() => {});
     if (await chart.isVisible().catch(() => false)) return chart;
@@ -251,14 +256,14 @@ export async function closeSettings(page: Page): Promise<void> {
   await expect(page.locator('.dsh-invest-chart-root')).toBeVisible({ timeout: 15_000 });
 }
 
-/** 从图表右上角钱包进交易页。 */
+/** 从一级导航进交易页（导航组在左/底，图表页仍在同一个投资 tab 里）。 */
 export async function enterTrading(page: Page): Promise<Locator> {
   const root = page.locator('.dsh-invest-trade-root');
   if (!(await root.isVisible().catch(() => false))) {
-    // 故事可能忘了先关设置；覆盖层留着会挡住钱包按钮。
+    // 故事可能忘了先关设置；覆盖层留着会挡住导航组。
     await closeSettings(page);
     await openChart(page);
-    await page.locator('.dsh-invest-chart-trade').click({ timeout: 8000 });
+    await page.locator('.dsh-invest-nav-item[data-nav-id="strategy"]').click({ timeout: 8000 });
     await expect(root).toBeVisible({ timeout: 20_000 });
   }
   // 新工作区默认是策略列表；旧平铺页收在工具条的「更多」菜单里。

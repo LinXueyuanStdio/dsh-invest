@@ -158,11 +158,11 @@ test.describe('US 图表标签页 · 其余面板操作', () => {
       .toHaveAttribute('data-slug', copiedSlug!);
     expect(await chartSlugs()).toContain(otherSlug);
 
-    // header 右侧的按钮：交易 → 投资策略 tab；设置 → 设置对话框。
-    await page.locator('.dsh-invest-chart-trade').click();
+    // 一级导航：策略页 / 图表页在同一个 tab 内切换；设置仍开对话框。
+    await page.locator('.dsh-invest-nav-item[data-nav-id="strategy"]').click();
     await expect(page.locator('.dsh-invest-trade-root')).toBeVisible({ timeout: 20_000 });
-    // 交易页在另一个 DSH tab 里；点回「投资」那个 tab（不是「投资策略」）。
-    await page.getByRole('tab', { name: /投资(?!策略)|Invest(?!\s*Strategy)/i }).first().click();
+    // 导航组常驻：点「图表」就回到图表页，不需要切 DSH tab。
+    await page.locator('.dsh-invest-nav-item[data-nav-id="chart"]').click();
     await expect(page.locator('.dsh-invest-chart-tabs')).toBeVisible({ timeout: 20_000 });
 
     await page.locator('.dsh-invest-chart-settings').click();
@@ -226,17 +226,16 @@ test.describe('US 图表标签页 · 其余面板操作', () => {
     const overflow = await page.evaluate(() => {
       const scroll = document.querySelector<HTMLElement>('.dsh-invest-chart-tabs-scroll')!;
       const plus = document.querySelector<HTMLElement>('.dsh-invest-chart-tabs-new')!;
-      const trade = document.querySelector<HTMLElement>('.dsh-invest-chart-trade')!;
+      const settings = document.querySelector<HTMLElement>('.dsh-invest-chart-settings')!;
       return {
         scrolls: scroll.scrollWidth > scroll.clientWidth + 1,
-        gapToTrade: trade.getBoundingClientRect().left - plus.getBoundingClientRect().right,
-        plusLeftOfTrade: plus.getBoundingClientRect().left < trade.getBoundingClientRect().left,
+        gapToSettings: settings.getBoundingClientRect().left - plus.getBoundingClientRect().right,
+        plusLeftOfSettings: plus.getBoundingClientRect().left < settings.getBoundingClientRect().left,
       };
     });
     expect(overflow.scrolls).toBe(true);
-    expect(overflow.plusLeftOfTrade).toBe(true);
-    // plus 与右边的动作按钮之间可能还排着 Watchlist/Strategy；只要它在 trade 左侧且不重叠即可。
-    expect(overflow.gapToTrade).toBeGreaterThan(0);
+    expect(overflow.plusLeftOfSettings).toBe(true);
+    expect(overflow.gapToSettings).toBeGreaterThan(0);
     await page.screenshot({ path: testInfo.outputPath('charts-tabs-overflow.png'), fullPage: true });
   });
 });

@@ -8,8 +8,7 @@ import type { DictKey } from './i18nZh.ts';
 
 export const DICT_EN = {
   'tab.title': 'Watchlist',
-  'tab.guide': 'Watchlist',
-  'tab.guideDescription': 'Watchlist table with groups, search, sorting, details and quotes.',
+  'nav.title': 'Watchlist',
   'window.title': 'Watchlist',
 
   'surface.loading': 'Loading watchlist…',

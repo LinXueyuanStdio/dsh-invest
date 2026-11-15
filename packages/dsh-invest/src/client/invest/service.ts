@@ -22,6 +22,7 @@ import { chartProviderRegistry } from '../chart/provider-registry.ts';
 import { chartContributionRegistry } from '../chart/contributions/registry.ts';
 import type { InstrumentId } from '../../shared/market/ids.ts';
 import { cascadeGeometry } from './geometry.ts';
+import { createInvestNav } from './nav.ts';
 import { scopeKey, type InvestScope } from './scope.ts';
 import { createWatchlistRegistry } from './watchlist.ts';
 import type {
@@ -65,6 +66,8 @@ export const INVEST_FEATURES = [
   'scopeGlobal',
   /** `ctx.invest.watchlist`:自选列/行动作/详情页扩展面。 */
   'watchlist',
+  /** `ctx.invest.nav`:一级页面（左侧/底部导航组）注册面。 */
+  'nav',
   /** `ctx.invest.charts`:浏览器直连 provider 与 ticker 映射。 */
   'chartProvider',
   /** `ctx.invest.chart.panel`：侧栏面板（核心代 mount）。 */
@@ -180,6 +183,11 @@ export function createInvestWorkbenchService(
    * 订阅 `watchlist.subscribe`。所以它**不**并进下面那三条订阅。
    */
   const watchlist = createWatchlistRegistry({ warn });
+  /*
+   * 导航组与窗口注册表也是两个生命周期：加一个按钮不该让所有窗口重渲染。
+   * 页面壳自己订阅 `nav.subscribe`（见 InvestTab 的 ShellBody）。
+   */
+  const nav = createInvestNav(warn);
   const listeners = new Set<() => void>();
   const scopes = new Map<string, ScopeState>();
 
@@ -331,6 +339,7 @@ export function createInvestWorkbenchService(
     version: options.version ?? INVEST_SERVICE_VERSION,
     features: INVEST_FEATURES,
     watchlist,
+    nav,
     charts: chartProviderRegistry,
     chart: chartContributionRegistry,
     registerWindowType: (descriptor) => windowTypes.register(descriptor),

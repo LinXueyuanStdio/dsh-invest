@@ -1,5 +1,5 @@
 /**
- * 宿主服务形状再证与二次挂载守卫。
+ * 宿主服务形状再证：证不过就返回 undefined，绝不抛。
  */
 
 import { describe, expect, it } from 'vitest';
@@ -8,12 +8,10 @@ import {
   commandUiOf,
   commandsOf,
   configFormsFaceOf,
-  entrySeated,
   investOf,
   localeFaceOf,
   notificationsOf,
   shortcutsOf,
-  sidebarTabsOf,
   slotsOf,
 } from '../../src/client/services.ts';
 
@@ -23,21 +21,6 @@ describe('asRecord', () => {
     expect(asRecord([])).toBeNull();
     expect(asRecord(null)).toBeNull();
     expect(asRecord('x')).toBeNull();
-  });
-});
-
-describe('entrySeated', () => {
-  const ctx = (entries: unknown) => ({ effect() { /* noop */ }, slots: { inject() { return () => undefined; }, register() { return () => undefined; }, entries: () => entries } });
-
-  it('命中 id 或 key 都算;失败开放', () => {
-    const seated = ctx([{ options: { key: 'k' } }, { options: { id: 'i' } }]);
-    expect(entrySeated(seated, 'tab', 'k')).toBe(true);
-    expect(entrySeated(seated, 'tab', 'i')).toBe(true);
-    expect(entrySeated(seated, 'tab', 'x')).toBe(false);
-    expect(entrySeated(ctx([null, 1, { options: null }]), 'tab', 'x')).toBe(false);
-    expect(entrySeated(ctx(undefined), 'tab', 'x')).toBe(false);
-    expect(entrySeated({ effect() { /* noop */ }, slots: { inject() { return () => undefined; }, register() { return () => undefined; }, entries: () => { throw new Error('boom'); } } }, 'tab', 'x')).toBe(false);
-    expect(entrySeated({ effect() { /* noop */ } }, 'tab', 'x')).toBe(false);
   });
 });
 
@@ -51,9 +34,7 @@ describe('slotsOf', () => {
 });
 
 describe('各服务面', () => {
-  it('sidebarRightTabs / commands / shortcuts / notifications', () => {
-    expect(sidebarTabsOf({ register() { return () => undefined; } })).toBeDefined();
-    expect(sidebarTabsOf({ register: 1 })).toBeUndefined();
+  it('commands / commandUi / shortcuts / notifications', () => {
     expect(commandsOf({ register() { return () => undefined; } })).toBeDefined();
     expect(commandsOf({})).toBeUndefined();
     expect(commandUiOf({ register() { return () => undefined; } })).toBeDefined();

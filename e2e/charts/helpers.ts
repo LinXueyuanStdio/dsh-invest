@@ -77,7 +77,7 @@ export async function openChartTabs(page: Page): Promise<Locator> {
       continue;
     }
     // 已在图表/策略 tab 之间恢复时，指南入口不存在；直接点右侧栏的「投资」tab。
-    const investTab = page.getByRole('tab', { name: /投资(?!策略)|Invest(?!\s*Strategy)/i }).first();
+    const investTab = page.getByRole('tab', { name: /^(投资|Invest)(\s|$)/ }).first();
     if (await investTab.count()) await investTab.click().catch(() => {});
     await expect(strip).toBeVisible({ timeout: 20_000 });
     return strip;

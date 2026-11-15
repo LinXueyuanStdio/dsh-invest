@@ -9,7 +9,7 @@
  * @module dsh-invest/client/components/chart-tabs-page
  */
 
-import { ListChecks, Settings as SettingsIcon, Wallet } from 'lucide-react';
+import { Settings as SettingsIcon } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import type { ChartsList } from '../../shared/charts.ts';
 import { describeError } from '../../shared/errors.ts';
@@ -17,7 +17,6 @@ import type { LocaleId } from '../../shared/locale.ts';
 import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
 import { OPEN_CHART_SETTINGS_EVENT } from '../chart/extensions.ts';
-import { STRATEGY_TAB_ID, WATCHLIST_TAB_ID } from '../constants.ts';
 import { ChartPage } from './chart-page.tsx';
 import { tickerOf } from './chart-avatar.ts';
 import { ChartsTabStrip } from './charts-tab-strip.tsx';
@@ -273,28 +272,6 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
           onCreate={() => { void onCreate(); }}
           onOpenMenu={() => setMenuOpen((value) => !value)}
         />
-        <button
-          type="button"
-          className="dsh-invest-chart-watchlist"
-          aria-label={t('chart.action.watchlist')}
-          title={t('chart.action.watchlist')}
-          /* 自选 tab 属于 dsh-invest-watchlist;这里只按 kind 打开/前移,不改本页路径。 */
-          onClick={() => { getShell()?.openTab(WATCHLIST_TAB_ID); }}
-        >
-          <ListChecks size={15} strokeWidth={1.8} aria-hidden="true" />
-          <span className="dsh-invest-chart-action-label">{t('chart.action.watchlist')}</span>
-        </button>
-        <button
-          type="button"
-          className="dsh-invest-chart-trade"
-          aria-label={t('chart.action.strategy')}
-          title={t('chart.action.strategy')}
-          /* 交易工作区在**自己的** tab 里：切本页路径会让图表页没有回去的入口。 */
-          onClick={() => { getShell()?.openTab(STRATEGY_TAB_ID); }}
-        >
-          <Wallet size={15} strokeWidth={1.8} aria-hidden="true" />
-          <span className="dsh-invest-chart-action-label">{t('chart.action.strategy')}</span>
-        </button>
         <button
           type="button"
           className="dsh-invest-chart-settings"

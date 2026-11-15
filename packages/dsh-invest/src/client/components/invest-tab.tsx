@@ -7,11 +7,12 @@
  *
  * ## 有壳 / 没壳 / 固定页面
  *
- * 页面级 `apply` 会挂一个 {@link Shell};有壳时正文画当前路径的页面,并且只有
- * **真的页面组件**挂载后才回报 ready。没有壳(apply 没跑、或壳已卸载)时保持旧行为:
- * 直接画静态 `InvestPage` —— 这是 fail open:连接问题不该让整个 tab 变成空白。
- * 传了 `page` 的 tab(投资策略)只画那一个页面:它不参与壳的路径路由,也不回报 ready,
- * 于是两个 tab 各自停在自己的页面上。
+ * 页面级 `apply` 会挂一个 {@link Shell};有壳时正文画当前路径的页面（一级导航组
+ * 在左侧或底部），并且只有**真的页面组件**挂载后才回报 ready。没有壳(apply 没跑、
+ * 或壳已卸载)时保持旧行为:直接画静态 `InvestPage` —— 这是 fail open:连接问题
+ * 不该让整个 tab 变成空白。
+ * 传了 `page` 时只画那一个页面、不参与壳的路径路由（测试/嵌入用的接缝；生产路径
+ * 已经是「一个投资 tab + 导航组切页」）。
  *
  * @module dsh-invest/client/components/invest-tab
  */
@@ -27,6 +28,7 @@ import {
 import { NAMESPACE } from '../constants.ts';
 import type { LocaleId } from '../../shared/locale.ts';
 import type { Translate } from '../i18n.ts';
+import type { InvestNavPageProps } from '../invest/nav.ts';
 import type { LocaleSource } from '../locale-source.ts';
 import { rememberSessionWorkspace, setRequestWorkspace, setSessionId, workspaceOfSession } from '../session.ts';
 import { getShell, type Shell } from '../shell.ts';
@@ -39,6 +41,7 @@ import type {
 } from '../types.ts';
 import { useInvestKit } from '../viewkit.ts';
 import { InvestErrorBoundary } from './error-boundary.tsx';
+import { InvestApp } from './invest-nav.tsx';
 import { InvestPage } from './invest-page.tsx';
 
 /**
@@ -54,9 +57,9 @@ export interface InvestTabProps extends TabSessionProps {
   /**
    * 固定页面:给了就不走壳的路径路由。
    *
-   * 投资策略 tab 用它 —— 那边要的是**一直**画交易工作区,而壳的路径是页面级单例,
-   * 两个 tab 共用一个路径就会互相把对方切走(这正是「交易页退不回图表」的成因)。
-   * 页面只拿 `t` / `locale`,与 `ShellBody` 传给路径页面的入参同形。
+   * 这是**测试/嵌入**用的接缝：生产里图表/自选/策略都由 `ctx.invest.nav` 注册成
+   * 同一 tab 内的一级页面。页面只拿 `t` / `locale`，与 `ShellBody` 传给路径页面
+   * 的入参同形。
    */
   page?: ComponentType<{ t: Translate; locale?: LocaleId }>;
 }
@@ -216,6 +219,10 @@ interface ShellBodyProps {
   t: Translate;
   /** DSH 当前语言;Vela 贡献的面板文案跟着它,而不是浏览器 navigator。 */
   locale: LocaleId;
+  /** 本页所属会话;一级页面（自选）请求时要带同一个会话头。 */
+  sessionId?: string;
+  /** 本页所属工作区的绝对路径;一级页面（自选）靠它选中工作区。 */
+  workspace?: string;
 }
 
 /**
@@ -226,7 +233,7 @@ interface ShellBodyProps {
  * @param props - 壳与翻译函数。
  * @returns 当前页面(或占位)。
  */
-function ShellBody({ shell, t, locale }: ShellBodyProps): ReactElement {
+function ShellBody({ shell, t, locale, sessionId, workspace }: ShellBodyProps): ReactElement {
   const snapshot = useSyncExternalStore(shell.subscribe, shell.getSnapshot, shell.getSnapshot);
   const page = shell.resolvePage(snapshot.path);
 
@@ -236,23 +243,47 @@ function ShellBody({ shell, t, locale }: ShellBodyProps): ReactElement {
     return () => { shell.pageUnmounted(snapshot.path); };
   }, [shell, snapshot.path, page]);
 
+  const content = page === undefined
+    ? createElement(
+        'div',
+        { className: 'dsh-invest-root' },
+        createElement('p', { className: 'dsh-invest-placeholder' }, t('page.pending')),
+      )
+    /*
+     * 页面拿到 `t`:语言面持有者只在 tab 根手里(它是 tab 注册时建的),而页面组件
+     * 是**零入参**注册进路由表的。把翻译函数随渲染传下去,页面就跟界面同一门语言;
+     * 不传也不会坏(ChartPage 的 `t` 可选,缺省走默认语言字典)。
+     *
+     * 会话/工作区也一起传:自选页由子插件注册,它要拿这两个值去选对工作区的那份
+     * 自选文档 —— 让页面自己再去读全局持有者会多一条容易漏的时序。
+     */
+    : createElement(page as ComponentType<InvestNavPageProps>, {
+        key: snapshot.path,
+        t,
+        locale,
+        ...(sessionId === undefined ? {} : { sessionId }),
+        ...(workspace === undefined ? {} : { workspace }),
+      });
+
+  /*
+   * 导航组是**同一份 DOM** 在宽档竖排、窄档底部横排(InvestApp 量自身宽度后写
+   * data-layout,理由见 styles.ts):不按宽度分支渲染,切宽度不会 remount 页面、
+   * 也不丢焦点。`shell.nav` 缺席(精简部署/单测)时保持旧行为 —— 正文直接占满 tab。
+   */
   return createElement(
     'div',
     { className: 'dsh-invest-page-root', 'data-page': snapshot.path },
     snapshot.readonly
       ? createElement('div', { className: 'dsh-invest-readonly', role: 'status' }, t('page.readonly'))
       : null,
-    page === undefined
-      ? createElement(
-          'div',
-          { className: 'dsh-invest-root' },
-          createElement('p', { className: 'dsh-invest-placeholder' }, t('page.pending')),
-        )
-      /*
-       * 页面拿到 `t`:语言面持有者只在 tab 根手里(它是 tab 注册时建的),而页面组件
-       * 是**零入参**注册进路由表的。把翻译函数随渲染传下去,页面就跟界面同一门语言;
-       * 不传也不会坏(ChartPage 的 `t` 可选,缺省走默认语言字典)。
-       */
-      : createElement(page as ComponentType<{ t: Translate; locale?: LocaleId }>, { key: snapshot.path, t, locale }),
+    shell.nav === undefined
+      ? content
+      : createElement(InvestApp, {
+          nav: shell.nav,
+          active: snapshot.path,
+          t,
+          onSelect: (id: string) => { shell.navigate(id); },
+          children: content,
+        }),
   );
 }
