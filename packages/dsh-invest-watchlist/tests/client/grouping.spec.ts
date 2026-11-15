@@ -66,6 +66,18 @@ describe('venue / asset / market', () => {
     expect(assetOf(item('binance:BTCUSDT'))).toBe('stocks');
     expect(marketOf(item('hyperliquid:BTC'))).toBe('spot');
   });
+
+  it('条目自带的 provider/market 优先:身份是加入时记下的,不靠前缀/venue 投影重猜', () => {
+    const aliased = item('old:BTCUSDT', { provider: 'binance' });
+    expect(venueOf(aliased)).toBe('binance');
+    expect(assetOf(aliased, VENUES)).toBe('crypto');
+    // venue 投影说 binance 是 spot;条目记的是永续,分组的市场轴按条目走。
+    const perp = item('binance:BTCUSDT', { provider: 'binance', market: 'linear-usdt' });
+    expect(venueOf(perp)).toBe('binance');
+    expect(marketOf(perp, VENUES)).toBe('perp');
+    // 现货条目仍按投影之外的自身市场键判定。
+    expect(marketOf(item('binance:BTCUSDT', { market: 'spot' }), VENUES)).toBe('spot');
+  });
 });
 
 describe('聚合规则', () => {

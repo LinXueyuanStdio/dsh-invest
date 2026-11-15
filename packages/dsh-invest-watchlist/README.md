@@ -30,7 +30,11 @@ pnpm dev:web                                       # 重启 dsh web
 - 形状 `{ schemaVersion: 2, revision, createdAt, updatedAt, groups[], items[], labels?, view? }`；
   v1 会迁移，`>2` 返回 `not-implemented` 且**不写入**。
 - `items[]` 是 **membership**（`id / instrumentId / groupId / order / addedAt`，可选
-  `pinned / note / tags`）。同一只票可以在多个组；同一 `(groupId, instrumentId)` 唯一。
+  `provider / market / pinned / note / tags`）。同一只票可以在多个组；同一
+  `(groupId, instrumentId)` 唯一。`provider` 是加入时的行情来源 id，`market` 是规范
+  市场键（`spot` / `linear-usdt` / …）：同一 venue 的现货与永续可能共用 ticker，读取
+  行情时用存下来的市场键，不再从 ticker 猜；旧文档没有这两个字段时按
+  `instrumentId` 的前缀兜底。
 - 文档只存**用户意图**，不含任何价格/涨跌/成交字段；行情来自核心的 quote source。
 - 写入 `tmp → fsync → rename`，替换前原子备份 `.bak`，提交前重读文件做 revision CAS。
 - 主文件损坏/不可读时**不覆盖、不建默认文档**：能读 `.bak` 就展示并提示；本次进程内

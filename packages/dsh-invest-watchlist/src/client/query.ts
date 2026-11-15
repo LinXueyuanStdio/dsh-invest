@@ -145,7 +145,9 @@ export function displayNameOf(
 ): DisplayName {
   const label = labels?.[String(item.instrumentId)];
   const fallback = fallbackIdentity(String(item.instrumentId));
-  const market = quote?.market ?? label?.market ?? fallback.market;
+  // 条目记下的 provider 是加入时的来源;旧文档没有它时才解析身份前缀。
+  const provider = item.provider?.trim() ?? '';
+  const market = quote?.market ?? label?.market ?? (provider === '' ? fallback.market : provider.toUpperCase());
   return {
     name: quote?.name ?? label?.name ?? fallback.name,
     code: quote?.code ?? label?.code ?? fallback.code,

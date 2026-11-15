@@ -77,6 +77,11 @@ describe('显示名', () => {
     expect(raw.market).toBe('CN');
   });
 
+  it('条目自带 provider 时,没有行情/标签也显示这个来源(不靠 instrumentId 前缀)', () => {
+    expect(displayNameOf(item('i', 'old:BTCUSDT', 'g1', { provider: 'binance' }), undefined, undefined))
+      .toEqual({ name: 'BTCUSDT', code: 'BTCUSDT', market: 'BINANCE' });
+  });
+
   it('没有冒号的 instrumentId 整段当 code', () => {
     expect(displayNameOf(item('i', 'BTCUSDT', 'g1'), undefined, undefined).code).toBe('BTCUSDT');
   });

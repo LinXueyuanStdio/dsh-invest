@@ -1,5 +1,5 @@
 /**
- * 自选的**真实行情来源**:走宿主已经存在的数据面(`HostFeed` + 工作区设置)。
+ * 自选的**真实行情来源**:走宿主已经存在的数据面(Router 门面 + 工作区设置)。
  *
  * 这里不是另造一条取数链路,而是把「自选要的行情」翻译成宿主行情缓存认识的一次
  * 读取:
@@ -11,7 +11,7 @@
  *    在骗人);前收 = **上一交易日**日线收盘价,所以涨跌幅是相对昨收的当日涨跌
  *    (不是 24 小时滑动窗口)。开高低与量来自**今天正在形成的那根**日线。
  *  · 日线必须取一个**显式窗口** `[今天-30 天, 今天+1 天]` + `limit:40`:
- *    `HostFeed` 的缺省窗口以 `floor(now/DAY)` 为 `to`、以 `limit` 往前推,而
+ *    Router 门面背后的 `HostFeed` 缺省窗口以 `floor(now/DAY)` 为 `to`、以 `limit` 往前推,而
  *    Binance 的 `limit` 是从 `startTime`(含)往后数 —— 窗口太窄(或 limit 太小)
  *    会只拿到 D-2/D-1,前收变成 D-2 收盘、开高低变成 D-1,整行晚一天。30 天是为了
  *    非 24/7 市场:周末、节后、盘前,最后一根日线不是今天,但仍是最近一次收盘。
@@ -113,6 +113,13 @@ export interface FeedQuoteSourceOptions {
 export interface ParsedInstrument {
   readonly venue: string;
   readonly ticker: string;
+  /**
+   * 条目在加入自选时记下的规范市场键。
+   *
+   * 只有 `instrumentId` 时多市场 venue(Binance 的现货与 USDⓈ-M 永续)可能共用
+   * 同一个 ticker;把存下来的市场键传给取数层,才不会在读取期重新猜一个。
+   */
+  readonly market?: string;
 }
 
 /**
@@ -164,6 +171,7 @@ async function readBars(
     const result = await feed.bars({
       venue: parsed.venue,
       ticker: parsed.ticker,
+      ...(parsed.market === undefined ? {} : { market: parsed.market }),
       timeframe,
       limit,
       ...(ttlMs === undefined ? {} : { ttlMs }),
@@ -292,10 +300,30 @@ export function createFeedQuoteSource(options: FeedQuoteSourceOptions): Watchlis
       const hints = hintsFor(query.scope);
       const feed = await options.feed(hints);
       const fetchedAt = now();
+      /*
+       * 文档里的条目带着加入时的 provider/market。读取期优先用它们:同一 ticker
+       * 可能同时是某 venue 的现货与永续,也可能在另一个源里是另一只票 —— 这不是
+       * 能从 `venue:ticker` 反推出来的。
+       */
+      const stored = new Map<string, { provider?: string; market?: string }>();
+      for (const item of query.items ?? []) {
+        stored.set(String(item.instrumentId), {
+          ...(item.provider === undefined ? {} : { provider: item.provider }),
+          ...(item.market === undefined ? {} : { market: item.market }),
+        });
+      }
       const settled = await Promise.allSettled(query.instrumentIds.map(async (raw) => {
-        const parsed = parseInstrument(String(raw));
-        if (parsed === undefined) throw new Error(`instrumentId 不合法(应写成 venue:ticker):${String(raw)}`);
-        return quoteOf(feed, parsed, String(raw), fetchedAt, warn);
+        const id = String(raw);
+        const parsed = parseInstrument(id);
+        if (parsed === undefined) throw new Error(`instrumentId 不合法(应写成 venue:ticker):${id}`);
+        const identity = stored.get(id);
+        const provider = identity?.provider?.trim();
+        const market = identity?.market?.trim();
+        return quoteOf(feed, {
+          venue: provider === undefined || provider === '' ? parsed.venue : provider,
+          ticker: parsed.ticker,
+          ...(market === undefined || market === '' ? {} : { market }),
+        }, id, fetchedAt, warn);
       }));
       const quotes: WatchlistQuote[] = [];
       const errors: string[] = [];

@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- **加入自选时记下来源与市场**：添加弹层把目录行的 `provider`（数据源 id）与
+  `market`（规范市场键）随 membership 一起写进 `watchlist.json`，宿主行情读取优先
+  使用它们，不再在多市场 venue 上从 ticker 猜市场。目录按数据源声明的 `order`
+  排序，用户输入完整 ticker（如 `BTCUSDT`）时精确命中的条目优先 —— 同一 base 同时
+  出现在多个源时，`BTCUSDT` 会落到 Binance 而不是 Coinbase 的 `BTC/USDT`。
+  `watchlist.list` 会带出这两个字段，`watchlist.add` 接受它们。
+
 ### Changed (breaking)
 
 - **自选页有了自定义导航卡片**：注册时提供 `nav.description`（卡片上的说明），

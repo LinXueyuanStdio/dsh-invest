@@ -69,6 +69,12 @@ function reject(message: string): never {
   throw new Error(message);
 }
 
+/** 可选身份字段:空白按缺席处理(不把 `' '` 写成第二个真相)。 */
+function nonEmpty(value: string | undefined): string | undefined {
+  const text = value?.trim() ?? '';
+  return text === '' ? undefined : text;
+}
+
 /** 分组的 order 上界。 */
 function nextOrder(doc: WatchlistDocument, groupId: string): number {
   let max = -1;
@@ -121,9 +127,13 @@ export function applyWatchlistOps(
           let id = newId();
           while (ids.has(id)) id = newId();
           ids.add(id);
+          const provider = nonEmpty(addition.provider);
+          const market = nonEmpty(addition.market);
           const item: WatchlistItem = {
             id,
             instrumentId: instrumentId as InstrumentId,
+            ...(provider === undefined ? {} : { provider }),
+            ...(market === undefined ? {} : { market }),
             groupId,
             order: nextOrder(next, groupId) + added.length,
             addedAt: now,

@@ -165,6 +165,26 @@ describe('行情', () => {
   });
 });
 
+describe('标的目录', () => {
+  it('保留宿主投影的市场键与 ticker/description', async () => {
+    const fetch = fakeFetch(() => response(200, {
+      asOf: 1,
+      symbols: [
+        { ticker: 'linear-usdt:BTCUSDT', market: 'linear-usdt', description: 'BTC / USDT Perpetual', type: 'futures' },
+        { ticker: 'BTCUSDT', description: 'BTC / USDT', type: 'crypto' },
+        { ticker: '   ' },
+        null,
+      ],
+    }));
+    const rows = await createWatchlistApi({ fetcher: fetch.fetcher }).symbols('binance');
+    expect(rows).toEqual([
+      { ticker: 'linear-usdt:BTCUSDT', market: 'linear-usdt', description: 'BTC / USDT Perpetual', type: 'futures' },
+      { ticker: 'BTCUSDT', description: 'BTC / USDT', type: 'crypto' },
+    ]);
+    expect(fetch.calls[0]?.url).toBe('/dsh-invest/data/binance/symbols');
+  });
+});
+
 describe('测试替身自身的约束', () => {
   it('每次请求都被记录(防止用例写了个不存在的断言)', async () => {
     const fetch = vi.fn(async () => response(200, { document: { revision: 0 } }));

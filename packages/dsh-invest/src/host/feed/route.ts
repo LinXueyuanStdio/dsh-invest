@@ -188,6 +188,9 @@ export async function handleBarsRoute(
         asOf: result.asOf,
         symbols: result.symbols.map((one) => ({
           ticker: one.ticker,
+          // 市场轴必须过 wire:同一个 venue 下 spot 与永续可能共用 ticker(自选要把
+          // 它随条目存下来),客户端不能靠猜。
+          ...(one.market === undefined ? {} : { market: one.market }),
           ...(one.description === undefined ? {} : { description: one.description }),
           ...(one.type === undefined ? {} : { type: one.type }),
         })),

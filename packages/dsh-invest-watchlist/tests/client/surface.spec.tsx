@@ -18,7 +18,7 @@ import {
   writeTablePrefs,
   type HotbarKey,
 } from '../../src/client/table-prefs.ts';
-import type { WatchlistDocument, WatchlistGroup } from 'dsh-invest/client/service';
+import type { InstrumentDetailProps, WatchlistDocument, WatchlistGroup } from 'dsh-invest/client/service';
 import { flush, mount } from './helpers/kit.ts';
 
 vi.mock('../../src/client/components/grid-table.tsx', async () => {
@@ -212,7 +212,7 @@ interface FetchOptions {
   /** 第一次读 `/sources` 失败（之后恢复），用来测失败空态与重试。 */
   readonly failSourcesOnce?: boolean;
   /** `/data/:venue/symbols` 的目录;缺省给一个只有两个 crypto 标的的源。 */
-  readonly symbolsByVenue?: Readonly<Record<string, ReadonlyArray<{ ticker: string; description?: string }>>>;
+  readonly symbolsByVenue?: Readonly<Record<string, ReadonlyArray<{ ticker: string; market?: string; description?: string }>>>;
 }
 
 /** `/sources` 的默认替身:资产/市场类别来自投影,不是客户端常量。 */
@@ -1648,9 +1648,9 @@ describe('导入 TradingView 列表', () => {
       ops: [{
         kind: 'add',
         items: [
-          { instrumentId: 'binance:BTCUSDT', groupId: 'g1' },
-          { instrumentId: 'coinbase:ETH-USD', groupId: 'g1' },
-          { instrumentId: 'fx:EURUSD', groupId: 'g1' },
+          { instrumentId: 'binance:BTCUSDT', provider: 'binance', groupId: 'g1' },
+          { instrumentId: 'coinbase:ETH-USD', provider: 'coinbase', groupId: 'g1' },
+          { instrumentId: 'fx:EURUSD', provider: 'fx', groupId: 'g1' },
         ],
       }],
     });
@@ -2443,6 +2443,46 @@ describe('批量加入', () => {
     expect(urls.some((url) => url.includes('/data/coindesk/symbols'))).toBe(false);
     expect(urls.some((url) => url.includes('/data/coinm/symbols'))).toBe(false);
     expect(urls.some((url) => url.includes('/data/binance/symbols'))).toBe(true);
+    view.unmount();
+  });
+
+  it('同一 base 有多个源时:用户输入 BTCUSDT 选 Binance 那行,PUT 带上 provider/market', async () => {
+    // `/sources` 的注册顺序是 Coinbase 在前,Binance 在后;声明的 order 相反。
+    const fake = makeFetch(baseDocument(), {
+      sources: [
+        { id: 'coinbase', label: { zh: 'Coinbase', en: 'Coinbase' }, assetClass: 'crypto', marketType: 'spot', order: 1, venue: ENUMERABLE },
+        { id: 'binance', label: { zh: '币安', en: 'Binance' }, assetClass: 'crypto', marketType: 'spot', order: 0, venue: ENUMERABLE },
+      ],
+      symbolsByVenue: {
+        coinbase: [{ ticker: 'BTC/USDT', market: 'spot', description: 'BTC / USDT' }],
+        binance: [
+          { ticker: 'BTCUSDT', market: 'spot', description: 'BTC / USDT' },
+          { ticker: 'linear-usdt:BTCUSDT', market: 'linear-usdt', description: 'BTC / USDT Perpetual' },
+        ],
+      },
+    });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'batch-add-button'));
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    const input = document.querySelector('[data-testid="batch-input"]');
+    expect(input).not.toBeNull();
+    await typeInto(input!, 'BTCUSDT');
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    const rows = [...document.querySelectorAll('.dsh-invest-watchlist-add-row')];
+    expect(rows).toHaveLength(1);
+    // 行主文案与勾选目标都是精确命中的 Binance 现货,不是 Coinbase 的 BTC/USDT。
+    expect(rows[0]?.textContent).toContain('Binance');
+    await click(rows[0]?.querySelector('input[type="checkbox"]'));
+    await click(document.querySelector('[data-testid="batch-submit"]'));
+    await flush(async () => { await Promise.resolve(); });
+    const put = fake.calls.find((call) => call.method === 'PUT');
+    expect(put?.body).toMatchObject({
+      ops: [{
+        kind: 'add',
+        items: [{ instrumentId: 'binance:BTCUSDT', provider: 'binance', market: 'spot', groupId: 'g1' }],
+      }],
+    });
     view.unmount();
   });
 
@@ -3762,5 +3802,153 @@ describe('自选分组:设置面板', () => {
     expect(applyGroupOrder(groups, ['g3'])?.map((group) => group.id))
       .toEqual(['g3', 'g1', 'g2']);
     view.unmount();
+  });
+});
+
+
+/*
+ * 主从布局:宽屏右栏常驻详情、窄屏点行整页打开。
+ * 详情页本身是核心组件,这里用一个替身记录它收到的 active/variant —— 主表要钉的
+ * 是「把它放在哪、什么时候开」,不是盘口三段怎么画。
+ */
+function FakeInstrumentDetail(props: InstrumentDetailProps) {
+  return createElement('div', {
+    'data-testid': 'fake-instrument-detail',
+    'data-active': props.active,
+    'data-variant': props.variant,
+    'data-count': String(props.symbols.length),
+  },
+  createElement('button', {
+    type: 'button',
+    'data-testid': 'fake-detail-back',
+    onClick: props.onBack,
+  }, 'back'),
+  createElement('button', {
+    type: 'button',
+    'data-testid': 'fake-detail-search',
+    onClick: props.onSearch,
+  }, 'search'),
+  createElement('button', {
+    type: 'button',
+    'data-testid': 'fake-detail-next',
+    onClick: () => props.onSelect?.('cn:1'),
+  }, 'next'));
+}
+
+function detailInvest() {
+  return {
+    features: ['windowType', 'watchlist', 'instrumentDetail'],
+    openWindow: vi.fn(),
+    setActiveInstrument: vi.fn(),
+    registerWindowType: vi.fn(),
+    instrumentDetail: { Component: FakeInstrumentDetail },
+    watchlist: {
+      features: [],
+      snapshot: () => ({ columns: [], rowActions: [], detailTabs: [] }),
+      subscribe: () => () => undefined,
+    },
+  };
+}
+
+describe('主从布局:自选 + 标的详情', () => {
+  function stubPanelWidth() {
+    const callbacks: ResizeObserverCallback[] = [];
+    class TestResizeObserver {
+      constructor(callback: ResizeObserverCallback) { callbacks.push(callback); }
+      observe(): void { /* jsdom 没有布局 */ }
+      unobserve(): void { /* noop */ }
+      disconnect(): void { /* noop */ }
+    }
+    vi.stubGlobal('ResizeObserver', TestResizeObserver);
+    return {
+      resize(width: number): void {
+        for (const callback of [...callbacks]) {
+          callback([{ contentRect: { width } } as ResizeObserverEntry], {} as never);
+        }
+      },
+    };
+  }
+
+  it('宽屏默认右栏有详情(没选中时先显示视图第一只),点行跟着换', async () => {
+    makeFetch();
+    const resize = stubPanelWidth();
+    const { view } = render({ invest: detailInvest() });
+    await flush(async () => { await Promise.resolve(); });
+    await flush(() => { resize.resize(1000); });
+
+    expect(part(view, 'watchlist-detail-pane')).not.toBeUndefined();
+    expect(part(view, 'watchlist-splitter')?.getAttribute('role')).toBe('separator');
+    const detail = part(view, 'fake-instrument-detail');
+    expect(detail?.getAttribute('data-variant')).toBe('split');
+    expect(detail?.getAttribute('data-active')).toBe('cn:0');
+    // 主表把自己拿到的名字/代码交下去,详情页首屏不必等接口。
+    expect(detail?.getAttribute('data-count')).toBe('2');
+
+    await click(view.query('[data-testid="select-second"]') as HTMLElement);
+    expect(part(view, 'fake-instrument-detail')?.getAttribute('data-active')).toBe('cn:1');
+    // 宽屏点行不切整页。
+    expect(part(view, 'watchlist-detail-full')).toBeUndefined();
+    view.unmount();
+  });
+
+  it('窄屏点行打开整页详情,返回回到列表', async () => {
+    makeFetch();
+    const resize = stubPanelWidth();
+    const { view } = render({ invest: detailInvest() });
+    await flush(async () => { await Promise.resolve(); });
+    await flush(() => { resize.resize(500); });
+    expect(part(view, 'watchlist-detail-pane')).toBeUndefined();
+    expect(part(view, 'watchlist-grid')).not.toBeUndefined();
+
+    await click(view.query('[data-testid="select-first"]') as HTMLElement);
+    const full = part(view, 'watchlist-detail-full');
+    expect(full).not.toBeUndefined();
+    expect(part(view, 'fake-instrument-detail')?.getAttribute('data-variant')).toBe('full');
+    expect(part(view, 'fake-instrument-detail')?.getAttribute('data-active')).toBe('cn:0');
+    // 整页详情里不再画列表与工具栏。
+    expect(view.query('[data-testid="watchlist-grid"]')).toBeNull();
+
+    await click(view.query('[data-testid="fake-detail-back"]') as HTMLElement);
+    expect(part(view, 'watchlist-detail-full')).toBeUndefined();
+    expect(part(view, 'watchlist-grid')).not.toBeUndefined();
+    view.unmount();
+  });
+
+  it('详情页的搜索入口打开添加/搜索标的弹层', async () => {
+    makeFetch();
+    const resize = stubPanelWidth();
+    const { view } = render({ invest: detailInvest() });
+    await flush(async () => { await Promise.resolve(); });
+    await flush(() => { resize.resize(500); });
+    await click(view.query('[data-testid="select-first"]') as HTMLElement);
+    await click(view.query('[data-testid="fake-detail-search"]') as HTMLElement);
+    expect(document.querySelector('[data-testid="add-symbol-dialog"]')).not.toBeNull();
+    view.unmount();
+    document.body.replaceChildren();
+  });
+
+  it('没有 instrumentDetail 能力的旧核心:不出现分栏,退回原来的底部详情', async () => {
+    makeFetch();
+    const resize = stubPanelWidth();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await flush(() => { resize.resize(1000); });
+    expect(part(view, 'watchlist-detail-pane')).toBeUndefined();
+    expect(part(view, 'watchlist-splitter')).toBeUndefined();
+    view.unmount();
+  });
+
+  it('Vela 面板(chromeTarget)仍走 dock strip,不在 body 里加第二块详情', async () => {
+    makeFetch();
+    const chrome = document.createElement('div');
+    document.body.append(chrome);
+    const resize = stubPanelWidth();
+    const { view } = render({ chromeTarget: chrome, invest: detailInvest() });
+    await flush(async () => { await Promise.resolve(); });
+    await flush(() => { resize.resize(1000); });
+    expect(part(view, 'watchlist-detail-pane')).toBeUndefined();
+    expect(view.query('[data-testid="fake-instrument-detail"]')).toBeNull();
+    view.unmount();
+    chrome.remove();
   });
 });

@@ -109,7 +109,7 @@ export interface WatchlistApi {
    * @param venue - venue id(设置里的源 id)。
    * @returns 目录行;失败时抛错(调用方自行降级)。
    */
-  symbols(venue: string): Promise<ReadonlyArray<{ ticker: string; description?: string; type?: string }>>;
+  symbols(venue: string): Promise<ReadonlyArray<{ ticker: string; market?: string; description?: string; type?: string }>>;
   /**
    * 从**宿主**读某个 venue 的 24 小时快照(价 / 涨跌幅 / 成交额)。
    * @param venue - venue id。
@@ -306,7 +306,7 @@ export function createWatchlistApi(options: WatchlistApiOptions): WatchlistApi {
     },
 
     async symbols(venue) {
-      // 宿主路由的目录形状:`{ symbols: [{ ticker, description, type, mintick? }] }`。
+      // 宿主路由的目录形状:`{ symbols: [{ ticker, market?, description, type }] }`。
       const response = await send(
         `/dsh-invest/data/${encodeURIComponent(venue)}/symbols`,
         { headers: headersOf({ accept: 'application/json' }) },
@@ -316,13 +316,16 @@ export function createWatchlistApi(options: WatchlistApiOptions): WatchlistApi {
       }
       const rows = (response.payload as { symbols?: unknown })?.symbols;
       if (!Array.isArray(rows)) throw new Error('标的目录形状不对');
-      return rows.flatMap((row): Array<{ ticker: string; description?: string; type?: string }> => {
+      return rows.flatMap((row): Array<{ ticker: string; market?: string; description?: string; type?: string }> => {
         if (typeof row !== 'object' || row === null) return [];
         const item = row as Record<string, unknown>;
-        const ticker = typeof item['ticker'] === 'string' ? item['ticker'] : '';
+        const ticker = typeof item['ticker'] === 'string' ? item['ticker'].trim() : '';
         if (ticker === '') return [];
         return [{
           ticker,
+          ...(typeof item['market'] === 'string' && item['market'].trim() !== ''
+            ? { market: item['market'].trim() }
+            : {}),
           ...(typeof item['description'] === 'string' ? { description: item['description'] } : {}),
           ...(typeof item['type'] === 'string' ? { type: item['type'] } : {}),
         }];

@@ -42,7 +42,14 @@ export interface SymbolsDiskCacheOptions {
   readonly warn?: (message: string) => void;
 }
 
-const SCHEMA_VERSION = 1;
+/**
+ * 落盘格式版本。
+ *
+ * `2` 起保留行级 `market`:它是标的身份的一部分(同一 venue 的现货与永续会共用
+ * ticker)。`1` 的文件缺这一轴,读回来会让下一次加自选只能从 ticker 猜市场 ——
+ * 所以整份当作没有,让上游重写一次。
+ */
+const SCHEMA_VERSION = 2;
 
 /**
  * 造一份落盘目录。
@@ -73,6 +80,7 @@ export function createSymbolsDiskCache(options: SymbolsDiskCacheOptions): Symbol
           if (typeof item['ticker'] !== 'string' || item['ticker'] === '') return [];
           return [{
             ticker: item['ticker'],
+            ...(typeof item['market'] === 'string' && item['market'] !== '' ? { market: item['market'] } : {}),
             ...(typeof item['description'] === 'string' ? { description: item['description'] } : {}),
             ...(typeof item['type'] === 'string' ? { type: item['type'] } : {}),
             ...(typeof item['mintick'] === 'number' && Number.isFinite(item['mintick']) ? { mintick: item['mintick'] } : {}),
