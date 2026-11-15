@@ -70,6 +70,7 @@ function harness(options: {
   const polled: Array<{ venue: string; ticker: string; timeframe: string; limit: number }> = [];
   const scriptCalls: Array<{ script: string; bars: readonly IndicatorBar[]; plot: string }> = [];
   const emitted: Signal[] = [];
+  const persisted: Array<{ query: { venue: string; ticker: string; timeframe: string }; bars: readonly FeedBar[] }> = [];
   const warnings: string[] = [];
   const { live, subscriptions } = fakeLive();
   const deps: MarketWatchDeps = {
@@ -91,11 +92,12 @@ function harness(options: {
       return options.values === null ? undefined : options.values ?? [0, 0, 0, 1];
     },
     emit: async (signal) => { emitted.push(signal); },
+    persistBars: (query, bars) => { persisted.push({ query, bars }); },
     live,
     now: options.now ?? (() => 10_000),
     warn: (message) => { warnings.push(message); },
   };
-  return { deps, observed, polled, scriptCalls, emitted, warnings, subscriptions };
+  return { deps, observed, polled, scriptCalls, emitted, persisted, warnings, subscriptions };
 }
 
 describe('订阅集合', () => {
@@ -209,6 +211,30 @@ describe('喂价', () => {
     entry.onBar({ bar: bar(4000, 57), closed: false, transport: 'websocket' });
     expect(observed).toHaveLength(2);
     expect(observed[1]).toMatchObject({ price: 57, at: 16_000 });
+  });
+});
+
+describe('落盘写者', () => {
+  it('live recorder 是 cache 的唯一写者：按分钟节流把缓冲写进 persistBars', async () => {
+    let clock = 100_000;
+    const { deps, subscriptions, persisted } = harness({ now: () => clock });
+    const watch = createMarketWatch(deps);
+    await watch.tick();
+    await flush();
+    const entry = subscriptions[0];
+    if (entry === undefined) throw new Error('no subscription');
+    entry.onBar({ bar: bar(4000, 55), closed: false, transport: 'websocket' });
+    expect(persisted).toHaveLength(1);
+    expect(persisted[0]?.query).toEqual({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1' });
+    expect(persisted[0]?.bars.at(-1)?.close).toBe(55);
+    // 一分钟内不重复写。
+    clock = 120_000;
+    entry.onBar({ bar: bar(5000, 56), closed: false, transport: 'websocket' });
+    expect(persisted).toHaveLength(1);
+    clock = 160_000;
+    entry.onBar({ bar: bar(6000, 57), closed: false, transport: 'websocket' });
+    expect(persisted).toHaveLength(2);
+    expect(persisted[1]?.bars.at(-1)?.close).toBe(57);
   });
 });
 

@@ -62,6 +62,8 @@ describe('lake read', () => {
     const cache = { readBars: vi.fn(() => [bar(T0, 5, 5, 5, 5)]), seriesState: vi.fn(() => ({ lastTs: T0 })), recordBarsTx: vi.fn() } as unknown as LakeCache;
     const bars = await readSeries({ root, cache }, key, { last: 3 });
     expect(bars.map((b) => b.close)).toEqual([1, 2, 3]);
+    // I-09：读只合并，不回填热表；热表的写者是湖同步器。
+    expect(cache.recordBarsTx).not.toHaveBeenCalled();
   });
 
   it('last 上限 10001', async () => {

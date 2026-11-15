@@ -681,18 +681,22 @@ describe('createHostFeed:落盘缓存', () => {
     });
   }
 
-  it('成功取数时把 K 线写进 bars.sqlite', async () => {
+  it('成功取数不写 bars.sqlite（写者是 live recorder，不是读路径）', async () => {
     const root = await cacheRoot();
     try {
-      const feed = feedWith(root, async () => ({ status: 200, body: [kline(1_600_000_000_000, '2.5')] }));
-      await feed.bars(query());
-      const entry = await createBarsDiskCache({ root }).read({
-        source: 'binance',
-        symbol: 'BTCUSDT',
-        timeframe: '60',
+      const disk = {
+        read: vi.fn(async () => undefined),
+        write: vi.fn(async () => undefined),
+      } as unknown as import('../../../src/host/feed/bars-cache.ts').BarsDiskCache;
+      const feed = createHostFeed({
+        fetchJson: async () => ({ status: 200, body: [kline(1_600_000_000_000, '2.5')] }),
+        venues: [...VENUES, TEST_VENUE],
+        now: () => 1_700_000_000_000,
+        diskCache: disk,
       });
-      expect(entry?.bars.map((bar) => bar.close)).toEqual([2.5]);
-      expect(await readdir(root)).toContain('bars.sqlite');
+      await feed.bars(query());
+      expect(disk.write).not.toHaveBeenCalled();
+      expect(await readdir(root)).not.toContain('bars.sqlite');
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -701,8 +705,12 @@ describe('createHostFeed:落盘缓存', () => {
   it('上游挂了回退到缓存,并带 stale 标记与缓存写入时刻', async () => {
     const root = await cacheRoot();
     try {
-      // 第一个实例把数据写进缓存(模拟"上次还能连上")。
-      await feedWith(root, async () => ({ status: 200, body: [kline(1_600_000_000_000, '2.5')] })).bars(query());
+      // 缓存由 live recorder 预置（读路径不再回填）。
+      const seeded = createBarsDiskCache({ root });
+      await seeded.write({
+        source: 'binance', symbol: 'BTCUSDT', timeframe: '60',
+      }, [{ time: 1_600_000_000_000, open: 1, high: 2, low: 0.5, close: 2.5, volume: 100 }], 1_700_000_000_000);
+      seeded.close?.();
       // 第二个实例是"进程重启后上游挂了":内存缓存是空的,只剩落盘缓存。
       const offline = feedWith(root, async () => ({ status: 502, body: undefined }));
       const result = await offline.bars(query());
@@ -1111,7 +1119,8 @@ describe('session', () => {
     });
     await ok.bars({ venue: 'sess', ticker: 'X', timeframe: '60' });
     await ok.bars({ venue: 'sess', ticker: 'X', timeframe: '60', session: 'extended' });
-    expect(writes).toHaveLength(1);
+    // 读路径从不写盘；regular 与 extended 都不写。
+    expect(writes).toHaveLength(0);
 
     const offline = createHostFeed({
       venues: [venue],
@@ -1151,12 +1160,11 @@ describe('FeedResult.sources：这次读由哪层给', () => {
   it('上游失败回退落盘缓存时记 cache（旧数据不是这次的上游流量）', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-invest-feed-sources-'));
     try {
-      await createHostFeed({
-        fetchJson: async () => ({ status: 200, body: [kline(1_600_000_000_000, '2.5')] }),
-        venues: [...VENUES, TEST_VENUE],
-        now: () => 1_700_000_000_000,
-        diskCache: createBarsDiskCache({ root }),
-      }).bars(query());
+      const seeded = createBarsDiskCache({ root });
+      await seeded.write({
+        source: 'binance', symbol: 'BTCUSDT', timeframe: '60',
+      }, [{ time: 1_600_000_000_000, open: 1, high: 2, low: 0.5, close: 2.5, volume: 100 }], 1_700_000_000_000);
+      seeded.close?.();
       const offline = createHostFeed({
         fetchJson: async () => ({ status: 502, body: undefined }),
         venues: [...VENUES, TEST_VENUE],

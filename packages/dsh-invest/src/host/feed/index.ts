@@ -612,8 +612,9 @@ export interface HostFeedOptions {
   /** 标的列表能复用多久(毫秒),缺省 {@link DEFAULT_SYMBOLS_TTL_MS}。 */
   readonly symbolsTtlMs?: number;
   /**
-   * 落盘缓存(按源/标的/周期分文件)。给了就**成功时顺带写、上游失败时回退读**;
-   * 不给则完全不碰磁盘。缓存永远不是权威,所以它的失败只走 `warn`。
+   * 落盘缓存(按源/标的/周期分文件)。读路径**只读**它（上游失败时回退）；
+   * 写者是 live recorder（`market-watch.persistBars`），不是这里。
+   * 不给则完全不碰磁盘。缓存永远不是权威，所以它的失败只走 `warn`。
    */
   readonly diskCache?: BarsDiskCache;
   /** 标的目录的落盘副本;不给则完全不碰磁盘。 */
@@ -1382,14 +1383,14 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
       const flightKey = `${request.cacheKey}\u0000${request.windowKey}`;
       const disk = options.diskCache;
       /*
-       * 落盘缓存一条序列只装一套时段。非 regular 的读既不写也不回退读 ——
-       * 把 extended 合并进 regular 会让两份数据互相覆盖，而按 session 分键等于
-       * 改 schema；扩展时段是少数，先不扩。
+       * 落盘缓存一条序列只装一套时段。非 regular 的读不回退读 —— 把 extended
+       * 合并进 regular 会让两份数据互相覆盖，而按 session 分键等于改 schema；
+       * 扩展时段是少数，先不扩。写者同理只养 regular（见 `market-watch`）。
        */
       const diskEligible = request.session === 'regular';
       const key = { source: request.venue.id, symbol: request.ticker, timeframe: request.timeframe };
       const flight = flights.run(`bars\u0000${flightKey}`, () => fetchBars(request, fetchJsonFor(request.venue.id), now)
-        .then(async (result) => {
+        .then((result) => {
           // 存副本:调用方拿到的数组与缓存里的是两份,改哪一份都不影响另一份。
           cache.set(request.cacheKey, {
             bars: cloneBars(result.bars),
@@ -1398,10 +1399,9 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
             freshUntil: freshUntilOf(request, result.asOf, liveTtlMs),
           });
           /*
-           * 落盘是**旁路**:写失败由缓存自己折成 warn,这里的返回值与 `asOf` 不受
-           * 影响 —— 一次缓存写坏了不该让图表少一根 K 线。
+           * 读路径不写盘（I-09）。热窗口是 HostFeed 的唯一写者；`bars.sqlite`
+           * 由盯盘/交易的 live recorder 写。这里只回退读，不回填。
            */
-          if (disk !== undefined && diskEligible) await disk.write(key, result.bars, result.asOf);
           return { ...result, sources: { lake: 0, cache: 0, upstream: result.bars.length } };
         }, async (error: unknown) => {
           /*

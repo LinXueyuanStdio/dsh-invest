@@ -2,16 +2,17 @@
  * 读服务：热表优先 → part + tail。
  *
  * 三条约束：`last` 上限 10001（界面深历史一块的量级）、候选 part ≤ 64、耗时 30 s；
- * 超限抛 {@link LakeRangeError}，由路由折成 400。热表命中时不读盘，miss 时读盘并回填。
+ * 超限抛 {@link LakeRangeError}，由路由折成 400。热表命中时不读盘，miss 时读盘。
+ * 读路径**不回填**热表：热表由湖同步器（`record.ts` / `reconcile.ts`）写，
+ * 读只合并（I-09）。
  *
  * @module dsh-invest/host/lake/read
  */
 
 import { parquetReadObjects, asyncBufferFromFile } from 'hyparquet';
 import type { Bar, RangeSpec } from '../../shared/market/series.ts';
-import { coverageOf } from './coverage.ts';
 import { listParts, seriesDir, seriesIdOf, tailPath } from './paths.ts';
-import { readTail, tailFacts } from './tail.ts';
+import { readTail } from './tail.ts';
 import { bar, TF_MS, type LakeCache, type SeriesKey } from './types.ts';
 
 /** 查询范围过大。 */
@@ -63,22 +64,7 @@ export async function readSeries(deps: ReadDeps, key: SeriesKey, range: RangeSpe
   collected.push(...(await readTail(tailPath(deps.root, key))));
 
   const merged = mergeBars(collected);
-  const sliced = sliceRange(merged, range);
-  if (deps.cache !== undefined && last !== undefined && sliced.length > 0) {
-    const coverage = await coverageOf(deps.root, key);
-    const info = await tailFacts(tailPath(deps.root, key));
-    if (coverage !== undefined) {
-      deps.cache.recordBarsTx(seriesId, sliced, {
-        firstTs: coverage.firstTs,
-        lastTs: coverage.lastTs,
-        parts: coverage.parts,
-        tailRows: coverage.tailRows,
-        tailBytes: info?.bytes ?? 0,
-        tailMtime: info?.mtimeMs ?? 0,
-      });
-    }
-  }
-  return sliced;
+  return sliceRange(merged, range);
 }
 
 function rowOf(row: Record<string, unknown>): Bar {

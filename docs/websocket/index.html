@@ -1690,8 +1690,8 @@ export interface Facets {
   <line class="ln" x1="819" y1="116" x2="819" y2="136" marker-end="url(#ar9)"/>
 
   <text class="t3" x="30" y="170">写者：湖同步器</text>
-  <text class="t3" x="520" y="170">写者：Router · feed</text>
-  <text class="t3" x="768" y="170">写者：stream 桥</text>
+  <text class="t3" x="520" y="170">写者：Router · HostFeed（LRU）</text>
+  <text class="t3" x="768" y="170">写者：Hub / stream 桥</text>
 
   <text class="t2" x="30" y="200">读：Router 按 from/to 投影；缺口才向上游要</text>
   <text class="t2" x="30" y="220">合并规则：同一 time 多份 → 取 time 更大的一份（形成中优先于已收盘）</text>
@@ -1707,6 +1707,7 @@ export interface Facets {
     <tr><td>冷</td><td>已收盘 bars、标的文件、覆盖率</td><td>parquet + <code>_info.json</code></td><td>湖同步器</td><td>按区间投影</td><td>永不（除非显式修复/压缩）</td></tr>
     <tr><td>热</td><td>最近窗口（含形成中的一根）</td><td>进程内 LRU</td><td>Router（内部是 <code>HostFeed</code>）</td><td>按 <code>(series, 窗口)</code> 命中</td><td><code>liveTtlMs</code>；已收盘窗口不可变</td></tr>
     <tr><td>活</td><td>订阅者手里最后一跳</td><td>内存 / socket</td><td>stream 桥</td><td>推送 / 合并时读</td><td>无（断线即失效）</td></tr>
+    <tr><td>旁路缓存</td><td><code>cache/bars.sqlite</code>（不是第四段）</td><td>SQLite 行存</td><td>live recorder（盯盘 <code>persistBars</code>）</td><td>上游失败时只读回退</td><td>可删；读路径不回填</td></tr>
   </tbody>
 </table>
 </div>
@@ -1716,7 +1717,8 @@ export interface Facets {
   <p><b>1.</b> 只有湖写 parquet；provider 不许直接写盘（否则覆盖率与文件会打架）。<br>
   <b>2.</b> 只有 Router 的热缓存写 LRU（<code>HostFeed</code> 在 M3 之后是它的内部实现，不是第二个所有者）；provider 不知道它存在。<br>
   <b>3.</b> provider 内部<strong>不许再维护一份跨请求的缓存</strong>。ccxt 的 <code>ArrayCache</code> 是它自己的真源，
-  我们的真源是湖 —— 在 adapter 里再存一份，重启/切工作区就会出现三份不一样的历史。</p>
+  我们的真源是湖 —— 在 adapter 里再存一份，重启/切工作区就会出现三份不一样的历史。<br>
+  <b>4.</b> 读路径不写任何一段。<code>cache/bars.sqlite</code> 只由 live recorder 写（I-09）；<code>lake/read.ts</code> 只读热表，不回填。</p>
 </div>
 
 <h2 id="transport"><span class="n">19</span>传输：直接用 DSH 的 Remote 流</h2>
