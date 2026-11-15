@@ -31,5 +31,29 @@ export function readDocumentTheme(): VelaThemeName {
   const theme = root.dataset['theme'] ?? body.dataset['theme'];
   if (theme === 'dark') return 'dark';
   if (root.classList.contains('dark') || body.classList.contains('dark')) return 'dark';
+  /*
+   * 桌面壳的 theme presenter 可能在首帧之后才写 body 属性;这时属性还没到,但
+   * 页面底色已经是深色。从详情根往上找第一层不透明底色,按亮度判断,别让图表
+   * 在深色页面里先画成一张白图。
+   */
+  let node: Element | null = document.querySelector('.dsh-invest-instrument-detail') ?? body;
+  while (node !== null) {
+    const dark = typeof getComputedStyle === 'function'
+      ? darkBackground(getComputedStyle(node).backgroundColor)
+      : undefined;
+    if (dark !== undefined) return dark ? 'dark' : 'light';
+    node = node.parentElement;
+  }
+  if (typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches) return 'dark';
   return 'light';
+}
+
+/** 颜色字符串里最深/最亮的判断:只认不透明底色,透明层继续往上找。 */
+function darkBackground(color: string): boolean | undefined {
+  const match = /^rgba?\(\s*([\d.]+)\s*[, ]\s*([\d.]+)\s*[, ]\s*([\d.]+)(?:\s*[,/]\s*([\d.]+))?\s*\)$/.exec(color.trim());
+  if (match === null) return undefined;
+  const alpha = match[4] === undefined ? 1 : Number(match[4]);
+  if (!(alpha > 0.5)) return undefined;
+  const luminance = (0.2126 * Number(match[1]) + 0.7152 * Number(match[2]) + 0.0722 * Number(match[3])) / 255;
+  return luminance < 0.5;
 }

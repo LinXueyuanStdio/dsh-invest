@@ -31,6 +31,7 @@ import { sharedMarketStream } from '../chart/market-stream.ts';
 import { marketIdentityOfKey } from '../chart/venue-market.ts';
 import { clientChartProviderOf } from '../chart/provider-registry.ts';
 import { readDocumentTheme, type VelaThemeName } from '../chart/theme.ts';
+import { ensureVelaLocales, velaLocaleOf } from '../chart/vela-locale.ts';
 import type { ContractSpec, MarketFamily } from '../../shared/invest/identity.ts';
 import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 import { parseDetailSymbol } from './stock-detail-panel.tsx';
@@ -44,6 +45,8 @@ const BARS_TIMEOUT_MS = 20_000;
 /** 一张详情图的小端口；测试用一个只记录参数的替身。 */
 export interface DetailChartHandle {
   setTheme(theme: VelaThemeName): void;
+  /** 跟随宿主切换 Vela 界面语言;不重建图。 */
+  setLocale?(locale: 'zh' | 'en'): void;
   destroy(): void;
   /** 同一个图切市场（不销毁实例，指标/设置都保留）。 */
   setMarket?(symbol: string, timeframe: string): Promise<void>;
@@ -53,6 +56,8 @@ export interface DetailChartHandle {
   setLayoutMode?(mobile: boolean): void;
   /** 读取失败后在原图上重试。 */
   retry?(): Promise<void>;
+  /** 容器尺寸变化后重排(分裂条拖动、窄栏/整页切换)。 */
+  resize?(): void;
   /** 打开 Vela 自带的图表设置对话框（Canvas / Scales and lines / …）。 */
   openSettings?(): void;
   /** Vela 已注册的原生指标目录。 */
@@ -66,6 +71,8 @@ export interface DetailChartOptions {
   readonly symbol: string;
   readonly timeframe: string;
   readonly theme: VelaThemeName;
+  /** 界面语言;缺省英文。Vela 的菜单/设置/指标目录按它翻译。 */
+  readonly locale?: 'zh' | 'en';
   readonly upColor?: string;
   readonly downColor?: string;
   /** 触屏/整页落点:设置对话框走 Vela 的 mobile 呈现(全屏)。 */
@@ -214,6 +221,7 @@ function chartProviderOf(
  * @returns 图句柄。
  */
 async function createVelaChart(container: HTMLElement, options: DetailChartOptions): Promise<DetailChartHandle> {
+  ensureVelaLocales();
   const { Vela, resolveTheme, MultiProviderFeed } = await import('@luxalgo/vela');
   let currentUp = options.upColor;
   let currentDown = options.downColor;
@@ -248,6 +256,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     symbol: options.symbol,
     timeframe: options.timeframe,
     theme: themed(options.theme),
+    locale: velaLocaleOf(options.locale ?? 'en'),
     height: '100%',
     live: true,
     priceStyle: 'candles',
@@ -288,9 +297,34 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
       if (name.startsWith('--vela-')) dialogHost.style.setProperty(name, style.getPropertyValue(name));
     }
   };
+  /**
+   * 把主题底色写进 Vela 的 `layout.background`(设置里 Canvas → Background 那一项)。
+   *
+   * 只靠 `setTheme` 时,图根/轴槽与画布配置的底色可能不同步:深色主题下
+   * 画布是深色、右轴/底部还是浅色,或者反过来。`applyConfig` 是 Vela 文档
+   * 里的 partial patch,把两边钉成同一个颜色;右轴、底部时间轴都属于这张图,
+   * 自然一起铺满。
+   */
+  const applyThemeBackground = (theme: VelaTheme): void => {
+    try {
+      chart.renderer.applyConfig({ layout: { background: theme.background } });
+    } catch { /* 旧渲染器没有富配置 */ }
+  };
   try {
     chart.renderer.setLayoutMode(options.mobile === true ? 'mobile' : 'desktop');
   } catch { /* 旧渲染器没有这一项 */ }
+  const initialTheme = themed(options.theme);
+  applyThemeBackground(initialTheme);
+  /*
+   * 默认的 canvas margins 是 10% 上下 + 10 根右侧空白。详情卡只有 280–360px 高,
+   * 这些留白会变成右轴/底部一圈「不是 K 线网格」的白边:最新一根离右轴很远,
+   * 最低价下方还有一条空带。缩到 2%/2 根,让网格一直铺到轴和底部。
+   * 这是 Vela 的 ChartConfig.margins(设置里的 Canvas → Margins),不是 CSS。
+   */
+  try {
+    chart.renderer.applyConfig({ margins: { top: 2, bottom: 2, right: 2 } });
+    chart.renderer.set('gridlines', true);
+  } catch { /* 旧渲染器没有富配置 */ }
   // 默认带一条 MA20:既是行情图最常见的那条线,也证明指标确实在跑。
   try { chart.addNativeIndicator('moving-average'); } catch { /* 指标不可用时只画 K 线 */ }
   // 首屏：等 Vela 真的画完再撤掉 loading；provider 报的 empty/error 优先。
@@ -299,7 +333,9 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
   }).catch(() => { /* provider 已经把失败原因报给组件 */ });
   return {
     setTheme(theme) {
-      chart.setTheme(themed(theme));
+      const next = themed(theme);
+      chart.setTheme(next);
+      applyThemeBackground(next);
       syncDialogTokens();
     },
     destroy() {
@@ -320,12 +356,18 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
         ...(up === undefined ? {} : { upColor: up }),
         ...(down === undefined ? {} : { downColor: down }),
       });
-      chart.setTheme(themed(readDocumentTheme()));
+      const next = themed(readDocumentTheme());
+      chart.setTheme(next);
+      applyThemeBackground(next);
       syncDialogTokens();
     },
     setLayoutMode(mobile) {
       chart.renderer.setLayoutMode(mobile ? 'mobile' : 'desktop');
     },
+    setLocale(locale) {
+      chart.setLocale(velaLocaleOf(locale));
+    },
+    resize() { chart.resize(); },
     async retry() {
       const market = chart.market;
       terminal = undefined;
@@ -440,6 +482,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
           symbol: initial.symbol,
           timeframe: initial.period,
           theme: readDocumentTheme(),
+          locale: localeRef.current,
           ...(props.upColor === undefined ? {} : { upColor: props.upColor }),
           ...(props.downColor === undefined ? {} : { downColor: props.downColor }),
           mobile: props.mobile === true,
@@ -470,8 +513,39 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
   }, [props.upColor, props.downColor]);
 
   useEffect(() => {
+    chartRef.current?.setLocale?.(locale);
+  }, [locale]);
+
+  useEffect(() => {
     chartRef.current?.setLayoutMode?.(props.mobile === true);
   }, [props.mobile]);
+
+  /*
+   * 分栏拖动/详情页从窄栏切整页时,容器宽高会变,而窗口本身没 resize。
+   * Vela 的 canvas 必须重新量一次,否则右轴/底部会停在旧尺寸:右边多出一条
+   * 宿主底色、底部缺一块图。`chart.resize()` 是 Vela 文档里的入口。
+   */
+  useEffect(() => {
+    const container = hostRef.current;
+    if (container === null || typeof ResizeObserver === 'undefined') return undefined;
+    let frame: number | undefined;
+    const observer = new ResizeObserver(() => {
+      if (typeof requestAnimationFrame !== 'function') {
+        chartRef.current?.resize?.();
+        return;
+      }
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        frame = undefined;
+        chartRef.current?.resize?.();
+      });
+    });
+    observer.observe(container);
+    return () => {
+      observer.disconnect();
+      if (frame !== undefined) cancelAnimationFrame(frame);
+    };
+  }, []);
 
   /** 失败时的重试:有图就在原图重试,没图就重跑一次创建。 */
   const retry = (): void => {
@@ -497,7 +571,14 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
     const options = { attributes: true, attributeFilter: ['data-ds-dark-theme', 'data-theme', 'class'] };
     observer.observe(document.body, options);
     observer.observe(document.documentElement, options);
-    return () => { observer.disconnect(); };
+    // 宿主偏好 system 时,系统明暗变化可能先改底色、晚补属性;两边都听。
+    const media = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : undefined;
+    const onSystemTheme = (): void => { chartRef.current?.setTheme(readDocumentTheme()); };
+    media?.addEventListener?.('change', onSystemTheme);
+    return () => {
+      observer.disconnect();
+      media?.removeEventListener?.('change', onSystemTheme);
+    };
   }, []);
 
   // 换标的/周期会重建图,旧图的指标目录不再代表这张图。
@@ -526,7 +607,8 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
       if (alive) setIndicatorsBusy(false);
     });
     return () => { alive = false; };
-  }, [indicatorsOpen]);
+    // 语言变了,目录里的名字也要按新语言重取;菜单关着时下次打开自然会取。
+  }, [indicatorsOpen, locale]);
 
   // 点外面/Esc 关闭指标菜单。
   useEffect(() => {
