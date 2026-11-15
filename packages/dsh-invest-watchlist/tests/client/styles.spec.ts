@@ -86,7 +86,9 @@ describe('样式表', () => {
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-main\.is-split \{[^}]*flex: 0 0 auto;/);
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-splitter \{[^}]*width: 10px;[^}]*cursor: col-resize;[^}]*touch-action: none;/);
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-splitter::after \{[^}]*width: 2px;/);
-    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-detail-pane \{[^}]*flex: 1 1 0;[^}]*min-width: 0;[^}]*border-left: 1px solid var\(--wl-border\)/);
+    // 分隔条自己画线;详情面不再加一条 border,否则两条竖线相距 5px。
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-detail-pane \{[^}]*flex: 1 1 0;[^}]*min-width: 0;/);
+    expect(WATCHLIST_CSS).not.toMatch(/\.dsh-invest-watchlist-detail-pane \{[^}]*border-left/);
     // 窄屏整页详情:外层吃满高度,底部导航留给核心页面壳。
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-detail-full \{[^}]*flex: 1 1 auto;[^}]*flex-direction: column;/);
     // 分隔条聚焦时要有可见环,键盘也能调宽。
