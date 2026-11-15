@@ -24,11 +24,8 @@ export const DICT_ZH = {
   'nav.editor.confirm': '保存',
   'nav.editor.saving': '正在保存…',
   'nav.editor.atLeastOne': '至少保留一个页面。',
-  'nav.editor.loading': '正在读取偏好…',
-  'nav.editor.loadFailed': '读取导航偏好失败，当前按默认顺序显示。',
-  'nav.editor.retry': '重试',
   'nav.editor.saveFailed': '保存失败：{message}',
-  'nav.editor.unavailable': '这个部署不能保存导航偏好。',
+  'nav.editor.unavailable': '这个浏览器不能保存导航偏好。',
   'nav.editor.close': '关闭',
 
   'page.intro':

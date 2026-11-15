@@ -26,11 +26,8 @@ export const DICT_EN = {
   'nav.editor.confirm': 'Save',
   'nav.editor.saving': 'Saving…',
   'nav.editor.atLeastOne': 'Keep at least one page visible.',
-  'nav.editor.loading': 'Loading preferences…',
-  'nav.editor.loadFailed': 'Could not read navigation preferences; showing the default order.',
-  'nav.editor.retry': 'Retry',
   'nav.editor.saveFailed': 'Save failed: {message}',
-  'nav.editor.unavailable': 'This deployment cannot save navigation preferences.',
+  'nav.editor.unavailable': 'This browser cannot save navigation preferences.',
   'nav.editor.close': 'Close',
 
   'page.intro':

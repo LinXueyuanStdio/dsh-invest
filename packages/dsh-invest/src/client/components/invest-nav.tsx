@@ -3,7 +3,7 @@
  *
  * 导航条只认 {@link InvestNavRegistry} 里的条目，不认任何具体页面 —— 核心注册
  * 图表/策略，自选页由 `dsh-invest-watchlist` 注册。顺序与显隐来自一份**全局**
- * 偏好（`/dsh-invest/nav-preferences`，SQLite 的 `nav_preferences` 表）。
+ * 偏好（浏览器 `localStorage`，与图表布局同一层，见 `nav-storage.ts`）。
  *
  * 布局分档在样式表里（`data-layout`），这里刻意不按宽度分支渲染：同一份 DOM 在
  * 宽档是竖排、窄档是底部横排，切宽度不 remount、不丢焦点。
@@ -26,12 +26,11 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { describeError } from '../../shared/errors.ts';
 import type { NavPreferenceInput, NavPreferenceRow } from '../../shared/nav.ts';
 import { mergeNavPreferences } from '../../shared/nav.ts';
 import type { InvestNavEntry, InvestNavRegistry } from '../invest/nav.ts';
 import type { Translate } from '../i18n.ts';
-import type { NavPreferencesApi } from '../nav-api.ts';
+import { readNavPreferences, writeNavPreferences } from '../nav-storage.ts';
 import { NavEditor, type NavEditorRow } from './nav-editor.tsx';
 
 /**
@@ -93,68 +92,40 @@ function useNavLayout(ref: RefObject<HTMLDivElement | null>): NavLayout {
 }
 
 /**
- * 读全局导航偏好。读失败时**不**挡住界面：按注册顺序显示（默认行为），
- * 编辑器里给一句可重试的说明；在读到之前也不允许保存，免得用默认顺序覆盖掉
- * 用户已存的顺序。
- * @param api - 偏好客户端；缺席表示这个部署没有偏好库。
+ * 读全局导航偏好。
+ *
+ * `localStorage` 是同步的，所以首次渲染就能拿到已保存的顺序 —— 没有 loading，
+ * 也不会先画一遍默认顺序再跳。读不到（隐私模式/被禁用）时 `unavailable` 为
+ * true：界面仍按注册顺序显示，编辑器禁用保存并说明原因。
  */
-function useNavPreferences(api: NavPreferencesApi | undefined): {
+function useNavPreferences(): {
   readonly pages: readonly NavPreferenceRow[];
-  readonly loading: boolean;
-  readonly loadError: string | null;
+  readonly unavailable: boolean;
   readonly saving: boolean;
   readonly saveError: string | null;
-  readonly reload: () => void;
   readonly save: (pages: readonly NavPreferenceInput[]) => Promise<boolean>;
 } {
-  const [pages, setPages] = useState<readonly NavPreferenceRow[]>([]);
-  const [loading, setLoading] = useState(api !== undefined);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [initial] = useState(() => readNavPreferences());
+  const [pages, setPages] = useState(initial.pages);
+  const [unavailable] = useState(!initial.available);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  /** 只认最后一次读请求：快速重试时旧响应不能盖掉新结果。 */
-  const requestId = useRef(0);
-
-  const load = useCallback((): void => {
-    if (api === undefined) {
-      setLoading(false);
-      return;
-    }
-    const id = requestId.current + 1;
-    requestId.current = id;
-    setLoading(true);
-    setLoadError(null);
-    void api.read().then((document) => {
-      if (requestId.current !== id) return;
-      setPages(document.pages);
-      setLoading(false);
-    }, (error: unknown) => {
-      if (requestId.current !== id) return;
-      setLoadError(describeError(error));
-      setLoading(false);
-    });
-  }, [api]);
-
-  useEffect(() => { load(); }, [load]);
 
   const save = useCallback(async (next: readonly NavPreferenceInput[]): Promise<boolean> => {
-    if (api === undefined) return false;
     setSaving(true);
     setSaveError(null);
-    try {
-      const document = await api.write(next);
-      setPages(document.pages);
-      setLoadError(null);
-      return true;
-    } catch (error) {
-      setSaveError(describeError(error));
+    // 写入是同步的；保留 async 签名只是为了让编辑器不用区分存储实现。
+    const result = writeNavPreferences(next);
+    setSaving(false);
+    if (!result.ok) {
+      setSaveError(result.message);
       return false;
-    } finally {
-      setSaving(false);
     }
-  }, [api]);
+    setPages(result.pages);
+    return true;
+  }, []);
 
-  return { pages, loading, loadError, saving, saveError, reload: load, save };
+  return { pages, unavailable, saving, saveError, save };
 }
 
 /** 导航组入参。 */
@@ -289,8 +260,6 @@ export interface InvestAppProps {
   readonly onSelect: (id: string) => void;
   /** 界面装饰词的翻译函数。 */
   readonly t: Translate;
-  /** 全局导航偏好客户端；缺席时只显示默认顺序、不能保存。 */
-  readonly api?: NavPreferencesApi;
   /** 当前页面的节点。 */
   readonly children: ReactNode;
 }
@@ -300,11 +269,11 @@ export interface InvestAppProps {
  * @param props - 见 {@link InvestAppProps}。
  * @returns 页面壳。
  */
-export function InvestApp({ nav, active, onSelect, t, api, children }: InvestAppProps): ReactElement {
+export function InvestApp({ nav, active, onSelect, t, children }: InvestAppProps): ReactElement {
   const ref = useRef<HTMLDivElement | null>(null);
   const layout = useNavLayout(ref);
   const entries = useSyncExternalStore(nav.subscribe, nav.list, nav.list);
-  const { pages, loading, loadError, saving, saveError, reload, save } = useNavPreferences(api);
+  const { pages, unavailable, saving, saveError, save } = useNavPreferences();
   const [editorOpen, setEditorOpen] = useState(false);
   const triggerRef = useRef<HTMLElement | null>(null);
 
@@ -365,12 +334,9 @@ export function InvestApp({ nav, active, onSelect, t, api, children }: InvestApp
       ? createElement(NavEditor, {
           rows: editorRows,
           t,
-          loading,
           saving,
-          ...(loadError === null ? {} : { loadError }),
-          unavailable: api === undefined,
+          unavailable,
           ...(saveError === null ? {} : { error: saveError }),
-          onRetryLoad: reload,
           onCancel: () => { setEditorOpen(false); },
           onConfirm: async (next: readonly NavPreferenceInput[]) => {
             const ok = await save(next);

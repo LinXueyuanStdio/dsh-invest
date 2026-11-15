@@ -41,7 +41,6 @@ function render(overrides: Partial<Parameters<typeof NavEditor>[0]> = {}) {
   const view = mount(createElement(NavEditor, {
     rows: rows(),
     t,
-    loading: false,
     saving: false,
     unavailable: false,
     onCancel,
@@ -150,22 +149,10 @@ describe('关闭与失败态', () => {
     view.unmount();
   });
 
-  test('读取中/读取失败/没有偏好库：都禁用保存', () => {
-    const loading = render({ loading: true });
-    expect((loading.view.query('.dsh-invest-nav-editor-save') as HTMLButtonElement).disabled).toBe(true);
-
-    const failed = render({ loadError: 'boom', onRetryLoad: vi.fn() });
-    expect((failed.view.query('.dsh-invest-nav-editor-save') as HTMLButtonElement).disabled).toBe(true);
-    expect(failed.view.query('.dsh-invest-nav-editor-note')?.textContent).toContain('nav.editor.loadFailed');
-    const retry = failed.view.query('.dsh-invest-nav-editor-retry') as HTMLButtonElement;
-    retry.click();
-    expect(failed.view.query('.dsh-invest-nav-editor-retry')).not.toBeNull();
-
+  test('浏览器不能保存（隐私模式）：禁用保存并给出可断言的说明', () => {
     const unavailable = render({ unavailable: true });
     expect((unavailable.view.query('.dsh-invest-nav-editor-save') as HTMLButtonElement).disabled).toBe(true);
     expect(unavailable.view.text()).toContain('nav.editor.unavailable');
-    loading.view.unmount();
-    failed.view.unmount();
     unavailable.view.unmount();
   });
 

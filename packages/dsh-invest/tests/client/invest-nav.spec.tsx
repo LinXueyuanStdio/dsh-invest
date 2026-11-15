@@ -6,19 +6,17 @@
  */
 
 import { createElement } from 'react';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { InvestApp, InvestNav } from '../../src/client/components/invest-nav.tsx';
 import {
   createInvestNav,
   type InvestNavEntry,
   type InvestNavHost,
 } from '../../src/client/invest/nav.ts';
-import type { NavPreferencesApi } from '../../src/client/nav-api.ts';
+import { NAV_STORAGE_KEY } from '../../src/client/nav-storage.ts';
 import {
   NAV_PREFERENCE_SCHEMA_VERSION,
-  type NavPreferenceInput,
   type NavPreferenceRow,
-  type NavPreferencesDocument,
 } from '../../src/shared/nav.ts';
 import { flush, mount } from './helpers/kit.ts';
 
@@ -36,51 +34,29 @@ function entry(id: string, order?: number, description?: string): InvestNavEntry
   };
 }
 
-/** 造一份 GET 响应。 */
-function documentOf(pages: NavPreferenceRow[] = []): NavPreferencesDocument {
-  return {
-    schemaVersion: NAV_PREFERENCE_SCHEMA_VERSION,
-    pages,
-    updatedAt: pages.reduce((max, page) => Math.max(max, page.updatedAt), 0),
-  };
-}
-
-/** 内存里的偏好客户端：记录 read/write，便于断言落库内容。 */
-function fakeApi(initial: NavPreferenceRow[] = []): NavPreferencesApi & {
-  readonly writes: NavPreferenceInput[][];
-  reads: number;
-} {
-  let stored = initial;
-  const writes: NavPreferenceInput[][] = [];
-  return {
-    writes,
-    reads: 0,
-    async read() {
-      this.reads += 1;
-      return documentOf(stored);
-    },
-    async write(pages) {
-      writes.push(pages.map((page) => ({ ...page })));
-      stored = pages.map((page, index) => ({
-        id: page.id,
-        position: index,
-        visible: page.visible,
-        updatedAt: 10,
-      }));
-      return documentOf(stored);
-    },
-  };
-}
-
 /** 导航按钮。 */
 function buttons(view: ReturnType<typeof mount>): HTMLElement[] {
   return [...view.queryAll('.dsh-invest-nav-item')] as HTMLElement[];
 }
 
+beforeEach(() => {
+  localStorage.clear();
+});
+
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  localStorage.clear();
 });
+
+/** 把一份偏好直接写进 localStorage（模拟上次保存）。 */
+function seed(pages: NavPreferenceRow[]): void {
+  localStorage.setItem(NAV_STORAGE_KEY, JSON.stringify({
+    schemaVersion: NAV_PREFERENCE_SCHEMA_VERSION,
+    pages,
+    updatedAt: 1,
+  }));
+}
 
 describe('createInvestNav', () => {
   test('按 order 升序；平手保持注册顺序；同一份快照在变更之间是同一个数组', () => {
@@ -289,7 +265,7 @@ describe('InvestApp：偏好合并、隐藏当前页与保存', () => {
 
   test('宽面板：data-layout=rail；已存顺序/显隐立即生效', async () => {
     withWidth(900);
-    const api = fakeApi([
+    seed([
       { id: 'strategy', position: 0, visible: true, updatedAt: 1 },
       { id: 'chart', position: 1, visible: false, updatedAt: 1 },
     ]);
@@ -298,12 +274,10 @@ describe('InvestApp：偏好合并、隐藏当前页与保存', () => {
       nav: threePages(),
       active: 'strategy',
       t,
-      api,
       onSelect: (id: string) => { selected.push(id); },
       children: createElement('div', null, 'page'),
     }));
     expect(view.query('.dsh-invest-app')?.getAttribute('data-layout')).toBe('rail');
-    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     // 策略在前；图表被隐藏；自选是新项，追加在已保存项之后但显示。
     expect(buttons(view).map((one) => one.getAttribute('data-nav-id'))).toEqual(['strategy', 'watchlist']);
     expect(selected).toEqual([]);
@@ -312,17 +286,15 @@ describe('InvestApp：偏好合并、隐藏当前页与保存', () => {
 
   test('当前页被隐藏时切到第一个可见页面', async () => {
     withWidth(900);
-    const api = fakeApi([{ id: 'chart', position: 0, visible: false, updatedAt: 1 }]);
+    seed([{ id: 'chart', position: 0, visible: false, updatedAt: 1 }]);
     const selected: string[] = [];
     const view = mount(createElement(InvestApp, {
       nav: threePages(),
       active: 'chart',
       t,
-      api,
       onSelect: (id: string) => { selected.push(id); },
       children: null,
     }));
-    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(selected).toEqual(['watchlist']);
     view.unmount();
   });
@@ -330,16 +302,13 @@ describe('InvestApp：偏好合并、隐藏当前页与保存', () => {
   test('插件在挂载后注册新页面：导航条立刻多一个按钮（扩展契约）', async () => {
     const nav = createInvestNav();
     nav.register(entry('chart', 10));
-    const api = fakeApi();
     const view = mount(createElement(InvestApp, {
       nav,
       active: 'chart',
       t,
-      api,
       onSelect: () => { /* 不见 */ },
       children: null,
     }));
-    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(buttons(view)).toHaveLength(1);
 
     let dispose = (): void => { /* 注册后赋值 */ };
@@ -356,16 +325,13 @@ describe('InvestApp：偏好合并、隐藏当前页与保存', () => {
 
   test('右键打开自定义弹层：卡片含说明；勾掉一页并保存，导航随之更新', async () => {
     withWidth(900);
-    const api = fakeApi();
     const view = mount(createElement(InvestApp, {
       nav: threePages(),
       active: 'chart',
       t,
-      api,
       onSelect: () => { /* 不见 */ },
       children: null,
     }));
-    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 
     const chartButton = buttons(view)[0]!;
     chartButton.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
@@ -389,11 +355,13 @@ describe('InvestApp：偏好合并、隐藏当前页与保存', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
 
-    expect(api.writes).toHaveLength(1);
-    expect(api.writes[0]).toEqual([
-      { id: 'chart', visible: false },
-      { id: 'watchlist', visible: true },
-      { id: 'strategy', visible: true },
+    const stored = JSON.parse(localStorage.getItem(NAV_STORAGE_KEY) ?? 'null') as {
+      pages: Array<{ id: string; position: number; visible: boolean }>;
+    };
+    expect(stored.pages.map((page) => [page.id, page.position, page.visible])).toEqual([
+      ['chart', 0, false],
+      ['watchlist', 1, true],
+      ['strategy', 2, true],
     ]);
     expect(view.query('.dsh-invest-nav-editor-sheet')).toBeNull();
     expect(buttons(view).map((one) => one.getAttribute('data-nav-id'))).toEqual(['watchlist', 'strategy']);
