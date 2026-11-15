@@ -7,6 +7,19 @@
 
 ### Added
 
+- **标的详情页（核心自带）**：新增 `InstrumentDetailPage`，通过 `ctx.invest.instrumentDetail`
+  暴露给子插件。窄档是整页：header 左右滑动切标的、右上角搜索，盘口/资讯/简况的
+  tab 条在滚动时吸附在 header 下沿；宽档只换一个类，供自选主表放在右侧分栏。
+  数据面复用 `DetailApi` / `DetailStream` 与既有的三段渲染器，不改 `/detail` 契约。
+- **固定到左侧栏（新偏好，默认开）**：偏好卡片里新增一个开关（宿主原语 `Switch`）。
+  打开时注册 DSH **原生**的一对席位 —— `sidebar.panellist` 左栏入口与配对的
+  `main` 全局面板（与「自动化任务」同一条路径），点开在中列整页渲染同一套投资
+  工作台；关掉则两席一起撤，右侧栏 tab 不受影响。全局面板没有会话 prop，请求头
+  借用最后**在屏**的会话（`sidebarRight.mounted` 记住的最后一个非空值）去解析
+  工作区；主列是它自己时，页面间导航只切路径、不去开右侧栏 tab，`ui.ensure`
+  也直接按「面板已开」回包（那一刻宿主的 `openTab` 没有会话面）。两个入口用
+  同一个图标，偏好在线改动立即生效。
+
 - **凭据改为 provider 自己读写（复用 DSH 官方凭据域）**：删除工作区的
   `credentials.json`。执行器与交易所适配器新增 `credentials?: ProviderCredentials`
   （`read` / `write` / `remove` / `describe`），核心只在创建/修改/删除账户时把值
