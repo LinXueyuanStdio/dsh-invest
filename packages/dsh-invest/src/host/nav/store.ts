@@ -116,10 +116,14 @@ export function createNavPreferencesStore(options: NavPreferencesStoreOptions): 
         return undefined;
       }
       warn(`[dsh-invest] 打开导航偏好数据库失败，准备重建（${options.file}）：${describeError(error)}`);
-      try {
-        renameSync(options.file, `${options.file}.corrupt-${now()}`);
-      } catch {
-        /* 没有旧文件/挪不动：下面直接重建 */
+      // WAL 模式会带 -wal / -shm 两个旁车；只挪主文件会让新库继承旧旁车。
+      const stamp = now();
+      for (const suffix of ['', '-wal', '-shm']) {
+        try {
+          renameSync(`${options.file}${suffix}`, `${options.file}${suffix}.corrupt-${stamp}`);
+        } catch {
+          /* 没有这个文件/挪不动：下面直接重建 */
+        }
       }
       try {
         db = fresh();
