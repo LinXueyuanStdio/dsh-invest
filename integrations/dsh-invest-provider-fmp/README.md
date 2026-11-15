@@ -47,10 +47,6 @@ FMP 的每个端点都要 Key。manifest 声明了 `requiresApiKey: true`,所以
 | 凭据引用 `apiKeyEnv` | 插件配置里的 `apiKeyEnv`,**默认 `FMP_API_KEY`**;值由宿主 `ctx.credentials` 持有 | 正常用法 |
 | 启动环境 | 启动 dsh 的进程里有同名环境变量 | CI / e2e / 容器(**只在上面都读不到时兜底**) |
 
-> **核心缺口(2026-11)**:`DetailQuery` 还没有 `credentials` 字段,所以「简况 / 资讯」
-> 两个 detail section 目前只能走配置/凭据域/环境(与行情同一组 Key),拿不到
-> `q.credentials`。等核心补上后本包会直接透传;行情侧已经优先用工作区凭据。
-
 ```bash
 # 启动环境(与 e2e 用的同一条路径)
 FMP_API_KEY=你的key dsh web
@@ -112,7 +108,7 @@ FMP_API_KEY=你的key dsh web
 ## 标的详情(简况 / 资讯)
 
 装上本包后,「标的详情」面板对 `FMP.HOST:<代码>` 会多出两个 tab 的数据。
-provider 的 id 是 **`fmp:stock`**,`accepts` 只认 `fmp` venue 下形状合法的代码
+provider 的 id 是 **`fmp:detail`**,`accepts` 只认 `fmp` venue 下形状合法的代码
 (与图表的 `FMP.HOST` 规则同一份 `fmpSymbolOf`)。
 
 | section | 端点 | 面板里看到什么 |
@@ -202,7 +198,7 @@ interface BarSource {
 
 // 标的详情
 interface DetailProvider {
-  id: 'fmp:stock';
+  id: 'fmp:detail';
   accepts({ venue, ticker }): boolean;
   profile(query, ports): Promise<DetailResult<ProfileDocument>>;
   news(query, ports): Promise<DetailResult<NewsFeed>>;

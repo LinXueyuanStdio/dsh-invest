@@ -10,20 +10,20 @@ DSH 应用插件:把 **长桥(Longbridge)** 的港股/美股行情、账户与�
 ## 注册的四个面
 
 注册面只有 `ctx.invest.provideVenues`：host 半注册**一份 manifest**，下面三样都是
-它的切面（`investSources` 之类的旧注册表已删除）：
+它的切面；浏览器半另外登记周期表：
 
 | manifest 切面 | 内容 |
 | --- | --- |
 | `history` | `longbridge` 港股/美股 K 线(图表 / 自选 / 状态行) |
 | `execution` | 交易执行器(下单/查单/撤单/账户快照/挂单/对账/探测) + 交易所适配器(App Key → 账户卡，实盘 / 模拟盘) |
-| `detail` | `longbridge:stock` 标的详情:盘口 / 资讯 / 简况(见下) |
+| `detail` | `longbridge:detail` 标的详情:盘口 / 资讯 / 简况(见下) |
 | `ctx.invest.charts`(浏览器半) | `LONGBRIDGE.HOST` 的周期表(没有浏览器直连 provider) |
 
 装上之后图表里的标的长这样:`LONGBRIDGE.HOST:700.HK`、`LONGBRIDGE.HOST:AAPL.US`。
 代码用长桥自己的 `代码.市场` 写法(`700.HK` / `AAPL.US` / `BRK.B.US`),**必须带
 市场后缀** —— 本包不猜 `700` 是港股还是美股。
 
-## 标的详情(`longbridge:stock`)
+## 标的详情(`longbridge:detail`)
 
 面板的三个 tab 在港股/美股/新加坡上从 `not-covered` 变成有数据。`accepts` 只认
 `longbridge` venue + `代码.市场` 写法(与 K 线同一套规整),`600519` 这类 A 股代码
@@ -43,12 +43,12 @@ DSH 应用插件:把 **长桥(Longbridge)** 的港股/美股行情、账户与�
   简况里**没有「行业」一行**;美股的基本面/新闻上游按 `symbol` 请求,没有的票返回
   `not-covered` 而不是空表。
 
-## 凭据:行情优先工作区连接,详情仍是环境变量
+## 凭据:行情与详情都优先工作区连接
 
 | 面 | 凭据从哪里来 | 为什么 |
 | --- | --- | --- |
 | 行情(K 线 / 自选报价) | **工作区连接凭据**(`history.fetch` 的 `q.credentials`)→ 读不到才回退**环境变量** | manifest 声明了 `requiresApiKey: true`,宿主按工作区解出交易所连接凭据并透传;环境变量只作显式/测试兜底(构造时注入 `env`,生产缺省仍是 `process.env` 的最后一级)。 |
-| 标的详情(盘口/资讯/简况) | **环境变量**(与行情同一组) | **核心缺口**:`DetailQuery` 还没有 `credentials` 字段,`DetailPorts` 也只有出站面。本包已经把凭据来源收在一个解析器里,等核心补字段后直接透传。 |
+| 标的详情(盘口/资讯/简况) | 与行情同一组:先 `ports.credentials`(核心把工作区凭据同时放进 `DetailQuery` 与 `DetailPorts`),读不到才回退**环境变量** | 详情切面原样保留 `DetailPorts.credentials` 再交给 provider,凭据才能一路到 `x-api-signature`。 |
 | 账户 / 交易 | 设置 → 交易所连接里填凭据(core 的 secret store) | 执行器由 core 按账户注入密钥(`ExecutorScope` / `credentialsOf`),这是它的正常路径。 |
 
 两种认证方式都支持:
@@ -75,10 +75,11 @@ export LONGBRIDGE_CLIENT_ID=...      # OAuth client id,作 X-Api-Key
 回 `403308 Target API's scope is not in authorized scopes`,账户/交易要在授权页勾上
 对应 scope。
 
-然后图表/自选就能取港股美股 K 线;设置页的连接只影响账户与下单。两边可以是
-**同一组**凭据,但必须各填一次。环境变量在宿主进程启动时读取,改完要**重启 dsh**
-(Node 半不参与页面刷新)。行情缺环境变量时的报错会原样出现在图表状态行里
-(`长桥 OpenAPI 凭据未配置:…`),不会静默坐在转圈上。
+然后图表/自选就能取港股美股 K 线,账户与下单用设置页的交易所连接。行情/详情
+**优先**用这份工作区凭据,读不到才回退环境变量;两处可以是同一组值,但需要各填
+一次。环境变量在宿主进程启动时读取,改完要**重启 dsh**(Node 半不参与页面刷新)。
+行情/详情在「工作区连接凭据」与「环境变量」都没有时的报错会原样出现在图表状态
+行里(`长桥 OpenAPI 凭据未配置:…`),不会静默坐在转圈上。
 
 > OAuth token 会过期;当前插件不自动 refresh(没有把 refresh token 写盘)。过期后
 > 重新 `longbridge auth login`,把新 token 填回环境变量/设置页即可。
@@ -133,7 +134,7 @@ K 线取的是**不复权、连续交易时段**(`adjust_type=0`、`trade_sessio
   拿它播种会让湖看起来有数据、实际只覆盖一小撮标的。
 - **不从交易所连接派生数据源卡**。核心的 `ExchangeAdapter.venue(source)` 拿不到
   连接里的 secret(见上),派生出来的源在运行时无法签名 —— 那会是一张永远取不到
-  数的卡。行情请用环境变量 + 公开 venue。
+  数的卡。行情请用工作区连接凭据(或环境变量兜底)+ 公开 venue。
 - **不做浏览器直连**。签名需要 App Secret,不能放进浏览器。
 
 ## 安装

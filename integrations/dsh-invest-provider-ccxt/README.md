@@ -22,7 +22,7 @@ CCXT 是有状态客户端(自己维护 markets、分页、节流),所以本包�
 
 ### 覆盖范围:ccxt 的全部交易所
 
-`ccxt.exchanges`(4.5.89 是 104 个)在插件启动后**运行时发现**:curated 五个先同步
+`ccxt.exchanges`(4.5.90 是 104 个)在插件启动后**运行时发现**:curated 五个先同步
 注册,其余 99 个在动态 `import('ccxt')` 成功后逐个注册为长尾源(`market: 'any'`,
 标的表按 ccxt 的市场类型过滤,`type` 由每个市场自己决定)。
 
@@ -34,8 +34,8 @@ CCXT 是有状态客户端(自己维护 markets、分页、节流),所以本包�
 - **能力来自 ccxt 元数据**:发现阶段会实例化每个交易所、读 `has` / `timeframes` /
   `requiredCredentials`(不联网)。长尾源的周期表是 ccxt 认的档位;`has.fetchOHLCV`
   为 false 的交易所仍然注册,但周期表是空的 —— 取数会被明确判成 not-covered。
-- **错误三分类**:ccxt 的限速/未知标的异常折成 `rate-limited` / `not-covered`,
-  其余 `upstream-error`;核心不再一律当成上游故障。
+- **错误三分类**:ccxt 的限速/未知标的/不支持的能力(`NotSupported`)折成
+  `rate-limited` / `not-covered`,其余 `upstream-error`;核心不再一律当成上游故障。
 - **限速**:ccxt 构造时 `enableRateLimit: true`,按交易所自己的 rateLimit 节流。
 - **标的精度**:`precisionMode` + `precision.price` 能安全换算时给 `mintick`。
 - **行情湖**:每个 `has.fetchOHLCV` 的交易所注册一条 `BarSource`,服务它真实存在的
@@ -99,13 +99,16 @@ CCXT 是有状态客户端(自己维护 markets、分页、节流),所以本包�
 pnpm add dsh-invest-provider-ccxt ccxt
 ```
 
-`ccxt` 是**动态加载**的依赖:本包不静态 import 它,所以没装时插件照常加载,
-第一次取数会得到一条可读的失败说明(「ccxt 没有交易所 X(是否已安装 ccxt?)」),
-而不是整条启动链挂掉。
+`ccxt` 是**可选 peer**(`peerDependencies.ccxt` + `peerDependenciesMeta.ccxt.optional`):
+本包不静态 import 它,所以没装时插件照常加载,curated 五个也照常注册;但第一次
+取数会得到一条可读的失败说明(「ccxt 没有交易所 X(是否已安装 ccxt?)」),而不是
+整条启动链挂掉。**要真正取到 K 线/标的/盘口,必须装 ccxt** —— 显式写进 peer 就是
+让新用户在安装时看到这条关系,而不是等到图表报错才发现。
 
 ## 边界
 
-- **零运行期依赖**:`ccxt` 不进本包产物,也不进 `dependencies`。
+- **ccxt 不进产物**:它是动态加载的可选 peer,不被打进 `lib/`,也不进
+  `dependencies`(由使用方安装,版本关系写在 `peerDependencies`)。
 - **不持有凭据**:只接公开 K 线;需要 Key 的私有接口不在本包范围。
 - **只有 host 半**:界面由核心按 `/sources` 的投影渲染。
 

@@ -319,8 +319,7 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 
 | 注册面 | 挂什么 | 现成示例 |
 |---|---|---|
-| `ctx.invest.provideVenue(s)` | 一份 manifest（catalog / history / snapshot / stream / lake / execution / detail 七个切面） | 腾讯 A 股（`dsh-invest-provider-tencent-finance`）、FMP 美股（`dsh-invest-provider-fmp`）、Binance、CCXT、长桥 |
-| `ctx.invest.provideDetail(provider)` | 不挂 venue 的详情 provider | CoinDesk / The Block / CoinGecko / 东方财富 |
+| `ctx.invest.provideVenue(s)` | 一份 manifest（catalog / history / snapshot / stream / lake / execution / detail 七个切面）；纯资讯/币种资料源用 detail-only manifest（`markets: []`） | 腾讯 A 股（`dsh-invest-provider-tencent-finance`）、FMP 美股（`dsh-invest-provider-fmp`）、Binance、CCXT、长桥；CoinDesk / The Block / CoinGecko / 东方财富 |
 | `investRiskRules` | 风控规则 | `full-access` / `human-approval` / dsh 插件自定义风控规则 |
 | `investIndicatorEngines` | 指标引擎 | Pine（`dsh-invest-pine`） |
 | `investBacktestEngines` | 回测引擎 | 核心内置的确定性引擎，dsh 插件可注册新的回测引擎 |

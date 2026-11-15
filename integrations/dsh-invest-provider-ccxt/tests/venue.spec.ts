@@ -343,6 +343,8 @@ describe('错误三分类', () => {
 
   it('没有这个标的折成 not-covered', () => {
     expect(classify(Object.assign(new Error('bad'), { name: 'BadSymbol' }))).toBe('not-covered');
+    // 交易所明确说「不支持这个周期/能力」也是 not-covered，不是上游故障。
+    expect(classify(Object.assign(new Error('unsupported'), { name: 'NotSupported' }))).toBe('not-covered');
     expect(classify(new Error('binance does not have market symbol BTCUSDT')))
       .toBe('not-covered');
     expect(classify(new Error('market BTC/USDT not found'))).toBe('not-covered');

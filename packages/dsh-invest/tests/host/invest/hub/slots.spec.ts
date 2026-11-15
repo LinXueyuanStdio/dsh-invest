@@ -94,6 +94,57 @@ describe('SlotTable', () => {
     expect(table.refs(slotKey)).toBe(0);
   });
 
+  it('closeVenue 之后 in-flight 的建连不复活：关掉驱动、reject not-covered、不 onDriver', async () => {
+    const one = driver();
+    let release!: (value: ReturnType<typeof driver>) => void;
+    const connect = vi.fn(() => new Promise<ReturnType<typeof driver>>((resolve) => { release = resolve; }));
+    const onDriver = vi.fn();
+    const table = createSlotTable({
+      connect: connect as never,
+      port: {} as never,
+      schedule: () => () => {},
+      onDriver,
+    });
+    const slotKey = 'ws\u0000x\u0000x#public';
+    const pending = table.subscribe('x#public', [spec('a')], slotKey, 'x');
+    await vi.waitFor(() => expect(connect).toHaveBeenCalledTimes(1));
+
+    // 连接还在路上时 venue 被卸载；随后它才 resolve。
+    await table.closeVenue('x');
+    release(one);
+
+    await expect(pending).rejects.toMatchObject({ code: 'not-covered' });
+    expect(onDriver).not.toHaveBeenCalled();
+    expect(table.stats()).toEqual([]);
+    expect(table.refs(slotKey)).toBe(0);
+    await vi.waitFor(() => expect(one.close).toHaveBeenCalledTimes(1));
+  });
+
+  it('卸载后重新订阅会另起一条连接，不会加入那条注定被关的建连', async () => {
+    const doomed = driver();
+    const fresh = driver();
+    let release!: (value: ReturnType<typeof driver>) => void;
+    const connect = vi.fn()
+      .mockImplementationOnce(() => new Promise<ReturnType<typeof driver>>((resolve) => { release = resolve; }))
+      .mockImplementationOnce(async () => fresh);
+    const table = createSlotTable({ connect: connect as never, port: {} as never, schedule: () => () => {} });
+    const slotKey = 'ws\u0000x\u0000x#public';
+    const pending = table.subscribe('x#public', [spec('a')], slotKey, 'x');
+    await vi.waitFor(() => expect(connect).toHaveBeenCalledTimes(1));
+
+    await table.closeVenue('x');
+    const again = table.subscribe('x#public', [spec('a')], slotKey, 'x');
+    release(doomed);
+    await expect(pending).rejects.toMatchObject({ code: 'not-covered' });
+    const sub = await again;
+
+    expect(connect).toHaveBeenCalledTimes(2);
+    expect(fresh.subscribe).toHaveBeenCalledTimes(1);
+    expect(table.stats()).toHaveLength(1);
+    await vi.waitFor(() => expect(doomed.close).toHaveBeenCalledTimes(1));
+    sub.stop();
+  });
+
   it('同一 spec 的两条订阅：先走一个不退订，最后一个走才退订', async () => {
     const one = driver();
     const table = createSlotTable({ connect: async () => one, port: {} as never, schedule: () => () => {} });

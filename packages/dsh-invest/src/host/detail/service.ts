@@ -44,10 +44,13 @@ export interface DetailServiceDeps {
   /** 上游 WS 面；缺省时所有 provider 都退回 REST 轮询。 */
   readonly connect?: DetailConnect;
   /**
-   * 按工作区解一次凭据。只有源声明了 `requiresApiKey` 或有签名需求时才会被
-   * provider 读取；核心不判断哪个源需要，统一注入，provider 不认就忽略。
+   * 按工作区 + provider 解一次凭据。
+   *
+   * 核心只对**自己声明了 `requiresApiKey`** 的 provider 调用它，并且每个 provider
+   * 各解各的（`providerId` 是过滤轴）：目标 venue 的凭据不能顺着「同一个
+   * `q.venue`」漏给另一个 provider（例如目标交易所的 Key 被币种资料源看到）。
    */
-  readonly credentialsFor?: (venue: string, hints: WorkspaceHints)
+  readonly credentialsFor?: (venue: string, hints: WorkspaceHints, providerId: string)
     => Promise<Readonly<Record<string, string>> | undefined>;
   readonly now?: () => number;
   readonly warn?: (message: string) => void;
@@ -82,6 +85,22 @@ const SECTION_TEXT: Readonly<Record<DetailSection, { zh: string; en: string }>> 
   depth: { zh: '盘口', en: 'depth' },
 };
 
+/**
+ * 工作区缓存键。
+ *
+ * 缓存的是「这个工作区里这个标的的详情」；只按 venue/ticker 做键会让 A 工作区
+ * 用自己凭据取到的结果被 B 工作区直接复用（而 B 根本没有那份凭据）。
+ * `workspace` 与 `sessionId` 都进键：前者是显式路径，后者是「同一路径但不同
+ * 会话」时仍然稳定的第二轴。
+ * @param hints - 本次请求的工作区线索。
+ * @returns 稳定字符串；两者都没有时为空串（等价于旧行为）。
+ */
+function workspaceKeyOf(hints: WorkspaceHints): string {
+  const workspace = typeof hints.workspace === 'string' ? hints.workspace : '';
+  const session = typeof hints.sessionId === 'string' ? hints.sessionId : '';
+  return `${workspace}\u0001${session}`;
+}
+
 /** 缓存 key。 */
 function keyOf(section: DetailSection, query: DetailQuery): string {
   return [
@@ -92,6 +111,18 @@ function keyOf(section: DetailSection, query: DetailQuery): string {
     query.limit ?? '',
     query.cursor ?? '',
   ].join('\u0000');
+}
+
+/**
+ * 宿主私有的凭据声明。
+ *
+ * manifest 投影在 provider 上带了 `requiresApiKey`（顶层声明，detail-only 源没有
+ * 市场），但它不是共享 wire 契约的一部分，所以这里按结构读取而不是扩 `DetailProvider`。
+ * @param provider - 候选 provider。
+ * @returns 是否需要宿主解析凭据。
+ */
+function requiresApiKeyOf(provider: object): boolean {
+  return (provider as { readonly requiresApiKey?: boolean }).requiresApiKey === true;
 }
 
 /** 失败是否默认可重试。 */
@@ -137,14 +168,15 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
   ): Promise<DetailResponse<unknown>> => {
     const key = keyOf(section, query);
     // provider 集合变了（插件晚到/卸载/优先级变化）时旧结果不能再当首选：
-    // 否则先注册的低优先级 provider 会被 10 分钟缓存钉住。
-    const cacheKey = `${key}\u0002${deps.registry.signature()}`;
+    // 否则先注册的低优先级 provider 会被 10 分钟缓存钉住。工作区也进键，
+    // 否则 A 工作区凭据取到的结果会被 B 工作区复用。
+    const cacheKey = `${key}\u0002${deps.registry.signature()}\u0003${workspaceKeyOf(hints)}`;
     const cached = cache.get(cacheKey);
     if (cached !== undefined && now() - cached.at < TTL_MS[section]) return cached.value;
 
     // 成功结果按 section/标的共享；单飞按工作区分开，避免 A 工作区的出站端口
     // 被 B 工作区的并发读复用。
-    const flightKey = `${key}\u0001${typeof hints.workspace === 'string' ? hints.workspace : ''}`;
+    const flightKey = `${key}\u0001${workspaceKeyOf(hints)}`;
     const existing = flights.get(flightKey);
     if (existing !== undefined) return existing;
 
@@ -158,12 +190,16 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
       /*
        * 凭据与出站面同一条工作区解析：provider 只拿到 `q.credentials`，不再自己
        * 读 `process.env`。解不到不阻塞公共详情（资讯/简况本来就不需要 Key）。
+       *
+       * **只在 provider 自己声明 `requiresApiKey` 时解析**，而且是逐 provider
+       * 各解一份：目标 venue 的凭据属于需要它的那个源，不属于同 venue 的所有源。
        */
-      let effective = query;
-      if (effective.credentials === undefined && deps.credentialsFor !== undefined) {
-        const credentials = await deps.credentialsFor(effective.venue, hints).catch(() => undefined);
-        if (credentials !== undefined) effective = { ...effective, credentials };
-      }
+      const queryFor = async (provider: { id: string }): Promise<DetailQuery> => {
+        if (query.credentials !== undefined) return query;
+        if (!requiresApiKeyOf(provider) || deps.credentialsFor === undefined) return query;
+        const credentials = await deps.credentialsFor(query.venue, hints, provider.id).catch(() => undefined);
+        return credentials === undefined ? query : { ...query, credentials };
+      };
 
       const candidates = deps.registry
         .providers({ venue: query.venue, ticker: query.ticker })
@@ -176,6 +212,7 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
           q: DetailQuery,
           p: DetailPorts,
         ) => Promise<DetailResult<unknown>>;
+        const effective = await queryFor(provider);
         let result: DetailResult<unknown>;
         try {
           result = await method.call(provider, effective, {
@@ -240,13 +277,15 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
       warn(`详情 ${section} 推送：读取行情配置失败：${describeError(error)}`);
       return undefined;
     }
-    let effective = query;
-    if (effective.credentials === undefined && deps.credentialsFor !== undefined) {
-      const credentials = await deps.credentialsFor(effective.venue, hints).catch(() => undefined);
-      if (credentials !== undefined) effective = { ...effective, credentials };
-    }
+    const queryFor = async (provider: { id: string }): Promise<DetailQuery> => {
+      if (query.credentials !== undefined) return query;
+      if (!requiresApiKeyOf(provider) || deps.credentialsFor === undefined) return query;
+      const credentials = await deps.credentialsFor(query.venue, hints, provider.id).catch(() => undefined);
+      return credentials === undefined ? query : { ...query, credentials };
+    };
     for (const provider of candidates) {
       try {
+        const effective = await queryFor(provider);
         const handle = await provider.live!(
           section,
           effective,

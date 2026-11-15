@@ -39,6 +39,8 @@ describe('apply', () => {
 
     expect(manifests).toHaveLength(1);
     expect(manifests[0]!.id).toBe('tencent');
+    // 客户端的前缀解析只认 /sources 的 id/aliases；`SSE:600519` 这类导入靠这段别名。
+    expect(manifests[0]!.aliases).toEqual(['SSE', 'SZSE', 'BSE']);
     expect(Object.keys(manifests[0]!.facets).sort()).toEqual(['catalog', 'detail', 'history', 'lake']);
     expect(manifests[0]!.facets.lake).toBeDefined();
 

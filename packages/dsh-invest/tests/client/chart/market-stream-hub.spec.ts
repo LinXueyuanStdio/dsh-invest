@@ -86,6 +86,17 @@ describe('Hub /stream 协议', () => {
     market.dispose();
   });
 
+  it('传输级 error 会关掉 socket 走重连；not-covered 不重连', () => {
+    const { market, socket } = stream();
+    market.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '60' }, () => {});
+    socket().fire('open', {});
+    const id = (JSON.parse(socket().sent[1]!) as { id: string }).id;
+    const before = socket();
+    before.fire('message', { data: JSON.stringify({ op: 'error', id, code: 'upstream-error', message: 'down' }) });
+    expect(before.closed).toBe(true);
+    market.dispose();
+  });
+
   it('error 帧调用 onError；dispose 关连接', () => {
     const { market, socket } = stream();
     const errors: string[] = [];

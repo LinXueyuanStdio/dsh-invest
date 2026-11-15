@@ -171,7 +171,7 @@
   <b>当前实现口径（2026-11）</b>
   <p>本文的 M4 传输层仍是<strong>目标设计</strong>：实现按明确约束不引入 Typert Remote，
   浏览器行情走 <code>/dsh-invest/stream</code> 的 Hub 通道（topic / slot / pump 已落地），
-  journal / snapshot 仍是目标设计。「一个页面一条 WS」已实现：<code>client/chart/market-stream.ts</code> 每个页面一条 socket、订阅在帧里用 <code>id</code> 多路复用；宿主侧 Hub 按 <code>(workspace, venue, connKey)</code> 聚合上游，不是每页面/每格一条。读 Remote 相关章节时请按设计目标理解，
+  journal / snapshot 仍是目标设计。「一个页面一条 <strong>行情</strong> WS」已实现：<code>client/chart/market-stream.ts</code> 每个页面一条 socket、订阅在帧里用 <code>id</code> 多路复用；宿主侧 Hub 按 <code>(workspace, venue, connKey)</code> 聚合上游，不是每页面/每格一条。这条约束只限行情：详情 <code>/dsh-invest/detail/ws</code> 与动作 <code>/dsh-invest/ws</code> 各自独立，不受「一页一条」约束。读 Remote 相关章节时请按设计目标理解，
   不要把本文当成现状。</p>
 </div>
 
@@ -2501,8 +2501,9 @@ export default class InvestMarketService extends TypertRemoteService {
   <b>一句话</b>
   <p>上游按「谁真正稀缺」去重：连接按部署边界（workspace / venue / credential）去重，频道在同一条连接上复用；订阅按 key 的引用计数，
   扇出是连接读循环里的一次 <code>for</code>，任务数按连接/通道固定，不按订阅者增长。
-  dsh-invest 已把这套结构落成五层（§28：<code>market-stream</code> / <code>live-registry</code> /
-  <code>live.ts</code> + <code>pool</code> / <code>shared-feed</code>）；还缺背压、通道策略、恢复语义与指标（§28.2）。</p>
+  迁移前 dsh-invest 曾把这套结构落成五层（§28：<code>market-stream</code> / <code>live-registry</code> /
+  <code>live.ts</code> + <code>pool</code> / <code>shared-feed</code>）；现在宿主侧已收成 Hub，
+  <code>host/feed/market-stream.ts</code> 与 <code>pool.ts</code> 已删除。还缺通道策略、恢复语义与凭据维度（§28.2）。</p>
 </div>
 
 <h2 id="fanout-problem"><span class="n">25</span>问题：连接与协程为什么随页面数增长</h2>
@@ -2627,7 +2628,7 @@ SharedWorker / BroadcastChannel，那是另一个问题（§28 末尾）。</fig
   <b>先问「稀缺资源是什么」</b>
   <p>浏览器到宿主的 WS 是回环连接，便宜；交易所连接与订阅配额是稀缺资源。所以池应该放在
   <strong>拥有 socket 的那一侧</strong>：本仓库是宿主（host 半），Fincept 是桌面进程，
-  nautilus 是交易进程，ccxt 是库所在的进程。页面侧只做多路复用（一个页面一条 WS，帧里用
+  nautilus 是交易进程，ccxt 是库所在的进程。页面侧只做多路复用（一个页面一条<strong>行情</strong> WS，帧里用
   <code>id</code> 区分订阅，<span class="ref">client/chart/market-stream.ts:1-6</span>），
   不试图在浏览器里做跨标签页的连接共享。</p>
 </div>
@@ -3101,32 +3102,35 @@ Fincept 的 <code>start_ws</code> 在重拉时把 <code>hub_pairs_</code> 重新
 <p>这张表是契约，不是建议：只要池声称支持某个通道，就必须能回答「慢消费者、加入、重连」三列。
 否则先别加这个通道 —— 加一个只支持 <code>latest</code> 的通道，比加一个「看似 journal、实际上会丢」的通道安全。</p>
 
-<h2 id="current-pool"><span class="n">28</span>现状：dsh-invest 已经有五层（迁移前）</h2>
+<h2 id="current-pool"><span class="n">28</span>历史基线：迁移前 dsh-invest 的五层</h2>
 
 <p>Part II 写于 2026-11-05，之后本仓库已经把「同一序列只建一条上游」做进了 WS 路径。
-今天不是「没有池」，而是<strong>池分了五层，每层解决不同的重复</strong>；Part II 里那些「将来要复用连接」
-的句式需要按这张表更新。</p>
+迁移前不是「没有池」，而是<strong>池分了五层，每层解决不同的重复</strong>；这一节保留下来当历史基线，
+因为它记录了合并前必须逐条复现的行为。当前接线以 <code>host/invest/hub/**</code>、<code>client/chart/market-stream.ts</code>
+与 <code>host/feed/{live,live-registry,shared-feed}.ts</code> 为准。</p>
 
-<p class="note">这一节是<strong>迁移前的现状与验收基线</strong>。mvp3 §07 已经给出合并方案：
-五层收成一层 <code>Hub</code>（topic 账本 + slot 表 + sink 扇出），
-<code>market-stream</code> / <code>live-registry</code> / <code>live.ts</code> / <code>pool.ts</code> 的职责
-分别由 Hub 的 topic / slot / 连接 / 策略承担；本节列出的行为要在合并后逐条复现（§28.1 就是那张清单）。</p>
+<p class="note">⚠️ 这张表是<strong>迁移前基线</strong>：<code>host/feed/market-stream.ts</code> 与
+<code>host/feed/pool.ts</code> <strong>已经删除</strong>，不要再按表里的路径找代码。mvp3 §07 给出的合并方案
+（五层收成一层 <code>Hub</code>：topic 账本 + slot 表 + sink 扇出）已落地到
+<code>host/invest/hub/{index,topics,slots,pump,stream-channel}.ts</code>；浏览器行情仍是
+<code>client/chart/market-stream.ts</code> 一页一条 WS，详情 <code>/detail/ws</code> 与动作 <code>/ws</code> 各自独立。
+本节列出的行为要在 Hub 上逐条复现（§28.1 就是那张清单）。</p>
 
 <div class="table-scroll">
 <table>
-  <thead><tr><th>层</th><th>代码</th><th>键</th><th>解决什么重复</th><th>证据</th></tr></thead>
+  <thead><tr><th>层（迁移前）</th><th>迁移前代码</th><th>键</th><th>解决什么重复</th><th>证据</th></tr></thead>
   <tbody>
-    <tr><td class="nw">页面</td><td><code>client/chart/market-stream.ts</code></td><td>页面内订阅 id</td><td>浏览器一个页面一条 WS（已实现，而不是每格一条）；宿主上游按 <code>(workspace, venue, connKey)</code> 聚合</td><td><span class="ref">client/chart/market-stream.ts:1-6</span></td></tr>
-    <tr><td class="nw">宿主 Hub</td><td><code>host/feed/market-stream.ts</code></td><td>root + venue + ticker + tf + session</td><td>跨页面/跨单元格的同一条序列只建一条上游</td><td><span class="ref">:108, :143-198</span></td></tr>
-    <tr><td class="nw">序列注册表</td><td><code>host/feed/live-registry.ts</code></td><td>同上</td><td>浏览器推送与盯盘/Run 喂价共用一条上游；30s 宽限</td><td><span class="ref">:92-120</span></td></tr>
-    <tr><td class="nw">传输</td><td><code>host/feed/live.ts</code> + <code>pool.ts</code></td><td>单流：每条订阅；合并流：venue</td><td>同一 venue 的多条频道共用一个 socket、一条重连链</td><td><span class="ref">live.ts:308-320</span>、<span class="ref">pool.ts:149, 305</span></td></tr>
+    <tr><td class="nw">页面</td><td><code>client/chart/market-stream.ts</code>（仍在）</td><td>页面内订阅 id</td><td>浏览器一个页面一条<strong>行情</strong> WS（详情/动作各自独立）；宿主上游按 <code>(workspace, venue, connKey)</code> 聚合</td><td><span class="ref">client/chart/market-stream.ts:1-6</span></td></tr>
+    <tr><td class="nw">宿主 Hub</td><td><s><code>host/feed/market-stream.ts</code></s>（已删除）→ 现 <code>host/invest/hub/**</code></td><td>topic / slot</td><td>跨页面/跨单元格的同一条序列只建一条上游</td><td><span class="ref">host/invest/hub/index.ts</span></td></tr>
+    <tr><td class="nw">序列注册表</td><td><code>host/feed/live-registry.ts</code>（仍在）</td><td>root + venue + ticker + tf + session</td><td>盯盘/Run 喂价共用一条上游；30s 宽限</td><td><span class="ref">live-registry.ts:92-120</span></td></tr>
+    <tr><td class="nw">传输</td><td><code>host/feed/live.ts</code>（单流）；<s><code>pool.ts</code></s>（已删除，合并连接由 Hub 的 slot 承担）</td><td>单流：每条订阅；合并流：Hub slot</td><td>同一 venue 的多条频道共用一个 socket、一条重连链</td><td><span class="ref">live.ts:308-320</span>；<code>host/invest/hub/slots.ts</code></td></tr>
     <tr><td class="nw">读路径</td><td><code>host/feed/shared-feed.ts</code></td><td>窗口键</td><td>同一 (series, 窗口) 的并发读只打一次上游</td><td><span class="ref">:105, :290-330</span></td></tr>
   </tbody>
 </table>
 </div>
 
 <p>注意传输层的键是 <code>venue</code> 而不是 root：代理是按 provider/venue 配的，而每个工作区有自己的
-<code>LiveBars</code> 实例，root 天然落在实例边界里（<span class="ref">pool.ts:10-13</span>）。
+<code>LiveBars</code> 实例，root 天然落在实例边界里（旧 <code>pool.ts:10-13</code> 的注释；该文件已删除，判据保留）。
 把 root 再塞进池的键不会更安全，只会让「同一个 venue 的两条连接走两套代理」变得可能。</p>
 
 <figure>
@@ -3194,7 +3198,7 @@ Fincept 的 <code>start_ws</code> 在重拉时把 <code>hub_pairs_</code> 重新
 
   <text class="t2" x="40" y="410">两条路径只共享 key 与上游连接，不共享各自的缓存；shared-feed 可以读 live-registry 的 last，反过来不成立。</text>
 </svg>
-<figcaption><b>图 12 · 推送链与读路径并列。</b>左列是推送：页面 → market-stream → live-registry → live.ts/pool → 交易所；
+<figcaption><b>图 12 · 迁移前的推送链与读路径并列。</b>左列是推送：页面 → market-stream → live-registry → live.ts/pool → 交易所；
 右列是读：shared-feed → 湖/REST。两者共用 key 与上游，但互不冒充对方的缓存。</figcaption>
 </figure>
 
@@ -3220,10 +3224,13 @@ const release = (client: Client, id: string): void =&gt; {
 };</code></pre>
 </div>
 
-<h3>28.1 已经钉住的行为</h3>
+<h3>28.1 迁移前已经钉住的行为（历史基线）</h3>
+<p class="note">下表引用的是迁移前的用例文件；<code>market-stream.spec.ts</code> 与 <code>pool.spec.ts</code>
+已经随实现删除。等价行为现在钉在 <code>tests/host/invest/hub/*.spec.ts</code>（topic / slot / pump / stream-channel）
+与 <code>tests/host/feed/{live-registry,shared-feed}.spec.ts</code>。保留这张表是为了说明「合并后必须复现哪些行为」。</p>
 <div class="table-scroll">
 <table>
-  <thead><tr><th>行为</th><th>用例</th><th>断言</th></tr></thead>
+  <thead><tr><th>行为</th><th>迁移前用例</th><th>断言</th></tr></thead>
   <tbody>
     <tr><td>两个页面同 key → 一条上游</td><td><span class="ref">tests/host/feed/market-stream.spec.ts:137</span></td><td>两个客户端各回 ack，<code>subs</code> 只有一条；一帧同时到两边</td></tr>
     <tr><td>关一个仍活着，关两个才停</td><td><span class="ref">:137</span></td><td>第一个 close 后 <code>stopped === false</code>，第二个才 true</td></tr>
@@ -3262,7 +3269,7 @@ const release = (client: Client, id: string): void =&gt; {
   <b>为什么不在浏览器里做 SharedWorker</b>
   <p>SharedWorker / BroadcastChannel 可以让多个标签页共用一条到宿主的 WS，但它把生命周期、
   调试、Safari 兼容性和 HMR 都变复杂；而它省下的是<strong>回环连接</strong>，不是交易所连接。
-  稀缺资源在宿主那一侧，所以本仓库的选择是：浏览器一个页面一条 WS（已实现），宿主做广播池；宿主侧的上游按 <code>(workspace, venue, connKey)</code> 聚合（<span class="ref">host/invest/hub/index.ts</span>），既不是每页面一条，也不是粗口径的「每 venue 一条」——同一个 venue 的不同 <code>connKey</code> 不能共用连接。
+  稀缺资源在宿主那一侧，所以本仓库的选择是：浏览器一个页面一条<strong>行情</strong> WS（已实现；详情 <code>/detail/ws</code> 与动作 <code>/ws</code> 各自独立），宿主做广播池；宿主侧的上游按 <code>(workspace, venue, connKey)</code> 聚合（<span class="ref">host/invest/hub/index.ts</span>），既不是每页面一条，也不是粗口径的「每 venue 一条」——同一个 venue 的不同 <code>connKey</code> 不能共用连接。
   如果将来页面数真的把宿主连接数推高，再加浏览器侧多路复用，宿主协议不用改 ——
   因为帧里已经有 <code>id</code>，多路复用的语义已经在了。</p>
 </div>

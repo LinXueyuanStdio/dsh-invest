@@ -104,16 +104,40 @@ describe('Binance 现货 paper 执行器', () => {
 
   it('只做多:卖超持仓、reduce-only 买入都拒绝', async () => {
     const ex = executor({ data: { bars: { BTCUSDT: bar(60_000) } } });
-    await expect(ex.place(intent({ side: 'sell' }), account())).rejects.toThrow('insufficient-position');
-    await expect(ex.place(intent({ reduceOnly: true }), account())).rejects.toThrow('reduce-only-no-short');
+    await expectExecutionFailure(
+      ex.place(intent({ side: 'sell' }), account()),
+      'rejected',
+      'insufficient-position',
+    );
+    await expectExecutionFailure(
+      ex.place(intent({ reduceOnly: true }), account()),
+      'rejected',
+      'reduce-only-no-short',
+    );
     await ex.place(intent({ qty: 0.1 }), account());
-    await expect(ex.place(intent({ clientOrderId: 'over', side: 'sell', qty: 0.2 }), account()))
-      .rejects.toThrow('insufficient-position');
+    await expectExecutionFailure(
+      ex.place(intent({ clientOrderId: 'over', side: 'sell', qty: 0.2 }), account()),
+      'rejected',
+      'insufficient-position',
+    );
   });
 
   it('现金不足拒绝买入', async () => {
     const ex = executor({ data: { bars: { BTCUSDT: bar(60_000) } } });
-    await expect(ex.place(intent({ qty: 1 }), account({ balance: 10 }))).rejects.toThrow('insufficient-funds');
+    await expectExecutionFailure(
+      ex.place(intent({ qty: 1 }), account({ balance: 10 })),
+      'rejected',
+      'insufficient-funds',
+    );
+  });
+
+  it('标的属于另一个 venue → not-covered(不是裸 Error)', async () => {
+    const ex = executor({ data: { bars: { BTCUSDT: bar(60_000) } } });
+    await expectExecutionFailure(
+      ex.place(intent({ instrumentId: 'OTHER:BTCUSDT' }), account()),
+      'not-covered',
+      'history-venue-mismatch: OTHER:BTCUSDT 不属于 binance',
+    );
   });
 
   it('限价单只在 bar 的 high/low 穿过时成交', async () => {

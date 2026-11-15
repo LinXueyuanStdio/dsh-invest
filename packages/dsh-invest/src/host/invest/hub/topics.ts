@@ -50,9 +50,16 @@ export interface TopicStats {
   readonly dropped: number;
 }
 
-/** 造账本的入参；合并窗口需要一个注入的定时器。 */
+/** 造账本的入参；合并窗口与空 topic 清理需要一个注入的定时器。 */
 export interface BroadcastPoolOptions {
   schedule?(fn: () => void, ms: number): () => void;
+  /**
+   * 最后一个 sink 离开后多久删掉 topic 与它的 `last`；缺省 0 = 不清理。
+   *
+   * 保留 `last` 是给迟到者的（翻页回来、断线重连），但没人再要的 topic 不该永久
+   * 占着内存。Hub 会给一个非零值；纯单元测试不需要多一个定时器。
+   */
+  readonly lastTtlMs?: number;
 }
 
 /** Hub 对内的 topic 面（pump / slot 调用）。 */
@@ -84,6 +91,8 @@ interface Topic {
   /** `publish` 先于订阅建账：第一个订阅者带来真正的 spec（delivery 等）。 */
   synthetic: boolean;
   cancelFlush?: () => void;
+  /** 1→0 之后的清理定时器；有订阅者回来就取消。 */
+  cancelIdle?: () => void;
 }
 
 /** 一个 sink 的账本项。 */
@@ -101,29 +110,38 @@ const DEFAULT_MAX_QUEUE = 64;
 /**
  * 给每个 sink 的独立副本。
  *
- * 只复制一层 envelope 与它自己的 `payload`：topic 帧的形状就是
- * `{ payload, closed? }`，而 market payload 本身就是可变对象。复制到这一层足以
- * 让一个订阅者改写自己收到的 bar 时不影响别人；再深就会在每帧上做整树克隆，
- * 与「push 必须便宜」的约束冲突。
+ * topic 帧的形状就是 `{ payload, closed? }`，而 market payload 本身是可变对象，
+ * orderbook 的 `bids/asks` 更是数组。这里复制到**信封里的容器值**为止：一个订阅者
+ * 改写自己收到的 bar，或对 `bids` 做原地排序，不会影响别的订阅者，也不会污染
+ * `last`。再深一层就会在每帧上克隆盘口每一档，与「push 必须便宜」的约束冲突。
  */
 function copyFrame<T>(payload: T): T {
-  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return payload;
-  const copy = { ...(payload as Record<string, unknown>) };
-  const inner = copy['payload'];
-  if (typeof inner === 'object' && inner !== null && !Array.isArray(inner)) {
-    copy['payload'] = { ...(inner as Record<string, unknown>) };
+  return copyLevel(payload, FRAME_COPY_LEVELS) as T;
+}
+
+/** 信封 → payload → payload 里的容器（`bids/asks`）；更深的元素共享引用。 */
+const FRAME_COPY_LEVELS = 3;
+
+function copyLevel(value: unknown, levels: number): unknown {
+  if (levels <= 0) return value;
+  if (Array.isArray(value)) return value.map((item) => copyLevel(item, levels - 1));
+  if (typeof value === 'object' && value !== null) {
+    const copy: Record<string, unknown> = { ...(value as Record<string, unknown>) };
+    for (const key of Object.keys(copy)) copy[key] = copyLevel(copy[key], levels - 1);
+    return copy;
   }
-  return copy as T;
+  return value;
 }
 
 /**
  * 造一个 topic 账本。
- * @param options - 可选定时器（只为 `coalesceMs`）。
+ * @param options - 可选定时器（`coalesceMs` 与空 topic 清理）。
  * @returns 内存账本；不自己造定时器。
  */
 export function createBroadcastPool(options: BroadcastPoolOptions = {}): BroadcastPool {
   const topics = new Map<string, Topic>();
   const schedule = options.schedule;
+  const lastTtlMs = Math.max(0, options.lastTtlMs ?? 0);
   let coalesced = 0;
   /**
    * pool 级丢弃计数。不能挂在 topic 上：最后一个 sink 离开后 topic 会从 stats 里
@@ -154,6 +172,30 @@ export function createBroadcastPool(options: BroadcastPoolOptions = {}): Broadca
     if (entry.stopped) return;
     entry.stopped = true;
     topic.entries.delete(entry);
+    if (topic.entries.size === 0) armIdle(topic);
+  };
+
+  /** 有订阅者回来：取消待执行的清理，`last` 继续服务这个迟到者。 */
+  const disarmIdle = (topic: Topic): void => {
+    topic.cancelIdle?.();
+    topic.cancelIdle = undefined;
+  };
+
+  /**
+   * 1→0 后按注入的定时器删掉空 topic。
+   *
+   * 不这样做时 `last` 会跟 topic key 一起永久留在内存里（key 含标的/区间/周期，
+   * 长时间开着的页面会攒出很多个），而 `peek` 也会把一份早已过期的「现在是什么」
+   * 回答给下一个订阅者。
+   */
+  const armIdle = (topic: Topic): void => {
+    if (lastTtlMs <= 0 || schedule === undefined) return;
+    if (topic.cancelIdle !== undefined || topic.entries.size > 0) return;
+    topic.cancelIdle = schedule(() => {
+      topic.cancelIdle = undefined;
+      if (topic.entries.size > 0 || topics.get(topic.spec.key) !== topic) return;
+      topics.delete(topic.spec.key);
+    }, lastTtlMs);
   };
 
   /** 投一帧；抛错的 sink 摘掉并计入 dropped。每个 sink 收到独立副本。 */
@@ -256,6 +298,7 @@ export function createBroadcastPool(options: BroadcastPoolOptions = {}): Broadca
       const topic = topicOf(spec);
       const entry: Entry = { sink: sink as TopicSink<unknown>, stopped: false, queue: [], overflowed: false };
       topic.entries.add(entry);
+      disarmIdle(topic);
       if (topic.last !== undefined) {
         if (topic.spec.delivery === 'journal') {
           if (entry.sink.reset !== undefined) {
@@ -343,6 +386,7 @@ export function createBroadcastPool(options: BroadcastPoolOptions = {}): Broadca
         if (topic === undefined) continue;
         topic.cancelFlush?.();
         topic.cancelFlush = undefined;
+        disarmIdle(topic);
         for (const entry of [...topic.entries]) {
           remove(topic, entry);
           try {
@@ -367,7 +411,10 @@ export function createBroadcastPool(options: BroadcastPoolOptions = {}): Broadca
     },
 
     dispose() {
-      for (const topic of topics.values()) topic.cancelFlush?.();
+      for (const topic of topics.values()) {
+        topic.cancelFlush?.();
+        topic.cancelIdle?.();
+      }
       topics.clear();
     },
   };

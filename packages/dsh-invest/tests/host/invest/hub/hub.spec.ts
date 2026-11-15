@@ -139,6 +139,8 @@ describe('InvestHub', () => {
       port: {} as never,
       schedule: (fn) => { timers.push(fn); return () => {}; },
       graceMs: 1000,
+      // 这里只量 slot 的宽限；topic 的 1→0 清理另有用例，先关掉免得抢同一个数组。
+      lastTtlMs: 0,
     });
     const sub = await hub.subscribe('x', { ...request(), workspace: 'ws' }, { push: () => {} });
     sub.stop();
@@ -222,7 +224,7 @@ describe('InvestHub', () => {
     await hub.dispose();
   });
 
-  it('openSocket 透传给 provider 的 connect(init)', async () => {
+  it('openSocket 的 workspace 从订阅请求一路传到下游（provider 只给 url 也要带上）', async () => {
     const { facet } = fakeFacet();
     const openSocket = vi.fn();
     let seen: unknown;
@@ -236,7 +238,9 @@ describe('InvestHub', () => {
     const hub = createInvestHub({ streamOf: () => wrapped, port: {} as never, schedule: () => () => {}, openSocket });
     await hub.subscribe('x', { ...request(), workspace: 'ws' }, { push: () => {} });
     expect(typeof seen).toBe('function');
-    await (seen as (url: string, opts?: { workspace?: string }) => Promise<unknown>)('wss://x', { workspace: 'ws' });
+    // provider 只按协议给 URL：workspace 必须由 Hub 从订阅请求里补进 opts。
+    // 之前这里由测试自己把 opts 传进去，等于没验「请求 → 下游」这一段。
+    await (seen as (url: string, opts?: { workspace?: string }) => Promise<unknown>)('wss://x');
     expect(openSocket).toHaveBeenCalledWith('wss://x', { workspace: 'ws' });
     await hub.dispose();
   });

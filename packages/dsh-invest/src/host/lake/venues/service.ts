@@ -105,7 +105,18 @@ export function createLakeVenueService(
 
     registerMany(factory) {
       const drivers = factory(lateHttp);
-      const disposersList = drivers.map((driver) => registerDriver(driver));
+      const disposersList: (() => void)[] = [];
+      try {
+        for (const driver of drivers) disposersList.push(registerDriver(driver));
+      } catch (error) {
+        /*
+         * 一个工厂返回多个驱动时，中途失败（第二个与已注册的键撞车）必须把
+         * 前面那些**倒序**撤掉：否则注册表里留下半组驱动，而调用方拿到的是
+         * 一次 throw —— 它没有任何句柄能撤销这些残留。
+         */
+        for (const dispose of disposersList.reverse()) dispose();
+        throw error;
+      }
       return () => {
         for (const dispose of disposersList.reverse()) dispose();
       };

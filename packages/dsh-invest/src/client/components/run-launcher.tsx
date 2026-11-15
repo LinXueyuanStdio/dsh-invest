@@ -57,6 +57,8 @@ export interface RunLauncherProps {
   readonly onClose: () => void;
   /** 创建成功后调用:live 是已启动的 Run,backtest 是已落盘的 Run。 */
   readonly onStarted: (runId: string) => void;
+  /** 源 id → 当前语言的 label（来自 `/sources`）；缺省时显示 id。 */
+  readonly sourceLabels?: Readonly<Record<string, string>>;
 }
 
 /** 一项成本缺失时的占位符(与交易页其它缺失值同一套记号)。 */
@@ -96,7 +98,7 @@ function checkLabelOf(t: Translate, id: RunLauncherCheck['id']): string {
  * @param props - 见 {@link RunLauncherProps}。
  * @returns 对话框。
  */
-export function RunLauncher({ t, api, strategy, accounts: providedAccounts, mode: initialMode = 'live', onClose, onStarted }: RunLauncherProps): ReactElement {
+export function RunLauncher({ t, api, strategy, accounts: providedAccounts, mode: initialMode = 'live', onClose, onStarted, sourceLabels }: RunLauncherProps): ReactElement {
   // 账户列表里没有 paper：paper 的账本属于每条 Run，不在这里选全局账户。
   const accounts = (providedAccounts ?? strategy.accounts).filter((item) => item.mode !== 'paper');
   const [mode, setMode] = useState<RunLauncherMode>(initialMode);
@@ -205,7 +207,7 @@ export function RunLauncher({ t, api, strategy, accounts: providedAccounts, mode
   }, [api, estimateKey, estimateNonce, t]);
 
   const checks: readonly RunLauncherCheck[] = [
-    { id: 'engine', ok: engine !== undefined, note: engine === undefined ? t('trading.backtest.noEngine') : `${engine.label} · ${engine.sources.map((entry) => sourceLabel(t, entry)).join(', ')}` },
+    { id: 'engine', ok: engine !== undefined, note: engine === undefined ? t('trading.backtest.noEngine') : `${engine.label} · ${engine.sources.map((entry) => sourceLabel(entry, sourceLabels)).join(', ')}` },
     ...(sources.length === 0
       ? [{ id: 'source' as const, ok: false, note: t('trading.run.check.noSource') }]
       : sources.map((entry) => ({ id: 'source' as const, ok: engine !== undefined, note: entry }))),

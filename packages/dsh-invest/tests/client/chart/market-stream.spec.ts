@@ -243,6 +243,30 @@ describe('页面级单例与端点', () => {
     expect(sharedMarketStream()).not.toBe(first);
   });
 
+  it('dispose 之后再取单例会建新连接（不会拿回已销毁的实例）', () => {
+    const globalWithWs = globalThis as { WebSocket?: unknown };
+    const original = globalWithWs.WebSocket;
+    globalWithWs.WebSocket = FakeSocket;
+    FakeSocket.created.length = 0;
+    try {
+      const first = sharedMarketStream();
+      first.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '60' }, () => {});
+      expect(FakeSocket.created).toHaveLength(1);
+      first.dispose();
+
+      // 已销毁的实例如果继续当单例，它的 `disposed` 会让之后每次订阅都静默不建连接。
+      const second = sharedMarketStream();
+      expect(second).not.toBe(first);
+      second.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '60' }, () => {});
+      expect(FakeSocket.created).toHaveLength(2);
+      second.dispose();
+      expect(sharedMarketStream()).not.toBe(second);
+    } finally {
+      if (original === undefined) delete globalWithWs.WebSocket;
+      else globalWithWs.WebSocket = original;
+    }
+  });
+
   it('sharedMarketStream 缺省走 Hub 端点与 Hub 帧(单例不再落回旧协议)', () => {
     const globalWithWs = globalThis as { WebSocket?: unknown };
     const original = globalWithWs.WebSocket;

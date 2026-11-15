@@ -4,6 +4,7 @@ import {
   longbridgeDetailProvider,
   type LongbridgeDetailOptions,
 } from '../src/host/detail.ts';
+import { longbridgeDetailFacet } from '../src/index.ts';
 import type { Call } from './helpers.ts';
 
 const NOW = Date.parse('2026-11-06T10:00:00+08:00');
@@ -361,5 +362,31 @@ describe('longbridge:stock profile', () => {
       venue: 'longbridge', ticker: 'AAPL.US', locale: 'zh',
     }, ports(fetchJson));
     expect(result).toMatchObject({ ok: false, code: 'not-covered' });
+  });
+});
+
+describe('longbridge detail 切面的凭据透传', () => {
+  test('facet 收到的工作区凭据能一路到签名头（不丢 DetailPorts.credentials）', async () => {
+    const facet = longbridgeDetailFacet();
+    const { fetchJson, calls } = fakeFetch({
+      '/quote/depth': DEPTH_BODY,
+      '/quote/quotes': quotesBody(),
+    });
+    const port: DetailPorts = {
+      fetchJson,
+      now: () => NOW,
+      warn: () => {},
+      credentials: { appKey: 'facet-key', appSecret: 'facet-secret', accessToken: 'facet-token' },
+    };
+
+    const result = await facet.depth!({ venue: 'longbridge', ticker: '700.HK', locale: 'zh' }, port);
+
+    expect(result.ok).toBe(true);
+    expect(calls.length).toBeGreaterThan(0);
+    for (const call of calls) {
+      expect(call.headers['x-api-key']).toBe('facet-key');
+      expect(call.headers['authorization']).toBe('facet-token');
+      expect(call.headers['x-api-signature']).toMatch(/^HMAC-SHA256 /);
+    }
   });
 });

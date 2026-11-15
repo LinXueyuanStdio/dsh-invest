@@ -41,7 +41,7 @@ pnpm add dsh-invest-provider-coindesk
 | 标题里提到这只币/别名才收录 | 语义相关但标题没提币名的新闻(例如「这家基金买了某山寨币」) |
 | 最新一页(约几十条) | 历史归档 / 翻页(没有 `nextCursor`) |
 
-provider 的注册 id 是 **`coindesk:news`**,`priority: 40` —— 比 Binance(100)先
+provider 的注册 id 是 **`coindesk:detail`**,`priority: 40` —— 比 Binance(100)先
 被问到;CoinDesk 没有命中时返回 `not-covered`,核心继续回退到下一个 provider。
 
 ## 认哪些标的

@@ -19,7 +19,7 @@ import { seriesIdOf } from '../paths.ts';
 import { readSeries } from '../read.ts';
 import { recordBars } from '../record.ts';
 import { removeSettlement } from '../settlements.ts';
-import { TF_MS } from '../types.ts';
+import { TF_MS, type SeriesKey } from '../types.ts';
 import type { LakeRouteDeps } from '../routes.ts';
 import type { LakeReader, LakeReadResult, MissingSegment } from './service.ts';
 
@@ -91,15 +91,114 @@ export function missingSegments(
 }
 
 /**
+ * 读面 + 「读即订阅」。
+ *
+ * `touch` 只加在这里、不加进 `LakeReader`（`venues/service.ts` 的服务面归别人）：
+ * 共享行情面按结构类型认它（`LakeReaderLike.touch?`），不 import 这个类型。
+ */
+export type LakeReaderWithTouch = LakeReader & {
+  /**
+   * 把这次读的窗口交给湖（等价于 `ensure(range, { backfill: true })`）。
+   * @param key - 序列。
+   * @param sinceMs - 窗口起点的**绝对时间戳**（不是「多久以前」）。
+   */
+  touch(key: SeriesKey, sinceMs: number): Promise<void>;
+};
+
+/**
  * 造读面。
  * @param deps - 湖运行时依赖的读取器；运行时起来之前返回 `undefined`。
  * @returns 读面；任何调用在依赖未就绪时抛 `lake-unavailable`。
  */
-export function createLakeReader(deps: () => LakeRouteDeps | undefined): LakeReader {
+export function createLakeReader(deps: () => LakeRouteDeps | undefined): LakeReaderWithTouch {
   const required = (): LakeRouteDeps => {
     const current = deps();
     if (current === undefined) throw new Error('lake-unavailable');
     return current;
+  };
+
+  /** `ensure` 的实现；`touch` 也走它（同一个回填语义，不另造一条）。 */
+  const ensureOf = async (
+    key: SeriesKey,
+    range: { from: number; to: number },
+    options?: { backfill?: boolean },
+  ): Promise<LakeReadResult> => {
+    const current = required();
+    const covered = await coverageOf(current.root, key);
+    const missing = missingSegments(
+      range,
+      covered === undefined ? undefined : { first: covered.firstTs, last: covered.lastTs },
+      [],
+      TF_MS[key.tf] * BAR_GAP_FACTOR,
+    );
+    /*
+     * 旧的持久回填队列已下线（Task 15）。排回填现在等价于建一条 range Intent：
+     * 精确到一条序列、快照冻结，调度器按覆盖续拉。返回值从队列号变成 Intent id。
+     *
+     * 每条序列**只留一条** reader 自己的 Intent（requestId 固定为序列 id）：读面的
+     * 窗口是滚动的，按 `from/to` 建单会让 Intent 表随每次读长一条、已完成的
+     * 一次性 Intent 永远没人回收。
+     *
+     * 替换的判据是「旧的**已完成**」而不是「旧的没盖住当前窗口」：
+     *  - 旧的还有缺口（滚动窗口只往后走、或这次只看其中一段）→ 合并窗口
+     *    `[min(from), max(to)]`，否则旧窗口没做完的部分会被这次读悄悄丢掉；
+     *  - 旧的已经覆盖完 → 换一条新的（删一条已完成的命令不丢任何工作）。
+     * 暂停中的 reader Intent 不删也不建（尊重用户的暂停），这次读只是不排回填。
+     */
+    let jobId: string | undefined;
+    if (options?.backfill === true && missing.length > 0) {
+      const requestId = `${READER_INTENT_PREFIX}${seriesIdOf(key)}`;
+      const at = current.now();
+      const file = await current.intents.read();
+      const existing = file.intents.find((intent) => intent.requestId === requestId);
+      let wanted: { from: number; to: number } = { from: range.from, to: range.to };
+      let reuse = false;
+      if (existing !== undefined) {
+        const paused = (await current.suppressions.read()).items.some(
+          (item) => item.scope.kind === 'intent' && item.scope.intentId === existing.id,
+        );
+        if (paused) {
+          return { complete: missing.length === 0, missing };
+        }
+        const target = existing.target;
+        const oldMissing = target.kind === 'range'
+          ? missingSegments(
+            { from: target.from, to: target.to },
+            covered === undefined ? undefined : { first: covered.firstTs, last: covered.lastTs },
+            [],
+            TF_MS[key.tf] * BAR_GAP_FACTOR,
+          )
+          : undefined;
+        const done = oldMissing !== undefined && oldMissing.length === 0;
+        if (target.kind === 'range' && !done) {
+          wanted = {
+            from: Math.min(target.from, range.from),
+            to: Math.max(target.to, range.to),
+          };
+          if (target.from === wanted.from && target.to === wanted.to) {
+            jobId = existing.id;
+            reuse = true;
+          }
+        } else if (target.kind === 'range' && done
+          && target.from <= range.from && target.to >= range.to) {
+          jobId = existing.id;
+          reuse = true;
+        }
+        if (!reuse) await removeReaderIntent(current, existing.id);
+      }
+      if (!reuse && jobId === undefined) {
+        jobId = (await current.intents.create({
+          requestId,
+          venue: key.venue,
+          marketType: key.marketType,
+          target: { kind: 'range', from: wanted.from, to: wanted.to },
+          selector: { kind: 'list', symbols: [key.symbol], frozen: true, resolvedAt: at },
+          kinds: [key.kind],
+          tfs: [key.tf],
+        }, at)).intent.id;
+      }
+    }
+    return { complete: missing.length === 0, missing, ...(jobId === undefined ? {} : { jobId }) };
   };
 
   return {
@@ -148,83 +247,16 @@ export function createLakeReader(deps: () => LakeRouteDeps | undefined): LakeRea
       );
     },
 
-    async ensure(key, range, options): Promise<LakeReadResult> {
-      const current = required();
-      const covered = await coverageOf(current.root, key);
-      const missing = missingSegments(
-        range,
-        covered === undefined ? undefined : { first: covered.firstTs, last: covered.lastTs },
-        [],
-        TF_MS[key.tf] * BAR_GAP_FACTOR,
-      );
-      /*
-       * 旧的持久回填队列已下线（Task 15）。排回填现在等价于建一条 range Intent：
-       * 精确到一条序列、快照冻结，调度器按覆盖续拉。返回值从队列号变成 Intent id。
-       *
-       * 每条序列**只留一条** reader 自己的 Intent（requestId 固定为序列 id）：读面的
-       * 窗口是滚动的，按 `from/to` 建单会让 Intent 表随每次读长一条、已完成的
-       * 一次性 Intent 永远没人回收。
-       *
-       * 替换的判据是「旧的**已完成**」而不是「旧的没盖住当前窗口」：
-       *  - 旧的还有缺口（滚动窗口只往后走、或这次只看其中一段）→ 合并窗口
-       *    `[min(from), max(to)]`，否则旧窗口没做完的部分会被这次读悄悄丢掉；
-       *  - 旧的已经覆盖完 → 换一条新的（删一条已完成的命令不丢任何工作）。
-       * 暂停中的 reader Intent 不删也不建（尊重用户的暂停），这次读只是不排回填。
-       */
-      let jobId: string | undefined;
-      if (options?.backfill === true && missing.length > 0) {
-        const requestId = `${READER_INTENT_PREFIX}${seriesIdOf(key)}`;
-        const at = current.now();
-        const file = await current.intents.read();
-        const existing = file.intents.find((intent) => intent.requestId === requestId);
-        let wanted: { from: number; to: number } = { from: range.from, to: range.to };
-        let reuse = false;
-        if (existing !== undefined) {
-          const paused = (await current.suppressions.read()).items.some(
-            (item) => item.scope.kind === 'intent' && item.scope.intentId === existing.id,
-          );
-          if (paused) {
-            return { complete: missing.length === 0, missing };
-          }
-          const target = existing.target;
-          const oldMissing = target.kind === 'range'
-            ? missingSegments(
-              { from: target.from, to: target.to },
-              covered === undefined ? undefined : { first: covered.firstTs, last: covered.lastTs },
-              [],
-              TF_MS[key.tf] * BAR_GAP_FACTOR,
-            )
-            : undefined;
-          const done = oldMissing !== undefined && oldMissing.length === 0;
-          if (target.kind === 'range' && !done) {
-            wanted = {
-              from: Math.min(target.from, range.from),
-              to: Math.max(target.to, range.to),
-            };
-            if (target.from === wanted.from && target.to === wanted.to) {
-              jobId = existing.id;
-              reuse = true;
-            }
-          } else if (target.kind === 'range' && done
-            && target.from <= range.from && target.to >= range.to) {
-            jobId = existing.id;
-            reuse = true;
-          }
-          if (!reuse) await removeReaderIntent(current, existing.id);
-        }
-        if (!reuse && jobId === undefined) {
-          jobId = (await current.intents.create({
-            requestId,
-            venue: key.venue,
-            marketType: key.marketType,
-            target: { kind: 'range', from: wanted.from, to: wanted.to },
-            selector: { kind: 'list', symbols: [key.symbol], frozen: true, resolvedAt: at },
-            kinds: [key.kind],
-            tfs: [key.tf],
-          }, at)).intent.id;
-        }
-      }
-      return { complete: missing.length === 0, missing, ...(jobId === undefined ? {} : { jobId }) };
+    ensure: ensureOf,
+
+    /**
+     * 读即订阅：把本次读的窗口交给湖的回填 Intent。
+     *
+     * 与 `ensure` 是同一条路径（不是另写一份排队逻辑）：湖没起来时同样抛
+     * `lake-unavailable`，读面不假装订阅成功。
+     */
+    async touch(key, sinceMs) {
+      await ensureOf(key, { from: sinceMs, to: required().now() }, { backfill: true });
     },
 
     async ensureFunding(): Promise<LakeReadResult> {

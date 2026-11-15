@@ -156,6 +156,9 @@ pnpm dev:web                                       # 重启 dsh web
   已有的数据面（settings 的代理 / 启用 venue + `HostFeed` 缓存）。
   标的必须写成 `venue:ticker`（如 `binance:BTCUSDT`）；裸代码不再用某个全局默认源
   补 venue，会直接报「instrumentId 不合法(应写成 venue:ticker)」，不会显示模拟价格。
+- **交易所前缀只认 `/sources`**：TradingView 导入与手动输入都按源的 `id` / `aliases`
+  解析，插件里没有内置交易所缺省表；源还没就绪时两者都给可重试的提示，不猜一个
+  默认交易所。新增 provider 只要在 manifest 里声明 `id` / `aliases` 就能被导入识别。
 - 分组只支持**两级**；UI 不提供新建/重命名分组（文件里可以手写，`watchlist.move` 可移动 membership）。
 - 列的顺序/宽度/显隐写回 `view.columns`；未知列 id 会保留（插件卸载后不丢），但不渲染。
 - 导入/导出的 JSON 只含用户意图；导入在客户端做结构校验，服务端再做一次。

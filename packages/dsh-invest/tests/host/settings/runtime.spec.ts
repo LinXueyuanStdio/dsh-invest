@@ -10,6 +10,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createBarsDiskCache } from '../../../src/host/feed/bars-cache.ts';
 import type { FetchImpl } from '../../../src/host/feed/index.ts';
 import { createInvestRuntime } from '../../../src/host/settings/runtime.ts';
 import { DEFAULT_SETTINGS, type InvestSettings } from '../../../src/shared/settings.ts';
@@ -129,6 +130,22 @@ describe('行情', () => {
     expect(again).toBe(feed);
     await again.bars(query);
     expect(recording.calls).toHaveLength(1);
+  });
+
+  it('并发两次 feed() 冷启动只建一份实例（不是各建各的 LRU/落盘门面）', async () => {
+    let built = 0;
+    const runtime = createInvestRuntime({
+      resolveRoot: async () => current,
+      currentVersion: '0.1.0',
+      fetchImpl: upstream().fetchImpl,
+      diskCacheFor: (root) => {
+        built += 1;
+        return createBarsDiskCache({ root: join(root, '.dsh-invest', 'cache'), warn: () => {} });
+      },
+    });
+    const [first, second] = await Promise.all([runtime.feed(), runtime.feed()]);
+    expect(second).toBe(first);
+    expect(built).toBe(1);
   });
 
   it('设置变了 → 造新实例(代理/baseUrl 不用重启宿主就生效)', async () => {

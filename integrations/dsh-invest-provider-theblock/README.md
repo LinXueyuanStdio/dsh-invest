@@ -6,8 +6,8 @@
 
 ```text
 标的详情 · 资讯
-  theblock:news   ← 这一条
-  binance:market  ← 已有的交易所公告(回退)
+  theblock:detail  ← 这一条
+  binance:detail   ← 已有的交易所公告(回退)
 ```
 
 它没有图表行情、没有自选、没有行情湖，也不提供简况/盘口。**不需要 API Key，
@@ -123,7 +123,7 @@ venue 判据在 `src/shared/descriptor.ts` 与 `src/host/symbol.ts` 里：
 
 ```ts
 interface DetailProvider {
-  id: 'theblock:news';
+  id: 'theblock:detail';
   label: { zh: 'The Block', en: 'The Block' };
   priority: 45;
   accepts({ venue, ticker }): boolean;

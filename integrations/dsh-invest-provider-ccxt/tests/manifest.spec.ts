@@ -94,6 +94,41 @@ describe('ccxtManifests', () => {
     });
     expect(hyper.facets.stream!.caps.connKey(spec('1m'))).toBe('hyperliquid#BTC/USDC:USDC#1');
     expect(hyper.facets.stream!.caps.connKey(spec('1d'))).toBe('hyperliquid#BTC/USDC:USDC#D');
+    // 驱动没有上游退订帧：不能对 Hub 说「可以退订」。
+    expect(hyper.facets.stream!.caps.unwatch).toBe(false);
+  });
+
+  it('发现后以交易所自己的周期表为准，不多报不支持的档位', () => {
+    /** 一条发现结果：只带本用例关心的字段。 */
+    const infoWith = (id: string, timeframes: readonly string[]) => ({
+      id,
+      timeframes,
+      hasFetchOHLCV: true,
+      sandbox: false,
+      marketTypes: ['spot'],
+      has: {},
+    });
+    const infos = new Map([
+      // 2026-11 的 ccxt 4.5.90：kraken 没有 6h/8h/12h/1M；okx/bybit 有 6h/12h/1M
+      // 但没有 8h。旧实现给三家都声明了 ccxt 全集，于是全都多报 8h。
+      ['kraken', infoWith('kraken', ['1m', '5m', '15m', '30m', '1h', '4h', '1d', '1w', '2w'])],
+      ['okx', infoWith('okx', ['1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '12h', '1d', '1w', '1M', '3M'])],
+      ['bybit', infoWith('bybit', ['1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '12h', '1d', '1w', '1M'])],
+    ]);
+    const manifests = ccxtManifests(undefined, infos as never);
+    const timeframesOf = (id: string) => manifests.find((one) => one.id === id)!
+      .facets.history!.caps.timeframes;
+
+    expect(timeframesOf('kraken')).toEqual(['1m', '5m', '15m', '30m', '60m', '4h', '1d', '1w']);
+    expect(timeframesOf('okx')).toEqual([
+      '1m', '5m', '15m', '30m', '60m', '2h', '4h', '6h', '12h', '1d', '1w', '1M',
+    ]);
+    expect(timeframesOf('bybit')).toEqual([
+      '1m', '5m', '15m', '30m', '60m', '2h', '4h', '6h', '12h', '1d', '1w', '1M',
+    ]);
+    for (const id of ['kraken', 'okx', 'bybit']) {
+      expect(timeframesOf(id), id).not.toContain('8h');
+    }
   });
 });
 
@@ -144,6 +179,25 @@ describe('ccxtLongTailManifests', () => {
       infoOf('has-spot', ['spot']),
     ] as never);
     expect(manifests.map((one) => one.id)).toEqual(['has-spot']);
+  });
+
+  it('execution methods 是「执行器实现了」与 ccxt has 的交集', () => {
+    const manifests = ccxtLongTailManifests([
+      infoOf('trader', ['spot'], {
+        createOrder: true,
+        cancelOrder: true,
+        fetchBalance: true,
+        fetchPositions: false,
+        // ccxt 常声明这些，但本执行器没有实现；不能进 caps。
+        fetchOrders: true,
+        fetchMyTrades: true,
+        setLeverage: true,
+        setMarginMode: true,
+      }),
+    ] as never);
+    expect(manifests[0]!.facets.execution!.caps.methods).toEqual([
+      'createOrder', 'cancelOrder', 'fetchBalance',
+    ]);
   });
 
   it('execution methods 只声明 has 里真的有的方法', () => {

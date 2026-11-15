@@ -24,7 +24,7 @@ import type { ExchangeAdapter } from '../trading/exchange-registry.ts';
 import { sourceInfoOf } from '../sources/project.ts';
 import type { Venue } from '../feed/venues.ts';
 
-import { projectVenueInfo, type VenueInfo } from '../../shared/invest/projection.ts';
+import { cloneVenueInfo, projectVenueInfo, type VenueInfo } from '../../shared/invest/projection.ts';
 import { validateManifest, type ExistingVenue, type ValidatedManifest } from '../../shared/invest/validation.ts';
 import { projectDetail } from './detail.ts';
 import { projectExecution } from './execution.ts';
@@ -522,7 +522,8 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
        */
       return [...entries.values()]
         .filter((entry) => entry.venue !== undefined)
-        .map((entry) => entry.info);
+        // 每次给一份深拷贝：投影是只读视图，消费者原地改它不能污染注册快照。
+        .map((entry) => cloneVenueInfo(entry.info));
     },
 
     sources() {

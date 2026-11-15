@@ -2,15 +2,20 @@ import { describe, expect, test, vi } from 'vitest';
 import { createTestDetails } from '../helpers/detail-catalog.ts';
 import { createDetailService } from '../../src/host/detail/service.ts';
 import type {
+  DetailPorts,
   DetailProvider,
   DetailQuery,
   DetailResult,
   NewsFeed,
 } from '../../src/shared/detail.ts';
+import type { WorkspaceHints } from '../../src/host/workspace.ts';
 
 const query: DetailQuery = { venue: 'tencent', ticker: '600519', locale: 'zh' };
 
-function provider(id: string, news: DetailProvider['news'], extra: Partial<DetailProvider> = {}): DetailProvider {
+/** manifest 投影在 provider 上多带一个宿主私有声明；共享契约不认识它。 */
+type TestProvider = DetailProvider & { readonly requiresApiKey?: boolean };
+
+function provider(id: string, news: DetailProvider['news'], extra: Partial<TestProvider> = {}): TestProvider {
   return { id, label: { zh: id, en: id }, accepts: () => true, news, ...extra };
 }
 
@@ -29,7 +34,9 @@ function ok(items: number): DetailResult<NewsFeed> {
 
 function serviceOf(providers: readonly DetailProvider[], options: {
   now?: () => number;
-  fetchJsonFor?: () => Promise<never>;
+  fetchJsonFor?: (hints: WorkspaceHints) => Promise<(url: string) => Promise<{ status: number; body: unknown }>>;
+  credentialsFor?: (venue: string, hints: WorkspaceHints, providerId: string)
+    => Promise<Readonly<Record<string, string>> | undefined>;
 } = {}) {
   const registry = createTestDetails();
   for (const item of providers) registry.register(item);
@@ -41,6 +48,7 @@ function serviceOf(providers: readonly DetailProvider[], options: {
     service: createDetailService({
       registry,
       fetchJsonFor: options.fetchJsonFor ?? (async () => async () => ({ status: 200, body: {} })),
+      ...(options.credentialsFor === undefined ? {} : { credentialsFor: options.credentialsFor }),
       now,
       warn: () => {},
     }),
@@ -173,6 +181,65 @@ describe('createDetailService', () => {
     const result = await service.read('news', query, {});
     expect(result).toMatchObject({ ok: false, code: 'upstream-error', retryable: true });
     expect(news).not.toHaveBeenCalled();
+  });
+
+  test('缓存按工作区分开：A/B 各读一次，B 拿到 B 自己的出站端口', async () => {
+    const bodies: unknown[] = [];
+    const news = vi.fn(async (_q: DetailQuery, port: DetailPorts) => {
+      const response = await port.fetchJson('https://example.test/news');
+      bodies.push(response.body);
+      return ok(1);
+    });
+    const { service } = serviceOf([provider('a:news', news)], {
+      fetchJsonFor: async (hints) => async () => ({ status: 200, body: hints.workspace }),
+    });
+    await service.read('news', query, { workspace: 'AAA' });
+    await service.read('news', query, { workspace: 'BBB' });
+    expect(news).toHaveBeenCalledTimes(2);
+    expect(bodies).toEqual(['AAA', 'BBB']);
+  });
+
+  test('只给声明 requiresApiKey 的 provider 解析凭据；不声明的不调用 credentialsFor', async () => {
+    const calls: Array<{ venue: string; providerId: string }> = [];
+    const seen: Array<Readonly<Record<string, string>> | undefined> = [];
+    const record = (id: string, extra: Partial<TestProvider>) => provider(
+      id,
+      async (q: DetailQuery) => {
+        seen.push(q.credentials);
+        return { ok: false as const, code: 'not-covered' as const, message: 'no' };
+      },
+      extra,
+    );
+    const { service } = serviceOf([
+      record('a:key', { requiresApiKey: true }),
+      record('b:free', {}),
+    ], {
+      credentialsFor: async (venue, _hints, providerId) => {
+        calls.push({ venue, providerId });
+        return { apiKey: `KEY-${providerId}` };
+      },
+    });
+    await service.read('news', query, { workspace: 'A' });
+    // 目标 venue 的凭据只按「声明过的 provider」解，不按 venue 无差别注入。
+    expect(calls).toEqual([{ venue: 'tencent', providerId: 'a:key' }]);
+    expect(seen).toEqual([{ apiKey: 'KEY-a:key' }, undefined]);
+  });
+
+  test('同一目标 venue 的两个 provider 各拿自己 providerId 的凭据', async () => {
+    const seen: Array<Readonly<Record<string, string>> | undefined> = [];
+    const record = (id: string) => provider(
+      id,
+      async (q: DetailQuery) => {
+        seen.push(q.credentials);
+        return { ok: false as const, code: 'not-covered' as const, message: 'no' };
+      },
+      { requiresApiKey: true },
+    );
+    const { service } = serviceOf([record('a:key'), record('b:key')], {
+      credentialsFor: async (_venue, _hints, providerId) => ({ apiKey: providerId }),
+    });
+    await service.read('news', query, { workspace: 'A' });
+    expect(seen).toEqual([{ apiKey: 'a:key' }, { apiKey: 'b:key' }]);
   });
 
   test('accepts 抛错不阻断其他 provider', async () => {

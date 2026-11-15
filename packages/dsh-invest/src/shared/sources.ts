@@ -21,6 +21,17 @@ import type { VenueCaps } from './invest/projection.ts';
 export const GENERIC_TIMEFRAMES = ['1', '5', '15', '30', '60', '240', 'D', 'W', 'M'] as const;
 
 /**
+ * wire 上的能力投影。
+ *
+ * 与 `VenueCaps` 的唯一差别是 `stream` 不带 `connKey` —— 那是一个函数，属于
+ * host 半的连接账本，`JSON.stringify` 会把它静默丢掉。单独定义 wire 类型让
+ * 「函数不会混进来」变成类型事实，而不是序列化时的巧合。
+ */
+export type ProviderVenueCaps = Omit<VenueCaps, 'stream'> & {
+  readonly stream?: Omit<NonNullable<VenueCaps['stream']>, 'connKey'>;
+};
+
+/**
  * 插件 venue 的可过 wire 元数据。
  *
  * 只放标量/数组:`Venue` 上的 `request` / `parse` / `accepts` 是函数,
@@ -42,6 +53,8 @@ export interface ProviderVenueInfo {
   readonly marketType?: 'spot' | 'perp' | 'future' | 'option' | 'stock' | 'fx';
   /** manifest 声明的规范市场键；多市场 venue 靠它区分，不再猜 marketType。 */
   readonly markets?: readonly string[];
+  /** 每个市场的最小价格/数量变动（key 是规范市场键）。 */
+  readonly ticks?: Readonly<Record<string, { readonly price: number; readonly amount: number }>>;
   /** 未限定市场时的默认市场。 */
   readonly defaultMarket?: string;
   /**
@@ -64,7 +77,7 @@ export interface ProviderVenueInfo {
    * manifest 的能力投影：Router、设置页、图表选择器共用同一份判据。
    * 缺省（旧宿主）时客户端按 `markets`/`timeframes` 的粗字段降级。
    */
-  readonly caps?: VenueCaps;
+  readonly caps?: ProviderVenueCaps;
 }
 
 /** 一条数据源。核心内置源与插件源共用同一形状。 */

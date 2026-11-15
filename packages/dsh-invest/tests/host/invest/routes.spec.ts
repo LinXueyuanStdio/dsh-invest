@@ -70,6 +70,29 @@ describe('handleRouterRoute', () => {
     }
   });
 
+  it('路由层挡下的 400/405 记到 Router 的 errors（它们没经过 counted）', async () => {
+    const noteError = vi.fn();
+    const router = {
+      history: async () => ok({ venue: 'sse', bars: [] }),
+      noteError,
+    } as unknown as InvestRouter;
+
+    // 405：方法不对
+    await handleRouterRoute({ method: 'POST', url: '/router/history?instrument=a&timeframe=1d' }, fakeRes().res, router);
+    expect(noteError).toHaveBeenLastCalledWith('bad-args');
+    // 400：query 串缺 instrument/timeframe
+    await handleRouterRoute({ url: '/router/history?timeframe=1d' }, fakeRes().res, router);
+    // 400：quote 缺 instrument
+    await handleRouterRoute({ url: '/router/quote' }, fakeRes().res, router);
+    // 400：coverage 缺 from/to
+    await handleRouterRoute({ url: '/router/coverage?instrument=a&timeframe=1d' }, fakeRes().res, router);
+    expect(noteError).toHaveBeenCalledTimes(4);
+
+    // 成功路径不记：错误计数只回答「失败了几次」。
+    await handleRouterRoute({ url: '/router/history?instrument=a&timeframe=1d' }, fakeRes().res, router);
+    expect(noteError).toHaveBeenCalledTimes(4);
+  });
+
   it('catalog: 解析 venue/market，200', async () => {
     const { res, captured } = fakeRes();
     const router = { catalog: async (q: unknown) => { expect(q).toEqual({ venue: 'sse', market: 'etf' }); return ok({ venues: ['sse'], rows: [] }); } } as unknown as InvestRouter;

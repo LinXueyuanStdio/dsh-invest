@@ -143,6 +143,26 @@ describe('createLakeReader', () => {
     }, 0);
   });
 
+  it('touch 走同一条 ensure + backfill：窗口交给湖排回填，湖没起来时同样抛错', async () => {
+    await expect(createLakeReader(() => undefined).touch(key, 0)).rejects.toThrow('lake-unavailable');
+
+    const root = await tempLake();
+    const create = vi.fn(async () => ({ intent: { id: 'in_touch' } as never, revision: 1 }));
+    const deps: LakeRouteDeps = { ...fakeDeps(root, create), now: () => 120_000 };
+    const reader = createLakeReader(() => deps);
+    await reader.touch(key, 60_000);
+    // 第二参是绝对起点：回填窗口 = [sinceMs, now]，且与 ensure 同一条建单路径。
+    expect(create).toHaveBeenCalledWith({
+      requestId: 'lake-reader:binance:usdm:BTCUSDT:trade:5m',
+      venue: 'binance',
+      marketType: 'usdm',
+      target: { kind: 'range', from: 60_000, to: 120_000 },
+      selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true, resolvedAt: 120_000 },
+      kinds: ['trade'],
+      tfs: ['5m'],
+    }, 120_000);
+  });
+
   /** 一条旧 reader Intent + 可注入的暂停事实。 */
   function readerIntent(overrides: Record<string, unknown> = {}) {
     return {

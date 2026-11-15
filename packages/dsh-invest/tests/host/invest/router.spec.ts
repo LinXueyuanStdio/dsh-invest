@@ -468,6 +468,8 @@ describe('router.query', () => {
     expect(result).toMatchObject({ ok: true, data: { source: 'cold' } });
     if (result.ok) {
       expect(result.data.gaps).toBeUndefined();
+      // 「判不了完整性」必须是显式答案，而不是裸 undefined。
+      expect(result.data.truncated).toBe(true);
       expect(result.stale).toBeUndefined();
     }
   });
@@ -625,5 +627,86 @@ describe('router.open', () => {
     });
     expect(await router.open({ instrument: '510050', timeframe: '1d' }, sink))
       .toMatchObject({ ok: false, code: 'not-covered' });
+  });
+});
+
+describe('router 的显式标记与计数', () => {
+  it('history 的 limit 截断也带 truncated（与 query 同一判据）', async () => {
+    const router = createInvestRouter({
+      directory: directoryFor(['D'], () => true),
+      feed: feed(async () => ({ bars: [{ ...BAR, time: 3 * DAY }], asOf: 1 })),
+    });
+    const result = await router.history({
+      instrument: '510050',
+      timeframe: '1d',
+      from: 0,
+      to: 3 * DAY,
+      limit: 1,
+    });
+    expect(result).toMatchObject({ ok: true, data: { venue: 'sse', truncated: true } });
+  });
+
+  it('lake 的范围超限（LakeRangeError）折成 bad-args，不是 upstream-error', async () => {
+    const range = Object.assign(new Error('lake: last 超过上限 10001'), { name: 'LakeRangeError' });
+    const router = createInvestRouter({
+      directory: directoryFor(['D'], () => true),
+      feed: seriesFeed(async () => { throw range; }).feed,
+    });
+    expect(await router.query({ instrument: '510050', timeframe: '1d' }))
+      .toMatchObject({ ok: false, code: 'bad-args', message: expect.stringMatching(/last/) });
+    expect(router.stats().errors['bad-args']).toBe(1);
+    expect(router.stats().errors['upstream-error']).toBe(0);
+  });
+
+  it('noteError 只累加：路由层挡下的 400/405 也能进 errors', () => {
+    const router = createInvestRouter({
+      directory: directoryFor(['D'], () => true),
+      feed: seriesFeed(async () => ({ bars: [BAR], asOf: 1 })).feed,
+    });
+    router.noteError('bad-args');
+    router.noteError('bad-args');
+    expect(router.stats().errors['bad-args']).toBe(2);
+    expect(router.stats().errors['upstream-error']).toBe(0);
+    expect(router.stats().singleFlight).toBe(0);
+  });
+});
+
+describe('router.history 的单飞', () => {
+  it('并发 history 只打一次上游，并记一次 single-flight', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const bars = vi.fn(async () => {
+      await gate;
+      return { bars: [BAR], asOf: 1 };
+    });
+    const router = createInvestRouter({
+      directory: directoryFor(['D'], () => true),
+      feed: { bars, symbols: vi.fn() } as unknown as HostFeed,
+    });
+    const first = router.history({ instrument: '510050', timeframe: '1d', from: 0, to: DAY });
+    const second = router.history({ instrument: '510050', timeframe: '1d', from: 0, to: DAY });
+    release();
+    const [left, right] = await Promise.all([first, second]);
+    expect(left).toEqual(right);
+    expect(bars).toHaveBeenCalledTimes(1);
+    expect(router.stats().singleFlight).toBe(1);
+  });
+});
+
+describe('router.open 的 session', () => {
+  it('session 进入 StreamRequest（regular/extended 是两个不同的 topic）', async () => {
+    const sink = { push: vi.fn() };
+    const subscribe = vi.fn(async () => ({ key: 'topic', stop: () => {} }));
+    const router = createInvestRouter({
+      directory: directoryFor(['D'], () => true),
+      feed: seriesFeed(async () => ({ bars: [BAR], asOf: 1 })).feed,
+      hub: { subscribe } as never,
+    });
+    await router.open({ instrument: '510050', timeframe: '1d', session: 'extended' }, sink);
+    expect(subscribe).toHaveBeenCalledWith(
+      'sse',
+      expect.objectContaining({ session: 'extended', channel: 'bars' }),
+      sink,
+    );
   });
 });

@@ -87,6 +87,16 @@ describe('StrategyList', () => {
     view.unmount();
   });
 
+  test('sources column prefers the /sources label and falls back to the id', async () => {
+    const labelView = mount(<StrategyList {...props({ sourceLabels: { binance: 'Binance Spot' } })} />);
+    expect(labelView.query('[data-testid="strategy-row-s1"] [data-col="sources"]')?.textContent).toBe('Binance Spot');
+    labelView.unmount();
+
+    const idView = mount(<StrategyList {...props()} />);
+    expect(idView.query('[data-testid="strategy-row-s1"] [data-col="sources"]')?.textContent).toBe('binance');
+    idView.unmount();
+  });
+
   test('run rows carry duration, signed PnL and an open action', async () => {
     const onOpenRun = vi.fn();
     const view = mount(<StrategyList {...props({ summaries: { r1: summary() }, onOpenRun })} />);

@@ -122,6 +122,14 @@ export function marketKey(family: MarketFamily, contract?: ContractSpec): Market
   }
   if (!takesContract) throw new TypeError(`marketKey: ${family} 不接受 contract`);
   if (contract.settle.trim() === '') throw new TypeError('marketKey: contract.settle 不能为空');
+  /*
+   * `-` 是键的分隔符。settle 里带它会拼出 `linear-us-dt` 这类键：`marketOfKey`
+   * 按 `-` 切不出原来的 settle，往返身份就断了。宁可拒绝，也不产生一个读不回来
+   * 的键。
+   */
+  if (contract.settle.includes('-')) {
+    throw new TypeError(`marketKey: contract.settle 不能含 '-'（${JSON.stringify(contract.settle)}）`);
+  }
 
   const settle = contract.settle.trim().toLowerCase();
   if (family === 'perp') return `${contract.margin}-${settle}`;
@@ -132,6 +140,11 @@ export function marketKey(family: MarketFamily, contract?: ContractSpec): Market
 
   if (contract.strike === undefined || contract.right === undefined) {
     throw new TypeError('marketKey: option 需要 contract.strike 与 contract.right');
+  }
+  // 0/负/NaN 的行权价没有意义；写进键还会让 `marketOfKey` 读回一个不同身份
+  // （它拒绝 `strike <= 0`），往返就此不对称。
+  if (!Number.isFinite(contract.strike) || contract.strike <= 0) {
+    throw new TypeError(`marketKey: option 的 contract.strike 必须是正数（${String(contract.strike)}）`);
   }
   const right = contract.right === 'call' ? 'C' : 'P';
   return `option-${contract.margin}-${settle}-${day}-${contract.strike}-${right}`;

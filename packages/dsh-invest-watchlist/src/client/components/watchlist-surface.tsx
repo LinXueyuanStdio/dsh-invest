@@ -1123,10 +1123,26 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     setImportNotice(undefined);
     const text = await pickTextFile();
     if (text === null) return;
-    // `/sources` 还没回来时退到缺省表；回来了就按源自己的 id/aliases 解析。
+    /*
+     * 前缀只认 `/sources` 的 id/aliases。源还没读到（或一个都没注册）时不解析：
+     * 先收下一批「等源到了再解释」的标的，等于把空行价格藏到导入成功之后。
+     */
+    if (sources === undefined || sources.length === 0) {
+      announceImport(t('notice.importTradingViewNoSources'));
+      return;
+    }
     const parsed = parseTradingViewList(text, sources);
+    const unknownPrefixes = [...new Set(
+      (parsed.rejected ?? [])
+        .filter((one) => one.reason === 'unknown-venue')
+        .flatMap((one) => one.prefix === undefined ? [] : [one.prefix]),
+    )];
+    // 只报一个「跳过 N 行」会把「交易所不认识」与「重复/坏行」混成同一个数字。
+    const unknownNote = unknownPrefixes.length === 0
+      ? ''
+      : ` ${t('notice.importTradingViewUnknownVenue', { prefixes: unknownPrefixes.join(', ') })}`;
     if (parsed.instrumentIds.length === 0) {
-      announceImport(t('notice.importTradingViewEmpty', { skipped: parsed.skipped }));
+      announceImport(t('notice.importTradingViewEmpty', { skipped: parsed.skipped }) + unknownNote);
       return;
     }
     const targetGroup = addTargetGroup();
@@ -1143,7 +1159,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     const fresh = parsed.instrumentIds.filter((instrumentId) => !present.has(instrumentId));
     const existing = parsed.instrumentIds.length - fresh.length;
     if (fresh.length === 0) {
-      announceImport(t('notice.importTradingViewExisting', { existing, skipped: parsed.skipped }));
+      announceImport(t('notice.importTradingViewExisting', { existing, skipped: parsed.skipped }) + unknownNote);
       return;
     }
     const ok = await store.add(fresh.map((instrumentId) => ({ instrumentId, groupId: targetGroup })));
@@ -1155,7 +1171,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       added: fresh.length,
       existing,
       skipped: parsed.skipped,
-    }));
+    }) + unknownNote);
   };
 
   const reset = async (): Promise<void> => {

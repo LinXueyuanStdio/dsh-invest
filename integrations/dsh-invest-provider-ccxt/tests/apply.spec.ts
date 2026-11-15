@@ -252,7 +252,7 @@ describe('applyWith', () => {
     expect(gate.adapter?.modes).toEqual(['live', 'testnet']);
     expect(gate.adapter?.executorIds).toEqual(['live:ccxt:gate:spot', 'testnet:ccxt:gate:spot']);
     expect(gate.adapter?.credentialFields.map((field) => field.key)).toEqual(['apiKey', 'secret']);
-    // methods 来自 ccxt has,不再写死 8 个。
+    // methods 是「执行器实现」∩「ccxt has」,不再写死 8 个。
     expect(gate.caps.methods).toEqual(['createOrder', 'cancelOrder', 'fetchBalance', 'fetchPositions']);
     expect(manifests.find((manifest) => manifest.id === 'no-ohlcv')?.facets.execution).toBeUndefined();
   });
@@ -284,7 +284,8 @@ describe('applyWith', () => {
     await flush();
     const partial = manifests.find((manifest) => manifest.id === 'partial')!.facets.execution!;
     // 'emulated' 与 true 一样保留;false 的不进 caps.methods。
-    expect(partial.caps.methods).toEqual(['createOrder', 'cancelOrder', 'fetchBalance', 'fetchOrders']);
+    // fetchOrders 虽然是 'emulated',但本执行器没有实现历史委托,不能进 caps。
+    expect(partial.caps.methods).toEqual(['createOrder', 'cancelOrder', 'fetchBalance']);
     const dataOnly = manifests.find((manifest) => manifest.id === 'no-methods')!;
     // 行情照旧,只是没有交易切面。
     expect(dataOnly.facets.catalog).toBeDefined();

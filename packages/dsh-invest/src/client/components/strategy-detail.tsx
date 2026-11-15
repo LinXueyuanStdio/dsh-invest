@@ -110,6 +110,8 @@ export interface StrategyDetailProps {
   readonly onRefresh?: () => void;
   /** 「更多」里的管理工作区入口;缺省时不画「更多」。 */
   readonly onManage?: () => void;
+  /** 源 id → 当前语言的 label（来自 `/sources`）；缺省时显示 id。 */
+  readonly sourceLabels?: Readonly<Record<string, string>>;
 }
 
 /** 风险模式文案。 */
@@ -138,7 +140,7 @@ function sizeText(bytes: number): string {
  * @returns 详情页面。
  */
 export function StrategyDetail({
-  t, strategy, onOpenRun, api, summaries, locale, onRefresh, onManage,
+  t, strategy, onOpenRun, api, summaries, locale, onRefresh, onManage, sourceLabels,
 }: StrategyDetailProps): ReactElement {
   const [strategyDocument, setStrategyDocument] = useState<DocumentState>(
     () => api?.readStrategyDocument === undefined ? { kind: 'unavailable' } : { kind: 'loading' },
@@ -684,7 +686,7 @@ export function StrategyDetail({
                   <dt>{t('trading.strategy.dataProviders')}</dt>
                   <dd>
                     <span className="dsh-invest-strategy-chips" data-kind="sources">
-                      {strategy.dataProviderIds.length === 0 ? MISSING : strategy.dataProviderIds.map((provider) => <span key={provider}>{sourceLabel(t, provider)}</span>)}
+                      {strategy.dataProviderIds.length === 0 ? MISSING : strategy.dataProviderIds.map((provider) => <span key={provider}>{sourceLabel(provider, sourceLabels)}</span>)}
                     </span>
                   </dd>
                 </div>

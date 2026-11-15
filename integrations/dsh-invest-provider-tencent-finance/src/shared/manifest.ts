@@ -52,6 +52,9 @@ export function tencentManifests(): readonly VenueManifest[] {
     assetClass: 'equity',
     marketType: 'stock',
     order: 10,
+    // 自选/TradingView 导入的交易所前缀（`SSE:600519` / `SZSE:000001` / `BSE:430047`）
+    // 只认源声明过的 id/aliases；缺了这段，删掉客户端静态表后这些导入会解析不出来。
+    aliases: ['SSE', 'SZSE', 'BSE'],
     markets: tencentMarkets(),
     facets: {
       catalog: tencentCatalogFacet(),

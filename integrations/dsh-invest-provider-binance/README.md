@@ -23,7 +23,7 @@ node packages/dsh-invest/scripts/migrate-binance-identity.mjs <workspace> --writ
 
 | manifest facet | 内容 |
 | --- | --- |
-| `catalog` / `history` / `snapshot` | 现货与 USDⓈ-M 的公开行情；COIN-M 没有公开 K 线 |
+| `catalog` / `history` / `snapshot` | 现货与 USDⓈ-M 的公开行情；COIN-M 未接入 history（只回填湖） |
 | `stream` | 现货 / USDⓈ-M 的 K 线推送；一条连接只装一个市场 |
 | `lake` | 三个驱动（spot / usdm / coinm），COIN-M 只回填 |
 | `execution` | `paper`（仅现货与 USDⓈ-M）/ `testnet` / `live` 执行器 + Binance 交易所适配器 |

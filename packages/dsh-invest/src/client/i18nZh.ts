@@ -1016,10 +1016,6 @@ export const DICT_ZH = {
   'trading.provider.binance.desc': '用保存在本工作区的 API Key / Secret 交易 {provider} 现货。',
   'trading.provider.market.perp.desc': '用保存在本工作区的 API Key / Secret 交易 {provider} 的永续合约。',
   'trading.provider.market.spot.desc': '用保存在本工作区的 API Key / Secret 交易 {provider} 的现货。',
-  'trading.source.binance': 'Binance',
-  'trading.source.binance-testnet': 'Binance 测试网',
-  'trading.source.coinbase': 'Coinbase',
-  'trading.source.hyperliquid': 'Hyperliquid',
   'trading.provider.name.paper': 'Paper',
   'trading.provider.name.binance': 'Binance',
   'trading.provider.connect': '连接',
@@ -1046,11 +1042,6 @@ export const DICT_ZH = {
 
   'trading.account.idHint': '账户 ID 只含小写字母、数字和连字符。',
 
-  'trading.connect.ipTitle': '当前出口 IP',
-  'trading.connect.ipHint': '把这段 IP 填进 Binance API Key 的 IP 白名单。',
-  'trading.connect.ipLoading': '正在探测当前 IP…',
-  'trading.connect.ipUnavailable': '无法自动获取当前 IP。',
-  'trading.connect.copyIp': '复制 IP',
   'trading.connect.copied': '已复制',
   'trading.connect.retry': '重试',
 

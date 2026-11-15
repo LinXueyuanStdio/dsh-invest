@@ -16,7 +16,7 @@
 
 ## 详情面板
 
-本包在 manifest 的 `detail` 切面提供 `tencent:depth`：
+本包在 manifest 的 `detail` 切面提供 `tencent:detail`：
 
 - `depth`：A 股五档 + 最新/昨收/开高低/量额/换手/涨跌停；
 - 首次用 `fqkline/get` 拿 UTF-8 名称与第一屏，之后轮询 `qt.gtimg.cn`；
@@ -48,16 +48,15 @@ pnpm add dsh-invest-provider-tencent-finance
 `ctx.effect` 里，失败回滚与卸载都由它管：
 
 ```ts
-// 行情 / 目录
+// 核心把 manifest 投影成的取数面（history/catalog 两个切面）
 interface Venue {
   id: 'tencent'; provider: 'tencent';
-  timeframes: ['1', '5', '15', '30', '60', 'D', 'W', 'M'];
+  timeframes: ['1m', '5m', '15m', '30m', '60m', '1d', '1w', '1M'];
   maxLimit: 320;
   clock: { timezone: 'Asia/Shanghai',         // 连续竞价，午休两段
            sessions: [{open:'09:30',close:'11:30'},{open:'13:00',close:'15:00'}] };
   accepts(ticker): boolean;
-  request(query): { url: string };
-  parse(payload): FeedBar[];
+  bars(query, ports): Promise<FeedBar[]>;     // 日/周/月 + 分钟
   symbols?(ports): Promise<VenueSymbol[]>;   // 分页读 A 股目录
   classifyError?(error): 'rate-limited' | 'upstream-error' | undefined;
 }
@@ -96,6 +95,10 @@ ctx.effect(() => ctx.invest.provideVenues(tencentManifests()), 'tencent:venues')
 `000001` 永远不会被猜成上证指数：指数的代码必须写全 `sh000001`。目录里股票用裸
 6 位代码，所以搜索出来的标的直接就是 `TENCENT.HOST:600519`。
 
+源的 `aliases` 是 `['SSE', 'SZSE', 'BSE']`：自选/TradingView 导入里的
+`SSE:600519` / `SZSE:000001` / `BSE:430047` 会按前缀解析成 `tencent:` 下的标的
+（客户端只认 `/sources` 投影的 id/aliases，不再有静态交易所前缀表）。
+
 ## 标的目录
 
 `Venue.symbols` 走腾讯的排行榜端点，**逐页**读完 A 股（一页最多 200 条）：
@@ -110,8 +113,8 @@ GET https://proxy.finance.qq.com/cgi/cgi-bin/rank/hs/getBoardRankList
 - 只有 `stock_type` 以 `GP-A` 开头的行才折成裸 6 位；其它标的保留交易所前缀
   （否则 `sh000001` 会和 `000001` 撞成同一只票）。
 - 单行形状不对只丢那一行；分页游标按**原始行数**推进，不会因为丢行漏页。
-- 宿主把目录缓存一小时；一次图表搜索触发约 28 个串行请求。目录只服务搜索，
-  取不到时用户仍然可以手写 `TENCENT.HOST:600519`。
+- 目录按页有界并发（8 路）读取，单页失败重试一次；宿主把整份目录缓存一小时。
+  目录只服务搜索，取不到时用户仍然可以手写 `TENCENT.HOST:600519`。
 
 ## 行情湖
 

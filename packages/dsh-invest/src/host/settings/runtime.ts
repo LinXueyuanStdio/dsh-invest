@@ -139,87 +139,110 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
   /*
    * `feed` 提到返回对象外面:返回对象里的 `fetchJson` 要用它,而 `this` 一旦被
    * 解构(`const { fetchJson } = runtime`)就丢了。闭包没有这个问题。
+   *
+   * 建实例按根登记 in-flight：冷启动时页面与盯盘（或 `fetchJson` 与 `feed`）会
+   * 同时进来，而设置文件是异步读的 —— 不做去重就可能各建一份 LRU、两个落盘缓存
+   * 门面与两条单飞账本。签名不同的在飞实例不能搭车（用户可能刚改过设置）。
    */
+  const openingFeeds = new Map<string, { readonly signature: string; readonly promise: Promise<FeedEntry> }>();
+
+  const buildFeed = async (
+    root: string,
+    settings: InvestSettings,
+    signature: string,
+    pluginVenues: readonly Venue[],
+  ): Promise<FeedEntry> => {
+    const { guard, semaphore } = guardFor(root);
+    const meter = trafficMeterFor(root);
+    const fetchJson = createFetchJsonFor(settings, {
+      ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+      guard,
+      semaphore,
+      meter,
+      warn,
+    });
+    // 旧实例没有需要释放的定时器(超时是每次请求的 AbortSignal),直接换掉即可;
+    // 它的 LRU 随对象一起回收。
+    const feed = createHostFeedFor(settings, {
+      ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+      pluginVenues,
+      ...(options.exchangeVenueFor === undefined ? {} : { exchangeVenueFor: options.exchangeVenueFor }),
+      /*
+       * 缓存按**根**造,和 feed 同生命周期:换设置会换 feed,但缓存文件是工作区
+       * 的资产,重建实例不该把它丢掉 —— 它只是个读写门面,不带内存状态。
+       *
+       * 注入优先:同一个根可能还有别的消费者(NAV 的 mark、盯盘的落盘),它们必须
+       * 共用**同一个**实例,否则两个实例会各开一条写连接/写队列,同时改同一份存储。
+       */
+      diskCache: options.diskCacheFor?.(root)
+        ?? createBarsDiskCache({ root: join(root, '.dsh-invest', 'cache'), warn }),
+      // 标的目录也落盘:重启/刷新之后不必再重下那份几 MB 的 exchangeInfo。
+      symbolsDisk: createSymbolsDiskCache({ root, warn }),
+      /*
+       * 目录先问湖:与 K 线同一个来源,才不会「图能画、选择器搜不到」。
+       * 湖没起来 / 索引没有 —— 一律 undefined,由磁盘与上游兜底。
+       */
+      ...(options.credentialsForExchange === undefined ? {} : {
+        credentialsForExchange: (venue: string) => options.credentialsForExchange!(root, venue),
+      }),
+      lakeIndex: async ({ venue, marketType }) => {
+        const reader = options.lake?.();
+        if (reader?.instruments === undefined) return undefined;
+        try {
+          const files = await reader.instruments(venue, marketType);
+          if (files === undefined || files.length === 0) return undefined;
+          return files.map((file) => ({
+            symbol: file.symbol,
+            marketType: file.marketType,
+            status: file.status,
+            ...(file.tickSize === undefined ? {} : { tickSize: file.tickSize }),
+          }));
+        } catch {
+          return undefined;
+        }
+      },
+      // 计量/退避/并发按根共享:即使 feed 因为设置变化重建,状态也还在。
+      meter,
+      guard,
+      semaphore,
+      warn,
+    });
+    /*
+     * 共享层包住内层:消费者(图表/自选/盯盘/agent)一律拿到这一层 —— 它们不用
+     * 知道湖与实时订阅的存在,而「一份数据一次读」的规则只有一处。
+     */
+    const shared = createSharedFeed({
+      inner: feed,
+      ...(options.lake === undefined ? {} : { lake: options.lake }),
+      ...(options.live === undefined ? {} : { live: options.live }),
+      root,
+      warn,
+    });
+    const entry: FeedEntry = { signature, feed: shared, fetchJson };
+    feeds.set(root, entry);
+    return entry;
+  };
+
   const feedOf = async (hints: WorkspaceHints = {}): Promise<HostFeed> => {
-      const root = await options.resolveRoot(hints);
-      const store = storeFor(root);
-      const settings = await store.read();
-      const pluginVenues = options.pluginVenues?.() ?? [];
-      /*
-       * 签名带注册表版本:插件可能比第一次取数晚注册。只比较设置会让那次缓存
-       * 一直缺一个 venue,直到用户改设置或重启 —— 表现是「装上了但没数据」。
-       */
-      const signature = `${JSON.stringify(settings)}\u0000${options.venueSignature?.() ?? ''}`;
-      const cached = feeds.get(root);
-      if (cached !== undefined && cached.signature === signature) return cached.feed;
-      const { guard, semaphore } = guardFor(root);
-      const meter = trafficMeterFor(root);
-      const fetchJson = createFetchJsonFor(settings, {
-        ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
-        guard,
-        semaphore,
-        meter,
-        warn,
-      });
-      // 旧实例没有需要释放的定时器(超时是每次请求的 AbortSignal),直接换掉即可;
-      // 它的 LRU 随对象一起回收。
-      const feed = createHostFeedFor(settings, {
-        ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
-        pluginVenues,
-        ...(options.exchangeVenueFor === undefined ? {} : { exchangeVenueFor: options.exchangeVenueFor }),
-        /*
-         * 缓存按**根**造,和 feed 同生命周期:换设置会换 feed,但缓存文件是工作区
-         * 的资产,重建实例不该把它丢掉 —— 它只是个读写门面,不带内存状态。
-         *
-         * 注入优先:同一个根可能还有别的消费者(NAV 的 mark、盯盘的落盘),它们必须
-         * 共用**同一个**实例,否则两个实例会各开一条写连接/写队列,同时改同一份存储。
-         */
-        diskCache: options.diskCacheFor?.(root)
-          ?? createBarsDiskCache({ root: join(root, '.dsh-invest', 'cache'), warn }),
-        // 标的目录也落盘:重启/刷新之后不必再重下那份几 MB 的 exchangeInfo。
-        symbolsDisk: createSymbolsDiskCache({ root, warn }),
-        /*
-         * 目录先问湖:与 K 线同一个来源,才不会「图能画、选择器搜不到」。
-         * 湖没起来 / 索引没有 —— 一律 undefined,由磁盘与上游兜底。
-         */
-        ...(options.credentialsForExchange === undefined ? {} : {
-          credentialsForExchange: (venue: string) => options.credentialsForExchange!(root, venue),
-        }),
-        lakeIndex: async ({ venue, marketType }) => {
-          const reader = options.lake?.();
-          if (reader?.instruments === undefined) return undefined;
-          try {
-            const files = await reader.instruments(venue, marketType);
-            if (files === undefined || files.length === 0) return undefined;
-            return files.map((file) => ({
-              symbol: file.symbol,
-              marketType: file.marketType,
-              status: file.status,
-              ...(file.tickSize === undefined ? {} : { tickSize: file.tickSize }),
-            }));
-          } catch {
-            return undefined;
-          }
-        },
-        // 计量/退避/并发按根共享:即使 feed 因为设置变化重建,状态也还在。
-        meter,
-        guard,
-        semaphore,
-        warn,
-      });
-      /*
-       * 共享层包住内层:消费者(图表/自选/盯盘/agent)一律拿到这一层 —— 它们不用
-       * 知道湖与实时订阅的存在,而「一份数据一次读」的规则只有一处。
-       */
-      const shared = createSharedFeed({
-        inner: feed,
-        ...(options.lake === undefined ? {} : { lake: options.lake }),
-        ...(options.live === undefined ? {} : { live: options.live }),
-        root,
-        warn,
-      });
-      feeds.set(root, { signature, feed: shared, fetchJson });
-      return shared;
+    const root = await options.resolveRoot(hints);
+    const store = storeFor(root);
+    const settings = await store.read();
+    const pluginVenues = options.pluginVenues?.() ?? [];
+    /*
+     * 签名带注册表版本:插件可能比第一次取数晚注册。只比较设置会让那次缓存
+     * 一直缺一个 venue,直到用户改设置或重启 —— 表现是「装上了但没数据」。
+     */
+    const signature = `${JSON.stringify(settings)}\u0000${options.venueSignature?.() ?? ''}`;
+    const cached = feeds.get(root);
+    if (cached !== undefined && cached.signature === signature) return cached.feed;
+    const pending = openingFeeds.get(root);
+    if (pending !== undefined && pending.signature === signature) return (await pending.promise).feed;
+    const promise = buildFeed(root, settings, signature, pluginVenues).finally(() => {
+      // 只清自己这一条：期间可能有签名不同的新实例在飞。
+      if (openingFeeds.get(root)?.promise === promise) openingFeeds.delete(root);
+    });
+    openingFeeds.set(root, { signature, promise });
+    return (await promise).feed;
   };
 
   return {

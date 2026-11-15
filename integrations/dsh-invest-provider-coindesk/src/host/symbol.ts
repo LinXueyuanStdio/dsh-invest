@@ -220,26 +220,48 @@ for (const group of ALIAS_GROUPS) {
  */
 export const PATTERN_CACHE_LIMIT = 256;
 
-/** 正则缓存:标题过滤是热路径,同一个币的 pattern 每次重建没有意义。 */
-const PATTERNS = new Map<string, RegExp>();
-
-/** 当前缓存条目数(测试/诊断用)。 */
-export function patternCacheSize(): number {
-  return PATTERNS.size;
+/** 标题匹配器:正则缓存跟着它走,不挂在模块级。 */
+export interface HeadlineMatcher {
+  /** 标题是否提到这只币(不区分大小写,按词边界)。 */
+  matches(title: string, base: string): boolean;
+  /** 当前缓存条目数(测试/诊断用)。 */
+  size(): number;
 }
 
-/** 转义 + 词边界:`BTC` 匹配 `BTC` / `BTC:` / `BTC?`,不匹配 `xbtc` / `BTCUSDT`。 */
-function patternOf(term: string): RegExp {
-  const cached = PATTERNS.get(term);
-  if (cached !== undefined) return cached;
-  const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const pattern = new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`, 'i');
-  PATTERNS.set(term, pattern);
-  if (PATTERNS.size > PATTERN_CACHE_LIMIT) {
-    const oldest = PATTERNS.keys().next();
-    if (oldest.done !== true) PATTERNS.delete(oldest.value);
-  }
-  return pattern;
+/**
+ * 造一个标题匹配器。
+ *
+ * 缓存必须是**每个 provider 实例一份**:模块级 Map 会让同一进程里的测试、多个
+ * provider 实例(或以不同配置重挂的同一个 provider)共享一份无界增长的 memo。
+ * 上限仍是 {@link PATTERN_CACHE_LIMIT},按插入顺序淘汰最早的条目。
+ * @param limit - 缓存条目上限;测试可以调小。
+ * @returns 带独立缓存的匹配器。
+ */
+export function createHeadlineMatcher(limit: number = PATTERN_CACHE_LIMIT): HeadlineMatcher {
+  const patterns = new Map<string, RegExp>();
+
+  /** 转义 + 词边界:`BTC` 匹配 `BTC` / `BTC:` / `BTC?`,不匹配 `xbtc` / `BTCUSDT`。 */
+  const patternOf = (term: string): RegExp => {
+    const cached = patterns.get(term);
+    if (cached !== undefined) return cached;
+    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`, 'i');
+    patterns.set(term, pattern);
+    if (patterns.size > limit) {
+      const oldest = patterns.keys().next();
+      if (oldest.done !== true) patterns.delete(oldest.value);
+    }
+    return pattern;
+  };
+
+  return {
+    matches(title: string, base: string): boolean {
+      return termsFor(base).some((term) => patternOf(term).test(title));
+    },
+    size(): number {
+      return patterns.size;
+    },
+  };
 }
 
 /**
@@ -265,16 +287,6 @@ export function termsFor(base: string): readonly string[] {
     seen.add(key);
     return true;
   });
-}
-
-/**
- * 标题是否提到这只币(不区分大小写,按词边界)。
- * @param title - 新闻标题。
- * @param base - 基础资产。
- * @returns 提到时为 true。
- */
-export function matchesHeadline(title: string, base: string): boolean {
-  return termsFor(base).some((term) => patternOf(term).test(title));
 }
 
 /**

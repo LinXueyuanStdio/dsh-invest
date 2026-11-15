@@ -127,6 +127,8 @@ export function longbridgeManifests(
     id: SOURCE_ID,
     display: SOURCE_LABEL,
     description: SOURCE_DESCRIPTION,
+    // 行情与详情都要宿主按工作区解出的 OpenAPI 凭据；没有它只能回退环境变量。
+    requiresApiKey: true,
     assetClass: 'equity',
     marketType: 'stock',
     order: 11,

@@ -144,9 +144,15 @@ export function coingeckoDetailProvider(options: CoingeckoDetailOptions): Detail
   const auth = options.auth;
   const baseUrl = options.base ?? API_BASE;
 
-  /** 解析一次 Key;失败/没配都按「公共端点」处理。 */
+  /**
+   * 解析一次 Key;失败/没配都按「公共端点」处理。
+   *
+   * 只认 CoinGecko 自己的字段名:宿主注入的是**目标交易所**的连接凭据
+   * (`binance` 的 `apiKey` 等),把它当 CoinGecko Key 发出去就是拿一家交易所的
+   * 密钥去调另一家的 API。
+   */
   async function headersOf(credentials?: Readonly<Record<string, string>>): Promise<Record<string, string> | undefined> {
-    const supplied = credentials?.['COINGECKO_API_KEY']?.trim() ?? credentials?.['apiKey']?.trim();
+    const supplied = credentials?.['COINGECKO_API_KEY']?.trim();
     if (supplied !== undefined && supplied !== '') return { [API_KEY_HEADER]: supplied };
     try {
       const key = await auth.resolve();

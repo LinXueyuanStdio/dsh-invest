@@ -19,6 +19,7 @@ const routerOf = (query: InvestRouter['query']): InvestRouter => ({
   query,
   coverage: vi.fn(),
   open: vi.fn(),
+  noteError: vi.fn(),
   stats: emptyStats,
 });
 

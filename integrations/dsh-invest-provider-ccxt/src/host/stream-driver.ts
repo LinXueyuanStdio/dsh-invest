@@ -30,7 +30,7 @@ export const MAX_QUEUED_FRAMES = 1024;
 
 /** 造驱动的可注入面。 */
 export interface CcxtStreamOptions {
-  /** 诊断出口;积压到上限开始丢帧时报一次(缺省静默,与其它 provider 一致)。 */
+  /** 诊断出口;积压到上限开始丢帧时报一次(缺省 `console.warn`)。 */
   readonly warn?: (message: string) => void;
   /** 积压上限;缺省 {@link MAX_QUEUED_FRAMES}。 */
   readonly maxQueued?: number;
@@ -56,7 +56,7 @@ export function connectCcxtStream(
   options: CcxtStreamOptions = {},
 ): (init: ConnectionInit) => Promise<ConnectionDriver> {
   const maxQueued = options.maxQueued ?? MAX_QUEUED_FRAMES;
-  const warn = options.warn ?? (() => { /* 没有诊断出口时静默 */ });
+  const warn = options.warn ?? ((message: string) => console.warn(message));
   return async (init) => {
     if (init.openSocket === undefined) {
       throw new Error('ccxt: 宿主没有提供 WebSocket 端口（ConnectionInit.openSocket）');

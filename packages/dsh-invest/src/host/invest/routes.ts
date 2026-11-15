@@ -145,6 +145,8 @@ export async function handleRouterRoute(
   const url = new URL(req.url ?? '/', 'http://router.local');
   if (!PATHS.has(url.pathname)) return false;
   if (!METHODS.has((req.method ?? 'GET').toUpperCase())) {
+    // 路由层的失败也要进 `/health.errors`：它没经过 Router 的 `counted()`。
+    router.noteError?.('bad-args');
     write(res, req, 405, { ok: false, code: 'bad-args', message: '只支持 GET / HEAD' });
     return true;
   }
@@ -152,6 +154,7 @@ export async function handleRouterRoute(
   if (url.pathname === '/router/quote') {
     const instrument = stringParam(url.searchParams, 'instrument');
     if (instrument === undefined) {
+      router.noteError?.('bad-args');
       write(res, req, 400, { ok: false, code: 'bad-args', message: 'instrument 必填' });
       return true;
     }
@@ -171,6 +174,7 @@ export async function handleRouterRoute(
 
   const parsed = seriesParams(url.searchParams);
   if (!parsed.ok) {
+    router.noteError?.('bad-args');
     write(res, req, 400, { ok: false, code: 'bad-args', message: parsed.message });
     return true;
   }
@@ -178,6 +182,7 @@ export async function handleRouterRoute(
 
   if (url.pathname === '/router/coverage') {
     if (series.from === undefined || series.to === undefined) {
+      router.noteError?.('bad-args');
       write(res, req, 400, { ok: false, code: 'bad-args', message: 'from 与 to 必填' });
       return true;
     }

@@ -61,7 +61,7 @@ const FUTURES_VENUE = binanceFuturesVenue(FUTURES_BASE);
 const TESTNET_VENUE = binanceTestnetVenue(SPOT_TESTNET_BASE);
 const STREAMS = binanceStreams();
 
-/** 有 catalog / history / snapshot 的市场（COIN-M 没有公开 K 线）。 */
+/** 有 catalog / history / snapshot 的市场（COIN-M 未接入 history）。 */
 const READABLE_MARKETS = [SPOT_MARKET, LINEAR_MARKET] as const;
 
 /** 执行 / 湖覆盖的市场。 */
@@ -124,11 +124,11 @@ function toBar(bar: {
   } as never;
 }
 
-/** 市场 → 上游 venue。COIN-M 没有公开 K 线，走到这里说明调用方越过了 caps。 */
+/** 市场 → 上游 venue。COIN-M 未接入 history，走到这里说明调用方越过了 caps。 */
 function venueOfMarket(market: MarketKey): Venue {
   if (market === LINEAR_MARKET) return FUTURES_VENUE;
   if (market === SPOT_MARKET) return SPOT_VENUE;
-  throw new Error(`binance: ${market} 没有公开 K 线。`);
+  throw new Error(`binance: ${market} 未接入 history。`);
 }
 
 /** 行情面 ticker → 该市场的上游 symbol（只有线性永续需要摘市场键前缀）。 */
@@ -349,7 +349,7 @@ function mergedLake(): LakeFacet {
       // 三个驱动各自的预算不同（现货 1200、两个衍生品 2400）；切面只声明最保守的
       // 那个，避免把「一个驱动能打多少」误读成「整个切面能打多少」。
       weightPerMinute: 1200,
-      // COIN-M 只有采集驱动，没有公开 K 线：只豁免这一个市场，现货与 USDⓈ-M
+      // COIN-M 只有采集驱动、未接入 history：只豁免这一个市场，现货与 USDⓈ-M
       // 仍然必须能在 history 里读到。
       backfillOnlyMarkets: [INVERSE_MARKET],
     },

@@ -92,6 +92,12 @@ export interface VenueTicker {
   readonly quoteVolume?: number;
 }
 
+/** 最小价格/数量变动；纯数据，给图表刻度与下单取整用。 */
+export interface VenueTick {
+  readonly price: number;
+  readonly amount: number;
+}
+
 /** 一次快照的读取结果。 */
 export interface FeedTickersResult {
   readonly tickers: VenueTicker[];
@@ -128,6 +134,14 @@ export interface Venue {
   readonly caps?: VenueCaps;
   /** manifest 声明的市场键（多市场 venue 靠它做选择/展示）；旧注册项没有。 */
   readonly markets?: readonly MarketKey[];
+  /**
+   * 最小变动；只有单市场（或各市场完全一致）时才有值。
+   *
+   * 多市场取值不同时用 {@link ticks}，不要替消费者猜一个「代表市场」。
+   */
+  readonly tick?: VenueTick;
+  /** 每个市场的最小变动（manifest 的 `markets[].tick` 投影）。 */
+  readonly ticks?: Readonly<Record<MarketKey, VenueTick>>;
   /** 未限定市场时的默认市场（`BINANCE:BTCUSDT` 这类旧 instrument 用）。 */
   readonly defaultMarket?: MarketKey;
   /** venue id,也是路由里的 `:venue`。 */

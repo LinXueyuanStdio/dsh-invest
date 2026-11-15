@@ -196,7 +196,11 @@ describe('Binance paper 执行器', () => {
 
   it('被拒的单不留下手续费或已实现盈亏', async () => {
     const ex = executor({ data: { bars: { BTCUSDT: bar(60_000) } } });
-    await expect(ex.place(intent({ qty: 0.1 }), account())).rejects.toThrow('insufficient-margin');
+    await expectExecutionFailure(
+      ex.place(intent({ qty: 0.1 }), account()),
+      'rejected',
+      'insufficient-margin',
+    );
     await ex.place(intent({ clientOrderId: 'ok' }), account());
     const snapshot = await ex.snapshotRun(account(), 'r1');
     expect(snapshot.fees).toBeCloseTo(0.3, 10);
@@ -205,10 +209,27 @@ describe('Binance paper 执行器', () => {
 
   it('保证金不足时拒绝开仓,不改账本', async () => {
     const ex = executor({ data: { bars: { BTCUSDT: bar(60_000) } } });
-    await expect(ex.place(intent({ qty: 0.1 }), account())).rejects.toThrow('insufficient-margin');
+    await expectExecutionFailure(
+      ex.place(intent({ qty: 0.1 }), account()),
+      'rejected',
+      'insufficient-margin',
+    );
     const snapshot = await ex.snapshotRun(account(), 'r1');
     expect(snapshot.positions).toEqual([]);
     expect(snapshot.cash).toBe(1000);
+  });
+
+  it('反手时新仓保证金不足 → rejected,且不改账本', async () => {
+    const ex = executor({ data: { bars: { BTCUSDT: bar(60_000) } } });
+    await ex.place(intent({ qty: 0.01 }), account());
+    // 0.01 多翻成 0.09 空:新仓保证金 1080 > 现金 999.7,整张单被拒。
+    await expectExecutionFailure(
+      ex.place(intent({ clientOrderId: 'flip', side: 'sell', qty: 0.1 }), account()),
+      'rejected',
+      'insufficient-margin',
+    );
+    const snapshot = await ex.snapshotRun(account(), 'r1');
+    expect(snapshot.positions[0]).toMatchObject({ qty: 0.01 });
   });
 
   it('反手:已实现盈亏进现金,新方向按成交价另起持仓', async () => {
@@ -286,14 +307,33 @@ describe('Binance paper 执行器', () => {
 
   it('reduce-only 只允许减仓,数量不能超过持仓', async () => {
     const ex = executor({ data: { bars: { BTCUSDT: bar(60_000) } } });
-    await expect(ex.place(intent({ reduceOnly: true }), account())).rejects.toThrow('reduce-only-no-position');
+    await expectExecutionFailure(
+      ex.place(intent({ reduceOnly: true }), account()),
+      'rejected',
+      'reduce-only-no-position',
+    );
     await ex.place(intent(), account());
-    await expect(ex.place(intent({ clientOrderId: 'same', reduceOnly: true }), account()))
-      .rejects.toThrow('reduce-only-wrong-side');
-    await expect(ex.place(intent({ clientOrderId: 'big', reduceOnly: true, side: 'sell', qty: 0.02 }), account()))
-      .rejects.toThrow('reduce-only-exceeds-position');
+    await expectExecutionFailure(
+      ex.place(intent({ clientOrderId: 'same', reduceOnly: true }), account()),
+      'rejected',
+      'reduce-only-wrong-side',
+    );
+    await expectExecutionFailure(
+      ex.place(intent({ clientOrderId: 'big', reduceOnly: true, side: 'sell', qty: 0.02 }), account()),
+      'rejected',
+      'reduce-only-exceeds-position',
+    );
     const closed = await ex.place(intent({ clientOrderId: 'close', reduceOnly: true, side: 'sell', qty: 0.01 }), account());
     expect(closed).toMatchObject({ qty: 0.01, price: 60_000 });
+  });
+
+  it('标的属于另一个 venue → not-covered(不是裸 Error)', async () => {
+    const ex = executor({ data: { bars: { BTCUSDT: bar(60_000) } } });
+    await expectExecutionFailure(
+      ex.place(intent({ instrumentId: 'OTHER:linear-usdt:BTCUSDT' }), account()),
+      'not-covered',
+      'history-venue-mismatch: OTHER:linear-usdt:BTCUSDT 不属于 binance',
+    );
   });
 
   it('账本交给核心:readState/restoreState 往返,执行器自己不落文件', async () => {

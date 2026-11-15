@@ -75,6 +75,13 @@ export interface MarketStreamOptions {
   readonly reconnect?: { baseMs?: number; maxMs?: number; jitter?: number };
   /** 协议：Hub `/stream`（缺省）或旧 `/market`（只有显式传 `'market'` 才走）。 */
   readonly protocol?: 'market' | 'hub';
+  /**
+   * `dispose()` 之后的钩子。
+   *
+   * 单例用它把自己从模块变量上摘掉：否则 `sharedMarketStream()` 会继续返回一个
+   * 已销毁的实例（`disposed` 之后不再建连接），页面从此永远拿不到推送。
+   */
+  readonly onDispose?: () => void;
 }
 
 /** 一条内部订阅。 */
@@ -190,10 +197,16 @@ export function createMarketStream(options: MarketStreamOptions): MarketStream {
       return;
     }
     if (frame['op'] === 'error') {
-      sub.onError?.(
-        typeof frame['code'] === 'string' ? frame['code'] : 'upstream-error',
-        typeof frame['message'] === 'string' ? frame['message'] : '推送失败',
-      );
+      const code = typeof frame['code'] === 'string' ? frame['code'] : 'upstream-error';
+      sub.onError?.(code, typeof frame['message'] === 'string' ? frame['message'] : '推送失败');
+      /*
+       * 传输级失败（上游不可用/限速）关掉 socket 走页面级重连：宿主在 ready 之前
+       * 失败时还建不出可复用的 driver，Hub 不会替这次订阅排退避；不主动重连就会
+       * 永久停在轮询。`not-covered`/`bad-args` 是永久错误，不重试。
+       */
+      if (code === 'upstream-error' || code === 'rate-limited') {
+        try { socket?.close(); } catch { /* close 会触发 drop */ }
+      }
     }
   };
 
@@ -312,6 +325,7 @@ export function createMarketStream(options: MarketStreamOptions): MarketStream {
       if (timer !== undefined) clearTimeout(timer);
       timer = undefined;
       closeSocket();
+      options.onDispose?.();
     },
   };
 }
@@ -343,7 +357,16 @@ let shared: MarketStream | undefined;
  */
 export function sharedMarketStream(): MarketStream {
   // 缺省就是 Hub：单例是页面里唯一一条连接，没有理由再落到旧协议上。
-  if (shared === undefined) shared = createMarketStream({ url: hubStreamUrl, protocol: 'hub' });
+  if (shared === undefined) {
+    const created: MarketStream = createMarketStream({
+      url: hubStreamUrl,
+      protocol: 'hub',
+      // 被 dispose 的实例不能继续当单例：下次取要建一条新连接。只摘掉自己，
+      // 别把 reset 之后已经建好的新单例一起清掉。
+      onDispose: () => { if (shared === created) shared = undefined; },
+    });
+    shared = created;
+  }
   return shared;
 }
 

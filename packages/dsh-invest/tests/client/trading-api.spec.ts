@@ -368,13 +368,6 @@ it('posts account/strategy/run and reads the run back', async () => {
     expect(calls[0]?.init?.method).toBe('POST');
   });
 
-  it('reads the egress IP and rejects an incomplete response', async () => {
-    const good = apiWith({ ip: '203.0.113.7', source: 'ifconfig', at: 1 });
-    await expect(good.api.egressIp()).resolves.toEqual({ ip: '203.0.113.7', source: 'ifconfig', at: 1 });
-    expect(good.calls[0]?.url).toBe('/dsh-invest/trading/egress-ip');
-    await expect(apiWith({}).api.egressIp()).rejects.toThrow('不完整');
-  });
-
   it('covers empty executor/trigger/audit shapes', async () => {
     const empty = apiWith({});
     await expect(empty.api.listExecutors()).resolves.toEqual([]);

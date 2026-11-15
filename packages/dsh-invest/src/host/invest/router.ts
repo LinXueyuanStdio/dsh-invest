@@ -75,6 +75,11 @@ export interface HistoryRequest {
 export interface HistoryData {
   readonly venue: string;
   readonly bars: readonly FeedBar[];
+  /**
+   * 区间被 `limit`（含缺省与 venue 上限）截断：返回的只是**末尾几根**，不是
+   * 「这段就这么多」。没有这个标记时，一次截断和一次完整读在载荷上无法区分。
+   */
+  readonly truncated?: true;
 }
 
 /**
@@ -109,6 +114,8 @@ export interface DataFrame {
   readonly stale?: true;
   /** `[from,to]` 内按周期步长算出的空洞（数据真的缺了，不是「来自别的层」）。 */
   readonly gaps?: readonly BarGap[];
+  /** 区间被 `limit`（含缺省与 venue 上限）截断：无法据此判断完整性。 */
+  readonly truncated?: true;
 }
 
 /** 一次冷段覆盖查询。 */
@@ -204,10 +211,22 @@ export interface InvestRouter {
   coverage(q: CoverageRequest): Promise<DataResult<CoverageData>>;
   /** 走 Hub 订阅 bars；`signal` 取消即停。 */
   open(
-    q: { readonly instrument: string; readonly timeframe: string; readonly workspace?: string },
+    q: {
+      readonly instrument: string;
+      readonly timeframe: string;
+      readonly workspace?: string;
+      readonly session?: 'regular' | 'extended';
+    },
     sink: TopicSink<unknown>,
     signal?: AbortSignal,
   ): Promise<DataResult<OpenData>>;
+  /**
+   * 记一次**路由层**的失败（400/405/参数错误）。
+   *
+   * 这些失败在 Router 之前就被 `routes.ts` 挡下了，没有经过 `counted()`，不记的话
+   * `/health.errors` 会把「浏览器一直在发坏请求」答成 0。只累加，不做别的判断。
+   */
+  noteError(code: DataErrorCode): void;
   /** 命中计数的快照。 */
   stats(): RouterStats;
 }
@@ -304,11 +323,38 @@ function sourceOf(sources: FeedSources | undefined): DataFrameSource {
 }
 
 /**
+ * 有效 `limit` 是否小于区间期望根数（即头部会被截断）。
+ *
+ * 有效 `limit` 不是调用方写的那个：没给时 HostFeed 用 DEFAULT_LIMIT，给了还要
+ * 被 venue 的上限夹紧。截断是「只给了末尾几根」，不是「缺数据」。
+ */
+function truncatedByLimit(
+  resolved: ResolvedSeries,
+  q: Pick<SeriesQuery, 'from' | 'to' | 'limit'>,
+  at: number,
+): boolean {
+  if (q.from === undefined || q.to === undefined) return false;
+  const end = Math.min(q.to, at);
+  if (end < q.from) return false;
+  const expected = Math.floor((end - q.from) / timeframeMs(resolved.vela)) + 1;
+  const capped = Math.min(MAX_LIMIT, resolved.venue.maxLimit > 0 ? resolved.venue.maxLimit : MAX_LIMIT);
+  const effective = q.limit === undefined ? Math.min(DEFAULT_LIMIT, capped) : Math.min(q.limit, capped);
+  return effective < expected;
+}
+
+/** 区间完整性判断的结果：要么给出缺口，要么显式说明「被 limit 截断，判不了」。 */
+interface GapReport {
+  readonly gaps?: readonly BarGap[];
+  readonly truncated?: true;
+}
+
+/**
  * 按周期步长算 `[from, to]` 内的缺口。
  *
  * 只在两端都给了、而且 `limit` 没有主动截断时才断言完整性：`limit` 小于区间
- * 期望根数时，返回的头部本来就会被切掉，那不是「缺数据」。未来时段也不算缺口
- * —— 没发生的那几根不是丢了。
+ * 期望根数时，返回的头部本来就会被切掉，那不是「缺数据」。这时返回
+ * `{ truncated: true }` 而不是裸 `undefined` —— 「判不了」必须是个明确的答案。
+ * 未来时段也不算缺口 —— 没发生的那几根不是丢了。
  *
  * 有交易所日历时改按开市窗口算（周末/休市不是缺口）；`feed.calendar` 缺席或
  * 失败时退回纯时间轴口径。
@@ -319,20 +365,12 @@ async function gapsOf(
   q: SeriesQuery,
   bars: readonly FeedBar[],
   at: number,
-): Promise<readonly BarGap[] | undefined> {
-  if (q.from === undefined || q.to === undefined) return undefined;
+): Promise<GapReport> {
+  if (q.from === undefined || q.to === undefined) return {};
   const end = Math.min(q.to, at);
-  if (end < q.from) return undefined;
+  if (end < q.from) return {};
   const step = timeframeMs(resolved.vela);
-  const expected = Math.floor((end - q.from) / step) + 1;
-  /*
-   * 有效 `limit` 不是调用方写的那个：没给时 HostFeed 用 DEFAULT_LIMIT，给了还要
-   * 被 venue 的上限夹紧。两者都小于区间期望根数时，头部是被**截断**了，不是缺了
-   * —— 在这里报缺口会把一次正常的历史读说成不完整。
-   */
-  const capped = Math.min(MAX_LIMIT, resolved.venue.maxLimit > 0 ? resolved.venue.maxLimit : MAX_LIMIT);
-  const effective = q.limit === undefined ? Math.min(DEFAULT_LIMIT, capped) : Math.min(q.limit, capped);
-  if (effective < expected) return undefined;
+  if (truncatedByLimit(resolved, q, at)) return { truncated: true };
   const times = bars
     .map((bar) => bar.time)
     .filter((time) => time >= q.from! && time <= end)
@@ -344,12 +382,12 @@ async function gapsOf(
         to: end,
         session: q.session ?? 'regular',
       });
-      return calendarGaps({ from: q.from, to: end }, calendar.windows, times, step);
+      return { gaps: calendarGaps({ from: q.from, to: end }, calendar.windows, times, step) };
     } catch {
       // 日历拿不到就退回旧口径：宁可多报缺口，也不能把「不知道」说成完整。
     }
   }
-  return barGaps({ from: q.from, to: end }, times, step);
+  return { gaps: barGaps({ from: q.from, to: end }, times, step) };
 }
 
 /**
@@ -366,6 +404,11 @@ function seriesIdentityOf(venue: Venue, market?: MarketKey): { family: MarketFam
 /** 把一次读的错误折成数据面码表。 */
 function errorOf<T>(error: unknown, what: string): DataResult<T> {
   if (error instanceof FeedError) return fail(error.code, error.message);
+  /*
+   * 湖的读面会拒绝过大的查询（`last`/候选文件/耗时/行数超限）。那是**调用方参数**
+   * 的问题，不是上游坏了：折成 400 让调用方改小窗口，而不是折成 502 让它重试。
+   */
+  if (error instanceof Error && error.name === 'LakeRangeError') return fail('bad-args', error.message);
   if (error instanceof Error && error.name === 'AbortError') {
     return fail('cancelled', `读取 ${what} 被取消`);
   }
@@ -412,7 +455,9 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
         );
       }
       const at = now();
-      const gaps = await gapsOf(feed, resolved, q, result.bars, at);
+      const report = await gapsOf(feed, resolved, q, result.bars, at);
+      const gaps = report.gaps;
+      const truncated = report.truncated === true;
       const stale = result.stale === true || (gaps !== undefined && gaps.length > 0);
       return {
         ok: true,
@@ -423,6 +468,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
           bars: result.bars,
           source: sourceOf(sources),
           ...(stale ? { stale: true as const } : {}),
+          ...(truncated ? { truncated: true as const } : {}),
           ...(gaps === undefined || gaps.length === 0 ? {} : { gaps }),
         },
         asOf: result.asOf,
@@ -433,23 +479,25 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
     }
   };
 
+  /** 单飞键：缺省 session 与显式 regular 是同一张盘、同一份缓存，必须是同一架飞机。 */
+  const flightKeyOf = (resolved: ResolvedSeries, q: SeriesQuery): string => [
+    resolved.venue.id,
+    resolved.ticker,
+    resolved.market ?? '',
+    resolved.timeframe,
+    q.from ?? '',
+    q.to ?? '',
+    q.limit ?? '',
+    q.session ?? 'regular',
+  ].join('\u0000');
+
   const queryOf = async (q: SeriesQuery): Promise<DataResult<DataFrame>> => {
     const checked = resolveSeriesOf(directory, q.instrument, q.timeframe);
     if (!checked.ok) return checked.result;
     const problem = argsProblem(q);
     if (problem !== undefined) return fail('bad-args', problem);
     const resolved = checked.value;
-    // 规范化：缺省 session 与显式 regular 是同一张盘、同一份缓存，必须是同一架飞机。
-    const key = [
-      resolved.venue.id,
-      resolved.ticker,
-      resolved.market ?? '',
-      resolved.timeframe,
-      q.from ?? '',
-      q.to ?? '',
-      q.limit ?? '',
-      q.session ?? 'regular',
-    ].join('\u0000');
+    const key = flightKeyOf(resolved, q);
     /*
      * 单飞并进 HostFeed 的账本：同一窗口可能在 Router、盯盘、自选里各被读一次，
      * 各记一本就等于没去重。`joined` 才是「这次搭了车」的唯一判据。
@@ -460,36 +508,60 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
     return flight.promise;
   };
 
-  const api: InvestRouter = {
-    async history(q) {
-      /*
-       * history 保持 M2 的形状与行为（空数组也是成功、不进 query 的单飞）：
-       * `/router/history` 是图表已经在消费的既有契约，`source/gaps` 属于 query。
-       * 相同的参数仍会在 `HostFeed` 里命中同一次上游读，所以这里不重复一层单飞。
-       *
-       * 命中计数与 query 同口径：`/health` 的命中率不能被「哪条路径读的」左右。
-       */
-      const checked = resolveSeriesOf(directory, q.instrument, q.timeframe);
-      if (!checked.ok) return checked.result;
-      const resolved = checked.value;
-      try {
-        const result = await barsOf(resolved, q);
-        const sources = result.sources;
-        if (sources !== undefined) {
-          if (sources.lake > 0) stats.hitLake += 1;
-          if (sources.cache > 0) stats.hitCache += 1;
-          if (sources.upstream > 0) stats.upstream += 1;
-        }
-        return {
-          ok: true,
-          data: { venue: resolved.venue.id, bars: result.bars },
-          asOf: result.asOf,
-          ...(result.stale === true ? { stale: true as const } : {}),
-        };
-      } catch (error) {
-        return errorOf(error, q.instrument);
+  /**
+   * history 的实际读取。
+   *
+   * 形状保持 M2（空数组也是成功、不带 `source/gaps`）：`/router/history` 是图表
+   * 已经在消费的既有契约。`truncated` 与 query 同一判据，是「这段被 limit 截断」
+   * 的显式标记 —— 少了它，调用方只能靠 bar 数猜自己是不是该往前翻页。
+   * 命中计数与 query 同口径：`/health` 的命中率不能被「哪条路径读的」左右。
+   */
+  const readHistory = async (
+    resolved: ResolvedSeries,
+    q: HistoryRequest,
+  ): Promise<DataResult<HistoryData>> => {
+    try {
+      const result = await barsOf(resolved, q);
+      const sources = result.sources;
+      if (sources !== undefined) {
+        if (sources.lake > 0) stats.hitLake += 1;
+        if (sources.cache > 0) stats.hitCache += 1;
+        if (sources.upstream > 0) stats.upstream += 1;
       }
-    },
+      const truncated = truncatedByLimit(resolved, q, now());
+      return {
+        ok: true,
+        data: {
+          venue: resolved.venue.id,
+          bars: result.bars,
+          ...(truncated ? { truncated: true as const } : {}),
+        },
+        asOf: result.asOf,
+        ...(result.stale === true ? { stale: true as const } : {}),
+      };
+    } catch (error) {
+      return errorOf(error, q.instrument);
+    }
+  };
+
+  const historyOf = async (q: HistoryRequest): Promise<DataResult<HistoryData>> => {
+    const checked = resolveSeriesOf(directory, q.instrument, q.timeframe);
+    if (!checked.ok) return checked.result;
+    const resolved = checked.value;
+    /*
+     * 独立命名空间：history 的载荷（没有 source/gaps、空数组也是成功）与 query
+     * 不同，两者不能搭同一架飞机。并发调用相同的 history 参数仍然只打一次上游。
+     */
+    const key = `router:history\u0000${flightKeyOf(resolved, q)}`;
+    const flight = feed.fly?.(key, () => readHistory(resolved, q))
+      ?? fallbackFlights.run(key, () => readHistory(resolved, q));
+    if (flight.joined) stats.singleFlight += 1;
+    return flight.promise;
+  };
+
+  // `noteError` 只在公开面出现（路由层直接调）；`api` 是实现面。
+  const api: Omit<InvestRouter, 'noteError'> = {
+    history: historyOf,
 
     query: queryOf,
 
@@ -549,6 +621,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
             series,
             channel: 'bars',
             ...(q.workspace === undefined ? {} : { workspace: q.workspace }),
+            ...(q.session === undefined ? {} : { session: q.session }),
           },
           sink,
         );
@@ -676,6 +749,9 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
     query: (q) => counted(api.query(q)),
     coverage: (q) => counted(api.coverage(q)),
     open: (q, sink, signal) => counted(api.open(q, sink, signal)),
+    noteError(code) {
+      stats.errors[code] = (stats.errors[code] ?? 0) + 1;
+    },
     stats: () => ({ ...stats, errors: { ...stats.errors } }),
   };
 }

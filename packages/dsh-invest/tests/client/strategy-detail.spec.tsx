@@ -211,7 +211,7 @@ describe('StrategyDetail / About', () => {
     expect(view.text()).toContain('$1,000.00');
     expect(view.text()).toContain('$10,000.00');
     expect(view.text()).toContain('BTC/USDT');
-    expect(view.text()).toContain('BINANCE');
+    expect(view.text()).toContain('binance');
     expect(view.text()).toContain('Paper');
     view.unmount();
   });

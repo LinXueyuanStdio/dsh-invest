@@ -56,11 +56,31 @@ const pkg = JSON.parse(await readFile('package.json', 'utf8'));
 
 console.log('清单自洽:');
 check(await exists(pkg.main), `main 指向的文件存在(${pkg.main})`);
+
+/*
+ * 字符串导出也算一条类型面：`import type { X } from 'pkg/sub'` 时 TypeScript 会先
+ * 在相邻位置找 `.d.ts`，找不到就报「没有声明文件」。白名单里只放**没有类型面**
+ * 的导出（浏览器半由宿主 loader 消费，消费者不会 import 它的类型）。
+ */
+const EXPORT_TYPES_EXEMPT = new Set(['./client']);
+
 for (const [key, target] of Object.entries(pkg.exports ?? {})) {
-  if (typeof target !== 'string') continue;
   // 通配导出(`./locale/*.json`)没有可 stat 的字面量目标,改由下面的 locale 检查覆盖。
-  if (key.includes('*') || target.includes('*')) continue;
-  check(await exists(target), `exports["${key}"] 指向的文件存在(${target})`);
+  if (key.includes('*')) continue;
+  if (typeof target === 'string') {
+    if (target.includes('*')) continue;
+    check(await exists(target), `exports["${key}"] 指向的文件存在(${target})`);
+    if (!EXPORT_TYPES_EXEMPT.has(key) && target.endsWith('.js')) {
+      const types = target.replace(/\.js$/, '.d.ts');
+      check(await exists(types), `exports["${key}"] 的相邻类型声明存在(${types})`);
+    }
+    continue;
+  }
+  if (target === null || typeof target !== 'object') continue;
+  for (const [condition, path] of Object.entries(target)) {
+    if (typeof path !== 'string' || path.includes('*')) continue;
+    check(await exists(path), `exports["${key}"].${condition} 指向的文件存在(${path})`);
+  }
 }
 const patchPath = pkg.dsh?.bundle?.patch;
 check(typeof patchPath === 'string', '声明了 dsh.bundle.patch', String(patchPath));
@@ -260,6 +280,7 @@ if (pack !== null && pack !== undefined) {
   const files = (pack.files ?? []).map((one) => norm(one.path));
   const required = [
     norm(pkg.main),
+    'lib/index.d.ts',
     'lib/client.js',
     'lib/testing.js',
     'lib/testing.d.ts',

@@ -179,10 +179,10 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
     const fee = feeOf(notional);
     const symbol = binanceSymbol(intent.instrumentId);
     const current = book.positions[symbol];
-    if (intent.side === 'buy' && notional + fee > book.cash) throw new Error('insufficient-funds');
-    if (intent.reduceOnly === true && intent.side === 'buy') throw new Error('reduce-only-no-short');
+    if (intent.side === 'buy' && notional + fee > book.cash) throw paperExecutionError('insufficient-funds');
+    if (intent.reduceOnly === true && intent.side === 'buy') throw paperExecutionError('reduce-only-no-short');
     if (intent.side === 'sell' && (current === undefined || current.qty < intent.qty)) {
-      throw new Error('insufficient-position');
+      throw paperExecutionError('insufficient-position');
     }
     book.cash = intent.side === 'buy' ? book.cash - notional - fee : book.cash + notional - fee;
     if (intent.side === 'buy') {
@@ -250,7 +250,7 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
     async place(intent, account) {
       const prefix = paperVenueOf(intent.instrumentId);
       if (prefix !== undefined && prefix !== options.venue) {
-        throw new Error(`history-venue-mismatch: ${intent.instrumentId} 不属于 ${options.venue}`);
+        throw executionError('not-covered', `history-venue-mismatch: ${intent.instrumentId} 不属于 ${options.venue}`);
       }
       let price: number;
       if (data !== undefined) {

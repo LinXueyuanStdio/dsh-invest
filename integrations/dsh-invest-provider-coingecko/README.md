@@ -12,7 +12,8 @@
 相关链接    官网 / 区块链浏览器(只保留 http(s))
 ```
 
-provider 的 id 是 **`coingecko:profile`**,`priority` 40,只实现 `profile`。
+provider 的 id 是 **`coingecko:detail`**(核心按 `<manifest.id>:detail` 投影),
+`priority` 40,只实现 `profile`。
 
 ## 安装
 
@@ -95,11 +96,11 @@ COINGECKO_API_KEY=你的demo key dsh web
   入口 `apply()` 组装的那个解析器里,环境是**最后一级**。显式注入永远优先于 env。
 - **没配 Key 不是错误**:直接走公共端点;解析器不会抛「缺少 Key」。
 
-## 缓存与限速
+## 不缓存
 
-搜索与资料**各缓存 10 分钟**(按币种代码 / CoinGecko id)。面板切 tab、重开面板
-都会重复读同一只币,缓存把公共端点的请求压到最低。失败(429/5xx/网络)不写缓存,
-下一次会重新尝试;`asOf` / `updatedAt` 始终是**本次取数时刻**。
+provider **不跨请求缓存**:两次读取就是两次上游(面板切 tab 的重复读取由宿主的
+详情服务按 TTL 合并)。`asOf` / `updatedAt` 始终是**本次取数时刻**,不会把旧数据
+假装成新的。
 
 ## 失败分类(面板里看到什么)
 
@@ -120,7 +121,7 @@ COINGECKO_API_KEY=你的demo key dsh web
 
 ```ts
 interface DetailProvider {
-  id: 'coingecko:profile';
+  id: 'coingecko:detail';
   label: { zh: 'CoinGecko', en: 'CoinGecko' };
   priority: 40;
   accepts({ venue, ticker }): boolean;

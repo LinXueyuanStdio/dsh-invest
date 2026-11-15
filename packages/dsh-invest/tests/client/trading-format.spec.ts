@@ -137,12 +137,20 @@ describe('runTone', () => {
 });
 
 describe('sourceLabel', () => {
-  test('已知数据源走字典,大小写与连字符都容错;未知 id 原样大写', () => {
-    const t = (key: string): string => key === 'trading.source.binance' ? 'Binance'
-      : key === 'trading.source.binance-testnet' ? 'Binance 测试网' : key;
-    expect(sourceLabel(t, 'binance')).toBe('Binance');
-    expect(sourceLabel(t, 'BINANCE-TESTNET')).toBe('Binance 测试网');
-    // 不猜官方名字:未知 id 至少保持可识别。
-    expect(sourceLabel(t, 'custom')).toBe('CUSTOM');
+  test('优先用 /sources 的 label,大小写都容错', () => {
+    const labels = { binance: 'Binance Spot', 'binance-testnet': 'Binance 测试网' };
+    expect(sourceLabel('binance', labels)).toBe('Binance Spot');
+    expect(sourceLabel('BINANCE-TESTNET', labels)).toBe('Binance 测试网');
+  });
+
+  test('没有 label 时回退 id,不猜品牌名', () => {
+    expect(sourceLabel('custom')).toBe('custom');
+    expect(sourceLabel('NASDAQ', {})).toBe('NASDAQ');
+    // 空白 label 不当成名字:它比 id 更不可读。
+    expect(sourceLabel('nasdaq', { nasdaq: '   ' })).toBe('nasdaq');
+  });
+
+  test('表外新 provider 只要 /sources 给了 label 就能显示', () => {
+    expect(sourceLabel('nasdaq', { nasdaq: 'Nasdaq' })).toBe('Nasdaq');
   });
 });

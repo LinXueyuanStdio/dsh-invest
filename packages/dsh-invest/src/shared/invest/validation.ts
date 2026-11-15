@@ -169,6 +169,13 @@ export function validateManifest(
       invalid(`venue ${id} 的 detail.caps.sections 不能为空`);
     }
     if (typeof detail.accepts !== 'function') invalid(`venue ${id} 的 detail 缺少 accepts()`);
+    // caps.sections 是闭集：只认 DETAIL_SECTIONS。多写一个拼错的 section 不会被
+    // 下面的双向检查抓到（它只遍历已知 section），于是注册成功、面板永远读不到它。
+    for (const section of detail.caps.sections) {
+      if (!(DETAIL_SECTIONS as readonly string[]).includes(section)) {
+        invalid(`venue ${id} 的 detail.caps.sections 含未知 section '${String(section)}'`);
+      }
+    }
     for (const section of DETAIL_SECTIONS) {
       const advertised = detail.caps.sections.includes(section);
       const implemented = typeof detail[section] === 'function';
@@ -212,6 +219,21 @@ export function validateManifest(
   if (execution !== undefined) {
     checkCapsMarkets(normalized, 'execution', execution.caps.markets, marketKeys);
     if (execution.caps.markets.length === 0) conflict(`venue ${id} 的 execution.caps.markets 不能为空`);
+    /*
+     * 执行器必须挂在 adapter 上：没有 adapter 就没有凭据面、探针与账户卡，
+     * 投影出的执行器是「能建但没地方连」的空壳。拒绝注册，而不是让它在运行时
+     * 静默失效。
+     */
+    if (execution.adapter === undefined) {
+      invalid(`venue ${id} 的 execution 缺少 adapter（执行器必须带凭据/探针面）`);
+    }
+    /*
+     * 非 perMarket 的投影只取 `manifest.markets[0]`（见 `host/invest/execution.ts`）。
+     * 覆盖多个市场却不按市场拆分，等于把其余市场静默漏掉 —— 注册期就拒绝。
+     */
+    if (execution.caps.markets.length > 1 && execution.perMarket !== true) {
+      conflict(`venue ${id} 的 execution 覆盖 ${execution.caps.markets.length} 个市场，必须声明 perMarket: true`);
+    }
     if (execution.caps.modes.length === 0) conflict(`venue ${id} 的 execution.caps.modes 不能为空`);
     if (execution.caps.methods.length === 0) conflict(`venue ${id} 的 execution.caps.methods 不能为空`);
     if (!Array.isArray(execution.credential)) invalid(`venue ${id} 的 execution.credential 必须是数组`);

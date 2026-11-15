@@ -63,6 +63,14 @@ const PAPER_ERROR_CODES: Readonly<Record<string, ExecutionErrorCode>> = {
   'paper-limit-not-crossed': 'rejected',
   'order-too-small': 'rejected',
   'history-not-installed': 'not-covered',
+  // 账户数学的拒绝:钱/持仓不够是「这张单不能下」,不是执行面坏了。
+  'insufficient-funds': 'rejected',
+  'insufficient-position': 'rejected',
+  'insufficient-margin': 'rejected',
+  'reduce-only-no-short': 'rejected',
+  'reduce-only-no-position': 'rejected',
+  'reduce-only-wrong-side': 'rejected',
+  'reduce-only-exceeds-position': 'rejected',
 };
 
 /**

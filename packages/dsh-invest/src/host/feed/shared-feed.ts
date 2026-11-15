@@ -50,7 +50,7 @@ export interface LakeReaderLike {
   coverage(key: SeriesKey): Promise<unknown>;
   /** 写一批 bar(已收盘的);湖没接上时这里是 undefined。 */
   record?(key: SeriesKey, bars: readonly LakeBar[]): Promise<void>;
-  /** 读一下就订阅(Task 10);没有它也行。 */
+  /** 读一下就订阅(Task 10);`sinceMs` 是这次读的窗口起点（绝对时间戳）；没有它也行。 */
   touch?(key: SeriesKey, sinceMs: number): Promise<void>;
   /** 湖里的标的目录(目录与 K 线同一个来源);没有它也行。 */
   instruments?(
@@ -98,6 +98,13 @@ interface CachedWindow {
   readonly bars: FeedBar[];
   readonly asOf: number;
   readonly at: number;
+  /**
+   * 这份窗口是「上游补取失败、只剩盘上数据」时算出来的。
+   *
+   * 命中时必须原样带回去：`stale` 是**数据有多旧**的答案，不是第一次读的瞬时状态。
+   * 丢掉它会让 5 秒内的第二次读把「旧数据」答成「新鲜数据」。
+   */
+  readonly stale?: true;
 }
 
 /**
@@ -239,6 +246,8 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
         return {
           bars: [...cached.bars],
           asOf: cached.asOf,
+          // `stale` 跟着窗口保存，命中时原样返回（不是每次重新猜）。
+          ...(cached.stale === true ? { stale: true as const } : {}),
           sources: { lake: 0, cache: cached.bars.length, upstream: 0 },
         };
       }
@@ -323,7 +332,12 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
             // 盘上那份算一次湖命中;缺口补取单独计数(它才是额外的流量)。
             count('lake');
             if (fetched.length > 0) countGap(fetched.length);
-            remember(windows, window.key, { bars: merged, asOf, at }, maxWindows);
+            remember(windows, window.key, {
+              bars: merged,
+              asOf,
+              at,
+              ...(backfillFailed ? { stale: true as const } : {}),
+            }, maxWindows);
             return {
               bars: merged,
               asOf,
@@ -366,13 +380,20 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
          * 「已收盘」与批次边界）。在这里补写会让一次普通查询顺手改盘，也会把
          * 失败恢复的语义和存储的语义搅在一起。
          */
-        remember(windows, window.key, { bars: [...result.bars], asOf: result.asOf, at }, maxWindows);
+        remember(windows, window.key, {
+          bars: [...result.bars],
+          asOf: result.asOf,
+          at,
+          // 内层的落盘回退也会带 stale；缓存命中时必须原样还回去。
+          ...(result.stale === true ? { stale: true as const } : {}),
+        }, maxWindows);
         /*
-         * 这条序列被读过 → 让湖把它订阅上(读即订阅)。串行 await 会拖慢这次读,
+         * 这条序列被读过 → 让湖把它订阅上(读即订阅)。传的是本次窗口的**绝对起点**
+         * （`touch` 的第二参是时间戳，不是「多久以前」）。串行 await 会拖慢这次读,
          * 失败也只是少一条自动订阅,所以 fire-and-forget。
          */
         if (useLake && reader !== undefined && key !== undefined) {
-          void reader.touch?.(key, Math.max(0, at - window.from)).catch(() => undefined);
+          void reader.touch?.(key, window.from).catch(() => undefined);
         }
         // 推送比这次 REST 更新时,把那一根并进来(否则图表最后一根会落后一拍)。
         // 归属沿用内层结果:那一根来自活层,不属于 cold/hot/upstream 任何一档。

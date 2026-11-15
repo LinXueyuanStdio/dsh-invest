@@ -100,6 +100,7 @@ function venueInfoOf(value: unknown): ProviderVenueInfo | undefined {
   const defaultMarket = typeof record['defaultMarket'] === 'string' && record['defaultMarket'].trim() !== ''
     ? record['defaultMarket'].trim()
     : undefined;
+  const ticks = ticksOf(record['ticks']);
   return {
     id,
     timeframes,
@@ -108,11 +109,27 @@ function venueInfoOf(value: unknown): ProviderVenueInfo | undefined {
     ...(requiresApiKey === undefined ? {} : { requiresApiKey }),
     ...(markets.length === 0 ? {} : { markets }),
     ...(defaultMarket === undefined ? {} : { defaultMarket }),
+    ...(ticks === undefined ? {} : { ticks }),
     ...(clock === undefined ? {} : { clock }),
     ...(symbolIcon === undefined ? {} : { symbolIcon }),
     ...(capabilities === undefined ? {} : { capabilities }),
     ...(caps === undefined ? {} : { caps }),
   };
+}
+
+/** 每市场最小变动；键必须是非空字符串，值必须是两个正数。 */
+function ticksOf(value: unknown): Readonly<Record<string, { readonly price: number; readonly amount: number }>> | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const out: Record<string, { readonly price: number; readonly amount: number }> = {};
+  for (const [market, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (market.trim() === '' || typeof raw !== 'object' || raw === null) continue;
+    const tick = raw as Record<string, unknown>;
+    const price = typeof tick['price'] === 'number' && Number.isFinite(tick['price']) && tick['price'] > 0 ? tick['price'] : undefined;
+    const amount = typeof tick['amount'] === 'number' && Number.isFinite(tick['amount']) && tick['amount'] > 0 ? tick['amount'] : undefined;
+    if (price === undefined || amount === undefined) continue;
+    out[market] = { price, amount };
+  }
+  return Object.keys(out).length === 0 ? undefined : out;
 }
 
 /** 读一段双语文案；两语都非空才收。 */

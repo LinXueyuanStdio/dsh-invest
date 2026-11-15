@@ -66,13 +66,17 @@ const VELA_OF: Readonly<Record<string, string>> = Object.freeze(
   Object.fromEntries(Object.entries(RESOLUTION_OF).map(([vela, resolution]) => [resolution, vela])),
 );
 
-/** 一条源能如实验证的周期。 */
-function resolutionsOf(source: CcxtSource): Resolution[] {
-  const timeframes = source.timeframes ?? Object.keys(CCXT_TIMEFRAMES);
-  return timeframes.flatMap((vela) => {
-    const resolution = RESOLUTION_OF[vela];
+/** Vela 周期 → 契约层周期；只保留两边都有的档位。 */
+function resolutionsFrom(vela: readonly string[]): Resolution[] {
+  return vela.flatMap((timeframe) => {
+    const resolution = RESOLUTION_OF[timeframe];
     return resolution === undefined ? [] : [resolution];
   });
+}
+
+/** 一条源没拿到发现结果时能如实验证的周期。 */
+function resolutionsOf(source: CcxtSource): Resolution[] {
+  return resolutionsFrom(source.timeframes ?? Object.keys(CCXT_TIMEFRAMES));
 }
 
 /** 市场身份的展示文案。 */
@@ -250,7 +254,8 @@ function streamOf(source: CcxtSource): StreamFacet | undefined {
     caps: {
       channels: ['bars'],
       timeframes: resolutionsOf(source),
-      unwatch: true,
+      // 驱动只清本地订阅表，没有上游退订帧；Hub 只能靠关连接/重连退订。
+      unwatch: false,
       // 非合并流：一条 socket 只装一个 symbol+timeframe。
       connKey: (spec) => `${source.id}#${spec.series.symbol}#${VELA_OF[spec.series.timeframe] ?? ''}`,
     },
@@ -280,10 +285,17 @@ function lakeOfSource(source: CcxtSource): LakeFacet {
 
 /** 一个 manifest。`info` 缺席时不投影 execution：宁可不提供，也不拿占位 URL/凭据冒充。 */
 function manifestOf(source: CcxtSource, info?: CcxtExchangeInfo): VenueManifest {
+  /*
+   * 发现结果比手写表更接近事实：curated 的 okx/bybit/kraken 没有手写周期表，
+   * 以前只能声明 ccxt 全集（6h/8h/12h/1M 里有一半它们并不支持）。发现一次之后
+   * 以交易所自己的 `timeframes` 为准；没发现时才回退手写表/全集。
+   */
+  const discovered = info === undefined ? undefined : ccxtVelaTimeframes(info.timeframes);
+  const vela = discovered ?? source.timeframes ?? Object.keys(CCXT_TIMEFRAMES);
   const venue = ccxtVenue({
     id: source.id,
     market: source.market,
-    ...(source.timeframes === undefined ? {} : { timeframes: source.timeframes }),
+    timeframes: vela,
     ...(source.maxLimit === undefined ? {} : { maxLimit: source.maxLimit }),
   });
   const markets = [ccxtMarketDecl(source.market)];
@@ -299,7 +311,7 @@ function manifestOf(source: CcxtSource, info?: CcxtExchangeInfo): VenueManifest 
     markets,
     facets: {
       catalog: catalogOf(venue, markets),
-      history: historyOf(venue, { timeframes: resolutionsOf(source), pageSize: source.maxLimit ?? 1000 }),
+      history: historyOf(venue, { timeframes: resolutionsFrom(vela), pageSize: source.maxLimit ?? 1000 }),
       ...(streamOf(source) === undefined ? {} : { stream: streamOf(source)! }),
       lake: lakeOfSource(source),
       detail: detailOf(source.id),
@@ -332,26 +344,23 @@ function detailOf(venueId: string): DetailFacet {
 }
 
 /**
- * 执行切面 `caps.methods` 的全集与顺序。
+ * 执行器**真的实现**的方法，也是 `caps.methods` 的全集与顺序。
  *
- * 与 discovery 的 `has` 子集一一对应；写死的是**名字**（它们就是契约层
- * `ExecutionMethod` 的取值），不是主张——真正声明哪些方法由 `executionMethodsOf`
- * 按 ccxt 的 `has` 过滤。
+ * 只有四个：`place` / `cancel` / `snapshot` 分别覆盖下单、撤单与「余额 + 持仓」。
+ * `fetchOrders` / `fetchMyTrades` / `setLeverage` / `setMarginMode` 虽然常常出现在
+ * ccxt 的 `has` 里，但本执行器没有对应实现 —— 声明它们只会让 UI 给出一个点下去
+ * 必然失败的入口。所以 caps 是「ccxt 声明了 ∩ 执行器实现了」，不是 `has` 的直译。
  */
-const EXECUTION_METHODS = [
+const IMPLEMENTED_METHODS = [
   'createOrder',
   'cancelOrder',
   'fetchBalance',
   'fetchPositions',
-  'fetchOrders',
-  'fetchMyTrades',
-  'setLeverage',
-  'setMarginMode',
 ] as const satisfies readonly (keyof CcxtExecutionHas)[];
 
-/** 按 ccxt `has` 投影：交易所没声明的方法不进 `caps.methods`。 */
+/** 按 ccxt `has` 投影：交易所没声明、或执行器没实现的方法都不进 `caps.methods`。 */
 function executionMethodsOf(info: CcxtExchangeInfo): (keyof CcxtExecutionHas)[] {
-  return EXECUTION_METHODS.filter((method) => info.has[method]);
+  return IMPLEMENTED_METHODS.filter((method) => info.has[method]);
 }
 
 /** 一个市场声明 → 规范 marketKey（执行面与湖共用同一份身份）。 */

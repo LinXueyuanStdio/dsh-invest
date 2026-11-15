@@ -208,14 +208,21 @@ export function runTone(status: TradingRun['status']): RunTone {
 /**
  * 数据源 id → 人能读的 label。
  *
- * 界面不出现 `ctx.*` 或 `BINANCE_TESTNET` 这类标识符(输入 74);未知 id 原样返回,
- * 不猜一个看起来像官方名字的字符串。
- * @param t - 翻译函数。
- * @param id - 数据源 id(大小写与连字符都容错)。
- * @returns 例如 `Binance`、`Binance 测试网`。
+ * 名字只来自宿主 `/sources` 的 `label`（调用方折成当前语言后传入）；没有标签时
+ * 原样显示 id。这里**不再**维护按交易所品牌写死的字典：新增一个 provider 只要
+ * 它在 `/sources` 里声明 label，界面就自动认识它。
+ * @param id - 数据源 id（大小写与连字符都容错）。
+ * @param labels - 源 id → 当前语言的 label；缺省时回退到 id。
+ * @returns 例如 `Binance`、`Binance 测试网`，或 id 本身。
  */
-export function sourceLabel(t: Translate, id: string): string {
-  const key = `trading.source.${id.trim().toLowerCase()}`;
-  const label = t(key);
-  return label === key ? id.toUpperCase() : label;
+export function sourceLabel(id: string, labels?: Readonly<Record<string, string>>): string {
+  const raw = id.trim();
+  if (raw === '') return '';
+  if (labels !== undefined) {
+    const exact = labels[raw];
+    if (exact !== undefined && exact.trim() !== '') return exact;
+    const lower = labels[raw.toLowerCase()];
+    if (lower !== undefined && lower.trim() !== '') return lower;
+  }
+  return raw;
 }
