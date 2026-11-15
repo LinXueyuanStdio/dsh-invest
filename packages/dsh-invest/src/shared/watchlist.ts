@@ -146,6 +146,21 @@ export interface WatchlistItem {
   readonly id: WatchlistMembershipId;
   /** 标的身份(不可读的稳定 id,不是代码)。 */
   readonly instrumentId: InstrumentId;
+  /**
+   * 行情来源 id(venue)。加入时从目录投影记下。
+   *
+   * 它是**用户意图的一部分**:同一个 ticker 可能同时挂在多个源下(`BTCUSDT`
+   * 在 Binance 与 Coinbase 都有),而读取期不应再按 `/sources` 的当前顺序或
+   * 某个全局默认值去猜。旧文档没有这一项时由 `instrumentId` 的前缀兜底。
+   */
+  readonly provider?: string;
+  /**
+   * 规范市场键(`spot` / `linear-usdt` / …),加入时从目录投影记下。
+   *
+   * `instrumentId` 只带 venue 与 ticker,表达不了「同一 venue 的现货与永续」;
+   * 多市场 venue 的 ticker 可能完全相同。它是**身份**,不是行情字段。
+   */
+  readonly market?: string;
   /** 所属分组;必须存在。 */
   readonly groupId: string;
   /** 组内排序。 */
@@ -354,6 +369,10 @@ export type WatchlistQuoteResult =
 /** 新增一条 membership 的入参(服务端分配 id/order/addedAt)。 */
 export interface WatchlistAddition {
   readonly instrumentId: InstrumentId;
+  /** 行情来源 id;目录里选出来的条目必须带上。 */
+  readonly provider?: string;
+  /** 规范市场键;目录里有这一轴时必须带上。 */
+  readonly market?: string;
   readonly groupId: string;
   readonly note?: string;
   readonly tags?: readonly string[];

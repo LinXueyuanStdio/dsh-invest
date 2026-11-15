@@ -1175,7 +1175,11 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       announceImport(t('notice.importTradingViewExisting', { existing, skipped: parsed.skipped }) + unknownNote);
       return;
     }
-    const ok = await store.add(fresh.map((instrumentId) => ({ instrumentId, groupId: targetGroup })));
+    const ok = await store.add(fresh.map((instrumentId) => ({
+      instrumentId,
+      provider: instrumentId.slice(0, instrumentId.indexOf(':')),
+      groupId: targetGroup,
+    })));
     if (!ok) {
       announceImport(t('notice.importTradingViewFailed'));
       return;

@@ -410,14 +410,19 @@ export function replaceGroupItems(
   now: number,
 ): WatchlistItem[] {
   const kept = document.items.filter((item) => item.groupId !== groupId);
-  const added: WatchlistItem[] = instrumentIds.map((instrumentId, index) => ({
-    id: `m-dyn-${now.toString(36)}-${index}`,
-    instrumentId: instrumentId as never,
-    groupId,
-    order: index,
-    addedAt: now,
-    origin: 'dynamic',
-  }));
+  const added: WatchlistItem[] = instrumentIds.map((instrumentId, index) => {
+    const colon = instrumentId.indexOf(':');
+    const provider = colon > 0 ? instrumentId.slice(0, colon).trim() : '';
+    return {
+      id: `m-dyn-${now.toString(36)}-${index}`,
+      instrumentId: instrumentId as never,
+      ...(provider === '' ? {} : { provider }),
+      groupId,
+      order: index,
+      addedAt: now,
+      origin: 'dynamic',
+    };
+  });
   return [...kept, ...added];
 }
 

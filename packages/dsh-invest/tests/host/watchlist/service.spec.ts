@@ -132,6 +132,28 @@ describe('分组与 membership', () => {
     expect(disk.items).toHaveLength(2);
   });
 
+  it('add 带上 provider/market:落盘并在读回时保留', async () => {
+    const { service } = makeService();
+    const base = await seed(service);
+    const added = await service.add(global, [{
+      instrumentId: 'binance:linear-usdt:BTCUSDT' as never,
+      provider: 'binance',
+      market: 'linear-usdt',
+      groupId: 'g-default',
+    }], base);
+    expect(added.ok).toBe(true);
+    if (!added.ok) return;
+    expect(added.document.items[0]).toMatchObject({
+      instrumentId: 'binance:linear-usdt:BTCUSDT',
+      provider: 'binance',
+      market: 'linear-usdt',
+    });
+    const disk = JSON.parse(await readFile(join(root, 'global.json'), 'utf8'));
+    expect(disk.items[0]).toMatchObject({ provider: 'binance', market: 'linear-usdt' });
+    const reread = await service.get(global);
+    if (reread.ok) expect(reread.document.items[0]).toMatchObject({ provider: 'binance', market: 'linear-usdt' });
+  });
+
   it('同一 (groupId,instrumentId) 重复 add 被拒;不同组允许', async () => {
     const { service } = makeService();
     const base = await seed(service);

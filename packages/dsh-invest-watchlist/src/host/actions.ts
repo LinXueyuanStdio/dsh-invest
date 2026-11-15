@@ -125,6 +125,8 @@ export function scopeOfContext(context: ActionRunContext | undefined): Watchlist
 interface ActionItem {
   readonly id: string;
   readonly instrumentId: string;
+  readonly provider?: string;
+  readonly market?: string;
   readonly groupId: string;
   readonly order: number;
   readonly pinned: boolean;
@@ -158,6 +160,8 @@ function pageOf(
       return {
         id: item.id,
         instrumentId: String(item.instrumentId),
+        ...(item.provider === undefined ? {} : { provider: item.provider }),
+        ...(item.market === undefined ? {} : { market: item.market }),
         groupId: item.groupId,
         order: item.order,
         pinned: item.pinned === true,
@@ -199,6 +203,12 @@ function additionsOf(value: unknown): WatchlistAddition[] | undefined {
     if (typeof record['groupId'] !== 'string' || record['groupId'] === '') return undefined;
     additions.push({
       instrumentId: record['instrumentId'] as never,
+      ...(typeof record['provider'] === 'string' && record['provider'].trim() !== ''
+        ? { provider: record['provider'].trim() }
+        : {}),
+      ...(typeof record['market'] === 'string' && record['market'].trim() !== ''
+        ? { market: record['market'].trim() }
+        : {}),
       groupId: record['groupId'],
       ...(typeof record['note'] === 'string' ? { note: record['note'] } : {}),
       ...(stringsOf(record['tags']) === undefined ? {} : { tags: stringsOf(record['tags']) as string[] }),
@@ -266,6 +276,8 @@ export function createWatchlistActions(service: WatchlistHostService): InvestAct
             required: ['instrumentId', 'groupId'],
             properties: {
               instrumentId: { type: 'string', description: '标的 id,例如 binance:BTCUSDT 或 tencent:600519' },
+              provider: { type: 'string', description: '行情来源 id(目录里选出来时带上,例如 binance)' },
+              market: { type: 'string', description: '规范市场键(目录里选出来时带上,例如 spot / linear-usdt)' },
               groupId: { type: 'string', description: '目标分组 id(从 watchlist.list 的分组里选)' },
               note: { type: 'string' },
               tags: { type: 'array', items: { type: 'string' } },

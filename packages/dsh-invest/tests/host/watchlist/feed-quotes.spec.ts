@@ -197,6 +197,27 @@ describe('真实行情', () => {
     expect(quote.amount).toBe(999_999);
   });
 
+  it('条目带着 provider/market 时按它读:多市场 venue 不再从 ticker 猜市场', async () => {
+    const calls: FeedQuery[] = [];
+    const { feed } = makeRuntime({ feed: makeFeed({ calls }) });
+    const source = createFeedQuoteSource({ feed, now: () => FRESH });
+    await source.quote({
+      scope,
+      instrumentIds: ['binance:BTCUSDT'] as never,
+      items: [{
+        id: 'i',
+        instrumentId: 'binance:BTCUSDT' as never,
+        provider: 'binance',
+        market: 'linear-usdt',
+        groupId: 'g',
+        order: 0,
+        addedAt: 1,
+      }],
+    });
+    expect(calls.every((call) => call.market === 'linear-usdt')).toBe(true);
+    expect(calls.every((call) => call.venue === 'binance')).toBe(true);
+  });
+
   it('asOf 是最后一根 bar 的开盘时间,不是取数时间', async () => {
     const { feed } = makeRuntime({ feed: makeFeed() });
     const source = createFeedQuoteSource({ feed, now: () => FRESH });

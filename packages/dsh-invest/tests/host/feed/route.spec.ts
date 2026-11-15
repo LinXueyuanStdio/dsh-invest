@@ -297,6 +297,25 @@ describe('handleBarsRoute:成功响应', () => {
     });
   });
 
+  it('GET /symbols 保留每行的市场键(多市场 venue 的目录不再丢轴)', async () => {
+    const feed: HostFeed = {
+      async bars() { throw new Error('不该读 K 线'); },
+      async symbols() {
+        return {
+          symbols: [
+            { ticker: 'linear-usdt:BTCUSDT', market: 'linear-usdt', description: 'BTC / USDT Perpetual', type: 'futures' },
+          ],
+          asOf: 1_700_000_000_000,
+        };
+      },
+    };
+    const { res } = await bars({ url: SYMBOLS_PATH }, feed);
+    expect(res.statusCode).toBe(200);
+    expect(json(res).symbols).toEqual([
+      { ticker: 'linear-usdt:BTCUSDT', market: 'linear-usdt', description: 'BTC / USDT Perpetual', type: 'futures' },
+    ]);
+  });
+
   it('GET /symbol?ticker=:200 带最小价格变动', async () => {
     const { handled, res } = await bars({
       url: `${ROUTE_PREFIX}/data/binance/symbol?ticker=BTCUSDT`,

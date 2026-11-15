@@ -11,7 +11,7 @@
  * @module dsh-invest-watchlist/client/components/add-symbol-dialog
  */
 
-import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import type { WatchlistQuote } from 'dsh-invest/client/service';
 import type { WatchlistApi, WatchlistScopeKind, WatchlistSourceInfo } from '../api.ts';
 import type { Translate } from '../i18n.ts';
@@ -23,6 +23,10 @@ import { parseManualInstrument } from '../manual.ts';
 interface CatalogEntry {
   readonly instrumentId: string;
   readonly venue: string;
+  /** 数据源 id:加入自选时随条目一起存下来,读取期不再按来源顺序猜。 */
+  readonly provider: string;
+  /** 规范市场键;宿主 `/symbols` 给出了才带。 */
+  readonly market?: string;
   readonly venueLabel: string;
   readonly sourceAssetClass?: string;
   readonly sourceMarketType?: string;
@@ -56,7 +60,12 @@ export interface AddSymbolDialogProps {
   readonly sourcesFailed?: boolean;
   /** 重新读 `/sources`(空态里的重试)。 */
   readonly onReloadSources?: () => Promise<unknown>;
-  readonly onAdd: (items: ReadonlyArray<{ instrumentId: string; groupId: string }>) => Promise<boolean>;
+  readonly onAdd: (items: ReadonlyArray<{
+    instrumentId: string;
+    provider?: string;
+    market?: string;
+    groupId: string;
+  }>) => Promise<boolean>;
   readonly onClose: () => void;
 }
 
@@ -121,7 +130,7 @@ function matchesAssetTab(tab: string, assetClass: string | undefined): boolean {
 function entryOf(
   source: WatchlistSourceInfo,
   locale: string | undefined,
-  row: { readonly ticker: string; readonly description?: string },
+  row: { readonly ticker: string; readonly market?: string; readonly description?: string },
 ): CatalogEntry {
   const description = row.description?.trim() ?? '';
   const paired = description.includes('/');
@@ -130,6 +139,8 @@ function entryOf(
   return {
     instrumentId: `${source.id}:${row.ticker}`,
     venue: source.id,
+    provider: source.id,
+    ...(row.market === undefined ? {} : { market: row.market }),
     venueLabel: sourceLabelOf(source, locale),
     ...(source.assetClass === undefined ? {} : { sourceAssetClass: source.assetClass }),
     ...(source.marketType === undefined ? {} : { sourceMarketType: source.marketType }),
@@ -183,6 +194,13 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
     const catalogSources = props.sources!.filter(
       (source) => source.venue?.capabilities?.enumerate === true,
     );
+    /*
+     * 按数据源声明的 `order` 取目录,而不是 `/sources` 的注册顺序:同一只票在多个
+     * 源都有(`BTCUSDT` 在 Binance 与 Coinbase 都有),「首个条目」是加入自选时
+     * 的默认选项。注册顺序由插件加载先后决定,不该决定用户点到哪个交易所。
+     */
+    catalogSources.sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER)
+      || a.id.localeCompare(b.id));
     /*
      * 目录从**宿主**取:前端不直连交易所(代理、gzip、24 小时目录缓存与计量都在
      * 宿主那一侧;浏览器直连还会把 IP 暴露给交易所)。
@@ -244,12 +262,28 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
   const focusedSymbol = filtered.find((one) => one.base === focused) ?? filtered[0];
   const venueRows = focusedSymbol?.entries ?? [];
 
+  /**
+   * 一行(按 base 聚合)的代表条目。
+   *
+   * 用户输入了完整 ticker 时,精确命中的条目优先:`BTCUSDT` 是 Binance 的现货写法,
+   * 而 Coinbase 的目录里只有 `BTC/USDT`。两者 base 相同,不能让「来源注册顺序」
+   * 把用户点到的行换成另一个交易所。
+   */
+  const primaryOf = useCallback((symbol: CatalogSymbol): CatalogEntry | undefined => {
+    const needle = query.trim().toUpperCase();
+    if (needle !== '') {
+      const exact = symbol.entries.find((entry) => entry.ticker.toUpperCase() === needle);
+      if (exact !== undefined) return exact;
+    }
+    return symbol.entries[0];
+  }, [query]);
+
   const quoteOf = (instrumentId: string): WatchlistQuote | undefined =>
     quotes.get(instrumentId) ?? props.quotes.get(instrumentId);
 
   useEffect(() => {
     const ids = filtered.slice(0, 10)
-      .map((symbol) => symbol.entries[0]?.instrumentId)
+      .map((symbol) => primaryOf(symbol)?.instrumentId)
       .filter((id): id is string => id !== undefined);
     const missing = ids.filter((id) => !requested.current.has(id) && quoteOf(id) === undefined);
     if (missing.length === 0) return;
@@ -262,7 +296,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
         return next;
       });
     });
-  }, [filtered, props.api, props.quotes, props.scope]);
+  }, [filtered, props.api, props.quotes, props.scope, primaryOf]);
 
   useEffect(() => {
     const ids = venueRows
@@ -295,8 +329,9 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
         next.delete(chosen.instrumentId);
         return next;
       });
-    } else if (symbol.entries[0] !== undefined) {
-      toggle(symbol.entries[0].instrumentId);
+    } else {
+      const primary = primaryOf(symbol);
+      if (primary !== undefined) toggle(primary.instrumentId);
     }
   };
 
@@ -329,7 +364,16 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
   };
   const submit = async (): Promise<void> => {
     if (count === 0 || props.groupId === undefined) return;
-    const ok = await props.onAdd([...selected].map((instrumentId) => ({ instrumentId, groupId: props.groupId! })));
+    const byId = new Map(catalog.map((entry) => [entry.instrumentId, entry]));
+    const ok = await props.onAdd([...selected].map((instrumentId) => {
+      const entry = byId.get(instrumentId);
+      return {
+        instrumentId,
+        ...(entry === undefined ? {} : { provider: entry.provider }),
+        ...(entry?.market === undefined ? {} : { market: entry.market }),
+        groupId: props.groupId!,
+      };
+    }));
     if (ok) props.onClose();
   };
 
@@ -359,7 +403,11 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
       setManualError(t('add.manualNoGroup'));
       return;
     }
-    const ok = await props.onAdd([{ instrumentId: parsed.instrumentId, groupId: props.groupId }]);
+    const ok = await props.onAdd([{
+      instrumentId: parsed.instrumentId,
+      provider: parsed.instrumentId.slice(0, parsed.instrumentId.indexOf(':')),
+      groupId: props.groupId,
+    }]);
     if (!ok) {
       setManualError(t('add.manualFailed'));
       return;
@@ -489,7 +537,8 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
             ) : filtered.length === 0 ? (
               <p className="dsh-invest-watchlist-add-empty">{t('add.empty')}</p>
             ) : filtered.slice(0, expanded || query.trim() !== '' ? 40 : 3).map((symbol) => {
-              const primary = symbol.entries[0]!;
+              const primary = primaryOf(symbol);
+              if (primary === undefined) return null;
               const quote = quoteOf(primary.instrumentId);
               const checked = symbol.entries.some((entry) => selected.has(entry.instrumentId));
               return (
@@ -538,7 +587,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
                   <AssetMark base={focusedSymbol.base} size={44} />
                   <span>
                     <strong>{focusedSymbol.base}</strong>
-                    <small>{focusedSymbol.name ?? focusedSymbol.entries[0]?.venueLabel ?? ''}</small>
+                    <small>{focusedSymbol.name ?? primaryOf(focusedSymbol)?.venueLabel ?? ''}</small>
                   </span>
                 </header>
                 <div className="dsh-invest-watchlist-add-detail-meta">
@@ -600,7 +649,17 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
   );
 }
 
-/** 目录行没有市场类型字段;现货/永续筛选只能按数据源投影判断。 */
+/**
+ * 目录行的市场类型。
+ *
+ * 优先用宿主 `/symbols` 给的行级 `market` 键:同一 venue 的现货与永续共用 ticker 时,
+ * venue 级的 `marketType` 会把永续行算成现货。旧宿主没有这一轴时才退回投影字段。
+ */
 function marketOfEntry(entry: CatalogEntry): 'spot' | 'perp' {
+  const key = entry.market;
+  if (key !== undefined) {
+    if (key === 'spot' || key === 'margin') return 'spot';
+    if (key === 'perp' || /^(?:linear|inverse|future|option)-/.test(key)) return 'perp';
+  }
   return entry.sourceMarketType === 'perp' ? 'perp' : 'spot';
 }

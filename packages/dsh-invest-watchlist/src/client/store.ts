@@ -62,6 +62,10 @@ export interface WatchlistStoreOptions {
 /** 新增一条 membership 的入参。 */
 export interface WatchlistAdditionInput {
   readonly instrumentId: string;
+  /** 行情来源 id:从目录里选出来时带上,读取期不再猜。 */
+  readonly provider?: string;
+  /** 规范市场键(`spot` / `linear-usdt` / …):同上。 */
+  readonly market?: string;
   readonly groupId: string;
   readonly note?: string;
   readonly tags?: readonly string[];

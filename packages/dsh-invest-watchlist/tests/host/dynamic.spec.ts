@@ -107,7 +107,7 @@ describe('动态写入', () => {
       lastStatus: 'ok', sources: ['binance'],
     });
     expect(ops[0]?.patch.items).toEqual([
-      expect.objectContaining({ instrumentId: 'binance:BTCUSDT', origin: 'dynamic', groupId: result.groupId }),
+      expect.objectContaining({ instrumentId: 'binance:BTCUSDT', provider: 'binance', origin: 'dynamic', groupId: result.groupId }),
     ]);
   });
 
@@ -206,7 +206,10 @@ describe('辅助', () => {
     };
     const next = replaceGroupItems(doc, 'g2', ['binance:SOLUSDT'], 10);
     expect(next.find((item) => item.id === 'a')).toBeDefined();
-    expect(next.find((item) => item.groupId === 'g2')?.instrumentId).toBe('binance:SOLUSDT');
+    expect(next.find((item) => item.groupId === 'g2')).toMatchObject({
+      instrumentId: 'binance:SOLUSDT',
+      provider: 'binance',
+    });
   });
 
   it('dynamicGroupId 每次都不同', () => {

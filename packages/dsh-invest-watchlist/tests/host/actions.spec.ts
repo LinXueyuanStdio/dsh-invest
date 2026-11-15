@@ -99,6 +99,25 @@ describe('watchlist.list', () => {
     expect(page.items[0]?.id).toBe('i-10');
   });
 
+  it('条目带出 provider/market:模型能看见这条记录从哪个源、哪个市场来', async () => {
+    const document: WatchlistDocument = {
+      ...documentOf(1),
+      items: [{
+        id: 'i-btc',
+        instrumentId: 'binance:linear-usdt:BTCUSDT' as never,
+        provider: 'binance',
+        market: 'linear-usdt',
+        groupId: 'g',
+        order: 0,
+        addedAt: 1,
+      }],
+    };
+    const { service } = fakeService(document);
+    const action = actionOf(createWatchlistActions(service), 'watchlist.list');
+    const page = await action.run({}) as { items: Array<Record<string, unknown>> };
+    expect(page.items[0]).toMatchObject({ provider: 'binance', market: 'linear-usdt' });
+  });
+
   it('参数不合法抛 bad-args;读取失败是业务拒绝', async () => {
     const { service } = fakeService();
     const action = actionOf(createWatchlistActions(service), 'watchlist.list');
@@ -122,11 +141,26 @@ describe('写动作', () => {
     await expect(action.run({ items: 'x', baseRevision: 0 })).rejects.toMatchObject({ code: 'bad-args' });
     const result = await action.run({
       baseRevision: 3,
-      items: [{ instrumentId: 'cn:1', groupId: 'g', note: 'n', tags: ['a'] }],
+      items: [{
+        instrumentId: 'binance:linear-usdt:BTCUSDT',
+        provider: 'binance',
+        market: 'linear-usdt',
+        groupId: 'g',
+        note: 'n',
+        tags: ['a'],
+      }],
     });
     expect(result).toEqual({ revision: 4 });
     expect(commits[0]?.baseRevision).toBe(3);
-    expect(commits[0]?.ops[0]).toMatchObject({ kind: 'add', items: [{ instrumentId: 'cn:1', groupId: 'g' }] });
+    expect(commits[0]?.ops[0]).toMatchObject({
+      kind: 'add',
+      items: [{
+        instrumentId: 'binance:linear-usdt:BTCUSDT',
+        provider: 'binance',
+        market: 'linear-usdt',
+        groupId: 'g',
+      }],
+    });
   });
 
   it('add:stale-revision 抛错并带上当前 revision', async () => {

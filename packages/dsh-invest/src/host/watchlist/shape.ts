@@ -329,6 +329,12 @@ function parseItems(
         return { error: `items[${index}].tags 必须是字符串数组` };
       }
     }
+    if (entry.provider !== undefined && nonEmptyString(entry.provider) === undefined) {
+      return { error: `items[${index}].provider 必须是字符串` };
+    }
+    if (entry.market !== undefined && nonEmptyString(entry.market) === undefined) {
+      return { error: `items[${index}].market 必须是字符串` };
+    }
     if (entry.origin !== undefined && entry.origin !== 'manual' && entry.origin !== 'dynamic') {
       return { error: `items[${index}].origin 必须是 manual 或 dynamic` };
     }
@@ -347,6 +353,8 @@ function parseItems(
       ...(entry.pinned === undefined ? {} : { pinned: entry.pinned }),
       ...(entry.note === undefined ? {} : { note: entry.note }),
       ...(entry.tags === undefined ? {} : { tags: entry.tags as readonly string[] }),
+      ...(entry.provider === undefined ? {} : { provider: String(entry.provider).trim() }),
+      ...(entry.market === undefined ? {} : { market: String(entry.market).trim() }),
       ...(entry.origin === undefined ? {} : { origin: entry.origin as 'manual' | 'dynamic' }),
       addedAt,
     });

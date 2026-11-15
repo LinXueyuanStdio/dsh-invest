@@ -43,8 +43,10 @@ export type VenueMetaLookup = ReadonlyMap<string, VenueMeta>;
 /** 资产类别(与表格筛选、分组菜单共用同一套判据)。 */
 export type AssetClass = 'crypto' | 'stocks' | 'fx';
 
-/** 标的的 venue(身份里的前缀)。 */
+/** 标的的 venue(条目加入时记下的 provider;旧文档回落到身份前缀)。 */
 export function venueOf(item: WatchlistItem): string {
+  const provider = item.provider?.trim() ?? '';
+  if (provider !== '') return provider;
   const value = String(item.instrumentId);
   const index = value.indexOf(':');
   return index > 0 ? value.slice(0, index) : value;
@@ -58,8 +60,14 @@ export function assetOf(item: WatchlistItem, venues?: VenueMetaLookup): AssetCla
   return 'stocks';
 }
 
-/** 标的市场类型:由数据源投影的 `marketType` 决定;只有 perp 是衍生品。 */
+/** 标的市场类型:条目记下的市场键优先,其次由数据源投影的 `marketType` 决定。 */
 export function marketOf(item: WatchlistItem, venues?: VenueMetaLookup): 'spot' | 'perp' {
+  const key = item.market?.trim() ?? '';
+  if (key !== '') {
+    // 规范市场键(`spot` / `linear-usdt` / `inverse-usdt` / …):只有合约家族是永续。
+    if (key === 'spot' || key === 'margin') return 'spot';
+    if (key === 'perp' || /^(?:linear|inverse|future|option)-/.test(key)) return 'perp';
+  }
   return venues?.get(venueOf(item))?.marketType === 'perp' ? 'perp' : 'spot';
 }
 
