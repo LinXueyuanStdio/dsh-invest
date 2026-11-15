@@ -7,6 +7,12 @@
 
 ### Added
 
+- **自选条目记录 provider 与市场键**：`WatchlistItem` / `WatchlistAddition` 新增可选
+  `provider`（行情来源 id）与 `market`（规范市场键，如 `spot` / `linear-usdt`），
+  由添加时从数据源目录带出并落进 `watchlist.json`。`/data/:venue/symbols` 的行也
+  恢复输出 `market`（此前投影出的市场轴在 wire 上被剥掉），`watchlist.list` /
+  `watchlist.add` 同步透传这两个字段。读取行情时优先用条目记下的身份，多市场 venue
+  不必再从 ticker 猜市场；旧文档没有这两个字段时仍按 `instrumentId` 前缀兜底。
 - **一级导航组（图表 / 自选 / 策略）**：投资 tab 里新增常驻导航，页面从「一个页面
   一个 tab」改为「一个投资 tab + 三个一级页面」，点导航即切页，不再开出第二个
   DSH tab。宽面板（>720px，含全屏侧栏）固定在左上角、竖排、图标在上文字在下；
@@ -14,6 +20,13 @@
   不用视口断点。导航组通过新增的 `ctx.invest.nav` 注册面开放给插件：条目带
   `{ id, title, icon, order, component }`，`id` 同时是 `ui.ensure` 的路径；
   自选页由 `dsh-invest-watchlist` 注册，核心注册图表与策略。
+- **自定义导航（长按）**：长按任意一级导航按钮（桌面也支持右键 / Shift+F10）打开
+  自定义弹窗，列出全部页面卡片（图标 / 标题 / 说明 / 勾选 / 拖拽手柄），可勾选显隐、
+  拖动排序；宽面板从左侧滑出 left sheet，窄面板从底部滑出 bottom sheet。整份偏好存
+  在全局 `<home>/.dsh-invest/preferences.sqlite` 的 `nav_preferences` 表（`page_id`
+  主键、`position` / `visible` / `updated_at`，`PRAGMA user_version` 即 schema 版本），
+  通过 `GET|PUT /dsh-invest/nav-preferences` 读写；插件只注册默认顺序与文案，用户
+  的选择优先，全部隐藏时 fail open 到全部显示。
 - **图表页适配手机**：Vela 改用 `layoutMode: 'auto'` —— 容器 <640px 或粗指针
   <920px 时切成 mobile chrome（底栏替代 topbar、选择器全屏、菜单变 bottom
   drawer），布局/回放入口留在底栏，截图/面板/样式收进「更多」。图表标签条在

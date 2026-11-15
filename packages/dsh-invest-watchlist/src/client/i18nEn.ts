@@ -9,6 +9,7 @@ import type { DictKey } from './i18nZh.ts';
 export const DICT_EN = {
   'tab.title': 'Watchlist',
   'nav.title': 'Watchlist',
+  'nav.description': 'Watchlist groups and quotes',
   'window.title': 'Watchlist',
 
   'surface.loading': 'Loading watchlist…',

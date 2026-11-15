@@ -53,6 +53,11 @@ export interface InvestNavEntry {
   readonly title: string | (() => string);
   /** 排序；升序。平手保持注册顺序（与宿主的 panellist 同一条）。 */
   readonly order?: number;
+  /**
+   * 一句话说明。自定义导航弹窗里的卡片显示它；导航按钮本身不显示。
+   * 写成 thunk 才会跟随语言。
+   */
+  readonly description?: string | (() => string);
   /** 图标工厂。按 18px 设计，宿主给什么尺寸就用什么尺寸。 */
   readonly icon?: (size: number) => ReactNode;
   /** 页面本体。切到这一项时由页面壳渲染。 */

@@ -10,6 +10,7 @@
 export const DICT_ZH = {
   'tab.title': '自选',
   'nav.title': '自选',
+  'nav.description': '自选分组与行情表',
   'window.title': '自选',
 
   'surface.loading': '正在加载自选…',

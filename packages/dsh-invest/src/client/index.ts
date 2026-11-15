@@ -148,6 +148,7 @@ export function apply(ctx: ClientCtx): void {
       id: 'chart',
       order: 10,
       title: () => translateWith(localeSource, NAMESPACE, 'nav.chart'),
+      description: () => translateWith(localeSource, NAMESPACE, 'nav.chartDescription'),
       icon: (size) => createElement(CandlestickChart, { size, strokeWidth: 1.8, 'aria-hidden': true }),
       component: ChartTabsPage,
     });
@@ -155,6 +156,7 @@ export function apply(ctx: ClientCtx): void {
       id: 'strategy',
       order: 30,
       title: () => translateWith(localeSource, NAMESPACE, 'nav.strategy'),
+      description: () => translateWith(localeSource, NAMESPACE, 'nav.strategyDescription'),
       icon: (size) => createElement(Wallet, { size, strokeWidth: 1.8, 'aria-hidden': true }),
       component: TradingWorkspacePage,
     });

@@ -224,6 +224,7 @@ const CSS = `
  * data-layout)翻成底部横排。同一份 DOM 两档共用,切宽度不 remount 页面。
  */
 .dsh-invest-app {
+  position: relative;
   display: flex;
   flex: 1 1 auto;
   flex-direction: row;
@@ -338,6 +339,338 @@ const CSS = `
 
 .dsh-invest-app[data-layout="bottom"] .dsh-invest-app-body {
   order: 1;
+}
+
+/* ---------- 自定义导航弹层（底部 bottom sheet / 左侧 left sheet） ---------- */
+
+.dsh-invest-nav-editor-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 80;
+  background: rgba(17, 20, 26, 0.32);
+  animation: dsh-invest-scrim-in 160ms ease-out;
+}
+
+.dsh-invest-nav-editor-sheet {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 81;
+  display: flex;
+  flex-direction: column;
+  width: min(380px, 88%);
+  box-sizing: border-box;
+  border-right: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
+  border-radius: 0 14px 14px 0;
+  background: var(--dsw-alias-bg-layer-1, #fff);
+  box-shadow: var(--dsw-shadow-l, 0 12px 32px rgba(0, 0, 0, 0.28));
+  color: var(--dsw-alias-label-primary, inherit);
+  animation: dsh-invest-sheet-left-in 200ms cubic-bezier(0.22, 0.8, 0.3, 1);
+}
+
+.dsh-invest-nav-editor-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding: 14px 16px 6px;
+}
+
+.dsh-invest-nav-editor-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+  outline: none;
+}
+
+.dsh-invest-nav-editor-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  cursor: pointer;
+}
+
+.dsh-invest-nav-editor-hint {
+  flex: none;
+  margin: 0;
+  padding: 0 16px 10px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.dsh-invest-nav-editor-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  margin: 0 16px 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.1));
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.dsh-invest-nav-editor-retry {
+  flex: none;
+  margin-left: auto;
+  padding: 3px 8px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.dsh-invest-nav-editor-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0 12px 10px;
+  overflow-y: auto;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dsh-invest-nav-editor-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.dsh-invest-nav-editor-handle {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  cursor: grab;
+  touch-action: none;
+}
+
+.dsh-invest-nav-editor-handle:active {
+  cursor: grabbing;
+}
+
+.dsh-invest-nav-editor-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+  box-sizing: border-box;
+}
+
+.dsh-invest-nav-editor-row[data-visible="false"] .dsh-invest-nav-editor-card {
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.06));
+}
+
+.dsh-invest-nav-editor-row[data-visible="false"] .dsh-invest-nav-editor-icon,
+.dsh-invest-nav-editor-row[data-visible="false"] .dsh-invest-nav-editor-name {
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-nav-editor-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.12));
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-nav-editor-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.dsh-invest-nav-editor-name {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-nav-editor-description {
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 11.5px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-nav-editor-toggle {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--dsw-alias-brand-primary, #2962ff);
+  cursor: pointer;
+}
+
+.dsh-invest-nav-editor-alert {
+  flex: none;
+  margin: 0;
+  padding: 6px 16px 8px;
+  color: var(--dsw-alias-state-error-primary, #d4380d);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.dsh-invest-nav-editor-foot {
+  display: flex;
+  gap: 8px;
+  flex: none;
+  padding: 10px 16px max(10px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
+}
+
+.dsh-invest-nav-editor-action {
+  flex: 1 1 0;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.dsh-invest-nav-editor-cancel {
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  background: transparent;
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-nav-editor-save {
+  border: 1px solid transparent;
+  background: var(--dsw-alias-button-primary-fill, #2962ff);
+  color: var(--dsw-alias-label-primary-foreground, #fff);
+}
+
+.dsh-invest-nav-editor-save:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (hover: hover) {
+  .dsh-invest-nav-editor-close:hover,
+  .dsh-invest-nav-editor-handle:hover,
+  .dsh-invest-nav-editor-retry:hover {
+    background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.14));
+    color: var(--dsw-alias-label-primary, inherit);
+  }
+  .dsh-invest-nav-editor-cancel:hover {
+    background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.14));
+  }
+}
+
+.dsh-invest-nav-editor-close:focus-visible,
+.dsh-invest-nav-editor-handle:focus-visible,
+.dsh-invest-nav-editor-retry:focus-visible,
+.dsh-invest-nav-editor-toggle:focus-visible,
+.dsh-invest-nav-editor-cancel:focus-visible,
+.dsh-invest-nav-editor-save:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
+}
+
+/*
+ * 窄档：从底部往上出现。父元素上的 data-layout 是同一套测量结果，
+ * 这里只换几何与 keyframes —— 不按宽度分支渲染，也不 remount 列表。
+ */
+.dsh-invest-app[data-layout="bottom"] .dsh-invest-nav-editor-sheet {
+  top: auto;
+  right: 0;
+  width: auto;
+  max-height: min(78%, 560px);
+  border-right: 0;
+  border-top: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
+  border-radius: 14px 14px 0 0;
+  animation-name: dsh-invest-sheet-up-in;
+}
+
+@keyframes dsh-invest-sheet-left-in {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes dsh-invest-sheet-up-in {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes dsh-invest-scrim-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dsh-invest-nav-editor-scrim,
+  .dsh-invest-nav-editor-sheet {
+    animation: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .dsh-invest-nav-editor-close {
+    width: 40px;
+    height: 40px;
+  }
+  .dsh-invest-nav-editor-handle {
+    width: 40px;
+    height: 48px;
+  }
+  .dsh-invest-nav-editor-toggle {
+    width: 22px;
+    height: 22px;
+  }
+  .dsh-invest-nav-editor-cancel,
+  .dsh-invest-nav-editor-save {
+    min-height: 40px;
+  }
 }
 
 /* 只读不是错误:用提示色而不是错误色,且放在页面外面(页面自己可能整块滚走)。 */

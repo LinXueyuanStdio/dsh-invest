@@ -123,6 +123,27 @@ describe('STYLE_TEXT', () => {
     expect(STYLE_TEXT).not.toMatch(/\.dsh-invest-nav-label \{[^}]*display:\s*none/);
   });
 
+  test('自定义导航弹层:宽档从左往右、窄档从下往上，reduced-motion 关闭动画', () => {
+    expect(STYLE_TEXT).toMatch(
+      /\.dsh-invest-nav-editor-sheet \{[\s\S]*?animation: dsh-invest-sheet-left-in/,
+    );
+    expect(STYLE_TEXT).toMatch(
+      /\.dsh-invest-app\[data-layout="bottom"\] \.dsh-invest-nav-editor-sheet \{[\s\S]*?animation-name: dsh-invest-sheet-up-in/,
+    );
+    expect(STYLE_TEXT).toContain('@keyframes dsh-invest-sheet-up-in');
+    expect(STYLE_TEXT).toContain('@keyframes dsh-invest-sheet-left-in');
+    expect(STYLE_TEXT).toMatch(
+      /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?animation: none/,
+    );
+    // 窄档是底部 sheet:贴底、圆角在上方；宽档是左侧 sheet:贴左、圆角在右侧。
+    expect(STYLE_TEXT).toMatch(
+      /\.dsh-invest-app\[data-layout="bottom"\] \.dsh-invest-nav-editor-sheet \{[\s\S]*?border-radius: 14px 14px 0 0/,
+    );
+    expect(STYLE_TEXT).toMatch(
+      /\.dsh-invest-nav-editor-sheet \{[\s\S]*?border-radius: 0 14px 14px 0/,
+    );
+  });
+
   test('窄对话框切成两级页面:列表与内容同一时间只画一个', () => {
     // 342px 的卡片里留 148px 侧栏,正文会被折成竖条;窄容器里改成列表 → 内容。
     expect(STYLE_TEXT).toContain('@container dsh-invest-dialog (max-width: 560px)');

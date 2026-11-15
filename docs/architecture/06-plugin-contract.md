@@ -351,8 +351,9 @@ import type { InvestNavPageProps } from 'dsh-invest/client/service'
 // apply 里，等服务面到达之后：
 const off = ctx.invest.nav.register({
   id: 'watchlist',                 // 同时是 ui.ensure 的 path,必须稳定可读
-  order: 20,                       // 升序;平手保持注册顺序
+  order: 20,                       // 默认顺序;用户可以在自定义弹窗里改
   title: () => t('nav.title'),     // thunk 才会跟随语言
+  description: () => t('nav.description'), // 自定义弹窗卡片上的一句话
   icon: (size) => createElement(ListChecks, { size }),
   component: ({ t, locale, sessionId, workspace }: InvestNavPageProps) => el,
 })
@@ -368,6 +369,10 @@ const off = ctx.invest.nav.register({
   页面，不要因此让整个插件失败。
 - **页面的会话/工作区由宿主传入。** `InvestNavPageProps` 里的 `sessionId`/`workspace`
   已经在 tab 根解析过；页面不要再自己读 `useSession`，那条路在非 tab 挂载点上没有。
+- **顺序与显隐是用户偏好，插件只给默认值。** 长按导航按钮打开自定义弹窗，用户可
+  勾选显隐、拖拽排序；整份偏好存在全局 `preferences.sqlite` 的 `nav_preferences` 表
+  （见 [12 §7](./12-user-data.md#7--nav_preferences一级导航的顺序与显隐)）。`order` 只
+  决定「用户没改过时」的顺序；新页面默认显示并追加在已保存项之后。
 
 布局：面板宽（>720px）时导航固定在左上角、竖排、图标在上文字在下；窄面板或矮面板
 （手机横屏）翻成底部横排、每项均分宽度。判据跟随**面板自身尺寸**（`ResizeObserver`
