@@ -311,9 +311,9 @@ describe('规范化与配置', () => {
   it('baseUrl 只接受 http(s),去掉尾斜杠与查询', () => {
     expect(normalizeBaseUrl('http://localhost:3000/')).toBe('http://localhost:3000');
     expect(normalizeBaseUrl('https://viben.example/base?x=1')).toBe('https://viben.example/base');
-    expect(normalizeBaseUrl('ftp://nope')).toBe('http://localhost:3000');
-    expect(normalizeBaseUrl('nonsense')).toBe('http://localhost:3000');
-    expect(normalizeBaseUrl(undefined)).toBe('http://localhost:3000');
+    expect(normalizeBaseUrl('ftp://nope')).toBe('https://viben.linxueyuan.online');
+    expect(normalizeBaseUrl('nonsense')).toBe('https://viben.linxueyuan.online');
+    expect(normalizeBaseUrl(undefined)).toBe('https://viben.linxueyuan.online');
     expect(readConfig({ baseUrl: ' https://v.test/ ' }).baseUrl).toBe('https://v.test');
   });
 });

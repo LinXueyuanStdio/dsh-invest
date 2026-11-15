@@ -11,8 +11,8 @@ export const LOG_PREFIX = '[dsh-invest-provider-viben]';
  */
 export const ROUTE_PREFIX = '/dsh-invest-viben';
 
-/** 没有配置 `baseUrl` 时的默认值(本地起的 viben web)。 */
-export const DEFAULT_BASE_URL = 'http://localhost:3000';
+/** 没有配置 `baseUrl` 时的默认值(线上 Viben 社区)。 */
+export const DEFAULT_BASE_URL = 'https://viben.linxueyuan.online';
 
 /** 一页动态的条数(上游上限 50)。 */
 export const DEFAULT_PAGE_SIZE = 20;
