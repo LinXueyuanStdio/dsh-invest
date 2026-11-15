@@ -81,6 +81,18 @@ describe('样式表', () => {
     expect(WATCHLIST_CSS).not.toMatch(/\.dsh-invest-watchlist-root\.is-candle-colors[\s,{]/);
   });
 
+  it('主从布局:左列表 + 可拖分隔条 + 右详情,分隔条抓得住', () => {
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-content\.is-split \{[^}]*gap: 0;/);
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-main\.is-split \{[^}]*flex: 0 0 auto;/);
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-splitter \{[^}]*width: 10px;[^}]*cursor: col-resize;[^}]*touch-action: none;/);
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-splitter::after \{[^}]*width: 2px;/);
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-detail-pane \{[^}]*flex: 1 1 0;[^}]*min-width: 0;[^}]*border-left: 1px solid var\(--wl-border\)/);
+    // 窄屏整页详情:外层吃满高度,底部导航留给核心页面壳。
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-detail-full \{[^}]*flex: 1 1 auto;[^}]*flex-direction: column;/);
+    // 分隔条聚焦时要有可见环,键盘也能调宽。
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-splitter:focus-visible \{[^}]*outline: 2px solid var\(--wl-accent\)/);
+  });
+
   it('菜单自带字号:13px,紧凑 12px(portal 后继承不到面板根)', () => {
     const menuRules = [...WATCHLIST_CSS.matchAll(/(?:^|\n)\.dsh-invest-watchlist-menu\s*\{([^}]*)\}/g)];
     expect(menuRules.length).toBeGreaterThan(0);

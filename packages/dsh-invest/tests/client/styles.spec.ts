@@ -164,6 +164,21 @@ describe('STYLE_TEXT', () => {
     );
   });
 
+  test('标的详情页:header 在滚动容器外,tab 条吸在它下沿', () => {
+    // 把 header 也放进滚动容器,它会和 tab 条一起被顶走,就没有「吸在 header 下边」了。
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-instrument-header \{[^}]*flex: none;/);
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-instrument-scroll \{[^}]*overflow: auto;/);
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-instrument-tabs \{[^}]*position: sticky;[^}]*top: 0;/);
+    // 背板必须不透明:否则正文会从 tab 缝里透出来。
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-instrument-tabs \{[^}]*background: var\(--dsw-alias-bg-base/);
+    // 页面自己是命名的查询容器,窄栏档用同一个名字。
+    expect(STYLE_TEXT).toContain('container: dsh-invest-instrument / inline-size');
+    expect(STYLE_TEXT).toContain('@container dsh-invest-instrument (max-width: 460px)');
+    // 触控目标 40px,不靠悬停揭示搜索/返回/切标的。
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-instrument-icon-button,\s*\.dsh-invest-instrument-arrow \{[^}]*width: 40px;[^}]*height: 40px;/);
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-instrument-tab \{[^}]*min-height: 40px;/);
+  });
+
   test('根元素是查询容器', () => {
     expect(STYLE_TEXT).toContain('container: dsh-invest / inline-size');
   });
