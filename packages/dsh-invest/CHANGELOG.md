@@ -86,6 +86,15 @@
   整份读与 `marks` 略慢。旧版留下的 `<source>/<SYMBOL>/*.parquet` 不再使用，
   可手动删除；新库会从上游重新填充。
 
+### Fixed
+
+- **图表页底部交易面板的 6px 白带与 1px 溢出**：画布与面板之间不再留
+  `.dsh-invest-chart-root` 的 `gap`（接缝只由面板自己的 `border-top` 提供，状态行的下留白
+  改由它自己承担）。面板与表头改成 `box-sizing: border-box`，声明的高度就是量到的高度——以前
+  `height: 295` 实际占 296，`aria-valuenow`、拖动起点与 localStorage 里的记忆值都差 1px；
+  收起时表头还比栏高 1px，把侧栏 body 撑出 1px 滚动。收起高度改由表头决定（`height: auto`），
+  不再手写 36/48 两个魔数。
+
 ### Removed
 
 - **交易工作区右上角的「会话已挂载」徽标**已完全移除（连同它的圆点与样式）。策略是否挂在
