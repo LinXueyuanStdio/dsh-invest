@@ -801,7 +801,8 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
         return fail('not-covered', `venue ${resolution.venue.id} 没有快照能力`);
       }
       const parsed = parseInstrument(q.instrument);
-      const symbol = parsed?.symbol ?? q.instrument.trim();
+      // 与目录同一条规则：市场轴（`linear-usdt:`）不是快照里的 ticker 前缀。
+      const symbol = splitMarketPrefix(resolution.venue, parsed?.symbol ?? q.instrument.trim()).ticker;
       try {
         const snapshot = await feed.tickers(resolution.venue.id);
         const ticker = snapshot.tickers.find((one) => one.ticker === symbol);

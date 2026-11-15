@@ -137,8 +137,10 @@ describe('binanceManifests', () => {
     expect(main.facets.stream!.caps).toMatchObject({
       channels: ['bars'],
       markets: ['spot', 'linear-usdt'],
+      timeframes: ['1m', '5m', '15m', '30m', '60m', '4h', '1d', '1w', '1M'],
       unwatch: true,
     });
+    expect(testnet.facets.stream!.caps.timeframes).toEqual(['1m', '5m', '15m', '30m', '60m', '4h', '1d', '1w', '1M']);
     expect(binanceVelaOf('4h')).toBe('240');
   });
 

@@ -302,6 +302,9 @@ function mergedStream(): StreamFacet {
     caps: {
       channels: ['bars'],
       markets: [...READABLE_MARKETS],
+      // driver 只映射这 9 档；不声明的话 Hub 会接受 `2h`/`6h` 这类订阅，
+      // 但 connect 映射不出频道，订阅者只能永远等下一帧。
+      timeframes: sharedResolutions([SPOT_VENUE, FUTURES_VENUE]),
       unwatch: true,
       // 按 ticker 而不是 family:客户端订阅只带 venue 级 marketType，市场键前缀是它
       // 唯一能表达「USDⓈ-M」的信号。同一市场的 spec 才共享一条物理连接。
@@ -320,6 +323,7 @@ function testnetStream(): StreamFacet {
     caps: {
       channels: ['bars'],
       markets: [SPOT_MARKET],
+      timeframes: resolutionsOf(TESTNET_VENUE),
       unwatch: true,
       connKey: () => `${SOURCE_IDS.testnet}#public`,
     },

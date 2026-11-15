@@ -3459,6 +3459,16 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   disposers.push(() => {
     for (const stop of marketWatchStops.values()) stop();
     marketWatchStops.clear();
+    // 工作区级的 runtimes / 缓存也属于这次 apply:不关库，重挂后旧 sqlite 句柄会一直留着。
+    for (const runtime of tradingRuntimes.values()) {
+      try { runtime.dispose(); } catch { /* 已释放 */ }
+    }
+    tradingRuntimes.clear();
+    for (const cache of barsCaches.values()) {
+      try { cache.close?.(); } catch { /* 已关闭 */ }
+    }
+    barsCaches.clear();
+    exchangeServices.clear();
   });
   ctx.effect(() => () => {
     for (const dispose of disposers.reverse()) {

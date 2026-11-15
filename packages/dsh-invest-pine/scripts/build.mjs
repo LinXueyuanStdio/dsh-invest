@@ -54,7 +54,7 @@ if ((pkg.files ?? []).some((one) => one.endsWith('.map'))) {
 }
 
 // 核心只能是类型依赖:两个产物里都不该出现运行期的 dsh-invest(含副作用 import)。
-const CORE_IMPORT = /(?:from\s+|require\(\s*|import\s+)["']dsh-invest["']/;
+const CORE_IMPORT = /(?:from\s+|require\(\s*|import\s+)["']dsh-invest(?:\/[^"']*)?["']/;
 if (CORE_IMPORT.test(indexJs)) {
   problems.push('lib/index.js 运行期 import 了核心 —— 只允许 `import type`。');
 }

@@ -86,6 +86,31 @@ function marketOfRead(venue: Venue, ticker: string): MarketKey | undefined {
   return venue.defaultMarket;
 }
 
+/**
+ * 剥掉 ticker 前面的市场键，只认这个 venue 声明过的市场。
+ *
+ * 与 Router 的 `splitMarketPrefix` 同一条规则：`VENUE:linear-usdt:BTCUSDT` 的第二段
+ * 是市场轴，但 ccxt 的 `BTC/USDT:USDT` 也带冒号，不能按「冒号前是键」乱拆。
+ * @param venue - 候选 source。
+ * @param ticker - `VENUE:` 之后的 symbol。
+ * @returns 去掉已知市场前缀的 ticker 与那个市场键。
+ */
+function splitDeclaredMarket(venue: Venue, ticker: string): { readonly ticker: string; readonly market?: MarketKey } {
+  const colon = ticker.indexOf(':');
+  if (colon <= 0) return { ticker };
+  const head = ticker.slice(0, colon).trim().toLowerCase();
+  const rest = ticker.slice(colon + 1).trim();
+  if (head === '' || rest === '') return { ticker };
+  const declared = [
+    ...(venue.markets ?? []),
+    ...(venue.caps?.history?.markets ?? []),
+    ...(venue.caps?.snapshot?.markets ?? []),
+    ...(venue.caps?.catalog?.markets ?? []),
+  ];
+  const market = declared.find((key) => key.toLowerCase() === head);
+  return market === undefined ? { ticker } : { ticker: rest, market };
+}
+
 /** 这个 venue 能不能枚举标的。 */
 function enumerates(venue: Venue): boolean {
   return venue.symbols !== undefined
@@ -139,16 +164,21 @@ export function createInvestDirectory(
 
     resolveQuote(instrument) {
       const parsed = parseInstrument(instrument);
-      const ticker = parsed?.symbol ?? instrument.trim();
       const candidates = parsed === undefined
         ? allVenues()
         : allVenues().filter((venue) => venue.id === parsed.venue);
       const match = candidates.find((venue) => {
-        if (!(venue.accepts?.(ticker) ?? true)) return false;
+        /*
+         * `VENUE:linear-usdt:BTCUSDT` 的市场轴在 symbol 段里。先按该 venue 声明的
+         * 市场剥掉再问 `accepts` —— 否则多市场 venue 会拿带前缀的 ticker 去匹配，
+         * 答案永远是 false。只剥声明过的键，不猜 ccxt 的 `BTC/USDT:USDT`。
+         */
+        const split = splitDeclaredMarket(venue, parsed?.symbol ?? instrument.trim());
+        if (!(venue.accepts?.(split.ticker) ?? true)) return false;
         const caps = venue.caps as VenueCaps | undefined;
         // 没有 caps 的旧注册项只能按 accepts 认；有 caps 的 manifest 必须由能力表回答。
         if (caps === undefined) return true;
-        const market = marketOfRead(venue, ticker);
+        const market = split.market ?? marketOfRead(venue, split.ticker);
         return market !== undefined && supports(caps, { kind: 'snapshot', market });
       });
       return match === undefined ? { kind: 'no-venue' } : { kind: 'ok', venue: match };

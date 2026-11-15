@@ -58,6 +58,7 @@
   "files": [
     "lib/index.js",
     "lib/client.js",
+    "lib/identity.js",
     "lib/testing.js",
     "lib/**/*.d.ts",
     "locale/*.json",

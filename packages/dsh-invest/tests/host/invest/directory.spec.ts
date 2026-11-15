@@ -75,6 +75,22 @@ describe('InvestDirectory', () => {
     expect(directory.resolveQuote('600519')).toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'a' }) });
   });
 
+  it('resolveQuote：市场键前缀不是 ticker 的一部分', () => {
+    const registry = createTestSources();
+    registry.register(source('binance', {
+      ...venue('binance', ['D'], () => true),
+      markets: ['spot', 'linear-usdt'],
+      caps: {
+        snapshot: { markets: ['spot'] },
+        history: { markets: ['spot'], timeframes: ['1d'], pageSize: 100, adjust: ['none'] },
+      },
+    } as never));
+    const directory = createInvestDirectory(registry);
+    expect(directory.resolveQuote('binance:spot:BTCUSDT')).toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'binance' }) });
+    // snapshot 不覆盖 linear-usdt：能力表拒绝，而不是拿带前缀的 ticker 误判。
+    expect(directory.resolveQuote('binance:linear-usdt:BTCUSDT')).toEqual({ kind: 'no-venue' });
+  });
+
   it('resolveCatalog 只留能枚举的 venue，可按 id 过滤', () => {
     const registry = createTestSources();
     registry.register(source('a', venue('a', ['D'], () => true), true));

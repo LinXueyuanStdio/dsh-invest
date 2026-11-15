@@ -1,9 +1,10 @@
 /**
- * 旧 `/data/:venue/bars` → Router 的 unary 门面。
+ * 旧 `/data/:venue/*` → Router 的 unary 门面。
  *
  * 路径、查询串与**顶层**响应形状（`bars` / `asOf` / `stale`）都不变；变的是
- * 选源、错误码与数据来源：以前直接问 `HostFeed`，现在经 `InvestRouter.history`
- * （同一份 feed、同一份缓存，但多了身份解析与数据面码表）。
+ * 选源、错误码与数据来源：以前直接问 `HostFeed`，现在 `bars` 经
+ * `InvestRouter.history`，`symbols` / `tickers` / `symbolInfo` / `calendar` 经
+ * Router 的同名读方法（同一份 feed、同一份缓存，但多了身份解析与数据面码表）。
  *
  * 门面同时写一份 `{ ok, data: { venue, bars }, asOf, truncated? }` 信封：这是新的
  * 消费面，而旧客户端仍读顶层字段 —— 两条形状并存一个版本周期，好过让已装页面在
@@ -56,9 +57,10 @@ function instrumentOf(query: FeedQuery): string {
 }
 
 /**
- * 造一个「bars 走 Router、其余直通」的 HostFeed。
+ * 造一个所有读方法都转 Router 的 HostFeed 门面。
  * @param router - 已接好目录、feed 与 Hub 的 Router。
- * @param feed - 原 HostFeed（`symbols` / `tickers` / `calendar` 等仍走它）。
+ * @param feed - 原 HostFeed；只用于契约层不认识的旧周期回落（`tick` / `1q` / `1y`），
+ *   以及 `/data` 门面构造 Router 时的底层取数。
  * @returns 可交给 `handleBarsRoute` 的 HostFeed。
  */
 export function createRouterQueryFacade(router: InvestRouter, feed: HostFeed): HostFeed {

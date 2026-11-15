@@ -877,11 +877,11 @@ exchange.options["watchOrderBook"]["checksum"] = false”</em>（节选，<span 
 
 <h2 id="us"><span class="n">10</span>对 dsh-invest 意味着什么</h2>
 
-<p>我们已经有另一套更小的推送抽象，位于核心而不是 provider：</p>
+<p>迁移前我们已有另一套更小的推送抽象，位于核心而不是 provider；下表是<strong>历史基线</strong>（`market-stream` / `pool` / `streams` 已删除，当前实现见 §28.2 与 §29）：</p>
 
 <div class="table-scroll">
 <table>
-  <thead><tr><th></th><th>ccxt pro</th><th>dsh-invest（现状）</th></tr></thead>
+  <thead><tr><th></th><th>ccxt pro</th><th>dsh-invest（迁移前）</th></tr></thead>
   <tbody>
     <tr><td>接口单位</td><td><code>await watchX()</code>，一次一个更新</td><td><code>subscribe(query, onBar)</code> 回调 + <code>stop()</code>（<span class="ref">packages/dsh-invest/src/host/feed/live.ts:51-60</span>）</td></tr>
     <tr><td>协议描述在哪</td><td><code>ts/src/pro/&lt;id&gt;.ts</code></td><td><code>VenueStream { url(), subscribe?(), parse() }</code>（<span class="ref">src/host/feed/streams.ts:34-44</span>）</td></tr>
@@ -927,7 +927,7 @@ exchange.options["watchOrderBook"]["checksum"] = false”</em>（节选，<span 
   <code>watchX()</code> 一律 <code>NotSupported</code> —— 长尾接入不能假设「有 REST 就有 WS」。</p>
 </div>
 
-<p class="note">本节是 Part I 的历史起点：当时我们的推送契约还是 <code>VenueStream { url, subscribe, parse }</code>。
+<p class="note">本节是 Part I 的历史起点：当时我们的推送契约还是 <code>VenueStream { url, subscribe, parse }</code>，表内的 <code>market-stream.ts</code> / <code>pool.ts</code> / <code>streams.ts</code> 已随 Hub 落地删除。
 Part II 已把它换成 <code>stream</code> 切面的 <code>connKey() / connect()</code>（§16 / §21.2），
 「协议在插件、连接在核心」这条结论不变，变化的是边界画在哪。</p>
 
@@ -1036,6 +1036,8 @@ await exchange.close ();</code></pre>
 </div>
 
 <h2 id="overview"><span class="n">13</span>全局：三个平面、三步</h2>
+
+<div class="call"><b>代码块里的路径</b><p>Part II 各代码块标注的 <code>src/shared/data/*</code> / <code>src/host/data/*</code> 是设计期的<strong>建议路径</strong>；实际落地在 <code>src/shared/market/*</code>、<code>src/shared/invest/*</code>、<code>src/host/invest/{router,hub}</code>，没有 <code>src/shared/data</code> 或 <code>src/host/data</code> 目录。</p></div>
 
 <p>Part II 原来按「两个平面、五个部件」写。把注册面重新摆正之后，正确的分法是<strong>三步</strong>与<strong>三个平面</strong>：
 <strong>注册</strong>（一次性、原子）、<strong>投影</strong>（只读、纯数据）、<strong>执行</strong>（按需、带端口）。
@@ -1167,9 +1169,9 @@ await exchange.close ();</code></pre>
   注册面的完整形状（七个切面、V1–V8 校验、一致性套件）见 <a href="../mvp3/index.html">mvp3 §04–§06</a>。</p>
 </div>
 
-<h2 id="status-quo"><span class="n">14</span>现状：一份注册被拆成五处、三条路径、三份缓存</h2>
+<h2 id="status-quo"><span class="n">14</span>迁移前：一份注册被拆成五处、三条路径、三份缓存</h2>
 
-<p>先把今天真实存在的东西列全 —— 这是「全局观」的起点。数据层已经不是一个 WS 的问题，
+<p>先把迁移前真实存在的东西列全 —— 这是「全局观」的起点。数据层已经不是一个 WS 的问题，
 而是<strong>同一个身份被拆成五处、同一条数据在三个地方各有定义</strong>。</p>
 
 <p>同一个 Binance、同一个 BTCUSDT 永续，在五张表里叫五个名字：
@@ -1179,18 +1181,18 @@ await exchange.close ();</code></pre>
 其余三个是把切面提升成了身份。</p>
 
 <div class="call danger">
-  <b>最贵的一次漂移</b>
-  <p>Binance 适配器声明了 4 个 <code>executorIds</code>
+  <b>最贵的一次漂移（迁移前）</b>
+  <p>迁移前 Binance 适配器声明了 4 个 <code>executorIds</code>
   （<span class="ref">integrations/dsh-invest-provider-binance/src/host/binance-exchange.ts:290</span>），
   同一插件实际注册了 8 个执行器
   （<span class="ref">integrations/dsh-invest-provider-binance/src/index.ts:115-181</span>）：
   coinm 与 paper 注册了却没有任何账户入口。两份手写清单之间没有任何机制保证一致，
-  编译器和测试都不会发现。这就是「注册面被当成消费面」的代价。</p>
+  编译器和测试都不会发现。M5 后两边都从 <code>binanceExecutorIds()</code> 派生，不再有第二份清单；这里保留的是当时的代价。</p>
 </div>
 
 <p>更根本的问题不是「表多」，而是<strong>每张表既是插件的写入点，又是路由 / UI / 交易运行期的读取点</strong>：
-消费者得知道 5 个服务名、4 种键语法，以及它们之间「谁和谁对得上」。核心为此提供了 10 个宿主服务键、
-9 个几乎一样的 <code>provide*</code> 函数；11 个 provider 包各写一份 <code>register.ts</code>，合计 1491 行。</p>
+消费者得知道 5 个服务名、4 种键语法，以及它们之间「谁和谁对得上」。迁移前核心为此提供了 10 个宿主服务键、
+9 个几乎一样的 <code>provide*</code> 函数；11 个 provider 包各写一份 <code>register.ts</code>，合计 1491 行。M5 后这些已删除，见 §22。</p>
 
 <div class="table-scroll">
 <table>
@@ -2107,20 +2109,19 @@ export interface TradesSpec extends SeriesSpec { readonly limit?: number }</code
 <p>§14 说「ccxt 已经有一半答案，我们没用」。到 §21.4 为止，真正被 Part II 用上的其实只有
 <code>loadMarkets</code>、<code>fetchOHLCV</code>、四个 <code>watch*</code>、<code>fetchTicker</code>、
 <code>fetchFundingRate</code>、<code>createOrder</code> 这几项。其余能力不是「以后再补几个方法」——
-当前有三个契约没有位置：<code>Bar</code> 只装 OHLCV，<code>FrameKind</code> 只有六种，
-<code>Venue</code> 只有 bars/symbols/tickers/stream。于是 ccxt 的 funding history、OI、liquidation、
-option chain、greeks、status/time、currencies、fees、leverage tiers、position mode 全被挡在门外。</p>
+迁移前的契约有三个缺口：数据面只有 <code>FeedBar</code>（OHLCV），没有 <code>FrameKind</code>/<code>SeriesKind</code> 的载荷轴，<code>Venue</code> 也只有 bars/symbols/tickers，没有 manifest 的七个切面。于是 ccxt 的 funding history、OI、liquidation、
+option chain、greeks、status/time、currencies、fees、leverage tiers、position mode 全被挡在门外。下面是当时的诊断与 v2 建议。</p>
 
 <div class="table-scroll">
 <table class="fixed">
   <colgroup><col style="width:14%"><col style="width:42%"><col style="width:24%"><col style="width:20%"></colgroup>
   <thead><tr><th>能力组</th><th>ccxt 落点</th><th>Part II 现状</th><th>缺陷 / 修法</th></tr></thead>
   <tbody>
-    <tr><td>目录与合约元数据</td><td><code>loadMarkets()</code> / <code>markets</code>；<code>precision.price/amount</code>、<code>limits.amount/cost</code>、<code>contractSize</code>、<code>fees</code>、<code>active</code>、<code>expiry/strike/optionType</code>（<span class="ref">ts/src/base/types.ts:239-257</span>）</td><td><code>VenueSymbol</code> 只有 <code>ticker/description/type/mintick</code>；<code>InstrumentRef</code> 新加的 <code>contract</code> 没进目录</td><td>下单/风控拿不到数量精度、限额、合约乘数、手续费；补 <code>InstrumentMeta</code></td></tr>
+    <tr><td>目录与合约元数据</td><td><code>loadMarkets()</code> / <code>markets</code>；<code>precision.price/amount</code>、<code>limits.amount/cost</code>、<code>contractSize</code>、<code>fees</code>、<code>active</code>、<code>expiry/strike/optionType</code>（<span class="ref">ts/src/base/types.ts:239-257</span>）</td><td>当时 <code>VenueSymbol</code> 只有 <code>ticker/description/type/mintick</code>（现在还有 <code>market</code>/<code>clock</code>/<code>capabilities</code>）；<code>contract</code> 没进目录</td><td>下单/风控拿不到数量精度、限额、合约乘数、手续费；补 <code>InstrumentMeta</code></td></tr>
     <tr><td>OHLCV 分页</td><td><code>fetchOHLCV(symbol, tf, since, limit, params)</code>（<span class="ref">Exchange.ts:5551</span>）；<code>maxEntriesPerRequest</code> / <code>paginate</code>（<span class="ref">:8630-8637</span>）</td><td><code>DataQuery{from,to,limit}</code> + 固定 <code>maxLimit</code></td><td>表达不了 <code>until</code>、<code>pageSize</code>、<code>maxPages</code>、<code>price</code>、<code>timezone</code>；补 <code>PageRequest</code></td></tr>
-    <tr><td>逐笔 / 盘口</td><td><code>fetchTrades</code>（<span class="ref">:10108</span>）、<code>fetchOrderBook</code>（<span class="ref">:10116</span>）、<code>fetchOrderBooks</code>（<span class="ref">:7342</span>）</td><td><code>FrameKind</code> 有 <code>trades/orderbook</code>，但 <code>Venue</code> 没有对应的 REST 方法，只有 <code>stream</code></td><td>没有「历史逐笔 / 盘口快照」路径；Router 只能对实时流做合并</td></tr>
+    <tr><td>逐笔 / 盘口</td><td><code>fetchTrades</code>（<span class="ref">:10108</span>）、<code>fetchOrderBook</code>（<span class="ref">:10116</span>）、<code>fetchOrderBooks</code>（<span class="ref">:7342</span>）</td><td>当时没有 <code>FrameKind</code>；<code>Venue</code> 也没有 trades/orderbook 的 REST 方法，只有 stream</td><td>没有「历史逐笔 / 盘口快照」路径；Router 只能对实时流做合并</td></tr>
     <tr><td>资金费 / 持仓量 / 强平 / 多空比</td><td><code>fetchFundingRateHistory</code>（<span class="ref">:7539</span>）、<code>fetchOpenInterestHistory</code>（<span class="ref">:4024</span>）、<code>fetchLiquidations</code>（<span class="ref">:7485</span>）、<code>watchFundingRate</code></td><td>只有 <code>BarSource.funding</code> 单点；<code>DataKind</code> 只有四种 OHLCV 族</td><td>序列装不进 <code>Bar</code>；补 <code>SeriesKind</code> / <code>EventPoint</code></td></tr>
-    <tr><td>期权 / 希腊值</td><td><code>fetchOptionChain</code>（<span class="ref">:7497</span>）、<code>fetchGreeks</code>（<span class="ref">:7489</span>）、<code>fetchVolatilityHistory</code></td><td><code>FrameKind</code> 没有 optionChain/greeks；<code>InstrumentRef.contract</code> 有行权价但无载荷</td><td>期权只能当普通 bar；补 <code>SnapshotKind</code></td></tr>
+    <tr><td>期权 / 希腊值</td><td><code>fetchOptionChain</code>（<span class="ref">:7497</span>）、<code>fetchGreeks</code>（<span class="ref">:7489</span>）、<code>fetchVolatilityHistory</code></td><td>当时没有 optionChain/greeks 的载荷；<code>InstrumentRef.contract</code> 有行权价但无载荷</td><td>期权只能当普通 bar；补 <code>SnapshotKind</code></td></tr>
     <tr><td>状态 / 时间 / 币种 / 手续费 / 杠杆 / 持仓模式</td><td><code>fetchStatus</code>（<span class="ref">:7026</span>）、<code>fetchTime</code>（<span class="ref">:3798</span>）、<code>fetchCurrencies</code>（<span class="ref">:1558</span>）、<code>fetchTradingLimits</code>（<span class="ref">:3802</span>）、<code>fetchLeverageTiers</code>（<span class="ref">:3887</span>）、<code>fetchPositionMode</code>（<span class="ref">:7370</span>）、<code>fetchMarginMode</code>（<span class="ref">:3780</span>）</td><td>只有 <code>funding?: boolean</code>；没有执行/账户能力表</td><td>健康、时钟、精度、杠杆与下单校验都靠猜；补 <code>ExecutionCapabilities</code></td></tr>
     <tr><td>流的多标的 / 取消 / 缓存</td><td><code>watchTickers</code>（<span class="ref">:10220</span>）、<code>watchOHLCVForSymbols</code>（<span class="ref">:3748</span>）、<code>unWatchTicker</code>（<span class="ref">:3764</span>）、<code>newUpdates</code>、<code>options.ws.cost</code>（<span class="ref">pro/binance.ts:200-202</span>）</td><td><code>StreamChannel</code> 只有四种；<code>StreamSpec</code> 只有单标的；没有 <code>unwatch</code></td><td>多标的/私有流/取消语义没进契约；Part I 研究过，Part II 没用</td></tr>
     <tr><td>能力发现</td><td><code>has</code>（<span class="ref">:2802</span>）、<code>features</code>（<span class="ref">ts/src/binance.ts:1593</span>）、<code>options</code> / <code>urls</code> / <code>sandbox</code></td><td>切面的 <code>caps</code> 只到「周期 / 通道 / 方法」这类粗粒度，没有方法级 tri-state</td><td>答不了「这个 venue 的 <code>fetchFundingRateHistory</code> 在 <code>linear-usdt</code> 上支不支持」；补 <code>methods</code> 投影</td></tr>
@@ -2133,7 +2134,7 @@ option chain、greeks、status/time、currencies、fees、leverage tiers、posit
   <p><b>1. 能力表是手抄的，不是投影。</b>ccxt 的 <code>has</code> 是方法级的 tri-state，<code>features</code>
   还带每个方法的参数能力；切面的 <code>caps</code> 却只到「周期 / 通道 / 方法」的粗粒度，Router 问不出
   「这个市场支不支持 funding history」。</p>
-  <p><b>2. 数据模型以 OHLCV 为中心。</b><code>Bar</code> 只有 open/high/low/close/volume/amount/openInterest；
+  <p><b>2. 数据模型以 OHLCV 为中心。</b>当时的 <code>FeedBar</code> 只有 time/open/high/low/close/volume/quoteVolume；
   funding、OI、强平、多空比、期权链、greeks 都没有对应的 <code>Series</code>/<code>Event</code> 形状，
   只能被硬塞进 <code>Bar</code>，或者干脆不接。</p>
   <p><b>3. 分页、参数、限速、新鲜度被压扁。</b><code>DataQuery</code> 只有 from/to/limit；
@@ -2299,7 +2300,7 @@ export interface DataFrame&lt;K extends FrameKind = FrameKind&gt; {
 
 <h2 id="plugin"><span class="n">22</span>插件化：注册一次，三面投影</h2>
 
-<p>今天 11 个 provider 包各写一份 <code>shared/register.ts</code>，合计 <strong>1491 行</strong>；
+<p>迁移前 11 个 provider 包各写一份 <code>shared/register.ts</code>，合计 <strong>1491 行</strong>（M5 已删除）；
 每份都重复 <code>CtxLike</code> / <code>isRegistry</code> / <code>describeError</code> /
 <code>wire()</code>，再分别 <code>inject</code> 四五个服务键。这些代码没有一行是领域知识。
 新契约下 provider 只认识一个函数和一份 manifest，<strong>三面投影由核心算</strong>。</p>
@@ -2351,7 +2352,7 @@ export default class InvestMarketService extends TypertRemoteService {
 </div>
 
 <h3>22.0 M2 已实现的路由端点</h3>
-<p><code>GET /dsh-invest/router/catalog</code> 与 <code>GET /dsh-invest/router/history</code> 读合并视图，返回 <code>{ ok, data, asOf }</code> / <code>{ ok:false, code, message }</code>；<code>stale</code> 只做载荷标记。旧的 <code>/data/:venue/*</code> 保持；<code>/router/quote?instrument=</code> 也已接上（复用 <code>HostFeed.tickers</code>）。Remote 流暂缓（保留 <code>/dsh-invest/stream</code> 作为传输）；journal/snapshot 属后续版本。</p>
+<p><code>GET /dsh-invest/router/{catalog,history,query,quote,coverage}</code> 读合并视图，返回 <code>{ ok, data, asOf }</code> / <code>{ ok:false, code, message }</code>；<code>stale</code> 只做载荷标记。旧的 <code>/data/:venue/*</code> 保持，并全部转调 Router。Remote 流暂缓（保留 <code>/dsh-invest/stream</code> 作为传输）；journal/snapshot 属后续版本。</p>
 
 <h3>22.1 生命周期与半残状态</h3>
 <div class="table-scroll">
@@ -2372,11 +2373,11 @@ export default class InvestMarketService extends TypertRemoteService {
 
 <div class="call">
   <b>为什么不是「一个交易所写五份注册」</b>
-  <p>五份注册之间没有任何机制保证一致：Binance 适配器声明了 4 个 <code>executorIds</code>
+  <p>迁移前五份注册之间没有任何机制保证一致：Binance 适配器声明了 4 个 <code>executorIds</code>
   （<span class="ref">integrations/dsh-invest-provider-binance/src/host/binance-exchange.ts:290</span>），
   同一插件实际注册了 8 个执行器（<span class="ref">integrations/dsh-invest-provider-binance/src/index.ts:115-181</span>）——
   coinm 与 paper 注册了却没有任何账户入口。一份 manifest 才能在一次校验里说「它们属于同一个身份」；
-  注册失败也是整份失败，不会留下半残源。</p>
+  注册失败也是整份失败，不会留下半残源。M5 后适配器与执行器都走 <code>binanceExecutorIds()</code>，漂移已消除。</p>
 </div>
 
 <h2 id="migration"><span class="n">23</span>迁移：按能力切片，而不是按传输切片</h2>
@@ -2388,11 +2389,11 @@ export default class InvestMarketService extends TypertRemoteService {
 <table>
   <thead><tr><th>阶段</th><th>交付</th><th>兼容</th><th>验收</th></tr></thead>
   <tbody>
-    <tr><td><b>M0</b> 模型</td><td><code>shared/invest/{identity,manifest,ports}.ts</code> + <code>marketKey()</code> + 归一函数 + 错误码映射 + 一致性套件；纯函数</td><td>无运行时改动</td><td>旧 <code>VENUE:TICKER</code> / <code>VenueLakeMap</code> / 契约周期三者对同一标的得到同一个 <code>SeriesKey</code></td></tr>
-    <tr><td><b>M1</b> 注册面</td><td><code>ctx.invest.provideVenues(manifests)</code>；核心内部的四张旧表退成「读穿 <code>ctx.invest</code> 投影的适配器」，对外接口不变；已迁 sse / szse / tencent / eastmoney / binance（含 stream）/ fmp / longbridge / ccxt curated 5 + 可表达长尾（Hyperliquid 含 stream）；ccxt 已无 OHLCV 的交易所也以 catalog-only manifest 注册，无法落成 marketKey 的类型直接不注册（不再回退旧表）；<code>snapshot</code> 切面已落地（binance 先接，经旧 <code>tickers</code> 的 request/parse 包出站端口），<code>Router.quote</code> 复用 <code>HostFeed.tickers</code>；<code>detail</code> 切面已落地（FMP profile/news、Tencent 盘口、Longbridge 盘口/资讯/简况、Binance 盘口/资讯/简况且保留 WS 推送、CCXT depth 随每个 manifest 注册）；<code>lake</code> 切面已落地（FMP、Tencent、CCXT 全部、Binance usdm/coinm；均经 runtime sink 同步进真实湖注册表）；<code>execution</code> 切面已落地：契约 + 执行器工厂/交易所适配器投影；Longbridge、Binance（spot/usdm/coinm + adapter）、CCXT（curated + 全部长尾）全部已迁；图表常规时段已切到 <code>/router/history</code>（扩展时段也走 Router 的 <code>session</code> 轴）；有 <code>stream</code> 能力的源已走 Hub <code>/stream</code>，其余走纯轮询（旧 <code>/market</code></td><td>旧的四个 Cordis 服务已不再提供；核心内部仍用适配器读 manifest 投影</td><td>同一个 venue 只注册一次；<code>/sources</code>、<code>/data/*</code>、设置页逐字段与旧路径相等</td></tr>
+    <tr><td><b>M0</b> 模型</td><td><code>shared/invest/{identity,manifest}.ts</code>（端口并入 <code>manifest.ts</code>） + <code>marketKey()</code> + 归一函数 + 错误码映射 + 一致性套件；纯函数</td><td>无运行时改动</td><td>旧 <code>VENUE:TICKER</code> / <code>VenueLakeMap</code> / 契约周期三者对同一标的得到同一个 <code>SeriesKey</code></td></tr>
+    <tr><td><b>M1</b> 注册面</td><td><code>ctx.invest.provideVenues(manifests)</code>；核心内部的四张旧表退成「读穿 <code>ctx.invest</code> 投影的适配器」，对外接口不变；已迁 sse / szse / tencent / eastmoney / binance（含 stream）/ fmp / longbridge / ccxt curated 5 + 可表达长尾（Hyperliquid 含 stream）；ccxt 已无 OHLCV 的交易所也以 catalog-only manifest 注册，无法落成 marketKey 的类型直接不注册（不再回退旧表）；<code>snapshot</code> 切面已落地（binance 先接，经旧 <code>tickers</code> 的 request/parse 包出站端口），<code>Router.quote</code> 复用 <code>HostFeed.tickers</code>；<code>detail</code> 切面已落地（FMP profile/news、Tencent 盘口、Longbridge 盘口/资讯/简况、Binance 盘口/资讯/简况且保留 WS 推送、CCXT depth 随每个 manifest 注册）；<code>lake</code> 切面已落地（FMP、Tencent、CCXT 全部、Binance usdm/coinm；均经 runtime sink 同步进真实湖注册表）；<code>execution</code> 切面已落地：契约 + 执行器工厂/交易所适配器投影；Longbridge、Binance（spot/usdm/coinm + adapter）、CCXT（curated + 全部长尾）全部已迁；图表常规时段已切到 <code>/router/history</code>（扩展时段也走 Router 的 <code>session</code> 轴）；有 <code>stream</code> 能力的源已走 Hub <code>/stream</code>，其余走纯轮询（<code>/market</code> 已删除）</td><td>旧的四个 Cordis 服务已不再提供；核心内部仍用适配器读 manifest 投影</td><td>同一个 venue 只注册一次；<code>/sources</code>、<code>/data/*</code>、设置页逐字段与旧路径相等</td></tr>
     <tr><td><b>M2</b> 数据路径</td><td>Router 的 catalog / quote / history + 湖缺口；<code>DataQuery</code> 接上切面；旧 <code>/data/:venue/*</code> 变成 unary 门面</td><td>旧 HTTP 路径保留</td><td>有湖时零上游；无湖只补缺口；同一窗口并发只打一次（四份单飞合成一份）</td></tr>
-    <tr><td><b>M3</b> 推送</td><td><code>@Remote</code> 流 + <code>stream</code> 切面；ccxt 实现 <code>connKey/connect</code>；<code>live.ts</code> / <code>pool.ts</code> / <code>live-registry.ts</code> 收进 Hub</td><td>旧 <code>VenueStream</code> 包一层成为「退化 driver」</td><td>两个页面同 key → 一条上游；关一个仍活、关两个才停；断线只起一条重连；新订阅者立刻拿 last</td></tr>
-    <tr><td><b>M4</b> 消费者</td><td>图表 / 自选 / 交易统一走 <code>DataRouter</code> 与 Remote 流；旧 <code>/market</code> WS 标 deprecated</td><td>旧 WS 帧再留一个版本</td><td>断网恢复后图自己补齐；交易侧看到 <code>stale</code> 而不是空白</td></tr>
+    <tr><td><b>M3</b> 推送</td><td><code>@Remote</code> 流 + <code>stream</code> 切面；ccxt 实现 <code>connKey/connect</code>；<code>pool.ts</code> 已删除，有 <code>stream</code> 的源走 Hub；无 <code>stream</code> 的源仍保留 <code>live.ts</code> / <code>live-registry.ts</code> 轮询（收进 Hub 仍是目标）</td><td>旧 <code>VenueStream</code> 包一层成为「退化 driver」</td><td>两个页面同 key → 一条上游；关一个仍活、关两个才停；断线只起一条重连；新订阅者立刻拿 last</td></tr>
+    <tr><td><b>M4</b> 消费者</td><td>图表 / 自选 / 交易统一走 <code>DataRouter</code> 与 Remote 流；<code>/market</code> WS 已删除</td><td>旧 WS 帧再留一个版本</td><td>断网恢复后图自己补齐；交易侧看到 <code>stale</code> 而不是空白</td></tr>
     <tr><td><b>M5</b> 收口</td><td>删四张旧表、旧帧、<code>VenueStream</code>、<code>signature()</code> 与重复的映射表；湖同步器改用能力表过滤</td><td>只保留 unary 门面</td><td>路由表与包体积变小；<code>grep 'investSources'</code> 在 <code>src/</code> 与 <code>integrations/</code> 为零</td></tr>
   </tbody>
 </table>
@@ -2963,18 +2964,14 @@ Fincept 把它拆成 <code>topic_active</code> / <code>topic_idle</code> 两个�
 </table>
 </div>
 
-<p>dsh-invest 的两个宽限期是分层的：<code>market-stream</code> 在最后一个客户端 id 离开时立即删表项并
-<code>entry.live.stop()</code>（<span class="ref">market-stream.ts:199-210</span>），但真正的上游句柄在
-<code>live-registry</code> 里还有 30 秒宽限（<span class="ref">live-registry.ts:115-120</span>），
-所以 30 秒内同一个 key 回来会复用同一条上游。这种「上层立即释放、下层宽限保留」的分工，
-比在每一层都加宽限期更不容易叠出「空连接多活一分钟」。</p>
+<p>当前是 Hub 自己的两层宽限：topic 最后一个 sink 离开后，<code>last</code> 保留 <code>lastTtlMs</code>（缺省 30s，<span class="ref">host/invest/hub/index.ts:77</span>）；物理 slot 在 1→0 后保留 <code>graceMs</code>（缺省 30s，<span class="ref">host/invest/hub/slots.ts:111,341</span>），期间回来复用同一条上游。没有 stream 切面的源仍由 <code>live-registry</code> 保留 30s 宽限（<span class="ref">live-registry.ts:115-120</span>）。</p>
 
 <div class="call warn">
   <b>引用计数泄漏的两种形状</b>
   <p><b>漏减</b>：连接关闭时没有遍历该连接的全部订阅 id，上游永远不关；表现为「打开过的图越多，连接越多」。
   <b>错减</b>：同一个 id 被减了两次，或换 key 重订阅时没先释放旧引用，上游提前关闭，另一个订阅者静默收不到。
   两种都只能靠「关闭连接时按 id 集合逐个释放」和「重订阅前先 release」来防
-  （<span class="ref">market-stream.ts:199-230</span>；用例：<span class="ref">tests/host/feed/market-stream.spec.ts:137, 201</span>）。</p>
+  （<span class="ref">host/invest/hub/slots.ts:330-350</span>；用例：<span class="ref">tests/host/invest/hub/slots.spec.ts</span>）。</p>
 </div>
 
 <h3>27.3 协程：跟连接/通道走，不跟订阅者走</h3>
@@ -3123,7 +3120,7 @@ Fincept 的 <code>start_ws</code> 在重拉时把 <code>hub_pairs_</code> 重新
     <tr><td class="nw">页面</td><td><code>client/chart/market-stream.ts</code>（仍在）</td><td>页面内订阅 id</td><td>浏览器一个页面一条<strong>行情</strong> WS（详情/动作各自独立）；宿主上游按 <code>(workspace, venue, connKey)</code> 聚合</td><td><span class="ref">client/chart/market-stream.ts:1-6</span></td></tr>
     <tr><td class="nw">宿主 Hub</td><td><s><code>host/feed/market-stream.ts</code></s>（已删除）→ 现 <code>host/invest/hub/**</code></td><td>topic / slot</td><td>跨页面/跨单元格的同一条序列只建一条上游</td><td><span class="ref">host/invest/hub/index.ts</span></td></tr>
     <tr><td class="nw">序列注册表</td><td><code>host/feed/live-registry.ts</code>（仍在）</td><td>root + venue + ticker + tf + session</td><td>盯盘/Run 喂价共用一条上游；30s 宽限</td><td><span class="ref">live-registry.ts:92-120</span></td></tr>
-    <tr><td class="nw">传输</td><td><code>host/feed/live.ts</code>（单流）；<s><code>pool.ts</code></s>（已删除，合并连接由 Hub 的 slot 承担）</td><td>单流：每条订阅；合并流：Hub slot</td><td>同一 venue 的多条频道共用一个 socket、一条重连链</td><td><span class="ref">live.ts:308-320</span>；<code>host/invest/hub/slots.ts</code></td></tr>
+    <tr><td class="nw">传输</td><td><code>host/feed/live.ts</code>（单流）；<s><code>pool.ts</code></s>（已删除，合并连接由 Hub 的 slot 承担）</td><td>单流：每条订阅；合并流：Hub slot</td><td>同一 venue 的多条频道共用一个 socket、一条重连链</td><td><span class="ref">live.ts:2-6</span>（当前只做轮询）；<code>host/invest/hub/slots.ts</code></td></tr>
     <tr><td class="nw">读路径</td><td><code>host/feed/shared-feed.ts</code></td><td>窗口键</td><td>同一 (series, 窗口) 的并发读只打一次上游</td><td><span class="ref">:105, :290-330</span></td></tr>
   </tbody>
 </table>
@@ -3225,8 +3222,8 @@ const release = (client: Client, id: string): void =&gt; {
 </div>
 
 <h3>28.1 迁移前已经钉住的行为（历史基线）</h3>
-<p class="note">下表引用的是迁移前的用例文件；<code>market-stream.spec.ts</code> 与 <code>pool.spec.ts</code>
-已经随实现删除。等价行为现在钉在 <code>tests/host/invest/hub/*.spec.ts</code>（topic / slot / pump / stream-channel）
+<p class="note">下表引用的是迁移前的用例文件；<code>tests/host/feed/market-stream.spec.ts</code> 与 <code>tests/host/feed/pool.spec.ts</code>
+已经随实现删除（<code>tests/client/chart/market-stream.spec.ts</code> 仍在，守护当前的浏览器通道）。等价行为现在钉在 <code>tests/host/invest/hub/*.spec.ts</code>（topic / slot / pump / stream-channel）
 与 <code>tests/host/feed/{live-registry,shared-feed}.spec.ts</code>。保留这张表是为了说明「合并后必须复现哪些行为」。</p>
 <div class="table-scroll">
 <table>
@@ -3239,7 +3236,7 @@ const release = (client: Client, id: string): void =&gt; {
     <tr><td>注册表 0→1 建、1→0 宽限</td><td><span class="ref">tests/host/feed/live-registry.spec.ts:30, 72</span></td><td>宽限内回来复用同一条上游</td></tr>
     <tr><td>合并连接：两个频道一条连接</td><td><span class="ref">tests/host/feed/pool.spec.ts:89</span></td><td>URL 带建连时的频道集合</td></tr>
     <tr><td>连接失败：所有订阅者 down，只起一条重连</td><td><span class="ref">tests/host/feed/pool.spec.ts:327</span></td><td>重连按当前集合重建 URL</td></tr>
-    <tr><td>读路径单飞</td><td><span class="ref">tests/host/feed/shared-feed.spec.ts:42</span></td><td>TTL 内同一窗口只打一次上游</td></tr>
+    <tr><td>读路径单飞</td><td><span class="ref">tests/host/feed/shared-feed.spec.ts:76</span></td><td>TTL 内同一窗口只打一次上游</td></tr>
   </tbody>
 </table>
 </div>
@@ -3251,20 +3248,20 @@ const release = (client: Client, id: string): void =&gt; {
 <ol>
   <li><b>页面方向的出站背压（已落地）。</b>浏览器通道在 <code>push</code> 前读
   <code>socket.bufferedAmount</code>，超过高水位就返回 <code>false</code>；topic 层按
-  <code>latest</code> 只留一个待发值、按 <code>journal</code> 触发 <code>reset</code>（<code>host/invest/hub/stream-channel.ts:174</code>、
+  <code>latest</code> 只留一个待发值、按 <code>journal</code> 触发 <code>reset</code>（<code>host/invest/hub/stream-channel.ts:187-191</code>、
   <code>host/invest/hub/topics.ts:203-289</code>）。被丢的帧计入 <code>dropped</code>，不是无界缓冲；
   一个卡住的标签页不会把宿主内存吃满。</li>
   <li><b>通道无关的策略（已落地）。</b><code>StreamChannel</code> 已经是
   <code>bars / ticker / orderbook / trades</code>；<code>TopicSpec</code> 带 <code>delivery</code> /
   <code>maxQueue</code> / <code>overflow</code> / <code>coalesceMs</code>，Hub 只认「key → sinks」，
   加通道不再复制 <code>shared</code>/<code>release</code>（<code>shared/invest/stream.ts:16</code>、
-  <code>host/invest/hub/topics.ts:25-35</code>）。<strong>通道级宽限</strong>仍是目标：当前是全局 30s，见 §29.1。</li>
+  <code>host/invest/hub/topics.ts:23-38</code>）。<strong>通道级宽限</strong>仍是目标：当前是全局 30s，见 §29.1。</li>
   <li><b>恢复语义（仍缺）。</b>浏览器帧还没有 <code>seq</code>/游标；重连后客户端重发订阅、
   拿一次 <code>last</code>，对 K 线足够（还能用 REST 补历史），对逐笔/盘口不够。
   需要：journal 通道带序号，溢出/缺口时发 <code>reset</code> + 快照。</li>
   <li><b>凭据维度（仍缺）。</b><code>/health.stream</code> 现在已有
   <code>clients / topics / slots / upstreams / retrying / coalesced / dropped / reconnects</code>
-  （<code>src/index.ts:1878-1885</code>）；私有流仍没有 <code>credentialId</code> 键，将来必须按
+  （<code>src/index.ts:1966-1977</code>）；私有流仍没有 <code>credentialId</code> 键，将来必须按
   <code>(venue, credentialId)</code> 隔离，不能只按 workspace 共享。</li>
 </ol>
 
@@ -3332,7 +3329,7 @@ export interface BroadcastPool {
 async *ticker(spec: SeriesSpec, signal: AbortSignal): AsyncIterable&lt;TickerFrame&gt; {
     const queue = createAsyncQueue&lt;TickerFrame&gt;({ max: 1 });   // latest：只留一个待发值
     const handle = this.hub.subscribe(
-        { key: tickerKey(spec), delivery: 'latest', coalesceMs: 250 },
+        { key: streamTopicKey(spec), delivery: 'latest', coalesceMs: 250 },
         {
             push: (frame) =&gt; queue.replace(frame),
             status: (state) =&gt; queue.push({ type: 'status', state }),
@@ -3349,9 +3346,9 @@ async *ticker(spec: SeriesSpec, signal: AbortSignal): AsyncIterable&lt;TickerFra
 
 <h3>29.1 七条实现口径</h3>
 <ol>
-  <li><b>键归一在一处。</b><code>tickerKey(spec)</code> / <code>barsKey(spec)</code> 是唯一入口；
+  <li><b>键归一在一处。</b><code>streamTopicKey(spec)</code> 是唯一入口（<span class="ref">shared/invest/stream.ts:51</span>）；
   页面 id 只在 <code>TopicSink</code> 外面出现。键的维度按 §27.1 的表。</li>
-  <li><b>0→1 打开，1→0 宽限关闭。</b>当前宽限期是<strong>全局 30s</strong>（<code>src/index.ts:2139</code> 的 <code>graceMs: 30_000</code>）；按通道定（ticker 5–10s，bars 30s）是目标，尚未实现。不做「保留连接等下一个」。</li>
+  <li><b>0→1 打开，1→0 宽限关闭。</b>当前宽限期是<strong>全局 30s</strong>（<code>src/index.ts:2229</code> 的 <code>graceMs: 30_000</code>）；按通道定（ticker 5–10s，bars 30s）是目标，尚未实现。不做「保留连接等下一个」。</li>
   <li><b>每条连接的上游任务数固定。</b>读循环（或按通道的 watcher）是连接层的事；扇出是同步
   <code>for</code> + <code>try/catch</code>；sink 只能是 <code>push</code>/<code>reset</code>/<code>status</code>
   三件事，不许在 sink 里 <code>await</code>。</li>
