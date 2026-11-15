@@ -68,6 +68,9 @@ function fakeApi(initial: WatchlistDocument = documentOf(1, 3)) {
     // 目录/快照/数据源投影不在本文件的判据里,但接口要求它们在。
     async sources() { return []; },
     async symbols() { return []; },
+    async catalogSearch() { return { ok: true as const, q: '', rows: [], total: 0, limit: 0 }; },
+    async catalogStatus() { return { ok: false as const, code: 'unavailable', message: 'test' }; },
+    async catalogWarm() { return { ok: false as const, code: 'unavailable', message: 'test' }; },
     async tickers() { return []; },
     async quotes(_scope, ids) {
       state.quoteCalls.push([...ids]);

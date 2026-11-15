@@ -1,0 +1,153 @@
+/**
+ * `/catalog/*` 路由:一次搜索、状态与按需预热。
+ */
+
+import { describe, expect, it, vi } from 'vitest';
+import { handleCatalogRoute } from '../../../src/host/catalog/routes.ts';
+import type { CatalogIndex } from '../../../src/host/catalog/index.ts';
+import type { CatalogWarmer, CatalogWarmStatus } from '../../../src/host/catalog/warm.ts';
+import type { HostFeed } from '../../../src/host/feed/index.ts';
+import { createInvestHandler, ROUTE_PREFIX } from '../../../src/index.ts';
+import { DEFAULT_PREFS } from '../../../src/shared/prefs.ts';
+
+interface FakeResponse {
+  statusCode: number;
+  headers: Record<string, string>;
+  body: string;
+  setHeader(name: string, value: string): void;
+  end(body?: string): void;
+}
+
+function response(): FakeResponse {
+  const res: FakeResponse = {
+    statusCode: 0,
+    headers: {},
+    body: '',
+    setHeader(name, value) { res.headers[name] = value; },
+    end(body) { res.body = body ?? ''; },
+  };
+  return res;
+}
+
+function json(res: FakeResponse): Record<string, unknown> {
+  return JSON.parse(res.body) as Record<string, unknown>;
+}
+
+const IDLE: CatalogWarmStatus = {
+  running: false, total: 0, done: 0, failed: 0, pending: 0, active: 0,
+};
+
+function deps(overrides: {
+  available?: boolean;
+  rows?: unknown[];
+  warm?: CatalogWarmStatus;
+} = {}) {
+  const search = vi.fn(() => ({
+    q: 'BTC', limit: 10, total: 1,
+    rows: overrides.rows ?? [{
+      venue: 'binance', market: 'spot', ticker: 'BTCUSDT', base: 'BTC', quote: 'USDT', description: 'BTC / USDT',
+    }],
+  }));
+  const status = vi.fn(() => (overrides.available === false
+    ? { available: false, rows: 0, venues: [], message: '不可用' }
+    : { available: true, rows: 1, venues: [{ venue: 'binance', rows: 1, fetchedAt: 1 }], updatedAt: 1 }));
+  const warm = vi.fn(() => overrides.warm ?? IDLE);
+  const index = {
+    replaceVenue: vi.fn(() => true),
+    search,
+    status,
+    venueFetchedAt: vi.fn(),
+    close: vi.fn(),
+  } as unknown as CatalogIndex;
+  const warmer = {
+    warm,
+    status: vi.fn(() => overrides.warm ?? IDLE),
+    waitForIdle: vi.fn(async () => undefined),
+  } as unknown as CatalogWarmer;
+  const feed = { symbols: vi.fn() } as unknown as HostFeed;
+  return { deps: { index, warmer, feed: async () => feed }, search, status, warm, index, feed };
+}
+
+async function call(route: string, method = 'GET', options: Parameters<typeof deps>[0] = {}) {
+  const res = response();
+  const handled = await handleCatalogRoute(
+    { url: `http://localhost${route}`, method },
+    res,
+    route.split('?')[0]!,
+    deps(options).deps,
+  );
+  return { handled, res };
+}
+
+describe('catalog routes', () => {
+  it('GET /catalog/search:一次查询,禁缓存', async () => {
+    const { handled, res } = await call('/catalog/search?q=BTC&limit=10');
+    expect(handled).toBe(true);
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(json(res)).toMatchObject({ ok: true, q: 'BTC', limit: 10, total: 1 });
+    expect((json(res)['rows'] as unknown[])[0]).toMatchObject({ venue: 'binance', ticker: 'BTCUSDT' });
+  });
+
+  it('GET /catalog/status:返回索引与预热状态', async () => {
+    const { res } = await call('/catalog/status');
+    expect(res.statusCode).toBe(200);
+    expect(json(res)).toMatchObject({
+      ok: true,
+      index: { available: true, rows: 1 },
+      warming: { running: false },
+    });
+  });
+
+  it('POST /catalog/warm:校验 venue,启动预热并返回状态', async () => {
+    const warmStatus = { ...IDLE, running: true, total: 2 } as CatalogWarmStatus;
+    const context = deps({ warm: warmStatus });
+    const res = response();
+    const handled = await handleCatalogRoute(
+      { url: 'http://localhost/catalog/warm?venues=binance,coinbase&force=1', method: 'POST' },
+      res,
+      '/catalog/warm',
+      context.deps,
+    );
+    expect(handled).toBe(true);
+    expect(res.statusCode).toBe(202);
+    expect(json(res)).toMatchObject({ ok: true, warming: { running: true, total: 2 } });
+    expect(context.warm).toHaveBeenCalledWith(['binance', 'coinbase'], context.feed, { force: true });
+  });
+
+  it('坏 venue / 空 venues / 其它方法被拒', async () => {
+    const bad = await call('/catalog/warm?venues=binance,../etc', 'POST');
+    expect(bad.res.statusCode).toBe(400);
+    const empty = await call('/catalog/warm', 'POST');
+    expect(empty.res.statusCode).toBe(400);
+    const method = await call('/catalog/search?q=BTC', 'POST');
+    expect(method.res.statusCode).toBe(405);
+    const unknown = await call('/catalog/nope');
+    expect(unknown.handled).toBe(true);
+    expect(unknown.res.statusCode).toBe(404);
+  });
+
+  it('通过 createInvestHandler 接线:本机请求能打到 /catalog/status', async () => {
+    const context = deps();
+    const handler = createInvestHandler(DEFAULT_PREFS, undefined, {
+      catalog: async () => context.deps,
+    });
+    const res = response();
+    await handler({
+      url: `${ROUTE_PREFIX}/catalog/status`,
+      method: 'GET',
+      socket: { remoteAddress: '127.0.0.1' },
+    }, res);
+    expect(res.statusCode).toBe(200);
+    expect(json(res)).toMatchObject({ ok: true, index: { available: true } });
+  });
+
+  it('索引不可用时 search 回 503,status 仍可回答 available:false', async () => {
+    const search = await call('/catalog/search?q=BTC', 'GET', { available: false });
+    expect(search.res.statusCode).toBe(503);
+    expect(json(search.res)).toMatchObject({ code: 'unavailable' });
+    const status = await call('/catalog/status', 'GET', { available: false });
+    expect(status.res.statusCode).toBe(200);
+    expect(json(status.res)).toMatchObject({ ok: true, index: { available: false } });
+  });
+});

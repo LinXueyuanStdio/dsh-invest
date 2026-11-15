@@ -49,6 +49,62 @@ export interface WatchlistSourceInfo {
   };
 }
 
+/** 宿主目录索引里的一行(wire 形状;只保留自选弹窗用到的字段)。 */
+export interface CatalogRowInfo {
+  readonly venue: string;
+  readonly market?: string;
+  readonly ticker: string;
+  readonly description?: string;
+  readonly type?: string;
+  readonly base?: string;
+  readonly quote?: string;
+  readonly name?: string;
+}
+
+/** 预热进度。 */
+export interface CatalogWarmInfo {
+  readonly running: boolean;
+  readonly total: number;
+  readonly done: number;
+  readonly failed: number;
+  readonly pending: number;
+  readonly active: number;
+  readonly startedAt?: number;
+  readonly finishedAt?: number;
+  readonly lastError?: string;
+}
+
+/** 目录索引状态。 */
+export interface CatalogIndexInfo {
+  readonly available: boolean;
+  readonly rows: number;
+  readonly venues: readonly { readonly venue: string; readonly rows: number; readonly fetchedAt: number }[];
+  readonly updatedAt?: number;
+  readonly message?: string;
+}
+
+/** 一次目录搜索结果。 */
+export type CatalogSearchResult =
+  | {
+      readonly ok: true;
+      readonly q: string;
+      readonly rows: readonly CatalogRowInfo[];
+      readonly total: number;
+      readonly limit: number;
+      readonly warming?: CatalogWarmInfo;
+    }
+  | { readonly ok: false; readonly code: string; readonly message: string };
+
+/** 目录索引状态结果。 */
+export type CatalogStatusResult =
+  | { readonly ok: true; readonly index: CatalogIndexInfo; readonly warming?: CatalogWarmInfo }
+  | { readonly ok: false; readonly code: string; readonly message: string };
+
+/** 预热结果。 */
+export type CatalogWarmResult =
+  | { readonly ok: true; readonly warming: CatalogWarmInfo }
+  | { readonly ok: false; readonly code: string; readonly message: string };
+
 /** 读文档的结论。 */
 export type ReadResult =
   | {
@@ -116,6 +172,16 @@ export interface WatchlistApi {
    * @returns 快照行;失败时抛错。
    */
   tickers(venue: string): Promise<ReadonlyArray<{ ticker: string; price: number; changePct?: number; quoteVolume?: number }>>;
+  /**
+   * 宿主目录索引的搜索(一次查询,不逐源拉)。
+   * @param q - 搜索词;空串按 venue 取样。
+   * @param limit - 最多几行。
+   */
+  catalogSearch(q: string, limit?: number): Promise<CatalogSearchResult>;
+  /** 目录索引状态与预热进度。 */
+  catalogStatus(): Promise<CatalogStatusResult>;
+  /** 按需预热一批 venue(立即返回,后台写索引)。 */
+  catalogWarm(venues: readonly string[], force?: boolean): Promise<CatalogWarmResult>;
   read(scope: WatchlistScopeKind): Promise<ReadResult>;
   write(scope: WatchlistScopeKind, body: {
     readonly baseRevision: number;
@@ -230,6 +296,82 @@ export function createWatchlistApi(options: WatchlistApiOptions): WatchlistApi {
           ...(venue === undefined ? {} : { venue: { capabilities: { enumerate } } }),
         }];
       });
+    },
+
+    async catalogSearch(q, limit) {
+      const params = new URLSearchParams({ q });
+      if (limit !== undefined) params.set('limit', String(limit));
+      const response = await send(`/dsh-invest/catalog/search?${params.toString()}`, {
+        headers: headersOf({ accept: 'application/json' }),
+      });
+      if (!response.ok) {
+        return {
+          ok: false,
+          code: codeOf(response.payload, 'unavailable'),
+          message: messageOf(response.payload, `搜索标的目录失败(HTTP ${response.status})`),
+        };
+      }
+      const payload = response.payload as {
+        q?: unknown; rows?: unknown; total?: unknown; limit?: unknown; warming?: unknown;
+      };
+      if (!Array.isArray(payload?.rows)) {
+        return { ok: false, code: 'invalid-response', message: '核心返回的目录搜索结果形状不对' };
+      }
+      return {
+        ok: true,
+        q: typeof payload.q === 'string' ? payload.q : q,
+        rows: payload.rows as CatalogRowInfo[],
+        total: typeof payload.total === 'number' ? payload.total : payload.rows.length,
+        limit: typeof payload.limit === 'number' ? payload.limit : (limit ?? payload.rows.length),
+        ...(typeof payload.warming === 'object' && payload.warming !== null
+          ? { warming: payload.warming as CatalogWarmInfo }
+          : {}),
+      };
+    },
+
+    async catalogStatus() {
+      const response = await send('/dsh-invest/catalog/status', {
+        headers: headersOf({ accept: 'application/json' }),
+      });
+      if (!response.ok) {
+        return {
+          ok: false,
+          code: codeOf(response.payload, 'unavailable'),
+          message: messageOf(response.payload, `读取目录索引状态失败(HTTP ${response.status})`),
+        };
+      }
+      const payload = response.payload as { index?: unknown; warming?: unknown };
+      if (typeof payload?.index !== 'object' || payload.index === null) {
+        return { ok: false, code: 'invalid-response', message: '核心返回的目录索引状态形状不对' };
+      }
+      return {
+        ok: true,
+        index: payload.index as CatalogIndexInfo,
+        ...(typeof payload.warming === 'object' && payload.warming !== null
+          ? { warming: payload.warming as CatalogWarmInfo }
+          : {}),
+      };
+    },
+
+    async catalogWarm(venues, force = false) {
+      const params = new URLSearchParams({ venues: venues.join(',') });
+      if (force) params.set('force', '1');
+      const response = await send(`/dsh-invest/catalog/warm?${params.toString()}`, {
+        method: 'POST',
+        headers: headersOf({ accept: 'application/json' }),
+      });
+      if (!response.ok) {
+        return {
+          ok: false,
+          code: codeOf(response.payload, 'unavailable'),
+          message: messageOf(response.payload, `启动目录预热失败(HTTP ${response.status})`),
+        };
+      }
+      const payload = response.payload as { warming?: unknown };
+      if (typeof payload?.warming !== 'object' || payload.warming === null) {
+        return { ok: false, code: 'invalid-response', message: '核心返回的预热状态形状不对' };
+      }
+      return { ok: true, warming: payload.warming as CatalogWarmInfo };
     },
 
     async read(scope) {

@@ -7,6 +7,14 @@
 
 ### Added
 
+- **标的目录索引（`/dsh-invest/catalog/*`）**：新增 `cache/dsh-invest/catalog.sqlite`
+  （全局、可丢的缓存），把各 venue 的 `/symbols` 结果按 `venue/market/ticker` 落行；
+  `GET /catalog/search` 一次查询跨源目录，`GET /catalog/status` 返回索引与预热进度，
+  `POST /catalog/warm` 按需把一批 venue 排进后台预热队列（并发 4、24h 跳过已新鲜的源）。
+  自选添加弹窗改为优先走这条路径，不再由浏览器对 90+ 个源逐个发 `/symbols`。
+  湖索引只有 symbol 时，crypto 的 `BTCUSDT` 会按计价后缀拆出 base/quote，保证与
+  `BTC / USDT` 的源聚合；股票/ETF/外汇不拆。
+
 - **标的详情页（核心自带）**：新增 `InstrumentDetailPage`，通过 `ctx.invest.instrumentDetail`
   暴露给子插件。窄档是整页：header 左右滑动切标的、右上角搜索，盘口/资讯/简况的
   tab 条在滚动时吸附在 header 下沿；宽档只换一个类，供自选主表放在右侧分栏。

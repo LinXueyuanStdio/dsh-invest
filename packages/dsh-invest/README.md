@@ -119,6 +119,9 @@ curl http://127.0.0.1:<port>/dsh-invest/health   # 存活 + 构建时间戳 + �
 curl http://127.0.0.1:<port>/dsh-invest/stages   # 完整阶段模型 JSON
 curl http://127.0.0.1:<port>/dsh-invest/chart    # 图表文档（GET 读 / POST 提交）
 curl 'http://127.0.0.1:<port>/dsh-invest/data/binance/bars?ticker=BTCUSDT&timeframe=60'
+curl 'http://127.0.0.1:<port>/dsh-invest/catalog/search?q=BTCUSDT&limit=5'  # 跨源目录搜索
+curl http://127.0.0.1:<port>/dsh-invest/catalog/status                     # 索引行数 / 预热进度
+curl -X POST 'http://127.0.0.1:<port>/dsh-invest/catalog/warm?venues=binance,coinbase'
 curl http://127.0.0.1:<port>/dsh-invest/settings # 数据源与代理设置（GET / PUT）
 curl http://127.0.0.1:<port>/dsh-invest/update-check
 ```
