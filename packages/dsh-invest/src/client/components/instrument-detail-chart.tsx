@@ -22,13 +22,17 @@
  * @module dsh-invest/client/components/instrument-detail-chart
  */
 
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { Activity, Settings2 } from 'lucide-react';
 import type { DataProvider, NativeIndicatorInfo, OHLCV, VelaTheme } from '@luxalgo/vela';
 import { describeError } from '../../shared/errors.ts';
 import { createHostProvider } from '../chart/host-provider.ts';
+import { sharedMarketStream } from '../chart/market-stream.ts';
+import { marketIdentityOfKey } from '../chart/venue-market.ts';
 import { clientChartProviderOf } from '../chart/provider-registry.ts';
 import { readDocumentTheme, type VelaThemeName } from '../chart/theme.ts';
+import type { ContractSpec, MarketFamily } from '../../shared/invest/identity.ts';
+import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 import { parseDetailSymbol } from './stock-detail-panel.tsx';
 
 /** 图上一屏的根数；与 Vela 深度的缺省档一致。 */
@@ -41,6 +45,14 @@ const BARS_TIMEOUT_MS = 20_000;
 export interface DetailChartHandle {
   setTheme(theme: VelaThemeName): void;
   destroy(): void;
+  /** 同一个图切市场（不销毁实例，指标/设置都保留）。 */
+  setMarket?(symbol: string, timeframe: string): Promise<void>;
+  /** 涨跌色变化:直接改渲染配置,不重建图。 */
+  setColors?(upColor?: string, downColor?: string): void;
+  /** 手机整页与宽分栏的 Vela 呈现切换。 */
+  setLayoutMode?(mobile: boolean): void;
+  /** 读取失败后在原图上重试。 */
+  retry?(): Promise<void>;
   /** 打开 Vela 自带的图表设置对话框（Canvas / Scales and lines / …）。 */
   openSettings?(): void;
   /** Vela 已注册的原生指标目录。 */
@@ -54,11 +66,12 @@ export interface DetailChartOptions {
   readonly symbol: string;
   readonly timeframe: string;
   readonly theme: VelaThemeName;
-  readonly data: readonly OHLCV[];
   readonly upColor?: string;
   readonly downColor?: string;
   /** 触屏/整页落点:设置对话框走 Vela 的 mobile 呈现(全屏)。 */
   readonly mobile?: boolean;
+  /** 数据面的状态回调（加载/就绪/空/失败）。 */
+  readonly onStatus?: (status: 'loading' | 'ready' | 'empty' | 'error', message?: string) => void;
 }
 
 /** 详情图组件的 props。 */
@@ -71,8 +84,6 @@ export interface InstrumentDetailChartProps {
   readonly downColor?: string;
   /** 触屏/整页落点:设置对话框走 Vela 的 mobile 呈现(全屏)。 */
   readonly mobile?: boolean;
-  /** 测试注入口；缺省走宿主真实接口。 */
-  readonly loadBars?: (symbol: string, timeframe: string) => Promise<readonly OHLCV[]>;
   /** 测试注入口；缺省动态 import Vela。 */
   readonly createChart?: (
     container: HTMLElement,
@@ -135,38 +146,118 @@ export async function loadDetailBars(symbol: string, timeframe: string): Promise
   }
 }
 
+/** ticker 里的市场键前缀（`linear-usdt:BTCUSDT`）→ 推送订阅要的 family/contract。 */
+function marketOfTicker(ticker: string): { ticker: string; family?: MarketFamily; contract?: ContractSpec } {
+  const at = ticker.indexOf(':');
+  if (at <= 0) return { ticker };
+  const identity = marketIdentityOfKey(ticker.slice(0, at));
+  return { ticker: ticker.slice(at + 1), ...(identity ?? {}) };
+}
+
 /**
- * 默认建图：Vela 的静态 K 线。`data` 给了就不走 provider，所以不需要 provider 表。
+ * 一张详情图自己的 DataProvider。
+ *
+ * `getBars` 走宿主（或插件直连）的历史接口；`subscribe` **复用页面唯一的**
+ * `sharedMarketStream`（Router 那条 WebSocket），所以切标的只是换订阅，不会新开
+ * 连接，也不会重建图表。推送失败不影响已经读到的 bars。
+ * @param venue - 数据源 id。
+ * @param onStatus - 数据面状态回调。
+ * @returns 交给 Vela feed 的 provider。
+ */
+function chartProviderOf(
+  venue: string,
+  onStatus?: (status: 'loading' | 'ready' | 'empty' | 'error', message?: string) => void,
+): DataProvider {
+  return {
+    info: () => ({
+      name: venue,
+      capabilities: { enumerate: false, stream: true, symbolInfo: false },
+    }),
+    async getBars(ticker, timeframe) {
+      onStatus?.('loading');
+      try {
+        const bars = await loadDetailBars(`${venue}:${ticker}`, timeframe);
+        if (bars.length === 0) {
+          onStatus?.('empty');
+          return [];
+        }
+        return [...bars];
+      } catch (error) {
+        onStatus?.('error', describeError(error));
+        throw error;
+      }
+    },
+    subscribe(ticker, timeframe, onBar) {
+      const market = marketOfTicker(ticker);
+      // Hub 的 stream caps 用契约层周期（1d/60m），Vela 的 D/60 要先换算。
+      const resolution = timeframeOfVela(timeframe) ?? timeframe;
+      return sharedMarketStream().subscribe({
+        venue,
+        ticker: market.ticker,
+        timeframe: resolution,
+        ...(market.family === undefined ? {} : { family: market.family }),
+        ...(market.contract === undefined ? {} : { contract: market.contract }),
+      }, onBar, () => {
+        // 实时推送失败时保留已有 bars;下一次重连会重新订阅。
+      });
+    },
+  };
+}
+
+/**
+ * 默认建图：Vela K 线 + 数据 Provider + 共享行情流。
+ *
+ * 实例只建一次；切标的/周期走 `chart.setMarket`，指标、设置、缩放都保留，也不会
+ * 重建 canvas —— 这是「切换不卡顿」的关键。
  * @param container - 画布容器。
- * @param options - 标的/周期/主题/颜色/bars。
- * @returns 只暴露主题切换与销毁的最小句柄。
+ * @param options - 标的/周期/主题/颜色/状态回调。
+ * @returns 图句柄。
  */
 async function createVelaChart(container: HTMLElement, options: DetailChartOptions): Promise<DetailChartHandle> {
-  const { Vela, resolveTheme } = await import('@luxalgo/vela');
+  const { Vela, resolveTheme, MultiProviderFeed } = await import('@luxalgo/vela');
+  let currentUp = options.upColor;
+  let currentDown = options.downColor;
   /*
    * 只给 upColor/downColor 选项不够:当前价线、成交量等从 theme 取色。CN 红涨时
    * 这几处会仍按默认的绿涨画。所以把两个色值也盖进自定义主题。
    */
   const themed = (name: VelaThemeName): VelaTheme => ({
     ...resolveTheme(name),
-    ...(options.upColor === undefined ? {} : { upColor: options.upColor }),
-    ...(options.downColor === undefined ? {} : { downColor: options.downColor }),
+    ...(currentUp === undefined ? {} : { upColor: currentUp }),
+    ...(currentDown === undefined ? {} : { downColor: currentDown }),
   });
+  let terminal: 'empty' | 'error' | undefined;
+  const report = (status: 'loading' | 'ready' | 'empty' | 'error', message?: string): void => {
+    if (status === 'empty' || status === 'error') terminal = status;
+    options.onStatus?.(status, message);
+  };
+  const feed = new MultiProviderFeed();
+  const registrations = new Map<string, Promise<void>>();
+  const ensureProvider = async (symbol: string): Promise<void> => {
+    const { venue } = parseDetailSymbol(symbol);
+    if (venue === '') throw new Error(`无法解析标的:${symbol}`);
+    let pending = registrations.get(venue);
+    if (pending === undefined) {
+      pending = feed.registerProvider(venue, chartProviderOf(venue, report));
+      registrations.set(venue, pending);
+    }
+    await pending;
+  };
+  await ensureProvider(options.symbol);
   const chart = new Vela(container, {
     symbol: options.symbol,
     timeframe: options.timeframe,
-    data: [...options.data],
     theme: themed(options.theme),
     height: '100%',
-    live: false,
+    live: true,
     priceStyle: 'candles',
     volume: true,
     drawings: false,
     currentPriceLine: true,
     animations: false,
-    ...(options.upColor === undefined ? {} : { upColor: options.upColor }),
-    ...(options.downColor === undefined ? {} : { downColor: options.downColor }),
-  });
+    ...(currentUp === undefined ? {} : { upColor: currentUp }),
+    ...(currentDown === undefined ? {} : { downColor: currentDown }),
+  }, { dataFeed: feed });
   /*
    * 设置对话框默认挂在 280px 高的画布里会被裁掉;body 又拿不到 Vela 的 --vela-*
    * 主题变量(会变成透明浮层)。所以造一个 fixed 的宿主挂到 body,把图根的 Vela
@@ -187,16 +278,61 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
       chart.renderer.set('dialogHost', dialogHost);
     }
   } catch { /* 旧渲染器没有这一项:设置仍会开在画布里 */ }
+  /** 把图根上的 Vela 主题变量同步到设置对话框的宿主(主题切换后要用一次)。 */
+  const syncDialogTokens = (): void => {
+    if (dialogHost === undefined) return;
+    const source = container.firstElementChild;
+    if (!(source instanceof HTMLElement)) return;
+    const style = getComputedStyle(source);
+    for (const name of Array.from(style)) {
+      if (name.startsWith('--vela-')) dialogHost.style.setProperty(name, style.getPropertyValue(name));
+    }
+  };
   try {
     chart.renderer.setLayoutMode(options.mobile === true ? 'mobile' : 'desktop');
   } catch { /* 旧渲染器没有这一项 */ }
   // 默认带一条 MA20:既是行情图最常见的那条线,也证明指标确实在跑。
   try { chart.addNativeIndicator('moving-average'); } catch { /* 指标不可用时只画 K 线 */ }
+  // 首屏：等 Vela 真的画完再撤掉 loading；provider 报的 empty/error 优先。
+  void chart.ready().then(() => {
+    if (terminal === undefined) report('ready');
+  }).catch(() => { /* provider 已经把失败原因报给组件 */ });
   return {
-    setTheme(theme) { chart.setTheme(themed(theme)); },
+    setTheme(theme) {
+      chart.setTheme(themed(theme));
+      syncDialogTokens();
+    },
     destroy() {
       chart.destroy();
+      feed.destroy();
       dialogHost?.remove();
+    },
+    async setMarket(symbol, timeframe) {
+      terminal = undefined;
+      await ensureProvider(symbol);
+      await chart.setMarket({ symbol, timeframe });
+      if (terminal === undefined) report('ready');
+    },
+    setColors(up, down) {
+      currentUp = up;
+      currentDown = down;
+      chart.renderer.set({
+        ...(up === undefined ? {} : { upColor: up }),
+        ...(down === undefined ? {} : { downColor: down }),
+      });
+      chart.setTheme(themed(readDocumentTheme()));
+      syncDialogTokens();
+    },
+    setLayoutMode(mobile) {
+      chart.renderer.setLayoutMode(mobile ? 'mobile' : 'desktop');
+    },
+    async retry() {
+      const market = chart.market;
+      terminal = undefined;
+      await chart.setMarket({ data: [] });
+      if (market.symbol === undefined || market.timeframe === undefined) return;
+      await chart.setMarket({ symbol: market.symbol, timeframe: market.timeframe });
+      if (terminal === undefined) report('ready');
     },
     openSettings() { chart.renderer.openSettings(); },
     availableIndicators() { return chart.availableNativeIndicators(); },
@@ -217,7 +353,9 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
   const [period, setPeriod] = useState<string>(DEFAULT_PERIOD);
   const [status, setStatus] = useState<ChartStatus>('loading');
   const [message, setMessage] = useState<string | undefined>(undefined);
-  const [reload, setReload] = useState(0);
+  const [attempt, setAttempt] = useState(0);
+  const [switching, setSwitching] = useState(false);
+  const [switchError, setSwitchError] = useState<string | undefined>(undefined);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<DetailChartHandle | undefined>(undefined);
   const actionsRef = useRef<HTMLDivElement | null>(null);
@@ -225,56 +363,130 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
   const [indicatorsOpen, setIndicatorsOpen] = useState(false);
   const [indicatorItems, setIndicatorItems] = useState<readonly NativeIndicatorInfo[]>([]);
   const [indicatorsBusy, setIndicatorsBusy] = useState(false);
+  const mountedRef = useRef(true);
+  const creatingRef = useRef(false);
+  const localeRef = useRef(locale);
+  localeRef.current = locale;
+  const marketRef = useRef({ symbol, period });
+  marketRef.current = { symbol, period };
+
+  // 卸载只销毁一次:切标的/周期不销毁图,否则指标、设置、缩放都会丢。
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      chartRef.current?.destroy();
+      chartRef.current = undefined;
+    };
+  }, []);
+
+  /**
+   * 数据面状态。首次加载盖整张画布;切市场时保留旧图,只在角落提示失败。
+   */
+  const onStatus = useCallback((next: 'loading' | 'ready' | 'empty' | 'error', nextMessage?: string): void => {
+    if (!mountedRef.current) return;
+    if (next === 'loading') {
+      if (chartRef.current === undefined) setStatus('loading');
+      else setSwitching(true);
+      return;
+    }
+    if (next === 'ready') {
+      setStatus('ready');
+      setMessage(undefined);
+      setSwitching(false);
+      setSwitchError(undefined);
+      return;
+    }
+    if (next === 'empty') {
+      setStatus('empty');
+      setMessage(nextMessage ?? copy(localeRef.current, '这个标的还没有 K 线。', 'No candles for this instrument yet.'));
+      setSwitching(false);
+      return;
+    }
+    setSwitching(false);
+    if (chartRef.current === undefined) {
+      setStatus('error');
+      setMessage(nextMessage ?? copy(localeRef.current, 'K 线读取失败。', 'Could not load candles.'));
+    } else {
+      setSwitchError(nextMessage ?? copy(localeRef.current, 'K 线读取失败。', 'Could not load candles.'));
+    }
+  }, []);
 
   useEffect(() => {
     const container = hostRef.current;
-    if (container === null) return undefined;
-    let disposed = false;
-    chartRef.current?.destroy();
-    chartRef.current = undefined;
-    container.replaceChildren();
+    if (container === null) return;
+    const target = marketRef.current;
+    if (chartRef.current !== undefined) {
+      // 复用同一个 Vela 实例:setMarket 换市场,指标/设置/缩放都保留。
+      setSwitching(true);
+      setSwitchError(undefined);
+      void chartRef.current.setMarket?.(target.symbol, target.period).catch((error: unknown) => {
+        if (!mountedRef.current) return;
+        setSwitching(false);
+        setSwitchError(describeError(error));
+      });
+      return;
+    }
+    if (creatingRef.current) return;
+    creatingRef.current = true;
     setStatus('loading');
     setMessage(undefined);
-    const load = props.loadBars ?? loadDetailBars;
+    setSwitchError(undefined);
+    const initial = target;
     const create = props.createChart ?? createVelaChart;
     void (async () => {
       try {
-        const bars = await load(symbol, period);
-        if (disposed) return;
-        if (bars.length === 0) {
-          setStatus('empty');
-          setMessage(copy(locale, '这个标的还没有 K 线。', 'No candles for this instrument yet.'));
-          return;
-        }
         const chart = await create(container, {
-          symbol,
-          timeframe: period,
+          symbol: initial.symbol,
+          timeframe: initial.period,
           theme: readDocumentTheme(),
-          data: bars,
           ...(props.upColor === undefined ? {} : { upColor: props.upColor }),
           ...(props.downColor === undefined ? {} : { downColor: props.downColor }),
-          ...(props.mobile === undefined ? {} : { mobile: props.mobile }),
+          mobile: props.mobile === true,
+          onStatus,
         });
-        if (disposed) {
+        if (!mountedRef.current) {
           chart.destroy();
           return;
         }
         chartRef.current = chart;
-        setStatus('ready');
+        // 创建期间用户已经切了标的/周期:再追一次市场。
+        if (marketRef.current.symbol !== initial.symbol || marketRef.current.period !== initial.period) {
+          await chart.setMarket?.(marketRef.current.symbol, marketRef.current.period);
+        }
       } catch (error) {
-        if (disposed) return;
+        if (!mountedRef.current) return;
         setStatus('error');
         setMessage(describeError(error));
+      } finally {
+        creatingRef.current = false;
       }
     })();
-    return () => {
-      disposed = true;
-      chartRef.current?.destroy();
-      chartRef.current = undefined;
-      container.replaceChildren();
-    };
-    // 颜色变化也要重建:canvas 里的涨跌色不是 CSS 变量。
-  }, [symbol, period, locale, props.upColor, props.downColor, props.loadBars, props.createChart, reload]);
+  }, [symbol, period, attempt, onStatus, props.createChart]);
+
+  // 颜色变化只改渲染配置,不重建图。
+  useEffect(() => {
+    chartRef.current?.setColors?.(props.upColor, props.downColor);
+  }, [props.upColor, props.downColor]);
+
+  useEffect(() => {
+    chartRef.current?.setLayoutMode?.(props.mobile === true);
+  }, [props.mobile]);
+
+  /** 失败时的重试:有图就在原图重试,没图就重跑一次创建。 */
+  const retry = (): void => {
+    if (chartRef.current?.retry !== undefined) {
+      setSwitching(true);
+      setSwitchError(undefined);
+      void chartRef.current.retry().catch((error: unknown) => {
+        if (!mountedRef.current) return;
+        setSwitching(false);
+        setSwitchError(describeError(error));
+      });
+      return;
+    }
+    setAttempt((value) => value + 1);
+  };
 
   // 宿主明暗切换:图不重建,只换主题(指标/缩放都不受影响)。
   useEffect(() => {
@@ -282,7 +494,9 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
     const observer = new MutationObserver(() => {
       chartRef.current?.setTheme(readDocumentTheme());
     });
-    observer.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme'] });
+    const options = { attributes: true, attributeFilter: ['data-ds-dark-theme', 'data-theme', 'class'] };
+    observer.observe(document.body, options);
+    observer.observe(document.documentElement, options);
     return () => { observer.disconnect(); };
   }, []);
 
@@ -430,6 +644,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
           data-testid="instrument-detail-chart"
           data-period={period}
           data-status={status}
+          data-switching={switching ? 'true' : undefined}
         />
         {status === 'ready' ? null : (
           <div
@@ -447,7 +662,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
                 type="button"
                 className="dsh-invest-instrument-chart-retry"
                 data-testid="instrument-detail-chart-retry"
-                onClick={() => { setReload((value) => value + 1); }}
+                onClick={retry}
               >
                 {copy(locale, '重试', 'Retry')}
               </button>
