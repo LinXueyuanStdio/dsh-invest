@@ -11,7 +11,9 @@
   Vela 蜡烛图（含成交量）。bars 由宿主 `/router/history`（或插件直连 provider）按
   `venue:ticker` 取 240 根，以离线 `data` 建静态图；Vela 仍在第一次真的画图时才
   动态 import。切换标的/周期重建图，涨跌色沿用自选的 CN/INTL 配色，宿主明暗切换
-  只换主题不重建。
+  只换主题不重建。周期条右侧接入 Vela 的原生指标目录（SMA/EMA/BOLL/RSI/MACD…，
+  默认带一条 MA20）与图表设置对话框（Canvas / Scales and lines / Symbol）；
+  设置对话框挂在带 Vela 主题变量的 fixed 宿主上，窄屏走 mobile 全屏呈现。
 - **标的目录索引（`/dsh-invest/catalog/*`）**：新增 `cache/dsh-invest/catalog.sqlite`
   （全局、可丢的缓存），把各 venue 的 `/symbols` 结果按 `venue/market/ticker` 落行；
   `GET /catalog/search` 一次查询跨源目录，`GET /catalog/status` 返回索引与预热进度，

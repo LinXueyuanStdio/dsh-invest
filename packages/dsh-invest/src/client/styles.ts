@@ -15060,11 +15060,12 @@ const CSS = `
 
 /* 周期条:与 Binance 的行情页一样是「一行文字 + 选中下划线」,不是一排胶囊。 */
 .dsh-invest-instrument-chart-head {
+  position: relative;
   display: flex;
-  align-items: stretch;
+  align-items: center;
   gap: 8px;
   min-width: 0;
-  padding: 4px 12px 0;
+  padding: 4px 8px 0 12px;
 }
 
 .dsh-invest-instrument-periods {
@@ -15109,6 +15110,120 @@ const CSS = `
 .dsh-invest-instrument-chart-retry:focus-visible {
   outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary, #4d6bfe));
   outline-offset: 1px;
+}
+
+.dsh-invest-instrument-chart-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.dsh-invest-instrument-chart-action {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  color: var(--dsw-alias-label-secondary, #606060);
+  cursor: pointer;
+}
+
+.dsh-invest-instrument-chart-action:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.10));
+  color: var(--dsw-alias-label-primary, #202020);
+}
+
+.dsh-invest-instrument-chart-action:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.dsh-invest-instrument-chart-action:focus-visible {
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary, #4d6bfe));
+  outline-offset: 1px;
+}
+
+/*
+ * 指标菜单:锚在周期条右侧的两个按钮下面。它盖在 K 线上,但仍在详情页的
+ * 滚动容器里 —— 菜单不超过 260px,画布本身就有 280-360px,足够放下。
+ */
+.dsh-invest-instrument-indicator-menu {
+  position: absolute;
+  top: calc(100% + 2px);
+  right: 8px;
+  z-index: 5;
+  box-sizing: border-box;
+  width: min(220px, calc(100% - 16px));
+  max-height: 260px;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-2, #fff);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+  scrollbar-width: thin;
+}
+
+.dsh-invest-instrument-indicator-item {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border-radius: 6px;
+  color: var(--dsw-alias-label-primary, #202020);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dsh-invest-instrument-indicator-item:hover,
+.dsh-invest-instrument-indicator-item:focus-visible {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.10));
+}
+
+.dsh-invest-instrument-indicator-state {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary, #808080);
+  font-size: 10px;
+}
+
+/*
+ * Vela 设置对话框的 fixed 宿主。它必须在详情页的 container-type 之外(否则 fixed
+ * 会被包含块困住),所以挂在 body 上;pointer-events 只交给对话框自己,外面的
+ * 页面仍可点(这是非模态设置面板的语义)。
+ */
+.dsh-invest-instrument-dialog-host {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+}
+
+.dsh-invest-instrument-dialog-host > * {
+  pointer-events: auto;
+}
+
+/*
+ * Vela 的 mobile 设置面板把底衬做成透明的(--vela-bg 不落在 .vela-dialog 上),
+ * 在详情页里会直接透出 K 线。补一层宿主底色;桌面档本来就有底色,这条不改变观感。
+ */
+.dsh-invest-instrument-dialog-host .vela-dialog {
+  background: var(--dsw-alias-bg-base, #fff);
+}
+
+.dsh-invest-instrument-indicator-empty {
+  padding: 10px 8px;
+  color: var(--dsw-alias-label-tertiary, #808080);
+  font-size: 11px;
+  line-height: 1.4;
 }
 
 /* 全宽、无卡片边框:图直接铺满详情页的宽度,与参考图的 K 线区一致。 */

@@ -446,6 +446,7 @@ export function InstrumentDetailPage(props: InstrumentDetailPageProps): ReactEle
           locale={locale}
           {...(props.upColor === undefined ? {} : { upColor: props.upColor })}
           {...(props.downColor === undefined ? {} : { downColor: props.downColor })}
+          mobile={variant === 'full'}
         />
 
         <div

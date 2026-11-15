@@ -29,7 +29,27 @@ test.describe('US-14 标的详情主从布局', () => {
     const chart = page.getByTestId('instrument-detail-chart').last();
     await expect(chart).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
     await expect(chart.locator('canvas').first()).toBeVisible();
+    console.log('VELA DOM', JSON.stringify(await chart.evaluate((el) => ({
+      buttons: [...el.querySelectorAll('button')].map((b) => b.getAttribute('aria-label') ?? b.getAttribute('title') ?? b.textContent?.trim()).filter(Boolean).slice(0, 40),
+      classes: [...el.querySelectorAll('*')].map((n) => n.className).filter((c) => typeof c === 'string' && /gear|setting|toolbar|topbar|legend/.test(c)).slice(0, 20),
+    }))));
+    await expect(page.getByTestId('instrument-detail-indicators').last()).toBeVisible();
+    await expect(page.getByTestId('instrument-detail-settings').last()).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('us14-default-sidebar.png'), fullPage: true });
+
+    // Vela 原生指标菜单:只列当前图支持的指标;点一行会加到图上。
+    await page.getByTestId('instrument-detail-indicators').last().click();
+    await expect(page.getByTestId('instrument-detail-indicator-menu').last()).toBeVisible();
+    await expect(page.getByTestId('instrument-detail-indicator-sma').last()).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('us14-indicators.png'), fullPage: true });
+    await page.getByTestId('instrument-detail-indicator-sma').last().click();
+    await expect(page.getByTestId('instrument-detail-indicator-menu')).toHaveCount(0);
+    // Vela 原生设置对话框:gear 打开的是它,不是我们另做的一套。
+    await page.getByTestId('instrument-detail-settings').last().click();
+    await expect(page.getByText(/Canvas|Scales and lines/).first()).toBeVisible({ timeout: 10_000 });
+    await page.screenshot({ path: testInfo.outputPath('us14-chart-settings.png'), fullPage: true });
+    await page.keyboard.press('Escape');
+
     // 切周期:重取 bars 后还是 ready。先等一帧让 effect 把状态切回 loading,
     // 否则刚点完读到的还是旧图的 ready。
     await page.getByTestId('instrument-detail-period-60').last().click();
@@ -96,6 +116,14 @@ test.describe('US-14 标的详情主从布局', () => {
     await expect(page.getByTestId('instrument-detail-chart').last()).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
     await expect(page.getByTestId('instrument-detail-chart').last().locator('canvas').first()).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('us14-mobile-detail.png'), fullPage: true });
+
+    // 手机上的图表设置:走 Vela 的 mobile 呈现,不能被 390 宽裁掉。
+    await page.getByTestId('instrument-detail-settings').last().click();
+    await expect(page.getByText(/Canvas|Scales and lines/).first()).toBeVisible({ timeout: 10_000 });
+    // 设置面板有淡入动画:等它落定再截图,否则会拍到半透明的一帧。
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: testInfo.outputPath('us14-mobile-chart-settings.png'), fullPage: true });
+    await page.keyboard.press('Escape');
 
     // header 的下一只:标的身份要换。
     const identity = page.getByTestId('instrument-detail-identity').last();

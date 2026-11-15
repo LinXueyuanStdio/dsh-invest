@@ -25,7 +25,20 @@ function barsOf(count = 3): OHLCV[] {
 function fakeChart() {
   const destroy = vi.fn();
   const setTheme = vi.fn();
-  return { destroy, setTheme, handle: { destroy, setTheme } };
+  const openSettings = vi.fn();
+  const addIndicator = vi.fn();
+  const availableIndicators = vi.fn(async () => [
+    { type: 'sma', title: 'Simple Moving Average', supported: true, present: false },
+    { type: 'rsi', title: 'Relative Strength Index', supported: false, present: false },
+  ]);
+  return {
+    destroy,
+    setTheme,
+    openSettings,
+    addIndicator,
+    availableIndicators,
+    handle: { destroy, setTheme, openSettings, addIndicator, availableIndicators },
+  };
 }
 
 describe('InstrumentDetailChart', () => {
@@ -75,6 +88,40 @@ describe('InstrumentDetailChart', () => {
     expect(first.destroy).toHaveBeenCalled();
     expect(createChart).toHaveBeenCalledTimes(2);
     expect(view.query('[data-testid="instrument-detail-chart"]')?.getAttribute('data-period')).toBe('60');
+    view.unmount();
+  });
+
+  test('周期条右侧:齿轮开 Vela 设置,指标菜单只列支持的指标', async () => {
+    const made = fakeChart();
+    const view = mount(
+      <InstrumentDetailChart
+        symbol="binance:BTCUSDT"
+        locale="zh"
+        loadBars={async () => barsOf()}
+        createChart={() => made.handle}
+      />,
+    );
+    await flush(async () => { await Promise.resolve(); });
+
+    act(() => {
+      (view.query('[data-testid="instrument-detail-settings"]') as HTMLButtonElement).click();
+    });
+    expect(made.openSettings).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      (view.query('[data-testid="instrument-detail-indicators"]') as HTMLButtonElement).click();
+    });
+    await flush(async () => { await Promise.resolve(); });
+    expect(made.availableIndicators).toHaveBeenCalledTimes(1);
+    expect(view.query('[data-testid="instrument-detail-indicator-sma"]')).not.toBeNull();
+    // 不支持的指标不画成可点的行。
+    expect(view.query('[data-testid="instrument-detail-indicator-rsi"]')).toBeNull();
+
+    act(() => {
+      (view.query('[data-testid="instrument-detail-indicator-sma"]') as HTMLButtonElement).click();
+    });
+    expect(made.addIndicator).toHaveBeenCalledWith('sma');
+    expect(view.query('[data-testid="instrument-detail-indicator-menu"]')).toBeNull();
     view.unmount();
   });
 

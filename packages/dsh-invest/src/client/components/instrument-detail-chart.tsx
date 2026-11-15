@@ -23,7 +23,8 @@
  */
 
 import { useEffect, useRef, useState, type ReactElement } from 'react';
-import type { DataProvider, OHLCV, VelaTheme } from '@luxalgo/vela';
+import { Activity, Settings2 } from 'lucide-react';
+import type { DataProvider, NativeIndicatorInfo, OHLCV, VelaTheme } from '@luxalgo/vela';
 import { describeError } from '../../shared/errors.ts';
 import { createHostProvider } from '../chart/host-provider.ts';
 import { clientChartProviderOf } from '../chart/provider-registry.ts';
@@ -40,6 +41,12 @@ const BARS_TIMEOUT_MS = 20_000;
 export interface DetailChartHandle {
   setTheme(theme: VelaThemeName): void;
   destroy(): void;
+  /** 打开 Vela 自带的图表设置对话框（Canvas / Scales and lines / …）。 */
+  openSettings?(): void;
+  /** Vela 已注册的原生指标目录。 */
+  availableIndicators?(): Promise<readonly NativeIndicatorInfo[]>;
+  /** 往图上加一个原生指标（SMA / EMA / BOLL / RSI / MACD …）。 */
+  addIndicator?(type: string): void;
 }
 
 /** 建图入参。 */
@@ -50,6 +57,8 @@ export interface DetailChartOptions {
   readonly data: readonly OHLCV[];
   readonly upColor?: string;
   readonly downColor?: string;
+  /** 触屏/整页落点:设置对话框走 Vela 的 mobile 呈现(全屏)。 */
+  readonly mobile?: boolean;
 }
 
 /** 详情图组件的 props。 */
@@ -60,6 +69,8 @@ export interface InstrumentDetailChartProps {
   /** 具体色值（不是 CSS 变量）：Vela 在 canvas 里画。 */
   readonly upColor?: string;
   readonly downColor?: string;
+  /** 触屏/整页落点:设置对话框走 Vela 的 mobile 呈现(全屏)。 */
+  readonly mobile?: boolean;
   /** 测试注入口；缺省走宿主真实接口。 */
   readonly loadBars?: (symbol: string, timeframe: string) => Promise<readonly OHLCV[]>;
   /** 测试注入口；缺省动态 import Vela。 */
@@ -156,9 +167,40 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     ...(options.upColor === undefined ? {} : { upColor: options.upColor }),
     ...(options.downColor === undefined ? {} : { downColor: options.downColor }),
   });
+  /*
+   * 设置对话框默认挂在 280px 高的画布里会被裁掉;body 又拿不到 Vela 的 --vela-*
+   * 主题变量(会变成透明浮层)。所以造一个 fixed 的宿主挂到 body,把图根的 Vela
+   * 变量复制过去 —— 既避开 container-type 的包含块,也不丢主题。
+   * dialogHost 是 renderer 的公开配置项,workspace 内部也走它。
+   */
+  let dialogHost: HTMLElement | undefined;
+  try {
+    const source = container.firstElementChild;
+    if (source instanceof HTMLElement && typeof document !== 'undefined') {
+      dialogHost = document.createElement('div');
+      dialogHost.className = 'dsh-invest-instrument-dialog-host';
+      document.body.appendChild(dialogHost);
+      const sourceStyle = getComputedStyle(source);
+      for (const name of Array.from(sourceStyle)) {
+        if (name.startsWith('--vela-')) dialogHost.style.setProperty(name, sourceStyle.getPropertyValue(name));
+      }
+      chart.renderer.set('dialogHost', dialogHost);
+    }
+  } catch { /* 旧渲染器没有这一项:设置仍会开在画布里 */ }
+  try {
+    chart.renderer.setLayoutMode(options.mobile === true ? 'mobile' : 'desktop');
+  } catch { /* 旧渲染器没有这一项 */ }
+  // 默认带一条 MA20:既是行情图最常见的那条线,也证明指标确实在跑。
+  try { chart.addNativeIndicator('moving-average'); } catch { /* 指标不可用时只画 K 线 */ }
   return {
     setTheme(theme) { chart.setTheme(themed(theme)); },
-    destroy() { chart.destroy(); },
+    destroy() {
+      chart.destroy();
+      dialogHost?.remove();
+    },
+    openSettings() { chart.renderer.openSettings(); },
+    availableIndicators() { return chart.availableNativeIndicators(); },
+    addIndicator(type) { chart.addNativeIndicator(type); },
   };
 }
 
@@ -178,6 +220,11 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
   const [reload, setReload] = useState(0);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<DetailChartHandle | undefined>(undefined);
+  const actionsRef = useRef<HTMLDivElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const [indicatorsOpen, setIndicatorsOpen] = useState(false);
+  const [indicatorItems, setIndicatorItems] = useState<readonly NativeIndicatorInfo[]>([]);
+  const [indicatorsBusy, setIndicatorsBusy] = useState(false);
 
   useEffect(() => {
     const container = hostRef.current;
@@ -206,6 +253,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
           data: bars,
           ...(props.upColor === undefined ? {} : { upColor: props.upColor }),
           ...(props.downColor === undefined ? {} : { downColor: props.downColor }),
+          ...(props.mobile === undefined ? {} : { mobile: props.mobile }),
         });
         if (disposed) {
           chart.destroy();
@@ -238,6 +286,55 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
     return () => { observer.disconnect(); };
   }, []);
 
+  // 换标的/周期会重建图,旧图的指标目录不再代表这张图。
+  useEffect(() => {
+    setIndicatorsOpen(false);
+    setIndicatorItems([]);
+  }, [symbol, period]);
+
+  // 打开指标菜单时向 Vela 要一次目录(它知道当前图支持哪些指标)。
+  useEffect(() => {
+    if (!indicatorsOpen) return undefined;
+    const handle = chartRef.current;
+    const load = handle?.availableIndicators;
+    if (load === undefined) {
+      setIndicatorItems([]);
+      return undefined;
+    }
+    let alive = true;
+    setIndicatorsBusy(true);
+    void load.call(handle).then((items) => {
+      if (!alive) return;
+      setIndicatorItems(items.filter((item) => item.supported));
+    }).catch(() => {
+      if (alive) setIndicatorItems([]);
+    }).finally(() => {
+      if (alive) setIndicatorsBusy(false);
+    });
+    return () => { alive = false; };
+  }, [indicatorsOpen]);
+
+  // 点外面/Esc 关闭指标菜单。
+  useEffect(() => {
+    if (!indicatorsOpen || typeof document === 'undefined') return undefined;
+    const onPointer = (event: PointerEvent): void => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (menuRef.current?.contains(target) === true) return;
+      if (actionsRef.current?.contains(target) === true) return;
+      setIndicatorsOpen(false);
+    };
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setIndicatorsOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointer, true);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer, true);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [indicatorsOpen]);
+
   return (
     <div className="dsh-invest-instrument-chart-block" data-testid="instrument-detail-chart-block">
       <div className="dsh-invest-instrument-chart-head">
@@ -259,6 +356,72 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
             </button>
           ))}
         </div>
+        <div className="dsh-invest-instrument-chart-actions" ref={actionsRef}>
+          <button
+            type="button"
+            className="dsh-invest-instrument-chart-action"
+            data-testid="instrument-detail-indicators"
+            aria-label={copy(locale, '指标', 'Indicators')}
+            title={copy(locale, '指标', 'Indicators')}
+            aria-haspopup="menu"
+            aria-expanded={indicatorsOpen ? 'true' : 'false'}
+            disabled={status !== 'ready'}
+            onClick={() => { setIndicatorsOpen((open) => !open); }}
+          >
+            <Activity size={16} strokeWidth={1.8} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="dsh-invest-instrument-chart-action"
+            data-testid="instrument-detail-settings"
+            aria-label={copy(locale, '图表设置', 'Chart settings')}
+            title={copy(locale, '图表设置', 'Chart settings')}
+            disabled={status !== 'ready'}
+            onClick={() => {
+              setIndicatorsOpen(false);
+              chartRef.current?.openSettings?.();
+            }}
+          >
+            <Settings2 size={16} strokeWidth={1.8} aria-hidden="true" />
+          </button>
+        </div>
+        {indicatorsOpen ? (
+          <div
+            className="dsh-invest-instrument-indicator-menu"
+            data-testid="instrument-detail-indicator-menu"
+            role="menu"
+            ref={menuRef}
+            aria-label={copy(locale, '技术指标', 'Technical indicators')}
+          >
+            {indicatorsBusy ? (
+              <div className="dsh-invest-instrument-indicator-empty" role="status">
+                {copy(locale, '正在读取指标…', 'Loading indicators…')}
+              </div>
+            ) : indicatorItems.length === 0 ? (
+              <div className="dsh-invest-instrument-indicator-empty" role="status">
+                {copy(locale, '没有可用指标。', 'No indicators available.')}
+              </div>
+            ) : indicatorItems.map((item) => (
+              <button
+                key={item.type}
+                type="button"
+                className="dsh-invest-instrument-indicator-item"
+                data-testid={`instrument-detail-indicator-${item.type}`}
+                role="menuitem"
+                onClick={() => {
+                  chartRef.current?.addIndicator?.(item.type);
+                  setIndicatorsOpen(false);
+                }}
+              >
+                <span>{item.title}</span>
+                <span className="dsh-invest-instrument-indicator-state">
+                  {item.present ? copy(locale, '已加', 'On') : ''}
+                  {item.beta === true ? ` ${copy(locale, '测试', 'beta')}` : ''}
+                </span>
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
       <div className="dsh-invest-instrument-chart-stage">
         <div
