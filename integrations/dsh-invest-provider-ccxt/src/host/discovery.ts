@@ -10,6 +10,7 @@
  * @module dsh-invest-provider-ccxt/host/discovery
  */
 
+import { marketKey } from 'dsh-invest/identity';
 import { SOURCES } from '../shared/descriptor.ts';
 
 /** 结算币未知时的后缀（与 venue 的规范 marketType 同一约定）。 */
@@ -433,11 +434,11 @@ export function resolvedMarketTypes(marketTypes: readonly string[]): readonly st
  * @param marketType - `spot` / `linear-usdt` / `inverse-unknown` …
  */
 export function canonicalMarketKeyOf(marketType: string): string | undefined {
-  if (marketType === 'spot') return 'spot';
+  if (marketType === 'spot') return marketKey('spot');
   const [margin, settle] = marketType.split('-');
   if (margin !== 'linear' && margin !== 'inverse') return undefined;
   if (settle === undefined || settle === '' || settle === UNKNOWN_SETTLE) return undefined;
-  return `${margin}-${settle.toLowerCase()}`;
+  return marketKey('perp', { margin, settle: settle.toUpperCase() });
 }
 
 export async function discoverExchanges(load?: ExchangeListLoader): Promise<readonly CcxtExchangeInfo[]> {

@@ -17,6 +17,11 @@
       "import": "./lib/client.js",
       "default": "./lib/client.js"
     },
+    "./identity": {
+      "types": "./lib/identity.d.ts",
+      "import": "./lib/identity.js",
+      "default": "./lib/identity.js"
+    },
     "./testing": {
       "types": "./lib/testing.d.ts",
       "import": "./lib/testing.js",

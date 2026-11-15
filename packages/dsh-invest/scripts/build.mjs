@@ -21,6 +21,7 @@ import {
   CLIENT_BUILD,
   CLIENT_EXTERNAL,
   HOST_BUILD,
+  IDENTITY_BUILD,
   TESTING_BUILD,
   footer,
   pkg,
@@ -260,6 +261,7 @@ await mkdir('lib', { recursive: true });
 await build(HOST_BUILD);
 await build(CLIENT_BUILD);
 await build(TESTING_BUILD);
+await build(IDENTITY_BUILD);
 
 // ---------- 产物自检 ----------
 

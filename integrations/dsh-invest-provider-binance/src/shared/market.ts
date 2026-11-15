@@ -13,16 +13,17 @@
  * @module dsh-invest-provider-binance/shared/market
  */
 
+import { marketKey } from 'dsh-invest/identity';
 import type { MarketKey } from 'dsh-invest';
 
 /** 现货市场键。 */
-export const SPOT_MARKET = 'spot';
+export const SPOT_MARKET = marketKey('spot');
 
 /** 线性 USDⓈ-M 永续市场键（`perp` + `linear/USDT`）。 */
-export const LINEAR_MARKET = 'linear-usdt';
+export const LINEAR_MARKET = marketKey('perp', { margin: 'linear', settle: 'USDT' });
 
 /** 反向 COIN-M 永续市场键（`perp` + `inverse/BTC`）。 */
-export const INVERSE_MARKET = 'inverse-btc';
+export const INVERSE_MARKET = marketKey('perp', { margin: 'inverse', settle: 'BTC' });
 
 /** 线性永续的行情面前缀；上游不认它。 */
 export const LINEAR_PREFIX = `${LINEAR_MARKET}:`;

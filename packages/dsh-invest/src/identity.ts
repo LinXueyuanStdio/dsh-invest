@@ -1,0 +1,27 @@
+/**
+ * 身份模型的纯值入口（`dsh-invest/identity`）。
+ *
+ * provider 只允许 `import type` 核心；身份是唯一例外：`marketKey()` 必须只有
+ * 一处拼法，而 provider 又确实需要生成市场键。这个入口因此不含任何运行时依赖，
+ * 只 re-export `shared/invest/identity.ts` 的纯函数与类型。
+ *
+ * @module dsh-invest/identity
+ */
+
+export {
+  MARKET_FAMILIES,
+  marketKey,
+  marketOfKey,
+  parseInstrument,
+  venueId,
+} from './shared/invest/identity.ts';
+export type {
+  Adjust,
+  ContractSpec,
+  InstrumentRef,
+  MarketFamily,
+  MarketKey,
+  SeriesKey,
+  SeriesKind,
+  VenueId,
+} from './shared/invest/identity.ts';
