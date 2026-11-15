@@ -68,6 +68,7 @@
 | 内容 | 落点 | 键 | 为什么在这边 |
 |---|---|---|---|
 | 分栏树、浮窗、活动 pane、每个 pane 的 tab 列表与活动 tab、`unread`、计数器、格式版本 | **浏览器 `localStorage`** | `dsh-invest:layout:v1:<编码后的 scopeKey>` | "我这次怎么看" |
+| 一级导航的顺序与显隐 | **浏览器 `localStorage`** | `dsh-invest:nav:v1`（全局一份，不按 scopeKey 分片） | 同上；导航条是投资 tab 的外壳，不属于某个工作区 |
 | 自选、持仓、成交、数据源配置、dashboard 状态 | **宿主 storage domain**（`INVEST_DOMAIN`，`domains.ts:150-160`） | `recordKey(toRecordKey(...))`（`domains.ts:95-98`） | "我有什么" |
 
 ### 1.2 为什么这么分："丢了不致命" vs "丢了不可恢复"

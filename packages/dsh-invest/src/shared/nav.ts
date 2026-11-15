@@ -1,18 +1,19 @@
 /**
  * 一级导航的**用户偏好**：形状、校验与合并规则（双半共享）。
  *
- * 落盘位置是全局 SQLite（`<home>/.dsh-invest/preferences.sqlite` 的
- * `nav_preferences` 表），不是工作区文件：导航顺序与显隐是「这台机器上的我」，
- * 换工作区不该换一套（与主题/语言同一条边界，见 12-user-data §6）。
+ * 落盘位置是浏览器 `localStorage`（键 `dsh-invest:nav:v1`），与图表布局同一层：
+ * 导航顺序与显隐是「这台机器上的我」，不该跟着工作区/账号/备份走（见
+ * `docs/architecture/13-layout-state.md` §1）。
  *
- * 这里刻意只有纯函数：Host 用 `normalizeNavPreferenceInput` 收 PUT，Client 用
- * `mergeNavPreferences` 把「注册表里有什么」与「用户存了什么」合起来。两边各自
- * 实现一遍合并，结局一定是「界面顺序和库里顺序不一样」而没人发现。
+ * 这里刻意只有纯函数：`nav-storage.ts` 用 `normalizeNavPreferenceInput` 校验写入、
+ * `normalizeNavPreferencesDocument` 读回，`mergeNavPreferences` 把「注册表里有什么」
+ * 与「用户存了什么」合起来。三处共用一份规则，免得「界面顺序」和「落盘顺序」各说
+ * 各话。
  *
  * @module dsh-invest/shared/nav
  */
 
-/** 表结构版本（`PRAGMA user_version`）。加列/加表时 +1。 */
+/** payload 的形状版本（写进 localStorage 的 `schemaVersion`）。换形状时 +1。 */
 export const NAV_PREFERENCE_SCHEMA_VERSION = 1;
 
 /** 一次最多接受多少项：页面数量是插件数量级，不是用户数据量级。 */

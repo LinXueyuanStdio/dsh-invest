@@ -37,18 +37,12 @@ export interface NavEditorProps {
   /** 初始行（完整列表，含隐藏项，按当前顺序）。只在挂载时读取一次。 */
   readonly rows: readonly NavEditorRow[];
   readonly t: Translate;
-  /** 正在读取偏好：读到之前不允许保存，免得用默认顺序覆盖已存顺序。 */
-  readonly loading: boolean;
+  /** 这个浏览器不能保存（隐私模式/被禁用）。 */
+  readonly unavailable: boolean;
   /** 正在保存（按钮禁用 + 文案）。 */
   readonly saving: boolean;
   /** 保存失败的一句人话。 */
   readonly error?: string;
-  /** 读取偏好失败的一句人话（此时仍是默认顺序）。 */
-  readonly loadError?: string;
-  /** 这个部署没有偏好库，保存被禁用。 */
-  readonly unavailable: boolean;
-  /** 重试读取偏好。 */
-  readonly onRetryLoad?: () => void;
   readonly onCancel: () => void;
   /** 确认；父层负责保存与关闭。 */
   readonly onConfirm: (pages: readonly NavPreferenceInput[]) => void | Promise<void>;
@@ -107,12 +101,9 @@ function descriptionOf(entry: InvestNavEntry): string | undefined {
 export function NavEditor({
   rows: initialRows,
   t,
-  loading,
   saving,
   error,
-  loadError,
   unavailable,
-  onRetryLoad,
   onCancel,
   onConfirm,
 }: NavEditorProps): ReactElement {
@@ -129,7 +120,7 @@ export function NavEditor({
   const hintId = useId();
 
   const visibleCount = rows.filter((row) => row.visible).length;
-  const canSave = !loading && !saving && !unavailable && loadError === undefined && visibleCount > 0;
+  const canSave = !saving && !unavailable && visibleCount > 0;
 
   // 打开时把焦点送到标题：读屏会念出对话框名字，鼠标/触摸用户也不会先撞上滚动区。
   useEffect(() => {
@@ -243,19 +234,6 @@ export function NavEditor({
           </button>
         </header>
         <p id={hintId} className="dsh-invest-nav-editor-hint">{t('nav.editor.hint')}</p>
-        {loading ? (
-          <p className="dsh-invest-nav-editor-note" role="status">{t('nav.editor.loading')}</p>
-        ) : null}
-        {loadError === undefined ? null : (
-          <div className="dsh-invest-nav-editor-note" role="status">
-            <span>{t('nav.editor.loadFailed')}</span>
-            {onRetryLoad === undefined ? null : (
-              <button type="button" className="dsh-invest-nav-editor-retry" onClick={onRetryLoad}>
-                {t('nav.editor.retry')}
-              </button>
-            )}
-          </div>
-        )}
         <ul className="dsh-invest-nav-editor-list">
           {rows.map((row, index) => {
             const name = titleOf(row.entry);

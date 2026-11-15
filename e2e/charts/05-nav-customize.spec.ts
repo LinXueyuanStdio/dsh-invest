@@ -6,14 +6,12 @@
  * 刷新后顺序与显隐仍在；再用长按确认「自选」还在列表里、只是没勾。
  * 窄屏再走一遍：同样的操作，弹层从**底部**出现。
  *
- * 这条故事还直接读一次 `preferences.sqlite`，证明偏好真的落在表里，而不只是
- * 浏览器的内存状态。
+ * 这条故事还直接读一次 localStorage（`dsh-invest:nav:v1`），证明偏好真的落盘，
+ * 而不只是当前 React state。
  *
  * @module e2e/charts/nav-customize
  */
 
-import { DatabaseSync } from 'node:sqlite';
-import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { openChartTabs } from './helpers.ts';
 
@@ -28,50 +26,23 @@ async function longPress(page: Page, selector: string): Promise<void> {
   await page.mouse.up();
 }
 
-/** 读库里的行（与宿主进程同时打开也安全：WAL + 只读查询）。 */
-function readPreferences(): Array<{ page_id: string; position: number; visible: number }> {
-  const home = process.env.DSH_E2E_HOME;
-  if (home === undefined || home === '') throw new Error('DSH_E2E_HOME is not set');
-  const db = new DatabaseSync(join(home, '.dsh-invest', 'preferences.sqlite'));
-  try {
-    return db.prepare('SELECT page_id, position, visible FROM nav_preferences ORDER BY position')
-      .all() as Array<{ page_id: string; position: number; visible: number }>;
-  } finally {
-    db.close();
-  }
-}
+/** 与 `src/client/nav-storage.ts` 的键同值。 */
+const NAV_STORAGE_KEY = 'dsh-invest:nav:v1';
 
-/** 把偏好写回默认，避免这条故事改掉后面故事依赖的三格导航。 */
-async function restoreDefaults(page: Page): Promise<void> {
-  await page.evaluate(async () => {
-    await fetch('/dsh-invest/nav-preferences', {
-      method: 'PUT',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        pages: [
-          { id: 'chart', visible: true },
-          { id: 'watchlist', visible: true },
-          { id: 'strategy', visible: true },
-        ],
-      }),
-    });
-  }).catch(() => { /* 页面可能在失败后被关掉；下一轮 DSH_HOME 也是新的 */ });
+/** 读 localStorage 里的导航偏好。 */
+async function readPreferences(page: Page): Promise<{
+  pages: Array<{ id: string; position: number; visible: boolean }>;
+}> {
+  return page.evaluate((key) => {
+    const raw = localStorage.getItem(key);
+    return raw === null ? { pages: [] } : JSON.parse(raw) as { pages: Array<{ id: string; position: number; visible: boolean }> };
+  }, NAV_STORAGE_KEY);
 }
-
-test.afterEach(async ({ page }) => {
-  // 全屏是宿主状态；不退出会把后面的故事留在全屏里。
-  const exit = page.getByRole('button', { name: /^(Exit fullscreen|退出全屏)$/ }).first();
-  if (await exit.isVisible().catch(() => false)) {
-    await exit.click({ timeout: 4_000 }).catch(() => {});
-    await page.waitForTimeout(300);
-  }
-  await restoreDefaults(page);
-});
 
 test.describe('US-导航自定义（宽屏）', () => {
   test.use({ viewport: { width: 1440, height: 900 }, hasTouch: false });
 
-  test('长按打开左侧 sheet；勾选/拖拽/保存后导航与 SQLite 都变了，刷新仍在', async ({ page }, testInfo) => {
+  test('长按打开左侧 sheet；勾选/拖拽/保存后导航与 localStorage 都变了，刷新仍在', async ({ page }, testInfo) => {
     test.slow();
     await openChartTabs(page);
     await expect(page.locator('.dsh-invest-nav')).toBeVisible();
@@ -153,11 +124,11 @@ test.describe('US-导航自定义（宽屏）', () => {
     )).toEqual(['strategy', 'chart']);
     await page.screenshot({ path: testInfo.outputPath('nav-sheet-saved.png') });
 
-    // 数据表：一行一个页面；position 是保存顺序；visible=0 表示隐藏。
-    expect(readPreferences()).toEqual([
-      { page_id: 'strategy', position: 0, visible: 1 },
-      { page_id: 'chart', position: 1, visible: 1 },
-      { page_id: 'watchlist', position: 2, visible: 0 },
+    // localStorage：一行一个页面；position 是保存顺序；visible=false 表示隐藏。
+    expect((await readPreferences(page)).pages.map((page) => [page.id, page.position, page.visible])).toEqual([
+      ['strategy', 0, true],
+      ['chart', 1, true],
+      ['watchlist', 2, false],
     ]);
 
     // 刷新后还在。
@@ -177,6 +148,13 @@ test.describe('US-导航自定义（宽屏）', () => {
       .not.toBeChecked();
     await page.keyboard.press('Escape');
     await expect(page.locator('.dsh-invest-nav-editor-sheet')).toHaveCount(0, { timeout: 10_000 });
+
+    // 全屏是宿主状态；不退出会把后面的故事留在全屏里。
+    const exit = page.getByRole('button', { name: /^(Exit fullscreen|退出全屏)$/ }).first();
+    if (await exit.isVisible().catch(() => false)) {
+      await exit.click({ timeout: 4_000 }).catch(() => {});
+      await page.waitForTimeout(300);
+    }
   });
 });
 

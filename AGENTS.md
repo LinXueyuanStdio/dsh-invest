@@ -140,7 +140,6 @@ src/host/providers/       数据源:provider 契约 / 严格 CSV / user-file / �
 src/host/settings/        settings.json 存储(原子写) + 按工作区的运行时(设置/行情/更新)
 src/host/update/          检查 GitHub release/tag,失败折成可读结果
 src/host/charts/          图库:slug 规则 / charts/index.json / 迁移 / ChartsStore
-src/host/nav/store.ts     导航偏好的全局 SQLite(nav_preferences 表;UPSERT;坏库重建)
 src/host/cloud/           云端布局的**接口面**(v1 不实现,`/charts/explore` 回 503)
 src/host/feed/proxy.ts    出站 HTTP 代理(CONNECT 隧道;只支持 http://)
 src/host/feed/bars-cache.ts  行情落盘缓存:`cache/bars.sqlite` 行存,主键
@@ -148,7 +147,7 @@ src/host/feed/bars-cache.ts  行情落盘缓存:`cache/bars.sqlite` 行存,主�
                           `stale`;NAV 的 mark 也从这里取
 src/host/service/         服务层:选源 + as-of 缓存 + 单飞 + 回声校验
 src/client/invest/        插件宿主(scope / service / geometry / window-layer / nav 注册表)
-src/client/nav-api.ts     导航偏好的 HTTP 客户端(GET/PUT /dsh-invest/nav-preferences)
+src/client/nav-storage.ts 导航偏好的 localStorage(键 dsh-invest:nav:v1;读/写/不可用三态)
 src/client/charts-api.ts  图库 HTTP 客户端(与 chart-page 的按 slug 文档客户端分开)
 src/shared/charts.ts      图库的双半共享类型(ChartSummary / ChartsList / ChartIndex)
 src/client/frame-batch.ts 每帧批处理原语(拖动与缩放共用;调度器必须注入)

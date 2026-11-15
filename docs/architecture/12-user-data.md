@@ -156,61 +156,13 @@
 | 行情、K 线、成交明细、财报 | **数据面**（[05](./05-data.md)），有 provider、有缓存、有 as-of | 它们是"世界的状态"，不是"用户的意图" |
 | 派生量（持仓盈亏、绩效、指标） | **算出来的，不存** | 存了就要面对"它和输入不一致时信谁"——答案永远该是"重算" |
 | 布局的**像素值**之外的 UI 偏好（主题、语言） | 宿主偏好（`configForms` volatile 字段） | 它们不属于某个工作区，也不该被备份/同步到别的工作区 |
+| 一级导航的顺序与显隐 | 浏览器 `localStorage`（键 `dsh-invest:nav:v1`，与图表布局同层） | UI 编排而不是用户数据；不属于某个工作区/账号，清缓存即丢（[13](./13-layout-state.md)） |
 
 最后一条与 `providerConfig` 形成对照：**偏好是"这台机器上的我"，providerConfig 是
 "这个工作区里的我"。** 混在一起会导致"我换个项目，数据源跟着变了"或者反过来
 "我换个项目，主题没跟着变"。
 
 ---
-
----
-
-## 7 · `nav_preferences`：一级导航的顺序与显隐
-
-这是**唯一**一张不来自上面四类本体论的表。用户明确要求「导航按钮的设置是一个偏好，
-存到数据库里」，所以它落在全局 SQLite，而不是 `settings.json` 或 `localStorage`。
-
-### 7.1 形状
-
-```sql
--- `<home>/.dsh-invest/preferences.sqlite`
-PRAGMA user_version = 1;
-
-CREATE TABLE nav_preferences (
-  page_id    TEXT    NOT NULL PRIMARY KEY,  -- 页面 id = ctx.invest.nav 的 id = ui.ensure 的 path
-  position   INTEGER NOT NULL,              -- 完整列表里的位置(0 起;隐藏项也占位)
-  visible    INTEGER NOT NULL CHECK (visible IN (0, 1)),
-  updated_at INTEGER NOT NULL               -- 最近一次保存(epoch ms)
-);
-CREATE INDEX nav_preferences_order ON nav_preferences(position, page_id);
-```
-
-- **主键是 `page_id`**，不是自增 id：一个页面至多一行，重复保存就是 UPSERT。页面 id
-  是插件契约里的稳定字符串（`chart` / `watchlist` / `strategy` / `plugin:page`），
-  换 id 等于换页面。
-- **`position` 是完整列表的位置**，不是「可见项的第几个」。隐藏项也占位，重新勾上时
-  回到原来的位置；否则用户隐藏一项再显示，顺序会跑到最后。
-- **`updated_at` 只用于诊断/未来冲突提示**。当前是单用户本地应用，写入语义是
-  「后保存的赢」，不做 revision/CAS；整份提交在 `BEGIN IMMEDIATE` 事务里一次落完。
-- **未知 id 不删**：插件暂时卸载/未安装时，对应的行留在库里；重装后按同一 id 恢复
-  显隐与顺序。代价是过期行会积累（每页一行，可忽略）。
-
-### 7.2 为什么是数据库，以及为什么在全局
-
-- **按行改**：自定义导航一次只动「某一页的显隐/位置」。塞进 `settings.json` 必须
-  整份读-合并-覆盖写，两个并发保存会互相覆盖，而「刚拖的顺序丢了」没有痕迹。
-- **全局**：顺序与显隐是「这台机器上的我」，与主题/语言同一条边界（§6 最后一条）；
-  换工作区不该换一套导航。所以文件挂在 `<home>/.dsh-invest/`，HTTP 路由也不带
-  工作区线索。
-- **不混进行情缓存/湖状态**：`cache/bars.sqlite` 与 `lake/_state/invest.sqlite` 都是
-  可删可重建的派生数据；这份是用户意图。坏库**挪到 `.corrupt-*` 后重建**，并保留
-  日志 —— 和 `settings.json` 的「读不出来用默认值」同一套降级，但会留下证据。
-
-### 7.3 与客户端的关系
-
-Host 只做「读整表 / 整份提交」；合并规则在 `src/shared/nav.ts`（双半共享）：
-已保存项按 `position`，新页面追加在最后且默认显示，全部隐藏时 fail open（否则
-导航条会变成一条空 rail，连长按入口都没有）。客户端不自己实现第二套排序。
 
 **一句话总结这份依据**：四张表不是按界面切的，是按**"这份数据是谁说的、能不能被推翻"**切的；
 而按这条判据自查，我们已经知道起码还缺两张（**tab/dashboard 状态**与**订单意图**），

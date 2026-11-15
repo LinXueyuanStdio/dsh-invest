@@ -370,9 +370,9 @@ const off = ctx.invest.nav.register({
 - **页面的会话/工作区由宿主传入。** `InvestNavPageProps` 里的 `sessionId`/`workspace`
   已经在 tab 根解析过；页面不要再自己读 `useSession`，那条路在非 tab 挂载点上没有。
 - **顺序与显隐是用户偏好，插件只给默认值。** 长按导航按钮打开自定义弹窗，用户可
-  勾选显隐、拖拽排序；整份偏好存在全局 `preferences.sqlite` 的 `nav_preferences` 表
-  （见 [12 §7](./12-user-data.md#7--nav_preferences一级导航的顺序与显隐)）。`order` 只
-  决定「用户没改过时」的顺序；新页面默认显示并追加在已保存项之后。
+  勾选显隐、拖拽排序；整份偏好存在浏览器 `localStorage`（键 `dsh-invest:nav:v1`，
+  与图表布局同层，见 [13 §1.1](./13-layout-state.md)）。`order` 只决定「用户没改过时」
+  的顺序；新页面默认显示并追加在已保存项之后。
 
 布局：面板宽（>720px）时导航固定在左上角、竖排、图标在上文字在下；窄面板或矮面板
 （手机横屏）翻成底部横排、每项均分宽度。判据跟随**面板自身尺寸**（`ResizeObserver`

@@ -408,34 +408,6 @@ const CSS = `
   line-height: 1.5;
 }
 
-.dsh-invest-nav-editor-note {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: none;
-  margin: 0 16px 8px;
-  padding: 7px 9px;
-  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
-  border-radius: 8px;
-  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.1));
-  color: var(--dsw-alias-label-secondary, inherit);
-  font-size: 11.5px;
-  line-height: 1.45;
-}
-
-.dsh-invest-nav-editor-retry {
-  flex: none;
-  margin-left: auto;
-  padding: 3px 8px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--dsw-alias-label-primary, inherit);
-  font: inherit;
-  font-size: 11.5px;
-  cursor: pointer;
-}
-
 .dsh-invest-nav-editor-list {
   flex: 1 1 auto;
   min-height: 0;
@@ -586,8 +558,7 @@ const CSS = `
 
 @media (hover: hover) {
   .dsh-invest-nav-editor-close:hover,
-  .dsh-invest-nav-editor-handle:hover,
-  .dsh-invest-nav-editor-retry:hover {
+  .dsh-invest-nav-editor-handle:hover {
     background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.14));
     color: var(--dsw-alias-label-primary, inherit);
   }
@@ -598,7 +569,6 @@ const CSS = `
 
 .dsh-invest-nav-editor-close:focus-visible,
 .dsh-invest-nav-editor-handle:focus-visible,
-.dsh-invest-nav-editor-retry:focus-visible,
 .dsh-invest-nav-editor-toggle:focus-visible,
 .dsh-invest-nav-editor-cancel:focus-visible,
 .dsh-invest-nav-editor-save:focus-visible {

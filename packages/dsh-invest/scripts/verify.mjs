@@ -229,14 +229,8 @@ check(post.statusCode === 405, 'POST → 405', String(post.statusCode));
 const missing = call(handler, { url: '/nope' });
 check(missing.statusCode === 404, '未知路由 → 404', String(missing.statusCode));
 check(
-  Array.isArray(json(missing)?.error?.routes) && json(missing).error.routes.length === 56,
-  '404 响应里列出可用路由(含 /actions、/charts、/settings、nav-preferences、watchlist、update-check、行情与 lake 路由)',
-  JSON.stringify(json(missing)?.error?.routes),
-);
-check(
-  json(missing)?.error?.routes?.includes('GET /dsh-invest/nav-preferences')
-    && json(missing)?.error?.routes?.includes('PUT /dsh-invest/nav-preferences'),
-  '路由清单里有导航偏好的 GET/PUT',
+  Array.isArray(json(missing)?.error?.routes) && json(missing).error.routes.length === 54,
+  '404 响应里列出可用路由(含 /actions、/charts、/settings、watchlist、update-check、行情与 lake 路由)',
   JSON.stringify(json(missing)?.error?.routes),
 );
 check(
@@ -434,8 +428,8 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
   );
   // storageDomain 缺席:不该有半条存储 effect 被登记(失败要互不牵连),
   // 而 health 里的 `storage` **仍然在**,状态说得出"服务还没到"。
-  // 九条 effect:交易动作、详情动作、设置动作、图表文档动作、回测动作、invest 运行时、invest Hub、导航偏好、最后那条清理链。
-  check(cleanups.length === 9 && typeof cleanups[0] === 'function',
+  // 八条 effect:交易动作、详情动作、设置动作、图表文档动作、回测动作、invest 运行时、invest Hub、最后那条清理链。
+  check(cleanups.length === 8 && typeof cleanups[0] === 'function',
     'apply 登记了清理函数(交易/详情/设置/图表/回测动作 + invest 运行时 + 路由内部 + 最后那条)', String(cleanups.length));
   check(appliedHealth?.storage?.state === 'uninitialized',
     'storageDomain 缺席时 health 的 storage 是 uninitialized(服务还没到,而不是"没有这个字段")',
@@ -545,8 +539,8 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
       return { dispose() {} };
     },
   });
-  // Hub + 交易动作 + 详情动作 + 设置动作 + 图表文档动作 + 回测动作 + 导航偏好 + 存储 + 最后那条清理链。
-  check(cleanups.length === 9, 'storageDomain 在时,存储也接进 effect', String(cleanups.length));
+  // Hub + 交易动作 + 详情动作 + 设置动作 + 图表文档动作 + 回测动作 + 存储 + 最后那条清理链。
+  check(cleanups.length === 8, 'storageDomain 在时,存储也接进 effect', String(cleanups.length));
   // 打开是异步的:等一个宏任务,让 open 落定。
   await new Promise((resolve) => { setTimeout(resolve, 0); });
   const health = json(call(registered[0].handler, { url: '/health' }));
@@ -554,8 +548,8 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
     JSON.stringify(health?.storage));
   check(health?.storage?.persistent === true, '存储可持久化时 persistent 为真',
     JSON.stringify(health?.storage));
-  // 顺序就是 apply 里的注册顺序:Hub、交易、详情、设置、图表文档、回测、导航偏好、**存储**,最后那条清理链。
-  cleanups[7]?.();
+  // 顺序就是 apply 里的注册顺序:Hub、交易、详情、设置、图表文档、回测、**存储**,最后那条清理链。
+  cleanups[6]?.();
   await new Promise((resolve) => { setTimeout(resolve, 0); });
   check(closed === 1, '清理时关闭了 storage domain', String(closed));
 }

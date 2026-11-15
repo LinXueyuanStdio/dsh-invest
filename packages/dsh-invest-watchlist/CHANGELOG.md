@@ -5,8 +5,8 @@
 ### Changed (breaking)
 
 - **自选页有了自定义导航卡片**：注册时提供 `nav.description`（卡片上的说明），
-  用户可在核心的「自定义导航」弹窗里隐藏/排序它；偏好由核心的全局
-  `nav_preferences` 表管理，本包不持有第二份。
+  用户可在核心的「自定义导航」弹窗里隐藏/排序它；偏好由核心的浏览器
+  `localStorage`（`dsh-invest:nav:v1`）管理，本包不持有第二份。
 - **自选不再是独立的右侧栏 tab**：改为核心投资 tab 里的一个一级页面，通过
   `ctx.invest.nav.register({ id: 'watchlist', ... })` 挂进左侧/底部导航组（宽屏在左、
   窄屏在底）。带 `nav` 能力的核心上，`/watchlist` 命令与快捷键仍会展开右栏并切到
