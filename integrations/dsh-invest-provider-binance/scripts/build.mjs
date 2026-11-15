@@ -25,7 +25,7 @@ await build({
   platform: 'node',
   target: 'node20',
   sourcemap: true,
-  external: ['dsh-invest'],
+  external: ['dsh-invest', 'dsh-invest/identity'],
   charset: 'utf8',
 });
 
@@ -45,7 +45,7 @@ if (pkg.dsh?.client !== undefined || pkg.exports?.['./client'] !== undefined) {
 
 // 核心只能是类型依赖:产物里不该出现运行期的 dsh-invest。
 const CORE_IMPORT = /(?:from\s+|require\(\s*|import\s+)["']dsh-invest(?:\/[^"']*)?["']/;
-if (CORE_IMPORT.test(indexJs)) problems.push('lib/index.js 运行期 import 了核心 —— 只允许 `import type`。');
+if (CORE_IMPORT.test(indexJs.replaceAll('dsh-invest/identity', ''))) problems.push('lib/index.js 运行期 import 了核心 —— 只允许 `import type`（身份子路径除外）。');
 for (const marker of ['ROUTE_PREFIX', 'createInvestHandler', 'LIFECYCLE_STAGES', 'dsh-invest-root', 'dsh-invest.windows']) {
   if (indexJs.includes(marker)) problems.push(`lib/index.js 里出现了核心源码标记「${marker}」`);
 }

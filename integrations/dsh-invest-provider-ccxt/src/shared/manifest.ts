@@ -16,6 +16,7 @@
  * @module dsh-invest-provider-ccxt/shared/manifest
  */
 
+import { marketKey } from 'dsh-invest/identity';
 import type {
   Bar,
   CatalogFacet,
@@ -265,9 +266,9 @@ function streamOf(source: CcxtSource): StreamFacet | undefined {
 
 /** curated 源的 lake 切面：市场身份直接来自 source，权重用保守缺省。 */
 function lakeOfSource(source: CcxtSource): LakeFacet {
-  const marketKey = source.market === 'spot'
-    ? 'spot'
-    : `${source.market.split('-')[0]}-${(source.market.split('-')[1] ?? '').toLowerCase()}`;
+  const key = canonicalMarketKeyOf(source.market);
+  if (key === undefined) throw new Error(`ccxt ${source.id} 的市场 '${source.market}' 没有规范键`);
+  const marketKey = key;
   return {
     caps: { markets: [marketKey], kinds: ['trade'], weightPerMinute: weightPerMinuteOf(undefined) },
     // 湖把 ccxt 的 `BTC/USDT` 当单个路径段，所以读写两侧必须用同一份编码。
@@ -365,7 +366,7 @@ function executionMethodsOf(info: CcxtExchangeInfo): (keyof CcxtExecutionHas)[] 
 
 /** 一个市场声明 → 规范 marketKey（执行面与湖共用同一份身份）。 */
 function marketKeyOf(market: MarketDecl): string {
-  return market.family === 'spot' ? 'spot' : `${market.contract!.margin}-${market.contract!.settle.toLowerCase()}`;
+  return marketKey(market.family, market.contract);
 }
 
 /** 长尾 manifest 的 execution 切面：一个 venue × 每个市场身份一个工厂。 */

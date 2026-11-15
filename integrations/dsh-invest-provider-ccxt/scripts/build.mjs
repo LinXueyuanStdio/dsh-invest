@@ -28,7 +28,7 @@ await build({
   platform: 'node',
   target: 'node20',
   sourcemap: true,
-  external: ['dsh-invest', 'ccxt'],
+  external: ['dsh-invest', 'dsh-invest/identity', 'ccxt'],
   charset: 'utf8',
 });
 
@@ -66,7 +66,7 @@ if ((pkg.files ?? []).some((one) => one.endsWith('.map'))) {
 
 const CORE_IMPORT = /(?:from\s+|require\(\s*|import\s+)["']dsh-invest(?:\/[^"']*)?["']/;
 for (const [file, text] of [['lib/index.js', indexJs], ['lib/client.js', clientJs]]) {
-  if (CORE_IMPORT.test(text)) problems.push(`${file} 运行期 import 了核心 —— 只允许 \`import type\`。`);
+  if (CORE_IMPORT.test(text.replaceAll('dsh-invest/identity', ''))) problems.push(`${file} 运行期 import 了核心 —— 只允许 \`import type\`（身份子路径除外）。`);
   if (/(?:from\s+|import\s+)["']ccxt["']/.test(text)) {
     problems.push(`${file} 静态 import 了 ccxt —— 必须是动态加载的可选 peer`);
   }

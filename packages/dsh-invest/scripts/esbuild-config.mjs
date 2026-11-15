@@ -117,6 +117,20 @@ export const TESTING_BUILD = {
   define,
 };
 
+/** 身份纯值入口：provider 唯一允许的 value-import。 */
+export const IDENTITY_BUILD = {
+  entryPoints: ['src/identity.ts'],
+  outfile: 'lib/identity.js',
+  bundle: true,
+  format: 'esm',
+  platform: 'node',
+  target: 'node20',
+  sourcemap: true,
+  external: ['@deepseek-ai/*'],
+  charset: 'utf8',
+  define,
+};
+
 /** 浏览器半:CJS factory,react 与 @deepseek-ai/* 由宿主模块表解析。 */
 export const CLIENT_BUILD = {
   entryPoints: ['src/client/index.ts'],
