@@ -138,6 +138,32 @@ describe('InstrumentDetailPage', () => {
     view.unmount();
   });
 
+  test('header 左右滑动切标的:横向位移够大才生效', async () => {
+    const { view, onSelect } = render();
+    await flush(async () => {});
+    const switcher = view.query('[data-testid="instrument-detail-switcher"]') as HTMLElement;
+    act(() => {
+      switcher.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 220, clientY: 80 }));
+      switcher.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 120, clientY: 84 }));
+    });
+    // 向左滑 = 下一只。
+    expect(onSelect).toHaveBeenLastCalledWith(ETH.id);
+    act(() => {
+      switcher.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 120, clientY: 80 }));
+      switcher.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 210, clientY: 78 }));
+    });
+    // 向右滑 = 上一只(从 BTC 回绕到 SOL)。
+    expect(onSelect).toHaveBeenLastCalledWith(SOL.id);
+    // 纵向/过小的位移不改标的。
+    const calls = (onSelect as ReturnType<typeof vi.fn>).mock.calls.length;
+    act(() => {
+      switcher.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 100, clientY: 40 }));
+      switcher.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 108, clientY: 120 }));
+    });
+    expect((onSelect as ReturnType<typeof vi.fn>).mock.calls.length).toBe(calls);
+    view.unmount();
+  });
+
   test('窄屏整页给返回;宽屏右栏不给返回,搜索仍在', async () => {
     const full = render();
     await flush(async () => {});
