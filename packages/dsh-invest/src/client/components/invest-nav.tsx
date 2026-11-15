@@ -321,7 +321,13 @@ export function InvestApp({ nav, active, onSelect, t, children }: InvestAppProps
 
   return createElement(
     'div',
-    { ref, className: 'dsh-invest-app', 'data-layout': layout },
+    {
+      ref,
+      className: 'dsh-invest-app',
+      'data-layout': layout,
+      // 弹层打开期间把它变成不可滚动的视口：sheet 的滑入/聚焦都不该让外层冒滚动条。
+      'data-editor-open': editorOpen ? 'true' : 'false',
+    },
     createElement(InvestNav, {
       entries: visibleEntries,
       active,

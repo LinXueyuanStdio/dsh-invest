@@ -124,7 +124,12 @@ export function NavEditor({
 
   // 打开时把焦点送到标题：读屏会念出对话框名字，鼠标/触摸用户也不会先撞上滚动区。
   useEffect(() => {
-    titleRef.current?.focus();
+    /*
+     * 弹层从屏幕外滑入；在动画第一帧聚焦标题会触发浏览器的「把焦点滚进视口」，
+     * 整页会在动画开始前跳一下。preventScroll 把滚动从聚焦里摘掉 —— 弹层自己
+     * 会滑进来，页面不该为它让位。
+     */
+    titleRef.current?.focus({ preventScroll: true });
   }, []);
 
   // Esc 关闭。遮罩点击也关闭；两处都只取消本次草稿，不写盘。
@@ -203,7 +208,13 @@ export function NavEditor({
   };
 
   return (
-    <>
+    /*
+     * 外层是「视口裁剪层」：sheet 从屏幕外滑入时，transform 会把它的盒子伸到
+     * app 外面；绝对定位元素仍会计入**祖先的 scrollable overflow**，滚动容器
+     * 会因此冒出一条滚动条（表现为弹层出现时整页横移几个像素）。这一层
+     * overflow:hidden 把溢出关在自己里面，祖先的滚动高度不变。
+     */
+    <div className="dsh-invest-nav-editor-layer">
       <div className="dsh-invest-nav-editor-scrim" aria-hidden="true" onClick={onCancel} />
       <div
         ref={sheetRef}
@@ -308,6 +319,6 @@ export function NavEditor({
           </button>
         </footer>
       </div>
-    </>
+    </div>
   );
 }

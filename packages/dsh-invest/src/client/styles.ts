@@ -313,6 +313,12 @@ const CSS = `
  * 面板宽度走(不是视口),只是测量方式从 CSS 换成了一次 ResizeObserver。
  * 没有横向 media query。
  */
+.dsh-invest-app[data-editor-open="true"] {
+  /* 弹层是模态的：打开期间页面不滚，外层也不会因为 sheet 的溢出长出滚动条。 */
+  overflow: hidden;
+  overflow-anchor: none;
+}
+
 .dsh-invest-app[data-layout="bottom"] {
   flex-direction: column;
 }
@@ -343,12 +349,20 @@ const CSS = `
 
 /* ---------- 自定义导航弹层（底部 bottom sheet / 左侧 left sheet） ---------- */
 
-.dsh-invest-nav-editor-scrim {
+.dsh-invest-nav-editor-layer {
   position: absolute;
   inset: 0;
   z-index: 80;
+  /* sheet 的滑入 transform 会伸到 app 外；裁在这里，别让祖先长出滚动条。 */
+  overflow: hidden;
+}
+
+.dsh-invest-nav-editor-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
   background: rgba(17, 20, 26, 0.32);
-  animation: dsh-invest-scrim-in 160ms ease-out;
+  animation: dsh-invest-scrim-in 160ms ease-out both;
 }
 
 .dsh-invest-nav-editor-sheet {
@@ -356,7 +370,7 @@ const CSS = `
   top: 0;
   bottom: 0;
   left: 0;
-  z-index: 81;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   width: min(380px, 88%);
@@ -366,7 +380,8 @@ const CSS = `
   background: var(--dsw-alias-bg-layer-1, #fff);
   box-shadow: var(--dsw-shadow-l, 0 12px 32px rgba(0, 0, 0, 0.28));
   color: var(--dsw-alias-label-primary, inherit);
-  animation: dsh-invest-sheet-left-in 200ms cubic-bezier(0.22, 0.8, 0.3, 1);
+  /* both:第一帧就停在 from,避免「先画在终点再滑入」的一帧闪烁。 */
+  animation: dsh-invest-sheet-left-in 200ms cubic-bezier(0.22, 0.8, 0.3, 1) both;
 }
 
 .dsh-invest-nav-editor-head {
@@ -588,6 +603,7 @@ const CSS = `
   border-top: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
   border-radius: 14px 14px 0 0;
   animation-name: dsh-invest-sheet-up-in;
+  animation-fill-mode: both;
 }
 
 @keyframes dsh-invest-sheet-left-in {
@@ -14892,6 +14908,34 @@ const CSS = `
 .dsh-invest-install-drawer-note { margin: 0; color: var(--dsw-alias-label-secondary, inherit); font-size: 11px; line-height: 1.6; }
 .dsh-invest-install-drawer-foot { margin-top: auto; display: flex; gap: 7px; padding: 11px 16px; border-top: 1px solid var(--dsw-alias-border-l1,currentColor); }
 .dsh-invest-install-drawer-foot > * { flex: 1; justify-content: center; }
+.dsh-invest-provider-config-list { display: flex; flex-direction: column; gap: 12px; }
+.dsh-invest-provider-config-card { display: flex; flex-direction: column; border: 1px solid var(--dsw-alias-border-l1,currentColor); border-radius: 10px; background: var(--dsw-alias-bg-layer-1,#fff); overflow: hidden; }
+.dsh-invest-provider-config-head { display: flex; align-items: center; gap: 8px; }
+.dsh-invest-provider-config-title { margin: 0; font-size: 13px; font-weight: 650; }
+.dsh-invest-provider-config-plugin { margin-left: auto; padding: 1px 6px; border-radius: 999px; background: var(--dsw-alias-bg-layer-2,rgba(0,0,0,.05)); color: var(--dsw-alias-label-secondary,inherit); font-size: 10px; }
+.dsh-invest-provider-config-desc { margin: 0; color: var(--dsw-alias-label-secondary,inherit); font-size: 11.5px; line-height: 1.6; }
+.dsh-invest-provider-config-note { margin: 0; color: var(--dsw-alias-label-secondary,inherit); font-size: 11px; }
+.dsh-invest-provider-config-foot { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--dsw-alias-label-secondary,inherit); font-size: 10.5px; }
+.dsh-invest-provider-config { display: flex; flex-direction: column; gap: 12px; }
+.dsh-invest-provider-config-form { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--dsw-alias-border-l1,currentColor); border-radius: 10px; background: var(--dsw-alias-bg-layer-1,#fff); }
+.dsh-invest-provider-config-form-head { display: flex; align-items: flex-start; gap: 9px; }
+.dsh-invest-provider-config-form-head > span:nth-child(2) { flex: 1; min-width: 0; }
+.dsh-invest-provider-config-form-head h4 { margin: 0; font-size: 13px; }
+.dsh-invest-provider-config-form-icon { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 7px; background: var(--dsw-alias-bg-layer-2,rgba(0,0,0,.05)); }
+.dsh-invest-provider-config-refresh { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 1px solid var(--dsw-alias-border-l1,currentColor); border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
+.dsh-invest-provider-config-fields { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.2fr); gap: 10px; }
+.dsh-invest-provider-config-search { display: flex; align-items: center; gap: 6px; padding: 0 8px; border: 1px solid var(--dsw-alias-border-l2,currentColor); border-radius: 8px; background: var(--dsw-alias-bg-layer-2,transparent); }
+.dsh-invest-provider-config-search input { flex: 1; min-width: 0; border: 0; background: transparent; padding: 7px 0; color: inherit; }
+.dsh-invest-provider-config-cards { display: flex; flex-direction: column; gap: 8px; }
+.dsh-invest-provider-config-card-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 9px 10px; border: 0; border-radius: 9px; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.dsh-invest-provider-config-card-head:hover { background: var(--dsw-alias-bg-layer-2,rgba(127,127,127,.08)); }
+.dsh-invest-provider-config-summary { margin-left: auto; color: var(--dsw-alias-label-secondary,inherit); font-size: 10.5px; }
+.dsh-invest-provider-config-card-body { display: flex; flex-direction: column; gap: 9px; padding: 0 10px 10px; }
+.dsh-invest-provider-config-pager { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.dsh-invest-provider-config-pager span { color: var(--dsw-alias-label-secondary,inherit); font-size: 11px; }
+.dsh-invest-provider-config-list-head { display: flex; align-items: center; gap: 7px; margin-top: 2px; font-size: 12px; font-weight: 600; }
+.dsh-invest-provider-config-connections-title { margin: 10px 0 0; font-size: 13px; }
+.dsh-invest-provider-config-connections-desc { margin: 0 0 4px; color: var(--dsw-alias-label-secondary,inherit); font-size: 11px; line-height: 1.6; }
 `;
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */
