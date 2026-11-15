@@ -26,7 +26,7 @@
   设置对话框挂在带 Vela 主题变量的 fixed 宿主上，窄屏走 mobile 全屏呈现。
 - **详情 K 线背景与轴槽对齐**：主题底色同时写进 Vela 的 `layout.background`
   （Canvas → Background），右轴/底部时间轴与网格共用同一底色；Canvas margins
-  从默认 10%/10 根缩到 2%/2 根，网格铺到轴边；分栏拖动/整页切换用
+  从默认 10%/10 根缩到 0，网格贴到轴边；分栏拖动/整页切换用
   `chart.resize()` 重新量画布，避免右边/底部停在旧尺寸。
 - **详情 K 线实时化并复用图表实例**：K 线通过一个 Vela `DataProvider` 接数据：
   历史走宿主 bars 接口，形成中的 bar 走页面唯一的 `sharedMarketStream`（Router
