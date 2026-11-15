@@ -659,8 +659,7 @@ export const DICT_ZH = {
   'trading.run.pause': '暂停',
   'trading.run.stop': '停止',
   'trading.run.startTrading': '开始交易',
-  'trading.run.stoppedNoRestart': '已停止的 Run 不能重新开始。',
-  'trading.run.resume': '恢复',
+  'trading.run.startTradingHint': '点击复制连接提示词，由 Agent 接管这条 Run。',
   'trading.order': '手工下单',
   'trading.run.select': '选择 Run',
   'trading.order.instrument': '标的',
@@ -1069,7 +1068,6 @@ export const DICT_ZH = {
   'trading.account.confirmRemove': '确认移除',
 
   'trading.run.confirmLive': '我确认这条实盘 Run 以自动模式立即下单',
-  'trading.run.approvalConfirm': '实盘自动执行会立即下单。确认启动或恢复这条 Run 吗？',
 
   'chart.trading.tab.balance': '余额',
   'chart.trading.tab.positions': '持仓',

@@ -663,8 +663,7 @@ export const DICT_EN = {
   'trading.run.pause': 'Pause',
   'trading.run.stop': 'Stop',
   'trading.run.startTrading': 'Start trading',
-  'trading.run.stoppedNoRestart': 'A stopped run cannot be restarted.',
-  'trading.run.resume': 'Resume',
+  'trading.run.startTradingHint': 'Click to copy a prompt that hands this run to the Agent.',
   'trading.instrument': 'Instrument',
   'trading.side': 'Side',
   'trading.buy': 'Buy',
@@ -1163,7 +1162,6 @@ export const DICT_EN = {
   'trading.account.confirmRemove': 'Confirm remove',
 
   'trading.run.confirmLive': 'I understand this live run places orders automatically',
-  'trading.run.approvalConfirm': 'Live autonomous execution places orders immediately. Start or resume this run?',
 
   'chart.trading.tab.balance': 'Balance',
   'chart.trading.tab.positions': 'Positions',

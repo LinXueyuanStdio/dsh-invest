@@ -8,7 +8,7 @@ mock），所以这些故事**不需要公网、不需要 API Key**。
 | --- | --- | --- |
 | `01-chart-source.spec.ts` | 导入 `GATE.HOST:BTC/USDT` 图表 → 真实 `/data/.../bars` 返回 mock K 线 | `ccxt-gate-chart.png` |
 | `02-exchange-key.spec.ts` | 设置 → 交易所选 gate → probe → 四项能力/账户卡/数据源卡 | `ccxt-gate-probe.png`、`ccxt-gate-connected.png`、`ccxt-gate-sources.png`、`ccxt-gate-accounts.png` |
-| `03-order-flow.spec.ts` | 建策略/Run → 启动（接受 live 确认框）→ 手工限价单 | `ccxt-order-placed.png` |
+| `03-order-flow.spec.ts` | 建策略/Run → 经 host 路由启动（Run 页的「开始交易」只复制提示词）→ 手工限价单 | `ccxt-order-placed.png` |
 | `04-real-ccxt.spec.ts` | 真实 ccxt + 真实公网 Gate / Coinbase / Hyperliquid 图表：**API 播种**后在页面点开（默认跳过） | 需要 `DSH_E2E_REAL_CCXT=1`；已通过（Coinbase/Hyperliquid 走 `HTTP_PROXY`） |
 | `05-watchlist.spec.ts` | API 播种 `gate:BTC/USDT` 自选 → 点行 → 新 tab → `GATE.HOST` 图表 | `ccxt-watchlist.png`、`ccxt-watchlist-chart.png` |
 

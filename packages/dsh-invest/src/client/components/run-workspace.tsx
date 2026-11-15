@@ -21,7 +21,6 @@ import { fillSummariesOf, type FillSummary } from '../trading-decisions.ts';
 import type { RunAgentLink } from './run-context.tsx';
 import type { PendingApproval, PlaceOrderInput, RunFile, TradingApi, TradingState } from '../trading-api.ts';
 import { messageOf } from '../trading-errors.ts';
-import { RiskRuleMissingDialog, isRiskRuleMissing } from './risk-rule-missing.tsx';
 import { formatDateTime, formatMoney, formatPct, formatSignedMoney, pnlTone } from '../trading-format.ts';
 import { ManualOrderDrawer } from './manual-order-drawer.tsx';
 import { ManualOrderRiskDialog } from './manual-order-risk.tsx';
@@ -850,7 +849,6 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
     setToast({ seq: toastSeq.current, text, ...(tone === undefined ? {} : { tone }) });
   }, []);
   const [busy, setBusy] = useState(false);
-  const [missingRule, setMissingRule] = useState<{ readonly ruleId: string; readonly retry: () => Promise<unknown>; readonly okKey: string } | undefined>(undefined);
   const [positions, setPositions] = useState<readonly HoldingView[]>([]);
   const [summary, setSummary] = useState<AccountSummary | undefined>(undefined);
   /*
@@ -947,6 +945,18 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
 
   const run: TradingRun | undefined = state?.runs.find((item) => item.id === runId);
   const isBacktest = run?.execution.kind === 'backtest';
+  /*
+   * 「活动」只有 `running` 一种。非活动 Run 的页面是只读的:交易类按钮(全部平仓…)
+   * 不画 —— 那些动作会被订单门拒绝,画出来只会让人点了才收到错误。
+   */
+  const isRunning = run?.status === 'running';
+  /*
+   * 平仓确认态不能跨过「Run 停下来了」:按钮整组消失后如果状态还留着,恢复运行后
+   * 第一次点击就会直接提交,跳过用户本该看到的那次确认。
+   */
+  useEffect(() => {
+    if (!isRunning) setConfirmingCloseAll(false);
+  }, [isRunning]);
   const allAccounts = state === undefined
     ? []
     : [...state.accounts.items, ...(state.paperAccounts ?? [])];
@@ -1206,7 +1216,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
     }).catch(() => undefined);
   }, [refreshNonce, pending, client]);
 
-  async function perform(task: () => Promise<unknown>, okKey = 'trading.done', fallbackTask?: () => Promise<unknown>): Promise<void> {
+  async function perform(task: () => Promise<unknown>, okKey = 'trading.done'): Promise<void> {
     /* v8 ignore next -- 渲染出按钮后 client 必在;保留防御分支避免回调里非空断言。 */
     if (client === undefined) return;
     setBusy(true);
@@ -1216,36 +1226,10 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
       await load();
       setFactsNonce((value) => value + 1);
     } catch (caught) {
-      if (fallbackTask !== undefined && isRiskRuleMissing(caught)) {
-        setMissingRule({ ruleId: run?.riskRuleId ?? '', retry: fallbackTask, okKey });
-      } else {
-        setError(messageOf(caught, t));
-      }
+      setError(messageOf(caught, t));
     } finally {
       setBusy(false);
     }
-  }
-
-  function doStart(): void {
-    /* v8 ignore next -- 按钮只在 run 存在时渲染。 */
-    if (run === undefined) return;
-    const action = run.status === 'paused' || run.status === 'interrupted' ? 'resume' : 'start';
-    /*
-     * host 对 live + autonomous 的启动/恢复要求 `allowed-once`(一次人类明确确认),
-     * 否则会留下一条启动失败的 `created` Run,把账户占住。所以先问;取消就不发请求。
-     */
-    const liveAutonomous = run.execution.kind === 'live' && run.riskRuleId === 'full-access';
-    if (liveAutonomous && !window.confirm(t('trading.run.approvalConfirm'))) return;
-    const task = (fallback: boolean): Promise<unknown> => {
-      if (fallback) {
-        return action === 'resume'
-          ? client!.resumeRun(run.id, undefined, 'human-approval')
-          : client!.startRun(run.id, undefined, 'human-approval');
-      }
-      if (action === 'resume') return liveAutonomous ? client!.resumeRun(run.id, 'allowed-once') : client!.resumeRun(run.id);
-      return liveAutonomous ? client!.startRun(run.id, 'allowed-once') : client!.startRun(run.id);
-    };
-    void perform(() => task(false), `trading.run.${action}`, () => task(true));
   }
 
   /**
@@ -1563,6 +1547,21 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   }
 
   /**
+   * 把这条 Run 交给当前 Agent:复制连接提示词,由 Agent 读 playbook 后接管并开始交易。
+   *
+   * 控制组里的「开始交易」不再直接调 `start`/`resume`:操作这条 Run 的永远是会话里的
+   * Agent,界面只负责把提示词递过去(与「未连接」事实上的点击同一个动作)。
+   */
+  function copyConnectPrompt(): void {
+    /* v8 ignore next -- 按钮只在 run 存在时渲染。 */
+    if (run === undefined) return;
+    void copyText(t('trading.agent.prompt', { name: run.name, runId: run.id, strategyId: run.strategyId })).then((ok) => {
+      if (ok) notify(t('trading.agent.promptCopied'), 'success');
+      else setError(t('trading.agent.copyPromptFailed'));
+    });
+  }
+
+  /**
    * Agent 会话事实。
    *
    * 判据是 **Run 自己的 `sessionId`**,不是策略的 `attachedSessionId`:它记录的是
@@ -1572,12 +1571,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
     state: 'none',
     label: t('trading.agent.disconnected'),
     hint: t('trading.agent.disconnectedHint'),
-    onActivate: () => {
-      void copyText(t('trading.agent.prompt', { name: run.name, runId: run.id, strategyId: run.strategyId })).then((ok) => {
-        if (ok) notify(t('trading.agent.promptCopied'), 'success');
-        else setError(t('trading.agent.copyPromptFailed'));
-      });
-    },
+    onActivate: copyConnectPrompt,
   } : run.sessionId === getSessionId() ? {
     state: 'current',
     label: t('trading.agent.connectedCurrent'),
@@ -1723,8 +1717,11 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                 >
                   {/*
                     * 回测是只读 Run:连禁用的控制组都不画 —— 灰按钮只会让人猜「是不是坏了」。
-                    * 实盘只剩停止/开始交易(带图标、按状态换主题);对账不再是一个常驻按钮,
-                    * 只在出现 unknown 订单时由页面顶部那条告警给出入口。
+                    * 实盘只剩停止/开始交易;对账不再是一个常驻按钮,只在出现 unknown 订单时
+                    * 由页面顶部那条告警给出入口。
+                    *
+                    * 非运行中的「开始交易」不调 start/resume:它复制一段连接提示词,由当前
+                    * Agent 接管这条 Run。所以它永远可点(已停止也是),不再有禁用态。
                     */}
                   {isBacktest ? undefined : (run.status === 'running' ? (
                     <button type="button" data-testid="run-stop" data-action="stop" className="dsh-invest-run-stop" disabled={busy} onClick={() => { void perform(() => client!.stopRun(run.id), 'trading.run.stop'); }}>
@@ -1734,11 +1731,10 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                     <button
                       type="button"
                       data-testid="run-start"
-                      data-action="start"
+                      data-action="copy-prompt"
                       className="dsh-invest-run-start"
-                      disabled={busy || run.status === 'stopped'}
-                      title={run.status === 'stopped' ? t('trading.run.stoppedNoRestart') : undefined}
-                      onClick={doStart}
+                      title={t('trading.run.startTradingHint')}
+                      onClick={copyConnectPrompt}
                     >
                       <Play size={11} fill="currentColor" aria-hidden="true" />{t('trading.run.startTrading')}
                     </button>
@@ -1832,19 +1828,20 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                   <h3>{t('trading.positions')}</h3>
                   {/* 读失败时计数也是「不知道」,不能画成 0 条持仓。 */}
                   <span className="dsh-invest-run-card-count" data-testid="positions-count">{factsError === undefined ? positions.length : MISSING}</span>
-                  {positions.length === 0 ? null : (
+                  {isRunning && positions.length > 0 ? (
                     <div className="dsh-invest-run-card-actions">
                       {/*
-                        * 平仓是不可逆动作:第一次点只变成确认态,第二次才提交。运行中
-                        * 才可平(暂停/停止时下单会被订单门拒绝,画一个能点的按钮只会
-                        * 点出一条错误)。
+                        * 平仓是不可逆动作:第一次点只变成确认态,第二次才提交。
+                        *
+                        * 只在运行中画:暂停/停止时下单会被订单门拒绝,而这里不再画一个
+                        * 禁用按钮 —— Run 不在活动状态时这一整组动作都不出现。
                         */}
                       <button
                         type="button"
                         data-testid="positions-close-all"
                         className={confirmingCloseAll ? 'is-danger' : undefined}
-                        disabled={busy || closingAll || run.status !== 'running'}
-                        title={run.status === 'running' ? t('trading.positions.closeAll') : t('trading.run.notRunning')}
+                        disabled={busy || closingAll}
+                        title={t('trading.positions.closeAll')}
                         onClick={() => {
                           if (!confirmingCloseAll) { setConfirmingCloseAll(true); return; }
                           void closeAll();
@@ -1856,9 +1853,9 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                         <button type="button" data-testid="positions-close-all-cancel" disabled={closingAll} onClick={() => { setConfirmingCloseAll(false); }}>{t('trading.order.drawerCancel')}</button>
                       ) : null}
                     </div>
-                  )}
+                  ) : null}
                 </div>
-                {confirmingCloseAll ? <p className="dsh-invest-trade-muted" data-testid="positions-close-all-note">{t('trading.positions.closeAllNote')}</p> : null}
+                {isRunning && confirmingCloseAll ? <p className="dsh-invest-trade-muted" data-testid="positions-close-all-note">{t('trading.positions.closeAllNote')}</p> : null}
                 {/*
                   * 七列都 nowrap,窄侧栏里必须让表格自己横向滚动,否则会把卡片撑破
                   * 或把数字裁掉(设计稿的 table-wrap 是同一个处理)。
@@ -2218,18 +2215,6 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
             </>
           )}
         </>
-      )}
-      {missingRule === undefined ? null : (
-        <RiskRuleMissingDialog
-          t={t}
-          ruleId={missingRule.ruleId}
-          onCancel={() => { setMissingRule(undefined); }}
-          onConfirm={() => {
-            const task = missingRule;
-            setMissingRule(undefined);
-            void perform(task.retry, task.okKey);
-          }}
-        />
       )}
     </div>
   );

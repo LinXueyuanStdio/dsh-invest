@@ -403,25 +403,44 @@ export async function createRun(
   return slug;
 }
 
-/** 启动最新创建的 Run；start 按钮有 testid 时优先用它，没有时按名字找。 */
-export async function startRun(page: Page): Promise<void> {
+/**
+ * 启动最新创建的 Run，并打开它的详情页。
+ *
+ * Run 页的「开始交易」只复制一条连接提示词（由会话里的 Agent 接管），不再由界面
+ * 直接发 start/resume —— 所以故事自己走同一条 host 路由把 Run 拉起来。`session`
+ * 头必须带上：`startRun` 会把发起者记成运营会话，盯盘据此解析工作区与代理。
+ * @param page - Playwright 页面。
+ * @param options.allowedOnce - live + 自动风控下 host 要求的一次人类确认。
+ */
+export async function startRun(page: Page, options?: { readonly allowedOnce?: boolean }): Promise<void> {
   await page.waitForTimeout(600);
-  // 新工作区在管理工作区里只建 Run；先打开 Run 页，再点它自己的 Start。
+  // 新建的 Run 在管理工作区列表里；列表项的 testid 就带着 run id。
   const open = page.locator('[data-testid^="manage-run-open-"]').last();
-  if (await open.isVisible().catch(() => false)) {
-    await open.click();
-    await expect(page.getByTestId('run-start')).toBeVisible({ timeout: 15_000 });
-    await page.getByTestId('run-start').click();
-  } else {
-    const root = page.locator('.dsh-invest-trade-root');
-    const byTestId = page.locator('[data-testid$="-start"]').first();
-    if (await byTestId.count() > 0) {
-      await byTestId.click({ timeout: 8000 });
-    } else {
-      await root.getByRole('button', { name: /^(启动|Start)$/i }).first().click({ timeout: 8000 });
-    }
-  }
-  // running 的唯一可靠标志是 Stop 出现:未运行时它换成 Start trading(已停止则禁用)。
+  await expect(open).toBeVisible({ timeout: 15_000 });
+  const testId = await open.getAttribute('data-testid') ?? '';
+  const runId = testId.slice('manage-run-open-'.length);
+  const started = await page.evaluate(async ({ runId, allowedOnce }) => {
+    const keys = Object.keys(localStorage);
+    const sessionPrefix = 'dsh-invest:session-workspace:';
+    const viewPrefix = 'dsh-invest:workspace-view:';
+    const sessionKey = keys.find((key) => key.startsWith(sessionPrefix));
+    const viewKey = keys.find((key) => key.startsWith(viewPrefix));
+    const sessionId = sessionKey !== undefined
+      ? sessionKey.slice(sessionPrefix.length)
+      : viewKey === undefined ? '' : viewKey.slice(viewPrefix.length);
+    const response = await fetch(`/dsh-invest/trading/runs/${encodeURIComponent(runId)}/start`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        ...(sessionId === '' ? {} : { 'x-dsh-invest-session': sessionId }),
+      },
+      body: JSON.stringify(allowedOnce ? { approval: 'allowed-once' } : {}),
+    });
+    return { runId, status: response.status, body: await response.text() };
+  }, { runId, allowedOnce: options?.allowedOnce === true });
+  expect(started.status, JSON.stringify(started)).toBe(200);
+  await open.click();
+  // running 的唯一可靠标志是 Stop 出现:非运行时控制组换成「开始交易」。
   await expect(page.locator('[data-testid$="-stop"]').first()).toBeVisible({ timeout: 15_000 });
 }
 
