@@ -13,6 +13,8 @@ import type { ActionRegistry } from '../../shared/actions/registry.ts';
 import { BUILTIN_SOURCES } from '../../shared/sources.ts';
 import type { PluginSourceInfo } from '../../shared/sources.ts';
 import type { InvestRuntime } from '../settings/runtime.ts';
+import type { ProviderConfigRegistry } from '../invest/provider-config.ts';
+import { projectProviderConfig, writeProviderConfig } from '../invest/provider-config-routes.ts';
 
 /** 注册选项。 */
 export interface SettingsActionsOptions {
@@ -23,6 +25,8 @@ export interface SettingsActionsOptions {
    * 永久漏掉。清单只用于「告诉 agent 有哪些 venue 可选」,不参与取数。
    */
   readonly pluginSources?: () => readonly Omit<PluginSourceInfo, 'venue'>[];
+  /** provider 注册的配置；有它才注册 `provider.*` 动作。 */
+  readonly providerConfigs?: ProviderConfigRegistry;
 }
 
 /** 会话线索 → 工作区解析入参。 */
@@ -180,6 +184,49 @@ export function registerSettingsActions(
       return runtime.write({ ...current, ...patch }, hintsOf(context));
     },
   });
+
+  /*
+   * provider 配置：与设置页同一份注册表、同一份安全投影。`provider.configure`
+   * 让 agent 改 provider 的 KEY/参数时不必让用户先点开界面；secret 值不会被
+   * `provider.list` 回读（只有 configured / masked）。
+   */
+  if (options.providerConfigs !== undefined) {
+    const registry = options.providerConfigs;
+    add({
+      name: 'provider.list', side: 'host', title: '列出 provider 配置与可用状态', idempotency: 'pure',
+      args: { type: 'object' },
+      run: async () => {
+        const providers: unknown[] = [];
+        const errors: Array<{ id: string; message: string }> = [];
+        for (const backend of registry.list()) {
+          try {
+            providers.push(await projectProviderConfig(backend));
+          } catch (error) {
+            errors.push({ id: backend.id, message: error instanceof Error ? error.message : String(error) });
+          }
+        }
+        return { providers, errors, revision: registry.revision() };
+      },
+    });
+    add({
+      name: 'provider.configure', side: 'host', title: '写一个 provider 的配置（含 API Key）', idempotency: 'mutable',
+      args: {
+        type: 'object', required: ['id', 'values'],
+        properties: {
+          id: { type: 'string' },
+          /**
+           * 字段名来自 `provider.list`。secret 留空 = 不改；非空值写入 provider
+           * 自己的后端（默认是官方凭据域）。
+           */
+          values: { type: 'object' },
+        },
+      },
+      run: async (args) => {
+        const value = args as { id: string; values: Record<string, unknown> };
+        return await writeProviderConfig(registry, value.id, value.values);
+      },
+    });
+  }
 
   return () => {
     for (const dispose of disposers) dispose();

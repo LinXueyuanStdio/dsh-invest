@@ -3,9 +3,9 @@
  *
  * 这条故事需要一把**真实**的 Binance Key（行情是公开的，但账户探针要签名）。CI
  * 没有凭据，所以没有 `DSH_E2E_BINANCE_KEY_FILE` 时整条跳过；本地用
- * `.dsh-invest/credentials.json` 跑：
+ * 任意含 `apiKey` / `apiSecret` 的本地 JSON（旧的工作区凭据文件也可以）跑：
  *
- *   DSH_E2E_BINANCE_KEY_FILE=$PWD/.dsh-invest/credentials.json \
+ *   DSH_E2E_BINANCE_KEY_FILE=$PWD/keys.json \
  *   DSH_E2E_PATH=e2e/trading/17-exchange-key.spec.ts pnpm e2e:run
  *
  * 行为轨迹：设置 → 交易所 → 填 Key/Secret → 探针并连接 → 看到四项能力、账户卡、
@@ -13,7 +13,7 @@
  * 卡片一起消失。
  */
 
-import { readFile, stat } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { closeSettings, openExchangeTab } from './helpers.ts';
@@ -113,15 +113,16 @@ test.describe('US-15 交易所 Key 派生卡片', () => {
     await card.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath('us15-exchange-connected.png'), fullPage: true });
 
-    // 密钥只进 credentials.json:账户文件里不能出现它。
+    /*
+     * 密钥由 provider 写进 DSH 官方凭据域：工作区里**不应该**再有 credentials.json，
+     * 账户文件里也不能出现值。DSH_HOME 是本次运行的临时目录，这里只断言工作区侧。
+     */
     const workspace = process.env.DSH_E2E_WORKSPACE;
     if (workspace === undefined || workspace === '') throw new Error('DSH_E2E_WORKSPACE is not set');
     const dataRoot = join(workspace, '.dsh-invest');
     const accountsText = await readFile(join(dataRoot, 'accounts.json'), 'utf8');
     expect(accountsText).not.toContain(key.apiSecret);
-    const credentialsPath = join(dataRoot, 'credentials.json');
-    expect((await stat(credentialsPath)).mode & 0o777).toBe(0o600);
-    expect(await readFile(credentialsPath, 'utf8')).toContain(key.apiSecret);
+    await expect(readFile(join(dataRoot, 'credentials.json'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
 
     // 数据源页：派生卡存在且标为只读。
     await dialog.getByRole('tab', { name: /金融数据|Data/i }).first().click();
@@ -168,7 +169,7 @@ test.describe('US-15 交易所 Key 派生卡片', () => {
      * 真实账户可能还有持仓:宿主的 `position-open` 守卫会拒绝移除,这是正确行为。
      * 所以这里接受两种**有证据的**结局:卡片被回收,或界面给出 position-open。
      */
-    await dialog.getByRole('tab', { name: /交易所|Exchanges/i }).first().click();
+    await dialog.getByRole('tab', { name: /提供商配置|Provider settings|Providers/i }).first().click();
     const cardAgain = page.locator('.dsh-invest-exchange-card').first();
     await cardAgain.getByRole('button', { name: /移除连接|Remove connection/i }).click();
     await cardAgain.getByRole('button', { name: /确认移除连接|Confirm removal/i }).click();

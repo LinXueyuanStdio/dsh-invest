@@ -380,6 +380,45 @@ const off = ctx.invest.nav.register({
 这里没有用容器查询，因为 `container-type` 会成为页面内联 `position: fixed` 弹层的
 包含块（自选的三个弹层就是这种形态）。
 
+## 6.8 · 凭据与提供商配置（provider 自己读写）
+
+核心**不再有** `.dsh-invest/credentials.json`。凭据与配置都走 provider 自己的实现，
+宿主只提供三样东西：
+
+| 面 | 形状 | 谁实现 |
+|---|---|---|
+| 凭据存储 | `ctx.invest.credentialStore({ scope, fields, idOf })` → `ProviderCredentials` | 默认实现（官方凭据域 + env 兜底）由宿主注入；provider 也可以完全自己实现 |
+| 凭据缝 | `ctx.invest.credentials`（`resolve` / `describe` / `set` / `unset` / 记录读写） | 宿主把 `ctx.credentials` 收窄；缺席时只读启动环境、写操作明确失败 |
+| 配置 | `ctx.invest.provideProviderConfig({ id, label, fields, read, write })` | provider；宿主投影成 `/dsh-invest/provider-config` 与 `provider.list/configure` 动作 |
+| 配置 UI | `ctx.invest.providerConfigPanels.register({ id, component })`（浏览器半） | provider；注册了就优先于核心的通用表单，拿到的是同一份「secret 只有掩码」视图 |
+
+设置里的「提供商配置」页与原来的交易所页合并成一个 tab：选择器（可搜索，CCXT 几百个
+交易所也只在这里出现）+ provider 协议表单 + **只画已配置项的折叠列表**（分页）。
+未配置的 provider 不生成卡片；`ProviderConfigView.configured` 决定它进不进列表。
+
+执行器与交易所适配器各自声明 `credentials?: ProviderCredentials`：
+
+```ts
+const executor: TradingExecutor = {
+  id: 'live:gate:spot',
+  credentialFields: [{ key: 'apiKey', label: 'API Key', required: true, env: 'GATE_API_KEY' }],
+  credentials: scope.credentialStore({
+    scope: 'dsh-invest-provider-ccxt',
+    fields: [{ key: 'apiKey', label: 'API Key', env: 'GATE_API_KEY' }, …],
+    idOf: (target) => target.connectionId ?? target.id,
+  }),
+  async place(intent, account) { /* 自己 read，核心不再传密钥 */ },
+};
+```
+
+规则：
+
+- **值只在调用点解析**（每次操作现读），不缓存、不日志、不进账户文件；
+- **secret 永不回显**：配置视图只给 `configured / source / masked`；
+- **env 只是默认值**：记录优先，其次官方凭据域的引用，最后启动环境 / `.env`；
+- **没有 provider 凭据面时核心不落盘**：手工账户的执行器如果真需要 Key，会在
+  `probe`/`place` 时明确报缺凭据，而不是保存时静默吞掉。
+
 ## 7 · 待你裁决
 
 1. <a id="u-12"></a>**子插件是否必须走核心取数**（红线 2）。**已裁决（2026-11-05）：是，走宿主契约（方案 A）。**

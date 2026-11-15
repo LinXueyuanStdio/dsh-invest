@@ -19,6 +19,9 @@ import { InvestError } from '../../shared/invest/errors.ts';
 import type { MarketKey } from '../../shared/invest/identity.ts';
 import type { StreamFacet, VenueManifest } from '../../shared/invest/manifest.ts';
 import type { DetailProvider } from '../../shared/detail.ts';
+import { createCredentialSeam, createSeamCredentialStore, type CredentialSeam, type CredentialStoreOptions, type ProviderCredentials } from '../trading/credentials.ts';
+import type { ProviderConfigBackend } from '../../shared/provider-config.ts';
+import type { ProviderConfigRegistry } from './provider-config.ts';
 import type { ExecutorFactory } from '../trading/executors.ts';
 import type { ExchangeAdapter } from '../trading/exchange-registry.ts';
 import { sourceInfoOf } from '../sources/project.ts';
@@ -79,6 +82,23 @@ export interface InvestRuntime {
   executorFactories(): readonly ExecutorFactory[];
   /** `execution.adapter` 的旧适配器投影；合并进 `execution 切面`。 */
   exchangeAdapters(): readonly ExchangeAdapter[];
+  /**
+   * 造一份 provider 自己的凭据存储（官方凭据域 + 启动环境兜底）。
+   *
+   * provider 通过 `ctx.invest` 拿到它，核心只把账户/连接的读写委托回去 ——
+   * 核心从不自己落盘 provider 密钥。
+   */
+  credentialStore(options: CredentialStoreOptions): ProviderCredentials;
+  /**
+   * 注册一份 provider 自己的配置（后端实现 + 字段声明）。
+   *
+   * 核心只把它投影给界面/agent，并把读写委托回来；不解释字段。
+   */
+  provideProviderConfig(backend: ProviderConfigBackend): () => void;
+  /** 当前注册的 provider 配置（只读投影）。 */
+  providerConfigs(): readonly ProviderConfigBackend[];
+  /** 官方凭据域的接缝；provider 配置用它读写引用（env）值。 */
+  readonly credentials: CredentialSeam;
   /** 单调递增；任何注册/替换/撤销/释放都 +1，旧表的缓存签名读它。 */
   revision(): number;
   /** 诊断计数。 */
@@ -90,7 +110,11 @@ export interface InvestRuntime {
 }
 
 /** provider 能看到的注册面。 */
-export type InvestSeam = Pick<InvestRuntime, 'provideVenue' | 'provideVenues' | 'venues' | 'features'>;
+export type InvestSeam = Pick<
+  InvestRuntime,
+  'provideVenue' | 'provideVenues' | 'venues' | 'features' | 'credentialStore'
+  | 'provideProviderConfig' | 'providerConfigs' | 'credentials'
+>;
 
 /** provider 的上下文切面（静态 `inject = ['invest']`）。 */
 export interface InvestHostCtx {
@@ -121,6 +145,15 @@ export interface InvestRuntimeOptions {
   readonly exchangeSink?: (adapter: ExchangeAdapter) => () => void;
   /** venue 被撤销/替换时通知宿主（Hub 用它关掉该 venue 的 slot）。 */
   readonly onVenueRemoved?: (venue: string) => void;
+  /**
+   * 官方凭据服务（晚绑定）。
+   *
+   * 凭据插件可能比核心晚到；每次操作现取，到达后不需要重挂。缺席时只能读启动
+   * 环境，写操作会明确失败。
+   */
+  readonly credentials?: () => unknown;
+  /** provider 配置注册表；由宿主装配侧创建，HTTP 面与 seam 共用同一份。 */
+  readonly providerConfig?: ProviderConfigRegistry;
 }
 
 /** 一条已注册的条目。 */
@@ -309,6 +342,9 @@ const FEATURES = Object.freeze([
 export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestRuntime {
   const entries = new Map<string, Entry>();
   const lakeDisposers = new Map<Entry, () => void>();
+  const seam = createCredentialSeam(options.credentials ?? (() => undefined));
+  const credentialStore = (storeOptions: CredentialStoreOptions): ProviderCredentials =>
+    createSeamCredentialStore({ ...storeOptions, seam: () => seam });
   let disposed = false;
   let revision = 0;
 
@@ -618,6 +654,19 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
     },
 
     features: FEATURES,
+
+    credentialStore,
+    credentials: seam,
+
+    provideProviderConfig(backend) {
+      assertActive();
+      if (options.providerConfig === undefined) {
+        throw new Error('provider config registry is not available in this composition');
+      }
+      return options.providerConfig.register(backend);
+    },
+
+    providerConfigs: () => options.providerConfig?.list() ?? [],
 
     dispose() {
       if (disposed) return;

@@ -121,7 +121,7 @@ export interface ExchangeCapabilitySettings {
  * 一个交易所 API Key 连接。
  *
  * 它是**唯一可编辑的实体**:账户卡与数据源卡都在探针后由它派生、不可单独改。
- * 密钥不进这里,只在 `credentials.json` 里按 `id` 保存。
+ * 密钥不进这里：由 provider 自己的凭据存储保管（默认是 DSH 官方凭据域）。
  */
 export interface ExchangeConnectionSettings {
   readonly id: string;

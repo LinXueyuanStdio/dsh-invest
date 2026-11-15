@@ -50,6 +50,7 @@ export interface DetailServiceDeps {
    * 各解各的（`providerId` 是过滤轴）：目标 venue 的凭据不能顺着「同一个
    * `q.venue`」漏给另一个 provider（例如目标交易所的 Key 被币种资料源看到）。
    */
+  /** @deprecated provider 自己经 `ctx.invest.credentials` 解析；核心不再读 provider 密钥。 */
   readonly credentialsFor?: (venue: string, hints: WorkspaceHints, providerId: string)
     => Promise<Readonly<Record<string, string>> | undefined>;
   readonly now?: () => number;

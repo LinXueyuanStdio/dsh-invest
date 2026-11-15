@@ -222,7 +222,6 @@ losing them only resets a default, never loses data.)
 ├─ .dsh-invest/                   ← ★ this plugin's data directory, travels with the project
 │  ├─ settings.json               ← data source / proxy / executor preferences
 │  ├─ accounts.json               ← accounts (configuration only, no secrets)
-│  ├─ credentials.json            ← exchange secrets (0600; never returned by the API)
 │  ├─ strategies.json             ← strategy index
 │  ├─ allocations.json            ← position attribution (one position split across strategies)
 │  ├─ strategies/<slug>/          ← one directory per strategy
@@ -308,9 +307,10 @@ merges both when it reads.
 - **Atomic writes**: losing power halfway never leaves half a file, and a corrupt main file is
   **never overwritten** — it falls back to `.bak` and waits for you to fix it. `chart.json` and
   `watchlist.json` keep a backup chain; a corrupt `settings.json` simply falls back to defaults.
-- **Secrets live only in `credentials.json`** (`0600`), and the API **never returns them**. It is a local
-  file, not the system keychain — **anyone who can read your workspace files can read it**, and the UI
-  says so too. Exclude it when you back up or commit the whole `.dsh-invest/`.
+- **Secrets live only in the official DSH credential store** (default `~/.dsh/.credentials.yaml`, `0600`), and
+  the API **never returns them**. Each provider writes into its own credential store when a connection/account is
+  created, and environment variables / `.env` are defaults only; the Providers settings page (and the agent's
+  `provider.configure`) can override them. Backing up the workspace never carries secrets — they were never there.
 - These endpoints listen on **loopback only**; anything off-machine gets a `403`.
 
 ## 🏗️ Architecture: a small core, everything else registers in
@@ -330,7 +330,7 @@ The core does two things: **data plumbing** (host half: routes, quotes, storage,
 | `investBacktestEngines` | Backtest engines | the deterministic engine built into the core |
 | `investWatchlists` | Watchlist views | the main watchlist table (`dsh-invest-watchlist`) |
 
-Exchange adapters, executors and lake drivers are no longer separate registries: they are the manifest's `execution.adapter`, `execution` and `lake` facets, registered once per venue. An account is not a separate kind of thing — it is "executor × exchange": connecting an exchange derives a read-only account card and a data-source card at the same time, and the secret only ever goes into `credentials.json`.
+Exchange adapters, executors and lake drivers are no longer separate registries: they are the manifest's `execution.adapter`, `execution` and `lake` facets, registered once per venue. An account is not a separate kind of thing — it is "executor × exchange": connecting an exchange derives a read-only account card and a data-source card at the same time. The provider itself writes the secret into the official DSH credential store (default `~/.dsh/.credentials.yaml`, `0600`); the core never stores exchange keys, and the environment is only a default.
 
 Multi-market, multi-instrument, multi-account and multi-strategy are not seven switches — they are a few directories on the same workspace files: `accounts.json`, `strategies/<slug>/`, `charts/<slug>/`, `watchlist.json`. Dynamic groups are not a built-in rules engine either — they call the model you configured and re-run on schedule.
 
@@ -368,8 +368,9 @@ Paper needs no account: when creating a Run, pick a paper executor and starting 
 
 <details>
 <summary>4. Where are the secrets stored?</summary>
-In the workspace's `credentials.json`, mode `0600`, and the API never returns it. It is a local file rather than the system keychain —
-anyone who can read your workspace files can read it, and the UI says so too.
+In the official DSH credential store (default `~/.dsh/.credentials.yaml`, mode `0600`), and the API never returns it.
+The provider (Binance / CCXT / Longbridge …) decides where and how to write it; environment variables are defaults only and can be overridden in Settings → Providers.
+It is still a local file rather than the system keychain — anyone who can read your user directory can read it.
 </details>
 
 <details>

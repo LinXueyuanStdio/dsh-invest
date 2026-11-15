@@ -156,6 +156,10 @@ invest_action { "name": "account.create", "args": {
   凭据字段）+ \`credentials\`。建 live 账户前先 \`network.egress_ip\` 拿到出口 IP，
   让用户把它填进交易所的 API Key 白名单 —— 不填那一步，密钥第一次用就会被拒。
   ⚠️ 凭据会留在会话记录里 —— 先告诉用户这件事，再问要不要继续。
+- 如果 provider 已经注册了**全局配置**（\`provider.list\` 能列出来，例如 CCXT 的
+  \`ccxt-binance\`），优先用 \`provider.configure\` 把 API Key 写进 DSH 官方凭据域，
+  而不是在会话里贴明文：\`{"id":"ccxt-binance","values":{"apiKey":"…","apiSecret":"…"}}\`。
+  这些卡片声明的 \`env\` 是默认值，保存值会覆盖启动环境；secret 不会被 \`provider.list\` 回读。
 - 衍生品账户（永续/合约）有三项执行设置，建账户时给全、之后用 \`account.update\` 改：
   \`leverage\`（1–125）、\`marginMode\`（\`cross\`/\`isolated\`）、
   \`positionMode\`（\`one-way\`/\`hedge\`）。\`leverage\` 会**按标的的杠杆档位自动收敛**

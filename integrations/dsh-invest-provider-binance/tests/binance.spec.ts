@@ -166,12 +166,17 @@ describe('Binance Spot executor', () => {
     const headers: string[] = [];
     const executor = createBinanceExecutor({
       env: {}, now: () => 1,
+      credentials: {
+        async read() { return { apiKey: 'stored-key', apiSecret: 'stored-secret' }; },
+        async write() {},
+        async remove() {},
+      },
       fetch: async (_url, init) => {
         if (init?.method === 'POST') headers.push(init.headers?.['X-MBX-APIKEY'] ?? '');
         return reply({ status: 'FILLED', executedQty: '0.01', cummulativeQuoteQty: '600' });
       },
     });
-    await expect(executor.place(intent, account('testnet'), { apiKey: 'stored-key', apiSecret: 'stored-secret' })).resolves.toMatchObject({ qty: 0.01 });
+    await expect(executor.place(intent, account('testnet'))).resolves.toMatchObject({ qty: 0.01 });
     expect(headers).toEqual(['stored-key']);
   });
 

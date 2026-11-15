@@ -209,8 +209,9 @@ export function ExchangeConnections({ t, api, sources, onCardsChanged }: Exchang
     ? mode
     : selected?.modes[0] ?? 'live';
   const fields = selected?.credentialFields ?? [];
+  // 有 env 默认值的字段允许留空：探针/落盘会去读启动环境或凭据域。
   const missingRequired = selected !== undefined && fields.some((field) =>
-    field.required === true && (credentials[field.key] ?? '').trim() === '');
+    field.required === true && field.env === undefined && (credentials[field.key] ?? '').trim() === '');
 
   function chooseExchange(nextId: string): void {
     const next = descriptors.find((descriptor) => descriptor.id === nextId);
@@ -377,7 +378,7 @@ export function ExchangeConnections({ t, api, sources, onCardsChanged }: Exchang
                   type={field.secret === true ? 'password' : 'text'}
                   autoComplete="off"
                   spellCheck={false}
-                  placeholder={field.placeholder ?? ''}
+                  placeholder={field.placeholder ?? (field.env === undefined ? '' : t('prefs.exchange.envDefault', { env: field.env }))}
                   value={credentials[field.key] ?? ''}
                   onChange={(event) => {
                     const value = event.currentTarget.value;

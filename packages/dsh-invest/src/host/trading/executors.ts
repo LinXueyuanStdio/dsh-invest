@@ -10,6 +10,7 @@
 
 import type { AccountState, CredentialField, ExecutionMode, OrderIntent, OrderStatusView, OrderType, HoldingView, RestingOrder, TradingAccount } from '../../shared/trading/index.ts';
 import type { LiveSocket } from '../feed/live.ts';
+import type { CredentialStoreOptions, ProviderCredentials } from './credentials.ts';
 import { describeError } from '../../shared/errors.ts';
 import type { EgressFetch } from '../feed/egress.ts';
 
@@ -41,6 +42,14 @@ export interface TradingExecutor {
   readonly orderTypes?: readonly OrderType[];
   /** 账户页按提供商协议渲染的凭据字段；不声明表示不需要密钥。 */
   readonly credentialFields?: readonly CredentialField[];
+  /**
+   * 这个执行器自己的凭据读写面。
+   *
+   * 有它，核心就**不再**替 provider 存取密钥：创建/修改账户时把用户填的值交给
+   * {@link ProviderCredentials.write}，下单/快照/探测时由执行器自己
+   * {@link ProviderCredentials.read}。没有它 = 这个执行器不需要密钥。
+   */
+  readonly credentials?: ProviderCredentials;
   /** 这个执行器是现货还是衍生品；界面据此决定要不要显示杠杆/保证金字段。 */
   readonly market?: 'spot' | 'perp';
   /**
@@ -61,14 +70,14 @@ export interface TradingExecutor {
    * 返回 {@link RestingOrder} 表示「已受理但没完全成交」，其余返回值按成交处理
    * （旧插件只实现后者）。未成交不再是异常 —— 挂单是实盘的正常状态。
    */
-  place(intent: OrderIntent, account: TradingAccount, credentials?: Readonly<Record<string, string>>): Promise<unknown>;
+  place(intent: OrderIntent, account: TradingAccount): Promise<unknown>;
   /**
    * 可选：查一张挂单现在怎么样了。
    *
    * 没有这个方法的执行器只会产生「立即成交或失败」，与加挂单之前完全一样。
    * 成交量/成交额都是**累计**值，同步侧只写差额。
    */
-  orderStatus?(account: TradingAccount, order: RestingOrder, credentials?: Readonly<Record<string, string>>): Promise<OrderStatusView>;
+  orderStatus?(account: TradingAccount, order: RestingOrder): Promise<OrderStatusView>;
   /**
    * 真实账户的现金与持仓。testnet/live **必须**实现它：账户页、组合与风控都读
    * 这一份。不实现时 `snapshotOf` 会明确失败（`snapshot-unavailable`），而不会
@@ -77,7 +86,7 @@ export interface TradingExecutor {
    * `equity` 是给**衍生品**账户的口子：它们的权益不等于 `cash + Σ notional`（仓位是
    * 敞口，不是买下的资产）。缺省时运行时按现货口径 `cash + Σ notional` 汇总。
    */
-  snapshot?(account: TradingAccount, credentials?: Readonly<Record<string, string>>): Promise<{ cash: number; positions: readonly HoldingView[]; equity?: number }>;
+  snapshot?(account: TradingAccount): Promise<{ cash: number; positions: readonly HoldingView[]; equity?: number }>;
   /**
    * 可选：**某一条 Run** 的账户快照。
    *
@@ -85,7 +94,7 @@ export interface TradingExecutor {
    * 当宿主明确点名一条 Run（Run 详情页、`result.json` 采样）时优先用它。
    * testnet/live 不需要实现：交易所的账户状态不分 Run。
    */
-  snapshotRun?(account: TradingAccount, runId: string, credentials?: Readonly<Record<string, string>>): Promise<{ cash: number; positions: readonly HoldingView[]; equity?: number }>;
+  snapshotRun?(account: TradingAccount, runId: string): Promise<{ cash: number; positions: readonly HoldingView[]; equity?: number }>;
   /**
    * 可选：账本由执行器持有时，返回一条 Run 的**当前状态**（可 JSON 序列化）。
    *
@@ -106,13 +115,13 @@ export interface TradingExecutor {
    */
   restoreState?(runId: string, state: unknown): void;
   /** 可选：真实账户的未成交订单。 */
-  openOrders?(account: TradingAccount, credentials?: Readonly<Record<string, string>>): Promise<readonly unknown[]>;
+  openOrders?(account: TradingAccount): Promise<readonly unknown[]>;
   /** 可选：撤单；paper 立即成交，没有可撤订单。 */
-  cancel?(account: TradingAccount, clientOrderId: string, credentials?: Readonly<Record<string, string>>): Promise<boolean>;
+  cancel?(account: TradingAccount, clientOrderId: string): Promise<boolean>;
   /** 可选：启动/恢复前与交易所对账；paper 无外部状态，默认一致。 */
-  reconcile?(account: TradingAccount, credentials?: Readonly<Record<string, string>>): Promise<{ ok: boolean; message?: string }>;
+  reconcile?(account: TradingAccount): Promise<{ ok: boolean; message?: string }>;
   /** 可选：人类点「测试」时探测连接；不实现则视为不支持测试。 */
-  probe?(account: TradingAccount, credentials?: Readonly<Record<string, string>>): Promise<{ state: AccountState; message?: string }>;
+  probe?(account: TradingAccount): Promise<{ state: AccountState; message?: string }>;
   /**
    * 可选：订阅**账户私有推送**（交易所的用户数据流）。
    *
@@ -123,7 +132,7 @@ export interface TradingExecutor {
    * 返回值是**退订函数**：runtime 在 dispose / 账户移除时调用它。
    * 实现方负责重连；这里不要求调用方兜住网络错误。
    */
-  watch?(account: TradingAccount, credentials: Readonly<Record<string, string>> | undefined, onEvent: (event: ExecutorAccountEvent) => void): () => void;
+  watch?(account: TradingAccount, onEvent: (event: ExecutorAccountEvent) => void): () => void;
 }
 
 /**
@@ -215,6 +224,13 @@ export interface ExecutorScope {
    * 不在插件里 —— 所以由宿主注入。缺省时执行器可以退回 `ws` 直连。
    */
   connect?(url: string): Promise<LiveSocket>;
+  /**
+   * 造一份 provider 自己的凭据存储（默认实现 = 官方凭据域 + 启动环境兜底）。
+   *
+   * provider 不该 value-import 核心，所以默认实现由宿主通过作用域注入；执行器
+   * 在自己的工厂里调用它，核心只负责把读写委托回去。
+   */
+  credentialStore(options: CredentialStoreOptions): ProviderCredentials;
 }
 
 /**

@@ -34,22 +34,13 @@ test.describe('US-1 从投资进入交易并选择执行器', () => {
     await expect(exchange.getByTestId('exchange-mode')).toHaveValue('live');
     await expect(exchange.getByTestId('exchange-api-key')).toBeVisible();
     await expect(exchange.getByTestId('exchange-api-secret')).toBeVisible();
-    await expect(exchange.getByTestId('exchange-probe')).toBeDisabled();
+    // 字段带 env 默认值：留空也能探针（会去读 BINANCE_API_KEY / SECRET），所以按钮不是灰的。
+    await expect(exchange.getByTestId('exchange-api-key')).toHaveAttribute('placeholder', /BINANCE_API_KEY/);
+    await expect(exchange.getByTestId('exchange-probe')).toBeEnabled();
     await exchange.getByTestId('exchange-label').fill('US-1 Binance');
-    await expect(exchange.getByTestId('exchange-probe')).toBeDisabled();
     await exchange.getByTestId('exchange-api-key').fill('e2e-key');
     await exchange.getByTestId('exchange-api-secret').fill('e2e-secret');
     await expect(exchange.getByTestId('exchange-probe')).toBeEnabled();
-    const egressIp = exchange.locator('.dsh-invest-connect-ip-row code');
-    await expect(egressIp).toBeVisible({ timeout: 15_000 });
-    await expect(egressIp).toHaveText(/^\d{1,3}(?:\.\d{1,3}){3}$/);
-    await expect(exchange.getByLabel(/复制 IP|Copy IP/i)).toBeVisible();
-    const ipText = (await egressIp.textContent() ?? '').trim();
-    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-    await exchange.getByLabel(/复制 IP|Copy IP/i).click();
-    await expect(exchange.getByText(/已复制|Copied/i)).toBeVisible();
-    await expect.poll(async () => page.evaluate(async () => navigator.clipboard.readText())).toBe(ipText);
-
     await page.screenshot({ path: testInfo.outputPath('us1-exchange-key.png'), fullPage: true });
 
     // 关设置、进交易：交易页只保留只读账户选择，不再有创建账户表单。

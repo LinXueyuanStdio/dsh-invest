@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- **凭据交给 provider**：三个执行器与交易所适配器改用 `ctx.invest.credentialStore`，记录按连接共享，环境变量前缀（`BINANCE*` / `BINANCE_FUTURES*` / `BINANCE_COINM*`）只作默认值；核心不再保存 `credentials.json`。
+
 - **本地模拟盘执行器**:新增 `paper:binance:spot` / `paper:binance:usdm`（现货与永续是**两个独立实现**，不共用账户/费用模型）。它们实现核心的
   `TradingExecutor`，但账本**按 Run** 由执行器在内存计算、核心写进该 Run 的
   `checkpoint.json`；价格与资金费只读本地湖，不拉线上行情。永续带保证金检查、

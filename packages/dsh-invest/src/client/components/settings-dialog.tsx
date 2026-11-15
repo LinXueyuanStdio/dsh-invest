@@ -15,6 +15,7 @@ import type { InvestSettings } from '../../shared/settings.ts';
 import type { Translate } from '../i18n.ts';
 import type { SettingsApi } from '../settings-api.ts';
 import { getShell } from '../shell.ts';
+import { currentInvestService } from '../invest/current.ts';
 import type { TradingApi } from '../trading-api.ts';
 import { PreferencesDialog } from './preferences-dialog.tsx';
 
@@ -90,6 +91,10 @@ export function SettingsDialog({ t, initialTab, trading, api, onSaved, onClose }
       testProxy={(proxy) => client.testProxy(proxy)}
       loadSources={() => client.listSources()}
       {...(trading === undefined ? {} : { trading })}
+      {...(getShell()?.providerConfigs === undefined ? {} : { providerConfigs: getShell()!.providerConfigs })}
+      {...(currentInvestService()?.providerConfigPanels.list() === undefined
+        ? {}
+        : { providerPanels: currentInvestService()!.providerConfigPanels.list() })}
       version={PLUGIN_VERSION}
       build={BUILD_STAMP}
     />

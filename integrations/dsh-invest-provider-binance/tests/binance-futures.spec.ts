@@ -567,13 +567,18 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     }, []);
     const executor = createBinanceFuturesExecutor({
       env: {}, now: () => 1,
+      credentials: {
+        async read() { return { apiKey: 'stored', apiSecret: 'stored-secret' }; },
+        async write() {},
+        async remove() {},
+      },
       fetch: async (url, init) => {
         urls.push(url);
         if (init?.method === 'POST') headers.push(init.headers?.['X-MBX-APIKEY']);
         return fetch(url, init);
       },
     });
-    await executor.place({ ...intent, qty: 1 }, account('live'), { apiKey: 'stored', apiSecret: 'stored-secret' });
+    await executor.place({ ...intent, qty: 1 }, account('live'));
     expect(urls.some((url) => url.startsWith('https://fapi.binance.com/fapi/v1/order?'))).toBe(true);
     expect(headers).toEqual(['stored']);
   });

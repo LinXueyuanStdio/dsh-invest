@@ -11,7 +11,10 @@
  */
 
 import type {
+  CredentialStoreFactory,
   EgressFetch,
+  ProviderConfigBackend,
+  ProviderConfigField,
   ExecutionFacet,
   ExecutionMode,
   ExecutorScope,
@@ -25,6 +28,10 @@ import { createBinanceCoinmExecutor } from './host/binance-coinm.ts';
 import { createBinanceSpotPaperExecutor } from './host/binance-spot-paper.ts';
 import { createBinanceUsdmPaperExecutor } from './host/binance-usdm-paper.ts';
 import { BINANCE_CREDENTIAL_FIELDS, createBinanceExchange } from './host/binance-exchange.ts';
+import { binanceCredentials } from './host/binance-credentials.ts';
+import { SPOT_PREFIXES } from './host/binance-spot.ts';
+import { FUTURES_PREFIXES } from './host/binance-futures.ts';
+import { COINM_PREFIXES } from './host/binance-coinm.ts';
 import { INVERSE_MARKET, LINEAR_MARKET, SPOT_MARKET } from './shared/market.ts';
 import {
   EXECUTION_MARKETS,
@@ -82,12 +89,16 @@ function fetchOf(scope: ExecutorScope): (account: TradingAccount) => Promise<Bin
 }
 
 /** 现货执行器（paper 走本地账本，testnet/live 共用一个实现）。 */
-function spotExecutor(mode: ExecutionMode, scope: ExecutorScope) {
+function spotExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: import('dsh-invest').ProviderCredentials) {
   if (mode === 'paper') {
     return createBinanceSpotPaperExecutor({ scope, id: 'paper:binance:spot', venue: 'binance', now: scope.now });
   }
   return {
-    ...createBinanceExecutor({ fetchOf: fetchOf(scope), now: scope.now }),
+    ...createBinanceExecutor({
+      fetchOf: fetchOf(scope),
+      now: scope.now,
+      ...(credentials === undefined ? {} : { credentials }),
+    }),
     id: `${mode}:binance:spot`,
     venue: 'binance',
     mode,
@@ -96,7 +107,7 @@ function spotExecutor(mode: ExecutionMode, scope: ExecutorScope) {
 }
 
 /** USDⓈ-M 执行器；旧 id 段是 `usdm`，不是 marketKey。 */
-function usdmExecutor(mode: ExecutionMode, scope: ExecutorScope) {
+function usdmExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: import('dsh-invest').ProviderCredentials) {
   if (mode === 'paper') {
     return createBinanceUsdmPaperExecutor({ scope, id: 'paper:binance:usdm', venue: 'binance', now: scope.now });
   }
@@ -105,6 +116,7 @@ function usdmExecutor(mode: ExecutionMode, scope: ExecutorScope) {
       fetchOf: fetchOf(scope),
       now: scope.now,
       ...(scope.connect === undefined ? {} : { connectOf: scope.connect }),
+      ...(credentials === undefined ? {} : { credentials }),
     }),
     id: `${mode}:binance:usdm`,
     venue: 'binance',
@@ -114,10 +126,14 @@ function usdmExecutor(mode: ExecutionMode, scope: ExecutorScope) {
 }
 
 /** COIN-M 执行器：没有本地模拟盘，paper 由 `modesFor` 挡在投影之外。 */
-function coinmExecutor(mode: ExecutionMode, scope: ExecutorScope) {
+function coinmExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: import('dsh-invest').ProviderCredentials) {
   if (mode === 'paper') throw new Error('binance: COIN-M 没有本地模拟盘（paper）执行器。');
   return {
-    ...createBinanceCoinmExecutor({ fetchOf: fetchOf(scope), now: scope.now }),
+    ...createBinanceCoinmExecutor({
+      fetchOf: fetchOf(scope),
+      now: scope.now,
+      ...(credentials === undefined ? {} : { credentials }),
+    }),
     id: `${mode}:binance:coinm`,
     venue: 'binance',
     mode,
@@ -132,7 +148,11 @@ function coinmExecutor(mode: ExecutionMode, scope: ExecutorScope) {
  * `describeVenue` 再手搓一份空 execution（空构造会放过投影缺陷）。
  * @returns 执行切面。
  */
-export function binanceExecutionFacet(): ExecutionFacet {
+export function binanceExecutionFacet(
+  credentialStore?: CredentialStoreFactory,
+): ExecutionFacet {
+  const credentialsFor = (prefixes: typeof SPOT_PREFIXES) =>
+    credentialStore === undefined ? undefined : binanceCredentials(credentialStore, prefixes);
   return {
     perMarket: true,
     caps: {
@@ -141,17 +161,66 @@ export function binanceExecutionFacet(): ExecutionFacet {
       methods: ['createOrder', 'cancelOrder', 'fetchBalance', 'fetchPositions'],
     },
     credential: BINANCE_CREDENTIAL_FIELDS,
-    adapter: createBinanceExchange(),
+    adapter: createBinanceExchange(credentialStore === undefined ? {} : { credentialStore }),
     executorId: binanceExecutorId,
     // COIN-M 没有 paper；全局 caps.modes 表达不了，必须按市场收窄。
     modesFor: binanceModesFor,
     createIn(mode, market, scope) {
-      if (market === SPOT_MARKET) return spotExecutor(mode, scope);
-      if (market === LINEAR_MARKET) return usdmExecutor(mode, scope);
-      if (market === INVERSE_MARKET) return coinmExecutor(mode, scope);
+      if (market === SPOT_MARKET) return spotExecutor(mode, scope, credentialsFor(SPOT_PREFIXES));
+      if (market === LINEAR_MARKET) return usdmExecutor(mode, scope, credentialsFor(FUTURES_PREFIXES));
+      if (market === INVERSE_MARKET) return coinmExecutor(mode, scope, credentialsFor(COINM_PREFIXES));
       throw new Error(`binance: 不认识的市场 ${market}`);
     },
   };
+}
+
+/**
+ * 全局 API Key 的 provider 配置（live / testnet 各一张卡）。
+ *
+ * 与 ccxt 同一条：值写进 DSH 官方凭据域，覆盖启动环境；账户/连接仍可按 id 覆盖。
+ * @param ctx - 宿主 context。
+ */
+function registerProviderConfigs(ctx: InvestHostCtx): void {
+  if (typeof ctx.invest.provideProviderConfig !== 'function' || ctx.invest.credentials === undefined) return;
+  const seam = ctx.invest.credentials;
+  const variants = [
+    { id: 'binance', label: { zh: 'Binance · 实盘', en: 'Binance · live' }, prefix: SPOT_PREFIXES.live },
+    { id: 'binance-testnet', label: { zh: 'Binance · 测试网', en: 'Binance · testnet' }, prefix: SPOT_PREFIXES.testnet },
+  ] as const;
+  for (const variant of variants) {
+    const fields: ProviderConfigField[] = [
+      { key: 'apiKey', label: { zh: 'API Key', en: 'API Key' }, kind: 'secret', env: `${variant.prefix}_API_KEY` },
+      { key: 'apiSecret', label: { zh: 'API Secret', en: 'API Secret' }, kind: 'secret', env: `${variant.prefix}_API_SECRET` },
+    ];
+    const backend: ProviderConfigBackend = {
+      id: variant.id,
+      label: variant.label,
+      description: {
+        zh: '现货/合约共用的全局 Key：写入 DSH 官方凭据域，优先于启动环境；连接仍可按账户覆盖。',
+        en: 'Global spot/futures key, saved into the official DSH credential store and overriding the launch environment; a connection can still override it.',
+      },
+      plugin: PLUGIN_NAME,
+      fields,
+      async read() {
+        const [apiKey, apiSecret] = await Promise.all(fields.map((field) => seam.resolve(field.env!)));
+        return { apiKey: apiKey?.value ?? '', apiSecret: apiSecret?.value ?? '' };
+      },
+      async write(values) {
+        for (const field of fields) {
+          const value = values[field.key];
+          if (typeof value !== 'string' || value.trim() === '') continue;
+          await seam.set(field.env!, value.trim());
+        }
+        const [apiKey, apiSecret] = await Promise.all(fields.map((field) => seam.resolve(field.env!)));
+        return { apiKey: apiKey?.value ?? '', apiSecret: apiSecret?.value ?? '' };
+      },
+    };
+    try {
+      ctx.effect(() => ctx.invest.provideProviderConfig(backend), `binance:config:${variant.id}`);
+    } catch (error) {
+      console.warn(`[dsh-invest-provider-binance] 配置 ${variant.id} 未注册:${String(error)}`);
+    }
+  }
 }
 
 /**
@@ -162,9 +231,16 @@ export function binanceExecutionFacet(): ExecutionFacet {
  * @param ctx - 宿主插件 context。
  */
 export function apply(ctx: InvestHostCtx): void {
+  registerProviderConfigs(ctx);
   registerVenueEffect(
     ctx,
     'binance:venues',
-    () => ctx.invest.provideVenues(binanceManifests(binanceExecutionFacet())),
+    () => ctx.invest.provideVenues(binanceManifests(
+      binanceExecutionFacet(
+        typeof ctx.invest.credentialStore === 'function'
+          ? (options) => ctx.invest.credentialStore(options)
+          : undefined,
+      ),
+    )),
   );
 }

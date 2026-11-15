@@ -60,12 +60,13 @@ export const CLIENT_ID_ENV_NAMES = ['LONGBRIDGE_CLIENT_ID', 'LONGPORT_CLIENT_ID'
 
 /** 设置页/账户页渲染的凭据字段。 */
 export const CREDENTIAL_FIELDS = [
-  { key: 'appKey', label: 'App Key / Client ID', required: true },
+  { key: 'appKey', label: 'App Key / Client ID', required: true, env: 'LONGBRIDGE_APP_KEY' },
   {
     key: 'appSecret',
     label: 'App Secret',
     secret: true,
     required: false,
+    env: 'LONGBRIDGE_APP_SECRET',
     placeholder: 'OAuth 2.0 模式留空',
   },
   {
@@ -73,6 +74,7 @@ export const CREDENTIAL_FIELDS = [
     label: 'Access Token',
     secret: true,
     required: true,
+    env: 'LONGBRIDGE_ACCESS_TOKEN',
     placeholder: 'Legacy token 或 Bearer <OAuth token>',
   },
 ] as const;

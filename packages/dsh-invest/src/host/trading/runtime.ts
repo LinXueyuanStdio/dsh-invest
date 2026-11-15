@@ -74,7 +74,7 @@ import { protectiveLimitPrice, protectiveOrderType } from '../../shared/trading/
 import type { PositionSnapshot } from './position-ledger.ts';
 import { createProtectiveOrderStore } from './protective.ts';
 import { createFullAccessRule, createHumanApprovalRule, createRiskRuleRegistry, type RiskRuleRegistry } from './risk.ts';
-import { createSecretStore, type SecretStore, type SecretValues } from './secret-store.ts';
+import type { CredentialTarget, CredentialValues } from './credentials.ts';
 import { ensureStrategyDocument, readStrategyDocument, strategyDirectory, strategyPath, writeStrategyDocument, type StrategyDocument } from './strategy-document.ts';
 import {
   readSignalScript,
@@ -163,7 +163,7 @@ export interface TradingRuntime {
   /** 归因表（M—N）：一笔持仓拆给多个策略。不进 portfolioViews。 */
   readonly allocations: CollectionStore<Allocation>;
   readonly executors: ExecutorRegistry;
-  createAccount(account: TradingAccount, baseRevision: number, credentials?: SecretValues): Promise<{ value: TradingAccount; revision: number }>;
+  createAccount(account: TradingAccount, baseRevision: number, credentials?: CredentialValues): Promise<{ value: TradingAccount; revision: number }>;
   createStrategy(strategy: Strategy, baseRevision: number): Promise<{ value: Strategy; revision: number }>;
   readStrategyDocument(strategyId: string): Promise<StrategyDocument>;
   writeStrategyDocument(strategyId: string, markdown: string): Promise<StrategyDocument>;
@@ -213,17 +213,8 @@ export interface TradingRuntime {
   listTriggers(runId?: string): readonly TriggerSpec[];
   listTriggerStates(runId?: string): readonly TriggerState[];
   setKillSwitch(runId: string, latched: boolean): Promise<void>;
-  updateAccount(accountId: string, patch: Partial<TradingAccount>, credentials?: SecretValues): Promise<{ value: TradingAccount; revision: number }>;
+  updateAccount(accountId: string, patch: Partial<TradingAccount>, credentials?: CredentialValues): Promise<{ value: TradingAccount; revision: number }>;
   removeAccount(accountId: string): Promise<{ revision: number }>;
-  /**
-   * 交易所 Key 连接的密钥。
-   *
-   * 与账户密钥同一条纪律:只进 `credentials.json`,读接口永不返回;用 `exchange:`
-   * 前缀与账户 id 分开,免得一个叫 `binance` 的账户吃掉连接的密钥。
-   */
-  readExchangeSecret(connectionId: string): Promise<SecretValues | undefined>;
-  writeExchangeSecret(connectionId: string, values: Readonly<Record<string, string>>): Promise<void>;
-  removeExchangeSecret(connectionId: string): Promise<void>;
   /** 当前出口 IP;走与交易请求相同的代理设置。 */
   egressIp(): Promise<{ ip: string; source: string } | undefined>;
   /** 删除一个还没有 Run 的策略;rollback 用,也防止把 Run 变成孤儿。 */
@@ -468,7 +459,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   const now = options.now ?? (() => Date.now());
   const root = options.root;
   const store: FileStore = createFileStore({ root });
-  const secrets: SecretStore = createSecretStore(store, root);
   const accounts = createCollectionStore({
     file: join(root, 'accounts.json'),
     key: 'accounts',
@@ -854,8 +844,28 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     readonly equity?: number;
   }
 
-  async function credentialsOf(account: TradingAccount): Promise<SecretValues | undefined> {
-    return await secrets.get(account.id, account.mode);
+  /** provider 的凭据地址：受管账户与它派生自的连接共用一把钥匙。 */
+  function credentialTargetOf(account: TradingAccount): CredentialTarget {
+    return {
+      id: account.id,
+      mode: account.mode,
+      ...(account.connectionId === undefined ? {} : { connectionId: account.connectionId }),
+    };
+  }
+
+  /**
+   * 把一次写入委托给执行器的凭据面。
+   *
+   * 核心不存密钥：`executor.credentials` 是 provider 唯一读写自己凭据的地方。
+   * 执行器没有声明它时跳过 —— 交易所派生账户的密钥已经由连接适配器保存，
+   * 手工账户的执行器如果真的需要 Key，会在下一次 probe/place 时明确报缺凭据，
+   * 而不是在保存时静默吞掉一个「成功」。
+   */
+  async function writeAccountCredentials(account: TradingAccount, values: CredentialValues | undefined): Promise<void> {
+    if (values === undefined || Object.keys(values).length === 0) return;
+    const executor = executors.get(account.executorId);
+    if (executor?.credentials === undefined) return;
+    await executor.credentials.write(credentialTargetOf(account), values);
   }
 
   /**
@@ -877,9 +887,9 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       ? explicit
       : account.mode === 'paper' ? paperRunOf(account.id) : undefined;
     if (executor?.snapshotRun !== undefined && paperRun !== undefined) {
-      return await executor.snapshotRun(account, paperRun.id, await credentialsOf(account));
+      return await executor.snapshotRun(account, paperRun.id);
     }
-    if (executor?.snapshot !== undefined) return await executor.snapshot(account, await credentialsOf(account));
+    if (executor?.snapshot !== undefined) return await executor.snapshot(account);
     /*
      * paper 用本地账本是对的;testnet/live 缺执行器时**绝不能**回落到 paper ——
      * 那会用 10_000 的纸面默认值冒充真实权益,而界面上看不出任何异常。
@@ -1054,7 +1064,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     if (account === undefined) throw new Error('account-not-found');
     const executor = executors.get(account.executorId);
     if (executor?.orderStatus === undefined) return { view: viewOfRecord(record), queried: false };
-    const status = await executor.orderStatus(account, order, await credentialsOf(account));
+    const status = await executor.orderStatus(account, order);
     const journal = journalOf(run);
     const deltaQty = status.filledQty - record.filledQty;
     const deltaNotional = status.filledNotional - record.filledNotional;
@@ -1518,14 +1528,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     if (accountWatchers.has(account.id)) return;
     const executor = executors.get(account.executorId);
     if (executor?.watch === undefined) return;
-    let credentials: SecretValues | undefined;
     try {
-      credentials = await credentialsOf(account);
-    } catch {
-      /* 读不到凭据也照样订阅：执行器自己决定要不要（有些场景绑在 scope 里）。 */
-    }
-    try {
-      const stop = executor.watch(account, credentials, (event) => {
+      const stop = executor.watch(account, (event) => {
         void (async () => {
           /*
            * 事件只当「有东西变了」的信号：拉最新状态、写台账、按需同步那一张单。
@@ -1607,7 +1611,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     async createAccount(account, baseRevision, credentials) {
       const result = await accounts.create(account, baseRevision);
       if (credentials !== undefined) {
-        await secrets.set(account.id, account.mode, credentials);
+        await writeAccountCredentials(result.value, credentials);
         await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.credentials-updated', accountId: account.id, fields: Object.keys(credentials), at: now() })}\n`);
       }
       await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.created', accountId: account.id, at: now() })}\n`);
@@ -1815,7 +1819,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         if (idMode !== undefined && idMode !== current.mode) throw new Error('mode-unsupported');
         if (!executor.modes.includes(current.mode)) throw new Error('mode-unsupported');
         if (current.mode !== 'paper' && executor.reconcile !== undefined) {
-          const reconciled = await executor.reconcile(current, await credentialsOf(current));
+          const reconciled = await executor.reconcile(current);
           if (!reconciled.ok) throw new Error(`reconcile-failed: ${reconciled.message ?? 'venue mismatch'}`);
         }
       }
@@ -1828,7 +1832,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         place: async (intent: OrderIntent, target: TradingAccount) => {
           const executor = executors.get(target.executorId);
           if (executor === undefined) throw new Error('executor-missing');
-          return await executor.place(intent, target, await credentialsOf(target));
+          return await executor.place(intent, target);
         },
       };
       /*
@@ -2097,7 +2101,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       if (!parsed.ok) throw new Error(`bad-args: ${parsed.message}`);
       const result = await accounts.update(accountId, patch, snapshot.revision);
       if (credentials !== undefined) {
-        await secrets.set(accountId, result.value.mode, credentials);
+        await writeAccountCredentials(result.value, credentials);
         await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.credentials-updated', accountId, fields: Object.keys(credentials), at: now() })}\n`);
       }
       await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.updated', accountId, fields: Object.keys(patch), at: now() })}\n`);
@@ -2113,7 +2117,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       if (!executor.modes.includes(current.mode)) return { ok: false, code: 'mode-unsupported', message: `executor ${current.executorId} does not support ${current.mode}` };
       if (executor.probe === undefined) return { ok: false, code: 'probe-unsupported', message: `executor ${current.executorId} has no probe` };
       try {
-        const result = await executor.probe(current, await credentialsOf(current));
+        const result = await executor.probe(current);
         await accounts.update(accountId, { state: result.state }, snapshot.revision);
         await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.tested', accountId, state: result.state, at: now() })}\n`);
         // degrade/read-only 的原因要跟结果一起回界面,否则用户只看到状态词。
@@ -2149,26 +2153,24 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const result = await accounts.remove(accountId, snapshot.revision);
       // 账户没了，私有流也不该继续重连/续期；这是执行面按实例的生命周期。
       stopWatch(accountId);
-      await secrets.remove(accountId);
+      /*
+       * 受管账户与它派生自的连接共用一条凭据记录：单删一张卡不能把连接还在用的
+       * Key 删掉（连接移除时由适配器统一删）。手工账户才是「删账户 = 删凭据」。
+       */
+      if (current.connectionId === undefined) {
+        try {
+          await executors.get(current.executorId)?.credentials?.remove(credentialTargetOf(current));
+        } catch (error) {
+          // 账户已经从本地删掉；凭据删不掉只该留一行可读的告警，不能把账号「删一半」。
+          warn(`删除账户 ${accountId} 的凭据失败:${String(error)}`);
+        }
+      }
       /*
        * 只清内存里的 paper 账本；Run 目录里的 checkpoint 与 CSV 是历史，不跟着
        * 账户删。账户可以重建，但一次已发生的 Run 不该被抹掉。
        */
       await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.removed', accountId, unverified, at: now() })}\n`);
       return result;
-    },
-
-    async readExchangeSecret(connectionId) {
-      return await secrets.get(`exchange:${connectionId}`, 'live');
-    },
-
-    async writeExchangeSecret(connectionId, values) {
-      await secrets.set(`exchange:${connectionId}`, 'live', values);
-      await store.append('audit.jsonl', `${JSON.stringify({ type: 'exchange.credentials-updated', connectionId, fields: Object.keys(values), at: now() })}\n`);
-    },
-
-    async removeExchangeSecret(connectionId) {
-      await secrets.remove(`exchange:${connectionId}`);
     },
 
     async egressIp() {
@@ -2639,7 +2641,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           const account = (await accounts.read()).items.find((item) => item.id === order.accountId);
           const executor = account === undefined ? undefined : executors.get(account.executorId);
           if (account !== undefined && executor?.cancel !== undefined) {
-            venueCanceled = await executor.cancel(account, order.venueClientOrderId, await credentialsOf(account));
+            venueCanceled = await executor.cancel(account, order.venueClientOrderId);
           }
         } catch {
           /* 撤不掉要让本地照常结束，但必须留痕 —— 这是一张可能还在的止损单。 */
@@ -2670,7 +2672,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       if (executor?.openOrders === undefined) return local;
       let venue: readonly unknown[];
       try {
-        venue = await executor.openOrders(account, await credentialsOf(account));
+        venue = await executor.openOrders(account);
       } catch {
         /*
          * 读不到交易所时本地账本照常给出，但**每一行都标 `stale`**。
@@ -2767,7 +2769,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const account = await accountById(accountId);
       if (account === undefined) return false;
       const executor = executors.get(account.executorId);
-      const cancelled = executor?.cancel === undefined ? false : await executor.cancel(account, clientOrderId, await credentialsOf(account));
+      const cancelled = executor?.cancel === undefined ? false : await executor.cancel(account, clientOrderId);
       if (!cancelled) return false;
       const journal = journalOf(run);
       await journal.append('transactions', { type: 'order-closed', clientOrderId, resolution: 'canceled' });
@@ -2784,7 +2786,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const account = await accountById(accountId);
       if (account === undefined) return { ok: false, message: 'account missing' };
       const executor = executors.get(account.executorId);
-      const result = executor?.reconcile === undefined ? { ok: true } : await executor.reconcile(account, await credentialsOf(account));
+      const result = executor?.reconcile === undefined ? { ok: true } : await executor.reconcile(account);
       /*
        * 对账必须把**远程当前状态**落进 `position.csv`。
        *

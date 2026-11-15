@@ -13,6 +13,7 @@
 import type {
   AccountState,
   CredentialField,
+  CredentialTarget,
   EgressFetch,
   ExecutorFactory,
   ExecutorScope,
@@ -20,6 +21,7 @@ import type {
   OrderIntent,
   OrderStatusView,
   RestingOrder,
+  ProviderCredentials,
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
@@ -43,6 +45,8 @@ export interface CcxtExecutorOptions {
   readonly mode: CcxtExecutorMode;
   readonly scope: ExecutorScope;
   readonly load?: CcxtLoader;
+  /** provider 自己的凭据读写面；没有它时只能从调用方显式传入。 */
+  readonly credentials?: ProviderCredentials;
 }
 
 /** 订单的参考价(与核心 `shared/trading` 同义)。 */
@@ -129,8 +133,14 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
   /** 每个账户/模式/Key 尾号一份客户端:markets 与 ccxt 限速器复用才有意义。 */
   const clients = new Map<string, Promise<CcxtExchangeLike>>();
 
-  function credentialsChecked(supplied?: Readonly<Record<string, string>>): Record<string, string> {
-    const credentials = credentialsOf(supplied);
+  /** 执行器自己读凭据：核心不再把密钥传来传去。 */
+  async function credentialsChecked(account: TradingAccount): Promise<Record<string, string>> {
+    const target: CredentialTarget = {
+      id: account.id,
+      mode,
+      ...(account.connectionId === undefined ? {} : { connectionId: account.connectionId }),
+    };
+    const credentials = credentialsOf(await options.credentials?.read(target));
     for (const key of info.requiredCredentials) {
       if ((credentials[key] ?? '') === '') throw executionError('unauthorized', 'ccxt-credentials-missing');
     }
@@ -176,10 +186,10 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
     // 核心的 `market` 只有 spot/perp 两档；真实身份留在 id 的 marketType 段。
     market: derivative ? 'perp' : 'spot',
     orderTypes: ['limit', 'market'],
-    credentialFields: credentialFieldsOf(info),
+    credentialFields: credentialFieldsOf(info, mode),
 
-    async place(intent: OrderIntent, account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<unknown> {
-      const credentials = credentialsChecked(supplied);
+    async place(intent: OrderIntent, account: TradingAccount): Promise<unknown> {
+      const credentials = await credentialsChecked(account);
       const exchange = await exchangeOf(account, credentials);
       if (typeof exchange.createOrder !== 'function') throw executionError('not-covered', `ccxt: ${info.id} 不支持 createOrder`);
       const symbol = symbolOf(intent.instrumentId);
@@ -246,8 +256,8 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
       };
     },
 
-    async orderStatus(account: TradingAccount, order: RestingOrder, supplied?: Readonly<Record<string, string>>): Promise<OrderStatusView> {
-      const credentials = credentialsChecked(supplied);
+    async orderStatus(account: TradingAccount, order: RestingOrder): Promise<OrderStatusView> {
+      const credentials = await credentialsChecked(account);
       const exchange = await exchangeOf(account, credentials);
       if (typeof exchange.fetchOrder !== 'function') throw executionError('not-covered', `ccxt: ${info.id} 不支持 fetchOrder`);
       const symbol = symbolOf(order.instrumentId);
@@ -268,8 +278,8 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
       };
     },
 
-    async openOrders(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<readonly unknown[]> {
-      const credentials = credentialsChecked(supplied);
+    async openOrders(account: TradingAccount): Promise<readonly unknown[]> {
+      const credentials = await credentialsChecked(account);
       const exchange = await exchangeOf(account, credentials);
       if (typeof exchange.fetchOpenOrders !== 'function') return [];
       const rows = await exchange.fetchOpenOrders();
@@ -289,8 +299,8 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
       });
     },
 
-    async cancel(account: TradingAccount, clientOrderId: string, supplied?: Readonly<Record<string, string>>): Promise<boolean> {
-      const credentials = credentialsChecked(supplied);
+    async cancel(account: TradingAccount, clientOrderId: string): Promise<boolean> {
+      const credentials = await credentialsChecked(account);
       const exchange = await exchangeOf(account, credentials);
       if (typeof exchange.fetchOpenOrders !== 'function' || typeof exchange.cancelOrder !== 'function') return false;
       const rows = await exchange.fetchOpenOrders();
@@ -304,12 +314,12 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
       return true;
     },
 
-    async snapshot(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<{
+    async snapshot(account: TradingAccount): Promise<{
       readonly cash: number;
       readonly positions: readonly HoldingView[];
       readonly equity?: number;
     }> {
-      const credentials = credentialsChecked(supplied);
+      const credentials = await credentialsChecked(account);
       const exchange = await exchangeOf(account, credentials);
       if (typeof exchange.fetchBalance !== 'function') throw executionError('not-covered', `ccxt: ${info.id} 不支持 fetchBalance`);
       const balance = recordOf(await exchange.fetchBalance());
@@ -381,9 +391,9 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
       return { cash, positions };
     },
 
-    async reconcile(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<{ ok: boolean; message?: string }> {
+    async reconcile(account: TradingAccount): Promise<{ ok: boolean; message?: string }> {
       try {
-        const credentials = credentialsChecked(supplied);
+        const credentials = await credentialsChecked(account);
         const exchange = await exchangeOf(account, credentials);
         if (typeof exchange.fetchBalance !== 'function') return { ok: false, message: 'ccxt 不支持 fetchBalance' };
         await exchange.fetchBalance();
@@ -394,9 +404,9 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
       }
     },
 
-    async probe(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<{ state: AccountState; message?: string }> {
+    async probe(account: TradingAccount): Promise<{ state: AccountState; message?: string }> {
       try {
-        const credentials = credentialsChecked(supplied);
+        const credentials = await credentialsChecked(account);
         const exchange = await exchangeOf(account, credentials);
         if (typeof exchange.fetchBalance !== 'function') {
           return { state: 'unauthorized', message: 'ccxt 不支持 fetchBalance' };
@@ -447,7 +457,7 @@ export function createCcxtExecutorFactory(
   info: CcxtExchangeInfo,
   market: string,
   mode: CcxtExecutorMode,
-  options: { readonly load?: CcxtLoader } = {},
+  options: { readonly load?: CcxtLoader; readonly credentials?: ProviderCredentials } = {},
 ): ExecutorFactory {
   return {
     id: executorIdFor(info.id, market, mode),
@@ -459,6 +469,7 @@ export function createCcxtExecutorFactory(
         mode,
         scope,
         ...(options.load === undefined ? {} : { load: options.load }),
+        ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
       });
     },
   };

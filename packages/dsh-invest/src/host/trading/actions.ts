@@ -28,17 +28,17 @@ import {
   accountIdOfRun, accountIdsOfRun, type TradingRun, executionForAccount} from '../../shared/trading/index.ts';
 import { probeEgressIp } from './egress.ts';
 import { StrategyInUseError, type TradingRuntime } from './runtime.ts';
-import type { SecretValues } from './secret-store.ts';
+import type { CredentialValues } from './credentials.ts';
 
 /**
- * 工具参数里的凭据对象收窄成 `SecretValues`。
+ * 工具参数里的凭据对象收窄成 `CredentialValues`。
  *
  * 只收字符串值：数字/对象混进来会被执行器当成"有这个字段但值不对"，
  * 与其让它在 fetch 里变成一个 `[object Object]`，不如在这里丢掉。
  * @param raw - 工具参数里的 `credentials`。
  * @returns 凭据字典；没有或形状不对时 undefined。
  */
-function secretValuesOf(raw: unknown): SecretValues | undefined {
+function secretValuesOf(raw: unknown): CredentialValues | undefined {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
   const values: Record<string, string> = {};
   for (const [key, value] of Object.entries(raw)) {

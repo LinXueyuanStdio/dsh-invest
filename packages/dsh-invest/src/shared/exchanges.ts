@@ -16,6 +16,8 @@ export interface ExchangeCredentialField {
   readonly secret?: boolean;
   readonly required?: boolean;
   readonly placeholder?: string;
+  /** 启动环境里的默认值引用名；界面据此提示「未保存也能从环境读到」。 */
+  readonly env?: string;
 }
 
 /** 一项能力在目录里的静态描述。 */

@@ -70,7 +70,7 @@ describe('provideInvest', () => {
     expect(ctx.services.has('investMarket')).toBe(false);
     const seam = ctx.services.get('invest') as object;
     expect(Object.isFrozen(seam)).toBe(true);
-    expect(Object.keys(seam).sort()).toEqual(['features', 'provideVenue', 'provideVenues', 'venues']);
+    expect(Object.keys(seam).sort()).toEqual(['credentialStore', 'credentials', 'features', 'provideProviderConfig', 'provideVenue', 'provideVenues', 'providerConfigs', 'venues']);
     expect(ctx.cleanups).toHaveLength(1);
     expect(warnings.join('\n')).toContain('investMarket 未提供');
   });

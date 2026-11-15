@@ -306,6 +306,16 @@ readonly credentials: 'none' | 'user-provided';
 
 ⇒ **[U-36](#u-36)**
 
+**2026-11 落地的接缝**（取代“值由核心按工作区注入”的旧路径）：
+
+- provider 在 `execution` 切面的 `adapter` 与执行器上声明 `credentials`；
+- 默认实现 `ctx.invest.credentialStore({ scope, fields, idOf })` 把记录写进官方凭据域
+  （`<scope>/<连接或账户 id>`，payload 只有 provider 解释），字段的 `env` 作为默认值；
+- `ctx.invest.credentials` 直接暴露接缝（`resolve` / `describe` / `set` / `unset`），
+  provider 配置页用它读写全局引用；
+- 核心侧**没有** `.dsh-invest/credentials.json`，也不再在取数时读交易所连接密钥；
+  需要 Key 的 venue 由 provider 自己解析（FMP 已如此，长桥保留 env 兜底）。
+
 ### 5.5 授权 = T2 的那道闸，插件化让它更清楚
 
 [07 §1](./07-trust-and-roadmap.md) 的表：T2（*"券商持仓同步、需 API key 的数据源"*）

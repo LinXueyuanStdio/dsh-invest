@@ -189,7 +189,9 @@ function CredentialInputs({ t, fields, values, onChange, editing, showHint = tru
               type={field.secret === true && revealed[field.key] !== true ? 'password' : 'text'}
               aria-label={field.label}
               autoComplete="off"
-              placeholder={editing ? t('trading.account.credentialsSaved') : field.placeholder ?? ''}
+              placeholder={editing
+                ? t('trading.account.credentialsSaved')
+                : field.placeholder ?? (field.env === undefined ? '' : t('trading.account.envDefault', { env: field.env }))}
               value={values[field.key] ?? ''}
               onChange={(event) => { onChange(field.key, event.target.value); }}
             />
@@ -542,7 +544,9 @@ export function TradingAccounts({ t, api, onChanged, onOpenExchange, sources }: 
     item.mode !== 'paper' && item.id !== 'paper' && !item.id.startsWith('paper:'));
   const orderedExecutors = [...accountExecutors].sort((a, b) => a.id.localeCompare(b.id));
   const autoId = suggestAccountId(label, connect?.id ?? 'account', accounts.map((account) => account.id));
-  const missingRequired = fieldsOf(connect).some((field) => field.required === true && (credentials[field.key] ?? '').trim() === '');
+  // 有 env 默认值的字段允许留空；执行器会在读取时回退到环境/凭据域。
+  const missingRequired = fieldsOf(connect).some((field) =>
+    field.required === true && field.env === undefined && (credentials[field.key] ?? '').trim() === '');
   /** 当前连接表单的「创建密钥」入口；源没声明就没有这一行。 */
   const apiKeyLink = connect === undefined ? undefined : apiKeyLinkOf(sources, connect.id, mode);
 

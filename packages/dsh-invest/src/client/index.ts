@@ -45,6 +45,7 @@ import { NAMESPACE, TAB_ID } from './constants.ts';
 import type { FrameScheduler } from './frame-batch.ts';
 import { DICT_EN, DICT_ZH, type Translate } from './i18n.ts';
 import { createInvestWorkbenchService } from './invest/service.ts';
+import { setCurrentInvestService } from './invest/current.ts';
 import { setWatchlistPanelProvider } from './invest/panel-host.ts';
 import { setPageInvest } from './invest/page-link.ts';
 import { globalScope } from './invest/scope.ts';
@@ -120,6 +121,7 @@ export function apply(ctx: ClientCtx): void {
   const invest = createInvestWorkbenchService({
     warn: (message) => { console.warn(`[dsh-invest] ${message}`); },
   });
+  setCurrentInvestService(invest);
   const shell = mountShell(ctx, {
     panelSwitch: () => settings.getSnapshot().panelSwitch,
     nav: invest.nav,

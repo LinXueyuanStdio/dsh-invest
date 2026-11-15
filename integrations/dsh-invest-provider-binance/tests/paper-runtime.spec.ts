@@ -40,6 +40,7 @@ function workspaceScope(root: string, funding: () => readonly PaperFundingRecord
     root,
     now: () => clock,
     egress: async () => { throw new Error('paper executor should not read egress'); },
+    credentialStore: () => { throw new Error('paper executor should not read credentials'); },
     paper: {
       async instrument() { return undefined; },
       async bar() { return bar(60_000); },

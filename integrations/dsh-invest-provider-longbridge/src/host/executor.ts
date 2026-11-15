@@ -17,10 +17,12 @@
  */
 
 import type {
+  CredentialTarget,
   HoldingView,
   OrderIntent,
   OrderStatusView,
   RestingOrder,
+  ProviderCredentials,
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
@@ -52,6 +54,8 @@ import { createTradeThrottle, type TradeThrottle } from './throttle.ts';
 
 /** 构造参数。 */
 export interface LongbridgeExecutorOptions {
+  /** 执行器自己的凭据存储；核心不读密钥，只把读写委托回来。 */
+  readonly credentials?: ProviderCredentials;
   /** 按账户取一次出站面(代理设置随时可改)。 */
   readonly fetchOf?: (account: TradingAccount) => Promise<LongbridgeFetch>;
   /** 注入的固定出站面(测试;与 `fetchOf` 二选一)。 */
@@ -314,7 +318,7 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
   }
 
   async function snapshotOf(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<AccountSnapshot> {
-    const client = await clientFor(account, supplied);
+    const client = await clientFor(account, await readCredentials(account));
     const [balanceResponse, positionResponse] = await Promise.all([
       client.request('GET', '/v1/asset/account'),
       client.request('GET', '/v1/asset/stock'),
@@ -355,9 +359,21 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
     };
   }
 
+  /** 执行器自己读一次凭据（官方凭据域 / provider 记录 / 启动环境）。 */
+  async function readCredentials(account: TradingAccount): Promise<Readonly<Record<string, string>> | undefined> {
+    if (options.credentials === undefined) return undefined;
+    const target: CredentialTarget = {
+      id: account.id,
+      mode: account.mode,
+      ...(account.connectionId === undefined ? {} : { connectionId: account.connectionId }),
+    };
+    return await options.credentials.read(target);
+  }
+
   return {
     id: EXECUTOR_ID,
     modes: ['testnet', 'live'],
+    credentials: options.credentials,
     market: 'spot',
     // 只声明核心真能表达的两档;长桥的 ELO/ALO/ODD/条件单不在 OrderIntent 里。
     orderTypes: ['limit', 'market'],
@@ -366,9 +382,8 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
     async place(
       intent: OrderIntent,
       account: TradingAccount,
-      supplied?: Readonly<Record<string, string>>,
     ): Promise<unknown> {
-      const client = await clientFor(account, supplied);
+      const client = await clientFor(account, await readCredentials(account));
       const symbol = normalizeLongbridgeSymbol(intent.instrumentId);
       if (!Number.isFinite(intent.qty) || intent.qty <= 0) throw executionError('rejected', 'longbridge-order-qty-invalid');
       const price = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
@@ -472,9 +487,8 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
     async orderStatus(
       account: TradingAccount,
       order: RestingOrder,
-      supplied?: Readonly<Record<string, string>>,
     ): Promise<OrderStatusView> {
-      const client = await clientFor(account, supplied);
+      const client = await clientFor(account, await readCredentials(account));
       const orderId = order.venueOrderId ?? order.clientOrderId;
       const detail = await orderDetail(client, orderId);
       const filledQty = numberOf(detail?.['executed_quantity']) ?? 0;
@@ -490,12 +504,12 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
       };
     },
 
-    async snapshot(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<AccountSnapshot> {
-      return await snapshotOf(account, supplied);
+    async snapshot(account: TradingAccount): Promise<AccountSnapshot> {
+      return await snapshotOf(account, await readCredentials(account));
     },
 
-    async openOrders(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<readonly unknown[]> {
-      const client = await clientFor(account, supplied);
+    async openOrders(account: TradingAccount): Promise<readonly unknown[]> {
+      const client = await clientFor(account, await readCredentials(account));
       return (await todayOrders(client))
         .map((row) => openOrderRowOf(row))
         .filter((row): row is Record<string, unknown> => row !== undefined);
@@ -504,9 +518,8 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
     async cancel(
       account: TradingAccount,
       clientOrderId: string,
-      supplied?: Readonly<Record<string, string>>,
     ): Promise<boolean> {
-      const client = await clientFor(account, supplied);
+      const client = await clientFor(account, await readCredentials(account));
       const orders = await todayOrders(client);
       const target = orders.find((row) => row['order_id'] === clientOrderId
         || clientOrderIdOfRemark(row['remark']) === clientOrderId);
@@ -522,9 +535,9 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
       }
     },
 
-    async reconcile(account: TradingAccount, supplied?: Readonly<Record<string, string>>) {
+    async reconcile(account: TradingAccount) {
       try {
-        const client = await clientFor(account, supplied);
+        const client = await clientFor(account, await readCredentials(account));
         await client.request('GET', '/v1/asset/account');
         return { ok: true };
       } catch (error) {
@@ -532,9 +545,9 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
       }
     },
 
-    async probe(account: TradingAccount, supplied?: Readonly<Record<string, string>>) {
+    async probe(account: TradingAccount) {
       try {
-        const client = await clientFor(account, supplied);
+        const client = await clientFor(account, await readCredentials(account));
         await client.request('GET', '/v1/asset/account');
         return { state: 'connected' as const };
       } catch (error) {

@@ -326,7 +326,8 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 | `investWatchlists` | 自选视图 | 自选主表（`dsh-invest-watchlist`） |
 
 交易所适配器、执行器、湖驱动（以及推送连接）不再是独立注册表：它们分别是 manifest 的 `execution.adapter`、`execution`、`lake`、`stream` 切面，随 venue 一次注册。
-账户不是单独一类东西，而是「执行器 × 交易所」：一次交易所连接会同时派生出只读的账户卡与数据源卡，密钥只进 `credentials.json`。
+账户不是单独一类东西，而是「执行器 × 交易所」：一次交易所连接会同时派生出只读的账户卡与数据源卡。
+密钥由**provider 自己**写入 DSH 官方凭据域（默认 `~/.dsh/.credentials.yaml`，`0600`），核心不保存任何交易所密钥；启动环境 / `.env` 只作默认值。
 
 多市场、多标的、多账户、多策略不是七套开关，而是同一份工作区文件上的几组目录：`accounts.json`、`strategies/<slug>/`、`charts/<slug>/`、`watchlist.json`。
 动态分组也不是内置规则引擎 —— 它调用你配置的模型，周期到点就重跑一次。
@@ -344,7 +345,6 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 ├─ .dsh-invest/                   ← ★ 本插件的数据目录，跟着项目走
 │  ├─ settings.json               ← 数据源 / 代理 / 执行器偏好
 │  ├─ accounts.json               ← 账户配置（不存密钥）
-│  ├─ credentials.json            ← 交易所密钥（0600；接口永不返回）
 │  ├─ strategies.json             ← 策略索引
 │  ├─ allocations.json            ← 仓位归因（一笔持仓拆给多个策略）
 │  ├─ strategies/<slug>/          ← 一条策略一个目录
@@ -422,8 +422,9 @@ Run 自己的事件在该 Run 目录；界面上的 inbox 读取时合并两级�
 
 - **原子写**：写到一半断电不会留下半份文件；主文件坏了**不会被覆盖**，会先回退到 `.bak`，等你修好。
   `chart.json` 与 `watchlist.json` 有备份链；`settings.json` 坏掉直接回默认值。
-- **密钥只存在 `credentials.json`**（`0600`），接口**永远不返回**它。它是本地文件而不是系统钥匙串 ——
-  **能读你工作区文件的人就能读它**，界面里也这么写。备份或提交整个 `.dsh-invest/` 时记得把它排除。
+- **密钥只存在 DSH 官方凭据域**（默认 `~/.dsh/.credentials.yaml`，`0600`；接口**永远不返回**它）。
+  provider 在创建连接/账户时把值写入自己的凭据存储，启动环境与 `.env` 只作默认值；UI 的「提供商配置」页
+  可以覆盖环境变量，agent 也能通过 `provider.configure` 改。备份工作区不会带走密钥 —— 它本来就不在工作区里。
 - 这些接口只对**本机**开放，非本机一律 `403`。
 
 
@@ -448,8 +449,9 @@ paper 不需要账户：创建 Run 时选 paper 执行器与起始资金，host 
 
 <details>
 <summary>4. 密钥存在哪？</summary>
-工作区的 `credentials.json`，权限 `0600`，接口永远不返回它。它是本地文件而不是系统钥匙串 ——
-能读你工作区文件的人就能读它，界面里也这么写。
+DSH 官方凭据域（默认 `~/.dsh/.credentials.yaml`，权限 `0600`），接口永远不返回它。
+provider（Binance / CCXT / 长桥……）自己决定写哪、怎么读；启动环境变量只作默认值，随时能在「设置 → 提供商配置」里覆盖。
+它仍是本地文件而不是系统钥匙串 —— 能读你用户目录的人就能读它。
 </details>
 
 <details>

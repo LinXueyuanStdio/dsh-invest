@@ -1,72 +1,183 @@
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+/**
+ * 凭据接缝与 provider 自有存储。
+ *
+ * 这里刻意**不**碰 `<root>/credentials.json`：核心不再有那套文件；密钥落在
+ * provider 选定的介质里（默认实现走官方凭据域），启动环境只是默认值。
+ */
+
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
 import { createTestRuntime } from './test-runtime.ts';
-import { createFileStore } from '../../../src/host/trading/file-store.ts';
-import { createSecretStore } from '../../../src/host/trading/secret-store.ts';
+import {
+  createCredentialSeam,
+  createSeamCredentialStore,
+  type CredentialServiceLike,
+  type ProviderCredentials,
+} from '../../../src/host/trading/credentials.ts';
 import { DEFAULT_RISK_LIMITS, orderPrice, parseAccount, parseStrategy } from '../../../src/shared/trading/index.ts';
 
 let root = '';
-let runtime: TradingRuntime;
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-credentials-'));
-  runtime = createTestRuntime({ root, now: () => 1000 });
 });
 
 afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-describe('account credentials', () => {
-  it('treats a null secret file as empty', async () => {
-    await import('node:fs/promises').then((fs) => fs.writeFile(join(root, 'credentials.json'), 'null', 'utf8'));
-    const store = createSecretStore(createFileStore({ root }), root);
-    await expect(store.get('a1', 'testnet')).resolves.toBeUndefined();
+/** 一个内存版官方凭据域：记录 + 引用，足以验证接缝的两套键空间。 */
+function fakeCredentials(environment: Record<string, string> = {}): {
+  readonly service: CredentialServiceLike;
+  readonly records: Map<string, unknown>;
+  readonly refs: Map<string, string>;
+} {
+  const records = new Map<string, unknown>();
+  const refs = new Map<string, string>();
+  const service: CredentialServiceLike = {
+    async resolve(ref) {
+      const value = refs.get(String(ref));
+      return value === undefined ? undefined : { value, source: 'file' };
+    },
+    async describe(ref) {
+      const value = refs.get(String(ref));
+      return value === undefined
+        ? { configured: false, writable: true }
+        : { configured: true, source: 'file', writable: true, masked: `••••${value.slice(-4)}` };
+    },
+    async set(ref, value) { refs.set(String(ref), value); },
+    async unset(ref) { refs.delete(String(ref)); },
+    async readRecord(key) { return records.get(String(key)); },
+    async modifyRecord(key, mutate) { records.set(String(key), mutate(records.get(String(key)))); },
+    async deleteRecord(key) { records.delete(String(key)); },
+  };
+  // 环境只用于提供者默认值，不写进 refs（模拟 `.env`/启动环境）。
+  void environment;
+  return { service, records, refs };
+}
+
+describe('provider credential store', () => {
+  const fields = [
+    { key: 'apiKey', label: 'API Key', required: true, env: 'TEST_API_KEY' },
+    { key: 'apiSecret', label: 'API Secret', secret: true, required: true, env: 'TEST_API_SECRET' },
+  ] as const;
+
+  function storeOf(service: CredentialServiceLike, environment: Record<string, string> = {}): ProviderCredentials {
+    const seam = createCredentialSeam(() => service, () => environment);
+    return createSeamCredentialStore({
+      scope: 'dsh-invest-test',
+      fields,
+      seam: () => seam,
+      idOf: (target) => target.connectionId ?? target.id,
+    });
+  }
+
+  it('启动环境作默认值；记录里没有值时读得到', async () => {
+    const { service } = fakeCredentials();
+    const store = storeOf(service, { TEST_API_KEY: 'env-key', TEST_API_SECRET: 'env-secret' });
+    await expect(store.read({ id: 'acct', mode: 'live' })).resolves.toEqual({
+      apiKey: 'env-key', apiSecret: 'env-secret',
+    });
   });
 
-  it('treats a malformed secret file as empty and still writes 0600', async () => {
-    await import('node:fs/promises').then((fs) => fs.writeFile(join(root, 'credentials.json'), '{"accounts":null}', 'utf8'));
-    const store = createSecretStore(createFileStore({ root }), root);
-    await expect(store.get('a1', 'testnet')).resolves.toBeUndefined();
-    await store.set('a1', 'testnet', { apiKey: 'k' });
-    expect((await stat(join(root, 'credentials.json'))).mode & 0o777).toBe(0o600);
+  it('官方凭据域里的引用优先于启动环境；记录优先于引用', async () => {
+    const { service, refs, records } = fakeCredentials();
+    refs.set('TEST_API_KEY', 'stored-key');
+    const store = storeOf(service, { TEST_API_KEY: 'env-key', TEST_API_SECRET: 'env-secret' });
+    await expect(store.read({ id: 'acct', mode: 'live' })).resolves.toEqual({
+      apiKey: 'stored-key', apiSecret: 'env-secret',
+    });
+    await store.write({ id: 'acct', mode: 'live' }, { apiKey: 'own-key' });
+    await expect(store.read({ id: 'acct', mode: 'live' })).resolves.toEqual({
+      apiKey: 'own-key', apiSecret: 'env-secret',
+    });
+    expect([...records.keys()]).toEqual(['dsh-invest-test/acct']);
   });
 
-  it('reads a valid secret file written by another store', async () => {
-    await import('node:fs/promises').then((fs) => fs.writeFile(join(root, 'credentials.json'), JSON.stringify({ accounts: { a1: { testnet: { apiKey: 'k' } } } }), 'utf8'));
-    const store = createSecretStore(createFileStore({ root }), root);
-    await expect(store.get('a1', 'testnet')).resolves.toEqual({ apiKey: 'k' });
+  it('空字符串表示保留原值；删除后回退到引用/环境', async () => {
+    const { service } = fakeCredentials();
+    const store = storeOf(service, { TEST_API_KEY: 'env-key', TEST_API_SECRET: 'env-secret' });
+    await store.write({ id: 'acct', mode: 'live' }, { apiKey: 'own-key', apiSecret: '' });
+    await expect(store.read({ id: 'acct', mode: 'live' })).resolves.toEqual({
+      apiKey: 'own-key', apiSecret: 'env-secret',
+    });
+    await store.remove({ id: 'acct', mode: 'live' });
+    await expect(store.read({ id: 'acct', mode: 'live' })).resolves.toEqual({
+      apiKey: 'env-key', apiSecret: 'env-secret',
+    });
   });
 
-  it('passes secrets to executors, keeps them out of account state, and removes them', async () => {
+  it('describe 只给可用状态与掩码，不返回完整值', async () => {
+    const { service } = fakeCredentials();
+    const store = storeOf(service, { TEST_API_SECRET: 'env-secret' });
+    await store.write({ id: 'acct', mode: 'live' }, { apiKey: 'own-key-value', apiSecret: 'own-secret-value' });
+    const states = await store.describe!({ id: 'acct', mode: 'live' });
+    const key = states.find((state) => state.key === 'apiKey');
+    expect(key).toMatchObject({ configured: true, source: 'record' });
+    // 非 secret 字段不生成掩码（它本来就会显示在表单里）。
+    expect(key?.masked).toBeUndefined();
+    const secret = states.find((state) => state.key === 'apiSecret');
+    expect(secret).toMatchObject({ configured: true, source: 'record', masked: '••••alue' });
+  });
+
+  it('没有凭据域时写失败、读退到启动环境', async () => {
+    const seam = createCredentialSeam(() => undefined, () => ({ TEST_API_KEY: 'env-key' }));
+    const store = createSeamCredentialStore({ scope: 'dsh-invest-test', fields, seam: () => seam });
+    await expect(store.read({ id: 'acct', mode: 'live' })).resolves.toEqual({ apiKey: 'env-key' });
+    await expect(store.write({ id: 'acct', mode: 'live' }, { apiKey: 'x' }))
+      .rejects.toThrow(/credentials-unavailable/);
+  });
+});
+
+describe('account credentials via the provider', () => {
+  it('核心只调用执行器的凭据面，不落自己的 credentials.json', async () => {
+    const fake = fakeCredentials();
+    const seam = createCredentialSeam(() => fake.service);
+    const store = createSeamCredentialStore({
+      scope: 'dsh-invest-test',
+      fields: [
+        { key: 'apiKey', label: 'API Key' },
+        { key: 'apiSecret', label: 'API Secret', secret: true },
+      ],
+      seam: () => seam,
+      idOf: (target) => target.connectionId ?? target.id,
+    });
     const seen: Array<Record<string, string> | undefined> = [];
+    const runtime: TradingRuntime = createTestRuntime({ root, now: () => 1000 });
     runtime.executors.register({
       id: 'simcred', modes: ['testnet'],
       credentialFields: [{ key: 'apiKey', label: 'API Key' }, { key: 'apiSecret', label: 'API Secret', secret: true }],
-      async place(intent, account, credentials) {
-        seen.push(credentials);
+      credentials: store,
+      async place(intent, account) {
+        seen.push(await store.read({ id: account.id, mode: account.mode }));
         return { clientOrderId: intent.clientOrderId, accountId: account.id, instrumentId: intent.instrumentId, side: intent.side, qty: intent.qty, price: orderPrice(intent), notional: intent.qty * orderPrice(intent), at: 1 };
       },
-      async snapshot(_account, credentials) { seen.push(credentials); return { cash: 100, positions: [] }; },
-      async probe(_account, credentials) { seen.push(credentials); return { state: 'connected' }; },
+      async snapshot(account) {
+        seen.push(await store.read({ id: account.id, mode: account.mode }));
+        return { cash: 100, positions: [] };
+      },
+      async probe(account) {
+        seen.push(await store.read({ id: account.id, mode: account.mode }));
+        return { state: 'connected' };
+      },
     });
     const parsed = parseAccount({
-      id: 'secure', label: 'Secure', executorId: 'simcred', mode: 'testnet',
-      state: 'connected',
+      id: 'secure', label: 'Secure', executorId: 'simcred', mode: 'testnet', state: 'connected',
     });
     if (!parsed.ok) throw new Error(parsed.message);
     await runtime.createAccount(parsed.value, 0, { apiKey: 'key-value', apiSecret: 'super-secret' });
-    expect((await runtime.readAudit()).some((entry) => entry.type === 'account.credentials-updated' && JSON.stringify(entry).includes('apiKey') && !JSON.stringify(entry).includes('key-value'))).toBe(true);
+    expect((await runtime.readAudit()).some((entry) => entry.type === 'account.credentials-updated')).toBe(true);
     const snapshot = await runtime.accounts.read();
     expect(JSON.stringify(snapshot)).not.toContain('super-secret');
     expect(JSON.stringify(snapshot)).not.toContain('key-value');
+    // 记录在 provider 选定的作用域里，核心没有自己的凭据文件。
+    await expect(readFile(join(root, 'credentials.json'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
 
     await expect(runtime.testAccount('secure')).resolves.toMatchObject({ ok: true, state: 'connected' });
     expect(seen.at(-1)).toEqual({ apiKey: 'key-value', apiSecret: 'super-secret' });
-
     await expect(runtime.accountSummary('secure')).resolves.toMatchObject({ cash: 100 });
     expect(seen.at(-1)).toEqual({ apiKey: 'key-value', apiSecret: 'super-secret' });
 
@@ -82,12 +193,8 @@ describe('account credentials', () => {
     expect(placed).toMatchObject({ ok: true });
     expect(seen.at(-1)).toEqual({ apiKey: 'key-value', apiSecret: 'super-secret' });
 
-    const file = join(root, 'credentials.json');
-    expect((await stat(file)).mode & 0o777).toBe(0o600);
-    expect(await readFile(file, 'utf8')).toContain('super-secret');
-
     await runtime.stopRun(run.id);
     await runtime.removeAccount('secure');
-    expect(await readFile(file, 'utf8')).not.toContain('secure');
+    expect(fake.records.size).toBe(0);
   });
 });

@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- **凭据与配置交给 provider**：curated 交易所与执行器改用 `ctx.invest.credentialStore`（官方凭据域 + `<EXCHANGE>[_TESTNET]_API_KEY/_API_SECRET` 兜底）。发现完成后**每个** ccxt 交易所都会注册 `ccxt-<exchange>` 配置，可在「设置 → 提供商配置」的选择器里找到（带搜索；已配置的排前面并默认折叠），把全局 API Key 写进官方凭据域，覆盖启动环境。
+
 - 增加 `locale/en.json` 与 `locale/zh.json`:插件页「包含的组件」里这一行的开关标题与
   说明改成可读文案(缺元数据时 DSH 会回退成包名)。
 

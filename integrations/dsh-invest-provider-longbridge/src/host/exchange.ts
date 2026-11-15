@@ -14,6 +14,7 @@
  */
 
 import type {
+  CredentialStoreFactory,
   ExchangeAccountSpec,
   ExchangeAdapter,
   ExchangeCapabilityDescriptor,
@@ -33,6 +34,7 @@ import {
   EXCHANGE_ID,
   EXECUTOR_ID,
 } from '../shared/descriptor.ts';
+import { longbridgeCredentials } from './credentials.ts';
 import {
   baseUrlOf,
   buildSignedRequest,
@@ -59,6 +61,8 @@ export const LONGBRIDGE_CREDENTIAL_FIELDS: readonly ExchangeCredentialField[] = 
 
 /** 探针的构造面。 */
 export interface LongbridgeExchangeOptions {
+  /** 宿主注入的默认存储工厂；核心不读密钥，只把读写委托回来。 */
+  readonly credentialStore?: CredentialStoreFactory;
   readonly env?: EnvLike;
   readonly now?: () => number;
   /** 网关 origin 覆盖(测试/自建网关)。 */
@@ -130,6 +134,9 @@ export function createLongbridgeExchange(options: LongbridgeExchangeOptions = {}
     modes: ['live', 'testnet'],
     executorIds: ['testnet:longbridge:stock', 'live:longbridge:stock'],
     credentialFields: LONGBRIDGE_CREDENTIAL_FIELDS,
+    ...(options.credentialStore === undefined
+      ? {}
+      : { credentials: longbridgeCredentials(options.credentialStore) }),
     capabilities: LONGBRIDGE_CAPABILITIES,
 
     async probe(input: ExchangeProbeInput): Promise<ExchangeProbeResult> {

@@ -12,6 +12,7 @@
  * @module dsh-invest-provider-longbridge/host/rest
  */
 
+import type { CredentialSeam } from 'dsh-invest';
 import {
   BASE_ENV_NAMES,
   CLIENT_ID_ENV_NAMES,
@@ -126,13 +127,39 @@ export function credentialsFromEnv(env: EnvLike = process.env): LongbridgeCreden
   return { appKey, appSecret, accessToken };
 }
 
+/**
+ * 从宿主凭据接缝解析凭据（DSH 官方凭据域优先，环境变量兜底）。
+ *
+ * 行情/详情没有账户上下文，只能读**引用**：用户在「提供商配置」里保存的全局
+ * App Key/Secret/Token 会覆盖启动环境。接缝缺席时退回纯环境解析。
+ * @param seam - 宿主凭据接缝。
+ * @param env - 环境变量面。
+ * @returns 凭据或 undefined。
+ */
+export async function credentialsFromSeam(
+  seam: CredentialSeam | undefined,
+  env: EnvLike = process.env,
+): Promise<LongbridgeCredentials | undefined> {
+  if (seam === undefined) return credentialsFromEnv(env);
+  const [appKey, appSecret, accessToken] = await Promise.all([
+    seam.resolve('LONGBRIDGE_APP_KEY').then((value) => value?.value),
+    seam.resolve('LONGBRIDGE_APP_SECRET').then((value) => value?.value),
+    seam.resolve('LONGBRIDGE_ACCESS_TOKEN').then((value) => value?.value),
+  ]);
+  return resolveCredentials({
+    ...(appKey === undefined ? {} : { appKey }),
+    ...(appSecret === undefined ? {} : { appSecret }),
+    ...(accessToken === undefined ? {} : { accessToken }),
+  }, env);
+}
+
 /** 统一 OAuth token 的 `Bearer ` 前缀。 */
 export function bearerOf(token: string): string {
   return token.startsWith('Bearer ') ? token : `Bearer ${token}`;
 }
 
 /**
- * 一份 UI/secret-store 里的凭据记录 → 凭据。
+ * 一份 UI/凭据存储里的凭据记录 → 凭据。
  *
  * `accessToken` 以 `Bearer ` 开头表示 OAuth 模式(此时 appSecret 可为空);
  * 否则三项必须齐全。设置页把 OAuth token 填进 Access Token 字段即可。

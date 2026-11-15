@@ -110,7 +110,7 @@ pnpm add dsh-invest-provider-ccxt ccxt
 
 - **ccxt 不进产物**:它是动态加载的可选 peer,不被打进 `lib/`,也不进
   `dependencies`(由使用方安装,版本关系写在 `peerDependencies`)。
-- **凭据由核心按工作区注入**:公开 K 线不需要 Key;交易所适配器的 `probe`/`cards` 与执行器调用按账户拿凭据。本包不写盘、不日志凭据,也不从环境变量自己找 Key。
+- **凭据由 provider 自己读写**:公开 K 线不需要 Key;适配器的 `probe`/`cards` 与执行器通过宿主注入的凭据面读写，默认实现把记录写进 DSH 官方凭据域，并读 `<EXCHANGE>[_TESTNET]_API_KEY` / `_API_SECRET` 作为默认值。本包不落盘、不日志凭据；curated 交易所还会在「设置 → 提供商配置」里注册一张全局 API Key 卡片（写入官方凭据域，覆盖环境变量）。
 - **宿主半 + 浏览器半**:宿主注册 manifest;浏览器半只通过 `ctx.invest.charts` 登记周期表,不直连交易所、不打包 Vela 的 provider。
 
 ## 开发

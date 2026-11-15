@@ -1,0 +1,508 @@
+/**
+ * 「提供商配置」页：选一个 provider，按它声明的字段配好，保存。
+ *
+ * 布局照交易所页：**一个选择器 + 一个表单 + 已配置列表**，而不是把几百张卡
+ * 一次铺开。已配置的 provider 只在下面出现，默认折叠；超过一页时分页。
+ * CCXT 有几百个交易所，所以选择器带搜索，未配置的走选择器。
+ *
+ * 两条纪律：
+ *  1. **secret 永远不回显**：输入框初始为空，占位符只说明「已配置 / 从哪个环境
+ *     变量兜底 / 还没配置」；留空保存表示不改。
+ *  2. **空表不是错误**：没有已配置项时说明这件事，而不是画一张假表单。
+ *
+ * 自定义面板（`ctx.invest.providerConfigPanels`）优先于通用表单；两者拿到的是
+ * 同一份 `ProviderConfigView`，所以自定义面板不可能拿到更多密钥。
+ *
+ * @module dsh-invest/client/components/provider-settings
+ */
+
+import { createElement, useEffect, useState, type ReactElement } from 'react';
+import { ChevronDown, ChevronRight, Plug, RefreshCw, Search } from 'lucide-react';
+import { describeError } from '../../shared/errors.ts';
+import { resolveText, type LocalizedText } from '../../shared/locale.ts';
+import type { ProviderConfigField, ProviderConfigPanel, ProviderConfigView } from '../../shared/provider-config.ts';
+import type { Translate } from '../i18n.ts';
+import { currentInvestService } from '../invest/current.ts';
+import { getShell } from '../shell.ts';
+import type { ProviderConfigApi, ProviderConfigList } from '../provider-config-api.ts';
+
+/** 一页显示几个已配置的 provider。 */
+const PAGE_SIZE = 6;
+
+/** 入参。 */
+export interface ProviderSettingsProps {
+  readonly t: Translate;
+  /** 缺省取壳上的客户端（测试注入时显式给）。 */
+  readonly api?: ProviderConfigApi;
+  /** 自定义面板；缺省从 `ctx.invest` 的注册表读。 */
+  readonly panels?: readonly ProviderConfigPanel[];
+}
+
+/** 一个字段的草稿值。 */
+type DraftValue = string | number | boolean;
+type Drafts = Record<string, Record<string, DraftValue>>;
+
+/** 字段文案：`LocalizedText` 跟当前语言，缺省回中文。 */
+function textOf(value: LocalizedText, t: Translate): string {
+  return resolveText(value, t.locale ?? 'zh');
+}
+
+/** 按展示名排序；已配置的排在前面。 */
+function sortViews(views: readonly ProviderConfigView[]): ProviderConfigView[] {
+  const nameOf = (view: ProviderConfigView): string => `${view.label.zh}\u0000${view.label.en}\u0000${view.id}`;
+  return [...views].sort((left, right) => {
+    if (left.configured !== right.configured) return left.configured ? -1 : 1;
+    return nameOf(left).localeCompare(nameOf(right));
+  });
+}
+
+/** 一个 provider 的初始草稿：非 secret 字段用当前值，secret 永远从空开始。 */
+function initialDraftOf(view: ProviderConfigView): Record<string, DraftValue> {
+  const draft: Record<string, DraftValue> = {};
+  for (const field of view.fields) {
+    if (field.kind === 'secret') continue;
+    draft[field.key] = view.values[field.key] ?? field.default ?? (field.kind === 'boolean' ? false : '');
+  }
+  return draft;
+}
+
+/** 一个 secret 字段的占位说明。 */
+function secretHint(field: ProviderConfigField, view: ProviderConfigView, t: Translate): string {
+  const state = view.secrets[field.key];
+  if (state?.configured === true) {
+    const masked = state.masked;
+    return masked === undefined
+      ? t('prefs.providers.secretSaved')
+      : t('prefs.providers.secretSavedMasked', { masked });
+  }
+  if (field.env !== undefined && field.env !== '') {
+    return t('prefs.providers.secretEnv', { env: field.env });
+  }
+  return t('prefs.providers.secretMissing');
+}
+
+/** 一个字段的输入控件。 */
+function FieldInput({ field, value, placeholder, onChange, t, testId }: {
+  readonly field: ProviderConfigField;
+  readonly value: DraftValue | undefined;
+  readonly placeholder: string;
+  readonly onChange: (value: DraftValue) => void;
+  readonly t: Translate;
+  readonly testId?: string;
+}): ReactElement {
+  if (field.kind === 'boolean') {
+    return (
+      <input
+        type="checkbox"
+        data-testid={testId}
+        aria-label={textOf(field.label, t)}
+        checked={value === true}
+        onChange={(event) => { onChange(event.target.checked); }}
+      />
+    );
+  }
+  if (field.kind === 'select') {
+    return (
+      <select
+        data-testid={testId}
+        aria-label={textOf(field.label, t)}
+        value={typeof value === 'string' ? value : ''}
+        onChange={(event) => { onChange(event.target.value); }}
+      >
+        <option value="">{t('prefs.providers.selectPlaceholder')}</option>
+        {(field.options ?? []).map((option) => (
+          <option key={option.value} value={option.value}>{textOf(option.label, t)}</option>
+        ))}
+      </select>
+    );
+  }
+  return (
+    <input
+      type={field.kind === 'secret' ? 'password' : field.kind === 'number' ? 'number' : 'text'}
+      data-testid={testId}
+      aria-label={textOf(field.label, t)}
+      autoComplete="off"
+      placeholder={placeholder}
+      value={value === undefined ? '' : String(value)}
+      onChange={(event) => { onChange(event.target.value); }}
+    />
+  );
+}
+
+/** 一个 provider 的字段表单；选择器与已配置卡片共用。 */
+function ProviderForm({ view, t, draft, onField, onSave, busy, notice, custom, testIdPrefix }: {
+  readonly view: ProviderConfigView;
+  readonly t: Translate;
+  readonly draft: Record<string, DraftValue>;
+  readonly onField: (key: string, value: DraftValue) => void;
+  readonly onSave: () => void;
+  readonly busy: boolean;
+  readonly notice?: string;
+  readonly custom?: ReactElement | null;
+  readonly testIdPrefix: string;
+}): ReactElement {
+  return (
+    <>
+      {custom ?? (
+        <div className="dsh-invest-connect-fields">
+          {view.fields.map((field) => (
+            <label key={field.key} className="dsh-invest-connect-field">
+              <span>
+                {textOf(field.label, t)}
+                {field.required === true ? <span className="dsh-invest-connect-required" aria-hidden="true">*</span> : null}
+              </span>
+              <span className="dsh-invest-connect-input-wrap">
+                <FieldInput
+                  testId={`${testIdPrefix}-${field.key}`}
+                  field={field}
+                  value={draft[field.key]}
+                  placeholder={field.kind === 'secret'
+                    ? secretHint(field, view, t)
+                    : textOf(field.placeholder ?? { zh: '', en: '' }, t)}
+                  onChange={(value) => { onField(field.key, value); }}
+                  t={t}
+                />
+              </span>
+              {field.description === undefined
+                ? null
+                : <span className="dsh-invest-connect-hint">{textOf(field.description, t)}</span>}
+            </label>
+          ))}
+        </div>
+      )}
+      {view.writable ? (
+        <div className="dsh-invest-dialog-actions">
+          <button
+            type="button"
+            className="dsh-invest-dialog-button dsh-invest-dialog-primary"
+            data-testid={`${testIdPrefix}-save`}
+            disabled={busy}
+            onClick={onSave}
+          >
+            {busy ? t('prefs.providers.saving') : t('prefs.providers.save')}
+          </button>
+        </div>
+      ) : null}
+      {notice === undefined || notice === ''
+        ? null
+        : (
+          <p
+            data-testid={`${testIdPrefix}-notice`}
+            className={notice === t('prefs.providers.saved') ? 'dsh-invest-provider-config-note' : 'dsh-invest-dialog-error'}
+          >
+            {notice}
+          </p>
+        )}
+    </>
+  );
+}
+
+/**
+ * 提供商配置页。
+ * @param props - 见 {@link ProviderSettingsProps}。
+ * @returns 设置页内容；没有 HTTP 面时明确说明。
+ */
+export function ProviderSettings({ t, api, panels }: ProviderSettingsProps): ReactElement {
+  const client = api ?? getShell()?.providerConfigs;
+  const panelList = panels ?? currentInvestService()?.providerConfigPanels.list() ?? [];
+  const [data, setData] = useState<ProviderConfigList | undefined>(undefined);
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [reload, setReload] = useState(0);
+  const [query, setQuery] = useState('');
+  const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
+  const [page, setPage] = useState(0);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [drafts, setDrafts] = useState<Drafts>({});
+  const [busy, setBusy] = useState<Record<string, boolean>>({});
+  const [notice, setNotice] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (client === undefined) return undefined;
+    let cancelled = false;
+    void client.list().then((value) => {
+      if (cancelled) return;
+      setData(value);
+      setError(undefined);
+    }).catch((caught: unknown) => {
+      if (cancelled) return;
+      setError(describeError(caught));
+    });
+    return () => { cancelled = true; };
+  }, [client, reload]);
+
+  if (client === undefined) {
+    return (
+      <div className="dsh-invest-provider-config" data-testid="provider-config">
+        <p className="dsh-invest-dialog-hint">{t('prefs.providers.unavailable')}</p>
+      </div>
+    );
+  }
+
+  if (error !== undefined) {
+    return (
+      <div className="dsh-invest-provider-config" data-testid="provider-config">
+        <p className="dsh-invest-dialog-error">{t('prefs.providers.error', { message: error })}</p>
+        <div className="dsh-invest-dialog-actions">
+          <button type="button" className="dsh-invest-dialog-button" onClick={() => { setReload((count) => count + 1); }}>
+            {t('prefs.providers.retry')}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (data === undefined) {
+    return (
+      <div className="dsh-invest-provider-config" data-testid="provider-config">
+        <p className="dsh-invest-dialog-hint">{t('prefs.providers.loading')}</p>
+      </div>
+    );
+  }
+
+  const sorted = sortViews(data.providers);
+  const needle = query.trim().toLowerCase();
+  const matches = (view: ProviderConfigView): boolean => {
+    if (needle === '') return true;
+    return view.id.toLowerCase().includes(needle)
+      || view.label.zh.toLowerCase().includes(needle)
+      || view.label.en.toLowerCase().includes(needle)
+      || (view.plugin ?? '').toLowerCase().includes(needle);
+  };
+  const options = sorted.filter(matches);
+  const selected = options.find((view) => view.id === selectedId) ?? options[0];
+  const configured = sorted.filter((view) => view.configured);
+  const pages = Math.max(1, Math.ceil(configured.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pages - 1);
+  const visible = configured.slice(currentPage * PAGE_SIZE, currentPage * PAGE_SIZE + PAGE_SIZE);
+
+  const draftOf = (view: ProviderConfigView): Record<string, DraftValue> =>
+    drafts[view.id] ?? initialDraftOf(view);
+
+  const setDraft = (view: ProviderConfigView, key: string, value: DraftValue): void => {
+    setDrafts((current) => ({
+      ...current,
+      [view.id]: { ...(current[view.id] ?? initialDraftOf(view)), [key]: value },
+    }));
+  };
+
+  const save = async (view: ProviderConfigView): Promise<void> => {
+    const draft = draftOf(view);
+    const values: Record<string, DraftValue> = {};
+    for (const field of view.fields) {
+      const value = draft[field.key];
+      if (value === undefined) continue;
+      // secret 留空 = 不改；不要把空串当成「删掉密钥」。
+      if (field.kind === 'secret' && String(value).trim() === '') continue;
+      values[field.key] = value;
+    }
+    setBusy((current) => ({ ...current, [view.id]: true }));
+    setNotice((current) => ({ ...current, [view.id]: '' }));
+    try {
+      const next = await client.write(view.id, values);
+      setData((current) => current === undefined
+        ? current
+        : { ...current, providers: current.providers.map((provider) => provider.id === next.id ? next : provider) });
+      // 保存成功后清掉密码框里的草稿：值已经在 provider 的存储里，界面只留掩码占位。
+      setDrafts((current) => {
+        const draftState = current[view.id];
+        if (draftState === undefined) return current;
+        const cleared = { ...draftState };
+        for (const field of view.fields) {
+          if (field.kind === 'secret') cleared[field.key] = '';
+        }
+        return { ...current, [view.id]: cleared };
+      });
+      setNotice((current) => ({ ...current, [view.id]: t('prefs.providers.saved') }));
+      // 刚配置好的那一项要能被看见：翻到第一页；卡片保持默认折叠。
+      setPage(0);
+    } catch (caught) {
+      setNotice((current) => ({ ...current, [view.id]: t('prefs.providers.saveFailed', { message: describeError(caught) }) }));
+    } finally {
+      setBusy((current) => ({ ...current, [view.id]: false }));
+    }
+  };
+
+  const customOf = (view: ProviderConfigView): ReactElement | null => {
+    const panel = panelList.find((candidate) => candidate.id === view.id);
+    if (panel === undefined) return null;
+    const Component = panel.component as unknown as (props: Record<string, unknown>) => ReactElement;
+    return createElement(Component, {
+      view,
+      save: (values: Readonly<Record<string, DraftValue>>) => {
+        return client.write(view.id, values).then((updated) => {
+          setData((current) => current === undefined
+            ? current
+            : { ...current, providers: current.providers.map((provider) => provider.id === updated.id ? updated : provider) });
+          setNotice((current) => ({ ...current, [view.id]: t('prefs.providers.saved') }));
+          return updated;
+        });
+      },
+      reload: () => { setReload((count) => count + 1); },
+    });
+  };
+
+  return (
+    <div className="dsh-invest-provider-config" data-testid="provider-config">
+      {data.errors.length === 0 ? null : (
+        <p className="dsh-invest-dialog-error">
+          {t('prefs.providers.partialError', { message: data.errors.map((entry) => `${entry.id}: ${entry.message}`).join('; ') })}
+        </p>
+      )}
+
+      <form className="dsh-invest-provider-config-form" onSubmit={(event) => { event.preventDefault(); if (selected) void save(selected); }}>
+        <div className="dsh-invest-provider-config-form-head">
+          <span className="dsh-invest-provider-config-form-icon"><Plug size={14} aria-hidden="true" /></span>
+          <span>
+            <h4>{t('prefs.providers.addTitle')}</h4>
+            <p className="dsh-invest-dialog-hint">{t('prefs.providers.addHint')}</p>
+          </span>
+          <button
+            type="button"
+            className="dsh-invest-provider-config-refresh"
+            data-testid="provider-config-refresh"
+            aria-label={t('prefs.providers.refresh')}
+            onClick={() => { setReload((count) => count + 1); }}
+          >
+            <RefreshCw size={13} aria-hidden="true" />
+          </button>
+        </div>
+        <div className="dsh-invest-provider-config-fields">
+          <label className="dsh-invest-dialog-field">
+            <span>{t('prefs.providers.search')}</span>
+            <span className="dsh-invest-provider-config-search">
+              <Search size={13} aria-hidden="true" />
+              <input
+                data-testid="provider-config-search"
+                className="dsh-invest-dialog-input"
+                value={query}
+                placeholder={t('prefs.providers.searchPlaceholder')}
+                spellCheck={false}
+                onChange={(event) => {
+                  setQuery(event.currentTarget.value);
+                  setPage(0);
+                }}
+              />
+            </span>
+          </label>
+          <label className="dsh-invest-dialog-field">
+            <span>{t('prefs.providers.provider')}</span>
+            <select
+              data-testid="provider-config-id"
+              className="dsh-invest-dialog-input"
+              value={selected?.id ?? ''}
+              onChange={(event) => { setSelectedId(event.currentTarget.value); }}
+            >
+              {options.length === 0 ? <option value="">{t('prefs.providers.noMatch')}</option> : null}
+              {options.map((view) => (
+                <option key={view.id} value={view.id}>
+                  {view.configured ? '✓ ' : ''}{textOf(view.label, t)} · {view.id}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {selected === undefined ? null : (
+          <>
+            {selected.description === undefined
+              ? null
+              : <p className="dsh-invest-provider-config-desc">{textOf(selected.description, t)}</p>}
+            <ProviderForm
+              view={selected}
+              t={t}
+              draft={draftOf(selected)}
+              onField={(key, value) => { setDraft(selected, key, value); }}
+              onSave={() => { void save(selected); }}
+              busy={busy[selected.id] === true}
+              notice={notice[selected.id]}
+              custom={customOf(selected)}
+              testIdPrefix="provider-config-form"
+            />
+          </>
+        )}
+        <p className="dsh-invest-provider-config-foot">
+          <span>{t('prefs.providers.foot')}</span>
+        </p>
+      </form>
+
+      <div className="dsh-invest-provider-config-list-head">
+        <span>{t('prefs.providers.configuredTitle')}</span>
+        <span className="dsh-invest-dialog-count">{configured.length}</span>
+      </div>
+      {configured.length === 0 ? <p className="dsh-invest-dialog-hint">{t('prefs.providers.configuredEmpty')}</p> : null}
+
+      <div className="dsh-invest-provider-config-cards" data-testid="provider-config-configured">
+        {visible.map((view) => {
+          const open = expanded[view.id] === true;
+          const secrets = Object.values(view.secrets).filter((state) => state.configured);
+          const summary = secrets.map((state) => state.masked ?? t('prefs.providers.secretConfigured'))
+            .join(' · ');
+          return (
+            <section
+              key={view.id}
+              className="dsh-invest-provider-config-card"
+              data-provider={view.id}
+              data-testid={`provider-config-card-${view.id}`}
+            >
+              <button
+                type="button"
+                className="dsh-invest-provider-config-card-head"
+                aria-expanded={open}
+                aria-label={open ? t('prefs.providers.collapse') : t('prefs.providers.expand')}
+                onClick={() => { setExpanded((current) => ({ ...current, [view.id]: !open })); }}
+              >
+                {open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+                <span className="dsh-invest-provider-config-title">{textOf(view.label, t)}</span>
+                {summary === '' ? null : <code className="dsh-invest-provider-config-summary">{summary}</code>}
+                {view.plugin === undefined ? null : <span className="dsh-invest-provider-config-plugin">{view.plugin}</span>}
+              </button>
+              {open ? (
+                <div className="dsh-invest-provider-config-card-body">
+                  {view.description === undefined
+                    ? null
+                    : <p className="dsh-invest-provider-config-desc">{textOf(view.description, t)}</p>}
+                  <ProviderForm
+                    view={view}
+                    t={t}
+                    draft={draftOf(view)}
+                    onField={(key, value) => { setDraft(view, key, value); }}
+                    onSave={() => { void save(view); }}
+                    busy={busy[view.id] === true}
+                    notice={notice[view.id]}
+                    custom={customOf(view)}
+                    testIdPrefix={`provider-config-${view.id}`}
+                  />
+                </div>
+              ) : null}
+            </section>
+          );
+        })}
+      </div>
+
+      {pages <= 1 ? null : (
+        <div className="dsh-invest-provider-config-pager">
+          <button
+            type="button"
+            className="dsh-invest-dialog-button"
+            data-testid="provider-config-page-prev"
+            disabled={currentPage <= 0}
+            onClick={() => { setPage(Math.max(0, currentPage - 1)); }}
+          >
+            {t('prefs.providers.prev')}
+          </button>
+          <span data-testid="provider-config-page-label">
+            {t('prefs.providers.page', { page: currentPage + 1, pages })}
+          </span>
+          <button
+            type="button"
+            className="dsh-invest-dialog-button"
+            data-testid="provider-config-page-next"
+            disabled={currentPage >= pages - 1}
+            onClick={() => { setPage(Math.min(pages - 1, currentPage + 1)); }}
+          >
+            {t('prefs.providers.next')}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

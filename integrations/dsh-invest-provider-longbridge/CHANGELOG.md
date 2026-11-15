@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- **凭据交给 provider**：执行器与适配器改用 `ctx.invest.credentialStore`，`LONGBRIDGE_APP_KEY/APP_SECRET/ACCESS_TOKEN` 只作默认值；核心不再保存 `credentials.json`。
+
 - 增加 `locale/en.json` 与 `locale/zh.json`:插件页「包含的组件」里这一行的开关标题与
   说明改成可读文案(缺元数据时 DSH 会回退成包名)。
 

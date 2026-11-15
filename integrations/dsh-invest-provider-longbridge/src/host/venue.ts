@@ -24,6 +24,7 @@ import {
   asRecord,
   baseUrlOf,
   buildSignedRequest,
+  credentialsFromSeam,
   isRateLimited,
   LongbridgeApiError,
   LongbridgeRateLimitError,
@@ -103,6 +104,8 @@ export interface LongbridgeVenueOptions {
   /** 网关 origin 覆盖(测试/自建网关)。 */
   readonly baseUrl?: string;
   readonly now?: () => number;
+  /** 宿主凭据接缝；行情没有账户上下文，只能读全局引用。 */
+  readonly credentials?: () => import('dsh-invest').CredentialSeam | undefined;
 }
 
 /** 一次 K 线窗口:请求参数与查询形态(两者必居其一)。 */
@@ -211,7 +214,13 @@ export function createLongbridgeVenue(options: LongbridgeVenueOptions = {}): Ven
      * 有工作区连接凭据就用它（设置 → 交易所连接），否则回退到启动环境。
      * 这样 K 线与执行器用的是同一份 App Key / Access Token，而不是两套。
      */
-    const credentials = resolveCredentials(supplied, env);
+    /*
+     * 旧的「宿主按工作区注入」仍然优先（supplied 非空时）；新路径是行情自己从
+     * 凭据接缝读全局引用。两者都没有才退回纯环境。
+     */
+    const credentials = supplied !== undefined && Object.values(supplied).some((value) => value.trim() !== '')
+      ? resolveCredentials(supplied, env)
+      : (await credentialsFromSeam(options.credentials?.(), env)) ?? resolveCredentials(supplied, env);
     if (credentials === undefined) throw new Error(MISSING_CREDENTIALS_MESSAGE);
     const baseUrl = options.baseUrl ?? baseUrlOf(env);
     const signed = buildSignedRequest({

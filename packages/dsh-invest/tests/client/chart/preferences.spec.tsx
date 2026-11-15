@@ -48,7 +48,7 @@ function render(overrides: {
   checkUpdate?: () => Promise<UpdateCheckResult>;
   loadSources?: () => Promise<readonly import('../../../src/shared/sources.ts').PluginSourceInfo[]>;
   trading?: TradingApi;
-  initialTab?: 'general' | 'replay' | 'proxy' | 'data' | 'exchange' | 'trading' | 'about';
+  initialTab?: 'general' | 'replay' | 'proxy' | 'data' | 'providers' | 'trading' | 'about';
 } = {}): Rendered {
   const onSave = vi.fn(overrides.onSave ?? (async (next: InvestSettings) => next));
   const onClose = vi.fn();
@@ -148,7 +148,7 @@ describe('结构与打开', () => {
         DICT_ZH['prefs.tab.replay'],
         DICT_ZH['prefs.tab.proxy'],
         DICT_ZH['prefs.tab.data'],
-        DICT_ZH['prefs.tab.exchange'],
+        DICT_ZH['prefs.tab.providers'],
         DICT_ZH['prefs.tab.trading'],
         DICT_ZH['prefs.tab.about'],
       ]);

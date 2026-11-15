@@ -7,6 +7,25 @@
 
 ### Added
 
+- **凭据改为 provider 自己读写（复用 DSH 官方凭据域）**：删除工作区的
+  `credentials.json`。执行器与交易所适配器新增 `credentials?: ProviderCredentials`
+  （`read` / `write` / `remove` / `describe`），核心只在创建/修改/删除账户时把值
+  转交给 provider；下单、快照、探测都由执行器自己读。核心提供
+  `ctx.invest.credentialStore({ scope, fields, idOf })`：默认实现把记录写进
+  `ctx.credentials`（`~/.dsh/.credentials.yaml`），字段的 `env` 作为默认值，环境
+  变量只兜底、不覆盖用户保存的值；服务缺席时只读启动环境、写操作明确失败。
+  `CredentialField` / `ExchangeCredentialField` 新增 `env`。
+- **provider 配置面**：`ctx.invest.provideProviderConfig({ id, label, fields, read,
+  write })` 注册字段与后端实现；`GET/POST /dsh-invest/provider-config[/:id]`
+  提供安全投影（secret 只给 `configured` / `source` / `masked`），agent 侧新增
+  `provider.list` / `provider.configure`。客户端设置里的「提供商配置」页与「交易所」
+  页合并：上面是 provider 选择器 + 协议表单，下面是已配置列表（默认折叠、分页，
+  只画已配置项）与交易所连接。provider 可通过 `ctx.invest.providerConfigPanels`
+  注册自定义面板；secret 永不回显，留空表示不改。
+- **CCXT 全部交易所的 provider 配置**：curated 之后发现到的每个交易所都会补注册
+  一个 `ccxt-<exchange>` 配置；选择器带搜索，已配置的排前面，几百个交易所也不会
+  一次渲染成几百张卡。
+
 - **自选条目记录 provider 与市场键**：`WatchlistItem` / `WatchlistAddition` 新增可选
   `provider`（行情来源 id）与 `market`（规范市场键，如 `spot` / `linear-usdt`），
   由添加时从数据源目录带出并落进 `watchlist.json`。`/data/:venue/symbols` 的行也

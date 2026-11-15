@@ -41,7 +41,7 @@
 1. `host/trading/<venue>.ts`：实现 `Executor` 的接口（参考 `binance.ts`）；
 2. 账户连接/测试/读取余额/持仓；
 3. 不实现下单，先在 `trading-accounts` 显示连接状态、错误可读；
-4. 凭据走 host 凭据缝/`credentials.json` 的现有模式（参考 Binance），
+4. 凭据走 provider 自己的凭据面（默认实现接 DSH 官方凭据域，参考 Binance），
    **不把明文写进账户文件/日志/journal**；
 5. 测试：连接成功/失败、错误码、密钥不回显、不写日志。
 

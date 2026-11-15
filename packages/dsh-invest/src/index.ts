@@ -99,6 +99,9 @@ import { registerInvestSkill } from './host/skill.ts';
 import { registerTradingActions } from './host/trading/actions.ts';
 import { createFullAccessRule, createHumanApprovalRule, createRiskRuleRegistry, type RiskRuleRegistry } from './host/trading/risk.ts';
 import { createTradingRuntime, type TradingRuntime } from './host/trading/runtime.ts';
+import { createCredentialSeam, createSeamCredentialStore, type CredentialStoreOptions, type ProviderCredentials } from './host/trading/credentials.ts';
+import { createProviderConfigRegistry, type ProviderConfigRegistry } from './host/invest/provider-config.ts';
+import { handleProviderConfigRoute } from './host/invest/provider-config-routes.ts';
 import { createMarketWatch } from './host/trading/market-watch.ts';
 import { createWebSocketAgent, parseProxyUrl } from './host/feed/proxy.ts';
 import { createLiveBars, type LiveBars, type LiveBarEvent, type LiveSocket, type LiveTransport } from './host/feed/live.ts';
@@ -264,6 +267,28 @@ export type {
   InvestExchanges,
 } from './host/trading/exchange-registry.ts';
 export type { ExecutorFactory, ExecutorRegistry, ExecutorScope, PaperBar, PaperFundingRecord, PaperInstrument, PaperMarketData, TradingExecutor } from './host/trading/executors.ts';
+/*
+ * 凭据接缝的值与类型一起导出：provider 需要 `createCredentialSeam` /
+ * `createSeamCredentialStore` 才能「自己读写」，只给类型等于逼每个 provider 重写一遍
+ * 官方凭据域的适配。
+ */
+export {
+  createCredentialSeam,
+  createSeamCredentialStore,
+  credentialKeyOf,
+  maskSecret,
+} from './host/trading/credentials.ts';
+export type {
+  CredentialFieldState,
+  CredentialSeam,
+  CredentialServiceLike,
+  CredentialStoreFactory,
+  CredentialStoreOptions,
+  CredentialTarget,
+  CredentialValues,
+  ProviderCredentials,
+  SeamCredentialStoreOptions,
+} from './host/trading/credentials.ts';
 export type {
   AccountState,
   CredentialField,
@@ -278,6 +303,17 @@ export type {
   TradingRun,
 } from './shared/trading/index.ts';
 export type { InvestSourcesRegistry } from './host/sources/contracts.ts';
+export type {
+  ProviderConfigBackend,
+  ProviderConfigField,
+  ProviderConfigFieldKind,
+  ProviderConfigPanel,
+  ProviderConfigPanelProps,
+  ProviderConfigPanelRegistry,
+  ProviderConfigView,
+  ProviderSecretState,
+} from './shared/provider-config.ts';
+export type { ProviderConfigRegistry } from './host/invest/provider-config.ts';
 export type { EgressFetch, EgressResponse } from './host/feed/egress.ts';
 export type { FetchImpl, FetchJson, FetchJsonInit } from './host/feed/index.ts';
 /** 湖的 `BarPage` 是分页结果 `{ records, nextFrom }`；插件的 `HistoryFacet` 用 `InvestBarPage`（`{ bars }`）。 */
@@ -690,6 +726,8 @@ export interface InvestHandlerExtras {
   updateCheck?: (hints: WorkspaceHints) => UpdateCheckResult | Promise<UpdateCheckResult>;
   /** 其他 DSH 插件注册的数据源元数据;设置页只读展示。 */
   pluginSources?: () => readonly PluginSourceInfo[];
+  /** provider 注册的配置（字段 + 后端实现）；缺席时 `/provider-config*` 回 503。 */
+  providerConfigs?: ProviderConfigRegistry;
   /** M2 Router 的合并读模型;缺席时 `/router/*` 回 502 而不是落进旧分派。 */
   investDirectory?: InvestDirectory;
   /** Hub 的统计（`/router/hub`，给 health/诊断用）。 */
@@ -1364,6 +1402,7 @@ function sendError(
     || route === '/actions' || route.startsWith('/actions/')
     || route === '/detail' || route.startsWith('/detail/')
     || route === '/lake' || route.startsWith('/lake/')
+    || route === '/provider-config' || route.startsWith('/provider-config/')
     || route === '/watchlist' || route.startsWith('/watchlist/')) {
     sendJson(res, status, { code, message });
     return;
@@ -1762,6 +1801,14 @@ export function createInvestHandler(
       sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
       return;
     }
+    if (route === '/provider-config' || route.startsWith('/provider-config/')) {
+      if (extras?.providerConfigs === undefined) {
+        sendError(res, route, 503, 'not-implemented', '这个部署没有接 provider 配置注册表。');
+        return;
+      }
+      await handleProviderConfigRoute(req, res, route, method, extras.providerConfigs);
+      return;
+    }
     if (route === '/settings/proxy-test') {
       if (method !== 'POST') {
         sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
@@ -1921,6 +1968,8 @@ export function createInvestHandler(
           `GET ${ROUTE_PREFIX}/charts/explore`,
           `GET ${ROUTE_PREFIX}/settings`,
           `PUT ${ROUTE_PREFIX}/settings`,
+          `GET ${ROUTE_PREFIX}/provider-config`,
+          `POST ${ROUTE_PREFIX}/provider-config/:id`,
           `GET ${ROUTE_PREFIX}/watchlist`,
           `PUT ${ROUTE_PREFIX}/watchlist`,
           `GET ${ROUTE_PREFIX}/watchlist/quotes`,
@@ -2084,8 +2133,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 「Hub 在不在」也塞进运行时。
    */
   const hubRemoval: { hook?: (venue: string) => void } = {};
+  const providerConfigs: ProviderConfigRegistry = createProviderConfigRegistry();
   investRuntime = createInvestRuntime({
     taken: () => investRuntime.ids(),
+    credentials: () => credentialsService,
+    providerConfig: providerConfigs,
     onVenueRemoved: (venue) => hubRemoval.hook?.(venue),
     lakeSink: (factory) => {
       if (lakeVenuesForManifests === undefined) throw new Error('lake 注册面尚未就绪');
@@ -2106,6 +2158,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * venues/sources，不再有第二张可写表，也没有「直接注册 vs 插件注册」的合并。
    */
   provideInvest(ctx, investRuntime);
+  ctx.effect(() => () => { providerConfigs.dispose(); }, 'invest:provider-configs');
   /** Router 的合并读模型；注册/替换/撤销都直接反映到下一次读。 */
   const investDirectory = createInvestDirectory(sourceRegistry, {
     revision: () => investRuntime.revision(),
@@ -2207,6 +2260,22 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 的快照。缺席不是错误:请求会退回环境变量/cwd,并在解析时告警。
    */
   let sessionsService: SessionsLike | undefined;
+  /*
+   * 官方凭据域（`ctx.credentials`）。核心不读 provider 的密钥，只把这个服务收窄成
+   * 接缝交给 provider；服务缺席时接缝退到启动环境，写操作明确失败。
+   */
+  let credentialsService: unknown;
+  try {
+    const fiber = ctx.inject(['credentials'], (injected) => {
+      credentialsService = injected.get('credentials');
+      return () => { credentialsService = undefined; };
+    });
+    if (fiber !== undefined && typeof fiber.dispose === 'function') {
+      disposers.push(() => fiber.dispose?.());
+    }
+  } catch (error) {
+    console.warn(`[dsh-invest] credentials 接线失败(只读启动环境):${String(error)}`);
+  }
   try {
     const fiber = ctx.inject(['sessions'], (injected) => {
       sessionsService = sessionsOf(injected.get('sessions'));
@@ -2408,6 +2477,15 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     }
   }
 
+  /**
+   * provider 造凭据存储的入口。接缝是晚绑定的，凭据插件晚到不需要重挂注册。
+   */
+  const credentialStoreFor = (storeOptions: CredentialStoreOptions): ProviderCredentials =>
+    createSeamCredentialStore({
+      ...storeOptions,
+      seam: () => createCredentialSeam(() => credentialsService),
+    });
+
   const executorsForRoot = (root: string): ExecutorRegistry => {
     const failures = new Map<string, string>();
     executorFailures.set(root, failures);
@@ -2416,6 +2494,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         root,
         egress: (connectionId) => egressForRoot(root, connectionId),
         now: () => Date.now(),
+        credentialStore: credentialStoreFor,
         paper: { bar: paperBarOf, instrument: paperInstrumentOf, funding: paperFundingOf },
         /*
          * 执行器跑用户数据流时要自己开 WS，而「代理怎么走」是宿主的设置 ——
@@ -2803,21 +2882,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     exchangeVenueFor: (source) => exchangeRegistry.venueFor(source),
     venueSignature: () => `${investRuntime.revision()}:${exchangeRegistry.signature()}`,
     /*
-     * 需要 Key 的行情源（长桥）用工作区里**交易所连接**的凭据，而不是另一套环境变量。
-     * 只在该 venue 声明 `requiresApiKey` 时被调用；读不到就返回 undefined，由 provider
-     * 回退到启动环境或报缺凭据。这里只读密钥、不落日志。
+     * 需要 Key 的行情源自己解析凭据（`ctx.credentials` / 启动环境）。核心**不再**按
+     * 工作区读交易所连接密钥：那属于 provider 的协议知识，而且核心不该做密钥读写。
      */
-    credentialsForExchange: async (root, venue) => {
-      try {
-        const { connections } = await exchangeServiceFor(root).list();
-        const pool = connections.filter((connection) => connection.exchangeId === venue);
-        const connection = pool.find((one) => one.mode === 'live') ?? pool[0];
-        if (connection === undefined) return undefined;
-        return await tradingRuntimeFor(root).readExchangeSecret(connection.id);
-      } catch {
-        return undefined;
-      }
-    },
     // 装配侧按根注入,保证行情、NAV、盯盘共用一份写队列。
     diskCacheFor: barsCacheFor,
   });
@@ -2960,7 +3027,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    */
   ctx.effect(() => registerSettingsActions(hostActions, runtime, {
     pluginSources: () => sourceRegistry.list(),
-  }), 'dsh-invest: settings actions');
+    providerConfigs,
+}), 'dsh-invest: settings actions');
   /*
    * 图表文档/脚本动作也在宿主侧:它们读写的是工作区里的 chart.json,页面只是
    * 展示面。留在浏览器半会让**后台会话**每改一次图都要求用户把窗口切过来。
@@ -3126,6 +3194,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           exchanges: exchangesFor,
           updateCheck: (hints) => runtime.updateCheck(hints),
           pluginSources: () => sourceRegistry.list(),
+          providerConfigs,
           investDirectory,
           hubStats: () => investHub.stats(),
           streamClients: () => hubStream.stats(),

@@ -51,6 +51,7 @@ import { fallbackTranslate, type Translate } from '../i18n.ts';
 import type { LocaleId } from '../../shared/locale.ts';
 import type { SettingsApi } from '../settings-api.ts';
 import { getSessionId, getShell, type ReadResult } from '../shell.ts';
+import { currentInvestService } from '../invest/current.ts';
 import { pageInvest } from '../invest/page-link.ts';
 import { PreferencesDialog } from './preferences-dialog.tsx';
 import { ChartTradingPanel } from './chart-trading-panel.tsx';
@@ -1350,6 +1351,10 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           testProxy={(proxy) => settingsApiRef.current!.testProxy(proxy)}
           loadSources={() => settingsApiRef.current!.listSources()}
           {...(getShell()?.trading === undefined ? {} : { trading: getShell()!.trading })}
+          {...(getShell()?.providerConfigs === undefined ? {} : { providerConfigs: getShell()!.providerConfigs })}
+          {...(currentInvestService()?.providerConfigPanels.list() === undefined
+            ? {}
+            : { providerPanels: currentInvestService()!.providerConfigPanels.list() })}
           version={PLUGIN_VERSION}
           build={BUILD_STAMP}
         />

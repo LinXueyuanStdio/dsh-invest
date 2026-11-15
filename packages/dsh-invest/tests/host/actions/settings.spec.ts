@@ -8,12 +8,15 @@ import { createBroker } from '../../../src/host/actions/broker.ts';
 import { createActionRegistry, type ActionRegistry } from '../../../src/host/actions/registry.ts';
 import { registerSettingsActions } from '../../../src/host/actions/settings.ts';
 import { createInvestRuntime, type InvestRuntime } from '../../../src/host/settings/runtime.ts';
+import { createProviderConfigRegistry, type ProviderConfigRegistry } from '../../../src/host/invest/provider-config.ts';
+import type { ProviderConfigBackend } from '../../../src/shared/provider-config.ts';
 
 let root = '';
 let runtime: InvestRuntime;
 let registry: ActionRegistry;
 let broker: ReturnType<typeof createBroker>;
 let dispose: () => void;
+let providerConfigs: ProviderConfigRegistry;
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-settings-actions-'));
@@ -24,7 +27,9 @@ beforeEach(async () => {
     fetchImpl: (async () => { throw new Error('offline'); }) as unknown as typeof fetch,
   });
   registry = createActionRegistry();
+  providerConfigs = createProviderConfigRegistry();
   dispose = registerSettingsActions(registry, runtime, {
+    providerConfigs,
     // 两条插件源：一条带资产类别/市场类型，一条不带（缺字段时不该被伪造）。
     pluginSources: () => [{
       id: 'plugin-bare', label: { zh: 'Plugin Bare', en: 'Plugin Bare' }, description: { zh: 'b', en: 'b' }, builtin: false,
@@ -46,7 +51,39 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
+/** 一个最小 provider 配置后端。 */
+function demoBackend(): ProviderConfigBackend & { readonly state: Record<string, unknown> } {
+  const state: Record<string, unknown> = { apiKey: 'super-secret-value', region: 'us' };
+  return {
+    id: 'demo',
+    label: { zh: '示例', en: 'Demo' },
+    fields: [
+      { key: 'apiKey', label: { zh: 'API Key', en: 'API Key' }, kind: 'secret' },
+      { key: 'region', label: { zh: '区域', en: 'Region' }, kind: 'text' },
+    ],
+    state,
+    async read() { return { ...state }; },
+    async write(values) { Object.assign(state, values); return { ...state }; },
+  };
+}
+
 describe('settings actions', () => {
+  it('provider.list 不回显 secret；provider.configure 只写声明字段', async () => {
+    const backend = demoBackend();
+    providerConfigs.register(backend);
+    const listed = await broker.dispatch('provider.list', {}, { cwd: root });
+    expect(listed).toMatchObject({ ok: true });
+    expect(JSON.stringify(listed)).not.toContain('super-secret-value');
+    expect(JSON.stringify(listed)).toContain('provider');
+    const configured = await broker.dispatch('provider.configure', {
+      id: 'demo', values: { apiKey: 'agent-key-value', region: 'eu', unknown: 'dropped' },
+    }, { cwd: root });
+    expect(configured).toMatchObject({ ok: true, result: { values: { region: 'eu' } } });
+    expect(backend.state['region']).toBe('eu');
+    expect(backend.state['unknown']).toBeUndefined();
+  });
+
+
   it('读当前设置', async () => {
     const result = await broker.dispatch('settings.get', {}, { cwd: root });
     expect(result).toMatchObject({ ok: true, result: { schemaVersion: expect.any(Number) } });
