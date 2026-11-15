@@ -30,7 +30,7 @@ import { ArrowLeft, ChevronLeft, ChevronRight, RefreshCw, Search } from 'lucide-
 import type { DetailSection, DetailResponse, DetailSource, DepthSnapshot, NewsFeed, ProfileDocument } from '../../shared/detail.ts';
 import type { InstrumentDetailProps, InstrumentDetailSymbol } from '../invest/types.ts';
 import { createDetailApi, DetailClientError, type DetailApi } from '../detail-api.ts';
-import type { DetailStream } from '../detail-stream.ts';
+import { sharedDetailStream, type DetailStream } from '../detail-stream.ts';
 import { formatAmount, formatDateTime, formatPercent, formatPrice, formatVolume } from '../detail-format.ts';
 import {
   DetailSectionBody,
@@ -91,6 +91,16 @@ function identityOf(
   if (label !== undefined && label !== '') return { name: label, code: ticker };
   if (symbol?.name !== undefined && symbol.name !== '') return { name: symbol.name, code: ticker };
   return { name: ticker, code: ticker };
+}
+
+/**
+ * 带自动推送的页面:核心的服务面用它,子插件不必自己管 DetailStream 的生命周期
+ * (单例由 detail-stream 持有,多挂一处也只是多一条订阅)。
+ * @param props - 见 {@link InstrumentDetailPageProps}。
+ * @returns 页面。
+ */
+export function InstrumentDetailPageLive(props: InstrumentDetailProps): ReactElement {
+  return InstrumentDetailPage({ ...props, stream: sharedDetailStream() });
 }
 
 /**
