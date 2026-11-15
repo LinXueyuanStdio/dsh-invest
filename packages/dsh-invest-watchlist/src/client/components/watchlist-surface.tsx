@@ -232,7 +232,7 @@ interface MenuState {
 }
 
 /** 宽屏主从布局的启用宽度:再窄就只画列表,点行开整页详情。 */
-const SPLIT_MIN_WIDTH = 860;
+const SPLIT_MIN_WIDTH = 720;
 
 /** 默认 fetch(测试注入的替身在 globalThis 上)。 */
 const browserFetch: FetchLike = (input, init) => (globalThis.fetch as unknown as FetchLike)(input, init);
@@ -2527,7 +2527,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     : createElement('div', {
       className: `dsh-invest-watchlist-splitter${splitDragging ? ' is-dragging' : ''}`,
       role: 'separator',
-      'aria-orientation': 'horizontal',
+      'aria-orientation': 'vertical',
       'aria-label': t('split.resize'),
       'aria-valuemin': SPLIT_MIN_PCT,
       'aria-valuemax': SPLIT_MAX_PCT,
@@ -2537,6 +2537,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => {
         if (event.pointerType === 'mouse' && event.button !== 0) return;
         event.preventDefault();
+        event.currentTarget.focus();
         event.currentTarget.setPointerCapture(event.pointerId);
         setSplitDragging(true);
       },

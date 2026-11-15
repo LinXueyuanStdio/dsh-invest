@@ -15235,6 +15235,16 @@ const CSS = `
  * 窄栏(手机整页,或分栏被拖得很窄):价格与统计各占一行,名字允许更小。
  * 只改这个页面内部的关系,不动外层宽度。
  */
+/*
+ * 右栏很窄时,左右箭头让位给名字与搜索:自选列表已经在左边,切换标的可以点
+ * 列表,不必再占掉 80px。手机整页(full)不受这条影响,那里箭头是主要入口。
+ */
+@container dsh-invest-instrument (max-width: 380px) {
+  .dsh-invest-instrument-detail.is-split .dsh-invest-instrument-arrow {
+    display: none;
+  }
+}
+
 @container dsh-invest-instrument (max-width: 460px) {
   .dsh-invest-instrument-quote {
     padding: 8px 10px 6px;
