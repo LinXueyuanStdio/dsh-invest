@@ -18,6 +18,7 @@
 
 import { describeError } from '../../shared/errors.ts';
 import { createRegistry, type Registry } from '../../shared/registry.ts';
+import type { ProviderConfigPanelRegistry } from '../../shared/provider-config.ts';
 import { chartProviderRegistry } from '../chart/provider-registry.ts';
 import { chartContributionRegistry } from '../chart/contributions/registry.ts';
 import { InstrumentDetailPage } from '../components/instrument-detail-page.tsx';
@@ -180,6 +181,7 @@ export function createInvestWorkbenchService(
   const windowTypes: Registry<WindowTypeDescriptor> = createRegistry('窗口类型', warn);
   const widgets: Registry<WidgetDescriptor> = createRegistry('widget', warn);
   const dataViews: Registry<DataViewDescriptor> = createRegistry('数据视图', warn);
+  const providerConfigPanels: ProviderConfigPanelRegistry = createRegistry('provider config 面板', warn);
   /*
    * 自选扩展面与窗口注册表是两个生命周期:窗口的注册表变化会让所有快照换新
    * (见 `onRegistryChange`),而加一列自选不应该让所有窗口重渲染 —— 主表自己
@@ -344,6 +346,7 @@ export function createInvestWorkbenchService(
     watchlist,
     nav,
     instrumentDetail: { Component: InstrumentDetailPage },
+    providerConfigPanels,
     charts: chartProviderRegistry,
     chart: chartContributionRegistry,
     registerWindowType: (descriptor) => windowTypes.register(descriptor),

@@ -69,6 +69,7 @@ import { asRecord } from './services.ts';
 import { errorCodeOf, errorMessageOf, jsonOf } from './wire.ts';
 import { createChartsApi, type ChartsClient } from './charts-api.ts';
 import { createSettingsApi, type SettingsApi } from './settings-api.ts';
+import { createProviderConfigApi, type ProviderConfigApi } from './provider-config-api.ts';
 import { createTradingApi, type TradingApi } from './trading-api.ts';
 import { withSessionHeader } from './session.ts';
 import { getOpenSession, setSidebarResourceFace } from './navigation.ts';
@@ -174,6 +175,8 @@ export interface Shell {
   readonly settings: SettingsApi;
   /** 交易账户/组合/Run/订单的 HTTP 客户端。 */
   readonly trading: TradingApi;
+  /** provider 配置（字段 + 后端）的 HTTP 客户端。 */
+  readonly providerConfigs: ProviderConfigApi;
   /** 路径路由表。 */
   readonly router: Router;
   /**
@@ -959,11 +962,16 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
     ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
     timeoutMs: options.timeoutMs ?? DEFAULT_DOCUMENT_TIMEOUT_MS,
   });
+  const providerConfigs = createProviderConfigApi({
+    ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+    timeoutMs: options.timeoutMs ?? DEFAULT_DOCUMENT_TIMEOUT_MS,
+  });
 
   const shell: Shell = {
     actions,
     indicatorEngines,
     documentsFor,
+    providerConfigs,
     charts: createChartsApi({
       ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
       epoch,

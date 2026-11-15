@@ -15,9 +15,11 @@
  */
 
 import type {
+  CredentialTarget,
   HoldingView,
   OrderIntent,
   OrderStatusView,
+  ProviderCredentials,
   RestingOrder,
   TradingAccount,
   TradingExecutor,
@@ -47,6 +49,8 @@ export interface BinanceExecutorOptions {
   /** 按账户取一次出站面(代理设置随时可改)。 */
   readonly fetchOf?: (account: TradingAccount) => Promise<BinanceFetch>;
   readonly now?: () => number;
+  /** 执行器自己的凭据存储；核心不读密钥，只把读写委托回来。 */
+  readonly credentials?: ProviderCredentials;
   readonly liveBaseUrl?: string;
   readonly testnetBaseUrl?: string;
   /** 只读快照里最多取多少个资产的价格。 */
@@ -57,7 +61,7 @@ const LIVE_BASE = 'https://api.binance.com';
 const TESTNET_BASE = 'https://testnet.binance.vision';
 
 /** 现货的出厂环境变量前缀。 */
-const SPOT_PREFIXES: CredentialPrefixDefaults = { live: 'BINANCE', testnet: 'BINANCE_TESTNET' };
+export const SPOT_PREFIXES: CredentialPrefixDefaults = { live: 'BINANCE', testnet: 'BINANCE_TESTNET' };
 
 /** 从账户里找凭据前缀。 */
 export function binanceCredentialPrefix(account: TradingAccount): string {
@@ -93,6 +97,17 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
     }
   }
 
+  /** 执行器自己读凭据：核心不再把密钥传来传去。 */
+  async function readCredentials(account: TradingAccount): Promise<Readonly<Record<string, string>> | undefined> {
+    if (options.credentials === undefined) return undefined;
+    const target: CredentialTarget = {
+      id: account.id,
+      mode: account.mode,
+      ...(account.connectionId === undefined ? {} : { connectionId: account.connectionId }),
+    };
+    return await options.credentials.read(target);
+  }
+
   return {
     id: 'binance',
     modes: ['testnet', 'live'],
@@ -102,9 +117,10 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
       { key: 'apiKey', label: 'API Key', required: true },
       { key: 'apiSecret', label: 'API Secret', secret: true, required: true },
     ],
+    ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
 
-    async place(intent: OrderIntent, account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<unknown> {
-      const credentials = rest.credentialsOf(account, supplied);
+    async place(intent: OrderIntent, account: TradingAccount): Promise<unknown> {
+      const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       const symbol = binanceSymbol(intent.instrumentId);
       const filters = await rest.filtersFor(account, symbol, '/api/v3/exchangeInfo');
@@ -189,8 +205,8 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
       };
     },
 
-    async orderStatus(account: TradingAccount, order: RestingOrder, supplied?: Readonly<Record<string, string>>): Promise<OrderStatusView> {
-      const credentials = rest.credentialsOf(account, supplied);
+    async orderStatus(account: TradingAccount, order: RestingOrder): Promise<OrderStatusView> {
+      const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       const symbol = binanceSymbol(order.instrumentId);
       const body = await rest.request(account, 'GET', '/api/v3/order', {
@@ -224,8 +240,8 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
       };
     },
 
-    async snapshot(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<{ cash: number; positions: readonly HoldingView[] }> {
-      const credentials = rest.credentialsOf(account, supplied);
+    async snapshot(account: TradingAccount): Promise<{ cash: number; positions: readonly HoldingView[] }> {
+      const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       const body = await rest.request(account, 'GET', '/api/v3/account', {}, credentials);
       const balances = rest.rowsOf(body, 'balances');
@@ -251,14 +267,14 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
       return { cash, positions };
     },
 
-    async openOrders(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<readonly unknown[]> {
-      const credentials = rest.credentialsOf(account, supplied);
+    async openOrders(account: TradingAccount): Promise<readonly unknown[]> {
+      const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       return rest.rowsOf(await rest.request(account, 'GET', '/api/v3/openOrders', {}, credentials), 'openOrders');
     },
 
-    async cancel(account: TradingAccount, clientOrderId: string, supplied?: Readonly<Record<string, string>>): Promise<boolean> {
-      const credentials = rest.credentialsOf(account, supplied);
+    async cancel(account: TradingAccount, clientOrderId: string): Promise<boolean> {
+      const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       const open = rest.rowsOf(await rest.request(account, 'GET', '/api/v3/openOrders', {}, credentials), 'openOrders');
       const order = open.find((row) => row['clientOrderId'] === clientOrderId);
@@ -270,8 +286,8 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
       return true;
     },
 
-    async reconcile(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<{ ok: boolean; message?: string }> {
-      const credentials = rest.credentialsOf(account, supplied);
+    async reconcile(account: TradingAccount): Promise<{ ok: boolean; message?: string }> {
+      const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) return { ok: false, message: 'binance credentials are not configured' };
       try {
         await rest.request(account, 'GET', '/api/v3/account', {}, credentials);
@@ -281,8 +297,8 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
       }
     },
 
-    async probe(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<{ state: 'connected' | 'read-only' | 'unauthorized' | 'unreachable'; message?: string }> {
-      const credentials = rest.credentialsOf(account, supplied);
+    async probe(account: TradingAccount): Promise<{ state: 'connected' | 'read-only' | 'unauthorized' | 'unreachable'; message?: string }> {
+      const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) return { state: 'unauthorized', message: 'binance credentials are not configured' };
       try {
         const accountInfo = await rest.request(account, 'GET', '/api/v3/account', {}, credentials);

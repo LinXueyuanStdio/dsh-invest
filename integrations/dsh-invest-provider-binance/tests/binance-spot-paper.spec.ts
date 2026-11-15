@@ -32,6 +32,7 @@ function scope(data: DataOptions = {}): ExecutorScope {
     root: '/tmp/paper-test',
     now: () => T0,
     egress: async () => { throw new Error('paper executor should not read egress'); },
+    credentialStore: () => { throw new Error('paper executor should not read credentials'); },
     paper: {
       async instrument() { return data.instrument; },
       async bar(_venue, _marketType, instrumentId) {
@@ -220,7 +221,11 @@ describe('Binance 现货 paper 执行器', () => {
 
   it('没有湖数据面时退回 intent 价格(明确降级,不出网)', async () => {
     const ex = createBinanceSpotPaperExecutor({
-      scope: { root: '/tmp/paper-test', now: () => T0, egress: async () => { throw new Error('unused'); } },
+      scope: {
+        root: '/tmp/paper-test', now: () => T0,
+        egress: async () => { throw new Error('unused'); },
+        credentialStore: () => { throw new Error('paper executor should not read credentials'); },
+      },
       id: 'paper:binance:spot', venue: 'binance', now: () => T0,
     });
     const fill = await ex.place(intent({ referencePrice: 58_888 }), account()) as { price: number };
@@ -251,6 +256,7 @@ describe('执行面封闭码', () => {
         root: '/tmp/paper-test',
         now: () => T0,
         egress: async () => { throw new Error('paper executor should not read egress'); },
+        credentialStore: () => { throw new Error('paper executor should not read credentials'); },
       },
       id: 'paper:binance:spot',
       venue: 'binance',

@@ -22,9 +22,11 @@
  */
 
 import type {
+  CredentialTarget,
   HoldingView,
   OrderIntent,
   OrderStatusView,
+  ProviderCredentials,
   RestingOrder,
   TradingAccount,
   TradingExecutor,
@@ -58,7 +60,7 @@ const LIVE_BASE = 'https://dapi.binance.com';
 const TESTNET_BASE = 'https://testnet.binancefuture.com';
 
 /** COIN-M 的出厂环境变量前缀,与 USDT-M / 现货各一套。 */
-const COINM_PREFIXES: CredentialPrefixDefaults = {
+export const COINM_PREFIXES: CredentialPrefixDefaults = {
   live: 'BINANCE_COINM',
   testnet: 'BINANCE_COINM_TESTNET',
 };
@@ -124,6 +126,8 @@ export interface BinanceCoinmExecutorOptions {
   /** 按账户取一次出站面(代理设置随时可改)。 */
   readonly fetchOf?: (account: TradingAccount) => Promise<BinanceFetch>;
   readonly now?: () => number;
+  /** 执行器自己的凭据存储；核心不读密钥，只把读写委托回来。 */
+  readonly credentials?: ProviderCredentials;
   readonly liveBaseUrl?: string;
   readonly testnetBaseUrl?: string;
   /** 只读快照里最多取多少个仓位。 */
@@ -234,6 +238,17 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
     }
   }
 
+  /** 执行器自己读凭据：核心不再把密钥传来传去。 */
+  async function readCredentials(account: TradingAccount): Promise<Readonly<Record<string, string>> | undefined> {
+    if (options.credentials === undefined) return undefined;
+    const target: CredentialTarget = {
+      id: account.id,
+      mode: account.mode,
+      ...(account.connectionId === undefined ? {} : { connectionId: account.connectionId }),
+    };
+    return await options.credentials.read(target);
+  }
+
   return {
     // 行情身份已合并成 `binance`；注册表里的执行器 id 仍由 manifest 的
     // `executorId(mode, market)` 给（`<mode>:binance:coinm`）。
@@ -246,9 +261,10 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
       { key: 'apiKey', label: 'API Key', required: true },
       { key: 'apiSecret', label: 'API Secret', secret: true, required: true },
     ],
+    ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
 
-    async place(intent: OrderIntent, account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<unknown> {
-      const credentials = rest.credentialsOf(account, supplied);
+    async place(intent: OrderIntent, account: TradingAccount): Promise<unknown> {
+      const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       /*
        * COIN-M 的条件单在另一本账上(CM 迁移后 `/dapi/v1/order` 也拒 `STOP*`)。
@@ -361,8 +377,8 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
       };
     },
 
-    async orderStatus(account: TradingAccount, order: RestingOrder, supplied?: Readonly<Record<string, string>>): Promise<OrderStatusView> {
-      const credentials = rest.credentialsOf(account, supplied);
+    async orderStatus(account: TradingAccount, order: RestingOrder): Promise<OrderStatusView> {
+      const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       const symbol = binanceCoinmSymbol(order.instrumentId);
       const body = await rest.request(account, 'GET', '/dapi/v1/order', {
@@ -403,8 +419,8 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
     },
 
 
-    async snapshot(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<{ cash: number; positions: readonly HoldingView[]; equity: number }> {
-      const credentials = rest.credentialsOf(account, supplied);
+    async snapshot(account: TradingAccount): Promise<{ cash: number; positions: readonly HoldingView[]; equity: number }> {
+      const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       const body = await rest.request(account, 'GET', '/dapi/v1/account', {}, credentials);
       const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
@@ -473,15 +489,15 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
       return { cash, equity, positions };
     },
 
-    async openOrders(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<readonly unknown[]> {
-      const credentials = rest.credentialsOf(account, supplied);
+    async openOrders(account: TradingAccount): Promise<readonly unknown[]> {
+      const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       // COIN-M 的 openOrders 也是裸数组;条件单不在这个账上(本执行器不支持)。
       return rest.arrayOf(await rest.request(account, 'GET', '/dapi/v1/openOrders', {}, credentials));
     },
 
-    async cancel(account: TradingAccount, clientOrderId: string, supplied?: Readonly<Record<string, string>>): Promise<boolean> {
-      const credentials = rest.credentialsOf(account, supplied);
+    async cancel(account: TradingAccount, clientOrderId: string): Promise<boolean> {
+      const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       const open = rest.arrayOf(await rest.request(account, 'GET', '/dapi/v1/openOrders', {}, credentials));
       const order = open.find((row) => row['clientOrderId'] === clientOrderId);
@@ -493,8 +509,8 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
       return true;
     },
 
-    async reconcile(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<{ ok: boolean; message?: string }> {
-      const credentials = rest.credentialsOf(account, supplied);
+    async reconcile(account: TradingAccount): Promise<{ ok: boolean; message?: string }> {
+      const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) return { ok: false, message: 'binance coinm credentials are not configured' };
       try {
         await rest.request(account, 'GET', '/dapi/v1/account', {}, credentials);
@@ -504,8 +520,8 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
       }
     },
 
-    async probe(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<{ state: 'connected' | 'read-only' | 'unauthorized' | 'unreachable'; message?: string }> {
-      const credentials = rest.credentialsOf(account, supplied);
+    async probe(account: TradingAccount): Promise<{ state: 'connected' | 'read-only' | 'unauthorized' | 'unreachable'; message?: string }> {
+      const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) return { state: 'unauthorized', message: 'binance coinm credentials are not configured' };
       try {
         const accountInfo = await rest.request(account, 'GET', '/dapi/v1/account', {}, credentials);

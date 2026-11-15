@@ -53,6 +53,10 @@ export function provideInvest(ctx: HostCtxLike, runtime: InvestRuntime): void {
     provideVenues: (manifests) => runtime.provideVenues(manifests),
     venues: () => runtime.venues(),
     features: runtime.features,
+    credentialStore: (options) => runtime.credentialStore(options),
+    provideProviderConfig: (backend) => runtime.provideProviderConfig(backend),
+    providerConfigs: () => runtime.providerConfigs(),
+    credentials: runtime.credentials,
   });
   try {
     ctx.provide('invest', seam);

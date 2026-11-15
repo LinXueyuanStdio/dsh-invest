@@ -36,6 +36,7 @@ describe('lazy executor registry', () => {
     root: '/tmp/dsh-invest-lazy',
     egress: async () => { throw new Error('unused'); },
     now: () => 0,
+    credentialStore: () => ({ read: async () => undefined, write: async () => {}, remove: async () => {} }),
   };
   const factory = (id: string, create: () => TradingExecutor = () => executor(id)): ExecutorFactory => ({ id, create });
 

@@ -148,6 +148,13 @@ export interface CredentialField {
   readonly secret?: boolean;
   readonly required?: boolean;
   readonly placeholder?: string;
+  /**
+   * 启动环境里的默认值引用名（也走官方凭据域的 `resolve`）。
+   *
+   * provider 声明它，默认实现就用它兜底：用户没在界面上配过 Key 时，启动环境
+   * 或 `.env` 里的同名变量仍能让连接跑起来；在界面上保存的值优先。
+   */
+  readonly env?: string;
 }
 
 /**

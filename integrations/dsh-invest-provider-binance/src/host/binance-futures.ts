@@ -21,9 +21,11 @@
  */
 
 import type {
+  CredentialTarget,
   HoldingView,
   OrderIntent,
   OrderStatusView,
+  ProviderCredentials,
   RestingOrder,
   TradingAccount,
   TradingExecutor,
@@ -66,6 +68,8 @@ export interface BinanceFuturesExecutorOptions {
   /** 按账户取一次出站面(代理设置随时可改)。 */
   readonly fetchOf?: (account: TradingAccount) => Promise<BinanceFetch>;
   readonly now?: () => number;
+  /** 执行器自己的凭据存储；核心不读密钥，只把读写委托回来。 */
+  readonly credentials?: ProviderCredentials;
   readonly liveBaseUrl?: string;
   readonly testnetBaseUrl?: string;
   /** 只读快照里最多取多少个仓位。 */
@@ -81,7 +85,7 @@ const LIVE_BASE = 'https://fapi.binance.com';
 const TESTNET_BASE = 'https://testnet.binancefuture.com';
 
 /** 永续的出厂环境变量前缀,与现货的 `BINANCE*` 分开,免得两套 key 互相冒充。 */
-const FUTURES_PREFIXES: CredentialPrefixDefaults = {
+export const FUTURES_PREFIXES: CredentialPrefixDefaults = {
   live: 'BINANCE_FUTURES',
   testnet: 'BINANCE_FUTURES_TESTNET',
 };
@@ -282,6 +286,17 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
     }
   };
 
+  /** 执行器自己读凭据：核心不再把密钥传来传去。 */
+  async function readCredentials(account: TradingAccount): Promise<Readonly<Record<string, string>> | undefined> {
+    if (options.credentials === undefined) return undefined;
+    const target: CredentialTarget = {
+      id: account.id,
+      mode: account.mode,
+      ...(account.connectionId === undefined ? {} : { connectionId: account.connectionId }),
+    };
+    return await options.credentials.read(target);
+  }
+
   return {
     // 行情身份已合并成 `binance`；注册表里的执行器 id 仍由 manifest 的
     // `executorId(mode, market)` 给（`<mode>:binance:usdm`）。
@@ -293,9 +308,10 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       { key: 'apiKey', label: 'API Key', required: true },
       { key: 'apiSecret', label: 'API Secret', secret: true, required: true },
     ],
+    ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
 
-    async place(intent: OrderIntent, account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<unknown> {
-      const credentials = rest.credentialsOf(account, supplied);
+    async place(intent: OrderIntent, account: TradingAccount): Promise<unknown> {
+      const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       const symbol = binanceSymbol(intent.instrumentId);
       const filters = await rest.filtersFor(account, symbol, '/fapi/v1/exchangeInfo');
@@ -440,8 +456,8 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       };
     },
 
-    async orderStatus(account: TradingAccount, order: RestingOrder, supplied?: Readonly<Record<string, string>>): Promise<OrderStatusView> {
-      const credentials = rest.credentialsOf(account, supplied);
+    async orderStatus(account: TradingAccount, order: RestingOrder): Promise<OrderStatusView> {
+      const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       const symbol = binanceSymbol(order.instrumentId);
       let record: Record<string, unknown>;
@@ -498,8 +514,8 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
     },
 
 
-    async snapshot(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<{ cash: number; positions: readonly HoldingView[]; equity: number }> {
-      const credentials = rest.credentialsOf(account, supplied);
+    async snapshot(account: TradingAccount): Promise<{ cash: number; positions: readonly HoldingView[]; equity: number }> {
+      const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       const body = await rest.request(account, 'GET', '/fapi/v2/account', {}, credentials);
       const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
@@ -542,8 +558,8 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       return { cash, equity, positions };
     },
 
-    async openOrders(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<readonly unknown[]> {
-      const credentials = rest.credentialsOf(account, supplied);
+    async openOrders(account: TradingAccount): Promise<readonly unknown[]> {
+      const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       // 永续的 openOrders 是裸数组,不是现货/测试替身那种 `{ openOrders: [] }`。
       const plain = rest.arrayOf(await rest.request(account, 'GET', '/fapi/v1/openOrders', {}, credentials));
@@ -562,8 +578,8 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       return [...plain, ...algo.map(algoOrderRow)];
     },
 
-    async cancel(account: TradingAccount, clientOrderId: string, supplied?: Readonly<Record<string, string>>): Promise<boolean> {
-      const credentials = rest.credentialsOf(account, supplied);
+    async cancel(account: TradingAccount, clientOrderId: string): Promise<boolean> {
+      const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       const open = rest.arrayOf(await rest.request(account, 'GET', '/fapi/v1/openOrders', {}, credentials));
       const order = open.find((row) => row['clientOrderId'] === clientOrderId);
@@ -589,8 +605,8 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       return true;
     },
 
-    async reconcile(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<{ ok: boolean; message?: string }> {
-      const credentials = rest.credentialsOf(account, supplied);
+    async reconcile(account: TradingAccount): Promise<{ ok: boolean; message?: string }> {
+      const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) return { ok: false, message: 'binance futures credentials are not configured' };
       try {
         await rest.request(account, 'GET', '/fapi/v2/account', {}, credentials);
@@ -600,8 +616,8 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       }
     },
 
-    async probe(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<{ state: 'connected' | 'read-only' | 'unauthorized' | 'unreachable'; message?: string }> {
-      const credentials = rest.credentialsOf(account, supplied);
+    async probe(account: TradingAccount): Promise<{ state: 'connected' | 'read-only' | 'unauthorized' | 'unreachable'; message?: string }> {
+      const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) return { state: 'unauthorized', message: 'binance futures credentials are not configured' };
       try {
         const accountInfo = await rest.request(account, 'GET', '/fapi/v2/account', {}, credentials);
@@ -631,9 +647,18 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
      * 拉最新状态、写 `position.csv`。**不在推送里解析成交明细** —— 那会造出第二份
      * 订单账本，而 `transaction.csv` 已经是唯一权威。
      */
-    watch(account, credentials, onEvent) {
-      const signed = rest.credentialsOf(account, credentials);
-      if (signed === undefined) return () => {};
+    watch(account, onEvent) {
+      /*
+       * 凭据是异步读的（provider 自己的存储），而退订函数必须同步返回：先把清理
+       * 句柄留空，读到密钥后再启动；调用方在启动前就退订时 `cancelled` 挡住后续。
+       */
+      let cleanup: (() => void) | undefined;
+      let cancelled = false;
+      void (async () => {
+      const values = await readCredentials(account);
+      if (cancelled) return;
+      const signed = rest.credentialsOf(account, values);
+      if (signed === undefined) return;
       let disposed = false;
       let socket: { onopen: ((e: unknown) => void) | null; onmessage: ((e: { readonly data: unknown }) => void) | null; onerror: ((e: unknown) => void) | null; onclose: ((e: unknown) => void) | null; close(): void } | undefined;
       let keepAlive: ReturnType<typeof setInterval> | undefined;
@@ -723,13 +748,15 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       };
 
       void open();
-      return () => {
+      cleanup = () => {
         disposed = true;
         if (reconnect !== undefined) { clearTimeout(reconnect); reconnect = undefined; }
         if (keepAlive !== undefined) { clearInterval(keepAlive); keepAlive = undefined; }
         try { socket?.close(); } catch { /* 已断开 */ }
         socket = undefined;
       };
+      })();
+      return () => { cancelled = true; cleanup?.(); };
     },
   };
 }

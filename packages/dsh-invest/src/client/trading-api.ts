@@ -475,6 +475,7 @@ function exchangeDescriptorOf(value: unknown): ExchangeDescriptor | undefined {
       ...(item['secret'] === true ? { secret: true } : {}),
       ...(item['required'] === true ? { required: true } : {}),
       ...(typeof item['placeholder'] === 'string' ? { placeholder: item['placeholder'] } : {}),
+      ...(typeof item['env'] === 'string' ? { env: item['env'] } : {}),
     }];
   });
   const capabilities = entry['capabilities'].flatMap((capability) => {

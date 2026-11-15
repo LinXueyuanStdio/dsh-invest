@@ -164,7 +164,7 @@ describe('invest 服务装配', () => {
     const seam = ctx.services.get('invest') as object;
     const market = ctx.services.get('investMarket') as object;
     expect(Object.isFrozen(seam)).toBe(true);
-    expect(Object.keys(seam).sort()).toEqual(['features', 'provideVenue', 'provideVenues', 'venues']);
+    expect(Object.keys(seam).sort()).toEqual(['credentialStore', 'credentials', 'features', 'provideProviderConfig', 'provideVenue', 'provideVenues', 'providerConfigs', 'venues']);
     expect(Object.isFrozen(market)).toBe(true);
     expect(Object.keys(market).sort()).toEqual(['revision', 'sources', 'venues']);
   });

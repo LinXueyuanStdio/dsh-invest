@@ -31,13 +31,13 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import {
-  Bitcoin,
   ChevronLeft,
   ChevronRight,
   Database,
   History,
   Info,
   Network,
+  Plug,
   SlidersHorizontal,
   Wallet,
   X,
@@ -73,6 +73,9 @@ import type { Translate } from '../i18n.ts';
 import type { TradingApi } from '../trading-api.ts';
 import { TradingAccounts } from './trading-accounts.tsx';
 import { ExchangeConnections } from './exchange-connections.tsx';
+import { ProviderSettings } from './provider-settings.tsx';
+import type { ProviderConfigApi } from '../provider-config-api.ts';
+import type { ProviderConfigPanel } from '../../shared/provider-config.ts';
 
 /** 分区页签;顺序即渲染顺序。 */
 const TABS = [
@@ -80,7 +83,7 @@ const TABS = [
   { id: 'replay', label: 'prefs.tab.replay', Icon: History },
   { id: 'proxy', label: 'prefs.tab.proxy', Icon: Network },
   { id: 'data', label: 'prefs.tab.data', Icon: Database },
-  { id: 'exchange', label: 'prefs.tab.exchange', Icon: Bitcoin },
+  { id: 'providers', label: 'prefs.tab.providers', Icon: Plug },
   { id: 'trading', label: 'prefs.tab.trading', Icon: Wallet },
   { id: 'about', label: 'prefs.tab.about', Icon: Info },
 ] as const;
@@ -136,6 +139,10 @@ export interface PreferencesDialogProps {
   readonly loadSources: () => Promise<readonly PluginSourceInfo[]>;
   /** 交易运行时；没有时交易账户页只显示不可用。 */
   readonly trading?: TradingApi;
+  /** provider 配置客户端；缺省取壳上的那个。 */
+  readonly providerConfigs?: ProviderConfigApi;
+  /** provider 注册的自定义配置面板。 */
+  readonly providerPanels?: readonly ProviderConfigPanel[];
   /** 打开时选中的 tab;缺省通用。 */
   readonly initialTab?: SettingsTabId;
   /** 插件版本(构建注入)。 */
@@ -165,6 +172,8 @@ export function PreferencesDialog({
   testProxy,
   loadSources,
   trading,
+  providerConfigs,
+  providerPanels,
   initialTab,
   version,
   build,
@@ -761,10 +770,24 @@ export function PreferencesDialog({
     });
   };
 
-  /** 交易所页。 */
-  const exchangePanel = (current: InvestSettings): ReactElement => (
+  /**
+   * 提供商配置页：上半是 provider 自己的配置协议，下半是交易所连接（探针 / 派生卡片）。
+   *
+   * 两半共用「选择 → 表单 → 已配置列表」的布局；provider 配置只画已配置项，
+   * 未配置的（CCXT 几百个）走选择器，所以不会一次渲染几百张卡。
+   * @param current - 当前设置草稿（连接列表要用）。
+   * @returns 合并后的面板。
+   */
+  const providersPanel = (current: InvestSettings): ReactElement => (
     <div className="dsh-invest-dialog-panel">
-      {sectionHead(t('prefs.tab.exchange'), t('prefs.exchange.desc'))}
+      {sectionHead(t('prefs.tab.providers'), t('prefs.providers.desc'))}
+      <ProviderSettings
+        t={t}
+        {...(providerConfigs === undefined ? {} : { api: providerConfigs })}
+        {...(providerPanels === undefined ? {} : { panels: providerPanels })}
+      />
+      <h4 className="dsh-invest-provider-config-connections-title">{t('prefs.exchange.connections')}</h4>
+      <p className="dsh-invest-provider-config-connections-desc">{t('prefs.exchange.desc')}</p>
       <ExchangeConnections
         t={t}
         {...(trading === undefined ? {} : { api: trading })}
@@ -1008,7 +1031,7 @@ export function PreferencesDialog({
         t={t}
         {...(trading === undefined ? {} : { api: trading })}
         sources={registrySources}
-        onOpenExchange={() => { setTab('exchange'); }}
+        onOpenExchange={() => { setTab('providers'); }}
       />
     </div>
   );
@@ -1023,8 +1046,8 @@ export function PreferencesDialog({
       ? proxyPanel(draft)
       : tab === 'data'
         ? dataPanel(draft)
-        : tab === 'exchange'
-          ? exchangePanel(draft)
+        : tab === 'providers'
+          ? providersPanel(draft)
           : tab === 'trading'
             ? tradingPanel
             : aboutPanel();
@@ -1130,7 +1153,7 @@ export function PreferencesDialog({
             )}
           </section>
         </div>
-        {draft === undefined || tab === 'trading' || tab === 'exchange' ? null : (
+        {draft === undefined || tab === 'trading' || tab === 'providers' ? null : (
           <div className="dsh-invest-dialog-footer">
             <button type="button" className="dsh-invest-dialog-button" onClick={onClose}>
               {t('prefs.cancel')}

@@ -9,6 +9,7 @@
  * @module dsh-invest/client/invest/types
  */
 
+import type { ProviderConfigPanel, ProviderConfigPanelRegistry } from '../../shared/provider-config.ts';
 import type { ComponentType, ReactNode } from 'react';
 import type { DataError, DataResult } from '../../shared/market/result.ts';
 import type { InstrumentScope } from '../../shared/market/coverage.ts';
@@ -327,6 +328,13 @@ export interface InvestWorkbenchServiceLike {
   registerWidget(descriptor: WidgetDescriptor): () => void;
   /** 注册一种数据视图。 */
   registerDataView<T>(descriptor: DataViewDescriptor<T>): () => void;
+  /**
+   * provider 配置的自定义面板。
+   *
+   * 与通用表单同一份安全视图（secret 只有状态/掩码）：注册了就优先画它，
+   * 没注册的 provider 由核心按字段声明渲染通用表单。
+   */
+  readonly providerConfigPanels: ProviderConfigPanelRegistry;
   /** 打开一个窗口,返回实例 id。 */
   openWindow(seed: WindowSeed, scope: InvestScope): string;
   /** 关闭一个窗口,返回是否真的关掉了。 */

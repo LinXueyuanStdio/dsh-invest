@@ -386,6 +386,7 @@ async function main() {
         ...process.env,
         DSH_E2E_URL: appUrl,
         DSH_E2E_WORKSPACE: workspace,
+        DSH_E2E_HOME: home,
         DSH_E2E_RUN_ID: String(Date.now()),
       },
     });

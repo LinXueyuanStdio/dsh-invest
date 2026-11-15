@@ -22,6 +22,7 @@ import type {
 import type { ExchangeCapabilitySettings, ExchangeSourceSettings } from '../../shared/settings.ts';
 import type { EgressFetch } from '../feed/egress.ts';
 import type { Venue } from '../feed/venues.ts';
+import type { ProviderCredentials } from './credentials.ts';
 
 /** 一项能力的探针结论(适配器只回这里;目录字段由注册表补)。 */
 export interface ExchangeProbeCapability {
@@ -86,6 +87,14 @@ export interface ExchangeAdapter {
   /** 这个交易所会创建哪些执行器;交易账户页据此隐藏「手工连接」。 */
   readonly executorIds: readonly string[];
   readonly credentialFields: readonly ExchangeCredentialField[];
+  /**
+   * 适配器自己的凭据读写面。
+   *
+   * 连接创建时核心把用户填的值交给它，刷新/删除时也由它读/删；核心不再保存
+   * 任何交易所密钥。没有它 = 这家交易所不需要 Key（公开行情），或由适配器
+   * 自己从环境解析。
+   */
+  readonly credentials?: ProviderCredentials;
   /** 能力目录;即使探针失败,界面也要能按目录逐项显示。 */
   readonly capabilities: readonly ExchangeCapabilityDescriptor[];
   /** 探一次能力。失败折进 capability,不要抛网络错误。 */

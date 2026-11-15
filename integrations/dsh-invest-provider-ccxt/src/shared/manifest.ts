@@ -35,6 +35,7 @@ import type {
 } from 'dsh-invest';
 import { ccxtDetailProvider } from '../host/detail.ts';
 import { createCcxtExecutorFactory } from '../host/executors.ts';
+import { ccxtCredentials, type CredentialStoreFactory } from '../host/exchange.ts';
 import { ccxtExecutorModes, createCcxtExchangeAdapter, credentialFieldsOf } from '../host/exchange.ts';
 import { createCcxtBarSource, encodeLakeSymbol, weightPerMinuteOf } from '../host/lake.ts';
 import { hyperliquidStream } from '../host/stream.ts';
@@ -285,7 +286,11 @@ function lakeOfSource(source: CcxtSource): LakeFacet {
 }
 
 /** 一个 manifest。`info` 缺席时不投影 execution：宁可不提供，也不拿占位 URL/凭据冒充。 */
-function manifestOf(source: CcxtSource, info?: CcxtExchangeInfo): VenueManifest {
+function manifestOf(
+  source: CcxtSource,
+  info?: CcxtExchangeInfo,
+  credentialStore?: CredentialStoreFactory,
+): VenueManifest {
   /*
    * 发现结果比手写表更接近事实：curated 的 okx/bybit/kraken 没有手写周期表，
    * 以前只能声明 ccxt 全集（6h/8h/12h/1M 里有一半它们并不支持）。发现一次之后
@@ -316,7 +321,7 @@ function manifestOf(source: CcxtSource, info?: CcxtExchangeInfo): VenueManifest 
       ...(streamOf(source) === undefined ? {} : { stream: streamOf(source)! }),
       lake: lakeOfSource(source),
       detail: detailOf(source.id),
-      ...(info === undefined ? {} : { execution: executionOf(info, markets) }),
+      ...(info === undefined ? {} : { execution: executionOf(info, markets, credentialStore) }),
     },
   };
 }
@@ -329,8 +334,9 @@ function manifestOf(source: CcxtSource, info?: CcxtExchangeInfo): VenueManifest 
 export function ccxtManifests(
   sources: readonly CcxtSource[] = SOURCES,
   infos?: ReadonlyMap<string, CcxtExchangeInfo>,
+  credentialStore?: CredentialStoreFactory,
 ): readonly VenueManifest[] {
-  return sources.map((source) => manifestOf(source, infos?.get(source.id)));
+  return sources.map((source) => manifestOf(source, infos?.get(source.id), credentialStore));
 }
 
 /** depth 详情切面：每个 venue 只认自己的 ticker，depth 由共享 provider 解析。 */
@@ -370,7 +376,11 @@ function marketKeyOf(market: MarketDecl): string {
 }
 
 /** 长尾 manifest 的 execution 切面：一个 venue × 每个市场身份一个工厂。 */
-function executionOf(info: CcxtExchangeInfo, markets: readonly MarketDecl[]): ExecutionFacet | undefined {
+function executionOf(
+  info: CcxtExchangeInfo,
+  markets: readonly MarketDecl[],
+  credentialStore?: CredentialStoreFactory,
+): ExecutionFacet | undefined {
   const modes = ccxtExecutorModes(info);
   if (modes.length === 0) return undefined;
   const methods = executionMethodsOf(info);
@@ -392,17 +402,29 @@ function executionOf(info: CcxtExchangeInfo, markets: readonly MarketDecl[]): Ex
   });
   return {
     ...(Array.isArray(info.requiredCredentials)
-      ? { adapter: createCcxtExchangeAdapter({ ...info, marketTypes: adapterMarkets }) }
+      ? {
+        adapter: createCcxtExchangeAdapter(
+          { ...info, marketTypes: adapterMarkets },
+          credentialStore === undefined ? {} : { credentialStore },
+        ),
+      }
       : {}),
     caps: {
       modes,
       markets: markets.map(marketKeyOf),
       methods,
     },
-    credential: Array.isArray(info.requiredCredentials) ? credentialFieldsOf(info) : [],
+    credential: Array.isArray(info.requiredCredentials) ? credentialFieldsOf(info, 'live') : [],
     perMarket: true,
     executorId: (mode, market) => `${mode}:ccxt:${info.id}:${market}`,
-    createIn: (mode, market, scope) => createCcxtExecutorFactory(info, market, mode as never).create(scope),
+    createIn: (mode, market, scope) => createCcxtExecutorFactory(
+      info,
+      market,
+      mode as never,
+      credentialStore === undefined
+        ? {}
+        : { credentials: ccxtCredentials(info, credentialStore) },
+    ).create(scope),
   };
 }
 
@@ -438,7 +460,10 @@ function lakeOf(info: CcxtExchangeInfo, markets: readonly MarketDecl[]): LakeFac
   };
 }
 
-export function ccxtLongTailManifests(infos: readonly CcxtExchangeInfo[]): readonly VenueManifest[] {
+export function ccxtLongTailManifests(
+  infos: readonly CcxtExchangeInfo[],
+  credentialStore?: CredentialStoreFactory,
+): readonly VenueManifest[] {
   const manifests: VenueManifest[] = [];
   const curated = new Set(SOURCES.map((source) => source.id));
   const native = new Set(NATIVE_VENUE_IDS);
@@ -483,7 +508,9 @@ export function ccxtLongTailManifests(infos: readonly CcxtExchangeInfo[]): reado
           ? {
             history: historyOf(venue, { timeframes: resolutions, pageSize: 1000 }),
             lake: lakeOf(info, markets),
-            ...(executionOf(info, markets) === undefined ? {} : { execution: executionOf(info, markets)! }),
+            ...(executionOf(info, markets, credentialStore) === undefined
+              ? {}
+              : { execution: executionOf(info, markets, credentialStore)! }),
           }
           : {}),
       },

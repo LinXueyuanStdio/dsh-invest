@@ -10,6 +10,7 @@
  */
 
 import type {
+  CredentialStoreOptions,
   EgressFetch,
   ExchangeAdapter,
   ExchangeCapabilitySettings,
@@ -20,6 +21,7 @@ import type {
   ExchangeProbeResult,
   ExchangeSourceSettings,
   ExchangeSourceSpec,
+  ProviderCredentials,
   Venue,
 } from 'dsh-invest';
 import type { CcxtExchangeInfo } from './discovery.ts';
@@ -94,15 +96,76 @@ const CREDENTIAL_FIELDS: Readonly<Record<string, ExchangeCredentialField>> = {
   token: { key: 'token', label: 'Token', required: true, secret: true },
 };
 
+/** ccxt 字段名 → 环境变量后缀（与 Binance 原生 provider 的约定一致）。 */
+const ENV_SUFFIX: Readonly<Record<string, string>> = {
+  apiKey: 'API_KEY',
+  secret: 'API_SECRET',
+  password: 'PASSWORD',
+  uid: 'UID',
+  token: 'TOKEN',
+};
+
+/** `<EXCHANGE>[_TESTNET]_<FIELD>`：provider 自己的启动环境约定，不是协议知识。 */
+export function credentialEnvOf(
+  info: CcxtExchangeInfo,
+  mode: CcxtExecutorMode,
+  key: string,
+): string {
+  const prefix = info.id.toUpperCase().replace(/[^A-Z0-9]+/g, '_');
+  const suffix = ENV_SUFFIX[key] ?? key.replace(/[^A-Za-z0-9]+/g, '_').toUpperCase();
+  return `${prefix}${mode === 'testnet' ? '_TESTNET' : ''}_${suffix}`;
+}
+
 /**
  * 从发现到的 `requiredCredentials` 生成凭据字段。
  * @param info - 交易所能力。
+ * @param mode - live 或 testnet；环境变量默认值跟着模式走。
  * @returns 界面字段(必填项来自 ccxt)。
  */
-export function credentialFieldsOf(info: CcxtExchangeInfo): ExchangeCredentialField[] {
+export function credentialFieldsOf(info: CcxtExchangeInfo, mode: CcxtExecutorMode = 'live'): ExchangeCredentialField[] {
   return info.requiredCredentials
     .map((key) => CREDENTIAL_FIELDS[key] ?? { key, label: key, required: true, secret: true })
-    .map((field) => ({ ...field }));
+    .map((field) => ({ ...field, env: credentialEnvOf(info, mode, field.key) }));
+}
+
+/** provider 造默认凭据存储的入口（由宿主经 `ctx.invest` / 执行器作用域注入）。 */
+export type CredentialStoreFactory = (options: CredentialStoreOptions) => ProviderCredentials;
+
+/**
+ * 一个交易所的凭据面：live 与 testnet 各自一组环境变量、各自一条记录。
+ *
+ * 记录按连接 id（受管账户与连接共用）存；记录里没有的字段落到环境变量。这样
+ * 「`.env` 里已经有一把 Key」与「用户在界面上按账户又配了一把」可以共存。
+ * @param info - 交易所能力。
+ * @param credentialStore - 宿主注入的默认存储工厂。
+ * @returns provider 自己的凭据读写面。
+ */
+export function ccxtCredentials(
+  info: CcxtExchangeInfo,
+  credentialStore: CredentialStoreFactory,
+): ProviderCredentials {
+  const stores = {
+    live: credentialStore({
+      scope: 'dsh-invest-provider-ccxt',
+      fields: credentialFieldsOf(info, 'live'),
+      idOf: (target) => target.connectionId ?? target.id,
+    }),
+    testnet: credentialStore({
+      scope: 'dsh-invest-provider-ccxt',
+      fields: credentialFieldsOf(info, 'testnet'),
+      idOf: (target) => target.connectionId ?? target.id,
+    }),
+  } as const;
+  const pick = (mode: CcxtExecutorMode): ProviderCredentials => (mode === 'testnet' ? stores.testnet : stores.live);
+  return {
+    read: (target) => pick(target.mode === 'testnet' ? 'testnet' : 'live').read(target),
+    write: (target, values) => pick(target.mode === 'testnet' ? 'testnet' : 'live').write(target, values),
+    remove: async (target) => {
+      // 两种模式共用一条连接 id 时清掉两份，避免换模式后旧 secret 还生效。
+      await Promise.all([stores.live.remove(target), stores.testnet.remove(target)]);
+    },
+    describe: (target) => pick(target.mode === 'testnet' ? 'testnet' : 'live').describe?.(target) ?? Promise.resolve([]),
+  };
 }
 
 /** 能力目录:即使探针失败，界面也要能按它逐项显示。 */
@@ -181,7 +244,7 @@ function unavailable(
  */
 export function createCcxtExchangeAdapter(
   info: CcxtExchangeInfo,
-  options: { readonly load?: CcxtLoader } = {},
+  options: { readonly load?: CcxtLoader; readonly credentialStore?: CredentialStoreFactory } = {},
 ): ExchangeAdapter {
   const load = options.load ?? loadCcxtExchange;
   const label = info.id.charAt(0).toUpperCase() + info.id.slice(1);
@@ -200,7 +263,10 @@ export function createCcxtExchangeAdapter(
       const marketKey = canonicalMarketKeyOf(marketType);
       return marketKey === undefined ? [] : modes.map((mode) => executorIdFor(info.id, marketKey, mode));
     }),
-    credentialFields: credentialFieldsOf(info),
+    credentialFields: credentialFieldsOf(info, 'live'),
+    ...(options.credentialStore === undefined
+      ? {}
+      : { credentials: ccxtCredentials(info, options.credentialStore) }),
     capabilities: CAPABILITY_CATALOG.map((capability) => ({ ...capability })),
 
     async probe(input: ExchangeProbeInput): Promise<ExchangeProbeResult> {

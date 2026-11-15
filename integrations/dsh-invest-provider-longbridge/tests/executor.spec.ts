@@ -79,7 +79,15 @@ function routes(overrides: Routes = {}): Routes {
   };
 }
 
-function makeExecutor(overrides: Routes = {}, options: { account?: TradingAccount; env?: Record<string, string | undefined> } = {}) {
+function makeExecutor(
+  overrides: Routes = {},
+  options: {
+    account?: TradingAccount;
+    env?: Record<string, string | undefined>;
+    /** `null` = 没有凭据存储（验证缺凭据路径）。 */
+    credentials?: Record<string, string> | null;
+  } = {},
+) {
   const table = routes(overrides);
   const transport = fakeTransport((call) => {
     const url = new URL(call.url);
@@ -88,12 +96,21 @@ function makeExecutor(overrides: Routes = {}, options: { account?: TradingAccoun
     if (handler === undefined) throw new Error(`没有为 ${key} 配置响应`);
     return handler(call, url);
   });
+  const values = options.credentials === undefined ? CREDENTIALS : options.credentials;
+  const credentials = values === null
+    ? undefined
+    : {
+      async read() { return values; },
+      async write() {},
+      async remove() {},
+    };
   const executor = createLongbridgeExecutor({
     fetch: transport.fetch,
     env: options.env ?? {},
     now: () => NOW,
     baseUrl: 'https://openapi.test',
     throttle: NOOP_THROTTLE,
+    ...(credentials === undefined ? {} : { credentials }),
   });
   return { executor, ...transport, account: options.account ?? ACCOUNT };
 }
@@ -139,7 +156,7 @@ describe('订单 id 与状态映射', () => {
 describe('下单', () => {
   it('限价单:body 是 LO + 价格,remark 带本地 id,返回成交', async () => {
     const { executor, calls, account } = makeExecutor();
-    const result = await executor.place(limitIntent(), account, CREDENTIALS) as Record<string, unknown>;
+    const result = await executor.place(limitIntent(), account) as Record<string, unknown>;
 
     const submit = calls.find((call) => call.method === 'POST' && call.url.endsWith('/v1/trade/order'))!;
     const body = jsonBody(submit);
@@ -176,7 +193,7 @@ describe('下单', () => {
         }),
       }),
     });
-    const result = await executor.place(limitIntent(), account, CREDENTIALS) as RestingOrder;
+    const result = await executor.place(limitIntent(), account) as RestingOrder;
     expect(result.resting).toBe(true);
     expect(result.qty).toBe(100);
     expect(result.price).toBe(300);
@@ -195,7 +212,7 @@ describe('下单', () => {
         }),
       }),
     });
-    const result = await executor.place(limitIntent(), account, CREDENTIALS) as RestingOrder;
+    const result = await executor.place(limitIntent(), account) as RestingOrder;
     expect(result.resting).toBe(true);
     expect(result.filledQty).toBe(30);
     expect(result.filledNotional).toBe(8_970);
@@ -208,7 +225,7 @@ describe('下单', () => {
         body: JSON.stringify({ code: 0, data: { status: 'RejectedStatus', executed_quantity: '0', msg: 'no buying power' } }),
       }),
     });
-    await expect(executor.place(limitIntent(), account, CREDENTIALS)).rejects.toMatchObject({
+    await expect(executor.place(limitIntent(), account)).rejects.toMatchObject({
       code: 'rejected',
       message: expect.stringContaining('longbridge-order-rejected: no buying power'),
     });
@@ -220,7 +237,7 @@ describe('下单', () => {
       type: 'market',
       referencePrice: 300,
     } as unknown as OrderIntent;
-    const result = await executor.place(intent, account, CREDENTIALS) as Record<string, unknown>;
+    const result = await executor.place(intent, account) as Record<string, unknown>;
     const submit = calls.find((call) => call.method === 'POST' && call.url.endsWith('/v1/trade/order'))!;
     const body = jsonBody(submit);
     expect(body['order_type']).toBe('MO');
@@ -230,12 +247,12 @@ describe('下单', () => {
 
   it('模拟盘(testnet)带 x-papertrading,路径与实盘相同', async () => {
     const { executor, calls, account } = makeExecutor({}, { account: PAPER });
-    await executor.place(limitIntent(), account, CREDENTIALS);
+    await executor.place(limitIntent(), account);
     expect(calls.every((call) => call.headers['x-papertrading'] === 'true')).toBe(true);
   });
 
   it('凭据缺失时拒绝,并说清两套来源', async () => {
-    const { executor, account } = makeExecutor();
+    const { executor, account } = makeExecutor({}, { credentials: null });
     await expect(executor.place(limitIntent(), account)).rejects.toMatchObject({
       code: 'unauthorized',
       message: MISSING_CREDENTIALS_MESSAGE,
@@ -247,7 +264,7 @@ describe('下单', () => {
       const { executor, account } = makeExecutor({
         'POST /v1/trade/order': () => ({ status, body: 'not-json' }),
       });
-      await expect(executor.place(limitIntent(), account, CREDENTIALS)).rejects.toMatchObject({
+      await expect(executor.place(limitIntent(), account)).rejects.toMatchObject({
         code: expected,
         message: expect.stringContaining(`longbridge-http-${status}`),
       });
@@ -256,7 +273,7 @@ describe('下单', () => {
 
   it('标的写法不合法时在发请求前拒绝', async () => {
     const { executor, calls, account } = makeExecutor();
-    await expect(executor.place(limitIntent({ instrumentId: '700' }), account, CREDENTIALS))
+    await expect(executor.place(limitIntent({ instrumentId: '700' }), account))
       .rejects.toThrow(/代码\.市场/);
     expect(calls).toHaveLength(0);
   });
@@ -286,7 +303,7 @@ describe('查单', () => {
       venueOrderId: BIG_ORDER_ID,
       createdAt: NOW,
     };
-    const status = await executor.orderStatus!(account, order, CREDENTIALS);
+    const status = await executor.orderStatus!(account, order);
     expect(status).toEqual({
       status: 'partial',
       filledQty: 40,
@@ -311,7 +328,7 @@ describe('账户快照', () => {
 
   it('现金取主币种(HKD),持仓用 last_done 作标记价', async () => {
     const { executor, account } = makeExecutor();
-    const snapshot = await executor.snapshot!(account, CREDENTIALS);
+    const snapshot = await executor.snapshot!(account);
     expect(snapshot.cash).toBe(1000.5);
     expect(snapshot.equity).toBe(2000);
     expect(snapshot.positions).toEqual([{
@@ -330,7 +347,7 @@ describe('账户快照', () => {
         body: JSON.stringify({ code: 401, message: 'quote permission required' }),
       }),
     });
-    const snapshot = await executor.snapshot!(account, CREDENTIALS);
+    const snapshot = await executor.snapshot!(account);
     expect(snapshot.positions[0]).toMatchObject({ markPrice: 300, notional: 30_000 });
   });
 });
@@ -366,7 +383,7 @@ describe('挂单与撤单', () => {
         body: JSON.stringify({ code: 0, data: { orders: today } }),
       }),
     });
-    const rows = await executor.openOrders!(account, CREDENTIALS) as Record<string, unknown>[];
+    const rows = await executor.openOrders!(account) as Record<string, unknown>[];
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
       clientOrderId: 'co-1',
@@ -387,7 +404,7 @@ describe('挂单与撤单', () => {
         body: JSON.stringify({ code: 0, data: { orders: today } }),
       }),
     });
-    expect(await executor.cancel!(account, 'co-1', CREDENTIALS)).toBe(true);
+    expect(await executor.cancel!(account, 'co-1')).toBe(true);
     const remove = calls.find((call) => call.method === 'DELETE')!;
     expect(new URL(remove.url).searchParams.get('order_id')).toBe('1');
   });
@@ -399,7 +416,7 @@ describe('挂单与撤单', () => {
         body: JSON.stringify({ code: 0, data: { orders: today } }),
       }),
     });
-    expect(await executor.cancel!(account, 'co-unknown', CREDENTIALS)).toBe(false);
+    expect(await executor.cancel!(account, 'co-unknown')).toBe(false);
     expect(calls.some((call) => call.method === 'DELETE')).toBe(false);
   });
 });
@@ -407,7 +424,7 @@ describe('挂单与撤单', () => {
 describe('对账与探测', () => {
   it('能读账户即 connected;权限错误单独归类', async () => {
     const ok = makeExecutor();
-    expect(await ok.executor.probe!(ok.account, CREDENTIALS)).toEqual({ state: 'connected' });
+    expect(await ok.executor.probe!(ok.account)).toEqual({ state: 'connected' });
 
     const denied = makeExecutor({
       'GET /v1/asset/account': () => ({
@@ -415,7 +432,7 @@ describe('对账与探测', () => {
         body: JSON.stringify({ code: 401, message: 'unauthorized token' }),
       }),
     });
-    const result = await denied.executor.probe!(denied.account, CREDENTIALS);
+    const result = await denied.executor.probe!(denied.account);
     expect(result.state).toBe('unauthorized');
   });
 
@@ -423,7 +440,7 @@ describe('对账与探测', () => {
     const { executor, account } = makeExecutor({
       'GET /v1/asset/account': () => ({ status: 500, body: 'boom' }),
     });
-    const result = await executor.reconcile!(account, CREDENTIALS);
+    const result = await executor.reconcile!(account);
     expect(result.ok).toBe(false);
     expect(result.message).toContain('longbridge-http-500');
   });

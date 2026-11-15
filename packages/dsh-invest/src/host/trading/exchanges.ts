@@ -119,11 +119,6 @@ function validate(
   for (const [key, value] of Object.entries(input.credentials)) {
     if (typeof value === 'string' && value.trim() !== '') credentials[key] = value.trim();
   }
-  for (const field of adapter.credentialFields) {
-    if (field.required === true && (credentials[field.key] ?? '') === '') {
-      throw new ExchangeError('bad-args', `${adapter.id} requires ${field.key}`);
-    }
-  }
   const label = (input.label ?? '').trim();
   const proxy = input.proxy ?? { mode: 'global' as const, url: '' };
   if (proxy.mode === 'custom' && !isHttpUrl(proxy.url.trim())) {
@@ -205,10 +200,22 @@ export function createExchangeService(options: ExchangeServiceOptions): Exchange
         throw new ExchangeError('exchange-unknown', `exchange '${raw.exchange}' is not registered`);
       }
       const input = validate(adapter, raw);
+      /*
+       * 环境变量是默认值：用户可以不填 Key 直接连接（启动环境 / `.env` 里已有），
+       * 表单里填的值优先。探针、落盘、派生账户都用合并后的这一份。
+       */
+      const ambient = await adapter.credentials?.read({ id: `probe-${input.mode}`, mode: input.mode })
+        .catch(() => undefined);
+      const credentials: Record<string, string> = { ...(ambient ?? {}), ...input.credentials };
+      for (const field of adapter.credentialFields) {
+        if (field.required === true && (credentials[field.key] ?? '') === '') {
+          throw new ExchangeError('bad-args', `${adapter.id} requires ${field.key}`);
+        }
+      }
       const { store, settings } = await readSettings();
       const proxy = proxyOf(settings, input.proxy);
       const fetch = await egressFor(input.proxy, settings);
-      const probe = await adapter.probe({ mode: input.mode, credentials: input.credentials, fetch, proxy, now });
+      const probe = await adapter.probe({ mode: input.mode, credentials, fetch, proxy, now });
       const capabilities = mergeCapabilities(adapter.capabilities, probe.capabilities);
       /*
        * 只看行情的 Key 是合法用法:行情端点是公开的,不需要账户权限。所以只要**任意
@@ -223,7 +230,7 @@ export function createExchangeService(options: ExchangeServiceOptions): Exchange
       }
 
       const id = connectionIdOf(adapter.id, input.mode);
-      const hint = credentialHintOf(adapter, input.credentials);
+      const hint = credentialHintOf(adapter, credentials);
       const cards = adapter.cards({
         connectionId: id,
         label: input.label,
@@ -261,9 +268,9 @@ export function createExchangeService(options: ExchangeServiceOptions): Exchange
       const created: string[] = [];
       let revision = (await options.runtime.accounts.read()).revision;
       try {
-        await options.runtime.writeExchangeSecret(id, input.credentials);
+        await adapter.credentials?.write({ id, mode: input.mode }, credentials);
         for (const spec of cards.accounts) {
-          const result = await createManagedAccount(connection, spec, input.credentials, revision);
+          const result = await createManagedAccount(connection, spec, credentials, revision);
           revision = result.revision;
           created.push(result.id);
         }
@@ -273,7 +280,9 @@ export function createExchangeService(options: ExchangeServiceOptions): Exchange
         for (const accountId of created) {
           await options.runtime.removeAccount(accountId).catch(() => undefined);
         }
-        await options.runtime.removeExchangeSecret(id).catch(() => undefined);
+        if (adapter.credentials !== undefined) {
+          await adapter.credentials.remove({ id, mode: input.mode }).catch(() => undefined);
+        }
         throw error;
       }
     },
@@ -286,14 +295,16 @@ export function createExchangeService(options: ExchangeServiceOptions): Exchange
       if (adapter === undefined) {
         throw new ExchangeError('exchange-unavailable', `exchange adapter '${connection.exchangeId}' is not registered`);
       }
-      const secret = await options.runtime.readExchangeSecret(connection.id);
-      if (secret === undefined || Object.values(secret).every((value) => value === '')) {
+      const secret = await adapter.credentials?.read({ id: connection.id, mode: connection.mode });
+      if (secret === undefined && adapter.credentialFields.some((field) => field.required === true)) {
         throw new ExchangeError('exchange-secret-missing', 'connection credentials are missing');
       }
+      // 不需要 Key 的交易所没有 secret；探针照样要能跑（空对象 = 没有可用的字段）。
+      const credentials = secret ?? {};
       const fetch = await egressFor(connection.proxy, settings);
       const probe = await adapter.probe({
         mode: connection.mode,
-        credentials: secret,
+        credentials,
         fetch,
         proxy: proxyOf(settings, connection.proxy),
         now,
@@ -317,7 +328,7 @@ export function createExchangeService(options: ExchangeServiceOptions): Exchange
         const accountId = accountIdOf(connection.id, spec.market);
         const existing = accounts.items.find((account) => account.id === accountId);
         if (existing === undefined) {
-          const result = await createManagedAccount(updated, spec, secret, revision);
+          const result = await createManagedAccount(updated, spec, credentials, revision);
           revision = result.revision;
           if (!updated.accountIds.includes(result.id)) {
             const index = nextConnections.findIndex((item) => item.id === connection.id);
@@ -369,7 +380,10 @@ export function createExchangeService(options: ExchangeServiceOptions): Exchange
         // 有运行中的 Run/持仓时 removeAccount 会抛;连接与卡都不动,用户先处理仓位。
         await options.runtime.removeAccount(accountId);
       }
-      await options.runtime.removeExchangeSecret(connection.id);
+      const adapter = options.exchanges.get(connection.exchangeId);
+      if (adapter?.credentials !== undefined) {
+        await adapter.credentials.remove({ id: connection.id, mode: connection.mode }).catch(() => undefined);
+      }
       const nextConnections = settings.exchanges.filter((item) => item.id !== connection.id);
       const nextSources = settings.exchangeSources.filter((source) => source.connectionId !== connection.id);
       await writeCards(store, settings, nextConnections, nextSources);

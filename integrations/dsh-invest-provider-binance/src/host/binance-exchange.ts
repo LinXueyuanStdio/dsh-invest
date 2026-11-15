@@ -9,6 +9,7 @@
  */
 
 import type {
+  CredentialStoreFactory,
   EgressFetch,
   ExchangeAccountSpec,
   ExchangeAdapter,
@@ -25,6 +26,8 @@ import type {
   Venue,
 } from 'dsh-invest';
 import { binanceFuturesVenue, binanceVenue } from './venue.ts';
+import { SPOT_PREFIXES } from './binance-spot.ts';
+import { binanceCredentials } from './binance-credentials.ts';
 import { createBinanceRest, type BinanceFetch } from './binance-rest.ts';
 import { binanceExecutorIds } from '../shared/descriptor.ts';
 
@@ -54,8 +57,8 @@ export const BINANCE_CAPABILITY_CATALOG: readonly ExchangeCapabilityDescriptor[]
 
 /** 凭据字段。 */
 export const BINANCE_CREDENTIAL_FIELDS: readonly ExchangeCredentialField[] = [
-  { key: 'apiKey', label: 'API Key', required: true },
-  { key: 'apiSecret', label: 'API Secret', secret: true, required: true },
+  { key: 'apiKey', label: 'API Key', required: true, env: `${SPOT_PREFIXES.live}_API_KEY` },
+  { key: 'apiSecret', label: 'API Secret', secret: true, required: true, env: `${SPOT_PREFIXES.live}_API_SECRET` },
 ];
 
 /** 生产环境里 Binance 的四个 origin。 */
@@ -283,7 +286,7 @@ function available(capabilities: readonly ExchangeCapabilitySettings[], id: stri
 }
 
 /** 造一个内置 Binance 适配器。 */
-export function createBinanceExchange(): ExchangeAdapter {
+export function createBinanceExchange(options: { readonly credentialStore?: CredentialStoreFactory } = {}): ExchangeAdapter {
   return {
     id: 'binance',
     label: 'Binance',
@@ -293,6 +296,9 @@ export function createBinanceExchange(): ExchangeAdapter {
     // 所以这里不会出现 `paper:binance:coinm`。
     executorIds: binanceExecutorIds(),
     credentialFields: BINANCE_CREDENTIAL_FIELDS,
+    ...(options.credentialStore === undefined
+      ? {}
+      : { credentials: binanceCredentials(options.credentialStore, SPOT_PREFIXES) }),
     capabilities: BINANCE_CAPABILITY_CATALOG,
 
     probe(input) {

@@ -222,7 +222,8 @@ export async function openExchangeTab(page: Page): Promise<Locator> {
     await page.locator('.dsh-invest-chart-settings').click({ timeout: 8000 });
     await expect(dialog).toBeVisible({ timeout: 20_000 });
   }
-  const tab = dialog.getByRole('tab', { name: /交易所|Exchanges/i }).first();
+  // 交易所连接并进了「提供商配置」页；连接表单仍在同一页的下半部分。
+  const tab = dialog.getByRole('tab', { name: /提供商配置|Provider settings|Providers/i }).first();
   await expect(tab).toBeVisible({ timeout: 20_000 });
   await tab.click();
   await expect(panel).toBeVisible({ timeout: 20_000 });
@@ -240,6 +241,31 @@ export async function openExchangeTab(page: Page): Promise<Locator> {
   }
   await expect(form).toBeVisible({ timeout: 30_000 });
   return panel;
+}
+
+/**
+ * 打开「设置 → 提供商配置」。
+ *
+ * provider 配置是异步从宿主读的（`/dsh-invest/provider-config`），所以等的是列表
+ * 出现，而不是点完 tab 就断言。
+ * @param page - Playwright 页面。
+ * @returns 配置列表容器。
+ */
+export async function openProviderSettings(page: Page): Promise<Locator> {
+  const list = page.getByTestId('provider-config');
+  if (await list.isVisible().catch(() => false)) return list;
+
+  await openChart(page);
+  const dialog = page.locator('.dsh-invest-dialog');
+  if (!(await dialog.isVisible().catch(() => false))) {
+    await page.locator('.dsh-invest-chart-settings').click({ timeout: 8000 });
+    await expect(dialog).toBeVisible({ timeout: 20_000 });
+  }
+  const tab = dialog.getByRole('tab', { name: /提供商配置|Provider settings|Providers/i }).first();
+  await expect(tab).toBeVisible({ timeout: 20_000 });
+  await tab.click();
+  await expect(list).toBeVisible({ timeout: 20_000 });
+  return list;
 }
 
 /** 关闭设置对话框，回到图表。 */

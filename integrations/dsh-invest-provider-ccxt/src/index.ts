@@ -18,9 +18,15 @@
  * @module dsh-invest-provider-ccxt
  */
 
-import type { InvestHostCtx, VenueHandle } from 'dsh-invest';
+import type {
+  InvestHostCtx,
+  ProviderConfigBackend,
+  ProviderConfigField,
+  VenueHandle,
+} from 'dsh-invest';
 import { discoverExchanges, type ExchangeListLoader } from './host/discovery.ts';
 import { ccxtVenue } from './host/venue.ts';
+import type { CredentialStoreFactory } from './host/exchange.ts';
 import { ccxtLongTailManifests, ccxtManifests } from './shared/manifest.ts';
 import { PLUGIN_NAME, SOURCES, type CcxtSource } from './shared/descriptor.ts';
 import type { CtxLike } from './shared/context.ts';
@@ -42,6 +48,82 @@ export interface CcxtApplyOptions {
   readonly loadExchanges?: ExchangeListLoader;
   /** 诊断出口;缺省 `console.warn`。 */
   readonly warn?: (message: string) => void;
+}
+
+/**
+ * provider 配置的注册器：curated 五个同步注册，发现回来的长尾在之后补注册。
+ *
+ * 这几百个交易所的配置卡**不在界面里一次画出来**：宿主只投影「已配置」的，
+ * 未配置的从一个可搜索的 provider 选择器里选；保存仍是环境变量语义，写进官方
+ * 凭据域，覆盖启动环境。
+ *
+ * @param ctx - 宿主 context。
+ * @param warn - 诊断出口。
+ * @returns 注册一个交易所配置的函数；旧核心/替身宿主没有配置面时是空操作。
+ */
+function registerProviderConfigs(
+  ctx: InvestHostCtx & CtxLike,
+  warn: (message: string) => void,
+): (exchangeId: string, label?: string) => void {
+  // 旧核心/替身宿主没有这两个面：跳过，行情与交易照常。
+  if (typeof ctx.invest.provideProviderConfig !== 'function' || ctx.invest.credentials === undefined) {
+    return () => {};
+  }
+  const seam = ctx.invest.credentials;
+  const registered = new Set<string>();
+
+  return (exchangeId: string, label?: string) => {
+    const id = `ccxt-${exchangeId}`;
+    if (registered.has(id)) return;
+    registered.add(id);
+    const prefix = exchangeId.toUpperCase().replace(/[^A-Z0-9]+/g, '_');
+    const fields: ProviderConfigField[] = [
+      {
+        key: 'apiKey',
+        label: { zh: 'API Key', en: 'API Key' },
+        kind: 'secret',
+        env: `${prefix}_API_KEY`,
+      },
+      {
+        key: 'apiSecret',
+        label: { zh: 'API Secret', en: 'API Secret' },
+        kind: 'secret',
+        env: `${prefix}_API_SECRET`,
+      },
+    ];
+    const backend: ProviderConfigBackend = {
+      id,
+      label: { zh: `CCXT · ${label ?? exchangeId}`, en: `CCXT · ${label ?? exchangeId}` },
+      description: {
+        zh: '全局 API Key：保存后写入 DSH 官方凭据域，优先于启动环境；连接/账户仍可按账户覆盖。',
+        en: 'Global API key: saved into the official DSH credential store, overriding the launch environment; a connection/account can still override it.',
+      },
+      plugin: PLUGIN_NAME,
+      fields,
+      async read() {
+        const [apiKey, apiSecret] = await Promise.all(fields.map((field) => seam.resolve(field.env!)));
+        return { apiKey: apiKey?.value ?? '', apiSecret: apiSecret?.value ?? '' };
+      },
+      async write(values) {
+        for (const field of fields) {
+          const value = values[field.key];
+          if (typeof value !== 'string') continue;
+          const text = value.trim();
+          // 留空 = 不改；要删除请走「连接」或直接编辑凭据文件。
+          if (text === '') continue;
+          await seam.set(field.env!, text);
+        }
+        const [apiKey, apiSecret] = await Promise.all(fields.map((field) => seam.resolve(field.env!)));
+        return { apiKey: apiKey?.value ?? '', apiSecret: apiSecret?.value ?? '' };
+      },
+    };
+    try {
+      ctx.effect(() => ctx.invest.provideProviderConfig(backend), `ccxt:config:${id}`);
+    } catch (error) {
+      registered.delete(id);
+      warn(`${PLUGIN_NAME} 配置 ${backend.id} 未注册:${describeError(error)}`);
+    }
+  };
 }
 
 /**
@@ -73,12 +155,22 @@ export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOption
    * 注册本身就是一次 `ctx.effect`：注销/失败回滚都归它管，不再有「先注册、
    * 事后补一个卸载守卫」的窗口 —— 那个窗口里抛错会让源活过插件生命周期。
    */
+  /*
+   * 凭据存储由宿主注入（官方凭据域 + 启动环境兜底），provider 只声明字段与地址。
+   * 核心不读这里任何值。
+   */
+  const credentialStore: CredentialStoreFactory | undefined = typeof ctx.invest.credentialStore === 'function'
+    ? (options) => ctx.invest.credentialStore(options)
+    : undefined;
+  const registerProviderConfig = registerProviderConfigs(ctx, warn);
+  for (const source of SOURCES) registerProviderConfig(source.id, source.label);
+
   const curated = new Map<string, VenueHandle>();
   for (const source of SOURCES) {
     let registered: VenueHandle | undefined;
     try {
       ctx.effect(() => {
-        const handle = ctx.invest.provideVenue(ccxtManifests([source])[0]!);
+        const handle = ctx.invest.provideVenue(ccxtManifests([source], undefined, credentialStore)[0]!);
         registered = handle;
         curated.set(source.id, handle);
         return handle;
@@ -104,12 +196,18 @@ export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOption
   void discoverExchanges(options.loadExchanges)
     .then((infos) => {
       if (disposed) return;
+      /*
+       * 几百个交易所也都要能在 provider 设置里配置：发现完成后逐个补注册。
+       * curated 已注册过的由注册器自己去重；界面只画「已配置」的卡片，所以
+       * 数量不会变成一次性渲染几百张卡。
+       */
+      for (const info of infos) registerProviderConfig(info.id);
       const byId = new Map(infos.map((info) => [info.id, info]));
       // curated 的 execution 切面用真实发现信息补上（apiUrl/requiredCredentials 不再手写）。
       for (const [id, handle] of curated) {
         const info = byId.get(id);
         if (info === undefined) continue;
-        const replacement = ccxtManifests(SOURCES.filter((source) => source.id === id), byId)[0];
+        const replacement = ccxtManifests(SOURCES.filter((source) => source.id === id), byId, credentialStore)[0];
         if (replacement === undefined) continue;
         try {
           handle.replace(replacement);
@@ -118,7 +216,7 @@ export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOption
         }
       }
       // 长尾按市场身份逐个过滤：settle 未知 / future / option 跳过，一个都不剩才整条不注册（见共享 manifest）。
-      const manifests = ccxtLongTailManifests(infos);
+      const manifests = ccxtLongTailManifests(infos, credentialStore);
       for (const manifest of manifests) {
         // 逐条注册（每条各一个 effect）：某个长尾 id 与别的插件撞车时，只让那一条
         // 缺席；失败的那条不留下半条注册。

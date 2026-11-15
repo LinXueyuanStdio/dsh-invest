@@ -8,7 +8,7 @@
  * @module tests/host/trading/exchanges
  */
 
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -19,12 +19,34 @@ import { createTestRuntime } from './test-runtime.ts';
 import { createSettingsStore, type SettingsStore } from '../../../src/host/settings/store.ts';
 import type { EgressFetch } from '../../../src/host/feed/egress.ts';
 import type { ExchangeCapabilitySettings } from '../../../src/shared/settings.ts';
+import type { ProviderCredentials } from '../../../src/host/trading/credentials.ts';
 
 let root = '';
 let runtime: TradingRuntime;
 let store: SettingsStore;
 let available: { spotData: boolean; perpData: boolean; spotAccount: boolean; perpAccount: boolean };
 let spotReadOnly: boolean;
+/** 假适配器自己的凭据记录：键是连接 id。核心不碰它。 */
+const fakeSecrets = new Map<string, Record<string, string>>();
+
+/** 与真实 provider 同形的凭据面（内存版）。 */
+function memoryCredentials(): ProviderCredentials {
+  return {
+    async read(target) {
+      const values = fakeSecrets.get(target.id);
+      return values === undefined ? undefined : { ...values };
+    },
+    async write(target, values) {
+      const incoming = Object.fromEntries(
+        Object.entries(values).filter(([, value]) => typeof value === 'string' && value.trim() !== ''),
+      );
+      fakeSecrets.set(target.id, { ...fakeSecrets.get(target.id), ...incoming });
+    },
+    async remove(target) {
+      fakeSecrets.delete(target.id);
+    },
+  };
+}
 
 /** 一个不碰网络的替身出站面。 */
 const noopFetch: EgressFetch = async () => ({
@@ -45,6 +67,7 @@ function fakeAdapter(): ExchangeAdapter {
       { key: 'apiKey', label: 'API Key', required: true },
       { key: 'apiSecret', label: 'API Secret', secret: true, required: true },
     ],
+    credentials: memoryCredentials(),
     capabilities: [
       { id: 'spot-data', label: 'Spot data', kind: 'data', market: 'spot' },
       { id: 'perp-data', label: 'Perp data', kind: 'data', market: 'perp' },
@@ -113,6 +136,7 @@ function input(extra: Partial<{ exchange: string; mode: 'live' | 'testnet'; apiK
 }
 
 beforeEach(async () => {
+  fakeSecrets.clear();
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-exchanges-'));
   runtime = createTestRuntime({ root, now: () => 1000 });
   store = createSettingsStore({ file: join(root, 'settings.json') });
@@ -144,9 +168,10 @@ describe('createExchangeService', () => {
     const accounts = (await runtime.accounts.read()).items;
     expect(accounts.map((account) => account.id).sort()).toEqual([...connection.accountIds].sort());
     expect(accounts.every((account) => account.connectionId === connection.id)).toBe(true);
-    const secrets = await readFile(join(root, 'credentials.json'), 'utf8');
-    expect(secrets).toContain('SECRET');
-    expect((await stat(join(root, 'credentials.json'))).mode & 0o777).toBe(0o600);
+    // 密钥落在适配器自己的记录里，账户/设置文件里没有它。
+    expect(JSON.stringify([...fakeSecrets.values()])).toContain('SECRET');
+    expect(JSON.stringify(await store.read())).not.toContain('SECRET');
+    expect(JSON.stringify(await runtime.accounts.read())).not.toContain('SECRET');
   });
 
   it('只看行情的适配器结果仍可连接:只有数据源卡', async () => {
@@ -164,6 +189,22 @@ describe('createExchangeService', () => {
     expect((failure as Error).message).toContain('都不可用');
     expect((await store.read()).exchanges).toHaveLength(0);
     expect((await runtime.accounts.read()).items).toHaveLength(0);
+  });
+
+  it('不填 Key 时用适配器凭据面的环境默认值', async () => {
+    const registry = createExchangeRegistry();
+    const adapter = fakeAdapter();
+    registry.register({
+      ...adapter,
+      credentials: {
+        async read() { return { apiKey: 'ENV-KEY', apiSecret: 'ENV-SECRET' }; },
+        async write() {},
+        async remove() {},
+      },
+    });
+    const created = await service(registry, false).create({ exchange: 'fake', mode: 'live', credentials: {} });
+    expect(created.id).toContain('fake-live');
+    expect(JSON.stringify(await runtime.accounts.read())).not.toContain('ENV-SECRET');
   });
 
   it('必填凭据缺失时拒绝;未知适配器也拒绝', async () => {
@@ -202,7 +243,7 @@ describe('createExchangeService', () => {
     expect((await store.read()).exchanges).toHaveLength(0);
     expect((await store.read()).exchangeSources).toHaveLength(0);
     expect((await runtime.accounts.read()).items).toHaveLength(0);
-    expect(await readFile(join(root, 'credentials.json'), 'utf8')).not.toContain('SECRET');
+    expect(fakeSecrets.size).toBe(0);
     await expect(service().refresh(created.id)).rejects.toMatchObject({ code: 'exchange-not-found' });
   });
 });

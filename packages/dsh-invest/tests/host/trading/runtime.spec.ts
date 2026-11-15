@@ -1383,7 +1383,7 @@ describe('trading runtime', () => {
       async snapshot() { return { cash, positions: [] }; },
       async place() { return { resting: true }; },
       async cancel() { return true; },
-      watch(_account, _credentials, onEvent) {
+      watch(_account, onEvent) {
         listeners.push(onEvent);
         return () => { listeners.length = 0; };
       },

@@ -11,7 +11,10 @@
  */
 
 import type {
+  CredentialStoreFactory,
   DetailFacet,
+  ProviderConfigBackend,
+  ProviderConfigField,
   DetailPorts,
   EgressFetch,
   ExecutorScope,
@@ -21,6 +24,7 @@ import type {
 } from 'dsh-invest';
 import { longbridgeDetailProvider } from './host/detail.ts';
 import { createLongbridgeExchange, LONGBRIDGE_CREDENTIAL_FIELDS } from './host/exchange.ts';
+import { longbridgeCredentials } from './host/credentials.ts';
 import { createLongbridgeExecutor } from './host/executor.ts';
 import type { LongbridgeFetch } from './host/rest.ts';
 import { EXECUTOR_ID, PLUGIN_NAME, SOURCE_ID } from './shared/descriptor.ts';
@@ -80,14 +84,81 @@ function fetchOf(scope: ExecutorScope): (account: TradingAccount) => Promise<Lon
  * @param ctx - 宿主插件 context。
  */
 export function apply(ctx: InvestHostCtx & CtxLike): void {
+  registerProviderConfigs(ctx);
   if (typeof ctx.effect !== 'function' || ctx.invest === undefined) {
     console.warn('[dsh-invest-provider-longbridge] ctx.invest 不可用,行情源未注册');
   } else {
     registerVenueEffect(
       ctx,
       'longbridge:venues',
-      () => ctx.invest.provideVenues(longbridgeManifests({}, longbridgeExecutionFacet(), longbridgeDetailFacet())),
+      () => {
+        const credentialStore: CredentialStoreFactory | undefined = typeof ctx.invest.credentialStore === 'function'
+          ? (options) => ctx.invest.credentialStore(options)
+          : undefined;
+        return ctx.invest.provideVenues(
+          longbridgeManifests(
+            { credentials: () => ctx.invest.credentials },
+            longbridgeExecutionFacet(credentialStore),
+            longbridgeDetailFacet(() => ctx.invest.credentials),
+          ),
+        );
+      },
     );
+  }
+}
+
+/**
+ * 全局 OpenAPI 凭据的 provider 配置。
+ * @param ctx - 宿主 context。
+ */
+function registerProviderConfigs(ctx: InvestHostCtx & CtxLike): void {
+  if (ctx.invest === undefined || typeof ctx.invest.provideProviderConfig !== 'function'
+    || ctx.invest.credentials === undefined) return;
+  const seam = ctx.invest.credentials;
+  const fields: ProviderConfigField[] = LONGBRIDGE_CREDENTIAL_FIELDS.map((field) => ({
+    key: field.key,
+    label: { zh: field.label, en: field.label },
+    kind: 'secret',
+    required: field.required,
+    ...(field.env === undefined ? {} : { env: field.env }),
+  }));
+  const backend: ProviderConfigBackend = {
+    id: 'longbridge',
+    label: { zh: '长桥 OpenAPI', en: 'Longbridge OpenAPI' },
+    description: {
+      zh: 'App Key / Secret / Access Token 写进 DSH 官方凭据域；连接仍可按账户覆盖。',
+      en: 'App Key / Secret / Access Token saved into the official DSH credential store; a connection can still override them.',
+    },
+    plugin: PLUGIN_NAME,
+    fields,
+    async read() {
+      const values: Record<string, string> = {};
+      for (const field of fields) {
+        if (field.env === undefined) continue;
+        const resolved = await seam.resolve(field.env);
+        values[field.key] = resolved?.value ?? '';
+      }
+      return values;
+    },
+    async write(values) {
+      for (const field of fields) {
+        const value = values[field.key];
+        if (typeof value !== 'string' || value.trim() === '' || field.env === undefined) continue;
+        await seam.set(field.env, value.trim());
+      }
+      const result: Record<string, string> = {};
+      for (const field of fields) {
+        if (field.env === undefined) continue;
+        const resolved = await seam.resolve(field.env);
+        result[field.key] = resolved?.value ?? '';
+      }
+      return result;
+    },
+  };
+  try {
+    ctx.effect(() => ctx.invest.provideProviderConfig(backend), 'longbridge:config');
+  } catch (error) {
+    console.warn(`[dsh-invest-provider-longbridge] provider 配置未注册:${String(error)}`);
   }
 }
 
@@ -108,7 +179,9 @@ export function apply(ctx: InvestHostCtx & CtxLike): void {
  * adapter/executor 的投影缺陷。
  * @returns 执行切面。
  */
-export function longbridgeExecutionFacet(): ExecutionFacet {
+export function longbridgeExecutionFacet(
+  credentialStore?: CredentialStoreFactory,
+): ExecutionFacet {
   return {
     caps: {
       modes: ['testnet', 'live'],
@@ -116,10 +189,16 @@ export function longbridgeExecutionFacet(): ExecutionFacet {
       methods: ['createOrder', 'cancelOrder', 'fetchBalance', 'fetchPositions'],
     },
     credential: LONGBRIDGE_CREDENTIAL_FIELDS,
-    adapter: createLongbridgeExchange(),
+    adapter: createLongbridgeExchange(credentialStore === undefined ? {} : { credentialStore }),
     create(mode, scope) {
       return {
-        ...createLongbridgeExecutor({ fetchOf: fetchOf(scope), now: scope.now }),
+        ...createLongbridgeExecutor({
+          fetchOf: fetchOf(scope),
+          now: scope.now,
+          ...(credentialStore === undefined
+            ? {}
+            : { credentials: longbridgeCredentials(credentialStore) }),
+        }),
         id: `${mode}:${SOURCE_ID}:stock`,
         mode,
         modes: [mode],
@@ -136,8 +215,10 @@ export function longbridgeExecutionFacet(): ExecutionFacet {
  * 详情静默退回环境变量。
  * @returns 详情切面。
  */
-export function longbridgeDetailFacet(): DetailFacet {
-  const provider = longbridgeDetailProvider();
+export function longbridgeDetailFacet(
+  credentials?: () => import('dsh-invest').CredentialSeam | undefined,
+): DetailFacet {
+  const provider = longbridgeDetailProvider(credentials === undefined ? {} : { credentials });
   const shim = (port: DetailPorts) => ({
     ...port,
     now: Date.now,

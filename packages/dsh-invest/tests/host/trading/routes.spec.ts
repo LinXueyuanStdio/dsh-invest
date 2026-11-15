@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -58,6 +58,7 @@ async function call(route: string, options: { method?: string; body?: unknown; r
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-routes-'));
+  simSecrets.clear();
   runtime = createTestRuntime({ root, now: () => 1000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
 });
 
@@ -156,17 +157,35 @@ function registerSimcred(): () => void {
     id: 'simcred',
     modes: ['testnet'],
     credentialFields: simcredFields,
+    credentials: simCredentialStore(),
     async place() { return { ok: true }; },
   });
 }
 
-/** 读 `credentials.json`；文件不存在（从未写入密钥）返回 undefined。 */
-async function readSecrets(): Promise<Record<string, any> | undefined> {
-  try {
-    return JSON.parse(await readFile(join(root, 'credentials.json'), 'utf8')) as Record<string, any>;
-  } catch {
-    return undefined;
-  }
+/** 执行器自己存的凭据；核心不再有 credentials.json。 */
+const simSecrets = new Map<string, Record<string, string>>();
+
+function simCredentialStore(): import('../../../src/host/trading/credentials.ts').ProviderCredentials {
+  return {
+    async read(target) {
+      const values = simSecrets.get(target.id);
+      return values === undefined ? undefined : { ...values };
+    },
+    async write(target, values) {
+      const incoming = Object.fromEntries(
+        Object.entries(values).filter(([, value]) => typeof value === 'string' && value.trim() !== ''),
+      );
+      simSecrets.set(target.id, { ...simSecrets.get(target.id), ...incoming });
+    },
+    async remove(target) {
+      simSecrets.delete(target.id);
+    },
+  };
+}
+
+/** 读仿真凭据；没有写入时 undefined。 */
+function readSecrets(): Record<string, string> | undefined {
+  return simSecrets.get('a1');
 }
 
 describe('trading routes', () => {
@@ -577,7 +596,7 @@ describe('trading routes', () => {
     }
   });
 
-  it('stores account credentials outside state and on disk with mode 0600', async () => {
+  it('stores account credentials through the provider, not in state files', async () => {
     const dispose = registerSimcred();
     try {
       await expect(call('/trading/accounts', {
@@ -596,11 +615,9 @@ describe('trading routes', () => {
       // 账户集合文件同样只放配置。
       expect(await readFile(join(root, 'accounts.json'), 'utf8')).not.toContain('super-secret');
 
-      const file = join(root, 'credentials.json');
-      expect((await stat(file)).mode & 0o777).toBe(0o600);
-      const text = await readFile(file, 'utf8');
-      expect(text).toContain('super-secret');
-      expect(JSON.parse(text).accounts.a1.testnet).toEqual({ apiKey: 'key-value', apiSecret: 'super-secret' });
+      // 密钥在 provider 自己的存储里；核心没有 credentials.json。
+      expect(readSecrets()).toEqual({ apiKey: 'key-value', apiSecret: 'super-secret' });
+      await expect(readFile(join(root, 'credentials.json'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
     } finally {
       dispose();
     }
@@ -621,36 +638,43 @@ describe('trading routes', () => {
         method: 'PATCH',
         body: { label: 'Rotated', baseRevision: 1, credentials: { apiKey: 'new-key', apiSecret: 'new-secret' } },
       })).resolves.toMatchObject({ status: 200 });
-      expect((await readSecrets())?.accounts['a1']?.['testnet'])
-        .toEqual({ apiKey: 'new-key', apiSecret: 'new-secret' });
+      expect(readSecrets()).toEqual({ apiKey: 'new-key', apiSecret: 'new-secret' });
 
       // 省略 credentials 只改配置，不碰密钥。
       await expect(call('/trading/accounts/a1', {
         method: 'PATCH',
         body: { label: 'Renamed', baseRevision: 2 },
       })).resolves.toMatchObject({ status: 200, body: { value: { label: 'Renamed' } } });
-      expect((await readSecrets())?.accounts['a1']?.['testnet'])
-        .toEqual({ apiKey: 'new-key', apiSecret: 'new-secret' });
+      expect(readSecrets()).toEqual({ apiKey: 'new-key', apiSecret: 'new-secret' });
 
-      // 空字符串 = 保留原值（SecretStore.set 的合并语义）。
+      // 空字符串 = 保留原值（provider 存储的合并语义）。
       await expect(call('/trading/accounts/a1', {
         method: 'PATCH',
         body: { label: 'Renamed', baseRevision: 3, credentials: { apiKey: '', apiSecret: '' } },
       })).resolves.toMatchObject({ status: 200 });
-      expect((await readSecrets())?.accounts['a1']?.['testnet'])
-        .toEqual({ apiKey: 'new-key', apiSecret: 'new-secret' });
+      expect(readSecrets()).toEqual({ apiKey: 'new-key', apiSecret: 'new-secret' });
     } finally {
       dispose();
     }
   });
 
   it('removes account credentials when the account is deleted', async () => {
-    await seedAccount({}, { apiKey: 'key-value', apiSecret: 'super-secret' });
-    expect(await readFile(join(root, 'credentials.json'), 'utf8')).toContain('super-secret');
+    const dispose = registerSimcred();
+    try {
+      await expect(call('/trading/accounts', {
+        method: 'POST',
+        body: {
+          ...account, executorId: 'simcred', mode: 'testnet', baseRevision: 0,
+          credentials: { apiKey: 'key-value', apiSecret: 'super-secret' },
+        },
+      })).resolves.toMatchObject({ status: 200 });
+      expect(readSecrets()).toEqual({ apiKey: 'key-value', apiSecret: 'super-secret' });
 
-    await expect(call('/trading/accounts/a1', { method: 'DELETE' })).resolves.toMatchObject({ status: 200 });
-    expect((await readSecrets())?.accounts['a1']).toBeUndefined();
-    expect(await readFile(join(root, 'credentials.json'), 'utf8')).not.toContain('super-secret');
+      await expect(call('/trading/accounts/a1', { method: 'DELETE' })).resolves.toMatchObject({ status: 200 });
+      expect(readSecrets()).toBeUndefined();
+    } finally {
+      dispose();
+    }
   });
 
   it('ignores non-string credential values', async () => {
@@ -661,21 +685,21 @@ describe('trading routes', () => {
         method: 'POST',
         body: { ...account, executorId: 'simcred', mode: 'testnet', baseRevision: 0, credentials: ['apiKey'] },
       })).resolves.toMatchObject({ status: 200 });
-      expect(await readSecrets()).toBeUndefined();
+      expect(readSecrets()).toBeUndefined();
 
       // 全是非字符串值：同样被忽略。
       await expect(call('/trading/accounts/a1', {
         method: 'PATCH',
         body: { label: 'Numeric', baseRevision: 1, credentials: { apiKey: 1, apiSecret: 2 } },
       })).resolves.toMatchObject({ status: 200 });
-      expect(await readSecrets()).toBeUndefined();
+      expect(readSecrets()).toBeUndefined();
 
       // 混合值：只留下字符串项，其余静默丢弃。
       await expect(call('/trading/accounts/a1', {
         method: 'PATCH',
         body: { label: 'Mixed', baseRevision: 2, credentials: { apiKey: 'kept-key', apiSecret: 3 } },
       })).resolves.toMatchObject({ status: 200 });
-      expect((await readSecrets())?.accounts['a1']?.['testnet']).toEqual({ apiKey: 'kept-key' });
+      expect(readSecrets()).toEqual({ apiKey: 'kept-key' });
     } finally {
       dispose();
     }

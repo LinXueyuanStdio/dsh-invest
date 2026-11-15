@@ -54,8 +54,9 @@ export interface InvestRuntimeOptions {
   /** 注册表版本;它变了就必须重建 feed(插件可能比第一次取数晚注册)。 */
   readonly venueSignature?: () => string;
   /**
-   * 按工作区根 + venue 解出交易所连接凭据（只有 `requiresApiKey` 的 venue 会调用）。
-   * 不读凭据的部署不传；插件自己回退环境变量。
+   * @deprecated 凭据由 provider 自己解析（`ctx.invest.credentials` / 执行器/适配器的
+   * `credentials`）。这个口子保留给嵌入方与旧测试；生产装配不再实现它，核心不读
+   * 任何 provider 密钥。
    */
   readonly credentialsForExchange?: (root: string, venue: string)
     => Promise<Readonly<Record<string, string>> | undefined>;

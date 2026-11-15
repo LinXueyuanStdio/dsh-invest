@@ -40,6 +40,7 @@ import {
   asRecord,
   baseUrlOf,
   buildSignedRequest,
+  credentialsFromSeam,
   resolveCredentials,
   isRateLimited,
   isUnauthorized,
@@ -69,6 +70,8 @@ export interface LongbridgeDetailOptions {
   /** 网关 origin 覆盖(测试/自建网关)。 */
   readonly baseUrl?: string;
   readonly now?: () => number;
+  /** 宿主凭据接缝；详情没有账户上下文，只能读全局引用。 */
+  readonly credentials?: () => import('dsh-invest').CredentialSeam | undefined;
 }
 
 /** 一次请求的描述。 */
@@ -244,7 +247,10 @@ export function longbridgeDetailProvider(options: LongbridgeDetailOptions = {}):
     parse: (data: unknown) => T | undefined,
   ): Promise<DetailResult<T>> {
     const env = envOf();
-    const credentials = resolveCredentials(ports.credentials, env);
+    const credentials = ports.credentials !== undefined
+      && Object.values(ports.credentials).some((value) => value.trim() !== '')
+      ? resolveCredentials(ports.credentials, env)
+      : (await credentialsFromSeam(options.credentials?.(), env)) ?? resolveCredentials(ports.credentials, env);
     if (credentials === undefined) {
       return { ok: false, code: 'unavailable', message: MISSING_CREDENTIALS_MESSAGE };
     }

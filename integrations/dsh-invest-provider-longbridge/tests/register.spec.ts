@@ -27,6 +27,7 @@ describe('apply', () => {
       egress: async () => {
         throw new Error('not used');
       },
+      credentialStore: () => { throw new Error('paper executor should not read credentials'); },
     });
     expect(executor.id).toBe('testnet:longbridge:stock');
     expect(executor.modes).toEqual(['testnet']);
