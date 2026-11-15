@@ -318,11 +318,11 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
   /*
    * 默认的 canvas margins 是 10% 上下 + 10 根右侧空白。详情卡只有 280–360px 高,
    * 这些留白会变成右轴/底部一圈「不是 K 线网格」的白边:最新一根离右轴很远,
-   * 最低价下方还有一条空带。缩到 2%/2 根,让网格一直铺到轴和底部。
+   * 最低价下方还有一条空带。缩到 0,让网格一直铺到轴和底部。
    * 这是 Vela 的 ChartConfig.margins(设置里的 Canvas → Margins),不是 CSS。
    */
   try {
-    chart.renderer.applyConfig({ margins: { top: 2, bottom: 2, right: 2 } });
+    chart.renderer.applyConfig({ margins: { top: 0, bottom: 0, right: 0 } });
     chart.renderer.set('gridlines', true);
   } catch { /* 旧渲染器没有富配置 */ }
   // 默认带一条 MA20:既是行情图最常见的那条线,也证明指标确实在跑。
