@@ -40,6 +40,22 @@ function fakeInner(rows: readonly FeedBar[] = []) {
 }
 
 describe('shared feed', () => {
+  it('同一 ticker 的不同 market 不共用热窗口', async () => {
+    const seen: Array<string | undefined> = [];
+    const inner = {
+      bars: async (query: FeedQuery) => {
+        seen.push(query.market);
+        return { bars: [{ time: 60_000, open: 1, high: 2, low: 1, close: 1.5 }], asOf: 1_000 };
+      },
+      symbols: async () => ({ symbols: [], asOf: 0 }),
+      venues: [VENUE],
+    } as unknown as HostFeed;
+    const feed = createSharedFeed({ inner, lake: () => undefined, now: () => 70_000 });
+    await feed.bars({ ...QUERY, market: 'spot', from: 0, to: 60_000, limit: 2 });
+    await feed.bars({ ...QUERY, market: 'linear-usdt', from: 0, to: 60_000, limit: 2 });
+    expect(seen).toEqual(['spot', 'linear-usdt']);
+  });
+
   it('marketOf 返回 undefined 时不回退到第一个湖市场', async () => {
     const { calls, inner } = fakeInner([{ time: 60_000, open: 1, high: 2, low: 1, close: 1.5 }]);
     let reads = 0;

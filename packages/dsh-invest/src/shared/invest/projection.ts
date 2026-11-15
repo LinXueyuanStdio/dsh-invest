@@ -45,6 +45,11 @@ export interface MarketInfo {
   readonly tick?: { readonly price: number; readonly amount: number };
 }
 
+/** 执行能力：全局 modes 是并集，`modesByMarket` 是每个市场的真实答案。 */
+export interface VenueExecutionCaps extends ExecutionCaps {
+  readonly modesByMarket?: Readonly<Record<MarketKey, readonly ExecutionMode[]>>;
+}
+
 /** 能力投影。七个切面都有各自的 caps，Router / UI 不必再问 provider。 */
 export interface VenueCaps {
   readonly catalog?: CatalogCaps;
@@ -59,7 +64,7 @@ export interface VenueCaps {
    */
   readonly stream?: Omit<StreamCaps, 'connKey'>;
   readonly lake?: LakeCaps;
-  readonly execution?: ExecutionCaps;
+  readonly execution?: VenueExecutionCaps;
   readonly detail?: DetailCaps;
 }
 
@@ -170,7 +175,19 @@ export function projectVenueInfo(manifest: VenueManifest): VenueInfo {
       : { lake: { ...manifest.facets.lake.caps, markets: [...manifest.facets.lake.caps.markets] } }),
     ...(manifest.facets.execution === undefined
       ? {}
-      : { execution: { ...manifest.facets.execution.caps, markets: [...manifest.facets.execution.caps.markets] } }),
+      : {
+        execution: {
+          ...manifest.facets.execution.caps,
+          markets: [...manifest.facets.execution.caps.markets],
+          ...(manifest.facets.execution.modesFor === undefined
+            ? {}
+            : {
+              modesByMarket: Object.fromEntries(
+                manifest.facets.execution!.caps.markets.map((market) => [market, manifest.facets.execution!.modesFor!(market)]),
+              ),
+            }),
+        },
+      }),
     ...(manifest.facets.detail === undefined
       ? {}
       : { detail: { sections: [...manifest.facets.detail.caps.sections] } }),
@@ -226,8 +243,9 @@ export function supports(caps: VenueCaps, q: CapabilityQuery): boolean {
   if (q.kind === 'execution') {
     const execution = caps.execution;
     if (execution === undefined) return false;
+    const modes = execution.modesByMarket?.[q.market] ?? execution.modes;
     return execution.markets.includes(q.market)
-      && execution.modes.includes(q.mode)
+      && modes.includes(q.mode)
       && execution.methods.includes(q.method);
   }
   const detail = caps.detail;

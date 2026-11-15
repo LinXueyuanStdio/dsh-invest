@@ -30,6 +30,20 @@ describe('supports', () => {
     expect(supports({}, { kind: 'catalog' })).toBe(false);
   });
 
+  it('execution 按市场取 modesFor 的投影，而不是全局并集', () => {
+    const caps: VenueCaps = {
+      execution: {
+        modes: ['paper', 'live'],
+        markets: ['spot', 'inverse-btc'],
+        methods: ['createOrder'],
+        modesByMarket: { spot: ['paper', 'live'], 'inverse-btc': ['live'] },
+      },
+    };
+    expect(supports(caps, { kind: 'execution', market: 'spot', mode: 'paper', method: 'createOrder' })).toBe(true);
+    expect(supports(caps, { kind: 'execution', market: 'inverse-btc', mode: 'paper', method: 'createOrder' })).toBe(false);
+    expect(supports(caps, { kind: 'execution', market: 'inverse-btc', mode: 'live', method: 'createOrder' })).toBe(true);
+  });
+
   it('其余五个切面也有纯函数判据', () => {
     const all: VenueCaps = {
       snapshot: { markets: ['spot'] },
