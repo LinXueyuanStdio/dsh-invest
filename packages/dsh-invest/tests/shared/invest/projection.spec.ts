@@ -33,7 +33,7 @@ describe('supports', () => {
   it('其余五个切面也有纯函数判据', () => {
     const all: VenueCaps = {
       snapshot: { markets: ['spot'] },
-      stream: { channels: ['bars'], markets: ['spot'], timeframes: ['1m'], unwatch: true, connKey: () => 'x' },
+      stream: { channels: ['bars'], markets: ['spot'], timeframes: ['1m'], unwatch: true },
       lake: { markets: ['spot'], kinds: ['trade'], weightPerMinute: 1 },
       execution: { modes: ['live'], markets: ['spot'], methods: ['createOrder'] },
       detail: { sections: ['news'] },

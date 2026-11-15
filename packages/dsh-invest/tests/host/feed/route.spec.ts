@@ -15,6 +15,7 @@ import {
   FeedError,
   createHostFeed,
   VENUES,
+  type FeedErrorCode,
   type FeedQuery,
   type FeedResult,
   type HostFeed,
@@ -149,13 +150,14 @@ async function bars(
   options: { url?: string; method?: string },
   feed: HostFeed,
   onResult?: (query: FeedQuery, result: FeedResult) => void | Promise<void>,
+  noteError?: (code: FeedErrorCode) => void,
 ): Promise<{ handled: boolean; res: FakeResponse }> {
   const req: BarsRequest = {
     url: options.url ?? '/',
     method: options.method ?? 'GET',
   };
   const res = makeResponse();
-  const handled = await handleBarsRoute(req, res, feed, onResult);
+  const handled = await handleBarsRoute(req, res, feed, onResult, noteError);
   return { handled, res };
 }
 
@@ -475,6 +477,26 @@ describe('handleBarsRoute:失败映射', () => {
     expect(json(res)).toEqual({ code: 'bad-args', message: '参数不对' });
   });
 
+  it('feed 的 cancelled → 499（与 /router 的 cancelled 同码）', async () => {
+    const { feed } = fakeFeed(new FeedError('cancelled', '请求被取消'));
+    const { res } = await bars({ url: BARS_PATH }, feed);
+    expect(res.statusCode).toBe(499);
+    expect(json(res)).toEqual({ code: 'cancelled', message: '请求被取消' });
+  });
+
+  it('失败通过 noteError 计数：路由层挡下的参数错误也进 /health.errors', async () => {
+    const codes: string[] = [];
+    const noteError = (code: string): void => { codes.push(code); };
+
+    await bars({ url: '/data/binance/bars?timeframe=60' }, realFeed().feed, undefined, noteError);
+    await bars({ url: '/data/kraken/bars?ticker=BTCUSDT&timeframe=60' }, realFeed().feed, undefined, noteError);
+    expect(codes).toEqual(['bad-args', 'not-covered']);
+
+    // 成功不计数：错误计数只回答「失败了几次」。
+    await bars({ url: BARS_PATH }, realFeed().feed, undefined, noteError);
+    expect(codes).toEqual(['bad-args', 'not-covered']);
+  });
+
   it('feed 抛出的非 FeedError → 502,不把内部细节吞掉', async () => {
     const { feed } = fakeFeed(new Error('boom'));
     const { res } = await bars({ url: BARS_PATH }, feed);
@@ -569,6 +591,16 @@ describe('handleBarsRoute:calendar', () => {
       .toBe(404);
     expect((await bars({ url: '/data/nope/calendar?ticker=BTCUSDT&from=1&to=2' }, realFeed().feed)).res.statusCode)
       .toBe(404);
+  });
+});
+
+describe('handleBarsRoute:bars 的 market', () => {
+  it('?market= 进 FeedQuery（多市场 venue 的身份轴，不能丢）', async () => {
+    const { feed, queries } = fakeFeed({ bars: [], asOf: 1 });
+    await bars({
+      url: '/data/binance/bars?ticker=BTCUSDT&timeframe=60&market=linear-usdt',
+    }, feed);
+    expect(queries[0]?.market).toBe('linear-usdt');
   });
 });
 

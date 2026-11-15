@@ -209,6 +209,8 @@ interface FetchOptions {
   readonly failQuoteRefresh?: boolean;
   /** `/dsh-invest/sources` 的投影;`[]` 用来测空注册表的空态。 */
   readonly sources?: readonly unknown[];
+  /** 第一次读 `/sources` 失败（之后恢复），用来测失败空态与重试。 */
+  readonly failSourcesOnce?: boolean;
   /** `/data/:venue/symbols` 的目录;缺省给一个只有两个 crypto 标的的源。 */
   readonly symbolsByVenue?: Readonly<Record<string, ReadonlyArray<{ ticker: string; description?: string }>>>;
 }
@@ -240,10 +242,15 @@ function makeFetch(initial: WatchlistDocument = baseDocument(), options: FetchOp
   let releaseRead: (() => void) | undefined;
   const quotePatch = options.quote ?? {};
   let quoteCalls = 0;
+  let sourcesCalls = 0;
   const fetch = vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
     const method = init?.method ?? 'GET';
     calls.push({ url, method, ...(init?.body === undefined ? {} : { body: JSON.parse(init.body) }) });
     if (method === 'GET' && url.includes('/dsh-invest/sources')) {
+      sourcesCalls += 1;
+      if (options.failSourcesOnce === true && sourcesCalls === 1) {
+        return { ok: false, status: 500, json: async () => ({ code: 'sources-failed', message: '源列表读取失败' }) };
+      }
       return { ok: true, status: 200, json: async () => ({ sources: options.sources ?? DEFAULT_SOURCES }) };
     }
     if (method === 'GET' && /\/dsh-invest\/data\/([^/]+)\/symbols/.test(url)) {
@@ -1456,6 +1463,28 @@ describe('导入 TradingView 列表', () => {
     view.unmount();
   });
 
+  it('读 /sources 失败:导入提示带重试,重试成功后导入同一份文件', async () => {
+    const fake = makeFetch(baseDocument(), { failSourcesOnce: true });
+    const { view, onNotify } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await importTradingView(view, 'BINANCE:BTCUSDT\n');
+    // 失败空态:不是「文件里没有标的」,而是「源还没读到」+ 重试。
+    const notice = document.querySelector('[data-testid="settings-import-notice"]');
+    expect(notice?.textContent).toBe(DICT_EN['notice.importTradingViewNoSources']);
+    expect(document.querySelector('[data-testid="settings-import-retry"]')).not.toBeNull();
+
+    const retry = document.querySelector('[data-testid="settings-import-retry"]') as HTMLButtonElement;
+    await flush(async () => { retry.click(); await Promise.resolve(); });
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    const puts = fake.calls.filter((call) => call.method === 'PUT');
+    expect(puts).toHaveLength(1);
+    expect(puts[0]?.body).toMatchObject({
+      ops: [{ kind: 'add', items: [{ instrumentId: 'binance:BTCUSDT', groupId: 'g1' }] }],
+    });
+    expect(onNotify).toHaveBeenCalledWith(copy('notice.importTradingView', { added: 1, existing: 0, skipped: 0 }));
+    view.unmount();
+  });
+
   it('只发分组里没有的标的:重复的算未加入', async () => {
     const fake = makeFetch(withItem('binance:BTCUSDT', 'g1'));
     const { view, onNotify } = render();
@@ -2346,6 +2375,24 @@ describe('批量加入', () => {
     expect(fake.calls.find((call) => call.method === 'PUT')).toBeUndefined();
     expect(document.querySelector('.dsh-invest-watchlist-add-manual-error')?.textContent)
       .toBe(interpolate(DICT_EN['add.manualUnknownVenue'], { venue: 'nasdaq' }));
+    view.unmount();
+  });
+
+  it('读 /sources 失败:加标的弹窗给可重试错误,而不是永远转圈', async () => {
+    makeFetch(baseDocument(), { failSourcesOnce: true });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'batch-add-button'));
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    const failed = document.querySelector('[data-testid="add-sources-unavailable"]');
+    expect(failed).not.toBeNull();
+    expect(failed?.textContent).toContain(DICT_EN['add.sourcesReadFailed']);
+
+    const retry = failed?.querySelector('button') as HTMLButtonElement;
+    await flush(async () => { retry.click(); await Promise.resolve(); });
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    expect(document.querySelector('[data-testid="add-sources-unavailable"]')).toBeNull();
+    expect(document.querySelectorAll('.dsh-invest-watchlist-add-row').length).toBeGreaterThan(0);
     view.unmount();
   });
 

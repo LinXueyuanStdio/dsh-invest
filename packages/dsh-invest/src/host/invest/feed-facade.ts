@@ -2,12 +2,17 @@
  * 旧 `/data/:venue/bars` → Router 的 unary 门面。
  *
  * 路径、查询串与**顶层**响应形状（`bars` / `asOf` / `stale`）都不变；变的是
- * 选源、错误码与数据来源：以前直接问 `HostFeed`，现在经 `InvestRouter.query`
- * （同一份 feed、同一份缓存，但多了身份解析、数据面码表、来源与缺口）。
+ * 选源、错误码与数据来源：以前直接问 `HostFeed`，现在经 `InvestRouter.history`
+ * （同一份 feed、同一份缓存，但多了身份解析与数据面码表）。
  *
- * 门面同时写一份 `{ ok, data: { venue, bars }, asOf }` 信封：这是新的消费面，
- * 而旧客户端仍读顶层字段 —— 两条形状并存一个版本周期，好过让已装页面在升级
- * 宿主时静默断图。
+ * 门面同时写一份 `{ ok, data: { venue, bars }, asOf, truncated? }` 信封：这是新的
+ * 消费面，而旧客户端仍读顶层字段 —— 两条形状并存一个版本周期，好过让已装页面在
+ * 升级宿主时静默断图。
+ *
+ * 为什么是 `history` 而不是 `query`：`query` 的契约是「空区间 = not-covered、
+ * 带 source/gaps」，那是 `/router/query` 的消费面。`/data` 是图表与回测在用的旧
+ * 读取路径，不消费 source/gaps，也不该把「这段时间没有 bar」从 200 改成 404。
+ * 两条路径的**参数校验与截断标记**仍然共用（`history` 内部复用 query 的判据）。
  *
  * 只接管 Router 认识的周期（契约层的 13 档）。`tick` / `1q` / `1y` 这类旧写法
  * 在契约层没有对应档位，原样回落到 `feed.bars` —— 它们不是 Router 的查询。
@@ -15,7 +20,7 @@
  * @module dsh-invest/host/invest/feed-facade
  */
 
-import { FeedError, type FeedResult, type HostFeed } from '../feed/index.ts';
+import { FeedError, type FeedQuery, type FeedResult, type HostFeed } from '../feed/index.ts';
 import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 import type { InvestRouter } from './router.ts';
 
@@ -23,6 +28,23 @@ import type { InvestRouter } from './router.ts';
 interface BarsEnvelope extends FeedResult {
   readonly ok: true;
   readonly data: { readonly venue: string; readonly bars: FeedResult['bars'] };
+  /** 区间被 limit 截断；信封与顶层都带，旧客户端也能看见。 */
+  readonly truncated?: true;
+  readonly stale?: true;
+}
+
+/**
+ * `FeedQuery` → Router 的 instrument。
+ *
+ * `market` 是 manifest 的市场键，而 Router 的市场轴从 ticker 前缀认它（与
+ * `hub.subscribe` 同一条通用规则）。`/data/BINANCE/bars?market=linear-usdt`
+ * 必须和 `/router/history?instrument=BINANCE:linear-usdt:BTCUSDT` 读到同一份数据。
+ */
+function instrumentOf(query: FeedQuery): string {
+  const market = query.market?.trim();
+  return market === undefined || market === ''
+    ? `${query.venue}:${query.ticker}`
+    : `${query.venue}:${market}:${query.ticker}`;
 }
 
 /**
@@ -37,8 +59,8 @@ export function createRouterQueryFacade(router: InvestRouter, feed: HostFeed): H
     async bars(query) {
       const timeframe = timeframeOfVela(query.timeframe);
       if (timeframe === undefined) return feed.bars(query);
-      const result = await router.query({
-        instrument: `${query.venue}:${query.ticker}`,
+      const result = await router.history({
+        instrument: instrumentOf(query),
         timeframe,
         ...(query.from === undefined ? {} : { from: query.from }),
         ...(query.to === undefined ? {} : { to: query.to }),
@@ -46,20 +68,18 @@ export function createRouterQueryFacade(router: InvestRouter, feed: HostFeed): H
         ...(query.session === undefined ? {} : { session: query.session }),
       });
       if (!result.ok) {
-        // `cancelled` 不是 FeedError 的码（那是数据面给请求取消用的），路由层
-        // 只能把它落成一次上游失败 —— 与旧门面同一个映射。
-        throw new FeedError(
-          result.code === 'cancelled' ? 'upstream-error' : result.code,
-          result.message,
-        );
+        // `cancelled` 现在也是 FeedErrorCode 的一员：统一落 499，而不是 502。
+        throw new FeedError(result.code, result.message);
       }
       const bars = [...result.data.bars];
-      const stale = result.stale === true || result.data.stale === true;
+      const truncated = result.data.truncated === true;
+      const stale = result.stale === true;
       const envelope: BarsEnvelope = {
         ok: true,
         data: { venue: result.data.venue, bars },
         ...(stale ? { stale: true as const } : {}),
-        // 旧客户端（回测、非契约周期的图表回退）只读这两项；信封是新消费面。
+        ...(truncated ? { truncated: true as const } : {}),
+        // 旧客户端（回测、非契约周期的图表回退）只读这几项；信封是新消费面。
         bars,
         asOf: result.asOf,
       };

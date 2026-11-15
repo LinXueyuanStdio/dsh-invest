@@ -51,6 +51,19 @@ describe('router.history', () => {
     expect(fake.bars).not.toHaveBeenCalled();
   });
 
+  it('与 query 同一份参数校验：from>to、limit<1 → bad-args，且不碰 feed', async () => {
+    const fake = feed(async () => ({ bars: [BAR], asOf: 1 }));
+    const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed: fake });
+    expect(await router.history({ instrument: '510050', timeframe: '1d', from: 2, to: 1 }))
+      .toEqual({ ok: false, code: 'bad-args', message: expect.any(String) });
+    expect(await router.history({ instrument: '510050', timeframe: '1d', limit: 0 }))
+      .toMatchObject({ ok: false, code: 'bad-args' });
+    expect(await router.history({ instrument: '510050', timeframe: '1d', from: Number.NaN }))
+      .toMatchObject({ ok: false, code: 'bad-args' });
+    expect(fake.bars).not.toHaveBeenCalled();
+    expect(router.stats().errors['bad-args']).toBe(3);
+  });
+
   it('venue 接受 ticker 但不支持周期 → not-covered，且不碰 feed', async () => {
     const fake = feed(async () => ({ bars: [], asOf: 1 }));
     const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed: fake });

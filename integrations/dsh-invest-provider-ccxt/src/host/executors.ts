@@ -27,6 +27,7 @@ import type { CcxtExchangeInfo } from './discovery.ts';
 import { canonicalMarketKeyOf } from './discovery.ts';
 import { ccxtExecutorModes, credentialFieldsOf, ccxtFetchOf, executorIdFor } from './exchange.ts';
 import { isDerivativeMarketType, loadCcxtExchange, type CcxtExchangeLike, type CcxtLoader } from './venue.ts';
+import { executionError } from './execution-error.ts';
 
 /** 稳定币集合：现货快照把它们当现金。 */
 const STABLES = new Set(['USDT', 'USDC', 'USD', 'BUSD', 'FDUSD', 'DAI', 'TUSD']);
@@ -83,7 +84,7 @@ function numberOf(record: Record<string, unknown>, key: string): number | undefi
 /** 必填数值字段。 */
 function requiredNumber(record: Record<string, unknown>, key: string): number {
   const value = numberOf(record, key);
-  if (value === undefined) throw new Error(`ccxt: 响应缺少 ${key}`);
+  if (value === undefined) throw executionError('venue-error', `ccxt: 响应缺少 ${key}`);
   return value;
 }
 
@@ -131,7 +132,7 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
   function credentialsChecked(supplied?: Readonly<Record<string, string>>): Record<string, string> {
     const credentials = credentialsOf(supplied);
     for (const key of info.requiredCredentials) {
-      if ((credentials[key] ?? '') === '') throw new Error('ccxt-credentials-missing');
+      if ((credentials[key] ?? '') === '') throw executionError('unauthorized', 'ccxt-credentials-missing');
     }
     return credentials;
   }
@@ -180,7 +181,7 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
     async place(intent: OrderIntent, account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<unknown> {
       const credentials = credentialsChecked(supplied);
       const exchange = await exchangeOf(account, credentials);
-      if (typeof exchange.createOrder !== 'function') throw new Error(`ccxt: ${info.id} 不支持 createOrder`);
+      if (typeof exchange.createOrder !== 'function') throw executionError('not-covered', `ccxt: ${info.id} 不支持 createOrder`);
       const symbol = symbolOf(intent.instrumentId);
       if (derivative && intent.leverage !== undefined && typeof exchange.setLeverage === 'function') {
         // 杠杆设置失败不该挡住下单:交易所可能沿用账户当前档位。
@@ -233,7 +234,7 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
         return resting;
       }
 
-      if (filled <= 0) throw new Error('ccxt-order-not-filled');
+      if (filled <= 0) throw executionError('rejected', 'ccxt-order-not-filled');
       return {
         ...common,
         qty: filled,
@@ -248,7 +249,7 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
     async orderStatus(account: TradingAccount, order: RestingOrder, supplied?: Readonly<Record<string, string>>): Promise<OrderStatusView> {
       const credentials = credentialsChecked(supplied);
       const exchange = await exchangeOf(account, credentials);
-      if (typeof exchange.fetchOrder !== 'function') throw new Error(`ccxt: ${info.id} 不支持 fetchOrder`);
+      if (typeof exchange.fetchOrder !== 'function') throw executionError('not-covered', `ccxt: ${info.id} 不支持 fetchOrder`);
       const symbol = symbolOf(order.instrumentId);
       const id = order.venueOrderId ?? order.clientOrderId;
       const raw = await exchange.fetchOrder(id, symbol, { clientOrderId: order.clientOrderId });
@@ -310,7 +311,7 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
     }> {
       const credentials = credentialsChecked(supplied);
       const exchange = await exchangeOf(account, credentials);
-      if (typeof exchange.fetchBalance !== 'function') throw new Error(`ccxt: ${info.id} 不支持 fetchBalance`);
+      if (typeof exchange.fetchBalance !== 'function') throw executionError('not-covered', `ccxt: ${info.id} 不支持 fetchBalance`);
       const balance = recordOf(await exchange.fetchBalance());
       const total = recordOf(balance['total']);
       let cash = 0;

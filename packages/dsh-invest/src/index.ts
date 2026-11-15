@@ -55,7 +55,7 @@ import {
 } from './host/channel/server.ts';
 import type { CommitResult, DocumentStore, LoadResult } from './host/document/index.ts';
 import { createIndicatorEngineRegistry } from './shared/indicator/registry.ts';
-import type { HostFeed } from './host/feed/index.ts';
+import type { FeedErrorCode, HostFeed } from './host/feed/index.ts';
 import { handleBarsRoute } from './host/feed/route.ts';
 import { trafficTotal } from './host/feed/meter.ts';
 import { createInvestDirectory, type InvestDirectory } from './host/invest/directory.ts';
@@ -1452,6 +1452,9 @@ export function createInvestHandler(
      */
     if (route === '/router/hub') {
       if (method !== 'GET' && method !== 'HEAD') {
+        // 与 `handleRouterRoute` 的 405 同口径：路由层挡下的坏请求也要计数。
+        const stats = extras?.routerStats?.();
+        if (stats !== undefined) stats.errors['bad-args'] = (stats.errors['bad-args'] ?? 0) + 1;
         sendError(res, route, 405, 'method-not-allowed', '只接受 GET。');
         return;
       }
@@ -1502,8 +1505,9 @@ export function createInvestHandler(
       }
       /*
        * `/data/:venue/*` 是 Router 的 unary 门面：有目录时 bars 走
-       * `router.query`（选源/错误码/来源/缺口与 `/router/query` 同一份），
-       * 其余路径仍直通 feed。契约层不认识的旧周期原样回落。
+       * `router.history`（选源/参数校验/错误码与 `/router/history` 同一份；
+       * `/data` 不消费 source/gaps，空区间仍是 200），其余路径仍直通 feed。
+       * 契约层不认识的旧周期原样回落。
        */
       const dataFeed = extras?.investDirectory === undefined
         ? feed
@@ -1513,6 +1517,11 @@ export function createInvestHandler(
           ...(extras.hub === undefined ? {} : { hub: extras.hub }),
           ...(extras.routerStats === undefined ? {} : { stats: extras.routerStats() }),
         }), feed);
+      // 路由层挡下的失败（缺 ticker/坏 limit）也进 `/health.errors`，与 `/router/*` 同口径。
+      const noteRouteError = (code: FeedErrorCode): void => {
+        const stats = extras?.routerStats?.();
+        if (stats !== undefined) stats.errors[code] = (stats.errors[code] ?? 0) + 1;
+      };
       // 历史区间读取不观察(见 observesPrice);回测再额外用 observe=0 显式关掉。
       const observe = observesPrice(raw);
       if (await handleBarsRoute(req, res, dataFeed, async (query, result) => {
@@ -1529,7 +1538,7 @@ export function createInvestHandler(
           price: last.close,
           at: Date.now(),
         });
-      })) return;
+      }, noteRouteError)) return;
     }
     if (route === '/detail' || route.startsWith('/detail/')) {
       if (extras?.detail === undefined) {
@@ -1877,7 +1886,7 @@ export function createInvestHandler(
             },
           };
         })(),
-        note: '预览版本:阶段模型 + 宿主行情缓存(/data/:venue/bars,进程内、不落盘)。',
+        note: '预览版本:阶段模型 + 宿主行情热缓存(/data/:venue/bars;读路径另有 cache/bars.sqlite 旁路落盘)。',
       });
       return;
     }
@@ -2912,7 +2921,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const detailService = createDetailService({
     registry: detailRegistry,
     fetchJsonFor: (hints) => runtime.fetchJson(hints),
-    credentialsFor: (venue, hints) => runtime.credentialsFor(hints, venue),
+    // provider id 形如 `<manifest>:detail`；按它取源，而不是无条件用目标 venue，
+    // 否则目标交易所的 Key 会跟着 query.venue 漏给同标的的其它详情源。
+    credentialsFor: (venue, hints, providerId) => runtime.credentialsFor(hints, providerId.split(':')[0] || venue),
     connect: detailConnect,
     warn: (message) => console.warn(`[dsh-invest] ${message}`),
   });

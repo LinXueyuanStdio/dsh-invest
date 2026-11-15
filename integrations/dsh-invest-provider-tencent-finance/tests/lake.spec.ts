@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BarRequest, FetchJson } from 'dsh-invest';
 import { BASE_URL } from '../src/shared/descriptor.ts';
+import { marketOfDriver } from '../../../packages/dsh-invest/src/host/lake/market.ts';
 import { createTencentStockDriver, tencentDailyUrl } from '../src/host/lake.ts';
 
 /** 一根日线:腾讯顺序是 [date, open, close, high, low, volume]。 */
@@ -53,6 +54,9 @@ describe('createTencentStockDriver', () => {
     expect(driver.id).toBe('tencent');
     expect(driver.marketTypes).toEqual(['stock']);
     expect(driver.kinds).toEqual(['trade']);
+    // 湖只回填日线；/markets 从 driver 读周期，不能显示核心默认的 11 档。
+    expect(driver.timeframes).toEqual(['1d']);
+    expect(marketOfDriver(driver, 'stock').timeframes).toEqual(['1d']);
     expect(driver.limits.weightPerMinute).toBe(60);
     expect(driver.limits.cost(request)).toBe(1);
   });

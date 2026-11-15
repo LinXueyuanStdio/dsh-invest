@@ -23,13 +23,11 @@ export const GENERIC_TIMEFRAMES = ['1', '5', '15', '30', '60', '240', 'D', 'W', 
 /**
  * wire 上的能力投影。
  *
- * 与 `VenueCaps` 的唯一差别是 `stream` 不带 `connKey` —— 那是一个函数，属于
- * host 半的连接账本，`JSON.stringify` 会把它静默丢掉。单独定义 wire 类型让
- * 「函数不会混进来」变成类型事实，而不是序列化时的巧合。
+ * 与 `VenueCaps` 同构；单独起名是把它固定成**可序列化**的契约。`connKey` 是
+ * host 半的连接账本（函数），从 `VenueCaps.stream` 起就不在投影里 —— 所以
+ * 这个别名天然不可能把它带上 wire。
  */
-export type ProviderVenueCaps = Omit<VenueCaps, 'stream'> & {
-  readonly stream?: Omit<NonNullable<VenueCaps['stream']>, 'connKey'>;
-};
+export type ProviderVenueCaps = VenueCaps;
 
 /**
  * 插件 venue 的可过 wire 元数据。

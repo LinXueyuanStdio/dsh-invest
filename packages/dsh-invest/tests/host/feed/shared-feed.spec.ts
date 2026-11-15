@@ -169,6 +169,38 @@ describe('shared feed', () => {
   });
 });
 
+describe('湖的范围错误（LakeRangeError）', () => {
+  /** 湖读面的范围错误：名字是 Router 认的那个（`host/lake/read.ts` 的约定）。 */
+  const rangeError = () => Object.assign(new Error('lake: last 超过上限 10001'), { name: 'LakeRangeError' });
+
+  it('bars 原样抛出，不回落上游（否则 Router 的 bad-args 分支永远到不了）', async () => {
+    const range = rangeError();
+    const { calls, inner } = fakeInner();
+    const lake = {
+      ensure: async () => ({ complete: true, missing: [] }),
+      readSeries: async () => { throw range; },
+      coverage: async () => undefined,
+    };
+    const feed = createSharedFeed({ inner, lake: () => lake as never, now: () => 200_000 });
+    await expect(feed.bars({ ...QUERY, from: 60_000, to: 120_000, limit: 10 })).rejects.toBe(range);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('coverage 原样抛出，不折成「零覆盖」', async () => {
+    const range = rangeError();
+    const { inner } = fakeInner();
+    const lake = {
+      ensure: async () => ({ complete: true, missing: [] }),
+      readSeries: async () => { throw range; },
+      coverage: async () => undefined,
+    };
+    const feed = createSharedFeed({ inner, lake: () => lake as never, now: () => 200_000 });
+    await expect(feed.coverage!({
+      venue: 'binance', ticker: 'BTCUSDT', timeframe: '1', from: 0, to: 60_000,
+    })).rejects.toBe(range);
+  });
+});
+
 describe('湖里的数据不完整时', () => {
   it('只用盘上那几根,缺的那段单独补(而不是整段重下)', async () => {
     // 内层(网络)与湖(盘上)的 bar 形状不同:一个 `time`,一个 `eventTime`。
@@ -362,6 +394,24 @@ describe('session 在共享层', () => {
     await feed.bars({ ...QUERY, session: 'regular' });
     await feed.bars({ ...QUERY, session: 'extended' });
     expect(calls.map((query) => query.session)).toEqual(['regular', 'extended']);
+  });
+
+  it('实时尾巴按 session 取：extended 读不会拿到 regular 的那根 bar', async () => {
+    const asked: Array<{ session?: string }> = [];
+    const { inner } = fakeInner();
+    const feed = createSharedFeed({
+      inner,
+      lake: () => undefined,
+      now: () => 100_000,
+      live: () => ({
+        last: (key: { session?: string }) => { asked.push(key); return undefined; },
+        subscribe: () => ({ stop: () => {}, transport: () => 'websocket' }),
+        stats: () => ({ keys: 1, listeners: 1 }),
+        stop: () => {},
+      }),
+    });
+    await feed.bars({ ...QUERY, session: 'extended', limit: 2 });
+    expect(asked[0]?.session).toBe('extended');
   });
 
   it('extended 不读湖、不写湖', async () => {

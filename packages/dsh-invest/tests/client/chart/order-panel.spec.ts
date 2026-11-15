@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   barCloseFrom,
   defaultAccountFor,
+  describeError,
   instrumentOfSymbol,
   manualStrategySlug,
   mountOrderPanel,
@@ -109,6 +110,20 @@ describe('defaultAccountFor', () => {
     expect(defaultAccountFor(accounts, 'BINANCE:BTCUSDT')?.id).toBe('test');
   });
 
+  it('按三段式执行器 id 的 venue 段匹配,不拿整串和 venue 比', () => {
+    const accounts = [
+      account({ id: 'spot-live', executorId: 'live:binance:spot', mode: 'live' }),
+      account({ id: 'spot-test', executorId: 'testnet:binance:spot', mode: 'testnet' }),
+      account({ id: 'coinbase', executorId: 'live:coinbase:spot', mode: 'live' }),
+      account({ id: 'paper-binance', executorId: 'paper:binance:spot', mode: 'paper' }),
+    ];
+    // testnet 排在 paper/live 前；paper 也是 binance 这一族，但不能盖过 testnet。
+    expect(defaultAccountFor(accounts, 'BINANCE.HOST:BTCUSDT')?.id).toBe('spot-test');
+    expect(defaultAccountFor(accounts, 'COINBASE:BTC-USD')?.id).toBe('coinbase');
+    // `LIVE` 不是任何执行器的 venue 段；整串比较的旧实现会误命中 `live:binance:spot`。
+    expect(defaultAccountFor(accounts, 'LIVE:BTCUSDT')?.id).toBe('paper-binance');
+  });
+
   it('没有 provider 账户时回落到 paper', () => {
     const accounts = [account({ id: 'paper' }), account({ id: 'binance', executorId: 'binance', mode: 'live' })];
     expect(defaultAccountFor(accounts, 'COINBASE:BTC-USD')?.id).toBe('paper');
@@ -138,6 +153,22 @@ describe('tradingErrorText', () => {
 
   it('未知失败码原样返回', () => {
     expect(tradingErrorText('something-else', 'zh')).toBe('something-else');
+  });
+
+  it('ccxt/longbridge 的私有诊断串不直接上屏,按通用交易所错误兜底', () => {
+    expect(describeError(new Error('ccxt-credentials-missing'), 'zh'))
+      .toBe(tradingErrorText('venue-error', 'zh'));
+    expect(describeError(new Error('longbridge-order-rejected: no liquidity'), 'en'))
+      .toBe(tradingErrorText('venue-error', 'en'));
+    expect(describeError({ code: 'ccxt-rate-limited', message: 'ccxt-rate-limited' }, 'zh'))
+      .toBe(tradingErrorText('venue-error', 'zh'));
+  });
+
+  it('provider 已折好的封闭码优先于私有 message', () => {
+    expect(describeError(Object.assign(new Error('ccxt-credentials-missing'), { code: 'unauthorized' }), 'zh'))
+      .toBe(tradingErrorText('unauthorized', 'zh'));
+    expect(describeError(Object.assign(new Error('longbridge-order-rejected'), { code: 'rejected' }), 'en'))
+      .toBe(tradingErrorText('rejected', 'en'));
   });
 
   it('封闭码按通用文案翻,不再引用交易所名', () => {

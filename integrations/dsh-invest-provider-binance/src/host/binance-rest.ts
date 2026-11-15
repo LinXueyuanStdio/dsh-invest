@@ -14,6 +14,7 @@
 import { createHmac } from 'node:crypto';
 import type { OrderStatusView, TradingAccount } from 'dsh-invest';
 import { LINEAR_PREFIX } from '../shared/market.ts';
+import { executionError, type ExecutionErrorCode } from './execution-error.ts';
 
 /** 最小 fetch 面,便于测试注入。 */
 export interface BinanceFetchResponse {
@@ -38,6 +39,25 @@ export interface BinanceCredentials {
 export interface CredentialPrefixDefaults {
   readonly live: string;
   readonly testnet: string;
+}
+
+/**
+ * Binance 业务码 / HTTP 状态 → 执行面封闭码。
+ *
+ * 401/403 与 -1021/-1022 是凭据/签名问题（unauthorized）；-2010/-2011/-2019
+ * 是交易所明确拒单（rejected）；-1121 是标的不存在（not-covered）；其余 4xx
+ * 与 5xx 都是上游/网关问题（venue-error）。私有串仍留在 message 里。
+ * @param code - Binance 响应里的 `code`，没有时退回 HTTP 状态。
+ * @returns 封闭执行错误码。
+ */
+function executionCodeOf(code: number): ExecutionErrorCode {
+  if (code === 401 || code === 403 || code === -1021 || code === -1022) return 'unauthorized';
+  // -2014/-2015 是 Binance 自己的「API-key 格式/权限无效」，常挂在 HTTP 401 下。
+  if (code === -2014 || code === -2015) return 'unauthorized';
+  if (code === -2010 || code === -2011 || code === -2019) return 'rejected';
+  if (code === -1121) return 'not-covered';
+  if (code === 400) return 'rejected';
+  return 'venue-error';
 }
 
 /** 从账户里找凭据前缀:`credentialRef` 覆盖环境变量前缀。 */
@@ -300,11 +320,11 @@ export function createBinanceRest(options: BinanceRestOptions): BinanceRest {
           await timeOffsetFor(account);
           continue;
         }
-        throw new Error(`binance-error-${code}: ${message}`);
+        throw executionError(executionCodeOf(code), `binance-error-${code}: ${message}`);
       }
       return body;
     }
-    throw new Error('binance-error--1021: timestamp outside recvWindow');
+    throw executionError('unauthorized', 'binance-error--1021: timestamp outside recvWindow');
   }
 
   function rowsOf(value: unknown, key: string): Record<string, unknown>[] {

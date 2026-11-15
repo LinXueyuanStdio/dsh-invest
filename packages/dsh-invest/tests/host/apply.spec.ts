@@ -156,6 +156,28 @@ afterEach(async () => {
   await rm(home, { recursive: true, force: true });
 });
 
+describe('invest 服务装配', () => {
+  it('invest 已被占用时 apply 仍提供 investMarket', async () => {
+    ctx = fakeCtx();
+    const provide = ctx.provide.bind(ctx);
+    ctx.provide = (name: string, value?: unknown): void => {
+      if (name === 'invest') throw new Error('invest 已被提供');
+      provide(name, value);
+    };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      apply(ctx as unknown as ApplyCtx, {});
+      // 等端点记录落盘，避免 afterEach 删临时目录与异步写竞争。
+      await readRecord();
+      expect(ctx.services.has('invest')).toBe(false);
+      // invest 的失败不能连带吞掉另一个消费面。
+      expect(ctx.services.has('investMarket')).toBe(true);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
 describe('端点记录', () => {
   it('webServer 接上后写端点记录,dispose 时删掉', async () => {
     ctx = fakeCtx();

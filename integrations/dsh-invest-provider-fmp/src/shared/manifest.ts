@@ -24,7 +24,9 @@ import type {
   LakeFacet,
   HistoryFacet,
   MarketDecl,
+  DataKind,
   Resolution,
+  Timeframe,
   SymbolRow,
   Venue,
   VenueManifest,
@@ -185,7 +187,24 @@ function lakeOf(options: FmpVenueOptions): LakeFacet {
         auth: options.auth,
         ...(options.base === undefined ? {} : { base: options.base }),
       });
-      return { id: bars.id, marketTypes: bars.marketTypes, kinds: bars.kinds, bars };
+      // 核心从 `create()` 返回的对象读市场元数据；只放 bars 会丢掉 timeframes
+      // 与 calendar，/markets 就会按核心默认的 11 档显示。
+      const driver: {
+        readonly id: string;
+        readonly marketTypes: readonly string[];
+        readonly kinds: readonly DataKind[];
+        readonly timeframes: readonly Timeframe[];
+        readonly calendar: typeof bars.calendar;
+        readonly bars: typeof bars;
+      } = {
+        id: bars.id,
+        marketTypes: bars.marketTypes,
+        kinds: bars.kinds,
+        timeframes: bars.timeframes,
+        calendar: bars.calendar,
+        bars,
+      };
+      return driver;
     },
   };
 }

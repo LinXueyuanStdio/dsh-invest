@@ -138,6 +138,23 @@ describe('parseTradingViewList', () => {
     });
   });
 
+  it('真实 workbench /sources：sse/szse/tencent 同前缀时按 ticker 分流', () => {
+    // 这是 workbench 的实际形状：sse/szse 用 id 占了 SSE/SZSE，tencent 用 aliases
+    // 声明同一组前缀。ETF 代码必须归交易所自己的源，其余归 tencent。
+    expect(parseTradingViewList(
+      'SSE:510050\nSSE:600519\nSZSE:159915\nSZSE:000001\nBSE:430047',
+      [
+        { id: 'binance' },
+        { id: 'sse' },
+        { id: 'szse' },
+        { id: 'tencent', aliases: ['SSE', 'SZSE', 'BSE'] },
+      ],
+    )).toEqual({
+      instrumentIds: ['sse:510050', 'tencent:600519', 'szse:159915', 'tencent:000001', 'tencent:430047'],
+      skipped: 0,
+    });
+  });
+
   it('未知前缀被拒绝,原因与前缀都可读', () => {
     expect(parseTradingViewList('UNKNOWN:AAPL', [{ id: 'nasdaq' }])).toEqual({
       instrumentIds: [],

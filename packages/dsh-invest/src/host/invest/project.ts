@@ -268,6 +268,14 @@ export function projectVenue(manifest: VenueManifest): Venue | undefined {
           if (explicit === undefined && defaulted === undefined && matches.length > 1) {
             throw new FeedError('bad-args', `${query.ticker} 同时匹配 ${matches.length} 个市场，无法从旧接口确定`);
           }
+          /*
+           * 切面的 caps 是注册期事实：选中市场不在 `history.caps.markets` 里时
+           * 直接 not-covered，不能把请求交给 provider 再折成 upstream-error。
+           */
+          const covered = history.caps.markets ?? marketIds;
+          if (!covered.includes(chosen.id)) {
+            throw new FeedError('not-covered', `${manifest.id} 的 history 不覆盖市场 ${chosen.id}`);
+          }
           const page = await history.fetch({
             series: {
               venue: manifest.id,

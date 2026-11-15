@@ -76,11 +76,30 @@ function modeRank(account: TradingAccount): number {
   return 2;
 }
 
+/** 执行器 id 里可能的模式前缀；只有它在第一段时才按三段式读 venue。 */
+const EXECUTION_MODES: ReadonlySet<string> = new Set(['paper', 'testnet', 'live']);
+
+/**
+ * 执行器 id → venue 段。
+ *
+ * 真实 id 是 `${mode}:${venue}:${market}`（`live:binance:spot`），不是裸 venue；
+ * 直接拿整个 id 和 `venueOfSymbol()` 比永远不相等。这里按段取第二段；旧的两段
+ * `venue:market` 与裸 `venue` 也兼容。
+ * @param executorId - `TradingAccount.executorId`。
+ * @returns 小写 venue（`binance` / `coinbase` / `paper`）。
+ */
+function executorVenueOf(executorId: string): string {
+  const parts = executorId.trim().toLowerCase().split(':');
+  const first = parts[0] ?? '';
+  if (EXECUTION_MODES.has(first) && parts.length >= 2) return parts[1] ?? '';
+  return first;
+}
+
 /**
  * 当前 K 线 provider 对应的默认账户。
  *
- * 先按执行器 id 找(provider 段就是执行器 id);一个都没有时回落到 paper ——
- * 这也是面板会把「没有 Binance 账户,先用 Paper」说出来的原因。
+ * 先按执行器 id 的 venue 段找；一个都没有时回落到 paper —— 这也是面板会把
+ * 「没有对应账户，先用 Paper」说出来的原因。
  * @param accounts - 全部账户。
  * @param symbol - Vela 标的。
  * @returns 默认账户。
@@ -90,11 +109,11 @@ export function defaultAccountFor(
   symbol: string,
 ): TradingAccount | undefined {
   const venue = venueOfSymbol(symbol);
-  const matched = accounts.filter((account) => account.executorId.toLowerCase() === venue);
+  const matched = accounts.filter((account) => executorVenueOf(account.executorId) === venue);
   if (matched.length > 0) {
     return [...matched].sort((a, b) => modeRank(a) - modeRank(b))[0];
   }
-  const paper = accounts.filter((account) => account.executorId.toLowerCase().startsWith('paper'));
+  const paper = accounts.filter((account) => account.mode === 'paper');
   if (paper.length > 0) return paper[0];
   return accounts[0];
 }
@@ -210,6 +229,9 @@ export interface OrderPanelHandle {
   destroy(): void;
 }
 
+/** provider 的私有诊断串前缀；它们不该直接上屏。 */
+const PRIVATE_PROVIDER_CODE = /^(?:binance|ccxt|longbridge)[-:]/i;
+
 /** 交易失败里能带出来的码。 */
 function codeOf(error: unknown): string | undefined {
   if (typeof error !== 'object' || error === null) return undefined;
@@ -217,14 +239,26 @@ function codeOf(error: unknown): string | undefined {
   return typeof code === 'string' && code !== '' ? code : undefined;
 }
 
-/** 一句话说明一个异常。 */
-function describeError(error: unknown, locale: OrderPanelLocale): string {
+/**
+ * 把一次失败折成一句话。
+ *
+ * provider 在抛错里带私有诊断串（`ccxt-credentials-missing`、
+ * `longbridge-order-rejected: …`）。执行面的封闭码已经由 provider 折好；万一漏出来
+ * 一个私有串，界面只显示「交易所返回错误」这类通用文案，不把内部实现细节端给用户。
+ * @param error - 抛出的错误或 `{ code, message }`。
+ * @param locale - 语言。
+ * @returns 可读文案。
+ */
+export function describeError(error: unknown, locale: OrderPanelLocale): string {
   const code = codeOf(error);
   if (code !== undefined) {
     const mapped = tradingErrorText(code, locale);
     if (mapped !== code) return mapped;
+    if (PRIVATE_PROVIDER_CODE.test(code)) return tradingErrorText('venue-error', locale);
   }
-  return tradingErrorText(error instanceof Error ? error.message : String(error), locale);
+  const message = error instanceof Error ? error.message : String(error);
+  if (PRIVATE_PROVIDER_CODE.test(message)) return tradingErrorText('venue-error', locale);
+  return tradingErrorText(message, locale);
 }
 
 /** 造一个元素。 */
@@ -694,7 +728,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
    * 「先点卖出再点提交」轨迹仍然是一个真实可点的按钮。
    */
   const footer = el('div', 'dsh-invest-order-footer');
-  const connectButton = button(text('连接 Binance', 'Connect Binance'), 'dsh-invest-order-connect-button', () => { options.openSettings?.(); });
+  const connectButton = button(text('连接交易账户', 'Connect trading account'), 'dsh-invest-order-connect-button', () => { options.openSettings?.(); });
   connectButton.dataset['testid'] = 'order-panel-connect';
   const actions = el('div', 'dsh-invest-order-actions');
   const longAction = el('button', 'dsh-invest-order-action dsh-invest-order-action-long');

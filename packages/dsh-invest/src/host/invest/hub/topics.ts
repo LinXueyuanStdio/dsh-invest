@@ -111,16 +111,17 @@ const DEFAULT_MAX_QUEUE = 64;
  * 给每个 sink 的独立副本。
  *
  * topic 帧的形状就是 `{ payload, closed? }`，而 market payload 本身是可变对象，
- * orderbook 的 `bids/asks` 更是数组。这里复制到**信封里的容器值**为止：一个订阅者
- * 改写自己收到的 bar，或对 `bids` 做原地排序，不会影响别的订阅者，也不会污染
- * `last`。再深一层就会在每帧上克隆盘口每一档，与「push 必须便宜」的约束冲突。
+ * orderbook 的 `bids/asks` 更是数组。这里复制到**盘口每一档**为止：一个订阅者
+ * 改写自己收到的 bar、对 `bids` 做原地排序，或改写 `bids[0]` 的价格，都不会影响
+ * 别的订阅者，也不会污染 `last`。再深一层的元素（档位里的数字）共享引用 ——
+ * 盘口格子本身不会被原地改写成另一个数组。
  */
 function copyFrame<T>(payload: T): T {
   return copyLevel(payload, FRAME_COPY_LEVELS) as T;
 }
 
-/** 信封 → payload → payload 里的容器（`bids/asks`）；更深的元素共享引用。 */
-const FRAME_COPY_LEVELS = 3;
+/** 信封 → payload → `bids/asks` → 每一档；档位里的标量不再复制。 */
+const FRAME_COPY_LEVELS = 4;
 
 function copyLevel(value: unknown, levels: number): unknown {
   if (levels <= 0) return value;
@@ -324,7 +325,11 @@ export function createBroadcastPool(options: BroadcastPoolOptions = {}): Broadca
     },
 
     peek<T>(spec: Pick<TopicSpec, 'key'>): T | undefined {
-      return topics.get(spec.key)?.last as T | undefined;
+      const last = topics.get(spec.key)?.last;
+      if (last === undefined) return undefined;
+      // 和扇出一样给副本：调用方拿到的是「现在是什么」的答案，不是账本内部对象。
+      // 直接返回引用时，一个 `peek(...).payload.x = ...` 就会改掉后续所有读者的 last。
+      return copyFrame(last) as T;
     },
 
     publish(key, payload) {
@@ -340,6 +345,12 @@ export function createBroadcastPool(options: BroadcastPoolOptions = {}): Broadca
        */
       const frame = copyFrame(payload);
       topic.last = frame;
+      /*
+       * 只有发布者、没有订阅者的 topic 也要能过期。`armIdle` 在 1→0 时已经排过，
+       * 但「先 publish 后 subscribe」的 synthetic topic 没有经历过 1→0 —— 采集
+       * 驱动对没人看的序列持续发布时，这里不排就永远不会清理。
+       */
+      if (topic.entries.size === 0) armIdle(topic);
       if (topic.spec.delivery === 'journal') {
         fanout(topic, frame);
         return;

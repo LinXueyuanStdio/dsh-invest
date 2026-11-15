@@ -123,6 +123,18 @@ describe('InvestHub', () => {
     await hub.dispose();
   });
 
+  it('缺 contract 的 perp 订阅折成 bad-args，不漏原始 TypeError', async () => {
+    const { facet } = fakeFacet();
+    const hub = createInvestHub({ streamOf: () => facet, port: {} as never, schedule: () => () => {} });
+    await expect(hub.subscribe('x', {
+      series: { venue: 'x', family: 'perp', symbol: 'BTCUSDT', timeframe: '1m' },
+      channel: 'bars',
+    }, { push: () => {} })).rejects.toMatchObject({ code: 'bad-args' });
+    // 没有建连：参数在能力判定阶段就被拒了。
+    expect(facet.connect).not.toHaveBeenCalled();
+    await hub.dispose();
+  });
+
   it('dispose 关闭 driver', async () => {
     const { facet, driver } = fakeFacet();
     const hub = createInvestHub({ streamOf: () => facet, port: {} as never, schedule: () => () => {} });

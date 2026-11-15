@@ -57,6 +57,15 @@ describe('ccxtManifests', () => {
     });
   });
 
+  it('未发现时 curated 用保守周期表（kraken 不含 6h/8h/12h）', () => {
+    const kraken = ccxtManifests().find((one) => one.id === 'kraken')!;
+    const caps = kraken.facets.history!.caps.timeframes;
+    expect(caps).toEqual(['1m', '5m', '15m', '30m', '60m', '4h', '1d', '1w', '1M']);
+    for (const unsupported of ['2h', '6h', '8h', '12h']) {
+      expect(caps, unsupported).not.toContain(unsupported);
+    }
+  });
+
   it('Coinbase 的 360（6h）进入 caps，不被静默丢掉', () => {
     const coinbase = ccxtManifests().find((one) => one.id === 'coinbase')!;
     expect(coinbase.facets.history!.caps.timeframes).toContain('6h');

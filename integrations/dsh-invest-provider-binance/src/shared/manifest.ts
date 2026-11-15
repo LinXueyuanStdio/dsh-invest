@@ -128,7 +128,9 @@ function toBar(bar: {
 function venueOfMarket(market: MarketKey): Venue {
   if (market === LINEAR_MARKET) return FUTURES_VENUE;
   if (market === SPOT_MARKET) return SPOT_VENUE;
-  throw new Error(`binance: ${market} 未接入 history。`);
+  // 旧 `Venue.bars` 不看 history.caps.markets；把失败码挂在错误上，HostFeed 的
+  // `classifyError` 才能把它折成 not-covered，而不是 upstream-error。
+  throw Object.assign(new Error(`binance: ${market} 未接入 history。`), { code: 'not-covered' });
 }
 
 /** 行情面 ticker → 该市场的上游 symbol（只有线性永续需要摘市场键前缀）。 */
@@ -150,6 +152,10 @@ export function classifyBinanceHistoryError(
   const status = typeof error === 'object' && error !== null
     ? (error as { status?: unknown }).status
     : undefined;
+  const code = typeof error === 'object' && error !== null
+    ? (error as { code?: unknown }).code
+    : undefined;
+  if (code === 'not-covered') return 'not-covered';
   if (status === 418 || status === 429) return 'rate-limited';
   if (status === 400 || status === 404) return 'not-covered';
   return 'upstream-error';
@@ -187,7 +193,7 @@ function historyCapsOf(venues: readonly Venue[], markets: readonly MarketKey[]):
     timeframes: sharedResolutions(venues),
     pageSize: Math.min(...venues.map((venue) => venue.maxLimit)),
     adjust: ['none'],
-    notCoveredStatus: [400],
+    notCoveredStatus: [400, 404],
   };
 }
 
@@ -321,13 +327,21 @@ function testnetStream(): StreamFacet {
   };
 }
 
-/** 详情切面：盘口支持 WS 推送，profile/news 走同一个 provider。 */
-function detailOf(): DetailFacet {
+/**
+ * 详情切面：盘口支持 WS 推送，profile/news 走同一个 provider。
+ *
+ * `provider.accepts` 同时认线上与测试网；若主/测试网各注册一份，两份都会接受同一个
+ * venue，核心按 priority 选中主 provider，测试网请求会落到线上详情（500 时上游
+ * 还会被打两次）。所以每个 manifest 的切面只认自己的 venue。
+ * @param venueId - 这份 manifest 的 venue id。
+ * @returns 只接受该 venue 的详情切面。
+ */
+function detailOf(venueId: string): DetailFacet {
   const provider = binanceDetailProvider();
   return {
     caps: { sections: ['depth', 'news', 'profile'] },
     priority: provider.priority ?? 100,
-    accepts: (ref) => provider.accepts({ venue: ref.venue, ticker: ref.symbol }),
+    accepts: (ref) => ref.venue === venueId && provider.accepts({ venue: ref.venue, ticker: ref.symbol }),
     profile: (q, ports) => provider.profile!(q, ports),
     news: (q, ports) => provider.news!(q, ports),
     depth: (q, ports) => provider.depth!(q, ports),
@@ -353,10 +367,14 @@ function mergedLake(): LakeFacet {
       // 仍然必须能在 history 里读到。
       backfillOnlyMarkets: [INVERSE_MARKET],
     },
+    /*
+     * 只声明能热读的两个市场。COIN-M 没有 history 切面，回填进去的数据没有出口；
+     * 给它一个 maps 条目会让 `projectVenue` 以为它可读，与 `backfillOnlyMarkets`
+     * 自相矛盾。采集仍由 `create()` 返回的 coinm 驱动负责。
+     */
     maps: {
       [SPOT_MARKET]: lakeMap('spot', (ticker) => ticker.trim().toUpperCase()),
       [LINEAR_MARKET]: lakeMap('usdm', (ticker) => stripPerpPrefix(ticker).toUpperCase()),
-      [INVERSE_MARKET]: lakeMap('coinm', (ticker) => ticker.trim().toUpperCase()),
     },
     create(port) {
       const http = port.fetchJson as never;
@@ -416,7 +434,7 @@ function mainManifest(execution: ExecutionFacet | undefined): VenueManifest {
       catalog: catalogOf(venueOfMarket, READABLE_MARKETS),
       history: mergedHistory(),
       snapshot: mergedSnapshot(),
-      detail: detailOf(),
+      detail: detailOf(SOURCE_IDS.main),
       stream: mergedStream(),
       lake: mergedLake(),
       ...(execution === undefined ? {} : { execution }),
@@ -443,7 +461,7 @@ function testnetManifest(): VenueManifest {
       catalog: catalogOf(() => TESTNET_VENUE, [SPOT_MARKET]),
       history: venueHistory(TESTNET_VENUE),
       snapshot: venueSnapshot(TESTNET_VENUE),
-      detail: detailOf(),
+      detail: detailOf(SOURCE_IDS.testnet),
       stream: testnetStream(),
     },
   };

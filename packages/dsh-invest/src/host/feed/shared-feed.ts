@@ -265,6 +265,8 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
         venue: query.venue,
         ticker: query.ticker,
         timeframe: query.timeframe,
+        // 时段不传时 registry 按 regular 查：extended 读会拿到常规时段的 bar。
+        ...(query.session === undefined ? {} : { session: query.session }),
       });
       const liveFresh = liveBar !== undefined && at - liveBar.bar.time < 3 * tfMs;
 
@@ -354,6 +356,12 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
             };
           }
         } catch (error) {
+          /*
+           * 湖的范围错误是**调用方参数**的问题，不是「湖坏了」：回退上游会把一次
+           * 400 变成一次成功/502，Router 的 bad-args 分支永远到不了。原样抛出去，
+           * 由 Router 折成 400。
+           */
+          if (error instanceof Error && error.name === 'LakeRangeError') throw error;
           warn(`[dsh-invest] 读行情湖失败,回退上游:${error instanceof Error ? error.message : String(error)}`);
         }
       }
@@ -460,6 +468,9 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
         }
         return { complete: gaps.length === 0, bars: bars.length, gaps };
       } catch (error) {
+        // 范围超限与「湖坏了」不同：它是参数错误，必须让调用方看见（Router 折 400），
+        // 而不是回一份「覆盖为零」。
+        if (error instanceof Error && error.name === 'LakeRangeError') throw error;
         // 读不动湖时如实说「冷段没有可用覆盖」，而不是回一份看起来完整的区间。
         warn(`[dsh-invest] 读行情湖覆盖失败:${error instanceof Error ? error.message : String(error)}`);
         return { complete: false, bars: 0, gaps: [full] };

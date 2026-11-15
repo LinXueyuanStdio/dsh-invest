@@ -25,7 +25,7 @@ export interface CcxtSource {
   readonly order: number;
   /** 只在这个市场身份里枚举标的;`bars` 不受它限制。 */
   readonly market: CcxtMarketKind;
-  /** Vela 周期;缺省用 `CCXT_TIMEFRAMES` 的全集。 */
+  /** Vela 周期;缺省用 {@link DEFAULT_TIMEFRAMES}(保守 9 档,不是 ccxt 全集)。 */
   readonly timeframes?: readonly string[];
   /** 单页上限;缺省 1000。 */
   readonly maxLimit?: number;
@@ -33,8 +33,20 @@ export interface CcxtSource {
   readonly sandbox?: boolean;
 }
 
-/** Binance 之外、ccxt 统一写法下的常用周期。 */
-const FULL = ['1', '5', '15', '30', '60', '240', 'D', 'W', 'M'] as const;
+/**
+ * 未发现交易所元数据时的保守周期表。
+ *
+ * 不能用 `CCXT_TIMEFRAMES` 全集：那会把 2h/6h/8h/12h 也声明给只支持 1h/4h 的
+ * 交易所（kraken 这类），菜单里就会出现点下去必然失败的档位。发现一次后由
+ * `ccxtVelaTimeframes(info.timeframes)` 收窄；客户端 fallback 也用这张表，
+ * 保证「宿主还没发现」与「浏览器周期表」是同一份。
+ */
+export const DEFAULT_TIMEFRAMES = ['1', '5', '15', '30', '60', '240', 'D', 'W', 'M'] as const;
+
+/** 一条源在未发现前可声明的周期。 */
+export function timeframesOf(source: CcxtSource): readonly string[] {
+  return source.timeframes ?? DEFAULT_TIMEFRAMES;
+}
 
 /** 默认源列表。 */
 export const SOURCES: readonly CcxtSource[] = [
@@ -55,7 +67,7 @@ export const SOURCES: readonly CcxtSource[] = [
     order: 2,
     // Hyperliquid 的永续以 USDC 结算；这不是默认值，是这家交易所的协议知识。
     market: 'linear-usdc',
-    timeframes: FULL,
+    timeframes: DEFAULT_TIMEFRAMES,
     maxLimit: 5000,
   },
   { id: 'okx', label: 'OKX', description: 'OKX spot public data (ccxt)', order: 20, market: 'spot', sandbox: true },

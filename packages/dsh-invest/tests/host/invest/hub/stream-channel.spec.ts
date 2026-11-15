@@ -156,6 +156,38 @@ describe('createHubStreamChannel', () => {
     socket.fire('close');
   });
 
+  it('contract 按 family 校验必填：future 缺 expiry、option 缺 strike/right 都是 bad-args', async () => {
+    const hub = { subscribe: vi.fn(async () => ({ key: 'k', stop: () => {} })) } as unknown as InvestHub;
+    const channel = createHubStreamChannel({ hub });
+    const socket = fakeSocket();
+    channel.attach(socket as unknown as ChannelSocket);
+
+    const last = (): { op?: string; id?: string; code?: string } => JSON.parse(socket.sent.at(-1)!) as { op?: string; id?: string; code?: string };
+
+    // future 没有 expiry：Hub 若放过去，marketKey 会抛原始 TypeError。
+    socket.fire('message', frame({
+      op: 'subscribe', id: 'f', venue: 'binance', family: 'future', symbol: 'BTCUSDT', timeframe: '1m', channel: 'bars',
+      contract: { margin: 'linear', settle: 'USDT' },
+    }));
+    await vi.waitFor(() => expect(last()).toMatchObject({ op: 'error', id: 'f', code: 'bad-args' }));
+
+    // option 缺 strike/right：同样在通道层就挡住。
+    socket.fire('message', frame({
+      op: 'subscribe', id: 'o', venue: 'binance', family: 'option', symbol: 'BTCUSDT', timeframe: '1m', channel: 'bars',
+      contract: { margin: 'inverse', settle: 'BTC', expiry: 1_735_000_000_000 },
+    }));
+    await vi.waitFor(() => expect(last()).toMatchObject({ op: 'error', id: 'o', code: 'bad-args' }));
+    expect(hub.subscribe).not.toHaveBeenCalled();
+
+    // 补齐必填后通过。
+    socket.fire('message', frame({
+      op: 'subscribe', id: 'ok', venue: 'binance', family: 'option', symbol: 'BTCUSDT', timeframe: '1m', channel: 'bars',
+      contract: { margin: 'inverse', settle: 'BTC', expiry: 1_735_000_000_000, strike: 100_000, right: 'put' },
+    }));
+    await vi.waitFor(() => expect(hub.subscribe).toHaveBeenCalledTimes(1));
+    socket.fire('close');
+  });
+
   it('连接关闭时停掉全部订阅', async () => {
     const stop = vi.fn();
     const hub = { subscribe: vi.fn(async () => ({ stop })) } as unknown as InvestHub;

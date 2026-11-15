@@ -139,8 +139,14 @@ export interface FeedResult {
   sources?: FeedSources;
 }
 
-/** 失败码的封闭集合 —— 路由与客户端适配器都按它翻译。 */
-export type FeedErrorCode = 'not-covered' | 'rate-limited' | 'upstream-error' | 'bad-args';
+/**
+ * 失败码的封闭集合 —— 路由与客户端适配器都按它翻译。
+ *
+ * `cancelled` 与 Router 的 `DataErrorCode` 同名同义：`/data` 门面现在走 Router，
+ * 取消必须和 `/router/*` 一样落 499，不能再折成 `upstream-error`（502 会让客户端
+ * 以为「稍后重试」有意义）。
+ */
+export type FeedErrorCode = 'not-covered' | 'rate-limited' | 'upstream-error' | 'bad-args' | 'cancelled';
 
 /** 带失败码的错误。 */
 export class FeedError extends Error {

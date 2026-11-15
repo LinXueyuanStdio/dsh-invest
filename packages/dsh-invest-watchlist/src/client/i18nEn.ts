@@ -164,6 +164,7 @@ export const DICT_EN = {
   'add.marketSpot': 'Spot',
   'add.marketPerp': 'Perp',
   'add.sourcesSection': 'Markets',
+  'add.sourcesReadFailed': 'Could not load the data-source list.',
   'add.sourcesUnavailable': 'Could not load the symbol catalogs.',
   'add.empty': 'No matching symbols',
   'add.viewAll': 'View all',

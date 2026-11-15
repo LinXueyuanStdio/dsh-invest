@@ -50,7 +50,14 @@ export interface VenueCaps {
   readonly catalog?: CatalogCaps;
   readonly history?: HistoryCaps;
   readonly snapshot?: SnapshotCaps;
-  readonly stream?: StreamCaps;
+  /**
+   * wire/诊断可见的 stream 能力。
+   *
+   * `connKey` 是 host 半的连接账本（函数），不属于只读能力投影：留在 `VenueInfo`
+   * 里会让 `venues()` 无法 JSON / structuredClone 往返，也会把内部实现细节发给
+   * 消费者。需要 connKey 的地方直接读 manifest 的 stream 切面。
+   */
+  readonly stream?: Omit<StreamCaps, 'connKey'>;
   readonly lake?: LakeCaps;
   readonly execution?: ExecutionCaps;
   readonly detail?: DetailCaps;
@@ -116,6 +123,21 @@ export function cloneVenueInfo(info: VenueInfo): VenueInfo {
 }
 
 /**
+ * stream caps 的纯数据投影：剥掉 `connKey`，数组也复制一份。
+ * @param caps - manifest 的 stream 能力。
+ * @returns 可 JSON / structuredClone 的投影。
+ */
+export function streamCapsOf(caps: StreamCaps): Omit<StreamCaps, 'connKey'> {
+  return {
+    channels: [...caps.channels],
+    ...(caps.markets === undefined ? {} : { markets: [...caps.markets] }),
+    ...(caps.timeframes === undefined ? {} : { timeframes: [...caps.timeframes] }),
+    ...(caps.maxSymbolsPerConn === undefined ? {} : { maxSymbolsPerConn: caps.maxSymbolsPerConn }),
+    unwatch: caps.unwatch,
+  };
+}
+
+/**
  * 把 manifest 折成只读投影。
  * @param manifest - 一份已注册（或待注册）的 manifest。
  * @returns 纯数据；函数与时钟仍在 manifest 里，投影只带描述。
@@ -142,7 +164,7 @@ export function projectVenueInfo(manifest: VenueManifest): VenueInfo {
       : { snapshot: withMarkets(manifest.facets.snapshot.caps, marketKeys) }),
     ...(manifest.facets.stream === undefined
       ? {}
-      : { stream: withMarkets(manifest.facets.stream.caps, marketKeys) }),
+      : { stream: withMarkets(streamCapsOf(manifest.facets.stream.caps), marketKeys) }),
     ...(manifest.facets.lake === undefined
       ? {}
       : { lake: { ...manifest.facets.lake.caps, markets: [...manifest.facets.lake.caps.markets] } }),

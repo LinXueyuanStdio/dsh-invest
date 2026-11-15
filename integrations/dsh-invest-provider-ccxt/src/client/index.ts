@@ -10,17 +10,16 @@
  * @module dsh-invest-provider-ccxt/client
  */
 
+import { SOURCES, timeframesOf } from '../shared/descriptor.ts';
 import type { CtxLike, InjectedCtxLike } from '../shared/context.ts';
 
 /** 插件名(宿主 loader 诊断用,必须与包名一致)。 */
 export const name = 'dsh-invest-provider-ccxt';
 
-/** 周期表(与宿主源一致;Coinbase 只有六档)。 */
-const TIMEFRAMES = {
-  coinbase: ['1', '5', '15', '60', '360', 'D'] as const,
-  hyperliquid: ['1', '5', '15', '30', '60', '240', 'D', 'W', 'M'] as const,
-  default: ['1', '5', '15', '30', '60', '240', 'D', 'W', 'M'] as const,
-};
+/*
+ * 周期表不再手写第二份：与宿主初始 caps 共用 `timeframesOf(SOURCES)`。发现完成
+ * 后宿主 `/sources` 的 `meta.timeframes` 优先，这张表只在元数据还没到之前兜底。
+ */
 
 interface ChartRegistryLike {
   register(provider: {
@@ -35,7 +34,7 @@ interface InvestLike {
 }
 
 /** 要注册的 provider:只有 Coinbase / Hyperliquid 有浏览器直连实现。 */
-function registrations(): Parameters<ChartRegistryLike['register']>[0][] {
+export function chartRegistrations(): Parameters<ChartRegistryLike['register']>[0][] {
   /*
    * **只声明周期,不注册浏览器直连实现**。
    *
@@ -44,13 +43,10 @@ function registrations(): Parameters<ChartRegistryLike['register']>[0][] {
    * 不取数」之后,这两个源的数据一律走宿主的 `/data/:venue/*`(宿主有代理、gzip、
    * 行情湖与计量);这里只留下周期表,让宿主的同一个源报同样的周期。
    */
-  return [
-    { id: 'coinbase', timeframes: TIMEFRAMES.coinbase },
-    { id: 'hyperliquid', timeframes: TIMEFRAMES.hyperliquid },
-    { id: 'okx', timeframes: TIMEFRAMES.default },
-    { id: 'bybit', timeframes: TIMEFRAMES.default },
-    { id: 'kraken', timeframes: TIMEFRAMES.default },
-  ];
+  return SOURCES.map((source) => ({
+    id: source.id,
+    timeframes: timeframesOf(source),
+  }));
 }
 
 /**
@@ -72,7 +68,7 @@ export function apply(ctx: CtxLike): void {
     const effect = typeof injected.effect === 'function' ? injected.effect : ctx.effect;
     const register = (): (() => void) | undefined => {
       try {
-        const disposers = registrations().map((entry) => charts.register(entry));
+        const disposers = chartRegistrations().map((entry) => charts.register(entry));
         return () => { for (const dispose of disposers) dispose(); };
       } catch (error) {
         console.warn(`[dsh-invest-provider-ccxt] 图表 provider 注册失败:${String(error)}`);

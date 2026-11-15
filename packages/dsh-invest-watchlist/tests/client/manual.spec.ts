@@ -39,6 +39,27 @@ describe('parseManualInstrument', () => {
     expect(parseManualInstrument('sh600519', SOURCES)).toEqual({ ok: false, reason: 'bad-format' });
   });
 
+  it('真实 workbench /sources：SSE/SZSE 按 ticker 在交易所源与 tencent 之间分流', () => {
+    const workbench = [
+      { id: 'sse' },
+      { id: 'szse' },
+      { id: 'tencent', aliases: ['SSE', 'SZSE', 'BSE'] },
+    ];
+    expect(parseManualInstrument('SSE:510050', workbench)).toEqual({ ok: true, instrumentId: 'sse:510050' });
+    expect(parseManualInstrument('SSE:600519', workbench)).toEqual({ ok: true, instrumentId: 'tencent:600519' });
+    expect(parseManualInstrument('SZSE:159915', workbench)).toEqual({ ok: true, instrumentId: 'szse:159915' });
+    expect(parseManualInstrument('SZSE:000001', workbench)).toEqual({ ok: true, instrumentId: 'tencent:000001' });
+    expect(parseManualInstrument('BSE:430047', workbench)).toEqual({ ok: true, instrumentId: 'tencent:430047' });
+  });
+
+  it('只有 sse 源时,非 ETF 的 SSE 代码被拒绝而不是塞给 sse', () => {
+    expect(parseManualInstrument('SSE:600519', [{ id: 'sse' }])).toEqual({
+      ok: false,
+      reason: 'unknown-venue',
+      venue: 'sse',
+    });
+  });
+
   it('未知交易所被拒绝,原因与 venue 都可读', () => {
     expect(parseManualInstrument('nasdaq:aapl', SOURCES)).toEqual({
       ok: false,

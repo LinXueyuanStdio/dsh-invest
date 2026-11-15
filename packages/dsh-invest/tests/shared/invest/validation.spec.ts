@@ -103,6 +103,36 @@ describe('validateManifest', () => {
     })))).toBe('capability-conflict');
   });
 
+  it('lake map/maps：二者不能同现、maps 键必须已声明、字段不能为空', () => {
+    const create = () => ({ id: 'sse', marketTypes: ['etf'], kinds: ['trade'], bars: {} }) as never;
+    const lake = (extra: Record<string, unknown>) => ({
+      caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 60, backfillOnly: true },
+      create,
+      ...extra,
+    });
+    const manifest = (extra: Record<string, unknown>) => sampleManifest({ facets: { lake: lake(extra) as never } });
+
+    expect(codeOf(() => validateManifest(manifest({
+      map: { venue: 'sse', marketType: 'etf' },
+      maps: { etf: { venue: 'sse', marketType: 'etf' } },
+    })))).toBe('capability-conflict');
+    expect(codeOf(() => validateManifest(manifest({
+      maps: { spot: { venue: 'sse', marketType: 'etf' } },
+    })))).toBe('capability-conflict');
+    expect(codeOf(() => validateManifest(manifest({
+      map: { venue: ' ', marketType: 'etf' },
+    })))).toBe('invalid-manifest');
+    expect(codeOf(() => validateManifest(manifest({
+      maps: { etf: { venue: 'sse', marketType: '' } },
+    })))).toBe('invalid-manifest');
+    expect(validateManifest(manifest({
+      map: { venue: 'sse', marketType: 'etf' },
+    })).marketKeys).toEqual(['etf']);
+    expect(validateManifest(manifest({
+      maps: { etf: { venue: 'sse', marketType: 'etf' } },
+    })).marketKeys).toEqual(['etf']);
+  });
+
   it('execution 切面：modes/methods 非空、markets 子集、credential 数组', () => {
     const create = () => ({ id: 'sse:live:etf', modes: ['live'] }) as never;
     const adapter = () => ({ executorIds: ['live:sse:etf'] }) as never;
@@ -184,6 +214,51 @@ describe('validateManifest', () => {
     expect(codeOf(() => validateManifest(manifest(['live:sse:etf'], () => 'custom:live'))))
       .toBe('capability-conflict');
     expect(validateManifest(manifest(['custom:live'], () => 'custom:live')).marketKeys).toEqual(['etf']);
+  });
+
+  it('V6 的默认市场取 execution.caps.markets[0]（不是 manifest.markets[0]）', () => {
+    const base = sampleManifest();
+    const spot = { ...base.markets[0]!, family: 'spot' as const };
+    const etf = base.markets[0]!;
+    const manifest = sampleManifest({
+      markets: [spot, etf],
+      facets: {
+        ...base.facets,
+        execution: {
+          caps: { modes: ['live'], markets: ['etf'], methods: ['createOrder'] },
+          credential: [],
+          adapter: { executorIds: ['live:sse:etf'] } as never,
+          create: () => ({}) as never,
+        },
+      },
+    });
+    expect(validateManifest(manifest).marketKeys).toEqual(['spot', 'etf']);
+    const wrong = sampleManifest({
+      markets: [spot, etf],
+      facets: {
+        ...base.facets,
+        execution: {
+          caps: { modes: ['live'], markets: ['etf'], methods: ['createOrder'] },
+          credential: [],
+          adapter: { executorIds: ['live:sse:spot'] } as never,
+          create: () => ({}) as never,
+        },
+      },
+    });
+    expect(codeOf(() => validateManifest(wrong))).toBe('capability-conflict');
+  });
+
+  it('markets[].tick 必须是有限正数（Infinity / NaN / 0 都拒绝）', () => {
+    const base = sampleManifest();
+    for (const tick of [
+      { price: Number.POSITIVE_INFINITY, amount: 1 },
+      { price: 1, amount: Number.NEGATIVE_INFINITY },
+      { price: Number.NaN, amount: 1 },
+      { price: 0, amount: 1 },
+    ]) {
+      const manifest = sampleManifest({ markets: [{ ...base.markets[0]!, tick }] });
+      expect(codeOf(() => validateManifest(manifest)), JSON.stringify(tick)).toBe('invalid-manifest');
+    }
   });
 
   it('stream 切面被接受；空 channels 或空 connKey → capability-conflict', () => {

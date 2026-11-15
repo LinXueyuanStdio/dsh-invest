@@ -16,34 +16,8 @@ import {
 import { normalizeVenueClock } from '../../shared/venue-clock.ts';
 import type { Venue } from '../feed/venues.ts';
 import type { VenueManifest } from '../../shared/invest/manifest.ts';
-import { projectVenueInfo, type VenueCaps } from '../../shared/invest/projection.ts';
+import { projectVenueInfo } from '../../shared/invest/projection.ts';
 import { marketKey } from '../../shared/invest/identity.ts';
-
-/**
- * 去掉 caps 里不能过 wire 的函数。
- *
- * 只剥 `stream.connKey`（host 半的连接账本）；其余字段都是纯数据，逐层复制一份
- * 让 wire 投影与注册快照不共享数组。
- * @param caps - 能力投影。
- * @returns wire 安全的能力投影。
- */
-function wireCapsOf(caps: VenueCaps): ProviderVenueCaps {
-  const { stream, ...rest } = caps;
-  return {
-    ...rest,
-    ...(stream === undefined
-      ? {}
-      : {
-        stream: {
-          channels: [...stream.channels],
-          ...(stream.markets === undefined ? {} : { markets: [...stream.markets] }),
-          ...(stream.timeframes === undefined ? {} : { timeframes: [...stream.timeframes] }),
-          ...(stream.maxSymbolsPerConn === undefined ? {} : { maxSymbolsPerConn: stream.maxSymbolsPerConn }),
-          unwatch: stream.unwatch,
-        },
-      }),
-  };
-}
 
 /** manifest 的 `markets[].tick` → 每市场 wire 投影。 */
 function ticksOf(manifest: VenueManifest): Record<string, { readonly price: number; readonly amount: number }> {
@@ -113,7 +87,8 @@ export function sourceInfoOf(
   hasStream: boolean,
 ): PluginSourceInfo {
   const icon = sanitizePluginIcon(manifest.icon);
-  const caps = venue === undefined ? undefined : wireCapsOf(projectVenueInfo(manifest).caps);
+  // `projectVenueInfo` 的 caps 已是纯数据（stream 不含 connKey），可直接过 wire。
+  const caps: ProviderVenueCaps | undefined = venue === undefined ? undefined : projectVenueInfo(manifest).caps;
   return {
     id: manifest.id,
     label: { ...manifest.display },

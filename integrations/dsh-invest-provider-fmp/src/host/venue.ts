@@ -21,6 +21,7 @@
  * @module dsh-invest-provider-fmp/host/venue
  */
 
+import { US_MARKET_HOLIDAYS } from '../shared/calendar.ts';
 import type { FeedBar, Venue } from 'dsh-invest';
 import {
   ALL_TIMEFRAMES,
@@ -86,25 +87,6 @@ function suppliedApiKeyOf(credentials: Readonly<Record<string, string>> | undefi
 }
 
 /**
- * 2026 年 NYSE 休市日（周末由 `openWindows` 默认跳过）。
- *
- * 来源：NYSE Holidays & Trading Hours（2025/2026/2027 对照表）。
- * 提早收盘（如 11-27、12-24）不是休市，这里不列。
- */
-const US_HOLIDAYS_2026 = [
-  '2026-01-01', // New Year's Day
-  '2026-01-19', // Martin Luther King, Jr. Day
-  '2026-02-16', // Washington's Birthday
-  '2026-04-03', // Good Friday
-  '2026-05-25', // Memorial Day
-  '2026-06-19', // Juneteenth
-  '2026-07-03', // Independence Day observed
-  '2026-09-07', // Labor Day
-  '2026-11-26', // Thanksgiving
-  '2026-12-25', // Christmas
-] as const;
-
-/**
  * 造 FMP venue。
  * @param options - 凭据、注册期的 `intraday` 与端点。
  * @returns 可注册进 `ctx.invest` 的 venue。
@@ -120,12 +102,12 @@ export function createFmpVenue(options: FmpVenueOptions): Venue {
     /*
      * 美股常规时段 09:30–16:00 America/New_York。**不声明 extended**：FMP 的
      * `historical-chart` 是否返回盘前/盘后没有核实过，猜一个会把整圈涂成阴影。
-     * 假期留空（v1 已知缺口：假日当天日历仍按工作日回答）。
+     * 假期用 NYSE 2024–2026 的表；周末由核心的 `openWindows` 默认跳过。
      */
     clock: {
       timezone: 'America/New_York',
       sessions: [{ open: '09:30', close: '16:00' }],
-      holidays: US_HOLIDAYS_2026,
+      holidays: US_MARKET_HOLIDAYS,
     },
     requiresApiKey: true,
     symbolIcon: 'https://financialmodelingprep.com/image-stock/{ticker}.png',

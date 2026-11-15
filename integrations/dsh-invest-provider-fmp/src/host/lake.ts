@@ -15,6 +15,7 @@ import type {
   BarSource,
   FetchJson,
   InstrumentFile,
+  Timeframe,
   VenueErrorKind,
 } from 'dsh-invest';
 import {
@@ -27,6 +28,7 @@ import { loadCatalog, type CatalogEntry } from './catalog.ts';
 import { chunkRanges, fetchDailyBars } from './daily.ts';
 import { classifyFmpLakeError } from './errors.ts';
 import { bar, TF_MS, type Bar } from './lake-types.ts';
+import { US_STOCK_CALENDAR } from '../shared/calendar.ts';
 import { fmpSymbolOf, instrumentIdOf } from './symbol.ts';
 
 /**
@@ -77,7 +79,7 @@ function instrumentOf(entry: CatalogEntry): InstrumentFile {
  * @param options - 凭据与时钟。
  * @returns `BarSource`。
  */
-export function createFmpDriver(http: FetchJson, options: FmpDriverOptions): BarSource {
+export function createFmpDriver(http: FetchJson, options: FmpDriverOptions): BarSource & { readonly timeframes: readonly Timeframe[] } {
   const base = options.base ?? API_BASE;
   const now = options.now ?? (() => Date.now());
 
@@ -85,6 +87,10 @@ export function createFmpDriver(http: FetchJson, options: FmpDriverOptions): Bar
     id: SOURCE_ID,
     marketTypes: [LAKE_MARKET_TYPE],
     kinds: ['trade'],
+    // 只回填 EOD；UI 的 /markets 从这里读周期，不能让它显示 11 档。
+    timeframes: ['1d'],
+    // 湖的日历要求周末显式休市；没有它会排出周六周日的回填。
+    calendar: US_STOCK_CALENDAR,
     /*
      * 一次 `fetchBars` 可能拆成多块上游请求(见 host/daily.ts),令牌桶按块计费 ——
      * 否则「一次读 4 年」在限速器眼里只是一次请求,限速就形同虚设。

@@ -402,6 +402,122 @@ describe('provideVenue(s)', () => {
     handle();
   });
 
+  it('replace 连续失败两次 → 删表前摘掉已挂回的 lake/executor，不留残留', () => {
+    let failures = 0;
+    const live = new Set<object>();
+    const runtime = createInvestRuntime({
+      lakeSink: () => {
+        const token = {};
+        live.add(token);
+        return () => { live.delete(token); };
+      },
+      executorSink: () => {
+        if (failures > 0) {
+          failures -= 1;
+          throw new Error('boom');
+        }
+        const token = {};
+        live.add(token);
+        return () => { live.delete(token); };
+      },
+    });
+    const withFacets = (label: string) => sampleManifest({
+      display: { zh: label, en: label },
+      facets: {
+        lake: {
+          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1, backfillOnly: true },
+          create: () => ({ id: 'sse', marketTypes: ['etf'], kinds: ['trade'], bars: {} }) as never,
+        },
+        execution: {
+          caps: { modes: ['live'], markets: ['etf'], methods: ['createOrder'] },
+          credential: [],
+          adapter: { executorIds: ['live:sse:etf'] } as never,
+          create: () => ({}) as never,
+        },
+      },
+    });
+    const handle = runtime.provideVenue(withFacets('一'));
+    expect(live.size).toBe(2);
+    // 第一次：新条目挂失败；第二次：旧条目重新挂回时也失败。
+    failures = 2;
+    expect(() => handle.replace(withFacets('二'))).toThrow('boom');
+    expect(runtime.ids()).toEqual([]);
+    expect(live.size).toBe(0);
+  });
+
+  it('注册快照复制 tick / clock.extended / lake.map(s)', () => {
+    const base = sampleManifest();
+    const clock = {
+      timezone: 'UTC',
+      sessions: [{ open: '00:00', close: '23:59' }],
+      extended: [{ open: '00:00', close: '01:00' }],
+      holidays: ['2025-01-01'],
+    };
+    const manifest = sampleManifest({
+      markets: [{ ...base.markets[0]!, tick: { price: 0.01, amount: 1 }, clock }],
+      facets: {
+        ...base.facets,
+        lake: {
+          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1 },
+          maps: { etf: { venue: 'sse', marketType: 'etf' } },
+          create: () => ({ id: 'sse', marketTypes: ['etf'], kinds: ['trade'], bars: {} }) as never,
+        },
+      },
+    });
+    const runtime = harness();
+    const handle = runtime.provideVenue(manifest);
+    (manifest.markets[0]!.tick as { price: number }).price = 99;
+    (manifest.markets[0]!.clock!.extended![0] as { open: string }).open = '22:00';
+    (manifest.facets.lake!.maps!['etf'] as { venue: string }).venue = 'changed';
+
+    expect(runtime.sources()[0]!.venue!.ticks).toEqual({ etf: { price: 0.01, amount: 1 } });
+    const venue = runtime.venueObjects()[0]!;
+    expect(venue.clock?.extended?.[0]?.open).toBe('00:00');
+    expect(venue.lake?.venue).toBe('sse');
+    handle();
+  });
+
+  it('注册快照复制单市场 lake.map', () => {
+    const base = sampleManifest();
+    const manifest = sampleManifest({
+      facets: {
+        ...base.facets,
+        lake: {
+          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1 },
+          map: { venue: 'sse', marketType: 'etf' },
+          create: () => ({ id: 'sse', marketTypes: ['etf'], kinds: ['trade'], bars: {} }) as never,
+        },
+      },
+    });
+    const runtime = harness();
+    const handle = runtime.provideVenue(manifest);
+    (manifest.facets.lake!.map as { venue: string }).venue = 'changed';
+    expect(runtime.venueObjects()[0]!.lake?.venue).toBe('sse');
+    handle();
+  });
+
+  it('venues() 的 caps 是纯数据：structuredClone / JSON 往返（stream 无 connKey）', () => {
+    const base = sampleManifest();
+    const manifest = sampleManifest({
+      facets: {
+        ...base.facets,
+        stream: {
+          caps: { channels: ['bars'], unwatch: true, connKey: () => 'sse#public' },
+          connect: async () => {
+            throw new Error('unused');
+          },
+        },
+      },
+    });
+    const runtime = harness();
+    const handle = runtime.provideVenue(manifest);
+    const info = runtime.venues()[0]!;
+    expect(Object.hasOwn(info.caps.stream!, 'connKey')).toBe(false);
+    expect(() => structuredClone(info)).not.toThrow();
+    expect(JSON.parse(JSON.stringify(info))).toEqual(info);
+    handle();
+  });
+
   it('dispose 清掉详情源', () => {
     const runtime = harness();
     runtime.provideVenue(sampleManifest({

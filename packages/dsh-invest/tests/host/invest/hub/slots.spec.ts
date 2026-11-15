@@ -120,6 +120,38 @@ describe('SlotTable', () => {
     await vi.waitFor(() => expect(one.close).toHaveBeenCalledTimes(1));
   });
 
+  it('reconnect 卡在 open 时 closeVenue：新驱动被关、onDriver 不再调、slot 不复活', async () => {
+    const first = driver();
+    const second = driver();
+    let release!: (value: ReturnType<typeof driver>) => void;
+    const connect = vi.fn()
+      .mockImplementationOnce(async () => first)
+      .mockImplementationOnce(() => new Promise<ReturnType<typeof driver>>((resolve) => { release = resolve; }));
+    const onDriver = vi.fn();
+    const table = createSlotTable({
+      connect: connect as never,
+      port: {} as never,
+      schedule: () => () => {},
+      onDriver,
+    });
+    const slotKey = 'ws\u0000x\u0000x#public';
+    const sub = await table.subscribe('x#public', [spec('a')], slotKey, 'x');
+    expect(onDriver).toHaveBeenCalledTimes(1);
+
+    // 重连要先关旧驱动、再 open；让 open 停在半路。
+    const reconnecting = table.reconnect(slotKey);
+    await vi.waitFor(() => expect(connect).toHaveBeenCalledTimes(2));
+    await table.closeVenue('x');
+    release(second);
+
+    await expect(reconnecting).resolves.toBeUndefined();
+    expect(second.close).toHaveBeenCalledTimes(1);
+    // 只有初始建连算「有新驱动」；这次重连被卸载取消，不应再通知 Hub。
+    expect(onDriver).toHaveBeenCalledTimes(1);
+    expect(table.stats()).toEqual([]);
+    sub.stop();
+  });
+
   it('卸载后重新订阅会另起一条连接，不会加入那条注定被关的建连', async () => {
     const doomed = driver();
     const fresh = driver();

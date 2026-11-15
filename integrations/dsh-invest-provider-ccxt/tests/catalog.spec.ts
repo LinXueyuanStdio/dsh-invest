@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { catalogSources, CURATED_IDS } from '../src/shared/catalog.ts';
+import { catalogSources, CURATED_IDS, NATIVE_VENUE_IDS } from '../src/shared/catalog.ts';
 import { SOURCES } from '../src/shared/descriptor.ts';
 
 /**
@@ -10,11 +10,18 @@ function input(value: unknown): readonly unknown[] {
 }
 
 describe('catalogSources', () => {
-  it('curated 被过滤,其余全部保留(包括会与原生插件撞 id 的 binance)', () => {
-    const sources = catalogSources([...CURATED_IDS, 'binance', 'binanceusdm', 'coinbaseexchange', 'gate']);
-    expect(sources.map((source) => source.id)).toEqual([
-      'binance', 'binanceusdm', 'coinbaseexchange', 'gate',
+  it('curated 与原生 Binance id 被过滤,其余保留', () => {
+    const sources = catalogSources([
+      ...CURATED_IDS, ...NATIVE_VENUE_IDS, 'binanceus', 'coinbaseexchange', 'gate',
     ]);
+    expect(sources.map((source) => source.id)).toEqual([
+      'binanceus', 'coinbaseexchange', 'gate',
+    ]);
+  });
+
+  it('原生 id 表覆盖 binance/binanceusdm/binancecoinm，但不误伤 binanceus', () => {
+    expect(NATIVE_VENUE_IDS).toEqual(['binance', 'binanceusdm', 'binancecoinm']);
+    expect(catalogSources(['binanceus']).map((source) => source.id)).toEqual(['binanceus']);
   });
 
   it('大小写与空白归一,并按首次出现去重', () => {

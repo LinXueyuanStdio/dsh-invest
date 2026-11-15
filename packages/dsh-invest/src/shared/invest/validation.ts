@@ -126,8 +126,10 @@ export function validateManifest(
 
   for (const decl of normalized.markets) {
     if (decl.tick === undefined) continue;
-    if (!(decl.tick.price > 0) || !(decl.tick.amount > 0)) {
-      invalid(`venue ${id} 的 markets[].tick 必须是两个正数`);
+    // Infinity 也满足 `> 0`，但它过 wire 会变成 `null`；必须是有限正数。
+    if (!Number.isFinite(decl.tick.price) || decl.tick.price <= 0
+      || !Number.isFinite(decl.tick.amount) || decl.tick.amount <= 0) {
+      invalid(`venue ${id} 的 markets[].tick 必须是两个有限正数`);
     }
   }
 
@@ -214,6 +216,40 @@ export function validateManifest(
       }
     }
     if (typeof lake.create !== 'function') invalid(`venue ${id} 的 lake 缺少 create()`);
+    /*
+     * 湖的唯一读写身份（`map`）与多市场身份（`maps`）是二选一的两种声明；
+     * 同现时投影只认一个，另一份就成了「声明了但永远不生效」的死配置。
+     */
+    if (lake.map !== undefined && lake.maps !== undefined) {
+      conflict(`venue ${id} 的 lake 不能同时声明 map 与 maps`);
+    }
+    const checkLakeMap = (where: string, map: { readonly venue?: unknown; readonly marketType?: unknown; readonly ticker?: unknown }): void => {
+      if (typeof map.venue !== 'string' || map.venue.trim() === '') {
+        invalid(`venue ${id} 的 ${where}.venue 必须是非空字符串`);
+      }
+      if (typeof map.marketType !== 'string' || map.marketType.trim() === '') {
+        invalid(`venue ${id} 的 ${where}.marketType 必须是非空字符串`);
+      }
+      if (map.ticker !== undefined && typeof map.ticker !== 'function') {
+        invalid(`venue ${id} 的 ${where}.ticker 必须是函数`);
+      }
+    };
+    const isMapObject = (value: unknown): value is Record<string, unknown> =>
+      typeof value === 'object' && value !== null && !Array.isArray(value);
+    if (lake.map !== undefined) {
+      if (!isMapObject(lake.map)) invalid(`venue ${id} 的 lake.map 必须是对象`);
+      checkLakeMap('lake.map', lake.map);
+    }
+    if (lake.maps !== undefined) {
+      if (!isMapObject(lake.maps)) invalid(`venue ${id} 的 lake.maps 必须是对象`);
+      for (const [market, map] of Object.entries(lake.maps)) {
+        if (!marketKeys.includes(market)) {
+          conflict(`venue ${id} 的 lake.maps 含未声明的市场 '${market}'`);
+        }
+        if (!isMapObject(map)) invalid(`venue ${id} 的 lake.maps['${market}'] 必须是对象`);
+        checkLakeMap(`lake.maps['${market}']`, map);
+      }
+    }
   }
   const execution = normalized.facets.execution;
   if (execution !== undefined) {
@@ -228,7 +264,7 @@ export function validateManifest(
       invalid(`venue ${id} 的 execution 缺少 adapter（执行器必须带凭据/探针面）`);
     }
     /*
-     * 非 perMarket 的投影只取 `manifest.markets[0]`（见 `host/invest/execution.ts`）。
+     * 非 perMarket 的投影只取 `execution.caps.markets[0]`（见 `host/invest/execution.ts`）。
      * 覆盖多个市场却不按市场拆分，等于把其余市场静默漏掉 —— 注册期就拒绝。
      */
     if (execution.caps.markets.length > 1 && execution.perMarket !== true) {
@@ -250,7 +286,8 @@ export function validateManifest(
      */
     const adapter = execution.adapter;
     if (adapter !== undefined && Array.isArray(adapter.executorIds)) {
-      const suffix = marketKeys[0]!;
+      // 与 `projectExecution` 同一条判据：非 perMarket 的执行器挂在 caps 的第一个市场。
+      const suffix = execution.caps.markets[0]!;
       const projected = execution.perMarket === true
         ? execution.caps.markets.flatMap((market) => (execution.modesFor?.(market) ?? execution.caps.modes).map((mode) =>
           execution.executorId?.(mode, market) ?? `${mode}:${id}:${market}`))

@@ -60,6 +60,8 @@ describe('apply', () => {
     expect(driver.id).toBe('tencent');
     expect(driver.marketTypes).toEqual(['stock']);
     expect(driver.kinds).toEqual(['trade']);
+    // `create()` 返回的对象是核心读市场元数据的那一层。
+    expect((driver as { readonly timeframes?: readonly string[] }).timeframes).toEqual(['1d']);
   });
 
   it('最小 ctx 下 apply 不抛，detail 随 manifest 注册', () => {

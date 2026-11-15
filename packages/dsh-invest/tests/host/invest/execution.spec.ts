@@ -19,6 +19,26 @@ describe('projectExecution', () => {
     expect(f.create).toHaveBeenCalledWith('live', scope);
   });
 
+  it('非 perMarket 挂在 execution.caps.markets[0]，不是 manifest.markets[0]', () => {
+    const base = sampleManifest();
+    const spot = { ...base.markets[0]!, family: 'spot' as const };
+    const etf = base.markets[0]!;
+    const manifest = sampleManifest({
+      markets: [spot, etf],
+      facets: {
+        ...base.facets,
+        execution: {
+          caps: { modes: ['live'], markets: ['etf'], methods: ['createOrder'] },
+          credential: [],
+          adapter: { executorIds: ['live:sse:etf'] } as never,
+          create: vi.fn((mode) => ({ id: `${mode}:sse:etf`, modes: [mode] }) as never),
+        },
+      },
+    });
+    const factories = projectExecution(manifest, manifest.facets.execution!);
+    expect(factories.map((one) => one.id)).toEqual(['live:sse:etf']);
+  });
+
   it('perMarket 生成 mode × market 的工厂，id 可用 executorId 覆盖', () => {
     const createIn = vi.fn((mode, market) => ({ id: `${mode}:sse:${market}`, modes: [mode] }) as never);
     const factories = projectExecution(sampleManifest(), {

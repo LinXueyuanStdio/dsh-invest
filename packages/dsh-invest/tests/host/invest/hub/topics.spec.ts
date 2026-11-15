@@ -146,8 +146,11 @@ describe('latest topics', () => {
     expect(got[0]!.payload.bids).not.toBe(published.payload.bids);
     expect(got[0]!.payload.asks).not.toBe(published.payload.asks);
     expect(got[0]!.payload.bids).toEqual([[1, 1]]);
-    // 但只到容器这一层：每一档仍共享，不为此克隆整棵盘口。
-    expect(got[0]!.payload.bids[0]).toBe(published.payload.bids[0]);
+    // 每一档也是副本：一个订阅者对 bids[0] 的原地改写不能影响发布者/别的 sink。
+    expect(got[0]!.payload.bids[0]).not.toBe(published.payload.bids[0]);
+    expect(got[0]!.payload.bids[0]).toEqual([1, 1]);
+    got[0]!.payload.bids[0]![0] = 99;
+    expect(published.payload.bids[0]).toEqual([1, 1]);
     expect(pool.peek<{ payload: { bids: number[][] } }>({ key: 'ob' })?.payload.bids)
       .not.toBe(published.payload.bids);
   });
@@ -179,6 +182,44 @@ describe('latest topics', () => {
     for (const fire of [...timers.values()]) fire();
     expect(pool.peek(latest('t1'))).toBeUndefined();
     expect(pool.stats()).toEqual([]);
+  });
+
+  it('peek 返回副本：改它不影响账本里的 last，也不影响下一次 peek', () => {
+    const pool = createBroadcastPool();
+    pool.publish('t1', { payload: { n: 1 } });
+
+    const first = pool.peek<{ payload: { n: number } }>({ key: 't1' });
+    expect(first).toEqual({ payload: { n: 1 } });
+    first!.payload.n = 99;
+
+    const second = pool.peek<{ payload: { n: number } }>({ key: 't1' });
+    expect(second?.payload.n).toBe(1);
+    expect(second).not.toBe(first);
+  });
+
+  it('只有发布者的 synthetic topic 也会过期（不是只有 1→0 才清理）', () => {
+    let seq = 0;
+    const timers = new Map<number, () => void>();
+    const pool = createBroadcastPool({
+      schedule: (fn) => {
+        seq += 1;
+        const id = seq;
+        timers.set(id, fn);
+        return () => { timers.delete(id); };
+      },
+      lastTtlMs: 1_000,
+    });
+    // 没有任何订阅者，只有 publish：旧实现里这类 topic 永远不会被清理。
+    pool.publish('t1', { n: 1 });
+    expect(pool.peek(latest('t1'))).toEqual({ n: 1 });
+    expect(timers.size).toBe(1);
+
+    for (const fire of [...timers.values()]) fire();
+    expect(pool.peek(latest('t1'))).toBeUndefined();
+
+    // 清掉之后再来一帧就是新 topic（同一 key 可重建）。
+    pool.publish('t1', { n: 2 });
+    expect(pool.peek(latest('t1'))).toEqual({ n: 2 });
   });
 
   it('lastTtlMs 缺省为 0：没有显式配置时不清 last（纯内存单测的旧行为）', () => {
