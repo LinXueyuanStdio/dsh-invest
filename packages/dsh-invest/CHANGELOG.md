@@ -14,6 +14,12 @@
   只换主题不重建。周期条右侧接入 Vela 的原生指标目录（SMA/EMA/BOLL/RSI/MACD…，
   默认带一条 MA20）与图表设置对话框（Canvas / Scales and lines / Symbol）；
   设置对话框挂在带 Vela 主题变量的 fixed 宿主上，窄屏走 mobile 全屏呈现。
+- **详情 K 线实时化并复用图表实例**：K 线通过一个 Vela `DataProvider` 接数据：
+  历史走宿主 bars 接口，形成中的 bar 走页面唯一的 `sharedMarketStream`（Router
+  那条 WebSocket，与图表页同一条连接）。切标的/周期只 `setMarket`，不再销毁重建
+  Vela —— 指标、设置、缩放都保留，切换不闪。详情页去掉单独的「来源 · 更新时间 ·
+  刷新」行（盘口/资讯/简况本来就走共享 detail WS 实时推送）。深色主题识别同时看
+  body/html 的 `data-ds-dark-theme`、`data-theme` 与 `dark` class。
 - **标的目录索引（`/dsh-invest/catalog/*`）**：新增 `cache/dsh-invest/catalog.sqlite`
   （全局、可丢的缓存），把各 venue 的 `/symbols` 结果按 `venue/market/ticker` 落行；
   `GET /catalog/search` 一次查询跨源目录，`GET /catalog/status` 返回索引与预热进度，

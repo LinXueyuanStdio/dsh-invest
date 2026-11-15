@@ -26,12 +26,12 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactElement } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, RefreshCw, Search } from 'lucide-react';
-import type { DetailSection, DetailResponse, DetailSource, DepthSnapshot, NewsFeed, ProfileDocument } from '../../shared/detail.ts';
+import { ArrowLeft, ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import type { DetailSection, DetailResponse, DepthSnapshot, NewsFeed, ProfileDocument } from '../../shared/detail.ts';
 import type { InstrumentDetailProps, InstrumentDetailSymbol } from '../invest/types.ts';
 import { createDetailApi, DetailClientError, type DetailApi } from '../detail-api.ts';
 import { sharedDetailStream, type DetailStream } from '../detail-stream.ts';
-import { formatAmount, formatDateTime, formatPercent, formatPrice, formatVolume } from '../detail-format.ts';
+import { formatAmount, formatPercent, formatPrice, formatVolume } from '../detail-format.ts';
 import { InstrumentDetailChart } from './instrument-detail-chart.tsx';
 import {
   DetailSectionBody,
@@ -117,8 +117,6 @@ export function InstrumentDetailPage(props: InstrumentDetailPageProps): ReactEle
   const [tab, setTab] = useState<DetailSection>('depth');
   const [states, setStates] = useState<States>(initialDetailState);
   const [reload, setReload] = useState(0);
-  const [source, setSource] = useState<DetailSource | undefined>(undefined);
-  const [updated, setUpdated] = useState<number | undefined>(undefined);
   const [detailName, setDetailName] = useState<string | undefined>(undefined);
   const [moreLoading, setMoreLoading] = useState(false);
   const flights = useRef<Partial<Record<DetailSection, AbortController | undefined>>>({});
@@ -156,8 +154,6 @@ export function InstrumentDetailPage(props: InstrumentDetailPageProps): ReactEle
           : {}),
       },
     }));
-    setSource(response.source);
-    setUpdated(response.fetchedAt);
     if (section === 'depth') {
       const snapshot = response.data as DepthSnapshot;
       if (snapshot.name !== undefined) setDetailName(snapshot.name);
@@ -179,8 +175,6 @@ export function InstrumentDetailPage(props: InstrumentDetailPageProps): ReactEle
   // 换标的后不能残留上一只票的内容:清三个 tab,并中止在飞的请求。
   useEffect(() => {
     setStates(initialDetailState());
-    setSource(undefined);
-    setUpdated(undefined);
     setDetailName(undefined);
     for (const controller of Object.values(flights.current)) controller?.abort();
     flights.current = {};
@@ -425,20 +419,6 @@ export function InstrumentDetailPage(props: InstrumentDetailPageProps): ReactEle
               ))}
             </dl>
           )}
-          <div className="dsh-invest-instrument-source" data-testid="instrument-detail-source">
-            <span>{source === undefined ? '—' : source.label[locale]}</span>
-            <span>{copy(locale, '更新', 'Updated')} {formatDateTime(updated)}</span>
-            <button
-              type="button"
-              className="dsh-invest-instrument-refresh"
-              data-testid="instrument-detail-refresh"
-              aria-label={copy(locale, '刷新详情', 'Refresh details')}
-              title={copy(locale, '刷新详情', 'Refresh details')}
-              onClick={retry}
-            >
-              <RefreshCw size={13} strokeWidth={1.8} aria-hidden="true" />
-            </button>
-          </div>
         </div>
 
         <InstrumentDetailChart

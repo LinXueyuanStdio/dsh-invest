@@ -14977,7 +14977,6 @@ const CSS = `
 
 .dsh-invest-instrument-icon-button:focus-visible,
 .dsh-invest-instrument-arrow:focus-visible,
-.dsh-invest-instrument-refresh:focus-visible,
 .dsh-invest-instrument-tab:focus-visible {
   outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary, #4d6bfe));
   outline-offset: 1px;
@@ -15231,7 +15230,11 @@ const CSS = `
   position: relative;
   height: 280px;
   overflow: hidden;
-  background: var(--dsw-alias-bg-base, #fff);
+  /*
+   * 透明:底色由 Vela 根统一铺(整块 canvas 与右轴、底部同色)。这里再写一个宿主
+   * 底色,在深色主题里会从画布边缘露出一条白边。
+   */
+  background: transparent;
 }
 
 .dsh-invest-instrument-detail.is-full .dsh-invest-instrument-chart-stage {
@@ -15261,6 +15264,20 @@ const CSS = `
 
 .dsh-invest-instrument-chart-state.is-error {
   color: var(--dsw-alias-state-error-primary, #d64545);
+}
+
+.dsh-invest-instrument-chart-switch-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 4px 12px 0;
+  padding: 6px 8px;
+  border: 1px solid var(--dsw-alias-state-error-primary, #d64545);
+  border-radius: 6px;
+  color: var(--dsw-alias-state-error-primary, #d64545);
+  font-size: 11px;
+  line-height: 1.4;
 }
 
 .dsh-invest-instrument-chart-retry {
@@ -15359,32 +15376,6 @@ const CSS = `
   color: var(--dsw-alias-label-primary, #202020);
   font-size: 12px;
   white-space: nowrap;
-}
-
-.dsh-invest-instrument-source {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--dsw-alias-label-tertiary, #808080);
-  font-size: 10.5px;
-}
-
-.dsh-invest-instrument-refresh {
-  all: unset;
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  color: var(--dsw-alias-label-tertiary, #808080);
-  cursor: pointer;
-}
-
-.dsh-invest-instrument-refresh:hover {
-  background: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.10));
-  color: var(--dsw-alias-label-primary, #202020);
 }
 
 /*

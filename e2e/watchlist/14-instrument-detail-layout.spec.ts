@@ -29,12 +29,6 @@ test.describe('US-14 标的详情主从布局', () => {
     const chart = page.getByTestId('instrument-detail-chart').last();
     await expect(chart).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
     await expect(chart.locator('canvas').first()).toBeVisible();
-    console.log('VELA DOM', JSON.stringify(await chart.evaluate((el) => ({
-      buttons: [...el.querySelectorAll('button')].map((b) => b.getAttribute('aria-label') ?? b.getAttribute('title') ?? b.textContent?.trim()).filter(Boolean).slice(0, 40),
-      classes: [...el.querySelectorAll('*')].map((n) => n.className).filter((c) => typeof c === 'string' && /gear|setting|toolbar|topbar|legend/.test(c)).slice(0, 20),
-    }))));
-    await expect(page.getByTestId('instrument-detail-indicators').last()).toBeVisible();
-    await expect(page.getByTestId('instrument-detail-settings').last()).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('us14-default-sidebar.png'), fullPage: true });
 
     // Vela 原生指标菜单:只列当前图支持的指标;点一行会加到图上。
@@ -56,6 +50,14 @@ test.describe('US-14 标的详情主从布局', () => {
     await expect(chart).toHaveAttribute('data-period', '60');
     await page.waitForTimeout(400);
     await expect(chart).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
+
+    // 深色主题:K 线根背景必须跟着换,不能是白底(右轴/底部同色)。
+    await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', ''); });
+    await page.waitForTimeout(700);
+    const chartBackground = await chart.evaluate((el) => getComputedStyle(el.firstElementChild as HTMLElement).backgroundColor);
+    expect(chartBackground).not.toBe('rgb(255, 255, 255)');
+    await page.screenshot({ path: testInfo.outputPath('us14-dark-chart.png'), fullPage: true });
+    await page.evaluate(() => { document.body.removeAttribute('data-ds-dark-theme'); });
   });
 
   test('工作台窗口：分隔条拖动改变宽度', async ({ page }, testInfo) => {

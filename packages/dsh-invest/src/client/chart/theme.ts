@@ -20,6 +20,16 @@ export type VelaThemeName = 'dark' | 'light';
  */
 export function readDocumentTheme(): VelaThemeName {
   if (typeof document === 'undefined') return 'light';
-  if (document.body.hasAttribute('data-ds-dark-theme')) return 'dark';
-  return document.documentElement.dataset['theme'] === 'dark' ? 'dark' : 'light';
+  /*
+   * 宿主不同壳层把深色标志落在三处之一:body[data-ds-dark-theme](Web 默认)、
+   * html[data-ds-dark-theme] 或 html/body[data-theme=dark],也有用 class 的旧壳。
+   * 只认 body 那一个会让桌面端深色时不换主题 —— 图表变成一块白底。
+   */
+  const body = document.body;
+  const root = document.documentElement;
+  if (body.hasAttribute('data-ds-dark-theme') || root.hasAttribute('data-ds-dark-theme')) return 'dark';
+  const theme = root.dataset['theme'] ?? body.dataset['theme'];
+  if (theme === 'dark') return 'dark';
+  if (root.classList.contains('dark') || body.classList.contains('dark')) return 'dark';
+  return 'light';
 }
