@@ -3891,6 +3891,17 @@ describe('主从布局:自选 + 标的详情', () => {
     view.unmount();
   });
 
+  it('默认右侧栏宽度(647)就分栏,不必先全屏', async () => {
+    makeFetch();
+    const resize = stubPanelWidth();
+    const { view } = render({ invest: detailInvest() });
+    await flush(async () => { await Promise.resolve(); });
+    await flush(() => { resize.resize(647); });
+    expect(part(view, 'watchlist-detail-pane')).not.toBeUndefined();
+    expect(part(view, 'fake-instrument-detail')?.getAttribute('data-variant')).toBe('split');
+    view.unmount();
+  });
+
   it('窄屏点行打开整页详情,返回回到列表', async () => {
     makeFetch();
     const resize = stubPanelWidth();

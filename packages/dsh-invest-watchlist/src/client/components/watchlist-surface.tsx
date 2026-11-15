@@ -231,8 +231,14 @@ interface MenuState {
   readonly itemId: string;
 }
 
-/** 宽屏主从布局的启用宽度:再窄就只画列表,点行开整页详情。 */
-const SPLIT_MIN_WIDTH = 720;
+/**
+ * 宽屏主从布局的启用宽度。
+ *
+ * 640 是桌面右侧栏的默认宽度(1440 视口下量到约 647):宽屏用户第一次打开就该
+ * 看到「左列表 + 右详情」。再窄(手机/窄窗)只画列表,点行开整页 —— 250px 以下的
+ * 详情连名字与搜索都放不下。
+ */
+const SPLIT_MIN_WIDTH = 640;
 
 /** 默认 fetch(测试注入的替身在 globalThis 上)。 */
 const browserFetch: FetchLike = (input, init) => (globalThis.fetch as unknown as FetchLike)(input, init);
