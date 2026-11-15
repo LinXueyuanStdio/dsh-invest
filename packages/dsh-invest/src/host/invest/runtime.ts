@@ -164,6 +164,7 @@ function snapshotManifest(manifest: VenueManifest): VenueManifest {
     ...(manifest.aliases === undefined ? {} : { aliases: [...manifest.aliases] }),
     markets: manifest.markets.map((market) => ({
       ...market,
+      symbols: Array.isArray(market.symbols) ? [...market.symbols] : market.symbols,
       display: { ...market.display },
       ...(market.tick === undefined ? {} : { tick: { ...market.tick } }),
       ...(market.clock === undefined ? {} : { clock: clock(market.clock) }),

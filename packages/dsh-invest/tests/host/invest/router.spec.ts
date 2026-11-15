@@ -18,11 +18,18 @@ function feed(handler: () => Promise<{ bars: typeof BAR[]; asOf: number; stale?:
   } as unknown as HostFeed;
 }
 
-function directoryFor(timeframes: readonly string[], accepts: (ticker: string) => boolean) {
+function directoryFor(
+  timeframes: readonly string[],
+  accepts: (ticker: string) => boolean,
+  markets?: readonly string[],
+) {
   const registry = createTestSources();
   registry.register({
     descriptor: { id: 'sse', label: text('上交所') },
-    venue: { id: 'sse', provider: 'sse', timeframes, maxLimit: 100, notCoveredStatus: [], accepts },
+    venue: {
+      id: 'sse', provider: 'sse', timeframes, maxLimit: 100, notCoveredStatus: [], accepts,
+      ...(markets === undefined ? {} : { markets }),
+    },
   } as never);
   return createInvestDirectory(registry);
 }
@@ -324,6 +331,16 @@ describe('router.quote', () => {
       feed: quoteFeed(async () => ({ tickers: [ticker], asOf: 5 })),
     });
     expect(await router.quote({ instrument: 'sse:BTCUSDT' })).toEqual({
+      ok: true, data: { venue: 'sse', ticker }, asOf: 5,
+    });
+  });
+
+  it('市场键前缀不是快照 ticker 的一部分', async () => {
+    const router = createInvestRouter({
+      directory: directoryFor(['D'], () => true, ['spot', 'linear-usdt']),
+      feed: quoteFeed(async () => ({ tickers: [ticker], asOf: 5 })),
+    });
+    expect(await router.quote({ instrument: 'sse:linear-usdt:BTCUSDT' })).toEqual({
       ok: true, data: { venue: 'sse', ticker }, asOf: 5,
     });
   });

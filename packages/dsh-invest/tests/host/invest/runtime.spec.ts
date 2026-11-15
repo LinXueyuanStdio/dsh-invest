@@ -91,6 +91,18 @@ describe('provideVenue(s)', () => {
     expect(runtime.venueObjects()[0]!.timeframes).toEqual(['D', 'W', 'M']);
     handle();
   });
+  it('注册后往 symbols 数组里追加标的，不影响已注册的 accepts', () => {
+    const runtime = harness();
+    const base = sampleManifest();
+    const m = sampleManifest({
+      markets: [{ ...base.markets[0]!, symbols: ['510050'] }],
+    });
+    const handle = runtime.provideVenue(m);
+    (m.markets[0]!.symbols as string[]).push('999999');
+    expect(runtime.venueObjects()[0]!.accepts?.('510050')).toBe(true);
+    expect(runtime.venueObjects()[0]!.accepts?.('999999')).toBe(false);
+    handle();
+  });
   it('venues() 返回深拷贝：改 display/markets/caps 不影响下一次读', () => {
     const runtime = harness();
     const handle = runtime.provideVenue(sampleManifest());

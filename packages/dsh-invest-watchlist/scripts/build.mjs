@@ -38,7 +38,7 @@ if ((pkg.files ?? []).some((one) => one.endsWith('.map'))) {
 }
 
 // 核心只允许 import type:两个产物里都不该出现运行期的 dsh-invest。
-const CORE_IMPORT = /(?:from\s+|require\(\s*|import\s+)["']dsh-invest["']/;
+const CORE_IMPORT = /(?:from\s+|require\(\s*|import\s+)["']dsh-invest(?:\/[^"']*)?["']/;
 for (const [file, text] of [['lib/index.js', indexJs], ['lib/client.js', clientJs]]) {
   if (CORE_IMPORT.test(text)) problems.push(`${file} 运行期 import 了核心 —— 只允许 \`import type\`。`);
 }
