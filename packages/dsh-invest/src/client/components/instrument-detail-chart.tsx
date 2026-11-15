@@ -72,10 +72,10 @@ export interface InstrumentDetailChartProps {
 /** 周期。id 是 Vela 周期写法，label 只用于这个条。 */
 const PERIODS = [
   { id: '15', zh: '15分', en: '15m' },
-  { id: '60', zh: '60分', en: '1h' },
-  { id: '240', zh: '4时', en: '4h' },
-  { id: 'D', zh: '日K', en: '1D' },
-  { id: 'W', zh: '周K', en: '1W' },
+  { id: '60', zh: '1小时', en: '1h' },
+  { id: '240', zh: '4小时', en: '4h' },
+  { id: 'D', zh: '日线', en: '1D' },
+  { id: 'W', zh: '周线', en: '1W' },
 ] as const;
 
 const DEFAULT_PERIOD = 'D';
@@ -241,7 +241,6 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
   return (
     <div className="dsh-invest-instrument-chart-block" data-testid="instrument-detail-chart-block">
       <div className="dsh-invest-instrument-chart-head">
-        <span className="dsh-invest-instrument-chart-title">{copy(locale, 'K 线', 'Candles')}</span>
         <div
           className="dsh-invest-instrument-periods"
           role="group"

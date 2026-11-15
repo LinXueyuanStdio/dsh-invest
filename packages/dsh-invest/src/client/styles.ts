@@ -15055,28 +15055,23 @@ const CSS = `
  * 首帧布局,父级高度变来变去会让它每次 ResizeObserver 都重排一遍。
  */
 .dsh-invest-instrument-chart-block {
-  padding: 0 12px 8px;
+  padding: 0 0 6px;
 }
 
+/* 周期条:与 Binance 的行情页一样是「一行文字 + 选中下划线」,不是一排胶囊。 */
 .dsh-invest-instrument-chart-head {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: 8px;
   min-width: 0;
-  padding: 2px 0 6px;
-}
-
-.dsh-invest-instrument-chart-title {
-  flex: none;
-  color: var(--dsw-alias-label-tertiary, #808080);
-  font-size: 11px;
+  padding: 4px 12px 0;
 }
 
 .dsh-invest-instrument-periods {
   display: flex;
   flex: 1 1 auto;
-  justify-content: flex-end;
-  gap: 2px;
+  justify-content: flex-start;
+  gap: 16px;
   min-width: 0;
   overflow-x: auto;
   overscroll-behavior-x: contain;
@@ -15091,22 +15086,21 @@ const CSS = `
   all: unset;
   box-sizing: border-box;
   flex: none;
-  padding: 5px 7px;
-  border-radius: 6px;
+  padding: 7px 0;
+  border-bottom: 2px solid transparent;
   color: var(--dsw-alias-label-secondary, #606060);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.2;
   cursor: pointer;
   white-space: nowrap;
 }
 
 .dsh-invest-instrument-period:hover {
-  background: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.10));
   color: var(--dsw-alias-label-primary, #202020);
 }
 
 .dsh-invest-instrument-period[aria-pressed='true'] {
-  background: var(--dsw-alias-bg-layer-1, rgba(128, 128, 128, 0.08));
+  border-bottom-color: var(--dsw-alias-brand-primary, #4d6bfe);
   color: var(--dsw-alias-label-primary, #202020);
   font-weight: 600;
 }
@@ -15117,13 +15111,16 @@ const CSS = `
   outline-offset: 1px;
 }
 
+/* 全宽、无卡片边框:图直接铺满详情页的宽度,与参考图的 K 线区一致。 */
 .dsh-invest-instrument-chart-stage {
   position: relative;
-  height: 220px;
+  height: 280px;
   overflow: hidden;
-  border: 1px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
-  border-radius: 10px;
   background: var(--dsw-alias-bg-base, #fff);
+}
+
+.dsh-invest-instrument-detail.is-full .dsh-invest-instrument-chart-stage {
+  height: 360px;
 }
 
 .dsh-invest-instrument-chart-host {
@@ -15285,27 +15282,32 @@ const CSS = `
   z-index: 2;
   display: flex;
   align-items: stretch;
-  gap: 2px;
-  padding: 0 8px;
+  justify-content: flex-start;
+  gap: 18px;
+  padding: 0 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
   border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
   background: var(--dsw-alias-bg-base, #fff);
+}
+
+.dsh-invest-instrument-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .dsh-invest-instrument-tab {
   all: unset;
   box-sizing: border-box;
-  flex: 1 1 0;
+  flex: none;
   min-width: 0;
   min-height: 40px;
-  padding: 6px 8px;
+  padding: 7px 0;
   border-bottom: 2px solid transparent;
   color: var(--dsw-alias-label-secondary, #606060);
   font-size: 13px;
-  text-align: center;
+  text-align: left;
   cursor: pointer;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .dsh-invest-instrument-tab:hover {
@@ -15338,7 +15340,7 @@ const CSS = `
  */
 @container dsh-invest-instrument (min-width: 560px) {
   .dsh-invest-instrument-chart-stage {
-    height: 280px;
+    height: 320px;
   }
 }
 
@@ -15353,16 +15355,14 @@ const CSS = `
 }
 
 @container dsh-invest-instrument (max-width: 460px) {
-  .dsh-invest-instrument-chart-block {
-    padding: 0 10px 8px;
-  }
-
-  .dsh-invest-instrument-chart-stage {
-    height: 200px;
-  }
-
   .dsh-invest-instrument-period {
-    padding: 5px 6px;
+    font-size: 14px;
+  }
+
+  .dsh-invest-instrument-tab {
+    min-height: 44px;
+    padding: 10px 0;
+    font-size: 14px;
   }
 
   .dsh-invest-instrument-quote {
@@ -15375,10 +15375,6 @@ const CSS = `
 
   .dsh-invest-instrument-facts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .dsh-invest-instrument-tabs {
-    padding: 0 4px;
   }
 
   .dsh-invest-instrument-body {
