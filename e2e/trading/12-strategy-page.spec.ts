@@ -27,7 +27,7 @@ test.describe('US-9 图表/自选/策略是同一个投资 tab 的三个页面',
     await expect(investChip).toBeVisible();
     await expect(strip.getByRole('tab')).toHaveCount(1);
 
-    // 导航组：三项，顺序固定；宽屏下竖排在左上角。
+    // 导航组：三项，顺序固定；默认 660px 侧栏走底部横排（左侧竖排见 04-mobile 的全屏档）。
     const nav = page.locator('.dsh-invest-nav');
     await expect(nav).toBeVisible();
     const ids = await page.locator('.dsh-invest-nav-item').evaluateAll(
@@ -39,26 +39,27 @@ test.describe('US-9 图表/自选/策略是同一个投资 tab 的三个页面',
     await expect(page.locator('.dsh-invest-nav-item[data-nav-id="strategy"]')).toContainText(/策略|Strategy/);
     await expect(nav).toHaveAttribute('aria-label', /投资页面|Invest pages/);
 
-    const rail = await page.evaluate(() => {
+    const navFacts = await page.evaluate(() => {
       const app = document.querySelector<HTMLElement>('.dsh-invest-app');
       const navEl = document.querySelector<HTMLElement>('.dsh-invest-nav');
-      const first = document.querySelector<HTMLElement>('.dsh-invest-nav-item');
-      if (app === null || navEl === null || first === null) return null;
-      const navBox = navEl.getBoundingClientRect();
-      const itemBox = first.getBoundingClientRect();
+      const items = [...document.querySelectorAll<HTMLElement>('.dsh-invest-nav-item')];
+      if (app === null || navEl === null || items.length === 0) return null;
+      const first = items[0]!;
       return {
         layout: app.getAttribute('data-layout'),
         direction: getComputedStyle(navEl).flexDirection,
-        navLeft: navBox.left,
-        itemCenterX: itemBox.left + itemBox.width / 2,
-        navCenterX: navBox.left + navBox.width / 2,
+        sameRow: items.every((item) => {
+          const box = item.getBoundingClientRect();
+          const firstBox = first.getBoundingClientRect();
+          return Math.abs((box.top + box.height / 2) - (firstBox.top + firstBox.height / 2)) < 2;
+        }),
       };
     });
-    expect(rail).not.toBeNull();
-    expect(rail!.layout).toBe('rail');
-    expect(rail!.direction).toBe('column');
-    // 图标下文字、按钮在导航条里水平居中。
-    expect(Math.abs(rail!.itemCenterX - rail!.navCenterX)).toBeLessThan(2);
+    expect(navFacts).not.toBeNull();
+    expect(navFacts!.layout).toBe('bottom');
+    expect(navFacts!.direction).toBe('row');
+    // 底部横排：所有按钮在一条水平线上。
+    expect(navFacts!.sameRow).toBe(true);
 
     const strategyNav = page.locator('.dsh-invest-nav-item[data-nav-id="strategy"]');
     const chartNav = page.locator('.dsh-invest-nav-item[data-nav-id="chart"]');

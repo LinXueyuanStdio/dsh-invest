@@ -68,6 +68,7 @@ import { createRouter, type PageComponent, type Router } from './router.ts';
 import { asRecord } from './services.ts';
 import { errorCodeOf, errorMessageOf, jsonOf } from './wire.ts';
 import { createChartsApi, type ChartsClient } from './charts-api.ts';
+import { createNavPreferencesApi, type NavPreferencesApi } from './nav-api.ts';
 import { createSettingsApi, type SettingsApi } from './settings-api.ts';
 import { createTradingApi, type TradingApi } from './trading-api.ts';
 import { withSessionHeader } from './session.ts';
@@ -174,6 +175,8 @@ export interface Shell {
   readonly settings: SettingsApi;
   /** 交易账户/组合/Run/订单的 HTTP 客户端。 */
   readonly trading: TradingApi;
+  /** 一级导航偏好（全局 SQLite）的 HTTP 客户端。 */
+  readonly navPreferences: NavPreferencesApi;
   /** 路径路由表。 */
   readonly router: Router;
   /**
@@ -972,6 +975,10 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
     }),
     settings,
     trading,
+    navPreferences: createNavPreferencesApi({
+      ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+      timeoutMs,
+    }),
     router,
     nav: options.nav,
     epoch,

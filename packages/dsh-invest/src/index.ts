@@ -65,6 +65,7 @@ import { createHubStreamChannel } from './host/invest/hub/stream-channel.ts';
 import { createManifestLive } from './host/invest/live.ts';
 import { openProxiedSocket } from './host/feed/proxy-socket.ts';
 import { createInvestRouter, createRouterStats, type RouterStats } from './host/invest/router.ts';
+import { createNavPreferencesStore, type NavPreferencesStore } from './host/nav/store.ts';
 import { createRouterQueryFacade } from './host/invest/feed-facade.ts';
 import { handleRouterRoute } from './host/invest/routes.ts';
 import { createInvestRuntime, type InvestRuntime, type InvestStats } from './host/invest/runtime.ts';
@@ -121,6 +122,7 @@ import { handleWatchlistRoute, type WatchlistScopeHints } from './host/watchlist
 import { createWatchlistService, type WatchlistService } from './host/watchlist/service.ts';
 import { createWatchlistStore } from './host/watchlist/store.ts';
 import type { SettingsStore } from './host/settings/store.ts';
+import { normalizeNavPreferenceInput } from './shared/nav.ts';
 import type { UpdateCheckResult } from './shared/about.ts';
 import { BUILD_STAMP, PLUGIN_VERSION } from './shared/about.ts';
 import { hostProviderOf, isHttpUrl, providerProxyOf, type InvestSettings, type ProxySettings } from './shared/settings.ts';
@@ -684,6 +686,11 @@ export interface InvestHandlerExtras {
     hints: WorkspaceHints,
   ) => SettingsStore | undefined | Promise<SettingsStore | undefined>;
   /**
+   * 一级导航偏好（全局 SQLite）。缺席时 `/nav-preferences` 回 503：这个部署
+   * 没有接上偏好库，界面仍按注册顺序显示，只是不能自定义。
+   */
+  navPreferences?: NavPreferencesStore;
+  /**
    * 检查更新。处理器不自己造 HTTP 客户端:代理设置是按工作区的,而这一层只认
    * 请求线索。缺席时回 503。
    */
@@ -1194,6 +1201,82 @@ async function setActiveChart(
   sendJson(res, 200, index);
 }
 
+/**
+ * GET|HEAD /nav-preferences。
+ *
+ * 读失败时**不**把路由变成 404：客户端需要区分「这个部署没有偏好库」（503）与
+ * 「有库但这次读挂了」（500），前者降级到默认顺序，后者显示可重试的说明。
+ */
+async function serveNavPreferences(
+  res: HttpResponseLike,
+  extras?: InvestHandlerExtras,
+): Promise<void> {
+  const store = extras?.navPreferences;
+  if (store === undefined) {
+    sendJson(res, 503, {
+      code: 'not-implemented',
+      message: '导航偏好存储不可用:本部署没有接上 preferences.sqlite。',
+    });
+    return;
+  }
+  try {
+    sendJson(res, 200, await store.read());
+  } catch (error) {
+    console.warn(`[dsh-invest] 读取导航偏好失败:${describeError(error)}`);
+    sendJson(res, 500, {
+      code: 'storage-error',
+      message: `导航偏好读取失败:${describeError(error)}`,
+    });
+  }
+}
+
+/** PUT /nav-preferences。body 是 `{ pages: [{ id, visible }] }`，数组顺序即顺序。 */
+async function writeNavPreferences(
+  req: HttpRequestLike,
+  res: HttpResponseLike,
+  extras?: InvestHandlerExtras,
+): Promise<void> {
+  const store = extras?.navPreferences;
+  if (store === undefined) {
+    sendJson(res, 503, {
+      code: 'not-implemented',
+      message: '导航偏好存储不可用:本部署没有接上 preferences.sqlite。',
+    });
+    return;
+  }
+  const body = await readBody(req);
+  if (body.status === 'too-large') {
+    sendJson(res, 413, { code: 'payload-too-large', message: '请求体超过 1 MB。' });
+    req.destroy?.();
+    return;
+  }
+  if (body.status === 'unreadable') {
+    sendJson(res, 400, { code: 'bad-args', message: '请求体读不出来。' });
+    return;
+  }
+  let payload: unknown;
+  try {
+    payload = JSON.parse(body.text);
+  } catch {
+    sendJson(res, 400, { code: 'bad-args', message: '请求体不是合法 JSON。' });
+    return;
+  }
+  const checked = normalizeNavPreferenceInput(payload);
+  if (!checked.ok) {
+    sendJson(res, 400, { code: 'bad-args', message: checked.message });
+    return;
+  }
+  try {
+    sendJson(res, 200, await store.write(checked.pages));
+  } catch (error) {
+    console.warn(`[dsh-invest] 保存导航偏好失败:${describeError(error)}`);
+    sendJson(res, 500, {
+      code: 'storage-error',
+      message: `导航偏好保存失败:${describeError(error)}`,
+    });
+  }
+}
+
 /** GET|HEAD /settings。 */
 async function serveSettings(
   req: HttpRequestLike,
@@ -1360,7 +1443,7 @@ function sendError(
   message: string,
 ): void {
   if (route === '/charts' || route.startsWith('/charts/')
-    || route === '/settings' || route === '/update-check'
+    || route === '/settings' || route === '/nav-preferences' || route === '/update-check'
     || route === '/actions' || route.startsWith('/actions/')
     || route === '/detail' || route.startsWith('/detail/')
     || route === '/lake' || route.startsWith('/lake/')
@@ -1504,10 +1587,10 @@ export function createInvestHandler(
         return;
       }
       /*
-       * `/data/:venue/*` 是 Router 的 unary 门面：有目录时 bars 走
-       * `router.history`（选源/参数校验/错误码与 `/router/history` 同一份；
-       * `/data` 不消费 source/gaps，空区间仍是 200），其余路径仍直通 feed。
-       * 契约层不认识的旧周期原样回落。
+       * `/data/:venue/*` 是 Router 的 unary 门面：bars 走 `router.history`（选源/
+       * 参数校验/错误码与 `/router/history` 同一份；`/data` 不消费 source/gaps，
+       * 空区间仍是 200），symbols / tickers / symbolInfo / calendar 走 Router 的
+       * 同名读方法。契约层不认识的旧周期原样回落。
        */
       const dataFeed = extras?.investDirectory === undefined
         ? feed
@@ -1762,6 +1845,12 @@ export function createInvestHandler(
       sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
       return;
     }
+    if (route === '/nav-preferences') {
+      if (method === 'GET' || method === 'HEAD') return serveNavPreferences(res, extras);
+      if (method === 'PUT') return writeNavPreferences(req, res, extras);
+      sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
+      return;
+    }
     if (route === '/settings/proxy-test') {
       if (method !== 'POST') {
         sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
@@ -1921,6 +2010,8 @@ export function createInvestHandler(
           `GET ${ROUTE_PREFIX}/charts/explore`,
           `GET ${ROUTE_PREFIX}/settings`,
           `PUT ${ROUTE_PREFIX}/settings`,
+          `GET ${ROUTE_PREFIX}/nav-preferences`,
+          `PUT ${ROUTE_PREFIX}/nav-preferences`,
           `GET ${ROUTE_PREFIX}/watchlist`,
           `PUT ${ROUTE_PREFIX}/watchlist`,
           `GET ${ROUTE_PREFIX}/watchlist/quotes`,
@@ -2102,9 +2193,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   });
   const sourceRegistry = createRuntimeSources(investRuntime);
   /*
-   * 旧表退成读穿适配器：插件 venue 不再写进 ctx.invest，而是由它读取
-   * ctx.invest 的投影并进 list/venues/streams/signature。迁移期的直接注册
-   * （binance 等）仍在旧表里，两边靠 id 撞车检查兜住。
+   * 注册面只有 ctx.invest 一份。目录（InvestDirectory）直接读它投影出的
+   * venues/sources，不再有第二张可写表，也没有「直接注册 vs 插件注册」的合并。
    */
   provideInvest(ctx, investRuntime);
   /** Router 的合并读模型；注册/替换/撤销都直接反映到下一次读。 */
@@ -2515,9 +2605,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       onBar: (event: LiveBarEvent) => void,
     ) => {
       /*
-       * manifest 流的 venue 不经过 liveRegistry：浏览器可能已用旧 `/market`
-       * 为同一 (venue,ticker,tf) 建过一条 polling 条目，盯盘若复用就永远轮询。
-       * 直接用该工作区的 manifest live（Hub）建独立订阅。
+       * manifest 流的 venue 不经过 liveRegistry：Hub 才是它唯一的上游；
+       * liveRegistry 只服务没有 stream 切面的源（共享轮询）。两条账本不能互相
+       * 复用，否则会把 Hub 订阅降成轮询。
        */
       const manifest = investRuntime.streamOf(query.venue) !== undefined;
       if (manifest) {
@@ -2730,6 +2820,15 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 行情来源在下面 `runtime` 建好之后注册:自选与图表走**同一份** settings 与
    * 同一个 HostFeed(代理/限速/缓存/选源一致),不再有模拟数据的兜底。
    */
+  /*
+   * 一级导航偏好：全局 SQLite，与行情缓存/湖状态**分开**（那两份都可删可重建，
+   * 这一份是用户的意图）。打开是懒的：apply 期间不碰磁盘。
+   */
+  const navPreferences = createNavPreferencesStore({
+    file: join(homedir(), '.dsh-invest', 'preferences.sqlite'),
+    warn: (message) => console.warn(`[dsh-invest] ${message}`),
+  });
+  ctx.effect(() => () => navPreferences.close(), 'dsh-invest: nav preferences');
   const watchlistStores = new Map<string, ReturnType<typeof createWatchlistStore>>();
   const watchlistStoreFor = (scope: WatchlistScope): ReturnType<typeof createWatchlistStore> => {
     const file = scope.kind === 'global'
@@ -3123,6 +3222,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         isCurrentEpoch: (epoch, sessionId) => channel.isCurrentEpoch(epoch, sessionId),
           feed: (hints) => runtime.feed(hints),
           settings: (hints) => runtime.settings(hints),
+          navPreferences,
           trading: tradingFor,
           exchanges: exchangesFor,
           updateCheck: (hints) => runtime.updateCheck(hints),

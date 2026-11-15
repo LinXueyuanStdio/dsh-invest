@@ -280,6 +280,7 @@ function ShellBody({ shell, t, locale, sessionId, workspace }: ShellBodyProps): 
       ? content
       : createElement(InvestApp, {
           nav: shell.nav,
+          api: shell.navPreferences,
           active: snapshot.path,
           t,
           onSelect: (id: string) => { shell.navigate(id); },

@@ -529,6 +529,7 @@ export function apply(ctx: ClientCtx): void {
           id: WATCHLIST_NAV_ID,
           order: 20,
           title: () => t('nav.title'),
+          description: () => t('nav.description'),
           icon: (size) => watchlistIcon(size),
           component: WatchlistPage,
         }));
