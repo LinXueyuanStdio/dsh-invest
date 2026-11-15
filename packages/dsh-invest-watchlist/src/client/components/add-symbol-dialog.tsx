@@ -176,12 +176,20 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
     setCatalogLoading(true);
     setCatalogFailed(false);
     /*
+     * 只对有目录的源取目录：detail-only 源没有 `venue`，或者 `capabilities.enumerate`
+     * 为 false（例如 COIN-M）。对它们打 `/data/:id/symbols` 只会得到 404/空列表，
+     * 还会让「全源都失败」的判断把它们算进去。
+     */
+    const catalogSources = props.sources!.filter(
+      (source) => source.venue?.capabilities?.enumerate === true,
+    );
+    /*
      * 目录从**宿主**取:前端不直连交易所(代理、gzip、24 小时目录缓存与计量都在
      * 宿主那一侧;浏览器直连还会把 IP 暴露给交易所)。
      */
     void (async () => {
       let failed = 0;
-      const lists = await Promise.all(props.sources!.map(async (source): Promise<CatalogEntry[]> => {
+      const lists = await Promise.all(catalogSources.map(async (source): Promise<CatalogEntry[]> => {
         try {
           const rows = await props.api.symbols(source.id);
           return rows.map((row) => entryOf(source, props.locale, row));
@@ -192,7 +200,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
       }));
       if (cancelled) return;
       setCatalog(lists.flat());
-      setCatalogFailed(props.sources!.length > 0 && failed === props.sources!.length);
+      setCatalogFailed(catalogSources.length > 0 && failed === catalogSources.length);
       setCatalogLoading(false);
     })();
     return () => { cancelled = true; };

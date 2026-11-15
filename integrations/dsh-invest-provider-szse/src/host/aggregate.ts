@@ -27,6 +27,9 @@ const DAY_MS = 86_400_000;
 /** 能由日线聚合出来的周期。 */
 export type AggregateTimeframe = 'W' | 'M';
 
+/** 日 / 周 / 月；窗口裁剪需要日线也能算右端。 */
+export type BarTimeframe = 'D' | AggregateTimeframe;
+
 /**
  * 周期起点。
  * @param time - 交易日(UTC 零点)。
@@ -41,6 +44,46 @@ export function bucketStartOf(time: number, timeframe: AggregateTimeframe): numb
   // ISO 周从周一开始:`getUTCDay()` 的 0 是周日,换算成「距周一几天」。
   const daysSinceMonday = (new Date(time).getUTCDay() + 6) % 7;
   return time - daysSinceMonday * DAY_MS;
+}
+
+/**
+ * 一根 K 线覆盖区间的右端（开区间）。
+ *
+ * 选窗口用**重叠**而不是「起点落在窗口内」：月线的起点是 1 日，调用方从 10-20
+ * 起读时，10 月那根月线仍然覆盖 10-20，不能丢。日线的右端是次日零点。
+ * @param time - 周期起点（UTC 零点）。
+ * @param timeframe - 日 / 周 / 月。
+ * @returns 下一个周期的起点。
+ */
+export function bucketEndOf(time: number, timeframe: BarTimeframe): number {
+  if (timeframe === 'D') return time + DAY_MS;
+  if (timeframe === 'W') return time + 7 * DAY_MS;
+  const date = new Date(time);
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
+}
+
+/**
+ * 裁出调用方要的那一段。
+ *
+ * 先按桶重叠取窗口，再留**最后** `limit` 根；窗口含正在形成的那根时，最新的一根
+ * 必须在结果里（与上交所同一个规则）。
+ * @param bars - 已按时间升序的日线或聚合结果。
+ * @param timeframe - 序列的周期。
+ * @param from - 窗口起点（epoch 毫秒）。
+ * @param to - 窗口终点（epoch 毫秒）。
+ * @param limit - 最多返回几根。
+ * @returns 窗口内的副本（数量 ≤ limit）。
+ */
+export function selectWindow(
+  bars: readonly FeedBar[],
+  timeframe: BarTimeframe,
+  from: number,
+  to: number,
+  limit: number,
+): FeedBar[] {
+  const inside = bars.filter((bar) => bar.time <= to && bucketEndOf(bar.time, timeframe) > from);
+  const capped = inside.length > limit ? inside.slice(inside.length - limit) : inside;
+  return capped.map((bar) => ({ ...bar }));
 }
 
 /** 聚合中的一根。`hasVolume` 用来看「这个桶里到底有没有成交量」。 */

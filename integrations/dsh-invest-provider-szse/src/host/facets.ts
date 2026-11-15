@@ -25,7 +25,7 @@ import {
   REFERER,
   SITE_BASE,
 } from '../shared/descriptor.ts';
-import { aggregateBars, type AggregateTimeframe } from './aggregate.ts';
+import { aggregateBars, selectWindow, type AggregateTimeframe } from './aggregate.ts';
 import { fetchCatalog, venueSymbolOf } from './catalog.ts';
 import { szseCodeOf } from './symbol.ts';
 
@@ -164,7 +164,7 @@ export function parseSzseDaily(payload: unknown): FeedBar[] {
  * 一次日线请求。
  *
  * 请求只带周期、市场号与代码;上游回的是一段固定深度(实测约 201 个交易日)的
- * 历史,所以 `from/to/limit` 只在本地裁剪(见 {@link sliceBars}),不进 URL。
+ * 历史,所以 `from/to/limit` 只在本地裁剪(见 {@link selectWindow}),不进 URL。
  * @param code - 裸 6 位代码。
  * @param base - 端点 origin(测试/代理镜像可换)。
  * @returns URL 与请求头。
@@ -182,26 +182,6 @@ export function klineRequestOf(
     url: `${base}/api/market/ssjjhq/getHistoryData?${params.toString()}`,
     init: { headers: { Referer: REFERER } },
   };
-}
-
-/**
- * 把序列裁到调用方要的窗口。
- *
- * 规则与核心 HostFeed 的 `windowOf` 一致(先按 from/to 过滤,再取最后 limit 根):
- * 两层用不同规则会让「缓存命中」与「刚拉到的」给出不同长度的序列。上游不支持
- * 窗口,所以裁剪只能在这里做。
- * @param bars - 已按时间升序的 K 线。
- * @param window - `from`/`to`/`limit`(核心已校验)。
- * @returns 裁剪后的副本。
- */
-export function sliceBars(
-  bars: readonly FeedBar[],
-  window: { readonly from: number; readonly to: number; readonly limit: number },
-): FeedBar[] {
-  const inside = bars.filter((bar) => bar.time >= window.from && bar.time <= window.to);
-  const limit = Math.max(1, Math.floor(window.limit));
-  const sliced = inside.length > limit ? inside.slice(inside.length - limit) : inside;
-  return sliced.map((bar) => ({ ...bar }));
 }
 
 /**
@@ -320,12 +300,15 @@ export function szseHistoryFacet(base: string = SITE_BASE): HistoryFacet {
       }
       const daily = await fetchDaily(code, port.fetchJson, base);
       const series = timeframe === 'D' ? daily : aggregateBars(daily, timeframe);
-      const sliced = sliceBars(series, {
-        from: q.from ?? 0,
-        to: q.to ?? Number.MAX_SAFE_INTEGER,
-        limit: q.limit ?? MAX_LIMIT,
-      });
-      return { bars: sliced.map(toBar) };
+      // 周/月线的时间是周期起点：用桶重叠裁剪，from 落在月中时不丢本月月线。
+      const window = selectWindow(
+        series,
+        timeframe,
+        q.from ?? 0,
+        q.to ?? Number.MAX_SAFE_INTEGER,
+        q.limit ?? MAX_LIMIT,
+      );
+      return { bars: window.map(toBar) };
     },
     classifyError(error) {
       if (error instanceof Error && /HTTP 429/.test(error.message)) return 'rate-limited';

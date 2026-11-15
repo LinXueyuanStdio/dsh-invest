@@ -254,7 +254,8 @@ export async function handleBarsRoute(
     return true;
   } catch (error) {
     if (error instanceof FeedError) {
-      noteError?.(error.code);
+      // 数据面已经计过数的失败（Router 门面重抛时带 `counted`）不再重复加一。
+      if (!error.counted) noteError?.(error.code);
       sendJson(res, statusOf(error.code), { code: error.code, message: error.message });
       return true;
     }

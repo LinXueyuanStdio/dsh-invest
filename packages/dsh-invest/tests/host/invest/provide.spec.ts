@@ -49,6 +49,9 @@ describe('provideInvest', () => {
 
     expect(ctx.services.has('invest')).toBe(false);
     expect(ctx.services.has('investMarket')).toBe(true);
+    const market = ctx.services.get('investMarket') as object;
+    expect(Object.isFrozen(market)).toBe(true);
+    expect(Object.keys(market).sort()).toEqual(['revision', 'sources', 'venues']);
     expect(ctx.cleanups).toHaveLength(1);
     expect(warnings.join('\n')).toContain('invest 未提供');
 
@@ -65,6 +68,9 @@ describe('provideInvest', () => {
 
     expect(ctx.services.has('invest')).toBe(true);
     expect(ctx.services.has('investMarket')).toBe(false);
+    const seam = ctx.services.get('invest') as object;
+    expect(Object.isFrozen(seam)).toBe(true);
+    expect(Object.keys(seam).sort()).toEqual(['features', 'provideVenue', 'provideVenues', 'venues']);
     expect(ctx.cleanups).toHaveLength(1);
     expect(warnings.join('\n')).toContain('investMarket 未提供');
   });

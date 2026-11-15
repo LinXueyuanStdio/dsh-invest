@@ -62,6 +62,49 @@ describe('router.history', () => {
     expect(fake.bars).not.toHaveBeenCalled();
   });
 
+  it('/data?market= 的 ticker 前缀被剥掉并回填 market（etf / linear-usdt）', async () => {
+    for (const market of ['etf', 'linear-usdt']) {
+      const bars = vi.fn(async () => ({ bars: [BAR], asOf: 1 }));
+      const router = createInvestRouter({
+        directory: directoryWithMarkets([market]),
+        feed: { bars, symbols: vi.fn() } as unknown as HostFeed,
+      });
+      const result = await router.history({ instrument: `sse:${market}:510050`, timeframe: '1d' });
+      expect(result).toMatchObject({ ok: true, data: { venue: 'sse' } });
+      expect(bars).toHaveBeenCalledWith(expect.objectContaining({ ticker: '510050', market }));
+    }
+  });
+
+  it('caps 声明的市场键也能剥前缀（没有 venue.markets 的注册项）', async () => {
+    const registry = createTestSources();
+    registry.register({
+      descriptor: { id: 'sse', label: text('上交所') },
+      venue: {
+        id: 'sse', provider: 'sse', timeframes: ['1d'], maxLimit: 100, notCoveredStatus: [],
+        accepts: () => true,
+        caps: { history: { markets: ['etf'], timeframes: ['1d'], pageSize: 100 } },
+      },
+    } as never);
+    const bars = vi.fn(async () => ({ bars: [BAR], asOf: 1 }));
+    const router = createInvestRouter({
+      directory: createInvestDirectory(registry),
+      feed: { bars, symbols: vi.fn() } as unknown as HostFeed,
+    });
+    const result = await router.history({ instrument: 'sse:etf:510050', timeframe: '1d' });
+    expect(result).toMatchObject({ ok: true, data: { venue: 'sse' } });
+    expect(bars).toHaveBeenCalledWith(expect.objectContaining({ ticker: '510050', market: 'etf' }));
+  });
+
+  it('ticker 里不认识的冒号段原样保留（不吞掉 provider 自己的写法）', async () => {
+    const bars = vi.fn(async () => ({ bars: [BAR], asOf: 1 }));
+    const router = createInvestRouter({
+      directory: directoryWithMarkets(['etf']),
+      feed: { bars, symbols: vi.fn() } as unknown as HostFeed,
+    });
+    await router.history({ instrument: 'sse:foo:510050', timeframe: '1d' });
+    expect(bars).toHaveBeenCalledWith(expect.objectContaining({ ticker: 'foo:510050' }));
+  });
+
   it('与 query 同一份参数校验：from>to、limit<1 → bad-args，且不碰 feed', async () => {
     const fake = feed(async () => ({ bars: [BAR], asOf: 1 }));
     const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed: fake });
@@ -284,6 +327,19 @@ function seriesFeed(
 }
 
 /** 目录替身：可以给 venue 补 caps。 */
+/** 目录替身：venue 声明市场键（/data?market= 的前缀要按它剥）。 */
+function directoryWithMarkets(markets: readonly string[], timeframes: readonly string[] = ['D']) {
+  const registry = createTestSources();
+  registry.register({
+    descriptor: { id: 'sse', label: text('上交所') },
+    venue: {
+      id: 'sse', provider: 'sse', timeframes, maxLimit: 100, notCoveredStatus: [],
+      accepts: () => true, markets,
+    },
+  } as never);
+  return createInvestDirectory(registry);
+}
+
 function directoryWith(timeframes: readonly string[], caps?: object) {
   const registry = createTestSources();
   registry.register({

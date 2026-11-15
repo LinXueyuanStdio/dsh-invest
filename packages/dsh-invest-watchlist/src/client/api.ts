@@ -40,6 +40,13 @@ export interface WatchlistSourceInfo {
   readonly order?: number;
   /** 旧 venue / 旧 provider 段；TradingView 导入按它把前缀解析到这条源。 */
   readonly aliases?: readonly string[];
+  /**
+   * 能取数的源才有的宿主 venue 投影；detail-only 源没有它。
+   * `capabilities.enumerate` 决定这条源有没有标的目录。
+   */
+  readonly venue?: {
+    readonly capabilities?: { readonly enumerate: boolean };
+  };
 }
 
 /** 读文档的结论。 */
@@ -206,6 +213,13 @@ export function createWatchlistApi(options: WatchlistApiOptions): WatchlistApi {
         const aliases = Array.isArray(item['aliases'])
           ? item['aliases'].filter((one): one is string => typeof one === 'string' && one.trim() !== '')
           : [];
+        const venue = typeof item['venue'] === 'object' && item['venue'] !== null
+          ? item['venue'] as Record<string, unknown>
+          : undefined;
+        const capabilities = typeof venue?.['capabilities'] === 'object' && venue['capabilities'] !== null
+          ? venue['capabilities'] as Record<string, unknown>
+          : undefined;
+        const enumerate = capabilities?.['enumerate'] === true;
         return [{
           id,
           label: { zh, en },
@@ -213,6 +227,7 @@ export function createWatchlistApi(options: WatchlistApiOptions): WatchlistApi {
           ...(typeof item['marketType'] === 'string' ? { marketType: item['marketType'] } : {}),
           ...(typeof item['order'] === 'number' && Number.isFinite(item['order']) ? { order: item['order'] } : {}),
           ...(aliases.length === 0 ? {} : { aliases }),
+          ...(venue === undefined ? {} : { venue: { capabilities: { enumerate } } }),
         }];
       });
     },

@@ -57,7 +57,12 @@ export function streamTopicKey(spec: StreamRequest): string {
     series.symbol,
     series.timeframe,
     spec.channel,
-    spec.session ?? '',
+    /*
+     * 与 Router/feed 的归一化一致：缺省 session 就是 `regular`。写成空串会让
+     * 「没传 session」和「显式 regular」落成两个 topic —— 同一个订阅在两个页面
+     * 里各建一条上游连接，`peek`/状态也各看各的。
+     */
+    spec.session ?? 'regular',
     spec.depth ?? '',
     spec.limit ?? '',
   ].join('\u0000');

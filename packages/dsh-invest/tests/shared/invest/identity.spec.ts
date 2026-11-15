@@ -71,6 +71,17 @@ describe('marketOfKey', () => {
     });
   });
 
+  it('非规范日期 / 行权价写法不读回（键与合同不自洽）', () => {
+    // Date.UTC 会把 2 月 30 日滚成 3 月 2 日；只校验数字会让它读成一个不同的到期日。
+    expect(marketOfKey('future-linear-usdt-20250230')).toBeUndefined();
+    // 闰日是真实的，不能被误杀。
+    expect(marketOfKey('future-linear-usdt-20240229')).toBeDefined();
+    // Number('1e3') / 前导零不是 marketKey 会写出的写法。
+    expect(marketOfKey('option-inverse-btc-20241227-1e3-C')).toBeUndefined();
+    expect(marketOfKey('option-inverse-btc-20241227-0100-C')).toBeUndefined();
+    expect(marketOfKey('option-inverse-btc-20241227-100-C')).toBeDefined();
+  });
+
   it('读不回来的键是 undefined，不猜家族', () => {
     for (const key of ['', '  ', 'perp', 'future', 'option', 'usdt', 'linear', 'linear-', 'future-usdt-20250101', 'option-linear-usdt']) {
       expect(marketOfKey(key), key).toBeUndefined();

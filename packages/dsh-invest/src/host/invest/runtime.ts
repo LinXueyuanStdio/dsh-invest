@@ -522,6 +522,9 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
             detachAdapter(current);
             detachExecutors(current);
             detachLake(current);
+            // 与 `removeEntry` 同一条出口：条目从表里消失就必须通知宿主，
+            // 否则 Hub 的 slot/facets/重试账本会留着一条永远查不到的 venue。
+            options.onVenueRemoved?.(current.manifest.id);
             entries.delete(current.manifest.id);
             revision += 1;
           }

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMarketStream, type MarketSocketLike } from '../../../src/client/chart/market-stream.ts';
 import { setSessionId } from '../../../src/client/session.ts';
 
@@ -35,7 +35,6 @@ function stream() {
   const market = createMarketStream({
     url: () => 'ws://test/dsh-invest/stream',
     WebSocketImpl: FakeSocket as unknown as new (url: string) => MarketSocketLike,
-    protocol: 'hub',
     reconnect: { baseMs: 1, maxMs: 1 },
   });
   return { market, socket: () => FakeSocket.last! };
@@ -86,15 +85,57 @@ describe('Hub /stream 协议', () => {
     market.dispose();
   });
 
-  it('传输级 error 会关掉 socket 走重连；not-covered 不重连', () => {
+  it('传输级 error 不再关掉 socket：只给这一条订阅排重试', () => {
     const { market, socket } = stream();
     market.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '60' }, () => {});
     socket().fire('open', {});
     const id = (JSON.parse(socket().sent[1]!) as { id: string }).id;
     const before = socket();
     before.fire('message', { data: JSON.stringify({ op: 'error', id, code: 'upstream-error', message: 'down' }) });
-    expect(before.closed).toBe(true);
+    // 一条坏订阅不该把整页的推送一起打断。
+    expect(before.closed).toBe(false);
+    expect(market.connected).toBe(true);
     market.dispose();
+  });
+
+  it('A 订阅失败时 B 照常收帧；A 只重订自己（同一 id）', () => {
+    vi.useFakeTimers();
+    try {
+      const { market, socket } = stream();
+      const aBars: unknown[] = [];
+      const bBars: unknown[] = [];
+      const errors: string[] = [];
+      market.subscribe(
+        { venue: 'binance', ticker: 'BTCUSDT', timeframe: '60' },
+        (bar) => { aBars.push(bar); },
+        (code) => { errors.push(code); },
+      );
+      market.subscribe({ venue: 'binance', ticker: 'ETHUSDT', timeframe: '60' }, (bar) => { bBars.push(bar); });
+      socket().fire('open', {});
+
+      const sent = socket().sent.map((one) => JSON.parse(one) as Record<string, unknown>);
+      const aId = (sent.find((frame) => frame['op'] === 'subscribe' && frame['symbol'] === 'BTCUSDT') as { id: string }).id;
+      const bId = (sent.find((frame) => frame['op'] === 'subscribe' && frame['symbol'] === 'ETHUSDT') as { id: string }).id;
+
+      const current = socket();
+      current.fire('message', { data: JSON.stringify({ op: 'error', id: aId, code: 'upstream-error', message: 'down' }) });
+      expect(errors).toEqual(['upstream-error']);
+      expect(current.closed).toBe(false);
+
+      // B 不受影响：同一条连接、同一个 id 继续收帧。
+      current.fire('message', { data: JSON.stringify({ op: 'frame', id: bId, payload: { time: 1, open: 1, high: 1, low: 1, close: 1 } }) });
+      expect(bBars).toHaveLength(1);
+      expect(aBars).toEqual([]);
+
+      // A 退避后只重发自己那一帧 subscribe。
+      vi.advanceTimersByTime(1);
+      const aFrames = socket().sent.map((one) => JSON.parse(one) as Record<string, unknown>)
+        .filter((frame) => frame['op'] === 'subscribe' && frame['id'] === aId);
+      expect(aFrames).toHaveLength(2);
+      market.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('error 帧调用 onError；dispose 关连接', () => {

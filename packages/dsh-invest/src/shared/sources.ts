@@ -51,8 +51,6 @@ export interface ProviderVenueInfo {
   readonly marketType?: 'spot' | 'perp' | 'future' | 'option' | 'stock' | 'fx';
   /** manifest 声明的规范市场键；多市场 venue 靠它区分，不再猜 marketType。 */
   readonly markets?: readonly string[];
-  /** 每个市场的最小价格/数量变动（key 是规范市场键）。 */
-  readonly ticks?: Readonly<Record<string, { readonly price: number; readonly amount: number }>>;
   /** 未限定市场时的默认市场。 */
   readonly defaultMarket?: string;
   /**

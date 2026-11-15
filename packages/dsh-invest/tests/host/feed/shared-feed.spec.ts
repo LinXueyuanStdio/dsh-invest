@@ -40,6 +40,23 @@ function fakeInner(rows: readonly FeedBar[] = []) {
 }
 
 describe('shared feed', () => {
+  it('marketOf 返回 undefined 时不回退到第一个湖市场', async () => {
+    const { calls, inner } = fakeInner([{ time: 60_000, open: 1, high: 2, low: 1, close: 1.5 }]);
+    let reads = 0;
+    const venue = {
+      ...VENUE,
+      lake: { ...VENUE.lake!, marketOf: () => undefined },
+    } as Venue;
+    const feed = createSharedFeed({
+      inner: { ...inner, venues: [venue] } as HostFeed,
+      lake: () => ({ readSeries: async () => { reads += 1; return []; } }) as never,
+      now: () => 120_000,
+    });
+    await feed.bars({ ...QUERY, from: 60_000, to: 120_000, limit: 2 });
+    expect(reads).toBe(0);
+    expect(calls).toHaveLength(1);
+  });
+
   it('ttl 内同一个窗口只打一次上游', async () => {
     let now = 10_000;
     const { calls, inner } = fakeInner([{ time: 9_940, open: 1, high: 2, low: 1, close: 1.5 }]);

@@ -173,7 +173,7 @@ describe('tencent depth provider', () => {
   });
 });
 
-describe('名称缓存是实例级的', () => {
+describe('名称缓存按工作区隔离', () => {
   test('两个 provider 不共享名称缓存（模块没有顶层缓存）', async () => {
     const fqklineSymbols: string[] = [];
     const fetchJson = vi.fn(async (url: string) => {
@@ -199,5 +199,33 @@ describe('名称缓存是实例级的', () => {
     // 第一个实例仍然命中自己的缓存，不再打 fqkline。
     await first.depth!(query, ports(fetchJson));
     expect(fqklineSymbols).toEqual(['sh600519', 'sh600519']);
+  });
+
+  test('同一个 provider 的两个工作区不共享名称缓存', async () => {
+    const fqklineA: string[] = [];
+    const fqklineB: string[] = [];
+    const makeFetch = (sink: string[]): DetailFetchJson => (async (url: string) => {
+      const parsed = new URL(url);
+      if (parsed.pathname.endsWith('/fqkline/get')) {
+        const symbol = parsed.searchParams.get('param')!.split(',')[0]!;
+        sink.push(symbol);
+        return { status: 200, body: fqklineBody(symbol, quote()) };
+      }
+      const symbol = parsed.pathname.replace(/^\/q=/, '').replace(/&.*$/, '');
+      return { status: 200, body: { [symbol]: quote() } };
+    }) as unknown as DetailFetchJson;
+
+    const provider = tencentDetailProvider();
+    const query = { venue: 'tencent', ticker: '600519', locale: 'zh' } as const;
+    const workspaceA = makeFetch(fqklineA);
+    const workspaceB = makeFetch(fqklineB);
+
+    await provider.depth!(query, ports(workspaceA));
+    await provider.depth!(query, ports(workspaceB));
+    expect(fqklineA).toEqual(['sh600519']);
+    expect(fqklineB).toEqual(['sh600519']);
+    // 切回 A：命中 A 自己的缓存，不再打 fqkline。
+    await provider.depth!(query, ports(workspaceA));
+    expect(fqklineA).toEqual(['sh600519']);
   });
 });

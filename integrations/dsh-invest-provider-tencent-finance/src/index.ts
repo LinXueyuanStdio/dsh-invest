@@ -15,6 +15,29 @@
 import type { InvestHostCtx } from 'dsh-invest';
 import { tencentManifests } from './shared/manifest.ts';
 
+/**
+ * 在 `ctx.effect` 里注册；effect 在回调之后抛错时显式撤销，避免注册活过插件生命周期。
+ * @param ctx - 宿主 context（只需要 effect）。
+ * @param label - effect 的诊断名。
+ * @param register - 真正的注册；返回值就是它的 disposer。
+ */
+function registerVenueEffect(
+  ctx: { effect(callback: () => (() => void) | void, label: string): unknown },
+  label: string,
+  register: () => (() => void) | undefined,
+): void {
+  let dispose: (() => void) | undefined;
+  try {
+    ctx.effect(() => {
+      dispose = register();
+      return dispose;
+    }, label);
+  } catch (error) {
+    if (typeof dispose === 'function') dispose();
+    throw error;
+  }
+}
+
 /** 插件名(宿主 loader 诊断用)。 */
 export const name = 'dsh-invest-provider-tencent-finance';
 
@@ -29,6 +52,6 @@ export const inject = ['invest'];
  */
 export function apply(ctx: InvestHostCtx): void {
   // 行情源：一份 manifest（catalog + history），注册随 provider fiber 撤销。
-  ctx.effect(() => ctx.invest.provideVenues(tencentManifests()), 'tencent:venues');
+  registerVenueEffect(ctx, 'tencent:venues', () => ctx.invest.provideVenues(tencentManifests()));
 
 }

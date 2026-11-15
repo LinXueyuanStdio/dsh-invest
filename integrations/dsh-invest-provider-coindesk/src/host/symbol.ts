@@ -220,6 +220,12 @@ for (const group of ALIAS_GROUPS) {
  */
 export const PATTERN_CACHE_LIMIT = 256;
 
+/** 一个按工作区分桶的匹配器池。 */
+export interface HeadlineMatcherPool {
+  /** 取这个工作区自己的匹配器（同一个键返回同一个实例）。 */
+  for(key: object): HeadlineMatcher;
+}
+
 /** 标题匹配器:正则缓存跟着它走,不挂在模块级。 */
 export interface HeadlineMatcher {
   /** 标题是否提到这只币(不区分大小写,按词边界)。 */
@@ -260,6 +266,30 @@ export function createHeadlineMatcher(limit: number = PATTERN_CACHE_LIMIT): Head
     },
     size(): number {
       return patterns.size;
+    },
+  };
+}
+
+/**
+ * 造一个按工作区分桶的匹配器池。
+ *
+ * 注册表里的 provider 是全局单例；缓存挂在实例上会让 A 工作区编译过的正则被
+ * B 工作区命中。核心给每个工作区一份稳定的 `ports.fetchJson`（同工作区跨请求
+ * 复用、换设置才换新对象），用它当 WeakMap 键即可隔离两个工作区，同时保留
+ * 同一工作区内的缓存。
+ * @param limit - 每个工作区的缓存上限。
+ * @returns 匹配器池。
+ */
+export function createHeadlineMatcherPool(limit: number = PATTERN_CACHE_LIMIT): HeadlineMatcherPool {
+  const byKey = new WeakMap<object, HeadlineMatcher>();
+  return {
+    for(key: object): HeadlineMatcher {
+      let matcher = byKey.get(key);
+      if (matcher === undefined) {
+        matcher = createHeadlineMatcher(limit);
+        byKey.set(key, matcher);
+      }
+      return matcher;
     },
   };
 }

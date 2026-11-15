@@ -26,8 +26,11 @@ export interface TopicSpec {
   readonly delivery: TopicDelivery;
   /** latest 的合并窗口；0/缺省 = 不合并。 */
   readonly coalesceMs?: number;
-  /** 1→0 后的宽限（由 slot 层消费，账本只保存）。 */
-  readonly idleGraceMs?: number;
+  /*
+   * 这里**没有** `idleGraceMs`：每通道的 1→0 宽限属于通道策略 v2（见
+   * docs/websocket §21），M3 交付的是 Hub 级 `graceMs` + 全局 `lastTtlMs`。
+   * 曾经声明过这个字段但没有任何读者，类型承诺与实现对不上，已删除。
+   */
   /** journal 的 per-sink 上限，缺省 64。 */
   readonly maxQueue?: number;
   /** journal 溢出策略：重置到最后一帧，或断开该 sink。 */
@@ -258,12 +261,42 @@ export function createBroadcastPool(options: BroadcastPoolOptions = {}): Broadca
     }
   };
 
+  /** 这一帧是不是「已收盘」终态（pump 把驱动的 `closed` 原样塞进信封）。 */
+  const isClosedFrame = (value: unknown): boolean =>
+    typeof value === 'object' && value !== null && (value as { closed?: unknown }).closed === true;
+
   const fanout = (topic: Topic, payload: unknown): void => {
     const isJournal = topic.spec.delivery === 'journal';
     const maxQueue = Math.max(1, topic.spec.maxQueue ?? DEFAULT_MAX_QUEUE);
     for (const entry of [...topic.entries]) {
       if (entry.stopped) continue;
       if (!isJournal) {
+        /*
+         * latest 只有一个待发位。慢消费者时**已收盘**那一帧优先保留：它不会被随后
+         * 形成中的帧覆盖；形成中的帧可以直接丢（下一次 publish 会带来更新值）。
+         * 这也是本协议能给出的最大保证 —— 位仍只有一个，消费者长期不可写时连续
+         * 多根收盘只保得住**最新**一根。需要强一致的收盘动作应走 REST/湖，不要只靠推送。
+         */
+        if (entry.queue.length > 0 && isClosedFrame(entry.queue[0])) {
+          const delivered = deliver(topic, entry, entry.queue[0]);
+          if (delivered === 'retry') {
+            /*
+             * 已收盘那帧还没接住。新来的形成中帧被合并掉，不覆盖它；如果新来的
+             * 也是收盘帧，则在唯一待发位里保留**最新**一根（更旧的收盘已被更新值
+             * 取代，没有单独送达的价值）。
+             */
+            if (isClosedFrame(payload)) entry.queue[0] = copyFrame(payload);
+            coalesced += 1;
+            continue;
+          }
+          entry.queue.shift();
+          if (delivered === 'dropped') {
+            entry.queue.length = 0;
+            continue;
+          }
+          if (deliver(topic, entry, payload) === 'retry') entry.queue.push(copyFrame(payload));
+          continue;
+        }
         // latest：只留最新的待发值，慢消费者不堆积。被替换掉的那一帧是合并。
         const replaced = entry.queue.length;
         entry.queue.length = 0;
@@ -349,8 +382,14 @@ export function createBroadcastPool(options: BroadcastPoolOptions = {}): Broadca
        * 只有发布者、没有订阅者的 topic 也要能过期。`armIdle` 在 1→0 时已经排过，
        * 但「先 publish 后 subscribe」的 synthetic topic 没有经历过 1→0 —— 采集
        * 驱动对没人看的序列持续发布时，这里不排就永远不会清理。
+       *
+       * TTL 从**最后一帧**算起：每次 publish 先取消再重排，否则一个每秒都在发布
+       * 的序列会在第一帧之后 30 秒被删，而 `last` 明明刚刚更新过。
        */
-      if (topic.entries.size === 0) armIdle(topic);
+      if (topic.entries.size === 0) {
+        disarmIdle(topic);
+        armIdle(topic);
+      }
       if (topic.spec.delivery === 'journal') {
         fanout(topic, frame);
         return;

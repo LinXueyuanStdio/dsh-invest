@@ -30,11 +30,15 @@ describe('resolveVenue', () => {
   it('SSE 的其它 A 股代码归 tencent', () => {
     expect(resolveVenue(index, 'SSE', '600519')).toBe('tencent');
     expect(resolveVenue(index, 'SSE', '601318')).toBe('tencent');
+    // provider 不收 50；501050 不是 sse 的 ETF，归 tencent。
+    expect(resolveVenue(index, 'SSE', '501050')).toBe('tencent');
   });
 
-  it('SZSE 的 1[5-8]xxxx ETF 归 szse', () => {
+  it('SZSE 的 158/159 ETF 归 szse', () => {
     expect(resolveVenue(index, 'SZSE', '159915')).toBe('szse');
-    expect(resolveVenue(index, 'SZSE', '161725')).toBe('szse');
+    expect(resolveVenue(index, 'SZSE', '158000')).toBe('szse');
+    // provider 不收 16x/17x/18x；这些归 tencent。
+    expect(resolveVenue(index, 'SZSE', '161725')).toBe('tencent');
   });
 
   it('SZSE 的其它 A 股代码归 tencent', () => {

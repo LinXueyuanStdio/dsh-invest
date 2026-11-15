@@ -174,14 +174,23 @@ function failureOf(status: number, what: string): DetailResult<never> | undefine
 /** 腾讯盘口 provider。 */
 export function tencentDetailProvider(): DetailProvider {
   /**
-   * 名称缓存：腾讯 symbol → UTF-8 名称。
+   * 名称缓存：腾讯 symbol → UTF-8 名称，**按工作区的出站面隔离**。
    *
-   * 每个 provider 实例一份，不是模块级单例：注册表里只有一个实例（跨请求共享是
-   * 合理的），但测试/多实例之间不该互相看到对方缓存的名称。上限仍然是
-   * {@link NAME_CACHE_LIMIT}，按插入顺序淘汰最早的条目。
+   * 注册表里 provider 是全局单例，模块级/实例级 Map 会让 A 工作区缓存的名称被
+   * B 工作区读到。核心给每个工作区一份稳定的 `ports.fetchJson`（同一工作区跨
+   * 请求复用、换设置才换新对象），所以用它当 WeakMap 键：既隔离工作区，又保留
+   * 同工作区跨轮询的缓存。上限仍然是 {@link NAME_CACHE_LIMIT}。
    */
-  const names = new Map<string, string>();
-  const rememberName = (symbol: string, name: string): void => {
+  const namesByFetch = new WeakMap<DetailPorts['fetchJson'], Map<string, string>>();
+  const namesOf = (port: DetailPorts): Map<string, string> => {
+    let names = namesByFetch.get(port.fetchJson);
+    if (names === undefined) {
+      names = new Map<string, string>();
+      namesByFetch.set(port.fetchJson, names);
+    }
+    return names;
+  };
+  const rememberName = (names: Map<string, string>, symbol: string, name: string): void => {
     names.set(symbol, name);
     if (names.size <= NAME_CACHE_LIMIT) return;
     const oldest = names.keys().next();
@@ -199,6 +208,7 @@ export function tencentDetailProvider(): DetailProvider {
         return { ok: false, code: 'not-covered', message: '腾讯不提供这只标的的盘口。' };
       }
 
+      const names = namesOf(ports);
       // 首次：拿名称 + 第一屏盘口；失败不阻断，回退 qt。
       let values: readonly unknown[] | undefined;
       if (!names.has(symbol)) {
@@ -210,7 +220,7 @@ export function tencentDetailProvider(): DetailProvider {
           if (status >= 200 && status < 300) {
             values = quoteFromKline(body, symbol);
             const rawName = values?.[1];
-            if (typeof rawName === 'string' && rawName.trim() !== '') rememberName(symbol, rawName.trim());
+            if (typeof rawName === 'string' && rawName.trim() !== '') rememberName(names, symbol, rawName.trim());
           } else {
             ports.warn(`腾讯盘口首次请求失败(HTTP ${status})，回退 qt。`);
           }

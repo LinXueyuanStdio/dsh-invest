@@ -157,6 +157,18 @@ afterEach(async () => {
 });
 
 describe('invest 服务装配', () => {
+  it('apply 提供的 invest / investMarket 都是冻结的窄面', async () => {
+    ctx = fakeCtx();
+    apply(ctx as unknown as ApplyCtx, {});
+    await readRecord();
+    const seam = ctx.services.get('invest') as object;
+    const market = ctx.services.get('investMarket') as object;
+    expect(Object.isFrozen(seam)).toBe(true);
+    expect(Object.keys(seam).sort()).toEqual(['features', 'provideVenue', 'provideVenues', 'venues']);
+    expect(Object.isFrozen(market)).toBe(true);
+    expect(Object.keys(market).sort()).toEqual(['revision', 'sources', 'venues']);
+  });
+
   it('invest 已被占用时 apply 仍提供 investMarket', async () => {
     ctx = fakeCtx();
     const provide = ctx.provide.bind(ctx);

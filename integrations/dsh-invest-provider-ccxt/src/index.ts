@@ -11,8 +11,9 @@
  * 注册是**逐条隔离**的(见 `shared/context.ts`):一个 venue id 与别的插件撞车,
  * 只让那一条缺席,不会把同批其它源一起废掉。
  *
- * 除了行情,本包还给「标的详情」的盘口 tab 提供一个 `ccxt:depth` provider。它和
- * 数据源用同一份发现结果:curated 五个立即可用,长尾在发现完成后才 `accepts`。
+ * 除了行情,本包还给「标的详情」注册每个 manifest 的 `detail` 切面(投影成
+ * `<venue>:detail`),提供盘口。它和数据源用同一份发现结果:curated 五个立即可用,
+ * 长尾在发现完成后才 `accepts`。
  *
  * @module dsh-invest-provider-ccxt
  */

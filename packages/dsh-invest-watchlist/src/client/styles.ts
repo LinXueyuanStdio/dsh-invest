@@ -1922,6 +1922,23 @@ const CSS = `
  * 导入结果:在设置弹层里、遮罩之上。成功与失败共用这一条 —— 结果由文字说明,
  * 不靠颜色(单色 / 色弱环境里颜色不携带信息)。
  */
+.dsh-invest-watchlist-settings-import-result {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.dsh-invest-watchlist-settings-import-result > .dsh-invest-watchlist-settings-import-notice {
+  flex: 1 1 auto;
+  margin: 0;
+}
+
+.dsh-invest-watchlist-settings-import-result > .dsh-invest-watchlist-settings-reset {
+  flex: 0 0 auto;
+  margin-top: 0;
+}
+
 .dsh-invest-watchlist-settings-import-notice {
   margin: 8px 0 0;
   padding: 6px 8px;

@@ -83,6 +83,50 @@ describe('describeVenue', () => {
     expect(() => check.run()).toThrow(/未知 section/);
   });
 
+  it('connKey 抛错 → 检查失败并点名 channel/market（不裸抛 TypeError）', () => {
+    const base = sampleManifest();
+    const manifest = sampleManifest({
+      facets: {
+        ...base.facets,
+        stream: {
+          caps: {
+            channels: ['bars'],
+            unwatch: true,
+            connKey: () => { throw new Error('boom'); },
+          },
+          connect: async () => {
+            throw new Error('unused');
+          },
+        },
+      },
+    });
+    let message = '';
+    try { assertVenue(manifest); } catch (error) { message = error instanceof Error ? error.message : String(error); }
+    expect(message).toContain("channel='bars'");
+    expect(message).toContain("market='etf'");
+    expect(message).toContain('boom');
+  });
+
+  it('⑨ execution 的默认市场取 caps.markets[0]，不是 manifest 首市场', () => {
+    const base = sampleManifest();
+    const spot = { ...base.markets[0]!, family: 'spot' as const };
+    const etf = base.markets[0]!;
+    const manifest = sampleManifest({
+      markets: [spot, etf],
+      facets: {
+        ...base.facets,
+        execution: {
+          caps: { modes: ['live'], markets: ['etf'], methods: ['createOrder'] },
+          credential: [],
+          adapter: { executorIds: ['live:sse:etf'] } as never,
+          create: () => ({}) as never,
+        },
+      },
+    });
+    const check = describeVenue(manifest).find((one) => one.name === 'execution caps 非空，且执行器都有 adapter 声明')!;
+    expect(() => check.run()).not.toThrow();
+  });
+
   it('assertVenue 把所有失败列在一条消息里', () => {
     const base = sampleManifest();
     const broken = sampleManifest({

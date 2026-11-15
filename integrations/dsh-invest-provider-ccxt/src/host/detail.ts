@@ -209,7 +209,7 @@ function knownPredicate(exchanges: CcxtDetailOptions['exchanges']): (id: string)
 /**
  * 造 CCXT 盘口 provider。
  * @param options - 已发现交易所、加载器与优先级。
- * @returns `id: 'ccxt:depth'`,只实现 `depth`。
+ * @returns 内部 provider(`id: 'ccxt:depth'`);注册后由 manifest 投影成 `<venue>:detail`。
  */
 export function ccxtDetailProvider(options: CcxtDetailOptions = {}): DetailProvider {
   const isKnown = knownPredicate(options.exchanges);

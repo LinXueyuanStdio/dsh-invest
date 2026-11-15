@@ -213,7 +213,15 @@ export function marketOfKey(key: string): { readonly family: MarketFamily; reado
     const margin = marginOf(parts[1]);
     const settle = parts[2];
     const expiry = expiryOf(parts[3]);
-    const strike = Number(parts[4]);
+    /*
+     * 行权价只认十进制正整数写法：`Number('1e3')` / `Number('0100')` 都能过
+     * `Number.isFinite`，但它们不是 `marketKey()` 会写出的键，读回来就成了两个
+     * 不同的身份。正则先挡住，剩下的一定是规范写法。
+     */
+    const strikeText = parts[4];
+    const strike = strikeText === undefined || !/^[1-9]\d*$/.test(strikeText)
+      ? Number.NaN
+      : Number(strikeText);
     const right = parts[5] === 'C' ? 'call' : parts[5] === 'P' ? 'put' : undefined;
     if (margin === undefined || settle === undefined || settle === '' || expiry === undefined
       || !Number.isFinite(strike) || strike <= 0 || right === undefined) {
@@ -234,9 +242,23 @@ function marginOf(value: string | undefined): 'linear' | 'inverse' | undefined {
   return value === 'linear' || value === 'inverse' ? value : undefined;
 }
 
-/** `YYYYMMDD` → epoch ms（UTC）；不是八位日期时 undefined。 */
+/**
+ * `YYYYMMDD` → epoch ms（UTC）；不是**真实存在**的八位日期时 undefined。
+ *
+ * `Date.UTC(2025, 1, 30)` 不报错，它滚成 3 月 2 日 —— 只校验数字会把
+ * `20250230` 读成一个合法但不同的到期日，键与合同就不再自洽。回写一遍日期
+ * 分量，不许规范化。
+ */
 function expiryOf(day: string | undefined): number | undefined {
   if (day === undefined || !/^\d{8}$/.test(day)) return undefined;
-  const at = Date.UTC(Number(day.slice(0, 4)), Number(day.slice(4, 6)) - 1, Number(day.slice(6, 8)));
-  return Number.isFinite(at) ? at : undefined;
+  const year = Number(day.slice(0, 4));
+  const month = Number(day.slice(4, 6)) - 1;
+  const date = Number(day.slice(6, 8));
+  const at = Date.UTC(year, month, date);
+  if (!Number.isFinite(at)) return undefined;
+  const back = new Date(at);
+  if (back.getUTCFullYear() !== year || back.getUTCMonth() !== month || back.getUTCDate() !== date) {
+    return undefined;
+  }
+  return at;
 }

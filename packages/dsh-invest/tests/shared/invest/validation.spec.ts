@@ -133,6 +133,20 @@ describe('validateManifest', () => {
     })).marketKeys).toEqual(['etf']);
   });
 
+  it('lake.maps 不能是空对象', () => {
+    const create = () => ({ id: 'sse', marketTypes: ['etf'], kinds: ['trade'], bars: {} }) as never;
+    const manifest = sampleManifest({
+      facets: {
+        lake: {
+          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1, backfillOnly: true },
+          maps: {},
+          create,
+        },
+      },
+    });
+    expect(codeOf(() => validateManifest(manifest))).toBe('capability-conflict');
+  });
+
   it('execution 切面：modes/methods 非空、markets 子集、credential 数组', () => {
     const create = () => ({ id: 'sse:live:etf', modes: ['live'] }) as never;
     const adapter = () => ({ executorIds: ['live:sse:etf'] }) as never;
@@ -259,6 +273,80 @@ describe('validateManifest', () => {
       const manifest = sampleManifest({ markets: [{ ...base.markets[0]!, tick }] });
       expect(codeOf(() => validateManifest(manifest)), JSON.stringify(tick)).toBe('invalid-manifest');
     }
+  });
+
+  it('V5 只对 stream.caps.markets 覆盖的市场抽样（stream 只推 spot 合法）', () => {
+    const base = sampleManifest();
+    const spot = { ...base.markets[0]!, family: 'spot' as const };
+    const perp = {
+      ...base.markets[0]!,
+      family: 'perp' as const,
+      contract: { margin: 'linear' as const, settle: 'USDT' },
+    };
+    const probe = (spec: { series: { family: string } }) => {
+      if (spec.series.family !== 'spot') throw new Error('不该抽样未覆盖的市场');
+      return 'sse#spot';
+    };
+    const manifest = sampleManifest({
+      markets: [spot, perp],
+      facets: {
+        ...base.facets,
+        stream: {
+          caps: { channels: ['bars'], markets: ['spot'], unwatch: true, connKey: probe },
+          connect: async () => {
+            throw new Error('unused');
+          },
+        },
+      },
+    });
+    expect(validateManifest(manifest).marketKeys).toEqual(['spot', 'linear-usdt']);
+  });
+
+  it('V5 把 connKey 的异常折成 capability-conflict，并点名 channel/market', () => {
+    const base = sampleManifest();
+    const manifest = sampleManifest({
+      facets: {
+        ...base.facets,
+        stream: {
+          caps: {
+            channels: ['bars'],
+            unwatch: true,
+            connKey: () => { throw new Error('boom'); },
+          },
+          connect: async () => {
+            throw new Error('unused');
+          },
+        },
+      },
+    });
+    expect(codeOf(() => validateManifest(manifest))).toBe('capability-conflict');
+    expect(() => validateManifest(manifest)).toThrow(/channel 'bars'.*market 'etf'.*boom/);
+  });
+
+  it('clock / clocks 缺 sessions（或不是数组）→ invalid-manifest（不在快照时抛裸 TypeError）', () => {
+    const base = sampleManifest();
+    const noSessions = sampleManifest({
+      markets: [{ ...base.markets[0]!, clock: { timezone: 'UTC' } as never }],
+    });
+    expect(codeOf(() => validateManifest(noSessions))).toBe('invalid-manifest');
+
+    const badSessions = sampleManifest({
+      markets: [{ ...base.markets[0]!, clock: { timezone: 'UTC', sessions: 'x' } as never }],
+    });
+    expect(codeOf(() => validateManifest(badSessions))).toBe('invalid-manifest');
+
+    const badExtended = sampleManifest({
+      markets: [{
+        ...base.markets[0]!,
+        clock: { timezone: 'UTC', sessions: [], extended: 'x' } as never,
+      }],
+    });
+    expect(codeOf(() => validateManifest(badExtended))).toBe('invalid-manifest');
+
+    const badClocks = sampleManifest({
+      markets: [{ ...base.markets[0]!, clocks: { '.HK': { timezone: 'UTC' } } as never }],
+    });
+    expect(codeOf(() => validateManifest(badClocks))).toBe('invalid-manifest');
   });
 
   it('stream 切面被接受；空 channels 或空 connKey → capability-conflict', () => {

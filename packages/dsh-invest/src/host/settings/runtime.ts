@@ -145,6 +145,13 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
    * 门面与两条单飞账本。签名不同的在飞实例不能搭车（用户可能刚改过设置）。
    */
   const openingFeeds = new Map<string, { readonly signature: string; readonly promise: Promise<FeedEntry> }>();
+  /**
+   * 根 → 最近一次被请求的签名。
+   *
+   * 构建是异步的（设置文件读盘），慢一步的旧构建不能把新实例覆盖回旧签名：
+   * 那会让下一次 `feed()` 拿到旧配置的 LRU/代理，而用户刚改过设置。
+   */
+  const desiredSignatures = new Map<string, string>();
 
   const buildFeed = async (
     root: string,
@@ -219,11 +226,16 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
       warn,
     });
     const entry: FeedEntry = { signature, feed: shared, fetchJson };
-    feeds.set(root, entry);
+    /*
+     * 只在「这个签名仍是最近一次请求」时写回缓存。期间可能出现更新的签名
+     * （用户改了设置并已经发起新构建）：旧构建完成得晚，不能覆盖新实例。
+     */
+    if (desiredSignatures.get(root) === signature) feeds.set(root, entry);
     return entry;
   };
 
-  const feedOf = async (hints: WorkspaceHints = {}): Promise<HostFeed> => {
+  /** 按根取这次设置对应的 entry（feed 与 fetchJson 必须是同一份构建）。 */
+  const feedEntryOf = async (hints: WorkspaceHints = {}): Promise<FeedEntry> => {
     const root = await options.resolveRoot(hints);
     const store = storeFor(root);
     const settings = await store.read();
@@ -233,22 +245,25 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
      * 一直缺一个 venue,直到用户改设置或重启 —— 表现是「装上了但没数据」。
      */
     const signature = `${JSON.stringify(settings)}\u0000${options.venueSignature?.() ?? ''}`;
+    desiredSignatures.set(root, signature);
     const cached = feeds.get(root);
-    if (cached !== undefined && cached.signature === signature) return cached.feed;
+    if (cached !== undefined && cached.signature === signature) return cached;
     const pending = openingFeeds.get(root);
-    if (pending !== undefined && pending.signature === signature) return (await pending.promise).feed;
+    if (pending !== undefined && pending.signature === signature) return pending.promise;
     const promise = buildFeed(root, settings, signature, pluginVenues).finally(() => {
       // 只清自己这一条：期间可能有签名不同的新实例在飞。
       if (openingFeeds.get(root)?.promise === promise) openingFeeds.delete(root);
     });
     openingFeeds.set(root, { signature, promise });
-    return (await promise).feed;
+    return promise;
   };
 
   return {
     settings: settingsOf,
     read,
-    feed: feedOf,
+    async feed(hints = {}) {
+      return (await feedEntryOf(hints)).feed;
+    },
     async credentialsFor(hints, venue) {
       if (options.credentialsForExchange === undefined) return undefined;
       const root = await options.resolveRoot(hints);
@@ -260,11 +275,11 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
     },
 
     async fetchJson(hints = {}) {
-      // 先确保 feed 建好(它按设置签名重建),再交回同一个出站面。
-      await feedOf(hints);
-      const entry = feeds.get(await options.resolveRoot(hints));
-      if (entry === undefined) throw new Error('runtime: 出站面尚未就绪');
-      return entry.fetchJson;
+      /*
+       * 直接用**这次**构建返回的 entry，不再回头读 `feeds` 表：那次回读会把
+       * 「解析根」重做一遍，并把一个期间换过签名的实例当成本次的出站面。
+       */
+      return (await feedEntryOf(hints)).fetchJson;
     },
 
     async updateCheck(hints = {}) {

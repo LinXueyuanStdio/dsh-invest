@@ -51,8 +51,6 @@ export interface InvestHub {
     sink: TopicSink<unknown>,
     topic?: Partial<Pick<TopicSpec, 'delivery' | 'maxQueue' | 'overflow' | 'coalesceMs'>>,
   ): Promise<HubSubscription>;
-  /** 按身份取 last；不需要（也不接受）调用方造 key。 */
-  peek(request: StreamRequest): unknown;
   stats(): {
     readonly topics: readonly TopicStats[];
     readonly slots: readonly SlotStats[];
@@ -231,10 +229,6 @@ export function createInvestHub(options: InvestHubOptions): InvestHub {
           slotSub.stop();
         },
       };
-    },
-
-    peek(request) {
-      return pool.peek({ key: streamTopicKey(request) });
     },
 
     stats() {

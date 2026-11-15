@@ -321,6 +321,7 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
 // apply 的接线:三条可选注入(webServer / storageDomain / tools)+ 注册 + 清理
 {
   const requested = [];
+  const provided = new Map();
   const registered = [];
   const registeredTools = [];
   const cleanups = [];
@@ -347,8 +348,9 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
     effect(fn) {
       cleanups.push(fn());
     },
-    provide(name) {
+    provide(name, value) {
       requested.push(name);
+      provided.set(name, value);
     },
     inject(deps, fn) {
       requested.push(...deps);
@@ -367,6 +369,21 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
   check(requested.includes('webServer'), 'apply 通过 ctx.inject 注入 webServer');
   check(requested.includes('investIndicatorEngines'), 'apply 用 ctx.provide 提供 investIndicatorEngines 服务');
   check(requested.includes('invest'), 'apply 用 ctx.provide 提供 invest 服务');
+  check(requested.includes('investMarket'), 'apply 用 ctx.provide 提供 investMarket 消费面');
+  const investSeam = provided.get('invest');
+  check(Object.isFrozen(investSeam), 'ctx.invest 是冻结的窄面');
+  check(
+    JSON.stringify(Object.keys(investSeam ?? {}).sort()) === JSON.stringify(['features', 'provideVenue', 'provideVenues', 'venues']),
+    'ctx.invest 只暴露文档窄面',
+    JSON.stringify(Object.keys(investSeam ?? {})),
+  );
+  const marketSeam = provided.get('investMarket');
+  check(Object.isFrozen(marketSeam), 'ctx.investMarket 是冻结的只读面');
+  check(
+    JSON.stringify(Object.keys(marketSeam ?? {}).sort()) === JSON.stringify(['revision', 'sources', 'venues']),
+    'ctx.investMarket 只暴露 venues/sources/revision',
+    JSON.stringify(Object.keys(marketSeam ?? {})),
+  );
   check(requested.includes('investActions'), 'apply 用 ctx.provide 提供 investActions 服务(子插件注册宿主动作)');
   check(requested.includes('storageDomain'), 'apply 也注入了 storageDomain(存储是可选接缝)');
   check(requested.includes('tools'), 'apply 也注入了 tools(agent 工具是可选接缝)');
@@ -398,6 +415,12 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
     JSON.stringify(appliedToolLine),
   );
   const appliedHealth = json(call(registered[0].handler, { url: '/health' }));
+  check(
+    appliedHealth?.venues !== undefined && appliedHealth?.stream !== undefined
+      && appliedHealth?.router !== undefined && appliedHealth?.errors !== undefined,
+    '/health 同时有 venues/stream/router/errors 四段',
+    JSON.stringify(Object.keys(appliedHealth ?? {})),
+  );
   check(
     JSON.stringify(appliedHealth?.prefs) === JSON.stringify({ panelSwitch: 'ask' }),
     'apply 从真 config(Volatile 引用)解析出生效偏好',

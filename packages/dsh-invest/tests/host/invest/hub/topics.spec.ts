@@ -222,6 +222,65 @@ describe('latest topics', () => {
     expect(pool.peek(latest('t1'))).toEqual({ n: 2 });
   });
 
+  it('无 sink 的 publish 每帧重置 TTL：从最后一帧算起，不从第一帧', () => {
+    let now = 0;
+    let seq = 0;
+    const timers = new Map<number, { at: number; fire: () => void }>();
+    const pool = createBroadcastPool({
+      lastTtlMs: 30_000,
+      schedule: (fn, ms) => {
+        seq += 1;
+        const id = seq;
+        timers.set(id, { at: now + ms, fire: fn });
+        return () => { timers.delete(id); };
+      },
+    });
+    const advanceTo = (target: number): void => {
+      now = target;
+      for (const [id, timer] of [...timers]) {
+        if (timer.at > now) continue;
+        timers.delete(id);
+        timer.fire();
+      }
+    };
+
+    pool.publish('t1', { n: 1 });          // t=0
+    advanceTo(20_000);
+    pool.publish('t1', { n: 2 });          // t=20s，TTL 应重排到 50s
+    advanceTo(30_000);                     // 第一帧之后 30s：还在（旧实现这里就删了）
+    expect(pool.peek(latest('t1'))).toEqual({ n: 2 });
+    advanceTo(49_999);
+    expect(pool.peek(latest('t1'))).toEqual({ n: 2 });
+    advanceTo(50_000);                     // 最后一帧之后 30s
+    expect(pool.peek(latest('t1'))).toBeUndefined();
+  });
+
+  it('latest 慢消费者：已收盘帧不被随后形成中的帧覆盖', () => {
+    const pool = createBroadcastPool();
+    const got: Array<{ payload: { t: number }; closed?: boolean }> = [];
+    let accept = false;
+    pool.subscribe<{ payload: { t: number }; closed?: boolean }>(latest('t1'), {
+      push: (frame) => {
+        if (!accept) return false;
+        got.push(frame);
+      },
+    });
+
+    pool.publish('t1', { payload: { t: 1 }, closed: true });
+    pool.publish('t1', { payload: { t: 2 } });
+    // 形成中的 t2 被合并掉，收盘帧 t1 仍在待发位。
+    expect(got).toEqual([]);
+    // 连续收盘时位只有一个：保留最新那根（t3），并继续拒绝形成中的 t4 覆盖它。
+    pool.publish('t1', { payload: { t: 3 }, closed: true });
+    pool.publish('t1', { payload: { t: 4 } });
+    accept = true;
+    pool.publish('t1', { payload: { t: 5 } });
+
+    expect(got.map((frame) => frame.payload.t)).toEqual([3, 5]);
+    expect(got[0]!.closed).toBe(true);
+    expect(pool.counters().coalesced).toBe(3);
+  });
+
   it('lastTtlMs 缺省为 0：没有显式配置时不清 last（纯内存单测的旧行为）', () => {
     const timers: Array<() => void> = [];
     const pool = createBroadcastPool({ schedule: (fn) => { timers.push(fn); return () => {}; } });

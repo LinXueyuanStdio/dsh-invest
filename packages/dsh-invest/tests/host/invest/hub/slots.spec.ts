@@ -152,6 +152,44 @@ describe('SlotTable', () => {
     sub.stop();
   });
 
+  it('重连期间加订 B：新 driver 收到 A+B，不会挂在已关闭的旧 driver 上', async () => {
+    const first = driver();
+    const second = driver();
+    let release!: (value: ReturnType<typeof driver>) => void;
+    const connect = vi.fn()
+      .mockImplementationOnce(async () => first)
+      .mockImplementationOnce(() => new Promise<ReturnType<typeof driver>>((resolve) => { release = resolve; }));
+    const table = createSlotTable({ connect: connect as never, port: {} as never, schedule: () => () => {} });
+    const slotKey = 'ws\u0000x\u0000x#public';
+    const a = await table.subscribe('x#public', [spec('a')], slotKey, 'x');
+
+    const reconnecting = table.reconnect(slotKey);
+    await vi.waitFor(() => expect(connect).toHaveBeenCalledTimes(2));
+    // 重连卡在 open：此刻订阅 B。旧 driver 已关，B 只能等新 driver。
+    const b = table.subscribe('x#public', [spec('b')], slotKey, 'x');
+    release(second);
+    await reconnecting;
+    const bSub = await b;
+
+    expect(first.subscribe.mock.calls.map(([one]) => (one as { key: string }).key)).toEqual(['a']);
+    expect(second.subscribe.mock.calls.map(([one]) => (one as { key: string }).key)).toEqual(['a', 'b']);
+    expect(table.refs(slotKey)).toBe(2);
+    a.stop();
+    bSub.stop();
+  });
+
+  it('driver.subscribe 抛错时回滚 refs/specs，不留下「有 spec、没订阅」的槽位', async () => {
+    const broken = driver();
+    broken.subscribe.mockImplementation(() => { throw new Error('subscribe rejected'); });
+    const table = createSlotTable({ connect: async () => broken, port: {} as never, schedule: () => () => {} });
+    const slotKey = 'ws\u0000x\u0000x#public';
+
+    await expect(table.subscribe('x#public', [spec('a')], slotKey, 'x')).rejects.toThrow(/subscribe rejected/);
+    expect(table.refs(slotKey)).toBe(0);
+    expect(table.topicKeys(slotKey)).toEqual([]);
+    expect(broken.unsubscribe).toHaveBeenCalledTimes(1);
+  });
+
   it('卸载后重新订阅会另起一条连接，不会加入那条注定被关的建连', async () => {
     const doomed = driver();
     const fresh = driver();

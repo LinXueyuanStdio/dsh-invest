@@ -11,6 +11,7 @@
  */
 
 import { InvestError } from './errors.ts';
+import { describeError } from '../errors.ts';
 import { marketKey, venueId, type MarketKey } from './identity.ts';
 import type { VenueManifest } from './manifest.ts';
 import type { StreamChannel, StreamSpec } from './stream.ts';
@@ -124,7 +125,28 @@ export function validateManifest(
     unique.add(key);
   }
 
+  const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
+  const checkClock = (where: string, value: unknown): void => {
+    if (!isPlainObject(value)) invalid(`venue ${id} 的 ${where} 必须是对象`);
+    // 快照阶段会直接 `sessions.map(...)`：缺少 sessions / 不是数组在这里放行，
+    // 注册时就会变成裸 TypeError，而不是一条点名字段的注册错误。
+    if (!Array.isArray(value.sessions)) invalid(`venue ${id} 的 ${where}.sessions 必须是数组`);
+    if (value.extended !== undefined && !Array.isArray(value.extended)) {
+      invalid(`venue ${id} 的 ${where}.extended 必须是数组`);
+    }
+    if (value.holidays !== undefined && !Array.isArray(value.holidays)) {
+      invalid(`venue ${id} 的 ${where}.holidays 必须是数组`);
+    }
+  };
   for (const decl of normalized.markets) {
+    if (decl.clock !== undefined) checkClock('markets[].clock', decl.clock);
+    if (decl.clocks !== undefined) {
+      if (!isPlainObject(decl.clocks)) invalid(`venue ${id} 的 markets[].clocks 必须是对象`);
+      for (const [suffix, value] of Object.entries(decl.clocks)) {
+        checkClock(`markets[].clocks['${suffix}']`, value);
+      }
+    }
     if (decl.tick === undefined) continue;
     // Infinity 也满足 `> 0`，但它过 wire 会变成 `null`；必须是有限正数。
     if (!Number.isFinite(decl.tick.price) || decl.tick.price <= 0
@@ -242,6 +264,7 @@ export function validateManifest(
     }
     if (lake.maps !== undefined) {
       if (!isMapObject(lake.maps)) invalid(`venue ${id} 的 lake.maps 必须是对象`);
+      if (Object.keys(lake.maps).length === 0) conflict(`venue ${id} 的 lake.maps 不能为空对象`);
       for (const [market, map] of Object.entries(lake.maps)) {
         if (!marketKeys.includes(market)) {
           conflict(`venue ${id} 的 lake.maps 含未声明的市场 '${market}'`);
@@ -318,11 +341,15 @@ export function validateManifest(
       }
     }
     // V5：对 caps 覆盖的**每个**通道 × 每个市场抽样，contract 家族必须带上条款。
+    // 只遍历 caps 自己覆盖的市场：stream 只推 spot 的多市场 venue 是合法的，
+    // 拿 manifest 的全部市场去抽样会把它误判成「认领了不支持的合约市场」。
+    const streamMarkets = new Set(stream.caps.markets ?? marketKeys);
     for (const channel of stream.caps.channels) {
       if (!STREAM_CHANNELS.includes(channel)) {
         invalid(`venue ${id} 的 stream 通道 '${String(channel)}' 不认识`);
       }
-      for (const market of normalized.markets) {
+      for (const market of normalized.markets.filter((one) =>
+        streamMarkets.has(marketKey(one.family, one.contract)))) {
         const sample: StreamSpec = {
           key: 'probe',
           series: {
@@ -334,9 +361,17 @@ export function validateManifest(
           },
           channel,
         };
-        const key = stream.caps.connKey(sample);
+        const where = `channel '${channel}', market '${marketKey(market.family, market.contract)}'`;
+        let key: unknown;
+        try {
+          key = stream.caps.connKey(sample);
+        } catch (error) {
+          // provider 的 connKey 是注册期纯函数；它抛错时裸 TypeError 会逃出校验层，
+          // 注册方只看到一句无上下文的堆栈。折成 conflict 并点名 venue/channel/market。
+          conflict(`venue ${id} 的 stream.caps.connKey(${where}) 抛错：${describeError(error)}`);
+        }
         if (typeof key !== 'string' || key.trim() === '') {
-          conflict(`venue ${id} 的 stream.caps.connKey(channel '${channel}', market '${marketKey(market.family, market.contract)}') 返回空`);
+          conflict(`venue ${id} 的 stream.caps.connKey(${where}) 返回空`);
         }
       }
     }

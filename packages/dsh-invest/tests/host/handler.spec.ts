@@ -1492,6 +1492,19 @@ describe('/data/:venue/bars 走 router.history', () => {
     expect(json(res)).toMatchObject({ code: 'not-covered' });
   });
 
+  test('Router 已计过数的 404 不重复加一', async () => {
+    const stats = { hitLake: 0, hitCache: 0, upstream: 0, singleFlight: 0, errors: { 'bad-args': 0, 'not-covered': 0, 'rate-limited': 0, 'upstream-error': 0, cancelled: 0 } };
+    const facadeHandler = createInvestHandler(DEFAULT_PREFS, undefined, {
+      feed: { bars: vi.fn(), symbols: vi.fn() } as never,
+      investDirectory: { resolveHistory: () => ({ kind: 'no-venue' as const }) } as never,
+      routerStats: () => stats,
+    });
+    const res = await request(facadeHandler, { url: '/data/binance/bars?ticker=BTCUSDT&timeframe=60' });
+    expect(res.statusCode).toBe(404);
+    // 门面重抛时带 counted:true —— Router 已经计过一次。
+    expect(stats.errors['not-covered']).toBe(1);
+  });
+
   test('参数错误也进 /health.errors（与 /router 同口径）', async () => {
     const stats = { hitLake: 0, hitCache: 0, upstream: 0, singleFlight: 0, errors: { 'bad-args': 0, 'not-covered': 0, 'rate-limited': 0, 'upstream-error': 0, cancelled: 0 } };
     const facadeHandler = createInvestHandler(DEFAULT_PREFS, undefined, {

@@ -68,8 +68,11 @@ export function createRouterQueryFacade(router: InvestRouter, feed: HostFeed): H
         ...(query.session === undefined ? {} : { session: query.session }),
       });
       if (!result.ok) {
-        // `cancelled` 现在也是 FeedErrorCode 的一员：统一落 499，而不是 502。
-        throw new FeedError(result.code, result.message);
+        /*
+         * `cancelled` 现在也是 FeedErrorCode 的一员：统一落 499，而不是 502；
+         * `counted` 表示 Router 的 `counted()` 已经给这次失败记过账，路由层别再加。
+         */
+        throw new FeedError(result.code, result.message, { counted: true });
       }
       const bars = [...result.data.bars];
       const truncated = result.data.truncated === true;
