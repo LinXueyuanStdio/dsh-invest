@@ -160,6 +160,18 @@ describe('InstrumentDetailPage', () => {
     split.unmount();
   });
 
+  test('整页详情打开时焦点在返回,Esc 也是返回', async () => {
+    const { view, onBack } = render();
+    await flush(async () => {});
+    const back = view.query('[data-testid="instrument-detail-back"]') as HTMLButtonElement;
+    expect(document.activeElement).toBe(back);
+    act(() => {
+      back.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(onBack).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
   test('失败给出可重试的说明,重试再发一次', async () => {
     const depth = vi.fn()
       .mockResolvedValueOnce({ ok: false as const, code: 'upstream-error' as const, message: '上游不可用', retryable: true })

@@ -122,6 +122,7 @@ export function InstrumentDetailPage(props: InstrumentDetailPageProps): ReactEle
   const [moreLoading, setMoreLoading] = useState(false);
   const flights = useRef<Partial<Record<DetailSection, AbortController | undefined>>>({});
   const swipeOrigin = useRef<{ x: number; y: number } | undefined>(undefined);
+  const backRef = useRef<HTMLButtonElement | null>(null);
 
   const index = indexOfSymbol(symbols, active);
   const symbol = index < 0 ? undefined : symbols[index];
@@ -242,6 +243,12 @@ export function InstrumentDetailPage(props: InstrumentDetailPageProps): ReactEle
     for (const controller of Object.values(flights.current)) controller?.abort();
   }, []);
 
+  // 整页详情是「压到列表上面的一页」:焦点先落在返回,读屏/键盘立刻知道怎么回去。
+  // 只在 mount 时做 —— 父组件每次渲染都会传一个新的 onBack,按依赖跑会反复抢焦点。
+  useEffect(() => {
+    backRef.current?.focus();
+  }, []);
+
   const retry = (): void => { setReload((value) => value + 1); };
 
   const loadMore = async (): Promise<void> => {
@@ -325,11 +332,17 @@ export function InstrumentDetailPage(props: InstrumentDetailPageProps): ReactEle
       data-variant={variant}
       data-tab={tab}
       style={style}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || onBack === undefined) return;
+        event.preventDefault();
+        onBack();
+      }}
     >
       <header className="dsh-invest-instrument-header" data-testid="instrument-detail-header">
         {onBack === undefined ? null : (
           <button
             type="button"
+            ref={backRef}
             className="dsh-invest-instrument-icon-button"
             data-testid="instrument-detail-back"
             aria-label={copy(locale, '返回自选', 'Back to watchlist')}
