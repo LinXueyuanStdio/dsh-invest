@@ -305,19 +305,16 @@ export function apply(ctx: ClientCtx): void {
   ctx.inject(['shortcuts'], (injected) => {
     const shortcuts = shortcutsOf(injected.get('shortcuts'));
     if (shortcuts === undefined) return;
-    const binding = { code: 'KeyA', modifiers: ['primary', 'shift'] };
     try {
       return shortcuts.register({
         id: 'dsh-invest-asset.open',
         label: () => t('shortcut.open'),
         aliases: ['assets', '资产'],
-        defaults: {
-          'desktop:macos': binding,
-          'desktop:windows': binding,
-          'desktop:linux': binding,
-          'web:macos': binding,
-          'web:windows': binding,
-        },
+        // 不声明默认键位:宿主的 register 在默认值重叠时直接抛错,而 ui-workspace 是
+        // required entry —— 本插件先占了它要用的键,uiWorkspace 服务就永远不就位,
+        // 整页 web boot 失败。冲突检查遍历全部 profile,只避开当前平台没有用。
+        // 命令仍会出现在「设置 → 快捷键」里,由用户自行绑定。
+        defaults: {},
         regions: ['page', 'editable', 'terminal'],
         modals: [],
         resolve: () => ({ status: 'handled', run: openAssets }),

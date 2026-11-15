@@ -167,6 +167,13 @@ describe('apply', () => {
     expect(host.shortcuts.some((one) => one['id'] === 'dsh-invest-asset.open')).toBe(true);
   });
 
+  it('快捷键不声明默认键位', () => {
+    const host = makeHost();
+    apply(host.ctx as never);
+    const shortcut = host.shortcuts.find((one) => one['id'] === 'dsh-invest-asset.open');
+    expect(shortcut?.['defaults']).toEqual({});
+  });
+
   it('命令走导航组:先展开右侧栏,再切页', async () => {
     vi.useFakeTimers();
     try {

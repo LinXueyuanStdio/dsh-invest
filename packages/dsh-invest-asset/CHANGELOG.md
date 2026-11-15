@@ -13,8 +13,15 @@
 - 宿主 `failures[]` 逐条显示；读取失败给可重试横幅，已有数据时标明可能过期。
 - 偏好：`refreshSec` / `density` / `defaultSlice` / `showReconciliation`，走
   `configForms` 的设置卡片。
-- 入口：导航组 `assets`、窗口 `asset:overview`、命令 `/assets`、快捷键
-  `primary+shift+A`。
+- 入口：导航组 `assets`、窗口 `asset:overview`、命令 `/assets`、快捷键命令
+  `dsh-invest-asset.open`（默认不绑定键位，由用户在「设置 → 快捷键」里绑定）。
+
+### Fixed
+
+- 桌面端整页起不来：`dsh-invest-asset.open` 的默认键位 `primary+shift+A` 与宿主
+  `session.archive` 完全相同，宿主的 `shortcuts.register` 在默认值重叠时抛错，
+  连带 required entry `dsh-client-ui-workspace` 失败、`uiWorkspace` 服务不就位。
+  现在不声明默认键位，只注册命令。
 
 ## 0.1.0
 

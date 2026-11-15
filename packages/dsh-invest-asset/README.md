@@ -72,7 +72,8 @@ host 半的 `Config` 与客户端 `src/shared/prefs.ts` 是同一组字段；「
 - 导航组：`assets`（`order: 25`，宽屏在左、窄屏在底）。
 - 工作台窗口：`asset:overview`（单例）。
 - 输入框命令：`/assets`。
-- 快捷键：`primary+shift+A`（`dsh-invest-asset.open`）。
+- 快捷键：`dsh-invest-asset.open`，**不声明默认键位**（宿主在默认值重叠时会让
+  required entry 整体失败，第三方插件不该预占键位），在「设置 → 快捷键」里自行绑定。
 
 命令会先展开右侧栏再切页；老核心没有 `nav` 能力时退回打开窗口。
 

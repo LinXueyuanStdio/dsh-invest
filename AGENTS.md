@@ -192,6 +192,32 @@ prune 保留与 HMR 摘要,匹配方式是 `graphRows.get(包名)` **精确查�
 
 **新增能力时先问:没有它界面还能用吗?** 能,就走动态注入 + 降级。
 
+## 快捷键
+
+**本仓库的插件一律不声明默认键位**(`defaults: {}`)。命令照常注册,它会出现在宿主的
+「设置 → 快捷键」里,由用户自己绑。理由不是口味,是宿主在默认值重叠时**直接抛错**:
+
+- `ShortcutRegistry.register` 对每个 runtime × platform 遍历已有命令,默认值重叠就抛
+  `Conflicting shortcut defaults: <新 id> and <已有 id> (<runtime>:<platform>)`。源码见
+  `references/deepseek-harness`(0.2.2-rc.3)的
+  `packages/client/shortcuts/src/client/registry.ts:95-100`;判据是修饰键集合完全相等 +
+  同一 code(`configuration.ts:160-164`)。它不把冲突留到 catalog 上让用户改。
+- 于是**先注册的赢,后注册的整条 entry 失败**。`ui-workspace` 是 required entry
+  (它的 `session.archive` 占着 `KeyA+primary+shift`,见
+  `packages/client/ui-workspace/src/client/shortcuts.ts:113`)。它一挂,`uiWorkspace`
+  服务永不就位,sidebar 与 chat 两个 required entry 跟着 pending,整页 `web boot`
+  失败 —— 2026-11-15 桌面端起不来就是这么来的。
+- 炸的是**宿主**的 entry,不是我们的 `try/catch`:插件先注册、宿主后注册时,抛错发生在
+  宿主那一侧。注册顺序也不由我们控制。
+
+三点别踩:
+
+- 冲突检查覆盖**全部** runtime × platform(`registry.ts:86-101`),只避开当前平台没有用。
+- 网页端还要避开浏览器保留键:`primary+shift+W` 是 Chrome 的关窗口,页面 JS 拦不住,
+  所以自选页那个默认值在浏览器里很可能永远不触发。
+- ⚠️ 现存例外:`dsh-invest-watchlist` 仍声明 `KeyW+primary+shift`(目前不撞宿主键位)。
+  按本条应移除,留待单独处理。
+
 ## 二次挂载守卫
 
 client-plugin runner 会为**每一次**注册强制分配新的 shadowing priority,于是席位注册表
