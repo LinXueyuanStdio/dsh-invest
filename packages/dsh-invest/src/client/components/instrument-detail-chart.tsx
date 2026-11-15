@@ -33,6 +33,9 @@ import { parseDetailSymbol } from './stock-detail-panel.tsx';
 /** 图上一屏的根数；与 Vela 深度的缺省档一致。 */
 const DETAIL_BARS = 240;
 
+/** 取 bars 的等待上限：上游挂住时也要落到可重试的说明，不能永远转圈。 */
+const BARS_TIMEOUT_MS = 20_000;
+
 /** 一张详情图的小端口；测试用一个只记录参数的替身。 */
 export interface DetailChartHandle {
   setTheme(theme: VelaThemeName): void;
@@ -107,7 +110,18 @@ function providerOf(venue: string): DataProvider {
 export async function loadDetailBars(symbol: string, timeframe: string): Promise<readonly OHLCV[]> {
   const { venue, ticker } = parseDetailSymbol(symbol);
   if (venue === '' || ticker === '') throw new Error(`无法解析标的:${symbol}`);
-  return providerOf(venue).getBars(ticker, timeframe, { limit: DETAIL_BARS });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => { reject(new Error('K 线读取超时。')); }, BARS_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([
+      providerOf(venue).getBars(ticker, timeframe, { limit: DETAIL_BARS }),
+      timeout,
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }
 
 /**
