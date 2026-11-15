@@ -1,63 +1,115 @@
 /**
  * Plugins 页里的偏好卡片(席位 `plugins.bundle.config`,按命名空间 keyed)。
  *
- * ## 为什么用原生 `<select>` 而不是宿主的 `Menu` 原语
+ * ## 两组控件都用宿主原语
  *
- * 宿主的下拉原语在 `@deepseek-ai/dsh-client-ui-primitives` 里,而那是一个
- * `@deepseek-ai/dsh-*` 包 —— 一旦声明成依赖,harness 的插件兼容预检就会开始
- * **审查**本插件(它只审 `@deepseek-ai/dsh` 与 `@deepseek-ai/dsh-*` 这两族 peer),
- * 于是「装到哪个 dsh 上都能加载」这个当前成立的属性会当场消失。
- *
- * 为一个二态开关付这个代价不划算:原生控件不需要依赖、自带键盘与无障碍语义、
- * 而且不会被宿主原语的版本演进打穿。样式仍然只用 `--dsw-*` 令牌,所以观感一致。
+ * 枚举偏好是宿主 `Menu` 的下拉(触发按钮用宿主 `Button`,箭头用宿主的 chevron
+ * 图标),布尔偏好是宿主 `Switch`。都在
+ * `@deepseek-ai/dsh-client-ui-primitives` 里 —— 它本来就在依赖里(见
+ * COMPATIBILITY.md §1)。宿主没有 listbox / select 原语;原生 `<select>` 在
+ * macOS 上是一颗系统样式的按钮,和卡片其余控件不是同一套观感,而 `Menu` 的
+ * `selectedId` 正好把当前取值标在菜单里。
  * @module dsh-invest/client/components/settings-card
  */
 
-import type { ChangeEvent, ReactElement } from 'react';
+import { createElement, useState, type ReactElement } from 'react';
+import {
+  Button,
+  IconChevronDownOutlineRegular,
+  Menu,
+  Switch,
+} from '@deepseek-ai/dsh-client-ui-primitives';
 import { NAMESPACE } from '../constants.ts';
 import type { LocaleSource } from '../locale-source.ts';
-import { useInvestSettings, type InvestSettingsStore, type SettingsField } from '../settings.ts';
+import { useInvestSettings, type InvestSettingsStore } from '../settings.ts';
 import { useInvestKit } from '../viewkit.ts';
 
-/** 一行子选项。 */
-interface PrefOption {
-  id: string;
-  label: string;
-}
-
-/** 一行偏好的入参。 */
-interface PrefRowProps {
+/** 一行枚举偏好的入参:值是字符串字面量联合。 */
+interface PrefChoiceProps<Value extends string> {
   label: string;
   hint: string;
-  value: string;
-  options: readonly PrefOption[];
+  value: Value;
+  options: readonly { readonly value: Value; readonly label: string }[];
   disabled: boolean;
-  onPick: (id: string) => void;
+  onChange: (next: Value) => void;
 }
 
 /**
  * 一行偏好:标签 + 下拉 + 说明。
- * @param props - 见 {@link PrefRowProps}。
+ *
+ * 触发按钮的可访问名称带上**当前取值**(`<设置名>:<当前值>`):按钮上只画着
+ * 「先问我」,离开这一行之后那两个字说明不了它在改什么设置。
+ * @param props - 见 {@link PrefChoiceProps}。
  * @returns 行节点。
  */
-function PrefRow(props: PrefRowProps): ReactElement {
-  const onChange = (event: ChangeEvent<HTMLSelectElement>): void => {
-    props.onPick(event.target.value);
-  };
+function PrefChoice<Value extends string>(props: PrefChoiceProps<Value>): ReactElement {
+  const [open, setOpen] = useState(false);
+  const current = props.options.find((option) => option.value === props.value);
   return (
     <div className="dsh-invest-settings-row">
       <span className="dsh-invest-settings-label">{props.label}</span>
-      <select
-        className="dsh-invest-settings-select"
-        aria-label={props.label}
-        value={props.value}
+      <Menu
+        open={open}
+        onClose={() => { setOpen(false); }}
+        align="end"
+        // portal:卡片所在滚动容器会裁掉 in-place 的弹层。
+        portal
+        items={props.options.map((option) => ({ id: option.value, label: option.label }))}
+        selectedId={props.value}
+        onSelect={(id) => {
+          setOpen(false);
+          if (id !== props.value) props.onChange(id as Value);
+        }}
+        anchor={(
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="dsh-invest-settings-menu"
+            aria-haspopup="menu"
+            aria-expanded={open}
+            aria-label={`${props.label}:${current?.label ?? props.value}`}
+            disabled={props.disabled}
+            onClick={() => { setOpen((value) => !value); }}
+          >
+            {current?.label ?? props.value}
+            {createElement(IconChevronDownOutlineRegular, { size: 12 })}
+          </Button>
+        )}
+      />
+      <span className="dsh-invest-settings-hint">{props.hint}</span>
+    </div>
+  );
+}
+
+/** 一行布尔偏好的入参。 */
+interface PrefToggleProps {
+  label: string;
+  hint: string;
+  checked: boolean;
+  disabled: boolean;
+  onChange: (next: boolean) => void;
+}
+
+/**
+ * 一行偏好:标签 + 开关 + 说明。
+ *
+ * 可访问名称由开关自己的 `label` 承担(原语把它放在 `aria-label` 上);说明是同一
+ * 行里的可见文本 —— 原语的公开面没有 `aria-describedby` 口子,不去为一句说明
+ * 发明第二套包法。
+ * @param props - 见 {@link PrefToggleProps}。
+ * @returns 行节点。
+ */
+function PrefToggle(props: PrefToggleProps): ReactElement {
+  return (
+    <div className="dsh-invest-settings-row">
+      <span className="dsh-invest-settings-label">{props.label}</span>
+      <Switch
+        checked={props.checked}
+        onChange={props.onChange}
+        label={props.label}
         disabled={props.disabled}
-        onChange={onChange}
-      >
-        {props.options.map((option) => (
-          <option key={option.id} value={option.id}>{option.label}</option>
-        ))}
-      </select>
+      />
       <span className="dsh-invest-settings-hint">{props.hint}</span>
     </div>
   );
@@ -98,9 +150,6 @@ export function makeSettingsCard(
       );
     }
     const disabled = !prefs.writable;
-    const pick = (field: SettingsField) => (value: string): void => {
-      settings.set(field, value);
-    };
     return (
       <div className="dsh-invest-settings">
         {!prefs.writable ? (
@@ -108,16 +157,23 @@ export function makeSettingsCard(
         ) : null}
         <div className="dsh-invest-settings-group">
           <span className="dsh-invest-settings-group-label">{kit.t('settings.groupBehavior')}</span>
-          <PrefRow
+          <PrefChoice
             label={kit.t('settings.panelSwitch')}
             hint={kit.t('settings.panelSwitchHint')}
             value={prefs.panelSwitch}
             options={[
-              { id: 'switch', label: kit.t('settings.panelSwitchSwitch') },
-              { id: 'ask', label: kit.t('settings.panelSwitchAsk') },
+              { value: 'switch', label: kit.t('settings.panelSwitchSwitch') },
+              { value: 'ask', label: kit.t('settings.panelSwitchAsk') },
             ]}
             disabled={disabled}
-            onPick={pick('panelSwitch')}
+            onChange={(next) => { settings.set('panelSwitch', next); }}
+          />
+          <PrefToggle
+            label={kit.t('settings.pinToSidebar')}
+            hint={kit.t('settings.pinToSidebarHint')}
+            checked={prefs.pinToSidebar}
+            disabled={disabled}
+            onChange={(next) => { settings.set('pinToSidebar', next); }}
           />
         </div>
       </div>

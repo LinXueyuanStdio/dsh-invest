@@ -33,7 +33,7 @@ export type PanelSwitch = (typeof PANEL_SWITCH)[number];
  * 只剩行为类偏好:显示类那三条(产出物/常见错误/密度)在阶段页退化成兜底页之后
  * 已经没有使用者 —— 一个能改却什么都不影响的开关比没有更糟。
  */
-export const PREF_FIELDS = ['panelSwitch'] as const;
+export const PREF_FIELDS = ['panelSwitch', 'pinToSidebar'] as const;
 
 /** 字段名联合。 */
 export type SettingsField = (typeof PREF_FIELDS)[number];
@@ -41,6 +41,15 @@ export type SettingsField = (typeof PREF_FIELDS)[number];
 /** 偏好的真值形状。 */
 export interface InvestPrefs {
   panelSwitch: PanelSwitch;
+  /**
+   * 把投资工作台固定到宿主的**左侧栏**:注册原生 `sidebar.panellist` 入口与
+   * 配对的 `main` 整页。
+   *
+   * 默认开 —— 左栏入口是「常驻可达」的那份,右栏 tab 仍然按会话按需打开。
+   * 关掉只是不注册这两席(用户已经把它从左栏「取消固定」时不想再被加回来);
+   * 右栏 tab 不受影响。
+   */
+  pinToSidebar: boolean;
 }
 
 /**
@@ -51,4 +60,5 @@ export interface InvestPrefs {
  */
 export const DEFAULT_PREFS: InvestPrefs = {
   panelSwitch: 'switch',
+  pinToSidebar: true,
 };

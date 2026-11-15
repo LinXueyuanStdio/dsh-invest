@@ -42,9 +42,9 @@ export interface InvestSettingsStore {
   /**
    * 持久化一项偏好(先本地回显,再写)。
    * @param field - 字段名。
-   * @param value - 新值。
+   * @param value - 新值(开关是布尔,下拉是字符串)。
    */
-  set(field: string, value: string): void;
+  set(field: string, value: string | boolean): void;
 }
 
 /** 可读的偏好子集(全是标量,所以浅比较就够)。 */
@@ -62,8 +62,10 @@ export function prefsOf(value: unknown): Prefs {
   const record = asRecord(value);
   if (record === null) return {};
   const panelSwitch = record.panelSwitch;
+  const pinToSidebar = record.pinToSidebar;
   return {
     ...(panelSwitch === 'switch' || panelSwitch === 'ask' ? { panelSwitch } : {}),
+    ...(typeof pinToSidebar === 'boolean' ? { pinToSidebar } : {}),
   };
 }
 

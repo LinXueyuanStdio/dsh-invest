@@ -126,6 +126,48 @@ export function Tag({ tone = 'outline', className, children }: {
   return createElement('span', { className, 'data-tone': tone }, children);
 }
 
+/**
+ * 宿主 `Switch` 的最小替身。
+ *
+ * 真身的形状是按钮上的 `role="switch"` + `aria-checked` + 必填的 `aria-label`
+ * (那是它拒绝省略可访问名称的方式)。视觉层(拇指、过渡)属于上游,这里不复刻。
+ * @param props - 受控状态与回调。
+ * @returns 开关按钮。
+ */
+export function Switch({ checked, onChange, label, disabled = false, title, className }: {
+  readonly checked: boolean;
+  readonly onChange: (next: boolean) => void;
+  readonly label: string;
+  readonly disabled?: boolean;
+  readonly title?: string | undefined;
+  readonly className?: string | undefined;
+}) {
+  return createElement('button', {
+    type: 'button',
+    role: 'switch',
+    'aria-checked': checked,
+    'aria-label': label,
+    ...(title === undefined ? {} : { title }),
+    disabled,
+    className,
+    onClick: () => { onChange(!checked); },
+  }, createElement('span', { className: 'stub-switch-thumb' }));
+}
+
+/** 下拉箭头(真身同名导出的最小替身)。 */
+export function IconChevronDownOutlineRegular({ size = 14, className }: IconProps) {
+  return createElement('svg', {
+    width: size,
+    height: size,
+    viewBox: '0 0 16 16',
+    fill: 'none',
+    className,
+    xmlns: 'http://www.w3.org/2000/svg',
+    'aria-hidden': 'true',
+    strokeWidth: 1,
+  }, createElement('path', { d: 'M4 6l4 4 4-4', stroke: 'currentColor' }));
+}
+
 /** 关闭窗口的图标(真身同名导出的最小替身)。 */
 export function IconCloseOutlineRegular({ size = 16, className }: IconProps) {
   return createElement('svg', {

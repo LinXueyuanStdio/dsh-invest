@@ -23,6 +23,18 @@ export const NAMESPACE = 'dsh-invest';
 /** 右侧栏 tab 类型 id(与 {@link NAMESPACE} 同值,单独导出只为让语义在调用点可读)。 */
 export const TAB_ID = NAMESPACE;
 
+/**
+ * 左侧栏全局面板的 id —— 同时是 `sidebar.panellist` 条目的 `id` 与 `main` 席位的
+ * `key`。宿主契约要求两者**逐字相同**才会配对(点条目就切到那页),所以只写一遍。
+ */
+export const PANEL_ID = NAMESPACE;
+
+/**
+ * 左栏里的行序。宿主按 `order` 升序排,平手保持注册顺序;Plugins(0)与自动化
+ * 任务(10)之后,排在宿主自带的行下面。
+ */
+export const PANEL_ORDER = 20;
+
 /*
  * 一级页面（图表/自选/策略）不再各有自己的 tab 类型：它们是同一个投资 tab 内的
  * 页面，由 `ctx.invest.nav` 注册、由导航组切换。宿主仍按 {@link TAB_ID} 打开

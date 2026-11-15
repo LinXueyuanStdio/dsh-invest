@@ -59,6 +59,8 @@ export const DICT_EN = {
   'settings.panelSwitchHint': 'Switch: the window moves to the requesting session by itself. Ask: it stops and waits for your approval.',
   'settings.panelSwitchSwitch': 'Switch',
   'settings.panelSwitchAsk': 'Ask me',
+  'settings.pinToSidebar': 'Pin to the left sidebar',
+  'settings.pinToSidebarHint': 'Keep an Invest entry in the left sidebar; opening it shows the workbench as a full page. The right-sidebar Invest tab still works as before.',
   'settings.loading': 'Reading the current settings…',
   'settings.unavailable': 'These settings are not writable right now (the Host serves no dsh-invest namespace, or the connection is read-only).',
   'settings.open': 'Open settings',

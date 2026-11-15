@@ -55,6 +55,8 @@ export const DICT_ZH = {
   'settings.panelSwitchHint': '直接切:窗口会自己切到请求方会话;先问我:停下等你批准。',
   'settings.panelSwitchSwitch': '直接切',
   'settings.panelSwitchAsk': '先问我',
+  'settings.pinToSidebar': '固定到左侧栏',
+  'settings.pinToSidebarHint': '打开后左侧栏常驻「投资」入口,点开在中列整页打开工作台;右侧栏的投资 tab 照旧。',
   'settings.loading': '正在读取当前设置…',
   'settings.unavailable': '这套设置当前不可写(Host 未提供 dsh-invest 命名空间,或连接是只读的)。',
   'settings.open': '打开设置',

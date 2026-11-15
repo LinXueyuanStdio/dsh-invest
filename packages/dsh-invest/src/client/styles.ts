@@ -771,29 +771,12 @@ const CSS = `
   font-size: 12.5px;
 }
 
-.dsh-invest-settings-select {
-  padding: 3px 6px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 6px;
-  background: var(--dsw-alias-bg-layer-2, transparent);
-  color: inherit;
-  font: inherit;
-  font-size: 12px;
-  max-width: 100%;
-}
-
-.dsh-invest-settings-select:hover:enabled {
-  background: var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-layer-2, transparent));
-}
-
-.dsh-invest-settings-select:focus-visible {
-  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, currentColor);
-  outline-offset: 1px;
-}
-
-.dsh-invest-settings-select:disabled {
-  opacity: 0.5;
-  cursor: default;
+/* 下拉的触发按钮:文字在前、箭头在后;宽度跟着当前取值走,不抢标签那一列。 */
+.dsh-invest-settings-menu {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
 }
 
 /* 说明文字占满整行,永远压在标签与控件下方 —— 它比两者都长,和它们抢同一行只会被挤断。 */
