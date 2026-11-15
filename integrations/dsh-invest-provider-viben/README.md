@@ -21,10 +21,11 @@ pnpm --filter dsh-invest-provider-viben run check:all
 
 | 字段 | 默认 | 作用 |
 |---|---|---|
-| `baseUrl` | `http://localhost:3000` | 你的 Viben 部署地址（只接受 http/https） |
+| `baseUrl` | `https://viben.linxueyuan.online` | 你的 Viben 部署地址（只接受 http/https） |
 
 `baseUrl` 是 `.volatile()`：在插件页改完**下一次请求**就生效，不需要重载插件。
-默认值对应 `apps/web` 用 `pnpm dev` 起在 3000 端口的本地部署。
+默认值是线上部署 `https://viben.linxueyuan.online`；本地开发用 `apps/web` 起在 3000 端口时，
+把 `baseUrl` 改成 `http://localhost:3000`。
 
 ## 它做什么
 
