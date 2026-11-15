@@ -216,9 +216,10 @@ interface FetchOptions {
 /** `/sources` 的默认替身:资产/市场类别来自投影,不是客户端常量。 */
 const DEFAULT_SOURCES = [
   { id: 'binance', label: { zh: '币安', en: 'Binance' }, assetClass: 'crypto', marketType: 'spot' },
+  { id: 'coinbase', label: { zh: 'Coinbase', en: 'Coinbase' }, assetClass: 'crypto', marketType: 'spot' },
   { id: 'hyperliquid', label: { zh: 'Hyperliquid', en: 'Hyperliquid' }, assetClass: 'crypto', marketType: 'perp' },
   { id: 'fx', label: { zh: '外汇', en: 'FX' }, assetClass: 'fx', marketType: 'fx' },
-  { id: 'cn', label: { zh: 'A股', en: 'A-shares' }, assetClass: 'equity', marketType: 'spot' },
+  { id: 'tencent', label: { zh: 'A股', en: 'A-shares' }, assetClass: 'equity', marketType: 'spot', aliases: ['SSE', 'SZSE', 'BSE'] },
 ];
 
 /** 目录替身:只有 binance 声明目录,其它源就是空目录。 */
@@ -1470,7 +1471,8 @@ describe('导入 TradingView 列表', () => {
       ops: [{ kind: 'add', items: [{ instrumentId: 'coinbase:ETH-USD', groupId: 'g1' }] }],
     });
     expect(onNotify).toHaveBeenCalledWith(
-      copy('notice.importTradingView', { added: 1, existing: 1, skipped: 2 }),
+      copy('notice.importTradingView', { added: 1, existing: 1, skipped: 2 })
+      + ' ' + copy('notice.importTradingViewUnknownVenue', { prefixes: 'NASDAQ' }),
     );
     view.unmount();
   });
@@ -1483,7 +1485,8 @@ describe('导入 TradingView 列表', () => {
     // 否则「都在分组里」会把解析器吞掉的那一行也一并盖掉。
     await importTradingView(view, 'BINANCE:BTCUSDT\nNASDAQ:AAPL\n');
     expect(fake.calls.filter((call) => call.method === 'PUT')).toHaveLength(0);
-    const message = copy('notice.importTradingViewExisting', { existing: 1, skipped: 1 });
+    const message = copy('notice.importTradingViewExisting', { existing: 1, skipped: 1 })
+      + ' ' + copy('notice.importTradingViewUnknownVenue', { prefixes: 'NASDAQ' });
     expect(onNotify).toHaveBeenCalledWith(message);
     // 占位符必须都填上:漏传参数时模板里的 {skipped} 会原样留下。
     expect(message).not.toContain('{');
@@ -1590,7 +1593,10 @@ describe('导入 TradingView 列表', () => {
     await flush(async () => { await Promise.resolve(); });
     await importTradingView(view, 'NASDAQ:AAPL\n');
     expect(fake.calls.filter((call) => call.method === 'PUT')).toHaveLength(0);
-    expect(onNotify).toHaveBeenCalledWith(copy('notice.importTradingViewEmpty', { skipped: 1 }));
+    expect(onNotify).toHaveBeenCalledWith(
+      copy('notice.importTradingViewEmpty', { skipped: 1 })
+      + ' ' + copy('notice.importTradingViewUnknownVenue', { prefixes: 'NASDAQ' }),
+    );
     expect(onNotify).not.toHaveBeenCalledWith(copy('notice.importTradingView', {
       added: 0, existing: 0, skipped: 1,
     }));
@@ -1617,7 +1623,8 @@ describe('导入 TradingView 列表', () => {
         ],
       }],
     });
-    const message = copy('notice.importTradingView', { added: 3, existing: 0, skipped: 1 });
+    const message = copy('notice.importTradingView', { added: 3, existing: 0, skipped: 1 })
+      + ' ' + copy('notice.importTradingViewUnknownVenue', { prefixes: 'NASDAQ' });
     expect(onNotify).toHaveBeenCalledWith(message);
     /*
      * 同一条结果还必须出现在**弹层里面**:toast 挂在面板根上(z-index 55),
@@ -2312,7 +2319,7 @@ describe('批量加入', () => {
     view.unmount();
   });
 
-  it('裸 A 股代码默认走 tencent', async () => {
+  it('裸 A 股代码被拒绝:不再猜一个默认交易所', async () => {
     const fake = makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
@@ -2321,10 +2328,39 @@ describe('批量加入', () => {
     await typeInto(document.querySelector('[data-testid="batch-manual-input"]')!, '600519');
     await click(document.querySelector('[data-testid="batch-manual-add"]'));
     await flush(async () => { await Promise.resolve(); });
-    const put = fake.calls.find((call) => call.method === 'PUT');
-    expect(put?.body).toMatchObject({
-      ops: [{ kind: 'add', items: [{ instrumentId: 'tencent:600519', groupId: 'g1' }] }],
-    });
+    expect(fake.calls.find((call) => call.method === 'PUT')).toBeUndefined();
+    expect(document.querySelector('.dsh-invest-watchlist-add-manual-error')?.textContent)
+      .toBe(DICT_EN['add.manualInvalid']);
+    view.unmount();
+  });
+
+  it('手动输入未知交易所:原因里带出那个 venue', async () => {
+    const fake = makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'batch-add-button'));
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    await typeInto(document.querySelector('[data-testid="batch-manual-input"]')!, 'nasdaq:aapl');
+    await click(document.querySelector('[data-testid="batch-manual-add"]'));
+    await flush(async () => { await Promise.resolve(); });
+    expect(fake.calls.find((call) => call.method === 'PUT')).toBeUndefined();
+    expect(document.querySelector('.dsh-invest-watchlist-add-manual-error')?.textContent)
+      .toBe(interpolate(DICT_EN['add.manualUnknownVenue'], { venue: 'nasdaq' }));
+    view.unmount();
+  });
+
+  it('数据源为空时手动输入给可重试提示,不猜交易所', async () => {
+    const fake = makeFetch(baseDocument(), { sources: [] });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'batch-add-button'));
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    await typeInto(document.querySelector('[data-testid="batch-manual-input"]')!, 'tencent:600519');
+    await click(document.querySelector('[data-testid="batch-manual-add"]'));
+    await flush(async () => { await Promise.resolve(); });
+    expect(fake.calls.find((call) => call.method === 'PUT')).toBeUndefined();
+    expect(document.querySelector('.dsh-invest-watchlist-add-manual-error')?.textContent)
+      .toBe(DICT_EN['add.manualSources']);
     view.unmount();
   });
 

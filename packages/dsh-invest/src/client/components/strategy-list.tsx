@@ -57,6 +57,8 @@ export interface StrategyListProps {
   readonly locale?: string;
   /** 工具栏的 Refresh;缺省不画(没有刷新入口比画一个死按钮诚实)。 */
   readonly onRefresh?: () => void;
+  /** 源 id → 当前语言的 label（来自 `/sources`）；缺省时显示 id。 */
+  readonly sourceLabels?: Readonly<Record<string, string>>;
 }
 
 /** 风险模式文案。 */
@@ -104,6 +106,7 @@ function RiskTags({ t, modes }: { readonly t: Translate; readonly modes: readonl
  */
 export function StrategyList({
   t, strategies, onOpenStrategy, onOpenRun, onRunStrategy, onNewStrategy, onManage, summaries, locale, onRefresh,
+  sourceLabels,
 }: StrategyListProps): ReactElement {
   /*
    * 展开态是「用户显式点过的行」而不是「展开集合」:搜索命中的 Run 会自动展开,
@@ -318,6 +321,7 @@ export function StrategyList({
                   isOpen={isOpen}
                   locale={locale}
                   summaries={summaries}
+                  sourceLabels={sourceLabels}
                   columns={columnOn}
                   riskModes={riskModes}
                   t={t}
@@ -347,6 +351,7 @@ interface RowProps {
   readonly riskModes: readonly string[];
   readonly locale?: string;
   readonly summaries?: Readonly<Record<string, RunSummary>>;
+  readonly sourceLabels?: Readonly<Record<string, string>>;
   readonly columns: (id: ColumnId) => boolean;
   readonly onToggle: () => void;
   readonly onOpenStrategy: (strategyId: string) => void;
@@ -355,7 +360,7 @@ interface RowProps {
 }
 
 /** 父行 + 可展开子行。 */
-function FragmentRow({ t, strategy, isOpen, riskModes, locale, summaries, columns, onToggle, onOpenStrategy, onOpenRun, onRunStrategy }: RowProps): ReactElement {
+function FragmentRow({ t, strategy, isOpen, riskModes, locale, summaries, sourceLabels, columns, onToggle, onOpenStrategy, onOpenRun, onRunStrategy }: RowProps): ReactElement {
   return (
     <>
       <tr className="dsh-invest-strategy-row" data-testid={`strategy-row-${strategy.id}`}>
@@ -375,7 +380,7 @@ function FragmentRow({ t, strategy, isOpen, riskModes, locale, summaries, column
             </span>
           </div>
         </td>
-        {columns('sources') ? <td data-col="sources"><span className="dsh-invest-strategy-chips" data-kind="sources">{strategy.dataProviderIds.length === 0 ? MISSING : strategy.dataProviderIds.map((provider) => <span key={provider}>{sourceLabel(t, provider)}</span>)}</span></td> : null}
+        {columns('sources') ? <td data-col="sources"><span className="dsh-invest-strategy-chips" data-kind="sources">{strategy.dataProviderIds.length === 0 ? MISSING : strategy.dataProviderIds.map((provider) => <span key={provider}>{sourceLabel(provider, sourceLabels)}</span>)}</span></td> : null}
         {columns('accounts') ? <td data-col="accounts"><span className="dsh-invest-strategy-chips" data-kind="accounts">{strategy.accounts.length === 0 ? MISSING : strategy.accounts.map((account) => <span key={account.id}>{account.label}</span>)}</span></td> : null}
         {columns('risk') ? <td data-col="risk"><RiskTags t={t} modes={riskModes} /></td> : null}
         <td className="dsh-invest-strategy-count">{strategy.runs.length}</td>

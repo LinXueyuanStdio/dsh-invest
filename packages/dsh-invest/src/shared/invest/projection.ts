@@ -84,6 +84,38 @@ function withMarkets<T extends { readonly markets?: readonly MarketKey[] }>(
 }
 
 /**
+ * 深拷贝纯数据投影。
+ *
+ * 投影是**只读视图**，不是共享账本：调用方改 `venues()[0].caps.history.timeframes`
+ * 不该改变注册快照或下一次读到的投影。函数（`stream.connKey`）按引用保留 ——
+ * 它们不是数据。
+ * @param value - 投影/纯数据。
+ * @returns 不与输入共享对象/数组的副本。
+ */
+function cloneData<T>(value: T, seen: Map<object, unknown> = new Map()): T {
+  if (Array.isArray(value)) return value.map((one) => cloneData(one, seen)) as T;
+  if (typeof value !== 'object' || value === null) return value;
+  const known = seen.get(value);
+  if (known !== undefined) return known as T;
+  const out: Record<string, unknown> = {};
+  seen.set(value, out);
+  for (const [key, one] of Object.entries(value)) out[key] = cloneData(one, seen);
+  return out as T;
+}
+
+/**
+ * 克隆一份 venue 投影。
+ *
+ * `venues()` 每次调用都返回独立副本：一个消费者原地改字段不会污染缓存里的投影，
+ * 也不会让另一个消费者看到被改过的能力表。
+ * @param info - 已投影的 venue。
+ * @returns 深拷贝。
+ */
+export function cloneVenueInfo(info: VenueInfo): VenueInfo {
+  return cloneData(info);
+}
+
+/**
  * 把 manifest 折成只读投影。
  * @param manifest - 一份已注册（或待注册）的 manifest。
  * @returns 纯数据；函数与时钟仍在 manifest 里，投影只带描述。
@@ -121,13 +153,13 @@ export function projectVenueInfo(manifest: VenueManifest): VenueInfo {
       ? {}
       : { detail: { sections: [...manifest.facets.detail.caps.sections] } }),
   };
-  return {
+  return cloneData({
     id: manifest.id,
     display: manifest.display,
     ...(manifest.description === undefined ? {} : { description: manifest.description }),
     markets,
     caps,
-  };
+  });
 }
 
 /**

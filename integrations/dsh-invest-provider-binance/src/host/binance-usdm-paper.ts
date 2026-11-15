@@ -275,16 +275,16 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
     const signed = intent.side === 'buy' ? intent.qty : -intent.qty;
     const leverage = Math.min(MAX_LEVERAGE, Math.max(1, intent.leverage ?? fallbackLeverage ?? 1));
     if (intent.reduceOnly === true) {
-      if (held === 0) throw new Error('reduce-only-no-position');
-      if (Math.sign(held) === Math.sign(signed)) throw new Error('reduce-only-wrong-side');
-      if (intent.qty > Math.abs(held)) throw new Error('reduce-only-exceeds-position');
+      if (held === 0) throw paperExecutionError('reduce-only-no-position');
+      if (Math.sign(held) === Math.sign(signed)) throw paperExecutionError('reduce-only-wrong-side');
+      if (intent.qty > Math.abs(held)) throw paperExecutionError('reduce-only-exceeds-position');
     }
     const sameDirection = held === 0 || Math.sign(held) === Math.sign(signed);
     if (sameDirection) {
       // 开仓/加仓：只占保证金，名义本金不进现金。
       const unrealized = held === 0 ? 0 : held * (price - (current?.avgPrice ?? price));
       const marginUsed = Math.abs(held) * (current?.avgPrice ?? price) / (current?.leverage ?? leverage);
-      if (notional / leverage + fee > book.cash + unrealized - marginUsed) throw new Error('insufficient-margin');
+      if (notional / leverage + fee > book.cash + unrealized - marginUsed) throw paperExecutionError('insufficient-margin');
       book.cash -= fee;
       const qty = held + signed;
       const avgPrice = held === 0
@@ -302,7 +302,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
       const qty = held + signed;
       const flipping = qty !== 0 && Math.sign(qty) !== Math.sign(held);
       if (flipping && Math.abs(qty) * price / leverage > book.cash + realized - fee) {
-        throw new Error('insufficient-margin');
+        throw paperExecutionError('insufficient-margin');
       }
       book.realizedPnl += realized;
       book.cash += realized - fee;
@@ -379,7 +379,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
     async place(intent, account) {
       const prefix = paperVenueOf(intent.instrumentId);
       if (prefix !== undefined && prefix !== options.venue) {
-        throw new Error(`history-venue-mismatch: ${intent.instrumentId} 不属于 ${options.venue}`);
+        throw executionError('not-covered', `history-venue-mismatch: ${intent.instrumentId} 不属于 ${options.venue}`);
       }
       const book = bookOf(account, intent.runId);
       const at = now();

@@ -10,6 +10,7 @@
  * @module dsh-invest/host/invest/hub/slots
  */
 
+import { FeedError } from '../../feed/index.ts';
 import type { EgressPort } from '../../../shared/invest/manifest.ts';
 import type { ConnectionDriver, ConnectionInit, ConnectionSocket, StreamSpec } from '../../../shared/invest/stream.ts';
 
@@ -32,9 +33,10 @@ export interface SlotOptions {
   /**
    * `driver.ready` 的上限。
    *
-   * 没有它，一条永远不 ready 的连接会让 `subscribe()` 永久 pending：既不报错，
-   * 也不进重连链，调用方只能看到「一直 connecting」。超时按一次失败处理，
-   * 由 Hub 的退避链接手。
+   * 没有它，一条永远不 ready 的连接会让 `subscribe()` 永久 pending。超时按**这次
+   * 订阅的失败**处理：关掉半开的连接并把它 reject 给调用方；Hub 的退避链只覆盖
+   * 「ready 之后帧流断掉」的情况，不会接手 ready 之前的失败。调用方收到错误后自行
+   * 决定退路（浏览器 `market-stream` 回退轮询，服务端盯盘同样回退轮询）。
    */
   readonly readyTimeoutMs?: number;
   /** 核心提供的 WebSocket 工厂；原样透传给 `connect(init)`。 */
@@ -89,7 +91,16 @@ const DEFAULT_GRACE_MS = 30_000;
 export function createSlotTable(options: SlotOptions): SlotTable {
   const slots = new Map<string, Slot>();
   /** in-flight 的建连：同一个 slotKey 的并发订阅必须等同一条 promise。 */
-  const opening = new Map<string, Promise<Slot>>();
+  const opening = new Map<string, { readonly venue: string; readonly promise: Promise<Slot> }>();
+  /**
+   * slotKey 的代次：`closeVenue` / `closeAll` 让在途建连作废。
+   *
+   * 没有它，releaseVenue 之后才 resolve 的 connect 会把 slot 重新写回表里 —— 一条
+   * 已卸载 venue 的连接就此复活，Hub 还会为它建一个指向撤销 manifest 的 topic。
+   */
+  const generations = new Map<string, number>();
+  const generationOf = (slotKey: string): number => generations.get(slotKey) ?? 0;
+  const bumpGeneration = (slotKey: string): void => { generations.set(slotKey, generationOf(slotKey) + 1); };
   const graceMs = options.graceMs ?? DEFAULT_GRACE_MS;
   // 0 = 不设上限。生产装配（Hub）会显式给一个值；纯单元测试不需要多一个定时器。
   const readyTimeoutMs = options.readyTimeoutMs ?? 0;
@@ -150,16 +161,30 @@ export function createSlotTable(options: SlotOptions): SlotTable {
          */
         let pending = opening.get(slotKey);
         if (pending === undefined) {
-          pending = open(venue, connKey, specs, slotKey)
-            .then((created) => {
-              slots.set(slotKey, created);
-              options.onDriver?.(slotKey, created.driver);
-              return created;
-            })
-            .finally(() => opening.delete(slotKey));
+          const generation = generationOf(slotKey);
+          const created = open(venue, connKey, specs, slotKey).then((fresh) => {
+            /*
+             * 代次在 `await` 期间变了：这条连接是在旧 manifest 下建的，不能写回
+             * slots（那会让 closeVenue 之后 resolve 的建连「复活」），也不能把
+             * driver 交给 Hub 启动帧泵。关掉它，把这次订阅折成 not-covered。
+             */
+            if (generationOf(slotKey) !== generation) {
+              fresh.controller.abort();
+              void fresh.driver.close().catch(() => {});
+              throw new FeedError('not-covered', `venue ${venue} 已卸载，取消它在途的建连`);
+            }
+            slots.set(slotKey, fresh);
+            options.onDriver?.(slotKey, fresh.driver);
+            return fresh;
+          });
+          const promise = created.finally(() => {
+            // 只清自己这一条：closeVenue 之后可能已经有一条新的 in-flight。
+            if (opening.get(slotKey)?.promise === promise) opening.delete(slotKey);
+          });
+          pending = { venue, promise };
           opening.set(slotKey, pending);
         }
-        slot = await pending;
+        slot = await pending.promise;
       } else if (slot.cancelClose !== undefined) {
         // 宽限内回来：取消关闭，连接原样复用。
         slot.cancelClose();
@@ -234,7 +259,14 @@ export function createSlotTable(options: SlotOptions): SlotTable {
       await slot.driver.close().catch(() => {});
       if (slots.get(slotKey) !== slot) return undefined;
       const specs = [...slot.specs.values()].map((entry) => entry.spec);
+      const generation = generationOf(slotKey);
       const fresh = await open(slot.venue, slot.connKey, specs, slotKey);
+      if (generationOf(slotKey) !== generation) {
+        // 重连的 await 期间 venue 被卸载了：不要把它写回这条 slot。
+        fresh.controller.abort();
+        await fresh.driver.close().catch(() => {});
+        return undefined;
+      }
       for (const spec of specs) fresh.driver.subscribe(spec);
       slot.driver = fresh.driver;
       slot.controller = fresh.controller;
@@ -243,6 +275,9 @@ export function createSlotTable(options: SlotOptions): SlotTable {
     },
 
     async closeAll() {
+      // 在途建连也要作废：否则 dispose 之后它们会把 slot 再写回来。
+      for (const slotKey of opening.keys()) bumpGeneration(slotKey);
+      opening.clear();
       const all = [...slots.values()];
       slots.clear();
       await Promise.all(all.map(async (slot) => {
@@ -255,6 +290,16 @@ export function createSlotTable(options: SlotOptions): SlotTable {
     async closeVenue(venue) {
       const targets = [...slots.values()].filter((slot) => slot.venue === venue);
       const keys = targets.flatMap((slot) => [...slot.specs.keys()]);
+      /*
+       * 先作废这个 venue 的在途建连，再关已经在表里的。两件事的判据是 venue 而不是
+       * slotKey：在途的 slot 还没写进 `slots`，只能从 `opening` 的登记里认。
+       */
+      for (const [slotKey, entry] of [...opening]) {
+        if (entry.venue !== venue) continue;
+        bumpGeneration(slotKey);
+        // 清掉登记：卸载后同一 venue 再订阅要另起一条，不能加入这条注定被关的连接。
+        opening.delete(slotKey);
+      }
       for (const slot of targets) {
         slot.cancelClose?.();
         slot.controller.abort();

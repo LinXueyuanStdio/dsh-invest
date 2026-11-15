@@ -1110,10 +1110,6 @@ export const DICT_EN = {
   'trading.provider.binance.desc': 'Trade {provider} spot with the API Key / Secret stored in this workspace.',
   'trading.provider.market.perp.desc': 'Trade {provider} perpetual futures with the API Key / Secret stored in this workspace.',
   'trading.provider.market.spot.desc': 'Trade {provider} spot with the API Key / Secret stored in this workspace.',
-  'trading.source.binance': 'Binance',
-  'trading.source.binance-testnet': 'Binance Testnet',
-  'trading.source.coinbase': 'Coinbase',
-  'trading.source.hyperliquid': 'Hyperliquid',
   'trading.provider.name.paper': 'Paper',
   'trading.provider.name.binance': 'Binance',
   'trading.provider.connect': 'Connect',
@@ -1140,11 +1136,6 @@ export const DICT_EN = {
 
   'trading.account.idHint': 'Account IDs use lowercase letters, numbers, and hyphens.',
 
-  'trading.connect.ipTitle': 'Current egress IP',
-  'trading.connect.ipHint': 'Add this IP to the Binance API key allowlist.',
-  'trading.connect.ipLoading': 'Detecting current IP…',
-  'trading.connect.ipUnavailable': 'Could not detect the current IP.',
-  'trading.connect.copyIp': 'Copy IP',
   'trading.connect.copied': 'Copied',
   'trading.connect.retry': 'Retry',
 

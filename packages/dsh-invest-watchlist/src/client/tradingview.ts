@@ -1,19 +1,18 @@
 /**
  * TradingView 自选列表(纯文本导出)的解析。
  *
- * ## 只映射宿主真能报价的交易所
+ * ## 只认 `/sources` 的 id/aliases
  *
- * 解析优先读**调用方给的 `/sources` 投影**:源的 `id` 与 `aliases` 就是
- * TradingView 前缀（大小写不敏感）。所以插件新装的 provider（例如 `NASDAQ`、
- * `FMP`）不必改这张表，只要它在 `/sources` 里声明了对应的 id/alias。
+ * 解析读**调用方给的 `/sources` 投影**：源的 `id` 与 `aliases` 就是
+ * TradingView 前缀（大小写不敏感）。插件新装的 provider（例如 `NASDAQ`、`FMP`）
+ * 不必改代码，只要它在 `/sources` 里声明了对应的 id/alias。
  *
- * `VENUES` 只是**缺省**：内核不内置交易所，导入面板也可能在 `/sources` 回来
- * 之前被使用。缺省表里的 BINANCE / COINBASE / HYPERLIQUID / FX 与 A 股的
- * SSE / SZSE / BSE（都映射到 `tencent`，代码本身已经带了 sh/sz/bj 的语义）
- * 在没有任何动态源时仍然可用。
+ * 客户端**没有**交易所缺省表：拿不到源时返回 `sourcesUnavailable`，一行都不解析。
+ * 缺省表会把「宿主根本没有这个源」包装成一次看起来成功的导入，而结果只是几行
+ * 永远空白的价格 —— 不猜比猜错好。
  *
- * 两边都不认的前缀（如 `UNKNOWN:AAPL`）仍按跳过处理：那是一个宿主根本没有的
- * venue，放进去只会在表里留一行永远空白的价格。由界面把数量报给用户。
+ * 前缀不认识（如 `UNKNOWN:AAPL`）时整行拒绝，并把原因写进 {@link TradingViewRejection}：
+ * 界面据此告诉用户「哪些前缀没被识别」，而不是只报一个跳过的行数。
  *
  * ## skipped 的语义
  *
@@ -30,44 +29,51 @@
  * @module dsh-invest-watchlist/client/tradingview
  */
 
+import { resolveVenuePrefix, venueMapOf, type SourceVenue } from './source-prefix.ts';
+
+/**
+ * `/sources` 里解析前缀需要的字段。
+ *
+ * 保留这个别名是为了让调用方不必依赖 `source-prefix` 模块；形状就是
+ * {@link SourceVenue}。
+ */
+export type TradingViewVenue = SourceVenue;
+
+/** 一行没有变成标的的原因。 */
+export type TradingViewRejectReason =
+  /** 没有交易所前缀（或前缀为空）。 */
+  | 'missing-venue'
+  /** 前缀不在 `/sources` 的 id/aliases 里。 */
+  | 'unknown-venue'
+  /** ticker 形状不合法（空、含空格、第二个冒号……）。 */
+  | 'bad-ticker'
+  /** 引号没闭合，整行读不出单元格。 */
+  | 'unreadable'
+  /** 同一个 instrumentId 已经在结果里。 */
+  | 'duplicate';
+
+/** 一条被拒绝的内容行。 */
+export interface TradingViewRejection {
+  /** 文件里的行号（1 起）。 */
+  readonly line: number;
+  /** 读出的单元格（trim 后）；读不出时是原始行。 */
+  readonly cell: string;
+  readonly reason: TradingViewRejectReason;
+  /** `unknown-venue` 时是没被认领的前缀（大写）。 */
+  readonly prefix?: string;
+}
+
 /** 一次解析的结果。 */
 export interface TradingViewParse {
   /** 去重后的 instrumentId,保持文件里的先后顺序。 */
   readonly instrumentIds: string[];
   /** 没有变成新标的的行数(不含空行、注释与表头)。 */
   readonly skipped: number;
+  /** 没拿到 `/sources` 时置位：没有解析任何行，`instrumentIds` 恒为空。 */
+  readonly sourcesUnavailable?: true;
+  /** 每一条没变成标的的内容行及原因；没有拒绝时省略。 */
+  readonly rejected?: readonly TradingViewRejection[];
 }
-
-/**
- * `/sources` 里解析前缀需要的字段。
- *
- * 故意只声明最小形状:解析器不该依赖 watchlist 的 `WatchlistSourceInfo`，
- * 这样测试可以直接给字面量，调用方也能传任意来源。
- */
-export interface TradingViewVenue {
-  /** 宿主 venue / 源 id。 */
-  readonly id: string;
-  /** 旧 provider 段或交易所前缀；与 `id` 一起参与前缀匹配。 */
-  readonly aliases?: readonly string[];
-}
-
-/**
- * TradingView 的交易所前缀 → 宿主 venue id（缺省表）。
- *
- * 只在动态 `/sources` 投影里找不到前缀时使用。键大写:比较前把前缀统一大写,
- * 于是 `binance:` / `Binance:` 都命中。新增的交易所优先靠 `/sources` 的
- * id/aliases 解析,不要再往这张表里加。
- */
-const VENUES: Readonly<Record<string, string>> = Object.freeze({
-  BINANCE: 'binance',
-  COINBASE: 'coinbase',
-  HYPERLIQUID: 'hyperliquid',
-  FX: 'fx',
-  // TradingView 的 A 股交易所前缀;腾讯的 symbol 由 ticker 前缀/首位数字决定。
-  SSE: 'tencent',
-  SZSE: 'tencent',
-  BSE: 'tencent',
-});
 
 /**
  * 表头行的首列(小写比较)。
@@ -98,32 +104,6 @@ const TICKER = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
 const CELL_SEPARATOR = /[,\t;]/;
 
 /**
- * 把 `/sources` 投影折成「大写前缀 → venue id」。
- *
- * 分两遍：先登记所有 `id`，再登记 `aliases`。同一条源里 id 是规范名；跨源时
- * 精确 id 也比别人的旧别名更有资格认领这个前缀。空串一律跳过。
- * @param venues - 当前源的 id/aliases；缺省时返回空表。
- * @returns 前缀映射。
- */
-function venueMapOf(venues: readonly TradingViewVenue[] | undefined): ReadonlyMap<string, string> {
-  const map = new Map<string, string>();
-  const add = (prefix: string, id: string): void => {
-    const key = prefix.trim().toUpperCase();
-    if (key !== '' && !map.has(key)) map.set(key, id);
-  };
-  for (const venue of venues ?? []) {
-    const id = venue.id.trim();
-    if (id !== '') add(id, id);
-  }
-  for (const venue of venues ?? []) {
-    const id = venue.id.trim();
-    if (id === '') continue;
-    for (const alias of venue.aliases ?? []) add(alias, id);
-  }
-  return map;
-}
-
-/**
  * 取一行的第一个单元格。
  *
  * 整行被引号包住(`"BINANCE:BTCUSDT"`)与带名字的 CSV 行(`"BINANCE:BTCUSDT",BTC`)
@@ -146,52 +126,81 @@ function firstCell(line: string): string | undefined {
  * 解析一份 TradingView 自选导出。
  *
  * 解析永不抛错:一份全是坏行的文件返回空数组加一个等于行数的 `skipped`,界面
- * 据此提示,而不是让导入按钮炸掉。
+ * 据此提示,而不是让导入按钮炸掉。`venues` 缺席时返回 `sourcesUnavailable`，
+ * 不把任何前缀当成已知交易所。
  * @param text - 导出文件的全文(可带 BOM、CRLF、引号与注释)。
- * @param venues - 当前 `/sources` 的 id/aliases；匹配前缀时优先于缺省表。
- * @returns 去重后的 instrumentId 与跳过的行数。
+ * @param venues - 当前 `/sources` 的 id/aliases；这是唯一的前缀真源。
+ * @returns 去重后的 instrumentId、跳过的行数与拒绝原因。
  */
 export function parseTradingViewList(text: string, venues?: readonly TradingViewVenue[]): TradingViewParse {
   const instrumentIds: string[] = [];
+  const rejected: TradingViewRejection[] = [];
   const seen = new Set<string>();
-  const dynamicVenues = venueMapOf(venues);
+  const sourcesUnavailable = venues === undefined;
+  const venuesMap = venueMapOf(venues ?? []);
   let skipped = 0;
 
-  for (const raw of text.split(/\r\n|\r|\n/)) {
+  const reject = (line: number, cell: string, reason: TradingViewRejectReason, prefix?: string): void => {
+    skipped += 1;
+    rejected.push({
+      line,
+      cell,
+      reason,
+      ...(prefix === undefined ? {} : { prefix }),
+    });
+  };
+
+  const lines = text.split(/\r\n|\r|\n/);
+  for (let index = 0; index < lines.length; index += 1) {
     // BOM 只该出现在文件头,但按行剥掉是无害的:它不可能出现在合法 ticker 里。
-    const line = raw.replace(/^\uFEFF/, '').trim();
+    const line = lines[index]!.replace(/^\uFEFF/, '').trim();
     if (line === '') continue;
     if (line.startsWith('#') || line.startsWith('//')) continue;
 
     const cell = firstCell(line);
     if (cell === undefined) {
-      skipped += 1;
+      reject(index + 1, line, 'unreadable');
       continue;
     }
     const symbol = cell.trim();
     if (HEADER_CELLS.has(symbol.toLowerCase())) continue;
 
-    const colon = symbol.indexOf(':');
-    if (colon < 0) {
+    // 源还没到:这一行不参与解析，界面按 sourcesUnavailable 显示专用空态。
+    if (sourcesUnavailable) {
       skipped += 1;
       continue;
     }
-    const prefix = symbol.slice(0, colon).trim().toUpperCase();
-    const venue = dynamicVenues.get(prefix) ?? VENUES[prefix];
+
+    const colon = symbol.indexOf(':');
+    const prefix = colon < 0 ? '' : symbol.slice(0, colon).trim().toUpperCase();
+    if (prefix === '') {
+      reject(index + 1, symbol, 'missing-venue');
+      continue;
+    }
+    const venue = resolveVenuePrefix(venuesMap, prefix);
+    if (venue === undefined) {
+      reject(index + 1, symbol, 'unknown-venue', prefix);
+      continue;
+    }
     const ticker = symbol.slice(colon + 1).trim().toUpperCase();
-    if (venue === undefined || !TICKER.test(ticker)) {
-      skipped += 1;
+    if (!TICKER.test(ticker)) {
+      reject(index + 1, symbol, 'bad-ticker');
       continue;
     }
 
     const id = `${venue}:${ticker}`;
     if (seen.has(id)) {
-      skipped += 1;
+      reject(index + 1, symbol, 'duplicate');
       continue;
     }
     seen.add(id);
     instrumentIds.push(id);
   }
 
-  return { instrumentIds, skipped };
+  return {
+    instrumentIds,
+    skipped,
+    ...(sourcesUnavailable ? { sourcesUnavailable: true as const } : {}),
+    ...(rejected.length === 0 ? {} : { rejected }),
+  };
 }

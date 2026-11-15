@@ -30,6 +30,13 @@ const TABLE: readonly (readonly [string, ExecutionErrorCode])[] = [
   ['paper-limit-not-crossed', 'rejected'],
   ['order-too-small', 'rejected'],
   ['history-not-installed', 'not-covered'],
+  ['insufficient-funds', 'rejected'],
+  ['insufficient-position', 'rejected'],
+  ['insufficient-margin', 'rejected'],
+  ['reduce-only-no-short', 'rejected'],
+  ['reduce-only-no-position', 'rejected'],
+  ['reduce-only-wrong-side', 'rejected'],
+  ['reduce-only-exceeds-position', 'rejected'],
 ];
 
 describe('executionError', () => {

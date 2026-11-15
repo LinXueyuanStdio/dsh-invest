@@ -17,7 +17,7 @@ import type { WatchlistApi, WatchlistScopeKind, WatchlistSourceInfo } from '../a
 import type { Translate } from '../i18n.ts';
 import { formatPrice, sparkDataUri } from '../grid.ts';
 import { CRYPTO_ICON_SVG } from '../crypto-icons.ts';
-import { manualInstrumentOf } from '../manual.ts';
+import { parseManualInstrument } from '../manual.ts';
 
 /** 一个可添加的标的(来自某个源的真实目录)。 */
 interface CatalogEntry {
@@ -329,16 +329,27 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
    * 不关弹窗:用户经常一次加几只。失败**不**清空输入,用户可以就地改一个字符重试。
    */
   const addManual = async (): Promise<void> => {
-    const instrumentId = manualInstrumentOf(manual);
-    if (instrumentId === undefined) {
-      setManualError(t('add.manualInvalid'));
+    // 源还没到 / 一个源都没注册：连「这是哪个交易所」都无法回答，先给可重试提示。
+    if (props.sources === undefined || props.sources.length === 0) {
+      setManualError(t('add.manualSources'));
+      return;
+    }
+    const parsed = parseManualInstrument(manual, props.sources);
+    if (!parsed.ok) {
+      // 三种失败的原因不同、下一步也不同：源没到要重试，前缀不认识要改字，
+      // 形状不对是输入本身的问题。合成一句「格式不对」会让用户改错地方。
+      setManualError(parsed.reason === 'sources-unavailable'
+        ? t('add.manualSources')
+        : parsed.reason === 'unknown-venue'
+          ? t('add.manualUnknownVenue', { venue: parsed.venue })
+          : t('add.manualInvalid'));
       return;
     }
     if (props.groupId === undefined) {
       setManualError(t('add.manualNoGroup'));
       return;
     }
-    const ok = await props.onAdd([{ instrumentId, groupId: props.groupId }]);
+    const ok = await props.onAdd([{ instrumentId: parsed.instrumentId, groupId: props.groupId }]);
     if (!ok) {
       setManualError(t('add.manualFailed'));
       return;

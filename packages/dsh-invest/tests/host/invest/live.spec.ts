@@ -16,12 +16,15 @@ import type { TopicSink } from '../../../src/host/invest/hub/topics.ts';
 function fakeOpen(): {
   open: InvestRouter['open'];
   sink: () => TopicSink<unknown>;
+  query: () => Parameters<InvestRouter['open']>[0];
   stopped: () => boolean;
 } {
   let captured: TopicSink<unknown> | undefined;
+  let capturedQuery: Parameters<InvestRouter['open']>[0] | undefined;
   let stopped = false;
-  const open: InvestRouter['open'] = (_query, sink) => {
+  const open: InvestRouter['open'] = (query, sink) => {
     captured = sink;
+    capturedQuery = query;
     return Promise.resolve({ ok: true, data: { stop: () => { stopped = true; } }, asOf: 1 });
   };
   return {
@@ -29,6 +32,10 @@ function fakeOpen(): {
     sink: () => {
       if (captured === undefined) throw new Error('Router 还没有收到订阅');
       return captured;
+    },
+    query: () => {
+      if (capturedQuery === undefined) throw new Error('Router 还没有收到订阅');
+      return capturedQuery;
     },
     stopped: () => stopped,
   };
@@ -84,6 +91,16 @@ describe('manifest 盯盘桥', () => {
 
     expect(events.map((one) => one.transport)).toEqual(['connecting', 'websocket', 'polling']);
     expect(live.transports()[0]?.transport).toBe('polling');
+  });
+
+  it('query.session 原样透传给 Router.open（盯盘与浏览器看同一个时段）', async () => {
+    const { open, query: seen } = fakeOpen();
+    const live = createManifestLive({ open, hasStream: () => true });
+    const handle = live.subscribe({ ...query, session: 'extended' }, () => {});
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(seen()).toMatchObject({ instrument: 'binance:BTCUSDT', session: 'extended' });
+    handle.stop();
   });
 
   it('stop 之后不再把迟到的订阅留在 Hub 里', async () => {

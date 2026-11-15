@@ -180,7 +180,7 @@ describe('binanceManifests', () => {
     await expect(main.facets.history!.fetch(
       { series: { venue: 'binance', family: 'perp', contract: { margin: 'inverse', settle: 'BTC' }, symbol: 'BTCUSD_PERP', timeframe: '1m' } },
       egress,
-    )).rejects.toThrow(/没有公开 K 线/);
+    )).rejects.toThrow(/未接入 history/);
   });
 
   it('snapshot 合并现货与 USDⓈ-M 两份 ticker，永续行加市场键前缀', async () => {

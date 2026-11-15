@@ -1,9 +1,10 @@
 /**
- * 产出 `dsh-invest/testing` 的类型面。
+ * 产出主入口与 `dsh-invest/testing` 的类型面。
  *
- * 只 emit `src/testing.ts` 及其依赖的 `.d.ts`，与 esbuild 的产物放在同一个
- * `lib/` 下：`exports["./testing"].types` 指到 `lib/testing.d.ts`，消费者
- * 不需要把核心源码目录当成类型 ABI。
+ * 从 `src/index.ts` 与 `src/testing.ts` 两个入口 emit 它们依赖的 `.d.ts`，与
+ * esbuild 的产物放在同一个 `lib/` 下：`exports["."].types` 指到 `lib/index.d.ts`，
+ * `exports["./testing"].types` 指到 `lib/testing.d.ts`，消费者不需要把核心源码
+ * 目录当成类型 ABI。
  *
  * tsc 会原样保留 `.ts` 后缀（`allowImportingTsExtensions`），而声明文件里的
  * `.ts` specifier 对没有开这个选项的消费者是不可解析的 —— 这里统一改成 `.js`，

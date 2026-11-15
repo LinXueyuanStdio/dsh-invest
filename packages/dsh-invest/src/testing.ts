@@ -205,6 +205,12 @@ export function describeVenue(
     run() {
       const detail = manifest.facets.detail;
       if (detail === undefined) return;
+      if (detail.caps.sections.length === 0) fail(manifest, 'detail.caps.sections 不能为空');
+      for (const section of detail.caps.sections) {
+        if (!(DETAIL_SECTIONS as readonly string[]).includes(section)) {
+          fail(manifest, `detail.caps.sections 含未知 section '${String(section)}'`);
+        }
+      }
       for (const section of DETAIL_SECTIONS) {
         const advertised = detail.caps.sections.includes(section as DetailSection);
         const implemented = typeof detail[section] === 'function';
@@ -212,7 +218,6 @@ export function describeVenue(
           fail(manifest, `detail '${section}' 声明=${String(advertised)} 实现=${String(implemented)}`);
         }
       }
-      if (detail.caps.sections.length === 0) fail(manifest, 'detail.caps.sections 不能为空');
     },
   });
 
@@ -244,7 +249,7 @@ export function describeVenue(
       if (execution.caps.methods.length === 0) fail(manifest, 'execution.caps.methods 不能为空');
       if (!Array.isArray(execution.credential)) fail(manifest, 'execution.credential 必须是数组');
       const adapter = execution.adapter;
-      if (adapter === undefined) return;
+      if (adapter === undefined) fail(manifest, 'execution 缺少 adapter（执行器必须带凭据/探针面）');
       if (!Array.isArray(adapter.executorIds)) fail(manifest, 'adapter.executorIds 必须是数组');
       const suffix = marketKeysOf(manifest)[0]!;
       const projected = execution.perMarket === true

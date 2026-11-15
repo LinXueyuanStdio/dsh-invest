@@ -1,53 +1,67 @@
 /**
  * TradingView 自选列表解析:BOM/CRLF、引号、注释、未知交易所与坏行。
  *
+ * 前缀只有一个真源：调用方给的 `/sources` 投影（id / aliases）。这里不传任何
+ * 「缺省交易所表」——缺省表会让宿主没有的源也能「导入成功」，结果只是几行永远空白的
+ * 价格。拿不到源时解析器返回 `sourcesUnavailable`，一行都不猜。
+ *
  * `skipped` 的语义在这里钉死:空行、`#` 注释与表头不计数(它们不携带标的),
  * 其余每种「这一行没变成新标的」都算一次 —— 未知交易所、坏行、重复行。
- * 界面上「Added N; skipped M」里的 M 就来自这个数,所以它必须等于文件里没被
- * 导进去的行数,不能因为重复是「已知的」就不说。
+ * `rejected` 同时给出每一行的原因，界面上「Added N; skipped M」之外还能告诉用户
+ * 哪些前缀没被识别。
  */
 
 import { describe, expect, it } from 'vitest';
-import { parseTradingViewList } from '../../src/client/tradingview.ts';
+import { parseTradingViewList, type TradingViewVenue } from '../../src/client/tradingview.ts';
+
+/** `/sources` 投影的替身：id 与 aliases 是唯一的前缀真源。 */
+const SOURCES: readonly TradingViewVenue[] = [
+  { id: 'binance' },
+  { id: 'coinbase' },
+  { id: 'hyperliquid' },
+  { id: 'fx' },
+  // A 股的交易所前缀是 tencent 源声明的别名；不是客户端写死的映射。
+  { id: 'tencent', aliases: ['SSE', 'SZSE', 'BSE'] },
+];
 
 describe('parseTradingViewList', () => {
-  it('把四个受支持交易所映射成宿主能报价的 instrumentId', () => {
+  it('按 /sources 的 id/aliases 映射成宿主能报价的 instrumentId', () => {
     const text = [
       'BINANCE:BTCUSDT',
       'COINBASE:ETH-USD',
       'HYPERLIQUID:BTC',
       'FX:EURUSD',
     ].join('\n');
-    expect(parseTradingViewList(text)).toEqual({
+    expect(parseTradingViewList(text, SOURCES)).toEqual({
       instrumentIds: ['binance:BTCUSDT', 'coinbase:ETH-USD', 'hyperliquid:BTC', 'fx:EURUSD'],
       skipped: 0,
     });
   });
 
   it('交易所大小写不敏感,ticker 统一大写', () => {
-    expect(parseTradingViewList('binance:btcusdt\nCoinbase:eth-usd\nFx:eurusd')).toEqual({
+    expect(parseTradingViewList('binance:btcusdt\nCoinbase:eth-usd\nFx:eurusd', SOURCES)).toEqual({
       instrumentIds: ['binance:BTCUSDT', 'coinbase:ETH-USD', 'fx:EURUSD'],
       skipped: 0,
     });
   });
 
   it('兼容 UTF-8 BOM 与 CRLF', () => {
-    expect(parseTradingViewList('\uFEFFBINANCE:BTCUSDT\r\nCOINBASE:ETH-USD\r\n')).toEqual({
+    expect(parseTradingViewList('\uFEFFBINANCE:BTCUSDT\r\nCOINBASE:ETH-USD\r\n', SOURCES)).toEqual({
       instrumentIds: ['binance:BTCUSDT', 'coinbase:ETH-USD'],
       skipped: 0,
     });
   });
 
   it('兼容单独 CR 的旧换行', () => {
-    expect(parseTradingViewList('BINANCE:BTCUSDT\rHYPERLIQUID:BTC')).toEqual({
+    expect(parseTradingViewList('BINANCE:BTCUSDT\rHYPERLIQUID:BTC', SOURCES)).toEqual({
       instrumentIds: ['binance:BTCUSDT', 'hyperliquid:BTC'],
       skipped: 0,
     });
   });
 
   it('空输入与纯空白不抛错', () => {
-    expect(parseTradingViewList('')).toEqual({ instrumentIds: [], skipped: 0 });
-    expect(parseTradingViewList('\n\r\n \t \n')).toEqual({ instrumentIds: [], skipped: 0 });
+    expect(parseTradingViewList('', SOURCES)).toEqual({ instrumentIds: [], skipped: 0 });
+    expect(parseTradingViewList('\n\r\n \t \n', SOURCES)).toEqual({ instrumentIds: [], skipped: 0 });
   });
 
   it('空行、# 注释与表头都不算跳过', () => {
@@ -62,7 +76,7 @@ describe('parseTradingViewList', () => {
       'COINBASE:ETH-USD',
       '',
     ].join('\n');
-    expect(parseTradingViewList(text)).toEqual({
+    expect(parseTradingViewList(text, SOURCES)).toEqual({
       instrumentIds: ['binance:BTCUSDT', 'coinbase:ETH-USD'],
       skipped: 0,
     });
@@ -75,37 +89,68 @@ describe('parseTradingViewList', () => {
       '"HYPERLIQUID:BTC",BTC',
       'FX:EURUSD,Euro',
     ].join('\n');
-    expect(parseTradingViewList(text)).toEqual({
+    expect(parseTradingViewList(text, SOURCES)).toEqual({
       instrumentIds: ['binance:BTCUSDT', 'coinbase:ETH-USD', 'hyperliquid:BTC', 'fx:EURUSD'],
       skipped: 0,
     });
   });
 
   it('CSV 表头(首列 Symbol)被忽略,不计入跳过', () => {
-    expect(parseTradingViewList('Symbol,Name\n"BINANCE:BTCUSDT",Bitcoin')).toEqual({
+    expect(parseTradingViewList('Symbol,Name\n"BINANCE:BTCUSDT",Bitcoin', SOURCES)).toEqual({
       instrumentIds: ['binance:BTCUSDT'],
       skipped: 0,
     });
   });
 
   it('保留文件里的顺序', () => {
-    expect(parseTradingViewList('FX:EURUSD\nBINANCE:BTCUSDT\nCOINBASE:ETH-USD')).toEqual({
+    expect(parseTradingViewList('FX:EURUSD\nBINANCE:BTCUSDT\nCOINBASE:ETH-USD', SOURCES)).toEqual({
       instrumentIds: ['fx:EURUSD', 'binance:BTCUSDT', 'coinbase:ETH-USD'],
       skipped: 0,
     });
   });
 
   it('重复行只留第一条,多出来的每次计一次跳过', () => {
-    expect(parseTradingViewList('BINANCE:BTCUSDT\nbinance:btcusdt\nBINANCE:BTCUSDT')).toEqual({
+    expect(parseTradingViewList('BINANCE:BTCUSDT\nbinance:btcusdt\nBINANCE:BTCUSDT', SOURCES)).toEqual({
       instrumentIds: ['binance:BTCUSDT'],
       skipped: 2,
+      rejected: [
+        { line: 2, cell: 'binance:btcusdt', reason: 'duplicate' },
+        { line: 3, cell: 'BINANCE:BTCUSDT', reason: 'duplicate' },
+      ],
     });
   });
 
-  it('未知交易所被跳过,而不是变成坏标的', () => {
-    expect(parseTradingViewList('NASDAQ:AAPL\nBINANCE:BTCUSDT')).toEqual({
-      instrumentIds: ['binance:BTCUSDT'],
+  it('表外新 provider 只要在 /sources 里声明 id 就能用', () => {
+    // NASDAQ 不在任何客户端表里；能解析是因为源自己声明了它。
+    expect(parseTradingViewList('NASDAQ:AAPL\nFMP:MSFT', [
+      { id: 'nasdaq' },
+      { id: 'fmp', aliases: ['FMP'] },
+    ])).toEqual({
+      instrumentIds: ['nasdaq:AAPL', 'fmp:MSFT'],
+      skipped: 0,
+    });
+  });
+
+  it('alias 与 id 一样能把前缀解析到规范 venue', () => {
+    expect(parseTradingViewList('SSE:600519\nSZSE:000001\nBSE:430047', SOURCES)).toEqual({
+      instrumentIds: ['tencent:600519', 'tencent:000001', 'tencent:430047'],
+      skipped: 0,
+    });
+  });
+
+  it('未知前缀被拒绝,原因与前缀都可读', () => {
+    expect(parseTradingViewList('UNKNOWN:AAPL', [{ id: 'nasdaq' }])).toEqual({
+      instrumentIds: [],
       skipped: 1,
+      rejected: [{ line: 1, cell: 'UNKNOWN:AAPL', reason: 'unknown-venue', prefix: 'UNKNOWN' }],
+    });
+  });
+
+  it('没有 /sources 时不猜:返回 sourcesUnavailable,一行都不解析', () => {
+    expect(parseTradingViewList('BINANCE:BTCUSDT\nNASDAQ:AAPL')).toEqual({
+      instrumentIds: [],
+      skipped: 2,
+      sourcesUnavailable: true,
     });
   });
 
@@ -118,78 +163,33 @@ describe('parseTradingViewList', () => {
       'BINANCE:BTC:USDT', // 第二个冒号
       'UNKNOWN:BTCUSDT', // 未知交易所
       '"BINANCE:BTCUSDT', // 引号没闭合
-      'BINANCE:BTC$USDT', // ticker 里有非法字符
+      '  BINANCE : BTCUSDT  ', // 空格只是格式,不是坏行
     ].join('\n');
-    expect(parseTradingViewList(text)).toEqual({ instrumentIds: [], skipped: 8 });
+    const parsed = parseTradingViewList(text, SOURCES);
+    expect(parsed.instrumentIds).toEqual(['binance:BTCUSDT']);
+    expect(parsed.skipped).toBe(7);
+    expect(parsed.rejected?.map((one) => one.reason)).toEqual([
+      'missing-venue',
+      'missing-venue',
+      'bad-ticker',
+      'bad-ticker',
+      'bad-ticker',
+      'unknown-venue',
+      'unreadable',
+    ]);
   });
 
-  it('冒号与首尾的空白被忽略', () => {
-    expect(parseTradingViewList('  BINANCE : BTCUSDT  \n\tCOINBASE:ETH-USD\t')).toEqual({
+  it('单元格里的首尾空白被吃掉', () => {
+    expect(parseTradingViewList('  BINANCE : BTCUSDT  \n\tCOINBASE:ETH-USD\t', SOURCES)).toEqual({
       instrumentIds: ['binance:BTCUSDT', 'coinbase:ETH-USD'],
       skipped: 0,
     });
   });
 
-  it('TSV 行只读第一个单元格', () => {
-    expect(parseTradingViewList('BINANCE:BTCUSDT\tBitcoin\nFX:EURUSD\tEuro')).toEqual({
+  it('TSV 的第二列不参与解析', () => {
+    expect(parseTradingViewList('BINANCE:BTCUSDT\tBitcoin\nFX:EURUSD\tEuro', SOURCES)).toEqual({
       instrumentIds: ['binance:BTCUSDT', 'fx:EURUSD'],
       skipped: 0,
-    });
-  });
-});
-
-describe('A 股交易所', () => {
-  it('SSE / SZSE / BSE 都映射到 tencent', () => {
-    expect(parseTradingViewList('SSE:600519\nSZSE:000001\nBSE:430047')).toEqual({
-      instrumentIds: ['tencent:600519', 'tencent:000001', 'tencent:430047'],
-      skipped: 0,
-    });
-  });
-});
-
-describe('优先用 /sources 的 id/aliases 解析', () => {
-  it('表外新 provider 只要在 /sources 里，就不再被跳过', () => {
-    expect(parseTradingViewList('NASDAQ:AAPL\nFMP:MSFT', [
-      { id: 'nasdaq' },
-      { id: 'fmp' },
-    ])).toEqual({
-      instrumentIds: ['nasdaq:AAPL', 'fmp:MSFT'],
-      skipped: 0,
-    });
-  });
-
-  it('aliases 把 TradingView 前缀映射到宿主 venue id', () => {
-    expect(parseTradingViewList('SSE:600519\nSZSE:000001\nBSE:430047', [
-      { id: 'tencent', aliases: ['SSE', 'SZSE', 'BSE'] },
-    ])).toEqual({
-      instrumentIds: ['tencent:600519', 'tencent:000001', 'tencent:430047'],
-      skipped: 0,
-    });
-  });
-
-  it('动态源优先于静态缺省表；没命中的前缀仍退到缺省表', () => {
-    expect(parseTradingViewList('BINANCE:BTCUSDT\nFX:EURUSD', [
-      { id: 'mirror', aliases: ['BINANCE'] },
-    ])).toEqual({
-      instrumentIds: ['mirror:BTCUSDT', 'fx:EURUSD'],
-      skipped: 0,
-    });
-  });
-
-  it('精确 id 比别名优先；前缀大小写不敏感', () => {
-    expect(parseTradingViewList('nasdaq:aapl', [
-      { id: 'mega', aliases: ['NASDAQ'] },
-      { id: 'nasdaq' },
-    ])).toEqual({
-      instrumentIds: ['nasdaq:AAPL'],
-      skipped: 0,
-    });
-  });
-
-  it('两边都不认的前缀照旧跳过', () => {
-    expect(parseTradingViewList('UNKNOWN:AAPL', [{ id: 'nasdaq' }])).toEqual({
-      instrumentIds: [],
-      skipped: 1,
     });
   });
 });

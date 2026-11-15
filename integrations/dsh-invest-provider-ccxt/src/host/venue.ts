@@ -399,7 +399,9 @@ const RATE_LIMITED_ERRORS: ReadonlySet<string> = new Set([
   'DDoSProtection',
   'TooManyRequests',
 ]);
-const NOT_COVERED_ERRORS: ReadonlySet<string> = new Set(['BadSymbol', 'MarketNotFound']);
+// `NotSupported` 是 ccxt 对「这个交易所没有这个能力/周期」的答案，属于 not-covered，
+// 不是上游故障。
+const NOT_COVERED_ERRORS: ReadonlySet<string> = new Set(['BadSymbol', 'MarketNotFound', 'NotSupported']);
 
 /** 一个异常身上所有可用的类名:constructor.name 与 name(可能是普通对象)。 */
 function errorNamesOf(error: unknown): readonly string[] {

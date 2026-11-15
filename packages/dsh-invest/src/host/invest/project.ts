@@ -14,6 +14,7 @@
  */
 
 import { FeedError, type FeedBar, type FetchJson, type Venue, type VenueSymbol } from '../feed/index.ts';
+import type { VenueTick } from '../feed/venues.ts';
 import { InvestError } from '../../shared/invest/errors.ts';
 import { marketKey, type Adjust } from '../../shared/invest/identity.ts';
 import { projectVenueInfo } from '../../shared/invest/projection.ts';
@@ -67,14 +68,17 @@ function feedBarOf(bar: {
   };
 }
 
-/** `SymbolRow` → 旧 `VenueSymbol`（时钟随市场带上）。 */
+/** `SymbolRow` → 旧 `VenueSymbol`（时钟与最小变动随市场带上）。 */
 function venueSymbolOf(row: SymbolRow, market: MarketDecl): VenueSymbol {
+  // 目录行没给 mintick 时回退到市场声明：manifest 的 `markets[].tick` 是
+  // provider 对「这个市场的最小变动」的声明，不是每行都要重复一次。
+  const mintick = row.mintick ?? market.tick?.price;
   return {
     ticker: row.ticker,
     market: marketKey(market.family, market.contract),
     ...(row.description === undefined ? {} : { description: row.description }),
     ...(row.type === undefined ? {} : { type: row.type }),
-    ...(row.mintick === undefined ? {} : { mintick: row.mintick }),
+    ...(mintick === undefined ? {} : { mintick }),
     ...(market.clock === undefined ? {} : { clock: market.clock }),
   };
 }
@@ -107,6 +111,20 @@ export function projectVenue(manifest: VenueManifest): Venue | undefined {
     matcher: matcherOf(market),
   }));
   const marketIds = entries.map((entry) => entry.id);
+  /** 每个声明了 tick 的市场一份；多市场取值可以不同。 */
+  const ticks = entries.reduce<Record<string, VenueTick>>((all, entry) => {
+    const tick = entry.market.tick;
+    return tick === undefined ? all : { ...all, [entry.id]: { ...tick } };
+  }, {});
+  /** 旧 `Venue` 只有一个 `tick`：只有每个市场都声明且完全一致时才给，避免猜市场。 */
+  const tick = (() => {
+    const declared = Object.values(ticks);
+    if (declared.length === 0 || declared.length !== entries.length) return undefined;
+    const first = declared[0]!;
+    return declared.every((one) => one.price === first.price && one.amount === first.amount)
+      ? first
+      : undefined;
+  })();
   const history = manifest.facets.history;
   const catalog = manifest.facets.catalog;
   const snapshot = manifest.facets.snapshot;
@@ -205,6 +223,8 @@ export function projectVenue(manifest: VenueManifest): Venue | undefined {
     caps: projectVenueInfo(manifest).caps,
     ...(clockOf === undefined ? {} : { clockOf }),
     markets: marketIds,
+    ...(tick === undefined ? {} : { tick: { ...tick } }),
+    ...(Object.keys(ticks).length === 0 ? {} : { ticks }),
     ...(manifest.defaultMarket === undefined ? {} : { defaultMarket: manifest.defaultMarket }),
     ...(manifest.requiresApiKey === true ? { requiresApiKey: true } : {}),
     ...(lake === undefined ? {} : { lake }),

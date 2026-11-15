@@ -66,6 +66,10 @@ describe('validateManifest', () => {
     // 空 sections
     expect(codeOf(() => validateManifest(sampleManifest({ facets: { detail: detail([], {}) as never } }))))
       .toBe('invalid-manifest');
+    // 未知 section：不在 DETAIL_SECTIONS 的项一律拒绝（拼错的 section 永远不会被读）。
+    expect(codeOf(() => validateManifest(sampleManifest({
+      facets: { detail: detail(['quotes'], { quotes: profile }) as never },
+    })))).toBe('invalid-manifest');
   });
 
   it('lake 切面：caps 必须自洽；lake-only 需要 backfillOnly', () => {
@@ -101,7 +105,8 @@ describe('validateManifest', () => {
 
   it('execution 切面：modes/methods 非空、markets 子集、credential 数组', () => {
     const create = () => ({ id: 'sse:live:etf', modes: ['live'] }) as never;
-    const exec = (caps: Record<string, unknown>, credential: unknown = []) => ({ caps, credential, create });
+    const adapter = () => ({ executorIds: ['live:sse:etf'] }) as never;
+    const exec = (caps: Record<string, unknown>, credential: unknown = []) => ({ caps, credential, create, adapter: adapter() });
     const ok = sampleManifest({
       facets: { execution: exec({ modes: ['live'], markets: ['etf'], methods: ['createOrder'] }) as never },
     });
@@ -118,6 +123,45 @@ describe('validateManifest', () => {
     expect(codeOf(() => validateManifest(sampleManifest({
       facets: { execution: exec({ modes: ['live'], markets: ['etf'], methods: ['createOrder'] }, null) as never },
     })))).toBe('invalid-manifest');
+  });
+
+  it('execution 必须带 adapter（不再允许只有 create 的空壳）', () => {
+    const manifest = sampleManifest({
+      facets: {
+        execution: {
+          caps: { modes: ['live'], markets: ['etf'], methods: ['createOrder'] },
+          credential: [],
+          create: () => ({ id: 'live:sse:etf', modes: ['live'] }) as never,
+        },
+      },
+    });
+    expect(codeOf(() => validateManifest(manifest))).toBe('invalid-manifest');
+  });
+
+  it('execution 覆盖多个市场却不 perMarket → capability-conflict（非 perMarket 只投影第一个）', () => {
+    const base = sampleManifest();
+    const spot = { ...base.markets[0]!, family: 'spot' as const };
+    const perp = {
+      ...base.markets[0]!,
+      family: 'perp' as const,
+      contract: { margin: 'linear' as const, settle: 'USDT' },
+    };
+    const facet = (perMarket?: boolean) => ({
+      caps: { modes: ['live' as const], markets: ['spot', 'linear-usdt'], methods: ['createOrder' as const] },
+      credential: [],
+      adapter: { executorIds: ['live:sse:spot', 'live:sse:linear-usdt'] } as never,
+      ...(perMarket === undefined ? {} : { perMarket }),
+      create: () => ({}) as never,
+      createIn: () => ({}) as never,
+    });
+    const manifest = (perMarket?: boolean) => sampleManifest({
+      markets: [spot, perp],
+      defaultMarket: 'spot',
+      facets: { execution: facet(perMarket) as never },
+    });
+    expect(codeOf(() => validateManifest(manifest()))).toBe('capability-conflict');
+    expect(codeOf(() => validateManifest(manifest(false)))).toBe('capability-conflict');
+    expect(validateManifest(manifest(true)).marketKeys).toEqual(['spot', 'linear-usdt']);
   });
 
   it('V6：manifest 会创建的 executorId 必须在 adapter 的闭集里', () => {

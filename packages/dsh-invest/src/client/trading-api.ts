@@ -143,13 +143,6 @@ export interface BacktestRunAsRun {
   readonly result: BacktestRunResult;
 }
 
-/** 当前出口 IP 的探测结果。 */
-export interface EgressIp {
-  readonly ip: string;
-  readonly source?: string;
-  readonly at?: number;
-}
-
 /** 执行器与它支持的模式。 */
 export interface ExecutorInfo {
   readonly id: string;
@@ -348,7 +341,6 @@ export interface TradingApi {
   /** 旧 host 没有这条聚合路由，消费方要判 undefined。 */
   readRunSummaries?(ids: readonly string[]): Promise<Record<string, RunSummary>>;
   listApprovals(): Promise<readonly PendingApproval[]>;
-  egressIp(): Promise<EgressIp>;
   listExecutors(): Promise<readonly ExecutorInfo[]>;
   listTriggers(runId?: string): Promise<readonly TriggerSpec[]>;
   listTriggerStates(runId?: string): Promise<readonly TriggerState[]>;
@@ -935,13 +927,6 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
           ...(value['builtin'] === true ? { builtin: true } : {}),
         }];
       });
-    },
-
-    async egressIp() {
-      const body = await request('/egress-ip');
-      const ip = body['ip'];
-      if (typeof ip !== 'string' || ip === '') throw new Error('出口 IP 响应不完整。');
-      return { ip, ...(typeof body['source'] === 'string' ? { source: body['source'] } : {}), ...(typeof body['at'] === 'number' ? { at: body['at'] } : {}) };
     },
 
     async listExecutors() {

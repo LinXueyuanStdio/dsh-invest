@@ -12,8 +12,8 @@
 
 import type {
   DetailFacet,
+  DetailPorts,
   EgressFetch,
-  EgressPort,
   ExecutorScope,
   ExecutionFacet,
   InvestHostCtx,
@@ -107,14 +107,15 @@ export function longbridgeExecutionFacet(): ExecutionFacet {
 /**
  * 长桥的详情切面。
  *
- * 核心当前的 `DetailQuery` 没有 `credentials` 字段（见 README 的「核心缺口」），
- * 所以详情只能沿用环境变量/构造注入；等核心补上后这里再透传。
+ * 切面只承诺出站面,而 provider 还要 `now` / `warn` / `credentials`:用展开而不是
+ * 逐字段重抄,工作区凭据(与行情同一组)才能一路到签名。丢掉 `credentials` 会让
+ * 详情静默退回环境变量。
  * @returns 详情切面。
  */
 export function longbridgeDetailFacet(): DetailFacet {
   const provider = longbridgeDetailProvider();
-  const shim = (port: EgressPort) => ({
-    fetchJson: port.fetchJson,
+  const shim = (port: DetailPorts) => ({
+    ...port,
     now: Date.now,
     warn: (message: string) => console.warn(`[dsh-invest-provider-longbridge] ${message}`),
   });

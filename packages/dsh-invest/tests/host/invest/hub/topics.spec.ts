@@ -131,6 +131,66 @@ describe('latest topics', () => {
     expect(pool.stats()).toEqual([]);
   });
 
+  it('orderbook 的 bids/asks 也各拿一份新数组（扇出深一层）', () => {
+    const pool = createBroadcastPool();
+    const got: Array<{ payload: { bids: number[][]; asks: number[][] } }> = [];
+    pool.subscribe<{ payload: { bids: number[][]; asks: number[][] } }>({ key: 'ob', delivery: 'journal' }, {
+      push: (frame) => { got.push(frame); },
+    });
+    const published = { payload: { bids: [[1, 1]], asks: [[2, 2]] } };
+    pool.publish('ob', published);
+
+    expect(got[0]).not.toBe(published);
+    expect(got[0]!.payload).not.toBe(published.payload);
+    // 盘口档位数组必须换引用：一个订阅者原地排序不能改到别人的副本。
+    expect(got[0]!.payload.bids).not.toBe(published.payload.bids);
+    expect(got[0]!.payload.asks).not.toBe(published.payload.asks);
+    expect(got[0]!.payload.bids).toEqual([[1, 1]]);
+    // 但只到容器这一层：每一档仍共享，不为此克隆整棵盘口。
+    expect(got[0]!.payload.bids[0]).toBe(published.payload.bids[0]);
+    expect(pool.peek<{ payload: { bids: number[][] } }>({ key: 'ob' })?.payload.bids)
+      .not.toBe(published.payload.bids);
+  });
+
+  it('1→0 后按注入的定时器删掉空 topic 与 last；宽限内回来则取消清理', () => {
+    let seq = 0;
+    const timers = new Map<number, () => void>();
+    const pool = createBroadcastPool({
+      schedule: (fn) => {
+        seq += 1;
+        const id = seq;
+        timers.set(id, fn);
+        return () => { timers.delete(id); };
+      },
+      lastTtlMs: 1_000,
+    });
+    const sub = pool.subscribe(latest('t1'), { push: () => {} });
+    pool.publish('t1', { n: 1 });
+    sub.stop();
+    expect(timers.size).toBe(1);
+
+    // 宽限内回来：清理被取消，last 仍在。
+    const again = pool.subscribe(latest('t1'), { push: () => {} });
+    expect(pool.peek(latest('t1'))).toEqual({ n: 1 });
+    expect(timers.size).toBe(0);
+
+    again.stop();
+    expect(timers.size).toBe(1);
+    for (const fire of [...timers.values()]) fire();
+    expect(pool.peek(latest('t1'))).toBeUndefined();
+    expect(pool.stats()).toEqual([]);
+  });
+
+  it('lastTtlMs 缺省为 0：没有显式配置时不清 last（纯内存单测的旧行为）', () => {
+    const timers: Array<() => void> = [];
+    const pool = createBroadcastPool({ schedule: (fn) => { timers.push(fn); return () => {}; } });
+    const sub = pool.subscribe(latest('t1'), { push: () => {} });
+    pool.publish('t1', 1);
+    sub.stop();
+    expect(timers).toHaveLength(0);
+    expect(pool.peek(latest('t1'))).toBe(1);
+  });
+
   it('同一 key 的多种 delivery 不能混用', () => {
     const pool = createBroadcastPool();
     pool.subscribe(latest('t1'), { push: () => {} });

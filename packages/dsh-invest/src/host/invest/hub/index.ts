@@ -25,6 +25,13 @@ export interface InvestHubOptions {
   readonly graceMs?: number;
   /** `driver.ready` 的上限；缺省 10 秒。 */
   readonly readyTimeoutMs?: number;
+  /**
+   * 最后一个订阅者离开后，topic 与它的 `last` 还保留多久；缺省 30 秒。
+   *
+   * 保留是为了让「断线重连/翻页回来」的迟到者还能拿到最后一帧；但没人再要的 topic
+   * 不该永久占着内存（key 里含标的与区间，长时间开着的页面会攒出很多个）。0 = 永不清理。
+   */
+  readonly lastTtlMs?: number;
   /** 核心的 WebSocket 工厂；缺席时 provider 的 connect 只能回 not-covered。 */
   readonly openSocket?: (url: string, opts?: { readonly workspace?: string }) => Promise<ConnectionSocket> | ConnectionSocket;
 }
@@ -67,7 +74,10 @@ export interface InvestHub {
  * @returns Hub 面。
  */
 export function createInvestHub(options: InvestHubOptions): InvestHub {
-  const pool: BroadcastPool = createBroadcastPool({ schedule: options.schedule });
+  const pool: BroadcastPool = createBroadcastPool({
+    schedule: options.schedule,
+    lastTtlMs: options.lastTtlMs ?? 30_000,
+  });
   let disposed = false;
   /** slotKey → 退避状态；一条物理连接只允许一条待重连链。 */
   const retries = new Map<string, { cancel?: () => void; attempt: number }>();

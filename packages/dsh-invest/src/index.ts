@@ -2119,9 +2119,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         throw new Error('Hub 不提供 HTTP 端口；长连接切面应使用 ConnectionInit.openSocket');
       },
     },
-    openSocket: async (url) => {
+    openSocket: async (url, opts) => {
       if (openHubSocket === undefined) throw new Error('Hub 的 WebSocket 打开器尚未就绪');
-      return openHubSocket(url);
+      return openHubSocket(url, opts);
     },
     schedule: (fn, ms) => {
       const timer = setTimeout(fn, ms);
@@ -2129,7 +2129,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     },
     graceMs: 30_000,
     // provider 的 connect 可能挂住（DNS/握手/上游不回 ack）；没有上限时订阅会永久
-    // pending，调用方只看到「一直 connecting」。超时后由 Hub 的退避链接手。
+    // pending。超时按本次订阅失败返回，客户端回退轮询；只有 ready 之后断流才进
+    // Hub 的退避重连链（ready 前还没有可复用的 driver）。
     readyTimeoutMs: 15_000,
   });
   hubRemoval.hook = (venue) => { void investHub.releaseVenue(venue); };

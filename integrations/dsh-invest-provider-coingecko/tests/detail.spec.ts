@@ -162,6 +162,33 @@ describe('成功路径', () => {
     }
   });
 
+  test('宿主注入的目标交易所凭据不会被当成 CoinGecko Key', async () => {
+    // 详情服务按**目标 venue** 注入连接凭据;Binance 连接的 `apiKey` 属于 Binance,
+    // 不是 CoinGecko 的 Key。这里必须不带头,而不是把 BINANCE 发到 CoinGecko。
+    const { http, calls } = router();
+    const result = await provider().profile!(QUERY, {
+      ...portOf(http),
+      credentials: { apiKey: 'BINANCE' },
+    });
+    expect(result.ok).toBe(true);
+    for (const call of calls) {
+      expect(call.headers).toEqual({});
+      expect(JSON.stringify(call.headers)).not.toContain('BINANCE');
+    }
+  });
+
+  test('凭据里只认 COINGECKO_API_KEY', async () => {
+    const { http, calls } = router();
+    const result = await provider().profile!(QUERY, {
+      ...portOf(http),
+      credentials: { apiKey: 'BINANCE', COINGECKO_API_KEY: 'cg-from-credentials' },
+    });
+    expect(result.ok).toBe(true);
+    for (const call of calls) {
+      expect(call.headers).toEqual({ 'x-cg-demo-api-key': 'cg-from-credentials' });
+    }
+  });
+
   test('1000SHIBUSDT 归一成 SHIB,资料按返回的 id 取', async () => {
     const { http, calls } = router({
       search: () => ({ status: 200, body: searchShib }),

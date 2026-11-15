@@ -115,18 +115,21 @@ describe('shared feed', () => {
     ]);
     const recorded: Array<{ eventTime: number }> = [];
     let touched = 0;
+    let touchSince: number | undefined;
     const lake = {
       ensure: async () => ({ complete: false, missing: [] }),
       readSeries: async () => [],
       coverage: async () => undefined,
       record: async (_key: unknown, bars: readonly { eventTime: number }[]) => { recorded.push(...bars); },
-      touch: async () => { touched += 1; },
+      touch: async (_key: unknown, sinceMs: number) => { touched += 1; touchSince = sinceMs; },
     };
     const feed = createSharedFeed({ inner, lake: () => lake as never, now: () => 120_500 });
     await feed.bars({ ...QUERY, limit: 2 });
     // 写湖是采集驱动的职责：一次普通查询不能顺手改盘。
     expect(recorded).toEqual([]);
     expect(touched).toBe(1);
+    // 第二参是窗口起点的绝对时间戳（不是「多久以前」）：120_000 是两根 1m 的右界。
+    expect(touchSince).toBe(60_000);
   });
 
   it('实时尾巴在,就不为那一根打上游', async () => {
@@ -218,6 +221,12 @@ describe('湖里的数据不完整时', () => {
     expect(result.stale).toBe(true);
     // 盘上那两根仍然可用：旧数据不是错数据。
     expect(result.bars.map((bar) => bar.time)).toEqual([60_000, 120_000]);
+
+    // 5 秒内再读走的是内存窗口：`stale` 必须跟着窗口一起返回，
+    // 否则第二次读会把「旧数据」答成「新鲜数据」。
+    const again = await feed.bars({ ...QUERY, from: 60_000, to: 660_000, limit: 10 });
+    expect(again.stale).toBe(true);
+    expect(again.bars.map((bar) => bar.time)).toEqual([60_000, 120_000]);
   });
 
   it('盘上够、只差形成中的那一根时打一次上游补尾巴', async () => {

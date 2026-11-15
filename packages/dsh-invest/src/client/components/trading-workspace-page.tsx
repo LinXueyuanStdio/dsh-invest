@@ -689,6 +689,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
           t={t}
           strategies={strategies}
           summaries={summaries}
+          sourceLabels={sourceLabels}
           {...(locale === undefined ? {} : { locale })}
           onOpenStrategy={(strategyId) => { setView({ kind: 'strategy', strategyId }); }}
           onOpenRun={(strategyId, runId) => { setView({ kind: 'run', strategyId, runId }); }}
@@ -704,6 +705,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
           t={t}
           strategy={strategy!}
           summaries={summaries}
+          sourceLabels={sourceLabels}
           {...(locale === undefined ? {} : { locale })}
           {...(client === undefined ? {} : { api: client })}
           onOpenRun={(runId) => { setView({ kind: 'run', strategyId: strategy!.id, runId }); }}
@@ -755,6 +757,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
             api={client}
             strategy={chosen}
             accounts={state.accounts.items}
+            sourceLabels={sourceLabels}
             // 默认停在「实时 / 模拟盘」;回测是用户的显式选择(输入 66)。
             mode="live"
             onClose={() => { setBacktest(undefined); }}

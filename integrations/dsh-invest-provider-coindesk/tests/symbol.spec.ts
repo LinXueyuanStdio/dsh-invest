@@ -6,11 +6,10 @@
 
 import { describe, expect, test } from 'vitest';
 import {
+  createHeadlineMatcher,
   cryptoPairOf,
   isCryptoVenue,
-  matchesHeadline,
   PATTERN_CACHE_LIMIT,
-  patternCacheSize,
   termsFor,
 } from '../src/host/symbol.ts';
 
@@ -43,26 +42,28 @@ describe('cryptoPairOf', () => {
   });
 });
 
-describe('matchesHeadline', () => {
+describe('createHeadlineMatcher', () => {
+  const matcher = createHeadlineMatcher();
+
   test('代码与别名都不区分大小写', () => {
-    expect(matchesHeadline('Bitcoin Tops $80K', 'BTC')).toBe(true);
-    expect(matchesHeadline('BTC tops $80K', 'BTC')).toBe(true);
-    expect(matchesHeadline('bitcoin tops $80K', 'BTC')).toBe(true);
-    expect(matchesHeadline('Ethereum Upgrade', 'ETH')).toBe(true);
-    expect(matchesHeadline('Ether rallies', 'ETH')).toBe(true);
-    expect(matchesHeadline('Solana high', 'SOL')).toBe(true);
-    expect(matchesHeadline('Ripple wins', 'XRP')).toBe(true);
+    expect(matcher.matches('Bitcoin Tops $80K', 'BTC')).toBe(true);
+    expect(matcher.matches('BTC tops $80K', 'BTC')).toBe(true);
+    expect(matcher.matches('bitcoin tops $80K', 'BTC')).toBe(true);
+    expect(matcher.matches('Ethereum Upgrade', 'ETH')).toBe(true);
+    expect(matcher.matches('Ether rallies', 'ETH')).toBe(true);
+    expect(matcher.matches('Solana high', 'SOL')).toBe(true);
+    expect(matcher.matches('Ripple wins', 'XRP')).toBe(true);
   });
 
   test('按词边界,不把常见词误当成代码', () => {
-    expect(matchesHeadline('Solution architecture for banks', 'SOL')).toBe(false);
-    expect(matchesHeadline('The Fed holds rates', 'BTC')).toBe(false);
-    expect(matchesHeadline('BTCUSDT pair listed', 'BTC')).toBe(false);
+    expect(matcher.matches('Solution architecture for banks', 'SOL')).toBe(false);
+    expect(matcher.matches('The Fed holds rates', 'BTC')).toBe(false);
+    expect(matcher.matches('BTCUSDT pair listed', 'BTC')).toBe(false);
   });
 
   test('多词别名与合约乘数前缀', () => {
-    expect(matchesHeadline('Bitcoin Cash rallies', 'BCH')).toBe(true);
-    expect(matchesHeadline('Shiba Inu burns tokens', '1000SHIB')).toBe(true);
+    expect(matcher.matches('Bitcoin Cash rallies', 'BCH')).toBe(true);
+    expect(matcher.matches('Shiba Inu burns tokens', '1000SHIB')).toBe(true);
     expect(termsFor('1000SHIB')).toContain('SHIB');
     expect(termsFor('XBT')).toContain('Bitcoin');
   });
@@ -82,17 +83,33 @@ describe('isCryptoVenue', () => {
   });
 });
 
-describe('正则缓存有界', () => {
+describe('正则缓存有界且按实例隔离', () => {
   test('看过超过上限的标的后，缓存条目不超过上限', () => {
+    const matcher = createHeadlineMatcher();
     for (let index = 0; index < PATTERN_CACHE_LIMIT + 50; index += 1) {
-      matchesHeadline(`Asset ${index}`, `TESTASSET${index}`);
+      matcher.matches(`Asset ${index}`, `TESTASSET${index}`);
     }
-    expect(patternCacheSize()).toBeLessThanOrEqual(PATTERN_CACHE_LIMIT);
+    expect(matcher.size()).toBeLessThanOrEqual(PATTERN_CACHE_LIMIT);
+  });
+
+  test('两个实例不共享缓存', () => {
+    const first = createHeadlineMatcher();
+    const second = createHeadlineMatcher();
+    expect(first.matches('TESTASSET0 is up', 'TESTASSET0')).toBe(true);
+    expect(first.size()).toBeGreaterThan(0);
+    // 模块级 memo 会让这里也 > 0；每个 provider 一份才是隔离的。
+    expect(second.size()).toBe(0);
+    expect(second.matches('TESTASSET1 is up', 'TESTASSET1')).toBe(true);
+    expect(second.size()).toBeGreaterThan(0);
   });
 
   test('淘汰后重新匹配仍然正确（缓存不是正确性来源）', () => {
-    // 上面已经把这个 term 挤出缓存；再匹配必须重新建 pattern 并给出正确结果。
-    expect(matchesHeadline('TESTASSET0 is up', 'TESTASSET0')).toBe(true);
-    expect(matchesHeadline('TESTASSET1 is up', 'TESTASSET0')).toBe(false);
+    const matcher = createHeadlineMatcher();
+    for (let index = 0; index < PATTERN_CACHE_LIMIT + 50; index += 1) {
+      matcher.matches(`Asset ${index}`, `TESTASSET${index}`);
+    }
+    // TESTASSET0 已被挤出缓存；再匹配必须重新建 pattern 并给出正确结果。
+    expect(matcher.matches('TESTASSET0 is up', 'TESTASSET0')).toBe(true);
+    expect(matcher.matches('TESTASSET1 is up', 'TESTASSET0')).toBe(false);
   });
 });

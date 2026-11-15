@@ -15,6 +15,8 @@ describe('longbridgeManifests', () => {
     expect(manifest!.facets.catalog).toBeUndefined();
     expect(manifest!.facets.stream).toBeUndefined();
     expect(manifest!.defaultInstrument).toBe('LONGBRIDGE.HOST:700.HK');
+    // 行情与详情都要宿主按工作区注入凭据；不声明会让设置页的连接永远到不了签名。
+    expect(manifest!.requiresApiKey).toBe(true);
   });
 
   it('周期表映射为契约写法，页面 1000，adjust 只有 none', () => {

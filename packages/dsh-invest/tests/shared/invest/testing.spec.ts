@@ -51,6 +51,38 @@ describe('describeVenue', () => {
     expect(() => assertVenue(manifest)).toThrow(/live:sse:etf/);
   });
 
+  it('execution 没有 adapter → 第 9 条不再空转，直接失败', () => {
+    const base = sampleManifest();
+    const manifest = sampleManifest({
+      facets: {
+        ...base.facets,
+        execution: {
+          caps: { modes: ['live'], markets: ['etf'], methods: ['createOrder'] },
+          credential: [],
+          create: () => ({}) as never,
+        } as never,
+      },
+    });
+    const check = describeVenue(manifest).find((one) => one.name === 'execution caps 非空，且执行器都有 adapter 声明')!;
+    expect(() => check.run()).toThrow(/adapter/);
+  });
+
+  it('detail caps 里的未知 section 被抓住（不只比对已知三项）', () => {
+    const base = sampleManifest();
+    const manifest = sampleManifest({
+      facets: {
+        ...base.facets,
+        detail: {
+          caps: { sections: ['news', 'quote'] },
+          accepts: () => true,
+          news: async () => ({ ok: true as const, data: { items: [] }, asOf: 1 }),
+        } as never,
+      },
+    });
+    const check = describeVenue(manifest).find((one) => one.name === 'detail 的 sections 与实现一一对应')!;
+    expect(() => check.run()).toThrow(/未知 section/);
+  });
+
   it('assertVenue 把所有失败列在一条消息里', () => {
     const base = sampleManifest();
     const broken = sampleManifest({

@@ -28,6 +28,16 @@ describe('projectDetail', () => {
     expect(fetchJson).toHaveBeenCalledWith('https://example.test/profile');
   });
 
+  it('manifest 顶层 requiresApiKey 投影到 provider（detail-only 源没有市场可声明）', () => {
+    const manifest = sampleManifest({
+      markets: [],
+      requiresApiKey: true,
+      facets: { detail: facet() },
+    });
+    expect(projectDetail(manifest, manifest.facets.detail!).requiresApiKey).toBe(true);
+    expect(projectDetail(sampleManifest(), facet()).requiresApiKey).toBeUndefined();
+  });
+
   it('accepts 抛错按 false；只投影实现了的 section', () => {
     const provider = projectDetail(sampleManifest(), facet({ accepts: () => { throw new Error('boom'); } }));
     expect(provider.accepts({ venue: 'sse', ticker: '510050' })).toBe(false);

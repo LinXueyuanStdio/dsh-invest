@@ -25,6 +25,20 @@ describe('marketKey', () => {
   it('非合约族给了 contract 也抛，不静默忽略', () => {
     expect(() => marketKey('spot', { margin: 'linear', settle: 'USDT' })).toThrow(/contract/i);
   });
+  it('settle 为空或含分隔符 "-" → 抛错（否则键读不回来）', () => {
+    expect(() => marketKey('perp', { margin: 'linear', settle: '  ' })).toThrow(/settle/i);
+    expect(() => marketKey('perp', { margin: 'linear', settle: 'US-DT' })).toThrow(/settle/i);
+    expect(() => marketKey('future', {
+      margin: 'linear', settle: 'US-DT', expiry: Date.UTC(2025, 2, 28),
+    })).toThrow(/settle/i);
+  });
+  it('option 的 strike 必须为正数', () => {
+    for (const strike of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => marketKey('option', {
+        margin: 'inverse', settle: 'BTC', expiry: Date.UTC(2024, 11, 27), strike, right: 'call',
+      }), String(strike)).toThrow(/strike/i);
+    }
+  });
 });
 
 describe('marketOfKey', () => {

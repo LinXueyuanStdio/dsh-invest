@@ -50,7 +50,8 @@ export function createManifestLive(options: ManifestLiveOptions): LiveBars {
 
   return {
     subscribe(query, onBar) {
-      const key = `${query.venue}|${query.ticker}|${query.timeframe}`;
+      // 时段也是订阅身份的一部分：同一标的的 regular 与 extended 是两条不同的流。
+      const key = `${query.venue}|${query.ticker}|${query.timeframe}|${query.session ?? 'regular'}`;
       let transport: LiveTransport = 'connecting';
       let stopped = false;
       let subscription: OpenData | undefined;
@@ -75,6 +76,7 @@ export function createManifestLive(options: ManifestLiveOptions): LiveBars {
         instrument: `${query.venue}:${query.ticker}`,
         timeframe: query.timeframe,
         ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
+        ...(query.session === undefined ? {} : { session: query.session }),
       }, sink, controller.signal).then((result: DataResult<OpenData>) => {
         if (stopped) {
           if (result.ok) result.data.stop();

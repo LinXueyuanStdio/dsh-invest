@@ -6,7 +6,11 @@
   "type": "module",
   "main": "lib/index.js",
   "exports": {
-    ".": "./lib/index.js",
+    ".": {
+      "types": "./lib/index.d.ts",
+      "import": "./lib/index.js",
+      "default": "./lib/index.js"
+    },
     "./client": "./lib/client.js",
     "./testing": {
       "types": "./lib/testing.d.ts",

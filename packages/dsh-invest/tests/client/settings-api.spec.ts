@@ -253,6 +253,7 @@ describe('listSources 的 venue 投影', () => {
             maxLimit: 500,
             markets: ['spot', '', 7, 'linear-usdt'],
             defaultMarket: 'linear-usdt',
+            ticks: { spot: { price: 0.01, amount: 0.001 }, bad: { price: 0, amount: 1 } },
           },
         },
         {
@@ -269,6 +270,7 @@ describe('listSources 的 venue 投影', () => {
       maxLimit: 500,
       markets: ['spot', 'linear-usdt'],
       defaultMarket: 'linear-usdt',
+      ticks: { spot: { price: 0.01, amount: 0.001 } },
     });
     // 形状不对的字段只是缺席,不连累整条 venue。
     expect(sources[1]?.venue).toEqual({ id: 'bad-default', timeframes: ['60'], maxLimit: 0 });

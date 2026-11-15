@@ -39,7 +39,7 @@ import {
   VENUE_ID,
 } from '../shared/descriptor.ts';
 import { parseRssFeed, type RssItem } from './rss.ts';
-import { cryptoPairOf, isCryptoVenue, matchesHeadline } from './symbol.ts';
+import { createHeadlineMatcher, cryptoPairOf, isCryptoVenue } from './symbol.ts';
 
 /** 成功分支被排除后的失败类型。 */
 type DetailFailure = Extract<DetailResult<never>, { readonly ok: false }>;
@@ -149,6 +149,8 @@ function failureOf(status: number, locale: 'zh' | 'en'): DetailFailure | undefin
  */
 export function coindeskDetailProvider(options: CoinDeskDetailOptions = {}): DetailProvider {
   const feedUrl = options.feedUrl ?? FEED_URL;
+  // 正则缓存随 provider 实例走:不同实例(以及测试)不共享一份模块级 memo。
+  const headline = createHeadlineMatcher();
 
   /** 一次完整的读取；任何异常都在这里折成结果对象。 */
   async function readNews(
@@ -223,7 +225,7 @@ export function coindeskDetailProvider(options: CoinDeskDetailOptions = {}): Det
 
     // RSS 一般已经按时间倒序；仍排一次，避免上游换排序后「最新」显示成第一条。
     const matched = parsed.items
-      .filter((item) => matchesHeadline(item.title, pair.base))
+      .filter((item) => headline.matches(item.title, pair.base))
       .sort((left, right) => right.publishedAt - left.publishedAt);
 
     if (matched.length === 0) {

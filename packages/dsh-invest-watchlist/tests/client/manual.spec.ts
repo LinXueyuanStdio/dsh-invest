@@ -1,36 +1,55 @@
 /**
  * 手动输入:把用户写的一行字折成 `venue:ticker`。
  *
- * 只做两件确定的事:`venue:ticker` 原样保留(venue 小写、ticker 大写),
- * 以及裸 A 股代码默认走 `tencent`。不做「猜一个不存在的交易所」——那会得到一行
- * 永远没有价格的标的。
+ * venue 段只认 `/sources` 的 id/aliases —— 与 TradingView 导入共用同一张解析表。
+ * 没有「裸 6 位代码默认走 tencent」这类缺省映射：猜一个没注册的交易所会得到一行
+ * 永远没有价格的标的；源还没回来时返回 `sources-unavailable`，由界面给可重试提示。
  * @module tests/client/manual
  */
 
 import { describe, expect, it } from 'vitest';
-import { manualInstrumentOf } from '../../src/client/manual.ts';
+import { parseManualInstrument } from '../../src/client/manual.ts';
 
-describe('manualInstrumentOf', () => {
+/** `/sources` 投影的替身。 */
+const SOURCES = [
+  { id: 'binance' },
+  { id: 'coinbase' },
+  { id: 'tencent', aliases: ['SSE', 'SZSE', 'BSE'] },
+];
+
+describe('parseManualInstrument', () => {
   it('venue:ticker 保留交易所,统一大小写', () => {
-    expect(manualInstrumentOf('tencent:600519')).toBe('tencent:600519');
-    expect(manualInstrumentOf('TENCENT:sh600519')).toBe('tencent:SH600519');
-    expect(manualInstrumentOf('binance:btcusdt')).toBe('binance:BTCUSDT');
-    expect(manualInstrumentOf('coinbase:eth-usd')).toBe('coinbase:ETH-USD');
+    expect(parseManualInstrument('tencent:600519', SOURCES)).toEqual({ ok: true, instrumentId: 'tencent:600519' });
+    expect(parseManualInstrument('TENCENT:sh600519', SOURCES)).toEqual({ ok: true, instrumentId: 'tencent:SH600519' });
+    expect(parseManualInstrument('binance:btcusdt', SOURCES)).toEqual({ ok: true, instrumentId: 'binance:BTCUSDT' });
+    expect(parseManualInstrument('coinbase:eth-usd', SOURCES)).toEqual({ ok: true, instrumentId: 'coinbase:ETH-USD' });
   });
 
-  it('裸 6 位 A 股代码默认走 tencent', () => {
-    expect(manualInstrumentOf('600519')).toBe('tencent:600519');
-    expect(manualInstrumentOf('000001')).toBe('tencent:000001');
-  });
-
-  it('裸 sh/sz/bj 前缀也默认走 tencent', () => {
-    expect(manualInstrumentOf('sh600519')).toBe('tencent:SH600519');
-    expect(manualInstrumentOf('BJ430047')).toBe('tencent:BJ430047');
+  it('别名解析到源的规范 id', () => {
+    expect(parseManualInstrument('SSE:600519', SOURCES)).toEqual({ ok: true, instrumentId: 'tencent:600519' });
+    expect(parseManualInstrument('BSE:430047', SOURCES)).toEqual({ ok: true, instrumentId: 'tencent:430047' });
   });
 
   it('去掉首尾空白', () => {
-    expect(manualInstrumentOf('  tencent:600519  ')).toBe('tencent:600519');
-    expect(manualInstrumentOf('  600519 ')).toBe('tencent:600519');
+    expect(parseManualInstrument('  tencent:600519  ', SOURCES)).toEqual({ ok: true, instrumentId: 'tencent:600519' });
+  });
+
+  it('没有前缀的裸代码被拒绝,不再猜 tencent', () => {
+    expect(parseManualInstrument('600519', SOURCES)).toEqual({ ok: false, reason: 'bad-format' });
+    expect(parseManualInstrument('sh600519', SOURCES)).toEqual({ ok: false, reason: 'bad-format' });
+  });
+
+  it('未知交易所被拒绝,原因与 venue 都可读', () => {
+    expect(parseManualInstrument('nasdaq:aapl', SOURCES)).toEqual({
+      ok: false,
+      reason: 'unknown-venue',
+      venue: 'nasdaq',
+    });
+  });
+
+  it('拿不到 /sources 时不猜:返回 sources-unavailable', () => {
+    expect(parseManualInstrument('tencent:600519')).toEqual({ ok: false, reason: 'sources-unavailable' });
+    expect(parseManualInstrument('600519', undefined)).toEqual({ ok: false, reason: 'sources-unavailable' });
   });
 
   it.each([
@@ -42,9 +61,8 @@ describe('manualInstrumentOf', () => {
     ['TENCENT:600519:extra', '第二个冒号'],
     ['1bad:600519', 'venue 以数字开头'],
     ['12345', '5 位数字'],
-    ['12345678', '8 位数字'],
     ['BTCUSDT', '不是 A 股代码也没有 venue'],
   ])('拒绝 %s(%s)', (raw) => {
-    expect(manualInstrumentOf(raw)).toBeUndefined();
+    expect(parseManualInstrument(raw, SOURCES)).toEqual({ ok: false, reason: 'bad-format' });
   });
 });

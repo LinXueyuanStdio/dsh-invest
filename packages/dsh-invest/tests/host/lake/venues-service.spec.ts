@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { FetchJson } from '../../../src/host/feed/index.ts';
 import { createVenueRegistry } from '../../../src/host/lake/venues/registry.ts';
 import { createLakeVenueService } from '../../../src/host/lake/venues/service.ts';
-import type { BarRequest, BarSource } from '../../../src/host/lake/venues/types.ts';
+import type { BarRequest, BarSource, VenueDriver } from '../../../src/host/lake/venues/types.ts';
 import { fakeBars } from './helpers.ts';
 
 const request: BarRequest = {
@@ -15,6 +15,11 @@ const request: BarRequest = {
   to: 60_000,
   limit: 1,
 };
+
+/** 一个 1:1 包住 BarSource 的 VenueDriver（`registerMany` 收的是这个形状）。 */
+function driverOf(id: string, marketTypes: readonly string[]): VenueDriver {
+  return { id, marketTypes, kinds: ['trade'], bars: fakeBars(id, marketTypes) };
+}
 
 /** 工厂返回的驱动真正用到工厂拿到的出站面,才能验证晚绑定。 */
 function httpDriver(id: string, marketTypes: readonly string[]): (http: FetchJson) => BarSource {
@@ -60,6 +65,27 @@ describe('investLakeVenues 临时兼容层', () => {
     expect(registry.get('gate', 'spot')).toBeUndefined();
     expect(service.list().map((driver) => driver.id)).toEqual(['binance']);
     expect(() => dispose()).not.toThrow();
+  });
+
+  it('registerMany 第二个驱动重复 id → 已注册的第一个被撤销，注册表为空', () => {
+    const registry = createVenueRegistry();
+    const service = createLakeVenueService(registry, () => undefined);
+    const first = driverOf('dup', ['spot']);
+    const second = driverOf('dup', ['spot']);
+    expect(() => service.registerMany!(() => [first, second])).toThrow(/重复注册/);
+    expect(registry.list()).toEqual([]);
+    expect(service.list()).toEqual([]);
+    // 残留检测：同一个键现在可以重新注册（说明旧驱动真的从 byKey 里撤掉了）。
+    expect(() => service.registerMany!(() => [driverOf('dup', ['spot'])])).not.toThrow();
+  });
+
+  it('registerMany 正常路径仍返回可撤销的句柄', () => {
+    const registry = createVenueRegistry();
+    const service = createLakeVenueService(registry, () => undefined);
+    const dispose = service.registerMany!(() => [driverOf('binance', ['usdm']), driverOf('gate', ['spot'])]);
+    expect(service.list().map((driver) => driver.id)).toEqual(['binance', 'gate']);
+    dispose();
+    expect(registry.list()).toEqual([]);
   });
 
   it('出站面尚未就绪时，驱动取数 reject 并带上原因', async () => {

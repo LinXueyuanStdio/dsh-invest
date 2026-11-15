@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { createInvestRuntime } from '../../../src/host/invest/runtime.ts';
+import { createVenueRegistry } from '../../../src/host/lake/venues/registry.ts';
+import { createLakeVenueService } from '../../../src/host/lake/venues/service.ts';
 import { InvestError } from '../../../src/shared/invest/errors.ts';
+import { fakeBars } from '../lake/helpers.ts';
 
 import { sampleManifest } from '../../shared/invest/helpers.ts';
 
@@ -88,8 +91,28 @@ describe('provideVenue(s)', () => {
     expect(runtime.venueObjects()[0]!.timeframes).toEqual(['D', 'W', 'M']);
     handle();
   });
-  it('replace 成功推进 revision', () => {
+  it('venues() 返回深拷贝：改 display/markets/caps 不影响下一次读', () => {
     const runtime = harness();
+    const handle = runtime.provideVenue(sampleManifest());
+    const first = runtime.venues()[0]!;
+    (first.display as { zh: string }).zh = '被改';
+    (first.markets[0]!.display as { zh: string }).zh = '市场被改';
+    (first.markets as unknown as unknown[]).push({});
+    (first.caps.history!.timeframes as unknown as string[]).push('1h');
+    (first.caps.history!.markets as unknown as string[]).push('spot');
+    (first.caps as unknown as Record<string, unknown>)['detail'] = { sections: ['bogus'] };
+
+    const second = runtime.venues()[0]!;
+    expect(second.display).toEqual({ zh: '上交所 ETF', en: 'SSE ETFs' });
+    expect(second.markets).toHaveLength(1);
+    expect(second.markets[0]!.display.zh).toBe('沪市 ETF');
+    expect(second.caps.history!.timeframes).toEqual(['1d', '1w', '1M']);
+    expect(second.caps.history!.markets).toEqual(['etf']);
+    expect(second.caps.detail).toBeUndefined();
+    handle();
+  });
+
+  it('replace 成功推进 revision', () => {    const runtime = harness();
     const handle = runtime.provideVenue(sampleManifest());
     const after = runtime.revision();
     handle.replace(sampleManifest({ display: { zh: '新', en: 'new' } }));
@@ -244,6 +267,26 @@ describe('provideVenue(s)', () => {
     expect(disposed).toHaveLength(2);
   });
 
+  it('lakeSink 走 registerMany：一个工厂的第二个驱动撞 id → registry 与 runtime 都为空', () => {
+    const registry = createVenueRegistry();
+    const service = createLakeVenueService(registry, () => undefined);
+    const runtime = createInvestRuntime({ lakeSink: (factory) => service.registerMany!(factory) });
+    const manifest = sampleManifest({
+      facets: {
+        lake: {
+          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1, backfillOnly: true },
+          create: () => [
+            { id: 'dup', marketTypes: ['etf'], kinds: ['trade'], bars: fakeBars('dup', ['etf']) },
+            { id: 'dup', marketTypes: ['etf'], kinds: ['trade'], bars: fakeBars('dup', ['etf']) },
+          ] as never,
+        },
+      },
+    });
+    expect(() => runtime.provideVenue(manifest)).toThrow(/重复注册/);
+    expect(runtime.ids()).toEqual([]);
+    expect(registry.list()).toEqual([]);
+  });
+
   it('executorSink 随提交/替换/撤销同步注册与注销', () => {
     const registered: unknown[] = [];
     const disposed: unknown[] = [];
@@ -256,6 +299,7 @@ describe('provideVenue(s)', () => {
         execution: {
           caps: { modes: ['testnet', 'live'], markets: ['etf'], methods: ['createOrder'] },
           credential: [],
+          adapter: { executorIds: ['testnet:sse:etf', 'live:sse:etf'] } as never,
           create: (mode) => ({ id: `${mode}:sse:etf`, modes: [mode], mode }) as never,
         },
       },
@@ -285,6 +329,7 @@ describe('provideVenue(s)', () => {
         execution: {
           caps: { modes: ['testnet', 'live'], markets: ['etf'], methods: ['createOrder'] },
           credential: [],
+          adapter: { executorIds: ['testnet:sse:etf', 'live:sse:etf'] } as never,
           create: (mode) => ({ id: `${mode}:sse:etf`, modes: [mode], mode }) as never,
         },
       },
@@ -317,6 +362,7 @@ describe('provideVenue(s)', () => {
         execution: {
           caps: { modes: ['testnet', 'live'], markets: ['etf'], methods: ['createOrder'] },
           credential: [],
+          adapter: { executorIds: [`testnet:${id}:etf`, `live:${id}:etf`] } as never,
           create: (mode) => ({ id: `${mode}:${id}:etf`, modes: [mode], mode }) as never,
         },
       },
@@ -340,6 +386,7 @@ describe('provideVenue(s)', () => {
         execution: {
           caps: { modes: ['testnet', 'live'], markets: ['etf'], methods: ['createOrder'] },
           credential: [],
+          adapter: { executorIds: ['testnet:sse:etf', 'live:sse:etf'] } as never,
           create: (mode) => ({ id: `${mode}:sse:etf`, modes: [mode], mode }) as never,
         },
       },
