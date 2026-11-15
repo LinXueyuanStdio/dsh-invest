@@ -32,6 +32,7 @@ import type { InstrumentDetailProps, InstrumentDetailSymbol } from '../invest/ty
 import { createDetailApi, DetailClientError, type DetailApi } from '../detail-api.ts';
 import { sharedDetailStream, type DetailStream } from '../detail-stream.ts';
 import { formatAmount, formatDateTime, formatPercent, formatPrice, formatVolume } from '../detail-format.ts';
+import { InstrumentDetailChart } from './instrument-detail-chart.tsx';
 import {
   DetailSectionBody,
   initialDetailState,
@@ -439,6 +440,13 @@ export function InstrumentDetailPage(props: InstrumentDetailPageProps): ReactEle
             </button>
           </div>
         </div>
+
+        <InstrumentDetailChart
+          symbol={active}
+          locale={locale}
+          {...(props.upColor === undefined ? {} : { upColor: props.upColor })}
+          {...(props.downColor === undefined ? {} : { downColor: props.downColor })}
+        />
 
         <div
           className="dsh-invest-instrument-tabs"

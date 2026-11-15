@@ -25,7 +25,17 @@ test.describe('US-14 标的详情主从布局', () => {
     const detail = page.getByTestId('instrument-detail-page').last();
     await expect(detail).toHaveAttribute('data-variant', 'split');
     await expect(page.getByTestId('watchlist-splitter').last()).toBeVisible();
+    // Vela 真的画出来了(不是一块空容器)。
+    const chart = page.getByTestId('instrument-detail-chart').last();
+    await expect(chart).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
+    await expect(chart.locator('canvas').first()).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('us14-default-sidebar.png'), fullPage: true });
+    // 切周期:重取 bars 后还是 ready。先等一帧让 effect 把状态切回 loading,
+    // 否则刚点完读到的还是旧图的 ready。
+    await page.getByTestId('instrument-detail-period-60').last().click();
+    await expect(chart).toHaveAttribute('data-period', '60');
+    await page.waitForTimeout(400);
+    await expect(chart).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
   });
 
   test('工作台窗口：分隔条拖动改变宽度', async ({ page }, testInfo) => {
@@ -83,6 +93,8 @@ test.describe('US-14 标的详情主从布局', () => {
     // 整页详情里没有列表。
     await expect(page.locator('tbody tr')).toHaveCount(0);
     await expect(page.getByTestId('instrument-detail-body').last()).not.toContainText(/Loading|正在读取/, { timeout: 25_000 });
+    await expect(page.getByTestId('instrument-detail-chart').last()).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
+    await expect(page.getByTestId('instrument-detail-chart').last().locator('canvas').first()).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('us14-mobile-detail.png'), fullPage: true });
 
     // header 的下一只:标的身份要换。
@@ -100,7 +112,8 @@ test.describe('US-14 标的详情主从布局', () => {
     await page.setViewportSize({ width: 390, height: 560 });
     await page.waitForTimeout(400);
     const scrollTop = await page.getByTestId('instrument-detail-scroll').last().evaluate((element) => {
-      (element as HTMLElement).scrollTop = 300;
+      // 滚到底:tab 条的原位置在图表之后,只有越过它才会吸顶。
+      (element as HTMLElement).scrollTop = 10_000;
       return (element as HTMLElement).scrollTop;
     });
     expect(scrollTop).toBeGreaterThan(0);

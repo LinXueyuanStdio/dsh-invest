@@ -15049,6 +15049,124 @@ const CSS = `
   line-height: 16px;
 }
 
+
+/*
+ * 详情页中间的 Vela K 线。阶段区高度固定、画布绝对铺满:Vela 自己用容器尺寸做
+ * 首帧布局,父级高度变来变去会让它每次 ResizeObserver 都重排一遍。
+ */
+.dsh-invest-instrument-chart-block {
+  padding: 0 12px 8px;
+}
+
+.dsh-invest-instrument-chart-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 0 6px;
+}
+
+.dsh-invest-instrument-chart-title {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary, #808080);
+  font-size: 11px;
+}
+
+.dsh-invest-instrument-periods {
+  display: flex;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.dsh-invest-instrument-periods::-webkit-scrollbar {
+  display: none;
+}
+
+.dsh-invest-instrument-period {
+  all: unset;
+  box-sizing: border-box;
+  flex: none;
+  padding: 5px 7px;
+  border-radius: 6px;
+  color: var(--dsw-alias-label-secondary, #606060);
+  font-size: 12px;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.dsh-invest-instrument-period:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.10));
+  color: var(--dsw-alias-label-primary, #202020);
+}
+
+.dsh-invest-instrument-period[aria-pressed='true'] {
+  background: var(--dsw-alias-bg-layer-1, rgba(128, 128, 128, 0.08));
+  color: var(--dsw-alias-label-primary, #202020);
+  font-weight: 600;
+}
+
+.dsh-invest-instrument-period:focus-visible,
+.dsh-invest-instrument-chart-retry:focus-visible {
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary, #4d6bfe));
+  outline-offset: 1px;
+}
+
+.dsh-invest-instrument-chart-stage {
+  position: relative;
+  height: 220px;
+  overflow: hidden;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-base, #fff);
+}
+
+.dsh-invest-instrument-chart-host {
+  position: absolute;
+  inset: 0;
+}
+
+.dsh-invest-instrument-chart-state {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  color: var(--dsw-alias-label-tertiary, #808080);
+  background: var(--dsw-alias-bg-base, #fff);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.dsh-invest-instrument-chart-state.is-error {
+  color: var(--dsw-alias-state-error-primary, #d64545);
+}
+
+.dsh-invest-instrument-chart-retry {
+  all: unset;
+  box-sizing: border-box;
+  padding: 4px 10px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
+  border-radius: 6px;
+  color: var(--dsw-alias-label-secondary, #606060);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dsh-invest-instrument-chart-retry:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.10));
+  color: var(--dsw-alias-label-primary, #202020);
+}
+
 .dsh-invest-instrument-scroll {
   flex: 1 1 auto;
   min-height: 0;
@@ -15218,6 +15336,12 @@ const CSS = `
  * 窄栏(手机整页,或分栏被拖得很窄):价格与统计各占一行,名字允许更小。
  * 只改这个页面内部的关系,不动外层宽度。
  */
+@container dsh-invest-instrument (min-width: 560px) {
+  .dsh-invest-instrument-chart-stage {
+    height: 280px;
+  }
+}
+
 /*
  * 右栏很窄时,左右箭头让位给名字与搜索:自选列表已经在左边,切换标的可以点
  * 列表,不必再占掉 80px。手机整页(full)不受这条影响,那里箭头是主要入口。
@@ -15229,6 +15353,18 @@ const CSS = `
 }
 
 @container dsh-invest-instrument (max-width: 460px) {
+  .dsh-invest-instrument-chart-block {
+    padding: 0 10px 8px;
+  }
+
+  .dsh-invest-instrument-chart-stage {
+    height: 200px;
+  }
+
+  .dsh-invest-instrument-period {
+    padding: 5px 6px;
+  }
+
   .dsh-invest-instrument-quote {
     padding: 8px 10px 6px;
   }
