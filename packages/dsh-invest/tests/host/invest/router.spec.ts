@@ -27,6 +27,49 @@ function directoryFor(timeframes: readonly string[], accepts: (ticker: string) =
   return createInvestDirectory(registry);
 }
 
+describe('Router 的 unary 面', () => {
+  const directory = () => directoryFor(['D'], () => true);
+  it('symbols 走 feed 并按 market 过滤；空市场 → not-covered', async () => {
+    const fake = {
+      symbols: async () => ({
+        symbols: [
+          { ticker: '510050', market: 'etf' },
+          { ticker: 'BTCUSDT', market: 'spot' },
+        ],
+        asOf: 7,
+      }),
+    } as unknown as HostFeed;
+    const router = createInvestRouter({ directory: directory(), feed: fake });
+    const all = await router.symbols({ venue: 'sse' });
+    expect(all).toMatchObject({ ok: true, data: { symbols: [{ ticker: '510050' }, { ticker: 'BTCUSDT' }] } });
+    const etf = await router.symbols({ venue: 'sse', market: 'etf' });
+    expect(etf).toMatchObject({ ok: true, data: { symbols: [{ ticker: '510050' }] } });
+    const missing = await router.symbols({ venue: 'sse', market: 'perp' });
+    expect(missing).toMatchObject({ ok: false, code: 'not-covered' });
+  });
+
+  it('tickers / symbolInfo / calendar 走 Router 并折错误码', async () => {
+    const fake = {
+      tickers: async () => ({ tickers: [{ ticker: 'BTCUSDT', price: 1 }], asOf: 9 }),
+      symbolInfo: async () => ({ ticker: 'BTCUSDT', description: 'BTC' }),
+      calendar: async () => ({ windows: [[1, 2]] }),
+    } as unknown as HostFeed;
+    const router = createInvestRouter({ directory: directory(), feed: fake });
+    expect(await router.tickers({ venue: 'sse' })).toMatchObject({ ok: true, data: { tickers: [{ ticker: 'BTCUSDT' }] } });
+    expect(await router.symbolInfo({ venue: 'sse', ticker: 'BTCUSDT' })).toMatchObject({ ok: true, data: { ticker: 'BTCUSDT' } });
+    expect(await router.calendar({ venue: 'sse', ticker: 'BTCUSDT', from: 1, to: 2, session: 'regular' }))
+      .toMatchObject({ ok: true, data: { windows: [[1, 2]] } });
+  });
+
+  it('缺能力时回 not-covered，不当成 upstream-error', async () => {
+    const router = createInvestRouter({ directory: directory(), feed: feed(async () => ({ bars: [BAR], asOf: 1 })) });
+    expect(await router.tickers({ venue: 'sse' })).toMatchObject({ ok: false, code: 'not-covered' });
+    expect(await router.symbolInfo({ venue: 'sse', ticker: 'BTC' })).toMatchObject({ ok: false, code: 'not-covered' });
+    expect(await router.calendar({ venue: 'sse', ticker: 'BTC', from: 1, to: 2, session: 'regular' }))
+      .toMatchObject({ ok: false, code: 'not-covered' });
+  });
+});
+
 describe('router.history', () => {
   it('成功时返回 venue + bars + asOf', async () => {
     const router = createInvestRouter({

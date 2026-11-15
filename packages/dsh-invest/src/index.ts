@@ -2470,7 +2470,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       bars: async ({ venue, ticker, timeframe, limit, session }) => {
         const settings = settingsRuntime;
         if (settings === undefined) return [];
-        const feed = await settings.feed({ cwd: root });
+        const feed = await routerFeedFor({ cwd: root });
         return (await feed.bars({
           venue,
           ticker,
@@ -2622,7 +2622,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         bars: async ({ venue, ticker, timeframe, limit }) => {
           const settings = settingsRuntime;
           if (settings === undefined) return [];
-          const feed = await settings.feed({ cwd: root });
+          const feed = await routerFeedFor({ cwd: root });
           const result = await feed.bars({ venue, ticker, timeframe, limit });
           return result.bars;
         },
@@ -2823,6 +2823,20 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     diskCacheFor: barsCacheFor,
   });
   settingsRuntime = runtime;
+  /*
+   * 所有宿主侧读路径（自选报价、脚本动作、盯盘 warmup、服务端轮询回退）都拿这一层：
+   * 它是 Router 的 HostFeed 形状门面，`feed.bars/symbols/tickers/...` 都先经
+   * Router 的选源、单飞、错误码与计数，HostFeed 只留在 Router 内部。
+   */
+  const routerFeedFor = async (hints: WorkspaceHints): Promise<HostFeed> => {
+    const feed = await runtime.feed(hints);
+    return createRouterQueryFacade(createInvestRouter({
+      directory: investDirectory,
+      feed,
+      hub: investHub,
+      stats: routerStats,
+    }), feed);
+  };
   openHubSocket = async (url, opts) => {
     let proxy: ProxySettings = { enabled: false, url: '' };
     try {
@@ -2961,7 +2975,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       ...(context.cwd === undefined ? {} : { cwd: context.cwd }),
       ...(context.sessionId === undefined ? {} : { sessionId: context.sessionId }),
     }),
-    feed: (context) => runtime.feed({
+    feed: (context) => routerFeedFor({
       ...(context.cwd === undefined ? {} : { cwd: context.cwd }),
       ...(context.sessionId === undefined ? {} : { sessionId: context.sessionId }),
     }),
@@ -2973,7 +2987,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * instrument 会在 `/quotes` 里得到明确的失败,而不是一串看起来像价格的模拟数字。
    */
   watchlist.registerQuoteSource(createFeedQuoteSource({
-    runtime,
+    feed: (hints) => routerFeedFor(hints),
     warn: (message) => console.warn(`[dsh-invest] ${message}`),
   }));
   /*

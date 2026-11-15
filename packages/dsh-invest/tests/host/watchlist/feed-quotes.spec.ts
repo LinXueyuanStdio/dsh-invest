@@ -136,11 +136,9 @@ function makeRuntime(options: { readonly feed?: HostFeed } = {}) {
   const feed = options.feed ?? makeFeed();
   return {
     seen,
-    runtime: {
-      async feed(hints: { cwd?: string }): Promise<HostFeed> {
-        seen.push(hints.cwd ?? '');
-        return feed;
-      },
+    async feed(hints: { cwd?: string }): Promise<HostFeed> {
+      seen.push(hints.cwd ?? '');
+      return feed;
     },
   };
 }
@@ -161,8 +159,8 @@ describe('instrumentId 解析', () => {
 
 describe('真实行情', () => {
   it('最新价来自 1 分钟线;前收来自 D-1;开高低量来自 D', async () => {
-    const { runtime } = makeRuntime({ feed: makeFeed() });
-    const source = createFeedQuoteSource({ runtime, now: () => FRESH });
+    const { feed } = makeRuntime({ feed: makeFeed() });
+    const source = createFeedQuoteSource({ feed, now: () => FRESH });
     expect(source.id).toBe(FEED_QUOTE_SOURCE_ID);
     const quotes = await source.quote({ scope, instrumentIds: ['binance:BTCUSDT'] as never });
     expect(quotes).toHaveLength(1);
@@ -192,16 +190,16 @@ describe('真实行情', () => {
   });
 
   it('优先用交易所给的计价成交额,而不是 volume×price', async () => {
-    const { runtime } = makeRuntime({ feed: makeFeed({ dailyQuoteVolume: 999_999 }) });
-    const source = createFeedQuoteSource({ runtime, now: () => FRESH });
+    const { feed } = makeRuntime({ feed: makeFeed({ dailyQuoteVolume: 999_999 }) });
+    const source = createFeedQuoteSource({ feed, now: () => FRESH });
     const quote = (await source.quote({ scope, instrumentIds: ['binance:BTCUSDT'] as never }))[0]!;
     expect(quote.volume).toBe(12.5);
     expect(quote.amount).toBe(999_999);
   });
 
   it('asOf 是最后一根 bar 的开盘时间,不是取数时间', async () => {
-    const { runtime } = makeRuntime({ feed: makeFeed() });
-    const source = createFeedQuoteSource({ runtime, now: () => FRESH });
+    const { feed } = makeRuntime({ feed: makeFeed() });
+    const source = createFeedQuoteSource({ feed, now: () => FRESH });
     const quote = (await source.quote({ scope, instrumentIds: ['binance:BTCUSDT'] as never }))[0]!;
     expect(quote.asOf).toBe(MINUTE_LAST);
     expect(quote.fetchedAt).toBe(FRESH);
@@ -209,8 +207,8 @@ describe('真实行情', () => {
   });
 
   it('分时是 48 根 1 分钟收盘价,与最新价对齐', async () => {
-    const { runtime } = makeRuntime({ feed: makeFeed() });
-    const source = createFeedQuoteSource({ runtime, now: () => FRESH });
+    const { feed } = makeRuntime({ feed: makeFeed() });
+    const source = createFeedQuoteSource({ feed, now: () => FRESH });
     const quote = (await source.quote({ scope, instrumentIds: ['binance:BTCUSDT'] as never }))[0]!;
     expect(quote.spark).toHaveLength(48);
     expect(quote.spark?.at(0)).toBe(20_000);
@@ -219,8 +217,8 @@ describe('真实行情', () => {
 
   it('日线读取带显式窗口:from = 今天-30 天、to = 今天+DAY、limit 40', async () => {
     const calls: FeedQuery[] = [];
-    const { runtime } = makeRuntime({ feed: makeFeed({ calls }) });
-    const source = createFeedQuoteSource({ runtime, now: () => FRESH });
+    const { feed } = makeRuntime({ feed: makeFeed({ calls }) });
+    const source = createFeedQuoteSource({ feed, now: () => FRESH });
     await source.quote({ scope, instrumentIds: ['binance:BTCUSDT'] as never });
     expect(calls).toHaveLength(2);
     expect(calls).toEqual(expect.arrayContaining([
@@ -268,24 +266,24 @@ describe('真实行情', () => {
   });
 
   it('stale 按 bar 年龄算:健康是实时,超过阈值才过期', async () => {
-    const { runtime } = makeRuntime({ feed: makeFeed() });
-    const fresh = (await createFeedQuoteSource({ runtime, now: () => MINUTE_LAST + 60_000 })
+    const { feed } = makeRuntime({ feed: makeFeed() });
+    const fresh = (await createFeedQuoteSource({ feed, now: () => MINUTE_LAST + 60_000 })
       .quote({ scope, instrumentIds: ['binance:BTCUSDT'] as never }))[0]!;
     expect(fresh.stale).toBe(false);
 
-    const edge = (await createFeedQuoteSource({ runtime, now: () => MINUTE_LAST + QUOTE_LIVE_WINDOW_MS })
+    const edge = (await createFeedQuoteSource({ feed, now: () => MINUTE_LAST + QUOTE_LIVE_WINDOW_MS })
       .quote({ scope, instrumentIds: ['binance:BTCUSDT'] as never }))[0]!;
     expect(edge.stale).toBe(false);
 
-    const old = (await createFeedQuoteSource({ runtime, now: () => MINUTE_LAST + QUOTE_LIVE_WINDOW_MS + 1 })
+    const old = (await createFeedQuoteSource({ feed, now: () => MINUTE_LAST + QUOTE_LIVE_WINDOW_MS + 1 })
       .quote({ scope, instrumentIds: ['binance:BTCUSDT'] as never }))[0]!;
     expect(old.stale).toBe(true);
   });
 
   it('分钟线失败:退回日线收盘 + 小时线分时,并标 stale', async () => {
-    const { runtime } = makeRuntime({ feed: makeFeed({ failTimeframes: ['1'] }) });
+    const { feed } = makeRuntime({ feed: makeFeed({ failTimeframes: ['1'] }) });
     const warn = vi.fn();
-    const source = createFeedQuoteSource({ runtime, now: () => BASE + 1_000, warn });
+    const source = createFeedQuoteSource({ feed, now: () => BASE + 1_000, warn });
     const quote = (await source.quote({ scope, instrumentIds: ['binance:BTCUSDT'] as never }))[0]!;
     // 日线收盘 20,000,前收仍是 19,900;asOf 换成日线 bar 的时间。
     expect(quote.price).toBe(20_000);
@@ -300,9 +298,9 @@ describe('真实行情', () => {
   });
 
   it('分钟线与小时线都失败:报价保留,spark 缺席', async () => {
-    const { runtime } = makeRuntime({ feed: makeFeed({ failTimeframes: ['1', '60'] }) });
+    const { feed } = makeRuntime({ feed: makeFeed({ failTimeframes: ['1', '60'] }) });
     const warn = vi.fn();
-    const source = createFeedQuoteSource({ runtime, now: () => BASE + 1_000, warn });
+    const source = createFeedQuoteSource({ feed, now: () => BASE + 1_000, warn });
     const quotes = await source.quote({ scope, instrumentIds: ['binance:BTCUSDT'] as never });
     expect(quotes[0]?.price).toBe(20_000);
     expect(quotes[0]?.spark).toBeUndefined();
@@ -310,16 +308,16 @@ describe('真实行情', () => {
   });
 
   it('日线窗口不完整(只有今日一根):失败而不是拿今日收盘当前收', async () => {
-    const { runtime } = makeRuntime({ feed: makeFeed({ todayOnlyDaily: true }) });
-    const source = createFeedQuoteSource({ runtime, now: () => FRESH });
+    const { feed } = makeRuntime({ feed: makeFeed({ todayOnlyDaily: true }) });
+    const source = createFeedQuoteSource({ feed, now: () => FRESH });
     await expect(source.quote({ scope, instrumentIds: ['binance:BTCUSDT'] as never }))
       .rejects.toThrow('日线窗口不完整');
   });
 
   it('前收为 0(异常数据)时 pct 是 0,不是 Infinity', async () => {
     // D-1(第二根)收盘为 0:不能拿 D-2 或今日收盘替代。
-    const { runtime } = makeRuntime({ feed: makeFeed({ dailyCloses: [19_700, 0, 20_000] }) });
-    const source = createFeedQuoteSource({ runtime, now: () => FRESH });
+    const { feed } = makeRuntime({ feed: makeFeed({ dailyCloses: [19_700, 0, 20_000] }) });
+    const source = createFeedQuoteSource({ feed, now: () => FRESH });
     const quote = (await source.quote({ scope, instrumentIds: ['binance:BTCUSDT'] as never }))[0]!;
     expect(quote.prevClose).toBe(0);
     expect(quote.pct).toBe(0);
@@ -327,17 +325,17 @@ describe('真实行情', () => {
   });
 
   it('上游抛非 Error 时仍然给出可读原因', async () => {
-    const { runtime } = makeRuntime({
+    const { feed } = makeRuntime({
       feed: makeFeed({ failTimeframes: ['1', '60', 'D'], throwRaw: 'cn 上游挂了' }),
     });
-    const source = createFeedQuoteSource({ runtime });
+    const source = createFeedQuoteSource({ feed });
     await expect(source.quote({ scope, instrumentIds: ['cn:600519'] as never }))
       .rejects.toThrow('cn 上游挂了');
   });
 
   it('没有量的日线:volume/amount 缺席,不编一个 0', async () => {
-    const { runtime } = makeRuntime({ feed: makeFeed({ noVolume: true }) });
-    const source = createFeedQuoteSource({ runtime, now: () => FRESH });
+    const { feed } = makeRuntime({ feed: makeFeed({ noVolume: true }) });
+    const source = createFeedQuoteSource({ feed, now: () => FRESH });
     const quote = (await source.quote({ scope, instrumentIds: ['binance:BTCUSDT'] as never }))[0]!;
     expect(quote.volume).toBeUndefined();
     expect(quote.amount).toBeUndefined();
@@ -345,16 +343,16 @@ describe('真实行情', () => {
 
   it('裸 ticker 直接给出可读失败,不猜一个全局默认源', async () => {
     const calls: FeedQuery[] = [];
-    const { runtime } = makeRuntime({ feed: makeFeed({ calls }) });
-    const source = createFeedQuoteSource({ runtime, now: () => FRESH });
+    const { feed } = makeRuntime({ feed: makeFeed({ calls }) });
+    const source = createFeedQuoteSource({ feed, now: () => FRESH });
     await expect(source.quote({ scope, instrumentIds: ['BTC-USD'] as never }))
       .rejects.toThrow('instrumentId 不合法(应写成 venue:ticker)');
     expect(calls).toHaveLength(0);
   });
 
   it('单只失败不拖垮整批;全部失败才抛(带上游原因)', async () => {
-    const { runtime } = makeRuntime({ feed: makeFeed({ failVenues: ['cn'] }) });
-    const source = createFeedQuoteSource({ runtime, now: () => FRESH });
+    const { feed } = makeRuntime({ feed: makeFeed({ failVenues: ['cn'] }) });
+    const source = createFeedQuoteSource({ feed, now: () => FRESH });
     const partial = await source.quote({
       scope,
       instrumentIds: ['binance:BTCUSDT', 'cn:600519'] as never,
@@ -366,21 +364,21 @@ describe('真实行情', () => {
   });
 
   it('空日线 / 非法 id / 空 ids', async () => {
-    const { runtime } = makeRuntime({ feed: makeFeed({ emptyDaily: true }) });
-    const source = createFeedQuoteSource({ runtime });
+    const { feed } = makeRuntime({ feed: makeFeed({ emptyDaily: true }) });
+    const source = createFeedQuoteSource({ feed });
     expect(await source.quote({ scope, instrumentIds: [] })).toEqual([]);
     await expect(source.quote({ scope, instrumentIds: ['binance:BTCUSDT'] as never }))
       .rejects.toThrow('没有日线数据');
     const good = makeRuntime();
-    await expect(createFeedQuoteSource({ runtime: good.runtime }).quote({
+    await expect(createFeedQuoteSource({ feed: good.feed }).quote({
       scope,
       instrumentIds: ['binance:'] as never,
     })).rejects.toThrow('instrumentId 不合法(应写成 venue:ticker)');
   });
 
   it('全局作用域用 ~ 下的行情面', async () => {
-    const { runtime, seen } = makeRuntime({ feed: makeFeed() });
-    const source = createFeedQuoteSource({ runtime, now: () => FRESH });
+    const { feed, seen } = makeRuntime({ feed: makeFeed() });
+    const source = createFeedQuoteSource({ feed, now: () => FRESH });
     await source.quote({ scope: { kind: 'global' }, instrumentIds: ['binance:BTCUSDT'] as never });
     expect(seen).toEqual([homedir()]);
   });
@@ -388,10 +386,10 @@ describe('真实行情', () => {
 
 describe('非 24/7 市场:周末与盘前', () => {
   it('最后一根日线不是今天也出报价,但标 stale', async () => {
-    const { runtime } = makeRuntime({
+    const { feed } = makeRuntime({
       feed: makeFeed({ dailyOffsetDays: 3, minuteOffsetMs: -3 * DAY }),
     });
-    const source = createFeedQuoteSource({ runtime, now: () => FRESH });
+    const source = createFeedQuoteSource({ feed, now: () => FRESH });
     const quote = (await source.quote({ scope, instrumentIds: ['tencent:sh600519'] as never }))[0]!;
     // 价格来自最后一根分钟线;开高低量来自最后一根日线(周五),不是今天。
     expect(quote.price).toBe(20_094);
@@ -402,8 +400,8 @@ describe('非 24/7 市场:周末与盘前', () => {
 
   it('日线窗口是 30 天、limit 40(足够跨过春节长假)', async () => {
     const calls: FeedQuery[] = [];
-    const { runtime } = makeRuntime({ feed: makeFeed({ calls }) });
-    const source = createFeedQuoteSource({ runtime, now: () => FRESH });
+    const { feed } = makeRuntime({ feed: makeFeed({ calls }) });
+    const source = createFeedQuoteSource({ feed, now: () => FRESH });
     await source.quote({ scope, instrumentIds: ['binance:BTCUSDT'] as never });
     const daily = calls.find((query) => query.timeframe === 'D')!;
     const today = Math.floor(FRESH / DAY) * DAY;

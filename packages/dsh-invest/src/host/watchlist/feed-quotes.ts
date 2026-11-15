@@ -29,7 +29,6 @@
 import { homedir } from 'node:os';
 import { describeError } from '../../shared/errors.ts';
 import type { FeedBar, HostFeed } from '../feed/index.ts';
-import type { InvestRuntime } from '../settings/runtime.ts';
 import type {
   WatchlistQuote,
   WatchlistQuoteQuery,
@@ -102,8 +101,8 @@ const DAILY_LIMIT = 40;
 
 /** 构造参数。 */
 export interface FeedQuoteSourceOptions {
-  /** 同一个工作区运行时(设置 + feed 按根缓存)。 */
-  readonly runtime: Pick<InvestRuntime, 'feed'>;
+  /** 同一个工作区的 Router 门面（HostFeed 形状，但读路径已经过 Router）。 */
+  readonly feed: (hints: { cwd: string }) => Promise<HostFeed>;
   /** 时钟(测试)。 */
   readonly now?: () => number;
   /** 诊断出口。 */
@@ -291,7 +290,7 @@ export function createFeedQuoteSource(options: FeedQuoteSourceOptions): Watchlis
     async quote(query: WatchlistQuoteQuery): Promise<readonly WatchlistQuote[]> {
       if (query.instrumentIds.length === 0) return [];
       const hints = hintsFor(query.scope);
-      const feed = await options.runtime.feed(hints);
+      const feed = await options.feed(hints);
       const fetchedAt = now();
       const settled = await Promise.allSettled(query.instrumentIds.map(async (raw) => {
         const parsed = parseInstrument(String(raw));

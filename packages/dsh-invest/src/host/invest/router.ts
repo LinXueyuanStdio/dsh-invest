@@ -23,8 +23,11 @@ import type {
   FeedBar,
   FeedResult,
   FeedSources,
+  FeedSymbolsResult,
+  FeedTickersResult,
   HostFeed,
   Venue,
+  VenueQuery,
   VenueTicker,
   VenueSymbol,
 } from '../feed/index.ts';
@@ -207,6 +210,14 @@ export interface InvestRouter {
   quote(q: QuoteRequest): Promise<DataResult<QuoteData>>;
   /** 读一段序列；来源与缺口显式返回。 */
   query(q: SeriesQuery): Promise<DataResult<DataFrame>>;
+  /** 单一 venue 的目录；`/data/:venue/symbols` 也走这里。 */
+  symbols(q: SymbolsRequest): Promise<DataResult<FeedSymbolsResult>>;
+  /** 24h 快照。 */
+  tickers(q: TickersRequest): Promise<DataResult<FeedTickersResult>>;
+  /** 标的元数据。 */
+  symbolInfo(q: SymbolInfoRequest): Promise<DataResult<VenueSymbol>>;
+  /** 开市窗口。 */
+  calendar(q: CalendarRequest): Promise<DataResult<CalendarData>>;
   /** 冷段（湖）覆盖；不触发上游。 */
   coverage(q: CoverageRequest): Promise<DataResult<CoverageData>>;
   /** 走 Hub 订阅 bars；`signal` 取消即停。 */
@@ -241,6 +252,29 @@ export interface InvestRouterOptions {
   readonly now?: () => number;
   /** 装配侧共享的计数对象；不给时 Router 自己维护一份。 */
   readonly stats?: RouterStats;
+}
+
+/** 目录/快照/元数据/日历的读请求；都是 Router 的 unary 面。 */
+export interface SymbolsRequest {
+  readonly venue: string;
+  readonly market?: MarketKey;
+}
+export interface TickersRequest {
+  readonly venue: string;
+}
+export interface SymbolInfoRequest {
+  readonly venue: string;
+  readonly ticker: string;
+}
+export interface CalendarRequest {
+  readonly venue: string;
+  readonly ticker: string;
+  readonly from: number;
+  readonly to: number;
+  readonly session: 'regular' | 'extended';
+}
+export interface CalendarData {
+  readonly windows: ReadonlyArray<readonly [number, number]>;
 }
 
 /** 一个失败信封。 */
@@ -622,6 +656,58 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
 
     query: queryOf,
 
+    async symbols(q) {
+      try {
+        const result = await feed.symbols(q.venue);
+        const symbols = q.market === undefined
+          ? result.symbols
+          : result.symbols.filter((row) => row.market === q.market);
+        if (q.market !== undefined && symbols.length === 0) {
+          return fail('not-covered', `venue ${q.venue} 没有市场 '${q.market}' 的标的`);
+        }
+        return { ok: true, data: { symbols: [...symbols], asOf: result.asOf }, asOf: result.asOf };
+      } catch (error) {
+        return errorOf(error, `${q.venue} 的目录`);
+      }
+    },
+
+    async tickers(q) {
+      if (feed.tickers === undefined) {
+        return fail('not-covered', `venue ${q.venue} 没有 24 小时快照`);
+      }
+      try {
+        const snapshot = await feed.tickers(q.venue);
+        return { ok: true, data: snapshot, asOf: snapshot.asOf };
+      } catch (error) {
+        return errorOf(error, `${q.venue} 的快照`);
+      }
+    },
+
+    async symbolInfo(q) {
+      if (feed.symbolInfo === undefined) {
+        return fail('not-covered', `venue ${q.venue} 没有标的元数据`);
+      }
+      try {
+        return { ok: true, data: await feed.symbolInfo(q.venue, q.ticker), asOf: now() };
+      } catch (error) {
+        return errorOf(error, `${q.venue}:${q.ticker} 的元数据`);
+      }
+    },
+
+    async calendar(q) {
+      if (feed.calendar === undefined) {
+        return fail('not-covered', `venue ${q.venue} 没有开市日历`);
+      }
+      try {
+        const range: { from: number; to: number; session: 'regular' | 'extended' } = {
+          from: q.from, to: q.to, session: q.session,
+        };
+        return { ok: true, data: await feed.calendar(q.venue, q.ticker, range), asOf: now() };
+      } catch (error) {
+        return errorOf(error, `${q.venue}:${q.ticker} 的日历`);
+      }
+    },
+
     async coverage(q) {
       const checked = resolveSeriesOf(directory, feed, q.instrument, q.timeframe);
       if (!checked.ok) return checked.result;
@@ -804,6 +890,10 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
     catalog: (q) => counted(api.catalog(q)),
     quote: (q) => counted(api.quote(q)),
     query: (q) => counted(api.query(q)),
+    symbols: (q) => counted(api.symbols(q)),
+    tickers: (q) => counted(api.tickers(q)),
+    symbolInfo: (q) => counted(api.symbolInfo(q)),
+    calendar: (q) => counted(api.calendar(q)),
     coverage: (q) => counted(api.coverage(q)),
     open: (q, sink, signal) => counted(api.open(q, sink, signal)),
     noteError(code) {

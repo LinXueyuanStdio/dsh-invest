@@ -20,7 +20,15 @@
  * @module dsh-invest/host/invest/feed-facade
  */
 
-import { FeedError, type FeedQuery, type FeedResult, type HostFeed } from '../feed/index.ts';
+import {
+  FeedError,
+  type FeedQuery,
+  type FeedResult,
+  type FeedSymbolsResult,
+  type FeedTickersResult,
+  type HostFeed,
+  type VenueSymbol,
+} from '../feed/index.ts';
 import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 import type { InvestRouter } from './router.ts';
 
@@ -54,8 +62,28 @@ function instrumentOf(query: FeedQuery): string {
  * @returns 可交给 `handleBarsRoute` 的 HostFeed。
  */
 export function createRouterQueryFacade(router: InvestRouter, feed: HostFeed): HostFeed {
+  const unwrap = <T>(result: { ok: true; data: T } | { ok: false; code: string; message: string }): T => {
+    if (!result.ok) throw new FeedError(result.code as never, result.message);
+    return result.data;
+  };
   return {
     ...feed,
+    async symbols(venue: string): Promise<FeedSymbolsResult> {
+      return unwrap(await router.symbols({ venue }));
+    },
+    async tickers(venue: string): Promise<FeedTickersResult> {
+      return unwrap(await router.tickers({ venue }));
+    },
+    async symbolInfo(venue: string, ticker: string): Promise<VenueSymbol> {
+      return unwrap(await router.symbolInfo({ venue, ticker }));
+    },
+    async calendar(
+      venue: string,
+      ticker: string,
+      range: { readonly from: number; readonly to: number; readonly session: 'regular' | 'extended' },
+    ): Promise<{ windows: ReadonlyArray<readonly [number, number]> }> {
+      return unwrap(await router.calendar({ venue, ticker, ...range }));
+    },
     async bars(query) {
       const timeframe = timeframeOfVela(query.timeframe);
       if (timeframe === undefined) return feed.bars(query);

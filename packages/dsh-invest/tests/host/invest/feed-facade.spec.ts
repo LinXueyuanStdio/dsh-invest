@@ -17,6 +17,10 @@ const routerOf = (history: InvestRouter['history']): InvestRouter => ({
   catalog: vi.fn(),
   quote: vi.fn(),
   query: vi.fn(),
+  symbols: vi.fn(),
+  tickers: vi.fn(),
+  symbolInfo: vi.fn(),
+  calendar: vi.fn(),
   coverage: vi.fn(),
   open: vi.fn(),
   noteError: vi.fn(),
@@ -24,6 +28,23 @@ const routerOf = (history: InvestRouter['history']): InvestRouter => ({
 });
 
 describe('createRouterQueryFacade', () => {
+  it('symbols/tickers/symbolInfo/calendar 也走 Router，并把失败重抛成 FeedError', async () => {
+    const { feed } = feedOf();
+    const router = routerOf(vi.fn() as never);
+    (router.symbols as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true, data: { symbols: [{ ticker: 'X' }], asOf: 1 } });
+    (router.tickers as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true, data: { tickers: [{ ticker: 'X', price: 1 }], asOf: 1 } });
+    (router.symbolInfo as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true, data: { ticker: 'X' } });
+    (router.calendar as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true, data: { windows: [[1, 2]] } });
+    const facade = createRouterQueryFacade(router, feed);
+    expect(await facade.symbols?.('sse')).toEqual({ symbols: [{ ticker: 'X' }], asOf: 1 });
+    expect(await facade.tickers?.('sse')).toEqual({ tickers: [{ ticker: 'X', price: 1 }], asOf: 1 });
+    expect(await facade.symbolInfo?.('sse', 'X')).toEqual({ ticker: 'X' });
+    expect(await facade.calendar?.('sse', 'X', { from: 1, to: 2, session: 'regular' })).toEqual({ windows: [[1, 2]] });
+
+    (router.tickers as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: false, code: 'rate-limited', message: 'slow' });
+    await expect(facade.tickers?.('sse')).rejects.toMatchObject({ code: 'rate-limited' });
+  });
+
   it('bars 走 Router.history：Vela 周期翻成契约层，信封/顶层带 stale 与 truncated', async () => {
     const { feed } = feedOf();
     const history = vi.fn(async () => ({
@@ -103,10 +124,12 @@ describe('createRouterQueryFacade', () => {
     expect(error.counted).toBe(true);
   });
 
-  it('非 bars 路径原样透传（symbols/tickers/calendar）', async () => {
-    const { feed, symbols } = feedOf();
-    const facade = createRouterQueryFacade(routerOf(vi.fn() as never), feed);
+  it('非 bars 路径也走 Router（symbols）', async () => {
+    const { feed } = feedOf();
+    const router = routerOf(vi.fn() as never);
+    (router.symbols as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true, data: { symbols: [], asOf: 1 } });
+    const facade = createRouterQueryFacade(router, feed);
     await facade.symbols!('sse');
-    expect(symbols).toHaveBeenCalledWith('sse');
+    expect(router.symbols).toHaveBeenCalledWith({ venue: 'sse' });
   });
 });
