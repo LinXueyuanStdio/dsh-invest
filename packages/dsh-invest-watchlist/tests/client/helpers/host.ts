@@ -34,6 +34,8 @@ export interface FakeHost {
   readonly commands: Array<Record<string, unknown>>;
   readonly commandUiCommands: Array<Record<string, unknown>>;
   readonly shortcuts: Array<Record<string, unknown>>;
+  /** 注册进核心导航组的页面。 */
+  readonly navEntries: Array<Record<string, unknown>>;
   readonly notices: Array<Record<string, unknown>>;
   readonly settingsScope: SettingsScopeLike & { readonly writes: Array<{ field: string; value: unknown }> };
   readonly cleanups: Array<() => void>;
@@ -64,6 +66,7 @@ export function makeHost(options: {
   const commands: Array<Record<string, unknown>> = [];
   const commandUiCommands: Array<Record<string, unknown>> = [];
   const shortcuts: Array<Record<string, unknown>> = [];
+  const navEntries: Array<Record<string, unknown>> = [];
   const notices: Array<Record<string, unknown>> = [];
   const cleanups: Array<() => void> = [];
   const effects: Array<() => void> = [];
@@ -92,9 +95,25 @@ export function makeHost(options: {
     },
   };
 
+  const nav = {
+    register(entry: Record<string, unknown>) {
+      navEntries.push(entry);
+      return () => {
+        const at = navEntries.indexOf(entry);
+        if (at >= 0) navEntries.splice(at, 1);
+      };
+    },
+    get: (id: string) => navEntries.find((entry) => entry['id'] === id),
+    list: () => [...navEntries],
+    has: (id: string) => navEntries.some((entry) => entry['id'] === id),
+    subscribe: () => () => undefined,
+    show: vi.fn(() => true),
+    attachHost: () => () => undefined,
+  };
   const invest = {
     version: '0.1.0',
-    features: options.investFeatures ?? ['windowType', 'watchlist', 'linkInstrument'],
+    features: options.investFeatures ?? ['windowType', 'watchlist', 'nav', 'linkInstrument'],
+    nav,
     registerWindowType(descriptor: Record<string, unknown>) {
       windows.push(descriptor);
       return () => {
@@ -271,6 +290,7 @@ export function makeHost(options: {
     commands,
     commandUiCommands,
     shortcuts,
+    navEntries,
     notices,
     settingsScope,
     cleanups,

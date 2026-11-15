@@ -812,7 +812,7 @@ const tabTypesAfterFirstApply = tabTypes.length;
   );
 }
 
-check(tabTypesAfterFirstApply === 2, '注册了 2 个 tab 类型(投资 + 投资策略)', String(tabTypesAfterFirstApply));
+check(tabTypesAfterFirstApply === 1, '只注册 1 个 tab 类型(投资；图表/自选/策略是它内部的页面)', String(tabTypesAfterFirstApply));
 check(tabTypes[0]?.id === 'dsh-invest', 'tab id 是 dsh-invest', String(tabTypes[0]?.id));
 check(tabTypes[0]?.kind === 'dsh-invest', 'tab kind 是 dsh-invest', String(tabTypes[0]?.kind));
 check(tabTypes[0]?.priority === 'extension', 'tab priority 是 extension');
@@ -825,18 +825,7 @@ check(
 );
 check(Array.isArray(tabTypes[0]?.guide) && tabTypes[0].guide.length === 1, 'guide 有 1 条');
 
-// 第二个 tab:投资策略(交易工作区)。
-const strategyType = tabTypes.find((one) => one.id === 'dsh-invest-strategy');
-check(strategyType !== undefined, '注册了投资策略 tab(dsh-invest-strategy)', String(strategyType?.id));
-check(strategyType?.kind === 'dsh-invest-strategy', '投资策略 tab kind 是 dsh-invest-strategy', String(strategyType?.kind));
-check(strategyType?.title?.() === 'Strategy', '投资策略 tab 显示名回退到默认语言字典(Strategy)', String(strategyType?.title?.()));
-check(
-  strategyType?.guide?.[0]?.description?.() === 'Manage investment strategies, runs and orders.',
-  '投资策略 tab 的 guide 描述非空(本地回退字典)',
-  String(strategyType?.guide?.[0]?.description?.()),
-);
-
-// guide 里的图标必须真的能渲染(写错就是胶囊上一个空位)。两个 tab 各一条。
+// guide 里的图标必须真的能渲染(写错就是胶囊上一个空位)。
 for (const [index, type] of tabTypes.entries()) {
   const icon = type?.guide?.[0]?.icon;
   let iconEl = null;
@@ -851,9 +840,9 @@ for (const [index, type] of tabTypes.entries()) {
   check(iconEl?.props?.size === 16, `第 ${index + 1} 个 tab 的 guide 图标默认 16px`, String(iconEl?.props?.size));
 }
 
-// 正文席位 + 标题席位:两个 tab 共用席位名,按 key 分开。
+// 正文席位 + 标题席位:同一个 tab 类型,按 key 查。
 const seatWithKey = (name, key) => (ledger.get(name) ?? []).find((one) => one.options.key === key);
-for (const key of ['dsh-invest', 'dsh-invest-strategy']) {
+for (const key of ['dsh-invest']) {
   check(seatWithKey('sidebar.right.pane.tab', key) !== undefined, `正文席位 key 是 ${key}`, key);
   check(
     seatWithKey('sidebar.right.pane.tab', key)?.options.locale === 'dsh-invest',
@@ -868,7 +857,7 @@ for (const key of ['dsh-invest', 'dsh-invest-strategy']) {
  * (钩子在真实渲染之外调用会抛错,而那正是这一层替身环境的结构性限制)。
  * 真渲染、语言切换、偏好开关、错误边界全部由 vitest 的 jsdom 用例覆盖 —— 见 tests/client/。
  */
-for (const key of ['dsh-invest', 'dsh-invest-strategy']) {
+for (const key of ['dsh-invest']) {
   const body = seatWithKey('sidebar.right.pane.tab', key)?.component;
   const title = seatWithKey('sidebar.right.pane.tab.title', key)?.component;
   check(typeof body === 'function', `正文席位拿到的是组件函数(${key})`, typeof body);

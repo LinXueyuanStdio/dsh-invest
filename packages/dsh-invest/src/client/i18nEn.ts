@@ -11,9 +11,10 @@ import type { DictKey } from './i18nZh.ts';
 
 export const DICT_EN = {
   'tab.invest': 'Invest',
-  'tab.strategy': 'Strategy',
   'sidebar.guideDescription': 'See the three stages of the investment lifecycle.',
-  'sidebar.guideStrategyDescription': 'Manage investment strategies, runs and orders.',
+  'nav.label': 'Invest pages',
+  'nav.chart': 'Chart',
+  'nav.strategy': 'Strategy',
 
   'page.intro':
     'An investment walks three stages from lead to trade. Each stage has artifacts it must '
@@ -794,8 +795,6 @@ export const DICT_EN = {
   'trading.order.submitNote': 'Submitting notifies the current Agent and writes this order into the Run decision feed.',
   'trading.done': 'Done.',
   'trading.unavailable': 'Trading client unavailable.',
-  'chart.action.strategy': 'Strategy',
-  'chart.action.watchlist': 'Watchlist',
 
   'trading.account.riskMode': 'Default risk mode',
   'trading.run.riskRuleId': 'Risk mode',

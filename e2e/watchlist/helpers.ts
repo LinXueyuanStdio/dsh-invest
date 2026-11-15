@@ -8,6 +8,7 @@
  */
 
 import { expect, type Locator, type Page } from '@playwright/test';
+import { openChart } from '../trading/helpers.ts';
 
 /** 当前这次运行的、带 token 的 DSH 地址（由 scripts/e2e.mjs 注入）。 */
 export function appUrl(): string {
@@ -59,45 +60,18 @@ export async function passStartupGates(page: Page): Promise<void> {
   }
 }
 
-/** 先看右栏是否已经开着；没有就点“打开右侧边栏”，再点“自选股”。 */
+/**
+ * 打开自选：先保证「投资」tab 在前台，再点一级导航的「自选」。
+ *
+ * 自选不再是独立 tab —— 它与图表/策略一样是投资 tab 内部的页面，所以入口
+ * 从「点 tab 条上的自选股」变成了「点导航组」。
+ */
 export async function openWatchlist(page: Page): Promise<Locator> {
-  await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
-  // 首屏会先画欢迎页/预览提示；等编辑器出现，避免在 React 挂载前点空。
-  await expect(page.locator('body')).toContainText(/探索|DeepSeek|Harness/, { timeout: 20_000 });
-  // 首启模态在首屏之后才挂上 DOM：等一拍再关门，否则第一次探测必然落空。
-  await page.waitForTimeout(600);
-
+  await openChart(page);
+  const nav = page.locator('.dsh-invest-nav-item[data-nav-id="watchlist"]');
+  await expect(nav).toBeVisible({ timeout: 20_000 });
+  await nav.click();
   const panel = surface(page);
-  /*
-   * 首启模态一个接一个地来（登录 → 预览 → …），而且关掉一个可能又冒下一个。每一轮
-   * 先关门，再选工作区、点右栏；哪一步被遮罩吞掉就再来一轮。不重试就只能等满 90s。
-   */
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    await passStartupGates(page);
-    if (await panel.isVisible().catch(() => false)) return panel;
-
-    // 预置的临时 workspace 需要一个会话；干净首启会先让用户选工作区。
-    const chooseHint = page.getByText(/Choose a workspace to start|选择一个工作区/);
-    if (await chooseHint.count()) {
-      await page.getByRole('button', { name: /Choose workspace|选择工作区/ }).first()
-        .click({ timeout: 5_000 }).catch(() => {});
-      await page.waitForTimeout(500);
-      const menuItem = page.getByRole('menuitem', { name: /^e2e$/ }).first();
-      if (await menuItem.count()) {
-        await menuItem.click({ timeout: 5_000 }).catch(() => {});
-        await page.waitForTimeout(1_000);
-      }
-    }
-
-    const openSidebar = page.getByLabel(/打开右侧边栏|Open right sidebar/);
-    if (await openSidebar.count()) {
-      await openSidebar.first().click({ timeout: 5_000 }).catch(() => {});
-    }
-    const tab = page.getByText(/自选股|Watchlist/).first();
-    if (await tab.count()) await tab.click({ timeout: 5_000 }).catch(() => {});
-    if (await panel.isVisible().catch(() => false)) return panel;
-    await page.waitForTimeout(400);
-  }
   await expect(panel).toBeVisible({ timeout: 20_000 });
   return panel;
 }

@@ -43,7 +43,6 @@ import { DEFAULT_CHART_DOCUMENT, type ChartDocument, type Study } from '../../sh
 import { describeError } from '../../shared/errors.ts';
 import { registerChartActions } from '../chart/actions.ts';
 import { GENERIC_TIMEFRAMES } from '../../shared/sources.ts';
-import { STRATEGY_TAB_ID } from '../constants.ts';
 import type { ChartController, ChartStatus, WorkspaceInfo } from '../chart/controller.ts';
 import { createDrawingSync, type DrawingSync } from '../chart/drawings.ts';
 import { registerHostVenue } from '../chart/host-provider.ts';

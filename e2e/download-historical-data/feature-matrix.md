@@ -7,7 +7,7 @@
 
 | # | 功能点 | 故事 | 定位 / 断言 |
 |---|---|---|---|
-| A1 | 投资策略 tab 右上角有「下载历史数据」 | S0 | `button[data-action="downloads"]` 可见、可点 |
+| A1 | 策略页右上角有「下载历史数据」 | S0 | `button[data-action="downloads"]` 可见、可点 |
 | A2 | 从列表页进入 | S0 | 点入口 → `[data-testid="downloads-page"]` 可见；标题「历史数据下载」 |
 | A3 | 从策略详情页进入 | S0 | 详情页 header 仍有入口；点后同一页面 |
 | A4 | 从 Run 页进入 | S0 | Run header 仍有入口；点后同一页面 |

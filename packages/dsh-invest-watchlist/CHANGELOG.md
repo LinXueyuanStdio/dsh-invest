@@ -4,6 +4,11 @@
 
 ### Changed (breaking)
 
+- **自选不再是独立的右侧栏 tab**：改为核心投资 tab 里的一个一级页面，通过
+  `ctx.invest.nav.register({ id: 'watchlist', ... })` 挂进左侧/底部导航组（宽屏在左、
+  窄屏在底）。带 `nav` 能力的核心上，`/watchlist` 命令与快捷键仍会展开右栏并切到
+  自选页；旧核心（没有 `nav`）上只剩工作台窗口这条入口。`WATCHLIST_TAB_ID` 常量随
+  之删除，`WATCHLIST_NAV_ID = 'watchlist'` 取代它。
 - 跟随核心改名:host 服务从 `ctx.investWatchlist` 变成 `ctx.investWatchlists`。
   只有跨包取这个服务的插件受影响;自选界面与四个工具的行为不变。
 - **agent 面收进 `invest_action`**:不再注册 `watchlist_list/add/remove/move`

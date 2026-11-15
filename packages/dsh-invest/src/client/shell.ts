@@ -62,7 +62,8 @@ import {
   type ClientChannel,
   type WebSocketLike,
 } from './channel/client.ts';
-import { STRATEGY_TAB_ID, TAB_ID } from './constants.ts';
+import { TAB_ID } from './constants.ts';
+import type { InvestNavRegistry } from './invest/nav.ts';
 import { createRouter, type PageComponent, type Router } from './router.ts';
 import { asRecord } from './services.ts';
 import { errorCodeOf, errorMessageOf, jsonOf } from './wire.ts';
@@ -175,6 +176,13 @@ export interface Shell {
   readonly trading: TradingApi;
   /** 路径路由表。 */
   readonly router: Router;
+  /**
+   * 一级页面（导航组）注册表；精简部署没有它时页面壳不画导航条。
+   *
+   * 页面组件仍然登记在 {@link Shell.router} 里（`nav` 的 `attachHost` 负责把
+   * 插件注册的页面送进来），所以 `paths` / `ui.ensure` / ready 的语义没有第二套。
+   */
+  readonly nav: InvestNavRegistry | undefined;
   /** 本页的 epoch(重连之间稳定)。 */
   readonly epoch: number;
   /** 当前快照(同一引用直到真的变化)。 */
@@ -228,8 +236,8 @@ export interface Shell {
   /**
    * 打开一个右侧栏 tab 类型,且**不**改变本页路径。
    *
-   * 交易工作区在自己的 tab 里,它的入口不能用 `navigate`:路径是页面级单例,
-   * 切过去就把图表 tab 自己画成了交易页,而那个页面没有回图表的入口。
+   * 批准框用它把目标面板摆到前台；页面本身由 {@link Shell.navigate} 切换
+   * （同一事件的第二步）。
    */
   openTab(kind: string): void;
   /**
@@ -341,6 +349,11 @@ export interface MountShellOptions {
    * 绕开宿主服务。
    */
   openSession?: () => ((sessionId: string) => void) | undefined;
+  /**
+   * 一级页面注册表。给了它，`InvestTab` 的正文外面会画导航条；不给就是旧行为
+   * （正文直接占满 tab），这是精简部署与单测的降级路径。
+   */
+  nav?: InvestNavRegistry;
 }
 
 /**
@@ -582,7 +595,7 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
    * 存进闭包;服务没到时把「要开哪个 tab」记成一个待办,注入回调到达时补一次。
    *
    * 待办只记**最后一个** kind:它是一条"请把用户带到某个页面"的意图,连点两次
-   * 不需要把两个 tab 都打开 —— 后一个才是用户最后要看的。
+   * 不需要重复打开 —— 后一次才是用户最后要看的。
    */
   let sidebarFace: SidebarRightFace | undefined;
   let detachSidebarRight: (() => void) | undefined;
@@ -705,27 +718,18 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
   }
 
   /**
-   * 本插件的哪个 tab 在**前台**,以及它是不是「固定页面 tab」。
+   * 本插件的 tab 在**前台**吗。
+   *
+   * 收窄到 `TAB_ID`:图表/自选/策略现在是同一个 tab 内的三个页面（左侧/底部
+   * 导航组），不再有「第二个固定页面 tab」。旧版本留下的策略 tab 即使还开着，
+   * 这里也认不出来 —— 下一次 `ui.ensure` 会把投资 tab 摆到前台。
    *
    * @param face - 右侧栏服务面。
    * @returns 属于本插件的 kind;别的插件的 tab / 没有 surface 时 undefined。
    */
   function activeOwnKind(face: SidebarRightFace): string | undefined {
     const kind = face.active?.()?.kind;
-    return kind === TAB_ID || kind === STRATEGY_TAB_ID ? kind : undefined;
-  }
-
-  /**
-   * 一个路径由哪个 tab 承载。
-   *
-   * `strategy` 有自己的 tab(交易工作区):它**不参与**壳的路径路由 —— 否则
-   * 「切到策略」会把图表 tab 自己画成策略页,而且没有回图表的入口。
-   * 其余路径(含 `chart`)都渲染在投资 tab 里。
-   * @param path - 目标路径。
-   * @returns tab 类型。
-   */
-  function tabFor(path: string): string {
-    return path === 'strategy' ? STRATEGY_TAB_ID : TAB_ID;
+    return kind === TAB_ID ? kind : undefined;
   }
 
   /**
@@ -768,9 +772,9 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
    * 处理壳级请求 `ui.ensure`:展开右侧栏、打开目标 tab 或切到已打开的那个。
    *
    * 它在**ready 之前**也会被调用 —— 这正是它存在的理由。返回的 `path` 是壳认为
-   * 的目的地,`readyExpected` 告诉宿主「这个 tab 会不会回报 ready」(交易工作区是
-   * 固定页面 tab,永远不会,等它就是白等),`sessionId`(已绑定时才有)是本页
-   * 当下画着的会话 —— 宿主靠它分辨「面板开在谁的会话里」。
+   * 的目的地,`readyExpected` 告诉宿主「这个 tab 会不会回报 ready」(现在恒为
+   * `true`:所有页面都在投资 tab 内,页面挂载就会回报),`sessionId`(已绑定时才
+   * 有)是本页当下画着的会话 —— 宿主靠它分辨「面板开在谁的会话里」。
    * @param args - `{ path?: string }`。
    * @returns 结果;失败是返回值。
    */
@@ -800,7 +804,7 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
     const elsewhere = caller !== undefined && onScreen !== undefined && caller !== onScreen;
     if (elsewhere) {
       // 批准框要开的 tab 与下面同一条规则;此刻的 own 属于别人的会话,不能拿来用。
-      const askKind = path === undefined ? TAB_ID : tabFor(path);
+      const askKind = TAB_ID;
       if (readPanelSwitch() === 'ask') {
         // 刚被拒绝过就别再弹:重试不该变成弹窗风暴。
         if (isDeclined(caller)) {
@@ -826,15 +830,15 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
     const own = activeOwnKind(face);
     const expanded = face.isExpanded?.() === true;
     /*
-     * 不指定路径时:本插件的某个 tab 已经在前台就留在那儿(交易工作区也是本插件的
-     * tab,用户可能正看着它),别的插件的 tab 或没有 tab 才打开投资 tab。
-     * 「如果没打开就打开」——不是「每次都切回图表」。
+     * 不指定路径时:本插件的 tab 已经在前台就留在那儿(用户可能正看着策略页),
+     * 别的插件的 tab 或没有 tab 才打开投资 tab。「如果没打开就打开」——不是
+     * 「每次都切回图表」。
      */
-    const kind = path === undefined ? (own ?? TAB_ID) : tabFor(path);
-    const readyExpected = kind !== STRATEGY_TAB_ID;
-    const target = path ?? (readyExpected ? snapshot.path : 'strategy');
-    // routed 的路径由投资 tab 内部渲染:先切路由,再保证 tab 在前台。
-    if (readyExpected && path !== undefined && path !== snapshot.path) {
+    const kind = TAB_ID;
+    const readyExpected = true;
+    const target = path ?? snapshot.path;
+    // 所有页面都由投资 tab 内部渲染:先切路由,再保证 tab 在前台。
+    if (path !== undefined && path !== snapshot.path) {
       publish({ ...snapshot, path, ready: false });
     }
     // 已经展开、而且前台就是这个 tab:什么都不用做(避免每次 discovery 都抢焦点)。
@@ -873,7 +877,8 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
    * 帧里带会话时按本页绑定过滤:别的会话的导航不是给这一页的。本页还没绑定
    * (旧宿主/拿不到会话)时放行 —— 否则旧部署的导航会全部失效。
    *
-   * `strategy` 走它自己的 tab,不切本页路径(见 {@link tabFor})。
+   * 所有已登记路径（chart / watchlist / strategy / 插件加的页面）都切本页路径
+   * 并保证投资 tab 在前台 —— 页面不再住在第二个 tab 里。
    */
   function handleNavigate(path: string, frameSessionId?: string): void {
     if (
@@ -882,10 +887,6 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
       && frameSessionId !== binding.sessionId
     ) return;
     if (!router.has(path)) return;
-    if (path === 'strategy') {
-      activateTab(STRATEGY_TAB_ID);
-      return;
-    }
     if (path !== snapshot.path) publish({ ...snapshot, path, ready: false });
     activateTab(TAB_ID);
   }
@@ -972,6 +973,7 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
     settings,
     trading,
     router,
+    nav: options.nav,
     epoch,
 
     getSnapshot: () => snapshot,

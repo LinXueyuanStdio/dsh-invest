@@ -79,15 +79,7 @@ describe('STYLE_TEXT', () => {
     );
   });
 
-  test('图表页手机档:标签让位、40px 触控目标、布局弹层贴边', () => {
-    // 390px 下两个中文标签约 160px,tabs 只剩 158px;标签必须让位。
-    expect(STYLE_TEXT).toContain('@container dsh-invest-chart-header (max-width: 520px)');
-    expect(STYLE_TEXT).toMatch(
-      /@container dsh-invest-chart-header \(max-width: 520px\) \{[\s\S]*?\.dsh-invest-chart-action-label \{\s*display: none/,
-    );
-    expect(STYLE_TEXT).toMatch(
-      /@container dsh-invest-chart-header \(max-width: 520px\) \{[\s\S]*?\.dsh-invest-chart-watchlist,[\s\S]*?width: 40px;/,
-    );
+  test('图表页手机档:40px 触控目标、布局弹层贴边', () => {
     // 手机档的布局弹层不贴 topbar(那里没有触发点),左右贴边。
     expect(STYLE_TEXT).toMatch(
       /@container dsh-invest-chart \(max-width: 420px\) \{[\s\S]*?\.dsh-invest-layout-popover \{[\s\S]*?left: 8px;/,
@@ -98,11 +90,37 @@ describe('STYLE_TEXT', () => {
     const touch = STYLE_TEXT.slice(coarse);
     expect(touch).toMatch(/\.dsh-invest-chart-tab-close \{\s*width: 40px;\s*height: 40px;/);
     expect(touch).toMatch(/\.dsh-invest-chart-tabs-new,[\s\S]*?min-width: 40px;/);
-    expect(touch).toMatch(/\.dsh-invest-chart-watchlist,[\s\S]*?min-width: 40px;/);
     // 收起高度跟着头走(头 48px),不再手写一个会和头的下边框差 1px 的 height。
     expect(touch).toMatch(/\.dsh-invest-chart-trading-head \{\s*min-height: 48px;/);
     expect(touch).toMatch(/\.dsh-invest-layout-custom-cell \{\s*width: 40px;\s*height: 40px;/);
     expect(touch).toMatch(/\.dsh-invest-layout-custom \{\s*grid-template-columns: repeat\(4, 40px\);/);
+  });
+
+  test('一级导航:宽档左侧竖排、窄档底部横排,触控目标够大', () => {
+    // 宽档:导航在左、竖排、贴顶。
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-nav \{[\s\S]*?flex-direction: column;/);
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-nav-item \{[\s\S]*?flex-direction: column;/);
+    /*
+     * 窄档由 `data-layout` 驱动（InvestApp 量自己的宽度），不是容器查询:
+     * container-type 会成为 fixed 弹层的包含块。判据仍是面板宽度,视口不变。
+     */
+    expect(STYLE_TEXT).toMatch(
+      /\.dsh-invest-app\[data-layout="bottom"\] \{[\s\S]*?flex-direction: column;/,
+    );
+    expect(STYLE_TEXT).toMatch(
+      /\.dsh-invest-app\[data-layout="bottom"\] \.dsh-invest-nav \{[\s\S]*?flex-direction: row;/,
+    );
+    // 底部横排时每个按钮均分宽度（水平居中靠 align-items:center + flex:1）。
+    expect(STYLE_TEXT).toMatch(
+      /\.dsh-invest-app\[data-layout="bottom"\] \.dsh-invest-nav-item \{[\s\S]*?flex: 1 1 0;/,
+    );
+    expect(STYLE_TEXT).toMatch(
+      /\.dsh-invest-app\[data-layout="bottom"\] \.dsh-invest-app-body \{\s*order: 1;/,
+    );
+    // 触屏:56px,不靠悬停揭示。
+    expect(STYLE_TEXT).toMatch(/@media \(pointer: coarse\) \{[\s\S]*?\.dsh-invest-nav-item \{\s*min-height: 56px;/);
+    // 文字标签永远可见(图标下文字) —— 窄档不藏它。
+    expect(STYLE_TEXT).not.toMatch(/\.dsh-invest-nav-label \{[^}]*display:\s*none/);
   });
 
   test('窄对话框切成两级页面:列表与内容同一时间只画一个', () => {

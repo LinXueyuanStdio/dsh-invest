@@ -56,13 +56,14 @@ export function apply(ctx: ClientCtx): void {
 
 **三条不能省**：动态 `ctx.inject`（不是静态）、`features` 探测、`ctx.effect` 包注册。
 
-## 1 · 三个注册面，怎么选
+## 1 · 注册面，怎么选
 
 | 你要做的 | 用哪个 | 核心帮你做什么 |
 |---|---|---|
 | 一块自己管数据的 UI（画板、笔记、iframe、实时推流图） | `registerWidget` | 只给容器、生命周期、可见性、尺寸 |
 | 一块"给我这些数据我就画"的 UI（K 线、盘口、筛选器、持仓表） | `registerDataView` | **取数、缓存、单飞、扇出、as-of 裁剪、错误态与重试** |
 | 一种可以打开很多次的窗口（图表窗口、复盘窗口） | `registerWindowType` | 窗口创建/销毁/聚焦/停靠/几何持久化 |
+| 投资 tab 里的一个一级页面（自选页、策略页……） | `ctx.invest.nav.register` | 导航组（左/底）、切页、会话与工作区透传 |
 
 **默认应该用 `registerDataView`。** 只有当你确实要自己控制数据获取
 （推送、外部 iframe、本地计算密集）时才退到 `registerWidget`。
@@ -331,6 +332,48 @@ export interface DetailFacet {
 `detail.providers` 已进动作面，所以 provider 不需要为「给 agent 用」再开一条接口。
 非 A 股 provider 的扩展交接单见
 [2026-11-06-stock-detail-provider-handoff.md](../superpowers/specs/2026-11-06-stock-detail-provider-handoff.md)。
+
+## 6.7 · 一级页面（`ctx.invest.nav`）
+
+有些插件要的不是「一块面板」，而是**投资 tab 里的一个一级页面**：它自己画标题栏、
+自己管滚动，用户从导航组里点进去。给它一个独立右侧栏 tab 是错的 —— 那会多出一层
+tab 条，而且页面之间互相切走之后没有常驻入口。所以要的是一个和宿主同形的**列表席位**。
+
+形状照宿主的 `sidebar.panellist`
+（`references/deepseek-harness` `dsh-v0.2.2-rc.3-608-g39163dd30f`，
+`packages/client/ui-sidebar/src/client/contract/slots.ts:45`）：一个 list，条目带
+`{ id, label, order }`，点击时 `selectPanel(id)` 把 `main` 这个 keyed 席位切成对应
+页面（同文件 `SidebarRoot.tsx` 的 `PanelRow`）。插件只加一项，不拥有导航条。
+
+```ts
+import type { InvestNavPageProps } from 'dsh-invest/client/service'
+
+// apply 里，等服务面到达之后：
+const off = ctx.invest.nav.register({
+  id: 'watchlist',                 // 同时是 ui.ensure 的 path,必须稳定可读
+  order: 20,                       // 升序;平手保持注册顺序
+  title: () => t('nav.title'),     // thunk 才会跟随语言
+  icon: (size) => createElement(ListChecks, { size }),
+  component: ({ t, locale, sessionId, workspace }: InvestNavPageProps) => el,
+})
+```
+
+约定：
+
+- **`id` 就是路径。** `shell.navigate(id)`、`ui.ensure({ path: id })`、`path` 恢复
+  用的是同一个字符串；不要再维护第二套「tab kind → path」映射。
+- **页面只有一个宿主 tab。** 图表/自选/策略都住在「投资」tab 里；插件页面也一样。
+  `nav.show(id)` 是给命令/快捷键这类非 React 入口用的（它会切页并把 tab 摆到前台）。
+- **能力探测用 `features.includes('nav')`。** 老核心没有这条面时，插件应当只少一个
+  页面，不要因此让整个插件失败。
+- **页面的会话/工作区由宿主传入。** `InvestNavPageProps` 里的 `sessionId`/`workspace`
+  已经在 tab 根解析过；页面不要再自己读 `useSession`，那条路在非 tab 挂载点上没有。
+
+布局：面板宽（>720px）时导航固定在左上角、竖排、图标在上文字在下；窄面板或矮面板
+（手机横屏）翻成底部横排、每项均分宽度。判据跟随**面板自身尺寸**（`ResizeObserver`
+写 `data-layout`），不是视口宽度 —— 右侧栏的宽度跟折叠/拖拽/全屏走，视口不动。
+这里没有用容器查询，因为 `container-type` 会成为页面内联 `position: fixed` 弹层的
+包含块（自选的三个弹层就是这种形态）。
 
 ## 7 · 待你裁决
 

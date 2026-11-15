@@ -23,8 +23,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { apply, inject, name } from '../../src/client/index.ts';
 import { getShell } from '../../src/client/shell.ts';
 import { InvestTab } from '../../src/client/components/invest-tab.tsx';
-import { TradingWorkspacePage } from '../../src/client/components/trading-workspace-page.tsx';
-import { NAMESPACE, STRATEGY_TAB_ID, TAB_ID } from '../../src/client/constants.ts';
+import { NAMESPACE, TAB_ID } from '../../src/client/constants.ts';
 import { DICT_EN, DICT_ZH } from '../../src/client/i18n.ts';
 import { LIFECYCLE_STAGES } from '../../src/shared/stages.ts';
 import type { TabTypeDefinition } from '../../src/client/types.ts';
@@ -138,20 +137,20 @@ describe('服务到达时序', () => {
     expect(registered).toEqual([]);
   });
 
-  test('sidebarRightTabs 到达后注册两个 tab 类型与各自的席位', () => {
+  test('sidebarRightTabs 到达后注册一个 tab 类型与它的席位', () => {
     const ctx = new TestCtx();
     apply(ctx);
     const tabs = makeTabs();
     ctx.provide('sidebarRightTabs', tabs);
 
-    expect(tabs.types).toHaveLength(2);
+    expect(tabs.types).toHaveLength(1);
     expect(tabs.types[0]?.id).toBe(TAB_ID);
     expect(tabs.types[0]?.kind).toBe(TAB_ID);
     expect(tabs.types[0]?.priority).toBe('extension');
     expect(tabs.types[0]?.guide).toHaveLength(1);
     expect(tabs.types[0]?.guide?.[0]?.order).toBe(60);
-    expect(ctx.slots.countOf('sidebar.right.pane.tab')).toBe(2);
-    expect(ctx.slots.countOf('sidebar.right.pane.tab.title')).toBe(2);
+    expect(ctx.slots.countOf('sidebar.right.pane.tab')).toBe(1);
+    expect(ctx.slots.countOf('sidebar.right.pane.tab.title')).toBe(1);
   });
 
   test('正文席位声明了 key 与 locale(框架据此合成 t 席位)', () => {
@@ -500,12 +499,12 @@ describe('二次挂载守卫', () => {
     apply(ctx);
     const tabs = makeTabs();
     ctx.provide('sidebarRightTabs', tabs);
-    expect(tabs.types).toHaveLength(2);
+    expect(tabs.types).toHaveLength(1);
 
     apply(ctx);
-    expect(tabs.types).toHaveLength(2);
-    expect(ctx.slots.countOf('sidebar.right.pane.tab')).toBe(2);
-    expect(ctx.slots.countOf('sidebar.right.pane.tab.title')).toBe(2);
+    expect(tabs.types).toHaveLength(1);
+    expect(ctx.slots.countOf('sidebar.right.pane.tab')).toBe(1);
+    expect(ctx.slots.countOf('sidebar.right.pane.tab.title')).toBe(1);
   });
 
   test('sidebarRightTabs 被替换时旧注册先撤、新注册只加一次(不留重复席位)', () => {
@@ -513,17 +512,17 @@ describe('二次挂载守卫', () => {
     apply(ctx);
     const first = makeTabs();
     ctx.provide('sidebarRightTabs', first);
-    expect(first.types).toHaveLength(2);
-    expect(ctx.slots.countOf('sidebar.right.pane.tab')).toBe(2);
+    expect(first.types).toHaveLength(1);
+    expect(ctx.slots.countOf('sidebar.right.pane.tab')).toBe(1);
 
     // cordis 在服务被重新提供时会重挂依赖它的回调:先跑旧 disposer,再跑一次。
     const second = makeTabs();
     ctx.replace('sidebarRightTabs', second);
     expect(first.types).toHaveLength(0);
-    expect(second.types).toHaveLength(2);
+    expect(second.types).toHaveLength(1);
     // 关键:席位不会因为重挂而变成两份。
-    expect(ctx.slots.countOf('sidebar.right.pane.tab')).toBe(2);
-    expect(ctx.slots.countOf('sidebar.right.pane.tab.title')).toBe(2);
+    expect(ctx.slots.countOf('sidebar.right.pane.tab')).toBe(1);
+    expect(ctx.slots.countOf('sidebar.right.pane.tab.title')).toBe(1);
   });
 
   test('服务到达前被别的挂载抢先注册了正文席位 → 回调内部的守卫拦住', () => {
@@ -635,84 +634,6 @@ describe('正文席位的组件形态', () => {
   });
 });
 
-describe('投资策略 tab', () => {
-  /** 某个席位上的注册(按 key 找,两个 tab 共用同一个席位名)。 */
-  function seatFor(
-    ctx: TestCtx,
-    name: string,
-    key: string,
-  ): { component: (props?: unknown) => ReactElement } | undefined {
-    const entries = ctx.slots.entries(name) as Array<{
-      options: { key?: string };
-      component: (props?: unknown) => ReactElement;
-    }>;
-    return entries.find((one) => one.options.key === key);
-  }
-
-  test('是第二个 tab 类型,标题与 guide 文案都是"投资策略"', () => {
-    const ctx = new TestCtx();
-    apply(ctx);
-    const tabs = makeTabs();
-    ctx.provide('sidebarRightTabs', tabs);
-
-    const strategy = tabs.types.find((one) => one.id === STRATEGY_TAB_ID);
-    expect(strategy).toBeDefined();
-    expect(strategy?.kind).toBe(STRATEGY_TAB_ID);
-    expect(strategy?.priority).toBe('extension');
-    expect(strategy?.title?.()).toBe(DICT_EN['tab.strategy']);
-    expect(strategy?.guide?.[0]?.title?.()).toBe(DICT_EN['tab.strategy']);
-    expect(strategy?.guide?.[0]?.description?.()).toBe(DICT_EN['sidebar.guideStrategyDescription']);
-    // 图标不给 size 时也有默认值(宿主不保证传)。
-    const icon = strategy?.guide?.[0]?.icon as ((props: { size?: number }) => ReactElement) | undefined;
-    expect(renderToStaticMarkup(icon!({}))).toContain('<svg');
-    expect(icon?.({})?.props?.size).toBe(16);
-    // 两个 tab 的 key 不能撞:席位按 id 查,撞了就是一个 tab 画两次。
-    expect(new Set(tabs.types.map((one) => one.id)).size).toBe(2);
-  });
-
-  test('正文固定画交易工作区,而不是壳的当前路径页面', () => {
-    const ctx = new TestCtx();
-    apply(ctx);
-    ctx.provide('sidebarRightTabs', makeTabs());
-
-    const body = seatFor(ctx, 'sidebar.right.pane.tab', STRATEGY_TAB_ID);
-    expect(body).toBeDefined();
-    const outer = body!.component();
-    expect(outer.type).toBe(InvestTab);
-    // page 是策略 tab 自己的根:壳的路径是页面级单例,固定页面才能让两个 tab 各停各的。
-    expect((outer.props as { page?: unknown }).page).toBe(TradingWorkspacePage);
-    // 会话 props 与主 tab 走同一条接线(请求头要带会话)。
-    const withSession = body!.component({ sessionId: 'session-b' });
-    expect((withSession.props as { sessionId?: unknown }).sessionId).toBe('session-b');
-  });
-
-  test('标题席位按 key 分开注册,各自出图标 + 名字', async () => {
-    const ctx = new TestCtx();
-    apply(ctx);
-    ctx.provide('sidebarRightTabs', makeTabs());
-    const locale = new TestLocale();
-    await flush(() => { ctx.provide('locale', locale); });
-    await flush(() => { locale.setActive('zh'); });
-
-    const title = seatFor(ctx, 'sidebar.right.pane.tab.title', STRATEGY_TAB_ID);
-    const view = mount(createElement(title!.component));
-    expect(view.query('svg')).not.toBeNull();
-    expect(view.text()).toBe(DICT_ZH['tab.strategy']);
-    view.unmount();
-  });
-
-  test('渲染出来的是交易工作区(不是图表页)', () => {
-    const ctx = new TestCtx();
-    apply(ctx);
-    ctx.provide('sidebarRightTabs', makeTabs());
-    const body = seatFor(ctx, 'sidebar.right.pane.tab', STRATEGY_TAB_ID);
-    const view = mount(createElement(body!.component));
-    expect(view.query('.dsh-invest-trade-root')).not.toBeNull();
-    expect(view.query('.dsh-invest-chart-root')).toBeNull();
-    view.unmount();
-  });
-});
-
 describe('核心的 client 半接线:ctx.invest 服务面与窗口层', () => {
   test('把工作空间服务面提供成 ctx.invest(子插件靠它挂上来)', () => {
     // 替身没有"回读已提供的服务"的访问器,所以**在提供的那一刻**记下来 ——
@@ -731,6 +652,33 @@ describe('核心的 client 半接线:ctx.invest 服务面与窗口层', () => {
     expect(invest.features).toContain('windowType');
     expect(invest.features).toContain('dataView');
     expect(typeof invest.registrations).toBe('function');
+  });
+
+  test('导航组注册了图表/策略，页面落进同一个投资 tab 的路径表', () => {
+    const provided = new Map<string, unknown>();
+    const ctx = new TestCtx();
+    const original = ctx.provide.bind(ctx);
+    ctx.provide = (serviceName: string, value: unknown): void => {
+      provided.set(serviceName, value);
+      original(serviceName, value);
+    };
+    apply(ctx);
+    const invest = provided.get('invest') as {
+      features: readonly string[];
+      nav: {
+        list(): readonly { id: string; title: string | (() => string) }[];
+        get(id: string): { title: string | (() => string); component: unknown } | undefined;
+      };
+    };
+    expect(invest.features).toContain('nav');
+    expect(invest.nav.list().map((entry) => entry.id)).toEqual(['chart', 'strategy']);
+    // 标题是 thunk:语言服务晚到/切换后仍然对。
+    const title = invest.nav.get('strategy')?.title;
+    expect(typeof (typeof title === 'function' ? title() : title)).toBe('string');
+    // 页面由导航组的 host 落进壳的路径表 —— 没有第二套「页面注册」。
+    expect(getShell()?.nav).toBe(invest.nav);
+    expect(getShell()?.resolvePage('chart')).toBeDefined();
+    expect(getShell()?.resolvePage('strategy')).toBeDefined();
   });
 
   test('ctx.provide 不可用时只报警,不抛(界面不受影响)', () => {

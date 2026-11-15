@@ -9,8 +9,7 @@
 
 export const DICT_ZH = {
   'tab.title': '自选',
-  'tab.guide': '自选股',
-  'tab.guideDescription': '自选股主表:分组、搜索、排序、详情与行情。',
+  'nav.title': '自选',
   'window.title': '自选',
 
   'surface.loading': '正在加载自选…',

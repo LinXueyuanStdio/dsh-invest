@@ -9,9 +9,10 @@
 
 export const DICT_ZH = {
   'tab.invest': '投资',
-  'tab.strategy': '投资策略',
   'sidebar.guideDescription': '查看投资全生命周期的三个阶段。',
-  'sidebar.guideStrategyDescription': '管理投资策略、运行与订单。',
+  'nav.label': '投资页面',
+  'nav.chart': '图表',
+  'nav.strategy': '策略',
 
   'page.intro':
     '一笔投资从线索到交易要走完三个阶段。每个阶段都该有明确的产出物,'
@@ -700,8 +701,6 @@ export const DICT_ZH = {
   'trading.order.submitNote': '提交后会通知当前 Agent,并写入本 Run 的决策记录。',
   'trading.done': '完成。',
   'trading.unavailable': '交易客户端不可用。',
-  'chart.action.strategy': '策略',
-  'chart.action.watchlist': '自选',
 
   'trading.account.riskMode': '默认风控模式',
   'trading.run.riskRuleId': '风控模式',

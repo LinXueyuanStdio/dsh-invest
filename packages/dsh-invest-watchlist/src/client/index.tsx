@@ -1,37 +1,35 @@
 /**
- * 浏览器半入口:右侧栏「自选」tab、`watchlist:table` 窗口、语言/偏好/命令/快捷键。
+ * 浏览器半入口:核心「投资」tab 里的自选一级页面、`watchlist:table` 窗口、
+ * 语言/偏好/命令/快捷键。
+ *
+ * ## 一级页面，不是独立 tab
+ *
+ * 自选页通过 `ctx.invest.nav.register` 挂进核心的导航组（与宿主
+ * `sidebar.panellist` 同形：插件只加一项，不拥有导航条）。所以本包**不再注册**
+ * 右侧栏 tab：三个一级页面（图表/自选/策略）住在同一个投资 tab 里。
  *
  * ## 静态 inject 只有 `slots`
  *
- * 与核心同一条判据:`slots` 是外壳核心服务,任何部署都有;`sidebarRightTabs`、
- * `locale`、`configForms`、`invest`、`commands`、`shortcuts`、`notifications`
- * 都可能晚到或不存在,一律动态注入 + 形状再证。缺了只降级。
- *
- * ## 两阶段注册
- *
- * 1. `sidebarRightTabs.register({ id, kind, title, guide })` —— 类型声明;
- * 2. `slots.inject('sidebar.right.pane.tab', ...) → slots.register(...)` —— 正文。
- *
- * 外加 `sidebar.right.pane.tab.title` 席位画 chip 的图标与名字(类型注册里没有
- * `icon` 字段,那是 `guide` 条目的)。
+ * 与核心同一条判据:`slots` 是外壳核心服务,任何部署都有;`locale`、`configForms`、
+ * `invest`、`commands`、`shortcuts`、`notifications` 都可能晚到或不存在,一律
+ * 动态注入 + 形状再证。缺了只降级。
  *
  * @module dsh-invest-watchlist/client
  */
 
-import { createElement, useMemo, useSyncExternalStore, type ReactElement } from 'react';
+import { createElement, useSyncExternalStore, type ReactElement } from 'react';
 import { ListChecks } from 'lucide-react';
 import { createRoot } from 'react-dom/client';
 import type {
+  InvestNavPageProps,
   InvestScope,
   InvestWorkbenchServiceLike,
   WindowComponentProps,
 } from 'dsh-invest/client/service';
 import {
-  BODY_SLOT,
   NAMESPACE,
   SETTINGS_SLOT,
-  TITLE_SLOT,
-  WATCHLIST_TAB_ID,
+  WATCHLIST_NAV_ID,
   WATCHLIST_WINDOW_ID,
 } from './constants.ts';
 import { makeSettingsCard } from './components/settings-card.tsx';
@@ -44,13 +42,11 @@ import {
   commandUiOf,
   commandsOf,
   configFormsFaceOf,
-  entrySeated,
   investOf,
   layoutOf,
   localeFaceOf,
   notificationsOf,
   shortcutsOf,
-  sidebarTabsOf,
   slotsOf,
 } from './services.ts';
 import { createWatchlistSettings, type WatchlistSettingsStore } from './settings.ts';
@@ -59,10 +55,7 @@ import type {
   ClientCtx,
   CommandsLike,
   NotificationsLike,
-  SidebarRightTabsLike,
   SlotsLike,
-  SessionsSnapshotLike,
-  TabSessionProps,
 } from './types.ts';
 
 /** Cordis 插件名。 */
@@ -101,6 +94,16 @@ function createValueStore<T>(): ValueStore<T> {
 
 /** 已经注册过窗口类型的 invest 实例(HMR/重注入时不重复注册)。 */
 const windowOwners = new WeakSet<object>();
+
+/**
+ * 已经挂过本插件的**宿主**。
+ *
+ * 原来是读席位账本（`entrySeated`）判断的；自选不再占 tab 席位，所以换成拿
+ * `ctx.slots` 当键：同一页的第二次挂载共享同一个 slots 服务（runner 会为每次
+ * 注册分配新的 shadowing priority，席位账本去重不会触发），而不同页/不同宿主
+ * 替身各有自己的 slots 对象。effect 清理时删键，真实的卸载-重挂仍能再注册。
+ */
+const mountedHosts = new WeakSet<object>();
 
 /** 自选图标(行内 SVG,不依赖宿主图标包)。 */
 function watchlistIcon(size: number): ReactElement {
@@ -145,23 +148,24 @@ export function apply(ctx: ClientCtx): void {
   ensureStyles();
   const slots: SlotsLike | undefined = slotsOf(ctx);
   if (slots === undefined) {
-    console.warn('[dsh-invest-watchlist] slots 形状不符,自选 tab 未注册。');
+    console.warn('[dsh-invest-watchlist] slots 形状不符,自选页面未注册。');
     return;
   }
-  if (entrySeated(ctx, BODY_SLOT, WATCHLIST_TAB_ID)) {
+  if (mountedHosts.has(slots)) {
     console.info('[dsh-invest-watchlist] 本页已挂载过本插件,跳过重复注册。');
     return;
   }
   if (typeof ctx.inject !== 'function') {
-    console.warn('[dsh-invest-watchlist] ctx.inject 不可用,自选 tab 未注册。');
+    console.warn('[dsh-invest-watchlist] ctx.inject 不可用,自选页面未注册。');
     return;
   }
+  mountedHosts.add(slots);
+  ctx.effect(() => () => { mountedHosts.delete(slots); }, 'dsh-invest-watchlist: mount guard');
 
   const localeSource = createLocaleSource();
   const settings: WatchlistSettingsStore = createWatchlistSettings();
   const investHolder = createValueStore<InvestWorkbenchServiceLike>();
   const notificationsHolder = createValueStore<NotificationsLike>();
-  const tabsHolder = createValueStore<SidebarRightTabsLike>();
   const layoutHolder = createValueStore<{ openRightbar(track: boolean, fullscreen: boolean): void }>();
 
   const t = (key: string, params?: Record<string, string | number>): string =>
@@ -176,40 +180,89 @@ export function apply(ctx: ClientCtx): void {
   };
 
   /**
-   * 打开 tab(降级路径)。
+   * 打开自选页(降级路径)。
    *
    * 必须先展开右侧栏:sidebar-right 的 `openTab` 只作用于**已 adopt 的会话**,
    * 而会话是在展开时 adopt 的。顺序反了的表现是「命令执行了,面板没出现」。
+   * 导航组本身也走 `shell.navigate`(同样要求 tab 已在前台)。
    */
   const openTab = (): void => {
+    const invest = investHolder.getSnapshot();
+    if (invest === undefined || !invest.features.includes('nav')) return;
     try {
       layoutHolder.getSnapshot()?.openRightbar(true, false);
     } catch {
-      /* 布局服务缺席:继续尝试直接开 tab */
+      /* 布局服务缺席:继续尝试切页 */
     }
-    const tabs = tabsHolder.getSnapshot();
     /*
      * 展开右侧栏是 React 状态更新;`openTab` 在 adopt 之前调用会被静默丢弃。
-     * 50ms 足够一次提交,又短到用户感知不到。拿不到 tabs 时不排这个定时器。
+     * 50ms 足够一次提交,又短到用户感知不到。
      */
-    if (tabs !== undefined) {
-      setTimeout(() => {
-        try {
-          tabs.openTab?.(WATCHLIST_TAB_ID);
-        } catch {
-          /* 宿主没有 openTab:只是少一个入口 */
-        }
-      }, 50);
-    }
+    setTimeout(() => {
+      try {
+        invest.nav.show(WATCHLIST_NAV_ID);
+      } catch {
+        /* 宿主没有导航组:只是少一个入口 */
+      }
+    }, 50);
   };
 
   /**
-   * 命令/快捷键的入口:优先开**工作台窗口**,没有窗口能力才退回 tab。
+   * 自选一级页面。
+   *
+   * 会话/工作区由核心的页面壳随渲染传下来(它在 tab 根里已经解析过这两样),
+   * 这里不再自己读 `useSession`/`useSessions` —— 少一条会漏的时序,也不会
+   * 因为页面从 tab 搬到导航组而丢掉 `x-dsh-invest-workspace`。
+   * @param props - 导航组宿主给的环境。
+   * @returns 自选主表。
+   */
+  function WatchlistPage(props: InvestNavPageProps): ReactElement {
+    const invest = useSyncExternalStore(
+      investHolder.subscribe,
+      investHolder.getSnapshot,
+      investHolder.getSnapshot,
+    );
+    const notifications = useSyncExternalStore(
+      notificationsHolder.subscribe,
+      notificationsHolder.getSnapshot,
+      notificationsHolder.getSnapshot,
+    );
+    const sessionId = props.sessionId;
+    /*
+     * 有会话 id 就是「这个会话的工作区」，即使 workspace 还没到：有会话却判成
+     * global 会把新标的写进全局自选，而表格读的是工作区那份 —— 看起来就像
+     * 「加了没反应」。只有连会话都没有时才按全局自选。
+     */
+    const scope: InvestScope = sessionId === undefined
+      ? { kind: 'global', workspaceId: null, sessionId: null }
+      : { kind: 'workspace', workspaceId: null, sessionId };
+    return createElement(WatchlistSurface, {
+      ctx,
+      scope,
+      visible: true,
+      localeSource,
+      settings,
+      ...(sessionId === undefined ? {} : { sessionId }),
+      // 请求带上它,Host 才能在会话服务给不出 cwd 时仍选中本工作区。
+      ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
+      ...(invest === undefined ? {} : { invest }),
+      onNotify: (message) => {
+        try {
+          notifications?.notify({ title: t('tab.title'), body: message, level: 'success' });
+        } catch {
+          /* 可选面 */
+        }
+      },
+    });
+  }
+
+  /**
+   * 命令/快捷键的入口:优先开**工作台窗口**,没有窗口能力才退回投资 tab 的自选页。
    *
    * 新页面里右侧栏还没有 adopt 会话,`openTab` 会被宿主静默丢弃 —— 命令看起来
    * 什么也没打开。工作台窗口是全局的(product surface),不依赖会话;核心支持
    * `windowType` 时它才是可靠入口。窗口打开失败(铺层缺席/类型没注册)时仍退回
-   * tab,不让一个入口彻底失效。
+   * 导航组,不让一个入口彻底失效。
    */
   const openWatchlist = (): void => {
     const invest = investHolder.getSnapshot();
@@ -221,7 +274,7 @@ export function apply(ctx: ClientCtx): void {
         );
         return;
       } catch {
-        /* 窗口层不可用:退回 tab */
+        /* 窗口层不可用:退回导航组 */
       }
     }
     openTab();
@@ -281,7 +334,7 @@ export function apply(ctx: ClientCtx): void {
     };
   });
 
-  // 命令与快捷键:缺了 tab 与主表照常工作。
+  // 命令与快捷键:缺了页面与主表照常工作。
   /*
    * `/watchlist`:真正的输入框命令注册表是 `commandUi`(不是 host 的 `commands`,
    * 后者管人类命令的执行与结果文本)。保留 `commands` 那条是给旧部署的降级 ——
@@ -466,6 +519,25 @@ export function apply(ctx: ClientCtx): void {
     } else {
       console.warn('[dsh-invest-watchlist] 核心没有 watchlist 能力面:主表只用内建列。');
     }
+    /*
+     * 一级页面：往核心的导航组里加「自选」。核心不认识本插件，所以页面由**这里**
+     * 注册；核心只负责把按钮排进左侧/底部导航条并切页。
+     */
+    if (invest.features.includes('nav')) {
+      try {
+        disposers.push(invest.nav.register({
+          id: WATCHLIST_NAV_ID,
+          order: 20,
+          title: () => t('nav.title'),
+          icon: (size) => watchlistIcon(size),
+          component: WatchlistPage,
+        }));
+      } catch (error) {
+        console.warn(`[dsh-invest-watchlist] 自选页面注册被拒:${String(error)}`);
+      }
+    } else {
+      console.warn('[dsh-invest-watchlist] 核心没有 nav 能力面:自选页挂不进导航组。');
+    }
     return () => {
       if (investHolder.getSnapshot() === invest) investHolder.set(undefined);
       for (const dispose of disposers.reverse()) {
@@ -478,99 +550,6 @@ export function apply(ctx: ClientCtx): void {
     };
   });
 
-  // 右侧栏 tab:类型 + 正文 + 标题,三处都包 ctx.effect。
-  ctx.inject(['sidebarRightTabs'], (injected) => {
-    const tabs = sidebarTabsOf(injected.get('sidebarRightTabs'));
-    if (tabs === undefined) {
-      console.warn('[dsh-invest-watchlist] sidebarRightTabs 形状不符,tab 未注册。');
-      return;
-    }
-    if (entrySeated(ctx, BODY_SLOT, WATCHLIST_TAB_ID)) return;
-    tabsHolder.set(tabs);
-
-    const disposeType = tabs.register({
-      id: WATCHLIST_TAB_ID,
-      kind: WATCHLIST_TAB_ID,
-      priority: 'extension',
-      title: () => t('tab.title'),
-      guide: [{
-        order: 70,
-        title: () => t('tab.guide'),
-        description: () => t('tab.guideDescription'),
-        icon: (props: { size?: number }) => watchlistIcon(props?.size ?? 16),
-      }],
-    });
-
-    /** tab 正文:会话作用域 + 当前 invest/通知。 */
-    function TabBody(props?: TabSessionProps): ReactElement {
-      const invest = useSyncExternalStore(
-        investHolder.subscribe,
-        investHolder.getSnapshot,
-        investHolder.getSnapshot,
-      );
-      const notifications = useSyncExternalStore(
-        notificationsHolder.subscribe,
-        notificationsHolder.getSnapshot,
-        notificationsHolder.getSnapshot,
-      );
-      const fromHook = typeof props?.useSession === 'function'
-        ? props.useSession((snapshot) => snapshot.sessionId)
-        : undefined;
-      const sessionId = typeof props?.sessionId === 'string'
-        ? props.sessionId
-        : typeof fromHook === 'string' ? fromHook : undefined;
-      /*
-       * 工作区只能从**会话列表**读: `useSession` 的 snapshot 是客户端会话对象,
-       * 没有 `session.header`。读不到时只带会话头,Host 会按会话 id 解析(有时能成)。
-       * 选择器按 sessionId 缓存 identity,宿主把它当订阅键。
-       */
-      const workspaceSelector = useMemo(
-        () => (snapshot: SessionsSnapshotLike) =>
-          sessionId === undefined ? undefined : snapshot.byId?.[sessionId]?.cwd,
-        [sessionId],
-      );
-      const listed = typeof props?.useSessions === 'function'
-        ? props.useSessions(workspaceSelector)
-        : undefined;
-      const workspace = typeof listed === 'string' && listed.trim() !== '' ? listed : undefined;
-      const scope: InvestScope = { kind: 'session', workspaceId: null, sessionId: sessionId ?? null };
-      return createElement(WatchlistSurface, {
-        ctx,
-        scope,
-        visible: true,
-        localeSource,
-        settings,
-        ...(sessionId === undefined ? {} : { sessionId }),
-        ...(workspace === undefined ? {} : { workspace }),
-        ...(invest === undefined ? {} : { invest }),
-        onNotify: (message) => {
-          try {
-            notifications?.notify({ title: t('tab.title'), body: message, level: 'success' });
-          } catch {
-            /* 可选面 */
-          }
-        },
-      });
-    }
-
-    const disposeBody = slots.inject(BODY_SLOT, () => slots.register(
-      { name: BODY_SLOT, key: WATCHLIST_TAB_ID, locale: NAMESPACE },
-      TabBody,
-    ));
-    const disposeTitle = slots.inject(TITLE_SLOT, () => slots.register(
-      { name: TITLE_SLOT, key: WATCHLIST_TAB_ID },
-      () => createElement('span', {
-        className: 'dsh-invest-watchlist-tab-title',
-        style: { color: 'var(--dsw-alias-label-tertiary)', display: 'flex', flex: 'none', gap: '6px' },
-      }, watchlistIcon(16), t('tab.title')),
-    ));
-    return () => {
-      if (tabsHolder.getSnapshot() === tabs) tabsHolder.set(undefined);
-      disposeTitle();
-      disposeBody();
-      disposeType();
-    };
-  });
 }
 
 export type { WindowComponentProps };

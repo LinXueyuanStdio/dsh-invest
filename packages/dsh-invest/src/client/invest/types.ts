@@ -16,6 +16,7 @@ import type { InstrumentId } from '../../shared/market/ids.ts';
 import type { AsOf, Resolution } from '../../shared/market/time.ts';
 import type { PanelRequest, SeriesRequest } from '../../shared/market/series.ts';
 import type { ClientCtx } from '../types.ts';
+import type { InvestNavRegistry } from './nav.ts';
 import type { InvestScope, InvestScopeKind } from './scope.ts';
 import type { WatchlistRegistry } from './watchlist.ts';
 
@@ -261,6 +262,13 @@ export interface InvestWorkbenchServiceLike {
    * 所以第三方插件不需要(也不允许)拥有第二份自选数据。
    */
   readonly watchlist: WatchlistRegistry;
+  /**
+   * 一级页面注册面：往左侧/底部导航组里加一个按钮 + 一个页面。
+   *
+   * 形状照宿主的 `sidebar.panellist`（列表 + 点击切 main 页），见 `./nav.ts`。
+   * 自选页由 `dsh-invest-watchlist` 注册；图表/策略由核心自己注册。
+   */
+  readonly nav: InvestNavRegistry;
   /** 注册一种窗口。 */
   registerWindowType(descriptor: WindowTypeDescriptor): () => void;
   /** 注册一种 widget。 */

@@ -7,6 +7,13 @@
 
 ### Added
 
+- **一级导航组（图表 / 自选 / 策略）**：投资 tab 里新增常驻导航，页面从「一个页面
+  一个 tab」改为「一个投资 tab + 三个一级页面」，点导航即切页，不再开出第二个
+  DSH tab。宽面板（>720px，含全屏侧栏）固定在左上角、竖排、图标在上文字在下；
+  窄面板与矮面板（手机横屏）翻成底部横排、每项均分宽度。布局跟随面板自身尺寸，
+  不用视口断点。导航组通过新增的 `ctx.invest.nav` 注册面开放给插件：条目带
+  `{ id, title, icon, order, component }`，`id` 同时是 `ui.ensure` 的路径；
+  自选页由 `dsh-invest-watchlist` 注册，核心注册图表与策略。
 - **图表页适配手机**：Vela 改用 `layoutMode: 'auto'` —— 容器 <640px 或粗指针
   <920px 时切成 mobile chrome（底栏替代 topbar、选择器全屏、菜单变 bottom
   drawer），布局/回放入口留在底栏，截图/面板/样式收进「更多」。图表标签条在
@@ -24,9 +31,6 @@
   （同一交易所的 spot/usdm 不互相覆盖），只读实例完全跳过。旧 `sync.ts` 下线时把唯一的
   `instrument.json` / 索引写入口一起带走了，新湖的 `/lake/markets` 因此一直是 0 个标的。
   `/lake/markets` 在索引里没有该市场时改问上游一次（只读兜底），不再把整个市场藏起来。
-- **图表标签页右上角新增「自选」入口**，与「策略」「设置」并排；自选与策略带文字标签，
-  设置保持纯图标。两个带标签的按钮都通过 `openTab` 打开（已打开则前移到）对应的右侧栏
-  tab，不切换当前图表页。
 - **图表恢复 Vela 的时段/日历/能力/图标**（方案 A：补宿主契约，不恢复浏览器直连）：
   `Venue` 可声明 `clock`（时区 + 多段时段 + 假期）、`clockOf(ticker)`（多市场源，如长桥）、
   `symbolIcon`（`{ticker}` / `{base}` 模板）、`requiresApiKey`、`capabilitiesFor(ticker)`。

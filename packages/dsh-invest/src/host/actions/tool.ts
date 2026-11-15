@@ -466,7 +466,7 @@ export function registerInvestActionTool(
           properties: {
             auto_open_path: {
               type: 'string',
-              description: '仅 list_actions:把面板停在哪个页面(strategy = 投资策略 tab);缺省 = 打开面板即可',
+              description: '仅 list_actions:把面板停在哪个页面(chart = 图表, watchlist = 自选, strategy = 策略;插件页用自己的 id);缺省 = 打开面板即可',
             },
             query: {
               type: 'string',

@@ -47,7 +47,7 @@ DSH_E2E_PATH=e2e/download-historical-data node scripts/e2e.mjs
 
 | ID | 故事 | 用户轨迹（点击级） | 关键断言 / 磁盘证据 | 截图 |
 |---|---|---|---|---|
-| S0 | 从投资策略进入下载页，再回来 | 打开「投资策略」→ 点右上「下载历史数据」→ 点「返回」→ 再点一次 → 从策略详情/Run 页再进一次 | 页面标题「历史数据下载」；四个 tab；返回回到策略页且焦点回到入口按钮；从详情/Run 进入不被死按钮挡住；`downloads-readonly` 只在只读时出现 | `s0-entry.png`、`s0-back.png`、`s0-from-run.png` |
+| S0 | 从投资策略进入下载页，再回来 | 投资 tab → 导航「策略」→ 点右上「下载历史数据」→ 点「返回」→ 再点一次 → 从策略详情/Run 页再进一次 | 页面标题「历史数据下载」；四个 tab；返回回到策略页且焦点回到入口按钮；从详情/Run 进入不被死按钮挡住；`downloads-readonly` 只在只读时出现 | `s0-entry.png`、`s0-back.png`、`s0-from-run.png` |
 | S1 | 空态与「下载最近 90 天」模板 | 空湖进入任务 tab → 点空态 CTA → 表单预填 90 天/1d → 改市场 → 改 7 天/1h → 只选 BTCUSDT → 开始下载 | 空态文案与 CTA 可见；CTA 只打开表单、不直接写；表单市场、周期、起点预填正确；提交后出现 `data-task-id` 卡；`intents.json` 多一条 `target.kind='range'` | `s1-empty.png`、`s1-prefilled.png`、`s1-created.png` |
 | S2 | 静态下载完整表单 | 「新建下载」→ 市场下拉选 `binance/usdm` → 周期多选（全选/清空/单勾）→ 起点 7/30/90/自定义（日期弹窗选一天、取消保留原起点）→ 结束日期（仅静态）→ 标的「全部」→ 动作「静态区间」→ 提交 | 6 个校验分支逐条触发：无周期/无起点/无结束/结束早于起点/rank≤0/指定标的为空；`static` 显示结束日期，`latest/follow` 不显示也不提交 `to`；提交 202 后卡出现、状态从 queued/running 到 done | `s2-form.png`、`s2-date.png`、`s2-validation.png`、`s2-done.png` |
 | S3 | 下载到最新 / 订阅 | 同一表单切「下载到最新」提交；再切「订阅跟随」提交；周周期只选 1d 的订阅再建一条 | latest 卡最终 `done` 且没有结束日期；follow 卡 `live`（或 backfilling→live），刷新后仍是 live；`intents.json` 的 `target.kind` 分别为 `latest`/`follow`；订阅不会被误标 done | `s3-latest.png`、`s3-follow.png`、`s3-reload.png` |
@@ -86,7 +86,7 @@ DSH_E2E_PATH=e2e/download-historical-data node scripts/e2e.mjs
 
 | 文件 | 覆盖故事 | 说明 |
 |---|---|---|
-| `helpers.ts` | — | 打开投资策略 tab、进下载页、读临时湖、`page.route` 注入只读/错误/大列表、截图命名 |
+| `helpers.ts` | — | 进入策略页、进下载页、读临时湖、`page.route` 注入只读/错误/大列表、截图命名 |
 | `01-entry.spec.ts` | S0 | 入口/返回/焦点/四 tab/策略详情与 Run 入口 |
 | `02-create-static.spec.ts` | S1/S2 | 空态、模板、静态表单、日期弹窗、校验、任务卡出现到 done |
 | `03-inspect.spec.ts` | S6/S7/S8/S10 | 详情/删除、覆盖弹窗、市场、存储、刷新、磁盘无旁文件 |
