@@ -7,6 +7,16 @@
 
 ### Added
 
+- **Vela 升级到 0.10.8,图表界面跟随宿主语言**：`@luxalgo/vela` 从 0.8.4 升到
+  0.10.8（组件套件拆成它自带的 `@luxalgo/vela-ui` 0.4.2）。Vela 从 0.9 起把菜单、
+  设置对话框、内置指标、画线工具、图例、范围条、日期与无障碍文案都做成语言包；
+  本插件现在把宿主的语言 id 映射成 `zh-Hans` / `en` 传给 workspace 的 `locale`，
+  并在宿主切语言时调 `setLocale()` 原地重绘（不重建图、不重跑指标、保留缩放与
+  画线）。Vela 需要简体中文包，所以首次建图前用 `registerLocale()` 注册
+  `@luxalgo/vela/locales/zh-Hans`。我们交给 Vela chrome 长期持有的文案（顶栏
+  动作、侧栏标题、图例动作）改用 `msg()` + 自定义中文消息包，换语言时由 Vela
+  自己重渲染；面板内部在打开时求值的文案仍走现有的双语 `copy()`，重新打开即
+  新语言。主图、标的详情 K 线、Run 页权益曲线三个 Vela 入口都接同一条语言面。
 - **标的详情页中间接入 Vela K 线**：详情页新增 15m / 1h / 4h / 日 / 周周期条与
   Vela 蜡烛图（含成交量）。bars 由宿主 `/router/history`（或插件直连 provider）按
   `venue:ticker` 取 240 根，以离线 `data` 建静态图；Vela 仍在第一次真的画图时才
@@ -14,6 +24,10 @@
   只换主题不重建。周期条右侧接入 Vela 的原生指标目录（SMA/EMA/BOLL/RSI/MACD…，
   默认带一条 MA20）与图表设置对话框（Canvas / Scales and lines / Symbol）；
   设置对话框挂在带 Vela 主题变量的 fixed 宿主上，窄屏走 mobile 全屏呈现。
+- **详情 K 线背景与轴槽对齐**：主题底色同时写进 Vela 的 `layout.background`
+  （Canvas → Background），右轴/底部时间轴与网格共用同一底色；Canvas margins
+  从默认 10%/10 根缩到 2%/2 根，网格铺到轴边；分栏拖动/整页切换用
+  `chart.resize()` 重新量画布，避免右边/底部停在旧尺寸。
 - **详情 K 线实时化并复用图表实例**：K 线通过一个 Vela `DataProvider` 接数据：
   历史走宿主 bars 接口，形成中的 bar 走页面唯一的 `sharedMarketStream`（Router
   那条 WebSocket，与图表页同一条连接）。切标的/周期只 `setMarket`，不再销毁重建

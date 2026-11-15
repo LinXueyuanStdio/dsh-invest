@@ -54,8 +54,20 @@ test.describe('US-14 标的详情主从布局', () => {
     // 深色主题:K 线根背景必须跟着换,不能是白底(右轴/底部同色)。
     await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', ''); });
     await page.waitForTimeout(700);
-    const chartBackground = await chart.evaluate((el) => getComputedStyle(el.firstElementChild as HTMLElement).backgroundColor);
-    expect(chartBackground).not.toBe('rgb(255, 255, 255)');
+    const geometry = await chart.evaluate((el) => {
+      const root = el.firstElementChild as HTMLElement;
+      const stage = el.closest('.dsh-invest-instrument-chart-stage') as HTMLElement;
+      const box = (node: HTMLElement) => {
+        const rect = node.getBoundingClientRect();
+        return { width: rect.width, height: rect.height, background: getComputedStyle(node).backgroundColor };
+      };
+      return { root: box(root), stage: box(stage) };
+    });
+    // Vela 根自己铺满 stage(右轴、底部时间轴都在里面),stage 只做透明容器。
+    expect(geometry.root.width).toBeCloseTo(geometry.stage.width, 0);
+    expect(geometry.root.height).toBeCloseTo(geometry.stage.height, 0);
+    expect(geometry.root.background).not.toBe('rgb(255, 255, 255)');
+    expect(geometry.stage.background).toBe('rgba(0, 0, 0, 0)');
     await page.screenshot({ path: testInfo.outputPath('us14-dark-chart.png'), fullPage: true });
     await page.evaluate(() => { document.body.removeAttribute('data-ds-dark-theme'); });
   });
@@ -159,4 +171,21 @@ test.describe('US-14 标的详情主从布局', () => {
     await page.getByTestId('instrument-detail-back').last().click();
     await expect(page.locator('tbody tr').first()).toBeVisible({ timeout: 15_000 });
   });
+});
+
+test('深色首帧：页面在图表创建前就是深色时，K 线不会先画成白底', async ({ page }, testInfo) => {
+  await openWatchlist(page);
+  // 模拟桌面壳:主题先落到 body,详情页/图表随后才创建。
+  await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', ''); });
+  await resetWatchlist(page);
+  await addSymbol(page, 'BTCUSDT');
+  const chart = page.getByTestId('instrument-detail-chart').last();
+  await expect(chart).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
+  const backgrounds = await chart.evaluate((el) => ({
+    root: getComputedStyle(el.firstElementChild as HTMLElement).backgroundColor,
+    stage: getComputedStyle(el.closest('.dsh-invest-instrument-chart-stage') as HTMLElement).backgroundColor,
+  }));
+  expect(backgrounds.root).not.toBe('rgb(255, 255, 255)');
+  expect(backgrounds.stage).toBe('rgba(0, 0, 0, 0)');
+  await page.screenshot({ path: testInfo.outputPath('us14-dark-first-paint.png'), fullPage: true });
 });
