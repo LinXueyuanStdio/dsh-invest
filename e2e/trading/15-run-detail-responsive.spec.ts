@@ -51,6 +51,9 @@ test.describe('US-13 Run 详情版式与响应式', () => {
 
     const runPage = page.locator('.dsh-invest-run-page');
     await expect(runPage).toBeVisible({ timeout: 15_000 });
+    // 身份卡右上角只有停止/开始;对账不再常驻(它只在 unknown 订单的告警里出现)。
+    await expect(runPage.getByTestId('run-reconcile')).toHaveCount(0);
+    await expect(runPage.getByTestId('run-stop')).toBeVisible();
 
     // 账户市值曲线:host 采样 + Vela 渲染;不是一张空白卡片。
     const equity = runPage.getByTestId('run-equity');
