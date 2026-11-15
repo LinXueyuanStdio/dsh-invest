@@ -213,6 +213,12 @@ interface FetchOptions {
   readonly failSourcesOnce?: boolean;
   /** `/data/:venue/symbols` 的目录;缺省给一个只有两个 crypto 标的的源。 */
   readonly symbolsByVenue?: Readonly<Record<string, ReadonlyArray<{ ticker: string; market?: string; description?: string }>>>;
+  /** 打开宿主的目录索引路径;给了才模拟 `/catalog/*` 三条路由。 */
+  readonly catalog?: {
+    readonly status?: unknown;
+    readonly warm?: unknown;
+    readonly search?: (q: string) => unknown;
+  };
 }
 
 /** `/sources` 的默认替身:资产/市场类别来自投影,不是客户端常量。 */
@@ -254,6 +260,42 @@ function makeFetch(initial: WatchlistDocument = baseDocument(), options: FetchOp
         return { ok: false, status: 500, json: async () => ({ code: 'sources-failed', message: '源列表读取失败' }) };
       }
       return { ok: true, status: 200, json: async () => ({ sources: options.sources ?? DEFAULT_SOURCES }) };
+    }
+    if (options.catalog !== undefined && method === 'GET' && url.includes('/dsh-invest/catalog/status')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => options.catalog!.status ?? {
+          ok: true,
+          index: { available: true, rows: 2, venues: [{ venue: 'binance', rows: 1, fetchedAt: 1 }] },
+          warming: { running: false, total: 0, done: 0, failed: 0, pending: 0, active: 0 },
+        },
+      };
+    }
+    if (options.catalog !== undefined && method === 'GET' && url.includes('/dsh-invest/catalog/search')) {
+      const q = new URL(url, 'http://x').searchParams.get('q') ?? '';
+      return {
+        ok: true,
+        status: 200,
+        json: async () => options.catalog!.search?.(q) ?? {
+          ok: true, q, limit: 800, total: 2,
+          rows: [
+            { venue: 'binance', market: 'spot', ticker: 'BTCUSDT', description: 'BTC / USDT', base: 'BTC', quote: 'USDT' },
+            { venue: 'coinbase', market: 'spot', ticker: 'BTC/USDT', description: 'BTC / USDT', base: 'BTC', quote: 'USDT' },
+          ],
+          warming: { running: false, total: 0, done: 0, failed: 0, pending: 0, active: 0 },
+        },
+      };
+    }
+    if (options.catalog !== undefined && method === 'POST' && url.includes('/dsh-invest/catalog/warm')) {
+      return {
+        ok: true,
+        status: 202,
+        json: async () => ({
+          ok: true,
+          warming: options.catalog!.warm ?? { running: true, total: 2, done: 0, failed: 0, pending: 2, active: 0 },
+        }),
+      };
     }
     if (method === 'GET' && /\/dsh-invest\/data\/([^/]+)\/symbols/.test(url)) {
       const venue = /\/dsh-invest\/data\/([^/]+)\/symbols/.exec(url)?.[1] ?? '';
@@ -2483,6 +2525,84 @@ describe('批量加入', () => {
         items: [{ instrumentId: 'binance:BTCUSDT', provider: 'binance', market: 'spot', groupId: 'g1' }],
       }],
     });
+    view.unmount();
+  });
+
+  it('有目录索引时:一条 search 出结果,不再逐源 /symbols;warm 先只排主源', async () => {
+    const fake = makeFetch(baseDocument(), {
+      sources: [
+        { id: 'coinbase', label: { zh: 'Coinbase', en: 'Coinbase' }, assetClass: 'crypto', marketType: 'spot', order: 1, venue: ENUMERABLE },
+        { id: 'binance', label: { zh: '币安', en: 'Binance' }, assetClass: 'crypto', marketType: 'spot', order: 0, venue: ENUMERABLE },
+        { id: 'tencent', label: { zh: 'A股', en: 'A-shares' }, assetClass: 'equity', marketType: 'spot', order: 10, venue: ENUMERABLE },
+      ],
+      catalog: {
+        search: (q) => ({
+          ok: true, q, limit: 800, total: 2,
+          rows: [
+            { venue: 'binance', market: 'spot', ticker: 'BTCUSDT', description: 'BTC / USDT', base: 'BTC', quote: 'USDT' },
+            { venue: 'coinbase', market: 'spot', ticker: 'BTC/USDT', description: 'BTC / USDT', base: 'BTC', quote: 'USDT' },
+          ],
+          warming: { running: false, total: 3, done: 3, failed: 0, pending: 0, active: 0 },
+        }),
+      },
+    });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'batch-add-button'));
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 800); }); });
+    const urls = fake.calls.map((call) => call.url);
+    expect(urls.some((url) => url.includes('/dsh-invest/data/binance/symbols'))).toBe(false);
+    expect(urls.some((url) => url.includes('/dsh-invest/data/coinbase/symbols'))).toBe(false);
+    expect(urls.some((url) => url.includes('/dsh-invest/catalog/search'))).toBe(true);
+    const warm = fake.calls.find((call) => call.method === 'POST' && call.url.includes('/catalog/warm'));
+    expect(warm?.url).toBe('/dsh-invest/catalog/warm?venues=binance%2Ccoinbase%2Ctencent');
+    const rows = [...document.querySelectorAll('.dsh-invest-watchlist-add-row')];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.textContent).toContain('Binance');
+    await click(rows[0]?.querySelector('input[type="checkbox"]'));
+    await click(document.querySelector('[data-testid="batch-submit"]'));
+    await flush(async () => { await Promise.resolve(); });
+    const put = fake.calls.find((call) => call.method === 'PUT');
+    expect(put?.body).toMatchObject({
+      ops: [{ kind: 'add', items: [{ instrumentId: 'binance:BTCUSDT', provider: 'binance', market: 'spot', groupId: 'g1' }] }],
+    });
+    view.unmount();
+  });
+
+  it('索引模式:首屏只预热主源,输入完整代码后才补长尾源', async () => {
+    const sources = Array.from({ length: 21 }, (_, index) => ({
+      id: `s${String(index).padStart(2, '0')}`,
+      label: { zh: `源${index}`, en: `Source ${index}` },
+      assetClass: 'crypto',
+      marketType: 'spot',
+      order: index,
+      venue: ENUMERABLE,
+    }));
+    const fake = makeFetch(baseDocument(), {
+      sources,
+      catalog: {
+        warm: { running: false, total: 0, done: 0, failed: 0, pending: 0, active: 0 },
+        search: (q) => ({
+          ok: true, q, limit: 800, total: 1,
+          rows: [{ venue: 's00', market: 'spot', ticker: 'BTCUSDT', description: 'BTC / USDT', base: 'BTC', quote: 'USDT' }],
+          warming: { running: false, total: 0, done: 0, failed: 0, pending: 0, active: 0 },
+        }),
+      },
+    });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'batch-add-button'));
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 500); }); });
+    const before = fake.calls.filter((call) => call.method === 'POST' && call.url.includes('/catalog/warm'));
+    expect(before).toHaveLength(1);
+    expect(before[0]?.url).not.toContain('s20');
+    expect(before[0]?.url.split('venues=')[1]?.split('%2C')).toHaveLength(20);
+
+    await typeInto(document.querySelector('[data-testid="batch-input"]')!, 'BTCUSDT');
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 500); }); });
+    const after = fake.calls.filter((call) => call.method === 'POST' && call.url.includes('/catalog/warm'));
+    expect(after).toHaveLength(2);
+    expect(after[1]?.url).toContain('s20');
     view.unmount();
   });
 

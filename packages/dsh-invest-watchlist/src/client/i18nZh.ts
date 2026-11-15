@@ -149,6 +149,8 @@ export const DICT_ZH = {
   'add.manualUnknownVenue': '没有这个交易所：{venue}。只接受数据源声明的 id 或别名。',
   'add.manualNoGroup': '没有目标分组，请从分组里点 + 打开',
   'add.manualFailed': '加入失败',
+  'add.indexing': '索引中 {done}/{total}',
+  'add.indexingLongTail': '后台补充长尾源…',
   'add.results': '{n} 个结果',
   'add.favourites': '自选',
   'add.tabAll': '全部',

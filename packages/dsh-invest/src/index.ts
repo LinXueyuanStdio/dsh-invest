@@ -57,6 +57,9 @@ import type { CommitResult, DocumentStore, LoadResult } from './host/document/in
 import { createIndicatorEngineRegistry } from './shared/indicator/registry.ts';
 import type { FeedErrorCode, HostFeed } from './host/feed/index.ts';
 import { handleBarsRoute } from './host/feed/route.ts';
+import { createCatalogIndex } from './host/catalog/index.ts';
+import { createCatalogWarmer } from './host/catalog/warm.ts';
+import { handleCatalogRoute, type CatalogRouteDeps } from './host/catalog/routes.ts';
 import { trafficTotal } from './host/feed/meter.ts';
 import { createInvestDirectory, type InvestDirectory } from './host/invest/directory.ts';
 import { provideInvest } from './host/invest/index.ts';
@@ -711,6 +714,13 @@ export interface InvestHandlerExtras {
    * 同步对象形态保留给既有调用方(测试、简化部署),两种都只用一次分派。
    */
   feed?: HostFeed | ((hints: WorkspaceHints) => HostFeed | Promise<HostFeed>);
+  /**
+   * 标的目录索引与预热器（`/catalog/*`）。
+   *
+   * 缺席时三条 catalog 路由不注册；自选弹窗按旧路径逐源加载。索引是缓存，
+   * 与 `feed` 一样按请求的工作区线索取（预热用的是该工作区的行情面）。
+   */
+  catalog?: (hints: WorkspaceHints) => CatalogRouteDeps | undefined | Promise<CatalogRouteDeps | undefined>;
   /**
    * 设置存储的按工作区懒获取(与 documents 同一条纪律:apply 期间不碰磁盘)。
    * 缺席时 `/settings` 回 503,而不是 404 —— 「这个部署没接上」与「没这条路由」
@@ -1534,6 +1544,21 @@ export function createInvestHandler(
       if (await handleRouterRoute({ ...req, url: relative }, res, router)) return;
     }
 
+    if (extras?.catalog !== undefined && (route === '/catalog' || route.startsWith('/catalog/'))) {
+      let catalog: CatalogRouteDeps | undefined;
+      try {
+        catalog = await extras.catalog(sessionHintOf(req));
+      } catch (error) {
+        sendError(res, route, 502, 'upstream-error', `目录索引不可用:${describeError(error)}`);
+        return;
+      }
+      if (catalog === undefined) {
+        sendError(res, route, 503, 'unavailable', '这个部署没有接标的目录索引。');
+        return;
+      }
+      if (await handleCatalogRoute(req, res, route, catalog)) return;
+    }
+
     if (extras?.feed !== undefined && route.startsWith('/data/')) {
       let feed: HostFeed;
       try {
@@ -1976,6 +2001,9 @@ export function createInvestHandler(
           `GET ${ROUTE_PREFIX}/update-check`,
           `GET ${ROUTE_PREFIX}/data/:venue/bars`,
           `GET ${ROUTE_PREFIX}/data/:venue/calendar`,
+          `GET ${ROUTE_PREFIX}/catalog/search`,
+          `GET ${ROUTE_PREFIX}/catalog/status`,
+          `POST ${ROUTE_PREFIX}/catalog/warm`,
           `GET ${ROUTE_PREFIX}/detail/:venue/:ticker/:section`,
           `GET ${ROUTE_PREFIX}/lake/status`,
           `GET ${ROUTE_PREFIX}/lake/venues`,
@@ -2903,6 +2931,23 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       stats: routerStats,
     }), feed);
   };
+  /*
+   * 标的目录索引:全局缓存(不是用户数据),懒开库。预热按请求的工作区取行情面,
+   * 但写进同一份索引 —— 目录是交易所的公开事实,不该每个工作区各存一遍。
+   */
+  const catalogIndex = createCatalogIndex({
+    file: join(homedir(), '.dsh', 'cache', 'dsh-invest', 'catalog.sqlite'),
+    warn: (message) => console.warn(message),
+  });
+  const catalogWarmer = createCatalogWarmer({
+    index: catalogIndex,
+    warn: (message) => console.warn(message),
+  });
+  const catalogFor = (hints: WorkspaceHints): CatalogRouteDeps => ({
+    index: catalogIndex,
+    warmer: catalogWarmer,
+    feed: () => routerFeedFor(hints),
+  });
   openHubSocket = async (url, opts) => {
     let proxy: ProxySettings = { enabled: false, url: '' };
     try {
@@ -3189,6 +3234,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           lake: async () => lakeRuntime.deps(),
         isCurrentEpoch: (epoch, sessionId) => channel.isCurrentEpoch(epoch, sessionId),
           feed: (hints) => runtime.feed(hints),
+          catalog: catalogFor,
           settings: (hints) => runtime.settings(hints),
           trading: tradingFor,
           exchanges: exchangesFor,
