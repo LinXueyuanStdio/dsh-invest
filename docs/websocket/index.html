@@ -1861,7 +1861,7 @@ book.start();</code></pre>
 
 <h3>19.5 旧路径怎么退</h3>
 <ul>
-  <li><code>/dsh-invest/market</code> 现有 WS 与 <code>/data/:venue/*</code> 保留一个版本周期：前者作为旧客户端的兼容载体，后者作为 unary 门面。</li>
+  <li><code>/dsh-invest/market</code> 已<strong>删除</strong>（路由与帧协议都不存在）；<code>/data/:venue/*</code> 保留为 unary 门面。</li>
   <li>新客户端只认 <code>ctx.remote.investMarket.*</code>，不再知道路径、帧格式或 seq。</li>
   <li>动作通道 <code>/dsh-invest/ws</code> 不动 —— 它绑定「会话 + 活动页面」，与行情订阅不是一类东西。</li>
 </ul>
@@ -3296,7 +3296,6 @@ export interface TopicSpec {
     readonly key: string;
     readonly delivery: Delivery;
     readonly coalesceMs?: number;         // 只对 latest 有效
-    readonly idleGraceMs?: number;        // 1→0 后的宽限；ticker 5–10s，bars 30s
     readonly maxQueue?: number;           // journal 的 per-sink 上限
     readonly overflow?: 'reset' | 'disconnect';
 }
@@ -3333,7 +3332,7 @@ export interface BroadcastPool {
 async *ticker(spec: SeriesSpec, signal: AbortSignal): AsyncIterable&lt;TickerFrame&gt; {
     const queue = createAsyncQueue&lt;TickerFrame&gt;({ max: 1 });   // latest：只留一个待发值
     const handle = this.hub.subscribe(
-        { key: tickerKey(spec), delivery: 'latest', coalesceMs: 250, idleGraceMs: 30_000 },
+        { key: tickerKey(spec), delivery: 'latest', coalesceMs: 250 },
         {
             push: (frame) =&gt; queue.replace(frame),
             status: (state) =&gt; queue.push({ type: 'status', state }),
@@ -3391,7 +3390,7 @@ async *ticker(spec: SeriesSpec, signal: AbortSignal): AsyncIterable&lt;TickerFra
     <tr><td>最后一个页面关闭</td><td>逐个 close</td><td>宽限期内上游仍在；超时后 <code>stop()</code> 恰好一次</td></tr>
     <tr><td>上游断开</td><td>触发 socket error/close</td><td>所有 sink 收到 <code>down</code>；只起 1 条重连；重连后按集合重建</td></tr>
     <tr><td>慢消费者</td><td>sink 不消费/延迟消费</td><td>latest 只留 1 个待发值；journal 队列有界；不出现无界增长</td></tr>
-    <tr><td>形成中 vs 已收盘</td><td>连续推同一根，再推下一根</td><td>形成中可合并；已收盘一帧不丢；游标只前进一次</td></tr>
+    <tr><td>形成中 vs 已收盘</td><td>连续推同一根，再推下一根</td><td>形成中可合并；待发位里已收盘帧优先、不被随后形成中的帧覆盖；消费者长期不可写时连续多根收盘仍只保最后一根（位只有一个，内存有界）</td></tr>
     <tr><td>新订阅者加入</td><td>在上游已开时 attach</td><td>立刻拿 <code>last</code>/snapshot，不等下一帧</td></tr>
     <tr><td>不同 workspace / credential</td><td>两个 root；两个 credentialId</td><td>键不同，上游不共用；私有流绝不串号</td></tr>
     <tr><td>provider 回调抛错</td><td>channelOf/subscribe 抛</td><td>只丢这一帧/这一条，不断整条连接</td></tr>
@@ -3418,7 +3417,7 @@ async *ticker(spec: SeriesSpec, signal: AbortSignal): AsyncIterable&lt;TickerFra
   <p><b>1.</b> 一个上游连接只有固定数量的上游任务（读循环或按通道 watcher）；订阅者是 sink，不是 task。<br>
   <b>2.</b> 引用计数只数订阅，不数帧；1→0 是唯一的关闭信号，宽限期是它的延迟，不是替代。<br>
   <b>3.</b> 键里只放会改变数据的身份；页面/客户端/请求 id 永远不进键。<br>
-  <b>4.</b> latest 合并、journal 有界；慢消费者可以丢形成中的帧，绝不丢已收盘的帧。<br>
+  <b>4.</b> latest 合并、journal 有界；慢消费者可以丢形成中的帧，已收盘帧优先（不被形成中帧覆盖）。但待发位只有一个：消费者长期不可写时，连续多根收盘仍只能保住最后一根 —— 需要强一致的收盘动作请走 REST/湖，不要只依赖推送。<br>
   <b>5.</b> 重连是连接级的一次；重放订阅集，新订阅者拿 last/snapshot。</p>
 </div>
 

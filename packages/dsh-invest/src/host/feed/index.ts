@@ -151,11 +151,19 @@ export type FeedErrorCode = 'not-covered' | 'rate-limited' | 'upstream-error' | 
 /** 带失败码的错误。 */
 export class FeedError extends Error {
   readonly code: FeedErrorCode;
+  /**
+   * 这次失败已经由数据面（Router 的 `counted()`）计过数。
+   *
+   * 门面把 Router 的失败重抛成 `FeedError` 时它是 `true`：路由层再计一次会让
+   * `/health.errors` 把一次 404 答成两次。构造时的默认 `false` 表示「还没人计过」。
+   */
+  readonly counted: boolean;
 
-  constructor(code: FeedErrorCode, message: string) {
+  constructor(code: FeedErrorCode, message: string, options: { readonly counted?: boolean } = {}) {
     super(message);
     this.name = 'FeedError';
     this.code = code;
+    this.counted = options.counted === true;
   }
 }
 
@@ -530,7 +538,12 @@ export interface HostFeed {
    * 没有它（测试替身）时调用方自己退化为直接调用。
    */
   fly?<T>(key: string, work: () => Promise<T>): Flight<T>;
-  /** 账本快照（诊断用）。 */
+  /**
+   * 单飞账本快照。
+   *
+   * **当前没有生产消费者**（`/health` 的 `singleFlight` 由 Router 计数）。留着是
+   * 给测试与本地诊断的观察口；不要把它当成运维接口的承诺。
+   */
   flightStats?(): { readonly inflight: number; readonly joined: number; readonly completed: number };
   /** 读一段序列。失败以 `FeedError` reject。 */
   bars(query: FeedQuery): Promise<FeedResult>;

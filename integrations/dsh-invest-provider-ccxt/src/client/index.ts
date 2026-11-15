@@ -1,11 +1,8 @@
 /**
- * 浏览器半:把 Coinbase / Hyperliquid 的**图表侧身份**注册进核心。
+ * 浏览器半:把 curated 五个源的**周期表**登记进核心图表。
  *
- * 这两个交易所原本由核心自带(核心既提供宿主 venue,也 import Vela 的
- * `CoinbaseProvider` / `HyperliquidProvider` 给浏览器直连)。微内核之后两半都在这里:
- *
- * - 宿主 venue 走 `ctx.invest`(ccxt 的 `fetchOHLCV`);
- * - 浏览器直连 provider 与周期表走 `ctx.invest.charts`。
+ * 原先 Coinbase / Hyperliquid 的浏览器直连 provider 已经退役:数据一律走宿主
+ * `/data/:venue/*`(代理、缓存、湖与计量都在宿主),这里只声明每个源支持的周期。
  *
  * @module dsh-invest-provider-ccxt/client
  */
@@ -33,7 +30,7 @@ interface InvestLike {
   readonly charts?: ChartRegistryLike;
 }
 
-/** 要注册的 provider:只有 Coinbase / Hyperliquid 有浏览器直连实现。 */
+/** 要登记的周期表:curated 五个源都只声明周期,不带浏览器直连实现。 */
 export function chartRegistrations(): Parameters<ChartRegistryLike['register']>[0][] {
   /*
    * **只声明周期,不注册浏览器直连实现**。

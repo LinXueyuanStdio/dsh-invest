@@ -216,12 +216,14 @@ interface FetchOptions {
 }
 
 /** `/sources` 的默认替身:资产/市场类别来自投影,不是客户端常量。 */
+const ENUMERABLE = { capabilities: { enumerate: true } } as const;
+
 const DEFAULT_SOURCES = [
-  { id: 'binance', label: { zh: '币安', en: 'Binance' }, assetClass: 'crypto', marketType: 'spot' },
-  { id: 'coinbase', label: { zh: 'Coinbase', en: 'Coinbase' }, assetClass: 'crypto', marketType: 'spot' },
-  { id: 'hyperliquid', label: { zh: 'Hyperliquid', en: 'Hyperliquid' }, assetClass: 'crypto', marketType: 'perp' },
-  { id: 'fx', label: { zh: '外汇', en: 'FX' }, assetClass: 'fx', marketType: 'fx' },
-  { id: 'tencent', label: { zh: 'A股', en: 'A-shares' }, assetClass: 'equity', marketType: 'spot', aliases: ['SSE', 'SZSE', 'BSE'] },
+  { id: 'binance', label: { zh: '币安', en: 'Binance' }, assetClass: 'crypto', marketType: 'spot', venue: ENUMERABLE },
+  { id: 'coinbase', label: { zh: 'Coinbase', en: 'Coinbase' }, assetClass: 'crypto', marketType: 'spot', venue: ENUMERABLE },
+  { id: 'hyperliquid', label: { zh: 'Hyperliquid', en: 'Hyperliquid' }, assetClass: 'crypto', marketType: 'perp', venue: ENUMERABLE },
+  { id: 'fx', label: { zh: '外汇', en: 'FX' }, assetClass: 'fx', marketType: 'fx', venue: ENUMERABLE },
+  { id: 'tencent', label: { zh: 'A股', en: 'A-shares' }, assetClass: 'equity', marketType: 'spot', aliases: ['SSE', 'SZSE', 'BSE'], venue: ENUMERABLE },
 ];
 
 /** 目录替身:只有 binance 声明目录,其它源就是空目录。 */
@@ -2422,6 +2424,25 @@ describe('批量加入', () => {
     expect(empty?.textContent).toContain(DICT_EN['dynamic.noSources']);
     // 不再画任何写死的候选行。
     expect(document.querySelectorAll('.dsh-invest-watchlist-add-row')).toHaveLength(0);
+    view.unmount();
+  });
+
+  it('detail-only / 无目录源不请求 /data/:id/symbols', async () => {
+    const fake = makeFetch(baseDocument(), {
+      sources: [
+        { id: 'coindesk', label: { zh: 'CoinDesk', en: 'CoinDesk' }, assetClass: 'crypto' },
+        { id: 'coinm', label: { zh: 'COIN-M', en: 'COIN-M' }, assetClass: 'crypto', venue: { capabilities: { enumerate: false } } },
+        { id: 'binance', label: { zh: '币安', en: 'Binance' }, assetClass: 'crypto', venue: ENUMERABLE },
+      ],
+    });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'batch-add-button'));
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    const urls = fake.calls.map((call) => call.url);
+    expect(urls.some((url) => url.includes('/data/coindesk/symbols'))).toBe(false);
+    expect(urls.some((url) => url.includes('/data/coinm/symbols'))).toBe(false);
+    expect(urls.some((url) => url.includes('/data/binance/symbols'))).toBe(true);
     view.unmount();
   });
 

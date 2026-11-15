@@ -188,6 +188,17 @@ describe('venue', () => {
     expect(monthly[0]).toMatchObject({ open: 3.10, close: 3.25, high: 3.30, low: 3.05, volume: 300 });
   });
 
+  it('from 落在月中时仍保留本月月线（按桶重叠裁剪）', async () => {
+    const { fetchJson } = fakeFetch(THREE_DAYS);
+    const monthly = await fetchBars(fetchJson, {
+      timeframe: '1M',
+      from: Date.UTC(2026, 9, 20),
+      to: Date.UTC(2026, 10, 30),
+    });
+    // 旧实现按 time >= from 过滤，会把起点 10-01 的十月月线丢掉。
+    expect(monthly.map((bar) => bar.eventTime)).toEqual([Date.UTC(2026, 9, 1), Date.UTC(2026, 10, 1)]);
+  });
+
   it('上游 code 非 0 折成可读错误(未知代码 / 沪市代码都是 200 + code:-1)', async () => {
     const failed = {
       code: '-1',

@@ -17,17 +17,6 @@ import { normalizeVenueClock } from '../../shared/venue-clock.ts';
 import type { Venue } from '../feed/venues.ts';
 import type { VenueManifest } from '../../shared/invest/manifest.ts';
 import { projectVenueInfo } from '../../shared/invest/projection.ts';
-import { marketKey } from '../../shared/invest/identity.ts';
-
-/** manifest 的 `markets[].tick` → 每市场 wire 投影。 */
-function ticksOf(manifest: VenueManifest): Record<string, { readonly price: number; readonly amount: number }> {
-  const ticks: Record<string, { readonly price: number; readonly amount: number }> = {};
-  for (const decl of manifest.markets) {
-    if (decl.tick === undefined) continue;
-    ticks[marketKey(decl.family, decl.contract)] = { ...decl.tick };
-  }
-  return ticks;
-}
 
 /**
  * `Venue` → 可过 wire 的元数据。
@@ -44,7 +33,6 @@ function venueInfoOf(
   hasStream: boolean,
 ): ProviderVenueInfo {
   const clock = normalizeVenueClock(venue.clock);
-  const ticks = ticksOf(manifest);
   const enumerate = venue.symbols !== undefined
     || (venue.symbolsRequest !== undefined && venue.parseSymbols !== undefined);
   return {
@@ -54,7 +42,6 @@ function venueInfoOf(
     displayName: { ...manifest.display },
     ...(manifest.marketType === undefined ? {} : { marketType: manifest.marketType }),
     ...(venue.markets === undefined ? {} : { markets: [...venue.markets] }),
-    ...(Object.keys(ticks).length === 0 ? {} : { ticks }),
     ...(venue.defaultMarket === undefined ? {} : { defaultMarket: venue.defaultMarket }),
     ...(venue.requiresApiKey === true ? { requiresApiKey: true } : {}),
     ...(clock === undefined ? {} : { clock }),

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { projectVenue } from '../../../packages/dsh-invest/src/host/invest/project.ts';
 import { catalogOf, ccxtLongTailManifests, ccxtManifests, ccxtMarketDecl, ccxtSymbolGrammar } from '../src/shared/manifest.ts';
+import { SOURCES } from '../src/shared/descriptor.ts';
 
 /** 长尾 manifest 的假发现结果;`has` 只声明这里测得到的那几个方法。 */
 function infoOf(id: string, marketTypes: readonly string[], has: Record<string, boolean> = {}) {
@@ -89,6 +90,39 @@ describe('ccxtManifests', () => {
       .toBe('rate-limited');
     expect(venue!.classifyError!(Object.assign(new Error('missing'), { name: 'BadSymbol' })))
       .toBe('not-covered');
+  });
+
+  it('curated 只声明 spot 时，adapter 不声明 perp 执行器/账户卡', () => {
+    const okxInfo = {
+      id: 'okx',
+      timeframes: ['1m', '1d'],
+      hasFetchOHLCV: true,
+      sandbox: false,
+      marketTypes: ['spot', 'linear-usdt'],
+      spot: true,
+      perp: true,
+      has: {
+        createOrder: true, cancelOrder: true, fetchBalance: true, fetchPositions: false,
+        fetchOrders: false, fetchMyTrades: false, setLeverage: false, setMarginMode: false,
+      },
+      requiredCredentials: ['apiKey', 'secret'],
+      rateLimitMs: 0,
+      apiUrl: 'https://okx.test/api',
+    };
+    const source = SOURCES.find((one) => one.id === 'okx')!;
+    const manifest = ccxtManifests([source], new Map([['okx', okxInfo as never]]))[0]!;
+    const execution = manifest.facets.execution!;
+    expect(execution.caps.markets).toEqual(['spot']);
+    expect(execution.adapter!.executorIds).toEqual(['live:ccxt:okx:spot']);
+
+    const cards = execution.adapter!.cards({
+      connectionId: 'conn', label: 'OKX', mode: 'live',
+      capabilities: execution.adapter!.capabilities.map((capability) => ({ ...capability, available: true })),
+      probeMeta: { spot: true, perp: true },
+    });
+    // 即使探针说 perp 可用，manifest 没声明 linear-usdt 就不该出 perp 卡。
+    expect(cards.accounts.map((one) => one.market)).toEqual(['spot']);
+    expect(cards.sources.map((one) => one.market)).toEqual(['spot']);
   });
 
   it('只有 Hyperliquid 有 stream；connKey 按 symbol + timeframe 分开', () => {

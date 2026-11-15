@@ -152,8 +152,8 @@ own `sessionId` / `workspace` (from `useSession`) in the `ready` frame. Client c
 gate are all session-scoped — a page bound to session A never receives session B's actions.
 Host-side actions, conversely, need no page at all (see the next section).
 
-**There is still exactly one page-level shell**: one browser page = one WebSocket = one
-`ready`. Therefore
+**There is still exactly one page-level shell**: one browser page = one **action-channel** WebSocket = one
+`ready` (market data uses a separate `/stream` connection). Therefore
 
 - **two browser pages** (two tabs/windows) have two shells, each bound to its own session, and
   route independently;

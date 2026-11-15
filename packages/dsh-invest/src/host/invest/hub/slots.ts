@@ -79,6 +79,13 @@ interface Slot {
   refs: number;
   closing: boolean;
   cancelClose?: () => void;
+  /**
+   * 在飞的重连。
+   *
+   * 重连期间旧 driver 已经关闭，新 spec 挂上去等于永久丢失；`subscribe` 必须
+   * 先等它收尾，再把 spec 交给新 driver。
+   */
+  reconnecting?: Promise<void>;
 }
 
 const DEFAULT_GRACE_MS = 30_000;
@@ -144,6 +151,72 @@ export function createSlotTable(options: SlotOptions): SlotTable {
     return { key: slotKey, venue, connKey, driver, controller, specs: new Map(), refs: 0, closing: false };
   };
 
+  /**
+   * 断开旧驱动、按**当前** spec 集合重连一次（Hub 的退避链调用）。
+   *
+   * 重连窗口里旧 driver 已经关闭：`subscribe` 会等 `slot.reconnecting`，不会把
+   * 新 spec 发给旧连接；重放时再读一次 `slot.specs`，把重连期间加进来的也算上。
+   */
+  const reconnectSlot = async (slot: Slot, slotKey: string): Promise<ConnectionDriver | undefined> => {
+    slot.cancelClose?.();
+    slot.cancelClose = undefined;
+    slot.closing = false;
+    slot.controller.abort();
+    await slot.driver.close().catch(() => {});
+    if (slots.get(slotKey) !== slot) return undefined;
+    const generation = generationOf(slotKey);
+    const wanted = [...slot.specs.values()].map((entry) => entry.spec);
+    const fresh = await open(slot.venue, slot.connKey, wanted, slotKey);
+    /*
+     * 重连的 await 期间 venue 被卸载了：不要把它写回这条 slot。
+     *
+     * 两道判据都要：`closeVenue` 会把 slot 从表里删掉（`slots.get` 变 undefined），
+     * 而 `closeAll`/在途代次只改代次。只查代次会漏掉「删除」，只查存在性会漏掉
+     * 「同一个 key 又被新 slot 顶上」。
+     */
+    if (generationOf(slotKey) !== generation || slots.get(slotKey) !== slot) {
+      fresh.controller.abort();
+      await fresh.driver.close().catch(() => {});
+      return undefined;
+    }
+    /*
+     * 按重放时刻的账面 spec 重放，而不是 open 之前那份快照：这样即使有一条
+     * 订阅绕过了 `reconnecting` 等待，也不会在新 driver 上漏订。
+     */
+    const current = [...slot.specs.values()].map((entry) => entry.spec);
+    try {
+      for (const spec of current) fresh.driver.subscribe(spec);
+    } catch (error) {
+      // 新 driver 没接住：不能把它扶正，否则账面 spec 与上游订阅不一致。
+      fresh.controller.abort();
+      await fresh.driver.close().catch(() => {});
+      throw error;
+    }
+    slot.driver = fresh.driver;
+    slot.controller = fresh.controller;
+    options.onDriver?.(slotKey, fresh.driver);
+    return fresh.driver;
+  };
+
+  const reconnect = async (slotKey: string): Promise<ConnectionDriver | undefined> => {
+    const slot = slots.get(slotKey);
+    if (slot === undefined) return undefined;
+    if (slot.reconnecting !== undefined) {
+      // 一条物理连接只允许一条在飞的重连；后到者只等结果，不另开连接。
+      await slot.reconnecting;
+      return slots.get(slotKey) === slot ? slot.driver : undefined;
+    }
+    let driver: ConnectionDriver | undefined;
+    const work = (async () => {
+      driver = await reconnectSlot(slot, slotKey);
+    })().finally(() => {
+      if (slot.reconnecting === work) slot.reconnecting = undefined;
+    });
+    slot.reconnecting = work;
+    await work;
+    return driver;
+  };
+
   return {
     async subscribe(connKey, specs, slotKey = connKey, venue = '') {
       let slot = slots.get(slotKey);
@@ -152,6 +225,24 @@ export function createSlotTable(options: SlotOptions): SlotTable {
         await slot.driver.close().catch(() => {});
         if (slots.get(slotKey) === slot) slots.delete(slotKey);
         slot = undefined;
+      }
+      if (slot !== undefined && slot.reconnecting !== undefined) {
+        /*
+         * 重连进行中：旧 driver 已在关闭（或已关闭），此刻把新 spec 挂上去会发到
+         * 一条死连接。等它收尾；重连失败就把这条 slot 当成不可用，走下面的 0→1。
+         */
+        const generation = generationOf(slotKey);
+        try {
+          await slot.reconnecting;
+        } catch {
+          // 重连链会自己再排一次；这次订阅按全新连接处理，不能挂在死 driver 上。
+          if (slots.get(slotKey) === slot) slots.delete(slotKey);
+        }
+        // 等待期间 venue 被卸载/全部释放：不能再为它建一条新连接（复活）。
+        if (generationOf(slotKey) !== generation) {
+          throw new FeedError('not-covered', `venue ${venue} 已卸载，取消它的在途订阅`);
+        }
+        if (slots.get(slotKey) !== slot) slot = undefined;
       }
       if (slot === undefined) {
         /*
@@ -193,14 +284,34 @@ export function createSlotTable(options: SlotOptions): SlotTable {
       }
 
       slot.refs += 1;
-      for (const spec of specs) {
-        const existing = slot.specs.get(spec.key);
-        if (existing === undefined) {
-          slot.specs.set(spec.key, { spec, refs: 1 });
-          slot.driver.subscribe(spec);
-        } else {
-          existing.refs += 1;
+      /** 这次新挂上去的 spec；驱动抛错时要按它回滚。 */
+      const added: StreamSpec[] = [];
+      try {
+        for (const spec of specs) {
+          const existing = slot.specs.get(spec.key);
+          if (existing === undefined) {
+            slot.specs.set(spec.key, { spec, refs: 1 });
+            added.push(spec);
+            slot.driver.subscribe(spec);
+          } else {
+            existing.refs += 1;
+          }
         }
+      } catch (error) {
+        /*
+         * 驱动拒绝/抛错时账本不能留下「有 spec、没订阅」的槽位：否则下一次
+         * `stop()` 只会减到一个从未存在过的引用，而重连又会把一条坏 spec 重放。
+         */
+        for (const spec of added.reverse()) {
+          slot.specs.delete(spec.key);
+          try {
+            slot.driver.unsubscribe?.(spec);
+          } catch {
+            // 回滚尽力而为：驱动已经坏了，再抛只会盖住原始错误。
+          }
+        }
+        slot.refs -= 1;
+        throw error;
       }
 
       const subscribed = slot;
@@ -249,36 +360,7 @@ export function createSlotTable(options: SlotOptions): SlotTable {
       return slot === undefined ? [] : [...slot.specs.keys()];
     },
 
-    async reconnect(slotKey) {
-      const slot = slots.get(slotKey);
-      if (slot === undefined) return undefined;
-      slot.cancelClose?.();
-      slot.cancelClose = undefined;
-      slot.closing = false;
-      slot.controller.abort();
-      await slot.driver.close().catch(() => {});
-      if (slots.get(slotKey) !== slot) return undefined;
-      const specs = [...slot.specs.values()].map((entry) => entry.spec);
-      const generation = generationOf(slotKey);
-      const fresh = await open(slot.venue, slot.connKey, specs, slotKey);
-      /*
-       * 重连的 await 期间 venue 被卸载了：不要把它写回这条 slot。
-       *
-       * 两道判据都要：`closeVenue` 会把 slot 从表里删掉（`slots.get` 变 undefined），
-       * 而 `closeAll`/在途代次只改代次。只查代次会漏掉「删除」，只查存在性会漏掉
-       * 「同一个 key 又被新 slot 顶上」。
-       */
-      if (generationOf(slotKey) !== generation || slots.get(slotKey) !== slot) {
-        fresh.controller.abort();
-        await fresh.driver.close().catch(() => {});
-        return undefined;
-      }
-      for (const spec of specs) fresh.driver.subscribe(spec);
-      slot.driver = fresh.driver;
-      slot.controller = fresh.controller;
-      options.onDriver?.(slotKey, fresh.driver);
-      return fresh.driver;
-    },
+    reconnect,
 
     async closeAll() {
       /*

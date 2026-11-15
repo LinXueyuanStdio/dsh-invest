@@ -49,7 +49,6 @@ describe('manifest 盯盘桥', () => {
     const { open, sink } = fakeOpen();
     const live = createManifestLive({
       open,
-      hasStream: () => true,
     });
     const seen: unknown[] = [];
     const handle = live.subscribe(query, (event) => seen.push(event));
@@ -74,7 +73,6 @@ describe('manifest 盯盘桥', () => {
     const { open, sink } = fakeOpen();
     const live = createManifestLive({
       open,
-      hasStream: () => true,
     });
     const events: { transport: string }[] = [];
     live.subscribe(query, (event) => events.push(event));
@@ -95,7 +93,7 @@ describe('manifest 盯盘桥', () => {
 
   it('query.session 原样透传给 Router.open（盯盘与浏览器看同一个时段）', async () => {
     const { open, query: seen } = fakeOpen();
-    const live = createManifestLive({ open, hasStream: () => true });
+    const live = createManifestLive({ open });
     const handle = live.subscribe({ ...query, session: 'extended' }, () => {});
     await Promise.resolve();
     await Promise.resolve();
@@ -107,7 +105,6 @@ describe('manifest 盯盘桥', () => {
     const { open, stopped } = fakeOpen();
     const live = createManifestLive({
       open,
-      hasStream: () => true,
     });
     const handle = live.subscribe(query, () => {});
     handle.stop();

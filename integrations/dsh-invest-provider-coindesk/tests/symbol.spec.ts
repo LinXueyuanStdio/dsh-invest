@@ -7,6 +7,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   createHeadlineMatcher,
+  createHeadlineMatcherPool,
   cryptoPairOf,
   isCryptoVenue,
   PATTERN_CACHE_LIMIT,
@@ -111,5 +112,21 @@ describe('正则缓存有界且按实例隔离', () => {
     // TESTASSET0 已被挤出缓存；再匹配必须重新建 pattern 并给出正确结果。
     expect(matcher.matches('TESTASSET0 is up', 'TESTASSET0')).toBe(true);
     expect(matcher.matches('TESTASSET1 is up', 'TESTASSET0')).toBe(false);
+  });
+});
+
+
+describe('HeadlineMatcherPool', () => {
+  test('两个工作区不共享正则缓存', () => {
+    const pool = createHeadlineMatcherPool();
+    const workspaceA = {};
+    const workspaceB = {};
+    expect(pool.for(workspaceA)).not.toBe(pool.for(workspaceB));
+    expect(pool.for(workspaceA)).toBe(pool.for(workspaceA));
+
+    expect(pool.for(workspaceA).matches('TESTASSET0 is up', 'TESTASSET0')).toBe(true);
+    expect(pool.for(workspaceA).size()).toBeGreaterThan(0);
+    // 模块级/实例级缓存会让这里也 > 0；按工作区分桶才是隔离的。
+    expect(pool.for(workspaceB).size()).toBe(0);
   });
 });

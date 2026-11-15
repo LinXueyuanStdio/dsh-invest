@@ -497,6 +497,14 @@ describe('handleBarsRoute:失败映射', () => {
     expect(codes).toEqual(['bad-args', 'not-covered']);
   });
 
+  it('数据面已计过数的 FeedError（counted）不再重复加一', async () => {
+    const codes: string[] = [];
+    const counted = new FeedError('not-covered', '没有覆盖', { counted: true });
+    const { res } = await bars({ url: BARS_PATH }, fakeFeed(counted).feed, undefined, (code) => { codes.push(code); });
+    expect(res.statusCode).toBe(404);
+    expect(codes).toEqual([]);
+  });
+
   it('feed 抛出的非 FeedError → 502,不把内部细节吞掉', async () => {
     const { feed } = fakeFeed(new Error('boom'));
     const { res } = await bars({ url: BARS_PATH }, feed);

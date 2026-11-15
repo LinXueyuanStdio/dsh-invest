@@ -17,7 +17,6 @@
  * @module dsh-invest/client/chart/market-stream
  */
 
-import { parseMarketHostFrame, MARKET_STREAM_PATH } from '../../shared/market-stream.ts';
 import type { OHLCV } from '@luxalgo/vela';
 import type { ContractSpec, MarketFamily } from '../../shared/invest/identity.ts';
 import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
@@ -73,8 +72,6 @@ export interface MarketStreamOptions {
   readonly WebSocketImpl?: new (url: string) => MarketSocketLike;
   /** 重连参数;缺省 500 ms → 30 s,±20% 抖动。 */
   readonly reconnect?: { baseMs?: number; maxMs?: number; jitter?: number };
-  /** 协议：Hub `/stream`（缺省）或旧 `/market`（只有显式传 `'market'` 才走）。 */
-  readonly protocol?: 'market' | 'hub';
   /**
    * `dispose()` 之后的钩子。
    *
@@ -89,6 +86,10 @@ interface Sub {
   readonly query: MarketStreamQuery;
   readonly onBar: (bar: OHLCV) => void;
   readonly onError: ((code: string, message: string) => void) | undefined;
+  /** 这条订阅自己失败后已经重试过几次（每拿到一帧就清零）。 */
+  attempts: number;
+  /** 单条订阅的退避重订定时器；退订/断线/销毁都要清掉。 */
+  retryTimer?: ReturnType<typeof setTimeout>;
 }
 
 /** 订阅 id 的单调游标(同一页面内稳定)。 */
@@ -145,15 +146,33 @@ export function createMarketStream(options: MarketStreamOptions): MarketStream {
     }
   };
 
-  /*
-   * Hub 是缺省协议：旧 `/market` 只剩显式传 `'market'` 的调用方（历史部署/测试），
-   * 默认走旧通道会让新宿主的订阅帧永远收不到。
-   */
-  const hub = options.protocol !== 'market';
+  /** 停掉一条订阅自己的重试定时器（幂等）。 */
+  const clearSubRetry = (sub: Sub): void => {
+    if (sub.retryTimer !== undefined) clearTimeout(sub.retryTimer);
+    sub.retryTimer = undefined;
+  };
 
-  /** 一帧订阅/退订；两种协议字段不同。 */
+  /**
+   * 只给**这一条**订阅排退避重订。
+   *
+   * 以前任一 `upstream-error` 都关 socket：一条坏订阅会把整页的推送一起打断（其它
+   * 标的被迫轮询）。现在连接保留，只把失败的那条重新 subscribe；连接本身断了时
+   * 由 `drop` 的页面级重连按当前订阅集重发。
+   */
+  const retrySubscription = (id: string, sub: Sub): void => {
+    if (disposed || sub.retryTimer !== undefined) return;
+    const delay = Math.min(maxMs, baseMs * 2 ** sub.attempts) * (1 + (Math.random() * 2 - 1) * jitter);
+    sub.attempts += 1;
+    sub.retryTimer = setTimeout(() => {
+      sub.retryTimer = undefined;
+      if (disposed || subs.get(id) !== sub) return;
+      if (!opened || socket === undefined) return;
+      sendFrame(subscribeFrame(id, sub));
+    }, delay);
+  };
+
+  /** 订阅帧：Hub 用 `op`，`id` 只在连接内复用。 */
   const subscribeFrame = (id: string, sub: Sub): unknown => {
-    if (!hub) return { topic: 'subscribe', id, ...sub.query };
     const timeframe = timeframeOfVela(sub.query.timeframe as Timeframe);
     return {
       op: 'subscribe',
@@ -167,7 +186,7 @@ export function createMarketStream(options: MarketStreamOptions): MarketStream {
       ...(sub.query.session === undefined ? {} : { session: sub.query.session }),
     };
   };
-  const unsubscribeFrame = (id: string): unknown => (hub ? { op: 'unsubscribe', id } : { topic: 'unsubscribe', id });
+  const unsubscribeFrame = (id: string): unknown => ({ op: 'unsubscribe', id });
 
   /** Hub 帧：`{op:'frame', id, payload, closed?}` / `error` / `status`。 */
   const handleHubFrame = (raw: unknown): void => {
@@ -184,7 +203,15 @@ export function createMarketStream(options: MarketStreamOptions): MarketStream {
     if (frame['op'] === 'frame') {
       const payload = frame['payload'];
       if (typeof payload !== 'object' || payload === null) return;
+      // 这条订阅已经恢复：退避计数清零，下一条错误从最短延迟重来。
+      clearSubRetry(sub);
+      sub.attempts = 0;
       sub.onBar({ ...(payload as OHLCV) });
+      return;
+    }
+    if (frame['op'] === 'subscribed') {
+      clearSubRetry(sub);
+      sub.attempts = 0;
       return;
     }
     if (frame['op'] === 'status') {
@@ -200,12 +227,11 @@ export function createMarketStream(options: MarketStreamOptions): MarketStream {
       const code = typeof frame['code'] === 'string' ? frame['code'] : 'upstream-error';
       sub.onError?.(code, typeof frame['message'] === 'string' ? frame['message'] : '推送失败');
       /*
-       * 传输级失败（上游不可用/限速）关掉 socket 走页面级重连：宿主在 ready 之前
-       * 失败时还建不出可复用的 driver，Hub 不会替这次订阅排退避；不主动重连就会
-       * 永久停在轮询。`not-covered`/`bad-args` 是永久错误，不重试。
+       * 传输级失败（上游不可用/限速）只给**这一条**订阅排退避重订：不关 socket，
+       * 其它标的的推送不受影响。`not-covered`/`bad-args` 是永久错误，不重试。
        */
       if (code === 'upstream-error' || code === 'rate-limited') {
-        try { socket?.close(); } catch { /* close 会触发 drop */ }
+        retrySubscription(id, sub);
       }
     }
   };
@@ -229,55 +255,32 @@ export function createMarketStream(options: MarketStreamOptions): MarketStream {
       upstreamLive = true;
       attempts = 0;
       notify();
-      if (hub) {
-        // Hub 用会话 id 解析工作区（代理按工作区选）。socket 可能在会话就绪前
-        // 就 open；先等会话，避免用默认工作区建出一条代理错误的连接。
-        let waits = 0;
-        const announce = (): void => {
-          if (disposed || socket !== next) return;
-          const sessionId = getSessionId();
-          if (sessionId === undefined && waits < 8) {
-            waits += 1;
-            setTimeout(announce, 250);
-            return;
-          }
-          sendFrame({ op: 'hello', sessionId });
-          for (const [id, sub] of subs) sendFrame(subscribeFrame(id, sub));
-        };
-        announce();
-        return;
-      }
-      // 会话只在连接时给一次:宿主据此解析工作区(与动作通道的 ready 同一信任模型)。
-      const sessionId = getSessionId();
-      sendFrame(sessionId === undefined ? { topic: 'hello' } : { topic: 'hello', sessionId });
-      // 重连后按当前订阅集重发,否则断线期间订的那几条会永远安静。
-      for (const [id, sub] of subs) {
-        sendFrame({ topic: 'subscribe', id, ...sub.query });
-      }
+      // Hub 用会话 id 解析工作区（代理按工作区选）。socket 可能在会话就绪前
+      // 就 open；先等会话，避免用默认工作区建出一条代理错误的连接。
+      let waits = 0;
+      const announce = (): void => {
+        if (disposed || socket !== next) return;
+        const sessionId = getSessionId();
+        if (sessionId === undefined && waits < 8) {
+          waits += 1;
+          setTimeout(announce, 250);
+          return;
+        }
+        sendFrame({ op: 'hello', sessionId });
+        for (const [id, sub] of subs) sendFrame(subscribeFrame(id, sub));
+      };
+      announce();
     });
     next.addEventListener('message', (event) => {
       if (disposed || socket !== next) return;
-      if (hub) {
-        handleHubFrame(event?.data);
-        return;
-      }
-      const frame = parseMarketHostFrame(event?.data);
-      if (frame === undefined) return;
-      const sub = subs.get(frame.id);
-      if (sub === undefined) return;
-      if (frame.topic === 'bar') {
-        const bar: OHLCV = { ...frame.bar };
-        sub.onBar(bar);
-        return;
-      }
-      if (frame.topic === 'error') {
-        sub.onError?.(frame.code, frame.message);
-      }
+      handleHubFrame(event?.data);
     });
     const drop = (): void => {
       if (socket !== next) return;
       socket = undefined;
       opened = false;
+      // 页面级重连会在 open 时按当前订阅集重发；单条退避定时器留着只会重复订阅。
+      for (const sub of subs.values()) clearSubRetry(sub);
       notify();
       scheduleReconnect();
     };
@@ -301,10 +304,13 @@ export function createMarketStream(options: MarketStreamOptions): MarketStream {
   return {
     subscribe(query, onBar, onError) {
       const id = `m${++lastId}`;
-      subs.set(id, { query, onBar, onError });
+      const sub: Sub = { query, onBar, onError, attempts: 0 };
+      subs.set(id, sub);
       if (socket === undefined) connect();
-      else if (opened) sendFrame(subscribeFrame(id, { query, onBar, onError }));
+      else if (opened) sendFrame(subscribeFrame(id, sub));
       return () => {
+        const current = subs.get(id);
+        if (current !== undefined) clearSubRetry(current);
         if (!subs.delete(id)) return;
         sendFrame(unsubscribeFrame(id));
       };
@@ -320,6 +326,7 @@ export function createMarketStream(options: MarketStreamOptions): MarketStream {
     dispose() {
       if (disposed) return;
       disposed = true;
+      for (const sub of subs.values()) clearSubRetry(sub);
       subs.clear();
       statusListeners.clear();
       if (timer !== undefined) clearTimeout(timer);
@@ -328,17 +335,6 @@ export function createMarketStream(options: MarketStreamOptions): MarketStream {
       options.onDispose?.();
     },
   };
-}
-
-/**
- * 旧协议端点：同源 `ws(s)://<host>/dsh-invest/market`；没有 `location` 时空串。
- *
- * 只有显式 `protocol: 'market'` 的调用方还会用它；页面级单例走 Hub。
- */
-export function marketStreamUrl(): string {
-  if (typeof location === 'undefined') return '';
-  const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${scheme}//${location.host}${MARKET_STREAM_PATH}`;
 }
 
 /** Hub 端点：同源 `ws(s)://<host>/dsh-invest/stream`；没有 `location` 时空串。 */
@@ -356,11 +352,9 @@ let shared: MarketStream | undefined;
  * @returns 单例。
  */
 export function sharedMarketStream(): MarketStream {
-  // 缺省就是 Hub：单例是页面里唯一一条连接，没有理由再落到旧协议上。
   if (shared === undefined) {
     const created: MarketStream = createMarketStream({
       url: hubStreamUrl,
-      protocol: 'hub',
       // 被 dispose 的实例不能继续当单例：下次取要建一条新连接。只摘掉自己，
       // 别把 reset 之后已经建好的新单例一起清掉。
       onDispose: () => { if (shared === created) shared = undefined; },

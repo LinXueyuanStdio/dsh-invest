@@ -104,11 +104,17 @@ function textOf(raw: unknown): string {
   return String(raw);
 }
 
-/** 从异常里取稳定错误码。 */
+/**
+ * 从异常里取稳定错误码。
+ *
+ * 非 `FeedError`（ready 超时、驱动内部抛错）默认 **upstream-error**：这是客户端
+ * 会退避重试的一类。折成 `bad-args` 等于告诉浏览器「参数永远不对、别试了」，
+ * 一次握手抖动从此变成永久轮询。
+ */
 function codeOf(error: unknown): string {
   if (error instanceof FeedError) return error.code;
   const code = (error as { code?: unknown } | null)?.code;
-  return typeof code === 'string' ? code : 'bad-args';
+  return typeof code === 'string' ? code : 'upstream-error';
 }
 
 /** 校验过的一帧。 */

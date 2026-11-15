@@ -274,7 +274,54 @@ describe('插件 venue 的晚注册', () => {
   });
 });
 
+/** 一次带计数的根解析：跨签名/多调一次都能看见。 */
+function countingRuntime(fetchImpl: FetchImpl) {
+  let calls = 0;
+  const runtime = createInvestRuntime({
+    resolveRoot: async () => { calls += 1; return current; },
+    currentVersion: '0.1.0',
+    fetchImpl,
+  });
+  return { runtime, calls: () => calls };
+}
+
 describe('runtime.fetchJson', () => {
+  it('fetchJson 用这一次构建的 entry：只解析一次根，不回读 feeds 表', async () => {
+    const { runtime, calls } = countingRuntime(async () => ({
+      status: 200,
+      text: async () => '{}',
+      json: async () => ({}),
+    }));
+    expect(typeof await runtime.fetchJson()).toBe('function');
+    // 旧实现会在 feedOf 之后再 resolveRoot 一次（并把一个期间换过签名的实例当成
+    // 本次的出站面）。
+    expect(calls()).toBe(1);
+  });
+
+  it('跨签名并发：fetchJson 与 feed 共用同一次构建，旧构建不覆盖新实例', async () => {
+    let built = 0;
+    const runtime = createInvestRuntime({
+      resolveRoot: async () => current,
+      currentVersion: '0.1.0',
+      fetchImpl: async () => ({ status: 200, json: async () => ({ ok: true }) }),
+      diskCacheFor: (root) => {
+        built += 1;
+        return createBarsDiskCache({ root: join(root, '.dsh-invest', 'cache'), warn: () => {} });
+      },
+    });
+    await runtime.write(customAt('https://a.test'));
+    const feedA = await runtime.feed();
+    await runtime.write(customAt('https://b.test'));
+
+    const [feedB, jsonB] = await Promise.all([runtime.feed(), runtime.fetchJson()]);
+    expect(feedB).not.toBe(feedA);
+    expect(typeof jsonB).toBe('function');
+    // A 建一次 + B 建一次；fetchJson 搭 feed() 的 B 构建，不重复建。
+    expect(built).toBe(2);
+    // 再取仍是最新签名：旧构建没有把 B 覆盖回去。
+    expect(await runtime.feed()).toBe(feedB);
+  });
+
   it('解构出来也能用(不依赖 this),而且与行情共用同一个出站面', async () => {
     const { fetchJson } = makeRuntime(async () => ({
       status: 200,

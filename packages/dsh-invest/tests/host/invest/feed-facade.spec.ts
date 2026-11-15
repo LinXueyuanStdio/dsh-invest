@@ -99,6 +99,8 @@ describe('createRouterQueryFacade', () => {
     const error = await cancelled.bars({ venue: 'sse', ticker: 'X', timeframe: 'D' }).catch((one) => one);
     expect(error).toBeInstanceOf(FeedError);
     expect(error.code).toBe('cancelled');
+    // Router 的 counted() 已经记过这次失败，路由层不能再加一次。
+    expect(error.counted).toBe(true);
   });
 
   it('非 bars 路径原样透传（symbols/tickers/calendar）', async () => {

@@ -325,19 +325,19 @@
           <tr><td>§5.3 ExecutionFacet 实际形状（与正文代码块不一致）</td><td>已落地（实现形状：adapter）</td><td>实现是 <code>shared/invest/manifest.ts:305-325</code>：<code>caps / credential / adapter? / executorId? / perMarket? / modesFor? / create? / createIn?</code>；<strong>没有</strong>正文里的 <code>probe()</code> / <code>accounts()</code>。探针与账户卡在 <code>ExchangeAdapter</code>（<code>host/trading/exchange-registry.ts:81-101</code> 的 <code>probe</code> / <code>cards</code> / <code>venue</code>），执行器工厂在 <code>create</code> / <code>createIn</code>. 不要把 §5.3 的代码块当成已落地签名</td></tr>
           <tr><td>§5.4 端口：出站 / 时钟 / 凭据 / 取消（私有流凭据为目标设计）</td><td>部分</td><td><code>EgressPort</code>（<code>shared/invest/manifest.ts:91-100</code>）只服务 catalog / history / snapshot / lake；detail 走结构相同的 <code>DetailPorts.fetchJson</code>。<strong>stream 不走它取网</strong>：<code>ConnectionInit.port</code> 仍是 <code>EgressPort</code>，但长连接用 <code>ConnectionInit.openSocket</code>（<code>shared/invest/stream.ts:99-117</code>）。凭据只在 history / detail / execution 有消费方：<code>HistoryQuery.credentials</code>、<code>DetailQuery.credentials</code> / <code>DetailPorts.credentials</code>、<code>ExecutionFacet.credential</code>；<strong><code>ExecutorScope</code> 没有 credentials 字段</strong>（<code>host/trading/executors.ts:199-221</code> 只有 <code>root/egress/now/paper/connect</code>，凭据按交易调用参数传入）。<strong>stream 没有 credentialId</strong>（当前只推公共行情）。Clock / Signal 没有单列成端口：时钟由注入的 <code>now()</code> 提供，取消用 <code>AbortSignal</code>（<code>ConnectionInit.signal</code> / <code>open(signal)</code>）</td></tr>
           <tr><td>§6 能力投影 <code>VenueCaps</code> + <code>supports()</code></td><td>已落地（caps 已上 wire）</td><td>投影进 <code>VenueInfo.caps</code>；Hub 订阅前按 caps 校验通道/市场/周期；<code>InvestDirectory</code> 的 history/snapshot/catalog 选源统一走 <code>supports()</code>；<code>/sources</code> 的 <code>source.venue.caps</code> 是同一份投影（<code>host/sources/project.ts</code>），客户端 <code>settings-api.ts</code> 解析后由 <code>chart-page.tsx</code> 判断可浏览/可画，Router 与 UI 共用同一份 caps；UI 读 <code>markets/defaultMarket</code> 而不是 <code>marketType</code></td></tr>
-          <tr><td>§7 Hub：topic / slot / 0→1 / 1→0 宽限 / 单条重连链</td><td>已落地（含本轮收口）</td><td>并发同 connKey 只建一条连接；<code>driver.ready</code> 超时；状态只发给本连接 topic；venue 卸载关 slot；<code>/stream</code> 按 <code>bufferedAmount</code> 记背压；统计含 <code>upstreams/retrying/reconnects/coalesced/dropped</code>。每通道 <code>idleGraceMs</code> 与 journal 投递属于通道策略 v2（M3 交付的是全局 grace + latest + 背压），不是本阶段验收项。统计里 <code>retrying</code>/<code>coalesced</code>/<code>dropped</code> 是真实计数：<code>hub/index.ts</code> 的 <code>retries.size</code>、TopicPool 的 <code>counters().coalesced</code>、逐 topic 累加的 <code>dropped</code>，不是占位 0</td></tr>
-          <tr><td>§8 Router <code>query/coverage/open</code>、单飞、缺口</td><td>已落地</td><td><code>host/invest/router.ts</code>：query 带 <code>source/gaps/stale</code>；single-flight 收成 HostFeed 的一本 <code>FlightLedger</code> —— <code>shared-feed.ts</code> 透出 <code>fly()</code>，Router 用同一个账本（<code>feed.fly(…)</code>）并计 <code>joined</code>；<code>coverage</code> 只读冷段；<code>open</code> 走 Hub；<code>/data/:venue/bars</code> 已改走 <code>router.query</code>；<code>/router/query|coverage</code> 已开。<code>source</code> 是本次读的分层计数投影；逐段来源标注不在 query 契约里（需要更细的 source 段数组，属后续接口扩展）</td></tr>
-          <tr><td>§9 消费面 <code>ctx.investMarket</code>（Remote journal/snapshot 为目标设计）</td><td>已落地（宿主面；项目约束：/stream）</td><td>宿主消费面 <code>ctx.investMarket</code> 已落地（<code>host/invest/index.ts:58-64</code>，只有 <code>venues/sources/revision</code>）；journal / snapshot / Remote 仍是<strong>目标设计</strong>。当前传输是 <code>/stream</code> 自定义帧（<code>src/index.ts:3224</code>；宿主 Hub 按 <code>(workspace, venue, connKey)</code> 聚合上游）。「一个页面一条 WS」只限<strong>行情</strong>：详情 <code>/detail/ws</code> 与动作 <code>/ws</code> 各自独立（<code>src/index.ts:3201,3238</code>）。<code>/market</code> 只剩显式 opt-in</td></tr>
+          <tr><td>§7 Hub：topic / slot / 0→1 / 1→0 宽限 / 单条重连链</td><td>已落地（含本轮收口）</td><td>并发同 connKey 只建一条连接；<code>driver.ready</code> 超时；状态只发给本连接 topic；venue 卸载关 slot；<code>/stream</code> 按 <code>bufferedAmount</code> 记背压；统计含 <code>upstreams/retrying/reconnects/coalesced/dropped</code>。<code>TopicSpec</code> <strong>不提供</strong>每通道 <code>idleGraceMs</code>（该字段曾声明但无读者，已删除）；每通道宽限与 journal 投递属于通道策略 v2（M3 交付的是全局 grace + latest + 背压），不是本阶段验收项。统计里 <code>retrying</code>/<code>coalesced</code>/<code>dropped</code> 是真实计数：<code>hub/index.ts</code> 的 <code>retries.size</code>、TopicPool 的 <code>counters().coalesced</code>、逐 topic 累加的 <code>dropped</code>，不是占位 0</td></tr>
+          <tr><td>§8 Router <code>query/coverage/open</code>、单飞、缺口</td><td>已落地</td><td><code>host/invest/router.ts</code>：query 带 <code>source/gaps/stale</code>；single-flight 收成 HostFeed 的一本 <code>FlightLedger</code> —— <code>shared-feed.ts</code> 透出 <code>fly()</code>，Router 用同一个账本（<code>feed.fly(…)</code>）并计 <code>joined</code>；<code>coverage</code> 只读冷段；<code>open</code> 走 Hub；<code>/data/:venue/bars</code> 已改走 <code>router.history</code>（与 <code>/router/history</code> 同一套参数校验/错误码；空区间仍 200）；<code>/router/query|coverage</code> 已开。<code>source</code> 是本次读的分层计数投影；逐段来源标注不在 query 契约里（需要更细的 source 段数组，属后续接口扩展）</td></tr>
+          <tr><td>§9 消费面 <code>ctx.investMarket</code>（Remote journal/snapshot 为目标设计）</td><td>已落地（宿主面；项目约束：/stream）</td><td>宿主消费面 <code>ctx.investMarket</code> 已落地（<code>host/invest/index.ts:75-79</code>，只有 <code>venues/sources/revision</code>）；journal / snapshot / Remote 仍是<strong>目标设计</strong>。当前传输是 <code>/stream</code> 自定义帧（<code>src/index.ts:3232</code>；宿主 Hub 按 <code>(workspace, venue, connKey)</code> 聚合上游）。「一个页面一条 WS」只限<strong>行情</strong>：详情 <code>/detail/ws</code> 与动作 <code>/ws</code> 各自独立（<code>src/index.ts:3209,3246</code>）。<code>/market</code> 与 <code>marketStreamUrl</code> 已删除，浏览器只有 <code>/stream</code></td></tr>
           <tr><td>§13.2 <code>/health</code> 形状</td><td>已落地</td><td>新增 <code>venues:{count,facets}</code>、<code>stream:{clients,topics,slots,upstreams,retrying,coalesced,dropped,reconnects}</code>、<code>router:{hitLake,hitCache,upstream,singleFlight}</code>、<code>errors</code>（按数据面封闭码表）；<code>invest</code>/<code>hub</code> 保留一个版本周期</td></tr>
           <tr><td>§15 I-01 一个交易所一个身份</td><td>已落地（identity 层；执行辅助函数兼容旧前缀）</td><td>identity 层不再接受 <code>BINANCEFUTURES</code>：<code>shared/invest/identity.ts</code> 的 <code>venueId</code> 只校验形状、<code>parseInstrument</code> 只拆 <code>venue+symbol</code>，没有第二身份/别名，也没有 <code>legacyVenues</code>。数据面是 <code>binance</code> 一个 manifest 三个市场（spot / linear-usdt / inverse-btc），完整 instrument 是 <code>BINANCE:linear-usdt:BTCUSDT</code>；<code>binance-testnet</code> 是文档允许的独立上游。执行符号辅助函数仍容忍旧前缀：<code>binanceSymbol</code> 会剥掉任意 <code>PREFIX:</code> 段（<code>integrations/dsh-invest-provider-binance/src/host/binance-rest.ts:57-60</code>），<code>binanceCoinmSymbol</code> 同理</td></tr>
           <tr><td>§15 I-04 provider 无生命周期</td><td>已落地（数据面）</td><td>binance / eastmoney 详情的串行队列、429 冷却与模块级缓存已删除；数据切面不再有定时器/重连/数据缓存（ccxt 的 SDK 客户端按出站端口隔离；唯一例外是 longbridge 的 Intl formatter 缓存——键为时区、最多 3 项、纯派生）。执行切面（longbridge 交易节流、binance 私有流）按工作区实例化并随实例释放（删账户会 stopWatch）；I-04 明确为“数据面无生命周期”，执行面的私有流属于另一种生命周期</td></tr>
           <tr><td>§15 I-09 三段各一写者</td><td>已落地（冷段）</td><td>冷段数据只由湖同步器落盘（<code>host/lake/scheduler.ts</code>、<code>host/lake/record.ts</code>）；热窗口=HostFeed 实例，活=Hub，provider 不写任何一段。但读路径仍写两条旁路：<code>host/feed/index.ts:1385</code> 的 <code>disk.write</code>（<code>cache/bars.sqlite</code>）与 <code>host/lake/read.ts:71</code> 的 <code>recordBarsTx</code>（热表与 <code>series_state.touched_at</code>）。所以「三段各一写者」在冷段成立，在读路径上还没有收口</td></tr>
-          <tr><td>§12.3 接入新交易所零核心改动</td><td>已落地（注册/取数）</td><td>provider 只 <code>import type</code> 核心 + <code>inject=['invest']</code>；Binance 合并只改了 provider；客户端 <code>HOST_VENUES</code>、<code>binancefutures</code> i18n、账户特判与出口 IP 探针已删，来源改读 <code>/sources</code> 与会话源。仍有非注册表常量：默认文档标的 <code>BINANCE:BTCUSDT</code> 是展示默认值；watchlist 的 TradingView 前缀缺省表与 <code>trading.source.*</code> 品牌字典本轮已删（前缀只认 <code>/sources</code> 的 id/aliases），<code>crypto-icons.ts</code> 的静态图标表仍在（只影响图标，不影响解析/取数）。图表底部交易面板与下单面板的空态已改中性「连接交易账户」；order-panel 的 <code>QUOTE_ASSETS</code> 行为见下表</td></tr>
+          <tr><td>§12.3 接入新交易所零核心改动</td><td>已落地（注册/取数）</td><td>provider 只 <code>import type</code> 核心 + <code>inject=['invest']</code>；Binance 合并只改了 provider；客户端 <code>HOST_VENUES</code>、<code>binancefutures</code> i18n、账户特判与客户端出口 IP 调用已删，来源改读 <code>/sources</code> 与会话源。仍有非注册表常量：默认文档标的 <code>BINANCE:BTCUSDT</code> 是展示默认值；watchlist 的 TradingView 前缀缺省表与 <code>trading.source.*</code> 品牌字典本轮已删（前缀只认 <code>/sources</code> 的 id/aliases），<code>crypto-icons.ts</code> 的静态图标表仍在（只影响图标，不影响解析/取数）。图表底部交易面板与下单面板的空态已改中性「连接交易账户」；order-panel 不再按 provider 名过滤，未知执行码统一显示 <code>venue-error</code> 通用文案；<code>trading.provider.name.*</code> 品牌字典仍在（账户卡标题用，缺条目回退 id）；宿主的 <code>/egress-ip</code> 路由/动作仍在（客户端封装已删）。order-panel 的 <code>QUOTE_ASSETS</code> 行为见下表</td></tr>
           <tr><td>纯资讯 / 币种资料源</td><td>已落地</td><td>空 markets + detail manifest；<code>describeVenue</code> 对详情源放行 markets 为空；<code>/health.details</code> 能看到它们</td></tr>
           <tr><td><code>dsh-invest/testing</code> 类型面</td><td>已落地</td><td><code>tsconfig.dts.json</code> + <code>scripts/build-types.mjs</code> 产出 <code>lib/**/*.d.ts</code>；<code>exports["./testing"].types</code>；11 份 conformance 都改 <code>import … from 'dsh-invest/testing'</code></td></tr>
         </tbody>
       </table></div>
-      <div class="callout callout--blue"><span class="label">怎么读这张表</span>标「已落地」的项主要路径有测试钉住（冻结/装配级集成如 <code>ctx.investMarket</code> 冻结、<code>/health</code> 四段由 <code>verify</code> 覆盖）；表中「已落地（…范围）」的括注是这条判据的适用边界；标「未落地」的项不要按文档描述去假设行为。每次改动后更新这一节，而不是在正文里改口径。</div>
+      <div class="callout callout--blue"><span class="label">怎么读这张表</span>标「已落地」的项主要路径有测试钉住（冻结/装配级集成如 <code>ctx.investMarket</code> 冻结、<code>/health</code> 四段由 <code>tests/host/handler.spec.ts:1416-1418</code> 覆盖；<code>verify</code> 只验路由/席位/清理，不验这四段）；表中「已落地（…范围）」的括注是这条判据的适用边界；标「未落地」的项不要按文档描述去假设行为。每次改动后更新这一节，而不是在正文里改口径。</div>
     </section>
 
     <section class="section" id="status-quo">
@@ -873,7 +873,7 @@ export function apply(ctx: InvestHostCtx): void {
           </tbody>
         </table>
       </div>
-      <div class="callout"><span class="label">保留的东西</span>契约层的 <code>shared/market/*</code>（<code>Bar</code> / <code>SeriesRequest</code> / <code>SeriesResult</code> / <code>InstrumentId</code>）、湖的存储与覆盖、出站围栏（<code>proxy.ts</code> / <code>egress.ts</code> / <code>meter.ts</code>）、<code>bars-cache</code>、Remote 传输、动作通道 <code>/dsh-invest/ws</code>。本设计搬的是<strong>注册面</strong>，不是重写数据层。</div>
+      <div class="callout"><span class="label">保留的东西</span>契约层的 <code>shared/market/*</code>（<code>Bar</code> / <code>SeriesRequest</code> / <code>SeriesResult</code> / <code>InstrumentId</code>）、湖的存储与覆盖、出站围栏（<code>proxy.ts</code> / <code>egress.ts</code> / <code>meter.ts</code>）、<code>bars-cache</code>、<code>/stream</code> 传输、动作通道 <code>/dsh-invest/ws</code>。本设计搬的是<strong>注册面</strong>，不是重写数据层。</div>
     </section>
 
     <section class="section" id="caps">
@@ -1000,7 +1000,6 @@ export interface TopicSpec {
   readonly key: string                            // topicKey()：只放会改变数据的身份
   readonly delivery: 'latest' | 'journal'
   readonly coalesceMs?: number                    // 只对 latest
-  readonly idleGraceMs?: number                   // 1→0 后的宽限
   readonly maxQueue?: number                      // journal 的 per-sink 上限
   readonly overflow?: 'reset' | 'disconnect'
 }
@@ -1168,7 +1167,7 @@ export interface DataRouter {
 async *ticker(spec: SeriesSpec, signal: AbortSignal): AsyncIterable&lt;TickerFrame&gt; {
   const queue = createAsyncQueue&lt;TickerFrame&gt;({ max: 1 })        // latest：只留一个待发值
   const handle = this.pool.subscribe(
-    { key: topicKey(spec), delivery: 'latest', coalesceMs: 250, idleGraceMs: 30_000 },
+    { key: topicKey(spec), delivery: 'latest', coalesceMs: 250 },
     {
       push: (frame) =&gt; queue.replace(frame),
       status: (state) =&gt; queue.push({ type: 'status', state }),
@@ -1178,7 +1177,7 @@ async *ticker(spec: SeriesSpec, signal: AbortSignal): AsyncIterable&lt;TickerFra
   try { for await (const frame of queue) yield frame }
   finally { handle.stop() }
 }</code></pre>
-      <div class="callout callout--blue"><span class="label">旧路径怎么退</span><code>/dsh-invest/market</code> 与 <code>/data/:venue/*</code> 保留一个版本周期：前者作为旧客户端的兼容载体，后者作为 unary 门面（内部转调 Router）。新客户端只认 <code>ctx.remote.investMarket.*</code>，不再知道路径、帧格式或 <code>seq</code>。动作通道 <code>/dsh-invest/ws</code> 不动 —— 它绑定「会话 + 活动页面」，与行情订阅不是一类东西。</div>
+      <div class="callout callout--blue"><span class="label">旧路径怎么退</span><code>/dsh-invest/market</code> 已<strong>删除</strong>（路由、帧协议与 <code>marketStreamUrl</code> 一并移除）；<code>/data/:venue/*</code> 保留为 unary 门面（内部转调 Router）。新客户端只认 <code>/stream</code> 的 Hub 帧（项目约束不引入 Remote），不再知道 <code>/market</code> 或旧帧格式。动作通道 <code>/dsh-invest/ws</code> 不动 —— 它绑定「会话 + 活动页面」，与行情订阅不是一类东西。</div>
       <p class="small muted">客户端半的做法已经在 <code>client/chart/market-stream.ts</code> 里验证过：「一个页面一条 WS、订阅用 id 区分、重连必须重订阅」。换到 Remote 流之后，前两条由框架保证，第三条由 journal/snapshot 的恢复语义保证；客户端只剩「把帧应用到图表」。<code>hello/sessionId</code> 这一层也消失：<code>resources: { session }</code> 由 Gateway 做访问控制。</p>
     </section>
 
@@ -1281,9 +1280,11 @@ async *ticker(spec: SeriesSpec, signal: AbortSignal): AsyncIterable&lt;TickerFra
       <p class="small muted"><strong>多市场投影（2026-11-11）。</strong>一份 manifest 可以声明多个市场；旧 <code>Venue</code> 没有市场轴，投影按三条显式规则折叠：<code>accepts</code> 取并集；<code>bars</code> 必须由 ticker 唯一确定市场（0 个 → <code>not-covered</code>，多个 → <code>bad-args</code>，绝不猜第一个）；<code>catalog</code> 按市场合并、同 ticker 保留先声明的一行。时钟只在所有市场完全一致时保留。这样「多市场」可用，但不会静默丢信息。</p>
 
 <h3>12.1.1 M2 路由器端点（已实现）</h3>
-      <p>三条 unary 路由读的是<strong>合并视图</strong>（已迁移 manifest 的投影 + 迁移期直接注册的源），旧的 <code>/data/:venue/*</code> 一行不变：</p>
+      <p>五条 unary 路由读的是<strong>合并视图</strong>（manifest 投影）；<code>/data/:venue/*</code> 保留为 unary 门面：<code>bars</code> 转 Router，<code>symbols</code> / <code>tickers</code> / <code>symbol</code> / <code>calendar</code> 仍直连 <code>HostFeed</code>。</p>
       <pre class="code-block"><code>GET /dsh-invest/router/catalog?venue=&amp;market=
 GET /dsh-invest/router/history?instrument=sse:510050&amp;timeframe=1d&amp;from=&amp;to=&amp;limit=
+GET /dsh-invest/router/query?instrument=sse:510050&amp;timeframe=1d&amp;from=&amp;to=&amp;limit=
+GET /dsh-invest/router/coverage?instrument=sse:510050&amp;timeframe=1d&amp;from=&amp;to=
 GET /dsh-invest/router/quote?instrument=BINANCE:BTCUSDT
 
 // 成功
@@ -1302,7 +1303,7 @@ GET /dsh-invest/router/quote?instrument=BINANCE:BTCUSDT
             <tr><td>precise key 迁移不彻底</td><td>湖里同时有 <code>perp</code> 与 <code>linear-usdt</code> 两种键</td><td>M0 先立 <code>marketKey()</code> 与旧键的显式映射；新写入一律走新键（websocket §15.1 已记录当前落地状态）</td></tr>
             <tr><td>能力表落后于实现</td><td>声称支持、实际 502</td><td>一致性套件对每个 caps 抽样调用；运行时失败降级并记 <code>health</code>，不把「声明」当「保证」</td></tr>
             <tr><td>Remote 描述符构建链没接</td><td>客户端没有 <code>ctx.remote.investMarket</code></td><td>M4 之前先跑通一个最小 Remote 方法；描述符生成进 provider 的构建链（websocket §24 风险表同一项）</td></tr>
-            <tr><td>旧客户端没刷新</td><td><code>/market</code> 删早了 → 图停</td><td>一个版本周期内双写；<code>/health</code> 记录旧路径调用次数，降到零再删</td></tr>
+            <tr><td>旧 <code>/market</code> 客户端</td><td>路由已删除，旧页面未刷新 → 图停</td><td>发布说明要求刷新页面；<code>/stream</code> 是唯一行情通道，不再双写</td></tr>
           </tbody>
         </table>
       </div>
@@ -1319,10 +1320,13 @@ GET /dsh-invest/router/quote?instrument=BINANCE:BTCUSDT
           <thead><tr><th scope="col">位置</th><th scope="col">行为</th><th scope="col">现状 / 边界</th></tr></thead>
           <tbody>
             <tr><td><code>client/chart/order-panel.ts</code> 的 <code>QUOTE_ASSETS</code></td><td>把交易所 ticker 折成交易用的 <code>BASE/QUOTE</code>：先按最长计价货币匹配 <code>FDUSD / USDT / USDC / BUSD / TUSD / DAI / BTC / ETH / BNB / USD / EUR / TRY / BRL / JPY</code>；<code>-</code> 先换成 <code>/</code>，已有 <code>/</code> 原样保留，认不出的后缀原样返回</td><td>这是<strong>展示/下单项的归一化</strong>，不是注册表；遇到新计价币才需要补一行。错配的代价是标的写法与执行器不一致，不会伪造价格</td></tr>
-            <tr><td><code>client/chart/order-panel.ts</code> 的默认账户</td><td>按执行器 id 的 <strong>venue 段</strong>匹配：<code>live:binance:spot</code> / <code>testnet:binance:spot</code> / <code>paper:binance:spot</code> 都归 <code>binance</code>；没有匹配时回落 paper</td><td>三段式是 <code>${mode}:${venue}:${market}</code>；不要拿整串和 <code>venueOfSymbol()</code> 比</td></tr>
+            <tr><td><code>client/chart/order-panel.ts</code> 的默认账户</td><td>按执行器 id 的 <strong>venue 段</strong>匹配：<code>live:binance:spot</code> / <code>testnet:binance:spot</code> / <code>paper:binance:spot</code> 都归 <code>binance</code>；没有匹配时只回落 paper / testnet，都没有时保持未选中并提示，<strong>不默认选实盘</strong></td><td>三段式是 <code>${mode}:${venue}:${market}</code>；不要拿整串和 <code>venueOfSymbol()</code> 比</td></tr>
             <tr><td><code>client/components/chart-trading-panel.tsx</code> 的空态</td><td>没有账户时显示「连接交易账户」，不写死任何交易所；设置入口打开同一个账户页</td><td>新 provider 的账户卡也复用这句话，不需要改前端</td></tr>
-            <tr><td>默认图表标的</td><td><code>BINANCE:BTCUSDT</code> 是默认文档的 fail-open 值；没有 binance 源时图表页改选第一个能画图的源</td><td>它是<strong>展示默认值</strong>，不是注册表；删掉它会让首次打开变成空白</td></tr>
+            <tr><td>默认图表标的</td><td><code>BINANCE:BTCUSDT</code> 是默认文档的 fail-open 值；没有 binance 源时图表页改选第一个声明了 <code>defaultInstrument</code> 且能画图的源</td><td>它是<strong>展示默认值</strong>，不是注册表；没有 binance 源时只改选第一个声明了 <code>defaultInstrument</code> 且能画图的源，一个都没有时保留默认标的（空态），不猜、不编 venue</td></tr>
             <tr><td><code>crypto-icons.ts</code></td><td>常见币种的静态 SVG 图标；查不到时用首字母占位</td><td>只影响图标，不影响解析/取数</td></tr>
+            <tr><td><code>client/i18n</code> 的 <code>trading.provider.name.*</code></td><td>账户卡标题的交易所品牌名；优先用 <code>/sources</code> 的源 label，缺条目回退执行器 id 的首字母大写</td><td>只影响展示；新增 provider 不需要加字典，回退 id 仍可读</td></tr>
+            <tr><td>执行面错误码</td><td>只认封闭码：<code>unauthorized / rejected / venue-error / not-covered</code>（另有本地面板码）；<code>describeError</code> 对<strong>任何</strong>未列入封闭表的 code 显示通用 <code>venue-error</code></td><td>不再按 <code>binance/ccxt/longbridge</code> 前缀硬编码；新 provider 的私有码不会上屏</td></tr>
+            <tr><td>宿主的出口 IP</td><td><code>/egress-ip</code> 路由、<code>runtime.egressIp()</code> 与 <code>network.egress_ip</code> 动作仍在</td><td>客户端的 <code>EgressIp</code> 类型/方法已删；宿主能力保留给设置页/动作与诊断</td></tr>
           </tbody>
         </table>
       </div>

@@ -10,7 +10,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createMarketStream,
   hubStreamUrl,
-  marketStreamUrl,
   resetSharedMarketStream,
   sharedMarketStream,
   type MarketSocketLike,
@@ -66,7 +65,8 @@ function last(): FakeSocket {
 
 beforeEach(() => {
   FakeSocket.created.length = 0;
-  setSessionId(undefined);
+  // Hub 在会话就绪前不发帧；单测需要一个会话，个别用例再覆盖。
+  setSessionId('session-test');
 });
 
 afterEach(() => {
@@ -77,21 +77,21 @@ afterEach(() => {
 describe('createMarketStream', () => {
   it('订阅先于连接:连上后先发 hello(带会话)再补发订阅帧', () => {
     setSessionId('session-a');
-    const stream = createMarketStream({ protocol: 'market', url: () => 'ws://x/dsh-invest/market', WebSocketImpl: FakeSocket });
+    const stream = createMarketStream({ url: () => 'ws://x/dsh-invest/market', WebSocketImpl: FakeSocket });
     stream.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1' }, () => {});
     expect(FakeSocket.created).toHaveLength(1);
     expect(stream.connected).toBe(false);
 
     last().emit('open');
     expect(stream.connected).toBe(true);
-    expect(last().sent[0]).toEqual({ topic: 'hello', sessionId: 'session-a' });
+    expect(last().sent[0]).toEqual({ op: 'hello', sessionId: 'session-a' });
     expect(last().sent[1]).toMatchObject({
-      topic: 'subscribe', venue: 'binance', ticker: 'BTCUSDT', timeframe: '1',
+      op: 'subscribe', venue: 'binance', symbol: 'BTCUSDT', timeframe: '1m', channel: 'bars',
     });
     stream.dispose();
   });
 
-  it('缺省协议是 Hub:不传 protocol 也发 op 帧,不走旧 /market', () => {
+  it('Hub 帧:hello 带会话，subscribe 带 family/symbol/channel', () => {
     setSessionId('session-hub');
     const stream = createMarketStream({ url: () => 'ws://x/dsh-invest/stream', WebSocketImpl: FakeSocket });
     stream.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '60', family: 'spot' }, () => {});
@@ -104,38 +104,35 @@ describe('createMarketStream', () => {
   });
 
   it('bar 帧按订阅 id 路由给 onBar;未知 id 忽略', () => {
-    const stream = createMarketStream({ protocol: 'market', url: () => 'ws://x/market', WebSocketImpl: FakeSocket });
+    const stream = createMarketStream({ url: () => 'ws://x/market', WebSocketImpl: FakeSocket });
     const bars: unknown[] = [];
     stream.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1' }, (bar) => { bars.push(bar); });
     last().emit('open');
     const subscribed = last().sent[1] as { id: string };
     last().receive({
-      topic: 'bar',
+      op: 'frame',
       id: subscribed.id,
-      bar: { time: 1_700_000_000_000, open: 1, high: 2, low: 0.5, close: 1.5, volume: 10 },
-      closed: false,
-      transport: 'websocket',
+      payload: { time: 1_700_000_000_000, open: 1, high: 2, low: 0.5, close: 1.5, volume: 10 },
     });
-    last().receive({ topic: 'bar', id: 'nope', bar: { time: 1, open: 1, high: 1, low: 1, close: 1 }, closed: false, transport: 'polling' });
+    last().receive({ op: 'frame', id: 'nope', payload: { time: 1, open: 1, high: 1, low: 1, close: 1 } });
     expect(bars).toEqual([{ time: 1_700_000_000_000, open: 1, high: 2, low: 0.5, close: 1.5, volume: 10 }]);
     stream.dispose();
   });
 
   it('退订发 unsubscribe 帧', () => {
-    const stream = createMarketStream({ protocol: 'market', url: () => 'ws://x/market', WebSocketImpl: FakeSocket });
+    const stream = createMarketStream({ url: () => 'ws://x/market', WebSocketImpl: FakeSocket });
     const off = stream.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1' }, () => {});
     last().emit('open');
     const subscribed = last().sent[1] as { id: string };
     off();
-    expect(last().sent.at(-1)).toEqual({ topic: 'unsubscribe', id: subscribed.id });
+    expect(last().sent.at(-1)).toEqual({ op: 'unsubscribe', id: subscribed.id });
     stream.dispose();
   });
 
   it('断线后按当前订阅集重订阅(重连成功)', () => {
     vi.useFakeTimers();
     const stream = createMarketStream({
-      protocol: 'market',
-      url: () => 'ws://x/market',
+      url: () => 'ws://x/dsh-invest/stream',
       WebSocketImpl: FakeSocket,
       reconnect: { baseMs: 10, maxMs: 10, jitter: 0 },
     });
@@ -148,16 +145,15 @@ describe('createMarketStream', () => {
     vi.advanceTimersByTime(20);
     expect(FakeSocket.created).toHaveLength(2);
     last().emit('open');
-    expect(last().sent[0]).toMatchObject({ topic: 'hello' });
-    expect(last().sent[1]).toMatchObject({ topic: 'subscribe', venue: 'binance', ticker: 'BTCUSDT' });
+    expect(last().sent[0]).toMatchObject({ op: 'hello' });
+    expect(last().sent[1]).toMatchObject({ op: 'subscribe', venue: 'binance', symbol: 'BTCUSDT' });
     stream.dispose();
   });
 
   it('dispose 之后不再重连,也不再收帧', () => {
     vi.useFakeTimers();
     const stream = createMarketStream({
-      protocol: 'market',
-      url: () => 'ws://x/market',
+      url: () => 'ws://x/dsh-invest/stream',
       WebSocketImpl: FakeSocket,
       reconnect: { baseMs: 10, maxMs: 10, jitter: 0 },
     });
@@ -166,20 +162,14 @@ describe('createMarketStream', () => {
     last().emit('open');
     const socket = last();
     stream.dispose();
-    socket.receive({
-      topic: 'bar',
-      id: 'm1',
-      bar: { time: 1, open: 1, high: 1, low: 1, close: 1 },
-      closed: false,
-      transport: 'websocket',
-    });
+    socket.receive({ op: 'frame', id: 'm1', payload: { time: 1, open: 1, high: 1, low: 1, close: 1 } });
     vi.advanceTimersByTime(1_000);
     expect(FakeSocket.created).toHaveLength(1);
     expect(bars).toEqual([]);
   });
 
   it('onStatus 立即给当前值,并在连接变化时通知(provider 靠它回退轮询)', () => {
-    const stream = createMarketStream({ protocol: 'market', url: () => 'ws://x/market', WebSocketImpl: FakeSocket });
+    const stream = createMarketStream({ url: () => 'ws://x/market', WebSocketImpl: FakeSocket });
     const seen: boolean[] = [];
     const off = stream.onStatus((connected) => { seen.push(connected); });
     expect(seen).toEqual([false]);
@@ -193,7 +183,7 @@ describe('createMarketStream', () => {
   });
 
   it('error 帧转成 onError(宿主明确拒绝这条订阅)', () => {
-    const stream = createMarketStream({ protocol: 'market', url: () => 'ws://x/market', WebSocketImpl: FakeSocket });
+    const stream = createMarketStream({ url: () => 'ws://x/market', WebSocketImpl: FakeSocket });
     const errors: string[][] = [];
     stream.subscribe(
       { venue: 'myapi', ticker: 'X', timeframe: '60' },
@@ -202,7 +192,7 @@ describe('createMarketStream', () => {
     );
     last().emit('open');
     const subscribed = last().sent[1] as { id: string };
-    last().receive({ topic: 'error', id: subscribed.id, code: 'not-covered', message: '没有目录' });
+    last().receive({ op: 'error', id: subscribed.id, code: 'not-covered', message: '没有目录' });
     expect(errors).toEqual([['not-covered', '没有目录']]);
     stream.dispose();
   });
@@ -213,7 +203,7 @@ describe('createMarketStream', () => {
     // 显式传 undefined:与真正没有 WebSocket 的环境同一条分支。
     delete globalWithWs.WebSocket;
     try {
-      const stream = createMarketStream({ protocol: 'market', url: () => 'ws://x/market' });
+      const stream = createMarketStream({ url: () => 'ws://x/market' });
       const seen: boolean[] = [];
       stream.onStatus((connected) => { seen.push(connected); });
       stream.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1' }, () => {});
@@ -227,12 +217,8 @@ describe('createMarketStream', () => {
 });
 
 describe('页面级单例与端点', () => {
-  it('端点由 location 推出;会话不进 URL(在 hello 帧里)', () => {
+  it('Hub 端点由 location 推出；会话不进 URL（在 hello 帧里）', () => {
     setSessionId('session-b');
-    expect(marketStreamUrl()).toBe(`ws://${location.host}/dsh-invest/market`);
-  });
-
-  it('Hub 端点由 location 推出', () => {
     expect(hubStreamUrl()).toBe(`ws://${location.host}/dsh-invest/stream`);
   });
 
@@ -267,7 +253,7 @@ describe('页面级单例与端点', () => {
     }
   });
 
-  it('sharedMarketStream 缺省走 Hub 端点与 Hub 帧(单例不再落回旧协议)', () => {
+  it('sharedMarketStream 走 Hub 端点与 Hub 帧', () => {
     const globalWithWs = globalThis as { WebSocket?: unknown };
     const original = globalWithWs.WebSocket;
     globalWithWs.WebSocket = FakeSocket;
@@ -288,10 +274,10 @@ describe('页面级单例与端点', () => {
 
 describe('subscribe 的 session', () => {
   it('订阅帧带 session；缺省不带', () => {
-    const stream = createMarketStream({ protocol: 'market', url: () => 'ws://x/market', WebSocketImpl: FakeSocket });
+    const stream = createMarketStream({ url: () => 'ws://x/market', WebSocketImpl: FakeSocket });
     stream.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1', session: 'extended' }, () => {});
     last().emit('open');
-    expect(last().sent[1]).toMatchObject({ topic: 'subscribe', session: 'extended' });
+    expect(last().sent[1]).toMatchObject({ op: 'subscribe', session: 'extended' });
 
     stream.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1' }, () => {});
     expect(last().sent[2]).not.toHaveProperty('session');

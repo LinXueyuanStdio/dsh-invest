@@ -42,8 +42,9 @@ export interface SourceVenueIndex {
  * 「id 优先、alias 兜底」。
  */
 const ETF_TICKER: Readonly<Record<string, RegExp>> = {
-  SSE: /^5\d{5}$/,
-  SZSE: /^1[5-8]\d{4}$/,
+  // 与 provider 的目录一致：上交所 51/52/53/55/56/58，深交所 158/159。
+  SSE: /^(?:5[12356]|58)\d{4}$/,
+  SZSE: /^1(?:58|59)\d{3}$/,
 };
 
 /** 这些前缀下，非 ETF 的代码属于腾讯 A 股源。 */

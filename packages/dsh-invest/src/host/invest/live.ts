@@ -17,8 +17,11 @@ import type { DataResult, InvestRouter, OpenData } from './router.ts';
 export interface ManifestLiveOptions {
   /** Router 的订阅面；`open` 负责选源、市场身份与错误码。 */
   readonly open: InvestRouter['open'];
-  /** venue 是否已经有 manifest 流切面。 */
-  readonly hasStream: (venue: string) => boolean;
+  /*
+   * 这里**没有** `hasStream`：要不要走 Hub 由调用方（`liveForRoot` 的
+   * `investRuntime.streamOf(venue) !== undefined`）决定，这一层只用 `open`。
+   * 曾经声明过它但没有读者，已删除。
+   */
   /** 订阅所属工作区；Hub 用它选代理。 */
   readonly workspace?: string;
   readonly warn?: (message: string) => void;

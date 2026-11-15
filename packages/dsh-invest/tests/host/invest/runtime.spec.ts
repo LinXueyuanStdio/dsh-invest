@@ -402,10 +402,12 @@ describe('provideVenue(s)', () => {
     handle();
   });
 
-  it('replace 连续失败两次 → 删表前摘掉已挂回的 lake/executor，不留残留', () => {
+  it('replace 连续失败两次 → 删表前摘掉已挂回的 lake/executor，并通知 onVenueRemoved', () => {
     let failures = 0;
+    const removed: string[] = [];
     const live = new Set<object>();
     const runtime = createInvestRuntime({
+      onVenueRemoved: (venue) => { removed.push(venue); },
       lakeSink: () => {
         const token = {};
         live.add(token);
@@ -443,9 +445,11 @@ describe('provideVenue(s)', () => {
     expect(() => handle.replace(withFacets('二'))).toThrow('boom');
     expect(runtime.ids()).toEqual([]);
     expect(live.size).toBe(0);
+    // 条目从表里消失时宿主（Hub）必须收到同一次撤销通知，否则 slot/重试账本残留。
+    expect(removed).toEqual(['sse']);
   });
 
-  it('注册快照复制 tick / clock.extended / lake.map(s)', () => {
+  it('注册快照复制 tick / clock.extended / lake.map(s)', async () => {
     const base = sampleManifest();
     const clock = {
       timezone: 'UTC',
@@ -457,6 +461,7 @@ describe('provideVenue(s)', () => {
       markets: [{ ...base.markets[0]!, tick: { price: 0.01, amount: 1 }, clock }],
       facets: {
         ...base.facets,
+        catalog: { caps: {}, list: async () => [{ ticker: '510050' }] },
         lake: {
           caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1 },
           maps: { etf: { venue: 'sse', marketType: 'etf' } },
@@ -470,8 +475,10 @@ describe('provideVenue(s)', () => {
     (manifest.markets[0]!.clock!.extended![0] as { open: string }).open = '22:00';
     (manifest.facets.lake!.maps!['etf'] as { venue: string }).venue = 'changed';
 
-    expect(runtime.sources()[0]!.venue!.ticks).toEqual({ etf: { price: 0.01, amount: 1 } });
     const venue = runtime.venueObjects()[0]!;
+    // tick 的消费者是价格步长：目录行没给 mintick 时回退到市场声明的 tick.price。
+    const rows = await venue.symbols!({ fetchJson: async () => ({ status: 200, body: {} }) });
+    expect(rows[0]!.mintick).toBe(0.01);
     expect(venue.clock?.extended?.[0]?.open).toBe('00:00');
     expect(venue.lake?.venue).toBe('sse');
     handle();
@@ -516,6 +523,73 @@ describe('provideVenue(s)', () => {
     expect(() => structuredClone(info)).not.toThrow();
     expect(JSON.parse(JSON.stringify(info))).toEqual(info);
     handle();
+  });
+
+  it('provideVenues 第二条的 exchangeSink 失败 → 第一条 adapter 注册被撤销', () => {
+    const registered: string[] = [];
+    const disposed: string[] = [];
+    const runtime = createInvestRuntime({
+      exchangeSink: (adapter) => {
+        const id = (adapter as { id: string }).id;
+        if (id === 'b') throw new Error('boom');
+        registered.push(id);
+        return () => { disposed.push(id); };
+      },
+    });
+    const base = sampleManifest();
+    const withAdapter = (id: string) => sampleManifest({
+      id,
+      display: { zh: id, en: id },
+      facets: {
+        ...base.facets,
+        execution: {
+          caps: { modes: ['live'], markets: ['etf'], methods: ['createOrder'] },
+          credential: [],
+          adapter: { id, executorIds: [`live:${id}:etf`] } as never,
+          create: () => ({}) as never,
+        },
+      },
+    });
+    expect(() => runtime.provideVenues([withAdapter('a'), withAdapter('b')])).toThrow('boom');
+    expect(runtime.ids()).toEqual([]);
+    expect(registered).toEqual(['a']);
+    expect(disposed).toEqual(['a']);
+  });
+
+  it('三种 sink 在 dispose 后计数归零（撤销真的撤到底）', () => {
+    const active = { lake: 0, executor: 0, exchange: 0 };
+    const runtime = createInvestRuntime({
+      lakeSink: () => {
+        active.lake += 1;
+        return () => { active.lake -= 1; };
+      },
+      executorSink: () => {
+        active.executor += 1;
+        return () => { active.executor -= 1; };
+      },
+      exchangeSink: () => {
+        active.exchange += 1;
+        return () => { active.exchange -= 1; };
+      },
+    });
+    const handle = runtime.provideVenue(sampleManifest({
+      facets: {
+        lake: {
+          caps: { markets: ['etf'], kinds: ['trade'], weightPerMinute: 1, backfillOnly: true },
+          create: () => ({ id: 'sse', marketTypes: ['etf'], kinds: ['trade'], bars: {} }) as never,
+        },
+        execution: {
+          caps: { modes: ['testnet', 'live'], markets: ['etf'], methods: ['createOrder'] },
+          credential: [],
+          adapter: { executorIds: ['testnet:sse:etf', 'live:sse:etf'] } as never,
+          create: () => ({}) as never,
+        },
+      },
+    }));
+    expect(active).toEqual({ lake: 1, executor: 2, exchange: 1 });
+    runtime.dispose();
+    expect(active).toEqual({ lake: 0, executor: 0, exchange: 0 });
+    handle(); // 已 dispose 后撤销是幂等的
   });
 
   it('dispose 清掉详情源', () => {

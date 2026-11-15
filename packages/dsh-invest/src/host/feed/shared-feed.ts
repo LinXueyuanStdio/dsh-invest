@@ -169,7 +169,15 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
     const tf = map.timeframe(query.timeframe);
     if (tf === undefined) return undefined;
     const symbol = map.ticker(query.ticker);
-    const target = map.marketOf?.(symbol) ?? { venue: map.venue, marketType: map.marketType };
+    /*
+     * `marketOf` 存在时它是唯一判据：返回 undefined 表示「这个标的没有湖键」，
+     * 不能回退到 map 的占位 venue/marketType（多市场切面里那往往是第一个市场，
+     * 会把 COIN-M 的 symbol 查成 spot）。
+     */
+    const target = map.marketOf === undefined
+      ? { venue: map.venue, marketType: map.marketType }
+      : map.marketOf(symbol);
+    if (target === undefined) return undefined;
     return {
       venue: target.venue,
       marketType: target.marketType,

@@ -26,6 +26,29 @@ import { fmpManifests } from './shared/manifest.ts';
 export { Config, readConfig } from './config.ts';
 export type { ConfigInput, FmpConfig } from './config.ts';
 
+/**
+ * 在 `ctx.effect` 里注册；effect 在回调之后抛错时显式撤销，避免注册活过插件生命周期。
+ * @param ctx - 宿主 context（只需要 effect）。
+ * @param label - effect 的诊断名。
+ * @param register - 真正的注册；返回值就是它的 disposer。
+ */
+function registerVenueEffect(
+  ctx: { effect(callback: () => (() => void) | void, label: string): unknown },
+  label: string,
+  register: () => (() => void) | undefined,
+): void {
+  let dispose: (() => void) | undefined;
+  try {
+    ctx.effect(() => {
+      dispose = register();
+      return dispose;
+    }, label);
+  } catch (error) {
+    if (typeof dispose === 'function') dispose();
+    throw error;
+  }
+}
+
 /** 插件名(宿主 loader 诊断用)。 */
 export const name = PLUGIN_NAME;
 
@@ -76,9 +99,9 @@ export function apply(ctx: InvestHostCtx & { get?(name: string): unknown }, conf
    * 数据，capabilities 与 `venue.timeframes` 都从它派生；在线改配置不会换周期表，
    * 必须重新加载插件（与日志里的那句话一致）。
    */
-  ctx.effect(() => ctx.invest.provideVenues(fmpManifests({
+  registerVenueEffect(ctx, 'fmp:venues', () => ctx.invest.provideVenues(fmpManifests({
     auth,
     intraday: initial.intraday,
-  })), 'fmp:venues');
+  })));
 
 }

@@ -248,6 +248,30 @@ function fail<T>(code: DataErrorCode, message: string): DataResult<T> {
   return { ok: false, code, message };
 }
 
+/**
+ * 剥掉 ticker 上的市场前缀：`linear-usdt:BTCUSDT` → `{ ticker: 'BTCUSDT', market: 'linear-usdt' }`。
+ *
+ * `/data/:venue/bars?market=` 用这条路把市场轴送进 Router（门面拼成
+ * `venue:market:ticker`），而 `HostFeed`/provider 只认不带前缀的 ticker。只认
+ * venue 自己声明的市场键：别的 `a:b` 写法原样留给 provider（币种对 `BTC/USDT`
+ * 之类不能被误剥）。
+ */
+function splitMarketPrefix(venue: Venue, ticker: string): { readonly ticker: string; readonly market?: MarketKey } {
+  const colon = ticker.indexOf(':');
+  if (colon <= 0) return { ticker };
+  const head = ticker.slice(0, colon).trim();
+  const rest = ticker.slice(colon + 1).trim();
+  if (head === '' || rest === '') return { ticker };
+  const declared = [
+    ...(venue.markets ?? []),
+    ...(venue.caps?.history?.markets ?? []),
+    ...(venue.caps?.snapshot?.markets ?? []),
+    ...(venue.caps?.stream?.markets ?? []),
+  ];
+  const market = declared.find((key) => key.toLowerCase() === head.toLowerCase());
+  return market === undefined ? { ticker } : { ticker: rest, market };
+}
+
 /** 选源结果：venue 对象（open 要用它的 caps）与已翻译的周期。 */
 interface ResolvedSeries {
   readonly venue: Venue;
@@ -292,9 +316,16 @@ function resolveSeriesOf(
     if (venue === undefined) {
       return { ok: false, result: fail('not-covered', `没有覆盖 ${instrument} 的 venue`) };
     }
+    const split = splitMarketPrefix(venue, ticker);
     return {
       ok: true,
-      value: { venue, ticker, timeframe: timeframe as Timeframe, vela },
+      value: {
+        venue,
+        ticker: split.ticker,
+        ...(split.market === undefined ? {} : { market: split.market }),
+        timeframe: timeframe as Timeframe,
+        vela,
+      },
     };
   }
   if (resolution.kind === 'no-timeframe') {
@@ -303,12 +334,15 @@ function resolveSeriesOf(
       result: fail('not-covered', `venue ${resolution.venue.id} 不支持周期 ${timeframe}`),
     };
   }
+  // 显式前缀（/data?market=）优先于身份别名带出的市场。
+  const split = splitMarketPrefix(resolution.venue, ticker);
+  const market = split.market ?? identity?.market;
   return {
     ok: true,
     value: {
       venue: resolution.venue,
-      ticker,
-      ...(identity?.market === undefined ? {} : { market: identity.market }),
+      ticker: split.ticker,
+      ...(market === undefined ? {} : { market }),
       timeframe: timeframe as Timeframe,
       vela,
     },

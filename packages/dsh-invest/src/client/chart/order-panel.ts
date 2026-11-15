@@ -98,11 +98,12 @@ function executorVenueOf(executorId: string): string {
 /**
  * 当前 K 线 provider 对应的默认账户。
  *
- * 先按执行器 id 的 venue 段找；一个都没有时回落到 paper —— 这也是面板会把
- * 「没有对应账户，先用 Paper」说出来的原因。
+ * 先按执行器 id 的 venue 段找；没有匹配时只回落到 paper / testnet ——
+ * **绝不默认选实盘**：用户没选过账户时，一个别的交易所的 live 账户比空白更危险。
+ * 两种安全模式都不存在时返回 undefined，面板保持未选中并提示用户自己选。
  * @param accounts - 全部账户。
  * @param symbol - Vela 标的。
- * @returns 默认账户。
+ * @returns 默认账户；没有安全默认值时 undefined。
  */
 export function defaultAccountFor(
   accounts: readonly TradingAccount[],
@@ -115,7 +116,9 @@ export function defaultAccountFor(
   }
   const paper = accounts.filter((account) => account.mode === 'paper');
   if (paper.length > 0) return paper[0];
-  return accounts[0];
+  const testnet = accounts.filter((account) => account.mode === 'testnet');
+  if (testnet.length > 0) return testnet[0];
+  return undefined;
 }
 
 /**
@@ -176,6 +179,7 @@ const ERROR_TEXT: Record<string, readonly [string, string]> = {
   'mode-unsupported': ['执行器不支持这个账户模式。', 'The executor does not support this account mode.'],
   'reduce-only-no-position': ['没有可减的持仓。', 'There is no position to reduce.'],
   'order-unknown': ['订单状态未知,先对账。', 'The order state is unknown; reconcile first.'],
+  'bad-args': ['请求参数不合法。', 'Invalid request arguments.'],
 };
 
 /**
@@ -229,9 +233,6 @@ export interface OrderPanelHandle {
   destroy(): void;
 }
 
-/** provider 的私有诊断串前缀；它们不该直接上屏。 */
-const PRIVATE_PROVIDER_CODE = /^(?:binance|ccxt|longbridge)[-:]/i;
-
 /** 交易失败里能带出来的码。 */
 function codeOf(error: unknown): string | undefined {
   if (typeof error !== 'object' || error === null) return undefined;
@@ -242,9 +243,10 @@ function codeOf(error: unknown): string | undefined {
 /**
  * 把一次失败折成一句话。
  *
- * provider 在抛错里带私有诊断串（`ccxt-credentials-missing`、
- * `longbridge-order-rejected: …`）。执行面的封闭码已经由 provider 折好；万一漏出来
- * 一个私有串，界面只显示「交易所返回错误」这类通用文案，不把内部实现细节端给用户。
+ * 执行面的封闭码已经由 provider 折好；`ERROR_TEXT` 以外的一切 code 都按
+ * 「未知执行码」处理，只显示通用 `venue-error` 文案。这样新增一个 provider 不需要
+ * 在客户端再加交易所名/私有前缀 —— 界面上永远不会出现 `kraken-...` 之类的内部串。
+ * 没有 `code` 的异常仍按 message 显示（那通常是宿主/网络给的已可读文本）。
  * @param error - 抛出的错误或 `{ code, message }`。
  * @param locale - 语言。
  * @returns 可读文案。
@@ -253,12 +255,10 @@ export function describeError(error: unknown, locale: OrderPanelLocale): string 
   const code = codeOf(error);
   if (code !== undefined) {
     const mapped = tradingErrorText(code, locale);
-    if (mapped !== code) return mapped;
-    if (PRIVATE_PROVIDER_CODE.test(code)) return tradingErrorText('venue-error', locale);
+    // `tradingErrorText` 对未知码原样返回；在 describeError 这一层把它收口。
+    return mapped === code ? tradingErrorText('venue-error', locale) : mapped;
   }
-  const message = error instanceof Error ? error.message : String(error);
-  if (PRIVATE_PROVIDER_CODE.test(message)) return tradingErrorText('venue-error', locale);
-  return tradingErrorText(message, locale);
+  return tradingErrorText(error instanceof Error ? error.message : String(error), locale);
 }
 
 /** 造一个元素。 */
@@ -1392,7 +1392,12 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     const signature = accounts.map((item) => `${item.id}:${item.label}:${item.mode}`).join('|');
     if (signature !== accountSignature) {
       accountSignature = signature;
-      accountSelect.replaceChildren(...accounts.map((item) => {
+      const placeholder = document.createElement('option');
+      placeholder.value = '';
+      placeholder.textContent = text('选择账户', 'Select account');
+      // 只有「没有安全默认值」时 display 才会停在它上面；disabled 防止用户把它当账户。
+      placeholder.disabled = true;
+      accountSelect.replaceChildren(placeholder, ...accounts.map((item) => {
         const option = document.createElement('option');
         option.value = item.id;
         // 模式必须一直可见（实盘/测试/模拟），但标签本身要能塞进一颗胶囊。
@@ -1408,12 +1413,16 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     const account = accountOf();
     const venue = venueOfSymbol(currentSymbol).toUpperCase();
     // 用户自己选过账户时不再念「没有 X 账户」：那是自动回落时的解释，不是选择后的噪音。
-    const mismatched = !accountTouched && account !== undefined && venue !== '' && account.executorId.toLowerCase() !== venue.toLowerCase();
+    const mismatched = !accountTouched && account !== undefined && venue !== ''
+      && executorVenueOf(account.executorId) !== venue.toLowerCase();
+    const unselected = !accountTouched && account === undefined && accounts.length > 0 && venue !== '';
     accountHint.textContent = mismatched
-      ? (account.executorId === 'paper'
+      ? (account.mode === 'paper'
         ? text(`没有 ${venue} 账户，先用 Paper 模拟。`, `No ${venue} account; using Paper.`)
         : text(`没有 ${venue} 账户，先用 ${account.label}。`, `No ${venue} account; using ${account.label}.`))
-      : '';
+      : unselected
+        ? text(`没有可自动选择的 ${venue} 账户（不会默认用实盘），请手动选择。`, `No ${venue} account to select automatically (live is never defaulted); choose one.`)
+        : '';
     accountHint.hidden = accountHint.textContent === '';
   }
 

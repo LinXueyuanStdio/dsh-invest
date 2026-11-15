@@ -183,18 +183,24 @@ export function describeVenue(
       const covered = new Set(stream.caps.markets ?? marketKeysOf(manifest));
       for (const channel of stream.caps.channels) {
         for (const decl of manifest.markets.filter((one) => covered.has(marketKey(one.family, one.contract)))) {
-          const key = stream.caps.connKey({
-            key: 'probe',
-            series: {
-              venue: manifest.id,
-              family: decl.family,
-              ...(decl.contract === undefined ? {} : { contract: decl.contract }),
-              symbol: 'PROBE',
-              timeframe: '1m',
-            },
-            channel,
-          });
-          requireText(manifest, `stream.caps.connKey(channel='${channel}')`, key);
+          const where = `channel='${channel}', market='${marketKey(decl.family, decl.contract)}'`;
+          let key: unknown;
+          try {
+            key = stream.caps.connKey({
+              key: 'probe',
+              series: {
+                venue: manifest.id,
+                family: decl.family,
+                ...(decl.contract === undefined ? {} : { contract: decl.contract }),
+                symbol: 'PROBE',
+                timeframe: '1m',
+              },
+              channel,
+            });
+          } catch (error) {
+            fail(manifest, `stream.caps.connKey(${where}) 抛错：${error instanceof Error ? error.message : String(error)}`);
+          }
+          requireText(manifest, `stream.caps.connKey(${where})`, key);
         }
       }
     },
@@ -251,7 +257,8 @@ export function describeVenue(
       const adapter = execution.adapter;
       if (adapter === undefined) fail(manifest, 'execution 缺少 adapter（执行器必须带凭据/探针面）');
       if (!Array.isArray(adapter.executorIds)) fail(manifest, 'adapter.executorIds 必须是数组');
-      const suffix = marketKeysOf(manifest)[0]!;
+      // 与 validation/投影同一条判据：非 perMarket 的执行器挂在 caps 的第一个市场。
+      const suffix = execution.caps.markets[0]!;
       const projected = execution.perMarket === true
         ? execution.caps.markets.flatMap((market) => (execution.modesFor?.(market) ?? execution.caps.modes).map((mode) =>
           execution.executorId?.(mode, market) ?? `${mode}:${manifest.id}:${market}`))

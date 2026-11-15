@@ -129,6 +129,25 @@ describe('defaultAccountFor', () => {
     expect(defaultAccountFor(accounts, 'COINBASE:BTC-USD')?.id).toBe('paper');
   });
 
+  it('没有 paper 时也不把别的交易所的实盘账户当默认', () => {
+    const accounts = [
+      account({ id: 'live-binance', executorId: 'live:binance:spot', mode: 'live' }),
+    ];
+    expect(defaultAccountFor(accounts, 'COINBASE:BTC-USD')).toBeUndefined();
+    // 同一 venue 的实盘仍然可以默认（用户在这个标的上确实有账户）。
+    expect(defaultAccountFor(accounts, 'BINANCE:BTCUSDT')?.id).toBe('live-binance');
+  });
+
+  it('没有 paper 时 testnet 可以兜底，仍然不选 live', () => {
+    const accounts = [
+      account({ id: 'live-binance', executorId: 'live:binance:spot', mode: 'live' }),
+      account({ id: 'test-coinbase', executorId: 'testnet:coinbase:spot', mode: 'testnet' }),
+    ];
+    // testnet 是安全兜底，即使它不是当前 venue；live 永远不自动选。
+    expect(defaultAccountFor(accounts, 'COINBASE:BTC-USD')?.id).toBe('test-coinbase');
+    expect(defaultAccountFor(accounts, 'KRAKEN:BTC-USD')?.id).toBe('test-coinbase');
+  });
+
   it('什么都没有时返回 undefined', () => {
     expect(defaultAccountFor([], 'BINANCE:BTCUSDT')).toBeUndefined();
     expect(defaultAccountFor([account({ id: 'paper-mode', executorId: 'binance', mode: 'paper' })], 'BINANCE:BTCUSDT')?.id).toBe('paper-mode');
@@ -155,13 +174,10 @@ describe('tradingErrorText', () => {
     expect(tradingErrorText('something-else', 'zh')).toBe('something-else');
   });
 
-  it('ccxt/longbridge 的私有诊断串不直接上屏,按通用交易所错误兜底', () => {
-    expect(describeError(new Error('ccxt-credentials-missing'), 'zh'))
-      .toBe(tradingErrorText('venue-error', 'zh'));
-    expect(describeError(new Error('longbridge-order-rejected: no liquidity'), 'en'))
-      .toBe(tradingErrorText('venue-error', 'en'));
-    expect(describeError({ code: 'ccxt-rate-limited', message: 'ccxt-rate-limited' }, 'zh'))
-      .toBe(tradingErrorText('venue-error', 'zh'));
+  it('任何未列入封闭表的 code 都按通用交易所错误兜底（不硬编码 provider 名）', () => {
+    for (const code of ['ccxt-credentials-missing', 'longbridge-order-rejected', 'kraken-order-too-small', 'some-new-venue-private-code']) {
+      expect(describeError({ code, message: code }, 'zh')).toBe(tradingErrorText('venue-error', 'zh'));
+    }
   });
 
   it('provider 已折好的封闭码优先于私有 message', () => {
@@ -1180,7 +1196,7 @@ it('ctx.symbol 为空时从 chart.market 读标的', async () => {
   expect(body.textContent).toContain('USDT');
 });
 
-it('未知失败码回落到 host 的 message', async () => {
+it('host 的 bad-args 走封闭码文案，不显示内部参数名', async () => {
   const { api } = fakeApi({
     state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
     place: async () => { throw Object.assign(new Error('intent.instrumentId is required'), { code: 'bad-args' }); },
@@ -1193,7 +1209,8 @@ it('未知失败码回落到 host 的 message', async () => {
   typeInto(body, 'order-panel-qty', '1');
   (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
   await settle();
-  expect(body.textContent).toContain('intent.instrumentId is required');
+  expect(body.textContent).toContain('请求参数不合法');
+  expect(body.textContent).not.toContain('intent.instrumentId is required');
 });
 
 it('刷新时跟着最新的 ctx.symbol 换标的', async () => {
@@ -1260,15 +1277,18 @@ it('用户手动选过账户后,换标的也不覆盖', async () => {
   expect(select.value).toBe('paper');
 });
 
-it('没有 provider 账户也没有 Paper 时说明用了哪个账户', async () => {
+it('没有 provider 账户也没有 Paper 时不默认选实盘，保持未选中并提示', async () => {
   const { api } = fakeApi({
-    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'b1', label: 'Binance Live', executorId: 'binance', mode: 'live' })] } }),
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'b1', label: 'Binance Live', executorId: 'live:binance:spot', mode: 'live' })] } }),
   });
   const body = document.createElement('div');
   mountOrderPanel({ ctx: fakeContext('COINBASE:BTC-USD'), body, locale: 'zh', api, sessionId: 's1' });
   document.body.append(body);
   await settle();
-  expect(body.textContent).toContain('先用 Binance Live');
+  const select = body.querySelector('[data-testid="order-panel-account"]') as HTMLSelectElement;
+  expect(select.value).toBe('');
+  expect(body.textContent).toContain('不会默认用实盘');
+  expect(body.textContent).not.toContain('先用 Binance Live');
 });
 
 it('Vela 还没有活动 cell 时也能画出空态', async () => {

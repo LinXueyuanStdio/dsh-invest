@@ -379,8 +379,20 @@ function executionOf(info: CcxtExchangeInfo, markets: readonly MarketDecl[]): Ex
    * 点下去必然失败的 execution 更诚实。
    */
   if (methods.length === 0) return undefined;
+  /*
+   * 适配器必须与 manifest 声明同一组市场：curated 的 okx 只注册 spot 时，
+   * 若把完整的 `info.marketTypes` 交给 adapter，它会声明 `live:ccxt:okx:linear-usdt`
+   * 这种没有工厂的执行器，账户卡也会指空。
+   */
+  const declared = new Set(markets.map(marketKeyOf));
+  const adapterMarkets = info.marketTypes.filter((marketType) => {
+    const key = canonicalMarketKeyOf(marketType);
+    return key !== undefined && declared.has(key);
+  });
   return {
-    ...(Array.isArray(info.requiredCredentials) ? { adapter: createCcxtExchangeAdapter(info) } : {}),
+    ...(Array.isArray(info.requiredCredentials)
+      ? { adapter: createCcxtExchangeAdapter({ ...info, marketTypes: adapterMarkets }) }
+      : {}),
     caps: {
       modes,
       markets: markets.map(marketKeyOf),

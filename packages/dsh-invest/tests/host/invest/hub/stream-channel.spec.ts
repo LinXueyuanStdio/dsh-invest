@@ -188,6 +188,43 @@ describe('createHubStreamChannel', () => {
     socket.fire('close');
   });
 
+  it('ready 超时折成 upstream-error（不是 bad-args），客户端才会重试', async () => {
+    const timers: Array<() => void> = [];
+    const facet = {
+      caps: { channels: ['bars'] as const, markets: ['spot'], unwatch: true, connKey: () => 'k#public' },
+      connect: async () => ({
+        ready: new Promise<void>(() => { /* 永不 ready */ }),
+        subscribe: vi.fn(),
+        unsubscribe: vi.fn(),
+        frames: (async function* () {})() as AsyncIterable<never>,
+        close: vi.fn(async () => {}),
+      }),
+    };
+    const hub = createInvestHub({
+      streamOf: () => facet,
+      port: {} as never,
+      schedule: (fn) => { timers.push(fn); return () => {}; },
+      readyTimeoutMs: 10,
+    });
+    const channel = createHubStreamChannel({ hub });
+    const socket = fakeSocket();
+    channel.attach(socket as unknown as ChannelSocket);
+
+    socket.fire('message', frame({
+      op: 'subscribe', id: 't', venue: 'x', family: 'spot', symbol: 'BTCUSDT', timeframe: '1m', channel: 'bars',
+    }));
+    await vi.waitFor(() => expect(timers.length).toBeGreaterThan(0));
+    for (const fire of [...timers]) fire();
+
+    await vi.waitFor(() => {
+      const error = socket.sent.map((one) => JSON.parse(one) as { op?: string; id?: string; code?: string })
+        .find((frameOne) => frameOne.op === 'error' && frameOne.id === 't');
+      expect(error).toMatchObject({ code: 'upstream-error' });
+    });
+    await hub.dispose();
+    socket.fire('close');
+  });
+
   it('连接关闭时停掉全部订阅', async () => {
     const stop = vi.fn();
     const hub = { subscribe: vi.fn(async () => ({ stop })) } as unknown as InvestHub;

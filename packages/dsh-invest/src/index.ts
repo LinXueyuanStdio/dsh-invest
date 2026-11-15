@@ -2161,7 +2161,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       });
       return router.open(query, sink, signal);
     },
-    hasStream: (venue) => investRuntime.streamOf(venue) !== undefined,
     workspace: root,
     warn: (message) => console.warn(`[dsh-invest] ${message}`),
   });

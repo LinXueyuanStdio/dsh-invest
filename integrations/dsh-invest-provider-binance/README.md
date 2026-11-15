@@ -35,7 +35,8 @@ node packages/dsh-invest/scripts/migrate-binance-identity.mjs <workspace> --writ
 
 ### 标的详情：盘口 + 币种资料 + Binance 公告
 
-`binance` 的详情切面认线上 `binance` 与 `binance-testnet` 的交易对；USDⓈ-M 用
+每个 manifest 的详情切面只认**自己的 venue**：`binance` 认线上交易对，
+`binance-testnet` 认测试网交易对；两份不会再同时接受同一个请求。USDⓈ-M 用
 `linear-usdt:` 前缀指认（`AAPL` 不算）。
 
 - **盘口**：`/api/v3/depth`(永续 `/fapi/v1/depth`)的五档，买一/卖一在前；

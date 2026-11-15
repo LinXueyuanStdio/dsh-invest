@@ -67,13 +67,13 @@ CCXT 是有状态客户端(自己维护 markets、分页、节流),所以本包�
 - **不做动态选股**:长尾源的 `dynamicScreen` 为 false,只有 curated 的现货源参与
   动态分组,避免一次筛股打 100 个端点。
 
-`coinbase` / `hyperliquid` 还各自带浏览器直连 provider(`COINBASE:` /
-`HYPERLIQUID:`),由 `ctx.invest.charts` 注册;核心不再 import Vela 的这两个 provider。
+`coinbase` / `hyperliquid` 只在 `ctx.invest.charts` 登记**周期表**,不注册浏览器直连
+provider:数据一律走宿主的 `/data/:venue/*`(前端不取数、不直连交易所)。
 
 ## 标的详情（盘口）
 
-本包通过 manifest 的 `detail` 切面注册一个 **`ccxt:depth`** provider，给「标的详情」的
-`盘口` tab 供长尾加密交易所的五档：
+本包通过每个 manifest 的 `detail` 切面注册一份 **`<venue>:detail`** provider
+（`gate:detail`、`okx:detail` …），给「标的详情」的 `盘口` tab 供长尾加密交易所的五档：
 
 - **只提供 `depth`**：调用 ccxt unified `fetchOrderBook` 取五档。加密没有统一的
   公司 F10 / 公告形状，所以 `news` / `profile` 不实现 —— 面板显示空态，不伪造资料。

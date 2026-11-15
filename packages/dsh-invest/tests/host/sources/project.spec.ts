@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { projectVenue } from '../../../src/host/invest/project.ts';
-import { createInvestRuntime } from '../../../src/host/invest/runtime.ts';
 import { sourceInfoOf } from '../../../src/host/sources/project.ts';
+import { createSettingsApi } from '../../../src/client/settings-api.ts';
 import { sampleManifest } from '../../shared/invest/helpers.ts';
 
 const port = { fetchJson: async () => ({ status: 200, body: {} }) };
@@ -29,19 +29,16 @@ function manifestWithTick() {
   });
 }
 
-describe('tick 投影', () => {
-  it('markets[].tick → Venue.tick/ticks，目录行缺 mintick 时回退市场声明', async () => {
+describe('tick 投影（价格步长）', () => {
+  it('目录行缺 mintick 时回退 markets[].tick.price', async () => {
     const venue = projectVenue(manifestWithTick())!;
-    expect(venue.tick).toEqual({ price: 0.001, amount: 0.1 });
-    expect(venue.ticks).toEqual({ etf: { price: 0.001, amount: 0.1 } });
-
     const rows = await venue.symbols!(port);
     expect(rows[0]!.mintick).toBe(0.001);
     // 目录行自己的 mintick 优先，不被市场声明覆盖。
     expect(rows[1]!.mintick).toBe(0.5);
   });
 
-  it('多市场 tick 不同：不给代表性的 Venue.tick，只给每市场 ticks', () => {
+  it('多市场的 tick 各自回退到自己的市场声明', async () => {
     const base = sampleManifest();
     const spot = {
       ...base.markets[0]!,
@@ -54,30 +51,52 @@ describe('tick 投影', () => {
       contract: { margin: 'linear' as const, settle: 'USDT' },
       tick: { price: 0.1, amount: 0.01 },
     };
-    const venue = projectVenue(sampleManifest({ markets: [spot, perp] }))!;
-    expect(venue.tick).toBeUndefined();
-    expect(venue.ticks).toEqual({
-      spot: { price: 0.01, amount: 0.001 },
-      'linear-usdt': { price: 0.1, amount: 0.01 },
+    const manifest = sampleManifest({
+      markets: [spot, perp],
+      facets: {
+        ...base.facets,
+        catalog: {
+          caps: {},
+          list: async (market) => (market === 'spot'
+            ? [{ ticker: '510001' }]
+            : [{ ticker: '510002' }]),
+        },
+      },
+    });
+    const rows = await projectVenue(manifest)!.symbols!(port);
+    expect(Object.fromEntries(rows.map((row) => [row.ticker, row.mintick]))).toEqual({
+      '510001': 0.01,
+      '510002': 0.1,
     });
   });
 
-  it('/sources 的 venue 投影带每市场 ticks（markets 仍是字符串键）', () => {
+  it('/sources 不再携带 ticks（wire 无消费者；价格步长走 mintick）', () => {
     const manifest = manifestWithTick();
     const info = sourceInfoOf(manifest, projectVenue(manifest), false);
     expect(info.venue!.markets).toEqual(['etf']);
-    expect(info.venue!.ticks).toEqual({ etf: { price: 0.001, amount: 0.1 } });
+    expect('ticks' in info.venue!).toBe(false);
   });
 });
 
-describe('/sources 的装配', () => {
-  it('runtime.sources() 的 venue 投影带每市场 ticks', () => {
-    const runtime = createInvestRuntime();
-    runtime.provideVenue(manifestWithTick());
-    const source = runtime.sources()[0]!;
-    expect(source.venue!.markets).toEqual(['etf']);
-    expect(source.venue!.ticks).toEqual({ etf: { price: 0.001, amount: 0.1 } });
-    runtime.dispose();
+describe('/sources 的客户端 round-trip', () => {
+  it('aliases / venue.requiresApiKey 过 JSON 后客户端仍读得到', async () => {
+    const base = sampleManifest();
+    const manifest = sampleManifest({
+      id: 'fmp',
+      display: { zh: 'FMP', en: 'FMP' },
+      requiresApiKey: true,
+      aliases: ['financialmodelingprep'],
+      facets: base.facets,
+    });
+    const info = sourceInfoOf(manifest, projectVenue(manifest), false);
+    // 先按真实 wire 走一遍 JSON：函数/undefined 不能靠对象引用偷偷传过去。
+    const wire = JSON.parse(JSON.stringify(info)) as unknown;
+    const api = createSettingsApi({
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ sources: [wire] }) }),
+    });
+    const [source] = await api.listSources();
+    expect(source!.aliases).toEqual(['financialmodelingprep']);
+    expect(source!.venue?.requiresApiKey).toBe(true);
   });
 });
 

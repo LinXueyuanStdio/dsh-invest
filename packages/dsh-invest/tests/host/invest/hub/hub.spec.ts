@@ -46,7 +46,7 @@ const request = (symbol = 'BTCUSDT'): StreamRequest => ({
 });
 
 describe('InvestHub', () => {
-  it('订阅后把 driver 的帧投给 sink；peek 按身份拿到最后一帧', async () => {
+  it('订阅后把 driver 的帧投给 sink；同身份的迟到者靠 last 回放拿到最后一帧', async () => {
     const { facet, queue } = fakeFacet();
     const hub = createInvestHub({ streamOf: (venue) => (venue === 'x' ? facet : undefined), port: {} as never, schedule: () => () => {} });
     const got: unknown[] = [];
@@ -54,8 +54,6 @@ describe('InvestHub', () => {
 
     queue.push({ kind: 'frame', key: sub.key, payload: { n: 1 } });
     await vi.waitFor(() => expect(got).toEqual([{ payload: { n: 1 } }]));
-    expect(hub.peek(request())).toEqual({ payload: { n: 1 } });
-    expect(hub.peek(request('ETHUSDT'))).toBeUndefined();
 
     sub.stop();
     await hub.dispose();

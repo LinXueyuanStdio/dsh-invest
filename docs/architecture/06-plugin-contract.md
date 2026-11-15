@@ -220,9 +220,9 @@ export function apply(ctx: ClientCtx): void {
 
 ## 6.5 · 图表侧扩展面（`ctx.invest.chart`）
 
-Vela 的扩展接缝由核心编译，插件只交描述符 —— 插件产物里**不出现** `@luxalgo/vela`。
+Vela 的扩展接缝由核心编译，插件只交描述符，**不需要** value-import Vela 的注册面。例外是 Pine 引擎：它为 `stableSeriesId` 引入了 `@luxalgo/vela/plugin`，但不调用 `register*`（AGENTS.md 记了这条边界）。
 
-14 种注册方法（能力名见 `INVEST_FEATURES` 的 `chart*` 一组）。`api.marks` 是实例能力（换标的/周期时清空），不是第 15 个注册方法：
+14 种注册方法（能力名散见 `INVEST_FEATURES`：`chartPanel` / `chartAction` / `chartType` / `nativeIndicator` / `layout` / `keybinding` 等，部分沿用 `symbolRanking` / `rendererLayer` 旧名）。`api.marks` 是实例能力（换标的/周期时清空），不是第 15 个注册方法：
 
 | 方法 | 交什么 | 生效时机 |
 |---|---|---|
