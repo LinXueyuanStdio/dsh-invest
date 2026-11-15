@@ -6,6 +6,8 @@
 
 ## Unreleased
 
+- **新增资产页组件**:`dsh-invest-asset` 进了组合,开箱装现在共十五个包。它只读核心的
+  组合派生视图,提供账户/策略两种切片的持仓、敞口、盈亏与对账残差。
 - **收齐全部插件包**:`dsh-invest-watchlist` 与 `dsh-invest-pine` 也进了组合,开箱装现在
   覆盖 `packages/` 与 `integrations/` 里所有声明了 `dsh.bundle` 的包(共十四个)。
   `scripts/verify.mjs` 的「磁盘上有、这里没有」判据随之从「名字前缀是 provider」改成

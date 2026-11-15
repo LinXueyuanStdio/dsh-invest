@@ -180,6 +180,7 @@ Engines and rules that already work (they live on the same registries):
 | Backtest engine | deterministic engine in the core; standalone `dsh-invest-backtest` plugin planned | built in |
 | Risk rules | `full-access` / `human-approval`; plugins can register more | built in |
 | Watchlist view | main table, groups and dynamic groups | [`dsh-invest-watchlist`](./packages/dsh-invest-watchlist) |
+| Assets view | account/strategy portfolios: equity, cash, exposure, P&L and reconciliation | [`dsh-invest-asset`](./packages/dsh-invest-asset) |
 
 **Venue** is the exchange, broker or data vendor; **instrument** is the `AssetClass`
 (`crypto` / `equity` / `future` / `option` / `fx` / `bond` / `index` / `etf` / `fund`), which decides the normalisation rules
@@ -202,7 +203,7 @@ After installing, **restart DSH and hard-reload the page** (the Node half is not
 
 > 🖥️ **DSH Desktop**: the `desktop` profile is owned exclusively by the Electron app and cannot be changed from the CLI. Use the app's **Plugins** page → add plugin → enter `dsh-invest` or the absolute path of this **package directory**.
 
-Exchange integrations are application plugins: Binance (market data / executors / exchange adapter) comes from `dsh-invest-provider-binance`. Tencent A-shares, Longbridge HK/US quotes and trading, Pine indicators and the watchlist table live in the other packages (`dsh-invest-provider-binance`, `dsh-invest-provider-ccxt`, `dsh-invest-provider-tencent-finance`, `dsh-invest-provider-longbridge`, `dsh-invest-pine`, `dsh-invest-watchlist`) — install them into the same profile.
+Exchange integrations are application plugins: Binance (market data / executors / exchange adapter) comes from `dsh-invest-provider-binance`. Tencent A-shares, Longbridge HK/US quotes and trading, Pine indicators, the watchlist table and the assets page live in the other packages (`dsh-invest-provider-binance`, `dsh-invest-provider-ccxt`, `dsh-invest-provider-tencent-finance`, `dsh-invest-provider-longbridge`, `dsh-invest-pine`, `dsh-invest-watchlist`, `dsh-invest-asset`) — install them into the same profile.
 
 **Requires DSH ≥ 0.2.0-rc.2.** On older versions this plugin **fails to load silently** (the host skips the whole bundle with no hint in the UI) — rationale and residual risk in [COMPATIBILITY.md](./COMPATIBILITY.md) §1.
 
@@ -333,12 +334,13 @@ Exchange adapters, executors and lake drivers are no longer separate registries:
 
 Multi-market, multi-instrument, multi-account and multi-strategy are not seven switches — they are a few directories on the same workspace files: `accounts.json`, `strategies/<slug>/`, `charts/<slug>/`, `watchlist.json`. Dynamic groups are not a built-in rules engine either — they call the model you configured and re-run on schedule.
 
-Four packages live in this repository:
+These packages live in this repository:
 
 | Package | Role | License |
 |---|---|---|
 | [`dsh-invest`](./packages/dsh-invest) | Core: routing / quotes / storage / order gate / executors + window manager / charts / workbench | MIT |
 | [`dsh-invest-watchlist`](./packages/dsh-invest-watchlist) | Main watchlist table, groups and dynamic groups | MIT |
+| [`dsh-invest-asset`](./packages/dsh-invest-asset) | Assets page: account/strategy portfolios, exposure, P&L and reconciliation | MIT |
 | [`dsh-invest-pine`](./packages/dsh-invest-pine) | Pine script engine, shipped separately | AGPL-3.0-only |
 | [`dsh-invest-provider-binance`](./integrations/dsh-invest-provider-binance) | Binance market data / executors / exchange adapter / lake driver / chart provider | MIT |
 | [`dsh-invest-provider-ccxt`](./integrations/dsh-invest-provider-ccxt) | All CCXT exchanges (5 curated + runtime discovery) public candles | MIT |

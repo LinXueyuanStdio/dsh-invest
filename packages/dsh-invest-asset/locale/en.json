@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Assets",
+    "description": "Positions, exposure, P&L and reconciliation for account and strategy portfolios; reads the core portfolio views."
+  }
+}

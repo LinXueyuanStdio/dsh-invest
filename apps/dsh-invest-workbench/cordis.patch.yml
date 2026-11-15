@@ -27,6 +27,8 @@
     # ── 自选与指标引擎:右栏自选主表、Pine 脚本指标 ─────────────────────────
     - id: dsh-invest-watchlist
       name: dsh-invest-watchlist
+    - id: dsh-invest-asset
+      name: dsh-invest-asset
     - id: dsh-invest-pine
       name: dsh-invest-pine
 
