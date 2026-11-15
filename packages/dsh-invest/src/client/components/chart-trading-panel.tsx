@@ -28,7 +28,10 @@ const TABS: ReadonlyArray<{ id: PanelTab; label: string }> = [
   { id: 'strategies', label: 'chart.trading.tab.strategies' },
 ];
 
-/** 面板展开时的默认高度;CSS 里的 238px 与它同源,改一处要改两处。 */
+/**
+ * 面板展开时的默认高度;CSS 里的 238px 与它同源,改一处要改两处。
+ * 面板是 border-box,所以这个数也就是量到的 rect 高度(拖动与 aria 都用 rect)。
+ */
 const DEFAULT_PANEL_HEIGHT = 238;
 
 /**

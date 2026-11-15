@@ -546,7 +546,13 @@ const CSS = `
   flex: 1;
   height: 100%;
   min-height: 0;
-  gap: 6px;
+  /*
+   * 不留 gap:画布和底部面板之间只该有一条接缝(面板自己的 border-top)。
+   * 以前这里是 6px —— 那是「标签头 + 状态行 + 画布」那一版留下的,
+   * 现在标签头搬到了外层,这条缝就只剩一条白带。状态行自己的下留白见
+   * .dsh-invest-chart-status。
+   */
+  gap: 0;
 }
 
 /*
@@ -577,7 +583,8 @@ const CSS = `
   flex-wrap: wrap;
   flex: none;
   gap: 4px 8px;
-  padding: 6px 10px 0;
+  /* 下留白归这一行自己:根容器已经没有 gap,再让状态行贴着画布会显得挤。 */
+  padding: 6px 10px 6px;
 }
 
 .dsh-invest-chart-provider {
@@ -3506,6 +3513,13 @@ const CSS = `
 .dsh-invest-chart-trading {
   position: relative;
   flex: none;
+  /*
+   * 声明的高度必须就是量到的高度:aria-valuenow、拖动起点与
+   * localStorage 里的记忆值全都读 getBoundingClientRect。content-box 下那条
+   * border-top 会额外加 1px —— 拖到 295 实际占 296,拖动时「松手的位置」与
+   * 「看到的高度」也差 1px。
+   */
+  box-sizing: border-box;
   height: 238px;
   min-height: 0;
   display: flex;
@@ -3514,8 +3528,12 @@ const CSS = `
   background: var(--dsw-alias-bg-layer-1, transparent);
 }
 
+/*
+ * 收起时高度就是一条头。不写死 36/48:头的高度在触屏那一档会变(36 → 48),
+ * 用魔数去追它只会让头比栏高 1px、把侧栏 body 撑出 1px 滚动。
+ */
 .dsh-invest-chart-trading.is-collapsed {
-  height: 36px;
+  height: auto;
 }
 
 /*
@@ -3571,6 +3589,11 @@ const CSS = `
   display: flex;
   align-items: center;
   gap: 8px;
+  /*
+   * 36px 是**含下边框**的最小高度:不带 border-box 时头比栏高 1px,溢出那 1px
+   * 会把侧栏 body 撑出滚动。用 min-height 而不是 height,内容更高时头还能长。
+   */
+  box-sizing: border-box;
   min-height: 36px;
   padding: 0 10px;
   border-bottom: 1px solid var(--dsw-alias-border-l2, currentColor);
@@ -10446,10 +10469,7 @@ const CSS = `
     padding: 8px 12px;
   }
 
-  .dsh-invest-chart-trading.is-collapsed {
-    height: 48px;
-  }
-
+  /* 收起高度由头自己决定(见 .dsh-invest-chart-trading.is-collapsed),这里只放大头。 */
   .dsh-invest-chart-trading-head {
     min-height: 48px;
   }
