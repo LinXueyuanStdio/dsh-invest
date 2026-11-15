@@ -2416,6 +2416,13 @@ const CSS = `
   font-size: 13px;
 }
 
+.dsh-invest-watchlist-add-indexing {
+  display: inline-block;
+  margin-left: 6px;
+  color: var(--wl-text-mute);
+  font-size: 11px;
+}
+
 .dsh-invest-watchlist-add-manual {
   display: flex;
   align-items: center;
@@ -3158,7 +3165,6 @@ const CSS = `
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border-left: 1px solid var(--wl-border);
 }
 
 .dsh-invest-watchlist-detail-pane > * {
