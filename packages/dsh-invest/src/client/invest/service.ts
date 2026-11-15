@@ -21,7 +21,7 @@ import { createRegistry, type Registry } from '../../shared/registry.ts';
 import type { ProviderConfigPanelRegistry } from '../../shared/provider-config.ts';
 import { chartProviderRegistry } from '../chart/provider-registry.ts';
 import { chartContributionRegistry } from '../chart/contributions/registry.ts';
-import { InstrumentDetailPage } from '../components/instrument-detail-page.tsx';
+import { InstrumentDetailPageLive } from '../components/instrument-detail-page.tsx';
 import type { InstrumentId } from '../../shared/market/ids.ts';
 import { cascadeGeometry } from './geometry.ts';
 import { createInvestNav } from './nav.ts';
@@ -345,7 +345,7 @@ export function createInvestWorkbenchService(
     features: INVEST_FEATURES,
     watchlist,
     nav,
-    instrumentDetail: { Component: InstrumentDetailPage },
+    instrumentDetail: { Component: InstrumentDetailPageLive },
     providerConfigPanels,
     charts: chartProviderRegistry,
     chart: chartContributionRegistry,
