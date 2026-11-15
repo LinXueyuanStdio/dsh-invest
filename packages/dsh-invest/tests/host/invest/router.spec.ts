@@ -37,6 +37,17 @@ describe('router.history', () => {
     expect(result).toEqual({ ok: true, data: { venue: 'sse', bars: [BAR] }, asOf: 42 });
   });
 
+  it('交易所 Key 派生源不在目录里时回退到 feed.venues', async () => {
+    const fake = feed(async () => ({ bars: [BAR], asOf: 1 }));
+    (fake as unknown as { venues: unknown[] }).venues = [{
+      id: 'binance-key', provider: 'binance-key', timeframes: ['D'], maxLimit: 100,
+      notCoveredStatus: [], accepts: (ticker: string) => ticker === 'BTCUSDT',
+    }];
+    const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed: fake });
+    expect(await router.history({ instrument: 'binance-key:BTCUSDT', timeframe: '1d' }))
+      .toEqual({ ok: true, data: { venue: 'binance-key', bars: [BAR] }, asOf: 1 });
+  });
+
   it('未知 venue 前缀 → not-covered', async () => {
     const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed: feed(async () => ({ bars: [], asOf: 1 })) });
     expect(await router.history({ instrument: 'nope:510050', timeframe: '1d' }))

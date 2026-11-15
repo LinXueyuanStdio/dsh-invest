@@ -261,6 +261,7 @@ interface ResolvedSeries {
 
 function resolveSeriesOf(
   directory: InvestDirectory,
+  feed: HostFeed,
   instrument: string,
   timeframe: string,
 ): { ok: true; value: ResolvedSeries } | { ok: false; result: DataResult<never> } {
@@ -278,7 +279,23 @@ function resolveSeriesOf(
   }
   const resolution = directory.resolveHistory(instrument, vela);
   if (resolution.kind === 'no-venue') {
-    return { ok: false, result: fail('not-covered', `没有覆盖 ${instrument} 的 venue`) };
+    /*
+     * 交易所 Key 派生的源不在 manifest 目录里，但 HostFeed 认识它们（它们的
+     * `Venue` 由 execution.adapter 生成）。这里回退到 feed 的只读 venue 表，
+     * 否则 `/data/<exchange-source>/bars` 会在 Router 门面变成 404 —— 以前直连
+     * HostFeed 的路径能取到数。
+     */
+    const parsed = parseInstrument(instrument);
+    const venue = (feed.venues ?? [])
+      .filter((one) => parsed === undefined || one.id === parsed.venue)
+      .find((one) => (one.accepts?.(ticker) ?? true) && one.timeframes.includes(vela));
+    if (venue === undefined) {
+      return { ok: false, result: fail('not-covered', `没有覆盖 ${instrument} 的 venue`) };
+    }
+    return {
+      ok: true,
+      value: { venue, ticker, timeframe: timeframe as Timeframe, vela },
+    };
   }
   if (resolution.kind === 'no-timeframe') {
     return {
@@ -492,7 +509,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
   ].join('\u0000');
 
   const queryOf = async (q: SeriesQuery): Promise<DataResult<DataFrame>> => {
-    const checked = resolveSeriesOf(directory, q.instrument, q.timeframe);
+    const checked = resolveSeriesOf(directory, feed, q.instrument, q.timeframe);
     if (!checked.ok) return checked.result;
     const problem = argsProblem(q);
     if (problem !== undefined) return fail('bad-args', problem);
@@ -545,7 +562,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
   };
 
   const historyOf = async (q: HistoryRequest): Promise<DataResult<HistoryData>> => {
-    const checked = resolveSeriesOf(directory, q.instrument, q.timeframe);
+    const checked = resolveSeriesOf(directory, feed, q.instrument, q.timeframe);
     if (!checked.ok) return checked.result;
     /*
      * 与 query 同一份参数校验：`from > to`、`limit < 1` 在 `/router/query` 是 400，
@@ -572,7 +589,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
     query: queryOf,
 
     async coverage(q) {
-      const checked = resolveSeriesOf(directory, q.instrument, q.timeframe);
+      const checked = resolveSeriesOf(directory, feed, q.instrument, q.timeframe);
       if (!checked.ok) return checked.result;
       if (!Number.isFinite(q.from) || !Number.isFinite(q.to)) {
         return fail('bad-args', 'from 与 to 必填，且必须是有限数');
@@ -608,7 +625,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
       // TS 的控制流收窄只认第一个检查点。
       const aborted = (): boolean => signal?.aborted === true;
       if (aborted()) return fail('cancelled', `订阅 ${q.instrument} 已被取消`);
-      const checked = resolveSeriesOf(directory, q.instrument, q.timeframe);
+      const checked = resolveSeriesOf(directory, feed, q.instrument, q.timeframe);
       if (!checked.ok) return checked.result;
       if (hub === undefined) {
         return fail('not-covered', `这个部署没有接 Hub，无法订阅 ${q.instrument}`);
