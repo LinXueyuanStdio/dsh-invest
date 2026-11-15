@@ -1,0 +1,16 @@
+/** 本包的命名空间常量(打断循环 import)。 */
+export const NAMESPACE = 'dsh-invest-asset';
+
+/**
+ * 资产页在核心导航组里的页面 id。
+ *
+ * 它同时是 `ctx.invest.nav` 的注册 id 与壳的路径(`ui.ensure` / 恢复时用),
+ * 所以必须稳定、可读,不能拿展示名当 id。
+ */
+export const ASSET_NAV_ID = 'assets';
+
+/** 工作台窗口类型 id(必须带命名空间)。 */
+export const ASSET_WINDOW_ID = 'asset:overview';
+
+/** 宿主设置页里本插件的配置卡片席位。 */
+export const SETTINGS_SLOT = 'plugins.bundle.config';

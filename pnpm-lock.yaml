@@ -17,6 +17,9 @@ importers:
       dsh-invest:
         specifier: workspace:^
         version: link:../../packages/dsh-invest
+      dsh-invest-asset:
+        specifier: workspace:^
+        version: link:../../packages/dsh-invest-asset
       dsh-invest-pine:
         specifier: workspace:^
         version: link:../../packages/dsh-invest-pine
@@ -321,6 +324,46 @@ importers:
       '@types/ws':
         specifier: ^8.18.2
         version: 8.18.2
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      jsdom:
+        specifier: ^26.1.0
+        version: 26.1.0(bufferutil@4.1.0)
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+      react-dom:
+        specifier: ^18.3.1
+        version: 18.3.1(react@18.3.1)
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/node@22.20.5)(jsdom@26.1.0(bufferutil@4.1.0))
+
+  packages/dsh-invest-asset:
+    dependencies:
+      lucide-react:
+        specifier: ^0.468.0
+        version: 0.468.0(react@18.3.1)
+    devDependencies:
+      '@deepseek-ai/schemastery':
+        specifier: ^3.18.4
+        version: 3.18.4
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      '@types/react':
+        specifier: ^18.3.12
+        version: 18.3.31
+      '@types/react-dom':
+        specifier: ^18.3.1
+        version: 18.3.7(@types/react@18.3.31)
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../dsh-invest
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2

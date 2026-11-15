@@ -39,6 +39,7 @@ const EASTMONEY_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-eastmoney'
 const SSE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-sse');
 const SZSE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-szse');
 const PLUGIN_DIR = join(ROOT, 'packages', 'dsh-invest-watchlist');
+const ASSET_DIR = join(ROOT, 'packages', 'dsh-invest-asset');
 
 /**
  * 给子进程准备一个 `pnpm`，让它用**启动本脚本的那个**。
@@ -301,6 +302,7 @@ async function main() {
       DSH_HOME: home,
       ...(pnpmDir === undefined ? {} : { PATH: `${pnpmDir}:${process.env.PATH ?? ''}` }),
     };
+    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-asset'], { env });
     runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-watchlist'], { env });
     runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-tencent-finance'], { env });
     runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-binance'], { env });
@@ -337,6 +339,8 @@ async function main() {
     run('dsh', ['plugin', '--profile', 'web', 'add', SSE_DIR], { env });
     run('dsh', ['plugin', '--profile', 'web', 'add', SZSE_DIR], { env });
     run('dsh', ['plugin', '--profile', 'web', 'add', PLUGIN_DIR], { env });
+    // 资产页:只读核心的组合派生视图,不依赖任何数据源/凭据。
+    run('dsh', ['plugin', '--profile', 'web', 'add', ASSET_DIR], { env });
     // 覆盖 workspace-controller 的默认 Documents 位置；patch 替换整行 config。
     await writeFile(
       join(home, 'profiles', 'web', 'cordis.patch.yml'),
