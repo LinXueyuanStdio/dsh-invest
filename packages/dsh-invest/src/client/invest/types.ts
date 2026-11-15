@@ -9,7 +9,7 @@
  * @module dsh-invest/client/invest/types
  */
 
-import type { ReactNode } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import type { DataError, DataResult } from '../../shared/market/result.ts';
 import type { InstrumentScope } from '../../shared/market/coverage.ts';
 import type { InstrumentId } from '../../shared/market/ids.ts';
@@ -230,6 +230,56 @@ export interface WindowTypeDescriptor extends DescriptorBase {
   component(props: WindowComponentProps): ReactNode;
 }
 
+/** 标的详情页里一个可切换的标的。 */
+export interface InstrumentDetailSymbol {
+  /** `venue:ticker`(Vela 的写法也可以,Y 轴按第一个冒号切)。 */
+  readonly id: string;
+  /** 展示名;缺省时详情页用详情接口返回的名字或 ticker。 */
+  readonly name?: string;
+  /** 代码(展示在名字下面);缺省时从 id 推。 */
+  readonly code?: string;
+}
+
+/** 标的详情页的两种落点。 */
+export type InstrumentDetailVariant = 'full' | 'split';
+
+/**
+ * 标的详情页 props。
+ *
+ * 核心自带这个页面(数据也由核心的 detail 面读),自选主表只负责把它放在哪:
+ * 窄屏整页、宽屏右侧分栏。所以这里只有布局/选择相关的东西,没有任何取数入口。
+ */
+export interface InstrumentDetailProps {
+  /** 插件语言。 */
+  readonly locale: 'zh' | 'en';
+  /** 当前标的。 */
+  readonly active: string;
+  /** 可横向滑动的标的序列(顺序就是左右切换的顺序)。 */
+  readonly symbols: readonly InstrumentDetailSymbol[];
+  /** 切标的。 */
+  readonly onSelect?: (id: string) => void;
+  /** 窄屏整页时的返回。缺席表示没有返回入口(宽屏分栏)。 */
+  readonly onBack?: () => void;
+  /** 右上角搜索;缺席时不画搜索按钮。 */
+  readonly onSearch?: () => void;
+  /** 布局。`full` 是窄屏整页,`split` 是宽屏右栏。 */
+  readonly variant?: InstrumentDetailVariant;
+  /** 主表已经拿到的名字/价格:首屏不必等详情接口。 */
+  readonly name?: string;
+  readonly code?: string;
+  readonly price?: number;
+  readonly changePct?: number;
+  /** 涨跌色(用 CSS 变量传入,例如 `var(--wl-up)`)。 */
+  readonly upColor?: string;
+  readonly downColor?: string;
+}
+
+/** 标的详情页的挂载面。 */
+export interface InstrumentDetailFace {
+  /** 页面组件。子插件通过服务拿引用,不 value-import 核心。 */
+  readonly Component: ComponentType<InstrumentDetailProps>;
+}
+
 /**
  * 服务面的**结构切面**。
  *
@@ -269,6 +319,8 @@ export interface InvestWorkbenchServiceLike {
    * 自选页由 `dsh-invest-watchlist` 注册；图表/策略由核心自己注册。
    */
   readonly nav: InvestNavRegistry;
+  /** 核心自带的标的详情页(窄屏整页 / 宽屏右栏)。 */
+  readonly instrumentDetail?: InstrumentDetailFace;
   /** 注册一种窗口。 */
   registerWindowType(descriptor: WindowTypeDescriptor): () => void;
   /** 注册一种 widget。 */

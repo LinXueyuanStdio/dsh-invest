@@ -67,6 +67,8 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactElement,
   type ReactNode,
 } from 'react';
@@ -82,6 +84,7 @@ import {
   Settings2,
 } from 'lucide-react';
 import type {
+  InstrumentDetailSymbol,
   InvestScope,
   InvestWorkbenchServiceLike,
   WatchlistGroup,
@@ -91,6 +94,14 @@ import { WATCHLIST_WINDOW_ID } from '../constants.ts';
 import { createWatchlistApi, type FetchLike, type WatchlistSourceInfo } from '../api.ts';
 import { observePanelVisibility } from '../visibility.ts';
 import { createWatchlistStore } from '../store.ts';
+import {
+  clampSplitPct,
+  readSplitPct,
+  writeSplitPct,
+  SPLIT_DEFAULT_PCT,
+  SPLIT_MAX_PCT,
+  SPLIT_MIN_PCT,
+} from '../split-prefs.ts';
 import {
   builtInColumns,
   clampWidth,
@@ -219,6 +230,9 @@ interface MenuState {
   readonly y: number;
   readonly itemId: string;
 }
+
+/** 宽屏主从布局的启用宽度:再窄就只画列表,点行开整页详情。 */
+const SPLIT_MIN_WIDTH = 860;
 
 /** 默认 fetch(测试注入的替身在 globalThis 上)。 */
 const browserFetch: FetchLike = (input, init) => (globalThis.fetch as unknown as FetchLike)(input, init);
@@ -646,6 +660,12 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   /** 面板可能在 tab 与窗口里同时挂载:确认弹层的标题 id 不能写死。 */
   const confirmTitleId = useId();
   const [panelRef, panelWidth] = usePanelWidth();
+  /** 窄屏点行后是否停在详情页(宽屏不用这个:详情常驻右栏)。 */
+  const [detailOpen, setDetailOpen] = useState(false);
+  /** 宽屏分栏的左侧占比与拖动状态。 */
+  const [splitPct, setSplitPct] = useState(readSplitPct);
+  const [splitDragging, setSplitDragging] = useState(false);
+  const splitContentRef = useRef<HTMLDivElement | null>(null);
   /** 同一份面板根要给两处用:定位(openRowMode)与宽度(折叠工具栏)。 */
   const rootRefCallback = useCallback((node: HTMLDivElement | null): void => {
     rootRef.current = node;
@@ -678,6 +698,21 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const compact = props.chromeTarget !== undefined && panelWidth > 0 && panelWidth < 560;
   /** 再窄一档:添加也进菜单,否则连分组+搜索+更多都放不下(320px 的面板)。 */
   const tiny = compact && panelWidth < 380;
+  /*
+   * 详情页由核心提供(服务面里的 `instrumentDetail`),自选只决定放在哪:
+   *  · Vela 侧栏(chrome)继续把详情停到 dock strip,不在这里改它的布局;
+   *  · tab / 工作台窗口:宽屏常驻右栏,窄屏点行开整页。
+   * 宽度还没量到(0)时按宽屏画:首帧没有可用宽度,先画出分栏比先画一张全宽表
+   * 更接近用户上一次看到的样子(窄屏一帧后就会切换)。
+   */
+  const detailFace = props.invest?.instrumentDetail;
+  const detailLocale: 'zh' | 'en' = locale === 'en' ? 'en' : 'zh';
+  const detailHosted = detailFace !== undefined
+    && props.chromeTarget === undefined
+    && props.detailTarget === undefined
+    && props.showDetail !== false;
+  const detailWide = detailHosted && (panelWidth === 0 || panelWidth >= SPLIT_MIN_WIDTH);
+  const detailNarrow = detailHosted && panelWidth > 0 && panelWidth < SPLIT_MIN_WIDTH;
   /*
    * 两个弹层各记一对(触发器, 面板):关闭时把焦点还给触发器,焦点不会掉到
    * body 上 —— 用键盘的人按 Esc 之后要能继续从「⋯」往下走。
@@ -1033,6 +1068,27 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const selectedQuote = selectedItem === undefined
     ? undefined
     : state.quotes.get(String(selectedItem.instrumentId));
+  /*
+   * 宽屏右栏默认要有一张详情:没有选中行时用当前视图第一只,而不是留一块空白。
+   * 这只票不会被标成选中行 —— 详情先有内容,点哪一行再跟着换。
+   */
+  const detailItem = selectedItem ?? viewItems[0];
+  const detailQuote = detailItem === undefined
+    ? undefined
+    : state.quotes.get(String(detailItem.instrumentId));
+  /** 详情页横向切换用的标的序列(与当前视图同序,去重)。 */
+  const detailSymbols = useMemo<InstrumentDetailSymbol[]>(() => {
+    const seen = new Set<string>();
+    const list: InstrumentDetailSymbol[] = [];
+    for (const item of viewItems) {
+      const id = String(item.instrumentId);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const identity = displayNameOf(item, state.quotes.get(id), document?.labels);
+      list.push({ id, name: identity.name, code: identity.code });
+    }
+    return list;
+  }, [viewItems, state.quotes, document?.labels]);
   const detailContent = selectedItem === undefined
     ? null
     : createElement(DetailPanel, {
@@ -1451,6 +1507,15 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       || event.key === 'Home' || event.key === 'End') {
       event.preventDefault();
       moveSelection(event.key);
+      return;
+    }
+    if (event.key === 'Enter' && detailNarrow) {
+      const itemId = state.selected ?? item?.id ?? null;
+      if (itemId !== null) {
+        event.preventDefault();
+        selectItem(itemId);
+        setDetailOpen(true);
+      }
       return;
     }
     if (event.key === 'Delete') {
@@ -2355,6 +2420,160 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     .filter((key) => !hotbar[key] && !(compact && key === 'more'))
     .map((key) => ` hotbar-no-${key}`)
     .join('');
+  const addDialog = addOpen
+    ? createPortal(createElement(AddSymbolDialog, {
+      t,
+      api,
+      scope: props.scope.kind === 'global' ? 'global' : 'workspace',
+      ...(addGroupId === undefined ? {} : { groupId: addGroupId }),
+      locale,
+      ...(sources === undefined ? {} : { sources }),
+      sourcesFailed,
+      onReloadSources: reloadSources,
+      quotes: state.quotes,
+      watchlistIds: new Set((document?.items ?? []).map((item) => String(item.instrumentId))),
+      existingIds: addExisting,
+      onAdd: async (list) => {
+        const ok = await store.add(list);
+        if (ok) notify(t('batch.added', { n: list.length }));
+        return ok;
+      },
+      onClose: () => setAddOpen(false),
+    }), globalThis.document.body)
+    : null;
+
+  const toastNode = toast === undefined
+    ? null
+    : createElement('div', { className: 'dsh-invest-watchlist-toast', role: 'status' }, toast);
+
+  /*
+   * 详情页(核心组件)。名字/代码/价格用主表已经拿到的行情先画出来,详情接口
+   * 回来后再补盘口与简况 —— 打开一行时不会先看到一块「加载中」的空壳。
+   */
+  const detailIdentity = detailItem === undefined
+    ? undefined
+    : displayNameOf(detailItem, detailQuote, document?.labels);
+  const instrumentDetailNode = detailFace === undefined || detailItem === undefined
+    ? null
+    : createElement(detailFace.Component, {
+      locale: detailLocale,
+      active: String(detailItem.instrumentId),
+      symbols: detailSymbols,
+      variant: detailNarrow ? 'full' : 'split',
+      ...(detailIdentity === undefined ? {} : { name: detailIdentity.name, code: detailIdentity.code }),
+      ...(detailQuote === undefined ? {} : { price: detailQuote.price, changePct: detailQuote.pct }),
+      upColor: 'var(--wl-up)',
+      downColor: 'var(--wl-down)',
+      onSelect: (id: string) => {
+        const target = viewItems.find((item) => String(item.instrumentId) === id);
+        if (target !== undefined) selectItem(target.id);
+      },
+      ...(detailNarrow
+        ? {
+          onBack: () => {
+            setDetailOpen(false);
+            focusGrid();
+          },
+        }
+        : {}),
+      onSearch: () => setAddOpen(true),
+    });
+
+  /*
+   * 窄屏的详情占满自选面。这里单独一个根,是因为工具栏/状态行/汇总行在详情页里
+   * 没有意义;底部导航由核心页面壳留在外面,不重画第二条。
+   */
+  if (detailNarrow && detailOpen && instrumentDetailNode !== null) {
+    return createElement('div', {
+      ref: rootRefCallback,
+      className: `dsh-invest-watchlist-root${presentationClasses}${hotbarHideSuffix} is-detail-full`,
+      'data-testid': 'watchlist-surface',
+      'data-layout': 'detail',
+    },
+    createElement('div', { className: 'dsh-invest-watchlist-detail-full', 'data-testid': 'watchlist-detail-full' },
+      instrumentDetailNode),
+    toastNode,
+    addDialog);
+  }
+
+  const splitDetailNode = detailWide
+    ? createElement('div', {
+      className: 'dsh-invest-watchlist-detail-pane',
+      'data-testid': 'watchlist-detail-pane',
+    },
+    instrumentDetailNode ?? createElement('div', {
+      className: 'dsh-invest-watchlist-detail-empty',
+      'data-testid': 'watchlist-detail-empty',
+    }, t('detail.paneEmpty')))
+    : null;
+
+  /**
+   * 拖动分隔条:按内容区的实际宽度折算百分比;夹取交给 split-prefs。
+   * @param clientX - 指针的视口横坐标。
+   */
+  const moveSplit = (clientX: number): void => {
+    const rect = splitContentRef.current?.getBoundingClientRect();
+    if (rect === undefined || rect.width <= 0) return;
+    setSplitPct(clampSplitPct(((clientX - rect.left) / rect.width) * 100));
+  };
+
+  const endSplit = (): void => {
+    setSplitDragging(false);
+    writeSplitPct(splitPct);
+  };
+
+  const splitHandle = splitDetailNode === null
+    ? null
+    : createElement('div', {
+      className: `dsh-invest-watchlist-splitter${splitDragging ? ' is-dragging' : ''}`,
+      role: 'separator',
+      'aria-orientation': 'horizontal',
+      'aria-label': t('split.resize'),
+      'aria-valuemin': SPLIT_MIN_PCT,
+      'aria-valuemax': SPLIT_MAX_PCT,
+      'aria-valuenow': Math.round(splitPct),
+      tabIndex: 0,
+      'data-testid': 'watchlist-splitter',
+      onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => {
+        if (event.pointerType === 'mouse' && event.button !== 0) return;
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        setSplitDragging(true);
+      },
+      onPointerMove: (event: ReactPointerEvent<HTMLDivElement>) => {
+        if (!splitDragging) return;
+        moveSplit(event.clientX);
+      },
+      onPointerUp: (event: ReactPointerEvent<HTMLDivElement>) => {
+        if (!splitDragging) return;
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+          event.currentTarget.releasePointerCapture(event.pointerId);
+        }
+        endSplit();
+      },
+      onPointerCancel: () => {
+        if (splitDragging) endSplit();
+      },
+      onDoubleClick: () => {
+        setSplitPct(SPLIT_DEFAULT_PCT);
+        writeSplitPct(SPLIT_DEFAULT_PCT);
+      },
+      onKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => {
+        const step = event.shiftKey ? 8 : 2;
+        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+          event.preventDefault();
+          const next = clampSplitPct(splitPct + (event.key === 'ArrowRight' ? step : -step));
+          setSplitPct(next);
+          writeSplitPct(next);
+        } else if (event.key === 'Home' || event.key === 'End') {
+          event.preventDefault();
+          const next = event.key === 'Home' ? SPLIT_MIN_PCT : SPLIT_MAX_PCT;
+          setSplitPct(next);
+          writeSplitPct(next);
+        }
+      },
+    });
+
 
   return createElement('div', {
     ref: rootRefCallback,
@@ -2373,9 +2592,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     : createPortal(createElement('div', {
       className: `dsh-invest-watchlist-root is-detail-strip${presentationClasses}${candleClass}`,
     }, detailContent), props.detailTarget),
-  toast === undefined
-    ? null
-    : createElement('div', { className: 'dsh-invest-watchlist-toast', role: 'status' }, toast),
+  toastNode,
   (props.chromeTarget === undefined ? toolbar : null),
   /*
    * 刷新中只说给读屏听:spinner 是 aria-hidden,按钮禁用也不播报。live region
@@ -2447,8 +2664,16 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     disabled: dynamicBusy || (activeDynamic.sources ?? []).length === 0,
     onClick: () => { void refreshDynamic(); },
   }, dynamicBusy ? t('dynamic.refreshing') : t('dynamic.refresh'))),
-  createElement('div', { className: 'dsh-invest-watchlist-content' },
-    createElement('div', { className: 'dsh-invest-watchlist-main' },
+  createElement('div', {
+    className: `dsh-invest-watchlist-content${splitDetailNode === null ? '' : ' is-split'}`,
+    ref: splitDetailNode === null ? undefined : splitContentRef,
+  },
+    createElement('div', {
+      className: `dsh-invest-watchlist-main${splitDetailNode === null ? '' : ' is-split'}`,
+      ...(splitDetailNode === null
+        ? {}
+        : { style: { width: `${splitPct}%` } }),
+    },
       createElement('div', { className: 'dsh-invest-watchlist-table' },
         showEmpty
           ? createElement('div', { className: 'dsh-invest-watchlist-empty' }, emptyText)
@@ -2466,7 +2691,11 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
             resizable,
             sort,
             onSort: handleSort,
-            onSelect: (item: { id: string }) => selectItem(item.id),
+            onSelect: (item: { id: string }) => {
+              selectItem(item.id);
+              // 窄屏没有常驻右栏:点行就是「打开这只票的详情」。
+              if (detailNarrow) setDetailOpen(true);
+            },
             onVisibleRange: (ids: readonly string[]) => store.setQuotesVisible(ids),
             /*
              * 右键先选中再开菜单。不选的话「置顶/从自选移除」作用于**上一个**
@@ -2479,9 +2708,11 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
             onKeyDown,
           })),
       props.detailTarget !== undefined || props.showDetail === false || !symbolPanel
-        || selectedItem === undefined
+        || detailHosted || selectedItem === undefined
         ? null
-        : detailContent)),
+        : detailContent),
+    splitHandle,
+    splitDetailNode),
   /* 页脚只剩 Highcharts 的署名(许可证要求);计数已经在状态行里,不再写第二遍。 */
   menu === null
     ? null
@@ -2520,27 +2751,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       onClose: () => { setDynamicOpen(false); setDynamicEditing(false); },
     }), globalThis.document.body)
     : null,
-  addOpen
-    ? createPortal(createElement(AddSymbolDialog, {
-      t,
-      api,
-      scope: props.scope.kind === 'global' ? 'global' : 'workspace',
-      ...(addGroupId === undefined ? {} : { groupId: addGroupId }),
-      locale,
-      ...(sources === undefined ? {} : { sources }),
-      sourcesFailed,
-      onReloadSources: reloadSources,
-      quotes: state.quotes,
-      watchlistIds: new Set((document?.items ?? []).map((item) => String(item.instrumentId))),
-      existingIds: addExisting,
-      onAdd: async (list) => {
-        const ok = await store.add(list);
-        if (ok) notify(t('batch.added', { n: list.length }));
-        return ok;
-      },
-      onClose: () => setAddOpen(false),
-    }), globalThis.document.body)
-    : null,
+  addDialog,
   settingsOpen
     ? createElement(TableSettings, {
       t,
