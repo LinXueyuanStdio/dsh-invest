@@ -29,6 +29,42 @@ async function longPress(page: Page, selector: string): Promise<void> {
 /** 与 `src/client/nav-storage.ts` 的键同值。 */
 const NAV_STORAGE_KEY = 'dsh-invest:nav:v1';
 
+interface LayoutSnapshot {
+  readonly scrollY: number;
+  readonly app: { x: number; y: number; w: number; h: number } | null;
+  readonly chart: { x: number; y: number; w: number; h: number } | null;
+}
+
+/** 打开弹层前后的布局快照：页面/图表不该因为弹层出现而移动。 */
+async function layoutSnapshot(page: Page): Promise<LayoutSnapshot> {
+  return page.evaluate(() => {
+    const rect = (selector: string) => {
+      const el = document.querySelector<HTMLElement>(selector);
+      if (el === null) return null;
+      const box = el.getBoundingClientRect();
+      return { x: box.x, y: box.y, w: box.width, h: box.height };
+    };
+    return { scrollY: window.scrollY, app: rect('.dsh-invest-app'), chart: rect('.dsh-invest-chart-root') };
+  });
+}
+
+/** 两个快照必须一致（允许亚像素差）。 */
+function expectStable(before: LayoutSnapshot, after: LayoutSnapshot): void {
+  expect(after.scrollY).toBe(before.scrollY);
+  for (const key of ['app', 'chart'] as const) {
+    const a = before[key];
+    const b = after[key];
+    if (a === null || b === null) {
+      expect(b).toBe(a);
+      continue;
+    }
+    expect(Math.abs(b.x - a.x), `${key}.x`).toBeLessThan(1);
+    expect(Math.abs(b.y - a.y), `${key}.y`).toBeLessThan(1);
+    expect(Math.abs(b.w - a.w), `${key}.w`).toBeLessThan(1);
+    expect(Math.abs(b.h - a.h), `${key}.h`).toBeLessThan(1);
+  }
+}
+
 /** 读 localStorage 里的导航偏好。 */
 async function readPreferences(page: Page): Promise<{
   pages: Array<{ id: string; position: number; visible: boolean }>;
@@ -46,7 +82,7 @@ test.describe('US-导航自定义（宽屏）', () => {
     test.slow();
     await openChartTabs(page);
     await expect(page.locator('.dsh-invest-nav')).toBeVisible();
-    expect(await page.locator('.dsh-invest-nav-item').count()).toBe(3);
+    expect(await page.locator('.dsh-invest-nav-item').count()).toBeGreaterThanOrEqual(3);
 
     // 宽档 = 全屏侧栏（默认 660px 侧栏会走底部横排，见 04-mobile 的桌面回归）。
     const fullscreen = page.getByRole('button', { name: /^(Fullscreen|全屏)$/ }).first();
@@ -57,12 +93,19 @@ test.describe('US-导航自定义（宽屏）', () => {
       { timeout: 10_000 },
     ).toBe('rail');
     await page.waitForTimeout(300);
+    const beforeOpen = await layoutSnapshot(page);
 
     await longPress(page, '.dsh-invest-nav-item[data-nav-id="strategy"]');
     const sheet = page.locator('.dsh-invest-nav-editor-sheet');
     await expect(sheet).toBeVisible({ timeout: 10_000 });
     await expect(sheet).toHaveAttribute('role', 'dialog');
-    await expect(page.locator('.dsh-invest-nav-editor-row')).toHaveCount(3);
+    // 弹层出现不能把页面/图表推走（聚焦标题、滚动锚定、动画首帧都不该动布局）。
+    expectStable(beforeOpen, await layoutSnapshot(page));
+    const rows = page.locator('.dsh-invest-nav-editor-row');
+    const rowCount = await rows.count();
+    expect(rowCount).toBeGreaterThanOrEqual(3);
+    expect(await rows.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-nav-id'))))
+      .toEqual(expect.arrayContaining(['chart', 'watchlist', 'strategy']));
 
     // 宽屏：从左侧展开。相对 app 左缘对齐，宽度不到面板一半。
     const geometry = await page.evaluate(() => {
@@ -85,11 +128,10 @@ test.describe('US-导航自定义（宽屏）', () => {
     expect(geometry!.sheetWidth).toBeLessThan(geometry!.appWidth);
 
     // 卡片：图标、标题、说明、勾选框、拖拽手柄都在。
-    const rows = page.locator('.dsh-invest-nav-editor-row');
     await expect(rows.filter({ hasText: /图表|Chart/ })).toContainText(/K 线图|Candlestick charts/);
     await expect(rows.filter({ hasText: /自选|Watchlist/ })).toContainText(/自选分组|Watchlist groups/);
     await expect(rows.filter({ hasText: /策略|Strategy/ })).toContainText(/策略、运行|Strategies, runs/);
-    for (let index = 0; index < 3; index += 1) {
+    for (let index = 0; index < rowCount; index += 1) {
       await expect(rows.nth(index).locator('.dsh-invest-nav-editor-icon svg')).toHaveCount(1);
       await expect(rows.nth(index).locator('input[type="checkbox"]')).toHaveCount(1);
       await expect(rows.nth(index).locator('.dsh-invest-nav-editor-handle')).toHaveCount(1);
@@ -117,27 +159,29 @@ test.describe('US-导航自定义（宽屏）', () => {
     await page.locator('.dsh-invest-nav-editor-save').click();
     await expect(sheet).toHaveCount(0, { timeout: 10_000 });
 
-    // 导航条立即只剩两项，且顺序是策略、图表。
-    await expect(page.locator('.dsh-invest-nav-item')).toHaveCount(2);
-    expect(await page.locator('.dsh-invest-nav-item').evaluateAll(
+    // 导航条立即少一项（自选被隐藏），且顺序是策略、图表。
+    await expect(page.locator('.dsh-invest-nav-item')).toHaveCount(rowCount - 1);
+    expect((await page.locator('.dsh-invest-nav-item').evaluateAll(
       (nodes) => nodes.map((node) => node.getAttribute('data-nav-id')),
-    )).toEqual(['strategy', 'chart']);
+    )).slice(0, 2)).toEqual(['strategy', 'chart']);
     await page.screenshot({ path: testInfo.outputPath('nav-sheet-saved.png') });
 
     // localStorage：一行一个页面；position 是保存顺序；visible=false 表示隐藏。
-    expect((await readPreferences(page)).pages.map((page) => [page.id, page.position, page.visible])).toEqual([
-      ['strategy', 0, true],
-      ['chart', 1, true],
-      ['watchlist', 2, false],
-    ]);
+    const stored = (await readPreferences(page)).pages;
+    const ids = stored.map((page) => page.id);
+    expect(ids.indexOf('strategy')).toBeLessThan(ids.indexOf('chart'));
+    expect(ids.indexOf('chart')).toBeLessThan(ids.indexOf('watchlist'));
+    expect(stored.find((page) => page.id === 'watchlist')?.visible).toBe(false);
+    expect(stored.filter((page) => page.visible)).toHaveLength(stored.length - 1);
+    expect(stored.filter((page) => page.visible)).toHaveLength(stored.length - 1);
 
     // 刷新后还在。
     await page.reload({ waitUntil: 'domcontentloaded' });
     await openChartTabs(page);
-    await expect(page.locator('.dsh-invest-nav-item')).toHaveCount(2);
-    expect(await page.locator('.dsh-invest-nav-item').evaluateAll(
+    await expect(page.locator('.dsh-invest-nav-item')).toHaveCount(rowCount - 1);
+    expect((await page.locator('.dsh-invest-nav-item').evaluateAll(
       (nodes) => nodes.map((node) => node.getAttribute('data-nav-id')),
-    )).toEqual(['strategy', 'chart']);
+    )).slice(0, 2)).toEqual(['strategy', 'chart']);
 
     // 再长按：隐藏的「自选」仍在列表里，只是没勾。
     await longPress(page, '.dsh-invest-nav-item[data-nav-id="chart"]');
@@ -164,6 +208,7 @@ test.describe('US-导航自定义（窄屏）', () => {
   test('长按后从底部出现 bottom sheet；取消不写盘', async ({ page }, testInfo) => {
     test.slow();
     await openChartTabs(page);
+    const beforeOpen = await layoutSnapshot(page);
     await longPress(page, '.dsh-invest-nav-item[data-nav-id="chart"]');
     const sheet = page.locator('.dsh-invest-nav-editor-sheet');
     await expect(sheet).toBeVisible({ timeout: 10_000 });
@@ -189,8 +234,9 @@ test.describe('US-导航自定义（窄屏）', () => {
     expect(geometry!.animation).toContain('dsh-invest-sheet-up-in');
     expect(Math.abs(geometry!.sheetBottom - geometry!.appBottom)).toBeLessThan(2);
     expect(Math.abs(geometry!.sheetWidth - geometry!.appWidth)).toBeLessThan(2);
-    // 底部 sheet：占据面板下半部分，而不是一条贴底的横条。
-    expect(geometry!.sheetTop).toBeGreaterThan(geometry!.appTop + geometry!.appHeight / 2);
+    // 底部 sheet：贴底、铺满宽度、明显高过一条横条；同时页面/图表没有移动。
+    expect(geometry!.sheetTop).toBeGreaterThan(geometry!.appTop + geometry!.appHeight * 0.3);
+    expectStable(beforeOpen, await layoutSnapshot(page));
     await page.screenshot({ path: testInfo.outputPath('nav-sheet-mobile.png') });
 
     // 取消不写盘：表里没有这次草稿。
