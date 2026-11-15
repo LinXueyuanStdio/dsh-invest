@@ -1,0 +1,313 @@
+/**
+ * 首页展示面:空态、可注入的 tab、切页、搜索、消息、登录协议与迟到的注册。
+ */
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createElement, type ComponentType } from 'react';
+import { HomePage } from '../../src/client/components/home-page.tsx';
+import { createInvestHomeRegistry, type InvestHomeAccountProtocol } from '../../src/client/account.ts';
+import { HOME_TABS_SLOT } from '../../src/client/constants.ts';
+import { createLocaleSource, DICT_EN } from '../../src/client/i18n.ts';
+import type { InvestHomeTabProps } from '../../src/client/tab.ts';
+import type { SlotsLike } from '../../src/client/types.ts';
+import { flush, mount, type Mounted } from './helpers/kit.ts';
+
+let mounted: Mounted | undefined;
+
+afterEach(() => {
+  mounted?.unmount();
+  mounted = undefined;
+});
+
+/** 一条 tab 记录。 */
+interface TabSeed {
+  id: string;
+  label: string;
+  order?: number;
+  component?: ComponentType<InvestHomeTabProps>;
+}
+
+/** 一个可以后补条目的席位面。 */
+function makeSlots(initial: readonly TabSeed[] = []): { slots: SlotsLike; add(seed: TabSeed): Promise<void> } {
+  const seeds = [...initial];
+  const listeners = new Set<() => void>();
+  const toStored = (): unknown[] => seeds.map((seed) => ({
+    options: {
+      id: seed.id,
+      order: seed.order ?? 0,
+      label: seed.label,
+    },
+    component: seed.component ?? Probe,
+  }));
+  return {
+    slots: {
+      inject(_name, fn) {
+        const off = fn();
+        return () => { if (typeof off === 'function') off(); };
+      },
+      register() { return () => undefined; },
+      entries: (name: string) => (name === HOME_TABS_SLOT ? toStored() : []),
+      subscribe: (_name: string, listener: () => void) => {
+        listeners.add(listener);
+        return () => { listeners.delete(listener); };
+      },
+    },
+    async add(seed) {
+      seeds.push(seed);
+      await flush(() => {
+        for (const listener of [...listeners]) listener();
+      });
+    },
+  };
+}
+
+/** 一个把 props 写进文本的 tab,便于断言传到面板里的环境。 */
+function Probe(props: InvestHomeTabProps) {
+  return createElement('div', { 'data-probe': 'true' },
+    `active=${String(props.active)};search=${props.search};locale=${props.locale ?? ''}`);
+}
+
+/** 挂载首页。 */
+function render(options: {
+  slots?: SlotsLike;
+  registry?: ReturnType<typeof createInvestHomeRegistry>;
+} = {}): Mounted {
+  mounted = mount(createElement(HomePage, {
+    slots: options.slots ?? makeSlots().slots,
+    registry: options.registry ?? createInvestHomeRegistry(),
+    localeSource: createLocaleSource(),
+    locale: 'en',
+  }));
+  return mounted;
+}
+
+/** 点一个按钮。 */
+async function click(view: Mounted, selector: string): Promise<void> {
+  const node = view.query(selector);
+  expect(node).not.toBeNull();
+  await flush(() => { (node as HTMLElement).click(); });
+}
+
+/** 键盘事件。 */
+async function press(node: Element | null, key: string): Promise<void> {
+  expect(node).not.toBeNull();
+  await flush(() => {
+    node!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+  });
+}
+
+/** 输入框赋值(React 的 onChange 走原生 setter + input 事件)。 */
+async function type(input: HTMLInputElement, value: string): Promise<void> {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+  await flush(() => {
+    setter?.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+describe('空态与注入', () => {
+  it('没有任何 tab 时说清楚「还没有内容来源」并给出下一步', async () => {
+    const view = render();
+    await flush();
+    expect(view.text()).toContain(DICT_EN['tabs.empty']);
+    expect(view.text()).toContain(DICT_EN['tabs.emptyHint']);
+    expect(view.query('.dsh-invest-home-stick')).toBeNull();
+  });
+
+  it('席位里的 tab 按 order 渲染,第一个是当前项', async () => {
+    const host = makeSlots([
+      { id: 'b', label: 'Beta', order: 20 },
+      { id: 'a', label: 'Alpha', order: 10 },
+    ]);
+    const view = render({ slots: host.slots });
+    await flush();
+    const tabs = view.queryAll('[role="tab"]');
+    expect(tabs.map((node) => node.textContent)).toEqual(['Alpha', 'Beta']);
+    expect(tabs[0]?.getAttribute('aria-selected')).toBe('true');
+    expect(view.queryAll('[data-probe="true"]')).toHaveLength(2);
+  });
+
+  it('首页挂载之后才注册的 tab 会补上来', async () => {
+    const host = makeSlots();
+    const view = render({ slots: host.slots });
+    await flush();
+    expect(view.text()).toContain(DICT_EN['tabs.empty']);
+    await host.add({ id: 'late', label: 'Late' });
+    expect(view.text()).toContain('Late');
+    expect(view.queryAll('[role="tab"]')).toHaveLength(1);
+  });
+});
+
+describe('切页', () => {
+  it('点标签切换面板:同一时刻只有一个面板可见', async () => {
+    const host = makeSlots([{ id: 'a', label: 'Alpha' }, { id: 'b', label: 'Beta' }]);
+    const view = render({ slots: host.slots });
+    await flush();
+    const panels = () => view.queryAll('[role="tabpanel"]');
+    expect((panels()[0] as HTMLElement).hidden).toBe(false);
+    expect((panels()[1] as HTMLElement).hidden).toBe(true);
+    await click(view, '[role="tab"]:nth-of-type(2)');
+    await flush();
+    expect((panels()[0] as HTMLElement).hidden).toBe(true);
+    expect((panels()[1] as HTMLElement).hidden).toBe(false);
+    expect(panels()[1]?.textContent).toContain('active=true');
+  });
+
+  it('方向键在 tab 之间移动(Home / End 也认)', async () => {
+    const host = makeSlots([
+      { id: 'a', label: 'Alpha' },
+      { id: 'b', label: 'Beta' },
+      { id: 'c', label: 'Gamma' },
+    ]);
+    const view = render({ slots: host.slots });
+    await flush();
+    const list = view.query('[role="tablist"]');
+    await press(list, 'ArrowRight');
+    expect(view.queryAll('[role="tab"]')[1]?.getAttribute('aria-selected')).toBe('true');
+    await press(list, 'End');
+    expect(view.queryAll('[role="tab"]')[2]?.getAttribute('aria-selected')).toBe('true');
+    await press(list, 'Home');
+    expect(view.queryAll('[role="tab"]')[0]?.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('tab 面板拿到 active / search / locale 与工作区', async () => {
+    const host = makeSlots([{ id: 'a', label: 'Alpha' }]);
+    mounted = mount(createElement(HomePage, {
+      slots: host.slots,
+      registry: createInvestHomeRegistry(),
+      localeSource: createLocaleSource(),
+      locale: 'zh',
+      sessionId: 'session-1',
+      workspace: '/work/demo',
+    }));
+    await flush();
+    expect(mounted.text()).toContain('active=true');
+    expect(mounted.text()).toContain('locale=zh');
+  });
+});
+
+describe('搜索与消息', () => {
+  it('搜索词传给当前 tab', async () => {
+    const host = makeSlots([{ id: 'a', label: 'Alpha' }]);
+    const view = render({ slots: host.slots });
+    await flush();
+    await click(view, '[aria-label="Search"]');
+    const input = view.query('.dsh-invest-home-search') as HTMLInputElement | null;
+    expect(input).not.toBeNull();
+    await type(input!, 'btc');
+    expect(view.text()).toContain('search=btc');
+    await click(view, '[aria-label="Clear search"]');
+    expect(view.text()).toContain('search=;');
+  });
+
+  it('消息面板给空态,而不是空白', async () => {
+    const view = render();
+    await flush();
+    await click(view, '[aria-label="Messages"]');
+    expect(view.text()).toContain(DICT_EN['messages.empty']);
+    expect(view.text()).toContain(DICT_EN['messages.emptyHint']);
+  });
+
+  it('同一时刻只开一个行内面板', async () => {
+    const view = render();
+    await flush();
+    await click(view, '[aria-label="Messages"]');
+    await click(view, '[aria-label="Search"]');
+    expect(view.query('[aria-label="Messages"]')?.getAttribute('aria-expanded')).toBe('false');
+    expect(view.query('.dsh-invest-home-search')).not.toBeNull();
+  });
+});
+
+describe('登录协议', () => {
+  it('没有协议时头像仍可点,面板说清楚原因', async () => {
+    const view = render();
+    await flush();
+    const avatar = view.query('.dsh-invest-home-avatar');
+    expect(avatar?.getAttribute('aria-label')).toBe(DICT_EN['account.signIn']);
+    await click(view, '.dsh-invest-home-avatar');
+    expect(view.text()).toContain(DICT_EN['account.noProvider']);
+    expect(view.text()).toContain(DICT_EN['account.noProviderHint']);
+  });
+
+  it('已登录时头像是用户,面板给出退出', async () => {
+    const signOut = vi.fn();
+    const protocol: InvestHomeAccountProtocol = {
+      id: 'demo',
+      label: () => 'Demo',
+      getSnapshot: () => ({ status: 'authenticated', user: { id: 'u1', name: '兮尘', handle: 'xichen' } }),
+      subscribe: () => () => undefined,
+      signOut,
+    };
+    const registry = createInvestHomeRegistry();
+    registry.registerAccount(protocol);
+    const view = render({ registry });
+    await flush();
+    const avatar = view.query('.dsh-invest-home-avatar');
+    expect(avatar?.getAttribute('aria-label')).toBe('Signed in as 兮尘');
+    expect(view.text()).toContain('兮');
+    await click(view, '.dsh-invest-home-avatar');
+    expect(view.text()).toContain('@xichen');
+    await click(view, '.dsh-invest-home-button');
+    expect(signOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('未登录时渲染 protocol 给的登录表单,登录成功关面板', async () => {
+    let signedIn: (() => void) | undefined;
+    const protocol: InvestHomeAccountProtocol = {
+      id: 'demo',
+      label: () => 'Demo',
+      getSnapshot: () => ({ status: 'anonymous' }),
+      subscribe: () => () => undefined,
+      LoginPanel: (props) => {
+        signedIn = props.onSignedIn;
+        return createElement('button', {
+          type: 'button',
+          className: 'demo-login',
+          onClick: () => props.onSignedIn(),
+        }, 'login now');
+      },
+    };
+    const registry = createInvestHomeRegistry();
+    registry.registerAccount(protocol);
+    const view = render({ registry });
+    await flush();
+    await click(view, '.dsh-invest-home-avatar');
+    expect(view.text()).toContain('login now');
+    await click(view, '.demo-login');
+    expect(signedIn).toBeTypeOf('function');
+    expect(view.query('.demo-login')).toBeNull();
+  });
+
+  it('登录态读不到时给原因与重试', async () => {
+    const refresh = vi.fn();
+    const protocol: InvestHomeAccountProtocol = {
+      id: 'demo',
+      label: () => 'Demo',
+      getSnapshot: () => ({ status: 'unavailable', detail: 'session endpoint returned 500' }),
+      subscribe: () => () => undefined,
+      refresh,
+    };
+    const registry = createInvestHomeRegistry();
+    registry.registerAccount(protocol);
+    const view = render({ registry });
+    await flush();
+    await click(view, '.dsh-invest-home-avatar');
+    expect(view.text()).toContain('session endpoint returned 500');
+    await click(view, '.dsh-invest-home-button');
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('协议迟到也能接上(注册表可观察)', async () => {
+    const registry = createInvestHomeRegistry();
+    const view = render({ registry });
+    await flush();
+    const protocol: InvestHomeAccountProtocol = {
+      id: 'late',
+      label: () => 'Late',
+      getSnapshot: () => ({ status: 'authenticated', user: { id: 'u2', name: '晚到' } }),
+      subscribe: () => () => undefined,
+    };
+    await flush(() => { registry.registerAccount(protocol); });
+    expect(view.query('.dsh-invest-home-avatar')?.getAttribute('aria-label')).toBe('Signed in as 晚到');
+  });
+});

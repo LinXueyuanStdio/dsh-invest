@@ -1,0 +1,459 @@
+/**
+ * 首页样式表(作用域化 + 容器查询)。
+ *
+ * 三条规矩与核心一致:
+ *  1. 每个顶层选择器都以 `.dsh-invest-home-*` 开头 —— 裸元素选择器或与宿主撞名的
+ *     类会污染整个 DSH;
+ *  2. 主题令牌只用宿主声明过的名字,并且都带 fallback(读不到时仍有可读颜色);
+ *  3. 响应式走容器查询,不用视口 media —— 面板宽度跟随侧栏折叠/拖拽,而视口不动。
+ *
+ * 视差与粘滞是**纯 CSS 变量**驱动的:滚动处理器只写 `--home-scroll` / `--home-fade`
+ * 与 `data-scrolled`,不触发 React 重渲染。这样滚动时不会因为重画 tab 内容而掉帧。
+ *
+ * @module dsh-invest-home/client/styles
+ */
+
+export const HOME_CSS = `
+.dsh-invest-home-root {
+  --home-up: var(--dsw-alias-state-error-primary, #f6465d);
+  --home-down: var(--dsw-alias-state-success-primary, #0ecb81);
+  --home-muted: var(--dsw-alias-label-tertiary, #8a8f98);
+  --home-text-soft: var(--dsw-alias-label-secondary, #a8adb5);
+  --home-text: var(--dsw-alias-label-primary, #e6e8eb);
+  --home-border: var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
+  --home-bg: var(--dsw-alias-bg-base, transparent);
+  --home-layer: var(--dsw-alias-bg-layer-1, rgba(128, 128, 128, 0.06));
+  --home-hover: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.10));
+  --home-accent: #4d8dff;
+  --home-mono: var(--dsw-alias-font-mono, ui-monospace, SFMono-Regular, monospace);
+  position: relative;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  color: var(--home-text);
+  background: var(--home-bg);
+  container-type: inline-size;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.dsh-invest-home-hero {
+  position: relative;
+  overflow: hidden;
+  padding: 14px 14px 10px;
+  min-height: 58px;
+}
+
+/*
+ * 装饰光晕比内容移动得慢(0.18x 对 0.35x):两层位移差就是视差。
+ * 两者都随滚动淡出;数值由滚动处理器写进根节点的自定义属性。
+ */
+.dsh-invest-home-hero::before {
+  content: '';
+  position: absolute;
+  inset: -40% -12% 0;
+  border-radius: 50% 50% 0 0;
+  background:
+    radial-gradient(120% 100% at 12% 0%, color-mix(in srgb, var(--home-accent) 24%, transparent), transparent 68%),
+    radial-gradient(90% 80% at 88% 0%, color-mix(in srgb, var(--home-up) 12%, transparent), transparent 70%);
+  transform: translate3d(0, calc(var(--home-scroll, 0px) * 0.18), 0);
+  opacity: calc(1 - var(--home-fade, 0));
+  pointer-events: none;
+}
+
+.dsh-invest-home-hero-inner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transform: translate3d(0, calc(var(--home-scroll, 0px) * 0.35), 0);
+  opacity: calc(1 - var(--home-fade, 0));
+  will-change: transform, opacity;
+}
+
+.dsh-invest-home-hero-spacer {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.dsh-invest-home-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--home-border);
+  border-radius: 999px;
+  color: var(--home-text);
+  background: var(--home-layer);
+  cursor: pointer;
+}
+
+.dsh-invest-home-avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.dsh-invest-home-avatar-initials {
+  font-size: 14px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.dsh-invest-home-avatar[data-status='loading'] .dsh-invest-home-avatar-initials {
+  opacity: 0.4;
+}
+
+@media (hover: hover) {
+  .dsh-invest-home-avatar:hover {
+    border-color: color-mix(in srgb, var(--home-accent) 55%, var(--home-border));
+  }
+
+  .dsh-invest-home-icon:hover {
+    color: var(--home-text);
+    background: var(--home-hover);
+  }
+}
+
+.dsh-invest-home-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  color: var(--home-text-soft);
+  background: transparent;
+  cursor: pointer;
+}
+
+.dsh-invest-home-icon[aria-expanded='true'] {
+  border-color: var(--home-border);
+  color: var(--home-text);
+  background: var(--home-hover);
+}
+
+.dsh-invest-home-stick {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  padding: 0 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  background: color-mix(in srgb, var(--home-bg) 84%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid transparent;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.dsh-invest-home-stick::-webkit-scrollbar {
+  display: none;
+}
+
+.dsh-invest-home-root[data-scrolled='true'] .dsh-invest-home-stick {
+  border-bottom-color: var(--home-border);
+  box-shadow: 0 10px 20px -18px rgba(0, 0, 0, 0.6);
+}
+
+.dsh-invest-home-tab {
+  position: relative;
+  flex: none;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--home-muted);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dsh-invest-home-tab::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--home-accent);
+  transform: translateX(-50%);
+  transition: width 160ms ease;
+}
+
+.dsh-invest-home-tab[aria-selected='true'] {
+  color: var(--home-text);
+}
+
+.dsh-invest-home-tab[aria-selected='true']::after {
+  width: 22px;
+}
+
+.dsh-invest-home-tab:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--home-accent) 70%, transparent);
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+
+.dsh-invest-home-pager {
+  touch-action: pan-y;
+  transform: translate3d(0, 0, 0);
+  transition: transform 180ms cubic-bezier(0.22, 0.61, 0.36, 1);
+  will-change: transform;
+}
+
+.dsh-invest-home-pager[data-dragging='true'] {
+  transition: none;
+  cursor: grabbing;
+}
+
+.dsh-invest-home-panel {
+  display: block;
+  padding: 10px 14px 18px;
+}
+
+.dsh-invest-home-panel[hidden] {
+  display: none;
+}
+
+.dsh-invest-home-drawer {
+  margin: 0 14px 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--home-border);
+  border-radius: 10px;
+  background: var(--home-layer);
+}
+
+.dsh-invest-home-drawer-title {
+  color: var(--home-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.dsh-invest-home-account-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  min-width: 0;
+}
+
+.dsh-invest-home-account-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.dsh-invest-home-account-handle {
+  color: var(--home-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-home-drawer-text {
+  margin-top: 6px;
+  color: var(--home-text-soft);
+  font-size: 12px;
+}
+
+.dsh-invest-home-drawer-hint {
+  margin-top: 4px;
+  color: var(--home-muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-home-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 5px 12px;
+  border: 1px solid var(--home-border);
+  border-radius: 8px;
+  color: var(--home-text);
+  background: transparent;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .dsh-invest-home-button:hover:not(:disabled) {
+    background: var(--home-hover);
+  }
+}
+
+.dsh-invest-home-button.is-primary {
+  border-color: color-mix(in srgb, var(--home-accent) 60%, var(--home-border));
+  background: color-mix(in srgb, var(--home-accent) 16%, transparent);
+}
+
+.dsh-invest-home-button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.dsh-invest-home-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.dsh-invest-home-search {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--home-text) 18%, transparent);
+  border-radius: 8px;
+  color: var(--home-text);
+  background: color-mix(in srgb, var(--home-text) 5%, transparent);
+  font-size: 13px;
+}
+
+.dsh-invest-home-search::placeholder {
+  color: var(--home-muted);
+}
+
+.dsh-invest-home-search:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--home-accent) 65%, transparent);
+  outline-offset: 1px;
+}
+
+.dsh-invest-home-empty {
+  margin: 18px 14px;
+  padding: 24px 16px;
+  border: 1px dashed var(--home-border);
+  border-radius: 12px;
+  text-align: center;
+}
+
+.dsh-invest-home-empty-title {
+  color: var(--home-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dsh-invest-home-empty-hint {
+  margin-top: 5px;
+  color: var(--home-muted);
+  font-size: 12px;
+}
+
+.dsh-invest-home-spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--home-border);
+  border-top-color: var(--home-accent);
+  border-radius: 50%;
+  animation: dsh-invest-home-spin 900ms linear infinite;
+}
+
+@keyframes dsh-invest-home-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/*
+ * 触屏:输入框提到 16px,否则 iOS Safari 聚焦时会把整页放大且无法还原;
+ * 触控目标至少 40px。能力查询不是宽度查询,所以放在容器查询之前。
+ */
+@media (pointer: coarse) {
+  .dsh-invest-home-icon {
+    width: 40px;
+    height: 40px;
+  }
+
+  .dsh-invest-home-avatar {
+    width: 40px;
+    height: 40px;
+  }
+
+  .dsh-invest-home-tab {
+    min-height: 44px;
+    padding: 0 14px;
+  }
+
+  .dsh-invest-home-search {
+    height: 40px;
+    font-size: 16px;
+  }
+
+  .dsh-invest-home-button {
+    min-height: 40px;
+    padding: 8px 14px;
+    font-size: 13px;
+  }
+}
+
+@container (max-width: 360px) {
+  .dsh-invest-home-hero {
+    padding-inline: 10px;
+  }
+
+  .dsh-invest-home-panel {
+    padding-inline: 10px;
+  }
+
+  .dsh-invest-home-drawer {
+    margin-inline: 10px;
+  }
+
+  .dsh-invest-home-empty {
+    margin-inline: 10px;
+  }
+
+  .dsh-invest-home-tab {
+    padding-inline: 10px;
+  }
+}
+
+@container (max-width: 280px) {
+  .dsh-invest-home-hero-inner {
+    gap: 4px;
+  }
+}
+`;
+
+/** 样式表元素的 id(重复挂载时按它去重)。 */
+const STYLE_ID = 'dsh-invest-home-styles';
+
+/**
+ * 把样式表注入文档(幂等)。
+ * @returns 本次是否真的注入了。
+ */
+export function ensureStyles(): boolean {
+  if (typeof document === 'undefined') return false;
+  if (document.getElementById(STYLE_ID) !== null) return false;
+  const style = document.createElement('style');
+  style.id = STYLE_ID;
+  style.textContent = HOME_CSS;
+  document.head.appendChild(style);
+  return true;
+}

@@ -1,0 +1,188 @@
+/**
+ * 浏览器半入口:向 dsh-invest **首页**注入两样东西。
+ *
+ *  1. **登录协议**(`ctx.investHome.registerAccount`)—— 邮箱密码登录、登录态、
+ *     退出与重试;首页只提供头像与账号面板外壳。
+ *  2. **四个 tab**(`dsh-invest-home.tabs` 席位)—— 关注 / 发现 / 推荐 / 热榜。
+ *
+ * 所有宿主服务都是动态注入:缺 `investHome` 只少登录与四个 tab,不会让插件 pending
+ * 挡住整条客户端启动链。静态 `inject` 只有 `slots`(外壳核心服务)。
+ *
+ * @module dsh-invest-provider-viben/client
+ */
+
+import { createElement, type ReactElement } from 'react';
+import type {
+  HomeTabsSlotName,
+  InvestHomeAccountProtocol,
+  InvestHomeRegistry,
+  InvestHomeTabProps,
+} from 'dsh-invest-home/client/service';
+import { createVibenAccount } from './account.tsx';
+import { createVibenApi } from './api.ts';
+import { makeFeedPanel } from './feed-panel.tsx';
+import { makeHotPanel } from './hot-panel.tsx';
+import { createLocaleSource, DICT_EN, DICT_ZH, translateWith, type LocaleSource } from './i18n.ts';
+import { ensureStyles } from './styles.ts';
+import type { ClientCtx, SlotsLike } from './types.ts';
+import { LOG_PREFIX, PLUGIN_NAME } from '../shared/descriptor.ts';
+
+/** Cordis 插件名。 */
+export const name = PLUGIN_NAME;
+
+/** 静态依赖:只有外壳核心服务。 */
+export const inject = ['slots'];
+
+/**
+ * 首页 tablist 席位名。
+ *
+ * 类型来自首页的公开契约;写成字面量是刻意的 —— 本包**不** value-import 首页
+ * (那会把首页的整份浏览器半打进本产物)。名字对不上时 typecheck 会红。
+ */
+const HOME_TABS_SLOT: HomeTabsSlotName = 'dsh-invest-home.tabs';
+
+/** 已经挂过本插件的宿主(同一页的第二次挂载不再重复注册 tab)。 */
+const mountedHosts = new WeakSet<object>();
+
+/** 把未知值收窄成普通对象(数组不算)。 */
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
+/** 取席位面。 */
+function slotsOf(ctx: ClientCtx): SlotsLike | undefined {
+  const slots = ctx.slots;
+  if (slots === undefined) return undefined;
+  if (typeof slots.inject !== 'function' || typeof slots.register !== 'function') return undefined;
+  return slots;
+}
+
+/** 取首页的登录协议注册表(形状再证)。 */
+function investHomeOf(value: unknown): InvestHomeRegistry | undefined {
+  const face = asRecord(value);
+  if (face === null) return undefined;
+  if (typeof face['registerAccount'] !== 'function') return undefined;
+  if (typeof face['account'] !== 'function') return undefined;
+  if (typeof face['subscribe'] !== 'function') return undefined;
+  return value as InvestHomeRegistry;
+}
+
+/** 四个 tab 的静态描述。 */
+const TAB_SPECS = [
+  { id: 'following', order: 10, titleKey: 'tab.following', kind: 'following' },
+  { id: 'discover', order: 20, titleKey: 'tab.discover', kind: 'latest' },
+  { id: 'recommended', order: 30, titleKey: 'tab.recommended', kind: 'recommended' },
+  { id: 'hot', order: 40, titleKey: 'tab.hot', kind: 'hot' },
+] as const;
+
+/**
+ * 浏览器半入口。
+ * @param ctx - 浏览器插件上下文。
+ */
+export function apply(ctx: ClientCtx): void {
+  ensureStyles();
+  const slots = slotsOf(ctx);
+  if (slots === undefined) {
+    console.warn(`${LOG_PREFIX} slots 形状不符,首页 tab 与登录未注入。`);
+    return;
+  }
+  if (mountedHosts.has(slots)) {
+    console.info(`${LOG_PREFIX} 本页已挂载过本插件,跳过重复注册。`);
+    return;
+  }
+  if (typeof ctx.inject !== 'function') {
+    console.warn(`${LOG_PREFIX} ctx.inject 不可用,首页 tab 与登录未注入。`);
+    return;
+  }
+  mountedHosts.add(slots);
+  ctx.effect(() => () => { mountedHosts.delete(slots); }, 'dsh-invest-provider-viben: mount guard');
+
+  const localeSource: LocaleSource = createLocaleSource();
+  const api = createVibenApi();
+  const warn = (message: string): void => { console.warn(`${LOG_PREFIX} ${message}`); };
+  // 登录协议只造一次:tab 面板要订阅它(关注流在登录后重取),注册面只是把它交给首页。
+  const account = createVibenAccount({ api, localeSource });
+  ctx.effect(() => () => account.dispose(), 'dsh-invest-provider-viben: account');
+
+  // 语言:注册字典 + 把服务面交给面板。缺了走本地默认语言。
+  ctx.inject(['locale'], (injected) => {
+    const face = asRecord(injected.get('locale'));
+    if (face === null || typeof face['register'] !== 'function' || typeof face['bind'] !== 'function'
+      || typeof face['getSnapshot'] !== 'function' || typeof face['subscribe'] !== 'function') {
+      console.warn(`${LOG_PREFIX} locale 形状不符,面板回退默认语言。`);
+      return;
+    }
+    const service = face as unknown as Parameters<LocaleSource['set']>[0];
+    localeSource.set(service);
+    let disposeDictionaries = (): void => { /* 未注册成功时无事可撤 */ };
+    try {
+      disposeDictionaries = (face['register'] as (ns: string, dicts: Record<string, Record<string, string>>) => () => void)(
+        PLUGIN_NAME,
+        { zh: DICT_ZH, en: DICT_EN },
+      );
+    } catch (error) {
+      console.warn(`${LOG_PREFIX} 字典注册被拒(面板回退默认语言):${String(error)}`);
+    }
+    return () => {
+      localeSource.set(undefined);
+      disposeDictionaries();
+    };
+  });
+
+  // 登录协议:首页提供头像与面板外壳,本包提供登录态与表单。
+  ctx.inject(['investHome'], (injected) => {
+    const registry = investHomeOf(injected.get('investHome'));
+    if (registry === undefined) {
+      console.warn(`${LOG_PREFIX} investHome 形状不符,登录协议未注入(首页其余部分不受影响)。`);
+      return;
+    }
+    let dispose: (() => void) | undefined;
+    try {
+      dispose = registry.registerAccount(account.protocol);
+      console.info(`${LOG_PREFIX} 登录协议已注入(dsh-invest-home)。`);
+    } catch (error) {
+      console.warn(`${LOG_PREFIX} 登录协议注册被拒:${error instanceof Error ? error.message : String(error)}`);
+    }
+    return () => {
+      if (typeof dispose === 'function') dispose();
+    };
+  });
+
+  /*
+   * 四个 tab。注册要在首页声明席位之后才生效,所以走 `slots.inject`:席位没声明时
+   * 它会等,声明之后自动跑;首页卸载时这里也跟着撤。
+   */
+  ctx.effect(() => slots.inject(HOME_TABS_SLOT, () => {
+    const disposers: Array<() => void> = [];
+    for (const spec of TAB_SPECS) {
+      const component = spec.kind === 'hot'
+        ? makeHotPanel({ api, localeSource })
+        : makeFeedPanel({ api, kind: spec.kind, localeSource, auth: account.protocol });
+      const label = (): string => translateWith(localeSource, spec.titleKey);
+      try {
+        disposers.push(slots.register({
+          name: HOME_TABS_SLOT,
+          id: spec.id,
+          order: spec.order,
+          label,
+        }, component as (props: InvestHomeTabProps) => ReactElement));
+      } catch (error) {
+        warn(`tab '${spec.id}' 注册失败:${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    console.info(`${LOG_PREFIX} 已注入 ${disposers.length}/${TAB_SPECS.length} 个首页 tab。`);
+    return () => {
+      for (const dispose of disposers.reverse()) {
+        try {
+          dispose();
+        } catch {
+          /* 已清理 */
+        }
+      }
+    };
+  }), 'dsh-invest-provider-viben: home tabs');
+}
+
+export type { InvestHomeAccountProtocol, InvestHomeTabProps };

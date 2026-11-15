@@ -1,0 +1,319 @@
+/**
+ * 登录代理与只读路由:本机门、登录、会话、动态规范化、热榜退路。
+ */
+
+import { describe, expect, it } from 'vitest';
+import { normalizeBaseUrl, readConfig } from '../../src/config.ts';
+import { handleVibenRoute, type VibenRequestLike, type VibenResponseLike } from '../../src/host/routes.ts';
+import { createSessionStore } from '../../src/host/session.ts';
+import { createVibenClient, normalizeFeedItem, sessionCookieOf } from '../../src/host/viben.ts';
+import { ROUTE_PREFIX } from '../../src/shared/descriptor.ts';
+
+/** 捕获到的响应。 */
+interface Captured {
+  status: number;
+  body: unknown;
+}
+
+/** 一个响应替身。 */
+function response(): { res: VibenResponseLike; captured: Captured } {
+  const captured: Captured = { status: 0, body: undefined };
+  const res: VibenResponseLike = {
+    statusCode: 0,
+    setHeader: () => undefined,
+    end(body?: string) {
+      captured.status = res.statusCode;
+      captured.body = body === undefined ? undefined : JSON.parse(body);
+    },
+  };
+  return { res, captured };
+}
+
+/** 一个请求替身(GET)。 */
+function get(path: string, options: { remote?: string } = {}): VibenRequestLike {
+  return {
+    url: `http://127.0.0.1:3099${path}`,
+    method: 'GET',
+    socket: { remoteAddress: options.remote ?? '127.0.0.1' },
+    headers: {},
+  };
+}
+
+/** 一个带 JSON body 的请求替身(`json: false` 用来模拟跨站表单)。 */
+function post(path: string, body: unknown, options: { remote?: string; json?: boolean } = {}): VibenRequestLike {
+  const text = JSON.stringify(body);
+  return {
+    url: `http://127.0.0.1:3099${path}`,
+    method: 'POST',
+    socket: { remoteAddress: options.remote ?? '127.0.0.1' },
+    headers: options.json === false ? {} : { 'content-type': 'application/json' },
+    on(event: string, listener: (...args: unknown[]) => void) {
+      if (event === 'data') queueMicrotask(() => listener(new TextEncoder().encode(text)));
+      if (event === 'end') queueMicrotask(() => listener());
+      return this;
+    },
+  };
+}
+
+/** 一个上游响应。 */
+function upstream(body: unknown, init: { status?: number; setCookie?: string } = {}): Response {
+  return new Response(JSON.stringify(body), {
+    status: init.status ?? 200,
+    headers: {
+      'content-type': 'application/json',
+      ...(init.setCookie === undefined ? {} : { 'set-cookie': init.setCookie }),
+    },
+  });
+}
+
+/** 一个按 URL 路由的 fetch 替身。 */
+function makeFetcher(routes: Record<string, (url: URL) => Response>) {
+  const calls: string[] = [];
+  const fetcher = async (input: string | URL | Request): Promise<Response> => {
+    const url = new URL(String(input));
+    calls.push(`${url.pathname}${url.search}`);
+    const key = `${url.pathname}${url.search}`;
+    const handler = routes[key] ?? routes[url.pathname];
+    if (handler === undefined) return upstream({ error: 'not-found' }, { status: 404 });
+    return handler(url);
+  };
+  return { fetcher, calls };
+}
+
+/** 组装路由依赖。 */
+function deps(fetcher: (input: string | URL | Request, init?: RequestInit) => Promise<Response>) {
+  const session = createSessionStore();
+  const client = createVibenClient({ baseUrl: () => 'http://viben.test', fetcher });
+  return { config: () => ({ baseUrl: 'http://viben.test' }), session, client };
+}
+
+describe('边界', () => {
+  it('非本机请求拒绝;别的路径不接管', async () => {
+    const { fetcher } = makeFetcher({});
+    let { res, captured } = response();
+    expect(await handleVibenRoute(get(`${ROUTE_PREFIX}/session`, { remote: '10.0.0.7' }), res, deps(fetcher))).toBe(true);
+    expect(captured.status).toBe(403);
+
+    ({ res, captured } = response());
+    expect(await handleVibenRoute(get('/dsh-invest/health'), res, deps(fetcher))).toBe(false);
+  });
+
+  it('未知路径 404,方法不符 405', async () => {
+    const { fetcher } = makeFetcher({});
+    let { res, captured } = response();
+    await handleVibenRoute(get(`${ROUTE_PREFIX}/nope`), res, deps(fetcher));
+    expect(captured.status).toBe(404);
+    ({ res, captured } = response());
+    await handleVibenRoute({ ...get(`${ROUTE_PREFIX}/login`), method: 'GET' }, res, deps(fetcher));
+    expect(captured.status).toBe(405);
+  });
+});
+
+describe('登录与会话', () => {
+  it('没登录时 /session 回 anonymous,不打上游', async () => {
+    const { fetcher, calls } = makeFetcher({});
+    const { res, captured } = response();
+    await handleVibenRoute(get(`${ROUTE_PREFIX}/session`), res, deps(fetcher));
+    expect(captured.body).toEqual({ status: 'anonymous' });
+    expect(calls).toEqual([]);
+  });
+
+  it('登录成功:收下上游 cookie,之后 /session 直接回 authenticated', async () => {
+    const { fetcher, calls } = makeFetcher({
+      '/api/auth/login': () => upstream({ success: true }, { setCookie: 'session=abc123; Path=/; HttpOnly' }),
+      '/api/auth/info': () => upstream({ user: { id: 'u1', userSlug: 'xichen', displayName: '兮尘', avatarUrl: 'https://v.test/a.png' } }),
+    });
+    const shared = deps(fetcher);
+
+    let { res, captured } = response();
+    await handleVibenRoute(post(`${ROUTE_PREFIX}/login`, { email: 'a@b.c', password: 'pw' }), res, shared);
+    expect(captured.status).toBe(200);
+    expect(captured.body).toMatchObject({
+      status: 'authenticated',
+      user: { id: 'u1', name: '兮尘', handle: 'xichen', avatarUrl: 'https://v.test/a.png' },
+    });
+    expect(shared.session.get()?.cookie).toBe('session=abc123');
+
+    ({ res, captured } = response());
+    await handleVibenRoute(get(`${ROUTE_PREFIX}/session`), res, shared);
+    expect(captured.body).toMatchObject({ status: 'authenticated', user: { id: 'u1' } });
+    // 第二次 /session 只问 /api/auth/info,不重新登录。
+    expect(calls.filter((one) => one.startsWith('/api/auth/login'))).toHaveLength(1);
+  });
+
+  it('密码错误回 401 invalid-credentials', async () => {
+    const { fetcher } = makeFetcher({ '/api/auth/login': () => upstream({ error: 'Invalid credentials' }, { status: 401 }) });
+    const { res, captured } = response();
+    await handleVibenRoute(post(`${ROUTE_PREFIX}/login`, { email: 'a@b.c', password: 'bad' }), res, deps(fetcher));
+    expect(captured.status).toBe(401);
+    expect(captured.body).toMatchObject({ code: 'invalid-credentials' });
+  });
+
+  it('上游没给 cookie 时不假装登录成功', async () => {
+    const { fetcher } = makeFetcher({ '/api/auth/login': () => upstream({ success: true }) });
+    const { res, captured } = response();
+    await handleVibenRoute(post(`${ROUTE_PREFIX}/login`, { email: 'a@b.c', password: 'pw' }), res, deps(fetcher));
+    expect(captured.status).toBe(502);
+    expect(captured.body).toMatchObject({ code: 'no-session-cookie' });
+  });
+
+  it('POST 不带 application/json 时 415(挡跨站表单)', async () => {
+    const { fetcher, calls } = makeFetcher({});
+    const { res, captured } = response();
+    await handleVibenRoute(
+      post(`${ROUTE_PREFIX}/login`, { email: 'a@b.c', password: 'pw' }, { json: false }),
+      res,
+      deps(fetcher),
+    );
+    expect(captured.status).toBe(415);
+    expect(calls).toEqual([]);
+  });
+
+  it('缺字段回 400,不转发上游', async () => {
+    const { fetcher, calls } = makeFetcher({});
+    const { res, captured } = response();
+    await handleVibenRoute(post(`${ROUTE_PREFIX}/login`, { email: '', password: '' }), res, deps(fetcher));
+    expect(captured.status).toBe(400);
+    expect(calls).toEqual([]);
+  });
+
+  it('退出清掉本地会话,并尽力通知上游', async () => {
+    const { fetcher, calls } = makeFetcher({
+      '/api/auth/login': () => upstream({ success: true }, { setCookie: 'session=abc; Path=/' }),
+      '/api/auth/info': () => upstream({ user: { id: 'u1', displayName: 'A' } }),
+      '/api/auth/logout': () => upstream({ ok: true }),
+    });
+    const shared = deps(fetcher);
+    let { res } = response();
+    await handleVibenRoute(post(`${ROUTE_PREFIX}/login`, { email: 'a@b.c', password: 'pw' }), res, shared);
+    expect(shared.session.get()).toBeDefined();
+
+    const built = response();
+    await handleVibenRoute(post(`${ROUTE_PREFIX}/logout`, {}), built.res, shared);
+    expect(built.captured.body).toEqual({ status: 'anonymous' });
+    expect(shared.session.get()).toBeUndefined();
+    expect(calls.some((one) => one.startsWith('/api/auth/logout'))).toBe(true);
+  });
+
+  it('/session 读不出来时回 unavailable + 机器码', async () => {
+    const { fetcher } = makeFetcher({
+      '/api/auth/login': () => upstream({ success: true }, { setCookie: 'session=abc; Path=/' }),
+      '/api/auth/info': () => upstream({ error: 'boom' }, { status: 500 }),
+    });
+    const shared = deps(fetcher);
+    const { res } = response();
+    await handleVibenRoute(post(`${ROUTE_PREFIX}/login`, { email: 'a@b.c', password: 'pw' }), res, shared);
+    // 登录时 /info 也 500,所以没有登录成功;手工放一个会话进去,模拟「上次登录后上游坏了」。
+    shared.session.set({ cookie: 'session=abc', user: { id: 'u1', name: 'A' } });
+    const session = response();
+    await handleVibenRoute(get(`${ROUTE_PREFIX}/session`), session.res, shared);
+    expect(session.captured.body).toEqual({ status: 'unavailable', code: 'session-unreadable' });
+  });
+});
+
+describe('动态与热榜', () => {
+  const FEED_BODY = {
+    items: [
+      {
+        moment: {
+          id: 'm1',
+          body: 'hello viben',
+          created_at: '2026-11-15T00:00:00.000Z',
+          like_count: 3,
+          comment_count: 2,
+          repost_count: 1,
+        },
+        author: { user_slug: 'xichen', display_name: '兮尘', avatar_url: 'https://v.test/a.png' },
+        topics: ['btc', { name: 'macro' }],
+        attachments: [{ title: '图表' }],
+      },
+    ],
+    next_cursor: 'c2',
+    has_more: true,
+    fallback_feed_type: null,
+  };
+
+  it('关注流未登录时 401 login-required', async () => {
+    const { fetcher } = makeFetcher({});
+    const { res, captured } = response();
+    await handleVibenRoute(get(`${ROUTE_PREFIX}/feed?feed=following`), res, deps(fetcher));
+    expect(captured.status).toBe(401);
+    expect(captured.body).toMatchObject({ code: 'login-required' });
+  });
+
+  it('发现流投影成客户端形状(href 是绝对地址)', async () => {
+    const { fetcher, calls } = makeFetcher({ '/api/moments/feed': () => upstream(FEED_BODY) });
+    const { res, captured } = response();
+    await handleVibenRoute(get(`${ROUTE_PREFIX}/feed?feed=latest&limit=10`), res, deps(fetcher));
+    expect(captured.status).toBe(200);
+    expect(calls[0]).toContain('feed_type=latest');
+    expect(calls[0]).toContain('limit=10');
+    expect(captured.body).toMatchObject({
+      feed: 'latest',
+      hasMore: true,
+      nextCursor: 'c2',
+      items: [{
+        id: 'm1',
+        body: 'hello viben',
+        author: { name: '兮尘', handle: 'xichen' },
+        topics: ['btc', 'macro'],
+        href: 'http://viben.test/moment/m1',
+        likeCount: 3,
+      }],
+    });
+  });
+
+  it('feed 参数不认时 400', async () => {
+    const { fetcher } = makeFetcher({});
+    const { res, captured } = response();
+    await handleVibenRoute(get(`${ROUTE_PREFIX}/feed?feed=weird`), res, deps(fetcher));
+    expect(captured.status).toBe(400);
+  });
+
+  it('热榜:有排名快照就用快照', async () => {
+    const { fetcher } = makeFetcher({
+      '/api/rankings/published_page': () => upstream({
+        items: [{ rank: 1, title: '冠军页', description: '一句话', read_url: '/u/p?tab=read' }],
+      }),
+    });
+    const { res, captured } = response();
+    await handleVibenRoute(get(`${ROUTE_PREFIX}/hot`), res, deps(fetcher));
+    expect(captured.body).toEqual({
+      source: 'ranking',
+      items: [{ rank: 1, title: '冠军页', subtitle: '一句话', href: 'http://viben.test/u/p?tab=read' }],
+    });
+  });
+
+  it('热榜:没有快照时退回热门搜索,并标明来源', async () => {
+    const { fetcher } = makeFetcher({
+      '/api/rankings/published_page': () => upstream({ items: [] }),
+      '/api/search/hot': () => upstream([{ query: 'agent', count: 12 }]),
+    });
+    const { res, captured } = response();
+    await handleVibenRoute(get(`${ROUTE_PREFIX}/hot`), res, deps(fetcher));
+    expect(captured.body).toEqual({
+      source: 'hot-search',
+      items: [{ rank: 1, title: 'agent', subtitle: '12', href: 'http://viben.test/search?q=agent' }],
+    });
+  });
+});
+
+describe('规范化与配置', () => {
+  it('sessionCookieOf 只挑带 session 的 cookie', () => {
+    expect(sessionCookieOf(['theme=dark; Path=/', 'session=abc; Path=/; HttpOnly'])).toBe('session=abc');
+    expect(sessionCookieOf(['theme=dark'])).toBeUndefined();
+  });
+
+  it('normalizeFeedItem 丢掉没有 id 的条目', () => {
+    expect(normalizeFeedItem({ moment: {}, author: {} }, 'http://v.test')).toBeUndefined();
+  });
+
+  it('baseUrl 只接受 http(s),去掉尾斜杠与查询', () => {
+    expect(normalizeBaseUrl('http://localhost:3000/')).toBe('http://localhost:3000');
+    expect(normalizeBaseUrl('https://viben.example/base?x=1')).toBe('https://viben.example/base');
+    expect(normalizeBaseUrl('ftp://nope')).toBe('http://localhost:3000');
+    expect(normalizeBaseUrl('nonsense')).toBe('http://localhost:3000');
+    expect(normalizeBaseUrl(undefined)).toBe('http://localhost:3000');
+    expect(readConfig({ baseUrl: ' https://v.test/ ' }).baseUrl).toBe('https://v.test');
+  });
+});

@@ -97,6 +97,16 @@ async function openInvestTab(page: Page): Promise<void> {
   }
   await expect(invest).toBeVisible({ timeout: 20_000 });
   await invest.click();
+  /*
+   * 投资 tab 的默认落点现在是「首页」(order 0)。这个 helper 的所有调用方都要
+   * 图表,所以打开 tab 之后再切一次一级导航 —— 否则每个故事都会停在首页上等
+   * `.dsh-invest-chart-root` 等到超时。
+   */
+  await page.waitForTimeout(600);
+  const chartNav = page.locator('.dsh-invest-nav-item[data-nav-id="chart"]');
+  if (await chartNav.isVisible().catch(() => false)) {
+    await chartNav.click({ timeout: 8_000 }).catch(() => {});
+  }
 }
 
 /**

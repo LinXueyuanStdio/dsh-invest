@@ -1,0 +1,160 @@
+/**
+ * 用户故事 1:首页的头像 / 搜索 / 消息、四个 tab、滑动切换、粘滞与视差、登录。
+ *
+ * 上游是 `e2e/fixtures/mock-viben.mjs`(真实 HTTP,固定演示数据),所以断言可以
+ * 落到具体文案上,但**不**绑定真实 Viben 部署的排序/计数。
+ *
+ * 行为轨迹:打开首页 → 看到「登录后查看关注」→ 切到「发现」→ 左右滑动切 tab →
+ * 上下滚动看 tab 条粘住与头部视差 → 搜索过滤 → 消息空态 → 点左上角头像登录 →
+ * 回到「关注」看到关注流。
+ */
+
+import { expect, test } from '@playwright/test';
+import { DEMO_EMAIL, DEMO_PASSWORD } from '../fixtures/mock-viben.mjs';
+import { homeRoot, openHome } from './helpers.ts';
+
+test.describe('US-1 首页', () => {
+  test('头像 / 搜索 / 消息、四个 tab、滑动、粘滞视差、登录', async ({ page }, testInfo) => {
+    const root = await openHome(page);
+
+    // ── 第一行:登录头像 / 搜索 / 消息 ────────────────────────────────
+    const avatar = root.locator('.dsh-invest-home-avatar');
+    await expect(avatar).toBeVisible();
+    await expect(root.getByRole('button', { name: /Search|搜索/ })).toBeVisible();
+    await expect(root.getByRole('button', { name: /Messages|消息/ })).toBeVisible();
+
+    /*
+     * 会话只活在 host 进程内存里,而 Playwright 的一次 retry **换浏览器、留宿主**。
+     * 所以重试时可能已经是登录态;先把会话退掉,故事才从同一起点开始(顺带测了退出)。
+     */
+    if (await avatar.getAttribute('data-status') === 'authenticated') {
+      await avatar.click();
+      await root.getByRole('button', { name: /退出登录|Sign out/ }).click();
+      await expect(avatar).toHaveAttribute('data-status', 'anonymous', { timeout: 20_000 });
+      await avatar.click();
+    }
+
+    // ── 第二行:provider 注入的四个 tab ────────────────────────────────
+    const tabs = root.getByRole('tab');
+    await expect(tabs).toHaveCount(4);
+    await expect(tabs.nth(0)).toHaveText(/关注|Following/);
+    await expect(tabs.nth(1)).toHaveText(/发现|Discover/);
+    await expect(tabs.nth(2)).toHaveText(/推荐|For you/);
+    await expect(tabs.nth(3)).toHaveText(/热榜|Trending/);
+    await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+
+    // 未登录时「关注」说清楚下一步,而不是通用错误。
+    await expect(root).toContainText(/登录后查看关注|Sign in to see Following/);
+
+    // 顶部(未滚动)的样子:头像 / 搜索 / 消息一块,tab 条在第二行。
+    await page.screenshot({ path: testInfo.outputPath('home-top.png') });
+
+    // ── 切到「发现」:真实 HTTP 数据到了 ──────────────────────────────
+    await tabs.nth(1).click();
+    await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+    const activePanel = root.locator('[role="tabpanel"]:not([hidden])');
+    await expect(activePanel.locator('.dsh-invest-viben-card')).toHaveCount(6, { timeout: 20_000 });
+    await expect(activePanel).toContainText('ETH 的周线结构还没走坏');
+
+    // ── 左右滑动切 tab(鼠标拖拽走同一套 pointer 手势)───────────────
+    const pager = root.locator('.dsh-invest-home-pager');
+    const box = await pager.boundingBox();
+    expect(box).not.toBeNull();
+    await page.mouse.move(box!.x + box!.width * 0.82, box!.y + 60);
+    await page.mouse.down();
+    await page.mouse.move(box!.x + box!.width * 0.18, box!.y + 60, { steps: 10 });
+    await page.mouse.up();
+    await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
+    await expect(activePanel.locator('.dsh-invest-viben-card')).toHaveCount(6, { timeout: 20_000 });
+
+    // ── 粘滞 + 视差:滚动后 tab 条贴在容器顶部,头部内容继续位移并淡出 ──
+    // 内容必须真的能滚(否则粘滞/视差无从谈起)。宿主导航在布局稳定前会量到
+    // 临时尺寸,所以轮询而不是量一次。
+    await expect.poll(
+      () => root.evaluate((element) => element.scrollHeight - element.clientHeight),
+      { timeout: 15_000 },
+    ).toBeGreaterThan(120);
+    await root.evaluate((element) => {
+      element.scrollTop = Math.min(element.scrollHeight - element.clientHeight, 360);
+      element.dispatchEvent(new Event('scroll', { bubbles: true }));
+    });
+    await page.waitForTimeout(350);
+    const geometry = await root.evaluate((element) => {
+      const stick = element.querySelector('.dsh-invest-home-stick');
+      const hero = element.querySelector('.dsh-invest-home-hero-inner');
+      if (stick === null || hero === null) return null;
+      const rootBox = element.getBoundingClientRect();
+      const stickBox = stick.getBoundingClientRect();
+      const style = getComputedStyle(hero);
+      return {
+        scrolled: element.getAttribute('data-scrolled'),
+        offset: stickBox.top - rootBox.top,
+        transform: style.transform,
+        opacity: Number(style.opacity),
+        scrollTop: element.scrollTop,
+      };
+    });
+    expect(geometry).not.toBeNull();
+    expect(geometry!.scrollTop).toBeGreaterThan(120);
+    expect(geometry!.scrolled).toBe('true');
+    // tab 条粘在顶部(允许 1px 的亚像素差)。
+    expect(Math.abs(geometry!.offset)).toBeLessThanOrEqual(1);
+    // 头部按滚动距离位移(= 视差),并已经淡出到看不见。
+    expect(geometry!.transform).not.toBe('none');
+    expect(geometry!.opacity).toBeLessThan(0.2);
+
+    await page.screenshot({ path: testInfo.outputPath('home-scrolled.png') });
+
+    // ── 搜索:输入即过滤当前 tab ─────────────────────────────────────
+    await root.evaluate((element) => {
+      element.scrollTop = 0;
+      element.dispatchEvent(new Event('scroll', { bubbles: true }));
+    });
+    await root.getByRole('button', { name: /Search|搜索/ }).click();
+    const search = root.locator('.dsh-invest-home-search');
+    await expect(search).toBeVisible();
+    await search.fill('止损');
+    await expect(root).toContainText('复盘:这周最大的错误不是止损');
+    await expect(root).not.toContainText('ETH 的周线结构还没走坏');
+    await page.screenshot({ path: testInfo.outputPath('home-search.png') });
+    await search.fill('');
+
+    // ── 消息:给空态,不是空白 ───────────────────────────────────────
+    await root.getByRole('button', { name: /Messages|消息/ }).click();
+    await expect(root).toContainText(/没有新的消息|No new messages/);
+    await page.screenshot({ path: testInfo.outputPath('home-messages.png') });
+
+    // ── 登录:头像 → 表单 → 已登录 → 关注流出现 ─────────────────────
+    await avatar.click();
+    const email = root.locator('input[name="email"]');
+    await expect(email).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('home-login.png') });
+    await email.fill(DEMO_EMAIL);
+    await root.locator('input[name="password"]').fill(DEMO_PASSWORD);
+    await root.locator('.dsh-invest-viben-login-form button[type="submit"]').click();
+    await expect(avatar).toHaveAttribute('aria-label', /兮尘/, { timeout: 20_000 });
+
+    await tabs.nth(0).click();
+    await expect(root).toContainText('[关注] 今天只做了一笔 BTC 的日内', { timeout: 20_000 });
+
+    await page.screenshot({ path: testInfo.outputPath('home-signed-in.png') });
+
+    // ── 深色主题:同一份 DOM 只换令牌,文字与卡片仍可读 ───────────────
+    await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', ''); });
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: testInfo.outputPath('home-dark.png') });
+    await page.evaluate(() => { document.body.removeAttribute('data-ds-dark-theme'); });
+
+    // ── 窄面板:不横向溢出(容器查询只改间距,不压内容)───────────────
+    await page.setViewportSize({ width: 1120, height: 820 });
+    await page.waitForTimeout(500);
+    if (await root.isVisible().catch(() => false)) {
+      const overflowX = await root.evaluate((element) => element.scrollWidth - element.clientWidth);
+      expect(overflowX).toBeLessThanOrEqual(0);
+      await page.screenshot({ path: testInfo.outputPath('home-narrow.png') });
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    await expect(root).toBeVisible();
+  });
+});

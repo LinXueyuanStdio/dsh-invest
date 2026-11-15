@@ -1,0 +1,10 @@
+# dsh-invest-provider-viben:把 Viben 社区接进 dsh-invest 首页。
+#
+# 两面:
+#  · host 半 —— 只读 / 登录代理(`/dsh-invest-viben/*`),会话只活在本进程内存里;
+#  · 浏览器半 —— 向首页注入登录协议与四个 tab(关注 / 发现 / 推荐 / 热榜)。
+#
+# 它不注册行情 venue、不写文件;装不上只会让首页少两样东西,首页本身照常工作。
+- insert:
+    - id: dsh-invest-provider-viben
+      name: dsh-invest-provider-viben

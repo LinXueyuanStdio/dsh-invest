@@ -1,0 +1,80 @@
+/**
+ * 浏览器半的宿主类型最小重述(不 value-import 任何 `@deepseek-ai/*` 包)。
+ *
+ * 与核心同一条纪律:声明过的面不等于存在的面。每个面在使用点都要再证一次形状
+ * (见 `services.ts`),证不过就当没有这个能力。
+ *
+ * `ctx.invest` / 导航页 props 的类型来自核心的 type-only 入口
+ * (`dsh-invest/client/service`),产物里一行都不剩。
+ *
+ * @module dsh-invest-home/client/types
+ */
+
+import type { InvestNavRegistry } from 'dsh-invest/client/service';
+
+export type {
+  InvestNavEntry,
+  InvestNavPageProps,
+  InvestNavRegistry,
+  InvestScope,
+  InvestWorkbenchServiceLike,
+} from 'dsh-invest/client/service';
+
+/**
+ * 首页真正用到的核心面:**导航组**。
+ *
+ * 比整张 `InvestWorkbenchServiceLike` 窄得多 —— 首页不需要窗口/图表/自选,把它们
+ * 写进形状会让「核心老一点」误判成「没有导航能力」。
+ */
+export interface InvestNavFace {
+  readonly features: readonly string[];
+  readonly nav: InvestNavRegistry;
+}
+
+/**
+ * 席位系统。
+ *
+ * 比核心的 `SlotsLike` 多两件事:
+ *  · `entries(name)` —— 首页是**自己**渲染 tab 的,所以必须读账本;
+ *  · `subscribe(name, fn)` —— 账本变了要重画(下游插件可能在首页挂载之后才注册)。
+ * 两者都标可选:旧宿主没有时退化为「只读一次、不跟随变化」,而不是空白。
+ */
+export interface SlotsLike {
+  inject(name: string, fn: () => (() => void) | void): () => void;
+  register(spec: Record<string, unknown>, component: unknown): () => void;
+  entries?(name: string): unknown;
+  subscribe?(name: string, listener: () => void): () => void;
+}
+
+/** 语言快照。 */
+export interface LocaleSnapshot {
+  active: string;
+  revision?: number;
+}
+
+/** 语言服务面。 */
+export interface LocaleFace {
+  register(namespace: string, dicts: Record<string, Record<string, string>>): () => void;
+  bind(namespace: string): (key: string, params?: Record<string, string | number>) => string;
+  getSnapshot(): LocaleSnapshot;
+  subscribe(listener: () => void): () => void;
+}
+
+/** 通知面(只声明用到的字段)。 */
+export interface NotificationsLike {
+  notify(input: { title: string; body?: string; level?: 'info' | 'success' | 'warning' | 'error' }): unknown;
+}
+
+/** 浏览器插件 context 的最小切面。 */
+export interface ClientCtx {
+  effect(fn: () => (() => void) | void, label?: string): void;
+  get?(name: string): unknown;
+  provide?(name: string, value: unknown): void;
+  on?(event: string, listener: (...args: unknown[]) => void): () => void;
+  inject?(
+    deps: readonly string[],
+    fn: (injected: { get(name: string): unknown }) => (() => void) | void,
+  ): { dispose?: () => void } | void;
+  slots?: SlotsLike;
+  locale?: LocaleFace;
+}

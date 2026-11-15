@@ -1,0 +1,83 @@
+/**
+ * 样式作用域、主题令牌、粘滞/视差与幂等注入。
+ */
+
+import { describe, expect, it } from 'vitest';
+import { ensureStyles, HOME_CSS } from '../../src/client/styles.ts';
+
+describe('样式表', () => {
+  it('每个顶层选择器都以 .dsh-invest-home- 开头', () => {
+    const errors: string[] = [];
+    for (const rawLine of HOME_CSS.split('\n')) {
+      const line = rawLine.trim();
+      if (line === '' || line.startsWith('/*') || line.startsWith('*') || line.startsWith('@')) continue;
+      if (line.startsWith('--') || line.startsWith('}') || line.startsWith(')')) continue;
+      if (!line.includes('{')) continue;
+      const selectorText = line.slice(0, line.indexOf('{')).trim();
+      if (selectorText === '') continue;
+      for (const selector of selectorText.split(',')) {
+        const one = selector.trim();
+        if (one === '' || one.startsWith('@') || one.startsWith('from') || one.startsWith('to')) continue;
+        if (!one.startsWith('.dsh-invest-home-')) errors.push(one);
+      }
+    }
+    expect(errors).toEqual([]);
+  });
+
+  it('不用视口宽度 media query;只允许 pointer / hover 能力查询', () => {
+    expect(HOME_CSS).not.toMatch(/@media[^{]*\((?:min-|max-)?width\s*:/);
+    expect(HOME_CSS).toContain('@container');
+    expect(HOME_CSS).toContain('@media (pointer: coarse)');
+    expect(HOME_CSS).toContain('@media (hover: hover)');
+  });
+
+  it('tablist 粘滞在顶部,头部用滚动变量做视差与淡出', () => {
+    expect(HOME_CSS).toMatch(/\.dsh-invest-home-stick\s*\{[^}]*position:\s*sticky/);
+    expect(HOME_CSS).toMatch(/\.dsh-invest-home-stick\s*\{[^}]*top:\s*0/);
+    expect(HOME_CSS).toContain('var(--home-scroll, 0px)');
+    expect(HOME_CSS).toContain('var(--home-fade, 0)');
+    // 两层不同比例 = 视差。
+    expect(HOME_CSS).toContain('* 0.35');
+    expect(HOME_CSS).toContain('* 0.18');
+  });
+
+  it('横向手势不抢纵向滚动:翻页器只留 pan-y', () => {
+    expect(HOME_CSS).toMatch(/\.dsh-invest-home-pager\s*\{[^}]*touch-action:\s*pan-y/);
+    // 根节点只有一个纵向滚动容器;翻页器不许再出现 overflow-x: auto。
+    expect(HOME_CSS).not.toMatch(/\.dsh-invest-home-pager\s*\{[^}]*overflow-x:\s*auto/);
+  });
+
+  it('触屏上限:输入 16px、触控目标 40px', () => {
+    const coarse = HOME_CSS.slice(HOME_CSS.indexOf('@media (pointer: coarse)'));
+    expect(coarse).toContain('font-size: 16px');
+    expect(coarse).toContain('min-height: 40px');
+    expect(coarse).toContain('width: 40px');
+  });
+
+  it('主题令牌都带 fallback', () => {
+    const bare = [...HOME_CSS.matchAll(/var\((--dsw-[a-z0-9-]+)\)/g)].map((match) => match[1]);
+    expect(bare).toEqual([]);
+    const withFallback = [...HOME_CSS.matchAll(/var\((--dsw-[a-z0-9-]+),\s*[^)]+\)/g)];
+    expect(withFallback.length).toBeGreaterThan(5);
+  });
+
+  it('没有游离反引号(CSS 在模板字符串里)', () => {
+    expect(HOME_CSS).not.toContain('`');
+  });
+
+  it('隐藏的面板真的不占位,tab 选中态有下划线', () => {
+    expect(HOME_CSS).toMatch(/\.dsh-invest-home-panel\[hidden\]\s*\{[^}]*display:\s*none/);
+    expect(HOME_CSS).toMatch(/\.dsh-invest-home-tab\[aria-selected='true'\]::after/);
+  });
+});
+
+describe('ensureStyles', () => {
+  it('只注入一份 style,重复调用不重复注入', () => {
+    document.head.innerHTML = '';
+    expect(ensureStyles()).toBe(true);
+    expect(document.querySelectorAll('style')).toHaveLength(1);
+    expect(document.getElementById('dsh-invest-home-styles')).not.toBeNull();
+    expect(ensureStyles()).toBe(false);
+    expect(document.querySelectorAll('style')).toHaveLength(1);
+  });
+});
