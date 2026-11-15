@@ -189,11 +189,6 @@ describe('RunWorkspace', () => {
     expect(view.query('[data-testid="run-reconcile"]')).toBeNull();
     await flush(() => { (view.query('[data-testid="run-stop"]') as HTMLButtonElement).click(); });
     expect(toastText()).toContain('trading.run.stop');
-    const created = mount(<RunWorkspace t={t} api={api({ async readState() { return { accounts: { revision: 1, items: [] }, strategies: { revision: 1, items: [] }, runs: [{ ...run, status: 'created' }] } as never; } })} runId="r1" />);
-    await flush(() => {});
-    await flush(() => { (created.query('[data-testid="run-start"]') as HTMLButtonElement).click(); });
-    expect(toastText()).toContain('trading.run.start');
-    created.unmount();
     // 右栏记录页签:默认 decisions,切到日志才画 transactions。
     const decisionsTab = view.query('[data-testid="feed-tab-decisions"]')!;
     expect(decisionsTab.getAttribute('aria-selected')).toBe('true');
@@ -268,102 +263,6 @@ describe('RunWorkspace', () => {
     expect(view.queryAll('.dsh-invest-trade-log-row')).toHaveLength(0);
     expect(view.text()).toContain('trading.run.noEvents');
     view.unmount();
-  });
-
-  /*
-   * live + autonomous:host 只接受带 `allowed-once` 的启动/恢复,而那必须是一次人类
-   * 明确确认。取消就不发请求 —— 否则会留下一条启动失败的 `created` Run 占住账户。
-   */
-  test('offers the same downgrade when resuming a paused run', async () => {
-    const paused = { ...run, status: 'paused', riskRuleId: 'gone:test' } as TradingRun;
-    let calls = 0;
-    const resumeRun = vi.fn(async () => {
-      calls += 1;
-      if (calls === 1) {
-        const error = new Error('risk-rule-missing') as Error & { code: string };
-        error.code = 'risk-rule-missing';
-        throw error;
-      }
-      return paused;
-    });
-    const view = mount(<RunWorkspace t={t} api={api({
-      async readState() { return { accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskRuleId: 'full-access' }] }, strategies: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', createdAt: 1, updatedAt: 1 }] }, runs: [paused] } as never; },
-      resumeRun,
-    })} runId="r1" />);
-    await flush(() => {});
-    await flush(() => { (view.query('[data-testid="run-start"]') as HTMLButtonElement).click(); });
-    await flush(() => { (view.query('[data-testid="risk-rule-fallback"]') as HTMLButtonElement).click(); });
-    expect(resumeRun).toHaveBeenLastCalledWith('r1', undefined, 'human-approval');
-    view.unmount();
-  });
-
-  test('offers an explicit downgrade when the run rule is missing', async () => {
-    const created = { ...run, status: 'created', riskRuleId: 'gone:test' } as TradingRun;
-    let calls = 0;
-    const startRun = vi.fn(async () => {
-      calls += 1;
-      if (calls === 1) {
-        const error = new Error('risk-rule-missing') as Error & { code: string };
-        error.code = 'risk-rule-missing';
-        throw error;
-      }
-      return created;
-    });
-    const view = mount(<RunWorkspace t={t} api={api({
-      async readState() { return { accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskRuleId: 'full-access' }] }, strategies: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', createdAt: 1, updatedAt: 1 }] }, runs: [created] } as never; },
-      startRun,
-    })} runId="r1" />);
-    await flush(() => {});
-    await flush(() => { (view.query('[data-testid="run-start"]') as HTMLButtonElement).click(); });
-    expect(view.query('[data-testid="risk-rule-fallback"]')).not.toBeNull();
-    await flush(() => { (view.query('[data-testid="risk-rule-fallback"]') as HTMLButtonElement).click(); });
-    expect(startRun).toHaveBeenLastCalledWith('r1', undefined, 'human-approval');
-    view.unmount();
-  });
-
-  test('confirms before starting or resuming a live autonomous run', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
-    const startRun = vi.fn(async () => run);
-    const resumeRun = vi.fn(async () => run);
-    const live = { ...run, status: 'created', execution: { kind: 'live', accountId: 'a1' }, riskRuleId: 'full-access' } as TradingRun;
-    const stateOf = (next: TradingRun) => ({
-      accounts: { revision: 1, items: [] },
-      strategies: { revision: 1, items: [] },
-      runs: [next],
-    } as never);
-
-    const view = mount(<RunWorkspace t={t} api={api({ startRun, resumeRun, async readState() { return stateOf(live); } })} runId="r1" />);
-    await flush(() => {});
-    await flush(() => { (view.query('[data-testid="run-start"]') as HTMLButtonElement).click(); });
-    expect(confirm).toHaveBeenCalledWith('trading.run.approvalConfirm');
-    expect(startRun).not.toHaveBeenCalled();
-    confirm.mockReturnValue(true);
-    await flush(() => { (view.query('[data-testid="run-start"]') as HTMLButtonElement).click(); });
-    expect(startRun).toHaveBeenCalledWith('r1', 'allowed-once');
-    view.unmount();
-
-    // 暂停中的实盘自动 Run:恢复同样要走这一次确认。
-    const paused = { ...live, status: 'paused' } as TradingRun;
-    const resumed = mount(<RunWorkspace t={t} api={api({ startRun, resumeRun, async readState() { return stateOf(paused); } })} runId="r1" />);
-    await flush(() => {});
-    confirm.mockReturnValue(false);
-    await flush(() => { (resumed.query('[data-testid="run-start"]') as HTMLButtonElement).click(); });
-    expect(resumeRun).not.toHaveBeenCalled();
-    confirm.mockReturnValue(true);
-    await flush(() => { (resumed.query('[data-testid="run-start"]') as HTMLButtonElement).click(); });
-    expect(resumeRun).toHaveBeenCalledWith('r1', 'allowed-once');
-    resumed.unmount();
-
-    // paper 不需要确认,也不该凭空带上 allowed-once。
-    confirm.mockClear();
-    confirm.mockReturnValue(false);
-    const paper = mount(<RunWorkspace t={t} api={api({ startRun, async readState() { return stateOf({ ...run, status: 'created' }); } })} runId="r1" />);
-    await flush(() => {});
-    await flush(() => { (paper.query('[data-testid="run-start"]') as HTMLButtonElement).click(); });
-    expect(confirm).not.toHaveBeenCalled();
-    expect(startRun).toHaveBeenLastCalledWith('r1');
-    paper.unmount();
-    confirm.mockRestore();
   });
 
   test('adds and removes a trigger', async () => {
@@ -529,7 +428,6 @@ describe('RunWorkspace', () => {
     expect(paused.text()).toContain('trading.run.startTrading');
     expect(paused.query('[data-testid="run-kill"]')).toBeNull();
     expect(paused.query('[data-testid="run-pause"]')).toBeNull();
-    await flush(() => { (paused.query('[data-testid="run-start"]') as HTMLButtonElement).click(); });
     paused.unmount();
 
     const expired = mount(<RunWorkspace t={t} api={api({ async placeOrder() { return { approval: { id: 'ap2', runId: 'r1', summary: 'old', createdAt: 1, status: 'pending', expiresAt: Date.now() - 1000 } }; } })} runId="r1" manualOrderOpen />);
@@ -756,16 +654,17 @@ describe('RunWorkspace', () => {
     view.unmount();
   });
 
-  test('close all is disabled while paused and never claims a fill when it only queued approvals', async () => {
+  test('hides close all while the run is inactive and never claims a fill when it only queued approvals', async () => {
     const paused = mount(<RunWorkspace t={t} api={api({
       async readState() {
         return { accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskRuleId: 'full-access' }] }, strategies: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', createdAt: 1, updatedAt: 1 }] }, runs: [{ ...run, status: 'paused' }] } as never;
       },
     })} runId="r1" />);
     await flush(() => {});
-    const pausedButton = paused.query('[data-testid="positions-close-all"]') as HTMLButtonElement;
-    expect(pausedButton.disabled).toBe(true);
-    expect(pausedButton.getAttribute('title')).toBe('trading.run.notRunning');
+    // 非活动 Run 是只读页面:平仓按钮不是禁用,而是整组不出现。
+    expect(paused.query('[data-testid="positions-close-all"]')).toBeNull();
+    expect(paused.query('[data-testid="positions-close-all-cancel"]')).toBeNull();
+    expect(paused.text()).not.toContain('trading.positions.closeAllNote');
     paused.unmount();
 
     const place = vi.fn(async () => ({
@@ -1242,7 +1141,7 @@ describe('RunWorkspace', () => {
     view.unmount();
   });
 
-  test('swaps a red stop for a green start trading action', async () => {
+  test('shows stop while running and copies a connection prompt otherwise', async () => {
     const view = mount(<RunWorkspace t={t} api={api()} runId="r1" />);
     await flush(() => {});
     const stop = view.query('[data-testid="run-stop"]') as HTMLButtonElement;
@@ -1253,21 +1152,43 @@ describe('RunWorkspace', () => {
     expect(view.query('[data-testid="run-kill"]')).toBeNull();
     view.unmount();
 
-    const paused = mount(<RunWorkspace t={t} api={api({ async readState() { return { accounts: { revision: 1, items: [] }, strategies: { revision: 1, items: [] }, runs: [{ ...run, status: 'paused' }] } as never; } })} runId="r1" />);
-    await flush(() => {});
-    const start = paused.query('[data-testid="run-start"]') as HTMLButtonElement;
-    expect(start.className).toContain('dsh-invest-run-start');
-    expect(start.querySelector('svg')).not.toBeNull();
-    expect(paused.text()).toContain('trading.run.startTrading');
-    paused.unmount();
+    /*
+     * 非运行中的「开始交易」不是启动请求:它把连接提示词递给当前 Agent。
+     * 已停止也是终态但按钮仍可点 —— 复制提示词不依赖 Run 的状态。
+     */
+    const clipboard = { writeText: vi.fn(async (_value: string) => undefined) };
+    Object.defineProperty(navigator, 'clipboard', { value: clipboard, configurable: true });
+    const startRun = vi.fn(async () => run);
+    const resumeRun = vi.fn(async () => run);
+    try {
+      const paused = mount(<RunWorkspace t={t} api={api({ startRun, resumeRun, async readState() { return { accounts: { revision: 1, items: [] }, strategies: { revision: 1, items: [] }, runs: [{ ...run, status: 'paused' }] } as never; } })} runId="r1" />);
+      await flush(() => {});
+      const start = paused.query('[data-testid="run-start"]') as HTMLButtonElement;
+      expect(start.className).toContain('dsh-invest-run-start');
+      expect(start.querySelector('svg')).not.toBeNull();
+      expect(paused.text()).toContain('trading.run.startTrading');
+      expect(start.disabled).toBe(false);
+      expect(start.getAttribute('data-action')).toBe('copy-prompt');
+      expect(start.getAttribute('title')).toBe('trading.run.startTradingHint');
+      await flush(() => { start.click(); });
+      expect(clipboard.writeText).toHaveBeenCalledTimes(1);
+      expect(String(clipboard.writeText.mock.calls[0]![0])).toContain('Run 1');
+      expect(toastText()).toContain('trading.agent.promptCopied');
+      expect(startRun).not.toHaveBeenCalled();
+      expect(resumeRun).not.toHaveBeenCalled();
+      paused.unmount();
 
-    // 已停止是终态:绿色按钮仍在,但禁用并说明原因,不让用户点了才收到拒绝。
-    const stopped = mount(<RunWorkspace t={t} api={api({ async readState() { return { accounts: { revision: 1, items: [] }, strategies: { revision: 1, items: [] }, runs: [{ ...run, status: 'stopped' }] } as never; } })} runId="r1" />);
-    await flush(() => {});
-    const stoppedStart = stopped.query('[data-testid="run-start"]') as HTMLButtonElement;
-    expect(stoppedStart.disabled).toBe(true);
-    expect(stoppedStart.getAttribute('title')).toBe('trading.run.stoppedNoRestart');
-    stopped.unmount();
+      const stopped = mount(<RunWorkspace t={t} api={api({ startRun, resumeRun, async readState() { return { accounts: { revision: 1, items: [] }, strategies: { revision: 1, items: [] }, runs: [{ ...run, status: 'stopped' }] } as never; } })} runId="r1" />);
+      await flush(() => {});
+      const stoppedStart = stopped.query('[data-testid="run-start"]') as HTMLButtonElement;
+      expect(stoppedStart.disabled).toBe(false);
+      expect(stoppedStart.getAttribute('data-action')).toBe('copy-prompt');
+      await flush(() => { stoppedStart.click(); });
+      expect(clipboard.writeText).toHaveBeenCalledTimes(2);
+      stopped.unmount();
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    }
   });
 
   test('shows a dash for unknown metrics and omits an unknown strategy path', async () => {

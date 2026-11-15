@@ -1,5 +1,8 @@
 /**
- * CCXT 账户走完「建策略 → 建 Run → 启动 → 手工下单」的界面闭环。
+ * CCXT 账户走完「建策略 → 建 Run → 启动 → 手工下单」的闭环。
+ *
+ * Run 页的「开始交易」不再由界面发 start（它只复制 Agent 提示词），所以启动走
+ * host 路由，和界面原来的请求同一条；后面的下单/撤单仍然是真实点击。
  *
  * 交易所用 mock ccxt(本地账户/订单簿),所以这条故事不依赖 API Key 与公网;
  * 它证明 ccxt 执行器真的被 Run 选中并执行 place,而不是只出现在下拉里。
@@ -8,7 +11,7 @@
 import { expect, test } from '@playwright/test';
 import {
   attachStrategy, closeSettings, createRun, createStrategy, enterTrading,
-  openExchangeTab, openManualOrder, openTradingAccounts, selectRun,
+  openExchangeTab, openManualOrder, openTradingAccounts, selectRun, startRun,
 } from '../trading/helpers.ts';
 
 test.describe('CCXT 账户下单', () => {
@@ -53,16 +56,8 @@ test.describe('CCXT 账户下单', () => {
     // 真实账户（CCXT gate 的两张派生卡）在 Run 表单里选；paper 才有 run-paper-executor。
     await page.getByTestId('run-account').selectOption(accountId);
     await createRun(page, 'E2E CCXT Run', 'full-access');
-    await page.getByRole('button', { name: /^(Open|打开)$/i }).last().click({ timeout: 15_000 });
-    await expect(page.getByTestId('run-start')).toBeVisible({ timeout: 15_000 });
-    const startResponse = page.waitForResponse(
-      (response) => response.url().includes('/start') && response.request().method() === 'POST',
-      { timeout: 20_000 },
-    );
-    page.once('dialog', (dialog) => { void dialog.accept(); });
-    await page.getByTestId('run-start').click();
-    await startResponse;
-    await expect(page.getByTestId('run-stop')).toBeVisible({ timeout: 20_000 });
+    // Run 页的「开始交易」只复制连接提示词;启动走 host 路由,live 自动风控要 allowed-once。
+    await startRun(page, { allowedOnce: true });
     await selectRun(page, 'E2E CCXT Run');
 
     await openManualOrder(page);
