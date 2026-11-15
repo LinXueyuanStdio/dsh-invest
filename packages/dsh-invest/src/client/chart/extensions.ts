@@ -43,6 +43,7 @@ import {
 } from 'lucide';
 import type { LayoutDefinition } from '@luxalgo/vela/workspace';
 import { registerLayoutPresets } from './layout-presets.ts';
+import { ensureVelaLocales, VELA_MESSAGES } from './vela-locale.ts';
 import { chartContributionRegistry } from './contributions/registry.ts';
 import { withSessionHeader } from '../session.ts';
 import { getSessionId, getShell } from '../shell.ts';
@@ -472,6 +473,9 @@ export function installVelaExtensions(): void {
   if (installed) return;
   installed = true;
 
+  // 必须在注册动作/面板之前:Vela 只在语言包已注册时给消息找得到译文。
+  ensureVelaLocales();
+
   registerIcon('dsh-replay', iconMarkup(History));
   registerIcon('dsh-pine', iconMarkup(CodeXml));
   registerIcon('dsh-watchlist', iconMarkup(List));
@@ -489,7 +493,7 @@ export function installVelaExtensions(): void {
   registerWidgetAction({
     id: 'dsh-invest.layout',
     target: 'topbar',
-    label: copy('布局', 'Layout'),
+    label: VELA_MESSAGES.layout,
     icon: 'dsh-layout',
     iconOnly: true,
     align: 'left',
@@ -503,7 +507,7 @@ export function installVelaExtensions(): void {
   registerWidgetAction({
     id: 'dsh-invest.replay',
     target: 'topbar',
-    label: copy('回放', 'Replay'),
+    label: VELA_MESSAGES.replay,
     icon: 'dsh-replay',
     iconOnly: true,
     align: 'left',
@@ -542,7 +546,7 @@ export function installVelaExtensions(): void {
   registerWidgetAction({
     id: 'dsh-invest.replay-from-here',
     target: 'context:body',
-    label: copy('从这里回放', 'Replay from here'),
+    label: VELA_MESSAGES.replayFromHere,
     icon: 'dsh-replay',
     order: -20,
     run: (ctx) => {
@@ -566,7 +570,7 @@ export function installVelaExtensions(): void {
   registerLegendAction({
     id: 'dsh-invest.indicator-source',
     icon: 'dsh-pine',
-    tooltip: copy('在 Pine 编辑器中打开源码', 'Open source in Pine Editor'),
+    tooltip: VELA_MESSAGES.indicatorSource,
     when: (indicator) => indicator.source !== undefined,
     run: (ctx, indicator) => {
       pendingPineSource = indicator.source;
@@ -1027,7 +1031,7 @@ export function installVelaExtensions(): void {
 
   const orders: SidePanelDescriptor = {
     id: VELA_PANELS.orders,
-    title: copy('交易', 'Trade'),
+    title: VELA_MESSAGES.orders,
     icon: 'dsh-orders',
     order: 11,
     width: 380,
@@ -1054,7 +1058,7 @@ export function installVelaExtensions(): void {
 
   const journal: SidePanelDescriptor = {
     id: VELA_PANELS.journal,
-    title: copy('交易日记', 'Journal'),
+    title: VELA_MESSAGES.journal,
     icon: 'dsh-journal',
     order: 12,
     width: 280,
@@ -1183,7 +1187,7 @@ export function installVelaExtensions(): void {
 
   const pine: SidePanelDescriptor = {
     id: VELA_PANELS.pine,
-    title: copy('Pine 编辑器', 'Pine Editor'),
+    title: VELA_MESSAGES.pine,
     icon: 'dsh-pine',
     order: 9,
     width: 340,
@@ -1318,7 +1322,7 @@ export function installVelaExtensions(): void {
    */
   const detail: SidePanelDescriptor = {
     id: VELA_PANELS.detail,
-    title: copy('标的详情', 'Details'),
+    title: VELA_MESSAGES.detail,
     icon: 'dsh-detail',
     order: 13,
     width: 360,

@@ -1424,6 +1424,14 @@ export const DICT_ZH = {
   'trading.wizard.rollbackFailed': '{message}；回滚失败：{rollback}。刚创建的策略还在。',
   'trading.error.strategyHasRuns': '这个策略还有 Run，先删除 Run 才能删除它。',
   'trading.error.slugTaken': '这个名字已被占用，换一个名字。',
+  'vela.action.layout': '布局',
+  'vela.action.replay': '回放',
+  'vela.action.replayFromHere': '从这里回放',
+  'vela.legend.indicatorSource': '在 Pine 编辑器中打开源码',
+  'vela.panel.orders': '交易',
+  'vela.panel.journal': '交易日记',
+  'vela.panel.pine': 'Pine 编辑器',
+  'vela.panel.detail': '标的详情',
 } satisfies Record<string, string>;
 
 /** 字典的 key 联合。 */

@@ -148,6 +148,8 @@ vi.mock('@luxalgo/vela/workspace', () => {
     readonly container: HTMLElement;
     readonly options: Record<string, unknown>;
     readonly themes: unknown[] = [];
+    /** `setLocale` 收到的标签;断言「运行时切语言」用。 */
+    readonly locales: unknown[] = [];
     destroyed = 0;
     cellArg: string | undefined;
     readonly cellObject: MockCell;
@@ -183,6 +185,10 @@ vi.mock('@luxalgo/vela/workspace', () => {
 
     setTheme(theme: unknown): void {
       this.themes.push(theme);
+    }
+
+    setLocale(locale: unknown): void {
+      this.locales.push(locale);
     }
 
     on(event: string, cb: (payload?: unknown) => void): () => void {
@@ -251,6 +257,7 @@ interface MockWorkspaceLike {
   container: HTMLElement;
   options: Record<string, unknown>;
   themes: unknown[];
+  locales: unknown[];
   destroyed: number;
   cellArg: string | undefined;
   active: MockWorkspaceLike['cellObject'];
@@ -1264,5 +1271,47 @@ describe('语言与贡献文案', () => {
     expect(titleOf()).toBe('自选');
     controller.destroy();
     configureVelaExtensions(undefined);
+  });
+});
+
+
+describe('Vela 语言跟随宿主', () => {
+  it('未给语言时构造选项是 Vela 的英文缺省', () => {
+    const { controller } = mounted();
+    expect(workspace().options['locale']).toBe('en');
+    controller.destroy();
+  });
+
+  it('构造时把 zh 映射成 Vela 的 zh-Hans', () => {
+    const el = container();
+    const controller = createVelaController(el, {
+      theme: 'light',
+      providers: createVelaProviders(),
+      engines: {},
+      symbol: 'BINANCE:BTCUSDT',
+      timeframe: '60',
+      locale: 'zh',
+    });
+    controller.mount(el);
+    expect(workspace().options['locale']).toBe('zh-Hans');
+    controller.destroy();
+  });
+
+  it('挂载前调 setLocale 会写进构造选项,挂载后则原地切换', () => {
+    const el = container();
+    const controller = createVelaController(el, {
+      theme: 'light',
+      providers: createVelaProviders(),
+      engines: {},
+      symbol: 'BINANCE:BTCUSDT',
+      timeframe: '60',
+    });
+    controller.setLocale?.('zh');
+    controller.mount(el);
+    expect(workspace().options['locale']).toBe('zh-Hans');
+
+    controller.setLocale?.('en');
+    expect(workspace().locales.at(-1)).toBe('en');
+    controller.destroy();
   });
 });

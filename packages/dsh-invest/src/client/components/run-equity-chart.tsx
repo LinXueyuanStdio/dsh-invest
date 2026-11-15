@@ -48,6 +48,10 @@ export function RunEquityChart({ t, points, unsupported, loading, backfilling, e
   const chart = useRef<EquityChartHandle | undefined>(undefined);
   const [mountError, setMountError] = useState<string | undefined>(undefined);
   const guidesRef = useRef<readonly EquityGuide[]>([]);
+  /** Vela 的界面语言:曲线不重建,只把新标签推给 setLocale。 */
+  const locale = t.locale ?? 'en';
+  const localeRef = useRef(locale);
+  localeRef.current = locale;
   const drawable = points.length >= 2;
   /*
    * 只有这一种组合会真的画 canvas。错误/不可用/首次加载时 canvas 不在树里,
@@ -99,9 +103,11 @@ export function RunEquityChart({ t, points, unsupported, loading, backfilling, e
     void import('../chart/equity-chart.ts').then(async (module) => {
       if (disposed) return;
       try {
-        const handle = await module.mountEquityChart(element, { points, guides });
+        const handle = await module.mountEquityChart(element, { points, guides, locale: localeRef.current });
         if (disposed) { handle.destroy(); return; }
         chart.current = handle;
+        // import 期间可能已经切过语言;后赋值的 locale 要补推一次。
+        handle.setLocale?.(localeRef.current);
         // import 是异步的:等待期间 props 可能已经变了,只有变了才补一次。
         if (guideKeyRef.current !== initialGuideKey) handle.setGuides(guidesRef.current);
       } catch (caught) {
@@ -115,6 +121,11 @@ export function RunEquityChart({ t, points, unsupported, loading, backfilling, e
     };
     // points 只在第一次挂载时用;后续变化走下面的 setPoints。
   }, [visible]);
+
+  /* 语言切换:Vela 的十字光标读数/时间轴跟着换,曲线本身不动。 */
+  useEffect(() => {
+    chart.current?.setLocale?.(locale);
+  }, [locale]);
 
   /* 新采样点到达:原地换数据,不重建实例。 */
   useEffect(() => {
