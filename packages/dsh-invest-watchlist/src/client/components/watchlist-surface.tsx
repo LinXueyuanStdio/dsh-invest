@@ -2468,8 +2468,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       variant: detailNarrow ? 'full' : 'split',
       ...(detailIdentity === undefined ? {} : { name: detailIdentity.name, code: detailIdentity.code }),
       ...(detailQuote === undefined ? {} : { price: detailQuote.price, changePct: detailQuote.pct }),
-      upColor: 'var(--wl-up)',
-      downColor: 'var(--wl-down)',
+      // Vela 在 canvas 里画,读不到 CSS 变量:按当前配色给具体色值。
+      upColor: prefs.colorScheme === 'intl' ? '#0ecb81' : '#f6465d',
+      downColor: prefs.colorScheme === 'intl' ? '#f6465d' : '#0ecb81',
       onSelect: (id: string) => {
         const target = viewItems.find((item) => String(item.instrumentId) === id);
         if (target !== undefined) selectItem(target.id);

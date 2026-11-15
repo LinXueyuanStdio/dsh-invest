@@ -7,6 +7,11 @@
 
 ### Added
 
+- **标的详情页中间接入 Vela K 线**：详情页新增 15m / 1h / 4h / 日 / 周周期条与
+  Vela 蜡烛图（含成交量）。bars 由宿主 `/router/history`（或插件直连 provider）按
+  `venue:ticker` 取 240 根，以离线 `data` 建静态图；Vela 仍在第一次真的画图时才
+  动态 import。切换标的/周期重建图，涨跌色沿用自选的 CN/INTL 配色，宿主明暗切换
+  只换主题不重建。
 - **标的目录索引（`/dsh-invest/catalog/*`）**：新增 `cache/dsh-invest/catalog.sqlite`
   （全局、可丢的缓存），把各 venue 的 `/symbols` 结果按 `venue/market/ticker` 落行；
   `GET /catalog/search` 一次查询跨源目录，`GET /catalog/status` 返回索引与预热进度，

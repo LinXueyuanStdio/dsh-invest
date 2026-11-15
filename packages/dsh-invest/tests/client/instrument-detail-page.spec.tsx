@@ -7,6 +7,13 @@
 
 import { describe, expect, test, vi } from 'vitest';
 import { act } from 'react';
+vi.mock('../../src/client/components/instrument-detail-chart.tsx', async () => {
+  const { createElement } = await import('react');
+  return {
+    InstrumentDetailChart: () => createElement('div', { 'data-testid': 'fake-detail-chart' }),
+  };
+});
+
 import { InstrumentDetailPage } from '../../src/client/components/instrument-detail-page.tsx';
 import type { DetailApi } from '../../src/client/detail-api.ts';
 import type { DepthSnapshot } from '../../src/shared/detail.ts';
