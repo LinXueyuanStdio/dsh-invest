@@ -15,6 +15,7 @@
  * @module dsh-invest/client/chart/controller
  */
 
+import type { LocaleId } from '../../shared/locale.ts';
 import type { Drawing, Study } from '../../shared/document.ts';
 import type { IndicatorBar, IndicatorOutput } from '../../shared/indicator/engine.ts';
 
@@ -82,6 +83,13 @@ export interface WorkspaceInfo extends WorkspaceLayoutInfo {
 export interface ChartController {
   /** 把画布挂进容器。已挂载时再调抛错(两棵画布的清理会互相拆台)。 */
   mount(element: HTMLElement): void;
+  /**
+   * 跟随宿主切换 Vela 自己的界面语言(菜单/设置/内置指标/画线工具)。
+   *
+   * 可选:测试替身与旧实现没有它;不在这里重建图 —— 翻译与数字格式由 Vela 原地
+   * 重绘,指标、缩放、画线都保留。
+   */
+  setLocale?(locale: LocaleId): void;
   /** 卸载并释放订阅;幂等(错误边界可能让 cleanup 跑两次)。 */
   destroy(): void;
   /**

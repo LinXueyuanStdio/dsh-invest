@@ -133,7 +133,7 @@ function messageOf(error: unknown): string {
  * 从抛出的东西里找行号。
  *
  * 四来源按可靠性排序:结构化字段(`error.line`、`error.loc.line`)优先,然后才是
- * 消息里的 `line N` 与 pinets 转译器的 `at L:C` 后缀(pinets 0.11 会给出
+ * 消息里的 `line N` 与 pinets 转译器的 `at L:C` 后缀(它会给出
  * `Failed to transpile … at 3:6`)。都找不到就返回 undefined —— 不猜。
  * @param error - 抛出物。
  * @returns 行号,或 undefined。

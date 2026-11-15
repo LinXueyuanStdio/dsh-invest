@@ -247,6 +247,14 @@ client-plugin runner 会为**每一次**注册强制分配新的 shadowing prior
   `{name}` 语法 —— 没有语言服务时走它,装了语言服务时走 `ctx.locale`,两条路径必须
   对同一份字典给出同一个结果(`tests/client/i18n.spec.ts` 钉住这条)。
 
+- **Vela 的界面语言不跟随 document**:它只认 chart/workspace 的 `locale` 选项与
+  `setLocale()`。宿主的语言 id 在 `src/client/chart/vela-locale.ts` 里映射成
+  BCP 47 标签(`zh` → `zh-Hans`),并注册 Vela 的 `@luxalgo/vela/locales/zh-Hans`;
+  三个 Vela 入口(主图、详情 K 线、权益曲线)都接同一条语言面。交给 Vela chrome
+  长期持有的文案(顶栏动作、侧栏标题、图例动作)必须用 `msg()`(见
+  `VELA_MESSAGES`),中文译文取自 `i18nZh.ts` 的 `vela.*`;面板内部打开时求值的
+  文案仍走 `copy()`,换语言后重新打开即新语言。
+
 ## 设置
 
 - 字段名的运行时真源是 `src/shared/prefs.ts` 的 `PREF_FIELDS`。`src/config.ts` 的 schema

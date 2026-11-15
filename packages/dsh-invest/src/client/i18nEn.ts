@@ -1428,4 +1428,12 @@ export const DICT_EN = {
   'trading.wizard.rollbackFailed': '{message}; rollback failed: {rollback}. The strategy just created is still there.',
   'trading.error.strategyHasRuns': 'This strategy still has runs; delete them before deleting the strategy.',
   'trading.error.slugTaken': 'That name is already taken; pick another name.',
+  'vela.action.layout': 'Layout',
+  'vela.action.replay': 'Replay',
+  'vela.action.replayFromHere': 'Replay from here',
+  'vela.legend.indicatorSource': 'Open source in Pine Editor',
+  'vela.panel.orders': 'Trade',
+  'vela.panel.journal': 'Journal',
+  'vela.panel.pine': 'Pine Editor',
+  'vela.panel.detail': 'Details',
 } satisfies Record<DictKey, string>;

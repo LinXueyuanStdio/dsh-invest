@@ -12,6 +12,7 @@
 | **面板其余操作** | 菜单「复制当前布局」→ 菜单搜索一个不存在的名字 → 关掉一个**非当前** tab → 点左侧导航「策略」再点「图表」→ 点设置按钮（设置对话框出现再关掉）→ 在磁盘上放一份坏的 `chart.json` 并刷新 → 从「我的全部布局」打开它 → 把 tab 全关掉 → 在空态里新建 | 复制出的 tab 名字带「副本」（再复制一份会自动编号为 `X 副本 2`）且 slug 不同、成为当前；搜索无命中显示空说明；关非当前 tab 后 active 不变且文件还在；导航切到策略页再切回图表、设置按钮打开对话框；坏图在「我的全部布局」里带「读不出来」、打开后 tab 上有 `data-broken` + 警告点、图表仍能降级画出；关到 0 张出现空态、空态里能新建；截图 `charts-menu-search.png`/`charts-broken-tab.png`/`charts-empty.png` |
 | **我的布局管理弹窗** | 菜单「我的布局」→ 列表（活跃徽标 / 排序 / 行尾 `…`）→ 打开行尾菜单 → 点行进详情（窗格、指标、收藏）→ 返回 → 行尾菜单改名 → 切排序 → 详情底部「打开布局」→ 弹窗里「新建布局」→ 再打开它并删除 → 560px 窄视口再看一次 | 弹窗是宿主的 modal（`aria-modal`，portal 到 body）；未接云端时只有「布局」一个页签；活跃行带徽标；行尾菜单有打开/重命名/复制/导出/删除；详情显示窗格数、指标空态、私密徽标与修改日期；收藏写 `localStorage` 且 `aria-pressed` 跟随；改名只改显示名；「打开布局」关弹窗并选中对应 tab；新建/删除后 tab 数跟着增减、删除仍需二次确认且文案含 `.trash`；560px 下弹窗不出视口；排序是自定义菜单（当前项填色高亮，不是原生 select）；截图 `my-layouts-list.png`/`my-layouts-menu.png`/`my-layouts-sort.png`/`my-layouts-detail.png`/`my-layouts-narrow.png` |
 | **导航自定义** | 触发长按 → 打开自定义弹窗 → 取消勾选「自选」→ 把「策略」拖到第一位 → 保存 → 刷新；再在 390 下走一遍底部 sheet | 宽屏 left sheet（`animation-name: dsh-invest-sheet-left-in`）、窄屏 bottom sheet（`dsh-invest-sheet-up-in`）；卡片有图标/标题/说明/勾选/手柄；保存后导航两项且顺序为策略/图表；localStorage 的 `dsh-invest:nav:v1` 三行 position/visible 正确；刷新后仍在；`nav-sheet-wide.png`、`nav-sheet-saved.png`、`nav-sheet-mobile.png` |
+| **Vela 界面跟随宿主语言** | 打开图表（默认英文）→ 宿主设置切中文 → 等 Vela 原地重绘 → 切回英文 | Vela 根元素 `lang` 从 `en` 变 `zh-Hans`（只能由 `setLocale()` 写入）；图例 `Volume`→`成交量`、范围条 `ALL`→`全部`、顶栏按钮 aria-label `Indicators`→`指标`（截图里时间轴 `Nov 9`→`11月9日` 也可见）；截图 `charts-language-en.png`/`charts-language-zh.png` |
 | **图表的手机 chrome** | 390×844（触屏）打开图表 → 打开标签菜单 → 打开布局弹层再点一次关掉 → 打开「更多」抽屉 → 展开底部交易面板 → 压到 320、横屏 844×390、平板 768×1024 | Vela `data-layout=mobile` 且 topbar 退场、底栏出现；底栏有布局/回放/更多；布局弹层贴边、不出视口、不盖住底栏，再点一次能关；菜单行高 44；导航三个按钮 ≥48 且水平排列（图标上文字下）、设置与标签关闭 ≥40、底栏项 ≥44；四档都没有横向溢出；桌面 1440 回归仍是 topbar + 左侧竖排导航（图标上文字下）；截图 `chart-mobile-390.png`/`chart-mobile-menu.png`/`chart-mobile-layout.png`/`chart-mobile-more.png`/`chart-mobile-trading.png`/`chart-mobile-320.png`/`chart-mobile-landscape.png`/`chart-mobile-tablet.png`/`chart-desktop.png` |
 
 ## 本地运行
@@ -25,6 +26,7 @@ pnpm run build:all
 DSH_E2E_PATH=e2e/charts/01-tabs.spec.ts node scripts/e2e.mjs
 DSH_E2E_PATH=e2e/charts/02-layouts.spec.ts node scripts/e2e.mjs   # 管理弹窗
 DSH_E2E_PATH=e2e/charts/04-mobile.spec.ts node scripts/e2e.mjs    # 手机/平板 + 桌面回归
+DSH_E2E_PATH=e2e/charts/06-vela-language.spec.ts node scripts/e2e.mjs  # Vela 跟随宿主语言
 ```
 
 `scripts/e2e.mjs` 会建临时 `DSH_HOME` + 临时工作区、注册核心包、起 `dsh web --no-open`，

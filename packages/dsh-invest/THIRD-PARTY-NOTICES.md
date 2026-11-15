@@ -1,7 +1,8 @@
 # 第三方声明 / Third-Party Notices
 
-`dsh-invest` 的 npm 包里带**两类**第三方运行时代码:`@luxalgo/vela`(Apache-2.0)与
-22 个 MIT 包(18 个 `@zag-js/*` + 4 个由它们带入的传递依赖),它们都被 esbuild 打进
+`dsh-invest` 的 npm 包里,图表栈带**三类**第三方运行时代码:`@luxalgo/vela` 与
+`@luxalgo/vela-ui`(Apache-2.0)、两个 Apache-2.0 的格式化/helper 依赖,以及 29 个
+MIT 包(25 个 `@zag-js/*` + 4 个由它们带入的传递依赖)。它们都被 esbuild 打进
 `lib/client.js`。这份文件说明为什么,并把随分发必须给出的 NOTICE 与许可全文放在下面。
 
 ## 结论
@@ -9,15 +10,17 @@
 | 角色 | 有没有第三方代码进包 | 说明 |
 |---|---|---|
 | `lib/index.js`(host 半) | **没有** | 自包含 ESM,零 import(`@deepseek-ai/*` 只用到类型,构建期被擦除) |
-| `lib/client.js`(浏览器半) | **有**:`@luxalgo/vela` 0.8.4(Apache-2.0)+ 22 个 MIT 包(`@zag-js/*` 1.46.0、`@floating-ui/*`、`proxy-compare` 3.0.1) | 图表库与它的交互原语/传递依赖;打包进产物(不是 external),许可与 NOTICE 见下 |
+| `lib/client.js`(浏览器半) | **有**:`@luxalgo/vela` 0.10.8 + `@luxalgo/vela-ui` 0.4.2(Apache-2.0)+ `@internationalized/number`、`@swc/helpers`(Apache-2.0)+ 29 个 MIT 包(`@zag-js/*` 1.46/1.48、`@floating-ui/*`、`proxy-compare` 3.0.1) | 图表库、组件套件与它们的交互原语/传递依赖;打包进产物(不是 external),许可与 NOTICE 见下 |
 | 构建期 | 不适用 | `esbuild` 是 `devDependencies`,只在构建时跑,产物里没有它 |
 
 Vela **不能**标成 external:宿主的平台模块表里没有它,而它是图表页的运行时依赖
-(WebGL/Canvas 渲染、画线模型、数据源路由)。所以它按 Apache-2.0 §4 随产物分发,
-下面附 NOTICE 与许可全文。Vela 的菜单/对话框/tooltip 等交互原语来自 18 个 `@zag-js/*`
-包(MIT),而 `@zag-js/popper` 又带入 `@floating-ui/*`、`@zag-js/store` 带入
-`proxy-compare` —— 它们全部随 Vela 一起被打进同一个产物,所以也在这里列出。本包自己的
-代码仍是 `LICENSE` 里的 MIT。
+(WebGL/Canvas 渲染、画线模型、数据源路由)。从 0.10 起 Vela 的组件套件是独立的
+`@luxalgo/vela-ui`,由 Vela 自己依赖并随同一个产物进入 `lib/client.js`;两者用同一份
+NOTICE。它们按 Apache-2.0 §4 随产物分发,下面附 NOTICE 与许可全文。菜单/对话框/tooltip
+等交互原语来自 25 个 `@zag-js/*` 包(MIT),`@zag-js/popper` 又带入 `@floating-ui/*`、
+`@zag-js/store` 带入 `proxy-compare`;数字输入还带入 `@internationalized/number` 与
+`@swc/helpers`(都是 Apache-2.0)。这些包全部随 Vela 被打进同一个产物,所以也在这里列出。
+本包自己的代码仍是 `LICENSE` 里的 MIT。
 
 ## 运行期依赖(不打包,由宿主提供)
 
@@ -59,7 +62,8 @@ Vela **不能**标成 external:宿主的平台模块表里没有它,而它是图
 
 # `@zag-js/*`(随 `lib/client.js` 分发)
 
-- 包名 / 版本:`@zag-js/*` 1.46.0(下表;由 `@luxalgo/vela` 的 `^1.42.0` 解析而来)
+- 包名 / 版本:`@zag-js/*` 1.46.0 与 1.48.0(下表;由 `@luxalgo/vela-ui` 的 `^1.42.0`
+  解析而来,不同子包解析到不同补丁线)
 - 许可:MIT License
 - 版权:Copyright (c) 2021 Chakra UI
 - 项目页:<https://github.com/chakra-ui/zag>
@@ -68,12 +72,15 @@ Vela **不能**标成 external:宿主的平台模块表里没有它,而它是图
 
 | 包 | 包 | 包 |
 |---|---|---|
-| `@zag-js/anatomy` | `@zag-js/aria-hidden` | `@zag-js/core` |
-| `@zag-js/dialog` | `@zag-js/dismissable` | `@zag-js/dom-query` |
-| `@zag-js/focus-trap` | `@zag-js/focus-visible` | `@zag-js/interact-outside` |
-| `@zag-js/menu` | `@zag-js/popper` | `@zag-js/rect-utils` |
-| `@zag-js/remove-scroll` | `@zag-js/store` | `@zag-js/tooltip` |
-| `@zag-js/types` | `@zag-js/utils` | `@zag-js/vanilla` |
+| `@zag-js/anatomy` | `@zag-js/aria-hidden` | `@zag-js/collection` |
+| `@zag-js/core` | `@zag-js/dialog` | `@zag-js/dismissable` |
+| `@zag-js/dom-query` | `@zag-js/focus-trap` | `@zag-js/focus-visible` |
+| `@zag-js/interact-outside` | `@zag-js/listbox` | `@zag-js/menu` |
+| `@zag-js/number-input` | `@zag-js/popper` | `@zag-js/rect-utils` |
+| `@zag-js/remove-scroll` | `@zag-js/slider` | `@zag-js/store` |
+| `@zag-js/switch` | `@zag-js/tabs` | `@zag-js/toggle-group` |
+| `@zag-js/tooltip` | `@zag-js/types` | `@zag-js/utils` |
+| `@zag-js/vanilla` | | |
 
 ## MIT License(逐字)
 
@@ -144,10 +151,20 @@ SOFTWARE.
 
 ---
 
+# `@internationalized/number` 与 `@swc/helpers`(随 `lib/client.js` 分发)
+
+- 包名 / 版本:`@internationalized/number` 3.6.9、`@swc/helpers` 0.5.24
+- 许可:Apache License 2.0
+- 带入路径:Vela 的数字输入组件(`@zag-js/number-input`)
+- 来源:Adobe 的 react-spectrum 仓库、SWC 项目的 `packages/helpers`
+- 两个包都没有单独的 NOTICE 文件;随附 Apache License 2.0 全文即满足 §4。
+
+---
+
 # Vela(随 `lib/client.js` 分发)
 
-- 包名 / 版本:`@luxalgo/vela` 0.8.4
-- 许可:Apache License 2.0
+- 包名 / 版本:`@luxalgo/vela` 0.10.8 与 `@luxalgo/vela-ui` 0.4.2
+- 许可:Apache License 2.0(两个包相同,NOTICE 也相同)
 - 项目页:<https://velacharts.dev>
 - 仓库:<https://github.com/luxalgo/vela>
 - 用途:图表渲染、画线模型、数据源路由与脚本引擎适配。本包只通过

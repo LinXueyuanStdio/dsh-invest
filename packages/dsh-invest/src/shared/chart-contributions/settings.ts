@@ -1,7 +1,7 @@
 /**
  * 图表类型设置行的 **DSL 镜像**。
  *
- * 形状与 Vela 0.8.4 的 `chart-types/registry.ts` 一致（八种 row kind、五种 inline
+ * 形状与 Vela 0.10.8 的 `chart-types/registry.ts` 一致（八种 row kind、五种 inline
  * control、instances / subsections、`when` 条件），但类型由核心拥有：契约里不能
  * 出现 Vela 的类型，否则 Vela 一升级，所有子插件的编译期就一起坏。
  *

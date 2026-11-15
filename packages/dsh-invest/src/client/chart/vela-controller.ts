@@ -19,7 +19,7 @@
  * 与「屏幕上的数据」不可能分叉。
  *
  * ⚠️ 这个键里的 provider/ticker **不是**从原始标的字符串拆出来的:
- * `VelaWorkspace` 装的是 `MultiProviderFeed`(Vela 0.8.4),它的 `load()` 先做符号解析,再把
+ * `VelaWorkspace` 装的是 `MultiProviderFeed`(Vela 0.10.8),它的 `load()` 先做符号解析,再把
  * `provider:TICKER` 规范化后交给 `CachingDataFeed` —— 后者的 `cacheKey` 才拼出
  * 缓存键(references/Vela: `src/data/MultiProviderFeed.ts` 的 `load`/`canonical`
  * 与 `src/data/CachingDataFeed.ts` 的 `cacheKey`)。所以裸标的 `ETHUSDT` 在默认
@@ -43,6 +43,7 @@ import type {
 } from '@luxalgo/vela';
 import { VelaWorkspace, registerLayout } from '@luxalgo/vela/workspace';
 import type { ChartCell, LayoutDefinition } from '@luxalgo/vela/workspace';
+import { DEFAULT_LOCALE, type LocaleId } from '../../shared/locale.ts';
 import type { Drawing, Study } from '../../shared/document.ts';
 import type { IndicatorBar, IndicatorOutput, IndicatorEngine } from '../../shared/indicator/engine.ts';
 import { describeError } from '../../shared/errors.ts';
@@ -63,6 +64,7 @@ import type { HostProviderLike } from './contributions/market.ts';
 import type { ContributionPointer } from '../../shared/chart-contributions/types.ts';
 import { createMarksApi } from './contributions/marks.ts';
 import { readDocumentTheme, type VelaThemeName } from './theme.ts';
+import { ensureVelaLocales, velaLocaleOf } from './vela-locale.ts';
 import {
   stripThemeEchoes,
   stripWorkspaceThemeEchoes,
@@ -87,7 +89,7 @@ const INITIAL_BARS = 1_000;
 /**
  * 距最老一根不到这么多根时,把深度翻倍再往左拉一段。
  *
- * Vela 0.8.4 **不会**因为用户平移就自己去取历史:深度是构造时定的,要更深只能再下发
+ * Vela 0.10.8 **不会**因为用户平移就自己去取历史:深度是构造时定的,要更深只能再下发
  * 一次 `setMarket({ bars })`。所以"往左翻"这件事必须由这一层接住。
  */
 const DEEPEN_MARGIN_BARS = 30;
@@ -284,6 +286,11 @@ export function fromVela(serialized: SerializedDrawing): Drawing {
 export interface VelaControllerOptions {
   /** 初始主题;之后跟随 `document.body` 的深色属性。 */
   readonly theme: VelaThemeName;
+  /**
+   * 初始语言;之后由 {@link ChartController.setLocale} 跟随宿主切换。
+   * 缺省英文 —— 与 `DEFAULT_LOCALE` 一致,测试替身不必逐个补。
+   */
+  readonly locale?: LocaleId;
   /** provider 工厂表(见 {@link createVelaProviders})。 */
   readonly providers: Record<string, () => DataProvider>;
   /** 脚本引擎工厂表,key 是语言 id。 */
@@ -372,6 +379,8 @@ export function createVelaController(
   let statusFallback: ReturnType<typeof setTimeout> | undefined;
   const statusListeners = new Set<(status: ChartStatus) => void>();
   let currentTheme: VelaThemeName = options.theme;
+  /** Vela 只认 BCP 47 标签;宿主的语言 id 在 {@link velaLocaleOf} 里翻译。 */
+  let currentLocale: LocaleId = options.locale ?? DEFAULT_LOCALE;
   let mounted = false;
   let destroyed = false;
   /** 已经交给 Vela 的 provider 键(小写,含 `.host` 后缀);避免重复注册。 */
@@ -643,6 +652,9 @@ export function createVelaController(
         throw new Error('ChartController 已挂载:重复 mount 会丢前一次的订阅。');
       }
       installVelaExtensions();
+      // installVelaExtensions 只在首次调用时注册语言包;这里再调一次是幂等的,防的是
+      // 「先建详情图、语言包还没注册」那条路径。
+      ensureVelaLocales();
       for (const definition of options.registerLayouts ?? []) registerLayout(definition);
       /*
        * 外观配置进出持久化时摘掉「主题快照」。
@@ -691,6 +703,8 @@ export function createVelaController(
         symbol: options.symbol,
         timeframe: options.timeframe,
         theme: options.theme,
+        // 界面文案/数字/日期/交易日历都按这个标签走;不传就是 Vela 的英文缺省。
+        locale: velaLocaleOf(currentLocale),
         /*
          * `live` 在 Vela 里**缺省是 false**:不传就不订阅尾巴,形成中的那根永远停在
          * 首次加载的那一刻,指标也不会跟着 tick 重跑 —— 界面上就是"最新价是死的"。
@@ -974,6 +988,14 @@ export function createVelaController(
       workspace?.destroy();
       workspace = undefined;
       cell = undefined;
+    },
+
+    setLocale(locale) {
+      currentLocale = locale;
+      ensureVelaLocales();
+      if (destroyed) return;
+      // 未挂载时只记住:挂载会用 currentLocale 作为构造选项。
+      workspace?.setLocale(velaLocaleOf(locale));
     },
 
     getState(): ChartState {

@@ -14,6 +14,7 @@
 import type { EquityPoint } from '../../shared/trading/index.ts';
 import { formatMoney } from '../trading-format.ts';
 import { readDocumentTheme, type VelaThemeName } from './theme.ts';
+import { ensureVelaLocales, velaLocaleOf } from './vela-locale.ts';
 
 /** Vela 离线入口接受的一根 bar(时间 `time` 是 epoch 毫秒)。 */
 export interface EquityBar {
@@ -43,6 +44,8 @@ export interface EquityChartOptions {
   readonly points: readonly EquityPoint[];
   /** 缺省读宿主明暗主题。 */
   readonly theme?: VelaThemeName;
+  /** 界面语言;缺省英文。 */
+  readonly locale?: 'zh' | 'en';
   readonly guides?: readonly EquityGuide[];
 }
 
@@ -50,6 +53,8 @@ export interface EquityChartOptions {
 export interface EquityChartHandle {
   /** 用新点替换曲线数据:不销毁实例,缩放/十字光标留在原处。 */
   setPoints(points: readonly EquityPoint[]): Promise<void>;
+  /** 跟随宿主切换 Vela 界面语言;不重建图。 */
+  setLocale?(locale: 'zh' | 'en'): void;
   /** 换参考线(初始资金/回本线);值没变时调用也安全。 */
   setGuides(guides: readonly EquityGuide[]): void;
   /** 把视口拉回「从第一个点到最新点」:用户拖走之后的一键还原。 */
@@ -99,9 +104,11 @@ export async function mountEquityChart(
       destroy() { /* 没有图可拆 */ },
     };
   }
+  ensureVelaLocales();
   const { Vela } = await import('@luxalgo/vela');
   const chart = new Vela(container, {
     data,
+    locale: velaLocaleOf(options.locale ?? 'en'),
     priceStyle: 'area',
     theme: options.theme ?? readDocumentTheme(),
     // 权益曲线不是可交易标的:关掉成交量、画线工具栏与实时尾巴。
@@ -275,6 +282,7 @@ export async function mountEquityChart(
       latestAt = nextAt;
       oldestAt = oldest;
     },
+    setLocale(locale) { chart.setLocale(velaLocaleOf(locale)); },
     setGuides(guides) { currentGuides = guides; applyGuides(guides); },
     fitToAll() { chart.setVisibleRangePreset('ALL'); },
     destroy: () => { clearCrosshair(); chart.destroy(); },

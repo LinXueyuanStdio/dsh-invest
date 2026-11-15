@@ -6,9 +6,9 @@
 
 | 包 | 版本范围 | 许可证 | 分发方式 |
 |---|---|---|---|
-| [`pinets`](https://www.npmjs.com/package/pinets) | `>=0.11`(开发用 `^0.11.1`) | AGPL-3.0-only | host 半 external(peer);client 半**打包** |
-| [`@luxalgo/vela-pinets`](https://www.npmjs.com/package/@luxalgo/vela-pinets) | `^0.2.16` | AGPL-3.0-only | client 半**打包** |
-| [`@luxalgo/vela`](https://www.npmjs.com/package/@luxalgo/vela) | `^0.8.4` | Apache-2.0 | 只打包 `@luxalgo/vela/plugin` 这个 chunk(由 `@luxalgo/vela-pinets` 依赖) |
+| [`pinets`](https://www.npmjs.com/package/pinets) | `>=0.13`(开发用 `^0.13.1`) | AGPL-3.0-only | host 半 external(peer);client 半**打包** |
+| [`@luxalgo/vela-pinets`](https://www.npmjs.com/package/@luxalgo/vela-pinets) | `^0.3.4` | AGPL-3.0-only | client 半**打包** |
+| [`@luxalgo/vela`](https://www.npmjs.com/package/@luxalgo/vela) | `^0.10.8` | Apache-2.0 | 只打包 `@luxalgo/vela/plugin` 这个 chunk(由 `@luxalgo/vela-pinets` 依赖) |
 | [`acorn`](https://www.npmjs.com/package/acorn) | `^8.14.0`(pinets 的 dist 内联 **8.16.0**) | MIT | client 半**打包**(pinets 的转译器依赖) |
 | [`acorn-walk`](https://www.npmjs.com/package/acorn-walk) | `^8.3.4`(pinets 的 dist 内联;产物里无版本字面量) | MIT | 同上 |
 | [`astring`](https://www.npmjs.com/package/astring) | `^1.9.0`(同上) | MIT | 同上 |
@@ -21,7 +21,7 @@
   不是两套图表实例。
 - `acorn` / `acorn-walk` / `astring` 是 `pinets` 自己的依赖,随它的浏览器构建一并进入
   `lib/client.js`(见下面单独的 MIT 段)。核心的 MIT 包里不含它们。
-- **版本以产物为准,不以本仓库的 `node_modules` 为准**:`pinets@0.11.1` 的 dist 预先把
+- **版本以产物为准,不以本仓库的 `node_modules` 为准**:`pinets@0.13.1` 的 dist 预先把
   它们打进去了,而 pinets 声明的是范围。产物里能核对到 `acorn` 的 `version` 字面量
   (**8.16.0**);`acorn-walk` / `astring` 没有版本字面量,所以这里只列 pinets 声明的
   范围,精确版本以 pinets 的构建来源为准。
@@ -31,7 +31,7 @@
 
 ## MIT — `pinets` 的转译器依赖
 
-`lib/client.js` 打包的 `pinets@0.11.1` 依赖下面三个 MIT 包,它们随 pinets 的浏览器构建
+`lib/client.js` 打包的 `pinets@0.13.1` 依赖下面三个 MIT 包,它们随 pinets 的浏览器构建
 一并进入产物:
 
 | 包 | 版本 | 版权 |
@@ -70,7 +70,7 @@ SOFTWARE.
 
 ## Apache-2.0 NOTICE — `@luxalgo/vela/plugin`
 
-`lib/client.js` 打包了 `@luxalgo/vela@0.8.4`(Apache-2.0)的 `plugin` 入口。
+`lib/client.js` 打包了 `@luxalgo/vela@0.10.8`(Apache-2.0)的 `plugin` 入口。
 Apache License 2.0 §4(d) 要求再分发包含该包的 NOTICE;以下逐字复制自
 `node_modules/@luxalgo/vela/NOTICE`:
 

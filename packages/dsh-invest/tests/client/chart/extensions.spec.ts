@@ -18,6 +18,8 @@ vi.mock('@luxalgo/vela/plugin', () => ({
   registerSidePanel: (panel: unknown) => { captured.panels.push(panel); return () => {}; },
   registerLegendAction: (action: unknown) => { captured.legends.push(action); return () => {}; },
   registerWidgetAttachment: (att: unknown) => { captured.attachments.push(att); return () => {}; },
+  registerLocale: () => () => {},
+  msg: (id: string, defaultMessage: string) => ({ id, defaultMessage }),
 }));
 
 import { setWatchlistPanelProvider } from '../../../src/client/invest/panel-host.ts';

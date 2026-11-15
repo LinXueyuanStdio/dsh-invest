@@ -72,6 +72,12 @@ export interface ChartPageProps {
   readonly registerFlush?: (flush: (() => Promise<void>) | undefined) => void;
 }
 
+/** 没有宿主语言面时的缺省:按浏览器主语言猜中/英,Vela 与扩展文案共用同一份。 */
+function resolvedLocaleOf(locale: LocaleId | undefined): LocaleId {
+  if (locale !== undefined) return locale;
+  return typeof navigator !== 'undefined' && navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en';
+}
+
 /** 能当普通对象用吗。 */
 function recordOf(value: unknown): Record<string, unknown> | undefined {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -516,6 +522,9 @@ export function ChartPage(props: ChartPageProps): ReactElement {
    * 首帧 controller 还没建,`?.` 直接跳过。
    */
   useEffect(() => {
+    // Vela 自己的菜单/设置/内置指标不跟随 document,只认 setLocale;贡献面的标题
+    // 则是应用时求值,所以两件事一起做。
+    controllerRef.current?.setLocale?.(resolvedLocaleOf(pageLocale));
     controllerRef.current?.refreshContributions?.();
   }, [pageLocale]);
 
@@ -552,7 +561,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         if (source.venue !== undefined) {
           registerHostVenue(
             source.venue,
-            pageLocale ?? (navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en'),
+            resolvedLocaleOf(pageLocale),
           );
         }
       }
@@ -572,7 +581,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
        * 设置里的自定义源/交易所派生源不在 `/sources` 里，但它们的 label 仍然是
        * 用户看得懂的名字。只补展示名：周期/能力维持原来的空表与全 true 口径。
        */
-      const locale = pageLocale ?? (navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en');
+      const locale = resolvedLocaleOf(pageLocale);
       const customIds = new Set(loaded.custom.map((provider) => provider.id));
       for (const source of [...loaded.custom, ...loaded.exchangeSources]) {
         // 插件 venue 的元数据来自 `/sources`；同名时不要用空表覆盖它。
@@ -930,6 +939,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         const canvas = canvasRef.current!;
         created = vela.createVelaController(canvas, {
           theme: vela.readDocumentTheme(),
+          locale: resolvedLocaleOf(pageLocale),
           // 自定义数据源也要进 provider 表,否则保存之后图上的 `<id>.HOST` 无人认领。
           providers: vela.createVelaProviders(providerIdsOf(
             settingsRef.current,
@@ -1032,7 +1042,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             });
           },
           locale() {
-            return localeRef.current ?? (navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en');
+            return resolvedLocaleOf(localeRef.current);
           },
         });
 
@@ -1050,6 +1060,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           }
         });
         created.mount(canvas);
+        // 建图是异步的:期间宿主可能已经切过语言,而那次 setLocale 还没有控制器可调。
+        created.setLocale?.(resolvedLocaleOf(localeRef.current));
         setWorkspaceInfo(created.workspaceInfo());
       } catch (error) {
         created?.destroy();
