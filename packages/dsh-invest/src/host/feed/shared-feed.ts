@@ -152,6 +152,7 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
     const from = query.from ?? to - limit * tfMs;
     const key = [
       query.venue,
+      query.market ?? '',
       query.ticker,
       query.timeframe,
       from,
