@@ -63,7 +63,22 @@ function timeOf(raw: unknown): number {
   if (typeof raw !== 'string') throw new Error(`深交所 K 线日期不是字符串:${String(raw)}`);
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw.trim());
   if (match === null) throw new Error(`深交所 K 线日期形状不符:${raw}`);
-  return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const time = Date.UTC(year, month - 1, day);
+  /*
+   * `Date.UTC` 会把 2026-02-30 滚到 3 月 2 日。滚动后的那根 K 线在交易日历上
+   * 不存在，静默画出来比少一根更难发现；形状对、日期不对时按坏行抛错。
+   */
+  const date = new Date(time);
+  if (!Number.isFinite(time)
+    || date.getUTCFullYear() !== year
+    || date.getUTCMonth() !== month - 1
+    || date.getUTCDate() !== day) {
+    throw new Error(`深交所 K 线日期不存在:${raw}`);
+  }
+  return time;
 }
 
 /**

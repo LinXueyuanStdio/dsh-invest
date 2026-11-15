@@ -222,7 +222,7 @@ export function apply(ctx: ClientCtx): void {
 
 Vela 的扩展接缝由核心编译，插件只交描述符 —— 插件产物里**不出现** `@luxalgo/vela`。
 
-15 个方法（能力名见 `INVEST_FEATURES` 的 `chart*` 一组）：
+14 种注册方法（能力名见 `INVEST_FEATURES` 的 `chart*` 一组）。`api.marks` 是实例能力（换标的/周期时清空），不是第 15 个注册方法：
 
 | 方法 | 交什么 | 生效时机 |
 |---|---|---|
@@ -239,6 +239,8 @@ Vela 的扩展接缝由核心编译，插件只交描述符 —— 插件产物�
 | `defaultEngine` | 一种语言的默认脚本引擎 | 下一次建图 |
 | `attachment` | 挂进工作区的附件 | 立即 |
 | `keybinding` | 键盘绑定 | 立即 |
+
+`api.marks` 不在这张表里：它挂在每次挂载拿到的 `ChartApi` 上，由核心在标的/周期变化时清空并通知。
 
 规则：
 
@@ -262,31 +264,56 @@ Vela 的扩展接缝由核心编译，插件只交描述符 —— 插件产物�
 （理由见 [设计文档](../superpowers/specs/2026-11-06-vela-extension-seams-design.md) §4.1）；
 绘图类型与渲染默认值上游不支持 / 波及面过大（同文 §4.2）。
 
-## 6.6 · 标的详情数据面（`ctx.investDetails`）
+## 6.6 · 标的详情数据面（manifest 的 `detail` 切面）
 
-Vela 的「标的详情」面板（`资讯 / 简况 / 盘口`）由核心自带，数据由 provider 提供。
-provider 包通过 `ctx.investDetails` 注册，**不改核心、面板或路由**：
+Vela 的「标的详情」面板（`资讯 / 简况 / 盘口`）由核心自带，数据由 provider 通过
+**manifest 的 `detail` 切面**提供。没有独立的 `ctx.investDetails`，也没有
+`provideDetail`：详情和 catalog/history/snapshot 一样，随 venue 一次注册。
+纯资讯源用 **detail-only manifest**（`markets: []`），因为 detail caps 没有市场轴。
 
 ```ts
-import type { DetailProvider } from 'dsh-invest';
+import type { VenueManifest } from 'dsh-invest';
 
-const myProvider: DetailProvider = {
-  id: 'my-plugin:stock',                 // 必须 <plugin>:<local>
-  label: { zh: '我的行情', en: 'My feed' },
-  priority: 100,                          // 小的先；同 section 多 provider 时回退
-  accepts: ({ venue, ticker }) => venue === 'my-plugin' && ticker !== '',
-  async depth(query, ports) {
-    const { status, body } = await ports.fetchJson('https://…');
-    if (status === 404) return { ok: false, code: 'not-covered', message: '没有这只标的。' };
-    if (status !== 200) return { ok: false, code: 'upstream-error', message: `HTTP ${status}`, retryable: true };
-    return { ok: true, data: /* DepthSnapshot */ {}, asOf: Date.now() };
+const myVenue: VenueManifest = {
+  id: 'my-plugin',
+  display: { zh: '我的行情', en: 'My feed' },
+  markets: [],                         // detail-only；有行情时照常声明 markets
+  facets: {
+    detail: {
+      caps: { sections: ['news', 'profile', 'depth'] },
+      priority: 100,                   // 同一 section 多个 provider 时小的先；不合并
+      accepts: ({ venue, ticker }) => venue === 'my-plugin' && ticker !== '',
+      async depth(query, ports) {
+        const { status, body } = await ports.fetchJson('https://…');
+        if (status === 404) return { ok: false, code: 'not-covered', message: '没有这只标的。' };
+        if (status !== 200) {
+          return { ok: false, code: 'upstream-error', message: `HTTP ${status}`, retryable: true };
+        }
+        return { ok: true, data: /* DepthSnapshot */ {}, asOf: ports.now() };
+      },
+    },
   },
 };
 
-ctx.inject(['investDetails'], (injected) => {
-  const registry = injected.get('investDetails');
-  return registry.register(myProvider);    // 由 ctx.effect 托管
-});
+export function apply(ctx) {
+  // 注册句柄交给 provider 自己的 effect；卸载时整条 venue（含 detail）一起撤销。
+  ctx.effect(() => ctx.invest.provideVenues([myVenue]), 'my-plugin:venue');
+}
+```
+
+切面形状（`packages/dsh-invest/src/shared/invest/manifest.ts` 的 `DetailFacet`）：
+
+```ts
+export interface DetailFacet {
+  readonly caps: { readonly sections: readonly DetailSection[] }; // news | profile | depth
+  readonly priority?: number;
+  accepts(ref: { readonly venue: string; readonly ticker: string }): boolean; // 纯函数
+  news?(q: DetailQuery, ports: DetailPorts): Promise<DetailResult<NewsFeed>>;
+  profile?(q: DetailQuery, ports: DetailPorts): Promise<DetailResult<ProfileDocument>>;
+  depth?(q: DetailQuery, ports: DetailPorts): Promise<DetailResult<DepthSnapshot>>;
+  live?(section: DetailSection, q: DetailQuery, ports: DetailLivePorts,
+        onResult: (result: DetailResult<unknown>) => void): Promise<DetailLive | undefined>;
+}
 ```
 
 三类 section 的形状（`NewsFeed` / `ProfileDocument` / `DepthSnapshot`）、`DetailResult`

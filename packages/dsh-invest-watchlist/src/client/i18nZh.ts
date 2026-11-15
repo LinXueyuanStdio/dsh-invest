@@ -164,6 +164,7 @@ export const DICT_ZH = {
   'add.marketSpot': '现货',
   'add.marketPerp': '永续',
   'add.sourcesSection': '市场',
+  'add.sourcesReadFailed': '读取数据源列表失败。',
   'add.sourcesUnavailable': '读取标的目录失败。',
   'add.empty': '没有匹配的标的',
   'add.viewAll': '查看全部',

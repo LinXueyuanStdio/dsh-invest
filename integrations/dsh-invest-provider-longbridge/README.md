@@ -156,7 +156,7 @@ pnpm add dsh-invest-provider-longbridge
 - **零运行期依赖**:产物只有 `lib/index.js` + `lib/client.js`;签名用 `node:crypto`,
   不引入 `longbridge` 原生 SDK。
 - **不 import 核心的运行期代码**:只 `import type`;产物里没有 `dsh-invest`。
-- **不持有凭据**:账户密钥由 core 的 secret store 按账户注入;行情凭据在进程环境里。
+- **不持有凭据**:账户密钥由 core 的 secret store 按账户注入;行情/详情凭据**优先**用工作区连接凭据(`HistoryQuery.credentials` / `DetailPorts.credentials`),读不到才回退环境变量。
   本包不写盘、不日志凭据(错误消息里也不回显 key/secret/token)。
 
 ## 开发

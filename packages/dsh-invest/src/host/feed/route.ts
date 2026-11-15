@@ -67,6 +67,8 @@ function statusOf(code: FeedErrorCode): number {
       return 400;
     case 'rate-limited':
       return 429;
+    case 'cancelled':
+      return 499;
     default:
       return 502;
   }
@@ -115,6 +117,9 @@ function limitOf(params: URLSearchParams): number | undefined {
  * @param req - 请求面。
  * @param res - 响应面。
  * @param feed - 行情缓存。
+ * @param onResult - 成功读出后的观察者(价格喂给触发器;失败不改变响应)。
+ * @param noteError - 失败计数出口。参数错误在这一层就被挡下、没经过 Router 的
+ *   `counted()`，不回调的话 `/health.errors` 会把「客户端一直在发坏请求」答成 0。
  * @returns false = 不是本路由(调用方继续原有分派);true = 已写响应。
  */
 export async function handleBarsRoute(
@@ -122,6 +127,7 @@ export async function handleBarsRoute(
   res: BarsResponse,
   feed: HostFeed,
   onResult?: (query: FeedQuery, result: FeedResult) => void | Promise<void>,
+  noteError?: (code: FeedErrorCode) => void,
 ): Promise<boolean> {
   const method = (req.method ?? 'GET').toUpperCase();
   const url = new URL(req.url ?? '/', 'http://localhost');
@@ -228,6 +234,13 @@ export async function handleBarsRoute(
       }
       query.session = session;
     }
+    /*
+     * 多市场 venue 的市场键：`/data/BINANCE/bars?market=linear-usdt` 与
+     * `/router` 的 ticker 前缀是同一条身份轴。丢了它，同名 ticker（spot/perpetual）
+     * 只能靠缺省市场猜，`/data` 与图表就会读到两个不同的市场。
+     */
+    const market = (params.get('market') ?? '').trim();
+    if (market !== '') query.market = market;
 
     const result = await feed.bars(query);
     sendJson(res, 200, result);
@@ -241,10 +254,12 @@ export async function handleBarsRoute(
     return true;
   } catch (error) {
     if (error instanceof FeedError) {
+      noteError?.(error.code);
       sendJson(res, statusOf(error.code), { code: error.code, message: error.message });
       return true;
     }
     // 非 FeedError 是编程错误;仍然落在闭集合里的 upstream-error,并且把原因带上。
+    noteError?.('upstream-error');
     sendJson(res, 502, { code: 'upstream-error', message: describeError(error) });
     return true;
   }

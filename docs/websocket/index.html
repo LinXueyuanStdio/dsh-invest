@@ -3244,25 +3244,28 @@ const release = (client: Client, id: string): void =&gt; {
 </table>
 </div>
 
-<h3>28.2 还缺的四件事（以及它们在 Hub 里的落点）</h3>
-<p>这四件事都不是「再补一个模块」，而是 Hub 契约的四个字段：背压 → <code>TopicSink</code> 的有界队列 + <code>overflow</code>；
-通道策略 → <code>TopicSpec</code>；恢复 → journal 游标 + <code>reset</code>；可观测/凭据 → <code>stats()</code> + <code>credentialId</code>。
-§29 把契约写全。</p>
+<h3>28.2 现状：背压与通道策略已落地，仍缺恢复与凭据</h3>
+<p>这些不是「再补一个模块」，而是 Hub 契约里的字段；到 2026-11 已有两项落地：
+背压 → <code>TopicSink</code> 的有界队列 + <code>overflow</code>；通道策略 → <code>TopicSpec</code>。
+恢复 → journal 游标 + <code>reset</code> 与凭据维度仍是目标。§29 把契约写全。</p>
 <ol>
-  <li><b>页面方向的出站背压。</b><code>broadcast</code> 对每个客户端 id 直接 <code>socket.send</code>
-  （<span class="ref">market-stream.ts:143-159</span>），没有检查 <code>bufferedAmount</code>，也没有 per-client
-  有界队列。一个隐藏的慢标签页会把写缓冲撑大；而 K 线的「形成中」帧本来可以合并。
-  需要：形成中的帧按 <code>(id, bar.time)</code> 合并，已收盘帧不丢，队列超限断开该客户端。</li>
-  <li><b>通道无关的策略。</b>现在的 Hub 只认 bar 形状（<code>broadcast</code> 固定发 <code>topic:'bar'</code>）。
-  加 ticker/盘口/逐笔时，如果每加一个通道就复制一份 <code>shared</code>/<code>release</code>，
-  四个角色又会散开。需要把 §27 的 <code>TopicPolicy</code> 提炼成参数，Hub 只认 <code>key → sinks</code>。</li>
-  <li><b>恢复语义。</b><code>market-stream</code> 没有 <code>seq</code>/游标；重连后客户端重发订阅、
+  <li><b>页面方向的出站背压（已落地）。</b>浏览器通道在 <code>push</code> 前读
+  <code>socket.bufferedAmount</code>，超过高水位就返回 <code>false</code>；topic 层按
+  <code>latest</code> 只留一个待发值、按 <code>journal</code> 触发 <code>reset</code>（<code>host/invest/hub/stream-channel.ts:174</code>、
+  <code>host/invest/hub/topics.ts:203-289</code>）。被丢的帧计入 <code>dropped</code>，不是无界缓冲；
+  一个卡住的标签页不会把宿主内存吃满。</li>
+  <li><b>通道无关的策略（已落地）。</b><code>StreamChannel</code> 已经是
+  <code>bars / ticker / orderbook / trades</code>；<code>TopicSpec</code> 带 <code>delivery</code> /
+  <code>maxQueue</code> / <code>overflow</code> / <code>coalesceMs</code>，Hub 只认「key → sinks」，
+  加通道不再复制 <code>shared</code>/<code>release</code>（<code>shared/invest/stream.ts:16</code>、
+  <code>host/invest/hub/topics.ts:25-35</code>）。<strong>通道级宽限</strong>仍是目标：当前是全局 30s，见 §29.1。</li>
+  <li><b>恢复语义（仍缺）。</b>浏览器帧还没有 <code>seq</code>/游标；重连后客户端重发订阅、
   拿一次 <code>last</code>，对 K 线足够（还能用 REST 补历史），对逐笔/盘口不够。
   需要：journal 通道带序号，溢出/缺口时发 <code>reset</code> + 快照。</li>
-  <li><b>可观测与凭据维度。</b><code>stats()</code> 已有（<code>clients</code> / <code>subscriptions</code>，后者是去重后的 topic 数），但没进 <code>/health</code>；
-  私有流将来必须以 <code>(venue, credentialId)</code> 为键，不能只按 workspace 共享。
-  需要：<code>/health</code> 增加 <code>stream: { clients, topics, upstreams, retrying, coalesced, dropped }</code>
-  （Part II §23.2 已经画过这个形状）。</li>
+  <li><b>凭据维度（仍缺）。</b><code>/health.stream</code> 现在已有
+  <code>clients / topics / slots / upstreams / retrying / coalesced / dropped / reconnects</code>
+  （<code>src/index.ts:1878-1885</code>）；私有流仍没有 <code>credentialId</code> 键，将来必须按
+  <code>(venue, credentialId)</code> 隔离，不能只按 workspace 共享。</li>
 </ol>
 
 <div class="call warn">
@@ -3349,7 +3352,7 @@ async *ticker(spec: SeriesSpec, signal: AbortSignal): AsyncIterable&lt;TickerFra
 <ol>
   <li><b>键归一在一处。</b><code>tickerKey(spec)</code> / <code>barsKey(spec)</code> 是唯一入口；
   页面 id 只在 <code>TopicSink</code> 外面出现。键的维度按 §27.1 的表。</li>
-  <li><b>0→1 打开，1→0 宽限关闭。</b>宽限期按通道定：ticker 5–10s，bars 30s；不做「保留连接等下一个」。</li>
+  <li><b>0→1 打开，1→0 宽限关闭。</b>当前宽限期是<strong>全局 30s</strong>（<code>src/index.ts:2139</code> 的 <code>graceMs: 30_000</code>）；按通道定（ticker 5–10s，bars 30s）是目标，尚未实现。不做「保留连接等下一个」。</li>
   <li><b>每条连接的上游任务数固定。</b>读循环（或按通道的 watcher）是连接层的事；扇出是同步
   <code>for</code> + <code>try/catch</code>；sink 只能是 <code>push</code>/<code>reset</code>/<code>status</code>
   三件事，不许在 sink 里 <code>await</code>。</li>
@@ -3433,8 +3436,11 @@ async *ticker(spec: SeriesSpec, signal: AbortSignal): AsyncIterable&lt;TickerFra
 第三部分（第 25–29 节）的参照项目版本：<code>nautilus_trader</code> <code>ce453eb995</code>
 （crates 0.66.0）、<code>FinceptTerminal</code> <code>3f444cb7a</code>（4.5.0）、
 <code>dsh-trading</code> <code>294aea10</code>（0.1.0）、<code>OpenTerminal</code> <code>aed097c</code>。
-第三部分的现状引用对应当前 <code>main</code> 的 <code>host/feed/{market-stream,live-registry,pool,shared-feed}.ts</code>
-与 <code>client/chart/market-stream.ts</code>；§29 只提出接口与落地判据，不改动现有代码。</p>
+第三部分的现状引用对应<strong>迁移前</strong> <code>main</code> 的
+<code>host/feed/{market-stream,live-registry,pool,shared-feed}.ts</code> 与
+<code>client/chart/market-stream.ts</code>；其中 <code>host/feed/market-stream.ts</code> 与
+<code>host/feed/pool.ts</code> 已删除，现行落点见 §28（<code>host/invest/hub/**</code> +
+<code>host/feed/{live,live-registry,shared-feed}.ts</code>）。§29 只提出接口与落地判据，不改动现有代码。</p>
 </footer>
 
 </article>

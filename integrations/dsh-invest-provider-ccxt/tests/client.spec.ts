@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { apply, name } from '../src/client/index.ts';
+import { apply, chartRegistrations, name } from '../src/client/index.ts';
+import { ccxtManifests } from '../src/shared/manifest.ts';
+import { SOURCES, timeframesOf } from '../src/shared/descriptor.ts';
 import type { CtxLike, InjectedCtxLike } from '../src/shared/context.ts';
 
 interface Entry {
@@ -53,6 +55,22 @@ describe('client apply', () => {
     // 数据一律由宿主的 `/data/:venue/*` 提供:这里只声明周期。
     expect(charts.entries.every((entry) => entry.create === undefined)).toBe(true);
     expect(charts.entries[0]?.timeframes).toEqual(['1', '5', '15', '60', '360', 'D']);
+  });
+
+  it('浏览器周期表与宿主未发现前的 caps 是同一份派生', () => {
+    const RESOLUTION: Readonly<Record<string, string>> = {
+      '1': '1m', '5': '5m', '15': '15m', '30': '30m', '60': '60m',
+      '120': '2h', '240': '4h', '360': '6h', '480': '8h', '720': '12h',
+      D: '1d', W: '1w', M: '1M',
+    };
+    const manifests = ccxtManifests();
+    const client = chartRegistrations();
+    for (const source of SOURCES) {
+      const vela = timeframesOf(source);
+      const host = manifests.find((one) => one.id === source.id)!.facets.history!.caps.timeframes;
+      expect(host, source.id).toEqual(vela.map((tf) => RESOLUTION[tf]));
+      expect(client.find((one) => one.id === source.id)?.timeframes, source.id).toEqual(vela);
+    }
   });
 
   it('卸载时撤销注册;服务缺席只告警', () => {

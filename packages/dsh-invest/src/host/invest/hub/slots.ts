@@ -261,8 +261,14 @@ export function createSlotTable(options: SlotOptions): SlotTable {
       const specs = [...slot.specs.values()].map((entry) => entry.spec);
       const generation = generationOf(slotKey);
       const fresh = await open(slot.venue, slot.connKey, specs, slotKey);
-      if (generationOf(slotKey) !== generation) {
-        // 重连的 await 期间 venue 被卸载了：不要把它写回这条 slot。
+      /*
+       * 重连的 await 期间 venue 被卸载了：不要把它写回这条 slot。
+       *
+       * 两道判据都要：`closeVenue` 会把 slot 从表里删掉（`slots.get` 变 undefined），
+       * 而 `closeAll`/在途代次只改代次。只查代次会漏掉「删除」，只查存在性会漏掉
+       * 「同一个 key 又被新 slot 顶上」。
+       */
+      if (generationOf(slotKey) !== generation || slots.get(slotKey) !== slot) {
         fresh.controller.abort();
         await fresh.driver.close().catch(() => {});
         return undefined;
@@ -275,8 +281,12 @@ export function createSlotTable(options: SlotOptions): SlotTable {
     },
 
     async closeAll() {
-      // 在途建连也要作废：否则 dispose 之后它们会把 slot 再写回来。
+      /*
+       * 在途建连**和**在表里的 slot 都要作废：只清 opening 时，正在 reconnect 的
+       * 那条会拿着旧代次穿过检查，把刚清空的 slot 又接回去。
+       */
       for (const slotKey of opening.keys()) bumpGeneration(slotKey);
+      for (const slot of slots.values()) bumpGeneration(slot.key);
       opening.clear();
       const all = [...slots.values()];
       slots.clear();
@@ -300,6 +310,12 @@ export function createSlotTable(options: SlotOptions): SlotTable {
         // 清掉登记：卸载后同一 venue 再订阅要另起一条，不能加入这条注定被关的连接。
         opening.delete(slotKey);
       }
+      /*
+       * 已经在表里的 key 也要 bump：`reconnect` 的 `await open` 期间 `slots` 里
+       * 还留着旧 slot（它要等 open 回来才换 driver），不 bump 的话代次检查永远
+       * 相等 —— 卸载后重连成功，一条已撤销 venue 的连接就被写回去了。
+       */
+      for (const slot of targets) bumpGeneration(slot.key);
       for (const slot of targets) {
         slot.cancelClose?.();
         slot.controller.abort();

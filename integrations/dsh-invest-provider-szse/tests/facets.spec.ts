@@ -142,6 +142,18 @@ describe('venue', () => {
     expect(bars[1]).toMatchObject({ open: 3.23, close: 3.186, low: 3.182, high: 3.239, volume: 7178897 });
   });
 
+  it('不存在的日期（2026-02-30）按坏行抛错，不滚到 3 月', async () => {
+    const { fetchJson } = fakeFetch({
+      code: '0',
+      data: {
+        code: '159915',
+        name: '创业板ETF易方达',
+        picupdata: [['2026-02-30', '3.190', '3.229', '3.190', '3.234', '0.024', '0.75', 1, 1]],
+      },
+    });
+    await expect(fetchBars(fetchJson)).rejects.toThrow(/日期不存在/);
+  });
+
   it('日线时间戳 = 该交易日 00:00 UTC', async () => {
     const { fetchJson } = fakeFetch(KLINE);
     const bars = await fetchBars(fetchJson);

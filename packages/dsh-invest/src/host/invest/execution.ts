@@ -8,7 +8,6 @@
  */
 
 import type { ExecutionFacet, VenueManifest } from '../../shared/invest/manifest.ts';
-import { marketKey } from '../../shared/invest/identity.ts';
 import type { ExecutorFactory } from '../trading/executors.ts';
 
 /**
@@ -21,9 +20,13 @@ export function projectExecution(
   manifest: VenueManifest,
   facet: ExecutionFacet,
 ): readonly ExecutorFactory[] {
-  const market = manifest.markets[0];
-  if (market === undefined) return [];
-  const suffix = marketKey(market.family, market.contract);
+  /*
+   * 市场来自 **execution.caps.markets**，不是 manifest.markets[0]。两者可以不同：
+   * 一个多市场 manifest 只在部分市场提供执行（例如只支持 spot 的券商）。取
+   * manifest 的第一个市场会把执行器挂到它并不支持的市场，并拼出错的 id。
+   */
+  const suffix = facet.caps.markets[0];
+  if (suffix === undefined) return [];
   if (facet.perMarket === true) {
     if (facet.createIn === undefined) return [];
     return facet.caps.markets.flatMap((market) => (facet.modesFor?.(market) ?? facet.caps.modes).map((mode) => ({

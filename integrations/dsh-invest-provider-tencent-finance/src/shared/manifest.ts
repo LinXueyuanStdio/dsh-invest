@@ -7,7 +7,7 @@
  * @module dsh-invest-provider-tencent-finance/shared/manifest
  */
 
-import type { DetailFacet, LakeFacet, VenueManifest } from 'dsh-invest';
+import type { DataKind, DetailFacet, LakeFacet, Timeframe, VenueManifest } from 'dsh-invest';
 import { tencentCatalogFacet, tencentHistoryFacet, tencentMarkets } from '../host/facets.ts';
 import { tencentDetailProvider } from '../host/detail.ts';
 import { createTencentStockDriver, LAKE_CALENDAR } from '../host/lake.ts';
@@ -35,7 +35,22 @@ function tencentLakeFacet(): LakeFacet {
     map: { venue: SOURCE_ID, marketType: 'stock' },
     create(port) {
       const bars = createTencentStockDriver(port.fetchJson as never);
-      return { id: bars.id, marketTypes: bars.marketTypes, kinds: bars.kinds, bars };
+      // `create()` 的对象是核心读市场元数据的那一层；只把 bars 放进去会丢掉
+      // `timeframes`，UI 就会按核心的 11 档默认值显示。
+      const driver: {
+        readonly id: string;
+        readonly marketTypes: readonly string[];
+        readonly kinds: readonly DataKind[];
+        readonly timeframes: readonly Timeframe[];
+        readonly bars: typeof bars;
+      } = {
+        id: bars.id,
+        marketTypes: bars.marketTypes,
+        kinds: bars.kinds,
+        timeframes: bars.timeframes,
+        bars,
+      };
+      return driver;
     },
   };
 }

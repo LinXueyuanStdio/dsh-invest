@@ -63,10 +63,16 @@ const HIGH_WATER_BYTES = 1 << 20;
 
 /**
  * 校验订阅帧里的合约条款。
+ *
+ * 按 `family` 判**必填**，而不是只查「给了的字段形状对不对」：`future` 没有
+ * expiry、`option` 没有 strike/right 时，Hub 的 `marketKey` 会抛一个原始 TypeError
+ * —— 浏览器只能看到一条没有码的异常，而它其实是订阅参数错。
+ *
  * @param value - 原始 JSON 值。
+ * @param family - 帧里的市场族；缺省按 `spot` 调用方已经补过。
  * @returns `undefined` = 没给；`null` = 形状不合法；否则规整后的合约。
  */
-function contractOf(value: unknown): ContractSpec | undefined | null {
+function contractOf(value: unknown, family: MarketFamily): ContractSpec | undefined | null {
   if (value === undefined) return undefined;
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
   const row = value as Record<string, unknown>;
@@ -80,6 +86,8 @@ function contractOf(value: unknown): ContractSpec | undefined | null {
   if (strike !== undefined && (typeof strike !== 'number' || !Number.isFinite(strike) || strike <= 0)) return null;
   const right = row['right'];
   if (right !== undefined && right !== 'call' && right !== 'put') return null;
+  if (family === 'future' && expiry === undefined) return null;
+  if (family === 'option' && (strike === undefined || right === undefined)) return null;
   return {
     margin,
     settle: settle.trim(),
@@ -221,7 +229,7 @@ export function createHubStreamChannel(options: HubStreamChannelOptions): HubStr
             send({ op: 'error', id: one.id, code: 'bad-args', message: `session 只能是 regular 或 extended` });
             return;
           }
-          const contract = contractOf(one.contract);
+          const contract = contractOf(one.contract, one.family ?? 'spot');
           if (contract === null) {
             send({ op: 'error', id: one.id, code: 'bad-args', message: 'contract 需要 margin/settle，可选 expiry/strike/right' });
             return;

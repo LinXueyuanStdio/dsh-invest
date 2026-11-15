@@ -194,10 +194,28 @@ describe('place', () => {
     expect(createOrder).toHaveBeenCalledWith('BTC/USDT', 'limit', 'buy', 1, 100, { clientOrderId: 'c1', stopPrice: 95 });
   });
 
-  it('缺少必需凭据时拒绝', async () => {
+  it('缺少必需凭据时拒绝，并带 unauthorized 封闭码', async () => {
     const executor = createCcxtExecutor({ info: INFO, market: 'spot', mode: 'live', scope: scope(), load: async () => fakeExchange() });
     await expect(executor.place(limitIntent(), ACCOUNT, { apiKey: 'key' }))
-      .rejects.toThrow(/ccxt-credentials-missing/);
+      .rejects.toMatchObject({ code: 'unauthorized', message: 'ccxt-credentials-missing' });
+  });
+
+  it('执行器没有实现的方法/未成交/坏响应都带封闭码', async () => {
+    const noCreate = createCcxtExecutor({ info: INFO, market: 'spot', mode: 'live', scope: scope(), load: async () => fakeExchange({ createOrder: undefined }) });
+    await expect(noCreate.place(limitIntent(), ACCOUNT, credentials))
+      .rejects.toMatchObject({ code: 'not-covered' });
+
+    const unfilled = createCcxtExecutor({ info: INFO, market: 'spot', mode: 'live', scope: scope(), load: async () => fakeExchange() });
+    await expect(unfilled.place(marketIntent(), ACCOUNT, credentials))
+      .rejects.toMatchObject({ code: 'rejected', message: 'ccxt-order-not-filled' });
+
+    const noFetchOrder = createCcxtExecutor({ info: INFO, market: 'spot', mode: 'live', scope: scope(), load: async () => fakeExchange({ fetchOrder: undefined }) });
+    await expect(noFetchOrder.orderStatus!(ACCOUNT, { clientOrderId: 'c1', venueOrderId: 'v1' } as never, credentials))
+      .rejects.toMatchObject({ code: 'not-covered' });
+
+    const noBalance = createCcxtExecutor({ info: INFO, market: 'spot', mode: 'live', scope: scope(), load: async () => fakeExchange({ fetchBalance: undefined }) });
+    await expect(noBalance.snapshot!(ACCOUNT, credentials))
+      .rejects.toMatchObject({ code: 'not-covered' });
   });
 
   it('testnet:加载配置带 sandbox,并切沙箱', async () => {

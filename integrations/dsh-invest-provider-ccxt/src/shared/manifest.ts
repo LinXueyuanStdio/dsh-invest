@@ -38,11 +38,11 @@ import { ccxtExecutorModes, createCcxtExchangeAdapter, credentialFieldsOf } from
 import { createCcxtBarSource, encodeLakeSymbol, weightPerMinuteOf } from '../host/lake.ts';
 import { hyperliquidStream } from '../host/stream.ts';
 import { connectCcxtStream } from '../host/stream-driver.ts';
-import { CCXT_TIMEFRAMES, ccxtVenue, classifyCcxtError } from '../host/venue.ts';
-import { SOURCES, type CcxtSource } from './descriptor.ts';
+import { ccxtVenue, classifyCcxtError } from '../host/venue.ts';
+import { DEFAULT_TIMEFRAMES, SOURCES, timeframesOf, type CcxtSource } from './descriptor.ts';
 import type { CcxtExchangeInfo, CcxtExecutionHas } from '../host/discovery.ts';
 import { canonicalMarketKeyOf, resolvedMarketTypes } from '../host/discovery.ts';
-import { ccxtVelaTimeframes } from './catalog.ts';
+import { ccxtVelaTimeframes, NATIVE_VENUE_IDS } from './catalog.ts';
 
 /** Vela → 契约层；`360` 这类 ccxt 周期现在有写法了（Task 1）。 */
 const RESOLUTION_OF: Readonly<Record<string, Resolution>> = Object.freeze({
@@ -76,7 +76,7 @@ function resolutionsFrom(vela: readonly string[]): Resolution[] {
 
 /** 一条源没拿到发现结果时能如实验证的周期。 */
 function resolutionsOf(source: CcxtSource): Resolution[] {
-  return resolutionsFrom(source.timeframes ?? Object.keys(CCXT_TIMEFRAMES));
+  return resolutionsFrom(timeframesOf(source));
 }
 
 /** 市场身份的展示文案。 */
@@ -291,7 +291,7 @@ function manifestOf(source: CcxtSource, info?: CcxtExchangeInfo): VenueManifest 
    * 以交易所自己的 `timeframes` 为准；没发现时才回退手写表/全集。
    */
   const discovered = info === undefined ? undefined : ccxtVelaTimeframes(info.timeframes);
-  const vela = discovered ?? source.timeframes ?? Object.keys(CCXT_TIMEFRAMES);
+  const vela = discovered ?? timeframesOf(source);
   const venue = ccxtVenue({
     id: source.id,
     market: source.market,
@@ -428,9 +428,11 @@ function lakeOf(info: CcxtExchangeInfo, markets: readonly MarketDecl[]): LakeFac
 export function ccxtLongTailManifests(infos: readonly CcxtExchangeInfo[]): readonly VenueManifest[] {
   const manifests: VenueManifest[] = [];
   const curated = new Set(SOURCES.map((source) => source.id));
+  const native = new Set(NATIVE_VENUE_IDS);
   for (const info of infos) {
     // curated 已有手写 manifest；发现结果里的同 id 不能再产一份（会撞 venue id）。
-    if (curated.has(info.id)) continue;
+    // 原生 Binance 覆盖的 id 也跳过：撞 id 的赢家不能取决于插件注册顺序。
+    if (curated.has(info.id) || native.has(info.id)) continue;
     /*
      * 逐类型尝试：settle 未知、future / option 都会让 `ccxtMarketDecl` 抛，而那是
      * 刻意的答案（不知道就不注册）。但一个类型抛不能带走同 venue 的 spot —— 整份
@@ -446,7 +448,7 @@ export function ccxtLongTailManifests(infos: readonly CcxtExchangeInfo[]): reado
     }
     // 一个都落不出 marketKey（例如只有 future / option）时不注册该 venue。
     if (markets.length === 0) continue;
-    const vela = ccxtVelaTimeframes(info.timeframes) ?? Object.keys(CCXT_TIMEFRAMES);
+    const vela = ccxtVelaTimeframes(info.timeframes) ?? DEFAULT_TIMEFRAMES;
     const resolutions = vela.flatMap((timeframe) => {
       const resolution = RESOLUTION_OF[timeframe];
       return resolution === undefined ? [] : [resolution];

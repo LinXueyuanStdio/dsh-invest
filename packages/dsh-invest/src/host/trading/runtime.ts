@@ -2147,6 +2147,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       }
       if (openPositions.length > 0) throw new Error('position-open');
       const result = await accounts.remove(accountId, snapshot.revision);
+      // 账户没了，私有流也不该继续重连/续期；这是执行面按实例的生命周期。
+      stopWatch(accountId);
       await secrets.remove(accountId);
       /*
        * 只清内存里的 paper 账本；Run 目录里的 checkpoint 与 CSV 是历史，不跟着

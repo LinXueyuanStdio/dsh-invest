@@ -29,7 +29,7 @@
  * @module dsh-invest-watchlist/client/tradingview
  */
 
-import { resolveVenuePrefix, venueMapOf, type SourceVenue } from './source-prefix.ts';
+import { indexVenues, resolveVenue, type SourceVenue } from './source-prefix.ts';
 
 /**
  * `/sources` 里解析前缀需要的字段。
@@ -137,7 +137,7 @@ export function parseTradingViewList(text: string, venues?: readonly TradingView
   const rejected: TradingViewRejection[] = [];
   const seen = new Set<string>();
   const sourcesUnavailable = venues === undefined;
-  const venuesMap = venueMapOf(venues ?? []);
+  const venueIndex = indexVenues(venues ?? []);
   let skipped = 0;
 
   const reject = (line: number, cell: string, reason: TradingViewRejectReason, prefix?: string): void => {
@@ -177,7 +177,7 @@ export function parseTradingViewList(text: string, venues?: readonly TradingView
       reject(index + 1, symbol, 'missing-venue');
       continue;
     }
-    const venue = resolveVenuePrefix(venuesMap, prefix);
+    const venue = resolveVenue(venueIndex, prefix, symbol.slice(colon + 1));
     if (venue === undefined) {
       reject(index + 1, symbol, 'unknown-venue', prefix);
       continue;

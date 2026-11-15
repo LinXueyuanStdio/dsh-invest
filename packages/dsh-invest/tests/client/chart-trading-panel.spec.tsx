@@ -1,6 +1,7 @@
 import { act } from 'react';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { ChartTradingPanel } from '../../src/client/components/chart-trading-panel.tsx';
+import { DICT_EN, DICT_ZH } from '../../src/client/i18n.ts';
 import type { FrameScheduler } from '../../src/client/frame-batch.ts';
 import type { TradingApi, TradingState } from '../../src/client/trading-api.ts';
 import { flush, mount } from './helpers/kit.ts';
@@ -173,6 +174,12 @@ describe('ChartTradingPanel', () => {
     await flush(() => {});
     expect(view.query('[data-testid="chart-trading-panel"]')).not.toBeNull();
     expect(view.query('[data-testid="chart-trading-connect"]')).not.toBeNull();
+    // 空态不认交易所：新 provider 也有账户时同一句话仍然成立。
+    for (const dict of [DICT_ZH, DICT_EN]) {
+      for (const key of ['chart.trading.connectTitle', 'chart.trading.connectDesc', 'chart.trading.connect'] as const) {
+        expect(dict[key].toLowerCase()).not.toContain('binance');
+      }
+    }
     for (const tab of ['balance', 'positions', 'orders', 'algos', 'trades', 'orderHistory', 'strategies']) {
       expect(view.query(`[data-testid="chart-trading-tab-${tab}"]`)).not.toBeNull();
     }

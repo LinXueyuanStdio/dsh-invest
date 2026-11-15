@@ -89,11 +89,17 @@ describe('applyWith', () => {
 
   it('curated 五个同步注册为 manifest,长尾在发现完成后也进 manifest', async () => {
     const { ctx, manifests } = host();
-    applyWith(ctx, { loadExchanges: async () => ({ exchanges: ['gate', 'mexc', 'binance', ...CURATED_IDS] }) });
+    applyWith(ctx, {
+      loadExchanges: async () => ({ exchanges: ['gate', 'mexc', 'binance', 'binanceusdm', 'binancecoinm', ...CURATED_IDS] }),
+    });
     // 同步阶段只有 curated manifest:发现还没回来。
     expect(manifests.map((entry) => entry.id)).toEqual([...CURATED_IDS]);
     await flush();
-    expect(manifests.map((entry) => entry.id)).toEqual(expect.arrayContaining(['gate', 'mexc', 'binance']));
+    expect(manifests.map((entry) => entry.id)).toEqual(expect.arrayContaining(['gate', 'mexc']));
+    // 原生 Binance 覆盖的 id 不再由 ccxt 注册：注册顺序不能决定谁缺席。
+    for (const native of ['binance', 'binanceusdm', 'binancecoinm']) {
+      expect(manifests.map((entry) => entry.id)).not.toContain(native);
+    }
     const gate = manifests.find((entry) => entry.id === 'gate')!;
     expect(gate.order).toBe(100);
   });

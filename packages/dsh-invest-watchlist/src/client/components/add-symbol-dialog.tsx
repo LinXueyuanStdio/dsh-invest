@@ -50,10 +50,12 @@ export interface AddSymbolDialogProps {
   readonly existingIds: ReadonlySet<string>;
   /** 当前语言:数据源 label 是双语的,只在这里折平。 */
   readonly locale?: string;
-  /** `/sources` 的投影;`undefined` 表示仍在读取。 */
+  /** `/sources` 的投影;`undefined` 表示仍在读取（或读取失败，见 `sourcesFailed`）。 */
   readonly sources?: readonly WatchlistSourceInfo[];
+  /** 读 `/sources` 失败：与「还在读」分开，给可重试的错误空态。 */
+  readonly sourcesFailed?: boolean;
   /** 重新读 `/sources`(空态里的重试)。 */
-  readonly onReloadSources?: () => Promise<void>;
+  readonly onReloadSources?: () => Promise<unknown>;
   readonly onAdd: (items: ReadonlyArray<{ instrumentId: string; groupId: string }>) => Promise<boolean>;
   readonly onClose: () => void;
 }
@@ -456,7 +458,13 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
         <div className="dsh-invest-watchlist-add-body">
           <section className="dsh-invest-watchlist-add-list">
             <div className="dsh-invest-watchlist-add-section">{t('add.sourcesSection')}</div>
-            {!sourcesReady || catalogLoading ? (
+            {props.sourcesFailed === true ? (
+              <p className="dsh-invest-watchlist-add-empty" data-testid="add-sources-unavailable">
+                {t('add.sourcesReadFailed')}
+                {' '}
+                <button type="button" className="dsh-invest-watchlist-add-more" onClick={retry}>{t('surface.retry')}</button>
+              </p>
+            ) : !sourcesReady || catalogLoading ? (
               <p className="dsh-invest-watchlist-add-empty">{t('surface.loading')}</p>
             ) : noSources ? (
               <p className="dsh-invest-watchlist-add-empty" data-testid="add-no-sources">

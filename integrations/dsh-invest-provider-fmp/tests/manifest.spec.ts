@@ -33,6 +33,17 @@ describe('fmpManifests', () => {
     }
   });
 
+  it('lake 驱动只声明 1d，并把周末显式列为休市', () => {
+    const [manifest] = fmpManifests({ auth, intraday: true });
+    const lake = manifest!.facets.lake!;
+    const driver = lake.create({ fetchJson: async () => ({ status: 200, body: [] }) });
+    const one = Array.isArray(driver) ? driver[0]! : driver;
+    const meta = one as { readonly timeframes?: readonly string[]; readonly calendar?: { holidays?: readonly string[] } };
+    expect(meta.timeframes).toEqual(['1d']);
+    expect(meta.calendar?.holidays).toContain('2026-11-14');
+    expect(meta.calendar?.holidays).toContain('2026-11-15');
+  });
+
   it('adjust 只有 none，pageSize 是上游上限', () => {
     const [manifest] = fmpManifests({ auth, intraday: true });
     const caps = manifest!.facets.history!.caps;

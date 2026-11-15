@@ -23,9 +23,9 @@ node packages/dsh-invest/scripts/migrate-binance-identity.mjs <workspace> --writ
 
 | manifest facet | 内容 |
 | --- | --- |
-| `catalog` / `history` / `snapshot` | 现货与 USDⓈ-M 的公开行情；COIN-M 未接入 history（只回填湖） |
+| `catalog` / `history` / `snapshot` | 现货与 USDⓈ-M 的公开行情；COIN-M 三个切面都不可读，只回填湖 |
 | `stream` | 现货 / USDⓈ-M 的 K 线推送；一条连接只装一个市场 |
-| `lake` | 三个驱动（spot / usdm / coinm），COIN-M 只回填 |
+| `lake` | 三个驱动（spot / usdm / coinm）；COIN-M 只回填，不声明热读 `maps` |
 | `execution` | `paper`（仅现货与 USDⓈ-M）/ `testnet` / `live` 执行器 + Binance 交易所适配器 |
 | `detail` | 盘口 + 币种资料 + Binance 公告 |
 
@@ -53,7 +53,7 @@ node packages/dsh-invest/scripts/migrate-binance-identity.mjs <workspace> --writ
   429/418 折成 `rate-limited` 并进入 30s 冷却，冷却期内不再打上游。
 - 所有请求只走 `ports.fetchJson`；串行 + 250ms 最小间隔，不新增依赖。
 
-本包**只有 host 半**:图表数据经宿主 `/data/:venue/*`，浏览器不再直连交易所
+本包没有浏览器半（`package.json` 没有 `./client` 导出）:图表数据经宿主 `/data/:venue/*`，浏览器不再直连交易所
 （浏览器直连的 `BinanceProvider` 已退役，见 02 §数据源插件）。
 
 缺了这个包,界面上的表现是:图表里没有 `BINANCE.HOST`,交易账户页没有 Binance

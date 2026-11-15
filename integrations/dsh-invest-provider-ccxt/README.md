@@ -4,9 +4,9 @@ DSH 应用插件:用 [CCXT](https://github.com/ccxt/ccxt) 把多个加密交易�
 注册进 [`dsh-invest`](../../packages/dsh-invest) 的微内核。
 
 它是微内核拆分后的**第二个**应用插件 —— 证明核心的接缝不只服务纯 REST 源:
-CCXT 是有状态客户端(自己维护 markets、分页、节流),所以本包走核心的
-`Venue.bars(query, ports)` / `Venue.symbols(ports)` 那条 **SDK 接缝**,
-出站面仍由核心提供(代理/超时/上限一处生效)。
+CCXT 是有状态客户端(自己维护 markets、分页、节流),所以本包把每个交易所注册成
+一份 manifest 的 `catalog` / `history` / `stream` / `lake` / `execution` / `detail`
+切面,出站面仍由核心的 `EgressPort` 提供(代理/超时/上限一处生效)。
 
 ## 默认源
 
@@ -26,9 +26,10 @@ CCXT 是有状态客户端(自己维护 markets、分页、节流),所以本包�
 注册,其余 99 个在动态 `import('ccxt')` 成功后逐个注册为长尾源(`market: 'any'`,
 标的表按 ccxt 的市场类型过滤,`type` 由每个市场自己决定)。
 
-- **全部注册,不做静态排除**:104 个全部进入注册尝试(5 curated + 99 长尾)。
-  `binance` 与原生 `dsh-invest-provider-binance` 撞 venue id 时,注册表会拒绝那一条
-  —— 这是**运行时让位**,不是从清单里删掉:没装原生插件时 ccxt 的 `binance` 照常可用。
+- **跳过原生插件已覆盖的 id**:`binance` / `binanceusdm` / `binancecoinm` 不再由 ccxt
+  注册(原生 `dsh-invest-provider-binance` 覆盖同一批市场)。这是**确定性的跳过**,
+  不是「谁先注册谁赢」:否则插件加载顺序会决定原生 Binance 还是 ccxt 那一条缺席。
+  其余交易所照常进入注册尝试。`binanceus` 是另一家交易所,保留。
 - **失败隔离**:每条源在自己的 `ctx.effect(() => ctx.invest.provideVenue(manifest))` 里注册;
   一条撞车/校验失败只让那一条缺席(失败的那条不留下半条注册),不会把同批其它源一起废掉。
 - **能力来自 ccxt 元数据**:发现阶段会实例化每个交易所、读 `has` / `timeframes` /
@@ -109,8 +110,8 @@ pnpm add dsh-invest-provider-ccxt ccxt
 
 - **ccxt 不进产物**:它是动态加载的可选 peer,不被打进 `lib/`,也不进
   `dependencies`(由使用方安装,版本关系写在 `peerDependencies`)。
-- **不持有凭据**:只接公开 K 线;需要 Key 的私有接口不在本包范围。
-- **只有 host 半**:界面由核心按 `/sources` 的投影渲染。
+- **凭据由核心按工作区注入**:公开 K 线不需要 Key;交易所适配器的 `probe`/`cards` 与执行器调用按账户拿凭据。本包不写盘、不日志凭据,也不从环境变量自己找 Key。
+- **宿主半 + 浏览器半**:宿主注册 manifest;浏览器半只通过 `ctx.invest.charts` 登记周期表,不直连交易所、不打包 Vela 的 provider。
 
 ## 开发
 

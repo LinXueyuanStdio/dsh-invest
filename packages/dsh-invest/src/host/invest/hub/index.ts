@@ -187,7 +187,17 @@ export function createInvestHub(options: InvestHubOptions): InvestHub {
       if (!facet.caps.channels.includes(spec.channel)) {
         throw new FeedError('not-covered', `venue ${venue} 没有 ${spec.channel} 通道`);
       }
-      const market = marketKey(spec.series.family, spec.series.contract);
+      let market: string;
+      try {
+        market = marketKey(spec.series.family, spec.series.contract);
+      } catch (error) {
+        /*
+         * `marketKey` 对缺 expiry/strike/right 的合约抛原始 TypeError。那是**订阅
+         * 参数**的问题，不是上游坏了：折成 bad-args，浏览器才拿得到稳定错误码
+         * （stream-channel 的 codeOf 只认 FeedError）。
+         */
+        throw new FeedError('bad-args', error instanceof Error ? error.message : String(error));
+      }
       if (facet.caps.markets !== undefined && !facet.caps.markets.includes(market)) {
         throw new FeedError('not-covered', `venue ${venue} 的 stream 不覆盖市场 ${market}`);
       }

@@ -47,6 +47,11 @@ FMP 的每个端点都要 Key。manifest 声明了 `requiresApiKey: true`,所以
 | 凭据引用 `apiKeyEnv` | 插件配置里的 `apiKeyEnv`,**默认 `FMP_API_KEY`**;值由宿主 `ctx.credentials` 持有 | 正常用法 |
 | 启动环境 | 启动 dsh 的进程里有同名环境变量 | CI / e2e / 容器(**只在上面都读不到时兜底**) |
 
+> **只有 `history.fetch` 收得到工作区凭据**：`catalog` 与湖驱动
+> (`listInstruments` / `fetchBars`) 的核心契约没有凭据参数，所以它们**只认**
+> 插件配置的 `apiKey` / `apiKeyEnv` 与启动环境。要改成工作区凭据，需要核心给
+> 这两个面加凭据端口；本包不越过服务面去读宿主 secret。
+
 ```bash
 # 启动环境(与 e2e 用的同一条路径)
 FMP_API_KEY=你的key dsh web

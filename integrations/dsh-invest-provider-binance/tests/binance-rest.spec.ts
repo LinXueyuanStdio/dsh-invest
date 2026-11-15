@@ -101,6 +101,37 @@ describe('Binance REST 公共层', () => {
     expect(new URL(retried).searchParams.get('timestamp')).toBe('9000');
   });
 
+  it('业务码/HTTP 状态折成执行面封闭码（私有串留在 message）', async () => {
+    const cases: ReadonlyArray<readonly [number, number, string]> = [
+      [-1022, 400, 'unauthorized'],
+      [-2014, 401, 'unauthorized'],
+      [-2015, 401, 'unauthorized'],
+      [-2010, 400, 'rejected'],
+      [-2011, 400, 'rejected'],
+      [-2019, 400, 'rejected'],
+      [-1121, 400, 'not-covered'],
+      [400, 400, 'rejected'],
+      [401, 401, 'unauthorized'],
+      [403, 403, 'unauthorized'],
+      [418, 418, 'venue-error'],
+      [429, 429, 'venue-error'],
+      [500, 500, 'venue-error'],
+      [503, 503, 'venue-error'],
+    ];
+    for (const [bodyCode, status, expected] of cases) {
+      const rest = createBinanceRest({
+        fetch: async () => reply({ code: bodyCode, msg: 'boom' }, status),
+        now: () => 1,
+        baseUrlOf: () => 'https://rest.test',
+        credentialPrefixOf: () => 'BINANCE_REST_TEST',
+      });
+      const error = await rest.request(account(), 'GET', '/account', {}, { key: 'k', secret: 's' })
+        .then(() => undefined, (reason: unknown) => reason) as { code?: string; message?: string } | undefined;
+      expect(error?.code, String(bodyCode)).toBe(expected);
+      expect(error?.message).toContain(`binance-error-${bodyCode}`);
+    }
+  });
+
   it('账户存储的凭据优先;缺一半或空串时退回环境前缀', () => {
     const rest = createBinanceRest({
       fetch: async () => reply({}),

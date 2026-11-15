@@ -323,15 +323,13 @@ The core does two things: **data plumbing** (host half: routes, quotes, storage,
 
 | Registry | What it carries | Working example |
 |---|---|---|
-| `investSources` | Data sources | Tencent A-shares (`dsh-invest-provider-tencent-finance`), FMP US equities (`dsh-invest-provider-fmp`) |
-| `investExchanges` | Exchange adapters | Binance spot / futures |
-| `investExecutors` | Executors | paper / testnet / live |
-| `investRiskRules` | Risk rules | `full-access` / `human-approval` |
+| `ctx.invest.provideVenue(s)` | One manifest (the seven optional facets: catalog / history / snapshot / stream / lake / execution / detail). Pure news/coin-profile sources use a detail-only manifest (`markets: []`). | Tencent A-shares (`dsh-invest-provider-tencent-finance`), FMP US equities (`dsh-invest-provider-fmp`), Binance, CCXT, Longbridge; CoinDesk / The Block / CoinGecko / Eastmoney |
+| `investRiskRules` | Risk rules | `full-access` / `human-approval` / custom rules from a DSH plugin |
 | `investIndicatorEngines` | Indicator engines | Pine (`dsh-invest-pine`) |
 | `investBacktestEngines` | Backtest engines | the deterministic engine built into the core |
 | `investWatchlists` | Watchlist views | the main watchlist table (`dsh-invest-watchlist`) |
 
-An account is not a separate kind of thing — it is "executor × exchange": connecting an exchange derives a read-only account card and a data-source card at the same time, and the secret only ever goes into `credentials.json`.
+Exchange adapters, executors and lake drivers are no longer separate registries: they are the manifest's `execution.adapter`, `execution` and `lake` facets, registered once per venue. An account is not a separate kind of thing — it is "executor × exchange": connecting an exchange derives a read-only account card and a data-source card at the same time, and the secret only ever goes into `credentials.json`.
 
 Multi-market, multi-instrument, multi-account and multi-strategy are not seven switches — they are a few directories on the same workspace files: `accounts.json`, `strategies/<slug>/`, `charts/<slug>/`, `watchlist.json`. Dynamic groups are not a built-in rules engine either — they call the model you configured and re-run on schedule.
 

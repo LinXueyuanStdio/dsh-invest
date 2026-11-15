@@ -90,15 +90,16 @@ const SECTION_TEXT: Readonly<Record<DetailSection, { zh: string; en: string }>> 
  *
  * 缓存的是「这个工作区里这个标的的详情」；只按 venue/ticker 做键会让 A 工作区
  * 用自己凭据取到的结果被 B 工作区直接复用（而 B 根本没有那份凭据）。
- * `workspace` 与 `sessionId` 都进键：前者是显式路径，后者是「同一路径但不同
- * 会话」时仍然稳定的第二轴。
+ * `workspace` / `sessionId` / `cwd` 都进键：动作面（detail action）只带 `cwd`，
+ * 请求头面带 workspace/session；三者任一不同就不能共用一份结果。
  * @param hints - 本次请求的工作区线索。
- * @returns 稳定字符串；两者都没有时为空串（等价于旧行为）。
+ * @returns 稳定字符串；都没有时为空串（等价于旧行为）。
  */
 function workspaceKeyOf(hints: WorkspaceHints): string {
   const workspace = typeof hints.workspace === 'string' ? hints.workspace : '';
   const session = typeof hints.sessionId === 'string' ? hints.sessionId : '';
-  return `${workspace}\u0001${session}`;
+  const cwd = typeof hints.cwd === 'string' ? hints.cwd : '';
+  return `${workspace}\u0001${session}\u0001${cwd}`;
 }
 
 /** 缓存 key。 */

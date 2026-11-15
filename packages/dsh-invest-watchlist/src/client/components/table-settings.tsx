@@ -95,6 +95,10 @@ export interface TableSettingsProps {
    * 只看到表格变了而不知道「新增了几条、跳过了几行」。
    */
   readonly importNotice?: string;
+  /** 导入提示是否带重试（源没读到/没注册）；缺省 false。 */
+  readonly importRetryable?: boolean;
+  /** 重试上次导入：先重读 `/sources`，再解析同一份文件。 */
+  readonly onImportRetry?: () => void;
   /** 整份替换(自选 JSON)。 */
   readonly onImport: () => void;
   /** 追加一份 TradingView 纯文本列表。 */
@@ -741,11 +745,20 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
      */
     props.importNotice === undefined
       ? null
-      : createElement('p', {
-        className: 'dsh-invest-watchlist-settings-import-notice',
-        role: 'status',
-        'data-testid': 'settings-import-notice',
-      }, props.importNotice),
+      : createElement('div', { className: 'dsh-invest-watchlist-settings-import-result' },
+        createElement('p', {
+          className: 'dsh-invest-watchlist-settings-import-notice',
+          role: 'status',
+          'data-testid': 'settings-import-notice',
+        }, props.importNotice),
+        props.importRetryable === true && props.onImportRetry !== undefined
+          ? createElement('button', {
+            type: 'button',
+            className: 'dsh-invest-watchlist-settings-reset',
+            'data-testid': 'settings-import-retry',
+            onClick: props.onImportRetry,
+          }, t('surface.retry'))
+          : null),
     createElement('section', { className: 'dsh-invest-watchlist-settings-section' },
       /*
        * 「首先打开」只决定**打开时**先选中哪个分组,不跟着当前选中态走,也不在

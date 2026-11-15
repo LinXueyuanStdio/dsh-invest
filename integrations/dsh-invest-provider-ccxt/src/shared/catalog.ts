@@ -81,8 +81,19 @@ interface CatalogInput {
  */
 export const CURATED_IDS: readonly string[] = SOURCES.map((source) => source.id);
 
+/**
+ * 原生 Binance 插件已经覆盖的 venue id。
+ *
+ * ccxt 的交易所清单里同时有 `binance` / `binanceusdm` / `binancecoinm`;不跳过它们,
+ * 「谁先注册谁赢」会取决于插件顺序 —— 原生插件先到,ccxt 那一条撞 id 报错;ccxt 先到,
+ * 原生 Binance 整份 manifest 被拒。这两条路由的数据面/执行面并不等价，不能随机让位。
+ * `binanceus` 是另一家交易所，不在原生插件覆盖范围，保留。
+ */
+export const NATIVE_VENUE_IDS: readonly string[] = ['binance', 'binanceusdm', 'binancecoinm'];
+
 /** 模块加载时建一次:调用期不再建集合,`catalogSources` 因此没有可变状态。 */
 const CURATED = new Set(CURATED_IDS);
+const NATIVE = new Set(NATIVE_VENUE_IDS);
 
 /**
  * 把发现到的 ccxt id 折成长尾源。
@@ -94,9 +105,9 @@ const CURATED = new Set(CURATED_IDS);
  * @param ids - 发现到的交易所 id(不保证是数组,元素不保证是字符串)。
  * @returns 归一、去重、去掉 curated 后的长尾源,顺序即首次出现的顺序。
  *
- * **不做任何静态排除**:ccxt 的 104 个交易所全部进入注册尝试。`binance` 这类与
- * 原生接入撞 venue id 的条目会在注册表那一层被逐条隔离(只让那一条缺席),而不是
- * 在这里悄悄从清单里消失。
+ * **只排除原生插件已覆盖的 id**:除 curated 与 {@link NATIVE_VENUE_IDS} 外，其余
+ * 交易所全部进入注册尝试。`binance` 这类与原生接入撞 venue id 的条目若留在这里，
+ * 「谁先注册谁赢」会随插件顺序变化；所以在这里就确定性跳过。
  */
 export function catalogSources(ids: readonly unknown[]): CatalogSource[] {
   // 声明面是数组,而运行时未必:守卫留在这里,而不是让每个调用点自己判。
@@ -114,7 +125,7 @@ export function catalogSources(ids: readonly unknown[]): CatalogSource[] {
     if (id === '') continue;
     if (seen.has(id)) continue;
     seen.add(id);
-    if (CURATED.has(id)) continue;
+    if (CURATED.has(id) || NATIVE.has(id)) continue;
     // `has.fetchOHLCV === false`:注册但把周期表设成空 —— 清单要全,取数要可读地拒绝。
     const timeframes = info === undefined
       ? undefined

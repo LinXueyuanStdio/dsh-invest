@@ -101,11 +101,11 @@ export interface InvestHostCtx {
 /** 构造参数。 */
 export interface InvestRuntimeOptions {
   /**
-   * 旧注册表里已经**直接注册**的源。
+   * 运行时之外已经占用的 venue id。
    *
-   * 迁移期两条路并存：SSE 走 `ctx.invest`，binance 等仍走 `ctx.invest.register`。
-   * 这个回调让运行时在注册时就能拒绝与直接注册撞 id 的 manifest（反之由旧表注册时
-   * 检查 {@link InvestRuntime.ids} 兜住）。
+   * 旧四张表已删除，不再有「两条注册路并存」；这个回调保留给嵌入/测试场景注入
+   * 外部占用 id（核心当前传自己的投影）。注册仍是 all-or-nothing：撞 id 的整批
+   * 拒绝，不会留下半条注册。
    */
   readonly taken?: () => readonly string[];
   /**
@@ -151,6 +151,9 @@ function snapshotManifest(manifest: VenueManifest): VenueManifest {
   const clock = (value: NonNullable<VenueManifest['markets'][number]['clock']>) => ({
     ...value,
     sessions: value.sessions.map((session) => ({ ...session })),
+    ...(value.extended === undefined
+      ? {}
+      : { extended: value.extended.map((session) => ({ ...session })) }),
     holidays: [...(value.holidays ?? [])],
   });
   return {
@@ -162,6 +165,7 @@ function snapshotManifest(manifest: VenueManifest): VenueManifest {
     markets: manifest.markets.map((market) => ({
       ...market,
       display: { ...market.display },
+      ...(market.tick === undefined ? {} : { tick: { ...market.tick } }),
       ...(market.clock === undefined ? {} : { clock: clock(market.clock) }),
       ...(market.clocks === undefined
         ? {}
@@ -241,6 +245,16 @@ function snapshotManifest(manifest: VenueManifest): VenueManifest {
                 ? {}
                 : { backfillOnlyMarkets: [...manifest.facets.lake.caps.backfillOnlyMarkets] }),
             },
+            ...(manifest.facets.lake.map === undefined
+              ? {}
+              : { map: { ...manifest.facets.lake.map } }),
+            ...(manifest.facets.lake.maps === undefined
+              ? {}
+              : {
+                maps: Object.fromEntries(
+                  Object.entries(manifest.facets.lake.maps).map(([market, map]) => [market, { ...map }]),
+                ),
+              }),
           },
         }),
       ...(manifest.facets.detail === undefined
@@ -288,7 +302,7 @@ const FEATURES = Object.freeze([
 
 /**
  * 造一个注册运行时。
- * @param options - 诊断出口与「旧表已占用的 id」。
+ * @param options - 诊断出口与「外部已占用的 venue id」。
  * @returns 运行时。
  */
 export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestRuntime {
@@ -301,7 +315,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
     if (disposed) throw new InvestError('invest 注册面已经释放', 'registration-disposed');
   };
 
-  /** 校验时可见的全部占用者：旧表直接注册的 + 本运行时已提交的。 */
+  /** 校验时可见的全部占用者：外部传入的 + 本运行时已提交的。 */
   const existing = (): ExistingVenue[] => [
     ...(options.taken?.() ?? []).map((id) => ({ id, markets: [] as readonly MarketKey[] })),
     ...[...entries.values()].map((entry) => ({ id: entry.manifest.id, markets: entry.marketKeys })),
@@ -502,6 +516,12 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
             attachExecutors(current);
             attachAdapter(current);
           } catch {
+            // 旧条目可能已经挂回了一部分（lake 成功、executor 失败）。删表前
+            // 必须把这次挂回的那部分也摘掉，否则条目从表里消失、sink 里却留着
+            // 无法再被寻址的注册。
+            detachAdapter(current);
+            detachExecutors(current);
+            detachLake(current);
             entries.delete(current.manifest.id);
             revision += 1;
           }

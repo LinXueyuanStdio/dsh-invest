@@ -208,7 +208,10 @@ describe('下单', () => {
         body: JSON.stringify({ code: 0, data: { status: 'RejectedStatus', executed_quantity: '0', msg: 'no buying power' } }),
       }),
     });
-    await expect(executor.place(limitIntent(), account, CREDENTIALS)).rejects.toThrow(/longbridge-order-rejected: no buying power/);
+    await expect(executor.place(limitIntent(), account, CREDENTIALS)).rejects.toMatchObject({
+      code: 'rejected',
+      message: expect.stringContaining('longbridge-order-rejected: no buying power'),
+    });
   });
 
   it('市价单:MO 且不带价格;成交后返回成交', async () => {    const { executor, calls, account } = makeExecutor();
@@ -233,7 +236,22 @@ describe('下单', () => {
 
   it('凭据缺失时拒绝,并说清两套来源', async () => {
     const { executor, account } = makeExecutor();
-    await expect(executor.place(limitIntent(), account)).rejects.toThrow(MISSING_CREDENTIALS_MESSAGE);
+    await expect(executor.place(limitIntent(), account)).rejects.toMatchObject({
+      code: 'unauthorized',
+      message: MISSING_CREDENTIALS_MESSAGE,
+    });
+  });
+
+  it('HTTP 401/404 折成 unauthorized / not-covered，而不是裸 longbridge-http-*', async () => {
+    for (const [status, expected] of [[401, 'unauthorized'], [403, 'unauthorized'], [404, 'not-covered']] as const) {
+      const { executor, account } = makeExecutor({
+        'POST /v1/trade/order': () => ({ status, body: 'not-json' }),
+      });
+      await expect(executor.place(limitIntent(), account, CREDENTIALS)).rejects.toMatchObject({
+        code: expected,
+        message: expect.stringContaining(`longbridge-http-${status}`),
+      });
+    }
   });
 
   it('标的写法不合法时在发请求前拒绝', async () => {

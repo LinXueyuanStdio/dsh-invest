@@ -44,26 +44,41 @@ export function provideInvest(ctx: HostCtxLike, runtime: InvestRuntime): void {
     console.warn('[dsh-invest] ctx.provide 不可用,invest 未提供(插件数据源无法注册)。');
     return;
   }
+  /*
+   * 提供的是**窄面**，不是 runtime 本身：消费者拿不到 `dispose()` / `stats()` /
+   * 取数 venue。注册方法绑定 runtime，其余是只读投影。
+   */
+  const seam: InvestSeam = Object.freeze({
+    provideVenue: (manifest) => runtime.provideVenue(manifest),
+    provideVenues: (manifests) => runtime.provideVenues(manifests),
+    venues: () => runtime.venues(),
+    features: runtime.features,
+  });
   try {
-    /*
-     * 提供的是**窄面**，不是 runtime 本身：消费者拿不到 `dispose()` / `stats()` /
-     * 取数 venue。注册方法绑定 runtime，其余是只读投影。
-     */
-    const seam: InvestSeam = Object.freeze({
-      provideVenue: (manifest) => runtime.provideVenue(manifest),
-      provideVenues: (manifests) => runtime.provideVenues(manifests),
-      venues: () => runtime.venues(),
-      features: runtime.features,
-    });
     ctx.provide('invest', seam);
+  } catch (error) {
+    console.warn(`[dsh-invest] invest 未提供(可能已被提供):${describeError(error)}`);
+  }
+  /*
+   * 生命周期挂在这次 apply 的 runtime 上，与 `invest` 是否已被别的实例占用无关；
+   * 分成独立 try 是为了不让一个服务键的失败吞掉清理链（否则 runtime 永远不 dispose）。
+   */
+  try {
+    ctx.effect(() => () => runtime.dispose(), 'invest:runtime');
+  } catch (error) {
+    console.warn(`[dsh-invest] invest 的生命周期未能挂上:${describeError(error)}`);
+  }
+  /*
+   * `investMarket` 是另一个消费面，独立提供：它失败不该反向抹掉 `invest`。
+   */
+  try {
     const market: InvestMarketSeam = Object.freeze({
       venues: () => runtime.venues(),
       sources: () => runtime.sources(),
       revision: () => runtime.revision(),
     });
     ctx.provide('investMarket', market);
-    ctx.effect(() => () => runtime.dispose(), 'invest:runtime');
   } catch (error) {
-    console.warn(`[dsh-invest] invest 未提供(可能已被提供):${describeError(error)}`);
+    console.warn(`[dsh-invest] investMarket 未提供(可能已被提供):${describeError(error)}`);
   }
 }

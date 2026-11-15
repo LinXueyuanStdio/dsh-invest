@@ -4,6 +4,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { marketOfDriver, openRanges } from '../../../packages/dsh-invest/src/host/lake/market.ts';
 import { createFmpDriver } from '../src/host/lake.ts';
 import { classifyFmpLakeError, FmpError } from '../src/host/errors.ts';
 import { API_BASE } from '../src/shared/descriptor.ts';
@@ -33,6 +34,11 @@ describe('createFmpDriver', () => {
     expect(driver.id).toBe('fmp');
     expect(driver.marketTypes).toEqual(['stock']);
     expect(driver.kinds).toEqual(['trade']);
+    expect(driver.timeframes).toEqual(['1d']);
+    expect(driver.calendar?.timezone).toBe('America/New_York');
+    const market = marketOfDriver(driver, 'stock');
+    expect(market.timeframes).toEqual(['1d']);
+    expect(market.calendar.timezone).toBe('America/New_York');
     expect(driver.limits.weightPerMinute).toBe(20);
     expect(driver.limits.cost(request)).toBe(1);
   });
@@ -153,5 +159,26 @@ describe('classifyFmpLakeError', () => {
   it('未知错误按 fatal(重试不会变)', () => {
     expect(classifyFmpLakeError(new Error('形状不对'))).toEqual({ kind: 'fatal' });
     expect(classifyFmpLakeError(new FmpError('upstream-error', 'x'))).toEqual({ kind: 'fatal' });
+  });
+});
+
+
+describe('FMP 湖日历', () => {
+  it('周末不排回填窗口，周一正常开盘', () => {
+    const driver = createFmpDriver(fakeHttp(() => ({ status: 200, body: [] })).http, {
+      auth: fixedAuth(), now: () => NOW,
+    });
+    const calendar = driver.calendar!;
+    // 2026-11-14/15 是周六/周日（EST），都不该有窗口。
+    expect(openRanges({ calendar }, {
+      from: Date.parse('2026-11-14T00:00:00Z'),
+      to: Date.parse('2026-11-16T00:00:00Z'),
+    })).toEqual([]);
+    // 2026-11-16 周一：09:30–16:00 America/New_York 一段。
+    const monday = openRanges({ calendar }, {
+      from: Date.parse('2026-11-16T00:00:00Z'),
+      to: Date.parse('2026-11-17T00:00:00Z'),
+    });
+    expect(monday).toHaveLength(1);
   });
 });

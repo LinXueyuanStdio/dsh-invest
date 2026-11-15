@@ -15,6 +15,7 @@ import type {
   BarSource,
   FetchJson,
   InstrumentFile,
+  Timeframe,
   VenueErrorKind,
 } from 'dsh-invest';
 import type { MarketCalendar } from 'dsh-invest';
@@ -121,11 +122,13 @@ export function classifyTencentLakeError(error: unknown): VenueErrorKind {
  * @param now - 时钟(测试注入)。
  * @returns `BarSource`。
  */
-export function createTencentStockDriver(http: FetchJson, now: () => number = Date.now): BarSource {
+export function createTencentStockDriver(http: FetchJson, now: () => number = Date.now): BarSource & { readonly timeframes: readonly Timeframe[] } {
   return {
     id: SOURCE_ID,
     marketTypes: [LAKE_MARKET_TYPE],
     kinds: ['trade'],
+    // 湖只回填日线；UI 的 /markets 从这里读周期，不能让它以为 11 档都能采。
+    timeframes: ['1d'],
     calendar: LAKE_CALENDAR,
     // 借用端点,没有公开配额:按 1 请求/秒保守估计。
     limits: { weightPerMinute: 60, cost: () => 1 },

@@ -35,6 +35,21 @@ describe('InvestDirectory', () => {
     expect(directory.resolveHistory('600519', 'W')).toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'b' }) });
   });
 
+  it('多市场且无前缀 ticker：用 defaultMarket 解析，不判 no-timeframe', () => {
+    const registry = createTestSources();
+    registry.register(source('binance', {
+      ...venue('binance', ['D'], () => true),
+      markets: ['spot', 'linear-usdt'],
+      defaultMarket: 'spot',
+      caps: { history: { markets: ['spot', 'linear-usdt'], timeframes: ['1d'], pageSize: 100, adjust: ['none'] } },
+    } as never));
+    const directory = createInvestDirectory(registry);
+    expect(directory.resolveHistory('binance:BTCUSDT', 'D')).toEqual({
+      kind: 'ok',
+      venue: expect.objectContaining({ id: 'binance' }),
+    });
+  });
+
   it('带前缀 ticker：只认那个 venue；不存在 → no-venue', () => {
     const registry = createTestSources();
     registry.register(source('sse', venue('sse', ['D'], () => true)));

@@ -547,6 +547,12 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
   const historyOf = async (q: HistoryRequest): Promise<DataResult<HistoryData>> => {
     const checked = resolveSeriesOf(directory, q.instrument, q.timeframe);
     if (!checked.ok) return checked.result;
+    /*
+     * 与 query 同一份参数校验：`from > to`、`limit < 1` 在 `/router/query` 是 400，
+     * 在 `/router/history` 不能变成 200（图表与 /data 门面走的正是后者）。
+     */
+    const problem = argsProblem(q);
+    if (problem !== undefined) return fail('bad-args', problem);
     const resolved = checked.value;
     /*
      * 独立命名空间：history 的载荷（没有 source/gaps、空数组也是成功）与 query

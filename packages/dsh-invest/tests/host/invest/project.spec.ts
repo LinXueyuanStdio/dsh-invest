@@ -114,6 +114,22 @@ describe('projectVenue', () => {
     expect(bars[0]!.quoteVolume).toBe(7);
   });
 
+  it('多市场：选中的市场不在 history.caps.markets → not-covered，不调 provider', async () => {
+    const base = sampleManifest();
+    const perp = { ...base.markets[0]!, family: 'perp' as const, contract: { margin: 'linear' as const, settle: 'USDT' } };
+    const m = sampleManifest({
+      markets: [base.markets[0]!, perp],
+      facets: {
+        ...base.facets,
+        history: { ...base.facets.history!, caps: { ...base.facets.history!.caps, markets: ['etf'] } },
+      },
+    });
+    await expect(projectVenue(m)!.bars!(
+      { ticker: 'linear-usdt:BTCUSDT', market: 'linear-usdt', timeframe: 'D', from: 0, to: 1, limit: 10 },
+      { fetchJson: port.fetchJson },
+    )).rejects.toMatchObject({ code: 'not-covered' });
+  });
+
   it('多市场：accepts 是并集，bars 按 ticker 选唯一市场', async () => {
     const base = sampleManifest();
     const seen: unknown[] = [];
@@ -145,6 +161,17 @@ describe('projectVenue', () => {
     const venue = projectVenue(manifest)!;
     await expect(venue.bars!({ ticker: 'BTCUSDT', timeframe: 'D', from: 0, to: 1, limit: 10 }, { fetchJson: port.fetchJson }))
       .rejects.toMatchObject({ code: 'bad-args' });
+  });
+
+  it('defaultMarket 投影到 Venue.defaultMarket', () => {
+    const base = sampleManifest();
+    const spot = { ...base.markets[0]!, family: 'spot' as const };
+    const etf = base.markets[0]!;
+    const venue = projectVenue(sampleManifest({ markets: [spot, etf], defaultMarket: 'etf' }))!;
+    expect(venue.markets).toEqual(['spot', 'etf']);
+    expect(venue.defaultMarket).toBe('etf');
+    // 没声明时不能凭空猜一个。
+    expect(projectVenue(sampleManifest())!.defaultMarket).toBeUndefined();
   });
 
   it('时钟：全部一致才保留，否则省略', () => {

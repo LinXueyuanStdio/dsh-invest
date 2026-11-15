@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ConnectionInit, EgressPort, HistoryQuery, StreamSpec, VenueManifest } from 'dsh-invest';
+import { createHostFeed } from '../../../packages/dsh-invest/src/host/feed/index.ts';
+import { projectVenue } from '../../../packages/dsh-invest/src/host/invest/project.ts';
 import { binanceManifests, binanceVelaOf } from '../src/shared/manifest.ts';
 import { fakeHttp } from './helpers.ts';
 
@@ -183,6 +185,40 @@ describe('binanceManifests', () => {
     )).rejects.toThrow(/未接入 history/);
   });
 
+  it('COIN-M 查询在旧 Venue.bars 上折成 not-covered，而不是 upstream-error', async () => {
+    const venue = projectVenue(main);
+    expect(venue).toBeDefined();
+    const feed = createHostFeed({
+      venues: [venue!],
+      fetchJson: async () => ({ status: 200, body: [] }),
+    });
+    await expect(feed.bars({
+      venue: 'binance',
+      market: 'inverse-btc',
+      ticker: 'BTCUSD_PERP',
+      timeframe: '1m',
+    })).rejects.toMatchObject({ code: 'not-covered' });
+  });
+
+  it('notCoveredStatus 同时认 400 与 404', () => {
+    expect(main.facets.history!.caps.notCoveredStatus).toEqual([400, 404]);
+    expect(testnet.facets.history!.caps.notCoveredStatus).toEqual([400, 404]);
+  });
+
+  it('detail 切面只认自己的 venue（主/测试网不双注册）', () => {
+    const target = (venue: string) => ({ venue, symbol: 'BTCUSDT' });
+    expect(main.facets.detail!.accepts(target('binance'))).toBe(true);
+    expect(main.facets.detail!.accepts(target('binance-testnet'))).toBe(false);
+    expect(testnet.facets.detail!.accepts(target('binance-testnet'))).toBe(true);
+    expect(testnet.facets.detail!.accepts(target('binance'))).toBe(false);
+  });
+
+  it('COIN-M 只回填：有 backfillOnlyMarkets，但没有热读 maps', () => {
+    const lake = main.facets.lake!;
+    expect(lake.caps.backfillOnlyMarkets).toEqual(['inverse-btc']);
+    expect(Object.keys(lake.maps ?? {})).toEqual(['spot', 'linear-usdt']);
+  });
+
   it('snapshot 合并现货与 USDⓈ-M 两份 ticker，永续行加市场键前缀', async () => {
     const { port: egress, urls } = port({
       '/api/v3/ticker/24hr': [{ symbol: 'BTCUSDT', lastPrice: '100', priceChangePercent: '1.5', quoteVolume: '9' }],
@@ -249,7 +285,7 @@ describe('binanceManifests', () => {
     expect(urls.every((url) => url.startsWith('https://testnet.binance.vision'))).toBe(true);
   });
 
-  it('lake 三个市场：三份 maps、三个驱动，inverse 只回填', () => {
+  it('lake 三个市场：两份热读 maps、三个驱动，inverse 只回填', () => {
     const lake = main.facets.lake!;
     expect(lake.caps).toMatchObject({
       markets: ['spot', 'linear-usdt', 'inverse-btc'],
@@ -258,14 +294,12 @@ describe('binanceManifests', () => {
     });
     expect(lake.caps.weightPerMinute).toBeGreaterThan(0);
     const maps = lake.maps!;
-    expect(Object.keys(maps)).toEqual(['spot', 'linear-usdt', 'inverse-btc']);
+    expect(Object.keys(maps)).toEqual(['spot', 'linear-usdt']);
     expect(maps['spot']).toMatchObject({ venue: 'binance', marketType: 'spot' });
     expect(maps['linear-usdt']).toMatchObject({ venue: 'binance', marketType: 'usdm' });
-    expect(maps['inverse-btc']).toMatchObject({ venue: 'binance', marketType: 'coinm' });
     expect(maps['spot']!.ticker!('btcusdt')).toBe('BTCUSDT');
     expect(maps['linear-usdt']!.ticker!('linear-usdt:BTCUSDT')).toBe('BTCUSDT');
     expect(maps['linear-usdt']!.ticker!('linear-usdt:ETHUSDT')).toBe('ETHUSDT');
-    expect(maps['inverse-btc']!.ticker!('btcusd_perp')).toBe('BTCUSD_PERP');
 
     const created = lake.create({ fetchJson: async () => ({ status: 200, body: { symbols: [] } }) });
     const drivers = Array.isArray(created) ? created : [created];

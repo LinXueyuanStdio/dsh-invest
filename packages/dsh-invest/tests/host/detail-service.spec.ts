@@ -199,6 +199,49 @@ describe('createDetailService', () => {
     expect(bodies).toEqual(['AAA', 'BBB']);
   });
 
+  test('缓存键含 cwd：动作面 A/B 两个 cwd 不复用', async () => {
+    const bodies: unknown[] = [];
+    const news = vi.fn(async (_q: DetailQuery, port: DetailPorts) => {
+      const response = await port.fetchJson('https://example.test/news');
+      bodies.push(response.body);
+      return ok(1);
+    });
+    const { service } = serviceOf([provider('a:news', news)], {
+      fetchJsonFor: async (hints) => async () => ({ status: 200, body: hints.cwd }),
+    });
+    // detail action 传的是 `{cwd}`（没有 workspace/sessionId）。
+    await service.read('news', query, { cwd: '/ws/a' });
+    await service.read('news', query, { cwd: '/ws/b' });
+    expect(news).toHaveBeenCalledTimes(2);
+    expect(bodies).toEqual(['/ws/a', '/ws/b']);
+  });
+
+  test('装配处按 providerId 前缀取源：coingecko 拿不到 binance 的凭据', async () => {
+    const calls: string[] = [];
+    const seen: Array<Readonly<Record<string, string>> | undefined> = [];
+    const record = (id: string, extra: Partial<TestProvider>) => provider(
+      id,
+      async (q: DetailQuery) => {
+        seen.push(q.credentials);
+        return { ok: false as const, code: 'not-covered' as const, message: 'no' };
+      },
+      extra,
+    );
+    const { service } = serviceOf([
+      record('binance:detail', { requiresApiKey: true }),
+      record('coingecko:detail', {}),
+    ], {
+      // 与 src/index.ts 的装配一致：`providerId.split(':')[0] || venue`。
+      credentialsFor: async (_venue, _hints, providerId) => {
+        calls.push(providerId);
+        return providerId.split(':')[0] === 'binance' ? { apiKey: 'BINANCE' } : undefined;
+      },
+    });
+    await service.read('news', query, { workspace: 'A' });
+    expect(calls).toEqual(['binance:detail']);
+    expect(seen).toEqual([{ apiKey: 'BINANCE' }, undefined]);
+  });
+
   test('只给声明 requiresApiKey 的 provider 解析凭据；不声明的不调用 credentialsFor', async () => {
     const calls: Array<{ venue: string; providerId: string }> = [];
     const seen: Array<Readonly<Record<string, string>> | undefined> = [];

@@ -1359,6 +1359,16 @@ describe('/router/query 与 /router/coverage', () => {
     });
   });
 
+  test('/router/hub 的 405 也进 errors（路由层挡下的坏请求不能被答成 0）', () => {
+    const stats = { hitLake: 0, hitCache: 0, upstream: 0, singleFlight: 0, errors: { 'bad-args': 0, 'not-covered': 0, 'rate-limited': 0, 'upstream-error': 0, cancelled: 0 } };
+    const res = call(createInvestHandler(DEFAULT_PREFS, undefined, {
+      hubStats: () => ({ topics: [], slots: [], upstreams: 0, retrying: 0, reconnects: 0, coalesced: 0, dropped: 0 }),
+      routerStats: () => stats,
+    }), { method: 'POST', url: '/router/hub' });
+    expect(res.statusCode).toBe(405);
+    expect(stats.errors['bad-args']).toBe(1);
+  });
+
   test('query 参数错误：400 bad-args；未知 venue：404 not-covered', async () => {
     const missing = await request(routerHandler(feed()), { url: '/router/query?timeframe=1d' });
     expect(missing.statusCode).toBe(400);
@@ -1418,7 +1428,7 @@ describe('/router/query 与 /router/coverage', () => {
   });
 });
 
-describe('/data/:venue/bars 走 router.query', () => {
+describe('/data/:venue/bars 走 router.history', () => {
   const bar = { time: 1, open: 1, high: 2, low: 0.5, close: 1.5 };
 
   test('成功响应同时带新信封与旧顶层字段（旧客户端读 bars/asOf）', async () => {
@@ -1458,7 +1468,7 @@ describe('/data/:venue/bars 走 router.query', () => {
     expect(json(res)).toEqual({ bars: [bar], asOf: 3 });
   });
 
-  test('Router 的失败码折成 HTTP 状态与数据面信封', async () => {
+  test('空区间仍是 200（与 /router/history 同语义，不再折 404）', async () => {
     const facadeHandler = createInvestHandler(DEFAULT_PREFS, undefined, {
       feed: { bars: vi.fn(async () => ({ bars: [], asOf: 1 })), symbols: vi.fn() } as never,
       investDirectory: {
@@ -1466,7 +1476,31 @@ describe('/data/:venue/bars 走 router.query', () => {
       } as never,
     });
     const res = await request(facadeHandler, { url: '/data/binance/bars?ticker=BTCUSDT&timeframe=60' });
+    expect(res.statusCode).toBe(200);
+    expect(json(res)).toMatchObject({ ok: true, data: { venue: 'binance', bars: [] }, bars: [], asOf: 1 });
+  });
+
+  test('Router 的失败码折成 HTTP 状态与数据面信封', async () => {
+    const facadeHandler = createInvestHandler(DEFAULT_PREFS, undefined, {
+      feed: { bars: vi.fn(async () => ({ bars: [], asOf: 1 })), symbols: vi.fn() } as never,
+      investDirectory: {
+        resolveHistory: () => ({ kind: 'no-venue' as const }),
+      } as never,
+    });
+    const res = await request(facadeHandler, { url: '/data/binance/bars?ticker=BTCUSDT&timeframe=60' });
     expect(res.statusCode).toBe(404);
     expect(json(res)).toMatchObject({ code: 'not-covered' });
+  });
+
+  test('参数错误也进 /health.errors（与 /router 同口径）', async () => {
+    const stats = { hitLake: 0, hitCache: 0, upstream: 0, singleFlight: 0, errors: { 'bad-args': 0, 'not-covered': 0, 'rate-limited': 0, 'upstream-error': 0, cancelled: 0 } };
+    const facadeHandler = createInvestHandler(DEFAULT_PREFS, undefined, {
+      feed: { bars: vi.fn(), symbols: vi.fn() } as never,
+      investDirectory: { resolveHistory: vi.fn() } as never,
+      routerStats: () => stats,
+    });
+    const res = await request(facadeHandler, { url: '/data/binance/bars?timeframe=60' });
+    expect(res.statusCode).toBe(400);
+    expect(stats.errors['bad-args']).toBe(1);
   });
 });

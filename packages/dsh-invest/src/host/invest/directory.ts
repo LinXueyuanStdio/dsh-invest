@@ -76,7 +76,14 @@ function marketOfRead(venue: Venue, ticker: string): MarketKey | undefined {
     ?? venue.caps?.history?.markets
     ?? venue.caps?.snapshot?.markets
     ?? venue.caps?.catalog?.markets;
-  return declared?.length === 1 ? declared[0] : undefined;
+  if (declared === undefined) return undefined;
+  if (declared.length === 1) return declared[0];
+  /*
+   * 多市场且没有 ticker 前缀：用 manifest 声明的 defaultMarket。
+   * 没有它，`BINANCE:BTCUSDT`（spot/linear 同名）会被判成 no-timeframe，
+   * 默认图表与 `/data/BINANCE/bars` 直接 404 —— 旧 `Venue.bars` 一直尊重它。
+   */
+  return venue.defaultMarket;
 }
 
 /** 这个 venue 能不能枚举标的。 */

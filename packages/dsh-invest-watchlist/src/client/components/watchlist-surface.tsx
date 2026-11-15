@@ -626,6 +626,10 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const [toast, setToast] = useState<string | undefined>(undefined);
   /** 设置弹层里的导入结果(见 `announceImport`);关掉弹层就清空。 */
   const [importNotice, setImportNotice] = useState<string | undefined>(undefined);
+  /** 这条导入提示是否带重试（只给「数据源还没读到」这一种可恢复失败）。 */
+  const [importRetryable, setImportRetryable] = useState(false);
+  /** 最近一次导入的原文；重试时不需要用户再选一次文件。 */
+  const lastImportText = useRef<string | null>(null);
   /**
    * 等待确认的移除(条目 scope id,不是 instrumentId)。
    *
@@ -741,11 +745,19 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 空列表(界面显示空态),绝不用客户端常量补一个默认交易所。
    */
   const [sources, setSources] = useState<readonly WatchlistSourceInfo[] | undefined>(undefined);
-  const reloadSources = useCallback(async (): Promise<void> => {
+  /** 读 `/sources` 失败：与「读到了、但一个源都没注册」不是同一种空态。 */
+  const [sourcesFailed, setSourcesFailed] = useState(false);
+  const reloadSources = useCallback(async (): Promise<readonly WatchlistSourceInfo[] | undefined> => {
     try {
-      setSources(await api.sources());
+      const list = await api.sources();
+      setSources(list);
+      setSourcesFailed(false);
+      return list;
     } catch {
-      setSources([]);
+      // 保留 undefined：导入/加标的据此给「可重试」，而不是把失败伪装成空注册表。
+      setSources(undefined);
+      setSourcesFailed(true);
+      return undefined;
     }
   }, [api]);
   useEffect(() => { void reloadSources(); }, [reloadSources]);
@@ -1071,8 +1083,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 提示整个被盖住,用户只看到表格变了却没有任何说明。所以导入这一路把同一句话
    * 交给弹层(见 `importNotice`),导出的 toast 仍保留给弹层之外的场景。
    */
-  const announceImport = (message: string): void => {
+  const announceImport = (message: string, retryable = false): void => {
     setImportNotice(message);
+    setImportRetryable(retryable);
     notify(message);
   };
 
@@ -1119,19 +1132,19 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 写失败必须在这里说:设置弹层盖住了表格的状态行,只靠那一行等于用户什么都
    * 看不到,而 `add` 失败时自选一行都没变。
    */
-  const importTradingView = async (): Promise<void> => {
-    setImportNotice(undefined);
-    const text = await pickTextFile();
-    if (text === null) return;
+  const applyTradingViewText = async (
+    text: string,
+    availableSources: readonly WatchlistSourceInfo[] | undefined,
+  ): Promise<void> => {
     /*
      * 前缀只认 `/sources` 的 id/aliases。源还没读到（或一个都没注册）时不解析：
      * 先收下一批「等源到了再解释」的标的，等于把空行价格藏到导入成功之后。
      */
-    if (sources === undefined || sources.length === 0) {
-      announceImport(t('notice.importTradingViewNoSources'));
+    if (availableSources === undefined || availableSources.length === 0) {
+      announceImport(t('notice.importTradingViewNoSources'), true);
       return;
     }
-    const parsed = parseTradingViewList(text, sources);
+    const parsed = parseTradingViewList(text, availableSources);
     const unknownPrefixes = [...new Set(
       (parsed.rejected ?? [])
         .filter((one) => one.reason === 'unknown-venue')
@@ -1172,6 +1185,32 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       existing,
       skipped: parsed.skipped,
     }) + unknownNote);
+  };
+
+  const importTradingView = async (): Promise<void> => {
+    setImportNotice(undefined);
+    setImportRetryable(false);
+    const text = await pickTextFile();
+    if (text === null) return;
+    lastImportText.current = text;
+    await applyTradingViewText(text, sources);
+  };
+
+  /**
+   * 失败后的重试：先重读 `/sources`，成功了就用同一份文件再跑一次解析。
+   *
+   * 只重读源不重试导入，用户会以为按钮只是刷新了一下；重试却关闭弹层或要求重新
+   * 选文件，等于把一次可恢复失败变成两步操作。
+   */
+  const retryTradingViewImport = async (): Promise<void> => {
+    const text = lastImportText.current;
+    if (text === null) return;
+    const list = await reloadSources();
+    if (list === undefined || list.length === 0) {
+      announceImport(t('notice.importTradingViewNoSources'), true);
+      return;
+    }
+    await applyTradingViewText(text, list);
   };
 
   const reset = async (): Promise<void> => {
@@ -2485,6 +2524,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       ...(addGroupId === undefined ? {} : { groupId: addGroupId }),
       locale,
       ...(sources === undefined ? {} : { sources }),
+      sourcesFailed,
       onReloadSources: reloadSources,
       quotes: state.quotes,
       watchlistIds: new Set((document?.items ?? []).map((item) => String(item.instrumentId))),
@@ -2509,6 +2549,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       onTablePrefs: setTablePrefs,
       hasFunding,
       ...(importNotice === undefined ? {} : { importNotice }),
+      importRetryable,
+      onImportRetry: () => { void retryTradingViewImport(); },
       onImport: () => { void importDocument(); },
       onImportTradingView: () => { void importTradingView(); },
       onSetView: (next) => { void store.setView(next); },

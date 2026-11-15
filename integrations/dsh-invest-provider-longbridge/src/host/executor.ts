@@ -46,6 +46,7 @@ import {
   type LongbridgeFetch,
   type RequestSpec,
 } from './rest.ts';
+import { executionError, type ExecutionErrorCode } from './execution-error.ts';
 import { normalizeLongbridgeSymbol } from './symbol.ts';
 import { createTradeThrottle, type TradeThrottle } from './throttle.ts';
 
@@ -125,7 +126,7 @@ export function clientOrderIdOfRemark(remark: unknown): string | undefined {
  */
 export function orderIdOf(text: string): string {
   const match = /"order_id"\s*:\s*"?(\d+)"?/.exec(text);
-  if (match === null || match[1] === undefined) throw new Error('长桥下单响应里没有 order_id');
+  if (match === null || match[1] === undefined) throw executionError('venue-error', '长桥下单响应里没有 order_id');
   return match[1];
 }
 
@@ -210,6 +211,17 @@ function openOrderRowOf(row: Record<string, unknown>): Record<string, unknown> |
  * @param options - 出站面、时钟与节流。
  * @returns 执行器。
  */
+/**
+ * 长桥 HTTP 状态 → 执行面封闭码。
+ * @param status - 上游 HTTP 状态。
+ * @returns 封闭执行错误码。
+ */
+function executionCodeOfStatus(status: number): ExecutionErrorCode {
+  if (status === 401 || status === 403) return 'unauthorized';
+  if (status === 404) return 'not-covered';
+  return 'venue-error';
+}
+
 export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}): TradingExecutor {
   const now = options.now ?? (() => Date.now());
   const env = options.env ?? process.env;
@@ -219,12 +231,12 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
   const fetchFor = async (account: TradingAccount): Promise<LongbridgeFetch> => {
     if (options.fetchOf !== undefined) return await options.fetchOf(account);
     if (options.fetch !== undefined) return options.fetch;
-    throw new Error('longbridge-fetch-missing: 执行器没有出站面');
+    throw executionError('venue-error', 'longbridge-fetch-missing: 执行器没有出站面');
   };
 
   async function clientFor(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<Client> {
     const credentials = resolveCredentials(supplied, env);
-    if (credentials === undefined) throw new Error(MISSING_CREDENTIALS_MESSAGE);
+    if (credentials === undefined) throw executionError('unauthorized', MISSING_CREDENTIALS_MESSAGE);
     const fetchImpl = await fetchFor(account);
     const baseUrl = options.baseUrl ?? baseUrlOf(env);
     // testnet 在执行器里就是长桥的模拟盘(paper):SDK 的 enable_papertrading
@@ -248,10 +260,10 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
         response = await fetchImpl(signed.url, signed.init);
       } catch (error) {
         // 保留原文:核心按 network/timeout 之类的字样决定「unknown,不重发」。
-        throw new Error(`longbridge-request-failed: ${error instanceof Error ? error.message : String(error)}`);
+        throw executionError('venue-error', `longbridge-request-failed: ${error instanceof Error ? error.message : String(error)}`);
       }
       const text = await response.text();
-      if (response.status === 429) throw new Error('longbridge-rate-limited: HTTP 429');
+      if (response.status === 429) throw executionError('venue-error', 'longbridge-rate-limited: HTTP 429');
       let data: unknown;
       try {
         data = parseEnvelopeText(text);
@@ -259,7 +271,7 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
         // 网关的 401004 之类是结构化错误:保留 code,probe 才能把它归成 unauthorized。
         if (error instanceof LongbridgeApiError) throw error;
         if (response.status >= 400) {
-          throw new Error(`longbridge-http-${String(response.status)}: ${text.slice(0, 200)}`);
+          throw executionError(executionCodeOfStatus(response.status), `longbridge-http-${String(response.status)}: ${text.slice(0, 200)}`);
         }
         throw error;
       }
@@ -358,9 +370,9 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
     ): Promise<unknown> {
       const client = await clientFor(account, supplied);
       const symbol = normalizeLongbridgeSymbol(intent.instrumentId);
-      if (!Number.isFinite(intent.qty) || intent.qty <= 0) throw new Error('longbridge-order-qty-invalid');
+      if (!Number.isFinite(intent.qty) || intent.qty <= 0) throw executionError('rejected', 'longbridge-order-qty-invalid');
       const price = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
-      if (!Number.isFinite(price) || price <= 0) throw new Error('longbridge-order-price-invalid');
+      if (!Number.isFinite(price) || price <= 0) throw executionError('rejected', 'longbridge-order-price-invalid');
       const limit = intent.type === 'limit';
       const body = {
         symbol,
@@ -389,7 +401,7 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
       const message = textOf(detail?.['msg']);
 
       if (status === 'rejected') {
-        throw new Error(`longbridge-order-rejected${message === undefined ? '' : `: ${message}`}`);
+        throw executionError('rejected', `longbridge-order-rejected${message === undefined ? '' : `: ${message}`}`);
       }
       if (filledQty >= intent.qty && executedPrice !== undefined && executedPrice > 0) {
         return {
@@ -411,7 +423,7 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
          * 直接抛错会把那笔真实成交丢掉。
          */
         if ((status === 'canceled' || status === 'expired') && filledQty === 0) {
-          throw new Error(`longbridge-order-${status}${message === undefined ? '' : `: ${message}`}`);
+          throw executionError('rejected', `longbridge-order-${status}${message === undefined ? '' : `: ${message}`}`);
         }
         return {
           resting: true,
@@ -431,7 +443,7 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
         } satisfies RestingOrder;
       }
       if (status === 'canceled' || status === 'expired') {
-        throw new Error(`longbridge-order-${status}${message === undefined ? '' : `: ${message}`}`);
+        throw executionError('rejected', `longbridge-order-${status}${message === undefined ? '' : `: ${message}`}`);
       }
       if (filledQty > 0) {
         // 市价单只成交了一部分:能记的只有已成交部分;剩下的部分无法用
@@ -452,9 +464,9 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
       if (detail === undefined) {
         // 单已经提交成功,只是读不到明细。用 timeout 字样让核心记 order-unknown
         // (而不是 rejected)—— 前者不会自动重发,后者会。
-        throw new Error('longbridge-order-unknown: timeout reading order detail');
+        throw executionError('venue-error', 'longbridge-order-unknown: timeout reading order detail');
       }
-      throw new Error('longbridge-order-not-filled');
+      throw executionError('rejected', 'longbridge-order-not-filled');
     },
 
     async orderStatus(

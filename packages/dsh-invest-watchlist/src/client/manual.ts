@@ -11,7 +11,7 @@
  * @module dsh-invest-watchlist/client/manual
  */
 
-import { resolveVenuePrefix, venueMapOf, type SourceVenue } from './source-prefix.ts';
+import { indexVenues, resolveVenue, type SourceVenue } from './source-prefix.ts';
 
 /** venue 段的形状；与核心 `CUSTOM_ID` 同一套规则(这里不 import 核心的运行期代码)。 */
 const VENUE = /^[a-z][a-z0-9_-]{0,23}$/;
@@ -49,7 +49,7 @@ export function parseManualInstrument(raw: string, venues?: readonly SourceVenue
   if (ticker.includes(':')) return { ok: false, reason: 'bad-format' };
   if (!VENUE.test(venue) || !TICKER.test(ticker)) return { ok: false, reason: 'bad-format' };
 
-  const resolved = resolveVenuePrefix(venueMapOf(venues), venue);
+  const resolved = resolveVenue(indexVenues(venues), venue, ticker);
   if (resolved === undefined) return { ok: false, reason: 'unknown-venue', venue };
   return { ok: true, instrumentId: `${resolved}:${ticker}` };
 }
