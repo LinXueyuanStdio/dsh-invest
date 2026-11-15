@@ -1,9 +1,10 @@
 /**
  * 用户故事 14：标的详情的主从布局。
  *
- * 两条真实路径：
- *  · 宽面（工作台窗口，900×560）→ 右边常驻详情、分隔条可拖；
- *  · 窄面（390 视口）→ 点行开整页详情、tab 条吸在 header 下沿、可返回列表。
+ * 三条真实路径：
+ *  · 默认右侧栏（1440 视口下约 647）→ 右边就该常驻详情；
+ *  · 工作台窗口（900×560 宽面）→ 分隔条可拖，拖动后详情变宽；
+ *  · 390 视口（窄面）→ 点行开整页详情、tab 条吸在 header 下沿、可返回列表。
  */
 
 import { expect, test, type Page } from '@playwright/test';
@@ -15,14 +16,25 @@ async function addInLastSurface(page: Page, symbol: string): Promise<void> {
 }
 
 test.describe('US-14 标的详情主从布局', () => {
-  test('宽面：右栏常驻详情，分隔条拖动改变宽度', async ({ page }, testInfo) => {
+  test('默认右侧栏就够宽：右栏常驻详情', async ({ page }, testInfo) => {
+    await openWatchlist(page);
+    await resetWatchlist(page);
+    await addSymbol(page, 'BTCUSDT');
+    const pane = page.getByTestId('watchlist-detail-pane').last();
+    await expect(pane).toBeVisible({ timeout: 20_000 });
+    const detail = page.getByTestId('instrument-detail-page').last();
+    await expect(detail).toHaveAttribute('data-variant', 'split');
+    await expect(page.getByTestId('watchlist-splitter').last()).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('us14-default-sidebar.png'), fullPage: true });
+  });
+
+  test('工作台窗口：分隔条拖动改变宽度', async ({ page }, testInfo) => {
     await openWatchlist(page);
     await resetWatchlist(page);
     await surface(page).getByRole('button', { name: /更多|More/ }).click();
     await page.getByRole('menuitem', { name: /在投资工作台打开|Open in invest workbench/ }).click();
     await expect(page.getByTestId('watchlist-surface')).toHaveCount(2, { timeout: 15_000 });
 
-    // 工作台窗口是 900×560 的宽面；在它里面加两只票,详情栏就会常驻在右边。
     await addInLastSurface(page, 'BTCUSDT');
     await addInLastSurface(page, 'ETHUSDT');
 
@@ -31,7 +43,6 @@ test.describe('US-14 标的详情主从布局', () => {
     await expect(detail).toHaveAttribute('data-variant', 'split');
     const pane = page.getByTestId('watchlist-detail-pane').last();
     await expect(pane).toBeVisible();
-    await expect(page.getByTestId('watchlist-splitter').last()).toBeVisible();
     await expect(page.getByTestId('instrument-detail-search').last()).toBeVisible();
     // 详情数据读到之前不能截图;失败也会有可读说明,不会永远停在加载中。
     await expect(page.getByTestId('instrument-detail-body').last()).not.toContainText(/Loading|正在读取/, { timeout: 25_000 });
@@ -58,7 +69,7 @@ test.describe('US-14 标的详情主从布局', () => {
     await addSymbol(page, 'BTCUSDT');
     await addSymbol(page, 'ETHUSDT');
 
-    await page.getByTestId('watchlist-detail-pane').count().then((count) => expect(count).toBe(0));
+    await expect(page.getByTestId('watchlist-detail-pane')).toHaveCount(0);
     await rowOf(page, 'BTCUSDT').click();
 
     const detail = page.getByTestId('instrument-detail-page').last();
