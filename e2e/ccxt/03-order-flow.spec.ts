@@ -89,14 +89,8 @@ test.describe('CCXT 账户下单', () => {
     await expect(orders).toContainText(/No open orders|暂无挂单/i, { timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath('ccxt-order-cancelled.png'), fullPage: true });
 
-    // 对账按钮走 executor.reconcile(mock 的 fetchBalance/fetchOpenOrders)。
-    const reconcileResponse = page.waitForResponse(
-      (response) => response.url().includes('/reconcile') && response.request().method() === 'POST',
-      { timeout: 20_000 },
-    );
-    await page.getByTestId('run-reconcile').click();
-    expect((await reconcileResponse).status()).toBe(200);
-
     // 资金费没有独立的 host 路由；executor.funding 由单元测试覆盖。
+    // 对账也不再常驻在 Run 页 —— 它只在出现 state=unknown 的订单时由告警条给出入口，
+    // 造那个状态比这条故事能证明的多，executor.reconcile 留给 host 侧单测。
   });
 });

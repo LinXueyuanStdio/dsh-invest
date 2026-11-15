@@ -1723,30 +1723,26 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                 >
                   {/*
                     * 回测是只读 Run:连禁用的控制组都不画 —— 灰按钮只会让人猜「是不是坏了」。
-                    * 实盘只有两个动作:对账(普通按钮)与停止/开始交易(带图标、按状态换主题)。
+                    * 实盘只剩停止/开始交易(带图标、按状态换主题);对账不再是一个常驻按钮,
+                    * 只在出现 unknown 订单时由页面顶部那条告警给出入口。
                     */}
-                  {isBacktest ? undefined : (
-                    <>
-                      <button type="button" data-testid="run-reconcile" disabled={busy} onClick={() => { void perform(async () => { const result = await client!.reconcileRun(run.id); if (!result.ok) throw new Error(result.message ?? t('trading.reconcile.failed')); }, 'trading.reconcile.done'); }}>{t('trading.reconcile')}</button>
-                      {run.status === 'running' ? (
-                        <button type="button" data-testid="run-stop" data-action="stop" className="dsh-invest-run-stop" disabled={busy} onClick={() => { void perform(() => client!.stopRun(run.id), 'trading.run.stop'); }}>
-                          <Square size={11} fill="currentColor" aria-hidden="true" />{t('trading.run.stop')}
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          data-testid="run-start"
-                          data-action="start"
-                          className="dsh-invest-run-start"
-                          disabled={busy || run.status === 'stopped'}
-                          title={run.status === 'stopped' ? t('trading.run.stoppedNoRestart') : undefined}
-                          onClick={doStart}
-                        >
-                          <Play size={11} fill="currentColor" aria-hidden="true" />{t('trading.run.startTrading')}
-                        </button>
-                      )}
-                    </>
-                  )}
+                  {isBacktest ? undefined : (run.status === 'running' ? (
+                    <button type="button" data-testid="run-stop" data-action="stop" className="dsh-invest-run-stop" disabled={busy} onClick={() => { void perform(() => client!.stopRun(run.id), 'trading.run.stop'); }}>
+                      <Square size={11} fill="currentColor" aria-hidden="true" />{t('trading.run.stop')}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      data-testid="run-start"
+                      data-action="start"
+                      className="dsh-invest-run-start"
+                      disabled={busy || run.status === 'stopped'}
+                      title={run.status === 'stopped' ? t('trading.run.stoppedNoRestart') : undefined}
+                      onClick={doStart}
+                    >
+                      <Play size={11} fill="currentColor" aria-hidden="true" />{t('trading.run.startTrading')}
+                    </button>
+                  ))}
                 </RunContext>
               </div>
               {runAccounts.length > 1 ? (

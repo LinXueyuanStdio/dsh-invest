@@ -46,7 +46,7 @@ export interface RunContextProps {
   /** Agent 会话连接状态;不传就不画那一枚事实。 */
   readonly agent?: RunAgentLink;
   /**
-   * 控制组(对账 / 停止或开始交易)画在身份卡**内部**的右侧。
+   * 控制组(停止或开始交易)画在身份卡**内部**的右侧。
    *
    * 放这里而不是 Header:这些动作属于「这条 Run 的当前状态」,和名称/时间/事实是
    * 同一张卡片的内容;页面只负责按钮的 disabled 与回调。

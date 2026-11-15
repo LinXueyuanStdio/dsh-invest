@@ -180,11 +180,13 @@ describe('RunWorkspace', () => {
     expect(view.text()).toContain('trading.trigger.fired');
     await clickTab(view, 'run-tab-trades');
     expect(view.text()).toContain('c1');
-    // 控制组只有停止;暂停/熔断/对账已经删掉。运行中不画 Start。
+    // 控制组只有停止;暂停/熔断/对账都已经删掉。运行中不画 Start。
     expect(view.query('[data-testid="run-stop"]')).not.toBeNull();
     expect(view.query('[data-testid="run-start"]')).toBeNull();
     expect(view.query('[data-testid="run-pause"]')).toBeNull();
     expect(view.query('[data-testid="run-kill"]')).toBeNull();
+    // 对账不再是常驻按钮:它只在 unknown 订单那条告警里出现。
+    expect(view.query('[data-testid="run-reconcile"]')).toBeNull();
     await flush(() => { (view.query('[data-testid="run-stop"]') as HTMLButtonElement).click(); });
     expect(toastText()).toContain('trading.run.stop');
     const created = mount(<RunWorkspace t={t} api={api({ async readState() { return { accounts: { revision: 1, items: [] }, strategies: { revision: 1, items: [] }, runs: [{ ...run, status: 'created' }] } as never; } })} runId="r1" />);
@@ -1245,7 +1247,7 @@ describe('RunWorkspace', () => {
     await flush(() => {});
     const stop = view.query('[data-testid="run-stop"]') as HTMLButtonElement;
     expect(stop.className).toContain('dsh-invest-run-stop');
-    // 停止带图标;对账不带(普通按钮)。
+    // 停止带图标。
     expect(stop.querySelector('svg')).not.toBeNull();
     expect(view.query('[data-testid="run-pause"]')).toBeNull();
     expect(view.query('[data-testid="run-kill"]')).toBeNull();

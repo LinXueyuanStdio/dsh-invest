@@ -4995,8 +4995,8 @@ const CSS = `
 }
 
 /*
- * 停止/开始是这张卡里**唯一**的破坏性/恢复性动作:它比旁边的对账大一号,并且
- * 常驻主题色 —— 红色不是「已经出事了」,它本身就是那个动作。
+ * 停止/开始是这张卡里**唯一**的动作:它比普通按钮大一号,并且常驻主题色 ——
+ * 红色不是「已经出事了」,它本身就是那个动作。
  */
 .dsh-invest-run-controls .dsh-invest-run-stop,
 .dsh-invest-run-controls .dsh-invest-run-start {
