@@ -6,6 +6,7 @@
 
 ```
 dsh-invest                 内核(路由 / 数据服务面 / 窗口管理器 / 图表 / 工作台)
+├─ dsh-invest-home                        首页(头像/搜索/消息 + 可注入 tablist)
 ├─ dsh-invest-watchlist                   自选主表(右栏 tab + 工作台窗口)
 ├─ dsh-invest-asset                       资产页(账户/策略组合的持仓、敞口与盈亏)
 ├─ dsh-invest-pine                        Pine 指标引擎(PineTS / Vela,AGPL-3.0-only)
@@ -22,7 +23,7 @@ dsh-invest                 内核(路由 / 数据服务面 / 窗口管理器 / �
 └─ dsh-invest-provider-longbridge        长桥(行情 + 交易执行器)
 ```
 
-装它**等价于**把这十五个包逐个装上 —— 不是另写一套实现,也不是把它们编译进一个文件。
+装它**等价于**把这十六个包逐个装上 —— 不是另写一套实现,也不是把它们编译进一个文件。
 每个源仍然是它自己那个包:可以单独安装、单独卸载、单独发版。
 
 Pine 是 AGPL-3.0-only,与 MIT 的其余包**分开分发**;装 workbench 等于把它一并带进 profile。

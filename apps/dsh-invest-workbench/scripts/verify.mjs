@@ -204,7 +204,17 @@ const bundling = [...found.entries()]
   .filter(([name, { manifest }]) => name !== 'dsh-invest-workbench'
     && typeof manifest.dsh?.bundle?.patch === 'string')
   .map(([name]) => name);
-const notPacked = bundling.filter((name) => !deps.includes(name));
+/*
+ * 明示不进开箱装的插件:每一条都要写理由,而且要在这里写(不是藏在别处)。
+ *
+ *  · dsh-invest-provider-viben:它只对用户自己的 Viben 部署有意义(默认基址是本地
+ *    3000 端口)。开箱装里没有那个部署时,注入的四个 tab 全是网络错误 —— 比不装更糟。
+ *    需要它的人单独装,首页会自己发现(空态里也写了这一步)。
+ */
+const NOT_IN_BUNDLE = new Map([
+  ['dsh-invest-provider-viben', '只对用户自己的 Viben 部署有意义;单独安装,不默认开箱'],
+]);
+const notPacked = bundling.filter((name) => !deps.includes(name) && !NOT_IN_BUNDLE.has(name));
 check(
   notPacked.length === 0,
   '工作区里每个插件包(声明了 dsh.bundle)都在开箱装里',

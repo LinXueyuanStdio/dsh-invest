@@ -40,6 +40,10 @@ const SSE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-sse');
 const SZSE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-szse');
 const PLUGIN_DIR = join(ROOT, 'packages', 'dsh-invest-watchlist');
 const ASSET_DIR = join(ROOT, 'packages', 'dsh-invest-asset');
+// 首页与 Viben:首页默认进开箱装,但它的内容全部来自 provider;e2e 两个都装,
+// 上游用 `e2e/fixtures/mock-viben.mjs`(登录 / 动态 / 榜单都是真的 HTTP)。
+const HOME_DIR = join(ROOT, 'packages', 'dsh-invest-home');
+const VIBEN_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-viben');
 
 /**
  * 给子进程准备一个 `pnpm`，让它用**启动本脚本的那个**。
@@ -266,6 +270,19 @@ async function main() {
   // 子进程（dsh → 它内部的 pnpm）用仓库钉的那个 pnpm，见 pinnedPnpmDir。
   const pnpmDir = await pinnedPnpmDir(home);
 
+  /*
+   * Viben 上游:默认起本地替身(真实 HTTP,但是固定的演示数据);想打真实部署时
+   * 用 `DSH_E2E_VIBEN_BASE_URL` 覆盖,替身就不启动。
+   */
+  let viben;
+  const externalViben = process.env.DSH_E2E_VIBEN_BASE_URL;
+  if (externalViben === undefined || externalViben === '') {
+    const { startMockViben } = await import('../e2e/fixtures/mock-viben.mjs');
+    viben = await startMockViben();
+    process.env.DSH_E2E_VIBEN_BASE_URL = viben.url;
+    console.info(`[e2e] mock Viben: ${viben.url}(登录 ${'demo@viben.test'} / viben)`);
+  }
+
   let dsh;
   let exitCode = 1;
   try {
@@ -303,6 +320,8 @@ async function main() {
       ...(pnpmDir === undefined ? {} : { PATH: `${pnpmDir}:${process.env.PATH ?? ''}` }),
     };
     runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-asset'], { env });
+    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-viben'], { env });
+    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-home'], { env });
     runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-watchlist'], { env });
     runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-tencent-finance'], { env });
     runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-binance'], { env });
@@ -341,10 +360,20 @@ async function main() {
     run('dsh', ['plugin', '--profile', 'web', 'add', PLUGIN_DIR], { env });
     // 资产页:只读核心的组合派生视图,不依赖任何数据源/凭据。
     run('dsh', ['plugin', '--profile', 'web', 'add', ASSET_DIR], { env });
+    // 首页:默认落点;本身没有数据,内容是下游注入的 tab。
+    run('dsh', ['plugin', '--profile', 'web', 'add', HOME_DIR], { env });
+    // Viben:注入登录协议与四个 tab;`baseUrl` 在下面的 profile patch 里指向替身。
+    run('dsh', ['plugin', '--profile', 'web', 'add', VIBEN_DIR], { env });
     // 覆盖 workspace-controller 的默认 Documents 位置；patch 替换整行 config。
+    const patchRows = [
+      `- id: workspace-controller\n  config:\n    documentsDirectory: ${JSON.stringify(documents)}\n    documentsLookupTimeoutMs: 10000`,
+      ...(process.env.DSH_E2E_VIBEN_BASE_URL === undefined || process.env.DSH_E2E_VIBEN_BASE_URL === ''
+        ? []
+        : [`- id: dsh-invest-provider-viben\n  config:\n    baseUrl: ${JSON.stringify(process.env.DSH_E2E_VIBEN_BASE_URL)}`]),
+    ];
     await writeFile(
       join(home, 'profiles', 'web', 'cordis.patch.yml'),
-      `- id: workspace-controller\n  config:\n    documentsDirectory: ${JSON.stringify(documents)}\n    documentsLookupTimeoutMs: 10000\n`,
+      `${patchRows.join('\n')}\n`,
       'utf8',
     );
 
@@ -397,6 +426,7 @@ async function main() {
   } finally {
     await stopChild(dsh?.child);
     await scripted?.close();
+    await viben?.close();
     if (process.env.DSH_E2E_KEEP === '1') {
       console.log(`[e2e] 保留现场: home=${home} workspace=${workspace}`);
     } else {

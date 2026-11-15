@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-workbench",
-  "description": "DSH 组合包:一次装好投资核心、自选、Pine 指标引擎与十一个内置数据源(腾讯、东财、上交所、深交所、FMP、Binance、CCXT、长桥,外加 CoinDesk / The Block 资讯与 CoinGecko 资料) | DSH bundle: the invest core, watchlist, Pine indicator engines and all eleven built-in data sources in one install.",
+  "description": "DSH 组合包:一次装好投资核心、首页、自选、Pine 指标引擎与十一个内置数据源(腾讯、东财、上交所、深交所、FMP、Binance、CCXT、长桥,外加 CoinDesk / The Block 资讯与 CoinGecko 资料) | DSH bundle: the invest core, watchlist, Pine indicator engines and all eleven built-in data sources in one install.",
   "version": "0.1.0",
   "icon": "icon.svg",
   "type": "module",
@@ -57,6 +57,7 @@
   "dependencies": {
     "dsh-invest": "workspace:^",
     "dsh-invest-asset": "workspace:^",
+    "dsh-invest-home": "workspace:^",
     "dsh-invest-pine": "workspace:^",
     "dsh-invest-provider-binance": "workspace:^",
     "dsh-invest-provider-ccxt": "workspace:^",
