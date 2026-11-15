@@ -20,6 +20,7 @@ import { describeError } from '../../shared/errors.ts';
 import { createRegistry, type Registry } from '../../shared/registry.ts';
 import { chartProviderRegistry } from '../chart/provider-registry.ts';
 import { chartContributionRegistry } from '../chart/contributions/registry.ts';
+import { InstrumentDetailPage } from '../components/instrument-detail-page.tsx';
 import type { InstrumentId } from '../../shared/market/ids.ts';
 import { cascadeGeometry } from './geometry.ts';
 import { createInvestNav } from './nav.ts';
@@ -68,6 +69,8 @@ export const INVEST_FEATURES = [
   'watchlist',
   /** `ctx.invest.nav`:一级页面（左侧/底部导航组）注册面。 */
   'nav',
+  /** 核心自带的标的详情页（窄屏整页 / 宽屏右栏）。 */
+  'instrumentDetail',
   /** `ctx.invest.charts`:浏览器直连 provider 与 ticker 映射。 */
   'chartProvider',
   /** `ctx.invest.chart.panel`：侧栏面板（核心代 mount）。 */
@@ -340,6 +343,7 @@ export function createInvestWorkbenchService(
     features: INVEST_FEATURES,
     watchlist,
     nav,
+    instrumentDetail: { Component: InstrumentDetailPage },
     charts: chartProviderRegistry,
     chart: chartContributionRegistry,
     registerWindowType: (descriptor) => windowTypes.register(descriptor),

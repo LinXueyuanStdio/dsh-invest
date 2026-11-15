@@ -14936,6 +14936,334 @@ const CSS = `
 .dsh-invest-provider-config-list-head { display: flex; align-items: center; gap: 7px; margin-top: 2px; font-size: 12px; font-weight: 600; }
 .dsh-invest-provider-config-connections-title { margin: 10px 0 0; font-size: 13px; }
 .dsh-invest-provider-config-connections-desc { margin: 0 0 4px; color: var(--dsw-alias-label-secondary,inherit); font-size: 11px; line-height: 1.6; }
+/*
+ * 标的详情页（窄屏整页 / 宽屏右栏）。
+ *
+ * 它是自包含的一页:header 在滚动容器外、tab 条在滚动容器内吸顶。两种落点只差
+ * 一个 variant 类,不按宽度分支渲染 —— 同一份 DOM 在窄栏里收紧,不 remount。
+ */
+.dsh-invest-instrument-detail {
+  --dsh-detail-up: #0ecb81;
+  --dsh-detail-down: #f6465d;
+  container: dsh-invest-instrument / inline-size;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary, #202020);
+  background: var(--dsw-alias-bg-base, #fff);
+  font-size: 13px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-instrument-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  min-height: 48px;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
+  background: var(--dsw-alias-bg-base, #fff);
+}
+
+.dsh-invest-instrument-icon-button,
+.dsh-invest-instrument-arrow {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  color: var(--dsw-alias-label-secondary, #606060);
+  cursor: pointer;
+}
+
+.dsh-invest-instrument-icon-button:hover,
+.dsh-invest-instrument-arrow:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.10));
+  color: var(--dsw-alias-label-primary, #202020);
+}
+
+.dsh-invest-instrument-icon-button:focus-visible,
+.dsh-invest-instrument-arrow:focus-visible,
+.dsh-invest-instrument-refresh:focus-visible,
+.dsh-invest-instrument-tab:focus-visible {
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary, #4d6bfe));
+  outline-offset: 1px;
+}
+
+.dsh-invest-instrument-arrow:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.dsh-invest-instrument-switcher {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  /* 纵向手势给页面滚动;横向手势由 pointer 处理切标的。 */
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.dsh-invest-instrument-identity {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+  text-align: center;
+}
+
+.dsh-invest-instrument-name {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary, #202020);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-instrument-meta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary, #808080);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.dsh-invest-instrument-code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dsh-invest-instrument-venue,
+.dsh-invest-instrument-position {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--dsw-alias-bg-layer-1, rgba(128, 128, 128, 0.08));
+  color: var(--dsw-alias-label-tertiary, #808080);
+  font-size: 10px;
+  line-height: 16px;
+}
+
+.dsh-invest-instrument-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.dsh-invest-instrument-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+
+.dsh-invest-instrument-scroll::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
+}
+
+.dsh-invest-instrument-quote {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 8px;
+}
+
+.dsh-invest-instrument-price {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.dsh-invest-instrument-price strong {
+  color: var(--dsw-alias-label-primary, #202020);
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.dsh-invest-instrument-price span {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.dsh-invest-instrument-price.is-up,
+.dsh-invest-instrument-price.is-up span {
+  color: var(--dsh-detail-up);
+}
+
+.dsh-invest-instrument-price.is-down,
+.dsh-invest-instrument-price.is-down span {
+  color: var(--dsh-detail-down);
+}
+
+.dsh-invest-instrument-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  gap: 4px 12px;
+  margin: 0;
+}
+
+.dsh-invest-instrument-fact {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dsh-invest-instrument-fact dt {
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary, #808080);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-instrument-fact dd {
+  margin: 0;
+  color: var(--dsw-alias-label-primary, #202020);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.dsh-invest-instrument-source {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--dsw-alias-label-tertiary, #808080);
+  font-size: 10.5px;
+}
+
+.dsh-invest-instrument-refresh {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--dsw-alias-label-tertiary, #808080);
+  cursor: pointer;
+}
+
+.dsh-invest-instrument-refresh:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.10));
+  color: var(--dsw-alias-label-primary, #202020);
+}
+
+/*
+ * tab 条吸在 header 下沿:它在滚动容器里,header 在容器外,top: 0 就是 header
+ * 的下沿。背板必须不透明,否则下面的正文会从 tab 缝里透出来。
+ */
+.dsh-invest-instrument-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
+  background: var(--dsw-alias-bg-base, #fff);
+}
+
+.dsh-invest-instrument-tab {
+  all: unset;
+  box-sizing: border-box;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px 8px;
+  border-bottom: 2px solid transparent;
+  color: var(--dsw-alias-label-secondary, #606060);
+  font-size: 13px;
+  text-align: center;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dsh-invest-instrument-tab:hover {
+  color: var(--dsw-alias-label-primary, #202020);
+}
+
+.dsh-invest-instrument-tab[aria-selected='true'] {
+  border-bottom-color: var(--dsw-alias-brand-primary, #4d6bfe);
+  color: var(--dsw-alias-label-primary, #202020);
+  font-weight: 600;
+}
+
+.dsh-invest-instrument-body {
+  padding: 10px 12px 20px;
+}
+
+.dsh-invest-instrument-body .dsh-invest-detail-state {
+  padding: 18px 4px;
+}
+
+.dsh-invest-instrument-hint {
+  padding: 6px 0;
+  color: var(--dsw-alias-label-tertiary, #808080);
+  font-size: 11px;
+}
+
+/*
+ * 窄栏(手机整页,或分栏被拖得很窄):价格与统计各占一行,名字允许更小。
+ * 只改这个页面内部的关系,不动外层宽度。
+ */
+@container dsh-invest-instrument (max-width: 460px) {
+  .dsh-invest-instrument-quote {
+    padding: 8px 10px 6px;
+  }
+
+  .dsh-invest-instrument-price strong {
+    font-size: 24px;
+  }
+
+  .dsh-invest-instrument-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dsh-invest-instrument-tabs {
+    padding: 0 4px;
+  }
+
+  .dsh-invest-instrument-body {
+    padding: 8px 10px 16px;
+  }
+}
+
+/*
+ * 整页落点(手机)要吃掉底部安全区;右栏不需要 —— 它下面不是窗口底。
+ */
+.dsh-invest-instrument-detail.is-full .dsh-invest-instrument-body {
+  padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+}
+
 `;
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */

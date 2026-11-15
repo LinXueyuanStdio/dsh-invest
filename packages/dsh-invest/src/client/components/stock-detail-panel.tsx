@@ -53,7 +53,7 @@ export interface StockDetailPanelProps {
 }
 
 /** 一个 tab 的状态。 */
-interface SectionState {
+export interface DetailSectionState {
   readonly status: 'loading' | 'ready' | 'empty' | 'error';
   readonly data?: unknown;
   readonly source?: DetailSource;
@@ -89,7 +89,7 @@ function isTab(value: unknown): value is DetailSection {
 }
 
 /** 从 Vela 标的解析 venue/ticker。 */
-function parseSymbol(symbol: string | undefined): { venue: string; ticker: string } {
+export function parseDetailSymbol(symbol: string | undefined): { venue: string; ticker: string } {
   const text = typeof symbol === 'string' ? symbol : '';
   const at = text.indexOf(':');
   if (at < 0) return { venue: '', ticker: text.trim() };
@@ -99,7 +99,7 @@ function parseSymbol(symbol: string | undefined): { venue: string; ticker: strin
   };
 }
 
-function initialState(): Record<DetailSection, SectionState> {
+export function initialDetailState(): Record<DetailSection, DetailSectionState> {
   return {
     news: { status: 'loading' },
     profile: { status: 'loading' },
@@ -107,15 +107,15 @@ function initialState(): Record<DetailSection, SectionState> {
   };
 }
 
-function newsOf(state: SectionState): NewsFeed | undefined {
+function newsOf(state: DetailSectionState): NewsFeed | undefined {
   return state.data as NewsFeed | undefined;
 }
 
-function profileOf(state: SectionState): ProfileDocument | undefined {
+function profileOf(state: DetailSectionState): ProfileDocument | undefined {
   return state.data as ProfileDocument | undefined;
 }
 
-function depthOf(state: SectionState): DepthSnapshot | undefined {
+function depthOf(state: DetailSectionState): DepthSnapshot | undefined {
   return state.data as DepthSnapshot | undefined;
 }
 
@@ -167,7 +167,7 @@ function TabStrip(props: {
 
 /** 失败卡。 */
 function ErrorBody(props: {
-  readonly state: SectionState;
+  readonly state: DetailSectionState;
   readonly locale: 'zh' | 'en';
   readonly onRetry: () => void;
 }): ReactNode {
@@ -216,7 +216,7 @@ function NewsIcon(kind: 'news' | 'clock' | 'external'): ReactNode {
 
 /** 新闻列表。 */
 function NewsBody(props: {
-  readonly state: SectionState;
+  readonly state: DetailSectionState;
   readonly locale: 'zh' | 'en';
   readonly onRetry: () => void;
   readonly onMore: () => void;
@@ -409,7 +409,7 @@ function ProfileSectionView(props: {
 
 /** 简况。 */
 function ProfileBody(props: {
-  readonly state: SectionState;
+  readonly state: DetailSectionState;
   readonly locale: 'zh' | 'en';
   readonly onRetry: () => void;
 }): ReactNode {
@@ -513,7 +513,7 @@ function DepthRow(props: {
 
 /** 盘口。 */
 function DepthBody(props: {
-  readonly state: SectionState;
+  readonly state: DetailSectionState;
   readonly locale: 'zh' | 'en';
   readonly onRetry: () => void;
 }): ReactNode {
@@ -581,9 +581,9 @@ function DepthBody(props: {
 }
 
 /** 内容区。 */
-function SectionBody(props: {
+export function DetailSectionBody(props: {
   readonly tab: DetailSection;
-  readonly state: SectionState;
+  readonly state: DetailSectionState;
   readonly locale: 'zh' | 'en';
   readonly onRetry: () => void;
   readonly onMore: () => void;
@@ -602,7 +602,7 @@ export function StockDetailPanel(props: StockDetailPanelProps): ReactNode {
   const { chart, locale, api, tabStore, stream, headerSlot, visibilityRoot, openKey = 0, now = Date.now } = props;
   const [tab, setTab] = useState<DetailSection>('news');
   const [symbol, setSymbol] = useState(chart?.symbol ?? '');
-  const [states, setStates] = useState<Record<DetailSection, SectionState>>(initialState);
+  const [states, setStates] = useState<Record<DetailSection, DetailSectionState>>(initialDetailState);
   const [colors, setColors] = useState(() => resolveDetailColors(chart));
   const [source, setSource] = useState<DetailSource | undefined>(undefined);
   const [updated, setUpdated] = useState<number | undefined>(undefined);
@@ -622,7 +622,7 @@ export function StockDetailPanel(props: StockDetailPanelProps): ReactNode {
   const loadRef = useRef<((section: DetailSection, quiet?: boolean) => Promise<boolean>) | undefined>(undefined);
   const flights = useRef<Partial<Record<DetailSection, AbortController | undefined>>>({});
 
-  const parsed = parseSymbol(symbol);
+  const parsed = parseDetailSymbol(symbol);
   const key = `${parsed.venue}:${parsed.ticker}`;
 
   // 持久化 tab：只读一次。
@@ -644,7 +644,7 @@ export function StockDetailPanel(props: StockDetailPanelProps): ReactNode {
       symbolRef.current = next;
       setSymbol(next);
       if (!changed) return;
-      setStates(initialState());
+      setStates(initialDetailState());
       setSource(undefined);
       setUpdated(undefined);
       setName(undefined);
@@ -896,7 +896,7 @@ export function StockDetailPanel(props: StockDetailPanelProps): ReactNode {
     id: `dsh-invest-detail-panel-${tab}`,
     role: 'tabpanel',
     'aria-labelledby': `dsh-invest-detail-tab-${tab}`,
-  }, SectionBody({ tab, state: current, locale, onRetry: retry, onMore: () => { void loadMore(); } })),
+  }, DetailSectionBody({ tab, state: current, locale, onRetry: retry, onMore: () => { void loadMore(); } })),
   headerSlot === undefined ? null : createPortal(
     createElement(TabStrip, { locale, tab, onSelect: select }),
     headerSlot,

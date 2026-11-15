@@ -3102,6 +3102,99 @@ const CSS = `
   font-size: 11px;
 }
 
+/*
+ * 宽屏主从布局:左边自选、右边标的详情,中间一条可拖的分隔条。
+ *
+ * 分隔条自己 10px 宽、里面画 2px 的线 —— 抓得住但看起来仍是一条线。它不在
+ * 面板根上做 container-type:拖拽要读内容区的 rect,而根已经是查询容器。
+ */
+.dsh-invest-watchlist-content.is-split {
+  gap: 0;
+}
+
+.dsh-invest-watchlist-main.is-split {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.dsh-invest-watchlist-splitter {
+  all: unset;
+  box-sizing: border-box;
+  position: relative;
+  flex: none;
+  width: 10px;
+  align-self: stretch;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.dsh-invest-watchlist-splitter::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--wl-border);
+  transition: background 120ms ease;
+}
+
+.dsh-invest-watchlist-splitter:hover::after,
+.dsh-invest-watchlist-splitter:focus-visible::after,
+.dsh-invest-watchlist-splitter.is-dragging::after {
+  background: var(--wl-accent);
+}
+
+.dsh-invest-watchlist-splitter:focus-visible {
+  outline: 2px solid var(--wl-accent);
+  outline-offset: -2px;
+}
+
+.dsh-invest-watchlist-detail-pane {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-left: 1px solid var(--wl-border);
+}
+
+.dsh-invest-watchlist-detail-pane > * {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.dsh-invest-watchlist-detail-empty {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  color: var(--wl-text-mute);
+  font-size: 12px;
+  text-align: center;
+}
+
+/*
+ * 窄屏:点一行后详情占满整个自选面。外层仍是一个 flex 列,详情页自己吃满高度,
+ * 底部导航由核心的页面壳留在外面 —— 这里不画第二条导航。
+ */
+.dsh-invest-watchlist-detail-full {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.dsh-invest-watchlist-detail-full > * {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
 `;
 
 /** 注入过的标记(id 保证只注入一次)。 */
