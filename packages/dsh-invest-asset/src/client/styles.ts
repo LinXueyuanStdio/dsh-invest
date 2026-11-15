@@ -97,9 +97,11 @@ export const ASSET_CSS = `
   cursor: pointer;
 }
 
-.dsh-invest-asset-icon-button:hover:not(:disabled) {
-  color: var(--asset-text);
-  background: var(--asset-hover);
+@media (hover: hover) {
+  .dsh-invest-asset-icon-button:hover:not(:disabled) {
+    color: var(--asset-text);
+    background: var(--asset-hover);
+  }
 }
 
 .dsh-invest-asset-icon-button:disabled {
@@ -141,6 +143,7 @@ export const ASSET_CSS = `
 .dsh-invest-asset-banner-hint {
   margin-top: 2px;
   color: var(--asset-muted);
+  overflow-wrap: anywhere;
 }
 
 .dsh-invest-asset-inline-button {
@@ -154,8 +157,10 @@ export const ASSET_CSS = `
   font-size: 12px;
 }
 
-.dsh-invest-asset-inline-button:hover {
-  background: var(--asset-hover);
+@media (hover: hover) {
+  .dsh-invest-asset-inline-button:hover {
+    background: var(--asset-hover);
+  }
 }
 
 .dsh-invest-asset-failures {
@@ -178,11 +183,14 @@ export const ASSET_CSS = `
   gap: 8px;
   min-width: 0;
   padding: 1px 0;
+  overflow-wrap: anywhere;
 }
 
 .dsh-invest-asset-failure-id {
   flex: none;
+  max-width: 45%;
   color: var(--asset-muted);
+  overflow-wrap: anywhere;
   font-family: var(--dsw-alias-font-mono, ui-monospace, SFMono-Regular, monospace);
 }
 
@@ -246,8 +254,10 @@ export const ASSET_CSS = `
   font-size: 12px;
 }
 
-.dsh-invest-asset-tab:hover {
-  background: var(--asset-hover);
+@media (hover: hover) {
+  .dsh-invest-asset-tab:hover {
+    background: var(--asset-hover);
+  }
 }
 
 .dsh-invest-asset-tab[aria-selected='true'] {
@@ -322,8 +332,10 @@ export const ASSET_CSS = `
   text-align: left;
 }
 
-.dsh-invest-asset-card:hover {
-  background: var(--asset-hover);
+@media (hover: hover) {
+  .dsh-invest-asset-card:hover {
+    background: var(--asset-hover);
+  }
 }
 
 .dsh-invest-asset-card[aria-selected='true'] {
@@ -400,8 +412,8 @@ export const ASSET_CSS = `
 }
 
 .dsh-invest-asset-detail-title {
-  flex: 1 1 180px;
-  min-width: 0;
+  flex: 0 1 auto;
+  min-width: 180px;
 }
 
 .dsh-invest-asset-detail-label {
@@ -493,8 +505,10 @@ export const ASSET_CSS = `
   border-bottom: 0;
 }
 
-.dsh-invest-asset-table tbody tr:hover {
-  background: var(--asset-hover);
+@media (hover: hover) {
+  .dsh-invest-asset-table tbody tr:hover {
+    background: var(--asset-hover);
+  }
 }
 
 .dsh-invest-asset-num {
@@ -607,6 +621,44 @@ export const ASSET_CSS = `
   font-size: 16px;
 }
 
+@media (pointer: coarse) {
+  .dsh-invest-asset-icon-button {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+  }
+
+  .dsh-invest-asset-tab {
+    min-height: 40px;
+    padding: 6px 12px;
+    font-size: 13px;
+  }
+
+  .dsh-invest-asset-inline-button {
+    min-height: 40px;
+    padding: 8px 12px;
+    font-size: 13px;
+  }
+
+  .dsh-invest-asset-card {
+    min-height: 44px;
+  }
+
+  .dsh-invest-asset-check {
+    min-height: 40px;
+  }
+
+  /*
+   * iOS Safari 聚焦小于 16px 的文本框会放大整页，而且没有 JS 能还原。
+   * 只放大文本类控件；checkbox 的触控面积由它所在的 label 承担。
+   */
+  .dsh-invest-asset-check input:not([type='checkbox']),
+  .dsh-invest-asset-check select {
+    min-height: 40px;
+    font-size: 16px;
+  }
+}
+
 @container (max-width: 720px) {
   .dsh-invest-asset-layout {
     grid-template-columns: minmax(0, 1fr);
@@ -620,6 +672,20 @@ export const ASSET_CSS = `
     flex-direction: column;
   }
 
+  /*
+   * 列方向下 flex-basis 是高度：不覆写会让标题拿到 180px 的空白。
+   */
+  .dsh-invest-asset-detail-title {
+    flex: 0 0 auto;
+    min-width: 0;
+  }
+
+  .dsh-invest-asset-detail-label,
+  .dsh-invest-asset-detail-id {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   .dsh-invest-asset-detail-totals {
     justify-content: flex-start;
   }
@@ -627,17 +693,40 @@ export const ASSET_CSS = `
 
 @container (max-width: 480px) {
   .dsh-invest-asset-header {
-    flex-wrap: wrap;
+    flex-direction: column;
+    align-items: stretch;
+    flex-wrap: nowrap;
+  }
+
+  .dsh-invest-asset-actions {
+    justify-content: space-between;
+  }
+
+  .dsh-invest-asset-updated {
+    white-space: normal;
   }
 
   .dsh-invest-asset-kpi-value {
     font-size: 16px;
   }
+
+  /*
+   * 五张汇总卡在 320/390 是两列，最后一张独占一行会留下半格空白；
+   * 让它横跨整行，读起来是「总结」而不是漏了一张。
+   */
+  .dsh-invest-asset-summary > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  .dsh-invest-asset-recon-table td {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 
 /*
- * 表格按**自己拿到的宽度**折叠列:侧栏里详情区通常只有 300–500px,而根容器
- * 可能很宽(窗口/全屏)。容器查询挂在 table-wrap 上,不靠根宽度猜。
+ * 表格按**自己拿到的宽度**折叠列或改成卡片:侧栏里详情区通常只有 300–500px,
+ * 而根容器可能很宽(窗口/全屏)。容器查询挂在 table-wrap 上,不靠根宽度猜。
  */
 @container (max-width: 680px) {
   .dsh-invest-asset-table .is-avg,
@@ -646,9 +735,74 @@ export const ASSET_CSS = `
   }
 }
 
-@container (max-width: 460px) {
-  .dsh-invest-asset-table .is-mark {
+/*
+ * 再窄就不要再压列了:一行持仓变成一张卡片，所有字段都还在，不需要横向滚动。
+ * 每个数值格用 data-label 当字段名，桌面表格里这个伪元素不显示。
+ */
+@container (max-width: 520px) {
+  .dsh-invest-asset-table {
+    min-width: 0;
+  }
+
+  .dsh-invest-asset-table thead {
     display: none;
+  }
+
+  .dsh-invest-asset-table,
+  .dsh-invest-asset-table tbody {
+    display: block;
+  }
+
+  .dsh-invest-asset-table tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 12px;
+    padding: 9px 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--asset-border) 55%, transparent);
+  }
+
+  .dsh-invest-asset-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .dsh-invest-asset-table td,
+  .dsh-invest-asset-table td.dsh-invest-asset-num,
+  .dsh-invest-asset-table td.is-avg,
+  .dsh-invest-asset-table td.is-mark,
+  .dsh-invest-asset-table td.is-weight {
+    display: block;
+    padding: 0;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+  }
+
+  .dsh-invest-asset-table td::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--asset-muted);
+    font-size: 10px;
+    line-height: 1.3;
+  }
+
+  .dsh-invest-asset-table td:first-child {
+    grid-column: 1 / -1;
+    padding-bottom: 2px;
+  }
+
+  .dsh-invest-asset-table td:first-child::before {
+    content: none;
+  }
+
+  .dsh-invest-asset-table td.dsh-invest-asset-empty-row {
+    display: block;
+    grid-column: 1 / -1;
+    padding: 10px 0;
+    text-align: center;
+  }
+
+  .dsh-invest-asset-table td.dsh-invest-asset-empty-row::before {
+    content: none;
   }
 }
 `;

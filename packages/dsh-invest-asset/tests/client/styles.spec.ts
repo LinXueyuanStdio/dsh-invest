@@ -24,9 +24,25 @@ describe('样式表', () => {
     expect(errors).toEqual([]);
   });
 
-  it('不用视口 media query(容器查询而不是视口)', () => {
-    expect(ASSET_CSS).not.toContain('@media');
+  it('不用视口宽度 media query;只允许 pointer / hover 能力查询', () => {
+    expect(ASSET_CSS).not.toMatch(/@media[^{]*\((?:min-|max-)?width\s*:/);
     expect(ASSET_CSS).toContain('@container');
+    expect(ASSET_CSS).toContain('@media (pointer: coarse)');
+    expect(ASSET_CSS).toContain('@media (hover: hover)');
+  });
+
+  it('触屏上限:输入 16px、触控目标 40px', () => {
+    const coarse = ASSET_CSS.slice(ASSET_CSS.indexOf('@media (pointer: coarse)'));
+    expect(coarse).toContain('font-size: 16px');
+    expect(coarse).toContain('min-height: 40px');
+    expect(coarse).toContain('width: 40px');
+  });
+
+  it('窄表格改成卡片:藏表头、用 data-label 当字段名', () => {
+    const card = ASSET_CSS.slice(ASSET_CSS.indexOf('@container (max-width: 520px)'));
+    expect(card).toContain('display: none');
+    expect(card).toContain('grid-template-columns: 1fr 1fr');
+    expect(card).toContain('content: attr(data-label)');
   });
 
   it('主题令牌都带 fallback', () => {

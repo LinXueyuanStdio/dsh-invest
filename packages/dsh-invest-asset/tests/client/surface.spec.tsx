@@ -78,6 +78,10 @@ describe('加载与汇总', () => {
     expect(view.queryAll('.dsh-invest-asset-card')).toHaveLength(1);
     expect(view.queryAll('.dsh-invest-asset-position')).toHaveLength(2);
     expect(view.text()).toContain('ETH/USDT');
+    // 窄屏卡片模式用 data-label 显示字段名;桌面表格里它不显示。
+    const first = view.query('.dsh-invest-asset-position');
+    expect(first?.querySelector('td[data-label="Qty"]')?.textContent).toContain('0.1');
+    expect(first?.querySelector('td[data-label="Unrealized"]')).not.toBeNull();
   });
 
   it('对账差额只画有差额的行', async () => {

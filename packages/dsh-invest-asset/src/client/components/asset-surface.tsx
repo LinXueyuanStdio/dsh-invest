@@ -230,12 +230,12 @@ function PositionsTable(props: {
           createElement('td', null,
             createElement('span', { className: 'dsh-invest-asset-symbol' }, row.instrumentId),
             createElement('span', { className: `dsh-invest-asset-side is-${row.side}` }, sideOf(row, t))),
-          createElement('td', { className: 'dsh-invest-asset-num' }, formatQty(row.qty)),
-          createElement('td', { className: 'dsh-invest-asset-num is-avg' }, formatPrice(row.avgPrice)),
-          createElement('td', { className: 'dsh-invest-asset-num is-mark' }, formatPrice(row.markPrice)),
-          createElement('td', { className: 'dsh-invest-asset-num' }, formatMoney(row.notional)),
-          createElement('td', { className: 'dsh-invest-asset-num is-weight' }, formatWeight(row.weight)),
-          createElement('td', { className: `dsh-invest-asset-num ${toneClass(row.unrealizedPnl)}` },
+          createElement('td', { className: 'dsh-invest-asset-num', 'data-label': t('asset.col.qty') }, formatQty(row.qty)),
+          createElement('td', { className: 'dsh-invest-asset-num is-avg', 'data-label': t('asset.col.avgPrice') }, formatPrice(row.avgPrice)),
+          createElement('td', { className: 'dsh-invest-asset-num is-mark', 'data-label': t('asset.col.markPrice') }, formatPrice(row.markPrice)),
+          createElement('td', { className: 'dsh-invest-asset-num', 'data-label': t('asset.col.notional') }, formatMoney(row.notional)),
+          createElement('td', { className: 'dsh-invest-asset-num is-weight', 'data-label': t('asset.col.weight') }, formatWeight(row.weight)),
+          createElement('td', { className: `dsh-invest-asset-num ${toneClass(row.unrealizedPnl)}`, 'data-label': t('asset.col.unrealized') },
             formatSignedMoney(row.unrealizedPnl),
             row.pnlPct === undefined ? null : createElement('span', { className: 'dsh-invest-asset-section-meta' }, ` ${formatPct(row.pnlPct)}`)))))));
 }
