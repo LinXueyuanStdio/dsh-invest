@@ -41,7 +41,7 @@ import { TradingWorkspacePage } from './components/trading-workspace-page.tsx';
 import { InvestTab } from './components/invest-tab.tsx';
 import { makeSettingsCard } from './components/settings-card.tsx';
 import { SessionApprovalDialog } from './components/session-approval-dialog.tsx';
-import { NAMESPACE, TAB_ID } from './constants.ts';
+import { NAMESPACE, PANEL_ID, PANEL_ORDER, TAB_ID } from './constants.ts';
 import type { FrameScheduler } from './frame-batch.ts';
 import { DICT_EN, DICT_ZH, type Translate } from './i18n.ts';
 import { createInvestWorkbenchService } from './invest/service.ts';
@@ -53,11 +53,11 @@ import { WindowLayer } from './invest/window-layer.tsx';
 import { createLocaleSource, type LocaleSource } from './locale-source.ts';
 import { setRequestLocale } from './session.ts';
 import { configFormsFaceOf, entrySeated, localeFaceOf, slotsOf } from './services.ts';
-import { createInvestSettings } from './settings.ts';
-import { mountShell } from './shell.ts';
+import { createInvestSettings, type InvestSettingsStore } from './settings.ts';
+import { getShell, mountShell } from './shell.ts';
 import { setUiWorkspace, type UiWorkspaceFace } from './navigation.ts';
 import { ensureStyles } from './styles.ts';
-import type { ClientCtx, SidebarRightTabsLike, TabSessionProps } from './types.ts';
+import type { ClientCtx, SidebarRightTabsLike, SlotsLike, TabSessionProps } from './types.ts';
 import { translateWith } from './viewkit.ts';
 
 /** Cordis 插件名。 */
@@ -71,6 +71,16 @@ const BODY_SLOT = 'sidebar.right.pane.tab';
 
 /** 标题席位名。 */
 const TITLE_SLOT = 'sidebar.right.pane.tab.title';
+
+/**
+ * 左侧栏全局面板的两个席位。
+ *
+ * 成对注册:宿主的 panellist 契约是「列表 id 与 `main` 的 key 逐字相同才配对」,
+ * 只有入口没有页面会让点击处的 `selectPanel` 直接 throw,只有页面没有入口则没人
+ * 能点开。两席一起挂、一起撤,所以用同一个函数管。
+ */
+const MAIN_SLOT = 'main';
+const PANELLIST_SLOT = 'sidebar.panellist';
 
 /**
  * 窗口层在 `shell.overlay` 上的席位 id。
@@ -127,6 +137,14 @@ export function apply(ctx: ClientCtx): void {
     nav: invest.nav,
   });
   ctx.effect(() => () => shell.dispose(), 'dsh-invest: shell');
+
+  /*
+   * 左侧栏入口(偏好 `pinToSidebar`,默认开)。它和右侧栏 tab 是同一块工作台的
+   * 两个席位:**面板**在左栏常驻(中列整页),**tab** 跟着会话按需打开。
+   * 偏好是 volatile 的,所以订阅着在线改 —— 用户改一下开关就该立刻出现/消失,
+   * 不必重挂插件。
+   */
+  ctx.effect(() => attachLeftPanel(ctx, slots, settings, localeSource), 'dsh-invest: left panel');
 
   /*
    * 导航组的页面落点：插件只 `register` / `show`，页面怎么进壳由这里接线。
@@ -364,6 +382,108 @@ export function apply(ctx: ClientCtx): void {
       disposeType();
     };
   });
+}
+
+/**
+ * 按偏好挂/撤左侧栏全局面板。
+ *
+ * 订阅而不是采样一次:偏好可以在设置页里在线改(`volatile`),采样会把那一刻的
+ * 选择冻到下次挂载。首次同步用 store 当前值 —— 还没读到 Host 分段时那是默认值,
+ * 也就是「默认开」:一个读不到的配置不该让入口消失。
+ * @param ctx - 客户端 context(二次挂载守卫要用账本)。
+ * @param slots - 已再证形状的席位面。
+ * @param settings - 偏好 store。
+ * @param localeSource - 语言面持有者(入口标题跟随语言)。
+ * @returns 撤掉订阅与已挂席位。
+ */
+function attachLeftPanel(
+  ctx: ClientCtx,
+  slots: SlotsLike,
+  settings: InvestSettingsStore,
+  localeSource: LocaleSource,
+): () => void {
+  let detach: (() => void) | undefined;
+  const sync = (): void => {
+    const wanted = settings.getSnapshot().pinToSidebar;
+    if (wanted === (detach !== undefined)) return;
+    if (wanted) {
+      detach = mountLeftPanel(ctx, slots, localeSource);
+      return;
+    }
+    detach?.();
+    detach = undefined;
+  };
+  const unsubscribe = settings.subscribe(sync);
+  sync();
+  return () => {
+    unsubscribe();
+    detach?.();
+    detach = undefined;
+  };
+}
+
+/**
+ * 挂上 `main` 与 `sidebar.panellist` 两席。
+ *
+ * 守卫按席位分别判:两次挂载之间可能只残留了其中一席(上一次的清理顺序不受我们
+ * 控制),补上缺的那一席比整体跳过更能自愈。两席都在账本里时原样返回。
+ * @param ctx - 客户端 context。
+ * @param slots - 席位面。
+ * @param localeSource - 语言面持有者。
+ * @returns 撤销函数。
+ */
+function mountLeftPanel(ctx: ClientCtx, slots: SlotsLike, localeSource: LocaleSource): () => void {
+  const disposers: Array<() => void> = [];
+  if (!entrySeated(ctx, MAIN_SLOT, PANEL_ID)) {
+    disposers.push(slots.inject(MAIN_SLOT, () => slots.register(
+      { name: MAIN_SLOT, key: PANEL_ID, locale: NAMESPACE },
+      () => createElement(InvestTab, {
+        localeSource,
+        surface: 'panel',
+        ...panelSession(),
+      }),
+    )));
+  }
+  if (!entrySeated(ctx, PANELLIST_SLOT, PANEL_ID)) {
+    disposers.push(slots.inject(PANELLIST_SLOT, () => slots.register(
+      {
+        name: PANELLIST_SLOT,
+        id: PANEL_ID,
+        order: PANEL_ORDER,
+        locale: NAMESPACE,
+        // thunk 才会跟随语言:宿主在语言切换后重新解析这一行。
+        label: () => translateWith(localeSource, NAMESPACE, 'tab.invest'),
+      },
+      InvestPanelIcon,
+    )));
+  }
+  console.info(`[dsh-invest] 左侧栏入口已挂上 (${PANEL_ID})`);
+  return () => {
+    while (disposers.length > 0) disposers.pop()?.();
+  };
+}
+
+/**
+ * 全局面板没有会话 prop(`main` 席位是 root 作用域),所以借**最后一次在屏的会话**:
+ * 请求头带上它,Host 就会用那个会话的 cwd 解析工作区。从没有会话在屏时就不带 ——
+ * Host 退回环境变量/cwd 并告警,与 tab 在旧宿主上的降级路径同一条。
+ * @returns 传给 {@link InvestTab} 的会话 props(可能为空)。
+ */
+function panelSession(): { sessionId?: string } {
+  const sessionId = getShell()?.lastScreenSession();
+  return sessionId === undefined ? {} : { sessionId };
+}
+
+/**
+ * 左侧栏入口的图标。
+ *
+ * 与右侧栏 tab 同一个字形({@link TrendingUp}):两个入口指向同一块工作台,
+ * 认得出它们是同一件事。尺寸由宿主给(窄栏与宽栏不同)。
+ * @param props - 宿主给的图标尺寸。
+ * @returns 图标节点。
+ */
+function InvestPanelIcon(props?: { size?: number }): ReactElement {
+  return createElement(TrendingUp, { size: props?.size ?? 16, strokeWidth: 1.8, 'aria-hidden': true });
 }
 
 /**

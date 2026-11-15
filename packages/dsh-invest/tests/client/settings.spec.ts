@@ -19,7 +19,7 @@ describe('prefsOf', () => {
   test('认全 PREF_FIELDS 里的每一个字段(与 host schema 的运行时耦合)', () => {
     // 这条断言是「两边字段名一致」的客户端一侧。改名漏改一边时,这里或
     // tests/host/config.spec.ts 会红 —— 而不是线上表现成「点了没反应」。
-    const recognisable = { panelSwitch: 'ask' } as const;
+    const recognisable = { panelSwitch: 'ask', pinToSidebar: false } as const;
     expect(Object.keys(recognisable).sort()).toEqual([...PREF_FIELDS].sort());
     expect(prefsOf(recognisable)).toEqual(recognisable);
   });
@@ -28,6 +28,11 @@ describe('prefsOf', () => {
     expect(prefsOf({ panelSwitch: 'ask' })).toEqual({ panelSwitch: 'ask' });
     expect(prefsOf({ panelSwitch: 'switch' })).toEqual({ panelSwitch: 'switch' });
     expect(prefsOf({ panelSwitch: 'maybe' })).toEqual({});
+    expect(prefsOf({ pinToSidebar: true })).toEqual({ pinToSidebar: true });
+    expect(prefsOf({ pinToSidebar: false })).toEqual({ pinToSidebar: false });
+    // 开关只认布尔:字符串 'false' 是过期/手改的值,退回默认而不是当成关闭。
+    expect(prefsOf({ pinToSidebar: 'false' })).toEqual({});
+    expect(prefsOf({ pinToSidebar: 0 })).toEqual({});
   });
 
   test('非对象一律返回空(畸形分段不该抛错)', () => {
@@ -47,17 +52,19 @@ describe('createInvestSettings', () => {
     expect(store.getSnapshot()).toEqual({ ...DEFAULT_PREFS, status: 'loading', writable: false });
   });
 
-  test('默认是 switch:不打断 agent 的链路,代价是窗口会自己跳', () => {
+  test('默认是 switch(不打断 agent 的链路),左栏入口默认固定', () => {
     expect(DEFAULT_PREFS.panelSwitch).toBe('switch');
+    expect(DEFAULT_PREFS.pinToSidebar).toBe(true);
   });
 
   test('attach 后同步宿主分段', () => {
     const store = createInvestSettings();
     const scope = new TestScope();
-    scope.accept({ panelSwitch: 'ask' });
+    scope.accept({ panelSwitch: 'ask', pinToSidebar: false });
     store.attach(scope);
     expect(store.getSnapshot()).toEqual({
       panelSwitch: 'ask',
+      pinToSidebar: false,
       status: 'ready',
       writable: true,
     });
@@ -158,6 +165,30 @@ describe('set(乐观回显与回滚)', () => {
     await settle();
     // 传输失败不留一个只存在于屏幕上的假状态。
     expect(store.getSnapshot().panelSwitch).toBe('switch');
+  });
+
+  test('开关写的是布尔值,而不是字符串', async () => {
+    const store = createInvestSettings();
+    const scope = new TestScope();
+    scope.accept({ pinToSidebar: true });
+    store.attach(scope);
+    store.set('pinToSidebar', false);
+    // 回显是布尔,写到 Host 的也是布尔 —— 写成 'false' 会被 schema 当坏值降级。
+    expect(store.getSnapshot().pinToSidebar).toBe(false);
+    expect(scope.writes).toEqual([{ field: 'pinToSidebar', value: false }]);
+    await settle();
+    expect(store.getSnapshot().pinToSidebar).toBe(false);
+  });
+
+  test('开关被拒时同样回滚', async () => {
+    const store = createInvestSettings();
+    const scope = new TestScope();
+    scope.accept({ pinToSidebar: true });
+    store.attach(scope);
+    scope.failWrites = true;
+    store.set('pinToSidebar', false);
+    await settle();
+    expect(store.getSnapshot().pinToSidebar).toBe(true);
   });
 
   test('没有绑定宿主时只做本地回显,不抛错', () => {

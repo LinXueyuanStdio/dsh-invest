@@ -119,7 +119,7 @@ check(typeof host.Config === 'function', '导出 Config(宿主据此校验 confi
 check(host.Config?.type === 'object', 'Config 是对象 schema', String(host.Config?.type));
 const configFields = host.Config?.dict ?? {};
 check(
-  JSON.stringify(Object.keys(configFields)) === JSON.stringify(['panelSwitch']),
+  JSON.stringify(Object.keys(configFields)) === JSON.stringify(['panelSwitch', 'pinToSidebar']),
   'Config 字段与客户端 SettingsField 一一对应',
   JSON.stringify(Object.keys(configFields)),
 );
@@ -422,7 +422,7 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
     JSON.stringify(Object.keys(appliedHealth ?? {})),
   );
   check(
-    JSON.stringify(appliedHealth?.prefs) === JSON.stringify({ panelSwitch: 'ask' }),
+    JSON.stringify(appliedHealth?.prefs) === JSON.stringify({ panelSwitch: 'ask', pinToSidebar: true }),
     'apply 从真 config(Volatile 引用)解析出生效偏好',
     JSON.stringify(appliedHealth?.prefs),
   );
@@ -573,7 +573,7 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
   }, host.Config({ panelSwitch: 'maybe' }));
   const badHealth = json(call(registered[0].handler, { url: '/health' }));
   check(
-    JSON.stringify(badHealth?.prefs) === JSON.stringify({ panelSwitch: 'switch' }),
+    JSON.stringify(badHealth?.prefs) === JSON.stringify({ panelSwitch: 'switch', pinToSidebar: true }),
     '过期/非法配置值降级为默认值(loose 生效)',
     JSON.stringify(badHealth?.prefs),
   );
@@ -748,7 +748,10 @@ const slots = {
 /** 每次 `ctx.inject(deps, fn)` 的调用记录,供断言「哪些服务走了延迟注入」。 */
 const injectCalls = [];
 const clientCtx = {
-  effect() {},
+  effect(fn) {
+    // 与 cordis 一致:effect 回调**要跑**。左侧栏入口这类注册就住在 effect 里。
+    fn();
+  },
   inject(deps, fn) {
     injectCalls.push([...deps]);
     const served = {
@@ -867,6 +870,48 @@ for (const key of ['dsh-invest']) {
   check(typeof title === 'function', `标题席位拿到的是组件函数(${key})`, typeof title);
   check(body !== title, `正文与标题是两个不同的组件(${key})`, `${String(body)} vs ${String(title)}`);
 }
+
+/*
+ * 左侧栏全局面板:宿主契约要求 panellist 的 `id` 与 main 的 `key` **逐字相同**
+ * (点条目 → selectPanel(id) → main 那个 key),所以配对本身就是一条可断言的机械事实。
+ * 偏好默认开,所以这两席在「没有 configForms」的精简部署里也应当在账本里。
+ */
+const PANEL_ID = 'dsh-invest';
+check(seatWithKey('main', PANEL_ID) !== undefined, '左栏全局面板的 main 席位按 key 注册', PANEL_ID);
+check(
+  seatWithKey('main', PANEL_ID)?.options.locale === 'dsh-invest',
+  'main 席位声明了字典命名空间',
+  String(seatWithKey('main', PANEL_ID)?.options.locale),
+);
+const entry = (ledger.get('sidebar.panellist') ?? []).find((one) => one.options.id === PANEL_ID);
+check(entry !== undefined, '左栏入口注册在 sidebar.panellist 上', PANEL_ID);
+check(
+  typeof entry?.options.label === 'function' && typeof entry.options.label() === 'string' && entry.options.label().length > 0,
+  '左栏入口的标题是 thunk(跟随语言),且回退字典里有文案',
+  String(entry?.options.label?.()),
+);
+let entryIcon = null;
+try {
+  entryIcon = entry?.component?.({ size: 16, active: false });
+} catch (error) {
+  entryIcon = error;
+}
+check(
+  typeof entryIcon?.type === 'object' || typeof entryIcon?.type === 'function',
+  '左栏入口图标返回图标组件',
+  String(entryIcon?.type ?? entryIcon),
+);
+// 二次挂载不得让入口变成两份(否则左栏出现两行「投资」,点哪一行都像没反应)。
+check(
+  (ledger.get('sidebar.panellist') ?? []).filter((one) => one.options.id === PANEL_ID).length === 1,
+  '左栏入口只有一份(二次挂载守卫)',
+  String((ledger.get('sidebar.panellist') ?? []).filter((one) => one.options.id === PANEL_ID).length),
+);
+check(
+  (ledger.get('main') ?? []).filter((one) => one.options.key === PANEL_ID).length === 1,
+  '全局面板只有一份(二次挂载守卫)',
+  String((ledger.get('main') ?? []).filter((one) => one.options.key === PANEL_ID).length),
+);
 
 
 // ---------- 跨包产物与清单 ----------

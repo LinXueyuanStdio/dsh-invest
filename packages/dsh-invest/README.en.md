@@ -50,7 +50,7 @@ one stage, and nothing from the merged stages was dropped.
 | Right-sidebar tab + static interface | ✅ |
 | Stage model (shared by the route and the interface) | ✅ |
 | Chinese / English UI (follows the DSH language setting) | ✅ |
-| Preferences on the Plugins page (what a background session may do to the panel) | ✅ |
+| Preferences on the Plugins page (what a background session may do, whether to pin to the left sidebar) | ✅ |
 | Quotes / positions / trade records | ❌ not wired up |
 | Persistence / credentials / external commands | ❌ deliberately out of scope (the preview touches no user data) |
 
@@ -118,9 +118,8 @@ Switching language re-renders the panel immediately — no page refresh.
 
 | Preference | Effect |
 |---|---|
-| Artifacts | Whether each stage lists what it must produce |
-| Common mistakes | Whether each stage lists what it most often gets wrong |
-| Density | Comfortable / compact (compact tightens spacing so more stages fit) |
+| When a background session wants the panel | `Switch` (the window moves to the requesting session) or `Ask me` (it stops and waits for approval) |
+| Pin to the left sidebar | On by default: the left sidebar keeps an Invest entry that opens the workbench as a full page (DSH's native `sidebar.panellist` + `main` seats). The right-sidebar Invest tab is unchanged |
 
 Preferences are **host-persisted** (not a private store of this plugin), so they follow
 you across browsers. On a read-only connection the controls are disabled with an

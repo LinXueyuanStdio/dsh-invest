@@ -62,6 +62,14 @@ export interface InvestTabProps extends TabSessionProps {
    * 的入参同形。
    */
   page?: ComponentType<{ t: Translate; locale?: LocaleId }>;
+  /**
+   * 画在哪个席位:`tab` = 右侧栏 tab(默认);`panel` = 左侧栏入口的整页全局面板。
+   *
+   * 两者只差两处:全局面板没有会话 prop(它借「最后在屏的会话」,见
+   * `shell.lastScreenSession`),并且页面间导航只切路径、不去开右侧栏 tab ——
+   * 那一刻主列是面板自己,右侧栏没有会话面。
+   */
+  surface?: 'tab' | 'panel';
 }
 
 /** 非空字符串收窄:空串/非字符串一律视为「没有」。 */
@@ -146,6 +154,7 @@ export function InvestTab({
   sessionId,
   useSession,
   useSessions,
+  surface = 'tab',
 }: InvestTabProps): ReactElement {
   /*
    * 会话 id 在**渲染期**写进持有者,不能等 useEffect:子组件的 effect(图表页读
@@ -192,6 +201,25 @@ export function InvestTab({
   const bound = { sessionId: currentSessionId, workspace };
   shell?.bindSession(bound);
   /*
+   * 渲染期绑定之后**再绑一次**,因为两个席位会在同一个提交里交接:左侧栏全局面板
+   * 顶掉会话时 tab 正文卸载、反向时全局面板卸载。卸载方的 `releaseSession` 在
+   * 提交阶段跑,晚于接手方渲染期的 `bindSession` —— 不补这一次,刚绑上的身份会
+   * 被别人的清理带走(表现是面板开着,但 ready 帧里没有会话)。值没变时是 no-op。
+   */
+  useEffect(() => {
+    if (shell === undefined) return;
+    shell.bindSession({ sessionId: currentSessionId, workspace });
+  }, [shell, currentSessionId, workspace]);
+  /*
+   * 全局面板记账:`ui.ensure` 靠它知道自己该「直接成功」而不是去开右侧栏 tab。
+   * 只有真的挂载才算(没被选中的 `main` 席位根本不渲染)。
+   */
+  const globalPanel = surface === 'panel';
+  useEffect(() => {
+    if (!globalPanel || shell === undefined) return undefined;
+    return shell.retainGlobalSurface();
+  }, [globalPanel, shell]);
+  /*
    * 身份跟着**实例**活着:这个 tab 正文没了,本页就不该再自称是它的会话。
    * 撤销必须由实例自己发起 —— 只有它知道刚才登记的是谁,而且壳在卸载之后再也
    * 收不到任何关于这次登记的消息。留在页面上的后果不是洁癖问题:宿主会把这条
@@ -208,7 +236,14 @@ export function InvestTab({
         ? createElement(page, { t: kit.t, locale: kit.locale })
         : shell === undefined
           ? <InvestPage t={kit.t} text={kit.text} />
-          : <ShellBody shell={shell} t={kit.t} locale={kit.locale} />}
+          : (
+            <ShellBody
+              shell={shell}
+              t={kit.t}
+              locale={kit.locale}
+              {...globalPanel ? { navigate: (path: string) => { shell.setPath(path); } } : {}}
+            />
+          )}
     </InvestErrorBoundary>
   );
 }
@@ -223,6 +258,11 @@ interface ShellBodyProps {
   sessionId?: string;
   /** 本页所属工作区的绝对路径;一级页面（自选）靠它选中工作区。 */
   workspace?: string;
+  /**
+   * 导航组的落点;缺省是 {@link Shell.navigate}(切路径 + 保证 tab 在前台)。
+   * 全局面板传 {@link Shell.setPath}:主列就是那块面板,不该再去开右侧栏。
+   */
+  navigate?: (path: string) => void;
 }
 
 /**
@@ -233,9 +273,10 @@ interface ShellBodyProps {
  * @param props - 壳与翻译函数。
  * @returns 当前页面(或占位)。
  */
-function ShellBody({ shell, t, locale, sessionId, workspace }: ShellBodyProps): ReactElement {
+function ShellBody({ shell, t, locale, sessionId, workspace, navigate }: ShellBodyProps): ReactElement {
   const snapshot = useSyncExternalStore(shell.subscribe, shell.getSnapshot, shell.getSnapshot);
   const page = shell.resolvePage(snapshot.path);
+  const go = navigate ?? ((path: string) => { shell.navigate(path); });
 
   useEffect(() => {
     if (page === undefined) return undefined;
@@ -282,7 +323,7 @@ function ShellBody({ shell, t, locale, sessionId, workspace }: ShellBodyProps): 
           nav: shell.nav,
           active: snapshot.path,
           t,
-          onSelect: (id: string) => { shell.navigate(id); },
+          onSelect: (id: string) => { go(id); },
           children: content,
         }),
   );

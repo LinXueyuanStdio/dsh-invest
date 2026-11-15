@@ -47,6 +47,10 @@ describe('Config schema 的形态', () => {
   test('取值集合就是共享的 PANEL_SWITCH', () => {
     expect(PANEL_SWITCH).toEqual(['switch', 'ask']);
   });
+
+  test('pinToSidebar 是布尔字段(Host 表单据此画开关,而不是下拉)', () => {
+    expect((fields().pinToSidebar as { type?: string } | undefined)?.type).toBe('boolean');
+  });
 });
 
 describe('schema 过一遍序列化再重建(harness 就是这么取表单的)', () => {
@@ -93,26 +97,30 @@ describe('resolvePrefs', () => {
     expect(resolvePrefs({})).toEqual(DEFAULT_PREFS);
   });
 
-  test('默认是 switch(不打断 agent 的链路)', () => {
+  test('默认是 switch(不打断 agent 的链路),左栏入口默认固定', () => {
     expect(DEFAULT_PREFS.panelSwitch).toBe('switch');
+    expect(DEFAULT_PREFS.pinToSidebar).toBe(true);
   });
 
   test('普通值(没有 .volatile() 的 schemastery)直接读', () => {
-    expect(resolvePrefs({ panelSwitch: 'ask' })).toEqual({ panelSwitch: 'ask' });
-    expect(resolvePrefs({ panelSwitch: 'switch' })).toEqual({ panelSwitch: 'switch' });
+    expect(resolvePrefs({ panelSwitch: 'ask' })).toEqual({ panelSwitch: 'ask', pinToSidebar: true });
+    expect(resolvePrefs({ panelSwitch: 'switch' })).toEqual({ panelSwitch: 'switch', pinToSidebar: true });
+    expect(resolvePrefs({ pinToSidebar: false })).toEqual({ panelSwitch: 'switch', pinToSidebar: false });
   });
 
   test('Volatile 引用要穿过 get() 才读得到值', () => {
     // 这是本文件最重要的一条:直接读引用会得到 {},于是配置被当成不认识的值降级成默认,
     // 表现为「设置里选了先问我,还是直接切」。
-    const resolved = Config({ panelSwitch: 'ask' });
+    const resolved = Config({ panelSwitch: 'ask', pinToSidebar: false });
     expect(typeof (resolved as { panelSwitch: unknown }).panelSwitch).toBe('object');
-    expect(resolvePrefs(resolved as never)).toEqual({ panelSwitch: 'ask' });
+    expect(typeof (resolved as { pinToSidebar: unknown }).pinToSidebar).toBe('object');
+    expect(resolvePrefs(resolved as never)).toEqual({ panelSwitch: 'ask', pinToSidebar: false });
   });
 
   test('过期/非法值降级为默认值(loose 生效)', () => {
     // 过期值是运行时输入,schema 的类型收窄看不到它 —— 断言要的正是「跑起来也不炸」。
-    expect(resolvePrefs(Config({ panelSwitch: 'maybe' } as never) as never)).toEqual(DEFAULT_PREFS);
+    expect(resolvePrefs(Config({ panelSwitch: 'maybe', pinToSidebar: 'nope' } as never) as never))
+      .toEqual(DEFAULT_PREFS);
   });
 
   test('引用的 get() 抛错时不抛出,退回默认值', () => {
@@ -122,10 +130,22 @@ describe('resolvePrefs', () => {
           throw new Error('hostile');
         },
       },
+      pinToSidebar: {
+        get() {
+          throw new Error('hostile');
+        },
+      },
     })).toEqual(DEFAULT_PREFS);
   });
 
   test('值不是对象也不是字符串时退回默认值', () => {
-    expect(resolvePrefs({ panelSwitch: 42 })).toEqual(DEFAULT_PREFS);
+    expect(resolvePrefs({ panelSwitch: 42, pinToSidebar: 42 })).toEqual(DEFAULT_PREFS);
+  });
+
+  test('布尔字段只认真正的 false:其他值不能让左栏入口消失', () => {
+    // 「默认常驻」的兜底:`undefined` / `'false'` / `0` 都不是「关闭」。
+    for (const value of [undefined, 'false', 0, null, {}]) {
+      expect(resolvePrefs({ pinToSidebar: value }).pinToSidebar, String(value)).toBe(true);
+    }
   });
 });

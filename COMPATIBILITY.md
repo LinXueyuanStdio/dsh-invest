@@ -23,7 +23,7 @@ harness 的插件兼容预检只审查 `@deepseek-ai/dsh` 与 `@deepseek-ai/dsh-
 
 | 依赖 | 是否被预检审查 | 为什么 |
 |---|---|---|
-| `@deepseek-ai/dsh-client-ui-primitives` | **是** | 关闭图标(`src/client/invest/window-layer.tsx`)、`Menu`(`src/client/components/trading-header.tsx`)与模态面 `Modal` / `useModalLayer`(`activity-dialog`、`preferences-dialog`、向导/启动器/编辑器、下单抽屉、账户编辑与连接弹层)的**真实 value import**。范围 `>=0.2.0-rc.2`、`optional` |
+| `@deepseek-ai/dsh-client-ui-primitives` | **是** | 关闭图标(`src/client/invest/window-layer.tsx`)、`Menu`(`src/client/components/trading-header.tsx`)、模态面 `Modal` / `useModalLayer`(`activity-dialog`、`preferences-dialog`、向导/启动器/编辑器、下单抽屉、账户编辑与连接弹层)与偏好卡片里的下拉(`Menu` + `Button` + chevron 图标)/ 开关 `Switch`(`src/client/components/settings-card.tsx`)的**真实 value import**。范围 `>=0.2.0-rc.2`、`optional` |
 | `@deepseek-ai/dsh-client-ui-dockkit` | **是** | 窗口停靠。范围 `>=0.2.0-rc.2`、`optional` |
 | `@deepseek-ai/schemastery` | 否(不匹配 `dsh-*` 两族) | 提供 `Config` schema。同一实例要求 → 必须是 peer,而不是 dependency |
 | `react` / `react-dom` | 否 | 浏览器半的平台种子模块,由宿主 loader 提供 |

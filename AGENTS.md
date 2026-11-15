@@ -13,7 +13,9 @@
 - **核心**([`packages/dsh-invest`](./packages/dsh-invest)):双半插件。
   - **host 半**(`src/index.ts`,导出 `"."`):在共享 `webServer` 上注册 `/dsh-invest/*`
     只读路由;导出 schemastery 的 `Config` schema。
-  - **浏览器半**(`src/client/index.ts`,导出 `"./client"`):在官方右侧栏注册 `invest` tab。
+  - **浏览器半**(`src/client/index.ts`,导出 `"./client"`):在官方右侧栏注册 `invest` tab;
+    偏好 `pinToSidebar`(默认开)另在官方左栏注册**全局面板**——`sidebar.panellist`
+    入口 + 配对的 `main` 整页(同一套工作台,两个席位)。
 - **子插件**(`packages/dsh-invest-*`,尚未落地):建立在核心的服务面
   (`ctx.invest`,host = 数据 / client = 工作空间)之上。
 
@@ -223,11 +225,13 @@ prune 保留与 HMR 摘要,匹配方式是 `graphRows.get(包名)` **精确查�
 client-plugin runner 会为**每一次**注册强制分配新的 shadowing priority,于是席位注册表
 自带的「同 id 去重」在**跨两次挂载**时永远不触发 —— 每个席位会被画两遍。
 `entrySeated`(`src/client/services.ts`)读**原始账本**(`slots.entries(name)`)来判断,
-`options.id` 或 `options.key` 命中都算。它在**三处**调用:
+`options.id` 或 `options.key` 命中都算。它在**这些地方**调用:
 
 1. `apply` 开头(挡住同页重复挂载);
 2. `shell.overlay` 的注入回调**内部**(窗口层,席位 `dsh-invest.windows`);
-3. `sidebarRightTabs` 的注入回调**内部**(挡住「apply 时账本还空、之后别的挂载先注册了」的竞态窗口)。
+3. `sidebarRightTabs` 的注入回调**内部**(挡住「apply 时账本还空、之后别的挂载先注册了」的竞态窗口);
+4. 左栏全局面板的两席(`main` / `sidebar.panellist`),按席补缺 —— 偏好可以被在线关掉
+   再打开,重挂时只该补缺的那一席。
 
 **失败开放**:探测失误只该导致重复注册,绝不该导致不注册。
 
@@ -255,9 +259,13 @@ client-plugin runner 会为**每一次**注册强制分配新的 shadowing prior
 - ⚠️ **volatile 字段解析出来是 cosmokit 的 `Volatile` 引用,不是字符串**。读它的当前值
   必须 `get()`(见 `src/config.ts` 的 `currentValue`)。直接读会得到 `{}`,`loose()` 又会
   把它当成不认识的值降级成默认 —— 表现为「配置里写了 hide,界面还是 show」。
-- 偏好卡片用**原生 `<select>`**:原生控件已经够用,不必为一个下拉再包一层组件。
-  理由**不是**「避免依赖 primitives」—— 那个包早已在依赖里(窗口关闭图标、`Menu`、
-  模态面 `Modal`/`useModalLayer`),兼容预检也早就在审查它(见 COMPATIBILITY.md §1)。
+- 偏好卡片的枚举用宿主的 **`Menu` 下拉**(触发按钮 `Button`、箭头用宿主的 chevron
+  图标),布尔用 **`Switch`**:宿主没有 listbox / select 原语,而原生 `<select>` 是
+  系统样式的按钮、和卡片其余控件不是一套观感;`Menu` 的 `selectedId` 正好把当前
+  取值标在菜单里。开关同理 —— HTML 没有语义正确的两态开关(`checkbox` 是勾选语义)。
+  都不改变依赖面:primitives 早已在依赖里(窗口关闭图标、`Menu`、模态面
+  `Modal`/`useModalLayer`、`Button`、`Switch`),兼容预检也早就在审查它
+  (见 COMPATIBILITY.md §1)。
 
 ## 数据态约定
 

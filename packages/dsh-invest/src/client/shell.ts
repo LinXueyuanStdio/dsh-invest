@@ -237,6 +237,24 @@ export interface Shell {
   /** 宿主要求导航:命中路径则切路径并打开 invest tab。 */
   navigate(path: string): void;
   /**
+   * 只切本页路径,**不**去开右侧栏 tab。
+   *
+   * 左侧栏的全局面板走这条:那一刻主列是面板自己,右侧栏没有在屏会话
+   * (宿主的 `openTab` 会抛 `no session surface is mounted`),而页面之间的切换
+   * 本来就不需要 tab。
+   * @param path - 已登记的页面路径;未登记的不动(不谎报可选路径)。
+   */
+  setPath(path: string): void;
+  /** 最后**在屏**的会话;全局面板借它解析工作区,从没在屏过就是 undefined。 */
+  lastScreenSession(): string | undefined;
+  /**
+   * 声明「本插件的全局面板正在主列上」,返回撤销函数。
+   *
+   * 只有挂载才算数:面板没被选中时 `main` 席位上的组件并不渲染。
+   * @returns 卸载时调用一次(重复调用无副作用)。
+   */
+  retainGlobalSurface(): () => void;
+  /**
    * 打开一个右侧栏 tab 类型,且**不**改变本页路径。
    *
    * 批准框用它把目标面板摆到前台；页面本身由 {@link Shell.navigate} 切换
@@ -370,6 +388,25 @@ function textOf(value: unknown): string | undefined {
 
 /** 当前页面的壳;`undefined` 表示本页没有挂载(InvestTab 回退静态页)。 */
 let currentShell: Shell | undefined;
+
+/**
+ * 最后一次**在屏**的会话(宿主 `sidebarRight.mounted`)。
+ *
+ * 左侧栏的全局面板没有会话作用域(`main` 席位不给会话),但用户眼前的工作台需要
+ * 知道自己在谁的工作区里:请求头带上这个会话,Host 就会用它的 cwd 解析工作区。
+ * 全局面板顶掉会话时 `mounted` 变成 undefined,所以只能记住**最后一次非空**的值
+ * —— 而那正是「切到全局面板之前选中的那个会话」,也就是宿主自己说的「选中会话
+ * 不因选面板而改变」。
+ */
+let lastScreenSession: string | undefined;
+
+/**
+ * 本插件的全局面板挂载数(引用计数,不是一个布尔:`main` 席位理论上可以被重挂)。
+ *
+ * `ui.ensure` 用它区分「主列上是本插件的面板(面板已经开着)」与「主列上是别的
+ * 插件或根本没有在屏会话」—— 后者的右侧栏没有会话面,`openTab` 会 throw。
+ */
+let globalSurfaceCount = 0;
 
 /**
  * 当前页面的壳。
@@ -707,10 +744,28 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
       };
       sidebarFace = face;
       setSidebarResourceFace(service);
+      /*
+       * 记住最后的在屏会话。全局面板借它解析工作区(见 {@link lastScreenSession})。
+       * 只认可观察面:旧宿主没有 `mounted` 时这条能力缺席,不会把全局面板带坏。
+       */
+      const mounted = asRecord(service?.mounted);
+      const getMounted = mounted?.getSnapshot;
+      const subscribeMounted = mounted?.subscribe;
+      let detachMounted: (() => void) | undefined;
+      if (typeof getMounted === 'function' && typeof subscribeMounted === 'function') {
+        const read = (): void => {
+          const raw = (getMounted as () => unknown).call(mounted);
+          if (typeof raw === 'string' && raw.trim() !== '') lastScreenSession = raw;
+        };
+        read();
+        detachMounted = (subscribeMounted as (this: unknown, listener: () => void) => () => void)
+          .call(mounted, read);
+      }
       flushPendingOpen();
       // 晚到的服务立刻兑现正在等的壳级请求,不让它们白等满超时。
       for (const finish of [...sidebarWaiters]) finish(face);
       return () => {
+        detachMounted?.();
         if (sidebarFace === face) sidebarFace = undefined;
         setSidebarResourceFace(undefined);
       };
@@ -778,6 +833,9 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
    * 的目的地,`readyExpected` 告诉宿主「这个 tab 会不会回报 ready」(现在恒为
    * `true`:所有页面都在投资 tab 内,页面挂载就会回报),`sessionId`(已绑定时才
    * 有)是本页当下画着的会话 —— 宿主靠它分辨「面板开在谁的会话里」。
+   *
+   * 主列上停着**本插件的全局面板**时,那块面板已经是「打开的面板」:切好路径就
+   * 直接成功,不去开右侧栏 tab(那时宿主没有会话面,`openTab` 会 throw)。
    * @param args - `{ path?: string }`。
    * @returns 结果;失败是返回值。
    */
@@ -803,7 +861,12 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
      * 一个 Tab」,而调用方仍然没有执行体。
      */
     const caller = textOf(asRecord(args)?.sessionId);
-    const onScreen = screenSessionOf(face);
+    /*
+     * 左侧栏的全局面板顶掉会话时,宿主报「没有在屏会话」。但那块面板自己画着的
+     * 就是 `binding` 里的会话(它借 `lastScreenSession` 挂上去),所以这一页
+     * 画的是谁,按绑定回答 —— 否则「后台会话要面板」会把同一会话误判成切换目标。
+     */
+    const onScreen = screenSessionOf(face) ?? binding.sessionId;
     const elsewhere = caller !== undefined && onScreen !== undefined && caller !== onScreen;
     if (elsewhere) {
       // 批准框要开的 tab 与下面同一条规则;此刻的 own 属于别人的会话,不能拿来用。
@@ -843,6 +906,34 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
     // 所有页面都由投资 tab 内部渲染:先切路由,再保证 tab 在前台。
     if (path !== undefined && path !== snapshot.path) {
       publish({ ...snapshot, path, ready: false });
+    }
+    /*
+     * 主列上是本插件的全局面板(左侧栏入口点开的那块):它自己就是面板,
+     * 不该再去开右侧栏 tab —— 那一刻右侧栏没有会话面,openTab 会 throw。
+     * 路径已经在上面切好,页面由全局面板渲染并照常回报 ready。
+     */
+    if (globalSurfaceCount > 0 && screenSessionOf(face) === undefined) {
+      return {
+        ok: true,
+        result: {
+          path: target,
+          kind,
+          readyExpected,
+          ...(binding.sessionId === undefined || (caller !== undefined && binding.sessionId !== caller)
+            ? {}
+            : { sessionId: binding.sessionId }),
+        },
+      };
+    }
+    /*
+     * 主列被**别的**全局面板占着(或这个会话根本还没在屏):右侧栏此刻没有会话面。
+     * 与其让 `openTab` 抛一句 `no session surface is mounted`,不如把可做的事说清楚。
+     */
+    if (globalSurfaceCount === 0 && face.screen !== undefined && screenSessionOf(face) === undefined) {
+      return failure(
+        'blocked-session',
+        '主列现在停在一块全局面板上(或还没有在屏会话),右侧栏打不开投资 tab;先切回一个会话再请求',
+      );
     }
     // 已经展开、而且前台就是这个 tab:什么都不用做(避免每次 discovery 都抢焦点)。
     if (!(expanded && own === kind)) {
@@ -1047,6 +1138,23 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
 
     navigate: handleNavigate,
 
+    setPath(path) {
+      if (!router.has(path) || path === snapshot.path) return;
+      publish({ ...snapshot, path, ready: false });
+    },
+
+    lastScreenSession: () => lastScreenSession,
+
+    retainGlobalSurface() {
+      globalSurfaceCount += 1;
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        globalSurfaceCount = Math.max(0, globalSurfaceCount - 1);
+      };
+    },
+
     openTab: activateTab,
 
     switchOnScreen,
@@ -1069,6 +1177,9 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
       channel.dispose();
       listeners.clear();
       displayListeners.clear();
+      // 全局面板与会话缓存属于这一页:壳没了,它们不该被下一个壳继承。
+      lastScreenSession = undefined;
+      globalSurfaceCount = 0;
       if (currentShell === shell) currentShell = undefined;
     },
   };

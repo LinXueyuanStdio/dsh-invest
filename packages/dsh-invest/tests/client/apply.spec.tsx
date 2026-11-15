@@ -23,7 +23,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { apply, inject, name } from '../../src/client/index.ts';
 import { getShell } from '../../src/client/shell.ts';
 import { InvestTab } from '../../src/client/components/invest-tab.tsx';
-import { NAMESPACE, TAB_ID } from '../../src/client/constants.ts';
+import { NAMESPACE, PANEL_ID, PANEL_ORDER, TAB_ID } from '../../src/client/constants.ts';
 import { DICT_EN, DICT_ZH } from '../../src/client/i18n.ts';
 import { LIFECYCLE_STAGES } from '../../src/shared/stages.ts';
 import type { TabTypeDefinition } from '../../src/client/types.ts';
@@ -379,7 +379,7 @@ describe('设置卡片', () => {
     expect(ctx.slots.countOf('plugins.bundle.config')).toBe(0);
   });
 
-  test('卡片渲染出行为开关,并能把选择写回宿主', async () => {
+  test('卡片渲染出行为下拉与左栏固定开关,并能把选择写回宿主', async () => {
     const ctx = new TestCtx();
     apply(ctx);
     ctx.provide('sidebarRightTabs', makeTabs());
@@ -389,18 +389,39 @@ describe('设置卡片', () => {
     forms.get(NAMESPACE).accept({});
 
     const view = renderSeat(ctx, 'plugins.bundle.config');
-    const selects = view?.queryAll('select') ?? [];
-    expect(selects).toHaveLength(1);
     expect(view?.text()).toContain(DICT_EN['settings.groupBehavior']);
+    // 枚举偏好是宿主原语的下拉(Menu + Button),不再是浏览器原生 select。
+    expect(view?.queryAll('select')).toHaveLength(0);
+    const trigger = view?.query('[aria-haspopup="menu"]') as HTMLButtonElement | null;
+    expect(trigger).not.toBeNull();
+    // 可访问名称带上当前取值:按钮上只有「Switch」时离开这一行就不知道在改什么。
+    expect(trigger?.getAttribute('aria-label')).toBe(
+      `${DICT_EN['settings.panelSwitch']}:${DICT_EN['settings.panelSwitchSwitch']}`,
+    );
+    expect(trigger?.getAttribute('aria-expanded')).toBe('false');
+    expect(trigger?.disabled).toBe(false);
 
-    // 默认就是默认值:直接切。用户打开"先问我"才算选择。
-    const panelSwitch = selects[0] as HTMLSelectElement;
-    expect(panelSwitch.value).toBe('switch');
-    await flush(() => {
-      panelSwitch.value = 'ask';
-      panelSwitch.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+    // 布尔偏好是宿主原语里的 switch(role=switch)。
+    const toggles = view?.queryAll('[role="switch"]') ?? [];
+    expect(toggles).toHaveLength(1);
+    expect(toggles[0]?.getAttribute('aria-label')).toBe(DICT_EN['settings.pinToSidebar']);
+    expect(toggles[0]?.getAttribute('aria-checked')).toBe('true');
+
+    // 打开下拉:两项,当前项被标成选中。
+    await flush(() => { trigger!.click(); });
+    const items = view?.queryAll('[role="menuitem"]') ?? [];
+    expect(items.map((one) => one.textContent)).toEqual([
+      DICT_EN['settings.panelSwitchSwitch'],
+      DICT_EN['settings.panelSwitchAsk'],
+    ]);
+    // 默认就是默认值:直接切。用户点"先问我"才算选择。
+    await flush(() => { (items[1] as HTMLElement).click(); });
     expect(forms.get(NAMESPACE).writes).toEqual([{ field: 'panelSwitch', value: 'ask' }]);
+    expect(view?.queryAll('[role="menuitem"]')).toHaveLength(0);
+
+    // 点开关 → 写的是布尔,不是字符串。
+    await flush(() => { (toggles[0] as HTMLElement).click(); });
+    expect(forms.get(NAMESPACE).writes.at(-1)).toEqual({ field: 'pinToSidebar', value: false });
     view?.unmount();
   });
 
@@ -419,9 +440,11 @@ describe('设置卡片', () => {
 
     const view = renderSeat(ctx, 'plugins.bundle.config');
     expect(view?.text()).toContain(DICT_EN['settings.loading']);
-    // 值行整块不出现 —— 没有下拉,也就没有任何"当前设置"的暗示。
-    expect(view?.queryAll('select')).toHaveLength(0);
+    // 值行整块不出现 —— 没有下拉、也没有开关,没有任何"当前设置"的暗示。
+    expect(view?.queryAll('[aria-haspopup="menu"]')).toHaveLength(0);
+    expect(view?.queryAll('[role="switch"]')).toHaveLength(0);
     expect(view?.text()).not.toContain(DICT_EN['settings.panelSwitch']);
+    expect(view?.text()).not.toContain(DICT_EN['settings.pinToSidebar']);
     view?.unmount();
   });
 
@@ -434,12 +457,13 @@ describe('设置卡片', () => {
     forms.serve(NAMESPACE);
 
     const view = renderSeat(ctx, 'plugins.bundle.config');
-    expect(view?.queryAll('select')).toHaveLength(0);
+    expect(view?.queryAll('[aria-haspopup="menu"]')).toHaveLength(0);
 
     await flush(() => { forms.get(NAMESPACE).accept({ panelSwitch: 'ask' }); });
-    expect(view?.queryAll('select')).toHaveLength(1);
+    expect(view?.queryAll('[aria-haspopup="menu"]')).toHaveLength(1);
     expect(view?.text()).not.toContain(DICT_EN['settings.loading']);
-    expect((view?.queryAll('select')[0] as HTMLSelectElement).value).toBe('ask');
+    // 下拉按钮上画的是当前取值。
+    expect(view?.query('[aria-haspopup="menu"]')?.textContent).toContain(DICT_EN['settings.panelSwitchAsk']);
     view?.unmount();
   });
 
@@ -453,7 +477,8 @@ describe('设置卡片', () => {
     forms.get(NAMESPACE).accept({}, 'ready', false);
 
     const view = renderSeat(ctx, 'plugins.bundle.config');
-    expect(view?.queryAll('select').every((one) => (one as HTMLSelectElement).disabled)).toBe(true);
+    expect((view?.query('[aria-haspopup="menu"]') as HTMLButtonElement | null)?.disabled).toBe(true);
+    expect(view?.queryAll('[role="switch"]').every((one) => (one as HTMLButtonElement).disabled)).toBe(true);
     expect(view?.text()).toContain(DICT_EN['settings.unavailable']);
     view?.unmount();
   });
@@ -479,6 +504,82 @@ describe('设置卡片', () => {
     ctx.provide('sidebarRightTabs', makeTabs());
     expect(() => ctx.provide('configForms', { get: 'nope' })).not.toThrow();
     expect(ctx.slots.countOf('plugins.bundle.config')).toBe(0);
+  });
+});
+
+describe('左侧栏入口', () => {
+  test('默认就挂上 main 与 sidebar.panellist,且两席的 id/key 逐字相同', () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    // 第一次同步用的是 store 的默认值(还没读到 Host 分段):左栏入口默认常驻。
+    expect(ctx.slots.countOf('main')).toBe(1);
+    expect(ctx.slots.countOf('sidebar.panellist')).toBe(1);
+    expect(ctx.slots.optionsOf('main')?.key).toBe(PANEL_ID);
+    expect(ctx.slots.optionsOf('sidebar.panellist')?.id).toBe(PANEL_ID);
+    expect(ctx.slots.optionsOf('main')?.locale).toBe(NAMESPACE);
+    expect(ctx.slots.optionsOf('sidebar.panellist')?.locale).toBe(NAMESPACE);
+    expect(ctx.slots.optionsOf('sidebar.panellist')?.order).toBe(PANEL_ORDER);
+    // 入口文字跟随语言:没装语言插件时走本地回退字典。
+    const label = ctx.slots.optionsOf('sidebar.panellist')?.label as (() => string) | undefined;
+    expect(label?.()).toBe(DICT_EN['tab.invest']);
+  });
+
+  test('main 席位画的是全局面板形态的 InvestTab(没有会话 prop,走 lastScreenSession)', () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    const component = ctx.slots.componentOf<() => ReactElement>('main');
+    const outer = component!();
+    expect(outer.type).toBe(InvestTab);
+    expect((outer.props as { surface?: string }).surface).toBe('panel');
+  });
+
+  test('偏好关掉时两席一起撤,打开时再挂回来(在线生效,不重挂插件)', () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    ctx.provide('sidebarRightTabs', makeTabs());
+    const forms = new TestConfigForms();
+    ctx.provide('configForms', forms);
+    expect(ctx.slots.countOf('main')).toBe(1);
+
+    forms.get(NAMESPACE).accept({ pinToSidebar: false });
+    expect(ctx.slots.countOf('main')).toBe(0);
+    expect(ctx.slots.countOf('sidebar.panellist')).toBe(0);
+
+    forms.get(NAMESPACE).accept({ pinToSidebar: true });
+    expect(ctx.slots.countOf('main')).toBe(1);
+    expect(ctx.slots.countOf('sidebar.panellist')).toBe(1);
+  });
+
+  test('只撤其中一席也不会被重复注册(账本里残留时按席补缺)', () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    const forms = new TestConfigForms();
+    ctx.provide('configForms', forms);
+    forms.get(NAMESPACE).accept({ pinToSidebar: false });
+    // 模拟上一次挂载残留了一席:再打开时只补缺的那一席,不重复。
+    ctx.slots.register({ name: 'main', key: PANEL_ID }, () => null);
+    forms.get(NAMESPACE).accept({ pinToSidebar: true });
+    expect(ctx.slots.countOf('main')).toBe(1);
+    expect(ctx.slots.countOf('sidebar.panellist')).toBe(1);
+  });
+
+  test('同页第二次 apply 不再加一份', () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    ctx.provide('sidebarRightTabs', makeTabs());
+    const before = { main: ctx.slots.countOf('main'), entry: ctx.slots.countOf('sidebar.panellist') };
+    apply(ctx);
+    expect(ctx.slots.countOf('main')).toBe(before.main);
+    expect(ctx.slots.countOf('sidebar.panellist')).toBe(before.entry);
+  });
+
+  test('卸载时两席一起撤', () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    expect(ctx.slots.countOf('main')).toBe(1);
+    ctx.disposeAll();
+    expect(ctx.slots.countOf('main')).toBe(0);
+    expect(ctx.slots.countOf('sidebar.panellist')).toBe(0);
   });
 });
 

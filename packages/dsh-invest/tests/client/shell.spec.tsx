@@ -1228,6 +1228,141 @@ describe('ui.ensure(把面板摆到位)', () => {
   });
 });
 
+describe('左侧栏全局面板', () => {
+  /** 最小的可观察快照(宿主的 `sidebarRight.mounted` 就是这个形状)。 */
+  function observable<T>(initial: T): {
+    getSnapshot(): T;
+    subscribe(listener: () => void): () => void;
+    set(next: T): void;
+  } {
+    let value = initial;
+    const listeners = new Set<() => void>();
+    return {
+      getSnapshot: () => value,
+      subscribe(listener) {
+        listeners.add(listener);
+        return () => { listeners.delete(listener); };
+      },
+      set(next) {
+        value = next;
+        for (const listener of [...listeners]) listener();
+      },
+    };
+  }
+
+  test('记住最后一次在屏的会话,面板顶掉会话之后仍然留着', () => {
+    const ctx = new TestCtx();
+    const shell = mountTestShell(ctx);
+    const mounted = observable<string | undefined>(undefined);
+    ctx.provide('sidebarRight', { openTab: () => {}, mounted });
+
+    expect(shell.lastScreenSession()).toBeUndefined();
+    mounted.set('sess-a');
+    expect(shell.lastScreenSession()).toBe('sess-a');
+    // 全局面板把会话顶出主列:宿主报 undefined,但我们记住上一个。
+    mounted.set(undefined);
+    expect(shell.lastScreenSession()).toBe('sess-a');
+    mounted.set('sess-b');
+    expect(shell.lastScreenSession()).toBe('sess-b');
+    shell.dispose();
+  });
+
+  test('setPath 只切路径,不开右侧栏 tab', () => {
+    const ctx = new TestCtx();
+    const openTab = vi.fn();
+    ctx.provide('sidebarRight', { openTab });
+    const shell = mountTestShell(ctx);
+    shell.setPage('strategy', () => createElement('div', null, 'strategy'));
+
+    shell.setPath('strategy');
+    expect(shell.getSnapshot().path).toBe('strategy');
+    expect(openTab).not.toHaveBeenCalled();
+    // 未登记路径不动(不谎报可选路径)。
+    shell.setPath('nope');
+    expect(shell.getSnapshot().path).toBe('strategy');
+    shell.dispose();
+  });
+
+  test('全局面板在时 ui.ensure 直接成功,不去开开不了的 tab', async () => {
+    const ctx = new TestCtx();
+    const openTab = vi.fn();
+    ctx.provide('sidebarRight', {
+      openTab,
+      screen: () => undefined,
+      mounted: observable<string | undefined>(undefined),
+    });
+    const shell = mountTestShell(ctx);
+    shell.setPage('strategy', () => createElement('div', null, 'strategy'));
+    const release = shell.retainGlobalSurface();
+    shell.bindSession({ sessionId: 'sess-a' });
+    const socket = lastSocket();
+    socket.open();
+
+    socket.deliver({ ch: 'req', id: 'g0', action: ENSURE_UI_ACTION, args: { path: 'strategy', sessionId: 'sess-a' } });
+    await ticks();
+    const reply = socket.frames().at(-1) as Record<string, unknown>;
+    // 面板已经在屏幕上:不 openTab(那一刻宿主会抛 no session surface)。
+    expect(openTab).not.toHaveBeenCalled();
+    expect(reply).toMatchObject({
+      ok: true,
+      result: { path: 'strategy', kind: TAB_ID, readyExpected: true, sessionId: 'sess-a' },
+    });
+    expect(shell.getSnapshot().path).toBe('strategy');
+    release();
+    shell.dispose();
+  });
+
+  test('别的全局面板占着主列时,回一句能读懂的话而不是宿主的内部错误', async () => {
+    const ctx = new TestCtx();
+    ctx.provide('sidebarRight', { openTab: () => {}, screen: () => undefined });
+    const shell = mountTestShell(ctx);
+    const socket = lastSocket();
+    socket.open();
+
+    socket.deliver({ ch: 'req', id: 'g1', action: ENSURE_UI_ACTION, args: {} });
+    await ticks();
+    const reply = socket.frames().at(-1) as Record<string, unknown>;
+    expect(reply).toMatchObject({ ok: false, code: 'blocked-session' });
+    expect(String(reply.message)).toContain('全局面板');
+    shell.dispose();
+  });
+
+  test('全局面板 + 别的后台会话请求:先切会话,再照常开 tab', async () => {
+    const ctx = new TestCtx();
+    let onScreen: string | undefined;
+    const opened: string[] = [];
+    ctx.provide('sidebarRight', {
+      openTab: (kind: string) => { opened.push(kind); },
+      isExpanded: () => false,
+      active: () => undefined,
+      screen: () => (onScreen === undefined ? undefined : { sessionId: onScreen }),
+    });
+    const shell = mountTestShell(ctx, {
+      openSession: () => (target: string) => { onScreen = target; },
+      screenFlipTimeoutMs: 50,
+    });
+    const release = shell.retainGlobalSurface();
+    shell.bindSession({ sessionId: 'sess-a' });
+    onScreen = undefined;
+    const socket = lastSocket();
+    socket.open();
+
+    socket.deliver({ ch: 'req', id: 'g2', action: ENSURE_UI_ACTION, args: { sessionId: 'sess-a' } });
+    await ticks();
+    // 调用方就是本页画着的会话:不切、不开 tab。
+    expect(opened).toEqual([]);
+
+    socket.deliver({ ch: 'req', id: 'g3', action: ENSURE_UI_ACTION, args: { sessionId: 'sess-b' } });
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    await ticks();
+    // 换了会话:先把它提到前台(主列回到会话),再走原本的开 tab 路径。
+    expect(onScreen).toBe('sess-b');
+    expect(opened).toEqual([TAB_ID]);
+    release();
+    shell.dispose();
+  });
+});
+
 describe('只读与接管', () => {
   test('收到 superseded 后快照变只读,界面给出可断言的提示', async () => {
     const shell = mountTestShell();

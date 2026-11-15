@@ -63,6 +63,11 @@ export function volatileField<S extends z>(field: S): S {
 export const Config = z.object({
   // `.loose()` 在 `.default()` 之后:先有默认值,再允许过期值降级到它。
   panelSwitch: volatileField(z.union(PANEL_SWITCH).default(DEFAULT_PREFS.panelSwitch).loose()),
+  /*
+   * 布尔字段同样 `loose`:过期/敌意的值(手改过的 profile、旧版本留下的字符串)
+   * 降级成默认值,而不是让整条 entry 校验失败 —— 界面上少一个入口远好过插件不加载。
+   */
+  pinToSidebar: volatileField(z.boolean().default(DEFAULT_PREFS.pinToSidebar).loose()),
 });
 
 /**
@@ -110,7 +115,13 @@ function currentValue(field: unknown): unknown {
  */
 export function resolvePrefs(config: ConfigInput | undefined): InvestPrefs {
   const panelSwitch = currentValue(config?.panelSwitch);
+  const pinToSidebar = currentValue(config?.pinToSidebar);
   return {
     panelSwitch: panelSwitch === 'ask' ? 'ask' : DEFAULT_PREFS.panelSwitch,
+    /*
+     * 布尔值只认真正的 `false`:schema 已经用过 `.loose()`,这里再收窄一次是同一
+     * 条「兜底只来自 DEFAULT_PREFS」—— 一个 `undefined`/字符串不该被当成关闭。
+     */
+    pinToSidebar: typeof pinToSidebar === 'boolean' ? pinToSidebar : DEFAULT_PREFS.pinToSidebar,
   };
 }
