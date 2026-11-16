@@ -16,6 +16,11 @@
   `chart.drawings.showToolbar(false)` 与 `ctx.topbar.setVisible('undo-redo', false)`
   默认收起左侧画线栏和顶栏撤销/重做；右上角新增「画线工具」action（铅笔图标），
   点击通过同样两个 API 一起显示/收起，不用 CSS 显隐，也不销毁工具栏状态。
+- **图表页画线工具默认收起**：VelaWorkspace 不再创建共享画线栏
+  （`drawingToolbar: false`），默认用 `chart.drawings.showToolbar(false)` 与
+  `workspace.context().topbar.setVisible('undo-redo', false)` 收起；右上角同样有
+  「画线工具」action（铅笔图标），点击一起切换，不用 CSS 显隐。多 cell 时画线栏
+  只跟随 active cell，切换时释放旧 cell 的左侧 gutter。
 - **自选分组的管理元数据**：`WatchlistGroup` 增加可选的 `description`（一句话）
   与 `views`（`YYYY-MM-DD` → 当天选中次数）。它们是用户意图的一部分，随
   `watchlist.json` 持久化，不另起数据库；自选插件据此做管理页与按浏览天数排序。

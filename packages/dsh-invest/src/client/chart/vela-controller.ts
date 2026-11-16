@@ -57,7 +57,7 @@ import {
 } from './provider-registry.ts';
 import type { ChartController, ChartState, ChartStatus } from './controller.ts';
 import { createHostProvider, type HostProvider } from './host-provider.ts';
-import { installVelaExtensions, currentVelaExtensionsBridge } from './extensions.ts';
+import { installVelaDrawToolsAction, installVelaExtensions, currentVelaExtensionsBridge } from './extensions.ts';
 import { startChartContributions } from './contributions/install.ts';
 import { velaSeams } from './contributions/seams.ts';
 import { actionApiOf, createMarketApi, panelApiOf, type ChartViewLike } from './contributions/api.ts';
@@ -78,6 +78,14 @@ export { readDocumentTheme, type VelaThemeName } from './theme.ts';
 
 /** 单图模式的单元身份(`layout: false` 时第一个槽位就是 `c1`)。 */
 const CELL_ID = 'c1';
+
+/**
+ * 每个控制器一份 topbar action id。
+ *
+ * Vela 的 action 注册表是**全局**的,而详情图也注册同一种「画线工具」按钮:同一个 id
+ * 会被后来的注册替换,点击就落到另一张图上。所以每造一张图就换一个 id,销毁时撤掉。
+ */
+let drawToolsSequence = 0;
 
 /**
  * 首屏深度(Vela 的 `bars`;不传时它的缺省是 500)。
@@ -284,6 +292,9 @@ export function fromVela(serialized: SerializedDrawing): Drawing {
   };
 }
 
+/** 只需要 Vela `TopbarItems.setVisible` 这一面;版本差异由调用处的 try/catch 兜住。 */
+type TopbarVisibility = { setVisible(id: 'undo-redo', visible: boolean): void };
+
 /** `createVelaController` 的入参。 */
 export interface VelaControllerOptions {
   /** 观测层 logger;省略时退回 console 后备。 */
@@ -398,6 +409,44 @@ export function createVelaController(
   let currentLocale: LocaleId = options.locale ?? DEFAULT_LOCALE;
   let mounted = false;
   let destroyed = false;
+  /** 画线工具(左侧画线栏 + 顶栏撤销/重做)当前是否显示;默认收起。 */
+  let drawingToolsVisible = false;
+  /** 这台控制器注册的「画线工具」topbar action(挂载时定,销毁时撤)。 */
+  let drawToolsActionId: string | undefined;
+  let disposeDrawTools: (() => void) | undefined;
+  /** 顶栏按钮所在的容器;只用于回写按下态。 */
+  let root: HTMLElement | undefined;
+
+  /** 把开关状态画到右上角按钮上(`data-active` 是 Vela 自带的按下态样式)。 */
+  const syncDrawToolsPressed = (): void => {
+    if (root === undefined || drawToolsActionId === undefined) return;
+    const button = root.querySelector(`[data-action-id="${drawToolsActionId}"]`);
+    if (button instanceof HTMLElement) button.setAttribute('data-active', drawingToolsVisible ? '1' : '0');
+  };
+
+  /**
+   * 一起切换左侧画线栏与顶栏撤销/重做。
+   *
+   * 画线栏是**每个 cell 自己的**那一条(workspace 的共享栏在构造时关掉了),所以只给
+   * active cell 展开 —— 其它 cell 跟着收起,把左侧 gutter 还回去;`showToolbar` 自己
+   * 负责 gutter 的保留/释放,不需要样式表参与。顶栏走 `TopbarItems` 接口,按钮、
+   * 移动端入口和快捷键一起跟着走。
+   */
+  const setDrawingToolsVisible = (visible: boolean, topbar?: TopbarVisibility): void => {
+    drawingToolsVisible = visible;
+    const active = workspace?.active;
+    for (const each of workspace?.cells?.() ?? []) {
+      try {
+        each.chart.drawings.showToolbar(visible && each === active);
+      } catch { /* 旧渲染器没有画线栏,不能让它挡住挂载 */ }
+    }
+    try {
+      if (topbar !== undefined) topbar.setVisible('undo-redo', visible);
+      else workspace?.context().topbar.setVisible('undo-redo', visible);
+    } catch { /* 旧 workspace 没有这个接口 */ }
+    syncDrawToolsPressed();
+  };
+
   /** 已经交给 Vela 的 provider 键(小写,含 `.host` 后缀);避免重复注册。 */
   const registeredProviders = new Set<string>();
   /** 把一个 provider 登记进 Vela(幂等;已销毁时是空操作)。 */
@@ -672,6 +721,16 @@ export function createVelaController(
       ensureVelaLocales();
       for (const definition of options.registerLayouts ?? []) registerLayout(definition);
       /*
+       * 画线工具的开关 action 必须在 `new VelaWorkspace` 之前注册:顶栏按构造时的
+       * 组合表投影,晚注册的按钮只能等一次 `refreshActions`(页面不会替我们调)。
+       */
+      root = element;
+      drawToolsActionId = `dsh-invest.chart-draw-tools-${(drawToolsSequence += 1)}`;
+      disposeDrawTools = installVelaDrawToolsAction({
+        id: drawToolsActionId,
+        run: (ctx) => { setDrawingToolsVisible(!drawingToolsVisible, ctx.topbar); },
+      });
+      /*
        * 外观配置进出持久化时摘掉「主题快照」。
        *
        * Vela 的 `getConfig()` 把主题色解析成具体值再序列化,`applyConfig()` 又把它们
@@ -700,6 +759,12 @@ export function createVelaController(
       workspace = new VelaWorkspace(element, {
         layout: options.initialLayout ?? '1',
         /*
+         * 左侧画线栏不建共享的那一条:它常驻在网格左边缘、所有 cell 共用,而图表页
+         * 默认收起画线(右上角铅笔才展开)。展开时用 active cell 自己的那条
+         * (`chart.drawings.showToolbar`),gutter 由 Vela 自己保留/释放。
+         */
+        drawingToolbar: false,
+        /*
          * 手机/窄栏切 Vela 的 mobile chrome:底栏替代 topbar,选择器全屏、菜单变
          * bottom drawer。这里曾经钉成 'desktop' 保住布局入口 —— 那条理由已被
          * 移动底栏自身覆盖:布局/回放动作标了 mobile:'bar',多 cell 布局与面板
@@ -710,7 +775,7 @@ export function createVelaController(
         // 预设的菜单,避免两个布局入口。
         topbar: {
           left: ['symbol', 'timeframes', 'style', 'dsh-invest.layout', 'indicators', 'actions', 'undo-redo'],
-          right: ['actions', 'alerts', 'panels', 'screenshot'],
+          right: ['actions', 'alerts', 'panels', 'screenshot', drawToolsActionId],
         },
         ...(storage === undefined
           ? {}
@@ -737,6 +802,11 @@ export function createVelaController(
       });
       // 单图/多图都以 active cell 为端口的作用对象;`c1` 只是首个槽位的名字。
       cell = workspace.active ?? workspace.cell(CELL_ID)!;
+      /*
+       * 默认收起画线工具:共享栏没建(drawingToolbar:false),active cell 自己的画线栏
+       * 与顶栏撤销/重做交给同一个开关,展开前把左侧 gutter 和顶栏按钮一起还回去。
+       */
+      setDrawingToolsVisible(false);
       /*
        * Vela 只把 ticker 写进顶栏/状态栏。上游只认 ticker 的源(A 股)需要宿主
        * 解析出的名字,否则整张图只有 603986 —— 这里在挂载后补上。
@@ -823,7 +893,8 @@ export function createVelaController(
             register: (desc) => contributionKeymap.register(desc as Parameters<typeof contributionKeymap.register>[0]),
           },
         },
-        refresh: () => { workspace?.refreshActions(); },
+        // `refreshActions` 会重建顶栏按钮:重建后把铅笔的按下态补回去。
+        refresh: () => { workspace?.refreshActions(); syncDrawToolsPressed(); },
         warn: warnContribution,
         claimedLanguages: new Set<string>(),
         apiFor: buildApi,
@@ -897,6 +968,8 @@ export function createVelaController(
       if (typeof workspace.on === 'function') {
         unsubscribeActive = workspace.on('cell:active', ({ id }) => {
           cell = workspace?.cell(id) ?? cell;
+          // 画线栏跟着 active cell 走:旧 cell 收起,新 cell 按当前开关决定。
+          setDrawingToolsVisible(drawingToolsVisible);
           attachMarket();
           attachViewport();
           attachStatus();
@@ -1017,6 +1090,10 @@ export function createVelaController(
       stopContributions = undefined;
       refreshContributions = undefined;
       contributionMarks = undefined;
+      disposeDrawTools?.();
+      disposeDrawTools = undefined;
+      drawToolsActionId = undefined;
+      root = undefined;
       workspace?.destroy();
       workspace = undefined;
       cell = undefined;
