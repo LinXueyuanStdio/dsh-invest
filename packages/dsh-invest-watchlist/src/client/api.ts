@@ -174,10 +174,14 @@ export interface WatchlistApi {
   tickers(venue: string): Promise<ReadonlyArray<{ ticker: string; price: number; changePct?: number; quoteVolume?: number }>>;
   /**
    * 宿主目录索引的搜索(一次查询,不逐源拉)。
-   * @param q - 搜索词;空串按 venue 取样。
+   *
+   * 空串与有查询走同一份稳定顺序,`offset` 就是翻页游标 —— 打开弹窗时先取
+   * 第 0 页,用户滚到底再按 `offset + 已取行数` 取下一页。
+   * @param q - 搜索词;空串表示浏览全部标的。
    * @param limit - 最多几行。
+   * @param offset - 跳过多少行(默认 0)。
    */
-  catalogSearch(q: string, limit?: number): Promise<CatalogSearchResult>;
+  catalogSearch(q: string, limit?: number, offset?: number): Promise<CatalogSearchResult>;
   /** 目录索引状态与预热进度。 */
   catalogStatus(): Promise<CatalogStatusResult>;
   /** 按需预热一批 venue(立即返回,后台写索引)。 */
@@ -298,9 +302,10 @@ export function createWatchlistApi(options: WatchlistApiOptions): WatchlistApi {
       });
     },
 
-    async catalogSearch(q, limit) {
+    async catalogSearch(q, limit, offset) {
       const params = new URLSearchParams({ q });
       if (limit !== undefined) params.set('limit', String(limit));
+      if (offset !== undefined && offset > 0) params.set('offset', String(offset));
       const response = await send(`/dsh-invest/catalog/search?${params.toString()}`, {
         headers: headersOf({ accept: 'application/json' }),
       });

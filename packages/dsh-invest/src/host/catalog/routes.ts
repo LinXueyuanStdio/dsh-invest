@@ -2,7 +2,7 @@
  * `/dsh-invest/catalog/*`:标的目录索引的 HTTP 面。
  *
  * 三条:
- *  - `GET  /catalog/search?q=&limit=&perVenue=` 一次查询(索引为空时回 503);
+ *  - `GET  /catalog/search?q=&limit=&offset=` 一次查询(索引为空时回 503);
  *  - `GET  /catalog/status`                    索引行数/venue 数与预热进度;
  *  - `POST /catalog/warm?venues=a,b&force=1`   按需启动预热,立即返回 202。
  *
@@ -12,10 +12,9 @@
  */
 
 import {
-  CATALOG_PER_VENUE_DEFAULT,
-  CATALOG_PER_VENUE_MAX,
   CATALOG_SEARCH_LIMIT_DEFAULT,
   CATALOG_SEARCH_LIMIT_MAX,
+  CATALOG_SEARCH_OFFSET_MAX,
   type CatalogIndex,
 } from './index.ts';
 import type { CatalogWarmer } from './warm.ts';
@@ -97,14 +96,14 @@ export async function handleCatalogRoute(
       return true;
     }
     const rawLimit = intOf(url, 'limit');
-    const rawPerVenue = intOf(url, 'perVenue');
+    const rawOffset = intOf(url, 'offset');
     const limit = rawLimit === undefined
       ? CATALOG_SEARCH_LIMIT_DEFAULT
       : Math.min(CATALOG_SEARCH_LIMIT_MAX, Math.max(1, Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : CATALOG_SEARCH_LIMIT_DEFAULT));
-    const perVenue = rawPerVenue === undefined
-      ? CATALOG_PER_VENUE_DEFAULT
-      : Math.min(CATALOG_PER_VENUE_MAX, Math.max(1, Number.isFinite(rawPerVenue) ? Math.trunc(rawPerVenue) : CATALOG_PER_VENUE_DEFAULT));
-    const result = deps.index.search({ q: url.searchParams.get('q') ?? '', limit, perVenue });
+    const offset = rawOffset === undefined
+      ? 0
+      : Math.min(CATALOG_SEARCH_OFFSET_MAX, Math.max(0, Number.isFinite(rawOffset) ? Math.trunc(rawOffset) : 0));
+    const result = deps.index.search({ q: url.searchParams.get('q') ?? '', limit, offset });
     sendJson(res, 200, { ok: true, ...result, warming: deps.warmer.status() });
     return true;
   }

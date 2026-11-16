@@ -216,14 +216,18 @@ describe('标的目录索引', () => {
     expect(search).toMatchObject({ ok: true, total: 1 });
     expect(fetch.calls[0]?.url).toBe('/dsh-invest/catalog/search?q=BTC+%2F+USDT&limit=20');
 
+    // 翻页游标只在非 0 时上线;首页不带 offset,URL 形状与旧宿主兼容。
+    await api.catalogSearch('BTC / USDT', 20, 40);
+    expect(fetch.calls[1]?.url).toBe('/dsh-invest/catalog/search?q=BTC+%2F+USDT&limit=20&offset=40');
+
     const status = await api.catalogStatus();
     expect(status).toMatchObject({ ok: true, index: { available: true, rows: 1 } });
-    expect(fetch.calls[1]?.url).toBe('/dsh-invest/catalog/status');
+    expect(fetch.calls[2]?.url).toBe('/dsh-invest/catalog/status');
 
     const warm = await api.catalogWarm(['binance', 'coinbase'], true);
     expect(warm).toMatchObject({ ok: true, warming: { running: true, total: 2 } });
-    expect(fetch.calls[2]?.url).toBe('/dsh-invest/catalog/warm?venues=binance%2Ccoinbase&force=1');
-    expect(fetch.calls[2]?.init?.method).toBe('POST');
+    expect(fetch.calls[3]?.url).toBe('/dsh-invest/catalog/warm?venues=binance%2Ccoinbase&force=1');
+    expect(fetch.calls[3]?.init?.method).toBe('POST');
   });
 
   it('失败与形状不对折成 ok:false;status 不接受缺 index 的响应', async () => {
