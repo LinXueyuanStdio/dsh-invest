@@ -400,8 +400,12 @@ Run 自己的事件在该 Run 目录；界面上的 inbox 读取时合并两级�
 ├─ skills/                        ← 全局技能
 ├─ storages/                      ← 宿主的 storage domain（本插件不用）
 ├─ cache/                         ← 宿主缓存
-└─ invest/lake/                   ← ★ 行情湖的默认位置（跨项目共享）
-   └─ …                           ← 结构与上面的 .dsh/invest/lake 相同
+└─ invest/
+   ├─ lake/                       ← ★ 行情湖的默认位置（跨项目共享）
+   │  └─ …                        ← 结构与上面的 .dsh/invest/lake 相同
+   └─ logs/                       ← ★ 诊断日志（可删）
+      ├─ host-<pid>.jsonl        ← 进程日志（脱敏、8 MiB 轮转）
+      └─ telemetry-<pid>.jsonl   ← 结构化事件（默认只落本地）
 
 ~/.dsh-invest/                    ← ★ 跨工作区共用的数据
 ├─ watchlist.json                 ← 全局自选
@@ -427,6 +431,25 @@ Run 自己的事件在该 Run 目录；界面上的 inbox 读取时合并两级�
   可以覆盖环境变量，agent 也能通过 `provider.configure` 改。备份工作区不会带走密钥 —— 它本来就不在工作区里。
 - 这些接口只对**本机**开放，非本机一律 `403`。
 
+## 🩺 诊断与遥测
+
+出问题时先看两处：`GET /dsh-invest/telemetry`（最近日志/事件与计数）和
+`/health.observability`（开没开、写到哪）。都是本机路由。
+
+```bash
+curl 'http://127.0.0.1:<port>/dsh-invest/telemetry?limit=200' | jq .counters
+curl http://127.0.0.1:<port>/dsh-invest/health | jq .observability
+```
+
+- 日志走宿主的 `ctx.logger`（没有该服务时自动退回 console），敏感键名、`Bearer` 头与
+  URL query 里的秘密会被抹掉；请求体、响应体、凭据值永不记录。
+- host 日志/事件落在 `~/.dsh/invest/logs/`；浏览器 `warn/error` 落在工作区的
+  `.dsh-invest/client.log`。都是可删诊断，不参与恢复。
+- 三个部署方开关（`cordis.yml`，不是界面设置）：`logLevel`（默认 `info`）、
+  `telemetry`（默认 `local`；`otlp` 才会出站）、`otlpEndpoint`。OTLP 默认关，
+  宿主没有 `ctx.otel` 时自动降级为本地。
+- 结构化事件只放低基数事实（动作、venue、耗时、字节数），不放标的代码、账户 id 或金额；
+  交易事实仍只在 `run.log` / `events.jsonl` / `audit.jsonl`。
 
 ## ❓ 常见问题
 

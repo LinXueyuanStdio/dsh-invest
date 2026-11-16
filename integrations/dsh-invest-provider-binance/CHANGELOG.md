@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- 诊断改走宿主 context 的 `ctx.logger`（缺席时 console 后备）；不再直接写 console。
+
 - **凭据交给 provider**：三个执行器与交易所适配器改用 `ctx.invest.credentialStore`，记录按连接共享，环境变量前缀（`BINANCE*` / `BINANCE_FUTURES*` / `BINANCE_COINM*`）只作默认值；核心不再保存 `credentials.json`。
 
 - **本地模拟盘执行器**:新增 `paper:binance:spot` / `paper:binance:usdm`（现货与永续是**两个独立实现**，不共用账户/费用模型）。它们实现核心的

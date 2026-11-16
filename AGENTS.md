@@ -115,7 +115,7 @@ CI 的 `pnpm/action-setup` 从那里读)。与 npm workspaces 的两处实际差
 
 ```
 src/index.ts              host 半入口:只读路由 + apply
-src/config.ts             host 半的入口配置 schema(volatile 偏好)
+src/config.ts             host 半的入口配置 schema(volatile 偏好 + 非 volatile 观测开关)
 src/shared/prefs.ts       偏好的运行时单一真源(字段名/取值集合/默认值)
 src/shared/settings.ts    数据源/代理设置的纯模型(normalizeSettings,永不抛错)
 src/shared/stages.ts      投资全生命周期领域模型(双语,双半共享)
@@ -140,6 +140,9 @@ tests/                    vitest:host(node)/ client(jsdom)两个项目
 src/shared/market/        契约层:标识模型 / 时间轴 / 读取结果 / 覆盖判定 / wire 类型
 src/shared/registry.ts    通用注册表(同 id 抛错 / disposer 身份检查 / 通知逐 listener 隔离)
 src/shared/errors.ts      describeError(此前被复制了四份)
+src/shared/log.ts         logger 结构探测、console 后备、脱敏与 %s 格式化(双半共享)
+src/shared/observability.ts  观测层配置模型 / 事件与快照类型(非 volatile 字段)
+src/host/observability/   有界 JSONL sink、内存环、可选 OTLP、client.log 落盘
 src/host/storage/         存储:声明与校验 / 门面三态 / 记录键编码 / 加载期往返自检
 src/host/providers/       数据源:provider 契约 / 严格 CSV / user-file / 注册表
 src/host/settings/        settings.json 存储(原子写) + 按工作区的运行时(设置/行情/更新)
@@ -282,6 +285,34 @@ client-plugin runner 会为**每一次**注册强制分配新的 shadowing prior
   都不改变依赖面:primitives 早已在依赖里(窗口关闭图标、`Menu`、模态面
   `Modal`/`useModalLayer`、`Button`、`Switch`),兼容预检也早就在审查它
   (见 COMPATIBILITY.md §1)。
+
+
+## 日志与遥测
+
+- **核心的新代码不写 `console.*`**,走 `ctx.logger`(经 `src/shared/log.ts` 的结构探测;
+  服务缺席时它自动退回 console)。`tests/build/logging.spec.ts` 守住这条,白名单只有
+  `shared/log.ts`、`client/diagnostics.ts`、`client/components/error-boundary.tsx`、
+  `client/styles.ts` 四个应急出口。
+- **名字就是命名空间**:核心 `dsh-invest` / `dsh-invest/<area>`,子插件与 Provider 用
+  `dsh-invest-<package>`。host exporter 只收 `dsh-invest*` 前缀 —— 别的插件的日志不会
+  被抄进本插件的文件。
+- **子插件不 value-import 核心的 logger**:直接调环境里的 `ctx.logger`,本地留一个
+  console 后备闭包;事件才通过 `ctx.inject(['investTelemetry'])` 消费核心的服务。
+- **不记秘密**:请求体、响应体、凭据值、`x-dsh-invest-token` 一律不进日志;键名
+  `token/apiKey/authorization/secret/password/cookie` 与 `Bearer xxx`、URL query 由
+  `redactValue` 抹掉。遥测属性只放低基数标量(`action/venue/ok/code/ms/bytes`),
+  不放标的代码、账户 id、金额。
+- **落在哪**:host 日志 `$DSH_HOME/invest/logs/host-<pid>.jsonl`,事件
+  `telemetry-<pid>.jsonl`(各 8 MiB + 一份 `.1`);浏览器 `warn/error` 经
+  `/dsh-invest/client-log` 落 `<workspace>/.dsh-invest/client.log`(5 MiB + `.1`)。
+  都是可删诊断;`VITEST` 下 `apply` 不落盘。
+- **读取**:`GET /dsh-invest/telemetry?limit=N`(loopback,默认 200、上限 500);
+  `/health.observability` 只回答「开没开、写到哪」。
+- **边界**:观测层记运行诊断;交易事实仍只写 `run.log` / `events.jsonl` /
+  `audit.jsonl`。不要把成交写进日志文件。
+- 三个部署方开关 `logLevel` / `telemetry` / `otlpEndpoint` **刻意非 volatile**:
+  不出现 Plugins 表单,只从 `cordis.yml` 配置。OTLP 默认关;没有 `ctx.otel` 时
+  自动降级为本地。详见 [`docs/architecture/20-observability.md`](docs/architecture/20-observability.md)。
 
 ## 数据态约定
 

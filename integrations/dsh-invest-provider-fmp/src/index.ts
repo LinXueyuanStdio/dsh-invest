@@ -23,6 +23,23 @@ import { createFmpAuth, type FmpCredentialOptions } from './host/auth.ts';
 import { credentialSourceLabel, LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
 import { fmpManifests } from './shared/manifest.ts';
 
+/** 本次 apply 的 logger;宿主没提供时退回 console 后备。 */
+function logOf(ctx: unknown, name: string): { warn(message: string): void; info(message: string): void } {
+  const source = (ctx as { logger?: unknown } | undefined)?.logger;
+  let named: { warn?(message: string): void; info?(message: string): void } | undefined;
+  if (typeof source === 'function') {
+    try {
+      named = (source as (n?: string) => { warn?(message: string): void; info?(message: string): void })(name);
+    } catch {
+      named = undefined;
+    }
+  }
+  return {
+    warn: (message) => { if (named?.warn) named.warn(message); else console.warn(`[${name}] ${message}`); },
+    info: (message) => { if (named?.info) named.info(message); else console.info(`[${name}] ${message}`); },
+  };
+}
+
 export { Config, readConfig } from './config.ts';
 export type { ConfigInput, FmpConfig } from './config.ts';
 
@@ -75,6 +92,7 @@ function credentialsOf(ctx: { get?(name: string): unknown }): unknown {
  * @param config - loader 行 `config:`(三个字段都是 volatile)。
  */
 export function apply(ctx: InvestHostCtx & { get?(name: string): unknown }, config?: ConfigInput): void {
+  const log = logOf(ctx, 'dsh-invest-provider-fmp');
   /** 每次请求重新读 `apiKey` / `apiKeyEnv`:换 Key 或引用名不需要重启。 */
   const options = (): FmpCredentialOptions => readConfig(config);
 
@@ -85,8 +103,8 @@ export function apply(ctx: InvestHostCtx & { get?(name: string): unknown }, conf
   });
 
   const initial = readConfig(config);
-  console.info(
-    `${LOG_PREFIX} 数据源 fmp 已注册(Key 来源:${credentialSourceLabel(initial)};盘中取数:${initial.intraday
+  log.info(
+    `数据源 fmp 已注册(Key 来源:${credentialSourceLabel(initial)};盘中取数:${initial.intraday
       ? '开(周期表含分钟)'
       : '关(周期表只有 1D/1W/1M;改开关需重新加载插件)'})`,
   );

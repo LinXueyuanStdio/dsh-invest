@@ -39,6 +39,8 @@ export interface InjectedCtxLike {
  * 不该抛错。
  */
 export interface CtxLike {
+  /** cordis 内建日志服务;缺席时退回 console。 */
+  logger?: unknown;
   /** 可选服务访问。cordis 拒绝直接读未 inject 的服务,所以服务一律走 `get`。 */
   get?(name: string): unknown;
   inject?(
@@ -56,6 +58,23 @@ export interface RegisterEngineOptions {
 }
 
 const PREFIX = '[dsh-invest-pine]';
+
+/** 本次 apply 的诊断出口;宿主 logger 缺席时退回 console 后备。 */
+export function warnOf(ctx: CtxLike): (message: string) => void {
+  let named: { warn?(message: string): void } | undefined;
+  if (typeof ctx.logger === 'function') {
+    try {
+      named = (ctx.logger as (name?: string) => { warn?(message: string): void })('dsh-invest-pine');
+    } catch {
+      named = undefined;
+    }
+  }
+  return (message: string) => {
+    if (named?.warn) named.warn(message);
+    else console.warn(`${PREFIX} ${message}`);
+  };
+}
+
 
 /** 服务对象的形状再证一次(cordis 的 get 返回 unknown)。 */
 function isRegistry(value: unknown): value is IndicatorEngineRegistryLike {
@@ -75,19 +94,20 @@ function describeError(error: unknown): string {
  * @param options - label 与引擎工厂。
  */
 export function registerEngine(ctx: CtxLike, options: RegisterEngineOptions): void {
+  const warn = warnOf(ctx);
   // 一次采样只用于诊断:服务还没到位是正常时序(核心半可能比本包晚挂载)。
   if (typeof ctx.get === 'function' && ctx.get('investIndicatorEngines') === undefined) {
-    console.warn(`${PREFIX} investIndicatorEngines 服务尚未就绪,等待注入`);
+    warn(`investIndicatorEngines 服务尚未就绪,等待注入`);
   }
   if (typeof ctx.inject !== 'function') {
-    console.warn(`${PREFIX} ctx.inject 不可用,引擎未注册`);
+    warn(`ctx.inject 不可用,引擎未注册`);
     return;
   }
 
   ctx.inject(['investIndicatorEngines'], (injected) => {
     const registry = injected.get('investIndicatorEngines');
     if (!isRegistry(registry)) {
-      console.warn(`${PREFIX} investIndicatorEngines 形状不认识,引擎未注册`);
+      warn(`investIndicatorEngines 形状不认识,引擎未注册`);
       return;
     }
 
@@ -95,7 +115,7 @@ export function registerEngine(ctx: CtxLike, options: RegisterEngineOptions): vo
     try {
       engine = options.create();
     } catch (error) {
-      console.warn(`${PREFIX} 引擎构造失败:${describeError(error)}`);
+      warn(`引擎构造失败:${describeError(error)}`);
       return;
     }
 
@@ -107,7 +127,7 @@ export function registerEngine(ctx: CtxLike, options: RegisterEngineOptions): vo
       try {
         return registry.register(engine);
       } catch (error) {
-        console.warn(`${PREFIX} 引擎注册失败(可能同语言已注册):${describeError(error)}`);
+        warn(`引擎注册失败(可能同语言已注册):${describeError(error)}`);
         return undefined;
       }
     };
@@ -115,14 +135,14 @@ export function registerEngine(ctx: CtxLike, options: RegisterEngineOptions): vo
     if (typeof effect !== 'function') {
       // 没有 effect 就没有卸载钩子。注册仍然比不注册好:引擎能用,只是留到下次
       // 重挂载 —— 那种场景下同语言重复注册会抛错,所以必须把话说出来。
-      console.warn(`${PREFIX} ctx.effect 不可用,引擎注册不会随卸载撤销`);
+      warn(`ctx.effect 不可用,引擎注册不会随卸载撤销`);
       register();
       return;
     }
     try {
       effect(() => register(), options.label);
     } catch (error) {
-      console.warn(`${PREFIX} 引擎注册失败(可能同语言已注册):${describeError(error)}`);
+      warn(`引擎注册失败(可能同语言已注册):${describeError(error)}`);
     }
   });
 }

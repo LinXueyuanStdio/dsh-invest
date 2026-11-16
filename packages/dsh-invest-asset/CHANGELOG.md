@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+- 诊断改走宿主的 `ctx.logger`（缺席时 console 后备）；宿主观测层能收到本包的
+  warn/error 并落进 `$DSH_HOME/invest/logs/`。
+
 ## [0.1.0] - 2026-11-16
 
 ### Added

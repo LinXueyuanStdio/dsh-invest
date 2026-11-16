@@ -11,6 +11,8 @@
  * @module dsh-invest/host/skill
  */
 
+import { createLogger, type InvestLogger } from '../shared/log.ts';
+
 /** skill 名。改它等于换入口，用户 `/name` 调用也会断。 */
 export const SKILL_NAME = 'dsh-invest-trading';
 
@@ -406,10 +408,11 @@ export interface SkillsLike {
  * @param service - `ctx.skills` 的值。
  * @returns 幂等 disposer；服务形状不符时返回空操作。
  */
-export function registerInvestSkill(service: unknown): () => void {
+export function registerInvestSkill(service: unknown, log?: InvestLogger): () => void {
+  const out = log ?? createLogger(undefined, 'dsh-invest');
   const skills = typeof service === 'object' && service !== null ? service as Partial<SkillsLike> : {};
   if (typeof skills.register !== 'function') {
-    console.info('[dsh-invest] skills 服务不可用,交易 playbook 未注册(动作面不受影响)。');
+    out.info('skills 服务不可用,交易 playbook 未注册(动作面不受影响)。');
     return () => {};
   }
   try {
@@ -422,7 +425,7 @@ export function registerInvestSkill(service: unknown): () => void {
     });
   } catch (error) {
     // 同名 skill 被别的来源占住时宿主会抛:少一份说明书不该影响插件。
-    console.warn(`[dsh-invest] 交易 playbook 注册被拒:${error instanceof Error ? error.message : String(error)}`);
+    out.warn(`交易 playbook 注册被拒:${error instanceof Error ? error.message : String(error)}`);
     return () => {};
   }
 }

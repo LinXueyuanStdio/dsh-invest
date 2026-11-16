@@ -11,6 +11,7 @@
  */
 
 import { createRegistry, type Registry } from '../../../shared/registry.ts';
+import { createLogger } from '../../../shared/log.ts';
 import { normalizeContributionId } from '../../../shared/chart-contributions/ids.ts';
 import {
   CONTRIBUTION_KINDS,
@@ -49,9 +50,11 @@ export interface ContributionTables {
 /** 门面：`ctx.invest.chart`。 */
 export interface ContributionRegistry extends ChartContributionRegistry, ContributionTables {}
 
-/** 诊断出口的默认实现。 */
+/** 诊断出口的默认实现(没有注入时的 console 后备)。 */
+const fallbackLog = createLogger(undefined, 'dsh-invest/chart');
+
 function defaultWarn(message: string): void {
-  console.warn(`[dsh-invest] ${message}`);
+  fallbackLog.warn(message);
 }
 
 /**

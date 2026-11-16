@@ -19,6 +19,23 @@ import type { InvestHostCtx } from 'dsh-invest';
 import { LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
 import { theblockManifest } from './shared/manifest.ts';
 
+/** 本次 apply 的 logger;宿主没提供时退回 console 后备。 */
+function logOf(ctx: unknown, name: string): { warn(message: string): void; info(message: string): void } {
+  const source = (ctx as { logger?: unknown } | undefined)?.logger;
+  let named: { warn?(message: string): void; info?(message: string): void } | undefined;
+  if (typeof source === 'function') {
+    try {
+      named = (source as (n?: string) => { warn?(message: string): void; info?(message: string): void })(name);
+    } catch {
+      named = undefined;
+    }
+  }
+  return {
+    warn: (message) => { if (named?.warn) named.warn(message); else console.warn(`[${name}] ${message}`); },
+    info: (message) => { if (named?.info) named.info(message); else console.info(`[${name}] ${message}`); },
+  };
+}
+
 export { theBlockNewsProvider } from './host/detail.ts';
 export type { ParsedTheBlockNews, TheBlockDetailOptions } from './host/detail.ts';
 export { parseRssItems, plainText, decodeEntities } from './host/rss.ts';
@@ -74,10 +91,11 @@ export const name = PLUGIN_NAME;
 export const inject = ['invest'];
 
 export function apply(ctx: InvestHostCtx): void {
+  const log = logOf(ctx, 'dsh-invest-provider-theblock');
   const manifest = theblockManifest();
   try {
     registerVenueEffect(ctx, 'theblock:detail', () => ctx.invest.provideVenue(manifest));
   } catch (error) {
-    console.warn(`${LOG_PREFIX} 详情切面注册失败:${error instanceof Error ? error.message : String(error)}`);
+    log.warn(`${LOG_PREFIX} 详情切面注册失败:${error instanceof Error ? error.message : String(error)}`);
   }
 }

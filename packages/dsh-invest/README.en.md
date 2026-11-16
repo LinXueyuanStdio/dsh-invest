@@ -136,11 +136,30 @@ The host half registers two **read-only** routes on the shared webServer, **loop
 ```bash
 curl http://127.0.0.1:<port>/dsh-invest/health   # liveness + build stamp + stage count
 curl http://127.0.0.1:<port>/dsh-invest/stages   # the full stage model as JSON
+curl 'http://127.0.0.1:<port>/dsh-invest/telemetry?limit=200'  # recent logs/events + counters
 ```
 
 The interface does **not** depend on these routes: when they are not registered the sidebar
 still renders (no data is shown rather than a blank panel). This seam is where real data
 will attach later.
+
+### Logs and telemetry
+
+The core no longer calls `console.*` directly: logs go through the host's `ctx.logger`
+(falling back to `console` when absent). Host logs and structured events land in
+`$DSH_HOME/invest/logs/host-<pid>.jsonl` and `telemetry-<pid>.jsonl` (8 MiB each plus a
+`.1` rotation, mode 0600); browser `warn`/`error` records reach
+`<workspace>/.dsh-invest/client.log` through `/client-log` (5 MiB plus `.1`).
+`GET /telemetry?limit=N` (default 200, max 500) returns the recent in-memory records and
+counters; `/health.observability` reports the switches and paths.
+
+Sub-plugins record events through `ctx.investTelemetry` (a frozen narrow face with
+`logger/event/snapshot/flush`) and log through the ambient `ctx.logger` — they never
+value-import the core implementation. The deployment switches `logLevel` / `telemetry` /
+`otlpEndpoint` are non-volatile `Config` fields (so they stay out of the Plugins form).
+OTLP is off by default and degrades to local when the host has no `ctx.otel`. Redaction,
+retention, and failure rules live in
+[`docs/architecture/20-observability.md`](../../docs/architecture/20-observability.md).
 
 ## Session binding (the P0a boundary)
 

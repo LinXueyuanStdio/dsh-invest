@@ -125,12 +125,28 @@ curl http://127.0.0.1:<port>/dsh-invest/catalog/status                     # 索
 curl -X POST 'http://127.0.0.1:<port>/dsh-invest/catalog/warm?venues=binance,coinbase'
 curl http://127.0.0.1:<port>/dsh-invest/settings # 数据源与代理设置（GET / PUT）
 curl http://127.0.0.1:<port>/dsh-invest/update-check
+curl 'http://127.0.0.1:<port>/dsh-invest/telemetry?limit=200'  # 最近日志/事件 + 计数
 ```
 
 界面**不依赖**这些路由：路由没注册时右侧栏照常渲染（设置读不到时图表用文档里的
 标的继续画，对话框给出可重试的说明）。设置按工作区存在
 `<workspace>/.dsh-invest/settings.json`；代理只作用于 host 侧的行情与更新检查，
 且只支持 HTTP 代理（SOCKS 不在范围内）。
+
+### 日志与遥测
+
+核心不再裸调 `console.*`：日志走宿主的 `ctx.logger`，服务缺席时退回 console。
+host 日志与结构化事件落在 `$DSH_HOME/invest/logs/host-<pid>.jsonl` 与
+`telemetry-<pid>.jsonl`（各 8 MiB + 一份 `.1`，0600），浏览器 `warn/error` 经
+`/client-log` 落 `<workspace>/.dsh-invest/client.log`（5 MiB + `.1`）。
+`GET /telemetry?limit=N`（默认 200、上限 500）返回内存环里的最近记录与计数；
+`/health.observability` 只回答开关与路径。
+
+子插件通过 `ctx.investTelemetry`（`logger/event/snapshot/flush` 的冻结窄面）记事件，
+日志本身直接用环境里的 `ctx.logger`——**不 value-import 核心的实现**。
+部署方开关 `logLevel` / `telemetry` / `otlpEndpoint` 是非 volatile 的 `Config`
+字段（不出现 Plugins 表单）；OTLP 默认关，没有 `ctx.otel` 时自动降级为本地。
+脱敏、保留与失败纪律见 [`docs/architecture/20-observability.md`](../../docs/architecture/20-observability.md)。
 
 ## 自选（watchlist，核心能力面）
 

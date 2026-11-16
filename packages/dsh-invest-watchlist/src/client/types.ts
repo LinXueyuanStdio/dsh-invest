@@ -166,6 +166,8 @@ export interface TabSessionProps {
 /** 浏览器插件 context 的最小切面。 */
 export interface ClientCtx {
   effect(fn: () => (() => void) | void, label?: string): void;
+  /** cordis 内建日志服务;缺席时退回 console。 */
+  logger?: unknown;
   get?(name: string): unknown;
   provide?(name: string, value: unknown): void;
   on?(event: string, listener: (...args: unknown[]) => void): () => void;

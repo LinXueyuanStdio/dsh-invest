@@ -13,6 +13,7 @@
 
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
 import { describeError } from '../../shared/errors.ts';
+import { createLogger, type InvestLogger } from '../../shared/log.ts';
 
 /**
  * 宿主上下文里这一条接缝需要的唯一东西。
@@ -30,14 +31,15 @@ interface CtxLike {
  * @param ctx - 宿主上下文(只需 `provide`)。
  * @param registry - 刚建好的动作注册表。
  */
-export function provideInvestActions(ctx: CtxLike, registry: ActionRegistry): void {
+export function provideInvestActions(ctx: CtxLike, registry: ActionRegistry, log?: InvestLogger): void {
+  const out = log ?? createLogger(undefined, 'dsh-invest');
   if (typeof ctx.provide !== 'function') {
-    console.warn('[dsh-invest] ctx.provide 不可用,investActions 未提供(插件无法注册宿主动作)。');
+    out.warn('ctx.provide 不可用,investActions 未提供(插件无法注册宿主动作)。');
     return;
   }
   try {
     ctx.provide('investActions', registry);
   } catch (error) {
-    console.warn(`[dsh-invest] investActions 未提供(可能已被提供):${describeError(error)}`);
+    out.warn(`investActions 未提供(可能已被提供):${describeError(error)}`);
   }
 }

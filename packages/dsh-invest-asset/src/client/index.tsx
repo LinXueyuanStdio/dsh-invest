@@ -139,19 +139,37 @@ function globalScope(): InvestScope {
  * 浏览器半入口。
  * @param ctx - 浏览器插件上下文。
  */
+
+/** 本次 apply 的 logger;宿主没提供时退回 console 后备。 */
+function logOf(ctx: { logger?: unknown }): { warn(message: string): void; info(message: string): void } {
+  let named: { warn?(message: string): void; info?(message: string): void } | undefined;
+  if (typeof ctx.logger === 'function') {
+    try {
+      named = (ctx.logger as (name?: string) => { warn?(message: string): void; info?(message: string): void })('dsh-invest-asset');
+    } catch {
+      named = undefined;
+    }
+  }
+  return {
+    warn: (message) => { if (named?.warn) named.warn(message); else console.warn(`[dsh-invest-asset] ${message}`); },
+    info: (message) => { if (named?.info) named.info(message); else console.info(`[dsh-invest-asset] ${message}`); },
+  };
+}
+
 export function apply(ctx: ClientCtx): void {
+  const log = logOf(ctx);
   ensureStyles();
   const slots: SlotsLike | undefined = slotsOf(ctx);
   if (slots === undefined) {
-    console.warn('[dsh-invest-asset] slots 形状不符,资产页未注册。');
+    log.warn('slots 形状不符,资产页未注册。');
     return;
   }
   if (mountedHosts.has(slots)) {
-    console.info('[dsh-invest-asset] 本页已挂载过本插件,跳过重复注册。');
+    log.info('本页已挂载过本插件,跳过重复注册。');
     return;
   }
   if (typeof ctx.inject !== 'function') {
-    console.warn('[dsh-invest-asset] ctx.inject 不可用,资产页未注册。');
+    log.warn('ctx.inject 不可用,资产页未注册。');
     return;
   }
   mountedHosts.add(slots);
@@ -235,7 +253,7 @@ export function apply(ctx: ClientCtx): void {
   ctx.inject(['locale'], (injected) => {
     const face = localeFaceOf(injected.get('locale'));
     if (face === undefined) {
-      console.warn('[dsh-invest-asset] locale 形状不符,界面回退默认语言。');
+      log.warn('locale 形状不符,界面回退默认语言。');
       return;
     }
     localeSource.set(face);
@@ -243,7 +261,7 @@ export function apply(ctx: ClientCtx): void {
     try {
       disposeDictionaries = face.register(NAMESPACE, { zh: DICT_ZH, en: DICT_EN });
     } catch (error) {
-      console.warn(`[dsh-invest-asset] 字典注册被拒(界面回退默认语言):${String(error)}`);
+      log.warn(`字典注册被拒(界面回退默认语言):${String(error)}`);
     }
     return () => {
       localeSource.set(undefined);
@@ -255,7 +273,7 @@ export function apply(ctx: ClientCtx): void {
   ctx.inject(['configForms'], (injected) => {
     const forms = configFormsFaceOf(injected.get('configForms'));
     if (forms === undefined) {
-      console.warn('[dsh-invest-asset] configForms 形状不符,偏好停在默认值。');
+      log.warn('configForms 形状不符,偏好停在默认值。');
       return;
     }
     ctx.effect(() => settings.attach(forms.get(NAMESPACE)), 'dsh-invest-asset: settings scope');
@@ -297,7 +315,7 @@ export function apply(ctx: ClientCtx): void {
         ui: { kind: 'action', run: () => openAssets() },
       });
     } catch (error) {
-      console.warn(`[dsh-invest-asset] /assets 命令注册被拒:${String(error)}`);
+      log.warn(`/assets 命令注册被拒:${String(error)}`);
       return;
     }
   });
@@ -311,7 +329,7 @@ export function apply(ctx: ClientCtx): void {
         run: openAssets,
       });
     } catch (error) {
-      console.warn(`[dsh-invest-asset] commands.register 被拒:${String(error)}`);
+      log.warn(`commands.register 被拒:${String(error)}`);
       return;
     }
   });
@@ -333,7 +351,7 @@ export function apply(ctx: ClientCtx): void {
         resolve: () => ({ status: 'handled', run: openAssets }),
       });
     } catch (error) {
-      console.warn(`[dsh-invest-asset] 快捷键注册被拒:${String(error)}`);
+      log.warn(`快捷键注册被拒:${String(error)}`);
       return;
     }
   });
@@ -342,7 +360,7 @@ export function apply(ctx: ClientCtx): void {
   ctx.inject(['invest'], (injected) => {
     const invest = investOf(injected.get('invest'));
     if (invest === undefined) {
-      console.warn('[dsh-invest-asset] invest 形状不符,窗口与导航页未接。');
+      log.warn('invest 形状不符,窗口与导航页未接。');
       return;
     }
     investHolder.set(invest);
@@ -363,7 +381,7 @@ export function apply(ctx: ClientCtx): void {
           }),
         }));
       } catch (error) {
-        console.warn(`[dsh-invest-asset] 窗口类型注册被拒:${String(error)}`);
+        log.warn(`窗口类型注册被拒:${String(error)}`);
       }
     }
     if (invest.features.includes('nav')) {
@@ -377,10 +395,10 @@ export function apply(ctx: ClientCtx): void {
           component: AssetsPage,
         }));
       } catch (error) {
-        console.warn(`[dsh-invest-asset] 资产页面注册被拒:${String(error)}`);
+        log.warn(`资产页面注册被拒:${String(error)}`);
       }
     } else {
-      console.warn('[dsh-invest-asset] 核心没有 nav 能力面:资产页挂不进导航组。');
+      log.warn('核心没有 nav 能力面:资产页挂不进导航组。');
     }
     return () => {
       if (investHolder.getSnapshot() === invest) investHolder.set(undefined);

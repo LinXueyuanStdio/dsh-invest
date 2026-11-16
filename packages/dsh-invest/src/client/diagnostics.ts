@@ -1,55 +1,225 @@
 /**
- * 客户端诊断上报。
+ * 浏览器侧诊断上报。
  *
- * 浏览器里的 `console.warn` 在这套部署里没有读者 —— 通道连不上时，唯一能拿到
- * 的证据是「页面自己说它试过什么」。所以这里把诊断 POST 给宿主，由它落进
- * `<workspace>/.dsh-invest/client.log`，agent 自己读。
+ * 浏览器里的 `console.warn` 在这套部署里没有读者 —— 通道连不上时,唯一能拿到的
+ * 证据是「页面自己说它试过什么」。所以这里把诊断 POST 给宿主,由它落进
+ * `<workspace>/.dsh-invest/client.log`,agent 自己读。
  *
- * 三条纪律：
- * - **绝不影响功能**：任何失败都吞掉（诊断不该让页面变坏）。
- * - **不重试**：这是日志，不是业务请求；重试会把它变成噪声源。
- * - **有上限**：一次会话最多发 {@link MAX_REPORTS} 条，避免刷爆文件。
+ * 两种来源共用一条出口:
+ *  · **logger exporter**:`ctx.logger` 上的 warn/error 被批量转发(页面里的诊断
+ *    从此不用各写一遍);
+ *  · **`reportToHost`**:显式的结构化事件(ws.open / display.received 这类),
+ *    即时发送,不排队。
  *
+ * 三条纪律:
+ * - **绝不影响功能**:任何失败都吞掉(诊断不该让页面变坏)。
+ * - **不重试**:这是日志,不是业务请求;重试会把它变成噪声源。
+ * - **有上限**:一次会话最多发 {@link MAX_REPORTS} 条,避免刷爆文件。
+ *
+ * 调度器与 fetch 都**注入**:测试不依赖真实定时器,也不会真的发网络请求。
  * @module dsh-invest/client/diagnostics
  */
 
+import { createLogger, formatArgs, loggerSourceOf, redactValue } from '../shared/log.ts';
 import { withSessionHeader } from './session.ts';
 
-/** 一次会话最多上报多少条。超了只丢，不排队。 */
+/** 一次会话最多上报多少条。超了只丢,不排队。 */
 const MAX_REPORTS = 300;
 
+/** 默认每 250ms 冲一批。 */
+const DEFAULT_FLUSH_MS = 250;
+
+/** 每个 tick 最多发几条。 */
+const DEFAULT_BATCH_SIZE = 10;
+
+/** 单条记录序列化后的上限;超过就只保留消息。 */
+const MAX_RECORD_BYTES = 16 * 1024;
+
+/** 队列最多积压多少条。 */
+const MAX_QUEUE = 100;
+
+/** 安装选项(测试注入调度器与 fetch)。 */
+export interface DiagnosticsOptions {
+  readonly fetch?: typeof fetch;
+  readonly setTimer?: (fn: () => void, ms: number) => unknown;
+  readonly clearTimer?: (handle: unknown) => void;
+  readonly flushMs?: number;
+  readonly batchSize?: number;
+  readonly maxReports?: number;
+}
+
+/** 当前页面的桥;一次只允许一条(`apply` 重挂时旧的先撤)。 */
+let active: { report(event: string, detail: Record<string, unknown>): void; dispose(): void } | undefined;
+
+/** 本次页面已经发了多少条。 */
 let sent = 0;
+
+/** 没有安装桥时的后备 logger(console 后备)。 */
+const fallbackLog = createLogger(undefined, 'dsh-invest/client');
+
+/**
+ * 安装浏览器诊断桥。
+ *
+ * 没有 logger 服务时仍然安装:`reportToHost` 还能用即时 POST,只是收不到
+ * `ctx.logger` 的 warn/error。
+ * @param source - `ctx.logger`。
+ * @param options - 调度器与 fetch 注入。
+ * @returns 撤销函数。
+ */
+export function installDiagnostics(source: unknown, options: DiagnosticsOptions = {}): () => void {
+  active?.dispose();
+  sent = 0;
+  const fetchImpl = options.fetch ?? (typeof fetch === 'function' ? fetch : undefined);
+  const setTimer = options.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
+  const clearTimer = options.clearTimer ?? ((handle: unknown) => { clearTimeout(handle as ReturnType<typeof setTimeout>); });
+  const flushMs = options.flushMs ?? DEFAULT_FLUSH_MS;
+  const batchSize = options.batchSize ?? DEFAULT_BATCH_SIZE;
+  const maxReports = options.maxReports ?? MAX_REPORTS;
+  const queue: Record<string, unknown>[] = [];
+  let timer: unknown;
+  let disposed = false;
+  let detachExporter: (() => void) | undefined;
+
+  /** 发一条;失败吞掉。 */
+  const post = (payload: Record<string, unknown>): void => {
+    if (fetchImpl === undefined) return;
+    let body: string;
+    try {
+      body = JSON.stringify(payload);
+    } catch {
+      return;
+    }
+    if (body.length > MAX_RECORD_BYTES) return;
+    try {
+      void fetchImpl('/dsh-invest/client-log', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...withSessionHeader() },
+        body,
+      }).catch(() => { /* 日志不是业务请求:失败就丢 */ });
+    } catch {
+      /* 没有 fetch / 被策略拒绝 */
+    }
+  };
+
+  /** 冲一批队列。 */
+  const flush = (): void => {
+    timer = undefined;
+    if (disposed) return;
+    const room = Math.max(0, maxReports - sent);
+    const batch = queue.splice(0, Math.min(batchSize, room));
+    sent += batch.length;
+    for (const line of batch) post(line);
+    if (queue.length > 0) timer = setTimer(flush, flushMs);
+  };
+
+  /** 排一条 logger 记录。 */
+  const enqueue = (record: Record<string, unknown>): void => {
+    if (disposed || sent + queue.length >= maxReports) return;
+    queue.push(record);
+    if (queue.length > MAX_QUEUE) queue.splice(0, queue.length - MAX_QUEUE);
+    if (timer === undefined) timer = setTimer(flush, flushMs);
+  };
+
+  const log = createLogger(source, 'dsh-invest/client');
+  const holder = loggerSourceOf(source) as { exporter?: (exporter: unknown) => unknown } | undefined;
+  if (holder !== undefined && typeof holder.exporter === 'function') {
+    try {
+      const dispose = holder.exporter({
+        levels: { default: 1 },
+        export: (message: { ts?: number; name?: string; type?: string; args?: unknown[] }) => {
+          const level = message.type;
+          if (level !== 'warn' && level !== 'error') return;
+          if (typeof message.name !== 'string' || !message.name.startsWith('dsh-invest')) return;
+          const args = redactValue(message.args ?? []);
+          enqueue({
+            kind: 'log',
+            at: typeof message.ts === 'number' ? message.ts : Date.now(),
+            level,
+            name: message.name,
+            message: formatArgs(message.args ?? []),
+            ...(Array.isArray(args) ? { args } : {}),
+          });
+        },
+      });
+      detachExporter = disposerOf(dispose);
+    } catch {
+      /* 宿主 logger 拒绝注册 exporter:诊断退回即时事件 */
+    }
+  }
+
+  const bridge = {
+    report(event: string, detail: Record<string, unknown>): void {
+      log.info(event, detail);
+      if (sent >= maxReports) return;
+      sent += 1;
+      post({ kind: 'diag', at: Date.now(), event, ...detail });
+    },
+    dispose(): void {
+      if (disposed) return;
+      disposed = true;
+      if (timer !== undefined) {
+        clearTimer(timer);
+        timer = undefined;
+      }
+      try {
+        detachExporter?.();
+      } catch {
+        /* exporter 已被宿主撤销 */
+      }
+      detachExporter = undefined;
+      // 最后一批尽力发出去;失败也不重试。
+      for (const line of queue.splice(0, queue.length)) post(line);
+    },
+  };
+  active = bridge;
+  return () => {
+    if (active === bridge) active = undefined;
+    bridge.dispose();
+  };
+}
 
 /**
  * 上报一条客户端诊断。
- * @param event - 事件名，例如 `ws.error`、`display.received`。
- * @param detail - 附加字段，会被平铺进那一行 JSON。
+ *
+ * 已安装桥时走桥(记录 + 即时 POST);没有桥时退回 console 后备 + 一次性 POST,
+ * 所以 `apply` 之前的早退路径也能留下证据。
+ * @param event - 事件名,例如 `ws.error`、`display.received`。
+ * @param detail - 附加字段,会被平铺进那一行 JSON。
  */
 export function reportToHost(event: string, detail: Record<string, unknown> = {}): void {
-  if (sent >= MAX_REPORTS) return;
-  sent += 1;
-  /*
-   * 同时打 console：落盘那条链路本身可能不通（鉴权、路由、宿主没接钩子），
-   * 而「诊断为什么没写下来」必须能被诊断 —— 否则查不下去。这一行是最后的手电筒。
-   */
-  try { console.info('[dsh-invest] diag', event, detail); } catch { /* 没有 console 的宿主 */ }
+  if (active !== undefined) {
+    active.report(event, detail);
+    return;
+  }
+  fallbackLog.info(event, detail);
+  if (typeof fetch !== 'function') return;
   try {
-    if (typeof fetch !== 'function') return;
     void fetch('/dsh-invest/client-log', {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...withSessionHeader() },
-      body: JSON.stringify({ event, ...detail }),
-    }).then((response) => {
-      if (!response.ok) console.warn(`[dsh-invest] diag 落盘失败 HTTP ${response.status} (${event})`);
-    }).catch((error: unknown) => {
-      console.warn(`[dsh-invest] diag 上报失败 (${event}): ${String(error)}`);
-    });
+      body: JSON.stringify({ kind: 'diag', at: Date.now(), event, ...detail }),
+    }).catch(() => { /* 落盘链路不通时没有第二次机会 */ });
   } catch {
     /* 诊断口自己出错不能连累页面 */
   }
 }
 
-/** 重置计数（只给测试用）。 */
+
+/** cordis 的 `effect()` 返回 `Disposable`;测试替身可能返回函数。两种都接。 */
+function disposerOf(value: unknown): (() => void) | undefined {
+  if (typeof value === 'function') return value as () => void;
+  if (typeof value === 'object' && value !== null) {
+    const dispose = (value as { dispose?: unknown }).dispose;
+    if (typeof dispose === 'function') {
+      return () => { void (dispose as () => unknown).call(value); };
+    }
+  }
+  return undefined;
+}
+
+/** 重置桥与计数(只给测试用)。 */
 export function resetDiagnosticsForTest(): void {
+  active?.dispose();
+  active = undefined;
   sent = 0;
 }

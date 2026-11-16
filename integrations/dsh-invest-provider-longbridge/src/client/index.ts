@@ -14,6 +14,23 @@
 import { PLUGIN_NAME, SOURCE_ID, TIMEFRAMES } from '../shared/descriptor.ts';
 import type { CtxLike, InjectedCtxLike } from '../shared/context.ts';
 
+/** 本次 apply 的 logger;宿主没提供时退回 console 后备。 */
+function logOf(ctx: unknown, name: string): { warn(message: string): void; info(message: string): void } {
+  const source = (ctx as { logger?: unknown } | undefined)?.logger;
+  let named: { warn?(message: string): void; info?(message: string): void } | undefined;
+  if (typeof source === 'function') {
+    try {
+      named = (source as (n?: string) => { warn?(message: string): void; info?(message: string): void })(name);
+    } catch {
+      named = undefined;
+    }
+  }
+  return {
+    warn: (message) => { if (named?.warn) named.warn(message); else console.warn(`[${name}] ${message}`); },
+    info: (message) => { if (named?.info) named.info(message); else console.info(`[${name}] ${message}`); },
+  };
+}
+
 /** 插件名(宿主 loader 诊断用,必须与包名一致)。 */
 export const name = PLUGIN_NAME;
 
@@ -35,15 +52,16 @@ interface InvestLike {
  * @param ctx - 客户端插件 context。
  */
 export function apply(ctx: CtxLike): void {
+  const log = logOf(ctx, 'dsh-invest-provider-longbridge');
   if (typeof ctx.inject !== 'function') {
-    console.warn('[dsh-invest-provider-longbridge] ctx.inject 不可用,图表周期表未注册');
+    log.warn('ctx.inject 不可用,图表周期表未注册');
     return;
   }
   ctx.inject(['invest'], (injected: InjectedCtxLike) => {
     const invest = injected.get('invest') as InvestLike | undefined;
     const charts = invest?.charts;
     if (charts === undefined || typeof charts.register !== 'function') {
-      console.warn('[dsh-invest-provider-longbridge] ctx.invest.charts 不可用,图表周期表未注册');
+      log.warn('ctx.invest.charts 不可用,图表周期表未注册');
       return;
     }
     const effect = typeof injected.effect === 'function' ? injected.effect : ctx.effect;
@@ -52,7 +70,7 @@ export function apply(ctx: CtxLike): void {
         // 没有 `create`:数据经宿主 `.HOST` 路由,浏览器不直连长桥。
         return charts.register({ id: SOURCE_ID, timeframes: [...TIMEFRAMES] });
       } catch (error) {
-        console.warn(`[dsh-invest-provider-longbridge] 图表周期表注册失败:${String(error)}`);
+        log.warn(`图表周期表注册失败:${String(error)}`);
         return undefined;
       }
     };
@@ -63,7 +81,7 @@ export function apply(ctx: CtxLike): void {
     try {
       effect(() => register(), 'charts:client');
     } catch (error) {
-      console.warn(`[dsh-invest-provider-longbridge] 图表周期表注册失败:${String(error)}`);
+      log.warn(`图表周期表注册失败:${String(error)}`);
     }
   });
 }

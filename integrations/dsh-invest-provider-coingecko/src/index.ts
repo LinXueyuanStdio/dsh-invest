@@ -22,6 +22,23 @@ import { credentialSourceLabel, LOG_PREFIX, PLUGIN_NAME, VENUE_ID } from './shar
 import { coingeckoManifest } from './shared/manifest.ts';
 import type { InvestHostCtx } from 'dsh-invest';
 
+/** 本次 apply 的 logger;宿主没提供时退回 console 后备。 */
+function logOf(ctx: unknown, name: string): { warn(message: string): void; info(message: string): void } {
+  const source = (ctx as { logger?: unknown } | undefined)?.logger;
+  let named: { warn?(message: string): void; info?(message: string): void } | undefined;
+  if (typeof source === 'function') {
+    try {
+      named = (source as (n?: string) => { warn?(message: string): void; info?(message: string): void })(name);
+    } catch {
+      named = undefined;
+    }
+  }
+  return {
+    warn: (message) => { if (named?.warn) named.warn(message); else console.warn(`[${name}] ${message}`); },
+    info: (message) => { if (named?.info) named.info(message); else console.info(`[${name}] ${message}`); },
+  };
+}
+
 export { Config, readConfig } from './config.ts';
 export type { CoingeckoConfig, ConfigInput } from './config.ts';
 
@@ -73,6 +90,7 @@ function credentialsOf(ctx: { get?(name: string): unknown }): unknown {
 export const inject = ['invest'];
 
 export function apply(ctx: InvestHostCtx & { get?(name: string): unknown }, config?: ConfigInput): void {
+  const log = logOf(ctx, 'dsh-invest-provider-coingecko');
   /** 每次请求重新读:`apiKey` / `apiKeyEnv` 都是可以在线改的。 */
   const options = (): ReturnType<typeof readConfig> => readConfig(config);
 
@@ -83,8 +101,8 @@ export function apply(ctx: InvestHostCtx & { get?(name: string): unknown }, conf
   });
 
   const initial = options();
-  console.info(
-    `${LOG_PREFIX} 详情切面 ${VENUE_ID}:detail 已注册(仅简况;Key 来源:${credentialSourceLabel(initial)};`
+  log.info(
+    `详情切面 ${VENUE_ID}:detail 已注册(仅简况;Key 来源:${credentialSourceLabel(initial)};`
     + '无 Key 时使用公共端点,受免费额度限制)',
   );
 
@@ -92,6 +110,6 @@ export function apply(ctx: InvestHostCtx & { get?(name: string): unknown }, conf
   try {
     registerVenueEffect(ctx, 'coingecko:detail', () => ctx.invest.provideVenue(manifest));
   } catch (error) {
-    console.warn(`${LOG_PREFIX} 详情切面注册失败:${error instanceof Error ? error.message : String(error)}`);
+    log.warn(`详情切面注册失败:${error instanceof Error ? error.message : String(error)}`);
   }
 }

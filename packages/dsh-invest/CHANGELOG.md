@@ -3,6 +3,20 @@
 本项目的版本记录。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### Added
+
+- **日志与遥测**：host / 浏览器半统一走宿主的 `ctx.logger`（服务缺席时退回 console）；
+  host 日志与结构化事件落 `$DSH_HOME/invest/logs/{host,telemetry}-<pid>.jsonl`
+  （8 MiB + 一份 `.1`，0600），浏览器 `warn/error` 经 `/client-log` 落
+  `<workspace>/.dsh-invest/client.log`（5 MiB + `.1`）。新增只读
+  `GET /telemetry`、`/health.observability`，以及冻结服务 `ctx.investTelemetry`
+  （`logger/event/snapshot/flush`）。配置新增非 volatile 的
+  `logLevel` / `telemetry` / `otlpEndpoint`（默认 `info` / `local` / 空；OTLP 默认关，
+  没有 `ctx.otel` 时自动降级本地）。脱敏、截断、保留与失败纪律见
+  `docs/architecture/20-observability.md`。
+
 ## [0.3.0] - 2026-11-16
 
 ### Added

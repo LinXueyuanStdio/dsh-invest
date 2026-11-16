@@ -520,6 +520,25 @@ describe('render', () => {
 });
 
 describe('registerInvestActionTool', () => {
+  test('execute 发一条 action.run 遥测(低基数事实,不含标的/账户)', async () => {
+    const definitions: InvestActionToolDefinition[] = [];
+    const tools: ToolsLike = {
+      register(definition) {
+        definitions.push(definition);
+        return () => { definitions.length = 0; };
+      },
+    };
+    const broker = makeBroker({ host: [hostAction('backtest.run')] });
+    const events: Array<[string, Record<string, unknown>]> = [];
+    registerInvestActionTool(tools, broker, {
+      telemetry: (name, fields) => { events.push([name, fields]); },
+    });
+    await definitions[0]!.execute({ name: 'backtest.run' });
+    expect(events[0]?.[0]).toBe('action.run');
+    expect(events[0]?.[1]).toMatchObject({ action: 'backtest.run', ok: true });
+    expect(typeof events[0]?.[1]?.['ms']).toBe('number');
+  });
+
   test('注册的定义可执行、可渲染,并返回 disposer', async () => {
     const definitions: InvestActionToolDefinition[] = [];
     const tools: ToolsLike = {

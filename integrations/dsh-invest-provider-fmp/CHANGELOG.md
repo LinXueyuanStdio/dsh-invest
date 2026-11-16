@@ -2,6 +2,10 @@
 
 > **历史迁移说明**：下文提到的五个旧注册面（`investSources` / `investExecutors` / `investExchanges` / `investLakeVenues` / `investDetails`）**已删除**（M5），现为 `ctx.invest.provideVenues` + manifest 切面；条目保留以记录当时版本。
 
+## [Unreleased]
+
+- 诊断改走宿主 context 的 `ctx.logger`（缺席时 console 后备）；不再直接写 console。
+
 ## 0.2.0 - 2026-11-16
 
 - 增加 `locale/en.json` 与 `locale/zh.json`:插件页「包含的组件」里这一行的开关标题与

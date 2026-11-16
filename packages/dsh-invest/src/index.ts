@@ -36,9 +36,18 @@
 import { randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { appendFile, mkdir } from 'node:fs/promises';
 import { WebSocket as WsWebSocket, WebSocketServer } from 'ws';
 import { type ConfigInput, resolvePrefs, type InvestPrefs } from './config.ts';
+import { createLogger, type InvestLogger } from './shared/log.ts';
+import { resolveObservability, type ObservabilityStatus, type TelemetrySnapshot } from './shared/observability.ts';
+import {
+  createObservability,
+  createOtelReporter,
+  otelFaceOf,
+  otlpHeadersFromEnv,
+  parseOtlpEndpoint,
+  provideTelemetry,
+} from './host/observability/index.ts';
 import { createBroker, thrownCode } from './host/actions/broker.ts';
 import { validateArgs } from './host/actions/args.ts';
 import { provideInvestActions } from './host/actions/invest-actions.ts';
@@ -335,6 +344,24 @@ export type {
   VenueId, MarketFamily, ContractSpec, InstrumentRef, SeriesKey, MarketKey,
 } from './shared/invest/index.ts';
 export type { InvestRuntime, InvestSeam, InvestStats, VenueHandle, InvestHostCtx } from './host/invest/runtime.ts';
+export type {
+  InvestLogger,
+  LoggerHolderLike,
+  LoggerSourceLike,
+  LogCaptureLevel,
+  LogLevel,
+} from './shared/log.ts';
+export type {
+  InvestTelemetryFace,
+  ObservabilityConfig,
+  ObservabilityStatus,
+  TelemetryCounters,
+  TelemetryEventRecord,
+  TelemetryFields,
+  TelemetryLogRecord,
+  TelemetryScalar,
+  TelemetrySnapshot,
+} from './shared/observability.ts';
 export type { InvestErrorCode } from './shared/invest/errors.ts';
 export type {
   ConnectionDriver, ConnectionInit, ConnectionSocket, StreamChannel,
@@ -396,9 +423,14 @@ interface HttpResponseLike {
   on?(event: 'close', listener: () => void): unknown;
 }
 
-/** 宿主 ctx 的最小结构切面(只用到 effect / inject / provide)。 */
+/** 宿主 ctx 的最小结构切面(只用到 effect / inject / provide / logger)。 */
 interface HostCtx {
   effect(fn: () => (() => void) | void, label?: string): void;
+  /**
+   * cordis 内建的日志服务。**可选**:测试替身与受限部署可能没有它,那时退回 console。
+   * 我们只做结构探测,不向宿主包要类型。
+   */
+  logger?: unknown;
   inject?(
     deps: readonly string[],
     fn: (injected: { get(name: string): unknown }) => (() => void) | void,
@@ -664,6 +696,17 @@ export function actionFaceOf(registry: ActionRegistry): HostActionFace {
 /** 处理器需要的额外依赖。全部可选:缺席时对应路由降级,而不是让插件装不上。 */
 export interface InvestHandlerExtras {
   /**
+   * 观测层 logger 服务(apply 传入)。缺席时处理器退回 console 后备 ——
+   * 测试与 verify 直接构造处理器时不需要真的 logger,但诊断仍然可读。
+   */
+  log?: unknown;
+  /**
+   * 观测层快照(`/telemetry`)。缺席时该路由回 503。
+   */
+  telemetry?: (limit: number) => TelemetrySnapshot;
+  /** `/health` 的观测段。 */
+  observability?: () => ObservabilityStatus;
+  /**
    * 客户端诊断日志的落盘口。
    *
    * 浏览器里的 `console.warn` 在这套部署里没人看得见 —— 通道连不上时，唯一能
@@ -903,12 +946,12 @@ async function readJsonPayload(
 }
 
 /** 回一张图的文档（三条来源：file/backup/default）。 */
-async function serveDocument(res: HttpResponseLike, store: DocumentStore): Promise<void> {
+async function serveDocument(res: HttpResponseLike, store: DocumentStore, log: InvestLogger): Promise<void> {
   let loaded: LoadResult;
   try {
     loaded = await store.load();
   } catch (error) {
-    console.warn(`[dsh-invest] 读取 chart.json 失败:${describeError(error)}`);
+    log.warn(`读取 chart.json 失败:${describeError(error)}`);
     sendJson(res, 500, {
       code: 'not-implemented',
       message: `文档读取失败:${describeError(error)}`,
@@ -932,6 +975,7 @@ async function commitDocument(
   res: HttpResponseLike,
   store: DocumentStore,
   bodyPromise: Promise<BodyResult>,
+  log: InvestLogger,
 ): Promise<void> {
   const payload = await readJsonPayload(req, res, bodyPromise);
   if (!payload.ok) return;
@@ -946,7 +990,7 @@ async function commitDocument(
   } catch (error) {
     // 落盘失败(权限、磁盘满、路径被占)。闭集合里没有 io-error,所以回 not-implemented
     // —— 但**原因只在这里看得见**:响应里没有一个能表达 IO 的码。
-    console.warn(`[dsh-invest] chart 提交失败:${describeError(error)}`);
+    log.warn(`chart 提交失败:${describeError(error)}`);
     sendJson(res, 500, {
       code: 'not-implemented',
       message: `文档写入失败:${describeError(error)}`,
@@ -972,12 +1016,12 @@ async function commitDocument(
 const CHARTS_UNAVAILABLE = '图表库不可用:本部署没有接上 charts。';
 
 /** GET|HEAD /charts。 */
-async function serveCharts(res: HttpResponseLike, charts: ChartsStore): Promise<void> {
+async function serveCharts(res: HttpResponseLike, charts: ChartsStore, log: InvestLogger): Promise<void> {
   let list: Awaited<ReturnType<ChartsStore['list']>>;
   try {
     list = await charts.list();
   } catch (error) {
-    console.warn(`[dsh-invest] 读取图表列表失败:${describeError(error)}`);
+    log.warn(`读取图表列表失败:${describeError(error)}`);
     sendJson(res, 500, {
       code: 'not-implemented',
       message: `图表列表读取失败:${describeError(error)}`,
@@ -1028,6 +1072,7 @@ async function createChart(
   res: HttpResponseLike,
   charts: ChartsStore,
   bodyPromise: Promise<BodyResult>,
+  log: InvestLogger,
 ): Promise<void> {
   const payload = await readJsonPayload(req, res, bodyPromise);
   if (!payload.ok) return;
@@ -1048,7 +1093,7 @@ async function createChart(
       });
       return;
     }
-    console.warn(`[dsh-invest] 建图失败:${describeError(error)}`);
+    log.warn(`建图失败:${describeError(error)}`);
     sendJson(res, 500, {
       code: 'not-implemented',
       message: `建图失败:${describeError(error)}`,
@@ -1061,13 +1106,14 @@ async function serveChartOfSlug(
   res: HttpResponseLike,
   charts: ChartsStore,
   slug: string,
+  log: InvestLogger,
 ): Promise<void> {
   const store = await charts.open(slug);
   if (store === undefined) {
     sendJson(res, 404, { code: 'unknown-chart', message: `没有这张图:${slug}` });
     return;
   }
-  await serveDocument(res, store);
+  await serveDocument(res, store, log);
 }
 
 /** POST /charts/:slug。 */
@@ -1078,6 +1124,7 @@ async function commitChartOfSlug(
   slug: string,
   extras: InvestHandlerExtras | undefined,
   bodyPromise: Promise<BodyResult>,
+  log: InvestLogger,
 ): Promise<void> {
   const gate = checkEpoch(req, extras);
   if (!gate.ok) {
@@ -1089,7 +1136,7 @@ async function commitChartOfSlug(
     sendJson(res, 404, { code: 'unknown-chart', message: `没有这张图:${slug}` });
     return;
   }
-  await commitDocument(req, res, store, bodyPromise);
+  await commitDocument(req, res, store, bodyPromise, log);
 }
 
 /** PUT /charts/:slug（整份替换；导入更新/云端更新用）。 */
@@ -1100,6 +1147,7 @@ async function replaceChartOfSlug(
   slug: string,
   extras: InvestHandlerExtras | undefined,
   bodyPromise: Promise<BodyResult>,
+  log: InvestLogger,
 ): Promise<void> {
   const gate = checkEpoch(req, extras);
   if (!gate.ok) {
@@ -1124,7 +1172,7 @@ async function replaceChartOfSlug(
   try {
     result = await charts.replace(slug, raw.document as ChartDocument, baseRevision);
   } catch (error) {
-    console.warn(`[dsh-invest] 替换图表失败:${describeError(error)}`);
+    log.warn(`替换图表失败:${describeError(error)}`);
     sendJson(res, 500, { code: 'not-implemented', message: `替换失败:${describeError(error)}` });
     return;
   }
@@ -1246,7 +1294,8 @@ async function setActiveChart(
 async function serveSettings(
   req: HttpRequestLike,
   res: HttpResponseLike,
-  extras?: InvestHandlerExtras,
+  extras: InvestHandlerExtras | undefined,
+  log: InvestLogger,
 ): Promise<void> {
   let store: SettingsStore | undefined;
   try {
@@ -1270,7 +1319,7 @@ async function serveSettings(
     settings = await store.read();
   } catch (error) {
     // 存储契约是「读失败回默认值」;能走到这里说明实现违约,但仍然要给一句人话。
-    console.warn(`[dsh-invest] 读取设置失败:${describeError(error)}`);
+    log.warn(`读取设置失败:${describeError(error)}`);
     sendJson(res, 500, {
       code: 'not-implemented',
       message: `设置读取失败:${describeError(error)}`,
@@ -1284,7 +1333,8 @@ async function serveSettings(
 async function writeSettings(
   req: HttpRequestLike,
   res: HttpResponseLike,
-  extras?: InvestHandlerExtras,
+  extras: InvestHandlerExtras | undefined,
+  log: InvestLogger,
 ): Promise<void> {
   const hints = sessionHintOf(req);
   /*
@@ -1339,7 +1389,7 @@ async function writeSettings(
     sendJson(res, 200, { settings });
   } catch (error) {
     // 落盘失败(权限/磁盘满)。原因只在这里看得见,所以带上。
-    console.warn(`[dsh-invest] 设置保存失败:${describeError(error)}`);
+    log.warn(`设置保存失败:${describeError(error)}`);
     sendJson(res, 500, {
       code: 'not-implemented',
       message: `设置保存失败:${describeError(error)}`,
@@ -1356,6 +1406,7 @@ async function writeSettings(
 async function testSettingsProxy(
   req: HttpRequestLike,
   res: HttpResponseLike,
+  log: InvestLogger,
 ): Promise<void> {
   const body = await readBody(req);
   if (body.status === 'too-large') {
@@ -1384,7 +1435,7 @@ async function testSettingsProxy(
     return;
   }
   const proxy: ProxySettings = { enabled, url };
-  const result = await testProxyConnection(proxy, { warn: (message) => console.warn(message) });
+  const result = await testProxyConnection(proxy, { warn: (message) => log.warn(message) });
   sendJson(res, 200, result);
 }
 
@@ -1448,6 +1499,7 @@ export function createInvestHandler(
   storageStatus?: () => StorageStatus,
   extras?: InvestHandlerExtras,
 ): (req: HttpRequestLike, res: HttpResponseLike) => void | Promise<void> {
+  const log = createLogger(extras?.log, 'dsh-invest');
   return async (req, res) => {
     const method = (req.method ?? 'GET').toUpperCase();
     // req.url 通常是路由前缀之后的相对路径(宿主已按前缀派发),但两种形态都容错:
@@ -1492,6 +1544,30 @@ export function createInvestHandler(
         return;
       }
       sendJson(res, 200, { ok: true });
+      return;
+    }
+    /*
+     * 只读遥测快照。与 `/health` 同一条门:loopback 才答,且不缓存。
+     * 没有 extras.telemetry 的部署(单测直接构造处理器)回 503,不假装有一份空账本。
+     */
+    if (route === '/telemetry') {
+      if (method !== 'GET' && method !== 'HEAD') {
+        sendError(res, route, 405, 'method-not-allowed', '只接受 GET。');
+        return;
+      }
+      if (extras?.telemetry === undefined) {
+        sendError(res, route, 503, 'not-implemented', '这个部署没有接观测层。');
+        return;
+      }
+      let limit = 200;
+      try {
+        const rawLimit = new URL(raw, 'http://localhost').searchParams.get('limit');
+        const parsed = rawLimit === null ? Number.NaN : Number(rawLimit);
+        if (Number.isFinite(parsed)) limit = Math.min(Math.max(Math.trunc(parsed), 1), 500);
+      } catch {
+        /* 坏 URL 用默认条数 */
+      }
+      sendJson(res, 200, { ok: true, ...extras.telemetry(limit) });
       return;
     }
     /*
@@ -1672,8 +1748,8 @@ export function createInvestHandler(
         return;
       }
       if (route === '/charts') {
-        if (method === 'GET' || method === 'HEAD') return serveCharts(res, charts);
-        if (method === 'POST' && bodyPromise !== undefined) return createChart(req, res, charts, bodyPromise);
+        if (method === 'GET' || method === 'HEAD') return serveCharts(res, charts, log);
+        if (method === 'POST' && bodyPromise !== undefined) return createChart(req, res, charts, bodyPromise, log);
         sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
         return;
       }
@@ -1709,12 +1785,12 @@ export function createInvestHandler(
         return;
       }
       const slug = route.slice('/charts/'.length);
-      if (method === 'GET' || method === 'HEAD') return serveChartOfSlug(res, charts, slug);
+      if (method === 'GET' || method === 'HEAD') return serveChartOfSlug(res, charts, slug, log);
       if (method === 'POST' && bodyPromise !== undefined) {
-        return commitChartOfSlug(req, res, charts, slug, extras, bodyPromise);
+        return commitChartOfSlug(req, res, charts, slug, extras, bodyPromise, log);
       }
       if (method === 'PUT' && bodyPromise !== undefined) {
-        return replaceChartOfSlug(req, res, charts, slug, extras, bodyPromise);
+        return replaceChartOfSlug(req, res, charts, slug, extras, bodyPromise, log);
       }
       if (method === 'PATCH' && bodyPromise !== undefined) {
         return renameChartOfSlug(req, res, charts, slug, extras, bodyPromise);
@@ -1821,8 +1897,8 @@ export function createInvestHandler(
       return;
     }
     if (route === '/settings') {
-      if (method === 'GET' || method === 'HEAD') return serveSettings(req, res, extras);
-      if (method === 'PUT') return writeSettings(req, res, extras);
+      if (method === 'GET' || method === 'HEAD') return serveSettings(req, res, extras, log);
+      if (method === 'PUT') return writeSettings(req, res, extras, log);
       sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
       return;
     }
@@ -1839,7 +1915,7 @@ export function createInvestHandler(
         sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
         return;
       }
-      return testSettingsProxy(req, res);
+      return testSettingsProxy(req, res, log);
     }
     if (route === '/sources') {
       if (method !== 'GET' && method !== 'HEAD') {
@@ -1898,6 +1974,7 @@ export function createInvestHandler(
          * 没了」只能靠抓包回答；有了它，一行 `curl /health` 就能看出是哪条 route。
          */
         traffic: trafficTotal(),
+        ...(extras?.observability === undefined ? {} : { observability: extras.observability() }),
         /*
          * 行情湖的命中率:一次读是内存/实时推送/盘上/上游哪一层给的。湖如果是空转的,
          * 这个数会一直是 0 —— 那正是上一轮靠抓包才发现的问题。
@@ -1981,6 +2058,7 @@ export function createInvestHandler(
         routes: [
           `GET ${ROUTE_PREFIX}/health`,
           `GET ${ROUTE_PREFIX}/stages`,
+          `GET ${ROUTE_PREFIX}/telemetry`,
           `GET ${ROUTE_PREFIX}/actions`,
           `POST ${ROUTE_PREFIX}/actions/:name`,
           `GET ${ROUTE_PREFIX}/charts`,
@@ -2049,15 +2127,15 @@ export function createInvestHandler(
  * @param ctx - 宿主上下文。
  * @param registry - 风控注册表。
  */
-function provideRiskRules(ctx: HostCtx, registry: RiskRuleRegistry): void {
+function provideRiskRules(ctx: HostCtx, registry: RiskRuleRegistry, log: InvestLogger): void {
   if (typeof ctx.provide !== 'function') {
-    console.warn('[dsh-invest] ctx.provide 不可用,investRiskRules 未提供(风控插件无法注册规则)。');
+    log.warn('ctx.provide 不可用,investRiskRules 未提供(风控插件无法注册规则)。');
     return;
   }
   try {
     ctx.provide('investRiskRules', registry);
   } catch (error) {
-    console.warn(`[dsh-invest] investRiskRules 未提供(可能已被提供):${describeError(error)}`);
+    log.warn(`investRiskRules 未提供(可能已被提供):${describeError(error)}`);
   }
 }
 
@@ -2069,15 +2147,15 @@ function provideRiskRules(ctx: HostCtx, registry: RiskRuleRegistry): void {
  * @param ctx - 宿主上下文。
  * @param engines - 回测引擎注册表。
  */
-function provideBacktestEngines(ctx: HostCtx, engines: ReturnType<typeof createBacktestEngineRegistry>): void {
+function provideBacktestEngines(ctx: HostCtx, engines: ReturnType<typeof createBacktestEngineRegistry>, log: InvestLogger): void {
   if (typeof ctx.provide !== 'function') {
-    console.warn('[dsh-invest] ctx.provide 不可用,investBacktestEngines 未提供(回测插件无法注册)。');
+    log.warn('ctx.provide 不可用,investBacktestEngines 未提供(回测插件无法注册)。');
     return;
   }
   try {
     ctx.provide('investBacktestEngines', engines);
   } catch (error) {
-    console.warn(`[dsh-invest] investBacktestEngines 未提供(可能已被提供):${describeError(error)}`);
+    log.warn(`investBacktestEngines 未提供(可能已被提供):${describeError(error)}`);
   }
 }
 
@@ -2090,15 +2168,15 @@ function provideBacktestEngines(ctx: HostCtx, engines: ReturnType<typeof createB
  * @param ctx - 宿主插件上下文。
  * @param indicatorEngines - 刚建好的注册表。
  */
-function provideIndicatorEngines(ctx: HostCtx, indicatorEngines: ReturnType<typeof createIndicatorEngineRegistry>): void {
+function provideIndicatorEngines(ctx: HostCtx, indicatorEngines: ReturnType<typeof createIndicatorEngineRegistry>, log: InvestLogger): void {
   if (typeof ctx.provide !== 'function') {
-    console.warn('[dsh-invest] ctx.provide 不可用,investIndicatorEngines 未提供(子插件无法发现引擎)。');
+    log.warn('ctx.provide 不可用,investIndicatorEngines 未提供(子插件无法发现引擎)。');
     return;
   }
   try {
     ctx.provide('investIndicatorEngines', indicatorEngines);
   } catch (error) {
-    console.warn(`[dsh-invest] investIndicatorEngines 未提供(可能已被提供):${describeError(error)}`);
+    log.warn(`investIndicatorEngines 未提供(可能已被提供):${describeError(error)}`);
   }
 }
 
@@ -2112,15 +2190,15 @@ function provideIndicatorEngines(ctx: HostCtx, indicatorEngines: ReturnType<type
  * @param ctx - 宿主上下文。
  * @param service - 自选服务。
  */
-function provideWatchlist(ctx: HostCtx, service: WatchlistService): void {
+function provideWatchlist(ctx: HostCtx, service: WatchlistService, log: InvestLogger): void {
   if (typeof ctx.provide !== 'function') {
-    console.warn('[dsh-invest] ctx.provide 不可用,investWatchlists 未提供(子插件拿不到自选服务)。');
+    log.warn('ctx.provide 不可用,investWatchlists 未提供(子插件拿不到自选服务)。');
     return;
   }
   try {
     ctx.provide('investWatchlists', service);
   } catch (error) {
-    console.warn(`[dsh-invest] investWatchlists 未提供(可能已被提供):${describeError(error)}`);
+    log.warn(`investWatchlists 未提供(可能已被提供):${describeError(error)}`);
   }
 }
 
@@ -2135,17 +2213,70 @@ function provideWatchlist(ctx: HostCtx, service: WatchlistService): void {
 export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const prefs = resolvePrefs(config);
   /*
+   * 观测层最先建:之后所有接线(包括失败)都能被记下来。文件 sink 在测试里关闭
+   * —— 与湖的做法一致,单测不该往真实的 `~/.dsh` 写东西。
+   */
+  const observabilityConfig = resolveObservability(config as Record<string, unknown> | undefined);
+  const observability = createObservability({
+    config: observabilityConfig,
+    file: process.env.VITEST !== 'true',
+  });
+  const detachObservability = observability.attach(ctx.logger);
+  const log = observability.log;
+  provideTelemetry(ctx, observability, (message) => log.warn(message));
+  /*
+   * OTLP 只在显式打开且端点合法时注入 `otel`。缺席/非法都只停在本地,绝不让
+   * 一条可选的上报路径挡住插件激活。
+   */
+  if (observabilityConfig.telemetry === 'otlp') {
+    if (parseOtlpEndpoint(observabilityConfig.otlpEndpoint) === undefined) {
+      log.warn('telemetry=otlp 但 otlpEndpoint 不是合法的 http(s) URL;只落本地。');
+    } else if (typeof ctx.inject === 'function') {
+      try {
+        let otlpFailureLogged = false;
+        ctx.inject(['otel'], (injected) => {
+          const face = otelFaceOf(injected.get('otel'));
+          if (face === undefined) {
+            log.warn('otel 服务形状不符;遥测只落本地。');
+            return;
+          }
+          const reporter = createOtelReporter(face, {
+            endpoint: observabilityConfig.otlpEndpoint,
+            headers: otlpHeadersFromEnv(),
+            serviceVersion: PLUGIN_VERSION,
+            onFailure: () => {
+              if (otlpFailureLogged) return;
+              otlpFailureLogged = true;
+              log.warn('OTLP 上报失败;本地记录不受影响。');
+            },
+          });
+          if (reporter === undefined) {
+            log.warn('OTLP reporter 未能建立;遥测只落本地。');
+            return;
+          }
+          const detach = observability.attachOtlp(reporter);
+          return () => {
+            detach();
+            void reporter.shutdown(AbortSignal.timeout(2000)).catch(() => { /* 截止时间内关不掉也不阻塞卸载 */ });
+          };
+        });
+      } catch (error) {
+        log.warn(`otel 接线失败(遥测只落本地):${String(error)}`);
+      }
+    }
+  }
+  /*
    * 指标引擎注册表先建、先提供:它不依赖 webServer/tools,所以即使注入面整个不可用,
    * 子插件也能发现「宿主有哪些指标引擎」。执行体永远在子插件里,核心不 import 它。
    */
-  const hostIndicatorEngines = createIndicatorEngineRegistry((message) => console.warn(`[dsh-invest] ${message}`));
-  provideIndicatorEngines(ctx, hostIndicatorEngines);
-  const backtestEngines = createBacktestEngineRegistry((message) => console.warn(`[dsh-invest] ${message}`));
+  const hostIndicatorEngines = createIndicatorEngineRegistry((message) => log.warn(`${message}`));
+  provideIndicatorEngines(ctx, hostIndicatorEngines, log);
+  const backtestEngines = createBacktestEngineRegistry((message) => log.warn(`${message}`));
   // 覆盖表跟着注册面走：插件晚注册的 venue 也能回测，不再写死任何交易所。
   backtestEngines.register(createBuiltinBacktestEngine({
     sources: () => investRuntime.venues().map((venue) => venue.id),
   }));
-  provideBacktestEngines(ctx, backtestEngines);
+  provideBacktestEngines(ctx, backtestEngines, log);
   // 内置源与插件源同一份注册表:动态分组只认这里的 dynamicScreen,不再维护第二份清单。
   /*
    * 注册面:插件数据源从这里进核心。运行时直接投影出元数据、取数 venue 与
@@ -2185,7 +2316,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 注册面只有 ctx.invest 一份。目录（InvestDirectory）直接读它投影出的
    * venues/sources，不再有第二张可写表，也没有「直接注册 vs 插件注册」的合并。
    */
-  provideInvest(ctx, investRuntime);
+  provideInvest(ctx, investRuntime, log);
   ctx.effect(() => () => { providerConfigs.dispose(); }, 'invest:provider-configs');
   /** Router 的合并读模型；注册/替换/撤销都直接反映到下一次读。 */
   const investDirectory = createInvestDirectory(sourceRegistry, {
@@ -2242,7 +2373,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       return router.open(query, sink, signal);
     },
     workspace: root,
-    warn: (message) => console.warn(`[dsh-invest] ${message}`),
+    warn: (message) => log.warn(`${message}`),
   });
   const hubStream = createHubStreamChannel({
     hub: investHub,
@@ -2253,7 +2384,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         return undefined;
       }
     },
-    warn: (message) => console.warn(`[dsh-invest] ${message}`),
+    warn: (message) => log.warn(`${message}`),
   });
   const detailRegistry = createMergedDetailRegistry({
     providers: () => investRuntime.detailProviders(),
@@ -2264,10 +2395,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * agent 侧只有一个 `invest_action` 工具,靠 `list_actions` 在运行期发现它们 ——
    * 所以这条接缝缺席的后果是「插件的能力看不见」,必须在任何注入之前就位。
    */
-  const hostActions = createActionRegistry((message) => console.warn(`[dsh-invest] ${message}`));
-  provideInvestActions(ctx, hostActions);
+  const hostActions = createActionRegistry((message) => log.warn(`${message}`));
+  provideInvestActions(ctx, hostActions, log);
   if (typeof ctx.inject !== 'function') {
-    console.info('[dsh-invest] ctx.inject 不可用,/dsh-invest 路由未注册(右侧栏界面不受影响)。');
+    log.info('ctx.inject 不可用,/dsh-invest 路由未注册(右侧栏界面不受影响)。');
     return;
   }
   const store = new InvestStore();
@@ -2278,7 +2409,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 看到空清单,客户端动作(截图)全部不可执行,而页面明明开着。引用计数保证最后一个
    * apply 清理时才销毁。
    */
-  const channelLease = acquireSharedChannel((message) => console.warn(`[dsh-invest] ${message}`));
+  const channelLease = acquireSharedChannel((message) => log.warn(`${message}`));
   const channel = channelLease.channel;
   const disposers: Array<() => void> = [];
   /*
@@ -2302,13 +2433,13 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       disposers.push(() => fiber.dispose?.());
     }
   } catch (error) {
-    console.warn(`[dsh-invest] credentials 接线失败(只读启动环境):${String(error)}`);
+    log.warn(`credentials 接线失败(只读启动环境):${String(error)}`);
   }
   try {
     const fiber = ctx.inject(['sessions'], (injected) => {
       sessionsService = sessionsOf(injected.get('sessions'));
       if (sessionsService === undefined) {
-        console.warn('[dsh-invest] sessions 到了但形状不符,请求按无会话处理(回退到 env/cwd)。');
+        log.warn('sessions 到了但形状不符,请求按无会话处理(回退到 env/cwd)。');
       }
       return () => { sessionsService = undefined; };
     });
@@ -2316,7 +2447,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       disposers.push(() => fiber.dispose?.());
     }
   } catch (error) {
-    console.warn(`[dsh-invest] sessions 接线失败(按无会话降级):${String(error)}`);
+    log.warn(`sessions 接线失败(按无会话降级):${String(error)}`);
   }
   /*
    * 工作区注册表:只用于把路径**规范化**(符号链接/大小写),不是「当前是哪个
@@ -2327,7 +2458,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const fiber = ctx.inject(['workspaceRegistry'], (injected) => {
       workspacesService = workspaceRegistryOf(injected.get('workspaceRegistry'));
       if (workspacesService === undefined) {
-        console.warn('[dsh-invest] workspaceRegistry 到了但形状不符,工作区路径不做规范化。');
+        log.warn('workspaceRegistry 到了但形状不符,工作区路径不做规范化。');
       }
       return () => { workspacesService = undefined; };
     });
@@ -2335,12 +2466,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       disposers.push(() => fiber.dispose?.());
     }
   } catch (error) {
-    console.warn(`[dsh-invest] workspaceRegistry 接线失败(路径不做规范化):${String(error)}`);
+    log.warn(`workspaceRegistry 接线失败(路径不做规范化):${String(error)}`);
   }
   const resolveWorkspace = createWorkspaceResolver({
     sessions: () => sessionsService,
     workspaces: () => workspacesService,
-    warn: (message) => console.warn(message),
+    warn: (message) => log.warn(message),
   });
   /*
    * 交易内核：按工作区根缓存 runtime，根是 `<workspace>/.dsh-invest`。
@@ -2374,7 +2505,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       return () => { wakeupSink = undefined; };
     });
   } catch (error) {
-    console.warn(`[dsh-invest] agents 接线失败(信号只落盘不唤醒):${describeError(error)}`);
+    log.warn(`agents 接线失败(信号只落盘不唤醒):${describeError(error)}`);
   }
   /*
    * userQuestions 是可选能力:没有装 UI 问题面板的部署仍然可以用 approval 服务。
@@ -2386,7 +2517,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       return () => { userQuestions = undefined; };
     });
   } catch (error) {
-    console.warn(`[dsh-invest] userQuestions 接线失败(审批回退到 approval):${describeError(error)}`);
+    log.warn(`userQuestions 接线失败(审批回退到 approval):${describeError(error)}`);
   }
   try {
     ctx.inject(['approval', 'agents'], (injected) => {
@@ -2394,19 +2525,19 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       return () => { approvalBroker = undefined; };
     });
   } catch (error) {
-    console.warn(`[dsh-invest] approval 接线失败(人工审批回退为 unavailable):${describeError(error)}`);
+    log.warn(`approval 接线失败(人工审批回退为 unavailable):${describeError(error)}`);
   }
   /*
    * 交易 playbook 是一个运行时 skill:目录在会话开始时就发给模型,所以「用户说
    * 帮我交易」这一步之前它就已经知道了流程。没有 skills 服务只是少一份说明书。
    */
   try {
-    const skillInjection = ctx.inject(['skills'], (injected) => registerInvestSkill(injected.get('skills')));
+    const skillInjection = ctx.inject(['skills'], (injected) => registerInvestSkill(injected.get('skills'), log));
     if (typeof skillInjection === 'object' && skillInjection !== null && typeof skillInjection.dispose === 'function') {
       disposers.push(() => skillInjection.dispose?.());
     }
   } catch (error) {
-    console.warn(`[dsh-invest] skills 接线失败(交易 playbook 未注册):${describeError(error)}`);
+    log.warn(`skills 接线失败(交易 playbook 未注册):${describeError(error)}`);
   }
   /*
    * 按工作区建核心执行器。
@@ -2424,7 +2555,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       ? undefined
       : settings.exchanges.find((item) => item.id === connectionId);
     const proxy = connection === undefined ? settings.proxy : providerProxyOf(settings, connection);
-    return createEgressFetch(proxy, { warn: (message) => console.warn(message) });
+    return createEgressFetch(proxy, { warn: (message) => log.warn(message) });
   };
   /**
    * paper 执行器的本地数据面：只读湖，不出网。
@@ -2537,7 +2668,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       factories: () => tradingExecutors.factories(),
       fallback: tradingExecutors,
       failures,
-      warn: (message) => console.warn(`[dsh-invest] ${message}`),
+      warn: (message) => log.warn(`${message}`),
     });
   };
   /*
@@ -2559,7 +2690,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     return openProxiedSocket(url, proxy, (message) => {
       if (warnedBadWsProxy) return;
       warnedBadWsProxy = true;
-      console.warn(`[dsh-invest] ${message}`);
+      log.warn(`${message}`);
     });
   };
 
@@ -2585,7 +2716,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           ...(session === undefined ? {} : { session }),
         })).bars;
       },
-      warn: (message) => console.warn(`[dsh-invest] ${message}`),
+      warn: (message) => log.warn(`${message}`),
     });
     const manifestLive = manifestLiveFor(root);
     const live: LiveBars = {
@@ -2606,7 +2737,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    */
   const liveRegistry = createLiveRegistry({
     liveFor: liveForRoot,
-    warn: (message) => console.warn(`[dsh-invest] ${message}`),
+    warn: (message) => log.warn(`${message}`),
   });
   disposers.push(() => { liveRegistry.stop(); });
   /** 把注册表适配成 `LiveBars` 的形状:两个消费方的契约都不用动。 */
@@ -2650,7 +2781,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const cacheRoot = join(root, '.dsh-invest', 'cache');
     let cache = barsCaches.get(cacheRoot);
     if (cache === undefined) {
-      cache = createBarsDiskCache({ root: cacheRoot, warn: (message) => console.warn(`[dsh-invest] ${message}`) });
+      cache = createBarsDiskCache({ root: cacheRoot, warn: (message) => log.warn(`${message}`) });
       barsCaches.set(cacheRoot, cache);
     }
     return cache;
@@ -2674,7 +2805,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           }
           return undefined;
         },
-        warn: (message) => console.warn(`[dsh-invest] ${message}`),
+        warn: (message) => log.warn(`${message}`),
         // NAV 的 mark 来自行情缓存:和 K 线是同一份事实,不再另写一份观测流水。
         marks: (instrumentId) => barsCacheFor(root).marks(tickerOf(instrumentId)),
       });
@@ -2748,7 +2879,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           if (engine === undefined) {
             if (!warnedNoPine) {
               warnedNoPine = true;
-              console.warn('[dsh-invest] 没有注册 pine 引擎，策略信号脚本不会执行（安装 dsh-invest-pine 后重试）。');
+              log.warn('没有注册 pine 引擎，策略信号脚本不会执行（安装 dsh-invest-pine 后重试）。');
             }
             return undefined;
           }
@@ -2763,7 +2894,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             bars,
           );
         },
-        warn: (message) => console.warn(`[dsh-invest] ${message}`),
+        warn: (message) => log.warn(`${message}`),
       });
       marketWatchStops.set(path, watch.start());
     }
@@ -2779,7 +2910,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         runtime: tradingRuntimeFor(root),
         settings: () => runtime.settings({ cwd: root }),
         exchanges: exchangeRegistry,
-        warn: (message) => console.warn(message),
+        warn: (message) => log.warn(message),
       });
       exchangeServices.set(key, service);
     }
@@ -2802,7 +2933,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const riskRules = createRiskRuleRegistry();
   riskRules.register(createFullAccessRule());
   riskRules.register(createHumanApprovalRule());
-  provideRiskRules(ctx, riskRules);
+  provideRiskRules(ctx, riskRules, log);
   ctx.effect(() => registerTradingActions(hostActions, async (context) => {
     const root = await resolveWorkspace.resolve({
       ...(context?.cwd === undefined ? {} : { cwd: context.cwd }),
@@ -2824,7 +2955,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       try {
         return service.get(sessionId) !== undefined;
       } catch (error) {
-        console.warn(`[dsh-invest] 查询会话 ${sessionId} 失败(按无法判断处理):${describeError(error)}`);
+        log.warn(`查询会话 ${sessionId} 失败(按无法判断处理):${describeError(error)}`);
         return undefined;
       }
     },
@@ -2850,9 +2981,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   };
   const watchlist = createWatchlistService({
     storeFor: watchlistStoreFor,
-    warn: (message) => console.warn(`[dsh-invest] ${message}`),
+    warn: (message) => log.warn(`${message}`),
   });
-  provideWatchlist(ctx, watchlist);
+  provideWatchlist(ctx, watchlist, log);
   /**
    * 服务端解析自选作用域:客户端声明会话与/或工作区路径,从不自己挑目录。
    *
@@ -2882,7 +3013,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const chartsStoreFor = (root: string): ChartsStore => {
     let charts = chartsByRoot.get(root);
     if (charts === undefined) {
-      charts = createChartsStore({ root, warn: (message) => console.warn(message) });
+      charts = createChartsStore({ root, warn: (message) => log.warn(message) });
       chartsByRoot.set(root, charts);
     }
     return charts;
@@ -2903,7 +3034,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     lake: () => lakeReader,
     live: () => liveRegistry,
     currentVersion: PLUGIN_VERSION,
-    warn: (message) => console.warn(message),
+    warn: (message) => log.warn(message),
+    telemetry: (name, fields) => { observability.event(name, fields); },
     // 插件 venue 是注册表的活视图:每次造 feed 时现读,注册表版本进缓存签名。
     pluginVenues: () => sourceRegistry.venues(),
     // 交易所派生源由适配器折成 venue;适配器增删也要让 feed 缓存失效。
@@ -2937,11 +3069,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    */
   const catalogIndex = createCatalogIndex({
     file: join(homedir(), '.dsh', 'cache', 'dsh-invest', 'catalog.sqlite'),
-    warn: (message) => console.warn(message),
+    warn: (message) => log.warn(message),
   });
   const catalogWarmer = createCatalogWarmer({
     index: catalogIndex,
-    warn: (message) => console.warn(message),
+    warn: (message) => log.warn(message),
   });
   const catalogFor = (hints: WorkspaceHints): CatalogRouteDeps => ({
     index: catalogIndex,
@@ -2961,14 +3093,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     let onErrorHandler: ((error: unknown) => void) | undefined;
     const timer = setTimeout(() => {
       if (opened) return;
-      console.warn(`[dsh-invest] Hub WS 握手超时(8s):${url} proxy=${proxy.enabled ? proxy.url : 'off'}`);
+      log.warn(`Hub WS 握手超时(8s):${url} proxy=${proxy.enabled ? proxy.url : 'off'}`);
       onErrorHandler?.(new Error('Hub WebSocket 握手超时'));
       try { socket.close(); } catch { /* 已关闭 */ }
     }, 8_000);
     timer.unref?.();
     socket.onerror = (event) => {
       clearTimeout(timer);
-      console.warn(`[dsh-invest] Hub WS 连接错误:${url} proxy=${proxy.enabled ? proxy.url : 'off'}:${String(event)}`);
+      log.warn(`Hub WS 连接错误:${url} proxy=${proxy.enabled ? proxy.url : 'off'}:${String(event)}`);
       onErrorHandler?.(event);
     };
     return {
@@ -3049,13 +3181,13 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     // 否则目标交易所的 Key 会跟着 query.venue 漏给同标的的其它详情源。
     credentialsFor: (venue, hints, providerId) => runtime.credentialsFor(hints, providerId.split(':')[0] || venue),
     connect: detailConnect,
-    warn: (message) => console.warn(`[dsh-invest] ${message}`),
+    warn: (message) => log.warn(`${message}`),
   });
   const detailStreams = createDetailStreams({
     read: (section, query, hints) => detailService.read(section, query, hints),
     live: (section, query, hints, onResult) => detailService.live(section, query, hints, onResult),
     resolveRoot: async (sessionId) => resolveWorkspace.resolve(sessionId === undefined ? {} : { sessionId }),
-    warn: (message) => console.warn(`[dsh-invest] ${message}`),
+    warn: (message) => log.warn(`${message}`),
   });
   /*
    * 详情读取也进动作面:agent 读「资讯 / 简况 / 盘口」不该被迫打开面板再截图。
@@ -3100,7 +3232,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    */
   watchlist.registerQuoteSource(createFeedQuoteSource({
     feed: (hints) => routerFeedFor(hints),
-    warn: (message) => console.warn(`[dsh-invest] ${message}`),
+    warn: (message) => log.warn(`${message}`),
   }));
   /*
    * 回测同样是宿主侧动作:它不依赖 webServer、tools 或客户端页面,所以注册在 apply
@@ -3194,7 +3326,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const fiber = ctx.inject(['webServer'], (injected) => {
       const webServer = injected.get('webServer') as WebServerLike | undefined;
       if (webServer === undefined || typeof webServer.register !== 'function') {
-        console.info('[dsh-invest] webServer 不可用,/dsh-invest 路由未注册(右侧栏界面不受影响)。');
+        log.info('webServer 不可用,/dsh-invest 路由未注册(右侧栏界面不受影响)。');
         return;
       }
       /*
@@ -3209,7 +3341,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         workspace: () => process.env.DSH_INVEST_WORKSPACE ?? process.cwd(),
         http: lakeHttp,
         registry: lakeVenueRegistry,
-        warn: console.warn,
+        warn: (message) => { log.warn(message); },
       });
       // 共享行情面从这里拿到湖:只读面,写面仍归同步器。
       lakeReader = createLakeReader(() => lakeRuntime.deps());
@@ -3229,6 +3361,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         kind: 'prefix',
         path: ROUTE_PREFIX,
         handler: createInvestHandler(prefs, () => store.status, {
+          log: ctx.logger,
+          telemetry: (limit) => observability.snapshot(limit),
+          observability: () => observability.status(),
           charts,
           backtestEngines,
           lake: async () => lakeRuntime.deps(),
@@ -3268,9 +3403,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
            */
           clientLog: async (hints, line) => {
             const root = await resolveWorkspace.resolve(hints);
-            const dir = join(root, '.dsh-invest');
-            await mkdir(dir, { recursive: true });
-            await appendFile(join(dir, 'client.log'), `${JSON.stringify({ at: Date.now(), ...(typeof line === 'object' && line !== null ? line : { line }) })}\n`, 'utf8');
+            await observability.writeClientLog(root, line);
           },
         }),
       });
@@ -3302,7 +3435,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
            * 老宿主没有 getOrigin,或者端口一直没打印出来。不写记录、不报错:
            * 令牌门照常生效,只是 CLI 发现不了这个宿主(这正是降级,不是坏掉)。
            */
-          console.info('[dsh-invest] webServer 没有给出 origin,端点记录不写(CLI 发现不了这个宿主;/actions 仍要令牌)。');
+          log.info('webServer 没有给出 origin,端点记录不写(CLI 发现不了这个宿主;/actions 仍要令牌)。');
           return;
         }
         endpointFile = await writeEndpoint({
@@ -3316,7 +3449,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           build: BUILD_STAMP,
         }, process.env).catch((error: unknown) => {
           // 写不成只让 CLI 发现不了宿主,不该把已经接好的路由一起弄崩。
-          console.warn(`[dsh-invest] 端点记录没写成:${describeError(error)}`);
+          log.warn(`端点记录没写成:${describeError(error)}`);
           return undefined;
         });
         if (endpointFile === undefined) return;
@@ -3339,7 +3472,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             channel,
             server,
             isLoopback,
-            warn: (message) => console.warn(`[dsh-invest] ${message}`),
+            warn: (message) => log.warn(`${message}`),
           }),
         });
         if (typeof disposeUpgrade === 'function') {
@@ -3362,7 +3495,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             channel: { attach: (socket) => hubStream.attach(socket) },
             server: streamServer,
             isLoopback,
-            warn: (message) => console.warn(`[dsh-invest] ${message}`),
+            warn: (message) => log.warn(`${message}`),
           }),
         });
         if (typeof disposeStream === 'function') disposers.push(disposeStream);
@@ -3376,7 +3509,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             channel: { attach: (socket) => detailStreams.attach(socket) },
             server: detailServer,
             isLoopback,
-            warn: (message) => console.warn(`[dsh-invest] ${message}`),
+            warn: (message) => log.warn(`${message}`),
           }),
         });
         if (typeof disposeDetail === 'function') {
@@ -3388,12 +3521,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           for (const live of liveBarsByRoot.values()) live.stopAll();
           liveBarsByRoot.clear();
         });
-        console.info(`[dsh-invest] 已注册 ${ROUTE_PREFIX}/ws 与 ${DETAIL_STREAM_PATH} (WebSocket,仅本机)`);
+        log.info(`已注册 ${ROUTE_PREFIX}/ws 与 ${DETAIL_STREAM_PATH} (WebSocket,仅本机)`);
       } else {
-        console.info('[dsh-invest] webServer 没有 registerUpgrade,/dsh-invest/ws 未注册(HTTP 路由不受影响)。');
+        log.info('webServer 没有 registerUpgrade,/dsh-invest/ws 未注册(HTTP 路由不受影响)。');
       }
-      console.info(
-        `[dsh-invest] 已注册 ${ROUTE_PREFIX}/* (build ${BUILD_STAMP} UTC;`
+      log.info(
+        `已注册 ${ROUTE_PREFIX}/* (build ${BUILD_STAMP} UTC;`
         + `阶段 ${LIFECYCLE_STAGES.length} 个;预览版本,只读静态数据)`,
       );
     });
@@ -3402,7 +3535,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       disposers.push(() => fiber.dispose?.());
     }
   } catch (error) {
-    console.warn(`[dsh-invest] 路由接线失败(右侧栏界面不受影响):${String(error)}`);
+    log.warn(`路由接线失败(右侧栏界面不受影响):${String(error)}`);
   }
   /*
    * 存储:与 webServer 分开一条可选注入。
@@ -3425,7 +3558,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       disposers.push(() => fiber.dispose?.());
     }
   } catch (error) {
-    console.warn(`[dsh-invest] 存储接线失败(界面不受影响,数据只存在内存里):${String(error)}`);
+    log.warn(`存储接线失败(界面不受影响,数据只存在内存里):${String(error)}`);
   }
   /*
    * 工具:与路由、存储第三条独立的可选注入。
@@ -3439,10 +3572,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const fiber = ctx.inject(['tools'], (injected) => {
       const tools = injected.get('tools') as ToolsLike | undefined;
       if (tools === undefined || typeof tools.register !== 'function') {
-        console.info('[dsh-invest] tools 服务不可用,invest_action 工具未注册(其余功能不受影响)。');
+        log.info('tools 服务不可用,invest_action 工具未注册(其余功能不受影响)。');
         return;
       }
       const broker = createBroker({
+        warn: (message) => { log.warn(message); },
         hostActions,
         client: channel,
         clientActions: (sessionId) => channel.actions(sessionId),
@@ -3454,21 +3588,29 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
        * 截图目录不再在 apply 时定死:它跟着**每次工具调用**的会话 cwd 走
        * (`<cwd>/.dsh-invest/screenshots`),否则所有会话的截图会落进同一个目录。
        */
-      const dispose = registerInvestActionTool(tools, broker);
+      const dispose = registerInvestActionTool(tools, broker, {
+        log,
+        telemetry: (name, fields) => { observability.event(name, fields); },
+      });
       if (typeof dispose === 'function') {
         disposers.push(dispose);
       }
-      console.info('[dsh-invest] 已注册 invest_action 工具(动作从 list_actions 发现)');
+      log.info('已注册 invest_action 工具(动作从 list_actions 发现)');
     });
     if (fiber !== undefined && typeof fiber.dispose === 'function') {
       disposers.push(() => fiber.dispose?.());
     }
   } catch (error) {
-    console.warn(`[dsh-invest] invest_action 接线失败(路由与界面不受影响):${String(error)}`);
+    log.warn(`invest_action 接线失败(路由与界面不受影响):${String(error)}`);
   }
   // 租约最后释放(清理循环倒序,所以 unshift 让它最后一个跑):先撤路由/工具,
   // 再断开客户端并结算在途请求。
   disposers.unshift(() => channelLease.release());
+  // 观测层最后关(清理循环是倒序,unshift 到最前面即最后执行):能记下其它组件的卸载日志。
+  disposers.unshift(() => {
+    detachObservability();
+    void observability.dispose();
+  });
   // 盯盘是 apply 里唯一自己跑起来的计时器:跟着同一份清理链停表,别让它卸下后还打上游。
   disposers.push(() => {
     for (const stop of marketWatchStops.values()) stop();

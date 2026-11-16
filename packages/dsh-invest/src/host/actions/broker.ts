@@ -210,6 +210,8 @@ export interface BrokerDeps {
    * 同上：只为测试而存在。
    */
   readonly ensureTimeoutMs?: number;
+  /** 诊断出口;省略时只静默(代理不拥有日志设施)。 */
+  readonly warn?: (message: string) => void;
 }
 
 /**
@@ -221,6 +223,7 @@ export function createBroker(deps: BrokerDeps): Broker {
   const client = deps.client;
   const openNoticeMs = deps.openNoticeMs ?? OPEN_NOTICE_MS;
   const ensureTimeoutMs = deps.ensureTimeoutMs ?? SHELL_ENSURE_TIMEOUT_MS;
+  const warn = deps.warn ?? (() => { /* 调用方没接诊断出口 */ });
 
   /** 把导航请求送出去;送出去就算完成(是否真的打开由 `openPage` 回答)。 */
   const openPath = (path: string, context?: ActionRunContext): ActionResult => {
@@ -330,7 +333,7 @@ export function createBroker(deps: BrokerDeps): Broker {
           try {
             client?.notifyDisplay?.(sessionId, host.name);
           } catch (error) {
-            console.warn(`[dsh-invest] 推送 ${host.name} 的刷新通知失败:${String(error)}`);
+            warn(`推送 ${host.name} 的刷新通知失败:${String(error)}`);
           }
         }
         return result;

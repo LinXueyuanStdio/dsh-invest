@@ -92,6 +92,28 @@ HMR 摘要;匹配方式是 `graphRows.get(包名)` **精确查表**,匹配不到
 缺席时界面退化为英文 + 默认偏好(证据:`src/client/index.ts` 的三处 `ctx.inject`;测试
 `tests/client/apply.spec.tsx` 的「没有语言插件时的界面」一节)。
 
+## 2.1 · 日志与遥测的宿主面
+
+| 宿主面 | 本插件怎么用 | 缺席时 |
+|---|---|---|
+| `ctx.logger` | cordis **内建**服务;`src/shared/log.ts` 只做结构探测,拿到就 `ctx.logger(name)`,拿不到退回 `console` | 功能不受影响,`/health.observability.capture = 'unavailable'` |
+| exporter | `ctx.logger.exporter({ levels, export })`;注册随调用方的 fiber 清理 | 不落文件,内存环仍记录由 `telemetry.event` 产生的事件 |
+| `ctx.otel` | **可选**服务;`telemetry='otlp'` 时按结构探测 `createEventReporter`,把结构化事件交给它 | 自动降级为 `local`,只落本机 |
+
+**为什么 `@deepseek-ai/dsh-otel` 不进 `peerDependencies`**:兼容预检审查的是
+`@deepseek-ai/dsh` 与 `@deepseek-ai/dsh-*` 两族(见 §1),`dsh-otel` 命中这一族。把它声明成
+peer 会让**旧宿主整份 bundle 静默跳过**——代价远大于一条可选上报路径。所以这里只做
+运行期探测,并把缺口写进日志。
+
+**证据(0.2.2-rc.3)**:`references/deepseek-harness/vendor/cordis/src/logger.ts:191-263`
+是内建 logger;`:235-241` 的 `exporter()` 用 `ctx.effect` 挂生命周期。
+`references/deepseek-harness/packages/bundle/base/cordis.patch.yml:203-204` 里
+`- id: otel` / `name: '@deepseek-ai/dsh-otel'`,说明 base bundle 挂了这个服务;旧宿主
+可能没有,所以只能探测,不能假设。
+
+**默认值**:`telemetry = 'local'`(只落本机)、`otlpEndpoint = ''`、`logLevel = 'info'`。
+三个字段都是非 volatile 的 `Config` 字段,不出现在 Plugins 表单里。
+
 ## 3 · 语言
 
 - 内置语言集合 `['zh', 'en']`(`src/shared/locale.ts` 的 `SUPPORTED_LOCALES`),

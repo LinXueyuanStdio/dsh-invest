@@ -15,6 +15,7 @@ import {
   type ActionResult,
   type ActionRunContext,
 } from '../../shared/actions.ts';
+import { createLogger, type InvestLogger } from '../../shared/log.ts';
 import type { ActionManifest, Broker, EnsurePageOutcome } from './broker.ts';
 
 /** 工具渲染出的一段文本;形状对齐宿主的 content block。 */
@@ -420,6 +421,10 @@ export interface RegisterToolOptions {
    * 不能用 apply 时的进程 cwd,那会让所有会话的截图落进同一个目录。
    */
   readonly screenshotDir?: string;
+  /** 观测层 logger;缺席时退回 console 后备。 */
+  readonly log?: InvestLogger;
+  /** 结构化遥测出口;`action.run` 事件由这里发出。 */
+  readonly telemetry?: (name: string, fields: Record<string, string | number | boolean | null>) => void;
 }
 
 /**
@@ -429,14 +434,12 @@ export interface RegisterToolOptions {
  * @param context - 本次调用的工作区上下文。
  * @returns 绝对目录。
  */
-function screenshotDirOf(context: ActionRunContext): string {
+function screenshotDirOf(context: ActionRunContext, log: InvestLogger): string {
   const cwd = context.cwd;
   if (cwd !== undefined && isAbsolute(cwd)) {
     return join(cwd, '.dsh-invest', 'screenshots');
   }
-  console.warn(
-    '[dsh-invest] 截图目录回退到 process.cwd():调用方没有带会话 cwd,截图可能落在错误的位置。',
-  );
+  log.warn('截图目录回退到 process.cwd():调用方没有带会话 cwd,截图可能落在错误的位置。');
   return join(process.cwd(), '.dsh-invest', 'screenshots');
 }
 
@@ -491,9 +494,18 @@ export function registerInvestActionTool(
     },
     execute: async (args: unknown, exec?: ToolRunContextLike) => {
       const context = actionContextOf(exec);
+      const started = Date.now();
       const result = await invoke(broker, args, context);
+      const record = typeof args === 'object' && args !== null ? args as { name?: unknown } : undefined;
+      const actionName = typeof record?.name === 'string' ? record.name : '';
+      options.telemetry?.('action.run', {
+        action: actionName,
+        ok: result.ok,
+        code: result.ok ? null : result.code,
+        ms: Date.now() - started,
+      });
       if (!isScreenshotCall(args)) return result;
-      return materializeScreenshot(result, options.screenshotDir ?? screenshotDirOf(context));
+      return materializeScreenshot(result, options.screenshotDir ?? screenshotDirOf(context, options.log ?? createLogger(undefined, 'dsh-invest')));
     },
   });
 }

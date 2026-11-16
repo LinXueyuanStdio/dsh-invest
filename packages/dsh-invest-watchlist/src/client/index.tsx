@@ -140,6 +140,7 @@ function watchlistIcon(size: number, selected: boolean): ReactElement {
 function registerBuiltInColumns(
   invest: InvestWorkbenchServiceLike,
   localeSource: LocaleSource,
+  log: { warn(message: string): void },
 ): Array<() => void> {
   const disposers: Array<() => void> = [];
   const existing = new Set(invest.watchlist.snapshot().columns.map((column) => column.id));
@@ -148,7 +149,7 @@ function registerBuiltInColumns(
     try {
       disposers.push(invest.watchlist.registerColumn(column));
     } catch (error) {
-      console.warn(`[dsh-invest-watchlist] 内建列 '${column.id}' 注册失败:${String(error)}`);
+      log.warn(`内建列 '${column.id}' 注册失败:${String(error)}`);
     }
   }
   return disposers;
@@ -158,19 +159,37 @@ function registerBuiltInColumns(
  * 浏览器半入口。
  * @param ctx - 浏览器插件上下文。
  */
+
+/** 本次 apply 的 logger;宿主没提供时退回 console 后备。 */
+function logOf(ctx: { logger?: unknown }): { warn(message: string): void; info(message: string): void } {
+  let named: { warn?(message: string): void; info?(message: string): void } | undefined;
+  if (typeof ctx.logger === 'function') {
+    try {
+      named = (ctx.logger as (name?: string) => { warn?(message: string): void; info?(message: string): void })('dsh-invest-watchlist');
+    } catch {
+      named = undefined;
+    }
+  }
+  return {
+    warn: (message) => { if (named?.warn) named.warn(message); else console.warn(`[dsh-invest-watchlist] ${message}`); },
+    info: (message) => { if (named?.info) named.info(message); else console.info(`[dsh-invest-watchlist] ${message}`); },
+  };
+}
+
 export function apply(ctx: ClientCtx): void {
+  const log = logOf(ctx);
   ensureStyles();
   const slots: SlotsLike | undefined = slotsOf(ctx);
   if (slots === undefined) {
-    console.warn('[dsh-invest-watchlist] slots 形状不符,自选页面未注册。');
+    log.warn('slots 形状不符,自选页面未注册。');
     return;
   }
   if (mountedHosts.has(slots)) {
-    console.info('[dsh-invest-watchlist] 本页已挂载过本插件,跳过重复注册。');
+    log.info('本页已挂载过本插件,跳过重复注册。');
     return;
   }
   if (typeof ctx.inject !== 'function') {
-    console.warn('[dsh-invest-watchlist] ctx.inject 不可用,自选页面未注册。');
+    log.warn('ctx.inject 不可用,自选页面未注册。');
     return;
   }
   mountedHosts.add(slots);
@@ -298,7 +317,7 @@ export function apply(ctx: ClientCtx): void {
   ctx.inject(['locale'], (injected) => {
     const face = localeFaceOf(injected.get('locale'));
     if (face === undefined) {
-      console.warn('[dsh-invest-watchlist] locale 形状不符,界面回退默认语言。');
+      log.warn('locale 形状不符,界面回退默认语言。');
       return;
     }
     localeSource.set(face);
@@ -306,7 +325,7 @@ export function apply(ctx: ClientCtx): void {
     try {
       disposeDictionaries = face.register(NAMESPACE, { zh: DICT_ZH, en: DICT_EN });
     } catch (error) {
-      console.warn(`[dsh-invest-watchlist] 字典注册被拒(界面回退默认语言):${String(error)}`);
+      log.warn(`字典注册被拒(界面回退默认语言):${String(error)}`);
     }
     return () => {
       localeSource.set(undefined);
@@ -318,7 +337,7 @@ export function apply(ctx: ClientCtx): void {
   ctx.inject(['configForms'], (injected) => {
     const forms = configFormsFaceOf(injected.get('configForms'));
     if (forms === undefined) {
-      console.warn('[dsh-invest-watchlist] configForms 形状不符,偏好停在默认值。');
+      log.warn('configForms 形状不符,偏好停在默认值。');
       return;
     }
     ctx.effect(() => settings.attach(forms.get(NAMESPACE)), 'dsh-invest-watchlist: settings scope');
@@ -366,7 +385,7 @@ export function apply(ctx: ClientCtx): void {
         ui: { kind: 'action', run: () => openWatchlist() },
       });
     } catch (error) {
-      console.warn(`[dsh-invest-watchlist] /watchlist 命令注册被拒:${String(error)}`);
+      log.warn(`/watchlist 命令注册被拒:${String(error)}`);
       return;
     }
   });
@@ -380,7 +399,7 @@ export function apply(ctx: ClientCtx): void {
         run: openWatchlist,
       });
     } catch (error) {
-      console.warn(`[dsh-invest-watchlist] commands.register 被拒:${String(error)}`);
+      log.warn(`commands.register 被拒:${String(error)}`);
       return;
     }
   });
@@ -405,7 +424,7 @@ export function apply(ctx: ClientCtx): void {
         resolve: () => ({ status: 'handled', run: openWatchlist }),
       });
     } catch (error) {
-      console.warn(`[dsh-invest-watchlist] 快捷键注册被拒:${String(error)}`);
+      log.warn(`快捷键注册被拒:${String(error)}`);
       return;
     }
   });
@@ -414,7 +433,7 @@ export function apply(ctx: ClientCtx): void {
   ctx.inject(['invest'], (injected) => {
     const invest = investOf(injected.get('invest'));
     if (invest === undefined) {
-      console.warn('[dsh-invest-watchlist] invest 形状不符,窗口与扩展面未接。');
+      log.warn('invest 形状不符,窗口与扩展面未接。');
       return;
     }
     investHolder.set(invest);
@@ -435,11 +454,11 @@ export function apply(ctx: ClientCtx): void {
           }),
         }));
       } catch (error) {
-        console.warn(`[dsh-invest-watchlist] 窗口类型注册被拒:${String(error)}`);
+        log.warn(`窗口类型注册被拒:${String(error)}`);
       }
     }
     if (Array.isArray(invest.features) && invest.features.includes('watchlist')) {
-      disposers.push(...registerBuiltInColumns(invest, localeSource));
+      disposers.push(...registerBuiltInColumns(invest, localeSource, log));
       /*
        * 把富自选视图挂进核心「投资」tab 的图表侧栏。核心只提供宿主与联动位,
        * 分组/表格/增删改查/详情都由本插件渲染,数据仍走同一份 `/watchlist`。
@@ -527,11 +546,11 @@ export function apply(ctx: ClientCtx): void {
             },
           }));
         } catch (error) {
-          console.warn(`[dsh-invest-watchlist] 富自选视图注册被拒:${String(error)}`);
+          log.warn(`富自选视图注册被拒:${String(error)}`);
         }
       }
     } else {
-      console.warn('[dsh-invest-watchlist] 核心没有 watchlist 能力面:主表只用内建列。');
+      log.warn('核心没有 watchlist 能力面:主表只用内建列。');
     }
     /*
      * 一级页面：往核心的导航组里加「自选」。核心不认识本插件，所以页面由**这里**
@@ -548,10 +567,10 @@ export function apply(ctx: ClientCtx): void {
           component: WatchlistPage,
         }));
       } catch (error) {
-        console.warn(`[dsh-invest-watchlist] 自选页面注册被拒:${String(error)}`);
+        log.warn(`自选页面注册被拒:${String(error)}`);
       }
     } else {
-      console.warn('[dsh-invest-watchlist] 核心没有 nav 能力面:自选页挂不进导航组。');
+      log.warn('核心没有 nav 能力面:自选页挂不进导航组。');
     }
     return () => {
       if (investHolder.getSnapshot() === invest) investHolder.set(undefined);

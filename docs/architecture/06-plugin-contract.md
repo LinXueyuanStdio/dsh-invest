@@ -419,6 +419,27 @@ const executor: TradingExecutor = {
 - **没有 provider 凭据面时核心不落盘**：手工账户的执行器如果真需要 Key，会在
   `probe`/`place` 时明确报缺凭据，而不是保存时静默吞掉。
 
+## 6.9 · 日志与遥测（子插件怎么接）
+
+两件事分开用：
+
+| 要做什么 | 用什么 | 为什么 |
+|---|---|---|
+| 打日志 | 环境里的 `ctx.logger('dsh-invest-<pkg>')` | 那是宿主 cordis 的内建服务；核心的 exporter 只收 `dsh-invest*` 前缀，所以你的名字也会进同一份文件 |
+| 记结构化事件 | `ctx.inject(['investTelemetry'], …)` 后调 `event(name, fields)` | 核心在 `apply` 里提供这个冻结窄面；服务缺席只少一条能力 |
+
+**不要 value-import 核心的 logger 实现**（那会把核心打进子插件产物，见 §0 的纪律）。
+拿不到 `ctx.logger` 时留一个 console 后备即可：
+
+```ts
+const named = typeof ctx.logger === 'function' ? ctx.logger('dsh-invest-canvas') : undefined;
+const warn = (message: string) => named ? named.warn(message) : console.warn(`[dsh-invest-canvas] ${message}`);
+```
+
+事件名用 `<subsystem>.<verb>`，属性只放**低基数标量**（`ok` / `code` / `ms` /
+`venue` / `bytes`）：不要放标的代码、账户 id、金额、凭据。落盘、脱敏、保留与
+OTLP 开关见 [`20-observability.md`](./20-observability.md)。
+
 ## 7 · 待你裁决
 
 1. <a id="u-12"></a>**子插件是否必须走核心取数**（红线 2）。**已裁决（2026-11-05）：是，走宿主契约（方案 A）。**

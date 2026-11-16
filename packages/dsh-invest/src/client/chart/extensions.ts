@@ -18,6 +18,7 @@ import {
   type SidePanelDescriptor,
   type WidgetContext,
 } from '@luxalgo/vela/plugin';
+import { reportToHost } from '../diagnostics.ts';
 import {
   CalendarCheck,
   CalendarClock,
@@ -154,7 +155,7 @@ function detailTabStore() {
           detail: { ...current.detail, activeTab: tab },
         }));
       } catch (error) {
-        console.warn(`[dsh-invest] 详情 tab 持久化失败(仅本页生效):${String(error)}`);
+        reportToHost('chart.detail-tab-persist', { error: String(error) });
       }
     },
   };

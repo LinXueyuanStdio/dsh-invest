@@ -281,8 +281,12 @@ merges both when it reads.
 ├─ skills/                        ← global skills
 ├─ storages/                      ← the host's storage domain (unused by this plugin)
 ├─ cache/                         ← host cache
-└─ invest/lake/                   ← ★ default location of the market lake (shared across projects)
-   └─ …                           ← same layout as .dsh/invest/lake above
+└─ invest/
+   ├─ lake/                       ← ★ default location of the market lake (shared across projects)
+   │  └─ …                        ← same layout as .dsh/invest/lake above
+   └─ logs/                       ← ★ diagnostic logs (safe to delete)
+      ├─ host-<pid>.jsonl        ← process log (redacted, 8 MiB rotation)
+      └─ telemetry-<pid>.jsonl   ← structured events (local by default)
 
 ~/.dsh-invest/                    ← ★ data shared across workspaces
 ├─ watchlist.json                 ← the global watchlist
@@ -312,6 +316,29 @@ merges both when it reads.
   created, and environment variables / `.env` are defaults only; the Providers settings page (and the agent's
   `provider.configure`) can override them. Backing up the workspace never carries secrets — they were never there.
 - These endpoints listen on **loopback only**; anything off-machine gets a `403`.
+
+## 🩺 Diagnostics and telemetry
+
+When something goes wrong, start with `GET /dsh-invest/telemetry` (recent logs/events and
+counters) and `/health.observability` (whether capture is on, and where it writes). Both are
+loopback routes.
+
+```bash
+curl 'http://127.0.0.1:<port>/dsh-invest/telemetry?limit=200' | jq .counters
+curl http://127.0.0.1:<port>/dsh-invest/health | jq .observability
+```
+
+- Logs go through the host's `ctx.logger` (falling back to `console` when that service is
+  absent). Secret-looking keys, `Bearer` headers, and URL query secrets are redacted; request
+  bodies, response bodies, and credential values are never recorded.
+- Host logs/events land in `~/.dsh/invest/logs/`; browser `warn`/`error` records land in the
+  workspace's `.dsh-invest/client.log`. Both are disposable diagnostics, not recovery state.
+- Three deployment switches (in `cordis.yml`, not UI settings): `logLevel` (default `info`),
+  `telemetry` (default `local`; only `otlp` leaves the machine), and `otlpEndpoint`. OTLP is off
+  by default and degrades to local when the host has no `ctx.otel`.
+- Structured events carry low-cardinality facts only (action, venue, duration, bytes) — never
+  instrument codes, account ids, or amounts. Trading facts remain in `run.log` /
+  `events.jsonl` / `audit.jsonl`.
 
 ## 🏗️ Architecture: a small core, everything else registers in
 
