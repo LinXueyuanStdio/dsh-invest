@@ -312,6 +312,11 @@ export function createFeedQuoteSource(options: FeedQuoteSourceOptions): Watchlis
           ...(item.market === undefined ? {} : { market: item.market }),
         });
       }
+      /*
+       * 上游只认 ticker 的源(腾讯 A 股)会在 `name` 里只回代码。文档里的 labels
+       * 是显示缓存,正好补这一格 —— 接口把 labels 传进来就是为这个(code/name)。
+       */
+      const labels = query.labels;
       const settled = await Promise.allSettled(query.instrumentIds.map(async (raw) => {
         const id = String(raw);
         const parsed = parseInstrument(id);
@@ -319,11 +324,15 @@ export function createFeedQuoteSource(options: FeedQuoteSourceOptions): Watchlis
         const identity = stored.get(id);
         const provider = identity?.provider?.trim();
         const market = identity?.market?.trim();
-        return quoteOf(feed, {
+        const quote = await quoteOf(feed, {
           venue: provider === undefined || provider === '' ? parsed.venue : provider,
           ticker: parsed.ticker,
           ...(market === undefined || market === '' ? {} : { market }),
         }, id, fetchedAt, warn);
+        const labelName = labels?.[id]?.name?.trim();
+        return labelName === undefined || labelName === ''
+          ? quote
+          : { ...quote, name: labelName };
       }));
       const quotes: WatchlistQuote[] = [];
       const errors: string[] = [];

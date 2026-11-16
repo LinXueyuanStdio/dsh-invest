@@ -97,7 +97,7 @@ describe('表格呈现偏好', () => {
     expect(normalizeTablePrefs({ iconStyle: 'hide' }).iconStyle).toBe('hide');
     // 字符串 "false" 不是 false:存储里写坏的布尔值只能退回默认。
     expect(normalizeTablePrefs({ colorBySign: 'false' }).colorBySign).toBe(true);
-    expect(normalizeTablePrefs({ fullNames: 1 }).fullNames).toBe(false);
+    expect(normalizeTablePrefs({ fullNames: 1 }).fullNames).toBe(true);
     expect(normalizeTablePrefs(null)).toEqual(DEFAULT_TABLE_PREFS);
     expect(normalizeTablePrefs('nope')).toEqual(DEFAULT_TABLE_PREFS);
     expect(normalizeTablePrefs(undefined)).toEqual(DEFAULT_TABLE_PREFS);
@@ -192,15 +192,15 @@ describe('呈现偏好 store(同页两个表面共享)', () => {
   it('setTablePrefs 与最新值合并、归一化,并且一次写盘', () => {
     const setItem = vi.spyOn(localStorage, 'setItem');
     try {
-      setTablePrefs({ fullNames: true });
+      setTablePrefs({ fullNames: false });
       // 第二次只改工具栏顺序:fullNames 是**上一次写入之后**的值,不是默认值。
       const next = setTablePrefs({ hotbarOrder: ['more'] });
-      expect(next.fullNames).toBe(true);
+      expect(next.fullNames).toBe(false);
       expect(next.hotbarOrder).toEqual(['more', 'group', 'search', 'filter', 'rowmode', 'columns']);
       expect(setItem).toHaveBeenCalledTimes(2);
       // 落盘的是归一化后的完整偏好,不是 patch。
       const raw = JSON.parse(localStorage.getItem(TABLE_PREFS_STORAGE_KEY) ?? '{}');
-      expect(raw.fullNames).toBe(true);
+      expect(raw.fullNames).toBe(false);
       expect(raw.hotbarOrder).toEqual(['more', 'group', 'search', 'filter', 'rowmode', 'columns']);
       expect(readTablePrefs()).toEqual(next);
     } finally {

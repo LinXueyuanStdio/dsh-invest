@@ -189,6 +189,17 @@ describe('真实行情', () => {
     expect(quote.amount).toBeCloseTo(12.5 * 20_094, 6);
   });
 
+  it('文档里的 labels 给行情补显示名（上游只回 ticker 时）', async () => {
+    const { feed } = makeRuntime();
+    const source = createFeedQuoteSource({ feed, now: () => FRESH });
+    const quotes = await source.quote({
+      scope,
+      instrumentIds: ['binance:BTCUSDT'] as never,
+      labels: { 'binance:BTCUSDT': { code: 'BTCUSDT', name: '比特币', updatedAt: 1 } },
+    });
+    expect(quotes[0]).toMatchObject({ name: '比特币', code: 'BTCUSDT' });
+  });
+
   it('优先用交易所给的计价成交额,而不是 volume×price', async () => {
     const { feed } = makeRuntime({ feed: makeFeed({ dailyQuoteVolume: 999_999 }) });
     const source = createFeedQuoteSource({ feed, now: () => FRESH });

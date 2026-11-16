@@ -2697,7 +2697,7 @@ describe('表格设置', () => {
 
     // fullNames 来自本地面板偏好,其余四位必须仍然按默认 —— 少传整个对象
     // 就会让 GridTable 掉回默认值,外观开关看起来生效、实际没有任何变化。
-    expect(presentation()).toEqual({ ...DEFAULT_GRID_PRESENTATION, fullNames: true });
+    expect(presentation()).toEqual({ ...DEFAULT_GRID_PRESENTATION, fullNames: false });
     view.unmount();
   });
 
@@ -2709,7 +2709,7 @@ describe('表格设置', () => {
     const fullNames = (view: ReturnType<typeof mount>): boolean => (JSON.parse(
       part(view, 'presentation')?.textContent ?? 'null',
     ) as Record<string, boolean>)['fullNames'] ?? false;
-    expect(fullNames(first.view)).toBe(false);
+    expect(fullNames(first.view)).toBe(true);
 
     await click(part(first.view, 'table-settings-button'));
     await click([...document.querySelectorAll('button')]
@@ -2726,14 +2726,14 @@ describe('表格设置', () => {
      * `setTablePrefs` 绕过 read/write 模块(比如只 setState)时这里立刻红。
      */
     expect(JSON.parse(localStorage.getItem(TABLE_PREFS_STORAGE_KEY) ?? '{}'))
-      .toMatchObject({ fullNames: true });
-    expect(readTablePrefs().fullNames).toBe(true);
-    expect(fullNames(first.view)).toBe(true);
+      .toMatchObject({ fullNames: false });
+    expect(readTablePrefs().fullNames).toBe(false);
+    expect(fullNames(first.view)).toBe(false);
     first.view.unmount();
 
     const second = render();
     await flush(async () => { await Promise.resolve(); });
-    expect(fullNames(second.view)).toBe(true);
+    expect(fullNames(second.view)).toBe(false);
     second.view.unmount();
   });
 
@@ -2753,8 +2753,8 @@ describe('表格设置', () => {
     await flush(async () => { await Promise.resolve(); });
     const fullNamesOf = (view: ReturnType<typeof mount>): boolean =>
       (presentationOf(view)['fullNames'] ?? false);
-    expect(fullNamesOf(first.view)).toBe(false);
-    expect(fullNamesOf(second.view)).toBe(false);
+    expect(fullNamesOf(first.view)).toBe(true);
+    expect(fullNamesOf(second.view)).toBe(true);
 
     await click(part(first.view, 'table-settings-button'));
     await click([...document.querySelectorAll('button')]
@@ -2765,11 +2765,11 @@ describe('表格设置', () => {
     await click(toggle);
 
     // 第二个表面**没有重新挂载**,只是订阅到了同一次写入。
-    expect(fullNamesOf(second.view)).toBe(true);
-    expect(fullNamesOf(first.view)).toBe(true);
+    expect(fullNamesOf(second.view)).toBe(false);
+    expect(fullNamesOf(first.view)).toBe(false);
     // 合并写盘:种子里的开屏分组与工具栏顺序都还在,不是拿默认值整份覆盖。
     expect(readTablePrefs()).toMatchObject({
-      fullNames: true,
+      fullNames: false,
       openGroupId: 'g2',
       hotbarOrder: ['more', 'columns', 'rowmode', 'filter', 'search', 'group'],
     });
@@ -2780,7 +2780,7 @@ describe('表格设置', () => {
     resetTablePrefsStoreForTests();
     const third = render();
     await flush(async () => { await Promise.resolve(); });
-    expect(fullNamesOf(third.view)).toBe(true);
+    expect(fullNamesOf(third.view)).toBe(false);
     third.view.unmount();
   });
 });
@@ -4053,7 +4053,7 @@ describe('主从布局:自选 + 标的详情', () => {
     await flush(() => { resize.resize(500); });
     await click(view.query('[data-testid="select-first"]') as HTMLElement);
     await click(view.query('[data-testid="fake-detail-search"]') as HTMLElement);
-    expect(document.querySelector('[data-testid="add-symbol-dialog"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="batch-dialog"]')).not.toBeNull();
     view.unmount();
     document.body.replaceChildren();
   });

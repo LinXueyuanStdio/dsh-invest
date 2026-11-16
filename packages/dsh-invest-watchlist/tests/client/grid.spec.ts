@@ -512,12 +512,15 @@ describe('呈现选项', () => {
     expect(presentationClass()).toBe('');
   });
 
-  it('fullNames:代码下再显示完整名称', () => {
-    const off = presented({ fullNames: false });
-    expect(format(off, 'name', '比特币\u0000BTCUSDT\u0000BINANCE')).not.toContain('比特币 · BTCUSDT');
+  it('fullNames:名称做行标题;关掉退回代码做标题(名称进 title)', () => {
     const on = presented({ fullNames: true });
-    const html = format(on, 'name', '比特币\u0000BTCUSDT\u0000BINANCE');
-    expect(html).toContain('比特币 · BTCUSDT · BINANCE');
+    const htmlOn = format(on, 'name', '比特币\u0000BTCUSDT\u0000BINANCE');
+    expect(htmlOn).toContain('>比特币<');
+    expect(htmlOn).toContain('BTCUSDT · BINANCE');
+    const off = presented({ fullNames: false });
+    const htmlOff = format(off, 'name', '比特币\u0000BTCUSDT\u0000BINANCE');
+    expect(htmlOff).toContain('>BTC<');
+    expect(htmlOff).toContain('title="比特币"');
   });
 });
 
@@ -541,11 +544,11 @@ describe('名称单元格', () => {
     expect(html).toContain('BTCUSDT');
   });
 
-  it('名称与代码不同:短代码做标题,完整身份放第二行,原名进 title', () => {
+  it('名称与代码不同:名称做标题,完整代码与市场放第二行', () => {
     const html = nameOf('比特币\u0000BTCUSDT\u0000BINANCE');
-    expect(html).toContain('title="比特币"');
-    expect(html).toContain('>BTC<');
+    expect(html).toContain('>比特币<');
     expect(html).toContain('BTCUSDT · BINANCE');
+    expect(html).not.toContain('title="比特币"');
   });
 
   it('转义两个字段', () => {
