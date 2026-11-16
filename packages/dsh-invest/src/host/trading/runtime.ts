@@ -2398,7 +2398,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           const strategyOfSlug = (await strategies.read()).items.find((item) => item.slug === entry.strategySlug);
           const strategyId = typeof declared === 'string' && declared !== '' ? declared : strategyOfSlug?.id;
           if (strategyId === undefined) {
-            console.warn(`[dsh-invest] 跳过没有策略的 Run:${dir}`);
+            warn(`跳过没有策略的 Run:${dir}`);
             continue;
           }
           raw = { ...rawRecord, strategyId, id: rawRecord['runId'] ?? rawRecord['id'] };

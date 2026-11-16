@@ -11,6 +11,7 @@
  */
 
 import { describeError } from '../../shared/errors.ts';
+import { createLogger, type InvestLogger } from '../../shared/log.ts';
 import type { InvestRuntime, InvestSeam } from './runtime.ts';
 
 export * from './runtime.ts';
@@ -39,9 +40,10 @@ interface HostCtxLike {
  * @param ctx - 宿主 context。
  * @param runtime - 刚建好的注册运行时。
  */
-export function provideInvest(ctx: HostCtxLike, runtime: InvestRuntime): void {
+export function provideInvest(ctx: HostCtxLike, runtime: InvestRuntime, log?: InvestLogger): void {
+  const out = log ?? createLogger(undefined, 'dsh-invest');
   if (typeof ctx.provide !== 'function') {
-    console.warn('[dsh-invest] ctx.provide 不可用,invest 未提供(插件数据源无法注册)。');
+    out.warn('ctx.provide 不可用,invest 未提供(插件数据源无法注册)。');
     return;
   }
   /*
@@ -61,7 +63,7 @@ export function provideInvest(ctx: HostCtxLike, runtime: InvestRuntime): void {
   try {
     ctx.provide('invest', seam);
   } catch (error) {
-    console.warn(`[dsh-invest] invest 未提供(可能已被提供):${describeError(error)}`);
+    out.warn(`invest 未提供(可能已被提供):${describeError(error)}`);
   }
   /*
    * 生命周期挂在这次 apply 的 runtime 上，与 `invest` 是否已被别的实例占用无关；
@@ -70,7 +72,7 @@ export function provideInvest(ctx: HostCtxLike, runtime: InvestRuntime): void {
   try {
     ctx.effect(() => () => runtime.dispose(), 'invest:runtime');
   } catch (error) {
-    console.warn(`[dsh-invest] invest 的生命周期未能挂上:${describeError(error)}`);
+    out.warn(`invest 的生命周期未能挂上:${describeError(error)}`);
   }
   /*
    * `investMarket` 是另一个消费面，独立提供：它失败不该反向抹掉 `invest`。
@@ -83,6 +85,6 @@ export function provideInvest(ctx: HostCtxLike, runtime: InvestRuntime): void {
     });
     ctx.provide('investMarket', market);
   } catch (error) {
-    console.warn(`[dsh-invest] investMarket 未提供(可能已被提供):${describeError(error)}`);
+    out.warn(`investMarket 未提供(可能已被提供):${describeError(error)}`);
   }
 }

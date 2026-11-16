@@ -18,6 +18,7 @@
 import type { ActionResult, InvestActionInfo } from '../../shared/actions.ts';
 import type { IndicatorEngineInfo } from '../../shared/indicator/engine.ts';
 import { describeError } from '../../shared/errors.ts';
+import { createLogger, type InvestLogger } from '../../shared/log.ts';
 import { reportToHost } from '../diagnostics.ts';
 import {
   parseHostFrame,
@@ -70,6 +71,8 @@ export interface ClientChannel {
 
 /** 构造选项。 */
 export interface ClientChannelOptions {
+  /** 观测层 logger;省略时退回 console 后备。 */
+  readonly log?: InvestLogger;
   /** `ws://…/dsh-invest/ws`(或 `wss:`)。空串表示当前环境没有可连的端点。 */
   readonly url: string;
   /** 执行一条宿主下发的动作;结果由通道回包。 */
@@ -108,6 +111,7 @@ let lastEpoch = 0;
  */
 export function createClientChannel(options: ClientChannelOptions): ClientChannel {
   const { url, onRequest, onNavigate, onSuperseded, onDocument, onDisplay, WebSocketImpl } = options;
+  const log = options.log ?? createLogger(undefined, 'dsh-invest');
   const baseMs = options.reconnect?.baseMs ?? 500;
   const maxMs = options.reconnect?.maxMs ?? 30_000;
   const jitter = options.reconnect?.jitter ?? 0.2;
@@ -134,7 +138,7 @@ export function createClientChannel(options: ClientChannelOptions): ClientChanne
       socket.send(serializeClientFrame(frame));
       return true;
     } catch (error) {
-      console.warn(`[dsh-invest] 通道发送失败(会随重连重试):${describeError(error)}`);
+      log.warn(`通道发送失败(会随重连重试):${describeError(error)}`);
       return false;
     }
   }
@@ -222,14 +226,14 @@ export function createClientChannel(options: ClientChannelOptions): ClientChanne
     if (disposed || socket !== undefined) return;
     if (url === '' || Impl === undefined) {
       // 非浏览器环境(SSR/产物验证)没有端点也没有 WebSocket:不拨号,更不留重连定时器。
-      console.warn('[dsh-invest] 没有可用的 WebSocket 端点,实时通道未建立。');
+      log.warn('没有可用的 WebSocket 端点,实时通道未建立。');
       return;
     }
     let next: WebSocketLike;
     try {
       next = new Impl(url);
     } catch (error) {
-      console.warn(`[dsh-invest] WebSocket 连接失败,稍后重试:${describeError(error)}`);
+      log.warn(`WebSocket 连接失败,稍后重试:${describeError(error)}`);
       scheduleReconnect();
       return;
     }

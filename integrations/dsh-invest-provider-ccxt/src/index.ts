@@ -31,6 +31,23 @@ import { ccxtLongTailManifests, ccxtManifests } from './shared/manifest.ts';
 import { PLUGIN_NAME, SOURCES, type CcxtSource } from './shared/descriptor.ts';
 import type { CtxLike } from './shared/context.ts';
 
+/** 本次 apply 的 logger;宿主没提供时退回 console 后备。 */
+function logOf(ctx: unknown, name: string): { warn(message: string): void; info(message: string): void } {
+  const source = (ctx as { logger?: unknown } | undefined)?.logger;
+  let named: { warn?(message: string): void; info?(message: string): void } | undefined;
+  if (typeof source === 'function') {
+    try {
+      named = (source as (n?: string) => { warn?(message: string): void; info?(message: string): void })(name);
+    } catch {
+      named = undefined;
+    }
+  }
+  return {
+    warn: (message) => { if (named?.warn) named.warn(message); else console.warn(`[${name}] ${message}`); },
+    info: (message) => { if (named?.info) named.info(message); else console.info(`[${name}] ${message}`); },
+  };
+}
+
 /** 插件名(宿主 loader 诊断用)。 */
 export const name = PLUGIN_NAME;
 
@@ -131,6 +148,7 @@ function registerProviderConfigs(
  * @param ctx - 宿主插件 context。
  */
 export function apply(ctx: InvestHostCtx & CtxLike): void {
+  const log = logOf(ctx, 'dsh-invest-provider-ccxt');
   applyWith(ctx, {});
 }
 
@@ -144,7 +162,8 @@ export function apply(ctx: InvestHostCtx & CtxLike): void {
  * @param options - 注入面。
  */
 export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOptions = {}): void {
-  const warn = options.warn ?? ((message: string) => console.warn(message));
+  const log = logOf(ctx, 'dsh-invest-provider-ccxt');
+  const warn = options.warn ?? ((message: string) => log.warn(message));
 
   /*
    * curated 五个先注册 manifest（catalog/history/stream/lake/detail）。
@@ -236,7 +255,7 @@ export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOption
        * 这种条目只可能来自连构造函数都拿不到的能力缺失；不注册它，而不是交给核心
        * 拒收。正常发现的交易所都有至少一个市场身份（见 discovery 的现货兜底）。
        */
-      console.info(
+      log.info(
         `${PLUGIN_NAME}: 发现 ${infos.length} 个 ccxt 交易所,注册 ${manifests.length} 个长尾 manifest`
         + '（适配器/执行器/湖/详情均随 manifest）',
       );

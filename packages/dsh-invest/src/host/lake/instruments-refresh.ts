@@ -20,10 +20,14 @@
  * @module dsh-invest/host/lake/instruments-refresh
  */
 
+import { createLogger } from '../../shared/log.ts';
 import { writeInstrument } from './instrument.ts';
 import type { InstrumentFile } from './instrument.ts';
 import type { LakeCache } from './types.ts';
 import type { VenueRegistry } from './venues/registry.ts';
+
+/** 没有注入诊断出口时的后备(console)。 */
+const fallbackLog = createLogger(undefined, 'dsh-invest/lake/instruments');
 
 /** 名录的 TTL：目录是慢变量，6 小时足够。 */
 export const INSTRUMENT_REFRESH_MS = 6 * 3_600_000;
@@ -75,7 +79,7 @@ export function createInstrumentRefresher(options: InstrumentRefresherOptions): 
   const now = options.now ?? Date.now;
   const ttlMs = options.ttlMs ?? INSTRUMENT_REFRESH_MS;
   const concurrency = Math.max(1, Math.trunc(options.concurrency ?? DEFAULT_CONCURRENCY));
-  const warn = options.warn ?? ((message: string) => console.warn(message));
+  const warn = options.warn ?? ((message: string) => fallbackLog.warn(message));
   let lastAt: number | undefined;
   let inFlight: Promise<RefreshResult> | undefined;
 

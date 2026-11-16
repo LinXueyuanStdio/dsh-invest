@@ -39,6 +39,8 @@ export interface InvestRuntimeOptions {
   readonly currentVersion: string;
   /** 诊断出口。 */
   readonly warn?: (message: string) => void;
+  /** 结构化遥测出口(行情出站请求)。 */
+  readonly telemetry?: (name: string, fields: Record<string, string | number | boolean | null>) => void;
   /** 注入的出站读取面(测试);代理生效时不用它。 */
   readonly fetchImpl?: FetchImpl;
   /** 行情湖的读面(晚绑定:湖在 webServer 注入回调里才建好)。 */
@@ -164,6 +166,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
     const meter = trafficMeterFor(root);
     const fetchJson = createFetchJsonFor(settings, {
       ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+      ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
       guard,
       semaphore,
       meter,
@@ -289,6 +292,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
         current: options.currentVersion,
         fetchJson: createFetchJsonFor(settings, {
           ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+          ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
           warn,
         }),
         ...(options.now === undefined ? {} : { now: options.now }),

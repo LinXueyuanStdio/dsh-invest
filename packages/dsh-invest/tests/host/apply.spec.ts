@@ -487,4 +487,56 @@ describe('invest 注册面', () => {
   });
 
 
+
+  it('提供 investTelemetry,并把日志/事件与 /telemetry 接起来', async () => {
+    const fake = fakeCtx();
+    const exporters: Array<{ export(message: unknown): void }> = [];
+    const logger = Object.assign(
+      (_name?: string) => ({
+        error() { /* 不用 */ },
+        warn() { /* 不用 */ },
+        info() { /* 不用 */ },
+        debug() { /* 不用 */ },
+      }),
+      {
+        exporter(exporter: { export(message: unknown): void }) {
+          exporters.push(exporter);
+          return () => { /* 撤销 */ };
+        },
+      },
+    );
+    (fake as unknown as { logger?: unknown }).logger = logger;
+    apply(fake as never);
+    await readRecord();
+
+    const face = fake.services.get('investTelemetry') as {
+      logger(name?: string): { name: string };
+      event(name: string, fields?: Record<string, unknown>): void;
+      snapshot(limit?: number): {
+        events: Array<{ name: string }>;
+        records: Array<{ name: string }>;
+        capture: string;
+      };
+    };
+    expect(face).toBeDefined();
+    expect(Object.isFrozen(face)).toBe(true);
+    expect(face.logger('lake').name).toBe('dsh-invest/lake');
+    face.event('unit.event', { ok: true });
+    exporters[0]!.export({ ts: 123, name: 'dsh-invest', type: 'warn', args: ['hello'] });
+
+    const snapshot = face.snapshot();
+    expect(snapshot.capture).toBe('ready');
+    expect(snapshot.events.map((one) => one.name)).toContain('unit.event');
+    expect(snapshot.records.map((one) => one.name)).toContain('dsh-invest');
+
+    const res = await callRoute(fake.routes, '/telemetry');
+    expect(res.statusCode).toBe(200);
+    const body = JSON.parse(res.body) as { events: Array<{ name: string }> };
+    expect(body.events.map((one) => one.name)).toContain('unit.event');
+
+    const health = await callRoute(fake.routes, '/health');
+    expect((JSON.parse(health.body) as { observability?: { capture?: string } }).observability?.capture).toBe('ready');
+    fake.disposeAll();
+  });
+
 });

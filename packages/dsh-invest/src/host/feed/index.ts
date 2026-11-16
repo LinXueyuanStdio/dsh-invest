@@ -230,11 +230,14 @@ export function createFetchJson(
     readonly meter?: TrafficMeter;
     readonly guard?: OutboundGuard;
     readonly semaphore?: Semaphore;
+    /** 结构化遥测出口;每个出站请求一条 `feed.request`。 */
+    readonly telemetry?: (name: string, fields: Record<string, string | number | boolean | null>) => void;
   } = {},
 ): FetchJson {
   const meter = options.meter;
   const guard = options.guard;
   const semaphore = options.semaphore;
+  const telemetry = options.telemetry;
   return async (url, init) => {
     /*
      * 退避在**拨号之前**:上一次读这个端点是超时/5xx,这一次连请求都不发。
@@ -293,15 +296,23 @@ export function createFetchJson(
       }
       throw error;
     } finally {
+      const route = routeOf(url, init?.method);
+      const responseBytes = raw === undefined
+        // 替身没有 `text()`:只能按序列化后的长度估,量级对了就够诊断。
+        ? (body === undefined ? 0 : Buffer.byteLength(JSON.stringify(body), 'utf8'))
+        : Buffer.byteLength(raw, 'utf8');
       meter?.record({
         host: hostOf(url),
-        route: routeOf(url, init?.method),
+        route,
         requestBytes: typeof init?.body === 'string' ? Buffer.byteLength(init.body, 'utf8') : 0,
-        responseBytes: raw === undefined
-          // 替身没有 `text()`:只能按序列化后的长度估,量级对了就够诊断。
-          ? (body === undefined ? 0 : Buffer.byteLength(JSON.stringify(body), 'utf8'))
-          : Buffer.byteLength(raw, 'utf8'),
+        responseBytes,
         ok: status >= 200 && status < 300,
+      });
+      telemetry?.('feed.request', {
+        host: hostOf(url),
+        route,
+        ok: status >= 200 && status < 300,
+        bytes: responseBytes,
       });
     }
     /*
@@ -356,6 +367,8 @@ export interface FeedTransportOptions {
   readonly guard?: OutboundGuard;
   /** 并发闸;一次 tick 里 26 个标的各一条请求,必须先排队再拨号。 */
   readonly semaphore?: Semaphore;
+  /** 结构化遥测出口;每个出站请求一条 `feed.request`。 */
+  readonly telemetry?: (name: string, fields: Record<string, string | number | boolean | null>) => void;
 }
 
 /**
@@ -373,11 +386,13 @@ function meterOption(options: FeedTransportOptions): {
   meter?: TrafficMeter;
   guard?: OutboundGuard;
   semaphore?: Semaphore;
+  telemetry?: (name: string, fields: Record<string, string | number | boolean | null>) => void;
 } {
   return {
     ...(options.meter === undefined ? {} : { meter: options.meter }),
     ...(options.guard === undefined ? {} : { guard: options.guard }),
     ...(options.semaphore === undefined ? {} : { semaphore: options.semaphore }),
+    ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
   };
 }
 

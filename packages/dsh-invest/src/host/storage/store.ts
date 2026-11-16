@@ -24,6 +24,10 @@
  */
 
 import { describeError } from '../../shared/errors.ts';
+import { createLogger } from '../../shared/log.ts';
+
+/** 没有注入诊断出口时的后备(console)。 */
+const fallbackLog = createLogger(undefined, 'dsh-invest/storage');
 import { INVEST_DOMAIN, tableSpecOf, type TableName, type TableRecords } from './domains.ts';
 import { domainLikeOf, type DomainLike, type StorageDomainFace } from './face.ts';
 
@@ -71,7 +75,7 @@ export interface TableHandle<T> {
 
 /** 构造参数。 */
 export interface InvestStoreOptions {
-  /** 诊断出口。默认 `console.warn`;测试里换成数组收集。 */
+  /** 诊断出口。默认走 console 后备 logger;测试里换成数组收集。 */
   readonly warn?: (message: string) => void;
 }
 
@@ -91,7 +95,7 @@ export class InvestStore {
   private readonly memory = new Map<string, Map<string, unknown>>();
 
   constructor(options: InvestStoreOptions = {}) {
-    this.warn = options.warn ?? ((message) => { console.warn(message); });
+    this.warn = options.warn ?? ((message) => { fallbackLog.warn(message); });
   }
 
   /**

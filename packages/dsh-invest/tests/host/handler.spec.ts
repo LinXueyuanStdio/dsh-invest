@@ -669,6 +669,7 @@ describe('方法门与 404', () => {
     expect(error.routes).toEqual([
       `GET ${ROUTE_PREFIX}/health`,
       `GET ${ROUTE_PREFIX}/stages`,
+      `GET ${ROUTE_PREFIX}/telemetry`,
       `GET ${ROUTE_PREFIX}/actions`,
       `POST ${ROUTE_PREFIX}/actions/:name`,
       `GET ${ROUTE_PREFIX}/charts`,

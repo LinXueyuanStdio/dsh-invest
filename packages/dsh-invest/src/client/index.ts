@@ -41,6 +41,8 @@ import { ChartTabsPage } from './components/chart-tabs-page.tsx';
 import { TradingWorkspacePage } from './components/trading-workspace-page.tsx';
 import { InvestTab } from './components/invest-tab.tsx';
 import { makeSettingsCard } from './components/settings-card.tsx';
+import { installDiagnostics } from './diagnostics.ts';
+import { createLogger, type InvestLogger } from '../shared/log.ts';
 import { SessionApprovalDialog } from './components/session-approval-dialog.tsx';
 import { NAMESPACE, PANEL_ID, PANEL_ORDER, TAB_ID } from './constants.ts';
 import type { FrameScheduler } from './frame-batch.ts';
@@ -100,22 +102,28 @@ export { NAMESPACE, TAB_ID } from './constants.ts';
  */
 export function apply(ctx: ClientCtx): void {
   ensureStyles();
+  const log = createLogger(ctx.logger, 'dsh-invest');
+  /*
+   * 诊断桥先于所有早退安装:页面最需要证据的时刻,恰恰是 slots/locale 还没到、
+   * 下面任何一条 return 正在发生的时候。
+   */
+  ctx.effect(() => installDiagnostics(ctx.logger), 'dsh-invest: diagnostics');
   // 前端产物同样会陈旧:刷新页面会重新拉 lib/client.js,但**不会**重新拉 host 半。
   // 把构建时间打进控制台,便于对照「界面是新的、host 是旧的」这种版本错配。
-  console.info(`[dsh-invest] client build ${BUILD_STAMP} UTC`);
+  log.info(`client build ${BUILD_STAMP} UTC`);
 
   const slots = slotsOf(ctx);
   if (slots === undefined) {
-    console.warn('[dsh-invest] slots 服务形状不符,右侧栏 tab 未注册。');
+    log.warn('slots 服务形状不符,右侧栏 tab 未注册。');
     return;
   }
   // 二次挂载守卫(见文件头)。失败开放:探测失误只会导致重复注册,不会导致不注册。
   if (entrySeated(ctx, BODY_SLOT, TAB_ID)) {
-    console.info('[dsh-invest] 本页已经挂载过本插件,跳过重复注册。');
+    log.info('本页已经挂载过本插件,跳过重复注册。');
     return;
   }
   if (typeof ctx.inject !== 'function') {
-    console.warn('[dsh-invest] ctx.inject 不可用,右侧栏 tab 未注册。');
+    log.warn('ctx.inject 不可用,右侧栏 tab 未注册。');
     return;
   }
 
@@ -131,10 +139,11 @@ export function apply(ctx: ClientCtx): void {
   const settings = createInvestSettings();
   const localeSource = createLocaleSource();
   const invest = createInvestWorkbenchService({
-    warn: (message) => { console.warn(`[dsh-invest] ${message}`); },
+    warn: (message) => { log.warn(`${message}`); },
   });
   setCurrentInvestService(invest);
   const shell = mountShell(ctx, {
+    log,
     panelSwitch: () => settings.getSnapshot().panelSwitch,
     nav: invest.nav,
   });
@@ -167,7 +176,7 @@ export function apply(ctx: ClientCtx): void {
    * 偏好是 volatile 的,所以订阅着在线改 —— 用户改一下开关就该立刻出现/消失,
    * 不必重挂插件。
    */
-  ctx.effect(() => attachLeftPanel(ctx, slots, settings, localeSource), 'dsh-invest: left panel');
+  ctx.effect(() => attachLeftPanel(ctx, slots, settings, localeSource, log), 'dsh-invest: left panel');
 
   /*
    * 导航组的页面落点：插件只 `register` / `show`，页面怎么进壳由这里接线。
@@ -226,13 +235,13 @@ export function apply(ctx: ClientCtx): void {
    * 只报一句:一个 `provide` 失败就把整个 tab 干掉是不成比例的。
    */
   if (typeof ctx.provide !== 'function') {
-    console.warn('[dsh-invest] ctx.provide 不可用,子插件拿不到 ctx.invest(界面不受影响)。');
+    log.warn('ctx.provide 不可用,子插件拿不到 ctx.invest(界面不受影响)。');
   } else {
     try {
       ctx.provide('invest', invest);
-      console.info(`[dsh-invest] 服务面 ctx.invest 已就绪(能力:${invest.features.join(' / ')})。`);
+      log.info(`服务面 ctx.invest 已就绪(能力:${invest.features.join(' / ')})。`);
     } catch (error) {
-      console.warn(`[dsh-invest] ctx.invest 注册被拒(子插件挂不上来):${String(error)}`);
+      log.warn(`ctx.invest 注册被拒(子插件挂不上来):${String(error)}`);
     }
   }
 
@@ -293,7 +302,7 @@ export function apply(ctx: ClientCtx): void {
   ctx.inject(['locale'], (injected) => {
     const face = localeFaceOf(injected.get('locale'));
     if (face === undefined) {
-      console.warn('[dsh-invest] locale 到了但形状不符,界面回退到默认语言。');
+      log.warn('locale 到了但形状不符,界面回退到默认语言。');
       return;
     }
     localeSource.set(face);
@@ -309,10 +318,10 @@ export function apply(ctx: ClientCtx): void {
     let disposeDictionaries = (): void => { /* 未注册成功时无事可撤 */ };
     try {
       disposeDictionaries = face.register(NAMESPACE, { zh: DICT_ZH, en: DICT_EN });
-      console.info(`[dsh-invest] 字典已注册(${NAMESPACE}: zh + en)。`);
+      log.info(`字典已注册(${NAMESPACE}: zh + en)。`);
     } catch (error) {
       // 命名空间已被占用(同页第二次挂载的残余注册)。不注册字典,但服务面照常可用。
-      console.warn(`[dsh-invest] 字典注册被拒(界面回退到默认语言):${String(error)}`);
+      log.warn(`字典注册被拒(界面回退到默认语言):${String(error)}`);
     }
     return () => {
       disposeLocaleSubscription();
@@ -329,7 +338,7 @@ export function apply(ctx: ClientCtx): void {
   ctx.inject(['configForms'], (injected) => {
     const forms = configFormsFaceOf(injected.get('configForms'));
     if (forms === undefined) {
-      console.warn('[dsh-invest] configForms 到了但形状不符,偏好停在默认值。');
+      log.warn('configForms 到了但形状不符,偏好停在默认值。');
       return;
     }
     ctx.effect(() => settings.attach(forms.get(NAMESPACE)), 'dsh-invest: settings scope');
@@ -349,7 +358,7 @@ export function apply(ctx: ClientCtx): void {
   ctx.inject(['sidebarRightTabs'], function dshInvestSidebarTab(injected) {
     const tabs = injected.get('sidebarRightTabs') as SidebarRightTabsLike | undefined;
     if (tabs === undefined || typeof tabs.register !== 'function') {
-      console.warn('[dsh-invest] sidebarRightTabs 到了但形状不符(没有 register),跳过 tab 注册。');
+      log.warn('sidebarRightTabs 到了但形状不符(没有 register),跳过 tab 注册。');
       return;
     }
     if (entrySeated(ctx, BODY_SLOT, TAB_ID)) return;
@@ -401,7 +410,7 @@ export function apply(ctx: ClientCtx): void {
       () => InvestTabTitle(localeSource, 'tab.invest', tabIcon({ size: 16 })),
     ));
 
-    console.info(`[dsh-invest] 右侧栏 tab 已注册 (${TAB_ID}, build ${BUILD_STAMP} UTC)`);
+    log.info(`右侧栏 tab 已注册 (${TAB_ID}, build ${BUILD_STAMP} UTC)`);
 
     return () => {
       disposeTitle();
@@ -428,13 +437,14 @@ function attachLeftPanel(
   slots: SlotsLike,
   settings: InvestSettingsStore,
   localeSource: LocaleSource,
+  log: InvestLogger,
 ): () => void {
   let detach: (() => void) | undefined;
   const sync = (): void => {
     const wanted = settings.getSnapshot().pinToSidebar;
     if (wanted === (detach !== undefined)) return;
     if (wanted) {
-      detach = mountLeftPanel(ctx, slots, localeSource);
+      detach = mountLeftPanel(ctx, slots, localeSource, log);
       return;
     }
     detach?.();
@@ -459,7 +469,7 @@ function attachLeftPanel(
  * @param localeSource - 语言面持有者。
  * @returns 撤销函数。
  */
-function mountLeftPanel(ctx: ClientCtx, slots: SlotsLike, localeSource: LocaleSource): () => void {
+function mountLeftPanel(ctx: ClientCtx, slots: SlotsLike, localeSource: LocaleSource, log: InvestLogger): () => void {
   const disposers: Array<() => void> = [];
   if (!entrySeated(ctx, MAIN_SLOT, PANEL_ID)) {
     disposers.push(slots.inject(MAIN_SLOT, () => slots.register(
@@ -484,7 +494,7 @@ function mountLeftPanel(ctx: ClientCtx, slots: SlotsLike, localeSource: LocaleSo
       InvestPanelIcon,
     )));
   }
-  console.info(`[dsh-invest] 左侧栏入口已挂上 (${PANEL_ID})`);
+  log.info(`左侧栏入口已挂上 (${PANEL_ID})`);
   return () => {
     while (disposers.length > 0) disposers.pop()?.();
   };

@@ -52,6 +52,8 @@ interface InvestSourcesFace {
 /** host 半的 ctx 最小切面。 */
 export interface HostCtx {
   effect(fn: () => (() => void) | void, label?: string): void;
+  /** cordis 内建日志服务;缺席时退回 console。 */
+  logger?: unknown;
   inject?(deps: readonly string[], fn: (injected: { get(name: string): unknown }) => (() => void) | void): { dispose?: () => void } | void;
 }
 
@@ -60,7 +62,25 @@ export interface HostCtx {
  * @param ctx - 宿主上下文。
  * @param config - loader 行 `config:`。
  */
+
+/** 本次 apply 的 logger;宿主没提供时退回 console 后备。 */
+function logOf(ctx: { logger?: unknown }): { warn(message: string): void; info(message: string): void } {
+  let named: { warn?(message: string): void; info?(message: string): void } | undefined;
+  if (typeof ctx.logger === 'function') {
+    try {
+      named = (ctx.logger as (name?: string) => { warn?(message: string): void; info?(message: string): void })('dsh-invest-watchlist');
+    } catch {
+      named = undefined;
+    }
+  }
+  return {
+    warn: (message) => { if (named?.warn) named.warn(message); else console.warn(`[dsh-invest-watchlist] ${message}`); },
+    info: (message) => { if (named?.info) named.info(message); else console.info(`[dsh-invest-watchlist] ${message}`); },
+  };
+}
+
 export function apply(ctx: HostCtx, config?: ConfigInput): void {
+  const log = logOf(ctx);
   const prefs: WatchlistPrefs = resolvePrefs(config);
   // host 半目前只持有偏好;effect 先立住「卸载时清干净」的形状,后面往里加东西
   // 不必改生命周期。
@@ -72,7 +92,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 不依赖这两个服务;而它们缺席时让插件 pending 会挡住整个启动链。
    */
   if (typeof ctx.inject !== 'function') {
-    console.info('[dsh-invest-watchlist] ctx.inject 不可用,watchlist.* 动作未注册。');
+    log.info('ctx.inject 不可用,watchlist.* 动作未注册。');
     return;
   }
   ctx.inject(['webServer', 'investWatchlists', 'llm', 'sessions', 'investMarket', 'agentDefaultModel'], (injected) => {
@@ -85,7 +105,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     } | undefined;
     const service = watchlistServiceOf(injected.get('investWatchlists'));
     if (webServer === undefined || typeof webServer.register !== 'function' || service === undefined) {
-      console.info('[dsh-invest-watchlist] webServer/investWatchlists 未就绪,动态分组路由未注册。');
+      log.info('webServer/investWatchlists 未就绪,动态分组路由未注册。');
       return;
     }
     const dispose = webServer.register({
@@ -122,10 +142,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
               : undefined;
           } catch { return undefined; }
         })(),
-        warn: (message) => { console.warn(`[dsh-invest-watchlist] ${message}`); },
+        warn: (message) => { log.warn(`${message}`); },
       }),
     });
-    console.info(`[dsh-invest-watchlist] 已注册 ${DYNAMIC_PREFIX}/dynamic/*`);
+    log.info(`已注册 ${DYNAMIC_PREFIX}/dynamic/*`);
     return typeof dispose === 'function' ? dispose : undefined;
   });
 
@@ -133,7 +153,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const service = watchlistServiceOf(injected.get('investWatchlists'));
     const registry = actionRegistryOf(injected.get('investActions'));
     if (service === undefined || registry === undefined) {
-      console.info('[dsh-invest-watchlist] investWatchlists/investActions 未就绪,watchlist.* 动作未注册(其余功能不受影响)。');
+      log.info('investWatchlists/investActions 未就绪,watchlist.* 动作未注册(其余功能不受影响)。');
       return;
     }
     /*
@@ -161,11 +181,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
      */
     try {
       const dispose = registerWatchlistActions(registry, service, { marketsOf });
-      console.info('[dsh-invest-watchlist] 已注册 watchlist.list/add/remove/move/pin + group.add/rename/remove 宿主动作');
+      log.info('已注册 watchlist.list/add/remove/move/pin + group.add/rename/remove 宿主动作');
       return dispose;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      console.warn(`[dsh-invest-watchlist] watchlist.* 动作注册失败(可能已被注册):${message}`);
+      log.warn(`watchlist.* 动作注册失败(可能已被注册):${message}`);
       return;
     }
   });

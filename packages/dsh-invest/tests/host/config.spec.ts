@@ -11,6 +11,10 @@ import { describe, expect, test } from 'vitest';
 import z from '@deepseek-ai/schemastery';
 import { Config, resolvePrefs, volatileField } from '../../src/config.ts';
 import { DEFAULT_PREFS, PANEL_SWITCH, PREF_FIELDS } from '../../src/shared/prefs.ts';
+import {
+  DEFAULT_OBSERVABILITY,
+  OBSERVABILITY_FIELDS,
+} from '../../src/shared/observability.ts';
 
 /** schema 实例是**可调用**的,所以 typeof 是 'function' 而不是 'object'。 */
 const fields = (): Record<string, { meta?: Record<string, unknown> }> =>
@@ -21,26 +25,38 @@ describe('Config schema 的形态', () => {
     expect((Config as unknown as { type: string }).type).toBe('object');
   });
 
-  test('字段名与顺序与共享的 PREF_FIELDS 完全一致', () => {
-    // 客户端按字段名写、Host 按字段名校验;这条断言把「改名漏改一边」变成红灯。
-    expect(Object.keys(fields())).toEqual([...PREF_FIELDS]);
+  test('字段名与顺序 = 用户偏好 + 部署方观测开关', () => {
+    // 前两个字段是客户端会按名写的偏好;后三个只从 cordis.yml 配置。
+    expect(Object.keys(fields())).toEqual([...PREF_FIELDS, ...OBSERVABILITY_FIELDS]);
   });
 
-  test('每个字段都标了 volatile(可在线改而不重挂 entry)', () => {
+  test('偏好字段都标了 volatile(可在线改而不重挂 entry)', () => {
     for (const field of PREF_FIELDS) {
       expect(fields()[field]?.meta?.volatile, field).toBe(true);
     }
   });
 
+  test('观测字段刻意非 volatile(不出现在 Plugins 表单里)', () => {
+    for (const field of OBSERVABILITY_FIELDS) {
+      expect(fields()[field]?.meta?.volatile, field).not.toBe(true);
+    }
+  });
+
   test('每个字段都标了 loose(过期值降级为默认,而不是让 entry 加载失败)', () => {
-    for (const field of PREF_FIELDS) {
+    for (const field of [...PREF_FIELDS, ...OBSERVABILITY_FIELDS]) {
       expect(fields()[field]?.meta?.loose, field).toBe(true);
     }
   });
 
-  test('每个字段的默认值来自共享的 DEFAULT_PREFS', () => {
+  test('偏好字段的默认值来自共享的 DEFAULT_PREFS', () => {
     for (const field of PREF_FIELDS) {
       expect(fields()[field]?.meta?.default, field).toBe(DEFAULT_PREFS[field]);
+    }
+  });
+
+  test('观测字段的默认值来自共享的 DEFAULT_OBSERVABILITY', () => {
+    for (const field of OBSERVABILITY_FIELDS) {
+      expect(fields()[field]?.meta?.default, field).toBe(DEFAULT_OBSERVABILITY[field]);
     }
   });
 
@@ -63,11 +79,16 @@ describe('schema 过一遍序列化再重建(harness 就是这么取表单的)',
     const rebuilt = new z(Config.toJSON() as never) as unknown as {
       dict: Record<string, { meta?: Record<string, unknown> }>;
     };
-    expect(Object.keys(rebuilt.dict)).toEqual([...PREF_FIELDS]);
+    expect(Object.keys(rebuilt.dict)).toEqual([...PREF_FIELDS, ...OBSERVABILITY_FIELDS]);
     for (const field of PREF_FIELDS) {
       expect(rebuilt.dict[field]?.meta?.volatile, field).toBe(true);
       expect(rebuilt.dict[field]?.meta?.loose, field).toBe(true);
       expect(rebuilt.dict[field]?.meta?.default, field).toBe(DEFAULT_PREFS[field]);
+    }
+    for (const field of OBSERVABILITY_FIELDS) {
+      expect(rebuilt.dict[field]?.meta?.volatile, field).not.toBe(true);
+      expect(rebuilt.dict[field]?.meta?.loose, field).toBe(true);
+      expect(rebuilt.dict[field]?.meta?.default, field).toBe(DEFAULT_OBSERVABILITY[field]);
     }
   });
 });

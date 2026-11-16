@@ -42,6 +42,7 @@ import type { ScriptingEngine } from '@luxalgo/vela';
 import { DEFAULT_CHART_DOCUMENT, type ChartDocument, type Study } from '../../shared/document.ts';
 import { describeError } from '../../shared/errors.ts';
 import { registerChartActions } from '../chart/actions.ts';
+import { reportToHost } from '../diagnostics.ts';
 import { GENERIC_TIMEFRAMES } from '../../shared/sources.ts';
 import type { ChartController, ChartStatus, WorkspaceInfo } from '../chart/controller.ts';
 import { createDrawingSync, type DrawingSync } from '../chart/drawings.ts';
@@ -779,7 +780,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     async function persistMarket(symbol: string, timeframe: string): Promise<void> {
       /** 最终失败:开发日志 + 一条用户看得见的说明。 */
       const failed = (reason: string): void => {
-        console.warn(`[dsh-invest] 图表市场变更未能保存:${reason}`);
+        reportToHost('chart.market-save-failed', { reason });
         setMarketFailed(true);
       };
       try {

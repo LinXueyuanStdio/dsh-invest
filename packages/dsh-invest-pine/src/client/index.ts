@@ -10,7 +10,7 @@
  */
 
 import { createPineEngine } from './engine.ts';
-import { registerEngine, type CtxLike } from '../shared/register.ts';
+import { registerEngine, warnOf, type CtxLike } from '../shared/register.ts';
 
 /** 图表默认引擎接缝的最小形状（只用到 registerDefaultEngine）。 */
 interface DefaultEngineSeam {
@@ -30,6 +30,7 @@ const PREFIX = '[dsh-invest-pine]';
  * @param ctx - 浏览器 plugin context。
  */
 function registerChartEngine(ctx: CtxLike): void {
+  const warn = warnOf(ctx);
   if (typeof ctx.inject !== 'function') return;
   ctx.inject(['invest'], (injected) => {
     const invest = injected.get('invest') as { chart?: DefaultEngineSeam } | undefined;
@@ -49,7 +50,7 @@ function registerChartEngine(ctx: CtxLike): void {
           }
           return undefined;
         } catch (error) {
-          console.warn(`${PREFIX} 图表默认引擎注册失败:${error instanceof Error ? error.message : String(error)}`);
+          warn(`图表默认引擎注册失败:${error instanceof Error ? error.message : String(error)}`);
           return undefined;
         }
       };
@@ -60,7 +61,7 @@ function registerChartEngine(ctx: CtxLike): void {
       }
       effect(() => register(), 'pine:chart-engine');
     } catch (error) {
-      console.warn(`${PREFIX} 图表默认引擎未注册:${error instanceof Error ? error.message : String(error)}`);
+      warn(`图表默认引擎未注册:${error instanceof Error ? error.message : String(error)}`);
     }
   });
 }

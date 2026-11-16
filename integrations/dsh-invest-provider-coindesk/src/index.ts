@@ -16,6 +16,23 @@ import type { InvestHostCtx } from 'dsh-invest';
 import { LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
 import { coindeskManifest } from './shared/manifest.ts';
 
+/** 本次 apply 的 logger;宿主没提供时退回 console 后备。 */
+function logOf(ctx: unknown, name: string): { warn(message: string): void; info(message: string): void } {
+  const source = (ctx as { logger?: unknown } | undefined)?.logger;
+  let named: { warn?(message: string): void; info?(message: string): void } | undefined;
+  if (typeof source === 'function') {
+    try {
+      named = (source as (n?: string) => { warn?(message: string): void; info?(message: string): void })(name);
+    } catch {
+      named = undefined;
+    }
+  }
+  return {
+    warn: (message) => { if (named?.warn) named.warn(message); else console.warn(`[${name}] ${message}`); },
+    info: (message) => { if (named?.info) named.info(message); else console.info(`[${name}] ${message}`); },
+  };
+}
+
 /**
  * 在 `ctx.effect` 里注册；effect 在回调之后抛错时显式撤销，避免注册活过插件生命周期。
  * @param ctx - 宿主 context（只需要 effect）。
@@ -53,10 +70,11 @@ export const inject = ['invest'];
  * @param ctx - 宿主插件 context。
  */
 export function apply(ctx: InvestHostCtx): void {
+  const log = logOf(ctx, 'dsh-invest-provider-coindesk');
   const manifest = coindeskManifest();
   try {
     registerVenueEffect(ctx, 'coindesk:detail', () => ctx.invest.provideVenue(manifest));
   } catch (error) {
-    console.warn(`${LOG_PREFIX} 详情切面注册失败:${error instanceof Error ? error.message : String(error)}`);
+    log.warn(`${LOG_PREFIX} 详情切面注册失败:${error instanceof Error ? error.message : String(error)}`);
   }
 }

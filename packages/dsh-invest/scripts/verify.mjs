@@ -118,14 +118,22 @@ check(typeof host.createInvestHandler === 'function', '导出 createInvestHandle
 check(typeof host.Config === 'function', '导出 Config(宿主据此校验 config: 并派生设置表单)', typeof host.Config);
 check(host.Config?.type === 'object', 'Config 是对象 schema', String(host.Config?.type));
 const configFields = host.Config?.dict ?? {};
+/** 用户偏好:客户端按字段名写,且必须 volatile。 */
+const PREF_FIELDS = ['panelSwitch', 'pinToSidebar'];
+/** 部署方观测开关:刻意非 volatile,不出现在 Plugins 表单里。 */
+const OBSERVABILITY_FIELDS = ['logLevel', 'telemetry', 'otlpEndpoint'];
 check(
-  JSON.stringify(Object.keys(configFields)) === JSON.stringify(['panelSwitch', 'pinToSidebar']),
-  'Config 字段与客户端 SettingsField 一一对应',
+  JSON.stringify(Object.keys(configFields)) === JSON.stringify([...PREF_FIELDS, ...OBSERVABILITY_FIELDS]),
+  'Config 字段 = 客户端偏好 + 部署方观测开关',
   JSON.stringify(Object.keys(configFields)),
 );
 check(
-  Object.values(configFields).every((one) => one?.meta?.volatile === true),
-  'Config 每个字段都标了 volatile(可在线上改而不重挂 entry)',
+  PREF_FIELDS.every((field) => configFields[field]?.meta?.volatile === true),
+  '偏好字段都标了 volatile(可在线上改而不重挂 entry)',
+);
+check(
+  OBSERVABILITY_FIELDS.every((field) => configFields[field]?.meta?.volatile !== true),
+  '观测字段刻意非 volatile(不出现在 Plugins 表单里)',
 );
 check(
   Object.values(configFields).every((one) => one?.meta?.loose === true),
@@ -226,11 +234,29 @@ check(noAddress.statusCode === 403, '读不到远端地址 → 拒绝(不做放�
 // 方法门与 404
 const post = call(handler, { url: '/stages', method: 'POST' });
 check(post.statusCode === 405, 'POST → 405', String(post.statusCode));
+const telemetryNoLayer = call(handler, { url: '/telemetry' });
+check(telemetryNoLayer.statusCode === 503, 'GET /telemetry 无观测层 → 503', String(telemetryNoLayer.statusCode));
+const telemetryRemote = call(handler, { url: '/telemetry', address: '10.0.0.5' });
+check(telemetryRemote.statusCode === 403, '非 loopback 的 /telemetry → 403', String(telemetryRemote.statusCode));
+const telemetryWithLayer = call(
+  host.createInvestHandler(TEST_PREFS, undefined, {
+    telemetry: (limit) => ({ records: [], events: [], counters: { byLevel: {}, byName: {}, byEvent: {}, dropped: 0, writeErrors: 0, otlpFailures: 0 }, now: 1, files: { logs: null, events: null }, capture: 'ready', otlp: 'off', limit }),
+  }),
+  { url: '/telemetry?limit=7' },
+);
+check(telemetryWithLayer.statusCode === 200, 'GET /telemetry 有观测层 → 200', String(telemetryWithLayer.statusCode));
+check(json(telemetryWithLayer)?.ok === true && json(telemetryWithLayer)?.limit === 7,
+  '/telemetry 回 ok 与限流后的条数', JSON.stringify(json(telemetryWithLayer)));
 const missing = call(handler, { url: '/nope' });
 check(missing.statusCode === 404, '未知路由 → 404', String(missing.statusCode));
 check(
-  Array.isArray(json(missing)?.error?.routes) && json(missing).error.routes.length === 59,
+  Array.isArray(json(missing)?.error?.routes) && json(missing).error.routes.length === 60,
   '404 响应里列出可用路由(含 /actions、/charts、/settings、watchlist、update-check、行情与 lake 路由)',
+  JSON.stringify(json(missing)?.error?.routes),
+);
+check(
+  json(missing)?.error?.routes?.includes('GET /dsh-invest/telemetry'),
+  '路由清单里点名 /telemetry',
   JSON.stringify(json(missing)?.error?.routes),
 );
 check(
@@ -370,6 +396,7 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
   check(requested.includes('investIndicatorEngines'), 'apply 用 ctx.provide 提供 investIndicatorEngines 服务');
   check(requested.includes('invest'), 'apply 用 ctx.provide 提供 invest 服务');
   check(requested.includes('investMarket'), 'apply 用 ctx.provide 提供 investMarket 消费面');
+  check(requested.includes('investTelemetry'), 'apply 用 ctx.provide 提供 investTelemetry 观测面');
   const investSeam = provided.get('invest');
   check(Object.isFrozen(investSeam), 'ctx.invest 是冻结的窄面');
   check(
@@ -415,6 +442,12 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
     JSON.stringify(appliedToolLine),
   );
   const appliedHealth = json(call(registered[0].handler, { url: '/health' }));
+  check(
+    appliedHealth?.observability?.logLevel === 'info'
+      && appliedHealth?.observability?.telemetry === 'local',
+    '/health 回显观测开关(默认 info / local)',
+    JSON.stringify(appliedHealth?.observability),
+  );
   check(
     appliedHealth?.venues !== undefined && appliedHealth?.stream !== undefined
       && appliedHealth?.router !== undefined && appliedHealth?.errors !== undefined,

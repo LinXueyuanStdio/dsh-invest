@@ -35,6 +35,7 @@
  */
 
 import { sharedBarStore } from '@luxalgo/vela';
+import { createLogger, type InvestLogger } from '../../shared/log.ts';
 import type {
   DataProvider,
   DrawingTypeKey,
@@ -285,6 +286,8 @@ export function fromVela(serialized: SerializedDrawing): Drawing {
 
 /** `createVelaController` 的入参。 */
 export interface VelaControllerOptions {
+  /** 观测层 logger;省略时退回 console 后备。 */
+  readonly log?: InvestLogger;
   /** 初始主题;之后跟随 `document.body` 的深色属性。 */
   readonly theme: VelaThemeName;
   /**
@@ -366,6 +369,7 @@ export function createVelaController(
   _element: HTMLElement,
   options: VelaControllerOptions,
 ): ChartController {
+  const log = options.log ?? createLogger(undefined, 'dsh-invest/chart');
   let workspace: VelaWorkspace | undefined;
   /** 图表贡献的接线（workspace 建好后启动，销毁时撤）。 */
   let stopContributions: (() => void) | undefined;
@@ -751,7 +755,7 @@ export function createVelaController(
        * 插件贡献：注册表里的东西在这里接上 Vela，之后表变了就增量同步并重投影。
        * 失败只该让某一条缺席 —— adapter 内部已逐条隔离。
        */
-      const warnContribution = (message: string): void => { console.warn(`[dsh-invest] ${message}`); };
+      const warnContribution = (message: string): void => { log.warn(message); };
       const contributionMarket = createMarketApi(
         (venue) => hostProviderFor(venue) as unknown as HostProviderLike,
         warnContribution,

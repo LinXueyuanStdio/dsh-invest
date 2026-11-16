@@ -54,6 +54,7 @@
  * @module dsh-invest/host/lake/scheduler
  */
 
+import { createLogger } from '../../shared/log.ts';
 import { appendAttempt, blockedWindows, readAttempts, type AttemptEvent } from './attempts.ts';
 import { readCalendar } from './calendar.ts';
 import { readChecks, type CheckRow } from './checks.ts';
@@ -77,6 +78,9 @@ import type {
   VenueErrorKind,
 } from './venues/types.ts';
 import { marketKeyOf, planWork, targetEnd, targetStart, type WorkItem } from './work.ts';
+
+/** 没有注入诊断出口时的后备(console)。 */
+const fallbackLog = createLogger(undefined, 'dsh-invest/lake/scheduler');
 
 /** 一个状态源：值，或每 tick 现取的读取器。 */
 type StoreSource<T> = T | (() => T | Promise<T>);
@@ -164,7 +168,7 @@ const MAX_ERROR_MESSAGE = 500;
 /** 造调度器（不启动定时器；tick 由运行时调用）。 */
 export function createScheduler(options: SchedulerOptions): Scheduler {
   const { root, cache, registry } = options;
-  const warn = options.warn ?? ((message: string) => console.warn(message));
+  const warn = options.warn ?? ((message: string) => fallbackLog.warn(message));
   const now = options.now ?? Date.now;
   const record = options.record ?? recordBars;
   const perTick = Math.max(1, Math.trunc(options.perTick ?? DEFAULT_PER_TICK));

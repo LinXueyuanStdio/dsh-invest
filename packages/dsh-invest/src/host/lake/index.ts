@@ -7,6 +7,7 @@
  * @module dsh-invest/host/lake
  */
 
+import { createLogger } from '../../shared/log.ts';
 import { join } from 'node:path';
 import type { FetchJson } from '../feed/index.ts';
 import { openLakeCache } from './cache.ts';
@@ -42,6 +43,9 @@ import { seriesForIntent, symbolsOfIntent, type SeriesResolverDeps } from './ser
 import type { HttpRequestLike, HttpResponseLike } from './http.ts';
 import { createVenueRegistry, type VenueRegistry } from './venues/registry.ts';
 import type { MarketMeta, VenueDriver } from './venues/types.ts';
+
+/** 没有注入诊断出口时的后备(console)。 */
+const fallbackLog = createLogger(undefined, 'dsh-invest/lake');
 
 const TICK_MS = 60_000;
 const SWEEP_MS = 300_000;
@@ -87,7 +91,7 @@ export interface LakeRuntime {
 /** 造运行时（不启动）。 */
 export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
   const now = options.now ?? Date.now;
-  const warn = options.warn ?? ((message: string) => console.warn(message));
+  const warn = options.warn ?? ((message: string) => fallbackLog.warn(message));
   const root = options.root ?? lakeRoot(options.workspace?.());
   const cachePath = join(root, '_cache', 'lake.sqlite');
 

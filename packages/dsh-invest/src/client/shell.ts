@@ -56,6 +56,7 @@ import {
   type IndicatorEngineRegistry,
 } from '../shared/indicator/registry.ts';
 import { describeError } from '../shared/errors.ts';
+import { createLogger, type InvestLogger } from '../shared/log.ts';
 import { reportToHost } from './diagnostics.ts';
 import {
   createClientChannel,
@@ -337,6 +338,8 @@ const SCREEN_POLL_MS = 50;
 
 /** `mountShell` 的可选依赖。 */
 export interface MountShellOptions {
+  /** 观测层 logger;省略时从 `ctx.logger` 现造一个(没有服务就退回 console)。 */
+  log?: InvestLogger;
   /** 覆盖通道端点;缺省由 `location` 推出。 */
   url?: string;
   /** 注入 socket 实现(测试)。 */
@@ -553,8 +556,9 @@ function provideService(ctx: ClientCtx, name: string, value: unknown, warn: (mes
  * @returns 外壳。
  */
 export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): Shell {
+  const log = options.log ?? createLogger(ctx.logger, 'dsh-invest');
   const warn = (message: string): void => {
-    console.warn(`[dsh-invest] ${message}`);
+    log.warn(message);
   };
   /*
    * 在建连接**之前**定下来:`ui.ensure` 可能在挂载完成后立刻到达,而它要用这个值。
@@ -997,6 +1001,7 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
    */
   const socketImpl = options.WebSocketImpl ?? carrierSocketImpl('/dsh-invest/ws');
   const channel = createClientChannel({
+    log,
     url: channelUrl,
     WebSocketImpl: socketImpl,
     onRequest: handleRequest,
@@ -1013,7 +1018,7 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
         try {
           listener(action);
         } catch (error) {
-          console.warn(`[dsh-invest] 处理 ${action} 的刷新通知失败:${String(error)}`);
+          log.warn(`处理 ${action} 的刷新通知失败:${String(error)}`);
         }
       }
     },

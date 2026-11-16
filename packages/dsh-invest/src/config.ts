@@ -5,15 +5,17 @@
  *
  * `Config` 被**两个消费者**读同一份:
  *  1. cordis 在 `apply` 之前用它的 Standard Schema 面校验 loader 行的 `config:`;
- *  2. harness 的 Config-form 生成器从同一份 schema 派生出 Plugins 页的实时表单。
+ *  2. harness 的 Config-form 生成器从同一份 schema 派生出 Plugins 页的实时表单
+ *     (**只渲染 volatile 字段**;非 volatile 的观测开关因此不出现在表单里)。
  *
  * 所以「界面上能改什么」与「宿主会接受什么」不可能漂移 —— 它们本来就是同一个对象。
  *
  * ## `.volatile()` 与 `.loose()`
  *
  *  · `.volatile()` 标记**可在线上改**:偏好提交时不需要重挂插件(而 `config:` 里的
- *    普通字段在改动时会重挂 entry,因为 fold 在 `apply` 时就读了它们)。本插件的
- *    字段全是偏好,所以全是 volatile。
+ *    普通字段在改动时会重挂 entry,因为 fold 在 `apply` 时就读了它们)。用户偏好
+ *    (`panelSwitch` / `pinToSidebar`)是 volatile;观测开关(`logLevel` /
+ *    `telemetry` / `otlpEndpoint`)是**部署方**字段,刻意非 volatile。
  *  · `.loose()` 让一个**过期的持久化值降级为默认值**而不是让整个 entry 校验失败。
  *    用户上一次存的 `panelSwitch: 'never'` 不该让插件加载不起来。
  *
@@ -37,8 +39,15 @@ import {
   PANEL_SWITCH,
   type InvestPrefs,
 } from './shared/prefs.ts';
+import {
+  DEFAULT_OBSERVABILITY,
+  LOG_LEVELS,
+  TELEMETRY_MODES,
+  type ObservabilityField,
+} from './shared/observability.ts';
 
 export type { InvestPrefs, PanelSwitch, SettingsField } from './shared/prefs.ts';
+export type { ObservabilityField } from './shared/observability.ts';
 
 /**
  * 在宿主真的提供 `.volatile()` 时标上它,否则原样返回。
@@ -68,6 +77,15 @@ export const Config = z.object({
    * 降级成默认值,而不是让整条 entry 校验失败 —— 界面上少一个入口远好过插件不加载。
    */
   pinToSidebar: volatileField(z.boolean().default(DEFAULT_PREFS.pinToSidebar).loose()),
+  /*
+   * 观测层开关。**刻意非 volatile**:宿主的 Config-form 只渲染 volatile 字段,
+   * 所以它们不出现在 Plugins 表单里;部署方从 cordis.yml 配置,改一次重挂一次
+   * entry,`apply` 因此每次读到的都是当前值。
+   * `.loose()` 仍生效:一个过期的级别/模式降级为默认,而不是让插件加载失败。
+   */
+  logLevel: z.union(LOG_LEVELS).default(DEFAULT_OBSERVABILITY.logLevel).loose(),
+  telemetry: z.union(TELEMETRY_MODES).default(DEFAULT_OBSERVABILITY.telemetry).loose(),
+  otlpEndpoint: z.string().default(DEFAULT_OBSERVABILITY.otlpEndpoint).loose(),
 });
 
 /**
@@ -76,7 +94,7 @@ export const Config = z.object({
  * 字段声明为 `unknown` 而不是 `PanelSwitch`:`.volatile()` 字段解析出来是
  * `Volatile` 引用,不是字符串 —— 由 {@link currentValue} 统一取当前值。
  */
-export type ConfigInput = Partial<Record<keyof InvestPrefs, unknown>>;
+export type ConfigInput = Partial<Record<keyof InvestPrefs | ObservabilityField, unknown>>;
 
 /**
  * 从 host 侧配置里读出一项偏好的**当前值**。

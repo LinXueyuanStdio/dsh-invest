@@ -141,6 +141,11 @@ export interface ConfigFormsFace {
 export interface ClientCtx {
   effect(fn: () => (() => void) | void, label?: string): void;
   /**
+   * cordis 内建的日志服务。**可选**:测试替身与受限部署可能没有它,那时退回
+   * console。我们只做结构探测,不向宿主包要类型。
+   */
+  logger?: unknown;
+  /**
    * 可选服务访问。cordis 会拒绝访问未在 inject 里声明的服务属性,
    * 可选服务必须走 get()。
    */

@@ -42,6 +42,23 @@ import {
 } from './shared/descriptor.ts';
 import { binanceManifests } from './shared/manifest.ts';
 
+/** 本次 apply 的 logger;宿主没提供时退回 console 后备。 */
+function logOf(ctx: unknown, name: string): { warn(message: string): void; info(message: string): void } {
+  const source = (ctx as { logger?: unknown } | undefined)?.logger;
+  let named: { warn?(message: string): void; info?(message: string): void } | undefined;
+  if (typeof source === 'function') {
+    try {
+      named = (source as (n?: string) => { warn?(message: string): void; info?(message: string): void })(name);
+    } catch {
+      named = undefined;
+    }
+  }
+  return {
+    warn: (message) => { if (named?.warn) named.warn(message); else console.warn(`[${name}] ${message}`); },
+    info: (message) => { if (named?.info) named.info(message); else console.info(`[${name}] ${message}`); },
+  };
+}
+
 /**
  * 在 `ctx.effect` 里注册；effect 在回调之后抛错时显式撤销，避免注册活过插件生命周期。
  * @param ctx - 宿主 context（只需要 effect）。
@@ -180,7 +197,7 @@ export function binanceExecutionFacet(
  * 与 ccxt 同一条：值写进 DSH 官方凭据域，覆盖启动环境；账户/连接仍可按 id 覆盖。
  * @param ctx - 宿主 context。
  */
-function registerProviderConfigs(ctx: InvestHostCtx): void {
+function registerProviderConfigs(ctx: InvestHostCtx, log: ReturnType<typeof logOf>): void {
   if (typeof ctx.invest.provideProviderConfig !== 'function' || ctx.invest.credentials === undefined) return;
   const seam = ctx.invest.credentials;
   const variants = [
@@ -218,7 +235,7 @@ function registerProviderConfigs(ctx: InvestHostCtx): void {
     try {
       ctx.effect(() => ctx.invest.provideProviderConfig(backend), `binance:config:${variant.id}`);
     } catch (error) {
-      console.warn(`[dsh-invest-provider-binance] 配置 ${variant.id} 未注册:${String(error)}`);
+      log.warn(`配置 ${variant.id} 未注册:${String(error)}`);
     }
   }
 }
@@ -231,7 +248,8 @@ function registerProviderConfigs(ctx: InvestHostCtx): void {
  * @param ctx - 宿主插件 context。
  */
 export function apply(ctx: InvestHostCtx): void {
-  registerProviderConfigs(ctx);
+  const log = logOf(ctx, 'dsh-invest-provider-binance');
+  registerProviderConfigs(ctx, log);
   registerVenueEffect(
     ctx,
     'binance:venues',
