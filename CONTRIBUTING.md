@@ -86,9 +86,10 @@ pnpm --filter dsh-invest exec vitest run -t "服务到达时序"              # 
 
 ## 📦 发布
 
-发到 npm 的是**十六个包**：核心 `dsh-invest`、命令行 `dsh-invest-cli`、引擎
-`dsh-invest-pine`、自选 `dsh-invest-watchlist`、十一个 `dsh-invest-provider-*`，
-以及开箱装组合包 `dsh-invest-workbench`。**顺序不是人记的,是算出来的。**
+发到 npm 的是**十九个包**：核心 `dsh-invest`、命令行 `dsh-invest-cli`、首页
+`dsh-invest-home`、引擎 `dsh-invest-pine`、自选 `dsh-invest-watchlist`、资产
+`dsh-invest-asset`、十二个 `dsh-invest-provider-*`，以及开箱装组合包
+`dsh-invest-workbench`。**顺序不是人记的,是算出来的。**
 
 一条链四步（`scripts/release.mjs`，判据抄自
 `references/deepseek-harness` 的 `scripts/release/`）：
@@ -100,7 +101,7 @@ pnpm --filter dsh-invest exec vitest run -t "服务到达时序"              # 
 | `pnpm run release:verify-installed` | 把刚打的 tarball 装进一次性消费者，证明用户装得上 | 网络 |
 | `pnpm run release:publish` | 按次序上传；对着 registry 三态决定发还是跳过 | npm 凭据 |
 
-- **顺序为什么是硬的**：`dsh-invest-workbench` 的 `dependencies` 指着十四个组件。它先发，
+- **顺序为什么是硬的**：`dsh-invest-workbench` 的 `dependencies` 指着十五个组件。它先发，
   用户 `pnpm add` 就会失败 —— 而那个错报在 registry 那一侧，和我们自己的代码无关。
   拓扑排序让组合包必然排在最后。
 - **重跑是安全的**：registry 上已有这个版本、且 tarball 的 sha512 与 `dist.integrity` 相同就跳过；

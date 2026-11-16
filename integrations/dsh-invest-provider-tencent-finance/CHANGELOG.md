@@ -2,7 +2,7 @@
 
 > **历史迁移说明**：下文提到的五个旧注册面（`investSources` / `investExecutors` / `investExchanges` / `investLakeVenues` / `investDetails`）**已删除**（M5），现为 `ctx.invest.provideVenues` + manifest 切面；条目保留以记录当时版本。
 
-## Unreleased
+## 0.2.0 - 2026-11-16
 
 - 修复新股 / 次新股的日线图只剩 1 根 K 线：图表回溯分页请求上市日之前的窗口时，
   腾讯返回合法包络 + 空 K 线数组，此前被当成 `upstream-error`（502），把已画出的

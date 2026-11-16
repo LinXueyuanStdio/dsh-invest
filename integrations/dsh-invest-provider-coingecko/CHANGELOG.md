@@ -2,12 +2,10 @@
 
 > **历史迁移说明**：下文提到的五个旧注册面（`investSources` / `investExecutors` / `investExchanges` / `investLakeVenues` / `investDetails`）**已删除**（M5），现为 `ctx.invest.provideVenues` + manifest 切面；条目保留以记录当时版本。
 
-## Unreleased
+## 0.1.0 - 2026-11-16
 
 - 增加 `locale/en.json` 与 `locale/zh.json`:插件页「包含的组件」里这一行的开关标题与
   说明改成可读文案(缺元数据时 DSH 会回退成包名)。
-
-## 0.1.0
 
 - 新增标的详情 provider `coingecko:profile`(`investDetails`（已删除）):给加密标的的
   「简况」tab 提供币种概况(名称 / 代码 / 市值排名 / 创世日期 / 分类)、币种简介

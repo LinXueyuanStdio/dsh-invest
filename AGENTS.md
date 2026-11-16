@@ -60,6 +60,8 @@ packages/dsh-invest/       ★ 核心包(微内核;npm 包名仍是 dsh-invest)
   └─ README*.md CHANGELOG.md LICENSE THIRD-PARTY-NOTICES.md   ← 这些随包发布
 packages/dsh-invest-pine/       引擎子插件(AGPL,独立版本节奏)
 packages/dsh-invest-watchlist/  自选视图子插件
+packages/dsh-invest-home/       首页子插件(头像/搜索/消息 + 可注入 tablist)
+packages/dsh-invest-asset/      资产页子插件(账户/策略持仓、敞口与盈亏)
 packages/dsh-invest-cli/        命令行(bin 只有 `dsh-invest`;对核心只有类型依赖):
                                 连上运行中的宿主或自起一个,把动作注册表投影成命令。
                                 `bin/` 是构建产物、不进版本库,发布时要先 build
@@ -74,9 +76,10 @@ integrations/              ★ 应用插件:外部数据源 / 交易所接入,�
   ├─ dsh-invest-provider-fmp/              FMP 美股 EOD(需 API Key;目录两级降级;周/月由日线聚合)
   ├─ dsh-invest-provider-coindesk/         CoinDesk 通用加密资讯(RSS)
   ├─ dsh-invest-provider-theblock/         The Block 加密资讯(RSS)
-  └─ dsh-invest-provider-coingecko/        CoinGecko 币种资料(公共 API)
+  ├─ dsh-invest-provider-coingecko/        CoinGecko 币种资料(公共 API)
+  └─ dsh-invest-provider-viben/            Viben 社区接入(首页 tab;只对用户自己的部署有意义,不进开箱装)
 apps/                      ★ 组合包:把内核与若干组件装成一个开箱即用的东西
-  └─ dsh-invest-workbench/ 开箱装:内核 + 自选 + Pine 指标引擎 + 十一个 provider。
+  └─ dsh-invest-workbench/ 开箱装:内核 + 首页 + 自选 + 资产 + Pine 指标引擎 + 十一个 provider。
                            **没有运行期代码**,
                            全部内容是 cordis.patch.yml 与 dependencies;
                            改法(行 ↔ 依赖双向一致、发布顺序)见该包 README

@@ -1,8 +1,10 @@
 # Changelog
 
-## [Unreleased]
+## [0.1.0] - 2026-11-16
 
 ### Added
+
+- 首个版本：资产页、资产窗口、偏好卡片与 `/assets` 入口。
 
 - **窄屏/移动端适配**:详情区宽度 ≤520px 时持仓表改成卡片（字段名走 `data-label`），
   页面头在 ≤480px 时上下排列；触屏下按钮/页签 ≥40px、设置输入 ≥16px，hover 只在
@@ -22,7 +24,3 @@
   `session.archive` 完全相同，宿主的 `shortcuts.register` 在默认值重叠时抛错，
   连带 required entry `dsh-client-ui-workspace` 失败、`uiWorkspace` 服务不就位。
   现在不声明默认键位，只注册命令。
-
-## 0.1.0
-
-- 首个版本：资产页、资产窗口、偏好卡片与 `/assets` 入口。

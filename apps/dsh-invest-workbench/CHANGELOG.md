@@ -4,12 +4,13 @@
 组件发了新版。条目只写"这次装上的组合与上次有什么不同",组件自己的变更写在各自的
 `CHANGELOG.md` 里。
 
-## Unreleased
+## 0.2.0 - 2026-11-16
 
-- **新增资产页组件**:`dsh-invest-asset` 进了组合,开箱装现在共十五个包。它只读核心的
+- **新增资产页组件**:`dsh-invest-asset` 进了组合,开箱装现在共十六个包。它只读核心的
   组合派生视图,提供账户/策略两种切片的持仓、敞口、盈亏与对账残差。
 - **收齐全部插件包**:`dsh-invest-watchlist` 与 `dsh-invest-pine` 也进了组合,开箱装现在
-  覆盖 `packages/` 与 `integrations/` 里所有声明了 `dsh.bundle` 的包(共十四个)。
+  覆盖 `packages/` 与 `integrations/` 里所有声明了 `dsh.bundle` 的包 —— 十七个里的十六个
+  (唯一例外是 `dsh-invest-provider-viben`:只对用户自己的部署有意义,单独安装)。
   `scripts/verify.mjs` 的「磁盘上有、这里没有」判据随之从「名字前缀是 provider」改成
   「声明了 `dsh.bundle`」:纯工具包(如 `dsh-invest-cli`,只有 `bin`)不会被误收,而新加的
   自选 / 引擎包漏掉会红。

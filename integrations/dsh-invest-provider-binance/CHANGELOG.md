@@ -26,9 +26,6 @@
   盘口订阅 Binance `depth5@100ms`，宿主优先用 WS，失败才回退 5 分钟 REST。
   请求串行 + 250ms 最小间隔,429/418 后冷却 30s,不补 0 档、不编造盘口。
 
-
-## 0.1.1
-
 - **执行器工厂注册修正**:`investExecutors`（已删除） 改用 `registerFactory`;误用 `register`
   会让 `/executors` 里只有 id、没有 modes,交易账户页看不到 Binance 提供商。
 

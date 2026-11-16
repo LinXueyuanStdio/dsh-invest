@@ -2,7 +2,7 @@
 
 > **历史迁移说明**：下文提到的五个旧注册面（`investSources` / `investExecutors` / `investExchanges` / `investLakeVenues` / `investDetails`）**已删除**（M5），现为 `ctx.invest.provideVenues` + manifest 切面；条目保留以记录当时版本。
 
-## Unreleased
+## 0.3.0 - 2026-11-16
 
 - **凭据与配置交给 provider**：curated 交易所与执行器改用 `ctx.invest.credentialStore`（官方凭据域 + `<EXCHANGE>[_TESTNET]_API_KEY/_API_SECRET` 兜底）。发现完成后**每个** ccxt 交易所都会注册 `ccxt-<exchange>` 配置，可在「设置 → 提供商配置」的选择器里找到（带搜索；已配置的排前面并默认折叠），把全局 API Key 写进官方凭据域，覆盖启动环境。
 

@@ -2,7 +2,7 @@
 
 > **历史迁移说明**：下文提到的五个旧注册面（`investSources` / `investExecutors` / `investExchanges` / `investLakeVenues` / `investDetails`）**已删除**（M5），现为 `ctx.invest.provideVenues` + manifest 切面；条目保留以记录当时版本。
 
-## Unreleased
+## 0.2.0 - 2026-11-16
 
 - **凭据交给 provider**：执行器与适配器改用 `ctx.invest.credentialStore`，`LONGBRIDGE_APP_KEY/APP_SECRET/ACCESS_TOKEN` 只作默认值；核心不再保存 `credentials.json`。
 
