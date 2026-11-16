@@ -96,18 +96,21 @@ describe('STYLE_TEXT', () => {
     expect(touch).toMatch(/\.dsh-invest-layout-custom \{\s*grid-template-columns: repeat\(4, 40px\);/);
   });
 
-  test('亮色下导航按钮有可见的卡片/选中底色，而不是白底白字', () => {
-    // 亮色主题的 bg-layer-* 是纯白；导航条用模块底色托出，按钮用白卡片+边框立边界。
+  test('导航按钮无卡片背景，选中只换填充图标与蓝色字', () => {
+    // 亮色主题的 bg-layer-* 是纯白；导航条用模块底色托出，但按钮本身不画背景。
     expect(STYLE_TEXT).toMatch(/\.dsh-invest-nav \{[\s\S]*?background: var\(--dsw-alias-bg-module-platform/);
-    expect(STYLE_TEXT).toMatch(/\.dsh-invest-nav-item \{[\s\S]*?background: var\(--dsw-alias-bg-layer-1/);
-    expect(STYLE_TEXT).toMatch(/\.dsh-invest-nav-item \{[\s\S]*?border: 1px solid var\(--dsw-alias-border-l2/);
-    // 当前页是实心蓝胶囊 + on-color 白字；不是亮色下看不见的 bg-layer-2。
+    const itemBlock = STYLE_TEXT.match(/\.dsh-invest-nav-item \{([\s\S]*?)\}/)?.[1] ?? '';
+    expect(itemBlock).toContain('background: transparent');
+    expect(itemBlock).toContain('border: 0');
+    const activeBlock = STYLE_TEXT.match(/\.dsh-invest-nav-item\[aria-current="page"\] \{([\s\S]*?)\}/)?.[1] ?? '';
+    expect(activeBlock).toContain('color: var(--dsw-alias-state-business-primary');
+    expect(activeBlock).not.toContain('background');
+    // 选中项的 Lucide svg 从 fill="none" 覆盖成实心，路径继承 currentColor。
     expect(STYLE_TEXT).toMatch(
-      /\.dsh-invest-nav-item\[aria-current="page"\] \{[\s\S]*?background: var\(--dsw-alias-state-business-primary/,
+      /\.dsh-invest-nav-item\[aria-current="page"\] \.dsh-invest-nav-icon svg \{[\s\S]*?fill: currentColor/,
     );
-    expect(STYLE_TEXT).toMatch(
-      /\.dsh-invest-nav-item\[aria-current="page"\] \{[\s\S]*?color: var\(--dsw-alias-label-on-color/,
-    );
+    // 底部横排与竖排共用同一套。
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-app\[data-layout="bottom"\] \.dsh-invest-nav \{[\s\S]*?background: var\(--dsw-alias-bg-module-platform|border-top: 1px solid var\(--dsw-alias-border-l2/);
   });
 
   test('一级导航:宽档左侧竖排、窄档底部横排,触控目标够大', () => {

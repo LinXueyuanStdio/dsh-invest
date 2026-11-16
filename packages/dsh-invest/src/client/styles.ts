@@ -241,7 +241,7 @@ const CSS = `
   width: 72px;
   padding: 8px 6px;
   /* 亮色下 bg-layer-* 是纯白，导航条会与图表页面糊在一起；用模块底色的浅灰
-     （暗色是 neutral-800）把整条导航先「托」出来，按钮再用白卡片立边界。 */
+     （暗色是 neutral-800）把整条导航托出来。按钮本身不再有卡片/胶囊背景。 */
   background: var(--dsw-alias-bg-module-platform, rgba(127, 127, 127, 0.06));
   border-right: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.18));
   box-sizing: border-box;
@@ -257,10 +257,9 @@ const CSS = `
   gap: 4px;
   min-height: 52px;
   padding: 6px 2px;
-  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.18));
+  border: 0;
   border-radius: 8px;
-  /* 亮色下 bg-layer-1 是白色：灰底导航上的白卡片，按钮边界先立住。 */
-  background: var(--dsw-alias-bg-layer-1, transparent);
+  background: transparent;
   color: var(--dsw-alias-label-secondary, inherit);
   font: inherit;
   font-size: 11px;
@@ -286,7 +285,7 @@ const CSS = `
 
 @media (hover: hover) {
   .dsh-invest-nav-item:not([aria-current="page"]):hover {
-    background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.12));
+    /* 只用字色提示可点，不引入第二套背景/边框。 */
     color: var(--dsw-alias-label-primary, inherit);
   }
 }
@@ -298,18 +297,17 @@ const CSS = `
 }
 
 .dsh-invest-nav-item[aria-current="page"] {
-  /*
-   * 亮色下 bg-layer-* / brand-primary 都接近白色/纯黑，active 只剩字色差；
-   * 用 DeepSeek 蓝实心胶囊 + on-color 白字，两个主题里都一眼能认出当前页。
-   */
-  border-color: var(--dsw-alias-state-business-primary, #4d6bfe);
-  background: var(--dsw-alias-state-business-primary, #4d6bfe);
-  color: var(--dsw-alias-label-on-color, #fff);
-  font-weight: 600;
+  /* 选中只换 icon 的 fill 与 icon/label 的颜色，背景保持透明。 */
+  color: var(--dsw-alias-state-business-primary, #4d6bfe);
 }
 
-.dsh-invest-nav-item[aria-current="page"] .dsh-invest-nav-icon {
-  color: var(--dsw-alias-label-on-color, #fff);
+/*
+ * Lucide 的 svg 根是 fill="none"、描边 currentColor。用 CSS 覆盖根上的 fill，
+ * 路径继承后就是同一图形的实心态；不需要每个插件再注册第二套图标。
+ * 选中项的文字与图标都继承上面的 business 蓝。
+ */
+.dsh-invest-nav-item[aria-current="page"] .dsh-invest-nav-icon svg {
+  fill: currentColor;
 }
 
 .dsh-invest-app-body {
