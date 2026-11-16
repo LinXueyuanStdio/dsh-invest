@@ -15277,6 +15277,26 @@ const CSS = `
   height: clamp(340px, 44dvh, 460px);
 }
 
+
+/*
+ * Vela 设置对话框的宿主:挂到 body,脱离固定高度 stage 的 overflow 和页面
+ * header/tab 条的层叠。pointer-events 只开在弹窗根上,空层不挡页面。
+ */
+.dsh-invest-instrument-chart-dialog-host {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  pointer-events: none;
+}
+
+.dsh-invest-instrument-chart-dialog-host:not(:has(.vela-dialog:not([hidden]))) * {
+  pointer-events: none !important;
+}
+
+.dsh-invest-instrument-chart-dialog-host:has(.vela-dialog:not([hidden])) {
+  pointer-events: auto;
+}
+
 .dsh-invest-instrument-chart-host {
   position: absolute;
   inset: 0;

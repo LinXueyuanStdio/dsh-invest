@@ -30,7 +30,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import type { DataProvider, NativeIndicatorInfo, OHLCV, VelaTheme } from '@luxalgo/vela';
+import type { BarRange, DataProvider, NativeIndicatorInfo, OHLCV, VelaTheme } from '@luxalgo/vela';
 import { describeError } from '../../shared/errors.ts';
 import { createHostProvider } from '../chart/host-provider.ts';
 import { venueTimeframesOf } from '../chart/venue-timeframes.ts';
@@ -47,6 +47,13 @@ import { clearActiveDetailChart, setActiveDetailChart, type DetailChartActionPor
 
 /** 图上一屏的根数；与 Vela 深度的缺省档一致。 */
 const DETAIL_BARS = 240;
+/** 向左拖到已加载历史边缘时，一次补多少根。 */
+const DETAIL_BARS_STEP = 480;
+/** 详情图最多加载的历史深度，防止无底洞。 */
+const DETAIL_BARS_MAX = 20_000;
+
+/** 每张详情图一个独立的 settings action id,避免全局 context 落到别的图。 */
+let detailSettingsSequence = 0;
 
 /** 取 bars 的等待上限：上游挂住时也要落到可重试的说明，不能永远转圈。 */
 const BARS_TIMEOUT_MS = 20_000;
@@ -174,7 +181,11 @@ function providerOf(venue: string): DataProvider {
  * @param timeframe - Vela 周期。
  * @returns 升序 bars；认不出 venue/ticker 时抛错（由组件落成可重试的说明）。
  */
-export async function loadDetailBars(symbol: string, timeframe: string): Promise<readonly OHLCV[]> {
+export async function loadDetailBars(
+  symbol: string,
+  timeframe: string,
+  range: BarRange = { limit: DETAIL_BARS },
+): Promise<readonly OHLCV[]> {
   const { venue, ticker } = parseDetailSymbol(symbol);
   if (venue === '' || ticker === '') throw new Error(`无法解析标的:${symbol}`);
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -183,7 +194,7 @@ export async function loadDetailBars(symbol: string, timeframe: string): Promise
   });
   try {
     return await Promise.race([
-      providerOf(venue).getBars(ticker, timeframe, { limit: DETAIL_BARS }),
+      providerOf(venue).getBars(ticker, timeframe, range),
       timeout,
     ]);
   } finally {
@@ -218,19 +229,20 @@ function chartProviderOf(
       name: venue,
       capabilities: { enumerate: false, stream: true, symbolInfo: false },
     }),
-    async getBars(ticker, timeframe) {
-      onStatus?.('loading');
+    async getBars(ticker, timeframe, range) {
+      // 向左拖动补历史是后台请求:不能把整张图切回 loading/empty,也不能弹错误。
+      const historyRequest = range.from !== undefined || range.to !== undefined;
+      if (!historyRequest) onStatus?.('loading');
       try {
-        const bars = await loadDetailBars(`${venue}:${ticker}`, timeframe);
+        const bars = await loadDetailBars(`${venue}:${ticker}`, timeframe, range);
         if (bars.length === 0) {
-          onStatus?.('empty');
+          if (!historyRequest) onStatus?.('empty');
           return [];
         }
-        // 换周期也走这里:顶栏换市场后把 switching 收掉。
-        onStatus?.('ready');
+        if (!historyRequest) onStatus?.('ready');
         return [...bars];
       } catch (error) {
-        onStatus?.('error', describeError(error));
+        if (!historyRequest) onStatus?.('error', describeError(error));
         throw error;
       }
     },
@@ -262,13 +274,22 @@ function chartProviderOf(
  */
 async function createVelaChart(container: HTMLElement, options: DetailChartOptions): Promise<DetailChartHandle> {
   ensureVelaLocales();
-  const [{ VelaWorkspace }, { resolveTheme }, { installVelaSettingsAction }] = await Promise.all([
+  const [{ VelaWorkspace }, { resolveTheme, timeframeToMs }, { installVelaSettingsAction }] = await Promise.all([
     import('@luxalgo/vela/workspace'),
     import('@luxalgo/vela'),
     import('../chart/extensions.ts'),
   ]);
-  // Vela 的 topbar 没有内置 settings id:注册它自己的 gear action,再在下面 pin 住。
-  installVelaSettingsAction();
+  /*
+   * Vela 的 topbar 没有内置 settings id:注册一张图自己的 gear action 并 pin 住。
+   * run 闭包绑定到这张图,不读全局 context —— 详情图与图表 tab 同时挂载时,全局
+   * context 可能指向另一张图,设置窗会在不可见图上打开。
+   */
+  const settingsActionId = `dsh-invest.detail-settings-${(detailSettingsSequence += 1)}`;
+  let openOwnSettings: (() => void) | undefined;
+  const disposeSettings = installVelaSettingsAction({
+    id: settingsActionId,
+    run: () => { openOwnSettings?.(); },
+  });
   let currentUp = options.upColor;
   let currentDown = options.downColor;
   /*
@@ -303,7 +324,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
      */
     topbar: {
       left: ['timeframes', 'style', 'indicators', 'undo-redo'],
-      right: ['alerts', 'screenshot', 'dsh-invest.chart-settings'],
+      right: ['alerts', 'screenshot', settingsActionId],
     },
     statusline: false,
     bottombar: false,
@@ -326,6 +347,17 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     ...(currentDown === undefined ? {} : { downColor: currentDown }),
   });
   const chart = workspace.chart;
+  openOwnSettings = () => { chart.renderer.openSettings(); };
+  /*
+   * 设置对话框不能挂在这个固定高度的 stage 里:stage 是 overflow:hidden,弹窗下半截
+   * 会被裁掉;它还会被页面 header/tab 条压住。Vela 的 `dialogHost` feature 正是为
+   * 这种内嵌图准备的:把对话框 portal 到 body 上的固定层,层级高于页面。
+   */
+  const dialogHost = document.createElement('div');
+  dialogHost.className = 'dsh-invest-instrument-chart-dialog-host';
+  dialogHost.setAttribute('data-testid', 'instrument-detail-chart-dialog-host');
+  document.body.appendChild(dialogHost);
+  try { chart.renderer.set('dialogHost', dialogHost); } catch { /* 旧渲染器没有这个 feature */ }
   /*
    * 顶栏周期条要 pin 住所有**该 venue 支持**的周期:默认的 favorite chips 是
    * 空的,只显示 dropdown;这里把 state 里的 timeframeFavorites 设成支持列表。
@@ -340,8 +372,43 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
       workspace.applyState({ ...workspace.getState(), timeframeFavorites: [...favorites] });
     } catch { /* 旧 workspace 没有这个字段 */ }
   }
+  /*
+   * 向左拖到已加载的历史边缘时加深:Vela 的 `setMarket({bars})` 是深度重配,
+   * 会从最老一根向前 backfill。只把用户真的拖动过之后、且视口已经贴到最早
+   * bar 时才触发,避免首屏 fit 就无限加深。
+   */
+  let historyDepth = DETAIL_BARS;
+  let oldestTime = 0;
+  let depthPending = false;
+  let depthDone = false;
+  let userTouched = false;
+  let intervalMs = 86_400_000;
+  try { intervalMs = timeframeToMs(options.timeframe); } catch { /* 非标准周期按日线兜底 */ }
+  const onPointerDown = (): void => { userTouched = true; };
+  container.addEventListener('pointerdown', onPointerDown, true);
+  const offHistory = chart.on('history:complete', ({ reason, oldestTime: loadedOldest, barsLoaded }) => {
+    oldestTime = loadedOldest;
+    historyDepth = Math.max(historyDepth, barsLoaded);
+    depthPending = false;
+    if (reason === 'genesis') depthDone = true;
+  });
+  const deepenIfNeeded = (from: number): void => {
+    if (!userTouched || depthPending || depthDone || oldestTime <= 0) return;
+    if (from > oldestTime + Math.max(1, intervalMs * 0.25)) return;
+    if (historyDepth >= DETAIL_BARS_MAX) { depthDone = true; return; }
+    const next = Math.min(DETAIL_BARS_MAX, historyDepth + DETAIL_BARS_STEP);
+    if (next <= historyDepth) { depthDone = true; return; }
+    depthPending = true;
+    historyDepth = next;
+    void chart.setMarket({ bars: next }).catch(() => { depthPending = false; });
+  };
+  const offViewport = chart.on('viewport:changed', ({ from }) => { deepenIfNeeded(from); });
   // state 可能恢复了另一个市场/周期;详情页的当前标的才是权威。
   try { await chart.setMarket({ symbol: options.symbol, timeframe: options.timeframe }); } catch { /* provider 会报 */ }
+  // 初始 history:complete 在极快的数据源上可能早于监听器;用当前视口兜底。
+  if (oldestTime === 0) {
+    try { oldestTime = chart.getVisibleRange()?.from ?? 0; } catch { /* 旧图表没有该 API */ }
+  }
   const applyThemeBackground = (theme: VelaTheme): void => {
     try {
       chart.renderer.applyConfig({ layout: { background: theme.background } });
@@ -365,6 +432,11 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
   });
   const offMarket = chart.on('market:changed', ({ timeframe }) => {
     options.onTimeframeChange?.(timeframe);
+    historyDepth = DETAIL_BARS;
+    oldestTime = 0;
+    depthPending = false;
+    depthDone = false;
+    try { intervalMs = timeframeToMs(timeframe); } catch { intervalMs = 86_400_000; }
   });
   return {
     setTheme(theme) {
@@ -375,6 +447,11 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     destroy() {
       offState?.();
       offMarket?.();
+      offHistory?.();
+      offViewport?.();
+      container.removeEventListener('pointerdown', onPointerDown, true);
+      disposeSettings();
+      dialogHost.remove();
       workspace.destroy();
     },
     async setMarket(symbol, timeframe) {

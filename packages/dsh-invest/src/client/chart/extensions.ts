@@ -471,25 +471,44 @@ export const OPEN_CHART_SETTINGS_EVENT = 'dsh-invest:open-chart-settings';
 /** 最近一次挂载的「面板打开时该做什么」；重挂时由新 mount 覆盖。 */
 let watchlistOnShown: (() => void) | undefined;
 
-/** 详情页/图表页的 Vela 设置按钮:topbar action,不依赖整包扩展。 */
-let settingsActionInstalled = false;
-export function installVelaSettingsAction(): void {
-  if (settingsActionInstalled) return;
-  settingsActionInstalled = true;
+/**
+ * 详情页/图表页的 Vela 设置按钮:topbar action,不依赖整包扩展。
+ *
+ * 详情图必须用**绑定到本图**的 run:Vela 的全局 action context 在某些壳里取不到
+ * 内嵌详情图的 active cell,点击会落到别的图表上(设置窗在不可见的图上打开)。
+ * 传 `run` 时调用方闭包自己的 chart;不传时才是全局默认。
+ */
+let settingsIconInstalled = false;
+const installedSettingsActions = new Set<string>();
+
+export function installVelaSettingsAction(options: {
+  readonly id?: string;
+  readonly run?: () => void;
+} = {}): () => void {
   ensureVelaLocales();
-  registerIcon('dsh-settings', iconMarkup(Settings));
-  registerWidgetAction({
-    id: 'dsh-invest.chart-settings',
+  if (!settingsIconInstalled) {
+    settingsIconInstalled = true;
+    registerIcon('dsh-settings', iconMarkup(Settings));
+  }
+  const id = options.id ?? 'dsh-invest.chart-settings';
+  if (installedSettingsActions.has(id)) return () => { /* 已注册 */ };
+  installedSettingsActions.add(id);
+  const dispose = registerWidgetAction({
+    id,
     target: 'topbar',
     label: VELA_MESSAGES.settings,
     icon: 'dsh-settings',
     iconOnly: true,
     align: 'right',
     order: 10,
-    run: (ctx) => {
-      ctx.chart.renderer.openSettings();
-    },
+    ...(options.run === undefined
+      ? { run: (ctx: WidgetContext) => { ctx.chart.renderer.openSettings(); } }
+      : { run: () => { options.run?.(); } }),
   });
+  return () => {
+    installedSettingsActions.delete(id);
+    dispose();
+  };
 }
 
 export function installVelaExtensions(): void {

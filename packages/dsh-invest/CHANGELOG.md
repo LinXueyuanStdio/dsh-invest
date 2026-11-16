@@ -7,6 +7,10 @@
 
 ### Added
 
+- **详情图历史深度与设置浮层**：向左拖到已加载历史边缘时按 480 根加深（上限
+  20,000），provider 现在把 Vela 的 `from/to/limit` 原样交给宿主；Vela 设置对话框
+  通过 `dialogHost` 挂到 body 固定层，不再被固定高度 stage 的 overflow 或页面
+  header 裁掉；顶栏齿轮 action 绑定到本图，避免多图同时挂载时开在别的图上。
 - **自选分组的管理元数据**：`WatchlistGroup` 增加可选的 `description`（一句话）
   与 `views`（`YYYY-MM-DD` → 当天选中次数）。它们是用户意图的一部分，随
   `watchlist.json` 持久化，不另起数据库；自选插件据此做管理页与按浏览天数排序。
