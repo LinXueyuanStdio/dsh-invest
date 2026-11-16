@@ -13,6 +13,7 @@ import { ROUTE_PREFIX } from './descriptor.ts';
 export const ROUTES = {
   session: `${ROUTE_PREFIX}/session`,
   login: `${ROUTE_PREFIX}/login`,
+  register: `${ROUTE_PREFIX}/register`,
   logout: `${ROUTE_PREFIX}/logout`,
   feed: `${ROUTE_PREFIX}/feed`,
   hot: `${ROUTE_PREFIX}/hot`,

@@ -38,6 +38,12 @@ export type Result<T> =
 /** 上游客户端。 */
 export interface VibenClient {
   signIn(email: string, password: string): Promise<Result<{ cookie: string; user: VibenUser }>>;
+  signUp(input: {
+    email: string;
+    username: string;
+    displayName: string;
+    password: string;
+  }): Promise<Result<{ cookie: string; user: VibenUser }>>;
   fetchUser(cookie: string): Promise<Result<VibenUser | undefined>>;
   logout(cookie: string | undefined): Promise<void>;
   fetchFeed(input: {
@@ -282,6 +288,25 @@ export function createVibenClient(options: {
 
   const jsonHeaders = { 'content-type': 'application/json' };
 
+  /**
+   * 登录/注册成功后的共同收尾:收 cookie、问一次用户。
+   *
+   * 没有 cookie 就不算成功 —— 上游 2xx 也可能是「创建了账号但没给会话」,
+   * 那时必须让用户再登录一次,而不是假装已登录。
+   */
+  const establish = async (response: JsonResponse): Promise<Result<{ cookie: string; user: VibenUser }>> => {
+    const cookie = sessionCookieOf(response.setCookies);
+    if (cookie === undefined) {
+      return { ok: false, code: 'no-session-cookie', status: response.status };
+    }
+    const user = await fetchUser(cookie);
+    if (!user.ok) return user;
+    if (user.value === undefined) {
+      return { ok: false, code: 'no-session-user', status: response.status };
+    }
+    return { ok: true, value: { cookie, user: user.value } };
+  };
+
   /** 读当前登录用户;多处共用,所以先定义再挂进返回对象。 */
   const fetchUser = async (cookie: string): Promise<Result<VibenUser | undefined>> => {
     const response = await call(`${options.baseUrl()}/api/auth/info`, {
@@ -316,16 +341,41 @@ export function createVibenClient(options: {
         const message = asString(asRecord(response.body)?.['error']);
         return { ok: false, code: 'login-failed', status: response.status, ...(message === undefined ? {} : { message }) };
       }
-      const cookie = sessionCookieOf(response.setCookies);
-      if (cookie === undefined) {
-        return { ok: false, code: 'no-session-cookie', status: response.status };
+      return establish(response);
+    },
+
+    async signUp(input) {
+      const base = options.baseUrl();
+      const response = await call(`${base}/api/auth/register`, {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: JSON.stringify({
+          email: input.email,
+          username: input.username,
+          displayName: input.displayName,
+          password: input.password,
+        }),
+      });
+      if (response.error !== undefined) {
+        return { ok: false, code: 'network', status: 0, message: response.error };
       }
-      const user = await fetchUser(cookie);
-      if (!user.ok) return user;
-      if (user.value === undefined) {
-        return { ok: false, code: 'no-session-user', status: response.status };
+      // 上游对「邮箱/用户名被占」和「字段不合法」都回 400,靠错误文案区分。
+      const upstreamError = asString(asRecord(response.body)?.['error']) ?? '';
+      if (response.status === 400) {
+        return {
+          ok: false,
+          code: /already taken/iu.test(upstreamError) ? 'account-taken' : 'invalid-register-input',
+          status: 400,
+          ...(upstreamError === '' ? {} : { message: upstreamError }),
+        };
       }
-      return { ok: true, value: { cookie, user: user.value } };
+      if (response.status === 429) {
+        return { ok: false, code: 'rate-limited', status: 429 };
+      }
+      if (!response.ok) {
+        return { ok: false, code: 'register-failed', status: response.status };
+      }
+      return establish(response);
     },
 
     fetchUser,
