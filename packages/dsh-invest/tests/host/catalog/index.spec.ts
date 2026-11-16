@@ -89,6 +89,28 @@ describe('catalog index', () => {
     }
   });
 
+  it('按 venue 过滤:浏览与搜索都只落在给定源里,total 同步收窄', () => {
+    const index = createCatalogIndex({ file: tempFileSync() });
+    try {
+      index.replaceVenue('binance', BINANCE, 1_000);
+      index.replaceVenue('coinbase', COINBASE, 1_000);
+      const browse = index.search({ q: '', limit: 100, venues: ['coinbase'] });
+      expect(browse.rows.map((row) => row.venue)).toEqual(['coinbase']);
+      expect(browse.total).toBe(1);
+
+      const search = index.search({ q: 'BTC', limit: 100, venues: ['binance'] });
+      expect(search.rows.every((row) => row.venue === 'binance')).toBe(true);
+      expect(search.total).toBe(search.rows.length);
+
+      // 显式空列表 = 一个源都没有(资产类别 tab 没有对应源时直接空页)。
+      expect(index.search({ q: '', limit: 100, venues: [] })).toMatchObject({ rows: [], total: 0 });
+      // 不传 = 全部源。
+      expect(index.search({ q: '', limit: 100 }).total).toBe(4);
+    } finally {
+      index.close();
+    }
+  });
+
   it('搜索也接受 offset:页与页不重叠,翻到没有就回空页', () => {
     const index = createCatalogIndex({ file: tempFileSync() });
     try {

@@ -48,6 +48,18 @@ describe('projectVenue', () => {
     expect(rows[0]).toMatchObject({ ticker: '510050', description: '50ETF', type: 'etf', market: 'etf' });
     expect(rows[0]!.clock).toEqual(m.markets[0]!.clock);
   });
+  it('catalog.caps.names 投到 venue.catalogNames(有湖的源据此判断要不要名字)', () => {
+    const base = sampleManifest();
+    const m = sampleManifest({
+      facets: {
+        ...base.facets,
+        catalog: { caps: { names: true }, list: async () => [{ ticker: '600519', description: '贵州茅台', type: 'stock' }] },
+      },
+    });
+    expect(projectVenue(m)?.catalogNames).toBe(true);
+    expect(projectVenue(sampleManifest())?.catalogNames).toBeUndefined();
+  });
+
   it('分类器来自切面', () => {
     const m = withHistory({ classifyError: () => 'rate-limited' });
     expect(projectVenue(m)!.classifyError!(new Error('429'))).toBe('rate-limited');

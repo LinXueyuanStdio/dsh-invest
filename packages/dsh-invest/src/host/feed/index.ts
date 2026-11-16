@@ -653,6 +653,8 @@ export interface LakeInstrumentRow {
   readonly symbol: string;
   readonly marketType: string;
   readonly status: string;
+  /** 展示名;缺省时用 symbol 当描述(与旧行为一致)。 */
+  readonly name?: string;
   readonly tickSize?: number;
 }
 
@@ -959,11 +961,38 @@ async function fetchBars(
   return { bars, asOf: now() };
 }
 
+/**
+ * 湖的市场类型 → 标的的大类。
+ *
+ * 湖只存代码,不存资产类别;但市场类型本身带着大类。认不出的按合约处理 ——
+ * 旧行为就是「非 spot 一律 futures」,不能因为新增了 stock/etf 就把其它市场改坏。
+ * @param marketType - 湖里的市场类型(`spot` / `stock` / `etf` / `usdm` …)。
+ * @returns `VenueSymbol.type` 的粗粒度值。
+ */
+function lakeSymbolType(marketType: string): string {
+  if (marketType === 'spot') return 'crypto';
+  if (marketType === 'stock') return 'stock';
+  if (marketType === 'etf') return 'etf';
+  return 'futures';
+}
+
 /** 标的列表的缓存条目。 */
 interface SymbolCacheEntry {
   readonly symbols: VenueSymbol[];
   readonly asOf: number;
   readonly expiresAt: number;
+}
+
+/**
+ * 目录里有没有「名字」:至少一行的 description 不是 ticker 本身。
+ *
+ * 湖只存代码,所以有湖的源拿到的目录行可能全是代码;声明了 `catalogNames` 的源
+ * 遇到这种目录要改走 provider 的目录切面(A 股/ETF 的名字只在那里)。
+ * @param symbols - 一组目录行。
+ * @returns 至少一行带可读名称时为 true。
+ */
+function symbolsHaveNames(symbols: readonly VenueSymbol[]): boolean {
+  return symbols.some((one) => one.description !== undefined && one.description !== one.ticker);
 }
 
 /** 复制标的列表:调用方改了返回值也不该污染缓存(与 `cloneBars` 同一个理由)。 */
@@ -1152,11 +1181,21 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
               // 湖存的是编码过的 symbol(ccxt 的 `BTC/USDT` → `BTC%2FUSDT`);解回来
               // 才是行情面的 ticker。Binance 那种裸写法解码后不变。
               ticker: decodeLakeSymbolText(row.symbol),
-              description: decodeLakeSymbolText(row.symbol),
-              type: lakeMap.marketType === 'spot' ? 'crypto' : 'futures',
+              // 湖里带名字就用名字(A 股/ETF 只有代码时列表里认不出是什么);没有时
+              // 退回 ticker —— 加密的 `BTC/USDT` 本身已经是可读写法。
+              description: row.name !== undefined && row.name !== ''
+                ? row.name
+                : decodeLakeSymbolText(row.symbol),
+              type: lakeSymbolType(lakeMap.marketType),
               ...(row.tickSize === undefined ? {} : { mintick: row.tickSize }),
             }));
-          if (symbols.length > 0) {
+          /*
+           * 湖里的目录够用,除非 provider 声明「目录带名字」而这一份全是代码:
+           * 那种情况下落回磁盘/上游(目录切面),别把「只有代码」的列表当成最终结果
+           * 缓存一小时。
+           */
+          const named = venue.catalogNames !== true || symbolsHaveNames(symbols);
+          if (symbols.length > 0 && named) {
             symbolCache.set(key, { symbols: cloneSymbols(symbols), asOf: now(), expiresAt: now() + symbolsTtlMs });
             return { symbols: cloneSymbols(symbols), asOf: now() };
           }

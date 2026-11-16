@@ -68,7 +68,7 @@ function ddl(): string {
      */
     CREATE TABLE IF NOT EXISTS instrument(
       venue TEXT NOT NULL, market_type TEXT NOT NULL, symbol TEXT NOT NULL,
-      instrument_id TEXT NOT NULL, status TEXT NOT NULL,
+      instrument_id TEXT NOT NULL, status TEXT NOT NULL, name TEXT,
       tick_size REAL, step_size REAL, min_qty REAL, min_notional REAL,
       price_precision REAL, quantity_precision REAL, listed_at REAL,
       listings TEXT NOT NULL, adjustments TEXT,
@@ -87,9 +87,15 @@ function ddl(): string {
  * 于是旧索引行会在下一次索引时被重算，不需要清库。
  */
 function ensureColumns(database: DatabaseSync): void {
-  const columns = database.prepare('PRAGMA table_info(series_part)').all() as Row[];
-  if (columns.some((column) => String(column['name']) === 'mtime')) return;
-  database.exec('ALTER TABLE series_part ADD COLUMN mtime INTEGER NOT NULL DEFAULT 0');
+  const seriesColumns = database.prepare('PRAGMA table_info(series_part)').all() as Row[];
+  if (!seriesColumns.some((column) => String(column['name']) === 'mtime')) {
+    database.exec('ALTER TABLE series_part ADD COLUMN mtime INTEGER NOT NULL DEFAULT 0');
+  }
+  // 名录的展示名是后加的:旧库补一列,下一次名录刷新会把它填上。
+  const instrumentColumns = database.prepare('PRAGMA table_info(instrument)').all() as Row[];
+  if (!instrumentColumns.some((column) => String(column['name']) === 'name')) {
+    database.exec('ALTER TABLE instrument ADD COLUMN name TEXT');
+  }
 }
 
 /**
@@ -211,6 +217,7 @@ function rowToInstrument(row: Row): InstrumentFile {
     marketType: String(row['market_type']),
     symbol: String(row['symbol']),
     status: String(row['status']),
+    ...(typeof row['name'] === 'string' && row['name'] !== '' ? { name: row['name'] } : {}),
     ...(maybeNumber(row['tick_size']) === undefined ? {} : { tickSize: maybeNumber(row['tick_size']) }),
     ...(maybeNumber(row['step_size']) === undefined ? {} : { stepSize: maybeNumber(row['step_size']) }),
     ...(maybeNumber(row['min_qty']) === undefined ? {} : { minQty: maybeNumber(row['min_qty']) }),
@@ -502,15 +509,16 @@ export function openLakeCache(options: Options): LakeCache {
     },
     replaceInstruments(instruments: readonly InstrumentFile[], fetchedAt: number): void {
       const statement = db.prepare(`INSERT OR REPLACE INTO instrument(
-        venue, market_type, symbol, instrument_id, status,
+        venue, market_type, symbol, instrument_id, status, name,
         tick_size, step_size, min_qty, min_notional,
         price_precision, quantity_precision, listed_at,
-        listings, adjustments, fetched_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+        listings, adjustments, fetched_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
       db.exec('BEGIN IMMEDIATE');
       try {
         for (const value of instruments) {
           statement.run(
             value.venue, value.marketType, value.symbol, value.instrumentId, value.status,
+            value.name ?? null,
             value.tickSize ?? null, value.stepSize ?? null, value.minQty ?? null, value.minNotional ?? null,
             value.pricePrecision ?? null, value.quantityPrecision ?? null, value.listedAt ?? null,
             JSON.stringify(value.listings),

@@ -217,8 +217,8 @@ interface FetchOptions {
   readonly catalog?: {
     readonly status?: unknown;
     readonly warm?: unknown;
-    /** 第二个参数是请求里的 `offset`(宿主分页游标)。 */
-    readonly search?: (q: string, offset: number) => unknown;
+    /** 第二/三个参数是请求里的 `offset` 与 `venues`(宿主分页游标/源子集)。 */
+    readonly search?: (q: string, offset: number, venues: readonly string[] | undefined) => unknown;
   };
 }
 
@@ -277,10 +277,12 @@ function makeFetch(initial: WatchlistDocument = baseDocument(), options: FetchOp
       const params = new URL(url, 'http://x').searchParams;
       const q = params.get('q') ?? '';
       const offset = Number(params.get('offset') ?? 0);
+      const rawVenues = params.get('venues');
+      const venues = rawVenues === null ? undefined : rawVenues.split(',').filter((one) => one !== '');
       return {
         ok: true,
         status: 200,
-        json: async () => options.catalog!.search?.(q, offset) ?? {
+        json: async () => options.catalog!.search?.(q, offset, venues) ?? {
           ok: true, q, limit: 800, total: 2,
           rows: [
             { venue: 'binance', market: 'spot', ticker: 'BTCUSDT', description: 'BTC / USDT', base: 'BTC', quote: 'USDT' },
@@ -2653,6 +2655,103 @@ describe('批量加入', () => {
     view.unmount();
   });
 
+  it('切换资产类别 tab:服务端按源子集重新分页,名称跟着索引里的 description 走', async () => {
+    const cryptoRow = {
+      venue: 'binance', market: 'spot', ticker: 'BTCUSDT', description: 'BTC / USDT', base: 'BTC', quote: 'USDT',
+    };
+    const stockRow = {
+      venue: 'tencent', market: '', ticker: '600519', description: '贵州茅台', base: '600519', quote: '',
+    };
+    const fake = makeFetch(baseDocument(), {
+      sources: [
+        { id: 'binance', label: { zh: '币安', en: 'Binance' }, assetClass: 'crypto', marketType: 'spot', order: 0, venue: ENUMERABLE },
+        { id: 'tencent', label: { zh: '腾讯', en: 'Tencent' }, assetClass: 'equity', marketType: 'stock', order: 1, venue: ENUMERABLE },
+      ],
+      catalog: {
+        search: (q, offset, venues) => {
+          const scoped = venues === undefined
+            ? [cryptoRow, stockRow]
+            : venues.includes('tencent') ? [stockRow] : venues.length === 0 ? [] : [cryptoRow];
+          return {
+            ok: true, q, limit: 500, total: scoped.length,
+            rows: scoped.slice(offset, offset + 500),
+            warming: { running: false, total: 0, done: 0, failed: 0, pending: 0, active: 0 },
+          };
+        },
+      },
+    });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'batch-add-button'));
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 500); }); });
+    const searches = (): string[] => fake.calls
+      .map((call) => call.url)
+      .filter((url) => url.includes('/dsh-invest/catalog/search'));
+    // 「全部」不发送 venues 过滤。
+    expect(searches()[0]).not.toContain('venues=');
+    expect(document.querySelectorAll('.dsh-invest-watchlist-add-row')).toHaveLength(2);
+
+    // 切到「股票」:请求带 venues=tencent(而不是在已加载的两行里筛)。
+    const stockTab = [...document.querySelectorAll('.dsh-invest-watchlist-add-tab')]
+      .find((one) => (one.textContent ?? '') === DICT_EN['add.tabStocks']);
+    expect(stockTab).toBeDefined();
+    await click(stockTab);
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 500); }); });
+    expect(searches().some((url) => url.includes('venues=tencent'))).toBe(true);
+    const rows = [...document.querySelectorAll('.dsh-invest-watchlist-add-row')];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.textContent).toContain('600519');
+    // 索引行的 description 就是名称:第二行不再只剩代码。
+    expect(rows[0]?.textContent).toContain('贵州茅台');
+
+    // 切到一个没有任何源的类别:发空子集,得到空页(不是把全部源再拉一遍)。
+    const economyTab = [...document.querySelectorAll('.dsh-invest-watchlist-add-tab')]
+      .find((one) => (one.textContent ?? '') === DICT_EN['add.tabEconomy']);
+    await click(economyTab);
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 500); }); });
+    expect(searches().some((url) => url.includes('venues=&') || url.endsWith('venues='))).toBe(true);
+    expect(document.querySelectorAll('.dsh-invest-watchlist-add-row')).toHaveLength(0);
+    view.unmount();
+  });
+
+  it('索引有源失败时:说清是哪个源,并能就地重试', async () => {
+    let failures: Array<{ venue: string; message: string }> = [{ venue: 'zebpay', message: 'HTTP 403' }];
+    const fake = makeFetch(baseDocument(), {
+      catalog: {
+        get warm() {
+          return {
+            running: false, total: 2, done: 1,
+            failed: failures.length, pending: 0, active: 0,
+            failures,
+          };
+        },
+        search: (q) => ({
+          ok: true, q, limit: 500, total: 1,
+          rows: [{ venue: 'binance', market: 'spot', ticker: 'BTCUSDT', description: 'BTC / USDT', base: 'BTC', quote: 'USDT' }],
+          warming: { running: false, total: 2, done: 1, failed: failures.length, pending: 0, active: 0, failures },
+        }),
+      },
+    });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'batch-add-button'));
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 500); }); });
+    const notice = document.querySelector('[data-testid="add-index-failed"]');
+    expect(notice).not.toBeNull();
+    expect(notice?.textContent).toContain('zebpay');
+    expect(notice?.textContent).toContain('1');
+
+    // 点重试:只对失败的那个源再排一次(它们没成功过,不需要 force)。
+    failures = [];
+    await click(document.querySelector('[data-testid="add-index-retry"]'));
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 50); }); });
+    const retryCalls = fake.calls.filter((call) => call.method === 'POST' && call.url.includes('/catalog/warm'));
+    expect(retryCalls.at(-1)?.url).toBe('/dsh-invest/catalog/warm?venues=zebpay');
+    // 成功的那一轮把失败列表清空 → 提示消失。
+    expect(document.querySelector('[data-testid="add-index-failed"]')).toBeNull();
+    view.unmount();
+  });
+
   it('旧宿主不认识 offset:重复页当作到底,不要一直点没有反应的「加载更多」', async () => {
     const rows = [
       { venue: 'binance', market: 'spot', ticker: 'BTCUSDT', description: 'BTC / USDT', base: 'BTC', quote: 'USDT' },
@@ -2713,6 +2812,10 @@ describe('批量加入', () => {
     await click(part(view, 'batch-add-button'));
     await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 500); }); });
     expect(document.body.textContent).toContain('AAA');
+    // 勾上这一行:后台刷新是「合并新行」,不能把用户的选择清掉。
+    const firstCheck = document.querySelector('.dsh-invest-watchlist-add-row input[type="checkbox"]');
+    await click(firstCheck);
+    expect(document.querySelector('[data-testid="batch-submit"]')?.textContent).toContain('1');
 
     // 索引建完了,又长出一个标的:轮询应当自己把列表刷出来。
     catalogRows = [...catalogRows, {
@@ -2722,6 +2825,10 @@ describe('批量加入', () => {
     warming = { running: false, total: 2, done: 2, failed: 0, pending: 0, active: 0 };
     await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 1_500); }); });
     expect(document.body.textContent).toContain('BBB');
+    // 旧行还在、勾选还在:刷新只 diff 新增行,不重建列表。
+    expect(document.body.textContent).toContain('AAA');
+    expect(document.querySelectorAll('.dsh-invest-watchlist-add-row')).toHaveLength(2);
+    expect(document.querySelector('[data-testid="batch-submit"]')?.textContent).toContain('1');
     view.unmount();
   });
 

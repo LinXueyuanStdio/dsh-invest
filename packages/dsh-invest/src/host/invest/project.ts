@@ -277,6 +277,9 @@ export function projectVenue(manifest: VenueManifest): Venue | undefined {
           return page.bars.map(feedBarOf);
         },
       }),
+    ...(catalog !== undefined && catalogEnabled && catalog.caps.names === true
+      ? { catalogNames: true }
+      : {}),
     ...(catalog === undefined || !catalogEnabled
       ? {}
       : {

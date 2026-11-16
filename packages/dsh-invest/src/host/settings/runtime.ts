@@ -206,6 +206,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
             symbol: file.symbol,
             marketType: file.marketType,
             status: file.status,
+            ...(file.name === undefined ? {} : { name: file.name }),
             ...(file.tickSize === undefined ? {} : { tickSize: file.tickSize }),
           }));
         } catch {

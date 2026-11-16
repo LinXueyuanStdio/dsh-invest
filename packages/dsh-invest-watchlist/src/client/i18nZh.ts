@@ -150,6 +150,7 @@ export const DICT_ZH = {
   'add.manualNoGroup': '没有目标分组，请从分组里点 + 打开',
   'add.manualFailed': '加入失败',
   'add.indexing': '索引中 {done}/{total}',
+  'add.indexFailed': '索引有 {n} 个源没成功：{venues}',
   'add.indexingLongTail': '后台补充长尾源…',
   'add.results': '{n} 个结果',
   'add.favourites': '自选',

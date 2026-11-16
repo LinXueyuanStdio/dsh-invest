@@ -198,6 +198,10 @@ describe('tencent facets', () => {
 });
 
 describe('标的目录', () => {
+  it('目录声明 names:行里有中文简称,有湖的源据此不吞掉名字', () => {
+    expect(tencentCatalogFacet().caps).toMatchObject({ names: true });
+  });
+
   it('catalog 用目录端点,把股票折成裸代码并带上中文名', async () => {
     const requests: string[] = [];
     const symbols = await tencentCatalogFacet('https://catalog.test').list('stock', {

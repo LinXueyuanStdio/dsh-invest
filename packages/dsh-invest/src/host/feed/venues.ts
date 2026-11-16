@@ -128,6 +128,12 @@ export interface Venue {
   readonly caps?: VenueCaps;
   /** manifest 声明的市场键（多市场 venue 靠它做选择/展示）；旧注册项没有。 */
   readonly markets?: readonly MarketKey[];
+  /**
+   * 目录切面会给出展示名（不只 ticker）。
+   *
+   * 有湖的源默认先读湖；湖只存代码，声明了它的源在湖没有名字时改走目录切面。
+   */
+  readonly catalogNames?: boolean;
   /** 未限定市场时的默认市场（`BINANCE:BTCUSDT` 这类旧 instrument 用）。 */
   readonly defaultMarket?: MarketKey;
   /** venue id,也是路由里的 `:venue`。 */

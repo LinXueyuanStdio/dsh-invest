@@ -19,6 +19,12 @@ export const CATALOG_WARM_CONCURRENCY = 4;
 /** 目录索引多久算新鲜;与磁盘目录缓存同一天。 */
 export const CATALOG_WARM_TTL_MS = 24 * 60 * 60 * 1000;
 
+/** 一个失败过的 venue(最近一次原因)。 */
+export interface CatalogWarmFailure {
+  readonly venue: string;
+  readonly message: string;
+}
+
 /** 预热状态。 */
 export interface CatalogWarmStatus {
   /** 是否还有任务在跑。 */
@@ -34,6 +40,13 @@ export interface CatalogWarmStatus {
   readonly startedAt?: number;
   readonly finishedAt?: number;
   readonly lastError?: string;
+  /**
+   * 记录过失败的 venue 与最近一次原因;同一个 venue 成功一次就移出。
+   *
+   * 只有计数时,界面只能报「3 个源失败」而说不出是哪 3 个,用户也就没法重试。
+   * 可选是为了兼容旧调用方构造的状态对象。
+   */
+  readonly failures?: readonly CatalogWarmFailure[];
 }
 
 /** 预热面。 */
@@ -83,6 +96,8 @@ export function createCatalogWarmer(options: CatalogWarmerOptions): CatalogWarme
   let startedAt: number | undefined;
   let finishedAt: number | undefined;
   let lastError: string | undefined;
+  /** venue → 最近一次失败原因;成功一次就删掉。 */
+  const failures = new Map<string, string>();
 
   /** 当前状态。 */
   const status = (): CatalogWarmStatus => ({
@@ -95,6 +110,9 @@ export function createCatalogWarmer(options: CatalogWarmerOptions): CatalogWarme
     ...(startedAt === undefined ? {} : { startedAt }),
     ...(finishedAt === undefined ? {} : { finishedAt }),
     ...(lastError === undefined ? {} : { lastError }),
+    failures: [...failures.entries()]
+      .map(([venue, message]) => ({ venue, message }))
+      .sort((a, b) => a.venue.localeCompare(b.venue)),
   });
 
   /** 没有剩余工作时收尾。 */
@@ -114,9 +132,11 @@ export function createCatalogWarmer(options: CatalogWarmerOptions): CatalogWarme
         throw new Error('目录索引不可写');
       }
       done += 1;
+      failures.delete(venue);
     } catch (error) {
       failed += 1;
       lastError = `${venue}: ${messageOf(error)}`;
+      failures.set(venue, messageOf(error));
       warn(`[dsh-invest] 目录预热失败 ${venue}:${messageOf(error)}`);
     } finally {
       inflight.delete(venue);

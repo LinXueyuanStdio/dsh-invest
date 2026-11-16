@@ -2,7 +2,7 @@
  * `/dsh-invest/catalog/*`:标的目录索引的 HTTP 面。
  *
  * 三条:
- *  - `GET  /catalog/search?q=&limit=&offset=` 一次查询(索引为空时回 503);
+ *  - `GET  /catalog/search?q=&limit=&offset=&venues=` 一次查询(索引为空时回 503);
  *  - `GET  /catalog/status`                    索引行数/venue 数与预热进度;
  *  - `POST /catalog/warm?venues=a,b&force=1`   按需启动预热,立即返回 202。
  *
@@ -43,6 +43,9 @@ export interface CatalogRouteDeps {
 
 /** 一次预热最多接受的 venue 数。 */
 export const CATALOG_WARM_MAX_VENUES = 128;
+
+/** 一次搜索最多接受的 venue 过滤项(资产类别 tab 的源子集)。 */
+export const CATALOG_SEARCH_VENUES_MAX = 128;
 
 /** venue id 的形状;与核心 `venueId` 一致(小写、最多 32 字符)。 */
 const VENUE_ID = /^[a-z][a-z0-9_-]{0,31}$/;
@@ -103,7 +106,30 @@ export async function handleCatalogRoute(
     const offset = rawOffset === undefined
       ? 0
       : Math.min(CATALOG_SEARCH_OFFSET_MAX, Math.max(0, Number.isFinite(rawOffset) ? Math.trunc(rawOffset) : 0));
-    const result = deps.index.search({ q: url.searchParams.get('q') ?? '', limit, offset });
+    /*
+     * `venues` 缺席 = 全部;显式给空串 = 一个源都没有(资产类别 tab 没有对应源时
+     * 直接回空页,而不是悄悄回全量)。和 warm 一样逐项校验 id 形状。
+     */
+    const rawVenues = url.searchParams.get('venues');
+    let venues: readonly string[] | undefined;
+    if (rawVenues !== null) {
+      const list = rawVenues.split(',').map((one) => one.trim()).filter((one) => one !== '');
+      if (list.length > CATALOG_SEARCH_VENUES_MAX) {
+        sendJson(res, 400, { code: 'bad-args', message: `venues 一次最多 ${CATALOG_SEARCH_VENUES_MAX} 个。` });
+        return true;
+      }
+      if (list.some((venue) => !VENUE_ID.test(venue))) {
+        sendJson(res, 400, { code: 'bad-args', message: 'venues 里有不合法的 venue id。' });
+        return true;
+      }
+      venues = list;
+    }
+    const result = deps.index.search({
+      q: url.searchParams.get('q') ?? '',
+      limit,
+      offset,
+      ...(venues === undefined ? {} : { venues }),
+    });
     sendJson(res, 200, { ok: true, ...result, warming: deps.warmer.status() });
     return true;
   }

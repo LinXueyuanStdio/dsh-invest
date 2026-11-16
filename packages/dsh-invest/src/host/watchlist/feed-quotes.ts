@@ -151,6 +151,9 @@ function hintsFor(scope: WatchlistScope): { cwd: string } {
   return { cwd: scope.kind === 'global' ? homedir() : scope.workspace };
 }
 
+/** 行情名的查询上限:超过就先显示 ticker(目录读取在后台继续)。 */
+const NAME_LOOKUP_TIMEOUT_MS = 1_500;
+
 /** 一次可选读取的结果:调用方决定失败是致命还是降级。 */
 type BarRead =
   | { readonly ok: true; readonly bars: readonly FeedBar[] }
@@ -186,6 +189,44 @@ async function readBars(
 }
 
 /**
+ * 标的显示名:优先用源的目录/湖里的 description,取不到退回 ticker。
+ *
+ * `symbolInfo` 在宿主自己的目录缓存里查(内存 1 小时 / 磁盘 24 小时),不额外打
+ * 上游;没有这个能力或查不到时不能挡住报价 —— 名字只是显示层。
+ * @param feed - 宿主行情缓存。
+ * @param parsed - venue/ticker。
+ * @returns 可读名称,或 undefined。
+ */
+async function displayNameOf(feed: HostFeed, parsed: ParsedInstrument): Promise<string | undefined> {
+  if (feed.symbolInfo === undefined) return undefined;
+  const lookup = (async (): Promise<string | undefined> => {
+    try {
+      const info = await feed.symbolInfo!(parsed.venue, parsed.ticker);
+      const description = info.description?.trim();
+      if (description === undefined || description === '' || description === parsed.ticker) return undefined;
+      return description;
+    } catch {
+      return undefined;
+    }
+  })();
+  /*
+   * 名字是显示层的锦上添花,不能拖住整个报价:冷启动时取目录可能是几十次上游
+   * 往返(腾讯 A 股 28 页)。超时就先显示 ticker —— 那次读取仍在后台跑完并落缓存,
+   * 下一轮刷新自然就有名字了。
+   */
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), NAME_LOOKUP_TIMEOUT_MS);
+    timer.unref?.();
+  });
+  try {
+    return await Promise.race([lookup, timeout]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+/**
  * 读一只票的真实行情。
  *
  * 日线是**必需**的:没有上一根日线就没有前收,涨跌幅也就无从谈起 —— 那种情况下
@@ -211,12 +252,13 @@ async function quoteOf(
    * 30 天 + `DAILY_LIMIT` 见文件头的常量注释。
    */
   const today = Math.floor(fetchedAt / DAY) * DAY;
-  const [minuteRead, dailyRead] = await Promise.all([
+  const [minuteRead, dailyRead, displayName] = await Promise.all([
     readBars(feed, parsed, MINUTE, SPARK_BARS, '分钟线', warn, undefined, MINUTE_TTL_MS),
     readBars(feed, parsed, DAILY, DAILY_LIMIT, '日线', warn, {
       from: today - DAILY_LOOKBACK_DAYS * DAY,
       to: today + DAY,
     }, DAILY_TTL_MS),
+    displayNameOf(feed, parsed),
   ]);
   if (!dailyRead.ok) throw new Error(dailyRead.message);
   const dailyBars = dailyRead.bars;
@@ -258,7 +300,8 @@ async function quoteOf(
   return {
     instrumentId: requested as never,
     code: parsed.ticker,
-    name: parsed.ticker,
+    // 上游只回 ticker 的源(腾讯 A 股等)靠这里补名字;目录里没有名字时保持旧行为。
+    name: displayName ?? parsed.ticker,
     market: parsed.venue.toUpperCase(),
     price,
     prevClose,

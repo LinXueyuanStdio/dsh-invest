@@ -72,6 +72,11 @@ export interface CatalogWarmInfo {
   readonly startedAt?: number;
   readonly finishedAt?: number;
   readonly lastError?: string;
+  /** 记录过失败的源与最近一次原因;旧宿主不返回这个字段。 */
+  readonly failures?: readonly {
+    readonly venue: string;
+    readonly message: string;
+  }[];
 }
 
 /** 目录索引状态。 */
@@ -180,8 +185,14 @@ export interface WatchlistApi {
    * @param q - 搜索词;空串表示浏览全部标的。
    * @param limit - 最多几行。
    * @param offset - 跳过多少行(默认 0)。
+   * @param venues - 只在这些源里搜(资产类别 tab);`undefined` = 全部。
    */
-  catalogSearch(q: string, limit?: number, offset?: number): Promise<CatalogSearchResult>;
+  catalogSearch(
+    q: string,
+    limit?: number,
+    offset?: number,
+    venues?: readonly string[],
+  ): Promise<CatalogSearchResult>;
   /** 目录索引状态与预热进度。 */
   catalogStatus(): Promise<CatalogStatusResult>;
   /** 按需预热一批 venue(立即返回,后台写索引)。 */
@@ -302,10 +313,12 @@ export function createWatchlistApi(options: WatchlistApiOptions): WatchlistApi {
       });
     },
 
-    async catalogSearch(q, limit, offset) {
+    async catalogSearch(q, limit, offset, venues) {
       const params = new URLSearchParams({ q });
       if (limit !== undefined) params.set('limit', String(limit));
       if (offset !== undefined && offset > 0) params.set('offset', String(offset));
+      // 显式空列表要发 `venues=`(空集),不能因为 join 成空串就当成「不传」。
+      if (venues !== undefined) params.set('venues', venues.join(','));
       const response = await send(`/dsh-invest/catalog/search?${params.toString()}`, {
         headers: headersOf({ accept: 'application/json' }),
       });

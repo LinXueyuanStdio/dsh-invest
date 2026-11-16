@@ -106,6 +106,46 @@ describe('catalog routes', () => {
     expect(clamped.search).toHaveBeenCalledWith(expect.objectContaining({ offset: 0 }));
   });
 
+  it('GET /catalog/search:venues 透传;缺席是全部,空串是空集,坏 id 被拒', async () => {
+    const scoped = deps();
+    await handleCatalogRoute(
+      { url: 'http://localhost/catalog/search?q=BTC&venues=binance,coinbase', method: 'GET' },
+      response(),
+      '/catalog/search',
+      scoped.deps,
+    );
+    expect(scoped.search).toHaveBeenCalledWith(expect.objectContaining({ venues: ['binance', 'coinbase'] }));
+
+    const all = deps();
+    await handleCatalogRoute(
+      { url: 'http://localhost/catalog/search?q=BTC', method: 'GET' },
+      response(),
+      '/catalog/search',
+      all.deps,
+    );
+    expect(all.search).toHaveBeenCalledWith(expect.not.objectContaining({ venues: expect.anything() }));
+
+    const none = deps();
+    await handleCatalogRoute(
+      { url: 'http://localhost/catalog/search?q=BTC&venues=', method: 'GET' },
+      response(),
+      '/catalog/search',
+      none.deps,
+    );
+    expect(none.search).toHaveBeenCalledWith(expect.objectContaining({ venues: [] }));
+
+    const bad = deps();
+    const res = response();
+    await handleCatalogRoute(
+      { url: 'http://localhost/catalog/search?q=BTC&venues=binance,../etc', method: 'GET' },
+      res,
+      '/catalog/search',
+      bad.deps,
+    );
+    expect(res.statusCode).toBe(400);
+    expect(bad.search).not.toHaveBeenCalled();
+  });
+
   it('GET /catalog/status:返回索引与预热状态', async () => {
     const { res } = await call('/catalog/status');
     expect(res.statusCode).toBe(200);

@@ -15,6 +15,16 @@ import { openWatchlist, resetWatchlist } from './helpers.ts';
 /** 假目录的总行数；两页（500 + 200）刚好够翻一次页。 */
 const ROWS = 700;
 
+/** 「股票」tab 的源子集返回的行（带中文简称，验证名称不是代码）。 */
+const STOCK_ROWS = Array.from({ length: 60 }, (_, index) => ({
+  venue: 'tencent',
+  market: '',
+  ticker: String(600000 + index),
+  description: index === 0 ? '浦发银行' : `股票${index}`,
+  base: String(600000 + index),
+  quote: '',
+}));
+
 interface MockRow {
   readonly venue: string;
   readonly market: string;
@@ -89,12 +99,15 @@ async function mockCatalog(page: Page): Promise<MockCatalog> {
       state.searches.push(request.url());
       const offset = Number(url.searchParams.get('offset') ?? 0);
       const q = url.searchParams.get('q') ?? '';
+      // 资产类别 tab 现在把源子集下发到宿主：股票 tab 只回 tencent 的行。
+      const venues = url.searchParams.get('venues');
+      const scoped = venues !== null && venues.split(',').includes('tencent') ? STOCK_ROWS : state.rows;
       await json({
         ok: true,
         q,
         limit: 500,
-        total: state.rows.length,
-        rows: state.rows.slice(offset, offset + 500),
+        total: scoped.length,
+        rows: scoped.slice(offset, offset + 500),
         warming: state.warming,
       });
       return;
@@ -160,6 +173,13 @@ test.describe('US-17 加标的弹窗的分页与索引刷新', () => {
     await list.evaluate((element) => { element.scrollTop = 0; });
     await page.waitForTimeout(150);
     await page.screenshot({ path: testInfo.outputPath('us17-index-refreshed.png') });
+
+    // 切到「股票」:筛选下推到宿主(venues=tencent)，不是只在已加载的行里筛。
+    await dialog.getByRole('button', { name: /^Stocks$/ }).click();
+    await expect(dialog.locator('.dsh-invest-watchlist-add-row').filter({ hasText: '浦发银行' }))
+      .toBeVisible({ timeout: 20_000 });
+    expect(catalog.searches.some((one) => one.includes('venues=') && one.includes('tencent'))).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('us17-stocks-tab.png') });
   });
 });
 

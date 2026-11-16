@@ -1041,6 +1041,37 @@ describe('标的目录先读湖', () => {
     expect(calls).toHaveLength(0);
   });
 
+  it('目录切面带名字的源:湖里全是代码时改走目录切面,不缓存残缺列表', async () => {
+    const calls: string[] = [];
+    const namedVenue: Venue = {
+      ...TEST_VENUE,
+      catalogNames: true,
+      lake: { venue: 'tencent', marketType: 'stock', ticker: (ticker) => ticker, timeframe: () => undefined },
+    };
+    const feed = createHostFeed({
+      fetchJson: async (url) => { calls.push(url); return { status: 200, body: INFO }; },
+      venues: [namedVenue],
+      lakeIndex: async ({ marketType }) => [
+        { symbol: 'BTCUSDT', marketType, status: 'TRADING' },
+        { symbol: 'ETHUSDT', marketType, status: 'TRADING' },
+      ],
+    });
+    const result = await feed.symbols('binance');
+    // 上游目录行自带 description(INFO 里是 `BTC / USDT`)。
+    expect(result.symbols[0]).toMatchObject({ ticker: 'BTCUSDT', description: 'BTC / USDT' });
+    expect(calls).toHaveLength(1);
+
+    // 湖里一旦带上名字,就不用再打上游。
+    const named = createHostFeed({
+      fetchJson: async () => { throw new Error('不该打上游'); },
+      venues: [namedVenue],
+      lakeIndex: async ({ marketType }) => [
+        { symbol: 'BTCUSDT', marketType, status: 'TRADING', name: '比特币' },
+      ],
+    });
+    expect((await named.symbols('binance')).symbols[0]?.description).toBe('比特币');
+  });
+
   it('湖里没有(或读失败)时落回磁盘/上游', async () => {
     const calls: string[] = [];
     const feed = createHostFeed({
@@ -1050,6 +1081,27 @@ describe('标的目录先读湖', () => {
     });
     expect((await feed.symbols('binance')).symbols).toHaveLength(2);
     expect(calls).toHaveLength(1);
+  });
+
+  it('湖里带名字就用名字,类型来自湖的市场类型(A 股不是 futures)', async () => {
+    const stockVenue: Venue = {
+      ...TEST_VENUE,
+      lake: { venue: 'tencent', marketType: 'stock', ticker: (ticker) => ticker, timeframe: () => undefined },
+    };
+    const feed = createHostFeed({
+      fetchJson: async () => { throw new Error('不该打上游'); },
+      venues: [stockVenue],
+      lakeIndex: async ({ marketType }) => [
+        { symbol: '600519', marketType, status: 'TRADING', name: '贵州茅台', tickSize: 0.01 },
+        { symbol: '000001', marketType, status: 'TRADING' },
+      ],
+    });
+    const result = await feed.symbols('binance');
+    expect(result.symbols[0]).toMatchObject({
+      ticker: '600519', description: '贵州茅台', type: 'stock', mintick: 0.01,
+    });
+    // 没有名字的旧行退回代码;类型仍是 stock,而不是旧的「非 spot 一律 futures」。
+    expect(result.symbols[1]).toMatchObject({ ticker: '000001', description: '000001', type: 'stock' });
   });
 
   it('目录行里编码过的 symbol 会被解回 ticker', async () => {

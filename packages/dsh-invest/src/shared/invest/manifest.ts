@@ -103,6 +103,13 @@ export interface EgressPort {
 export interface CatalogCaps {
   /** 支持的市场；缺省 = manifest 声明的全部市场。 */
   readonly markets?: readonly MarketKey[];
+  /**
+   * 目录行带展示名(`description` 不只是 ticker)。
+   *
+   * 有行情湖的源默认先读湖(本地、与 K 线同源);湖只存代码。声明了 `names` 的源
+   * 在湖没有名字时改走目录切面,否则 A 股/ETF 的选标的列表里只剩代码。
+   */
+  readonly names?: boolean;
 }
 
 /** 历史 K 线的能力。 */
@@ -346,7 +353,7 @@ export interface VenueManifest {
   readonly requiresApiKey?: boolean;
   /** 展示/筛股用；与 `markets[].family` 不是同一个轴。 */
   readonly assetClass?: 'crypto' | 'equity' | 'etf' | 'fund' | 'index' | 'bond'
-    | 'convertible' | 'future' | 'option' | 'fx' | 'macro';
+    | 'convertible' | 'future' | 'option' | 'fx' | 'macro' | 'prediction';
   readonly marketType?: 'spot' | 'perp' | 'future' | 'option' | 'stock' | 'fx';
   readonly order?: number;
   readonly dynamicScreen?: boolean;
