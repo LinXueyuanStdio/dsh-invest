@@ -207,8 +207,125 @@ describe('写动作', () => {
   });
 });
 
+describe('watchlist.pin / group.*', () => {
+  it('pin:校验参数并提交 pin', async () => {
+    const { service, commits } = fakeService();
+    const action = actionOf(createWatchlistActions(service), 'watchlist.pin');
+    await expect(action.run({ baseRevision: 0, itemIds: [], pinned: true })).rejects.toMatchObject({ code: 'bad-args' });
+    await expect(action.run({ baseRevision: 0, itemIds: ['i-0'], pinned: 'yes' })).rejects.toMatchObject({ code: 'bad-args' });
+    await action.run({ baseRevision: 2, itemIds: ['i-0'], pinned: true });
+    expect(commits[0]?.ops[0]).toMatchObject({ kind: 'pin', itemIds: ['i-0'], pinned: true });
+  });
+
+  it('group.add:追加一个顶层分组,返回 id;同名被拒', async () => {
+    const { service, commits } = fakeService();
+    const action = actionOf(createWatchlistActions(service), 'watchlist.group.add');
+    await expect(action.run({ baseRevision: 0, name: '  ' })).rejects.toMatchObject({ code: 'bad-args' });
+    await expect(action.run({ baseRevision: 0 })).rejects.toMatchObject({ code: 'bad-args' });
+    const result = await action.run({ baseRevision: 3, name: '  存储芯片  ' }) as { revision: number; group: { id: string; name: string } };
+    expect(result.revision).toBe(4);
+    expect(result.group.name).toBe('存储芯片');
+    const patch = commits[0]?.ops[0] as { kind: string; patch: { groups: Array<{ id: string; name: string; parentId: null }> } };
+    expect(patch.kind).toBe('patch');
+    expect(patch.patch.groups.map((one) => one.name)).toEqual(['自选', '存储芯片']);
+    expect(patch.patch.groups[1]).toMatchObject({ id: result.group.id, parentId: null, order: 1 });
+    // 同名第二次:业务拒绝,不再提交
+    await expect(action.run({ baseRevision: 3, name: '自选' }))
+      .resolves.toMatchObject({ ok: false, code: 'duplicate-group' });
+    expect(commits).toHaveLength(1);
+  });
+
+  it('group.rename:改名;重名/找不到是业务拒绝', async () => {
+    const document: WatchlistDocument = {
+      ...documentOf(),
+      groups: [
+        { id: 'g', name: '自选', parentId: null, order: 0 },
+        { id: 'g2', name: '旧名', parentId: null, order: 1 },
+      ],
+    };
+    const { service, commits } = fakeService(document);
+    const action = actionOf(createWatchlistActions(service), 'watchlist.group.rename');
+    await expect(action.run({ baseRevision: 3, groupId: 'g2', name: '自选' }))
+      .resolves.toMatchObject({ ok: false, code: 'duplicate-group' });
+    await expect(action.run({ baseRevision: 3, groupId: 'nope', name: 'x' }))
+      .resolves.toMatchObject({ ok: false, code: 'missing-group' });
+    await action.run({ baseRevision: 3, groupId: 'g2', name: '存储芯片' });
+    const patch = commits[0]?.ops[0] as { kind: string; patch: { groups: Array<{ id: string; name: string }> } };
+    expect(patch.patch.groups.map((one) => one.name)).toEqual(['自选', '存储芯片']);
+  });
+
+  it('group.remove:默认分组/子分组/有成员未表态都拒绝', async () => {
+    const document: WatchlistDocument = {
+      ...documentOf(2),
+      groups: [
+        { id: 'g-default', name: '自选', parentId: null, order: 0 },
+        { id: 'g', name: '存储芯片', parentId: null, order: 1 },
+        { id: 'g-child', name: '子组', parentId: 'g', order: 0 },
+      ],
+    };
+    const { service } = fakeService(document);
+    const action = actionOf(createWatchlistActions(service), 'watchlist.group.remove');
+    await expect(action.run({ baseRevision: 3, groupId: 'g-default' }))
+      .resolves.toMatchObject({ ok: false, code: 'default-group' });
+    await expect(action.run({ baseRevision: 3, groupId: 'g' }))
+      .resolves.toMatchObject({ ok: false, code: 'group-has-children' });
+  });
+
+  it('group.remove:有成员时 moveItemsTo 先移再删,deleteItems 才连带删', async () => {
+    const document: WatchlistDocument = {
+      ...documentOf(2),
+      groups: [
+        { id: 'g', name: '存储芯片', parentId: null, order: 0 },
+        { id: 'g2', name: '芯片', parentId: null, order: 1 },
+      ],
+    };
+    const { service, commits } = fakeService(document);
+    const action = actionOf(createWatchlistActions(service), 'watchlist.group.remove');
+    await expect(action.run({ baseRevision: 3, groupId: 'g' }))
+      .resolves.toMatchObject({ ok: false, code: 'group-not-empty' });
+    await expect(action.run({ baseRevision: 3, groupId: 'g', moveItemsTo: 'g', deleteItems: true }))
+      .rejects.toMatchObject({ code: 'bad-args' });
+
+    await action.run({ baseRevision: 3, groupId: 'g', moveItemsTo: 'g2' });
+    expect(commits[0]?.ops[0]).toMatchObject({ kind: 'move', groupId: 'g2', itemIds: ['i-0', 'i-1'] });
+    expect(commits[0]?.ops[1]).toMatchObject({ kind: 'patch' });
+    expect((commits[0]?.ops[1] as { patch: { groups: unknown[] } }).patch.groups).toEqual([
+      { id: 'g2', name: '芯片', parentId: null, order: 1 },
+    ]);
+
+    await action.run({ baseRevision: 4, groupId: 'g', deleteItems: true });
+    expect(commits[1]?.ops[0]).toMatchObject({ kind: 'remove', itemIds: ['i-0', 'i-1'] });
+  });
+
+  it('add:market 是规范市场键,写入口就拒绝拼错的键', async () => {
+    const { service, commits } = fakeService();
+    const action = actionOf(
+      createWatchlistActions(service, { marketsOf: (venue) => venue === 'tencent' ? ['stock'] : undefined }),
+      'watchlist.add',
+    );
+    await expect(action.run({
+      baseRevision: 3,
+      items: [{ instrumentId: 'tencent:603986', provider: 'tencent', market: 'TENCENT', groupId: 'g' }],
+    })).rejects.toMatchObject({ code: 'bad-args' });
+    await expect(action.run({
+      baseRevision: 3,
+      items: [{ instrumentId: 'tencent:603986', provider: 'tencent', market: 'TENCENT', groupId: 'g' }],
+    })).rejects.toThrow(/市场键.*stock/);
+    expect(commits).toHaveLength(0);
+    // 规范键通过;查不到 venue 的源放行(校验不能变成假失败)。
+    await action.run({
+      baseRevision: 3,
+      items: [
+        { instrumentId: 'tencent:603986', provider: 'tencent', market: 'stock', groupId: 'g' },
+        { instrumentId: 'unknown:1', provider: 'unknown', market: 'whatever', groupId: 'g' },
+      ],
+    });
+    expect(commits).toHaveLength(1);
+  });
+});
+
 describe('注册与形状再证', () => {
-  it('注册四条动作;disposer 幂等', () => {
+  it('注册八条动作;disposer 幂等', () => {
     const { service } = fakeService();
     const registered: InvestAction[] = [];
     const disposes: Array<() => void> = [];
@@ -222,6 +339,7 @@ describe('注册与形状再证', () => {
     } as never, service);
     expect(registered.map((action) => action.name)).toEqual([
       'watchlist.list', 'watchlist.add', 'watchlist.remove', 'watchlist.move',
+      'watchlist.pin', 'watchlist.group.add', 'watchlist.group.rename', 'watchlist.group.remove',
     ]);
     expect(registered.every((action) => action.side === 'host')).toBe(true);
     expect(registered[0]?.idempotency).toBe('pure');

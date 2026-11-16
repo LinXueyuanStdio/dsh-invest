@@ -1,9 +1,10 @@
 /**
  * 宿主动作:让模型能读/改自选,但**不把整份 10,000 行文档塞进上下文**。
  *
- * 四条动作(`watchlist.list` / `.add` / `.remove` / `.move`)注册进核心的
+ * 八条动作(`watchlist.list` / `.add` / `.remove` / `.move` / `.pin` /
+ * `watchlist.group.add` / `.rename` / `.remove`)注册进核心的
  * `investActions` 注册表,而不是各注册一个工具:agent 侧只该看到唯一的
- * `invest_action`,能力靠 `list_actions` 在运行期发现。四个独立工具会让工具清单
+ * `invest_action`,能力靠 `list_actions` 在运行期发现。一串独立工具会让工具清单
  * 多出同域条目,而模型每加一条能力就要重新学一遍工具。
  *
  * ## 失败分两种
@@ -32,6 +33,7 @@ import type { ActionRegistry, ActionRunContext, InvestAction } from 'dsh-invest'
 import type {
   WatchlistAddition,
   WatchlistDocument,
+  WatchlistGroup,
   WatchlistHostService,
   WatchlistItem,
   WatchlistOp,
@@ -41,6 +43,28 @@ import type {
 /** 一页的默认/最大条数。 */
 export const LIST_LIMIT_DEFAULT = 100;
 export const LIST_LIMIT_MAX = 500;
+
+/**
+ * 默认分组的稳定 id(核心 `DEFAULT_GROUP_ID`)。
+ *
+ * 界面把它当「全部/默认组」的回落;删掉它会让没有选中分组的视图失去锚点,
+ * 所以 `watchlist.group.remove` 拒绝删它。
+ */
+const DEFAULT_GROUP_ID = 'g-default';
+
+/**
+ * 写入口的 venue 市场键查询。
+ *
+ * `market` 是加入时记下的规范市场键(`stock` / `spot` / `linear-usdt`)。取数端
+ * 把它拼成 `venue:market:ticker` 的身份;写错一个段,这条自选会在**取行情时**
+ * 才炸成一句「没有覆盖 ... 的 venue」。所以能查到时在写入口就拒绝。
+ *
+ * 查不到 venue(插件没装/旧注册项没有市场轴)一律放行:校验不能把合法的写入
+ * 变成装不上 provider 时的假失败。
+ */
+export interface WatchlistActionOptions {
+  readonly marketsOf?: (venue: string) => readonly string[] | undefined;
+}
 
 /** 本模块会主动抛的失败码(封闭集合里的子集)。 */
 type CodedFailure = 'bad-args' | 'not-implemented' | 'stale-revision';
@@ -106,6 +130,63 @@ function integerOf(value: unknown): number | undefined {
 function stringsOf(value: unknown): string[] | undefined {
   if (!Array.isArray(value) || value.some((one) => typeof one !== 'string')) return undefined;
   return value as string[];
+}
+
+/** 取 `instrumentId` 的 venue 段(小写,去掉 `.host`);没有冒号时返回空串。 */
+function venueOfInstrument(instrumentId: string): string {
+  const colon = instrumentId.indexOf(':');
+  if (colon <= 0) return '';
+  return instrumentId.slice(0, colon).trim().toLowerCase().replace(/\.host$/, '');
+}
+
+/**
+ * 按 venue 声明的市场键校验条目。返回第一条不合法的说明,全部合法返回 undefined。
+ *
+ * 只在能查到 venue 且它声明了市场时才判:provider 缺失时回落到 instrumentId 的
+ * venue 段,与取数端选 venue 的顺序一致。
+ * @param additions - 待写入的条目。
+ * @param marketsOf - venue → 已声明的市场键。
+ * @returns 错误说明或 undefined。
+ */
+function marketProblemOf(
+  additions: readonly WatchlistAddition[],
+  marketsOf: (venue: string) => readonly string[] | undefined,
+): string | undefined {
+  for (const addition of additions) {
+    const market = addition.market?.trim();
+    if (market === undefined || market === '') continue;
+    const venue = (addition.provider?.trim() || venueOfInstrument(String(addition.instrumentId))).toLowerCase();
+    if (venue === '') continue;
+    const markets = marketsOf(venue);
+    if (markets === undefined || markets.length === 0) continue;
+    if (!markets.some((key) => key.toLowerCase() === market.toLowerCase())) {
+      return `条目 '${String(addition.instrumentId)}' 的 market '${market}' 不是 ${venue} 的市场键(可用:${markets.join(' / ')})`;
+    }
+  }
+  return undefined;
+}
+
+/** 一个新的分组 id;与客户端 `createGroup` 同一种形状,并保证文档内不重。 */
+function newGroupId(groups: readonly WatchlistGroup[]): string {
+  let id = '';
+  do {
+    id = `g-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  } while (groups.some((group) => group.id === id));
+  return id;
+}
+
+/** 读一次文档并把失败折成动作结果(与 `watchlist.list` 同一套分档)。 */
+async function readForWrite(
+  service: WatchlistHostService,
+  scope: WatchlistScope,
+): Promise<
+  | { readonly ok: true; readonly document: WatchlistDocument }
+  | { readonly ok: false; readonly value: BusinessFailure }
+> {
+  const read = await service.get(scope);
+  if (read.ok) return { ok: true, document: read.document };
+  if (read.code === 'not-implemented') throw codedError('not-implemented', read.message);
+  return { ok: false, value: rejected(read.code, read.message) };
 }
 
 /**
@@ -218,11 +299,15 @@ function additionsOf(value: unknown): WatchlistAddition[] | undefined {
 }
 
 /**
- * 造四条宿主动作。
+ * 造宿主动作。
  * @param service - host 自选服务。
+ * @param options - 写入口的市场键校验(查不到 venue 时放行)。
  * @returns 动作定义。
  */
-export function createWatchlistActions(service: WatchlistHostService): InvestAction[] {
+export function createWatchlistActions(
+  service: WatchlistHostService,
+  options: WatchlistActionOptions = {},
+): InvestAction[] {
   const list: InvestAction = {
     name: 'watchlist.list',
     side: 'host',
@@ -296,6 +381,11 @@ export function createWatchlistActions(service: WatchlistHostService): InvestAct
       const additions = additionsOf(input['items']);
       if (additions === undefined || additions.length === 0) {
         throw codedError('bad-args', 'items 必须是非空数组,每项含 instrumentId 与 groupId');
+      }
+      const marketsOf = options.marketsOf;
+      if (marketsOf !== undefined) {
+        const problem = marketProblemOf(additions, marketsOf);
+        if (problem !== undefined) throw codedError('bad-args', problem);
       }
       const ops: WatchlistOp[] = [{ kind: 'add', items: additions }];
       return commitResult(await service.commit(scopeOfContext(context), ops, baseRevision));
@@ -374,7 +464,211 @@ export function createWatchlistActions(service: WatchlistHostService): InvestAct
     },
   };
 
-  return [list, add, remove, move];
+
+  const pin: InvestAction = {
+    name: 'watchlist.pin',
+    side: 'host',
+    title: '置顶/取消置顶 membership',
+    args: {
+      type: 'object',
+      required: ['itemIds', 'pinned', 'baseRevision'],
+      properties: {
+        baseRevision: { type: 'integer', minimum: 0 },
+        itemIds: { type: 'array', minItems: 1, items: { type: 'string' } },
+        pinned: { type: 'boolean', description: 'true 置顶 / false 取消' },
+      },
+    },
+    idempotency: 'mutable',
+    timeoutMs: 15_000,
+    async run(args, context) {
+      const input = recordOf(args);
+      if (input === undefined) throw codedError('bad-args', '参数必须是对象');
+      const baseRevision = integerOf(input['baseRevision']);
+      if (baseRevision === undefined) throw codedError('bad-args', 'baseRevision 必须是非负整数');
+      const itemIds = stringsOf(input['itemIds']);
+      if (itemIds === undefined || itemIds.length === 0) throw codedError('bad-args', 'itemIds 必须是非空字符串数组');
+      const pinned = input['pinned'];
+      if (typeof pinned !== 'boolean') throw codedError('bad-args', 'pinned 必须是布尔值');
+      return commitResult(await service.commit(
+        scopeOfContext(context),
+        [{ kind: 'pin', itemIds, pinned }],
+        baseRevision,
+      ));
+    },
+  };
+
+  const groupAdd: InvestAction = {
+    name: 'watchlist.group.add',
+    side: 'host',
+    title: '新建自选分组(同名被拒;返回 group id)',
+    args: {
+      type: 'object',
+      required: ['name', 'baseRevision'],
+      properties: {
+        name: { type: 'string', description: '分组名(去首尾空白后非空)' },
+        baseRevision: { type: 'integer', minimum: 0, description: 'watchlist.list 读到的 revision' },
+      },
+    },
+    idempotency: 'mutable',
+    timeoutMs: 15_000,
+    async run(args, context) {
+      const input = recordOf(args);
+      if (input === undefined) throw codedError('bad-args', '参数必须是对象');
+      const rawName = input['name'];
+      const name = typeof rawName === 'string' ? rawName.trim() : '';
+      if (name === '') throw codedError('bad-args', 'name 必须是非空字符串');
+      const baseRevision = integerOf(input['baseRevision']);
+      if (baseRevision === undefined) throw codedError('bad-args', 'baseRevision 必须是非负整数');
+      const scope = scopeOfContext(context);
+      const read = await readForWrite(service, scope);
+      if (!read.ok) return read.value;
+      const duplicate = read.document.groups.find((group) => group.name.trim() === name);
+      if (duplicate !== undefined) {
+        return rejected('duplicate-group', `分组 '${name}' 已经存在(id:${duplicate.id})`);
+      }
+      const group: WatchlistGroup = {
+        id: newGroupId(read.document.groups),
+        name,
+        parentId: null,
+        order: read.document.groups.length,
+      };
+      const result = await service.commit(
+        scope,
+        [{ kind: 'patch', patch: { groups: [...read.document.groups, group] } }],
+        baseRevision,
+      );
+      if (!result.ok) return commitResult(result);
+      return {
+        revision: result.document.revision,
+        group: { id: group.id, name: group.name, order: group.order },
+      };
+    },
+  };
+
+  const groupRename: InvestAction = {
+    name: 'watchlist.group.rename',
+    side: 'host',
+    title: '给自选分组改名(同名被拒)',
+    args: {
+      type: 'object',
+      required: ['groupId', 'name', 'baseRevision'],
+      properties: {
+        groupId: { type: 'string', description: '分组 id(从 watchlist.list 的分组里选)' },
+        name: { type: 'string', description: '新分组名(去首尾空白后非空)' },
+        baseRevision: { type: 'integer', minimum: 0 },
+      },
+    },
+    idempotency: 'mutable',
+    timeoutMs: 15_000,
+    async run(args, context) {
+      const input = recordOf(args);
+      if (input === undefined) throw codedError('bad-args', '参数必须是对象');
+      const groupId = input['groupId'];
+      if (typeof groupId !== 'string' || groupId.trim() === '') throw codedError('bad-args', 'groupId 必须是非空字符串');
+      const rawName = input['name'];
+      const name = typeof rawName === 'string' ? rawName.trim() : '';
+      if (name === '') throw codedError('bad-args', 'name 必须是非空字符串');
+      const baseRevision = integerOf(input['baseRevision']);
+      if (baseRevision === undefined) throw codedError('bad-args', 'baseRevision 必须是非负整数');
+      const scope = scopeOfContext(context);
+      const read = await readForWrite(service, scope);
+      if (!read.ok) return read.value;
+      const target = read.document.groups.find((group) => group.id === groupId);
+      if (target === undefined) return rejected('missing-group', `分组 '${groupId}' 不存在`);
+      const clash = read.document.groups.find((group) => group.id !== groupId && group.name.trim() === name);
+      if (clash !== undefined) return rejected('duplicate-group', `分组 '${name}' 已经存在(id:${clash.id})`);
+      if (target.name === name) {
+        return { revision: read.document.revision, group: { id: groupId, name } };
+      }
+      const groups = read.document.groups.map((group) => (
+        group.id === groupId ? { ...group, name } : group
+      ));
+      const result = await service.commit(
+        scope,
+        [{ kind: 'patch', patch: { groups } }],
+        baseRevision,
+      );
+      if (!result.ok) return commitResult(result);
+      return { revision: result.document.revision, group: { id: groupId, name } };
+    },
+  };
+
+  const groupRemove: InvestAction = {
+    name: 'watchlist.group.remove',
+    side: 'host',
+    title: '删自选分组(有成员时必须先移走或显式删成员;默认分组不能删)',
+    args: {
+      type: 'object',
+      required: ['groupId', 'baseRevision'],
+      properties: {
+        baseRevision: { type: 'integer', minimum: 0 },
+        groupId: { type: 'string' },
+        moveItemsTo: { type: 'string', description: '把组内成员移到这个分组(与 deleteItems 二选一)' },
+        deleteItems: { type: 'boolean', description: '连组内成员一起删(与 moveItemsTo 二选一)' },
+      },
+    },
+    idempotency: 'mutable',
+    timeoutMs: 15_000,
+    async run(args, context) {
+      const input = recordOf(args);
+      if (input === undefined) throw codedError('bad-args', '参数必须是对象');
+      const groupId = input['groupId'];
+      if (typeof groupId !== 'string' || groupId.trim() === '') throw codedError('bad-args', 'groupId 必须是非空字符串');
+      const baseRevision = integerOf(input['baseRevision']);
+      if (baseRevision === undefined) throw codedError('bad-args', 'baseRevision 必须是非负整数');
+      const rawMove = input['moveItemsTo'];
+      if (rawMove !== undefined && (typeof rawMove !== 'string' || rawMove.trim() === '')) {
+        throw codedError('bad-args', 'moveItemsTo 必须是非空字符串');
+      }
+      const rawDelete = input['deleteItems'];
+      if (rawDelete !== undefined && typeof rawDelete !== 'boolean') {
+        throw codedError('bad-args', 'deleteItems 必须是布尔值');
+      }
+      const moveItemsTo = typeof rawMove === 'string' ? rawMove.trim() : undefined;
+      const deleteItems = rawDelete === true;
+      if (moveItemsTo !== undefined && deleteItems) {
+        throw codedError('bad-args', 'moveItemsTo 与 deleteItems 只能给一个');
+      }
+      const scope = scopeOfContext(context);
+      const read = await readForWrite(service, scope);
+      if (!read.ok) return read.value;
+      const target = read.document.groups.find((group) => group.id === groupId);
+      if (target === undefined) return rejected('missing-group', `分组 '${groupId}' 不存在`);
+      if (groupId === DEFAULT_GROUP_ID) {
+        return rejected('default-group', '默认分组不能删;可以改名,或把成员移走后保留它');
+      }
+      const child = read.document.groups.find((group) => group.parentId === groupId);
+      if (child !== undefined) {
+        return rejected('group-has-children', `分组 '${groupId}' 下还有子分组 '${child.id}',先处理子分组`);
+      }
+      const members = read.document.items.filter((item) => item.groupId === groupId);
+      if (members.length > 0 && moveItemsTo === undefined && !deleteItems) {
+        return rejected(
+          'group-not-empty',
+          `分组 '${groupId}' 里还有 ${members.length} 条;用 moveItemsTo 移到别的分组,或 deleteItems:true 一起删`,
+        );
+      }
+      if (moveItemsTo !== undefined) {
+        if (moveItemsTo === groupId) throw codedError('bad-args', 'moveItemsTo 不能是分组自己');
+        if (!read.document.groups.some((group) => group.id === moveItemsTo)) {
+          return rejected('missing-group', `目标分组 '${moveItemsTo}' 不存在`);
+        }
+      }
+      const ops: WatchlistOp[] = [];
+      if (moveItemsTo !== undefined) {
+        ops.push({ kind: 'move', itemIds: members.map((item) => item.id), groupId: moveItemsTo });
+      } else if (deleteItems && members.length > 0) {
+        ops.push({ kind: 'remove', itemIds: members.map((item) => item.id) });
+      }
+      ops.push({
+        kind: 'patch',
+        patch: { groups: read.document.groups.filter((group) => group.id !== groupId) },
+      });
+      return commitResult(await service.commit(scope, ops, baseRevision));
+    },
+  };
+
+  return [list, add, remove, move, pin, groupAdd, groupRename, groupRemove];
 }
 
 /** 收窄成 host 自选服务(形状再证)。 */
@@ -395,21 +689,23 @@ export function actionRegistryOf(value: unknown): ActionRegistry | undefined {
 }
 
 /**
- * 把四条宿主动作注册进核心的 `investActions`。
+ * 把宿主动作注册进核心的 `investActions`。
  *
- * **全有或全无**:注册表对同名动作抛错(重挂载/装了两份),这时不能留下前三条
- * 已注册、第四条没有的半截状态 —— 先把已注册的撤掉再把错抛给调用方。
+ * **全有或全无**:注册表对同名动作抛错(重挂载/装了两份),这时不能留下前几条
+ * 已注册、后面没有的半截状态 —— 先把已注册的撤掉再把错抛给调用方。
  * @param registry - 宿主动作注册表。
  * @param service - host 自选服务。
+ * @param options - 写入口的市场键校验(查不到 venue 时放行)。
  * @returns 幂等 disposer。
  */
 export function registerWatchlistActions(
   registry: ActionRegistry,
   service: WatchlistHostService,
+  options: WatchlistActionOptions = {},
 ): () => void {
   const disposers: Array<() => void> = [];
   try {
-    for (const action of createWatchlistActions(service)) {
+    for (const action of createWatchlistActions(service, options)) {
       disposers.push(registry.register(action));
     }
   } catch (error) {

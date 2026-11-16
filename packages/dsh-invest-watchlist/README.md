@@ -149,8 +149,8 @@ pnpm dev:web                                       # 重启 dsh web
 | `ctx.inject` | `sidebarRightTabs` / `locale` / `configForms` / `layout` / `invest` / `commandUi` / `shortcuts` / `notifications` / `investActions` 全部动态注入,缺席只降级 |
 | `ctx.slots` | 静态注入;两阶段注册正文与标题席位(`sidebar.right.pane.tab` / `.title`) |
 | `ctx.invest` | 窗口类型 `watchlist:table`、内建列、行点击联动 `setActiveInstrument` |
-| `ctx.investWatchlists`(host) | 文档/文件/行情/订阅;四条 agent 动作从这里取数 |
-| `ctx.investActions`(host) | 注册 `watchlist.list/add/remove/move`(默认 100 条分页,最大 500);由核心唯一的 `invest_action` 工具发现 |
+| `ctx.investWatchlists`(host) | 文档/文件/行情/订阅;agent 动作从这里取数 |
+| `ctx.investActions`(host) | 注册 `watchlist.list/add/remove/move/pin` 与 `watchlist.group.add/rename/remove`(默认 100 条分页,最大 500);由核心唯一的 `invest_action` 工具发现 |
 | `commandUi`(client) | `/watchlist`:先展开右侧栏再开 tab。host 的 `ctx.commands` 管命令执行文本,不是输入框 UI 动作,所以这里用 `commandUi`(旧部署保留 `commands` 降级) |
 | `shortcuts`(client) | `Mod+Shift+W`;已出现在宿主的快捷键速查里 |
 | `configForms` | 偏好卡片(刷新/密度/配色/默认分组);字段名与 host `Config` 由测试逐项比对 |
