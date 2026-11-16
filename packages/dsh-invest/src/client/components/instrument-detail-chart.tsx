@@ -358,6 +358,22 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
   dialogHost.setAttribute('data-testid', 'instrument-detail-chart-dialog-host');
   document.body.appendChild(dialogHost);
   try { chart.renderer.set('dialogHost', dialogHost); } catch { /* 旧渲染器没有这个 feature */ }
+  /**
+   * 主题变量从图表 root 复制到 body 上的 dialogHost。Vela 的设置对话框样式大量
+   * 读 --vela-*;host 在 root 之外时这些变量为空,面板背景会变成透明。
+   */
+  const syncDialogTokens = (): void => {
+    const source = container.querySelector<HTMLElement>('.vela-workspace') ?? container.firstElementChild;
+    if (!(source instanceof HTMLElement)) return;
+    const computed = getComputedStyle(source);
+    for (const name of computed) {
+      if (!name.startsWith('--vela-')) continue;
+      dialogHost.style.setProperty(name, computed.getPropertyValue(name));
+    }
+    // 主题变量复制后也把 Vela 的 body/对话框层背景显式钉成不透明。
+    const surface = computed.getPropertyValue('--vela-surface').trim();
+    if (surface !== '') dialogHost.style.setProperty('--vela-surface', surface);
+  };
   /*
    * 顶栏周期条要 pin 住所有**该 venue 支持**的周期:默认的 favorite chips 是
    * 空的,只显示 dropdown;这里把 state 里的 timeframeFavorites 设成支持列表。
@@ -416,6 +432,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
   };
   const initialTheme = themed(options.theme);
   applyThemeBackground(initialTheme);
+  syncDialogTokens();
   try {
     chart.renderer.applyConfig({ margins: { top: 0, bottom: 0, right: 0 } });
     chart.renderer.set('gridlines', true);
@@ -443,6 +460,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
       const next = themed(theme);
       workspace.setTheme(next);
       applyThemeBackground(next);
+      syncDialogTokens();
     },
     destroy() {
       offState?.();
@@ -465,6 +483,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
       const next = themed(readDocumentTheme());
       workspace.setTheme(next);
       applyThemeBackground(next);
+      syncDialogTokens();
     },
     setLayoutMode(mobile) {
       // workspace 的 layoutMode 是构造期选项;详情页只会在 split/full 切换时重建,
