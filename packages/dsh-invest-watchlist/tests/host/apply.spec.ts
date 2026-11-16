@@ -44,7 +44,7 @@ describe('host 入口', () => {
     expect(() => apply(ctx, { refreshSec: 'bad' as never })).not.toThrow();
   });
 
-  it('investWatchlists + investActions 都在:注册四条宿主动作并在卸载时撤销', () => {
+  it('investWatchlists + investActions 都在:注册八条宿主动作并在卸载时撤销', () => {
     const actions: Array<{ name: string }> = [];
     const fibers: Array<{ dispose?: () => void }> = [];
     const service = {
@@ -76,6 +76,7 @@ describe('host 入口', () => {
     apply(ctx as never);
     expect(actions.map((action) => action.name)).toEqual([
       'watchlist.list', 'watchlist.add', 'watchlist.remove', 'watchlist.move',
+      'watchlist.pin', 'watchlist.group.add', 'watchlist.group.rename', 'watchlist.group.remove',
     ]);
     // 卸载时由 cordis 撤销动作注入 fiber —— 与其它注册同一条清理纪律。
     for (const fiber of fibers) fiber.dispose?.();

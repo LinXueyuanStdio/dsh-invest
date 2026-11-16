@@ -137,12 +137,31 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       return;
     }
     /*
+     * `market` 是规范市场键,取数端会拼进身份(`venue:market:ticker`)。按 venue
+     * 声明的市场键在**写入口**校验,否则拼错的键要等到取行情才炸成一句
+     * 「没有覆盖 ... 的 venue」。查不到 venue 时放行:校验不能变成装配期的假失败。
+     *
+     * `investMarket` **不放进依赖列表**:它只喂校验,缺了不该让整组动作都不注册。
+     */
+    const marketSeam = injected.get('investMarket') as {
+      venues?: () => ReadonlyArray<{ readonly id?: unknown; readonly markets?: readonly string[] }>;
+    } | undefined;
+    const marketsOf = (venue: string): readonly string[] | undefined => {
+      try {
+        const match = (marketSeam?.venues?.() ?? [])
+          .find((one) => String(one.id ?? '').toLowerCase() === venue);
+        return match?.markets;
+      } catch {
+        return undefined;
+      }
+    };
+    /*
      * 注册失败(同名动作已经在了,例如同一 profile 挂了两份)只告警:装配期抛错
      * 会连累整个宿主启动,而自选界面本身并没有坏。
      */
     try {
-      const dispose = registerWatchlistActions(registry, service);
-      console.info('[dsh-invest-watchlist] 已注册 watchlist.list/add/remove/move 宿主动作');
+      const dispose = registerWatchlistActions(registry, service, { marketsOf });
+      console.info('[dsh-invest-watchlist] 已注册 watchlist.list/add/remove/move/pin + group.add/rename/remove 宿主动作');
       return dispose;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
