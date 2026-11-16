@@ -31,6 +31,8 @@ import type { DetailSection, DetailResponse, DepthSnapshot, NewsFeed, ProfileDoc
 import type { InstrumentDetailProps, InstrumentDetailSymbol } from '../invest/types.ts';
 import { createDetailApi, DetailClientError, type DetailApi } from '../detail-api.ts';
 import { sharedDetailStream, type DetailStream } from '../detail-stream.ts';
+import { getShell } from '../shell.ts';
+import { registerDetailChartActions } from '../detail-chart-actions.ts';
 import { formatAmount, formatPercent, formatPrice, formatVolume } from '../detail-format.ts';
 import { InstrumentDetailChart } from './instrument-detail-chart.tsx';
 import {
@@ -122,6 +124,11 @@ export function InstrumentDetailPage(props: InstrumentDetailPageProps): ReactEle
   const flights = useRef<Partial<Record<DetailSection, AbortController | undefined>>>({});
   const swipeOrigin = useRef<{ x: number; y: number } | undefined>(undefined);
   const backRef = useRef<HTMLButtonElement | null>(null);
+  const pagerOrigin = useRef<{ x: number; y: number } | undefined>(undefined);
+  const [condensed, setCondensed] = useState(false);
+  const [slide, setSlide] = useState<'left' | 'right' | undefined>(undefined);
+  const [dragX, setDragX] = useState(0);
+  const [dragging, setDragging] = useState(false);
 
   const index = indexOfSymbol(symbols, active);
   const symbol = index < 0 ? undefined : symbols[index];
@@ -138,6 +145,19 @@ export function InstrumentDetailPage(props: InstrumentDetailPageProps): ReactEle
     const next = symbols[(from + delta + symbols.length) % symbols.length];
     if (next !== undefined) onSelect(next.id);
   }, [index, onSelect, symbols]);
+
+  /** 切 tab:点击和 viewpager 共用;方向只决定滑入动画,不改变数据加载语义。 */
+  const selectTab = useCallback((next: DetailSection): void => {
+    if (next === tab) return;
+    setSlide(TABS.indexOf(next) > TABS.indexOf(tab) ? 'left' : 'right');
+    setTab(next);
+  }, [tab]);
+
+  const moveTab = useCallback((delta: number): void => {
+    const at = TABS.indexOf(tab);
+    const next = TABS[Math.max(0, Math.min(TABS.length - 1, at + delta))];
+    if (next !== undefined && next !== tab) selectTab(next);
+  }, [selectTab, tab]);
 
   const applySuccess = useCallback((section: DetailSection, response: Extract<DetailResponse<unknown>, { ok: true }>): void => {
     setStates((current) => ({
@@ -244,6 +264,20 @@ export function InstrumentDetailPage(props: InstrumentDetailPageProps): ReactEle
     backRef.current?.focus();
   }, []);
 
+  // 滑动/点击切 tab 后清掉方向标记,下一次同一方向才能重新触发动画。
+  useEffect(() => {
+    if (slide === undefined) return undefined;
+    const timer = setTimeout(() => { setSlide(undefined); }, 240);
+    return () => { clearTimeout(timer); };
+  }, [slide]);
+
+  // detail.chart.* 动作:详情页打开时注册,关闭时注销。图表句柄由详情图组件提供。
+  useEffect(() => {
+    const actions = getShell()?.actions;
+    if (actions === undefined) return undefined;
+    return registerDetailChartActions(actions);
+  }, []);
+
   const retry = (): void => { setReload((value) => value + 1); };
 
   const loadMore = async (): Promise<void> => {
@@ -326,6 +360,7 @@ export function InstrumentDetailPage(props: InstrumentDetailPageProps): ReactEle
       data-symbol={active}
       data-variant={variant}
       data-tab={tab}
+      data-condensed={condensed ? 'true' : 'false'}
       style={style}
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || onBack === undefined) return;
@@ -367,14 +402,23 @@ export function InstrumentDetailPage(props: InstrumentDetailPageProps): ReactEle
           </button>
           <div className="dsh-invest-instrument-identity" data-testid="instrument-detail-identity">
             <strong className="dsh-invest-instrument-name" title={identity.name}>{identity.name}</strong>
-            <span className="dsh-invest-instrument-meta">
-              <span className="dsh-invest-instrument-code">{identity.code}</span>
-              {parsed.venue === '' ? null : <span className="dsh-invest-instrument-venue">{parsed.venue.toUpperCase()}</span>}
-              {symbols.length > 1 ? (
-                <span className="dsh-invest-instrument-position" data-testid="instrument-detail-position">
-                  {`${(index < 0 ? 0 : index) + 1} / ${symbols.length}`}
+            <span className={`dsh-invest-instrument-meta${condensed ? ' is-condensed' : ''}`}>
+              {condensed && price !== undefined ? (
+                <span className={`dsh-invest-instrument-header-quote ${tone}`} data-testid="instrument-detail-header-quote">
+                  <strong>{formatPrice(price)}</strong>
+                  <span>{formatPercent(changePct)}</span>
                 </span>
-              ) : null}
+              ) : (
+                <>
+                  <span className="dsh-invest-instrument-code">{identity.code}</span>
+                  {parsed.venue === '' ? null : <span className="dsh-invest-instrument-venue">{parsed.venue.toUpperCase()}</span>}
+                  {symbols.length > 1 ? (
+                    <span className="dsh-invest-instrument-position" data-testid="instrument-detail-position">
+                      {`${(index < 0 ? 0 : index) + 1} / ${symbols.length}`}
+                    </span>
+                  ) : null}
+                </>
+              )}
             </span>
           </div>
           <button
@@ -403,7 +447,14 @@ export function InstrumentDetailPage(props: InstrumentDetailPageProps): ReactEle
         )}
       </header>
 
-      <div className="dsh-invest-instrument-scroll" data-testid="instrument-detail-scroll">
+      <div
+        className="dsh-invest-instrument-scroll"
+        data-testid="instrument-detail-scroll"
+        onScroll={(event) => {
+          const next = event.currentTarget.scrollTop > 24;
+          setCondensed((current) => (current === next ? current : next));
+        }}
+      >
         <div className="dsh-invest-instrument-quote">
           <div className={`dsh-invest-instrument-price ${tone}`} data-testid="instrument-detail-price">
             <strong>{price === undefined ? '—' : formatPrice(price)}</strong>
@@ -427,6 +478,16 @@ export function InstrumentDetailPage(props: InstrumentDetailPageProps): ReactEle
           {...(props.upColor === undefined ? {} : { upColor: props.upColor })}
           {...(props.downColor === undefined ? {} : { downColor: props.downColor })}
           mobile={variant === 'full'}
+          onSymbolChange={async (next) => {
+            if (onSelect === undefined) throw new Error('详情页没有标的切换入口');
+            const raw = next.trim();
+            const lower = raw.toLowerCase();
+            const match = symbols.find((one) => one.id.toLowerCase() === lower)
+              ?? symbols.find((one) => one.code?.toLowerCase() === lower)
+              ?? symbols.find((one) => one.id.toLowerCase().endsWith(`:${lower}`));
+            if (match === undefined) throw new Error(`自选里没有 ${next}`);
+            onSelect(match.id);
+          }}
         />
 
         <div
@@ -439,7 +500,8 @@ export function InstrumentDetailPage(props: InstrumentDetailPageProps): ReactEle
             if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
               event.preventDefault();
               const delta = event.key === 'ArrowRight' ? 1 : -1;
-              setTab(TABS[(at + delta + TABS.length) % TABS.length]!);
+              const next = TABS[(at + delta + TABS.length) % TABS.length]!;
+              selectTab(next);
             }
           }}
         >
@@ -454,7 +516,7 @@ export function InstrumentDetailPage(props: InstrumentDetailPageProps): ReactEle
               aria-selected={id === tab ? 'true' : 'false'}
               aria-controls={`dsh-invest-instrument-panel-${id}`}
               tabIndex={id === tab ? 0 : -1}
-              onClick={() => { if (isSection(id)) setTab(id); }}
+              onClick={() => { if (isSection(id)) selectTab(id); }}
             >
               {TAB_TEXT[id][locale]}
             </button>
@@ -467,6 +529,40 @@ export function InstrumentDetailPage(props: InstrumentDetailPageProps): ReactEle
           role="tabpanel"
           aria-labelledby={`dsh-invest-instrument-tab-${tab}`}
           data-testid="instrument-detail-body"
+          data-slide={slide}
+          style={dragging ? { transform: `translateX(${Math.round(dragX * 0.32)}px)` } : undefined}
+          onPointerDown={(event) => {
+            if (event.pointerType === 'mouse' && event.button !== 0) return;
+            const target = event.target;
+            if (target instanceof Element && target.closest('button, a, input, textarea, select, [role="button"], [role="menuitem"]') !== null) return;
+            pagerOrigin.current = { x: event.clientX, y: event.clientY };
+          }}
+          onPointerMove={(event) => {
+            const origin = pagerOrigin.current;
+            if (origin === undefined) return;
+            const dx = event.clientX - origin.x;
+            const dy = event.clientY - origin.y;
+            if (!dragging) {
+              if (Math.abs(dx) < 10 || Math.abs(dx) <= Math.abs(dy)) return;
+              setDragging(true);
+            }
+            setDragX(dx);
+          }}
+          onPointerUp={(event) => {
+            const origin = pagerOrigin.current;
+            pagerOrigin.current = undefined;
+            const dx = origin === undefined ? 0 : event.clientX - origin.x;
+            const dy = origin === undefined ? 0 : event.clientY - origin.y;
+            setDragging(false);
+            setDragX(0);
+            if (Math.abs(dx) < SWIPE_MIN_PX || Math.abs(dx) <= Math.abs(dy)) return;
+            moveTab(dx < 0 ? 1 : -1);
+          }}
+          onPointerCancel={() => {
+            pagerOrigin.current = undefined;
+            setDragging(false);
+            setDragX(0);
+          }}
         >
           {DetailSectionBody({
             tab,

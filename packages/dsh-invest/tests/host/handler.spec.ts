@@ -1523,3 +1523,34 @@ describe('/data/:venue/bars 走 router.history', () => {
     expect(stats.errors['bad-args']).toBe(1);
   });
 });
+
+test('详情图表状态:GET 404 / PUT 保存 / GET 读回', async () => {
+  let stored: unknown;
+  let updatedAt = 1;
+  const store = {
+    read: vi.fn(() => (stored === undefined ? undefined : { state: stored, updatedAt })),
+    write: vi.fn((_instrument: string, state: unknown) => {
+      stored = state;
+      updatedAt += 1;
+      return { state, updatedAt };
+    }),
+  };
+  const handler = createInvestHandler(DEFAULT_PREFS, undefined, {
+    detailChart: () => store as never,
+  });
+  const missing = await request(handler as unknown as Handler, { url: '/detail-chart/binance/BTCUSDT' });
+  expect(missing.statusCode).toBe(404);
+
+  const put = await request(handler as unknown as Handler, {
+    method: 'PUT',
+    url: '/detail-chart/binance/BTCUSDT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ state: { charts: [{ timeframe: '60' }] } }),
+  });
+  expect(put.statusCode).toBe(200);
+  expect(store.write).toHaveBeenCalledWith('binance:BTCUSDT', { charts: [{ timeframe: '60' }] });
+
+  const got = await request(handler as unknown as Handler, { url: '/detail-chart/binance/BTCUSDT' });
+  expect(got.statusCode).toBe(200);
+  expect(JSON.parse(got.body)).toMatchObject({ ok: true, state: { charts: [{ timeframe: '60' }] } });
+});

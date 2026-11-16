@@ -102,6 +102,7 @@ import { registerDetailActions } from './host/detail/actions.ts';
 import { createDetailService, type DetailService } from './host/detail/service.ts';
 import { createDetailStreams } from './host/detail/stream.ts';
 import { handleDetailRoute } from './host/detail/routes.ts';
+import { createDetailChartStore, type DetailChartStore } from './host/detail-chart-store.ts';
 import { ChartsError, createChartsStore, type ChartsStore } from './host/charts/index.ts';
 import { CLOUD_CAPABILITIES, CLOUD_UNAVAILABLE, type CloudProvider } from './host/cloud/index.ts';
 import { BUILTIN_PROVIDERS } from './shared/settings.ts';
@@ -807,6 +808,8 @@ export interface InvestHandlerExtras {
   detailProviders?: () => readonly DetailProviderInfo[];
   /** 标的详情读取编排；缺席时 `/detail/*` 回 503。 */
   detail?: DetailService;
+  /** 详情页图表的 SQLite 状态存储；缺席时 `/detail-chart/*` 回 503。 */
+  detailChart?: (hints: WorkspaceHints) => DetailChartStore | Promise<DetailChartStore>;
   /**
    * 交易运行时。缺席时 `/trading/*` 回 503；接上时账户/Strategy/Run/订单都走它。
    */
@@ -1680,6 +1683,65 @@ export function createInvestHandler(
         });
       }, noteRouteError)) return;
     }
+    if (route === '/detail-chart' || route.startsWith('/detail-chart/')) {
+      if (extras?.detailChart === undefined) {
+        sendError(res, route, 503, 'not-implemented', '这个部署没有接详情图表状态库。');
+        return;
+      }
+      const method = (req.method ?? 'GET').toUpperCase();
+      const segments = route.split('/').filter((one) => one !== '');
+      if (segments.length !== 3 || segments[0] !== 'detail-chart') {
+        sendError(res, route, 404, 'not-found', '未知的详情图表接口。');
+        return;
+      }
+      const decode = (value: string): string | undefined => {
+        try { return decodeURIComponent(value); } catch { return undefined; }
+      };
+      const venue = decode(segments[1] as string);
+      const ticker = decode(segments[2] as string);
+      if (venue === undefined || ticker === undefined || venue.trim() === '' || ticker.trim() === '') {
+        sendError(res, route, 400, 'bad-args', 'venue/ticker 不能为空。');
+        return;
+      }
+      const store = await extras.detailChart(sessionHintOf(req));
+      const instrument = `${venue}:${ticker}`;
+      if (method === 'GET' || method === 'HEAD') {
+        let found: ReturnType<DetailChartStore['read']>;
+        try {
+          found = store.read(instrument);
+        } catch (error) {
+          sendError(res, route, 400, 'bad-args', `详情图表状态读不出来:${describeError(error)}`);
+          return;
+        }
+        if (found === undefined) {
+          sendJson(res, 404, { ok: false, code: 'not-found', message: '这只标的还没有详情图表状态。' });
+          return;
+        }
+        sendJson(res, 200, { ok: true, state: found.state, updatedAt: found.updatedAt });
+        return;
+      }
+      if (method !== 'PUT') {
+        sendError(res, route, 405, 'method-not-allowed', '只接受 GET / PUT。');
+        return;
+      }
+      const parsed = await readJsonPayload(req, res, readBody(req));
+      if (!parsed.ok) return;
+      const payload = parsed.payload;
+      const state = typeof payload === 'object' && payload !== null && !Array.isArray(payload)
+        ? (payload as { state?: unknown }).state
+        : undefined;
+      if (state === undefined) {
+        sendError(res, route, 400, 'bad-args', '请求体必须带 state。');
+        return;
+      }
+      try {
+        const saved = store.write(instrument, state);
+        sendJson(res, 200, { ok: true, updatedAt: saved.updatedAt });
+      } catch (error) {
+        sendError(res, route, 400, 'bad-args', `详情图表状态写不进去:${describeError(error)}`);
+      }
+      return;
+    }
     if (route === '/detail' || route.startsWith('/detail/')) {
       if (extras?.detail === undefined) {
         sendError(res, route, 503, 'not-implemented', '这个部署没有接详情数据面。');
@@ -2083,6 +2145,8 @@ export function createInvestHandler(
           `GET ${ROUTE_PREFIX}/catalog/status`,
           `POST ${ROUTE_PREFIX}/catalog/warm`,
           `GET ${ROUTE_PREFIX}/detail/:venue/:ticker/:section`,
+          `GET ${ROUTE_PREFIX}/detail-chart/:venue/:ticker`,
+          `PUT ${ROUTE_PREFIX}/detail-chart/:venue/:ticker`,
           `GET ${ROUTE_PREFIX}/lake/status`,
           `GET ${ROUTE_PREFIX}/lake/venues`,
           `GET ${ROUTE_PREFIX}/lake/series`,
@@ -3009,6 +3073,20 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * `<root>/.dsh-invest/charts/`。用 Map 而不是每次新建,是因为同一个根上的内存
    * 文档、写队列与 CAS 必须落在同一个 `ChartsStore` 上。
    */
+  const detailChartByRoot = new Map<string, DetailChartStore>();
+  const detailChartFor = (root: string): DetailChartStore => {
+    let store = detailChartByRoot.get(root);
+    if (store === undefined) {
+      store = createDetailChartStore({
+        file: join(root, '.dsh-invest', 'detail-chart.sqlite'),
+        warn: (message) => log.warn(message),
+      });
+      detailChartByRoot.set(root, store);
+    }
+    return store;
+  };
+  const detailChart = async (hints: WorkspaceHints): Promise<DetailChartStore> =>
+    detailChartFor(await resolveWorkspace.resolve(hints));
   const chartsByRoot = new Map<string, ChartsStore>();
   const chartsStoreFor = (root: string): ChartsStore => {
     let charts = chartsByRoot.get(root);
@@ -3384,6 +3462,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           investStats: () => investRuntime.stats(),
           detailProviders: () => detailRegistry.list(),
           detail: detailService,
+          detailChart,
           executorHealth: () => [...executorFailures.entries()].flatMap(([root, failures]) =>
             [...failures.entries()].map(([executor, message]) => ({ root, executor, message }))),
           executorFactories: () => tradingExecutors.factories().map((factory) => factory.id),
