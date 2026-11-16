@@ -96,6 +96,20 @@ describe('STYLE_TEXT', () => {
     expect(touch).toMatch(/\.dsh-invest-layout-custom \{\s*grid-template-columns: repeat\(4, 40px\);/);
   });
 
+  test('亮色下导航按钮有可见的卡片/选中底色，而不是白底白字', () => {
+    // 亮色主题的 bg-layer-* 是纯白；导航条用模块底色托出，按钮用白卡片+边框立边界。
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-nav \{[\s\S]*?background: var\(--dsw-alias-bg-module-platform/);
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-nav-item \{[\s\S]*?background: var\(--dsw-alias-bg-layer-1/);
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-nav-item \{[\s\S]*?border: 1px solid var\(--dsw-alias-border-l2/);
+    // 当前页是实心蓝胶囊 + on-color 白字；不是亮色下看不见的 bg-layer-2。
+    expect(STYLE_TEXT).toMatch(
+      /\.dsh-invest-nav-item\[aria-current="page"\] \{[\s\S]*?background: var\(--dsw-alias-state-business-primary/,
+    );
+    expect(STYLE_TEXT).toMatch(
+      /\.dsh-invest-nav-item\[aria-current="page"\] \{[\s\S]*?color: var\(--dsw-alias-label-on-color/,
+    );
+  });
+
   test('一级导航:宽档左侧竖排、窄档底部横排,触控目标够大', () => {
     // 宽档:导航在左、竖排、贴顶。
     expect(STYLE_TEXT).toMatch(/\.dsh-invest-nav \{[\s\S]*?flex-direction: column;/);
