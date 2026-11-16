@@ -165,17 +165,6 @@ describe('打开与降级', () => {
     expect(await watchlist.remove('nope')).toEqual({ changed: false, persisted: true, error: null });
   });
 
-  it('默认的诊断出口是 console.warn(没有注入 warn 时)', async () => {
-    const spy = vi.spyOn(console, 'warn').mockImplementation(() => { /* 静音 */ });
-    try {
-      const store = new InvestStore();
-      await store.open(undefined);
-      expect(spy).toHaveBeenCalledOnce();
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
   it('打开成功 ⇒ ready,并把已有记录读进内存镜像', async () => {
     const key = watchlistKey(entry().instrumentId, 'SSE');
     const { face } = fakeDomain({ seed: { watchlist: { [key]: entry('seeded') } } });

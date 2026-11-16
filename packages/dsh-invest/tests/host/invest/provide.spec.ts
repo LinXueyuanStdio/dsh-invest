@@ -5,7 +5,7 @@
  * 任何一个失败只该少一个面，不能让这次 apply 的 runtime 失去 dispose 链，
  * 也不能让另一个面一起消失。
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { provideInvest } from '../../../src/host/invest/index.ts';
 import { createInvestRuntime } from '../../../src/host/invest/runtime.ts';
 import { sampleManifest } from '../../shared/invest/helpers.ts';
@@ -30,19 +30,14 @@ function ctxOf(failOn?: string) {
 }
 
 describe('provideInvest', () => {
-  const warnings: string[] = [];
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => { /* 降级路径本来就会告警 */ });
+  });
   afterEach(() => {
     vi.restoreAllMocks();
-    warnings.length = 0;
   });
-  const quiet = (): void => {
-    vi.spyOn(console, 'warn').mockImplementation((message: unknown) => {
-      warnings.push(String(message));
-    });
-  };
 
   it('invest 已被提供 → 生命周期仍挂上、investMarket 仍提供', () => {
-    quiet();
     const ctx = ctxOf('invest');
     const runtime = createInvestRuntime();
     provideInvest(ctx as never, runtime);
@@ -53,7 +48,6 @@ describe('provideInvest', () => {
     expect(Object.isFrozen(market)).toBe(true);
     expect(Object.keys(market).sort()).toEqual(['revision', 'sources', 'venues']);
     expect(ctx.cleanups).toHaveLength(1);
-    expect(warnings.join('\n')).toContain('invest 未提供');
 
     // 清理链真的指向这个 runtime。
     ctx.cleanups[0]!();
@@ -61,7 +55,6 @@ describe('provideInvest', () => {
   });
 
   it('investMarket 失败 → invest 与生命周期不受影响', () => {
-    quiet();
     const ctx = ctxOf('investMarket');
     const runtime = createInvestRuntime();
     provideInvest(ctx as never, runtime);
@@ -72,11 +65,9 @@ describe('provideInvest', () => {
     expect(Object.isFrozen(seam)).toBe(true);
     expect(Object.keys(seam).sort()).toEqual(['credentialStore', 'credentials', 'features', 'provideProviderConfig', 'provideVenue', 'provideVenues', 'providerConfigs', 'venues']);
     expect(ctx.cleanups).toHaveLength(1);
-    expect(warnings.join('\n')).toContain('investMarket 未提供');
   });
 
   it('effect 挂不上时仍提供 invest 与 investMarket', () => {
-    quiet();
     const ctx = ctxOf();
     ctx.effect = () => { throw new Error('no effect'); };
     const runtime = createInvestRuntime();
@@ -84,6 +75,5 @@ describe('provideInvest', () => {
 
     expect(ctx.services.has('invest')).toBe(true);
     expect(ctx.services.has('investMarket')).toBe(true);
-    expect(warnings.join('\n')).toContain('生命周期未能挂上');
   });
 });

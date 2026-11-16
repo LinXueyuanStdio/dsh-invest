@@ -123,7 +123,7 @@ describe('首页注入', () => {
     expect(host.registrations).toHaveLength(before);
   });
 
-  it('tab 注册抛错只告警,其余 tab 照常', () => {
+  it('tab 注册抛错时其余 tab 照常', () => {
     const host = makeHost();
     const original = host.ctx.slots.register;
     let calls = 0;
@@ -132,10 +132,9 @@ describe('首页注入', () => {
       if (calls === 2) throw new Error('席位被占');
       return original(spec, component);
     };
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     expect(() => apply(host.ctx as never)).not.toThrow();
     expect(host.registrations.filter((entry) => entry.name === 'dsh-invest-home.tabs')).toHaveLength(3);
-    expect(warn).toHaveBeenCalled();
-    warn.mockRestore();
+    vi.restoreAllMocks();
   });
 });

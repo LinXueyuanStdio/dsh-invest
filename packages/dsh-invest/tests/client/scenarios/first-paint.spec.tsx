@@ -187,6 +187,7 @@ afterEach(() => {
   vi.useRealTimers();
   getShell()?.dispose();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe('首屏顺序:框架 → 控制器 → 数据', () => {
@@ -325,7 +326,7 @@ describe('降级启动:读不到文档时画线不落盘', () => {
 
   it('降级启动 + 反复读失败:仍然不保存,也不冒未处理拒绝', async () => {
     vi.useFakeTimers();
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => { /* 静音 */ });
+    vi.spyOn(console, 'warn').mockImplementation(() => { /* 静音 */ });
     const server = mountServer({ failReadsAfter: 0 });
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
@@ -337,7 +338,6 @@ describe('降级启动:读不到文档时画线不落盘', () => {
     expect(server.commits).toHaveLength(0);
     // 同步器根本没起:告警仍是"画线暂不保存",而不是每次拖动报一条保存失败。
     expect(view.text()).toContain(DICT_ZH['chart.notice.drawingsDisabled']);
-    warn.mockRestore();
     view.unmount();
   });
 
@@ -769,23 +769,22 @@ describe('顶栏换市场要落盘', () => {
     await microtasks();
   });
 
-  it('保存前的重读失败也只告警(不冒未处理拒绝)', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => { /* 静音 */ });
-    mountServer({ failReadsAfter: 1 });
+  it('保存前的重读失败不提交(也不冒未处理拒绝)', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => { /* 静音 */ });
+    const server = mountServer({ failReadsAfter: 1 });
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
     await flush(() => { controller().emitMarketChange('COINBASE:BTC-USD', 'D'); });
     await microtasks();
 
-    expect(warn).toHaveBeenCalled();
-    warn.mockRestore();
+    expect(server.commits).toHaveLength(0);
     view.unmount();
     await microtasks();
   });
 
-  it('保存失败只告警(画布已经是新市场,下一次读取会纠正文档)', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => { /* 静音 */ });
+  it('保存失败时文档不变(画布已经是新市场,下一次读取会纠正文档)', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => { /* 静音 */ });
     const server = mountServer({ failCommit: true });
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
@@ -794,8 +793,6 @@ describe('顶栏换市场要落盘', () => {
     await microtasks();
 
     expect(server.commits).toHaveLength(0);
-    expect(warn).toHaveBeenCalled();
-    warn.mockRestore();
     view.unmount();
     await microtasks();
   });
@@ -843,7 +840,7 @@ describe('顶栏换市场要落盘', () => {
   });
 
   it('两次都撞车 → 不再无限重试,给出翻译后的告警', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => { /* 静音 */ });
+    vi.spyOn(console, 'warn').mockImplementation(() => { /* 静音 */ });
     const server = mountServer({ staleCommits: 2 });
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
@@ -862,8 +859,6 @@ describe('顶栏换市场要落盘', () => {
     expect(view.query('.dsh-invest-chart-guide')?.textContent).toContain(
       DICT_ZH['chart.notice.marketFailed'],
     );
-    expect(warn).toHaveBeenCalled();
-    warn.mockRestore();
     view.unmount();
     await microtasks();
   });

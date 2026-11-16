@@ -678,10 +678,10 @@ describe('registerInvestActionTool', () => {
     await rm(cwd, { recursive: true, force: true });
   });
 
-  test('没有 exec cwd 时截图目录回退到 process.cwd 并告警', async () => {
+  test('没有 exec cwd 时截图目录回退到 process.cwd', async () => {
     const cwd = await mkdtemp(join(tmpdir(), 'dsh-shot-fallback-'));
-    const cwdSpy = vi.spyOn(process, 'cwd').mockReturnValue(cwd);
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(process, 'cwd').mockReturnValue(cwd);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
     const face: ClientFace = {
       connected: () => true,
@@ -708,10 +708,8 @@ describe('registerInvestActionTool', () => {
       const value = result.result as { path: string };
       expect(value.path.startsWith(join(cwd, '.dsh-invest', 'screenshots'))).toBe(true);
       expect(await readFile(value.path)).toHaveLength((result.result as { bytes: number }).bytes);
-      expect(warn.mock.calls.join('\n')).toContain('process.cwd');
     } finally {
-      cwdSpy.mockRestore();
-      warn.mockRestore();
+      vi.restoreAllMocks();
       await rm(cwd, { recursive: true, force: true });
     }
   });

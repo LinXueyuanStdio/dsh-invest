@@ -126,3 +126,14 @@ export const MAX_LIMIT = 5000;
  * 目录里能确定的只有「这是一个可交易的美股标的」。
  */
 export const LAKE_MARKET_TYPE = 'stock';
+
+/**
+ * 日志里的凭据来源:只报「从哪来」,永不回显值 —— 日志会被用户贴进 issue。
+ */
+export function credentialSourceLabel(
+  config: { readonly literalApiKey?: string; readonly credentialRef: string },
+): string {
+  return config.literalApiKey === undefined
+    ? `凭据/环境 ${config.credentialRef === '' ? '(未配置)' : config.credentialRef}`
+    : '配置明文 apiKey';
+}

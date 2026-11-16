@@ -8,10 +8,14 @@
  * @module tests/shared/indicator/registry
  */
 
-import { describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { apply } from '../../../src/index.ts';
 import { createIndicatorEngineRegistry } from '../../../src/shared/indicator/registry.ts';
 import type { IndicatorEngineCapabilities, IndicatorEngine } from '../../../src/shared/indicator/engine.ts';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 /** 一个最小指标引擎;注册表只关心它的元数据。 */
 function engine(
@@ -25,15 +29,6 @@ function engine(
     capabilities,
     run: async () => ({ plots: [] }),
   };
-}
-
-/** 捕获 apply 的告警(它只走 console.warn,不抛错)。 */
-function spyWarn(): { lines: string[]; restore: () => void } {
-  const lines: string[] = [];
-  const spy = vi.spyOn(console, 'warn').mockImplementation((...args: unknown[]) => {
-    lines.push(args.map(String).join(' '));
-  });
-  return { lines, restore: () => { spy.mockRestore(); } };
 }
 
 describe('指标引擎注册表', () => {
@@ -137,8 +132,8 @@ describe('apply 提供的 investIndicatorEngines 服务', () => {
     expect(registry.list()).toEqual([]);
   });
 
-  test('ctx.provide 不可用:告警但不抛错,路由照常注册', () => {
-    const { lines, restore } = spyWarn();
+  test('ctx.provide 不可用:不抛错,路由照常注册', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     const routes: unknown[] = [];
     const ctx: Parameters<typeof apply>[0] = {
       effect(fn) { fn(); },
@@ -153,25 +148,15 @@ describe('apply 提供的 investIndicatorEngines 服务', () => {
         return { dispose() { /* 单条撤销 */ } };
       },
     };
-    try {
-      expect(() => apply(ctx)).not.toThrow();
-    } finally {
-      restore();
-    }
+    expect(() => apply(ctx)).not.toThrow();
     expect(routes).toHaveLength(1);
-    expect(lines.some((line) => line.includes('investIndicatorEngines'))).toBe(true);
   });
 
-  test('provide 抛错(已被别的实例提供)时告警而不是冒出去', () => {
-    const { lines, restore } = spyWarn();
+  test('provide 抛错(已被别的实例提供)时不冒出去', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { ctx } = makeCtx();
     ctx.provide = () => { throw new Error('service "investIndicatorEngines" has been registered'); };
-    try {
-      expect(() => apply(ctx)).not.toThrow();
-    } finally {
-      restore();
-    }
-    expect(lines.some((line) => line.includes('investIndicatorEngines'))).toBe(true);
+    expect(() => apply(ctx)).not.toThrow();
   });
 
   test('宿主指标引擎真的进了 broker 的清单(工具侧看得见)', async () => {

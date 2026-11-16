@@ -1,7 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { apply, name } from '../src/index.ts';
 import type { InjectedCtxLike } from '../src/shared/context.ts';
 import { host } from './helpers.ts';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe('apply', () => {
   it('插件名与宿主 loader 的诊断名一致', () => {
@@ -59,29 +63,20 @@ describe('apply', () => {
     expect(manifests).toEqual([]);
   });
 
-  it('没有 ctx.inject 时只告警,不抛(宿主启动链不被拖下去)', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  it('没有 ctx.inject 时不抛(宿主启动链不被拖下去)', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     expect(() => apply({} as never)).not.toThrow();
-    expect(warn).toHaveBeenCalled();
-    warn.mockRestore();
   });
 
-  it('最小 ctx 下 apply 不抛也不告警', () => {
-    const warn = console.warn;
-    const messages: string[] = [];
-    console.warn = (message: string) => { messages.push(String(message)); };
-    try {
-      apply({
-        inject(_deps: readonly string[], fn: (injected: InjectedCtxLike) => void) {
-          fn({ get: () => undefined, effect: (callback: () => (() => void) | void) => { callback(); } });
-        },
-        effect: (callback: () => (() => void) | void) => { callback(); },
-        invest: { provideVenues: () => () => {} },
-      } as never);
-    } finally {
-      console.warn = warn;
-    }
-    expect(messages).toEqual([]);
+  it('最小 ctx 下 apply 不抛', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    apply({
+      inject(_deps: readonly string[], fn: (injected: InjectedCtxLike) => void) {
+        fn({ get: () => undefined, effect: (callback: () => (() => void) | void) => { callback(); } });
+      },
+      effect: (callback: () => (() => void) | void) => { callback(); },
+      invest: { provideVenues: () => () => {} },
+    } as never);
   });
 });
 

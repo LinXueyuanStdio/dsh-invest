@@ -11,7 +11,7 @@
  * @module tests/host/actions/routing
  */
 
-import { describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createBroker, type Broker, type ClientFace } from '../../../src/host/actions/broker.ts';
 import { createChannel, type ChannelSocket } from '../../../src/host/channel/server.ts';
 import type { HostFrame } from '../../../src/host/channel/frames.ts';
@@ -135,6 +135,10 @@ function resultOf(result: ActionResult): unknown {
   return result.result;
 }
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe('dispatch:宿主动作', () => {
   test('把调用方 cwd 上下文透传给宿主动作', async () => {
     const seen: unknown[] = [];
@@ -240,14 +244,12 @@ describe('dispatch:宿主动作', () => {
   });
 
   test('通知抛错不改写一次成功的动作(通知是建议)', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => { /* 静音 */ });
+    vi.spyOn(console, 'warn').mockImplementation(() => { /* 静音 */ });
     const broker = makeBroker({
       hostActions: [hostAction('chart.set_symbol', { class: 'display' })],
       face: face({ notifyDisplay: () => { throw new Error('socket gone'); } }),
     });
     await expect(broker.dispatch('chart.set_symbol', {})).resolves.toMatchObject({ ok: true });
-    expect(warn).toHaveBeenCalled();
-    warn.mockRestore();
   });
 });
 

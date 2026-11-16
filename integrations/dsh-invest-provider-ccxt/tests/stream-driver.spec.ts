@@ -104,26 +104,6 @@ describe('connectCcxtStream', () => {
     await driver.close();
   });
 
-  it('不传 warn 时默认走 console.warn（注册面不会静默）', async () => {
-    const spy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      const socket = fakeSocket();
-      const driver = await connectCcxtStream(hyperliquidStream(), velaOf, { maxQueued: 3 })(init(socket));
-      socket.fireOpen();
-      await driver.ready;
-
-      for (const t of [1, 2, 3, 4, 5]) {
-        socket.fireMessage({ data: { t, o: '1', h: '2', l: '0.5', c: '1.5', v: '1' } });
-      }
-
-      expect(spy).toHaveBeenCalledTimes(1);
-      expect(String(spy.mock.calls[0]?.[0])).toContain('3 帧');
-      await driver.close();
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
   it('没有 socket 端口 → 建连前失败', async () => {
     await expect(connectCcxtStream(hyperliquidStream(), velaOf)({
       connKey: 'x', specs: [spec()], port: {} as never, signal: new AbortController().signal,

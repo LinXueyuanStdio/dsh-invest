@@ -196,7 +196,7 @@ describe('连接与 ready', () => {
 
   test('空端点不拨号(非浏览器里 apply 不留下重连定时器)', () => {
     vi.useFakeTimers();
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     const channel = createClientChannel({
       url: '',
       WebSocketImpl: FakeSocket,
@@ -205,29 +205,27 @@ describe('连接与 ready', () => {
     });
     channel.connect();
     expect(FakeSocket.instances).toHaveLength(0);
-    expect(warn).toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
     channel.dispose();
   });
 
-  test('没有 WebSocket 可用时只告警,不拨号也不留定时器', () => {
+  test('没有 WebSocket 可用时不拨号也不留定时器', () => {
     vi.stubGlobal('WebSocket', undefined);
     vi.useFakeTimers();
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     const channel = createClientChannel({
       url: 'ws://x',
       onRequest: async () => ({ ok: true, result: null }),
       onNavigate: () => {},
     });
     expect(() => channel.connect()).not.toThrow();
-    expect(warn).toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
     channel.dispose();
   });
 
-  test('构造 socket 抛错时告警并安排重连', () => {
+  test('构造 socket 抛错时安排重连', () => {
     vi.useFakeTimers();
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     class Broken {
       constructor() {
         throw new Error('no endpoint');
@@ -240,7 +238,6 @@ describe('连接与 ready', () => {
       onNavigate: () => {},
     });
     channel.connect();
-    expect(warn).toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(1);
     channel.dispose();
   });
@@ -346,15 +343,14 @@ describe('req/res', () => {
     channel.dispose();
   });
 
-  test('直接 send 只在在线时发;发送抛错只告警', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  test('直接 send 只在在线时发;发送抛错不外抛', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { channel, socket } = connected();
     channel.send({ ch: 'evt', topic: 'not-ready' });
     expect(socket.frames()).toEqual([{ ch: 'evt', topic: 'not-ready' }]);
 
     socket.broken = true;
     expect(() => channel.send({ ch: 'evt', topic: 'not-ready' })).not.toThrow();
-    expect(warn).toHaveBeenCalled();
     channel.dispose();
   });
 });

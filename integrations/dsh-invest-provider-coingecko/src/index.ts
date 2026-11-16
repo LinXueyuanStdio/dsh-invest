@@ -18,7 +18,7 @@
 
 import { readConfig, type ConfigInput } from './config.ts';
 import { createCoingeckoAuth } from './host/auth.ts';
-import { LOG_PREFIX, PLUGIN_NAME, VENUE_ID } from './shared/descriptor.ts';
+import { credentialSourceLabel, LOG_PREFIX, PLUGIN_NAME, VENUE_ID } from './shared/descriptor.ts';
 import { coingeckoManifest } from './shared/manifest.ts';
 import type { InvestHostCtx } from 'dsh-invest';
 
@@ -83,13 +83,9 @@ export function apply(ctx: InvestHostCtx & { get?(name: string): unknown }, conf
   });
 
   const initial = options();
-  // 只报「从哪来」,不报值:日志会被贴进 issue。
   console.info(
-    `${LOG_PREFIX} 详情切面 ${VENUE_ID}:detail 已注册(仅简况;Key 来源:${
-      initial.literalApiKey === undefined
-        ? `凭据/环境 ${initial.credentialRef === '' ? '(未配置)' : initial.credentialRef}`
-        : '配置明文 apiKey'
-    };无 Key 时使用公共端点,受免费额度限制)`,
+    `${LOG_PREFIX} 详情切面 ${VENUE_ID}:detail 已注册(仅简况;Key 来源:${credentialSourceLabel(initial)};`
+    + '无 Key 时使用公共端点,受免费额度限制)',
   );
 
   const manifest = coingeckoManifest({ auth });

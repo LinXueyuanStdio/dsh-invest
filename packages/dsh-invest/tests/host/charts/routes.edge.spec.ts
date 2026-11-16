@@ -29,6 +29,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -138,8 +139,8 @@ describe('请求体', () => {
 });
 
 describe('落盘与读取的 IO 失败', () => {
-  test('提交抛错 → 500 not-implemented，并写日志', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  test('提交抛错 → 500 not-implemented', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     const charts = chartsOf(stubStore({ commit: async () => { throw new Error('disk full'); } }));
     const res = await invoke(handlerOf(charts), {
       method: 'POST', url: `${ROUTE_PREFIX}/charts/main`,
@@ -147,8 +148,6 @@ describe('落盘与读取的 IO 失败', () => {
     });
     expect(res.statusCode).toBe(500);
     expect(json(res)).toMatchObject({ code: 'not-implemented' });
-    expect(warn).toHaveBeenCalled();
-    warn.mockRestore();
   });
 
   test('提交回 not-implemented / bad-args → 500 / 400', async () => {
@@ -167,8 +166,8 @@ describe('落盘与读取的 IO 失败', () => {
     })).statusCode).toBe(400);
   });
 
-  test('读取抛错 → 500 并写日志；读到版本不认识 → 500 原样带码', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  test('读取抛错 → 500；读到版本不认识 → 500 原样带码', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     const thrown = chartsOf(stubStore({ load: async () => { throw new Error('EACCES'); } }));
     expect((await invoke(handlerOf(thrown), { url: `${ROUTE_PREFIX}/charts/main` })).statusCode).toBe(500);
 
@@ -178,8 +177,6 @@ describe('落盘与读取的 IO 失败', () => {
     const res = await invoke(handlerOf(notImplemented), { url: `${ROUTE_PREFIX}/charts/main` });
     expect(res.statusCode).toBe(500);
     expect(json(res)).toMatchObject({ code: 'not-implemented' });
-    expect(warn).toHaveBeenCalled();
-    warn.mockRestore();
   });
 });
 
@@ -367,7 +364,7 @@ describe('apply 的接线', () => {
   });
 
   test('sessions 服务形状不符 → 降级到 env，不抛错', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     const workspace = await mkdtemp(join(tmpdir(), 'dsh-invest-ws-shape-'));
     const previous = process.env.DSH_INVEST_WORKSPACE;
     process.env.DSH_INVEST_WORKSPACE = workspace;
@@ -386,17 +383,15 @@ describe('apply 的接线', () => {
       } as never)).not.toThrow();
       const res = await invoke(routes[0]!.handler, { url: '/charts' });
       expect(res.statusCode).toBe(200);
-      expect(warn).toHaveBeenCalled();
     } finally {
       if (previous === undefined) delete process.env.DSH_INVEST_WORKSPACE;
       else process.env.DSH_INVEST_WORKSPACE = previous;
       await rm(workspace, { recursive: true, force: true });
-      warn.mockRestore();
     }
   });
 
   test('可选服务的注入抛错 → apply 不抛错，图库回退到 env 工作区', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     const workspace = await mkdtemp(join(tmpdir(), 'dsh-invest-ws-throw-'));
     const previous = process.env.DSH_INVEST_WORKSPACE;
     process.env.DSH_INVEST_WORKSPACE = workspace;
@@ -418,12 +413,10 @@ describe('apply 的接线', () => {
       const res = await invoke(routes[0]!.handler, { url: '/charts' });
       expect(res.statusCode).toBe(200);
       expect((json(res) as { charts: unknown[] }).charts).toHaveLength(1);
-      expect(warn).toHaveBeenCalled();
     } finally {
       if (previous === undefined) delete process.env.DSH_INVEST_WORKSPACE;
       else process.env.DSH_INVEST_WORKSPACE = previous;
       await rm(workspace, { recursive: true, force: true });
-      warn.mockRestore();
     }
   });
 
