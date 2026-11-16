@@ -3,7 +3,7 @@
  *
  * 为什么不是「再开一个席位」:头像/搜索/消息这一行属于首页的版式,把整颗头像交给
  * 下游会让每个 provider 重画一遍外观、也拿不到统一的可达性;反过来把**登录态与
- * 表单**交给下游,首页就不必认识任何一家站点。`LoginPanel` 是唯一被让渡的界面。
+ * 表单**交给下游,首页就不必认识任何一家站点。`AuthPanel` 是唯一被让渡的界面。
  *
  * 一条纪律:**每次读取都必须落到一个可断言的文本**。`status` 只有四种,渲染端为
  * 每一种都写了文案(见 `home-page.tsx`),不存在「转圈到底」。
@@ -63,8 +63,14 @@ export interface InvestHomeAccountProtocol {
   label(): string;
   getSnapshot(): InvestHomeAccountSnapshot;
   subscribe(listener: () => void): () => void;
-  /** 未登录时弹层里的登录界面;缺席时首页只说「这个登录方式没有提供表单」。 */
-  readonly LoginPanel?: ComponentType<InvestHomeAccountProps>;
+  /**
+   * 未登录时弹层里的**认证界面**(登录与注册都由它负责);缺席时首页只说
+   * 「这个登录方式没有提供表单」。
+   *
+   * 模式切换留在提供方:有的站点只有登录、有的还有 OAuth/验证码,首页不该被迫
+   * 认识这些差别。
+   */
+  readonly AuthPanel?: ComponentType<InvestHomeAccountProps>;
   /** 已登录时菜单里的退出。 */
   signOut?(): void | Promise<void>;
   /** 状态卡在 `unavailable` 时的重试入口(缺席时界面只给说明)。 */

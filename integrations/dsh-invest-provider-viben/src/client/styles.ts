@@ -11,7 +11,7 @@
 export const VIBEN_CSS = `
 .dsh-invest-viben-feed,
 .dsh-invest-viben-hot,
-.dsh-invest-viben-login-form {
+.dsh-invest-viben-auth {
   --viben-muted: var(--dsw-alias-label-tertiary, #8a8f98);
   --viben-soft: var(--dsw-alias-label-secondary, #a8adb5);
   --viben-text: var(--dsw-alias-label-primary, #e6e8eb);
@@ -226,27 +226,86 @@ export const VIBEN_CSS = `
   background: color-mix(in srgb, var(--viben-accent) 16%, transparent);
 }
 
-.dsh-invest-viben-login-form {
+.dsh-invest-viben-auth {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-top: 8px;
+  gap: 10px;
+  width: 100%;
+  max-width: 340px;
+  margin: 2px auto 0;
+}
+
+.dsh-invest-viben-auth-modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--viben-text) 4%, transparent);
+}
+
+.dsh-invest-viben-auth-mode {
+  min-height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--viben-muted);
+  background: transparent;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.dsh-invest-viben-auth-mode[aria-pressed='true'] {
+  color: var(--viben-text);
+  background: color-mix(in srgb, var(--viben-text) 13%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--viben-text) 8%, transparent);
+}
+
+.dsh-invest-viben-auth-mode:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--viben-accent) 65%, transparent);
+  outline-offset: -1px;
+}
+
+.dsh-invest-viben-auth-mode:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 
 .dsh-invest-viben-field {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
+}
+
+.dsh-invest-viben-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .dsh-invest-viben-label {
-  color: var(--viben-muted);
+  color: var(--viben-soft);
   font-size: 11px;
+  font-weight: 500;
+}
+
+.dsh-invest-viben-label-action {
+  color: var(--viben-accent);
+  font-size: 11px;
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .dsh-invest-viben-label-action:hover {
+    text-decoration: underline;
+  }
 }
 
 .dsh-invest-viben-input {
   width: 100%;
-  height: 32px;
+  height: 34px;
   padding: 0 10px;
   border: 1px solid color-mix(in srgb, var(--viben-text) 18%, transparent);
   border-radius: 8px;
@@ -255,13 +314,134 @@ export const VIBEN_CSS = `
   font-size: 13px;
 }
 
-.dsh-invest-viben-login-form .dsh-invest-viben-button {
-  margin-top: 0;
+.dsh-invest-viben-input::placeholder {
+  color: var(--viben-muted);
+}
+
+.dsh-invest-viben-input[aria-invalid='true'] {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary, #f6465d) 65%, transparent);
 }
 
 .dsh-invest-viben-input:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--viben-accent) 65%, transparent);
   outline-offset: 1px;
+}
+
+.dsh-invest-viben-field-error {
+  color: var(--dsw-alias-state-error-primary, #f6465d);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-viben-field-hint {
+  color: var(--viben-muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-viben-password {
+  position: relative;
+  display: flex;
+}
+
+.dsh-invest-viben-password .dsh-invest-viben-input {
+  padding-right: 38px;
+}
+
+.dsh-invest-viben-reveal {
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  color: var(--viben-muted);
+  background: transparent;
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+@media (hover: hover) {
+  .dsh-invest-viben-reveal:hover {
+    color: var(--viben-text);
+    background: var(--viben-hover);
+  }
+}
+
+.dsh-invest-viben-reveal:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--viben-accent) 65%, transparent);
+  outline-offset: -1px;
+}
+
+.dsh-invest-viben-strength {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dsh-invest-viben-strength-bars {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 3px;
+}
+
+.dsh-invest-viben-strength-bar {
+  flex: 1 1 0;
+  height: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--viben-text) 10%, transparent);
+}
+
+.dsh-invest-viben-strength[data-score='1'] {
+  --viben-strength: var(--dsw-alias-state-error-primary, #f6465d);
+}
+
+.dsh-invest-viben-strength[data-score='2'] {
+  --viben-strength: var(--dsw-alias-state-warn-primary, #d99a2b);
+}
+
+.dsh-invest-viben-strength[data-score='3'] {
+  --viben-strength: var(--dsw-alias-state-success-primary, #0ecb81);
+}
+
+.dsh-invest-viben-strength-bar[data-on='true'] {
+  background: var(--viben-strength, var(--viben-accent));
+}
+
+.dsh-invest-viben-strength-label {
+  flex: none;
+  color: var(--viben-muted);
+  font-size: 11px;
+}
+
+.dsh-invest-viben-auth-terms {
+  color: var(--viben-muted);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-viben-auth-terms a {
+  color: var(--viben-accent);
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .dsh-invest-viben-auth-terms a:hover {
+    text-decoration: underline;
+  }
+}
+
+.dsh-invest-viben-button.is-block {
+  width: 100%;
+  min-height: 34px;
+  margin-top: 2px;
+  font-size: 13px;
 }
 
 .dsh-invest-viben-hint {
@@ -343,9 +523,24 @@ export const VIBEN_CSS = `
     font-size: 13px;
   }
 
+  .dsh-invest-viben-auth-mode {
+    min-height: 40px;
+    font-size: 13px;
+  }
+
+  .dsh-invest-viben-reveal {
+    width: 40px;
+    height: 40px;
+  }
+
   .dsh-invest-viben-input {
     height: 40px;
     font-size: 16px;
+  }
+
+  .dsh-invest-viben-button.is-block {
+    min-height: 44px;
+    font-size: 14px;
   }
 
   .dsh-invest-viben-link {
@@ -359,6 +554,10 @@ export const VIBEN_CSS = `
 }
 
 @container (max-width: 340px) {
+  .dsh-invest-viben-auth {
+    max-width: none;
+  }
+
   .dsh-invest-viben-card {
     padding: 8px 10px;
   }

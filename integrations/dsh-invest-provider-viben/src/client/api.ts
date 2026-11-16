@@ -14,6 +14,7 @@ import type {
   VibenFeedKind,
   VibenFeedPayload,
   VibenHotPayload,
+  VibenRegisterInput,
   VibenSessionPayload,
 } from '../shared/wire.ts';
 
@@ -26,6 +27,7 @@ export type ApiResult<T> =
 export interface VibenApi {
   session(): Promise<ApiResult<VibenSessionPayload>>;
   login(email: string, password: string): Promise<ApiResult<VibenSessionPayload>>;
+  register(input: VibenRegisterInput): Promise<ApiResult<VibenSessionPayload>>;
   logout(): Promise<ApiResult<VibenSessionPayload>>;
   feed(kind: VibenFeedKind, options?: { cursor?: string; limit?: number }): Promise<ApiResult<VibenFeedPayload>>;
   hot(): Promise<ApiResult<VibenHotPayload>>;
@@ -139,6 +141,10 @@ export function createVibenApi(options: {
       (record) => typeof record['status'] === 'string',
     ),
     login: (email, password) => post<VibenSessionPayload>(ROUTES.login, { email, password }),
+    register: async (input) => shape<VibenSessionPayload>(
+      await post<unknown>(ROUTES.register, input),
+      (record) => typeof record['status'] === 'string',
+    ),
     logout: () => post<VibenSessionPayload>(ROUTES.logout, {}),
     feed: async (kind, feedOptions = {}) => {
       const params = new URLSearchParams({

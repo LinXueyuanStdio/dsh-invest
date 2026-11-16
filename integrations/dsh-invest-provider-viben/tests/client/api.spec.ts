@@ -44,6 +44,17 @@ describe('VibenApi', () => {
     expect(calls[0]?.init?.body).toBe(JSON.stringify({ email: 'a@b.c', password: 'pw' }));
   });
 
+  it('register POST 到本插件路由并带四个字段', async () => {
+    const { fetcher, calls } = makeFetcher({ status: 'authenticated', user: { id: 'u1', name: 'A' } });
+    const api = createVibenApi({ fetcher });
+    const input = { email: 'a@b.c', username: 'newbie', displayName: '新用户', password: 'Passw0rd!' };
+    const result = await api.register(input);
+    expect(result.ok).toBe(true);
+    expect(calls[0]?.url).toBe('/dsh-invest-viben/register');
+    expect(calls[0]?.init?.method).toBe('POST');
+    expect(calls[0]?.init?.body).toBe(JSON.stringify(input));
+  });
+
   it('错误响应保留上游 code', async () => {
     const { fetcher } = makeFetcher({ code: 'login-required' }, 401);
     const api = createVibenApi({ fetcher });

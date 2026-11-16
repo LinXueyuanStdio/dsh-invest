@@ -19,6 +19,8 @@ test.describe('US-1 首页', () => {
 
     // ── 第一行:登录头像 / 搜索 / 消息 ────────────────────────────────
     const avatar = root.locator('.dsh-invest-home-avatar');
+    /** 账号弹窗:宿主 Modal portal 到 body,不在页面根里。 */
+    const auth = page.getByRole('dialog').last();
     await expect(avatar).toBeVisible();
     await expect(root.getByRole('button', { name: /Search|搜索/ })).toBeVisible();
     await expect(root.getByRole('button', { name: /Messages|消息/ })).toBeVisible();
@@ -29,9 +31,11 @@ test.describe('US-1 首页', () => {
      */
     if (await avatar.getAttribute('data-status') === 'authenticated') {
       await avatar.click();
-      await root.getByRole('button', { name: /退出登录|Sign out/ }).click();
+      await auth.getByRole('button', { name: /退出登录|Sign out/ }).click();
       await expect(avatar).toHaveAttribute('data-status', 'anonymous', { timeout: 20_000 });
-      await avatar.click();
+      // 遮罩会挡住头像,所以用弹窗自己的关闭键退出,而不是再点头像。
+      await auth.getByRole('button', { name: /关闭账号面板|Close account panel/ }).click();
+      await expect(auth).toBeHidden();
     }
 
     // ── 第二行:provider 注入的四个 tab ────────────────────────────────
@@ -124,20 +128,62 @@ test.describe('US-1 首页', () => {
     await expect(root).toContainText(/没有新的消息|No new messages/);
     await page.screenshot({ path: testInfo.outputPath('home-messages.png') });
 
-    // ── 登录:头像 → 表单 → 已登录 → 关注流出现 ─────────────────────
+    // ── 登录:头像 → 弹窗 → 已登录 → 关注流出现 ─────────────────────
     await avatar.click();
-    const email = root.locator('input[name="email"]');
+    const email = auth.locator('input[name="email"]');
     await expect(email).toBeVisible();
+    // 宿主的 Modal 按 data-modal-autofocus 决定初始焦点。
+    await expect(email).toBeFocused();
+    await expect(auth).toHaveAccessibleName(/Viben account|Viben 账号/);
+    // 站点地址来自 /session,登录模式用它给出「忘记密码」入口。
+    await expect(auth.getByRole('link', { name: /忘记密码|Forgot password/ })).toBeVisible();
+    // 宿主的弹窗有进入动画;等它落定再截,否则截到半透明的一帧。
+    await page.waitForTimeout(400);
     await page.screenshot({ path: testInfo.outputPath('home-login.png') });
     await email.fill(DEMO_EMAIL);
-    await root.locator('input[name="password"]').fill(DEMO_PASSWORD);
-    await root.locator('.dsh-invest-viben-login-form button[type="submit"]').click();
+    await auth.locator('input[name="password"]').fill(DEMO_PASSWORD);
+    await auth.locator('.dsh-invest-viben-auth button[type="submit"]').click();
     await expect(avatar).toHaveAttribute('aria-label', /兮尘/, { timeout: 20_000 });
+    await expect(auth).toBeHidden();
 
     await tabs.nth(0).click();
     await expect(root).toContainText('[关注] 今天只做了一笔 BTC 的日内', { timeout: 20_000 });
 
     await page.screenshot({ path: testInfo.outputPath('home-signed-in.png') });
+
+    // ── 注册:退出后在同一弹窗切换「注册」并创建账号(注册即登录)──────
+    await avatar.click();
+    await auth.getByRole('button', { name: /退出登录|Sign out/ }).click();
+    await expect(avatar).toHaveAttribute('data-status', 'anonymous', { timeout: 20_000 });
+
+    // 退出后弹窗还开着,认证面板直接换成「登录」模式。
+    await auth.getByRole('button', { name: /^Sign up$|^注册$/ }).click();
+    await expect(auth).toContainText(/显示名称|Display name/);
+    const stamp = Date.now().toString(36);
+    await auth.locator('input[name="username"]').fill(`e2e_${stamp}`);
+    await auth.locator('input[name="displayName"]').fill('新注册用户');
+    await auth.locator('input[name="email"]').fill(`e2e_${stamp}@viben.test`);
+    await auth.locator('input[name="password"]').fill('Passw0rd!');
+    // 强度提示与条款说明都在注册模式里。
+    await expect(auth).toContainText(/强|Strong/);
+    await expect(auth).toContainText(/Terms of Service|服务条款/);
+    await page.screenshot({ path: testInfo.outputPath('home-register.png') });
+
+    // 深色主题下认证表单也读得清(模式、字段、强度、条款)。
+    await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', ''); });
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: testInfo.outputPath('home-register-dark.png') });
+    await page.evaluate(() => { document.body.removeAttribute('data-ds-dark-theme'); });
+
+    await auth.locator('.dsh-invest-viben-auth button[type="submit"]').click();
+    await expect(avatar).toHaveAttribute('aria-label', /新注册用户/, { timeout: 20_000 });
+    await expect(avatar).toHaveAttribute('data-status', 'authenticated');
+    await expect(auth).toBeHidden();
+    await page.screenshot({ path: testInfo.outputPath('home-registered.png') });
+
+    // 注册出来的账号同样能看到关注流(上游给的是真会话)。
+    await tabs.nth(0).click();
+    await expect(root).toContainText('[关注] 今天只做了一笔 BTC 的日内', { timeout: 20_000 });
 
     // ── 深色主题:同一份 DOM 只换令牌,文字与卡片仍可读 ───────────────
     await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', ''); });

@@ -1,4 +1,15 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
+
+/**
+ * 宿主 UI 原语在 jsdom 里换成替身:真身没有声明运行期 dependencies,入口却静态
+ * import 了 clsx / shiki 等由宿主打包保证的包,isolated linker 下一个都解析不到。
+ * 替身只覆盖本包真的 value-import 的 `Modal` / `Button`。
+ */
+const primitiveStubAlias = [{
+  find: /^@deepseek-ai\/dsh-client-ui-primitives$/,
+  replacement: fileURLToPath(new URL('./tests/client/helpers/primitives-stub.tsx', import.meta.url)),
+}];
 
 /**
  * 两个项目:host 侧是纯 node,浏览器侧要 jsdom 与 React。
@@ -23,6 +34,8 @@ export default defineConfig({
           environment: 'jsdom',
           setupFiles: ['tests/client/setup.ts'],
         },
+        // 只有浏览器半会 value-import 宿主原语;host 项目的模块图里没有它。
+        resolve: { alias: primitiveStubAlias },
       },
     ],
   },

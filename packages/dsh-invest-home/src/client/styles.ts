@@ -14,7 +14,12 @@
  */
 
 export const HOME_CSS = `
-.dsh-invest-home-root {
+/*
+ * 令牌在页面根与**账号弹窗**上都定义:弹窗 portal 到 body,不在页面根的子树里,
+ * 否则里面所有 var(--home-*) 都会因为读不到值而整条失效。
+ */
+.dsh-invest-home-root,
+.dsh-invest-home-account-dialog {
   --home-up: var(--dsw-alias-state-error-primary, #f6465d);
   --home-down: var(--dsw-alias-state-success-primary, #0ecb81);
   --home-muted: var(--dsw-alias-label-tertiary, #8a8f98);
@@ -26,6 +31,9 @@ export const HOME_CSS = `
   --home-hover: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.10));
   --home-accent: #4d8dff;
   --home-mono: var(--dsw-alias-font-mono, ui-monospace, SFMono-Regular, monospace);
+}
+
+.dsh-invest-home-root {
   position: relative;
   height: 100%;
   min-height: 0;
@@ -250,12 +258,64 @@ export const HOME_CSS = `
   text-transform: uppercase;
 }
 
+.dsh-invest-home-account-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  /* 老内核不认 dvh 时退回 vh;两条都可读,后者覆盖前者。 */
+  max-height: calc(100vh - 180px);
+  max-height: min(560px, calc(100dvh - 180px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.dsh-invest-home-account-text {
+  color: var(--home-text-soft);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-home-account-hint {
+  margin-top: 4px;
+  color: var(--home-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
 .dsh-invest-home-account-row {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-top: 8px;
   min-width: 0;
+}
+
+.dsh-invest-home-account-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--home-hover);
+  color: var(--home-text);
+  font-size: 15px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.dsh-invest-home-account-avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.dsh-invest-home-account-action {
+  align-self: flex-start;
+  margin-top: 8px;
 }
 
 .dsh-invest-home-account-name {

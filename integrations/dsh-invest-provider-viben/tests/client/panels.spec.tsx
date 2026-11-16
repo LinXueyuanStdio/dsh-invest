@@ -54,6 +54,7 @@ function fakeApi(overrides: Partial<VibenApi> = {}): VibenApi {
   return {
     session: notFound as unknown as VibenApi['session'],
     login: notFound as unknown as VibenApi['login'],
+    register: notFound as unknown as VibenApi['register'],
     logout: notFound as unknown as VibenApi['logout'],
     feed: notFound as unknown as VibenApi['feed'],
     hot: notFound as unknown as VibenApi['hot'],
@@ -275,8 +276,43 @@ describe('热榜面板', () => {
   });
 });
 
-describe('登录协议', () => {
-  it('login 成功后快照变已登录并回调关闭面板', async () => {
+describe('登录与注册', () => {
+  /** 给输入框赋值(React 的 onChange 走原生 setter + input 事件)。 */
+  async function typeInto(input: HTMLInputElement, value: string): Promise<void> {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    await flush(() => {
+      setter?.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
+  /** 提交表单。 */
+  async function submit(form: Element | null): Promise<void> {
+    expect(form).not.toBeNull();
+    await flush(() => {
+      form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    await settle();
+  }
+
+  /** 挂载认证面板。 */
+  function mountAuth(account: ReturnType<typeof import('../../src/client/account.tsx')['createVibenAccount']>): { panel: Mounted; onSignedIn: ReturnType<typeof vi.fn> } {
+    const AuthPanel = account.protocol.AuthPanel;
+    expect(AuthPanel).toBeDefined();
+    const onSignedIn = vi.fn();
+    const panel = mount(createElement(AuthPanel!, { onSignedIn }));
+    mounted = panel;
+    return { panel, onSignedIn };
+  }
+
+  /** 切到注册。 */
+  async function switchToSignUp(panel: Mounted): Promise<void> {
+    const modes = panel.queryAll('.dsh-invest-viben-auth-mode');
+    expect(modes).toHaveLength(2);
+    await flush(() => { (modes[1] as HTMLElement).click(); });
+  }
+
+  it('登录成功后快照变已登录并回调关闭面板', async () => {
     const { createVibenAccount } = await import('../../src/client/account.tsx');
     const login = vi.fn(async (): Promise<ApiResult<VibenSessionPayload>> => ({
       ok: true,
@@ -290,24 +326,132 @@ describe('登录协议', () => {
     await settle();
     expect(account.protocol.getSnapshot().status).toBe('anonymous');
 
-    const LoginPanel = account.protocol.LoginPanel;
-    expect(LoginPanel).toBeDefined();
-    const onSignedIn = vi.fn();
-    const panel = mount(createElement(LoginPanel!, { onSignedIn }));
-    mounted = panel;
+    const { panel, onSignedIn } = mountAuth(account);
     const inputs = panel.queryAll('.dsh-invest-viben-input') as HTMLInputElement[];
-    await flush(() => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-      setter?.call(inputs[0]!, 'a@b.c');
-      inputs[0]!.dispatchEvent(new Event('input', { bubbles: true }));
-      setter?.call(inputs[1]!, 'pw');
-      inputs[1]!.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    await flush(() => { (panel.query('form') as HTMLFormElement).dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
-    await settle();
+    expect(inputs).toHaveLength(2);
+    await typeInto(inputs[0]!, 'a@b.c');
+    await typeInto(inputs[1]!, 'pw');
+    await submit(panel.query('form'));
+
     expect(login).toHaveBeenCalledWith('a@b.c', 'pw');
     expect(onSignedIn).toHaveBeenCalledTimes(1);
-    expect(account.protocol.getSnapshot().status).toBe('authenticated');
+    expect(account.protocol.getSnapshot()).toMatchObject({
+      status: 'authenticated',
+      user: { id: 'u1', name: '兮尘' },
+    });
+    account.dispose();
+  });
+
+  it('注册成功:字段原样交给 api,注册即登录', async () => {
+    const { createVibenAccount } = await import('../../src/client/account.tsx');
+    const register = vi.fn(async (): Promise<ApiResult<VibenSessionPayload>> => ({
+      ok: true,
+      value: { status: 'authenticated', user: { id: 'u2', name: '新用户', handle: 'newbie' } },
+    }));
+    const api = fakeApi({
+      session: async () => ({ ok: true, value: { status: 'anonymous' } }),
+      register,
+    });
+    const account = createVibenAccount({ api, localeSource: createLocaleSource() });
+    await settle();
+    const { panel, onSignedIn } = mountAuth(account);
+
+    await switchToSignUp(panel);
+    await typeInto(panel.query('input[name="username"]') as HTMLInputElement, ' newbie ');
+    await typeInto(panel.query('input[name="displayName"]') as HTMLInputElement, '新用户');
+    await typeInto(panel.query('input[name="email"]') as HTMLInputElement, ' new@viben.test ');
+    await typeInto(panel.query('input[name="password"]') as HTMLInputElement, 'Passw0rd!');
+    expect(panel.text()).toContain(DICT_EN['auth.usernameHint']);
+    await submit(panel.query('form'));
+
+    expect(register).toHaveBeenCalledWith({
+      email: 'new@viben.test',
+      username: 'newbie',
+      displayName: '新用户',
+      password: 'Passw0rd!',
+    });
+    expect(onSignedIn).toHaveBeenCalledTimes(1);
+    expect(account.protocol.getSnapshot()).toMatchObject({
+      status: 'authenticated',
+      user: { id: 'u2', name: '新用户' },
+    });
+    account.dispose();
+  });
+
+  it('注册表单在提交前做字段校验,不合法就不打 api', async () => {
+    const { createVibenAccount } = await import('../../src/client/account.tsx');
+    const register = vi.fn();
+    const api = fakeApi({
+      session: async () => ({ ok: true, value: { status: 'anonymous' } }),
+      register,
+    });
+    const account = createVibenAccount({ api, localeSource: createLocaleSource() });
+    await settle();
+    const { panel } = mountAuth(account);
+    await switchToSignUp(panel);
+    await typeInto(panel.query('input[name="email"]') as HTMLInputElement, 'not-an-email');
+    await typeInto(panel.query('input[name="username"]') as HTMLInputElement, 'x');
+    await typeInto(panel.query('input[name="password"]') as HTMLInputElement, 'short');
+    await submit(panel.query('form'));
+
+    expect(register).not.toHaveBeenCalled();
+    expect(panel.text()).toContain(DICT_EN['auth.error.emailInvalid']);
+    expect(panel.text()).toContain(DICT_EN['auth.error.usernameInvalid']);
+    expect(panel.text()).toContain(DICT_EN['auth.error.passwordShort']);
+    account.dispose();
+  });
+
+  it('服务端说用户名被占时给一行可读错误', async () => {
+    const { createVibenAccount } = await import('../../src/client/account.tsx');
+    const api = fakeApi({
+      session: async () => ({ ok: true, value: { status: 'anonymous' } }),
+      register: async () => ({ ok: false, code: 'account-taken', status: 400 }),
+    });
+    const account = createVibenAccount({ api, localeSource: createLocaleSource() });
+    await settle();
+    const { panel } = mountAuth(account);
+    await switchToSignUp(panel);
+    await typeInto(panel.query('input[name="username"]') as HTMLInputElement, 'taken');
+    await typeInto(panel.query('input[name="email"]') as HTMLInputElement, 'a@b.c');
+    await typeInto(panel.query('input[name="password"]') as HTMLInputElement, 'Passw0rd!');
+    await submit(panel.query('form'));
+
+    expect(panel.text()).toContain(DICT_EN['error.accountTaken']);
+    account.dispose();
+  });
+
+  it('密码强度与显示/隐藏密码', async () => {
+    const { createVibenAccount } = await import('../../src/client/account.tsx');
+    const api = fakeApi({ session: async () => ({ ok: true, value: { status: 'anonymous' } }) });
+    const account = createVibenAccount({ api, localeSource: createLocaleSource() });
+    await settle();
+    const { panel } = mountAuth(account);
+    await switchToSignUp(panel);
+
+    const password = panel.query('input[name="password"]') as HTMLInputElement;
+    await typeInto(password, 'abc');
+    expect(panel.text()).toContain(DICT_EN['auth.strength.weak']);
+    await typeInto(password, 'Abcdef12!');
+    expect(panel.text()).toContain(DICT_EN['auth.strength.strong']);
+
+    expect(password.type).toBe('password');
+    const reveal = panel.query('.dsh-invest-viben-reveal') as HTMLElement;
+    await flush(() => { reveal.click(); });
+    expect((panel.query('input[name="password"]') as HTMLInputElement).type).toBe('text');
+    account.dispose();
+  });
+
+  it('切到注册保留邮箱、清掉密码', async () => {
+    const { createVibenAccount } = await import('../../src/client/account.tsx');
+    const api = fakeApi({ session: async () => ({ ok: true, value: { status: 'anonymous' } }) });
+    const account = createVibenAccount({ api, localeSource: createLocaleSource() });
+    await settle();
+    const { panel } = mountAuth(account);
+    await typeInto(panel.query('input[name="email"]') as HTMLInputElement, 'keep@viben.test');
+    await typeInto(panel.query('input[name="password"]') as HTMLInputElement, 'secret123');
+    await switchToSignUp(panel);
+    expect((panel.query('input[name="email"]') as HTMLInputElement).value).toBe('keep@viben.test');
+    expect((panel.query('input[name="password"]') as HTMLInputElement).value).toBe('');
     account.dispose();
   });
 });
