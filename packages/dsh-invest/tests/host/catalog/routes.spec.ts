@@ -80,13 +80,30 @@ async function call(route: string, method = 'GET', options: Parameters<typeof de
 }
 
 describe('catalog routes', () => {
-  it('GET /catalog/search:一次查询,禁缓存', async () => {
-    const { handled, res } = await call('/catalog/search?q=BTC&limit=10');
+  it('GET /catalog/search:一次查询,禁缓存,offset 透传', async () => {
+    const context = deps();
+    const res = response();
+    const handled = await handleCatalogRoute(
+      { url: 'http://localhost/catalog/search?q=BTC&limit=10&offset=20', method: 'GET' },
+      res,
+      '/catalog/search',
+      context.deps,
+    );
     expect(handled).toBe(true);
     expect(res.statusCode).toBe(200);
     expect(res.headers['cache-control']).toBe('no-store');
     expect(json(res)).toMatchObject({ ok: true, q: 'BTC', limit: 10, total: 1 });
     expect((json(res)['rows'] as unknown[])[0]).toMatchObject({ venue: 'binance', ticker: 'BTCUSDT' });
+    expect(context.search).toHaveBeenCalledWith({ q: 'BTC', limit: 10, offset: 20 });
+    // 坏 offset(负数/非数字)夹成 0,不把请求打成 400。
+    const clamped = deps();
+    await handleCatalogRoute(
+      { url: 'http://localhost/catalog/search?q=BTC&offset=-5', method: 'GET' },
+      response(),
+      '/catalog/search',
+      clamped.deps,
+    );
+    expect(clamped.search).toHaveBeenCalledWith(expect.objectContaining({ offset: 0 }));
   });
 
   it('GET /catalog/status:返回索引与预热状态', async () => {

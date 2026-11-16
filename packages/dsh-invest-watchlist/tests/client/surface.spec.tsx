@@ -217,7 +217,8 @@ interface FetchOptions {
   readonly catalog?: {
     readonly status?: unknown;
     readonly warm?: unknown;
-    readonly search?: (q: string) => unknown;
+    /** 第二个参数是请求里的 `offset`(宿主分页游标)。 */
+    readonly search?: (q: string, offset: number) => unknown;
   };
 }
 
@@ -273,11 +274,13 @@ function makeFetch(initial: WatchlistDocument = baseDocument(), options: FetchOp
       };
     }
     if (options.catalog !== undefined && method === 'GET' && url.includes('/dsh-invest/catalog/search')) {
-      const q = new URL(url, 'http://x').searchParams.get('q') ?? '';
+      const params = new URL(url, 'http://x').searchParams;
+      const q = params.get('q') ?? '';
+      const offset = Number(params.get('offset') ?? 0);
       return {
         ok: true,
         status: 200,
-        json: async () => options.catalog!.search?.(q) ?? {
+        json: async () => options.catalog!.search?.(q, offset) ?? {
           ok: true, q, limit: 800, total: 2,
           rows: [
             { venue: 'binance', market: 'spot', ticker: 'BTCUSDT', description: 'BTC / USDT', base: 'BTC', quote: 'USDT' },
@@ -2562,7 +2565,7 @@ describe('批量加入', () => {
     view.unmount();
   });
 
-  it('索引模式:首屏只预热主源,输入完整代码后才补长尾源', async () => {
+  it('索引模式:首屏只预热主源,主源排完自动补长尾源(不必等用户搜索)', async () => {
     const sources = Array.from({ length: 21 }, (_, index) => ({
       id: `s${String(index).padStart(2, '0')}`,
       label: { zh: `源${index}`, en: `Source ${index}` },
@@ -2576,7 +2579,7 @@ describe('批量加入', () => {
       catalog: {
         warm: { running: false, total: 0, done: 0, failed: 0, pending: 0, active: 0 },
         search: (q) => ({
-          ok: true, q, limit: 800, total: 1,
+          ok: true, q, limit: 500, total: 1,
           rows: [{ venue: 's00', market: 'spot', ticker: 'BTCUSDT', description: 'BTC / USDT', base: 'BTC', quote: 'USDT' }],
           warming: { running: false, total: 0, done: 0, failed: 0, pending: 0, active: 0 },
         }),
@@ -2586,16 +2589,139 @@ describe('批量加入', () => {
     await flush(async () => { await Promise.resolve(); });
     await click(part(view, 'batch-add-button'));
     await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 500); }); });
-    const before = fake.calls.filter((call) => call.method === 'POST' && call.url.includes('/catalog/warm'));
-    expect(before).toHaveLength(1);
-    expect(before[0]?.url).not.toContain('s20');
-    expect(before[0]?.url.split('venues=')[1]?.split('%2C')).toHaveLength(20);
+    const calls = fake.calls.filter((call) => call.method === 'POST' && call.url.includes('/catalog/warm'));
+    // 第一次只排主源;主源这一轮已排完(running:false),长尾随即自动补上。
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.url).not.toContain('s20');
+    expect(calls[0]?.url.split('venues=')[1]?.split('%2C')).toHaveLength(20);
+    expect(calls[1]?.url.split('venues=')[1]?.split('%2C')).toEqual(['s20']);
 
+    // 已经在补了,输入不再重复排一次。
     await typeInto(document.querySelector('[data-testid="batch-input"]')!, 'BTCUSDT');
     await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 500); }); });
-    const after = fake.calls.filter((call) => call.method === 'POST' && call.url.includes('/catalog/warm'));
-    expect(after).toHaveLength(2);
-    expect(after[1]?.url).toContain('s20');
+    expect(fake.calls.filter((call) => call.method === 'POST' && call.url.includes('/catalog/warm'))).toHaveLength(2);
+    view.unmount();
+  });
+
+  it('浏览列表:滚动到底自动追加渲染窗口,接近已加载末尾时预取下页', async () => {
+    const rows = Array.from({ length: 700 }, (_, index) => ({
+      venue: 'binance',
+      market: 'spot',
+      ticker: `C${String(index).padStart(4, '0')}USDT`,
+      description: `C${String(index).padStart(4, '0')} / USDT`,
+      base: `C${String(index).padStart(4, '0')}`,
+      quote: 'USDT',
+    }));
+    const fake = makeFetch(baseDocument(), {
+      catalog: {
+        search: (q, offset) => ({
+          ok: true, q, limit: 500, total: rows.length,
+          rows: rows.slice(offset, offset + 500),
+          warming: { running: false, total: 0, done: 0, failed: 0, pending: 0, active: 0 },
+        }),
+      },
+    });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'batch-add-button'));
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 500); }); });
+    const list = document.querySelector('[data-testid="add-list"]') as HTMLElement;
+    const rowsNow = (): number => document.querySelectorAll('.dsh-invest-watchlist-add-row').length;
+    // 首屏只渲染前 40 个,但第一页 500 行已经取回。
+    expect(rowsNow()).toBe(40);
+    expect(fake.calls.filter((call) => call.url.includes('/catalog/search'))[0]?.url)
+      .toBe('/dsh-invest/catalog/search?q=&limit=500');
+
+    // 滚到底:渲染窗口 +60,已加载的数据还够撑一屏,不该再发请求。
+    Object.defineProperty(list, 'clientHeight', { configurable: true, value: 600 });
+    Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 2_000 });
+    Object.defineProperty(list, 'scrollTop', { configurable: true, value: 1_500 });
+    await flush(() => { list.dispatchEvent(new Event('scroll')); });
+    expect(rowsNow()).toBe(100);
+
+    // 一直滚到已加载行数的末尾:预取下一页,偏移就是上一页的行数。
+    await flush(async () => {
+      for (let step = 0; step < 8; step += 1) {
+        list.dispatchEvent(new Event('scroll'));
+        await new Promise((resolve) => { setTimeout(resolve, 0); });
+      }
+    });
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 50); }); });
+    const searches = fake.calls.filter((call) => call.url.includes('/catalog/search'));
+    expect(searches.some((call) => call.url.includes('offset=500'))).toBe(true);
+    expect(rowsNow()).toBeGreaterThan(100);
+    view.unmount();
+  });
+
+  it('旧宿主不认识 offset:重复页当作到底,不要一直点没有反应的「加载更多」', async () => {
+    const rows = [
+      { venue: 'binance', market: 'spot', ticker: 'BTCUSDT', description: 'BTC / USDT', base: 'BTC', quote: 'USDT' },
+      { venue: 'coinbase', market: 'spot', ticker: 'BTC/USDT', description: 'BTC / USDT', base: 'BTC', quote: 'USDT' },
+    ];
+    const fake = makeFetch(baseDocument(), {
+      catalog: {
+        // 旧宿主:忽略 offset,total 却报一个很大的数。
+        search: (q) => ({
+          ok: true, q, limit: 500, total: 100,
+          rows,
+          warming: { running: false, total: 0, done: 0, failed: 0, pending: 0, active: 0 },
+        }),
+      },
+    });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'batch-add-button'));
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 500); }); });
+    expect(document.querySelectorAll('.dsh-invest-watchlist-add-row')).toHaveLength(1);
+    // 列表撑不满一屏,自动加载会试着要第二页(offset=2);旧宿主回同一页 → 停下。
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 300); }); });
+    const searches = fake.calls.filter((call) => call.url.includes('/catalog/search'));
+    expect(searches.some((call) => call.url.includes('offset=2'))).toBe(true);
+    expect(searches.some((call) => call.url.includes('offset=4'))).toBe(false);
+    // 同一页回来 = 宿主没按偏移取:停下并给「已加载全部」,而不是继续要下一页。
+    expect(document.querySelector('[data-testid="add-loaded-all"]')).not.toBeNull();
+    expect(document.querySelectorAll('.dsh-invest-watchlist-add-row')).toHaveLength(1);
+    expect(document.querySelector('[data-testid="add-load-more"]')).toBeNull();
+    view.unmount();
+  });
+
+  it('浏览列表:索引预热完成时自动刷新已加载的页,不用关闭重开', async () => {
+    let warming = { running: true, total: 2, done: 0, failed: 0, pending: 2, active: 0 };
+    let indexRows = 1;
+    let catalogRows = [
+      { venue: 'binance', market: 'spot', ticker: 'AAAUSDT', description: 'AAA / USDT', base: 'AAA', quote: 'USDT' },
+    ];
+    makeFetch(baseDocument(), {
+      catalog: {
+        get status() {
+          return {
+            ok: true,
+            index: { available: true, rows: indexRows, venues: [{ venue: 'binance', rows: indexRows, fetchedAt: 1 }] },
+            warming,
+          };
+        },
+        get warm() { return warming; },
+        search: (q, offset) => ({
+          ok: true, q, limit: 500, total: catalogRows.length,
+          rows: catalogRows.slice(offset, offset + 500),
+          warming,
+        }),
+      },
+    });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'batch-add-button'));
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 500); }); });
+    expect(document.body.textContent).toContain('AAA');
+
+    // 索引建完了,又长出一个标的:轮询应当自己把列表刷出来。
+    catalogRows = [...catalogRows, {
+      venue: 'binance', market: 'spot', ticker: 'BBBUSDT', description: 'BBB / USDT', base: 'BBB', quote: 'USDT',
+    }];
+    indexRows = 2;
+    warming = { running: false, total: 2, done: 2, failed: 0, pending: 0, active: 0 };
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 1_500); }); });
+    expect(document.body.textContent).toContain('BBB');
     view.unmount();
   });
 

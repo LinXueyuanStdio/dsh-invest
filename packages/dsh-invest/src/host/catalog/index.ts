@@ -27,9 +27,13 @@ const SCHEMA_VERSION = 1;
 export const CATALOG_SEARCH_LIMIT_MAX = 2_000;
 /** 默认一次搜索的行数。 */
 export const CATALOG_SEARCH_LIMIT_DEFAULT = 500;
-/** 空查询时每个 venue 最多取几行(保证结果覆盖多个源,而不是被第一个源刷满)。 */
-export const CATALOG_PER_VENUE_DEFAULT = 5;
-export const CATALOG_PER_VENUE_MAX = 50;
+/**
+ * 分页游标上限。
+ *
+ * 索引是缓存,行数有界;给一个远大于真实行数的上限,是为了让「翻到没有」变成
+ * 「回空页」,而不是让一个坏参数把 SQLite 拖进一次长扫描。
+ */
+export const CATALOG_SEARCH_OFFSET_MAX = 1_000_000;
 
 const SEARCH_ESCAPE = "\\";
 
@@ -111,8 +115,8 @@ export interface CatalogRow {
 export interface CatalogSearchQuery {
   readonly q: string;
   readonly limit?: number;
-  /** 空查询时每个 venue 取样几行。 */
-  readonly perVenue?: number;
+  /** 跳过多少行。浏览与搜索走**同一份**稳定顺序,翻页靠它前进。 */
+  readonly offset?: number;
 }
 
 /** 一次搜索的结果。 */
@@ -349,17 +353,22 @@ export function createCatalogIndex(options: CatalogIndexOptions): CatalogIndex {
     search(query) {
       const q = query.q.trim();
       const limit = clampInt(query.limit, CATALOG_SEARCH_LIMIT_DEFAULT, 1, CATALOG_SEARCH_LIMIT_MAX);
+      const offset = clampInt(query.offset, 0, 0, CATALOG_SEARCH_OFFSET_MAX);
       const database = openDb();
       if (database === undefined) return { q, rows: [], total: 0, limit };
       try {
         if (q === '') {
-          const perVenue = clampInt(query.perVenue, CATALOG_PER_VENUE_DEFAULT, 1, CATALOG_PER_VENUE_MAX);
+          /*
+           * 浏览列表按 base 全局排序,而不是「每个 venue 取几行」:翻页必须落在
+           * **同一份**顺序上,否则第二页会把 base 更小的行插到用户已经看过的
+           * 位置前面,列表在滚动时整体跳一次。按 base 排也仍然覆盖多个源 ——
+           * 同一个字母区间里各 venue 的行是交错的,不会让第一个源刷满一页。
+           */
           const rows = database.prepare(
-            `SELECT venue, market, ticker, description, type, base, quote, name FROM (
-               SELECT *, ROW_NUMBER() OVER (PARTITION BY venue ORDER BY ticker_upper) AS rn
-               FROM symbol
-             ) WHERE rn <= ? ORDER BY venue, ticker_upper LIMIT ?`,
-          ).all(perVenue, limit) as Row[];
+            `SELECT venue, market, ticker, description, type, base, quote, name FROM symbol
+             ORDER BY base_upper, venue, market, ticker
+             LIMIT ? OFFSET ?`,
+          ).all(limit, offset) as Row[];
           const totalRow = database.prepare('SELECT COUNT(*) AS n FROM symbol').get() as Row | undefined;
           return { q, rows: rows.map(rowOf), total: Number(totalRow?.['n'] ?? 0), limit };
         }
@@ -380,9 +389,9 @@ export function createCatalogIndex(options: CatalogIndexOptions): CatalogIndex {
              WHEN ticker_upper LIKE ? ESCAPE '${SEARCH_ESCAPE}' THEN 2
              WHEN base_upper LIKE ? ESCAPE '${SEARCH_ESCAPE}' THEN 3
              ELSE 4 END,
-             venue, ticker_upper
-           LIMIT ?`,
-        ).all(contains, contains, description, description, needle, needle, prefix, prefix, limit) as Row[];
+             venue, ticker_upper, market, ticker
+           LIMIT ? OFFSET ?`,
+        ).all(contains, contains, description, description, needle, needle, prefix, prefix, limit, offset) as Row[];
         const totalRow = database.prepare(
           `SELECT COUNT(*) AS n FROM symbol WHERE ${where}`,
         ).get(contains, contains, description, description) as Row | undefined;

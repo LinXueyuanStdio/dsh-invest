@@ -70,13 +70,36 @@ describe('catalog index', () => {
     }
   });
 
-  it('空查询按 venue 取样,不会只返回第一个 venue', () => {
+  it('空查询按 base 稳定排序,offset 翻页不重不漏', () => {
     const index = createCatalogIndex({ file: tempFileSync() });
     try {
       index.replaceVenue('binance', BINANCE, 1_000);
       index.replaceVenue('coinbase', COINBASE, 1_000);
-      const result = index.search({ q: '', limit: 10, perVenue: 1 });
-      expect(result.rows.map((row) => row.venue).sort()).toEqual(['binance', 'coinbase']);
+      const all = index.search({ q: '', limit: 100 }).rows;
+      // 多个源的标的都在,不会被第一个源刷满。
+      expect(new Set(all.map((row) => row.venue))).toEqual(new Set(['binance', 'coinbase']));
+      // 顺序按 base;同一个 base 的行相邻(自选弹窗按 base 聚合,不能被拆到两页)。
+      expect(all.map((row) => row.base)).toEqual([...all.map((row) => row.base)].sort());
+      // 逐页取和一次取完完全一致 —— 第二页不会把 base 更小的行插到前面。
+      const paged = [0, 1, 2, 3].flatMap((offset) => index.search({ q: '', limit: 1, offset }).rows);
+      expect(paged).toEqual(all);
+      expect(index.search({ q: '', limit: 1, offset: 4 }).rows).toEqual([]);
+    } finally {
+      index.close();
+    }
+  });
+
+  it('搜索也接受 offset:页与页不重叠,翻到没有就回空页', () => {
+    const index = createCatalogIndex({ file: tempFileSync() });
+    try {
+      index.replaceVenue('binance', BINANCE, 1_000);
+      index.replaceVenue('coinbase', COINBASE, 1_000);
+      const first = index.search({ q: 'BTC', limit: 1, offset: 0 }).rows;
+      const second = index.search({ q: 'BTC', limit: 1, offset: 1 }).rows;
+      expect(first).toHaveLength(1);
+      expect(second).toHaveLength(1);
+      expect(second[0]).not.toEqual(first[0]);
+      expect(index.search({ q: 'BTC', limit: 2, offset: 4 }).rows).toEqual([]);
     } finally {
       index.close();
     }

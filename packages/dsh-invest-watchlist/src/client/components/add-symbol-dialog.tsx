@@ -11,7 +11,7 @@
  * @module dsh-invest-watchlist/client/components/add-symbol-dialog
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type UIEvent } from 'react';
 import type { WatchlistQuote } from 'dsh-invest/client/service';
 import type {
   CatalogRowInfo,
@@ -25,7 +25,7 @@ import { formatPrice, sparkDataUri } from '../grid.ts';
 import { CRYPTO_ICON_SVG } from '../crypto-icons.ts';
 import { parseManualInstrument } from '../manual.ts';
 
-/** 首屏先加载多少个源(按声明的 order)。其余长尾源在用户搜索时再补。 */
+/** 首屏先加载多少个源(按声明的 order)。其余长尾源在主源预热完后自动补。 */
 const PRIMARY_SOURCE_LIMIT = 20;
 
 /** 客户端源目录缓存:关掉弹窗再打开不重拉;10 分钟后允许重新验证。 */
@@ -33,6 +33,24 @@ const SOURCE_CACHE_TTL_MS = 10 * 60_000;
 
 /** 服务端搜索结果缓存:同一查询在会话内立即出结果,网络请求仍会刷新。 */
 const SEARCH_CACHE_TTL_MS = 30_000;
+
+/**
+ * 一次目录查询取多少行。
+ *
+ * 500 行大约折成几百个标的,足够填满弹窗几十屏;宿主单次上限是 2000。
+ */
+const PAGE_LIMIT = 500;
+
+/** 首屏渲染多少个标的;之后按滚动一屏屏追加。 */
+const INITIAL_ROWS = 40;
+/** 每次滚动到底追加多少个标的。 */
+const ROWS_PER_STEP = 60;
+/** 已渲染的标的离已加载末尾还剩多少时先预取下一页(用户滚到时数据已经在路上)。 */
+const PRELOAD_ROWS = 80;
+/** 离列表底部多少像素就当作「到底了」。 */
+const PRELOAD_PX = 240;
+/** 旧路径没有索引,补源时一次并发几个上游。 */
+const LEGACY_BATCH = 8;
 
 interface CachedSource {
   readonly at: number;
@@ -237,7 +255,6 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState('all');
   const [star, setStar] = useState(false);
-  const [expanded, setExpanded] = useState(false);
   const [market, setMarket] = useState<'all' | 'spot' | 'perp'>('all');
   const [focused, setFocused] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -251,6 +268,12 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
   const [warming, setWarming] = useState<CatalogWarmInfo | undefined>(undefined);
   /** 长尾源在后台补充(不挡首屏)。 */
   const [background, setBackground] = useState(false);
+  /** 当前渲染到第几个标的(渲染窗口),滚动到底再追加。 */
+  const [shown, setShown] = useState(INITIAL_ROWS);
+  /** 宿主/旧路径的目录已经取完,再滚也没有更多。 */
+  const [exhausted, setExhausted] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreFailed, setLoadMoreFailed] = useState(false);
   const modeRef = useRef<'checking' | 'index' | 'legacy'>('checking');
   const primaryRef = useRef<readonly WatchlistSourceInfo[]>([]);
   const longTailRef = useRef<readonly WatchlistSourceInfo[]>([]);
@@ -260,6 +283,29 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
   const searchSeq = useRef(0);
   const queryRef = useRef('');
   const fingerprintRef = useRef('');
+  const warmingRef = useRef<CatalogWarmInfo | undefined>(undefined);
+  /** 长尾源是否已经排进过预热队列(每次打开/重试只排一次)。 */
+  const longTailAsked = useRef(false);
+  const backgroundBusy = useRef(false);
+  /** 预热结束的刷新撞上正在取页时,记下来等这一页回来再跑。 */
+  const refreshWanted = useRef(false);
+  const refreshRef = useRef<() => void>(() => { /* 首次渲染前挂上 */ });
+  /**
+   * 上一页的行标识(venue:ticker)。
+   *
+   * 旧宿主不认识 `offset`,对任何偏移都回同一页;靠「这一页和上一页一模一样」
+   * 认出来,把它当作到底,而不是让用户对着一个永远不动的「加载更多」反复点。
+   */
+  const lastPageIds = useRef<readonly string[]>([]);
+  /**
+   * 当前查询的分页游标。
+   *
+   * `key` 把「查询词 + 语言」绑在一起:换查询词就从第 0 行重来,而索引预热期间
+   * 的刷新**不重置**它 —— 用户翻到的深度不能被后台刷新吃掉。
+   */
+  const pageRef = useRef({
+    key: '', offset: 0, started: false, exhausted: false, busy: false,
+  });
   const alive = useRef(true);
   const generation = useRef(0);
   queryRef.current = query;
@@ -358,15 +404,185 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
     if (!background) {
       setCatalogFailed(produced === 0 && failed === list.length);
       setCatalogLoading(false);
+      // 没有长尾源时,首屏这一轮就是全部;否则等滚动/预加载再去补。
+      setExhausted(loadedSources.current.size >= primaryRef.current.length + longTailRef.current.length);
     }
     setBackground(false);
   }, [appendEntries, props.api, props.locale]);
 
   /**
-   * 新路径:一次服务端索引查询。
+   * 旧路径的后台补充:把还没加载的源补进来。
+   *
+   * 一次只跑一轮;失败的源留到「加载更多」再重试 —— 自动重试会让一个稳定
+   * 失败的源在后台无限重连。
+   */
+  const loadMoreLegacy = useCallback((): void => {
+    if (modeRef.current !== 'legacy' || backgroundBusy.current) return;
+    const all = [...primaryRef.current, ...longTailRef.current];
+    if (loadedSources.current.size >= all.length) { setExhausted(true); return; }
+    backgroundBusy.current = true;
+    setBackground(true);
+    setLoadMoreFailed(false);
+    void (async () => {
+      /*
+       * 一次只并发 8 个源:旧宿主没有索引,这条路径要对着几十个上游逐个读目录,
+       * 一把全发出去容易被限流。源返回就追加,列表是渐进长出来的。
+       */
+      try {
+        for (let index = 0; index < all.length; index += LEGACY_BATCH) {
+          if (!alive.current) return;
+          // 每批都会把 background 收掉;批次之间保持「还在补」的提示。
+          setBackground(true);
+          await loadLegacySources(
+            all.slice(index, index + LEGACY_BATCH),
+            { background: true, generation: generation.current },
+          );
+        }
+      } finally {
+        backgroundBusy.current = false;
+        if (!alive.current) return;
+        const complete = loadedSources.current.size >= all.length;
+        setExhausted(complete);
+        if (!complete) setLoadMoreFailed(true);
+      }
+    })();
+  }, [loadLegacySources]);
+
+  /** 预热进度存两份:轮询要比较上一刻的 running,不能等下一次渲染。 */
+  const applyWarming = useCallback((info: CatalogWarmInfo | undefined): void => {
+    warmingRef.current = info;
+    setWarming(info);
+  }, []);
+
+  /**
+   * 索引模式的长尾预热。
+   *
+   * 主源预热完(或本来就新鲜)之后自动排一次:只预热前 20 个源时,浏览列表
+   * 永远只有这几个源,往下翻也翻不出别的交易所 —— 这正是「索引没把标的加载完」
+   * 的来源。每次打开只排一次;用户提前输入两个字符会先排全部源。
+   */
+  const warmLongTail = useCallback((): void => {
+    if (modeRef.current !== 'index' || longTailAsked.current) return;
+    if (longTailRef.current.length === 0) return;
+    longTailAsked.current = true;
+    void props.api.catalogWarm(longTailRef.current.map((source) => source.id)).then((result) => {
+      if (!alive.current) return;
+      if (!result.ok) { longTailAsked.current = false; return; }
+      applyWarming(result.warming);
+    }).catch(() => { longTailAsked.current = false; });
+  }, [applyWarming, props.api]);
+
+  /** 取下一页目录行。偏移由 `pageRef` 记住,重复调用不会取到同一页。 */
+  const loadNextPage = useCallback(async (): Promise<void> => {
+    const q = queryRef.current.trim();
+    const key = `${q}\u0000${props.locale ?? ''}`;
+    const page = pageRef.current;
+    if (modeRef.current !== 'index' || page.busy || page.exhausted || !page.started || page.key !== key) return;
+    const gen = generation.current;
+    page.busy = true;
+    setLoadingMore(true);
+    setLoadMoreFailed(false);
+    const offset = page.offset;
+    try {
+      const result = await props.api.catalogSearch(q, PAGE_LIMIT, offset);
+      if (!alive.current || gen !== generation.current || pageRef.current.key !== key) return;
+      if (!result.ok) { setLoadMoreFailed(true); return; }
+      const pageIds = result.rows.map((row) => `${row.venue}:${row.ticker}`);
+      const repeated = offset > 0 && pageIds.length > 0
+        && pageIds.length === lastPageIds.current.length
+        && pageIds.every((id, position) => id === lastPageIds.current[position]);
+      applyWarming(result.warming);
+      appendEntries(rowsToEntries(result.rows));
+      if (repeated) {
+        // 旧宿主不认 offset:同一页反复回来。别再推进游标,当作到底。
+        page.exhausted = true;
+        setExhausted(true);
+        return;
+      }
+      lastPageIds.current = pageIds;
+      page.offset = offset + result.rows.length;
+      page.exhausted = result.rows.length === 0 || page.offset >= result.total;
+      setExhausted(page.exhausted);
+    } finally {
+      page.busy = false;
+      if (alive.current) setLoadingMore(false);
+      if (refreshWanted.current) { refreshWanted.current = false; refreshRef.current(); }
+    }
+  }, [appendEntries, applyWarming, props.api, props.locale, rowsToEntries]);
+
+  /**
+   * 预热期间只把第 0 页重取一遍。
+   *
+   * 索引边写边长,`total` 也在长;第 0 页的变化能让新行立刻出现在列表里,而
+   * 不用重取用户已经翻过的所有页。
+   */
+  const refreshFirstPage = useCallback(async (): Promise<void> => {
+    const q = queryRef.current.trim();
+    const key = `${q}\u0000${props.locale ?? ''}`;
+    const page = pageRef.current;
+    if (modeRef.current !== 'index' || page.busy || page.key !== key) return;
+    const gen = generation.current;
+    const result = await props.api.catalogSearch(q, PAGE_LIMIT, 0);
+    if (!alive.current || gen !== generation.current || pageRef.current.key !== key) return;
+    if (!result.ok) return;
+    appendEntries(rowsToEntries(result.rows));
+    applyWarming(result.warming);
+  }, [appendEntries, applyWarming, props.api, props.locale, rowsToEntries]);
+
+  /**
+   * 索引又长出新行后,把**已经加载的那几页**按同一偏移重取一遍并合并。
+   *
+   * 只补第 0 页不够:用户可能已经翻到很下面,而新行是按 base 顺序插入的。
+   * 重取从 0 前进到 `page.offset`,合并时按 instrumentId 去重,所以不会重复显示,
+   * 也不会跳过偏移量之前的新行。
+   */
+  const refreshLoadedPages = useCallback(async (): Promise<void> => {
+    const q = queryRef.current.trim();
+    const key = `${q}\u0000${props.locale ?? ''}`;
+    const page = pageRef.current;
+    if (modeRef.current !== 'index' || page.key !== key) return;
+    if (page.busy) { refreshWanted.current = true; return; }
+    const gen = generation.current;
+    const before = page.offset;
+    page.busy = true;
+    setLoadingMore(true);
+    try {
+      let fetched = 0;
+      let total = 0;
+      for (let offset = 0; offset < Math.max(before, PAGE_LIMIT); offset += PAGE_LIMIT) {
+        const result = await props.api.catalogSearch(q, PAGE_LIMIT, offset);
+        if (!alive.current || gen !== generation.current || pageRef.current.key !== key) return;
+        if (!result.ok) break;
+        appendEntries(rowsToEntries(result.rows));
+        applyWarming(result.warming);
+        fetched += result.rows.length;
+        total = result.total;
+        if (result.rows.length === 0) break;
+      }
+      if (!alive.current || gen !== generation.current || pageRef.current.key !== key) return;
+      page.offset = Math.max(before, fetched);
+      page.exhausted = page.offset >= total;
+      setExhausted(page.exhausted);
+    } finally {
+      page.busy = false;
+      if (alive.current) setLoadingMore(false);
+      if (refreshWanted.current) { refreshWanted.current = false; refreshRef.current(); }
+    }
+  }, [appendEntries, applyWarming, props.api, props.locale, rowsToEntries]);
+
+  refreshRef.current = () => { void refreshLoadedPages(); };
+
+  /** 「加载更多」按钮与滚动到底共用的入口。 */
+  const requestMore = useCallback((): void => {
+    if (modeRef.current === 'index') { void loadNextPage(); return; }
+    loadMoreLegacy();
+  }, [loadMoreLegacy, loadNextPage]);
+
+  /**
+   * 新路径:一次服务端索引查询(第 0 页)。
    *
    * 索引不可用(旧宿主/数据库坏了)时退回逐源加载;索引还在预热时先显示已有行,
-   * 轮询到进度后自动重查。
+   * 轮询到进度后自动刷新。翻页由 `loadNextPage` 负责,这里只重置/接管游标。
    */
   const runIndexSearch = useCallback(async (q: string): Promise<void> => {
     const gen = generation.current;
@@ -379,7 +595,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
       setCatalogFailed(false);
       setCatalogLoading(false);
     }
-    const result = await props.api.catalogSearch(q, 800);
+    const result = await props.api.catalogSearch(q, PAGE_LIMIT, 0);
     if (!alive.current || gen !== generation.current || seq !== searchSeq.current) return;
     if (!result.ok) {
       if (modeRef.current === 'index') {
@@ -387,7 +603,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
         modeRef.current = 'legacy';
         setMode('legacy');
         warmedAll.current = false;
-        setWarming(undefined);
+        applyWarming(undefined);
         void loadLegacySources(primaryRef.current, { generation: gen });
       } else {
         setCatalogFailed(true);
@@ -397,6 +613,14 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
     }
     const entries = rowsToEntries(result.rows);
     setCatalog(entries);
+    lastPageIds.current = result.rows.map((row) => `${row.venue}:${row.ticker}`);
+    {
+      const page = pageRef.current;
+      page.offset = result.rows.length;
+      page.started = true;
+      page.exhausted = result.rows.length === 0 || page.offset >= result.total;
+      setExhausted(page.exhausted);
+    }
     {
       const cache = searchCacheFor(props.api);
       cache.set(key, { at: Date.now(), rows: result.rows, total: result.total });
@@ -406,12 +630,13 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
         cache.delete(oldest);
       }
     }
-    setWarming(result.warming);
+    applyWarming(result.warming);
     const stillWarming = result.warming?.running === true;
     setCatalogFailed(entries.length === 0 && !stillWarming && (result.warming?.failed ?? 0) > 0);
     // 索引还在补且一条都没有:继续显示 loading,别先闪一下「无结果」。
     setCatalogLoading(entries.length === 0 && stillWarming);
-  }, [loadLegacySources, props.api, props.locale, rowsToEntries]);
+    if (!stillWarming) warmLongTail();
+  }, [applyWarming, loadLegacySources, props.api, props.locale, rowsToEntries, warmLongTail]);
 
   /*
    * 打开弹窗时探测宿主目录索引,并按需预热主源。
@@ -432,14 +657,22 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
     allIdsRef.current = catalogSources.map((source) => source.id);
     loadedSources.current.clear();
     warmedAll.current = false;
+    longTailAsked.current = false;
+    backgroundBusy.current = false;
     fingerprintRef.current = '';
+    pageRef.current = { key: '', offset: 0, started: false, exhausted: false, busy: false };
+    lastPageIds.current = [];
     modeRef.current = 'checking';
     setMode('checking');
     setCatalog([]);
     setCatalogFailed(false);
     setCatalogLoading(catalogSources.length > 0);
     setBackground(false);
-    setWarming(undefined);
+    applyWarming(undefined);
+    setShown(INITIAL_ROWS);
+    setExhausted(false);
+    setLoadingMore(false);
+    setLoadMoreFailed(false);
     if (catalogSources.length === 0) {
       modeRef.current = 'legacy';
       setMode('legacy');
@@ -452,9 +685,11 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
       if (status.ok && status.index.available) {
         const warm = await props.api.catalogWarm(primaryRef.current.map((source) => source.id));
         if (cancelled || generation.current !== gen) return;
-        if (warm.ok) setWarming(warm.warming);
         modeRef.current = 'index';
         setMode('index');
+        applyWarming(warm.ok ? warm.warming : undefined);
+        // 主源本来就新鲜(或已经排完):直接补长尾,浏览列表才可能完整。
+        if (!warm.ok || warm.warming.running !== true) warmLongTail();
         return;
       }
       modeRef.current = 'legacy';
@@ -462,48 +697,67 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
       void loadLegacySources(primaryRef.current, { generation: gen });
     })();
     return () => { cancelled = true; };
-  }, [loadLegacySources, props.api, props.locale, props.sources, retryToken]);
+  }, [applyWarming, loadLegacySources, props.api, props.locale, props.sources, retryToken, warmLongTail]);
 
-  /* 索引模式:查询词变化后做一次服务端搜索(去抖 200ms)。 */
+  /* 索引模式:查询词变化后从第 0 行重来,再去抖 200ms 发一次搜索。 */
   useEffect(() => {
     if (mode !== 'index') return undefined;
-    const timer = setTimeout(() => { void runIndexSearch(query.trim()); }, 200);
+    const q = query.trim();
+    const key = `${q}\u0000${props.locale ?? ''}`;
+    if (pageRef.current.key !== key) {
+      pageRef.current = { key, offset: 0, started: false, exhausted: false, busy: false };
+      lastPageIds.current = [];
+      setExhausted(false);
+      setLoadMoreFailed(false);
+    }
+    const timer = setTimeout(() => { void runIndexSearch(q); }, 200);
     return () => { clearTimeout(timer); };
-  }, [mode, query, runIndexSearch]);
+  }, [mode, props.locale, query, runIndexSearch]);
 
-  /* 索引模式:输入完整代码后再把长尾源排进预热队列;首屏不等它们。 */
+  /* 索引模式:输入两个字符就把全部源排进预热队列;首屏不等它们。 */
   useEffect(() => {
-    if (mode !== 'index' || query.trim().length < 2 || warmedAll.current) return;
-    warmedAll.current = true;
+    if (mode !== 'index' || query.trim().length < 2 || longTailAsked.current) return;
+    longTailAsked.current = true;
     void props.api.catalogWarm(allIdsRef.current).then((result) => {
-      if (result.ok) setWarming(result.warming);
+      if (!alive.current) return;
+      if (result.ok) applyWarming(result.warming);
+      else longTailAsked.current = false;
     });
-  }, [mode, props.api, query]);
+  }, [applyWarming, mode, props.api, query]);
 
-  /* 索引模式:预热期间轮询进度;索引行数变化时重查,结果逐批长出来。 */
+  /* 索引模式:预热期间轮询进度;新行出现时刷新第 0 页,预热结束再重取已加载的页。 */
   useEffect(() => {
     if (mode !== 'index' || warming?.running !== true) return undefined;
     const timer = setInterval(() => {
       void (async () => {
+        const gen = generation.current;
         const status = await props.api.catalogStatus();
+        if (!alive.current || gen !== generation.current) return;
         if (!status.ok) return;
-        setWarming(status.warming);
-        const fingerprint = `${status.index.rows}|${status.index.venues.length}|${status.warming?.done ?? 0}|${status.warming?.failed ?? 0}`;
-        if (fingerprint === fingerprintRef.current) return;
-        fingerprintRef.current = fingerprint;
-        void runIndexSearch(queryRef.current.trim());
+        const before = warmingRef.current;
+        const after = status.warming;
+        const fingerprint = `${status.index.rows}|${status.index.venues.length}|${after?.done ?? 0}|${after?.failed ?? 0}`;
+        const finished = before?.running === true && after?.running !== true;
+        applyWarming(after);
+        if (finished) {
+          // 这一轮索引建完:把已经加载的那几页整段重取,新行一次补进来。
+          void refreshLoadedPages();
+        } else if (fingerprint !== fingerprintRef.current) {
+          fingerprintRef.current = fingerprint;
+          void refreshFirstPage();
+        }
+        if (after?.running !== true) warmLongTail();
       })();
     }, 1_200);
     return () => { clearInterval(timer); };
-  }, [mode, props.api, runIndexSearch, warming?.running]);
+  }, [applyWarming, mode, props.api, refreshFirstPage, refreshLoadedPages, warmLongTail, warming?.running]);
 
-  /* 旧路径:长尾源只在搜索时补,不挡首屏。 */
+  /* 旧路径:输入两个字符就补长尾源;首屏不等它们。 */
   useEffect(() => {
     if (mode !== 'legacy' || query.trim().length < 2 || warmedAll.current) return;
     warmedAll.current = true;
-    setBackground(true);
-    void loadLegacySources(longTailRef.current, { background: true, generation: generation.current });
-  }, [loadLegacySources, mode, query]);
+    loadMoreLegacy();
+  }, [loadMoreLegacy, mode, query]);
 
   const symbols = useMemo(() => {
     const byBase = new Map<string, CatalogEntry[]>();
@@ -546,6 +800,46 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
 
   const focusedSymbol = filtered.find((one) => one.base === focused) ?? filtered[0];
   const venueRows = focusedSymbol?.entries ?? [];
+
+  /* 筛选条件变了就回到列表头部:渲染窗口按新结果的头部算。 */
+  useEffect(() => {
+    setShown(INITIAL_ROWS);
+  }, [query, tab, star, market]);
+
+  /**
+   * 自动加载:已加载的标的全渲染完了(列表还撑不满一屏)就接着取下一页。
+   *
+   * 只看「渲染窗口是否吃掉了全部已加载数据」,不看请求状态:`loadingMore` 变化
+   * 不进依赖,否则每一页回来都会再触发一次,一个筛不出东西的 tab 会把整个索引
+   * 在后台翻一遍。
+   */
+  useEffect(() => {
+    if (mode === 'checking' || catalogLoading) return;
+    if (exhausted || loadMoreFailed) return;
+    if (filtered.length === 0 || filtered.length > shown) return;
+    if (mode === 'index' && !pageRef.current.started) return;
+    requestMore();
+  }, [catalogLoading, exhausted, filtered.length, loadMoreFailed, mode, requestMore, shown]);
+
+  /**
+   * 滚动到底:先多渲染一屏;已加载的数据见底时由上面的预加载 effect 取下一页。
+   *
+   * 不靠「加载更多」按钮驱动,是因为目录有上万行 —— 滚到哪看到哪才是浏览。
+   */
+  const onListScroll = (event: UIEvent<HTMLElement>): void => {
+    const element = event.currentTarget;
+    if (element.scrollTop + element.clientHeight < element.scrollHeight - PRELOAD_PX) return;
+    setShown((current) => (current >= filtered.length ? current : Math.min(filtered.length, current + ROWS_PER_STEP)));
+    // 上一页失败时把重试留给「加载更多」按钮;滚动不该悄悄重试一个失败的上游。
+    if (!loadMoreFailed && filtered.length <= shown + PRELOAD_ROWS) requestMore();
+  };
+
+  /* 键盘 ↑↓ 走到渲染窗口之外时把窗口撑到那一行,别让键盘焦点停在看不见的地方。 */
+  useEffect(() => {
+    if (focused === '') return;
+    const index = filtered.findIndex((symbol) => symbol.base === focused);
+    if (index >= shown) setShown(index + 1);
+  }, [focused, filtered, shown]);
 
   /**
    * 一行(按 base 聚合)的代表条目。
@@ -649,7 +943,11 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
     searchCacheFor(props.api).clear();
     loadedSources.current.clear();
     warmedAll.current = false;
+    longTailAsked.current = false;
+    backgroundBusy.current = false;
     fingerprintRef.current = '';
+    pageRef.current = { key: '', offset: 0, started: false, exhausted: false, busy: false };
+    applyWarming(undefined);
     setRetryToken((value) => value + 1);
   };
   const submit = async (): Promise<void> => {
@@ -724,6 +1022,9 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
     : background
       ? t('add.indexingLongTail')
       : '';
+  /** 当前渲染窗口。滚到底只加窗口,不重新分组 —— 分组是整份已加载目录的投影。 */
+  const visible = filtered.slice(0, shown);
+  const listReady = sourcesReady && !noSources && props.sourcesFailed !== true && !catalogFailed && !catalogLoading;
 
   return (
     <div
@@ -745,7 +1046,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
             onChange={(event) => setQuery(event.target.value)}
           />
           <span className="dsh-invest-watchlist-add-results">
-            {t('add.results', { n: filtered.length })}
+            {t('add.results', { n: exhausted ? filtered.length : `${filtered.length}+` })}
             {indexingText === '' ? null : <small className="dsh-invest-watchlist-add-indexing">{indexingText}</small>}
           </span>
         </header>
@@ -811,7 +1112,11 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
         </div>
 
         <div className="dsh-invest-watchlist-add-body">
-          <section className="dsh-invest-watchlist-add-list">
+          <section
+            className="dsh-invest-watchlist-add-list"
+            data-testid="add-list"
+            onScroll={onListScroll}
+          >
             <div className="dsh-invest-watchlist-add-section">{t('add.sourcesSection')}</div>
             {props.sourcesFailed === true ? (
               <p className="dsh-invest-watchlist-add-empty" data-testid="add-sources-unavailable">
@@ -819,7 +1124,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
                 {' '}
                 <button type="button" className="dsh-invest-watchlist-add-more" onClick={retry}>{t('surface.retry')}</button>
               </p>
-            ) : !sourcesReady || catalogLoading ? (
+            ) : !sourcesReady || catalogLoading || (loadingMore && filtered.length === 0) ? (
               <p className="dsh-invest-watchlist-add-empty">
                 {t('surface.loading')}
                 {indexingText === '' ? null : <small className="dsh-invest-watchlist-add-indexing">{indexingText}</small>}
@@ -842,8 +1147,8 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
                 <small className="dsh-invest-watchlist-add-indexing">{indexingText}</small>
               </p>
             ) : filtered.length === 0 ? (
-              <p className="dsh-invest-watchlist-add-empty">{t('add.empty')}</p>
-            ) : filtered.slice(0, expanded || query.trim() !== '' ? 40 : 3).map((symbol) => {
+              <p className="dsh-invest-watchlist-add-empty" data-testid="add-empty">{t('add.empty')}</p>
+            ) : visible.map((symbol) => {
               const primary = primaryOf(symbol);
               if (primary === undefined) return null;
               const quote = quoteOf(primary.instrumentId);
@@ -878,11 +1183,27 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
                 </div>
               );
             })}
-            {filtered.length > (expanded || query.trim() !== '' ? 40 : 3) ? (
-              <button type="button" className="dsh-invest-watchlist-add-more" onClick={() => setExpanded(true)}>
-                {t('add.viewAll')} ›
+            {!listReady ? null : loadMoreFailed ? (
+              <p className="dsh-invest-watchlist-add-end" data-testid="add-load-more-failed">
+                {t('add.loadMoreFailed')}
+                {' '}
+                <button
+                  type="button"
+                  className="dsh-invest-watchlist-add-more"
+                  onClick={() => { setLoadMoreFailed(false); setExhausted(false); requestMore(); }}
+                >{t('surface.retry')}</button>
+              </p>
+            ) : loadingMore ? (
+              <p className="dsh-invest-watchlist-add-end" data-testid="add-loading-more">{t('add.loadingMore')}</p>
+            ) : exhausted ? (
+              filtered.length === 0
+                ? null
+                : <p className="dsh-invest-watchlist-add-end" data-testid="add-loaded-all">{t('add.loadedAll', { n: filtered.length })}</p>
+            ) : (
+              <button type="button" className="dsh-invest-watchlist-add-more" data-testid="add-load-more" onClick={requestMore}>
+                {t('add.loadMore')} ›
               </button>
-            ) : null}
+            )}
           </section>
 
           <aside className="dsh-invest-watchlist-add-detail">

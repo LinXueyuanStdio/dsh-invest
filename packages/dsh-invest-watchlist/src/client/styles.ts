@@ -2672,6 +2672,13 @@ const CSS = `
   font-size: 20px;
 }
 
+.dsh-invest-watchlist-add-end {
+  margin: 10px 8px;
+  color: var(--wl-text-mute);
+  font-size: 12px;
+  text-align: center;
+}
+
 .dsh-invest-watchlist-add-more {
   margin: 10px 8px;
   padding: 5px 0;
