@@ -47,6 +47,7 @@ import type { ChartController, ChartStatus, WorkspaceInfo } from '../chart/contr
 import { createDrawingSync, type DrawingSync } from '../chart/drawings.ts';
 import { registerHostVenue } from '../chart/host-provider.ts';
 import { clientChartProviderOf } from '../chart/provider-registry.ts';
+import { createDetailApi } from '../detail-api.ts';
 import { fallbackTranslate, type Translate } from '../i18n.ts';
 import type { LocaleId } from '../../shared/locale.ts';
 import type { SettingsApi } from '../settings-api.ts';
@@ -937,6 +938,11 @@ export function ChartPage(props: ChartPageProps): ReactElement {
 
         // 容器由本组件同步渲染,effect 运行时一定在。
         const canvas = canvasRef.current!;
+        /*
+         * 顶栏/状态栏只有 ticker。A 股的名字只能从详情源拿(目录里只有代码),
+         * 所以把深度快照的 `name` 交给控制器,Vela 重置文字后它会补回去。
+         */
+        const detailApi = createDetailApi({ locale: () => resolvedLocaleOf(pageLocale) });
         created = vela.createVelaController(canvas, {
           theme: vela.readDocumentTheme(),
           locale: resolvedLocaleOf(pageLocale),
@@ -948,6 +954,20 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             browsableVenueIdsRef.current,
           )),
           engines: engineFactories(indicatorEngines),
+          resolveSymbolName: async (symbol) => {
+            const colon = symbol.indexOf(':');
+            if (colon <= 0) return undefined;
+            const venue = symbol.slice(0, colon).replace(/\.host$/i, '').toLowerCase();
+            const ticker = symbol.slice(colon + 1);
+            try {
+              const result = await detailApi.depth({ venue, ticker, locale: resolvedLocaleOf(pageLocale) });
+              if (!result.ok) return undefined;
+              const name = result.data.name?.trim();
+              return name === undefined || name === '' ? undefined : name;
+            } catch {
+              return undefined;
+            }
+          },
           initialLayout: '1',
           ...(savedCustomLayout === undefined ? {} : { registerLayouts: [savedCustomLayout] }),
           workspaceStorage,

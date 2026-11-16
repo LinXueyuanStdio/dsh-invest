@@ -65,6 +65,7 @@ import type { ContributionPointer } from '../../shared/chart-contributions/types
 import { createMarksApi } from './contributions/marks.ts';
 import { readDocumentTheme, type VelaThemeName } from './theme.ts';
 import { ensureVelaLocales, velaLocaleOf } from './vela-locale.ts';
+import { createSymbolLabels, type SymbolLabels } from './symbol-labels.ts';
 import {
   stripThemeEchoes,
   stripWorkspaceThemeEchoes,
@@ -342,6 +343,14 @@ export interface VelaControllerOptions {
    * 没有它,顶栏切市场就只改了画布、没改文档 —— 刷新一次就丢。
    */
   readonly onMarketChange?: (symbol: string, timeframe: string) => void;
+
+  /**
+   * 解析标的的显示名(顶栏/状态栏把 ticker 换成它)。
+   *
+   * Vela 没有显示名 API,上游只认 ticker 的源(腾讯 A 股)只能靠这里补名字。
+   * 缺席或返回 undefined 时保留 ticker(行情图对加密标的本来就是这样)。
+   */
+  readonly resolveSymbolName?: (symbol: string) => Promise<string | undefined>;
 }
 
 /**
@@ -375,6 +384,8 @@ export function createVelaController(
   let unsubscribeActive: (() => void) | undefined;
   let unsubscribeCreated: (() => void) | undefined;
   let unsubscribeWorkspace: (() => void) | undefined;
+  /** 顶栏/状态栏的显示名适配器(没给解析器时 undefined)。 */
+  let symbolLabels: SymbolLabels | undefined;
   let statusOff: (() => void) | undefined;
   let statusFallback: ReturnType<typeof setTimeout> | undefined;
   const statusListeners = new Set<(status: ChartStatus) => void>();
@@ -722,6 +733,19 @@ export function createVelaController(
       });
       // 单图/多图都以 active cell 为端口的作用对象;`c1` 只是首个槽位的名字。
       cell = workspace.active ?? workspace.cell(CELL_ID)!;
+      /*
+       * Vela 只把 ticker 写进顶栏/状态栏。上游只认 ticker 的源(A 股)需要宿主
+       * 解析出的名字,否则整张图只有 603986 —— 这里在挂载后补上。
+       */
+      const resolveName = options.resolveSymbolName;
+      symbolLabels = resolveName === undefined
+        ? undefined
+        : createSymbolLabels({
+          root: () => element,
+          symbol: () => cell?.symbol ?? options.symbol,
+          resolve: resolveName,
+        });
+      symbolLabels?.refresh();
       mounted = true;
       /*
        * 插件贡献：注册表里的东西在这里接上 Vela，之后表变了就增量同步并重投影。
@@ -862,6 +886,7 @@ export function createVelaController(
 
       const reportActive = (): void => {
         if (cell === undefined) return;
+        symbolLabels?.refresh();
         options.onActiveCellChange?.(cell.symbol, cell.timeframe);
         options.onMarketChange?.(cell.symbol, cell.timeframe);
       };
@@ -890,6 +915,7 @@ export function createVelaController(
         if (cell === undefined) return;
         unsubscribeMarket?.();
         unsubscribeMarket = cell.chart.on('market:changed', ({ symbol, timeframe }) => {
+          symbolLabels?.refresh();
           notifyMarketChange();
           options.onMarketChange?.(symbol, timeframe);
         });
@@ -968,6 +994,8 @@ export function createVelaController(
       unsubscribeCreated = undefined;
       unsubscribeWorkspace?.();
       unsubscribeWorkspace = undefined;
+      symbolLabels?.dispose();
+      symbolLabels = undefined;
       statusOff?.();
       statusOff = undefined;
       statusListeners.clear();
@@ -1027,6 +1055,7 @@ export function createVelaController(
       const colon = bare.indexOf(':');
       if (colon > 0) registerAll([bare.slice(0, colon)]);
       currentCell().setSymbol(bare);
+      symbolLabels?.refresh();
     },
 
     async setTimeframe(timeframe) {
