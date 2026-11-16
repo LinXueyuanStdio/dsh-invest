@@ -70,7 +70,7 @@ jobs:
           esac
           want="${tag#v}"
           # 版本号的真源是**核心包**的清单,不是 workspace 根(根是 private,没有版本)。
-          # 其余包(CLI / pine / watchlist / 十一个 provider / 组合包)各有版本、不参与这个比较;
+          # 其余包(CLI / 首页 / 引擎 / 自选 / 资产 / 十二个 provider / 组合包)各有版本、不参与这个比较;
           # 它们之间谁先谁后由 `pnpm run release:order` 管,不看 tag。
           pkg="$(node -p "require('./packages/dsh-invest/package.json').version")"
           if [ "$want" != "$pkg" ]; then
@@ -79,9 +79,9 @@ jobs:
           fi
           echo "tag v${want} 与 package.json 一致，继续。"
 
-      # 一次发布 = 16 个包(核心 + 命令行 + pine + watchlist + 十一个 provider + 开箱装组合包)。
+      # 一次发布 = 19 个包(核心 + 命令行 + 首页 + 引擎 + 自选 + 资产 + 十二个 provider + 开箱装组合包)。
       # 顺序不是人记的:`pnpm run release:order`(已经跑在 check:all 里)按**安装边**
-      # 做拓扑排序,组合包必然排在它的十四个组件之后 —— 反过来发,用户装它时直接失败。
+      # 做拓扑排序,组合包必然排在它的十五个组件之后 —— 反过来发,用户装它时直接失败。
       # 命令行是唯一带 bin 的包:它的 bin/ 不是版本库里的文件,pack 之前必须构建过,
       # 否则打出的 tarball 装得上却没有 dsh-invest 这条命令(release:pack 会当场拦住)。
       - name: 打包(按发布顺序)

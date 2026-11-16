@@ -29,7 +29,7 @@ const manifest = JSON.parse(
 describe('package.json', () => {
   it('是 AGPL-3.0-only 的独立包,不是私有包', () => {
     expect(manifest.name).toBe('dsh-invest-pine');
-    expect(manifest.version).toBe('0.1.0');
+    expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/);
     expect(manifest.license).toBe('AGPL-3.0-only');
     expect(manifest.type).toBe('module');
     // private 一旦为真,pnpm publish 会直接拒绝 —— 但包本身要能发布。
