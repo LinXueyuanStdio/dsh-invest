@@ -516,7 +516,8 @@ describe('呈现选项', () => {
     const on = presented({ fullNames: true });
     const htmlOn = format(on, 'name', '比特币\u0000BTCUSDT\u0000BINANCE');
     expect(htmlOn).toContain('>比特币<');
-    expect(htmlOn).toContain('BTCUSDT · BINANCE');
+    expect(htmlOn).toContain('BTCUSDT');
+    expect(htmlOn).not.toContain('BINANCE');
     const off = presented({ fullNames: false });
     const htmlOff = format(off, 'name', '比特币\u0000BTCUSDT\u0000BINANCE');
     expect(htmlOff).toContain('>BTC<');
@@ -528,13 +529,12 @@ describe('名称单元格', () => {
   const payload = payloadOf('en');
   const nameOf = (value: string): string => format(payload, 'name', value);
 
-  it('第一行是短代码与资产图标,第二行保留完整代码与市场', () => {
+  it('行里不画资产图标和 provider;第二行只保留完整代码', () => {
     const html = nameOf('BTCUSDT\u0000BTCUSDT\u0000BINANCE');
-    expect(html).toContain('dsh-invest-watchlist-asset-icon');
+    expect(html).not.toContain('dsh-invest-watchlist-asset-icon');
+    expect(html).not.toContain('BINANCE');
     expect(html).toContain('>BTC<');
-    expect(html).toContain('BTCUSDT · BINANCE');
-    expect(html).not.toContain('· USDT');
-    expect(html.match(/BTCUSDT/g)).toHaveLength(1);
+    expect(html).toContain('BTCUSDT');
   });
 
   it('没有市场时仍保留完整代码作为第二行', () => {
@@ -547,7 +547,7 @@ describe('名称单元格', () => {
   it('名称与代码不同:名称做标题,完整代码与市场放第二行', () => {
     const html = nameOf('比特币\u0000BTCUSDT\u0000BINANCE');
     expect(html).toContain('>比特币<');
-    expect(html).toContain('BTCUSDT · BINANCE');
+    expect(html).toContain('BTCUSDT');
     expect(html).not.toContain('title="比特币"');
   });
 
@@ -568,7 +568,7 @@ describe('列定义', () => {
       expect(column.width).toBeGreaterThanOrEqual(columnMinWidth(column.id));
     }
     expect(payload.columns.find((column) => column.id === 'price')?.width).toBe(92);
-    expect(COLUMN_MIN_WIDTHS['name']).toBe(148);
+    expect(COLUMN_MIN_WIDTHS['name']).toBe(80);
   });
 
   it('用户把列改得比最小宽度还窄时,Grid 仍按最小宽度画', () => {
@@ -750,11 +750,12 @@ describe('buildGridPayload', () => {
       [item(0)], quotes, columns(), tWithParams, undefined, 'en', NOW, new Map([['i-0', 2]]),
     );
     expect(String(merged.data['name']?.[0]).split('\u0000')).toHaveLength(5);
-    expect(format(merged, 'name', merged.data['name']?.[0])).toContain('rowMode.venues:2');
+    // 行里不再显示 provider/合并场所数,但数据形状仍保留第五段给其它消费者。
+    expect(format(merged, 'name', merged.data['name']?.[0])).not.toContain('rowMode.venues');
     const flat = buildGridPayload([item(0)], quotes, columns(), tWithParams, undefined, 'en', NOW);
     expect(String(flat.data['name']?.[0]).split('\u0000')).toHaveLength(4);
-    expect(format(flat, 'name', flat.data['name']?.[0])).not.toContain('rowMode.venues');
   });
+
 
   it('spark 用 backgroundImage;非法值退回 none', () => {
     const payload = buildGridPayload([item(0)], new Map([['cn:0', quote(0)]]), columns(), t);

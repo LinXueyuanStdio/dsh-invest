@@ -7,6 +7,9 @@
 
 ### Added
 
+- **自选分组的管理元数据**：`WatchlistGroup` 增加可选的 `description`（一句话）
+  与 `views`（`YYYY-MM-DD` → 当天选中次数）。它们是用户意图的一部分，随
+  `watchlist.json` 持久化，不另起数据库；自选插件据此做管理页与按浏览天数排序。
 - **详情页图表换成单 cell VelaWorkspace**：顶栏隐藏 symbol/layout，保留 Vela 自己的
   周期条；只把 venue 支持的周期交给它并全部 pin 成 chips。详情图不再走 chart.json，
   状态（指标/画线/图表设置/可视窗口/周期）按 `venue:ticker` 存

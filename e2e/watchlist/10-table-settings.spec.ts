@@ -334,11 +334,10 @@ test.describe('US-10 表格设置与自选分组', () => {
 
     // 选中新分组，后续导入落到它里面（导入写当前分组）。
     await closeSettings(page);
-    await panel.getByTestId('group-select').click();
-    const groupItem = panel.locator(`.dsh-invest-watchlist-group-menu-item[data-group-id="${groupId}"]`);
+    const groupItem = panel.getByTestId(`group-tab-${groupId}`);
     await expect(groupItem).toBeVisible();
     await groupItem.click();
-    await expect(panel.getByTestId('group-select')).toContainText(GROUP_NAME);
+    await expect(groupItem).toHaveAttribute('aria-selected', 'true');
     await expect(panel.locator('tbody tr')).toHaveCount(0);
 
     // 走 Playwright 的文件选择器导入 TradingView 纯文本：2 只可报价、1 只跳过。
@@ -373,7 +372,8 @@ test.describe('US-10 表格设置与自选分组', () => {
     // 重新打开页面：仍然先选中这个分组，表里还是导入的那两只。
     await openWatchlist(page);
     let reopened = surface(page);
-    await expect(reopened.getByTestId('group-select')).toContainText(GROUP_NAME, { timeout: 20_000 });
+    await expect(reopened.getByTestId(`group-tab-${groupId}`)).toHaveText(new RegExp(GROUP_NAME), { timeout: 20_000 });
+    await expect(reopened.getByTestId(`group-tab-${groupId}`)).toHaveAttribute('aria-selected', 'true');
     await expect(reopened.locator('tbody tr')).toHaveCount(2, { timeout: 20_000 });
     await expect(rowIn(reopened, 'SOLUSDT')).toBeVisible();
     await expect(rowIn(reopened, 'XRPUSDT')).toBeVisible();
@@ -417,15 +417,14 @@ test.describe('US-10 表格设置与自选分组', () => {
     await closeSettings(page);
     await openWatchlist(page);
     reopened = surface(page);
-    await expect(reopened.getByTestId('group-select')).toContainText(GROUP_NAME, { timeout: 20_000 });
-    await reopened.getByTestId('group-select').click();
-    const menuIds = (await reopened.locator('.dsh-invest-watchlist-group-menu-item[data-group-id]')
+    await expect(reopened.getByTestId(`group-tab-${groupId}`)).toHaveText(new RegExp(GROUP_NAME), { timeout: 20_000 });
+    const menuIds = (await reopened.locator('[data-testid="group-tabs"] [data-group-id]')
       .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-group-id') ?? '')))
       // 「全部」不是分组，它在真正的分组选项之前；排序只看分组。
       .filter((id) => id !== '__all__');
     expect(menuIds).toContain(groupId);
     expect(menuIds[0]).toBe(groupId);
-    await reopened.locator(`.dsh-invest-watchlist-group-menu-item[data-group-id="${groupId}"]`).click();
+    await reopened.getByTestId(`group-tab-${groupId}`).click();
     await expect(reopened.locator('tbody tr')).toHaveCount(2, { timeout: 20_000 });
 
     /* ── 收尾：整页截图 ─────────────────────────────────────────── */
