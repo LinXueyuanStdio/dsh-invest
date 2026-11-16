@@ -3,13 +3,17 @@
  * @module tests/index
  */
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InvestHostCtx, VenueManifest } from 'dsh-invest';
 import { apply, Config, name, readConfig } from '../src/index.ts';
-import { DEFAULT_API_KEY_ENV } from '../src/shared/descriptor.ts';
+import { credentialSourceLabel } from '../src/shared/descriptor.ts';
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+beforeEach(() => {
+  vi.spyOn(console, 'info').mockImplementation(() => { /* 启动日志不是断言对象 */ });
 });
 
 /** 造一个替身宿主：只有 `ctx.invest` 与 `ctx.effect`（注册面已收敛到 manifest）。 */
@@ -34,7 +38,6 @@ describe('apply', () => {
   });
 
   it('注册一份 fmp manifest（含详情与湖切面）', () => {
-    vi.spyOn(console, 'info').mockImplementation(() => {});
     const { ctx, manifests } = harness();
     apply(ctx);
     expect(manifests).toHaveLength(1);
@@ -47,24 +50,13 @@ describe('apply', () => {
     expect(manifests[0]!.facets.lake).toBeDefined();
   });
 
-  it('只报「Key 从哪来」,不报值', () => {
-    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
-    const { ctx } = harness();
-    apply(ctx, Config({ apiKey: 'super-secret-key' }) as never);
-    const line = info.mock.calls.map((call) => call.join(' ')).join('\n');
-    expect(line).toContain('配置明文 apiKey');
-    expect(line).not.toContain('super-secret-key');
-  });
-
-  it('默认走引用名,并把它写进日志', () => {
-    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
-    const { ctx } = harness();
-    apply(ctx);
-    expect(info.mock.calls[0]?.join(' ')).toContain(DEFAULT_API_KEY_ENV);
+  it('凭据来源的日志文本不回显 Key 值', () => {
+    const literal = credentialSourceLabel({ literalApiKey: 'super-secret-key', credentialRef: 'FMP_API_KEY' });
+    expect(literal).not.toContain('super-secret-key');
+    expect(credentialSourceLabel({ credentialRef: 'FMP_API_KEY' })).toContain('FMP_API_KEY');
   });
 
   it('最小 ctx 下 apply 不抛（已经没有动态注入面）', () => {
-    vi.spyOn(console, 'info').mockImplementation(() => {});
     const ctx = {
       effect: () => {},
       invest: { provideVenues: () => () => {} },
@@ -73,7 +65,6 @@ describe('apply', () => {
   });
 
   it('周期表按注册期的 intraday 决定(改开关要重载,不再「菜单里有、点了报错」)', () => {
-    vi.spyOn(console, 'info').mockImplementation(() => {});
     const closed = harness();
     apply(closed.ctx, { intraday: false });
     expect(closed.manifests[0]!.facets.history!.caps.timeframes).toEqual(['1d', '1w', '1M']);
@@ -84,16 +75,8 @@ describe('apply', () => {
       .toEqual(['1m', '5m', '15m', '30m', '60m', '4h', '1d', '1w', '1M']);
   });
 
-  it('日志说明「关」时周期表只有日/周/月，且要重载插件才换表', () => {
-    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
-    const { ctx } = harness();
-    apply(ctx, { intraday: false });
-    const line = info.mock.calls.map((call) => call.join(' ')).join('\n');
-    expect(line).toContain('1D/1W/1M');
-    expect(line).toContain('重新加载插件');
-  });
-
-  it('readConfig 从入口重新导出(宿主/测试都用同一份)', () => {
+  it('Config 与 readConfig 都从入口重新导出(宿主/测试用同一份)', () => {
+    expect(typeof Config).toBe('function');
     expect(readConfig({ intraday: true }).intraday).toBe(true);
   });
 });

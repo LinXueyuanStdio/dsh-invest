@@ -19,7 +19,7 @@
 
 import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { apply, inject, name } from '../../src/client/index.ts';
 import { getShell } from '../../src/client/shell.ts';
 import { InvestTab } from '../../src/client/components/invest-tab.tsx';
@@ -97,6 +97,10 @@ function renderSeat(ctx: TestCtx, slot: string): ReturnType<typeof mount> | unde
   if (component === undefined) return undefined;
   return mount(createElement(component));
 }
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe('模块导出面', () => {
   test('静态 inject 只有 slots', () => {
@@ -821,31 +825,26 @@ describe('核心的 client 半接线:ctx.invest 服务面与窗口层', () => {
     view?.unmount();
   });
 
-  test('子插件的坏订阅者只被隔离并记一句,不会冒到宿主', () => {
+  test('子插件的坏订阅者只被隔离,后面的订阅者照常收到通知', () => {
     const provided = new Map<string, unknown>();
-    const warnings: string[] = [];
     const ctx = new TestCtx();
     const original = ctx.provide.bind(ctx);
     ctx.provide = (serviceName: string, value: unknown): void => {
       provided.set(serviceName, value);
       original(serviceName, value);
     };
-    const spy = vi.spyOn(console, 'warn').mockImplementation((message?: unknown) => {
-      warnings.push(String(message));
-    });
-    try {
-      apply(ctx);
-      const invest = provided.get('invest') as {
-        subscribe(listener: () => void): () => void;
-        setActiveInstrument(id: null, scope: { kind: 'global'; sessionId: null }): void;
-      };
-      invest.subscribe(() => { throw new Error('子插件读错字段'); });
-      // 必须传一个**变化**的值:设成同一个值是无操作,也就不会通知(见 service.ts)。
-      invest.setActiveInstrument('inst-1' as never, { kind: 'global', sessionId: null });
-    } finally {
-      spy.mockRestore();
-    }
-    expect(warnings.some((line) => line.includes('订阅者抛错'))).toBe(true);
+    vi.spyOn(console, 'warn').mockImplementation(() => { /* 订阅者抛错本来就会记一句 */ });
+    apply(ctx);
+    const invest = provided.get('invest') as {
+      subscribe(listener: () => void): () => void;
+      setActiveInstrument(id: null, scope: { kind: 'global'; sessionId: null }): void;
+    };
+    let healthyCalls = 0;
+    invest.subscribe(() => { throw new Error('子插件读错字段'); });
+    invest.subscribe(() => { healthyCalls += 1; });
+    // 必须传一个**变化**的值:设成同一个值是无操作,也就不会通知(见 service.ts)。
+    invest.setActiveInstrument('inst-1' as never, { kind: 'global', sessionId: null });
+    expect(healthyCalls).toBe(1);
   });
 
   test('二次挂载守卫挡住 shell.overlay 的重复注册', () => {

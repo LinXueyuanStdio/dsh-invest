@@ -85,14 +85,13 @@ describe('apply', () => {
     expect(detail.accepts({ venue: 'fmp', symbol: 'AAPL' })).toBe(false);
   });
 
-  it('注册失败只告警,不抛', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  it('注册失败时不抛', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     const ctx = {
       invest: { provideVenue: () => { throw new Error('duplicate venue'); } },
       effect: (fn: () => void) => { fn(); },
     };
     expect(() => apply(ctx as never)).not.toThrow();
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('duplicate venue'));
   });
 });
 

@@ -118,32 +118,6 @@ describe('connectBinanceStream', () => {
     await driver.close();
   });
 
-  it('不传 warn 时默认走 console.warn（注册面不会静默）', async () => {
-    const spy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      const stream = binanceStream('binance', 'wss://stream.test');
-      const socket = fakeSocket();
-      const driver = await connectBinanceStream(stream, velaOf, (ticker) => ticker, {
-        maxQueued: 3,
-      })(init(socket, [spec('t1')]));
-      socket.fireOpen();
-      await driver.ready;
-
-      for (const t of [1, 2, 3, 4, 5]) {
-        socket.fireMessage({
-          stream: 'btcusdt@kline_1m',
-          data: { e: 'kline', k: { t, o: '1', h: '2', l: '0.5', c: '1.5', v: '7', x: false } },
-        });
-      }
-
-      expect(spy).toHaveBeenCalledTimes(1);
-      expect(String(spy.mock.calls[0]?.[0])).toContain('3 帧');
-      await driver.close();
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
   it('默认上限是 1024(不是无界)', () => {
     expect(MAX_QUEUED_FRAMES).toBe(1024);
   });

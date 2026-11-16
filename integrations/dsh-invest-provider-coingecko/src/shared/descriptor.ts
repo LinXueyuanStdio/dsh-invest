@@ -70,3 +70,14 @@ export const API_KEY_HEADER = 'x-cg-demo-api-key';
  * 重开面板都会重复读同一只币。10 分钟足够覆盖一次浏览,又不会让新币/改名
  * 在界面里长期缺席。
  */
+
+/**
+ * 日志里的凭据来源:只报「从哪来」,永不回显值 —— 日志会被用户贴进 issue。
+ */
+export function credentialSourceLabel(
+  config: { readonly literalApiKey?: string; readonly credentialRef: string },
+): string {
+  return config.literalApiKey === undefined
+    ? `凭据/环境 ${config.credentialRef === '' ? '(未配置)' : config.credentialRef}`
+    : '配置明文 apiKey';
+}

@@ -1,6 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { apply, name } from '../src/client/index.ts';
 import type { CtxLike, InjectedCtxLike } from '../src/shared/context.ts';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 interface Entry {
   readonly id: string;
@@ -61,27 +65,21 @@ describe('client apply', () => {
     expect(charts.entries).toEqual([]);
   });
 
-  it('服务面或托管缺席时只告警,不抛', () => {
+  it('服务面或托管缺席时不抛', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     expect(() => apply(host(false).ctx)).not.toThrow();
     expect(() => apply({})).not.toThrow();
   });
 
-  it('注册表抛错时只告警', () => {
-    const warn = console.warn;
-    const messages: string[] = [];
-    console.warn = (message: string) => { messages.push(String(message)); };
-    try {
-      apply({
-        inject(_deps: readonly string[], fn: (injected: InjectedCtxLike) => void) {
-          fn({
-            get: () => ({ charts: { register: () => { throw new Error('boom'); } } }),
-            effect: (callback: () => (() => void) | void) => { callback(); },
-          });
-        },
-      });
-    } finally {
-      console.warn = warn;
-    }
-    expect(messages.some((message) => message.includes('图表周期表注册失败'))).toBe(true);
+  it('注册表抛错时不抛', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(() => apply({
+      inject(_deps: readonly string[], fn: (injected: InjectedCtxLike) => void) {
+        fn({
+          get: () => ({ charts: { register: () => { throw new Error('boom'); } } }),
+          effect: (callback: () => (() => void) | void) => { callback(); },
+        });
+      },
+    })).not.toThrow();
   });
 });

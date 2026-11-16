@@ -216,21 +216,19 @@ describe('mountShell', () => {
     expect(lastSocket().url).toBe('wss://example.test/custom');
   });
 
-  test('ctx.provide 抛错时只告警,注册表照常可用', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  test('ctx.provide 抛错时注册表照常可用', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     const ctx = new TestCtx();
     ctx.provide = () => { throw new Error('命名空间被占了'); };
     const shell = mountTestShell(ctx);
     expect(typeof shell.actions.register).toBe('function');
-    expect(warn).toHaveBeenCalled();
   });
 
   test('ctx.provide 不可用时也能挂(只是子插件发现不到)', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     const ctx = { inject: () => ({ dispose() {} }) } as unknown as TestCtx;
     const shell = mountShell(ctx, { WebSocketImpl: FakeSocket });
     expect(shell.paths()).toEqual(['chart']);
-    expect(warn).toHaveBeenCalled();
   });
 
   test('重复 mount 会先撤掉旧 shell(不留两条连接)', () => {
@@ -691,7 +689,7 @@ describe('display 动作的刷新通知', () => {
   });
 
   test('单个订阅者抛错不连累其它订阅者', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => { /* 静音 */ });
+    vi.spyOn(console, 'warn').mockImplementation(() => { /* 静音 */ });
     const shell = mountTestShell();
     lastSocket().open();
     const seen: string[] = [];
@@ -700,7 +698,6 @@ describe('display 动作的刷新通知', () => {
 
     await flush(() => { lastSocket().deliver({ ch: 'evt', topic: 'display', action: 'chart.apply_script' }); });
     expect(seen).toEqual(['chart.apply_script']);
-    expect(warn).toHaveBeenCalled();
   });
 
   test('dispose 之后不再回调(订阅者集合随壳清空)', async () => {
@@ -799,12 +796,11 @@ describe('导航', () => {
     expect(shell.getSnapshot().path).toBe('chart');
   });
 
-  test('ctx.inject 不可用时导航只告警,不抛错', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  test('ctx.inject 不可用时导航不抛错', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     const ctx = {} as unknown as TestCtx;
     const shell = mountShell(ctx, { WebSocketImpl: FakeSocket });
     expect(() => shell.navigate('chart')).not.toThrow();
-    expect(warn).toHaveBeenCalled();
   });
 
   test('sidebarRight 晚到:navigate 不丢,服务到达时开 tab', () => {
@@ -864,24 +860,21 @@ describe('导航', () => {
     expect(disposed).toHaveBeenCalledTimes(1);
   });
 
-  test('sidebarRight 的 openTab 抛错只告警,不冒回消息循环', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  test('sidebarRight 的 openTab 抛错不冒回消息循环', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     const ctx = new TestCtx();
     const shell = mountTestShell(ctx);
     ctx.provide('sidebarRight', { openTab: () => { throw new Error('host boom'); } });
 
     expect(() => shell.navigate('chart')).not.toThrow();
-    expect(warn).toHaveBeenCalled();
-    expect(String(warn.mock.calls.at(-1)?.[0])).toContain('host boom');
   });
 
-  test('sidebarRight 形状不符时只告警,不抛错', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  test('sidebarRight 形状不符时不抛错', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     const ctx = new TestCtx();
     const shell = mountTestShell(ctx);
     ctx.provide('sidebarRight', {});
     expect(() => shell.navigate('chart')).not.toThrow();
-    expect(warn).toHaveBeenCalled();
   });
 });
 

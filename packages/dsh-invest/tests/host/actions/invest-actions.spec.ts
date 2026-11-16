@@ -7,10 +7,14 @@
  * @module tests/host/actions/invest-actions
  */
 
-import { describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createActionRegistry } from '../../../src/host/actions/registry.ts';
 import { provideInvestActions } from '../../../src/host/actions/invest-actions.ts';
 import type { InvestAction } from '../../../src/shared/actions.ts';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 /** 造一个最小宿主动作;只关心注册与执行,不关心它做什么。 */
 function action(name: string): InvestAction {
@@ -22,15 +26,6 @@ function action(name: string): InvestAction {
     idempotency: 'pure',
     run: async () => ({ ok: true }),
   };
-}
-
-/** 捕获告警(`provideInvestActions` 只走 console.warn,不抛错)。 */
-function spyWarn(): { lines: string[]; restore: () => void } {
-  const lines: string[] = [];
-  const spy = vi.spyOn(console, 'warn').mockImplementation((...args: unknown[]) => {
-    lines.push(args.map(String).join(' '));
-  });
-  return { lines, restore: () => { spy.mockRestore(); } };
 }
 
 describe('插件注册宿主动作', () => {
@@ -69,32 +64,21 @@ describe('provideInvestActions', () => {
   });
 
   test('没有 ctx.provide 时只告警、不抛', () => {
-    const warn = spyWarn();
-    try {
-      expect(() => provideInvestActions({}, createActionRegistry())).not.toThrow();
-      expect(warn.lines.join('\n')).toMatch(/investActions/);
-    } finally {
-      warn.restore();
-    }
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(() => provideInvestActions({}, createActionRegistry())).not.toThrow();
   });
 
   test('ctx.provide 抛错(已被提供)时只告警、不抛', () => {
-    const warn = spyWarn();
-    try {
-      const registry = createActionRegistry();
-      let calls = 0;
-      const ctx = {
-        provide: () => {
-          calls += 1;
-          throw new Error('service investActions already exists');
-        },
-      };
-      expect(() => provideInvestActions(ctx, registry)).not.toThrow();
-      expect(calls).toBe(1);
-      expect(warn.lines.join('\n')).toMatch(/investActions/);
-      expect(warn.lines.join('\n')).toMatch(/already exists/);
-    } finally {
-      warn.restore();
-    }
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const registry = createActionRegistry();
+    let calls = 0;
+    const ctx = {
+      provide: () => {
+        calls += 1;
+        throw new Error('service investActions already exists');
+      },
+    };
+    expect(() => provideInvestActions(ctx, registry)).not.toThrow();
+    expect(calls).toBe(1);
   });
 });

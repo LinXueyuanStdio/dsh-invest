@@ -20,7 +20,7 @@
 import type { InvestHostCtx } from 'dsh-invest';
 import { readConfig, type ConfigInput } from './config.ts';
 import { createFmpAuth, type FmpCredentialOptions } from './host/auth.ts';
-import { LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
+import { credentialSourceLabel, LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
 import { fmpManifests } from './shared/manifest.ts';
 
 export { Config, readConfig } from './config.ts';
@@ -85,11 +85,8 @@ export function apply(ctx: InvestHostCtx & { get?(name: string): unknown }, conf
   });
 
   const initial = readConfig(config);
-  // 只报「从哪来」,不报值:日志会被贴进 issue。
   console.info(
-    `${LOG_PREFIX} 数据源 fmp 已注册(Key 来源:${initial.literalApiKey === undefined
-      ? `凭据/环境 ${initial.credentialRef === '' ? '(未配置)' : initial.credentialRef}`
-      : '配置明文 apiKey'};盘中取数:${initial.intraday
+    `${LOG_PREFIX} 数据源 fmp 已注册(Key 来源:${credentialSourceLabel(initial)};盘中取数:${initial.intraday
       ? '开(周期表含分钟)'
       : '关(周期表只有 1D/1W/1M;改开关需重新加载插件)'})`,
   );

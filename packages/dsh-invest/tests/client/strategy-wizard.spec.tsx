@@ -163,7 +163,6 @@ describe('StrategyWizard', () => {
     const dialog = bodyQuery('[role="dialog"]');
     expect(dialog).not.toBeNull();
     expect(dialog?.getAttribute('aria-modal')).toBe('true');
-    console.log('DEBUG FOCUS', (document.activeElement as HTMLElement | null)?.getAttribute('data-testid'), (document.activeElement as HTMLElement | null)?.isConnected, document.body.querySelectorAll('[data-testid="wizard-max-order"]').length);
     expect(bodyQuery('[data-testid="wizard-step-title"]')?.textContent).toBe('trading.wizard.source.title');
     expect(document.activeElement).toBe(bodyQuery('[data-testid="wizard-choice-template"]'));
     expect((bodyQuery('[data-testid="wizard-next"]') as HTMLButtonElement).disabled).toBe(true);

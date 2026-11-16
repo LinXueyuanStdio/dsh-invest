@@ -33,15 +33,13 @@ const BARS: IndicatorBar[] = [
   { time: 1_700_000_060_000, open: 10.5, high: 12, low: 10, close: 11.5 },
 ];
 
-let warn: ReturnType<typeof vi.spyOn>;
-
 beforeEach(() => {
   pinets.run.mockReset();
-  warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => { /* 降级路径本来就会告警 */ });
 });
 
 afterEach(() => {
-  warn.mockRestore();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -189,18 +187,16 @@ describe('createPineEngine', () => {
       .rejects.toMatchObject({ name: 'AbortError' });
   });
 
-  it('探测到 Worker 不可用 → 直接走主线程,只告警一次并缓存', () => {
+  it('探测到 Worker 不可用 → 直接走主线程并缓存', () => {
     const vela = vi.fn((worker: boolean) => ({ worker }));
     const engine = createPineEngine({ workerAvailable: () => false, vela });
 
     expect(engine.velaEngine?.()).toEqual({ worker: false });
     expect(engine.velaEngine?.()).toEqual({ worker: false });
     expect(vela.mock.calls).toEqual([[false]]);
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0]?.[0])).toContain('Worker 路径不可用');
   });
 
-  it('Worker 可用但构造失败 → 退回主线程,只告警一次并缓存', () => {
+  it('Worker 可用但构造失败 → 退回主线程并缓存', () => {
     const sentinel = { worker: false };
     const vela = vi.fn((worker: boolean) => {
       if (worker) throw new Error('spawn failed');
@@ -211,8 +207,6 @@ describe('createPineEngine', () => {
     expect(engine.velaEngine?.()).toBe(sentinel);
     expect(engine.velaEngine?.()).toBe(sentinel);
     expect(vela.mock.calls).toEqual([[true], [false]]);
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0]?.[0])).toContain('PineWorkerEngine');
   });
 
   it('Worker 可用且构造成功 → 用 Worker', () => {
@@ -222,7 +216,6 @@ describe('createPineEngine', () => {
 
     expect(engine.velaEngine?.()).toBe(sentinel);
     expect(vela.mock.calls).toEqual([[true]]);
-    expect(warn).not.toHaveBeenCalled();
   });
 
   it('worker: false 不探测,直接用主线程', () => {
@@ -234,7 +227,6 @@ describe('createPineEngine', () => {
     expect(engine.velaEngine?.()).toBe(sentinel);
     expect(probe).not.toHaveBeenCalled();
     expect(vela.mock.calls).toEqual([[false]]);
-    expect(warn).not.toHaveBeenCalled();
   });
 
   it('worker: false 时构造失败直接抛,且第二次调用不重复探测/告警', () => {
@@ -245,7 +237,6 @@ describe('createPineEngine', () => {
     // built 在构造前置位:第二次不再调用工厂,也不再告警。
     expect(engine.velaEngine?.()).toBeUndefined();
     expect(vela).toHaveBeenCalledTimes(1);
-    expect(warn).not.toHaveBeenCalled();
   });
 
   it('默认探测:没有 Worker 时不可用', () => {
@@ -254,7 +245,6 @@ describe('createPineEngine', () => {
     const engine = createPineEngine({ vela });
 
     expect(engine.velaEngine?.()).toEqual({ worker: false });
-    expect(warn).toHaveBeenCalledTimes(1);
   });
 
   it('默认探测:缺 Blob / URL 时不可用', () => {
@@ -284,7 +274,6 @@ describe('createPineEngine', () => {
     expect(createObjectURL).toHaveBeenCalledTimes(1);
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:probe');
     expect(terminate).toHaveBeenCalledTimes(1);
-    expect(warn).not.toHaveBeenCalled();
   });
 
   it('默认探测:Worker 构造抛错(CSP)时返回不可用,仍撤销对象 URL', () => {
@@ -298,7 +287,6 @@ describe('createPineEngine', () => {
     const engine = createPineEngine({ vela: (worker) => ({ worker }) });
     expect(engine.velaEngine?.()).toEqual({ worker: false });
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:blocked');
-    expect(warn).toHaveBeenCalledTimes(1);
   });
 
   it('默认探测:createObjectURL 抛错时不可用,且没有 URL 可撤销', () => {

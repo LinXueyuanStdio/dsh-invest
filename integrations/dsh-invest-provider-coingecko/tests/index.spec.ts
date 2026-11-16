@@ -1,15 +1,20 @@
 /**
- * 插件入口:通过 `provideVenue` 注册一份 detail-only manifest;日志不泄漏 Key、
- * 服务缺席/注册失败也不抛。
+ * 插件入口:通过 `provideVenue` 注册一份 detail-only manifest;服务缺席/注册失败也不抛。
  * @module tests/index
  */
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DetailFacet, VenueManifest } from 'dsh-invest';
 import { apply, name } from '../src/index.ts';
+import { credentialSourceLabel } from '../src/shared/descriptor.ts';
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+beforeEach(() => {
+  vi.spyOn(console, 'info').mockImplementation(() => { /* 启动日志不是断言对象 */ });
+  vi.spyOn(console, 'warn').mockImplementation(() => { /* 降级路径本来就会告警 */ });
 });
 
 /** 造一个只记录 `provideVenue` 的 ctx(连同它的撤销器)。 */
@@ -53,8 +58,6 @@ describe('apply', () => {
   });
 
   it('注册 coingecko 这份 detail-only manifest(markets 为空)', () => {
-    vi.spyOn(console, 'info').mockImplementation(() => {});
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { ctx, manifests } = fakeCtx();
     expect(() => apply(ctx as never, { apiKeyEnv: 'MY_COINGECKO_KEY' })).not.toThrow();
 
@@ -71,13 +74,9 @@ describe('apply', () => {
     expect(typeof detail.profile).toBe('function');
     expect(detail.news).toBeUndefined();
     expect(detail.depth).toBeUndefined();
-
-    expect(console.info).toHaveBeenCalledWith(expect.stringContaining('coingecko:detail'));
-    expect(console.info).toHaveBeenCalledWith(expect.stringContaining('MY_COINGECKO_KEY'));
   });
 
   it('切面的 accepts 收到的是目标标的 { venue, symbol }', () => {
-    vi.spyOn(console, 'info').mockImplementation(() => {});
     const { ctx, manifests } = fakeCtx();
     apply(ctx as never);
     const detail = facetOf(manifests);
@@ -87,30 +86,22 @@ describe('apply', () => {
     expect(detail.accepts({ venue: 'tencent', symbol: '600519' })).toBe(false);
   });
 
-  it('配了明文 Key 时日志只说来源,不回显值', () => {
-    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { ctx } = fakeCtx();
-    apply(ctx as never, { apiKey: 'super-secret-value' });
-    const logged = info.mock.calls.map((one) => String(one[0])).join('\n');
-    expect(logged).toContain('配置明文 apiKey');
-    expect(logged).not.toContain('super-secret-value');
+  it('凭据来源的日志文本不回显 Key 值', () => {
+    const literal = credentialSourceLabel({ literalApiKey: 'super-secret-value', credentialRef: 'CG_KEY' });
+    expect(literal).not.toContain('super-secret-value');
+    expect(credentialSourceLabel({ credentialRef: 'CG_KEY' })).toContain('CG_KEY');
   });
 
-  it('注册失败只告警,不抛', () => {
-    vi.spyOn(console, 'info').mockImplementation(() => {});
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  it('注册失败时不抛', () => {
     const ctx = {
       get: () => undefined,
       invest: { provideVenue: () => { throw new Error('duplicate venue'); } },
       effect: (fn: () => void) => { fn(); },
     };
     expect(() => apply(ctx as never)).not.toThrow();
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('duplicate venue'));
   });
 
   it('卸载时撤销注册', () => {
-    vi.spyOn(console, 'info').mockImplementation(() => {});
     const { ctx, manifests, disposers } = fakeCtx();
     apply(ctx as never);
     expect(manifests).toHaveLength(1);

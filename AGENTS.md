@@ -172,6 +172,11 @@ src/client/frame-batch.ts 每帧批处理原语(拖动与缩放共用;调度器�
 
 `tests/` 一律 import `src/**`,不 import `lib/**`:测试不需要先构建。
 
+**测试断言的是行为,不是日志文本**:返回值、状态、注册表内容、渲染结果。
+`console` 只用来静音预期噪声;**不要** `vi.spyOn(console, …)` 再断言调用次数或文案 ——
+日志措辞会变,行为不会。要观察诊断就走代码已经注入的 `warn` 端口
+(`createChannel({ warn })`、`createLakeScheduler({ warn })` 这类),那才是契约。
+
 ## 服务注入的判据
 
 cordis 的静态 `inject` 只有「必需」一种语义:声明了就**必须等到位**,而等待会挡住

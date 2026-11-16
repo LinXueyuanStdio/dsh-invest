@@ -1371,14 +1371,13 @@ describe('apply 的 upgrade 接线', () => {
   });
 
   test('registerUpgrade 缺席时不抛错,HTTP 路由照常', () => {
-    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    vi.spyOn(console, 'info').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const host = fakeHost();
 
     expect(() => apply(host.ctx)).not.toThrow();
     expect(host.routes.map((route) => route.path)).toEqual(['/dsh-invest']);
     expect(host.upgrades).toHaveLength(0);
-    expect(info.mock.calls.some(([line]) => String(line).includes('registerUpgrade'))).toBe(true);
     host.cleanups[0]?.();
   });
 
