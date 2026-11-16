@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { BarRequest, FetchJson } from 'dsh-invest';
-import { BASE_URL } from '../src/shared/descriptor.ts';
+import { DAILY_BASE_URL } from '../src/shared/descriptor.ts';
 import { marketOfDriver } from '../../../packages/dsh-invest/src/host/lake/market.ts';
 import { createTencentStockDriver, tencentDailyUrl } from '../src/host/lake.ts';
 

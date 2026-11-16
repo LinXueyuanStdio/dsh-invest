@@ -17,7 +17,7 @@ import type {
   DetailQuery,
   DetailResult,
 } from 'dsh-invest';
-import { SOURCE_LABEL } from '../shared/descriptor.ts';
+import { DAILY_BASE_URL, SOURCE_LABEL } from '../shared/descriptor.ts';
 import { tencentSymbolOf } from './symbol.ts';
 
 /**
@@ -214,7 +214,7 @@ export function tencentDetailProvider(): DetailProvider {
       if (!names.has(symbol)) {
         try {
           const { status, body } = await ports.fetchJson(
-            `https://ifzq.gtimg.cn/appstock/app/fqkline/get?param=${symbol},day,,,1,qfq`,
+            `${DAILY_BASE_URL}/appstock/app/fqkline/get?param=${symbol},day,,,1,qfq`,
             { headers: { 'user-agent': UA } },
           );
           if (status >= 200 && status < 300) {

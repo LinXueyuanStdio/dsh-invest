@@ -1,8 +1,9 @@
 /**
  * 腾讯 facets:把核心的 catalog / history 翻译成腾讯的两个公开端点。
  *
- * 日/周/月走 `fqkline/get`(前复权),分钟走 `mkline`。两者共用
- * `https://ifzq.gtimg.cn`(见 `shared/descriptor` 的 301 说明)。
+ * 日/周/月走 `fqkline/get`(前复权),分钟走 `mkline`。两个端点的主机**不同**
+ * (`web.ifzq` 的日线 200、`ifzq` 的分钟 200,反过来分别 501 / 301);见
+ * `shared/descriptor` 里两个 origin 的实测说明。
  *
  * 分钟端点没有 `from/to`:它只给最近 N 根。所以分钟周期上 `query.from/to` 被忽略,
  * 这是已知限制,不是漏写 —— 假装支持历史分钟窗口会让图表在平移时显示错误的一段。
@@ -11,7 +12,7 @@
  */
 
 import type { Bar, CatalogFacet, FeedBar, HistoryFacet, MarketDecl, SymbolRow } from 'dsh-invest';
-import { BASE_URL, MAX_LIMIT } from '../shared/descriptor.ts';
+import { DAILY_BASE_URL, MAX_LIMIT, MINUTE_BASE_URL } from '../shared/descriptor.ts';
 import {
   CATALOG_BASE,
   classifyTencentError,
@@ -40,7 +41,8 @@ const DAILY_PERIODS: Readonly<Record<string, TencentPeriod>> = {
 
 /**
  * 造腾讯 venue。
- * @param baseUrl - K 线端点 origin(测试/代理镜像可换)。
+ * @param dailyBaseUrl - 日/周/月 K 线 origin(测试/代理镜像可换)。
+ * @param minuteBaseUrl - 分钟 K 线 origin(测试/代理镜像可换)。
  * @param catalogBase - 标的目录 origin(与 K 线不同主机;测试可换)。
  * @returns 可注册进 `ctx.invest` 的 venue。
  */
@@ -141,10 +143,14 @@ function toBar(bar: FeedBar): Bar {
  *
  * 分钟端点只给最近 N 根（没有 from/to），这是上游限制：窗口仍按 `from/to` 过滤
  * 一次，能拿到的部分给出诚实结果；日/周/月的 URL 带真实日期区间。
- * @param baseUrl - K 线端点 origin（测试/代理镜像可换）。
+ * @param dailyBaseUrl - 日/周/月 K 线 origin（测试/代理镜像可换）。
+ * @param minuteBaseUrl - 分钟 K 线 origin（测试/代理镜像可换）。
  * @returns 日/周/月与分钟的统一读取面。
  */
-export function tencentHistoryFacet(baseUrl: string = BASE_URL): HistoryFacet {
+export function tencentHistoryFacet(
+  dailyBaseUrl: string = DAILY_BASE_URL,
+  minuteBaseUrl: string = MINUTE_BASE_URL,
+): HistoryFacet {
   return {
     caps: {
       timeframes: ['1m', '5m', '15m', '30m', '60m', '1d', '1w', '1M'],
@@ -165,11 +171,11 @@ export function tencentHistoryFacet(baseUrl: string = BASE_URL): HistoryFacet {
       let url: string;
       const minute = MINUTE_PERIODS[timeframe];
       if (minute !== undefined) {
-        url = `${baseUrl}/appstock/app/kline/mkline?param=${symbol},${minute},,${limit}`;
+        url = `${minuteBaseUrl}/appstock/app/kline/mkline?param=${symbol},${minute},,${limit}`;
       } else {
         const period = DAILY_PERIODS[timeframe];
         if (period === undefined) throw new Error(`tencent 不支持周期 ${timeframe}。`);
-        url = `${baseUrl}/appstock/app/fqkline/get?param=${symbol},${period},${utcDateOfTime(from)},${utcDateOfTime(to)},${limit},qfq`;
+        url = `${dailyBaseUrl}/appstock/app/fqkline/get?param=${symbol},${period},${utcDateOfTime(from)},${utcDateOfTime(to)},${limit},qfq`;
       }
       const response = await port.fetchJson(url);
       if (response.status < 200 || response.status >= 300) {
