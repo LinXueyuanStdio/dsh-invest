@@ -31,25 +31,28 @@ test.describe('US-14 标的详情主从布局', () => {
     await expect(chart.locator('canvas').first()).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('us14-default-sidebar.png'), fullPage: true });
 
-    // Vela 原生指标菜单:只列当前图支持的指标;点一行会加到图上。
-    await page.getByTestId('instrument-detail-indicators').last().click();
-    await expect(page.getByTestId('instrument-detail-indicator-menu').last()).toBeVisible();
-    await expect(page.getByTestId('instrument-detail-indicator-sma').last()).toBeVisible();
-    await page.screenshot({ path: testInfo.outputPath('us14-indicators.png'), fullPage: true });
-    await page.getByTestId('instrument-detail-indicator-sma').last().click();
-    await expect(page.getByTestId('instrument-detail-indicator-menu')).toHaveCount(0);
-    // Vela 原生设置对话框:gear 打开的是它,不是我们另做的一套。
-    await page.getByTestId('instrument-detail-settings').last().click();
-    await expect(page.getByText(/Canvas|Scales and lines/).first()).toBeVisible({ timeout: 10_000 });
-    await page.screenshot({ path: testInfo.outputPath('us14-chart-settings.png'), fullPage: true });
-    await page.keyboard.press('Escape');
+    // Vela 自己的顶栏:周期条 pin 了该 venue 支持的周期;symbol/layout 不在。
+    const topbar = page.locator('.dsh-invest-instrument-chart-block .vela-widget-topbar').last();
+    await expect(topbar).toBeVisible();
+    await expect(topbar.locator('.vela-widget-tf').filter({ hasText: /^1D$/ }).first()).toBeVisible();
+    await expect(topbar.locator('.vela-widget-tf').filter({ hasText: /^1M$/ }).first()).toBeVisible();
+    await expect(topbar.locator('.vela-widget-symbol')).toHaveCount(0);
+    await expect(topbar.locator('.vela-widget-indicators')).toBeVisible();
+    await expect(topbar.locator('.vela-widget-style')).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('us14-default-sidebar.png'), fullPage: true });
 
-    // 切周期:重取 bars 后还是 ready。先等一帧让 effect 把状态切回 loading,
-    // 否则刚点完读到的还是旧图的 ready。
-    await page.getByTestId('instrument-detail-period-60').last().click();
+    // 切周期:Vela 顶栏自己换市场;data-period 跟它走,状态回到 ready。
+    await topbar.locator('.vela-widget-tf').filter({ hasText: /^1h$/ }).first().click();
     await expect(chart).toHaveAttribute('data-period', '60');
     await page.waitForTimeout(400);
     await expect(chart).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
+    await page.screenshot({ path: testInfo.outputPath('us14-timeframe-1h.png'), fullPage: true });
+
+    // Vela 自带的图表设置(gear)仍然可用。
+    await page.getByTitle(/图表设置|Chart settings/).last().click();
+    await expect(page.getByText(/Canvas|Scales and lines/).first()).toBeVisible({ timeout: 10_000 });
+    await page.screenshot({ path: testInfo.outputPath('us14-chart-settings.png'), fullPage: true });
+    await page.keyboard.press('Escape');
 
     // 深色主题:K 线根背景必须跟着换,不能是白底(右轴/底部同色)。
     await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', ''); });
@@ -70,6 +73,7 @@ test.describe('US-14 标的详情主从布局', () => {
     expect(geometry.stage.background).toBe('rgba(0, 0, 0, 0)');
     await page.screenshot({ path: testInfo.outputPath('us14-dark-chart.png'), fullPage: true });
     await page.evaluate(() => { document.body.removeAttribute('data-ds-dark-theme'); });
+
   });
 
   test('工作台窗口：分隔条拖动改变宽度', async ({ page }, testInfo) => {
@@ -132,12 +136,37 @@ test.describe('US-14 标的详情主从布局', () => {
     await page.screenshot({ path: testInfo.outputPath('us14-mobile-detail.png'), fullPage: true });
 
     // 手机上的图表设置:走 Vela 的 mobile 呈现,不能被 390 宽裁掉。
-    await page.getByTestId('instrument-detail-settings').last().click();
+    await page.getByTitle(/图表设置|Chart settings/).last().click();
     await expect(page.getByText(/Canvas|Scales and lines/).first()).toBeVisible({ timeout: 10_000 });
     // 设置面板有淡入动画:等它落定再截图,否则会拍到半透明的一帧。
     await page.waitForTimeout(600);
     await page.screenshot({ path: testInfo.outputPath('us14-mobile-chart-settings.png'), fullPage: true });
     await page.keyboard.press('Escape');
+
+    // 向下滚:header 第二行从代码/交易所变成最新价 + 涨跌幅。
+    const scrollBox = page.getByTestId('instrument-detail-scroll').last();
+    await scrollBox.evaluate((element) => {
+      (element as HTMLElement).scrollTop = 140;
+      element.dispatchEvent(new Event('scroll', { bubbles: true }));
+    });
+    await expect(detail).toHaveAttribute('data-condensed', 'true');
+    await expect(page.getByTestId('instrument-detail-header-quote').last()).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('us14-mobile-header-quote.png'), fullPage: true });
+    await scrollBox.evaluate((element) => {
+      (element as HTMLElement).scrollTop = 0;
+      element.dispatchEvent(new Event('scroll', { bubbles: true }));
+    });
+    await expect(detail).toHaveAttribute('data-condensed', 'false');
+
+    // tab 内容横向 swipe:不只是点 tab。
+    const bodyBox = await page.getByTestId('instrument-detail-body').last().boundingBox();
+    expect(bodyBox).not.toBeNull();
+    await page.mouse.move(bodyBox!.x + bodyBox!.width * 0.8, bodyBox!.y + 80);
+    await page.mouse.down();
+    await page.mouse.move(bodyBox!.x + bodyBox!.width * 0.2, bodyBox!.y + 82, { steps: 8 });
+    await page.mouse.up();
+    await expect(page.getByTestId('instrument-detail-page').last()).toHaveAttribute('data-tab', 'news', { timeout: 10_000 });
+    await page.screenshot({ path: testInfo.outputPath('us14-mobile-swipe-news.png'), fullPage: true });
 
     // header 的下一只:标的身份要换。
     const identity = page.getByTestId('instrument-detail-identity').last();

@@ -7,6 +7,13 @@
 
 ### Added
 
+- **详情页图表换成单 cell VelaWorkspace**：顶栏隐藏 symbol/layout，保留 Vela 自己的
+  周期条；只把 venue 支持的周期交给它并全部 pin 成 chips。详情图不再走 chart.json，
+  状态（指标/画线/图表设置/可视窗口/周期）按 `venue:ticker` 存
+  `<workspace>/.dsh-invest/detail-chart.sqlite`。新增 `detail.chart.screenshot /
+  get_state / set_timeframe / set_symbol` 客户端动作；不接交易面板、布局对话框和
+  插件贡献槽。详情页 header 下滑后第二行显示最新价+涨跌幅，tab 条吸附，tab 内容
+  支持横向 swipe；图表是随视口宽高夹取的固定高度，不占满整页。
 - **日志与遥测**：host / 浏览器半统一走宿主的 `ctx.logger`（服务缺席时退回 console）；
   host 日志与结构化事件落 `$DSH_HOME/invest/logs/{host,telemetry}-<pid>.jsonl`
   （8 MiB + 一份 `.1`，0600），浏览器 `warn/error` 经 `/client-log` 落

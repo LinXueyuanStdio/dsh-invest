@@ -15038,6 +15038,33 @@ const CSS = `
   white-space: nowrap;
 }
 
+.dsh-invest-instrument-header-quote {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dsh-invest-instrument-header-quote strong {
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 16px;
+}
+
+.dsh-invest-instrument-header-quote span {
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.dsh-invest-instrument-header-quote.is-up {
+  color: var(--dsh-detail-up);
+}
+
+.dsh-invest-instrument-header-quote.is-down {
+  color: var(--dsh-detail-down);
+}
+
 .dsh-invest-instrument-code {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -15234,7 +15261,9 @@ const CSS = `
 /* 全宽、无卡片边框:图直接铺满详情页的宽度,与参考图的 K 线区一致。 */
 .dsh-invest-instrument-chart-stage {
   position: relative;
-  height: 280px;
+  /* 固定高度,不占满整页:宽/高变化时夹在可用区间里。 */
+  height: clamp(300px, 38vh, 380px);
+  height: clamp(300px, 38dvh, 380px);
   overflow: hidden;
   /*
    * 透明:底色由 Vela 根统一铺(整块 canvas 与右轴、底部同色)。这里再写一个宿主
@@ -15244,7 +15273,8 @@ const CSS = `
 }
 
 .dsh-invest-instrument-detail.is-full .dsh-invest-instrument-chart-stage {
-  height: 360px;
+  height: clamp(340px, 44vh, 460px);
+  height: clamp(340px, 44dvh, 460px);
 }
 
 .dsh-invest-instrument-chart-host {
@@ -15434,6 +15464,54 @@ const CSS = `
 
 .dsh-invest-instrument-body {
   padding: 10px 12px 20px;
+  touch-action: pan-y;
+  transition: transform 160ms ease-out;
+}
+
+/* 横向 swipe 切 tab:内容按手势方向滑入,不阻断纵向滚动。 */
+.dsh-invest-instrument-body[data-slide='left'] {
+  animation: dsh-invest-detail-slide-left 200ms ease-out;
+}
+
+.dsh-invest-instrument-body[data-slide='right'] {
+  animation: dsh-invest-detail-slide-right 200ms ease-out;
+}
+
+@keyframes dsh-invest-detail-slide-left {
+  from { opacity: 0.55; transform: translateX(18px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes dsh-invest-detail-slide-right {
+  from { opacity: 0.55; transform: translateX(-18px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+/*
+ * 详情页只有 262–390px 宽,而该 venue 支持的周期可能 9 档。周期 chip 比 Vela
+ * 默认更紧,先让 9 档在一行里;style/indicators/undo 及右侧截图在第二行换行。
+ * 不裁切顶栏:Vela 的周期 dropdown/indicator picker 是顶栏的子浮层,overflow
+ * hidden 会把它们一起裁掉。
+ */
+.dsh-invest-instrument-chart-block .vela-widget-topbar {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+
+.dsh-invest-instrument-chart-block .vela-widget-tf-group,
+.dsh-invest-instrument-chart-block .vela-widget-tf-chips {
+  flex-wrap: nowrap;
+}
+
+/* 262px 的分栏里也要把 9 档支持的周期都摆出来:周期 chip 比 Vela 默认更紧。 */
+.dsh-invest-instrument-chart-block .vela-widget-tf {
+  padding: 0 4px;
+  font-size: 11px;
+  gap: 2px;
+}
+
+.dsh-invest-instrument-chart-block .vela-widget-tf-caret {
+  width: 16px;
 }
 
 .dsh-invest-instrument-body .dsh-invest-detail-state {
@@ -15452,7 +15530,8 @@ const CSS = `
  */
 @container dsh-invest-instrument (min-width: 560px) {
   .dsh-invest-instrument-chart-stage {
-    height: 320px;
+    height: clamp(320px, 40vh, 420px);
+    height: clamp(320px, 40dvh, 420px);
   }
 }
 

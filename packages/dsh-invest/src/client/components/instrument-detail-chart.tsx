@@ -1,29 +1,35 @@
 /**
  * 标的详情页中间的 Vela K 线。
  *
- * ## 为什么 Vela 是动态 import
+ * ## 为什么是 VelaWorkspace，而不是 bare Vela
  *
- * 与图表页同一条理由：`client.js` 里已经有 Vela，但**执行**它要等用户真的要看图。
- * 详情页会随自选面板一起挂载，静态 import 会让「只是打开自选」也付一次 Vela 初始化。
- * 所以这里在 effect 里 `await import('@luxalgo/vela')`，第一次真的画图时才执行。
+ * 图表 tab 的画线、撤销/重做、风格、指标、截图、警报和状态持久化都长在
+ * VelaWorkspace 这层壳上。详情页只取**单 cell**（`layout:false`），去掉
+ * symbol/layout 两个顶栏入口和 statusline/bottombar，保留 Vela 自己的周期条；
+ * 交易面板、布局对话框和插件贡献槽不在详情页出现。
  *
- * ## 离线 bars，不注册 provider
+ * ## 周期
  *
- * 图只有一个标的、一个周期，没必要造一棵 workspace。先用宿主的 `/router/history`
- * （或插件注册的直连 provider）取一段 bars，再以 `data` 建一张静态 Vela 图 ——
- * 没有实时流、没有画线工具栏、没有 workspace 持久化。切标的/切周期时重建，
- * 因为这里的图是一次性的，保留旧实例反而要把 cell/market 状态再对一遍。
+ * 周期预设由 venue 的 `/sources` 投影决定（`venueTimeframesOf`），只把支持的档位
+ * 交给顶栏，并把它们全部 pin 成 favorite chips。读不到列表就 fail open 到全部档位，
+ * 最多等 1.2s，不能让一个顶栏列表把整张图卡在 loading。
  *
- * ## 颜色从外面来
+ * ## 状态
  *
- * Vela 的 up/down 是 canvas 里的字面量，读不到 CSS 变量。自选主表知道用户选的是
- * 中国红涨还是国际绿涨，所以由它把具体色值传下来；核心单独使用时走 Vela 主题默认。
+ * 详情图不走 chart.json：`<workspace>/.dsh-invest/detail-chart.sqlite` 按
+ * `venue:ticker` 存 VelaWorkspace.getState()。切标的先保存旧图、再读新图的状态；
+ * 建图时先套 state，再把市场钉回当前标的/周期。
+ *
+ * ## 数据与颜色
+ *
+ * 历史走宿主 `/router/history`（或插件直连 provider），形成中的 bar 复用页面唯一的
+ * sharedMarketStream；Vela 仍是动态 import，第一次真的画图才执行。涨跌色由自选表
+ * 传入具体色值（canvas 读不到 CSS 变量）。
  *
  * @module dsh-invest/client/components/instrument-detail-chart
  */
 
-import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
-import { Activity, Settings2 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import type { DataProvider, NativeIndicatorInfo, OHLCV, VelaTheme } from '@luxalgo/vela';
 import { describeError } from '../../shared/errors.ts';
 import { createHostProvider } from '../chart/host-provider.ts';
@@ -36,6 +42,8 @@ import { ensureVelaLocales, velaLocaleOf } from '../chart/vela-locale.ts';
 import type { ContractSpec, MarketFamily } from '../../shared/invest/identity.ts';
 import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 import { parseDetailSymbol } from './stock-detail-panel.tsx';
+import { createDetailChartStateApi, type DetailChartStateApi } from '../detail-chart-state.ts';
+import { clearActiveDetailChart, setActiveDetailChart, type DetailChartActionPort } from '../detail-chart-actions.ts';
 
 /** 图上一屏的根数；与 Vela 深度的缺省档一致。 */
 const DETAIL_BARS = 240;
@@ -59,6 +67,16 @@ export interface DetailChartHandle {
   retry?(): Promise<void>;
   /** 容器尺寸变化后重排(分裂条拖动、窄栏/整页切换)。 */
   resize?(): void;
+  /** 整份 VelaWorkspace 状态(指标/画线/图表设置/可视窗口)。 */
+  getState?(): unknown;
+  /** 恢复一份 VelaWorkspace 状态(同一布局原地应用)。 */
+  applyState?(state: unknown): void;
+  /** 当前实际周期(Vela 写法)。 */
+  getTimeframe?(): string | undefined;
+  /** 只换周期,不换标的(详情页 chart.* 动作用)。 */
+  setTimeframe?(timeframe: string): Promise<void>;
+  /** 当前图 PNG data URL。 */
+  screenshot?(): string | null;
   /** 打开 Vela 自带的图表设置对话框（Canvas / Scales and lines / …）。 */
   openSettings?(): void;
   /** Vela 已注册的原生指标目录。 */
@@ -80,6 +98,16 @@ export interface DetailChartOptions {
   readonly mobile?: boolean;
   /** 数据面的状态回调（加载/就绪/空/失败）。 */
   readonly onStatus?: (status: 'loading' | 'ready' | 'empty' | 'error', message?: string) => void;
+  /** 该 venue 支持的周期（Vela 写法）；空/缺省用 Vela 缺省。 */
+  readonly timeframes?: readonly string[];
+  /** 要 pin 在顶部周期条里的周期；默认与 timeframes 相同。 */
+  readonly favoriteTimeframes?: readonly string[];
+  /** 数据库里恢复的 VelaWorkspace 状态。 */
+  readonly initialState?: unknown;
+  /** 持久化:图表状态变化时上报整份 state。 */
+  readonly onStateChange?: (state: unknown) => void;
+  /** 顶栏换周期时上报当前周期。 */
+  readonly onTimeframeChange?: (timeframe: string) => void;
 }
 
 /** 详情图组件的 props。 */
@@ -97,6 +125,10 @@ export interface InstrumentDetailChartProps {
    * 只用于过滤周期条:过滤后为空时保留全部档位(fail open)。
    */
   readonly supportedTimeframes?: readonly string[];
+  /** 详情图表状态数据库客户端；缺省自建。 */
+  readonly stateApi?: DetailChartStateApi;
+  /** chart.* 动作换标的:由页面把 id/ticker 映射到自己的选择器。 */
+  readonly onSymbolChange?: (symbol: string) => Promise<void>;
   /** 测试注入口；缺省动态 import Vela。 */
   readonly createChart?: (
     container: HTMLElement,
@@ -194,6 +226,8 @@ function chartProviderOf(
           onStatus?.('empty');
           return [];
         }
+        // 换周期也走这里:顶栏换市场后把 switching 收掉。
+        onStatus?.('ready');
         return [...bars];
       } catch (error) {
         onStatus?.('error', describeError(error));
@@ -228,7 +262,10 @@ function chartProviderOf(
  */
 async function createVelaChart(container: HTMLElement, options: DetailChartOptions): Promise<DetailChartHandle> {
   ensureVelaLocales();
-  const { Vela, resolveTheme, MultiProviderFeed } = await import('@luxalgo/vela');
+  const [{ VelaWorkspace }, { resolveTheme }] = await Promise.all([
+    import('@luxalgo/vela/workspace'),
+    import('@luxalgo/vela'),
+  ]);
   let currentUp = options.upColor;
   let currentDown = options.downColor;
   /*
@@ -245,135 +282,124 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     if (status === 'empty' || status === 'error') terminal = status;
     options.onStatus?.(status, message);
   };
-  const feed = new MultiProviderFeed();
-  const registrations = new Map<string, Promise<void>>();
-  const ensureProvider = async (symbol: string): Promise<void> => {
-    const { venue } = parseDetailSymbol(symbol);
-    if (venue === '') throw new Error(`无法解析标的:${symbol}`);
-    let pending = registrations.get(venue);
-    if (pending === undefined) {
-      pending = feed.registerProvider(venue, chartProviderOf(venue, report));
-      registrations.set(venue, pending);
-    }
-    await pending;
-  };
-  await ensureProvider(options.symbol);
-  const chart = new Vela(container, {
+  const { venue } = parseDetailSymbol(options.symbol);
+  if (venue === '') throw new Error(`无法解析标的:${options.symbol}`);
+  /*
+   * VelaWorkspace 才是图表 tab 的完整壳:多 cell 内核、topbar、画线、回放、
+   * 撤销/重做、警报、截图都在它这一侧。详情页只取**单 cell** 内核,把顶部
+   * symbol/layout 藏掉,换成自己的 header + Vela 的周期条。
+   */
+  const workspace = new VelaWorkspace(container, {
+    layout: false,
+    // 详情图是固定高度嵌在页面里的,不走 Vela 的全屏 mobile chrome;否则顶栏周期条会退场。
+    layoutMode: 'desktop',
+    /*
+     * 只隐藏 symbol 和 layout。actions/panels 是插件贡献槽:详情页明确不接
+     * 交易面板/布局对话框/插件贡献,所以这两个槽也留空;style/indicators/
+     * undo-redo/alerts/screenshot 都是 Vela 自带,保留。
+     */
+    topbar: {
+      left: ['timeframes', 'style', 'indicators', 'undo-redo'],
+      right: ['alerts', 'screenshot'],
+    },
+    statusline: false,
+    bottombar: false,
+    persist: false,
+    ...(options.timeframes === undefined || options.timeframes.length === 0
+      ? {}
+      : { timeframes: [...options.timeframes] }),
     symbol: options.symbol,
     timeframe: options.timeframe,
     theme: themed(options.theme),
     locale: velaLocaleOf(options.locale ?? 'en'),
-    height: '100%',
     live: true,
+    bars: DETAIL_BARS,
     priceStyle: 'candles',
     volume: true,
-    drawings: false,
-    currentPriceLine: true,
-    animations: false,
+    providers: {
+      [venue]: () => chartProviderOf(venue, report),
+    },
     ...(currentUp === undefined ? {} : { upColor: currentUp }),
     ...(currentDown === undefined ? {} : { downColor: currentDown }),
-  }, { dataFeed: feed });
+  });
+  const chart = workspace.chart;
   /*
-   * 设置对话框默认挂在 280px 高的画布里会被裁掉;body 又拿不到 Vela 的 --vela-*
-   * 主题变量(会变成透明浮层)。所以造一个 fixed 的宿主挂到 body,把图根的 Vela
-   * 变量复制过去 —— 既避开 container-type 的包含块,也不丢主题。
-   * dialogHost 是 renderer 的公开配置项,workspace 内部也走它。
+   * 顶栏周期条要 pin 住所有**该 venue 支持**的周期:默认的 favorite chips 是
+   * 空的,只显示 dropdown;这里把 state 里的 timeframeFavorites 设成支持列表。
+   * 先套数据库里的 state(指标/画线/图表设置/可视窗口),再覆盖 favorites。
    */
-  let dialogHost: HTMLElement | undefined;
   try {
-    const source = container.firstElementChild;
-    if (source instanceof HTMLElement && typeof document !== 'undefined') {
-      dialogHost = document.createElement('div');
-      dialogHost.className = 'dsh-invest-instrument-dialog-host';
-      document.body.appendChild(dialogHost);
-      const sourceStyle = getComputedStyle(source);
-      for (const name of Array.from(sourceStyle)) {
-        if (name.startsWith('--vela-')) dialogHost.style.setProperty(name, sourceStyle.getPropertyValue(name));
-      }
-      chart.renderer.set('dialogHost', dialogHost);
-    }
-  } catch { /* 旧渲染器没有这一项:设置仍会开在画布里 */ }
-  /** 把图根上的 Vela 主题变量同步到设置对话框的宿主(主题切换后要用一次)。 */
-  const syncDialogTokens = (): void => {
-    if (dialogHost === undefined) return;
-    const source = container.firstElementChild;
-    if (!(source instanceof HTMLElement)) return;
-    const style = getComputedStyle(source);
-    for (const name of Array.from(style)) {
-      if (name.startsWith('--vela-')) dialogHost.style.setProperty(name, style.getPropertyValue(name));
-    }
-  };
-  /**
-   * 把主题底色写进 Vela 的 `layout.background`(设置里 Canvas → Background 那一项)。
-   *
-   * 只靠 `setTheme` 时,图根/轴槽与画布配置的底色可能不同步:深色主题下
-   * 画布是深色、右轴/底部还是浅色,或者反过来。`applyConfig` 是 Vela 文档
-   * 里的 partial patch,把两边钉成同一个颜色;右轴、底部时间轴都属于这张图,
-   * 自然一起铺满。
+    if (options.initialState !== undefined) workspace.applyState(options.initialState);
+  } catch { /* 坏 state 丢掉,图仍然能开 */ }
+  const favorites = options.favoriteTimeframes ?? options.timeframes;
+  if (favorites !== undefined && favorites.length > 0) {
+    try {
+      workspace.applyState({ ...workspace.getState(), timeframeFavorites: [...favorites] });
+    } catch { /* 旧 workspace 没有这个字段 */ }
+  }
+  // state 可能恢复了另一个市场/周期;详情页的当前标的才是权威。
+  try { await chart.setMarket({ symbol: options.symbol, timeframe: options.timeframe }); } catch { /* provider 会报 */ }
+  /*
+   * 设置对话框走 Vela 自己的 in-chart gear;我们的 topbar 不贡献 settings 动作
+   * (那是插件贡献槽)。`settings` 是 renderer feature,不是配置文档。
    */
+  try { chart.renderer.set('settings', true); } catch { /* 旧渲染器 */ }
   const applyThemeBackground = (theme: VelaTheme): void => {
     try {
       chart.renderer.applyConfig({ layout: { background: theme.background } });
     } catch { /* 旧渲染器没有富配置 */ }
   };
-  try {
-    chart.renderer.setLayoutMode(options.mobile === true ? 'mobile' : 'desktop');
-  } catch { /* 旧渲染器没有这一项 */ }
   const initialTheme = themed(options.theme);
   applyThemeBackground(initialTheme);
-  /*
-   * 默认的 canvas margins 是 10% 上下 + 10 根右侧空白。详情卡只有 280–360px 高,
-   * 这些留白会变成右轴/底部一圈「不是 K 线网格」的白边:最新一根离右轴很远,
-   * 最低价下方还有一条空带。缩到 0,让网格一直铺到轴和底部。
-   * 这是 Vela 的 ChartConfig.margins(设置里的 Canvas → Margins),不是 CSS。
-   */
   try {
     chart.renderer.applyConfig({ margins: { top: 0, bottom: 0, right: 0 } });
     chart.renderer.set('gridlines', true);
   } catch { /* 旧渲染器没有富配置 */ }
-  // 默认带一条 MA20:既是行情图最常见的那条线,也证明指标确实在跑。
-  try { chart.addNativeIndicator('moving-average'); } catch { /* 指标不可用时只画 K 线 */ }
-  // 首屏：等 Vela 真的画完再撤掉 loading；provider 报的 empty/error 优先。
+  // 默认 MA20;从数据库恢复时以保存的指标清单为准,不再硬塞一条。
+  if (options.initialState === undefined) {
+    try { chart.addNativeIndicator('moving-average'); } catch { /* 指标不可用时只画 K 线 */ }
+  }
   void chart.ready().then(() => {
     if (terminal === undefined) report('ready');
-  }).catch(() => { /* provider 已经把失败原因报给组件 */ });
+  }).catch(() => { /* provider 已经报过 */ });
+  const offState = workspace.on('state:changed', () => {
+    options.onStateChange?.(workspace.getState());
+  });
+  const offMarket = chart.on('market:changed', ({ timeframe }) => {
+    options.onTimeframeChange?.(timeframe);
+  });
   return {
     setTheme(theme) {
       const next = themed(theme);
-      chart.setTheme(next);
+      workspace.setTheme(next);
       applyThemeBackground(next);
-      syncDialogTokens();
     },
     destroy() {
-      chart.destroy();
-      feed.destroy();
-      dialogHost?.remove();
+      offState?.();
+      offMarket?.();
+      workspace.destroy();
     },
     async setMarket(symbol, timeframe) {
       terminal = undefined;
-      await ensureProvider(symbol);
       await chart.setMarket({ symbol, timeframe });
       if (terminal === undefined) report('ready');
     },
     setColors(up, down) {
       currentUp = up;
       currentDown = down;
-      chart.renderer.set({
-        ...(up === undefined ? {} : { upColor: up }),
-        ...(down === undefined ? {} : { downColor: down }),
-      });
       const next = themed(readDocumentTheme());
-      chart.setTheme(next);
+      workspace.setTheme(next);
       applyThemeBackground(next);
-      syncDialogTokens();
     },
     setLayoutMode(mobile) {
-      chart.renderer.setLayoutMode(mobile ? 'mobile' : 'desktop');
+      // workspace 的 layoutMode 是构造期选项;详情页只会在 split/full 切换时重建,
+      // 这里留给测试/兼容旧句柄,不强行改 Vela 的响应式类。
+      void mobile;
     },
     setLocale(locale) {
-      chart.setLocale(velaLocaleOf(locale));
+      workspace.setLocale(velaLocaleOf(locale));
     },
-    resize() { chart.resize(); },
+    resize() { workspace.resize(); },
     async retry() {
       const market = chart.market;
       terminal = undefined;
@@ -385,7 +411,27 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     openSettings() { chart.renderer.openSettings(); },
     availableIndicators() { return chart.availableNativeIndicators(); },
     addIndicator(type) { chart.addNativeIndicator(type); },
+    getState() { return workspace.getState(); },
+    applyState(state) { workspace.applyState(state); },
+    getTimeframe() { return chart.market.timeframe; },
+    async setTimeframe(timeframe) {
+      const symbol = chart.market.symbol ?? options.symbol;
+      await chart.setMarket({ symbol, timeframe });
+    },
+    screenshot() { return workspace.screenshot(); },
   };
+}
+/** 从 VelaWorkspace state 里取第一张图的周期;不在支持列表里就丢弃。 */
+function savedTimeframeOf(state: unknown, available: readonly string[]): string | undefined {
+  if (typeof state !== 'object' || state === null || Array.isArray(state)) return undefined;
+  const charts = (state as { charts?: unknown }).charts;
+  if (!Array.isArray(charts)) return undefined;
+  for (const entry of charts) {
+    if (typeof entry !== 'object' || entry === null) continue;
+    const timeframe = (entry as { timeframe?: unknown }).timeframe;
+    if (typeof timeframe === 'string' && available.includes(timeframe)) return timeframe;
+  }
+  return undefined;
 }
 
 /** 状态。`ready` 之外都在画布上盖一层有文本的说明。 */
@@ -398,65 +444,84 @@ type ChartStatus = 'loading' | 'ready' | 'empty' | 'error';
  */
 export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactElement {
   const { symbol, locale } = props;
-  const [period, setPeriod] = useState<string>(DEFAULT_PERIOD);
-  const [fetchedTimeframes, setFetchedTimeframes] = useState<readonly string[] | undefined>(undefined);
   const [status, setStatus] = useState<ChartStatus>('loading');
   const [message, setMessage] = useState<string | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
   const [switching, setSwitching] = useState(false);
   const [switchError, setSwitchError] = useState<string | undefined>(undefined);
+  const [fetchedTimeframes, setFetchedTimeframes] = useState<readonly string[] | undefined>(undefined);
+  const [timeframesReady, setTimeframesReady] = useState(props.supportedTimeframes !== undefined);
+  const [currentTimeframe, setCurrentTimeframe] = useState<string>(DEFAULT_PERIOD);
+  const [savedState, setSavedState] = useState<unknown>(undefined);
+  const [stateReady, setStateReady] = useState(false);
+  const stateApi = useMemo(() => props.stateApi ?? createDetailChartStateApi(), [props.stateApi]);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<DetailChartHandle | undefined>(undefined);
-  const actionsRef = useRef<HTMLDivElement | null>(null);
-  const menuRef = useRef<HTMLDivElement | null>(null);
-  const [indicatorsOpen, setIndicatorsOpen] = useState(false);
-  const [indicatorItems, setIndicatorItems] = useState<readonly NativeIndicatorInfo[]>([]);
-  const [indicatorsBusy, setIndicatorsBusy] = useState(false);
   const mountedRef = useRef(true);
-  const creatingRef = useRef(false);
   const localeRef = useRef(locale);
   localeRef.current = locale;
-  /*
-   * 周期条按 venue 支持的周期过滤:通用档位里总有源没有的(腾讯 A 股没有 4h),
-   * 留在界面上就是一次可预见的 not-covered。过滤后为空(旧宿主/没有元数据)时
-   * 保留全部档位 —— 宁可多给一个按钮,也不能因为读不到元数据把图变成没周期可选。
-   */
-  const periods = props.supportedTimeframes ?? fetchedTimeframes;
-  const availablePeriods = periods === undefined || periods.length === 0
-    ? PERIODS
-    : PERIODS.filter((one) => periods.includes(one.id));
-  const visiblePeriods = availablePeriods.length > 0 ? availablePeriods : PERIODS;
-  const effectivePeriod = visiblePeriods.some((one) => one.id === period)
-    ? period
-    : (visiblePeriods.find((one) => one.id === DEFAULT_PERIOD)?.id ?? visiblePeriods[0]!.id);
 
-  const marketRef = useRef({ symbol, period: effectivePeriod });
-  marketRef.current = { symbol, period: effectivePeriod };
-
-  // 未注入时按 `/sources` 的 venue 投影读一次该源支持的周期;读不到就保留全档位。
+  const parsed = parseDetailSymbol(symbol);
+  // 详情图表状态:每个 `venue:ticker` 一行;失败/没有都不挡图,走默认状态。
   useEffect(() => {
-    if (props.supportedTimeframes !== undefined) return undefined;
     let cancelled = false;
+    setStateReady(false);
+    setSavedState(undefined);
+    void stateApi.load(parsed.venue, parsed.ticker).then((state) => {
+      if (!cancelled) setSavedState(state);
+    }).catch(() => {
+      if (!cancelled) setSavedState(undefined);
+    }).finally(() => {
+      if (!cancelled) setStateReady(true);
+    });
+    return () => { cancelled = true; };
+  }, [parsed.venue, parsed.ticker, stateApi]);
+
+  // 周期列表:注入优先;否则按 venue 的 `/sources` 投影读一次。**读不到就放全部**,
+  // 但只有真正读完了才建图 —— 否则 topbar 会先用 5 档占位、随后换一份支持列表。
+  useEffect(() => {
+    if (props.supportedTimeframes !== undefined) {
+      setTimeframesReady(true);
+      return undefined;
+    }
+    let cancelled = false;
+    setTimeframesReady(false);
     const { venue } = parseDetailSymbol(symbol);
+    /*
+     * `/sources` 可能挂住(尤其桌面壳刚起、设置面还没到)。周期表只是顶栏的
+     * chips,不能让它挡住整张图:最多等 1.2s,先按全档位建图;列表晚到再按
+     * timeframesKey 重建一次。
+     */
+    const fallback = setTimeout(() => { if (!cancelled) setTimeframesReady(true); }, 1_200);
     void venueTimeframesOf(venue, locale).then((list) => {
       if (!cancelled) setFetchedTimeframes(list);
-    }).catch(() => { /* 读不到就保留全档位 */ });
-    return () => { cancelled = true; };
+    }).catch(() => {
+      if (!cancelled) setFetchedTimeframes(undefined);
+    }).finally(() => {
+      if (!cancelled) {
+        clearTimeout(fallback);
+        setTimeframesReady(true);
+      }
+    });
+    return () => { cancelled = true; clearTimeout(fallback); };
   }, [symbol, locale, props.supportedTimeframes]);
 
-  // 卸载只销毁一次:切标的/周期不销毁图,否则指标、设置、缩放都会丢。
+  const availableTimeframes = (() => {
+    const list = props.supportedTimeframes ?? fetchedTimeframes;
+    if (list !== undefined && list.length > 0) return [...list];
+    return PERIODS.map((one) => one.id);
+  })();
+  const initialTimeframe = availableTimeframes.includes(DEFAULT_PERIOD)
+    ? DEFAULT_PERIOD
+    : availableTimeframes[0]!;
+  const timeframesKey = availableTimeframes.join(',');
+
+  // 卸载/换标的/换支持列表都重建:VelaWorkspace 的 topbar 周期预设是构造期选项。
   useEffect(() => {
     mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      chartRef.current?.destroy();
-      chartRef.current = undefined;
-    };
+    return () => { mountedRef.current = false; };
   }, []);
 
-  /**
-   * 数据面状态。首次加载盖整张画布;切市场时保留旧图,只在角落提示失败。
-   */
   const onStatus = useCallback((next: 'loading' | 'ready' | 'empty' | 'error', nextMessage?: string): void => {
     if (!mountedRef.current) return;
     if (next === 'loading') {
@@ -487,57 +552,87 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
   }, []);
 
   useEffect(() => {
+    if (!timeframesReady || !stateReady) return undefined;
     const container = hostRef.current;
-    if (container === null) return;
-    const target = marketRef.current;
-    if (chartRef.current !== undefined) {
-      // 复用同一个 Vela 实例:setMarket 换市场,指标/设置/缩放都保留。
-      setSwitching(true);
-      setSwitchError(undefined);
-      void chartRef.current.setMarket?.(target.symbol, target.period).catch((error: unknown) => {
-        if (!mountedRef.current) return;
-        setSwitching(false);
-        setSwitchError(describeError(error));
-      });
-      return;
-    }
-    if (creatingRef.current) return;
-    creatingRef.current = true;
+    if (container === null) return undefined;
+    let disposed = false;
+    chartRef.current?.destroy();
+    chartRef.current = undefined;
+    container.replaceChildren();
     setStatus('loading');
     setMessage(undefined);
     setSwitchError(undefined);
-    const initial = target;
+    const timeframe = savedTimeframeOf(savedState, availableTimeframes)
+      ?? (availableTimeframes.includes(DEFAULT_PERIOD) ? DEFAULT_PERIOD : initialTimeframe);
     const create = props.createChart ?? createVelaChart;
     void (async () => {
       try {
         const chart = await create(container, {
-          symbol: initial.symbol,
-          timeframe: initial.period,
+          symbol,
+          timeframe,
+          timeframes: availableTimeframes,
+          favoriteTimeframes: availableTimeframes,
+          ...(savedState === undefined ? {} : { initialState: savedState }),
           theme: readDocumentTheme(),
           locale: localeRef.current,
           ...(props.upColor === undefined ? {} : { upColor: props.upColor }),
           ...(props.downColor === undefined ? {} : { downColor: props.downColor }),
           mobile: props.mobile === true,
           onStatus,
+          onTimeframeChange: (next) => {
+            if (!disposed) setCurrentTimeframe(next);
+          },
+          onStateChange: (state) => {
+            if (disposed) return;
+            void stateApi.save(parsed.venue, parsed.ticker, state).catch(() => { /* 持久化失败不挡图 */ });
+          },
         });
-        if (!mountedRef.current) {
+        if (disposed || !mountedRef.current) {
           chart.destroy();
           return;
         }
         chartRef.current = chart;
-        // 创建期间用户已经切了标的/周期:再追一次市场。
-        if (marketRef.current.symbol !== initial.symbol || marketRef.current.period !== initial.period) {
-          await chart.setMarket?.(marketRef.current.symbol, marketRef.current.period);
-        }
+        setCurrentTimeframe(chart.getTimeframe?.() ?? timeframe);
       } catch (error) {
         if (!mountedRef.current) return;
         setStatus('error');
         setMessage(describeError(error));
       } finally {
-        creatingRef.current = false;
       }
     })();
-  }, [symbol, effectivePeriod, attempt, onStatus, props.createChart]);
+    return () => {
+      disposed = true;
+      const current = chartRef.current;
+      const state = current?.getState?.();
+      if (state !== undefined) {
+        void stateApi.save(parsed.venue, parsed.ticker, state).catch(() => { /* 持久化失败不挡图 */ });
+      }
+      current?.destroy();
+      chartRef.current = undefined;
+      container.replaceChildren();
+    };
+    // currentTimeframe 只作为初始周期读一次;顶栏之后自己换周期,不触发重建。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [symbol, timeframesKey, timeframesReady, stateReady, savedState, attempt, props.mobile, props.createChart, onStatus, parsed.venue, parsed.ticker, stateApi]);
+
+  // 详情图动作(detail.chart.*)的端口:动作执行时总是读当前 handle。
+  useEffect(() => {
+    const port: DetailChartActionPort = {
+      screenshot: () => chartRef.current?.screenshot?.() ?? null,
+      getState: () => chartRef.current?.getState?.(),
+      getTimeframe: () => chartRef.current?.getTimeframe?.(),
+      async setTimeframe(timeframe) {
+        await chartRef.current?.setTimeframe?.(timeframe);
+      },
+      ...(props.onSymbolChange === undefined ? {} : {
+        async setSymbol(symbol: string) {
+          await props.onSymbolChange!(symbol);
+        },
+      }),
+    };
+    setActiveDetailChart(port);
+    return () => { clearActiveDetailChart(port); };
+  }, [props.onSymbolChange]);
 
   // 颜色变化只改渲染配置,不重建图。
   useEffect(() => {
@@ -548,14 +643,9 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
     chartRef.current?.setLocale?.(locale);
   }, [locale]);
 
-  useEffect(() => {
-    chartRef.current?.setLayoutMode?.(props.mobile === true);
-  }, [props.mobile]);
-
   /*
    * 分栏拖动/详情页从窄栏切整页时,容器宽高会变,而窗口本身没 resize。
-   * Vela 的 canvas 必须重新量一次,否则右轴/底部会停在旧尺寸:右边多出一条
-   * 宿主底色、底部缺一块图。`chart.resize()` 是 Vela 文档里的入口。
+   * Vela 的 canvas 必须重新量一次,否则右轴/底部会停在旧尺寸。
    */
   useEffect(() => {
     const container = hostRef.current;
@@ -579,7 +669,6 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
     };
   }, []);
 
-  /** 失败时的重试:有图就在原图重试,没图就重跑一次创建。 */
   const retry = (): void => {
     if (chartRef.current?.retry !== undefined) {
       setSwitching(true);
@@ -603,7 +692,6 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
     const options = { attributes: true, attributeFilter: ['data-ds-dark-theme', 'data-theme', 'class'] };
     observer.observe(document.body, options);
     observer.observe(document.documentElement, options);
-    // 宿主偏好 system 时,系统明暗变化可能先改底色、晚补属性;两边都听。
     const media = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : undefined;
     const onSystemTheme = (): void => { chartRef.current?.setTheme(readDocumentTheme()); };
     media?.addEventListener?.('change', onSystemTheme);
@@ -613,150 +701,14 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
     };
   }, []);
 
-  // 换标的/周期会重建图,旧图的指标目录不再代表这张图。
-  useEffect(() => {
-    setIndicatorsOpen(false);
-    setIndicatorItems([]);
-  }, [symbol, effectivePeriod]);
-
-  // 打开指标菜单时向 Vela 要一次目录(它知道当前图支持哪些指标)。
-  useEffect(() => {
-    if (!indicatorsOpen) return undefined;
-    const handle = chartRef.current;
-    const load = handle?.availableIndicators;
-    if (load === undefined) {
-      setIndicatorItems([]);
-      return undefined;
-    }
-    let alive = true;
-    setIndicatorsBusy(true);
-    void load.call(handle).then((items) => {
-      if (!alive) return;
-      setIndicatorItems(items.filter((item) => item.supported));
-    }).catch(() => {
-      if (alive) setIndicatorItems([]);
-    }).finally(() => {
-      if (alive) setIndicatorsBusy(false);
-    });
-    return () => { alive = false; };
-    // 语言变了,目录里的名字也要按新语言重取;菜单关着时下次打开自然会取。
-  }, [indicatorsOpen, locale]);
-
-  // 点外面/Esc 关闭指标菜单。
-  useEffect(() => {
-    if (!indicatorsOpen || typeof document === 'undefined') return undefined;
-    const onPointer = (event: PointerEvent): void => {
-      const target = event.target;
-      if (!(target instanceof Node)) return;
-      if (menuRef.current?.contains(target) === true) return;
-      if (actionsRef.current?.contains(target) === true) return;
-      setIndicatorsOpen(false);
-    };
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setIndicatorsOpen(false);
-    };
-    document.addEventListener('pointerdown', onPointer, true);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('pointerdown', onPointer, true);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [indicatorsOpen]);
-
   return (
     <div className="dsh-invest-instrument-chart-block" data-testid="instrument-detail-chart-block">
-      <div className="dsh-invest-instrument-chart-head">
-        <div
-          className="dsh-invest-instrument-periods"
-          role="group"
-          aria-label={copy(locale, 'K 线周期', 'Candle interval')}
-        >
-          {visiblePeriods.map((one) => (
-            <button
-              key={one.id}
-              type="button"
-              className="dsh-invest-instrument-period"
-              data-testid={`instrument-detail-period-${one.id}`}
-              aria-pressed={one.id === effectivePeriod ? 'true' : 'false'}
-              onClick={() => { setPeriod(one.id); }}
-            >
-              {locale === 'en' ? one.en : one.zh}
-            </button>
-          ))}
-        </div>
-        <div className="dsh-invest-instrument-chart-actions" ref={actionsRef}>
-          <button
-            type="button"
-            className="dsh-invest-instrument-chart-action"
-            data-testid="instrument-detail-indicators"
-            aria-label={copy(locale, '指标', 'Indicators')}
-            title={copy(locale, '指标', 'Indicators')}
-            aria-haspopup="menu"
-            aria-expanded={indicatorsOpen ? 'true' : 'false'}
-            disabled={status !== 'ready'}
-            onClick={() => { setIndicatorsOpen((open) => !open); }}
-          >
-            <Activity size={16} strokeWidth={1.8} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="dsh-invest-instrument-chart-action"
-            data-testid="instrument-detail-settings"
-            aria-label={copy(locale, '图表设置', 'Chart settings')}
-            title={copy(locale, '图表设置', 'Chart settings')}
-            disabled={status !== 'ready'}
-            onClick={() => {
-              setIndicatorsOpen(false);
-              chartRef.current?.openSettings?.();
-            }}
-          >
-            <Settings2 size={16} strokeWidth={1.8} aria-hidden="true" />
-          </button>
-        </div>
-        {indicatorsOpen ? (
-          <div
-            className="dsh-invest-instrument-indicator-menu"
-            data-testid="instrument-detail-indicator-menu"
-            role="menu"
-            ref={menuRef}
-            aria-label={copy(locale, '技术指标', 'Technical indicators')}
-          >
-            {indicatorsBusy ? (
-              <div className="dsh-invest-instrument-indicator-empty" role="status">
-                {copy(locale, '正在读取指标…', 'Loading indicators…')}
-              </div>
-            ) : indicatorItems.length === 0 ? (
-              <div className="dsh-invest-instrument-indicator-empty" role="status">
-                {copy(locale, '没有可用指标。', 'No indicators available.')}
-              </div>
-            ) : indicatorItems.map((item) => (
-              <button
-                key={item.type}
-                type="button"
-                className="dsh-invest-instrument-indicator-item"
-                data-testid={`instrument-detail-indicator-${item.type}`}
-                role="menuitem"
-                onClick={() => {
-                  chartRef.current?.addIndicator?.(item.type);
-                  setIndicatorsOpen(false);
-                }}
-              >
-                <span>{item.title}</span>
-                <span className="dsh-invest-instrument-indicator-state">
-                  {item.present ? copy(locale, '已加', 'On') : ''}
-                  {item.beta === true ? ` ${copy(locale, '测试', 'beta')}` : ''}
-                </span>
-              </button>
-            ))}
-          </div>
-        ) : null}
-      </div>
       <div className="dsh-invest-instrument-chart-stage">
         <div
           ref={hostRef}
           className="dsh-invest-instrument-chart-host"
           data-testid="instrument-detail-chart"
-          data-period={effectivePeriod}
+          data-period={currentTimeframe}
           data-status={status}
           data-switching={switching ? 'true' : undefined}
         />
@@ -784,6 +736,18 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
           </div>
         )}
       </div>
+      {switchError === undefined ? null : (
+        <div className="dsh-invest-instrument-chart-switch-error" data-testid="instrument-detail-chart-switch-error" role="alert">
+          <span>{switchError}</span>
+          <button
+            type="button"
+            className="dsh-invest-instrument-chart-retry"
+            onClick={retry}
+          >
+            {copy(locale, '重试', 'Retry')}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

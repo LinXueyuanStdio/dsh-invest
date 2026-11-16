@@ -223,4 +223,37 @@ describe('InstrumentDetailPage', () => {
     expect(view.query('[data-testid="stock-detail-error"]')).toBeNull();
     view.unmount();
   });
+
+  test('向下滚动后 header 第二行变为最新价和涨跌幅', async () => {
+    const { view } = render();
+    await flush(async () => {});
+    const page = view.query('[data-testid="instrument-detail-page"]') as HTMLElement;
+    const scroll = view.query('[data-testid="instrument-detail-scroll"]') as HTMLElement;
+    expect(page.getAttribute('data-condensed')).toBe('false');
+    Object.defineProperty(scroll, 'scrollTop', { value: 120, configurable: true });
+    act(() => { scroll.dispatchEvent(new Event('scroll', { bubbles: true })); });
+    expect(page.getAttribute('data-condensed')).toBe('true');
+    const quote = view.query('[data-testid="instrument-detail-header-quote"]');
+    expect(quote?.textContent).toContain('100.00');
+    expect(quote?.textContent).toContain('1.50');
+    Object.defineProperty(scroll, 'scrollTop', { value: 0, configurable: true });
+    act(() => { scroll.dispatchEvent(new Event('scroll', { bubbles: true })); });
+    expect(page.getAttribute('data-condensed')).toBe('false');
+    view.unmount();
+  });
+
+  test('tab 内容支持横向 swipe 切到下一段', async () => {
+    const { view, api } = render();
+    await flush(async () => {});
+    const body = view.query('[data-testid="instrument-detail-body"]') as HTMLElement;
+    act(() => {
+      body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 320, clientY: 420 }));
+      body.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 160, clientY: 422 }));
+      body.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 160, clientY: 422 }));
+    });
+    await flush(async () => {});
+    expect(view.query('[data-testid="instrument-detail-page"]')?.getAttribute('data-tab')).toBe('news');
+    expect(api.news).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
 });
