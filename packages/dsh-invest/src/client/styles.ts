@@ -15316,6 +15316,7 @@ const CSS = `
   pointer-events: auto;
 }
 
+
 .dsh-invest-instrument-chart-host {
   position: absolute;
   inset: 0;

@@ -31,6 +31,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import type { BarRange, DataProvider, NativeIndicatorInfo, OHLCV, VelaTheme } from '@luxalgo/vela';
+import type { WidgetContext } from '@luxalgo/vela/plugin';
 import { describeError } from '../../shared/errors.ts';
 import { createHostProvider } from '../chart/host-provider.ts';
 import { venueTimeframesOf } from '../chart/venue-timeframes.ts';
@@ -274,7 +275,7 @@ function chartProviderOf(
  */
 async function createVelaChart(container: HTMLElement, options: DetailChartOptions): Promise<DetailChartHandle> {
   ensureVelaLocales();
-  const [{ VelaWorkspace }, { resolveTheme, timeframeToMs }, { installVelaSettingsAction }] = await Promise.all([
+  const [{ VelaWorkspace }, { resolveTheme, timeframeToMs }, { installVelaDrawToolsAction, installVelaSettingsAction }] = await Promise.all([
     import('@luxalgo/vela/workspace'),
     import('@luxalgo/vela'),
     import('../chart/extensions.ts'),
@@ -289,6 +290,22 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
   const disposeSettings = installVelaSettingsAction({
     id: settingsActionId,
     run: () => { openOwnSettings?.(); },
+  });
+  /**
+   * 画线工具栏 + 撤销/重做默认由 CSS 隐藏;右上角这个 action 只切换 host 上的类。
+   * 不销毁工具栏:画线工具/按钮的状态保留,展开即用。
+   */
+  let drawingToolsVisible = false;
+  let drawToolsButton: HTMLButtonElement | null = null;
+  let applyDrawingTools: ((visible: boolean, ctx: WidgetContext) => void) | undefined;
+  const drawToolsActionId = `dsh-invest.detail-draw-tools-${(detailSettingsSequence += 1)}`;
+  const disposeDrawTools = installVelaDrawToolsAction({
+    id: drawToolsActionId,
+    run: (ctx) => {
+      drawingToolsVisible = !drawingToolsVisible;
+      applyDrawingTools?.(drawingToolsVisible, ctx);
+      drawToolsButton?.setAttribute('data-active', drawingToolsVisible ? '1' : '0');
+    },
   });
   let currentUp = options.upColor;
   let currentDown = options.downColor;
@@ -315,6 +332,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
    */
   const workspace = new VelaWorkspace(container, {
     layout: false,
+    drawingToolbar: false,
     // 详情图是固定高度嵌在页面里的,不走 Vela 的全屏 mobile chrome;否则顶栏周期条会退场。
     layoutMode: 'desktop',
     /*
@@ -324,7 +342,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
      */
     topbar: {
       left: ['timeframes', 'style', 'indicators', 'undo-redo'],
-      right: ['alerts', 'screenshot', settingsActionId],
+      right: ['alerts', 'screenshot', drawToolsActionId, settingsActionId],
     },
     statusline: false,
     bottombar: false,
@@ -348,6 +366,15 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
   });
   const chart = workspace.chart;
   openOwnSettings = () => { chart.renderer.openSettings(); };
+  drawToolsButton = container.querySelector(`[data-action-id="${drawToolsActionId}"]`);
+  applyDrawingTools = (visible, ctx) => {
+    chart.drawings.showToolbar(visible);
+    ctx.topbar.setVisible('undo-redo', visible);
+  };
+  // 默认收起:共享工具栏不建(drawingToolbar:false),单元的 Vela 画线栏关闭;
+  // 撤销/重做用 workspace 的 topbar API 隐藏。
+  chart.drawings.showToolbar(false);
+  try { workspace.context().topbar.setVisible('undo-redo', false); } catch { /* 旧 workspace */ }
   /*
    * 设置对话框不能挂在这个固定高度的 stage 里:stage 是 overflow:hidden,弹窗下半截
    * 会被裁掉;它还会被页面 header/tab 条压住。Vela 的 `dialogHost` feature 正是为
@@ -469,6 +496,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
       offViewport?.();
       container.removeEventListener('pointerdown', onPointerDown, true);
       disposeSettings();
+      disposeDrawTools();
       dialogHost.remove();
       workspace.destroy();
     },
