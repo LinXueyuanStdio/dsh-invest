@@ -36,6 +36,7 @@ import {
   Radio,
   RotateCcw,
   Search,
+  Settings,
   SkipForward,
   Square,
   TriangleAlert,
@@ -469,6 +470,27 @@ export const OPEN_CHART_SETTINGS_EVENT = 'dsh-invest:open-chart-settings';
 
 /** 最近一次挂载的「面板打开时该做什么」；重挂时由新 mount 覆盖。 */
 let watchlistOnShown: (() => void) | undefined;
+
+/** 详情页/图表页的 Vela 设置按钮:topbar action,不依赖整包扩展。 */
+let settingsActionInstalled = false;
+export function installVelaSettingsAction(): void {
+  if (settingsActionInstalled) return;
+  settingsActionInstalled = true;
+  ensureVelaLocales();
+  registerIcon('dsh-settings', iconMarkup(Settings));
+  registerWidgetAction({
+    id: 'dsh-invest.chart-settings',
+    target: 'topbar',
+    label: VELA_MESSAGES.settings,
+    icon: 'dsh-settings',
+    iconOnly: true,
+    align: 'right',
+    order: 10,
+    run: (ctx) => {
+      ctx.chart.renderer.openSettings();
+    },
+  });
+}
 
 export function installVelaExtensions(): void {
   if (installed) return;

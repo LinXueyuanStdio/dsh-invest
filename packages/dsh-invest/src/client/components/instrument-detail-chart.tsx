@@ -262,10 +262,13 @@ function chartProviderOf(
  */
 async function createVelaChart(container: HTMLElement, options: DetailChartOptions): Promise<DetailChartHandle> {
   ensureVelaLocales();
-  const [{ VelaWorkspace }, { resolveTheme }] = await Promise.all([
+  const [{ VelaWorkspace }, { resolveTheme }, { installVelaSettingsAction }] = await Promise.all([
     import('@luxalgo/vela/workspace'),
     import('@luxalgo/vela'),
+    import('../chart/extensions.ts'),
   ]);
+  // Vela 的 topbar 没有内置 settings id:注册它自己的 gear action,再在下面 pin 住。
+  installVelaSettingsAction();
   let currentUp = options.upColor;
   let currentDown = options.downColor;
   /*
@@ -300,7 +303,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
      */
     topbar: {
       left: ['timeframes', 'style', 'indicators', 'undo-redo'],
-      right: ['alerts', 'screenshot'],
+      right: ['alerts', 'screenshot', 'dsh-invest.chart-settings'],
     },
     statusline: false,
     bottombar: false,
@@ -339,11 +342,6 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
   }
   // state 可能恢复了另一个市场/周期;详情页的当前标的才是权威。
   try { await chart.setMarket({ symbol: options.symbol, timeframe: options.timeframe }); } catch { /* provider 会报 */ }
-  /*
-   * 设置对话框走 Vela 自己的 in-chart gear;我们的 topbar 不贡献 settings 动作
-   * (那是插件贡献槽)。`settings` 是 renderer feature,不是配置文档。
-   */
-  try { chart.renderer.set('settings', true); } catch { /* 旧渲染器 */ }
   const applyThemeBackground = (theme: VelaTheme): void => {
     try {
       chart.renderer.applyConfig({ layout: { background: theme.background } });
