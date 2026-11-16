@@ -15283,6 +15283,25 @@ const CSS = `
  * header/tab 条的层叠。pointer-events 只开在弹窗根上,空层不挡页面。
  */
 .dsh-invest-instrument-chart-dialog-host {
+  /* 对话框从图表 root 搬到 body:Vela 的 --vela-* 主题变量不会跟过来。先给一套
+   * 宿主 token fallback,建图后再从 .vela-workspace 复制真实的明/暗主题变量。 */
+  --vela-bg: var(--dsw-alias-bg-base, #fff);
+  --vela-surface: var(--dsw-alias-bg-layer-1, #fff);
+  --vela-surface-elev: var(--dsw-alias-bg-layer-1, #fff);
+  --vela-surface-overlay: var(--dsw-alias-bg-layer-1, #fff);
+  --vela-surface-sunken: var(--dsw-alias-bg-layer-1, rgba(128, 128, 128, 0.08));
+  --vela-fg: var(--dsw-alias-label-primary, #202020);
+  --vela-fg-muted: var(--dsw-alias-label-secondary, #606060);
+  --vela-fg-faint: var(--dsw-alias-label-tertiary, #8a8f98);
+  --vela-fg-bright: var(--dsw-alias-label-primary, #202020);
+  --vela-border: var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.24));
+  --vela-border-strong: var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.36));
+  --vela-border-soft: var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.2));
+  --vela-border-faint: var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.14));
+  --vela-hover: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.12));
+  --vela-active: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.18));
+  --vela-backdrop: rgba(0, 0, 0, 0.42);
+  --vela-shadow-dialog: 0 18px 50px rgba(0, 0, 0, 0.28);
   position: fixed;
   inset: 0;
   z-index: 2000;

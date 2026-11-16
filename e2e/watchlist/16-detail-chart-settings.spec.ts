@@ -47,6 +47,9 @@ test.describe('US-16 详情图 Vela 设置浮层', () => {
     const dialog = host.locator('.vela-dialog:not([hidden])').last();
     await expect(dialog).toBeVisible({ timeout: 10_000 });
     await expect(dialog).toContainText(/Canvas|画布/);
+    const background = await dialog.evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(background).not.toBe('rgba(0, 0, 0, 0)');
+    expect(background).not.toBe('transparent');
     await expect(dialog).toContainText(/Up color|上涨颜色/);
     await expect(dialog).toContainText(/Down color|下跌颜色/);
 
