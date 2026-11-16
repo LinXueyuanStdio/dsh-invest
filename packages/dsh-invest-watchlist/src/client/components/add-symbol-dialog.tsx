@@ -187,7 +187,8 @@ function matchesAssetTab(tab: string, assetClass: string | undefined): boolean {
   if (tab === 'fx') return assetClass === 'fx';
   if (tab === 'cme') return assetClass === 'future' || assetClass === 'option';
   if (tab === 'commodities') return assetClass === 'future';
-  // economy / predictions:注册表还没有对应的 assetClass,不编。
+  if (tab === 'predictions') return assetClass === 'prediction';
+  // economy:注册表还没有对应的 assetClass,不编。
   return false;
 }
 
@@ -326,6 +327,32 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
 
   /** venue id → 当前 `/sources` 投影;服务端索引行要靠它补 label/assetClass。 */
   const sourceById = useMemo(() => new Map((props.sources ?? []).map((source) => [source.id, source])), [props.sources]);
+
+  /**
+   * 当前资产类别 tab 对应的可枚举源;`undefined` = 全部(不发送过滤)。
+   *
+   * tab 的筛选必须下推到宿主索引:只筛「已加载的几百行」时,切到股票/外汇这类
+   * 目标源排在字母序后面的 tab,就会永远看不到内容(第一页全是加密货币)。
+   */
+  const tabVenues = useMemo((): readonly string[] | undefined => {
+    if (tab === 'all') return undefined;
+    const ids = (props.sources ?? [])
+      .filter((source) => source.venue?.capabilities?.enumerate === true)
+      .filter((source) => matchesAssetTab(tab, source.assetClass))
+      .map((source) => source.id);
+    return [...new Set(ids)].sort();
+  }, [props.sources, tab]);
+  /** 回调里读当前 tab 的源子集(不把 tab 塞进每个回调的依赖)。 */
+  const tabVenuesRef = useRef<readonly string[] | undefined>(tabVenues);
+  tabVenuesRef.current = tabVenues;
+
+  /** 数据集键里的 tab 段:`*` = 全部,空串 = 这个 tab 一个源都没有。 */
+  const venueKeyOf = (venues: readonly string[] | undefined): string =>
+    venues === undefined ? '*' : venues.join(',');
+
+  /** 一次目录查询的数据集键:查询词 + 语言 + tab 的源子集。 */
+  const datasetKeyOf = useCallback((q: string): string =>
+    `${q}\u0000${props.locale ?? ''}\u0000${venueKeyOf(tabVenuesRef.current)}`, [props.locale]);
 
   /** 服务端索引行 → 候选;源已从 `/sources` 消失时跳过。 */
   const rowsToEntries = useCallback((rows: readonly CatalogRowInfo[]): CatalogEntry[] => {
@@ -475,7 +502,8 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
   /** 取下一页目录行。偏移由 `pageRef` 记住,重复调用不会取到同一页。 */
   const loadNextPage = useCallback(async (): Promise<void> => {
     const q = queryRef.current.trim();
-    const key = `${q}\u0000${props.locale ?? ''}`;
+    const venues = tabVenuesRef.current;
+    const key = datasetKeyOf(q);
     const page = pageRef.current;
     if (modeRef.current !== 'index' || page.busy || page.exhausted || !page.started || page.key !== key) return;
     const gen = generation.current;
@@ -484,8 +512,8 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
     setLoadMoreFailed(false);
     const offset = page.offset;
     try {
-      const result = await props.api.catalogSearch(q, PAGE_LIMIT, offset);
-      if (!alive.current || gen !== generation.current || pageRef.current.key !== key) return;
+      const result = await props.api.catalogSearch(q, PAGE_LIMIT, offset, venues);
+      if (!alive.current || gen !== generation.current || pageRef.current !== page || pageRef.current.key !== key) return;
       if (!result.ok) { setLoadMoreFailed(true); return; }
       const pageIds = result.rows.map((row) => `${row.venue}:${row.ticker}`);
       const repeated = offset > 0 && pageIds.length > 0
@@ -508,7 +536,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
       if (alive.current) setLoadingMore(false);
       if (refreshWanted.current) { refreshWanted.current = false; refreshRef.current(); }
     }
-  }, [appendEntries, applyWarming, props.api, props.locale, rowsToEntries]);
+  }, [appendEntries, applyWarming, datasetKeyOf, props.api, rowsToEntries]);
 
   /**
    * 预热期间只把第 0 页重取一遍。
@@ -518,16 +546,17 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
    */
   const refreshFirstPage = useCallback(async (): Promise<void> => {
     const q = queryRef.current.trim();
-    const key = `${q}\u0000${props.locale ?? ''}`;
+    const venues = tabVenuesRef.current;
+    const key = datasetKeyOf(q);
     const page = pageRef.current;
     if (modeRef.current !== 'index' || page.busy || page.key !== key) return;
     const gen = generation.current;
-    const result = await props.api.catalogSearch(q, PAGE_LIMIT, 0);
-    if (!alive.current || gen !== generation.current || pageRef.current.key !== key) return;
+    const result = await props.api.catalogSearch(q, PAGE_LIMIT, 0, venues);
+    if (!alive.current || gen !== generation.current || pageRef.current !== page || pageRef.current.key !== key) return;
     if (!result.ok) return;
     appendEntries(rowsToEntries(result.rows));
     applyWarming(result.warming);
-  }, [appendEntries, applyWarming, props.api, props.locale, rowsToEntries]);
+  }, [appendEntries, applyWarming, datasetKeyOf, props.api, rowsToEntries]);
 
   /**
    * 索引又长出新行后,把**已经加载的那几页**按同一偏移重取一遍并合并。
@@ -538,7 +567,8 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
    */
   const refreshLoadedPages = useCallback(async (): Promise<void> => {
     const q = queryRef.current.trim();
-    const key = `${q}\u0000${props.locale ?? ''}`;
+    const venues = tabVenuesRef.current;
+    const key = datasetKeyOf(q);
     const page = pageRef.current;
     if (modeRef.current !== 'index' || page.key !== key) return;
     if (page.busy) { refreshWanted.current = true; return; }
@@ -550,8 +580,8 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
       let fetched = 0;
       let total = 0;
       for (let offset = 0; offset < Math.max(before, PAGE_LIMIT); offset += PAGE_LIMIT) {
-        const result = await props.api.catalogSearch(q, PAGE_LIMIT, offset);
-        if (!alive.current || gen !== generation.current || pageRef.current.key !== key) return;
+        const result = await props.api.catalogSearch(q, PAGE_LIMIT, offset, venues);
+        if (!alive.current || gen !== generation.current || pageRef.current !== page || pageRef.current.key !== key) return;
         if (!result.ok) break;
         appendEntries(rowsToEntries(result.rows));
         applyWarming(result.warming);
@@ -559,7 +589,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
         total = result.total;
         if (result.rows.length === 0) break;
       }
-      if (!alive.current || gen !== generation.current || pageRef.current.key !== key) return;
+      if (!alive.current || gen !== generation.current || pageRef.current !== page || pageRef.current.key !== key) return;
       page.offset = Math.max(before, fetched);
       page.exhausted = page.offset >= total;
       setExhausted(page.exhausted);
@@ -571,6 +601,15 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
   }, [appendEntries, applyWarming, props.api, props.locale, rowsToEntries]);
 
   refreshRef.current = () => { void refreshLoadedPages(); };
+
+  /** 重试预热失败的源(它们没成功过,不需要 force)。 */
+  const retryFailedSources = useCallback((venues: readonly string[]): void => {
+    if (venues.length === 0) return;
+    void props.api.catalogWarm(venues).then((result) => {
+      if (!alive.current) return;
+      if (result.ok) applyWarming(result.warming);
+    }).catch(() => { /* 下一次预热还会再试 */ });
+  }, [applyWarming, props.api]);
 
   /** 「加载更多」按钮与滚动到底共用的入口。 */
   const requestMore = useCallback((): void => {
@@ -587,7 +626,8 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
   const runIndexSearch = useCallback(async (q: string): Promise<void> => {
     const gen = generation.current;
     const seq = ++searchSeq.current;
-    const key = `${q}\u0000${props.locale ?? ''}`;
+    const venues = tabVenuesRef.current;
+    const key = datasetKeyOf(q);
     const cached = searchCacheFor(props.api).get(key);
     const at = Date.now();
     if (cached !== undefined && at - cached.at < SEARCH_CACHE_TTL_MS && alive.current && gen === generation.current) {
@@ -595,7 +635,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
       setCatalogFailed(false);
       setCatalogLoading(false);
     }
-    const result = await props.api.catalogSearch(q, PAGE_LIMIT, 0);
+    const result = await props.api.catalogSearch(q, PAGE_LIMIT, 0, venues);
     if (!alive.current || gen !== generation.current || seq !== searchSeq.current) return;
     if (!result.ok) {
       if (modeRef.current === 'index') {
@@ -636,7 +676,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
     // 索引还在补且一条都没有:继续显示 loading,别先闪一下「无结果」。
     setCatalogLoading(entries.length === 0 && stillWarming);
     if (!stillWarming) warmLongTail();
-  }, [applyWarming, loadLegacySources, props.api, props.locale, rowsToEntries, warmLongTail]);
+  }, [applyWarming, datasetKeyOf, loadLegacySources, props.api, rowsToEntries, warmLongTail]);
 
   /*
    * 打开弹窗时探测宿主目录索引,并按需预热主源。
@@ -699,11 +739,11 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
     return () => { cancelled = true; };
   }, [applyWarming, loadLegacySources, props.api, props.locale, props.sources, retryToken, warmLongTail]);
 
-  /* 索引模式:查询词变化后从第 0 行重来,再去抖 200ms 发一次搜索。 */
+  /* 索引模式:查询词或资产类别 tab 变化后从第 0 行重来,再去抖 200ms 发一次搜索。 */
   useEffect(() => {
     if (mode !== 'index') return undefined;
     const q = query.trim();
-    const key = `${q}\u0000${props.locale ?? ''}`;
+    const key = datasetKeyOf(q);
     if (pageRef.current.key !== key) {
       pageRef.current = { key, offset: 0, started: false, exhausted: false, busy: false };
       lastPageIds.current = [];
@@ -712,7 +752,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
     }
     const timer = setTimeout(() => { void runIndexSearch(q); }, 200);
     return () => { clearTimeout(timer); };
-  }, [mode, props.locale, query, runIndexSearch]);
+  }, [datasetKeyOf, mode, query, runIndexSearch, tab]);
 
   /* 索引模式:输入两个字符就把全部源排进预热队列;首屏不等它们。 */
   useEffect(() => {
@@ -1022,6 +1062,9 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
     : background
       ? t('add.indexingLongTail')
       : '';
+  /** 预热失败的源(宿主新字段;旧宿主没有就是空)。 */
+  const warmFailures = warming?.failures ?? [];
+  const failedVenues = warmFailures.map((one) => one.venue);
   /** 当前渲染窗口。滚到底只加窗口,不重新分组 —— 分组是整份已加载目录的投影。 */
   const visible = filtered.slice(0, shown);
   const listReady = sourcesReady && !noSources && props.sourcesFailed !== true && !catalogFailed && !catalogLoading;
@@ -1118,6 +1161,21 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
             onScroll={onListScroll}
           >
             <div className="dsh-invest-watchlist-add-section">{t('add.sourcesSection')}</div>
+            {warmFailures.length > 0 && warming?.running !== true ? (
+              <p className="dsh-invest-watchlist-add-end" data-testid="add-index-failed">
+                {t('add.indexFailed', {
+                  n: warmFailures.length,
+                  venues: failedVenues.slice(0, 3).join(', '),
+                })}
+                {' '}
+                <button
+                  type="button"
+                  className="dsh-invest-watchlist-add-more"
+                  data-testid="add-index-retry"
+                  onClick={() => retryFailedSources(failedVenues)}
+                >{t('surface.retry')}</button>
+              </p>
+            ) : null}
             {props.sourcesFailed === true ? (
               <p className="dsh-invest-watchlist-add-empty" data-testid="add-sources-unavailable">
                 {t('add.sourcesReadFailed')}

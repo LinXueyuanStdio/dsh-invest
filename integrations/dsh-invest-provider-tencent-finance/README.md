@@ -115,6 +115,8 @@ GET https://proxy.finance.qq.com/cgi/cgi-bin/rank/hs/getBoardRankList
 - 单行形状不对只丢那一行；分页游标按**原始行数**推进，不会因为丢行漏页。
 - 目录按页有界并发（8 路）读取，单页失败重试一次；宿主把整份目录缓存一小时。
   目录只服务搜索，取不到时用户仍然可以手写 `TENCENT.HOST:600519`。
+- 目录声明 `caps.names`：每一行都有中文简称，有行情湖的源在湖里只有代码时会据此
+  改走这个目录切面 —— 选标的与自选表才会显示「贵州茅台」而不是裸代码。
 
 ## 行情湖
 
@@ -124,7 +126,7 @@ GET https://proxy.finance.qq.com/cgi/cgi-bin/rank/hs/getBoardRankList
   拿不到一段历史；订阅分钟周期会得到一句明确的 `只支持日线(1d)`，而不是安静地
   反复拉同一段最新分钟线。
 - 驱动 id 是 `tencent`，市场类型是 `stock`，目录来自上面的 A 股列表；湖里的
-  symbol 是裸 6 位代码（`600519`）。
+  symbol 是裸 6 位代码（`600519`），`instrument.json` 的 `name` 是中文简称。
 - `eventTime` 仍是该交易日的 `00:00 UTC`；驱动按「收盘 15:00 CST（07:00 UTC）」
   判断当天这根是否已收线，所以收盘后当天日线就能入库，不必等第二天 UTC 零点。
 - `volume` 保留上游单位（手）；`amount` 用 `volume × 100 × close` 近似

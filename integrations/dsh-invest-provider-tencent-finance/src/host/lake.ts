@@ -95,6 +95,8 @@ function instrumentOf(instrument: TencentInstrument): InstrumentFile | undefined
     marketType: LAKE_MARKET_TYPE,
     symbol: instrument.ticker,
     status: 'TRADING',
+    // 目录里已经有中文简称;不带上它,选标的列表里只剩 6 位代码。
+    name: instrument.name,
     // A 股最小价格变动是 0.01 元;目录里只有 A 股,指数不参与湖订阅。
     tickSize: 0.01,
     listings: [{ validFrom: 0 }],

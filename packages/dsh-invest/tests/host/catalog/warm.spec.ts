@@ -108,7 +108,29 @@ describe('catalog warmer', () => {
     const status = warmer.status();
     expect(status).toMatchObject({ running: false, total: 3, done: 2, failed: 1 });
     expect(status.lastError).toContain('b');
+    // 界面要能说出「哪个源失败」并重试;只有计数不够。
+    expect(status.failures).toEqual([{ venue: 'b', message: 'b 上游挂了' }]);
     expect(warn).toHaveBeenCalled();
+  });
+
+  it('失败的 venue 成功一次后从失败列表里移除', async () => {
+    const index = fakeIndex();
+    let failB = true;
+    const feed = {
+      async bars() { throw new Error('不该读 K 线'); },
+      async symbols(venue: string): Promise<FeedSymbolsResult> {
+        if (venue === 'b' && failB) throw new Error('b 上游挂了');
+        return { symbols: [{ ticker: `${venue.toUpperCase()}USDT` }] as VenueSymbol[], asOf: 1 };
+      },
+    } as unknown as HostFeed;
+    const warmer = createCatalogWarmer({ index });
+    warmer.warm(['a', 'b'], feed);
+    await warmer.waitForIdle();
+    expect(warmer.status().failures?.map((one) => one.venue)).toEqual(['b']);
+    failB = false;
+    warmer.warm(['b'], feed, { force: true });
+    await warmer.waitForIdle();
+    expect(warmer.status().failures).toEqual([]);
   });
 
   it('waitForIdle 在没有任务时立即 resolve', async () => {

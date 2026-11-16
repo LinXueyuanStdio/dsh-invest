@@ -52,6 +52,8 @@ export function instrumentFileOf(raw: unknown): InstrumentFile | undefined {
     listings.push({ validFrom: item['validFrom'], ...(validTo === undefined ? {} : { validTo }) });
   }
   if (listings.length === 0) return undefined;
+  const name = raw['name'];
+  if (name !== undefined && (typeof name !== 'string' || name === '')) return undefined;
 
   const numbers: Record<string, number | undefined> = {};
   for (const name of ['tickSize', 'stepSize', 'minQty', 'minNotional', 'pricePrecision', 'quantityPrecision', 'listedAt']) {
@@ -67,6 +69,7 @@ export function instrumentFileOf(raw: unknown): InstrumentFile | undefined {
     marketType: raw['marketType'] as string,
     symbol: raw['symbol'] as string,
     status: raw['status'] as string,
+    ...(typeof name === 'string' ? { name } : {}),
     ...numbers,
     listings,
     ...(Array.isArray(raw['adjustments'])

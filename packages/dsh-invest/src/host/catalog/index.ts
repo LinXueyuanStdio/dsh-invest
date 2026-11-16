@@ -20,8 +20,13 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { VenueSymbol } from '../feed/index.ts';
 
-/** 索引 schema 版本。形状变了就重建(缓存允许丢)。 */
-const SCHEMA_VERSION = 1;
+/**
+ * 索引 schema 版本。形状变了就重建(缓存允许丢)。
+ *
+ * 2:空查询改成按 base 的全局分页,且目录行的 name 来自 provider 目录切面
+ *    (湖只有代码)。旧库重建一次,已装的用户才不用等 24 小时 TTL 才看到名字。
+ */
+const SCHEMA_VERSION = 2;
 
 /** 一次搜索的行数上限(路由还会再夹一次)。 */
 export const CATALOG_SEARCH_LIMIT_MAX = 2_000;
@@ -117,6 +122,14 @@ export interface CatalogSearchQuery {
   readonly limit?: number;
   /** 跳过多少行。浏览与搜索走**同一份**稳定顺序,翻页靠它前进。 */
   readonly offset?: number;
+  /**
+   * 只在这些 venue 里搜。
+   *
+   * 资产类别 tab 用它把分页范围缩到一类源 —— 否则「股票」这类筛子是客户端在
+   * 已加载的几百行里做的,翻到哪只有哪,下面的行永远等不到。
+   * `undefined` = 全部 venue;空数组 = 一个都没有(返回空页)。
+   */
+  readonly venues?: readonly string[];
 }
 
 /** 一次搜索的结果。 */
@@ -220,10 +233,15 @@ export function createCatalogIndex(options: CatalogIndexOptions): CatalogIndex {
   let failed = false;
   let closed = false;
 
-  /** 坏库改名保留,再重建。 */
-  const moveAside = (): void => {
+  /**
+   * 旧库改名保留,再重建。
+   *
+   * schema 升级不是「坏了」,文件名要能区分:`stale` 一眼看出是版本不符,
+   * `corrupt` 才需要看诊断。
+   */
+  const moveAside = (suffix: 'corrupt' | 'stale' = 'corrupt'): void => {
     try {
-      renameSync(options.file, `${options.file}.corrupt-${Date.now()}`);
+      renameSync(options.file, `${options.file}.${suffix}-${Date.now()}`);
     } catch {
       // 文件不存在/没权限:下一次重试会再报一次。
     }
@@ -285,7 +303,7 @@ export function createCatalogIndex(options: CatalogIndexOptions): CatalogIndex {
         return undefined;
       }
       warn(`[dsh-invest] 打开标的目录索引失败,准备重建(${options.file}):${String(error)}`);
-      moveAside();
+      moveAside(/schema 版本/.test(String((error as { message?: unknown })?.message ?? error)) ? 'stale' : 'corrupt');
       try {
         db = openFresh();
         return db;
@@ -357,6 +375,14 @@ export function createCatalogIndex(options: CatalogIndexOptions): CatalogIndex {
       const database = openDb();
       if (database === undefined) return { q, rows: [], total: 0, limit };
       try {
+        const venues = query.venues === undefined
+          ? undefined
+          : [...new Set(query.venues.map((venue) => venue.trim()).filter((venue) => venue !== ''))];
+        if (venues !== undefined && venues.length === 0) return { q, rows: [], total: 0, limit };
+        const venueWhere = venues === undefined
+          ? ''
+          : `venue IN (${venues.map(() => '?').join(',')})`;
+        const venueArgs = venues ?? [];
         if (q === '') {
           /*
            * 浏览列表按 base 全局排序,而不是「每个 venue 取几行」:翻页必须落在
@@ -364,22 +390,27 @@ export function createCatalogIndex(options: CatalogIndexOptions): CatalogIndex {
            * 位置前面,列表在滚动时整体跳一次。按 base 排也仍然覆盖多个源 ——
            * 同一个字母区间里各 venue 的行是交错的,不会让第一个源刷满一页。
            */
+          const where = venueWhere === '' ? '' : `WHERE ${venueWhere}`;
           const rows = database.prepare(
             `SELECT venue, market, ticker, description, type, base, quote, name FROM symbol
+             ${where}
              ORDER BY base_upper, venue, market, ticker
              LIMIT ? OFFSET ?`,
-          ).all(limit, offset) as Row[];
-          const totalRow = database.prepare('SELECT COUNT(*) AS n FROM symbol').get() as Row | undefined;
+          ).all(...venueArgs, limit, offset) as Row[];
+          const totalRow = database.prepare(
+            `SELECT COUNT(*) AS n FROM symbol ${where}`,
+          ).get(...venueArgs) as Row | undefined;
           return { q, rows: rows.map(rowOf), total: Number(totalRow?.['n'] ?? 0), limit };
         }
         const needle = q.toUpperCase();
         const contains = likePattern(needle, false);
         const prefix = likePattern(needle, true);
         const description = likePattern(q, false);
-        const where = `ticker_upper LIKE ? ESCAPE '${SEARCH_ESCAPE}'
+        const match = `(ticker_upper LIKE ? ESCAPE '${SEARCH_ESCAPE}'
           OR base_upper LIKE ? ESCAPE '${SEARCH_ESCAPE}'
           OR description LIKE ? ESCAPE '${SEARCH_ESCAPE}'
-          OR name LIKE ? ESCAPE '${SEARCH_ESCAPE}'`;
+          OR name LIKE ? ESCAPE '${SEARCH_ESCAPE}')`;
+        const where = venueWhere === '' ? match : `${match} AND ${venueWhere}`;
         const rows = database.prepare(
           `SELECT venue, market, ticker, description, type, base, quote, name FROM symbol
            WHERE ${where}
@@ -391,10 +422,10 @@ export function createCatalogIndex(options: CatalogIndexOptions): CatalogIndex {
              ELSE 4 END,
              venue, ticker_upper, market, ticker
            LIMIT ? OFFSET ?`,
-        ).all(contains, contains, description, description, needle, needle, prefix, prefix, limit, offset) as Row[];
+        ).all(contains, contains, description, description, ...venueArgs, needle, needle, prefix, prefix, limit, offset) as Row[];
         const totalRow = database.prepare(
           `SELECT COUNT(*) AS n FROM symbol WHERE ${where}`,
-        ).get(contains, contains, description, description) as Row | undefined;
+        ).get(contains, contains, description, description, ...venueArgs) as Row | undefined;
         return { q, rows: rows.map(rowOf), total: Number(totalRow?.['n'] ?? 0), limit };
       } catch (error) {
         warn(`[dsh-invest] 搜索标的目录索引失败:${String(error)}`);

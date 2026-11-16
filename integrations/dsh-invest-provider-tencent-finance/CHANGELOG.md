@@ -2,6 +2,12 @@
 
 > **历史迁移说明**：下文提到的五个旧注册面（`investSources` / `investExecutors` / `investExchanges` / `investLakeVenues` / `investDetails`）**已删除**（M5），现为 `ctx.invest.provideVenues` + manifest 切面；条目保留以记录当时版本。
 
+## Unreleased
+
+- **目录声明 `caps.names`**：排行榜每行都有中文简称；有行情湖的源在湖里只有代码时，
+  据此改走目录切面，选标的与自选不再显示纯代码。
+- **湖的 `instrument.json` 带上中文简称**（`name`），目录与 K 线同一份来源。
+
 ## 0.2.0 - 2026-11-16
 
 - 修复新股 / 次新股的日线图只剩 1 根 K 线：图表回溯分页请求上市日之前的窗口时，

@@ -154,6 +154,13 @@ export interface InstrumentFile {
   readonly marketType: string;
   readonly symbol: string;
   readonly status: string;
+  /**
+   * 展示名(交易所给的中文名/简称)。
+   *
+   * 湖里的其余字段只描述「怎么交易」,名字是给选择器用的:没有它时上层只能把
+   * `symbol` 当描述,表现就是「列表里只有代码」。目录切面能拿到名字的驱动应当填。
+   */
+  readonly name?: string;
   readonly tickSize?: number;
   readonly stepSize?: number;
   readonly minQty?: number;

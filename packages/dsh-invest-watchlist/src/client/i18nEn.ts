@@ -150,6 +150,7 @@ export const DICT_EN = {
   'add.manualNoGroup': 'No target group; open + from a group',
   'add.manualFailed': 'Could not add',
   'add.indexing': 'Indexing {done}/{total}',
+  'add.indexFailed': '{n} sources failed to index: {venues}',
   'add.indexingLongTail': 'Loading long-tail sources in the background…',
   'add.results': '{n} results',
   'add.favourites': 'Favourites',

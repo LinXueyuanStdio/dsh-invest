@@ -109,7 +109,8 @@ export function tencentMarkets(): readonly MarketDecl[] {
  */
 export function tencentCatalogFacet(catalogBase: string = CATALOG_BASE): CatalogFacet {
   return {
-    caps: {},
+    // 排行榜的每一行都有中文简称;湖里只有代码,声明它才能让选标列表显示名字。
+    caps: { names: true },
     async list(_market, port): Promise<readonly SymbolRow[]> {
       const instruments = await fetchCatalog(port.fetchJson, { base: catalogBase });
       return instruments.map((instrument) => {

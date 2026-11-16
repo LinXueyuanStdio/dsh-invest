@@ -200,6 +200,30 @@ describe('真实行情', () => {
     expect(quotes[0]).toMatchObject({ name: '比特币', code: 'BTCUSDT' });
   });
 
+  it('行情名来自源的目录(symbolInfo),不是把 ticker 当名字', async () => {
+    const base = makeFeed();
+    const feed: HostFeed = {
+      ...base,
+      async symbolInfo(venue, ticker) {
+        return { ticker, description: '贵州茅台' };
+      },
+    };
+    const { feed: runtimeFeed } = makeRuntime({ feed });
+    const source = createFeedQuoteSource({ feed: runtimeFeed, now: () => FRESH });
+    const quote = (await source.quote({ scope, instrumentIds: ['tencent:600519'] as never }))[0]!;
+    expect(quote).toMatchObject({ code: '600519', name: '贵州茅台' });
+
+    // 目录里没有名字(description === ticker)时退回 ticker,不显示空名字。
+    const plain: HostFeed = {
+      ...base,
+      async symbolInfo(venue, ticker) { return { ticker, description: ticker }; },
+    };
+    const { feed: plainFeed } = makeRuntime({ feed: plain });
+    const plainQuote = (await createFeedQuoteSource({ feed: plainFeed, now: () => FRESH })
+      .quote({ scope, instrumentIds: ['binance:BTCUSDT'] as never }))[0]!;
+    expect(plainQuote.name).toBe('BTCUSDT');
+  });
+
   it('优先用交易所给的计价成交额,而不是 volume×price', async () => {
     const { feed } = makeRuntime({ feed: makeFeed({ dailyQuoteVolume: 999_999 }) });
     const source = createFeedQuoteSource({ feed, now: () => FRESH });

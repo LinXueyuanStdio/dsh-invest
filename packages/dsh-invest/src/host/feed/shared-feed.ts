@@ -56,7 +56,12 @@ export interface LakeReaderLike {
   instruments?(
     venue: string,
     marketType?: string,
-  ): Promise<readonly { symbol: string; marketType: string; status: string; tickSize?: number }[] | undefined>;
+  ): Promise<readonly {
+    symbol: string; marketType: string; status: string;
+    /** 展示名;缺省时上层退回 symbol。 */
+    name?: string;
+    tickSize?: number;
+  }[] | undefined>;
 }
 
 /** 构造参数。 */

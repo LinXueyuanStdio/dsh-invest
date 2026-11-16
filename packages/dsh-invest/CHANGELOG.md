@@ -7,6 +7,16 @@
 
 ### Added
 
+- **目录按源过滤与名称**：`/catalog/search` 新增 `venues` 源子集（资产类别 tab 用它
+  把分页范围缩到一类源，而不是在已加载的几百行里筛）；索引 schema 升到 2，旧库重建
+  一次才能拿到行里的名称。
+- **标的显示名**：湖的 `instrument.json` 增加 `name`；`feed.symbols` 用它当
+  description，`catalog.caps.names` 声明「目录行带名字」，有湖的源在湖只有代码时
+  改走目录切面。自选行情的 `name` 也从标的目录读（1.5s 上限，超时先显示 ticker），
+  不再把 ticker 当名字。
+- **目录预热失败明细**：`/catalog/status` 的 `warming.failures` 给出失败过的源与
+  原因（同一个源成功一次就移除），界面据此提示并重试。
+
 - **详情图历史深度与设置浮层**：向左拖到已加载历史边缘时按 480 根加深（上限
   20,000），provider 现在把 Vela 的 `from/to/limit` 原样交给宿主；Vela 设置对话框
   通过 `dialogHost` 挂到 body 固定层，不再被固定高度 stage 的 overflow 或页面

@@ -77,6 +77,19 @@ describe('lake instrument', () => {
     expect(instrumentFileOf(file)).toBeDefined();
   });
 
+  it('展示名随 instrument.json 与名录往返;坏名字按坏文件拒绝', async () => {
+    const c = await open();
+    const named = { ...file, name: '比特币' };
+    await writeInstrument(root, named);
+    expect(await readInstrument(root, c, key)).toEqual(named);
+    c.replaceInstruments([named], 1);
+    expect(c.instrumentsOf('binance', 'usdm')[0]?.name).toBe('比特币');
+    expect(instrumentFileOf({ ...file, name: '' })).toBeUndefined();
+    expect(instrumentFileOf({ ...file, name: 42 })).toBeUndefined();
+    // 没有名字的旧文件仍然合法。
+    expect(instrumentFileOf(file)).toEqual(file);
+  });
+
   it('名录往返：按市场、按标的、计数', async () => {
     const c = await open();
     expect(c.instrumentCount()).toBe(0);
