@@ -209,11 +209,14 @@ interface ProviderDescriptor {
   2. **含形成中那根的窗口只缓存 1 秒**（已收盘窗口永久命中）。鉴于此前的键是"按
      bar 取整的窗口"，轮询会在整整一个周期里拿到同一份快照 —— 表现就是"最新价是
      静态的、`asOf` 却一直在走"。
-- **往左翻历史要自己接住**：Vela 0.8.4 不会因为平移去取历史。控制器在视图贴到最老
-  一根时把深度翻倍后下发 `setMarket({ bars })`，走 Vela 的 depth-only 路径（不重载
-  市场、不重跑指标、视图保持），更老的数据按块 prepend；到创世点（最老一根不再前移）
-  就记住不再请求。适配器同时把 `limit` 夹到路由的 5000 根上限 —— Vela 的补历史按
-  10001 根一块要，原样发出去会被路由按 `bad-args` 拒掉。
+- **往左翻历史要自己接住**：Vela 0.10.8 不会因为平移去取历史 —— 补历史只有
+  `EngineOrchestrator.backfillHistory` 一处（`src/core/engine/EngineOrchestrator.ts:1035`），
+  渲染器与交互层都不调 `loadRange`。控制器在视图贴到最老一根时把深度翻倍后下发
+  `setMarket({ bars })`，走 Vela 的 depth-only 路径（不重载市场、不重跑指标、视图保持），
+  更老的数据按块 prepend；到创世点（最老一根不再前移）就记住不再请求。适配器同时把
+  `limit` 夹到路由的 5000 根上限 —— Vela 的补历史按 `CHUNK_BARS + 1` 根一块要
+  （`CHUNK_BARS = 10_000`，即 10001 根；`:86`、`:1045`），原样发出去会被路由按
+  `bad-args` 拒掉。
 - **标的枚举也走宿主**：`GET /data/:venue/symbols` 由 HostFeed 去交易所取目录
   （Binance `exchangeInfo`、Coinbase `/products`、Hyperliquid `meta`）并缓存一小时，
   浏览器只收一份精简列表（`{ ticker, description?, type? }`）。客户端适配器实现
