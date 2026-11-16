@@ -169,7 +169,12 @@ export function apply(ctx: ClientCtx): void {
       order: 10,
       title: () => translateWith(localeSource, NAMESPACE, 'nav.chart'),
       description: () => translateWith(localeSource, NAMESPACE, 'nav.chartDescription'),
-      icon: (size) => createElement(CandlestickChart, { size, strokeWidth: 1.8, 'aria-hidden': true }),
+      icon: (size, state) => createElement(CandlestickChart, {
+        size,
+        strokeWidth: 1.8,
+        fill: state === 'fill' ? 'currentColor' : 'none',
+        'aria-hidden': true,
+      }),
       component: ChartTabsPage,
     });
     const disposeStrategy = invest.nav.register({
@@ -177,7 +182,12 @@ export function apply(ctx: ClientCtx): void {
       order: 30,
       title: () => translateWith(localeSource, NAMESPACE, 'nav.strategy'),
       description: () => translateWith(localeSource, NAMESPACE, 'nav.strategyDescription'),
-      icon: (size) => createElement(Wallet, { size, strokeWidth: 1.8, 'aria-hidden': true }),
+      icon: (size, state) => createElement(Wallet, {
+        size,
+        strokeWidth: 1.8,
+        fill: state === 'fill' ? 'currentColor' : 'none',
+        'aria-hidden': true,
+      }),
       component: TradingWorkspacePage,
     });
     return () => {

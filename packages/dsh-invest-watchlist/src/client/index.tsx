@@ -106,10 +106,11 @@ const windowOwners = new WeakSet<object>();
 const mountedHosts = new WeakSet<object>();
 
 /** 自选图标(行内 SVG,不依赖宿主图标包)。 */
-function watchlistIcon(size: number): ReactElement {
+function watchlistIcon(size: number, state?: 'outline' | 'fill'): ReactElement {
   return createElement(ListChecks, {
     size,
     strokeWidth: 1.75,
+    fill: state === 'fill' ? 'currentColor' : 'none',
     'aria-hidden': 'true',
     style: { flex: 'none' },
   });
@@ -530,7 +531,7 @@ export function apply(ctx: ClientCtx): void {
           order: 20,
           title: () => t('nav.title'),
           description: () => t('nav.description'),
-          icon: (size) => watchlistIcon(size),
+          icon: (size, state) => watchlistIcon(size, state),
           component: WatchlistPage,
         }));
       } catch (error) {

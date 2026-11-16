@@ -96,7 +96,7 @@ describe('STYLE_TEXT', () => {
     expect(touch).toMatch(/\.dsh-invest-layout-custom \{\s*grid-template-columns: repeat\(4, 40px\);/);
   });
 
-  test('导航按钮无卡片背景，选中只换填充图标与蓝色字', () => {
+  test('导航按钮无卡片背景，选中只换字色；fill 由 icon 工厂给，不走 CSS', () => {
     // 亮色主题的 bg-layer-* 是纯白；导航条用模块底色托出，但按钮本身不画背景。
     expect(STYLE_TEXT).toMatch(/\.dsh-invest-nav \{[\s\S]*?background: var\(--dsw-alias-bg-module-platform/);
     const itemBlock = STYLE_TEXT.match(/\.dsh-invest-nav-item \{([\s\S]*?)\}/)?.[1] ?? '';
@@ -105,10 +105,8 @@ describe('STYLE_TEXT', () => {
     const activeBlock = STYLE_TEXT.match(/\.dsh-invest-nav-item\[aria-current="page"\] \{([\s\S]*?)\}/)?.[1] ?? '';
     expect(activeBlock).toContain('color: var(--dsw-alias-state-business-primary');
     expect(activeBlock).not.toContain('background');
-    // 选中项的 Lucide svg 从 fill="none" 覆盖成实心，路径继承 currentColor。
-    expect(STYLE_TEXT).toMatch(
-      /\.dsh-invest-nav-item\[aria-current="page"\] \.dsh-invest-nav-icon svg \{[\s\S]*?fill: currentColor/,
-    );
+    // 不能用 CSS 去覆盖第三方图标的 fill；选中态的实心由 icon(size, 'fill') 自己给。
+    expect(STYLE_TEXT).not.toContain('.dsh-invest-nav-item[aria-current="page"] .dsh-invest-nav-icon svg');
     // 底部横排与竖排共用同一套。
     expect(STYLE_TEXT).toMatch(/\.dsh-invest-app\[data-layout="bottom"\] \.dsh-invest-nav \{[\s\S]*?background: var\(--dsw-alias-bg-module-platform|border-top: 1px solid var\(--dsw-alias-border-l2/);
   });
