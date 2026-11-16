@@ -114,7 +114,7 @@ describe('登录与会话', () => {
     const { fetcher, calls } = makeFetcher({});
     const { res, captured } = response();
     await handleVibenRoute(get(`${ROUTE_PREFIX}/session`), res, deps(fetcher));
-    expect(captured.body).toEqual({ status: 'anonymous' });
+    expect(captured.body).toMatchObject({ status: 'anonymous' });
     expect(calls).toEqual([]);
   });
 
@@ -190,7 +190,7 @@ describe('登录与会话', () => {
 
     const built = response();
     await handleVibenRoute(post(`${ROUTE_PREFIX}/logout`, {}), built.res, shared);
-    expect(built.captured.body).toEqual({ status: 'anonymous' });
+    expect(built.captured.body).toMatchObject({ status: 'anonymous' });
     expect(shared.session.get()).toBeUndefined();
     expect(calls.some((one) => one.startsWith('/api/auth/logout'))).toBe(true);
   });
@@ -207,7 +207,88 @@ describe('登录与会话', () => {
     shared.session.set({ cookie: 'session=abc', user: { id: 'u1', name: 'A' } });
     const session = response();
     await handleVibenRoute(get(`${ROUTE_PREFIX}/session`), session.res, shared);
-    expect(session.captured.body).toEqual({ status: 'unavailable', code: 'session-unreadable' });
+    expect(session.captured.body).toMatchObject({ status: 'unavailable', code: 'session-unreadable' });
+  });
+});
+
+describe('注册', () => {
+  it('注册成功:收下会话,直接算已登录', async () => {
+    const { fetcher, calls } = makeFetcher({
+      '/api/auth/register': () => upstream({ success: true, userId: 'u-new' }, { setCookie: 'session=fresh; Path=/' }),
+      '/api/auth/info': () => upstream({ user: { id: 'u-new', username: 'newbie', userSlug: 'newbie', displayName: '新用户' } }),
+    });
+    const shared = deps(fetcher);
+    const { res, captured } = response();
+    await handleVibenRoute(post(`${ROUTE_PREFIX}/register`, {
+      email: 'new@viben.test',
+      username: 'newbie',
+      displayName: '新用户',
+      password: 'Passw0rd!',
+    }), res, shared);
+    expect(captured.status).toBe(200);
+    expect(captured.body).toMatchObject({
+      status: 'authenticated',
+      user: { id: 'u-new', name: '新用户', handle: 'newbie' },
+      siteUrl: 'http://viben.test',
+    });
+    expect(shared.session.get()?.cookie).toBe('session=fresh');
+    expect(calls.some((one) => one.startsWith('/api/auth/register'))).toBe(true);
+  });
+
+  it('显示名留空时用用户名补上', async () => {
+    const { fetcher } = makeFetcher({
+      '/api/auth/register': () => upstream({ success: true }, { setCookie: 'session=fresh; Path=/' }),
+      '/api/auth/info': () => upstream({ user: { id: 'u2', username: 'plainname', userSlug: 'plainname' } }),
+    });
+    const { res, captured } = response();
+    await handleVibenRoute(post(`${ROUTE_PREFIX}/register`, {
+      email: 'plain@viben.test',
+      username: 'plainname',
+      password: 'Passw0rd!',
+    }), res, deps(fetcher));
+    expect(captured.status).toBe(200);
+    expect(captured.body).toMatchObject({ user: { name: 'plainname' } });
+  });
+
+  it('用户名/邮箱被占:400 account-taken', async () => {
+    const { fetcher } = makeFetcher({
+      '/api/auth/register': () => upstream({ error: 'Email or username already taken' }, { status: 400 }),
+    });
+    const { res, captured } = response();
+    await handleVibenRoute(post(`${ROUTE_PREFIX}/register`, {
+      email: 'taken@viben.test',
+      username: 'taken',
+      password: 'Passw0rd!',
+    }), res, deps(fetcher));
+    expect(captured.status).toBe(400);
+    expect(captured.body).toMatchObject({ code: 'account-taken' });
+  });
+
+  it('本地形状校验不过时不打上游', async () => {
+    const { fetcher, calls } = makeFetcher({});
+    const bad = [
+      { email: 'a@b.c', username: 'x', password: 'Passw0rd!' },
+      { email: 'a@b.c', username: 'newbie', password: 'short' },
+      { email: '', username: 'newbie', password: 'Passw0rd!' },
+      { email: 'a@b.c', username: 'newbie', password: 'Passw0rd!', displayName: 'x'.repeat(101) },
+    ];
+    for (const body of bad) {
+      const { res, captured } = response();
+      await handleVibenRoute(post(`${ROUTE_PREFIX}/register`, body), res, deps(fetcher));
+      expect(captured.status).toBe(400);
+      expect(captured.body).toMatchObject({ code: 'invalid-register-input' });
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it('注册也要求 JSON content-type', async () => {
+    const { fetcher, calls } = makeFetcher({});
+    const { res, captured } = response();
+    await handleVibenRoute(post(`${ROUTE_PREFIX}/register`, {
+      email: 'a@b.c', username: 'newbie', password: 'Passw0rd!',
+    }, { json: false }), res, deps(fetcher));
+    expect(captured.status).toBe(415);
+    expect(calls).toEqual([]);
   });
 });
 

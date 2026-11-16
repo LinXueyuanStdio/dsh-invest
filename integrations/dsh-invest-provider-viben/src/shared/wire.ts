@@ -28,6 +28,21 @@ export interface VibenSessionPayload {
    * 不在这里放人话:host 不知道界面当前语言,翻译归浏览器半。
    */
   readonly code?: string;
+  /**
+   * 站点根地址(配置里的 `baseUrl`)。
+   *
+   * 登录/注册面板用它拼服务条款、隐私政策的链接;缺省时只显示纯文本。
+   */
+  readonly siteUrl?: string;
+}
+
+/** 注册输入(host 先做形状校验,再原样交给上游)。 */
+export interface VibenRegisterInput {
+  readonly email: string;
+  readonly username: string;
+  /** 显示名;留空时 host 用用户名补上。 */
+  readonly displayName?: string;
+  readonly password: string;
 }
 
 /** 动态流种类。`latest` 就是首页的「发现」。 */

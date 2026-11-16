@@ -108,6 +108,43 @@ function limitOf(url: URL): number {
   return Number.isFinite(raw) && raw >= 1 ? Math.min(Math.round(raw), 50) : DEFAULT_PAGE_SIZE;
 }
 
+/** 用户名规则与上游一致(字母或下划线开头,3–30 位,可含数字/下划线/连字符)。 */
+export const USERNAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_-]{2,29}$/;
+
+/** 注册请求体的最小形状(格式细节交给上游,这里只挡明显不合法的)。 */
+interface RegisterBody {
+  readonly email: string;
+  readonly username: string;
+  readonly displayName: string;
+  readonly password: string;
+}
+
+/**
+ * 收窄注册请求。
+ * @param raw - 解析后的 JSON。
+ * @returns 合法输入;不合法时 undefined。
+ */
+export function registrationOf(raw: unknown): RegisterBody | undefined {
+  const record = typeof raw === 'object' && raw !== null && !Array.isArray(raw)
+    ? raw as Record<string, unknown>
+    : {};
+  const email = typeof record['email'] === 'string' ? record['email'].trim() : '';
+  const username = typeof record['username'] === 'string' ? record['username'].trim() : '';
+  const password = typeof record['password'] === 'string' ? record['password'] : '';
+  const displayNameRaw = typeof record['displayName'] === 'string' ? record['displayName'].trim() : '';
+  if (email === '' || email.length > 320) return undefined;
+  if (!USERNAME_PATTERN.test(username)) return undefined;
+  if (password.length < 8 || password.length > 256) return undefined;
+  if (displayNameRaw.length > 100) return undefined;
+  return {
+    email,
+    username,
+    // 显示名留空时用用户名:上游要求它非空,而让人少填一格。
+    displayName: displayNameRaw === '' ? username : displayNameRaw,
+    password,
+  };
+}
+
 /** 解析 feed 种类(没给按 latest)。 */
 function kindOf(url: URL): VibenFeedKind | undefined {
   const raw = url.searchParams.get('feed');
@@ -118,6 +155,8 @@ function kindOf(url: URL): VibenFeedKind | undefined {
 /** 把 client 的错误按「客户端该做什么」映射成 HTTP 状态。 */
 function statusOf(code: string): number {
   if (code === 'login-required' || code === 'invalid-credentials') return 401;
+  if (code === 'account-taken' || code === 'invalid-register-input') return 400;
+  if (code === 'rate-limited') return 429;
   if (code === 'network') return 502;
   return 502;
 }
@@ -142,12 +181,14 @@ export async function handleVibenRoute(
   }
   const method = (req.method ?? 'GET').toUpperCase();
   const path = url.pathname;
+  // 面板用它拼服务条款/隐私政策链接;不是凭据,每次现读配置。
+  const siteUrl = deps.config().baseUrl;
 
   if (path === ROUTES.session) {
     if (method !== 'GET') { fail(res, 405, 'method-not-allowed'); return true; }
     const current = deps.session.get();
     if (current === undefined) {
-      send(res, 200, { status: 'anonymous' } satisfies VibenSessionPayload);
+      send(res, 200, { status: 'anonymous', siteUrl } satisfies VibenSessionPayload);
       return true;
     }
     const user = await deps.client.fetchUser(current.cookie);
@@ -155,19 +196,48 @@ export async function handleVibenRoute(
       // 401 说明 cookie 已经失效:清掉它,按未登录回答(不是「不可用」)。
       if (user.status === 401) {
         deps.session.clear();
-        send(res, 200, { status: 'anonymous' } satisfies VibenSessionPayload);
+        send(res, 200, { status: 'anonymous', siteUrl } satisfies VibenSessionPayload);
         return true;
       }
-      send(res, 200, { status: 'unavailable', code: user.code } satisfies VibenSessionPayload);
+      send(res, 200, { status: 'unavailable', code: user.code, siteUrl } satisfies VibenSessionPayload);
       return true;
     }
     if (user.value === undefined) {
       deps.session.clear();
-      send(res, 200, { status: 'anonymous' } satisfies VibenSessionPayload);
+      send(res, 200, { status: 'anonymous', siteUrl } satisfies VibenSessionPayload);
       return true;
     }
     deps.session.set({ cookie: current.cookie, user: user.value });
-    send(res, 200, { status: 'authenticated', user: user.value } satisfies VibenSessionPayload);
+    send(res, 200, { status: 'authenticated', user: user.value, siteUrl } satisfies VibenSessionPayload);
+    return true;
+  }
+
+  if (path === ROUTES.register) {
+    if (method !== 'POST') { fail(res, 405, 'method-not-allowed'); return true; }
+    if (!/^application\/json\b/iu.test(headerOf(req, 'content-type') ?? '')) {
+      fail(res, 415, 'unsupported-media-type');
+      return true;
+    }
+    const text = await readBody(req);
+    if (text === undefined) { fail(res, 413, 'too-large'); return true; }
+    let raw: unknown;
+    try { raw = JSON.parse(text); } catch { fail(res, 400, 'bad-json'); return true; }
+    const input = registrationOf(raw);
+    if (input === undefined) {
+      fail(res, 400, 'invalid-register-input');
+      return true;
+    }
+    const created = await deps.client.signUp(input);
+    if (!created.ok) {
+      fail(res, statusOf(created.code), created.code, created.message);
+      return true;
+    }
+    deps.session.set(created.value);
+    send(res, 200, {
+      status: 'authenticated',
+      user: created.value.user,
+      siteUrl,
+    } satisfies VibenSessionPayload);
     return true;
   }
 
@@ -200,7 +270,7 @@ export async function handleVibenRoute(
       return true;
     }
     deps.session.set(signed.value);
-    send(res, 200, { status: 'authenticated', user: signed.value.user } satisfies VibenSessionPayload);
+    send(res, 200, { status: 'authenticated', user: signed.value.user, siteUrl } satisfies VibenSessionPayload);
     return true;
   }
 
@@ -213,7 +283,7 @@ export async function handleVibenRoute(
     const current = deps.session.get();
     deps.session.clear();
     await deps.client.logout(current?.cookie);
-    send(res, 200, { status: 'anonymous' } satisfies VibenSessionPayload);
+    send(res, 200, { status: 'anonymous', siteUrl } satisfies VibenSessionPayload);
     return true;
   }
 
