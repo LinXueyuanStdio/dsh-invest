@@ -346,7 +346,11 @@ function resolveSeriesOf(
     const parsed = parseInstrument(instrument);
     const venue = (feed.venues ?? [])
       .filter((one) => parsed === undefined || one.id === parsed.venue)
-      .find((one) => (one.accepts?.(ticker) ?? true) && one.timeframes.includes(vela));
+      .find((one) => {
+        // 与目录同一条：市场轴的冒号段不是 ticker；先剥再问 accepts。
+        const split = splitMarketPrefix(one, ticker);
+        return (one.accepts?.(split.ticker) ?? true) && one.timeframes.includes(vela);
+      });
     if (venue === undefined) {
       return { ok: false, result: fail('not-covered', `没有覆盖 ${instrument} 的 venue`) };
     }

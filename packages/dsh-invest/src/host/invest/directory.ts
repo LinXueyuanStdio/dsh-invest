@@ -148,7 +148,16 @@ export function createInvestDirectory(
       const candidates = parsed === undefined
         ? allVenues()
         : allVenues().filter((venue) => venue.id === parsed.venue);
-      const accepting = candidates.filter((venue) => venue.accepts?.(ticker) ?? true);
+      /*
+       * 市场轴在 symbol 段里（`tencent:stock:603986`），不是 ticker 的一部分。
+       * 先按该 venue 声明过的键剥掉再问 `accepts` —— 与 `resolveQuote` 同一条
+       * 规则；否则单市场 venue（腾讯 A 股）会把带前缀的 ticker 判成不认识，
+       * `/data?market=` 与自选条目记下的 market 提示都变成 not-covered。
+       */
+      const accepting = candidates.filter((venue) => {
+        const split = splitDeclaredMarket(venue, ticker);
+        return venue.accepts?.(split.ticker) ?? true;
+      });
       if (accepting.length === 0) return { kind: 'no-venue' };
       const resolution = timeframeOfVela(vela);
       const exact = accepting.find((venue) => {

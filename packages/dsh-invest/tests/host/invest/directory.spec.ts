@@ -91,6 +91,23 @@ describe('InvestDirectory', () => {
     expect(directory.resolveQuote('binance:linear-usdt:BTCUSDT')).toEqual({ kind: 'no-venue' });
   });
 
+  it('resolveHistory：市场键前缀不是 ticker 的一部分（严格 accepts 也要剥）', () => {
+    const registry = createTestSources();
+    registry.register(source('tencent', {
+      ...venue('tencent', ['D'], (ticker) => ticker === '603986'),
+      markets: ['stock'],
+      caps: { history: { markets: ['stock'], timeframes: ['1d'], pageSize: 100, adjust: ['none'] } },
+    } as never));
+    const directory = createInvestDirectory(registry);
+    // 腾讯这类单市场 venue 的 accepts 只认纯代码；前缀必须由目录层剥掉。
+    expect(directory.resolveHistory('tencent:stock:603986', 'D')).toEqual({
+      kind: 'ok',
+      venue: expect.objectContaining({ id: 'tencent' }),
+    });
+    // 没声明过的段不剥：`nope` 不是市场键，不能把它当 ticker 前缀吞掉。
+    expect(directory.resolveHistory('tencent:nope:603986', 'D')).toEqual({ kind: 'no-venue' });
+  });
+
   it('resolveCatalog 只留能枚举的 venue，可按 id 过滤', () => {
     const registry = createTestSources();
     registry.register(source('a', venue('a', ['D'], () => true), true));
