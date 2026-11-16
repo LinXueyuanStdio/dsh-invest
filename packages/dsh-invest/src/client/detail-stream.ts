@@ -11,6 +11,8 @@
 import { DETAIL_STREAM_PATH, parseDetailHostFrame } from '../shared/detail-stream.ts';
 import type { DetailResponse, DetailSection } from '../shared/detail.ts';
 import { getSessionId } from './session.ts';
+import { wsUrlOf } from './ws-url.ts';
+import { carrierSocketImpl } from './ws-carrier.ts';
 
 /** 浏览器 WebSocket 的最小面（测试注入替身）。 */
 export interface DetailSocketLike {
@@ -158,18 +160,22 @@ export function createDetailStream(options: DetailStreamOptions): DetailStream {
   };
 }
 
-/** 默认端点：同源 `ws(s)://<host>/dsh-invest/detail/ws`。 */
+/** 默认端点：同源 `ws(s)://<host>/dsh-invest/detail/ws`（桌面端走 carrier 注入的 origin）。 */
 export function detailStreamUrl(): string {
-  if (typeof location === 'undefined') return '';
-  const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${scheme}//${location.host}${DETAIL_STREAM_PATH}`;
+  return wsUrlOf(DETAIL_STREAM_PATH);
 }
 
 let shared: DetailStream | undefined;
 
 /** 页面级单例。 */
 export function sharedDetailStream(): DetailStream {
-  if (shared === undefined) shared = createDetailStream({ url: detailStreamUrl });
+  if (shared === undefined) {
+    shared = createDetailStream({
+      url: detailStreamUrl,
+      // 与动作通道/行情 Hub 同一条规则:有 Connection 载体就交给它。
+      WebSocketImpl: carrierSocketImpl(DETAIL_STREAM_PATH),
+    });
+  }
   return shared;
 }
 

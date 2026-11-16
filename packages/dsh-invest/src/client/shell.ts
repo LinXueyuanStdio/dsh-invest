@@ -72,6 +72,8 @@ import { createSettingsApi, type SettingsApi } from './settings-api.ts';
 import { createProviderConfigApi, type ProviderConfigApi } from './provider-config-api.ts';
 import { createTradingApi, type TradingApi } from './trading-api.ts';
 import { withSessionHeader } from './session.ts';
+import { wsUrlOf } from './ws-url.ts';
+import { carrierSocketImpl } from './ws-carrier.ts';
 import { getOpenSession, setSidebarResourceFace } from './navigation.ts';
 import { isDeclined, requestApproval, resetApproval } from './invest/approval.ts';
 import type { PanelSwitch } from '../shared/prefs.ts';
@@ -416,9 +418,12 @@ export function getShell(): Shell | undefined {
   return currentShell;
 }
 
-/** 默认端点:同源 `ws(s)://<host>/dsh-invest/ws`。 */
+/**
+ * 默认端点:同源 `ws(s)://<host>/dsh-invest/ws`;桌面端走 carrier 注入的真实
+ * origin(见 `ws-url.ts` 的 `dsh-app://` 说明)。
+ */
 function defaultChannelUrl(): string {
-  return typeof location === 'undefined' ? '' : `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/dsh-invest/ws`;
+  return wsUrlOf('/dsh-invest/ws');
 }
 
 /** 结果对象上的数值 revision(没有就 undefined)。 */
@@ -986,9 +991,14 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
   }
 
   const channelUrl = options.url ?? defaultChannelUrl();
+  /*
+   * 有宿主 Connection 时走它的 `openWebSocket`(桌面端的真实 origin 与认证由
+   * harness 决定);没有时这个构造器自己回退到 `channelUrl` 的原生 WebSocket。
+   */
+  const socketImpl = options.WebSocketImpl ?? carrierSocketImpl('/dsh-invest/ws');
   const channel = createClientChannel({
     url: channelUrl,
-    ...(options.WebSocketImpl === undefined ? {} : { WebSocketImpl: options.WebSocketImpl }),
+    WebSocketImpl: socketImpl,
     onRequest: handleRequest,
     onNavigate: handleNavigate,
     onSuperseded: () => { publish({ ...snapshot, readonly: true }); },

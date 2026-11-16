@@ -56,6 +56,7 @@ import { setRequestLocale } from './session.ts';
 import { configFormsFaceOf, entrySeated, localeFaceOf, slotsOf } from './services.ts';
 import { createInvestSettings, type InvestSettingsStore } from './settings.ts';
 import { getShell, mountShell } from './shell.ts';
+import { installWsCarrier } from './ws-carrier.ts';
 import { setUiWorkspace, type UiWorkspaceFace } from './navigation.ts';
 import { ensureStyles } from './styles.ts';
 import type { ClientCtx, SidebarRightTabsLike, SlotsLike, TabSessionProps } from './types.ts';
@@ -138,6 +139,27 @@ export function apply(ctx: ClientCtx): void {
     nav: invest.nav,
   });
   ctx.effect(() => () => shell.dispose(), 'dsh-invest: shell');
+
+  /*
+   * 宿主 Connection 的 WS 载体(桌面端的「自带 ws」)。页面在 `dsh-app://app` 下时
+   * 只有它知道真实 origin 与宿主的认证;三条 WS 的构造器在**连接时**读这份载体,
+   * 所以晚到也没关系 —— 没装(旧宿主/测试)就退回 `wsUrlOf` 拼出来的同源 URL。
+   */
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['connection'], (injected) => {
+      const connection = injected.get('connection') as {
+        openWebSocket?: (path: string) => {
+          addEventListener(type: 'open' | 'message' | 'close' | 'error', listener: (event: any) => void): void;
+          send(data: string): void;
+          close(code?: number, reason?: string): void;
+        };
+      } | undefined;
+      if (typeof connection?.openWebSocket !== 'function') return undefined;
+      return installWsCarrier({
+        open: (path) => connection.openWebSocket!(path),
+      });
+    });
+  }
 
   /*
    * 左侧栏入口(偏好 `pinToSidebar`,默认开)。它和右侧栏 tab 是同一块工作台的
