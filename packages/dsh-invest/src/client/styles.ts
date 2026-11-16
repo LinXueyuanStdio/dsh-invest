@@ -237,10 +237,13 @@ const CSS = `
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 2px;
+  gap: 4px;
   width: 72px;
   padding: 8px 6px;
-  border-right: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
+  /* 亮色下 bg-layer-* 是纯白，导航条会与图表页面糊在一起；用模块底色的浅灰
+     （暗色是 neutral-800）把整条导航先「托」出来，按钮再用白卡片立边界。 */
+  background: var(--dsw-alias-bg-module-platform, rgba(127, 127, 127, 0.06));
+  border-right: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.18));
   box-sizing: border-box;
   overflow-y: auto;
 }
@@ -254,12 +257,14 @@ const CSS = `
   gap: 4px;
   min-height: 52px;
   padding: 6px 2px;
-  border: 0;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.18));
   border-radius: 8px;
-  background: transparent;
+  /* 亮色下 bg-layer-1 是白色：灰底导航上的白卡片，按钮边界先立住。 */
+  background: var(--dsw-alias-bg-layer-1, transparent);
   color: var(--dsw-alias-label-secondary, inherit);
   font: inherit;
   font-size: 11px;
+  font-weight: 500;
   line-height: 1.1;
   cursor: pointer;
 }
@@ -280,7 +285,7 @@ const CSS = `
 }
 
 @media (hover: hover) {
-  .dsh-invest-nav-item:hover {
+  .dsh-invest-nav-item:not([aria-current="page"]):hover {
     background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.12));
     color: var(--dsw-alias-label-primary, inherit);
   }
@@ -288,11 +293,23 @@ const CSS = `
 
 .dsh-invest-nav-item:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
+  /* 当前页是实心蓝胶囊，焦点环需要退到卡片外面才看得见。 */
+  outline-offset: 2px;
 }
 
 .dsh-invest-nav-item[aria-current="page"] {
-  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.16));
-  color: var(--dsw-alias-brand-primary, var(--dsw-alias-label-primary, inherit));
+  /*
+   * 亮色下 bg-layer-* / brand-primary 都接近白色/纯黑，active 只剩字色差；
+   * 用 DeepSeek 蓝实心胶囊 + on-color 白字，两个主题里都一眼能认出当前页。
+   */
+  border-color: var(--dsw-alias-state-business-primary, #4d6bfe);
+  background: var(--dsw-alias-state-business-primary, #4d6bfe);
+  color: var(--dsw-alias-label-on-color, #fff);
+  font-weight: 600;
+}
+
+.dsh-invest-nav-item[aria-current="page"] .dsh-invest-nav-icon {
+  color: var(--dsw-alias-label-on-color, #fff);
 }
 
 .dsh-invest-app-body {
@@ -331,7 +348,7 @@ const CSS = `
   min-height: 56px;
   padding: 4px 6px max(4px, env(safe-area-inset-bottom));
   border-right: 0;
-  border-top: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
+  border-top: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.18));
   overflow-x: auto;
   overflow-y: hidden;
 }
