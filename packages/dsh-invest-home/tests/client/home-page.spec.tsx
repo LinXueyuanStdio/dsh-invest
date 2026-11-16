@@ -144,6 +144,31 @@ describe('空态与注入', () => {
     expect(view.queryAll('[data-probe="true"]')).toHaveLength(2);
   });
 
+  it('提供方提名的初始 tab 优先于注册顺序', async () => {
+    const host = makeSlots([
+      { id: 'following', label: 'Following' },
+      { id: 'discover', label: 'Discover' },
+    ]);
+    const registry = createInvestHomeRegistry();
+    registry.setDefaultTab('discover');
+    const view = render({ slots: host.slots, registry });
+    await flush();
+    expect(view.queryAll('[role="tab"]')[1]?.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('迟到的默认 tab 也会生效(用户还没选过)', async () => {
+    const host = makeSlots([
+      { id: 'a', label: 'Alpha' },
+      { id: 'b', label: 'Beta' },
+    ]);
+    const registry = createInvestHomeRegistry();
+    const view = render({ slots: host.slots, registry });
+    await flush();
+    expect(view.queryAll('[role="tab"]')[0]?.getAttribute('aria-selected')).toBe('true');
+    await flush(() => { registry.setDefaultTab('b'); });
+    expect(view.queryAll('[role="tab"]')[1]?.getAttribute('aria-selected')).toBe('true');
+  });
+
   it('首页挂载之后才注册的 tab 会补上来', async () => {
     const host = makeSlots();
     const view = render({ slots: host.slots });
@@ -161,12 +186,13 @@ describe('切页', () => {
     const view = render({ slots: host.slots });
     await flush();
     const panels = () => view.queryAll('[role="tabpanel"]');
-    expect((panels()[0] as HTMLElement).hidden).toBe(false);
-    expect((panels()[1] as HTMLElement).hidden).toBe(true);
+    // 非当前页仍在 track 上(滑动预览),但 aria-hidden + inert。
+    expect(panels()[0]?.getAttribute('aria-hidden')).toBeNull();
+    expect(panels()[1]?.getAttribute('aria-hidden')).toBe('true');
     await click(view, '[role="tab"]:nth-of-type(2)');
     await flush();
-    expect((panels()[0] as HTMLElement).hidden).toBe(true);
-    expect((panels()[1] as HTMLElement).hidden).toBe(false);
+    expect(panels()[0]?.getAttribute('aria-hidden')).toBe('true');
+    expect(panels()[1]?.getAttribute('aria-hidden')).toBeNull();
     expect(panels()[1]?.textContent).toContain('active=true');
   });
 
@@ -217,21 +243,25 @@ describe('搜索与消息', () => {
     expect(view.text()).toContain('search=;');
   });
 
-  it('消息面板给空态,而不是空白', async () => {
+  it('消息给空态的弹窗,而不是把 tab 条推走', async () => {
     const view = render();
     await flush();
+    const stripTop = () => view.query('.dsh-invest-home-stick')?.getBoundingClientRect().top ?? 0;
+    const before = stripTop();
     await click(view, '[aria-label="Messages"]');
-    expect(view.text()).toContain(DICT_EN['messages.empty']);
-    expect(view.text()).toContain(DICT_EN['messages.emptyHint']);
+    expect(dialogText()).toContain(DICT_EN['messages.empty']);
+    expect(view.query('.dsh-invest-home-stick')?.getBoundingClientRect().top ?? 0).toBe(before);
   });
 
-  it('同一时刻只开一个行内面板', async () => {
+  it('搜索原地替换导航行,Cancel 关掉后回到导航行', async () => {
     const view = render();
     await flush();
-    await click(view, '[aria-label="Messages"]');
     await click(view, '[aria-label="Search"]');
-    expect(view.query('[aria-label="Messages"]')?.getAttribute('aria-expanded')).toBe('false');
     expect(view.query('.dsh-invest-home-search')).not.toBeNull();
+    expect(view.query('[aria-label="Messages"]')).toBeNull();
+    await click(view, '.dsh-invest-home-search-cancel');
+    expect(view.query('.dsh-invest-home-search')).toBeNull();
+    expect(view.query('[aria-label="Messages"]')).not.toBeNull();
   });
 });
 

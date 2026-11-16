@@ -32,6 +32,7 @@ function makeHost(options: { omit?: readonly string[] } = {}) {
     entries: () => [],
   };
 
+  let defaultTabId: string | undefined;
   const registry: InvestHomeRegistry = {
     registerAccount(protocol) {
       accounts.push(protocol);
@@ -42,6 +43,11 @@ function makeHost(options: { omit?: readonly string[] } = {}) {
     },
     account: () => accounts[0],
     accounts: () => [...accounts],
+    setDefaultTab(id) {
+      defaultTabId = id;
+      return () => { if (defaultTabId === id) defaultTabId = undefined; };
+    },
+    defaultTab: () => defaultTabId,
     subscribe: () => () => undefined,
   };
 
@@ -74,7 +80,7 @@ function makeHost(options: { omit?: readonly string[] } = {}) {
     },
   };
 
-  return { ctx, registrations, accounts, locales, cleanups };
+  return { ctx, registrations, accounts, locales, cleanups, defaultTab: () => defaultTabId };
 }
 
 describe('首页注入', () => {
@@ -95,6 +101,8 @@ describe('首页注入', () => {
     apply(host.ctx as never);
     expect(host.accounts).toHaveLength(1);
     expect(host.accounts[0]?.id).toBe('viben');
+    // 匿名首屏落在「发现」,而不是只有登录引导的「关注」。
+    expect(host.defaultTab()).toBe('discover');
   });
 
   it('注册 zh + en 字典', () => {

@@ -89,6 +89,15 @@ export interface InvestHomeRegistry {
   account(): InvestHomeAccountProtocol | undefined;
   /** 全部协议(按 order 升序)。 */
   accounts(): readonly InvestHomeAccountProtocol[];
+  /**
+   * 提名首页的**初始 tab**。
+   *
+   * 首页不认识任何具体 tab,所以“默认落在哪一个”由提供方决定;id 不存在时首页
+   * 退回第一个 tab。返回 disposer,只撤自己那一次提名。
+   */
+  setDefaultTab(id: string): () => void;
+  /** 当前提名的初始 tab id(没有时 undefined)。 */
+  defaultTab(): string | undefined;
   /** 订阅注册表变化。 */
   subscribe(listener: () => void): () => void;
 }
@@ -108,6 +117,7 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 export function createInvestHomeRegistry(warn: (message: string) => void = () => undefined): InvestHomeRegistry {
   let entries: readonly InvestHomeAccountProtocol[] = [];
   let cached: readonly InvestHomeAccountProtocol[] | undefined;
+  let defaultTabId: string | undefined;
   const listeners = new Set<() => void>();
 
   const ordered = (): readonly InvestHomeAccountProtocol[] => {
@@ -152,6 +162,18 @@ export function createInvestHomeRegistry(warn: (message: string) => void = () =>
     },
     account: () => ordered()[0],
     accounts: ordered,
+    setDefaultTab(id) {
+      const text = typeof id === 'string' ? id.trim() : '';
+      if (text === '') throw new Error('初始 tab 的 id 不能为空');
+      defaultTabId = text;
+      notify();
+      return () => {
+        if (defaultTabId !== text) return;
+        defaultTabId = undefined;
+        notify();
+      };
+    },
+    defaultTab: () => defaultTabId,
     subscribe(listener) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };

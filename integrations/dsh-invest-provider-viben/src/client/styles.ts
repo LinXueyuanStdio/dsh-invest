@@ -16,9 +16,11 @@ export const VIBEN_CSS = `
   --viben-soft: var(--dsw-alias-label-secondary, #a8adb5);
   --viben-text: var(--dsw-alias-label-primary, #e6e8eb);
   --viben-border: var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
+  --viben-border-strong: var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.32));
   --viben-layer: var(--dsw-alias-bg-layer-1, rgba(128, 128, 128, 0.06));
   --viben-hover: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.10));
-  --viben-accent: #4d8dff;
+  --viben-surface: var(--dsw-alias-bg-layer-2, #ffffff);
+  --viben-accent: var(--dsw-alias-state-business-primary, #2563eb);
   color: var(--viben-text);
   font-size: 13px;
   line-height: 1.5;
@@ -35,7 +37,7 @@ export const VIBEN_CSS = `
 
 .dsh-invest-viben-card {
   padding: 10px 12px;
-  border: 1px solid var(--viben-border);
+  border: 1px solid var(--viben-border-strong);
   border-radius: 10px;
   background: var(--viben-layer);
 }
@@ -59,7 +61,7 @@ export const VIBEN_CSS = `
   background: var(--viben-hover);
   color: var(--viben-soft);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   text-transform: uppercase;
 }
 
@@ -79,7 +81,7 @@ export const VIBEN_CSS = `
 
 .dsh-invest-viben-author-name {
   color: var(--viben-text);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .dsh-invest-viben-author-handle {
@@ -167,14 +169,19 @@ export const VIBEN_CSS = `
 
 .dsh-invest-viben-state.is-empty {
   padding: 22px 12px;
-  border: 1px dashed var(--viben-border);
+  border: 1px dashed var(--viben-border-strong);
   border-radius: 10px;
   text-align: center;
 }
 
 .dsh-invest-viben-state-title {
   color: var(--viben-text);
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.dsh-invest-viben-state .dsh-invest-viben-button {
+  margin-top: 10px;
 }
 
 .dsh-invest-viben-state-hint {
@@ -229,7 +236,7 @@ export const VIBEN_CSS = `
 .dsh-invest-viben-auth {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
   max-width: 340px;
   margin: 2px auto 0;
@@ -440,8 +447,21 @@ export const VIBEN_CSS = `
 .dsh-invest-viben-button.is-block {
   width: 100%;
   min-height: 34px;
-  margin-top: 2px;
+  margin-top: 0;
   font-size: 13px;
+}
+
+/*
+ * 提交键在弹窗的滚动区里吸底:小屏上表单会超过一屏,主操作不能跟着密码框
+ * 滚出视野。背景用弹窗自己的 surface,避免内容从按钮后面透出来。
+ */
+.dsh-invest-viben-auth-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  padding-top: 8px;
+  /* 不透明:半透明会让强度/条款从按钮后面透出来,像没对齐的残影。 */
+  background: var(--viben-surface);
 }
 
 .dsh-invest-viben-hint {
@@ -454,6 +474,74 @@ export const VIBEN_CSS = `
   color: var(--dsw-alias-state-error-primary, #f6465d);
   font-size: 12px;
   overflow-wrap: anywhere;
+}
+
+.dsh-invest-viben-skeleton-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dsh-invest-viben-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dsh-invest-viben-skeleton-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dsh-invest-viben-skeleton-avatar {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--viben-text) 10%, transparent);
+}
+
+.dsh-invest-viben-skeleton-line {
+  height: 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--viben-text) 8%, transparent);
+}
+
+.dsh-invest-viben-skeleton-line.is-name {
+  width: 34%;
+}
+
+.dsh-invest-viben-skeleton-line.is-body {
+  width: 100%;
+}
+
+.dsh-invest-viben-skeleton-line.is-body.is-short {
+  width: 68%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dsh-invest-viben-skeleton-avatar,
+  .dsh-invest-viben-skeleton-line {
+    animation: dsh-invest-viben-pulse 1.4s ease-in-out infinite;
+  }
+}
+
+@keyframes dsh-invest-viben-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+
+.dsh-invest-viben-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .dsh-invest-viben-hot-list {

@@ -58,7 +58,6 @@ export const DICT_ZH = {
   'feed.open': '查看原文',
   'feed.stats': '{likes} 赞 · {comments} 评论',
   'feed.loginRequired': '登录后查看关注',
-  'feed.loginRequiredHint': '点首页左上角的头像登录 Viben。',
 
   'hot.loading': '正在读取热榜…',
   'hot.empty': '热榜还没有数据',

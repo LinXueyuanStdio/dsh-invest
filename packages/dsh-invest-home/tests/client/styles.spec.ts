@@ -65,8 +65,12 @@ describe('样式表', () => {
     expect(HOME_CSS).not.toContain('`');
   });
 
-  it('隐藏的面板真的不占位,tab 选中态有下划线', () => {
-    expect(HOME_CSS).toMatch(/\.dsh-invest-home-panel\[hidden\]\s*\{[^}]*display:\s*none/);
+  it('滑动时是一条可预览相邻页的 track,tab 选中态有下划线', () => {
+    expect(HOME_CSS).toMatch(/\.dsh-invest-home-pager-viewport\s*\{[^}]*overflow:\s*hidden/);
+    expect(HOME_CSS).toMatch(/\.dsh-invest-home-pager\s*\{[^}]*display:\s*flex/);
+    expect(HOME_CSS).toMatch(/\.dsh-invest-home-panel\s*\{[^}]*flex:\s*0 0 100%/);
+    expect(HOME_CSS).toContain('var(--home-pager-index');
+    expect(HOME_CSS).not.toContain('.dsh-invest-home-panel[hidden]');
     expect(HOME_CSS).toMatch(/\.dsh-invest-home-tab\[aria-selected='true'\]::after/);
   });
 });

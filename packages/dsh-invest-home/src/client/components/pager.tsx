@@ -14,8 +14,11 @@
 
 import {
   createElement,
+  useCallback,
+  useLayoutEffect,
   useRef,
   useState,
+  type CSSProperties,
   type PointerEvent as ReactPointerEvent,
   type ReactElement,
   type ReactNode,
@@ -78,19 +81,14 @@ export interface PagerProps {
  * @returns 包裹当前页的容器。
  */
 export function Pager(props: PagerProps): ReactElement {
-  const ref = useRef<HTMLDivElement | null>(null);
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
   const gesture = useRef<Gesture | null>(null);
   const [dragging, setDragging] = useState(false);
 
-  /** 清掉拖动遗留的样式(不碰 index —— 翻页由上层决定)。 */
-  const reset = (): void => {
-    const node = ref.current;
-    if (node !== null) {
-      node.style.transform = '';
-      node.style.transition = '';
-    }
-    if (gesture.current !== null) gesture.current = null;
-    setDragging(false);
+  /** 写入拖动位移;0 就是回落。CSS 变量与 index 共同组成 transform。 */
+  const setDrag = (px: number): void => {
+    trackRef.current?.style.setProperty('--home-pager-drag', px === 0 ? '0px' : `${px.toFixed(1)}px`);
   };
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
@@ -133,11 +131,7 @@ export function Pager(props: PagerProps): ReactElement {
     const atStart = props.index <= 0 && dx > 0;
     const atEnd = props.index >= props.count - 1 && dx < 0;
     const shift = atStart || atEnd ? dx * EDGE_RESISTANCE : dx;
-    const node = ref.current;
-    if (node !== null) {
-      node.style.transition = 'none';
-      node.style.transform = `translate3d(${shift.toFixed(1)}px, 0, 0)`;
-    }
+    setDrag(shift);
   };
 
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>): void => {
@@ -148,17 +142,54 @@ export function Pager(props: PagerProps): ReactElement {
     const velocity = current.velocity;
     reset();
     if (!horizontal) return;
-    const width = ref.current?.getBoundingClientRect().width ?? 0;
+    const width = viewportRef.current?.getBoundingClientRect().width ?? 0;
     const direction = decideSwipe(dx, width, velocity);
     // 端点没有下一页:往端点外甩一下不该切到不存在的页(手感与原生分页一致)。
     const next = props.index + direction;
     if (direction !== 0 && next >= 0 && next <= props.count - 1) props.onShift(direction);
   };
 
+  /*
+   * 视口高度 = 当前页的高度。所有面板都在同一条 track 上(滑动时才能看见相邻页),
+   * 但 track 的高度是最高那一页;不裁的话短页(热榜)下面会留一大块空白。
+   */
+  const measure = useCallback((): void => {
+    const track = trackRef.current;
+    const viewport = viewportRef.current;
+    if (track === null || viewport === null) return;
+    const child = track.children[props.index] as HTMLElement | undefined;
+    if (child === undefined) return;
+    const height = child.getBoundingClientRect().height;
+    if (height > 0) viewport.style.height = `${height}px`;
+  }, [props.index]);
+
+  useLayoutEffect(() => {
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const child = trackRef.current?.children[props.index] as HTMLElement | undefined;
+    if (child === undefined) return undefined;
+    const observer = new ResizeObserver(() => { measure(); });
+    observer.observe(child);
+    return () => { observer.disconnect(); };
+  }, [measure, props.count]);
+
+  const reset = (): void => {
+    setDrag(0);
+    if (gesture.current !== null) gesture.current = null;
+    setDragging(false);
+  };
+
+  const trackStyle = {
+    '--home-pager-index': String(props.index),
+  } as CSSProperties;
+
+  /*
+   * 手势挂在**视口**而不是 track 上:track 自己带 transform,指针捕获挂在被变换的
+   * 元素上在浏览器里不可靠;视口不位移,捕获与坐标都以它为准。
+   */
   return createElement('div', {
-    ref,
-    className: 'dsh-invest-home-pager',
-    'data-dragging': dragging ? 'true' : 'false',
+    ref: viewportRef,
+    className: 'dsh-invest-home-pager-viewport',
     onPointerDown,
     onPointerMove,
     onPointerUp,
@@ -170,5 +201,10 @@ export function Pager(props: PagerProps): ReactElement {
         if (!captured) reset();
       }
     },
-  }, props.children);
+  }, createElement('div', {
+    ref: trackRef,
+    className: 'dsh-invest-home-pager',
+    style: trackStyle,
+    'data-dragging': dragging ? 'true' : 'false',
+  }, props.children));
 }

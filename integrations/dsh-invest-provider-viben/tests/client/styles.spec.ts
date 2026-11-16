@@ -18,6 +18,8 @@ describe('样式表', () => {
       for (const selector of selectorText.split(',')) {
         const one = selector.trim();
         if (one === '' || one.startsWith('@') || one.startsWith('from') || one.startsWith('to')) continue;
+        // keyframes 的 0% / 50% / 100%(不是类选择器)。
+        if (/^\d+%$/.test(one)) continue;
         if (!one.startsWith('.dsh-invest-viben-')) errors.push(one);
       }
     }

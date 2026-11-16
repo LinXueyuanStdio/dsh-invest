@@ -28,12 +28,12 @@ export const DICT_ZH = {
   'search.open': '搜索',
   'search.placeholder': '搜索当前标签',
   'search.clear': '清除搜索',
-  'search.hint': '输入即过滤当前标签;切换标签会保留搜索词。',
+  'search.cancel': '取消',
 
   'messages.open': '消息',
   'messages.title': '消息',
   'messages.empty': '没有新的消息',
-  'messages.emptyHint': '消息来源由下游插件提供,目前还没有接入。',
+  'messages.close': '关闭消息',
 
   'tabs.label': '首页内容标签',
   'tabs.empty': '还没有内容来源',

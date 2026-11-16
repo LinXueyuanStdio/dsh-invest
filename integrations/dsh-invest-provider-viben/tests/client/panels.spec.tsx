@@ -102,6 +102,8 @@ describe('动态流面板', () => {
     });
     const view = render(makeFeedPanel({ api, kind: 'latest', localeSource: createLocaleSource() }));
     expect(view.text()).toContain(DICT_EN['feed.loading']);
+    // 加载态保持行的几何(骨架),不是一行裸文本。
+    expect(view.queryAll('.dsh-invest-viben-skeleton')).toHaveLength(3);
     await flush(() => { release?.(feedPage([item('m1', 'hello viben')])); });
     await settle();
     expect(view.text()).toContain('hello viben');
@@ -133,13 +135,18 @@ describe('动态流面板', () => {
     expect(view.text()).toContain(DICT_EN['feed.searchEmpty']);
   });
 
-  it('关注流未登录时指回首页头像,不给通用错误', async () => {
+  it('关注流未登录时给登录按钮,不给通用错误', async () => {
     const api = fakeApi({ feed: async () => ({ ok: false, code: 'login-required', status: 401 }) });
-    const view = render(makeFeedPanel({ api, kind: 'following', localeSource: createLocaleSource() }));
+    const onSignIn = vi.fn();
+    const view = render(makeFeedPanel({ api, kind: 'following', localeSource: createLocaleSource() }), { onSignIn });
     await settle();
     expect(view.text()).toContain(DICT_EN['feed.loginRequired']);
-    expect(view.text()).toContain(DICT_EN['feed.loginRequiredHint']);
     expect(view.text()).not.toContain(DICT_EN['feed.error']);
+    const signIn = [...view.queryAll('.dsh-invest-viben-button')]
+      .find((node) => node.textContent?.includes(DICT_EN['auth.signIn']));
+    expect(signIn).toBeDefined();
+    await flush(() => { (signIn as HTMLElement).click(); });
+    expect(onSignIn).toHaveBeenCalledTimes(1);
   });
 
   it('读取失败给可重试的错误,重试后恢复', async () => {

@@ -60,7 +60,6 @@ export const DICT_EN = {
   'feed.open': 'Open original',
   'feed.stats': '{likes} likes · {comments} comments',
   'feed.loginRequired': 'Sign in to see Following',
-  'feed.loginRequiredHint': 'Use the avatar in the top-left corner to sign in to Viben.',
 
   'hot.loading': 'Loading trending…',
   'hot.empty': 'No trending data yet',
