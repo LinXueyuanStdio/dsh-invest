@@ -21,7 +21,6 @@ import type { WatchlistItem, WatchlistQuote } from 'dsh-invest/client/service';
 import type { GridColumnOptions } from './grid-vendor.ts';
 import { columnKind, isBuiltInColumnId, type ResolvedColumn } from './columns.ts';
 import type { Translate } from './i18n.ts';
-import { CRYPTO_ICON_DATA_URI } from './crypto-icons.ts';
 import {
   displayNameOf,
   quoteStatusKey,
@@ -444,7 +443,7 @@ export const COLUMN_MIN_WIDTHS: Readonly<Record<string, number>> = {
    * 需要约 92、`-1,234.56` 约 84、`INTRADAY` 表头约 88、`BINANCE · 1000PEPEUSDT`
    * 约 152。
    */
-  name: 148,
+  name: 80,
   price: 92,
   amount: 92,
   pct: 72,
@@ -479,26 +478,6 @@ function shortTickerOf(code: string): string {
   return code;
 }
 
-/** 资产图标的字形(没有品牌资源时的可读替代)。 */
-function assetGlyphOf(symbol: string): string {
-  const known: Record<string, string> = {
-    BTC: '₿', ETH: 'Ξ', SOL: '◎', BNB: '◆', XRP: '✕', DOGE: 'Ð', ADA: '₳', AVAX: 'A',
-  };
-  return known[symbol] ?? symbol.slice(0, 1).toUpperCase();
-}
-
-/** 用 ` · ` 拼第二行;空段与重复段都丢掉(同一串不写两遍)。 */
-function joinParts(parts: readonly string[]): string {
-  const seen = new Set<string>();
-  const kept: string[] = [];
-  for (const part of parts) {
-    const text = part.trim();
-    if (text === '' || seen.has(text)) continue;
-    seen.add(text);
-    kept.push(text);
-  }
-  return kept.join(' · ');
-}
 
 /**
  * 数值列的单元格文本。
@@ -588,7 +567,7 @@ function gridColumnOf(
         formatter(this: { value: unknown }) {
           // 名称/代码/市场/状态用 NUL 拼在一个单元格里:Grid 会为**每个**数据列自动
           // 生成列,额外的 `__code`/`__market` 列会变成第 10、11 列。
-          const [name = '', code = '', market = '', status = '', venues = ''] = String(this.value ?? '').split('\u0000');
+          const [name = '', code = '', , status = ''] = String(this.value ?? '').split('\u0000');
           const full = code !== '' ? code : name;
           const symbol = shortTickerOf(full);
           /*
@@ -606,30 +585,12 @@ function gridColumnOf(
            */
           const named = presentation.fullNames && name !== '' && name !== full && name !== symbol;
           const primary = named ? name : symbol;
-          const venueCount = Number(venues);
-          const merged = venues !== '' && Number.isFinite(venueCount) && venueCount > 1
-            ? t('rowMode.venues', { n: venueCount })
-            : '';
-          const second = joinParts([full === primary ? '' : full, market, merged]);
-          const statusWord = status === '' ? '' : t(quoteStatusKey(status as QuoteStatus));
-          /*
-           * 实时行不再点绿点:状态列已经写着「实时」,每行一个绿点只是噪音。
-           * 延迟/过期/模拟仍然点,让状态列被裁掉时也看得见。
-           */
-          const dot = statusWord === '' || status === 'live'
-            ? ''
-            : `<span class="dsh-invest-watchlist-row-status is-${escapeHtml(status)}" role="img"`
-              + ` aria-label="${escapeHtml(statusWord)}" title="${escapeHtml(statusWord)}"></span>`;
-          const glyph = escapeHtml(assetGlyphOf(symbol));
-          const logo = CRYPTO_ICON_DATA_URI[symbol.toUpperCase()];
-          const mark = logo === undefined
-            ? `<span class="dsh-invest-watchlist-asset-icon asset-${escapeHtml(symbol.toLowerCase())}" aria-hidden="true">${glyph}</span>`
-            : `<span class="dsh-invest-watchlist-asset-icon is-logo" aria-hidden="true" style="background-image:url('${logo}')"></span>`;
+          // 行里不再画 icon/provider:第二行只保留完整代码(名称是简称时)。
+          const second = full === primary ? '' : full;
           const title = !named && name !== '' && name !== full ? ` title="${escapeHtml(name)}"` : '';
           return `<div class="dsh-invest-watchlist-symbol"${title}>`
-            + mark
             + `<span class="dsh-invest-watchlist-symbol-text">`
-            + `<span class="dsh-invest-watchlist-name">${dot}${escapeHtml(primary)}</span>`
+            + `<span class="dsh-invest-watchlist-name">${escapeHtml(primary)}</span>`
             + (second === ''
               ? ''
               : `<span class="dsh-invest-watchlist-code">${escapeHtml(second)}</span>`)
@@ -729,6 +690,7 @@ function maxPctMagnitude(rows: readonly GridRow[], quotes: ReadonlyMap<string, W
  * @param presentation - 呈现选项(命名/配色);缺省是引入这一层之前的画法。
  * @returns 数据与 Grid 列。
  */
+
 export function buildGridPayload(
   rows: readonly GridRow[],
   quotes: ReadonlyMap<string, WatchlistQuote>,

@@ -66,6 +66,22 @@ describe('v2 正常形状', () => {
     expect(parsed.doc.schemaVersion).toBe(2);
   });
 
+  it('分组描述与日浏览计数原样保留(管理页数据)', () => {
+    const parsed = parseWatchlist(v2({
+      groups: [{
+        id: 'g1', name: '核心', parentId: null, order: 0,
+        description: '核心持仓', views: { '2026-11-16': 2, '2026-11-15': 1 },
+      }],
+      items: [],
+    }));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.doc.groups[0]).toMatchObject({
+      description: '核心持仓',
+      views: { '2026-11-16': 2, '2026-11-15': 1 },
+    });
+  });
+
   it('未知列 id 保留,重复列 id 只保留第一条,宽度夹到 40–600', () => {
     const parsed = parseWatchlist(v2({
       view: {

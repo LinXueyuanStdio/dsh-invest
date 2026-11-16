@@ -15,10 +15,10 @@ test.describe('US-11 动态分组入口', () => {
     await openWatchlist(page);
   });
 
-  test('分组下拉有新建入口；弹窗显示宿主模型与真实候选池', async ({ page }, testInfo) => {
+  test('分组 tablist 的 + 菜单有新建入口；弹窗显示宿主模型与真实候选池', async ({ page }, testInfo) => {
     const surface = page.getByTestId('watchlist-surface').last();
-    await surface.getByTestId('group-select').click();
-    const entry = page.getByTestId('group-dynamic-new');
+    await surface.getByTestId('group-create').click();
+    const entry = page.getByTestId('group-create-dynamic');
     await expect(entry).toBeVisible();
     await expect(entry).toContainText(/动态|dynamic/i);
     await entry.click();

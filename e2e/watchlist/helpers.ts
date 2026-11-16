@@ -182,3 +182,49 @@ export async function restorePreferences(page: Page): Promise<void> {
     // 恢复失败不应盖住真正的断言错误。
   }
 }
+
+/**
+ * 直接写一份自选文档（绕开目录/添加弹窗）。
+ *
+ * 只用于验证「表格/分组」界面：行情与列表都靠这份 membership，不依赖 catalog。
+ * 必须在页面已经加载之后调用（页面里的 fetch 才带得上宿主的 token/工作区）。
+ */
+export async function seedWatchlist(
+  page: Page,
+  seed: { groups: unknown[]; items: unknown[] },
+): Promise<void> {
+  const workspace = process.env.DSH_E2E_WORKSPACE ?? '';
+  await page.evaluate(async ({ groups, items, workspace }) => {
+    const headers: Record<string, string> = {
+      'content-type': 'application/json',
+      ...(workspace === '' ? {} : { 'x-dsh-invest-workspace': workspace }),
+    };
+    const read = await fetch('/dsh-invest/watchlist', { headers });
+    const payload = await read.json() as {
+      revision?: number;
+      document?: Record<string, unknown>;
+    };
+    const baseRevision = typeof payload.revision === 'number'
+      ? payload.revision
+      : (payload.document?.['revision'] as number | undefined) ?? 0;
+    const document = {
+      schemaVersion: 2,
+      createdAt: 1,
+      updatedAt: Date.now(),
+      labels: {},
+      view: { sort: { key: 'order', dir: 'asc' }, columns: [] },
+      ...payload.document,
+      revision: baseRevision,
+      groups,
+      items,
+    };
+    const response = await fetch('/dsh-invest/watchlist', {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ document, baseRevision }),
+    });
+    if (!response.ok) {
+      throw new Error(`seed watchlist failed: ${response.status} ${await response.text()}`);
+    }
+  }, { groups: seed.groups, items: seed.items, workspace });
+}

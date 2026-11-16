@@ -133,6 +133,15 @@ export interface WatchlistGroup {
   readonly order: number;
   /** 可选颜色 token。 */
   readonly color?: WatchlistGroupColor;
+  /** 一句话描述(管理页展示,最多 60 词)。 */
+  readonly description?: string;
+  /**
+   * 日级浏览计数:`YYYY-MM-DD` → 当天被选中的次数。
+   *
+   * 由宿主持久化(客户端通过 patch 写回),不是 localStorage;管理页按
+   * `Object.keys(views).length` 算「浏览天数」。
+   */
+  readonly views?: Readonly<Record<string, number>>;
   /** 动态分组定义;普通分组没有。 */
   readonly dynamic?: WatchlistDynamicGroup;
 }

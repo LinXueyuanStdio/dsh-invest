@@ -1,7 +1,7 @@
 /**
  * 用户故事 5：窄屏、深色、中英文都还能用。
  *
- * 行为轨迹：加两只 → 把窗口缩到 1024（侧栏变窄）→ 看到分组下拉和走势列
+ * 行为轨迹：加两只 → 把窗口缩到 1024（侧栏变窄）→ 看到分组 tablist 和走势列
  * → 切深色 → 切中文 → 切回英文/浅色。
  *
  * 干净 DSH profile 的默认界面是英文，所以故事从英文开始，同时验证中文切换。
@@ -29,7 +29,7 @@ test.describe('US-5 窄屏、主题与语言', () => {
 
     try {
       await page.setViewportSize({ width: 1024, height: 900 });
-      await expect(surface(page).getByTestId('group-select')).toBeVisible();
+      await expect(surface(page).getByTestId('group-tabs')).toBeVisible();
       await expect(page.locator('thead')).toContainText(/走势|Trend/);
       await expect(page.locator('thead')).toContainText('Name / Code');
       await expect(page.locator('thead')).toContainText('Trend');

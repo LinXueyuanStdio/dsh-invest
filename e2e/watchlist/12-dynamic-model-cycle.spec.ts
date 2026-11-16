@@ -41,8 +41,7 @@ function readDoc(): Doc {
 
 async function chooseDynamic(page: import('@playwright/test').Page, groupId: string): Promise<void> {
   const panel = surface(page);
-  await panel.getByTestId('group-select').click();
-  const item = page.locator(`[data-group-id="${groupId}"]`);
+  const item = panel.locator(`[data-group-id="${groupId}"]`);
   await expect(item).toBeVisible();
   await item.click();
   await expect(panel.getByTestId('dynamic-bar')).toBeVisible();
@@ -57,8 +56,8 @@ test.describe('US-12 动态分组模型与周期更新', () => {
     const panel = surface(page);
 
     // 1. 用真实宿主模型创建动态分组。
-    await panel.getByTestId('group-select').click();
-    await page.getByTestId('group-dynamic-new').click();
+    await panel.getByTestId('group-create').click();
+    await page.getByTestId('group-create-dynamic').click();
     const dialog = page.getByTestId('dynamic-dialog');
     await expect(dialog).toBeVisible();
 

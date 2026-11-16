@@ -451,11 +451,7 @@ async function choose(element: Element, value: string): Promise<void> {
 
 /** 打开分组下拉并选一个分组。 */
 async function chooseGroup(view: ReturnType<typeof mount>, groupId: string): Promise<void> {
-  let item = view.query(`[data-group-id="${groupId}"]`);
-  if (item === null) {
-    await click(part(view, 'group-select'));
-    item = view.query(`[data-group-id="${groupId}"]`);
-  }
+  const item = view.query(`[data-group-id="${groupId}"]`);
   if (item === null) throw new Error(`group ${groupId} not found`);
   await click(item);
 }
@@ -476,7 +472,7 @@ function part(view: ReturnType<typeof mount>, testId: string): HTMLElement | und
  * `search` 是图标 + 输入框两个兄弟节点(没有包裹元素),所以取输入框当锚点。
  */
 const HOTBAR_SELECTOR: Readonly<Record<HotbarKey, string>> = {
-  group: '[data-testid="group-select"]',
+  group: '[data-testid="group-tabs"]',
   search: 'input[type="search"]',
   filter: '[data-testid="filter-button"]',
   rowmode: '.is-rowmode-anchor',
@@ -491,6 +487,7 @@ const HOTBAR_SELECTOR: Readonly<Record<HotbarKey, string>> = {
  * @returns 节点,或 null。
  */
 function hotbarPart(view: ReturnType<typeof mount>, key: HotbarKey): Element | null {
+  if (key === 'group') return part(view, 'group-tabs') ?? null;
   return part(view, 'watchlist-toolbar')?.querySelector(HOTBAR_SELECTOR[key]) ?? null;
 }
 
@@ -691,19 +688,17 @@ describe('数据态', () => {
 });
 
 describe('顶栏', () => {
-  it('只有一行控制件:搜索 / 分组下拉 / 刷新 / 列 / 更多;低频动作不在工具栏里', async () => {
+  it('两行控制件:分组 tablist + 搜索/筛选/列/更多工具栏;低频动作不在工具栏里', async () => {
     makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     const toolbar = part(view, 'watchlist-toolbar');
     expect(toolbar).not.toBeUndefined();
     expect(toolbar?.querySelector('input[type="search"]')).not.toBeNull();
-    expect(part(view, 'group-select')).not.toBeUndefined();
+    expect(part(view, 'group-tabs')).not.toBeUndefined();
     // 工具栏里的按钮只剩图标件:导入/导出/重置/在工作台打开 都收进了「更多」。
-    // 六个可重排的键按 hotbarOrder 画;+ 与设置紧挨在「更多」左边。
     const labels = [...(toolbar?.querySelectorAll('button') ?? [])].map((one) => one.getAttribute('aria-label'));
     expect(labels).toEqual([
-      DICT_EN['surface.groups'],
       DICT_EN['filter.title'],
       DICT_EN['rowMode.title'],
       DICT_EN['chrome.columns'],
@@ -728,8 +723,7 @@ describe('顶栏', () => {
     });
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
-    await click(part(view, 'group-select'));
-    expect(view.queryAll('[role="menuitemradio"]').map((one) => one.textContent))
+    expect(view.queryAll('[data-testid="group-tabs"] [role="tab"]').map((one) => one.textContent))
       .toEqual([
         `${DICT_EN['group.all']}2`,
         `核心1`,
@@ -749,11 +743,10 @@ describe('顶栏', () => {
     });
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
-    await click(part(view, 'group-select'));
-    const rows = view.queryAll('[role="menuitemradio"]');
+    const rows = view.queryAll('[data-testid="group-tabs"] [role="tab"]');
     expect(rows).toHaveLength(1);
     expect(rows[0]?.textContent).toContain('核心');
-    expect(rows[0]?.getAttribute('aria-checked')).toBe('true');
+    expect(rows[0]?.getAttribute('aria-selected')).toBe('true');
     expect(view.text()).not.toContain(DICT_EN['group.all']);
     view.unmount();
   });
@@ -1520,7 +1513,7 @@ describe('导入 TradingView 列表', () => {
     const retry = document.querySelector('[data-testid="settings-import-retry"]') as HTMLButtonElement;
     await flush(async () => { retry.click(); await Promise.resolve(); });
     await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
-    const puts = fake.calls.filter((call) => call.method === 'PUT');
+    const puts = fake.calls.filter((call) => call.method === 'PUT' && JSON.stringify(call.body).includes('"kind":"add"'));
     expect(puts).toHaveLength(1);
     expect(puts[0]?.body).toMatchObject({
       ops: [{ kind: 'add', items: [{ instrumentId: 'binance:BTCUSDT', groupId: 'g1' }] }],
@@ -1583,7 +1576,7 @@ describe('导入 TradingView 列表', () => {
     await flush(async () => { await Promise.resolve(); });
     await chooseGroup(view, 'g1');
     await importTradingView(view, 'BINANCE:BTCUSDT\nCOINBASE:ETH-USD\n');
-    const puts = fake.calls.filter((call) => call.method === 'PUT');
+    const puts = fake.calls.filter((call) => call.method === 'PUT' && JSON.stringify(call.body).includes('"kind":"add"'));
     // 父分组的表格把子分组的行也画出来,所以子分组里已有的不能再造一条 membership。
     expect(puts).toHaveLength(1);
     expect(puts[0]?.body).toMatchObject({
@@ -1601,7 +1594,7 @@ describe('导入 TradingView 列表', () => {
     await flush(async () => { await Promise.resolve(); });
     await chooseGroup(view, 'g2');
     await importTradingView(view, 'BINANCE:BTCUSDT\n');
-    const puts = fake.calls.filter((call) => call.method === 'PUT');
+    const puts = fake.calls.filter((call) => call.method === 'PUT' && JSON.stringify(call.body).includes('"kind":"add"'));
     expect(puts).toHaveLength(1);
     expect(puts[0]?.body).toMatchObject({
       ops: [{ kind: 'add', items: [{ instrumentId: 'binance:BTCUSDT', groupId: 'g2' }] }],
@@ -1618,7 +1611,7 @@ describe('导入 TradingView 列表', () => {
     await flush(async () => { await Promise.resolve(); });
     // 不选分组:activeGroup 仍是「全部」,目标由偏好决定。
     await importTradingView(view, 'BINANCE:BTCUSDT\n');
-    const puts = fake.calls.filter((call) => call.method === 'PUT');
+    const puts = fake.calls.filter((call) => call.method === 'PUT' && JSON.stringify(call.body).includes('"kind":"add"'));
     expect(puts).toHaveLength(1);
     expect(puts[0]?.body).toMatchObject({
       ops: [{ kind: 'add', items: [{ instrumentId: 'binance:BTCUSDT', groupId: 'g2' }] }],
@@ -1684,7 +1677,7 @@ describe('导入 TradingView 列表', () => {
       view,
       '\uFEFFBINANCE:BTCUSDT\r\nCOINBASE:ETH-USD\r\nFX:EURUSD\r\nNASDAQ:AAPL\r\n',
     );
-    const puts = fake.calls.filter((call) => call.method === 'PUT');
+    const puts = fake.calls.filter((call) => call.method === 'PUT' && JSON.stringify(call.body).includes('"kind":"add"'));
     expect(puts).toHaveLength(1);
     expect(puts[0]?.body).toMatchObject({
       ops: [{
@@ -2792,7 +2785,7 @@ describe('工具栏顺序与显隐', () => {
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
 
-    const order: HotbarKey[] = ['more', 'search', 'filter', 'rowmode', 'columns', 'group'];
+    const order: HotbarKey[] = ['more', 'search', 'filter', 'rowmode', 'columns'];
     const nodes = order.map((key) => hotbarPart(view, key));
     for (const node of nodes) expect(node).not.toBeNull();
     for (let index = 1; index < nodes.length; index += 1) {
@@ -2809,6 +2802,7 @@ describe('工具栏顺序与显隐', () => {
       expect(part(view, 'watchlist-toolbar')?.querySelectorAll(HOTBAR_SELECTOR[key]))
         .toHaveLength(1);
     }
+    expect(view.queryAll('[data-testid="group-tabs"]')).toHaveLength(1);
     view.unmount();
   });
 
@@ -3193,8 +3187,9 @@ describe('表格设置:工具栏顺序', () => {
 
     await click(document.querySelector('.dsh-invest-watchlist-settings-close'));
     // 关掉弹层后工具栏真的按新顺序画(不是只改了设置里的列表)。
-    const nodes = (['group', 'search', 'filter', 'columns', 'rowmode', 'more'] as HotbarKey[])
+    const nodes = (['search', 'filter', 'columns', 'rowmode', 'more'] as HotbarKey[])
       .map((key) => hotbarPart(view, key));
+    expect(view.queryAll('[data-testid="group-tabs"]')).toHaveLength(1);
     for (const node of nodes) expect(node).not.toBeNull();
     for (let index = 1; index < nodes.length; index += 1) {
       expect((nodes[index - 1] as Node).compareDocumentPosition(nodes[index] as Node)
@@ -3578,8 +3573,10 @@ describe('动态分组', () => {
     makeFetch(doc);
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
-    await click(part(view, 'group-select'));
-    expect(part(view, 'group-dynamic-new')?.textContent).toContain(DICT_EN['dynamic.new']);
+    await click(part(view, 'group-create'));
+    expect(part(view, 'group-create-dynamic')?.textContent).toContain(DICT_EN['group.createDynamic']);
+    await click(part(view, 'group-create-dynamic'));
+    await click(part(view, 'group-create'));
     await chooseGroup(view, 'g1');
     expect(part(view, 'dynamic-bar')).not.toBeUndefined();
     expect(view.text()).toContain(DICT_EN['dynamic.bar']);
@@ -3782,7 +3779,7 @@ describe('自选分组:首先打开', () => {
     await flush(async () => { await Promise.resolve(); });
 
     // 选中的是 g2:分组按钮显示它的名字,表格里只剩 g2 那一行。
-    expect(part(view, 'group-select')?.textContent).toContain('科技');
+    expect(view.query('[data-testid="group-tabs"] [role="tab"][aria-selected="true"]')?.textContent).toContain('科技');
     expect(part(view, 'rows')?.textContent).toBe('1');
     view.unmount();
   });
@@ -3793,7 +3790,7 @@ describe('自选分组:首先打开', () => {
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
 
-    expect(part(view, 'group-select')?.textContent).toContain(DICT_EN['group.all']);
+    expect(view.query('[data-testid="group-tabs"] [role="tab"][aria-selected="true"]')?.textContent).toContain(DICT_EN['group.all']);
     expect(part(view, 'rows')?.textContent).toBe('2');
     /*
      * 只回退,不写盘。偏好键是 origin 级共享的,而分组 id 只属于这一份文档:
@@ -4082,4 +4079,72 @@ describe('主从布局:自选 + 标的详情', () => {
     view.unmount();
     chrome.remove();
   });
+
+describe('自选分组 tablist 与管理', () => {
+  it('点分组 tab 记录当天的浏览计数并写回 hosts 文档', async () => {
+    const fake = makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'group-tab-g2'));
+    await flush(async () => { await Promise.resolve(); });
+    expect(part(view, 'group-tab-g2')?.getAttribute('aria-selected')).toBe('true');
+    const key = (() => {
+      const date = new Date();
+      return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    })();
+    const put = fake.calls.filter((call) => call.method === 'PUT')
+      .map((call) => JSON.stringify(call.body))
+      .find((body) => body.includes('"views"'));
+    expect(put).toBeDefined();
+    expect(put).toContain(key);
+    expect(put).toContain('"g2"');
+    view.unmount();
+  });
+
+  it('管理按钮打开分组管理:显示描述/动态标签/浏览天数,可按浏览天数排序', async () => {
+    const doc = baseDocument();
+    const fake = makeFetch({
+      ...doc,
+      groups: [
+        { ...doc.groups[0]!, description: '核心持仓', views: { '2024-01-01': 3, '2024-01-02': 1 } },
+        { ...doc.groups[1]!, dynamic: {
+          prompt: '成交额前 5', provider: 'deepseek-account', model: 'deepseek-flash',
+          sources: ['binance'], autoRefresh: false, intervalSec: 3600, lastStatus: 'ok' as const,
+        } },
+      ],
+    });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'group-manage'));
+    await flush(async () => { await Promise.resolve(); });
+    const manager = document.querySelector('[data-testid="group-manager"]');
+    expect(manager).not.toBeNull();
+    expect(manager?.textContent).toContain('核心持仓');
+    expect(manager?.textContent).toContain(DICT_EN['group.dynamicTag']);
+    expect(manager?.textContent).toContain(DICT_EN['group.views'].replace('{n}', '2'));
+
+    const auto = [...(manager?.querySelectorAll('button') ?? [])]
+      .find((one) => one.textContent?.includes(DICT_EN['group.sortAuto']));
+    await click(auto);
+    await flush(async () => { await Promise.resolve(); });
+    const put = fake.calls.filter((call) => call.method === 'PUT')
+      .map((call) => JSON.stringify(call.body))
+      .find((body) => body.includes('"order":0'));
+    expect(put).toBeDefined();
+    await click(document.querySelector('[data-testid="group-manager-close"]'));
+    expect(document.querySelector('[data-testid="group-manager"]')).toBeNull();
+    view.unmount();
+  });
+
+  it('创建分组菜单展开输入框', async () => {
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'group-create'));
+    expect(part(view, 'group-create-menu')).not.toBeUndefined();
+    await click(part(view, 'group-create-new'));
+    expect(part(view, 'group-draft-input')).not.toBeUndefined();
+    view.unmount();
+  });
+});
 });

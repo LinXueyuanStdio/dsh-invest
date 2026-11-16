@@ -176,6 +176,7 @@ import {
 } from '../table-prefs.ts';
 import { AddSymbolDialog } from './add-symbol-dialog.tsx';
 import { DynamicGroupDialog } from './dynamic-group-dialog.tsx';
+import { GroupManager } from './group-manager.tsx';
 import { createDynamicApi, inputFromDynamic } from '../dynamic.ts';
 import { loadDynamicCandidates } from '../candidates.ts';
 import { ContextMenu } from './context-menu.tsx';
@@ -602,7 +603,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
-  const [groupOpen, setGroupOpen] = useState(false);
+  const [managerOpen, setManagerOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const [filter, setFilter] = useState<ListFilter>(EMPTY_FILTER);
   /**
@@ -724,8 +726,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * body 上 —— 用键盘的人按 Esc 之后要能继续从「⋯」往下走。
    */
   const columnsButtonRef = useRef<HTMLButtonElement | null>(null);
-  const groupButtonRef = useRef<HTMLButtonElement | null>(null);
-  const groupPanelRef = useRef<HTMLDivElement | null>(null);
   const filterButtonRef = useRef<HTMLButtonElement | null>(null);
   const filterPanelRef = useRef<HTMLDivElement | null>(null);
   const columnsPanelRef = useRef<HTMLDivElement | null>(null);
@@ -748,11 +748,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     setMoreOpen(false);
     if (returnFocus) moreButtonRef.current?.focus();
   }, []);
-  const closeGroup = useCallback((returnFocus: boolean): void => {
-    setGroupOpen(false);
-    setGroupDraft(null);
-    if (returnFocus) groupButtonRef.current?.focus();
-  }, []);
   const closeFilter = useCallback((returnFocus: boolean): void => {
     setFilterOpen(false);
     if (returnFocus) focusBack(filterButtonRef.current);
@@ -767,9 +762,19 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    */
   useDismiss(columnsOpen, columnsPanelRef, compact ? moreButtonRef : columnsButtonRef, closeColumns);
   useDismiss(moreOpen, morePanelRef, moreButtonRef, closeMore);
-  useDismiss(groupOpen, groupPanelRef, groupButtonRef, closeGroup);
   useDismiss(filterOpen, filterPanelRef, compact ? moreButtonRef : filterButtonRef, closeFilter);
   useDismiss(rowModeOpen, rowModePanelRef, compact ? moreButtonRef : rowModeButtonRef, closeRowMode);
+  // 新建分组菜单点外面关闭:不抢焦点,也不关别的弹层。
+  useEffect(() => {
+    if (!createOpen) return;
+    const onPointer = (event: PointerEvent): void => {
+      const target = event.target;
+      if (target instanceof Element && target.closest('.dsh-invest-watchlist-group-tabs-end') !== null) return;
+      setCreateOpen(false);
+    };
+    globalThis.document.addEventListener('pointerdown', onPointer, true);
+    return () => { globalThis.document.removeEventListener('pointerdown', onPointer, true); };
+  }, [createOpen]);
 
   const api = useMemo(() => createWatchlistApi({
     fetcher: browserFetch,
@@ -858,6 +863,37 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     () => [...groups].sort(byOrderThenName),
     [groups],
   );
+  /** 本地日历日键。 */
+  const dayKeyOf = (at: number): string => {
+    const date = new Date(at);
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  };
+  /**
+   * 记录一次分组浏览:今日计数 +1,写回文档(groups)。
+   *
+   * 写的是自选 JSON(宿主文件),不是 localStorage;按 day 累加,管理页用
+   * `Object.keys(views).length` 算浏览天数。
+   */
+  const recordGroupView = useCallback((id: string): void => {
+    if (id === GROUP_ALL || document === undefined) return;
+    const group = document.groups.find((one) => one.id === id);
+    if (group === undefined) return;
+    const day = dayKeyOf(Date.now());
+    const views = { ...(group.views ?? {}), [day]: (group.views?.[day] ?? 0) + 1 };
+    void store.patch({
+      groups: document.groups.map((one) => (one.id === id ? { ...one, views } : one)),
+    });
+  }, [document, store]);
+  const chooseGroup = useCallback((id: string): void => {
+    setGroupId(id);
+    recordGroupView(id);
+  }, [recordGroupView]);
+  // 分组被删/导入覆盖后,选中的 id 不能永远指着一个不存在的组。
+  useEffect(() => {
+    if (groupId === GROUP_ALL || document === undefined) return;
+    if (!document.groups.some((group) => group.id === groupId)) setGroupId(GROUP_ALL);
+  }, [document, groupId]);
+
   /**
    * 「首先打开」只应用一次。
    *
@@ -876,8 +912,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     openGroupApplied.current = true;
     // 现读 store 而不是闭包里的那一位:设置面板可能在这份文档到达之前就改过它。
     const wanted = getTablePrefsSnapshot().openGroupId;
-    if (wanted !== '' && document.groups.some((group) => group.id === wanted)) setGroupId(wanted);
-  }, [document]);
+    if (wanted !== '' && document.groups.some((group) => group.id === wanted)) chooseGroup(wanted);
+  }, [document, chooseGroup]);
   /**
    * 分组排序:以**当前文档**为权威重排,`order` = 下标,只把 `groups` 走
    * `store.patch` 写回。items 与其它字段不随这次写发出 —— 另一个窗口同时改的
@@ -2094,102 +2130,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         onChange: (event: { target: { value: string } }) => setQ(event.target.value),
       }),
     ),
-    group: createElement('div', {
-      key: 'group',
-      className: 'dsh-invest-watchlist-toolbar-anchor is-group-anchor',
-      'data-hotbar-key': 'group',
-    },
-      createElement('button', {
-        type: 'button',
-        ref: groupButtonRef,
-        className: `dsh-invest-watchlist-group-button${groupOpen ? ' is-open' : ''}`,
-        'data-testid': 'group-select',
-        'aria-label': t('surface.groups'),
-        'aria-expanded': groupOpen,
-        onClick: () => {
-          setGroupOpen((open) => !open);
-          setColumnsOpen(false);
-          setMoreOpen(false);
-        },
-      },
-      createElement('span', { className: 'dsh-invest-watchlist-group-label' }, activeGroup === GROUP_ALL
-        ? t('group.all')
-        : (groups.find((group) => group.id === activeGroup)?.name ?? activeGroup)),
-      createElement('span', { className: 'dsh-invest-watchlist-group-count' }, String(viewItems.length)),
-      createElement(ChevronDown, {
-        className: 'dsh-invest-watchlist-group-chevron',
-        size: 12,
-        strokeWidth: 1.8,
-        'aria-hidden': 'true',
-      })),
-      groupOpen
-        ? createElement('div', {
-          ref: groupPanelRef,
-          className: 'dsh-invest-watchlist-group-menu',
-          role: 'menu',
-          'aria-label': t('surface.groups'),
-        },
-        groups.length !== 1
-          ? createElement('button', {
-            type: 'button',
-            role: 'menuitemradio',
-            'data-group-id': GROUP_ALL,
-            'aria-checked': activeGroup === GROUP_ALL,
-            className: `dsh-invest-watchlist-group-menu-item${activeGroup === GROUP_ALL ? ' is-active' : ''}`,
-            onClick: () => { setGroupId(GROUP_ALL); closeGroup(false); },
-          }, createElement('span', null, t('group.all')),
-          createElement('span', null, String(document?.items.length ?? 0)))
-          : null,
-        ...groupOptions(groups).map((option) => createElement('button', {
-          key: option.id,
-          type: 'button',
-          role: 'menuitemradio',
-          'data-group-id': option.id,
-          'aria-checked': activeGroup === option.id,
-          className: `dsh-invest-watchlist-group-menu-item${activeGroup === option.id ? ' is-active' : ''}${option.dynamic ? ' is-dynamic' : ''}`,
-          onClick: () => { setGroupId(option.id); closeGroup(false); },
-        }, createElement('span', null, option.label),
-        createElement('span', null, String(document?.items.filter((item) => item.groupId === option.id).length ?? 0)))),
-        createElement('div', { className: 'dsh-invest-watchlist-group-separator', role: 'separator' }),
-        createElement('button', {
-          type: 'button',
-          role: 'menuitem',
-          className: 'dsh-invest-watchlist-group-menu-item is-action',
-          'data-testid': 'group-dynamic-new',
-          onClick: () => { closeGroup(false); setDynamicEditing(false); setDynamicOpen(true); },
-        }, `+ ${t('dynamic.new')}`),
-        groupDraft === null
-          ? createElement('button', {
-            type: 'button',
-            role: 'menuitem',
-            className: 'dsh-invest-watchlist-group-menu-item is-action',
-            onClick: () => setGroupDraft(''),
-          }, `+ ${t('group.new')}`)
-          : createElement('input', {
-            className: 'dsh-invest-watchlist-group-new',
-            autoFocus: true,
-            value: groupDraft,
-            placeholder: t('group.namePlaceholder'),
-            'aria-label': t('group.namePlaceholder'),
-            onChange: (event: { target: { value: string } }) => setGroupDraft(event.target.value),
-            onKeyDown: (event: { key: string }) => {
-              if (event.key === 'Escape') { setGroupDraft(null); return; }
-              if (event.key !== 'Enter') return;
-              const name = groupDraft.trim();
-              if (name === '') return;
-              void store.createGroup(name).then((id) => {
-                setGroupDraft(null);
-                closeGroup(false);
-                if (id !== undefined) setGroupId(id);
-              });
-            },
-          }),
-        createElement('button', {
-          type: 'button',
-          role: 'menuitem',
-          className: 'dsh-invest-watchlist-group-menu-item is-action',
-          onClick: () => { closeGroup(false); void importDocument(); },
-        }, t('group.import'))) : null),
+    group: createElement(Fragment, { key: 'group' }),
     filter: createElement('div', {
       key: 'filter',
       className: 'dsh-invest-watchlist-toolbar-anchor is-filter-anchor',
@@ -2207,7 +2148,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         'aria-expanded': filterOpen,
         onClick: () => {
           setFilterOpen((open) => !open);
-          setGroupOpen(false);
           setColumnsOpen(false);
           setMoreOpen(false);
         },
@@ -2391,7 +2331,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const collapsedKeys: readonly HotbarKey[] = compact ? ['filter', 'rowmode', 'columns'] : [];
   const toolbarItems: ReactNode[] = hotbarOrder.flatMap((key) => (key === 'more'
     ? [batchAddButton, settingsButton, toolbarParts[key]]
-    : collapsedKeys.includes(key) ? [] : [toolbarParts[key]]));
+    : key === 'group' || collapsedKeys.includes(key) ? [] : [toolbarParts[key]]));
   if (!hotbarOrder.includes('more')) toolbarItems.push(batchAddButton, settingsButton);
   const toolbar = createElement('div', {
     className: 'dsh-invest-watchlist-toolbar',
@@ -2400,6 +2340,127 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     'data-testid': 'watchlist-toolbar',
   },
   ...toolbarItems);
+
+  /** 一个分组（含子组）的行数。 */
+  const groupCount = (id: string): number => {
+    const ids = viewGroupIds(groups, id);
+    return document?.items.filter((item) => ids.has(item.groupId)).length ?? 0;
+  };
+  const groupTabs = createElement('div', {
+    className: 'dsh-invest-watchlist-group-tabs',
+    'data-testid': 'group-tabs',
+  },
+  createElement('div', {
+    className: 'dsh-invest-watchlist-group-tabs-scroll',
+    role: 'tablist',
+    'aria-label': t('surface.groups'),
+  },
+  groups.length !== 1
+    ? createElement('button', {
+      type: 'button',
+      role: 'tab',
+      'aria-selected': activeGroup === GROUP_ALL,
+      className: `dsh-invest-watchlist-group-tab${activeGroup === GROUP_ALL ? ' is-active' : ''}`,
+      'data-testid': 'group-tab-all',
+      'data-group-id': GROUP_ALL,
+      onClick: () => chooseGroup(GROUP_ALL),
+    }, t('group.all'), createElement('span', { className: 'dsh-invest-watchlist-group-tab-count' }, String(document?.items.length ?? 0)))
+    : null,
+  ...groupOptions(orderedGroups).map((option) => createElement('button', {
+    key: option.id,
+    type: 'button',
+    role: 'tab',
+    'aria-selected': activeGroup === option.id,
+    className: `dsh-invest-watchlist-group-tab${activeGroup === option.id ? ' is-active' : ''}${option.dynamic ? ' is-dynamic' : ''}`,
+    'data-testid': `group-tab-${option.id}`,
+    'data-group-id': option.id,
+    onClick: () => chooseGroup(option.id),
+  }, option.label,
+  createElement('span', { className: 'dsh-invest-watchlist-group-tab-count' }, String(groupCount(option.id)))))),
+  createElement('div', { className: 'dsh-invest-watchlist-group-tabs-end' },
+    createElement('button', {
+      type: 'button',
+      className: 'dsh-invest-watchlist-icon-button',
+      'data-testid': 'group-manage',
+      'aria-label': t('group.manage'),
+      title: t('group.manage'),
+      onClick: () => { setManagerOpen(true); setCreateOpen(false); },
+    }, createElement(Settings2, { size: 15, strokeWidth: 1.8, 'aria-hidden': 'true' })),
+    createElement('button', {
+      type: 'button',
+      className: 'dsh-invest-watchlist-group-add',
+      'data-testid': 'group-create',
+      'aria-label': t('group.create'),
+      'aria-haspopup': 'menu',
+      'aria-expanded': createOpen,
+      title: t('group.create'),
+      onClick: () => setCreateOpen((open) => !open),
+    }, createElement(Plus, { size: 15, strokeWidth: 1.9, 'aria-hidden': 'true' }),
+    createElement(ChevronDown, { size: 11, strokeWidth: 1.8, 'aria-hidden': 'true' })),
+    createOpen
+      ? createElement('div', {
+        className: 'dsh-invest-watchlist-group-create-menu',
+        role: 'menu',
+        'data-testid': 'group-create-menu',
+      },
+      createElement('button', {
+        type: 'button',
+        role: 'menuitem',
+        'data-testid': 'group-create-new',
+        onClick: () => { setGroupDraft(''); setCreateOpen(false); },
+      }, createElement(Plus, { size: 13, 'aria-hidden': 'true' }), t('group.new')),
+      createElement('button', {
+        type: 'button',
+        role: 'menuitem',
+        'data-testid': 'group-create-dynamic',
+        onClick: () => { setCreateOpen(false); setDynamicEditing(false); setDynamicOpen(true); },
+      }, createElement(Plus, { size: 13, 'aria-hidden': 'true' }), t('group.createDynamic')),
+      createElement('button', {
+        type: 'button',
+        role: 'menuitem',
+        onClick: () => { setCreateOpen(false); void importDocument(); },
+      }, t('group.import'))) : null));
+  const groupDraftRow = groupDraft === null
+    ? null
+    : createElement('div', { className: 'dsh-invest-watchlist-group-draft' },
+      createElement('input', {
+        autoFocus: true,
+        value: groupDraft,
+        placeholder: t('group.namePlaceholder'),
+        'aria-label': t('group.namePlaceholder'),
+        'data-testid': 'group-draft-input',
+        onChange: (event: { target: { value: string } }) => setGroupDraft(event.target.value),
+        onKeyDown: (event: { key: string }) => {
+          if (event.key === 'Escape') { setGroupDraft(null); return; }
+          if (event.key !== 'Enter') return;
+          const name = groupDraft.trim();
+          if (name === '') return;
+          void store.createGroup(name).then((id) => {
+            setGroupDraft(null);
+            if (id !== undefined) chooseGroup(id);
+          });
+        },
+      }),
+      createElement('button', {
+        type: 'button',
+        className: 'dsh-invest-watchlist-manager-primary',
+        'data-testid': 'group-draft-create',
+        onClick: () => {
+          const name = groupDraft.trim();
+          if (name === '') return;
+          void store.createGroup(name).then((id) => {
+            setGroupDraft(null);
+            if (id !== undefined) chooseGroup(id);
+          });
+        },
+      }, t('group.create')),
+      createElement('button', {
+        type: 'button',
+        className: 'dsh-invest-watchlist-icon-button',
+        'aria-label': t('group.cancel'),
+        onClick: () => setGroupDraft(null),
+      }, createElement(ChevronDown, { size: 13, strokeWidth: 1.8, 'aria-hidden': 'true' })));
+  const head = createElement('div', { className: 'dsh-invest-watchlist-head' }, groupTabs, groupDraftRow, toolbar);
 
   /*
    * 根的呈现类(密度 / 涨跌配色 / 图标画法 / 工具栏显隐)。
@@ -2594,14 +2655,31 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     ? null
     : createPortal(createElement('div', {
       className: `dsh-invest-watchlist-root is-chrome${presentationClasses}${hotbarHideSuffix}`,
-    }, toolbar), props.chromeTarget),
+    }, head), props.chromeTarget),
   props.detailTarget === undefined || !symbolPanel
     ? null
     : createPortal(createElement('div', {
       className: `dsh-invest-watchlist-root is-detail-strip${presentationClasses}${candleClass}`,
     }, detailContent), props.detailTarget),
+  managerOpen
+    ? createElement(GroupManager, {
+      groups,
+      items: document?.items ?? [],
+      quotes: state.quotes,
+      t,
+      locale,
+      loadQuotes: async (ids: readonly string[]) => {
+        const result = await api.quotes(props.scope.kind === 'global' ? 'global' : 'workspace', ids);
+        return result.ok ? result.quotes : [];
+      },
+      onPatch: (patch) => { void store.patch(patch); },
+      onDeleted: (id: string) => { if (viewGroupIds(groups, id).has(groupId)) setGroupId(GROUP_ALL); },
+      onNotify: (message) => { notify(message); },
+      onClose: () => { setManagerOpen(false); },
+    })
+    : null,
   toastNode,
-  (props.chromeTarget === undefined ? toolbar : null),
+  (props.chromeTarget === undefined ? head : null),
   /*
    * 刷新中只说给读屏听:spinner 是 aria-hidden,按钮禁用也不播报。live region
    * 必须**先存在**再改文本才会被念出来,所以它一直挂着,空的时候没有视觉占位。
@@ -2745,14 +2823,14 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       onCreated: (id) => {
         setDynamicOpen(false);
         setDynamicEditing(false);
-        setGroupId(id);
+        chooseGroup(id);
         notify(t('dynamic.created'));
         void store.refresh();
       },
       onUpdated: (id) => {
         setDynamicOpen(false);
         setDynamicEditing(false);
-        setGroupId(id);
+        chooseGroup(id);
         notify(t('dynamic.updated'));
         void store.refresh();
       },
