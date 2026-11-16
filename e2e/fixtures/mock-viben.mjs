@@ -85,6 +85,14 @@ function signedIn(req) {
  * @returns {Promise<{ url: string, close(): Promise<void> }>} 地址与关闭函数。
  */
 export async function startMockViben(options = {}) {
+  /** 当前登录用户:登录/注册都会替换它;退出清掉。 */
+  let currentUser = {
+    id: 'u-mock',
+    username: 'demo',
+    userSlug: 'demo',
+    displayName: '兮尘',
+    avatarUrl: null,
+  };
   const server = createServer((req, res) => {
     void (async () => {
       const url = new URL(req.url ?? '/', 'http://mock-viben.local');
@@ -93,6 +101,13 @@ export async function startMockViben(options = {}) {
       if (url.pathname === '/api/auth/login' && method === 'POST') {
         const body = await readJson(req);
         if (body?.email === DEMO_EMAIL && body?.password === DEMO_PASSWORD) {
+          currentUser = {
+            id: 'u-mock',
+            username: 'demo',
+            userSlug: 'demo',
+            displayName: '兮尘',
+            avatarUrl: null,
+          };
           send(res, 200, { success: true }, {
             'set-cookie': 'session=mock-session; Path=/; HttpOnly; SameSite=Lax',
           });
@@ -102,22 +117,42 @@ export async function startMockViben(options = {}) {
         return;
       }
 
+      if (url.pathname === '/api/auth/register' && method === 'POST') {
+        const body = await readJson(req);
+        const username = typeof body?.username === 'string' ? body.username : '';
+        const password = typeof body?.password === 'string' ? body.password : '';
+        if (!/^[A-Za-z_][A-Za-z0-9_-]{2,29}$/.test(username) || password.length < 8) {
+          send(res, 400, { error: 'Invalid input', details: [] });
+          return;
+        }
+        if (username === 'taken') {
+          send(res, 400, { error: 'Email or username already taken' });
+          return;
+        }
+        currentUser = {
+          id: `u-${username}`,
+          username,
+          userSlug: username,
+          displayName: typeof body?.displayName === 'string' && body.displayName.trim() !== ''
+            ? body.displayName.trim()
+            : username,
+          avatarUrl: null,
+        };
+        send(res, 200, { success: true, userId: currentUser.id }, {
+          'set-cookie': 'session=mock-session; Path=/; HttpOnly; SameSite=Lax',
+        });
+        return;
+      }
+
       if (url.pathname === '/api/auth/logout' && method === 'POST') {
+        currentUser = undefined;
         send(res, 200, { success: true }, { 'set-cookie': 'session=; Path=/; Max-Age=0' });
         return;
       }
 
       if (url.pathname === '/api/auth/info' && method === 'GET') {
         if (!signedIn(req)) { send(res, 200, { user: undefined }); return; }
-        send(res, 200, {
-          user: {
-            id: 'u-mock',
-            username: 'demo',
-            userSlug: 'demo',
-            displayName: '兮尘',
-            avatarUrl: null,
-          },
-        });
+        send(res, 200, { user: currentUser ?? undefined });
         return;
       }
 

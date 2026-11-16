@@ -11,6 +11,13 @@
     CSS 变量（视差），滚动不触发重渲染。
 - tablist 席位 `dsh-invest-home.tabs`：下游插件注册 `{ id, order, label, component }`，
   首页自己渲染；条目形状见 `src/client/tab.ts` 的 `InvestHomeTabProps`。
-- 登录协议服务 `ctx.investHome`：下游插件注册 `getSnapshot / subscribe / LoginPanel /
-  signOut / refresh`，首页提供头像与账号面板外壳。
+- 登录协议服务 `ctx.investHome`：下游插件注册 `getSnapshot / subscribe / AuthPanel /
+  signOut / refresh`（AuthPanel 同时负责登录与注册），首页提供头像与账号面板外壳。
 - 空态：没有 tab / 没有登录方式 / 登录不可用都有明确文案与下一步。
+
+### Changed
+
+- **账号面板改成宿主 `Modal` 弹窗**：portal 到 `body`、遮罩、只关最上层的 Esc、焦点
+  归还都交给 `@deepseek-ai/dsh-client-ui-primitives`；首页只保留账号状态与认证面板
+  内容，不再手画一层固定定位的卡片。协议里的 `LoginPanel` 改名 `AuthPanel`（登录与
+  注册都由提供方渲染）。

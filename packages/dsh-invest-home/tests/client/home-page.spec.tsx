@@ -67,6 +67,23 @@ function Probe(props: InvestHomeTabProps) {
     `active=${String(props.active)};search=${props.search};locale=${props.locale ?? ''}`);
 }
 
+/** 账号弹窗(portal 到 document.body,不在页面容器里)。 */
+function dialog(): Element | null {
+  return document.querySelector('[role="dialog"]');
+}
+
+/** 弹窗里的文字。 */
+function dialogText(): string {
+  return dialog()?.textContent ?? '';
+}
+
+/** 点弹窗里的一个元素。 */
+async function clickInDialog(selector: string): Promise<void> {
+  const node = dialog()?.querySelector(selector);
+  expect(node).not.toBeNull();
+  await flush(() => { (node as HTMLElement).click(); });
+}
+
 /** 挂载首页。 */
 function render(options: {
   slots?: SlotsLike;
@@ -219,17 +236,21 @@ describe('搜索与消息', () => {
 });
 
 describe('登录协议', () => {
-  it('没有协议时头像仍可点,面板说清楚原因', async () => {
+  it('没有协议时头像仍可点,弹窗说清楚原因', async () => {
     const view = render();
     await flush();
     const avatar = view.query('.dsh-invest-home-avatar');
     expect(avatar?.getAttribute('aria-label')).toBe(DICT_EN['account.signIn']);
     await click(view, '.dsh-invest-home-avatar');
-    expect(view.text()).toContain(DICT_EN['account.noProvider']);
-    expect(view.text()).toContain(DICT_EN['account.noProviderHint']);
+    // 弹窗 portal 到 body:它不在页面容器里,但标题与正文都读得到。
+    expect(dialog()).not.toBeNull();
+    expect(view.container.contains(dialog())).toBe(false);
+    expect(dialog()?.getAttribute('aria-label')).toBe(DICT_EN['account.menu']);
+    expect(dialogText()).toContain(DICT_EN['account.noProvider']);
+    expect(dialogText()).toContain(DICT_EN['account.noProviderHint']);
   });
 
-  it('已登录时头像是用户,面板给出退出', async () => {
+  it('已登录时头像是用户,弹窗给出退出', async () => {
     const signOut = vi.fn();
     const protocol: InvestHomeAccountProtocol = {
       id: 'demo',
@@ -246,19 +267,20 @@ describe('登录协议', () => {
     expect(avatar?.getAttribute('aria-label')).toBe('Signed in as 兮尘');
     expect(view.text()).toContain('兮');
     await click(view, '.dsh-invest-home-avatar');
-    expect(view.text()).toContain('@xichen');
-    await click(view, '.dsh-invest-home-button');
+    expect(dialog()?.getAttribute('aria-label')).toBe('Demo');
+    expect(dialogText()).toContain('@xichen');
+    await clickInDialog('.dsh-invest-home-account-action');
     expect(signOut).toHaveBeenCalledTimes(1);
   });
 
-  it('未登录时渲染 protocol 给的登录表单,登录成功关面板', async () => {
+  it('未登录时渲染 protocol 给的认证面板,成功后关弹窗', async () => {
     let signedIn: (() => void) | undefined;
     const protocol: InvestHomeAccountProtocol = {
       id: 'demo',
       label: () => 'Demo',
       getSnapshot: () => ({ status: 'anonymous' }),
       subscribe: () => () => undefined,
-      LoginPanel: (props) => {
+      AuthPanel: (props) => {
         signedIn = props.onSignedIn;
         return createElement('button', {
           type: 'button',
@@ -272,10 +294,10 @@ describe('登录协议', () => {
     const view = render({ registry });
     await flush();
     await click(view, '.dsh-invest-home-avatar');
-    expect(view.text()).toContain('login now');
-    await click(view, '.demo-login');
+    expect(dialogText()).toContain('login now');
+    await clickInDialog('.demo-login');
     expect(signedIn).toBeTypeOf('function');
-    expect(view.query('.demo-login')).toBeNull();
+    expect(dialog()).toBeNull();
   });
 
   it('登录态读不到时给原因与重试', async () => {
@@ -292,8 +314,8 @@ describe('登录协议', () => {
     const view = render({ registry });
     await flush();
     await click(view, '.dsh-invest-home-avatar');
-    expect(view.text()).toContain('session endpoint returned 500');
-    await click(view, '.dsh-invest-home-button');
+    expect(dialogText()).toContain('session endpoint returned 500');
+    await clickInDialog('.dsh-invest-home-account-action');
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
@@ -309,5 +331,16 @@ describe('登录协议', () => {
     };
     await flush(() => { registry.registerAccount(protocol); });
     expect(view.query('.dsh-invest-home-avatar')?.getAttribute('aria-label')).toBe('Signed in as 晚到');
+  });
+
+  it('弹窗的关闭键走宿主的 Modal(portal + Esc/按钮)', async () => {
+    const view = render();
+    await flush();
+    await click(view, '.dsh-invest-home-avatar');
+    expect(dialog()).not.toBeNull();
+    const close = dialog()?.querySelector('button[aria-label="Close account panel"]');
+    expect(close).not.toBeNull();
+    await flush(() => { (close as HTMLElement).click(); });
+    expect(dialog()).toBeNull();
   });
 });

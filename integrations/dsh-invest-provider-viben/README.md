@@ -4,7 +4,7 @@
 
 它向首页注入两样东西：
 
-1. **登录协议**（`ctx.investHome.registerAccount`）——邮箱密码登录、登录态、退出与重试；
+1. **登录协议**（`ctx.investHome.registerAccount`）——邮箱密码登录、**注册**、登录态、退出与重试；
 2. **四个 tab**（`dsh-invest-home.tabs` 席位）——**关注 / 发现 / 推荐 / 热榜**。
 
 首页本身不认识 Viben：它只提供头像、账号面板外壳与 tab 条。本插件不需要核心为它加
@@ -35,6 +35,7 @@ pnpm --filter dsh-invest-provider-viben run check:all
 |---|---|---|
 | `/dsh-invest-viben/session` | GET | 用内存里的会话问上游「我是谁」；失效时回到 `anonymous` |
 | `/dsh-invest-viben/login` | POST | `{ email, password }` → 上游 `/api/auth/login`，收下 session cookie |
+| `/dsh-invest-viben/register` | POST | `{ email, username, displayName?, password }` → 上游 `/api/auth/register`，注册即登录 |
 | `/dsh-invest-viben/logout` | POST | 清本地会话，并尽力通知上游 |
 | `/dsh-invest-viben/feed?feed=following\|latest\|recommended` | GET | 一条动态流（`latest` 就是首页的「发现」） |
 | `/dsh-invest-viben/hot` | GET | 排名快照 `published_page`；没有快照时退回 `/api/search/hot` |
@@ -49,7 +50,9 @@ pnpm --filter dsh-invest-provider-viben run check:all
 
 ### 浏览器半：注入首页
 
-- 登录协议：`createVibenAccount` 先读一次 `/session`，之后只由登录 / 退出 / 重试改变。
+- 登录协议：`createVibenAccount` 先读一次 `/session`，之后只由登录 / 注册 / 退出 / 重试改变。
+- 认证面板：登录 / 注册两档，字段级校验、密码强度提示、显示/隐藏密码；注册成功上游直接给会话。
+- 站点地址来自 `/session` 的 `siteUrl`，注册页用它拼服务条款与隐私政策链接。
 - 四个 tab 的面板都在**第一次可见时**才取数（首页把非当前 tab 也挂载着，靠
   `active` 停下定时器与请求）；切回来不重取，除非点重试。
 - 搜索词由首页传入，在已加载的条目上过滤（`body` / 作者 / 话题）。

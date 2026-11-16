@@ -44,7 +44,7 @@ import { applyScroll, scrollTopOf } from '../scroll.ts';
 import { readTabs, useSlotEntries } from '../slots.ts';
 import type { SlotsLike } from '../types.ts';
 import { AccountAvatar } from './account-avatar.tsx';
-import { AccountDrawer } from './account-drawer.tsx';
+import { AccountDialog } from './account-dialog.tsx';
 import { Pager } from './pager.tsx';
 import { TabStrip } from './tab-strip.tsx';
 
@@ -214,17 +214,16 @@ export function HomePage(props: HomePageProps): ReactElement {
       }, createElement(Bell, { size: 17, strokeWidth: 1.75, 'aria-hidden': true })))),
 
   disclosure === 'account'
-    ? createElement('div', { id: domId(base, 'account') },
-      createElement(AccountDrawer, {
-        t,
-        ...(protocol === undefined ? {} : { protocol }),
-        snapshot,
-        ...(props.locale === undefined ? {} : { locale: props.locale }),
-        ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
-        ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
-        onClose: () => { setDisclosure(null); },
-        onSignedIn: () => { setDisclosure(null); },
-      }))
+    ? createElement(AccountDialog, {
+      t,
+      ...(protocol === undefined ? {} : { protocol }),
+      snapshot,
+      ...(props.locale === undefined ? {} : { locale: props.locale }),
+      ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
+      ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
+      onClose: () => { setDisclosure(null); },
+      onSignedIn: () => { setDisclosure(null); },
+    })
     : null,
 
   disclosure === 'search'

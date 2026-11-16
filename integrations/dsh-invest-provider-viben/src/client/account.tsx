@@ -1,11 +1,14 @@
 /**
- * 登录协议的实现:Viben 邮箱密码登录。
+ * 登录协议:Viben 的登录**与注册**。
  *
- * 暴露给首页的是**协议**,不是页面:首页只画头像与账号面板,这里给登录态、登录表单
- * 与退出。会话与密码都在 host 半处理(见 `src/host/routes.ts`),浏览器半只调本机的
- * `/dsh-invest-viben/login`。
+ * 首页只画头像与账号面板;面板里的认证界面由这里提供 —— 邮箱密码登录,以及
+ * 创建账号(注册成功上游会直接给会话,所以不需要再登录一次)。
  *
- * 数据态四种都覆盖:加载中、未登录(给表单)、已登录、不可用(给原因 + 重试)。
+ * 会话与密码都在 host 半处理(见 `src/host/routes.ts`),浏览器半只调本机的
+ * `/dsh-invest-viben/login` 与 `/dsh-invest-viben/register`。
+ *
+ * 表单的校验/强度是纯函数(见 `auth-form.ts`),这里只负责渲染与提交;服务端错误
+ * 落到表单顶部的一行,字段错误落到各自输入框下面。
  *
  * @module dsh-invest-provider-viben/client/account
  */
@@ -19,7 +22,7 @@ import {
   type FormEvent,
   type ReactElement,
 } from 'react';
-import { LogIn } from 'lucide-react';
+import { Eye, EyeOff, LogIn, UserPlus } from 'lucide-react';
 import type {
   InvestHomeAccountProps,
   InvestHomeAccountProtocol,
@@ -28,6 +31,16 @@ import type {
 } from 'dsh-invest-home/client/service';
 import type { VibenSessionPayload, VibenUser } from '../shared/wire.ts';
 import type { VibenApi } from './api.ts';
+import {
+  AUTH_ERROR_KEYS,
+  hasErrors,
+  passwordScore,
+  validate,
+  type AuthErrors,
+  type AuthField,
+  type AuthMode,
+  type AuthValues,
+} from './auth-form.ts';
 import { errorText } from './errors.ts';
 import { boundTranslate, translateWith, type LocaleSource, type Translate } from './i18n.ts';
 import { useLocaleFace } from './hooks.ts';
@@ -65,17 +78,31 @@ function snapshotOf(payload: VibenSessionPayload, t: Translate): InvestHomeAccou
   return { status: 'anonymous' };
 }
 
+/** 字段错误码 → 文案。 */
+function fieldErrorText(t: Translate, code: AuthErrors[AuthField]): string | undefined {
+  if (code === undefined) return undefined;
+  return t(AUTH_ERROR_KEYS[code]);
+}
+
+/** 拼 `aria-describedby`(一个字段可能同时有提示与错误)。 */
+function describedBy(...ids: Array<string | undefined>): string | undefined {
+  const present = ids.filter((id): id is string => id !== undefined);
+  return present.length === 0 ? undefined : present.join(' ');
+}
+
 /**
  * 造一个 Viben 登录协议。
  *
- * 初始状态是 `loading`,并**立刻**问一次 `/session`;之后只由显式动作(登录 / 退出 /
- * 重试)改变,不做后台轮询 —— 首页不需要为了一个头像去反复打上游。
+ * 初始状态是 `loading`,并**立刻**问一次 `/session`;之后只由显式动作(登录 / 注册 /
+ * 退出 / 重试)改变,不做后台轮询 —— 首页不需要为了一个头像去反复打上游。
  * @param deps - 客户端与语言面。
  * @returns 协议与 dispose。
  */
 export function createVibenAccount(deps: VibenAccountDeps): VibenAccount {
   const t = (): Translate => boundTranslate(deps.localeSource.getSnapshot());
   let snapshot: InvestHomeAccountSnapshot = { status: 'loading' };
+  /** 站点根地址:认证面板用它拼服务条款/隐私政策链接(来自 `/session`)。 */
+  let siteUrl: string | undefined;
   const listeners = new Set<() => void>();
   let disposed = false;
 
@@ -95,6 +122,11 @@ export function createVibenAccount(deps: VibenAccountDeps): VibenAccount {
     notify();
   };
 
+  /** 记住站点地址(缺失时保留旧值)。 */
+  const rememberSite = (payload: VibenSessionPayload): void => {
+    if (typeof payload.siteUrl === 'string' && payload.siteUrl !== '') siteUrl = payload.siteUrl;
+  };
+
   const load = async (): Promise<void> => {
     if (disposed) return;
     set({ status: 'loading' });
@@ -104,82 +136,253 @@ export function createVibenAccount(deps: VibenAccountDeps): VibenAccount {
       set({ status: 'unavailable', detail: errorText(t(), result.code) });
       return;
     }
+    rememberSite(result.value);
     set(snapshotOf(result.value, t()));
   };
 
   /**
-   * 登录表单。它是首页账号面板里渲染的**唯一**界面;文案与字段都归本插件。
-   * @param props - 首页给的环境(登录成功回调在里边)。
-   * @returns 表单。
+   * 认证面板:登录 / 注册二选一。
+   *
+   * 模式切换保留邮箱(常见的手滑改模式),但**清掉密码** —— 一个模式里的密码
+   * 不该悄悄带进另一个模式的请求。
    */
-  const LoginPanel: ComponentType<InvestHomeAccountProps> = function VibenLoginPanel(
+  const AuthPanel: ComponentType<InvestHomeAccountProps> = function VibenAuthPanel(
     props: InvestHomeAccountProps,
   ): ReactElement {
     const face = useLocaleFace(deps.localeSource);
     const translate = boundTranslate(face);
+    const [mode, setMode] = useState<AuthMode>('signIn');
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
+    const [username, setUsername] = useState('');
+    const [displayName, setDisplayName] = useState('');
+    const [reveal, setReveal] = useState(false);
     const [busy, setBusy] = useState(false);
-    const [error, setError] = useState<string | null>(null);
+    const [formError, setFormError] = useState<string | null>(null);
+    const [errors, setErrors] = useState<AuthErrors>({});
+
+    const switchMode = useCallback((next: AuthMode): void => {
+      if (busy) return;
+      setMode(next);
+      setPassword('');
+      setReveal(false);
+      setErrors({});
+      setFormError(null);
+    }, [busy]);
 
     const submit = useCallback((event: FormEvent<HTMLFormElement>): void => {
       event.preventDefault();
       if (busy) return;
-      const trimmed = email.trim();
-      if (trimmed === '' || password === '') {
-        setError(translate('account.missingFields'));
+      const values: AuthValues = { email, password, username, displayName };
+      const found = validate(mode, values);
+      setErrors(found);
+      if (hasErrors(found)) {
+        setFormError(null);
         return;
       }
       setBusy(true);
-      setError(null);
-      void deps.api.login(trimmed, password).then((result) => {
+      setFormError(null);
+      const request = mode === 'signUp'
+        ? deps.api.register({
+          email: email.trim(),
+          username: username.trim(),
+          displayName: displayName.trim(),
+          password,
+        })
+        : deps.api.login(email.trim(), password);
+      void request.then((result) => {
         if (disposed) return;
         setBusy(false);
         if (!result.ok) {
-          setError(errorText(translate, result.code));
+          setFormError(errorText(translate, result.code));
           return;
         }
+        rememberSite(result.value);
         set(snapshotOf(result.value, translate));
         if (result.value.status === 'authenticated') props.onSignedIn();
+        else setFormError(errorText(translate, 'server'));
       }).catch((reason: unknown) => {
         if (disposed) return;
         setBusy(false);
-        setError(reason instanceof Error ? reason.message : String(reason));
+        setFormError(reason instanceof Error ? reason.message : String(reason));
       });
-    }, [busy, email, password, props, translate]);
+    }, [busy, deps.api, displayName, email, mode, password, props, translate, username]);
 
-    return createElement('form', { className: 'dsh-invest-viben-login-form', onSubmit: submit },
-      createElement('label', { className: 'dsh-invest-viben-field' },
-        createElement('span', { className: 'dsh-invest-viben-label' }, translate('account.email')),
-        createElement('input', {
-          className: 'dsh-invest-viben-input',
-          type: 'email',
-          name: 'email',
-          autoComplete: 'username',
-          inputMode: 'email',
-          spellCheck: false,
-          value: email,
-          placeholder: translate('account.emailPlaceholder'),
-          onChange: (event: ChangeEvent<HTMLInputElement>) => { setEmail(event.target.value); },
-        })),
-      createElement('label', { className: 'dsh-invest-viben-field' },
-        createElement('span', { className: 'dsh-invest-viben-label' }, translate('account.password')),
-        createElement('input', {
-          className: 'dsh-invest-viben-input',
-          type: 'password',
-          name: 'password',
-          autoComplete: 'current-password',
-          value: password,
-          onChange: (event: ChangeEvent<HTMLInputElement>) => { setPassword(event.target.value); },
-        })),
-      error === null ? null : createElement('div', { className: 'dsh-invest-viben-error-text', role: 'alert' }, error),
+    const idOf = (field: AuthField): string => `dsh-invest-viben-auth-${field}`;
+    const errorOf = (field: AuthField): string | undefined => fieldErrorText(translate, errors[field]);
+    const field = (
+      name: AuthField,
+      label: string,
+      control: ReactElement,
+      options: { hint?: string; error?: string; action?: ReactElement } = {},
+    ): ReactElement => createElement('div', { className: 'dsh-invest-viben-field' },
+      createElement('div', { className: 'dsh-invest-viben-label-row' },
+        createElement('label', { className: 'dsh-invest-viben-label', htmlFor: idOf(name) }, label),
+        options.action === undefined ? null : options.action),
+      control,
+      options.error === undefined
+        ? null
+        : createElement('div', { id: `${idOf(name)}-error`, className: 'dsh-invest-viben-field-error' }, options.error),
+      options.hint === undefined
+        ? null
+        : createElement('div', { id: `${idOf(name)}-hint`, className: 'dsh-invest-viben-field-hint' }, options.hint));
+
+    const input = (name: AuthField, attrs: Record<string, unknown>): ReactElement => createElement('input', {
+      id: idOf(name),
+      name,
+      className: 'dsh-invest-viben-input',
+      'aria-invalid': errors[name] === undefined ? undefined : 'true',
+      'aria-describedby': describedBy(
+        errors[name] === undefined ? undefined : `${idOf(name)}-error`,
+        name === 'username' ? `${idOf(name)}-hint` : undefined,
+      ),
+      ...attrs,
+    });
+
+    const score = passwordScore(password);
+    const strengthLabel = score === 0
+      ? undefined
+      : translate(score === 1 ? 'auth.strength.weak' : score === 2 ? 'auth.strength.medium' : 'auth.strength.strong');
+
+    const terms = siteUrl === undefined
+      ? createElement('div', { className: 'dsh-invest-viben-auth-terms' },
+        `${translate('auth.termsPrefix')} ${translate('auth.terms')} ${translate('auth.termsAnd')} ${translate('auth.privacy')}`)
+      : createElement('div', { className: 'dsh-invest-viben-auth-terms' },
+        `${translate('auth.termsPrefix')} `,
+        createElement('a', {
+          href: `${siteUrl}/terms`,
+          target: '_blank',
+          rel: 'noreferrer noopener',
+        }, translate('auth.terms')),
+        ` ${translate('auth.termsAnd')} `,
+        createElement('a', {
+          href: `${siteUrl}/privacy`,
+          target: '_blank',
+          rel: 'noreferrer noopener',
+        }, translate('auth.privacy')));
+
+    return createElement('form', {
+      className: 'dsh-invest-viben-auth',
+      onSubmit: submit,
+      'aria-busy': busy,
+      noValidate: true,
+    },
+    createElement('div', {
+      className: 'dsh-invest-viben-auth-modes',
+      role: 'group',
+      'aria-label': translate('account.label'),
+    },
+    createElement('button', {
+      type: 'button',
+      className: 'dsh-invest-viben-auth-mode',
+      'aria-pressed': mode === 'signIn',
+      disabled: busy,
+      onClick: () => { switchMode('signIn'); },
+    }, translate('auth.mode.signIn')),
+    createElement('button', {
+      type: 'button',
+      className: 'dsh-invest-viben-auth-mode',
+      'aria-pressed': mode === 'signUp',
+      disabled: busy,
+      onClick: () => { switchMode('signUp'); },
+    }, translate('auth.mode.signUp'))),
+
+    field('email', translate('auth.email'), input('email', {
+      // 宿主的 Modal 按这个标记决定初始焦点(比 React autoFocus 更早/可归还)。
+      'data-modal-autofocus': true,
+      type: 'email',
+      autoComplete: mode === 'signUp' ? 'email' : 'username',
+      inputMode: 'email',
+      spellCheck: false,
+      value: email,
+      placeholder: translate('auth.emailPlaceholder'),
+      onChange: (event: ChangeEvent<HTMLInputElement>) => { setEmail(event.target.value); },
+    }), {
+      ...(errorOf('email') === undefined ? {} : { error: errorOf('email') }),
+    }),
+
+    mode === 'signUp'
+      ? field('username', translate('auth.username'), input('username', {
+        type: 'text',
+        autoComplete: 'username',
+        autoCapitalize: 'none',
+        spellCheck: false,
+        value: username,
+        placeholder: translate('auth.usernamePlaceholder'),
+        onChange: (event: ChangeEvent<HTMLInputElement>) => { setUsername(event.target.value); },
+      }), {
+        hint: translate('auth.usernameHint'),
+        ...(errorOf('username') === undefined ? {} : { error: errorOf('username') }),
+      })
+      : null,
+
+    mode === 'signUp'
+      ? field('displayName', translate('auth.displayName'), input('displayName', {
+        type: 'text',
+        autoComplete: 'name',
+        value: displayName,
+        placeholder: translate('auth.displayNamePlaceholder'),
+        onChange: (event: ChangeEvent<HTMLInputElement>) => { setDisplayName(event.target.value); },
+      }), {
+        ...(errorOf('displayName') === undefined ? {} : { error: errorOf('displayName') }),
+      })
+      : null,
+
+    field('password', translate('auth.password'), createElement('div', { className: 'dsh-invest-viben-password' },
+      input('password', {
+        type: reveal ? 'text' : 'password',
+        autoComplete: mode === 'signUp' ? 'new-password' : 'current-password',
+        value: password,
+        placeholder: translate(mode === 'signUp' ? 'auth.passwordPlaceholder' : 'auth.passwordPlaceholderSignIn'),
+        onChange: (event: ChangeEvent<HTMLInputElement>) => { setPassword(event.target.value); },
+      }),
       createElement('button', {
-        type: 'submit',
-        className: 'dsh-invest-viben-button is-primary',
-        disabled: busy,
-      }, createElement(LogIn, { size: 14, 'aria-hidden': true }),
-      busy ? translate('account.signingIn') : translate('account.signIn')),
-      createElement('div', { className: 'dsh-invest-viben-hint' }, translate('account.signInHint')));
+        type: 'button',
+        className: 'dsh-invest-viben-reveal',
+        'aria-label': reveal ? translate('auth.hidePassword') : translate('auth.showPassword'),
+        'aria-pressed': reveal,
+        onClick: () => { setReveal((current) => !current); },
+      }, createElement(reveal ? EyeOff : Eye, { size: 15, 'aria-hidden': true }))), {
+      ...(errorOf('password') === undefined ? {} : { error: errorOf('password') }),
+      ...(mode === 'signIn' && siteUrl !== undefined
+        ? {
+          action: createElement('a', {
+            className: 'dsh-invest-viben-label-action',
+            href: `${siteUrl}/forgot-password`,
+            target: '_blank',
+            rel: 'noreferrer noopener',
+          }, translate('auth.forgotPassword')),
+        }
+        : {}),
+    }),
+
+    mode === 'signUp' && score > 0
+      ? createElement('div', {
+        className: 'dsh-invest-viben-strength',
+        'data-score': String(score),
+        'aria-label': `${translate('auth.strengthLabel')}: ${strengthLabel ?? ''}`,
+      },
+      createElement('span', { className: 'dsh-invest-viben-strength-bars', 'aria-hidden': true },
+        [1, 2, 3].map((bar) => createElement('span', {
+          key: bar,
+          className: 'dsh-invest-viben-strength-bar',
+          'data-on': score >= bar ? 'true' : 'false',
+        }))),
+      createElement('span', { className: 'dsh-invest-viben-strength-label' }, strengthLabel ?? ''))
+      : null,
+
+    formError === null ? null : createElement('div', { className: 'dsh-invest-viben-error-text', role: 'alert' }, formError),
+
+    mode === 'signUp' ? terms : null,
+
+    createElement('button', {
+      type: 'submit',
+      className: 'dsh-invest-viben-button is-primary is-block',
+      disabled: busy,
+    }, createElement(mode === 'signUp' ? UserPlus : LogIn, { size: 15, 'aria-hidden': true }),
+    busy
+      ? translate(mode === 'signUp' ? 'auth.signingUp' : 'auth.signingIn')
+      : translate(mode === 'signUp' ? 'auth.signUp' : 'auth.signIn')));
   };
 
   const protocol: InvestHomeAccountProtocol = {
@@ -190,7 +393,7 @@ export function createVibenAccount(deps: VibenAccountDeps): VibenAccount {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
-    LoginPanel,
+    AuthPanel,
     signOut: async () => {
       await deps.api.logout();
       set({ status: 'anonymous' });

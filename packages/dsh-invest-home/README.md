@@ -47,7 +47,8 @@ ctx.effect(() => ctx.slots.inject('dsh-invest-home.tabs', () => ctx.slots.regist
 ### 2. 登录协议服务 `ctx.investHome`
 
 首页提供 `ctx.investHome`，下游插件用 `registerAccount(protocol)` 注入
-「登录态 + 登录表单 + 退出」：
+「登录态 + 认证面板（登录与注册）+ 退出」。头像点开的是**宿主的 `Modal`**（portal 到
+`body`、遮罩、只关最上层的 Esc、焦点归还都由宿主负责），插件只提供面板内容：
 
 ```ts
 ctx.inject(['investHome'], (injected) => {
@@ -57,7 +58,7 @@ ctx.inject(['investHome'], (injected) => {
     label: () => t('account.label'),
     getSnapshot: () => ({ status: 'anonymous' }),   // 引用要稳定
     subscribe: (listener) => store.subscribe(listener),
-    LoginPanel: VibenLoginPanel,                    // 首页的账号面板里渲染
+    AuthPanel: VibenAuthPanel,                      // 登录 + 注册都由它渲染
     signOut: () => api.logout(),
     refresh: () => store.reload(),
   });
@@ -94,6 +95,6 @@ ctx.inject(['investHome'], (injected) => {
 | 情况 | 界面 |
 |---|---|
 | 一个 tab 都没有 | 「还没有内容来源」+ 下一步（装一个带首页 tab 的插件） |
-| 没有登录协议 | 头像仍可点，面板说「还没有插件提供登录方式」+ 下一步 |
+| 没有登录协议 | 头像仍可点，弹窗说「还没有插件提供登录方式」+ 下一步 |
 
 tab 内容自己的加载/失败由 tab 回答（那是 provider 的数据）。
