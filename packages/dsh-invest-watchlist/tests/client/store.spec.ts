@@ -249,6 +249,65 @@ describe('刷新节奏', () => {
   });
 });
 
+describe('文档 diff', () => {
+  it('内容没变时保留旧引用:轮询不会把整张表重建一遍', async () => {
+    const target = fakeApi(documentOf(2, 3));
+    const { store } = makeStore({ api: target });
+    store.setVisible(true);
+    await vi.waitFor(() => { expect(store.getSnapshot().status).toBe('ready'); });
+    const before = store.getSnapshot().document;
+    // 服务端每次返回一份新解析的对象:引用不同、内容相同。
+    target.state.document = JSON.parse(JSON.stringify(target.state.document));
+    await store.refresh();
+    expect(store.getSnapshot().document).toBe(before);
+    // 后台轮询不再闪「正在刷新」。
+    expect(store.getSnapshot().refreshing).toBe(false);
+    store.dispose();
+  });
+
+  it('内容不变、revision +1 时仍用最新 revision 提交(不产生假 409)', async () => {
+    const target = fakeApi(documentOf(1, 3));
+    const { store } = makeStore({ api: target });
+    store.setVisible(true);
+    await vi.waitFor(() => { expect(store.getSnapshot().status).toBe('ready'); });
+    const before = store.getSnapshot().document;
+    target.state.document = { ...JSON.parse(JSON.stringify(target.state.document)), revision: 4 };
+    await store.refresh();
+    expect(store.getSnapshot().document).toBe(before);
+    await store.pin(['i-0'], true);
+    expect(target.state.writeCalls.at(-1)).toMatchObject({ baseRevision: 4 });
+    store.dispose();
+  });
+
+  it('内容变了才换引用', async () => {
+    const target = fakeApi(documentOf(1, 3));
+    const { store } = makeStore({ api: target });
+    store.setVisible(true);
+    await vi.waitFor(() => { expect(store.getSnapshot().status).toBe('ready'); });
+    const before = store.getSnapshot().document;
+    const next = JSON.parse(JSON.stringify(target.state.document));
+    next.revision = 4;
+    next.items.push({ ...next.items[0], id: 'i-1', instrumentId: 'cn:new' });
+    target.state.document = next;
+    await store.refresh();
+    expect(store.getSnapshot().document).not.toBe(before);
+    expect(store.getSnapshot().document?.items).toHaveLength(2);
+    store.dispose();
+  });
+
+  it('revision 倒退的旧响应被丢掉,不会盖掉刚写下的内容', async () => {
+    const target = fakeApi(documentOf(1, 3));
+    const { store } = makeStore({ api: target });
+    store.setVisible(true);
+    await vi.waitFor(() => { expect(store.getSnapshot().status).toBe('ready'); });
+    const before = store.getSnapshot().document;
+    target.state.document = { ...JSON.parse(JSON.stringify(target.state.document)), revision: 2, items: [] };
+    await store.refresh();
+    expect(store.getSnapshot().document).toBe(before);
+    store.dispose();
+  });
+});
+
 describe('行情', () => {
   it('隐藏时不取行情;恢复后取一次', async () => {
     vi.useFakeTimers();

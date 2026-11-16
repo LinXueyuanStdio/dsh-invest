@@ -122,6 +122,20 @@ export const REFRESH_SEC_DEFAULT = 5;
 /** 可见范围变化到取行情的防抖窗口。 */
 const QUOTES_DEBOUNCE_MS = 80;
 
+/**
+ * 文档的**内容**指纹(不含 revision / updatedAt)。
+ *
+ * 轮询每 5 秒都会读到一份新解析的对象:引用永远不同,直接换掉就等于让整张表
+ * 每 5 秒重建一次(滚动位置、焦点、展开态都可能跟着跳)。用户能看见的只有
+ * 分组/成员/显示缓存/视图,这四样都没变时不换引用、不通知。
+ *
+ * revision / updatedAt 仍然要单独记住:它们是写冲突(CAS)的依据,内容没变也可能
+ * 因为另一个窗口提交而 +1。
+ */
+function contentSignatureOf(document: WatchlistDocument): string {
+  return JSON.stringify([document.groups, document.items, document.labels, document.view]);
+}
+
 /** 夹一次刷新间隔。 */
 export function clampRefreshSec(seconds: number): number {
   if (!Number.isFinite(seconds)) return REFRESH_SEC_DEFAULT;
@@ -153,6 +167,8 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
    * 原地 set 会让「窗口先挂载、行情后到」的那一帧永远停在 `—`。
    */
   let quotes: ReadonlyMap<string, WatchlistQuote> = new Map();
+  /** 最近一次从服务端看到的 revision;写操作用它做 CAS(即使内容没变)。 */
+  let latestRevision = 0;
 
   let snapshot: WatchlistSnapshot = {
     status: 'loading',
@@ -244,7 +260,11 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
   const refresh = (): Promise<void> => {
     if (disposed) return Promise.resolve();
     if (inflight !== undefined) return inflight;
-    commit({ refreshing: true });
+    /*
+     * 只有首屏(还没有文档)把 refreshing 摆到界面上:后台轮询每 5 秒闪一次
+     * 「正在刷新」既会让读屏一直播报,也会让整页多两次重画。
+     */
+    if (snapshot.document === undefined) commit({ refreshing: true });
     inflight = (async () => {
       const result = await options.api.read(scope);
       if (disposed) return;
@@ -257,15 +277,43 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
         });
         return;
       }
-      commit({
-        status: 'ready',
-        document: result.document,
-        source: result.source,
-        lastUpdated: now(),
-        stale: result.source !== 'file',
-        error: undefined,
-        refreshing: false,
-      });
+      const fresh = result.document;
+      /*
+       * 在途读可能比一次写入更旧(读请求先发、写入后提交):revision 倒退的响应
+       * 直接丢掉,不能让旧内容盖掉刚写下的那一份。
+       */
+      if (fresh.revision < latestRevision) {
+        await fetchQuotes(true);
+        return;
+      }
+      latestRevision = fresh.revision;
+      const previous = snapshot.document;
+      const source = result.source;
+      const stale = source !== 'file';
+      // 内容没变 = 用户看见的东西没变:保留旧引用,整张表不必重建。
+      const sameContent = previous !== undefined
+        && contentSignatureOf(previous) === contentSignatureOf(fresh);
+      const changed = previous === undefined
+        || !sameContent
+        || snapshot.source !== source
+        || snapshot.stale !== stale
+        || snapshot.status !== 'ready'
+        || snapshot.error !== undefined
+        || snapshot.refreshing;
+      if (changed) {
+        commit({
+          status: 'ready',
+          document: sameContent ? previous : fresh,
+          source,
+          lastUpdated: now(),
+          stale,
+          error: undefined,
+          refreshing: false,
+        });
+      }
+      /*
+       * 文档没变也要刷行情:价格是另一个时钟(5 秒一轮),与文档 revision 无关。
+       */
       await fetchQuotes(true);
     })().finally(() => {
       inflight = undefined;
@@ -286,7 +334,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     const document = snapshot.document;
     if (document === undefined) return false;
     commit({ refreshing: true });
-    const result = await options.api.write(scope, { baseRevision: document.revision, ...body });
+    const result = await options.api.write(scope, { baseRevision: latestRevision, ...body });
     if (disposed) return false;
     if (!result.ok) {
       commit({
@@ -295,6 +343,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       });
       return false;
     }
+    latestRevision = result.document.revision;
     commit({
       status: 'ready',
       document: result.document,
