@@ -188,6 +188,18 @@ function displayNameOf(venueId: string): string {
 }
 
 /**
+ * venue 声明的周期表(Vela 写法);没登记过(或旧宿主没有这份投影)时 undefined。
+ *
+ * 详情页的周期条按它过滤:通用档位里总有几个源没有(腾讯 A 股没有 4h),
+ * 显示出来只会换来一次 not-covered。
+ * @param venueId - provider id。
+ * @returns 周期表或 undefined。
+ */
+export function hostVenueTimeframes(venueId: string): readonly string[] | undefined {
+  return metaOf(venueId)?.timeframes;
+}
+
+/**
  * 取一个 venue 的 capabilities:精确 id → 最长 `_` 前缀 → 今天的全 true。
  * @param venueId - provider id。
  * @returns 能力声明。
