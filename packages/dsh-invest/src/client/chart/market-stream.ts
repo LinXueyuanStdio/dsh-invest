@@ -22,6 +22,8 @@ import type { ContractSpec, MarketFamily } from '../../shared/invest/identity.ts
 import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 import type { Timeframe } from '../../shared/invest/timeframe.ts';
 import { getSessionId } from '../session.ts';
+import { wsUrlOf } from '../ws-url.ts';
+import { carrierSocketImpl } from '../ws-carrier.ts';
 
 /** 浏览器 `WebSocket` 的最小面(测试注入替身)。 */
 export interface MarketSocketLike {
@@ -337,11 +339,12 @@ export function createMarketStream(options: MarketStreamOptions): MarketStream {
   };
 }
 
-/** Hub 端点：同源 `ws(s)://<host>/dsh-invest/stream`；没有 `location` 时空串。 */
+/**
+ * Hub 端点：同源 `ws(s)://<host>/dsh-invest/stream`；桌面端走 carrier 注入的
+ * 真实 origin(页面在 `dsh-app://` 下时 `location.host` 是 `app`,连不上)。
+ */
 export function hubStreamUrl(): string {
-  if (typeof location === 'undefined') return '';
-  const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${scheme}//${location.host}/dsh-invest/stream`;
+  return wsUrlOf('/dsh-invest/stream');
 }
 
 /** 页面级单例(所有图表适配器共用一条连接)。 */
@@ -355,6 +358,8 @@ export function sharedMarketStream(): MarketStream {
   if (shared === undefined) {
     const created: MarketStream = createMarketStream({
       url: hubStreamUrl,
+      // 宿主 Connection 在位时由它决定 origin/认证(桌面端 streamBaseUrl)。
+      WebSocketImpl: carrierSocketImpl('/dsh-invest/stream'),
       // 被 dispose 的实例不能继续当单例：下次取要建一条新连接。只摘掉自己，
       // 别把 reset 之后已经建好的新单例一起清掉。
       onDispose: () => { if (shared === created) shared = undefined; },

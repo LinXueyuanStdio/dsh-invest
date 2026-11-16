@@ -118,10 +118,11 @@ describe('服务到达时序', () => {
     expect(ctx.slots.countOf('sidebar.right.pane.tab')).toBe(0);
     /*
      * 四个界面延迟注入(locale / configForms / sidebarRightTabs / uiWorkspace)
-     * + 页面级 shell 的 sidebarRight 注入(它只登记一次)。
+     * + 页面级 shell 的 sidebarRight 注入(它只登记一次)
+     * + Connection 的 WS 载体(桌面端 origin/认证;缺席时退回同源 URL)。
      * 这些都必须是**可选**依赖:一个都没有时界面照常起得来。
      */
-    expect(ctx.pendingCount()).toBe(5);
+    expect(ctx.pendingCount()).toBe(6);
   });
 
   test('ctx.inject 不可用时直接返回,不抛错(只是没有 tab)', () => {
