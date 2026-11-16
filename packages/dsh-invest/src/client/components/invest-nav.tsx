@@ -240,7 +240,7 @@ export function InvestNav({ entries, active, onSelect, onLongPress, t }: InvestN
             }}
           >
             <span className="dsh-invest-nav-icon" aria-hidden="true">
-              {entry.icon?.(18, entry.id === active ? 'fill' : 'outline')}
+              {entry.icon?.(18, entry.id === active)}
             </span>
             <span className="dsh-invest-nav-label">{label}</span>
           </button>

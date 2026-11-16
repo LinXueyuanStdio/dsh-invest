@@ -34,6 +34,7 @@
 
 import { createElement, Fragment, type ReactElement } from 'react';
 import { CandlestickChart, TrendingUp, Wallet } from 'lucide-react';
+import { ChartNavFill, StrategyNavFill } from './components/nav-fill-icons.tsx';
 import { BUILD_STAMP } from '../shared/about.ts';
 import type { LocaleId } from '../shared/locale.ts';
 import { ChartTabsPage } from './components/chart-tabs-page.tsx';
@@ -169,12 +170,9 @@ export function apply(ctx: ClientCtx): void {
       order: 10,
       title: () => translateWith(localeSource, NAMESPACE, 'nav.chart'),
       description: () => translateWith(localeSource, NAMESPACE, 'nav.chartDescription'),
-      icon: (size, state) => createElement(CandlestickChart, {
-        size,
-        strokeWidth: 1.8,
-        fill: state === 'fill' ? 'currentColor' : 'none',
-        'aria-hidden': true,
-      }),
+      icon: (size, selected) => selected
+        ? createElement(ChartNavFill, { size })
+        : createElement(CandlestickChart, { size, strokeWidth: 1.8, 'aria-hidden': true }),
       component: ChartTabsPage,
     });
     const disposeStrategy = invest.nav.register({
@@ -182,12 +180,9 @@ export function apply(ctx: ClientCtx): void {
       order: 30,
       title: () => translateWith(localeSource, NAMESPACE, 'nav.strategy'),
       description: () => translateWith(localeSource, NAMESPACE, 'nav.strategyDescription'),
-      icon: (size, state) => createElement(Wallet, {
-        size,
-        strokeWidth: 1.8,
-        fill: state === 'fill' ? 'currentColor' : 'none',
-        'aria-hidden': true,
-      }),
+      icon: (size, selected) => selected
+        ? createElement(StrategyNavFill, { size })
+        : createElement(Wallet, { size, strokeWidth: 1.8, 'aria-hidden': true }),
       component: TradingWorkspacePage,
     });
     return () => {

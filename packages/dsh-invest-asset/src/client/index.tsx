@@ -108,11 +108,23 @@ const windowOwners = new WeakSet<object>();
 const mountedHosts = new WeakSet<object>();
 
 /** 资产图标(行内图标库组件,不依赖宿主图标包)。 */
-function assetIcon(size: number, state?: 'outline' | 'fill'): ReactElement {
+function assetIcon(size: number, selected: boolean): ReactElement {
+  if (selected) {
+    return createElement('svg', {
+      width: size,
+      height: size,
+      viewBox: '0 0 24 24',
+      fill: 'currentColor',
+      'aria-hidden': 'true',
+      focusable: 'false',
+      style: { flex: 'none' },
+    },
+    createElement('path', { d: 'M11 2.05A10 10 0 1 0 21.95 13H11a2 2 0 0 1-2-2V2.05Z' }),
+    createElement('path', { d: 'M13 2.05V10a1 1 0 0 0 1 1h7.95A10 10 0 0 0 13 2.05Z' }));
+  }
   return createElement(PieChart, {
     size,
     strokeWidth: 1.75,
-    fill: state === 'fill' ? 'currentColor' : 'none',
     'aria-hidden': 'true',
     style: { flex: 'none' },
   });
@@ -361,7 +373,7 @@ export function apply(ctx: ClientCtx): void {
           order: 25,
           title: () => t('nav.title'),
           description: () => t('nav.description'),
-          icon: (size, state) => assetIcon(size, state),
+          icon: (size, selected) => assetIcon(size, selected),
           component: AssetsPage,
         }));
       } catch (error) {
