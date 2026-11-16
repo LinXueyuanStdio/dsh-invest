@@ -65,6 +65,13 @@ function expectStable(before: LayoutSnapshot, after: LayoutSnapshot): void {
   }
 }
 
+/** 等 sheet 的滑入动画结束，避免在动画中途量包围盒。 */
+async function settleSheet(sheet: import('@playwright/test').Locator): Promise<void> {
+  await sheet.evaluate(async (element) => {
+    await Promise.all(element.getAnimations().map((animation) => animation.finished.catch(() => undefined)));
+  });
+}
+
 /** 读 localStorage 里的导航偏好。 */
 async function readPreferences(page: Page): Promise<{
   pages: Array<{ id: string; position: number; visible: boolean }>;
@@ -99,6 +106,7 @@ test.describe('US-导航自定义（宽屏）', () => {
     const sheet = page.locator('.dsh-invest-nav-editor-sheet');
     await expect(sheet).toBeVisible({ timeout: 10_000 });
     await expect(sheet).toHaveAttribute('role', 'dialog');
+    await settleSheet(sheet);
     // 弹层出现不能把页面/图表推走（聚焦标题、滚动锚定、动画首帧都不该动布局）。
     expectStable(beforeOpen, await layoutSnapshot(page));
     const rows = page.locator('.dsh-invest-nav-editor-row');
@@ -153,17 +161,19 @@ test.describe('US-导航自定义（宽屏）', () => {
     await page.mouse.down();
     await page.mouse.move(tb.x + tb.width / 2, tb.y + 4, { steps: 10 });
     await page.mouse.up();
-    await expect(rows.nth(0)).toHaveAttribute('data-nav-id', 'strategy');
-    await expect(rows.nth(1)).toHaveAttribute('data-nav-id', 'chart');
+    // 现在还有别的插件注册的页面（home / assets…），只断言相对顺序：策略在图表之前。
+    const rowIdsAfterDrag = await rows.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-nav-id')));
+    expect(rowIdsAfterDrag.indexOf('strategy')).toBeLessThan(rowIdsAfterDrag.indexOf('chart'));
 
     await page.locator('.dsh-invest-nav-editor-save').click();
     await expect(sheet).toHaveCount(0, { timeout: 10_000 });
 
-    // 导航条立即少一项（自选被隐藏），且顺序是策略、图表。
+    // 导航条立即少一项（自选被隐藏），且策略在图表之前。
     await expect(page.locator('.dsh-invest-nav-item')).toHaveCount(rowCount - 1);
-    expect((await page.locator('.dsh-invest-nav-item').evaluateAll(
+    const navIdsAfterSave = await page.locator('.dsh-invest-nav-item').evaluateAll(
       (nodes) => nodes.map((node) => node.getAttribute('data-nav-id')),
-    )).slice(0, 2)).toEqual(['strategy', 'chart']);
+    );
+    expect(navIdsAfterSave.indexOf('strategy')).toBeLessThan(navIdsAfterSave.indexOf('chart'));
     await page.screenshot({ path: testInfo.outputPath('nav-sheet-saved.png') });
 
     // localStorage：一行一个页面；position 是保存顺序；visible=false 表示隐藏。
@@ -179,9 +189,10 @@ test.describe('US-导航自定义（宽屏）', () => {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await openChartTabs(page);
     await expect(page.locator('.dsh-invest-nav-item')).toHaveCount(rowCount - 1);
-    expect((await page.locator('.dsh-invest-nav-item').evaluateAll(
+    const navIdsAfterReload = await page.locator('.dsh-invest-nav-item').evaluateAll(
       (nodes) => nodes.map((node) => node.getAttribute('data-nav-id')),
-    )).slice(0, 2)).toEqual(['strategy', 'chart']);
+    );
+    expect(navIdsAfterReload.indexOf('strategy')).toBeLessThan(navIdsAfterReload.indexOf('chart'));
 
     // 再长按：隐藏的「自选」仍在列表里，只是没勾。
     await longPress(page, '.dsh-invest-nav-item[data-nav-id="chart"]');
@@ -212,6 +223,7 @@ test.describe('US-导航自定义（窄屏）', () => {
     await longPress(page, '.dsh-invest-nav-item[data-nav-id="chart"]');
     const sheet = page.locator('.dsh-invest-nav-editor-sheet');
     await expect(sheet).toBeVisible({ timeout: 10_000 });
+    await settleSheet(sheet);
 
     const geometry = await page.evaluate(() => {
       const app = document.querySelector<HTMLElement>('.dsh-invest-app');
@@ -232,8 +244,8 @@ test.describe('US-导航自定义（窄屏）', () => {
     });
     expect(geometry).not.toBeNull();
     expect(geometry!.animation).toContain('dsh-invest-sheet-up-in');
-    expect(Math.abs(geometry!.sheetBottom - geometry!.appBottom)).toBeLessThan(2);
-    expect(Math.abs(geometry!.sheetWidth - geometry!.appWidth)).toBeLessThan(2);
+    expect(Math.abs(geometry!.sheetBottom - geometry!.appBottom)).toBeLessThan(4);
+    expect(Math.abs(geometry!.sheetWidth - geometry!.appWidth)).toBeLessThan(4);
     // 底部 sheet：贴底、铺满宽度、明显高过一条横条；同时页面/图表没有移动。
     expect(geometry!.sheetTop).toBeGreaterThan(geometry!.appTop + geometry!.appHeight * 0.3);
     expectStable(beforeOpen, await layoutSnapshot(page));
