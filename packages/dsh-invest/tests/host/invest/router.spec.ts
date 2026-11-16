@@ -125,6 +125,17 @@ describe('router.history', () => {
     }
   });
 
+  it('严格 accepts（单市场 venue）也要剥市场前缀', async () => {
+    const bars = vi.fn(async () => ({ bars: [BAR], asOf: 1 }));
+    const router = createInvestRouter({
+      directory: directoryWithMarkets(['stock'], ['D'], (ticker) => ticker === '603986'),
+      feed: { bars, symbols: vi.fn() } as unknown as HostFeed,
+    });
+    const result = await router.history({ instrument: 'sse:stock:603986', timeframe: '1d' });
+    expect(result).toMatchObject({ ok: true, data: { venue: 'sse' } });
+    expect(bars).toHaveBeenCalledWith(expect.objectContaining({ ticker: '603986', market: 'stock' }));
+  });
+
   it('caps 声明的市场键也能剥前缀（没有 venue.markets 的注册项）', async () => {
     const registry = createTestSources();
     registry.register({
@@ -388,13 +399,17 @@ function seriesFeed(
 
 /** 目录替身：可以给 venue 补 caps。 */
 /** 目录替身：venue 声明市场键（/data?market= 的前缀要按它剥）。 */
-function directoryWithMarkets(markets: readonly string[], timeframes: readonly string[] = ['D']) {
+function directoryWithMarkets(
+  markets: readonly string[],
+  timeframes: readonly string[] = ['D'],
+  accepts: (ticker: string) => boolean = () => true,
+) {
   const registry = createTestSources();
   registry.register({
     descriptor: { id: 'sse', label: text('上交所') },
     venue: {
       id: 'sse', provider: 'sse', timeframes, maxLimit: 100, notCoveredStatus: [],
-      accepts: () => true, markets,
+      accepts, markets,
     },
   } as never);
   return createInvestDirectory(registry);
