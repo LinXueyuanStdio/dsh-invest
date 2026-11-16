@@ -19,7 +19,7 @@ import type {
   VenueErrorKind,
 } from 'dsh-invest';
 import type { MarketCalendar } from 'dsh-invest';
-import { BASE_URL, SOURCE_ID } from '../shared/descriptor.ts';
+import { DAILY_BASE_URL, SOURCE_ID } from '../shared/descriptor.ts';
 import { fetchCatalog, httpStatusError, statusOf, type TencentInstrument } from './catalog.ts';
 import { bar, TF_MS, type Bar } from './lake-types.ts';
 import { parseDaily, utcDateOfTime } from './parse.ts';
@@ -82,7 +82,7 @@ export const LAKE_CALENDAR: MarketCalendar = {
  */
 export function tencentDailyUrl(symbol: string, from: number, to: number, limit: number): string {
   const capped = Math.max(1, Math.min(MAX_DAILY_ROWS, Math.floor(limit)));
-  return `${BASE_URL}/appstock/app/fqkline/get?param=${symbol},day,${utcDateOfTime(from)},${utcDateOfTime(to)},${capped},qfq`;
+  return `${DAILY_BASE_URL}/appstock/app/fqkline/get?param=${symbol},day,${utcDateOfTime(from)},${utcDateOfTime(to)},${capped},qfq`;
 }
 
 /** 目录行 → `instrument.json`。非 A 股返回 undefined。 */

@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { FetchJson } from 'dsh-invest';
-import { BASE_URL } from '../src/shared/descriptor.ts';
+import { DAILY_BASE_URL, MINUTE_BASE_URL } from '../src/shared/descriptor.ts';
 import {
   tencentAccepts,
   tencentCatalogFacet,
@@ -52,7 +52,10 @@ async function fetchBars(
   fetchJson: FetchJson,
   options: { symbol?: string; timeframe?: Timeframe; base?: string; from?: number; to?: number; limit?: number } = {},
 ) {
-  const page = await tencentHistoryFacet(options.base).fetch({
+  const page = await tencentHistoryFacet(
+    options.base ?? DAILY_BASE_URL,
+    options.base ?? MINUTE_BASE_URL,
+  ).fetch({
     series: {
       venue: 'tencent',
       family: 'stock',
@@ -97,7 +100,7 @@ describe('tencent facets', () => {
     const { calls, fetchJson } = stub(DAY_BODY);
     await fetchBars(fetchJson);
     expect(calls[0]).toBe(
-      `${BASE_URL}/appstock/app/fqkline/get?param=sh600519,day,2026-09-20,2026-10-21,40,qfq`,
+      `${DAILY_BASE_URL}/appstock/app/fqkline/get?param=sh600519,day,2026-09-20,2026-10-21,40,qfq`,
     );
   });
 
@@ -112,7 +115,7 @@ describe('tencent facets', () => {
   it('分钟请求走 mkline,并忽略 from/to', async () => {
     const { calls, fetchJson } = stub(MINUTE_BODY);
     await fetchBars(fetchJson, { timeframe: '5m' });
-    expect(calls[0]).toBe(`${BASE_URL}/appstock/app/kline/mkline?param=sh600519,m5,,40`);
+    expect(calls[0]).toBe(`${MINUTE_BASE_URL}/appstock/app/kline/mkline?param=sh600519,m5,,40`);
     expect(calls[0]).not.toContain('2026-');
   });
 
