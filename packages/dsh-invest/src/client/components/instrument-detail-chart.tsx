@@ -292,7 +292,9 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     run: () => { openOwnSettings?.(); },
   });
   /**
-   * 画线工具栏 + 撤销/重做默认由 CSS 隐藏;右上角这个 action 只切换 host 上的类。
+   * 画线工具栏 + 撤销/重做默认收起;右上角这个 action 用 Vela 自己的两个开关一起
+   * 切换:`chart.drawings.showToolbar` 管左侧画线栏(含 gutter 的保留/释放),
+   * `ctx.topbar.setVisible` 管顶栏按钮、移动端入口与快捷键 —— 不靠 CSS 显隐。
    * 不销毁工具栏:画线工具/按钮的状态保留,展开即用。
    */
   let drawingToolsVisible = false;

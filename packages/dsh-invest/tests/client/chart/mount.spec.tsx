@@ -60,6 +60,11 @@ vi.mock('@luxalgo/vela/workspace', () => {
     };
 
     drawings = {
+      /** `showToolbar` 收到的每一次值:画线栏的显隐就是这条开关(默认收起)。 */
+      toolbarShown: [] as boolean[],
+      showToolbar(visible: boolean): void {
+        this.toolbarShown.push(visible);
+      },
       toJSON: () => ({ version: 1, drawings: this.serialized }),
       fromJSON: (doc: { version: number; drawings: unknown[] }) => {
         this.fromJson = doc;
@@ -164,7 +169,17 @@ vi.mock('@luxalgo/vela/workspace', () => {
     readonly setLayout = vi.fn();
     readonly applyState = vi.fn();
     readonly refreshActions = vi.fn();
+    /** `ctx.topbar.setVisible` 的调用账本(默认收起/切换撤销重做)。 */
+    readonly topbarCalls: Array<[string, boolean]> = [];
     cells(): MockCell[] { return [this.cellObject]; }
+
+    context(): unknown {
+      return {
+        topbar: {
+          setVisible: (id: string, visible: boolean) => { this.topbarCalls.push([id, visible]); },
+        },
+      };
+    }
 
     constructor(container: HTMLElement, options: Record<string, unknown>) {
       this.container = container;
@@ -246,7 +261,7 @@ import {
 } from '../../../src/client/chart/vela-controller.ts';
 import { isActionErrorCode } from '../../../src/shared/actions.ts';
 import { configureVelaExtensions } from '../../../src/client/chart/extensions.ts';
-import { sidePanels } from '@luxalgo/vela/plugin';
+import { sidePanels, widgetActions } from '@luxalgo/vela/plugin';
 import { registerClientChartProvider } from '../../../src/client/chart/provider-registry.ts';
 import type { Drawing } from '../../../src/shared/document.ts';
 import type { IndicatorBar, IndicatorOutput, IndicatorEngine } from '../../../src/shared/indicator/engine.ts';
@@ -272,11 +287,14 @@ interface MockWorkspaceLike {
   applyState(state: unknown): void;
   refreshActions(): void;
   cells(): MockWorkspaceLike['cellObject'][];
+  context(): unknown;
+  readonly topbarCalls: Array<[string, boolean]>;
   cellObject: {
     symbol: string;
     timeframe: string;
     chart: {
       serialized: unknown[];
+      drawings: { toolbarShown: boolean[] };
       fromJson: { version: number; drawings: unknown[] } | undefined;
       indicators: string[];
       indicatorOptions: unknown[];
@@ -379,6 +397,40 @@ describe('挂载', () => {
     expect(ws.options['layoutMode']).toBe('auto');
     // 多 cell 后端口作用在 active cell;单图时 active 就是 `c1`。
     expect(ws.active).toBe(ws.cellObject);
+    controller.destroy();
+  });
+
+  it('左侧画线栏与顶栏撤销/重做默认收起,铅笔 action 一起切换', () => {
+    const { controller } = mounted();
+    const ws = workspace();
+    // 不建 workspace 的共享画线栏:展开时用 active cell 自己的那条。
+    expect(ws.options['drawingToolbar']).toBe(false);
+    const composition = ws.options['topbar'] as { right: string[] };
+    const actionId = composition.right.find((id) => id.startsWith('dsh-invest.chart-draw-tools-'));
+    expect(actionId).toBeDefined();
+
+    // 默认:画线栏 showToolbar(false) 收起,顶栏撤销/重做通过 TopbarItems 隐藏。
+    const drawing = ws.cellObject.chart.drawings;
+    expect(drawing.toolbarShown).toEqual([false]);
+    expect(ws.topbarCalls).toEqual([['undo-redo', false]]);
+
+    // 点右上角铅笔:同一个开关同时打开画线栏与撤销/重做(不是 CSS 显隐)。
+    const action = widgetActions('topbar').find((entry) => entry.id === actionId);
+    expect(action).toBeDefined();
+    const ctx = () => ({
+      topbar: {
+        setVisible: (id: string, visible: boolean) => { ws.topbarCalls.push([id, visible]); },
+      },
+    });
+    action!.run(ctx() as never);
+    expect(drawing.toolbarShown).toEqual([false, true]);
+    expect(ws.topbarCalls.at(-1)).toEqual(['undo-redo', true]);
+
+    // 再点一次:两条一起收起。
+    action!.run(ctx() as never);
+    expect(drawing.toolbarShown).toEqual([false, true, false]);
+    expect(ws.topbarCalls.at(-1)).toEqual(['undo-redo', false]);
+
     controller.destroy();
   });
 
