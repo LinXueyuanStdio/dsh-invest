@@ -375,14 +375,19 @@ export function createVibenAccount(deps: VibenAccountDeps): VibenAccount {
 
     mode === 'signUp' ? terms : null,
 
-    createElement('button', {
-      type: 'submit',
-      className: 'dsh-invest-viben-button is-primary is-block',
-      disabled: busy,
-    }, createElement(mode === 'signUp' ? UserPlus : LogIn, { size: 15, 'aria-hidden': true }),
-    busy
-      ? translate(mode === 'signUp' ? 'auth.signingUp' : 'auth.signingIn')
-      : translate(mode === 'signUp' ? 'auth.signUp' : 'auth.signIn')));
+    /*
+     * 提交键在滚动区里吸底:320×568 的弹窗内容会超过一屏,主操作不能跟着
+     * 密码框一起滚到看不见的地方。
+     */
+    createElement('div', { className: 'dsh-invest-viben-auth-actions' },
+      createElement('button', {
+        type: 'submit',
+        className: 'dsh-invest-viben-button is-primary is-block',
+        disabled: busy,
+      }, createElement(mode === 'signUp' ? UserPlus : LogIn, { size: 15, 'aria-hidden': true }),
+      busy
+        ? translate(mode === 'signUp' ? 'auth.signingUp' : 'auth.signingIn')
+        : translate(mode === 'signUp' ? 'auth.signUp' : 'auth.signIn'))));
   };
 
   const protocol: InvestHomeAccountProtocol = {

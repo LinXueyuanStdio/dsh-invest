@@ -181,15 +181,41 @@ export function makeFeedPanel(deps: FeedPanelDeps): ComponentType<InvestHomeTabP
     const visible = query === '' ? state.items : state.items.filter((item) => matches(item, query));
 
     if (state.status === 'loading' && state.items.length === 0) {
+      /*
+       * 加载态用**同尺寸骨架卡**保持行的几何:换成一行「正在读取」会让页面在
+       * 数据到达时整体跳一次,而列表页最该稳定的是行的位置。
+       */
       return createElement('div', { className: 'dsh-invest-viben-feed' },
-        createElement('div', { className: 'dsh-invest-viben-state' }, t('feed.loading')));
+        createElement('div', {
+          className: 'dsh-invest-viben-skeleton-list',
+          role: 'status',
+          'aria-label': t('feed.loading'),
+        },
+        createElement('span', { className: 'dsh-invest-viben-sr' }, t('feed.loading')),
+        [0, 1, 2].map((key) => createElement('div', {
+          key,
+          className: 'dsh-invest-viben-card dsh-invest-viben-skeleton',
+          'aria-hidden': true,
+        },
+        createElement('div', { className: 'dsh-invest-viben-skeleton-head' },
+          createElement('span', { className: 'dsh-invest-viben-skeleton-avatar' }),
+          createElement('span', { className: 'dsh-invest-viben-skeleton-line is-name' })),
+        createElement('div', { className: 'dsh-invest-viben-skeleton-line is-body' }),
+        createElement('div', { className: 'dsh-invest-viben-skeleton-line is-body is-short' })))));
     }
 
     if (state.status === 'login') {
       return createElement('div', { className: 'dsh-invest-viben-feed' },
         createElement('div', { className: 'dsh-invest-viben-state is-empty' },
           createElement('div', { className: 'dsh-invest-viben-state-title' }, t('feed.loginRequired')),
-          createElement('div', { className: 'dsh-invest-viben-state-hint' }, t('feed.loginRequiredHint'))));
+          // 登录是这一屏唯一能做的事:给按钮,不要让人去猜「头像=登录」。
+          props.onSignIn === undefined
+            ? null
+            : createElement('button', {
+              type: 'button',
+              className: 'dsh-invest-viben-button is-primary',
+              onClick: props.onSignIn,
+            }, t('auth.signIn'))));
     }
 
     if (state.status === 'error' && state.items.length === 0) {

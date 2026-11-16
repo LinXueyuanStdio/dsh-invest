@@ -25,4 +25,11 @@ export interface InvestHomeTabProps {
    * 空串表示没有搜索。切换标签时搜索词保留。
    */
   readonly search: string;
+  /**
+   * 打开登录入口(首页的账号弹窗)。
+   *
+   * tab 自己决定要不要用:未登录的关注流可以放一颗「登录」按钮,而不是把用户
+   * 引到左上角的头像上。
+   */
+  readonly onSignIn?: () => void;
 }

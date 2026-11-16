@@ -54,25 +54,26 @@ describe('Pager', () => {
     const onShift = vi.fn();
     mounted = mount(createElement(Pager, { index: 0, count: 2, onShift },
       createElement('div', null, 'page')));
-    const node = mounted.query('.dsh-invest-home-pager') as HTMLElement;
-    await flush(() => { node.dispatchEvent(pointer('pointerdown', { clientX: 200 })); });
-    await flush(() => { node.dispatchEvent(pointer('pointermove', { clientX: 120, clientY: 2 })); });
-    expect(node.dataset['dragging']).toBe('true');
-    expect(node.style.transform).toContain('translate3d(');
-    await flush(() => { node.dispatchEvent(pointer('pointerup', { clientX: 120, clientY: 2 })); });
+    const viewport = mounted.query('.dsh-invest-home-pager-viewport') as HTMLElement;
+    const track = mounted.query('.dsh-invest-home-pager') as HTMLElement;
+    await flush(() => { viewport.dispatchEvent(pointer('pointerdown', { clientX: 200 })); });
+    await flush(() => { viewport.dispatchEvent(pointer('pointermove', { clientX: 120, clientY: 2 })); });
+    expect(track.dataset['dragging']).toBe('true');
+    expect(track.style.getPropertyValue('--home-pager-drag')).toBe('-80.0px');
+    await flush(() => { viewport.dispatchEvent(pointer('pointerup', { clientX: 120, clientY: 2 })); });
     expect(onShift).toHaveBeenCalledWith(1);
-    expect(node.style.transform).toBe('');
-    expect(node.dataset['dragging']).toBe('false');
+    expect(track.style.getPropertyValue('--home-pager-drag')).toBe('0px');
+    expect(track.dataset['dragging']).toBe('false');
   });
 
   it('纵向手势不翻页', async () => {
     const onShift = vi.fn();
     mounted = mount(createElement(Pager, { index: 0, count: 3, onShift },
       createElement('div', null, 'page')));
-    const node = mounted.query('.dsh-invest-home-pager') as HTMLElement;
-    await flush(() => { node.dispatchEvent(pointer('pointerdown', { clientX: 100, clientY: 100 })); });
-    await flush(() => { node.dispatchEvent(pointer('pointermove', { clientX: 104, clientY: 200 })); });
-    await flush(() => { node.dispatchEvent(pointer('pointerup', { clientX: 104, clientY: 200 })); });
+    const viewport = mounted.query('.dsh-invest-home-pager-viewport') as HTMLElement;
+    await flush(() => { viewport.dispatchEvent(pointer('pointerdown', { clientX: 100, clientY: 100 })); });
+    await flush(() => { viewport.dispatchEvent(pointer('pointermove', { clientX: 104, clientY: 200 })); });
+    await flush(() => { viewport.dispatchEvent(pointer('pointerup', { clientX: 104, clientY: 200 })); });
     expect(onShift).not.toHaveBeenCalled();
   });
 
@@ -80,12 +81,13 @@ describe('Pager', () => {
     const onShift = vi.fn();
     mounted = mount(createElement(Pager, { index: 0, count: 2, onShift },
       createElement('div', null, 'page')));
-    const node = mounted.query('.dsh-invest-home-pager') as HTMLElement;
-    await flush(() => { node.dispatchEvent(pointer('pointerdown', { clientX: 100 })); });
-    await flush(() => { node.dispatchEvent(pointer('pointermove', { clientX: 260 })); });
+    const viewport = mounted.query('.dsh-invest-home-pager-viewport') as HTMLElement;
+    const track = mounted.query('.dsh-invest-home-pager') as HTMLElement;
+    await flush(() => { viewport.dispatchEvent(pointer('pointerdown', { clientX: 100 })); });
+    await flush(() => { viewport.dispatchEvent(pointer('pointermove', { clientX: 260 })); });
     // 阻尼后的位移远小于手指位移。
-    expect(node.style.transform).not.toContain('160px');
-    await flush(() => { node.dispatchEvent(pointer('pointerup', { clientX: 260 })); });
+    expect(track.style.getPropertyValue('--home-pager-drag')).not.toBe('160.0px');
+    await flush(() => { viewport.dispatchEvent(pointer('pointerup', { clientX: 260 })); });
     expect(onShift).not.toHaveBeenCalled();
   });
 });

@@ -45,23 +45,35 @@ test.describe('US-1 首页', () => {
     await expect(tabs.nth(1)).toHaveText(/发现|Discover/);
     await expect(tabs.nth(2)).toHaveText(/推荐|For you/);
     await expect(tabs.nth(3)).toHaveText(/热榜|Trending/);
-    await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
 
-    // 未登录时「关注」说清楚下一步,而不是通用错误。
-    await expect(root).toContainText(/登录后查看关注|Sign in to see Following/);
+    // ── 默认落在「发现」:匿名首屏先给内容,而不是登录引导 ────────────
+    await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+    const activePanel = root.locator('[role="tabpanel"]:not([aria-hidden="true"])');
+    await expect(activePanel.locator('.dsh-invest-viben-card')).toHaveCount(6, { timeout: 20_000 });
+    await expect(activePanel).toContainText('ETH 的周线结构还没走坏');
 
     // 顶部(未滚动)的样子:头像 / 搜索 / 消息一块,tab 条在第二行。
     await page.screenshot({ path: testInfo.outputPath('home-top.png') });
 
-    // ── 切到「发现」:真实 HTTP 数据到了 ──────────────────────────────
+    // ── 「关注」未登录:卡片里就有登录按钮,点了直接开账号弹窗 ────────
+    await tabs.nth(0).click();
+    await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+    const loginPanel = root.locator('[role="tabpanel"]:not([aria-hidden="true"])');
+    await expect(loginPanel).toContainText(/登录后查看关注|Sign in to see Following/);
+    await loginPanel.getByRole('button', { name: /^Sign in$|^登录$/ }).click();
+    await expect(auth).toBeVisible();
+    await expect(auth).toHaveAccessibleName(/Viben account|Viben 账号/);
+    await auth.getByRole('button', { name: /关闭账号面板|Close account panel/ }).click();
+    await expect(auth).toBeHidden();
+
+    // 回到默认页,继续后面的手势/滚动故事。
     await tabs.nth(1).click();
-    await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
-    const activePanel = root.locator('[role="tabpanel"]:not([hidden])');
-    await expect(activePanel.locator('.dsh-invest-viben-card')).toHaveCount(6, { timeout: 20_000 });
-    await expect(activePanel).toContainText('ETH 的周线结构还没走坏');
+    // 翻页有 220ms 的位移动画;截图/量几何前先让它落定。
+    await page.waitForTimeout(350);
 
     // ── 左右滑动切 tab(鼠标拖拽走同一套 pointer 手势)───────────────
-    const pager = root.locator('.dsh-invest-home-pager');
+    // 量视口,不是 track:track 有 n 页宽,按它算坐标会拖到屏幕外。
+    const pager = root.locator('.dsh-invest-home-pager-viewport');
     const box = await pager.boundingBox();
     expect(box).not.toBeNull();
     await page.mouse.move(box!.x + box!.width * 0.82, box!.y + 60);
@@ -70,6 +82,7 @@ test.describe('US-1 首页', () => {
     await page.mouse.up();
     await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
     await expect(activePanel.locator('.dsh-invest-viben-card')).toHaveCount(6, { timeout: 20_000 });
+    await page.waitForTimeout(350);
 
     // ── 粘滞 + 视差:滚动后 tab 条贴在容器顶部,头部内容继续位移并淡出 ──
     // 内容必须真的能滚(否则粘滞/视差无从谈起)。宿主导航在布局稳定前会量到
@@ -118,15 +131,23 @@ test.describe('US-1 首页', () => {
     const search = root.locator('.dsh-invest-home-search');
     await expect(search).toBeVisible();
     await search.fill('止损');
-    await expect(root).toContainText('复盘:这周最大的错误不是止损');
-    await expect(root).not.toContainText('ETH 的周线结构还没走坏');
+    // 非当前 tab 仍在 track 上(滑动预览),所以正文断言必须落在当前面板。
+    await expect(activePanel).toContainText('复盘:这周最大的错误不是止损');
+    await expect(activePanel).not.toContainText('ETH 的周线结构还没走坏');
     await page.screenshot({ path: testInfo.outputPath('home-search.png') });
     await search.fill('');
+    // 搜索是导航行的状态:用 Cancel(或 Esc)退回去,导航行与 tab 条都不动。
+    await root.getByRole('button', { name: /^Cancel$|^取消$/ }).click();
+    await expect(root.locator('.dsh-invest-home-search')).toBeHidden();
 
-    // ── 消息:给空态,不是空白 ───────────────────────────────────────
+    // ── 消息:宿主 Modal 的空态,不插进文档流 ────────────────────────
     await root.getByRole('button', { name: /Messages|消息/ }).click();
-    await expect(root).toContainText(/没有新的消息|No new messages/);
+    await expect(auth).toContainText(/没有新的消息|No new messages/);
+    // 宿主 Modal 有进入动画;等它落定再截。
+    await page.waitForTimeout(400);
     await page.screenshot({ path: testInfo.outputPath('home-messages.png') });
+    await auth.getByRole('button', { name: /Close messages|关闭消息/ }).click();
+    await expect(auth).toBeHidden();
 
     // ── 登录:头像 → 弹窗 → 已登录 → 关注流出现 ─────────────────────
     await avatar.click();
@@ -147,7 +168,8 @@ test.describe('US-1 首页', () => {
     await expect(auth).toBeHidden();
 
     await tabs.nth(0).click();
-    await expect(root).toContainText('[关注] 今天只做了一笔 BTC 的日内', { timeout: 20_000 });
+    await expect(activePanel).toContainText('[关注] 今天只做了一笔 BTC 的日内', { timeout: 20_000 });
+    await page.waitForTimeout(350);
 
     await page.screenshot({ path: testInfo.outputPath('home-signed-in.png') });
 
@@ -169,6 +191,14 @@ test.describe('US-1 首页', () => {
     await expect(auth).toContainText(/Terms of Service|服务条款/);
     await page.screenshot({ path: testInfo.outputPath('home-register.png') });
 
+    // 320×568:表单超过一屏时,主按钮必须仍然可见(吸底),不能藏在滚动区底部。
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.waitForTimeout(500);
+    await expect(auth.locator('.dsh-invest-viben-auth button[type="submit"]')).toBeInViewport();
+    await page.screenshot({ path: testInfo.outputPath('home-register-320.png') });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.waitForTimeout(300);
+
     // 深色主题下认证表单也读得清(模式、字段、强度、条款)。
     await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', ''); });
     await page.waitForTimeout(300);
@@ -183,7 +213,7 @@ test.describe('US-1 首页', () => {
 
     // 注册出来的账号同样能看到关注流(上游给的是真会话)。
     await tabs.nth(0).click();
-    await expect(root).toContainText('[关注] 今天只做了一笔 BTC 的日内', { timeout: 20_000 });
+    await expect(activePanel).toContainText('[关注] 今天只做了一笔 BTC 的日内', { timeout: 20_000 });
 
     // ── 深色主题:同一份 DOM 只换令牌,文字与卡片仍可读 ───────────────
     await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', ''); });

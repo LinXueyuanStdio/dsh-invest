@@ -139,13 +139,20 @@ export function apply(ctx: ClientCtx): void {
       return;
     }
     let dispose: (() => void) | undefined;
+    let disposeDefault: (() => void) | undefined;
     try {
       dispose = registry.registerAccount(account.protocol);
-      console.info(`${LOG_PREFIX} 登录协议已注入(dsh-invest-home)。`);
+      /*
+       * 默认落在「发现」:匿名时「关注」只有登录引导,没有一个可读的内容入口。
+       * 首页不认识 tab 名,所以由提供方提名;这个方法缺席的老首页只是退回第一项。
+       */
+      disposeDefault = registry.setDefaultTab?.('discover');
+      console.info(`${LOG_PREFIX} 登录协议已注入(dsh-invest-home),默认 tab = discover。`);
     } catch (error) {
       console.warn(`${LOG_PREFIX} 登录协议注册被拒:${error instanceof Error ? error.message : String(error)}`);
     }
     return () => {
+      if (typeof disposeDefault === 'function') disposeDefault();
       if (typeof dispose === 'function') dispose();
     };
   });

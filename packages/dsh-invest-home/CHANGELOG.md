@@ -17,6 +17,16 @@
 
 ### Changed
 
+- **布局修正(按 UI 评审)**：头图改 `border-box`(82→62px)；宽容器四个 tab 均分并
+  对齐内容轴；tab/链接改用业务蓝与 `label-secondary`(亮色对比度 ≥4.5:1)；sticky 条
+  改为不透明 + 可见分隔线；空态统一 radius 10、字重 500；去掉装饰用的语义红。
+- **滑动改成一条可预览相邻页的 track**：视口用 `overflow: clip`（不是 hidden，避免
+  浏览器把视口横向滚走后与 tab 条错位），翻页变量控制位移，非当前页 `aria-hidden` +
+  `inert`。
+- **搜索/消息移出文档流**：搜索原地替换导航行（Cancel / Esc 关闭），消息改成宿主
+  `Modal`；删掉 `search.hint` / `messages.emptyHint`。
+- **默认 tab 协议**：`ctx.investHome.setDefaultTab(id)`；Viben 提名「发现」。
+- **tab 契约新增 `onSignIn`**：未登录的关注流可以就地给登录按钮。
 - **账号面板改成宿主 `Modal` 弹窗**：portal 到 `body`、遮罩、只关最上层的 Esc、焦点
   归还都交给 `@deepseek-ai/dsh-client-ui-primitives`；首页只保留账号状态与认证面板
   内容，不再手画一层固定定位的卡片。协议里的 `LoginPanel` 改名 `AuthPanel`（登录与

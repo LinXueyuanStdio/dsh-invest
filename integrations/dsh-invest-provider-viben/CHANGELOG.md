@@ -13,6 +13,9 @@
 
 ### Changed
 
+- **默认 tab = 发现**：注册时提名 `discover`，匿名首屏先给内容。
+- **未登录的关注流就地给登录按钮**；加载态改成骨架卡；空态/错误态统一 radius 10、
+  字重 500；卡片边框与业务蓝换成宿主 token；认证弹窗主按钮吸底。
 - **登录注册重做**：认证面板改成「登录 / 注册」两档，注册字段（邮箱 / 用户名 / 显示名 / 密码）、
   字段级校验、密码强度、显示/隐藏密码；错误码新增 `account-taken` / `invalid-register-input` /
   `rate-limited` / `register-failed`。协议入口 `LoginPanel` 改名为 `AuthPanel`（同时负责两种模式）。

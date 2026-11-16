@@ -31,6 +31,7 @@ import {
   type UIEvent as ReactUIEvent,
 } from 'react';
 import { Bell, Search, X } from 'lucide-react';
+import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import {
   readAccountSnapshot,
   subscribeAccount,
@@ -126,13 +127,20 @@ export function HomePage(props: HomePageProps): ReactElement {
   const entries = useSlotEntries(props.slots, HOME_TABS_SLOT);
   const tabs = useMemo(() => readTabs(entries), [entries]);
   const protocol = useSyncExternalStore(registry.subscribe, registry.account, registry.account);
+  const defaultTabId = useSyncExternalStore(registry.subscribe, registry.defaultTab, registry.defaultTab);
   const snapshot = useAccountSnapshot(protocol);
 
   const [activeId, setActiveId] = useState<string | null>(null);
   const [disclosure, setDisclosure] = useState<Disclosure>(null);
   const [search, setSearch] = useState('');
 
-  const activeTab = tabs.find((tab) => tab.id === activeId) ?? tabs[0];
+  /*
+   * 初始落点:提供方提名的 id(例如「发现」)> 注册顺序第一项。用户点过之后
+   * `activeId` 优先,切换 tab 不会把选择抢回去。
+   */
+  const activeTab = tabs.find((tab) => tab.id === activeId)
+    ?? tabs.find((tab) => tab.id === defaultTabId)
+    ?? tabs[0];
   const activeIndex = activeTab === undefined ? -1 : tabs.indexOf(activeTab);
 
   const idOf = useCallback((index: number): string => domId(base, `tab-${index}`), [base]);
@@ -174,6 +182,16 @@ export function HomePage(props: HomePageProps): ReactElement {
     searchRef.current?.focus();
   }, [disclosure]);
 
+  // 搜索是导航行的一种状态,所以 Esc 必须能退回去(它没有自己的 Modal 层)。
+  useEffect(() => {
+    if (disclosure !== 'search') return undefined;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setDisclosure(null);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => { document.removeEventListener('keydown', onKeyDown); };
+  }, [disclosure]);
+
   const onScroll = useCallback((event: ReactUIEvent<HTMLDivElement>): void => {
     applyScroll(event.currentTarget, scrollTopOf(event.currentTarget));
   }, []);
@@ -187,31 +205,63 @@ export function HomePage(props: HomePageProps): ReactElement {
     'data-scrolled': 'false',
   },
   createElement('header', { className: 'dsh-invest-home-hero' },
-    createElement('div', { className: 'dsh-invest-home-hero-inner' },
-      createElement(AccountAvatar, {
-        snapshot,
-        hasProvider: protocol !== undefined,
-        open: disclosure === 'account',
-        onToggle: () => { toggle('account'); },
-        t,
+    disclosure === 'search'
+      /*
+       * 搜索**原地替换**导航行,不插进文档流:插进去会把 sticky tab 条整条推下去。
+       * 行高由 hero 的固定高度保证,所以开关搜索时下面的内容不动。
+       */
+      ? createElement('form', {
+        className: 'dsh-invest-home-search-row',
+        onSubmit: (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); },
+      },
+      createElement('input', {
+        ref: searchRef,
+        // 不用 type=search:Chrome 会在输入框里再画一个原生清除键,和右边我们自己的
+        // 清除键并排变成两个叉。语义靠 aria-label 表达。
+        type: 'text',
+        enterKeyHint: 'search',
+        className: 'dsh-invest-home-search',
+        value: search,
+        placeholder: t('search.placeholder'),
+        'aria-label': t('search.placeholder'),
+        onChange: (event: ChangeEvent<HTMLInputElement>) => { setSearch(event.target.value); },
       }),
-      createElement('div', { className: 'dsh-invest-home-hero-spacer' }),
-      createElement('button', {
-        type: 'button',
-        className: 'dsh-invest-home-icon',
-        'aria-label': t('search.open'),
-        'aria-expanded': disclosure === 'search',
-        'aria-controls': domId(base, 'search'),
-        onClick: () => { toggle('search'); },
-      }, createElement(Search, { size: 17, strokeWidth: 1.75, 'aria-hidden': true })),
-      createElement('button', {
-        type: 'button',
-        className: 'dsh-invest-home-icon',
-        'aria-label': t('messages.open'),
-        'aria-expanded': disclosure === 'messages',
-        'aria-controls': domId(base, 'messages'),
-        onClick: () => { toggle('messages'); },
-      }, createElement(Bell, { size: 17, strokeWidth: 1.75, 'aria-hidden': true })))),
+      search === ''
+        ? null
+        : createElement('button', {
+          type: 'button',
+          className: 'dsh-invest-home-icon',
+          'aria-label': t('search.clear'),
+          onClick: () => { setSearch(''); },
+        }, createElement(X, { size: 15, 'aria-hidden': true })),
+      createElement(Button, {
+        variant: 'ghost',
+        size: 'sm',
+        className: 'dsh-invest-home-search-cancel',
+        onClick: () => { setDisclosure(null); },
+      }, t('search.cancel')))
+      : createElement('div', { className: 'dsh-invest-home-hero-inner' },
+        createElement(AccountAvatar, {
+          snapshot,
+          hasProvider: protocol !== undefined,
+          open: disclosure === 'account',
+          onToggle: () => { toggle('account'); },
+          t,
+        }),
+        createElement('div', { className: 'dsh-invest-home-hero-spacer' }),
+        createElement('button', {
+          type: 'button',
+          className: 'dsh-invest-home-icon',
+          'aria-label': t('search.open'),
+          onClick: () => { toggle('search'); },
+        }, createElement(Search, { size: 17, strokeWidth: 1.75, 'aria-hidden': true })),
+        createElement('button', {
+          type: 'button',
+          className: 'dsh-invest-home-icon',
+          'aria-label': t('messages.open'),
+          'aria-expanded': disclosure === 'messages',
+          onClick: () => { toggle('messages'); },
+        }, createElement(Bell, { size: 17, strokeWidth: 1.75, 'aria-hidden': true })))),
 
   disclosure === 'account'
     ? createElement(AccountDialog, {
@@ -226,48 +276,14 @@ export function HomePage(props: HomePageProps): ReactElement {
     })
     : null,
 
-  disclosure === 'search'
-    ? createElement('section', {
-      id: domId(base, 'search'),
-      className: 'dsh-invest-home-drawer',
-      'aria-label': t('search.open'),
-    },
-    createElement('form', {
-      className: 'dsh-invest-home-search-row',
-      onSubmit: (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); },
-    },
-    createElement('input', {
-      ref: searchRef,
-      // 不用 type=search:Chrome 会在输入框里再画一个原生清除键,和右边我们自己的
-      // 清除键并排变成两个叉。语义靠 aria-label + role 表达。
-      type: 'text',
-      enterKeyHint: 'search',
-      className: 'dsh-invest-home-search',
-      value: search,
-      placeholder: t('search.placeholder'),
-      'aria-label': t('search.placeholder'),
-      onChange: (event: ChangeEvent<HTMLInputElement>) => { setSearch(event.target.value); },
-    }),
-    search === ''
-      ? null
-      : createElement('button', {
-        type: 'button',
-        className: 'dsh-invest-home-icon',
-        'aria-label': t('search.clear'),
-        onClick: () => { setSearch(''); },
-      }, createElement(X, { size: 15, 'aria-hidden': true }))),
-    createElement('div', { className: 'dsh-invest-home-drawer-hint' }, t('search.hint')))
-    : null,
-
   disclosure === 'messages'
-    ? createElement('section', {
-      id: domId(base, 'messages'),
-      className: 'dsh-invest-home-drawer',
-      'aria-label': t('messages.title'),
-    },
-    createElement('div', { className: 'dsh-invest-home-drawer-title' }, t('messages.title')),
-    createElement('div', { className: 'dsh-invest-home-drawer-text' }, t('messages.empty')),
-    createElement('div', { className: 'dsh-invest-home-drawer-hint' }, t('messages.emptyHint')))
+    ? createElement(Modal, {
+      open: true,
+      title: t('messages.title'),
+      closeLabel: t('messages.close'),
+      onClose: () => { setDisclosure(null); },
+      className: 'dsh-invest-home-messages-dialog',
+    }, createElement('div', { className: 'dsh-invest-home-messages-empty' }, t('messages.empty')))
     : null,
 
   hasTabs
@@ -292,14 +308,19 @@ export function HomePage(props: HomePageProps): ReactElement {
       role: 'tabpanel',
       'aria-labelledby': idOf(index),
       className: 'dsh-invest-home-panel',
-      hidden: tab.id !== activeTab?.id,
-      tabIndex: 0,
+      'aria-hidden': tab.id === activeTab?.id ? undefined : true,
+      tabIndex: tab.id === activeTab?.id ? 0 : -1,
+      ref: (node: HTMLDivElement | null): void => {
+        // 非当前页留在 track 上(滑动预览),但不可聚焦/点击。
+        if (node !== null) node.inert = tab.id !== activeTab?.id;
+      },
     }, createElement(tab.component, {
       ...(props.locale === undefined ? {} : { locale: props.locale }),
       active: tab.id === activeTab?.id,
       ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
       ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
       search,
+      onSignIn: () => { setDisclosure('account'); },
     }))))
     : createElement('div', { className: 'dsh-invest-home-empty' },
       createElement('div', { className: 'dsh-invest-home-empty-title' }, t('tabs.empty')),

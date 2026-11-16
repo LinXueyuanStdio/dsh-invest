@@ -27,12 +27,12 @@ export const DICT_EN = {
   'search.open': 'Search',
   'search.placeholder': 'Search this tab',
   'search.clear': 'Clear search',
-  'search.hint': 'Typing filters the current tab; the query stays when you switch tabs.',
+  'search.cancel': 'Cancel',
 
   'messages.open': 'Messages',
   'messages.title': 'Messages',
   'messages.empty': 'No new messages',
-  'messages.emptyHint': 'A downstream plugin supplies messages; none is connected yet.',
+  'messages.close': 'Close messages',
 
   'tabs.label': 'Home content tabs',
   'tabs.empty': 'No content source yet',

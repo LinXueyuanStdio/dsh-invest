@@ -26,10 +26,12 @@ export const HOME_CSS = `
   --home-text-soft: var(--dsw-alias-label-secondary, #a8adb5);
   --home-text: var(--dsw-alias-label-primary, #e6e8eb);
   --home-border: var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
+  --home-border-strong: var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.32));
   --home-bg: var(--dsw-alias-bg-base, transparent);
   --home-layer: var(--dsw-alias-bg-layer-1, rgba(128, 128, 128, 0.06));
   --home-hover: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.10));
-  --home-accent: #4d8dff;
+  /* 宿主的业务蓝在亮/暗两套里都够对比度;不用写死的浅蓝(白底只有 ~3.2:1)。 */
+  --home-accent: var(--dsw-alias-state-business-primary, #2563eb);
   --home-mono: var(--dsw-alias-font-mono, ui-monospace, SFMono-Regular, monospace);
 }
 
@@ -49,10 +51,11 @@ export const HOME_CSS = `
 }
 
 .dsh-invest-home-hero {
+  box-sizing: border-box;
   position: relative;
   overflow: hidden;
-  padding: 14px 14px 10px;
-  min-height: 58px;
+  padding: 12px 14px;
+  min-height: 62px;
 }
 
 /*
@@ -65,8 +68,7 @@ export const HOME_CSS = `
   inset: -40% -12% 0;
   border-radius: 50% 50% 0 0;
   background:
-    radial-gradient(120% 100% at 12% 0%, color-mix(in srgb, var(--home-accent) 24%, transparent), transparent 68%),
-    radial-gradient(90% 80% at 88% 0%, color-mix(in srgb, var(--home-up) 12%, transparent), transparent 70%);
+    radial-gradient(120% 100% at 12% 0%, color-mix(in srgb, var(--home-accent) 22%, transparent), transparent 68%);
   transform: translate3d(0, calc(var(--home-scroll, 0px) * 0.18), 0);
   opacity: calc(1 - var(--home-fade, 0));
   pointer-events: none;
@@ -112,7 +114,7 @@ export const HOME_CSS = `
 
 .dsh-invest-home-avatar-initials {
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
   text-transform: uppercase;
   letter-spacing: 0.02em;
 }
@@ -160,11 +162,11 @@ export const HOME_CSS = `
   display: flex;
   align-items: stretch;
   gap: 2px;
-  padding: 0 8px;
+  padding: 0 2px;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
-  background: color-mix(in srgb, var(--home-bg) 84%, transparent);
+  background: color-mix(in srgb, var(--home-bg) 96%, transparent);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid transparent;
@@ -176,8 +178,8 @@ export const HOME_CSS = `
 }
 
 .dsh-invest-home-root[data-scrolled='true'] .dsh-invest-home-stick {
-  border-bottom-color: var(--home-border);
-  box-shadow: 0 10px 20px -18px rgba(0, 0, 0, 0.6);
+  border-bottom-color: var(--home-border-strong);
+  box-shadow: 0 10px 18px -14px rgba(0, 0, 0, 0.35);
 }
 
 .dsh-invest-home-tab {
@@ -187,9 +189,12 @@ export const HOME_CSS = `
   padding: 0 12px;
   border: 0;
   background: transparent;
-  color: var(--home-muted);
+  color: var(--home-text-soft);
   font-size: 13px;
   font-weight: 500;
+  max-width: 10em;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -207,6 +212,15 @@ export const HOME_CSS = `
   transition: width 160ms ease;
 }
 
+/* 宽容器把四个 tab 均分:主导航不该只占左半行。 */
+@container (min-width: 560px) {
+  .dsh-invest-home-tab {
+    flex: 1 1 0;
+    max-width: none;
+    text-align: center;
+  }
+}
+
 .dsh-invest-home-tab[aria-selected='true'] {
   color: var(--home-text);
 }
@@ -221,10 +235,28 @@ export const HOME_CSS = `
   border-radius: 8px;
 }
 
+.dsh-invest-home-pager-viewport {
+  position: relative;
+  /*
+   * clip 而不是 hidden:视口里放的是 n 页宽的 track,而 hidden 仍然是一个可编程
+   * 滚动的容器 —— 指针/焦点落在某一页上时浏览器可以把视口横向滚走,整页内容
+   * 就与 tab 条错位。clip 只裁切,不产生滚动位置。
+   */
+  overflow: hidden;
+  overflow: clip;
+  transition: height 180ms ease;
+}
+
 .dsh-invest-home-pager {
+  display: flex;
+  align-items: flex-start;
   touch-action: pan-y;
-  transform: translate3d(0, 0, 0);
-  transition: transform 180ms cubic-bezier(0.22, 0.61, 0.36, 1);
+  transform: translate3d(
+    calc(var(--home-pager-index, 0) * -100% + var(--home-pager-drag, 0px)),
+    0,
+    0
+  );
+  transition: transform 220ms cubic-bezier(0.22, 0.61, 0.36, 1);
   will-change: transform;
 }
 
@@ -234,28 +266,14 @@ export const HOME_CSS = `
 }
 
 .dsh-invest-home-panel {
-  display: block;
+  /*
+   * 必须 border-box:flex-basis 的 100% 是对内容盒算的,加了 28px 内边距后
+   * 每页会比视口宽 28px,transform 一联动整页就右移并被裁掉一条。
+   */
+  box-sizing: border-box;
+  flex: 0 0 100%;
+  min-width: 0;
   padding: 10px 14px 18px;
-}
-
-.dsh-invest-home-panel[hidden] {
-  display: none;
-}
-
-.dsh-invest-home-drawer {
-  margin: 0 14px 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--home-border);
-  border-radius: 10px;
-  background: var(--home-layer);
-}
-
-.dsh-invest-home-drawer-title {
-  color: var(--home-muted);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .dsh-invest-home-account-body {
@@ -302,7 +320,7 @@ export const HOME_CSS = `
   background: var(--home-hover);
   color: var(--home-text);
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 500;
   text-transform: uppercase;
 }
 
@@ -324,25 +342,12 @@ export const HOME_CSS = `
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .dsh-invest-home-account-handle {
   color: var(--home-muted);
   font-size: 12px;
-  overflow-wrap: anywhere;
-}
-
-.dsh-invest-home-drawer-text {
-  margin-top: 6px;
-  color: var(--home-text-soft);
-  font-size: 12px;
-}
-
-.dsh-invest-home-drawer-hint {
-  margin-top: 4px;
-  color: var(--home-muted);
-  font-size: 11px;
   overflow-wrap: anywhere;
 }
 
@@ -381,13 +386,13 @@ export const HOME_CSS = `
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 8px;
+  width: 100%;
 }
 
 .dsh-invest-home-search {
   flex: 1 1 auto;
   min-width: 0;
-  height: 32px;
+  height: 34px;
   padding: 0 10px;
   border: 1px solid color-mix(in srgb, var(--home-text) 18%, transparent);
   border-radius: 8px;
@@ -405,23 +410,33 @@ export const HOME_CSS = `
   outline-offset: 1px;
 }
 
+.dsh-invest-home-search-cancel {
+  flex: none;
+}
+
+.dsh-invest-home-messages-empty {
+  padding: 6px 0 12px;
+  color: var(--home-text-soft);
+  font-size: 13px;
+}
+
 .dsh-invest-home-empty {
   margin: 18px 14px;
   padding: 24px 16px;
-  border: 1px dashed var(--home-border);
-  border-radius: 12px;
+  border: 1px dashed var(--home-border-strong);
+  border-radius: 10px;
   text-align: center;
 }
 
 .dsh-invest-home-empty-title {
   color: var(--home-text);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 500;
 }
 
 .dsh-invest-home-empty-hint {
   margin-top: 5px;
-  color: var(--home-muted);
+  color: var(--home-text-soft);
   font-size: 12px;
 }
 
@@ -465,6 +480,11 @@ export const HOME_CSS = `
     font-size: 16px;
   }
 
+  .dsh-invest-home-search-cancel,
+  .dsh-invest-home-account-action {
+    min-height: 40px;
+  }
+
   .dsh-invest-home-button {
     min-height: 40px;
     padding: 8px 14px;
@@ -479,10 +499,6 @@ export const HOME_CSS = `
 
   .dsh-invest-home-panel {
     padding-inline: 10px;
-  }
-
-  .dsh-invest-home-drawer {
-    margin-inline: 10px;
   }
 
   .dsh-invest-home-empty {

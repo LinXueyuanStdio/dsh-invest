@@ -147,12 +147,20 @@ describe('席位与导航页', () => {
     const registry = host.provided.get('investHome') as {
       registerAccount(protocol: InvestHomeAccountProtocol): () => void;
       account(): InvestHomeAccountProtocol | undefined;
+      setDefaultTab(id: string): () => void;
+      defaultTab(): string | undefined;
     };
     expect(registry).toBeDefined();
     const dispose = registry.registerAccount(makeProtocol('viben'));
     expect(registry.account()?.id).toBe('viben');
     dispose();
     expect(registry.account()).toBeUndefined();
+
+    // 初始 tab 由提供方提名;撤掉之后回到“没有默认”。
+    const disposeDefault = registry.setDefaultTab('discover');
+    expect(registry.defaultTab()).toBe('discover');
+    disposeDefault();
+    expect(registry.defaultTab()).toBeUndefined();
   });
 
   it('导航组拿到 order 0 的首页,标题跟随语言', () => {
