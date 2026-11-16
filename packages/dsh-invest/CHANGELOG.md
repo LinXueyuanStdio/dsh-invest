@@ -12,6 +12,10 @@
   通过 `dialogHost` 挂到 body 固定层，不再被固定高度 stage 的 overflow 或页面
   header 裁掉；host 复制 Vela 的 `--vela-*` 主题变量（并给宿主 token fallback），
   对话框面板不再透明；顶栏齿轮 action 绑定到本图，避免多图同时挂载时开在别的图上。
+- **详情图画线工具默认收起**：构造 workspace 时关掉共享画线栏，用 Vela 的
+  `chart.drawings.showToolbar(false)` 与 `ctx.topbar.setVisible('undo-redo', false)`
+  默认收起左侧画线栏和顶栏撤销/重做；右上角新增「画线工具」action（铅笔图标），
+  点击通过同样两个 API 一起显示/收起，不用 CSS 显隐，也不销毁工具栏状态。
 - **自选分组的管理元数据**：`WatchlistGroup` 增加可选的 `description`（一句话）
   与 `views`（`YYYY-MM-DD` → 当天选中次数）。它们是用户意图的一部分，随
   `watchlist.json` 持久化，不另起数据库；自选插件据此做管理页与按浏览天数排序。

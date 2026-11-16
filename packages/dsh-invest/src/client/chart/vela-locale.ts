@@ -51,6 +51,7 @@ export const VELA_MESSAGES = {
   pine: msg('dsh-invest.vela.pine', DICT_EN['vela.panel.pine']),
   detail: msg('dsh-invest.vela.detail', DICT_EN['vela.panel.detail']),
   settings: msg('dsh-invest.vela.settings', 'Chart settings'),
+  drawTools: msg('dsh-invest.vela.drawTools', 'Drawing tools'),
 } as const;
 
 /** 我们的消息的中文译文;英文就是每个 `msg()` 的 defaultMessage。 */
@@ -64,6 +65,7 @@ const ZH: Readonly<Record<string, string>> = {
   'dsh-invest.vela.pine': DICT_ZH['vela.panel.pine'],
   'dsh-invest.vela.detail': DICT_ZH['vela.panel.detail'],
   'dsh-invest.vela.settings': '图表设置',
+  'dsh-invest.vela.drawTools': '画线工具',
 };
 
 let registered = false;

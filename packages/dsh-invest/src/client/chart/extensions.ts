@@ -32,6 +32,7 @@ import {
   Newspaper,
   NotebookPen,
   Pause,
+  Pencil,
   Play,
   Radio,
   RotateCcw,
@@ -480,6 +481,37 @@ let watchlistOnShown: (() => void) | undefined;
  */
 let settingsIconInstalled = false;
 const installedSettingsActions = new Set<string>();
+
+let drawIconInstalled = false;
+const installedDrawActions = new Set<string>();
+
+/** 详情图的「显示画线工具栏/撤销重做」开关 action;按钮固定右上角。 */
+export function installVelaDrawToolsAction(options: {
+  readonly id: string;
+  readonly run: (ctx: WidgetContext) => void;
+}): () => void {
+  ensureVelaLocales();
+  if (!drawIconInstalled) {
+    drawIconInstalled = true;
+    registerIcon('dsh-draw-tools', iconMarkup(Pencil));
+  }
+  if (installedDrawActions.has(options.id)) return () => { /* 已注册 */ };
+  installedDrawActions.add(options.id);
+  const dispose = registerWidgetAction({
+    id: options.id,
+    target: 'topbar',
+    label: VELA_MESSAGES.drawTools,
+    icon: 'dsh-draw-tools',
+    iconOnly: true,
+    align: 'right',
+    order: 11,
+    run: (ctx: WidgetContext) => { options.run(ctx); },
+  });
+  return () => {
+    installedDrawActions.delete(options.id);
+    dispose();
+  };
+}
 
 export function installVelaSettingsAction(options: {
   readonly id?: string;

@@ -15,7 +15,7 @@ test.describe('US-16 详情图 Vela 设置浮层', () => {
     await openChart(page);
     await seedWatchlist(page, {
       groups: [{ id: 'g-core', name: '核心', parentId: null, order: 0 }],
-      items: [{ id: 'i-600519', instrumentId: 'tencent:600519', groupId: 'g-core', order: 0, addedAt: 1 }],
+      items: [{ id: 'i-600519', instrumentId: 'eastmoney:510300', groupId: 'g-core', order: 0, addedAt: 1 }],
     });
     await openWatchlist(page);
   });
@@ -23,7 +23,7 @@ test.describe('US-16 详情图 Vela 设置浮层', () => {
   test('设置弹窗完整可见,Canvas 与涨跌色可读', async ({ page }, testInfo) => {
     const panel = surface(page);
     await expect(panel.locator('tbody tr')).toHaveCount(1);
-    await expect(panel.locator('tbody tr')).toContainText('600519');
+    await expect(panel.locator('tbody tr')).toContainText('510300');
     await panel.locator('tbody tr').first().click();
 
     const detail = page.getByTestId('instrument-detail-page').last();
@@ -64,4 +64,30 @@ test.describe('US-16 详情图 Vela 设置浮层', () => {
 
     await page.screenshot({ path: testInfo.outputPath('us16-detail-chart-settings.png'), fullPage: true });
   });
+  test('默认隐藏画线工具栏/撤销重做,右上角按钮可切换', async ({ page }, testInfo) => {
+    const panel = surface(page);
+    await panel.locator('tbody tr').first().click();
+    const chart = page.getByTestId('instrument-detail-chart').last();
+    await expect(chart).toBeAttached({ timeout: 25_000 });
+    const block = page.getByTestId('instrument-detail-chart-block').last();
+    const toolbar = chart.locator('.vela-dtb');
+    const undo = chart.locator('.vela-widget-undo');
+    const redo = chart.locator('.vela-widget-redo');
+    await expect(toolbar).toBeHidden();
+    await expect(undo).toBeHidden();
+    await expect(redo).toBeHidden();
+
+    const toggle = block.getByRole('button', { name: /画线工具|Drawing tools/ }).last();
+    await expect(toggle).toBeAttached();
+    await toggle.evaluate((el) => (el as HTMLElement).click());
+    await expect(toolbar).toBeVisible();
+    await expect(undo).toBeVisible();
+    await expect(redo).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('us16-drawing-tools-shown.png'), fullPage: true });
+
+    await toggle.evaluate((el) => (el as HTMLElement).click());
+    await expect(toolbar).toBeHidden();
+    await expect(undo).toBeHidden();
+  });
+
 });
