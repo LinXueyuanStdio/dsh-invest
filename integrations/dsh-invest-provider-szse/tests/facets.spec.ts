@@ -255,6 +255,34 @@ describe('venue', () => {
     expect(calls[0]!.url).toContain('CATALOGID=1945');
   });
 
+  it('目录中途瞬时失败:返回已抓到的部分,并把中断页交给 warn(不静默少几只)', async () => {
+    const warnings: string[] = [];
+    // 第 1 页满页(10 行 / recordcount 50)才会去要第 2 页;第 2 页 502。
+    const first = [{
+      metadata: { catalogid: '1945', tabkey: 'tab1', pagesize: 10, pageno: 1, pagecount: 5, recordcount: 50 },
+      data: Array.from({ length: 10 }, (_, index) => ({
+        sys_key: `<a href='http://www.szse.cn/market/trend/index.html?code=1599${String(10 + index)}'><u>1599${String(10 + index)}</u></a>`,
+        kzjcurl: `<a href='http://www.szse.cn/disclosure/fund/etf/index.html?stock=1599${String(10 + index)}'><u>ETF${index}</u></a>`,
+      })),
+    }];
+    let calls = 0;
+    const fetchJson = async (): Promise<{ status: number; body: unknown }> => {
+      calls += 1;
+      return calls === 1 ? { status: 200, body: first } : { status: 502, body: null };
+    };
+    const facet = szseCatalogFacet('http://catalog.test', {
+      warn: (message) => { warnings.push(message); },
+      retries: 0,
+      sleep: async () => {},
+    });
+    const symbols = await facet.list('etf', { fetchJson });
+    expect(symbols).toHaveLength(10);
+    expect(calls).toBe(2);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('第 2 页');
+    expect(warnings[0]).toContain('已收 10 只');
+  });
+
   it('symbols 拿到的目录同样只收深市 ETF 段', async () => {
     const catalog = [{
       metadata: { catalogid: '1945', tabkey: 'tab1', pagesize: 10, pageno: 1, pagecount: 1, recordcount: 2 },

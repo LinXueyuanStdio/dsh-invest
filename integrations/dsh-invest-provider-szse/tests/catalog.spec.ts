@@ -7,12 +7,15 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  CATALOG_RETRY_BASE_MS,
   catalogRequest,
   codeOfCell,
   fetchCatalog,
+  isRetryableStatus,
   nameOfCell,
   parseCatalogPage,
   venueSymbolOf,
+  type CatalogHttp,
 } from '../src/host/catalog.ts';
 
 /** 一页 ETF 列表(真实响应里的第一段页签,`tabkey: 'tab1'`)。 */
@@ -217,11 +220,11 @@ describe('目录分页', () => {
     await expect(fetchCatalog(http)).rejects.toThrow(/没有可解析的 ETF 行/);
   });
 
-  it('HTTP 502 / 429 折成可读错误', async () => {
+  it('HTTP 502 / 429 折成可读错误(首页失败即整次失败)', async () => {
     const http502 = async (): Promise<{ status: number; body: unknown }> => ({ status: 502, body: null });
-    await expect(fetchCatalog(http502)).rejects.toThrow(/HTTP 502/);
+    await expect(fetchCatalog(http502, { retries: 0 })).rejects.toThrow(/HTTP 502/);
     const http429 = async (): Promise<{ status: number; body: unknown }> => ({ status: 429, body: null });
-    await expect(fetchCatalog(http429)).rejects.toThrow(/HTTP 429/);
+    await expect(fetchCatalog(http429, { retries: 0 })).rejects.toThrow(/HTTP 429/);
   });
 
   it('上报给核心的标的带 type: etf(Vela 的 ETFs 页签只认这个值)', () => {
@@ -230,5 +233,129 @@ describe('目录分页', () => {
       description: '创业板ETF易方达',
       type: 'etf',
     });
+  });
+});
+
+/** 满页(10 行,6 位深市代码)的目录页,用来逼出下一页请求。 */
+function fullPage(prefix: string, meta: Record<string, unknown> = {}): unknown {
+  return page(Array.from({ length: 10 }, (_, i) => row(`${prefix}${String(i).padStart(2, '0')}`, `ETF${i}`)), {
+    pagesize: 10,
+    recordcount: 50,
+    ...meta,
+  });
+}
+
+/** 按调用顺序回一组 `[status, body]` 或抛错;记录每次 URL。 */
+function scriptedHttp(script: ReadonlyArray<readonly [number, unknown] | Error>): {
+  calls: string[];
+  http: CatalogHttp;
+} {
+  const calls: string[] = [];
+  return {
+    calls,
+    http: async (url) => {
+      calls.push(url);
+      const next = script[calls.length - 1];
+      if (next === undefined) throw new Error(`script 用完了(第 ${calls.length} 次)`);
+      if (next instanceof Error) throw next;
+      return { status: next[0], body: next[1] };
+    },
+  };
+}
+
+describe('目录重试与部分成功', () => {
+  it('只重试瞬时失败:429 与 5xx;4xx/3xx/2xx 不重试', () => {
+    expect(isRetryableStatus(429)).toBe(true);
+    expect(isRetryableStatus(500)).toBe(true);
+    expect(isRetryableStatus(502)).toBe(true);
+    expect(isRetryableStatus(503)).toBe(true);
+    for (const status of [200, 301, 400, 401, 404, 422]) expect(isRetryableStatus(status)).toBe(false);
+  });
+
+  it('502 按退避重试,成功后这一页不丢', async () => {
+    const delays: number[] = [];
+    const { calls, http } = scriptedHttp([
+      [502, null],
+      [200, fullPage('1599', { recordcount: 10 })],
+    ]);
+    const out = await fetchCatalog(http, {
+      sleep: async (ms) => { delays.push(ms); },
+    });
+    expect(calls).toHaveLength(2);
+    // 第 1 次重试前等一个基数;第二次重试才会翻倍。
+    expect(delays).toEqual([CATALOG_RETRY_BASE_MS]);
+    expect(out).toHaveLength(10);
+  });
+
+  it('429 同样重试,重试用尽才折成限速错误', async () => {
+    const { calls, http } = scriptedHttp([[429, null], [429, null], [429, null]]);
+    await expect(fetchCatalog(http, { sleep: async () => {} })).rejects.toThrow(/HTTP 429/);
+    expect(calls).toHaveLength(3); // 首次 + 两次重试
+  });
+
+  it('后续页重试仍失败:返回已抓到的部分并告警,不丢整份目录', async () => {
+    const warnings: string[] = [];
+    const { calls, http } = scriptedHttp([
+      [200, fullPage('1599')],
+      [502, null],
+      [502, null],
+      [502, null],
+    ]);
+    const out = await fetchCatalog(http, {
+      sleep: async () => {},
+      warn: (message) => { warnings.push(message); },
+    });
+    expect(out).toHaveLength(10);
+    expect(calls).toHaveLength(4); // 第 1 页 + 第 2 页三次尝试
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('第 2 页');
+    expect(warnings[0]).toContain('已收 10 只');
+    expect(warnings[0]).toContain('HTTP 502');
+  });
+
+  it('网络错误也按瞬时失败重试;后续页仍失败时同样部分成功', async () => {
+    const warnings: string[] = [];
+    const timeout = new Error('上游请求超时(5000ms),请稍后重试。');
+    const { calls, http } = scriptedHttp([
+      [200, fullPage('1599')],
+      timeout,
+      timeout,
+      timeout,
+    ]);
+    const out = await fetchCatalog(http, {
+      sleep: async () => {},
+      warn: (message) => { warnings.push(message); },
+    });
+    expect(calls).toHaveLength(4);
+    expect(out).toHaveLength(10);
+    expect(warnings[0]).toContain('超时');
+  });
+
+  it('首页网络错误重试用尽后原样抛出(保留可读原因)', async () => {
+    const timeout = new Error('上游请求超时(5000ms),请稍后重试。');
+    const { calls, http } = scriptedHttp([timeout, timeout, timeout]);
+    await expect(fetchCatalog(http, { sleep: async () => {} })).rejects.toThrow(/超时/);
+    expect(calls).toHaveLength(3);
+  });
+
+  it('4xx 不重试,也不拿残缺目录收尾(端点/参数变了要显式失败)', async () => {
+    const warnings: string[] = [];
+    const { calls, http } = scriptedHttp([
+      [200, fullPage('1599')],
+      [404, null],
+    ]);
+    await expect(fetchCatalog(http, {
+      sleep: async () => {},
+      warn: (message) => { warnings.push(message); },
+    })).rejects.toThrow(/HTTP 404/);
+    expect(calls).toHaveLength(2);
+    expect(warnings).toEqual([]);
+  });
+
+  it('解析错误不重试(上游形状变了,连打三次只会拿到同一份坏 JSON)', async () => {
+    const broken = page([{ fund_code: '159910' }]);
+    const { calls, http } = scriptedHttp([[200, broken], [200, broken], [200, broken]]);
+    await expect(fetchCatalog(http, { sleep: async () => {} })).rejects.toThrow(/没有可解析的 ETF 行/);
+    expect(calls).toHaveLength(1);
   });
 });

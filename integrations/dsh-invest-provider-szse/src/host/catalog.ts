@@ -35,6 +35,58 @@ export type CatalogHttp = (
   init?: { headers?: Record<string, string> },
 ) => Promise<{ status: number; body: unknown }>;
 
+/**
+ * 单页最多再试几次(不含首次)。
+ *
+ * 深交所报表接口在连续抓几十页时会偶发 502/429;一页失败就丢掉整份目录
+ * (77 页)代价太大,所以给两次机会。
+ */
+export const CATALOG_RETRIES = 2;
+
+/** 重试退避基数:第 n 次重试前等 `n × 这个值`。 */
+export const CATALOG_RETRY_BASE_MS = 600;
+
+/** 抓目录的可调参数(端点/上限/重试/诊断,测试可注入)。 */
+export interface CatalogFetchOptions {
+  readonly base?: string;
+  readonly maxPages?: number;
+  /** 单页最多再试几次(不含首次);0 = 不重试。 */
+  readonly retries?: number;
+  /** 第 `attempt` 次重试前等多少毫秒(attempt 从 1 开始)。 */
+  readonly retryDelayMs?: (attempt: number) => number;
+  /** 等待面;测试注入 no-op,免得用例真的睡。 */
+  readonly sleep?: (ms: number) => Promise<void>;
+  /** 诊断出口(部分成功时说明在哪一页中断)。 */
+  readonly warn?: (message: string) => void;
+}
+
+/** 默认诊断出口:宿主没接 logger 时的 console 后备。 */
+function defaultWarn(message: string): void {
+  console.warn(`[dsh-invest-provider-szse] ${message}`);
+}
+
+/** 默认等待面。 */
+function defaultSleep(ms: number): Promise<void> {
+  return new Promise((resolve) => { setTimeout(resolve, Math.max(0, ms)); });
+}
+
+/** 错误 → 一行可读原因。 */
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * 这个状态码值不值得等一会儿再试。
+ *
+ * 429 是限速(上游明确要求稍后),5xx 是上游/边缘节点的瞬时故障;4xx(除 429)
+ * 是请求本身或权限问题,重试只会把同一个错误打三遍。
+ * @param status - HTTP 状态码。
+ * @returns 可重试时为 true。
+ */
+export function isRetryableStatus(status: number): boolean {
+  return status === 429 || (status >= 500 && status <= 599);
+}
+
 /** 目录里的一只 ETF。 */
 export interface SzseInstrument {
   /** 裸 6 位代码。 */
@@ -215,34 +267,103 @@ export function catalogRequest(
 }
 
 /**
+ * 读一页,可重试的失败按退避再来。
+ *
+ * 返回**最后一次**响应(即使还是 429/5xx),让调用方保持原来的错误口径;
+ * 网络层抛错则重试后原样抛出。解析失败不在这里重试 —— 那是上游形状变了,
+ * 连打三次只会得到同一份坏 JSON。
+ * @param http - 核心的出站面。
+ * @param page - 页码(只用于错误/诊断)。
+ * @param options - 端点、重试次数、退避与等待面(忽略本函数用不到的字段)。
+ * @returns 上游响应(可能是最后一次仍失败的 429/5xx)。
+ */
+async function requestPage(
+  http: CatalogHttp,
+  page: number,
+  options: CatalogFetchOptions,
+): Promise<{ status: number; body: unknown }> {
+  const retries = Math.max(0, Math.floor(options.retries ?? CATALOG_RETRIES));
+  const delayOf = options.retryDelayMs ?? ((attempt: number) => attempt * CATALOG_RETRY_BASE_MS);
+  const sleep = options.sleep ?? defaultSleep;
+  const request = catalogRequest(page, options.base ?? SITE_BASE);
+  let last: { status: number; body: unknown } | undefined;
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    if (attempt > 0) await sleep(delayOf(attempt));
+    try {
+      const response = await http(request.url, request.init);
+      last = response;
+      lastError = undefined;
+      if (!isRetryableStatus(response.status)) return response;
+    } catch (error) {
+      last = undefined;
+      lastError = error;
+    }
+  }
+  if (last !== undefined) return last;
+  throw lastError instanceof Error ? lastError : new Error(messageOf(lastError));
+}
+
+/**
  * 逐页读完整个 ETF 目录。
  *
  * 串行而不是并发:这是公开报表接口,一次打开图表搜索就并发十几枪更容易被限速
  * (实测连续抓 77 页时出现过 502),宿主还会把结果缓存一小时。
  *
- * 停止条件只有三种,任一命中即停:**空页**、**短页**(行数 < 上游页宽)、
- * **到达 recordcount**。`maxPages` 只防「recordcount 恒缺席 + 永远回满页」的死循环。
+ * 停止条件:**空页**、**短页**(行数 < 上游页宽)、**到达 recordcount**,以及
+ * **某一页重试后仍失败**(此时返回已抓到的部分,见下)。`maxPages` 只防
+ * 「recordcount 恒缺席 + 永远回满页」的死循环。
+ *
+ * 失败语义:**首页失败整次枚举失败**(空目录与「深交所没有 ETF」在界面上一样,
+ * 不能假装成功);后续页失败则返回**已抓到的部分**并告警 —— 77 页串行里丢一页
+ * 就丢掉整份目录,代价比缺少尾部若干只 ETF 大得多。下一轮预热会重来。
+ *
  * @param http - 核心的出站面(目录与 K 线共用,代理设置因此一致)。
- * @param options - 端点与页数上限覆盖(测试用)。
- * @returns 去重后的目录(顺序与上游一致)。
+ * @param options - 端点、页数上限、重试与诊断覆盖(测试用)。
+ * @returns 去重后的目录(顺序与上游一致;可能因中途失败而是部分目录)。
  */
 export async function fetchCatalog(
   http: CatalogHttp,
-  options: { readonly base?: string; readonly maxPages?: number } = {},
+  options: CatalogFetchOptions = {},
 ): Promise<SzseInstrument[]> {
   const base = options.base ?? SITE_BASE;
   const maxPages = Math.max(1, Math.floor(options.maxPages ?? CATALOG_MAX_PAGES));
+  const warn = options.warn ?? defaultWarn;
   const seen = new Set<string>();
   const out: SzseInstrument[] = [];
 
   for (let page = 1; page <= maxPages; page += 1) {
-    const request = catalogRequest(page, base);
-    const response = await http(request.url, request.init);
-    if (response.status === 429) throw new Error('深交所目录接口限速(HTTP 429)。');
-    if (response.status < 200 || response.status >= 300) {
-      throw new Error(`深交所目录接口返回 HTTP ${response.status}。`);
+    let body: unknown;
+    let failure: { readonly transient: boolean; readonly reason: string; readonly error?: unknown } | undefined;
+    try {
+      const response = await requestPage(http, page, options);
+      if (response.status === 429) {
+        failure = { transient: true, reason: '深交所目录接口限速(HTTP 429)。' };
+      } else if (response.status < 200 || response.status >= 300) {
+        failure = {
+          transient: isRetryableStatus(response.status),
+          reason: `深交所目录接口返回 HTTP ${response.status}。`,
+        };
+      } else {
+        body = response.body;
+      }
+    } catch (error) {
+      // 网络/超时是瞬时的;解析错误不在这里(见 parseCatalogPage,它会直接抛)。
+      failure = { transient: true, reason: messageOf(error), error };
     }
-    const parsed = parseCatalogPage(response.body);
+    if (failure !== undefined) {
+      /*
+       * 只有**瞬时**失败才值得用残缺目录收尾:4xx(除 429)是端点/参数变了,
+       * 返回半份目录只会让界面上「少几只」看起来像上游真的没有它们。
+       */
+      if (page === 1 || out.length === 0 || !failure.transient) {
+        throw failure.error instanceof Error ? failure.error : new Error(failure.reason);
+      }
+      warn(`目录在第 ${page} 页中断(已收 ${out.length} 只 ETF),本轮先返回已抓到的部分:${failure.reason}`);
+      break;
+    }
+    const parsed = parseCatalogPage(body);
 
     if (page === 1 && parsed.rows > 0 && parsed.instruments.length === 0) {
       throw new Error('深交所目录首页没有可解析的 ETF 行 —— 上游的列名或页签形状变了。');
