@@ -49,7 +49,7 @@ test.describe('US-14 标的详情主从布局', () => {
     await page.screenshot({ path: testInfo.outputPath('us14-timeframe-1h.png'), fullPage: true });
 
     // Vela 自带的图表设置(gear)仍然可用。
-    await page.getByTitle(/图表设置|Chart settings/).last().click();
+    await page.getByRole('button', { name: /图表设置|Chart settings/ }).last().click();
     await expect(page.getByText(/Canvas|Scales and lines/).first()).toBeVisible({ timeout: 10_000 });
     await page.screenshot({ path: testInfo.outputPath('us14-chart-settings.png'), fullPage: true });
     await page.keyboard.press('Escape');
@@ -136,7 +136,7 @@ test.describe('US-14 标的详情主从布局', () => {
     await page.screenshot({ path: testInfo.outputPath('us14-mobile-detail.png'), fullPage: true });
 
     // 手机上的图表设置:走 Vela 的 mobile 呈现,不能被 390 宽裁掉。
-    await page.getByTitle(/图表设置|Chart settings/).last().click();
+    await page.getByRole('button', { name: /图表设置|Chart settings/ }).last().click();
     await expect(page.getByText(/Canvas|Scales and lines/).first()).toBeVisible({ timeout: 10_000 });
     // 设置面板有淡入动画:等它落定再截图,否则会拍到半透明的一帧。
     await page.waitForTimeout(600);

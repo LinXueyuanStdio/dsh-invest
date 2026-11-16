@@ -93,4 +93,18 @@ test.describe('US-15 自选分组 tablist 与管理页', () => {
     await expect(panel.getByTestId('group-create-dynamic')).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('us15-create-menu.png'), fullPage: true });
   });
+  test('390px 窄屏列自适应:成交额让位,表不被裁', async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const panel = surface(page);
+    await expect(panel.getByTestId('group-tabs')).toBeVisible();
+    const headers = panel.locator('thead');
+    await expect(headers).toContainText(/名称|Name/);
+    await expect(headers).toContainText(/最新价|Last/);
+    await expect(headers).toContainText(/走势|Trend/);
+    await expect(headers).not.toContainText(/24H 成交额|24H VOL/);
+    const overflow = await panel.locator('tbody').evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(2);
+    await page.screenshot({ path: testInfo.outputPath('us15-narrow-columns.png'), fullPage: true });
+  });
+
 });

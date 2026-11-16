@@ -18,6 +18,7 @@
 import { createElement, useEffect, useRef, useState, type ReactElement } from 'react';
 import type { WatchlistItem, WatchlistQuote, WatchlistLabel } from 'dsh-invest/client/service';
 import { columnKind, isBuiltInColumnId, isSortableKind, type ResolvedColumn } from '../columns.ts';
+import { columnMinWidth } from '../grid.ts';
 import type { Translate } from '../i18n.ts';
 import {
   buildGridPayload,
@@ -109,6 +110,66 @@ function sortableKindOf(id: string): string {
 }
 
 /**
+ * 窄面板的列自适应:先保证名称/价格/涨跌,再按优先级补时序、状态、成交额等,
+ * 放不下的列直接不建。宽面板原样返回。
+ *
+ * 只在表格层做,不改 `view.columns` —— 用户勾选的列仍然在列菜单里,拉宽面板就回来。
+ * 非名称列在窄面板上压到各自的最小宽度,差额留给名称列(见 stretchColumnsToWidth)。
+ * @param columns - 当前用户可见列。
+ * @param availableWidth - 表格外层实测宽度(px);0 = 还没量到,不裁。
+ * @returns 实际建表的列。
+ */
+export function fitColumnsToWidth(
+  columns: readonly ResolvedColumn[],
+  availableWidth: number,
+): readonly ResolvedColumn[] {
+  if (availableWidth <= 0 || columns.length === 0 || availableWidth >= 560) return columns;
+  const originalTotal = columns.reduce((sum, column) => sum + (column.width ?? 0), 0);
+  if (originalTotal <= availableWidth) return columns;
+  const byKind = new Map<string, ResolvedColumn>();
+  for (const column of columns) {
+    const kind = isBuiltInColumnId(column.contribution.id) ? columnKind(column.contribution.id) : '';
+    if (kind !== '' && !byKind.has(kind)) byKind.set(kind, column);
+  }
+  const keep = new Set<string>();
+  let used = 0;
+  const add = (column: ResolvedColumn): void => {
+    const kind = isBuiltInColumnId(column.contribution.id) ? columnKind(column.contribution.id) : '';
+    const width = columnMinWidth(column.contribution.id) || (column.width ?? 0);
+    keep.add(column.contribution.id);
+    used += width;
+  };
+  // 必选列按顺序放;连它们都放不下时只留名称。
+  for (const kind of ['name', 'price', 'pct']) {
+    const column = byKind.get(kind);
+    if (column === undefined) continue;
+    if (keep.size === 0) { add(column); continue; }
+    const width = columnMinWidth(column.contribution.id) || (column.width ?? 0);
+    if (used + width <= availableWidth) add(column);
+  }
+  // 时间序列/状态优先;成交额、涨跌额等在更宽时再出现。
+  for (const kind of ['spark', 'status', 'amount', 'chg', 'turnover', 'vr', 'funding']) {
+    const column = byKind.get(kind);
+    if (column === undefined) continue;
+    const width = columnMinWidth(column.contribution.id) || (column.width ?? 0);
+    if (used + width <= availableWidth) add(column);
+  }
+  // 注入列没有优先级:放得下就保留,放不下不在窄面板硬塞。
+  for (const column of columns) {
+    const kind = isBuiltInColumnId(column.contribution.id) ? columnKind(column.contribution.id) : '';
+    if (kind !== '') continue;
+    const width = column.width ?? 0;
+    if (used + width <= availableWidth) { keep.add(column.contribution.id); used += width; }
+  }
+  return columns
+    .filter((column) => keep.has(column.contribution.id))
+    .map((column) => {
+      const kind = isBuiltInColumnId(column.contribution.id) ? columnKind(column.contribution.id) : '';
+      return kind === '' ? column : { ...column, width: columnMinWidth(column.contribution.id) };
+    });
+}
+
+/**
  * 把列宽之和补到可用宽度。
  *
  * Grid 是 `table-layout: fixed`,列宽之和小于容器时右侧会留一条空白;这里让名称列
@@ -186,7 +247,7 @@ export function GridTable(props: GridTableProps): ReactElement {
   const payloadFor = (width: number) => buildGridPayload(
     props.rows,
     props.quotes,
-    stretchColumnsToWidth(props.columns, width),
+    stretchColumnsToWidth(fitColumnsToWidth(props.columns, width), width),
     props.t,
     props.labels,
     props.locale,

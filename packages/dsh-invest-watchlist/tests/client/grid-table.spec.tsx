@@ -5,8 +5,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import { GridTable } from '../../src/client/components/grid-table.tsx';
-import { builtInColumns, resolveColumns, type ResolvedColumn } from '../../src/client/columns.ts';
+import { fitColumnsToWidth, GridTable } from '../../src/client/components/grid-table.tsx';
+import { builtInColumns, columnKind, resolveColumns, type ResolvedColumn } from '../../src/client/columns.ts';
 import { DEFAULT_GRID_PRESENTATION } from '../../src/client/grid.ts';
 import { DICT_EN, DICT_ZH } from '../../src/client/i18n.ts';
 import { flush, mount } from './helpers/kit.ts';
@@ -688,4 +688,26 @@ describe('GridTable', () => {
     expect(onSelect).not.toHaveBeenCalled();
     view.unmount();
   });
+describe('窄面板列自适应', () => {
+  const cols = allVisible('name', 'price', 'pct', 'spark', 'status', 'amount');
+  const kinds = (list: readonly ResolvedColumn[]): string[] => list.map((column) => columnKind(column.contribution.id));
+
+  it('宽面板保留全部列', () => {
+    expect(kinds(fitColumnsToWidth(cols, 600))).toEqual(['name', 'price', 'pct', 'spark', 'status', 'amount']);
+  });
+
+  it('390px 先保留名称/价格/涨跌/分时/状态,成交额让位', () => {
+    expect(kinds(fitColumnsToWidth(cols, 390))).toEqual(['name', 'price', 'pct', 'spark', 'status']);
+  });
+
+  it('262px 只保留名称/价格/涨跌;220px 再让出涨跌', () => {
+    expect(kinds(fitColumnsToWidth(cols, 262))).toEqual(['name', 'price', 'pct']);
+    expect(kinds(fitColumnsToWidth(cols, 220))).toEqual(['name', 'price']);
+  });
+
+  it('还没量到宽度时不动列', () => {
+    expect(fitColumnsToWidth(cols, 0)).toBe(cols);
+  });
+});
+
 });

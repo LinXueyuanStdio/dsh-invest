@@ -726,6 +726,8 @@ const CSS = `
 .dsh-invest-watchlist-content {
   display: flex;
   flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
   min-height: 0;
 }
 
@@ -776,6 +778,8 @@ const CSS = `
 
 .dsh-invest-watchlist-table {
   flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
   min-height: 120px;
   /* 列放不下时横向滚动,而不是裁掉数字。 */
   overflow: auto;
