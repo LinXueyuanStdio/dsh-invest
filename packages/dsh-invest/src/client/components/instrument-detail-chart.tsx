@@ -27,6 +27,7 @@ import { Activity, Settings2 } from 'lucide-react';
 import type { DataProvider, NativeIndicatorInfo, OHLCV, VelaTheme } from '@luxalgo/vela';
 import { describeError } from '../../shared/errors.ts';
 import { createHostProvider } from '../chart/host-provider.ts';
+import { venueTimeframesOf } from '../chart/venue-timeframes.ts';
 import { sharedMarketStream } from '../chart/market-stream.ts';
 import { marketIdentityOfKey } from '../chart/venue-market.ts';
 import { clientChartProviderOf } from '../chart/provider-registry.ts';
@@ -91,6 +92,11 @@ export interface InstrumentDetailChartProps {
   readonly downColor?: string;
   /** 触屏/整页落点:设置对话框走 Vela 的 mobile 呈现(全屏)。 */
   readonly mobile?: boolean;
+  /**
+   * 该标的所属 venue 支持的周期(Vela 写法);缺省按 `/sources` 的 venue 投影读。
+   * 只用于过滤周期条:过滤后为空时保留全部档位(fail open)。
+   */
+  readonly supportedTimeframes?: readonly string[];
   /** 测试注入口；缺省动态 import Vela。 */
   readonly createChart?: (
     container: HTMLElement,
@@ -393,6 +399,7 @@ type ChartStatus = 'loading' | 'ready' | 'empty' | 'error';
 export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactElement {
   const { symbol, locale } = props;
   const [period, setPeriod] = useState<string>(DEFAULT_PERIOD);
+  const [fetchedTimeframes, setFetchedTimeframes] = useState<readonly string[] | undefined>(undefined);
   const [status, setStatus] = useState<ChartStatus>('loading');
   const [message, setMessage] = useState<string | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
@@ -409,8 +416,33 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
   const creatingRef = useRef(false);
   const localeRef = useRef(locale);
   localeRef.current = locale;
-  const marketRef = useRef({ symbol, period });
-  marketRef.current = { symbol, period };
+  /*
+   * 周期条按 venue 支持的周期过滤:通用档位里总有源没有的(腾讯 A 股没有 4h),
+   * 留在界面上就是一次可预见的 not-covered。过滤后为空(旧宿主/没有元数据)时
+   * 保留全部档位 —— 宁可多给一个按钮,也不能因为读不到元数据把图变成没周期可选。
+   */
+  const periods = props.supportedTimeframes ?? fetchedTimeframes;
+  const availablePeriods = periods === undefined || periods.length === 0
+    ? PERIODS
+    : PERIODS.filter((one) => periods.includes(one.id));
+  const visiblePeriods = availablePeriods.length > 0 ? availablePeriods : PERIODS;
+  const effectivePeriod = visiblePeriods.some((one) => one.id === period)
+    ? period
+    : (visiblePeriods.find((one) => one.id === DEFAULT_PERIOD)?.id ?? visiblePeriods[0]!.id);
+
+  const marketRef = useRef({ symbol, period: effectivePeriod });
+  marketRef.current = { symbol, period: effectivePeriod };
+
+  // 未注入时按 `/sources` 的 venue 投影读一次该源支持的周期;读不到就保留全档位。
+  useEffect(() => {
+    if (props.supportedTimeframes !== undefined) return undefined;
+    let cancelled = false;
+    const { venue } = parseDetailSymbol(symbol);
+    void venueTimeframesOf(venue, locale).then((list) => {
+      if (!cancelled) setFetchedTimeframes(list);
+    }).catch(() => { /* 读不到就保留全档位 */ });
+    return () => { cancelled = true; };
+  }, [symbol, locale, props.supportedTimeframes]);
 
   // 卸载只销毁一次:切标的/周期不销毁图,否则指标、设置、缩放都会丢。
   useEffect(() => {
@@ -505,7 +537,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
         creatingRef.current = false;
       }
     })();
-  }, [symbol, period, attempt, onStatus, props.createChart]);
+  }, [symbol, effectivePeriod, attempt, onStatus, props.createChart]);
 
   // 颜色变化只改渲染配置,不重建图。
   useEffect(() => {
@@ -585,7 +617,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
   useEffect(() => {
     setIndicatorsOpen(false);
     setIndicatorItems([]);
-  }, [symbol, period]);
+  }, [symbol, effectivePeriod]);
 
   // 打开指标菜单时向 Vela 要一次目录(它知道当前图支持哪些指标)。
   useEffect(() => {
@@ -639,13 +671,13 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
           role="group"
           aria-label={copy(locale, 'K 线周期', 'Candle interval')}
         >
-          {PERIODS.map((one) => (
+          {visiblePeriods.map((one) => (
             <button
               key={one.id}
               type="button"
               className="dsh-invest-instrument-period"
               data-testid={`instrument-detail-period-${one.id}`}
-              aria-pressed={one.id === period ? 'true' : 'false'}
+              aria-pressed={one.id === effectivePeriod ? 'true' : 'false'}
               onClick={() => { setPeriod(one.id); }}
             >
               {locale === 'en' ? one.en : one.zh}
@@ -724,7 +756,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
           ref={hostRef}
           className="dsh-invest-instrument-chart-host"
           data-testid="instrument-detail-chart"
-          data-period={period}
+          data-period={effectivePeriod}
           data-status={status}
           data-switching={switching ? 'true' : undefined}
         />

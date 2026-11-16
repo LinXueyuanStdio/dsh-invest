@@ -169,4 +169,54 @@ describe('InstrumentDetailChart', () => {
     expect(view.query('[data-testid="instrument-detail-indicator-menu"]')).toBeNull();
     view.unmount();
   });
+
+  test('周期条按 venue 支持的周期过滤（腾讯 A 股没有 4h）', async () => {
+    const made = fakeChart();
+    const createChart = readyCreate(made.handle);
+    const view = mount(
+      <InstrumentDetailChart
+        symbol="tencent:603986"
+        locale="zh"
+        supportedTimeframes={['15', '60', 'D', 'W']}
+        createChart={createChart}
+      />,
+    );
+    await flush(async () => { await Promise.resolve(); });
+    expect(view.query('[data-testid="instrument-detail-period-240"]')).toBeNull();
+    expect(view.query('[data-testid="instrument-detail-period-D"]')).not.toBeNull();
+    expect(view.query('[data-testid="instrument-detail-period-W"]')).not.toBeNull();
+    view.unmount();
+  });
+
+  test('支持的周期表里没有当前档位时回落到 D，并把图切到 D', async () => {
+    const made = fakeChart();
+    const createChart = readyCreate(made.handle);
+    const view = mount(
+      <InstrumentDetailChart
+        symbol="binance:BTCUSDT"
+        locale="zh"
+        supportedTimeframes={['60', 'D']}
+        createChart={createChart}
+      />,
+    );
+    await flush(async () => { await Promise.resolve(); });
+    act(() => {
+      (view.query('[data-testid="instrument-detail-period-60"]') as HTMLButtonElement).click();
+    });
+    await flush(async () => { await Promise.resolve(); });
+    expect(made.setMarket).toHaveBeenLastCalledWith('binance:BTCUSDT', '60');
+    view.rerender(
+      <InstrumentDetailChart
+        symbol="tencent:603986"
+        locale="zh"
+        supportedTimeframes={['D', 'W']}
+        createChart={createChart}
+      />,
+    );
+    await flush(async () => { await Promise.resolve(); });
+    expect(made.setMarket).toHaveBeenLastCalledWith('tencent:603986', 'D');
+    expect(view.query('[data-testid="instrument-detail-chart"]')?.getAttribute('data-period')).toBe('D');
+    view.unmount();
+  });
+
 });
