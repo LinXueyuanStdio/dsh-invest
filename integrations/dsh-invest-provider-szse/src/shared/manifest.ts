@@ -9,13 +9,20 @@
 
 import type { VenueManifest } from 'dsh-invest';
 import { szseCatalogFacet, szseHistoryFacet, szseMarkets } from '../host/facets.ts';
-import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
+import { SITE_BASE, SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
+
+/** manifest 工厂的可选端口。 */
+export interface SzseManifestOptions {
+  /** 诊断出口（插件入口接宿主 logger；缺省由目录切面回退 console）。 */
+  readonly warn?: (message: string) => void;
+}
 
 /**
  * 深交所的注册项。
+ * @param options - 诊断出口；目录中途失败时用它说明中断位置。
  * @returns 单元素数组（一个 venue 一份 manifest）。
  */
-export function szseManifests(): readonly VenueManifest[] {
+export function szseManifests(options: SzseManifestOptions = {}): readonly VenueManifest[] {
   return [{
     id: SOURCE_ID,
     display: SOURCE_LABEL,
@@ -25,6 +32,9 @@ export function szseManifests(): readonly VenueManifest[] {
     // 与东财、上交所等 ETF 源同一族；数字只决定设置页的排列顺序。
     order: 22,
     markets: szseMarkets(),
-    facets: { catalog: szseCatalogFacet(), history: szseHistoryFacet() },
+    facets: {
+      catalog: szseCatalogFacet(SITE_BASE, options.warn === undefined ? {} : { warn: options.warn }),
+      history: szseHistoryFacet(),
+    },
   }];
 }

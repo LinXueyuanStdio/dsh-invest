@@ -10,6 +10,26 @@
 import type { InvestHostCtx } from 'dsh-invest';
 import { szseManifests } from './shared/manifest.ts';
 
+/** 插件名(宿主 loader 诊断用)。 */
+export const name = 'dsh-invest-provider-szse';
+
+/** 本次 apply 的诊断出口;宿主没提供 logger 时退回 console 后备。 */
+function warnOf(ctx: unknown): (message: string) => void {
+  const source = (ctx as { logger?: unknown } | undefined)?.logger;
+  let named: { warn?(message: string): void } | undefined;
+  if (typeof source === 'function') {
+    try {
+      named = (source as (n?: string) => { warn?(message: string): void })(name);
+    } catch {
+      named = undefined;
+    }
+  }
+  return (message) => {
+    if (named?.warn) named.warn(message);
+    else console.warn(`[${name}] ${message}`);
+  };
+}
+
 /**
  * 在 `ctx.effect` 里注册；effect 在回调之后抛错时显式撤销，避免注册活过插件生命周期。
  * @param ctx - 宿主 context（只需要 effect）。
@@ -33,9 +53,6 @@ function registerVenueEffect(
   }
 }
 
-/** 插件名（宿主 loader 诊断用）。 */
-export const name = 'dsh-invest-provider-szse';
-
 /** 静态注入注册面；核心不在时保持 pending，而不是降级成一个空插件。 */
 export const inject = ['invest'];
 
@@ -44,5 +61,6 @@ export const inject = ['invest'];
  * @param ctx - 宿主插件 context。
  */
 export function apply(ctx: InvestHostCtx): void {
-  registerVenueEffect(ctx, 'szse:venues', () => ctx.invest.provideVenues(szseManifests()));
+  const warn = warnOf(ctx);
+  registerVenueEffect(ctx, 'szse:venues', () => ctx.invest.provideVenues(szseManifests({ warn })));
 }

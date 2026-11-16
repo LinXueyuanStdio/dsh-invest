@@ -2,6 +2,12 @@
 
 > **历史迁移说明**：下文提到的五个旧注册面（`investSources` / `investExecutors` / `investExchanges` / `investLakeVenues` / `investDetails`）**已删除**（M5），现为 `ctx.invest.provideVenues` + manifest 切面；条目保留以记录当时版本。
 
+## Unreleased
+
+- **目录抓取容错**：`429` / `5xx` / 网络超时按退避重试（默认每页两次）；后续页
+  重试用尽后返回已抓到的部分并 `warn`（首页仍显式失败）。`4xx`（除 429）与解析
+  错误不重试、不降级。
+
 ## 0.2.0 - 2026-11-16
 
 - 增加 `locale/en.json` 与 `locale/zh.json`:插件页「包含的组件」里这一行的开关标题与

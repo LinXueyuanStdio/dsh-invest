@@ -243,16 +243,35 @@ export function szseMarkets(): readonly MarketDecl[] {
   }];
 }
 
+/** 目录切面的可选端口（诊断 + 测试用的重试覆盖）。 */
+export interface SzseCatalogFacetOptions {
+  /** 诊断出口（中途失败时说明在哪一页中断、已收多少只）。 */
+  readonly warn?: (message: string) => void;
+  /** 单页重试次数（缺省用 catalog 的默认值）。 */
+  readonly retries?: number;
+  /** 退避等待面（测试注入 no-op）。 */
+  readonly sleep?: (ms: number) => Promise<void>;
+}
+
 /**
  * 标的目录切面。
  * @param catalogBase - 目录端点 origin（测试可换；生产与 K 线同一台主机）。
+ * @param options - 诊断出口与重试覆盖。
  * @returns 深交所 ETF 列表，折成 `SymbolRow`。
  */
-export function szseCatalogFacet(catalogBase: string = SITE_BASE): CatalogFacet {
+export function szseCatalogFacet(
+  catalogBase: string = SITE_BASE,
+  options: SzseCatalogFacetOptions = {},
+): CatalogFacet {
   return {
     caps: {},
     async list(_market, port): Promise<readonly SymbolRow[]> {
-      const instruments = await fetchCatalog(port.fetchJson, { base: catalogBase });
+      const instruments = await fetchCatalog(port.fetchJson, {
+        base: catalogBase,
+        ...(options.warn === undefined ? {} : { warn: options.warn }),
+        ...(options.retries === undefined ? {} : { retries: options.retries }),
+        ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
+      });
       return instruments.map((instrument) => {
         const row = venueSymbolOf(instrument);
         return {
