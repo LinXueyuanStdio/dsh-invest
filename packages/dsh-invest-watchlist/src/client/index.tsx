@@ -106,11 +106,24 @@ const windowOwners = new WeakSet<object>();
 const mountedHosts = new WeakSet<object>();
 
 /** 自选图标(行内 SVG,不依赖宿主图标包)。 */
-function watchlistIcon(size: number, state?: 'outline' | 'fill'): ReactElement {
+function watchlistIcon(size: number, selected: boolean): ReactElement {
+  if (selected) {
+    return createElement('svg', {
+      width: size,
+      height: size,
+      viewBox: '0 0 24 24',
+      fill: 'currentColor',
+      'aria-hidden': 'true',
+      focusable: 'false',
+      style: { flex: 'none' },
+    }, createElement('path', {
+      fillRule: 'evenodd',
+      d: 'M4 4.5A2.5 2.5 0 0 1 6.5 2h11A2.5 2.5 0 0 1 20 4.5v15A2.5 2.5 0 0 1 17.5 22h-11A2.5 2.5 0 0 1 4 19.5v-15Zm3.5 3.25a1 1 0 0 0 0 2h9a1 1 0 0 0 0-2h-9Zm0 4.5a1 1 0 0 0 0 2h9a1 1 0 0 0 0-2h-9Zm0 4.5a1 1 0 0 0 0 2h5a1 1 0 0 0 0-2h-5Z',
+    }));
+  }
   return createElement(ListChecks, {
     size,
     strokeWidth: 1.75,
-    fill: state === 'fill' ? 'currentColor' : 'none',
     'aria-hidden': 'true',
     style: { flex: 'none' },
   });
@@ -531,7 +544,7 @@ export function apply(ctx: ClientCtx): void {
           order: 20,
           title: () => t('nav.title'),
           description: () => t('nav.description'),
-          icon: (size, state) => watchlistIcon(size, state),
+          icon: (size, selected) => watchlistIcon(size, selected),
           component: WatchlistPage,
         }));
       } catch (error) {

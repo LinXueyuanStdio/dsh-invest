@@ -274,7 +274,7 @@ export function NavEditor({
                 </button>
                 <div className="dsh-invest-nav-editor-card">
                   <span className="dsh-invest-nav-editor-icon" aria-hidden="true">
-                    {row.entry.icon?.(20)}
+                    {row.entry.icon?.(20, false)}
                   </span>
                   <div className="dsh-invest-nav-editor-text">
                     <span className="dsh-invest-nav-editor-name">{name}</span>

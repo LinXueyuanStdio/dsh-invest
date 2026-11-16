@@ -61,11 +61,24 @@ export const inject = ['slots'];
 const mountedHosts = new WeakSet<object>();
 
 /** 首页图标(行内图标库组件,不依赖宿主图标包)。 */
-function homeIcon(size: number, state?: 'outline' | 'fill'): ReactElement {
+function homeIcon(size: number, selected: boolean): ReactElement {
+  if (selected) {
+    return createElement('svg', {
+      width: size,
+      height: size,
+      viewBox: '0 0 24 24',
+      fill: 'currentColor',
+      'aria-hidden': 'true',
+      focusable: 'false',
+      style: { flex: 'none' },
+    }, createElement('path', {
+      fillRule: 'evenodd',
+      d: 'M11.3 1.8a1 1 0 0 1 1.4 0l9 8.1a1 1 0 0 1-1.4 1.5L19 10.3V20a2 2 0 0 1-2 2h-3.5v-5.5a1.5 1.5 0 0 0-3 0V22H7a2 2 0 0 1-2-2v-9.7l-1.3 1.1a1 1 0 1 1-1.4-1.5l9-8.1Z',
+    }));
+  }
   return createElement(House, {
     size,
     strokeWidth: 1.75,
-    fill: state === 'fill' ? 'currentColor' : 'none',
     'aria-hidden': 'true',
     style: { flex: 'none' },
   });
@@ -209,7 +222,7 @@ export function apply(ctx: ClientCtx): void {
         order: 0,
         title: () => t('nav.title'),
         description: () => t('nav.description'),
-        icon: (size: number, state) => homeIcon(size, state),
+        icon: (size: number, selected) => homeIcon(size, selected),
         component: makeHomeNavPage({ slots, registry, localeSource }),
       });
       console.info(`[dsh-invest-home] 首页已注册到导航组(${HOME_NAV_ID})。`);
