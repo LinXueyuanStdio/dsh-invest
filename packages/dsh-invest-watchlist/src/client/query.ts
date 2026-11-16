@@ -133,6 +133,10 @@ function fallbackIdentity(raw: string): DisplayName {
 
 /**
  * 显示名:行情优先,labels 兜底,最后解析 instrumentId。
+ *
+ * 「行情优先」有一个例外:很多源只认 ticker,会把 `name` 填成代码(腾讯 A 股就是
+ * `603986`)。那不是名字,让 labels 的显示名赢 —— labels 正是为这种「上游没有
+ * 名字」的源准备的显示缓存。
  * @param item - membership。
  * @param quote - 行情(可缺席)。
  * @param labels - 显示缓存(可缺席)。
@@ -148,9 +152,17 @@ export function displayNameOf(
   // 条目记下的 provider 是加入时的来源;旧文档没有它时才解析身份前缀。
   const provider = item.provider?.trim() ?? '';
   const market = quote?.market ?? label?.market ?? (provider === '' ? fallback.market : provider.toUpperCase());
+  const quoteName = quote?.name?.trim() ?? '';
+  const labelName = label?.name?.trim() ?? '';
+  const code = quote?.code?.trim() || label?.code?.trim() || fallback.code;
+  const name = quoteName !== '' && quoteName !== code
+    ? quoteName
+    : labelName !== ''
+      ? labelName
+      : quoteName !== '' ? quoteName : fallback.name;
   return {
-    name: quote?.name ?? label?.name ?? fallback.name,
-    code: quote?.code ?? label?.code ?? fallback.code,
+    name,
+    code,
     ...(market === undefined ? {} : { market }),
   };
 }

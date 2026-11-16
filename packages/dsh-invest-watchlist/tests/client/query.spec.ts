@@ -77,6 +77,23 @@ describe('显示名', () => {
     expect(raw.market).toBe('CN');
   });
 
+  it('行情 name 只是代码时,labels 的名字赢(腾讯 A 股只回代码)', () => {
+    const labels = { 'tencent:603986': { code: '603986', name: '兆易创新', market: 'TENCENT', updatedAt: 1 } };
+    const codeOnly = displayNameOf(
+      item('i', 'tencent:603986', 'g1', { provider: 'tencent' }),
+      quote('tencent:603986', 1, '603986', '603986'),
+      labels,
+    );
+    expect(codeOnly.name).toBe('兆易创新');
+    // 行情给了真名时仍以行情为准(它是更新的上游事实)。
+    const realName = displayNameOf(
+      item('i', 'tencent:603986', 'g1', { provider: 'tencent' }),
+      quote('tencent:603986', 1, '兆易创新科技', '603986'),
+      labels,
+    );
+    expect(realName.name).toBe('兆易创新科技');
+  });
+
   it('条目自带 provider 时,没有行情/标签也显示这个来源(不靠 instrumentId 前缀)', () => {
     expect(displayNameOf(item('i', 'old:BTCUSDT', 'g1', { provider: 'binance' }), undefined, undefined))
       .toEqual({ name: 'BTCUSDT', code: 'BTCUSDT', market: 'BINANCE' });

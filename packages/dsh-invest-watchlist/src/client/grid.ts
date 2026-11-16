@@ -256,9 +256,9 @@ export interface GridPresentation {
 /** 宿主偏好的涨跌方向。 */
 export type ColorScheme = 'cn' | 'intl';
 
-/** 默认:与引入呈现选项之前画出来的表完全一致。 */
+/** 默认:有名称时用名称做行标题(见名称格 formatter);其余与引入呈现选项前一致。 */
 export const DEFAULT_GRID_PRESENTATION: GridPresentation = Object.freeze({
-  fullNames: false,
+  fullNames: true,
   colorBySign: true,
   colorStrength: false,
   redNegativeFunding: false,
@@ -592,19 +592,25 @@ function gridColumnOf(
           const full = code !== '' ? code : name;
           const symbol = shortTickerOf(full);
           /*
-           * 第一行是短代码(BTC),第二行保留完整代码与市场(BTCUSDT · BINANCE):
-           * 既像专业行情表,又不丢 venue/计价货币。name 是标签/行情给的展示名,
-           * 与代码不同时放进 title 而不是再占一行。
+           * 有**真名**时名称优先做行标题(A 股的腾讯源只认 ticker,名字只能来自
+           * labels;把 603986 当标题等于每行都没有名字)。没有真名(名字就是代码/
+           * 短代码,例如币圈的 BTCUSDT)时仍是短代码做标题,名称留在 title 里。
+           *
+           * `presentation.fullNames` 是用户开关:关掉就回到「代码做标题」。
+           *
+           * 第二行保留完整代码与市场(BTCUSDT · BINANCE / 603986 · TENCENT):
+           * 既像专业行情表,又不丢 venue/计价货币。
            *
            * 聚合行在第二行写「N 个交易场所」:那是**行里真实合并掉的场所数**,
            * 不是估的;只有一个场所时不写(那与平表是同一件事)。
            */
+          const named = presentation.fullNames && name !== '' && name !== full && name !== symbol;
+          const primary = named ? name : symbol;
           const venueCount = Number(venues);
           const merged = venues !== '' && Number.isFinite(venueCount) && venueCount > 1
             ? t('rowMode.venues', { n: venueCount })
             : '';
-          const longName = presentation.fullNames && name !== '' && name !== full && name !== symbol ? name : '';
-          const second = joinParts([longName, full === symbol ? '' : full, market, merged]);
+          const second = joinParts([full === primary ? '' : full, market, merged]);
           const statusWord = status === '' ? '' : t(quoteStatusKey(status as QuoteStatus));
           /*
            * 实时行不再点绿点:状态列已经写着「实时」,每行一个绿点只是噪音。
@@ -619,11 +625,11 @@ function gridColumnOf(
           const mark = logo === undefined
             ? `<span class="dsh-invest-watchlist-asset-icon asset-${escapeHtml(symbol.toLowerCase())}" aria-hidden="true">${glyph}</span>`
             : `<span class="dsh-invest-watchlist-asset-icon is-logo" aria-hidden="true" style="background-image:url('${logo}')"></span>`;
-          const title = name !== '' && name !== full ? ` title="${escapeHtml(name)}"` : '';
+          const title = !named && name !== '' && name !== full ? ` title="${escapeHtml(name)}"` : '';
           return `<div class="dsh-invest-watchlist-symbol"${title}>`
             + mark
             + `<span class="dsh-invest-watchlist-symbol-text">`
-            + `<span class="dsh-invest-watchlist-name">${dot}${escapeHtml(symbol)}</span>`
+            + `<span class="dsh-invest-watchlist-name">${dot}${escapeHtml(primary)}</span>`
             + (second === ''
               ? ''
               : `<span class="dsh-invest-watchlist-code">${escapeHtml(second)}</span>`)
