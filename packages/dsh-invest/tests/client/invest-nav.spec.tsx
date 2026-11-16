@@ -117,10 +117,22 @@ describe('InvestNav 渲染', () => {
       id: 'chart',
       order: 10,
       title: () => '图表',
-      icon: (size) => createElement('svg', { 'data-icon': 'chart', width: size }),
+      icon: (size, state) => createElement('svg', {
+        'data-icon': 'chart',
+        'data-state': state ?? 'outline',
+        width: size,
+      }),
       component: () => null,
     });
-    nav.register({ ...entry('watchlist', 20), title: () => '自选' });
+    nav.register({
+      ...entry('watchlist', 20),
+      title: () => '自选',
+      icon: (size, state) => createElement('svg', {
+        'data-icon': 'watchlist',
+        'data-state': state ?? 'outline',
+        width: size,
+      }),
+    });
     nav.register({ ...entry('strategy', 30), title: () => '策略' });
 
     const selected: string[] = [];
@@ -144,6 +156,9 @@ describe('InvestNav 渲染', () => {
     expect(items[0]?.children[0]?.className).toBe('dsh-invest-nav-icon');
     expect(items[0]?.children[1]?.className).toBe('dsh-invest-nav-label');
     expect(items[0]?.querySelector('svg')?.getAttribute('data-icon')).toBe('chart');
+    // 图标工厂拿到当前状态：未选中 outline，选中 fill（fill 由图标自己画，不靠 CSS）。
+    expect(items[0]?.querySelector('svg')?.getAttribute('data-state')).toBe('outline');
+    expect(items[1]?.querySelector('svg')?.getAttribute('data-state')).toBe('fill');
 
     items[2]?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(selected).toEqual(['strategy']);

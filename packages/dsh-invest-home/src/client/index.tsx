@@ -61,10 +61,11 @@ export const inject = ['slots'];
 const mountedHosts = new WeakSet<object>();
 
 /** 首页图标(行内图标库组件,不依赖宿主图标包)。 */
-function homeIcon(size: number): ReactElement {
+function homeIcon(size: number, state?: 'outline' | 'fill'): ReactElement {
   return createElement(House, {
     size,
     strokeWidth: 1.75,
+    fill: state === 'fill' ? 'currentColor' : 'none',
     'aria-hidden': 'true',
     style: { flex: 'none' },
   });
@@ -208,7 +209,7 @@ export function apply(ctx: ClientCtx): void {
         order: 0,
         title: () => t('nav.title'),
         description: () => t('nav.description'),
-        icon: (size: number) => homeIcon(size),
+        icon: (size: number, state) => homeIcon(size, state),
         component: makeHomeNavPage({ slots, registry, localeSource }),
       });
       console.info(`[dsh-invest-home] 首页已注册到导航组(${HOME_NAV_ID})。`);

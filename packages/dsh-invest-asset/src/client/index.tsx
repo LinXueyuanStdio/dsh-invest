@@ -108,10 +108,11 @@ const windowOwners = new WeakSet<object>();
 const mountedHosts = new WeakSet<object>();
 
 /** 资产图标(行内图标库组件,不依赖宿主图标包)。 */
-function assetIcon(size: number): ReactElement {
+function assetIcon(size: number, state?: 'outline' | 'fill'): ReactElement {
   return createElement(PieChart, {
     size,
     strokeWidth: 1.75,
+    fill: state === 'fill' ? 'currentColor' : 'none',
     'aria-hidden': 'true',
     style: { flex: 'none' },
   });
@@ -360,7 +361,7 @@ export function apply(ctx: ClientCtx): void {
           order: 25,
           title: () => t('nav.title'),
           description: () => t('nav.description'),
-          icon: (size) => assetIcon(size),
+          icon: (size, state) => assetIcon(size, state),
           component: AssetsPage,
         }));
       } catch (error) {

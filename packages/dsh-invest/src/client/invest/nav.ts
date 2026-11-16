@@ -27,6 +27,9 @@ import { describeError } from '../../shared/errors.ts';
 import { createRegistry } from '../../shared/registry.ts';
 import type { Translate } from '../i18n.ts';
 
+/** 导航图标的两种状态：未选中 outline，选中 fill。 */
+export type InvestNavIconState = 'outline' | 'fill';
+
 /** 一个一级页面在渲染时拿到的环境。页面组件是零全局假设的。 */
 export interface InvestNavPageProps {
   /** 界面装饰词的翻译函数（与 tab 正文同一门语言）。 */
@@ -58,8 +61,14 @@ export interface InvestNavEntry {
    * 写成 thunk 才会跟随语言。
    */
   readonly description?: string | (() => string);
-  /** 图标工厂。按 18px 设计，宿主给什么尺寸就用什么尺寸。 */
-  readonly icon?: (size: number) => ReactNode;
+  /**
+   * 图标工厂。按 18px 设计，宿主给什么尺寸就用什么尺寸。
+   *
+   * `state` 由导航组按当前页传入：`outline` 未选中、`fill` 选中。实现必须把
+   * 它交给图标本身（例如 Lucide 的 `fill` 属性），不要用 CSS 去改子 svg 的
+   * `fill` —— 那是覆盖第三方图标内部结构，换一套图标就会失效。
+   */
+  readonly icon?: (size: number, state?: InvestNavIconState) => ReactNode;
   /** 页面本体。切到这一项时由页面壳渲染。 */
   readonly component: (props: InvestNavPageProps) => ReactNode;
 }

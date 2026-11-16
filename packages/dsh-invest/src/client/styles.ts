@@ -301,15 +301,6 @@ const CSS = `
   color: var(--dsw-alias-state-business-primary, #4d6bfe);
 }
 
-/*
- * Lucide 的 svg 根是 fill="none"、描边 currentColor。用 CSS 覆盖根上的 fill，
- * 路径继承后就是同一图形的实心态；不需要每个插件再注册第二套图标。
- * 选中项的文字与图标都继承上面的 business 蓝。
- */
-.dsh-invest-nav-item[aria-current="page"] .dsh-invest-nav-icon svg {
-  fill: currentColor;
-}
-
 .dsh-invest-app-body {
   display: flex;
   flex: 1 1 auto;
