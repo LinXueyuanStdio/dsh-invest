@@ -19,6 +19,7 @@
  */
 
 export type * from './invest/types.ts';
+export type * from './instrument/types.ts';
 export type * from './invest/nav.ts';
 export type * from './invest/watchlist.ts';
 export type * from './invest/scope.ts';

@@ -43,7 +43,6 @@ import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 import { parseDetailSymbol } from '../detail-model.ts';
 import { DETAIL_BARS, loadDetailBars } from '../detail-bars.ts';
 import { createDetailChartStateApi, type DetailChartStateApi } from '../detail-chart-state.ts';
-import { clearActiveDetailChart, setActiveDetailChart, type DetailChartActionPort } from '../detail-chart-actions.ts';
 import type { DetailChartPort } from '../instrument/types.ts';
 
 /** 向左拖到已加载历史边缘时，一次补多少根。 */
@@ -137,7 +136,6 @@ export interface InstrumentDetailChartProps {
   /** 详情图表状态数据库客户端；缺省自建。 */
   readonly stateApi?: DetailChartStateApi;
   /** chart.* 动作换标的:由页面把 id/ticker 映射到自己的选择器。 */
-  readonly onSymbolChange?: (symbol: string) => Promise<void>;
   /** 测试注入口；缺省动态 import Vela。 */
   readonly createChart?: (
     container: HTMLElement,
@@ -731,25 +729,6 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
     // currentTimeframe 只作为初始周期读一次;顶栏之后自己换周期,不触发重建。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbol, timeframesKey, timeframesReady, stateReady, savedState, attempt, props.mobile, props.createChart, onStatus, parsed.venue, parsed.ticker, stateApi]);
-
-  // 详情图动作(detail.chart.*)的端口:动作执行时总是读当前 handle。
-  useEffect(() => {
-    const port: DetailChartActionPort = {
-      screenshot: () => chartRef.current?.screenshot?.() ?? null,
-      getState: () => chartRef.current?.getState?.(),
-      getTimeframe: () => chartRef.current?.getTimeframe?.(),
-      async setTimeframe(timeframe) {
-        await chartRef.current?.setTimeframe?.(timeframe);
-      },
-      ...(props.onSymbolChange === undefined ? {} : {
-        async setSymbol(symbol: string) {
-          await props.onSymbolChange!(symbol);
-        },
-      }),
-    };
-    setActiveDetailChart(port);
-    return () => { clearActiveDetailChart(port); };
-  }, [props.onSymbolChange]);
 
   /*
    * 实例的 chart port：挂载时交给 controller，卸载时收回。port 的每个方法都读

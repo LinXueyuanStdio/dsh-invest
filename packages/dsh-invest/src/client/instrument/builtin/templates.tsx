@@ -58,7 +58,7 @@ export function registerBuiltinTemplates(options: BuiltinRegistrationOptions): (
   disposers.push(slots.registerHeader({
     id: 'core:header',
     priority: -100,
-    render: (ctx, parts) => CoreHeader({ ctx, parts }),
+    render: (ctx, parts) => createElement(CoreHeader, { ctx, parts }),
   }));
   disposers.push(slots.registerChart({
     id: 'core:chart',

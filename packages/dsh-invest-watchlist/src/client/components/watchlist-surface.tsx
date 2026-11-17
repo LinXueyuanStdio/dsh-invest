@@ -84,7 +84,8 @@ import {
   Settings2,
 } from 'lucide-react';
 import type {
-  InstrumentDetailSymbol,
+  InstrumentDetailInstance,
+  InstrumentDetailTarget,
   InvestScope,
   InvestWorkbenchServiceLike,
   WatchlistGroup,
@@ -722,6 +723,32 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const detailWide = detailHosted && (panelWidth === 0 || panelWidth >= SPLIT_MIN_WIDTH);
   const detailNarrow = detailHosted && panelWidth > 0 && panelWidth < SPLIT_MIN_WIDTH;
   /*
+   * 详情实例只创建一次：宽/窄只改外层类名，View 始终在同一个树位置，所以
+   * Vela 不会因为拖分隔条而重建。回调走 ref，拿到的永远是最新一帧的 props。
+   */
+  const detailHandlers = useRef({
+    select: (_instrumentId: string): void => { /* 实例创建后由下面的赋值补上 */ },
+    back: (): void => { /* 同上 */ },
+    search: (): void => { /* 同上 */ },
+  });
+  const [detailInstance, setDetailInstance] = useState<InstrumentDetailInstance | undefined>(undefined);
+  useEffect(() => {
+    if (detailFace === undefined) {
+      setDetailInstance(undefined);
+      return undefined;
+    }
+    const instance = detailFace.create({
+      persistKey: 'watchlist',
+      variant: 'pane',
+      chrome: { back: true, search: true, pager: false },
+      onSelect: (target) => { detailHandlers.current.select(target.instrumentId); },
+      onSearch: () => { detailHandlers.current.search(); },
+      onBack: () => { detailHandlers.current.back(); },
+    });
+    setDetailInstance(instance);
+    return () => { instance.dispose(); };
+  }, [detailFace]);
+  /*
    * 两个弹层各记一对(触发器, 面板):关闭时把焦点还给触发器,焦点不会掉到
    * body 上 —— 用键盘的人按 Esc 之后要能继续从「⋯」往下走。
    */
@@ -1119,18 +1146,40 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     ? undefined
     : state.quotes.get(String(detailItem.instrumentId));
   /** 详情页横向切换用的标的序列(与当前视图同序,去重)。 */
-  const detailSymbols = useMemo<InstrumentDetailSymbol[]>(() => {
+  const detailTargets = useMemo<InstrumentDetailTarget[]>(() => {
     const seen = new Set<string>();
-    const list: InstrumentDetailSymbol[] = [];
+    const list: InstrumentDetailTarget[] = [];
     for (const item of viewItems) {
       const id = String(item.instrumentId);
       if (seen.has(id)) continue;
       seen.add(id);
       const identity = displayNameOf(item, state.quotes.get(id), document?.labels);
-      list.push({ id, name: identity.name, code: identity.code });
+      list.push({
+        instrumentId: id,
+        ...(item.provider === undefined ? {} : { provider: item.provider }),
+        ...(item.market === undefined ? {} : { market: item.market }),
+        name: identity.name,
+        code: identity.code,
+      });
     }
     return list;
   }, [viewItems, state.quotes, document?.labels]);
+  useEffect(() => {
+    if (detailInstance === undefined) return;
+    if (detailItem === undefined) {
+      detailInstance.controller.setVisible(false);
+      return;
+    }
+    detailInstance.controller.setQuoteHint(detailQuote === undefined
+      ? undefined
+      : { price: detailQuote.price, changePct: detailQuote.pct });
+    detailInstance.controller.setTarget({
+      instrumentId: String(detailItem.instrumentId),
+      ...(detailItem.provider === undefined ? {} : { provider: detailItem.provider }),
+      ...(detailItem.market === undefined ? {} : { market: detailItem.market }),
+    }, detailTargets);
+    detailInstance.controller.setVisible(detailHosted && (detailWide || (detailNarrow && detailOpen)));
+  }, [detailInstance, detailItem, detailQuote, detailTargets, detailHosted, detailWide, detailNarrow, detailOpen]);
   const detailContent = selectedItem === undefined
     ? null
     : createElement(DetailPanel, {
@@ -1358,6 +1407,14 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const focusGrid = (): void => {
     const container = rootRef.current?.querySelector<HTMLElement>('[data-testid="watchlist-grid"]');
     container?.focus();
+  };
+  detailHandlers.current = {
+    select: (instrumentId) => {
+      const item = viewItems.find((one) => String(one.instrumentId) === instrumentId);
+      if (item !== undefined) selectItem(item.id);
+    },
+    back: () => { setDetailOpen(false); focusGrid(); },
+    search: () => { setAddOpen(true); },
   };
 
   /**
@@ -2517,54 +2574,13 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 详情页(核心组件)。名字/代码/价格用主表已经拿到的行情先画出来,详情接口
    * 回来后再补盘口与简况 —— 打开一行时不会先看到一块「加载中」的空壳。
    */
-  const detailIdentity = detailItem === undefined
-    ? undefined
-    : displayNameOf(detailItem, detailQuote, document?.labels);
-  const instrumentDetailNode = detailFace === undefined || detailItem === undefined
+  const instrumentDetailNode = detailInstance === undefined
     ? null
-    : createElement(detailFace.Component, {
-      locale: detailLocale,
-      active: String(detailItem.instrumentId),
-      symbols: detailSymbols,
-      variant: detailNarrow ? 'full' : 'split',
-      ...(detailIdentity === undefined ? {} : { name: detailIdentity.name, code: detailIdentity.code }),
-      ...(detailQuote === undefined ? {} : { price: detailQuote.price, changePct: detailQuote.pct }),
-      // Vela 在 canvas 里画,读不到 CSS 变量:按当前配色给具体色值。
-      upColor: prefs.colorScheme === 'intl' ? '#0ecb81' : '#f6465d',
-      downColor: prefs.colorScheme === 'intl' ? '#f6465d' : '#0ecb81',
-      onSelect: (id: string) => {
-        const target = viewItems.find((item) => String(item.instrumentId) === id);
-        if (target !== undefined) selectItem(target.id);
-      },
-      ...(detailNarrow
-        ? {
-          onBack: () => {
-            setDetailOpen(false);
-            focusGrid();
-          },
-        }
-        : {}),
-      onSearch: () => setAddOpen(true),
-    });
-
-  /*
-   * 窄屏的详情占满自选面。这里单独一个根,是因为工具栏/状态行/汇总行在详情页里
-   * 没有意义;底部导航由核心页面壳留在外面,不重画第二条。
-   */
-  if (detailNarrow && detailOpen && instrumentDetailNode !== null) {
-    return createElement('div', {
-      ref: rootRefCallback,
-      className: `dsh-invest-watchlist-root${presentationClasses}${hotbarHideSuffix} is-detail-full`,
-      'data-testid': 'watchlist-surface',
-      'data-layout': 'detail',
-    },
-    createElement('div', { className: 'dsh-invest-watchlist-detail-full', 'data-testid': 'watchlist-detail-full' },
-      instrumentDetailNode),
-    toastNode,
-    addDialog);
-  }
-
-  const splitDetailNode = detailWide
+    : createElement(detailInstance.View);
+  const detailPaneVisible = detailHosted
+    && detailItem !== undefined
+    && (detailWide || (detailNarrow && detailOpen));
+  const splitDetailNode = detailPaneVisible
     ? createElement('div', {
       className: 'dsh-invest-watchlist-detail-pane',
       'data-testid': 'watchlist-detail-pane',
@@ -2648,8 +2664,10 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     ref: rootRefCallback,
     className: `dsh-invest-watchlist-root${presentationClasses}`
       + `${props.chromeTarget === undefined ? '' : ' is-vela-panel'}`
-      + hotbarHideSuffix,
+      + hotbarHideSuffix
+      + (detailNarrow && detailOpen && detailInstance !== undefined ? ' is-detail-full' : ''),
     'data-testid': 'watchlist-surface',
+    ...(detailNarrow && detailOpen ? { 'data-layout': 'detail' } : {}),
   },
   props.chromeTarget === undefined
     ? null

@@ -9,7 +9,7 @@ import type { DetailApi, DetailClientQuery } from '../../src/client/detail-api.t
 import { createInstrumentDetailController } from '../../src/client/instrument/controller.ts';
 import { createSlotRegistry, createTemplateRegistry } from '../../src/client/instrument/registry.ts';
 import { createDetailPersistence } from '../../src/client/instrument/persistence.ts';
-import type { InstrumentDetailPersistence } from '../../src/client/instrument/types.ts';
+import type { InstrumentDetailPersistence, InstrumentDetailTarget } from '../../src/client/instrument/types.ts';
 
 function ok<T>(section: DetailSection, data: T): DetailResponse<T> {
   return {
@@ -66,6 +66,9 @@ interface SetupOptions {
   readonly indexTemplate?: boolean;
   readonly persistence?: InstrumentDetailPersistence;
   readonly persistKey?: string;
+  readonly onBack?: () => void;
+  readonly onSearch?: () => void;
+  readonly onSelect?: (target: InstrumentDetailTarget) => void;
 }
 
 function setup(options: SetupOptions = {}) {
@@ -101,6 +104,9 @@ function setup(options: SetupOptions = {}) {
     now,
     ...(options.persistence === undefined ? {} : { persistence: options.persistence }),
     ...(options.persistKey === undefined ? {} : { persistKey: options.persistKey }),
+    ...(options.onBack === undefined ? {} : { onBack: options.onBack }),
+    ...(options.onSearch === undefined ? {} : { onSearch: options.onSearch }),
+    ...(options.onSelect === undefined ? {} : { onSelect: options.onSelect }),
   });
   const chart = fakeChart();
   controller.attachChart(chart);
@@ -290,5 +296,48 @@ describe('InstrumentDetailController: templates + tabs', () => {
     second.controller.setTarget({ instrumentId: 'binance:BTCUSDT' });
     await settle();
     expect(second.controller.getSnapshot().tab).toBe('core:news');
+  });
+});
+
+
+describe('InstrumentDetailController: header 与 loadMore', () => {
+  test('pager 在 symbols 里回绕并通知 onSelect', async () => {
+    const onSelect = vi.fn();
+    const { controller } = setup({ onSelect });
+    const symbols = [{ instrumentId: 'cn:1' }, { instrumentId: 'cn:2' }, { instrumentId: 'cn:3' }];
+    controller.setTarget({ instrumentId: 'cn:1' }, symbols);
+    await settle();
+    controller.pager(-1);
+    expect(controller.getSnapshot().target.instrumentId).toBe('cn:3');
+    controller.pager(1);
+    expect(controller.getSnapshot().target.instrumentId).toBe('cn:1');
+    expect(onSelect).toHaveBeenCalled();
+  });
+
+  test('back/search 转发宿主回调', () => {
+    const onBack = vi.fn();
+    const onSearch = vi.fn();
+    const { controller } = setup({ onBack, onSearch });
+    controller.back();
+    controller.search();
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(onSearch).toHaveBeenCalledTimes(1);
+  });
+
+  test('loadMore 用 nextCursor 拉下一页，不重复发', async () => {
+    const { controller, api } = setup();
+    controller.setTarget({ instrumentId: 'binance:BTCUSDT' });
+    controller.setVisible(true);
+    await settle();
+    api.news.mockResolvedValueOnce(ok('news', { items: [], nextCursor: 'c1' } satisfies NewsFeed));
+    controller.setTab('core:news');
+    await settle();
+    expect(controller.getSnapshot().sections.news.nextCursor).toBe('c1');
+    api.news.mockResolvedValueOnce(ok('news', { items: [] } satisfies NewsFeed));
+    await controller.loadMore();
+    expect(api.news).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: 'c1' }));
+    api.news.mockClear();
+    await controller.loadMore();
+    expect(api.news).not.toHaveBeenCalled();
   });
 });

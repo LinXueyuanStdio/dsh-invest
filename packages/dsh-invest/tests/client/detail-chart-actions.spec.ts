@@ -6,14 +6,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { InvestAction } from '../../src/shared/actions.ts';
 import {
   registerDetailChartActions,
-  setActiveDetailChart,
   type DetailChartActionPort,
 } from '../../src/client/detail-chart-actions.ts';
 
 const actions: InvestAction[] = [];
 let dispose: (() => void) | undefined;
+let currentPort: DetailChartActionPort | undefined;
 const registry = {
   register(action: InvestAction) { actions.push(action); return () => { /* 不回收 */ }; },
+  get(name: string) { return actions.find((action) => action.name === name); },
 } as never;
 
 function portOf(overrides: Partial<DetailChartActionPort> = {}): DetailChartActionPort {
@@ -30,13 +31,13 @@ function portOf(overrides: Partial<DetailChartActionPort> = {}): DetailChartActi
 afterEach(() => {
   dispose?.();
   dispose = undefined;
-  setActiveDetailChart(undefined);
+  currentPort = undefined;
   actions.splice(0);
 });
 
 describe('detail.chart actions', () => {
   it('注册 screenshot/get_state/set_timeframe/set_symbol', () => {
-    dispose = registerDetailChartActions(registry);
+    dispose = registerDetailChartActions(registry, () => currentPort);
     expect(actions.map((action) => action.name)).toEqual([
       'detail.chart.screenshot',
       'detail.chart.get_state',
@@ -46,15 +47,15 @@ describe('detail.chart actions', () => {
   });
 
   it('没有详情图时抛 ui-not-ready', async () => {
-    dispose = registerDetailChartActions(registry);
+    dispose = registerDetailChartActions(registry, () => currentPort);
     const shot = actions.find((action) => action.name === 'detail.chart.screenshot')!;
     await expect(shot.run({})).rejects.toMatchObject({ code: 'ui-not-ready' });
   });
 
   it('截图/读状态/换周期/换标的走当前端口', async () => {
     const port = portOf();
-    setActiveDetailChart(port);
-    dispose = registerDetailChartActions(registry);
+    currentPort = port;
+    dispose = registerDetailChartActions(registry, () => currentPort);
     const byName = new Map(actions.map((action) => [action.name, action]));
     await expect(byName.get('detail.chart.screenshot')!.run({})).resolves.toEqual({ dataUrl: 'data:image/png;base64,AA' });
     await expect(byName.get('detail.chart.get_state')!.run({})).resolves.toEqual({ state: { charts: [{ timeframe: 'D' }] } });
