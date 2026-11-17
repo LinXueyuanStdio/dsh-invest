@@ -8,19 +8,25 @@
  */
 
 import type { DepthSnapshot, DetailResponse, DetailSection, NewsFeed, ProfileDocument } from '../../shared/detail.ts';
+import type { MarketApi } from '../../shared/chart-contributions/types.ts';
 import { DetailClientError, type DetailApi } from '../detail-api.ts';
 import type { DetailStream } from '../detail-stream.ts';
 import { initialDetailState, parseDetailSymbol, type DetailSectionState } from '../detail-model.ts';
-import type {
-  DetailChartPort,
-  InstrumentDetailController,
-  InstrumentDetailPersistence,
-  InstrumentDetailSnapshot,
-  InstrumentDetailSlotRegistry,
-  InstrumentDetailTarget,
-  InstrumentDetailTemplateRegistry,
-  QuoteHint,
-  TemplateResolution,
+import {
+  contributionMatchesTemplate,
+  type DetailChartPort,
+  type DetailContext,
+  type DetailTabContribution,
+  type DetailTabView,
+  type InstrumentDetailController,
+  type InstrumentDetailPersistence,
+  type InstrumentDetailSnapshot,
+  type InstrumentDetailSlotRegistry,
+  type InstrumentDetailTarget,
+  type InstrumentDetailTemplateRegistry,
+  type InstrumentDetailVariant,
+  type QuoteHint,
+  type TemplateResolution,
 } from './types.ts';
 
 /** controller 的构造参数。 */
@@ -32,8 +38,12 @@ export interface InstrumentDetailControllerDeps {
   readonly templates: InstrumentDetailTemplateRegistry;
   readonly slots: InstrumentDetailSlotRegistry;
   readonly persistence?: InstrumentDetailPersistence;
+  readonly persistKey?: string;
+  readonly variant?: InstrumentDetailVariant;
+  readonly market?: MarketApi;
   readonly now?: () => number;
   readonly onFocus?: () => void;
+  readonly onToast?: (message: string, kind?: 'info' | 'success' | 'error') => void;
   readonly warn?: (message: string) => void;
 }
 
@@ -56,6 +66,23 @@ function normalizeTarget(target: InstrumentDetailTarget): InstrumentDetailTarget
   return { ...target, instrumentId: target.instrumentId.trim() };
 }
 
+/** 没有注入行情端口时的空实现；插件 tab 的 `when` 不应依赖它。 */
+const EMPTY_MARKET: MarketApi = {
+  bars: async () => [],
+  symbols: async () => [],
+  symbolInfo: async () => undefined,
+  capabilities: async () => ({ enumerate: false, stream: false, symbolInfo: false }),
+  subscribe: () => () => undefined,
+};
+
+function titleOf(tab: DetailTabContribution): string {
+  try {
+    return typeof tab.title === 'function' ? tab.title() : tab.title;
+  } catch {
+    return tab.id;
+  }
+}
+
 /**
  * 造一个无头实例。
  * @param deps - 数据、模板、插槽与诊断端口。
@@ -75,7 +102,10 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
   let environmentVisible = true;
   let visible = false;
   let explicitTemplate: string | undefined;
+  let appliedTemplate: string | undefined;
   let chartPort: DetailChartPort | undefined;
+  let self: InstrumentDetailController;
+  const market = deps.market ?? EMPTY_MARKET;
   let snapshot: InstrumentDetailSnapshot = {
     id: deps.id,
     target: { instrumentId: '' },
@@ -236,6 +266,87 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
     syncSubscriptions();
   };
 
+  const tabViewOf = (tab: DetailTabContribution): DetailTabView => ({
+    id: tab.id,
+    title: titleOf(tab),
+    order: tab.order ?? 100,
+    source: tab.core === true ? 'core' : 'plugin',
+  });
+
+  const context = (): DetailContext => ({
+    locale: deps.locale(),
+    target: snapshot.target,
+    ...(snapshot.quoteHint === undefined ? {} : { quoteHint: snapshot.quoteHint }),
+    template: snapshot.template.id,
+    variant: deps.variant ?? 'page',
+    visible: snapshot.visible,
+    tab: snapshot.tab,
+    sections: snapshot.sections,
+    market,
+    setTab: (id) => { self.setTab(id); },
+    openSymbol: (id) => { self.setTarget({ instrumentId: id }); },
+    refresh: () => { self.refresh(); },
+    toast: (message, kind) => {
+      if (deps.onToast !== undefined) deps.onToast(message, kind);
+      else warn(message);
+    },
+  });
+
+  const resolveTabs = (templateId: string): DetailTabView[] => {
+    const template = deps.templates.get(templateId);
+    const defaults = new Set(template?.defaults.tabs ?? []);
+    const snapshotSlots = deps.slots.snapshot();
+    const ctx = context();
+    const tabs = snapshotSlots.tabs.filter((tab) => {
+      if (tab.core === true && !defaults.has(tab.id)) return false;
+      if (!contributionMatchesTemplate(tab, templateId)) return false;
+      try {
+        if (tab.when?.(ctx) === false) return false;
+      } catch (error) {
+        warn(`详情 tab '${tab.id}' 的 when 抛错,按隐藏处理(${String(error)})`);
+        return false;
+      }
+      for (const filter of snapshotSlots.filters) {
+        try {
+          if (filter.when?.(ctx) === false) continue;
+          if (filter.hide(tabViewOf(tab), ctx)) return false;
+        } catch (error) {
+          warn(`详情 tab filter '${filter.id}' 抛错,已忽略(${String(error)})`);
+        }
+      }
+      return true;
+    });
+    return tabs.map(tabViewOf).sort((left, right) => left.order - right.order);
+  };
+
+  const applyTabs = (templateId: string, preferPersisted: boolean): void => {
+    const tabs = resolveTabs(templateId);
+    const valid = new Set(tabs.map((tab) => tab.id));
+    const persisted = deps.persistence !== undefined && deps.persistKey !== undefined
+      ? deps.persistence.readTab(deps.persistKey, templateId)
+      : undefined;
+    let tab = snapshot.tab;
+    if (!valid.has(tab) || preferPersisted) {
+      if (persisted !== undefined && valid.has(persisted)) tab = persisted;
+      else if (!valid.has(tab)) tab = tabs[0]?.id ?? DEFAULT_TAB;
+    }
+    commit({ tabs, ...(tab === snapshot.tab ? {} : { tab }) });
+  };
+
+  const applyTemplate = (resolution: TemplateResolution): void => {
+    const preferPersisted = appliedTemplate === undefined || appliedTemplate !== resolution.id;
+    appliedTemplate = resolution.id;
+    commit({ template: { id: resolution.id, resolvedBy: resolution.resolvedBy, status: 'ready' } });
+    applyTabs(resolution.id, preferPersisted);
+    ensureData();
+  };
+
+  const offSlots = deps.slots.subscribe(() => {
+    if (disposed || snapshot.template.status !== 'ready') return;
+    applyTabs(snapshot.template.id, false);
+    if (visible) ensureData();
+  });
+
   const resolveFor = (target: InstrumentDetailTarget): void => {
     const seq = ++templateSeq;
     const generationAtStart = generation;
@@ -243,14 +354,12 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
     void deps.templates.resolve(target, explicitTemplate)
       .then((resolution: TemplateResolution) => {
         if (disposed || seq !== templateSeq || generationAtStart !== generation) return;
-        commit({ template: { id: resolution.id, resolvedBy: resolution.resolvedBy, status: 'ready' } });
-        ensureData();
+        applyTemplate(resolution);
       })
       .catch((error: unknown) => {
         if (disposed || seq !== templateSeq || generationAtStart !== generation) return;
         warn(`详情实例: 模板判定失败,落 default(${String(error)})`);
-        commit({ template: { id: 'default', resolvedBy: 'default', status: 'ready' } });
-        ensureData();
+        applyTemplate({ id: 'default', resolvedBy: 'default' });
       });
   };
 
@@ -272,7 +381,7 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
 
   const sectionOfActive = (): DetailSection | undefined => sectionOfTab(snapshot.tab);
 
-  return {
+  const controller: InstrumentDetailController = {
     id: deps.id,
     getSnapshot: () => snapshot,
     subscribe(listener) {
@@ -310,12 +419,16 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
     },
     setTab(tabId) {
       if (disposed || tabId === '' || tabId === snapshot.tab) return false;
+      if (!snapshot.tabs.some((tab) => tab.id === tabId)) return false;
       const old = sectionOfActive();
       if (old !== undefined && old !== 'depth') {
         flights.get(old)?.abort();
         flights.delete(old);
       }
       commit({ tab: tabId });
+      if (deps.persistence !== undefined && deps.persistKey !== undefined) {
+        deps.persistence.writeTab(deps.persistKey, snapshot.template.id, tabId);
+      }
       if (visible) ensureData();
       return true;
     },
@@ -363,6 +476,7 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
       if (disposed) return;
       disposed = true;
       generation += 1;
+      offSlots();
       abortAll();
       unsubscribeAll();
       chartPort?.setPaused(true);
@@ -370,4 +484,6 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
       listeners.clear();
     },
   };
+  self = controller;
+  return controller;
 }
