@@ -13,6 +13,7 @@
 
 import type { Bar, CatalogFacet, FeedBar, HistoryFacet, MarketDecl, SymbolRow } from 'dsh-invest';
 import { DAILY_BASE_URL, MAX_LIMIT, MINUTE_BASE_URL } from '../shared/descriptor.ts';
+import { fetchWithHostFallback } from './kline-hosts.ts';
 import {
   CATALOG_BASE,
   classifyTencentError,
@@ -169,16 +170,17 @@ export function tencentHistoryFacet(
       // `+275760-09-13`(甚至 RangeError),上游直接拒。
       const to = q.to ?? Date.now();
 
-      let url: string;
       const minute = MINUTE_PERIODS[timeframe];
+      let response: { status: number; body: unknown };
       if (minute !== undefined) {
-        url = `${minuteBaseUrl}/appstock/app/kline/mkline?param=${symbol},${minute},,${limit}`;
+        response = await fetchWithHostFallback(port.fetchJson, minuteBaseUrl, 'minute',
+          (host) => `${host}/appstock/app/kline/mkline?param=${symbol},${minute},,${limit}`);
       } else {
         const period = DAILY_PERIODS[timeframe];
         if (period === undefined) throw new Error(`tencent 不支持周期 ${timeframe}。`);
-        url = `${dailyBaseUrl}/appstock/app/fqkline/get?param=${symbol},${period},${utcDateOfTime(from)},${utcDateOfTime(to)},${limit},qfq`;
+        response = await fetchWithHostFallback(port.fetchJson, dailyBaseUrl, 'daily',
+          (host) => `${host}/appstock/app/fqkline/get?param=${symbol},${period},${utcDateOfTime(from)},${utcDateOfTime(to)},${limit},qfq`);
       }
-      const response = await port.fetchJson(url);
       if (response.status < 200 || response.status >= 300) {
         throw httpStatusError(response.status, '腾讯 K 线');
       }

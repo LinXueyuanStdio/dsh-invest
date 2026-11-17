@@ -8,7 +8,8 @@
 
 import { describe, expect, it } from 'vitest';
 import type { FetchJson } from 'dsh-invest';
-import { DAILY_BASE_URL, MINUTE_BASE_URL } from '../src/shared/descriptor.ts';
+import { DAILY_BASE_URL, DAILY_FALLBACK_URL, MINUTE_BASE_URL } from '../src/shared/descriptor.ts';
+import { resetKlineHostsForTests } from '../src/host/kline-hosts.ts';
 import {
   tencentAccepts,
   tencentCatalogFacet,
@@ -43,6 +44,23 @@ function stub(body: unknown, status = 200): { fetchJson: FetchJson; calls: strin
     fetchJson: async (url) => {
       calls.push(url);
       return { status, body };
+    },
+  };
+}
+
+/** 按主机回不同状态码的出站面（测主/备回退）。 */
+function hostStub(statusByHost: Readonly<Record<string, number>>, body: unknown = DAY_BODY): {
+  fetchJson: FetchJson;
+  calls: string[];
+} {
+  const calls: string[] = [];
+  return {
+    calls,
+    fetchJson: async (url) => {
+      calls.push(url);
+      const host = new URL(url).host;
+      const status = statusByHost[host] ?? 200;
+      return { status, body: status === 200 ? body : null };
     },
   };
 }
@@ -102,6 +120,35 @@ describe('tencent facets', () => {
     expect(calls[0]).toBe(
       `${DAILY_BASE_URL}/appstock/app/fqkline/get?param=sh600519,day,2026-09-20,2026-10-21,40,qfq`,
     );
+  });
+
+  it('日线被 WAF 挡成 501 时换备用主机,并记住能用的那台', async () => {
+    resetKlineHostsForTests();
+    const primary = new URL(DAILY_BASE_URL).host;
+    const fallback = new URL(DAILY_FALLBACK_URL).host;
+    const first = hostStub({ [primary]: 501 });
+    const bars = await fetchBars(first.fetchJson);
+    expect(bars).toHaveLength(1);
+    expect(first.calls).toHaveLength(2);
+    expect(first.calls[0]).toContain(primary);
+    expect(first.calls[1]).toContain(fallback);
+
+    // 下一次直接走备用主机,不再先吃一次 501。
+    const second = hostStub({ [primary]: 501 });
+    await fetchBars(second.fetchJson);
+    expect(second.calls).toHaveLength(1);
+    expect(second.calls[0]).toContain(fallback);
+    resetKlineHostsForTests();
+  });
+
+  it('主备都被 WAF 挡住:如实抛出最后那个 501', async () => {
+    resetKlineHostsForTests();
+    const primary = new URL(DAILY_BASE_URL).host;
+    const fallback = new URL(DAILY_FALLBACK_URL).host;
+    const { fetchJson, calls } = hostStub({ [primary]: 501, [fallback]: 501 });
+    await expect(fetchBars(fetchJson)).rejects.toThrow(/HTTP 501/);
+    expect(calls).toHaveLength(2);
+    resetKlineHostsForTests();
   });
 
   it('周/月线用 week/month', async () => {

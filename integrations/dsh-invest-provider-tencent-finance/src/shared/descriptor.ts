@@ -20,20 +20,25 @@ export const SOURCE_DESCRIPTION = {
 } as const;
 
 /**
- * 日/周/月 K 线(`fqkline/get`)的 origin。
+ * 日/周/月 K 线(`fqkline/get`)的首选 origin。
  *
- * 2026-11-16 实测:`ifzq.gtimg.cn` 的 `fqkline` 被腾讯 WAF 挡成 501(浏览器 UA、
- * Referer、完整头都不放行),同一份请求在 `web.ifzq.gtimg.cn` 仍是 200。此前
- * 「两个端点共用 ifzq」的口径因此作废 —— 日线必须走这个主机。
+ * 腾讯的 WAF 会在 `ifzq.gtimg.cn` 与 `web.ifzq.gtimg.cn` 之间**来回切**:
+ * 2026-11-16 是 `ifzq` 回 501、`web.ifzq` 回 200;2026-11-17 反过来
+ * (`web.ifzq` 回 501,`ifzq` 回 200)。所以这里只定首选,真正请求走
+ * `fetchWithHostFallback`:被 WAF 的 501/403 或网络错误就换另一台,并把
+ * 能用的那台记在进程里。
  */
-export const DAILY_BASE_URL = 'https://web.ifzq.gtimg.cn';
+export const DAILY_BASE_URL = 'https://ifzq.gtimg.cn';
+
+/** 日/周/月 K 线的备用 origin(见 {@link DAILY_BASE_URL} 的翻转记录)。 */
+export const DAILY_FALLBACK_URL = 'https://web.ifzq.gtimg.cn';
 
 /**
- * 分钟 K 线(`mkline`)的 origin。
+ * 分钟 K 线(`mkline`)的首选 origin。
  *
- * 与日线相反:`web.ifzq.gtimg.cn` 的 `mkline` 实测 301 到 `web3.ifzq.gtimg.cn`,
- * 而后者在当前网络 TLS 握手失败;`ifzq.gtimg.cn` 的 `mkline` 是 200。两个端点
- * 各用各的主机,不是可合并的重复常量。
+ * `web.ifzq.gtimg.cn` 的 `mkline` 会 301 到 `web3.ifzq.gtimg.cn`,而后者在当前
+ * 网络 TLS 握手失败;`ifzq.gtimg.cn` 的 `mkline` 是 200。主备与日线共用同一对
+ * 主机(同一份 WAF),但偏好在各自端点下分开记。
  */
 export const MINUTE_BASE_URL = 'https://ifzq.gtimg.cn';
 

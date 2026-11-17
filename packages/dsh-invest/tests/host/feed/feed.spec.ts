@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   VENUES,
+  FeedError,
   createFetchJson,
   createHostFeed,
   type FeedQuery,
@@ -509,6 +510,18 @@ describe('createHostFeed:错误映射', () => {
     await expect(feed.bars(query())).rejects.toMatchObject({
       code: 'upstream-error',
       message: expect.stringContaining('没有配置上游读取面'),
+    });
+  });
+
+  it('SDK 源抛出的 FeedError 保留分类:出站退避不能被折成 upstream-error', async () => {
+    const venue: Venue = {
+      ...TEST_VENUE,
+      bars: async () => { throw new FeedError('rate-limited', '上游请求正在退避，下一轮自动重试。'); },
+    };
+    const feed = createHostFeed({ venues: [venue], now: () => 1_700_000_000_000 });
+    await expect(feed.bars(query())).rejects.toMatchObject({
+      code: 'rate-limited',
+      message: expect.stringContaining('上游请求正在退避'),
     });
   });
 

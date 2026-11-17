@@ -136,6 +136,9 @@ GET https://proxy.finance.qq.com/cgi/cgi-bin/rank/hs/getBoardRankList
 
 - **日 / 周 / 月**：`https://ifzq.gtimg.cn/appstock/app/fqkline/get`，前复权（`qfq`）。
   行序是 `[date, open, close, high, low, volume]`——**不是 OHLC 顺序**。
+  腾讯的 WAF 会在 `ifzq.gtimg.cn` 与 `web.ifzq.gtimg.cn` 之间**来回切**（11-16 是
+  `ifzq` 501、11-17 反过来）：请求按主/备两台回退，被 501/403 或网络错误挡住就换
+  另一台，并把能用的那台记在进程里；不会因为一次 WAF 让整条日线链路进入退避。
 - **分钟**：`https://ifzq.gtimg.cn/appstock/app/kline/mkline`，支持 `m1/m5/m15/m30/m60`。
   只返回**最近 N 根**，没有 `from/to`：分钟图不承诺历史窗口。
 - **没有 4 小时**：腾讯只有上面八档，所以图表周期选择器里没有 `4 小时`。
