@@ -72,6 +72,22 @@ describe('加载与汇总', () => {
     expect(text).not.toContain(DICT_EN['asset.loading']);
   });
 
+  it('点持仓标的把 instrumentId 交给核心详情入口', async () => {
+    const onOpenInstrument = vi.fn();
+    mounted = mount(createElement(AssetSurface, {
+      localeSource: createLocaleSource(),
+      settings: readySettings(),
+      visible: true,
+      fetcher: okFetch() as never,
+      onOpenInstrument,
+    }));
+    await settle();
+    const button = mounted.query('.dsh-invest-asset-symbol-button') as HTMLElement | null;
+    expect(button).not.toBeNull();
+    await flush(() => { button?.click(); });
+    expect(onOpenInstrument).toHaveBeenCalledWith(button?.textContent);
+  });
+
   it('账户卡片与持仓表都画出来', async () => {
     const view = render(okFetch());
     await settle();
