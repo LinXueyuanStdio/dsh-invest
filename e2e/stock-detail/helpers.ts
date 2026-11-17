@@ -126,8 +126,10 @@ export async function seedChartSymbol(page: Page, symbol: string): Promise<void>
     await page.reload({ waitUntil: 'domcontentloaded' });
     await dismissStartupGates(page);
     await openChartTabs(page);
-    await expect(page.locator('.vela-widget-symbol').first())
-      .toHaveAttribute('title', new RegExp(ticker.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), { timeout: 20_000 });
+    await page.waitForFunction((t) => {
+      const el = document.querySelector('.vela-widget-symbol');
+      return el !== null && `${el.textContent ?? ''} ${el.getAttribute('title') ?? ''}`.includes(t);
+    }, ticker, { timeout: 20_000 });
     return;
   }
   await seedByPicker(page, ticker);
