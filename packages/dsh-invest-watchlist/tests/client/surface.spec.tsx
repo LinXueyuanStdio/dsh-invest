@@ -4225,6 +4225,7 @@ function fakeDetailFace(): InstrumentDetailFace {
           notify();
         }),
         setQuoteHint() { /* 测试不关心 */ },
+        setColors() { /* 测试不关心 */ },
         setTab: () => false,
         back: () => { options.onBack?.(); },
         search: () => { options.onSearch?.(); },

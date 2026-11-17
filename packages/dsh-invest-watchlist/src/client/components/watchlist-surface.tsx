@@ -715,6 +715,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 更接近用户上一次看到的样子(窄屏一帧后就会切换)。
    */
   const detailFace = props.invest?.instrumentDetail;
+  const detailUpColor = prefs.colorScheme === 'intl' ? '#0ecb81' : '#f6465d';
+  const detailDownColor = prefs.colorScheme === 'intl' ? '#f6465d' : '#0ecb81';
   const detailLocale: 'zh' | 'en' = locale === 'en' ? 'en' : 'zh';
   const detailHosted = detailFace !== undefined
     && props.chromeTarget === undefined
@@ -741,6 +743,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       persistKey: 'watchlist',
       variant: 'pane',
       chrome: { back: true, search: true, pager: false },
+      upColor: detailUpColor,
+      downColor: detailDownColor,
       onSelect: (target) => { detailHandlers.current.select(target.instrumentId); },
       onSearch: () => { detailHandlers.current.search(); },
       onBack: () => { detailHandlers.current.back(); },
@@ -748,6 +752,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     setDetailInstance(instance);
     return () => { instance.dispose(); };
   }, [detailFace]);
+  useEffect(() => {
+    detailInstance?.controller.setColors(detailUpColor, detailDownColor);
+  }, [detailInstance, detailUpColor, detailDownColor]);
   /*
    * 两个弹层各记一对(触发器, 面板):关闭时把焦点还给触发器,焦点不会掉到
    * body 上 —— 用键盘的人按 Esc 之后要能继续从「⋯」往下走。
@@ -2578,17 +2585,18 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     ? null
     : createElement(detailInstance.View);
   const detailPaneVisible = detailHosted
-    && detailItem !== undefined
-    && (detailWide || (detailNarrow && detailOpen));
+    && (detailWide || (detailNarrow && detailOpen && detailItem !== undefined));
   const splitDetailNode = detailPaneVisible
     ? createElement('div', {
       className: 'dsh-invest-watchlist-detail-pane',
       'data-testid': 'watchlist-detail-pane',
     },
-    instrumentDetailNode ?? createElement('div', {
-      className: 'dsh-invest-watchlist-detail-empty',
-      'data-testid': 'watchlist-detail-empty',
-    }, t('detail.paneEmpty')))
+    detailItem === undefined || instrumentDetailNode === null
+      ? createElement('div', {
+        className: 'dsh-invest-watchlist-detail-empty',
+        'data-testid': 'watchlist-detail-empty',
+      }, t('detail.paneEmpty'))
+      : instrumentDetailNode)
     : null;
 
   /**

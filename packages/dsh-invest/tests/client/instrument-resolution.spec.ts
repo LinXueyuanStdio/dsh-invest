@@ -8,6 +8,7 @@ import type {
   CatalogPort,
   InstrumentDetailTarget,
   InstrumentDetailTemplate,
+  TemplateResolution,
   VenueInfoPort,
 } from '../../src/client/instrument/types.ts';
 
@@ -74,6 +75,15 @@ describe('resolveTemplate', () => {
     await expect(resolveTemplate(base({ target: { ...TARGET, assetClass: 'crypto', market: 'spot' }, templates })))
       .resolves.toEqual({ id: 'crypto-spot', resolvedBy: 'assetClass' });
     await expect(resolveTemplate(base({ target: { ...TARGET, assetClass: 'crypto', market: 'linear-usdt' }, templates })))
+      .resolves.toEqual({ id: 'crypto-perp', resolvedBy: 'assetClass' });
+  });
+
+  test('同一标的的不同 market hint 不共用缓存', async () => {
+    const cache = new Map<string, TemplateResolution>();
+    const templates = [template('default'), template('crypto-spot'), template('crypto-perp')];
+    await expect(resolveTemplate(base({ cache, target: { ...TARGET, assetClass: 'crypto', market: 'spot' }, templates })))
+      .resolves.toEqual({ id: 'crypto-spot', resolvedBy: 'assetClass' });
+    await expect(resolveTemplate(base({ cache, target: { ...TARGET, assetClass: 'crypto', market: 'linear-usdt' }, templates })))
       .resolves.toEqual({ id: 'crypto-perp', resolvedBy: 'assetClass' });
   });
 

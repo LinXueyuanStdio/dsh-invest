@@ -42,9 +42,17 @@ interface Facts {
 const CACHE_LIMIT = 512;
 const DEFAULT_CACHE = new Map<string, TemplateResolution>();
 
-function cacheKey(target: InstrumentDetailTarget): string {
+function cacheKey(target: InstrumentDetailTarget, templates: readonly InstrumentDetailTemplate[]): string {
   const { venue, ticker } = parseDetailSymbol(target.instrumentId);
-  return `${venue}:${ticker}`;
+  // 同一标的的 hint（market/assetClass/provider）会改变匹配结果；模板表变化也要失效。
+  return [
+    venue,
+    ticker,
+    target.assetClass ?? '',
+    target.market ?? '',
+    target.provider ?? '',
+    templates.map((template) => template.id).join(','),
+  ].join('|');
 }
 
 function cacheOf(options: ResolveTemplateOptions): Map<string, TemplateResolution> | undefined {
@@ -160,7 +168,7 @@ export async function resolveTemplate(options: ResolveTemplateOptions): Promise<
   }
 
   const cache = cacheOf(options);
-  const key = cacheKey(options.target);
+  const key = cacheKey(options.target, templates);
   const cached = cache?.get(key);
   if (cached !== undefined) return cached;
 

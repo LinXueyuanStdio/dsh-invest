@@ -149,6 +149,18 @@ describe('createInstrumentDetailInstance', () => {
     instance.dispose();
   });
 
+  test('chain 贡献返回 false 是否决，不是弃权', async () => {
+    const { deps: d } = deps();
+    d.slots.registerHeader({ id: 'demo:veto', priority: 0, render: () => false });
+    const instance = createInstrumentDetailInstance(d, { target: { instrumentId: 'binance:BTCUSDT' }, visible: true });
+    const view = render(instance);
+    await settle();
+    expect(view.query('[data-testid="hdr"]')).toBeNull();
+    expect(view.query('[data-testid="tpl"]')).not.toBeNull();
+    view.unmount();
+    instance.dispose();
+  });
+
   test('贡献抛错只坏自己，整页仍在', async () => {
     const { deps: d } = deps();
     d.slots.registerTab({ id: 'demo:boom', title: 'Boom', order: 5, render: () => { throw new Error('boom'); } });
@@ -159,6 +171,25 @@ describe('createInstrumentDetailInstance', () => {
     await flush(() => { instance.controller.setTab('demo:boom'); });
     await settle();
     expect(view.query('[data-testid="detail-contribution-error-demo:boom"]')?.textContent).toContain('boom');
+    view.unmount();
+    instance.dispose();
+  });
+
+  test('用户交互把焦点交给 onFocus', async () => {
+    const { deps: d } = deps();
+    const onFocus = vi.fn();
+    const instance = createInstrumentDetailInstance(d, {
+      target: { instrumentId: 'binance:BTCUSDT' },
+      visible: true,
+      onFocus,
+    });
+    const view = render(instance);
+    await settle();
+    await flush(() => {
+      (view.query('[data-testid="instrument-detail-dialog"]') as HTMLElement)
+        .dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    });
+    expect(onFocus).toHaveBeenCalled();
     view.unmount();
     instance.dispose();
   });

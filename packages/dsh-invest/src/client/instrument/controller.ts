@@ -559,6 +559,13 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
       chartPort = port;
       chartPort?.setPaused(!visible);
     },
+    setColors(up, down) {
+      if (disposed) return;
+      commit({ colors: {
+        ...(up === undefined ? {} : { up }),
+        ...(down === undefined ? {} : { down }),
+      } });
+    },
     getChartPort: () => chartPort,
     dispose() {
       if (disposed) return;
