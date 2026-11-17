@@ -9,6 +9,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { fakeDetailFace } from './helpers/detail-face.ts';
 import { instrumentId } from '../../src/shared/market/ids.ts';
 import { createElement } from 'react';
 import {
@@ -27,7 +28,7 @@ import {
 /** 造一个服务,并把 warn 收进数组。 */
 function makeService() {
   const warnings: string[] = [];
-  const service = createInvestWorkbenchService({ warn: (message) => { warnings.push(message); } });
+  const service = createInvestWorkbenchService({ warn: (message) => { warnings.push(message); }, instrumentDetail: fakeDetailFace() });
   return { service, warnings };
 }
 
@@ -118,7 +119,7 @@ describe('注册表', () => {
     expect(service.features).toContain('windowType');
     expect(service.features).toContain('linkInstrument');
     // 版本可以被显式覆盖(诊断用);但能力探测一律看 features,不看版本号。
-    const pinned = createInvestWorkbenchService({ warn: () => { /* 静音 */ }, version: '9.9.9' });
+    const pinned = createInvestWorkbenchService({ warn: () => { /* 静音 */ }, version: '9.9.9', instrumentDetail: fakeDetailFace() });
     expect(pinned.version).toBe('9.9.9');
   });
 });
@@ -366,5 +367,14 @@ describe('自选扩展面', () => {
     const first = service.getSnapshot(scope);
     service.watchlist.registerColumn({ id: 'test:pe', title: 'PE', width: 64, cell: () => null });
     expect(service.getSnapshot(scope)).toBe(first);
+  });
+});
+
+
+describe('标的详情服务面', () => {
+  it('service.instrumentDetail 就是注入的那个 face', () => {
+    const face = fakeDetailFace();
+    const service = createInvestWorkbenchService({ warn: () => { /* 静音 */ }, instrumentDetail: face });
+    expect(service.instrumentDetail).toBe(face);
   });
 });

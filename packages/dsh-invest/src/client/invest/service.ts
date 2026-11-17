@@ -135,10 +135,8 @@ export interface InvestWorkbenchOptions {
   readonly warn: (message: string) => void;
   /** 覆盖服务面版本(测试用)。 */
   readonly version?: string;
-  /**
-   * 标的详情服务面。Task 8 里可选（老测试不传）；Task 9 收紧为必填。
-   */
-  readonly instrumentDetail?: InstrumentDetailFace;
+  /** 标的详情服务面（核心必带；老测试用 fake face）。 */
+  readonly instrumentDetail: InstrumentDetailFace;
 }
 
 /** 注册表的内容总览(命令面板、诊断、测试用)。 */
