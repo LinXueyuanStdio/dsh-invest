@@ -20,6 +20,7 @@ import type {
 } from 'dsh-invest';
 import type { MarketCalendar } from 'dsh-invest';
 import { DAILY_BASE_URL, SOURCE_ID } from '../shared/descriptor.ts';
+import { fetchWithHostFallback } from './kline-hosts.ts';
 import { fetchCatalog, httpStatusError, statusOf, type TencentInstrument } from './catalog.ts';
 import { bar, TF_MS, type Bar } from './lake-types.ts';
 import { parseDaily, utcDateOfTime } from './parse.ts';
@@ -78,11 +79,18 @@ export const LAKE_CALENDAR: MarketCalendar = {
  * @param from - 区间起点(epoch 毫秒)。
  * @param to - 区间终点(epoch 毫秒)。
  * @param limit - 根数上限。
+ * @param base - origin(默认首选主机;主备回退时由调用方传入)。
  * @returns 完整 URL。
  */
-export function tencentDailyUrl(symbol: string, from: number, to: number, limit: number): string {
+export function tencentDailyUrl(
+  symbol: string,
+  from: number,
+  to: number,
+  limit: number,
+  base: string = DAILY_BASE_URL,
+): string {
   const capped = Math.max(1, Math.min(MAX_DAILY_ROWS, Math.floor(limit)));
-  return `${DAILY_BASE_URL}/appstock/app/fqkline/get?param=${symbol},day,${utcDateOfTime(from)},${utcDateOfTime(to)},${capped},qfq`;
+  return `${base}/appstock/app/fqkline/get?param=${symbol},day,${utcDateOfTime(from)},${utcDateOfTime(to)},${capped},qfq`;
 }
 
 /** 目录行 → `instrument.json`。非 A 股返回 undefined。 */
@@ -159,7 +167,12 @@ export function createTencentStockDriver(http: FetchJson, now: () => number = Da
       if (symbol === undefined) throw new TypeError(`tencent: ${request.symbol} 不是 A 股代码。`);
 
       const limit = Math.max(1, Math.min(MAX_DAILY_ROWS, Math.floor(request.limit)));
-      const response = await http(tencentDailyUrl(symbol, request.from, request.to, limit));
+      const response = await fetchWithHostFallback(
+        http,
+        DAILY_BASE_URL,
+        'daily',
+        (host) => tencentDailyUrl(symbol, request.from, request.to, limit, host),
+      );
       if (response.status < 200 || response.status >= 300) {
         throw httpStatusError(response.status, '腾讯日线');
       }

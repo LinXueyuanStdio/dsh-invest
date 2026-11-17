@@ -899,8 +899,14 @@ async function fetchBars(
         ...(request.credentials === undefined ? {} : { credentials: request.credentials }),
       }, { fetchJson });
     } catch (error) {
-      // SDK 源自己知道限速/未知标的;核心保留它给的分类,不一律折成 upstream-error。
-      const code = request.venue.classifyError?.(error) ?? 'upstream-error';
+      /*
+       * 已经带分类的 FeedError 原样保留:核心的出站守卫(退避)抛的就是
+       * `rate-limited`,再折一次会让「稍后重试」变成 `upstream-error`。
+       * 其余错误交给 SDK 源自己的分类器。
+       */
+      const code = error instanceof FeedError
+        ? error.code
+        : (request.venue.classifyError?.(error) ?? 'upstream-error');
       throw new FeedError(code, `${request.venue.id} 取数失败:${describeError(error)}`);
     }
     try {
