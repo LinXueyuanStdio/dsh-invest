@@ -25,5 +25,14 @@ export function CoreChart(ctx: DetailContext): ReactNode {
     ...(ctx.colors.up === undefined ? {} : { upColor: ctx.colors.up }),
     ...(ctx.colors.down === undefined ? {} : { downColor: ctx.colors.down }),
     onPort: (port: DetailChartPort | undefined) => { ctx.attachChart(port); },
+    onSymbolChange: async (symbol: string) => {
+      // ticker 允许不带 venue；保持当前 venue 才能让详情数据跟着图走。
+      if (symbol.includes(':')) {
+        ctx.openSymbol(symbol);
+        return;
+      }
+      const at = ctx.target.instrumentId.indexOf(':');
+      ctx.openSymbol(at > 0 ? `${ctx.target.instrumentId.slice(0, at)}:${symbol}` : symbol);
+    },
   });
 }

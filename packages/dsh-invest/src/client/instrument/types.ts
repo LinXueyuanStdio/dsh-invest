@@ -114,6 +114,7 @@ export interface InstrumentDetailSnapshot {
   readonly tabs: readonly DetailTabView[];
   readonly visible: boolean;
   readonly sections: Readonly<Record<DetailSection, DetailSectionState>>;
+  readonly colors?: { readonly up?: string; readonly down?: string };
   readonly version: number;
 }
 
@@ -156,6 +157,8 @@ export interface InstrumentDetailController {
   refresh(tabId?: string): void;
   focus(): void;
   attachChart(port: DetailChartPort | undefined): void;
+  /** 更新涨跌色（观察者的配色偏好可能晚到/在线改）。 */
+  setColors(up?: string, down?: string): void;
   /** 当前挂着的图表端口（agent 的 detail.chart.* 用）。 */
   getChartPort(): DetailChartPort | undefined;
   dispose(): void;
@@ -438,8 +441,6 @@ export interface InstrumentDetailInstanceDeps {
   readonly persistence?: InstrumentDetailPersistence;
   /** 每个实例一个稳定 id（`detail:1`）。 */
   readonly nextId: () => string;
-  readonly catalog?: CatalogPort;
-  readonly venueInfo?: VenueInfoPort;
   /** 字典 key → 当前语言；错误边界与内置 tab 标题用它。 */
   readonly translate?: Translate;
   /** 诊断出口。 */

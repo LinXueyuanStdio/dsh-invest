@@ -162,15 +162,6 @@ export function apply(ctx: ClientCtx): void {
    * 重建实例。
    */
   const detailLocale = (): 'zh' | 'en' => (localeSource.getSnapshot()?.getSnapshot().active === 'en' ? 'en' : 'zh');
-  const detailTemplates = createTemplateRegistry({
-    warn: (message) => { log.warn(`${message}`); },
-    features: INVEST_FEATURES,
-  });
-  const detailSlots = createSlotRegistry({
-    warn: (message) => { log.warn(`${message}`); },
-    features: INVEST_FEATURES,
-  });
-  const detailPersistence = createDetailPersistence();
   const detailVenueInfo: VenueInfoPort = {
     async info(venue) {
       const shell = getShell();
@@ -190,6 +181,16 @@ export function apply(ctx: ClientCtx): void {
       }
     },
   };
+  const detailTemplates = createTemplateRegistry({
+    warn: (message) => { log.warn(`${message}`); },
+    features: INVEST_FEATURES,
+    venueInfo: detailVenueInfo,
+  });
+  const detailSlots = createSlotRegistry({
+    warn: (message) => { log.warn(`${message}`); },
+    features: INVEST_FEATURES,
+  });
+  const detailPersistence = createDetailPersistence();
   let detailSequence = 0;
   const createDetailInstance = (options: Parameters<typeof createInstrumentDetailInstance>[1]) =>
     createInstrumentDetailInstance({
@@ -205,7 +206,6 @@ export function apply(ctx: ClientCtx): void {
       onToast: (message) => { log.warn(message); },
       market: createDetailMarketApi(),
       subscribeLocale: (listener) => localeSource.subscribe(listener),
-      venueInfo: detailVenueInfo,
     }, options);
   const instrumentDetail = createInstrumentDetailFace({
     createInstance: createDetailInstance,
@@ -238,6 +238,8 @@ export function apply(ctx: ClientCtx): void {
   ctx.effect(() => registerDetailChartActions(shell.actions, () =>
     instrumentDetail.focused()?.controller.getChartPort()
     ?? instrumentDetail.global()?.controller.getChartPort()), 'dsh-invest: detail chart actions');
+  // 插件卸载时把常驻全局实例的 WS/订阅一并停掉；浮层 DOM 由宿主卸载。
+  ctx.effect(() => () => { instrumentDetail.global()?.dispose(); }, 'dsh-invest: detail global dispose');
 
   /*
    * 宿主 Connection 的 WS 载体(桌面端的「自带 ws」)。页面在 `dsh-app://app` 下时

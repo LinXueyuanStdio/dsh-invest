@@ -43,6 +43,7 @@ function fakeController(): InstrumentDetailController {
     pager: vi.fn(),
     loadMore: vi.fn(async () => undefined),
     setTemplate: vi.fn(),
+    setColors: vi.fn(),
     setVisible: vi.fn((visible: boolean) => { state = { ...state, visible }; }),
     setEnvironmentVisible: vi.fn(),
     refresh: vi.fn(),
@@ -106,6 +107,12 @@ describe('createInstrumentDetailFace', () => {
     expect(face.global()).toBe(instances[0]);
     await face.open({ instrumentId: 'binance:ETHUSDT' });
     expect(createInstance).toHaveBeenCalledTimes(1);
+  });
+
+  test('open({ tab }) 在 tab 已就绪时立即切换', async () => {
+    const { face, instances } = setup();
+    await face.open({ instrumentId: 'binance:BTCUSDT', tab: 'core:profile' });
+    expect(instances[0]?.controller.setTab).toHaveBeenCalledWith('core:profile');
   });
 
   test('open({}) 没有 last → bad-args；有 last → 恢复', async () => {

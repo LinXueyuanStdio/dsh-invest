@@ -116,6 +116,8 @@ export interface DetailChartOptions {
 
 /** 详情图组件的 props。 */
 export interface InstrumentDetailChartProps {
+  /** 换标的时同步页面选择器；图表本身也会 setMarket。 */
+  readonly onSymbolChange?: (symbol: string) => Promise<void>;
   /** 把图句柄交给实例；卸载时收到 undefined。 */
   readonly onPort?: (port: DetailChartPort | undefined) => void;
   /** 实例可见性；隐藏时暂停 forming bar。 */
@@ -498,6 +500,9 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
       await chart.setMarket({ symbol, timeframe });
       if (terminal === undefined) report('ready');
     },
+    setPaused(paused) {
+      pausable.setPaused(paused);
+    },
     setColors(up, down) {
       currentUp = up;
       currentDown = down;
@@ -736,6 +741,8 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
    */
   const onPortRef = useRef(props.onPort);
   onPortRef.current = props.onPort;
+  const onSymbolChangeRef = useRef(props.onSymbolChange);
+  onSymbolChangeRef.current = props.onSymbolChange;
   useEffect(() => {
     const onPort = onPortRef.current;
     if (onPort === undefined) return undefined;
@@ -749,6 +756,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
       async setSymbol(symbol) {
         const timeframe = chartRef.current?.getTimeframe?.();
         if (timeframe !== undefined) await chartRef.current?.setMarket?.(symbol, timeframe);
+        await onSymbolChangeRef.current?.(symbol);
       },
       resize: () => { chartRef.current?.resize?.(); },
       setPaused: (paused) => { chartRef.current?.setPaused?.(paused); },

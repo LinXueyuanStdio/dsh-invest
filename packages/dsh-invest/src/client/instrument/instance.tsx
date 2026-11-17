@@ -121,10 +121,7 @@ export function createInstrumentDetailInstance(
       symbols: state.symbols,
       ...(state.quoteHint === undefined ? {} : { quoteHint: state.quoteHint }),
       chrome,
-      colors: {
-        ...(options.upColor === undefined ? {} : { up: options.upColor }),
-        ...(options.downColor === undefined ? {} : { down: options.downColor }),
-      },
+      colors: state.colors ?? {},
       template: state.template.id,
       variant,
       visible: state.visible,
@@ -182,7 +179,8 @@ export function createInstrumentDetailInstance(
         if (!allowed(item)) continue;
         try {
           const node = render(item);
-          if (node === null || node === undefined || node === false) continue;
+          if (node === null || node === undefined) continue;
+          if (node === false) return null;
           return safe(item.id, node);
         } catch (error) {
           return inlineError(item.id, error);
@@ -267,6 +265,16 @@ export function createInstrumentDetailInstance(
       actions: headerActions,
     };
 
+    const tabLabel = (tabId: string, fallback: string): string => {
+      const contribution = deps.slots.snapshot().tabs.find((tab) => tab.id === tabId);
+      if (contribution === undefined) return fallback;
+      try {
+        return typeof contribution.title === 'function' ? contribution.title() : contribution.title;
+      } catch {
+        return fallback;
+      }
+    };
+
     const tabs = (): ReactNode => createElement('div', {
       className: 'dsh-invest-instrument-tabs',
       role: 'tablist',
@@ -291,7 +299,7 @@ export function createInstrumentDetailInstance(
       'aria-controls': `dsh-invest-instrument-panel-${tab.id}`,
       tabIndex: tab.id === state.tab ? 0 : -1,
       onClick: () => { controller.setTab(tab.id); },
-    }, tab.title)));
+    }, tabLabel(tab.id, tab.title))));
 
     const tabBody = (): ReactNode => {
       const contribution = deps.slots.snapshot().tabs.find((tab) => tab.id === state.tab);
@@ -374,6 +382,8 @@ export function createInstrumentDetailInstance(
       className: className === undefined ? 'dsh-invest-instrument-dialog' : `dsh-invest-instrument-dialog ${className}`,
       'data-testid': 'instrument-detail-dialog',
       ...(options.modal === true ? { role: 'dialog', 'aria-modal': 'true' } : {}),
+      onPointerDown: () => { controller.focus(); },
+      onFocusCapture: () => { controller.focus(); },
     }, createElement(InvestErrorBoundary, { t: translate }, content));
   };
 

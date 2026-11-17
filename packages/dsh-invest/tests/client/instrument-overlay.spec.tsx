@@ -43,6 +43,7 @@ function fakeController(state: { value: InstrumentDetailSnapshot }): InstrumentD
     pager: vi.fn(),
     loadMore: vi.fn(async () => undefined),
     setTemplate: vi.fn(),
+    setColors: vi.fn(),
     setVisible: vi.fn((visible: boolean) => { state.value = { ...state.value, visible }; }),
     setEnvironmentVisible: vi.fn(),
     refresh: vi.fn(),

@@ -55,6 +55,7 @@ export function createInstrumentDetailFace(deps: InstrumentDetailFaceDeps): Inst
   const warn = deps.warn ?? (() => { /* 没有诊断出口时静默 */ });
   let global: InstrumentDetailInstance | undefined;
   let focused: InstrumentDetailInstance | undefined;
+  let pendingTab: string | undefined;
   const listeners = new Set<() => void>();
 
   const notify = (): void => {
@@ -99,6 +100,37 @@ export function createInstrumentDetailFace(deps: InstrumentDetailFaceDeps): Inst
     global?.controller.setVisible(false);
   };
 
+  const applyPendingTab = (): void => {
+    if (pendingTab === undefined || global === undefined) return;
+    if (global.controller.getSnapshot().template.status !== 'ready') return;
+    const tab = pendingTab;
+    pendingTab = undefined;
+    global.controller.setTab(tab);
+  };
+
+  const waitForTemplate = async (instance: InstrumentDetailInstance): Promise<ReturnType<InstrumentDetailInstance['controller']['getSnapshot']>> => {
+    if (instance.controller.getSnapshot().template.status === 'ready') {
+      return instance.controller.getSnapshot();
+    }
+    return await new Promise((resolve) => {
+      let settled = false;
+      let off: () => void = () => undefined;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const finish = (): void => {
+        if (settled) return;
+        settled = true;
+        off();
+        if (timer !== undefined) clearTimeout(timer);
+        resolve(instance.controller.getSnapshot());
+      };
+      off = instance.controller.subscribe(() => {
+        if (instance.controller.getSnapshot().template.status === 'ready') finish();
+      });
+      timer = setTimeout(finish, 1_500);
+      if (instance.controller.getSnapshot().template.status === 'ready') finish();
+    });
+  };
+
   const face: InstrumentDetailFace = {
     async open(input): Promise<InstrumentDetailOpenResult> {
       const raw = input ?? {};
@@ -123,17 +155,18 @@ export function createInstrumentDetailFace(deps: InstrumentDetailFaceDeps): Inst
           chrome: { back: true, search: false, pager: false },
           onBack: close,
         });
-        global.controller.subscribe(notify);
+        global.controller.subscribe(() => { applyPendingTab(); notify(); });
         notify();
       }
       if (raw.template !== undefined) global.controller.setTemplate(raw.template);
       global.controller.setTarget(target, raw.symbols);
       if (raw.quoteHint !== undefined) global.controller.setQuoteHint(raw.quoteHint);
-      if (raw.tab !== undefined) global.controller.setTab(raw.tab);
+      pendingTab = raw.tab;
+      if (raw.tab !== undefined && global.controller.setTab(raw.tab)) pendingTab = undefined;
       global.controller.setVisible(true);
       focused = global;
       deps.persistence?.writeLast(target);
-      const snapshot = global.controller.getSnapshot();
+      const snapshot = await waitForTemplate(global);
       return { ok: true, instanceId: global.id, template: snapshot.template.id };
     },
     close,
@@ -149,6 +182,11 @@ export function createInstrumentDetailFace(deps: InstrumentDetailFaceDeps): Inst
         ...options,
         onFocus: () => { focused = created; },
       });
+      const dispose = created.dispose.bind(created);
+      created.dispose = () => {
+        if (focused === created) focused = undefined;
+        dispose();
+      };
       return created;
     },
     templates: deps.templates,

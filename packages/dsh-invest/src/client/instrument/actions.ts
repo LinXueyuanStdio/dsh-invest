@@ -38,6 +38,7 @@ function openInput(args: unknown): InstrumentDetailOpenInput {
     ...(stringArg(args, 'template') === undefined ? {} : { template: stringArg(args, 'template')! }),
     ...(stringArg(args, 'tab') === undefined ? {} : { tab: stringArg(args, 'tab')! }),
     ...(stringArg(args, 'market') === undefined ? {} : { market: stringArg(args, 'market')! }),
+    ...(stringArg(args, 'provider') === undefined ? {} : { provider: stringArg(args, 'provider')! }),
     ...(stringArg(args, 'name') === undefined ? {} : { name: stringArg(args, 'name')! }),
     ...(stringArg(args, 'code') === undefined ? {} : { code: stringArg(args, 'code')! }),
   };
@@ -58,6 +59,7 @@ function definitions(face: InstrumentDetailFace): InvestAction[] {
           instrumentId: { type: 'string', description: 'venue:ticker 或 VENUE.HOST:TICKER' },
           template: { type: 'string', description: '显式模板 id（可选）' },
           tab: { type: 'string', description: '初始 tab id（可选）' },
+          provider: { type: 'string', description: 'provider id（可选，裸 ticker 时帮助消歧）' },
         },
       },
       idempotency: 'mutable',
