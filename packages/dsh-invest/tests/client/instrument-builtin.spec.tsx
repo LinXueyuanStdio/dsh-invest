@@ -217,10 +217,10 @@ describe('DockLayout', () => {
       controller: {} as never,
       slots: dockSlots,
     }));
-    expect(header.querySelector('[data-testid="dock-tabs"]')).not.toBeNull();
-    expect(view.query('[data-testid="dock-tabs"]')).toBeNull();
+    expect(header.querySelector('[data-testid="stock-detail-tab-depth"]')).not.toBeNull();
+    expect(view.query('[data-testid="stock-detail-tab-depth"]')).toBeNull();
     expect(view.query('[data-testid="dock-body"]')).not.toBeNull();
-    expect(view.query('[data-testid="instrument-detail-page"]')?.getAttribute('data-variant')).toBe('dock');
+    expect(view.query('[data-testid="stock-detail-panel"]')?.getAttribute('data-variant')).toBe('dock');
     view.unmount();
     header.remove();
   });

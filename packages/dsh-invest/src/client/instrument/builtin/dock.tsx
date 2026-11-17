@@ -10,6 +10,8 @@
 
 import { createElement, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { parseDetailSymbol } from '../../detail-model.ts';
+import type { DetailSection } from '../../../shared/detail.ts';
 import type { InstrumentDetailTemplateProps } from '../types.ts';
 
 /**
@@ -19,15 +21,46 @@ import type { InstrumentDetailTemplateProps } from '../types.ts';
  */
 export function DockLayout(props: InstrumentDetailTemplateProps): ReactNode {
   const { ctx, state, slots } = props;
-  const tabs = slots.tabs();
+  const parsed = parseDetailSymbol(ctx.target.instrumentId);
+  const section = (state.tab.startsWith('core:') ? state.tab.slice('core:'.length) : state.tab) as DetailSection;
+  const active = state.sections[section];
+  const tabs = createElement('div', {
+    className: 'dsh-invest-instrument-tabs',
+    role: 'tablist',
+    'data-testid': 'instrument-detail-tabs',
+  }, state.tabs.map((tab) => {
+    const compat = tab.id.startsWith('core:') ? tab.id.slice('core:'.length) : tab.id;
+    return createElement('button', {
+      key: tab.id,
+      type: 'button',
+      role: 'tab',
+      className: 'dsh-invest-instrument-tab',
+      'data-testid': `stock-detail-tab-${compat}`,
+      'aria-selected': tab.id === state.tab ? 'true' : 'false',
+      'aria-controls': `dsh-invest-instrument-panel-${tab.id}`,
+      tabIndex: tab.id === state.tab ? 0 : -1,
+      onClick: () => { ctx.setTab(tab.id); },
+    }, tab.title);
+  }));
   return createElement('section', {
     className: 'dsh-invest-instrument-detail is-dock',
-    'data-testid': 'instrument-detail-page',
+    'data-testid': 'stock-detail-panel',
     'data-symbol': ctx.target.instrumentId,
     'data-variant': 'dock',
-    'data-tab': state.tab,
+    'data-venue': parsed.venue,
+    'data-ticker': parsed.ticker,
+    'data-tab': section,
   },
   ctx.headerSlot === undefined ? tabs : createPortal(tabs, ctx.headerSlot),
+  createElement('div', {
+    className: 'dsh-invest-instrument-dock-head',
+  }, createElement('button', {
+    type: 'button',
+    className: 'dsh-invest-instrument-icon-button',
+    'data-testid': 'stock-detail-info',
+    'aria-label': ctx.locale === 'en' ? 'Source and update time' : '数据来源与更新时间',
+    title: `${ctx.locale === 'en' ? 'Source' : '来源'}: ${active?.source?.label[ctx.locale] ?? '—'}`,
+  }, '?')),
   createElement('div', {
     className: 'dsh-invest-instrument-body dsh-invest-instrument-dock-body',
     'data-testid': 'instrument-detail-body',

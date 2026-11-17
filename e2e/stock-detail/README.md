@@ -31,7 +31,7 @@ e2e runner 已经把核心 + 腾讯 + 东财 + 其余 provider 装进临时 web 
 | US-3 | 简况 15 段与折叠 | 简况 → 全部展开 → 点 warning 重试 | 15 段；前 3 段默认展开；全部展开后 s15 也展开；warning 可见 | `s3-profile`、`s3-profile-expanded`、`s3-profile-warning` |
 | US-4 | 盘口五档与自动订阅 | 盘口 → 关面板 | 五档顺序；最新价/涨跌；关闭面板即退订 | `s4-depth` |
 | US-5 | 空态 / 错误 / 重试 | not-covered → 502 → 点重试 | 404 空态；502 错误卡；重试后出现资讯 | `s5-empty`、`s5-error`、`s5-retry` |
-| US-6 | tab 持久化与切标的 | 简况 → reload → 切 000001 | `chart.json` 的 `extensions.dshInvest.detail.activeTab=profile`；reload 仍简况；000001 仍简况 | `s6-persist`、`s6-reload`、`s6-switch` |
+| US-6 | tab 持久化与切标的 | 简况 → reload → 切 000001 | dock 实例的 `localStorage` tab 记忆为 `core:profile`；reload 仍简况；000001 仍简况 | `s6-persist`、`s6-reload`、`s6-switch` |
 | US-7 | 窄面板 | viewport 560 | 无横向滚动；面板仍可读 | `s7-narrow` |
 | US-8 | 真实 provider（opt-in） | 真实 600519 三 tab | 三个 tab 都 ready；来源腾讯/东财 | `s8-real-*`（只有 `DSH_E2E_REAL_DETAIL=1` 才生成） |
 | US-10 | ETF 基金资料与盘口 | SSE.HOST:510300 → 简况 → 盘口 | 基金概况/费率/规模/折溢价；五档；缺档 `—` | `s10-etf-profile`、`s10-etf-depth` |
@@ -50,7 +50,7 @@ e2e runner 已经把核心 + 腾讯 + 东财 + 其余 provider 装进临时 web 
 | 符号准备 | `seedTencentSymbol` 优先用 chart API 把 `symbol` 写成 `TENCENT.HOST:600519`；已经是这只票就不 reload（reload 会提前消费 route 序列）；API 失败回退 symbol picker |
 | 不绑价格 | 只断言出现/顺序/计数/状态；盘口用固定 10.00/11.00 |
 | 自动推送 | 首屏仍走 HTTP（可 page.route 注入）；后续由宿主 `/dsh-invest/detail/ws` 推。REST 源 5min 一轮，Binance 盘口直接订阅上游 `depth5@100ms` |
-| 持久化证据 | 读临时工作区 `.dsh-invest/charts/*/chart.json` 的 `extensions.dshInvest.detail.activeTab` |
+| 持久化证据 | 读页面 `localStorage` 的 `dsh-invest:detail:tab:dock:dock`（dock 实例） |
 | 截图 | 经 `testInfo.outputPath` 落在 `artifacts/e2e/results-*`，不进仓库 |
 
 ## 已知缺口（不假装通过）

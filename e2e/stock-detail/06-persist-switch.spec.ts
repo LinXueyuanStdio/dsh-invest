@@ -2,7 +2,7 @@
  * US-6：tab 持久化到 chart.json；切标的后仍是简况。
  */
 import { expect, test } from '@playwright/test';
-import { clickTab, envelope, mockDetail, openDetail, readChartState, seedTencentSymbol, shot } from './helpers.ts';
+import { clickTab, envelope, mockDetail, openDetail, seedTencentSymbol, shot } from './helpers.ts';
 
 test.describe('US 标的详情 · 持久化与切标的', () => {
   test('简况 → reload 仍简况；切 000001 后仍简况', async ({ page }, testInfo) => {
@@ -17,8 +17,9 @@ test.describe('US 标的详情 · 持久化与切标的', () => {
     await openDetail(page);
     await clickTab(page, 'profile');
     await page.waitForTimeout(1_000);
-    const state = await readChartState(page);
-    expect(state.activeTab).toBe('profile');
+    // dock 实例的 tab 持久化在 localStorage（chart.json 不再承担）；
+    const storedTab = await page.evaluate(() => localStorage.getItem('dsh-invest:detail:tab:dock:dock'));
+    expect(storedTab).toBe('core:profile');
     await shot(page, testInfo, 's6-persist');
 
     await page.reload({ waitUntil: 'domcontentloaded' });

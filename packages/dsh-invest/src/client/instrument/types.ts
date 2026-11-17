@@ -62,6 +62,8 @@ export interface InstrumentDetailCreateOptions {
   readonly variant?: InstrumentDetailVariant;
   /** tab 记忆的命名空间；不给就不记忆。 */
   readonly persistKey?: string;
+  /** 第一次解析模板且没有持久化 tab 时的首选 tab（dock 用 news）。 */
+  readonly initialTab?: string;
   readonly visible?: boolean;
   /** 是否启用模态键盘层（全局浮层为 true；嵌入分栏为 false）。 */
   readonly modal?: boolean;

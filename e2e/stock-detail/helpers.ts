@@ -119,13 +119,15 @@ export async function seedChartSymbol(page: Page, symbol: string): Promise<void>
   // chart.json 的 symbol 是异步恢复的；等它落定再读，否则会把“默认 BTCUSDT”
   // 误判成“需要切票”，多 reload 一次并提前消费 route 序列。
   await page.waitForTimeout(3_000);
-  const current = await page.locator('.vela-widget-symbol').first().textContent().catch(() => '');
-  if (current !== null && current.includes(ticker)) return;
+  const current = await page.locator('.vela-widget-symbol').first().evaluate((el) =>
+    `${el.textContent ?? ''} ${el.getAttribute('title') ?? ''}`).catch(() => '');
+  if (current.includes(ticker)) return;
   if (await seedByApi(page, symbol)) {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await dismissStartupGates(page);
     await openChartTabs(page);
-    await expect(page.locator('.vela-widget-symbol')).toContainText(ticker, { timeout: 20_000 });
+    await expect(page.locator('.vela-widget-symbol').first())
+      .toHaveAttribute('title', new RegExp(ticker.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), { timeout: 20_000 });
     return;
   }
   await seedByPicker(page, ticker);
