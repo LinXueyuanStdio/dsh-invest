@@ -8,6 +8,8 @@ import type { DetailStream, DetailStreamQuery } from '../../src/client/detail-st
 import type { DetailApi, DetailClientQuery } from '../../src/client/detail-api.ts';
 import { createInstrumentDetailController } from '../../src/client/instrument/controller.ts';
 import { createSlotRegistry, createTemplateRegistry } from '../../src/client/instrument/registry.ts';
+import { createDetailPersistence } from '../../src/client/instrument/persistence.ts';
+import type { InstrumentDetailPersistence } from '../../src/client/instrument/types.ts';
 
 function ok<T>(section: DetailSection, data: T): DetailResponse<T> {
   return {
@@ -59,7 +61,14 @@ function fakeChart() {
   };
 }
 
-function setup(options: { readonly now?: () => number } = {}) {
+interface SetupOptions {
+  readonly now?: () => number;
+  readonly indexTemplate?: boolean;
+  readonly persistence?: InstrumentDetailPersistence;
+  readonly persistKey?: string;
+}
+
+function setup(options: SetupOptions = {}) {
   const api = fakeApi();
   const stream = fakeStream();
   const templates = createTemplateRegistry({ warn: () => { /* 静音 */ }, features: [] });
@@ -69,7 +78,18 @@ function setup(options: { readonly now?: () => number } = {}) {
     defaults: { tabs: ['core:depth', 'core:news', 'core:profile'] },
     render: () => null,
   });
+  if (options.indexTemplate === true) {
+    templates.register({
+      id: 'index',
+      title: 'Index',
+      defaults: { tabs: ['core:news', 'core:profile'] },
+      render: () => null,
+    });
+  }
   const slots = createSlotRegistry({ warn: () => { /* 静音 */ }, features: [] });
+  slots.registerTab({ id: 'core:depth', core: true, title: '盘口', order: 10, render: () => null });
+  slots.registerTab({ id: 'core:news', core: true, title: '资讯', order: 20, render: () => null });
+  slots.registerTab({ id: 'core:profile', core: true, title: '简况', order: 30, render: () => null });
   let now = options.now ?? (() => 1_000);
   const controller = createInstrumentDetailController({
     id: 'detail:1',
@@ -79,12 +99,22 @@ function setup(options: { readonly now?: () => number } = {}) {
     templates,
     slots,
     now,
+    ...(options.persistence === undefined ? {} : { persistence: options.persistence }),
+    ...(options.persistKey === undefined ? {} : { persistKey: options.persistKey }),
   });
   const chart = fakeChart();
   controller.attachChart(chart);
   return {
-    controller, api, stream, chart,
+    controller, api, stream, chart, templates, slots,
     setNow: (next: () => number) => { now = next; },
+  };
+}
+
+function memoryStorage() {
+  const map = new Map<string, string>();
+  return {
+    getItem: (key: string) => map.get(key) ?? null,
+    setItem: (key: string, value: string) => { map.set(key, value); },
   };
 }
 
@@ -187,5 +217,78 @@ describe('InstrumentDetailController: data + visibility', () => {
     expect(controller.getSnapshot()).toBe(first);
     controller.setTarget({ instrumentId: 'binance:BTCUSDT' });
     expect(controller.getSnapshot()).not.toBe(first);
+  });
+});
+
+
+describe('InstrumentDetailController: templates + tabs', () => {
+  test('default 模板的 core tab 按 order 排列', async () => {
+    const { controller } = setup();
+    controller.setTarget({ instrumentId: 'binance:BTCUSDT' });
+    await settle();
+    expect(controller.getSnapshot().tabs.map((one) => one.id)).toEqual(['core:depth', 'core:news', 'core:profile']);
+  });
+
+  test('index 模板默认没有盘口；切模板后回退到第一个 tab', async () => {
+    const { controller } = setup({ indexTemplate: true });
+    controller.setTarget({ instrumentId: 'tencent:000001' });
+    await settle();
+    expect(controller.getSnapshot().tab).toBe('core:depth');
+    controller.setTemplate('index');
+    await settle();
+    expect(controller.getSnapshot().tabs.map((one) => one.id)).toEqual(['core:news', 'core:profile']);
+    expect(controller.getSnapshot().tab).toBe('core:news');
+  });
+
+  test('插件 tab 按 templates 过滤，order 生效，注册后立即重算', async () => {
+    const { controller, slots } = setup({ indexTemplate: true });
+    controller.setTarget({ instrumentId: 'tencent:000001' });
+    await settle();
+    slots.registerTab({ id: 'demo:extra', title: 'Extra', order: 25, templates: ['index'], render: () => null });
+    await settle();
+    expect(controller.getSnapshot().tabs.map((one) => one.id)).not.toContain('demo:extra');
+    controller.setTemplate('index');
+    await settle();
+    expect(controller.getSnapshot().tabs.map((one) => one.id)).toEqual(['core:news', 'demo:extra', 'core:profile']);
+  });
+
+  test('tab filter 可以隐藏核心 tab', async () => {
+    const { controller, slots } = setup();
+    controller.setTarget({ instrumentId: 'binance:BTCUSDT' });
+    await settle();
+    slots.registerTabFilter({ id: 'demo:hide-depth', hide: (tab) => tab.id === 'core:depth' });
+    await settle();
+    expect(controller.getSnapshot().tabs.map((one) => one.id)).toEqual(['core:news', 'core:profile']);
+    expect(controller.getSnapshot().tab).not.toBe('core:depth');
+  });
+
+  test('when=false 的 tab 不出现', async () => {
+    const { controller, slots } = setup();
+    controller.setTarget({ instrumentId: 'binance:BTCUSDT' });
+    await settle();
+    slots.registerTab({ id: 'demo:cond', title: 'Cond', order: 5, when: () => false, render: () => null });
+    await settle();
+    expect(controller.getSnapshot().tabs.map((one) => one.id)).not.toContain('demo:cond');
+  });
+
+  test('setTab 未知 id 返回 false 且不改变状态', async () => {
+    const { controller } = setup();
+    controller.setTarget({ instrumentId: 'binance:BTCUSDT' });
+    await settle();
+    const before = controller.getSnapshot().tab;
+    expect(controller.setTab('nope')).toBe(false);
+    expect(controller.getSnapshot().tab).toBe(before);
+  });
+
+  test('tab 按 persistKey + template 记忆', async () => {
+    const persistence = createDetailPersistence({ storage: memoryStorage() });
+    const first = setup({ persistence, persistKey: 'test' });
+    first.controller.setTarget({ instrumentId: 'binance:BTCUSDT' });
+    await settle();
+    expect(first.controller.setTab('core:news')).toBe(true);
+    const second = setup({ persistence, persistKey: 'test' });
+    second.controller.setTarget({ instrumentId: 'binance:BTCUSDT' });
+    await settle();
+    expect(second.controller.getSnapshot().tab).toBe('core:news');
   });
 });
