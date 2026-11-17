@@ -80,6 +80,8 @@ export interface InstrumentDetailCreateOptions {
   readonly downColor?: string;
   /** 嵌入页把「容器在不在视口」交给 observePanelVisibility 用。 */
   readonly visibilityRoot?: () => HTMLElement | null;
+  /** dock 变体：tab 条 portal 到这个宿主（Vela panel header）。 */
+  readonly headerSlot?: HTMLElement;
 }
 
 /** 解析后的一个 tab（View 只读这个）。 */
@@ -217,6 +219,8 @@ export interface DetailContext {
   readonly sections: Readonly<Record<DetailSection, DetailSectionState>>;
   /** 与图表贡献同一个只读行情端口；插件不必自己解析 venue。 */
   readonly market: MarketApi;
+  /** dock 变体可把 tab 条 portal 到这个宿主。 */
+  readonly headerSlot?: HTMLElement;
   setTab(id: string): void;
   openSymbol(instrumentId: string): void;
   refresh(): void;

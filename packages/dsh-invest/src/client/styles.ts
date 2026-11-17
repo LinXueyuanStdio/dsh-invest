@@ -15101,6 +15101,22 @@ const CSS = `
   pointer-events: none;
 }
 
+.dsh-invest-instrument-detail.is-dock {
+  height: 100%;
+}
+
+.dsh-invest-instrument-dock-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 12px;
+}
+
+.dsh-invest-instrument-detail.is-dock .dsh-invest-instrument-tabs {
+  padding: 0 8px;
+  gap: 12px;
+}
+
 .dsh-invest-instrument-overlay {
   position: absolute;
   inset: 0;

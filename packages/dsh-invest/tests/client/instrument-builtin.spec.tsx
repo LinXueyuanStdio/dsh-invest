@@ -18,6 +18,7 @@ vi.mock('../../src/client/components/instrument-detail-chart.tsx', async () => {
 });
 
 import { CoreChart } from '../../src/client/instrument/builtin/chart.tsx';
+import { DockLayout } from '../../src/client/instrument/builtin/dock.tsx';
 import { CoreHeader } from '../../src/client/instrument/builtin/header.tsx';
 import { StandardLayout } from '../../src/client/instrument/builtin/layout.tsx';
 import { registerBuiltinTemplates } from '../../src/client/instrument/builtin/templates.tsx';
@@ -123,7 +124,7 @@ describe('registerBuiltinTemplates', () => {
     const slotRegistry = createSlotRegistry({ warn: () => { /* 静音 */ }, features: [] });
     const dispose = registerBuiltinTemplates({ templates, slots: slotRegistry, translate: (key) => key });
     expect(templates.list().map((one) => one.id)).toEqual([
-      'stock', 'etf', 'index', 'crypto-spot', 'crypto-perp', 'default',
+      'stock', 'etf', 'index', 'crypto-spot', 'crypto-perp', 'default', 'dock',
     ]);
     expect(slotRegistry.snapshot().tabs.map((one) => one.id)).toEqual(['core:depth', 'core:news', 'core:profile']);
     expect(slotRegistry.snapshot().headers[0]?.id).toBe('core:header');
@@ -197,6 +198,31 @@ describe('StandardLayout', () => {
     });
     expect(ctx.setTab).toHaveBeenCalledWith('core:news');
     view.unmount();
+  });
+});
+
+describe('DockLayout', () => {
+  test('tab 条 portal 到 Vela header，body 只放当前 tab', () => {
+    const header = document.createElement('div');
+    document.body.append(header);
+    const ctx = context({ headerSlot: header });
+    const dockSlots = {
+      ...slots(),
+      tabs: () => createElement('div', { 'data-testid': 'dock-tabs' }, 'tabs'),
+      tabBody: () => createElement('div', { 'data-testid': 'dock-body' }, 'body'),
+    };
+    const view = mount(createElement(DockLayout, {
+      ctx,
+      state: snapshot(),
+      controller: {} as never,
+      slots: dockSlots,
+    }));
+    expect(header.querySelector('[data-testid="dock-tabs"]')).not.toBeNull();
+    expect(view.query('[data-testid="dock-tabs"]')).toBeNull();
+    expect(view.query('[data-testid="dock-body"]')).not.toBeNull();
+    expect(view.query('[data-testid="instrument-detail-page"]')?.getAttribute('data-variant')).toBe('dock');
+    view.unmount();
+    header.remove();
   });
 });
 
