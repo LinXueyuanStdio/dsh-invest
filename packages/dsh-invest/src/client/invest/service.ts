@@ -72,6 +72,14 @@ export const INVEST_FEATURES = [
   'nav',
   /** 核心自带的标的详情页（窄屏整页 / 宽屏右栏）。 */
   'instrumentDetail',
+  /** `ctx.invest.instrumentDetail.create()`：工厂实例。 */
+  'instrumentDetailFactory',
+  /** `ctx.invest.instrumentDetail.templates`：模板注册面。 */
+  'instrumentDetailTemplate',
+  /** `ctx.invest.instrumentDetail.slots`：插槽注册面。 */
+  'instrumentDetailSlots',
+  /** `ctx.invest.instrumentDetail.open/close`：全局实例。 */
+  'instrumentDetailGlobal',
   /** `ctx.invest.charts`:浏览器直连 provider 与 ticker 映射。 */
   'chartProvider',
   /** `ctx.invest.chart.panel`：侧栏面板（核心代 mount）。 */
