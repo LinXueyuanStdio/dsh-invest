@@ -14,6 +14,7 @@ import {
   type WatchlistColumnContribution,
 } from '../../src/client/invest/watchlist.ts';
 import { WATCHLIST_FEATURES } from '../../src/shared/watchlist.ts';
+import type { DetailContext, DetailTabContribution } from '../../src/client/instrument/types.ts';
 
 /** 一列。 */
 function column(patch: Partial<WatchlistColumnContribution> = {}): WatchlistColumnContribution {
@@ -123,6 +124,55 @@ describe('行动作与详情页', () => {
       title: '重复',
       render: () => createElement('div'),
     })).toThrow('已经注册过了');
+  });
+
+  it('详情页：旧 registerDetailTab 同时桥到核心详情，disposer 两边都撤', () => {
+    let coreTabs: DetailTabContribution[] = [];
+    const registry = createWatchlistRegistry({
+      coreDetailTabs: {
+        registerTab(tab) {
+          coreTabs.push(tab);
+          return () => { coreTabs = coreTabs.filter((one) => one !== tab); };
+        },
+      },
+    });
+    const seen: Array<{ item: { instrumentId: string }; quote?: { price: number; pct: number } }> = [];
+    const dispose = registry.registerDetailTab({
+      id: 'alert:notes',
+      title: () => '笔记',
+      render: (props) => {
+        seen.push(props as unknown as { item: { instrumentId: string }; quote?: { price: number; pct: number } });
+        return createElement('span', null, '笔记');
+      },
+    });
+    expect(coreTabs).toHaveLength(1);
+    expect(coreTabs[0]).toMatchObject({ id: 'alert:notes', templates: '*' });
+    coreTabs[0]?.render({
+      target: { instrumentId: 'binance:BTCUSDT' },
+      quoteHint: { price: 100, changePct: 2 },
+    } as DetailContext);
+    expect(seen[0]?.item.instrumentId).toBe('binance:BTCUSDT');
+    expect(seen[0]?.quote).toMatchObject({ price: 100, pct: 2 });
+    dispose();
+    expect(coreTabs).toHaveLength(0);
+    expect(registry.snapshot().detailTabs).toHaveLength(0);
+  });
+
+  it('详情页：核心桥接失败时旧 tab 仍在，并只 warn', () => {
+    const warnings: string[] = [];
+    const registry = createWatchlistRegistry({
+      coreDetailTabs: { registerTab: () => { throw new Error('core says no'); } },
+      warn: (message) => { warnings.push(message); },
+    });
+    const dispose = registry.registerDetailTab({
+      id: 'alert:notes',
+      title: '笔记',
+      render: () => createElement('span', null, '笔记'),
+    });
+    expect(registry.snapshot().detailTabs).toHaveLength(1);
+    expect(warnings.join('')).toContain('未桥接');
+    dispose();
+    expect(registry.snapshot().detailTabs).toHaveLength(0);
   });
 });
 
