@@ -801,17 +801,17 @@ describe('核心的 client 半接线:ctx.invest 服务面与窗口层', () => {
     ctx.provide = () => { throw new Error('命名空间被占了'); };
     expect(() => apply(ctx)).not.toThrow();
     // 窗口层照常注册 —— 提供不出去只意味着没有子插件能挂上来。
-    expect(ctx.slots.countOf('shell.overlay')).toBe(1);
+    expect(ctx.slots.countOf('shell.overlay')).toBe(2);
   });
 
   test('窗口层注册在 shell.overlay 上(宿主唯一的帧级浮层)', () => {
     const ctx = new TestCtx();
     apply(ctx);
     const entries = ctx.slots.entries('shell.overlay') as Array<{ options: { id?: string; name?: string } }>;
-    expect(entries).toHaveLength(1);
-    // id 带命名空间前缀:那一席是**列表槽**,别的插件也往上放东西。
-    expect(entries[0]?.options.id).toBe('dsh-invest.windows');
-    expect(entries[0]?.options.name).toBe('shell.overlay');
+    expect(entries).toHaveLength(2);
+    // 两席都带命名空间前缀:那一层是**列表槽**,别的插件也往上放东西。
+    expect(entries.map((entry) => entry.options.id)).toEqual(['dsh-invest.windows', 'dsh-invest.instrument-detail']);
+    expect(entries.every((entry) => entry.options.name === 'shell.overlay')).toBe(true);
   });
 
   test('窗口层的组件能被渲染出来(组件工厂体必须真的能跑)', () => {
@@ -850,9 +850,9 @@ describe('核心的 client 半接线:ctx.invest 服务面与窗口层', () => {
   test('二次挂载守卫挡住 shell.overlay 的重复注册', () => {
     const ctx = new TestCtx();
     apply(ctx);
-    expect(ctx.slots.countOf('shell.overlay')).toBe(1);
+    expect(ctx.slots.countOf('shell.overlay')).toBe(2);
     // 同一个 ctx 再 apply 一次:整个 apply 会在开头早退(那是另一条守卫)。
     apply(ctx);
-    expect(ctx.slots.countOf('shell.overlay')).toBe(1);
+    expect(ctx.slots.countOf('shell.overlay')).toBe(2);
   });
 });

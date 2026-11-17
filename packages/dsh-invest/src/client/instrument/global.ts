@@ -1,0 +1,161 @@
+/**
+ * 全局详情实例：懒创建、常驻、open/close、确保会话与最后标的恢复。
+ *
+ * 浮层只是它的一个 View；关闭只改可见性，实例与 Vela 都留着。其他应用通过
+ * `ctx.invest.instrumentDetail.open()` 或 `detail.open` 动作进来。
+ *
+ * @module dsh-invest/client/instrument/global
+ */
+
+import { TAB_ID } from '../constants.ts';
+import { getSessionId, subscribeSessionId } from '../session.ts';
+import { getShell as currentShell, type Shell } from '../shell.ts';
+import type {
+  InstrumentDetailCreateOptions,
+  InstrumentDetailFace,
+  InstrumentDetailInstance,
+  InstrumentDetailOpenInput,
+  InstrumentDetailOpenResult,
+  InstrumentDetailPersistence,
+  InstrumentDetailSlotRegistry,
+  InstrumentDetailTarget,
+  InstrumentDetailTemplateRegistry,
+} from './types.ts';
+
+/** 构造参数。 */
+export interface InstrumentDetailFaceDeps {
+  readonly createInstance: (options: InstrumentDetailCreateOptions) => InstrumentDetailInstance;
+  readonly templates: InstrumentDetailTemplateRegistry;
+  readonly slots: InstrumentDetailSlotRegistry;
+  readonly persistence?: InstrumentDetailPersistence;
+  readonly getShell?: () => Shell | undefined;
+  /** 测试/宿主可覆盖「确保会话」；缺省用 openTab + 等 binding。 */
+  readonly ensureSession?: () => Promise<boolean>;
+  readonly warn?: (message: string) => void;
+}
+
+function targetOf(input: InstrumentDetailOpenInput): InstrumentDetailTarget | undefined {
+  if (input.instrumentId === undefined || input.instrumentId.trim() === '') return undefined;
+  return {
+    instrumentId: input.instrumentId.trim(),
+    ...(input.assetClass === undefined ? {} : { assetClass: input.assetClass }),
+    ...(input.market === undefined ? {} : { market: input.market }),
+    ...(input.provider === undefined ? {} : { provider: input.provider }),
+    ...(input.name === undefined ? {} : { name: input.name }),
+    ...(input.code === undefined ? {} : { code: input.code }),
+  };
+}
+
+/**
+ * 造全局 face。
+ * @param deps - 实例工厂、注册表与会话端口。
+ * @returns 服务面 `ctx.invest.instrumentDetail`。
+ */
+export function createInstrumentDetailFace(deps: InstrumentDetailFaceDeps): InstrumentDetailFace {
+  const warn = deps.warn ?? (() => { /* 没有诊断出口时静默 */ });
+  let global: InstrumentDetailInstance | undefined;
+  let focused: InstrumentDetailInstance | undefined;
+  const listeners = new Set<() => void>();
+
+  const notify = (): void => {
+    for (const listener of [...listeners]) {
+      try {
+        listener();
+      } catch (error) {
+        warn(`详情实例: 订阅者抛错,已隔离(${String(error)})`);
+      }
+    }
+  };
+
+  const defaultEnsureSession = async (): Promise<boolean> => {
+    if (getSessionId() !== undefined) return true;
+    const shell = deps.getShell?.() ?? currentShell();
+    if (shell === undefined) return false;
+    try {
+      shell.openTab(TAB_ID);
+    } catch {
+      return false;
+    }
+    return await new Promise<boolean>((resolve) => {
+      let settled = false;
+      let off: () => void = () => undefined;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const finish = (ok: boolean): void => {
+        if (settled) return;
+        settled = true;
+        off();
+        if (timer !== undefined) clearTimeout(timer);
+        resolve(ok);
+      };
+      off = subscribeSessionId(() => { if (getSessionId() !== undefined) finish(true); });
+      timer = setTimeout(() => { finish(getSessionId() !== undefined); }, 1_500);
+      if (getSessionId() !== undefined) finish(true);
+    });
+  };
+
+  const ensureSession = deps.ensureSession ?? defaultEnsureSession;
+
+  const close = (): void => {
+    global?.controller.setVisible(false);
+  };
+
+  const face: InstrumentDetailFace = {
+    async open(input): Promise<InstrumentDetailOpenResult> {
+      const raw = input ?? {};
+      let target = targetOf(raw);
+      if (target === undefined) {
+        const last = deps.persistence?.readLast();
+        if (last === undefined) {
+          return { ok: false, code: 'bad-args', message: '没有指定标的，也没有可恢复的最后标的。' };
+        }
+        target = last;
+      }
+      const ready = await ensureSession();
+      if (!ready) {
+        return { ok: false, code: 'ui-not-ready', message: '当前没有会话/工作区；先打开一个对话或投资面板。' };
+      }
+      if (global === undefined) {
+        global = deps.createInstance({
+          variant: 'page',
+          modal: true,
+          persistKey: 'global',
+          visible: false,
+          chrome: { back: true, search: false, pager: false },
+          onBack: close,
+        });
+        global.controller.subscribe(notify);
+        notify();
+      }
+      if (raw.template !== undefined) global.controller.setTemplate(raw.template);
+      global.controller.setTarget(target, raw.symbols);
+      if (raw.quoteHint !== undefined) global.controller.setQuoteHint(raw.quoteHint);
+      if (raw.tab !== undefined) global.controller.setTab(raw.tab);
+      global.controller.setVisible(true);
+      focused = global;
+      deps.persistence?.writeLast(target);
+      const snapshot = global.controller.getSnapshot();
+      return { ok: true, instanceId: global.id, template: snapshot.template.id };
+    },
+    close,
+    isOpen: () => global?.controller.getSnapshot().visible === true,
+    getSnapshot: () => global?.controller.getSnapshot(),
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    create(options) {
+      let created: InstrumentDetailInstance | undefined;
+      created = deps.createInstance({
+        ...options,
+        onFocus: () => { focused = created; },
+      });
+      return created;
+    },
+    templates: deps.templates,
+    slots: deps.slots,
+    focused: () => focused,
+    global: () => global,
+  };
+
+  return face;
+}

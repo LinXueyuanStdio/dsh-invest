@@ -21,6 +21,12 @@ export interface DetailChartActionPort {
   setSymbol?(symbol: string): Promise<void>;
 }
 
+/** 新实例的图表 port 查找器（index 在 `apply` 里注册一次）。 */
+type DetailChartPortGetter = () => DetailChartActionPort | undefined;
+
+/** 新实例优先；找不到时退回旧页面登记的 active port。 */
+let portGetter: DetailChartPortGetter | undefined;
+
 /** 当前挂载的详情图;页面切走/换标的时由组件替换或清空。 */
 let active: DetailChartActionPort | undefined;
 
@@ -31,10 +37,11 @@ export function setActiveDetailChart(port: DetailChartActionPort | undefined): v
 
 /** 取端口;没有就是详情页没挂载。 */
 function requirePort(): DetailChartActionPort {
-  if (active === undefined) {
+  const port = portGetter?.() ?? active;
+  if (port === undefined) {
     throw codedError('ui-not-ready', '详情页还没打开图表(先打开一只标的)。');
   }
-  return active;
+  return port;
 }
 
 /** 动作定义。 */
@@ -126,10 +133,16 @@ function definitions(): InvestAction[] {
 let registered: (() => void) | undefined;
 let refs = 0;
 
-export function registerDetailChartActions(registry: ActionRegistry): () => void {
+export function registerDetailChartActions(
+  registry: ActionRegistry,
+  getPort?: DetailChartPortGetter,
+): () => void {
+  if (getPort !== undefined) portGetter = getPort;
   refs += 1;
   if (registered === undefined) {
-    const disposers = definitions().map((action) => registry.register(action));
+    const disposers = definitions()
+      .filter((action) => registry.get(action.name) === undefined)
+      .map((action) => registry.register(action));
     registered = () => {
       for (const dispose of disposers) dispose();
       registered = undefined;
@@ -140,7 +153,10 @@ export function registerDetailChartActions(registry: ActionRegistry): () => void
     if (released) return;
     released = true;
     refs = Math.max(0, refs - 1);
-    if (refs === 0) registered?.();
+    if (refs === 0) {
+      registered?.();
+      if (portGetter === getPort) portGetter = undefined;
+    }
   };
 }
 

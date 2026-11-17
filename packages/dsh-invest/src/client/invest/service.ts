@@ -21,8 +21,8 @@ import { createRegistry, type Registry } from '../../shared/registry.ts';
 import type { ProviderConfigPanelRegistry } from '../../shared/provider-config.ts';
 import { chartProviderRegistry } from '../chart/provider-registry.ts';
 import { chartContributionRegistry } from '../chart/contributions/registry.ts';
-import { InstrumentDetailPageLive } from '../components/instrument-detail-page.tsx';
 import type { InstrumentId } from '../../shared/market/ids.ts';
+import type { InstrumentDetailFace } from '../instrument/types.ts';
 import { cascadeGeometry } from './geometry.ts';
 import { createInvestNav } from './nav.ts';
 import { scopeKey, type InvestScope } from './scope.ts';
@@ -135,6 +135,10 @@ export interface InvestWorkbenchOptions {
   readonly warn: (message: string) => void;
   /** 覆盖服务面版本(测试用)。 */
   readonly version?: string;
+  /**
+   * 标的详情服务面。Task 8 里可选（老测试不传）；Task 9 收紧为必填。
+   */
+  readonly instrumentDetail?: InstrumentDetailFace;
 }
 
 /** 注册表的内容总览(命令面板、诊断、测试用)。 */
@@ -353,7 +357,7 @@ export function createInvestWorkbenchService(
     features: INVEST_FEATURES,
     watchlist,
     nav,
-    instrumentDetail: { Component: InstrumentDetailPageLive },
+    instrumentDetail: options.instrumentDetail,
     providerConfigPanels,
     charts: chartProviderRegistry,
     chart: chartContributionRegistry,

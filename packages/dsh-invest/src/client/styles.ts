@@ -15101,6 +15101,43 @@ const CSS = `
   pointer-events: none;
 }
 
+.dsh-invest-instrument-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  pointer-events: auto;
+  background: var(--dsw-alias-bg-base, #fff);
+}
+
+.dsh-invest-instrument-overlay[hidden] {
+  display: none;
+}
+
+.dsh-invest-instrument-overlay > * {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.dsh-invest-instrument-dialog {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.dsh-invest-instrument-dialog > * {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.dsh-invest-instrument-overlay .dsh-invest-instrument-detail {
+  width: min(1100px, 100%);
+  margin: 0 auto;
+}
+
 .dsh-invest-instrument-contract {
   padding: 0 5px;
   border: 1px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
