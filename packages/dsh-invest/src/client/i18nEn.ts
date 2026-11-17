@@ -11,9 +11,17 @@ import type { DictKey } from './i18nZh.ts';
 
 export const DICT_EN = {
   'tab.invest': 'Invest',
-  'sidebar.guideDescription': 'See the three stages of the investment lifecycle.',
+  'sidebar.guideDescription': 'Let DeepSeek Harness create wealth.',
   'nav.label': 'Invest pages',
   'nav.chart': 'Chart',
+  'detail.tab.depth': 'Depth',
+  'detail.tab.news': 'News',
+  'detail.tab.profile': 'Profile',
+  'detail.back': 'Back',
+  'detail.search': 'Search instruments',
+  'detail.prev': 'Previous instrument',
+  'detail.next': 'Next instrument',
+  'detail.perp': 'Perp',
   'nav.chartDescription': 'Candlestick charts and multi-chart tabs',
   'nav.strategy': 'Strategy',
   'nav.strategyDescription': 'Strategies, runs and orders',

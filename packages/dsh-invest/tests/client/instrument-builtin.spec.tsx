@@ -1,0 +1,204 @@
+/**
+ * 内置模板、布局、header、tab 与 chart 贡献。
+ *
+ * 真实 Vela 不在这里跑：chart 组件被替身接住，只断言「port 交给了实例」。
+ */
+
+import { describe, expect, test, vi } from 'vitest';
+import { createElement, type ReactNode } from 'react';
+
+vi.mock('../../src/client/components/instrument-detail-chart.tsx', async () => {
+  const { createElement: h } = await import('react');
+  return {
+    InstrumentDetailChart: (props: { symbol: string; onPort?: (port: unknown) => void }) => {
+      props.onPort?.({ fake: true });
+      return h('div', { 'data-testid': 'fake-chart' }, props.symbol);
+    },
+  };
+});
+
+import { CoreChart } from '../../src/client/instrument/builtin/chart.tsx';
+import { CoreHeader } from '../../src/client/instrument/builtin/header.tsx';
+import { StandardLayout } from '../../src/client/instrument/builtin/layout.tsx';
+import { registerBuiltinTemplates } from '../../src/client/instrument/builtin/templates.tsx';
+import { registerCoreTabs } from '../../src/client/instrument/builtin/tabs.tsx';
+import { initialDetailState } from '../../src/client/detail-model.ts';
+import { createSlotRegistry, createTemplateRegistry } from '../../src/client/instrument/registry.ts';
+import type {
+  DetailContext,
+  DetailHeaderParts,
+  InstrumentDetailSnapshot,
+  InstrumentDetailTemplateSlots,
+  InstrumentDetailTemplateProps,
+} from '../../src/client/instrument/types.ts';
+import { mount } from './helpers/kit.ts';
+
+const market = {
+  bars: async () => [],
+  symbols: async () => [],
+  symbolInfo: async () => undefined,
+  capabilities: async () => ({ enumerate: false, stream: false, symbolInfo: false }),
+  subscribe: () => () => undefined,
+};
+
+function context(patch: Partial<DetailContext> = {}): DetailContext {
+  return {
+    locale: 'zh',
+    target: { instrumentId: 'binance:BTCUSDT', name: '比特币', code: 'BTCUSDT', market: 'linear-usdt' },
+    symbols: [{ instrumentId: 'binance:BTCUSDT' }, { instrumentId: 'binance:ETHUSDT' }],
+    chrome: { back: true, search: true, pager: true },
+    colors: {},
+    template: 'stock',
+    variant: 'page',
+    visible: true,
+    tab: 'core:depth',
+    sections: initialDetailState(),
+    market: market as unknown as DetailContext['market'],
+    setTab: vi.fn(),
+    openSymbol: vi.fn(),
+    refresh: vi.fn(),
+    back: vi.fn(),
+    search: vi.fn(),
+    pager: vi.fn(),
+    loadMore: vi.fn(),
+    attachChart: vi.fn(),
+    toast: vi.fn(),
+    ...patch,
+  };
+}
+
+function snapshot(patch: Partial<InstrumentDetailSnapshot> = {}): InstrumentDetailSnapshot {
+  return {
+    id: 'detail:1',
+    target: { instrumentId: 'binance:BTCUSDT', name: '比特币', code: 'BTCUSDT', market: 'linear-usdt' },
+    symbols: [{ instrumentId: 'binance:BTCUSDT' }],
+    template: { id: 'stock', resolvedBy: 'match', status: 'ready' },
+    tab: 'core:depth',
+    tabs: [{ id: 'core:depth', title: '盘口', order: 10, source: 'core' }],
+    visible: true,
+    sections: initialDetailState(),
+    version: 1,
+    ...patch,
+  };
+}
+
+function slots(): InstrumentDetailTemplateSlots {
+  return {
+    header: () => createElement('div', { 'data-testid': 'slot-header' }, 'header'),
+    headerActions: () => createElement('span', { 'data-testid': 'slot-actions' }, 'actions'),
+    facts: () => createElement('div', { 'data-testid': 'slot-facts' }, 'facts'),
+    chart: () => createElement('div', { 'data-testid': 'slot-chart' }, 'chart'),
+    chartOverlay: () => createElement('div', { 'data-testid': 'slot-overlay' }, 'overlay'),
+    chartToolbar: () => createElement('div', { 'data-testid': 'slot-toolbar' }, 'toolbar'),
+    tabs: () => createElement('div', { 'data-testid': 'slot-tabs' }, 'tabs'),
+    tabBody: () => createElement('div', { 'data-testid': 'slot-body' }, 'body'),
+  };
+}
+
+function parts(ctx: DetailContext): DetailHeaderParts {
+  return {
+    back: () => createElement('button', { 'data-testid': 'part-back', onClick: () => ctx.back() }, 'back'),
+    identity: () => null,
+    price: () => null,
+    pager: (side) => createElement('button', {
+      'data-testid': `part-${side}`,
+      onClick: () => ctx.pager(side === 'prev' ? -1 : 1),
+    }, side),
+    search: () => createElement('button', { 'data-testid': 'part-search', onClick: () => ctx.search() }, 'search'),
+    actions: () => createElement('span', { 'data-testid': 'part-actions' }, 'actions'),
+  };
+}
+
+const depthReady = {
+  ...initialDetailState(),
+  depth: {
+    status: 'ready' as const,
+    data: { last: 100, changePct: 1.5, open: 99, high: 101, low: 98, prevClose: 98.5, volume: 1000, turnover: 2000, bids: [], asks: [] },
+  },
+};
+
+describe('registerBuiltinTemplates', () => {
+  test('注册 5 个模板 + default，以及 core tabs/header/chart', async () => {
+    const templates = createTemplateRegistry({ warn: () => { /* 静音 */ }, features: [] });
+    const slotRegistry = createSlotRegistry({ warn: () => { /* 静音 */ }, features: [] });
+    const dispose = registerBuiltinTemplates({ templates, slots: slotRegistry, translate: (key) => key });
+    expect(templates.list().map((one) => one.id)).toEqual([
+      'stock', 'etf', 'index', 'crypto-spot', 'crypto-perp', 'default',
+    ]);
+    expect(slotRegistry.snapshot().tabs.map((one) => one.id)).toEqual(['core:depth', 'core:news', 'core:profile']);
+    expect(slotRegistry.snapshot().headers[0]?.id).toBe('core:header');
+    expect(slotRegistry.snapshot().charts[0]?.id).toBe('core:chart');
+    await expect(templates.resolve({ instrumentId: 'x:index', assetClass: 'index' }))
+      .resolves.toMatchObject({ id: 'index' });
+    await expect(templates.resolve({ instrumentId: 'x:perp', assetClass: 'crypto', market: 'linear-usdt' }))
+      .resolves.toMatchObject({ id: 'crypto-perp' });
+    dispose();
+    expect(templates.list()).toEqual([]);
+    expect(slotRegistry.snapshot().tabs).toEqual([]);
+  });
+
+  test('index 模板默认没有盘口', async () => {
+    const templates = createTemplateRegistry({ warn: () => { /* 静音 */ }, features: [] });
+    const slotRegistry = createSlotRegistry({ warn: () => { /* 静音 */ }, features: [] });
+    registerBuiltinTemplates({ templates, slots: slotRegistry, translate: (key) => key });
+    const index = templates.get('index');
+    expect(index?.defaults.tabs).toEqual(['core:news', 'core:profile']);
+  });
+});
+
+describe('CoreHeader', () => {
+  test('渲染身份、合约徽标、pager 与动作', () => {
+    const ctx = context();
+    const view = mount(createElement(CoreHeader, { ctx, parts: parts(ctx) }));
+    expect(view.query('[data-testid="instrument-detail-identity"]')?.textContent).toContain('比特币');
+    expect(view.query('[data-testid="instrument-detail-identity"]')?.textContent).toContain('BTCUSDT');
+    expect(view.query('[data-testid="instrument-detail-identity"]')?.textContent).toContain('BINANCE');
+    expect(view.query('.dsh-invest-instrument-contract')?.textContent).toBe('永续');
+    (view.query('[data-testid="part-prev"]') as HTMLButtonElement).click();
+    expect(ctx.pager).toHaveBeenCalledWith(-1);
+    (view.query('[data-testid="part-search"]') as HTMLButtonElement).click();
+    expect(ctx.search).toHaveBeenCalled();
+    view.unmount();
+  });
+});
+
+describe('StandardLayout', () => {
+  test('header 外置，quote/facts/chart/tabs/body 都在滚动区里', () => {
+    const ctx = context();
+    const props: InstrumentDetailTemplateProps = {
+      ctx,
+      state: snapshot({ sections: depthReady }),
+      controller: {} as never,
+      slots: slots(),
+    };
+    const view = mount(createElement(StandardLayout, props));
+    expect(view.query('[data-testid="instrument-detail-page"]')).not.toBeNull();
+    expect(view.query('[data-testid="instrument-detail-price"]')?.textContent).toContain('100.00');
+    for (const id of ['slot-header', 'slot-facts', 'slot-chart', 'slot-overlay', 'slot-toolbar', 'slot-tabs', 'slot-body']) {
+      expect(view.query(`[data-testid="${id}"]`), id).not.toBeNull();
+    }
+    view.unmount();
+  });
+});
+
+describe('CoreChart', () => {
+  test('把 port 交给实例', () => {
+    const ctx = context();
+    const view = mount(createElement('div', null, CoreChart(ctx)));
+    expect(view.query('[data-testid="fake-chart"]')?.textContent).toBe('binance:BTCUSDT');
+    expect(ctx.attachChart).toHaveBeenCalledWith({ fake: true });
+    view.unmount();
+  });
+});
+
+describe('registerCoreTabs', () => {
+  test('三个核心 tab 用 DetailSectionBody 渲染当前 section', () => {
+    const collected: Array<{ id: string; render(ctx: DetailContext): ReactNode }> = [];
+    registerCoreTabs((tab) => { collected.push(tab); }, (key) => key);
+    expect(collected.map((one) => one.id)).toEqual(['core:depth', 'core:news', 'core:profile']);
+    const depth = collected.find((one) => one.id === 'core:depth');
+    const view = mount(createElement('div', null, depth?.render(context({ sections: depthReady }))));
+    expect(view.text()).toContain('100.00');
+    view.unmount();
+  });
+});

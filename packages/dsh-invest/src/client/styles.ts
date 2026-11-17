@@ -15090,6 +15090,27 @@ const CSS = `
   padding: 0 0 6px;
 }
 
+/* 新详情布局：chart 的叠加层需要一个相对定位的 stage；叠加层默认不吃指针。 */
+.dsh-invest-instrument-chart-stage-wrap {
+  position: relative;
+}
+
+.dsh-invest-instrument-chart-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.dsh-invest-instrument-contract {
+  padding: 0 5px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
+  border-radius: 4px;
+  color: var(--dsw-alias-label-secondary, #606060);
+  font-size: 10px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
 /* 周期条:与 Binance 的行情页一样是「一行文字 + 选中下划线」,不是一排胶囊。 */
 .dsh-invest-instrument-chart-head {
   position: relative;

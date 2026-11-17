@@ -41,8 +41,14 @@ export interface InstrumentDetailControllerDeps {
   readonly persistKey?: string;
   readonly variant?: InstrumentDetailVariant;
   readonly market?: MarketApi;
+  readonly chrome?: { readonly back?: boolean; readonly search?: boolean; readonly pager?: boolean };
+  readonly upColor?: string;
+  readonly downColor?: string;
   readonly now?: () => number;
   readonly onFocus?: () => void;
+  readonly onBack?: () => void;
+  readonly onSearch?: () => void;
+  readonly onSelect?: (target: InstrumentDetailTarget) => void;
   readonly onToast?: (message: string, kind?: 'info' | 'success' | 'error') => void;
   readonly warn?: (message: string) => void;
 }
@@ -94,6 +100,7 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
   const listeners = new Set<() => void>();
   const flights = new Map<DetailSection, AbortController>();
   const subs = new Map<DetailSection, () => void>();
+  let moreFlight: AbortController | undefined;
 
   let disposed = false;
   let generation = 0;
@@ -106,6 +113,15 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
   let chartPort: DetailChartPort | undefined;
   let self: InstrumentDetailController;
   const market = deps.market ?? EMPTY_MARKET;
+  const chrome = {
+    back: deps.chrome?.back ?? deps.onBack !== undefined,
+    search: deps.chrome?.search ?? deps.onSearch !== undefined,
+    pager: deps.chrome?.pager ?? true,
+  };
+  const colors = {
+    ...(deps.upColor === undefined ? {} : { up: deps.upColor }),
+    ...(deps.downColor === undefined ? {} : { down: deps.downColor }),
+  };
   let snapshot: InstrumentDetailSnapshot = {
     id: deps.id,
     target: { instrumentId: '' },
@@ -159,6 +175,8 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
   const abortAll = (): void => {
     for (const controller of flights.values()) controller.abort();
     flights.clear();
+    moreFlight?.abort();
+    moreFlight = undefined;
   };
 
   const applySuccess = (section: DetailSection, response: Extract<DetailResponse<unknown>, { ok: true }>): void => {
@@ -276,7 +294,10 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
   const context = (): DetailContext => ({
     locale: deps.locale(),
     target: snapshot.target,
+    symbols: snapshot.symbols,
     ...(snapshot.quoteHint === undefined ? {} : { quoteHint: snapshot.quoteHint }),
+    chrome,
+    colors,
     template: snapshot.template.id,
     variant: deps.variant ?? 'page',
     visible: snapshot.visible,
@@ -286,6 +307,11 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
     setTab: (id) => { self.setTab(id); },
     openSymbol: (id) => { self.setTarget({ instrumentId: id }); },
     refresh: () => { self.refresh(); },
+    back: () => { self.back(); },
+    search: () => { self.search(); },
+    pager: (delta) => { self.pager(delta); },
+    loadMore: () => { void self.loadMore(); },
+    attachChart: (port) => { self.attachChart(port); },
     toast: (message, kind) => {
       if (deps.onToast !== undefined) deps.onToast(message, kind);
       else warn(message);
@@ -379,6 +405,49 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
     }
   };
 
+  const loadMore = async (tabId?: string): Promise<void> => {
+    if (disposed || !visible) return;
+    const section = sectionOfTab(tabId ?? snapshot.tab);
+    if (section !== 'news' || moreFlight !== undefined) return;
+    const state = snapshot.sections.news;
+    const cursor = state.nextCursor;
+    if (cursor === undefined) return;
+    const { venue, ticker } = parseDetailSymbol(snapshot.target.instrumentId);
+    if (venue === '' || ticker === '') return;
+    const controller = new AbortController();
+    moreFlight = controller;
+    try {
+      const response = await deps.api.news({
+        venue, ticker, locale: deps.locale(), limit: 20, cursor, signal: controller.signal,
+      });
+      if (controller.signal.aborted || disposed) return;
+      if (response.ok !== true) {
+        applyFailure('news', response.code, response.message, response.retryable);
+        return;
+      }
+      const previous = snapshot.sections.news.data as NewsFeed | undefined;
+      if (previous === undefined) return;
+      sectionState('news', {
+        ...snapshot.sections.news,
+        data: {
+          items: [...previous.items, ...response.data.items],
+          ...(response.data.nextCursor === undefined ? {} : { nextCursor: response.data.nextCursor }),
+        },
+        ...(response.data.nextCursor === undefined
+          ? { nextCursor: undefined }
+          : { nextCursor: response.data.nextCursor }),
+        fetchedAt: now(),
+      });
+    } catch (error) {
+      if (controller.signal.aborted || disposed) return;
+      const code = error instanceof DetailClientError ? error.code : 'upstream-error';
+      const retryable = error instanceof DetailClientError ? error.retryable : true;
+      applyFailure('news', code, error instanceof Error ? error.message : String(error), retryable);
+    } finally {
+      if (moreFlight === controller) moreFlight = undefined;
+    }
+  };
+
   const sectionOfActive = (): DetailSection | undefined => sectionOfTab(snapshot.tab);
 
   const controller: InstrumentDetailController = {
@@ -431,6 +500,24 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
       }
       if (visible) ensureData();
       return true;
+    },
+    back() {
+      if (!disposed) deps.onBack?.();
+    },
+    search() {
+      if (!disposed) deps.onSearch?.();
+    },
+    pager(delta) {
+      if (disposed || snapshot.symbols.length < 2) return;
+      const index = snapshot.symbols.findIndex((one) => one.instrumentId === snapshot.target.instrumentId);
+      const from = index < 0 ? 0 : index;
+      const next = snapshot.symbols[(from + delta + snapshot.symbols.length) % snapshot.symbols.length];
+      if (next === undefined) return;
+      self.setTarget(next, snapshot.symbols);
+      deps.onSelect?.(next);
+    },
+    loadMore(tabId) {
+      return loadMore(tabId);
     },
     setTemplate(templateId) {
       if (disposed) return;

@@ -72,6 +72,9 @@ export interface InstrumentDetailCreateOptions {
   readonly onBack?: () => void;
   readonly onSearch?: () => void;
   readonly onSelect?: (target: InstrumentDetailTarget) => void;
+  /** 涨跌色；Vela 在 canvas 里读不到 CSS 变量，所以传具体色值。 */
+  readonly upColor?: string;
+  readonly downColor?: string;
   /** 嵌入页把「容器在不在视口」交给 observePanelVisibility 用。 */
   readonly visibilityRoot?: () => HTMLElement | null;
 }
@@ -134,6 +137,14 @@ export interface InstrumentDetailController {
   setQuoteHint(hint: QuoteHint | undefined): void;
   /** 未知 tab 返回 false，不改变状态。 */
   setTab(tabId: string): boolean;
+  /** 返回（整页/浮层）；由宿主提供的 onBack 执行。 */
+  back(): void;
+  /** 搜索；由宿主提供的 onSearch 执行。 */
+  search(): void;
+  /** 在 symbols 序列里前后切一只（回绕）。 */
+  pager(delta: number): void;
+  /** 资讯的「加载更多」；其它 tab 忽略。 */
+  loadMore(tabId?: string): Promise<void>;
   setTemplate(templateId: string): void;
   /** 宿主可见性（浮层开关 / 分栏选中 / dock 展开）。 */
   setVisible(visible: boolean): void;
@@ -184,7 +195,10 @@ export interface InstrumentDetailFace {
 export interface DetailContext {
   readonly locale: 'zh' | 'en';
   readonly target: InstrumentDetailTarget;
+  readonly symbols: readonly InstrumentDetailTarget[];
   readonly quoteHint?: QuoteHint;
+  readonly chrome: { readonly back: boolean; readonly search: boolean; readonly pager: boolean };
+  readonly colors: { readonly up?: string; readonly down?: string };
   readonly template: string;
   readonly variant: InstrumentDetailVariant;
   /** 当前可见性；隐藏时插件应暂停自己的订阅。 */
@@ -196,6 +210,12 @@ export interface DetailContext {
   setTab(id: string): void;
   openSymbol(instrumentId: string): void;
   refresh(): void;
+  back(): void;
+  search(): void;
+  pager(delta: number): void;
+  loadMore(): void;
+  /** 替换图表时把 port 交给实例；卸载时传 undefined。 */
+  attachChart(port: DetailChartPort | undefined): void;
   toast(message: string, kind?: 'info' | 'success' | 'error'): void;
 }
 
@@ -237,7 +257,7 @@ export interface DetailHeaderParts {
   identity(): ReactNode;
   /** header 里那一行紧凑价格；不是滚动区里的大报价块。 */
   price(): ReactNode;
-  pager(): ReactNode;
+  pager(side: 'prev' | 'next'): ReactNode;
   search(): ReactNode;
   actions(): ReactNode;
 }

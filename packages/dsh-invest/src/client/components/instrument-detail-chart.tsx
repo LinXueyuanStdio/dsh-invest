@@ -30,7 +30,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import type { DataProvider, NativeIndicatorInfo, VelaTheme } from '@luxalgo/vela';
+import type { DataProvider, NativeIndicatorInfo, OHLCV, VelaTheme } from '@luxalgo/vela';
 import type { WidgetContext } from '@luxalgo/vela/plugin';
 import { describeError } from '../../shared/errors.ts';
 import { venueTimeframesOf } from '../chart/venue-timeframes.ts';
@@ -44,6 +44,7 @@ import { parseDetailSymbol } from '../detail-model.ts';
 import { DETAIL_BARS, loadDetailBars } from '../detail-bars.ts';
 import { createDetailChartStateApi, type DetailChartStateApi } from '../detail-chart-state.ts';
 import { clearActiveDetailChart, setActiveDetailChart, type DetailChartActionPort } from '../detail-chart-actions.ts';
+import type { DetailChartPort } from '../instrument/types.ts';
 
 /** 向左拖到已加载历史边缘时，一次补多少根。 */
 const DETAIL_BARS_STEP = 480;
@@ -77,6 +78,8 @@ export interface DetailChartHandle {
   getTimeframe?(): string | undefined;
   /** 只换周期,不换标的(详情页 chart.* 动作用)。 */
   setTimeframe?(timeframe: string): Promise<void>;
+  /** 隐藏时退订 forming bar;显示时重订。 */
+  setPaused?(paused: boolean): void;
   /** 当前图 PNG data URL。 */
   screenshot?(): string | null;
   /** 打开 Vela 自带的图表设置对话框（Canvas / Scales and lines / …）。 */
@@ -114,6 +117,10 @@ export interface DetailChartOptions {
 
 /** 详情图组件的 props。 */
 export interface InstrumentDetailChartProps {
+  /** 把图句柄交给实例；卸载时收到 undefined。 */
+  readonly onPort?: (port: DetailChartPort | undefined) => void;
+  /** 实例可见性；隐藏时暂停 forming bar。 */
+  readonly visible?: boolean;
   /** `venue:ticker`。 */
   readonly symbol: string;
   readonly locale: 'zh' | 'en';
@@ -171,11 +178,42 @@ function marketOfTicker(ticker: string): { ticker: string; family?: MarketFamily
  * @param onStatus - 数据面状态回调。
  * @returns 交给 Vela feed 的 provider。
  */
+interface PausableDetailProvider {
+  readonly provider: DataProvider;
+  setPaused(paused: boolean): void;
+}
+
 function chartProviderOf(
   venue: string,
   onStatus?: (status: 'loading' | 'ready' | 'empty' | 'error', message?: string) => void,
-): DataProvider {
-  return {
+): PausableDetailProvider {
+  let paused = false;
+  let live: (() => void) | undefined;
+  let liveQuery: { ticker: string; timeframe: string; onBar: (bar: OHLCV) => void } | undefined;
+
+  const stopLive = (): void => {
+    live?.();
+    live = undefined;
+  };
+
+  const startLive = (): void => {
+    if (paused || live !== undefined || liveQuery === undefined) return;
+    const { ticker, timeframe, onBar } = liveQuery;
+    const market = marketOfTicker(ticker);
+    // Hub 的 stream caps 用契约层周期（1d/60m），Vela 的 D/60 要先换算。
+    const resolution = timeframeOfVela(timeframe) ?? timeframe;
+    live = sharedMarketStream().subscribe({
+      venue,
+      ticker: market.ticker,
+      timeframe: resolution,
+      ...(market.family === undefined ? {} : { family: market.family }),
+      ...(market.contract === undefined ? {} : { contract: market.contract }),
+    }, onBar, () => {
+      // 实时推送失败时保留已有 bars;下一次重连会重新订阅。
+    });
+  };
+
+  const provider: DataProvider = {
     info: () => ({
       name: venue,
       capabilities: { enumerate: false, stream: true, symbolInfo: false },
@@ -198,18 +236,22 @@ function chartProviderOf(
       }
     },
     subscribe(ticker, timeframe, onBar) {
-      const market = marketOfTicker(ticker);
-      // Hub 的 stream caps 用契约层周期（1d/60m），Vela 的 D/60 要先换算。
-      const resolution = timeframeOfVela(timeframe) ?? timeframe;
-      return sharedMarketStream().subscribe({
-        venue,
-        ticker: market.ticker,
-        timeframe: resolution,
-        ...(market.family === undefined ? {} : { family: market.family }),
-        ...(market.contract === undefined ? {} : { contract: market.contract }),
-      }, onBar, () => {
-        // 实时推送失败时保留已有 bars;下一次重连会重新订阅。
-      });
+      liveQuery = { ticker, timeframe, onBar };
+      startLive();
+      return () => {
+        stopLive();
+        liveQuery = undefined;
+      };
+    },
+  };
+
+  return {
+    provider,
+    setPaused(next) {
+      if (next === paused) return;
+      paused = next;
+      if (paused) stopLive();
+      else startLive();
     },
   };
 }
@@ -277,6 +319,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
   };
   const { venue } = parseDetailSymbol(options.symbol);
   if (venue === '') throw new Error(`无法解析标的:${options.symbol}`);
+  const pausable = chartProviderOf(venue, (status, message) => { report(status, message); });
   /*
    * VelaWorkspace 才是图表 tab 的完整壳:多 cell 内核、topbar、画线、回放、
    * 撤销/重做、警报、截图都在它这一侧。详情页只取**单 cell** 内核,把顶部
@@ -311,7 +354,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     priceStyle: 'candles',
     volume: true,
     providers: {
-      [venue]: () => chartProviderOf(venue, report),
+      [venue]: () => pausable.provider,
     },
     ...(currentUp === undefined ? {} : { upColor: currentUp }),
     ...(currentDown === undefined ? {} : { downColor: currentDown }),
@@ -707,6 +750,39 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
     setActiveDetailChart(port);
     return () => { clearActiveDetailChart(port); };
   }, [props.onSymbolChange]);
+
+  /*
+   * 实例的 chart port：挂载时交给 controller，卸载时收回。port 的每个方法都读
+   * 当前 handle，所以建图前后都成立；controller 的 setPaused 只会作用在活的图上。
+   */
+  const onPortRef = useRef(props.onPort);
+  onPortRef.current = props.onPort;
+  useEffect(() => {
+    const onPort = onPortRef.current;
+    if (onPort === undefined) return undefined;
+    const port: DetailChartPort = {
+      getState: () => chartRef.current?.getState?.() ?? null,
+      screenshot: () => chartRef.current?.screenshot?.() ?? null,
+      getTimeframe: () => chartRef.current?.getTimeframe?.(),
+      async setTimeframe(timeframe) {
+        await chartRef.current?.setTimeframe?.(timeframe);
+      },
+      async setSymbol(symbol) {
+        const timeframe = chartRef.current?.getTimeframe?.();
+        if (timeframe !== undefined) await chartRef.current?.setMarket?.(symbol, timeframe);
+      },
+      resize: () => { chartRef.current?.resize?.(); },
+      setPaused: (paused) => { chartRef.current?.setPaused?.(paused); },
+      openSettings: () => { chartRef.current?.openSettings?.(); },
+    };
+    onPort(port);
+    return () => { onPort(undefined); };
+  }, []);
+
+  // 实例隐藏/显示时暂停或恢复 forming bar；建图完成后也按当前可见性对齐一次。
+  useEffect(() => {
+    chartRef.current?.setPaused?.(props.visible === false);
+  }, [props.visible, status]);
 
   // 颜色变化只改渲染配置,不重建图。
   useEffect(() => {
