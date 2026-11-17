@@ -70,6 +70,24 @@ describe('catalog index', () => {
     }
   });
 
+  it('symbol 按 venue + ticker 精确取一行，大小写不敏感，可带 market', () => {
+    const index = createCatalogIndex({ file: tempFileSync() });
+    try {
+      index.replaceVenue('binance', BINANCE, 1_000);
+      expect(index.symbol('binance', 'btcusdt')).toMatchObject({
+        venue: 'binance', ticker: 'BTCUSDT', market: 'spot', type: 'crypto',
+      });
+      expect(index.symbol('binance', 'linear-usdt:BTCUSDT', 'linear-usdt')).toMatchObject({
+        ticker: 'linear-usdt:BTCUSDT', market: 'linear-usdt',
+      });
+      expect(index.symbol('binance', 'BTCUSDT', 'linear-usdt')).toBeUndefined();
+      expect(index.symbol('binance', 'NOPE')).toBeUndefined();
+      expect(index.symbol('nope', 'BTCUSDT')).toBeUndefined();
+    } finally {
+      index.close();
+    }
+  });
+
   it('空查询按 base 稳定排序,offset 翻页不重不漏', () => {
     const index = createCatalogIndex({ file: tempFileSync() });
     try {

@@ -629,7 +629,7 @@ export function ccxtVenue(options: CcxtVenueOptions): Venue {
             ...(market.base === undefined || market.quote === undefined
               ? {}
               : { description: `${market.base} / ${market.quote}` }),
-            type: isDerivativeMarketType(marketType) ? 'futures' : 'crypto',
+            type: 'crypto',
             ...(mintick === undefined ? {} : { mintick }),
           };
         });

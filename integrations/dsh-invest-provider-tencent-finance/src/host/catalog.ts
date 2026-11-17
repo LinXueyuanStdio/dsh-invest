@@ -96,6 +96,14 @@ function checkCode(payload: Record<string, unknown>): void {
   throw new Error(`腾讯排行榜返回 code=${String(code)}${msg}`);
 }
 
+/** 上游 `stock_type` → `ASSET_CLASSES` 词表。未知值原样保留，交给上层兜底。 */
+function assetClassOf(stockType: string): string {
+  if (stockType.startsWith('GP-')) return 'equity';
+  if (stockType === 'ZS' || stockType.toUpperCase().includes('INDEX')) return 'index';
+  if (stockType.toUpperCase().includes('ETF')) return 'etf';
+  return stockType;
+}
+
 /** 裸 6 位 A 股代码;`GP-A` 一类才是股票。 */
 function tickerOf(symbol: string, stockType: string): string {
   // 指数也必须能进目录:`sh000001` 的裸写法和平安银行 `000001` 是两只标的,
@@ -143,7 +151,7 @@ export function parseCatalogPage(payload: unknown): CatalogPage {
       symbol,
       ticker,
       name,
-      type: stockType.startsWith('GP-A') ? 'stock' : stockType,
+      type: assetClassOf(stockType),
       stockType,
     });
   }
@@ -299,7 +307,7 @@ export function venueSymbolOf(instrument: TencentInstrument): VenueSymbol {
     description: instrument.name,
     type: instrument.type,
     // A 股最小价格变动是 0.01 元。目录只装 A 股,指数走手动输入,不在这里猜。
-    ...(instrument.type === 'stock' ? { mintick: 0.01 } : {}),
+    ...(instrument.type === 'equity' ? { mintick: 0.01 } : {}),
   };
 }
 

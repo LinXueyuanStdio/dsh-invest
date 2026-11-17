@@ -123,7 +123,7 @@ function binanceSymbols(payload: unknown, perpetual: boolean): VenueSymbol[] {
       const pair = pairOf(entry['baseAsset'], entry['quoteAsset'], ticker);
       const mintick = binanceTickOf(entry);
       const base = perpetual
-        ? { ticker, description: `${pair} Perpetual`, type: 'futures' }
+        ? { ticker, description: `${pair} Perpetual`, type: 'crypto' }
         : { ticker, description: pair, type: 'crypto' };
       return mintick === undefined ? base : { ...base, mintick };
     });
