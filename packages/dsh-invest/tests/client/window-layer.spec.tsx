@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { instrumentId } from '../../src/shared/market/ids.ts';
 import { createInvestWorkbenchService, type InvestWorkbenchService } from '../../src/client/invest/service.ts';
+import { fakeDetailFace } from './helpers/detail-face.ts';
 import { globalScope, sessionScope, type InvestScope } from '../../src/client/invest/scope.ts';
 import { WindowLayer } from '../../src/client/invest/window-layer.tsx';
 import type { WindowGeometry, WindowPatch } from '../../src/client/invest/types.ts';
@@ -66,7 +67,7 @@ let body: () => unknown = () => createElement('p', null, '内容');
 
 /** 造一个服务,并注册两个最小窗口类型。 */
 function makeService(): InvestWorkbenchService {
-  const service = createInvestWorkbenchService({ warn: () => { /* 静音 */ } });
+  const service = createInvestWorkbenchService({ warn: () => { /* 静音 */ }, instrumentDetail: fakeDetailFace() });
   service.registerWindowType({ id: 'test:chart', title: '图表', component: () => body() as never });
   service.registerWindowType({ id: 'test:other', title: '另一个', component: () => createElement('p', null, '别的内容') as never });
   return service;
@@ -328,7 +329,7 @@ describe('窗口层', () => {
   });
 
   it('类型被注销后窗口还在,正文换成一句说明(而不是白屏或丢弃)', () => {
-    const invest = createInvestWorkbenchService({ warn: () => { /* 静音 */ } });
+    const invest = createInvestWorkbenchService({ warn: () => { /* 静音 */ }, instrumentDetail: fakeDetailFace() });
     const off = invest.registerWindowType({
       id: 'test:gone',
       title: '会消失的',
