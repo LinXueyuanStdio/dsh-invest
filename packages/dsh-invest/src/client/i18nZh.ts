@@ -9,9 +9,17 @@
 
 export const DICT_ZH = {
   'tab.invest': '投资',
-  'sidebar.guideDescription': '查看投资全生命周期的三个阶段。',
+  'sidebar.guideDescription': '让 DeepSeek Harness 创造财富',
   'nav.label': '投资页面',
   'nav.chart': '图表',
+  'detail.tab.depth': '盘口',
+  'detail.tab.news': '资讯',
+  'detail.tab.profile': '简况',
+  'detail.back': '返回',
+  'detail.search': '搜索标的',
+  'detail.prev': '上一个标的',
+  'detail.next': '下一个标的',
+  'detail.perp': '永续',
   'nav.chartDescription': 'K 线图与多图标签页',
   'nav.strategy': '策略',
   'nav.strategyDescription': '策略、运行与订单',
