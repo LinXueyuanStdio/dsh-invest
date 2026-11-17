@@ -6,6 +6,8 @@ import type { DetailApi } from '../../src/client/detail-api.ts';
 import type { DetailStream } from '../../src/client/detail-stream.ts';
 import type { ProfileSection } from '../../src/shared/detail.ts';
 import { flush, mount } from './helpers/kit.ts';
+import { setCurrentInvestService } from '../../src/client/invest/current.ts';
+import type { InstrumentDetailFace, InstrumentDetailInstance } from '../../src/client/instrument/types.ts';
 
 function fakeApi(): DetailApi {
   return {
@@ -161,6 +163,69 @@ describe('mountStockDetailPanel', () => {
     expect(body.style.padding).toBe('');
     expect(body.style.overflow).toBe('');
     document.body.replaceChildren();
+  });
+
+  test('有核心详情面时走新实例：dock 模板、headerSlot、可见性与 destroy', async () => {
+    const panel = document.createElement('div');
+    panel.className = 'vela-panel';
+    const body = document.createElement('div');
+    body.className = 'vela-panel-body';
+    panel.append(body);
+    document.body.append(panel);
+    const headerSlot = document.createElement('div');
+    panel.append(headerSlot);
+
+    const controller = {
+      setTarget: vi.fn(),
+      setColors: vi.fn(),
+      setEnvironmentVisible: vi.fn(),
+      refresh: vi.fn(),
+      dispose: vi.fn(),
+    };
+    const instance = {
+      id: 'dock',
+      controller,
+      View: () => null,
+      mount: vi.fn((host: HTMLElement) => {
+        const marker = document.createElement('div');
+        marker.dataset['testid'] = 'new-dock';
+        host.append(marker);
+        return () => { marker.remove(); };
+      }),
+      dispose: vi.fn(),
+    } as unknown as InstrumentDetailInstance;
+    const create = vi.fn(() => instance);
+    const face = { create } as unknown as InstrumentDetailFace;
+    setCurrentInvestService({ instrumentDetail: face } as never);
+    try {
+      let handle!: ReturnType<typeof mountStockDetailPanel>;
+      act(() => {
+        handle = mountStockDetailPanel({
+          chart: fakeChart(),
+          body,
+          header: { slot: headerSlot, setTitle: vi.fn() },
+          locale: 'zh',
+          api: fakeApi(),
+          tabStore: fakeTabStore(),
+        });
+      });
+      expect(create).toHaveBeenCalledWith(expect.objectContaining({
+        variant: 'dock',
+        template: 'dock',
+        headerSlot,
+      }));
+      expect(body.querySelector('[data-testid="new-dock"]')).not.toBeNull();
+      act(() => { handle.onOpen(); });
+      expect(controller.refresh).toHaveBeenCalled();
+      act(() => { handle.onChart(fakeChart('TENCENT.HOST:000001')); });
+      expect(controller.setTarget).toHaveBeenLastCalledWith({ instrumentId: 'TENCENT.HOST:000001' });
+      act(() => { handle.destroy(); });
+      expect(instance.dispose).toHaveBeenCalled();
+      expect(panel.classList.contains('dsh-invest-stock-detail-panel')).toBe(false);
+    } finally {
+      setCurrentInvestService(undefined);
+      document.body.replaceChildren();
+    }
   });
 });
 

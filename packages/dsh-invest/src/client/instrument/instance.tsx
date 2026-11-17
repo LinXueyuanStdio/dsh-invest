@@ -128,6 +128,7 @@ export function createInstrumentDetailInstance(
       tab: state.tab,
       sections: state.sections,
       market,
+      ...(options.headerSlot === undefined ? {} : { headerSlot: options.headerSlot }),
       setTab: (tabId) => { controller.setTab(tabId); },
       openSymbol: (instrumentId) => { controller.setTarget({ instrumentId }); },
       refresh: () => { controller.refresh(); },
