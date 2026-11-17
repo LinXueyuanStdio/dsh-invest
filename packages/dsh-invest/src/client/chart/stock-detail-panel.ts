@@ -157,6 +157,7 @@ function mountInstancePanel(
     variant: 'dock',
     template: 'dock',
     persistKey: 'dock',
+    initialTab: 'core:news',
     visible: true,
     chrome: { back: false, search: false, pager: false },
     headerSlot: options.header.slot,

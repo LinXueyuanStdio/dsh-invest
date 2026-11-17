@@ -14,7 +14,7 @@ test.describe('US 标的详情 · 窄面板', () => {
     await expect(page.locator('[data-testid="stock-detail-panel"]')).toBeVisible();
     const overflow = await page.evaluate(() => {
       const panel = document.querySelector('[data-testid="stock-detail-panel"]') as HTMLElement | null;
-      const scroll = panel?.querySelector('.dsh-invest-detail-scroll') as HTMLElement | null;
+      const scroll = panel?.querySelector('.dsh-invest-instrument-dock-body, .dsh-invest-detail-scroll') as HTMLElement | null;
       return document.documentElement.scrollWidth > window.innerWidth
         || (panel !== null && panel.scrollWidth > panel.clientWidth + 1)
         || (scroll !== null && scroll.scrollWidth > scroll.clientWidth + 1);

@@ -78,6 +78,7 @@ export function createInstrumentDetailInstance(
     slots: deps.slots,
     ...(deps.persistence === undefined ? {} : { persistence: deps.persistence }),
     ...(options.persistKey === undefined ? {} : { persistKey: options.persistKey }),
+    ...(options.initialTab === undefined ? {} : { initialTab: options.initialTab }),
     variant,
     market,
     ...(options.chrome === undefined ? {} : { chrome: options.chrome }),

@@ -39,6 +39,7 @@ export interface InstrumentDetailControllerDeps {
   readonly slots: InstrumentDetailSlotRegistry;
   readonly persistence?: InstrumentDetailPersistence;
   readonly persistKey?: string;
+  readonly initialTab?: string;
   readonly variant?: InstrumentDetailVariant;
   readonly market?: MarketApi;
   readonly chrome?: { readonly back?: boolean; readonly search?: boolean; readonly pager?: boolean };
@@ -345,7 +346,7 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
     return tabs.map(tabViewOf).sort((left, right) => left.order - right.order);
   };
 
-  const applyTabs = (templateId: string, preferPersisted: boolean): void => {
+  const applyTabs = (templateId: string, preferPersisted: boolean, first = false): void => {
     const tabs = resolveTabs(templateId);
     const valid = new Set(tabs.map((tab) => tab.id));
     const persisted = deps.persistence !== undefined && deps.persistKey !== undefined
@@ -354,16 +355,18 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
     let tab = snapshot.tab;
     if (!valid.has(tab) || preferPersisted) {
       if (persisted !== undefined && valid.has(persisted)) tab = persisted;
+      else if (first && deps.initialTab !== undefined && valid.has(deps.initialTab)) tab = deps.initialTab;
       else if (!valid.has(tab)) tab = tabs[0]?.id ?? DEFAULT_TAB;
     }
     commit({ tabs, ...(tab === snapshot.tab ? {} : { tab }) });
   };
 
   const applyTemplate = (resolution: TemplateResolution): void => {
-    const preferPersisted = appliedTemplate === undefined || appliedTemplate !== resolution.id;
+    const first = appliedTemplate === undefined;
+    const preferPersisted = first || appliedTemplate !== resolution.id;
     appliedTemplate = resolution.id;
     commit({ template: { id: resolution.id, resolvedBy: resolution.resolvedBy, status: 'ready' } });
-    applyTabs(resolution.id, preferPersisted);
+    applyTabs(resolution.id, preferPersisted, first);
     ensureData();
   };
 
