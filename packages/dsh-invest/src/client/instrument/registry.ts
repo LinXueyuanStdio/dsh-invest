@@ -9,6 +9,7 @@
  */
 
 import { createRegistry, type Registry } from '../../shared/registry.ts';
+import { resolveTemplate } from './resolution.ts';
 import type {
   DetailChartContribution,
   DetailChartOverlayContribution,
@@ -22,8 +23,9 @@ import type {
   InstrumentDetailSlotRegistry,
   InstrumentDetailSlotSnapshot,
   InstrumentDetailTemplate,
+  CatalogPort,
   InstrumentDetailTemplateRegistry,
-  TemplateResolution,
+  VenueInfoPort,
 } from './types.ts';
 
 /** 贡献 id 的命名空间规则：`<plugin>:<local>`，两段都非空。 */
@@ -37,14 +39,9 @@ export interface TemplateRegistryOptions {
   readonly warn: (message: string) => void;
   /** 当前能力清单；模板的 `requires` 不满足时注册被拒。 */
   readonly features?: readonly string[];
-  /**
-   * 判定函数。缺省只认显式 id 与 `default`；Task 3 会注入完整判定。
-   */
-  readonly resolve?: (
-    target: { readonly instrumentId: string; readonly assetClass?: string; readonly market?: string },
-    explicit: string | undefined,
-    templates: readonly InstrumentDetailTemplate[],
-  ) => Promise<TemplateResolution>;
+  /** 模板判定的两个外部端口；失败时判定落 default。 */
+  readonly venueInfo?: VenueInfoPort;
+  readonly catalog?: CatalogPort;
 }
 
 /** 插槽注册表构造参数。 */
@@ -76,19 +73,14 @@ export function createTemplateRegistry(options: TemplateRegistryOptions): Instru
     get: (id) => registry.get(id),
     list: () => registry.list(),
     subscribe: (listener) => registry.subscribe(listener),
-    async resolve(target, explicit) {
-      const list = registry.list();
-      if (explicit !== undefined && registry.get(explicit) !== undefined) {
-        return { id: explicit, resolvedBy: 'explicit' };
-      }
-      if (options.resolve !== undefined) {
-        return options.resolve(target, explicit, list);
-      }
-      const fallback = registry.get('default') ?? list[0];
-      if (fallback === undefined) {
-        throw new Error('详情模板: 没有注册任何模板（至少要有 default）');
-      }
-      return { id: fallback.id, resolvedBy: 'default' };
+    resolve(target, explicit) {
+      return resolveTemplate({
+        target,
+        ...(explicit === undefined ? {} : { explicit }),
+        templates: registry.list(),
+        ...(options.venueInfo === undefined ? {} : { venueInfo: options.venueInfo }),
+        ...(options.catalog === undefined ? {} : { catalog: options.catalog }),
+      });
     },
   };
 }
