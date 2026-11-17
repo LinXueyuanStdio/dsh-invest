@@ -331,6 +331,7 @@ export function createInstrumentDetailInstance(
           title: label,
           'aria-label': label,
           'data-active': action.active?.(ctx) === true ? '1' : '0',
+          'data-testid': `detail-chart-action-${action.id}`,
           onClick: () => {
             try {
               const result = action.run(ctx);
