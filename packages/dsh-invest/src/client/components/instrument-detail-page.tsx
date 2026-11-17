@@ -35,12 +35,8 @@ import { getShell } from '../shell.ts';
 import { registerDetailChartActions } from '../detail-chart-actions.ts';
 import { formatAmount, formatPercent, formatPrice, formatVolume } from '../detail-format.ts';
 import { InstrumentDetailChart } from './instrument-detail-chart.tsx';
-import {
-  DetailSectionBody,
-  initialDetailState,
-  parseDetailSymbol,
-  type DetailSectionState,
-} from './stock-detail-panel.tsx';
+import { DetailSectionBody } from '../detail-section-body.tsx';
+import { initialDetailState, parseDetailSymbol, type DetailSectionState } from '../detail-model.ts';
 
 /** tab 顺序与文案(这里的顺序就是这个页面的顺序)。 */
 const TABS: readonly DetailSection[] = ['depth', 'news', 'profile'];

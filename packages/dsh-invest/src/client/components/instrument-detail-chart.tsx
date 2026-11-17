@@ -30,24 +30,21 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import type { BarRange, DataProvider, NativeIndicatorInfo, OHLCV, VelaTheme } from '@luxalgo/vela';
+import type { DataProvider, NativeIndicatorInfo, VelaTheme } from '@luxalgo/vela';
 import type { WidgetContext } from '@luxalgo/vela/plugin';
 import { describeError } from '../../shared/errors.ts';
-import { createHostProvider } from '../chart/host-provider.ts';
 import { venueTimeframesOf } from '../chart/venue-timeframes.ts';
 import { sharedMarketStream } from '../chart/market-stream.ts';
 import { marketIdentityOfKey } from '../chart/venue-market.ts';
-import { clientChartProviderOf } from '../chart/provider-registry.ts';
 import { readDocumentTheme, type VelaThemeName } from '../chart/theme.ts';
 import { ensureVelaLocales, velaLocaleOf } from '../chart/vela-locale.ts';
 import type { ContractSpec, MarketFamily } from '../../shared/invest/identity.ts';
 import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
-import { parseDetailSymbol } from './stock-detail-panel.tsx';
+import { parseDetailSymbol } from '../detail-model.ts';
+import { DETAIL_BARS, loadDetailBars } from '../detail-bars.ts';
 import { createDetailChartStateApi, type DetailChartStateApi } from '../detail-chart-state.ts';
 import { clearActiveDetailChart, setActiveDetailChart, type DetailChartActionPort } from '../detail-chart-actions.ts';
 
-/** 图上一屏的根数；与 Vela 深度的缺省档一致。 */
-const DETAIL_BARS = 240;
 /** 向左拖到已加载历史边缘时，一次补多少根。 */
 const DETAIL_BARS_STEP = 480;
 /** 详情图最多加载的历史深度，防止无底洞。 */
@@ -55,9 +52,6 @@ const DETAIL_BARS_MAX = 20_000;
 
 /** 每张详情图一个独立的 settings action id,避免全局 context 落到别的图。 */
 let detailSettingsSequence = 0;
-
-/** 取 bars 的等待上限：上游挂住时也要落到可重试的说明，不能永远转圈。 */
-const BARS_TIMEOUT_MS = 20_000;
 
 /** 一张详情图的小端口；测试用一个只记录参数的替身。 */
 export interface DetailChartHandle {
@@ -157,50 +151,6 @@ const DEFAULT_PERIOD = 'D';
 
 function copy(locale: 'zh' | 'en', zh: string, en: string): string {
   return locale === 'en' ? en : zh;
-}
-
-/**
- * 一个 venue 一个 provider 实例：详情页每次切标的都重建图，但 provider 的目录/
- * 能力缓存没有必要跟着重建。
- */
-const PROVIDERS = new Map<string, DataProvider>();
-
-function providerOf(venue: string): DataProvider {
-  const cached = PROVIDERS.get(venue);
-  if (cached !== undefined) return cached;
-  const direct = clientChartProviderOf(venue)?.create;
-  const provider = direct === undefined
-    ? createHostProvider(venue, undefined, { router: true })
-    : direct() as DataProvider;
-  PROVIDERS.set(venue, provider);
-  return provider;
-}
-
-/**
- * 默认取 bars。`symbol` 是 `venue:ticker`，venue 可能带 `.HOST` 后缀。
- * @param symbol - 标的 id。
- * @param timeframe - Vela 周期。
- * @returns 升序 bars；认不出 venue/ticker 时抛错（由组件落成可重试的说明）。
- */
-export async function loadDetailBars(
-  symbol: string,
-  timeframe: string,
-  range: BarRange = { limit: DETAIL_BARS },
-): Promise<readonly OHLCV[]> {
-  const { venue, ticker } = parseDetailSymbol(symbol);
-  if (venue === '' || ticker === '') throw new Error(`无法解析标的:${symbol}`);
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => { reject(new Error('K 线读取超时。')); }, BARS_TIMEOUT_MS);
-  });
-  try {
-    return await Promise.race([
-      providerOf(venue).getBars(ticker, timeframe, range),
-      timeout,
-    ]);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-  }
 }
 
 /** ticker 里的市场键前缀（`linear-usdt:BTCUSDT`）→ 推送订阅要的 family/contract。 */

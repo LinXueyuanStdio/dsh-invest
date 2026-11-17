@@ -4,7 +4,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import type { BarRange, DataProvider, OHLCV } from '@luxalgo/vela';
-import { loadDetailBars } from '../../src/client/components/instrument-detail-chart.tsx';
+import { loadDetailBars } from '../../src/client/detail-bars.ts';
 import { registerClientChartProvider } from '../../src/client/chart/provider-registry.ts';
 
 function bar(time: number): OHLCV {
