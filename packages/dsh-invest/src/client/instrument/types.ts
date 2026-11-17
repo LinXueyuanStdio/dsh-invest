@@ -130,6 +130,8 @@ export interface InstrumentDetailController {
   getSnapshot(): InstrumentDetailSnapshot;
   subscribe(listener: () => void): () => void;
   setTarget(target: InstrumentDetailTarget, symbols?: readonly InstrumentDetailTarget[]): void;
+  /** 主表已经拿到的价格；depth 到了就让位。 */
+  setQuoteHint(hint: QuoteHint | undefined): void;
   /** 未知 tab 返回 false，不改变状态。 */
   setTab(tabId: string): boolean;
   setTemplate(templateId: string): void;
