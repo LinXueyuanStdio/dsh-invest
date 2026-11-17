@@ -162,6 +162,8 @@ export interface CatalogIndex {
   replaceVenue(venue: string, symbols: readonly VenueSymbol[], at: number): boolean;
   /** 搜索;q 为空时按 venue 取样。 */
   search(query: CatalogSearchQuery): CatalogSearchResult;
+  /** 按 venue + ticker(+ 可选 market)精确取一行;没有时 undefined。 */
+  symbol(venue: string, ticker: string, market?: string): CatalogRow | undefined;
   /** 索引状态(诊断/进度)。 */
   status(): CatalogStatus;
   /** 某个 venue 最后一次成功写入的时间;没有时 undefined。 */
@@ -433,6 +435,25 @@ export function createCatalogIndex(options: CatalogIndexOptions): CatalogIndex {
       }
     },
 
+    symbol(venue, ticker, market) {
+      const database = openDb();
+      if (database === undefined) return undefined;
+      const tickerUpper = ticker.trim().toUpperCase();
+      if (tickerUpper === '') return undefined;
+      try {
+        const raw = market === undefined || market.trim() === ''
+          ? database.prepare(
+            'SELECT venue, market, ticker, description, type, base, quote, name FROM symbol WHERE venue = ? AND ticker_upper = ? ORDER BY market LIMIT 1',
+          ).get(venue, tickerUpper)
+          : database.prepare(
+            'SELECT venue, market, ticker, description, type, base, quote, name FROM symbol WHERE venue = ? AND ticker_upper = ? AND market = ? LIMIT 1',
+          ).get(venue, tickerUpper, market.trim());
+        return raw === undefined ? undefined : rowOf(raw as Row);
+      } catch (error) {
+        warn(`[dsh-invest] 读取标的目录行失败(${venue}:${ticker}):${String(error)}`);
+        return undefined;
+      }
+    },
     status() {
       const database = openDb();
       if (database === undefined) {

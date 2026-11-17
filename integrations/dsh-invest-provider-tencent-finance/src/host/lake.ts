@@ -95,7 +95,7 @@ export function tencentDailyUrl(
 
 /** 目录行 → `instrument.json`。非 A 股返回 undefined。 */
 function instrumentOf(instrument: TencentInstrument): InstrumentFile | undefined {
-  if (instrument.type !== 'stock') return undefined;
+  if (instrument.type !== 'equity') return undefined;
   return {
     schemaVersion: 1,
     instrumentId: `${SOURCE_ID}:${LAKE_MARKET_TYPE}:${instrument.ticker}`,

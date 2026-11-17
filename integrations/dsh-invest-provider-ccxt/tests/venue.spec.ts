@@ -105,8 +105,8 @@ describe('ccxtVenue', () => {
 
     // 长尾交易所的多种市场混在同一张表里,都不能被过滤掉。
     expect(typeOf('BTC/USDT')).toBe('crypto');
-    expect(typeOf('SOL/USDT:USDT')).toBe('futures');
-    expect(typeOf('BTC/USD:BTC')).toBe('futures');
+    expect(typeOf('SOL/USDT:USDT')).toBe('crypto');
+    expect(typeOf('BTC/USD:BTC')).toBe('crypto');
 
     // active 过滤仍在:下架的现货与下架的永续一视同仁。
     expect(tickers).not.toContain('OLD/USDT');
@@ -266,8 +266,8 @@ describe('ccxt 的永续与老 ticker 写法', () => {
       }),
     });
     await expect(venue.symbols!(ports)).resolves.toEqual([
-      { ticker: 'BTC/USDC:USDC', description: 'BTC / USDC', type: 'futures' },
-      { ticker: 'ETH/USDC:USDC', description: 'ETH / USDC', type: 'futures' },
+      { ticker: 'BTC/USDC:USDC', description: 'BTC / USDC', type: 'crypto' },
+      { ticker: 'ETH/USDC:USDC', description: 'ETH / USDC', type: 'crypto' },
     ]);
   });
 
@@ -284,7 +284,7 @@ describe('ccxt 的永续与老 ticker 写法', () => {
       }),
     });
     await expect(venue.symbols!(ports)).resolves.toEqual([
-      { ticker: 'BTC/USD:BTC', description: 'BTC / USD', type: 'futures' },
+      { ticker: 'BTC/USD:BTC', description: 'BTC / USD', type: 'crypto' },
     ]);
   });
 

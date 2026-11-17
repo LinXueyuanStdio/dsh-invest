@@ -63,6 +63,7 @@ import { setUiWorkspace, type UiWorkspaceFace } from './navigation.ts';
 import { ensureStyles } from './styles.ts';
 import type { ClientCtx, SidebarRightTabsLike, SlotsLike, TabSessionProps } from './types.ts';
 import { translateWith } from './viewkit.ts';
+import { createCatalogApi } from './catalog-api.ts';
 import { createDetailApi } from './detail-api.ts';
 import { sharedDetailStream } from './detail-stream.ts';
 import { registerDetailChartActions } from './detail-chart-actions.ts';
@@ -181,10 +182,12 @@ export function apply(ctx: ClientCtx): void {
       }
     },
   };
+  const detailCatalog = createCatalogApi();
   const detailTemplates = createTemplateRegistry({
     warn: (message) => { log.warn(`${message}`); },
     features: INVEST_FEATURES,
     venueInfo: detailVenueInfo,
+    catalog: detailCatalog,
   });
   const detailSlots = createSlotRegistry({
     warn: (message) => { log.warn(`${message}`); },

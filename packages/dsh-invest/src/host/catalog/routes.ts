@@ -3,6 +3,7 @@
  *
  * 三条:
  *  - `GET  /catalog/search?q=&limit=&offset=&venues=` 一次查询(索引为空时回 503);
+ *  - `GET  /catalog/symbol?venue=&ticker=&market=` 单标的信息(只读索引,不预热);
  *  - `GET  /catalog/status`                    索引行数/venue 数与预热进度;
  *  - `POST /catalog/warm?venues=a,b&force=1`   按需启动预热,立即返回 202。
  *
@@ -19,6 +20,7 @@ import {
 } from './index.ts';
 import type { CatalogWarmer } from './warm.ts';
 import type { HostFeed } from '../feed/index.ts';
+import { isAssetClass } from '../../shared/market/ids.ts';
 
 /** 请求面(只声明用到的字段)。 */
 export interface CatalogRequestLike {
@@ -131,6 +133,32 @@ export async function handleCatalogRoute(
       ...(venues === undefined ? {} : { venues }),
     });
     sendJson(res, 200, { ok: true, ...result, warming: deps.warmer.status() });
+    return true;
+  }
+
+  if (path === '/catalog/symbol') {
+    if (method !== 'GET' && method !== 'HEAD') {
+      sendJson(res, 405, { code: 'method-not-allowed', message: '只接受 GET。' });
+      return true;
+    }
+    const venue = (url.searchParams.get('venue') ?? '').trim();
+    const ticker = (url.searchParams.get('ticker') ?? '').trim();
+    const market = (url.searchParams.get('market') ?? '').trim();
+    if (!VENUE_ID.test(venue) || ticker === '' || ticker.length > 128 || market.length > 64) {
+      sendJson(res, 400, { code: 'bad-args', message: 'venue / ticker / market 不合法。' });
+      return true;
+    }
+    const row = deps.index.symbol(venue, ticker, market === '' ? undefined : market);
+    if (row === undefined) {
+      sendJson(res, 404, { code: 'not-found' });
+      return true;
+    }
+    sendJson(res, 200, {
+      ok: true,
+      ...(isAssetClass(row.type) ? { assetClass: row.type } : {}),
+      ...(row.type === undefined ? {} : { type: row.type }),
+      ...(row.market === '' ? {} : { market: row.market }),
+    });
     return true;
   }
 

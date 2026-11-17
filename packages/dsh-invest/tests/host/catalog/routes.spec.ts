@@ -41,6 +41,7 @@ function deps(overrides: {
   available?: boolean;
   rows?: unknown[];
   warm?: CatalogWarmStatus;
+  symbolRow?: unknown;
 } = {}) {
   const search = vi.fn(() => ({
     q: 'BTC', limit: 10, total: 1,
@@ -55,6 +56,7 @@ function deps(overrides: {
   const index = {
     replaceVenue: vi.fn(() => true),
     search,
+    symbol: vi.fn(() => overrides.symbolRow),
     status,
     venueFetchedAt: vi.fn(),
     close: vi.fn(),
@@ -65,7 +67,7 @@ function deps(overrides: {
     waitForIdle: vi.fn(async () => undefined),
   } as unknown as CatalogWarmer;
   const feed = { symbols: vi.fn() } as unknown as HostFeed;
-  return { deps: { index, warmer, feed: async () => feed }, search, status, warm, index, feed };
+  return { deps: { index, warmer, feed: async () => feed }, search, status, warm, index, feed, symbol: (index as unknown as { symbol: ReturnType<typeof vi.fn> }).symbol };
 }
 
 async function call(route: string, method = 'GET', options: Parameters<typeof deps>[0] = {}) {
@@ -144,6 +146,39 @@ describe('catalog routes', () => {
     );
     expect(res.statusCode).toBe(400);
     expect(bad.search).not.toHaveBeenCalled();
+  });
+
+  it('GET /catalog/symbol:按 venue/ticker 取 type 与 market；不存在 404', async () => {
+    const context = deps({ symbolRow: { venue: 'tencent', market: 'spot', ticker: '000001', base: '000001', quote: '', type: 'equity' } });
+    const res = response();
+    await handleCatalogRoute(
+      { url: 'http://localhost/catalog/symbol?venue=tencent&ticker=000001&market=spot', method: 'GET' },
+      res,
+      '/catalog/symbol',
+      context.deps,
+    );
+    expect(res.statusCode).toBe(200);
+    expect(json(res)).toMatchObject({ ok: true, assetClass: 'equity', type: 'equity', market: 'spot' });
+    expect(context.symbol).toHaveBeenCalledWith('tencent', '000001', 'spot');
+
+    const missing = response();
+    const empty = deps({ symbolRow: undefined });
+    await handleCatalogRoute(
+      { url: 'http://localhost/catalog/symbol?venue=tencent&ticker=NOPE', method: 'GET' },
+      missing,
+      '/catalog/symbol',
+      empty.deps,
+    );
+    expect(missing.statusCode).toBe(404);
+
+    const bad = response();
+    await handleCatalogRoute(
+      { url: 'http://localhost/catalog/symbol?venue=BAD!&ticker=', method: 'GET' },
+      bad,
+      '/catalog/symbol',
+      empty.deps,
+    );
+    expect(bad.statusCode).toBe(400);
   });
 
   it('GET /catalog/status:返回索引与预热状态', async () => {

@@ -1,0 +1,42 @@
+/**
+ * `/catalog/symbol` 客户端：只读、best-effort，404/坏 JSON 都返回 undefined。
+ */
+
+import { describe, expect, it, vi } from 'vitest';
+import { createCatalogApi } from '../../src/client/catalog-api.ts';
+
+function response(status: number, body: unknown): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  } as Response;
+}
+
+describe('createCatalogApi', () => {
+  it('按 venue/ticker 查询并只收词表里的 assetClass', async () => {
+    const fetchMock = vi.fn(async (_input: string, _init?: RequestInit) => response(200, { assetClass: 'index', market: 'spot' }));
+    const api = createCatalogApi({ fetch: fetchMock });
+    await expect(api.symbol('tencent', '000001')).resolves.toEqual({ assetClass: 'index', market: 'spot' });
+    const url = String(fetchMock.mock.calls[0]?.[0]);
+    expect(url).toContain('/dsh-invest/catalog/symbol?');
+    expect(url).toContain('venue=tencent');
+    expect(url).toContain('ticker=000001');
+  });
+
+  it('404、非 2xx、坏 JSON、网络错误都退成 undefined', async () => {
+    await expect(createCatalogApi({ fetch: async () => response(404, { code: 'not-found' }) }).symbol('x', 'y'))
+      .resolves.toBeUndefined();
+    await expect(createCatalogApi({ fetch: async () => response(500, {}) }).symbol('x', 'y'))
+      .resolves.toBeUndefined();
+    await expect(createCatalogApi({ fetch: async () => response(200, 'nope') }).symbol('x', 'y'))
+      .resolves.toBeUndefined();
+    await expect(createCatalogApi({ fetch: async () => { throw new Error('offline'); } }).symbol('x', 'y'))
+      .resolves.toBeUndefined();
+  });
+
+  it('未知 assetClass 不写进结果', async () => {
+    const api = createCatalogApi({ fetch: async () => response(200, { assetClass: 'stock', market: 'spot' }) });
+    await expect(api.symbol('x', 'y')).resolves.toEqual({ market: 'spot' });
+  });
+});

@@ -109,8 +109,8 @@ describe('Binance venue 标的枚举', () => {
         { symbol: 'AAPLUSDT', contractType: 'TRADIFI_PERPETUAL', status: 'TRADING', baseAsset: 'AAPL', quoteAsset: 'USDT' },
       ],
     })).toEqual([
-      { ticker: 'BTCUSDT', description: 'BTC / USDT Perpetual', type: 'futures' },
-      { ticker: 'AAPLUSDT', description: 'AAPL / USDT Perpetual', type: 'futures' },
+      { ticker: 'BTCUSDT', description: 'BTC / USDT Perpetual', type: 'crypto' },
+      { ticker: 'AAPLUSDT', description: 'AAPL / USDT Perpetual', type: 'crypto' },
     ]);
   });
 

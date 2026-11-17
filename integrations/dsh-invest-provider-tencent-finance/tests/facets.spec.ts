@@ -271,8 +271,8 @@ describe('标的目录', () => {
     });
     expect(requests[0]).toMatch(/^https:\/\/catalog\.test\/cgi\/cgi-bin\/rank\/hs\/getBoardRankList\?/);
     expect(symbols).toEqual([
-      { ticker: '600519', description: '贵州茅台', type: 'stock', mintick: 0.01 },
-      { ticker: '000001', description: '平安银行', type: 'stock', mintick: 0.01 },
+      { ticker: '600519', description: '贵州茅台', type: 'equity', mintick: 0.01 },
+      { ticker: '000001', description: '平安银行', type: 'equity', mintick: 0.01 },
     ]);
   });
 });

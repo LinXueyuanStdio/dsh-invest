@@ -21,6 +21,7 @@ function fakeIndex(): CatalogIndex & { writes: Array<{ venue: string; rows: numb
       return true;
     },
     search() { return { q: '', rows: [], total: 0, limit: 0 }; },
+    symbol() { return undefined; },
     status() { return { available: true, rows: 0, venues: [] }; },
     venueFetchedAt(venue) { return fetched.get(venue); },
     close() { /* noop */ },

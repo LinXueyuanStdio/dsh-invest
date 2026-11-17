@@ -64,11 +64,20 @@ describe('parseCatalogPage', () => {
       symbol: 'sh600519',
       ticker: '600519',
       name: '贵州茅台',
-      type: 'stock',
+      type: 'equity',
     });
-    expect(parsed.instruments[3]?.type).toBe('ZS');
+    expect(parsed.instruments[3]?.type).toBe('index');
     expect(parsed.total).toBe(4);
     expect(parsed.rows).toBe(4);
+  });
+
+  it('stock_type 归一成 ASSET_CLASSES：GP-A→equity、ZS→index、ETF→etf', () => {
+    const parsed = parseCatalogPage(page([
+      row('sh600519', '贵州茅台', 'GP-A'),
+      row('sh000001', '上证指数', 'ZS'),
+      row('sh510300', '沪深300ETF', 'ETF'),
+    ]));
+    expect(parsed.instruments.map((one) => one.type)).toEqual(['equity', 'index', 'etf']);
   });
 
   it('缺 name / 缺 stock_type 时仍可用', () => {
@@ -79,7 +88,7 @@ describe('parseCatalogPage', () => {
     expect(parsed.instruments[0]?.name).toBe('600519');
     expect(parsed.instruments[1]?.name).toBe('000001');
     // 缺 stock_type 时按 A 股处理(端点本身就是 aStock 榜)。
-    expect(parsed.instruments[1]?.type).toBe('stock');
+    expect(parsed.instruments[1]?.type).toBe('equity');
   });
 
   it('单行形状不对只丢那一行,游标仍按原始行数推进', () => {
@@ -190,10 +199,10 @@ describe('fetchCatalog', () => {
 
 describe('venueSymbolOf / classifyTencentError', () => {
   it('股票带 mintick,指数不带', () => {
-    const stock = venueSymbolOf({ symbol: 'sh600519', ticker: '600519', name: '贵州茅台', type: 'stock' });
-    expect(stock).toEqual({ ticker: '600519', description: '贵州茅台', type: 'stock', mintick: 0.01 });
-    const index = venueSymbolOf({ symbol: 'sh000001', ticker: 'sh000001', name: '上证指数', type: 'ZS' });
-    expect(index).toEqual({ ticker: 'sh000001', description: '上证指数', type: 'ZS' });
+    const stock = venueSymbolOf({ symbol: 'sh600519', ticker: '600519', name: '贵州茅台', type: 'equity' });
+    expect(stock).toEqual({ ticker: '600519', description: '贵州茅台', type: 'equity', mintick: 0.01 });
+    const index = venueSymbolOf({ symbol: 'sh000001', ticker: 'sh000001', name: '上证指数', type: 'index' });
+    expect(index).toEqual({ ticker: 'sh000001', description: '上证指数', type: 'index' });
   });
 
   it('429 是限速,5xx 是上游错误,其它留给宿主', () => {
