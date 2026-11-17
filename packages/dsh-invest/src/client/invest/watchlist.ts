@@ -24,7 +24,8 @@
 
 import type { ReactNode } from 'react';
 import { createRegistry, type Registry } from '../../shared/registry.ts';
-import type { InstrumentId } from '../../shared/market/ids.ts';
+import { instrumentId as brandedInstrumentId, type InstrumentId } from '../../shared/market/ids.ts';
+import type { DetailContext, DetailTabContribution, InstrumentDetailSlotRegistry } from '../instrument/types.ts';
 import {
   WATCHLIST_FEATURES,
   isWatchlistContributionId,
@@ -171,6 +172,11 @@ export interface WatchlistRegistryOptions {
   readonly features?: readonly string[];
   /** 诊断出口。 */
   readonly warn?: (message: string) => void;
+  /**
+   * 核心详情的 tab 注册表。给了就把旧 `registerDetailTab` 同时桥过去，
+   * 让已发布的自选 tab 在新详情页里立刻可见。
+   */
+  readonly coreDetailTabs?: Pick<InstrumentDetailSlotRegistry, 'registerTab'>;
 }
 
 /** 注册项里必须带 `requires` 三个字面字段的共同形状。 */
@@ -189,12 +195,58 @@ export function watchlistText(value: string | (() => string)): string {
 }
 
 /**
+ * 旧自选 tab → 核心详情 tab。
+ *
+ * 旧契约拿到的是 membership + 行情，核心只给目标 + quoteHint；这里造一条最小
+ * membership 让老渲染函数继续工作。`requires` 不转交：旧注册表已经按
+ * `WATCHLIST_FEATURES` 验过，核心的能力词表是另一套。
+ * @param contribution - 旧 tab。
+ * @returns 核心 tab。
+ */
+function coreTabOf(contribution: WatchlistDetailTabContribution): DetailTabContribution {
+  return {
+    id: contribution.id,
+    title: contribution.title,
+    templates: '*',
+    render: (ctx: DetailContext) => {
+      const quote = ctx.quoteHint;
+      const item = {
+        id: ctx.target.instrumentId,
+        instrumentId: brandedInstrumentId(ctx.target.instrumentId),
+        ...(ctx.target.provider === undefined ? {} : { provider: ctx.target.provider }),
+        ...(ctx.target.market === undefined ? {} : { market: ctx.target.market }),
+        groupId: 'default',
+        order: 0,
+        addedAt: 0,
+      };
+      return contribution.render({
+        item,
+        ...(quote?.price === undefined ? {} : {
+          quote: {
+            instrumentId: brandedInstrumentId(ctx.target.instrumentId),
+            price: quote.price,
+            prevClose: quote.price,
+            pct: quote.changePct ?? 0,
+            chg: 0,
+            providerId: ctx.target.provider ?? 'core:detail',
+            asOf: 0,
+            fetchedAt: 0,
+            stale: false,
+          },
+        }),
+      });
+    },
+  };
+}
+
+/**
  * 造一个自选扩展注册表。
  * @param options - 能力清单覆盖与诊断出口。
  * @returns 注册表。
  */
 export function createWatchlistRegistry(options: WatchlistRegistryOptions = {}): WatchlistRegistry {
   const features: readonly string[] = [...(options.features ?? WATCHLIST_FEATURES)];
+  const coreDetailTabs = options.coreDetailTabs;
   const warn = options.warn ?? (() => { /* 没有诊断出口时静默 */ });
   const listeners = new Set<() => void>();
   const eventListeners = new Map<WatchlistEvent, Set<(payload: unknown) => void>>();
@@ -258,7 +310,20 @@ export function createWatchlistRegistry(options: WatchlistRegistryOptions = {}):
       if (typeof contribution.render !== 'function') {
         throw new TypeError(`自选详情页 '${contribution.id}' 缺少 render()`);
       }
-      return detailTabs.register(contribution);
+      const disposeOld = detailTabs.register(contribution);
+      let disposeCore: (() => void) | undefined;
+      if (coreDetailTabs !== undefined) {
+        try {
+          disposeCore = coreDetailTabs.registerTab(coreTabOf(contribution));
+        } catch (error) {
+          // 桥接失败不能把旧 DetailPanel 的 tab 也一起弄丢。
+          warn(`自选详情页 '${contribution.id}' 未桥接到核心详情:${String(error)}`);
+        }
+      }
+      return () => {
+        disposeCore?.();
+        disposeOld();
+      };
     },
     registerPanelView(view) {
       accept('自选面板视图', view);

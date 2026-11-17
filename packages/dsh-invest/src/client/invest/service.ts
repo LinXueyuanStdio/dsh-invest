@@ -197,7 +197,7 @@ export function createInvestWorkbenchService(
    * (见 `onRegistryChange`),而加一列自选不应该让所有窗口重渲染 —— 主表自己
    * 订阅 `watchlist.subscribe`。所以它**不**并进下面那三条订阅。
    */
-  const watchlist = createWatchlistRegistry({ warn });
+  const watchlist = createWatchlistRegistry({ warn, coreDetailTabs: options.instrumentDetail.slots });
   /*
    * 导航组与窗口注册表也是两个生命周期：加一个按钮不该让所有窗口重渲染。
    * 页面壳自己订阅 `nav.subscribe`（见 InvestTab 的 ShellBody）。
