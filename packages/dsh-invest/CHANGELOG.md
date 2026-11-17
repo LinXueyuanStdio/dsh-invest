@@ -7,6 +7,17 @@
 
 ### Added
 
+- **标的详情基建**：详情从页面组件升级成「常驻实例 + 模板 + 插槽 + 工厂」。
+  - 5 个内置模板（股票/ETF/指数/加密现货/加密永续）+ `default`/`dock`，8 类插槽，
+    模板判定链与 tab 持久化；
+  - 全局 `ctx.invest.instrumentDetail`：`create()` / `open()` / `close()`，浮层
+    关闭只隐藏，隐藏时停详情 WS 与 K 线 live bar；
+  - 自选宽窄共用一个实例，Vela dock 迁到 `variant:'dock'`（tab 条 portal 到 header）；
+  - 自选旧 `registerDetailTab` 自动桥接到核心 tab；
+  - `GET /catalog/symbol` 只读路由；腾讯/ Binance/CCXT 的 catalog type 归一成
+    `ASSET_CLASSES`，指数/ETF/永续走对模板；
+  - 资产页持仓可点击打开详情。
+
 - **目录按源过滤与名称**：`/catalog/search` 新增 `venues` 源子集（资产类别 tab 用它
   把分页范围缩到一类源，而不是在已加载的几百行里筛）；索引 schema 升到 2，旧库重建
   一次才能拿到行里的名称。

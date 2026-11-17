@@ -213,7 +213,12 @@ describe('DockLayout', () => {
     };
     const view = mount(createElement(DockLayout, {
       ctx,
-      state: snapshot(),
+      state: snapshot({
+        tabs: [
+          { id: 'core:depth', title: '盘口', order: 10, source: 'core' },
+          { id: 'core:news', title: '资讯', order: 20, source: 'core' },
+        ],
+      }),
       controller: {} as never,
       slots: dockSlots,
     }));
@@ -221,6 +226,9 @@ describe('DockLayout', () => {
     expect(view.query('[data-testid="stock-detail-tab-depth"]')).toBeNull();
     expect(view.query('[data-testid="dock-body"]')).not.toBeNull();
     expect(view.query('[data-testid="stock-detail-panel"]')?.getAttribute('data-variant')).toBe('dock');
+    const tablist = header.querySelector('[role="tablist"]') as HTMLElement;
+    tablist.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(ctx.setTab).toHaveBeenCalledWith('core:news');
     view.unmount();
     header.remove();
   });

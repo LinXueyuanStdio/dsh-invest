@@ -32,7 +32,7 @@ e2e runner 已经把核心 + 腾讯 + 东财 + 其余 provider 装进临时 web 
 | US-4 | 盘口五档与自动订阅 | 盘口 → 关面板 | 五档顺序；最新价/涨跌；关闭面板即退订 | `s4-depth` |
 | US-5 | 空态 / 错误 / 重试 | not-covered → 502 → 点重试 | 404 空态；502 错误卡；重试后出现资讯 | `s5-empty`、`s5-error`、`s5-retry` |
 | US-6 | tab 持久化与切标的 | 简况 → reload → 切 000001 | dock 实例的 `localStorage` tab 记忆为 `core:profile`；reload 仍简况；000001 仍简况 | `s6-persist`、`s6-reload`、`s6-switch` |
-| US-7 | 窄面板 | viewport 560 | 无横向滚动；面板仍可读 | `s7-narrow` |
+| US-7 | 窄面板 | 桌面视口打开 → viewport 560 | 无横向滚动；面板仍可读 | `s7-narrow` |
 | US-8 | 真实 provider（opt-in） | 真实 600519 三 tab | 三个 tab 都 ready；来源腾讯/东财 | `s8-real-*`（只有 `DSH_E2E_REAL_DETAIL=1` 才生成） |
 | US-10 | ETF 基金资料与盘口 | SSE.HOST:510300 → 简况 → 盘口 | 基金概况/费率/规模/折溢价；五档；缺档 `—` | `s10-etf-profile`、`s10-etf-depth` |
 | US-11 | 港股/美股（opt-in） | 长桥 HK depth / US profile | 有 token 才跑；无 token 明确 skip | `s11-*`（需要 `LONGBRIDGE_*`） |

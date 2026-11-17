@@ -131,6 +131,15 @@ export function createInstrumentDetailInstance(
       market,
       ...(options.headerSlot === undefined ? {} : { headerSlot: options.headerSlot }),
       setTab: (tabId) => { controller.setTab(tabId); },
+      tabTitle: (tabId) => {
+        const contribution = deps.slots.snapshot().tabs.find((tab) => tab.id === tabId);
+        if (contribution === undefined) return undefined;
+        try {
+          return typeof contribution.title === 'function' ? contribution.title() : contribution.title;
+        } catch {
+          return undefined;
+        }
+      },
       openSymbol: (instrumentId) => { controller.setTarget({ instrumentId }); },
       refresh: () => { controller.refresh(); },
       back: () => { controller.back(); },
@@ -284,6 +293,12 @@ export function createInstrumentDetailInstance(
       'data-testid': 'instrument-detail-tabs',
       onKeyDown: (event: { key: string; preventDefault(): void }) => {
         const at = state.tabs.findIndex((tab) => tab.id === state.tab);
+        if (event.key === 'Home' || event.key === 'End') {
+          event.preventDefault();
+          const next = event.key === 'Home' ? state.tabs[0] : state.tabs.at(-1);
+          if (next !== undefined) controller.setTab(next.id);
+          return;
+        }
         if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
         event.preventDefault();
         const delta = event.key === 'ArrowRight' ? 1 : -1;
