@@ -24,20 +24,12 @@ export interface DetailChartActionPort {
 /** 新实例的图表 port 查找器（index 在 `apply` 里注册一次）。 */
 type DetailChartPortGetter = () => DetailChartActionPort | undefined;
 
-/** 新实例优先；找不到时退回旧页面登记的 active port。 */
+/** 当前聚焦/全局实例的图表 port 查找器（index 在 `apply` 里注册一次）。 */
 let portGetter: DetailChartPortGetter | undefined;
-
-/** 当前挂载的详情图;页面切走/换标的时由组件替换或清空。 */
-let active: DetailChartActionPort | undefined;
-
-/** 登记/清空当前详情图端口。 */
-export function setActiveDetailChart(port: DetailChartActionPort | undefined): void {
-  active = port;
-}
 
 /** 取端口;没有就是详情页没挂载。 */
 function requirePort(): DetailChartActionPort {
-  const port = portGetter?.() ?? active;
+  const port = portGetter?.();
   if (port === undefined) {
     throw codedError('ui-not-ready', '详情页还没打开图表(先打开一只标的)。');
   }
@@ -158,9 +150,4 @@ export function registerDetailChartActions(
       if (portGetter === getPort) portGetter = undefined;
     }
   };
-}
-
-/** 某个详情图卸载时只清掉自己;别的详情面可能还挂着。 */
-export function clearActiveDetailChart(port: DetailChartActionPort): void {
-  if (active === port) active = undefined;
 }

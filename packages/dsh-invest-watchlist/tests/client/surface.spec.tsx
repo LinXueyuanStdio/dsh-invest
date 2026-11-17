@@ -3,7 +3,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createElement } from 'react';
+import { createElement, useSyncExternalStore } from 'react';
 import { WatchlistSurface, applyGroupOrder } from '../../src/client/components/watchlist-surface.tsx';
 import { createLocaleSource, DICT_EN, interpolate } from '../../src/client/i18n.ts';
 import { createWatchlistSettings } from '../../src/client/settings.ts';
@@ -18,7 +18,14 @@ import {
   writeTablePrefs,
   type HotbarKey,
 } from '../../src/client/table-prefs.ts';
-import type { InstrumentDetailProps, WatchlistDocument, WatchlistGroup } from 'dsh-invest/client/service';
+import type {
+  InstrumentDetailController,
+  InstrumentDetailFace,
+  InstrumentDetailInstance,
+  InstrumentDetailSnapshot,
+  WatchlistDocument,
+  WatchlistGroup,
+} from 'dsh-invest/client/service';
 import { flush, mount } from './helpers/kit.ts';
 
 vi.mock('../../src/client/components/grid-table.tsx', async () => {
@@ -4161,28 +4168,92 @@ describe('自选分组:设置面板', () => {
  * 详情页本身是核心组件,这里用一个替身记录它收到的 active/variant —— 主表要钉的
  * 是「把它放在哪、什么时候开」,不是盘口三段怎么画。
  */
-function FakeInstrumentDetail(props: InstrumentDetailProps) {
-  return createElement('div', {
-    'data-testid': 'fake-instrument-detail',
-    'data-active': props.active,
-    'data-variant': props.variant,
-    'data-count': String(props.symbols.length),
-  },
-  createElement('button', {
-    type: 'button',
-    'data-testid': 'fake-detail-back',
-    onClick: props.onBack,
-  }, 'back'),
-  createElement('button', {
-    type: 'button',
-    'data-testid': 'fake-detail-search',
-    onClick: props.onSearch,
-  }, 'search'),
-  createElement('button', {
-    type: 'button',
-    'data-testid': 'fake-detail-next',
-    onClick: () => props.onSelect?.('cn:1'),
-  }, 'next'));
+function emptySnapshot(): InstrumentDetailSnapshot {
+  return {
+    id: 'fake',
+    target: { instrumentId: '' },
+    symbols: [],
+    template: { id: 'default', resolvedBy: 'default', status: 'ready' },
+    tab: 'core:depth',
+    tabs: [],
+    visible: false,
+    sections: { depth: { status: 'loading' }, news: { status: 'loading' }, profile: { status: 'loading' } },
+    version: 0,
+  };
+}
+
+function fakeDetailFace(): InstrumentDetailFace {
+  const emptySlots = {
+    registerTab: () => () => undefined,
+    registerTabFilter: () => () => undefined,
+    registerHeader: () => () => undefined,
+    registerHeaderAction: () => () => undefined,
+    registerFact: () => () => undefined,
+    registerChart: () => () => undefined,
+    registerChartOverlay: () => () => undefined,
+    registerChartToolbar: () => () => undefined,
+    snapshot: () => ({ tabs: [], filters: [], headers: [], headerActions: [], facts: [], charts: [], chartOverlays: [], chartToolbars: [] }),
+    subscribe: () => () => undefined,
+  };
+  return {
+    open: async () => ({ ok: false, code: 'ui-not-ready', message: 'test face' }),
+    close: () => undefined,
+    isOpen: () => false,
+    getSnapshot: () => undefined,
+    subscribe: () => () => undefined,
+    templates: {
+      register: () => () => undefined,
+      get: () => undefined,
+      list: () => [],
+      subscribe: () => () => undefined,
+      resolve: async () => ({ id: 'default', resolvedBy: 'default' }),
+    },
+    slots: emptySlots,
+    focused: () => undefined,
+    global: () => undefined,
+    create(rawOptions) {
+      const options = rawOptions ?? {};
+      let state = emptySnapshot();
+      const listeners = new Set<() => void>();
+      const notify = (): void => { for (const listener of [...listeners]) listener(); };
+      const controller: InstrumentDetailController = {
+        id: 'fake',
+        getSnapshot: () => state,
+        subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+        setTarget: vi.fn((target, symbols) => {
+          state = { ...state, target, ...(symbols === undefined ? {} : { symbols }) };
+          notify();
+        }),
+        setQuoteHint() { /* 测试不关心 */ },
+        setTab: () => false,
+        back: () => { options.onBack?.(); },
+        search: () => { options.onSearch?.(); },
+        pager: (delta) => { options.onSelect?.({ instrumentId: delta > 0 ? 'cn:1' : 'cn:0' }); },
+        loadMore: async () => undefined,
+        setTemplate: () => undefined,
+        setVisible: vi.fn((visible: boolean) => { state = { ...state, visible }; notify(); }),
+        setEnvironmentVisible: () => undefined,
+        refresh: () => undefined,
+        focus: () => options.onFocus?.(),
+        attachChart: () => undefined,
+        getChartPort: () => undefined,
+        dispose: () => listeners.clear(),
+      };
+      const View = () => {
+        const current = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
+        return createElement('div', {
+          'data-testid': 'fake-instrument-detail',
+          'data-active': current.target.instrumentId,
+          'data-variant': options.variant ?? 'page',
+          'data-count': String(current.symbols.length),
+        },
+        createElement('button', { type: 'button', 'data-testid': 'fake-detail-back', onClick: () => controller.back() }, 'back'),
+        createElement('button', { type: 'button', 'data-testid': 'fake-detail-search', onClick: () => controller.search() }, 'search'),
+        createElement('button', { type: 'button', 'data-testid': 'fake-detail-next', onClick: () => controller.pager(1) }, 'next'));
+      };
+      return { id: 'fake', controller, View, mount: () => () => undefined, dispose: vi.fn() };
+    },
+  };
 }
 
 function detailInvest() {
@@ -4191,7 +4262,7 @@ function detailInvest() {
     openWindow: vi.fn(),
     setActiveInstrument: vi.fn(),
     registerWindowType: vi.fn(),
-    instrumentDetail: { Component: FakeInstrumentDetail },
+    instrumentDetail: fakeDetailFace(),
     watchlist: {
       features: [],
       snapshot: () => ({ columns: [], rowActions: [], detailTabs: [] }),
@@ -4229,7 +4300,7 @@ describe('主从布局:自选 + 标的详情', () => {
     expect(part(view, 'watchlist-detail-pane')).not.toBeUndefined();
     expect(part(view, 'watchlist-splitter')?.getAttribute('role')).toBe('separator');
     const detail = part(view, 'fake-instrument-detail');
-    expect(detail?.getAttribute('data-variant')).toBe('split');
+    expect(detail?.getAttribute('data-variant')).toBe('pane');
     expect(detail?.getAttribute('data-active')).toBe('cn:0');
     // 主表把自己拿到的名字/代码交下去,详情页首屏不必等接口。
     expect(detail?.getAttribute('data-count')).toBe('2');
@@ -4237,7 +4308,44 @@ describe('主从布局:自选 + 标的详情', () => {
     await click(view.query('[data-testid="select-second"]') as HTMLElement);
     expect(part(view, 'fake-instrument-detail')?.getAttribute('data-active')).toBe('cn:1');
     // 宽屏点行不切整页。
-    expect(part(view, 'watchlist-detail-full')).toBeUndefined();
+    expect(part(view, 'watchlist-surface')?.classList.contains('is-detail-full')).toBe(false);
+    view.unmount();
+  });
+
+  it('行点击把 target 交给实例；关闭只 setVisible(false)，实例不 dispose', async () => {
+    makeFetch();
+    const invest = detailInvest();
+    const create = vi.spyOn(invest.instrumentDetail, 'create');
+    const resize = stubPanelWidth();
+    const { view } = render({ invest });
+    await flush(async () => { await Promise.resolve(); });
+    await flush(() => { resize.resize(1000); });
+    const instance = create.mock.results[0]?.value as InstrumentDetailInstance;
+    expect(instance.controller.setTarget).toHaveBeenCalledWith(
+      expect.objectContaining({ instrumentId: 'cn:0' }),
+      expect.arrayContaining([expect.objectContaining({ instrumentId: 'cn:0' })]),
+    );
+    expect(instance.controller.setVisible).toHaveBeenLastCalledWith(true);
+    await flush(() => { resize.resize(500); });
+    expect(instance.controller.setVisible).toHaveBeenLastCalledWith(false);
+    expect(instance.dispose).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it('宽窄切换复用同一个详情实例', async () => {
+    makeFetch();
+    const invest = detailInvest();
+    const create = vi.spyOn(invest.instrumentDetail, 'create');
+    const resize = stubPanelWidth();
+    const { view } = render({ invest });
+    await flush(async () => { await Promise.resolve(); });
+    await flush(() => { resize.resize(1000); });
+    expect(create).toHaveBeenCalledTimes(1);
+    await flush(() => { resize.resize(500); });
+    await click(view.query('[data-testid="select-first"]') as HTMLElement);
+    expect(create).toHaveBeenCalledTimes(1);
+    await flush(() => { resize.resize(1000); });
+    expect(create).toHaveBeenCalledTimes(1);
     view.unmount();
   });
 
@@ -4248,7 +4356,7 @@ describe('主从布局:自选 + 标的详情', () => {
     await flush(async () => { await Promise.resolve(); });
     await flush(() => { resize.resize(647); });
     expect(part(view, 'watchlist-detail-pane')).not.toBeUndefined();
-    expect(part(view, 'fake-instrument-detail')?.getAttribute('data-variant')).toBe('split');
+    expect(part(view, 'fake-instrument-detail')?.getAttribute('data-variant')).toBe('pane');
     view.unmount();
   });
 
@@ -4262,16 +4370,18 @@ describe('主从布局:自选 + 标的详情', () => {
     expect(part(view, 'watchlist-grid')).not.toBeUndefined();
 
     await click(view.query('[data-testid="select-first"]') as HTMLElement);
-    const full = part(view, 'watchlist-detail-full');
-    expect(full).not.toBeUndefined();
-    expect(part(view, 'fake-instrument-detail')?.getAttribute('data-variant')).toBe('full');
+    const root = part(view, 'watchlist-surface');
+    expect(root?.classList.contains('is-detail-full')).toBe(true);
+    expect(root?.getAttribute('data-layout')).toBe('detail');
+    expect(part(view, 'fake-instrument-detail')?.getAttribute('data-variant')).toBe('pane');
     expect(part(view, 'fake-instrument-detail')?.getAttribute('data-active')).toBe('cn:0');
-    // 整页详情里不再画列表与工具栏。
-    expect(view.query('[data-testid="watchlist-grid"]')).toBeNull();
+    // 列表还在（同一棵主树），只是被窄屏类隐藏；详情 pane 吃满。
+    expect(view.query('[data-testid="watchlist-grid"]')).not.toBeNull();
 
     await click(view.query('[data-testid="fake-detail-back"]') as HTMLElement);
-    expect(part(view, 'watchlist-detail-full')).toBeUndefined();
+    expect(root?.classList.contains('is-detail-full')).toBe(false);
     expect(part(view, 'watchlist-grid')).not.toBeUndefined();
+    expect(document.activeElement).toBe(part(view, 'watchlist-grid'));
     view.unmount();
   });
 

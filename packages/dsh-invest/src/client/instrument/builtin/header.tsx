@@ -7,7 +7,7 @@
  * @module dsh-invest/client/instrument/builtin/header
  */
 
-import { createElement, type ReactNode } from 'react';
+import { createElement, useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { parseDetailSymbol } from '../../detail-model.ts';
 import { copy } from '../../detail-model.ts';
 import { marketIdentityOfKey } from '../../chart/venue-market.ts';
@@ -27,6 +27,7 @@ function isContract(ctx: DetailContext): boolean {
  */
 export function CoreHeader(props: { readonly ctx: DetailContext; readonly parts: DetailHeaderParts }): ReactNode {
   const { ctx, parts } = props;
+  const swipe = useRef<{ x: number; y: number } | undefined>(undefined);
   const parsed = parseDetailSymbol(ctx.target.instrumentId);
   const code = ctx.target.code ?? parsed.ticker;
   const name = ctx.target.name ?? code;
@@ -39,6 +40,19 @@ export function CoreHeader(props: { readonly ctx: DetailContext; readonly parts:
   createElement('div', {
     className: 'dsh-invest-instrument-switcher',
     'data-testid': 'instrument-detail-switcher',
+    onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => {
+      swipe.current = { x: event.clientX, y: event.clientY };
+    },
+    onPointerUp: (event: ReactPointerEvent<HTMLDivElement>) => {
+      const origin = swipe.current;
+      swipe.current = undefined;
+      if (origin === undefined) return;
+      const dx = event.clientX - origin.x;
+      const dy = event.clientY - origin.y;
+      if (Math.abs(dx) < 44 || Math.abs(dx) <= Math.abs(dy)) return;
+      ctx.pager(dx < 0 ? 1 : -1);
+    },
+    onPointerCancel: () => { swipe.current = undefined; },
   },
   ctx.chrome.pager ? parts.pager('prev') : null,
   createElement('div', {

@@ -31,7 +31,7 @@ import type {
   InstrumentDetailTemplateSlots,
   InstrumentDetailTemplateProps,
 } from '../../src/client/instrument/types.ts';
-import { mount } from './helpers/kit.ts';
+import { flush, mount } from './helpers/kit.ts';
 
 const market = {
   bars: async () => [],
@@ -156,6 +156,13 @@ describe('CoreHeader', () => {
     expect(view.query('.dsh-invest-instrument-contract')?.textContent).toBe('永续');
     (view.query('[data-testid="part-prev"]') as HTMLButtonElement).click();
     expect(ctx.pager).toHaveBeenCalledWith(-1);
+    const switcher = view.query('[data-testid="instrument-detail-switcher"]') as HTMLElement;
+    switcher.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 220, clientY: 80 }));
+    switcher.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 120, clientY: 84 }));
+    expect(ctx.pager).toHaveBeenLastCalledWith(1);
+    switcher.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 120, clientY: 80 }));
+    switcher.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 210, clientY: 78 }));
+    expect(ctx.pager).toHaveBeenLastCalledWith(-1);
     (view.query('[data-testid="part-search"]') as HTMLButtonElement).click();
     expect(ctx.search).toHaveBeenCalled();
     view.unmount();
@@ -163,11 +170,17 @@ describe('CoreHeader', () => {
 });
 
 describe('StandardLayout', () => {
-  test('header 外置，quote/facts/chart/tabs/body 都在滚动区里', () => {
+  test('header 外置，quote/facts/chart/tabs/body 都在滚动区里', async () => {
     const ctx = context();
     const props: InstrumentDetailTemplateProps = {
       ctx,
-      state: snapshot({ sections: depthReady }),
+      state: snapshot({
+        sections: depthReady,
+        tabs: [
+          { id: 'core:depth', title: '盘口', order: 10, source: 'core' },
+          { id: 'core:news', title: '资讯', order: 20, source: 'core' },
+        ],
+      }),
       controller: {} as never,
       slots: slots(),
     };
@@ -177,6 +190,12 @@ describe('StandardLayout', () => {
     for (const id of ['slot-header', 'slot-facts', 'slot-chart', 'slot-overlay', 'slot-toolbar', 'slot-tabs', 'slot-body']) {
       expect(view.query(`[data-testid="${id}"]`), id).not.toBeNull();
     }
+    const body = view.query('[data-testid="instrument-detail-body"]') as HTMLElement;
+    await flush(() => {
+      body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 320, clientY: 420 }));
+      body.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 160, clientY: 422 }));
+    });
+    expect(ctx.setTab).toHaveBeenCalledWith('core:news');
     view.unmount();
   });
 });

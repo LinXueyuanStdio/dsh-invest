@@ -3185,6 +3185,31 @@ const CSS = `
   min-height: 0;
 }
 
+/* 窄屏详情占满自选面：同一棵主树，只把表格/工具栏藏起来，详情 pane 吃满。 */
+.dsh-invest-watchlist-root.is-detail-full .dsh-invest-watchlist-head,
+.dsh-invest-watchlist-root.is-detail-full .dsh-invest-watchlist-meta,
+.dsh-invest-watchlist-root.is-detail-full .dsh-invest-watchlist-banner,
+.dsh-invest-watchlist-root.is-detail-full .dsh-invest-watchlist-dynamic-bar,
+.dsh-invest-watchlist-root.is-detail-full .dsh-invest-watchlist-sr,
+.dsh-invest-watchlist-root.is-detail-full .dsh-invest-watchlist-main,
+.dsh-invest-watchlist-root.is-detail-full .dsh-invest-watchlist-splitter {
+  display: none;
+}
+
+.dsh-invest-watchlist-root.is-detail-full .dsh-invest-watchlist-detail-pane {
+  width: 100%;
+  flex: 1 1 auto;
+}
+
+/* 宽屏分栏没有「返回」的语义；只有窄屏详情才画它。 */
+.dsh-invest-watchlist-detail-pane [data-testid="instrument-detail-back"] {
+  display: none;
+}
+
+.dsh-invest-watchlist-root.is-detail-full .dsh-invest-watchlist-detail-pane [data-testid="instrument-detail-back"] {
+  display: inline-flex;
+}
+
 .dsh-invest-watchlist-detail-empty {
   display: flex;
   flex: 1 1 auto;

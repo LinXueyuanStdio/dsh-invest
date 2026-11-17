@@ -7,7 +7,7 @@
  * @module dsh-invest/client/instrument/builtin/layout
  */
 
-import { createElement, type CSSProperties, type ReactNode } from 'react';
+import { createElement, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { depthOf, copy } from '../../detail-model.ts';
 import { formatAmount, formatPercent, formatPrice, formatVolume } from '../../detail-format.ts';
 import type { InstrumentDetailTemplateProps } from '../types.ts';
@@ -19,6 +19,13 @@ import type { InstrumentDetailTemplateProps } from '../types.ts';
  */
 export function StandardLayout(props: InstrumentDetailTemplateProps): ReactNode {
   const { ctx, state, slots } = props;
+  const swipe = useRef<{ x: number; y: number } | undefined>(undefined);
+  const [slide, setSlide] = useState<'left' | 'right' | undefined>(undefined);
+  useEffect(() => {
+    if (slide === undefined) return undefined;
+    const timer = setTimeout(() => { setSlide(undefined); }, 220);
+    return () => { clearTimeout(timer); };
+  }, [slide]);
   const depth = depthOf(state.sections.depth);
   const price = depth?.last ?? state.quoteHint?.price;
   const changePct = depth?.changePct ?? state.quoteHint?.changePct;
@@ -71,5 +78,25 @@ export function StandardLayout(props: InstrumentDetailTemplateProps): ReactNode 
   createElement('div', {
     className: 'dsh-invest-instrument-body',
     'data-testid': 'instrument-detail-body',
+    ...(slide === undefined ? {} : { 'data-slide': slide }),
+    onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => {
+      swipe.current = { x: event.clientX, y: event.clientY };
+    },
+    onPointerUp: (event: ReactPointerEvent<HTMLDivElement>) => {
+      const origin = swipe.current;
+      swipe.current = undefined;
+      if (origin === undefined || state.tabs.length === 0) return;
+      const dx = event.clientX - origin.x;
+      const dy = event.clientY - origin.y;
+      if (Math.abs(dx) < 44 || Math.abs(dx) <= Math.abs(dy)) return;
+      const index = state.tabs.findIndex((tab) => tab.id === state.tab);
+      if (index < 0) return;
+      const delta = dx < 0 ? 1 : -1;
+      const next = state.tabs[(index + delta + state.tabs.length) % state.tabs.length];
+      if (next === undefined) return;
+      setSlide(dx < 0 ? 'left' : 'right');
+      ctx.setTab(next.id);
+    },
+    onPointerCancel: () => { swipe.current = undefined; },
   }, slots.tabBody())));
 }
