@@ -1,0 +1,196 @@
+/**
+ * 实例工厂与 View：模板渲染、插槽、两个实例互不影响、贡献错误隔离、模态返回。
+ */
+
+import { describe, expect, test, vi } from 'vitest';
+import { act, createElement, type ReactNode } from 'react';
+import type { DepthSnapshot, DetailResponse } from '../../src/shared/detail.ts';
+import type { DetailApi } from '../../src/client/detail-api.ts';
+import { createInstrumentDetailInstance } from '../../src/client/instrument/instance.tsx';
+import { createSlotRegistry, createTemplateRegistry } from '../../src/client/instrument/registry.ts';
+import type {
+  DetailContext,
+  InstrumentDetailInstance,
+  InstrumentDetailInstanceDeps,
+  InstrumentDetailSnapshot,
+  InstrumentDetailTemplateProps,
+} from '../../src/client/instrument/types.ts';
+import { flush, mount } from './helpers/kit.ts';
+
+function ok<T>(data: T): DetailResponse<T> {
+  return {
+    ok: true,
+    section: 'depth',
+    source: { id: 'test', label: { zh: '测试', en: 'Test' } },
+    asOf: 1,
+    fetchedAt: 2,
+    data,
+  };
+}
+
+function depth(): DepthSnapshot {
+  return {
+    last: 100,
+    changePct: 1.5,
+    prevClose: 98,
+    open: 99,
+    high: 101,
+    low: 98,
+    volume: 1000,
+    turnover: 2000,
+    bids: [],
+    asks: [],
+  };
+}
+
+function deps(id = 'detail:1', overrides: Partial<InstrumentDetailInstanceDeps> = {}) {
+  const api = {
+    depth: vi.fn(async () => ok(depth())),
+    news: vi.fn(async () => ({ ok: false as const, code: 'not-covered' as const, message: 'no news', retryable: false })),
+    profile: vi.fn(async () => ({ ok: false as const, code: 'not-covered' as const, message: 'no profile', retryable: false })),
+  } satisfies DetailApi;
+  const templates = createTemplateRegistry({ warn: () => { /* 静音 */ }, features: [] });
+  templates.register({
+    id: 'default',
+    title: 'Default',
+    defaults: { tabs: ['core:depth', 'core:news'] },
+    render: (props: InstrumentDetailTemplateProps) => createElement('div', { 'data-testid': 'tpl' },
+      props.slots.header(),
+      createElement('button', {
+        type: 'button',
+        'data-testid': 'to-news',
+        onClick: () => { props.controller.setTab('core:news'); },
+      }, 'news'),
+      props.slots.tabs(),
+      props.slots.tabBody()),
+  });
+  const slots = createSlotRegistry({ warn: () => { /* 静音 */ }, features: [] });
+  slots.registerTab({ id: 'core:depth', core: true, title: 'Depth', order: 10, render: (ctx) => createElement('div', { 'data-testid': 'body-depth' }, ctx.sections.depth.status) });
+  slots.registerTab({ id: 'core:news', core: true, title: 'News', order: 20, render: () => createElement('div', { 'data-testid': 'body-news' }, 'news') });
+  slots.registerHeader({ id: 'core:header', priority: -100, render: () => createElement('span', { 'data-testid': 'hdr' }, 'header') });
+  return {
+    api,
+    deps: {
+      api,
+      locale: () => 'zh',
+      templates,
+      slots,
+      nextId: () => id,
+      translate: (key: string) => key,
+      warn: vi.fn(),
+      ...overrides,
+    } satisfies InstrumentDetailInstanceDeps,
+  };
+}
+
+async function settle(): Promise<void> {
+  await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+}
+
+function render(instance: InstrumentDetailInstance) {
+  return mount(createElement(instance.View));
+}
+
+describe('createInstrumentDetailInstance', () => {
+  test('模板渲染 header / tabs / 当前 tab body', async () => {
+    const { deps: d } = deps();
+    const instance = createInstrumentDetailInstance(d, {
+      target: { instrumentId: 'binance:BTCUSDT' },
+      visible: true,
+    });
+    const view = render(instance);
+    await settle();
+    expect(view.query('[data-testid="tpl"]')).not.toBeNull();
+    expect(view.query('[data-testid="hdr"]')).not.toBeNull();
+    expect(view.query('[data-testid="body-depth"]')?.textContent).toBe('ready');
+    expect(view.queryAll('[role="tab"]').map((one) => one.textContent)).toEqual(['Depth', 'News']);
+    view.unmount();
+    instance.dispose();
+  });
+
+  test('点 tab 后切到对应 body', async () => {
+    const { deps: d } = deps();
+    const instance = createInstrumentDetailInstance(d, { target: { instrumentId: 'binance:BTCUSDT' }, visible: true });
+    const view = render(instance);
+    await settle();
+    await flush(() => { (view.query('[data-testid="to-news"]') as HTMLButtonElement).click(); });
+    await settle();
+    expect(view.query('[data-testid="body-news"]')).not.toBeNull();
+    view.unmount();
+    instance.dispose();
+  });
+
+  test('两个实例互不影响', async () => {
+    const first = deps('detail:1');
+    const second = deps('detail:2');
+    const a = createInstrumentDetailInstance(first.deps, { target: { instrumentId: 'binance:BTCUSDT' }, visible: true });
+    const b = createInstrumentDetailInstance(second.deps, { target: { instrumentId: 'binance:ETHUSDT' }, visible: true });
+    await settle();
+    expect(a.controller.getSnapshot().target.instrumentId).toBe('binance:BTCUSDT');
+    expect(b.controller.getSnapshot().target.instrumentId).toBe('binance:ETHUSDT');
+    await flush(() => { a.controller.setTarget({ instrumentId: 'binance:SOLUSDT' }); });
+    expect(b.controller.getSnapshot().target.instrumentId).toBe('binance:ETHUSDT');
+    a.dispose();
+    b.dispose();
+  });
+
+  test('mount 到容器并在 dispose 后清空', async () => {
+    const { deps: d } = deps();
+    const instance = createInstrumentDetailInstance(d, { target: { instrumentId: 'binance:BTCUSDT' }, visible: true });
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    let unmount = (): void => undefined;
+    act(() => { unmount = instance.mount(container); });
+    await settle();
+    expect(container.querySelector('[data-testid="tpl"]')).not.toBeNull();
+    act(() => { unmount(); });
+    expect(container.textContent).toBe('');
+    container.remove();
+    instance.dispose();
+  });
+
+  test('贡献抛错只坏自己，整页仍在', async () => {
+    const { deps: d } = deps();
+    d.slots.registerTab({ id: 'demo:boom', title: 'Boom', order: 5, render: () => { throw new Error('boom'); } });
+    const instance = createInstrumentDetailInstance(d, { target: { instrumentId: 'binance:BTCUSDT' }, visible: true });
+    const view = render(instance);
+    await settle();
+    expect(view.query('[data-testid="hdr"]')).not.toBeNull();
+    await flush(() => { instance.controller.setTab('demo:boom'); });
+    await settle();
+    expect(view.query('[data-testid="detail-contribution-error-demo:boom"]')?.textContent).toContain('boom');
+    view.unmount();
+    instance.dispose();
+  });
+
+  test('modal 的 Esc 走 onBack', async () => {
+    const { deps: d } = deps();
+    const onBack = vi.fn();
+    const instance = createInstrumentDetailInstance(d, {
+      target: { instrumentId: 'binance:BTCUSDT' },
+      visible: true,
+      modal: true,
+      onBack,
+    });
+    const view = render(instance);
+    await settle();
+    await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    expect(onBack).toHaveBeenCalled();
+    view.unmount();
+    instance.dispose();
+  });
+
+  test('模板 pending 时画骨架，不渲染模板', () => {
+    const { deps: d } = deps();
+    const instance = createInstrumentDetailInstance(d);
+    const view = render(instance);
+    expect(view.query('[data-testid="instrument-detail-skeleton"]')).not.toBeNull();
+    expect(view.query('[data-testid="tpl"]')).toBeNull();
+    view.unmount();
+    instance.dispose();
+  });
+});
+
+// 让 TypeScript 知道这些类型在测试里被使用（契约的编译面）。
+const _types: ReadonlyArray<DetailContext | InstrumentDetailSnapshot | ReactNode> = [];
+void _types;

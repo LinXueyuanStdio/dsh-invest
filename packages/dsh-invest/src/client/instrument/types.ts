@@ -13,6 +13,7 @@ import type { AssetClass } from '../../shared/market/ids.ts';
 import type { DetailSection } from '../../shared/detail.ts';
 import type { MarketApi } from '../../shared/chart-contributions/types.ts';
 import type { DetailSectionState } from '../detail-model.ts';
+import type { Translate } from '../i18n.ts';
 import type { DetailApi } from '../detail-api.ts';
 import type { DetailStream } from '../detail-stream.ts';
 
@@ -433,8 +434,15 @@ export interface InstrumentDetailInstanceDeps {
   readonly nextId: () => string;
   readonly catalog?: CatalogPort;
   readonly venueInfo?: VenueInfoPort;
+  /** 字典 key → 当前语言；错误边界与内置 tab 标题用它。 */
+  readonly translate?: Translate;
   /** 诊断出口。 */
   readonly warn?: (message: string) => void;
+  readonly now?: () => number;
+  readonly market?: MarketApi;
+  /** 语言服务到达/切换；View 用它重渲染。 */
+  readonly subscribeLocale?: (listener: () => void) => () => void;
+  readonly onToast?: (message: string, kind?: 'info' | 'success' | 'error') => void;
 }
 
 /** 贡献是否适用于某个模板。 */
