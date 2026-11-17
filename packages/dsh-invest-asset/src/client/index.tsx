@@ -246,6 +246,11 @@ export function apply(ctx: ClientCtx): void {
       ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
       ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
       onNotify: (message) => notify(message),
+      onOpenInstrument: (instrumentId) => {
+        const invest = investHolder.getSnapshot();
+        if (invest?.instrumentDetail === undefined) return;
+        void invest.instrumentDetail.open({ instrumentId });
+      },
     });
   }
 

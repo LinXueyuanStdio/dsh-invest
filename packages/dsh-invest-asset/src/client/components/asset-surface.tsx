@@ -51,6 +51,8 @@ export interface AssetSurfaceProps {
   readonly fetcher?: FetchLike;
   readonly basePath?: string;
   readonly onNotify?: (message: string) => void;
+  /** 点持仓标的名打开核心详情；旧核心没有详情面时不传。 */
+  readonly onOpenInstrument?: (instrumentId: string) => void;
 }
 
 /** 一次成功读取的数据。 */
@@ -202,8 +204,9 @@ function sideOf(row: AssetPositionRow, t: (key: string, params?: Record<string, 
 function PositionsTable(props: {
   readonly view: AssetPortfolio;
   readonly t: (key: string, params?: Record<string, string | number>) => string;
+  readonly onOpenInstrument?: (instrumentId: string) => void;
 }): ReactElement {
-  const { view, t } = props;
+  const { view, t, onOpenInstrument } = props;
   const rows = positionRowsOf(view);
   return createElement('div', { className: 'dsh-invest-asset-table-wrap' },
     createElement('table', { className: 'dsh-invest-asset-table' },
@@ -228,7 +231,14 @@ function PositionsTable(props: {
             className: 'dsh-invest-asset-position',
           },
           createElement('td', null,
-            createElement('span', { className: 'dsh-invest-asset-symbol' }, row.instrumentId),
+            onOpenInstrument === undefined
+              ? createElement('span', { className: 'dsh-invest-asset-symbol' }, row.instrumentId)
+              : createElement('button', {
+                type: 'button',
+                className: 'dsh-invest-asset-symbol dsh-invest-asset-symbol-button',
+                title: t('asset.col.instrument'),
+                onClick: () => { onOpenInstrument(row.instrumentId); },
+              }, row.instrumentId),
             createElement('span', { className: `dsh-invest-asset-side is-${row.side}` }, sideOf(row, t))),
           createElement('td', { className: 'dsh-invest-asset-num', 'data-label': t('asset.col.qty') }, formatQty(row.qty)),
           createElement('td', { className: 'dsh-invest-asset-num is-avg', 'data-label': t('asset.col.avgPrice') }, formatPrice(row.avgPrice)),
@@ -372,8 +382,9 @@ function Detail(props: {
   readonly view: AssetPortfolio;
   readonly showReconciliation: boolean;
   readonly t: (key: string, params?: Record<string, string | number>) => string;
+  readonly onOpenInstrument?: (instrumentId: string) => void;
 }): ReactElement {
-  const { view, showReconciliation, t } = props;
+  const { view, showReconciliation, t, onOpenInstrument } = props;
   const totals: ReactElement[] = [];
   if (view.equity !== undefined) {
     totals.push(createElement('span', { key: 'equity', className: 'dsh-invest-asset-detail-total' },
@@ -404,7 +415,7 @@ function Detail(props: {
         createElement('span', { className: 'dsh-invest-asset-section-title' }, t('asset.detail.positions')),
         createElement('span', { className: 'dsh-invest-asset-section-meta' },
           t('asset.detail.positionsCount', { n: view.positions.length }))),
-      createElement(PositionsTable, { view, t })),
+      createElement(PositionsTable, { view, t, ...(onOpenInstrument === undefined ? {} : { onOpenInstrument }) })),
     showReconciliation ? createElement(Reconciliation, { view, t }) : null);
 }
 
@@ -414,7 +425,7 @@ function Detail(props: {
  * @returns 页面。
  */
 export function AssetSurface(props: AssetSurfaceProps): ReactElement {
-  const { localeSource, settings, visible, sessionId, workspace, fetcher, basePath, onNotify } = props;
+  const { localeSource, settings, visible, sessionId, workspace, fetcher, basePath, onNotify, onOpenInstrument } = props;
   const { t, locale } = useAssetKit(localeSource);
   const prefs = useAssetSettings(settings);
 
@@ -556,5 +567,5 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
         ? createElement('div', { className: 'dsh-invest-asset-detail' },
           createElement('div', { className: 'dsh-invest-asset-section' },
             createElement('div', { className: 'dsh-invest-asset-empty-hint' }, t('asset.detail.noSelection'))))
-        : createElement(Detail, { view: selected, showReconciliation: prefs.showReconciliation, t })));
+        : createElement(Detail, { view: selected, showReconciliation: prefs.showReconciliation, t, ...(onOpenInstrument === undefined ? {} : { onOpenInstrument }) })));
 }

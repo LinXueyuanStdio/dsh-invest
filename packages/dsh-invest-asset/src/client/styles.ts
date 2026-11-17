@@ -522,6 +522,25 @@ export const ASSET_CSS = `
   font-size: 12px;
 }
 
+.dsh-invest-asset-symbol-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.dsh-invest-asset-symbol-button:hover {
+  color: var(--dsw-alias-label-primary, #202020);
+  text-decoration: underline;
+}
+
+.dsh-invest-asset-symbol-button:focus-visible {
+  outline: 2px solid var(--dsw-alias-accent, #4d8dff);
+  outline-offset: 2px;
+}
+
 .dsh-invest-asset-side {
   display: inline-block;
   min-width: 28px;
