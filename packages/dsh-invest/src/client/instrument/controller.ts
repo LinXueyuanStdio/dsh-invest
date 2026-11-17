@@ -46,9 +46,9 @@ export interface InstrumentDetailControllerDeps {
   readonly downColor?: string;
   readonly now?: () => number;
   readonly onFocus?: () => void;
+  readonly onSelect?: (target: InstrumentDetailTarget) => void;
   readonly onBack?: () => void;
   readonly onSearch?: () => void;
-  readonly onSelect?: (target: InstrumentDetailTarget) => void;
   readonly onToast?: (message: string, kind?: 'info' | 'success' | 'error') => void;
   readonly warn?: (message: string) => void;
 }
@@ -559,6 +559,7 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
       chartPort = port;
       chartPort?.setPaused(!visible);
     },
+    getChartPort: () => chartPort,
     dispose() {
       if (disposed) return;
       disposed = true;

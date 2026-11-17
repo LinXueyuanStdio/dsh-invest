@@ -10,7 +10,7 @@
  */
 
 import type { ProviderConfigPanel, ProviderConfigPanelRegistry } from '../../shared/provider-config.ts';
-import type { ComponentType, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { DataError, DataResult } from '../../shared/market/result.ts';
 import type { InstrumentScope } from '../../shared/market/coverage.ts';
 import type { InstrumentId } from '../../shared/market/ids.ts';
@@ -20,6 +20,9 @@ import type { ClientCtx } from '../types.ts';
 import type { InvestNavRegistry } from './nav.ts';
 import type { InvestScope, InvestScopeKind } from './scope.ts';
 import type { WatchlistRegistry } from './watchlist.ts';
+
+export type { InstrumentDetailFace } from '../instrument/types.ts';
+import type { InstrumentDetailFace as InstrumentDetailFaceType } from '../instrument/types.ts';
 
 /** 窗口几何。坐标是**帧坐标**(相对宿主 frame),不是视口坐标。 */
 export interface WindowGeometry {
@@ -275,12 +278,6 @@ export interface InstrumentDetailProps {
   readonly downColor?: string;
 }
 
-/** 标的详情页的挂载面。 */
-export interface InstrumentDetailFace {
-  /** 页面组件。子插件通过服务拿引用,不 value-import 核心。 */
-  readonly Component: ComponentType<InstrumentDetailProps>;
-}
-
 /**
  * 服务面的**结构切面**。
  *
@@ -321,7 +318,7 @@ export interface InvestWorkbenchServiceLike {
    */
   readonly nav: InvestNavRegistry;
   /** 核心自带的标的详情页(窄屏整页 / 宽屏右栏)。 */
-  readonly instrumentDetail?: InstrumentDetailFace;
+  readonly instrumentDetail?: InstrumentDetailFaceType;
   /** 注册一种窗口。 */
   registerWindowType(descriptor: WindowTypeDescriptor): () => void;
   /** 注册一种 widget。 */

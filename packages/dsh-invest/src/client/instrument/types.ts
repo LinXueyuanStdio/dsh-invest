@@ -73,6 +73,8 @@ export interface InstrumentDetailCreateOptions {
   readonly onBack?: () => void;
   readonly onSearch?: () => void;
   readonly onSelect?: (target: InstrumentDetailTarget) => void;
+  /** 用户在这个实例里交互时通知宿主（face 用来维护聚焦实例）。 */
+  readonly onFocus?: () => void;
   /** 涨跌色；Vela 在 canvas 里读不到 CSS 变量，所以传具体色值。 */
   readonly upColor?: string;
   readonly downColor?: string;
@@ -154,6 +156,8 @@ export interface InstrumentDetailController {
   refresh(tabId?: string): void;
   focus(): void;
   attachChart(port: DetailChartPort | undefined): void;
+  /** 当前挂着的图表端口（agent 的 detail.chart.* 用）。 */
+  getChartPort(): DetailChartPort | undefined;
   dispose(): void;
 }
 
@@ -190,6 +194,8 @@ export interface InstrumentDetailFace {
   readonly slots: InstrumentDetailSlotRegistry;
   /** 用户最后一次交互的实例；agent 动作默认作用它。 */
   focused(): InstrumentDetailInstance | undefined;
+  /** 全局浮层用的那个实例（还没打开时 undefined）。 */
+  global(): InstrumentDetailInstance | undefined;
 }
 
 /** 贡献拿到的运行时上下文。 */

@@ -121,8 +121,12 @@ export function createSlotRegistry(options: SlotRegistryOptions): InstrumentDeta
     }
   };
 
-  const byOrder = <T extends { readonly order?: number }>(one: T, other: T): number => (one.order ?? 100) - (other.order ?? 100);
-  const byPriority = <T extends { readonly priority?: number }>(one: T, other: T): number => (other.priority ?? 0) - (one.priority ?? 0);
+  function byOrder<T extends { readonly order?: number }>(one: T, other: T): number {
+    return (one.order ?? 100) - (other.order ?? 100);
+  }
+  function byPriority<T extends { readonly priority?: number }>(one: T, other: T): number {
+    return (other.priority ?? 0) - (one.priority ?? 0);
+  }
 
   return {
     registerTab(tab) {

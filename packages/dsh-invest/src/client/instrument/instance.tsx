@@ -87,6 +87,7 @@ export function createInstrumentDetailInstance(
     ...(options.onBack === undefined ? {} : { onBack: options.onBack }),
     ...(options.onSearch === undefined ? {} : { onSearch: options.onSearch }),
     ...(options.onSelect === undefined ? {} : { onSelect: options.onSelect }),
+    ...(options.onFocus === undefined ? {} : { onFocus: options.onFocus }),
     ...(options.upColor === undefined ? {} : { upColor: options.upColor }),
     ...(options.downColor === undefined ? {} : { downColor: options.downColor }),
   });
@@ -161,7 +162,7 @@ export function createInstrumentDetailInstance(
       }
     };
 
-    const list = <T extends DetailContributionBase>(items: readonly T[], render: (item: T) => ReactNode): ReactNode[] => {
+    function list<T extends DetailContributionBase>(items: readonly T[], render: (item: T) => ReactNode): ReactNode[] {
       const out: ReactNode[] = [];
       for (const item of items) {
         if (!allowed(item)) continue;
@@ -174,9 +175,9 @@ export function createInstrumentDetailInstance(
         }
       }
       return out;
-    };
+    }
 
-    const chain = <T extends DetailContributionBase>(items: readonly T[], render: (item: T) => ReactNode | null): ReactNode => {
+    function chain<T extends DetailContributionBase>(items: readonly T[], render: (item: T) => ReactNode | null): ReactNode {
       for (const item of items) {
         if (!allowed(item)) continue;
         try {
@@ -188,7 +189,7 @@ export function createInstrumentDetailInstance(
         }
       }
       return null;
-    };
+    }
 
     const headerActions = (): ReactNode => list(
       deps.slots.snapshot().headerActions,

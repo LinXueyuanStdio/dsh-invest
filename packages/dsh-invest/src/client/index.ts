@@ -47,7 +47,7 @@ import { SessionApprovalDialog } from './components/session-approval-dialog.tsx'
 import { NAMESPACE, PANEL_ID, PANEL_ORDER, TAB_ID } from './constants.ts';
 import type { FrameScheduler } from './frame-batch.ts';
 import { DICT_EN, DICT_ZH, type Translate } from './i18n.ts';
-import { createInvestWorkbenchService } from './invest/service.ts';
+import { INVEST_FEATURES, createInvestWorkbenchService } from './invest/service.ts';
 import { setCurrentInvestService } from './invest/current.ts';
 import { setWatchlistPanelProvider } from './invest/panel-host.ts';
 import { setPageInvest } from './invest/page-link.ts';
@@ -63,6 +63,18 @@ import { setUiWorkspace, type UiWorkspaceFace } from './navigation.ts';
 import { ensureStyles } from './styles.ts';
 import type { ClientCtx, SidebarRightTabsLike, SlotsLike, TabSessionProps } from './types.ts';
 import { translateWith } from './viewkit.ts';
+import { createDetailApi } from './detail-api.ts';
+import { sharedDetailStream } from './detail-stream.ts';
+import { registerDetailChartActions } from './detail-chart-actions.ts';
+import { createDetailPersistence } from './instrument/persistence.ts';
+import { createSlotRegistry, createTemplateRegistry } from './instrument/registry.ts';
+import { createInstrumentDetailInstance } from './instrument/instance.tsx';
+import { createInstrumentDetailFace } from './instrument/global.ts';
+import { InstrumentDetailOverlay } from './instrument/overlay.tsx';
+import { registerInstrumentDetailActions } from './instrument/actions.ts';
+import { registerBuiltinTemplates } from './instrument/builtin/templates.tsx';
+import { createDetailMarketApi } from './instrument/market.ts';
+import type { VenueInfoPort } from './instrument/types.ts';
 
 /** Cordis 插件名。 */
 export const name = 'dsh-invest';
@@ -93,6 +105,9 @@ const PANELLIST_SLOT = 'sidebar.panellist';
  * 所以 id 必须能一眼看出是谁的。
  */
 const WINDOW_LAYER_ID = 'dsh-invest.windows';
+
+/** 详情浮层在 `shell.overlay` 上的席位 id。 */
+const DETAIL_OVERLAY_ID = 'dsh-invest.instrument-detail';
 
 export { NAMESPACE, TAB_ID } from './constants.ts';
 
@@ -138,8 +153,76 @@ export function apply(ctx: ClientCtx): void {
    */
   const settings = createInvestSettings();
   const localeSource = createLocaleSource();
+
+  /*
+   * 标的详情的基建：注册表、持久化、实例工厂与全局 face。
+   *
+   * 注册表与内置模板必须在任何实例/`open()` 之前就位；face 本身不创建实例，
+   * 第一次 open 才懒建。`detailLocale` 在**请求时**读语言面，因此切语言不需要
+   * 重建实例。
+   */
+  const detailLocale = (): 'zh' | 'en' => (localeSource.getSnapshot()?.getSnapshot().active === 'en' ? 'en' : 'zh');
+  const detailTemplates = createTemplateRegistry({
+    warn: (message) => { log.warn(`${message}`); },
+    features: INVEST_FEATURES,
+  });
+  const detailSlots = createSlotRegistry({
+    warn: (message) => { log.warn(`${message}`); },
+    features: INVEST_FEATURES,
+  });
+  const detailPersistence = createDetailPersistence();
+  const detailVenueInfo: VenueInfoPort = {
+    async info(venue) {
+      const shell = getShell();
+      if (shell === undefined) return undefined;
+      try {
+        const list = await shell.settings.listSources();
+        const key = venue.trim().toLowerCase();
+        const row = list.find((one) => (one.venue?.id ?? one.id).trim().toLowerCase() === key);
+        if (row?.venue === undefined) return undefined;
+        return {
+          ...(row.assetClass === undefined ? {} : { assetClass: row.assetClass }),
+          ...(row.venue.marketType === undefined ? {} : { marketType: row.venue.marketType }),
+          ...(row.venue.markets === undefined ? {} : { markets: row.venue.markets }),
+        };
+      } catch {
+        return undefined;
+      }
+    },
+  };
+  let detailSequence = 0;
+  const createDetailInstance = (options: Parameters<typeof createInstrumentDetailInstance>[1]) =>
+    createInstrumentDetailInstance({
+      api: createDetailApi({ locale: detailLocale }),
+      stream: sharedDetailStream(),
+      locale: detailLocale,
+      templates: detailTemplates,
+      slots: detailSlots,
+      persistence: detailPersistence,
+      nextId: () => `detail:${++detailSequence}`,
+      translate: (key, params) => translateWith(localeSource, NAMESPACE, key, params),
+      warn: (message) => { log.warn(message); },
+      onToast: (message) => { log.warn(message); },
+      market: createDetailMarketApi(),
+      subscribeLocale: (listener) => localeSource.subscribe(listener),
+      venueInfo: detailVenueInfo,
+    }, options);
+  const instrumentDetail = createInstrumentDetailFace({
+    createInstance: createDetailInstance,
+    templates: detailTemplates,
+    slots: detailSlots,
+    persistence: detailPersistence,
+    getShell,
+    warn: (message) => { log.warn(message); },
+  });
+  ctx.effect(() => registerBuiltinTemplates({
+    templates: detailTemplates,
+    slots: detailSlots,
+    translate: (key) => translateWith(localeSource, NAMESPACE, key),
+  }), 'dsh-invest: detail builtins');
   const invest = createInvestWorkbenchService({
     warn: (message) => { log.warn(`${message}`); },
+    instrumentDetail,
   });
   setCurrentInvestService(invest);
   const shell = mountShell(ctx, {
@@ -148,6 +231,13 @@ export function apply(ctx: ClientCtx): void {
     nav: invest.nav,
   });
   ctx.effect(() => () => shell.dispose(), 'dsh-invest: shell');
+
+  // 动作注册依赖 shell（actions 注册表），必须放在 mountShell 之后；effect 回调
+  // 在 apply 期间就会执行，提前引用会是 TDZ 错误。
+  ctx.effect(() => registerInstrumentDetailActions(shell.actions, instrumentDetail), 'dsh-invest: detail actions');
+  ctx.effect(() => registerDetailChartActions(shell.actions, () =>
+    instrumentDetail.focused()?.controller.getChartPort()
+    ?? instrumentDetail.global()?.controller.getChartPort()), 'dsh-invest: detail chart actions');
 
   /*
    * 宿主 Connection 的 WS 载体(桌面端的「自带 ws」)。页面在 `dsh-app://app` 下时
@@ -284,6 +374,19 @@ export function apply(ctx: ClientCtx): void {
       ),
     );
   }), 'dsh-invest: window layer');
+
+  /*
+   * 详情浮层：与窗口层并列的第二个 `shell.overlay` 席位。实例懒创建；创建后
+   * View 常驻，关闭只 `hidden`（见 overlay.tsx）。单独一席而不是塞进窗口层，
+   * 是因为它们的生命周期与 z-index 都不同：浮层要盖住窗口层。
+   */
+  ctx.effect(() => slots.inject('shell.overlay', () => {
+    if (entrySeated(ctx, 'shell.overlay', DETAIL_OVERLAY_ID)) return undefined;
+    return slots.register(
+      { name: 'shell.overlay', id: DETAIL_OVERLAY_ID, locale: NAMESPACE },
+      () => createElement(InstrumentDetailOverlay, { face: instrumentDetail }),
+    );
+  }), 'dsh-invest: detail overlay');
 
   /*
    * 切会话(`uiWorkspace.openSession`):后台会话要面板时,要么把人切过去,要么
