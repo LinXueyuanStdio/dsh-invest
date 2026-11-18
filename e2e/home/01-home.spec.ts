@@ -37,7 +37,7 @@ test.describe('US-1 首页', () => {
       await expect(auth).toBeHidden();
     }
 
-    // ── 第二行:provider 注入的四个 tab ────────────────────────────────
+    // ── 第二行:内建 Discover + provider 注入的三个 tab ────────────────
     const tabs = root.getByRole('tab');
     await expect(tabs).toHaveCount(4);
     await expect(tabs.nth(0)).toHaveText(/关注|Following/);
@@ -48,8 +48,8 @@ test.describe('US-1 首页', () => {
     // ── 默认落在「发现」:匿名首屏先给内容,而不是登录引导 ────────────
     await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
     const activePanel = root.locator('[role="tabpanel"]:not([aria-hidden="true"])');
-    await expect(activePanel.locator('.dsh-invest-viben-card')).toHaveCount(6, { timeout: 20_000 });
-    await expect(activePanel).toContainText('ETH 的周线结构还没走坏');
+    await expect(activePanel.locator('.dsh-invest-home-card')).toHaveCount(10, { timeout: 20_000 });
+    await expect(activePanel).toContainText(/今天炒什么|What's hot today/);
 
     // 顶部(未滚动)的样子:头像 / 搜索 / 消息一块,tab 条在第二行。
     await page.screenshot({ path: testInfo.outputPath('home-top.png') });
@@ -121,23 +121,22 @@ test.describe('US-1 首页', () => {
 
     await page.screenshot({ path: testInfo.outputPath('home-scrolled.png') });
 
-    // ── 搜索:输入即过滤当前 tab ─────────────────────────────────────
+    // ── 搜索:页头按钮打开搜索浮层,Esc 关闭 ───────────────────────
     await root.evaluate((element) => {
       element.scrollTop = 0;
       element.dispatchEvent(new Event('scroll', { bubbles: true }));
     });
-    await root.getByRole('button', { name: /Search|搜索/ }).click();
-    const search = root.locator('.dsh-invest-home-search');
-    await expect(search).toBeVisible();
-    await search.fill('止损');
-    // 非当前 tab 仍在 track 上(滑动预览),所以正文断言必须落在当前面板。
-    await expect(activePanel).toContainText('复盘:这周最大的错误不是止损');
-    await expect(activePanel).not.toContainText('ETH 的周线结构还没走坏');
+    await root.getByRole('button', { name: /^搜索$|^Search$/ }).click();
+    const searchDialog = page.getByRole('dialog', { name: /搜索标的|Search instruments/ });
+    await expect(searchDialog).toBeVisible({ timeout: 15_000 });
+    const searchInput = searchDialog.getByRole('combobox');
+    await searchInput.fill('600519');
+    await expect.poll(async () => (
+      await searchDialog.locator('.dsh-invest-home-search-results, .dsh-invest-home-search-state').count()
+    ) > 0, { timeout: 45_000 }).toBe(true);
     await page.screenshot({ path: testInfo.outputPath('home-search.png') });
-    await search.fill('');
-    // 搜索是导航行的状态:用 Cancel(或 Esc)退回去,导航行与 tab 条都不动。
-    await root.getByRole('button', { name: /^Cancel$|^取消$/ }).click();
-    await expect(root.locator('.dsh-invest-home-search')).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(searchDialog).toBeHidden({ timeout: 15_000 });
 
     // ── 消息:宿主 Modal 的空态,不插进文档流 ────────────────────────
     await root.getByRole('button', { name: /Messages|消息/ }).click();
