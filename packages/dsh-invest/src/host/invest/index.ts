@@ -59,6 +59,14 @@ export function provideInvest(ctx: HostCtxLike, runtime: InvestRuntime, log?: In
     provideProviderConfig: (backend) => runtime.provideProviderConfig(backend),
     providerConfigs: () => runtime.providerConfigs(),
     credentials: runtime.credentials,
+    /*
+     * dataset 注册面：provider 只提交自己的 dataset，读缓存/订阅扇出都在宿主。
+     * `homeDir` 是宿主解析好的本机 home，插件不必再各读一遍环境变量。
+     */
+    provideDataset: (provider) => runtime.provideDataset(provider),
+    provideDatasets: (providers) => runtime.provideDatasets(providers),
+    datasets: () => runtime.datasets(),
+    homeDir: runtime.homeDir,
   });
   try {
     ctx.provide('invest', seam);

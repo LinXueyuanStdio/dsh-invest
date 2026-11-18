@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createInvestRuntime } from '../../../src/host/invest/runtime.ts';
 import { createVenueRegistry } from '../../../src/host/lake/venues/registry.ts';
 import { createLakeVenueService } from '../../../src/host/lake/venues/service.ts';
+import { dshHome } from '../../../src/host/paths.ts';
 import { InvestError } from '../../../src/shared/invest/errors.ts';
 import { fakeBars } from '../lake/helpers.ts';
 
@@ -212,7 +213,7 @@ describe('provideVenue(s)', () => {
     handle();
   });
   it('features 是单调清单', () => {
-    expect(harness().features).toEqual(['manifest', 'provideVenue', 'provideVenues', 'catalog', 'history', 'snapshot', 'stream', 'detail', 'lake', 'execution']);
+    expect(harness().features).toEqual(['manifest', 'provideVenue', 'provideVenues', 'catalog', 'history', 'snapshot', 'stream', 'detail', 'lake', 'execution', 'datasets']);
   });
 
   it('detailProviders 投影一份 provider；replace 后原子换掉', () => {
@@ -621,5 +622,101 @@ describe('provideVenue(s)', () => {
     expect(runtime.detailProviders()).toHaveLength(1);
     runtime.dispose();
     expect(runtime.detailProviders()).toEqual([]);
+  });
+});
+
+describe('dataset 注册面', () => {
+  /** 最小 provider；`extra` 用来声明 control/subscribe/下限。 */
+  const dataset = (id: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    title: { zh: id, en: id },
+    read: async () => ({ rows: [] }),
+    ...extra,
+  });
+
+  it('provideDataset 可见于 datasets/datasetOf，撤销后清空', () => {
+    const runtime = harness();
+    const dispose = runtime.provideDataset(dataset('x:y'));
+
+    expect(runtime.datasets().map((one) => one.id)).toEqual(['x:y']);
+    expect(runtime.datasetOf('x:y')?.id).toBe('x:y');
+    expect(runtime.datasetOf('x:none')).toBeUndefined();
+
+    dispose();
+    expect(runtime.datasets()).toEqual([]);
+    expect(runtime.datasetOf('x:y')).toBeUndefined();
+  });
+
+  it('datasets() 是出站形状：下限已取过（control 0 / 数据 5s）', () => {
+    const runtime = harness();
+    runtime.provideDataset(dataset('x:data', { minIntervalMs: 1000, subscribe: () => ({ stop: () => {} }) }));
+    runtime.provideDataset(dataset('x:layout', { control: true, minIntervalMs: 60_000 }));
+
+    expect(runtime.datasets()).toEqual([
+      {
+        id: 'x:data',
+        title: { zh: 'x:data', en: 'x:data' },
+        control: false,
+        minIntervalMs: 5_000,
+        hasSubscribe: true,
+      },
+      {
+        id: 'x:layout',
+        title: { zh: 'x:layout', en: 'x:layout' },
+        control: true,
+        minIntervalMs: 0,
+        hasSubscribe: false,
+      },
+    ]);
+  });
+
+  it('provideDatasets 全有或全无；disposer 只撤自己那批', () => {
+    const runtime = harness();
+    expect(() => runtime.provideDatasets([dataset('x:a'), dataset('bad')])).toThrow();
+    expect(runtime.datasets()).toEqual([]);
+
+    const first = runtime.provideDataset(dataset('x:first'));
+    const batch = runtime.provideDatasets([dataset('x:a'), dataset('x:b')]);
+    expect(runtime.datasets().map((one) => one.id)).toEqual(['x:first', 'x:a', 'x:b']);
+    batch();
+    expect(runtime.datasets().map((one) => one.id)).toEqual(['x:first']);
+    first();
+    expect(runtime.datasets()).toEqual([]);
+  });
+
+  it('dispose 清空 dataset 注册表，之后注册抛 registration-disposed', () => {
+    const runtime = harness();
+    runtime.provideDataset(dataset('x:y'));
+    runtime.dispose();
+
+    expect(runtime.datasets()).toEqual([]);
+    expect(runtime.datasetOf('x:y')).toBeUndefined();
+    expect(codeOf(() => runtime.provideDataset(dataset('x:z')))).toBe('registration-disposed');
+    expect(codeOf(() => runtime.provideDatasets([dataset('x:z')]))).toBe('registration-disposed');
+  });
+
+  it('provider 撤销/释放通知宿主（hub 用它停上游），disposer 幂等', () => {
+    const removed: string[] = [];
+    const runtime = createInvestRuntime({
+      taken: () => [],
+      onDatasetRemoved: (id) => { removed.push(id); },
+    });
+    const one = runtime.provideDataset(dataset('x:a'));
+    const batch = runtime.provideDatasets([dataset('x:b'), dataset('x:c')]);
+    expect(removed).toEqual([]);
+
+    one();
+    one();
+    expect(removed).toEqual(['x:a']);
+    batch();
+    expect(removed).toEqual(['x:a', 'x:b', 'x:c']);
+    // dispose 会清空剩下的注册，但这时已经没有剩下的。
+    runtime.dispose();
+    expect(removed).toEqual(['x:a', 'x:b', 'x:c']);
+  });
+
+  it('homeDir 取传入值；缺省是 DSH home', () => {
+    expect(createInvestRuntime({ homeDir: '/tmp/dsh' }).homeDir).toBe('/tmp/dsh');
+    expect(harness().homeDir).toBe(dshHome());
   });
 });

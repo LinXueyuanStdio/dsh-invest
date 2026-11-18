@@ -74,6 +74,9 @@ import { createInvestDirectory, type InvestDirectory } from './host/invest/direc
 import { provideInvest } from './host/invest/index.ts';
 import { createInvestHub, type InvestHub } from './host/invest/hub/index.ts';
 import { createHubStreamChannel } from './host/invest/hub/stream-channel.ts';
+import { createDatasetHub } from './host/invest/datasets/hub.ts';
+import { createDatasetReader } from './host/invest/datasets/read.ts';
+import { handleDatasetRoute, type DatasetRouteDeps } from './host/invest/datasets/routes.ts';
 import { createManifestLive } from './host/invest/live.ts';
 import { openProxiedSocket } from './host/feed/proxy-socket.ts';
 import { createInvestRouter, createRouterStats, type RouterStats } from './host/invest/router.ts';
@@ -87,6 +90,7 @@ import { createVenueRegistry } from './host/lake/venues/registry.ts';
 import { createLakeVenueService, type InvestLakeVenues } from './host/lake/venues/service.ts';
 import type { ManifestLakeFactory } from './host/invest/lake.ts';
 import type { ConnectionSocket } from './shared/invest/stream.ts';
+import type { EgressPort } from './shared/invest/manifest.ts';
 import { createLakeReader } from './host/lake/venues/reader.ts';
 import { handleLakeRoute, type LakeRouteDeps } from './host/lake/routes.ts';
 import { parseSeriesId } from './host/lake/paths.ts';
@@ -829,6 +833,28 @@ export interface InvestHandlerExtras {
   routerStats?: () => RouterStats;
   /** 注册面的统计（venues / facets / detailProviders）。 */
   investStats?: () => InvestStats;
+  /**
+   * dataset 诊断路由（`/datasets*`）的依赖。
+   *
+   * 缺席时两条路由回 503（「这个部署没接 dataset 面」），而不是 404 —— 与
+   * `lake`/`catalog` 同一条降级纪律。
+   */
+  datasetRoutes?: DatasetRouteDeps;
+  /**
+   * `/health` 的 dataset 段：注册数、控制数据集数量与 hub 的账本。
+   *
+   * 与 `datasetRoutes` 分开：诊断读数不需要读能力，没有读路径的部署也该能报计数。
+   */
+  datasets?: () => {
+    readonly count: number;
+    readonly control: number;
+    readonly hub: {
+      readonly topics: number;
+      readonly sinks: number;
+      readonly upstreams: number;
+      readonly retained: number;
+    };
+  };
   /** `/stream` 的浏览器连接数（Hub 之外的独立账本）。 */
   streamClients?: () => { readonly clients: number };
   /** 详情 provider 的目录（manifest 切面 + provideDetail），health 用。 */
@@ -1583,6 +1609,7 @@ function sendError(
  *  · GET|HEAD /dsh-invest/chart  → `{ document, revision, source }`;
  *  · POST     /dsh-invest/chart  → `{ revision } | 409 | 400 | 413 | 500`;
  *  · GET|HEAD /dsh-invest/data/:venue/bars → `{ bars, asOf }`(接上 feed 时);
+ *  · GET|HEAD /dsh-invest/datasets → dataset 目录;`GET /datasets/:id?params=` 读一份;
  *  · GET|HEAD /dsh-invest/data/:venue/calendar → `{ windows }`(开市窗口);
  *  · 其余 → 404,响应里列出可用路由(免得下一个人靠猜)。
  *
@@ -2076,6 +2103,17 @@ export function createInvestHandler(
       await handleProviderConfigRoute(req, res, route, method, extras.providerConfigs);
       return;
     }
+    /*
+     * dataset 诊断口。路由自己再过一次本机门（直接调用它的地方不该免检），
+     * 所以这里的失败信封也由它写。
+     */
+    if (route === '/datasets' || route.startsWith('/datasets/')) {
+      if (extras?.datasetRoutes === undefined) {
+        sendError(res, route, 503, 'not-implemented', '这个部署没有接 dataset 注册表。');
+        return;
+      }
+      if (await handleDatasetRoute(req, res, route, extras.datasetRoutes)) return;
+    }
     if (route === '/settings/proxy-test') {
       if (method !== 'POST') {
         sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
@@ -2169,6 +2207,11 @@ export function createInvestHandler(
         ...(extras?.detailProviders === undefined ? {} : { details: extras.detailProviders() }),
         ...(extras?.investStats === undefined ? {} : { invest: extras.investStats() }),
         /*
+         * dataset 面：注册了几个、其中几个是控制数据集，以及 hub 现在挂着多少
+         * topic/sink/上游。缺了它，「首页卡片一直不刷新」只能靠抓包回答。
+         */
+        ...(extras?.datasets === undefined ? {} : { datasets: extras.datasets() }),
+        /*
          * mvp3 §13.2 的三段投影：venues 是注册面，stream 是 Hub 的账本，
          * router 是读路径的命中计数。`invest`/`hub` 保留一个版本周期，避免
          * 已经读旧字段的脚本立刻断掉。
@@ -2241,6 +2284,8 @@ export function createInvestHandler(
           `PUT ${ROUTE_PREFIX}/onboarding`,
           `GET ${ROUTE_PREFIX}/provider-config`,
           `POST ${ROUTE_PREFIX}/provider-config/:id`,
+          `GET ${ROUTE_PREFIX}/datasets`,
+          `GET ${ROUTE_PREFIX}/datasets/:id`,
           `GET ${ROUTE_PREFIX}/watchlist`,
           `PUT ${ROUTE_PREFIX}/watchlist`,
           `GET ${ROUTE_PREFIX}/watchlist/quotes`,
@@ -2462,12 +2507,20 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 「Hub 在不在」也塞进运行时。
    */
   const hubRemoval: { hook?: (venue: string) => void } = {};
+  /*
+   * dataset 也有同一个环：注册表在 runtime 里，而「停掉这个 dataset 的 topic」在
+   * 之后才建好的 hub 上。同样是可后填的钩子，不把 hub 塞进注册面。
+   */
+  const datasetRemoval: { hook?: (dataset: string) => void } = {};
   const providerConfigs: ProviderConfigRegistry = createProviderConfigRegistry();
   investRuntime = createInvestRuntime({
     taken: () => investRuntime.ids(),
+    // 首页这类插件要一个宿主解析好的本机 home（`home.sqlite` 落在它下面）。
+    homeDir: dshHome(),
     credentials: () => credentialsService,
     providerConfig: providerConfigs,
     onVenueRemoved: (venue) => hubRemoval.hook?.(venue),
+    onDatasetRemoved: (dataset) => datasetRemoval.hook?.(dataset),
     lakeSink: (factory) => {
       if (lakeVenuesForManifests === undefined) throw new Error('lake 注册面尚未就绪');
       return lakeVenuesForManifests(factory);
@@ -2525,6 +2578,34 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   });
   hubRemoval.hook = (venue) => { void investHub.releaseVenue(venue); };
   ctx.effect(() => () => { void investHub.dispose(); }, 'invest:hub');
+  /*
+   * dataset 平面：注册表在 runtime 里（`ctx.invest.provideDataset`），读缓存与扇出在
+   * 装配侧。reader 与 hub 必须拿**同一个**出站端口 —— 各造一个会让退避与计量各记
+   * 各的（与湖、行情包同一条理由）。
+   *
+   * 端口懒取 `runtime.fetchJson()`：设置运行时按工作区建、晚于这里，而请求一定发生
+   * 在 apply 返回之后。订阅式 provider 的 `ctx.port` 也用它 —— 缺了它只能给一个
+   * 「成功返回空」的假端口，那会把配置错误藏起来。
+   */
+  const datasetPort: EgressPort = {
+    fetchJson: async (url, init) => (await runtime.fetchJson())(url, init),
+  };
+  const datasetReader = createDatasetReader({
+    port: datasetPort,
+    warn: (message) => log.warn(`${message}`),
+  });
+  const datasetHub = createDatasetHub({
+    providerOf: (id) => investRuntime.datasetOf(id),
+    reader: datasetReader,
+    port: datasetPort,
+    schedule: (fn, ms) => {
+      const timer = setTimeout(fn, ms);
+      return () => clearTimeout(timer);
+    },
+    warn: (message) => log.warn(`${message}`),
+  });
+  datasetRemoval.hook = (dataset) => { datasetHub.drop(dataset); };
+  ctx.effect(() => () => { datasetHub.dispose(); datasetReader.dispose(); }, 'invest:dataset-hub');
   const manifestLiveFor = (root: string) => createManifestLive({
     // 盯盘走 Router 的 `open`：与图表/Agent 共用选源、市场身份与错误码，不再自己拼
     // StreamRequest。feed 按工作区懒取，所以 Router 也只能在订阅时建。
@@ -2547,6 +2628,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   });
   const hubStream = createHubStreamChannel({
     hub: investHub,
+    // 同一条 WS 上复用行情与 dataset 两种订阅；缺了它 dataset 订阅会回
+    // not-implemented（连接不断），页面只会看到「数据面没接」。
+    datasetHub,
     workspaceOf: async (sessionId) => {
       try {
         return await resolveWorkspace.resolve({ sessionId });
@@ -3580,12 +3664,31 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           updateCheck: (hints) => runtime.updateCheck(hints),
           pluginSources: () => sourceRegistry.list(),
           providerConfigs,
+          datasetRoutes: {
+            datasets: () => investRuntime.datasets(),
+            providerOf: (id) => investRuntime.datasetOf(id),
+            reader: datasetReader,
+          },
           investDirectory,
           hubStats: () => investHub.stats(),
           streamClients: () => hubStream.stats(),
           hub: investHub,
           routerStats: () => routerStats,
           investStats: () => investRuntime.stats(),
+          datasets: () => {
+            const infos = investRuntime.datasets();
+            const stats = datasetHub.stats();
+            return {
+              count: infos.length,
+              control: infos.filter((one) => one.control).length,
+              hub: {
+                topics: stats.topics,
+                sinks: stats.sinks,
+                upstreams: stats.upstreams,
+                retained: stats.retained,
+              },
+            };
+          },
           detailProviders: () => detailRegistry.list(),
           detail: detailService,
           detailChart,

@@ -7,7 +7,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { provideInvest } from '../../../src/host/invest/index.ts';
-import { createInvestRuntime } from '../../../src/host/invest/runtime.ts';
+import { createInvestRuntime, type InvestSeam } from '../../../src/host/invest/runtime.ts';
 import { sampleManifest } from '../../shared/invest/helpers.ts';
 
 /** 最小 ctx：`failOn` 指定的服务键在 provide 时抛「已被提供」。 */
@@ -63,8 +63,30 @@ describe('provideInvest', () => {
     expect(ctx.services.has('investMarket')).toBe(false);
     const seam = ctx.services.get('invest') as object;
     expect(Object.isFrozen(seam)).toBe(true);
-    expect(Object.keys(seam).sort()).toEqual(['credentialStore', 'credentials', 'features', 'provideProviderConfig', 'provideVenue', 'provideVenues', 'providerConfigs', 'venues']);
+    expect(Object.keys(seam).sort()).toEqual(['credentialStore', 'credentials', 'datasets', 'features', 'homeDir', 'provideDataset', 'provideDatasets', 'provideProviderConfig', 'provideVenue', 'provideVenues', 'providerConfigs', 'venues']);
     expect(ctx.cleanups).toHaveLength(1);
+  });
+
+  it('dataset 注册面挂在同一个 runtime 上，homeDir 是它解析出来的值', () => {
+    const ctx = ctxOf();
+    const runtime = createInvestRuntime({ homeDir: '/tmp/dsh' });
+    provideInvest(ctx as never, runtime);
+    const seam = ctx.services.get('invest') as InvestSeam;
+
+    const dispose = seam.provideDataset({
+      id: 'dsh-invest-home:layout',
+      title: { zh: '布局', en: 'Layout' },
+      control: true,
+      read: async () => ({ cards: [] }),
+    });
+    expect(seam.datasets().map((one) => one.id)).toEqual(['dsh-invest-home:layout']);
+    expect(runtime.datasets().map((one) => one.id)).toEqual(['dsh-invest-home:layout']);
+    expect(seam.homeDir).toBe('/tmp/dsh');
+    // 消费面/注册面都拿不到「按 id 取 provider」—— 那是宿主读路径的口子。
+    expect('datasetOf' in seam).toBe(false);
+
+    dispose();
+    expect(seam.datasets()).toEqual([]);
   });
 
   it('effect 挂不上时仍提供 invest 与 investMarket', () => {
