@@ -181,6 +181,8 @@ function CardSlot(props: CardSlotProps): ReactElement {
   const cardData = useCardData({
     data,
     ...(wantsData ? { dataset: view.dataset, targetRef: slotRef } : {}),
+    // 旧值阈值按 dataset 的有效间隔算(60s 轮询的卡不该 15s 就标旧)。
+    ...(view.minIntervalMs === undefined ? {} : { minIntervalMs: view.minIntervalMs }),
     active: active && wantsData,
     ...(locale === undefined ? {} : { locale }),
   });

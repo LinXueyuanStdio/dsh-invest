@@ -14,7 +14,7 @@
  * 4. **错误只报一次。** store 的 `onError` 与 `onStatus('down')` 走同一个出口;
  *    `down` 只在还没有数据时生效,不把已经画出来的数据抹掉。
  * 5. **旧数据要自己说出来。** 订阅 `retrying`/`down` 之后画面保留,但同时标
- *    `stale`;没有任何状态帧时,`asOf` 超过 {@link STALE_AFTER_MS} 也由本地定时器
+ *    `stale`;没有任何状态帧时,`asOf` 超过 {@link staleAfterMs} 也由本地定时器
  *    翻成 `stale`。别把「断线前最后一帧」冒充成刚取到的行情(spec §8.7/§9.2)。
  *
  * 这里不轮询、不自己缓存、不读 HTTP —— 数据只有推送。
@@ -32,8 +32,28 @@ export const SUBSCRIBE_DEBOUNCE_MS = 300;
 /** 第一帧的等待上限;超时只把状态标成 error,订阅继续。 */
 export const FRAME_TIMEOUT_MS = 10_000;
 
-/** `asOf` 超过 3× 数据地板的旧值标记 `stale`(spec §9.1);与宿主轮询节奏同量级。 */
-export const STALE_AFTER_MS = 15_000;
+/** 旧值阈值的地板:协议 5s 地板的 3 倍(spec §9.1);每次被标旧的下限。 */
+export const STALE_FLOOR_MS = 15_000;
+
+/** 旧值阈值 = 有效刷新间隔的几倍(spec §9.1 的「3× 地板」)。 */
+export const STALE_INTERVAL_FACTOR = 3;
+
+/**
+ * 一条 dataset 的旧值阈值:3× 有效刷新间隔,地板 {@link STALE_FLOOR_MS}。
+ *
+ * 有效间隔由宿主按当前注册表现算(核心已取过 5s 地板)并随 `HomeCardView` 下来。
+ * 60s 轮询的卡在 15s 就标旧,等于每分钟有 45 秒把刚取到的数据说成过期;10s 的
+ * 新浪快照同理(15s 只有 1.5×)。缺元数据(静态卡/旧宿主)时按 5s 地板算 ——
+ * 也就是保持 15s 的旧阈值,不悄悄放宽。
+ * @param minIntervalMs - 有效刷新间隔;非有限数/非正数按没有声明处理。
+ * @returns 毫秒。
+ */
+export function staleAfterMs(minIntervalMs: number | undefined): number {
+  if (minIntervalMs === undefined || !Number.isFinite(minIntervalMs) || minIntervalMs <= 0) {
+    return STALE_FLOOR_MS;
+  }
+  return Math.max(STALE_FLOOR_MS, STALE_INTERVAL_FACTOR * minIntervalMs);
+}
 
 /** 一屏预取的观察边距(向下的一个视口高度)。 */
 export const PREFETCH_ROOT_MARGIN = '0px 0px 100% 0px';
@@ -60,6 +80,11 @@ export interface UseCardDataOptions {
   readonly targetRef?: { readonly current: Element | null };
   /** 超时/上游不可用时消息的语言;缺省中文。 */
   readonly locale?: string;
+  /**
+   * 这条 dataset 的有效刷新间隔(宿主已取过地板);缺省按 5s 地板算,
+   * 也就是 {@link STALE_FLOOR_MS} 的旧值阈值。
+   */
+  readonly minIntervalMs?: number;
 }
 
 /** 把参数折成稳定的字符串:对象键排序、数组保序。 */
@@ -171,8 +196,9 @@ function observeTarget(targetRef: UseCardDataOptions['targetRef']): boolean {
  * @returns 五态数据视图。
  */
 export function useCardData(options: UseCardDataOptions): HomeCardData {
-  const { data, dataset, active, targetRef, locale } = options;
+  const { data, dataset, active, targetRef, locale, minIntervalMs } = options;
   const key = dataset === undefined ? '' : canonicalDatasetKey(dataset);
+  const staleAfter = staleAfterMs(minIntervalMs);
 
   // retry 与定时器回调都读最新的 data/dataset/locale;不捕获旧闭包。
   const dataRef = useRef(data);
@@ -232,24 +258,24 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
   }, []);
 
   /*
-   * 没有新帧时,用 `asOf` 自己把值标旧:一帧数据超过 STALE_AFTER_MS 就不再是
+   * 没有新帧时,用 `asOf` 自己把值标旧:一帧数据超过 staleAfter 就不再是
    * 「刚取到的」。只挂一个定时器(不是轮询),新帧/换卡/卸载都会重挂或清掉。
    * 上限 2^31-1 是 setTimeout 的容量;超过它浏览器会把延迟当成 0。
    */
   useEffect(() => {
     if (state.status !== 'ready' || state.stale === true) return undefined;
-    const wait = Math.min(2_147_483_647, Math.max(0, state.asOf + STALE_AFTER_MS - Date.now()));
+    const wait = Math.min(2_147_483_647, Math.max(0, state.asOf + staleAfter - Date.now()));
     const timer = setTimeout(() => {
       const current = stateRef.current;
       if (current.status !== 'ready' || current.stale === true) return;
       // 期间可能已经有新帧把 asOf 推后;以最新值再判一次。
-      if (Date.now() - current.asOf < STALE_AFTER_MS) return;
+      if (Date.now() - current.asOf < staleAfter) return;
       const next: HomeCardData = { ...current, stale: true };
       stateRef.current = next;
       setState(next);
     }, wait);
     return () => { clearTimeout(timer); };
-  }, [state]);
+  }, [state, staleAfter]);
 
   useEffect(() => {
     if (!observeTarget(targetRef)) {

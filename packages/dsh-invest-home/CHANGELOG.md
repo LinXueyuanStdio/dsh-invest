@@ -5,17 +5,18 @@
 ### Added
 
 - **内建「发现」页**（0.2.0 的主功能）：masonry 卡片网格 + 卡片详情栈 + 自定义布局。
-  首页自己注册 `discover` tab（priority `-1`），与旧版 viben 的同 id tab 同名、按
-  席位规则遮蔽；viben 那条的删除仍待它自己的提交，本版不动它。
+  首页自己注册 `discover` tab（priority `-1`）；viben 包里同名的那条已在本批删除，
+  本版起发现页只有这一份实现（viben 只保留关注 / 推荐 / 热榜三个 tab）。
 - **卡片两半契约**：host 用 `ctx.investHomeCards.register` 注册元数据（名字 / 跨度 /
   dataset / `target`），浏览器用 `dsh-invest-home.cards` 与
   `dsh-invest-home.card-details` 注册组件，按 `<plugin>:<local>` 对齐。可用性由宿主
   算（`no-provider` / `dataset-missing`），组件只画 body，五态视图 `HomeCardData`
   由核心 WS 推送。
-- **首批三张真卡的位置**：热门股票 / 热门板块 / 涨停聚焦（东财 provider 提供）。
-  目录共 10 个位置，其余 7 个是**契约与占位**：没装数据源时显示「待安装数据源 +
-  装哪个插件」，数据源注册了但组件没跟上时显示「卡片组件未加载」（本版的「暗盘资金」
-  属于后一类）。不假装有数据。
+- **10 张真卡、0 个占位**：Viben 的今天炒什么；东财的热门股票 / 热门板块 / 涨停聚焦 /
+  暗盘资金 / 并购重组 / 财经日历（+ 静态入口数据中心）；腾讯的成交趋势与全球机会
+  （后者数据来自新浪 `sina:global`）。每张都有宿主元数据、客户端组件、五态与
+  （除数据中心外）自己的详情。没有数据源插件时仍画「待安装数据源 + 装哪个插件」，
+  数据源注册了但组件没跟上时画「卡片组件未加载」—— 那是降级路径，不是本版留的空位。
 - **布局持久化与并发**：`$DSH_HOME/invest/home/home.sqlite` 存 `{ id, enabled, span }`
   行；写入带 `baseRevision` 的 CAS（409 保留草稿），页面读布局只走控制 dataset
   `dsh-invest-home:layout`（WS，无地板/读缓存），写只有 `PUT /dsh-invest-home/layout`
@@ -44,10 +45,13 @@
   卡片标题；`Esc` 只关栈顶，在别的 tab 里不监听。
 - masonry 在窄容器里压成一列；卡片的 hover 与触控目标按容器查询与 `(hover: hover)`
   分开。
+- **卡片的旧值阈值按 dataset 的有效刷新间隔推导**（3×，地板 15s）：`HomeCardView`
+  带上核心已取过地板的 `minIntervalMs`，`useCardData` 据它推导 `stale` 阈值。60s
+  轮询的日历 / 并购重组 / 今天炒什么 / 成交趋势不再在 15s 就被标成过期（此前每分钟
+  有 45 秒把刚取到的数据说成旧的），新浪 10s 卡按 30s。
 
 ### 已知边界
 
-- 本版只交付 3 张真卡；其余 7 个位置是契约与占位（含 1 张「组件未加载」）。
 - 卡片数据的「上/下/炸板」市场统计与板块排序不在首批载荷里（由东财 dataset 后续补，
   见其 CHANGELOG），首页不画没有的字段。
 

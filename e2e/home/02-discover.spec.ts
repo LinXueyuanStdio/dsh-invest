@@ -193,6 +193,15 @@ test.describe('US-2 首页发现卡片', () => {
       .toBe(6);
     await expect(today).toContainText(/今天只做了一笔 BTC 的日内/);
     await expect(today).toContainText(/兮尘/);
+    /*
+     * 60s 轮询的卡不该在 15s 就被标成「旧」：旧阈值让这张卡在截图里显示
+     * "Showing cached data"。mock 的下一帧在 60s 后，所以等过旧的 15s 边界再断言
+     * 没有 stale 标记 —— 这 16s 里没有新帧，正好是旧缺陷的窗口。阈值本身（3× 间隔，
+     * 地板 15s）由 `tests/client/discover/use-card-data.spec.tsx` 的假定时器用例钉住。
+     */
+    await page.waitForTimeout(16_000);
+    await expect(today).toHaveAttribute('data-card-state', 'ready');
+    await expect(today.locator('.dsh-invest-viben-today-stale')).toHaveCount(0);
     await today.scrollIntoViewIfNeeded();
     await page.waitForTimeout(400);
     await shot(page, testInfo, 'us2-viben-today');
@@ -266,8 +275,7 @@ test.describe('US-2 首页发现卡片', () => {
      * 卡片是 error,来源脚注不画 —— 那是数据面,不让故事在这里失败。
      */
     const calendar = slot(page, 'eastmoney:calendar');
-    await calendar.scrollIntoViewIfNeeded();
-    await page.waitForTimeout(500);
+    await settleCard(page, calendar);
     await shot(page, testInfo, 'us2-calendar');
     if (await calendar.getAttribute('data-card-state') === 'ready') {
       await expect(calendar).toContainText(/数据来源：华尔街见闻|Source: Wallstreetcn/);
@@ -280,8 +288,7 @@ test.describe('US-2 首页发现卡片', () => {
      * 上游临时不可用时详情画错误态,不在这里断言数据面。
      */
     const ma = slot(page, 'eastmoney:ma');
-    await ma.scrollIntoViewIfNeeded();
-    await page.waitForTimeout(500);
+    await settleCard(page, ma);
     await shot(page, testInfo, 'us2-ma');
     /*
      * 判据是**真画出了行**，不是 `data-card-state="ready"`：`{ rows: [] }` 也是 ready，
@@ -306,7 +313,11 @@ test.describe('US-2 首页发现卡片', () => {
     }
     await expect(page.locator('.dsh-invest-home-card-placeholder')).toHaveCount(PLACEHOLDERS.length);
 
-    // 卡片高度在 error/ready 切换时会让 masonry 重新量跨度;等它落定再截图。
+    /*
+     * 上一段把页面留在并购卡的位置;先把网格滚回第一张卡再截,`us2-discover` 才是
+     * 「发现页」首屏(整页截图只截滚动容器的当前视口)。等卡片高度落定再截。
+     */
+    await slot(page, REAL[0]).evaluate((element) => { element.scrollIntoView({ block: 'start' }); });
     await page.waitForTimeout(700);
     await shot(page, testInfo, 'us2-discover');
 

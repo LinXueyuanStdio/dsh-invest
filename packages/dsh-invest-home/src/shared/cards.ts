@@ -85,6 +85,14 @@ export interface HomeCardView extends HomeCardRegistration {
   readonly reason?: HomeCardUnavailableReason;
   /** 期望提供方(来自 seed);注册新 id 时没有这份元数据。 */
   readonly provider?: string;
+  /**
+   * 这张卡的 dataset **有效刷新间隔**(毫秒,核心已取过 5s 地板)。
+   *
+   * 宿主按当前 dataset 注册表现算,只在可用且声明了 dataset 时出现。客户端据它推导
+   * 旧值阈值(3×,地板 15s):轮询 60s 的数据集不该在 15s 就被标成「过期」—— 那会让
+   * 每分钟有 45 秒把刚取到的数据说成旧的。
+   */
+  readonly minIntervalMs?: number;
   readonly enabled: boolean;
   /** 0 基的布局位置(数组下标,未知 id 也占位)。 */
   readonly position: number;
