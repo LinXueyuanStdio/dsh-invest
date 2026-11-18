@@ -89,6 +89,28 @@ async function shot(page: Page, testInfo: TestInfo, name: string, fullPage = tru
   await testInfo.attach(name, { path, contentType: 'image/png' });
 }
 
+/**
+ * 把一张卡滚到视口中央,并等它真的完整可见。
+ *
+ * 别的卡会随数据晚到继续长高、把目标卡往下推,所以每轮先滚再量可见比例 ——
+ * 只滚一次就截,整页截图也只截到内部滚动容器的首屏。这不是数据断言,只为取景。
+ * @param page - Playwright 页面。
+ * @param card - 目标卡槽。
+ */
+async function settleCard(page: Page, card: Locator): Promise<void> {
+  const visibleRatio = (): Promise<number> => card.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    if (rect.height <= 0) return 0;
+    const visible = Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0);
+    return Math.max(0, Math.min(1, visible / rect.height));
+  });
+  await expect.poll(async () => {
+    await card.evaluate((element) => { element.scrollIntoView({ block: 'center' }); });
+    await page.waitForTimeout(250);
+    return visibleRatio();
+  }, { timeout: 30_000 }).toBeGreaterThan(0.9);
+}
+
 /** 打开「自定义首页」弹窗(宿主 Modal,portal 到 body)。 */
 async function openCustomize(page: Page): Promise<Locator> {
   await page.locator('.dsh-invest-home-discover-customize').click();
@@ -195,21 +217,7 @@ test.describe('US-2 首页发现卡片', () => {
      * 证明组件在真页面上挂上、截一张用户看得到的图,数据面失败时不在这里断言。
      */
     const turnover = slot(page, 'tencent:turnover');
-    /*
-     * 别的卡会随数据晚到继续长高、把这张卡往下推,所以每轮先滚再量可见比例,
-     * 直到它真的完整落在视口里再截图(否则 fullPage 也只截到内部滚动容器的首屏)。
-     */
-    const turnoverVisible = (): Promise<number> => turnover.evaluate((element) => {
-      const rect = element.getBoundingClientRect();
-      if (rect.height <= 0) return 0;
-      const visible = Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0);
-      return Math.max(0, Math.min(1, visible / rect.height));
-    });
-    await expect.poll(async () => {
-      await turnover.evaluate((element) => { element.scrollIntoView({ block: 'center' }); });
-      await page.waitForTimeout(250);
-      return turnoverVisible();
-    }, { timeout: 30_000 }).toBeGreaterThan(0.9);
+    await settleCard(page, turnover);
     await shot(page, testInfo, 'us2-turnover', false);
     if (await turnover.getAttribute('data-card-state') === 'ready') {
       await expect(turnover).toContainText(/成交额|Turnover/);
@@ -235,9 +243,8 @@ test.describe('US-2 首页发现卡片', () => {
      * 只截图不进详情。
      */
     const global = slot(page, 'tencent:global');
-    await global.scrollIntoViewIfNeeded();
-    await page.waitForTimeout(500);
-    await shot(page, testInfo, 'us2-global');
+    await settleCard(page, global);
+    await shot(page, testInfo, 'us2-global', false);
     if (await global.getAttribute('data-card-state') === 'ready') {
       await expect(global.locator('[data-global-asset]')).toHaveCount(7);
       await expect(global).toContainText(/数据来源：新浪财经|Source: Sina Finance/);

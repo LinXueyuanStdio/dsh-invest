@@ -2,7 +2,7 @@
  * dsh-invest-provider-tencent-finance 的双入口构建。
  *
  * host 半：node 20 ESM，只注册 venue / dataset / 首页卡片元数据。
- * client 半：CJS factory（宿主的 `__ModuleLoader__`），只画「成交趋势」卡与详情。
+ * client 半：CJS factory（宿主的 `__ModuleLoader__`），只画「成交趋势」「全球机会」两张卡与详情。
  * 核心与首页都只有类型 import，运行期必须留在 external 之外 —— 产物里出现它们的
  * 运行期 import 就是两份状态；自检见 `scripts/verify.mjs`。
  */

@@ -168,6 +168,20 @@ describe('合并与顺序', () => {
     });
   });
 
+  it('inherits seed params only while the dataset id stays the same', () => {
+    const different = createHomeCardRegistry({ warn: () => {} });
+    different.register(registration('tencent:global', { dataset: { id: 'sina:global' } }));
+    // seed 的 dataset 是 `{ id: 'tencent:global', params: { limit: 20 } }`;换数据源后
+    // 参数不再是同一份契约,不能跟着继承(sina:global 拒绝任何 params)。
+    expect(different.views(seedRows(), []).find((one) => one.id === 'tencent:global')?.dataset)
+      .toEqual({ id: 'sina:global' });
+
+    const same = createHomeCardRegistry({ warn: () => {} });
+    same.register(registration('tencent:global', { dataset: { id: 'tencent:global' } }));
+    expect(same.views(seedRows(), []).find((one) => one.id === 'tencent:global')?.dataset)
+      .toEqual({ id: 'tencent:global', params: { limit: 20 } });
+  });
+
   it('returns views in layout order and takes enabled/span from the layout row', () => {
     const registry = createHomeCardRegistry({ warn: () => {} });
     const views = registry.views([

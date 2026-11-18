@@ -5,7 +5,7 @@
  *  · `ctx.invest.provideVenues` —— 公开 K 线 venue(图表 / 自选 / 标的目录)
  *  · `lake 切面` —— 日线历史采集驱动
  *  · `ctx.invest.provideDatasets` —— 指数快照与两市成交额趋势
- *  · `ctx.investHomeCards` —— 首页发现页「成交趋势」卡的宿主元数据(动态注入)
+ *  · `ctx.investHomeCards` —— 首页发现页「成交趋势」「全球机会」两张卡的宿主元数据(动态注入)
  *
  * 本模块**不** value-import 核心,也不被核心 import —— 两侧只共享类型契约。
  * 核心不认识腾讯;缺了这个包,图表里就没有 `TENCENT`,湖里也没有
@@ -169,17 +169,17 @@ export function apply(ctx: HostCtx): void {
     registerVenueEffect(ctx, 'tencent:datasets', () => provideDatasets.call(ctx.invest, tencentDatasets()), log);
   }
 
-  // 首页发现页的「成交趋势」卡：卡片服务由首页提供，比核心晚到也照样接上；
-  // 缺席只少一张卡，不影响 K 线/目录/湖。
+  // 首页发现页的两张卡（成交趋势 / 全球机会）：卡片服务由首页提供，比核心晚到也照样接上；
+  // 缺席只少卡，不影响 K 线/目录/湖。
   if (typeof ctx.inject !== 'function') {
-    log.warn?.('ctx.inject 不可用：成交趋势卡未注册（发现页保留占位）。');
+    log.warn?.('ctx.inject 不可用：首页卡片未注册（发现页保留占位）。');
     return;
   }
   try {
     ctx.inject(['investHomeCards'], (injected) => {
       const cards = homeCardsOf(injected.get('investHomeCards'));
       if (cards === undefined) {
-        log.warn?.('investHomeCards 未就绪：成交趋势卡未注册（发现页保留占位）。');
+        log.warn?.('investHomeCards 未就绪：首页卡片未注册（发现页保留占位）。');
         return;
       }
       try {
@@ -196,6 +196,6 @@ export function apply(ctx: HostCtx): void {
     });
   } catch (error) {
     // 老宿主没有动态注入：卡片停在内置占位，不影响行情。
-    log.warn?.(`investHomeCards 接线失败（成交趋势卡不注册）：${describeError(error)}`);
+    log.warn?.(`investHomeCards 接线失败（首页卡片不注册）：${describeError(error)}`);
   }
 }
