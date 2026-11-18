@@ -1,0 +1,98 @@
+/**
+ * `/onboarding` 的浏览器侧客户端。
+ *
+ * 与 `settings-api.ts` 同一条纪律：请求头里的会话 id 在**调用时**读，响应先做
+ * 形状再证，失败折成一句可读的 Error。这里只做读写，不缓存 —— 状态是别的窗口
+ * 也可能改的全局数据。
+ *
+ * @module dsh-invest/client/onboarding-api
+ */
+
+import {
+  ONBOARDING_GOALS,
+  ONBOARDING_MARKETS,
+  type OnboardingAnswers,
+  type OnboardingStatus,
+} from '../shared/onboarding.ts';
+import { withSessionHeader } from './session.ts';
+import type { FetchLike } from './shell.ts';
+
+/** `GET /onboarding` 的响应。 */
+export interface OnboardingSnapshot {
+  readonly status: OnboardingStatus;
+  readonly answers?: OnboardingAnswers;
+  readonly skill: 'registered' | 'unavailable';
+}
+
+/** 客户端面。 */
+export interface OnboardingApi {
+  read(): Promise<OnboardingSnapshot>;
+  update(input: { status: 'started' | 'dismissed'; answers?: OnboardingAnswers }): Promise<void>;
+}
+
+/** 默认超时；本地路由不应更久。 */
+const DEFAULT_TIMEOUT_MS = 10_000;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** 把响应体收窄成快照；认不出时当 `new`，宁可多弹一次。 */
+function snapshotOf(body: unknown): OnboardingSnapshot {
+  if (!isRecord(body)) return { status: 'new', skill: 'unavailable' };
+  const status = body['status'];
+  const answersRaw = body['answers'];
+  const markets = isRecord(answersRaw) && Array.isArray(answersRaw['markets'])
+    ? answersRaw['markets'].filter((one): one is typeof ONBOARDING_MARKETS[number] =>
+      typeof one === 'string' && (ONBOARDING_MARKETS as readonly string[]).includes(one))
+    : undefined;
+  const goal = isRecord(answersRaw) && typeof answersRaw['goal'] === 'string'
+    && (ONBOARDING_GOALS as readonly string[]).includes(answersRaw['goal'])
+    ? answersRaw['goal'] as typeof ONBOARDING_GOALS[number]
+    : undefined;
+  return {
+    status: status === 'started' || status === 'dismissed' ? status : 'new',
+    ...(markets === undefined || markets.length === 0 || goal === undefined
+      ? {}
+      : { answers: { markets, goal } }),
+    skill: body['skill'] === 'registered' ? 'registered' : 'unavailable',
+  };
+}
+
+/** 取一句可显示的失败原因。 */
+function messageOf(body: unknown, fallback: string): string {
+  if (isRecord(body) && typeof body['message'] === 'string' && body['message'].trim() !== '') return body['message'];
+  return fallback;
+}
+
+/**
+ * 造客户端。
+ * @param options - fetch 注入与超时（测试用）。
+ * @returns 客户端面。
+ */
+export function createOnboardingApi(options: { fetchImpl?: FetchLike; timeoutMs?: number } = {}): OnboardingApi {
+  const doFetch = options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init) as never);
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+
+  return {
+    async read() {
+      const response = await doFetch('/dsh-invest/onboarding', {
+        method: 'GET',
+        headers: withSessionHeader(),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!response.ok) throw new Error(`读取引导状态失败(HTTP ${response.status})`);
+      return snapshotOf(await response.json());
+    },
+
+    async update(input) {
+      const response = await doFetch('/dsh-invest/onboarding', {
+        method: 'PUT',
+        headers: withSessionHeader({ 'content-type': 'application/json' }),
+        body: JSON.stringify(input),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      const body: unknown = await response.json().catch(() => undefined);
+      if (!response.ok) throw new Error(messageOf(body, `保存引导状态失败(HTTP ${response.status})`));
+    },
+  };
+}
