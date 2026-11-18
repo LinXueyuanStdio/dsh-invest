@@ -315,13 +315,14 @@ describe('profile 合并（同一 section 的多个 provider 拼接）', () => {
     };
   }
 
-  function profile(id: string, result: () => Promise<DetailResult<unknown>>, priority?: number) {
+  function profile(id: string, result: () => Promise<DetailResult<unknown>>, priority?: number): DetailProvider {
     return {
       id,
       label: { zh: id, en: id },
       priority: priority ?? 100,
       accepts: () => true,
-      profile: vi.fn(result),
+      // 这些用例故意返回宽形状的文档;合并服务只关心段落,类型窄化在这里没有意义。
+      profile: vi.fn(result) as unknown as DetailProvider['profile'],
     };
   }
 
