@@ -52,8 +52,23 @@ export const DETAIL_PAGE = 'https://www.cninfo.com.cn/new/disclosure/detail';
 /** PDF 附件站。 */
 export const STATIC_BASE = 'https://static.cninfo.com.cn';
 
-/** 同一 section 多个 provider 时的排序;公告目前只有这一家,排在资讯之后。 */
-export const PRIORITY = 60;
+/** 互动易：按代码查公司 `secid`。 */
+export const IRM_LOOKUP_URL = 'https://irm.cninfo.com.cn/newircs/index/queryKeyboardInfo';
+
+/** 互动易：问答列表。 */
+export const IRM_QUERY_URL = 'https://irm.cninfo.com.cn/newircs/company/question';
+
+/** 简况里最多显示几条问答（一屏文档，不是列表页）。 */
+export const IRM_ROWS = 6;
+
+/**
+ * 同一 section 多个 provider 时的排序。
+ *
+ * **排在东财(100)之后**：`profile` 是合并语义，主来源取优先级最高的那个 ——
+ * 如果本包排到 100 之前，个股的「简况」标题会变成「投资者互动」、F10 反而跟在
+ * 后面。公告 section 只有本包一家，不受这个数字影响。
+ */
+export const PRIORITY = 120;
 
 /** 面板每页 20 条。 */
 export const DEFAULT_LIMIT = 20;

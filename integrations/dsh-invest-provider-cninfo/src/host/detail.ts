@@ -17,10 +17,14 @@ import type {
   DetailQuery,
   DetailResult,
   NewsFeed,
+  ProfileDocument,
 } from 'dsh-invest';
 import {
   DEFAULT_LIMIT,
   DETAIL_LABEL,
+  IRM_LOOKUP_URL,
+  IRM_QUERY_URL,
+  IRM_ROWS,
   MAX_LIMIT,
   ORG_MAP_URL,
   PRIORITY,
@@ -34,6 +38,15 @@ import {
   parseAnnouncements,
   parseOrgMap,
 } from './announcements.ts';
+import { irmQuery, parseIrmCompany, parseIrmRows } from './irm.ts';
+
+/** 表单请求头（互动易两步都是表单/空 body 的 POST）。 */
+const FORM_HEADERS = {
+  ...{},
+  'content-type': 'application/x-www-form-urlencoded; charset=UTF-8',
+  accept: 'application/json, text/javascript, */*; q=0.01',
+  'x-requested-with': 'XMLHttpRequest',
+} as const;
 
 /** 请求头：两个端点都要。 */
 const HEADERS = {
@@ -245,6 +258,89 @@ export function cninfoDetailProvider(options: CninfoDetailOptions = {}): DetailP
         data: parsed.feed,
         // 数据点时间：取最新一条的发布时刻；没有条目时退回取数时刻。
         asOf: latest ?? ports.now(),
+      };
+    },
+
+    /**
+     * 简况：投资者互动问答（互动易）。
+     *
+     * 它进 `profile` 而不是新 section：核心对 `profile` 是**合并**语义（多个
+     * provider 的段落拼接），所以东财 F10 与本段能同时出现；而 `news`/`announcements`
+     * 是回退链，塞进去只会挤掉别人。`not-covered`（该公司近期没有问答）会被合并
+     * 跳过，不会留下一段空表。
+     */
+    async profile(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<ProfileDocument>> {
+      const code = stockCodeOf(query.ticker);
+      if (code === undefined || !STOCK_CODE.test(code)) {
+        return {
+          ok: false,
+          code: 'not-covered',
+          message: say(query.locale, `${query.ticker} 不是沪深京个股，互动易不覆盖。`, `${query.ticker} is not a mainland stock; IRM does not cover it.`),
+        };
+      }
+
+      const lookup = await ports.fetchJson(IRM_LOOKUP_URL, {
+        method: 'POST',
+        headers: { ...HEADERS, ...FORM_HEADERS },
+        body: `keyWord=${encodeURIComponent(code)}`,
+      });
+      const lookupFailure = failureOf(lookup.status, query.locale);
+      if (lookupFailure !== undefined) return lookupFailure;
+      const secid = parseIrmCompany(lookup.body);
+      if (secid === undefined) {
+        // 换不到公司 → 这家公司不在互动易（沪市大多数如此）。
+        return {
+          ok: false,
+          code: 'not-covered',
+          message: say(query.locale, `互动易没有 ${code} 的公司记录。`, `IRM has no company record for ${code}.`),
+        };
+      }
+
+      const response = await ports.fetchJson(`${IRM_QUERY_URL}?${irmQuery(code, secid, IRM_ROWS)}`, {
+        method: 'POST',
+        headers: { ...HEADERS, ...FORM_HEADERS },
+        body: '',
+      });
+      const failed = failureOf(response.status, query.locale);
+      if (failed !== undefined) return failed;
+
+      const rows = parseIrmRows(response.body, IRM_ROWS);
+      if (rows === undefined) {
+        return {
+          ok: false,
+          code: 'upstream-error',
+          message: say(query.locale, '互动易响应不认识，接口可能已变。', 'The IRM response is not recognized; the API may have changed.'),
+          retryable: true,
+        };
+      }
+      if (rows.length === 0) {
+        return {
+          ok: false,
+          code: 'not-covered',
+          message: say(query.locale, `${code} 近期没有投资者问答。`, `No recent investor Q&A for ${code}.`),
+        };
+      }
+
+      const latest = rows.find((row) => row.date !== undefined)?.date;
+      return {
+        ok: true,
+        data: {
+          title: say(query.locale, '投资者互动', 'Investor Q&A'),
+          subtitle: `${code} · 巨潮互动易`,
+          sections: [{
+            id: 'irm',
+            title: say(query.locale, '最新问答', 'Latest Q&A'),
+            kind: 'table',
+            columns: [
+              say(query.locale, '日期', 'Date'),
+              say(query.locale, '提问', 'Question'),
+              say(query.locale, '回复', 'Answer'),
+            ],
+            rows: rows.map((row) => [row.date ?? '—', row.question, row.answer ?? '—']),
+            note: say(query.locale, '来自巨潮互动易；未回复的以「—」表示。', 'From CNINFO IRM; unreplied entries show “—”.'),
+          }],
+        },
+        asOf: latest === undefined ? ports.now() : Date.parse(`${latest}T00:00:00+08:00`),
       };
     },
   };

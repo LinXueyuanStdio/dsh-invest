@@ -175,3 +175,65 @@ describe('cninfo announcements', () => {
     expect(spy).not.toHaveBeenCalled();
   });
 });
+
+describe('互动问答（profile）', () => {
+  /** 两步替身：lookup 换 secid，question 出问答行。 */
+  function irmStub(options: { secid?: string | null; rows?: unknown[] | null; status?: number }) {
+    const calls: Array<{ url: string; body?: string }> = [];
+    const fetchJson: DetailFetchJson = async (url, init) => {
+      calls.push({ url, ...(init?.body === undefined ? {} : { body: init.body }) });
+      if (url.includes('queryKeyboardInfo')) {
+        return { status: 200, body: { data: options.secid === null ? [] : [{ secid: options.secid ?? '9900000001' }] } };
+      }
+      if (options.status !== undefined) return { status: options.status, body: null };
+      const rows = options.rows === undefined
+        ? [{ pubDate: Date.parse('2026-11-17T09:00:00+08:00'), mainContent: '<p>请问分红何时到账？</p>', attachedContent: '<p>已到账。</p>' }]
+        : options.rows;
+      return { status: 200, body: { rows } };
+    };
+    return { calls, fetchJson };
+  }
+
+  it('两步各自 POST：先换 secid（keyWord=代码），再带 stockcode/orgId 取问答', async () => {
+    const { calls, fetchJson } = irmStub({});
+    const result = await cninfoDetailProvider().profile!(query({ ticker: '000001' }), ports(fetchJson));
+    expect(result.ok).toBe(true);
+    expect(calls[0]!.url).toContain('queryKeyboardInfo');
+    expect(calls[0]!.body).toContain('keyWord=000001');
+    expect(calls[1]!.url).toContain('stockcode=000001');
+    expect(calls[1]!.url).toContain('orgId=9900000001');
+  });
+
+  it('折成一张表：日期/提问/回复，标题是「投资者互动」', async () => {
+    const { fetchJson } = irmStub({});
+    const result = await cninfoDetailProvider().profile!(query({ ticker: '000001' }), ports(fetchJson));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const doc = result.data as unknown as { title: string; sections: Array<{ kind: string; rows: string[][] }> };
+    expect(doc.title).toBe('投资者互动');
+    expect(doc.sections[0]!.kind).toBe('table');
+    expect(doc.sections[0]!.rows[0]).toEqual(['2026-11-17', '请问分红何时到账？', '已到账。']);
+  });
+
+  it('换不到公司 / 没有问答 → not-covered（合并时会被跳过，不留空段）', async () => {
+    const noCompany = await cninfoDetailProvider().profile!(query({ ticker: '600519' }), ports(irmStub({ secid: null }).fetchJson));
+    expect(noCompany).toMatchObject({ ok: false, code: 'not-covered' });
+    const noRows = await cninfoDetailProvider().profile!(query({ ticker: '000001' }), ports(irmStub({ rows: [] }).fetchJson));
+    expect(noRows).toMatchObject({ ok: false, code: 'not-covered' });
+  });
+
+  it('rows 结构变了 → upstream-error，不当空表', async () => {
+    const { fetchJson } = irmStub({ rows: undefined });
+    const bad: DetailFetchJson = async (url) => (url.includes('queryKeyboardInfo')
+      ? { status: 200, body: { data: [{ secid: '1' }] } }
+      : { status: 200, body: { rows: { oops: true } } });
+    void fetchJson;
+    expect(await cninfoDetailProvider().profile!(query(), ports(bad))).toMatchObject({ ok: false, code: 'upstream-error' });
+  });
+
+  it('429 → rate-limited', async () => {
+    const { fetchJson } = irmStub({ status: 429 });
+    expect(await cninfoDetailProvider().profile!(query(), ports(fetchJson)))
+      .toMatchObject({ ok: false, code: 'rate-limited', retryable: true });
+  });
+});
