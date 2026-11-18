@@ -1,5 +1,5 @@
 /**
- * 东财的 `dataset` 面：发现页三张卡的横截面榜单。
+ * 东财的 `dataset` 面：发现页卡片与行情侧栏的横截面数据。
  *
  * 与 K 线/详情不同，这些数据**没有标的轴也没有周期**，是「某一刻的一张表」——
  * 正好是 `DatasetProvider` 的形状（`(id, params) → JSON`，宿主按 5s 地板轮询，
@@ -27,21 +27,43 @@ import type {
 } from 'dsh-invest';
 import type { HomeCardRegistration } from 'dsh-invest-home';
 import {
+  BREADTH_DATASET,
+  CAPITAL_FLOW_DATASET,
   DATASET_CACHE_TTL_MS,
   DATASET_LIMIT_MAX,
   DATASET_LIMIT_MIN,
   DATASET_MIN_INTERVAL_MS,
+  FLASH_DATASET,
+  HEADLINES_DATASET,
   HOT_SECTORS_DATASET,
   HOT_STOCKS_DATASET,
+  HOTSPOTS_DATASET,
+  HOTSPOT_GROUPS,
   LIMIT_UP_DATASET,
+  MOVERS_DATASET,
+  MOVER_SECTIONS,
+  TRENDS_DATASET,
+  type CapitalFlowPayload,
+  type IndexTrend,
+  type IndexTrendPoint,
   type HotSectorRow,
   type HotSectorsPayload,
+  type HotspotGroup,
+  type HotspotRow,
+  type HotspotsPayload,
   type HotStockRow,
   type HotStocksPayload,
   type LimitUpPayload,
   type LimitUpRow,
+  type MarketBreadth,
+  type MoverRow,
+  type MoverSection,
+  type MoversPayload,
+  type NewsItem,
+  type NewsPayload,
+  type TrendsPayload,
 } from '../shared/datasets.ts';
-import { CATALOG_HOSTS, CATALOG_UT } from '../shared/descriptor.ts';
+import { CATALOG_HOSTS, CATALOG_UT, KLINE_BASE, KLINE_UT } from '../shared/descriptor.ts';
 
 /** 出站 UA。东财对无 UA 的请求会给风控，带上更稳。 */
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36';
@@ -395,6 +417,280 @@ function countOf(data: Record<string, unknown> | undefined, fallback: number): n
   return fallback;
 }
 
+
+/** 涨跌家数端点（`ulist`，与 `clist` 同主机）。 */
+const ULIST_PATH = '/api/qt/ulist.np/get';
+
+/** 概念板块。 */
+const FS_CONCEPT = 'm:90+t:3';
+
+/** 资讯端点（与行情主机不同）。 */
+const NEWS_BASE = 'https://newsapi.eastmoney.com';
+
+/** 各榜单的缺省行数/上限（侧栏与卡片读得完的量级）。 */
+const DEFAULT_MOVERS_LIMIT = 5;
+const MOVERS_LIMIT_MAX = 20;
+const DEFAULT_HOTSPOTS_LIMIT = 5;
+const HOTSPOTS_LIMIT_MAX = 20;
+const DEFAULT_CAPITAL_FLOW_LIMIT = 20;
+const DEFAULT_HEADLINES_LIMIT = 10;
+const HEADLINES_LIMIT_MAX = 20;
+const DEFAULT_FLASH_LIMIT = 30;
+const FLASH_LIMIT_MAX = 100;
+
+/** 参考插件的轮询节奏：涨跌家数/排行 30s，板块热点/资讯 60s。 */
+const MOVERS_MIN_INTERVAL_MS = 30_000;
+const HOTSPOTS_MIN_INTERVAL_MS = 60_000;
+const NEWS_MIN_INTERVAL_MS = 60_000;
+
+/** 非负整数（涨跌家数）。 */
+function nonNegativeInteger(value: unknown): number | undefined {
+  const numeric = numberOf(value);
+  return numeric !== undefined && Number.isInteger(numeric) && numeric >= 0 ? numeric : undefined;
+}
+
+/**
+ * 按主机顺序试 `ulist`；与 `getClist` 同一条退避纪律。
+ * @param port - 出站面。
+ * @param query - 不含 `ut` 的查询串。
+ * @param what - 诊断用的动作名。
+ * @returns 第一份可用的响应体。
+ */
+async function getUlist(
+  port: EgressPort,
+  query: string,
+  what: string,
+): Promise<Record<string, unknown>> {
+  let lastError: FeedError | undefined;
+  for (const host of CATALOG_HOSTS) {
+    try {
+      return await getJson(port, `${host}${ULIST_PATH}?${query}&ut=${CATALOG_UT}`, what);
+    } catch (error) {
+      if (!isMirrorRetryable(error)) throw error;
+      lastError = error instanceof FeedError ? error : new FeedError('upstream-error', `${what}请求失败。`, { transport: true });
+    }
+  }
+  throw lastError ?? new FeedError('upstream-error', `${what}没有可用主机。`);
+}
+
+/**
+ * 读一份文本响应（资讯端点回的是 `var ajaxResult={…}`，不是 JSON 对象）。
+ * @param port - 出站面。
+ * @param url - 完整 URL。
+ * @param what - 诊断用的动作名。
+ * @returns 响应文本。
+ */
+async function getText(port: EgressPort, url: string, what: string): Promise<string> {
+  let response: { readonly status: number; readonly body: unknown };
+  try {
+    response = await port.fetchJson(url, {
+      headers: { 'user-agent': UA, referer: 'https://finance.eastmoney.com/' },
+    });
+  } catch (error) {
+    throw new FeedError(
+      'upstream-error',
+      `${what}请求失败：${error instanceof Error ? error.message : String(error)}`,
+      { transport: true },
+    );
+  }
+  if (response.status === 429) {
+    throw new FeedError('rate-limited', `${what}被上游限速（HTTP 429）。`, { status: response.status });
+  }
+  if (response.status < 200 || response.status >= 300) {
+    throw new FeedError('upstream-error', `${what}返回 HTTP ${response.status}。`, { status: response.status });
+  }
+  if (typeof response.body !== 'string') {
+    throw new FeedError('upstream-error', `${what}返回的不是文本。`);
+  }
+  return response.body;
+}
+
+/**
+ * 解 `var ajaxResult={…}`。
+ *
+ * 截取第一个 `{` 到最后一个 `}`：前端还会在末尾追加分号；按 JSON.parse 整段会红。
+ * @param text - 上游文本。
+ * @param what - 诊断用的动作名。
+ * @returns 根对象。
+ */
+function parseAjaxResult(text: string, what: string): Record<string, unknown> {
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start < 0 || end <= start) {
+    throw new FeedError('upstream-error', `${what}响应里没有 JSON 对象，接口可能已变。`);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text.slice(start, end + 1));
+  } catch {
+    throw new FeedError('upstream-error', `${what}响应不是合法 JSON，接口可能已变。`);
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new FeedError('upstream-error', `${what}响应不是 JSON 对象。`);
+  }
+  return parsed as Record<string, unknown>;
+}
+
+/** 把 `ulist` 的 `diff` 映射成涨跌家数；两个指数缺一个就报结构错误。 */
+function parseBreadth(body: Record<string, unknown>): MarketBreadth {
+  const expected = new Set(['000001', '399001']);
+  const seen = new Set<string>();
+  let rising = 0;
+  let falling = 0;
+  let flat = 0;
+  for (const row of rankRowsOf(dataOf(body, '东财涨跌家数'), 'diff', '东财涨跌家数')) {
+    const code = textOf(row['f12']);
+    if (code === undefined || !expected.has(code) || seen.has(code)) continue;
+    const rowRising = nonNegativeInteger(row['f104']);
+    const rowFalling = nonNegativeInteger(row['f105']);
+    const rowFlat = nonNegativeInteger(row['f106']);
+    if (rowRising === undefined || rowFalling === undefined || rowFlat === undefined) continue;
+    seen.add(code);
+    rising += rowRising;
+    falling += rowFalling;
+    flat += rowFlat;
+  }
+  if (seen.size !== expected.size) {
+    throw new FeedError('upstream-error', '东财涨跌家数缺少沪深指数的行，接口可能已变。');
+  }
+  return { rising, falling, flat };
+}
+
+/** 把 `clist` 的行映射成个股排行；名称/价格/涨跌幅必需，净流入可缺。 */
+function parseMoverRows(body: Record<string, unknown>, what: string): MoverRow[] {
+  const rows: MoverRow[] = [];
+  for (const row of rankRowsOf(dataOf(body, what), 'diff', what)) {
+    const ticker = tickerOf(row['f12']);
+    const name = textOf(row['f14']);
+    const price = numberOf(row['f2']);
+    const changePct = numberOf(row['f3']);
+    if (ticker === undefined || name === undefined) continue;
+    if (price === undefined || changePct === undefined) continue;
+    const netInflow = numberOf(row['f62']);
+    rows.push({
+      ticker,
+      name,
+      price,
+      changePct,
+      ...(netInflow === undefined ? {} : { netInflow }),
+    });
+  }
+  return rows;
+}
+
+/** 个股排行的查询串。 */
+function moverQuery(sort: string, order: 'asc' | 'desc', limit: number): string {
+  return `pn=1&pz=${limit}&po=${order === 'desc' ? 1 : 0}&np=1&fltt=2&invt=2&fid=${sort}`
+    + `&fs=${FS_A_SHARES}&fields=f2,f3,f12,f14,f62`;
+}
+
+/** 板块热点的查询串。 */
+function hotspotQuery(fs: string, limit: number): string {
+  // `+` 在 query 里是空格；`%2B` 才是板块过滤器要的字面加号（参考插件也走
+  // `searchParams.set`，同样会编码）。
+  return `pn=1&pz=${limit}&po=1&np=1&fltt=2&invt=2&fid=f3`
+    + `&fs=${encodeURIComponent(fs)}&fields=f3,f12,f14`;
+}
+
+/** 把 `clist` 的板块行映射成热点；代码/名称/涨跌幅必需。 */
+function parseHotspotRows(body: Record<string, unknown>, what: string): HotspotRow[] {
+  const rows: HotspotRow[] = [];
+  for (const row of rankRowsOf(dataOf(body, what), 'diff', what)) {
+    const code = textOf(row['f12']);
+    const name = textOf(row['f14']);
+    const changePct = numberOf(row['f3']);
+    if (code === undefined || name === undefined || changePct === undefined) continue;
+    rows.push({ code, name, changePct });
+  }
+  return rows;
+}
+
+/** 资讯 URL：`column` 101 是要闻，102 是 7×24。 */
+function newsUrl(column: 101 | 102, limit: number): string {
+  return `${NEWS_BASE}/kuaixun/v1/getlist_${column}_ajaxResult_${limit}_1_.html`;
+}
+
+/** 把 `LivesList` 映射成资讯条目；缺 id/title/time 的行跳过。 */
+function parseNews(body: Record<string, unknown>, limit: number, what: string): NewsPayload {
+  const list = body['LivesList'];
+  if (!Array.isArray(list)) {
+    throw new FeedError('upstream-error', `${what}缺少 LivesList，接口可能已变。`);
+  }
+  const items: NewsItem[] = [];
+  for (const raw of list) {
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) continue;
+    const row = raw as Record<string, unknown>;
+    const id = textOf(row['id']) ?? textOf(row['newsid']);
+    const title = textOf(row['title']);
+    const time = textOf(row['showtime']);
+    if (id === undefined || title === undefined || time === undefined) continue;
+    const summary = textOf(row['digest']) ?? textOf(row['simdigest']) ?? '';
+    const url = textOf(row['url_unique']);
+    items.push({
+      id,
+      title,
+      time,
+      summary,
+      ...(url !== undefined && /^https?:\/\//.test(url) ? { url } : {}),
+    });
+    if (items.length >= limit) break;
+  }
+  return { items };
+}
+
+
+/** 4 个 A 股指数的东财 secid。 */
+const INDEX_SECIDS = [
+  { id: 'sse', secid: '1.000001' },
+  { id: 'szse', secid: '0.399001' },
+  { id: 'chinext', secid: '0.399006' },
+  { id: 'star50', secid: '1.000680' },
+] as const;
+
+/** 分时的轮询节奏；与参考插件的 trends 一致。 */
+const TRENDS_MIN_INTERVAL_MS = 30_000;
+
+/** 分时 URL。 */
+function trendsUrl(secid: string): string {
+  return `${KLINE_BASE}/api/qt/stock/trends2/get?secid=${secid}`
+    + '&fields1=f1,f2,f3,f4,f5,f6,f7,f8,f9,f10,f11,f12,f13'
+    + '&fields2=f51,f52,f53,f54,f55,f56,f57,f58&ndays=1&iscr=0'
+    + `&ut=${KLINE_UT}`;
+}
+
+/**
+ * 解析一个指数的分时。
+ *
+ * 列序是 `time, open, close, high, low, volume, amount, average`；第 3 列才是
+ * 最新价，第 8 列是均价。**不要**用 `amount/volume` 自己算均价：指数的成交量额
+ * 是成分股汇总，算出来不是图上的那条黄线（参考插件同样直接用 `f58`）。
+ * @param body - `trends2` 响应。
+ * @param id - 指数 id。
+ * @returns 分时；`preClose` 或 `trends` 缺失/全坏时 undefined。
+ */
+function parseTrends(body: Record<string, unknown>, id: string): IndexTrend | undefined {
+  const data = dataOf(body, `东财${id}分时`);
+  if (data === undefined) return undefined;
+  const previousClose = numberOf(data['preClose']);
+  if (previousClose === undefined || previousClose <= 0) return undefined;
+  const raw = data['trends'];
+  if (!Array.isArray(raw)) return undefined;
+  const points: IndexTrendPoint[] = [];
+  for (const row of raw) {
+    if (typeof row !== 'string') continue;
+    const fields = row.split(',');
+    const time = textOf(fields[0]);
+    const price = numberOf(fields[2]);
+    const averagePrice = numberOf(fields[7]);
+    if (time === undefined || price === undefined || averagePrice === undefined) continue;
+    if (price <= 0 || averagePrice <= 0) continue;
+    points.push({ time, price, averagePrice });
+  }
+  if (points.length === 0) return undefined;
+  return { id, previousClose, points };
+}
+
+
 /** 三个 provider 的共同声明。 */
 function baseOf(
   id: string,
@@ -418,11 +714,12 @@ export interface DatasetOptions {
 }
 
 /**
- * 东财的三个榜单 dataset。
+ * 东财的横截面 dataset：首页三张榜 + 行情侧栏/9 工具用的涨跌家数、个股排行、
+ * 板块热点、主力资金与资讯。
  *
- * 载荷形状见 `shared/datasets.ts`：卡片只认那三种形状，核心不认识字段。
+ * 载荷形状见 `shared/datasets.ts`：卡片只认那几种形状，核心不认识字段。
  * @param options - 时钟（测试注入）。
- * @returns 三个 read-only provider（注册顺序无含义）。
+ * @returns 九个 read-only provider（注册顺序无含义）。
  */
 export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonly DatasetProvider[] {
   const now = options.now ?? Date.now;
@@ -479,15 +776,221 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     },
   };
 
-  return [hotStocks, hotSectors, limitUp];
+
+  const breadth: DatasetProvider = {
+    ...baseOf(
+      BREADTH_DATASET,
+      { zh: '涨跌家数', en: 'Market breadth' },
+      { zh: '沪深两市上涨/下跌/平盘家数', en: 'Rising / falling / flat counts across Shanghai and Shenzhen' },
+    ),
+    minIntervalMs: MOVERS_MIN_INTERVAL_MS,
+    cacheTtlMs: MOVERS_MIN_INTERVAL_MS,
+    async read(ctx) {
+      const query = 'fltt=2&invt=2&secids=1.000001,0.399001&fields=f12,f104,f105,f106';
+      const body = await getUlist(ctx.port, query, '东财涨跌家数');
+      return parseBreadth(body);
+    },
+  };
+
+  const movers: DatasetProvider = {
+    ...baseOf(
+      MOVERS_DATASET,
+      { zh: '个股排行', en: 'Stock movers' },
+      { zh: '涨幅/跌幅/净流入/净流出四张榜', en: 'Gainers, losers, net inflow and net outflow' },
+    ),
+    minIntervalMs: MOVERS_MIN_INTERVAL_MS,
+    cacheTtlMs: MOVERS_MIN_INTERVAL_MS,
+    params: { limit: { type: 'number', description: `1–${MOVERS_LIMIT_MAX}，缺省 ${DEFAULT_MOVERS_LIMIT}` } },
+    async read(ctx) {
+      const limit = Math.min(MOVERS_LIMIT_MAX, limitOf(ctx.params, DEFAULT_MOVERS_LIMIT));
+      const specs = [
+        { id: 'gainers', sort: 'f3', order: 'desc' },
+        { id: 'losers', sort: 'f3', order: 'asc' },
+        { id: 'netInflow', sort: 'f62', order: 'desc' },
+        { id: 'netOutflow', sort: 'f62', order: 'asc' },
+      ] as const satisfies readonly { readonly id: MoverSection; readonly sort: string; readonly order: 'asc' | 'desc' }[];
+      const settled = await Promise.allSettled(specs.map(async (spec) => ({
+        id: spec.id,
+        rows: parseMoverRows(
+          await getClist(ctx.port, moverQuery(spec.sort, spec.order, limit), `东财${spec.id}`),
+          `东财${spec.id}`,
+        ),
+      })));
+      const lists: Record<MoverSection, MoverRow[]> = {
+        gainers: [], losers: [], netInflow: [], netOutflow: [],
+      };
+      const unavailable: MoverSection[] = [];
+      for (const [index, result] of settled.entries()) {
+        const spec = specs[index]!;
+        if (result.status === 'fulfilled') {
+          lists[spec.id] = result.value.rows;
+        } else {
+          unavailable.push(spec.id);
+        }
+      }
+      if (unavailable.length === specs.length) {
+        const first = settled.find((one) => one.status === 'rejected');
+        throw first?.status === 'rejected'
+          ? first.reason
+          : new FeedError('upstream-error', '东财个股排行全部失败。');
+      }
+      return { ...lists, unavailable } satisfies MoversPayload;
+    },
+  };
+
+  const hotspots: DatasetProvider = {
+    ...baseOf(
+      HOTSPOTS_DATASET,
+      { zh: '板块热点', en: 'Sector hotspots' },
+      { zh: '行业/概念板块涨幅榜', en: 'Top industry and concept sectors by change' },
+    ),
+    minIntervalMs: HOTSPOTS_MIN_INTERVAL_MS,
+    cacheTtlMs: HOTSPOTS_MIN_INTERVAL_MS,
+    params: { limit: { type: 'number', description: `1–${HOTSPOTS_LIMIT_MAX}，缺省 ${DEFAULT_HOTSPOTS_LIMIT}` } },
+    async read(ctx) {
+      const limit = Math.min(HOTSPOTS_LIMIT_MAX, limitOf(ctx.params, DEFAULT_HOTSPOTS_LIMIT));
+      const specs = [
+        { id: 'industry', fs: FS_INDUSTRY },
+        { id: 'concept', fs: FS_CONCEPT },
+      ] as const satisfies readonly { readonly id: HotspotGroup; readonly fs: string }[];
+      const settled = await Promise.allSettled(specs.map(async (spec) => ({
+        id: spec.id,
+        rows: parseHotspotRows(
+          await getClist(ctx.port, hotspotQuery(spec.fs, limit), `东财${spec.id}板块`),
+          `东财${spec.id}板块`,
+        ),
+      })));
+      const groups: Record<HotspotGroup, HotspotRow[]> = { industry: [], concept: [] };
+      const unavailable: HotspotGroup[] = [];
+      for (const [index, result] of settled.entries()) {
+        const spec = specs[index]!;
+        if (result.status === 'fulfilled') {
+          groups[spec.id] = result.value.rows;
+        } else {
+          unavailable.push(spec.id);
+        }
+      }
+      if (unavailable.length === specs.length) {
+        const first = settled.find((one) => one.status === 'rejected');
+        throw first?.status === 'rejected'
+          ? first.reason
+          : new FeedError('upstream-error', '东财板块热点全部失败。');
+      }
+      return { ...groups, unavailable } satisfies HotspotsPayload;
+    },
+  };
+
+  const capitalFlow: DatasetProvider = {
+    ...baseOf(
+      CAPITAL_FLOW_DATASET,
+      { zh: '暗盘资金', en: 'Capital flow' },
+      { zh: '主力净流入/净流出榜', en: 'Main-fund net inflow and outflow' },
+    ),
+    minIntervalMs: MOVERS_MIN_INTERVAL_MS,
+    cacheTtlMs: MOVERS_MIN_INTERVAL_MS,
+    params: { limit: { type: 'number', description: `1–${DATASET_LIMIT_MAX}，缺省 ${DEFAULT_CAPITAL_FLOW_LIMIT}` } },
+    async read(ctx) {
+      const limit = Math.min(DATASET_LIMIT_MAX, limitOf(ctx.params, DEFAULT_CAPITAL_FLOW_LIMIT));
+      const specs = [
+        { id: 'inflow', order: 'desc' },
+        { id: 'outflow', order: 'asc' },
+      ] as const satisfies readonly { readonly id: 'inflow' | 'outflow'; readonly order: 'asc' | 'desc' }[];
+      const settled = await Promise.allSettled(specs.map(async (spec) => ({
+        id: spec.id,
+        rows: parseMoverRows(
+          await getClist(ctx.port, moverQuery('f62', spec.order, limit), `东财主力${spec.id}`),
+          `东财主力${spec.id}`,
+        ),
+      })));
+      const lists: Record<'inflow' | 'outflow', MoverRow[]> = { inflow: [], outflow: [] };
+      const unavailable: ('inflow' | 'outflow')[] = [];
+      for (const [index, result] of settled.entries()) {
+        const spec = specs[index]!;
+        if (result.status === 'fulfilled') {
+          lists[spec.id] = result.value.rows;
+        } else {
+          unavailable.push(spec.id);
+        }
+      }
+      if (unavailable.length === specs.length) {
+        const first = settled.find((one) => one.status === 'rejected');
+        throw first?.status === 'rejected'
+          ? first.reason
+          : new FeedError('upstream-error', '东财主力资金榜全部失败。');
+      }
+      return { ...lists, unavailable } satisfies CapitalFlowPayload;
+    },
+  };
+
+  const newsOf = (id: string, column: 101 | 102, fallbackLimit: number, max: number, title: { zh: string; en: string }, description: { zh: string; en: string }): DatasetProvider => ({
+    ...baseOf(id, title, description),
+    minIntervalMs: NEWS_MIN_INTERVAL_MS,
+    cacheTtlMs: NEWS_MIN_INTERVAL_MS,
+    params: { limit: { type: 'number', description: `1–${max}，缺省 ${fallbackLimit}` } },
+    async read(ctx) {
+      const limit = Math.min(max, limitOf(ctx.params, fallbackLimit));
+      const what = column === 101 ? '东财要闻' : '东财快讯';
+      const text = await getText(ctx.port, newsUrl(column, limit), what);
+      const body = parseAjaxResult(text, what);
+      return parseNews(body, limit, what);
+    },
+  });
+
+  const headlines = newsOf(
+    HEADLINES_DATASET, 101, DEFAULT_HEADLINES_LIMIT, HEADLINES_LIMIT_MAX,
+    { zh: '要闻头条', en: 'Top headlines' },
+    { zh: '精选财经要闻标题与摘要（东财）', en: 'Curated finance headlines and summaries (Eastmoney)' },
+  );
+
+  const flash = newsOf(
+    FLASH_DATASET, 102, DEFAULT_FLASH_LIMIT, FLASH_LIMIT_MAX,
+    { zh: '7×24 快讯', en: 'Live news wire' },
+    { zh: '7×24 实时快讯（东财）', en: '7×24 live news wire (Eastmoney)' },
+  );
+
+
+  const trends: DatasetProvider = {
+    ...baseOf(
+      TRENDS_DATASET,
+      { zh: '指数分时', en: 'Index intraday' },
+      { zh: '上证/深成/创业板/科创综指的分时与均价', en: 'Intraday price and average for SSE, SZSE, ChiNext and STAR indices' },
+    ),
+    minIntervalMs: TRENDS_MIN_INTERVAL_MS,
+    cacheTtlMs: TRENDS_MIN_INTERVAL_MS,
+    async read(ctx) {
+      const settled = await Promise.allSettled(INDEX_SECIDS.map(async (index) => ({
+        id: index.id,
+        trend: parseTrends(await getJson(ctx.port, trendsUrl(index.secid), `东财${index.id}分时`), index.id),
+      })));
+      const series: IndexTrend[] = [];
+      const unavailable: string[] = [];
+      for (const [index, result] of settled.entries()) {
+        const spec = INDEX_SECIDS[index]!;
+        if (result.status === 'fulfilled' && result.value.trend !== undefined) {
+          series.push(result.value.trend);
+        } else {
+          unavailable.push(spec.id);
+        }
+      }
+      if (series.length === 0) {
+        const first = settled.find((one) => one.status === 'rejected');
+        throw first?.status === 'rejected'
+          ? first.reason
+          : new FeedError('upstream-error', '东财指数分时全部失败。');
+      }
+      return { series, unavailable } satisfies TrendsPayload;
+    },
+  };
+
+  return [hotStocks, hotSectors, limitUp, breadth, movers, hotspots, capitalFlow, headlines, flash, trends];
 }
 
 /**
- * 三张卡片的宿主元数据。
+ * 首页卡片的宿主元数据。
  *
  * 名字/说明/跨度与首页 seed（`dsh-invest-home` 的期望目录）一致：注册只补 seed 没有
  * 的东西（`target`），不一致会让默认布局里的卡与注册后的卡看起来是两张。
- * @returns 三个 `HomeCardRegistration`。
+ * @returns 四张卡的 `HomeCardRegistration`。
  */
 export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
   return [
@@ -513,6 +1016,14 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       description: { zh: '涨停池与连板梯队', en: 'Limit-up pool and streak ladder' },
       defaultSpan: 1,
       dataset: { id: LIMIT_UP_DATASET },
+      target: { kind: 'detail' },
+    },
+    {
+      id: CAPITAL_FLOW_DATASET,
+      name: { zh: '暗盘资金', en: 'Capital flow' },
+      description: { zh: '主力资金流向与净流入', en: 'Main-fund flows and net inflows' },
+      defaultSpan: 2,
+      dataset: { id: CAPITAL_FLOW_DATASET, params: { limit: DEFAULT_CAPITAL_FLOW_LIMIT } },
       target: { kind: 'detail' },
     },
   ];

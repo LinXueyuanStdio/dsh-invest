@@ -68,7 +68,7 @@ function start(services: Record<string, unknown> = {}) {
 }
 
 describe('apply', () => {
-  it('用两个动态注入注册行情、榜单与三张卡片', () => {
+  it('用两个动态注入注册行情、九个榜单与四张卡片', () => {
     const host = start();
     expect(host.injections.map((one) => one.deps)).toEqual([['invest'], ['investHomeCards']]);
 
@@ -89,9 +89,13 @@ describe('apply', () => {
 
     expect(host.datasets.map((one) => one.id)).toEqual([
       'eastmoney:hot-stocks', 'eastmoney:hot-sectors', 'eastmoney:limit-up',
+      'eastmoney:breadth', 'eastmoney:movers', 'eastmoney:hotspots',
+      'eastmoney:capital-flow', 'eastmoney:headlines', 'eastmoney:flash',
+      'eastmoney:trends',
     ]);
     expect(host.cards.map((one) => one.id)).toEqual([
       'eastmoney:hot-stocks', 'eastmoney:hot-sectors', 'eastmoney:limit-up',
+      'eastmoney:capital-flow',
     ]);
   });
 
