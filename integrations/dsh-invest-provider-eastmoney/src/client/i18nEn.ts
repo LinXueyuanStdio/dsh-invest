@@ -71,6 +71,7 @@ export const DICT_EN = {
   'dc.dataHint': 'Macro and market data',
   'dc.news': 'News',
   'dc.newsHint': 'Headlines and 7×24 flashes',
+  'dc.note': 'Opens the market page; announcements/research live in instrument details',
 
   'detail.stocks': 'All hot stocks',
   'detail.sectors': 'All hot sectors',

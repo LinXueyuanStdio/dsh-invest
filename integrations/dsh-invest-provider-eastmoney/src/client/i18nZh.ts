@@ -70,6 +70,7 @@ export const DICT_ZH = {
   'dc.dataHint': '宏观与市场数据',
   'dc.news': '资讯',
   'dc.newsHint': '要闻与 7×24 快讯',
+  'dc.note': '入口打开行情页；公告/研报在标的详情查看',
 
   'detail.stocks': '全部热门股票',
   'detail.sectors': '全部热门板块',

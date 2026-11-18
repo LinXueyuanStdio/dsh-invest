@@ -570,6 +570,13 @@ export const EASTMONEY_CSS = `
   color: var(--eastmoney-muted);
 }
 
+.dsh-invest-eastmoney-dc-note {
+  margin: 0;
+  color: var(--eastmoney-muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
 @container (max-width: 240px) {
   .dsh-invest-eastmoney-dc-hint {
     display: none;
