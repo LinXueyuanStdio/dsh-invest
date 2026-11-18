@@ -165,9 +165,8 @@ function instrumentDetailOf(invest: unknown): InstrumentDetailFace | undefined {
   return detail as unknown as InstrumentDetailFace;
 }
 
-/** 发现面拿到的三个打开动作(都是失败开放:没有对应服务时返回 false)。 */
+/** 发现面拿到的两个外部打开动作(都是失败开放:没有对应服务时返回 false)。 */
 interface DiscoverOpeners {
-  openCardDetail(cardId: string): boolean;
   openInstrument(instrumentId: string, template?: string): boolean;
   openPage(pageId: string): boolean;
 }
@@ -175,16 +174,17 @@ interface DiscoverOpeners {
 /**
  * 用核心的详情/导航服务造打开动作。
  *
- * `openCardDetail` 的详情栈归发现面自己(Task 18);这里明确返回 false,绝不把卡片
- * id(`<plugin>:<local>`)猜成标的 id 打开 —— 两者同形但语义不同。
+ * 卡片详情栈**不在**这里:它归发现面外壳(`discover/shell.tsx`),因为栈要进 React
+ * 状态并复用发现面的 DOM(焦点/滚动)。这里只造两条离开首页的动作;`openCardDetail`
+ * 的 target 回退由外壳用同一对 `openInstrument` / `openPage` 完成,绝不把卡片 id
+ * (`<plugin>:<local>`)猜成标的 id 打开 —— 两者同形但语义不同。
  * @param invest - `ctx.invest` 原始值。
- * @returns 三个打开动作。
+ * @returns 两个打开动作。
  */
 function makeDiscoverOpeners(invest: unknown): DiscoverOpeners {
   const detail = instrumentDetailOf(invest);
   const nav = navFaceOf(invest)?.nav;
   return {
-    openCardDetail: () => false,
     openInstrument(instrumentId, template) {
       if (detail === undefined || typeof instrumentId !== 'string' || instrumentId === '') return false;
       try {
@@ -226,7 +226,6 @@ function makeDiscoverTabPage(deps: {
       ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
       ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
       data: deps.data,
-      openCardDetail: deps.openers.openCardDetail,
       openInstrument: deps.openers.openInstrument,
       openPage: deps.openers.openPage,
     });

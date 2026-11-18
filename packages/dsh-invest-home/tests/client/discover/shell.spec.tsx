@@ -105,7 +105,6 @@ function baseProps(data: InvestDataApi, slots?: SlotsLike): DiscoverShellProps {
     active: true,
     ...(slots === undefined ? {} : { slots }),
     data,
-    openCardDetail: () => false,
     openInstrument: () => false,
     openPage: () => false,
   };
@@ -255,7 +254,6 @@ describe('DiscoverShell:发现面选择', () => {
     };
     const openInstrument = vi.fn(() => true);
     const openPage = vi.fn(() => true);
-    const openCardDetail = vi.fn(() => false);
     mounted = mount(createElement(DiscoverShell, {
       ...baseProps(data.api),
       locale: 'en',
@@ -266,7 +264,6 @@ describe('DiscoverShell:发现面选择', () => {
       }),
       openInstrument,
       openPage,
-      openCardDetail,
     }));
 
     expect(seen?.active).toBe(true);
@@ -278,8 +275,8 @@ describe('DiscoverShell:发现面选择', () => {
     expect(openInstrument).toHaveBeenCalledWith('eastmoney:600519', 'stock');
     seen?.openPage('data-center');
     expect(openPage).toHaveBeenCalledWith('data-center');
+    // 详情栈归外壳:没有详情组件、没有 target、也没有布局快照时返回 false。
     expect(seen?.openCardDetail('eastmoney:hot-stocks')).toBe(false);
-    expect(openCardDetail).toHaveBeenCalledWith('eastmoney:hot-stocks');
   });
 });
 

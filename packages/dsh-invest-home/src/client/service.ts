@@ -31,6 +31,13 @@ export type { HomeSurface, HomeTab } from './slots.ts';
  * `ctx.investHome` 的完整服务面。仍然全部是 `export type` —— 本文件禁止值导出。
  */
 export type { CardFrameProps } from './discover/card-frame.ts';
+/**
+ * 卡片详情组件的契约。
+ *
+ * Task 20 的东财详情按它实现并注册到 `dsh-invest-home.card-details`(id = 卡 id);
+ * 与 `HomeCardProps` 一样,下游只 `import type`,不 value-import 本包。
+ */
+export type { HomeCardDetailProps } from './discover/detail-stack.tsx';
 export type { DiscoverShellProps, DiscoverSurfaceProps } from './discover/shell.tsx';
 export type { HomeLayoutController, HomeLayoutState } from './discover/use-layout.ts';
 /**

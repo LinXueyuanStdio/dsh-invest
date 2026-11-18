@@ -1,12 +1,16 @@
 /**
- * 发现面外壳:选出一个发现面、兜住它、把布局与打开动作交给它。
+ * 发现面外壳:选出一个发现面、兜住它、把布局与打开动作交给它,并管着详情栈。
  *
- * 三层责任,刻意不混:
+ * 四层责任,刻意不混:
  *
  *  1. **席位选择** —— 读 `dsh-invest-home.discover` 账本,priority 最低的一条生效。
  *  2. **布局控制面** —— 快照由 {@link useHomeLayout} 内部订阅,不经过 prop;默认面
  *     拿到 `config`,替换面也可以自己用 `data` 订阅自己要的数据。
- *  3. **逃生口** —— `?dsh-invest-home=default` 与本地 `SurfaceBoundary` 都只改本地
+ *  3. **详情栈** —— 卡片 id 的 push/pop;详情组件按 id 从
+ *     `dsh-invest-home.card-details` 取(priority 最低),没有组件时按卡片的
+ *     `target` 回退到标的详情/一级页。栈归外壳而不是发现面:替换面也调同一个
+ *     `openCardDetail`,行为不该随版式换。
+ *  4. **逃生口** —— `?dsh-invest-home=default` 与本地 `SurfaceBoundary` 都只改本地
  *     选择,不写盘。
  *
  * ## 默认面怎么认
@@ -16,25 +20,38 @@
  * ({@link DEFAULT_DISCOVER_SURFACE_PRIORITY}),priority 更低的条目一律是替换面
  * (可以带 id 也可以不带)。`?default` 与错误回退都按这个优先级找回默认面。
  *
+ * ## 详情打开时发现面仍在,但 `active: false`
+ *
+ * 发现面不卸载(标题按钮、拖拽状态都留着,pop 后焦点才能回到原处),但会收到
+ * `active: false` —— 卡片据此释放自己的 dataset 订阅。滚动位置在 push 前记录、
+ * pop 后在 `useLayoutEffect` 里写回;焦点回到打开它的卡片标题。同一时间外壳为
+ * 栈顶详情保持一份 `useCardData` demand,所以详情拿到的是同一份数据视图。
+ *
  * @module dsh-invest-home/client/discover/shell
  */
 
 import {
   Component,
   createElement,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   type ComponentType,
   type ReactElement,
   type ReactNode,
 } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
-import type { HomeCardProps } from '../../shared/cards.ts';
+import type { HomeCardData, HomeCardProps, HomeCardView } from '../../shared/cards.ts';
 import type { HomeLayoutPatch, HomeLayoutSnapshot } from '../../host/registry.ts';
-import { HOME_CARDS_SLOT, HOME_DISCOVER_SLOT } from '../constants.ts';
+import { HOME_CARDS_SLOT, HOME_CARD_DETAILS_SLOT, HOME_DISCOVER_SLOT } from '../constants.ts';
 import { asRecord } from '../services.ts';
 import { readComponents, readSurface, useSlotEntries, type HomeSurface } from '../slots.ts';
 import type { SlotsLike } from '../types.ts';
+import { DetailStack, type HomeCardDetailProps } from './detail-stack.tsx';
+import { useCardData } from './use-card-data.ts';
 import { useHomeLayout, type HomeLayoutState } from './use-layout.ts';
 
 /**
@@ -53,7 +70,10 @@ export const DEFAULT_DISCOVER_SURFACE_PRIORITY = 1000;
  * 什么,不收这两项 —— 即使它没有 id 也一样。
  */
 export interface DiscoverSurfaceProps {
-  /** 发现 tab 是不是当前 tab;不活跃时发现面必须停掉自己的订阅/动画。 */
+  /**
+   * 内容区是否活跃:发现 tab 不是当前 tab、或详情栈开着时为 false。为假时发现面
+   * 必须停掉自己的订阅/动画(详情的数据 demand 由外壳自己保持)。
+   */
   readonly active: boolean;
   /** 宿主语言;本地化日期/数字时用,不要读 `navigator`。 */
   readonly locale?: string;
@@ -61,7 +81,10 @@ export interface DiscoverSurfaceProps {
   readonly workspace?: string;
   /** 浏览器数据面(只有 WS 推送,没有一次性读取)。 */
   readonly data: InvestDataApi;
-  /** push 卡片详情;没有详情栈/详情组件时返回 false(Task 18 接真栈)。 */
+  /**
+   * push 卡片详情。有详情组件时进栈;没有时按 `target` 回退到标的详情/一级页;
+   * 两者都没有时返回 false(调用方据此不把标题画成按钮)。
+   */
   openCardDetail(cardId: string): boolean;
   /** 打开标的详情;没有标的详情服务时返回 false。 */
   openInstrument(instrumentId: string, template?: string): boolean;
@@ -77,8 +100,8 @@ export interface DiscoverSurfaceProps {
   readonly onResetLayout?: (baseRevision?: number) => Promise<HomeLayoutSnapshot>;
 }
 
-/** 发现面外壳的 props(快照由内部 hook 取,不从外部注入)。 */
-export interface DiscoverShellProps extends Omit<DiscoverSurfaceProps, 'config' | 'components'> {
+/** 发现面外壳的 props(快照由内部 hook 取,详情栈也归外壳,都不从外部注入)。 */
+export interface DiscoverShellProps extends Omit<DiscoverSurfaceProps, 'config' | 'components' | 'openCardDetail'> {
   /** 席位面;缺席时只剩默认占位。 */
   readonly slots?: SlotsLike;
 }
@@ -180,10 +203,50 @@ function placeholderOf(layout: HomeLayoutState): ReactElement {
     }, layoutStatusText(layout)));
 }
 
+/** 首页的滚动容器(HomePage 的根节点);详情栈只记录/恢复它的位置。 */
+const HOME_ROOT_SELECTOR = '.dsh-invest-home-root';
+
+/**
+ * 找滚动容器。
+ *
+ * 优先取外壳自己的祖先:同一套工作台可能同时挂在两个席位(右栏 tab 与左栏面板),
+ * 全局查第一个会把滚动写到另一个席位的根上。没有祖先时(测试/精简宿主)退回文档里
+ * 的那个,失败开放。
+ * @param node - 外壳的 DOM 节点。
+ * @returns 滚动容器;找不到时 null(调用方据此跳过)。
+ */
+function scrollRootOf(node: HTMLElement | null): HTMLElement | null {
+  const ancestor = node?.closest(HOME_ROOT_SELECTOR);
+  if (ancestor instanceof HTMLElement) return ancestor;
+  if (typeof document === 'undefined') return null;
+  const found = document.querySelector(HOME_ROOT_SELECTOR);
+  return found instanceof HTMLElement ? found : null;
+}
+
+/**
+ * 打开详情的那个控件:卡片标题(没有标题时退回卡片本身)。
+ *
+ * 不按 `options.id` 查账本 —— 账本里没有 DOM;按容器给卡槽写的 `data-card-id`
+ * 找,与卡片外框的结构约定一致。焦点只可能还给还挂在页面上的元素。
+ * @param root - 发现面的 DOM 根。
+ * @param cardId - 卡 id。
+ * @returns 可聚焦元素;找不到时 null。
+ */
+function openerOf(root: ParentNode | null, cardId: string): HTMLElement | null {
+  if (root === null) return null;
+  for (const node of root.querySelectorAll('[data-card-id]')) {
+    if (node.getAttribute('data-card-id') !== cardId) continue;
+    const title = node.querySelector('.dsh-invest-home-card-title');
+    if (title instanceof HTMLElement) return title;
+    if (node instanceof HTMLElement) return node;
+  }
+  return null;
+}
+
 /**
  * 发现面外壳。
  * @param props - 席位面、环境与打开动作。
- * @returns 选中的发现面,或可回退的默认占位。
+ * @returns 选中的发现面(详情打开时换成栈顶),或可回退的默认占位。
  */
 export function DiscoverShell(props: DiscoverShellProps): ReactElement {
   const { data, slots } = props;
@@ -193,6 +256,7 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
 
   const discoverEntries = useSlotEntries(slots, HOME_DISCOVER_SLOT);
   const cardEntries = useSlotEntries(slots, HOME_CARDS_SLOT);
+  const detailEntries = useSlotEntries(slots, HOME_CARD_DETAILS_SLOT);
   /*
    * `readComponents` 的投影不知道单卡 props(它服务于任意 list 席位);这里按
    * `HOME_CARDS_SLOT` 的注册契约收窄一次 —— 卡片组件都吃 `HomeCardProps`。
@@ -201,7 +265,111 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
     () => readComponents(cardEntries) as unknown as ReadonlyMap<string, ComponentType<HomeCardProps>>,
     [cardEntries],
   );
+  /** 详情账本:同一个卡 id 取 priority 最低的组件(`readComponents` 已含这条规则)。 */
+  const details = useMemo(
+    () => readComponents(detailEntries) as unknown as ReadonlyMap<string, ComponentType<HomeCardDetailProps>>,
+    [detailEntries],
+  );
   const layout = useHomeLayout({ data, active: props.active });
+
+  // 栈只存卡 id:组件/视图随时可能被下游换成新版本,渲染时再按 id 取。
+  const [stack, setStack] = useState<readonly string[]>([]);
+  const surfaceRef = useRef<HTMLDivElement | null>(null);
+  const scrollTopRef = useRef(0);
+  const openerRef = useRef<HTMLElement | null>(null);
+  const lastPoppedRef = useRef<string | undefined>(undefined);
+  const previousDepthRef = useRef(0);
+
+  const detailId = stack.length === 0 ? undefined : stack[stack.length - 1];
+  const detailCard = useMemo(
+    () => (detailId === undefined ? undefined : layout.snapshot?.catalog.find((view) => view.id === detailId)),
+    [detailId, layout.snapshot],
+  );
+  const Detail = detailId === undefined ? undefined : details.get(detailId);
+  const detailOpen = detailCard !== undefined && Detail !== undefined;
+
+  /*
+   * 详情打开时发现面收到 `active: false`(卡的订阅释放),但详情要的同一份数据
+   * 视图还得有人订 —— 这份 demand 由外壳保持,关掉详情立刻结束。详情没有 dataset
+   * 时 hook 返回 `static`,一次都不订阅。
+   */
+  const detailData: HomeCardData = useCardData({
+    data,
+    active: detailOpen && props.active,
+    ...(detailCard?.dataset === undefined ? {} : { dataset: detailCard.dataset }),
+    ...(props.locale === undefined ? {} : { locale: props.locale }),
+  });
+
+  /**
+   * 打开一张卡的详情。
+   *
+   * 解析顺序是设计里定死的:① 有详情组件 → push;② 卡的 target 是 instrument →
+   * 核心的标的详情;③ 是 page → 一级导航页;④ 都没有 → 返回 false,调用方据此
+   * 不把标题画成按钮。详情栈第一优先,所以同一张卡注册了详情组件时不会再走 target。
+   */
+  const openCardDetail = useCallback((cardId: string): boolean => {
+    const card = layout.snapshot?.catalog.find((view) => view.id === cardId);
+    const component = details.get(cardId);
+    if (card !== undefined && component !== undefined) {
+      scrollTopRef.current = scrollRootOf(surfaceRef.current)?.scrollTop ?? 0;
+      openerRef.current = openerOf(surfaceRef.current, cardId);
+      setStack((current) => [...current, cardId]);
+      return true;
+    }
+    const target = card?.target;
+    if (target?.kind === 'instrument') return props.openInstrument(target.instrumentId, target.template);
+    if (target?.kind === 'page') return props.openPage(target.pageId);
+    return false;
+  }, [details, layout.snapshot, props.openInstrument, props.openPage]);
+
+  /*
+   * 详情组件或卡片在详情打开期间被卸载(插件热更新/卸载):栈里那一条已经没有内容
+   * 可画,静默弹掉,别让发现面永远停在 active: false 且 Esc 无处可去。
+   */
+  useEffect(() => {
+    setStack((current) => {
+      if (current.length === 0) return current;
+      const catalog = layout.snapshot?.catalog;
+      const next = current.filter((id) => details.has(id)
+        && (catalog?.some((view) => view.id === id) ?? false));
+      return next.length === current.length ? current : next;
+    });
+  }, [details, layout.snapshot]);
+
+  /** pop 栈顶;Esc 与返回按钮都走这里。 */
+  const closeDetail = useCallback((): void => {
+    setStack((current) => {
+      if (current.length === 0) return current;
+      lastPoppedRef.current = current[current.length - 1];
+      return current.slice(0, -1);
+    });
+  }, []);
+
+  /*
+   * push 时内容区回到顶部(否则详情停在卡片原来的滚动深度),pop 后写回记录的
+   * 位置并把焦点还给打开它的控件。用 layout effect:在浏览器绘制前写,避免先闪
+   * 一下旧位置。
+   */
+  useLayoutEffect(() => {
+    const root = scrollRootOf(surfaceRef.current);
+    const depth = stack.length;
+    const previous = previousDepthRef.current;
+    previousDepthRef.current = depth;
+    if (depth > previous) {
+      if (root !== null) root.scrollTop = 0;
+      return;
+    }
+    if (depth >= previous) return;
+    if (root !== null) root.scrollTop = scrollTopRef.current;
+    const opener = openerRef.current;
+    openerRef.current = null;
+    if (opener !== null && opener.isConnected) {
+      opener.focus();
+      return;
+    }
+    const popped = lastPoppedRef.current;
+    if (popped !== undefined) openerOf(surfaceRef.current, popped)?.focus();
+  }, [stack]);
 
   const winner = useMemo(() => readSurface<DiscoverSurfaceProps>(discoverEntries), [discoverEntries]);
   const defaultSurface = useMemo(
@@ -218,38 +386,28 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
   const surface = forced ? defaultSurface : winner;
 
   const surfaceProps: DiscoverSurfaceProps = {
-    active: props.active,
+    active: props.active && !detailOpen,
     ...(props.locale === undefined ? {} : { locale: props.locale }),
     ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
     ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
     data,
-    openCardDetail: props.openCardDetail,
+    openCardDetail,
     openInstrument: props.openInstrument,
     openPage: props.openPage,
   };
 
+  let surfaceNode: ReactElement;
+  let surfaceName: string;
   if (!showDefault && surface !== undefined) {
-    return createElement('div', {
-      className: 'dsh-invest-home-discover',
-      'data-surface': surface.id === '' ? 'replacement' : surface.id,
-      'data-layout-status': layout.status,
-    }, createElement(SurfaceBoundary, {
+    surfaceName = surface.id === '' ? 'replacement' : surface.id;
+    surfaceNode = createElement(SurfaceBoundary, {
       // 换了一个替换面就重开边界:旧面的异常状态不该困住新面。
       key: surface.id,
       onFallback: () => { setOverrideDefault(true); },
-    }, createElement(surface.component, surfaceProps)));
-  }
-
-  /*
-   * 默认面要等首帧快照:没有布局行就无从渲染卡片。首帧之前/失败之后都给一个
-   * 带可断言文本的占位;替换面不会走到这里。
-   */
-  if (surface !== undefined && layout.snapshot !== undefined) {
-    return createElement('div', {
-      className: 'dsh-invest-home-discover',
-      'data-surface': 'default',
-      'data-layout-status': layout.status,
-    }, createElement(SurfaceBoundary, {
+    }, createElement(surface.component, surfaceProps));
+  } else if (surface !== undefined && layout.snapshot !== undefined) {
+    surfaceName = 'default';
+    surfaceNode = createElement(SurfaceBoundary, {
       // 默认面(Task 15 的容器)抛错时回退到占位,而不是把整页带走。
       key: 'default',
       fallback: placeholderOf(layout),
@@ -259,12 +417,41 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
       components,
       onSaveLayout: layout.save,
       onResetLayout: layout.reset,
-    })));
+    }));
+  } else {
+    /*
+     * 默认面要等首帧快照:没有布局行就无从渲染卡片。首帧之前/失败之后都给一个
+     * 带可断言文本的占位;替换面不会走到这里。
+     */
+    surfaceName = 'default';
+    surfaceNode = placeholderOf(layout);
   }
 
   return createElement('div', {
     className: 'dsh-invest-home-discover',
-    'data-surface': 'default',
+    'data-surface': surfaceName,
     'data-layout-status': layout.status,
-  }, placeholderOf(layout));
+    'data-detail-open': detailOpen ? 'true' : 'false',
+  },
+  createElement('div', {
+    className: 'dsh-invest-home-discover-main',
+    ref: surfaceRef,
+    ...(detailOpen ? { hidden: true } : {}),
+  }, surfaceNode),
+  detailOpen && detailCard !== undefined && Detail !== undefined
+    ? createElement(DetailStack, {
+      card: detailCard,
+      detail: Detail,
+      data: detailData,
+      active: props.active,
+      close: closeDetail,
+      openInstrument: (instrumentId: string, template?: string): void => {
+        props.openInstrument(instrumentId, template);
+      },
+      openPage: (pageId: string): void => { props.openPage(pageId); },
+      ...(props.locale === undefined ? {} : { locale: props.locale }),
+      ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
+      ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
+    })
+    : null);
 }
