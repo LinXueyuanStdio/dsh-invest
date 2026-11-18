@@ -1,0 +1,300 @@
+/**
+ * 卡片服务:宿主侧读/写布局的**唯一**入口。
+ *
+ * 它把三份东西拼成一条判据:布局行(DB,有序)、卡片目录(注册表,带可用性)、以及
+ * 两者 join 出来的视图。上层(动作、HTTP 路由、控制 dataset)只认这一层,不再各自
+ * 去读 DB 或调注册表 —— 否则「补上缺行」「写前校验」「通知订阅者」三件事会各写一遍,
+ * 而它们漏一处的表现都很隐蔽(新注册的卡不出现 / 拖一下丢一张卡 / 别的页面不刷新)。
+ *
+ * 三条语义由这里守:
+ *
+ * 1. **读是投影,不是隐式保存。** `readLayout` 把目录里缺的行(新注册的卡、从没落库过
+ *    的 seed)补在末尾,但不写库;所以升级插件后不需要用户点一次「重置」才看得到新卡。
+ * 2. **写只收完整排列。** `order` 必须是当前全部卡片 id 的一次排列(含禁用的、含已卸载
+ *    插件残留的行),`cards` 的键必须是这些 id。少一个、多一个、重复一个都是
+ *    {@link BadLayoutArgsError} —— 合并式写入会把「客户端只见过一半卡片」变成删卡。
+ * 3. **冲突归 DB。** `baseRevision` 过期一律让 DB 的 `stale-revision` 原样上来,服务
+ *    不重试、不合并不覆盖:那是「别的页面刚保存过」的唯一信号。
+ *
+ * @module dsh-invest-home/host/registry
+ */
+
+import type { DatasetInfo } from 'dsh-invest';
+import type { HomeCardRegistration, HomeCardView, LayoutRow } from '../shared/cards.ts';
+import type { HomeCardRegistry } from './catalog.ts';
+import type { LayoutDb, LayoutDbSnapshot } from './layout-db.ts';
+
+/** 一次布局读/写的结果:行是权威顺序,视图是 join 出来的渲染数据。 */
+export interface HomeLayoutSnapshot {
+  readonly revision: number;
+  /** DB 里真有那一行时为真;`false` 表示这是补出来的默认视图,还没保存过。 */
+  readonly persisted: boolean;
+  readonly status: 'ready' | 'unavailable';
+  /** 完整、有序的行列表(含已卸载插件残留的 id)。 */
+  readonly cards: readonly LayoutRow[];
+  /** 与 `cards` 顺序一致的视图;目录里没有的 id 跳过但占位。 */
+  readonly catalog: readonly HomeCardView[];
+}
+
+/** 一次布局修改。三项都可省略:没有 `order` 就保留当前顺序,没有 `cards` 就只改顺序。 */
+export interface HomeLayoutPatch {
+  /** 读到的 revision;不给表示无条件提交(仍会自增)。 */
+  readonly baseRevision?: number;
+  /** 完整排列:当前全部卡片 id 各出现一次,包含禁用的与已卸载插件残留的行。 */
+  readonly order?: readonly string[];
+  /** 按 id 打的补丁;键必须是当前卡片集合里的 id。 */
+  readonly cards?: Readonly<Record<string, { readonly enabled?: boolean; readonly span?: 1 | 2 }>>;
+}
+
+/**
+ * 宿主卡片服务。
+ *
+ * `subscribe` 只报**目录**变化(注册/卸载一张卡),`subscribeLayout` 报目录与布局两者
+ * —— 控制 dataset 要的是后者,而只画目录的界面不必因为别人拖了一下就重算。
+ */
+export interface InvestHomeCardsService {
+  /** 注册一张卡的宿主元数据;返回幂等撤销函数。 */
+  register(card: HomeCardRegistration): () => void;
+  /** 当前目录投影(默认顺序,与布局无关);同步查询,不读 DB。 */
+  cards(): readonly HomeCardView[];
+  /** 读当前布局;补上目录里缺的行,不写库。 */
+  readLayout(): Promise<HomeLayoutSnapshot>;
+  /** 应用补丁并写库;参数非法抛 `bad-args`,revision 过期抛 `stale-revision`。 */
+  setLayout(input: HomeLayoutPatch): Promise<HomeLayoutSnapshot>;
+  /** 写回注册表的默认行;参数非法抛 `bad-args`。 */
+  resetLayout(baseRevision?: number): Promise<HomeLayoutSnapshot>;
+  /** 订阅目录变化;返回退订函数。 */
+  subscribe(listener: () => void): () => void;
+  /** 订阅布局**与**目录变化(写成功、注册/卸载都会触发);返回退订函数。 */
+  subscribeLayout(listener: () => void): () => void;
+  /** 能力清单;宿主健康面与 agent 自检读它,只增不减。 */
+  readonly features: readonly string[];
+}
+
+/** 造服务的选项。 */
+export interface CreateHomeCardsServiceOptions {
+  /** 布局存储(权威行)。 */
+  readonly db: LayoutDb;
+  /** 卡片注册表(目录与默认行)。 */
+  readonly registry: HomeCardRegistry;
+  /** 核心此刻已注册的 dataset 投影;每次读取时现取,不缓存。 */
+  readonly datasets: () => readonly DatasetInfo[];
+  /** 订阅者抛错的诊断出口;缺省静默(不写 `console`)。 */
+  readonly warn?: (message: string) => void;
+}
+
+/**
+ * 服务的能力清单。
+ *
+ * `cards` = 目录投影与注册;`layout` = 读写/重置与一条控制 dataset。宿主据此决定要不要
+ * 暴露布局动作与发现面,所以在旧版本上多一个可探测项就够了,不需要版本号。
+ */
+const FEATURES: readonly string[] = Object.freeze(['cards', 'layout']);
+
+/** 请求参数不合法。路由/动作层按 `code` 折成 400 / `bad-args`。 */
+export class BadLayoutArgsError extends Error {
+  readonly code = 'bad-args';
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'BadLayoutArgsError';
+  }
+}
+
+/** 把异常折成一句可读文本(不 value-import 核心的 describeError)。 */
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** 普通 JSON 对象(`JSON.parse` 的结果可以,数组/类实例不行)。 */
+function isPlainObject(value: unknown): value is Readonly<Record<string, unknown>> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+function assertPlainObject(value: unknown, what: string): asserts value is Readonly<Record<string, unknown>> {
+  if (!isPlainObject(value)) throw new BadLayoutArgsError(`${what} 必须是对象`);
+}
+
+function assertBaseRevision(value: unknown): asserts value is number | undefined {
+  if (value === undefined) return;
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+    throw new BadLayoutArgsError('baseRevision 必须是非负整数');
+  }
+}
+
+/** 把行里缺的目录行补在末尾;按 id 去重,不改变已有行的顺序。 */
+function withMissingCards(
+  rows: readonly LayoutRow[],
+  defaults: readonly LayoutRow[],
+): LayoutRow[] {
+  const merged = rows.map((row) => ({ ...row }));
+  const known = new Set(rows.map((row) => row.id));
+  for (const row of defaults) {
+    if (known.has(row.id)) continue;
+    known.add(row.id);
+    merged.push({ id: row.id, enabled: row.enabled, span: row.span });
+  }
+  return merged;
+}
+
+/**
+ * 校验补丁并算出下一份行。
+ * @param current - 已补齐目录行的当前行。
+ * @param input - 原样来自 wire 的补丁。
+ * @returns 有序的下一份行;不合法时抛 {@link BadLayoutArgsError}。
+ */
+function applyPatch(
+  current: readonly LayoutRow[],
+  input: Readonly<Record<string, unknown>>,
+): readonly LayoutRow[] {
+  /** 行在补丁阶段必须可写(只在内存里,写出去时再收窄回 `LayoutRow`)。 */
+  interface MutableRow {
+    id: string;
+    enabled: boolean;
+    span: 1 | 2;
+  }
+
+  const candidates: MutableRow[] = current.map((row) => ({ ...row }));
+  const byId = new Map(candidates.map((row) => [row.id, row]));
+
+  const order = input['order'];
+  if (order !== undefined) {
+    if (!Array.isArray(order)) throw new BadLayoutArgsError('order 必须是数组');
+    const ids: string[] = [];
+    const seen = new Set<string>();
+    for (const value of order as unknown[]) {
+      if (typeof value !== 'string' || value === '') {
+        throw new BadLayoutArgsError('order 里的每一项都必须是非空字符串');
+      }
+      if (!byId.has(value)) throw new BadLayoutArgsError(`order 里的 '${value}' 不在当前卡片集合里`);
+      if (seen.has(value)) throw new BadLayoutArgsError(`order 里的 '${value}' 出现了两次`);
+      seen.add(value);
+      ids.push(value);
+    }
+    // 套用之前先算完整排列:半份 order 会静默丢卡,是这里最不能容忍的一类写。
+    if (seen.size !== byId.size) {
+      throw new BadLayoutArgsError(`order 不是当前卡片集合的完整排列(需要 ${byId.size} 项,收到 ${seen.size} 项)`);
+    }
+    candidates.length = 0;
+    for (const id of ids) {
+      const row = byId.get(id);
+      if (row === undefined) continue; // 上面已证明存在。
+      candidates.push(row);
+    }
+  }
+
+  const patches = input['cards'];
+  if (patches !== undefined) {
+    assertPlainObject(patches, 'cards');
+    for (const [id, change] of Object.entries(patches)) {
+      const row = byId.get(id);
+      if (row === undefined) throw new BadLayoutArgsError(`cards 里的 '${id}' 不在当前卡片集合里`);
+      assertPlainObject(change, `cards['${id}']`);
+      const enabled = change['enabled'];
+      const span = change['span'];
+      if (enabled !== undefined && typeof enabled !== 'boolean') {
+        throw new BadLayoutArgsError(`cards['${id}'].enabled 必须是布尔`);
+      }
+      if (span !== undefined && span !== 1 && span !== 2) {
+        throw new BadLayoutArgsError(`cards['${id}'].span 只允许 1 或 2`);
+      }
+      // 只改行里的三个字段;别把视图字段(available/position)写进库。
+      if (enabled !== undefined) row.enabled = enabled;
+      if (span !== undefined) row.span = span;
+    }
+  }
+
+  return candidates;
+}
+
+/**
+ * 造一个卡片服务。
+ * @param options - DB、注册表、dataset 投影与诊断出口。
+ * @returns 服务。
+ */
+export function createHomeCardsService(options: CreateHomeCardsServiceOptions): InvestHomeCardsService {
+  const { db, registry } = options;
+  const datasets = options.datasets;
+  const warn = options.warn ?? (() => {});
+
+  const catalogListeners = new Set<() => void>();
+  const layoutListeners = new Set<() => void>();
+
+  const notify = (listeners: ReadonlySet<() => void>, what: string): void => {
+    // 先复制:listener 在通知里退订自己(极常见)不该让迭代跳过别人。
+    for (const listener of [...listeners]) {
+      try {
+        listener();
+      } catch (error) {
+        warn(`home cards: ${what}订阅者抛错,已隔离(${describeError(error)})`);
+      }
+    }
+  };
+
+  /*
+   * 服务的生命周期与 DB/注册表一致,所以这里不保退订句柄;两者 dispose 时都会清掉
+   * 自己的 listener,残留的只是一次闭包引用,不会在释放后还被通知。
+   */
+  void db.subscribe(() => notify(layoutListeners, '布局'));
+  void registry.subscribe(() => {
+    notify(catalogListeners, '目录');
+    notify(layoutListeners, '布局');
+  });
+
+  const snapshotOf = (base: LayoutDbSnapshot): HomeLayoutSnapshot => {
+    const rows = withMissingCards(base.cards, registry.defaults());
+    return {
+      revision: base.revision,
+      persisted: base.persisted,
+      status: base.status,
+      cards: rows,
+      catalog: registry.views(rows, datasets()),
+    };
+  };
+
+  return {
+    features: FEATURES,
+
+    register: (card) => registry.register(card),
+
+    cards: () => registry.views(registry.defaults(), datasets()),
+
+    async readLayout() {
+      return snapshotOf(await db.read());
+    },
+
+    async setLayout(input) {
+      assertPlainObject(input, '布局补丁');
+      // 先把参数判死(非法写不碰库),再读当前行补齐目录行作为校验全集,最后交给 DB 做 CAS。
+      assertBaseRevision(input.baseRevision);
+      const patch = applyPatch(withMissingCards((await db.read()).cards, registry.defaults()), input);
+      const written = await db.write({
+        ...(input.baseRevision === undefined ? {} : { baseRevision: input.baseRevision }),
+        cards: patch,
+      });
+      return snapshotOf(written);
+    },
+
+    async resetLayout(baseRevision) {
+      assertBaseRevision(baseRevision);
+      const written = await db.reset(baseRevision);
+      return snapshotOf(written);
+    },
+
+    subscribe(listener) {
+      catalogListeners.add(listener);
+      return () => {
+        catalogListeners.delete(listener);
+      };
+    },
+
+    subscribeLayout(listener) {
+      layoutListeners.add(listener);
+      return () => {
+        layoutListeners.delete(listener);
+      };
+    },
+  };
+}

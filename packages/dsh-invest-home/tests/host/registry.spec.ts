@@ -1,0 +1,422 @@
+/**
+ * 卡片服务的判据:读路径补齐目录里缺的行、写路径只收完整排列、CAS 冲突原样传播、
+ * 订阅逐 listener 隔离。
+ *
+ * 这些用例钉的是**服务层独有的语义**,不是 DB/注册表已经钉过的那些:补行让「新注册的卡
+ * 不用重置就出现」;完整排列让「拖一下就丢了一张卡」不可能发生;stale 原样传播让 409
+ * 的判据留在 DB 一处。`code: 'bad-args'` 一律在写库之前抛出 —— 一次非法写不该留下
+ * revision 痕迹,否则别的页面会被迫重读一份没变的布局。
+ */
+
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import type { DatasetInfo, LocalizedText } from 'dsh-invest';
+import type { HomeCardSeed, LayoutRow } from '../../src/shared/cards.ts';
+import { createHomeCardRegistry, type HomeCardRegistry } from '../../src/host/catalog.ts';
+import {
+  createLayoutDb,
+  StaleLayoutRevisionError,
+  type LayoutDb,
+  type LayoutDbSnapshot,
+} from '../../src/host/layout-db.ts';
+import { createHomeCardsService } from '../../src/host/registry.ts';
+
+/** 两种语言同文的测试文案。 */
+function text(value: string): LocalizedText {
+  return { zh: value, en: value };
+}
+
+const SEED: readonly HomeCardSeed[] = [
+  {
+    id: 'a',
+    name: text('a'),
+    description: text('a'),
+    defaultOrder: 1,
+    defaultSpan: 2,
+    provider: 'acme',
+  },
+  {
+    id: 'b',
+    name: text('b'),
+    description: text('b'),
+    defaultOrder: 2,
+    defaultSpan: 1,
+    provider: 'acme',
+    dataset: { id: 'acme:b' },
+  },
+];
+
+function registration(id: string, overrides: { defaultSpan?: 1 | 2 } = {}) {
+  return { id, name: text(id), description: text(id), ...overrides };
+}
+
+/** 一份已注册的 dataset 信息。 */
+function dataset(id: string): DatasetInfo {
+  return { id, title: text(id), control: false, minIntervalMs: 5000, hasSubscribe: false };
+}
+
+/** 一个可控的假 DB:内存行 + 同一条 CAS 判据,不碰文件。 */
+interface FakeDb {
+  readonly db: LayoutDb;
+  rows(): readonly LayoutRow[];
+  revision(): number;
+  writes(): number;
+}
+
+function fakeDb(options: {
+  readonly cards?: readonly LayoutRow[];
+  readonly revision?: number;
+  readonly persisted?: boolean;
+  readonly status?: 'ready' | 'unavailable';
+  readonly defaults?: () => readonly LayoutRow[];
+} = {}): FakeDb {
+  let state: LayoutDbSnapshot = {
+    revision: options.revision ?? 0,
+    persisted: options.persisted ?? false,
+    status: options.status ?? 'ready',
+    cards: [...(options.cards ?? [])],
+  };
+  let writeCount = 0;
+  const listeners = new Set<() => void>();
+  const notify = (): void => {
+    for (const listener of [...listeners]) listener();
+  };
+  const snapshot = (): LayoutDbSnapshot => ({ ...state, cards: [...state.cards] });
+
+  const db: LayoutDb = {
+    async read() {
+      return snapshot();
+    },
+    async write(input) {
+      if (input.baseRevision !== undefined && input.baseRevision !== state.revision) {
+        throw new StaleLayoutRevisionError(state.revision);
+      }
+      state = {
+        revision: state.revision + 1,
+        persisted: true,
+        status: 'ready',
+        cards: input.cards.map((row) => ({ ...row })),
+      };
+      writeCount += 1;
+      notify();
+      return snapshot();
+    },
+    async reset(baseRevision) {
+      if (baseRevision !== undefined && baseRevision !== state.revision) {
+        throw new StaleLayoutRevisionError(state.revision);
+      }
+      state = {
+        revision: state.revision + 1,
+        persisted: true,
+        status: 'ready',
+        cards: (options.defaults?.() ?? []).map((row) => ({ ...row })),
+      };
+      writeCount += 1;
+      notify();
+      return snapshot();
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    dispose() {
+      listeners.clear();
+    },
+  };
+
+  return { db, rows: () => [...state.cards], revision: () => state.revision, writes: () => writeCount };
+}
+
+/** 真注册表 + 假 DB 的服务;`defaults` 接注册表的默认行,与宿主接线同构。 */
+function makeService(options: {
+  readonly cards?: readonly LayoutRow[];
+  readonly revision?: number;
+  readonly persisted?: boolean;
+  readonly status?: 'ready' | 'unavailable';
+  readonly datasets?: readonly DatasetInfo[];
+  readonly warn?: (message: string) => void;
+} = {}): { service: ReturnType<typeof createHomeCardsService>; registry: HomeCardRegistry; fake: FakeDb } {
+  const registry = createHomeCardRegistry({ seed: SEED, warn: () => {} });
+  const fake = fakeDb({
+    ...(options.cards === undefined ? {} : { cards: options.cards }),
+    ...(options.revision === undefined ? {} : { revision: options.revision }),
+    ...(options.persisted === undefined ? {} : { persisted: options.persisted }),
+    ...(options.status === undefined ? {} : { status: options.status }),
+    defaults: () => registry.defaults(),
+  });
+  const service = createHomeCardsService({
+    db: fake.db,
+    registry,
+    datasets: () => options.datasets ?? [],
+    ...(options.warn === undefined ? {} : { warn: options.warn }),
+  });
+  return { service, registry, fake };
+}
+
+describe('读路径', () => {
+  it('returns rows plus joined catalog views from the db snapshot', async () => {
+    const { service, registry } = makeService({ datasets: [dataset('acme:b')] });
+    registry.register(registration('a'));
+    registry.register({ ...registration('b'), dataset: { id: 'acme:b' } });
+
+    const snapshot = await service.readLayout();
+    expect(snapshot).toMatchObject({ revision: 0, persisted: false, status: 'ready' });
+    expect(snapshot.cards).toEqual([
+      { id: 'a', enabled: true, span: 2 },
+      { id: 'b', enabled: true, span: 1 },
+    ]);
+    expect(snapshot.catalog.map((one) => one.id)).toEqual(['a', 'b']);
+    expect(snapshot.catalog[1]).toMatchObject({ available: true, enabled: true, position: 1, span: 1 });
+  });
+
+  it('appends stored-missing rows and a registration that arrives without a reset', async () => {
+    const { service, registry, fake } = makeService({
+      cards: [{ id: 'a', enabled: false, span: 1 }],
+      persisted: true,
+      revision: 4,
+    });
+
+    const first = await service.readLayout();
+    expect(first.cards).toEqual([
+      { id: 'a', enabled: false, span: 1 },
+      { id: 'b', enabled: true, span: 1 },
+    ]);
+
+    registry.register(registration('c', { defaultSpan: 2 }));
+    const second = await service.readLayout();
+    expect(second.cards.at(-1)).toEqual({ id: 'c', enabled: true, span: 2 });
+    expect(second.catalog.map((one) => one.id)).toEqual(['a', 'b', 'c']);
+    // 读取不写库:补行是投影,不是一次隐式保存。
+    expect(fake.revision()).toBe(4);
+    expect(fake.writes()).toBe(0);
+  });
+
+  it('keeps stored ids of uninstalled cards in place while skipping them in the catalog', async () => {
+    const { service } = makeService({
+      cards: [
+        { id: 'a', enabled: true, span: 2 },
+        { id: 'gone:card', enabled: true, span: 1 },
+      ],
+    });
+
+    const snapshot = await service.readLayout();
+    expect(snapshot.cards.map((one) => one.id)).toEqual(['a', 'gone:card', 'b']);
+    expect(snapshot.catalog.map((one) => one.id)).toEqual(['a', 'b']);
+  });
+
+  it('passes an unavailable db status through with the default rows', async () => {
+    const { service } = makeService({ status: 'unavailable' });
+    const snapshot = await service.readLayout();
+    expect(snapshot.status).toBe('unavailable');
+    expect(snapshot.cards.map((one) => one.id)).toEqual(['a', 'b']);
+  });
+});
+
+describe('写路径', () => {
+  it('writes a full order and exposes catalog views', async () => {
+    const { service, fake } = makeService();
+    const snapshot = await service.setLayout({ baseRevision: 0, order: ['a', 'b'], cards: { a: { enabled: false } } });
+
+    expect(snapshot.cards).toEqual([
+      { id: 'a', enabled: false, span: 2 },
+      { id: 'b', enabled: true, span: 1 },
+    ]);
+    expect(snapshot.catalog.map((one) => one.id)).toEqual(['a', 'b']);
+    expect(snapshot.catalog[0]).toMatchObject({ enabled: false, position: 0, span: 2 });
+    expect(snapshot).toMatchObject({ revision: 1, persisted: true, status: 'ready' });
+    expect(fake.rows()).toEqual(snapshot.cards);
+  });
+
+  it('reorders, keeps unmentioned rows and merges patches over them', async () => {
+    const { service } = makeService({
+      cards: [
+        { id: 'b', enabled: true, span: 2 },
+        { id: 'a', enabled: true, span: 1 },
+      ],
+    });
+
+    const snapshot = await service.setLayout({ order: ['a', 'b'], cards: { b: { enabled: false } } });
+    expect(snapshot.cards).toEqual([
+      { id: 'a', enabled: true, span: 1 },
+      { id: 'b', enabled: false, span: 2 },
+    ]);
+  });
+
+  it('accepts a stored card that no longer has a registration', async () => {
+    const { service } = makeService({
+      cards: [
+        { id: 'a', enabled: true, span: 2 },
+        { id: 'gone:card', enabled: false, span: 1 },
+        { id: 'b', enabled: true, span: 1 },
+      ],
+    });
+
+    const snapshot = await service.setLayout({ order: ['gone:card', 'b', 'a'] });
+    expect(snapshot.cards.map((one) => one.id)).toEqual(['gone:card', 'b', 'a']);
+    expect(snapshot.catalog.map((one) => one.id)).toEqual(['b', 'a']);
+  });
+
+  it('rejects an order that is not a full permutation', async () => {
+    const { service } = makeService();
+    await expect(service.setLayout({ order: ['a'] })).rejects.toMatchObject({ code: 'bad-args' });
+  });
+
+  it('rejects unknown ids, duplicates and non-string order entries', async () => {
+    for (const order of [
+      ['a', 'b', 'zzz'],
+      ['a', 'a'],
+      ['a', 'b', 3 as unknown as string],
+      'a,b' as unknown as readonly string[],
+    ]) {
+      const { service, fake } = makeService();
+      await expect(service.setLayout({ order })).rejects.toMatchObject({ code: 'bad-args' });
+      expect(fake.writes()).toBe(0);
+    }
+  });
+
+  it('rejects unknown card patches and bad enabled/span/baseRevision values before writing', async () => {
+    for (const patch of [
+      { cards: { zzz: {} } },
+      { cards: { a: { span: 3 as unknown as 1 } } },
+      { cards: { a: { enabled: 'no' as unknown as boolean } } },
+      { cards: { a: 'x' as unknown as { enabled?: boolean } } },
+      { cards: ['a'] as unknown as Record<string, { enabled?: boolean }> },
+      { baseRevision: -1 },
+      { baseRevision: 1.5 },
+    ]) {
+      const { service, fake } = makeService();
+      await expect(service.setLayout(patch as never)).rejects.toMatchObject({ code: 'bad-args' });
+      expect(fake.writes()).toBe(0);
+    }
+  });
+
+  it('propagates stale-revision from the db instead of merging', async () => {
+    const { service, fake } = makeService();
+    await expect(service.setLayout({ baseRevision: 5, order: ['a', 'b'] }))
+      .rejects.toMatchObject({ code: 'stale-revision', revision: 0 });
+    expect(fake.writes()).toBe(0);
+    expect(fake.revision()).toBe(0);
+  });
+
+  it('resets to the registry defaults including a registration that arrived later', async () => {
+    const { service, registry, fake } = makeService({
+      cards: [{ id: 'b', enabled: false, span: 2 }],
+    });
+    registry.register(registration('c'));
+
+    const snapshot = await service.resetLayout(0);
+    expect(snapshot.cards).toEqual([
+      { id: 'a', enabled: true, span: 2 },
+      { id: 'b', enabled: true, span: 1 },
+      { id: 'c', enabled: true, span: 1 },
+    ]);
+    expect(snapshot).toMatchObject({ revision: 1, persisted: true, status: 'ready' });
+    expect(fake.rows()).toEqual(snapshot.cards);
+  });
+
+  it('propagates stale-revision on reset too', async () => {
+    const { service, fake } = makeService();
+    await expect(service.resetLayout(3)).rejects.toMatchObject({ code: 'stale-revision', revision: 0 });
+    expect(fake.writes()).toBe(0);
+  });
+});
+
+describe('订阅', () => {
+  it('notifies layout listeners on write and on registration, isolating a throwing listener', async () => {
+    const warn = vi.fn();
+    const { service, registry } = makeService({ warn });
+    const healthy = vi.fn();
+    const off = service.subscribeLayout(() => {
+      throw new Error('boom');
+    });
+    service.subscribeLayout(healthy);
+
+    await service.setLayout({ order: ['a', 'b'] });
+    expect(healthy).toHaveBeenCalledTimes(1);
+
+    registry.register(registration('c'));
+    expect(healthy).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalled();
+
+    off();
+    await service.setLayout({ order: ['a', 'b', 'c'] });
+    expect(healthy).toHaveBeenCalledTimes(3);
+  });
+
+  it('notifies catalog listeners on registration but not on a layout write', async () => {
+    const warn = vi.fn();
+    const { service, registry } = makeService({ warn });
+    const healthy = vi.fn();
+    service.subscribe(() => {
+      throw new Error('boom');
+    });
+    const off = service.subscribe(healthy);
+
+    registry.register(registration('c'));
+    expect(healthy).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalled();
+
+    await service.setLayout({ order: ['a', 'b', 'c'] });
+    expect(healthy).toHaveBeenCalledTimes(1);
+
+    off();
+    registry.register(registration('d'));
+    expect(healthy).toHaveBeenCalledTimes(1);
+  });
+
+  it('exposes the probe features of the service', () => {
+    const { service } = makeService();
+    expect(service.features).toEqual(expect.arrayContaining(['cards', 'layout']));
+  });
+});
+
+describe('卡片投影', () => {
+  it('lists cards in default order and picks up a registration without a db read', () => {
+    const { service, registry } = makeService();
+    expect(service.cards().map((one) => one.id)).toEqual(['a', 'b']);
+
+    registry.register(registration('c', { defaultSpan: 2 }));
+    expect(service.cards().map((one) => one.id)).toEqual(['a', 'b', 'c']);
+    expect(service.cards().at(-1)).toMatchObject({ span: 2, position: 2 });
+  });
+
+  it('forwards registration to the underlying registry', () => {
+    const { service } = makeService();
+    const off = service.register(registration('c'));
+    expect(service.cards().map((one) => one.id)).toEqual(['a', 'b', 'c']);
+    expect(() => service.register(registration('c'))).toThrow(/c/);
+    off();
+    expect(service.cards().map((one) => one.id)).toEqual(['a', 'b']);
+  });
+});
+
+describe('与真实 DB 接线', () => {
+  it('persists a write, reads it back and rejects a stale base from another page', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-home-cards-'));
+    const registry = createHomeCardRegistry({ seed: SEED, warn: () => {} });
+    const db = createLayoutDb({
+      file: join(dir, 'home', 'home.sqlite'),
+      defaultCards: () => registry.defaults(),
+      warn: () => {},
+    });
+    try {
+      const service = createHomeCardsService({ db, registry, datasets: () => [] });
+
+      const first = await service.setLayout({ baseRevision: 0, order: ['b', 'a'] });
+      expect(first).toMatchObject({ revision: 1, persisted: true, status: 'ready' });
+      expect((await service.readLayout()).cards).toEqual(first.cards);
+
+      // 另一个页面还拿着 revision 0:它的提交必须被拒,且库里的行一个都不变。
+      await expect(service.setLayout({ baseRevision: 0, order: ['a', 'b'] }))
+        .rejects.toMatchObject({ code: 'stale-revision' });
+      expect((await service.readLayout()).cards).toEqual(first.cards);
+    } finally {
+      db.dispose();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

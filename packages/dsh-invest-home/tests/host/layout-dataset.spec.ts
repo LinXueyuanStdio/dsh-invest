@@ -1,0 +1,293 @@
+/**
+ * 布局控制 dataset 的判据:控制面身份(0 地板 / 0 缓存)、订阅当场给首帧、写与注册
+ * 都推新帧、`stop()` 真的停下。
+ *
+ * 布局是**控制数据**而不是数据源:核心的 hub 对 `control: true` 只走 provider 的
+ * `subscribe`,不轮询、不缓存。所以这里一旦退化成「等下一次轮询」,表现是别人改了布局
+ * 而当前页面永远不刷新;一旦首帧不是注册时就有,表现是打开时先空一两秒。
+ */
+
+import { describe, expect, it, vi } from 'vitest';
+import type { DatasetInfo, DatasetSubscribeContext, LocalizedText } from 'dsh-invest';
+import type { HomeCardSeed, LayoutRow } from '../../src/shared/cards.ts';
+import { createHomeCardRegistry, type HomeCardRegistry } from '../../src/host/catalog.ts';
+import {
+  StaleLayoutRevisionError,
+  type LayoutDb,
+  type LayoutDbSnapshot,
+} from '../../src/host/layout-db.ts';
+import {
+  createHomeCardsService,
+  type HomeLayoutSnapshot,
+  type InvestHomeCardsService,
+} from '../../src/host/registry.ts';
+import { createLayoutDataset } from '../../src/host/layout-dataset.ts';
+
+/** 两种语言同文的测试文案。 */
+function text(value: string): LocalizedText {
+  return { zh: value, en: value };
+}
+
+const SEED: readonly HomeCardSeed[] = [
+  {
+    id: 'a',
+    name: text('a'),
+    description: text('a'),
+    defaultOrder: 1,
+    defaultSpan: 2,
+    provider: 'acme',
+  },
+  {
+    id: 'b',
+    name: text('b'),
+    description: text('b'),
+    defaultOrder: 2,
+    defaultSpan: 1,
+    provider: 'acme',
+  },
+];
+
+function registration(id: string, overrides: { defaultSpan?: 1 | 2 } = {}) {
+  return { id, name: text(id), description: text(id), ...overrides };
+}
+
+/** 一个可控的假 DB:内存行 + 同一条 CAS 判据,不碰文件(emit 判据不该依赖 sqlite 时序)。 */
+function fakeDb(options: {
+  readonly cards?: readonly LayoutRow[];
+  readonly defaults?: () => readonly LayoutRow[];
+} = {}): { db: LayoutDb; rows(): readonly LayoutRow[] } {
+  let state: LayoutDbSnapshot = {
+    revision: 0,
+    persisted: false,
+    status: 'ready',
+    cards: [...(options.cards ?? [])],
+  };
+  const listeners = new Set<() => void>();
+  const notify = (): void => {
+    for (const listener of [...listeners]) listener();
+  };
+  const snapshot = (): LayoutDbSnapshot => ({ ...state, cards: [...state.cards] });
+
+  const db: LayoutDb = {
+    async read() {
+      return snapshot();
+    },
+    async write(input) {
+      if (input.baseRevision !== undefined && input.baseRevision !== state.revision) {
+        throw new StaleLayoutRevisionError(state.revision);
+      }
+      state = {
+        revision: state.revision + 1,
+        persisted: true,
+        status: 'ready',
+        cards: input.cards.map((row) => ({ ...row })),
+      };
+      notify();
+      return snapshot();
+    },
+    async reset(baseRevision) {
+      if (baseRevision !== undefined && baseRevision !== state.revision) {
+        throw new StaleLayoutRevisionError(state.revision);
+      }
+      state = {
+        revision: state.revision + 1,
+        persisted: true,
+        status: 'ready',
+        cards: (options.defaults?.() ?? []).map((row) => ({ ...row })),
+      };
+      notify();
+      return snapshot();
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    dispose() {
+      listeners.clear();
+    },
+  };
+
+  return { db, rows: () => [...state.cards] };
+}
+
+function makeService(options: { readonly cards?: readonly LayoutRow[] } = {}): {
+  service: InvestHomeCardsService;
+  registry: HomeCardRegistry;
+} {
+  const registry = createHomeCardRegistry({ seed: SEED, warn: () => {} });
+  const fake = fakeDb({
+    ...(options.cards === undefined ? {} : { cards: options.cards }),
+    defaults: () => registry.defaults(),
+  });
+  const datasets = (): readonly DatasetInfo[] => [];
+  const service = createHomeCardsService({ db: fake.db, registry, datasets, warn: () => {} });
+  return { service, registry };
+}
+
+/** 订阅上下文:控制 dataset 不需要出站,只给形状齐全的替身。 */
+function context(signal = new AbortController().signal): DatasetSubscribeContext {
+  return {
+    params: {},
+    port: { fetchJson: async () => ({ status: 200, body: {} }) },
+    signal,
+    minIntervalMs: 0,
+  };
+}
+
+/** 把当前已排队的微任务放干净(实现里只有 promise,没有定时器)。 */
+async function flush(): Promise<void> {
+  for (let index = 0; index < 20; index += 1) await Promise.resolve();
+}
+
+describe('控制面身份与读', () => {
+  it('declares a control dataset with zero floor and no cache', () => {
+    const { service } = makeService();
+    const provider = createLayoutDataset(service);
+
+    expect(provider).toMatchObject({
+      id: 'dsh-invest-home:layout',
+      control: true,
+      minIntervalMs: 0,
+      cacheTtlMs: 0,
+    });
+    expect(provider.title.zh.length).toBeGreaterThan(0);
+    expect(provider.title.en.length).toBeGreaterThan(0);
+    expect(provider.subscribe).toBeTypeOf('function');
+  });
+
+  it('reads the same snapshot the service exposes, appending missing cards', async () => {
+    const { service } = makeService({ cards: [{ id: 'a', enabled: false, span: 1 }] });
+    const provider = createLayoutDataset(service);
+
+    const payload = await provider.read(context());
+    expect(payload).toEqual(await service.readLayout());
+    expect((payload as HomeLayoutSnapshot).cards).toEqual([
+      { id: 'a', enabled: false, span: 1 },
+      { id: 'b', enabled: true, span: 1 },
+    ]);
+  });
+});
+
+describe('订阅', () => {
+  it('emits the current snapshot immediately on subscribe', async () => {
+    const { service } = makeService();
+    const provider = createLayoutDataset(service);
+    const frames: unknown[] = [];
+
+    const sub = provider.subscribe!(context(), (data) => frames.push(data));
+    expect(sub.stop).toBeTypeOf('function');
+
+    await flush();
+    expect(frames).toHaveLength(1);
+    expect(frames[0]).toEqual(await service.readLayout());
+    sub.stop();
+  });
+
+  it('pushes a new snapshot after every write', async () => {
+    const { service } = makeService();
+    const provider = createLayoutDataset(service);
+    const frames: HomeLayoutSnapshot[] = [];
+
+    const sub = provider.subscribe!(context(), (data) => frames.push(data as HomeLayoutSnapshot));
+    await flush();
+    expect(frames).toHaveLength(1);
+
+    await service.setLayout({ baseRevision: 0, order: ['b', 'a'] });
+    await flush();
+
+    expect(frames.length).toBeGreaterThan(1);
+    expect(frames.at(-1)).toMatchObject({ revision: 1, persisted: true, status: 'ready' });
+    expect(frames.at(-1)?.cards).toEqual([
+      { id: 'b', enabled: true, span: 1 },
+      { id: 'a', enabled: true, span: 2 },
+    ]);
+    sub.stop();
+  });
+
+  it('pushes when a registration changes the catalog without a db write', async () => {
+    const { service, registry } = makeService();
+    const provider = createLayoutDataset(service);
+    const frames: HomeLayoutSnapshot[] = [];
+
+    const sub = provider.subscribe!(context(), (data) => frames.push(data as HomeLayoutSnapshot));
+    await flush();
+    expect(frames).toHaveLength(1);
+
+    registry.register(registration('c', { defaultSpan: 2 }));
+    await flush();
+
+    expect(frames.length).toBeGreaterThan(1);
+    expect(frames.at(-1)?.catalog.map((one) => one.id)).toEqual(['a', 'b', 'c']);
+    expect(frames.at(-1)?.revision).toBe(0);
+    sub.stop();
+  });
+
+  it('keeps subscribers independent and stops pushing after stop()', async () => {
+    const { service } = makeService();
+    const provider = createLayoutDataset(service);
+    const first: unknown[] = [];
+    const second: unknown[] = [];
+
+    const a = provider.subscribe!(context(), (data) => first.push(data));
+    const b = provider.subscribe!(context(), (data) => second.push(data));
+    await flush();
+    expect(first).toHaveLength(1);
+    expect(second).toHaveLength(1);
+
+    a.stop();
+    a.stop();
+    await service.setLayout({ order: ['a', 'b'] });
+    await flush();
+
+    expect(first).toHaveLength(1);
+    expect(second.length).toBeGreaterThan(1);
+    b.stop();
+  });
+
+  it('stops on the abort signal', async () => {
+    const { service } = makeService();
+    const provider = createLayoutDataset(service);
+    const frames: unknown[] = [];
+    const controller = new AbortController();
+
+    provider.subscribe!(context(controller.signal), (data) => frames.push(data));
+    await flush();
+    expect(frames).toHaveLength(1);
+
+    controller.abort();
+    await service.setLayout({ order: ['a', 'b'] });
+    await flush();
+    expect(frames).toHaveLength(1);
+  });
+
+  it('never polls: no frame arrives while nothing changes', async () => {
+    vi.useFakeTimers();
+    try {
+      const { service } = makeService();
+      const provider = createLayoutDataset(service);
+      const frames: unknown[] = [];
+      const sub = provider.subscribe!(context(), (data) => frames.push(data));
+      await flush();
+      expect(frames).toHaveLength(1);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(frames).toHaveLength(1);
+      sub.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('drops the initial emit when stopped before the read resolves', async () => {
+    const { service } = makeService();
+    const provider = createLayoutDataset(service);
+    const frames: unknown[] = [];
+
+    const sub = provider.subscribe!(context(), (data) => frames.push(data));
+    sub.stop();
+    await flush();
+    expect(frames).toHaveLength(0);
+  });
+});
