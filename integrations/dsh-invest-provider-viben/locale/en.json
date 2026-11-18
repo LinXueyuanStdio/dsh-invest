@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Viben",
-    "description": "Viben community for the invest home page: email sign-in plus Following / Discover / For you / Trending tabs."
+    "description": "Viben community for the invest home page: browser OAuth sign-in, Following / Discover / For you / Trending tabs, and the What’s hot today card."
   }
 }
