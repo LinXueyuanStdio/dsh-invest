@@ -1,37 +1,81 @@
-/** 入口：行情与详情都在同一份 manifest 里，榜单走独立的 dataset 面。 */
+/** 入口：行情/详情走 manifest，三张发现页卡片走 dataset 与 `investHomeCards` 两个接缝。 */
 
 import { describe, expect, it } from 'vitest';
-import type { DatasetProvider, InvestHostCtx, VenueManifest } from 'dsh-invest';
-import { apply, inject, name } from '../src/index.ts';
+import type { DatasetProvider, VenueManifest } from 'dsh-invest';
+import type { HomeCardRegistration } from 'dsh-invest-home';
+import { apply, name } from '../src/index.ts';
+
+/** 一次 apply 的记账与宿主替身。 */
+function fakeHost(services: Record<string, unknown>) {
+  const injections: Array<{
+    deps: readonly string[];
+    run: (injected: { get(name: string): unknown }) => (() => void) | void;
+  }> = [];
+  const effects: Array<() => void> = [];
+  const warnings: string[] = [];
+  const manifests: VenueManifest[] = [];
+  const datasets: DatasetProvider[] = [];
+  const cards: HomeCardRegistration[] = [];
+
+  const invest = {
+    provideVenues(batch: readonly VenueManifest[]) {
+      manifests.push(...batch);
+      return () => { manifests.length = 0; };
+    },
+    provideDatasets(batch: readonly DatasetProvider[]) {
+      datasets.push(...batch);
+      return () => { datasets.length = 0; };
+    },
+  };
+  const investHomeCards = {
+    register(card: HomeCardRegistration) {
+      cards.push(card);
+      return () => {
+        const at = cards.findIndex((one) => one.id === card.id);
+        if (at >= 0) cards.splice(at, 1);
+      };
+    },
+  };
+  const resolved = { invest, investHomeCards, ...services };
+
+  const ctx = {
+    effect(run: () => (() => void) | void, label?: string) {
+      void label;
+      const dispose = run();
+      effects.push(typeof dispose === 'function' ? dispose : () => {});
+    },
+    inject(
+      deps: readonly string[],
+      run: (injected: { get(name: string): unknown }) => (() => void) | void,
+    ) {
+      injections.push({ deps, run });
+      return { dispose() {} };
+    },
+    logger: { warn: (message: string) => { warnings.push(message); } },
+  };
+
+  return { injections, effects, warnings, manifests, datasets, cards, resolved, ctx };
+}
+
+/** 跑 apply 并把注入回调立即执行（模拟服务已经到位）。 */
+function start(services: Record<string, unknown> = {}) {
+  const host = fakeHost(services);
+  apply(host.ctx as never);
+  for (const injection of host.injections) {
+    injection.run({ get: (dep: string) => host.resolved[dep as keyof typeof host.resolved] });
+  }
+  return host;
+}
 
 describe('apply', () => {
-  it('注册一份带 history/detail 的 manifest，外加四个榜单 dataset', () => {
-    const manifests: VenueManifest[] = [];
-    const datasets: DatasetProvider[] = [];
-    const disposers: Array<() => void> = [];
-    const ctx = {
-      effect(run: () => (() => void) | void) {
-        const dispose = run();
-        disposers.push(typeof dispose === 'function' ? dispose : () => {});
-      },
-      invest: {
-        provideVenues(batch: readonly VenueManifest[]) {
-          manifests.push(...batch);
-          return () => { manifests.splice(0, manifests.length); };
-        },
-        provideDatasets(batch: readonly DatasetProvider[]) {
-          datasets.push(...batch);
-          return () => { datasets.splice(0, datasets.length); };
-        },
-      },
-    } as unknown as InvestHostCtx;
+  it('用两个动态注入注册行情、榜单与三张卡片', () => {
+    const host = start();
+    expect(host.injections.map((one) => one.deps)).toEqual([['invest'], ['investHomeCards']]);
 
     expect(name).toBe('dsh-invest-provider-eastmoney');
-    expect(inject).toEqual(['invest']);
-    apply(ctx);
 
-    expect(manifests).toHaveLength(1);
-    const manifest = manifests[0]!;
+    expect(host.manifests).toHaveLength(1);
+    const manifest = host.manifests[0]!;
     expect(manifest.id).toBe('eastmoney');
     expect(Object.keys(manifest.facets).sort()).toEqual(['catalog', 'detail', 'history']);
     expect(manifest.markets.length).toBeGreaterThan(0);
@@ -43,30 +87,25 @@ describe('apply', () => {
     expect(typeof detail.profile).toBe('function');
     expect(typeof detail.depth).toBe('function');
 
-    expect(datasets.map((one) => one.id).sort()).toEqual([
-      'eastmoney:capital-flow', 'eastmoney:hot-sectors', 'eastmoney:hot-stocks', 'eastmoney:limit-up',
+    expect(host.datasets.map((one) => one.id)).toEqual([
+      'eastmoney:hot-stocks', 'eastmoney:hot-sectors', 'eastmoney:limit-up',
     ]);
+    expect(host.cards.map((one) => one.id)).toEqual([
+      'eastmoney:hot-stocks', 'eastmoney:hot-sectors', 'eastmoney:limit-up',
+    ]);
+  });
 
-    for (const dispose of disposers) dispose();
-    expect(manifests).toEqual([]);
-    expect(datasets).toEqual([]);
+  it('effect 撤销后行情、榜单与卡片都摘掉', () => {
+    const host = start();
+    for (const dispose of [...host.effects].reverse()) dispose();
+    expect(host.manifests).toEqual([]);
+    expect(host.datasets).toEqual([]);
+    expect(host.cards).toEqual([]);
   });
 
   it('详情切面的 accepts 认 CN 四家 venue,不认其它 venue', () => {
-    const manifests: VenueManifest[] = [];
-    const ctx = {
-      effect(run: () => (() => void) | void) { run(); },
-      invest: {
-        provideVenues(batch: readonly VenueManifest[]) {
-          manifests.push(...batch);
-          return () => {};
-        },
-        provideDatasets() { return () => {}; },
-      },
-    } as unknown as InvestHostCtx;
-    apply(ctx);
-
-    const detail = manifests[0]!.facets.detail!;
+    const host = start();
+    const detail = host.manifests[0]!.facets.detail!;
     expect(detail.accepts({ venue: 'sse', symbol: '510050' })).toBe(true);
     expect(detail.accepts({ venue: 'szse', symbol: '159915' })).toBe(true);
     expect(detail.accepts({ venue: 'eastmoney', symbol: '510300' })).toBe(true);
@@ -76,27 +115,25 @@ describe('apply', () => {
   });
 });
 
-
-describe('effect 失败回滚', () => {
-  it('effect 在回调之后抛错时，注册被显式撤销', () => {
-    let disposed = 0;
-    const dispose = (): void => { disposed += 1; };
-    const ctx = {
-      effect(callback: () => (() => void) | void) {
-        callback();
-        throw new Error('effect failed');
-      },
-      invest: {
-        provideVenue: () => dispose,
-        provideVenues: () => dispose,
-        provideDatasets: () => dispose,
-      },
-    };
-    try {
-      apply(ctx as never);
-    } catch {
-      // 有的包让 effect 错误冒泡，有的折成告警；两种都必须先撤销注册。
+describe('降级', () => {
+  it('服务缺席只告警，不抛', () => {
+    const host = fakeHost({ invest: undefined, investHomeCards: undefined });
+    expect(() => apply(host.ctx as never)).not.toThrow();
+    for (const injection of host.injections) {
+      expect(() => injection.run({ get: () => undefined })).not.toThrow();
     }
-    expect(disposed).toBe(1);
+    expect(host.warnings.length).toBeGreaterThan(0);
+    expect(host.manifests).toEqual([]);
+    expect(host.datasets).toEqual([]);
+    expect(host.cards).toEqual([]);
+  });
+
+  it('ctx.inject 不可用（老宿主）只告警', () => {
+    const warnings: string[] = [];
+    expect(() => apply({
+      effect() {},
+      logger: { warn: (message: string) => { warnings.push(message); } },
+    } as never)).not.toThrow();
+    expect(warnings.length).toBeGreaterThan(0);
   });
 });
