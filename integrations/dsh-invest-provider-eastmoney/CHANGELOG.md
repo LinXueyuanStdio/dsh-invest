@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- 新增 `dataset` 面（`ctx.invest.provideDatasets`）：`eastmoney:hot-stocks`（涨幅榜）、
+  `eastmoney:hot-sectors`（行业板块）、`eastmoney:limit-up`（涨停池，含连板/封单/封板时间）、
+  `eastmoney:capital-flow`（主力净流入榜）。四个共用一个串行闸（≥1.1s），因为东财按 IP 风控；
+  `limit-up` 的 `date` 缺省按北京时间取今天。
+- 榜单不翻页、不补默认值：`data:null` 折成 `not-covered`（非交易日），`diff` 结构变化折成
+  `upstream-error`，空数组就是空数组。
+
 ## 0.2.0 - 2026-11-16
 
 - 增加 `locale/en.json` 与 `locale/zh.json`:插件页「包含的组件」里这一行的开关标题与

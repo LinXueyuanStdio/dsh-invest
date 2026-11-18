@@ -67,6 +67,24 @@ pnpm add dsh-invest-provider-eastmoney
 | 周期 | `1 / 5 / 15 / 30 / 60 / D / W / M`（上游 `klt` 1/5/15/30/60/101/102/103） |
 | 复权 | 前复权（`fqt=1`），与腾讯源同一口径 |
 | 目录 | `clist` 的四个 `MK` 板块（沪/深 ETF、沪/深 LOF），按 `type: etf` 上报 |
+| dataset | `eastmoney:hot-stocks` / `hot-sectors` / `limit-up` / `capital-flow` |
+
+### dataset（发现页卡片的数据源）
+
+四个横截面榜单，走 `ctx.invest.provideDatasets`（不是 venue 切面 —— 它们没有标的与周期）。
+宿主按 5s 地板轮询、单飞，经同一条 WS 推给页面；**四个共用一个串行闸**（相邻两次请求
+≥1.1s），因为首屏会同时读它们，而东财按 IP 风控。
+
+| id | 载荷 `items[]` 字段 | 水印 |
+|---|---|---|
+| `hot-stocks` | `ticker/name/price/changePct/turnoverRate/amount` | 沪深京涨幅榜（`fid=f3`） |
+| `hot-sectors` | `code/name/changePct/upCount/downCount/leader/leaderChangePct/amount` | 行业板块（`m:90+t:2`） |
+| `limit-up` | `ticker/name/price/changePct/limitDays/stat/firstSeal/lastSeal/sealFund/breakTimes/industry/amount/floatCap/turnoverRate` | 当日涨停池（`push2ex`，`date` 参数缺省北京时间今天） |
+| `capital-flow` | `ticker/name/price/changePct/mainNet/mainPct` | 主力净流入榜（`fid=f62`） |
+
+`params` 只有 `limit`（1–100，缺省 20/12/20/20）；`limit-up` 另有 `date`（`YYYY-MM-DD`）。
+单位口径：涨停池的 `price` 上游是「元 × 1000」（已除），`changePct` 上游已是百分数（未除）；
+`amount` / `sealFund` / `mainNet` 单位元。
 
 代码写法：裸 6 位（`510050`）或带前缀（`sh510050` / `sz159915`）。只认场内基金
 代码段（`5` 开头沪市、`15/16/18` 开头深市），且**前缀不能覆盖代码段**：`sh600519`
