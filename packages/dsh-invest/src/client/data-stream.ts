@@ -18,6 +18,9 @@
  *     唯一线索,而它可能在首次订阅之后才到(`session.ts` 的模块持有者)。
  *  4. **dataset 的旧数据要能说成旧**。`frame.stale` 是宿主给的唯一线索,丢了它等于
  *     把「上游没刷新成功」说成「刚拿到」。
+ *  5. **两种订阅的状态不能混用**。行情的 `status` 帧驱动页面 `connected`/`status`
+ *     （图表靠它回退轮询）；dataset 的 `status` 帧只改那条订阅自己的句柄 ——
+ *     一张卡片的上游故障不该把整页行情判成不可用。
  *
  * @module dsh-invest/client/data-stream
  */
@@ -66,6 +69,15 @@ export interface DatasetStreamHandle {
   stop(): void;
   /** 让宿主重读一次上游；连接没开时丢弃（重连会重放订阅，不必补发）。 */
   refresh(): void;
+  /**
+   * 这条订阅自己的状态变化；立即回调一次当前值。
+   *
+   * 与页面级 `onStatus` 刻意分开：一张卡片的上游 `down` 不该让整页的图表回退轮询，
+   * 反之页面的 `retrying` 也不代表这份数据一定是旧的。
+   */
+  onStatus(callback: (status: StreamStatus) => void): () => void;
+  /** 此刻这条订阅的状态；`stop()` 之后是 `down`。 */
+  readonly status: StreamStatus;
 }
 
 /** 行情帧的处理器：每根形成中/刚收盘的 K 线（epoch ms，与宿主一致）。 */
@@ -117,7 +129,8 @@ export interface DataStream {
    * 此刻页面的状态。
    *
    * `connected` 只能回答「能不能推」，这里额外区分「正在重连」与「已经断了」。
-   * dataset store 用它把卡片状态说准（status 帧会更新它）。
+   * **只有行情的 `status` 帧会驱动它**；dataset 的状态在各自句柄上（见
+   * {@link DatasetStreamHandle.status}），一张卡片的上游故障不该让图表回退轮询。
    */
   readonly status: StreamStatus;
   /** 关连接并清所有定时器;之后不再重连。 */
@@ -164,6 +177,9 @@ interface DatasetSub extends SubBase {
   readonly params: unknown;
   readonly onData: DatasetDataHandler;
   readonly onError: DatasetErrorHandler | undefined;
+  /** 这条订阅自己的状态；只由它的 `status` 帧、`subscribed` ack 与断线驱动。 */
+  state: StreamStatus;
+  readonly statusListeners: Set<(status: StreamStatus) => void>;
 }
 
 /** 一条内部订阅。 */
@@ -263,6 +279,20 @@ export function createDataStream(options: DataStreamOptions): DataStream {
   };
 
   /**
+   * 改一条 dataset 订阅自己的状态。
+   *
+   * 刻意**不碰**页面级 `upstreamState`：dataset 的上游失败（一张热榜卡片拉不到）
+   * 不该把整页的行情推送判成不可用，否则图表会为一张卡片的故障回退轮询。
+   * @param sub - 目标订阅。
+   * @param status - 新状态。
+   */
+  const setDatasetStatus = (sub: DatasetSub, status: StreamStatus): void => {
+    if (sub.state === status) return;
+    sub.state = status;
+    for (const listener of [...sub.statusListeners]) listener(status);
+  };
+
+  /**
    * 只给**这一条**订阅排退避重订。
    *
    * 以前任一 `upstream-error` 都关 socket：一条坏订阅会把整页的推送一起打断（其它
@@ -348,15 +378,25 @@ export function createDataStream(options: DataStreamOptions): DataStream {
     if (frame['op'] === 'subscribed') {
       clearSubRetry(sub);
       sub.attempts = 0;
+      // dataset 的 ack 是「这条订阅已在上游挂上」的判据；行情仍由页面 open 代表。
+      if (sub.kind === 'dataset') setDatasetStatus(sub, 'live');
       return;
     }
     if (frame['op'] === 'status') {
-      /*
-       * dataset 的 status 与行情的 status 同形：宿主用同一条连接报上游状态。
-       * 折进页面级的 `status`，卡片才能说清「正在重连」而不是转圈。
-       */
       const state = frame['state'];
       if (state !== 'live' && state !== 'retrying' && state !== 'down') return;
+      if (sub.kind === 'dataset') {
+        /*
+         * dataset 的状态只属于这一条订阅：一张卡片的上游 down 不该把整页行情判成
+         * 不可用（图表会因此回退轮询），反之页面重连也不代表这份数据过期。
+         */
+        setDatasetStatus(sub, state);
+        return;
+      }
+      /*
+       * 行情的 status 是页面级的：`connected` 与 `status` 都由它驱动，图表靠它
+       * 决定是否回退轮询。同一条 socket 上只有它允许触发页面状态变化。
+       */
       if (state === upstreamState) return;
       upstreamState = state;
       notify();
@@ -429,7 +469,11 @@ export function createDataStream(options: DataStreamOptions): DataStream {
       socket = undefined;
       opened = false;
       // 页面级重连会在 open 时按当前订阅集重发；单条退避定时器留着只会重复订阅。
-      for (const sub of subs.values()) clearSubRetry(sub);
+      for (const sub of subs.values()) {
+        clearSubRetry(sub);
+        // dataset 的订阅在重连重放之前是断的；行情由页面级 connected 表达。
+        if (sub.kind === 'dataset') setDatasetStatus(sub, 'retrying');
+      }
       notify();
       scheduleReconnect();
     };
@@ -453,7 +497,15 @@ export function createDataStream(options: DataStreamOptions): DataStream {
   /** 退订一条；发帧与清账都只做一次。 */
   const unsubscribe = (id: string): void => {
     const current = subs.get(id);
-    if (current !== undefined) clearSubRetry(current);
+    if (current !== undefined) {
+      clearSubRetry(current);
+      // dataset 句柄 stop 之后是终态 down；行情没有单条订阅的状态，由页面级表达。
+      if (current.kind === 'dataset') {
+        setDatasetStatus(current, 'down');
+        // 终态之后再无变化；留着监听只会把卡片/store 的闭包钉在这个句柄上。
+        current.statusListeners.clear();
+      }
+    }
     if (!subs.delete(id)) return;
     sendFrame(unsubscribeFrame(id));
   };
@@ -474,9 +526,27 @@ export function createDataStream(options: DataStreamOptions): DataStream {
       return () => unsubscribe(id);
     },
     subscribeDataset(dataset, params, onData, onError) {
-      if (disposed) return { stop: () => {}, refresh: () => {} };
+      if (disposed) {
+        return {
+          stop: () => {},
+          refresh: () => {},
+          onStatus: (callback) => { callback('down'); return () => {}; },
+          get status(): StreamStatus { return 'down'; },
+        };
+      }
       const id = `d${++lastId}`;
-      addSub(id, { kind: 'dataset', dataset, params, onData, onError, attempts: 0 });
+      const sub: DatasetSub = {
+        kind: 'dataset',
+        dataset,
+        params,
+        onData,
+        onError,
+        attempts: 0,
+        // ack 之前不知道上游挂没挂上；`subscribed` 会把它推到 live。
+        state: 'retrying',
+        statusListeners: new Set(),
+      };
+      addSub(id, sub);
       return {
         stop: () => unsubscribe(id),
         refresh: () => {
@@ -484,6 +554,19 @@ export function createDataStream(options: DataStreamOptions): DataStream {
           // 变成卡片上的错误说明。
           if (!subs.has(id)) return;
           sendFrame({ op: 'refresh', id });
+        },
+        onStatus: (callback) => {
+          // 已 stop 的句柄只回终态，不再留一个永远不会再响的监听。
+          if (!subs.has(id)) {
+            callback(sub.state);
+            return () => {};
+          }
+          sub.statusListeners.add(callback);
+          callback(sub.state);
+          return () => { sub.statusListeners.delete(callback); };
+        },
+        get status() {
+          return sub.state;
         },
       };
     },
@@ -503,7 +586,14 @@ export function createDataStream(options: DataStreamOptions): DataStream {
     dispose() {
       if (disposed) return;
       disposed = true;
-      for (const sub of subs.values()) clearSubRetry(sub);
+      for (const sub of subs.values()) {
+        clearSubRetry(sub);
+        // 页面连接销毁后句柄不能再假装还活着；先通知再清账。
+        if (sub.kind === 'dataset') {
+          setDatasetStatus(sub, 'down');
+          sub.statusListeners.clear();
+        }
+      }
       subs.clear();
       statusListeners.clear();
       if (timer !== undefined) clearTimeout(timer);
