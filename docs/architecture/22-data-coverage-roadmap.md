@@ -231,17 +231,21 @@ A 股侧的真实能力约等于「K 线 + 五档 + F10 + 个股新闻」，其�
 声明它会把图表默认翻成不复权、除权日出现跳空 —— 那是行为变更，不是修 bug。
 要取不复权得先改核心的默认值策略。
 
-### 7.5 ETF 没有湖
+### 7.5 ETF 没有湖（**已补**）
 
-`eastmoney` 的 manifest 只有 catalog/history/detail；腾讯湖声明 `markets: ['stock']`。
-⇒ 场内 ETF 的日线不进湖，离线/重启后自选看不到历史。属批次 2。
+原状：`eastmoney` 的 manifest 只有 catalog/history/detail；腾讯湖声明 `markets: ['stock']`。
+⇒ 场内 ETF 的日线不进湖，离线/重启后自选看不到历史。
+
+**2026-11-18 补齐**：`eastmoney` 新增 `lake` 切面（市场类型 `etf`，只回填日线，
+`fqt=1` 前复权，只存已收线的 bar，整日口径的日历）。周/月**不进湖** —— 那是上游
+聚合口径，与日线混存会出现两套数。
 
 ## 8 · 落地顺序
 
 | 批次 | 内容 | 为什么排这里 |
 |---|---|---|
 | **1**（2026-11-18 **已完成**） | ① §7.1 修 920；② 东财 `dataset`（hot-stocks/hot-sectors/limit-up；`capital-flow` 仍缺）；③ §7.4 接通 `adjust` 管道 | 全部零契约改动、零新包；datasets 直接决定「发现页」有没有数据 |
-| **2**（进行中） | ✅ `provider-cninfo`（公告 → `announcements`；互动问答 → `profile` 合并）；✅ §7.3 日历生成脚本（2027 待官方公布后跑一次）；✅ `provider-ths` 三个 dataset（热榜/北向/涨停，一致预期仍卡 GBK）；◻ §7.5 东财湖 | 每项都能独立发布；先后按「对现有界面的增益」 |
+| **2**（进行中） | ✅ `provider-cninfo`（公告 → `announcements`；互动问答 → `profile` 合并）；✅ §7.3 日历生成脚本（2027 待官方公布后跑一次）；✅ `provider-ths` 三个 dataset（热榜/北向/涨停，一致预期仍卡 GBK）；✅ §7.5 东财湖 | 每项都能独立发布；先后按「对现有界面的增益」 |
 | **3** | `provider-sina-option` → 期货 → 利率/宏观；同时评估 D 档 | 第一个新品种需要 `option` 身份的验收；D 档要看第 3 步的真实需求 |
 
 **批次 1 的 4 个 dataset 都遵循同一条**:一次 GET、串行限流 ≥1s、`read()` 返回
