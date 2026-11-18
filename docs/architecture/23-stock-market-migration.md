@@ -35,7 +35,7 @@
 |---|---|---|---|
 | A 股 K 线 / 目录 | `history` / `catalog` / `lake` | 腾讯已有；东财 A 股 venue 待加 | 腾讯已接 |
 | 实时行情快照（4 指数、7 全球、个股批量） | `dataset`（或 `quotes` 面） | `tencent:index-quotes`、`sina:global`、`eastmoney:quotes` | 未接 |
-| 两市成交额、涨跌家数、排行、热点、分时 | `dataset` | `tencent:turnover`、`eastmoney:breadth/movers/hotspots`、`tencent:trends` | 均已接；`tencent:turnover` 已改成逐日趋势（见 §10 Batch 2 Task 6） |
+| 两市成交额、涨跌家数、排行、热点、分时 | `dataset` | `tencent:turnover`、`eastmoney:breadth/movers/hotspots`、`eastmoney:trends` | 均已接；`tencent:turnover` 已改成逐日趋势（见 §10 Batch 2 Task 6） |
 | 财经资讯（要闻/快讯） | `dataset` | `eastmoney:headlines` / `eastmoney:flash` | 未接 |
 | 个股新闻 / F10 / 盘口 | `detail` 的 `news` / `profile` / `depth` | 东财 + 腾讯已有 | 已接 |
 | 公告 | `detail.announcements` | 巨潮 `dsh-invest-provider-cninfo` | 已接 |
@@ -272,9 +272,12 @@ stock.research / stock.news
   数据走 `newfqkline/get`（`fqkline` 的日线行没有成交额；`newfqkline` 下标 8 是
   万元），两个市场各一次请求，按交易日取交集。
 - 旧字段（`todayAmount` / `previousAmount` / `changePct` / `series` / `unavailable` …）
-  保留为由 `points` 派生的兼容投影，`dsh-invest-market` 的脉搏区不用改也不会崩。
+  **已移除**（review fix）：`dsh-invest-market` 的脉搏区改成读 `points`，标签改成
+  「最新交易日 / 上一交易日」，空序列画「暂无数据」而不是 `0.00`，并写明盘中最后
+  一根是部分成交额。日频数据不再造「同一分钟」的字段。
+- 宿主卡片注册加了 logger 诊断与逐张撤销（Task 7 的第二张卡不会被第一张的失败带走）。
 - 卡片：最新成交额/日期 + 相对前一交易日 + 30 根柱状走势；详情：放大图 + 逐日列表。
-  五态 + 重试；样式全部在 `.dsh-invest-tencent-*`。
+  五态 + 重试；空态带一句下一步；样式全部在 `.dsh-invest-tencent-*`。
 - e2e：`tencent:turnover` 从占位移入 `REAL`（首页现为 9 真 + 1 占位）。
 
 **2026-11-18 · `sina:global`**
@@ -294,7 +297,7 @@ stock.research / stock.news
 - `tencent:index-quotes`：4 个指数快照 + `marketStatus`（`preopen/auction/trading/break/closed`），5s；
 - `tencent:turnover`：今日累计、上一交易日**同一分钟**的累计、近 5 日总额；历史取不到时
   保留今日累计并标 `unavailable`，不拿收盘额冒充同期；10s；（2026-11-19 起改为
-  逐日 `points` 趋势，见上面的 Batch 2 Task 6 记录；旧字段退为兼容投影）；
+  逐日 `points` 趋势，见上面的 Batch 2 Task 6 记录；旧的分钟口径字段已移除）；
 - `eastmoney:breadth`（涨跌家数）、`movers`（四张个股榜）、`hotspots`（行业/概念）、
   `capital-flow`（主力资金，首页「暗盘资金」卡）、`headlines` / `flash`（解 `var ajaxResult`）、
   `trends`（4 指数分时，取上游 `f58` 均价，不自己用成交量额算）；

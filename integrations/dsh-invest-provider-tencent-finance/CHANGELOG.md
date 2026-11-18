@@ -12,9 +12,10 @@
   改成近 N 个交易日的**逐日两市成交额** `{ points: [{ date, amount }] }`（元），
   `limit` 1–100、缺省 30、60s。数据走 `newfqkline/get` 的日线（下标 8 是成交额，
   单位万元），沪 `sh000001` + 深 `sz399001` 按日相加。旧字段
-  （`todayAmount`/`previousAmount`/`changePct`/`series`/`unavailable`…）保留为由
-  `points` 派生的兼容投影，行情页不需要改。空 `day` 是空载荷；缺成交额列、
-  缺 `day`、`code != 0` 折 `upstream-error`；429 折 `rate-limited`。
+  （`todayAmount`/`previousAmount`/`changePct`/`series`/`unavailable`…）**已移除**，
+  `dsh-invest-market` 的脉搏区同步改成读 `points` 并改标「最新交易日 / 上一交易日」。
+  日频口径下「较前日」盘中比较的是部分成交额，卡片/行情页会写明。空 `day` 是空载荷；
+  缺成交额列、缺 `day`、`code != 0` 折 `upstream-error`；429 折 `rate-limited`。
 - 新增行情侧栏 dataset（`ctx.invest.provideDatasets`）：
   - `tencent:index-quotes` → 4 个 A 股指数的最新快照 + `marketStatus`（5s）；
 - **休市日改成数据文件 + 生成脚本**：`src/host/holidays.json`（年份 → 该年休市日）

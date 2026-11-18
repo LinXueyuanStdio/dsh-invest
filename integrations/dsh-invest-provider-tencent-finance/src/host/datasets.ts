@@ -326,31 +326,6 @@ export function combineTurnoverPoints(
 }
 
 /**
- * 把逐日序列投影成旧行情页认识的形状（兼容字段，不额外请求）。
- * @param points - 按日期升序的逐日成交额。
- * @returns `tencent:turnover` 载荷。
- */
-function turnoverPayloadOf(points: readonly TurnoverPoint[]): TurnoverPayload {
-  const latest = points.at(-1);
-  const previous = points.at(-2);
-  return {
-    points,
-    tradeDate: latest?.date ?? '',
-    marketMinute: latest === undefined ? '' : '1500',
-    todayAmount: latest?.amount ?? 0,
-    previousTradeDate: previous?.date ?? null,
-    previousAmount: previous?.amount ?? null,
-    changePct: latest !== undefined && previous !== undefined && previous.amount > 0
-      ? (latest.amount - previous.amount) / previous.amount * 100
-      : null,
-    series: points,
-    unavailable: latest === undefined
-      ? ['comparison', 'series']
-      : previous === undefined ? ['comparison'] : [],
-  };
-}
-
-/**
  * 读一份日线响应；网络/WAF 换主机，429 不换（换一台还是被限速）。
  * @param port - 出站面。
  * @param code - 指数代码。
@@ -439,12 +414,13 @@ function turnoverProvider(): DatasetProvider {
     classifyError: classifyDatasetError,
     async read(ctx) {
       const limit = turnoverLimit(ctx);
-      // 多取几根再做交易日交集；640 是上游单次上限。
-      const count = Math.min(640, limit + TURNOVER_FETCH_SLACK);
+      // 多取几根再做交易日交集，避免上游缺一根时少画一天。上游单次最多 640 根，
+      // 但 `limit` 上限 100，加 5 根后仍在 640 以内，所以不需要再夹一次。
+      const count = limit + TURNOVER_FETCH_SLACK;
       const series = await Promise.all(TURNOVER_CODES.map(async (code) => (
         parseTurnoverRows(await readTurnoverBody(ctx.port, code, count, '腾讯成交额历史'), code)
       )));
-      return turnoverPayloadOf(combineTurnoverPoints(series, limit));
+      return { points: combineTurnoverPoints(series, limit) } satisfies TurnoverPayload;
     },
   };
 }

@@ -29,8 +29,9 @@
 
 ## dataset（行情侧栏）
 
-两个横截面 dataset，走 `ctx.invest.provideDatasets`（不是 venue 切面 —— 它们没有
-标的与周期轴）：
+两个只读 dataset，走 `ctx.invest.provideDatasets`（不是 venue 切面 —— 它们没有
+标的与周期轴）。注意二者形状不同：`tencent:index-quotes` 是横截面快照，
+`tencent:turnover` 是按交易日的**时间序列**：
 
 | id | 载荷 | 取数 |
 |---|---|---|
@@ -48,9 +49,12 @@
 - 空 `day` 是 `{ points: [] }`（空态），缺 `day`/行里没有成交额/`code != 0` 折
   `upstream-error`；HTTP 429 折 `rate-limited`。主备主机与日线 K 共用
   `ifzq.gtimg.cn` / `web.ifzq.gtimg.cn`，429 不换主机。
-- 载荷另带 `tradeDate/todayAmount/previousAmount/changePct/series/unavailable` 等
-  **兼容字段**（由 `points` 派生，不额外请求）：已发布的行情页仍按旧形状读同一份
-  dataset。新消费方只读 `points`，不要再依赖这些字段。
+- 载荷**只有 `points`**。行情页与首页卡片都从最后两个点自己算「最新交易日 /
+  上一交易日」，没有为日频序列保留「今日累计 / 同一分钟」一类的兼容字段 —— 那组
+  字段在日频数据上会把全天总额标成盘中累计。
+- **口径**：卡片/详情/行情页的「较前日」比较最后两根**日线**。收盘后是全天对全天；
+  盘中最后一根是当日累计到此刻的部分值，百分比因此偏低。界面会把这句话写出来，
+  不要把它当成同比（引用方也不要自己补 0 或拿全天额冒充）。
 - 上游是 GBK；本包只读数值与 ASCII 时间，**载荷不带中文名**，标签由界面自己写。
 - 空/部分：一个指数坏行只进 `unavailable`；四个全坏才折 `upstream-error`。
 

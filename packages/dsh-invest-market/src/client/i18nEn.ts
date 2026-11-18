@@ -49,11 +49,10 @@ export const DICT_EN = {
   'breadth.flat': 'Flat',
 
   'turnover.label': 'Market turnover',
-  'turnover.today': 'Today',
-  'turnover.previous': 'Prior day, same minute',
-  'turnover.change': 'vs. prior day',
-  'turnover.noComparison': 'No matching minute yet — no comparison is shown',
-  'turnover.noSeries': '5-day series unavailable',
+  'turnover.latestDay': 'Latest trading day {date}',
+  'turnover.previousDay': 'Prior trading day',
+  'turnover.change': 'vs. prior trading day',
+  'turnover.caveat': 'Daily turnover; while the market is open the latest bar is partial, so the change understates',
 
   'movers.gainers': 'Gainers',
   'movers.losers': 'Losers',

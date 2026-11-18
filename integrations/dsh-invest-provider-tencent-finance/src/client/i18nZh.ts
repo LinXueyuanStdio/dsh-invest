@@ -11,6 +11,7 @@
 export const DICT_ZH = {
   'state.loading': '加载中…',
   'state.empty': '暂无数据',
+  'state.emptyHint': '稍后自动刷新',
   'state.error': '加载失败',
   'state.retry': '重试',
   'state.stale': '行情可能已过期',
@@ -21,6 +22,7 @@ export const DICT_ZH = {
   'turnover.date': '日期',
   'turnover.amount': '成交额（元）',
   'turnover.caption': '近 {count} 个交易日两市成交额（沪 + 深）',
+  'turnover.caveat': '日成交额；盘中最新一根为部分成交额，较前日的涨跌幅会偏低',
   'turnover.chartAria': '近 {count} 个交易日两市成交额走势',
   'detail.turnover': '两市成交额：最近 {count} 个交易日',
 } as const;

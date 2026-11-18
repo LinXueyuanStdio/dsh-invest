@@ -285,44 +285,55 @@ function BreadthBody(props: { value: MarketBreadth; t: Translate; locale: string
   );
 }
 
-/** 两市成交额。 */
+/**
+ * 两市成交额：日频序列（最新交易日 / 上一交易日）。
+ *
+ * 载荷是逐日总额，不是盘中累计，所以这里不写“今日累计 / 同一分钟”。盘中最新的
+ * 那根日线是本日累计到此刻的部分值，涨跌幅因此偏低 —— 这句口径写在下面，不让
+ * 用户把“部分对全天”当成同比。
+ */
 function TurnoverBody(props: { value: TurnoverPayload; t: Translate; locale: string }): ReactNode {
   const { value, t, locale } = props;
-  const maxSeries = value.series.reduce((max, one) => Math.max(max, one.amount), 0);
+  // 失败开放：混装的旧 provider 没有 `points`，按空态画，不让整页崩在 `.at()`。
+  const points = Array.isArray(value.points) ? value.points : [];
+  const latest = points.at(-1);
+  if (latest === undefined) return <p className="dsh-invest-market-empty">{t('state.empty')}</p>;
+  const previous = points.at(-2);
+  const changePct = previous !== undefined && previous.amount > 0
+    ? (latest.amount - previous.amount) / previous.amount * 100
+    : null;
+  const maxSeries = points.reduce((max, one) => Math.max(max, one.amount), 0);
   return (
     <div className="dsh-invest-market-turnover">
       <div className="dsh-invest-market-turnover-main">
-        <span className="dsh-invest-market-turnover-amount">{formatAmount(value.todayAmount, locale)}</span>
-        {value.changePct === null ? null : (
-          <span className={`dsh-invest-market-turnover-change ${toneClass(toneOf(value.changePct))}`}>
-            {formatPct(value.changePct)}
+        <span className="dsh-invest-market-turnover-amount">{formatAmount(latest.amount, locale)}</span>
+        {changePct === null ? null : (
+          <span
+            className={`dsh-invest-market-turnover-change ${toneClass(toneOf(changePct))}`}
+            title={t('turnover.change')}
+          >
+            {formatPct(changePct)}
           </span>
         )}
       </div>
       <div className="dsh-invest-market-turnover-meta">
-        <span>{t('turnover.today')}</span>
-        <strong>{formatAmount(value.todayAmount, locale)}</strong>
-        <span>{t('turnover.previous')}</span>
-        <strong>{value.previousAmount === null ? '—' : formatAmount(value.previousAmount, locale)}</strong>
+        <span>{t('turnover.latestDay', { date: latest.date })}</span>
+        <strong>{formatAmount(latest.amount, locale)}</strong>
+        <span>{t('turnover.previousDay')}</span>
+        <strong>{previous === undefined ? '—' : formatAmount(previous.amount, locale)}</strong>
       </div>
-      {value.unavailable.includes('comparison') ? (
-        <p className="dsh-invest-market-hint">{t('turnover.noComparison')}</p>
-      ) : null}
-      {value.series.length > 0 ? (
-        <div className="dsh-invest-market-turnover-series" aria-hidden="true">
-          {value.series.map((one) => (
-            <span key={one.date} className="dsh-invest-market-turnover-bar-wrap">
-              <span
-                className="dsh-invest-market-turnover-bar"
-                style={{ height: maxSeries > 0 ? `${Math.max(6, (one.amount / maxSeries) * 100)}%` : '6%' }}
-              />
-              <span className="dsh-invest-market-turnover-bar-label">{formatDay(one.date)}</span>
-            </span>
-          ))}
-        </div>
-      ) : value.unavailable.includes('series') ? (
-        <p className="dsh-invest-market-hint">{t('turnover.noSeries')}</p>
-      ) : null}
+      <p className="dsh-invest-market-hint">{t('turnover.caveat')}</p>
+      <div className="dsh-invest-market-turnover-series" aria-hidden="true">
+        {points.map((one) => (
+          <span key={one.date} className="dsh-invest-market-turnover-bar-wrap">
+            <span
+              className="dsh-invest-market-turnover-bar"
+              style={{ height: maxSeries > 0 ? `${Math.max(6, (one.amount / maxSeries) * 100)}%` : '6%' }}
+            />
+            <span className="dsh-invest-market-turnover-bar-label">{formatDay(one.date)}</span>
+          </span>
+        ))}
+      </div>
     </div>
   );
 }

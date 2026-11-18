@@ -37,8 +37,16 @@ export const TENCENT_CSS = `
 }
 
 .dsh-invest-tencent-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
   padding: 6px 2px;
   color: var(--tencent-muted);
+}
+
+.dsh-invest-tencent-state-hint {
+  font-size: 11px;
 }
 
 .dsh-invest-tencent-state-error {
@@ -84,6 +92,11 @@ export const TENCENT_CSS = `
   align-items: baseline;
   gap: 6px;
   margin-bottom: 2px;
+}
+
+.dsh-invest-tencent-latest-label {
+  color: var(--tencent-muted);
+  font-size: 11px;
 }
 
 .dsh-invest-tencent-amount {
@@ -136,6 +149,12 @@ export const TENCENT_CSS = `
 
 .dsh-invest-tencent-caption {
   margin: 4px 0 0;
+  color: var(--tencent-muted);
+  font-size: 11px;
+}
+
+.dsh-invest-tencent-caveat {
+  margin: 2px 0 0;
   color: var(--tencent-muted);
   font-size: 11px;
 }

@@ -211,21 +211,14 @@ describe('tencent:turnover', () => {
     const { port, urls } = turnoverPort();
     const payload = await read(providerOf(TURNOVER_DATASET), { limit: 2 }, port) as {
       points: Array<{ date: string; amount: number }>;
-      todayAmount: number;
-      previousAmount: number;
-      changePct: number;
-      series: unknown[];
     };
     // 每万元 ×10^4：沪 1/2/3 百万 + 深 4/5/6 百万 = 5/7/9 百万。
     expect(payload.points).toEqual([
       { date: '2026-11-17', amount: 7_000_000 },
       { date: '2026-11-18', amount: 9_000_000 },
     ]);
-    // 兼容投影（行情页仍读这组字段）；与 points 同源，不额外请求。
-    expect(payload.todayAmount).toBe(9_000_000);
-    expect(payload.previousAmount).toBe(7_000_000);
-    expect(payload.changePct).toBeCloseTo((9_000_000 - 7_000_000) / 7_000_000 * 100);
-    expect(payload.series).toEqual(payload.points);
+    // 载荷只有 points：消费方自己从最后两个点算「最新 / 上一交易日」。
+    expect(Object.keys(payload)).toEqual(['points']);
     expect(urls).toHaveLength(2);
     for (const url of urls) {
       expect(url).toContain('/appstock/app/newfqkline/get');

@@ -49,11 +49,10 @@ export const DICT_ZH = {
   'breadth.flat': '平',
 
   'turnover.label': '两市成交额',
-  'turnover.today': '今日累计',
-  'turnover.previous': '上一交易日同期',
-  'turnover.change': '较上一交易日同期',
-  'turnover.noComparison': '暂无法匹配同一分钟，不给同比',
-  'turnover.noSeries': '近 5 日序列暂不可用',
+  'turnover.latestDay': '最新交易日 {date}',
+  'turnover.previousDay': '上一交易日',
+  'turnover.change': '较上一交易日',
+  'turnover.caveat': '日成交额；盘中最新一根为部分成交额，涨跌幅会偏低',
 
   'movers.gainers': '涨幅榜',
   'movers.losers': '跌幅榜',
