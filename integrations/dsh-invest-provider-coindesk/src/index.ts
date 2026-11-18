@@ -73,7 +73,7 @@ export function apply(ctx: InvestHostCtx): void {
   const log = logOf(ctx, 'dsh-invest-provider-coindesk');
   const manifest = coindeskManifest();
   try {
-    registerVenueEffect(ctx, 'coindesk:detail', () => ctx.invest.provideVenue(manifest));
+    registerVenueEffect(ctx, 'coindesk:detail', () => ctx.invest.provideVenue({ ...manifest, plugin: PLUGIN_NAME }));
   } catch (error) {
     log.warn(`${LOG_PREFIX} 详情切面注册失败:${error instanceof Error ? error.message : String(error)}`);
   }

@@ -50,12 +50,37 @@ export function providerStatusEntryOf(value: unknown): ProviderStatusEntry | und
   if (typeof name !== 'string' || name.trim() === '') return undefined;
   const strings = (input: unknown): string[] =>
     Array.isArray(input) ? input.filter((one): one is string => typeof one === 'string') : [];
+  const inUse = typeof record['inUse'] === 'object' && record['inUse'] !== null
+    ? record['inUse'] as Record<string, unknown>
+    : {};
+  const healthRaw = typeof record['health'] === 'object' && record['health'] !== null
+    ? record['health'] as Record<string, unknown>
+    : undefined;
+  const errorRaw = healthRaw === undefined || typeof healthRaw['lastError'] !== 'object' || healthRaw['lastError'] === null
+    ? undefined
+    : healthRaw['lastError'] as Record<string, unknown>;
+  const lastError = errorRaw === undefined
+    || typeof errorRaw['at'] !== 'number'
+    || typeof errorRaw['message'] !== 'string'
+    || typeof errorRaw['venue'] !== 'string'
+    ? undefined
+    : { at: errorRaw['at'], message: errorRaw['message'], venue: errorRaw['venue'] };
+  const lastSuccess = healthRaw === undefined || typeof healthRaw['lastSuccess'] !== 'number'
+    ? undefined
+    : healthRaw['lastSuccess'];
   return {
     package: name,
     venues: strings(record['venues']),
     configs: strings(record['configs']),
     configured: record['configured'] === true,
     writable: record['writable'] === true,
+    inUse: {
+      charts: typeof inUse['charts'] === 'number' ? inUse['charts'] : 0,
+      watchlist: typeof inUse['watchlist'] === 'number' ? inUse['watchlist'] : 0,
+    },
+    ...(lastSuccess === undefined && lastError === undefined
+      ? {}
+      : { health: { ...(lastSuccess === undefined ? {} : { lastSuccess }), ...(lastError === undefined ? {} : { lastError }) } }),
   };
 }
 

@@ -9,8 +9,14 @@
  */
 
 import type { ProviderConfigBackend } from '../../shared/provider-config.ts';
-import type { ProviderStatusEntry, ProviderStatusList } from '../../shared/provider-status.ts';
+import type {
+  ProviderHealth,
+  ProviderStatusEntry,
+  ProviderStatusList,
+  ProviderUsageCounts,
+} from '../../shared/provider-status.ts';
 import type { VenueInfo } from '../../shared/invest/projection.ts';
+import type { VenueHealthRecord } from './venue-health.ts';
 import { projectProviderConfig } from './provider-config-routes.ts';
 
 /** 投影入参。 */
@@ -21,6 +27,10 @@ export interface ProviderStatusInput {
   readonly backends: readonly ProviderConfigBackend[];
   /** 配置注册表的 revision（诊断用）。 */
   readonly revision: number;
+  /** 图库/自选按 venue 的引用计数；缺席表示这个部署没有这两份读数。 */
+  readonly usage?: ProviderUsageCounts;
+  /** 按 venue 的最近成败；缺席表示这个部署没有记账。 */
+  readonly health?: Readonly<Record<string, VenueHealthRecord>>;
 }
 
 /** 一个包在投影过程中攒下的账。 */
@@ -71,14 +81,56 @@ export async function projectProviderStatus(input: ProviderStatusInput): Promise
   }
 
   const providers: ProviderStatusEntry[] = [...byPackage.entries()]
-    .map(([name, entry]) => ({
-      package: name,
-      venues: [...entry.venues].sort(),
-      configs: [...entry.configs].sort(),
-      configured: entry.configured,
-      writable: entry.configs.length > 0 && entry.writable,
-    }))
+    .map(([name, entry]) => {
+      const venues = [...entry.venues].sort();
+      const health = healthOf(venues, input.health);
+      return {
+        package: name,
+        venues,
+        configs: [...entry.configs].sort(),
+        configured: entry.configured,
+        writable: entry.configs.length > 0 && entry.writable,
+        inUse: {
+          charts: venues.reduce((sum, venue) => sum + (input.usage?.charts[venue] ?? 0), 0),
+          watchlist: venues.reduce((sum, venue) => sum + (input.usage?.watchlist[venue] ?? 0), 0),
+        },
+        ...(health === undefined ? {} : { health }),
+      };
+    })
     .sort((left, right) => left.package.localeCompare(right.package));
 
   return { revision: input.revision, providers, errors };
+}
+
+/**
+ * 一个包的最近成败：成功取最晚，错误取最晚且只在新于成功时保留。
+ *
+ * 保留一条已经过时的错误会让界面永远显示红色；反过来，只报成功又会把「刚刚
+ * 失败过」藏起来。两个时间戳比一下，取「现在到底怎样」。
+ * @param venues - 这个包注册的 venue。
+ * @param health - 按 venue 的记录。
+ * @returns 聚合结果；两边都没有时 undefined。
+ */
+function healthOf(
+  venues: readonly string[],
+  health: Readonly<Record<string, VenueHealthRecord>> | undefined,
+): ProviderHealth | undefined {
+  if (health === undefined) return undefined;
+  let lastSuccess: number | undefined;
+  let latest: { at: number; message: string; venue: string } | undefined;
+  for (const venue of venues) {
+    const record = health[venue];
+    if (record === undefined) continue;
+    if (record.lastSuccess !== undefined && (lastSuccess === undefined || record.lastSuccess > lastSuccess)) {
+      lastSuccess = record.lastSuccess;
+    }
+    if (record.lastError !== undefined && (latest === undefined || record.lastError.at > latest.at)) {
+      latest = { ...record.lastError, venue };
+    }
+  }
+  if (lastSuccess === undefined && latest === undefined) return undefined;
+  return {
+    ...(lastSuccess === undefined ? {} : { lastSuccess }),
+    ...(latest === undefined || (lastSuccess !== undefined && latest.at <= lastSuccess) ? {} : { lastError: latest }),
+  };
 }

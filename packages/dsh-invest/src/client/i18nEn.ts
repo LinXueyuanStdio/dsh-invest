@@ -1575,4 +1575,8 @@ export const DICT_EN = {
   'providerPage.statusNotConfigured': 'Not configured',
   'providerPage.statusMissing': 'Not registered (disabled or not loaded yet)',
   'providerPage.statusFailed': 'Could not read the runtime state: {message}',
+  'providerPage.statusInUseCharts': 'Charts: {count}',
+  'providerPage.statusInUseWatchlist': 'Watchlist rows: {count}',
+  'providerPage.statusLastError': 'Last failure ({venue}): {message}',
+  'providerPage.statusLastSuccess': 'Last success: {time}',
 } satisfies Record<DictKey, string>;

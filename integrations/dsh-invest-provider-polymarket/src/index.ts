@@ -72,8 +72,9 @@ function registerVenueEffect(
  */
 export function apply(ctx: InvestHostCtx): void {
   const log = logOf(ctx, PLUGIN_NAME);
-  registerVenueEffect(ctx, 'polymarket:venues', () => ctx.invest.provideVenues(polymarketManifests({
-    warn: (message) => log.warn(message),
-  })));
+  registerVenueEffect(ctx, 'polymarket:venues', () => ctx.invest.provideVenues(
+    polymarketManifests({ warn: (message) => log.warn(message) })
+      .map((manifest) => ({ ...manifest, plugin: PLUGIN_NAME })),
+  ));
   log.info('数据源 polymarket 已注册(预测市场:目录 / 概率 K 线 / 快照 / 简况;只读,不含下单)');
 }

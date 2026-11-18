@@ -24,7 +24,6 @@ import { NAMESPACE, PANEL_ID } from './constants.ts';
 import { describeError } from '../shared/errors.ts';
 import type { ProviderConfigApi, ProviderConfigList } from './provider-config-api.ts';
 import type { ProviderStatusApi } from './provider-status-api.ts';
-import type { ChartsClient } from './charts-api.ts';
 import type { ProviderStatusEntry } from '../shared/provider-status.ts';
 import type { ProviderConfigView } from '../shared/provider-config.ts';
 import { ProviderConfigEditor } from './components/provider-settings.tsx';
@@ -83,8 +82,6 @@ export interface PluginPageBindings {
   readonly providerConfigs?: ProviderConfigApi;
   /** 缺省取壳上的状态客户端。 */
   readonly providerStatus?: ProviderStatusApi;
-  /** 缺省取壳上的图库客户端(算「几张图在用」)。 */
-  readonly charts?: ChartsClient;
   /** 缺省请求 `/dsh-invest/health`。 */
   readonly health?: () => Promise<PluginHealth>;
   readonly warn?: (message: string) => void;
@@ -373,7 +370,6 @@ export function WorkbenchOverview({ view, bindings }: { readonly view?: string; 
 interface ProviderUsage {
   readonly state: 'loading' | 'ready' | 'missing' | 'failed' | 'unavailable';
   readonly entry?: ProviderStatusEntry;
-  readonly inUse?: number;
   readonly message?: string;
 }
 
@@ -388,7 +384,6 @@ interface ProviderUsage {
  */
 function useProviderUsage(packageName: string, bindings: PluginPageBindings): { usage: ProviderUsage; reload: () => void } {
   const api = bindings.providerStatus ?? getShell()?.providerStatus;
-  const charts = bindings.charts ?? getShell()?.charts;
   const [usage, setUsage] = useState<ProviderUsage>(api === undefined ? { state: 'unavailable' } : { state: 'loading' });
   const [revision, setRevision] = useState(0);
   useEffect(() => {
@@ -407,27 +402,13 @@ function useProviderUsage(packageName: string, bindings: PluginPageBindings): { 
           setUsage({ state: 'missing' });
           return;
         }
-        let inUse: number | undefined;
-        if (charts !== undefined && entry.venues.length > 0) {
-          try {
-            const documents = await charts.list();
-            if (!live) return;
-            const venues = new Set(entry.venues.map((venue) => venue.toLowerCase()));
-            inUse = documents.charts.filter((chart) => {
-              const prefix = chart.symbol.split(':')[0] ?? '';
-              return venues.has(prefix.toLowerCase());
-            }).length;
-          } catch {
-            inUse = undefined;
-          }
-        }
-        if (live) setUsage({ state: 'ready', entry, ...(inUse === undefined ? {} : { inUse }) });
+        if (live) setUsage({ state: 'ready', entry });
       } catch (error) {
         if (live) setUsage({ state: 'failed', message: describeError(error) });
       }
     })();
     return () => { live = false; };
-  }, [api, charts, packageName, revision]);
+  }, [api, packageName, revision]);
   return { usage, reload: () => { setRevision((count) => count + 1); } };
 }
 
@@ -456,14 +437,32 @@ function UsageLine({ usage, kit, onRetry }: {
   const entry = usage.entry;
   const parts = [
     entry.venues.length === 0 ? undefined : kit.t('providerPage.statusVenues', { count: entry.venues.length }),
-    usage.inUse === undefined || usage.inUse === 0 ? undefined : kit.t('providerPage.statusInUse', { count: usage.inUse }),
+    entry.inUse.charts === 0 ? undefined : kit.t('providerPage.statusInUseCharts', { count: entry.inUse.charts }),
+    entry.inUse.watchlist === 0 ? undefined : kit.t('providerPage.statusInUseWatchlist', { count: entry.inUse.watchlist }),
     entry.configured ? kit.t('providerPage.statusConfigured') : kit.t('providerPage.statusNotConfigured'),
   ].filter((part): part is string => part !== undefined);
-  return createElement('p', {
-    className: 'dsh-invest-provider-config-note',
-    'data-testid': 'plugin-provider-status',
-    'data-state': entry.configured ? 'configured' : 'missing',
-  }, parts.join(' · '));
+  const clock = entry.health?.lastSuccess === undefined
+    ? undefined
+    : new Date(entry.health.lastSuccess).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  return createElement('div', { className: 'dsh-invest-provider-status' },
+    createElement('p', {
+      className: 'dsh-invest-provider-config-note',
+      'data-testid': 'plugin-provider-status',
+      'data-state': entry.configured ? 'configured' : 'missing',
+    }, parts.join(' · ')),
+    entry.health?.lastError === undefined
+      ? clock === undefined
+        ? null
+        : createElement('p', { className: 'dsh-invest-provider-config-note', 'data-state': 'configured' },
+          kit.t('providerPage.statusLastSuccess', { time: clock }))
+      : createElement('p', {
+        className: 'dsh-invest-provider-config-note dsh-invest-dialog-error',
+        'data-state': 'failed',
+        'data-testid': 'plugin-provider-last-error',
+      }, kit.t('providerPage.statusLastError', {
+        venue: entry.health.lastError.venue,
+        message: entry.health.lastError.message,
+      })));
 }
 
 /**
@@ -540,8 +539,6 @@ export interface InstallPluginPageDeps {
   readonly providerConfigs?: ProviderConfigApi;
   /** 测试注入:provider 状态客户端。 */
   readonly providerStatus?: ProviderStatusApi;
-  /** 测试注入:图库客户端(算「几张图在用」)。 */
-  readonly charts?: ChartsClient;
   /** 测试注入:健康读取。 */
   readonly health?: () => Promise<PluginHealth>;
 }
@@ -566,7 +563,6 @@ export function installPluginPage(ctx: ClientCtx, deps: InstallPluginPageDeps): 
     open,
     ...(deps.providerConfigs === undefined ? {} : { providerConfigs: deps.providerConfigs }),
     ...(deps.providerStatus === undefined ? {} : { providerStatus: deps.providerStatus }),
-    ...(deps.charts === undefined ? {} : { charts: deps.charts }),
     ...(deps.health === undefined ? {} : { health: deps.health }),
     warn: deps.warn,
   };

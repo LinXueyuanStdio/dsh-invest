@@ -182,7 +182,9 @@ export function apply(ctx: HostCtx): void {
         return;
       }
       registerEffect(ctx, log, 'eastmoney:venues', () => {
-        const dispose = invest.provideVenues(eastmoneyManifests());
+        const dispose = invest.provideVenues(
+          eastmoneyManifests().map((manifest) => ({ ...manifest, plugin: name })),
+        );
         return typeof dispose === 'function' ? dispose : () => {};
       });
       // dataset 与 venue 是两套身份（没有 symbol/周期轴），所以分两次注册；

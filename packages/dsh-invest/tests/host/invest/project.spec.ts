@@ -60,6 +60,22 @@ describe('projectVenue', () => {
     expect(projectVenue(sampleManifest())?.catalogNames).toBeUndefined();
   });
 
+  it('每次读上游成功/失败都记到 hooks；not-covered 不算上游失败', async () => {
+    const events: string[] = [];
+    const hooks = {
+      success: (venue: string) => { events.push(`ok:${venue}`); },
+      failure: (venue: string) => { events.push(`fail:${venue}`); },
+    };
+    const good = projectVenue(withHistory({ fetch: async () => ({ bars: [] }) }), hooks)!;
+    await good.bars!({ ticker: '510050', timeframe: 'D', from: 0, to: 1000, limit: 10 }, { fetchJson: port.fetchJson });
+    const bad = projectVenue(withHistory({ fetch: async () => { throw new Error('429 rate limited'); } }), hooks)!;
+    await expect(bad.bars!({ ticker: '510050', timeframe: 'D', from: 0, to: 1000, limit: 10 }, { fetchJson: port.fetchJson })).rejects.toThrow('429');
+    // 标的根本不在这个源里：是调用方的问题，不该记成 provider 的失败。
+    await expect(bad.bars!({ ticker: 'NOPE', timeframe: 'D', from: 0, to: 1000, limit: 10 }, { fetchJson: port.fetchJson }))
+      .rejects.toThrow('不在');
+    expect(events).toEqual(['ok:sse', 'fail:sse']);
+  });
+
   it('分类器来自切面', () => {
     const m = withHistory({ classifyError: () => 'rate-limited' });
     expect(projectVenue(m)!.classifyError!(new Error('429'))).toBe('rate-limited');

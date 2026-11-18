@@ -54,7 +54,9 @@ export const inject = ['invest'];
  */
 export function apply(ctx: InvestHostCtx): void {
   // 行情源：一份 manifest（catalog + history），注册随 provider fiber 撤销。
-  registerVenueEffect(ctx, 'tencent:venues', () => ctx.invest.provideVenues(tencentManifests()));
+  registerVenueEffect(ctx, 'tencent:venues', () => ctx.invest.provideVenues(
+    tencentManifests().map((manifest) => ({ ...manifest, plugin: name })),
+  ));
 
   // 横截面数据与 venue 是两套身份（没有标的/周期轴），分两次注册；
   // 老宿主没有这个面时跳过，不影响 K 线。

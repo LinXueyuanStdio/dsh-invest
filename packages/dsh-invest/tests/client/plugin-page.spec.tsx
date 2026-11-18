@@ -29,7 +29,6 @@ import { DICT_EN, interpolate } from '../../src/client/i18n.ts';
 import type { ProviderConfigApi, ProviderConfigList } from '../../src/client/provider-config-api.ts';
 import type { ProviderStatusApi } from '../../src/client/provider-status-api.ts';
 import type { ProviderStatusList } from '../../src/shared/provider-status.ts';
-import type { ChartsClient } from '../../src/client/charts-api.ts';
 import type { ProviderConfigView } from '../../src/shared/provider-config.ts';
 import type { ClientCtx } from '../../src/client/types.ts';
 import type { WebSocketLike } from '../../src/client/channel/client.ts';
@@ -121,31 +120,24 @@ function statusOf(list: ProviderStatusList): ProviderStatusApi {
 }
 
 /** 只有一个包的 venue 归属。 */
-function statusWith(packageName: string, venues: readonly string[], configured = true): ProviderStatusList {
+function statusWith(
+  packageName: string,
+  venues: readonly string[],
+  options: { configured?: boolean; charts?: number; watchlist?: number; health?: ProviderStatusList['providers'][number]['health'] } = {},
+): ProviderStatusList {
   return {
     revision: 1,
-    providers: [{ package: packageName, venues: [...venues], configs: ['x'], configured, writable: true }],
+    providers: [{
+      package: packageName,
+      venues: [...venues],
+      configs: ['x'],
+      configured: options.configured ?? true,
+      writable: true,
+      inUse: { charts: options.charts ?? 0, watchlist: options.watchlist ?? 0 },
+      ...(options.health === undefined ? {} : { health: options.health }),
+    }],
     errors: [],
   };
-}
-
-/** 图库替身:只回答列表(「在用」只数这里的标的)。 */
-function chartsOf(symbols: readonly string[]): ChartsClient {
-  return {
-    list: async () => ({
-      charts: symbols.map((symbol, index) => ({
-        slug: `chart-${index}`,
-        name: symbol,
-        symbol,
-        timeframe: '1d',
-        revision: 1,
-        updatedAt: 0,
-        source: 'file' as const,
-      })),
-      open: [],
-      active: null,
-    }),
-  } as unknown as ChartsClient;
 }
 
 /** 组件需要的绑定。 */
@@ -395,8 +387,7 @@ describe('provider 行页', () => {
         }),
         viewOf('theirs', 'other', {}),
       ]),
-      providerStatus: statusOf(statusWith(PROVIDER, ['binance', 'binance-testnet'])),
-      charts: chartsOf(['BINANCE:BTCUSDT', 'BINANCE:ETHUSDT', 'OTHER:X']),
+      providerStatus: statusOf(statusWith(PROVIDER, ['binance', 'binance-testnet'], { charts: 2, watchlist: 3 })),
     });
     await withView(createElement(ProviderRowPage, { view: 'page', packageName: PROVIDER, bindings }), async (view) => {
       await flush(async () => { await Promise.resolve(); });
@@ -407,7 +398,8 @@ describe('provider 行页', () => {
       expect(view.text()).toContain(copy('providerPage.configuredMasked', { masked: '••••wxyz' }));
       // 归属与用量:两个 venue,两张图在用。
       expect(view.text()).toContain(copy('providerPage.statusVenues', { count: 2 }));
-      expect(view.text()).toContain(copy('providerPage.statusInUse', { count: 2 }));
+      expect(view.text()).toContain(copy('providerPage.statusInUseCharts', { count: 2 }));
+      expect(view.text()).toContain(copy('providerPage.statusInUseWatchlist', { count: 3 }));
     });
   });
 
@@ -432,6 +424,33 @@ describe('provider 行页', () => {
       // secret 没填 ⇒ 不写这个字段;写请求仍然发出(空的 values)。
       expect(api.writes).toEqual([{ id: 'mine', values: {} }]);
       expect(container.text()).toContain(copy('prefs.providers.saved'));
+    });
+  });
+
+  test('最近失败比成功更新时显示失败原因;只有成功时只显示时间', async () => {
+    const failing = bindingsOf({
+      providerConfigs: apiOf([viewOf('mine', PROVIDER)]),
+      providerStatus: statusOf(statusWith(PROVIDER, ['binance'], {
+        health: { lastSuccess: 100, lastError: { at: 200, message: 'upstream 429', venue: 'binance' } },
+      })),
+    });
+    await withView(createElement(ProviderRowPage, { view: 'page', packageName: PROVIDER, bindings: failing }), async (view) => {
+      await flush(async () => { await Promise.resolve(); });
+      const line = view.query('[data-testid="plugin-provider-last-error"]');
+      expect(line).not.toBeNull();
+      expect(line?.textContent).toContain('upstream 429');
+      expect(line?.textContent).toContain('binance');
+    });
+
+    const healthy = bindingsOf({
+      providerConfigs: apiOf([viewOf('mine', PROVIDER)]),
+      providerStatus: statusOf(statusWith(PROVIDER, ['binance'], { health: { lastSuccess: 1 } })),
+    });
+    await withView(createElement(ProviderRowPage, { view: 'page', packageName: PROVIDER, bindings: healthy }), async (view) => {
+      await flush(async () => { await Promise.resolve(); });
+      expect(view.query('[data-testid="plugin-provider-last-error"]')).toBeNull();
+      const prefix = copy('providerPage.statusLastSuccess', { time: '00:00' }).replace('00:00', '');
+      expect(view.text()).toContain(prefix);
     });
   });
 

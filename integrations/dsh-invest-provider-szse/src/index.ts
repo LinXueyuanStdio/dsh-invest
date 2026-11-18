@@ -62,5 +62,7 @@ export const inject = ['invest'];
  */
 export function apply(ctx: InvestHostCtx): void {
   const warn = warnOf(ctx);
-  registerVenueEffect(ctx, 'szse:venues', () => ctx.invest.provideVenues(szseManifests({ warn })));
+  registerVenueEffect(ctx, 'szse:venues', () => ctx.invest.provideVenues(
+    szseManifests({ warn }).map((manifest) => ({ ...manifest, plugin: name })),
+  ));
 }

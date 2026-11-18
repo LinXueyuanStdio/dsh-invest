@@ -8,6 +8,26 @@
  * @module dsh-invest/shared/provider-status
  */
 
+/** 按 venue 计的「在用」次数。 */
+export interface ProviderUsageCounts {
+  /** venue → 图库文档里引用它的张数。 */
+  readonly charts: Readonly<Record<string, number>>;
+  /** venue → 自选条目里引用它的条数。 */
+  readonly watchlist: Readonly<Record<string, number>>;
+}
+
+/** 一个包最近一次成功/失败（按 venue 取最值）。 */
+export interface ProviderHealth {
+  /** 最近一次成功的时间（epoch ms）。 */
+  readonly lastSuccess?: number;
+  /** 最近一次失败；`venue` 是哪个源失败了。 */
+  readonly lastError?: {
+    readonly at: number;
+    readonly message: string;
+    readonly venue: string;
+  };
+}
+
 /** 一个 provider 包的运行归属。 */
 export interface ProviderStatusEntry {
   /** 提供它的 npm 包名（manifest 的 `plugin` 或配置后端的 `plugin`）。 */
@@ -20,6 +40,13 @@ export interface ProviderStatusEntry {
   readonly configured: boolean;
   /** 有配置项、且全部接受写入。 */
   readonly writable: boolean;
+  /** 图库与自选里引用它的条数（按 venue 汇总）。 */
+  readonly inUse: {
+    readonly charts: number;
+    readonly watchlist: number;
+  };
+  /** 最近一次读上游的成功/失败；没有记录时缺席。 */
+  readonly health?: ProviderHealth;
 }
 
 /** 一次状态读取的结果。 */

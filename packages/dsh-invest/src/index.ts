@@ -124,6 +124,8 @@ import { createCredentialSeam, createSeamCredentialStore, type CredentialStoreOp
 import { createProviderConfigRegistry, type ProviderConfigRegistry } from './host/invest/provider-config.ts';
 import { handleProviderConfigRoute } from './host/invest/provider-config-routes.ts';
 import { handleProviderStatusRoute } from './host/invest/provider-status-routes.ts';
+import { createVenueHealth } from './host/invest/venue-health.ts';
+import type { ProviderUsageCounts } from './shared/provider-status.ts';
 import { createMarketWatch } from './host/trading/market-watch.ts';
 import { createWebSocketAgent, parseProxyUrl } from './host/feed/proxy.ts';
 import { createLiveBars, type LiveBars, type LiveBarEvent, type LiveSocket, type LiveTransport } from './host/feed/live.ts';
@@ -820,6 +822,10 @@ export interface InvestHandlerExtras {
    * `/provider-config` 一起决定这张表能不能答。缺席时回 503。
    */
   venueInfos?: () => readonly import('./shared/invest/index.ts').VenueInfo[];
+  /** 图库/自选按 venue 的引用计数；`/provider-status` 的 `inUse` 读它。 */
+  providerUsage?: (hints: WorkspaceHints) => Promise<ProviderUsageCounts>;
+  /** 按 venue 的最近成败；`/provider-status` 的 `health` 读它。 */
+  venueHealth?: () => Readonly<Record<string, import('./host/invest/venue-health.ts').VenueHealthRecord>>;
   /** M2 Router 的合并读模型;缺席时 `/router/*` 回 502 而不是落进旧分派。 */
   investDirectory?: InvestDirectory;
   /** Hub 的统计（`/router/hub`，给 health/诊断用）。 */
@@ -2172,6 +2178,10 @@ export function createInvestHandler(
         venues: extras.venueInfos,
         backends: () => extras.providerConfigs!.list(),
         revision: () => extras.providerConfigs!.revision(),
+        ...(extras.providerUsage === undefined
+          ? {}
+          : { usage: () => extras.providerUsage!(sessionHintOf(req)) }),
+        ...(extras.venueHealth === undefined ? {} : { health: extras.venueHealth }),
       });
       return;
     }
@@ -2595,13 +2605,18 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    */
   const datasetRemoval: { hook?: (dataset: string) => void } = {};
   const providerConfigs: ProviderConfigRegistry = createProviderConfigRegistry();
+  const venueHealth = createVenueHealth();
   investRuntime = createInvestRuntime({
     taken: () => investRuntime.ids(),
     // 首页这类插件要一个宿主解析好的本机 home（`home.sqlite` 落在它下面）。
     homeDir: dshHome(),
     credentials: () => credentialsService,
     providerConfig: providerConfigs,
-    onVenueRemoved: (venue) => hubRemoval.hook?.(venue),
+    onVenueRemoved: (venue) => {
+      venueHealth.forget(venue);
+      hubRemoval.hook?.(venue);
+    },
+    venueReadHooks: venueHealth,
     onDatasetRemoved: (dataset) => datasetRemoval.hook?.(dataset),
     lakeSink: (factory) => {
       if (lakeVenuesForManifests === undefined) throw new Error('lake 注册面尚未就绪');
@@ -3384,6 +3399,40 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   };
   const charts = async (hints: WorkspaceHints = {}): Promise<ChartsStore> =>
     chartsStoreFor(await resolveWorkspace.resolve(hints));
+  /** 一个标的 `VENUE:TICKER` 的 venue 段;没有冒号/空串时不计数。 */
+  const countVenue = (counts: Record<string, number>, instrument: string): void => {
+    const venue = instrument.split(':')[0]?.trim().toLowerCase() ?? '';
+    if (venue === '') return;
+    counts[venue] = (counts[venue] ?? 0) + 1;
+  };
+  /**
+   * 「被几张图/几条自选用」。两份都是本机文件，失败只丢那一维：状态表的其它
+   * 内容不该因为一个读不出来的自选文件变空。
+   */
+  const providerUsage = async (hints: WorkspaceHints): Promise<ProviderUsageCounts> => {
+    const counts: { charts: Record<string, number>; watchlist: Record<string, number> } = { charts: {}, watchlist: {} };
+    try {
+      const list = await (await charts(hints)).list();
+      for (const chart of list.charts) countVenue(counts.charts, chart.symbol);
+    } catch (error) {
+      log.debug(`provider 用量:图表列表读不出来(${describeError(error)})`);
+    }
+    try {
+      const sessionId = typeof hints.sessionId === 'string' ? hints.sessionId : undefined;
+      const workspace = typeof hints.workspace === 'string' ? hints.workspace : undefined;
+      const read = await watchlist.get(await watchlistScope({
+        ...(sessionId === undefined ? {} : { sessionId }),
+        ...(workspace === undefined ? {} : { workspace }),
+        wantsGlobal: false,
+      }));
+      if (read.ok) {
+        for (const item of read.document.items) countVenue(counts.watchlist, String(item.instrumentId));
+      }
+    } catch (error) {
+      log.debug(`provider 用量:自选读不出来(${describeError(error)})`);
+    }
+    return counts;
+  };
   /*
    * 设置/行情/更新检查共用一个运行时:三者都必须落在**同一个工作区根**上,
    * 否则会出现「设置存到 A、行情读 B」这种只在一台机器多会话时出现的错配。
@@ -3748,6 +3797,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           pluginSources: () => sourceRegistry.list(),
           providerConfigs,
           venueInfos: () => investRuntime.venues(),
+          providerUsage,
+          venueHealth: () => venueHealth.snapshot(),
           datasetRoutes: {
             datasets: () => investRuntime.datasets(),
             providerOf: (id) => investRuntime.datasetOf(id),

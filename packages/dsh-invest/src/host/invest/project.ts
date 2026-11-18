@@ -19,6 +19,7 @@ import { marketKey, type Adjust } from '../../shared/invest/identity.ts';
 import { projectVenueInfo } from '../../shared/invest/projection.ts';
 import type { MarketDecl, SymbolRow, VenueManifest } from '../../shared/invest/manifest.ts';
 import { timeframeOfVela, velaTimeframe } from '../../shared/invest/timeframe.ts';
+import type { VenueReadHooks } from './venue-health.ts';
 
 /** 本版本能反投影的切面。 */
 const SUPPORTED_FACETS: readonly string[] = ['catalog', 'history', 'snapshot', 'stream', 'detail', 'lake', 'execution'];
@@ -85,10 +86,11 @@ function venueSymbolOf(row: SymbolRow, market: MarketDecl): VenueSymbol {
 /**
  * 把一份 manifest 折成取数用的 `Venue`。
  * @param manifest - 已通过校验的 manifest。
+ * @param hooks - 可选:每次读上游成功/失败记一笔(按 venue 一行状态)。
  * @returns 取数 venue；detail-only 源返回 undefined。
  * @throws {InvestError} 声明了本版本不支持的切面。
  */
-export function projectVenue(manifest: VenueManifest): Venue | undefined {
+export function projectVenue(manifest: VenueManifest, hooks?: VenueReadHooks): Venue | undefined {
   for (const name of Object.keys(manifest.facets)) {
     if (!SUPPORTED_FACETS.includes(name)) {
       throw new InvestError(
@@ -110,6 +112,24 @@ export function projectVenue(manifest: VenueManifest): Venue | undefined {
     matcher: matcherOf(market),
   }));
   const marketIds = entries.map((entry) => entry.id);
+  /** 读一次上游并记账;成功与失败都只落到「最近一次」,不记历史。 */
+  const tracked = async <T>(work: () => Promise<T>): Promise<T> => {
+    try {
+      const value = await work();
+      hooks?.success?.(manifest.id);
+      return value;
+    } catch (error) {
+      /*
+       * 只记「上游真的失败了」。`not-covered` / `bad-args` 是调用方给错了标的,
+       * 把它记成 provider 的失败会让界面永远挂一条红字;`cancelled` 同理。
+       */
+      const upstream = !(error instanceof FeedError)
+        || error.code === 'rate-limited'
+        || error.code === 'upstream-error';
+      if (upstream) hooks?.failure?.(manifest.id, error);
+      throw error;
+    }
+  };
   const history = manifest.facets.history;
   const catalog = manifest.facets.catalog;
   const snapshot = manifest.facets.snapshot;
@@ -259,7 +279,7 @@ export function projectVenue(manifest: VenueManifest): Venue | undefined {
           if (!covered.includes(chosen.id)) {
             throw new FeedError('not-covered', `${manifest.id} 的 history 不覆盖市场 ${chosen.id}`);
           }
-          const page = await history.fetch({
+          const page = await tracked(() => history.fetch({
             series: {
               venue: manifest.id,
               family: chosen.market.family,
@@ -273,7 +293,7 @@ export function projectVenue(manifest: VenueManifest): Venue | undefined {
             ...(query.limit === undefined ? {} : { limit: query.limit }),
             ...(query.session === undefined ? {} : { session: query.session }),
             ...(query.credentials === undefined ? {} : { credentials: query.credentials }),
-          }, { fetchJson: ports.fetchJson });
+          }, { fetchJson: ports.fetchJson }));
           return page.bars.map(feedBarOf);
         },
       }),
@@ -288,7 +308,7 @@ export function projectVenue(manifest: VenueManifest): Venue | undefined {
           const seen = new Set<string>();
           const out: VenueSymbol[] = [];
           for (const entry of covered) {
-            const rows = await catalog.list(entry.id, { fetchJson: ports.fetchJson });
+            const rows = await tracked(() => catalog.list(entry.id, { fetchJson: ports.fetchJson }));
             for (const row of rows) {
               // 旧 `VenueSymbol` 只有 ticker，没有市场轴；重复时保留先声明的那一行。
               if (seen.has(row.ticker)) continue;
@@ -303,7 +323,7 @@ export function projectVenue(manifest: VenueManifest): Venue | undefined {
       ? {}
       : {
         tickersRead: async (ports: LegacyPorts) => {
-          const page = await snapshot.read({ fetchJson: ports.fetchJson });
+          const page = await tracked(() => snapshot.read({ fetchJson: ports.fetchJson }));
           return {
             tickers: page.tickers.map((ticker) => ({ ...ticker })),
             asOf: page.asOf,

@@ -86,6 +86,7 @@ describe('projectProviderStatus', () => {
       configs: ['binance', 'binance-testnet'],
       configured: true,
       writable: true,
+      inUse: { charts: 0, watchlist: 0 },
     }]);
   });
 
@@ -96,6 +97,47 @@ describe('projectProviderStatus', () => {
       backends: [backendOf('mystery', undefined, { configured: true })],
     });
     expect(status.providers.map((entry) => entry.package)).toEqual(['dsh-invest-provider-fmp']);
+  });
+
+  it('按 venue 汇总图库/自选计数', async () => {
+    const status = await projectProviderStatus({
+      revision: 1,
+      venues: [venueOf('fmp', 'dsh-invest-provider-fmp'), venueOf('coingecko', 'dsh-invest-provider-coingecko')],
+      backends: [],
+      usage: {
+        charts: { fmp: 2, coingecko: 1 },
+        watchlist: { fmp: 3 },
+      },
+    });
+    const fmp = status.providers.find((entry) => entry.package === 'dsh-invest-provider-fmp')!;
+    expect(fmp.inUse).toEqual({ charts: 2, watchlist: 3 });
+    const gecko = status.providers.find((entry) => entry.package === 'dsh-invest-provider-coingecko')!;
+    expect(gecko.inUse).toEqual({ charts: 1, watchlist: 0 });
+  });
+
+  it('health 取最晚成功;比成功更晚的错误才保留', async () => {
+    const status = await projectProviderStatus({
+      revision: 1,
+      venues: [venueOf('fmp', 'dsh-invest-provider-fmp')],
+      backends: [],
+      health: {
+        fmp: { lastSuccess: 200, lastError: { at: 100, message: 'old failure' } },
+      },
+    });
+    expect(status.providers[0]!.health).toEqual({ lastSuccess: 200 });
+
+    const failing = await projectProviderStatus({
+      revision: 1,
+      venues: [venueOf('fmp', 'dsh-invest-provider-fmp')],
+      backends: [],
+      health: {
+        fmp: { lastSuccess: 100, lastError: { at: 200, message: 'new failure' } },
+      },
+    });
+    expect(failing.providers[0]!.health).toEqual({
+      lastSuccess: 100,
+      lastError: { at: 200, message: 'new failure', venue: 'fmp' },
+    });
   });
 
   it('一个配置项读失败只进 errors,并且这个包不算可写', async () => {

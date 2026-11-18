@@ -41,6 +41,7 @@ import { projectDetail } from './detail.ts';
 import { projectExecution } from './execution.ts';
 import { projectLake, type ManifestLakeFactory } from './lake.ts';
 import { projectVenue } from './project.ts';
+import type { VenueReadHooks } from './venue-health.ts';
 
 /** 每个切面已注册的数量。 */
 export interface InvestStats {
@@ -174,6 +175,8 @@ export interface InvestRuntimeOptions {
   readonly executorSink?: (factory: ExecutorFactory) => () => void;
   /** 把 manifest 的交易所适配器同步进真实 `execution 切面`。 */
   readonly exchangeSink?: (adapter: ExchangeAdapter) => () => void;
+  /** 读上游的记账口:每次成功/失败给「这个 venue 最近怎么样」记一笔。 */
+  readonly venueReadHooks?: VenueReadHooks;
   /** venue 被撤销/替换时通知宿主（Hub 用它关掉该 venue 的 slot）。 */
   readonly onVenueRemoved?: (venue: string) => void;
   /**
@@ -444,7 +447,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
       return {
         manifest,
         marketKeys: one.marketKeys,
-        venue: projectVenue(manifest),
+        venue: projectVenue(manifest, options.venueReadHooks),
         info: projectVenueInfo(manifest),
         detail: manifest.facets.detail === undefined
           ? undefined
@@ -595,7 +598,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
         const replaced: Entry = {
           manifest,
           marketKeys: validated.marketKeys,
-          venue: projectVenue(manifest),
+          venue: projectVenue(manifest, options.venueReadHooks),
           info: projectVenueInfo(manifest),
           detail: manifest.facets.detail === undefined
             ? undefined
