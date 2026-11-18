@@ -16163,6 +16163,83 @@ const CSS = `
   justify-content: flex-end;
 }
 
+.dsh-invest-onboarding-resume {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 60;
+  width: min(340px, calc(100vw - 36px));
+  padding: 14px 16px;
+  border: 1px solid var(--dsw-alias-brand-primary, #4d6bfe);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-2, #fff);
+  color: var(--dsw-alias-label-primary, inherit);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--dsw-alias-brand-primary, #4d6bfe) 18%, transparent);
+}
+
+.dsh-invest-onboarding-resume-title {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dsh-invest-onboarding-resume-body {
+  margin: 4px 0 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-onboarding-resume-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.dsh-invest-onboarding-resume-dismiss {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  cursor: pointer;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.24));
+  background: transparent;
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-onboarding-resume-continue {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  cursor: pointer;
+  border-color: var(--dsw-alias-button-primary-fill, #4d6bfe);
+  background: var(--dsw-alias-button-primary-fill, #4d6bfe);
+  color: var(--dsw-alias-label-primary-foreground, #fff);
+}
+
+.dsh-invest-onboarding-resume-dismiss:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.08));
+}
+
+.dsh-invest-profile-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.dsh-invest-profile-row > span:first-child {
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
 `;
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */

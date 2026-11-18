@@ -12,7 +12,7 @@
  * @module dsh-invest/client/components/settings-card
  */
 
-import { createElement, useState, type ReactElement } from 'react';
+import { createElement, useEffect, useState, type ReactElement } from 'react';
 import {
   Button,
   IconChevronDownOutlineRegular,
@@ -24,6 +24,8 @@ import type { LocaleSource } from '../locale-source.ts';
 import { useInvestSettings, type InvestSettingsStore } from '../settings.ts';
 import { useInvestKit } from '../viewkit.ts';
 import { currentInvestService } from '../invest/current.ts';
+import { createOnboardingApi } from '../onboarding-api.ts';
+import type { InvestmentProfile } from '../../shared/onboarding.ts';
 
 /** 一行枚举偏好的入参:值是字符串字面量联合。 */
 interface PrefChoiceProps<Value extends string> {
@@ -126,6 +128,94 @@ function PrefToggle(props: PrefToggleProps): ReactElement {
  * @param localeSource - 语言面持有者。
  * @returns 无入参的卡片组件;命名空间未被服务时返回 null。
  */
+/** 画像读取的三态。 */
+type ProfileState =
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'ready'; readonly profile: InvestmentProfile }
+  | { readonly kind: 'none' }
+  | { readonly kind: 'error' };
+
+/**
+ * 设置页里的投资画像卡片：把引导问卷的产物摆出来，并能一键按画像重新配置。
+ *
+ * 只读展示：字段的修改走 agent（重新引导会按画像补缺），避免在设置页里再养一套
+ * 与 skill 并行的问卷。
+ * @param props - 翻译函数。
+ * @returns 卡片内容。
+ */
+function ProfileCard({ t }: { readonly t: (key: string) => string }): ReactElement {
+  const [state, setState] = useState<ProfileState>({ kind: 'loading' });
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let live = true;
+    void createOnboardingApi().read()
+      .then((snapshot) => {
+        if (!live) return;
+        setState(snapshot.profile === undefined
+          ? { kind: 'none' }
+          : { kind: 'ready', profile: snapshot.profile });
+      })
+      .catch(() => { if (live) setState({ kind: 'error' }); });
+    return () => { live = false; };
+  }, [attempt]);
+
+  if (state.kind === 'loading') {
+    return createElement('div', { className: 'dsh-invest-settings-group' },
+      createElement('span', { className: 'dsh-invest-settings-group-label' }, t('onboarding.profile.group')),
+      createElement('p', { className: 'dsh-invest-settings-note', role: 'status' }, t('onboarding.profile.reading')));
+  }
+  if (state.kind === 'none') {
+    return createElement('div', { className: 'dsh-invest-settings-group' },
+      createElement('span', { className: 'dsh-invest-settings-group-label' }, t('onboarding.profile.group')),
+      createElement('p', { className: 'dsh-invest-settings-hint' }, t('onboarding.profile.none')),
+      createElement('Button', {
+        type: 'button',
+        variant: 'outline',
+        size: 'sm',
+        onClick: () => { currentInvestService()?.onboarding.request(); },
+      }, t('onboarding.restart')));
+  }
+  if (state.kind === 'error') {
+    return createElement('div', { className: 'dsh-invest-settings-group' },
+      createElement('span', { className: 'dsh-invest-settings-group-label' }, t('onboarding.profile.group')),
+      createElement('p', { className: 'dsh-invest-settings-note', role: 'alert' }, t('onboarding.profile.error')),
+      createElement('Button', {
+        type: 'button',
+        variant: 'outline',
+        size: 'sm',
+        onClick: () => { setState({ kind: 'loading' }); setAttempt((n) => n + 1); },
+      }, t('onboarding.profile.retry')));
+  }
+
+  const { profile } = state;
+  const rows: Array<{ label: string; value: string }> = [
+    { label: t('onboarding.profile.markets'), value: profile.markets.map((market) => t(`onboarding.market.${market}`)).join(' / ') },
+    ...(profile.goal === undefined ? [] : [{ label: t('onboarding.profile.goal'), value: t(`onboarding.goal.${profile.goal}`) }]),
+    ...(profile.experience === undefined ? [] : [{ label: t('onboarding.profile.experience'), value: t(`onboarding.experience.${profile.experience}`) }]),
+    ...(profile.horizon === undefined ? [] : [{ label: t('onboarding.profile.horizon'), value: t(`onboarding.horizon.${profile.horizon}`) }]),
+    ...(profile.risk === undefined ? [] : [{ label: t('onboarding.profile.risk'), value: t(`onboarding.risk.${profile.risk}`) }]),
+  ];
+  return createElement('div', { className: 'dsh-invest-settings-group' },
+    createElement('span', { className: 'dsh-invest-settings-group-label' }, t('onboarding.profile.group')),
+    ...rows.map((row) => createElement('div', { className: 'dsh-invest-profile-row', key: row.label },
+      createElement('span', null, row.label),
+      createElement('span', null, row.value))),
+    createElement('div', { className: 'dsh-invest-profile-actions' },
+      createElement(Button, {
+        type: 'button',
+        variant: 'outline',
+        size: 'sm',
+        onClick: () => { currentInvestService()?.onboarding.request(); },
+      }, t('onboarding.profile.rerun')),
+      createElement(Button, {
+        type: 'button',
+        variant: 'outline',
+        size: 'sm',
+        onClick: () => { currentInvestService()?.onboarding.request(); },
+      }, t('onboarding.profile.complete'))));
+}
+
 export function makeSettingsCard(
   settings: InvestSettingsStore,
   localeSource: LocaleSource,
@@ -189,6 +279,7 @@ export function makeSettingsCard(
           </Button>
           <span className="dsh-invest-settings-hint">{kit.t('onboarding.restartHint')}</span>
         </div>
+        <ProfileCard t={(key) => kit.t(key)} />
       </div>
     );
   };
