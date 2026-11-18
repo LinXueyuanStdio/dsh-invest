@@ -58,6 +58,10 @@
     - id: dsh-invest-provider-polymarket
       name: dsh-invest-provider-polymarket
 
+    # ── A 股公告:巨潮资讯(详情面板的 `announcements` section)──────────────
+    - id: dsh-invest-provider-cninfo
+      name: dsh-invest-provider-cninfo
+
     # ── 加密资讯/资料:通用新闻与币种资料(与交易所公告互补)──────────────
     - id: dsh-invest-provider-coindesk
       name: dsh-invest-provider-coindesk
