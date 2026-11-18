@@ -45,6 +45,13 @@ function marketHubOf(subscribe: InvestHub['subscribe']): InvestHub {
   return { subscribe } as unknown as InvestHub;
 }
 
+/** 手动落定的 promise：把 workspace 的解析时机握在测试手里。 */
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
 describe('createHubStreamChannel', () => {
   it('subscribe 调 hub.subscribe，帧按 id 回推；unsubscribe 停订阅', async () => {
     const sink: { current?: Parameters<InvestHub['subscribe']>[2] } = {};
@@ -450,5 +457,40 @@ describe('createHubStreamChannel', () => {
     await vi.waitFor(() => expect(parsed(socket)).toContainEqual({ op: 'subscribed', id: 'd1' }));
     expect(subscribe).toHaveBeenCalledTimes(3);
     socket.fire('close');
+  });
+
+  it('市场订阅用同名 id 覆盖时，dataset 句柄被就地停掉且只停一次', async () => {
+    const workspaceGate = deferred<string | undefined>();
+    const datasetStop = vi.fn();
+    const marketStop = vi.fn();
+    const datasetHub = datasetHubOf(async () => ({ key: 'd', stop: datasetStop }));
+    const market = marketHubOf(vi.fn(async () => ({ key: 'm', stop: marketStop })));
+    const channel = createHubStreamChannel({
+      hub: market,
+      datasetHub,
+      workspaceOf: () => workspaceGate.promise,
+    });
+    const socket = fakeSocket();
+    channel.attach(socket as unknown as ChannelSocket);
+
+    socket.fire('message', frame({ op: 'hello', sessionId: 's1' }));
+    // 市场订阅先卡在 workspace 上；dataset 订阅趁这段窗口同步登记同名 id。
+    await send(socket, { op: 'subscribe', id: 'x', venue: 'binance', family: 'spot', symbol: 'BTCUSDT', timeframe: '1m', channel: 'bars' });
+    await send(socket, { op: 'subscribe', id: 'x', kind: 'dataset', dataset: 'x:y' });
+
+    workspaceGate.resolve('/ws');
+    await vi.waitFor(() => expect(datasetStop).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(parsed(socket)).toContainEqual({ op: 'subscribed', id: 'x' }));
+
+    // 只该有市场那一条 ack；dataset 既没 ack 也没 error，socket 也没被关。
+    expect(parsed(socket).filter((one) => one['op'] === 'subscribed' && one['id'] === 'x')).toHaveLength(1);
+    expect(parsed(socket).some((one) => one['op'] === 'error')).toBe(false);
+    expect(channel.stats().clients).toBe(1);
+    expect(marketStop).not.toHaveBeenCalled();
+
+    // 关闭时只剩市场那条在账上；dataset 句柄不会第二次被停。
+    socket.fire('close');
+    await vi.waitFor(() => expect(marketStop).toHaveBeenCalledTimes(1));
+    expect(datasetStop).toHaveBeenCalledTimes(1);
   });
 });
