@@ -20,7 +20,8 @@ export const HOME_CSS = `
  */
 .dsh-invest-home-root,
 .dsh-invest-home-account-dialog,
-.dsh-invest-home-customize-dialog {
+.dsh-invest-home-customize-dialog,
+.dsh-invest-home-search-overlay {
   --home-up: var(--dsw-alias-state-error-primary, #f6465d);
   --home-down: var(--dsw-alias-state-success-primary, #0ecb81);
   --home-muted: var(--dsw-alias-label-tertiary, #8a8f98);
@@ -651,36 +652,147 @@ export const HOME_CSS = `
   opacity: 0.55;
 }
 
-.dsh-invest-home-search-row {
+/*
+ * 搜索浮层:portal 到 body,所以只靠 .dsh-invest-home-search-overlay 上的令牌
+ * (见文件头)。输入框不用 type=search —— Chrome 会再画一个原生清除键,和我们
+ * 自己的那个并排变成两个叉。
+ */
+.dsh-invest-home-search {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.dsh-invest-home-search-field {
   display: flex;
   align-items: center;
   gap: 8px;
-  width: 100%;
-}
-
-.dsh-invest-home-search {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 34px;
+  box-sizing: border-box;
   padding: 0 10px;
-  border: 1px solid color-mix(in srgb, var(--home-text) 18%, transparent);
+  border: 1px solid var(--home-border-strong);
   border-radius: 8px;
-  color: var(--home-text);
   background: color-mix(in srgb, var(--home-text) 5%, transparent);
-  font-size: 13px;
 }
 
-.dsh-invest-home-search::placeholder {
+.dsh-invest-home-search-field:focus-within {
+  border-color: color-mix(in srgb, var(--home-accent) 60%, var(--home-border-strong));
+}
+
+.dsh-invest-home-search-glyph {
+  flex: none;
   color: var(--home-muted);
 }
 
-.dsh-invest-home-search:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--home-accent) 65%, transparent);
-  outline-offset: 1px;
+.dsh-invest-home-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--home-text);
+  font-size: 13px;
 }
 
-.dsh-invest-home-search-cancel {
+.dsh-invest-home-search-input::placeholder {
+  color: var(--home-muted);
+}
+
+.dsh-invest-home-search-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--home-muted);
+  cursor: pointer;
+}
+
+.dsh-invest-home-search-clear:hover {
+  color: var(--home-text);
+  background: var(--home-hover);
+}
+
+.dsh-invest-home-search-results {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  max-height: min(48vh, 380px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.dsh-invest-home-search-option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.dsh-invest-home-search-option[data-active='true'] {
+  background: var(--home-hover);
+}
+
+.dsh-invest-home-search-option[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.dsh-invest-home-search-option-icon {
+  display: inline-flex;
+  flex: none;
+}
+
+.dsh-invest-home-search-option-title {
+  overflow: hidden;
+  color: var(--home-text);
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-home-search-option-subtitle {
+  overflow: hidden;
+  color: var(--home-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-home-search-state {
+  padding: 8px 2px;
+  color: var(--home-text-soft);
+  font-size: 13px;
+}
+
+.dsh-invest-home-search-state-hint {
+  margin-top: 4px;
+  color: var(--home-muted);
+  font-size: 12px;
+}
+
+.dsh-invest-home-search-error {
+  color: var(--home-up);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-home-search-retry {
+  align-self: flex-start;
+  margin-top: 8px;
 }
 
 .dsh-invest-home-messages-empty {
@@ -759,14 +871,23 @@ export const HOME_CSS = `
     padding: 0 14px;
   }
 
-  .dsh-invest-home-search {
+  .dsh-invest-home-search-input {
     height: 40px;
     font-size: 16px;
   }
 
-  .dsh-invest-home-search-cancel,
+  .dsh-invest-home-search-option {
+    min-height: 40px;
+    padding-block: 9px;
+  }
+
+  .dsh-invest-home-search-clear,
   .dsh-invest-home-account-action {
     min-height: 40px;
+  }
+
+  .dsh-invest-home-search-clear {
+    width: 40px;
   }
 
   .dsh-invest-home-button {

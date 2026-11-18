@@ -43,6 +43,7 @@ import {
 } from './constants.ts';
 import { HomePage } from './components/home-page.tsx';
 import { DiscoverContainer } from './discover/container.tsx';
+import { createSearchHub, registerCatalogSearch } from './discover/search.ts';
 import {
   DEFAULT_DISCOVER_SURFACE_PRIORITY,
   DiscoverShell,
@@ -59,7 +60,7 @@ import { asRecord, localeFaceOf, navFaceOf, slotsOf } from './services.ts';
 import { entrySeated } from './slots.ts';
 import { ensureStyles } from './styles.ts';
 import type { InvestHomeTabProps } from './tab.ts';
-import type { ClientCtx, InvestHomeSearchProvider, InvestHomeService, SlotsLike } from './types.ts';
+import type { ClientCtx, InvestHomeService, SlotsLike } from './types.ts';
 
 /** Cordis 插件名。 */
 export const name = 'dsh-invest-home';
@@ -112,13 +113,14 @@ function homeIcon(size: number, selected: boolean): ReactElement {
 
 /**
  * 造导航页组件。
- * @param deps - 席位面、登录协议注册表与语言面。
+ * @param deps - 席位面、登录协议注册表、搜索来源注册表与语言面。
  * @returns 导航页组件。
  */
 function makeHomeNavPage(deps: {
   readonly slots: SlotsLike;
   readonly registry: ReturnType<typeof createInvestHomeRegistry>;
   readonly localeSource: LocaleSource;
+  readonly searchHub: ReturnType<typeof createSearchHub>;
   readonly onRestartGuide?: () => void;
 }): (props: InvestNavPageProps) => ReactElement {
   return function HomeNavPage(props: InvestNavPageProps): ReactElement {
@@ -126,6 +128,7 @@ function makeHomeNavPage(deps: {
       slots: deps.slots,
       registry: deps.registry,
       localeSource: deps.localeSource,
+      searchHub: deps.searchHub,
       ...(props.locale === undefined ? {} : { locale: props.locale }),
       ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
       ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
@@ -353,32 +356,6 @@ function registerDiscoverTab(
 }
 
 /**
- * 造搜索来源注册表。
- *
- * 搜索浮层在 Task 17 接上;本轮只把注册协议与幂等撤销摆好,让下游(以及首页自己)
- * 有稳定的挂载点。
- * @returns 注册函数。
- */
-function createSearchRegistry(): (provider: InvestHomeSearchProvider) => () => void {
-  const providers = new Map<string, InvestHomeSearchProvider>();
-  return (provider) => {
-    if (typeof provider?.id !== 'string' || provider.id.trim() === '') {
-      throw new Error('搜索 provider 缺少 id');
-    }
-    if (typeof provider.label !== 'function' || typeof provider.search !== 'function') {
-      throw new Error(`搜索 provider "${provider.id}" 缺少 label/search`);
-    }
-    if (providers.has(provider.id)) {
-      throw new Error(`搜索 provider "${provider.id}" 已经注册过了`);
-    }
-    providers.set(provider.id, provider);
-    return () => {
-      if (providers.get(provider.id) === provider) providers.delete(provider.id);
-    };
-  };
-}
-
-/**
  * 浏览器半入口。
  * @param ctx - 浏览器插件上下文。
  */
@@ -407,7 +384,8 @@ export function apply(ctx: ClientCtx): void {
   const registry = createInvestHomeRegistry(warn);
   // 数据面要到 invest 到位才可能有;hub 先造空壳,布局订阅/保存方法一开始就可以给。
   const layoutHub = createLayoutHub();
-  const registerSearch = createSearchRegistry();
+  // 搜索来源注册表同理:头部的浮层先拿到空表,默认目录来源在 invest 到位后补上。
+  const searchHub = createSearchHub();
 
   /*
    * 对外服务面:登录协议(原有)+ 发现面/布局/搜索(本轮新增)。provide 失败只意味着
@@ -418,7 +396,7 @@ export function apply(ctx: ClientCtx): void {
     features: INVEST_HOME_FEATURES,
     subscribeLayout: (listener) => layoutHub.subscribe(listener),
     saveLayout: (patch) => layoutHub.save(patch),
-    registerSearch,
+    registerSearch: (provider) => searchHub.register(provider),
   };
   if (typeof ctx.provide !== 'function') {
     console.warn('[dsh-invest-home] ctx.provide 不可用,下游插件拿不到 ctx.investHome(首页不受影响)。');
@@ -482,6 +460,7 @@ export function apply(ctx: ClientCtx): void {
           slots,
           registry,
           localeSource,
+          searchHub,
           onRestartGuide: () => {
             const raw = invest as { onboarding?: { request?: () => void } } | undefined;
             raw?.onboarding?.request?.();
@@ -506,7 +485,25 @@ export function apply(ctx: ClientCtx): void {
       warn,
     );
 
+    /*
+     * 默认搜索来源 = 核心目录索引。`registerCatalogSearch` 给它一个兜底 order,
+     * 社区源(例如 viben)注册更小的 order 就能整条覆盖。
+     *
+     * 标的详情面在 invest 到位时读一次:没有它时结果仍然展示但全部 disabled ——
+     * 点开一个打不开的标的比不显示它更糟。
+     */
+    const hasInstrumentDetail = instrumentDetailOf(invest) !== undefined;
+    let disposeSearch = (): void => { /* 未注册成功时无事可撤 */ };
+    try {
+      disposeSearch = registerCatalogSearch(searchHub, hasInstrumentDetail
+        ? { openInstrument: openers.openInstrument }
+        : {});
+    } catch (error) {
+      warn(`内置搜索来源注册被拒(搜索浮层只剩说明):${messageOf(error)}`);
+    }
+
     return () => {
+      disposeSearch();
       disposeDiscoverTab();
       if (typeof disposeNav === 'function') disposeNav();
     };

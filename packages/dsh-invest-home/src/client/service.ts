@@ -33,10 +33,19 @@ export type { HomeSurface, HomeTab } from './slots.ts';
 export type { CardFrameProps } from './discover/card-frame.ts';
 export type { DiscoverShellProps, DiscoverSurfaceProps } from './discover/shell.tsx';
 export type { HomeLayoutController, HomeLayoutState } from './discover/use-layout.ts';
+/**
+ * 搜索协议(下游 provider 实现 `InvestHomeSearchProvider`,结果用 `HomeSearchResult`)。
+ *
+ * 浮层把 `code === 'warming'` 的错误画成「标的库正在准备」:社区源要表达「索引还
+ * 没建好」时抛一个带该字段的错误即可,不必 value-import 本包(本文件没有值导出)。
+ */
 export type {
+  HomeSearchResult,
   InvestHomeRegistry,
+  InvestHomeSearchHub,
   InvestHomeSearchProvider,
   InvestHomeService,
+  SearchUnavailableCode,
 } from './types.ts';
 
 /**
