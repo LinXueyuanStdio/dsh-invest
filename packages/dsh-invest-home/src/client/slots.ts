@@ -1,14 +1,15 @@
 /**
- * tablist 席位的读取面与声明。
+ * 席位的读取面与声明。
  *
- * 首页是**自己**画 tab 的(原生 tablist + 左右滑动),不经过宿主的 Slot 渲染器;
- * 但「谁能往里加 tab」仍然走宿主的席位系统 —— 下游插件注册的是**席位条目**,
- * 首页读的是**席位账本**。两件事都在这一个文件里,因为它们共享同一份条目形状。
+ * 首页是**自己**画页面的(tablist、发现面、卡片容器),不经过宿主的 Slot 渲染器;
+ * 但「谁能往这些位置里加东西」仍然走宿主的席位系统 —— 下游插件注册的是**席位条目**,
+ * 首页读的是**席位账本**。三处读取(tab / 发现面 / 卡片)共享同一条优先级规则:
+ * 同一个位置取 `options.priority` 最小的一条,相同 priority 取先注册的。
  *
  * ⚠️ 宿主的席位核心要求**先声明后注册**(未声明的席位 `register` 会抛)。首页的
  * 页面不是宿主画的席位,所以声明挂在 `shell.overlay` 的一个空条目上:那个条目
- * 什么都不画,只把 `dsh-invest-home.tabs` 写进它的 `children` 表。这样做的好处是
- * 不新增宿主席位、也不需要核心为首页改任何东西。
+ * 什么都不画,只把子席位写进它的 `children` 表。这样做的好处是不新增宿主席位、
+ * 也不需要核心为首页改任何东西。
  *
  * @module dsh-invest-home/client/slots
  */
@@ -25,6 +26,17 @@ export interface HomeTab {
   readonly component: ComponentType<InvestHomeTabProps>;
 }
 
+/**
+ * 发现面席位投影:single slot 里当前生效的那一个。
+ *
+ * props 由使用方给出(`readSurface<DiscoverSurfaceProps>(entries)`):默认容器与
+ * 下游替换面各有自己的 props 契约,首页不替它们定义。
+ */
+export interface HomeSurface<P = unknown> {
+  readonly id: string;
+  readonly component: ComponentType<P>;
+}
+
 /** 席位账本读不出来时用的空数组(同一个引用,避免无意义的重渲染)。 */
 const EMPTY: readonly unknown[] = Object.freeze([]);
 
@@ -33,6 +45,11 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? value as Record<string, unknown>
     : null;
+}
+
+/** 读一个有限的数字,否则用缺省值。 */
+function numberOf(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
 /** 账本里的 `options.label` 可能是 thunk(跟随语言);两种都要能读。 */
@@ -47,6 +64,57 @@ function readLabel(value: unknown, fallback: string): string {
     }
   }
   return fallback;
+}
+
+/**
+ * 一条读得出来的席位条目。
+ *
+ * `key` 是「同一个位置」的身份:list 席位用 id,single 席位所有条目共享一个 key
+ * (它们互相遮蔽,与 id 无关)。读不出来的条目(id 或组件缺失)在入口就丢掉,
+ * 不让一条坏条目挡住其余条目。
+ */
+interface SlotCandidate {
+  readonly key: string;
+  readonly id: string;
+  readonly priority: number;
+  readonly options: Record<string, unknown> | null;
+  readonly component: unknown;
+}
+
+/** 按账本顺序挑出读得出来的条目。 */
+function candidatesOf(entries: readonly unknown[], single: boolean): SlotCandidate[] {
+  const candidates: SlotCandidate[] = [];
+  for (const entry of entries) {
+    const record = asRecord(entry);
+    const options = asRecord(record?.['options']);
+    const id = options?.['id'];
+    const component = record?.['component'];
+    if (typeof id !== 'string' || id === '') continue;
+    // React.lazy 是对象,函数组件/类组件是函数 —— 两种都能渲染。
+    if (typeof component !== 'function' && (typeof component !== 'object' || component === null)) continue;
+    candidates.push({
+      key: single ? '' : id,
+      id,
+      priority: numberOf(options?.['priority'], 0),
+      options,
+      component,
+    });
+  }
+  return candidates;
+}
+
+/**
+ * 同一个 key 取 priority 最小的那条;priority 相同取先注册的(即严格更小才替换)。
+ * Map 保留首次插入的位置,所以被遮蔽的同 id tab 不会因为替换而换位置。
+ */
+function lowestByKey(candidates: readonly SlotCandidate[]): Map<string, SlotCandidate> {
+  const best = new Map<string, SlotCandidate>();
+  for (const candidate of candidates) {
+    const existing = best.get(candidate.key);
+    if (existing !== undefined && existing.priority <= candidate.priority) continue;
+    best.set(candidate.key, candidate);
+  }
+  return best;
 }
 
 /**
@@ -65,31 +133,52 @@ export function readEntries(slots: { entries?(name: string): unknown } | undefin
 }
 
 /**
- * 把席位条目投影成 tab(丢掉读不出来的,按 order 稳定排序,同 id 先到先得)。
+ * 把席位条目投影成 tab。
+ *
+ * 同 id 取 priority 最小的一条(缺省/非法按 0;相同 priority 取先注册),再按
+ * `order` 稳定排序 —— order 相同的两项保留该 id 首次注册的位置。
  * @param entries - 席位账本。
  * @returns tab 列表。
  */
 export function readTabs(entries: readonly unknown[]): readonly HomeTab[] {
-  const seen = new Set<string>();
   const tabs: HomeTab[] = [];
-  for (const entry of entries) {
-    const record = asRecord(entry);
-    const options = asRecord(record?.['options']);
-    const id = options?.['id'];
-    const component = record?.['component'];
-    if (typeof id !== 'string' || id === '' || seen.has(id)) continue;
-    if (typeof component !== 'function' && (typeof component !== 'object' || component === null)) continue;
-    seen.add(id);
-    const order = options?.['order'];
+  for (const candidate of lowestByKey(candidatesOf(entries, false)).values()) {
     tabs.push({
-      id,
-      title: readLabel(options?.['label'], id),
-      order: typeof order === 'number' && Number.isFinite(order) ? order : 0,
-      component: component as ComponentType<InvestHomeTabProps>,
+      id: candidate.id,
+      title: readLabel(candidate.options?.['label'], candidate.id),
+      order: numberOf(candidate.options?.['order'], 0),
+      component: candidate.component as ComponentType<InvestHomeTabProps>,
     });
   }
-  // JS 的 sort 稳定:order 相同的两项保留账本顺序。
+  // JS 的 sort 稳定:order 相同的两项保留上面的顺序。
   return tabs.sort((a, b) => a.order - b.order);
+}
+
+/**
+ * 读 single slot 席位(发现面):所有条目互相遮蔽,priority 最低的那条生效。
+ * @param entries - 席位账本。
+ * @returns 生效的条目;账本为空(或全读不出来)时 `undefined`。
+ */
+export function readSurface<P = unknown>(entries: readonly unknown[]): HomeSurface<P> | undefined {
+  const winner = lowestByKey(candidatesOf(entries, true)).values().next();
+  if (winner.done === true) return undefined;
+  return {
+    id: winner.value.id,
+    component: winner.value.component as ComponentType<P>,
+  };
+}
+
+/**
+ * 读 list slot 席位(卡片 / 卡片详情):每个 id 取 priority 最低的组件。
+ * @param entries - 席位账本。
+ * @returns id → 组件;账本为空时是空 Map。
+ */
+export function readComponents(entries: readonly unknown[]): ReadonlyMap<string, ComponentType> {
+  const components = new Map<string, ComponentType>();
+  for (const candidate of lowestByKey(candidatesOf(entries, false)).values()) {
+    components.set(candidate.id, candidate.component as ComponentType);
+  }
+  return components;
 }
 
 /**

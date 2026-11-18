@@ -22,6 +22,20 @@ export const HOME_NAV_ID = 'home';
  */
 export const HOME_TABS_SLOT = 'dsh-invest-home.tabs';
 
+/**
+ * 发现 tab 内容区的席位名(single slot)。
+ *
+ * 默认卡片容器以兜底优先级(1000)注册;下游插件用更低的 priority 整页替换,
+ * 卸载后自动回落 —— 默认实现也走同一条公开注册路径,不是特例。
+ */
+export const HOME_DISCOVER_SLOT = 'dsh-invest-home.discover';
+
+/** 单卡组件的席位名(list):插件按 `<plugin>:<local>` 注册卡片组件,默认容器按 id 取。 */
+export const HOME_CARDS_SLOT = 'dsh-invest-home.cards';
+
+/** 卡片详情的席位名(list):与卡片成对注册,详情按同一个 id 找组件。 */
+export const HOME_CARD_DETAILS_SLOT = 'dsh-invest-home.card-details';
+
 /** 声明 tab 席位的那个空条目的 id(挂在 `shell.overlay` 里,什么都不画)。 */
 export const HOME_SLOT_OWNER_ID = 'dsh-invest-home.slots';
 
