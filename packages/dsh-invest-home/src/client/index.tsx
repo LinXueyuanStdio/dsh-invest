@@ -1,17 +1,23 @@
 /**
- * 浏览器半入口:核心「投资」tab 里的**首页**一级页面,以及它对外开的两样东西。
+ * 浏览器半入口:核心「投资」tab 里的**首页**一级页面,以及它对外开的东西。
  *
  * ## 首页是导航组里的一项,不是独立 tab
  *
  * 与自选/资产同形:通过 `ctx.invest.nav.register` 挂进核心的导航组,order 0 ——
  * 它是打开投资面板时的默认落点。本包不注册右侧栏 tab,也不抢宿主的任何席位。
  *
- * ## 对外两样
+ * ## 对外三样
  *
  *  · **tablist 席位** `dsh-invest-home.tabs`(list):下游插件注册 tab 条目,
  *    首页自己画 tablist 与面板;
- *  · **登录协议服务** `ctx.investHome`:下游插件注册「登录态 + 登录表单」,
- *    首页提供头像与面板外壳。缺了它首页仍然完整 —— 只是说「还没有登录方式」。
+ *  · **发现面席位** `dsh-invest-home.discover`(single):默认卡片容器以 priority
+ *    1000 兜底,下游用更低的 priority 整页替换;同一个 overlay 条目还声明了卡片与
+ *    卡片详情两个 list 席位;
+ *  · **服务面** `ctx.investHome`:登录协议 + 布局订阅/保存 + 搜索来源注册。
+ *
+ * 首页**自己**注册内建 `discover` tab(priority -1):旧版 viben 也注册同 id 的
+ * discover(priority 0),按席位规则被内建的遮蔽;旧首页 + 新 viben 则只有 viben
+ * 那一条,行为不变。
  *
  * ## 静态 inject 只有 `slots`
  *
@@ -23,9 +29,12 @@
 
 import { createElement, type ReactElement } from 'react';
 import { House } from 'lucide-react';
-import type { InvestNavPageProps } from 'dsh-invest/client/service';
-import { createInvestHomeRegistry, type InvestHomeRegistry } from './account.ts';
+import type { InstrumentDetailFace, InvestDataApi, InvestNavPageProps } from 'dsh-invest/client/service';
+import { createInvestHomeRegistry } from './account.ts';
 import {
+  HOME_CARD_DETAILS_SLOT,
+  HOME_CARDS_SLOT,
+  HOME_DISCOVER_SLOT,
   HOME_NAV_ID,
   HOME_SLOT_OWNER_ID,
   HOME_TABS_SLOT,
@@ -34,16 +43,23 @@ import {
 } from './constants.ts';
 import { HomePage } from './components/home-page.tsx';
 import {
+  DEFAULT_DISCOVER_SURFACE_PRIORITY,
+  DiscoverShell,
+  type DiscoverSurfaceProps,
+} from './discover/shell.tsx';
+import { createLayoutHub, dataFaceOf } from './discover/use-layout.ts';
+import {
   createLocaleSource,
   DICT_EN,
   DICT_ZH,
   translateWith,
   type LocaleSource,
 } from './i18n.ts';
-import { localeFaceOf, navFaceOf, slotsOf } from './services.ts';
+import { asRecord, localeFaceOf, navFaceOf, slotsOf } from './services.ts';
 import { entrySeated } from './slots.ts';
 import { ensureStyles } from './styles.ts';
-import type { ClientCtx, SlotsLike } from './types.ts';
+import type { InvestHomeTabProps } from './tab.ts';
+import type { ClientCtx, InvestHomeSearchProvider, InvestHomeService, SlotsLike } from './types.ts';
 
 /** Cordis 插件名。 */
 export const name = 'dsh-invest-home';
@@ -51,13 +67,23 @@ export const name = 'dsh-invest-home';
 /** 静态依赖:只有外壳核心服务。 */
 export const inject = ['slots'];
 
+/** 内建发现 tab 的 id(与旧版 viben 的 `discover` 同名,靠 priority 遮蔽而不是换名字)。 */
+const DISCOVER_TAB_ID = 'discover';
+
 /**
- * 已经挂过本插件的**宿主**。
+ * `ctx.investHome` 的能力清单。
  *
- * client-plugin runner 会为每一次注册分配新的 shadowing priority,席位账本自带的
- * 同 id 去重跨两次挂载永远不触发。这里拿 `ctx.slots` 当键:同一页的第二次挂载共享
- * 同一个 slots 服务,而不同页/不同宿主替身各有自己的 slots 对象。
+ * 只增不减:消费方用 `includes()` 探测,删一项等于让旧界面静默降级。
  */
+const INVEST_HOME_FEATURES: readonly string[] = Object.freeze([
+  'cards',
+  'cardDetails',
+  'surfaces',
+  'search',
+  'layout',
+]);
+
+/** 已经挂过本插件的**宿主**。 */
 const mountedHosts = new WeakSet<object>();
 
 /** 首页图标(行内图标库组件,不依赖宿主图标包)。 */
@@ -91,7 +117,7 @@ function homeIcon(size: number, selected: boolean): ReactElement {
  */
 function makeHomeNavPage(deps: {
   readonly slots: SlotsLike;
-  readonly registry: InvestHomeRegistry;
+  readonly registry: ReturnType<typeof createInvestHomeRegistry>;
   readonly localeSource: LocaleSource;
   readonly onRestartGuide?: () => void;
 }): (props: InvestNavPageProps) => ReactElement {
@@ -108,8 +134,121 @@ function makeHomeNavPage(deps: {
   };
 }
 
+/** 一句异常文本(只用于诊断)。 */
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 /**
- * 声明 tablist 席位。
+ * 内建发现 tab 的标题。
+ *
+ * 本包的字典里没有 `tab.discover`(字典不在本任务的文件边界内),所以按语言面直接
+ * 取两种写法;语言面缺席时用英文默认,不会把 key 漏到界面上。
+ * @param localeSource - 语言面持有者。
+ * @returns 标题 thunk。
+ */
+function discoverTabLabel(localeSource: LocaleSource): () => string {
+  return () => {
+    const face = localeSource.getSnapshot();
+    const active = face === undefined ? undefined : face.getSnapshot().active;
+    return typeof active === 'string' && active.startsWith('zh') ? '发现' : 'Discover';
+  };
+}
+
+/**
+ * 形状再证核心的标的详情面。
+ * @param invest - `ctx.invest` 原始值。
+ * @returns 合法的详情面;缺失或形状不符时 undefined。
+ */
+function instrumentDetailOf(invest: unknown): InstrumentDetailFace | undefined {
+  const detail = asRecord(asRecord(invest)?.['instrumentDetail']);
+  if (detail === null || typeof detail['open'] !== 'function') return undefined;
+  return detail as unknown as InstrumentDetailFace;
+}
+
+/** 发现面拿到的三个打开动作(都是失败开放:没有对应服务时返回 false)。 */
+interface DiscoverOpeners {
+  openCardDetail(cardId: string): boolean;
+  openInstrument(instrumentId: string, template?: string): boolean;
+  openPage(pageId: string): boolean;
+}
+
+/**
+ * 用核心的详情/导航服务造打开动作。
+ *
+ * `openCardDetail` 的详情栈归发现面自己(Task 18);这里明确返回 false,绝不把卡片
+ * id(`<plugin>:<local>`)猜成标的 id 打开 —— 两者同形但语义不同。
+ * @param invest - `ctx.invest` 原始值。
+ * @returns 三个打开动作。
+ */
+function makeDiscoverOpeners(invest: unknown): DiscoverOpeners {
+  const detail = instrumentDetailOf(invest);
+  const nav = navFaceOf(invest)?.nav;
+  return {
+    openCardDetail: () => false,
+    openInstrument(instrumentId, template) {
+      if (detail === undefined || typeof instrumentId !== 'string' || instrumentId === '') return false;
+      try {
+        void Promise.resolve(detail.open({
+          instrumentId,
+          ...(template === undefined ? {} : { template }),
+        })).catch(() => undefined);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    openPage(pageId) {
+      if (nav === undefined || typeof pageId !== 'string' || pageId === '') return false;
+      try {
+        return nav.show(pageId) === true;
+      } catch {
+        return false;
+      }
+    },
+  };
+}
+
+/**
+ * 造内建发现 tab 的组件。
+ * @param deps - 席位面、数据面与打开动作。
+ * @returns tab 组件。
+ */
+function makeDiscoverTabPage(deps: {
+  readonly slots: SlotsLike;
+  readonly data: InvestDataApi;
+  readonly openers: DiscoverOpeners;
+}): (props: InvestHomeTabProps) => ReactElement {
+  return function DiscoverTab(props: InvestHomeTabProps): ReactElement {
+    return createElement(DiscoverShell, {
+      active: props.active,
+      slots: deps.slots,
+      ...(props.locale === undefined ? {} : { locale: props.locale }),
+      ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
+      ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
+      data: deps.data,
+      openCardDetail: deps.openers.openCardDetail,
+      openInstrument: deps.openers.openInstrument,
+      openPage: deps.openers.openPage,
+    });
+  };
+}
+
+/** 没有数据面时的发现 tab:只说明它缺什么,不假装有内容。 */
+function UnavailableDiscoverTab(): ReactElement {
+  return createElement('div', { className: 'dsh-invest-home-discover-unavailable' }, '数据面不可用');
+}
+
+/**
+ * 默认发现面的占位实现(Task 15 换成 masonry 容器)。
+ * @returns 可断言的占位。
+ */
+function DefaultDiscoverSurface(_props: DiscoverSurfaceProps): ReactElement {
+  return createElement('div', { className: 'dsh-invest-home-discover-placeholder' }, '默认卡片容器');
+}
+
+/**
+ * 声明首页的四个子席位。
  *
  * 挂到宿主的 `shell.overlay` 上:那是一个 list 席位(宿主一定有),条目本身返回
  * `null`、什么都不画,只把子席位写进 `children` 表。宿主的席位核心要求「先声明后
@@ -121,7 +260,7 @@ function makeHomeNavPage(deps: {
  * @param slots - 席位面。
  * @param warn - 诊断出口。
  */
-function declareTabsSlot(ctx: ClientCtx, slots: SlotsLike, warn: (message: string) => void): void {
+function declareHomeSlots(ctx: ClientCtx, slots: SlotsLike, warn: (message: string) => void): void {
   try {
     ctx.effect(() => slots.inject(OVERLAY_SLOT, () => {
       if (entrySeated(slots, OVERLAY_SLOT, HOME_SLOT_OWNER_ID)) return undefined;
@@ -131,16 +270,122 @@ function declareTabsSlot(ctx: ClientCtx, slots: SlotsLike, warn: (message: strin
           id: HOME_SLOT_OWNER_ID,
           children: {
             [HOME_TABS_SLOT]: { kind: 'list', scope: 'root' },
+            [HOME_DISCOVER_SLOT]: { kind: 'single', scope: 'root' },
+            [HOME_CARDS_SLOT]: { kind: 'list', scope: 'root' },
+            [HOME_CARD_DETAILS_SLOT]: { kind: 'list', scope: 'root' },
           },
         }, () => null);
       } catch (error) {
-        warn(`tablist 席位声明被拒(下游注入不可用):${error instanceof Error ? error.message : String(error)}`);
+        warn(`首页席位声明被拒(下游注入不可用):${messageOf(error)}`);
         return undefined;
       }
-    }), 'dsh-invest-home: tabs slot');
+    }), 'dsh-invest-home: home slots');
   } catch (error) {
-    warn(`tablist 席位注入失败(下游注入不可用):${error instanceof Error ? error.message : String(error)}`);
+    warn(`首页席位注入失败(下游注入不可用):${messageOf(error)}`);
   }
+}
+
+/**
+ * 注册默认发现面(priority 1000 的兜底条目)。
+ *
+ * 默认面**不带 id**(宿主的 single 席位只定义 priority):发现面外壳把「无 id」当作
+ * 默认面的标记,逃生口据此在替换面还注册着的时候也能找回它。
+ * @param ctx - 插件 context。
+ * @param slots - 席位面。
+ * @param warn - 诊断出口。
+ */
+function registerDefaultDiscoverSurface(
+  ctx: ClientCtx,
+  slots: SlotsLike,
+  warn: (message: string) => void,
+): void {
+  try {
+    ctx.effect(() => slots.inject(HOME_DISCOVER_SLOT, () => {
+      try {
+        return slots.register({
+          name: HOME_DISCOVER_SLOT,
+          priority: DEFAULT_DISCOVER_SURFACE_PRIORITY,
+        }, DefaultDiscoverSurface);
+      } catch (error) {
+        warn(`默认发现面注册被拒(发现 tab 只剩占位):${messageOf(error)}`);
+        return undefined;
+      }
+    }), 'dsh-invest-home: default discover surface');
+  } catch (error) {
+    warn(`默认发现面注入失败(发现 tab 只剩占位):${messageOf(error)}`);
+  }
+}
+
+/**
+ * 注册内建发现 tab。
+ * @param ctx - 插件 context。
+ * @param registry - 登录协议注册表(顺带提名默认 tab)。
+ * @param slots - 席位面。
+ * @param component - tab 组件。
+ * @param label - 标题 thunk。
+ * @param warn - 诊断出口。
+ * @returns 撤销函数;席位还没声明时由 `slots.inject` 在声明后自动执行。
+ */
+function registerDiscoverTab(
+  ctx: ClientCtx,
+  registry: ReturnType<typeof createInvestHomeRegistry>,
+  slots: SlotsLike,
+  component: (props: InvestHomeTabProps) => ReactElement,
+  label: () => string,
+  warn: (message: string) => void,
+): () => void {
+  try {
+    return slots.inject(HOME_TABS_SLOT, () => {
+      let disposeTab: (() => void) | undefined;
+      let disposeDefault: (() => void) | undefined;
+      try {
+        disposeTab = slots.register({
+          name: HOME_TABS_SLOT,
+          id: DISCOVER_TAB_ID,
+          order: 20,
+          priority: -1,
+          label,
+        }, component);
+        // 首页提名自己的发现 tab 作为初始落点;用户点过别的 tab 之后选择优先。
+        disposeDefault = registry.setDefaultTab(DISCOVER_TAB_ID);
+      } catch (error) {
+        warn(`内建发现 tab 注册被拒:${messageOf(error)}`);
+      }
+      return () => {
+        if (typeof disposeDefault === 'function') disposeDefault();
+        if (typeof disposeTab === 'function') disposeTab();
+      };
+    });
+  } catch (error) {
+    warn(`内建发现 tab 席位注入失败:${messageOf(error)}`);
+    return () => undefined;
+  }
+}
+
+/**
+ * 造搜索来源注册表。
+ *
+ * 搜索浮层在 Task 17 接上;本轮只把注册协议与幂等撤销摆好,让下游(以及首页自己)
+ * 有稳定的挂载点。
+ * @returns 注册函数。
+ */
+function createSearchRegistry(): (provider: InvestHomeSearchProvider) => () => void {
+  const providers = new Map<string, InvestHomeSearchProvider>();
+  return (provider) => {
+    if (typeof provider?.id !== 'string' || provider.id.trim() === '') {
+      throw new Error('搜索 provider 缺少 id');
+    }
+    if (typeof provider.label !== 'function' || typeof provider.search !== 'function') {
+      throw new Error(`搜索 provider "${provider.id}" 缺少 label/search`);
+    }
+    if (providers.has(provider.id)) {
+      throw new Error(`搜索 provider "${provider.id}" 已经注册过了`);
+    }
+    providers.set(provider.id, provider);
+    return () => {
+      if (providers.get(provider.id) === provider) providers.delete(provider.id);
+    };
+  };
 }
 
 /**
@@ -170,22 +415,33 @@ export function apply(ctx: ClientCtx): void {
     translateWith(localeSource, key, params);
   const warn = (message: string): void => { console.warn(`[dsh-invest-home] ${message}`); };
   const registry = createInvestHomeRegistry(warn);
+  // 数据面要到 invest 到位才可能有;hub 先造空壳,布局订阅/保存方法一开始就可以给。
+  const layoutHub = createLayoutHub();
+  const registerSearch = createSearchRegistry();
 
   /*
-   * 登录协议服务:交给下游插件。provide 失败只意味着下游挂不上来 —— 首页仍然
-   * 完整(头像照画,面板照开),所以只报一句、不抛。
+   * 对外服务面:登录协议(原有)+ 发现面/布局/搜索(本轮新增)。provide 失败只意味着
+   * 下游挂不上来 —— 首页仍然完整,所以只报一句、不抛。
    */
+  const investHome: InvestHomeService = {
+    ...registry,
+    features: INVEST_HOME_FEATURES,
+    subscribeLayout: (listener) => layoutHub.subscribe(listener),
+    saveLayout: (patch) => layoutHub.save(patch),
+    registerSearch,
+  };
   if (typeof ctx.provide !== 'function') {
     console.warn('[dsh-invest-home] ctx.provide 不可用,下游插件拿不到 ctx.investHome(首页不受影响)。');
   } else {
     try {
-      ctx.provide('investHome', registry);
+      ctx.provide('investHome', investHome);
     } catch (error) {
       console.warn(`[dsh-invest-home] ctx.investHome 注册被拒(下游插件挂不上来):${String(error)}`);
     }
   }
 
-  declareTabsSlot(ctx, slots, warn);
+  declareHomeSlots(ctx, slots, warn);
+  registerDefaultDiscoverSurface(ctx, slots, warn);
 
   // 语言:注册字典 + 把服务面交给界面。缺了走本地默认语言。
   ctx.inject(['locale'], (injected) => {
@@ -207,19 +463,25 @@ export function apply(ctx: ClientCtx): void {
     };
   });
 
-  // 导航组:首页是第一个一级页面。
+  // 导航组:首页是第一个一级页面;顺带注册内建发现 tab。
   ctx.inject(['invest'], (injected) => {
-    const invest = navFaceOf(injected.get('invest'));
-    if (invest === undefined) {
+    const invest = injected.get('invest');
+    const data = dataFaceOf(invest);
+    layoutHub.attach(data);
+
+    const nav = navFaceOf(invest);
+    if (nav === undefined) {
       console.warn('[dsh-invest-home] invest 形状不符,首页挂不进导航组。');
       return;
     }
-    if (!invest.features.includes('nav')) {
+    if (!nav.features.includes('nav')) {
       console.warn('[dsh-invest-home] 核心没有 nav 能力面:首页挂不进导航组。');
       return;
     }
+
+    let disposeNav: (() => void) | undefined;
     try {
-      const dispose = invest.nav.register({
+      disposeNav = nav.nav.register({
         id: HOME_NAV_ID,
         order: 0,
         title: () => t('nav.title'),
@@ -230,17 +492,33 @@ export function apply(ctx: ClientCtx): void {
           registry,
           localeSource,
           onRestartGuide: () => {
-            const raw = injected.get('invest') as { onboarding?: { request?: () => void } } | undefined;
+            const raw = invest as { onboarding?: { request?: () => void } } | undefined;
             raw?.onboarding?.request?.();
           },
         }),
       });
       console.info(`[dsh-invest-home] 首页已注册到导航组(${HOME_NAV_ID})。`);
-      return dispose;
     } catch (error) {
       console.warn(`[dsh-invest-home] 首页注册被拒:${String(error)}`);
-      return;
     }
+
+    const openers = makeDiscoverOpeners(invest);
+    const component = data === undefined
+      ? UnavailableDiscoverTab
+      : makeDiscoverTabPage({ slots, data, openers });
+    const disposeDiscoverTab = registerDiscoverTab(
+      ctx,
+      registry,
+      slots,
+      component,
+      discoverTabLabel(localeSource),
+      warn,
+    );
+
+    return () => {
+      disposeDiscoverTab();
+      if (typeof disposeNav === 'function') disposeNav();
+    };
   });
 }
 
