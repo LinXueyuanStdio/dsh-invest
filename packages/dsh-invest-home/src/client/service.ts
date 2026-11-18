@@ -8,6 +8,13 @@
  * @module dsh-invest-home/client/service
  */
 
+import type {
+  HOME_CARD_DETAILS_SLOT,
+  HOME_CARDS_SLOT,
+  HOME_DISCOVER_SLOT,
+  HOME_TABS_SLOT,
+} from './constants.ts';
+
 export type { Translate } from './i18n.ts';
 export type { SlotsLike, LocaleFace } from './types.ts';
 export type {
@@ -50,10 +57,12 @@ export type { HomeLayoutPatch, HomeLayoutSnapshot } from '../host/registry.ts';
  *
  * 它们是契约的一部分,但这里不能导出值(本文件禁止值导出)。下游可以写
  * `const NAME: HomeDiscoverSlotName = 'dsh-invest-home.discover'` —— 如果首页改了名字,
- * 下游的 typecheck 会当场红,而不是等运行期「注册了但没出现」。常量值在
- * `constants.ts`;tests/client/discover/slots.spec.ts 用类型赋值钉住两者一致。
+ * 下游的 typecheck 会当场红,而不是等运行期「注册了但没出现」。
+ *
+ * 类型从 `constants.ts` 的常量推导(`typeof`,见文件头的 type-only import),不抄第二份
+ * 字面量;值仍然只在 constants.ts 存一份。tests/client/discover/slots.spec.ts 用类型赋值钉住两者一致。
  */
-export type HomeTabsSlotName = 'dsh-invest-home.tabs';
-export type HomeDiscoverSlotName = 'dsh-invest-home.discover';
-export type HomeCardsSlotName = 'dsh-invest-home.cards';
-export type HomeCardDetailsSlotName = 'dsh-invest-home.card-details';
+export type HomeTabsSlotName = typeof HOME_TABS_SLOT;
+export type HomeDiscoverSlotName = typeof HOME_DISCOVER_SLOT;
+export type HomeCardsSlotName = typeof HOME_CARDS_SLOT;
+export type HomeCardDetailsSlotName = typeof HOME_CARD_DETAILS_SLOT;

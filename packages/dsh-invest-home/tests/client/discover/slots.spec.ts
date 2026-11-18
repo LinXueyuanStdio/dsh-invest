@@ -90,6 +90,18 @@ describe('tab 席位', () => {
     ]);
     expect(tabs.map((tab) => tab.id)).toEqual(['ok']);
   });
+
+  it('排序用的是赢家自己的 order,不是被遮蔽条目的 order', () => {
+    const tabs = readTabs([
+      entry({ id: 'discover', priority: 0, order: 10, label: 'viben' }, FakeA),
+      entry({ id: 'hot', order: 20, label: 'hot' }, FakeA),
+      entry({ id: 'discover', priority: -1, order: 50, label: 'home' }, FakeB),
+    ]);
+    // 若错用被遮蔽条目的 order(10),discover 会排第一;赢家的 order 是 50。
+    expect(tabs.map((tab) => tab.id)).toEqual(['hot', 'discover']);
+    expect(tabs[1]?.title).toBe('home');
+    expect(tabs[1]?.component).toBe(FakeB);
+  });
 });
 
 describe('发现面(single slot)', () => {
@@ -101,6 +113,22 @@ describe('发现面(single slot)', () => {
     ]);
     expect(surface).toMatchObject({ id: 'viben:feed' });
     expect(surface?.component).toBe(FakeB);
+  });
+
+  it('读取面不要求 id:single 席位 options 只有 priority', () => {
+    // 宿主的 single 席位只定义 priority;默认发现面可以完全不带 id/key。
+    expect(readSurface([{ options: {}, component: FakeA }])?.component).toBe(FakeA);
+    expect(readSurface([{ options: {}, component: FakeA }])?.id).toBe('');
+
+    const surface = readSurface([
+      { options: {}, component: FakeA },
+      { options: { priority: -1 }, component: FakeB },
+    ]);
+    expect(surface?.component).toBe(FakeB);
+    expect(surface?.id).toBe('');
+
+    // 有 key 时拿它当诊断用的 id(仍然不参与遮蔽)。
+    expect(readSurface([{ options: { key: 'viben:feed' }, component: FakeA }])?.id).toBe('viben:feed');
   });
 
   it('priority 相同取先注册的那条', () => {

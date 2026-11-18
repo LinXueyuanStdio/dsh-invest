@@ -25,8 +25,8 @@ export const HOME_TABS_SLOT = 'dsh-invest-home.tabs';
 /**
  * 发现 tab 内容区的席位名(single slot)。
  *
- * 默认卡片容器以兜底优先级(1000)注册;下游插件用更低的 priority 整页替换,
- * 卸载后自动回落 —— 默认实现也走同一条公开注册路径,不是特例。
+ * 默认卡片容器**还没有注册**(浏览器半入口之后补上):它将走同一条公开注册路径,
+ * 以兜底优先级(1000)注册;下游插件用更低的 priority 整页替换,卸载后自动回落。
  */
 export const HOME_DISCOVER_SLOT = 'dsh-invest-home.discover';
 
