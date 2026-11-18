@@ -1,6 +1,7 @@
 {
   "meta": {
     "title": "DSH Invest Workbench",
-    "description": "Let DeepSeek Harness create wealth."
+    "description": "One install for the invest workbench: charts, watchlist, portfolio, strategies and sixteen built-in market sources. Open it from Invest in either sidebar; market data comes from each source's external requests, and credentials live under Invest → Settings → Provider configuration. Turning this bundle off removes the invest pages and every source with them.",
+    "detail": "docs/DETAIL.md"
   }
 }
