@@ -79,6 +79,15 @@ export class TestSlots implements SlotsLike {
     return (this.byName.get(name) ?? []).length;
   }
 
+  /**
+   * 模拟席位声明塌掉:整席条目消失,而**注册处自己的账本**(例如 tab 类型
+   * 注册表)不受影响 —— 宿主重挂 keyed 会话席位时就是这两条账本不同步。
+   * @param name - 席位名。
+   */
+  clear(name: string): void {
+    this.byName.delete(name);
+  }
+
   /** 该席位第一条注册的组件(渲染用)。 */
   componentOf<T = unknown>(name: string): T | undefined {
     return (this.byName.get(name) ?? [])[0]?.component as T | undefined;

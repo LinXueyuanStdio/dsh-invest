@@ -57,9 +57,15 @@ vi.mock('../../src/client/chart/vela-controller.ts', () => ({
   readDocumentTheme: () => 'light',
 }));
 
-/** `sidebarRightTabs` 服务替身。 */
+/**
+ * `sidebarRightTabs` 服务替身。
+ *
+ * `register` 必须像宿主一样**同 id 抛错**(`SidebarRightTabRegistry.register`)。
+ * 静默去重的替身会把「重复注册」测成通过,而那正是线上会炸的那条路。
+ */
 interface TabsStub {
   types: TabTypeDefinition[];
+  entries(): readonly TabTypeDefinition[];
   register(type: TabTypeDefinition): () => void;
 }
 
@@ -71,7 +77,11 @@ function makeTabs(): TabsStub {
   const types: TabTypeDefinition[] = [];
   return {
     types,
+    entries: () => [...types],
     register(type: TabTypeDefinition) {
+      if (types.some((one) => one.id === type.id)) {
+        throw new Error(`sidebarRight: tab type id "${type.id}" is already registered`);
+      }
       types.push(type);
       return () => {
         const index = types.indexOf(type);
@@ -647,6 +657,45 @@ describe('二次挂载守卫', () => {
     expect(tabs.types).toHaveLength(0);
     // 抢先进来的那一份原样保留,没有被撤掉。
     expect(ctx.slots.countOf('sidebar.right.pane.tab')).toBe(1);
+  });
+
+  test('正文席位暂时塌了、tab 类型还在时,不重复注册类型(宿主的同 id 检查会抛)', () => {
+    /*
+     * 两条账本互不同步:类型在 `sidebarRightTabs` 的 `ids` 里,正文在席位账本里。
+     * 宿主的 keyed 会话席位会随声明塌掉再回来;在这个窗口里再挂一次,只探席位
+     * 就会漏掉「类型其实还在」,于是宿主抛 `tab type id "dsh-invest" is already
+     * registered` —— 那不是重复画两遍,而是整条挂载链断掉。
+     */
+    const ctx = new TestCtx();
+    apply(ctx);
+    const tabs = makeTabs();
+    ctx.provide('sidebarRightTabs', tabs);
+    expect(tabs.types).toHaveLength(1);
+
+    ctx.slots.clear('sidebar.right.pane.tab');
+    ctx.slots.clear('sidebar.right.pane.tab.title');
+
+    expect(() => apply(ctx)).not.toThrow();
+    expect(tabs.types).toHaveLength(1);
+    // 缺的那两席补回来,已有的类型不动。
+    expect(ctx.slots.countOf('sidebar.right.pane.tab')).toBe(1);
+    expect(ctx.slots.countOf('sidebar.right.pane.tab.title')).toBe(1);
+  });
+
+  test('托管面没有 entries() 时,注册抛错被兜住(旧宿主也炸不了页面)', () => {
+    // 旧宿主的 tab 注册表只暴露 register。探测不到就只能试 —— 这时兜底的
+    // try/catch 是唯一不让异常穿出延迟注入的东西。
+    const ctx = new TestCtx();
+    apply(ctx);
+    const tabs = {
+      register() {
+        throw new Error(`sidebarRight: tab type id "${TAB_ID}" is already registered`);
+      },
+    };
+    expect(() => ctx.provide('sidebarRightTabs', tabs)).not.toThrow();
+    // 类型没注册成,正文与标题也就不该挂(它们只对那个类型有意义)。
+    expect(ctx.slots.countOf('sidebar.right.pane.tab')).toBe(0);
+    expect(ctx.slots.countOf('sidebar.right.pane.tab.title')).toBe(0);
   });
 });
 

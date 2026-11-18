@@ -26,9 +26,13 @@
  *
  * ## 二次挂载守卫
  *
- * 见 `services.ts` 的 `entrySeated`。没有它,同一个 bundle 被挂两次会让每个席位
- * 画两遍 —— client-plugin runner 为每次注册强制分配新的 shadowing priority,
- * 所以注册表自带的同 id 去重在跨挂载时永远不触发。
+ * 见 `services.ts` 的 `entrySeated` 与 `tabTypeSeated`。没有它们,同一个 bundle 被
+ * 挂两次会让每个席位画两遍 —— client-plugin runner 为每次注册强制分配新的
+ * shadowing priority,所以注册表自带的同 id 去重在跨挂载时永远不触发。
+ *
+ * **两条账本要分开探**:正文/标题在席位账本里(tab 的 keyed 会话席位塌掉时会
+ * 整席消失),tab 类型在 `sidebarRightTabs` 的注册表里(不受席位声明影响)。
+ * 只探席位会在「类型还在、席位暂时空着」的窗口里重复注册类型,宿主抛错。
  * @module dsh-invest/client
  */
 
@@ -54,8 +58,9 @@ import { setPageInvest } from './invest/page-link.ts';
 import { globalScope } from './invest/scope.ts';
 import { WindowLayer } from './invest/window-layer.tsx';
 import { createLocaleSource, type LocaleSource } from './locale-source.ts';
+import { installPluginPage } from './plugin-page.tsx';
 import { setRequestLocale } from './session.ts';
-import { configFormsFaceOf, entrySeated, localeFaceOf, slotsOf } from './services.ts';
+import { configFormsFaceOf, entrySeated, localeFaceOf, slotsOf, tabTypeSeated } from './services.ts';
 import { createInvestSettings, type InvestSettingsStore } from './settings.ts';
 import { getShell, mountShell } from './shell.ts';
 import { adoptLandingPath } from './landing.ts';
@@ -160,6 +165,16 @@ export function apply(ctx: ClientCtx): void {
    */
   const settings = createInvestSettings();
   const localeSource = createLocaleSource();
+  /*
+   * 插件页上的三块贡献(打开投资 / workbench 总览 / provider 行页)。它们是
+   * `plugins.*` 席位,和投资面板是否打开无关;放在这里是为了在 configForms
+   * 到达之前就挂上 —— workbench 的总览不依赖宿主设置命名空间。
+   */
+  installPluginPage(ctx, {
+    localeSource,
+    settings,
+    warn: (message) => { log.warn(message); },
+  });
 
   /*
    * 标的详情的基建：注册表、持久化、实例工厂与全局 face。
@@ -520,7 +535,9 @@ export function apply(ctx: ClientCtx): void {
    * 的三个一级页面,由导航组切换 —— 不再为策略开第二个固定页面 tab。
    *
    * 回调体必须**幂等**:服务重新出现时 cordis 可能再调一次,而上一次的 disposer
-   * 未必已经跑。所以在注册正文之前再读一次账本 —— 只靠 apply 开头那一次不够。
+   * 未必已经跑。所以**两条账本分开探**:正文席位在的时候说明这份插件已经在这页上
+   * 挂全了(直接返回);正文席位不在、类型却在册时,只补缺的正文与标题 —— 否则
+   * 宿主的「同 id 已注册」会抛穿整条挂载链。
    */
   ctx.inject(['sidebarRightTabs'], function dshInvestSidebarTab(injected) {
     const tabs = injected.get('sidebarRightTabs') as SidebarRightTabsLike | undefined;
@@ -536,18 +553,35 @@ export function apply(ctx: ClientCtx): void {
     const tabIcon = (props: { size?: number }): ReactElement =>
       createElement(TrendingUp, { size: props?.size ?? 16, 'aria-hidden': true });
 
-    const disposeType = tabs.register({
-      id: TAB_ID,
-      kind: TAB_ID,
-      priority: 'extension',
-      title: textOf('tab.invest'),
-      guide: [{
-        order: 60,
-        title: textOf('tab.invest'),
-        description: textOf('sidebar.guideDescription'),
-        icon: tabIcon,
-      }],
-    });
+    /** 这一席的撤除入口,按登记顺序反向清理。 */
+    const disposers: Array<() => void> = [];
+
+    if (!tabTypeSeated(tabs, TAB_ID)) {
+      try {
+        disposers.push(tabs.register({
+          id: TAB_ID,
+          kind: TAB_ID,
+          priority: 'extension',
+          title: textOf('tab.invest'),
+          guide: [{
+            order: 60,
+            title: textOf('tab.invest'),
+            description: textOf('sidebar.guideDescription'),
+            icon: tabIcon,
+          }],
+        }));
+      } catch (error) {
+        /*
+         * 兜底:旧宿主没有 `entries()`(探测只能放行),或探测之后宿主的账本
+         * 先赢了。没有类型,正文与标题挂上去也没有意义;但异常绝不能穿出
+         * 延迟注入 —— 那会让整条客户端启动链断掉,而不只是少一个 tab。
+         */
+        log.warn(`tab 类型注册被拒(多半是同 id 已注册),跳过正文与标题:${String(error)}`);
+        return;
+      }
+    } else {
+      log.info(`tab 类型已在册,只补缺的席位 (${TAB_ID})`);
+    }
 
     /*
      * 正文组件收下宿主的会话标准 props(`sessionId` / `useSession` /
@@ -555,15 +589,22 @@ export function apply(ctx: ClientCtx): void {
      * 从会话列表拿到工作区,Host 才能选中这个会话的工作区。
      * props 在测试/旧宿主里可能整个缺席,所以参数是可选的。
      */
-    const disposeBody = slots.inject(BODY_SLOT, () => slots.register(
-      { name: BODY_SLOT, key: TAB_ID, locale: NAMESPACE },
-      (props?: TabSessionProps) => createElement(InvestTab, {
-        localeSource,
-        sessionId: props?.sessionId,
-        useSession: props?.useSession,
-        useSessions: props?.useSessions,
-      }),
-    ));
+    if (!entrySeated(ctx, BODY_SLOT, TAB_ID)) {
+      disposers.push(slots.inject(BODY_SLOT, () => {
+        // 席位是延迟到的:声明可能在这一次注入之后才回来,那时另一份挂载
+        // 可能已经先坐下了 —— 所以决定要在**触发时**做,不是在登记时。
+        if (entrySeated(ctx, BODY_SLOT, TAB_ID)) return undefined;
+        return slots.register(
+          { name: BODY_SLOT, key: TAB_ID, locale: NAMESPACE },
+          (props?: TabSessionProps) => createElement(InvestTab, {
+            localeSource,
+            sessionId: props?.sessionId,
+            useSession: props?.useSession,
+            useSessions: props?.useSessions,
+          }),
+        );
+      }));
+    }
 
     /*
      * chip 上的图标 + 名字走**标题席位**,不是类型定义。
@@ -572,17 +613,20 @@ export function apply(ctx: ClientCtx): void {
      * chip 的呈现归 `sidebar.right.pane.tab.title` 这一席。不注册这一席时,
      * 宿主用的是打开时捕获的纯文本标题 —— 能用,但没有图标。
      */
-    const disposeTitle = slots.inject(TITLE_SLOT, () => slots.register(
-      { name: TITLE_SLOT, key: TAB_ID },
-      () => InvestTabTitle(localeSource, 'tab.invest', tabIcon({ size: 16 })),
-    ));
+    if (!entrySeated(ctx, TITLE_SLOT, TAB_ID)) {
+      disposers.push(slots.inject(TITLE_SLOT, () => {
+        if (entrySeated(ctx, TITLE_SLOT, TAB_ID)) return undefined;
+        return slots.register(
+          { name: TITLE_SLOT, key: TAB_ID },
+          () => InvestTabTitle(localeSource, 'tab.invest', tabIcon({ size: 16 })),
+        );
+      }));
+    }
 
-    log.info(`右侧栏 tab 已注册 (${TAB_ID}, build ${BUILD_STAMP} UTC)`);
+    if (disposers.length > 0) log.info(`右侧栏 tab 已就绪 (${TAB_ID}, build ${BUILD_STAMP} UTC)`);
 
     return () => {
-      disposeTitle();
-      disposeBody();
-      disposeType();
+      for (let index = disposers.length - 1; index >= 0; index -= 1) disposers[index]!();
     };
   });
 }
