@@ -18,6 +18,7 @@ import { PLUGIN_VERSION } from '../../shared/about.ts';
 import { INVEST_IDENTITY, LIFECYCLE_STAGES } from '../../shared/stages.ts';
 import type { LocalizedText } from '../../shared/locale.ts';
 import type { Translate } from '../i18n.ts';
+import { currentInvestService } from '../invest/current.ts';
 
 /** 正文面板的入参。 */
 export interface InvestPageProps {
@@ -79,6 +80,14 @@ export function InvestPage({ t, text }: InvestPageProps): ReactElement {
       <p className="dsh-invest-footer">
         {t('page.footer', { name: INVEST_IDENTITY.name, v: PLUGIN_VERSION })}
       </p>
+
+      <button
+        type="button"
+        className="dsh-invest-onboarding-restart"
+        onClick={() => { currentInvestService()?.onboarding.request(); }}
+      >
+        {t('onboarding.restart')}
+      </button>
     </div>
   );
 }

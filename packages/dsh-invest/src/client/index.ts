@@ -59,6 +59,8 @@ import { configFormsFaceOf, entrySeated, localeFaceOf, slotsOf } from './service
 import { createInvestSettings, type InvestSettingsStore } from './settings.ts';
 import { getShell, mountShell } from './shell.ts';
 import { adoptLandingPath } from './landing.ts';
+import { createOnboardingApi } from './onboarding-api.ts';
+import { attachOnboardingRuntime } from './onboarding-host.tsx';
 import { installWsCarrier } from './ws-carrier.ts';
 import { setUiWorkspace, type UiWorkspaceFace } from './navigation.ts';
 import { ensureStyles } from './styles.ts';
@@ -288,6 +290,22 @@ export function apply(ctx: ClientCtx): void {
    * 必须排在 attachHost 之后：落点靠导航表，而页面要先登记进壳才切得过去。
    */
   ctx.effect(() => adoptLandingPath({ shell, nav: invest.nav }), 'dsh-invest: landing path');
+  /*
+   * 首次引导的四个宿主服务。全部可选：缺一个就只少「开始引导」，界面照常。
+   * 用 `ctx.inject` 而不是静态 inject —— 它们都不是外壳核心，等它们会挡住整页。
+   */
+  try {
+    const onboardingApi = createOnboardingApi();
+    ctx.inject(['conversation', 'sessions', 'uiWorkspace', 'workspaces'], (injected) =>
+      attachOnboardingRuntime({
+        conversation: injected.get('conversation'),
+        sessions: injected.get('sessions'),
+        uiWorkspace: injected.get('uiWorkspace'),
+        workspaces: injected.get('workspaces'),
+      }, onboardingApi));
+  } catch (error) {
+    log.warn(`引导接线失败(首次引导不可用):${error instanceof Error ? error.message : String(error)}`);
+  }
 
   /*
    * 核心自带的两个一级页面。自选不在这里：它由 dsh-invest-watchlist 注册自己的

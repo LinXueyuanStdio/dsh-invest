@@ -1,0 +1,261 @@
+/**
+ * 首跑引导的容器：状态读取、自动弹出、工作区选择与预填。
+ *
+ * 弹窗本身是纯展示组件（`onboarding-dialog.tsx`）；这里负责把宿主服务接进来。
+ * 服务在 `apply` 里用 `ctx.inject` 动态注入，再通过模块级 face 交给组件树 ——
+ * 组件不能调用 `ctx.inject`，也不该为了四个可选服务把整页的 props 链加宽。
+ *
+ * 失败开放：服务缺席时照常画界面，只是弹不出「开始引导」；读取状态失败按
+ * `new` 处理（宁可多弹一次，也不假装引导过）。
+ *
+ * @module dsh-invest/client/onboarding-host
+ */
+
+import {
+  createElement, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactElement,
+} from 'react';
+import type {
+  OnboardingAnswers,
+  OnboardingGoal,
+  OnboardingMarket,
+} from '../shared/onboarding.ts';
+import { currentInvestService } from './invest/current.ts';
+import { buildOnboardingPrompt } from './onboarding-prompt.ts';
+import { prefillOnboardingSession, type OnboardingServices } from './onboarding-flow.ts';
+import { createOnboardingApi, type OnboardingApi, type OnboardingSnapshot } from './onboarding-api.ts';
+import type { Translate } from './i18n.ts';
+import { OnboardingDialog } from './components/onboarding-dialog.tsx';
+
+/** 运行期依赖；`apply` 注入服务后填上。 */
+export interface OnboardingRuntime {
+  readonly api: OnboardingApi;
+  readonly services: OnboardingServices;
+}
+
+let runtime: OnboardingRuntime | undefined;
+const runtimeListeners = new Set<() => void>();
+
+/** 运行期依赖变化时通知（注入可能晚于组件挂载）。 */
+function notifyRuntime(): void {
+  for (const listener of [...runtimeListeners]) listener();
+}
+
+/** 订阅「运行期依赖是否已接上」。 */
+export function subscribeOnboardingRuntime(listener: () => void): () => void {
+  runtimeListeners.add(listener);
+  return () => { runtimeListeners.delete(listener); };
+}
+
+/** 运行期依赖是否已接上（快照）。 */
+export function onboardingRuntimeReady(): boolean {
+  return runtime !== undefined;
+}
+
+/**
+ * 形状再证：四个服务缺一个就当没有引导能力。
+ * @param values - 按服务名取到的值。
+ * @returns 收窄后的服务面，或 undefined。
+ */
+export function onboardingServicesOf(values: {
+  conversation: unknown;
+  sessions: unknown;
+  uiWorkspace: unknown;
+  workspaces: unknown;
+}): OnboardingServices | undefined {
+  const conversation = values.conversation as { input?: { requestDraftInitialization?: unknown } } | undefined;
+  const sessions = values.sessions as { retain?: unknown } | undefined;
+  const uiWorkspace = values.uiWorkspace as {
+    connectWorkspace?: unknown;
+    openSession?: unknown;
+    pickDirectory?: unknown;
+  } | undefined;
+  const workspaces = values.workspaces as {
+    list?: { getSnapshot?: unknown };
+    initializeDefault?: unknown;
+    create?: unknown;
+  } | undefined;
+  if (typeof conversation?.input?.requestDraftInitialization !== 'function') return undefined;
+  if (typeof sessions?.retain !== 'function') return undefined;
+  if (typeof uiWorkspace?.connectWorkspace !== 'function' || typeof uiWorkspace.openSession !== 'function') return undefined;
+  if (typeof workspaces?.list?.getSnapshot !== 'function'
+    || typeof workspaces.initializeDefault !== 'function'
+    || typeof workspaces.create !== 'function') return undefined;
+  return {
+    conversation: conversation as OnboardingServices['conversation'],
+    sessions: sessions as OnboardingServices['sessions'],
+    uiWorkspace: uiWorkspace as OnboardingServices['uiWorkspace'],
+    workspaces: workspaces as OnboardingServices['workspaces'],
+  };
+}
+
+/**
+ * 接上运行期依赖。
+ * @param values - 注入到的四个服务。
+ * @param api - `/onboarding` 客户端。
+ * @returns 撤销函数；形状不符时不写 face。
+ */
+export function attachOnboardingRuntime(values: {
+  conversation: unknown;
+  sessions: unknown;
+  uiWorkspace: unknown;
+  workspaces: unknown;
+}, api: OnboardingApi): () => void {
+  const services = onboardingServicesOf(values);
+  if (services === undefined) return () => { /* 形状不符：保持未接上 */ };
+  const attached: OnboardingRuntime = { api, services };
+  runtime = attached;
+  notifyRuntime();
+  return () => {
+    if (runtime !== attached) return;
+    runtime = undefined;
+    notifyRuntime();
+  };
+}
+
+/** 当前运行期依赖。 */
+export function onboardingRuntime(): OnboardingRuntime | undefined {
+  return runtime;
+}
+
+/** 从路径取一个可显示的名字（浏览器侧不能用 node:path）。 */
+function baseName(path: string): string {
+  const parts = path.split(/[\\/]/u).filter((one) => one !== '');
+  return parts[parts.length - 1] ?? path;
+}
+
+/** 订阅「用户点了重开」。用回调而不是快照：重复点击也要能重新打开。 */
+function useOnboardingRequest(listener: () => void): void {
+  const face = currentInvestService()?.onboarding;
+  const stable = useCallback(listener, [listener]);
+  useEffect(() => {
+    if (face === undefined) return undefined;
+    return face.subscribe(stable);
+  }, [face, stable]);
+}
+
+/** 宿主给的入参。 */
+export interface OnboardingHostProps {
+  readonly t: Translate;
+  /** 当前会话的工作区（绝对路径）。 */
+  readonly workspace?: string;
+}
+
+/**
+ * 首跑引导容器。没有运行期依赖时什么都不画。
+ * @param props - 翻译函数与当前工作区。
+ * @returns 弹窗或 null。
+ */
+export function OnboardingHost(props: OnboardingHostProps): ReactElement | null {
+  const { t } = props;
+  const [snapshot, setSnapshot] = useState<OnboardingSnapshot | undefined>(undefined);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [choice, setChoice] = useState<{ id?: string; path?: string }>({});
+  const autoOpened = useRef(false);
+  const ready = useSyncExternalStore(subscribeOnboardingRuntime, onboardingRuntimeReady, onboardingRuntimeReady);
+  useOnboardingRequest(() => {
+    setError(undefined);
+    setOpen(true);
+  });
+
+  useEffect(() => {
+    if (!ready) return undefined;
+    const attached = runtime;
+    if (attached === undefined) return undefined;
+    let live = true;
+    void attached.api.read().then((next) => {
+      if (!live) return;
+      setSnapshot(next);
+      if (next.status === 'new' && !autoOpened.current) {
+        autoOpened.current = true;
+        setOpen(true);
+      }
+    }).catch(() => { /* 读不到按 new：不自动弹，等用户点重开 */ });
+    return () => { live = false; };
+  }, [ready]);
+
+  if (runtime === undefined || snapshot === undefined) return null;
+
+  const workspacePath = choice.path ?? props.workspace;
+  const workspaceLabel = workspacePath === undefined ? t('onboarding.workspace.skip') : baseName(workspacePath);
+
+  const dismiss = (): void => {
+    setOpen(false);
+    void runtime?.api.update({ status: 'dismissed' }).catch(() => { /* 写失败下次还会弹 */ });
+  };
+
+  const start = (input: { markets: OnboardingMarket[]; goal: OnboardingGoal }): void => {
+    const attached = runtime;
+    if (attached === undefined) {
+      setError(t('onboarding.error.services'));
+      return;
+    }
+    const answers: OnboardingAnswers = { markets: input.markets, goal: input.goal };
+    const prompt = buildOnboardingPrompt({
+      mode: snapshot.skill === 'unavailable' ? 'fallback' : 'first',
+      t,
+      markets: answers.markets,
+      goal: answers.goal,
+    });
+    setBusy(true);
+    setError(undefined);
+    void prefillOnboardingSession({
+      services: attached.services,
+      api: attached.api,
+      prompt,
+      answers,
+      ...(choice.id === undefined ? {} : { workspaceId: choice.id }),
+      ...(workspacePath === undefined ? {} : { workspacePath }),
+      t,
+    }).then((result) => {
+      setBusy(false);
+      if (result.ok) {
+        setOpen(false);
+        setSnapshot({ status: 'started', skill: snapshot.skill });
+        return;
+      }
+      setError(result.message);
+    }).catch((cause: unknown) => {
+      setBusy(false);
+      setError(cause instanceof Error ? cause.message : t('onboarding.error.prefill'));
+    });
+  };
+
+  const pickWorkspace = (): void => {
+    const attached = runtime;
+    if (attached === undefined) return;
+    void (async () => {
+      try {
+        const path = await attached.services.uiWorkspace.pickDirectory?.();
+        if (path === null || path === undefined) return;
+        const created = await attached.services.workspaces.create({ path });
+        setChoice({ id: created.workspaceId, path });
+      } catch {
+        setError(t('onboarding.error.workspace'));
+      }
+    })();
+  };
+
+  if (!open) return null;
+
+  return createElement(OnboardingDialog, {
+    t,
+    busy,
+    ...(error === undefined ? {} : { error }),
+    workspaceLabel,
+    ...(workspacePath === undefined ? {} : { workspacePath }),
+    onStart: start,
+    onDismiss: dismiss,
+    onPickWorkspace: pickWorkspace,
+    onClose: dismiss,
+  });
+}
+
+/** 把请求面留给测试/入口：没有弹窗时也能触发一次。 */
+export function requestOnboarding(): boolean {
+  const face = currentInvestService()?.onboarding;
+  if (face === undefined) return false;
+  face.request();
+  return true;
+}

@@ -1,0 +1,196 @@
+/**
+ * 首跑引导弹窗。
+ *
+ * 只负责**问卷与视觉**：两个问题、工作区一行、主/次按钮。开新会话、预填 prompt、
+ * 写状态由容器（`index.ts` 里的接线）通过 `onStart` 发起；这里不碰宿主服务，
+ * 因此可以在 jsdom 里整块渲染。
+ *
+ * 视觉规则见设计 §5.2.2：宽屏两栏（插画 + 三步导轨 / 表单），窄屏单列；
+ * 颜色只用宿主 token；动效只在允许动效时开。
+ *
+ * @module dsh-invest/client/components/onboarding-dialog
+ */
+
+import { createElement, useId, useState, type ReactElement, type ReactNode } from 'react';
+import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
+import {
+  ArrowRight, Bitcoin, Building2, CandlestickChart, Check, Compass, Eye, FlaskConical,
+  Folder, Landmark, Lock, Search, Sparkles,
+} from 'lucide-react';
+import {
+  ONBOARDING_GOALS,
+  ONBOARDING_MARKETS,
+  type OnboardingGoal,
+  type OnboardingMarket,
+} from '../../shared/onboarding.ts';
+import type { Translate } from '../i18n.ts';
+import { OnboardingArt } from './onboarding-art.tsx';
+
+/** 弹窗入参。 */
+export interface OnboardingDialogProps {
+  readonly t: Translate;
+  /** 正在开新会话 / 写状态：期间按钮禁用。 */
+  readonly busy: boolean;
+  /** 上一次失败的原因（可重试）。 */
+  readonly error?: string;
+  readonly workspaceLabel: string;
+  readonly workspacePath?: string;
+  readonly onStart: (input: { markets: OnboardingMarket[]; goal: OnboardingGoal }) => void;
+  readonly onDismiss: () => void;
+  readonly onPickWorkspace: () => void;
+  readonly onClose: () => void;
+}
+
+/** 市场 → 图标。 */
+const MARKET_ICON: Record<OnboardingMarket, typeof Landmark> = {
+  cn: Landmark,
+  us: CandlestickChart,
+  crypto: Bitcoin,
+  hk: Building2,
+  prediction: Sparkles,
+};
+
+/** 目标 → 图标。 */
+const GOAL_ICON: Record<OnboardingGoal, typeof Eye> = {
+  watch: Eye,
+  research: Search,
+  'paper-trade': FlaskConical,
+  browse: Compass,
+};
+
+/** 带图标的按钮内容。 */
+function withIcon(Icon: typeof Landmark, children: ReactNode): ReactElement {
+  return createElement('span', { className: 'dsh-invest-onboarding-body' },
+    createElement(Icon, { size: 16, strokeWidth: 1.75, 'aria-hidden': 'true' }),
+    createElement('span', { className: 'dsh-invest-onboarding-copy' }, children));
+}
+
+/**
+ * 引导弹窗。
+ * @param props - 见 {@link OnboardingDialogProps}。
+ * @returns 弹窗元素。
+ */
+export function OnboardingDialog(props: OnboardingDialogProps): ReactElement {
+  const { t } = props;
+  const [markets, setMarkets] = useState<OnboardingMarket[]>([]);
+  const [goal, setGoal] = useState<OnboardingGoal>('watch');
+  const base = useId().replace(/:/g, '');
+  const canStart = markets.length > 0 && !props.busy;
+  const step = markets.length === 0 ? 0 : 1;
+
+  const toggleMarket = (market: OnboardingMarket): void => {
+    setMarkets((current) => current.includes(market)
+      ? current.filter((one) => one !== market)
+      : [...current, market]);
+  };
+
+  return createElement(Modal, {
+    open: true,
+    onClose: props.onClose,
+    title: t('onboarding.title'),
+    closeLabel: t('onboarding.close'),
+    className: 'dsh-invest-onboarding',
+    contentClassName: 'dsh-invest-onboarding-content',
+  },
+  createElement('div', { className: 'dsh-invest-onboarding-layout' },
+    createElement('aside', { className: 'dsh-invest-onboarding-hero' },
+      createElement(OnboardingArt),
+      createElement('ol', {
+        className: 'dsh-invest-onboarding-steps',
+        'data-testid': 'onboarding-steps',
+        'aria-hidden': 'true',
+      },
+      createElement('li', { className: step >= 0 ? 'is-current' : '' }, t('onboarding.steps.markets')),
+      createElement('li', { className: step >= 1 ? 'is-current' : '' }, t('onboarding.steps.goal')),
+      createElement('li', { className: canStart ? 'is-current' : '' }, t('onboarding.steps.start'))),
+      createElement('p', { className: 'dsh-invest-onboarding-art-caption' }, t('onboarding.art.caption'))),
+    createElement('section', { className: 'dsh-invest-onboarding-main' },
+      createElement('p', { className: 'dsh-invest-onboarding-promise' }, t('onboarding.promise')),
+      createElement('div', {
+        className: 'dsh-invest-onboarding-group',
+        role: 'group',
+        'aria-labelledby': `${base}-markets`,
+      },
+      createElement('span', {
+        className: 'dsh-invest-onboarding-label',
+        id: `${base}-markets`,
+      }, t('onboarding.markets.label')),
+      createElement('div', { className: 'dsh-invest-onboarding-market-grid' },
+        ONBOARDING_MARKETS.map((market) => {
+          const selected = markets.includes(market);
+          return createElement('button', {
+            key: market,
+            type: 'button',
+            className: 'dsh-invest-onboarding-market',
+            'aria-pressed': selected,
+            'data-market': market,
+            onClick: () => { toggleMarket(market); },
+          },
+          withIcon(MARKET_ICON[market], createElement('span', null,
+            createElement('strong', { className: 'dsh-invest-onboarding-name' }, t(`onboarding.market.${market}`)),
+            createElement('small', { className: 'dsh-invest-onboarding-hint' }, t(`onboarding.market.${market}.hint`)))),
+          selected ? createElement(Check, { size: 14, 'aria-hidden': 'true', className: 'dsh-invest-onboarding-check' }) : null);
+        }))),
+      createElement('div', {
+        className: 'dsh-invest-onboarding-group',
+        role: 'radiogroup',
+        'aria-labelledby': `${base}-goals`,
+      },
+      createElement('span', {
+        className: 'dsh-invest-onboarding-label',
+        id: `${base}-goals`,
+      }, t('onboarding.goals.label')),
+      createElement('div', { className: 'dsh-invest-onboarding-goal-grid' },
+        ONBOARDING_GOALS.map((one) => {
+          const checked = goal === one;
+          return createElement('button', {
+            key: one,
+            type: 'button',
+            role: 'radio',
+            'aria-checked': checked,
+            className: 'dsh-invest-onboarding-goal',
+            'data-goal': one,
+            onClick: () => { setGoal(one); },
+          },
+          withIcon(GOAL_ICON[one], createElement('span', null,
+            createElement('strong', { className: 'dsh-invest-onboarding-name' }, t(`onboarding.goal.${one}`)),
+            createElement('small', { className: 'dsh-invest-onboarding-hint' }, t(`onboarding.goal.${one}.hint`)))));
+        }))),
+      createElement('div', { className: 'dsh-invest-onboarding-workspace' },
+        createElement(Folder, { size: 16, 'aria-hidden': 'true' }),
+        createElement('div', { className: 'dsh-invest-onboarding-workspace-copy' },
+          createElement('strong', null, props.workspaceLabel),
+          props.workspacePath === undefined
+            ? null
+            : createElement('small', { title: props.workspacePath }, props.workspacePath)),
+        createElement('button', {
+          type: 'button',
+          className: 'dsh-invest-onboarding-link',
+          onClick: props.onPickWorkspace,
+        }, t('onboarding.workspace.pick'))),
+      props.error === undefined
+        ? null
+        : createElement('p', { className: 'dsh-invest-onboarding-error', role: 'alert' }, props.error),
+      createElement('footer', { className: 'dsh-invest-onboarding-footer' },
+        createElement('span', { className: 'dsh-invest-onboarding-note' },
+          createElement(Lock, { size: 12, 'aria-hidden': 'true' }),
+          t('onboarding.localOnly')),
+        createElement('div', { className: 'dsh-invest-onboarding-actions' },
+          markets.length === 0
+            ? createElement('span', { className: 'dsh-invest-onboarding-need' }, t('onboarding.needMarket'))
+            : null,
+          createElement('button', {
+            type: 'button',
+            className: 'dsh-invest-onboarding-later',
+            disabled: props.busy,
+            onClick: props.onDismiss,
+          }, t('onboarding.later')),
+          createElement('button', {
+            type: 'button',
+            className: 'dsh-invest-onboarding-start',
+            disabled: !canStart,
+            onClick: () => { props.onStart({ markets, goal }); },
+          },
+          props.busy ? t('onboarding.starting') : t('onboarding.start'),
+          createElement(ArrowRight, { size: 16, 'aria-hidden': 'true' })))))));
+}

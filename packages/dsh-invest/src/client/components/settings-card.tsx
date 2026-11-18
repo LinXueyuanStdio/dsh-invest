@@ -23,6 +23,7 @@ import { NAMESPACE } from '../constants.ts';
 import type { LocaleSource } from '../locale-source.ts';
 import { useInvestSettings, type InvestSettingsStore } from '../settings.ts';
 import { useInvestKit } from '../viewkit.ts';
+import { currentInvestService } from '../invest/current.ts';
 
 /** 一行枚举偏好的入参:值是字符串字面量联合。 */
 interface PrefChoiceProps<Value extends string> {
@@ -175,6 +176,18 @@ export function makeSettingsCard(
             disabled={disabled}
             onChange={(next) => { settings.set('pinToSidebar', next); }}
           />
+        </div>
+        <div className="dsh-invest-settings-group">
+          <span className="dsh-invest-settings-group-label">{kit.t('onboarding.restartGroup')}</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => { currentInvestService()?.onboarding.request(); }}
+          >
+            {kit.t('onboarding.restart')}
+          </Button>
+          <span className="dsh-invest-settings-hint">{kit.t('onboarding.restartHint')}</span>
         </div>
       </div>
     );
