@@ -15870,7 +15870,7 @@ const CSS = `
 .dsh-invest-onboarding-market,
 .dsh-invest-onboarding-goal {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   padding: 10px 12px;
   border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.24));
@@ -15918,18 +15918,14 @@ const CSS = `
   font-size: 13px;
   font-weight: 600;
   line-height: 1.35;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .dsh-invest-onboarding-hint {
   font-size: 11px;
   line-height: 1.4;
   color: var(--dsw-alias-label-tertiary, inherit);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .dsh-invest-onboarding-check {

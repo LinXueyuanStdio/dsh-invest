@@ -7,17 +7,15 @@ const t: Translate = (key, params) => interpolate((DICT_ZH as Record<string, str
 
 /** 记录调用顺序的服务替身。 */
 function services(calls: string[], options: {
-  connect?: () => Promise<string>;
-  prepare?: () => 'applied' | 'preserved' | 'blocked';
+  throwOnStart?: boolean;
   workspace?: { workspaceId: string; path: string; title: string } | undefined;
 } = {}): OnboardingServices {
   return {
     uiWorkspace: {
-      async connectWorkspace(id) {
-        calls.push(`connect:${id}`);
-        return options.connect === undefined ? 's1' : await options.connect();
+      startSession(workspaceId, startOptions) {
+        calls.push(`start:${workspaceId}:${startOptions?.whenDraftExists ?? 'none'}`);
+        if (options.throwOnStart === true) throw new Error('no surface');
       },
-      openSession(id) { calls.push(`open:${id}`); },
     },
     workspaces: {
       list: { getSnapshot: () => ({ items: options.workspace === undefined ? [] : [options.workspace] }) },
@@ -26,24 +24,6 @@ function services(calls: string[], options: {
         return { workspaceId: 'ws-default' };
       },
       async create() { calls.push('create'); return { workspaceId: 'ws-new' }; },
-    },
-    sessions: {
-      retain(id, opts) {
-        calls.push(`retain:${id}:${opts.source}`);
-        return {
-          ready: Promise.resolve(),
-          binding: { id },
-          release() { calls.push('release'); },
-        };
-      },
-    },
-    conversation: {
-      input: {
-        requestDraftInitialization(_binding, opts) {
-          calls.push(`prepare:${opts.whenDraftExists}`);
-          return options.prepare === undefined ? 'applied' : options.prepare();
-        },
-      },
     },
   };
 }
@@ -56,22 +36,14 @@ function api(calls: string[], update: () => Promise<void> = async () => { calls.
 }
 
 describe('预填会话', () => {
-  it('顺序：initializeDefault → connect → retain → prepare(append) → open → release → update', async () => {
+  it('没有显式工作区时不传 id（与宿主调度插件同一条路径），随后写状态', async () => {
     const calls: string[] = [];
     const result = await prefillOnboardingSession({ services: services(calls), api: api(calls), prompt: 'P', t });
     expect(result).toEqual({ ok: true });
-    expect(calls).toEqual([
-      'initializeDefault',
-      'connect:ws-default',
-      'retain:s1:dshInvestOnboarding',
-      'prepare:append',
-      'open:s1',
-      'release',
-      'update',
-    ]);
+    expect(calls).toEqual(['start:undefined:replace', 'update']);
   });
 
-  it('显式 workspaceId 直接用；workspacePath 命中已有工作区', async () => {
+  it('workspacePath 命中已有工作区时直接用它的 id', async () => {
     const calls: string[] = [];
     await prefillOnboardingSession({
       services: services(calls, { workspace: { workspaceId: 'ws-path', path: '/w', title: 'w' } }),
@@ -80,43 +52,25 @@ describe('预填会话', () => {
       workspacePath: '/w',
       t,
     });
-    expect(calls).toContain('connect:ws-path');
+    expect(calls).toContain('start:ws-path:replace');
     expect(calls).not.toContain('initializeDefault');
   });
 
-  it('prepare 返回 blocked：不 open、不 update，引用释放', async () => {
+  it('显式 workspaceId 优先', async () => {
+    const calls: string[] = [];
+    await prefillOnboardingSession({ services: services(calls), api: api(calls), prompt: 'P', workspaceId: 'ws-x', t });
+    expect(calls).toContain('start:ws-x:replace');
+  });
+
+  it('startSession 抛错：返回 ok:false，不写状态', async () => {
     const calls: string[] = [];
     const result = await prefillOnboardingSession({
-      services: services(calls, { prepare: () => 'blocked' }),
+      services: services(calls, { throwOnStart: true }),
       api: api(calls),
       prompt: 'P',
       t,
     });
     expect(result.ok).toBe(false);
-    expect(calls).toContain('release');
-    expect(calls.some((call) => call.startsWith('open:'))).toBe(false);
-    expect(calls).not.toContain('update');
-  });
-
-  it('connectWorkspace 拒绝：返回 ok:false，不写状态', async () => {
-    const calls: string[] = [];
-    const result = await prefillOnboardingSession({
-      services: services(calls, { connect: async () => { throw new Error('no session'); } }),
-      api: api(calls),
-      prompt: 'P',
-      t,
-    });
-    expect(result.ok).toBe(false);
-    expect(calls).not.toContain('update');
-  });
-
-  it('没有工作区且 initializeDefault 返回 undefined：给可重试说明', async () => {
-    const calls: string[] = [];
-    const svc = services(calls);
-    svc.workspaces.initializeDefault = async () => undefined;
-    const result = await prefillOnboardingSession({ services: svc, api: api(calls), prompt: 'P', t });
-    expect(result).toMatchObject({ ok: false });
-    expect(result.ok ? '' : result.message).not.toBe('');
     expect(calls).not.toContain('update');
   });
 
@@ -129,6 +83,6 @@ describe('预填会话', () => {
       t,
     });
     expect(result.ok).toBe(true);
-    expect(calls.some((call) => call.startsWith('open:'))).toBe(true);
+    expect(calls.some((call) => call.startsWith('start:'))).toBe(true);
   });
 });

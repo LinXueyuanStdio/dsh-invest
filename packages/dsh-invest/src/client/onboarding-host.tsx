@@ -12,7 +12,7 @@
  */
 
 import {
-  createElement, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactElement,
+  createElement, Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactElement,
 } from 'react';
 import type {
   OnboardingAnswers,
@@ -57,16 +57,11 @@ export function onboardingRuntimeReady(): boolean {
  * @returns 收窄后的服务面，或 undefined。
  */
 export function onboardingServicesOf(values: {
-  conversation: unknown;
-  sessions: unknown;
   uiWorkspace: unknown;
   workspaces: unknown;
 }): OnboardingServices | undefined {
-  const conversation = values.conversation as { input?: { requestDraftInitialization?: unknown } } | undefined;
-  const sessions = values.sessions as { retain?: unknown } | undefined;
   const uiWorkspace = values.uiWorkspace as {
-    connectWorkspace?: unknown;
-    openSession?: unknown;
+    startSession?: unknown;
     pickDirectory?: unknown;
   } | undefined;
   const workspaces = values.workspaces as {
@@ -74,15 +69,13 @@ export function onboardingServicesOf(values: {
     initializeDefault?: unknown;
     create?: unknown;
   } | undefined;
-  if (typeof conversation?.input?.requestDraftInitialization !== 'function') return undefined;
-  if (typeof sessions?.retain !== 'function') return undefined;
-  if (typeof uiWorkspace?.connectWorkspace !== 'function' || typeof uiWorkspace.openSession !== 'function') return undefined;
+  const missing: string[] = [];
+  if (typeof uiWorkspace?.startSession !== 'function') missing.push('uiWorkspace.startSession');
   if (typeof workspaces?.list?.getSnapshot !== 'function'
     || typeof workspaces.initializeDefault !== 'function'
-    || typeof workspaces.create !== 'function') return undefined;
+    || typeof workspaces.create !== 'function') missing.push('workspaces');
+  if (missing.length > 0) return undefined;
   return {
-    conversation: conversation as OnboardingServices['conversation'],
-    sessions: sessions as OnboardingServices['sessions'],
     uiWorkspace: uiWorkspace as OnboardingServices['uiWorkspace'],
     workspaces: workspaces as OnboardingServices['workspaces'],
   };
@@ -95,13 +88,14 @@ export function onboardingServicesOf(values: {
  * @returns 撤销函数；形状不符时不写 face。
  */
 export function attachOnboardingRuntime(values: {
-  conversation: unknown;
-  sessions: unknown;
   uiWorkspace: unknown;
   workspaces: unknown;
-}, api: OnboardingApi): () => void {
+}, api: OnboardingApi, warn?: (message: string) => void): () => void {
   const services = onboardingServicesOf(values);
-  if (services === undefined) return () => { /* 形状不符：保持未接上 */ };
+  if (services === undefined) {
+    warn?.('首次引导的服务形状不符（uiWorkspace.startSession / workspaces）');
+    return () => { /* 形状不符：保持未接上 */ };
+  }
   const attached: OnboardingRuntime = { api, services };
   runtime = attached;
   notifyRuntime();
@@ -175,7 +169,17 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
     return () => { live = false; };
   }, [ready]);
 
-  if (runtime === undefined || snapshot === undefined) return null;
+  /*
+   * 一个隐藏的状态标记：e2e 与排障需要一个「组件到底挂上没有」的事实。
+   * 它不是产品 UI，`hidden` 且不参与布局。
+   */
+  const marker = createElement('span', {
+    hidden: true,
+    'data-dsh-onboarding': '1',
+    'data-runtime': runtime === undefined ? 'missing' : 'ready',
+    'data-status': snapshot?.status ?? 'none',
+  });
+  if (runtime === undefined || snapshot === undefined) return marker;
 
   const workspacePath = choice.path ?? props.workspace;
   const workspaceLabel = workspacePath === undefined ? t('onboarding.workspace.skip') : baseName(workspacePath);
@@ -237,9 +241,9 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
     })();
   };
 
-  if (!open) return null;
+  if (!open) return marker;
 
-  return createElement(OnboardingDialog, {
+  return createElement(Fragment, null, marker, createElement(OnboardingDialog, {
     t,
     busy,
     ...(error === undefined ? {} : { error }),
@@ -249,7 +253,7 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
     onDismiss: dismiss,
     onPickWorkspace: pickWorkspace,
     onClose: dismiss,
-  });
+  }));
 }
 
 /** 把请求面留给测试/入口：没有弹窗时也能触发一次。 */
