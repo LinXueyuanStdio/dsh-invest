@@ -5,9 +5,11 @@ import {
   DatasetError,
   hotListUrl,
   parseHotList,
+  parseNorthbound,
   paramsOf,
   thsDatasets,
 } from '../src/host/datasets.ts';
+import { NORTHBOUND_URL } from '../src/shared/datasets.ts';
 
 /** 真实响应的一角（2026-11-18 抓取，截到 3 行）。 */
 const SAMPLE = {
@@ -151,5 +153,62 @@ describe('dataset', () => {
     const empty = thsDatasets({ fetch: port(() => ({ body: { status_code: 0, data: { stock_list: [] } } })).port.fetchJson })[0]!;
     const payload = await empty.read({ params: {}, port: port(() => ({ body: { status_code: 0, data: { stock_list: [] } } })).port, signal: new AbortController().signal }) as { items: unknown[] };
     expect(payload.items).toEqual([]);
+  });
+});
+
+describe('北向资金', () => {
+  /** 真实响应的一角（2026-11-18 抓取）：time 5 格、hgt 5 点、sgt 只回 2 点。 */
+  const NORTHBOUND = {
+    time: ['09:30', '09:31', '09:32', '09:33', '09:34'],
+    hgt: [1.45, 4.95, 5.02, 6.11, 4.53],
+    sgt: [364.81, 365.5],
+  };
+
+  it('两条通道各取自己的前缀；短的那条标 partial', () => {
+    const payload = parseNorthbound(NORTHBOUND)!;
+    expect(payload.slots).toBe(5);
+    expect(payload.channels.hgt).toEqual({
+      points: [
+        { time: '09:30', value: 1.45 },
+        { time: '09:31', value: 4.95 },
+        { time: '09:32', value: 5.02 },
+        { time: '09:33', value: 6.11 },
+        { time: '09:34', value: 4.53 },
+      ],
+      partial: false,
+    });
+    expect(payload.channels.sgt).toEqual({
+      points: [{ time: '09:30', value: 364.81 }, { time: '09:31', value: 365.5 }],
+      partial: true,
+    });
+  });
+
+  it('两条通道都缺席 → 两个空序列（盘前/非交易日），不是错误', () => {
+    const payload = parseNorthbound({ time: ['09:30'] })!;
+    expect(payload.channels.hgt).toEqual({ points: [], partial: true });
+    expect(payload.channels.sgt).toEqual({ points: [], partial: true });
+  });
+
+  it('通道比格点长 / 坏时间 / 坏数值 → undefined（真的错位，不裁）', () => {
+    expect(parseNorthbound({ time: ['09:30'], hgt: [1, 2] })).toBeUndefined();
+    expect(parseNorthbound({ time: ['0930'], hgt: [1] })).toBeUndefined();
+    expect(parseNorthbound({ time: ['09:30'], hgt: ['x'] })).toBeUndefined();
+    expect(parseNorthbound({ time: [] })).toBeUndefined();
+    expect(parseNorthbound(null)).toBeUndefined();
+  });
+
+  it('dataset 读北向：URL、载荷、HTTP 失败', async () => {
+    const { port: egress, calls } = port(() => ({ body: NORTHBOUND }));
+    const dataset = thsDatasets({ fetch: egress.fetchJson }).find((one) => one.id === 'ths:northbound')!;
+    const payload = await dataset.read({ params: {}, port: egress, signal: new AbortController().signal }) as {
+      slots: number; channels: { hgt: { partial: boolean } };
+    };
+    expect(calls[0]).toBe(NORTHBOUND_URL);
+    expect(payload.slots).toBe(5);
+    expect(payload.channels.hgt.partial).toBe(false);
+
+    const failing = thsDatasets({ fetch: port(() => ({ status: 500, body: null })).port.fetchJson })[1]!;
+    await expect(failing.read({ params: {}, port: port(() => ({ status: 500, body: null })).port, signal: new AbortController().signal }))
+      .rejects.toMatchObject({ code: 'upstream-error' });
   });
 });

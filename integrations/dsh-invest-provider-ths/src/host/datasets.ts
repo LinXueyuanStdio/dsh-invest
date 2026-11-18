@@ -15,8 +15,13 @@ import {
   DATASET_MIN_INTERVAL_MS,
   HOT_LIST_DATASET,
   HOT_LIST_URL,
+  NORTHBOUND_DATASET,
+  NORTHBOUND_URL,
   USER_AGENT,
   type HotListRow,
+  type NorthboundChannel,
+  type NorthboundPayload,
+  type NorthboundPoint,
 } from '../shared/datasets.ts';
 
 /** 失败原因；`code` 会被 `datasetErrorOf` 折成客户端错误码。 */
@@ -144,6 +149,49 @@ export function parseHotList(body: unknown, limit: number): HotListRow[] | undef
   return rows;
 }
 
+/**
+ * 解析北向分钟载荷。
+ *
+ * 三条数组的**长度可以不同**，这是上游的真实状态（深股通盘中披露收紧后只回很短的
+ * 一段），不是缺陷：`time` 是格点、两条通道各自取自己的前缀。所以这里不放宽成
+ * 「长度不等就当坏数据」，只拒绝「通道比格点还长」这种真的错位。
+ *
+ * @param body - 上游 JSON。
+ * @returns 两条通道 + 格点数；结构不符时 undefined。
+ */
+export function parseNorthbound(body: unknown): NorthboundPayload | undefined {
+  const root = recordOf(body);
+  if (root === undefined) return undefined;
+  const time = root['time'];
+  if (!Array.isArray(time) || time.length === 0) return undefined;
+
+  const labels: string[] = [];
+  for (const label of time) {
+    if (typeof label !== 'string' || !/^\d{2}:\d{2}$/.test(label)) return undefined;
+    labels.push(label);
+  }
+
+  const channelOf = (name: 'hgt' | 'sgt'): NorthboundChannel | undefined => {
+    const values = root[name];
+    // 两条通道都可以整体缺席（非交易日 / 未发布），按空序列处理。
+    if (values === undefined || values === null) return { points: [], partial: true };
+    if (!Array.isArray(values)) return undefined;
+    if (values.length > labels.length) return undefined;
+    const points: NorthboundPoint[] = [];
+    for (let index = 0; index < values.length; index += 1) {
+      const value = numberOf(values[index]);
+      if (value === undefined) return undefined;
+      points.push({ time: labels[index]!, value });
+    }
+    return { points, partial: points.length < labels.length };
+  };
+
+  const hgt = channelOf('hgt');
+  const sgt = channelOf('sgt');
+  if (hgt === undefined || sgt === undefined) return undefined;
+  return { channels: { hgt, sgt }, slots: labels.length };
+}
+
 /** 造出站 URL（`type` 是上游的 hour/day）。 */
 export function hotListUrl(period: 'hour' | 'day'): string {
   return `${HOT_LIST_URL}?stock_type=a&type=${period}&list_type=normal`;
@@ -158,7 +206,32 @@ export function hotListUrl(period: 'hour' | 'day'): string {
  * @returns dataset 列表。
  */
 export function thsDatasets(options: { readonly fetch?: EgressPort['fetchJson'] } = {}): readonly DatasetProvider[] {
-  return [{
+  /**
+   * 出站 + 状态码检查。
+   *
+   * 两个 dataset 共用一条：失败信息里的名字由调用方补，出站端口只在这里出现一次 ——
+   * 否则「有注入走注入、没注入走 ctx」这句话会被抄两遍，抄第二遍时总会漏一处。
+   */
+  const fetchBody = async (
+    ctx: { readonly port: EgressPort },
+    url: string,
+    what: string,
+  ): Promise<unknown> => {
+    let response: { readonly status: number; readonly body: unknown };
+    try {
+      response = options.fetch === undefined
+        ? await ctx.port.fetchJson(url, { headers: { 'user-agent': USER_AGENT } })
+        : await options.fetch(url, { headers: { 'user-agent': USER_AGENT } });
+    } catch (error) {
+      throw new DatasetError('upstream-error', `${what}请求失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (response.status < 200 || response.status >= 300) {
+      throw new DatasetError('upstream-error', `${what}返回 HTTP ${response.status}。`);
+    }
+    return response.body;
+  };
+
+  const hotList: DatasetProvider = {
     id: HOT_LIST_DATASET,
     title: { zh: '同花顺热榜', en: 'THS hot list' },
     description: { zh: '人气排名 + 题材归因（同花顺）', en: 'Popularity ranking with reason tags (THS)' },
@@ -169,27 +242,31 @@ export function thsDatasets(options: { readonly fetch?: EgressPort['fetchJson'] 
     },
     async read(ctx) {
       const { limit, period } = paramsOf(ctx.params);
-      const url = hotListUrl(period);
-      let response: { readonly status: number; readonly body: unknown };
-      try {
-        response = options.fetch === undefined
-          ? await ctx.port.fetchJson(url, { headers: { 'user-agent': USER_AGENT } })
-          : await options.fetch(url, { headers: { 'user-agent': USER_AGENT } });
-      } catch (error) {
-        throw new DatasetError('upstream-error', `同花顺热榜请求失败：${error instanceof Error ? error.message : String(error)}`);
-      }
-      if (response.status < 200 || response.status >= 300) {
-        throw new DatasetError('upstream-error', `同花顺热榜返回 HTTP ${response.status}。`);
-      }
-      const items = parseHotList(response.body, limit);
+      const body = await fetchBody(ctx, hotListUrl(period), '同花顺热榜');
+      const items = parseHotList(body, limit);
       if (items === undefined) {
         throw new DatasetError('upstream-error', '同花顺热榜响应不认识，接口可能已变。');
       }
-      if (items.length === 0) {
-        // 空榜是「确实没有」，不是故障；空数组原样交给卡片。
-        return { items: [] };
-      }
-      return { period, items };
+      // 空榜是「确实没有」，不是故障；空数组原样交给卡片。
+      return items.length === 0 ? { items: [] } : { period, items };
     },
-  }];
+  };
+
+  const northbound: DatasetProvider = {
+    id: NORTHBOUND_DATASET,
+    title: { zh: '北向资金', en: 'Northbound flow' },
+    description: { zh: '沪股通/深股通分钟累计净买入（亿元；深股通上游只回很短一段）', en: 'Minute cumulative northbound net buying in CNY 100m; the Shenzhen channel is partial upstream' },
+    minIntervalMs: DATASET_MIN_INTERVAL_MS,
+    async read(ctx) {
+      const body = await fetchBody(ctx, NORTHBOUND_URL, '同花顺北向资金');
+      const payload = parseNorthbound(body);
+      if (payload === undefined) {
+        throw new DatasetError('upstream-error', '同花顺北向资金响应不认识，接口可能已变。');
+      }
+      // 两条通道都空（盘前 / 非交易日）是「确实没有」，不是故障。
+      return payload;
+    },
+  };
+
+  return [hotList, northbound];
 }

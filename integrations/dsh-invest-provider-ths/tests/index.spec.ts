@@ -3,7 +3,7 @@ import type { DatasetProvider, InvestHostCtx } from 'dsh-invest';
 import { apply, inject, name } from '../src/index.ts';
 
 describe('apply', () => {
-  it('注册一个 dataset，撤销后清空', () => {
+  it('注册两个 dataset，撤销后清空', () => {
     const datasets: DatasetProvider[] = [];
     const disposers: Array<() => void> = [];
     const ctx = {
@@ -22,7 +22,7 @@ describe('apply', () => {
     expect(name).toBe('dsh-invest-provider-ths');
     expect(inject).toEqual(['invest']);
     apply(ctx);
-    expect(datasets.map((one) => one.id)).toEqual(['ths:hot-list']);
+    expect(datasets.map((one) => one.id)).toEqual(['ths:hot-list', 'ths:northbound']);
     for (const dispose of disposers) dispose();
     expect(datasets).toEqual([]);
   });
