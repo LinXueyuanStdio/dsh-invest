@@ -14,6 +14,7 @@ export const DICT_EN = {
 
   'surface.loading': 'Loading watchlist…',
   'surface.empty': 'Watchlist is empty. Use + in the toolbar to add, or import a file.',
+  'surface.emptyAction': 'Let the guide pick a few for me',
   'surface.emptySearch': 'Nothing matches “{q}”.',
   'surface.emptyGroup': '“{group}” has no instruments yet.',
   'surface.error': 'Could not read the watchlist',

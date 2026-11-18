@@ -131,6 +131,20 @@ describe('空态与注入', () => {
     expect(view.query('.dsh-invest-home-stick')).toBeNull();
   });
 
+  it('空态可以请求重新开始引导', async () => {
+    const onRestartGuide = vi.fn();
+    mounted = mount(createElement(HomePage, {
+      slots: makeSlots().slots,
+      registry: createInvestHomeRegistry(),
+      localeSource: createLocaleSource(),
+      locale: 'en',
+      onRestartGuide,
+    }));
+    await flush();
+    await click(mounted, '.dsh-invest-home-empty-action');
+    expect(onRestartGuide).toHaveBeenCalledTimes(1);
+  });
+
   it('席位里的 tab 按 order 渲染,第一个是当前项', async () => {
     const host = makeSlots([
       { id: 'b', label: 'Beta', order: 20 },

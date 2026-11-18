@@ -93,6 +93,7 @@ function makeHomeNavPage(deps: {
   readonly slots: SlotsLike;
   readonly registry: InvestHomeRegistry;
   readonly localeSource: LocaleSource;
+  readonly onRestartGuide?: () => void;
 }): (props: InvestNavPageProps) => ReactElement {
   return function HomeNavPage(props: InvestNavPageProps): ReactElement {
     return createElement(HomePage, {
@@ -102,6 +103,7 @@ function makeHomeNavPage(deps: {
       ...(props.locale === undefined ? {} : { locale: props.locale }),
       ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
       ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
+      ...(deps.onRestartGuide === undefined ? {} : { onRestartGuide: deps.onRestartGuide }),
     });
   };
 }
@@ -223,7 +225,15 @@ export function apply(ctx: ClientCtx): void {
         title: () => t('nav.title'),
         description: () => t('nav.description'),
         icon: (size: number, selected) => homeIcon(size, selected),
-        component: makeHomeNavPage({ slots, registry, localeSource }),
+        component: makeHomeNavPage({
+          slots,
+          registry,
+          localeSource,
+          onRestartGuide: () => {
+            const raw = injected.get('invest') as { onboarding?: { request?: () => void } } | undefined;
+            raw?.onboarding?.request?.();
+          },
+        }),
       });
       console.info(`[dsh-invest-home] 首页已注册到导航组(${HOME_NAV_ID})。`);
       return dispose;

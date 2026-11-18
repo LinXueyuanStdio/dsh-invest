@@ -37,7 +37,8 @@ export const DICT_ZH = {
 
   'tabs.label': '首页内容标签',
   'tabs.empty': '还没有内容来源',
-  'tabs.emptyHint': '装上带首页 tab 的插件(例如 dsh-invest-provider-viben)之后,关注 / 发现 / 推荐 / 热榜会出现在这里。',
+  'tabs.emptyHint': '让引导按你关心的市场挑几只标的，再把五个页面讲一遍。',
+  'tabs.emptyAction': '重新开始引导',
 } as const;
 
 /** 中文键集合。 */

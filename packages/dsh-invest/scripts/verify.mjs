@@ -250,7 +250,7 @@ check(json(telemetryWithLayer)?.ok === true && json(telemetryWithLayer)?.limit =
 const missing = call(handler, { url: '/nope' });
 check(missing.statusCode === 404, '未知路由 → 404', String(missing.statusCode));
 check(
-  Array.isArray(json(missing)?.error?.routes) && json(missing).error.routes.length === 62,
+  Array.isArray(json(missing)?.error?.routes) && json(missing).error.routes.length === 64,
   '404 响应里列出可用路由(含 /actions、/charts、/settings、watchlist、update-check、行情与 lake 路由)',
   JSON.stringify(json(missing)?.error?.routes),
 );
@@ -271,6 +271,12 @@ check(
     && json(missing)?.error?.routes?.includes('DELETE /dsh-invest/charts/:slug')
     && json(missing)?.error?.routes?.includes('PUT /dsh-invest/charts/active'),
   '路由清单里点名 /charts 的读、建、删与 active',
+  JSON.stringify(json(missing)?.error?.routes),
+);
+check(
+  json(missing)?.error?.routes?.includes('GET /dsh-invest/onboarding')
+    && json(missing)?.error?.routes?.includes('PUT /dsh-invest/onboarding'),
+  '路由清单里点名首次引导',
   JSON.stringify(json(missing)?.error?.routes),
 );
 check(
@@ -463,7 +469,7 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
   // 而 health 里的 `storage` **仍然在**,状态说得出"服务还没到"。
   // 九条 effect:交易动作、详情动作、设置动作、图表文档动作、回测动作、invest 运行时、
   // provider 配置注册表、invest Hub、最后那条清理链。
-  check(cleanups.length === 9 && typeof cleanups[0] === 'function',
+  check(cleanups.length === 10 && typeof cleanups[0] === 'function',
     'apply 登记了清理函数(交易/详情/设置/图表/回测动作 + invest 运行时 + 路由内部 + 最后那条)', String(cleanups.length));
   check(appliedHealth?.storage?.state === 'uninitialized',
     'storageDomain 缺席时 health 的 storage 是 uninitialized(服务还没到,而不是"没有这个字段")',
@@ -575,7 +581,7 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
     },
   });
   // Hub + provider 配置 + 交易动作 + 详情动作 + 设置动作 + 图表文档动作 + 回测动作 + 存储 + 最后那条清理链。
-  check(cleanups.length === 9, 'storageDomain 在时,存储也接进 effect', String(cleanups.length));
+  check(cleanups.length === 10, 'storageDomain 在时,存储也接进 effect', String(cleanups.length));
   // 打开是异步的:等一个宏任务,让 open 落定。
   await new Promise((resolve) => { setTimeout(resolve, 0); });
   const health = json(call(registered[0].handler, { url: '/health' }));

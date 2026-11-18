@@ -15,6 +15,7 @@ export const DICT_ZH = {
 
   'surface.loading': '正在加载自选…',
   'surface.empty': '自选为空:点工具栏 + 添加,或从文件导入。',
+  'surface.emptyAction': '让引导按我关心的市场挑几只',
   'surface.emptySearch': '没有匹配「{q}」的标的。',
   'surface.emptyGroup': '「{group}」里还没有标的。',
   'surface.error': '自选读取失败',

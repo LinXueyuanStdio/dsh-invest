@@ -1222,6 +1222,22 @@ const CSS = `
   text-align: center;
 }
 
+.dsh-invest-watchlist-empty-action {
+  display: inline-block;
+  margin-top: 10px;
+  padding: 6px 12px;
+  border: 1px solid var(--wl-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--wl-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dsh-invest-watchlist-empty-action:hover {
+  background: var(--wl-hover);
+}
+
 
 .dsh-invest-watchlist-detail {
   flex: none;
