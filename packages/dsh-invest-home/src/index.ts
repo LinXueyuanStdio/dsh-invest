@@ -9,6 +9,21 @@
  * @module dsh-invest-home
  */
 
+/*
+ * 卡片的宿主契约面只以**类型**导出:下游插件写
+ * `import type { HomeCardRegistration } from 'dsh-invest-home'`,产物里不会因此多出
+ * 首页的任何运行期代码。注册表工厂不从这里导出 —— 它是 home 自己的 host 半实现,
+ * 由 `apply` 持有;插件只能通过 `ctx.investHomeCards.register` 注册。
+ */
+export type {
+  HomeCardRegistration,
+  HomeCardSeed,
+  HomeCardTarget,
+  HomeCardView,
+  LayoutRow,
+} from './shared/cards.ts';
+export type { CreateHomeCardRegistryOptions, HomeCardRegistry } from './host/catalog.ts';
+
 /** 插件名(宿主 loader 诊断用)。 */
 export const name = 'dsh-invest-home';
 
