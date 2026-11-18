@@ -1,10 +1,14 @@
-# dsh-invest-provider-tencent-finance:把腾讯 A 股 / 指数行情注册进核心的微内核。
+# dsh-invest-provider-tencent-finance:把腾讯 A 股 / 指数行情与首页「成交趋势」卡接进 dsh-invest。
 #
-# 本包只有 host 半(没有浏览器半),只向 `ctx.invest.provideVenues` 注册一份
-# manifest,catalog(标的目录)、history(K 线)、lake(日线采集)与 detail(五档盘口)
-# 都是它的切面。
+# 两面:
+#  · host 半 —— `ctx.invest.provideVenues` 注册 A 股/指数的 manifest(catalog / history /
+#    lake / detail 切面),`ctx.invest.provideDatasets` 注册指数快照与两市成交额趋势,
+#    `ctx.investHomeCards` 注册「成交趋势」卡的宿主元数据。
+#  · 浏览器半 —— 向首页的 `dsh-invest-home.cards` / `dsh-invest-home.card-details` 席位
+#    按同一个 id 注册本包实现的卡片与详情组件。
 #
 # 图表/自选都经核心的 `/dsh-invest/data/:venue/bars` 取数;湖走 `tencent/stock`。
+# 浏览器半不取数,也不注册行情之外的可写能力;装不上只会让首页少一张真卡。
 - insert:
     - id: dsh-invest-provider-tencent-finance
       name: dsh-invest-provider-tencent-finance

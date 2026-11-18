@@ -1,14 +1,32 @@
 import { defineConfig } from 'vitest/config';
 
 /**
- * 这个包只有 node 侧:venue 是纯函数(请求 URL + 解析),注册面是装配期代码。
- * 没有浏览器半,所以不需要 jsdom。
+ * 两个项目：host 侧是纯 node（venue / dataset 的请求与解析），浏览器侧要 jsdom
+ * 与 React（「成交趋势」卡与详情）。
+ *
+ * 用例一律 import `src/**`；产物层由 `scripts/verify.mjs` 负责。
  */
 export default defineConfig({
   resolve: { alias: { 'dsh-invest/testing': new URL('../../packages/dsh-invest/src/testing.ts', import.meta.url).pathname } },
   test: {
-    environment: 'node',
-    include: ['tests/**/*.spec.ts'],
     reporters: ['dot'],
+    projects: [
+      {
+        test: {
+          name: 'host',
+          include: ['tests/**/*.spec.ts'],
+          exclude: ['tests/client/**'],
+          environment: 'node',
+        },
+      },
+      {
+        test: {
+          name: 'client',
+          include: ['tests/client/**/*.spec.{ts,tsx}'],
+          environment: 'jsdom',
+          setupFiles: ['tests/client/setup.ts'],
+        },
+      },
+    ],
   },
 });

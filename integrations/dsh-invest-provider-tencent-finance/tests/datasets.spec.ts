@@ -1,15 +1,24 @@
+/**
+ * 腾讯 host 侧的 dataset 行为：指数快照与成交趋势（请求 URL、解析、错误分类）。
+ *
+ * 全部用 fixture,不碰网络:`EgressPort.fetchJson` 由替身注入。
+ * @module tests/datasets
+ */
+
 import { describe, expect, it } from 'vitest';
 import type { DatasetProvider, EgressPort } from 'dsh-invest';
 import {
   DatasetError,
-  dayQueryUrl,
+  combineTurnoverPoints,
   parseAssignments,
-  parseDayHistory,
   parseIndexQuotes,
   parseQuoteFields,
+  parseTurnoverRows,
   quoteUrl,
   resolveMarketStatus,
+  tencentCardRegistrations,
   tencentDatasets,
+  turnoverUrl,
 } from '../src/host/datasets.ts';
 import {
   INDEX_QUOTES_DATASET,
@@ -136,7 +145,7 @@ describe('resolveMarketStatus', () => {
   });
 });
 
-describe('eastmoney:index-quotes（腾讯）', () => {
+describe('tencent:index-quotes', () => {
   it('声明 id/5s；带四个代码请求，载荷带交易状态', async () => {
     const { port, urls } = fakePort(() => ({ body: QUOTE_TEXT }));
     const provider = providerOf(INDEX_QUOTES_DATASET, { now: () => Date.parse('2026-11-18T02:00:00Z') });
@@ -154,101 +163,190 @@ describe('eastmoney:index-quotes（腾讯）', () => {
   });
 });
 
-/** 一个交易日的分钟累计序列。 */
-function day(code: string, tradeDate: string, rows: ReadonlyArray<readonly [string, string]>): unknown {
-  return {
-    date: tradeDate.replaceAll('-', ''),
-    data: rows.map(([minute, amount]) => `${minute} 1 1 ${amount}`),
-  };
-}
+/* ── 成交趋势 ─────────────────────────────────────────────────────── */
 
-/** 成交额历史：两个代码各三天（16/17/18），17 日 15:00 的总额是 10000。 */
-function dayBody(code: string): unknown {
+/**
+ * 一份 `newfqkline` 响应：每行 11 列，**下标 8 是成交额（万元）**。
+ * @param code - 指数代码（响应节点键）。
+ * @param rows - `[日期, 成交额万元]`。
+ */
+function klineBody(code: string, rows: ReadonlyArray<readonly [string, number]>): unknown {
   return {
     code: 0,
     data: {
       [code]: {
-        data: [
-          day(code, '2026-11-16', [['0930', '1000'], ['1500', '3000']]),
-          day(code, '2026-11-17', [['0930', '2000'], ['1500', code === 'sh000001' ? '4000' : '6000']]),
-          day(code, '2026-11-18', [['0930', '3000'], ['1500', code === 'sh000001' ? '5000' : '7000']]),
-        ],
+        day: rows.map(([date, amountWan]) => [
+          date, '0', '0', '0', '0', '0', {}, '0', String(amountWan), '0', '0',
+        ]),
+        qt: { [code]: [] },
       },
     },
   };
 }
 
-/** 两市当前快照：15:00 的累计额 5000 + 7000。 */
-const TURNOVER_QUOTES = [
-  quoteLine('sh000001', {
-    3: '3587.83', 4: '3584.58', 5: '3596.55', 30: '20261118150000',
-    31: '3.25', 32: '0.09', 33: '3596.55', 34: '3560.45',
-    35: '3587.83/1/5000', 37: '1',
-  }),
-  quoteLine('sz399106', {
-    3: '2000.00', 4: '1990.00', 5: '1995.00', 30: '20261118150000',
-    31: '10.00', 32: '0.50', 33: '2005.00', 34: '1985.00',
-    35: '2000.00/1/7000', 37: '1',
-  }),
-].join('\n');
+/** 沪、深各三天；19 日缺一根（只用来验证交集，不参与断言）。 */
+const TURNOVER_BODIES: Readonly<Record<string, unknown>> = {
+  sh000001: klineBody('sh000001', [
+    ['2026-11-14', 100],
+    ['2026-11-17', 200],
+    ['2026-11-18', 300],
+  ]),
+  sz399001: klineBody('sz399001', [
+    ['2026-11-14', 400],
+    ['2026-11-17', 500],
+    ['2026-11-18', 600],
+  ]),
+};
+
+/** 按 URL 里的 symbol 返回对应的日线 fixture。 */
+function turnoverPort(): { port: EgressPort; urls: string[] } {
+  return fakePort((url) => {
+    const code = /param=(sh000001|sz399001)/.exec(url)?.[1];
+    return { body: code === undefined ? {} : TURNOVER_BODIES[code] };
+  });
+}
 
 describe('tencent:turnover', () => {
-  it('今日累计 vs 上一交易日同期；series 按日期升序并按 limit 截断', async () => {
-    const { port, urls } = fakePort((url) => {
-      if (url.includes('qt.gtimg.cn')) return { body: TURNOVER_QUOTES };
-      const code = new URL(url).searchParams.get('code')!;
-      return { body: dayBody(code) };
-    });
-    const payload = await read(providerOf(TURNOVER_DATASET), { limit: 2 }, port);
-    expect(payload).toEqual({
-      tradeDate: '2026-11-18',
-      marketMinute: '1500',
-      todayAmount: 12000,
-      previousTradeDate: '2026-11-17',
-      previousAmount: 10000,
-      changePct: 20,
-      series: [
-        { date: '2026-11-17', amount: 10000 },
-        { date: '2026-11-18', amount: 12000 },
-      ],
-      unavailable: [],
-    });
-    expect(urls[0]).toBe(quoteUrl(['sh000001', 'sz399106']));
-    expect(urls.slice(1).sort()).toEqual([
-      dayQueryUrl('sh000001'), dayQueryUrl('sz399106'),
-    ].sort());
-  });
-
-  it('历史取不到时保留今日累计，其余如实标 unavailable', async () => {
-    const { port } = fakePort((url) => (
-      url.includes('qt.gtimg.cn') ? { body: TURNOVER_QUOTES } : { body: {} }
-    ));
-    const payload = await read(providerOf(TURNOVER_DATASET), {}, port) as {
-      todayAmount: number; previousAmount: number | null; series: unknown[]; unavailable: string[];
+  it('两市按日合计、升序、按 limit 截断；请求走 newfqkline 的沪+深', async () => {
+    const { port, urls } = turnoverPort();
+    const payload = await read(providerOf(TURNOVER_DATASET), { limit: 2 }, port) as {
+      points: Array<{ date: string; amount: number }>;
+      todayAmount: number;
+      previousAmount: number;
+      changePct: number;
+      series: unknown[];
     };
-    expect(payload.todayAmount).toBe(12000);
-    expect(payload.previousAmount).toBeNull();
-    expect(payload.series).toEqual([]);
-    expect(payload.unavailable).toEqual(['comparison', 'series']);
+    // 每万元 ×10^4：沪 1/2/3 百万 + 深 4/5/6 百万 = 5/7/9 百万。
+    expect(payload.points).toEqual([
+      { date: '2026-11-17', amount: 7_000_000 },
+      { date: '2026-11-18', amount: 9_000_000 },
+    ]);
+    // 兼容投影（行情页仍读这组字段）；与 points 同源，不额外请求。
+    expect(payload.todayAmount).toBe(9_000_000);
+    expect(payload.previousAmount).toBe(7_000_000);
+    expect(payload.changePct).toBeCloseTo((9_000_000 - 7_000_000) / 7_000_000 * 100);
+    expect(payload.series).toEqual(payload.points);
+    expect(urls).toHaveLength(2);
+    for (const url of urls) {
+      expect(url).toContain('/appstock/app/newfqkline/get');
+      // 多取 5 根再截断：limit=2 → 请求 7 根。
+      expect(url).toMatch(/param=(?:sh000001|sz399001),day,,,7,$/);
+    }
   });
 
-  it('快照缺一行是 upstream-error；limit 非整数是 bad-args', async () => {
-    const { port } = fakePort(() => ({ body: QUOTE_TEXT }));
+  it('缺省 limit 是 30；请求 35 根', async () => {
+    const { port, urls } = turnoverPort();
+    const payload = await read(providerOf(TURNOVER_DATASET), {}, port) as { points: unknown[] };
+    expect(payload.points).toHaveLength(3);
+    expect(urls[0]).toContain(',day,,,35,');
+  });
+
+  it('只保留两个市场都有的交易日', async () => {
+    const sh = klineBody('sh000001', [['2026-11-17', 100], ['2026-11-18', 200]]);
+    const sz = klineBody('sz399001', [['2026-11-18', 300], ['2026-11-19', 400]]);
+    const { port } = fakePort((url) => ({
+      body: url.includes('sh000001') ? sh : sz,
+    }));
+    const payload = await read(providerOf(TURNOVER_DATASET), {}, port) as { points: unknown[] };
+    expect(payload.points).toEqual([{ date: '2026-11-18', amount: 5_000_000 }]);
+  });
+
+  it('429 折 rate-limited，不换主机重试', async () => {
+    const { port, urls } = fakePort(() => ({ status: 429, body: {} }));
     await expect(read(providerOf(TURNOVER_DATASET), {}, port))
+      .rejects.toMatchObject({ code: 'rate-limited' });
+    // 每个市场一次请求；429 不触发主备回退（换一台也还是被限速）。
+    expect(urls).toHaveLength(2);
+    expect(urls.every((url) => url.startsWith('https://ifzq.gtimg.cn/'))).toBe(true);
+  });
+
+  it('结构缺失/没有 day 序列是 upstream-error；空 day 是空载荷', async () => {
+    const missing = fakePort(() => ({ body: { code: 0, data: {} } }));
+    await expect(read(providerOf(TURNOVER_DATASET), {}, missing.port))
       .rejects.toMatchObject({ code: 'upstream-error' });
 
-    const ok = fakePort(() => ({ body: TURNOVER_QUOTES }));
-    await expect(read(providerOf(TURNOVER_DATASET), { limit: 1.5 }, ok.port))
+    const empty = fakePort((url) => ({
+      body: klineBody(/param=(sh000001|sz399001)/.exec(url)![1]!, []),
+    }));
+    const payload = await read(providerOf(TURNOVER_DATASET), {}, empty.port) as { points: unknown[] };
+    expect(payload.points).toEqual([]);
+  });
+
+  it('把只带 OHLCV 的旧行当成结构错误（不能拿成交量冒充成交额）', async () => {
+    const oldRows = fakePort((url) => {
+      const code = /param=(sh000001|sz399001)/.exec(url)![1]!;
+      return {
+        body: {
+          code: 0,
+          data: { [code]: { day: [['2026-11-18', '1', '2', '3', '0', '100']] } },
+        },
+      };
+    });
+    await expect(read(providerOf(TURNOVER_DATASET), {}, oldRows.port))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+  });
+
+  it('limit 类型不对是 bad-args；越界夹到 1–100', async () => {
+    const { port } = turnoverPort();
+    await expect(read(providerOf(TURNOVER_DATASET), { limit: '30' }, port))
       .rejects.toMatchObject({ code: 'bad-args' });
+    const upper = await read(providerOf(TURNOVER_DATASET), { limit: 999 }, turnoverPort().port) as { points: unknown[] };
+    expect(upper.points).toHaveLength(3);
+    const lower = await read(providerOf(TURNOVER_DATASET), { limit: 0 }, turnoverPort().port) as { points: unknown[] };
+    expect(lower.points).toHaveLength(1);
+  });
+});
+
+describe('parseTurnoverRows', () => {
+  it('下标 8 是万元：乘 10^4 得元；坏行丢掉，全坏才抛', () => {
+    expect(parseTurnoverRows(klineBody('sh000001', [['2026-11-18', 65023168.81]]), 'sh000001'))
+      .toEqual([{ date: '2026-11-18', amount: 650_231_688_100 }]);
+
+    const withBad = {
+      code: 0,
+      data: {
+        sh000001: {
+          day: [
+            ['2026-11-17', '0', '0', '0', '0', '0', {}, '0', '100', '0', '0'],
+            ['bad-date', '0', '0', '0', '0', '0', {}, '0', '100', '0', '0'],
+            ['2026-11-18', '0', '0', '0', '0', '0', {}, '0', '-1', '0', '0'],
+          ],
+        },
+      },
+    };
+    expect(parseTurnoverRows(withBad, 'sh000001')).toEqual([{ date: '2026-11-17', amount: 1_000_000 }]);
+
+    const allBad = { code: 0, data: { sh000001: { day: [['x'], []] } } };
+    expect(() => parseTurnoverRows(allBad, 'sh000001')).toThrowError(DatasetError);
+  });
+
+  it('缺少 day 序列 / code 非 0 是 upstream-error', () => {
+    expect(() => parseTurnoverRows({ code: 0, data: { sh000001: {} } }, 'sh000001')).toThrowError(DatasetError);
+    expect(() => parseTurnoverRows({ code: 11, data: {} }, 'sh000001')).toThrowError(DatasetError);
+  });
+});
+
+describe('combineTurnoverPoints', () => {
+  it('交集、升序、相加并按 limit 截断', () => {
+    expect(combineTurnoverPoints([
+      [{ date: '2026-11-18', amount: 1 }, { date: '2026-11-17', amount: 2 }],
+      [{ date: '2026-11-17', amount: 10 }, { date: '2026-11-18', amount: 20 }],
+    ], 1)).toEqual([{ date: '2026-11-18', amount: 21 }]);
+  });
+
+  it('空输入是空数组，不抛', () => {
+    expect(combineTurnoverPoints([], 30)).toEqual([]);
+    expect(combineTurnoverPoints([[], []], 30)).toEqual([]);
   });
 });
 
 describe('声明', () => {
-  it('两个 read-only dataset：指数 5s、成交额 10s', () => {
+  it('两个 read-only dataset：指数 5s、成交趋势 60s', () => {
     const all = tencentDatasets();
     expect(all.map((one) => one.id)).toEqual([INDEX_QUOTES_DATASET, TURNOVER_DATASET]);
     expect(all[0]?.minIntervalMs).toBe(5000);
-    expect(all[1]?.minIntervalMs).toBe(10_000);
+    expect(all[1]?.minIntervalMs).toBe(60_000);
+    expect(all[1]?.cacheTtlMs).toBe(60_000);
     for (const provider of all) {
       expect(provider.subscribe).toBeUndefined();
       expect(provider.control).toBeUndefined();
@@ -256,12 +354,30 @@ describe('声明', () => {
       expect(provider.title.en.length).toBeGreaterThan(0);
     }
   });
+
+  it('成交趋势的 limit 声明 1–100、缺省 30', () => {
+    const turnover = providerOf(TURNOVER_DATASET);
+    const spec = turnover.params?.['limit'] as { type?: string; description?: string } | undefined;
+    expect(spec).toMatchObject({ type: 'number' });
+    expect(spec?.description).toContain('1–100');
+    expect(spec?.description).toContain('30');
+  });
+
+  it('首页卡片元数据与 seed 一致（id/跨度/dataset/target）', () => {
+    expect(tencentCardRegistrations()).toEqual([{
+      id: TURNOVER_DATASET,
+      name: { zh: '成交趋势', en: 'Turnover trend' },
+      description: { zh: '两市成交额趋势', en: 'Market turnover trend' },
+      defaultSpan: 2,
+      dataset: { id: TURNOVER_DATASET, params: { limit: 30 } },
+      target: { kind: 'detail' },
+    }]);
+  });
 });
 
-describe('parseDayHistory', () => {
-  it('缺 data/code 非 0/坏日期返回空表', () => {
-    expect(parseDayHistory({}, 'sh000001')).toEqual([]);
-    expect(parseDayHistory({ code: 1 }, 'sh000001')).toEqual([]);
-    expect(parseDayHistory({ code: 0, data: { sh000001: { data: [{ date: 'x', data: [] }] } } }, 'sh000001')).toEqual([]);
+describe('turnoverUrl', () => {
+  it('拼出 newfqkline 路径与数量（复权参数留空）', () => {
+    expect(turnoverUrl('https://ifzq.gtimg.cn', 'sh000001', 35))
+      .toBe('https://ifzq.gtimg.cn/appstock/app/newfqkline/get?param=sh000001,day,,,35,');
   });
 });

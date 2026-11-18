@@ -5,7 +5,7 @@
  * **形状、顺序与可读文案**上,不绑定某一刻的行情数字。
  *
  * 四条轨迹:
- *  1. 进入发现页 → 8 张真卡(7 张东财 + 今天炒什么)取到数据、2 个非真卡位置各说
+ *  1. 进入发现页 → 9 张真卡(7 张东财 + 今天炒什么 + 成交趋势)取到数据、1 个非真卡位置各说
  *     自己缺什么 → masonry 容器与末尾「自定义首页」→ 点开卡片详情 → Esc 返回;
  *  2. 自定义首页:关掉一张卡、把热门股票下移 → 保存 → 网格立刻变 → 刷新后仍是新布局
  *     → 恢复默认(把工作区还给下一条故事);
@@ -23,22 +23,22 @@ import { dismissStartupGates } from '../charts/helpers.ts';
 import { openDiscover } from './helpers.ts';
 
 /**
- * 八张已随本版发布真数据的卡片:今天炒什么(Viben)+ 七张东财(最后一张是没有
- * dataset 的静态入口)。顺序按默认布局。
+ * 九张已随本版发布真数据的卡片:今天炒什么(Viben)+ 七张东财(最后一张是没有
+ * dataset 的静态入口)+ 成交趋势(腾讯)。顺序按默认布局。
  */
 const REAL = [
   'viben:today',
   'eastmoney:hot-stocks',
   'eastmoney:hot-sectors',
   'eastmoney:limit-up',
+  'tencent:turnover',
   'eastmoney:capital-flow',
   'eastmoney:calendar',
   'eastmoney:ma',
   'eastmoney:data-center',
 ] as const;
-/** 目录里有、但这版没有数据源的 2 个位置。 */
+/** 目录里有、但这版没有数据源的 1 个位置。 */
 const PLACEHOLDERS = [
-  'tencent:turnover',
   'tencent:global',
 ] as const;
 
@@ -50,6 +50,7 @@ const PLACEHOLDERS = [
  */
 const CARD_MARKERS: Record<string, string> = {
   'viben:today': '[data-viben-card="today"]',
+  'tencent:turnover': '[data-tencent-card="turnover"]',
 };
 const DEFAULT_CARD_MARKER = '[data-eastmoney-card]';
 
@@ -132,10 +133,11 @@ test.describe('US-2 首页发现卡片', () => {
     expect(await root.locator('.dsh-invest-home-discover-cards > :last-child')
       .evaluate((element) => element.className)).toContain('dsh-invest-home-discover-customize');
 
-    // ── 8 张真卡:外框可用、客户端组件真的挂上、至少一张取到数据 ──────
+    // ── 9 张真卡:外框可用、客户端组件真的挂上、至少一张取到数据 ──────
     /*
      * 东财三个 `clist` 榜单(热门股票/热门板块/暗盘资金)在某些网络里会被上游拒绝,
-     * 而涨停池(`push2ex`)、财经日历(华尔街见闻)与并购重组(东财数据中心报表)仍可用;所以八张卡
+     * 而涨停池(`push2ex`)、财经日历(华尔街见闻)、并购重组(东财数据中心报表)与
+     * 成交趋势(腾讯日线)仍可用;所以九张卡
      * 都断言「组件挂上了」,但只要求**至少一张**
      * 真的画出数据列 —— 具体哪一张由上游决定,故事不该绑死某一个端点。
      */
@@ -154,7 +156,7 @@ test.describe('US-2 首页发现卡片', () => {
      * 所以词表里既有东财榜单的列名,也有社区动态的热度;这样无论哪张先就绪都能判。
      */
     await expect(page.locator('.dsh-invest-home-masonry-item[data-card-state="ready"]').first())
-      .toContainText(/赞|likes|涨跌幅|Change|首封|First seal|涨停数|Limits|重要度|High|Medium|Low|实际|Previous|Forecast|进展|Progress/);
+      .toContainText(/赞|likes|涨跌幅|Change|首封|First seal|涨停数|Limits|重要度|High|Medium|Low|实际|Previous|Forecast|进展|Progress|成交额|Turnover/);
 
     /*
      * ── 今天炒什么:上游是本地 mock Viben(固定演示数据)────────────────
@@ -185,6 +187,45 @@ test.describe('US-2 首页发现卡片', () => {
     await shot(page, testInfo, 'us2-viben-detail');
     await page.keyboard.press('Escape');
     await expect(todayDetail).toBeHidden({ timeout: 15_000 });
+
+    // ── 成交趋势:真实腾讯日线,卡片就绪时画最新值与柱状走势 ─────────────
+    /*
+     * 上游是腾讯的公开日线(两个指数、60s 轮询),不绑定某一刻的成交额数字;这里只
+     * 证明组件在真页面上挂上、截一张用户看得到的图,数据面失败时不在这里断言。
+     */
+    const turnover = slot(page, 'tencent:turnover');
+    /*
+     * 别的卡会随数据晚到继续长高、把这张卡往下推,所以每轮先滚再量可见比例,
+     * 直到它真的完整落在视口里再截图(否则 fullPage 也只截到内部滚动容器的首屏)。
+     */
+    const turnoverVisible = (): Promise<number> => turnover.evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      if (rect.height <= 0) return 0;
+      const visible = Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0);
+      return Math.max(0, Math.min(1, visible / rect.height));
+    });
+    await expect.poll(async () => {
+      await turnover.evaluate((element) => { element.scrollIntoView({ block: 'center' }); });
+      await page.waitForTimeout(250);
+      return turnoverVisible();
+    }, { timeout: 30_000 }).toBeGreaterThan(0.9);
+    await shot(page, testInfo, 'us2-turnover', false);
+    if (await turnover.getAttribute('data-card-state') === 'ready') {
+      await expect(turnover).toContainText(/成交额|Turnover/);
+      // 详情是同一份数据的放大图 + 逐日列表；点标题进栈、Esc 回网格。
+      await turnover.locator('.dsh-invest-home-card-title').click();
+      const turnoverDetail = root.locator('.dsh-invest-home-detail[data-card-id="tencent:turnover"]');
+      await expect(turnoverDetail).toBeVisible({ timeout: 15_000 });
+      await expect(turnoverDetail.locator('[data-tencent-detail="turnover"]')).toBeVisible();
+      // 上游缺一根时是 29 行，不把「最近 30 个交易日」绑成固定行数。
+      await expect.poll(async () => turnoverDetail.locator('[data-turnover-index]').count(), {
+        timeout: 15_000,
+      }).toBeGreaterThan(0);
+      await expect(turnoverDetail).toContainText(/成交额|Turnover/);
+      await shot(page, testInfo, 'us2-turnover-detail');
+      await page.keyboard.press('Escape');
+      await expect(turnoverDetail).toBeHidden({ timeout: 15_000 });
+    }
 
     // ── 财经日历:可直接进截图的用户可见证据 ──────────────────────────
     /*
@@ -227,7 +268,7 @@ test.describe('US-2 首页发现卡片', () => {
     await page.keyboard.press('Escape');
     await expect(maDetail).toBeHidden({ timeout: 15_000 });
 
-    // ── 非真卡位置各说各的:2 个待安装 ──────────────────────────────
+    // ── 非真卡位置各说各的:1 个待安装(全球机会等 Task 7) ───────────
     for (const id of PLACEHOLDERS) {
       await expect(slot(page, id).locator('.dsh-invest-home-card-placeholder')).toContainText(/待安装数据源|Data source not installed/);
     }

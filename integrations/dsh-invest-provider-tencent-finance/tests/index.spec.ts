@@ -5,6 +5,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DatasetProvider, InvestHostCtx, VenueManifest } from 'dsh-invest';
+import type { HomeCardRegistration } from 'dsh-invest-home';
 import { apply, inject, name } from '../src/index.ts';
 
 afterEach(() => {
@@ -92,6 +93,56 @@ describe('apply', () => {
   });
 });
 
+
+describe('首页卡片', () => {
+  it('通过动态注入注册「成交趋势」卡的宿主元数据', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const registered: HomeCardRegistration[] = [];
+    const disposers: Array<() => void> = [];
+    const depsSeen: string[][] = [];
+    const ctx = {
+      effect(callback: () => (() => void) | void) {
+        const dispose = callback();
+        if (typeof dispose === 'function') disposers.push(dispose);
+      },
+      invest: {
+        provideVenues: () => () => {},
+        provideDatasets: () => () => {},
+      },
+      inject(deps: readonly string[], callback: (injected: { get(name: string): unknown }) => (() => void) | void) {
+        depsSeen.push([...deps]);
+        callback({
+          get: (service: string) => (service === 'investHomeCards'
+            ? { register(card: HomeCardRegistration) { registered.push(card); return () => {}; } }
+            : undefined),
+        });
+      },
+    };
+    apply(ctx as never);
+
+    expect(depsSeen).toEqual([['investHomeCards']]);
+    expect(registered).toEqual([{
+      id: 'tencent:turnover',
+      name: { zh: '成交趋势', en: 'Turnover trend' },
+      description: { zh: '两市成交额趋势', en: 'Market turnover trend' },
+      defaultSpan: 2,
+      dataset: { id: 'tencent:turnover', params: { limit: 30 } },
+      target: { kind: 'detail' },
+    }]);
+    for (const dispose of disposers) dispose();
+  });
+
+  it('没有注入面 / 卡片服务缺席时 apply 仍不抛', () => {
+    const ctx = {
+      effect(callback: () => (() => void) | void) { callback(); },
+      invest: {
+        provideVenues: () => () => {},
+        provideDatasets: () => () => {},
+      },
+    };
+    expect(() => apply(ctx as never)).not.toThrow();
+  });
+});
 
 describe('effect 失败回滚', () => {
   it('effect 在回调之后抛错时，注册被显式撤销', () => {

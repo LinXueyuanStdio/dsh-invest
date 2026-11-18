@@ -1,35 +1,43 @@
 /**
- * 腾讯行情侧栏 dataset：指数快照与两市成交额。
+ * 腾讯行情侧栏 dataset：指数快照与两市成交额趋势。
  *
  * 上游是 GBK 文本（`qt.gtimg.cn`），但本包只读数值与 ASCII 时间；中文名会乱码，
  * 所以载荷不带名字，标签由界面自己写。
  *
- * 成交额不是一次请求能拿到的：当前累计来自快照，上一交易日同期来自 `day/query`
- * 的分钟累计序列。**匹配到「同一分钟」才算比较**，匹配不上就如实说
- * `unavailable: ['comparison']`，而不是拿上一交易日的收盘额当同期。
+ * 成交趋势走 `newfqkline` 的日线（**只有它带成交额**，下标 8、单位万元）：
+ * 每次读固定两个请求（沪 `sh000001`、深 `sz399001`），按交易日取交集、把两市的
+ * 当日成交额相加，再截取最近 N 个交易日。日频数据不需要秒级轮询，60s 只为了让
+ * 「今天」那一根在盘中跟到最新累计。
  *
  * @module dsh-invest-provider-tencent-finance/host/datasets
  */
 
 import type { DatasetProvider, DatasetReadContext, EgressPort, LocalizedText } from 'dsh-invest';
+import type { HomeCardRegistration } from 'dsh-invest-home';
+import { DAILY_BASE_URL, DAILY_FALLBACK_URL } from '../shared/descriptor.ts';
 import {
-  DAY_QUERY_URL,
   INDEX_CODES,
   INDEX_QUOTES_DATASET,
   INDEX_QUOTES_MIN_INTERVAL_MS,
   QUOTE_URL,
+  TURNOVER_CACHE_TTL_MS,
   TURNOVER_CODES,
-  TURNOVER_DAYS_MAX,
   TURNOVER_DATASET,
+  TURNOVER_DEFAULT_LIMIT,
+  TURNOVER_FETCH_SLACK,
+  TURNOVER_LIMIT_MAX,
+  TURNOVER_LIMIT_MIN,
   TURNOVER_MIN_INTERVAL_MS,
+  TURNOVER_PATH,
   USER_AGENT,
   type IndexId,
   type IndexQuote,
   type IndexQuotesPayload,
   type MarketStatus,
-  type TurnoverDay,
   type TurnoverPayload,
+  type TurnoverPoint,
 } from '../shared/datasets.ts';
+import { fetchWithHostFallback, type KlineHttp } from './kline-hosts.ts';
 
 /** 失败原因；`code` 会被 `datasetErrorOf` 折成客户端错误码。 */
 export class DatasetError extends Error {
@@ -92,7 +100,7 @@ export function parseAssignments(text: string): ReadonlyMap<string, readonly str
   return rows;
 }
 
-/** 一份快照的数值面（与指数 id 无关，成交额也用它）。 */
+/** 一份快照的数值面（与指数 id 无关）。 */
 export interface RawQuote {
   readonly price: number;
   readonly previousClose: number;
@@ -220,67 +228,6 @@ export function resolveMarketStatus(now: number, quotes: readonly IndexQuote[]):
   return 'closed';
 }
 
-/** 一个交易日的分钟累计成交额。 */
-interface TurnoverDayHistory {
-  readonly tradeDate: string;
-  readonly amountsByMinute: ReadonlyMap<string, number>;
-}
-
-/**
- * 解析 `day/query` 的分钟累计序列。
- * @param body - 响应 JSON。
- * @param code - `sh000001` / `sz399106`。
- * @returns 有效交易日；结构不符时空数组（由调用方折成 comparison 不可用）。
- */
-export function parseDayHistory(body: unknown, code: string): TurnoverDayHistory[] {
-  const root = recordOf(body);
-  if (root === undefined || (root['code'] !== 0 && root['code'] !== '0')) return [];
-  const data = recordOf(root['data']);
-  const market = recordOf(data?.[code]);
-  const days = market?.['data'];
-  if (!Array.isArray(days)) return [];
-
-  const history: TurnoverDayHistory[] = [];
-  for (const item of days) {
-    const record = recordOf(item);
-    if (record === undefined) continue;
-    const rawDate = textOf(record['date']);
-    if (rawDate === undefined || !/^\d{8}$/.test(rawDate)) continue;
-    const tradeDate = `${rawDate.slice(0, 4)}-${rawDate.slice(4, 6)}-${rawDate.slice(6, 8)}`;
-    const rows = record['data'];
-    if (!Array.isArray(rows)) continue;
-    const amountsByMinute = new Map<string, number>();
-    for (const row of rows) {
-      if (typeof row !== 'string') continue;
-      const fields = row.trim().split(/\s+/);
-      const minute = fields[0];
-      const amount = numberOf(fields[3]);
-      if (minute === undefined || !/^\d{4}$/.test(minute)) continue;
-      if (amount === undefined || amount < 0) continue;
-      amountsByMinute.set(minute, amount);
-    }
-    if (amountsByMinute.size > 0) history.push({ tradeDate, amountsByMinute });
-  }
-  return history;
-}
-
-/** 一份 JSON 对象；HTTP/结构失败折成 `DatasetError`。 */
-async function getJson(port: EgressPort, url: string, what: string): Promise<Record<string, unknown>> {
-  let response: { readonly status: number; readonly body: unknown };
-  try {
-    response = await port.fetchJson(url, { headers: { 'user-agent': USER_AGENT } });
-  } catch (error) {
-    throw new DatasetError('upstream-error', `${what}请求失败：${error instanceof Error ? error.message : String(error)}`);
-  }
-  if (response.status === 429) throw new DatasetError('rate-limited', `${what}被上游限速（HTTP 429）。`);
-  if (response.status < 200 || response.status >= 300) {
-    throw new DatasetError('upstream-error', `${what}返回 HTTP ${response.status}。`);
-  }
-  const record = recordOf(response.body);
-  if (record === undefined) throw new DatasetError('upstream-error', `${what}返回的不是 JSON 对象。`);
-  return record;
-}
-
 /** 一份文本；HTTP 失败折成 `DatasetError`。 */
 async function getText(port: EgressPort, url: string, what: string): Promise<string> {
   let response: { readonly status: number; readonly body: unknown };
@@ -302,9 +249,143 @@ export function quoteUrl(codes: readonly string[]): string {
   return `${QUOTE_URL}${codes.join(',')}`;
 }
 
-/** 腾讯成交额历史 URL。 */
-export function dayQueryUrl(code: string): string {
-  return `${DAY_QUERY_URL}${code}`;
+/**
+ * 成交趋势的日线 URL。
+ * @param host - origin（主/备，由 `fetchWithHostFallback` 决定）。
+ * @param code - `sh000001` / `sz399001`。
+ * @param count - 请求根数。
+ * @returns 上游 URL。
+ */
+export function turnoverUrl(host: string, code: string, count: number): string {
+  return `${host}${TURNOVER_PATH}?param=${code},day,,,${count},`;
+}
+
+/**
+ * 解析一份 `newfqkline` 日线响应里的每日成交额。
+ *
+ * 行是 `[date, open, close, high, low, volume, {}, turnoverRate, amountWan, …]`：
+ * 下标 8 的成交额单位是**万元**（`65023168.81` 即 6502.32 亿元），换算成元时乘
+ * 10^4 并取整。没有这一列就是接口变了，不能拿成交量自己乘价格冒充成交额。
+ *
+ * @param body - 响应 JSON。
+ * @param code - 请求的 symbol（错误文案与节点键都用它）。
+ * @returns 按上游顺序的交易日；`day` 为空数组时返回空数组。
+ * @throws DatasetError 包络/节点/行结构不可用。
+ */
+export function parseTurnoverRows(body: unknown, code: string): TurnoverPoint[] {
+  const root = recordOf(body);
+  if (root === undefined) throw new DatasetError('upstream-error', '腾讯成交额历史返回的不是 JSON 对象。');
+  const status = root['code'];
+  if (status !== undefined && status !== 0 && status !== '0') {
+    throw new DatasetError('upstream-error', `腾讯成交额历史返回 code=${String(status)}。`);
+  }
+  const data = recordOf(root['data']);
+  const node = recordOf(data?.[code]);
+  const rows = node?.['day'];
+  if (!Array.isArray(rows)) {
+    throw new DatasetError('upstream-error', `腾讯成交额历史缺少 ${code} 的 day 序列，接口可能已变。`);
+  }
+
+  const points: TurnoverPoint[] = [];
+  let parsed = 0;
+  for (const row of rows) {
+    if (!Array.isArray(row)) continue;
+    const date = textOf(row[0]);
+    const amountWan = numberOf(row[8]);
+    if (date === undefined || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    if (amountWan === undefined || amountWan < 0) continue;
+    points.push({ date, amount: Math.round(amountWan * 10_000) });
+    parsed += 1;
+  }
+  if (rows.length > 0 && parsed === 0) {
+    throw new DatasetError('upstream-error', `腾讯成交额历史 ${code} 的 day 行缺少成交额，接口可能已变。`);
+  }
+  return points;
+}
+
+/**
+ * 按交易日取交集，把各市场的当日成交额相加，再截取最近 `limit` 天。
+ * @param series - 每个市场的日成交额（顺序无关）。
+ * @param limit - 最多保留几天。
+ * @returns 按日期升序的合计序列。
+ */
+export function combineTurnoverPoints(
+  series: readonly (readonly TurnoverPoint[])[],
+  limit: number,
+): TurnoverPoint[] {
+  const maps = series.map((points) => new Map(points.map((one) => [one.date, one.amount])));
+  const [first] = maps;
+  if (first === undefined) return [];
+  const dates = [...first.keys()]
+    .filter((date) => maps.every((map) => map.has(date)))
+    .sort();
+  return dates.slice(-limit).map((date) => ({
+    date,
+    amount: maps.reduce((total, map) => total + (map.get(date) ?? 0), 0),
+  }));
+}
+
+/**
+ * 把逐日序列投影成旧行情页认识的形状（兼容字段，不额外请求）。
+ * @param points - 按日期升序的逐日成交额。
+ * @returns `tencent:turnover` 载荷。
+ */
+function turnoverPayloadOf(points: readonly TurnoverPoint[]): TurnoverPayload {
+  const latest = points.at(-1);
+  const previous = points.at(-2);
+  return {
+    points,
+    tradeDate: latest?.date ?? '',
+    marketMinute: latest === undefined ? '' : '1500',
+    todayAmount: latest?.amount ?? 0,
+    previousTradeDate: previous?.date ?? null,
+    previousAmount: previous?.amount ?? null,
+    changePct: latest !== undefined && previous !== undefined && previous.amount > 0
+      ? (latest.amount - previous.amount) / previous.amount * 100
+      : null,
+    series: points,
+    unavailable: latest === undefined
+      ? ['comparison', 'series']
+      : previous === undefined ? ['comparison'] : [],
+  };
+}
+
+/**
+ * 读一份日线响应；网络/WAF 换主机，429 不换（换一台还是被限速）。
+ * @param port - 出站面。
+ * @param code - 指数代码。
+ * @param count - 请求根数。
+ * @param what - 诊断用的动作名。
+ * @returns 响应体。
+ */
+async function readTurnoverBody(
+  port: EgressPort,
+  code: string,
+  count: number,
+  what: string,
+): Promise<unknown> {
+  const http: KlineHttp = async (url) => {
+    const response = await port.fetchJson(url, {
+      headers: { 'user-agent': USER_AGENT, referer: 'https://gu.qq.com/' },
+    });
+    return { status: response.status, body: response.body };
+  };
+  let response: { readonly status: number; readonly body: unknown };
+  try {
+    response = await fetchWithHostFallback(
+      http,
+      DAILY_BASE_URL,
+      'turnover',
+      (host) => turnoverUrl(host, code, count),
+    );
+  } catch (error) {
+    throw new DatasetError('upstream-error', `${what}请求失败：${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (response.status === 429) throw new DatasetError('rate-limited', `${what}被上游限速（HTTP 429）。`);
+  if (response.status < 200 || response.status >= 300) {
+    throw new DatasetError('upstream-error', `${what}返回 HTTP ${response.status}（已尝试 ${DAILY_BASE_URL} / ${DAILY_FALLBACK_URL}）。`);
+  }
+  return response.body;
 }
 
 /** 没有参数：`tencent:index-quotes` 的资产表是固定的。 */
@@ -315,47 +396,14 @@ function noParams(ctx: DatasetReadContext): void {
   }
 }
 
-/** 成交额的 `limit`：1–5，缺省 5。 */
+/** 成交趋势的 `limit`：1–100，缺省 30；小数向下取整，越界夹住。 */
 function turnoverLimit(ctx: DatasetReadContext): number {
   const raw = ctx.params['limit'];
-  if (raw === undefined) return TURNOVER_DAYS_MAX;
-  if (typeof raw !== 'number' || !Number.isFinite(raw) || !Number.isInteger(raw)) {
-    throw new DatasetError('bad-args', 'limit 必须是 1–5 的整数。');
+  if (raw === undefined) return TURNOVER_DEFAULT_LIMIT;
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+    throw new DatasetError('bad-args', `limit 必须是 ${TURNOVER_LIMIT_MIN}–${TURNOVER_LIMIT_MAX} 的整数。`);
   }
-  return Math.min(TURNOVER_DAYS_MAX, Math.max(1, raw));
-}
-
-/** 从 `YYYY-MM-DD HH:MM:SS` 取 `HHMM`。 */
-function minuteOf(marketTime: string): string {
-  return marketTime.slice(11, 16).replace(':', '');
-}
-
-/** 两个代码共有的、早于 `tradeDate` 的最近交易日。 */
-function previousTradeDateOf(
-  series: readonly (readonly TurnoverDayHistory[])[],
-  tradeDate: string,
-): string | undefined {
-  const byCode = series.map((days) => new Set(days.map((one) => one.tradeDate)));
-  return [...(byCode[0] ?? new Set<string>())]
-    .filter((date) => date < tradeDate && byCode.every((set) => set.has(date)))
-    .sort()
-    .at(-1);
-}
-
-/** 两个代码共有的、不晚于 `targetMinute` 的最近分钟。 */
-function latestCommonMinute(
-  series: readonly (readonly TurnoverDayHistory[])[],
-  previousTradeDate: string,
-  targetMinute: string,
-): string | undefined {
-  const maps = series.map((days) => days.find((one) => one.tradeDate === previousTradeDate)?.amountsByMinute);
-  if (maps.some((one) => one === undefined)) return undefined;
-  const [first, ...rest] = maps as readonly ReadonlyMap<string, number>[];
-  if (first === undefined) return undefined;
-  return [...first.keys()]
-    .filter((minute) => minute <= targetMinute && rest.every((map) => map.has(minute)))
-    .sort()
-    .at(-1);
+  return Math.min(TURNOVER_LIMIT_MAX, Math.max(TURNOVER_LIMIT_MIN, Math.floor(raw)));
 }
 
 /** 造 `tencent:index-quotes`。 */
@@ -380,94 +428,23 @@ function indexQuotesProvider(now: () => number): DatasetProvider {
 function turnoverProvider(): DatasetProvider {
   return {
     id: TURNOVER_DATASET,
-    title: { zh: '两市成交额', en: 'Market turnover' },
-    description: { zh: '沪深两市累计成交额、上一交易日同期与近 5 日趋势', en: 'Shanghai + Shenzhen turnover, prior-day same-minute comparison and 5-day trend' },
+    title: { zh: '成交趋势', en: 'Turnover trend' },
+    description: {
+      zh: '近 N 个交易日两市成交额（沪 + 深，按日合计，单位元）',
+      en: 'Daily Shanghai + Shenzhen turnover for the last N trading days (yuan)',
+    },
     minIntervalMs: TURNOVER_MIN_INTERVAL_MS,
-    cacheTtlMs: TURNOVER_MIN_INTERVAL_MS,
-    params: { limit: { type: 'number', description: `1–${TURNOVER_DAYS_MAX}，缺省 ${TURNOVER_DAYS_MAX}` } },
+    cacheTtlMs: TURNOVER_CACHE_TTL_MS,
+    params: { limit: { type: 'number', description: `${TURNOVER_LIMIT_MIN}–${TURNOVER_LIMIT_MAX}，缺省 ${TURNOVER_DEFAULT_LIMIT}` } },
     classifyError: classifyDatasetError,
     async read(ctx) {
       const limit = turnoverLimit(ctx);
-      const text = await getText(ctx.port, quoteUrl(TURNOVER_CODES), '腾讯两市成交额');
-      const rows = parseAssignments(text);
-      const current = TURNOVER_CODES.map((code) => {
-        const fields = rows.get(code);
-        const quote = fields === undefined ? undefined : parseQuoteFields(fields);
-        return { code, quote };
-      });
-      if (current.some((one) => one.quote === undefined)) {
-        throw new DatasetError('upstream-error', '腾讯两市成交额缺少行情行，接口可能已变。');
-      }
-      const available = current as readonly { readonly code: string; readonly quote: RawQuote }[];
-      const dates = new Set(available.map((one) => one.quote.marketTime.slice(0, 10)));
-      if (dates.size !== 1) {
-        throw new DatasetError('upstream-error', '沪深成交额的行情日期不一致，暂时无法比较。');
-      }
-      const tradeDate = [...dates][0]!;
-      const marketMinute = available
-        .map((one) => minuteOf(one.quote.marketTime))
-        .sort()[0]!;
-      const todayAmount = available.reduce((total, one) => total + one.quote.amount, 0);
-
-      const payload = (fields: Pick<TurnoverPayload, 'previousTradeDate' | 'previousAmount' | 'changePct' | 'series' | 'unavailable'>): TurnoverPayload => ({
-        tradeDate,
-        marketMinute,
-        todayAmount,
-        ...fields,
-      });
-
-      let history: readonly (readonly TurnoverDayHistory[])[];
-      try {
-        const settled = await Promise.all(TURNOVER_CODES.map(async (code) => (
-          parseDayHistory(await getJson(ctx.port, dayQueryUrl(code), '腾讯成交额历史'), code)
-        )));
-        history = settled;
-        if (history.some((days) => days.length === 0)) {
-          return payload({ previousTradeDate: null, previousAmount: null, changePct: null, series: [], unavailable: ['comparison', 'series'] });
-        }
-      } catch {
-        return payload({ previousTradeDate: null, previousAmount: null, changePct: null, series: [], unavailable: ['comparison', 'series'] });
-      }
-
-      const previousTradeDate = previousTradeDateOf(history, tradeDate);
-      const comparisonMinute = previousTradeDate === undefined
-        ? undefined
-        : latestCommonMinute(history, previousTradeDate, marketMinute);
-      const previousAmounts = previousTradeDate === undefined || comparisonMinute === undefined
-        ? undefined
-        : history.map((days) => days.find((one) => one.tradeDate === previousTradeDate)?.amountsByMinute.get(comparisonMinute));
-      const previousAmount = previousAmounts !== undefined && previousAmounts.every((one) => one !== undefined)
-        ? (previousAmounts as number[]).reduce((total, one) => total + one, 0)
-        : null;
-
-      const commonDates = [...new Set(history[0]?.map((one) => one.tradeDate) ?? [])]
-        .filter((date) => history.every((days) => days.some((one) => one.tradeDate === date)))
-        .sort();
-      const series: TurnoverDay[] = [];
-      for (const date of commonDates) {
-        const amounts = history.map((days) => {
-          const day = days.find((one) => one.tradeDate === date);
-          if (day === undefined) return undefined;
-          const lastMinute = [...day.amountsByMinute.keys()].sort().at(-1);
-          return lastMinute === undefined ? undefined : day.amountsByMinute.get(lastMinute);
-        });
-        if (amounts.every((one) => one !== undefined)) {
-          series.push({ date, amount: (amounts as number[]).reduce((total, one) => total + one, 0) });
-        }
-      }
-      const boundedSeries = series.slice(-limit);
-      const unavailable: ('comparison' | 'series')[] = [];
-      if (previousAmount === null) unavailable.push('comparison');
-      if (boundedSeries.length === 0) unavailable.push('series');
-      return payload({
-        previousTradeDate: previousTradeDate ?? null,
-        previousAmount,
-        changePct: previousAmount !== null && previousAmount > 0
-          ? (todayAmount - previousAmount) / previousAmount * 100
-          : null,
-        series: boundedSeries,
-        unavailable,
-      });
+      // 多取几根再做交易日交集；640 是上游单次上限。
+      const count = Math.min(640, limit + TURNOVER_FETCH_SLACK);
+      const series = await Promise.all(TURNOVER_CODES.map(async (code) => (
+        parseTurnoverRows(await readTurnoverBody(ctx.port, code, count, '腾讯成交额历史'), code)
+      )));
+      return turnoverPayloadOf(combineTurnoverPoints(series, limit));
     },
   };
 }
@@ -485,7 +462,7 @@ export interface DatasetOptions {
 }
 
 /**
- * 腾讯的两个行情侧栏 dataset。
+ * 腾讯的两个行情 / 发现页 dataset。
  * @param options - 时钟（测试注入）。
  * @returns 两个 read-only provider。
  */
@@ -494,8 +471,27 @@ export function tencentDatasets(options: DatasetOptions = {}): readonly DatasetP
   return [indexQuotesProvider(now), turnoverProvider()];
 }
 
+/**
+ * 首页发现页「成交趋势」卡的宿主元数据。
+ *
+ * 名字/说明/跨度与首页 seed（`dsh-invest-home` 的期望目录）一致：注册只补 seed
+ * 没有的东西（`target` 与 dataset 参数），不一致会让默认布局里的卡与注册后的卡
+ * 看起来是两张。
+ * @returns 一张卡的 `HomeCardRegistration`。
+ */
+export function tencentCardRegistrations(): readonly HomeCardRegistration[] {
+  return [{
+    id: TURNOVER_DATASET,
+    name: { zh: '成交趋势', en: 'Turnover trend' },
+    description: { zh: '两市成交额趋势', en: 'Market turnover trend' },
+    defaultSpan: 2,
+    dataset: { id: TURNOVER_DATASET, params: { limit: TURNOVER_DEFAULT_LIMIT } },
+    target: { kind: 'detail' },
+  }];
+}
+
 /** 本地化标题（导出给测试/未来卡片用）。 */
 export const DATASET_TITLES: Readonly<Record<string, LocalizedText>> = {
   [INDEX_QUOTES_DATASET]: { zh: '指数快照', en: 'Index quotes' },
-  [TURNOVER_DATASET]: { zh: '两市成交额', en: 'Market turnover' },
+  [TURNOVER_DATASET]: { zh: '成交趋势', en: 'Turnover trend' },
 };

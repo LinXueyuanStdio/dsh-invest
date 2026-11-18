@@ -1,22 +1,31 @@
 {
   "name": "dsh-invest-provider-tencent-finance",
-  "description": "DSH 插件:把腾讯 A 股 / 指数公开 K 线、A 股标的目录、日线行情湖驱动与标的详情盘口注册进 dsh-invest | DSH plugin: registers Tencent A-share/index K-line, catalog, daily lake driver and stock-depth detail into dsh-invest.",
+  "description": "DSH 插件:把腾讯 A 股 / 指数公开 K 线、A 股标的目录、日线行情湖驱动与标的详情盘口注册进 dsh-invest,并在首页发现页交付「成交趋势」卡(两市成交额 + 详情) | DSH plugin: registers Tencent A-share/index K-line, catalog, daily lake driver and stock-depth detail into dsh-invest, and ships the Turnover trend home discovery card with its detail view.",
   "version": "0.2.0",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",
   "exports": {
     ".": "./lib/index.js",
+    "./client": "./lib/client.js",
     "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json"
   },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "dsh-invest",
+        "dsh-invest-home"
+      ]
     }
   },
   "files": [
     "lib/index.js",
+    "lib/client.js",
     "cordis.patch.yml",
     "icon.svg",
     "locale/*.json",
@@ -58,18 +67,39 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.tests.json",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check": "node --check lib/index.js",
+    "verify": "node scripts/verify.mjs",
+    "check": "node --check lib/index.js && node --check lib/client.js",
     "verify:pack": "node scripts/verify-pack.mjs",
-    "check:all": "pnpm run build && pnpm run typecheck && pnpm run check && pnpm run verify:pack && pnpm run test",
+    "check:all": "pnpm run build && pnpm run typecheck && pnpm run check && pnpm run verify && pnpm run verify:pack && pnpm run test",
     "prepublishOnly": "pnpm run check:all"
   },
   "peerDependencies": {
-    "dsh-invest": "workspace:^"
+    "dsh-invest": "workspace:^",
+    "dsh-invest-home": "workspace:^",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "peerDependenciesMeta": {
+    "dsh-invest-home": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@types/node": "^22.20.5",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
     "dsh-invest": "workspace:*",
+    "dsh-invest-home": "workspace:*",
     "esbuild": "^0.28.2",
+    "jsdom": "^26.1.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
     "typescript": "^7.0.2",
     "vitest": "^3.2.4"
   },
