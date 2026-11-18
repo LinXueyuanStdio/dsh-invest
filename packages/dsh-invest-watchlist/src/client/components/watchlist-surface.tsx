@@ -919,9 +919,11 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     });
   }, [document, store]);
   const chooseGroup = useCallback((id: string): void => {
+    // 换组才是浏览行为;重复点当前组不报。
+    if (id !== groupId) props.invest?.report?.('ui.watchlist.group', { group: id });
     setGroupId(id);
     recordGroupView(id);
-  }, [recordGroupView]);
+  }, [groupId, props.invest, recordGroupView]);
   // 分组被删/导入覆盖后,选中的 id 不能永远指着一个不存在的组。
   useEffect(() => {
     if (groupId === GROUP_ALL || document === undefined) return;
@@ -1498,7 +1500,15 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     setPendingRemove(null);
     if (itemId === null) return;
     focusGrid();
-    void store.remove([itemId]).then((ok) => { if (ok) notify(t('notice.removed')); });
+    const instrumentId = document?.items.find((one) => one.id === itemId)?.instrumentId;
+    void store.remove([itemId]).then((ok) => {
+      if (!ok) return;
+      // 浏览/整理行为:哪只票被移出自选。批量路径(导入)不逐只报,太吵。
+      if (instrumentId !== undefined) {
+        props.invest?.report?.('ui.watchlist.remove', { instrument: String(instrumentId) });
+      }
+      notify(t('notice.removed'));
+    });
   };
 
   /*
@@ -2566,7 +2576,13 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       existingIds: addExisting,
       onAdd: async (list) => {
         const ok = await store.add(list);
-        if (ok) notify(t('batch.added', { n: list.length }));
+        if (ok) {
+          // 手动逐只添加才是浏览行为;批量导入不逐只报。
+          for (const one of list) {
+            props.invest?.report?.('ui.watchlist.add', { instrument: String(one.instrumentId) });
+          }
+          notify(t('batch.added', { n: list.length }));
+        }
         return ok;
       },
       onClose: () => setAddOpen(false),
@@ -2812,6 +2828,10 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
             sort,
             onSort: handleSort,
             onSelect: (item: { id: string }) => {
+              // 点行 = 看这只票的详情;只报点击,方向键移动不报。
+              if (state.selected !== item.id) {
+                props.invest?.report?.('ui.instrument.select', { instrument: item.id, from: 'watchlist' });
+              }
               selectItem(item.id);
               // 窄屏没有常驻右栏:点行就是「打开这只票的详情」。
               if (detailNarrow) setDetailOpen(true);
