@@ -6,14 +6,17 @@
 
 ## 0.2.0 - 2026-11-16
 
-- **新增资产页组件**:`dsh-invest-asset` 进了组合,开箱装现在共十六个包。它只读核心的
-  组合派生视图,提供账户/策略两种切片的持仓、敞口、盈亏与对账残差。
-- **收齐全部插件包**:`dsh-invest-watchlist` 与 `dsh-invest-pine` 也进了组合,开箱装现在
-  覆盖 `packages/` 与 `integrations/` 里所有声明了 `dsh.bundle` 的包 —— 十七个里的十六个
-  (唯一例外是 `dsh-invest-provider-viben`:只对用户自己的部署有意义,单独安装)。
+- **补齐组件**:`dsh-invest-home`、`dsh-invest-watchlist`、`dsh-invest-asset` 与
+  `dsh-invest-pine` 都进了组合,开箱装现在覆盖
+  `packages/` 与 `integrations/` 里所有声明了 `dsh.bundle` 的包。唯一不在的是
+  只有 `bin`、没有 patch 的 `dsh-invest-cli`(它已移到 `apps/`,随发布链单独发)。
   `scripts/verify.mjs` 的「磁盘上有、这里没有」判据随之从「名字前缀是 provider」改成
-  「声明了 `dsh.bundle`」:纯工具包(如 `dsh-invest-cli`,只有 `bin`)不会被误收,而新加的
-  自选 / 引擎包漏掉会红。
+  「声明了 `dsh.bundle`」:纯工具包不会被误收,而新加的 provider / 组件包漏掉会红。
+- **新增数据源**:`dsh-invest-provider-polymarket`(预测市场)、
+  `dsh-invest-provider-ths`(同花顺人气热榜 dataset)、`dsh-invest-provider-sina`
+  (新浪全球行情快照)、`dsh-invest-provider-cninfo`
+  (巨潮资讯公告)、`dsh-invest-provider-coindesk` / `theblock` / `coingecko`
+  (加密资讯与币种资料)与 `dsh-invest-provider-viben`(社区首页,默认连线上部署)。
 - `dsh-invest-pine` 补 `locale/en.json` 与 `locale/zh.json`(组件开关的标题与说明),
   并在它的 `verify:pack` 里钉住这两份文件与 `exports["./locale/*.json"]`。
 - 把「组件开关」写进 README:插件页「包含的组件」一行一个开关,关掉只写 profile 的
