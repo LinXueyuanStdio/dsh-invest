@@ -95,14 +95,14 @@ function makeHost(options: { omit?: readonly string[] } = {}) {
 }
 
 describe('首页注入', () => {
-  it('三个 tab 按 关注 / 推荐 / 热榜 的顺序注册到首页席位', () => {
+  it('四个 tab 按 关注 / 发现 / 推荐 / 热榜 的顺序注册到首页席位', () => {
     const host = makeHost();
     apply(host.ctx as never);
     const tabs = host.registrations.filter((entry) => entry.name === 'dsh-invest-home.tabs');
-    expect(tabs.map((entry) => entry.spec['id'])).toEqual(['following', 'recommended', 'hot']);
-    expect(tabs.map((entry) => entry.spec['order'])).toEqual([10, 30, 40]);
+    expect(tabs.map((entry) => entry.spec['id'])).toEqual(['following', 'discover', 'recommended', 'hot']);
+    expect(tabs.map((entry) => entry.spec['order'])).toEqual([10, 20, 30, 40]);
     expect(tabs.map((entry) => (entry.spec['label'] as () => string)())).toEqual([
-      'Following', 'For you', 'Trending',
+      'Following', 'Discover', 'For you', 'Trending',
     ]);
     expect(tabs.every((entry) => typeof entry.component === 'function')).toBe(true);
   });
@@ -128,7 +128,7 @@ describe('首页注入', () => {
     const host = makeHost({ omit: ['investHome'] });
     expect(() => apply(host.ctx as never)).not.toThrow();
     expect(host.accounts).toHaveLength(0);
-    expect(host.registrations.filter((entry) => entry.name === 'dsh-invest-home.tabs')).toHaveLength(3);
+    expect(host.registrations.filter((entry) => entry.name === 'dsh-invest-home.tabs')).toHaveLength(4);
   });
 
   it('同一页第二次挂载被挡住;卸载后可以重挂', () => {
@@ -153,7 +153,7 @@ describe('首页注入', () => {
     };
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     expect(() => apply(host.ctx as never)).not.toThrow();
-    expect(host.registrations.filter((entry) => entry.name === 'dsh-invest-home.tabs')).toHaveLength(2);
+    expect(host.registrations.filter((entry) => entry.name === 'dsh-invest-home.tabs')).toHaveLength(3);
     vi.restoreAllMocks();
   });
 });
