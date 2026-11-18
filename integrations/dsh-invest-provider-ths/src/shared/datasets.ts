@@ -19,6 +19,23 @@ export const NORTHBOUND_DATASET = 'ths:northbound';
 /** 北向分钟端点。 */
 export const NORTHBOUND_URL = 'https://data.hexin.cn/market/hsgtApi/method/dayChart/';
 
+/** 涨停揭秘（`data.10jqka.com.cn`）。 */
+export const LIMIT_UP_DATASET = 'ths:limit-up';
+
+/** 涨停揭秘端点。 */
+export const LIMIT_UP_URL = 'https://data.10jqka.com.cn/dataapi/limit_up/limit_up_pool';
+
+/**
+ * 上游要求的 `field` 串。
+ *
+ * 它是同花顺前端的内部字段 ID，不是可推断的东西：少一个字段，响应里就少一列。
+ * 这串值抄自上游前端的请求（与 a-stock-data 一致），**不要**按需要自己拼。
+ */
+export const LIMIT_UP_FIELDS = '199112,10,9001,330323,330324,330325,9002,330329,133971,133970,1968584,3475914,9003,9004';
+
+/** 只取沪深主板 + 创业板 + 科创板（上游的 `filter` 取值）。 */
+export const LIMIT_UP_FILTER = 'HS,GEM2STAR';
+
 /** 出站 UA（上游对没有 UA 的请求更容易风控）。 */
 export const USER_AGENT = 'dsh-invest-provider-ths/0.1 (+https://github.com/LinXueyuanStdio/dsh-invest)';
 
@@ -67,6 +84,61 @@ export interface NorthboundPayload {
   };
   /** 上游自报的分钟格点数（`time` 数组长度）。 */
   readonly slots: number;
+}
+
+/** 涨停池的一行。 */
+export interface LimitUpRow {
+  readonly ticker: string;
+  readonly name: string;
+  /** 最新价（元）。 */
+  readonly price?: number;
+  /** 当日涨跌幅（百分数）。 */
+  readonly changePct?: number;
+  readonly turnoverRate?: number;
+  /** 板型：`换手板` / `一字板` / `T字板` 等（上游原文）。 */
+  readonly boardType?: string;
+  /** 几天几板，如 `首板` / `2天2板`。 */
+  readonly streak?: string;
+  /** 涨停原因（题材归因）。 */
+  readonly reason?: string;
+  /** 封单额（元）。 */
+  readonly sealAmount?: number;
+  /** 首次/最后封板时刻（北京时间 `HH:MM:SS`）。 */
+  readonly firstSealAt?: string;
+  readonly lastSealAt?: string;
+  /** 开板次数。 */
+  readonly breakTimes?: number;
+  /** 是否回封。 */
+  readonly resealed?: boolean;
+  /** 上游的市场类型：`HS` / `STAR` / …。 */
+  readonly marketType?: string;
+  /** 流通市值（元，上游 `currency_value`）。 */
+  readonly floatCap?: number;
+}
+
+/** 一个计数块（涨停或跌停）。 */
+export interface LimitUpCount {
+  /** 当前封住的家数。 */
+  readonly count: number;
+  /** 当日曾触及的家数（封住 + 炸板）。 */
+  readonly attempted: number;
+  /** 封板率（0–1）。 */
+  readonly rate?: number;
+  /** 炸板家数。 */
+  readonly opened?: number;
+}
+
+/** 涨停载荷：当日池子 + 情绪计数。 */
+export interface LimitUpPayload {
+  /** 交易日 `YYYY-MM-DD`。 */
+  readonly date: string;
+  /** 上游的盘中状态（`已收盘` 等）；缺省不出现。 */
+  readonly tradeStatus?: string;
+  readonly stats: {
+    readonly limitUp: { readonly today: LimitUpCount; readonly yesterday?: LimitUpCount };
+    readonly limitDown: { readonly today: LimitUpCount; readonly yesterday?: LimitUpCount };
+  };
+  readonly items: readonly LimitUpRow[];
 }
 
 /** 榜单的一行。 */

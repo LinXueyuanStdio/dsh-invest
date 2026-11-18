@@ -5,6 +5,7 @@ import {
   DatasetError,
   hotListUrl,
   parseHotList,
+  parseLimitUp,
   parseNorthbound,
   paramsOf,
   thsDatasets,
@@ -208,6 +209,141 @@ describe('北向资金', () => {
     expect(payload.channels.hgt.partial).toBe(false);
 
     const failing = thsDatasets({ fetch: port(() => ({ status: 500, body: null })).port.fetchJson })[1]!;
+    await expect(failing.read({ params: {}, port: port(() => ({ status: 500, body: null })).port, signal: new AbortController().signal }))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+  });
+});
+
+describe('涨停揭秘', () => {
+  /** 真实响应的一角（2026-11-18 抓取，3 行截成 2 行）。 */
+  const LIMIT_UP = {
+    status_code: 0,
+    data: {
+      page: { limit: 5, total: 40, count: 2, page: 1 },
+      info: [
+        {
+          open_num: 3,
+          first_limit_up_time: '1794979815',
+          last_limit_up_time: '1794984609',
+          code: '002463',
+          limit_up_type: '换手板',
+          is_again_limit: 1,
+          change_rate: 10.0,
+          turnover_rate: 5.4234,
+          reason_type: 'PCB+高速交换机+回购增持',
+          order_amount: 6.2596314E7,
+          high_days: '首板',
+          name: '沪电股份',
+          market_type: 'HS',
+          latest: 80.19,
+          currency_value: 1.5497431E11,
+        },
+        {
+          open_num: 1,
+          first_limit_up_time: '1794979671',
+          last_limit_up_time: '1794980559',
+          code: '002843',
+          limit_up_type: '换手板',
+          is_again_limit: 1,
+          change_rate: 10.0254,
+          turnover_rate: 27.5661,
+          reason_type: '服务器电源+锯切龙头+商业航天',
+          order_amount: 5.3105484E7,
+          high_days: '2天2板',
+          name: '泰嘉股份',
+          market_type: 'HS',
+          latest: 17.34,
+          currency_value: 4.3424798E9,
+        },
+      ],
+      limit_up_count: {
+        today: { num: 40, history_num: 64, rate: 0.625, open_num: 24 },
+        yesterday: { num: 36, history_num: 56, rate: 0.6428571428571429, open_num: 20 },
+      },
+      limit_down_count: {
+        today: { num: 39, history_num: 48, rate: 0.8125, open_num: 9 },
+        yesterday: { num: 67, history_num: 89, rate: 0.7528089887640449, open_num: 22 },
+      },
+      date: '20261118',
+      trade_status: { id: 'closed', name: '已收盘' },
+    },
+    status_msg: 'success',
+  };
+
+  it('价格/封单/市值按元透传，秒级时间戳转北京时间，涨跌幅已是百分数', () => {
+    const payload = parseLimitUp(LIMIT_UP, 10)!;
+    expect(payload.date).toBe('2026-11-18');
+    expect(payload.tradeStatus).toBe('已收盘');
+    expect(payload.items[0]).toEqual({
+      ticker: '002463',
+      name: '沪电股份',
+      price: 80.19,
+      changePct: 10,
+      turnoverRate: 5.4234,
+      boardType: '换手板',
+      streak: '首板',
+      reason: 'PCB+高速交换机+回购增持',
+      sealAmount: 6.2596314E7,
+      firstSealAt: '13:30:15',
+      lastSealAt: '14:50:09',
+      breakTimes: 3,
+      resealed: true,
+      marketType: 'HS',
+      floatCap: 1.5497431E11,
+    });
+    expect(payload.items[1]!.streak).toBe('2天2板');
+  });
+
+  it('情绪计数：封住/曾涨停/封板率/炸板与跌停', () => {
+    const payload = parseLimitUp(LIMIT_UP, 10)!;
+    expect(payload.stats.limitUp.today).toEqual({ count: 40, attempted: 64, rate: 0.625, opened: 24 });
+    expect(payload.stats.limitUp.yesterday).toEqual({ count: 36, attempted: 56, rate: 0.6428571428571429, opened: 20 });
+    expect(payload.stats.limitDown.today).toEqual({ count: 39, attempted: 48, rate: 0.8125, opened: 9 });
+  });
+
+  it('limit 截断；缺代码/名称的行丢弃，其余字段可选', () => {
+    expect(parseLimitUp(LIMIT_UP, 1)!.items).toHaveLength(1);
+    const dirty = {
+      ...LIMIT_UP,
+      data: {
+        ...LIMIT_UP.data,
+        info: [
+          { code: '600000', name: '浦发银行', high_days: '首板' },
+          { code: '', name: '坏', high_days: '首板' },
+          { code: '000001', name: '平安银行' },
+        ],
+      },
+    };
+    expect(parseLimitUp(dirty, 10)!.items.map((one) => one.ticker)).toEqual(['600000', '000001']);
+  });
+
+  it('计数块缺失 / status_code 非 0 / 坏日期 → undefined（不返回半个池子）', () => {
+    expect(parseLimitUp({ status_code: 1 }, 10)).toBeUndefined();
+    expect(parseLimitUp({ status_code: 0, data: { info: [], date: '20261118' } }, 10)).toBeUndefined();
+    expect(parseLimitUp({ status_code: 0, data: { info: [], date: '2026-11-18' } }, 10)).toBeUndefined();
+    // 空池但计数在：合法（当日没有涨停），items 为空。
+    const empty = { ...LIMIT_UP, data: { ...LIMIT_UP.data, info: [] } };
+    expect(parseLimitUp(empty, 10)!.items).toEqual([]);
+  });
+
+  it('dataset 读涨停：date 参数进 URL、缺省北京时间今天、HTTP 失败', async () => {
+    const { port: egress, calls } = port(() => ({ body: LIMIT_UP }));
+    const dataset = thsDatasets({ fetch: egress.fetchJson }).find((one) => one.id === 'ths:limit-up')!;
+    const payload = await dataset.read({
+      params: { date: '2026-11-17', limit: 2 },
+      port: egress,
+      signal: new AbortController().signal,
+    }) as { items: unknown[]; date: string };
+    expect(calls[0]).toContain('date=20261117');
+    expect(calls[0]).toContain('limit=2');
+    expect(calls[0]).toContain('filter=HS,GEM2STAR');
+    expect(payload.items).toHaveLength(2);
+
+    expect(() => dataset!.read({
+      params: { date: '2026/11/17' }, port: egress, signal: new AbortController().signal,
+    })).rejects.toMatchObject({ code: 'bad-args' });
+
+    const failing = thsDatasets({ fetch: port(() => ({ status: 500, body: null })).port.fetchJson })[2]!;
     await expect(failing.read({ params: {}, port: port(() => ({ status: 500, body: null })).port, signal: new AbortController().signal }))
       .rejects.toMatchObject({ code: 'upstream-error' });
   });

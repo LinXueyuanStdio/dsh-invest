@@ -28,7 +28,7 @@
      * 打包时被擦除(构建自检盯着它)。`paths` 只影响 typecheck。
      */
     "paths": {
-      "dsh-invest": ["../dsh-invest/src/index.ts"]
+      "dsh-invest": ["../../packages/dsh-invest/src/index.ts"]
     }
   },
   "include": ["src/**/*.ts"]

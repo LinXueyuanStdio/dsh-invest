@@ -14,8 +14,8 @@ import { commandOf } from '../src/manifest.ts';
 
 it('CLI 的契约主版本与核心的 INVEST_API_VERSION 一致', async () => {
   const { INVEST_API_VERSION } = (await import(
-    '../../dsh-invest/src/shared/actions.ts'
-  )) as typeof import('../../dsh-invest/src/shared/actions.ts');
+    '../../../packages/dsh-invest/src/shared/actions.ts'
+  )) as typeof import('../../../packages/dsh-invest/src/shared/actions.ts');
 
   expect(CLI_API_MAJOR).toBe(INVEST_API_VERSION);
 });

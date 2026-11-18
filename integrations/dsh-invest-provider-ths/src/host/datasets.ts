@@ -15,10 +15,17 @@ import {
   DATASET_MIN_INTERVAL_MS,
   HOT_LIST_DATASET,
   HOT_LIST_URL,
+  LIMIT_UP_DATASET,
+  LIMIT_UP_FIELDS,
+  LIMIT_UP_FILTER,
+  LIMIT_UP_URL,
   NORTHBOUND_DATASET,
   NORTHBOUND_URL,
   USER_AGENT,
   type HotListRow,
+  type LimitUpCount,
+  type LimitUpPayload,
+  type LimitUpRow,
   type NorthboundChannel,
   type NorthboundPayload,
   type NorthboundPoint,
@@ -192,6 +199,136 @@ export function parseNorthbound(body: unknown): NorthboundPayload | undefined {
   return { channels: { hgt, sgt }, slots: labels.length };
 }
 
+/** 北京时间的今天（`YYYY-MM-DD`）。 */
+export function shanghaiToday(now: number = Date.now()): string {
+  return new Date(now + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+/** `YYYY-MM-DD` → `YYYYMMDD`；写法不对返回 undefined。 */
+function compactDay(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
+  return value.replaceAll('-', '');
+}
+
+/** `YYYYMMDD`（上游 `data.date`）→ `YYYY-MM-DD`。 */
+function dayOf(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !/^\d{8}$/.test(value)) return undefined;
+  return `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}`;
+}
+
+/**
+ * 秒级时间戳 → 北京时间 `HH:MM:SS`。
+ *
+ * 上游的 `first_limit_up_time` 是**秒**（`"1794979815"`），不是毫秒也不是 `HHMMSS`。
+ * 它给的是字符串，`numberOf` 会转。
+ */
+export function clockOf(value: unknown): string | undefined {
+  const seconds = numberOf(value);
+  if (seconds === undefined || seconds <= 0) return undefined;
+  return new Date((seconds + 8 * 60 * 60) * 1000).toISOString().slice(11, 19);
+}
+
+/** 涨停/跌停计数块。 */
+function countOf(value: unknown): LimitUpCount | undefined {
+  const record = recordOf(value);
+  if (record === undefined) return undefined;
+  const count = numberOf(record['num']);
+  const attempted = numberOf(record['history_num']);
+  if (count === undefined || attempted === undefined) return undefined;
+  const rate = numberOf(record['rate']);
+  const opened = numberOf(record['open_num']);
+  return {
+    count,
+    attempted,
+    ...(rate === undefined ? {} : { rate }),
+    ...(opened === undefined ? {} : { opened }),
+  };
+}
+
+/**
+ * 解析涨停揭秘。
+ *
+ * 三件事必须按上游原样保留，不能「顺手换算」：
+ *  - `first_limit_up_time` 是秒级时间戳（不是 `HHMMSS`）；
+ *  - `order_amount` 是封单额（元），`currency_value` 是流通市值（元）；
+ *  - `limit_up_suc_rate` 是 0–1 的封板率（不是百分数）。
+ *
+ * 计数块（涨停/跌停、今日/昨日）是卡片判断情绪的**唯一来源**，所以它缺了就算结构
+ * 变化，而不是悄悄返回一池子股票。
+ * @param body - 上游 JSON。
+ * @param limit - 最多保留几行。
+ * @returns 载荷；结构不符时 undefined。
+ */
+export function parseLimitUp(body: unknown, limit: number): LimitUpPayload | undefined {
+  const root = recordOf(body);
+  if (root === undefined || String(root['status_code']) !== '0') return undefined;
+  const data = recordOf(root['data']);
+  if (data === undefined) return undefined;
+  const info = data['info'];
+  if (!Array.isArray(info)) return undefined;
+  const day = dayOf(data['date']);
+  if (day === undefined) return undefined;
+
+  const up = recordOf(data['limit_up_count']);
+  const down = recordOf(data['limit_down_count']);
+  const upToday = countOf(up?.['today']);
+  const downToday = countOf(down?.['today']);
+  if (upToday === undefined || downToday === undefined) return undefined;
+  const upYesterday = countOf(up?.['yesterday']);
+  const downYesterday = countOf(down?.['yesterday']);
+
+  const items: LimitUpRow[] = [];
+  for (const item of info) {
+    const record = recordOf(item);
+    if (record === undefined) continue;
+    const ticker = textOf(record['code']);
+    const name = textOf(record['name']);
+    if (ticker === undefined || name === undefined || !/^\d{6}$/.test(ticker)) continue;
+    const price = numberOf(record['latest']);
+    const changePct = numberOf(record['change_rate']);
+    const turnoverRate = numberOf(record['turnover_rate']);
+    const boardType = textOf(record['limit_up_type']);
+    const streak = textOf(record['high_days']);
+    const reason = textOf(record['reason_type']);
+    const sealAmount = numberOf(record['order_amount']);
+    const firstSealAt = clockOf(record['first_limit_up_time']);
+    const lastSealAt = clockOf(record['last_limit_up_time']);
+    const breakTimes = numberOf(record['open_num']);
+    const resealed = numberOf(record['is_again_limit']);
+    const marketType = textOf(record['market_type']);
+    const floatCap = numberOf(record['currency_value']);
+    items.push({
+      ticker,
+      name,
+      ...(price === undefined ? {} : { price }),
+      ...(changePct === undefined ? {} : { changePct }),
+      ...(turnoverRate === undefined ? {} : { turnoverRate }),
+      ...(boardType === undefined ? {} : { boardType }),
+      ...(streak === undefined ? {} : { streak }),
+      ...(reason === undefined ? {} : { reason }),
+      ...(sealAmount === undefined ? {} : { sealAmount }),
+      ...(firstSealAt === undefined ? {} : { firstSealAt }),
+      ...(lastSealAt === undefined ? {} : { lastSealAt }),
+      ...(breakTimes === undefined ? {} : { breakTimes }),
+      ...(resealed === undefined ? {} : { resealed: resealed === 1 }),
+      ...(marketType === undefined ? {} : { marketType }),
+      ...(floatCap === undefined ? {} : { floatCap }),
+    });
+    if (items.length >= limit) break;
+  }
+
+  const tradeStatus = recordOf(data['trade_status'])?.['name'];
+  return {
+    date: day,
+    ...(typeof tradeStatus === 'string' && tradeStatus !== '' ? { tradeStatus } : {}),
+    stats: {
+      limitUp: { today: upToday, ...(upYesterday === undefined ? {} : { yesterday: upYesterday }) },
+      limitDown: { today: downToday, ...(downYesterday === undefined ? {} : { yesterday: downYesterday }) },
+    },
+    items,
+  };
+}
+
 /** 造出站 URL（`type` 是上游的 hour/day）。 */
 export function hotListUrl(period: 'hour' | 'day'): string {
   return `${HOT_LIST_URL}?stock_type=a&type=${period}&list_type=normal`;
@@ -268,5 +405,39 @@ export function thsDatasets(options: { readonly fetch?: EgressPort['fetchJson'] 
     },
   };
 
-  return [hotList, northbound];
+  const limitUp: DatasetProvider = {
+    id: LIMIT_UP_DATASET,
+    title: { zh: '涨停揭秘', en: 'Limit-up secrets' },
+    description: { zh: '涨停池 + 封板率/炸板/跌停（同花顺）', en: 'Limit-up pool with seal rate, opened count and limit-downs (THS)' },
+    minIntervalMs: DATASET_MIN_INTERVAL_MS,
+    params: {
+      date: { type: 'string', description: '交易日 YYYY-MM-DD，缺省北京时间今天' },
+      limit: { type: 'integer', minimum: DATASET_LIMIT_MIN, maximum: DATASET_LIMIT_MAX, description: '行数，缺省 100' },
+    },
+    async read(ctx) {
+      const rawLimit = ctx.params['limit'];
+      const limit = rawLimit === undefined
+        ? 100
+        : (typeof rawLimit === 'number' && Number.isInteger(rawLimit)
+          && rawLimit >= DATASET_LIMIT_MIN && rawLimit <= DATASET_LIMIT_MAX)
+          ? rawLimit
+          : undefined;
+      if (limit === undefined) {
+        throw new DatasetError('bad-args', `limit 必须是 ${DATASET_LIMIT_MIN}–${DATASET_LIMIT_MAX} 的整数。`);
+      }
+      const day = ctx.params['date'] === undefined ? shanghaiToday() : ctx.params['date'];
+      const compact = compactDay(day);
+      if (compact === undefined) throw new DatasetError('bad-args', 'date 必须是 YYYY-MM-DD。');
+      const url = `${LIMIT_UP_URL}?page=1&limit=${limit}&field=${LIMIT_UP_FIELDS}`
+        + `&filter=${LIMIT_UP_FILTER}&order_field=330324&order_type=0&date=${compact}`;
+      const body = await fetchBody(ctx, url, '同花顺涨停揭秘');
+      const payload = parseLimitUp(body, limit);
+      if (payload === undefined) {
+        throw new DatasetError('upstream-error', '同花顺涨停揭秘响应不认识，接口可能已变。');
+      }
+      return payload;
+    },
+  };
+
+  return [hotList, northbound, limitUp];
 }
