@@ -72,6 +72,12 @@ import { CATALOG_HOSTS, CATALOG_UT, KLINE_BASE, KLINE_UT } from '../shared/descr
 /** 出站 UA。东财对无 UA 的请求会给风控，带上更稳。 */
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36';
 
+/** 东财端点用的来源页；华尔街见闻的请求不能把它带过去（见 `getJson` 的 `referer`）。 */
+const EASTMONEY_REFERER = 'https://quote.eastmoney.com/';
+
+/** 华尔街见闻宏观日历的来源页。 */
+const WSCN_REFERER = 'https://wallstreetcn.com/';
+
 /** 榜单端点（与 K 线的 `push2his` 不是同一个主机）。 */
 const CLIST_PATH = '/api/qt/clist/get';
 
@@ -204,16 +210,24 @@ function dateOf(params: DatasetReadContext['params'], now: number): string {
   return raw;
 }
 
-/** 一份 JSON 对象；HTTP/结构失败折成 `FeedError`（消息里不带 URL/查询串）。 */
+/**
+ * 一份 JSON 对象；HTTP/结构失败折成 `FeedError`（消息里不带 URL/查询串）。
+ * @param port - 出站面。
+ * @param url - 完整 URL。
+ * @param what - 诊断用的动作名。
+ * @param referer - 来源页；缺省东财。别的上游必须显式给，不要把东财 referer 带过去。
+ * @returns 根对象。
+ */
 async function getJson(
   port: EgressPort,
   url: string,
   what: string,
+  referer: string = EASTMONEY_REFERER,
 ): Promise<Record<string, unknown>> {
   let response: { readonly status: number; readonly body: unknown };
   try {
     response = await port.fetchJson(url, {
-      headers: { 'user-agent': UA, referer: 'https://quote.eastmoney.com/' },
+      headers: { 'user-agent': UA, referer },
     });
   } catch (error) {
     throw new FeedError(
@@ -443,10 +457,16 @@ const HEADLINES_LIMIT_MAX = 20;
 const DEFAULT_FLASH_LIMIT = 30;
 const FLASH_LIMIT_MAX = 100;
 
-/** 参考插件的轮询节奏：涨跌家数/排行 30s，板块热点/资讯 60s。 */
+/** 参考插件的轮询节奏：涨跌家数/排行 30s，板块热点/资讯/日历 60s。 */
 const MOVERS_MIN_INTERVAL_MS = 30_000;
 const HOTSPOTS_MIN_INTERVAL_MS = 60_000;
 const NEWS_MIN_INTERVAL_MS = 60_000;
+
+/**
+ * 财经日历的轮询节奏。上游是第三方公开接口、没有配额承诺，日历一天只变几次，
+ * 5s 轮询纯属浪费；60s 与板块热点/资讯同一档，也高于核心的 5s 地板。
+ */
+const CALENDAR_MIN_INTERVAL_MS = 60_000;
 
 /** 非负整数（涨跌家数）。 */
 function nonNegativeInteger(value: unknown): number | undefined {
@@ -542,6 +562,10 @@ function parseAjaxResult(text: string, what: string): Record<string, unknown> {
  * `eastmoney:calendar` 是首页 seed 的卡片 id（卡片由本包交付），不是上游主机；
  * 数据本身来自华尔街见闻的 `macrodatas`。东财自己的「财经日历」页只有会议/事件名，
  * 没有公布值/预期/重要度，满足不了卡片契约。
+ *
+ * 这是一个**第三方公开接口**：没有 SLA、没有配额承诺，使用前请自行确认服务条款；
+ * 卡片与详情底部都标注数据来源（不是东财）。上游目前也只有一个公开主机，
+ * `calendarHosts` 只是把「网络/5xx 才换下一台」的降级接缝留给以后加镜像。
  */
 const CALENDAR_BASE = 'https://api-one-wscn.awtmt.com';
 
@@ -549,41 +573,57 @@ const CALENDAR_BASE = 'https://api-one-wscn.awtmt.com';
 const CALENDAR_PATH = '/apiv1/finance/macrodatas';
 
 /**
- * 主机候选；主站在前、镜像在后。上游目前只有一个公开主机，循环按同一套退避纪律写：
- * 网络失败/5xx 才换下一台，429 与结构错误原样抛。
+ * 主机候选；主站在前、镜像在后。
+ *
+ * 上游今天只有一个公开主机，生产没有第二台可退 —— 这是**已知的单点**，不是假装的
+ * 双活。循环保留是因为降级接缝已由测试（注入镜像）钉住，以后加镜像只补数组。
  */
 const CALENDAR_HOSTS = [CALENDAR_BASE] as const;
 
-/** 日历窗口：北京时间今天起 7 天（含今天）。上游单次最多允许一周。 */
+/**
+ * 日历窗口：北京时间今天起 7 天（含今天）。上游单次最多允许一周。
+ *
+ * 窗口从今天 00:00 而不是「现在」开始：全天事件（会议/央行讲话）上游就是当天
+ * 00:00 的戳，从「现在」开始取会把它们漏掉。返回前再按当前时刻过滤掉已发布的条目。
+ */
 const CALENDAR_WINDOW_DAYS = 7;
 
 /**
  * unix 秒 → 北京时间日期与时刻。
- * @param seconds - 上游 `public_date`（秒）。
- * @returns `date`（`YYYY-MM-DD`）与 `time`（`HH:MM`）。
+ * @param seconds - 上游 `public_date`（秒，> 0）。
+ * @returns `date`（`YYYY-MM-DD`）、`time`（`HH:MM`）与是否全天（北京时间 00:00）。
  */
-function shanghaiStamp(seconds: number): { readonly date: string; readonly time: string } {
+function shanghaiStamp(seconds: number): { readonly date: string; readonly time: string; readonly allDay: boolean } {
   const iso = new Date(seconds * 1000 + 8 * 60 * 60 * 1000).toISOString();
-  return { date: iso.slice(0, 10), time: iso.slice(11, 16) };
+  const time = iso.slice(11, 16);
+  return { date: iso.slice(0, 10), time, allDay: time === '00:00' };
 }
 
 /**
- * 上游重要度：只认 1–4 的整数。
+ * 上游重要度：1–4 的整数；上游偶发字符串（`"2"`），用 `numberOf` 收成数字。
  * @param value - `importance`。
  * @returns 合法值；否则 undefined。
  */
 function importanceOf(value: unknown): 1 | 2 | 3 | 4 | undefined {
-  return value === 1 || value === 2 || value === 3 || value === 4 ? value : undefined;
+  const numeric = numberOf(value);
+  if (numeric === undefined || !Number.isInteger(numeric)) return undefined;
+  if (numeric < 1 || numeric > 4) return undefined;
+  return numeric as 1 | 2 | 3 | 4;
 }
 
 /**
  * 日历里的展示值：字符串原样（去空白），数字转成字符串，其余（空串/null）当缺失。
+ *
+ * 上游把单位放在独立的 `unit` 里（`%`、`亿日元`、`万人`），这里直接拼在值后面：
+ * 卡片画的就是「预期 13.5%」，而不是一个不知道单位的「13.5」。空单位不拼。
  * @param value - `actual` / `forecast` / `previous`。
+ * @param unit - 上游 `unit`。
  * @returns 展示文本；缺失时 undefined。
  */
-function calendarValueOf(value: unknown): string | undefined {
-  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
-  return textOf(value);
+function calendarValueOf(value: unknown, unit: string | undefined): string | undefined {
+  const text = typeof value === 'number' && Number.isFinite(value) ? String(value) : textOf(value);
+  if (text === undefined) return undefined;
+  return unit === undefined ? text : `${text}${unit}`;
 }
 
 /**
@@ -606,7 +646,7 @@ async function getCalendar(
   let lastError: FeedError | undefined;
   for (const host of hosts) {
     try {
-      return await getJson(port, `${host}${CALENDAR_PATH}?${query}`, what);
+      return await getJson(port, `${host}${CALENDAR_PATH}?${query}`, what, WSCN_REFERER);
     } catch (error) {
       if (!isMirrorRetryable(error)) throw error;
       lastError = error instanceof FeedError
@@ -618,14 +658,21 @@ async function getCalendar(
 }
 
 /**
- * 把 `items` 映射成日历载荷：坏行丢掉（缺发布时间/标题、重要度越界、窗口外、重复 id），
- * 按发布时间升序，再按 `limit` 截断。
+ * 把 `items` 映射成日历载荷：坏行丢掉（缺发布时间/标题、重要度越界、窗口外、已发布、
+ * 重复 id），按发布时间升序，再按 `limit` 截断。
  *
- * 缺 `data` / `items` 是结构变了，不是「今天没有」—— 空数组才是空表。
+ * 「已发布」的判据是 `public_date < now`；**全天事件**（北京时间 00:00）例外：它在
+ * 当天结束前都算未发布，否则今天 00:00 的会议一过零点就被当成已发布删掉。全天事件
+ * 不输出 `time`（见 `CalendarRow`）。
+ *
+ * `items: null` 是「上游明确没有条目」→ 空表；**缺 `items` 键**才是结构变了 → 错误。
+ * 空数组同样是空表。`public_date` 为 0/负数不是可排序的时间（上游正常值都是真实秒），
+ * 按坏行丢掉，而不是当成 1970 年掉进「窗口外」。
  * @param body - 响应根对象。
  * @param firstDate - 窗口第一天（`YYYY-MM-DD`，北京时间）。
  * @param lastDate - 窗口最后一天（`YYYY-MM-DD`，北京时间）。
  * @param limit - 最多返回多少行（已夹到 1–100）。
+ * @param now - 当前时刻（毫秒）。
  * @returns 稳定载荷。
  */
 function parseCalendar(
@@ -633,6 +680,7 @@ function parseCalendar(
   firstDate: string,
   lastDate: string,
   limit: number,
+  now: number,
 ): CalendarPayload {
   const code = numberOf(body['code']);
   if (code !== 20000) {
@@ -642,11 +690,18 @@ function parseCalendar(
   if (typeof data !== 'object' || data === null || Array.isArray(data)) {
     throw new FeedError('upstream-error', '华尔街见闻宏观日历缺少 data，接口可能已变。');
   }
-  const items = (data as Record<string, unknown>)['items'];
-  if (!Array.isArray(items)) {
+  const dataRecord = data as Record<string, unknown>;
+  if (!('items' in dataRecord)) {
     throw new FeedError('upstream-error', '华尔街见闻宏观日历缺少 items，接口可能已变。');
   }
+  const items = dataRecord['items'];
+  if (items === null) return { rows: [] };
+  if (!Array.isArray(items)) {
+    throw new FeedError('upstream-error', '华尔街见闻宏观日历的 items 不是数组，接口可能已变。');
+  }
 
+  const nowSeconds = now / 1000;
+  const today = shanghaiToday(now);
   const seen = new Set<number>();
   const rows: Array<CalendarRow & { readonly sort: number }> = [];
   for (const raw of items) {
@@ -654,9 +709,12 @@ function parseCalendar(
     const item = raw as Record<string, unknown>;
     const stamp = numberOf(item['public_date']);
     const event = textOf(item['title']);
-    if (stamp === undefined || event === undefined) continue;
+    if (stamp === undefined || stamp <= 0 || event === undefined) continue;
     const when = shanghaiStamp(stamp);
     if (when.date < firstDate || when.date > lastDate) continue;
+    // 已发布的不返回；全天事件按「日期 >= 今天」保留（00:00 只是日期标记，不是发布时刻）。
+    const upcoming = when.allDay ? when.date >= today : stamp >= nowSeconds;
+    if (!upcoming) continue;
     // `importance` 是可选字段；给了就必须在 1–4，越界的行整行丢掉。
     const rawImportance = item['importance'];
     const importance = importanceOf(rawImportance);
@@ -667,13 +725,14 @@ function parseCalendar(
       seen.add(id);
     }
     const country = textOf(item['country']);
-    const previous = calendarValueOf(item['previous']);
-    const forecast = calendarValueOf(item['forecast']);
-    const actual = calendarValueOf(item['actual']);
+    const unit = textOf(item['unit']);
+    const previous = calendarValueOf(item['previous'], unit);
+    const forecast = calendarValueOf(item['forecast'], unit);
+    const actual = calendarValueOf(item['actual'], unit);
     rows.push({
       sort: stamp,
       date: when.date,
-      time: when.time,
+      ...(when.allDay ? {} : { time: when.time }),
       event,
       ...(importance === undefined ? {} : { importance }),
       ...(country === undefined ? {} : { country }),
@@ -896,8 +955,8 @@ export interface DatasetOptions {
 }
 
 /**
- * 东财的横截面 dataset：首页五张卡 + 行情侧栏/9 工具用的涨跌家数、个股排行、
- * 板块热点、主力资金与资讯。
+ * 东财的横截面 dataset：首页五张卡（财经日历数据来源华尔街见闻）+ 行情侧栏/9 工具用的
+ * 涨跌家数、个股排行、板块热点、主力资金与资讯。
  *
  * 载荷形状见 `shared/datasets.ts`：卡片只认那几种形状，核心不认识字段。
  * @param options - 时钟（测试注入）。
@@ -1084,14 +1143,17 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
       CALENDAR_DATASET,
       { zh: '财经日历', en: 'Financial calendar' },
       {
-        zh: '重要财经事件与数据发布（公布值/预期/前值）',
-        en: 'Key events and data releases with actual, forecast and previous',
+        zh: '重要财经事件与数据发布（公布值/预期/前值，数据来源华尔街见闻）',
+        en: 'Key events and data releases with actual, forecast and previous (source: Wallstreetcn)',
       },
     ),
+    minIntervalMs: CALENDAR_MIN_INTERVAL_MS,
+    cacheTtlMs: CALENDAR_MIN_INTERVAL_MS,
     params: { limit: { type: 'number', description: `1–${DATASET_LIMIT_MAX}，缺省 ${DEFAULT_CALENDAR_LIMIT}` } },
     async read(ctx) {
       const limit = limitOf(ctx.params, DEFAULT_CALENDAR_LIMIT);
-      const firstDate = shanghaiToday(now());
+      const nowMs = now();
+      const firstDate = shanghaiToday(nowMs);
       const begin = Date.parse(`${firstDate}T00:00:00+08:00`) / 1000;
       const end = begin + CALENDAR_WINDOW_DAYS * 86400 - 1;
       const body = await getCalendar(
@@ -1102,7 +1164,7 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
         '华尔街见闻宏观日历',
       );
       const lastDate = shanghaiStamp(end).date;
-      return parseCalendar(body, firstDate, lastDate, limit);
+      return parseCalendar(body, firstDate, lastDate, limit, nowMs);
     },
   };
 

@@ -52,10 +52,11 @@ export const DICT_EN = {
   'calendar.high': 'High',
   'calendar.medium': 'Medium',
   'calendar.low': 'Low',
+  'calendar.source': 'Source: Wallstreetcn',
 
   'detail.stocks': 'All hot stocks',
   'detail.sectors': 'All hot sectors',
   'detail.limitUp': 'All limit-ups',
   'detail.capitalFlow': 'All main-fund inflows',
-  'detail.calendar': 'Full financial calendar',
+  'detail.calendar': 'Upcoming financial calendar',
 } satisfies Record<DictKey, string>;

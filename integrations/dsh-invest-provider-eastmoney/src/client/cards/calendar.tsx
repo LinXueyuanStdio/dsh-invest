@@ -1,9 +1,10 @@
 /**
  * 财经日历卡与详情。
  *
- * 卡片画 6 个事件（日期+时间 / 事件 / 重要度 / 地区 / 公布值/预期/前值），**没有标的
- * 行** —— 点卡片任何位置都由首页外框打开详情，所以这里一行按钮都不挂。
- * 详情是更大的事件表：日期/时间/事件/重要度/地区/前值/预期/实际，最多 100 行。
+ * 卡片画 6 个**即将发布**的事件（日期+时间 / 事件 / 重要度 / 地区 / 公布值/预期/前值），
+ * **没有标的行** —— 点卡片任何位置都由首页外框打开详情，所以这里一行按钮都不挂。
+ * 详情是更大的事件表：日期/时间/事件/重要度/地区/前值/预期/实际，最多 20 行（与
+ * dataset 的默认 `limit` 一致，不再声称「全部」）；底部标注数据来源（华尔街见闻）。
  *
  * 载荷的解析规则只在 `eventsOf` 一处：缺日期/事件的行丢掉，`importance` 只认 1–4；
  * 缺失的可选字段不编造（详情用 `—` 占位，卡片直接不画）。
@@ -28,8 +29,8 @@ import {
 /** 卡片最多画 6 行；再多留给详情。 */
 const CARD_ROWS = 6;
 
-/** 详情最多画 100 行（与 dataset 的 limit 上限一致）。 */
-const DETAIL_ROWS = 100;
+/** 详情最多画 20 行：与宿主卡片订阅的 `{ limit: 20 }` 一致（不是 dataset 上限 100）。 */
+const DETAIL_ROWS = 20;
 
 /** 校验后的一行。 */
 interface EventRow {
@@ -147,6 +148,16 @@ function CalendarLine(props: {
   );
 }
 
+/** 数据来源标注：日历不是东财的数据，卡片与详情都要写清。 */
+function SourceNote(props: { readonly locale?: string }): ReactElement {
+  const t = translator(props.locale);
+  return (
+    <p className="dsh-invest-eastmoney-calendar-source" data-calendar-source="wallstreetcn">
+      {t('calendar.source')}
+    </p>
+  );
+}
+
 /** 卡片 body。 */
 export function CalendarCard(props: HomeCardProps): ReactElement {
   const t = translator(props.locale);
@@ -171,6 +182,7 @@ export function CalendarCard(props: HomeCardProps): ReactElement {
                   />
                 ))}
               </div>
+              <SourceNote locale={props.locale} />
             </>
           );
         }}
@@ -237,6 +249,7 @@ export function CalendarDetail(props: HomeCardDetailProps): ReactElement {
                   />
                 ))}
               </div>
+              <SourceNote locale={props.locale} />
             </>
           );
         }}

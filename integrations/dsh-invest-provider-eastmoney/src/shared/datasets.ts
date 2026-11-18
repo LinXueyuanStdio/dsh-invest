@@ -207,27 +207,39 @@ export interface CapitalFlowPayload {
 }
 
 /**
- * 财经日历的一行（一个即将发布/已发布的事件）。
+ * 财经日历的一行（一个尚未发布的事件）。
  *
- * 时间统一成北京时间：`date` 是 `YYYY-MM-DD`，`time` 是 `HH:MM`。`importance` 是
- * 上游的 1–4（越大越重要），不是本包自己的分级；缺失就不出现。
- * `actual` / `forecast` / `previous` 保留上游的展示文本（`%`、`亿` 等后缀不丢）。
+ * 时间统一成北京时间：`date` 是 `YYYY-MM-DD`，`time` 是 `HH:MM`。全天事件（上游
+ * 用当天 00:00 表示）不出现 `time`，否则卡片会把「开会」画成一个 00:00 的数据发布。
+ * `importance` 是上游的 1–4（越大越重要；上游偶发字符串，映射时已收成数字），
+ * 不是本包自己的分级；缺失就不出现。
+ *
+ * `actual` / `forecast` / `previous` 已经把上游的 `unit` 拼在后面（`3.1` + `%` →
+ * `3.1%`），所以卡片与详情直接画就是用户看到的数；缺失（空串）时不出现。
  */
 export interface CalendarRow {
   /** 北京时间 `YYYY-MM-DD`。 */
   readonly date: string;
-  /** 北京时间 `HH:MM`；全天事件/上游没给时刻时不出现。 */
+  /** 北京时间 `HH:MM`；全天事件不出现（见上）。 */
   readonly time?: string;
   readonly event: string;
   /** 1–4，越大越重要。 */
   readonly importance?: number;
   readonly country?: string;
+  /** 展示文本，已含上游单位（如 `3.15%`、`0.1万人`）。 */
   readonly previous?: string;
+  /** 展示文本，已含上游单位。 */
   readonly forecast?: string;
+  /** 展示文本，已含上游单位。 */
   readonly actual?: string;
 }
 
-/** `eastmoney:calendar` 的载荷。 */
+/**
+ * `eastmoney:calendar` 的载荷。
+ *
+ * 只含**未发布**的事件：上游窗口从北京时间今天 00:00 取 7 天（全天事件只有当天
+ * 00:00 的戳），映射后按当前时刻过滤掉已发布的条目，再升序、按 `limit` 截断。
+ */
 export interface CalendarPayload {
   readonly rows: readonly CalendarRow[];
 }

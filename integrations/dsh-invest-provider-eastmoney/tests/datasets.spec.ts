@@ -80,16 +80,23 @@ const LIMIT_UP_FIXTURE = {
   },
 } as const;
 
-/** 一个记下 URL 的出站替身。 */
+/** 一个记下 URL 与请求头的出站替身。 */
 function fakePort(
   handler: (url: string) => { status?: number; body?: unknown; error?: Error } = () => ({}),
-): { port: EgressPort; urls: string[] } {
+): {
+  port: EgressPort;
+  urls: string[];
+  headers: Array<Readonly<Record<string, string>> | undefined>;
+} {
   const urls: string[] = [];
+  const headers: Array<Readonly<Record<string, string>> | undefined> = [];
   return {
     urls,
+    headers,
     port: {
-      async fetchJson(url: string) {
+      async fetchJson(url: string, init?: { readonly headers?: Readonly<Record<string, string>> }) {
         urls.push(url);
+        headers.push(init?.headers);
         const { status = 200, body, error } = handler(url);
         if (error !== undefined) throw error;
         return { status, body };
@@ -127,11 +134,13 @@ describe('dataset 声明', () => {
       CALENDAR_DATASET, HEADLINES_DATASET, FLASH_DATASET, TRENDS_DATASET,
     ]);
     const interval = new Map(all.map((one) => [one.id, one.minIntervalMs]));
+    const ttl = new Map(all.map((one) => [one.id, one.cacheTtlMs]));
     expect(interval.get(HOT_STOCKS_DATASET)).toBe(5000);
     expect(interval.get(BREADTH_DATASET)).toBe(30_000);
     expect(interval.get(MOVERS_DATASET)).toBe(30_000);
     expect(interval.get(CAPITAL_FLOW_DATASET)).toBe(5000);
-    expect(interval.get(CALENDAR_DATASET)).toBe(5000);
+    expect(interval.get(CALENDAR_DATASET)).toBe(60_000);
+    expect(ttl.get(CALENDAR_DATASET)).toBe(60_000);
     expect(interval.get(HOTSPOTS_DATASET)).toBe(60_000);
     expect(interval.get(HEADLINES_DATASET)).toBe(60_000);
     expect(interval.get(FLASH_DATASET)).toBe(60_000);
@@ -584,7 +593,12 @@ describe('eastmoney:capital-flow', () => {
 /** 宏观日历的「今天」：2026-11-19 10:00 北京时间（周四）。 */
 const CALENDAR_NOW = Date.parse('2026-11-19T10:00:00+08:00');
 
-/** 华尔街见闻 `macrodatas` 的响应；`public_date` 是 unix 秒，空字符串是「没有这一格」。 */
+/**
+ * 华尔街见闻 `macrodatas` 的响应；`public_date` 是 unix 秒，空字符串是「没有这一格」。
+ *
+ * 09:00 那条在 `CALENDAR_NOW`（10:00）之前，是**已发布**的条目，必须被过滤掉；
+ * 14:00 与次日 09:30 是未发布的，按时间升序返回。`unit` 与值分开给，映射时要拼上。
+ */
 const CALENDAR_FIXTURE = {
   code: 20000,
   message: 'OK',
@@ -614,13 +628,25 @@ const CALENDAR_FIXTURE = {
         calendar_type: 'FD',
         unit: '万人',
       },
+      {
+        id: 3,
+        public_date: Date.parse('2026-11-19T09:00:00+08:00') / 1000,
+        country: '中国',
+        title: '已发布的社会融资规模',
+        importance: 3,
+        actual: '2.5',
+        forecast: '2.4',
+        previous: '2.3',
+        calendar_type: 'FD',
+        unit: '万亿元',
+      },
     ],
   },
 } as const;
 
-/** 一个日历 fixture：`count` 条合法条目，每条相隔一分钟，全部落在请求窗口内。 */
+/** 一个日历 fixture：`count` 条合法条目，每条相隔一分钟，全部落在请求窗口内且未发布。 */
 function calendarItems(count: number): unknown[] {
-  const base = Date.parse('2026-11-19T08:00:00+08:00') / 1000;
+  const base = Date.parse('2026-11-19T11:00:00+08:00') / 1000;
   return Array.from({ length: count }, (_, index) => ({
     id: 1000 + index,
     public_date: base + index * 60,
@@ -631,8 +657,8 @@ function calendarItems(count: number): unknown[] {
 }
 
 describe('eastmoney:calendar', () => {
-  it('把宏观日历 fixture 解析成稳定载荷：北京时间 date/time、升序、可选字段缺了就不出现', async () => {
-    const { port, urls } = fakePort(() => ({ body: CALENDAR_FIXTURE }));
+  it('把宏观日历 fixture 解析成即将发布的载荷：北京时间、单位拼上、升序、排除已发布', async () => {
+    const { port, urls, headers } = fakePort(() => ({ body: CALENDAR_FIXTURE }));
     const payload = await read(
       providerOf(CALENDAR_DATASET, { now: () => CALENDAR_NOW }),
       { limit: 20 },
@@ -646,8 +672,8 @@ describe('eastmoney:calendar', () => {
           event: '美国初请失业金人数',
           importance: 2,
           country: '美国',
-          previous: '0.1',
-          forecast: '0.2',
+          previous: '0.1万人',
+          forecast: '0.2万人',
         },
         {
           date: '2026-11-20',
@@ -655,12 +681,14 @@ describe('eastmoney:calendar', () => {
           event: '贷款市场报价利率(LPR)',
           importance: 4,
           country: '中国',
-          previous: '3.15',
-          forecast: '3.1',
-          actual: '3.1',
+          previous: '3.15%',
+          forecast: '3.1%',
+          actual: '3.1%',
         },
       ],
     });
+    // 09:00 已经发布，卡片不该再画它。
+    expect(JSON.stringify(payload)).not.toContain('已发布的社会融资规模');
     const url = new URL(urls[0]!);
     expect(url.hostname).toBe('api-one-wscn.awtmt.com');
     expect(url.pathname).toBe('/apiv1/finance/macrodatas');
@@ -668,6 +696,46 @@ describe('eastmoney:calendar', () => {
     expect(Number(url.searchParams.get('end'))).toBe(
       Date.parse('2026-11-19T00:00:00+08:00') / 1000 + 7 * 86400 - 1,
     );
+    // 华尔街见闻的请求不能带东财 referer。
+    expect(headers[0]?.referer).toBe('https://wallstreetcn.com/');
+    expect(headers[0]?.referer).not.toContain('eastmoney');
+  });
+
+  it('importance 字符串也收成数字；全天事件（00:00）保留但没有 time，public_date=0 是坏行', async () => {
+    const body = {
+      code: 20000,
+      data: {
+        items: [
+          {
+            id: 11,
+            public_date: Date.parse('2026-11-20T00:00:00+08:00') / 1000,
+            title: '次日全天会议',
+            importance: '3',
+            country: '中国',
+          },
+          {
+            id: 12,
+            public_date: Date.parse('2026-11-19T00:00:00+08:00') / 1000,
+            title: '今日全天会议',
+            importance: 2,
+            country: '中国',
+          },
+          { id: 13, public_date: 0, title: '没有时间戳', importance: 2 },
+          { id: 14, public_date: CALENDAR_NOW / 1000, title: '重要度越界(字符串)', importance: '9' },
+        ],
+      },
+    };
+    const { port } = fakePort(() => ({ body }));
+    const payload = await read(providerOf(CALENDAR_DATASET, { now: () => CALENDAR_NOW }), {}, port) as {
+      rows: Array<{ event: string; date: string; time?: string; importance?: number }>;
+    };
+    // 今日 00:00 的全天事件在 10:00 仍算未发布（日期是它唯一的时刻）；
+    // public_date=0 没有可排序的时间，按坏行丢掉，而不是当成 1970 年的窗口外。
+    expect(payload.rows).toEqual([
+      { date: '2026-11-19', event: '今日全天会议', importance: 2, country: '中国' },
+      { date: '2026-11-20', event: '次日全天会议', importance: 3, country: '中国' },
+    ]);
+    for (const row of payload.rows) expect(row.time).toBeUndefined();
   });
 
   it('丢掉坏行：缺标题/时间、importance 不在 1–4、窗口外与重复 id', async () => {
@@ -712,9 +780,13 @@ describe('eastmoney:calendar', () => {
     expect(lengths).toEqual([1, 100, 20]);
   });
 
-  it('空 items 是空载荷，不是错误', async () => {
-    const { port } = fakePort(() => ({ body: { code: 20000, data: { items: [] } } }));
-    await expect(read(providerOf(CALENDAR_DATASET, { now: () => CALENDAR_NOW }), {}, port))
+  it('空 items / items:null 是空载荷；缺 items 键才是错误', async () => {
+    const empty = fakePort(() => ({ body: { code: 20000, data: { items: [] } } }));
+    await expect(read(providerOf(CALENDAR_DATASET, { now: () => CALENDAR_NOW }), {}, empty.port))
+      .resolves.toEqual({ rows: [] });
+
+    const nullable = fakePort(() => ({ body: { code: 20000, data: { items: null } } }));
+    await expect(read(providerOf(CALENDAR_DATASET, { now: () => CALENDAR_NOW }), {}, nullable.port))
       .resolves.toEqual({ rows: [] });
   });
 

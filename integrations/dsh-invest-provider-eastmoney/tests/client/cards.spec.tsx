@@ -213,14 +213,14 @@ const CAPITAL_FLOW: CapitalFlowPayload = {
 
 const CALENDAR: CalendarPayload = {
   rows: [
-    { date: '2026-11-19', time: '09:30', event: '中国11月LPR报价', importance: 4, country: '中国', previous: '3.10', forecast: '3.10', actual: '3.10' },
-    { date: '2026-11-19', time: '21:30', event: '美国初请失业金人数', importance: 2, country: '美国', previous: '21.0', forecast: '21.5' },
-    { date: '2026-11-20', event: '欧元区CPI同比', importance: 3, country: '欧元区', forecast: '2.1' },
+    { date: '2026-11-19', time: '09:30', event: '中国11月LPR报价', importance: 4, country: '中国', previous: '3.10%', forecast: '3.10%', actual: '3.10%' },
+    { date: '2026-11-19', time: '21:30', event: '美国初请失业金人数', importance: 2, country: '美国', previous: '21.0万人', forecast: '21.5万人' },
+    { date: '2026-11-20', event: '欧元区CPI同比', importance: 3, country: '欧元区', forecast: '2.1%' },
     { date: '2026-11-20', time: '22:45', event: '美国11月Markit制造业PMI', importance: 3, country: '美国', previous: '51.2' },
     { date: '2026-11-21', time: '02:00', event: '英国央行行长讲话', importance: 1, country: '英国' },
-    { date: '2026-11-21', time: '07:30', event: '日本10月核心CPI', importance: 2, country: '日本', forecast: '2.8', actual: '2.9' },
-    { date: '2026-11-22', time: '21:30', event: '加拿大9月零售销售', importance: 2, country: '加拿大', forecast: '0.4' },
-    { date: '2026-11-23', time: '21:30', event: '美国11月非农就业', importance: 4, country: '美国', forecast: '18.0' },
+    { date: '2026-11-21', time: '07:30', event: '日本10月核心CPI', importance: 2, country: '日本', forecast: '2.8%', actual: '2.9%' },
+    { date: '2026-11-22', time: '21:30', event: '加拿大9月零售销售', importance: 2, country: '加拿大', forecast: '0.4%' },
+    { date: '2026-11-23', time: '21:30', event: '美国11月非农就业', importance: 4, country: '美国', forecast: '18.0万' },
   ],
 };
 
@@ -570,15 +570,17 @@ describe('财经日历卡', () => {
     expect(first.textContent).toContain('中国11月LPR报价');
     expect(first.textContent).toContain('高');
     expect(first.textContent).toContain('中国');
-    expect(first.textContent).toContain('前值 3.10');
-    expect(first.textContent).toContain('预期 3.10');
-    expect(first.textContent).toContain('实际 3.10');
+    expect(first.textContent).toContain('前值 3.10%');
+    expect(first.textContent).toContain('预期 3.10%');
+    expect(first.textContent).toContain('实际 3.10%');
     // 没有公布值的行不编造「实际」。
     expect((rows[1] as HTMLElement).textContent).not.toContain('实际');
     expect((rows[2] as HTMLElement).textContent).toContain('中');
     expect((rows[4] as HTMLElement).textContent).toContain('低');
     // 第 7 行留给详情。
     expect(container.textContent).not.toContain('加拿大9月零售销售');
+    // 日历不是东财的数据，卡片底部要写清来源。
+    expect(container.textContent).toContain('数据来源：华尔街见闻');
   });
 
   it('没有标的行：点行落到整卡 open()，不触发 openInstrument', () => {
@@ -612,6 +614,7 @@ describe('财经日历卡', () => {
     expect(container.textContent).toContain('Actual');
     expect(container.textContent).toContain('Forecast');
     expect(container.textContent).toContain('High');
+    expect(container.textContent).toContain('Source: Wallstreetcn');
     // 地区是数据,不翻译。
     expect(container.textContent).toContain('中国');
   });
@@ -628,7 +631,7 @@ describe('财经日历卡', () => {
 });
 
 describe('财经日历详情', () => {
-  it('画更大的事件表：完整 8 行与前值/预期/实际三列', () => {
+  it('画更大的事件表：fixture 的 8 行与前值/预期/实际三列', () => {
     const container = mount(createElement(CalendarDetail, detailProps({
       card: cardView(CALENDAR_ID),
       data: ready(CALENDAR),
@@ -640,7 +643,24 @@ describe('财经日历详情', () => {
     expect(container.textContent).toContain('实际');
     expect(container.textContent).toContain('加拿大9月零售销售');
     expect(container.textContent).toContain('美国11月非农就业');
-    expect((rows[0] as HTMLElement).textContent).toContain('3.10');
+    expect((rows[0] as HTMLElement).textContent).toContain('3.10%');
+    expect(container.textContent).toContain('数据来源：华尔街见闻');
+  });
+
+  it('详情最多画 20 行：与卡片订阅的 limit 一致，不假装“全部”', () => {
+    const rows = Array.from({ length: 25 }, (_, index) => ({
+      date: '2026-11-24',
+      time: '10:00',
+      event: `事件${index}`,
+      importance: 2 as const,
+      country: '中国',
+    }));
+    const container = mount(createElement(CalendarDetail, detailProps({
+      card: cardView(CALENDAR_ID),
+      data: ready({ rows } satisfies CalendarPayload),
+    })));
+    expect(container.querySelectorAll('[data-calendar-index]').length).toBe(20);
+    expect(container.textContent).not.toContain('事件24');
   });
 
   it('没有标的行；错误的详情也有重试', () => {
@@ -719,7 +739,9 @@ describe('样式表', () => {
   it('每个顶层选择器都在 dsh-invest 命名空间里', () => {
     // CSS 只有 @media / @container 两层嵌套块;按 `{` 切段,取每段里最后一个 `}`
     // 之后的部分就是该规则的选择器。@ 开头的 at-rule 自身跳过。
-    const selectors = EASTMONEY_CSS.split('{')
+    // 先去掉 CSS 注释:注释里可能有 `{`/`}`,不属于选择器。
+    const css = EASTMONEY_CSS.replace(/\/\*[\s\S]*?\*\//g, '');
+    const selectors = css.split('{')
       .slice(0, -1)
       .map((chunk) => chunk.slice(chunk.lastIndexOf('}') + 1).trim())
       .filter((selector) => selector !== '' && !selector.startsWith('@'));
