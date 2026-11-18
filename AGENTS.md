@@ -434,7 +434,6 @@ pnpm dev:register   # 把包目录 packages/dsh-invest 注册到 profile(默认 
 解析到的路径与版本——本地与 e2e 版本不一致时,先看这一行(0.2.2-rc.3 才有
 `conversation.input`,0.2.0-rc.2 没有)。
 
-
 `desktop` profile 由 Electron 应用独占管理,命令行改不了:用应用内的「插件」页,
 填 **`packages/dsh-invest` 的绝对路径**。
 
