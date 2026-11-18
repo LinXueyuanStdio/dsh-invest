@@ -34,7 +34,7 @@
 | 参考功能 | 本仓库的面 | 落点 | 现状 |
 |---|---|---|---|
 | A 股 K 线 / 目录 | `history` / `catalog` / `lake` | 腾讯已有；东财 A 股 venue 待加 | 腾讯已接 |
-| 实时行情快照（4 指数、7 全球、个股批量） | `dataset`（或 `quotes` 面） | `tencent:index-quotes`、`sina:global`、`eastmoney:quotes` | 未接 |
+| 实时行情快照（4 指数、7 全球、个股批量） | `dataset`（或 `quotes` 面） | `tencent:index-quotes`、`sina:global`、`eastmoney:quotes` | 前两者已接（行情页 + 首页「全球机会」卡）；东财 `quotes` 未接 |
 | 两市成交额、涨跌家数、排行、热点、分时 | `dataset` | `tencent:turnover`、`eastmoney:breadth/movers/hotspots`、`eastmoney:trends` | 均已接；`tencent:turnover` 已改成逐日趋势（见 §10 Batch 2 Task 6） |
 | 财经资讯（要闻/快讯） | `dataset` | `eastmoney:headlines` / `eastmoney:flash` | 未接 |
 | 个股新闻 / F10 / 盘口 | `detail` 的 `news` / `profile` / `depth` | 东财 + 腾讯已有 | 已接 |
@@ -204,7 +204,7 @@ stock.research / stock.news
 
 | 批次 | 内容 | 状态 |
 |---|---|---|
-| **0** | `sina:global`；`tencent:turnover/index-quotes`；`eastmoney:breadth/movers/hotspots/capital-flow/headlines/flash/trends`；首页 seed 的 `tencent:global → sina:global` | ✅ 数据面已完成（见 §10）。首页 seed 改动**随 UI 批次**：现在没有客户端卡片组件，改了也只是从「占位」变成「组件未加载」 |
+| **0** | `sina:global`；`tencent:turnover/index-quotes`；`eastmoney:breadth/movers/hotspots/capital-flow/headlines/flash/trends`；首页 seed 的 `tencent:global → sina:global` | ✅ 数据面已完成（见 §10）。首页卡片由 Batch 2 Task 7 交付：卡片 id 仍是 `tencent:global`，注册元数据把 dataset 指向 `sina:global` 且不带参数 |
 | **1** | `dsh-invest-market` 客户端插件（右侧栏或 nav 页）+ i18n/styles | ✅ 作为 **nav 一级页面**落地（见 §10）；没开第二个右侧栏 tab |
 | **2** | 核心 P0：action 结果预算 + `readDataset` 接缝；`stock.quote` / `stock.kline` / `stock.intraday` | 待办 |
 | **3** | 东财 A 股 venue（`none` 复权/分钟线）+ `quotes` / `intraday` dataset；`stock.ranking` / `stock.money_flow` / `stock.news` | 待办 |
@@ -236,7 +236,7 @@ stock.research / stock.news
 | 新浪能取全部 7 个全球资产 | 2026-11-18 实测 `hq.sinajs.cn` | **实测** |
 | 新浪 `hq.sinajs.cn` / `newSinaHy.php` 是 GBK | 2026-11-18 实测 UTF-8 解码后中文名乱码 | **实测** |
 | 东财 `dataset` 已落地 12 张（`eastmoneyDatasetProviders()` 的返回数组） | 读 `integrations/dsh-invest-provider-eastmoney/src/host/datasets.ts` | **代码** |
-| 首页 10 张卡已实现 9 张（东财 7 + Viben 1 + 腾讯 1），1 张仍是占位 | 读 `packages/dsh-invest-home/src/shared/catalog.ts` + 东财/Viben/腾讯的 datasets 与卡片注册 | **代码** |
+| 首页 10 张卡已实现 10 张（东财 7 + Viben 1 + 腾讯 2），0 张占位 | 读 `packages/dsh-invest-home/src/shared/catalog.ts` + 东财/Viben/腾讯的 datasets 与卡片注册 | **代码** |
 | 动作结果 4000 字符截断 | 读 `packages/dsh-invest/src/host/actions/tool.ts` | **代码** |
 | 自选报价每只 2 次上游 | 读 `packages/dsh-invest/src/host/watchlist/feed-quotes.ts` | **代码** |
 
@@ -260,7 +260,7 @@ stock.research / stock.news
 - 卡片与详情在同一个包的浏览器半（`src/client/cards/today.tsx`）：最多 8 行，代码 chip
   调 `openInstrument('eastmoney:<code>')`，整卡开详情；宿主元数据经 `ctx.investHomeCards`。
 - 这是首页第 1 张（目录顺序）真卡，全在 Viben 包里；`tencent:turnover` 已在
-  Batch 2 Task 6 交付，`tencent:global` 仍是占位。
+  Batch 2 Task 6 交付，`tencent:global` 随后由 Batch 2 Task 7 交付。
 
 **2026-11-19 · `tencent:turnover`（成交趋势）**
 
@@ -278,7 +278,24 @@ stock.research / stock.news
 - 宿主卡片注册加了 logger 诊断与逐张撤销（Task 7 的第二张卡不会被第一张的失败带走）。
 - 卡片：最新成交额/日期 + 相对前一交易日 + 30 根柱状走势；详情：放大图 + 逐日列表。
   五态 + 重试；空态带一句下一步；样式全部在 `.dsh-invest-tencent-*`。
-- e2e：`tencent:turnover` 从占位移入 `REAL`（首页现为 9 真 + 1 占位）。
+- e2e：`tencent:turnover` 从占位移入 `REAL`（Task 7 后首页为 10 真 + 0 占位）。
+
+**2026-11-19 · `tencent:global`（首页「全球机会」，数据来自新浪）**
+
+- 首页第 10 张真卡，`PLACEHOLDERS` 清零。卡片 id 保留 seed 的 `tencent:global`
+  （改 id 会让已有布局里的位置变成残留行），宿主元数据在腾讯包的
+  `tencentCardRegistrations()`，**dataset 指向 `sina:global` 而不是 `tencent:global`**。
+- **参数对账**：seed 写的是 `{ limit: 20 }`，但 `sina:global` 拒绝任何 `params`
+  （`bad-args`）。注册的 dataset 换了 id 且不声明参数；首页的 `mergeDataset` 在
+  dataset id 不同时不会继承 seed 的参数，所以卡片订阅的是无参数的新浪快照。
+- 客户端半 `src/client/cards/global.tsx`：七个资产（上证/恒生/纳指/韩综/日经/布伦特/
+  纽约金）按 id 从中英文字典取标签，画最新价 + 涨跌额/涨跌幅 + `asOf`，底部标注
+  「数据来源：新浪财经」；详情是八列表（多出今开/最高/最低/行情时间）。
+  `unavailable` 画灰行「暂无行情」；**没有标的行**（整卡点击进详情）。
+- 五态与重试抽到 `cards/common.tsx`，与「成交趋势」共用；样式仍在
+  `.dsh-invest-tencent-*` 命名空间，响应式走容器查询。
+- e2e：`tencent:global` 移入 `REAL`、`PLACEHOLDERS` 置空（10 真 + 0 占位）；
+  `scripts/e2e.mjs` 早已注册新浪包，本任务补上它的 remove 行保持隔离 profile 可重复。
 
 **2026-11-18 · `sina:global`**
 
@@ -304,8 +321,9 @@ stock.research / stock.news
 - 全部接入根 `build:all` / `check:all` 与 workbench 的 `dependencies` + `cordis.patch.yml`；
   `release:order` 已把 `dsh-invest-provider-sina@0.1.0` 排进第 15 位。
 - 每包只跑自己的 `check:all`：sina 15、tencent 140、eastmoney 119 项用例通过。
-- **未做**：首页 seed 的 `tencent:global → sina:global`。理由同上：卡片组件还没有，
-  换 id 只会把「待安装数据源」换成「组件未加载」，等 `dsh-invest-market` 一起做。
+- **未做**（当时）：首页 seed 的 `tencent:global → sina:global`。理由同上：卡片组件
+  还没有，换 id 只会把「待安装数据源」换成「组件未加载」。2026-11-19 由 Batch 2
+  Task 7 完成，见下面的落地记录。
 
 **2026-11-18 · 批次 1 `dsh-invest-market`**
 
@@ -323,5 +341,6 @@ stock.research / stock.news
   e2e 还发现并修了一个核心缺口：dataset **读失败**原先只写日志、不投给 sink，界面只能
   在 12s 后报「没有发出第一帧」；现在 `TopicSink.error` / `BroadcastPool.publishError`
   把失败作为 `{op:'error'}` 帧投给这一条订阅（成功帧到达后自动恢复）。
-- 首页 seed 的 `tencent:global → sina:global` 仍未改：首页卡片的**客户端组件**还缺，
-  换 id 只会把「待安装数据源」换成「组件未加载」；等东财卡片那套组件补上再做。
+- 首页 seed 的 `tencent:global → sina:global` 当时仍未改：首页卡片的**客户端组件**
+  还缺，换 id 只会把「待安装数据源」换成「组件未加载」。2026-11-19 由 Batch 2 Task 7
+  完成，见下面的落地记录。

@@ -1,11 +1,11 @@
 /**
- * 浏览器半入口：把「成交趋势」卡与详情注册到首页的席位。
+ * 浏览器半入口：把「成交趋势」「全球机会」两张卡与详情注册到首页的席位。
  *
- * 卡片组件按 host 半注册的 id 对齐（`TURNOVER_DATASET`，直接取自
- * `../shared/datasets.ts`）。首页的容器按同一个 id 从 `dsh-invest-home.cards` 取
- * 组件、从 `dsh-invest-home.card-details` 取详情 —— 两边写错一个字的表现是「装了但
- * 卡片一直显示组件未加载」，所以 id 只存一份。shared 模块是纯常量与类型，没有宿主
- * 依赖，可以安全地进浏览器产物。
+ * 卡片组件按 host 半注册的 id 对齐（`TURNOVER_DATASET` / `GLOBAL_CARD_ID`，直接
+ * 取自 `../shared/datasets.ts`）。首页的容器按同一个 id 从 `dsh-invest-home.cards`
+ * 取组件、从 `dsh-invest-home.card-details` 取详情 —— 两边写错一个字的表现是
+ * 「装了但卡片一直显示组件未加载」，所以 id 只存一份。shared 模块是纯常量与类型，
+ * 没有宿主依赖，可以安全地进浏览器产物。
  *
  * 静态 `inject` 只有 `slots`（外壳核心服务）；首页与核心都只 `import type`，运行期
  * 由宿主的外部模块提供 —— value-import 会把它们的浏览器半打进本产物，变成两份状态。
@@ -20,7 +20,8 @@ import type {
   HomeCardsSlotName,
   HomeCardProps,
 } from 'dsh-invest-home/client/service';
-import { TURNOVER_DATASET } from '../shared/datasets.ts';
+import { GLOBAL_CARD_ID, TURNOVER_DATASET } from '../shared/datasets.ts';
+import { GlobalCard, GlobalDetail } from './cards/global.tsx';
 import { TurnoverCard, TurnoverDetail } from './cards/turnover.tsx';
 import { ensureStyles } from './styles.ts';
 
@@ -55,14 +56,17 @@ interface ComponentSpec<P> {
   readonly Component: ComponentType<P>;
 }
 
-/** 卡片（Task 7 的全球机会卡会加到同一张表里）。 */
+/** 卡片；id 是首页布局里的卡片 id（与 host 元数据逐字一致）。 */
 const CARDS: readonly ComponentSpec<HomeCardProps>[] = [
   { id: TURNOVER_DATASET, Component: TurnoverCard },
+  // 全球机会的数据是 `sina:global`，卡片 id 仍是 seed 的 `tencent:global`。
+  { id: GLOBAL_CARD_ID, Component: GlobalCard },
 ];
 
 /** 详情，与卡片同 id 对齐。 */
 const DETAILS: readonly ComponentSpec<HomeCardDetailProps>[] = [
   { id: TURNOVER_DATASET, Component: TurnoverDetail },
+  { id: GLOBAL_CARD_ID, Component: GlobalDetail },
 ];
 
 /** 已经挂过本插件的席位面（同一页第二次挂载不再重复注册）。 */

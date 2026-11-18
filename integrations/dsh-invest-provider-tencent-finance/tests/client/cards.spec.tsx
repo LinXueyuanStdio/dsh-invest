@@ -26,6 +26,7 @@ import {
   pointsOf,
 } from '../../src/client/cards/turnover.tsx';
 import { TENCENT_CSS } from '../../src/client/styles.ts';
+import { GLOBAL_CARD_ID } from '../../src/shared/datasets.ts';
 
 const TURNOVER_ID = 'tencent:turnover';
 
@@ -333,12 +334,12 @@ describe('client 半注册', () => {
 
     apply(ctx);
 
-    expect(registered.get('dsh-invest-home.cards')).toEqual([TURNOVER_ID]);
-    expect(registered.get('dsh-invest-home.card-details')).toEqual([TURNOVER_ID]);
+    expect(registered.get('dsh-invest-home.cards')).toEqual([TURNOVER_ID, GLOBAL_CARD_ID]);
+    expect(registered.get('dsh-invest-home.card-details')).toEqual([TURNOVER_ID, GLOBAL_CARD_ID]);
 
     apply(ctx);
-    expect(registered.get('dsh-invest-home.cards')).toHaveLength(1);
-    expect(registered.get('dsh-invest-home.card-details')).toHaveLength(1);
+    expect(registered.get('dsh-invest-home.cards')).toHaveLength(2);
+    expect(registered.get('dsh-invest-home.card-details')).toHaveLength(2);
   });
 
   it('账本里已经坐着的 id 不再注册', () => {
@@ -363,8 +364,8 @@ describe('client 半注册', () => {
 
     apply({ effect: (fn) => fn(), slots });
 
-    expect(registered.get('dsh-invest-home.cards')).toBeUndefined();
-    expect(registered.get('dsh-invest-home.card-details')).toEqual([TURNOVER_ID]);
+    expect(registered.get('dsh-invest-home.cards')).toEqual([GLOBAL_CARD_ID]);
+    expect(registered.get('dsh-invest-home.card-details')).toEqual([TURNOVER_ID, GLOBAL_CARD_ID]);
   });
 
   it('没有 slots 时什么都不做，也不抛', () => {

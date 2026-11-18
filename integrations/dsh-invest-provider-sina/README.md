@@ -10,6 +10,10 @@ dataset:  sina:global   （上证 / 恒生 / 纳指 / 韩综 / 日经 / 布伦�
 
 卸掉它，依赖它的卡片显示 `dataset-missing`，其它界面不受影响。
 
+首页的「全球机会」卡（`tencent:global`，组件在 `dsh-invest-provider-tencent-finance`
+的浏览器半）消费这条 dataset：卡片的宿主元数据把 dataset 指向 `sina:global`
+且**不带参数**，所以界面上七个资产的数据口径全部来自本包，不是腾讯。
+
 ## 它接什么、不接什么
 
 **接**：`hq.sinajs.cn` 的 `list=` 批量报价 —— 只读**数值字段**与行情时间。
@@ -59,6 +63,10 @@ ASCII，所以行情快照不受影响；需要中文名的数据走东财的 UT
 
 没有参数。任何 `params` 都会得到 `bad-args` —— 这个 dataset 的身份就是
 「七个固定资产」，让调用方传 `symbols` 会把它变成第二个报价接口。
+
+订阅方因此必须把 `params` 留空：首页 seed 里旧的 `{ limit: 20 }` 是给
+`tencent:global` 那个占位 id 写的；「全球机会」卡注册时换了 dataset id，也**不声明
+参数**，订阅的才是这条无参数的快照。
 
 ## 失败语义
 

@@ -70,18 +70,21 @@ A 股侧的真实能力约等于「K 线 + 五档 + F10 + 个股新闻」，其�
 2026-11-18 起东财注册了**六张**（`hot-stocks` / `hot-sectors` / `limit-up` /
 `capital-flow` / `calendar` / `ma`，见 §8 批次 1 与 Batch 2），Viben 又注册了
 **一张**（`viben:today`，上游是 Viben 的动态流 `api/moments/feed?feed_type=latest`，
-60s 轮询；见 Batch 2 Task 5），其余仍空。另有
+60s 轮询；见 Batch 2 Task 5）；腾讯注册了**两张**（`tencent:index-quotes` /
+`tencent:turnover`），新浪注册了**一张**（`sina:global`，七个全球资产的快照）；
+其余仍空。另有
 `eastmoney:data-center`：它**没有 dataset**，是静态入口卡（Batch 2 Task 4），不占
 dataset 面。
 
 而首页已经预先写好了 **10 张卡的期望目录**
 （[catalog.ts](../../packages/dsh-invest-home/src/shared/catalog.ts#L19-L104)）：
 `viben:today`、`eastmoney:hot-stocks|hot-sectors|limit-up|capital-flow|ma|calendar|data-center`、
-`tencent:turnover|global`。其中 9 张已交付：东财 7 张（6 张带 dataset，
+`tencent:turnover|global`。**10 张已全部交付**：东财 7 张（6 张带 dataset，
 `eastmoney:data-center` 是无 dataset 的静态入口卡，整卡与四个入口都切到行情页）+
 Viben 1 张（`viben:today`，社区动态流，卡片与详情都在 Viben 包里）+
-腾讯 1 张（`tencent:turnover`，两市成交额逐日趋势，卡片与详情都在腾讯包里）；
-`tencent:global` 仍缺 dataset。
+腾讯 2 张（`tencent:turnover` 两市成交额逐日趋势；`tencent:global`「全球机会」的
+卡片与详情在腾讯包里，dataset 指向新浪的 `sina:global` —— 卡片 id 保留 seed 的名字，
+**数据来自新浪、不是腾讯**，且不带 seed 的 `{ limit: 20 }`）。
 
 > **这就是最短路径**：不加包、不改契约，把这些 dataset 的 `read()` 写出来。
 

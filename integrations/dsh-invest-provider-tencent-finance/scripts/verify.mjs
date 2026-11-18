@@ -30,6 +30,7 @@ const CLIENT_MARKERS = [
   'dsh-invest-home.cards',
   'dsh-invest-home.card-details',
   'tencent:turnover',
+  'tencent:global',
 ];
 
 /** host 半必须真的带上的面：少一个就是「装上没数据」。 */
@@ -42,6 +43,7 @@ const HOST_MARKERS = [
   'rank_list',
   'tencent:index-quotes',
   'tencent:turnover',
+  'sina:global',
 ];
 
 /** 浏览器半不该出现上游主机/HTTP 读取：卡片的数据由宿主的 dataset 面推过来。 */
@@ -50,6 +52,7 @@ const CLIENT_FORBIDDEN = [
   'qt.gtimg.cn',
   'newfqkline',
   'proxy.finance.qq.com',
+  'hq.sinajs.cn',
   'fetchJson',
 ];
 

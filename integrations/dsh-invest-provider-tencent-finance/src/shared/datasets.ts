@@ -15,6 +15,64 @@ export const INDEX_QUOTES_DATASET = 'tencent:index-quotes';
 /** 两市成交额趋势：近 N 个交易日的每日总额。 */
 export const TURNOVER_DATASET = 'tencent:turnover';
 
+/**
+ * 首页「全球机会」卡的兼容 id（seed 里就叫 `tencent:global`）。
+ *
+ * 卡片元数据仍由本包注册，但**数据不来自腾讯**：七个资产全部走新浪的
+ * `sina:global`（见 {@link GLOBAL_DATASET}）。改 id 会让已有默认布局里的位置
+ * 变成残留行，所以保留 seed 的名字，数据源单独声明。
+ */
+export const GLOBAL_CARD_ID = 'tencent:global';
+
+/**
+ * 「全球机会」卡订阅的 dataset id。
+ *
+ * 由 `dsh-invest-provider-sina` 注册，本包不提供它。它**不接受任何参数**
+ * （见 sina 包的 `paramsOf`），所以注册卡片元数据时不能带 seed 写的
+ * `{ limit: 20 }` —— 那会让卡片以 `bad-args` 订阅。
+ */
+export const GLOBAL_DATASET = 'sina:global';
+
+/** 新浪全球行情的七个资产 id；顺序就是界面顺序。 */
+export const GLOBAL_ASSET_IDS = [
+  'sse',
+  'hangSeng',
+  'nasdaq',
+  'kospi',
+  'nikkei',
+  'brent',
+  'newYorkGold',
+] as const;
+
+/** 一个全球资产 id。 */
+export type GlobalAssetId = typeof GLOBAL_ASSET_IDS[number];
+
+/**
+ * `sina:global` 的一条行情（消费侧的读取形状）。
+ *
+ * 与新浪包的载荷同形，但**不 value-import** 那个包：这里是消费方自己的类型面，
+ * 卡片只依赖「一份数值 + 行情时间」的契约，两边谁先发布都不影响对方。
+ */
+export interface GlobalQuote {
+  readonly id: GlobalAssetId;
+  readonly price: number;
+  readonly previousClose: number | null;
+  readonly open: number | null;
+  readonly high: number | null;
+  readonly low: number | null;
+  readonly change: number;
+  /** 百分数：`-0.91` 表示 −0.91%。 */
+  readonly changePct: number;
+  /** 上游的行情时间（时区随各自市场）；上游不给时省略。 */
+  readonly marketTime?: string;
+}
+
+/** 一次全球快照：可用行情 + 这次没解析出有效行情的资产。 */
+export interface GlobalSnapshot {
+  readonly quotes: readonly GlobalQuote[];
+  readonly unavailable: readonly GlobalAssetId[];
+}
+
 /** 行情报价端点；`q=` 后接逗号分隔的代码。 */
 export const QUOTE_URL = 'https://qt.gtimg.cn/q=';
 

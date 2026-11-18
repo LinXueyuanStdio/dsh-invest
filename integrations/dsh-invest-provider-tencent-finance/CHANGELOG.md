@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **新增首页「全球机会」卡与详情（第 10 张）。** 卡片 id 仍是 seed 的
+  `tencent:global`，但 dataset 指向新浪的 `sina:global`，且**不带参数**（新浪读入口
+  拒绝任何 `params`；seed 的 `{ limit: 20 }` 不再适用）。卡片画上证/恒生/纳指/韩综/
+  日经/布伦特/纽约金七行（标签按 id 由 i18n 给）+ 涨跌 + asOf + 「数据来源：新浪
+  财经」；详情是八列表；无标的行。`unavailable` 画灰行，五态 + 重试复用
+  `cards/common.tsx`。
 - **新增浏览器半：首页发现页「成交趋势」卡与详情。** host 半同时通过
   `ctx.investHomeCards` 注册卡片元数据（跨度 2、`target: detail`）；卡片画近 30 个
   交易日两市成交额的柱状走势 + 最新值/日期，详情是放大图与逐日列表。样式在

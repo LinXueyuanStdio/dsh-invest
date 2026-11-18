@@ -5,8 +5,8 @@
  * **形状、顺序与可读文案**上,不绑定某一刻的行情数字。
  *
  * 四条轨迹:
- *  1. 进入发现页 → 9 张真卡(7 张东财 + 今天炒什么 + 成交趋势)取到数据、1 个非真卡位置各说
- *     自己缺什么 → masonry 容器与末尾「自定义首页」→ 点开卡片详情 → Esc 返回;
+ *  1. 进入发现页 → 10 张真卡(7 张东财 + 今天炒什么 + 成交趋势 + 全球机会)取到数据、
+ *     没有非真卡位置 → masonry 容器与末尾「自定义首页」→ 点开卡片详情 → Esc 返回;
  *  2. 自定义首页:关掉一张卡、把热门股票下移 → 保存 → 网格立刻变 → 刷新后仍是新布局
  *     → 恢复默认(把工作区还给下一条故事);
  *  3. 数据中心(静态入口):卡片没有 dataset,四个入口与整卡标题都落到行情页;
@@ -23,8 +23,9 @@ import { dismissStartupGates } from '../charts/helpers.ts';
 import { openDiscover } from './helpers.ts';
 
 /**
- * 九张已随本版发布真数据的卡片:今天炒什么(Viben)+ 七张东财(最后一张是没有
- * dataset 的静态入口)+ 成交趋势(腾讯)。顺序按默认布局。
+ * 十张已随本版发布真数据的卡片:今天炒什么(Viben)+ 七张东财(最后一张是没有
+ * dataset 的静态入口)+ 成交趋势(腾讯)+ 全球机会(卡片在腾讯包,数据来自新浪)。
+ * 顺序按默认布局。
  */
 const REAL = [
   'viben:today',
@@ -33,14 +34,13 @@ const REAL = [
   'eastmoney:limit-up',
   'tencent:turnover',
   'eastmoney:capital-flow',
-  'eastmoney:calendar',
+  'tencent:global',
   'eastmoney:ma',
+  'eastmoney:calendar',
   'eastmoney:data-center',
 ] as const;
-/** 目录里有、但这版没有数据源的 1 个位置。 */
-const PLACEHOLDERS = [
-  'tencent:global',
-] as const;
+/** 目录里有、但这版没有数据源的 0 个位置(全球机会已接真数据)。 */
+const PLACEHOLDERS: readonly string[] = [];
 
 /**
  * 每张真卡 body 根上的「客户端组件已挂载」标记。
@@ -51,6 +51,7 @@ const PLACEHOLDERS = [
 const CARD_MARKERS: Record<string, string> = {
   'viben:today': '[data-viben-card="today"]',
   'tencent:turnover': '[data-tencent-card="turnover"]',
+  'tencent:global': '[data-tencent-card="global"]',
 };
 const DEFAULT_CARD_MARKER = '[data-eastmoney-card]';
 
@@ -133,11 +134,11 @@ test.describe('US-2 首页发现卡片', () => {
     expect(await root.locator('.dsh-invest-home-discover-cards > :last-child')
       .evaluate((element) => element.className)).toContain('dsh-invest-home-discover-customize');
 
-    // ── 9 张真卡:外框可用、客户端组件真的挂上、至少一张取到数据 ──────
+    // ── 10 张真卡:外框可用、客户端组件真的挂上、至少一张取到数据 ──────
     /*
      * 东财三个 `clist` 榜单(热门股票/热门板块/暗盘资金)在某些网络里会被上游拒绝,
      * 而涨停池(`push2ex`)、财经日历(华尔街见闻)、并购重组(东财数据中心报表)与
-     * 成交趋势(腾讯日线)仍可用;所以九张卡
+     * 成交趋势(腾讯日线)、全球机会(新浪全球快照)仍可用;所以十张卡
      * 都断言「组件挂上了」,但只要求**至少一张**
      * 真的画出数据列 —— 具体哪一张由上游决定,故事不该绑死某一个端点。
      */
@@ -227,6 +228,30 @@ test.describe('US-2 首页发现卡片', () => {
       await expect(turnoverDetail).toBeHidden({ timeout: 15_000 });
     }
 
+    // ── 全球机会:数据来自新浪(sina:global),不是腾讯 ─────────────────
+    /*
+     * 卡片在腾讯包里,dataset 由注册元数据指向新浪的全球快照;上游是公网,卡片
+     * 允许是 error/loading。就绪时断言「七个资产都在、来源是新浪」,数据面失败时
+     * 只截图不进详情。
+     */
+    const global = slot(page, 'tencent:global');
+    await global.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(500);
+    await shot(page, testInfo, 'us2-global');
+    if (await global.getAttribute('data-card-state') === 'ready') {
+      await expect(global.locator('[data-global-asset]')).toHaveCount(7);
+      await expect(global).toContainText(/数据来源：新浪财经|Source: Sina Finance/);
+      await global.locator('.dsh-invest-home-card-title').click();
+      const globalDetail = root.locator('.dsh-invest-home-detail[data-card-id="tencent:global"]');
+      await expect(globalDetail).toBeVisible({ timeout: 15_000 });
+      await expect(globalDetail.locator('[data-tencent-detail="global"]')).toBeVisible();
+      await expect(globalDetail.locator('[data-global-detail-index]')).toHaveCount(7);
+      await expect(globalDetail).toContainText(/新浪财经|Sina Finance/);
+      await shot(page, testInfo, 'us2-global-detail');
+      await page.keyboard.press('Escape');
+      await expect(globalDetail).toBeHidden({ timeout: 15_000 });
+    }
+
     // ── 财经日历:可直接进截图的用户可见证据 ──────────────────────────
     /*
      * 日历在上游可用时不是第一张 ready 卡,前面的截图看不到它。滚到它再截一张:
@@ -268,7 +293,7 @@ test.describe('US-2 首页发现卡片', () => {
     await page.keyboard.press('Escape');
     await expect(maDetail).toBeHidden({ timeout: 15_000 });
 
-    // ── 非真卡位置各说各的:1 个待安装(全球机会等 Task 7) ───────────
+    // ── 非真卡位置:0 个(全球机会已接真数据);保留断言防止回退 ────────
     for (const id of PLACEHOLDERS) {
       await expect(slot(page, id).locator('.dsh-invest-home-card-placeholder')).toContainText(/待安装数据源|Data source not installed/);
     }

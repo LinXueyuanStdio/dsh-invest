@@ -11,6 +11,7 @@
 行情湖: tencent / stock / trade / 1d
 侧栏:  tencent:index-quotes
 首页:  发现页「成交趋势」卡（两市成交额趋势 + 详情）
+首页:  发现页「全球机会」卡（七个全球资产；数据来自新浪 `sina:global`，不是腾讯）
 ```
 
 卸掉它，图表里就没有 `TENCENT`，自选里 `tencent:600519` 只会得到一条明确的
@@ -71,6 +72,24 @@
   不测布局、不依赖 ResizeObserver。
 - 样式全部在 `.dsh-invest-tencent-*` 命名空间下，主题令牌带 fallback。
 
+## 首页发现页「全球机会」卡
+
+- 卡片 id 是 seed 里的 `tencent:global`（改名会把已有布局里的位置变成残留行），
+  但**数据不来自腾讯**：注册元数据把 dataset 指向新浪的 `sina:global`
+  （由 `dsh-invest-provider-sina` 提供）。卡片 body 底部与详情都标注「数据来源：
+  新浪财经」，不要把它当成腾讯行情。
+- **不带参数**：`sina:global` 拒绝任何 `params`（见新浪包的 `paramsOf`）。seed 里
+  写的 `{ limit: 20 }` 是旧契约，注册的 dataset 换成了另一个 id 且不声明参数；
+  首页的 `mergeDataset` 不会把 seed 的参数继承过来。改回 `{ limit: 20 }` 会让这张
+  卡以 `bad-args` 订阅。
+- 七个资产固定为上证、恒生、纳指、韩综、日经、布伦特原油、纽约黄金；载荷里没有
+  中文名（新浪上游是 GBK），标签按 id 由本包的 i18n 给（中英各一套）。
+- 卡片画「标签 + 最新价 + 涨跌额/涨跌幅」七行 + `asOf` + 来源标注；详情是同一份
+  数据的放大表（多出今开/最高/最低/行情时间）。**没有标的行**：整卡点击进详情由
+  首页外框负责，行内不挂按钮、不调 `openInstrument`。
+- 部分资产没有行情时（载荷的 `unavailable`）画灰行「暂无行情」，不把整张卡说成
+  失败；五态 + 重试与成交趋势卡共用 `cards/common.tsx`。
+
 ## 安装
 
 ```bash
@@ -87,8 +106,8 @@ pnpm add dsh-invest-provider-tencent-finance
 ```
 
 本包是**双半**插件：host 半注册行情与卡片元数据；浏览器半只画首页发现页的
-「成交趋势」卡与详情。React / ReactDOM / `dsh-invest-home` 都是可选的 peer 依赖，
-由宿主提供；缺了它们只会少这一张卡，K 线/目录/湖照常。
+「成交趋势」「全球机会」两张卡与详情。React / ReactDOM / `dsh-invest-home` 都是
+可选的 peer 依赖，由宿主提供；缺了它们只会少这两张卡，K 线/目录/湖照常。
 
 ## 契约
 
