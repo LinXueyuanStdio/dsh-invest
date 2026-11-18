@@ -152,6 +152,19 @@ GET https://proxy.finance.qq.com/cgi/cgi-bin/rank/hs/getBoardRankList
 - **目录**：`https://proxy.finance.qq.com`，与 K 线是两个主机；一页 200 条，
   `data.total` 是总数。实测 A 股约 5577 只。
 
+## 休市日
+
+`src/host/holidays.json` 是「年份 → 该年休市日」的官方清单，`src/host/holidays.ts`
+只做汇总。深交所每年 12 月公布次年安排，公布后：
+
+```bash
+node scripts/update-holidays.mjs 2027
+pnpm test   # tests/holidays.spec.ts 核对形态与覆盖
+```
+
+脚本按 `jybz` 判定：`1` 开市、`0` 休市；只收周一到周五里的休市日（周末由核心的
+`openWindows` 默认跳过）。整年抓不到就抛错，不会写出半年的清单。
+
 ## 已知限制
 
 - 这是**借用的公开端点**：没有 SLA，不保证实时，也不保证腾讯不改形状。上游 429

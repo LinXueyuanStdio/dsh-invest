@@ -14,6 +14,7 @@
 import type { Bar, CatalogFacet, FeedBar, HistoryCaps, HistoryFacet, MarketDecl, SymbolRow } from 'dsh-invest';
 import { DAILY_BASE_URL, MAX_LIMIT, MINUTE_BASE_URL } from '../shared/descriptor.ts';
 import { fetchWithHostFallback } from './kline-hosts.ts';
+import { A_SHARE_HOLIDAYS } from './holidays.ts';
 import {
   CATALOG_BASE,
   classifyTencentError,
@@ -47,36 +48,6 @@ const DAILY_PERIODS: Readonly<Record<string, TencentPeriod>> = {
  * @param catalogBase - 标的目录 origin(与 K 线不同主机;测试可换)。
  * @returns 可注册进 `ctx.invest` 的 venue。
  */
-/**
- * 2024–2026 年沪深交易所休市日（周末由 `openWindows` 默认跳过）。
- *
- * 来源：沪深交易所 2025-12-22 发布的 2026 年部分节假日休市安排。2027 年的安排
- * 通常要到当年 12 月才公布；每年更新一次。
- */
-export const A_SHARE_HOLIDAYS = [
-  // 2025（沪深交易所 2024-12 公布的安排）
-  '2025-01-01',
-  '2025-01-28', '2025-01-29', '2025-01-30', '2025-01-31', '2025-02-03', '2025-02-04',
-  '2025-04-04',
-  '2025-05-01', '2025-05-02', '2025-05-05',
-  '2025-06-02',
-  '2025-10-01', '2025-10-02', '2025-10-03', '2025-10-06', '2025-10-07', '2025-10-08',
-  // 2024
-  '2024-01-01',
-  '2024-02-09', '2024-02-12', '2024-02-13', '2024-02-14', '2024-02-15', '2024-02-16',
-  '2024-04-04', '2024-04-05',
-  '2024-05-01', '2024-05-02', '2024-05-03',
-  '2024-06-10',
-  '2024-09-16', '2024-09-17',
-  '2024-10-01', '2024-10-02', '2024-10-03', '2024-10-04', '2024-10-07',
-  '2026-01-01', '2026-01-02',
-  '2026-02-16', '2026-02-17', '2026-02-18', '2026-02-19', '2026-02-20', '2026-02-23',
-  '2026-04-06',
-  '2026-05-01', '2026-05-04', '2026-05-05',
-  '2026-06-19',
-  '2026-09-25',
-  '2026-10-01', '2026-10-02', '2026-10-05', '2026-10-06', '2026-10-07',
-] as const;
 
 /** 腾讯 A 股的标的判定；manifest 的符号语法与 `accepts` 共用。 */
 export function tencentAccepts(ticker: string): boolean {
