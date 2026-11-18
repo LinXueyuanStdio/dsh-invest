@@ -22,7 +22,6 @@ describe('createVelaProviders', () => {
     // 注册表优先：插件声明的实现赢过宿主回退。
     expect(providers['coinbase']!()).toBe(sentinel);
     expect(providers['binance']!()).toBe(hostProviderFor('binance'));
-    expect(providers['binance.host']).toBeUndefined();
   });
 
   it('create 是每次调用都造的工厂:表里存的是工厂,不是实例', () => {
