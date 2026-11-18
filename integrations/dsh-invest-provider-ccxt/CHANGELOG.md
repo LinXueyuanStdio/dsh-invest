@@ -1,7 +1,5 @@
 # Changelog
 
-> **历史迁移说明**：下文提到的五个旧注册面（`investSources` / `investExecutors` / `investExchanges` / `investLakeVenues` / `investDetails`）**已删除**（M5），现为 `ctx.invest.provideVenues` + manifest 切面；条目保留以记录当时版本。
-
 ## [Unreleased]
 
 - 诊断改走宿主 context 的 `ctx.logger`（缺席时 console 后备）；不再直接写 console。
@@ -13,7 +11,7 @@
 - 增加 `locale/en.json` 与 `locale/zh.json`:插件页「包含的组件」里这一行的开关标题与
   说明改成可读文案(缺元数据时 DSH 会回退成包名)。
 
-- **标的详情盘口**：新增 `ccxt:depth` provider（`investDetails`（已删除）），用 ccxt unified
+- **标的详情盘口**：新增 `ccxt:depth` provider，用 ccxt unified
   `fetchOrderBook` 给 curated 与运行时发现的长尾交易所供五档；venue 即交易所 id，
   `accepts` 只认已发现交易所的 unified symbol。空盘口返回成功 + `note`，未发现的
   venue / 没有该 symbol 为 `not-covered`，429 为 `rate-limited`，其余上游错误为
@@ -36,13 +34,13 @@
   `fetchImplementation`（两参 WHATWG）注入核心出站面。真实 Gate 已能取 6670 个市场
   与 K 线，真实公网图表 e2e 通过。
 - **真实公网图表扩展到 Coinbase / Hyperliquid**:本机直连超时,但 E2E 通过
-  `HTTP_PROXY` 写进全局代理设置后可取数;三个交易所的 `*.HOST` 图表 e2e 全部通过。
-- **E2E 扩展**:新增 CCXT 自选故事（gate:BTC/USDT → GATE.HOST 图表）、真实 Gate 图表
+  `HTTP_PROXY` 写进全局代理设置后可取数;三个交易所的图表 e2e 全部通过。
+- **E2E 扩展**:新增 CCXT 自选故事（gate:BTC/USDT → GATE 图表）、真实 Gate 图表
   （API 播种，绕过 Vela 导入 worker）、挂单撤销/对账/资金费率断言；`e2e:lake` 加入
   ccxt gate 驱动，验证回填真的落盘。
 - **`from=0` 健壮性**:图表首屏可能请求 `from=0`；Gate 会把它当成「一万根以前」
   拒绝。venue 现在对 `from<=0` 不传 `since`，按 limit 取最近 N 根。
-- **执行器工厂注册修正**:`investExecutors`（已删除） 必须用 `registerFactory`;之前误用
+- **执行器工厂注册修正**:执行器工厂必须用 `registerFactory`;之前误用
   `register` 让 `/executors` 只有 id、没有 modes,交易账户页看不到 ccxt 提供商。
 
 - **覆盖 ccxt 的全部交易所**:curated 五个(Coinbase / Hyperliquid / OKX / Bybit /
@@ -52,7 +50,7 @@
 - **长尾源是尽力而为**:`market: 'any'` 按 ccxt 市场表过滤标的,`type` 由每个市场
   自己决定;不参与动态选股,避免一次筛股打 100 个端点。
 - **注册逐条隔离**:一条源撞车只让那一条缺席,不会废掉同批其它源。
-- 长尾只走宿主 `.HOST`;浏览器直连 provider 仍只有 Coinbase / Hyperliquid。
+- 长尾只走宿主路由;浏览器直连 provider 仍只有 Coinbase / Hyperliquid。
 - **M4 交易执行器**:每个交易所 × 市场一个工厂(`ccxt:<id>:spot` / `:perp`),
   覆盖 place / orderStatus / openOrders / cancel / snapshot / funding / reconcile /
   probe;限价未成交返回挂单、成交返回流水;perp 先设杠杆;testnet 走沙箱。

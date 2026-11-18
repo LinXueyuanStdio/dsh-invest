@@ -339,7 +339,7 @@ async function main() {
     // 数据源插件只有 host 半:它必须比图表/自选的 e2e 先装进同一个 profile,
     // 否则 /sources 里没有 tencent,故事里的 tencent:600519 只会得到一行失败。
     run('dsh', ['plugin', '--profile', 'web', 'add', PROVIDER_DIR], { env });
-    // Binance 也已经是应用插件:图表故事里的 BINANCE.HOST / 交易账户都靠它注册,
+    // Binance 也已经是应用插件:图表故事里的 BINANCE / 交易账户都靠它注册,
     // 不装的话核心只剩 coinbase / hyperliquid 两个内置源。
     run('dsh', ['plugin', '--profile', 'web', 'add', BINANCE_DIR], { env });
     // CCXT 插件:默认用 mock 模块(104 所本地可点),真实公网烟测用 DSH_E2E_REAL_CCXT=1。
