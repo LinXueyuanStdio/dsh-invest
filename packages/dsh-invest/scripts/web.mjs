@@ -8,11 +8,15 @@
  */
 
 import { execFileSync, spawn } from 'node:child_process';
+import { dshWebPattern, resolveDshBin } from './dsh-bin.mjs';
+
+/** 本脚本要用的 dsh（`DSH_BIN` 可覆盖，解析见 `dsh-bin.mjs`）。 */
+const DSH = resolveDshBin();
 
 /** 在跑的 `dsh web` 进程列表。 */
 function runningPids() {
   try {
-    return execFileSync('pgrep', ['-f', 'dsh web'], { encoding: 'utf8' })
+    return execFileSync('pgrep', ['-f', dshWebPattern(DSH)], { encoding: 'utf8' })
       .split('\n')
       .map((one) => one.trim())
       .filter((one) => /^\d+$/.test(one) && one !== String(process.pid));
@@ -41,6 +45,15 @@ async function waitGone(pid, timeoutMs = 5000) {
   return false;
 }
 
+let version;
+try {
+  version = execFileSync(DSH, ['--version'], { encoding: 'utf8' }).trim();
+} catch {
+  console.error(`[web] 找不到可执行的 dsh：${DSH}。用 DSH_BIN 指定别的路径，或先安装 @deepseek-ai/dsh。`);
+  process.exit(1);
+}
+console.log(`[web] dsh: ${DSH} (${version})`);
+
 const pids = runningPids();
 if (pids.length > 0) {
   console.log(`[web] 停掉在跑的 dsh web(pid ${pids.join(' ')}）。`);
@@ -65,5 +78,5 @@ if (pids.length > 0) {
  * 决定(有时要在已经登录的浏览器里刷新,而不是新开一个)。
  * 用 inherit 让 dsh 自己的启动输出(含 token URL)原样透出来。
  */
-const child = spawn('dsh', ['web', '--no-open'], { stdio: 'inherit' });
+const child = spawn(DSH, ['web', '--no-open'], { stdio: 'inherit' });
 child.on('exit', (code) => { process.exit(code ?? 0); });
