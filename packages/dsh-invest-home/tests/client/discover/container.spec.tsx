@@ -184,12 +184,14 @@ function propsOf(
   data: InvestDataApi,
   config: HomeLayoutSnapshot | undefined,
   components: ReadonlyMap<string, ComponentType<HomeCardProps>>,
+  detailIds?: ReadonlySet<string>,
 ): DiscoverContainerProps {
   return {
     active: true,
     data,
     config,
     components,
+    ...(detailIds === undefined ? {} : { detailIds }),
     locale: 'zh',
     openCardDetail: vi.fn(() => true),
     openInstrument: vi.fn(() => true),
@@ -379,7 +381,34 @@ describe('DiscoverContainer:卡片状态', () => {
 });
 
 describe('DiscoverContainer:打开动作', () => {
-  it('opens instrument/detail/page targets and forwards the openers to card bodies', async () => {
+  it('does not make a detail-target title a button when no detail component exists', () => {
+    const data = makeData();
+    mounted = mount(createElement(DiscoverContainer, propsOf(
+      data.api,
+      snapshotOf({ available: new Set(['eastmoney:hot-sectors']) }),
+      componentsOf(['eastmoney:hot-sectors'], StateBody),
+    )));
+
+    // `target.kind === 'detail'` 只是声明;详情组件没注册时标题退回 <h3>,点击不装死。
+    expect(buttonNamed(mounted, '热门板块')).toBeUndefined();
+    expect(mounted.query(
+      '.dsh-invest-home-masonry-item[data-card-id="eastmoney:hot-sectors"] h3.dsh-invest-home-card-title',
+    )?.textContent).toBe('热门板块');
+  });
+
+  it('makes a detail-target title a button once its detail component is registered', () => {
+    const data = makeData();
+    mounted = mount(createElement(DiscoverContainer, propsOf(
+      data.api,
+      snapshotOf({ available: new Set(['eastmoney:hot-sectors']) }),
+      componentsOf(['eastmoney:hot-sectors'], StateBody),
+      new Set(['eastmoney:hot-sectors']),
+    )));
+
+    expect(buttonNamed(mounted, '热门板块')).toBeDefined();
+  });
+
+  it('tries openCardDetail first, then falls back to instrument/page targets', async () => {
     const seen: HomeCardProps[] = [];
     function RecordingBody(props: HomeCardProps): ReactElement {
       seen.push(props);
@@ -399,11 +428,17 @@ describe('DiscoverContainer:打开动作', () => {
     const data = makeData();
     const openInstrument = vi.fn(() => true);
     const openPage = vi.fn(() => true);
-    const openCardDetail = vi.fn(() => true);
+    // 详情栈说「这次没有详情可开」:容器必须回退到卡片的 target。
+    const openCardDetail = vi.fn(() => false);
     const onCustomize = vi.fn();
     const available = [...REGISTERED, 'eastmoney:data-center'];
     mounted = mount(createElement(DiscoverContainer, {
-      ...propsOf(data.api, snapshotOf({ available: new Set(available) }), componentsOf(available, RecordingBody)),
+      ...propsOf(
+        data.api,
+        snapshotOf({ available: new Set(available) }),
+        componentsOf(available, RecordingBody),
+        new Set(['eastmoney:hot-sectors']),
+      ),
       openInstrument,
       openPage,
       openCardDetail,
@@ -411,12 +446,14 @@ describe('DiscoverContainer:打开动作', () => {
     }));
 
     await flush(() => { buttonNamed(mounted!, '热门股票')?.click(); });
+    expect(openCardDetail).toHaveBeenCalledWith('eastmoney:hot-stocks');
     expect(openInstrument).toHaveBeenCalledWith('eastmoney:600519', undefined);
 
     await flush(() => { buttonNamed(mounted!, '热门板块')?.click(); });
     expect(openCardDetail).toHaveBeenCalledWith('eastmoney:hot-sectors');
 
     await flush(() => { buttonNamed(mounted!, '涨停聚焦')?.click(); });
+    expect(openCardDetail).toHaveBeenCalledWith('eastmoney:limit-up');
     expect(openPage).toHaveBeenCalledWith('limit-up');
 
     const hot = mounted.query('[data-card-id="eastmoney:hot-stocks"]');

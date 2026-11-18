@@ -74,16 +74,29 @@ export interface DetailStackProps {
   openPage(pageId: string): void;
 }
 
+/**
+ * 是否英文界面。
+ *
+ * 与 `CardFrame` 的标题规则**逐字一致**(只认 `en`):标题是卡片外框画的,详情标题
+ * 若用 `startsWith('en')`,在 `en-US` 这类区域标签下就会出现「英文详情标题 + 中文
+ * 卡片标题」的撕裂。字典与标题共用这一个判断,不各自发明一套。
+ * @param locale - 宿主语言。
+ * @returns 英文时为 true。
+ */
+function isEnglish(locale: string | undefined): boolean {
+  return locale === 'en';
+}
+
 /** 按语言取字典;缺语言时按中文(与卡片外框的缺省一致)。 */
 function dictionaryFor(locale: string | undefined): Readonly<Record<DictKey, string>> {
-  return locale !== undefined && locale.toLowerCase().startsWith('en') ? DICT_EN : DICT_ZH;
+  return isEnglish(locale) ? DICT_EN : DICT_ZH;
 }
 
 /** 卡片标题:按语言取双语名,缺语言时用中文名/ id。 */
 function titleOf(card: HomeCardView, locale: string | undefined): string {
   const zh = card.name?.zh ?? card.id;
   const en = card.name?.en ?? zh;
-  return locale !== undefined && locale.toLowerCase().startsWith('en') ? en : zh;
+  return isEnglish(locale) ? en : zh;
 }
 
 /**

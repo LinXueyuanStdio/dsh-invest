@@ -55,10 +55,18 @@ export interface DiscoverContainerProps {
   readonly config?: HomeLayoutSnapshot;
   /** 单卡组件账本,按卡 id 取;缺席时全部按「组件未加载」画。 */
   readonly components?: ReadonlyMap<string, ComponentType<HomeCardProps>>;
+  /**
+   * 当前注册了详情组件的卡 id。
+   *
+   * `target.kind === 'detail'` 只声明「我想进详情」,不保证详情组件真的在;没有这条
+   * 集合时无法把「声明了 target 但没人实现详情」的标题画成不可点,所以由外壳把
+   * `HOME_CARD_DETAILS_SLOT` 的 id 传进来。缺席按空集(一律不可点)。
+   */
+  readonly detailIds?: ReadonlySet<string>;
   readonly locale?: string;
   readonly sessionId?: string;
   readonly workspace?: string;
-  /** 卡片详情栈(Task 18);当前返回 false 时也只是不跳转。 */
+  /** 打开卡片详情;没有详情/target 时返回 false,容器据此回退到 target。 */
   openCardDetail(cardId: string): boolean;
   /** 打开标的详情。 */
   openInstrument(instrumentId: string, template?: string): boolean;
@@ -83,6 +91,8 @@ interface CardSlotProps {
   readonly workspace?: string;
   /** 这张卡正在被拖动(样式与可断言状态用)。 */
   readonly dragging?: boolean;
+  /** 当前注册了详情组件的卡 id(决定 `target.kind === 'detail'` 的标题是否可点)。 */
+  readonly detailIds?: ReadonlySet<string>;
   readonly t: (key: DictKey) => string;
   onDragStart?(event: ReactPointerEvent<HTMLElement>): void;
   onHandleActivate?(): void;
@@ -159,7 +169,7 @@ function dictionaryFor(locale: string | undefined): Readonly<Record<DictKey, str
  */
 function CardSlot(props: CardSlotProps): ReactElement {
   const {
-    view, active, data, component, locale, sessionId, workspace, t, dragging,
+    view, active, data, component, locale, sessionId, workspace, t, dragging, detailIds,
     onDragStart, onHandleActivate,
     openCardDetail, openInstrument, openPage,
   } = props;
@@ -177,19 +187,23 @@ function CardSlot(props: CardSlotProps): ReactElement {
   const rowSpan = useMasonrySpan(slotRef, true);
 
   const target = view.target;
-  const openable = view.available && component !== undefined && target !== undefined;
+  const hasDetail = detailIds?.has(view.id) === true;
+  /*
+   * 可点 = 标题有人接。详情组件优先;instrument/page 的 target 自己就能打开;
+   * `kind === 'detail'` 只是声明,详情组件没注册时标题退回 `<h3>`(点击不装死)。
+   */
+  const openable = view.available && component !== undefined
+    && (hasDetail || (target !== undefined && target.kind !== 'detail'));
 
   const open = (): void => {
+    // 先问详情栈:详情组件优先于 target(设计 §10.1 的打开顺序)。返回 false 才回退。
+    if (openCardDetail(view.id)) return;
     if (target === undefined) return;
     if (target.kind === 'instrument') {
       openInstrument(target.instrumentId, target.template);
       return;
     }
-    if (target.kind === 'page') {
-      openPage(target.pageId);
-      return;
-    }
-    openCardDetail(view.id);
+    if (target.kind === 'page') openPage(target.pageId);
   };
 
   let body: ReactElement;
@@ -341,6 +355,7 @@ export function DiscoverContainer(props: DiscoverContainerProps): ReactElement {
       ...(locale === undefined ? {} : { locale }),
       ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
       ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
+      ...(props.detailIds === undefined ? {} : { detailIds: props.detailIds }),
       dragging: drag.draggingId === view.id,
       ...(saveLayout === undefined
         ? {}
