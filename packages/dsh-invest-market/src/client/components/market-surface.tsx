@@ -55,6 +55,8 @@ export interface MarketSurfaceProps {
   readonly data: InvestDataApi;
   /** 语言面；晚到时页面自己重渲染。 */
   readonly localeSource: LocaleSource;
+  /** 整页都没有数据时的「让引导看看数据源」。 */
+  readonly onRestartGuide?: () => void;
 }
 
 /** 固定七个全球资产的展示顺序。 */
@@ -541,6 +543,7 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
   const updatedAt = latestAsOf(states as readonly DatasetState<unknown>[]);
   const stale = anyStale(states as readonly DatasetState<unknown>[]);
   const status = indices.status === 'ready' ? indices.value.marketStatus : undefined;
+  const allEmpty = states.every((one) => one.status === 'empty');
 
   return (
     <main className="dsh-invest-market-root" aria-label={t('page.title')} data-testid="market-root">
@@ -568,6 +571,18 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
           </button>
         </div>
       </header>
+
+      {allEmpty ? (
+        <div className="dsh-invest-market-empty-card" role="status">
+          <strong>{t('emptyCard.title')}</strong>
+          <p>{t('emptyCard.body')}</p>
+          {props.onRestartGuide === undefined ? null : (
+            <button type="button" className="dsh-invest-market-empty-card-action" onClick={props.onRestartGuide}>
+              {t('emptyCard.action')}
+            </button>
+          )}
+        </div>
+      ) : null}
 
       <Section title={t('section.global')}>
         <SectionBody

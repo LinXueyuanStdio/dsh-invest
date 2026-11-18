@@ -1528,6 +1528,13 @@ export const DICT_ZH = {
   'onboarding.receipt.bodyPlain': '画像已存本机；自选和策略可以随时让 agent 继续。',
   'onboarding.receipt.continue': '继续完善',
   'trading.strategies.emptyAction': '让引导带我跑第一个 paper 策略',
+  'onboarding.profile.edit': '编辑画像',
+  'onboarding.profile.save': '保存',
+  'onboarding.profile.cancel': '取消',
+  'onboarding.profile.saved': '画像已保存',
+  'onboarding.profile.saveError': '画像没保存成功，稍后再试。',
+  'onboarding.profile.pickMarkets': '关心的市场',
+  'onboarding.profile.pickGoal': '现在最想做什么',
 } satisfies Record<string, string>;
 
 /** 字典的 key 联合。 */

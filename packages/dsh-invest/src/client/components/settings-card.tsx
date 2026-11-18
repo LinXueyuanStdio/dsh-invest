@@ -25,7 +25,13 @@ import { useInvestSettings, type InvestSettingsStore } from '../settings.ts';
 import { useInvestKit } from '../viewkit.ts';
 import { currentInvestService } from '../invest/current.ts';
 import { createOnboardingApi } from '../onboarding-api.ts';
-import type { InvestmentProfile } from '../../shared/onboarding.ts';
+import {
+  ONBOARDING_GOALS,
+  ONBOARDING_MARKETS,
+  type InvestmentProfile,
+  type OnboardingGoal,
+  type OnboardingMarket,
+} from '../../shared/onboarding.ts';
 
 /** 一行枚举偏好的入参:值是字符串字面量联合。 */
 interface PrefChoiceProps<Value extends string> {
@@ -146,6 +152,10 @@ type ProfileState =
 function ProfileCard({ t }: { readonly t: (key: string) => string }): ReactElement {
   const [state, setState] = useState<ProfileState>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
+  const [editing, setEditing] = useState<{ markets: OnboardingMarket[]; goal: OnboardingGoal } | undefined>(undefined);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | undefined>(undefined);
+  const [saved, setSaved] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -196,12 +206,84 @@ function ProfileCard({ t }: { readonly t: (key: string) => string }): ReactEleme
     ...(profile.horizon === undefined ? [] : [{ label: t('onboarding.profile.horizon'), value: t(`onboarding.horizon.${profile.horizon}`) }]),
     ...(profile.risk === undefined ? [] : [{ label: t('onboarding.profile.risk'), value: t(`onboarding.risk.${profile.risk}`) }]),
   ];
+  if (editing !== undefined) {
+    const toggle = (market: OnboardingMarket): void => {
+      setEditing({
+        ...editing,
+        markets: editing.markets.includes(market)
+          ? editing.markets.filter((one) => one !== market)
+          : [...editing.markets, market],
+      });
+    };
+    const save = (): void => {
+      setSaving(true);
+      setSaveError(undefined);
+      void createOnboardingApi().writeProfile({
+        ...profile,
+        markets: editing.markets,
+        goal: editing.goal,
+        updatedAt: new Date().toISOString(),
+      }).then((next) => {
+        setSaving(false);
+        setEditing(undefined);
+        setSaved(true);
+        setState({ kind: 'ready', profile: next });
+      }).catch(() => {
+        setSaving(false);
+        setSaveError(t('onboarding.profile.saveError'));
+      });
+    };
+    return createElement('div', { className: 'dsh-invest-settings-group' },
+      createElement('span', { className: 'dsh-invest-settings-group-label' }, t('onboarding.profile.group')),
+      createElement('span', { className: 'dsh-invest-settings-hint' }, t('onboarding.profile.pickMarkets')),
+      createElement('div', { className: 'dsh-invest-profile-editor' },
+        ...ONBOARDING_MARKETS.map((market) => createElement('button', {
+          key: market,
+          type: 'button',
+          className: 'dsh-invest-profile-chip',
+          'aria-pressed': editing.markets.includes(market),
+          onClick: () => { toggle(market); },
+        }, t(`onboarding.market.${market}`)))),
+      createElement('span', { className: 'dsh-invest-settings-hint' }, t('onboarding.profile.pickGoal')),
+      createElement('div', { className: 'dsh-invest-profile-editor' },
+        ...ONBOARDING_GOALS.map((goal) => createElement('button', {
+          key: goal,
+          type: 'button',
+          className: 'dsh-invest-profile-chip',
+          'aria-pressed': editing.goal === goal,
+          onClick: () => { setEditing({ ...editing, goal }); },
+        }, t(`onboarding.goal.${goal}`)))),
+      saveError === undefined ? null : createElement('p', { className: 'dsh-invest-settings-note', role: 'alert' }, saveError),
+      createElement('div', { className: 'dsh-invest-profile-actions' },
+        createElement(Button, {
+          type: 'button',
+          variant: 'outline',
+          size: 'sm',
+          disabled: saving || editing.markets.length === 0,
+          onClick: save,
+        }, t('onboarding.profile.save')),
+        createElement(Button, {
+          type: 'button',
+          variant: 'outline',
+          size: 'sm',
+          disabled: saving,
+          onClick: () => { setEditing(undefined); setSaveError(undefined); },
+        }, t('onboarding.profile.cancel'))));
+  }
+
   return createElement('div', { className: 'dsh-invest-settings-group' },
     createElement('span', { className: 'dsh-invest-settings-group-label' }, t('onboarding.profile.group')),
     ...rows.map((row) => createElement('div', { className: 'dsh-invest-profile-row', key: row.label },
       createElement('span', null, row.label),
       createElement('span', null, row.value))),
+    saved ? createElement('p', { className: 'dsh-invest-settings-hint', role: 'status' }, t('onboarding.profile.saved')) : null,
     createElement('div', { className: 'dsh-invest-profile-actions' },
+      createElement(Button, {
+        type: 'button',
+        variant: 'outline',
+        size: 'sm',
+        onClick: () => { setEditing({ markets: [...profile.markets], goal: profile.goal ?? 'watch' }); setSaved(false); },
+      }, t('onboarding.profile.edit')),
       createElement(Button, {
         type: 'button',
         variant: 'outline',

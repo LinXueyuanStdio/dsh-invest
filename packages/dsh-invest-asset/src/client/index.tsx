@@ -251,6 +251,7 @@ export function apply(ctx: ClientCtx): void {
         if (invest?.instrumentDetail === undefined) return;
         void invest.instrumentDetail.open({ instrumentId });
       },
+      onRestartGuide: () => { investHolder.getSnapshot()?.onboarding.request(); },
     });
   }
 

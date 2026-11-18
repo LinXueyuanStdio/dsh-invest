@@ -99,4 +99,5 @@ export const DICT_EN = {
   'settings.sliceStrategy': 'Strategies',
   'settings.showReconciliation': 'Show reconciliation drift',
   'settings.showReconciliationHint': 'Warn when venue quantities disagree with local fills.',
+  'asset.emptyAction': 'Let the guide set up a paper account',
 } satisfies Record<DictKey, string>;
