@@ -10,10 +10,12 @@
 import type {
   DetailErrorCode,
   DetailResponse,
+  DetailSection,
   DepthSnapshot,
   NewsFeed,
   ProfileDocument,
 } from '../shared/detail.ts';
+import { isFeedSection } from '../shared/detail.ts';
 import { withSessionHeader } from './session.ts';
 
 /** 一次详情读取的客户端参数。 */
@@ -29,6 +31,8 @@ export interface DetailClientQuery {
 /** 客户端 API。 */
 export interface DetailApi {
   news(query: DetailClientQuery): Promise<DetailResponse<NewsFeed>>;
+  /** 公告/披露；与 `news` 同形状，但走独立 section（provider 回退链也独立）。 */
+  announcements(query: DetailClientQuery): Promise<DetailResponse<NewsFeed>>;
   profile(query: DetailClientQuery): Promise<DetailResponse<ProfileDocument>>;
   depth(query: DetailClientQuery): Promise<DetailResponse<DepthSnapshot>>;
 }
@@ -101,10 +105,10 @@ export function createDetailApi(options: DetailApiOptions = {}): DetailApi {
     ?? ((input, init) => globalThis.fetch(input, init) as unknown as ReturnType<DetailFetchLike>);
   const timeoutMs = options.timeoutMs ?? 15_000;
 
-  async function read<T>(section: 'news' | 'profile' | 'depth', query: DetailClientQuery): Promise<DetailResponse<T>> {
+  async function read<T>(section: DetailSection, query: DetailClientQuery): Promise<DetailResponse<T>> {
     const params = new URLSearchParams({ locale: query.locale });
-    if (section === 'news' && query.limit !== undefined) params.set('limit', String(query.limit));
-    if (section === 'news' && query.cursor !== undefined) params.set('cursor', query.cursor);
+    if (isFeedSection(section) && query.limit !== undefined) params.set('limit', String(query.limit));
+    if (isFeedSection(section) && query.cursor !== undefined) params.set('cursor', query.cursor);
     const url = `/dsh-invest/detail/${encodeURIComponent(query.venue)}/${encodeURIComponent(query.ticker)}/${section}?${params.toString()}`;
     const timed = withTimeout(query.signal, timeoutMs);
     try {
@@ -143,6 +147,7 @@ export function createDetailApi(options: DetailApiOptions = {}): DetailApi {
 
   return {
     news: (query) => read<NewsFeed>('news', query),
+    announcements: (query) => read<NewsFeed>('announcements', query),
     profile: (query) => read<ProfileDocument>('profile', query),
     depth: (query) => read<DepthSnapshot>('depth', query),
   };

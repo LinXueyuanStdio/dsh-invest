@@ -1,5 +1,5 @@
 /**
- * 核心三个 tab：盘口 / 资讯 / 简况。
+ * 核心四个 tab：盘口 / 资讯 / 公告 / 简况。
  *
  * 它们也走插槽注册表（`core: true`），所以模板可以用 `defaults.tabs` 决定是否
  * 包含、插件可以用 tab filter 隐藏。内容渲染复用 `DetailSectionBody`，与
@@ -45,6 +45,13 @@ export function registerCoreTabs(
     title: () => translate('detail.tab.news'),
     order: 20,
     render: (ctx) => CoreTab(ctx, 'news'),
+  });
+  register({
+    id: 'core:announcements',
+    core: true,
+    title: () => translate('detail.tab.announcements'),
+    order: 25,
+    render: (ctx) => CoreTab(ctx, 'announcements'),
   });
   register({
     id: 'core:profile',

@@ -126,7 +126,7 @@ describe('registerBuiltinTemplates', () => {
     expect(templates.list().map((one) => one.id)).toEqual([
       'stock', 'etf', 'index', 'crypto-spot', 'crypto-perp', 'default', 'dock',
     ]);
-    expect(slotRegistry.snapshot().tabs.map((one) => one.id)).toEqual(['core:depth', 'core:news', 'core:profile']);
+    expect(slotRegistry.snapshot().tabs.map((one) => one.id)).toEqual(['core:depth', 'core:news', 'core:announcements', 'core:profile']);
     expect(slotRegistry.snapshot().headers[0]?.id).toBe('core:header');
     expect(slotRegistry.snapshot().charts[0]?.id).toBe('core:chart');
     await expect(templates.resolve({ instrumentId: 'x:index', assetClass: 'index' }))
@@ -245,10 +245,10 @@ describe('CoreChart', () => {
 });
 
 describe('registerCoreTabs', () => {
-  test('三个核心 tab 用 DetailSectionBody 渲染当前 section', () => {
+  test('四个核心 tab 用 DetailSectionBody 渲染当前 section', () => {
     const collected: Array<{ id: string; render(ctx: DetailContext): ReactNode }> = [];
     registerCoreTabs((tab) => { collected.push(tab); }, (key) => key);
-    expect(collected.map((one) => one.id)).toEqual(['core:depth', 'core:news', 'core:profile']);
+    expect(collected.map((one) => one.id)).toEqual(['core:depth', 'core:news', 'core:announcements', 'core:profile']);
     const depth = collected.find((one) => one.id === 'core:depth');
     const view = mount(createElement('div', null, depth?.render(context({ sections: depthReady }))));
     expect(view.text()).toContain('100.00');

@@ -48,6 +48,7 @@ export function parseDetailSymbol(symbol: string | undefined): { venue: string; 
 export function initialDetailState(): Record<DetailSection, DetailSectionState> {
   return {
     news: { status: 'loading' },
+    announcements: { status: 'loading' },
     profile: { status: 'loading' },
     depth: { status: 'loading' },
   };

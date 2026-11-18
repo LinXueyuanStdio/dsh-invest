@@ -242,10 +242,12 @@ export interface DetailFacet {
   /** 纯函数；抛错按 false。 */
   accepts(ref: DetailTarget): boolean;
   news?(q: DetailQuery, ports: DetailPorts): Promise<DetailResult<NewsFeed>>;
+  /** 公告/披露。形状与 `news` 相同，但走独立 section。 */
+  announcements?(q: DetailQuery, ports: DetailPorts): Promise<DetailResult<NewsFeed>>;
   profile?(q: DetailQuery, ports: DetailPorts): Promise<DetailResult<ProfileDocument>>;
   depth?(q: DetailQuery, ports: DetailPorts): Promise<DetailResult<DepthSnapshot>>;
   live?(
-    section: 'news' | 'profile' | 'depth',
+    section: 'news' | 'announcements' | 'profile' | 'depth',
     q: DetailQuery,
     ports: DetailLivePorts,
     onResult: (result: DetailResult<unknown>) => void,

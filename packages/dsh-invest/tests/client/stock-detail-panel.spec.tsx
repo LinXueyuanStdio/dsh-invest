@@ -55,7 +55,7 @@ function renderPanel(props: {
 }
 
 describe('StockDetailPanel shell', () => {
-  test('三个 tab、默认资讯、testid 与标的解析', async () => {
+  test('四个 tab、默认资讯、testid 与标的解析', async () => {
     const { view, headerSlot } = renderPanel({});
     await flush(async () => {});
     const root = view.query('[data-testid="stock-detail-panel"]');
@@ -63,7 +63,7 @@ describe('StockDetailPanel shell', () => {
     expect(root?.getAttribute('data-venue')).toBe('tencent');
     expect(root?.getAttribute('data-ticker')).toBe('600519');
     expect(root?.getAttribute('data-tab')).toBe('news');
-    expect([...headerSlot.querySelectorAll('[role="tab"]')].map((one) => one.textContent)).toEqual(['资讯', '简况', '盘口']);
+    expect([...headerSlot.querySelectorAll('[role="tab"]')].map((one) => one.textContent)).toEqual(['资讯', '公告', '简况', '盘口']);
     expect(view.query('[data-testid="stock-detail-info"]')?.getAttribute('title')).toContain('来源: —');
     expect(view.query('[data-testid="stock-detail-loading"]')).not.toBeNull();
     view.unmount();
@@ -123,7 +123,8 @@ describe('StockDetailPanel shell', () => {
     await flush(async () => {
       list.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     });
-    expect(view.query('[data-testid="stock-detail-panel"]')?.getAttribute('data-tab')).toBe('profile');
+    // 四个 tab：资讯 → 公告 → 简况 → 盘口。
+    expect(view.query('[data-testid="stock-detail-panel"]')?.getAttribute('data-tab')).toBe('announcements');
     view.unmount();
     document.body.replaceChildren();
   });

@@ -1,8 +1,13 @@
 /**
  * 「标的详情」的数据契约（双半共享的纯类型）。
  *
- * 面板只认识三类 section：`news` / `profile` / `depth`；具体某个市场怎么取数、
- * 怎么解析，全部由 provider 决定。核心只负责选择、缓存、单飞与错误归一。
+ * 面板认识四类 section：`news` / `announcements` / `profile` / `depth`；具体某个
+ * 市场怎么取数、怎么解析，全部由 provider 决定。核心只负责选择、缓存、单飞与
+ * 错误归一。
+ *
+ * `announcements` 与 `news` **必须分开**：同一 section 的多个 provider 是
+ * **回退链**而不是合并（`host/detail/service.ts` 取第一个成功的），所以公告
+ * 塞进 `news` 只有两种结果 —— 要么挤掉个股新闻，要么永远轮不到。
  *
  * 这里**不 import host**：`DetailFetchJson` 是宿主 `FetchJson` 的结构重述，
  * 这样 `src/shared/**` 仍然可以被打进浏览器半。
@@ -12,8 +17,16 @@
 
 import type { LocalizedText } from './locale.ts';
 
-/** 面板的三个 tab。 */
-export const DETAIL_SECTIONS = ['news', 'profile', 'depth'] as const;
+/** 面板的四个 tab。 */
+export const DETAIL_SECTIONS = ['news', 'announcements', 'profile', 'depth'] as const;
+
+/** 用「一页条目」形状（`NewsFeed`）的 section：两者只差语义与 provider。 */
+export const FEED_SECTIONS = ['news', 'announcements'] as const;
+
+/** 是否是条目流 section。 */
+export function isFeedSection(section: DetailSection): section is (typeof FEED_SECTIONS)[number] {
+  return (FEED_SECTIONS as readonly string[]).includes(section);
+}
 
 /** 一个 section。 */
 export type DetailSection = (typeof DETAIL_SECTIONS)[number];
@@ -264,6 +277,8 @@ export interface DetailProvider {
   /** 这个源认不认这只标的。核心会 try/catch，抛错按 false。 */
   accepts(query: { readonly venue: string; readonly ticker: string }): boolean;
   news?(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<NewsFeed>>;
+  /** 公告/披露。形状与 `news` 相同，但**不共用回退链**（见文件头）。 */
+  announcements?(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<NewsFeed>>;
   profile?(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<ProfileDocument>>;
   depth?(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<DepthSnapshot>>;
   /**

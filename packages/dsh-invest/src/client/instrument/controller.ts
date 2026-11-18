@@ -59,6 +59,7 @@ const DEFAULT_TAB = 'core:depth';
 const TTL: Readonly<Record<DetailSection, number>> = {
   depth: 2_000,
   news: 60_000,
+  announcements: 300_000,
   profile: 600_000,
 };
 
@@ -66,7 +67,9 @@ const TTL: Readonly<Record<DetailSection, number>> = {
 function sectionOfTab(tabId: string): DetailSection | undefined {
   if (!tabId.startsWith(CORE_TAB_PREFIX)) return undefined;
   const section = tabId.slice(CORE_TAB_PREFIX.length);
-  return section === 'depth' || section === 'news' || section === 'profile' ? section : undefined;
+  return section === 'depth' || section === 'news' || section === 'announcements' || section === 'profile'
+    ? section
+    : undefined;
 }
 
 function normalizeTarget(target: InstrumentDetailTarget): InstrumentDetailTarget {
@@ -233,9 +236,11 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
     try {
       const response = section === 'news'
         ? await deps.api.news({ ...query, limit: 20 })
-        : section === 'profile'
-          ? await deps.api.profile(query)
-          : await deps.api.depth(query);
+        : section === 'announcements'
+          ? await deps.api.announcements({ ...query, limit: 20 })
+          : section === 'profile'
+            ? await deps.api.profile(query)
+            : await deps.api.depth(query);
       if (controller.signal.aborted || disposed || generationAtStart !== generation) return;
       if (response.ok === true) applySuccess(section, response);
       else applyFailure(section, response.code, response.message, response.retryable);

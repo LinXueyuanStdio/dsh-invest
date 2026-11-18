@@ -7,6 +7,14 @@
 
 ### Added
 
+- **详情新增 `announcements` section（公告）**：`DETAIL_SECTIONS` 从三个变四个
+  （`news` / `announcements` / `profile` / `depth`），`DetailProvider.announcements?`
+  与 `DetailFacet.announcements?` 与 `news` 同形状（`NewsFeed`），但**各自一条
+  provider 回退链**。理由：同一 section 的多个 provider 是回退而不是合并（取第一个
+  成功的），把公告塞进 `news` 只会挤掉个股新闻。
+  - 面板：个股模板多一个「公告」tab（`core:announcements`），加密/指数/ETF 模板不变；
+  - 缓存 TTL 5 分钟、轮询 5 分钟；`detail.read` 的 `section` 枚举与路由放宽到四个。
+
 - **标的详情基建**：详情从页面组件升级成「常驻实例 + 模板 + 插槽 + 工厂」。
   - 5 个内置模板（股票/ETF/指数/加密现货/加密永续）+ `default`/`dock`，8 类插槽，
     模板判定链与 tab 持久化；

@@ -31,6 +31,8 @@ import type {
 const TTL_MS: Readonly<Record<DetailSection, number>> = {
   depth: 2_000,
   news: 60_000,
+  // 公告一天只有几批，比新闻冷得多。
+  announcements: 300_000,
   profile: 600_000,
 };
 
@@ -82,6 +84,7 @@ interface CacheEntry {
 /** section 的中文/英文名。 */
 const SECTION_TEXT: Readonly<Record<DetailSection, { zh: string; en: string }>> = {
   news: { zh: '资讯', en: 'news' },
+  announcements: { zh: '公告', en: 'announcements' },
   profile: { zh: '简况', en: 'profile' },
   depth: { zh: '盘口', en: 'depth' },
 };

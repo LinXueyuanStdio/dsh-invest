@@ -22,6 +22,14 @@ import { registerCoreTabs } from './tabs.tsx';
 
 const ALL_TABS = ['core:depth', 'core:news', 'core:profile'] as const;
 
+/**
+ * 个股模板的 tab：多一个「公告」。
+ *
+ * 公告目前只有巨潮（沪深京个股），所以它**不能进 ALL_TABS** —— 加密/指数/ETF
+ * 模板拿到它会永远是一个空 tab。
+ */
+const EQUITY_TABS = ['core:depth', 'core:news', 'core:announcements', 'core:profile'] as const;
+
 function StandardTemplate(props: InstrumentDetailTemplateProps): ReactNode {
   return createElement(StandardLayout, props);
 }
@@ -69,6 +77,7 @@ export function registerBuiltinTemplates(options: BuiltinRegistrationOptions): (
   disposers.push(templates.register(template('stock', {
     order: 10,
     match: { priority: 10, assetClasses: ['equity'] },
+    defaults: { tabs: [...EQUITY_TABS], chart: { timeframe: 'D' } },
   })));
   disposers.push(templates.register(template('etf', {
     order: 20,
