@@ -988,9 +988,11 @@ describe('apply 的接线', () => {
     const registered: Array<Record<string, unknown>> = [];
     const { ctx } = makeCtx({ skills: { register(skill: Record<string, unknown>) { registered.push(skill); return () => { /* 撤销 */ }; } } });
     apply(ctx);
-    expect(registered).toHaveLength(1);
+    expect(registered).toHaveLength(2);
     expect(registered[0]).toMatchObject({ name: 'dsh-invest-trading' });
+    expect(registered[1]).toMatchObject({ name: 'dsh-invest-onboarding' });
     expect(String(registered[0]?.['content'])).toContain('invest_action');
+    expect(String(registered[1]?.['content'])).toContain('profile.set');
   });
 
   test('ctx.inject 不可用时 apply 不抛错(只是没有 HTTP 接缝)', () => {

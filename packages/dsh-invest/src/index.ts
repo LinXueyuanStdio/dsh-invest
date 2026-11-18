@@ -108,7 +108,7 @@ import { CLOUD_CAPABILITIES, CLOUD_UNAVAILABLE, type CloudProvider } from './hos
 import { BUILTIN_PROVIDERS } from './shared/settings.ts';
 import { registerSettingsActions } from './host/actions/settings.ts';
 import { registerChartDocumentActions } from './host/charts/actions.ts';
-import { registerInvestSkill } from './host/skill.ts';
+import { registerInvestSkills } from './host/skill.ts';
 import { registerOnboardingActions } from './host/onboarding/actions.ts';
 import { createOnboardingStore } from './host/onboarding/store.ts';
 import { dshHome } from './host/paths.ts';
@@ -2714,7 +2714,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const skillInjection = ctx.inject(['skills'], (injected) => {
       const service = injected.get('skills');
       skillsAvailable = typeof (service as { register?: unknown } | undefined)?.register === 'function';
-      return registerInvestSkill(service, log);
+      return registerInvestSkills(service, log);
     });
     if (typeof skillInjection === 'object' && skillInjection !== null && typeof skillInjection.dispose === 'function') {
       disposers.push(() => skillInjection.dispose?.());
