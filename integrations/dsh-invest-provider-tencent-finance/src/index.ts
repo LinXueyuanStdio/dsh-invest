@@ -1,9 +1,10 @@
 /**
  * 宿主半入口:把腾讯 A 股 / 指数行情注册进核心的微内核。
  *
- * 两个面:
- *  · `ctx.invest`    —— 公开 K 线 venue(图表 / 自选 / 标的目录)
+ * 三个面:
+ *  · `ctx.invest.provideVenues` —— 公开 K 线 venue(图表 / 自选 / 标的目录)
  *  · `lake 切面` —— 日线历史采集驱动
+ *  · `ctx.invest.provideDatasets` —— 行情侧栏的指数快照与两市成交额
  *
  * 本模块**不** value-import 核心,也不被核心 import —— 两侧只共享类型契约。
  * 核心不认识腾讯;缺了这个包,图表里就没有 `TENCENT`,湖里也没有
@@ -13,6 +14,7 @@
  */
 
 import type { InvestHostCtx } from 'dsh-invest';
+import { tencentDatasets } from './host/datasets.ts';
 import { tencentManifests } from './shared/manifest.ts';
 
 /**
@@ -54,4 +56,10 @@ export function apply(ctx: InvestHostCtx): void {
   // 行情源：一份 manifest（catalog + history），注册随 provider fiber 撤销。
   registerVenueEffect(ctx, 'tencent:venues', () => ctx.invest.provideVenues(tencentManifests()));
 
+  // 横截面数据与 venue 是两套身份（没有标的/周期轴），分两次注册；
+  // 老宿主没有这个面时跳过，不影响 K 线。
+  const provideDatasets = ctx.invest.provideDatasets;
+  if (typeof provideDatasets === 'function') {
+    registerVenueEffect(ctx, 'tencent:datasets', () => provideDatasets.call(ctx.invest, tencentDatasets()));
+  }
 }

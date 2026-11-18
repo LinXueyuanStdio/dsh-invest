@@ -75,7 +75,10 @@
 | 16 | [存储证据与决策](16-storage-evidence.md) | **只记证据、不写结论**的四份调研汇总（nautilus / dsh-git / better-sidebar / stock-research-system）：容器与作用域、失败通道、密钥纪律、版本与迁移的逐条行号证据；裁决已写回 [15 §8](15-cache-and-architecture.md) |
 | 18 | [领域关系](18-domain-relations.md) | **策略 / 运行 / 账户 / 投资组合 / 数据源 / provider / engine 的关系**：四个平面、基数、五条不变量；**组合是账本切片的函数，不是实体**（含对账残差与敞口）；迁移对照与明确不做 |
 | 17 | [全市场数据供应：插件化与候选源](17-data-source-plugins.md) | **数据源全部插件化**（一个源一个包）+ **候选包清单**（2026-10 逐包核实：版本 / 许可 / 下载量 / ★ **transport 可注入**，并标"代码 / README 声称 / 未查"三档核实等级）+ **三道闸**（transport 可注入 / 依赖重量 / 许可与 ToS）+ ★ **允许插件声明需要 API_KEY 的数据源**：落点是 config 的 `role('credential-ref')` **引用名字段** + 宿主**已有的凭据缝**（`@deepseek-ai/dsh-credentials` / `-local`：`resolve` 拿值 / `describe` 永不返回值 / `<owner>/<id>` 记录，含两条必须照抄的诚实条款）+ **值与出站的关系**（核心**不可能**统一注入鉴权：POST / HMAC 签名 / socket 三类反例 ⇒ 推荐"调用点解析" + 三条先例约束）+ 现状六条缺口与接入顺序 |
+| 21 | [预测市场数据源怎么接入](21-prediction-venues.md) | **预测市场 = `prediction` 家族 + `prediction` 资产类别**,沿用 `catalog`/`history`/`snapshot`/`detail` 四个切面;outcome 身份与概率语义、catalog 的 top-N、fidelity 必须细于周期、结算只做展示数据;★ **聚合器命名空间**:ccxt 注册的 venue 一律 `ccxt.<exchange>`,venue id 是公共身份、上游 id 只在 provider 内部 |
 | 20 | [日志与遥测](20-observability.md) | **复用宿主 `ctx.logger` 与可选 `ctx.otel`**：三层（logger / 结构化事件 / 只读快照）、文件与保留、`ctx.investTelemetry` 窄面、脱敏边界、失败纪律，以及与 `run.log` / `audit.jsonl` 的分工 |
+| 22 | [A 股数据覆盖与 provider 路线图](22-data-coverage-roadmap.md) | **面够用、缺的是填面的人**:13 个 provider 的现状矩阵、六个数据面各自能装什么、15 层覆盖对照、按改动半径分的 A/B/C/D 四档、provider 短名单与负清单、落地三批次；★ **`dataset` 面已落地却零数据 provider**（首页 9 张卡全空） |
+| 23 | [把 dsh-stock-market 迁进 dsh-invest](23-stock-market-migration.md) | 参考插件 4 源 / 57 接口 / 9 工具 / 右侧栏的**落点矩阵**：哪些进 venue、哪些进 `dataset`、哪些进 action、哪些不迁；新建/扩展包清单、核心要补的 8 个缺口（4k 结果截断、dataset 读接缝、GBK/字节上限……）、批次与核实边界 |
 | ★ | [基础设施缺口分析 · 对照 `dsh-context`](../infrastructure-gaps-vs-dsh-context.md) | **逐条结清账**：哪些旧缺口已结清、今天真正开着的是哪几条、每条的决定归属在哪 |
 | ★ | [基础设施缺口分析 · 对照 `DSH-better-sidebar`](../infrastructure-gaps-vs-dsh-better-sidebar.md) | **工具链与工程基础设施**：类型产物、真机挂载车道、发布链策略、命令面、门禁链顺序 |
 | ★ | [新增市场实现指南](../market/README.md) | **市场/venue 的落地手册**：数据层、图表接线、自选、测试、批量子 agent 任务拆分 |

@@ -4,7 +4,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { InvestHostCtx, VenueManifest } from 'dsh-invest';
+import type { DatasetProvider, InvestHostCtx, VenueManifest } from 'dsh-invest';
 import { apply, inject, name } from '../src/index.ts';
 
 afterEach(() => {
@@ -14,6 +14,7 @@ afterEach(() => {
 /** 造一个替身宿主：只有 `ctx.invest` 与 `ctx.effect`（注册面已收敛到 manifest）。 */
 function host() {
   const manifests: VenueManifest[] = [];
+  const datasets: DatasetProvider[] = [];
   const disposers: Array<() => void> = [];
   const ctx = {
     effect(callback: () => (() => void) | void) {
@@ -25,9 +26,13 @@ function host() {
         manifests.push(...batch);
         return () => { manifests.splice(0, manifests.length); };
       },
+      provideDatasets(batch: readonly DatasetProvider[]) {
+        datasets.push(...batch);
+        return () => { datasets.splice(0, datasets.length); };
+      },
     },
   } as unknown as InvestHostCtx;
-  return { ctx, manifests, disposers };
+  return { ctx, manifests, datasets, disposers };
 }
 
 describe('apply', () => {
@@ -38,10 +43,11 @@ describe('apply', () => {
 
   it('注册 tencent 的 manifest（湖与详情都是切面）', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { ctx, manifests, disposers } = host();
+    const { ctx, manifests, datasets, disposers } = host();
     apply(ctx);
 
     expect(manifests).toHaveLength(1);
+    expect(datasets.map((one) => one.id)).toEqual(['tencent:index-quotes', 'tencent:turnover']);
     expect(manifests[0]!.id).toBe('tencent');
     // 客户端的前缀解析只认 /sources 的 id/aliases；`SSE:600519` 这类导入靠这段别名。
     expect(manifests[0]!.aliases).toEqual(['SSE', 'SZSE', 'BSE']);
@@ -50,6 +56,7 @@ describe('apply', () => {
 
     for (const dispose of disposers) dispose();
     expect(manifests).toEqual([]);
+    expect(datasets).toEqual([]);
   });
 
   it('lake 切面造出 tencent/stock 驱动，caps 带交易日历', () => {

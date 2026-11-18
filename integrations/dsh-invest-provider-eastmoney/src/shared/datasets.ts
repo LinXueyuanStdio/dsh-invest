@@ -98,3 +98,134 @@ export interface LimitUpPayload {
  * 参数形状没有单独导出：三个 provider 在 `DatasetProvider.params` 里各写一次
  * （`limit`；涨停池另有 `date`），首个消费方（Task 20 的卡片）只读载荷。
  */
+
+/*
+ * ── 行情侧栏 / 9 工具用的横截面数据 ─────────────────────────────────────────
+ *
+ * 下面这些 id 不在首页 seed 里，但它们和上面三张卡是同一个 `dataset` 面：
+ * 一张表、一个轮询节奏、一个稳定的载荷形状。参考插件的侧栏用 9 个私有 RPC
+ * 资源表达同一批数据（见 docs/architecture/23-stock-market-migration.md）。
+ */
+
+/** 涨跌家数（沪深两市）。 */
+export const BREADTH_DATASET = 'eastmoney:breadth';
+
+/** 个股排行（涨幅/跌幅/净流入/净流出）。 */
+export const MOVERS_DATASET = 'eastmoney:movers';
+
+/** 板块热点（行业/概念）。 */
+export const HOTSPOTS_DATASET = 'eastmoney:hotspots';
+
+/** 主力净流入/净流出（首页 `capital-flow` 卡 + 侧栏资金榜）。 */
+export const CAPITAL_FLOW_DATASET = 'eastmoney:capital-flow';
+
+/** 要闻头条。 */
+export const HEADLINES_DATASET = 'eastmoney:headlines';
+
+/** 7×24 快讯。 */
+export const FLASH_DATASET = 'eastmoney:flash';
+
+/** 涨跌家数。 */
+export interface MarketBreadth {
+  readonly rising: number;
+  readonly falling: number;
+  readonly flat: number;
+}
+
+/** 个股排行/资金榜的一行。 */
+export interface MoverRow {
+  /** 6 位 A 股代码。 */
+  readonly ticker: string;
+  readonly name: string;
+  /** 最新价（元）。 */
+  readonly price: number;
+  /** 涨跌幅（百分数）。 */
+  readonly changePct: number;
+  /** 主力净流入（元）；净流入/净流出榜必有，涨跌幅榜可能没有。 */
+  readonly netInflow?: number;
+}
+
+/** 个股排行的四个榜单。 */
+export const MOVER_SECTIONS = ['gainers', 'losers', 'netInflow', 'netOutflow'] as const;
+
+/** 一个个股榜单。 */
+export type MoverSection = typeof MOVER_SECTIONS[number];
+
+/** `eastmoney:movers` 的载荷。 */
+export interface MoversPayload {
+  readonly gainers: readonly MoverRow[];
+  readonly losers: readonly MoverRow[];
+  readonly netInflow: readonly MoverRow[];
+  readonly netOutflow: readonly MoverRow[];
+  /** 这次没取到的榜单（其余照常返回）。 */
+  readonly unavailable: readonly MoverSection[];
+}
+
+/** 一个板块热点。 */
+export interface HotspotRow {
+  /** 板块代码（`BK0475`）。 */
+  readonly code: string;
+  readonly name: string;
+  readonly changePct: number;
+}
+
+/** 板块热点的两组。 */
+export const HOTSPOT_GROUPS = ['industry', 'concept'] as const;
+
+/** 一组板块热点。 */
+export type HotspotGroup = typeof HOTSPOT_GROUPS[number];
+
+/** `eastmoney:hotspots` 的载荷。 */
+export interface HotspotsPayload {
+  readonly industry: readonly HotspotRow[];
+  readonly concept: readonly HotspotRow[];
+  readonly unavailable: readonly HotspotGroup[];
+}
+
+/** `eastmoney:capital-flow` 的载荷。 */
+export interface CapitalFlowPayload {
+  readonly inflow: readonly MoverRow[];
+  readonly outflow: readonly MoverRow[];
+  readonly unavailable: readonly ('inflow' | 'outflow')[];
+}
+
+/** 一条财经资讯。 */
+export interface NewsItem {
+  readonly id: string;
+  readonly title: string;
+  /** 上游的发布时间原文（`YYYY-MM-DD HH:MM:SS`）。 */
+  readonly time: string;
+  readonly summary: string;
+  /** 只允许 http(s)；没有时为 undefined。 */
+  readonly url?: string;
+}
+
+/** `eastmoney:headlines` / `eastmoney:flash` 的载荷。 */
+export interface NewsPayload {
+  readonly items: readonly NewsItem[];
+}
+
+/** 指数分时（4 个 A 股指数）。 */
+export const TRENDS_DATASET = 'eastmoney:trends';
+
+/** 分时的一个点。 */
+export interface IndexTrendPoint {
+  /** 上游的 `YYYY-MM-DD HH:MM`。 */
+  readonly time: string;
+  readonly price: number;
+  /** 均价（上游 `f58`；不是用成交量额自己算的）。 */
+  readonly averagePrice: number;
+}
+
+/** 一个指数的分时。 */
+export interface IndexTrend {
+  readonly id: string;
+  readonly previousClose: number;
+  readonly points: readonly IndexTrendPoint[];
+}
+
+/** `eastmoney:trends` 的载荷。 */
+export interface TrendsPayload {
+  readonly series: readonly IndexTrend[];
+  readonly unavailable: readonly string[];
+}

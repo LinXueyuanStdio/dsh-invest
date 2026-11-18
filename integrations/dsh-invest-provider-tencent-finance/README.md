@@ -2,13 +2,14 @@
 
 把**腾讯 A 股 / 指数公开行情**注册进核心 `dsh-invest` 的微内核。
 
-装上它，核心就多出三样东西：
+装上它，核心就多出四样东西：
 
 ```text
 图表:  TENCENT:600519       (或 TENCENT:sh600519)
 自选:  tencent:600519
 搜索:  A 股目录（约 5500 只，中文名 + 裸 6 位代码）
 行情湖: tencent / stock / trade / 1d
+侧栏:  tencent:index-quotes / tencent:turnover
 ```
 
 卸掉它，图表里就没有 `TENCENT`，自选里 `tencent:600519` 只会得到一条明确的
@@ -24,6 +25,26 @@
 - 只在「标的详情 → 盘口」可见时轮询，关闭面板即停。
 
 不提供 `news` / `profile`；那两格由东财 provider 提供。
+
+## dataset（行情侧栏）
+
+两个横截面 dataset，走 `ctx.invest.provideDatasets`（不是 venue 切面 —— 它们没有
+标的与周期轴）：
+
+| id | 载荷 | 取数 |
+|---|---|---|
+| `tencent:index-quotes` | `{ marketStatus, quotes: [{ id, ticker, price, previousClose, open, high, low, change, changePct, amount, marketTime }], unavailable }` | `qt.gtimg.cn` 一次取四个指数（上证/深成/创业板/科创综指）；5s |
+| `tencent:turnover` | `{ tradeDate, marketMinute, todayAmount, previousTradeDate, previousAmount, changePct, series: [{ date, amount }], unavailable }` | 当前累计来自快照，上一交易日同期来自 `day/query` 的分钟累计；10s |
+
+- `marketStatus` 是 `preopen | auction | trading | break | closed`，按上海墙钟与
+  「行情日期是不是今天」判；节假日不在这里维护日历，直接折 `closed`。
+- 成交额**只在同一分钟**比较：`day/query` 的 5 天分钟序列里找两个市场共有的、
+  不晚于当前分钟的最近一格；找不到时 `previousAmount/changePct` 是 `null`，
+  `unavailable` 里写 `comparison`，不拿收盘额冒充同期。
+- `series` 是近 5 个交易日的当日总额（按日期升序），`limit` 夹到 1–5。
+- 上游是 GBK；本包只读数值与 ASCII 时间，**载荷不带中文名**，标签由界面自己写。
+- 空/部分：一个指数坏行只进 `unavailable`；四个全坏才折 `upstream-error`。
+  成交额历史取不到时仍返回今日累计，另标 `unavailable: ['comparison','series']`。
 
 ## 安装
 

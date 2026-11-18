@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- 新增行情侧栏/9 工具用的 6 个 dataset：
+  - `eastmoney:breadth` → `{ rising, falling, flat }`（沪深两市涨跌家数）；
+  - `eastmoney:movers` → `{ gainers, losers, netInflow, netOutflow, unavailable }`（四张个股榜）；
+  - `eastmoney:hotspots` → `{ industry, concept, unavailable }`（行业/概念板块）；
+  - `eastmoney:capital-flow` → `{ inflow, outflow, unavailable }`（主力资金榜，首页「暗盘资金」卡）；
+  - `eastmoney:headlines` / `eastmoney:flash` → `{ items: [{ id, title, time, summary, url? }] }`
+    （`newsapi` 的 column 101/102，解 `var ajaxResult={…}`）。
+  轮询节奏：涨跌家数/排行/资金 30s，板块热点/资讯 60s；多张榜用 `Promise.allSettled`，
+  缺一张只记 `unavailable`，全失败才抛 `upstream-error`。
 - 新增 `dataset` 面（`ctx.invest.provideDatasets`），首批三个榜单：
   - `eastmoney:hot-stocks` → `{ rows: [{ ticker, name, price, changePct, turnover }] }`（涨幅榜，一次 `clist`）；
   - `eastmoney:hot-sectors` → `{ rows: [{ code, name, changePct, leader?, inflow? }] }`

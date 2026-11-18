@@ -1,5 +1,5 @@
 /**
- * 东财三个发现页 dataset 的载荷契约。
+ * 东财发现页与行情侧栏 dataset 的载荷契约。
  *
  * 这一层不碰网络：`EgressPort.fetchJson` 是替身，上游 JSON 是 fixture。最贵的错误是
  * **把「上游没有」当成故障**（空表要能画「今天没有」）、**把 429 当成普通失败**
@@ -16,9 +16,16 @@ import {
   eastmoneyDatasetProviders,
 } from '../src/host/datasets.ts';
 import {
+  BREADTH_DATASET,
+  CAPITAL_FLOW_DATASET,
+  FLASH_DATASET,
+  HEADLINES_DATASET,
   HOT_SECTORS_DATASET,
   HOT_STOCKS_DATASET,
+  HOTSPOTS_DATASET,
   LIMIT_UP_DATASET,
+  MOVERS_DATASET,
+  TRENDS_DATASET,
 } from '../src/shared/datasets.ts';
 
 /** `push2 clist` 的涨幅榜响应（字段名是上游的压缩名）。 */
@@ -96,12 +103,23 @@ function providerOf(id: string, options?: { now?: () => number }): DatasetProvid
 }
 
 describe('dataset 声明', () => {
-  it('恰好三个 read-only provider：5s / 5s，没有 subscribe 与 control', () => {
+  it('九个 read-only provider；榜单 5s，排行/资讯按参考插件的节奏', () => {
     const all = eastmoneyDatasetProviders();
-    expect(all.map((one) => one.id)).toEqual([HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET]);
+    expect(all.map((one) => one.id)).toEqual([
+      HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
+      BREADTH_DATASET, MOVERS_DATASET, HOTSPOTS_DATASET, CAPITAL_FLOW_DATASET,
+      HEADLINES_DATASET, FLASH_DATASET, TRENDS_DATASET,
+    ]);
+    const interval = new Map(all.map((one) => [one.id, one.minIntervalMs]));
+    expect(interval.get(HOT_STOCKS_DATASET)).toBe(5000);
+    expect(interval.get(BREADTH_DATASET)).toBe(30_000);
+    expect(interval.get(MOVERS_DATASET)).toBe(30_000);
+    expect(interval.get(CAPITAL_FLOW_DATASET)).toBe(30_000);
+    expect(interval.get(HOTSPOTS_DATASET)).toBe(60_000);
+    expect(interval.get(HEADLINES_DATASET)).toBe(60_000);
+    expect(interval.get(FLASH_DATASET)).toBe(60_000);
+    expect(interval.get(TRENDS_DATASET)).toBe(30_000);
     for (const provider of all) {
-      expect(provider.minIntervalMs).toBe(5000);
-      expect(provider.cacheTtlMs).toBe(5000);
       expect(provider.subscribe).toBeUndefined();
       expect(provider.control).toBeUndefined();
       expect(provider.title.zh.length).toBeGreaterThan(0);
@@ -305,12 +323,270 @@ describe('失败语义', () => {
   });
 });
 
+
+/** `ulist` 的涨跌家数响应：两个指数各一行。 */
+const BREADTH_FIXTURE = {
+  rc: 0,
+  data: {
+    total: 2,
+    diff: [
+      { f12: '000001', f104: 2000, f105: 1500, f106: 100 },
+      { f12: '399001', f104: 1800, f105: 1700, f106: 90 },
+    ],
+  },
+} as const;
+
+/** 按 `fid` / `po` 回不同的个股排行 fixture。 */
+function moversBody(url: string): { status?: number; body?: unknown } {
+  const query = new URL(url).searchParams;
+  const fid = query.get('fid');
+  const po = query.get('po');
+  if (fid === 'f3' && po === '1') {
+    return { body: { rc: 0, data: { diff: [{ f2: 1500, f3: 3.5, f12: '600519', f14: '贵州茅台', f62: 1e8 }] } } };
+  }
+  if (fid === 'f3' && po === '0') {
+    return { body: { rc: 0, data: { diff: [{ f2: 12.34, f3: -2.1, f12: '000001', f14: '平安银行', f62: -5e7 }] } } };
+  }
+  if (fid === 'f62' && po === '1') {
+    return { body: { rc: 0, data: { diff: [{ f2: 210, f3: 1.0, f12: '300750', f14: '宁德时代', f62: 5e8 }] } } };
+  }
+  return { body: { rc: 0, data: { diff: [{ f2: 250, f3: -1.2, f12: '002594', f14: '比亚迪', f62: -3e8 }] } } };
+}
+
+/** 按 `fs` 回行业/概念两种板块 fixture。 */
+function hotspotsBody(url: string): { body: unknown } {
+  const fs = new URL(url).searchParams.get('fs');
+  return {
+    body: {
+      rc: 0,
+      data: {
+        diff: fs === 'm:90+t:2'
+          ? [{ f3: 2.4, f12: 'BK0475', f14: '银行' }]
+          : [{ f3: 3.1, f12: 'BK0816', f14: '人工智能' }],
+      },
+    },
+  };
+}
+
+/** `var ajaxResult={…}`：东财资讯端点的真实形状（不是纯 JSON）。 */
+const NEWS_TEXT = 'var ajaxResult={"rc":1,"LivesList":['
+  + '{"id":"1","title":"标题一","digest":"摘要一","showtime":"2026-11-18 19:00:00","url_unique":"https://finance.eastmoney.com/a/1.html"},'
+  + '{"id":"2","title":"标题二","showtime":"2026-11-18 18:00:00"}'
+  + ']};';
+
+describe('eastmoney:breadth', () => {
+  it('两个指数的涨/跌/平相加；请求 ulist 的 f104/f105/f106', async () => {
+    const { port, urls } = fakePort(() => ({ body: BREADTH_FIXTURE }));
+    const payload = await read(providerOf(BREADTH_DATASET), {}, port);
+    expect(payload).toEqual({ rising: 3800, falling: 3200, flat: 190 });
+    const url = new URL(urls[0]!);
+    expect(url.pathname).toBe('/api/qt/ulist.np/get');
+    expect(url.searchParams.get('secids')).toBe('1.000001,0.399001');
+    expect(url.searchParams.get('fields')).toBe('f12,f104,f105,f106');
+  });
+
+  it('缺一个指数是 upstream-error，不把缺失当成 0', async () => {
+    const body = { rc: 0, data: { diff: [{ f12: '000001', f104: 1, f105: 1, f106: 1 }] } };
+    const { port } = fakePort(() => ({ body }));
+    await expect(read(providerOf(BREADTH_DATASET), {}, port)).rejects.toMatchObject({ code: 'upstream-error' });
+  });
+});
+
+describe('eastmoney:movers', () => {
+  it('四张榜各一次请求；行里保留净流入（可缺）', async () => {
+    const { port, urls } = fakePort(moversBody);
+    const payload = await read(providerOf(MOVERS_DATASET), { limit: 5 }, port);
+    expect(payload).toEqual({
+      gainers: [{ ticker: '600519', name: '贵州茅台', price: 1500, changePct: 3.5, netInflow: 1e8 }],
+      losers: [{ ticker: '000001', name: '平安银行', price: 12.34, changePct: -2.1, netInflow: -5e7 }],
+      netInflow: [{ ticker: '300750', name: '宁德时代', price: 210, changePct: 1, netInflow: 5e8 }],
+      netOutflow: [{ ticker: '002594', name: '比亚迪', price: 250, changePct: -1.2, netInflow: -3e8 }],
+      unavailable: [],
+    });
+    expect(urls).toHaveLength(4);
+    expect(urls.map((one) => new URL(one).searchParams.get('fid')).sort())
+      .toEqual(['f3', 'f3', 'f62', 'f62']);
+  });
+
+  it('一张榜失败只记 unavailable，其余照常返回；全失败才抛', async () => {
+    const partial = fakePort((url) => {
+      const query = new URL(url).searchParams;
+      if (query.get('fid') === 'f3' && query.get('po') === '0') return { status: 404, body: null };
+      return moversBody(url);
+    });
+    const payload = await read(providerOf(MOVERS_DATASET), {}, partial.port) as {
+      gainers: unknown[]; unavailable: string[];
+    };
+    expect(payload.gainers).toHaveLength(1);
+    expect(payload.unavailable).toEqual(['losers']);
+
+    const all = fakePort(() => ({ status: 404, body: null }));
+    await expect(read(providerOf(MOVERS_DATASET), {}, all.port))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+  });
+});
+
+describe('eastmoney:hotspots', () => {
+  it('行业/概念各一次请求；载荷按组分开', async () => {
+    const { port, urls } = fakePort((url) => hotspotsBody(url));
+    const payload = await read(providerOf(HOTSPOTS_DATASET), { limit: 5 }, port);
+    expect(payload).toEqual({
+      industry: [{ code: 'BK0475', name: '银行', changePct: 2.4 }],
+      concept: [{ code: 'BK0816', name: '人工智能', changePct: 3.1 }],
+      unavailable: [],
+    });
+    expect(urls.map((one) => new URL(one).searchParams.get('fs')).sort())
+      .toEqual(['m:90+t:2', 'm:90+t:3']);
+  });
+
+  it('一组失败只记 unavailable；全失败才抛', async () => {
+    const partial = fakePort((url) => {
+      if (new URL(url).searchParams.get('fs') === 'm:90+t:3') return { status: 404, body: null };
+      return hotspotsBody(url);
+    });
+    const payload = await read(providerOf(HOTSPOTS_DATASET), {}, partial.port) as {
+      industry: unknown[]; unavailable: string[];
+    };
+    expect(payload.industry).toHaveLength(1);
+    expect(payload.unavailable).toEqual(['concept']);
+
+    const all = fakePort(() => ({ status: 404, body: null }));
+    await expect(read(providerOf(HOTSPOTS_DATASET), {}, all.port))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+  });
+});
+
+describe('eastmoney:capital-flow', () => {
+  it('净流入/净流出两张榜；载荷与首页 seed 的 id 对齐', async () => {
+    const { port, urls } = fakePort((url) => {
+      const po = new URL(url).searchParams.get('po');
+      return po === '1'
+        ? { body: { rc: 0, data: { diff: [{ f2: 210, f3: 1, f12: '300750', f14: '宁德时代', f62: 5e8 }] } } }
+        : { body: { rc: 0, data: { diff: [{ f2: 250, f3: -1.2, f12: '002594', f14: '比亚迪', f62: -3e8 }] } } };
+    });
+    const payload = await read(providerOf(CAPITAL_FLOW_DATASET), { limit: 20 }, port);
+    expect(payload).toEqual({
+      inflow: [{ ticker: '300750', name: '宁德时代', price: 210, changePct: 1, netInflow: 5e8 }],
+      outflow: [{ ticker: '002594', name: '比亚迪', price: 250, changePct: -1.2, netInflow: -3e8 }],
+      unavailable: [],
+    });
+    expect(urls).toHaveLength(2);
+    expect(urls.map((one) => new URL(one).searchParams.get('pz'))).toEqual(['20', '20']);
+  });
+});
+
+describe('eastmoney:headlines / flash', () => {
+  it('解 var ajaxResult，映射 id/title/time/summary/url，并按 limit 截断', async () => {
+    const { port, urls } = fakePort(() => ({ body: NEWS_TEXT }));
+    const payload = await read(providerOf(HEADLINES_DATASET), { limit: 1 }, port);
+    expect(payload).toEqual({
+      items: [{
+        id: '1',
+        title: '标题一',
+        time: '2026-11-18 19:00:00',
+        summary: '摘要一',
+        url: 'https://finance.eastmoney.com/a/1.html',
+      }],
+    });
+    expect(new URL(urls[0]!).pathname).toBe('/kuaixun/v1/getlist_101_ajaxResult_1_1_.html');
+  });
+
+  it('快讯走 column=102；空 LivesList 是空表，缺 LivesList 是结构错误', async () => {
+    const ok = fakePort(() => ({ body: 'var ajaxResult={"LivesList":[]};' }));
+    const payload = await read(providerOf(FLASH_DATASET), { limit: 30 }, ok.port);
+    expect(payload).toEqual({ items: [] });
+    expect(new URL(ok.urls[0]!).pathname).toBe('/kuaixun/v1/getlist_102_ajaxResult_30_1_.html');
+
+    const bad = fakePort(() => ({ body: 'var ajaxResult={};' }));
+    await expect(read(providerOf(FLASH_DATASET), {}, bad.port))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+  });
+
+  it('非文本响应是 upstream-error', async () => {
+    const { port } = fakePort(() => ({ body: { LivesList: [] } }));
+    await expect(read(providerOf(HEADLINES_DATASET), {}, port))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+  });
+});
+
+
+/** `trends2` 的分时响应：第 3 列是最新价，第 8 列是均价。 */
+const TRENDS_FIXTURE = {
+  rc: 0,
+  data: {
+    code: '000001',
+    preClose: 3584.58,
+    trends: [
+      '2026-11-18 09:30,3596.55,3596.55,3596.55,3596.55,4916331,6300164864.00,3596.490',
+      '2026-11-18 09:31,3592.41,3582.44,3592.41,3582.24,15492294,21574891776.00,3587.468',
+    ],
+  },
+} as const;
+
+describe('eastmoney:trends', () => {
+  it('四个指数各一次请求；取 f53 最新价与 f58 均价', async () => {
+    const { port, urls } = fakePort(() => ({ body: TRENDS_FIXTURE }));
+    const payload = await read(providerOf(TRENDS_DATASET), {}, port);
+    expect(payload).toEqual({
+      series: [
+        { id: 'sse', previousClose: 3584.58, points: [
+          { time: '2026-11-18 09:30', price: 3596.55, averagePrice: 3596.49 },
+          { time: '2026-11-18 09:31', price: 3582.44, averagePrice: 3587.468 },
+        ] },
+        { id: 'szse', previousClose: 3584.58, points: [
+          { time: '2026-11-18 09:30', price: 3596.55, averagePrice: 3596.49 },
+          { time: '2026-11-18 09:31', price: 3582.44, averagePrice: 3587.468 },
+        ] },
+        { id: 'chinext', previousClose: 3584.58, points: [
+          { time: '2026-11-18 09:30', price: 3596.55, averagePrice: 3596.49 },
+          { time: '2026-11-18 09:31', price: 3582.44, averagePrice: 3587.468 },
+        ] },
+        { id: 'star50', previousClose: 3584.58, points: [
+          { time: '2026-11-18 09:30', price: 3596.55, averagePrice: 3596.49 },
+          { time: '2026-11-18 09:31', price: 3582.44, averagePrice: 3587.468 },
+        ] },
+      ],
+      unavailable: [],
+    });
+    expect(urls).toHaveLength(4);
+    expect(urls.map((one) => new URL(one).searchParams.get('secid')).sort())
+      .toEqual(['0.399001', '0.399006', '1.000001', '1.000680']);
+    expect(urls[0]).toContain('/api/qt/stock/trends2/get');
+  });
+
+  it('一个指数失败只记 unavailable；全失败才抛', async () => {
+    const partial = fakePort((url) => {
+      if (new URL(url).searchParams.get('secid') === '1.000680') return { status: 404, body: null };
+      return { body: TRENDS_FIXTURE };
+    });
+    const payload = await read(providerOf(TRENDS_DATASET), {}, partial.port) as {
+      series: unknown[]; unavailable: string[];
+    };
+    expect(payload.series).toHaveLength(3);
+    expect(payload.unavailable).toEqual(['star50']);
+
+    const all = fakePort(() => ({ status: 404, body: null }));
+    await expect(read(providerOf(TRENDS_DATASET), {}, all.port))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+  });
+
+  it('preClose 缺失或 trends 全坏时该指数进 unavailable', async () => {
+    const { port } = fakePort(() => ({ body: { rc: 0, data: { preClose: 0, trends: ['x'] } } }));
+    await expect(read(providerOf(TRENDS_DATASET), {}, port))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+  });
+});
+
 describe('宿主卡片元数据', () => {
-  it('三张卡的 id / 跨度 / dataset / target 与首页 seed 对齐', () => {
+  it('四张卡的 id / 跨度 / dataset / target 与首页 seed 对齐', () => {
     const cards = eastmoneyCardRegistrations();
-    expect(cards.map((one) => one.id)).toEqual([HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET]);
-    expect(cards.map((one) => one.defaultSpan)).toEqual([2, 1, 1]);
-    expect(cards.map((one) => one.dataset?.id)).toEqual([HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET]);
+    expect(cards.map((one) => one.id)).toEqual([
+      HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET, CAPITAL_FLOW_DATASET,
+    ]);
+    expect(cards.map((one) => one.defaultSpan)).toEqual([2, 1, 1, 2]);
+    expect(cards.map((one) => one.dataset?.id)).toEqual([
+      HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET, CAPITAL_FLOW_DATASET,
+    ]);
     for (const card of cards) {
       expect(card.name.zh.length).toBeGreaterThan(0);
       expect(card.name.en.length).toBeGreaterThan(0);

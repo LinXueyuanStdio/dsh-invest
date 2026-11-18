@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- 新增两个行情侧栏 dataset（`ctx.invest.provideDatasets`）：
+  - `tencent:index-quotes` → 4 个 A 股指数的最新快照 + `marketStatus`（5s）；
+  - `tencent:turnover` → 两市今日累计、上一交易日**同一分钟**的累计、近 5 日总额（10s）。
+  成交额历史取不到时保留今日累计并标 `unavailable`；不拿收盘额冒充同期。
 - **休市日改成数据文件 + 生成脚本**：`src/host/holidays.json`（年份 → 该年休市日）
   由 `scripts/update-holidays.mjs <年份>` 从深交所官方月历生成，`holidays.ts` 只做
   汇总。手写常量漏一天的失败是静默的（图开在没数据的交易日上）；现在新增年份是
