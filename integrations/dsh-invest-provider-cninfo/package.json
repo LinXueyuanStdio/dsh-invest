@@ -18,6 +18,7 @@
   "files": [
     "lib/index.js",
     "cordis.patch.yml",
+    "icon.svg",
     "locale/*.json",
     "README.md",
     "CHANGELOG.md",
@@ -73,5 +74,6 @@
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2",
     "vitest": "^3.2.4"
-  }
+  },
+  "icon": "icon.svg"
 }
