@@ -370,6 +370,23 @@ export type {
 } from './shared/invest/stream.ts';
 export type { StreamCaps, StreamFacet } from './shared/invest/manifest.ts';
 
+/**
+ * dataset 契约的类型面，给数据源插件（`ctx.invest.provideDataset(s)`）。
+ *
+ * 只导出类型：provider 的实现体在子插件里，核心不会因为这几个类型 import 到它的值。
+ * `LocalizedText` 一并导出 —— `DatasetProvider.title` / `description` 就是这个形状，
+ * 插件解析类型时不该再去猜第二份双语文本。
+ */
+export type {
+  DatasetEvent,
+  DatasetInfo,
+  DatasetProvider,
+  DatasetReadContext,
+  DatasetSubscribeContext,
+  DatasetSubscription,
+} from './shared/invest/dataset.ts';
+export type { LocalizedText } from './shared/locale.ts';
+
 
 /** 宿主 webServer 的最小结构切面(只用到 register / registerUpgrade / getOrigin)。 */
 interface WebServerLike {
