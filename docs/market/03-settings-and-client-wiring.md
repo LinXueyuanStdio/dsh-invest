@@ -30,7 +30,7 @@ export const BUILTIN_PROVIDERS = [
 - `/dsh-invest/data/:venue/bars` 的 `:venue`；
 - 文档标的 `KRAKEN:BTCUSD` 的前半段；
 - 自选 `kraken:BTCUSD` 的 venue 段；
-- Vela provider `kraken.host` 的前半段。
+- Vela provider `kraken`。
 
 不要给新市场起一个包含 `.`/`:`/大写的 id；`CUSTOM_ID` 规则（小写开头、
 `[a-z0-9_-]{0,23}`）是自定义源的约束，内置 id 也建议遵守。
@@ -90,23 +90,12 @@ export const hostProviders: Record<HostVenue, HostProvider> = {
 
 ### 2.2 `createVelaProviders`
 
-```ts
-const providers = {
-  binance: () => new BinanceProvider(),
-  // ...
-  'binance.host': () => hostProviders.binance,
-  // ...
-  'kraken.host': () => hostProviders.kraken,
-};
-```
-
 注册名规则：
 
-- **小写** venue + `.host`；Vela 的 provider 段大小写不敏感，但内部保持一致。
+- key 就是 **小写 venue id**；Vela 的 provider 段大小写不敏感，但内部保持一致。
 - 浏览器直连 provider 由数据源插件通过 `ctx.invest.charts` 注册；设置里不再有 `direct` 字段。
 - `providerIdsOf(settings)` 会把启用的 builtins/custom 传给
-  `createVelaProviders`，动态补 `.host`；内置三个已经存在时不会覆盖唯一实例。
-  新内置源请显式加入表，而不是只依赖动态循环（避免重复实例/类型遗漏）。
+  `createVelaProviders`；同一 venue 只建一个 key，不产生第二个名字。
 
 ### 2.3 标的是完整的 `VENUE:TICKER`
 
@@ -134,7 +123,7 @@ const providers = {
 新增市场不需要改 UI 组件，但要验证：
 
 - 设置行没有溢出/错位（长 label/baseUrl）；
-- 禁用后图表 provider 列表不含 `.host`；
+- 禁用后图表 provider 列表不含该 venue；
 - 代理选择按 provider 生效（`providerProxyOf`）。
 
 如果新市场需要额外字段（如 API key、市场代码、合约类型），先走
@@ -169,5 +158,5 @@ const providers = {
 - [ ] `HostVenue`/`hostProviders`/`createVelaProviders` 补齐
 - [ ] 文档标的、路由 venue、自选 venue 三处一致
 - [ ] 设置页可开关/改 baseUrl/代理
-- [ ] 禁用后图表不注册该 `.host`，路由也不返回该 venue
+- [ ] 禁用后图表不注册该 venue，路由也不返回该 venue
 - [ ] 相关单测/e2e 绿

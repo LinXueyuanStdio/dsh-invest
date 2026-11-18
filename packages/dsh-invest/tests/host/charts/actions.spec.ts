@@ -162,7 +162,7 @@ describe('chart.list / chart.get_state', () => {
   });
 
   it('宿主适配器的标的是 host 来源(大小写不敏感)', async () => {
-    await store.commit({ symbol: 'binance.host:BTCUSDT' }, 0);
+    await store.commit({ symbol: 'binance:BTCUSDT' }, 0);
     const { run } = harness();
     await expect(run('chart.get_state')).resolves.toMatchObject({ sourceKind: 'host' });
   });

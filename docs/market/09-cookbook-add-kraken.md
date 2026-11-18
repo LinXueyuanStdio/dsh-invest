@@ -128,7 +128,7 @@ export function krakenVenue(baseUrl: string): Venue {
 
 - `HostVenue` 加 `'kraken'`
 - `hostProviders` 加 `kraken: hostProviderFor('kraken')`
-- `createVelaProviders` 加 `'kraken.host': () => hostProviders.kraken`
+- `createVelaProviders` 加 `'kraken': () => hostProviders.kraken`
 
 `chart-page.tsx`：
 
@@ -182,7 +182,7 @@ tests/host/feed/generic.spec.ts
 tests/shared/settings.spec.ts
   默认包含 kraken、启用、顺序
 tests/client/chart/mount.spec.tsx
-  createVelaProviders 含 kraken.host
+  createVelaProviders 含 kraken
   KRAKEN:XBTUSD 能解析
 tests/host/watchlist/feed-quotes.spec.ts
   kraken:XBTUSD 1m/D/prevClose/stale

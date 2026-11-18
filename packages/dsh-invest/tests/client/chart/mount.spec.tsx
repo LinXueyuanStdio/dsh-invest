@@ -660,7 +660,7 @@ describe('providers', () => {
     const providers = createVelaProviders(['binance', 'coinbase', 'hyperliquid'], []);
     /*
      * 只有裸 id:一个源一个名字。Vela 按 provider 建标的索引,同一源注册两次
-     * (`binance` 与 `binance.host`)就会索引两遍。
+     * 同一个源注册两次就会索引两遍。
      */
     expect(Object.keys(providers).sort()).toEqual(['binance', 'coinbase', 'hyperliquid']);
     expect(providers['binance']?.()).toBe(hostProviderFor('binance'));

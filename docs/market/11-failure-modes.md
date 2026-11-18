@@ -22,7 +22,7 @@
 | 反模式 | 症状 | 正确做法 |
 |---|---|---|
 | 只加 `BUILTIN_FACTORIES`，没加 `BUILTIN_PROVIDERS` | 数据层有，设置里没有，用户选不到 | 两处都加；normalize/默认值测试 |
-| 只加设置，没加 `.host` provider | 设置里能选，图表空白 | `createVelaProviders` + 标的写法 `VENUE:TICKER` |
+| 只加设置，没加 provider | 设置里能选，图表空白 | `createVelaProviders` + 标的写法 `VENUE:TICKER` |
 | 内置/自定义 id 冲突 | 后注册覆盖前者/静默失效 | 注册表拒绝重复；测试覆盖 |
 | 禁用没生效 | 关掉后仍在拉数 | `createVenues` 只收 enabled；客户端注销 |
 | 新源插到第一位就改变取数端点 | 老用户打开图表换市场 | 不可能：没有全局「当前源」，端点在标的里 |

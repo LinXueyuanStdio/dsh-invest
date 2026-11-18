@@ -202,7 +202,7 @@ const FLUSH_TIMEOUT_MS = 1000;
  */
 function venueOfSymbol(symbol: string): string {
   const colon = symbol.indexOf(':');
-  return colon < 0 ? '' : symbol.slice(0, colon).replace(/\.host$/i, '').trim();
+  return colon < 0 ? '' : symbol.slice(0, colon).trim();
 }
 
 /**
@@ -348,11 +348,11 @@ function servesHistoryOf(source: PluginSourceInfo): boolean {
  * @returns 命中时为 true（大小写不敏感）。
  */
 function sourceMatchesVenue(source: PluginSourceInfo, venue: string): boolean {
-  const wanted = venue.trim().toLowerCase().replace(/\.host$/i, '');
+  const wanted = venue.trim().toLowerCase();
   // 没有 venue 的元数据源（详情源）不提供行情，不能算「这个标的有主人」。
   if (wanted === '' || source.venue === undefined) return false;
   const names = [source.id, ...(source.aliases ?? []), source.venue.id];
-  return names.some((name) => name.trim().toLowerCase().replace(/\.host$/i, '') === wanted);
+  return names.some((name) => name.trim().toLowerCase() === wanted);
 }
 
 /**
@@ -957,7 +957,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           resolveSymbolName: async (symbol) => {
             const colon = symbol.indexOf(':');
             if (colon <= 0) return undefined;
-            const venue = symbol.slice(0, colon).replace(/\.host$/i, '').toLowerCase();
+            const venue = symbol.slice(0, colon).toLowerCase();
             const ticker = symbol.slice(colon + 1);
             try {
               const result = await detailApi.depth({ venue, ticker, locale: resolvedLocaleOf(pageLocale) });

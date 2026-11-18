@@ -137,7 +137,7 @@ tests + e2e                见 07
 
 1. `shared/settings.ts`：加 `BUILTIN_PROVIDERS` 一项。
 2. `host/feed/venues.ts`：写 `xxxVenue(baseUrl)`，加入 `BUILTIN_FACTORIES` 与 `VENUES`。
-3. `client/chart/vela-controller.ts`：`hostProviders` + `createVelaProviders` 加 `.host`。
+3. `client/chart/vela-controller.ts`：`hostProviders` + `createVelaProviders` 加该 venue。
 4. `watchlist`：`parseInstrument` 通常已支持 `venue:ticker`；补 asset class/venue 展示与
    add-symbol 目录。
 5. 测试与 e2e。

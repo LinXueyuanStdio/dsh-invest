@@ -49,7 +49,7 @@
 
 `tests/client/chart/mount.spec.tsx`
 
-- `createVelaProviders` 含 `<venue>.host`。
+- `createVelaProviders` 含 `<venue>`。
 - 文档标的解析/切图/保存。
 
 `tests/client/chart/page.spec.tsx`

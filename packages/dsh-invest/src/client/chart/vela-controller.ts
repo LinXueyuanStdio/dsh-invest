@@ -445,7 +445,7 @@ export function createVelaController(
     syncDrawToolsPressed();
   };
 
-  /** 已经交给 Vela 的 provider 键(小写,含 `.host` 后缀);避免重复注册。 */
+  /** 已经交给 Vela 的 provider 键(小写);避免重复注册。 */
   const registeredProviders = new Set<string>();
   /** 把一个 provider 登记进 Vela(幂等;已销毁时是空操作)。 */
   const registerAll = (providerIds: readonly string[]): void => {

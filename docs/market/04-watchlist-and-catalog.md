@@ -9,7 +9,7 @@
 
 - 文档里的 `BINANCE:BTCUSDT`、自选里的 `binance:BTCUSDT` 都经
   `parseInstrument(raw)` 折成 `{ venue, ticker }`：
-  - venue 小写、去掉 `.host`；
+  - venue 小写；
   - ticker 原样（上游语义）；
   - **裸 `BTCUSDT` 不合法**：端点必须由标的携带，没有全局默认源可以补。
 - 行情读取走 `runtime.feed.bars`（HostFeed），不是浏览器 fetch。

@@ -201,7 +201,7 @@ DSH_E2E_PATH=e2e/watchlist pnpm run e2e:run
 
 | 症状 | 根因 | 处理 |
 |---|---|---|
-| 图表显示 `BINANCE` 但没数据 | 只加了 Venue，没注册 `.host` | 补 `createVelaProviders` |
+| 图表显示 `BINANCE` 但没数据 | 只加了 Venue，没注册 provider | 补 `createVelaProviders` |
 | 设置里没有新源 | 只加 `BUILTIN_FACTORIES`，没加 `BUILTIN_PROVIDERS` | 补 settings |
 | `venue:ticker` 加不进自选 | ticker 映射/parse 不一致 | 看 03/04 |
 | e2e 绿但人工页面空白 | 用了 mock/测试夹带 | 禁用 mock，真实截图 |

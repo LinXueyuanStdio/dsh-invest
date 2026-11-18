@@ -29,10 +29,10 @@
 
 ## C. 图表（03）
 
-- [ ] `HostVenue`、`hostProviders`、`createVelaProviders` 加 `.host`
+- [ ] `HostVenue`、`hostProviders`、`createVelaProviders` 加该 venue
 - [ ] 文档标的、路由 venue、自选 venue 三处一致
 - [ ] 设置页可开关/改 baseUrl/代理
-- [ ] 禁用后不注册 `.host`；保存/状态行正常
+- [ ] 禁用后不注册该 venue；保存/状态行正常
 
 ## D. 自选（04）
 
@@ -76,7 +76,7 @@
 | 症状 | 查 |
 |---|---|
 | 设置里没有新源 | `BUILTIN_PROVIDERS` / normalize |
-| 有设置但图表没数据 | `.host` provider / ticker 映射 / route |
+| 有设置但图表没数据 | provider / ticker 映射 / route |
 | 自选加不进 | `venue:TICKER` 映射 / quote 1m+D |
 | 价格是 `—` | venue 读失败 / code 映射 / stale |
 | 新市场被分到 stocks | `grouping.ts` 的 `assetOf` |
