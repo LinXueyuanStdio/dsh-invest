@@ -1,4 +1,4 @@
-/** 入口：行情/详情走 manifest，六张发现页卡片走 dataset 与 `investHomeCards` 两个接缝。 */
+/** 入口：行情/详情走 manifest，七张发现页卡片走 dataset 与 `investHomeCards` 两个接缝。 */
 
 import { describe, expect, it } from 'vitest';
 import type { DatasetProvider, VenueManifest } from 'dsh-invest';
@@ -68,7 +68,7 @@ function start(services: Record<string, unknown> = {}) {
 }
 
 describe('apply', () => {
-  it('用两个动态注入注册行情、十二个榜单与六张卡片', () => {
+  it('用两个动态注入注册行情、十二个榜单与七张卡片', () => {
     const host = start();
     expect(host.injections.map((one) => one.deps)).toEqual([['invest'], ['investHomeCards']]);
 
@@ -96,7 +96,11 @@ describe('apply', () => {
     expect(host.cards.map((one) => one.id)).toEqual([
       'eastmoney:hot-stocks', 'eastmoney:hot-sectors', 'eastmoney:limit-up',
       'eastmoney:capital-flow', 'eastmoney:calendar', 'eastmoney:ma',
+      'eastmoney:data-center',
     ]);
+    // 静态入口没有 dataset:它不订阅数据,所以不会因缺 dataset 不可用。
+    expect(host.cards[6]?.dataset).toBeUndefined();
+    expect(host.cards[6]?.target).toEqual({ kind: 'page', pageId: 'market' });
   });
 
   it('effect 撤销后行情、榜单与卡片都摘掉', () => {

@@ -1,5 +1,5 @@
 /**
- * 六张东财卡片 body 的样式(作用域化)。
+ * 七张东财卡片 body 的样式(作用域化)。
  *
  * 外框、卡槽网格与卡片标题由首页画,这里只画 body:列宽、状态行、涨跌颜色。三条
  * 规矩与仓库其余界面一致:每个顶层选择器以 `.dsh-invest-*` 开头;主题令牌只用宿主
@@ -480,6 +480,98 @@ export const EASTMONEY_CSS = `
   }
 
   .dsh-invest-eastmoney-ma-date {
+    display: none;
+  }
+}
+
+/*
+ * 数据中心(静态入口):四行入口按钮。整卡点击归外框,行自己是原生按钮并标
+ * [data-card-interactive];窄卡收起说明行,只留入口名与箭头。
+ */
+.dsh-invest-eastmoney-dc {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dsh-invest-eastmoney-dc-caption {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dsh-invest-eastmoney-dc-caption-title {
+  font-weight: 600;
+}
+
+.dsh-invest-eastmoney-dc-caption-hint {
+  color: var(--eastmoney-muted);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-eastmoney-dc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dsh-invest-eastmoney-dc-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--eastmoney-border);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .dsh-invest-eastmoney-dc-row:hover {
+    background: var(--eastmoney-hover);
+  }
+}
+
+.dsh-invest-eastmoney-dc-row:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary, #2563eb);
+  outline-offset: -2px;
+}
+
+.dsh-invest-eastmoney-dc-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.dsh-invest-eastmoney-dc-name {
+  font-weight: 600;
+}
+
+.dsh-invest-eastmoney-dc-hint {
+  color: var(--eastmoney-muted);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-eastmoney-dc-arrow {
+  color: var(--eastmoney-muted);
+}
+
+@container (max-width: 240px) {
+  .dsh-invest-eastmoney-dc-hint {
     display: none;
   }
 }

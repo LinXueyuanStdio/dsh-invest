@@ -1,5 +1,5 @@
 /**
- * 六张东财卡片的界面文案(中文,key 集合的真源)。
+ * 七张东财卡片的界面文案(中文,key 集合的真源)。
  *
  * 卡片由首页的画布画外框;这里只有 body 里看得到的文字 —— 状态、列名、单位与详情
  * 的标题。板块名/股票名/涨跌数字是数据,不进字典。英文那份用 `satisfies
@@ -59,6 +59,17 @@ export const DICT_ZH = {
   'ma.acquirer': '买方',
   'ma.progress': '进展',
   'ma.amount': '金额',
+
+  'dc.caption': '数据入口',
+  'dc.captionHint': '在行情页查看',
+  'dc.announcements': '公告',
+  'dc.announcementsHint': '新股与公司公告',
+  'dc.research': '研报',
+  'dc.researchHint': '机构观点与评级',
+  'dc.data': '数据',
+  'dc.dataHint': '宏观与市场数据',
+  'dc.news': '资讯',
+  'dc.newsHint': '要闻与 7×24 快讯',
 
   'detail.stocks': '全部热门股票',
   'detail.sectors': '全部热门板块',
