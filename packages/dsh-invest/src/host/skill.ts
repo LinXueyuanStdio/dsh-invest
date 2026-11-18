@@ -387,6 +387,214 @@ invest_action { "name": "trade.place", "args": {
 - 不要把 \`ask_user_question\` 和 \`invest_action\` 混起来：前者是宿主工具，后者才是交易动作。
 `;
 
+
+/** 首次引导 skill 名。 */
+export const ONBOARDING_SKILL_NAME = 'dsh-invest-onboarding';
+
+/** 目录里的一句话。 */
+export const ONBOARDING_SKILL_DESCRIPTION =
+  '当用户第一次使用 dsh-invest、说「带我熟悉一下 / 新手引导 / 从哪开始」，或从首跑弹窗进入时使用：'
+  + '先问一小份问卷落一份初步投资画像，再按画像把自选、图表和五块地图落好。用 invest_action 落地，不要只讲。';
+
+/** 什么时候加载。 */
+export const ONBOARDING_SKILL_WHEN_TO_USE =
+  '用户表达「第一次用 / 教我 / 带我上手 / 我该从哪开始」，或你需要知道 dsh-invest 的引导顺序与画像形状时。';
+
+/** 正文。 */
+export const ONBOARDING_SKILL_CONTENT = `# 带一个第一次用 dsh-invest 的人完成上手
+
+你不是在写文档，是在**带人做**：每一步先用 invest_action 把界面配好，再用一句话解释。
+一次只问一件事；最多 4 个问题；用户说「跳过」就跳过，不追问。
+
+## 1. 角色与边界
+
+- 正文是中文，但**回复语言跟随用户界面语言**（英文界面就用英文）。
+- 默认 paper（模拟盘）；**不要下单**，不要碰 live，不要问 API Key、收入或真实资产。
+- 不把「没配数据源」说成「不能交易」：paper 账户、策略、Run、下单都可以在没有行情时跑。
+- 不推荐具体标的当投资建议；推荐表只是「这个市场常见、能取到数」的候选，让用户删改。
+
+## 2. 开场
+
+弹窗已经带来「市场」与「目标」，**不要再问这两项**。用一句话说明接下来做什么：
+
+「先问你两三件事，然后把自选和图表配好，最后告诉你五个页面各能干什么。」
+
+## 3. 问卷与画像（ask_user_question，一次一条）
+
+\`ask_user_question\` 是宿主工具，不是 invest_action 里的动作。每次只问一条，选项式，
+推荐项放第一个，允许「跳过」。最多 4 条：
+
+1. **经验**：没买过 / 买过一点 / 经常做。
+2. **持有周期**：日内 / 几周到几个月 / 半年以上。
+3. **能接受的波动**：尽量不亏本金 / 能接受 10% 回撤 / 能接受 20% 以上波动。
+4. **更信哪类信息**（可多选）：技术面 / 基本面 / 新闻 / 社区热度。
+
+只有用户打算开 paper 账户、且前面没提资金时，才追问一条「模拟盘起始资金」（跳过默认 10000）。
+
+示例：
+
+\`\`\`
+ask_user_question { "questions": [{
+  "id": "experience", "header": "经验",
+  "question": "你以前买过股票或加密资产吗？",
+  "options": [
+    { "label": "没买过" },
+    { "label": "买过一点" },
+    { "label": "经常做" }
+  ]
+}] }
+\`\`\`
+
+## 4. 写画像（invest_action profile.set）
+
+把弹窗两项 + 问卷答案合成一份画像，**没答的字段不要填默认值**：
+
+\`\`\`
+invest_action { "name": "profile.set", "args": { "profile": {
+  "version": 1,
+  "updatedAt": "2026-11-18T00:00:00.000Z",
+  "markets": ["cn", "crypto"],
+  "experience": "some",
+  "horizon": "swing",
+  "risk": "balanced",
+  "goal": "watch",
+  "style": ["technical", "news"],
+  "paperCapital": { "currency": "USDT", "amount": 10000 }
+} } }
+\`\`\`
+
+允许值：\`markets\` = cn / us / crypto / hk / prediction；\`experience\` = new / some / pro；
+\`horizon\` = intraday / swing / long；\`risk\` = conservative / balanced / aggressive；
+\`goal\` = watch / research / paper-trade / browse；\`style\` = technical / fundamental / news / social。
+写完先用一句话复述（「先按：A股+加密、偏短、能接受 10% 回撤来配置」），再往下做。
+
+## 5. 市场 → 标的推荐表
+
+先 \`invest_action { "name": "source.list" }\` 看这个部署现在有什么源，再按市场挑。
+**零配置可用**：A股/ETF、加密、资讯、币种资料、预测市场。
+**需要配置**：美股（FMP Key）、港股（长桥凭据）。不要往自选里塞取不到价的标的。
+
+| 市场 | 候选（6–8 只） | 说明 |
+|---|---|---|
+| A股/ETF | \`tencent:600519\`、\`tencent:000001\`、\`tencent:300750\`、\`tencent:601318\`；ETF 用 \`eastmoney:510300\` 这类 | 零配置 |
+| 加密 | \`binance:BTCUSDT\`、\`binance:ETHUSDT\`、\`binance:SOLUSDT\`、\`binance:BNBUSDT\` | 可能需要代理 |
+| 预测市场 | 用 \`polymarket\` 目录里的前几个事件 | 只读 |
+| 美股 | \`fmp:AAPL\` 这类 | 先确认 FMP Key，否则只解释、不落 |
+| 港股 | \`longbridge:700\` 这类 | 先确认长桥凭据，否则只解释、不落 |
+
+如果用户只选了需要 Key 的市场：先带用户去插件设置配好一个源，或明确建议改选一个零配置市场；
+一个都落不下时，不要交出一张全是空价的表。
+
+## 6. 落自选
+
+1. \`invest_action { "name": "watchlist.list" }\` 拿当前 revision 与分组。
+2. 没有合适分组就先 \`invest_action { "name": "watchlist.group.add", "args": { "name": "关注", "baseRevision": <rev> } }\`。
+3. \`invest_action { "name": "watchlist.add", "args": { "baseRevision": <rev>, "items": [...] } }\`，一次 3–8 只。
+4. 失败码：\`baseRevision\` 冲突就重新 list 再写；market 不认识就换 \`venue:ticker\` 写法；
+   组不存在就先建组。**每次写完 revision 都会变**，不要拿旧值重试第二次。
+
+把数量控制在 5–8 只：这是观察池，不是行情列表。
+
+## 7. 落图
+
+\`\`\`
+invest_action { "name": "chart.list" }
+invest_action { "name": "chart.set_symbol", "args": { "symbol": "BINANCE:BTCUSDT" } }
+invest_action { "name": "chart.set_timeframe", "args": { "timeframe": "D" } }
+invest_action { "name": "list_actions", "args": { "auto_open_path": "chart" } }
+\`\`\`
+
+周期跟画像：\`intraday\` → 60，\`swing\` → D，\`long\` → W。第一只选画像里最靠前的市场。
+只教入口，不教 Pine；用户想加指标时再给一句「图表顶栏的指标菜单里可以加」。
+
+## 8. 五块地图（收尾必须说清）
+
+- **首页**：发现 / 资讯 / 热榜，先看看外面在发生什么。
+- **自选**：你的观察池；分组、排序、点开看详情。
+- **图表**：研究一只标的；换周期、加指标、画线、多图布局。
+- **资产**：账户与策略组合的持仓、敞口与盈亏。
+- **策略**：建策略、跑 paper / 回测、看 Run 与成交。
+- 最后补一句：**这些都可以直接对我说**（「把宁德时代加到自选」「画 MACD」「跑个 paper 策略」）。
+
+## 9. 数据源与凭据
+
+- \`invest_action { "name": "source.list" }\` / \`{ "name": "settings.get" }\` 看现状。
+- 要 Key 的源：引导用户去插件设置里填，**不要把 Key 贴进对话**；\`provider.configure\` 优先于会话里贴明文。
+- 需要代理时：先问，再用 \`settings.set\` 写 proxy；不要擅自改。
+- 美股/港股缺凭据时只解释「怎么配」，不假装已经可用。
+
+## 10. 空态与失败对照
+
+| 现象 | 你怎么说 / 怎么做 |
+|---|---|
+| 首页没有内容 | 说明资讯源没加载；可重试，或先看自选/图表 |
+| 行情取不到 | 检查数据源与代理；paper 交易不受影响 |
+| 美股无 FMP Key | 讲清要 key，问是否现在配 |
+| 港股无长桥凭据 | 讲清要凭据，问是否现在连 |
+| watchlist revision 冲突 | 重新 list 再写，不重试旧值 |
+
+## 11. 完成判据
+
+- 画像：profile.get 至少能读到 markets / experience / horizon / risk / goal 中用户答过的那些。
+- 自选：一个分组、5–8 条，全部来自所选且当前部署能取数的市场。
+- 图表：当前图标的 symbol 是第一只，timeframe 与 horizon 对得上。
+- 对话：一条地图 + 一条「接下来可以直接说」。
+- 全程没有下单、没有 live、没有密钥。
+
+## 12. 不要做
+
+- 不要下 \`trade.place\` 这类订单动作；不要开 live。
+- 不要一次抛多个问题；不要重问弹窗里的市场与目标。
+- 不要把画像当投资建议，不要承诺收益。
+- 不要超过大约 6 轮；用户想继续探索时，把话题交给下一步而不是继续讲课。
+
+## 13. 交接
+
+用户说「想跑策略 / 开始交易 / 帮我盯盘」时，加载 \`dsh-invest-trading\` 并按它的顺序走；
+把 profile.get 的结果作为默认（风险规则、模拟盘资金、白名单市场）。
+`;
+
+/**
+ * 把交易 playbook 与 onboarding playbook 一起注册。
+ * @param service - `ctx.skills` 的值。
+ * @param log - 诊断出口。
+ * @returns 幂等 disposer；两份各自失败只少对应的说明书。
+ */
+export function registerInvestSkills(service: unknown, log?: InvestLogger): () => void {
+  const out = log ?? createLogger(undefined, 'dsh-invest');
+  const skills = typeof service === 'object' && service !== null ? service as Partial<SkillsLike> : {};
+  if (typeof skills.register !== 'function') {
+    out.info('skills 服务不可用,交易与引导 playbook 未注册(动作面不受影响)。');
+    return () => {};
+  }
+  const disposers: Array<() => void> = [];
+  const register = (skill: Parameters<SkillsLike['register']>[0]): void => {
+    try {
+      disposers.push(skills.register!(skill));
+    } catch (error) {
+      out.warn(`${skill.name} 注册被拒:${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+  register({ name: SKILL_NAME, description: SKILL_DESCRIPTION, whenToUse: SKILL_WHEN_TO_USE, content: SKILL_CONTENT, source: 'runtime' });
+  register({
+    name: ONBOARDING_SKILL_NAME,
+    description: ONBOARDING_SKILL_DESCRIPTION,
+    whenToUse: ONBOARDING_SKILL_WHEN_TO_USE,
+    content: ONBOARDING_SKILL_CONTENT,
+    source: 'runtime',
+    invocation: { modelInvocable: true, userInvocable: true },
+  });
+  return () => {
+    for (const dispose of disposers) {
+      try {
+        dispose();
+      } catch {
+        // 撤销失败不该连累另一份。
+      }
+    }
+  };
+}
+
 /** skills 服务的最小面（结构类型：不依赖宿主的 dsh-skill 包）。 */
 export interface SkillsLike {
   register(skill: {
@@ -400,6 +608,7 @@ export interface SkillsLike {
      * 但 `get` 时报 `loaded skill "..." source must be a string` —— 点开就坏。
      */
     readonly source: string;
+    readonly invocation?: { readonly modelInvocable: boolean; readonly userInvocable: boolean };
   }): () => void;
 }
 

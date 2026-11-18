@@ -2,7 +2,12 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  ONBOARDING_SKILL_CONTENT,
+  ONBOARDING_SKILL_DESCRIPTION,
+  ONBOARDING_SKILL_NAME,
+  ONBOARDING_SKILL_WHEN_TO_USE,
   registerInvestSkill,
+  registerInvestSkills,
   SKILL_CONTENT,
   SKILL_DESCRIPTION,
   SKILL_NAME,
@@ -81,5 +86,58 @@ describe('invest skill', () => {
     for (const name of referenced) {
       expect(source).toContain(`name: '${name}'`);
     }
+  });
+});
+
+
+describe('onboarding skill', () => {
+  it('注册两份 skill，第二份是 onboarding，且都是 runtime', () => {
+    const calls: Array<Record<string, unknown>> = [];
+    const dispose = registerInvestSkills({ register(skill: Record<string, unknown>) { calls.push(skill); return () => {}; } });
+    expect(calls.map((call) => call['name'])).toEqual([SKILL_NAME, ONBOARDING_SKILL_NAME]);
+    expect(calls[1]).toMatchObject({
+      name: ONBOARDING_SKILL_NAME,
+      description: ONBOARDING_SKILL_DESCRIPTION,
+      whenToUse: ONBOARDING_SKILL_WHEN_TO_USE,
+      source: 'runtime',
+      invocation: { modelInvocable: true, userInvocable: true },
+    });
+    expect(typeof dispose).toBe('function');
+  });
+
+  it('正文覆盖问卷、画像与落地动作，且不指导下单', () => {
+    for (const needle of [
+      'ask_user_question',
+      '"name": "profile.set"',
+      '"name": "watchlist.add"',
+      '"name": "chart.set_symbol"',
+      'dsh-invest-trading',
+      '不要下单',
+      '一次只问一件事',
+    ]) {
+      expect(ONBOARDING_SKILL_CONTENT).toContain(needle);
+    }
+    expect(ONBOARDING_SKILL_CONTENT).not.toContain('"name": "trade.place"');
+  });
+
+  it('正文里的动作名都能在注册表源码里找到', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const sources = await Promise.all([
+      readFile(new URL('../../src/host/onboarding/actions.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../../src/host/actions/settings.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../../src/host/charts/actions.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../../../dsh-invest-watchlist/src/host/actions.ts', import.meta.url), 'utf8'),
+    ]);
+    const source = sources.join('\n');
+    const referenced = [...ONBOARDING_SKILL_CONTENT.matchAll(/"name":\s*"([a-z_]+\.[a-z_.]+)"/g)]
+      .map((match) => match[1] as string)
+      .filter((name) => name !== 'list_actions');
+    expect(referenced.length).toBeGreaterThan(3);
+    for (const name of referenced) expect(source).toContain(`name: '${name}'`);
+  });
+
+  it('服务缺失/抛错只少说明书', () => {
+    expect(() => registerInvestSkills(undefined)()).not.toThrow();
+    expect(() => registerInvestSkills({ register() { throw new Error('taken'); } })()).not.toThrow();
   });
 });
