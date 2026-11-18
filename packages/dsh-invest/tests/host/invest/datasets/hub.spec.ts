@@ -251,6 +251,25 @@ describe('DatasetHub', () => {
     hub.dispose();
   });
 
+  it('sink 抛错被 pool 摘掉后，1→0 仍按宽限停上游', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const { reader } = makeReader();
+    const hub = makeHub(provider(), reader);
+    const bad = { push: () => { throw new Error('sink 坏了'); } };
+
+    await hub.subscribe('x:y', {}, undefined, bad);
+    // 首帧投递时 sink 抛错，pool 在内部把它摘掉；hub 的账不能因此漂移。投递完当场
+    // 对账，发现没人了就起宽限。
+    expect(hub.stats()).toMatchObject({ topics: 0, sinks: 0, upstreams: 1, dropped: 1 });
+
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(hub.stats().upstreams).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(hub.stats().upstreams).toBe(0);
+    hub.dispose();
+  });
+
   it('topic 到达上限时拒绝新 key，但同 key 的老订阅照常复用', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(0);
