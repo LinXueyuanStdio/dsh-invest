@@ -33,6 +33,11 @@ export interface OnboardingServices {
     initializeDefault(): Promise<{ workspaceId: string } | undefined>;
     create(input: { path: string }): Promise<{ workspaceId: string }>;
   };
+  /**
+   * 确认 prompt 真的落进了输入框。`startSession` 返回 void，失败只进宿主 toast，
+   * 所以成功与否只能从界面确认；注入是为了测试。
+   */
+  readonly verifyPrefill?: (prompt: string) => Promise<boolean>;
 }
 
 /** 流程入参。 */
@@ -44,6 +49,23 @@ export interface OnboardingFlowInput {
   readonly workspaceId?: string;
   readonly workspacePath?: string;
   readonly t: Translate;
+  readonly verifyPrefill?: (prompt: string) => Promise<boolean>;
+}
+
+/**
+ * 从界面确认 prompt 是否真的进了 composer。只读 DOM，不改它；最多等约 1.2 秒。
+ * @param prompt - 刚提交的引导文本。
+ * @returns 输入框里出现了这段文本的前 20 个字。
+ */
+async function verifyComposer(prompt: string): Promise<boolean> {
+  const needle = prompt.slice(0, 20);
+  if (typeof document === 'undefined') return false;
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    const editor = document.querySelector('[data-input-scroll] [contenteditable="true"]');
+    if (editor !== null && (editor.textContent ?? '').includes(needle)) return true;
+    await new Promise((resolve) => { setTimeout(resolve, 100); });
+  }
+  return false;
 }
 
 /**
@@ -58,7 +80,7 @@ async function resolveWorkspace(input: OnboardingFlowInput): Promise<string | un
     const hit = items.find((item) => item.path === input.workspacePath);
     if (hit !== undefined) return hit.workspaceId;
   }
-  return undefined;
+  return (await input.services.workspaces.initializeDefault())?.workspaceId;
 }
 
 /**
@@ -68,28 +90,37 @@ async function resolveWorkspace(input: OnboardingFlowInput): Promise<string | un
  */
 export async function prefillOnboardingSession(
   input: OnboardingFlowInput,
-): Promise<{ ok: true } | { ok: false; message: string }> {
+): Promise<{ ok: true; prefill: 'verified' | 'unverified' } | { ok: false; message: string }> {
   const { t } = input;
-  /*
-   * 没有显式选择时**不传工作区**：`startSession(undefined)` 用当前/最近的会话
-   * 工作区，与宿主调度插件同一条路径。显式传一个刚 `initializeDefault` 出来的 id
-   * 反而可能让「这个空白会话还没在导航里」的边界暴露出来。
-   */
   let workspaceId: string | undefined;
   try {
     workspaceId = await resolveWorkspace(input);
   } catch {
-    workspaceId = undefined;
+    return { ok: false, message: t('onboarding.error.workspace') };
   }
+  if (workspaceId === undefined) return { ok: false, message: t('onboarding.error.workspace') };
 
   try {
     input.services.uiWorkspace.startSession(workspaceId, {
       prompt: input.prompt,
-      whenDraftExists: 'replace',
+      whenDraftExists: 'append',
     });
   } catch {
     return { ok: false, message: t('onboarding.error.connect') };
   }
+
+  /*
+   * `startSession` 不返回结果，失败也只弹宿主 toast。能不能写 `started`，取决于
+   * 输入框里到底有没有这段 prompt —— 看不到就不写，让调用方保留弹窗给兜底。
+   */
+  const verify = input.verifyPrefill ?? ((prompt: string) => verifyComposer(prompt));
+  let verified = false;
+  try {
+    verified = await verify(input.prompt);
+  } catch {
+    verified = false;
+  }
+  if (!verified) return { ok: true, prefill: 'unverified' };
 
   try {
     await input.api.update({
@@ -101,7 +132,7 @@ export async function prefillOnboardingSession(
      * 会话已经开了、prompt 也在输入框里。这时把流程判失败会让用户再点一次，
      * 于是多出第二个会话。状态没写进去的代价只是下次打开再弹一遍。
      */
-    return { ok: true };
+    return { ok: true, prefill: 'verified' };
   }
-  return { ok: true };
+  return { ok: true, prefill: 'verified' };
 }

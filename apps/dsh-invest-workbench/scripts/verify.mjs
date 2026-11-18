@@ -204,7 +204,7 @@ const bundling = [...found.entries()]
   .filter(([name, { manifest }]) => name !== 'dsh-invest-workbench'
     && typeof manifest.dsh?.bundle?.patch === 'string')
   .map(([name]) => name);
-const notPacked = bundling.filter((name) => !deps.includes(name) && !NOT_IN_BUNDLE.has(name));
+const notPacked = bundling.filter((name) => !deps.includes(name));
 check(
   notPacked.length === 0,
   '工作区里每个插件包(声明了 dsh.bundle)都在开箱装里',

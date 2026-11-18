@@ -76,6 +76,26 @@ describe('OnboardingDialog', () => {
     view.unmount();
   });
 
+  test('预填失败时给出可复制的兜底内容与「完成」', async () => {
+    const onCopyFallback = vi.fn();
+    const onFinishFallback = vi.fn();
+    const view = mount(<OnboardingDialog
+      {...base}
+      busy={false}
+      fallbackPrompt="引导正文"
+      fallbackCopied={false}
+      onCopyFallback={onCopyFallback}
+      onFinishFallback={onFinishFallback}
+    />);
+    const textarea = document.body.querySelector('textarea') as HTMLTextAreaElement;
+    expect(textarea.value).toBe('引导正文');
+    await flush(() => { buttonByText('onboarding.fallback.copy')!.click(); });
+    expect(onCopyFallback).toHaveBeenCalledTimes(1);
+    await flush(() => { buttonByText('onboarding.fallback.done')!.click(); });
+    expect(onFinishFallback).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
   test('插画与导轨 aria-hidden；chips 是 toggle、目标组是 radiogroup', () => {
     const view = mount(<OnboardingDialog {...base} busy={false} />);
     expect(document.body.querySelector('[data-testid="onboarding-art"]')?.getAttribute('aria-hidden')).toBe('true');

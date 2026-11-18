@@ -1502,6 +1502,12 @@ export const DICT_ZH = {
   'onboarding.restartGroup': '上手引导',
   'onboarding.restartHint': '按你关心的市场重新挑几只标的、画一张图。',
   'onboarding.error.services': '当前页面缺少新建会话的能力；先在新会话里粘贴这段引导。',
+  'onboarding.workspace.none': '还没有选择工作区',
+  'onboarding.fallback.title': '会话已经打开，但引导内容没有自动填进输入框。',
+  'onboarding.fallback.hint': '复制下面这段，粘贴到输入框里发送即可；也可以直接点「完成」。',
+  'onboarding.fallback.copy': '复制引导内容',
+  'onboarding.fallback.copied': '已复制',
+  'onboarding.fallback.done': '完成',
 } satisfies Record<string, string>;
 
 /** 字典的 key 联合。 */

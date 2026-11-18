@@ -63,7 +63,7 @@ test.describe('首次引导', () => {
     await expect(narrow.locator('[data-market="cn"]')).toBeVisible();
   });
 
-  test.fixme('开始引导后新会话里预填 onboarding prompt', async ({ page }) => {
+  test('开始引导后要么预填进 composer，要么给出可复制的兜底', async ({ page }) => {
     await forgetOnboarding();
     await openChart(page);
     const dialog = onboardingDialog(page);
@@ -72,7 +72,28 @@ test.describe('首次引导', () => {
     await dialog.getByRole('button', { name: /开始引导|Start guide/ }).click();
 
     const composer = page.locator('[data-input-scroll] [contenteditable="true"]').first();
+    const fallback = page.getByText(/会话已经打开，但引导内容没有自动填进输入框|The conversation opened, but the guide text did not land/);
     await expect(composer).toBeVisible({ timeout: 30_000 });
-    await expect(composer).toContainText('dsh-invest-onboarding', { timeout: 20_000 });
+
+    // 两条合法结局：prompt 真的进了输入框，或者弹窗给出可复制的兜底。
+    await expect.poll(async () => {
+      const landed = ((await composer.textContent()) ?? '').includes('dsh-invest-onboarding');
+      return landed || await fallback.count() > 0;
+    }, { timeout: 20_000 }).toBe(true);
+
+    if (await fallback.count() > 0) {
+      const textarea = page.locator('.dsh-invest-onboarding-fallback-text');
+      await expect(textarea).toHaveValue(/dsh-invest-onboarding/);
+      await dialog.getByRole('button', { name: /完成|Done/ }).click();
+      await expect(dialog).toBeHidden();
+    } else {
+      await expect(composer).toContainText('dsh-invest-onboarding');
+    }
+
+    // 两种结局都会写 started（兜底由用户点「完成」确认），刷新后不再弹。
+    await page.reload();
+    await passModalGates(page);
+    await openChart(page);
+    await expect(onboardingDialog(page)).toHaveCount(0, { timeout: 10_000 });
   });
 });
