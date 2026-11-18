@@ -283,6 +283,15 @@ export interface InvestWorkbenchServiceLike {
   readonly nav: InvestNavRegistry;
   /** 请求重新打开首次引导（首页/自选空态与设置卡片共用）。 */
   readonly onboarding: import('../onboarding-request.ts').OnboardingRequest;
+  /**
+   * 报一条浏览器侧行为事件。
+   *
+   * 子插件不 value-import 核心的诊断桥,所以这里给一个窄口:事件经核心的
+   * `/client-log` 落到 host(名字变成 `client.<event>`),再由 provider 决定送不送云端。
+   * **只收标量**:动作 id、页面 id、布尔/数字,不要自由文本或凭据。标的代码这类
+   * 高基数标识只用于明确的浏览行为(`ui.instrument.*`),不要塞进别的属性。
+   */
+  report(event: string, fields?: Record<string, string | number | boolean>): void;
   /** 核心自带的标的详情页(窄屏整页 / 宽屏右栏)。 */
   readonly instrumentDetail?: InstrumentDetailFaceType;
   /** 注册一种窗口。 */

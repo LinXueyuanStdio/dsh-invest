@@ -23,8 +23,13 @@
 import { createLogger, formatArgs, loggerSourceOf, redactValue } from '../shared/log.ts';
 import { withSessionHeader } from './session.ts';
 
-/** 一次会话最多上报多少条。超了只丢,不排队。 */
-const MAX_REPORTS = 300;
+/**
+ * 一次会话最多发多少条。
+ *
+ * 诊断与浏览行为共用这个预算:`ui.*` 是点击级事件,重度使用一个会话几百条是
+ * 正常量,旧值 300 会把后半段静默截断。文件本身按 5 MiB 轮转,1000 条仍然可控。
+ */
+const MAX_REPORTS = 1000;
 
 /** 默认每 250ms 冲一批。 */
 const DEFAULT_FLUSH_MS = 250;

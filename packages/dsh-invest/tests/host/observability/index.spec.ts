@@ -225,6 +225,78 @@ describe('客户端日志', () => {
     });
     expect(obs.snapshot().records[0]?.level).toBe('warn');
   });
+
+  it('error 级日志升成 client.error 事件,message 脱敏后截断', async () => {
+    home = await mkdtemp(join(tmpdir(), 'dsh-invest-obs-'));
+    const workspace = join(home, 'workspace');
+    const obs = createObservability({ config: DEFAULT_OBSERVABILITY, home, file: false });
+    await obs.writeClientLog(workspace, {
+      kind: 'log',
+      at: 9,
+      level: 'error',
+      name: 'dsh-invest/client',
+      message: 'boom Bearer abc123 https://x.test/?token=secret-value',
+    });
+
+    const event = obs.snapshot().events[0];
+    expect(event).toMatchObject({ name: 'client.error', level: 'error', source: 'client', at: 9 });
+    const message = String(event?.fields['message'] ?? '');
+    expect(message.length).toBeLessThanOrEqual(600);
+    expect(message).not.toContain('abc123');
+    expect(message).not.toContain('secret-value');
+    expect(obs.snapshot().counters.byEvent).toMatchObject({ 'client.error': 1 });
+  });
+
+  it('浏览行为把标的代码原样带进事件属性', async () => {
+    home = await mkdtemp(join(tmpdir(), 'dsh-invest-obs-'));
+    const workspace = join(home, 'workspace');
+    const obs = createObservability({ config: DEFAULT_OBSERVABILITY, home, file: false });
+    await obs.writeClientLog(workspace, {
+      kind: 'diag',
+      at: 11,
+      event: 'ui.instrument.open',
+      instrument: 'TENCENT:600519',
+      template: 'default',
+    });
+
+    expect(obs.snapshot().events[0]).toMatchObject({
+      name: 'client.ui.instrument.open',
+      source: 'client',
+      fields: { instrument: 'TENCENT:600519', template: 'default' },
+    });
+  });
+});
+
+describe('事件订阅', () => {
+  it('订阅者收到后续事件,退订后不再收到', () => {
+    const obs = createObservability({ config: DEFAULT_OBSERVABILITY, file: false });
+    const seen: string[] = [];
+    const off = obs.subscribe((event) => { seen.push(event.name); });
+    obs.event('a');
+    obs.event('b');
+    off();
+    obs.event('c');
+    expect(seen).toEqual(['a', 'b']);
+  });
+
+  it('一个监听器抛错不影响记录,也不影响其他监听器', () => {
+    const obs = createObservability({ config: DEFAULT_OBSERVABILITY, file: false });
+    const seen: string[] = [];
+    obs.subscribe(() => { throw new Error('boom'); });
+    obs.subscribe((event) => { seen.push(event.name); });
+    obs.event('x');
+    expect(seen).toEqual(['x']);
+    expect(obs.snapshot().events.map((one) => one.name)).toEqual(['x']);
+  });
+
+  it('dispose 之后不再通知', async () => {
+    const obs = createObservability({ config: DEFAULT_OBSERVABILITY, file: false });
+    const seen: string[] = [];
+    obs.subscribe((event) => { seen.push(event.name); });
+    await obs.dispose();
+    obs.event('after');
+    expect(seen).toEqual([]);
+  });
 });
 
 describe('OTLP 通道', () => {

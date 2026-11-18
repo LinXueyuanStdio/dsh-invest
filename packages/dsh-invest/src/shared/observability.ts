@@ -145,6 +145,14 @@ export interface ObservabilityStatus {
 }
 
 /**
+ * 事件流监听器。
+ *
+ * 在记录路径上**同步**调用,所以它必须自己吞掉异常 —— 一个上报失败的监听器
+ * 不该让「记事件」这件事本身失败。
+ */
+export type TelemetryEventListener = (event: TelemetryEventRecord) => void;
+
+/**
  * 子插件消费的遥测服务面。
  *
  * **窄面**:没有 attach/dispose,也没有文件路径写操作 —— 消费方只能记日志、记事件、
@@ -155,6 +163,14 @@ export interface InvestTelemetryFace {
   logger(namespace?: string): InvestLogger;
   /** 记一条结构化运行事件。 */
   event(name: string, fields?: TelemetryFields, level?: LogLevel): void;
+  /**
+   * 订阅后续事件流(只读),返回退订函数。
+   *
+   * 存在的原因是「云上报归 provider」:核心只负责**产生并落本地**,把事件转给
+   * 外部服务是消费方的选择。所以这里给流,不给端点、不给开关 —— 换一个云服务
+   * 只需要换监听器,核心一行不用动。
+   */
+  subscribe(listener: TelemetryEventListener): () => void;
   /** 读最近记录(默认 200 条)。 */
   snapshot(limit?: number): TelemetrySnapshot;
   /** 等已排队的落盘写完(最多 1s)。 */

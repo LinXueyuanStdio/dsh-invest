@@ -1000,7 +1000,11 @@ export function installVelaExtensions(): void {
         const dispose = rich.mount(host, {
           ...(binding?.sessionId === undefined ? {} : { sessionId: binding.sessionId }),
           ...(binding?.workspace === undefined ? {} : { workspace: binding.workspace }),
-          onSelectSymbol: (symbol) => { api.setSymbol(symbol); },
+          onSelectSymbol: (symbol) => {
+            // 用户在这一层选标的才算浏览行为;程序化 setSymbol 不经过这里。
+            if (symbol !== api.symbol) reportToHost('ui.chart.symbol', { instrument: symbol });
+            api.setSymbol(symbol);
+          },
           ...(api.headerSlot === undefined ? {} : { headerSlot: api.headerSlot }),
           dockStrip: (element) => api.dockStrip(element),
         });
@@ -1056,7 +1060,10 @@ export function installVelaExtensions(): void {
             row.append(el('span', 'dsh-invest-ext-caption', symbol.venue));
           }
           if (active) row.append(el('span', 'dsh-invest-ext-badge', '●'));
-          row.addEventListener('click', () => { api.setSymbol(symbol.symbol); });
+          row.addEventListener('click', () => {
+            if (!active) reportToHost('ui.chart.symbol', { instrument: symbol.symbol });
+            api.setSymbol(symbol.symbol);
+          });
           list.append(row);
         }
         current.textContent = copy(`当前:${api.symbol}`, `Current: ${api.symbol}`);

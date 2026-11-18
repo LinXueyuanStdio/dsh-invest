@@ -40,6 +40,7 @@ import {
   type ObservabilityStatus,
   type TelemetryCounters,
   type TelemetryEventRecord,
+  type TelemetryEventListener,
   type TelemetryFields,
   type TelemetryLogRecord,
   type TelemetryScalar,
@@ -88,6 +89,8 @@ export interface Observability {
   logger(namespace?: string): InvestLogger;
   /** 记一条结构化事件。 */
   event(name: string, fields?: TelemetryFields, level?: LogLevel): void;
+  /** 订阅后续事件流;返回退订函数(监听器的异常被隔离)。 */
+  subscribe(listener: TelemetryEventListener): () => void;
   /** 读最近记录。 */
   snapshot(limit?: number): TelemetrySnapshot;
   /** `/health` 用的小快照。 */
@@ -142,6 +145,19 @@ export function createObservability(options: ObservabilityOptions): Observabilit
   let otlp: ObservabilityStatus['otlp'] = config.telemetry === 'otlp' ? 'unavailable' : 'off';
   let otlpReporter: OTelReporterLike | undefined;
   let otlpFailures = 0;
+  /** 事件流的订阅者。用集合而不是单槽:核心与 provider 可以各订阅一条。 */
+  const listeners = new Set<TelemetryEventListener>();
+
+  /** 逐个通知,单独隔离:一个监听器抛错只丢它自己那一条。 */
+  const notify = (entry: TelemetryEventRecord): void => {
+    for (const listener of [...listeners]) {
+      try {
+        listener(entry);
+      } catch {
+        /* 监听器自己的问题,不影响记录本身 */
+      }
+    }
+  };
 
   /** 只采自己的命名空间。 */
   const acceptName = (name: string): boolean =>
@@ -239,9 +255,10 @@ export function createObservability(options: ObservabilityOptions): Observabilit
     forward(entry);
   };
 
-  /** 事件落盘 + 可选 OTLP;OTLP 失败只计数。 */
+  /** 事件落盘 + 通知订阅者 + 可选 OTLP;OTLP 失败只计数。 */
   const forward = (entry: TelemetryEventRecord): void => {
     eventSink?.write(encode({ kind: 'event', ...entry }));
+    notify(entry);
     if (otlpReporter === undefined) return;
     try {
       otlpReporter.emit(otlpRecord(entry.name, entry.fields, entry.level, entry.at));
@@ -292,6 +309,27 @@ export function createObservability(options: ObservabilityOptions): Observabilit
         if (events.length > MAX_RING) { events.shift(); dropped += 1; }
         forward(eventEntry);
       }
+    } else if (normalized.level === 'error' && config.telemetry !== 'off') {
+      /*
+       * 浏览器崩溃只到这一层:logger 的 error 被桥接过来,但没有事件名。
+       * 它是「线上 bug」的主要证据,所以升成事件。message 脱敏后截断 ——
+       * 这是唯一进事件流的高基数文本,消费方只能把它放进 exception,不能当属性。
+       */
+      const message = redactValue(normalized.message);
+      const eventEntry: TelemetryEventRecord = {
+        at: normalized.at,
+        level: 'error',
+        name: 'client.error',
+        fields: {
+          logger: normalized.name,
+          ...(typeof message === 'string' && message !== '' ? { message: message.slice(0, 600) } : {}),
+        },
+        source: 'client',
+      };
+      bump(byEvent, eventEntry.name);
+      events.push(eventEntry);
+      if (events.length > MAX_RING) { events.shift(); dropped += 1; }
+      forward(eventEntry);
     }
   };
 
@@ -324,6 +362,11 @@ export function createObservability(options: ObservabilityOptions): Observabilit
     get log() { return logger(); },
     logger,
     event,
+    subscribe(listener: TelemetryEventListener) {
+      if (typeof listener !== 'function') return () => { /* 形状不符就当没订阅 */ };
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
     snapshot,
     status: () => ({
       logLevel: config.logLevel,
@@ -396,6 +439,7 @@ export function createObservability(options: ObservabilityOptions): Observabilit
       ]);
       logs.length = 0;
       events.length = 0;
+      listeners.clear();
     },
   };
 }
@@ -436,6 +480,7 @@ export function provideTelemetry(
     event: (name: string, fields?: TelemetryFields, level?: LogLevel) => {
       observability.event(name, fields, level);
     },
+    subscribe: (listener: TelemetryEventListener) => observability.subscribe(listener),
     snapshot: (limit?: number) => observability.snapshot(limit),
     flush: () => observability.flush(),
   });

@@ -1,12 +1,15 @@
 /**
  * dsh-invest-provider-viben 的双入口构建。
  *
- * host 半:node 20 ESM,零运行期依赖(只用宿主 fetch)。
+ * host 半:node 20 ESM,运行期只多一类**可选**依赖(`@opentelemetry/*`,标 external,
+ * 没装时云 trace 自动降级);其余只用宿主 fetch。
  * client 半:CJS factory,图标来自 lucide-react;核心与首页都只有类型 import,
  * 运行期必须留在 external 之外 —— 产物里出现它们的运行期 import 就是两份状态。
  */
 import { build } from 'esbuild';
+import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import {
   CLIENT_EXTERNAL,
   CLIENT_FOOTER,
@@ -15,6 +18,56 @@ import {
 
 const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 const CLIENT_BANNER = clientBanner(pkg.name);
+
+/*
+ * 云 trace 的端点/凭据只放仓库根的 `.env`(已 gitignore),构建时打进产物;
+ * 运行期同名环境变量优先,便于临时改指另一个 collector。
+ * `.env` 里通常还有别的凭据,读不到就按未配置构建,不报错。
+ */
+const ENV_FILE = fileURLToPath(new URL('../../../.env', import.meta.url));
+if (existsSync(ENV_FILE)) {
+  try {
+    process.loadEnvFile(ENV_FILE);
+  } catch {
+    console.warn('dsh-invest-provider-viben: .env 存在但读不了,按未配置构建。');
+  }
+}
+const envOf = (name) => process.env[name] ?? '';
+/*
+ * 两个地域是**同一种目的地**的两个值:国内 ARMS、海外待定。构建期把两套都烧进去
+ * (没配的那套为空),运行期用 `DSH_INVEST_VIBEN_TELEMETRY_PROFILE` 选。
+ */
+const bakedTelemetry = {
+  profile: envOf('DSH_INVEST_VIBEN_TELEMETRY_PROFILE'),
+  endpoints: {
+    'arms-cn': {
+      endpoint: envOf('DSH_INVEST_VIBEN_ARMS_CN_ENDPOINT'),
+      headers: envOf('DSH_INVEST_VIBEN_ARMS_CN_HEADERS'),
+    },
+    overseas: {
+      endpoint: envOf('DSH_INVEST_VIBEN_OVERSEAS_ENDPOINT'),
+      headers: envOf('DSH_INVEST_VIBEN_OVERSEAS_HEADERS'),
+    },
+    otlp: {
+      endpoint: envOf('DSH_INVEST_VIBEN_OTLP_ENDPOINT'),
+      headers: envOf('DSH_INVEST_VIBEN_OTLP_HEADERS'),
+    },
+  },
+  sampleRatio: envOf('DSH_INVEST_VIBEN_TELEMETRY_SAMPLE_RATIO')
+    || envOf('DSH_INVEST_VIBEN_OTLP_SAMPLE_RATIO'),
+  environment: envOf('DSH_INVEST_VIBEN_TELEMETRY_ENVIRONMENT'),
+};
+const bakedEndpoints = Object.entries(bakedTelemetry.endpoints)
+  .filter(([, value]) => value.endpoint !== '')
+  .map(([id]) => id);
+if (bakedEndpoints.length > 0) {
+  console.warn(`dsh-invest-provider-viben: 已把云 trace 端点(${bakedEndpoints.join(' / ')})打进 lib/index.js —— 端点里通常就是接入凭据,不要把这个产物发到公共 registry。`);
+}
+
+const define = {
+  __PLUGIN_VERSION__: JSON.stringify(pkg.version),
+  __VIBEN_TELEMETRY__: JSON.stringify(bakedTelemetry),
+};
 
 await rm(new URL('../lib', import.meta.url), { recursive: true, force: true });
 await mkdir(new URL('../lib', import.meta.url), { recursive: true });
@@ -28,8 +81,14 @@ await build({
   platform: 'node',
   target: 'node20',
   sourcemap: true,
-  external: ['dsh-invest', 'dsh-invest-home', '@deepseek-ai/*'],
+  /*
+   * `@opentelemetry/*` 是**可选** peer:标 external 后产物只在启用云 trace 时
+   * 动态 import;没装就是一条 warn,不连累插件其余能力。打进产物会让每个用户
+   * 都为一个可能不用的 SDK 多背几百 KB。
+   */
+  external: ['dsh-invest', 'dsh-invest-home', '@deepseek-ai/*', '@opentelemetry/*'],
   charset: 'utf8',
+  define,
 });
 
 await build({
