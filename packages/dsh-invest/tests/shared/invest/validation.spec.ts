@@ -29,6 +29,11 @@ describe('validateManifest', () => {
   it('label 必须双语且非空', () => {
     expect(codeOf(() => validateManifest(sampleManifest({ display: { zh: 'x', en: '' } })))).toBe('invalid-manifest');
   });
+  it('plugin 可选；给了就必须是非空包名', () => {
+    expect(validateManifest(sampleManifest({ plugin: 'dsh-invest-provider-sse' })).manifest.plugin)
+      .toBe('dsh-invest-provider-sse');
+    expect(codeOf(() => validateManifest(sampleManifest({ plugin: '   ' })))).toBe('invalid-manifest');
+  });
   it('markets 不能为空，marketKey 不能重复', () => {
     expect(codeOf(() => validateManifest(sampleManifest({ markets: [] })))).toBe('invalid-manifest');
     const dup = sampleManifest().markets[0]!;

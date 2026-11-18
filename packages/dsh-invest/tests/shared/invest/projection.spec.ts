@@ -16,6 +16,12 @@ describe('projectVenueInfo', () => {
     expect(info.caps.history?.markets).toEqual(['etf']);
     expect(info.caps.history?.timeframes).toEqual(['1d', '1w', '1M']);
   });
+
+  it('plugin 归属跟着投影走；没给就不出现这个键', () => {
+    expect(projectVenueInfo(sampleManifest({ plugin: 'dsh-invest-provider-sse' })).plugin)
+      .toBe('dsh-invest-provider-sse');
+    expect('plugin' in projectVenueInfo(sampleManifest())).toBe(false);
+  });
 });
 
 describe('supports', () => {

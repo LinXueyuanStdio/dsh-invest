@@ -27,6 +27,9 @@ import { createLocaleSource, type LocaleSource } from '../../src/client/locale-s
 import { createInvestSettings, type InvestSettingsStore } from '../../src/client/settings.ts';
 import { DICT_EN, interpolate } from '../../src/client/i18n.ts';
 import type { ProviderConfigApi, ProviderConfigList } from '../../src/client/provider-config-api.ts';
+import type { ProviderStatusApi } from '../../src/client/provider-status-api.ts';
+import type { ProviderStatusList } from '../../src/shared/provider-status.ts';
+import type { ChartsClient } from '../../src/client/charts-api.ts';
 import type { ProviderConfigView } from '../../src/shared/provider-config.ts';
 import type { ClientCtx } from '../../src/client/types.ts';
 import type { WebSocketLike } from '../../src/client/channel/client.ts';
@@ -110,6 +113,39 @@ function apiOf(views: readonly ProviderConfigView[], failure?: string): Provider
       return { ...found, configured: true };
     },
   };
+}
+
+/** provider 状态客户端替身。 */
+function statusOf(list: ProviderStatusList): ProviderStatusApi {
+  return { list: async () => list };
+}
+
+/** 只有一个包的 venue 归属。 */
+function statusWith(packageName: string, venues: readonly string[], configured = true): ProviderStatusList {
+  return {
+    revision: 1,
+    providers: [{ package: packageName, venues: [...venues], configs: ['x'], configured, writable: true }],
+    errors: [],
+  };
+}
+
+/** 图库替身:只回答列表(「在用」只数这里的标的)。 */
+function chartsOf(symbols: readonly string[]): ChartsClient {
+  return {
+    list: async () => ({
+      charts: symbols.map((symbol, index) => ({
+        slug: `chart-${index}`,
+        name: symbol,
+        symbol,
+        timeframe: '1d',
+        revision: 1,
+        updatedAt: 0,
+        source: 'file' as const,
+      })),
+      open: [],
+      active: null,
+    }),
+  } as unknown as ChartsClient;
 }
 
 /** 组件需要的绑定。 */
@@ -359,6 +395,8 @@ describe('provider 行页', () => {
         }),
         viewOf('theirs', 'other', {}),
       ]),
+      providerStatus: statusOf(statusWith(PROVIDER, ['binance', 'binance-testnet'])),
+      charts: chartsOf(['BINANCE:BTCUSDT', 'BINANCE:ETHUSDT', 'OTHER:X']),
     });
     await withView(createElement(ProviderRowPage, { view: 'page', packageName: PROVIDER, bindings }), async (view) => {
       await flush(async () => { await Promise.resolve(); });
@@ -367,6 +405,9 @@ describe('provider 行页', () => {
       expect(view.text()).toContain('API Key');
       // 状态行:已配置 + 掩码(不出现完整值)。
       expect(view.text()).toContain(copy('providerPage.configuredMasked', { masked: '••••wxyz' }));
+      // 归属与用量:两个 venue,两张图在用。
+      expect(view.text()).toContain(copy('providerPage.statusVenues', { count: 2 }));
+      expect(view.text()).toContain(copy('providerPage.statusInUse', { count: 2 }));
     });
   });
 
@@ -391,6 +432,21 @@ describe('provider 行页', () => {
       // secret 没填 ⇒ 不写这个字段;写请求仍然发出(空的 values)。
       expect(api.writes).toEqual([{ id: 'mine', values: {} }]);
       expect(container.text()).toContain(copy('prefs.providers.saved'));
+    });
+  });
+
+  test('运行状态读失败时说明并给重试,配置表单仍然可用', async () => {
+    const statusApi: ProviderStatusApi = { list: async () => { throw new Error('status down'); } };
+    const bindings = bindingsOf({
+      providerConfigs: apiOf([viewOf('mine', PROVIDER)]),
+      providerStatus: statusApi,
+    });
+    await withView(createElement(ProviderRowPage, { view: 'page', packageName: PROVIDER, bindings }), async (view) => {
+      await flush(async () => { await Promise.resolve(); });
+      expect(view.text()).toContain(copy('providerPage.statusFailed', { message: 'status down' }));
+      // 状态是补充信息:它坏了不该带走 API Key 与 Save。
+      expect(view.text()).toContain('API Key');
+      expect(view.queryAll('button').some((one) => one.textContent === copy('prefs.providers.save'))).toBe(true);
     });
   });
 

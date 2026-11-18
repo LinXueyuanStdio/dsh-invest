@@ -23,6 +23,9 @@ import { RefreshCw, TrendingUp } from 'lucide-react';
 import { NAMESPACE, PANEL_ID } from './constants.ts';
 import { describeError } from '../shared/errors.ts';
 import type { ProviderConfigApi, ProviderConfigList } from './provider-config-api.ts';
+import type { ProviderStatusApi } from './provider-status-api.ts';
+import type { ChartsClient } from './charts-api.ts';
+import type { ProviderStatusEntry } from '../shared/provider-status.ts';
 import type { ProviderConfigView } from '../shared/provider-config.ts';
 import { ProviderConfigEditor } from './components/provider-settings.tsx';
 import { currentInvestService } from './invest/current.ts';
@@ -78,6 +81,10 @@ export interface PluginPageBindings {
   readonly open: OpenInvestSeat;
   /** 缺省取壳上的客户端。 */
   readonly providerConfigs?: ProviderConfigApi;
+  /** 缺省取壳上的状态客户端。 */
+  readonly providerStatus?: ProviderStatusApi;
+  /** 缺省取壳上的图库客户端(算「几张图在用」)。 */
+  readonly charts?: ChartsClient;
   /** 缺省请求 `/dsh-invest/health`。 */
   readonly health?: () => Promise<PluginHealth>;
   readonly warn?: (message: string) => void;
@@ -362,6 +369,103 @@ export function WorkbenchOverview({ view, bindings }: { readonly view?: string; 
       createElement('p', { className: 'dsh-invest-settings-hint' }, kit.t('pluginPage.sourcesHint'))));
 }
 
+/** 一个包当前的运行归属与用量。 */
+interface ProviderUsage {
+  readonly state: 'loading' | 'ready' | 'missing' | 'failed' | 'unavailable';
+  readonly entry?: ProviderStatusEntry;
+  readonly inUse?: number;
+  readonly message?: string;
+}
+
+/**
+ * 读这个包的 venue 归属与「被几张图使用」。
+ *
+ * 「在用」只数图库文档里的标的:`FMP:AAPL` 的前缀就是 venue。读不到图表列表时
+ * 只是不显示这个数字,不把整行状态判成失败 —— 配置表单仍然可用。
+ * @param packageName - 行页对应的 provider 包名。
+ * @param bindings - 环境能力。
+ * @returns 状态与重试入口。
+ */
+function useProviderUsage(packageName: string, bindings: PluginPageBindings): { usage: ProviderUsage; reload: () => void } {
+  const api = bindings.providerStatus ?? getShell()?.providerStatus;
+  const charts = bindings.charts ?? getShell()?.charts;
+  const [usage, setUsage] = useState<ProviderUsage>(api === undefined ? { state: 'unavailable' } : { state: 'loading' });
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    if (api === undefined) {
+      setUsage({ state: 'unavailable' });
+      return undefined;
+    }
+    let live = true;
+    setUsage({ state: 'loading' });
+    void (async () => {
+      try {
+        const list = await api.list();
+        if (!live) return;
+        const entry = list.providers.find((one) => one.package === packageName);
+        if (entry === undefined) {
+          setUsage({ state: 'missing' });
+          return;
+        }
+        let inUse: number | undefined;
+        if (charts !== undefined && entry.venues.length > 0) {
+          try {
+            const documents = await charts.list();
+            if (!live) return;
+            const venues = new Set(entry.venues.map((venue) => venue.toLowerCase()));
+            inUse = documents.charts.filter((chart) => {
+              const prefix = chart.symbol.split(':')[0] ?? '';
+              return venues.has(prefix.toLowerCase());
+            }).length;
+          } catch {
+            inUse = undefined;
+          }
+        }
+        if (live) setUsage({ state: 'ready', entry, ...(inUse === undefined ? {} : { inUse }) });
+      } catch (error) {
+        if (live) setUsage({ state: 'failed', message: describeError(error) });
+      }
+    })();
+    return () => { live = false; };
+  }, [api, charts, packageName, revision]);
+  return { usage, reload: () => { setRevision((count) => count + 1); } };
+}
+
+/** 一行运行归属:几个源、几张图在用、配置好没有。 */
+function UsageLine({ usage, kit, onRetry }: {
+  readonly usage: ProviderUsage;
+  readonly kit: { t: (key: string, params?: Record<string, string | number>) => string };
+  readonly onRetry: () => void;
+}): ReactElement | null {
+  if (usage.state === 'unavailable' || usage.state === 'loading') return null;
+  if (usage.state === 'failed') {
+    return createElement(ReadFailure, {
+      message: usage.message ?? '',
+      label: 'providerPage.statusFailed',
+      t: kit.t,
+      onRetry,
+    });
+  }
+  if (usage.state === 'missing' || usage.entry === undefined) {
+    return createElement('p', {
+      className: 'dsh-invest-provider-config-note',
+      'data-testid': 'plugin-provider-status',
+      'data-state': 'missing',
+    }, kit.t('providerPage.statusMissing'));
+  }
+  const entry = usage.entry;
+  const parts = [
+    entry.venues.length === 0 ? undefined : kit.t('providerPage.statusVenues', { count: entry.venues.length }),
+    usage.inUse === undefined || usage.inUse === 0 ? undefined : kit.t('providerPage.statusInUse', { count: usage.inUse }),
+    entry.configured ? kit.t('providerPage.statusConfigured') : kit.t('providerPage.statusNotConfigured'),
+  ].filter((part): part is string => part !== undefined);
+  return createElement('p', {
+    className: 'dsh-invest-provider-config-note',
+    'data-testid': 'plugin-provider-status',
+    'data-state': entry.configured ? 'configured' : 'missing',
+  }, parts.join(' · '));
+}
+
 /**
  * 一个 provider 包的行页:该包注册的全部配置视图。
  *
@@ -375,6 +479,7 @@ export function WorkbenchOverview({ view, bindings }: { readonly view?: string; 
 export function ProviderRowPage({ view, packageName, bindings }: { readonly view?: string; readonly packageName: string; readonly bindings: PluginPageBindings }): ReactElement | null {
   const kit = useInvestKit(bindings.localeSource, NAMESPACE);
   const { read, reload } = useProviderList(bindings);
+  const usage = useProviderUsage(packageName, bindings);
   const api = bindings.providerConfigs ?? getShell()?.providerConfigs;
   if (view !== undefined && view !== 'page') return null;
 
@@ -393,6 +498,7 @@ export function ProviderRowPage({ view, packageName, bindings }: { readonly view
   }
   const panels = currentInvestService()?.providerConfigPanels.list();
   return createElement('div', { className: 'dsh-invest-provider-config', 'data-testid': `plugin-provider-${packageName}` },
+    createElement(UsageLine, { usage: usage.usage, kit, onRetry: usage.reload }),
     ...views.map((entry) => createElement('section', {
       key: entry.id,
       className: 'dsh-invest-provider-config-form',
@@ -432,6 +538,10 @@ export interface InstallPluginPageDeps {
   readonly warn: (message: string) => void;
   /** 测试注入:provider 配置客户端。 */
   readonly providerConfigs?: ProviderConfigApi;
+  /** 测试注入:provider 状态客户端。 */
+  readonly providerStatus?: ProviderStatusApi;
+  /** 测试注入:图库客户端(算「几张图在用」)。 */
+  readonly charts?: ChartsClient;
   /** 测试注入:健康读取。 */
   readonly health?: () => Promise<PluginHealth>;
 }
@@ -455,6 +565,8 @@ export function installPluginPage(ctx: ClientCtx, deps: InstallPluginPageDeps): 
     settings: deps.settings,
     open,
     ...(deps.providerConfigs === undefined ? {} : { providerConfigs: deps.providerConfigs }),
+    ...(deps.providerStatus === undefined ? {} : { providerStatus: deps.providerStatus }),
+    ...(deps.charts === undefined ? {} : { charts: deps.charts }),
     ...(deps.health === undefined ? {} : { health: deps.health }),
     warn: deps.warn,
   };

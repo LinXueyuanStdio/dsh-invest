@@ -115,10 +115,10 @@ export function apply(ctx: InvestHostCtx & { get?(name: string): unknown }, conf
    * 数据，capabilities 与 `venue.timeframes` 都从它派生；在线改配置不会换周期表，
    * 必须重新加载插件（与日志里的那句话一致）。
    */
-  registerVenueEffect(ctx, 'fmp:venues', () => ctx.invest.provideVenues(fmpManifests({
-    auth,
-    intraday: initial.intraday,
-  })));
+  registerVenueEffect(ctx, 'fmp:venues', () => ctx.invest.provideVenues(
+    fmpManifests({ auth, intraday: initial.intraday })
+      .map((manifest) => ({ ...manifest, plugin: PLUGIN_NAME })),
+  ));
 
   /*
    * Key 的界面入口:插件页的行页与「提供商配置」共用这一份后端。写的是官方

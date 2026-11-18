@@ -109,7 +109,7 @@ export function apply(ctx: InvestHostCtx & { get?(name: string): unknown }, conf
 
   const manifest = coingeckoManifest({ auth });
   try {
-    registerVenueEffect(ctx, 'coingecko:detail', () => ctx.invest.provideVenue(manifest));
+    registerVenueEffect(ctx, 'coingecko:detail', () => ctx.invest.provideVenue({ ...manifest, plugin: PLUGIN_NAME }));
   } catch (error) {
     log.warn(`详情切面注册失败:${error instanceof Error ? error.message : String(error)}`);
   }

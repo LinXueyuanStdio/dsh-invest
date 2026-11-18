@@ -1,0 +1,111 @@
+/**
+ * provider 状态投影:按包名归并 venue 与配置后端,读失败的配置项单列。
+ * @module tests/host/invest/provider-status
+ */
+
+import { describe, expect, it } from 'vitest';
+import type { ProviderConfigBackend, ProviderConfigField } from '../../../src/shared/provider-config.ts';
+import type { VenueInfo } from '../../../src/shared/invest/projection.ts';
+import { projectProviderStatus } from '../../../src/host/invest/provider-status.ts';
+
+/** 一个最小 venue 投影。 */
+function venueOf(id: string, plugin?: string): VenueInfo {
+  return {
+    id: id as VenueInfo['id'],
+    ...(plugin === undefined ? {} : { plugin }),
+    display: { zh: id, en: id },
+    markets: [],
+    caps: {},
+  };
+}
+
+/** 一个只有 secret 字段的配置后端。 */
+function backendOf(
+  id: string,
+  plugin: string | undefined,
+  options: { configured?: boolean; fails?: boolean; writable?: boolean } = {},
+): ProviderConfigBackend {
+  const fields: ProviderConfigField[] = [
+    { key: 'apiKey', label: { zh: 'Key', en: 'Key' }, kind: 'secret', env: `${id.toUpperCase()}_API_KEY` },
+  ];
+  return {
+    id,
+    label: { zh: id, en: id },
+    ...(plugin === undefined ? {} : { plugin }),
+    fields,
+    async read() {
+      if (options.fails === true) throw new Error(`${id} unreadable`);
+      return { apiKey: options.configured === true ? 'stored' : '' };
+    },
+    async write(values) {
+      return { apiKey: typeof values['apiKey'] === 'string' ? values['apiKey'] : '' };
+    },
+    ...(options.writable === false ? {} : {}),
+  };
+}
+
+describe('projectProviderStatus', () => {
+  it('按包名归并 venue 与配置项,并按包名排序', async () => {
+    const status = await projectProviderStatus({
+      revision: 7,
+      venues: [
+        venueOf('fmp', 'dsh-invest-provider-fmp'),
+        venueOf('coingecko', 'dsh-invest-provider-coingecko'),
+        venueOf('sse', 'dsh-invest-provider-sse'),
+      ],
+      backends: [
+        backendOf('fmp', 'dsh-invest-provider-fmp', { configured: true }),
+        backendOf('coingecko', 'dsh-invest-provider-coingecko'),
+      ],
+    });
+    expect(status.revision).toBe(7);
+    expect(status.errors).toEqual([]);
+    expect(status.providers.map((entry) => entry.package)).toEqual([
+      'dsh-invest-provider-coingecko',
+      'dsh-invest-provider-fmp',
+      'dsh-invest-provider-sse',
+    ]);
+    const fmp = status.providers.find((entry) => entry.package === 'dsh-invest-provider-fmp')!;
+    expect(fmp).toMatchObject({ venues: ['fmp'], configs: ['fmp'], configured: true, writable: true });
+    const sse = status.providers.find((entry) => entry.package === 'dsh-invest-provider-sse')!;
+    expect(sse).toMatchObject({ venues: ['sse'], configs: [], configured: false, writable: false });
+  });
+
+  it('同一包的多张卡片归到一起;一张已配置就算已配置', async () => {
+    const status = await projectProviderStatus({
+      revision: 1,
+      venues: [],
+      backends: [
+        backendOf('binance', 'dsh-invest-provider-binance'),
+        backendOf('binance-testnet', 'dsh-invest-provider-binance', { configured: true }),
+      ],
+    });
+    expect(status.providers).toEqual([{
+      package: 'dsh-invest-provider-binance',
+      venues: [],
+      configs: ['binance', 'binance-testnet'],
+      configured: true,
+      writable: true,
+    }]);
+  });
+
+  it('没有 plugin 归属的 venue/后端不猜归属', async () => {
+    const status = await projectProviderStatus({
+      revision: 2,
+      venues: [venueOf('sse'), venueOf('fmp', 'dsh-invest-provider-fmp')],
+      backends: [backendOf('mystery', undefined, { configured: true })],
+    });
+    expect(status.providers.map((entry) => entry.package)).toEqual(['dsh-invest-provider-fmp']);
+  });
+
+  it('一个配置项读失败只进 errors,并且这个包不算可写', async () => {
+    const status = await projectProviderStatus({
+      revision: 3,
+      venues: [venueOf('fmp', 'dsh-invest-provider-fmp')],
+      backends: [backendOf('fmp', 'dsh-invest-provider-fmp', { fails: true })],
+    });
+    expect(status.errors).toEqual([{ id: 'fmp', message: 'fmp unreadable' }]);
+    const fmp = status.providers.find((entry) => entry.package === 'dsh-invest-provider-fmp')!;
+    expect(fmp).toMatchObject({ configured: false, writable: false, venues: ['fmp'], configs: ['fmp'] });
+  });
+});

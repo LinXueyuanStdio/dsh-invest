@@ -259,6 +259,6 @@ export function apply(ctx: InvestHostCtx): void {
           ? (options) => ctx.invest.credentialStore(options)
           : undefined,
       ),
-    )),
+    ).map((manifest) => ({ ...manifest, plugin: PLUGIN_NAME }))),
   );
 }

@@ -347,6 +347,14 @@ export interface Facets {
 /** 一份 venue manifest。 */
 export interface VenueManifest {
   readonly id: VenueId;
+  /**
+   * 提供它的 npm 包名（`dsh-invest-provider-fmp` 这类）。
+   *
+   * 核心**不解释**它，只用于归属：插件页的行页据此找到「这个包注册了哪些
+   * venue」，`/provider-status` 与「被几张图使用」都读这一份。可选 —— 老插件
+   * 不带它时，那个 venue 只是没有归属，不会被拒绝。
+   */
+  readonly plugin?: string;
   readonly display: LocalizedText;
   readonly description?: LocalizedText;
   readonly icon?: PluginIcon;

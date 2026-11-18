@@ -118,7 +118,7 @@ export function apply(ctx: InvestHostCtx & CtxLike): void {
             { credentials: () => ctx.invest.credentials },
             longbridgeExecutionFacet(credentialStore),
             longbridgeDetailFacet(() => ctx.invest.credentials, log),
-          ),
+          ).map((manifest) => ({ ...manifest, plugin: PLUGIN_NAME })),
         );
       },
     );
