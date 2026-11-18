@@ -25,6 +25,8 @@ import type {
   DetailResult,
   DetailSection,
   InvestDetailsCatalog,
+  ProfileDocument,
+  ProfileSection,
 } from '../../shared/detail.ts';
 
 /** 每个 section 的缓存 TTL。 */
@@ -88,6 +90,55 @@ const SECTION_TEXT: Readonly<Record<DetailSection, { zh: string; en: string }>> 
   profile: { zh: '简况', en: 'profile' },
   depth: { zh: '盘口', en: 'depth' },
 };
+
+/**
+ * **合并式** section：同一 section 的多个 provider 成功结果拼接，而不是取第一个。
+ *
+ * 只有 `profile` 是文档形状（一个 `ProfileDocument` 就是一串可独立渲染的段落），
+ * 拼接后仍是合法文档。`news` / `announcements` 是**流**（有时间序与游标），
+ * 拼接两条来自不同源的流会让「下一页」失去意义；`depth` 是**快照**，拼接没有语义。
+ * 所以这里是白名单，不是默认行为。
+ */
+const MERGED_SECTIONS: ReadonlySet<DetailSection> = new Set<DetailSection>(['profile']);
+
+/** 一个参与合并的成功结果。 */
+interface MergedProfile {
+  readonly provider: { readonly id: string; readonly label: { readonly zh: string; readonly en: string } };
+  readonly doc: ProfileDocument;
+  readonly asOf: number;
+}
+
+/**
+ * 把多份简况拼成一份。
+ *
+ * 规则（每条都为了「面板不出现两份同名段」）：
+ *  - 标题/副标题/更新时刻取**第一份**（优先级最高的那个源就是主来源）；
+ *  - 段落按 provider 顺序拼接，**同 id 的后者丢弃**（React key 与锚点都按 id）；
+ *  - warnings 全部保留 —— 可选段失败不该被合并吞掉。
+ * @param parts - 按优先级排好序的成功结果。
+ * @returns 合并后的一份简况。
+ */
+function mergeProfiles(parts: readonly MergedProfile[]): ProfileDocument {
+  const seen = new Set<string>();
+  const sections: ProfileSection[] = [];
+  const warnings: string[] = [];
+  for (const part of parts) {
+    for (const section of part.doc.sections) {
+      if (seen.has(section.id)) continue;
+      seen.add(section.id);
+      sections.push(section);
+    }
+    if (part.doc.warnings !== undefined) warnings.push(...part.doc.warnings);
+  }
+  const first = parts[0]!;
+  return {
+    title: first.doc.title,
+    ...(first.doc.subtitle === undefined ? {} : { subtitle: first.doc.subtitle }),
+    ...(first.doc.updatedAt === undefined ? {} : { updatedAt: first.doc.updatedAt }),
+    sections,
+    ...(warnings.length === 0 ? {} : { warnings }),
+  };
+}
 
 /**
  * 工作区缓存键。
@@ -211,6 +262,7 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
         .filter((provider) => typeof provider[section] === 'function');
       let remembered: DetailResponse<never> | undefined;
       let lastNotCovered: DetailResponse<never> | undefined;
+      const merged: MergedProfile[] = [];
 
       for (const provider of candidates) {
         const method = provider[section] as (
@@ -232,6 +284,10 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
         }
 
         if (result.ok === true) {
+          if (MERGED_SECTIONS.has(section)) {
+            merged.push({ provider, doc: result.data as ProfileDocument, asOf: result.asOf });
+            continue;
+          }
           const response: DetailResponse<unknown> = {
             ok: true,
             section,
@@ -253,6 +309,21 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
         if (remembered === undefined && code !== 'not-covered' && code !== 'unavailable') remembered = failed;
       }
 
+      if (merged.length > 0) {
+        const primary = merged[0]!;
+        const response: DetailResponse<unknown> = {
+          ok: true,
+          section,
+          // 主来源就是优先级最高的那一个；其余来源的段落已并进 data。
+          source: { id: primary.provider.id, label: primary.provider.label },
+          // 数据点时刻取最新的一份：合并后任何一段更新都意味着整份新了。
+          asOf: Math.max(...merged.map((one) => one.asOf)),
+          fetchedAt: now(),
+          data: mergeProfiles(merged),
+        };
+        cache.set(cacheKey, { at: now(), value: response });
+        return response;
+      }
       return remembered ?? lastNotCovered ?? notCovered(section, query.locale);
     })();
 

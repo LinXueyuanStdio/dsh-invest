@@ -296,3 +296,85 @@ describe('createDetailService', () => {
     expect(good).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('profile 合并（同一 section 的多个 provider 拼接）', () => {
+  /** 一份最小简况：id 前缀 + 一段 facts。 */
+  function doc(prefix: string, ids: readonly string[], asOf = 10): DetailResult<unknown> {
+    return {
+      ok: true,
+      asOf,
+      data: {
+        title: `${prefix}标题`,
+        sections: ids.map((id) => ({
+          id,
+          title: `${prefix}-${id}`,
+          kind: 'facts' as const,
+          facts: [{ label: 'L', value: prefix }],
+        })),
+      },
+    };
+  }
+
+  function profile(id: string, result: () => Promise<DetailResult<unknown>>, priority?: number) {
+    return {
+      id,
+      label: { zh: id, en: id },
+      priority: priority ?? 100,
+      accepts: () => true,
+      profile: vi.fn(result),
+    };
+  }
+
+  test('按优先级拼接段落，主来源取第一个；同名 id 后者丢弃', async () => {
+    const { service } = serviceOf([
+      profile('a:f10', async () => doc('F10', ['overview', 'holders']), 100),
+      profile('a:qa', async () => doc('QA', ['holders', 'qa'], 20), 120),
+    ]);
+    const result = await service.read('profile', query, {});
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const data = result.data as { title: string; sections: Array<{ id: string; title: string }> };
+    expect(result.source.id).toBe('a:f10');
+    expect(data.title).toBe('F10标题');
+    expect(data.sections.map((one) => one.id)).toEqual(['overview', 'holders', 'qa']);
+    // 后者的 holders 被丢掉，保留的是前者的。
+    expect(data.sections.find((one) => one.id === 'holders')?.title).toBe('F10-holders');
+  });
+
+  test('第二个源失败不影响合并；第一个源的 warnings 保留', async () => {
+    const first = vi.fn(async (): Promise<DetailResult<unknown>> => ({
+      ok: true,
+      asOf: 10,
+      data: { title: 'T', sections: [], warnings: ['净值读取失败'] },
+    }));
+    const second = vi.fn(async (): Promise<DetailResult<unknown>> => ({
+      ok: false, code: 'upstream-error', message: 'boom', retryable: true,
+    }));
+    const { service } = serviceOf([
+      profile('a:f10', first, 100),
+      profile('a:qa', second, 120),
+    ]);
+    const result = await service.read('profile', query, {});
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data).toMatchObject({ title: 'T', warnings: ['净值读取失败'] });
+  });
+
+  test('全部失败返回可重试错误，不是空文档', async () => {
+    const { service } = serviceOf([
+      profile('a:f10', async () => ({ ok: false, code: 'upstream-error', message: 'boom', retryable: true }), 100),
+    ]);
+    const result = await service.read('profile', query, {});
+    expect(result).toMatchObject({ ok: false, code: 'upstream-error', retryable: true });
+  });
+
+  test('news 仍是回退链：第一个成功就返回，第二个不再调用', async () => {
+    const first = vi.fn(async () => ok(1));
+    const second = vi.fn(async () => ok(2));
+    const { service } = serviceOf([provider('a:one', first), provider('a:two', second, { priority: 120 })]);
+    const result = await service.read('news', query, {});
+    expect(result.ok).toBe(true);
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).not.toHaveBeenCalled();
+  });
+});
