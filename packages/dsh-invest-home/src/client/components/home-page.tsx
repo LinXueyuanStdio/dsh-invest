@@ -61,6 +61,8 @@ export interface HomePageProps {
   readonly searchHub?: InvestHomeSearchHub;
   /** 请求重新打开引导（核心的 `ctx.invest.onboarding`）；缺席时不画入口。 */
   readonly onRestartGuide?: () => void;
+  /** 上报一条浏览器侧行为(核心的 `ctx.invest.report`);缺席时只是不报。 */
+  readonly report?: (event: string, fields: Record<string, string | number | boolean>) => void;
 }
 
 /** 当前展开的行内面板(同时只开一个)。搜索是独立的模态浮层,不占这一行。 */
@@ -158,9 +160,11 @@ export function HomePage(props: HomePageProps): ReactElement {
   }, []);
 
   const selectTab = useCallback((id: string): void => {
+    // 重复点当前 tab 不算一次切换;默认落点也不经过这里(所以不会被当成用户行为)。
+    if (id !== activeTab?.id) props.report?.('ui.home.tab', { tab: id });
     setActiveId(id);
     resetScroll();
-  }, [resetScroll]);
+  }, [activeTab?.id, props.report, resetScroll]);
 
   const shift = useCallback((direction: -1 | 1): void => {
     if (activeIndex < 0) return;

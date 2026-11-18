@@ -56,7 +56,7 @@ import {
   translateWith,
   type LocaleSource,
 } from './i18n.ts';
-import { asRecord, localeFaceOf, navFaceOf, slotsOf } from './services.ts';
+import { asRecord, localeFaceOf, navFaceOf, reportFaceOf, slotsOf } from './services.ts';
 import { entrySeated } from './slots.ts';
 import { ensureStyles } from './styles.ts';
 import type { InvestHomeTabProps } from './tab.ts';
@@ -122,6 +122,7 @@ function makeHomeNavPage(deps: {
   readonly localeSource: LocaleSource;
   readonly searchHub: ReturnType<typeof createSearchHub>;
   readonly onRestartGuide?: () => void;
+  readonly report?: (event: string, fields: Record<string, string | number | boolean>) => void;
 }): (props: InvestNavPageProps) => ReactElement {
   return function HomeNavPage(props: InvestNavPageProps): ReactElement {
     return createElement(HomePage, {
@@ -133,6 +134,7 @@ function makeHomeNavPage(deps: {
       ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
       ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
       ...(deps.onRestartGuide === undefined ? {} : { onRestartGuide: deps.onRestartGuide }),
+      ...(deps.report === undefined ? {} : { report: deps.report }),
     });
   };
 }
@@ -460,6 +462,7 @@ export function apply(ctx: ClientCtx): void {
           registry,
           localeSource,
           searchHub,
+          report: reportFaceOf(invest),
           onRestartGuide: () => {
             const raw = invest as { onboarding?: { request?: () => void } } | undefined;
             raw?.onboarding?.request?.();
