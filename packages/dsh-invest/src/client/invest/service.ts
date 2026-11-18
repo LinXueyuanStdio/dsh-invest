@@ -25,6 +25,7 @@ import type { InstrumentId } from '../../shared/market/ids.ts';
 import type { InstrumentDetailFace } from '../instrument/types.ts';
 import { cascadeGeometry } from './geometry.ts';
 import { createInvestNav } from './nav.ts';
+import { createOnboardingRequest, type OnboardingRequest } from '../onboarding-request.ts';
 import { scopeKey, type InvestScope } from './scope.ts';
 import { createWatchlistRegistry } from './watchlist.ts';
 import type {
@@ -112,6 +113,8 @@ export const INVEST_FEATURES = [
   'keybinding',
   /** `ChartApi.marks`：时间轴标记。 */
   'marks',
+  /** `ctx.invest.onboarding`：请求重新打开首次引导。 */
+  'onboarding',
 ] as const;
 
 /** 窗口的默认几何。 */
@@ -137,6 +140,8 @@ export interface InvestWorkbenchOptions {
   readonly version?: string;
   /** 标的详情服务面（核心必带；老测试用 fake face）。 */
   readonly instrumentDetail: InstrumentDetailFace;
+  /** 引导请求面；测试可注入同一份以断言。 */
+  readonly onboarding?: OnboardingRequest;
 }
 
 /** 注册表的内容总览(命令面板、诊断、测试用)。 */
@@ -203,6 +208,7 @@ export function createInvestWorkbenchService(
    * 页面壳自己订阅 `nav.subscribe`（见 InvestTab 的 ShellBody）。
    */
   const nav = createInvestNav(warn);
+  const onboarding = options.onboarding ?? createOnboardingRequest();
   const listeners = new Set<() => void>();
   const scopes = new Map<string, ScopeState>();
 
@@ -355,6 +361,7 @@ export function createInvestWorkbenchService(
     features: INVEST_FEATURES,
     watchlist,
     nav,
+    onboarding,
     instrumentDetail: options.instrumentDetail,
     providerConfigPanels,
     charts: chartProviderRegistry,

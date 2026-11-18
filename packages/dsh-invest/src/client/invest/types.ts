@@ -273,6 +273,8 @@ export interface InvestWorkbenchServiceLike {
    * 自选页由 `dsh-invest-watchlist` 注册；图表/策略由核心自己注册。
    */
   readonly nav: InvestNavRegistry;
+  /** 请求重新打开首次引导（首页/自选空态与设置卡片共用）。 */
+  readonly onboarding: import('../onboarding-request.ts').OnboardingRequest;
   /** 核心自带的标的详情页(窄屏整页 / 宽屏右栏)。 */
   readonly instrumentDetail?: InstrumentDetailFaceType;
   /** 注册一种窗口。 */
