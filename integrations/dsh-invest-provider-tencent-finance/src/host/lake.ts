@@ -25,7 +25,7 @@ import { fetchCatalog, httpStatusError, statusOf, type TencentInstrument } from 
 import { bar, TF_MS, type Bar } from './lake-types.ts';
 import { parseDaily, utcDateOfTime } from './parse.ts';
 import { tencentSymbolOf } from './symbol.ts';
-import { A_SHARE_HOLIDAYS } from './facets.ts';
+import { A_SHARE_HOLIDAYS } from './holidays.ts';
 
 /** 湖里的市场类型,与 `ctx.invest` 的 `marketType` 同一取值。 */
 export const LAKE_MARKET_TYPE = 'stock';
