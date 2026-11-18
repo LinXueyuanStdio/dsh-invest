@@ -58,10 +58,18 @@ function makeHub(
   return createDatasetHub({ providerOf: lookup, reader, schedule, ...extra });
 }
 
-/** 记录帧的 sink；`push` 返回 true 表示接住了（latest 的账本语义）。 */
+/** 记录帧与错误的 sink；`push` 返回 true 表示接住了（latest 的账本语义）。 */
 function collector() {
   const frames: DatasetEvent[] = [];
-  return { frames, sink: { push: (frame: DatasetEvent) => { frames.push(frame); return true; } } };
+  const errors: Array<{ code: string; message: string }> = [];
+  return {
+    frames,
+    errors,
+    sink: {
+      push: (frame: DatasetEvent) => { frames.push(frame); return true; },
+      error: (failure: { code: string; message: string }) => { errors.push(failure); },
+    },
+  };
 }
 
 afterEach(() => {
@@ -378,6 +386,29 @@ describe('DatasetHub', () => {
     expect(hub.stats().retained).toBe(1);
     await vi.advanceTimersByTimeAsync(1);
     expect(hub.stats().retained).toBe(0);
+    hub.dispose();
+  });
+});
+
+describe('读失败', () => {
+  it('把失败作为 error 投给 sink；下一拍成功用数据帧覆盖', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const { reader, read } = makeReader();
+    read.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'rate-limited', message: 'slow down' },
+    } as never);
+    const hub = makeHub(provider(), reader);
+    const { frames, errors, sink } = collector();
+
+    await hub.subscribe('x:y', {}, undefined, sink);
+    expect(errors).toEqual([{ code: 'rate-limited', message: 'slow down' }]);
+    expect(frames).toHaveLength(0);
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(frames).toHaveLength(1);
+    expect(frames[0]?.data).toEqual({ tick: 1 });
     hub.dispose();
   });
 });

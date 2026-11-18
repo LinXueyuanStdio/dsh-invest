@@ -1,0 +1,50 @@
+/**
+ * 行情页的用户轨迹：先打开投资 tab，再点导航组的「行情」。
+ *
+ * @module e2e/market/helpers
+ */
+
+import { expect, type Locator, type Page } from '@playwright/test';
+import { openChart } from '../trading/helpers.ts';
+import { passStartupGates } from '../watchlist/helpers.ts';
+
+/** 行情页根节点（tab 与工作台窗口可能同时存在，默认取最后一个）。 */
+export function marketSurface(page: Page): Locator {
+  return page.getByTestId('market-root').last();
+}
+
+/**
+ * 打开行情页。
+ * @param page - 页面。
+ * @returns 行情页根节点。
+ */
+/**
+ * 关掉投资首启的「Welcome to DSH Invest」对话框。
+ *
+ * 它是独立于宿主首启门的另一个模态；不关掉时它的遮罩会拦下导航点击，表现是
+ * `nav.click()` 一直重试到超时。
+ */
+async function passInvestOnboarding(page: Page): Promise<void> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const dialog = page.getByRole('dialog', { name: /Welcome to DSH Invest|欢迎/ });
+    if (await dialog.count() === 0) return;
+    const close = dialog.getByRole('button', { name: /^Close$|^关闭$/ }).first();
+    if (await close.count() === 0) return;
+    await close.click({ timeout: 4_000 }).catch(() => {});
+    await page.waitForTimeout(400);
+  }
+}
+
+export async function openMarket(page: Page): Promise<Locator> {
+  await openChart(page);
+  // 干净 profile 的首启模态（登录/预览）会盖在导航上；openChart 在图表已可见时
+  // 不会走它自己的 gate 流程，所以这里显式过一次。
+  await passStartupGates(page);
+  await passInvestOnboarding(page);
+  const nav = page.locator('.dsh-invest-nav-item[data-nav-id="market"]');
+  await expect(nav).toBeVisible({ timeout: 20_000 });
+  await nav.click();
+  const panel = marketSurface(page);
+  await expect(panel).toBeVisible({ timeout: 20_000 });
+  return panel;
+}

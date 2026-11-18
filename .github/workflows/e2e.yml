@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       suites:
-        description: '套件，逗号分隔（watchlist,asset,charts,trading,downloads,detail,stream,ccxt,providers,fmp,longbridge）；all = 全部；留空 = 默认集'
+        description: '套件，逗号分隔（watchlist,asset,market,charts,trading,downloads,detail,stream,ccxt,providers,fmp,longbridge）；all = 全部；留空 = 默认集'
         required: false
         type: string
         default: ''
@@ -66,6 +66,8 @@ jobs:
               { id: "watchlist", path: "e2e/watchlist", needs: [] },
               // 资产页:交易页建一条 paper Run,再回投资导航组点「资产」;不依赖公网行情。
               { id: "asset", path: "e2e/asset", needs: [] },
+              // 行情页:消费 sina/tencent/eastmoney 的 dataset;不要求九个分区全绿。
+              { id: "market", path: "e2e/market", needs: [] },
               { id: "charts", path: "e2e/charts", needs: [] },
               // 交易故事里的 agent 那条走**脚本化模型**：只替换模型那一层，
               // 工具与订单门都是真的，因此不需要真实模型凭据。

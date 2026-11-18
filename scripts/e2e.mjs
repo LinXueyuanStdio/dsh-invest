@@ -50,6 +50,8 @@ const SSE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-sse');
 const SZSE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-szse');
 const PLUGIN_DIR = join(ROOT, 'packages', 'dsh-invest-watchlist');
 const ASSET_DIR = join(ROOT, 'packages', 'dsh-invest-asset');
+const MARKET_DIR = join(ROOT, 'packages', 'dsh-invest-market');
+const SINA_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-sina');
 // 首页与 Viben:首页默认进开箱装,但它的内容全部来自 provider;e2e 两个都装,
 // 上游用 `e2e/fixtures/mock-viben.mjs`(登录 / 动态 / 榜单都是真的 HTTP)。
 const HOME_DIR = join(ROOT, 'packages', 'dsh-invest-home');
@@ -330,6 +332,7 @@ async function main() {
       DSH_HOME: home,
       ...(pnpmDir === undefined ? {} : { PATH: `${pnpmDir}:${process.env.PATH ?? ''}` }),
     };
+    runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-market'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-asset'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-viben'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-home'], { env });
@@ -374,6 +377,9 @@ async function main() {
     run(DSH, ['plugin', '--profile', 'web', 'add', PLUGIN_DIR], { env });
     // 资产页:只读核心的组合派生视图,不依赖任何数据源/凭据。
     run(DSH, ['plugin', '--profile', 'web', 'add', ASSET_DIR], { env });
+    // 行情页:消费 sina/tencent/eastmoney 的 dataset;注册它自己与新浪全球行情源。
+    run(DSH, ['plugin', '--profile', 'web', 'add', SINA_DIR], { env });
+    run(DSH, ['plugin', '--profile', 'web', 'add', MARKET_DIR], { env });
     // 首页:默认落点;本身没有数据,内容是下游注入的 tab。
     run(DSH, ['plugin', '--profile', 'web', 'add', HOME_DIR], { env });
     // Viben:注入登录协议与四个 tab;`baseUrl` 在下面的 profile patch 里指向替身。
