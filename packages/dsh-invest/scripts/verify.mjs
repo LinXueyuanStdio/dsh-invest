@@ -95,7 +95,9 @@ function json(res) {
 /** 文件存在且是普通文件(目录不算)。 */
 async function exists(path) {
   try {
-    return (await stat(path)).isFile();
+    // package.json 的 files 可以列出目录(npm 会递归打包);判据只问「存在吗」。
+    const info = await stat(path);
+    return info.isFile() || info.isDirectory();
   } catch {
     return false;
   }
