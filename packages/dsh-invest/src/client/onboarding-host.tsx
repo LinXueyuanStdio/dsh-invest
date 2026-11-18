@@ -33,6 +33,8 @@ export interface OnboardingRuntime {
 }
 
 let runtime: OnboardingRuntime | undefined;
+/** 草稿面可能比基础面先到（反过来也可能），先存着等另一边。 */
+let pendingDraft: { conversation: unknown; sessions: unknown } | undefined;
 /** 两个席位可能同时挂载，弹窗只允许一个实例自动弹。 */
 let dialogClaimed = false;
 const runtimeListeners = new Set<() => void>();
@@ -61,6 +63,8 @@ export function onboardingRuntimeReady(): boolean {
 export function onboardingServicesOf(values: {
   uiWorkspace: unknown;
   workspaces: unknown;
+  conversation?: unknown;
+  sessions?: unknown;
 }): OnboardingServices | undefined {
   const uiWorkspace = values.uiWorkspace as {
     startSession?: unknown;
@@ -77,9 +81,46 @@ export function onboardingServicesOf(values: {
     || typeof workspaces.initializeDefault !== 'function'
     || typeof workspaces.create !== 'function') missing.push('workspaces');
   if (missing.length > 0) return undefined;
+  const conversation = values.conversation as {
+    input?: { requestDraftInitialization?: unknown };
+  } | undefined;
+  const sessions = values.sessions as { retain?: unknown } | undefined;
   return {
     uiWorkspace: uiWorkspace as OnboardingServices['uiWorkspace'],
     workspaces: workspaces as OnboardingServices['workspaces'],
+    ...(typeof conversation?.input?.requestDraftInitialization === 'function'
+      ? { conversation: conversation as NonNullable<OnboardingServices['conversation']> }
+      : {}),
+    ...(typeof sessions?.retain === 'function'
+      ? { sessions: sessions as NonNullable<OnboardingServices['sessions']> }
+      : {}),
+  };
+}
+
+/**
+ * 草稿初始化面可能比基础服务晚到（它属于会话 UI 的层）：到了就补进当前 runtime，
+ * 让「预填」自愈，无需刷新页面。
+ * @param values - conversation / sessions 两个服务。
+ * @returns 撤销增量；基础 runtime 不在时是空操作。
+ */
+export function attachOnboardingDraft(values: { conversation: unknown; sessions: unknown }): () => void {
+  pendingDraft = values;
+  if (runtime === undefined) {
+    return () => { if (pendingDraft === values) pendingDraft = undefined; };
+  }
+  const merged = onboardingServicesOf({
+    uiWorkspace: runtime.services.uiWorkspace,
+    workspaces: runtime.services.workspaces,
+    conversation: values.conversation,
+    sessions: values.sessions,
+  });
+  if (merged === undefined) return () => { /* 形状不符 */ };
+  const previous = runtime;
+  runtime = { ...previous, services: merged };
+  notifyRuntime();
+  return () => {
+    if (runtime !== undefined && runtime.services === merged) runtime = previous;
+    notifyRuntime();
   };
 }
 
@@ -93,7 +134,10 @@ export function attachOnboardingRuntime(values: {
   uiWorkspace: unknown;
   workspaces: unknown;
 }, api: OnboardingApi, warn?: (message: string) => void): () => void {
-  const services = onboardingServicesOf(values);
+  const services = onboardingServicesOf({
+    ...values,
+    ...(pendingDraft === undefined ? {} : pendingDraft),
+  });
   if (services === undefined) {
     warn?.('首次引导的服务形状不符（uiWorkspace.startSession / workspaces）');
     return () => { /* 形状不符：保持未接上 */ };

@@ -60,7 +60,7 @@ import { createInvestSettings, type InvestSettingsStore } from './settings.ts';
 import { getShell, mountShell } from './shell.ts';
 import { adoptLandingPath } from './landing.ts';
 import { createOnboardingApi } from './onboarding-api.ts';
-import { attachOnboardingRuntime } from './onboarding-host.tsx';
+import { attachOnboardingDraft, attachOnboardingRuntime } from './onboarding-host.tsx';
 import { installWsCarrier } from './ws-carrier.ts';
 import { setUiWorkspace, type UiWorkspaceFace } from './navigation.ts';
 import { ensureStyles } from './styles.ts';
@@ -307,6 +307,18 @@ export function apply(ctx: ClientCtx): void {
         return undefined;
       }
     });
+    /*
+     * 草稿初始化面（conversation/sessions）在旧宿主上不存在，所以单独注入：
+     * 到了就补进 runtime，没到就继续走 `startSession` + 输入框确认。
+     */
+    try {
+      ctx.inject(['conversation', 'sessions'], (injected) => attachOnboardingDraft({
+        conversation: injected.get('conversation'),
+        sessions: injected.get('sessions'),
+      }));
+    } catch {
+      // 没有这两项只是少一条预填路径。
+    }
   } catch (error) {
     log.warn(`引导接线失败(首次引导不可用):${error instanceof Error ? error.message : String(error)}`);
   }
