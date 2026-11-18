@@ -2,7 +2,7 @@
  * US-12：FMP 美股（`fmp:stock`）的简况与资讯在真实面板里出数据（opt-in）。
  *
  * 这条故事走**真实 FMP 端点**：panel → Host `/dsh-invest/detail/fmp/AAPL/profile`
- * → `investDetails` 里的 provider → `stable/profile`。所以它需要
+ * → manifest 的 `detail` 切面 → `stable/profile`。所以它需要
  * `FMP_API_KEY`（`scripts/e2e.mjs` 从启动环境传给宿主，Key 不写进 profile /
  * 设置文件）；没有 Key 时整条跳过，不假装通过。
  *

@@ -112,7 +112,7 @@ describe('host 入口', () => {
     expect(() => apply(ctx as never)).not.toThrow();
   });
 
-  it('动态分组的数据源来自 ctx.invest.sources()，不是旧的 investSources 服务', async () => {
+  it('动态分组的数据源来自 ctx.invest.sources()', async () => {
     const routes: Array<{ path: string; handler: (req: unknown, res: unknown) => Promise<boolean> }> = [];
     const service = {
       get: async () => ({ ok: true, document: {}, source: 'file' }),
