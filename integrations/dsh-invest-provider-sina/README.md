@@ -1,0 +1,96 @@
+# dsh-invest-provider-sina
+
+把**新浪财经的全球行情快照**注册进核心 `dsh-invest` 的发现页数据面。
+
+装上它，宿主多出一个可订阅的 dataset：
+
+```text
+dataset:  sina:global   （上证 / 恒生 / 纳指 / 韩综 / 日经 / 布伦特 / 纽约金）
+```
+
+卸掉它，依赖它的卡片显示 `dataset-missing`，其它界面不受影响。
+
+## 它接什么、不接什么
+
+**接**：`hq.sinajs.cn` 的 `list=` 批量报价 —— 只读**数值字段**与行情时间。
+
+**不接**：新浪的板块目录、HTML 页面、个股公告页。它们是 GBK，而宿主的出站口
+（`host/feed/index.ts`）把响应体一律按 UTF-8 解码 —— 中文名必然是乱码。数值是
+ASCII，所以行情快照不受影响；需要中文名的数据走东财的 UTF-8 JSON。
+
+**为什么整张卡只用一个源**：腾讯的 `qt.gtimg.cn` 能取恒生/纳指/布伦特/纽约金，
+但取不到 KOSPI/日经（实测返回 `pv_none_match`）。如果五个走腾讯、两个走新浪，
+同一张卡里两个数字的口径可能不一致（实测两边给纳指的值差很多）。所以七个资产
+全部走新浪。
+
+## 载荷
+
+```json
+{
+  "quotes": [
+    {
+      "id": "sse",
+      "price": 3587.8317,
+      "previousClose": 3584.5794,
+      "open": 3596.5501,
+      "high": 3596.5501,
+      "low": 3560.4494,
+      "change": 3.2523,
+      "changePct": 0.09073,
+      "marketTime": "2026-11-18 15:35:59"
+    }
+  ],
+  "unavailable": []
+}
+```
+
+| 字段 | 说明 |
+|---|---|
+| `id` | `sse` / `hangSeng` / `nasdaq` / `kospi` / `nikkei` / `brent` / `newYorkGold` |
+| `price` | 最新价；上游给不出正数时整行进 `unavailable` |
+| `previousClose` / `open` / `high` / `low` | 上游没有这一格时 `null`，**不补 0** |
+| `change` / `changePct` | 涨跌额 / 百分数（`-0.91` = −0.91%） |
+| `marketTime` | 上游的日期 + 时间原样拼接；恒生/纳指没有这一格时省略 |
+| `unavailable` | 这次没解析出有效行情的资产 id；界面画灰行，不把整张卡说成失败 |
+
+**没有中文名**：上游是 GBK，中文名会乱码；标签由界面按 `id` 自己写。
+
+## 参数
+
+没有参数。任何 `params` 都会得到 `bad-args` —— 这个 dataset 的身份就是
+「七个固定资产」，让调用方传 `symbols` 会把它变成第二个报价接口。
+
+## 失败语义
+
+| 情况 | 结果 |
+|---|---|
+| 响应里没有 `hq_str_` 行 | `upstream-error`（**不**当空表） |
+| 有行但**所有**资产都解析失败 | `upstream-error`（接口结构变了） |
+| 部分资产缺失/坏行 | `quotes` + `unavailable`（200，部分可用） |
+| HTTP 非 2xx / 网络失败 | `upstream-error` |
+| 带任何参数 | `bad-args` |
+
+## 数据完整性
+
+- 上证用 A 股格式（`name, open, prevClose, price, high, low, …, date, time`）；
+- 恒生/纳指用 `name, price, change, changePct`，昨收由 `price - change` 推出；
+- 韩综/日经用 `name, price, change, changePct, …, date, time, open, prevClose, high, low`；
+- 国际期货用 `price, …, high, low, time, prevClose, open, …, date, name`；
+- 数值统一保留 6 位小数；`0` 不是「缺失」，但价格/昨收为 0 视为不可用。
+
+四条列序来自 2026-11-18 的真实响应，`tests/` 用 fixture 钉住；上游改列序时先红。
+
+## 轮询
+
+`minIntervalMs` / `cacheTtlMs` 都是 10s（参考插件的全球行情卡是 10s）。
+核心地板是 5s，这里显式声明是为了让 `/datasets` 的投影可读，而不是靠默认值。
+
+## 安装
+
+```bash
+pnpm add dsh-invest-provider-sina
+```
+
+## 许可
+
+MIT。上游端点是公开接口，没有 SLA；使用前请自行确认服务条款。
