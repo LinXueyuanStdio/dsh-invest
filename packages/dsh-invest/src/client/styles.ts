@@ -15701,6 +15701,443 @@ const CSS = `
   padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
 }
 
+/* ── 首跑引导弹窗 ─────────────────────────────────────────────────────── */
+.dsh-invest-onboarding {
+  container: dsh-invest-onboarding / inline-size;
+  width: min(760px, 94vw);
+  max-height: min(88vh, 760px);
+  overflow: hidden;
+}
+
+.dsh-invest-onboarding-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: min(88vh, 760px);
+}
+
+.dsh-invest-onboarding-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 250px) minmax(0, 1fr);
+  min-height: 0;
+  overflow: hidden;
+}
+
+.dsh-invest-onboarding-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px 20px;
+  background:
+    radial-gradient(120% 90% at 12% 0%, color-mix(in srgb, var(--dsw-alias-brand-primary, #4d6bfe) 18%, transparent), transparent 62%),
+    radial-gradient(90% 70% at 100% 100%, color-mix(in srgb, var(--dsw-alias-state-success-primary, #2ea043) 12%, transparent), transparent 60%),
+    var(--dsw-alias-bg-layer-1, transparent);
+  border-right: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.18));
+}
+
+.dsh-invest-onboarding-art {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+
+.dsh-invest-onboarding-art-grid {
+  fill: none;
+  stroke: var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.14));
+  stroke-width: 1;
+}
+
+.dsh-invest-onboarding-art-wick {
+  stroke: var(--dsw-alias-label-tertiary, rgba(127, 127, 127, 0.7));
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.dsh-invest-onboarding-art-candle {
+  fill: var(--dsw-alias-label-tertiary, rgba(127, 127, 127, 0.7));
+  opacity: 0.55;
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: dsh-invest-onboarding-breathe 4s ease-in-out infinite;
+}
+
+.dsh-invest-onboarding-art-candle.is-up {
+  fill: var(--dsw-alias-brand-primary, #4d6bfe);
+  opacity: 0.9;
+  animation-delay: 120ms;
+}
+
+.dsh-invest-onboarding-art-candle:nth-of-type(3) {
+  animation-delay: 240ms;
+}
+
+.dsh-invest-onboarding-art-link {
+  stroke: var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.24));
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+}
+
+.dsh-invest-onboarding-art-node {
+  fill: var(--dsw-alias-bg-layer-2, transparent);
+  stroke: var(--dsw-alias-label-tertiary, rgba(127, 127, 127, 0.7));
+  stroke-width: 1.5;
+}
+
+.dsh-invest-onboarding-art-node.is-accent {
+  fill: var(--dsw-alias-brand-primary, #4d6bfe);
+  stroke: none;
+}
+
+.dsh-invest-onboarding-art-caption {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-onboarding-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-onboarding-steps li {
+  position: relative;
+  padding-left: 20px;
+}
+
+.dsh-invest-onboarding-steps li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.4));
+}
+
+.dsh-invest-onboarding-steps li.is-current {
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-onboarding-steps li.is-current::before {
+  background: var(--dsw-alias-brand-primary, #4d6bfe);
+  border-color: var(--dsw-alias-brand-primary, #4d6bfe);
+}
+
+.dsh-invest-onboarding-main {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  padding: 22px 24px 16px;
+  overflow: auto;
+}
+
+.dsh-invest-onboarding-promise {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-onboarding-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dsh-invest-onboarding-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-onboarding-market-grid,
+.dsh-invest-onboarding-goal-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.dsh-invest-onboarding-market,
+.dsh-invest-onboarding-goal {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.24));
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease, box-shadow 120ms ease, transform 120ms ease;
+}
+
+.dsh-invest-onboarding-market:hover,
+.dsh-invest-onboarding-goal:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.08));
+}
+
+.dsh-invest-onboarding-market:active,
+.dsh-invest-onboarding-goal:active {
+  transform: scale(0.98);
+}
+
+.dsh-invest-onboarding-market[aria-pressed='true'],
+.dsh-invest-onboarding-goal[aria-checked='true'] {
+  border-color: var(--dsw-alias-brand-primary, #4d6bfe);
+  box-shadow:
+    0 0 0 1px var(--dsw-alias-brand-primary, #4d6bfe),
+    0 6px 18px color-mix(in srgb, var(--dsw-alias-brand-primary, #4d6bfe) 18%, transparent);
+}
+
+.dsh-invest-onboarding-body {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.dsh-invest-onboarding-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dsh-invest-onboarding-name {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-onboarding-hint {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-onboarding-check {
+  flex: none;
+  color: var(--dsw-alias-brand-primary, #4d6bfe);
+}
+
+.dsh-invest-onboarding-workspace {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-onboarding-workspace-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.dsh-invest-onboarding-workspace-copy strong {
+  font-size: 12px;
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-onboarding-workspace-copy small {
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-onboarding-link {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-brand-text, var(--dsw-alias-brand-primary, #4d6bfe));
+  font-size: 12px;
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+
+.dsh-invest-onboarding-link:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.08));
+}
+
+.dsh-invest-onboarding-error {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--dsw-alias-state-error-primary, #d33);
+  color: var(--dsw-alias-state-error-primary, #d33);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.dsh-invest-onboarding-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.18));
+}
+
+.dsh-invest-onboarding-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-onboarding-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dsh-invest-onboarding-need {
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-onboarding-later {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  cursor: pointer;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.24));
+  background: transparent;
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-onboarding-start {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  cursor: pointer;
+  border: 1px solid var(--dsw-alias-button-primary-fill, #4d6bfe);
+  background: var(--dsw-alias-button-primary-fill, #4d6bfe);
+  color: var(--dsw-alias-label-primary-foreground, #fff);
+}
+
+.dsh-invest-onboarding-later:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.08));
+}
+
+.dsh-invest-onboarding-start:hover {
+  background: var(--dsw-alias-button-primary-hover, #3f59d9);
+}
+
+.dsh-invest-onboarding-later:disabled,
+.dsh-invest-onboarding-start:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+@keyframes dsh-invest-onboarding-breathe {
+  0%, 100% { transform: scaleY(1); }
+  50% { transform: scaleY(0.72); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dsh-invest-onboarding-art-candle {
+    animation: none;
+  }
+
+  .dsh-invest-onboarding-market,
+  .dsh-invest-onboarding-goal {
+    transition: none;
+  }
+}
+
+@container dsh-invest-onboarding (max-width: 560px) {
+  .dsh-invest-onboarding-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dsh-invest-onboarding-hero {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    border-right: 0;
+    border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.18));
+  }
+
+  .dsh-invest-onboarding-art {
+    width: 96px;
+    flex: none;
+  }
+
+  .dsh-invest-onboarding-steps,
+  .dsh-invest-onboarding-art-caption {
+    display: none;
+  }
+
+  .dsh-invest-onboarding-main {
+    padding: 16px;
+  }
+
+  .dsh-invest-onboarding-market-grid,
+  .dsh-invest-onboarding-goal-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dsh-invest-onboarding-footer {
+    flex-wrap: wrap;
+  }
+
+  .dsh-invest-onboarding-start {
+    flex: 1;
+    justify-content: center;
+  }
+}
+
+.dsh-invest-onboarding-restart {
+  margin-top: 8px;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-brand-text, var(--dsw-alias-brand-primary, #4d6bfe));
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-invest-onboarding-restart:hover {
+  text-decoration: underline;
+}
+
 `;
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */

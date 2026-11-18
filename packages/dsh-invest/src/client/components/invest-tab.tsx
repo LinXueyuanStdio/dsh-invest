@@ -43,6 +43,7 @@ import { useInvestKit } from '../viewkit.ts';
 import { InvestErrorBoundary } from './error-boundary.tsx';
 import { InvestApp } from './invest-nav.tsx';
 import { InvestPage } from './invest-page.tsx';
+import { OnboardingHost } from '../onboarding-host.tsx';
 
 /**
  * tab 正文根的入参。
@@ -237,12 +238,15 @@ export function InvestTab({
         : shell === undefined
           ? <InvestPage t={kit.t} text={kit.text} />
           : (
-            <ShellBody
-              shell={shell}
-              t={kit.t}
-              locale={kit.locale}
-              {...globalPanel ? { navigate: (path: string) => { shell.setPath(path); } } : {}}
-            />
+            <>
+              <ShellBody
+                shell={shell}
+                t={kit.t}
+                locale={kit.locale}
+                {...globalPanel ? { navigate: (path: string) => { shell.setPath(path); } } : {}}
+              />
+              <OnboardingHost t={kit.t} {...(workspace === undefined ? {} : { workspace })} />
+            </>
           )}
     </InvestErrorBoundary>
   );
