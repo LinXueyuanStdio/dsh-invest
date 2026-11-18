@@ -12,6 +12,7 @@ import type { InvestDataApi } from 'dsh-invest/client/service';
 import type { HomeCardData, HomeCardDatasetRef } from '../../../src/shared/cards.ts';
 import {
   canonicalDatasetKey,
+  staleAfterMs,
   useCardData,
 } from '../../../src/client/discover/use-card-data.ts';
 import { DICT_ZH } from '../../../src/client/i18nZh.ts';
@@ -106,6 +107,7 @@ interface ProbeProps {
   readonly data: InvestDataApi;
   readonly dataset?: HomeCardDatasetRef;
   readonly active: boolean;
+  readonly minIntervalMs?: number;
 }
 
 /** 直接用 hook 的探针。 */
@@ -113,6 +115,7 @@ function Probe(props: ProbeProps): ReactElement {
   const card = useCardData({
     data: props.data,
     ...(props.dataset === undefined ? {} : { dataset: props.dataset }),
+    ...(props.minIntervalMs === undefined ? {} : { minIntervalMs: props.minIntervalMs }),
     active: props.active,
   });
   return createElement('div', { 'data-status': card.status }, stateBody(card));
@@ -342,6 +345,56 @@ describe('useCardData', () => {
     await advance(1);
     expect(mounted.text()).toBe(`ready:{"n":1}:${asOf}:stale`);
     expect(mounted.query('[data-status="ready"]')).not.toBeNull();
+  });
+
+  it('derives the threshold as 3× the dataset interval, never below 15s', () => {
+    expect(staleAfterMs(undefined)).toBe(15_000);
+    expect(staleAfterMs(5_000)).toBe(15_000);
+    expect(staleAfterMs(10_000)).toBe(30_000);
+    expect(staleAfterMs(60_000)).toBe(180_000);
+    expect(staleAfterMs(Number.NaN)).toBe(15_000);
+    expect(staleAfterMs(0)).toBe(15_000);
+  });
+
+  it('does not mark a 60s dataset stale before 180s', async () => {
+    vi.useFakeTimers();
+    const data = makeData();
+    mounted = mount(createElement(Probe, {
+      data: data.api,
+      dataset: { id: 'x:y' },
+      active: true,
+      minIntervalMs: 60_000,
+    }));
+    await advance(300);
+    const asOf = Date.now();
+    await flush(() => { data.emit('x:y', { data: { n: 1 }, asOf }); });
+    expect(mounted.text()).not.toContain(':stale');
+
+    // 3×60s = 180s:宿主 60s 才推下一帧,中间 120s 是正常的,不是旧数据。
+    await advance(179_999);
+    expect(mounted.text()).not.toContain(':stale');
+    await advance(1);
+    expect(mounted.text()).toBe(`ready:{"n":1}:${asOf}:stale`);
+  });
+
+  it('gives the 10s Sina snapshot a 30s threshold, not the 15s floor', async () => {
+    vi.useFakeTimers();
+    const data = makeData();
+    mounted = mount(createElement(Probe, {
+      data: data.api,
+      dataset: { id: 'sina:global' },
+      active: true,
+      minIntervalMs: 10_000,
+    }));
+    await advance(300);
+    const asOf = Date.now();
+    await flush(() => { data.emit('sina:global', { data: { n: 1 }, asOf }); });
+    expect(mounted.text()).not.toContain(':stale');
+
+    await advance(29_999);
+    expect(mounted.text()).not.toContain(':stale');
+    await advance(1);
+    expect(mounted.text()).toBe(`ready:{"n":1}:${asOf}:stale`);
   });
 
   it('releases the subscription on unmount', async () => {

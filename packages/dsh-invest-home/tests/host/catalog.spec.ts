@@ -120,6 +120,24 @@ describe('可用性', () => {
     expect(view?.reason).toBeUndefined();
   });
 
+  it('carries the registered dataset effective interval onto the view', () => {
+    const registry = createHomeCardRegistry({ warn: () => {} });
+    registry.register(registration('eastmoney:calendar', { dataset: { id: 'eastmoney:calendar' } }));
+    const view = registry
+      .views(seedRows(), [{ ...dataset('eastmoney:calendar'), minIntervalMs: 60_000 }])
+      .find((one) => one.id === 'eastmoney:calendar');
+    expect(view).toMatchObject({ available: true, minIntervalMs: 60_000 });
+
+    // dataset 不在册时不带间隔:卡片不订阅,阈值也用不上。
+    const missing = registry.views(seedRows(), []).find((one) => one.id === 'eastmoney:calendar');
+    expect(missing?.minIntervalMs).toBeUndefined();
+    // 静态卡没有 dataset,同样没有间隔。
+    const staticRegistry = createHomeCardRegistry({ warn: () => {} });
+    staticRegistry.register(registration('eastmoney:data-center'));
+    expect(staticRegistry.views(seedRows(), []).find((one) => one.id === 'eastmoney:data-center')?.minIntervalMs)
+      .toBeUndefined();
+  });
+
   it('recomputes availability on every read instead of caching it', () => {
     const registry = createHomeCardRegistry({ warn: () => {} });
     const rows = seedRows();

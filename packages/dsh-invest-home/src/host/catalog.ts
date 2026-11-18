@@ -149,6 +149,7 @@ export function createHomeCardRegistry(options: CreateHomeCardRegistryOptions = 
 
     views(layout, datasets) {
       const datasetIds = new Set(datasets.map((one) => one.id));
+      const intervalById = new Map(datasets.map((one) => [one.id, one.minIntervalMs]));
       const views: HomeCardView[] = [];
       layout.forEach((row, position) => {
         const seeded = seedById.get(row.id);
@@ -162,11 +163,16 @@ export function createHomeCardRegistry(options: CreateHomeCardRegistryOptions = 
           : registration === undefined
             ? 'no-provider' as const
             : 'dataset-missing' as const;
+        // 有效间隔只在 dataset 真的在册时才有意义:不可用时卡片不订阅,阈值也用不上。
+        const minIntervalMs = merged.dataset === undefined
+          ? undefined
+          : intervalById.get(merged.dataset.id);
         views.push({
           ...merged,
           available,
           ...(reason === undefined ? {} : { reason }),
           ...(seeded === undefined ? {} : { provider: seeded.provider }),
+          ...(minIntervalMs === undefined ? {} : { minIntervalMs }),
           enabled: row.enabled,
           position,
           span: row.span,

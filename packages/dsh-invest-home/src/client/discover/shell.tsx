@@ -320,6 +320,7 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
     data,
     active: detailOpen && props.active,
     ...(detailCard?.dataset === undefined ? {} : { dataset: detailCard.dataset }),
+    ...(detailCard?.minIntervalMs === undefined ? {} : { minIntervalMs: detailCard.minIntervalMs }),
     ...(props.locale === undefined ? {} : { locale: props.locale }),
   });
 
