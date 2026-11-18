@@ -6,8 +6,17 @@
  * 适配器原本的公开 API，让调用点不用跟着迁移 —— 也**不要**在这里再建一条连接，
  * 否则一张图加一张卡片就会在同一个页面上开出两条上游连接。
  *
- * `sharedMarketStream()` 复用 `sharedDataStream()` 的同一条连接；`dispose()` 的语义
- * 与迁移前一致：关掉那条连接、之后不再重连（页面级连接因此一起收口）。
+ * 生命周期分两层:
+ *  - `createMarketStream()` 造的门面**拥有**自己的连接（测试/嵌入用法）,
+ *    `dispose()` 会连那条连接一起关掉 —— 与迁移前一致；
+ *  - `sharedMarketStream()` 只是页面共享连接上的一个视图。它的 `dispose()` /
+ *    `resetSharedMarketStream()` **只释放本门面自己的 series 订阅**，不处置页面
+ *    `DataStream`：图表释放自己不该把同一页面里 dataset 卡片的推送一起断掉。
+ *    页面的收口归装配方（`sharedDataStream().dispose()`）。
+ *
+ * 因为页面连接可能先被装配方收口（测试里 `resetSharedDataStream()` 就会），门面
+ * **动态解析**当前单例而不是在构造时抓住一个实例；否则页面重建之后，手里的门面会
+ * 永远订阅到一条已销毁的连接（静默 no-op）。
  *
  * @module dsh-invest/client/chart/market-stream
  */
@@ -45,7 +54,12 @@ export interface MarketStream {
   onStatus(callback: (connected: boolean) => void): () => void;
   /** 此刻连接是否打开。 */
   readonly connected: boolean;
-  /** 关连接并清所有定时器;之后不再重连。 */
+  /**
+   * 释放本门面自己的 series 订阅。
+   *
+   * 共享门面**不关闭**页面连接；`createMarketStream()` 造的门面会顺带关掉它自己
+   * 拥有的连接（迁移前的语义）。
+   */
   dispose(): void;
 }
 
@@ -53,25 +67,50 @@ export interface MarketStream {
 export type MarketStreamOptions = DataStreamOptions;
 
 /**
- * 把一条 `DataStream` 收成行情门面。
- * @param stream - 承载连接的数据面。
- * @param onDispose - 门面销毁后的钩子（单例用它摘掉自己）。
+ * 把一个「取当前页面连接」的解析器收成行情门面。
+ * @param resolve - 每次调用都返回**当下**的页面连接。
+ * @param onRelease - `dispose()` 末尾的钩子（单例用它摘掉自己；不处置页面连接）。
  * @returns 行情推送面。
  */
-function facadeOf(stream: DataStream, onDispose: () => void): MarketStream {
+function facadeOf(resolve: () => DataStream, onRelease: () => void): MarketStream {
+  const subscriptions = new Set<() => void>();
+  const statusOffs = new Set<() => void>();
+  let disposed = false;
+
   return {
     subscribe(query, onBar, onError) {
-      return stream.subscribeSeries(query, onBar, onError);
+      if (disposed) return () => {};
+      const off = resolve().subscribeSeries(query, onBar, onError);
+      const stop = (): void => {
+        // 只退一次；真正要调的是底层的退订，不是这个包装函数自己。
+        if (!subscriptions.delete(stop)) return;
+        off();
+      };
+      subscriptions.add(stop);
+      return stop;
     },
     onStatus(callback) {
-      return stream.onStatus(callback);
+      if (disposed) {
+        callback(false);
+        return () => {};
+      }
+      const off = resolve().onStatus(callback);
+      const stop = (): void => {
+        if (!statusOffs.delete(stop)) return;
+        off();
+      };
+      statusOffs.add(stop);
+      return stop;
     },
     get connected() {
-      return stream.connected;
+      return disposed ? false : resolve().connected;
     },
     dispose() {
-      stream.dispose();
-      onDispose();
+      if (disposed) return;
+      disposed = true;
+      for (const stop of [...subscriptions]) stop();
+      for (const stop of [...statusOffs]) stop();
+      onRelease();
     },
   };
 }
@@ -82,19 +121,21 @@ function facadeOf(stream: DataStream, onDispose: () => void): MarketStream {
  * @returns 推送面。
  */
 export function createMarketStream(options: MarketStreamOptions): MarketStream {
-  return facadeOf(createDataStream(options), () => {});
+  const stream = createDataStream(options);
+  // 门面拥有这条连接：释放完自己的订阅后再关掉它（迁移前的 dispose 语义）。
+  return facadeOf(() => stream, () => stream.dispose());
 }
 
 /** 页面级单例(所有图表适配器共用一条连接)。 */
 let shared: MarketStream | undefined;
 
 /**
- * 取页面级行情推送面(懒建，复用页面唯一的 `DataStream`)。
+ * 取页面级行情推送面(懒建，动态复用页面唯一的 `DataStream`)。
  * @returns 单例。
  */
 export function sharedMarketStream(): MarketStream {
   if (shared === undefined) {
-    const created = facadeOf(sharedDataStream(), () => {
+    const created = facadeOf(() => sharedDataStream(), () => {
       if (shared === created) shared = undefined;
     });
     shared = created;
@@ -102,7 +143,7 @@ export function sharedMarketStream(): MarketStream {
   return shared;
 }
 
-/** 丢掉单例(测试用;生产不需要)。 */
+/** 丢掉行情门面单例(测试用;不处置页面连接)。 */
 export function resetSharedMarketStream(): void {
   shared?.dispose();
   shared = undefined;

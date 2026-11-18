@@ -14,6 +14,7 @@ import {
   sharedMarketStream,
   type MarketSocketLike,
 } from '../../../src/client/chart/market-stream.ts';
+import { resetSharedDataStream } from '../../../src/client/data-stream.ts';
 import { setSessionId } from '../../../src/client/session.ts';
 
 /** 一条替身 socket。 */
@@ -71,7 +72,9 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  // 门面只释放自己的 series；页面连接由数据面单例自己的 reset 收口（R19）。
   resetSharedMarketStream();
+  resetSharedDataStream();
 });
 
 describe('createMarketStream', () => {
@@ -229,7 +232,7 @@ describe('页面级单例与端点', () => {
     expect(sharedMarketStream()).not.toBe(first);
   });
 
-  it('dispose 之后再取单例会建新连接（不会拿回已销毁的实例）', () => {
+  it('dispose 只释放门面自己的 series；页面连接归 DataStream（不会拿回已销毁的门面）', () => {
     const globalWithWs = globalThis as { WebSocket?: unknown };
     const original = globalWithWs.WebSocket;
     globalWithWs.WebSocket = FakeSocket;
@@ -238,15 +241,27 @@ describe('页面级单例与端点', () => {
       const first = sharedMarketStream();
       first.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '60' }, () => {});
       expect(FakeSocket.created).toHaveLength(1);
+      last().emit('open');
       first.dispose();
+      // 只退掉自己那条订阅；socket 不关，同页面的 dataset 订阅还要用它。
+      expect(last().sent.at(-1)).toEqual({ op: 'unsubscribe', id: expect.any(String) });
+      expect(last().closed).toBe(false);
 
-      // 已销毁的实例如果继续当单例，它的 `disposed` 会让之后每次订阅都静默不建连接。
       const second = sharedMarketStream();
       expect(second).not.toBe(first);
       second.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '60' }, () => {});
+      // 门面换了，页面连接没换：迁移前这里会再建一条。
+      expect(FakeSocket.created).toHaveLength(1);
+      expect(last().sent.at(-1)).toMatchObject({ op: 'subscribe', venue: 'binance' });
+
+      // 页面级连接由装配方收口；之后门面解析到新连接（不是静默 no-op）。
+      resetSharedDataStream();
+      const third = sharedMarketStream();
+      expect(third).toBe(second);
+      third.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '60' }, () => {});
       expect(FakeSocket.created).toHaveLength(2);
-      second.dispose();
-      expect(sharedMarketStream()).not.toBe(second);
+      third.dispose();
+      expect(sharedMarketStream()).not.toBe(third);
     } finally {
       if (original === undefined) delete globalWithWs.WebSocket;
       else globalWithWs.WebSocket = original;

@@ -221,12 +221,12 @@ describe('createDataStream：一条 socket 两种订阅', () => {
     stream.dispose();
   });
 
-  it('status 帧更新页面状态（retrying/down 让 connected 变 false，live 恢复）', () => {
+  it('market 的 status 帧驱动页面状态（retrying/down 让 connected 变 false，live 恢复）', () => {
     const sockets: FakeSocket[] = [];
     const stream = createDataStream({ url: () => 'ws://x/stream', WebSocketImpl: fakeSocketFactory(sockets) });
     const seen: boolean[] = [];
     stream.onStatus((connected) => seen.push(connected));
-    stream.subscribeDataset('x:y', {}, () => {});
+    stream.subscribeSeries({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1' }, () => {});
     const socket = only(sockets);
     const states: string[] = [stream.status];
     socket.open();
@@ -242,6 +242,40 @@ describe('createDataStream：一条 socket 两种订阅', () => {
 
     expect(states).toEqual(['retrying', 'live', 'retrying', 'down', 'live']);
     expect(seen).toEqual([false, true, false, true]);
+    stream.dispose();
+  });
+
+  it('dataset 的 status 帧只改自己的句柄，不翻页面 connected/status', () => {
+    const sockets: FakeSocket[] = [];
+    const stream = createDataStream({ url: () => 'ws://x/stream', WebSocketImpl: fakeSocketFactory(sockets) });
+    stream.subscribeSeries({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1' }, () => {});
+    const handle = stream.subscribeDataset('x:y', {}, () => {});
+    const socket = only(sockets);
+    socket.open();
+    const marketId = socket.framesOf('subscribe').find((one) => one['venue'] === 'binance')!['id'] as string;
+    const datasetId = socket.framesOf('subscribe').find((one) => one['kind'] === 'dataset')!['id'] as string;
+    socket.receive({ op: 'subscribed', id: datasetId });
+
+    const states: string[] = [];
+    handle.onStatus((status) => states.push(status));
+    socket.receive({ op: 'status', id: datasetId, state: 'down' });
+    expect(handle.status).toBe('down');
+    expect(stream.status).toBe('live');
+    expect(stream.connected).toBe(true);
+
+    socket.receive({ op: 'status', id: datasetId, state: 'retrying' });
+    expect(handle.status).toBe('retrying');
+    expect(stream.status).toBe('live');
+    expect(stream.connected).toBe(true);
+
+    // 反向：行情的 status 只动页面，不改 dataset 句柄。
+    socket.receive({ op: 'status', id: marketId, state: 'down' });
+    expect(stream.status).toBe('down');
+    expect(stream.connected).toBe(false);
+    expect(handle.status).toBe('retrying');
+    socket.receive({ op: 'status', id: marketId, state: 'live' });
+
+    expect(states).toEqual(['live', 'down', 'retrying']);
     stream.dispose();
   });
 
@@ -274,6 +308,78 @@ describe('createDataStream：一条 socket 两种订阅', () => {
     const before = socket.sent.length;
     handle.refresh();
     expect(socket.sent).toHaveLength(before);
+    stream.dispose();
+  });
+
+  it('dataset 的 error 帧不重订（订阅级拒绝，重发同一个 id 不会变好）', () => {
+    vi.useFakeTimers();
+    const sockets: FakeSocket[] = [];
+    const stream = createDataStream({
+      url: () => 'ws://x/stream',
+      WebSocketImpl: fakeSocketFactory(sockets),
+      reconnect: { baseMs: 10, maxMs: 10, jitter: 0 },
+    });
+    const errors: DataError[] = [];
+    stream.subscribeDataset('x:y', {}, () => {}, (error) => errors.push(error));
+    const socket = only(sockets);
+    socket.open();
+    const id = socket.framesOf('subscribe')[0]!['id'] as string;
+
+    socket.receive({ op: 'error', id, code: 'upstream-error', message: '上游 502' });
+    expect(errors).toHaveLength(1);
+    vi.advanceTimersByTime(1_000);
+    expect(socket.framesOf('subscribe')).toHaveLength(1);
+    stream.dispose();
+  });
+
+  it('断线期间的 refresh 不发帧；重连只重放订阅，不重放 refresh', () => {
+    vi.useFakeTimers();
+    const sockets: FakeSocket[] = [];
+    const stream = createDataStream({
+      url: () => 'ws://x/stream',
+      WebSocketImpl: fakeSocketFactory(sockets),
+      reconnect: { baseMs: 10, maxMs: 10, jitter: 0 },
+    });
+    const handle = stream.subscribeDataset('x:y', {}, () => {});
+    const socket = only(sockets);
+    socket.open();
+    socket.emit('close');
+
+    const before = socket.sent.length;
+    handle.refresh();
+    expect(socket.sent).toHaveLength(before);
+
+    vi.advanceTimersByTime(20);
+    const next = sockets[1]!;
+    next.open();
+    expect(next.framesOf('refresh')).toHaveLength(0);
+    expect(next.framesOf('subscribe')).toHaveLength(1);
+    handle.stop();
+    stream.dispose();
+  });
+
+  it('stop 之后的 dataset 订阅不会被重连重放', () => {
+    vi.useFakeTimers();
+    const sockets: FakeSocket[] = [];
+    const stream = createDataStream({
+      url: () => 'ws://x/stream',
+      WebSocketImpl: fakeSocketFactory(sockets),
+      reconnect: { baseMs: 10, maxMs: 10, jitter: 0 },
+    });
+    const stopped = stream.subscribeDataset('x:y', {}, () => {});
+    const alive = stream.subscribeDataset('x:z', {}, () => {});
+    const socket = only(sockets);
+    socket.open();
+    stopped.stop();
+
+    socket.emit('close');
+    vi.advanceTimersByTime(20);
+    const next = sockets[1]!;
+    next.open();
+    const replayed = next.framesOf('subscribe');
+    expect(replayed).toHaveLength(1);
+    expect(replayed[0]!['dataset']).toBe('x:z');
+    alive.stop();
     stream.dispose();
   });
 
@@ -324,6 +430,78 @@ describe('页面级单例', () => {
       expect(sockets[0]!.url).toBe(hubStreamUrl());
       sockets[0]!.open();
       expect(sockets[0]!.framesOf('subscribe')).toHaveLength(2);
+      market.dispose();
+    } finally {
+      if (original === undefined) delete globalWithWs.WebSocket;
+      else globalWithWs.WebSocket = original;
+    }
+  });
+
+  it('market.dispose() 只释放自己的 series；页面连接与 dataset 订阅都活着（#8）', () => {
+    const globalWithWs = globalThis as { WebSocket?: unknown };
+    const original = globalWithWs.WebSocket;
+    const sockets: FakeSocket[] = [];
+    globalWithWs.WebSocket = fakeSocketFactory(sockets);
+    try {
+      const data = sharedDataStream();
+      const market = sharedMarketStream();
+      const bars: unknown[] = [];
+      const events: unknown[] = [];
+      market.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '60' }, (bar) => bars.push(bar));
+      const handle = data.subscribeDataset('x:y', {}, (event) => events.push(event));
+      const socket = only(sockets);
+      socket.open();
+      const marketId = socket.framesOf('subscribe').find((one) => one['venue'] === 'binance')!['id'] as string;
+      const datasetId = socket.framesOf('subscribe').find((one) => one['kind'] === 'dataset')!['id'] as string;
+      socket.receive({ op: 'subscribed', id: datasetId });
+
+      market.dispose();
+      // 门面只退掉自己的那条：连接还开着，dataset 的数据照常投递。
+      expect(socket.sent).toContainEqual({ op: 'unsubscribe', id: marketId });
+      expect(socket.closed).toBe(false);
+      expect(data.connected).toBe(true);
+      expect(data.status).toBe('live');
+      expect(handle.status).toBe('live');
+      socket.receive({ op: 'frame', id: datasetId, payload: { rows: [1] }, asOf: 7 });
+      expect(events).toEqual([{ data: { rows: [1] }, asOf: 7 }]);
+      expect(bars).toEqual([]);
+
+      // 再取门面是新对象，但仍是同一条页面连接。
+      const again = sharedMarketStream();
+      expect(again).not.toBe(market);
+      again.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '60' }, (bar) => bars.push(bar));
+      expect(sockets).toHaveLength(1);
+      expect(again.connected).toBe(true);
+      socket.receive({ op: 'frame', id: socket.framesOf('subscribe').at(-1)!['id'] as string, payload: { time: 1, open: 1, high: 1, low: 1, close: 1 } });
+      expect(bars).toHaveLength(1);
+
+      handle.stop();
+      expect(handle.status).toBe('down');
+      data.dispose();
+    } finally {
+      if (original === undefined) delete globalWithWs.WebSocket;
+      else globalWithWs.WebSocket = original;
+    }
+  });
+
+  it('页面连接被 reset 之后，已缓存的行情门面解析到新连接（不会静默 no-op，R20）', () => {
+    const globalWithWs = globalThis as { WebSocket?: unknown };
+    const original = globalWithWs.WebSocket;
+    const sockets: FakeSocket[] = [];
+    globalWithWs.WebSocket = fakeSocketFactory(sockets);
+    try {
+      const market = sharedMarketStream();
+      market.subscribe({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '60' }, () => {});
+      expect(sockets).toHaveLength(1);
+      sockets[0]!.open();
+
+      // 页面装配方收口连接（Task 8 的 ctx.effect）；门面这时还缓存着。
+      resetSharedDataStream();
+      expect(sharedMarketStream()).toBe(market);
+      market.subscribe({ venue: 'binance', ticker: 'ETHUSDT', timeframe: '60' }, () => {});
+      expect(sockets).toHaveLength(2);
+      sockets[1]!.open();
+      expect(sockets[1]!.framesOf('subscribe')).toHaveLength(1);
       market.dispose();
     } finally {
       if (original === undefined) delete globalWithWs.WebSocket;
