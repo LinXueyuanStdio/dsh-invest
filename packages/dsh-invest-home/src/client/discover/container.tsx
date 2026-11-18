@@ -18,15 +18,27 @@
  * @module dsh-invest-home/client/discover/container
  */
 
-import { createElement, useMemo, useRef, type ComponentType, type ReactElement } from 'react';
+import {
+  createElement,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentType,
+  type PointerEvent as ReactPointerEvent,
+  type ReactElement,
+} from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import type {
   HomeCardProps,
   HomeCardView,
 } from '../../shared/cards.ts';
 import { HOME_CARD_SEED } from '../../shared/catalog.ts';
-import type { HomeLayoutSnapshot } from '../../host/registry.ts';
+import type { HomeLayoutPatch, HomeLayoutSnapshot } from '../../host/registry.ts';
 import { CardFrame } from './card-frame.tsx';
+import { CustomizeDialog } from './customize-dialog.tsx';
+import { useCardDrag } from './drag.ts';
 import { interpolate } from '../i18n.ts';
 import { DICT_EN } from '../i18nEn.ts';
 import { DICT_ZH, type DictKey } from '../i18nZh.ts';
@@ -52,8 +64,12 @@ export interface DiscoverContainerProps {
   openInstrument(instrumentId: string, template?: string): boolean;
   /** 切到一级导航页。 */
   openPage(pageId: string): boolean;
-  /** 「自定义首页」;Task 16 接弹窗,缺省什么都不做。 */
+  /** 「自定义首页」;缺省只打开弹窗(旧的注入回调仍会被调用)。 */
   readonly onCustomize?: () => void;
+  /** 布局写入口(来自外壳的 `useHomeLayout.save`);缺席时不能拖拽/保存。 */
+  readonly onSaveLayout?: (patch: HomeLayoutPatch) => Promise<HomeLayoutSnapshot>;
+  /** 恢复默认(来自外壳的 `useHomeLayout.reset`);缺席时弹窗不画这个按钮。 */
+  readonly onResetLayout?: (baseRevision?: number) => Promise<HomeLayoutSnapshot>;
 }
 
 /** 一个卡槽的 props。 */
@@ -65,7 +81,11 @@ interface CardSlotProps {
   readonly locale?: string;
   readonly sessionId?: string;
   readonly workspace?: string;
+  /** 这张卡正在被拖动(样式与可断言状态用)。 */
+  readonly dragging?: boolean;
   readonly t: (key: DictKey) => string;
+  onDragStart?(event: ReactPointerEvent<HTMLElement>): void;
+  onHandleActivate?(): void;
   openCardDetail(cardId: string): boolean;
   openInstrument(instrumentId: string, template?: string): boolean;
   openPage(pageId: string): boolean;
@@ -139,7 +159,8 @@ function dictionaryFor(locale: string | undefined): Readonly<Record<DictKey, str
  */
 function CardSlot(props: CardSlotProps): ReactElement {
   const {
-    view, active, data, component, locale, sessionId, workspace, t,
+    view, active, data, component, locale, sessionId, workspace, t, dragging,
+    onDragStart, onHandleActivate,
     openCardDetail, openInstrument, openPage,
   } = props;
   const slotRef = useRef<HTMLDivElement | null>(null);
@@ -207,13 +228,69 @@ function CardSlot(props: CardSlotProps): ReactElement {
     'data-card-id': view.id,
     'data-span': view.span,
     'data-card-state': cardData.status,
+    'data-dragging': dragging === true ? 'true' : 'false',
     style: { gridRowEnd: `span ${rowSpan}` },
   }, createElement(CardFrame, {
     card: view,
     openable,
     onOpen: open,
+    onDragStart,
+    onHandleActivate,
     ...(locale === undefined ? {} : { locale }),
   }, body));
+}
+
+/**
+ * 把可见卡的新顺序摊回**完整目录顺序**。
+ *
+ * 保存的 order 必须是目录 id 的完整排列(宿主判据);禁用卡没参与拖拽,所以占住
+ * 它们原来的位置,只把被拖的那几格按新顺序填回去。
+ * @param catalogIds - 目录顺序(宿主 join 出来的顺序)。
+ * @param visibleIds - 可见卡拖拽后的 id 顺序。
+ * @returns 完整 order。
+ */
+function mergeVisibleOrder(catalogIds: readonly string[], visibleIds: readonly string[]): string[] {
+  const visible = new Set(visibleIds);
+  const queue = [...visibleIds];
+  return catalogIds.map((id) => (visible.has(id) ? queue.shift() ?? id : id));
+}
+
+/**
+ * 把乐观顺序盖在视图数组上;不在 pending 里的 id 按原顺序补在后面。
+ * @param views - 按快照顺序的可见卡。
+ * @param pending - 乐观的 id 顺序;undefined 表示以快照为准。
+ * @returns 渲染顺序。
+ */
+function withPendingOrder(
+  views: readonly HomeCardView[],
+  pending: readonly string[] | undefined,
+): HomeCardView[] {
+  if (pending === undefined) return [...views];
+  const byId = new Map(views.map((view) => [view.id, view]));
+  const ordered: HomeCardView[] = [];
+  for (const id of pending) {
+    const view = byId.get(id);
+    if (view !== undefined) ordered.push(view);
+  }
+  const known = new Set(ordered.map((view) => view.id));
+  for (const view of views) {
+    if (!known.has(view.id)) ordered.push(view);
+  }
+  return ordered;
+}
+
+/** 没有外壳保存回调时的兜底:弹窗会把它显示成一次失败说明,而不是假保存。 */
+function saveUnavailable(): Promise<HomeLayoutSnapshot> {
+  return Promise.reject(new Error('布局保存不可用'));
+}
+
+/** 拖拽插入位置线。 */
+function dragLine(key: string): ReactElement {
+  return createElement('div', {
+    key,
+    className: 'dsh-invest-home-drag-line',
+    'aria-hidden': 'true',
+  });
 }
 
 /**
@@ -224,36 +301,91 @@ function CardSlot(props: CardSlotProps): ReactElement {
 export function DiscoverContainer(props: DiscoverContainerProps): ReactElement {
   const { config, components, locale } = props;
   const t = (key: DictKey): string => dictionaryFor(locale)[key];
-  const views = useMemo(() => joinedViews(config), [config]);
   const ledger = components ?? NO_COMPONENTS;
+  const [pendingVisible, setPendingVisible] = useState<readonly string[] | undefined>(undefined);
+  const [reorderFailed, setReorderFailed] = useState(false);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+
+  // 新快照一到就以快照为准;乐观顺序只活在一次保存的窗口里。
+  useEffect(() => { setPendingVisible(undefined); }, [config]);
+
+  const joined = useMemo(() => joinedViews(config), [config]);
+  const views = useMemo(() => withPendingOrder(joined, pendingVisible), [joined, pendingVisible]);
+
+  const saveLayout = props.onSaveLayout;
+  const commitOrder = useCallback((next: readonly HomeCardView[]): void => {
+    if (config === undefined || saveLayout === undefined) return;
+    const visibleIds = next.map((view) => view.id);
+    const order = mergeVisibleOrder(config.catalog.map((view) => view.id), visibleIds);
+    setPendingVisible(visibleIds);
+    setReorderFailed(false);
+    void saveLayout({ baseRevision: config.revision, order }).catch(() => {
+      // 失败(含 409):撤掉乐观顺序,等下一帧或用户重试。
+      setPendingVisible(undefined);
+      setReorderFailed(true);
+    });
+  }, [config, saveLayout]);
+
+  const drag = useCardDrag({ rows: views, onCommit: commitOrder });
+  const dragging = drag.draggingId !== undefined && drag.targetIndex !== undefined;
+
+  const slots: ReactElement[] = [];
+  views.forEach((view, index) => {
+    if (dragging && drag.targetIndex === index) slots.push(dragLine(`line-${index}`));
+    slots.push(createElement(CardSlot, {
+      key: view.id,
+      view,
+      active: props.active,
+      data: props.data,
+      component: ledger.get(view.id),
+      ...(locale === undefined ? {} : { locale }),
+      ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
+      ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
+      dragging: drag.draggingId === view.id,
+      ...(saveLayout === undefined
+        ? {}
+        : { onDragStart: (event: ReactPointerEvent<HTMLElement>) => { drag.onPointerDown(view.id, event); } }),
+      onHandleActivate: () => { setCustomizeOpen(true); },
+      t,
+      openCardDetail: props.openCardDetail,
+      openInstrument: props.openInstrument,
+      openPage: props.openPage,
+    }));
+  });
+  if (dragging && drag.targetIndex === views.length) slots.push(dragLine('line-end'));
 
   return createElement('section', {
     className: 'dsh-invest-home-discover-cards',
     'data-active': props.active ? 'true' : 'false',
+    'data-dragging': drag.draggingId === undefined ? 'false' : 'true',
+    'data-drag-target': drag.targetIndex === undefined ? '' : String(drag.targetIndex),
     'aria-label': t('cards.label'),
   },
   views.length === 0
     ? createElement('div', { className: 'dsh-invest-home-discover-empty', role: 'status' },
       createElement('div', { className: 'dsh-invest-home-discover-empty-title' }, t('cards.allHidden')),
       createElement('div', { className: 'dsh-invest-home-discover-empty-hint' }, t('cards.allHiddenHint')))
-    : createElement('div', { className: 'dsh-invest-home-masonry' },
-      views.map((view) => createElement(CardSlot, {
-        key: view.id,
-        view,
-        active: props.active,
-        data: props.data,
-        component: ledger.get(view.id),
-        ...(locale === undefined ? {} : { locale }),
-        ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
-        ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
-        t,
-        openCardDetail: props.openCardDetail,
-        openInstrument: props.openInstrument,
-        openPage: props.openPage,
-      }))),
+    : createElement('div', { className: 'dsh-invest-home-masonry' }, slots),
+  reorderFailed
+    ? createElement('p', {
+      className: 'dsh-invest-home-discover-reorder-error',
+      role: 'status',
+    }, t('cards.reorderFailed'))
+    : null,
   createElement('button', {
     type: 'button',
     className: 'dsh-invest-home-discover-customize',
-    onClick: () => { props.onCustomize?.(); },
-  }, t('cards.customize')));
+    onClick: () => {
+      props.onCustomize?.();
+      setCustomizeOpen(true);
+    },
+  }, t('cards.customize')),
+  createElement(CustomizeDialog, {
+    open: customizeOpen,
+    snapshot: config,
+    ...(locale === undefined ? {} : { locale }),
+    onClose: () => { setCustomizeOpen(false); },
+    onSave: saveLayout ?? saveUnavailable,
+    ...(props.onResetLayout === undefined ? {} : { onReset: props.onResetLayout }),
+  }));
 }

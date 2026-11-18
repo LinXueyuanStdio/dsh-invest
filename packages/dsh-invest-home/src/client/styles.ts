@@ -19,7 +19,8 @@ export const HOME_CSS = `
  * 否则里面所有 var(--home-*) 都会因为读不到值而整条失效。
  */
 .dsh-invest-home-root,
-.dsh-invest-home-account-dialog {
+.dsh-invest-home-account-dialog,
+.dsh-invest-home-customize-dialog {
   --home-up: var(--dsw-alias-state-error-primary, #f6465d);
   --home-down: var(--dsw-alias-state-success-primary, #0ecb81);
   --home-muted: var(--dsw-alias-label-tertiary, #8a8f98);
@@ -422,6 +423,128 @@ export const HOME_CSS = `
   background: var(--home-hover);
 }
 
+/*
+ * 自定义首页弹窗:行是「标题 + 开关 + 上/下 + 跨度」。弹窗 portal 到 body,
+ * 所以令牌也定义在 .dsh-invest-home-customize-dialog 上(见文件头)。
+ */
+.dsh-invest-home-customize {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.dsh-invest-home-customize-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: min(52vh, 420px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.dsh-invest-home-customize-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--home-border);
+  border-radius: 8px;
+  background: var(--home-layer);
+}
+
+.dsh-invest-home-customize-row-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--home-text);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-home-customize-row-action,
+.dsh-invest-home-customize-row-span {
+  box-sizing: border-box;
+  min-height: 26px;
+  padding: 2px 8px;
+  border: 1px solid var(--home-border);
+  border-radius: 6px;
+  color: var(--home-text-soft);
+  background: transparent;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.dsh-invest-home-customize-row-action {
+  min-width: 26px;
+  padding-inline: 0;
+}
+
+.dsh-invest-home-customize-row-action:disabled,
+.dsh-invest-home-customize-row-span:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.dsh-invest-home-customize-row-action:hover:not(:disabled),
+.dsh-invest-home-customize-row-span:hover:not(:disabled) {
+  color: var(--home-text);
+  background: var(--home-hover);
+}
+
+.dsh-invest-home-customize-row-action:focus-visible,
+.dsh-invest-home-customize-row-span:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--home-accent) 65%, transparent);
+  outline-offset: 1px;
+}
+
+.dsh-invest-home-customize-status {
+  margin: 0;
+  color: var(--home-text-soft);
+  font-size: 13px;
+}
+
+.dsh-invest-home-customize-error {
+  margin: 0;
+  color: var(--home-up);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-home-customize-hint {
+  margin: 0;
+  color: var(--home-muted);
+  font-size: 12px;
+}
+
+.dsh-invest-home-customize-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* 拖拽:插入位置线占满一行;被拖的卡半透明,提示它正被移动。 */
+.dsh-invest-home-drag-line {
+  grid-column: 1 / -1;
+  height: 2px;
+  margin: 2px 0 6px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--home-accent) 70%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--home-accent) 35%, transparent);
+}
+
+.dsh-invest-home-masonry-item[data-dragging='true'] {
+  opacity: 0.55;
+}
+
+.dsh-invest-home-discover-reorder-error {
+  margin: 6px 0 10px;
+  color: var(--home-up);
+  font-size: 12px;
+}
+
 .dsh-invest-home-account-body {
   display: flex;
   flex-direction: column;
@@ -650,6 +773,19 @@ export const HOME_CSS = `
     min-height: 40px;
     padding: 8px 14px;
     font-size: 13px;
+  }
+
+  .dsh-invest-home-customize-row {
+    gap: 4px;
+  }
+
+  .dsh-invest-home-customize-row-action,
+  .dsh-invest-home-customize-row-span {
+    min-height: 40px;
+  }
+
+  .dsh-invest-home-customize-row-action {
+    min-width: 40px;
   }
 }
 
