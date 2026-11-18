@@ -71,6 +71,7 @@
     "dsh-invest-provider-sse": "workspace:^",
     "dsh-invest-provider-szse": "workspace:^",
     "dsh-invest-provider-tencent-finance": "workspace:^",
+    "dsh-invest-provider-ths": "workspace:^",
     "dsh-invest-provider-theblock": "workspace:^",
     "dsh-invest-provider-viben": "workspace:^",
     "dsh-invest-watchlist": "workspace:^"

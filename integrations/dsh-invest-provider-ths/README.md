@@ -1,0 +1,80 @@
+# dsh-invest-provider-ths
+
+把**同花顺人气热榜**（含题材归因）注册进核心 `dsh-invest` 的发现页数据面。
+
+装上它，宿主多出一个可订阅的 dataset：
+
+```text
+dataset:  ths:hot-list   （排名 / 人气值 / 涨跌幅 / 排名变化 / 题材归因 / 概念标签）
+```
+
+卸掉它，依赖它的卡片显示 `dataset-missing`，其它界面不受影响。
+
+## 它接什么、不接什么
+
+**接**：`dq.10jqka.com.cn` 的人气热榜 —— UTF-8 JSON。
+
+**不接**：同花顺的 K 线、一致预期、F10、涨停揭秘等 **GBK 页面/接口**。
+宿主的出站口（`host/feed/index.ts`）把响应体一律按 UTF-8 解码，GBK 的中文表头
+必然是乱码；只剩「按列位猜」一条路，而那不是能写进仓库的协议知识。要接它们，
+先给 `EgressPort` 加一个按指定编码解码的选项。
+
+## 载荷
+
+```json
+{
+  "period": "hour",
+  "items": [
+    {
+      "ticker": "002242", "name": "九阳股份", "rank": 1,
+      "heat": 2186051, "changePct": -9.9937, "rankChange": 0,
+      "reason": "此前涨幅较大+小家电板块下跌+机器人概念板块下跌",
+      "concepts": ["绿色电力", "净水概念"], "tag": "2天1板", "market": "sz"
+    }
+  ]
+}
+```
+
+| 字段 | 来源 | 说明 |
+|---|---|---|
+| `ticker` / `name` | `code` / `name` | 6 位代码，沪京不补前缀 |
+| `rank` | `order` | 1 起 |
+| `heat` | `rate` | 上游是字符串小数，这里转成数 |
+| `changePct` | `rise_and_fall` | 百分数（`-9.9937` = −9.99%） |
+| `rankChange` | `hot_rank_chg` | 正数 = 排名上升 |
+| `reason` | `analyse_title` | 题材归因标题（可能缺席） |
+| `concepts` | `tag.concept_tag` | 概念标签（可能为空） |
+| `tag` | `tag.popularity_tag` | 连板/热度标签（如「3天2板」「持续上榜」） |
+| `market` | `market` | 17 → `sh`，33 → `sz`，其它值不猜 |
+
+## 参数
+
+| 参数 | 取值 | 缺省 |
+|---|---|---|
+| `limit` | 1–100 的整数 | 50 |
+| `period` | `hour` / `day` | `hour` |
+
+## 失败语义
+
+| 情况 | 结果 |
+|---|---|
+| `status_code != 0` 或 `stock_list` 缺失 | `upstream-error`（**不**当空表） |
+| 空 `stock_list` | `items: []`（确实没有） |
+| HTTP 非 2xx / 网络失败 | `upstream-error` |
+| `limit` 越界、`period` 非枚举 | `bad-args` |
+
+## 数据完整性
+
+- 缺代码 / 名称 / 排名的行**跳过**（榜单里缺一格不该整表失败），其余行保持上游顺序；
+- 可选字段缺席时**省略键**，不补 0；
+- 题字归因是上游（含 AI 生成）的表述，本包只透传，不做投资建议。
+
+## 安装
+
+```bash
+pnpm add dsh-invest-provider-ths
+```
+
+## 许可
+
+MIT。上游端点是公开接口，没有 SLA；使用前请自行确认服务条款。
