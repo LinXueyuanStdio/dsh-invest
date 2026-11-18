@@ -24,13 +24,15 @@
     - id: dsh-invest
       name: dsh-invest
 
-    # ── 首页 / 自选 / 指标引擎:首页、右栏自选主表、Pine 脚本指标 ───────────
+    # ── 首页 / 行情 / 自选 / 指标引擎:首页、行情页、右栏自选主表、Pine ───────
     - id: dsh-invest-home
       name: dsh-invest-home
     - id: dsh-invest-watchlist
       name: dsh-invest-watchlist
     - id: dsh-invest-asset
       name: dsh-invest-asset
+    - id: dsh-invest-market
+      name: dsh-invest-market
     - id: dsh-invest-pine
       name: dsh-invest-pine
 

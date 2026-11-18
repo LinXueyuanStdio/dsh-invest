@@ -62,6 +62,7 @@ packages/dsh-invest-pine/       引擎子插件(AGPL,独立版本节奏)
 packages/dsh-invest-watchlist/  自选视图子插件
 packages/dsh-invest-home/       首页子插件(头像/搜索/消息 + 可注入 tablist)
 packages/dsh-invest-asset/      资产页子插件(账户/策略持仓、敞口与盈亏)
+packages/dsh-invest-market/     行情页子插件(全球/指数/脉搏/分时/排行/热点/资讯;消费 dataset)
 integrations/              ★ 应用插件:外部数据源 / 交易所接入,只依赖核心的服务面
   ├─ dsh-invest-provider-binance/          Binance 行情 / 执行器 / 交易所适配器 / 湖驱动 / 图表 provider
   ├─ dsh-invest-provider-ccxt/             CCXT 全部交易所(curated 6 个 + 运行时发现 98 个长尾;venue id 一律 `ccxt.<上游 id>`,如 `ccxt.polymarket`)
@@ -80,7 +81,7 @@ integrations/              ★ 应用插件:外部数据源 / 交易所接入,�
   ├─ dsh-invest-provider-coingecko/        CoinGecko 币种资料(公共 API)
   └─ dsh-invest-provider-viben/            Viben 社区接入(首页关注/发现/推荐/热榜;默认连线上部署,匿名可读)
 apps/                      ★ 应用:开箱即用的组合包与命令行
-  ├─ dsh-invest-workbench/ 开箱装:内核 + 首页 + 自选 + 资产 + Pine 指标引擎 + 十六个 provider。
+  ├─ dsh-invest-workbench/ 开箱装:内核 + 首页 + 行情 + 自选 + 资产 + Pine 指标引擎 + 十六个 provider。
   │                        **没有运行期代码**,
   │                        全部内容是 cordis.patch.yml 与 dependencies;
   │                        改法(行 ↔ 依赖双向一致、发布顺序)见该包 README

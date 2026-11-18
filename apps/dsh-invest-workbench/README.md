@@ -7,6 +7,7 @@
 ```
 dsh-invest                 内核(路由 / 数据服务面 / 窗口管理器 / 图表 / 工作台)
 ├─ dsh-invest-home                        首页(头像/搜索/消息 + 可注入 tablist)
+├─ dsh-invest-market                      行情页(全球/指数/脉搏/分时/排行/热点/资讯)
 ├─ dsh-invest-watchlist                   自选主表(右栏 tab + 工作台窗口)
 ├─ dsh-invest-asset                       资产页(账户/策略组合的持仓、敞口与盈亏)
 ├─ dsh-invest-pine                        Pine 指标引擎(PineTS / Vela,AGPL-3.0-only)

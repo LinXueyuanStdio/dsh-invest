@@ -1,0 +1,9 @@
+# Changelog
+
+## 0.1.0
+
+- 首个版本：投资 tab 里的「行情」一级页面（`ctx.invest.nav`，不是第二个右侧栏 tab）。
+- 数据全部来自 dataset 推送：`sina:global`、`tencent:index-quotes`、`tencent:turnover`、
+  `eastmoney:breadth` / `movers` / `hotspots` / `trends` / `headlines` / `flash`。
+- 每个分区独立 loading / empty / error / retry；页面头部一键重订阅全部 dataset。
+- 双语字典、`.dsh-invest-market-*` 作用域样式、容器查询（窄栏自动收成单列）。

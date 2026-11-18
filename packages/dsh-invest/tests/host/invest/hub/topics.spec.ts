@@ -363,3 +363,19 @@ describe('journal topics', () => {
     expect(reset).toEqual([2]);
   });
 });
+
+describe('publishError', () => {
+  it('只投给实现了 error 的 sink；没有主题时无操作', () => {
+    const pool = createBroadcastPool();
+    const seen: Array<{ code: string; message: string }> = [];
+    pool.subscribe(
+      { key: 'k', delivery: 'latest' },
+      { push: () => true, error: (failure) => { seen.push({ code: failure.code, message: failure.message }); } },
+    );
+    pool.publishError('k', { code: 'rate-limited', message: 'slow down' });
+    expect(seen).toEqual([{ code: 'rate-limited', message: 'slow down' }]);
+    // 没有这个 topic（或没有 sink）时是空操作，不抛。
+    expect(() => pool.publishError('missing', { code: 'x', message: 'y' })).not.toThrow();
+    pool.dispose();
+  });
+});

@@ -8,7 +8,7 @@
 >
 > 前置阅读：[17 数据源插件](./17-data-source-plugins.md)、
 > [22 A 股数据覆盖路线图](./22-data-coverage-roadmap.md)、
-> [provider 协议](../../.dsh/skills/writing-dsh-invest-provider/references/protocol.md)。
+> [provider 协议](../../.dsh/skills/writing-dsh-invest-provider/references/02-package.md)。
 >
 > 核实时点：2026-11-18。参考插件的判断来自读它的代码与实测端点；
 > 本仓库的判断来自读本仓库代码。两者都**不引用 README 的愿景**。
@@ -179,7 +179,7 @@ stock.research / stock.news
 
 ## 6 · 打包与接线
 
-新增包按 [provider 协议](../../.dsh/skills/writing-dsh-invest-provider/references/protocol.md)
+新增包按 [provider 协议](../../.dsh/skills/writing-dsh-invest-provider/references/02-package.md)
 补齐：`package.json`（`peerDependencies` 用 `workspace:`，不能有运行时 `dependencies`）、
 `cordis.patch.yml`、`locale/{zh,en}.json`、README/CHANGELOG/LICENSE/THIRD-PARTY-NOTICES、
 `tsconfig*.json`、`vitest.config.ts`、`scripts/build.mjs`、`scripts/verify-pack.mjs`。
@@ -202,7 +202,7 @@ stock.research / stock.news
 | 批次 | 内容 | 状态 |
 |---|---|---|
 | **0** | `sina:global`；`tencent:turnover/index-quotes`；`eastmoney:breadth/movers/hotspots/capital-flow/headlines/flash/trends`；首页 seed 的 `tencent:global → sina:global` | ✅ 数据面已完成（见 §10）。首页 seed 改动**随 UI 批次**：现在没有客户端卡片组件，改了也只是从「占位」变成「组件未加载」 |
-| **1** | `dsh-invest-market` 客户端插件（右侧栏或 nav 页）+ i18n/styles | 待办 |
+| **1** | `dsh-invest-market` 客户端插件（右侧栏或 nav 页）+ i18n/styles | ✅ 作为 **nav 一级页面**落地（见 §10）；没开第二个右侧栏 tab |
 | **2** | 核心 P0：action 结果预算 + `readDataset` 接缝；`stock.quote` / `stock.kline` / `stock.intraday` | 待办 |
 | **3** | 东财 A 股 venue（`none` 复权/分钟线）+ `quotes` / `intraday` dataset；`stock.ranking` / `stock.money_flow` / `stock.news` | 待办 |
 | **4** | `f10` / `events` / `research` dataset + 对应动作 | 待办 |
@@ -269,3 +269,22 @@ stock.research / stock.news
 - 每包只跑自己的 `check:all`：sina 15、tencent 140、eastmoney 119 项用例通过。
 - **未做**：首页 seed 的 `tencent:global → sina:global`。理由同上：卡片组件还没有，
   换 id 只会把「待安装数据源」换成「组件未加载」，等 `dsh-invest-market` 一起做。
+
+**2026-11-18 · 批次 1 `dsh-invest-market`**
+
+- 新包 [`packages/dsh-invest-market`](../../packages/dsh-invest-market)：投资 tab 的「行情」一级页面
+  （`ctx.invest.nav.register`，id `market`，order 10），**不是**第二个右侧栏 tab。
+  理由与核心注释一致：右侧栏 `invest` tab 里已经有一套导航组，子插件再加 tab 会多出一层
+  tab 条，且切走之后没有常驻入口；自选/资产同形。
+- 九条 dataset 订阅，每个分区独立 loading / empty / error / retry：
+  `sina:global`、`tencent:index-quotes`、`eastmoney:breadth`、`tencent:turnover`、
+  `eastmoney:trends` / `movers` / `hotspots` / `headlines` / `flash`。
+- 双语字典、`.dsh-invest-market-*` 作用域样式、容器查询（4 列 → 2 列 → 1 列）、
+  触屏 40px 目标、分时 SVG（价格 + 均价 + 昨收基线）。
+- 验收：包内 `check:all` 通过（41 项用例）；真实 e2e 故事 `e2e/market/01-market.spec.ts`
+  与截图（`market-overview.png` / `market-lower.png` / `market-narrow.png`）——见套件 README。
+  e2e 还发现并修了一个核心缺口：dataset **读失败**原先只写日志、不投给 sink，界面只能
+  在 12s 后报「没有发出第一帧」；现在 `TopicSink.error` / `BroadcastPool.publishError`
+  把失败作为 `{op:'error'}` 帧投给这一条订阅（成功帧到达后自动恢复）。
+- 首页 seed 的 `tencent:global → sina:global` 仍未改：首页卡片的**客户端组件**还缺，
+  换 id 只会把「待安装数据源」换成「组件未加载」；等东财卡片那套组件补上再做。

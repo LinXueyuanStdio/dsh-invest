@@ -363,6 +363,11 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
   const acceptRead = (source: Source, result: DatasetReadResult): void => {
     if (source.closed || disposed) return;
     if (!result.ok) {
+      /*
+       * 读失败是**订阅级事件**，不是静默日志：消费者（卡片/行情页）要知道这次
+       * 没取到以及为什么。帧只走 WS，不打上游；下一拍成功会用数据帧覆盖它。
+       */
+      pool.publishError(source.key, { code: result.error.code, message: result.error.message });
       if (!source.failureReported) {
         source.failureReported = true;
         warn(`dataset: '${source.dataset}' 读取失败(${result.error.code}: ${result.error.message})`);

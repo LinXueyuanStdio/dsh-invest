@@ -37,12 +37,25 @@ export interface TopicSpec {
   readonly overflow?: 'reset' | 'disconnect';
 }
 
-/** 一个订阅者的投递目标。三个方法都必须非阻塞。 */
+/** 一次 topic 级失败（读失败/上游错误）；与数据帧分开，订阅不必拆。 */
+export interface TopicError {
+  readonly code: string;
+  readonly message: string;
+}
+
+/** 一个订阅者的投递目标。方法都必须非阻塞。 */
 export interface TopicSink<T> {
   /** 返回 `false` = 这一帧没接住（journal 会入队重试）。 */
   push(frame: T): void | boolean;
   reset?(snapshot: T): void;
   status?(state: StreamState): void;
+  /**
+   * 上游这次读失败，但订阅还活着（下一拍可能恢复）。
+   *
+   * 与 `status('down')` 分开：`down` 是订阅断了，这里是「数据这次没取到」。
+   * 消费者应当显示可重试的失败，而不是把已有数据抹掉；成功帧到达后自然恢复。
+   */
+  error?(error: TopicError): void;
 }
 
 /** 一个 topic 的统计。 */
@@ -70,6 +83,8 @@ export interface BroadcastPool {
   subscribe<T>(spec: TopicSpec, sink: TopicSink<T>): { stop(): void };
   peek<T>(spec: Pick<TopicSpec, 'key'>): T | undefined;
   publish(key: string, payload: unknown): void;
+  /** 把一次读失败投给这个 topic 的 sink；没有 sink 或没有主题时无操作。 */
+  publishError(key: string, error: TopicError): void;
   status(state: StreamState, keys?: ReadonlySet<string>): void;
   /**
    * venue 卸载：摘掉这些 topic 的全部 sink 并发 `down`。
@@ -405,6 +420,27 @@ export function createBroadcastPool(options: BroadcastPoolOptions = {}): Broadca
         return;
       }
       fanout(topic, frame);
+    },
+
+    publishError(key, failure) {
+      const topic = topics.get(key);
+      if (topic === undefined) return;
+      for (const entry of [...topic.entries]) {
+        if (entry.stopped) continue;
+        try {
+          entry.sink.error?.(failure);
+        } catch {
+          // 读失败的通知抛错只摘这个 sink，不打断其它 sink。
+          topic.dropped += 1;
+          dropped += 1;
+          remove(topic, entry);
+          try {
+            entry.sink.status?.('down');
+          } catch {
+            // 状态回调本身失败也只能吞掉。
+          }
+        }
+      }
     },
 
     status(state, keys) {

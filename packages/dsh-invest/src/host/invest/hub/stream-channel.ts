@@ -258,6 +258,10 @@ export function createHubStreamChannel(options: HubStreamChannelOptions): HubStr
           status(state) {
             deliver({ op: 'status', id: frame.id, state });
           },
+          error(failure) {
+            // 读失败但订阅还在：给这一条订阅一个可重试的错误帧，下一帧成功即恢复。
+            deliver({ op: 'error', id: frame.id, code: failure.code, message: failure.message });
+          },
         };
         /*
          * 先同步登记进账、再异步等 workspace：否则同一 tick 里的第二个同名
