@@ -11,7 +11,7 @@
  * @module dsh-invest/client/components/onboarding-dialog
  */
 
-import { createElement, useId, useState, type ReactElement, type ReactNode } from 'react';
+import { createElement, Fragment, useId, useState, type ReactElement, type ReactNode } from 'react';
 import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import {
   ArrowRight, Bitcoin, Building2, CandlestickChart, Check, Compass, Eye, FlaskConical,
@@ -126,7 +126,7 @@ export function OnboardingDialog(props: OnboardingDialogProps): ReactElement {
             'data-market': market,
             onClick: () => { toggleMarket(market); },
           },
-          withIcon(MARKET_ICON[market], createElement('span', null,
+          withIcon(MARKET_ICON[market], createElement(Fragment, null,
             createElement('strong', { className: 'dsh-invest-onboarding-name' }, t(`onboarding.market.${market}`)),
             createElement('small', { className: 'dsh-invest-onboarding-hint' }, t(`onboarding.market.${market}.hint`)))),
           selected ? createElement(Check, { size: 14, 'aria-hidden': 'true', className: 'dsh-invest-onboarding-check' }) : null);
@@ -152,7 +152,7 @@ export function OnboardingDialog(props: OnboardingDialogProps): ReactElement {
             'data-goal': one,
             onClick: () => { setGoal(one); },
           },
-          withIcon(GOAL_ICON[one], createElement('span', null,
+          withIcon(GOAL_ICON[one], createElement(Fragment, null,
             createElement('strong', { className: 'dsh-invest-onboarding-name' }, t(`onboarding.goal.${one}`)),
             createElement('small', { className: 'dsh-invest-onboarding-hint' }, t(`onboarding.goal.${one}.hint`)))));
         }))),

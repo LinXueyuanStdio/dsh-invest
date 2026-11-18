@@ -296,13 +296,17 @@ export function apply(ctx: ClientCtx): void {
    */
   try {
     const onboardingApi = createOnboardingApi();
-    ctx.inject(['conversation', 'sessions', 'uiWorkspace', 'workspaces'], (injected) =>
-      attachOnboardingRuntime({
-        conversation: injected.get('conversation'),
-        sessions: injected.get('sessions'),
-        uiWorkspace: injected.get('uiWorkspace'),
-        workspaces: injected.get('workspaces'),
-      }, onboardingApi));
+    ctx.inject(['uiWorkspace', 'workspaces'], (injected) => {
+      try {
+        return attachOnboardingRuntime({
+          uiWorkspace: injected.get('uiWorkspace'),
+          workspaces: injected.get('workspaces'),
+        }, onboardingApi, (message) => log.warn(message));
+      } catch (error) {
+        log.warn(`引导接线失败(首次引导不可用):${error instanceof Error ? error.message : String(error)}`);
+        return undefined;
+      }
+    });
   } catch (error) {
     log.warn(`引导接线失败(首次引导不可用):${error instanceof Error ? error.message : String(error)}`);
   }
