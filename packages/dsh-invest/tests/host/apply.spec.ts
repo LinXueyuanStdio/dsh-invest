@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apply, actionFaceOf, type EndpointRecord } from '../../src/index.ts';
 import { createActionRegistry } from '../../src/shared/actions/registry.ts';
 import { codedError } from '../../src/shared/actions.ts';
-import type { InvestRuntime } from '../../src/host/invest/runtime.ts';
+import type { InvestRuntime, InvestSeam } from '../../src/host/invest/runtime.ts';
 import type { InvestSourcesRegistry } from '../../src/host/sources/contracts.ts';
 import { sampleManifest } from '../shared/invest/helpers.ts';
 
@@ -164,7 +164,7 @@ describe('invest 服务装配', () => {
     const seam = ctx.services.get('invest') as object;
     const market = ctx.services.get('investMarket') as object;
     expect(Object.isFrozen(seam)).toBe(true);
-    expect(Object.keys(seam).sort()).toEqual(['credentialStore', 'credentials', 'features', 'provideProviderConfig', 'provideVenue', 'provideVenues', 'providerConfigs', 'venues']);
+    expect(Object.keys(seam).sort()).toEqual(['credentialStore', 'credentials', 'datasets', 'features', 'homeDir', 'provideDataset', 'provideDatasets', 'provideProviderConfig', 'provideVenue', 'provideVenues', 'providerConfigs', 'venues']);
     expect(Object.isFrozen(market)).toBe(true);
     expect(Object.keys(market).sort()).toEqual(['revision', 'sources', 'venues']);
   });
@@ -444,6 +444,35 @@ describe('invest 注册面', () => {
     const fake = fakeCtx(false);
     apply(fake as never);
     expect(fake.upgrades).toContain('/dsh-invest/stream');
+    fake.disposeAll();
+  });
+
+  it('dataset 面接通：seam 注册的 provider 出现在 /datasets、/datasets/:id 与 /health', async () => {
+    const fake = fakeCtx(false);
+    apply(fake as never);
+    const seam = fake.services.get('invest') as InvestSeam;
+    // `homeDir` 是宿主解析好的 `$DSH_HOME`，插件不必自己再读环境变量。
+    expect(seam.homeDir).toBe(home);
+
+    seam.provideDataset({
+      id: 'x:y',
+      title: { zh: 'x', en: 'y' },
+      control: true,
+      read: async () => ({ rows: [] }),
+    });
+
+    const list = await callRoute(fake.routes, '/datasets');
+    expect(list.statusCode).toBe(200);
+    expect(JSON.parse(list.body)).toMatchObject({ ok: true, data: [{ id: 'x:y', control: true }] });
+
+    const one = await callRoute(fake.routes, '/datasets/x:y?params=%7B%7D');
+    expect(one.statusCode).toBe(200);
+    expect(JSON.parse(one.body)).toMatchObject({ ok: true, data: { rows: [] } });
+
+    const health = JSON.parse((await callRoute(fake.routes, '/health')).body) as {
+      datasets?: { count: number; control: number };
+    };
+    expect(health.datasets).toMatchObject({ count: 1, control: 1 });
     fake.disposeAll();
   });
 

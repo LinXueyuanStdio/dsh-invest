@@ -5,6 +5,11 @@
  * （{@link InvestRuntime.sources}）、取数 venue（{@link InvestRuntime.venueObjects}）
  * 与能力投影（{@link InvestRuntime.venues}）。没有第二张注册表，也没有旧表适配器。
  *
+ * **dataset 是另一张表，纪律相同**：它没有 venue/symbol/timeframe 那些轴，所以不复用
+ * manifest 的校验与投影；`provideDataset(s)` 只维护「有哪些 provider」，读缓存、超时
+ * 与订阅扇出都在 host 的 reader/hub 里（`host/invest/datasets/`）。`homeDir` 同样是
+ * 宿主的答案：插件不该各自再解析一遍 `$DSH_HOME`。
+ *
  * 一次注册是一个**事务**：整批 manifest 先校验、再投影，最后才一次性提交；
  * 任何一步失败都不会留下半批。`replace` 也不碰旧表，只在运行时内部换掉一条投影。
  *
@@ -16,6 +21,7 @@
  */
 
 import { InvestError } from '../../shared/invest/errors.ts';
+import type { DatasetInfo, DatasetProvider } from '../../shared/invest/dataset.ts';
 import type { MarketKey } from '../../shared/invest/identity.ts';
 import type { StreamFacet, VenueManifest } from '../../shared/invest/manifest.ts';
 import type { DetailProvider } from '../../shared/detail.ts';
@@ -29,6 +35,8 @@ import type { Venue } from '../feed/venues.ts';
 
 import { cloneVenueInfo, projectVenueInfo, type VenueInfo } from '../../shared/invest/projection.ts';
 import { validateManifest, type ExistingVenue, type ValidatedManifest } from '../../shared/invest/validation.ts';
+import { dshHome } from '../paths.ts';
+import { createDatasetRegistry } from './datasets/registry.ts';
 import { projectDetail } from './detail.ts';
 import { projectExecution } from './execution.ts';
 import { projectLake, type ManifestLakeFactory } from './lake.ts';
@@ -99,6 +107,28 @@ export interface InvestRuntime {
   providerConfigs(): readonly ProviderConfigBackend[];
   /** 官方凭据域的接缝；provider 配置用它读写引用（env）值。 */
   readonly credentials: CredentialSeam;
+  /**
+   * 注册一个 dataset provider。
+   *
+   * 与 venue 注册同一套纪律：同 id 抛错、撤销按身份检查。dataset 的读路径与
+   * 订阅都在注册表之外（reader/hub），所以这里只维护「有哪些 provider」。
+   * @param provider - provider。
+   * @returns 撤销函数；幂等。
+   */
+  provideDataset(provider: DatasetProvider): () => void;
+  /** 注册一批 dataset；整批成功或整批失败。 */
+  provideDatasets(providers: readonly DatasetProvider[]): () => void;
+  /** 当前注册的 dataset 出站信息（下限已取过）。 */
+  datasets(): readonly DatasetInfo[];
+  /** 按 id 取 provider；撤销后返回 undefined。 */
+  datasetOf(id: string): DatasetProvider | undefined;
+  /**
+   * 本机 DSH home（`$DSH_HOME` 或 `~/.dsh`）。
+   *
+   * 首页这类插件把全局文件放在这个根下（`home.sqlite`）；它们不该自己再解析一遍
+   * 环境变量 —— 两个模块各写一份的结果就是设了 `DSH_HOME` 之后各看各的。
+   */
+  readonly homeDir: string;
   /** 单调递增；任何注册/替换/撤销/释放都 +1，旧表的缓存签名读它。 */
   revision(): number;
   /** 诊断计数。 */
@@ -114,6 +144,7 @@ export type InvestSeam = Pick<
   InvestRuntime,
   'provideVenue' | 'provideVenues' | 'venues' | 'features' | 'credentialStore'
   | 'provideProviderConfig' | 'providerConfigs' | 'credentials'
+  | 'provideDataset' | 'provideDatasets' | 'datasets' | 'homeDir'
 >;
 
 /** provider 的上下文切面（静态 `inject = ['invest']`）。 */
@@ -154,6 +185,20 @@ export interface InvestRuntimeOptions {
   readonly credentials?: () => unknown;
   /** provider 配置注册表；由宿主装配侧创建，HTTP 面与 seam 共用同一份。 */
   readonly providerConfig?: ProviderConfigRegistry;
+  /**
+   * 本机 DSH home；缺省 `$DSH_HOME` 或 `~/.dsh`。
+   *
+   * 装配侧显式传是为了让测试与嵌入场景不再依赖进程环境；不传就与其它 host 模块
+   * 共用同一份解析（`dshHome()`）。
+   */
+  readonly homeDir?: string;
+  /**
+   * dataset provider 被撤销/释放时通知宿主。
+   *
+   * Hub 的 topic 还拿着 provider 对象；不通知的话它会继续轮询一个已经消失的
+   * 上游。与 `onVenueRemoved` 同一条纪律：条目从表里消失就必须说一声。
+   */
+  readonly onDatasetRemoved?: (dataset: string) => void;
 }
 
 /** 一条已注册的条目。 */
@@ -332,6 +377,7 @@ const FEATURES = Object.freeze([
   'detail',
   'lake',
   'execution',
+  'datasets',
 ] as const);
 
 /**
@@ -345,8 +391,34 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
   const seam = createCredentialSeam(options.credentials ?? (() => undefined));
   const credentialStore = (storeOptions: CredentialStoreOptions): ProviderCredentials =>
     createSeamCredentialStore({ ...storeOptions, seam: () => seam });
+  const datasets = createDatasetRegistry();
+  const homeDir = options.homeDir ?? dshHome();
   let disposed = false;
   let revision = 0;
+
+  /**
+   * 撤销一批 dataset，并在**真的撤掉了**时通知宿主。
+   *
+   * 注册表自己按身份检查（晚注册的同 id provider 不会被上一任的 disposer 删掉），
+   * 所以通知也必须先问一遍「现在挂着的还是不是这一项」—— 否则一次迟到的清理会
+   * 停掉别人刚注册的上游。
+   * @param providers - 这次注册的那批。
+   * @param dispose - 注册表给的撤销函数。
+   * @returns 幂等的撤销函数。
+   */
+  const notifyOnDatasetRemoval = (
+    providers: readonly DatasetProvider[],
+    dispose: () => void,
+  ): (() => void) => {
+    let active = true;
+    return () => {
+      if (!active) return;
+      active = false;
+      const removed = providers.filter((provider) => datasets.get(provider.id) === provider);
+      dispose();
+      for (const provider of removed) options.onDatasetRemoved?.(provider.id);
+    };
+  };
 
   const assertActive = (): void => {
     if (disposed) throw new InvestError('invest 注册面已经释放', 'registration-disposed');
@@ -668,6 +740,22 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
 
     providerConfigs: () => options.providerConfig?.list() ?? [],
 
+    provideDataset(provider) {
+      assertActive();
+      return notifyOnDatasetRemoval([provider], datasets.provide(provider));
+    },
+
+    provideDatasets(providers) {
+      assertActive();
+      return notifyOnDatasetRemoval(providers, datasets.provideMany(providers));
+    },
+
+    datasets: () => datasets.info(),
+
+    datasetOf: (id) => datasets.get(id),
+
+    homeDir,
+
     dispose() {
       if (disposed) return;
       disposed = true;
@@ -677,6 +765,10 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
         detachLake(entry);
       }
       entries.clear();
+      // 注册表清空也是一次「条目从表里消失」：Hub 的 topic 还拿着那些 provider。
+      const remainingDatasets = datasets.list().map((provider) => provider.id);
+      datasets.dispose();
+      for (const dataset of remainingDatasets) options.onDatasetRemoved?.(dataset);
       revision += 1;
     },
   };
