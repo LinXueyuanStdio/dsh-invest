@@ -34,6 +34,8 @@ import {
   DATASET_LIMIT_MAX,
   DATASET_LIMIT_MIN,
   DATASET_MIN_INTERVAL_MS,
+  DATA_CENTER_CARD,
+  DATA_CENTER_PAGE_ID,
   FLASH_DATASET,
   HEADLINES_DATASET,
   HOT_SECTORS_DATASET,
@@ -1124,7 +1126,8 @@ export interface DatasetOptions {
 }
 
 /**
- * 东财的横截面 dataset：首页六张卡（财经日历数据来源华尔街见闻）+ 行情侧栏/9 工具用的
+ * 东财的横截面 dataset：首页六张数据卡（另有一张无 dataset 的数据中心入口卡；
+ * 财经日历数据来源华尔街见闻）+ 行情侧栏/9 工具用的
  * 涨跌家数、个股排行、板块热点、主力资金与资讯。
  *
  * 载荷形状见 `shared/datasets.ts`：卡片只认那几种形状，核心不认识字段。
@@ -1424,7 +1427,7 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
  *
  * 名字/说明/跨度与首页 seed（`dsh-invest-home` 的期望目录）一致：注册只补 seed 没有
  * 的东西（`target`），不一致会让默认布局里的卡与注册后的卡看起来是两张。
- * @returns 六张卡的 `HomeCardRegistration`。
+ * @returns 七张卡的 `HomeCardRegistration`。
  */
 export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
   return [
@@ -1475,6 +1478,14 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       defaultSpan: 2,
       dataset: { id: MA_DATASET, params: { limit: DEFAULT_MA_LIMIT } },
       target: { kind: 'detail' },
+    },
+    {
+      id: DATA_CENTER_CARD,
+      name: { zh: '数据中心', en: 'Data center' },
+      description: { zh: '公告、研报与数据入口', en: 'Filings, research and data entry points' },
+      defaultSpan: 1,
+      // 静态入口：没有 dataset，发现页不订阅数据；整卡切到行情页。
+      target: { kind: 'page', pageId: DATA_CENTER_PAGE_ID },
     },
   ];
 }

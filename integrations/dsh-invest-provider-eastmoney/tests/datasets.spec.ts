@@ -19,6 +19,8 @@ import {
   BREADTH_DATASET,
   CALENDAR_DATASET,
   CAPITAL_FLOW_DATASET,
+  DATA_CENTER_CARD,
+  DATA_CENTER_PAGE_ID,
   FLASH_DATASET,
   HEADLINES_DATASET,
   HOT_SECTORS_DATASET,
@@ -1192,24 +1194,33 @@ describe('eastmoney:trends', () => {
 });
 
 describe('宿主卡片元数据', () => {
-  it('六张卡的 id / 跨度 / dataset / target 与首页 seed 对齐', () => {
+  it('七张卡的 id / 跨度 / dataset / target 与首页 seed 对齐', () => {
     const cards = eastmoneyCardRegistrations();
     expect(cards.map((one) => one.id)).toEqual([
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
-      CAPITAL_FLOW_DATASET, CALENDAR_DATASET, MA_DATASET,
+      CAPITAL_FLOW_DATASET, CALENDAR_DATASET, MA_DATASET, DATA_CENTER_CARD,
     ]);
-    expect(cards.map((one) => one.defaultSpan)).toEqual([2, 1, 1, 2, 2, 2]);
+    expect(cards.map((one) => one.defaultSpan)).toEqual([2, 1, 1, 2, 2, 2, 1]);
     expect(cards.map((one) => one.dataset?.id)).toEqual([
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
-      CAPITAL_FLOW_DATASET, CALENDAR_DATASET, MA_DATASET,
+      CAPITAL_FLOW_DATASET, CALENDAR_DATASET, MA_DATASET, undefined,
     ]);
     for (const card of cards) {
       expect(card.name.zh.length).toBeGreaterThan(0);
       expect(card.name.en.length).toBeGreaterThan(0);
       expect(card.description.zh.length).toBeGreaterThan(0);
       expect(card.description.en.length).toBeGreaterThan(0);
-      expect(card.target).toEqual({ kind: 'detail' });
     }
+    for (const card of cards.slice(0, 6)) expect(card.target).toEqual({ kind: 'detail' });
+    // 第 7 张是静态入口:没有 dataset,整卡与行内入口都切到已注册的一级页。
+    expect(cards[6]).toMatchObject({
+      id: DATA_CENTER_CARD,
+      name: { zh: '数据中心', en: 'Data center' },
+      description: { zh: '公告、研报与数据入口', en: 'Filings, research and data entry points' },
+      defaultSpan: 1,
+      target: { kind: 'page', pageId: DATA_CENTER_PAGE_ID },
+    });
+    expect(cards[6]?.dataset).toBeUndefined();
     // 榜单按 f3 排序，不是「人气」；说明必须与取数口径一致。
     expect(cards[0]?.description.zh).toContain('涨跌幅');
     expect(cards[0]?.description.zh).not.toContain('人气');

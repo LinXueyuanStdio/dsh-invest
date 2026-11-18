@@ -5,11 +5,12 @@
  * **形状、顺序与可读文案**上,不绑定某一刻的行情数字。
  *
  * 三条轨迹:
- *  1. 进入发现页 → 6 张东财真卡取到数据、4 个非真卡位置各说自己缺什么 → masonry
+ *  1. 进入发现页 → 7 张东财真卡取到数据、3 个非真卡位置各说自己缺什么 → masonry
  *     容器与末尾「自定义首页」→ 点开卡片详情 → Esc 返回;
  *  2. 自定义首页:关掉一张卡、把热门股票下移 → 保存 → 网格立刻变 → 刷新后仍是新布局
  *     → 恢复默认(把工作区还给下一条故事);
- *  3. 搜索浮层:打开、输入、落到一个可断言的状态、Esc 关闭;空态(全部卡片关掉)、
+ *  3. 数据中心(静态入口):卡片没有 dataset,四个入口与整卡标题都落到行情页;
+ *  4. 搜索浮层:打开、输入、落到一个可断言的状态、Esc 关闭;空态(全部卡片关掉)、
  *     深色与窄容器。
  *
  * 五态里 `loading`/`error`/`stale` **不**在这里造:它们由上游时序与失败注入决定,
@@ -21,7 +22,7 @@ import { expect, test, type Locator, type Page, type TestInfo } from '@playwrigh
 import { dismissStartupGates } from '../charts/helpers.ts';
 import { openDiscover } from './helpers.ts';
 
-/** 六张已随本版发布的东财卡片。 */
+/** 七张已随本版发布的东财卡片(最后一张是没有 dataset 的静态入口)。 */
 const REAL = [
   'eastmoney:hot-stocks',
   'eastmoney:hot-sectors',
@@ -29,14 +30,17 @@ const REAL = [
   'eastmoney:capital-flow',
   'eastmoney:calendar',
   'eastmoney:ma',
+  'eastmoney:data-center',
 ] as const;
-/** 目录里有、但这版没有数据源的 4 个位置。 */
+/** 目录里有、但这版没有数据源的 3 个位置。 */
 const PLACEHOLDERS = [
   'viben:today',
   'tencent:turnover',
   'tencent:global',
-  'eastmoney:data-center',
 ] as const;
+
+/** 数据中心卡打开的一级页(`dsh-invest-market` 注册的 nav id)。 */
+const DATA_CENTER_PAGE = 'market';
 
 const CUSTOMIZE_TITLE = /自定义首页|Customize home/;
 const SAVE = /^保存$|^Save$/;
@@ -114,10 +118,10 @@ test.describe('US-2 首页发现卡片', () => {
     expect(await root.locator('.dsh-invest-home-discover-cards > :last-child')
       .evaluate((element) => element.className)).toContain('dsh-invest-home-discover-customize');
 
-    // ── 6 张真卡:外框可用、客户端组件真的挂上、至少一张取到数据 ──────
+    // ── 7 张真卡:外框可用、客户端组件真的挂上、至少一张取到数据 ──────
     /*
      * 东财三个 `clist` 榜单(热门股票/热门板块/暗盘资金)在某些网络里会被上游拒绝,
-     * 而涨停池(`push2ex`)、财经日历(华尔街见闻)与并购重组(数据中心)仍可用;所以六张卡
+     * 而涨停池(`push2ex`)、财经日历(华尔街见闻)与并购重组(东财数据中心报表)仍可用;所以七张卡
      * 都断言「组件挂上了」,但只要求**至少一张**
      * 真的画出数据列 —— 具体哪一张由上游决定,故事不该绑死某一个端点。
      */
@@ -174,7 +178,7 @@ test.describe('US-2 首页发现卡片', () => {
     await page.keyboard.press('Escape');
     await expect(maDetail).toBeHidden({ timeout: 15_000 });
 
-    // ── 非真卡位置各说各的:4 个待安装 ──────────────────────────────
+    // ── 非真卡位置各说各的:3 个待安装 ──────────────────────────────
     for (const id of PLACEHOLDERS) {
       await expect(slot(page, id).locator('.dsh-invest-home-card-placeholder')).toContainText(/待安装数据源|Data source not installed/);
     }
@@ -250,6 +254,78 @@ test.describe('US-2 首页发现卡片', () => {
     }, { timeout: 15_000 }).toBe(true);
 
     await expect(root).toBeVisible();
+  });
+
+  test('数据中心:静态入口卡把整卡与入口都落到行情页', async ({ page }, testInfo) => {
+    const root = await openDiscover(page);
+    // 上一条失败了可能留下关掉的卡;静态入口没有 dataset,布局里必须先有它。
+    if (await slot(page, 'eastmoney:data-center').count() === 0) {
+      const reset = await openCustomize(page);
+      await reset.getByRole('button', { name: RESET }).click();
+      await expect(reset).toBeHidden({ timeout: 15_000 });
+      await expect.poll(async () => (await visibleOrder(page)).length, { timeout: 15_000 }).toBe(10);
+    }
+
+    const card = slot(page, 'eastmoney:data-center');
+    /*
+     * 截图取景:把数据中心卡滚到视口中央。别的卡会随数据晚到继续长高、把它往下推,
+     * 所以不是滚一次就算 —— 每轮先滚再量可见比例,直到它真的完整可见(这不是数据
+     * 断言,只是为了截图别把卡片裁掉)。
+     */
+    const visibleRatio = (): Promise<number> => card.evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      if (rect.height <= 0) return 0;
+      const visible = Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0);
+      return Math.max(0, Math.min(1, visible / rect.height));
+    });
+    await expect.poll(async () => {
+      await card.evaluate((element) => { element.scrollIntoView({ block: 'center' }); });
+      await page.waitForTimeout(250);
+      return visibleRatio();
+    }, { timeout: 30_000 }).toBeGreaterThan(0.9);
+    /*
+     * 先给整卡留一张证据(此时它刚被居中)。用整页截图 + clip,而不是
+     * `locator.screenshot`:后者会为取景把卡片滚回视口下沿,正好被底部导航盖住。
+     */
+    const cardShot = testInfo.outputPath('us2-data-center-card.png');
+    const box = await card.boundingBox();
+    if (box !== null) {
+      await page.screenshot({
+        path: cardShot,
+        clip: { x: box.x, y: box.y, width: box.width, height: box.height },
+      });
+      await testInfo.attach('us2-data-center-card', { path: cardShot, contentType: 'image/png' });
+    }
+    // 视口截图保留内部滚动位置;fullPage 会把高度撑回文档高度,看不到底部卡片。
+    await shot(page, testInfo, 'us2-data-center', false);
+
+    /*
+     * 静态入口没有 dataset:卡片必须立刻可用、只画四个入口,不出现任何标的/榜单行,
+     * 也不该有加载态 —— 那会说明有人给它挂上了数据订阅。
+     */
+    await expect(card.locator('.dsh-invest-home-card')).toHaveAttribute('data-available', 'true');
+    await expect(card.locator('[data-eastmoney-card="data-center"]')).toBeVisible();
+    await expect(card.locator('[data-data-center-entry]')).toHaveCount(4);
+    await expect(card.locator(
+      '[data-stock-ticker], [data-limit-up-ticker], [data-capital-flow-ticker], [data-sector-code]',
+    )).toHaveCount(0);
+
+    // 入口 → 一级页(行情页);导航项标记当前页。
+    await card.locator('[data-data-center-entry="announcements"]').click();
+    const market = page.getByTestId('market-root').last();
+    await expect(market).toBeVisible({ timeout: 20_000 });
+    const nav = page.locator(`.dsh-invest-nav-item[data-nav-id="${DATA_CENTER_PAGE}"]`);
+    await expect(nav).toHaveAttribute('aria-current', 'page');
+    await shot(page, testInfo, 'us2-data-center-page');
+
+    // 回首页:同一个 page target 也从整卡标题走通(没有详情组件,不该进详情栈)。
+    await openDiscover(page);
+    const again = slot(page, 'eastmoney:data-center');
+    await again.locator('.dsh-invest-home-card-title').click();
+    await expect(market).toBeVisible({ timeout: 20_000 });
+    await expect(nav).toHaveAttribute('aria-current', 'page');
+    // 离开首页后没有留下详情栈。
+    await expect(root.locator('.dsh-invest-home-detail')).toHaveCount(0);
   });
 
   test('搜索浮层:打开、输入、落到可断言的状态、Esc 关闭', async ({ page }, testInfo) => {

@@ -1,10 +1,11 @@
 /**
- * 六张东财卡片与六个详情的浏览器半行为。
+ * 七张东财卡片与六个详情的浏览器半行为。
  *
  * 断言的是**卡片 body 的契约**:五态各有可读文本、行点击进标的详情且不触发整卡
  * 打开、板块行没有行内动作(点哪里都进卡片详情)、涨停卡是「总数 + 5 行」而详情
- * 是完整列表。整卡打开由首页的 `CardFrame` 实现,这里用一个同规则的极简外框复现
- * 它的冒泡判据(`[data-card-interactive]` / 原生控件让路)。
+ * 是完整列表、数据中心卡是静态入口且没有标的行。整卡打开由首页的 `CardFrame`
+ * 实现,这里用一个同规则的极简外框复现它的冒泡判据(`[data-card-interactive]` /
+ * 原生控件让路)。
  *
  * @module tests/client/cards
  */
@@ -21,18 +22,21 @@ import type {
 import { apply } from '../../src/client/index.tsx';
 import { CalendarCard, CalendarDetail } from '../../src/client/cards/calendar.tsx';
 import { CapitalFlowCard, CapitalFlowDetail } from '../../src/client/cards/capital-flow.tsx';
+import { DataCenterCard } from '../../src/client/cards/data-center.tsx';
 import { HotSectorsCard, HotSectorsDetail } from '../../src/client/cards/hot-sectors.tsx';
 import { HotStocksCard, HotStocksDetail } from '../../src/client/cards/hot-stocks.tsx';
 import { LimitUpCard, LimitUpDetail } from '../../src/client/cards/limit-up.tsx';
 import { MaCard, MaDetail } from '../../src/client/cards/ma.tsx';
 import { EASTMONEY_CSS } from '../../src/client/styles.ts';
-import type {
-  CalendarPayload,
-  CapitalFlowPayload,
-  HotSectorsPayload,
-  HotStocksPayload,
-  LimitUpPayload,
-  MaPayload,
+import {
+  DATA_CENTER_CARD,
+  DATA_CENTER_PAGE_ID,
+  type CalendarPayload,
+  type CapitalFlowPayload,
+  type HotSectorsPayload,
+  type HotStocksPayload,
+  type LimitUpPayload,
+  type MaPayload,
 } from '../../src/shared/datasets.ts';
 
 const HOT_STOCKS_ID = 'eastmoney:hot-stocks';
@@ -866,6 +870,67 @@ describe('并购重组详情', () => {
   });
 });
 
+/* ── 数据中心(静态入口) ───────────────────────────────────────────── */
+
+describe('数据中心卡', () => {
+  /** 静态卡片的 props:没有 dataset,数据视图恒为 `static`。 */
+  function staticProps(overrides: Partial<HomeCardProps> = {}): HomeCardProps {
+    return props({
+      id: DATA_CENTER_CARD,
+      card: cardView(DATA_CENTER_CARD),
+      data: { status: 'static' },
+      ...overrides,
+    });
+  }
+
+  it('画 4 个入口,没有标的行', () => {
+    const container = mount(createElement(DataCenterCard, staticProps()));
+    expect(container.querySelectorAll('[data-data-center-entry]')).toHaveLength(4);
+    for (const text of ['公告', '研报', '数据', '资讯']) {
+      expect(byText(container, text)).toBeTruthy();
+    }
+    // 静态入口不订阅数据:不应出现任何五态文案,也不应有标的/榜单行。
+    expect(container.textContent).not.toContain('加载中');
+    expect(container.textContent).not.toContain('暂无数据');
+    expect(container.querySelectorAll(
+      '[data-stock-ticker], [data-sector-code], [data-limit-up-ticker], [data-capital-flow-ticker]',
+    )).toHaveLength(0);
+  });
+
+  it('每个入口都调用 openPage(选定的页面),不走标的详情', () => {
+    const open = vi.fn();
+    const openInstrument = vi.fn();
+    const openPage = vi.fn();
+    const container = mount(createElement(FrameHarness, {
+      open,
+      children: createElement(DataCenterCard, staticProps({ open, openInstrument, openPage })),
+    }));
+    const entries = [...container.querySelectorAll('[data-data-center-entry]')];
+    for (const entry of entries) {
+      expect(entry.tagName).toBe('BUTTON');
+      expect(entry.getAttribute('data-card-interactive')).toBe('true');
+      click(entry);
+    }
+    expect(openPage).toHaveBeenCalledTimes(4);
+    expect(openPage.mock.calls.every(([pageId]) => pageId === DATA_CENTER_PAGE_ID)).toBe(true);
+    expect(openInstrument).not.toHaveBeenCalled();
+    // 入口是显式可交互元素:自己的动作优先,整卡打开让路。
+    expect(open).not.toHaveBeenCalled();
+
+    // 非交互区域(说明行)冒泡到外框 → 整卡打开(即首页的 page target)。
+    click(byText(container, '数据入口'));
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('英文界面用英文入口文案', () => {
+    const container = mount(createElement(DataCenterCard, staticProps({ locale: 'en' })));
+    for (const text of ['Announcements', 'Research', 'Data', 'News']) {
+      expect(byText(container, text)).toBeTruthy();
+    }
+    expect(container.textContent).not.toContain('公告');
+  });
+});
+
 /* ── 样式 ─────────────────────────────────────────────────────────── */
 
 describe('样式表', () => {
@@ -915,6 +980,11 @@ describe('样式表', () => {
       data: { status: 'error', code: 'upstream-error', message: '上游不可用', retry: () => {} },
     })));
     collect(createElement(MaDetail, detailProps({ data: ready(MA) })));
+    collect(createElement(DataCenterCard, props({
+      id: DATA_CENTER_CARD,
+      card: cardView(DATA_CENTER_CARD),
+      data: { status: 'static' },
+    })));
 
     expect(classNames.size).toBeGreaterThan(10);
     const missing = [...classNames].filter((name) => !EASTMONEY_CSS.includes(`.${name}`));
@@ -942,7 +1012,7 @@ describe('样式表', () => {
 /* ── 注册面 ───────────────────────────────────────────────────────── */
 
 describe('client 半注册', () => {
-  it('六张卡与六个详情按 Task 19 的 id 注册到首页席位', () => {
+  it('七张卡与六个详情按 Task 19 的 id 注册到首页席位', () => {
     const registered = new Map<string, string[]>();
     const slots = {
       inject(_name: string, fn: () => (() => void) | void): () => void {
@@ -972,6 +1042,7 @@ describe('client 半注册', () => {
 
     expect(registered.get('dsh-invest-home.cards')).toEqual([
       HOT_STOCKS_ID, HOT_SECTORS_ID, LIMIT_UP_ID, CAPITAL_FLOW_ID, CALENDAR_ID, MA_ID,
+      DATA_CENTER_CARD,
     ]);
     expect(registered.get('dsh-invest-home.card-details')).toEqual([
       HOT_STOCKS_ID, HOT_SECTORS_ID, LIMIT_UP_ID, CAPITAL_FLOW_ID, CALENDAR_ID, MA_ID,
@@ -979,7 +1050,7 @@ describe('client 半注册', () => {
 
     // 同页第二次挂载不重复注册(席位账本跨挂载不去重)。
     apply(ctx);
-    expect(registered.get('dsh-invest-home.cards')).toHaveLength(6);
+    expect(registered.get('dsh-invest-home.cards')).toHaveLength(7);
     expect(registered.get('dsh-invest-home.card-details')).toHaveLength(6);
   });
 
@@ -1006,7 +1077,9 @@ describe('client 半注册', () => {
 
     apply({ effect: (fn) => fn(), slots });
 
-    expect(registered.get('dsh-invest-home.cards')).toEqual([HOT_SECTORS_ID, LIMIT_UP_ID, CAPITAL_FLOW_ID, CALENDAR_ID, MA_ID]);
+    expect(registered.get('dsh-invest-home.cards')).toEqual([
+      HOT_SECTORS_ID, LIMIT_UP_ID, CAPITAL_FLOW_ID, CALENDAR_ID, MA_ID, DATA_CENTER_CARD,
+    ]);
     expect(registered.get('dsh-invest-home.card-details')).toHaveLength(6);
   });
 });

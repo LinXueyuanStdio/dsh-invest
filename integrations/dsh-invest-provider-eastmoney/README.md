@@ -7,8 +7,9 @@
 ```text
 图表:  EASTMONEY:510050      (或 EASTMONEY:sh510050)
 搜索:  场内 ETF 目录（约 1000 只，按 `type: etf` 归到 Vela 的 ETFs 页签）
-首页:  发现页六张卡（热门股票 / 热门板块 / 涨停聚焦 / 暗盘资金 / 财经日历 / 并购重组）
-       与六个详情。财经日历的数据来自华尔街见闻（见「dataset」一节），其余五张来自东财
+首页:  发现页七张卡（热门股票 / 热门板块 / 涨停聚焦 / 暗盘资金 / 财经日历 / 并购重组 /
+       数据中心）与六个详情（数据中心没有详情，整卡与四个入口都切到行情页）。
+       财经日历的数据来自华尔街见闻（见「dataset」一节），其余来自东财
 ```
 
 卸掉它，图表里就没有 `EASTMONEY`，ETF 搜索也少这一份目录 —— 不会留下一个
@@ -129,8 +130,9 @@ pnpm add dsh-invest-provider-eastmoney
 
 ### 发现页卡片（浏览器半）
 
-浏览器半在首页的 `dsh-invest-home.cards` / `dsh-invest-home.card-details` 席位注册六张卡
-与六个详情，id 与上表的 `hot-stocks` / `hot-sectors` / `limit-up` / `capital-flow` / `calendar` / `ma` 对齐：
+浏览器半在首页的 `dsh-invest-home.cards` / `dsh-invest-home.card-details` 席位注册七张卡
+与六个详情，id 与上表的 `hot-stocks` / `hot-sectors` / `limit-up` / `capital-flow` / `calendar` / `ma`
+以及静态入口 `data-center` 对齐：
 
 | 卡 | 卡片 body | 详情 |
 |---|---|---|
@@ -140,11 +142,13 @@ pnpm add dsh-invest-provider-eastmoney
 | 暗盘资金 | 6 行：名称+代码 / 涨跌幅 / 主力净流入 / 主力净占比；行点进标的，整卡进详情 | 完整列表 + 排名/代码/价格 |
 | 财经日历 | 6 个**即将发布**的事件：日期+时间 / 事件 / 重要度 / 地区 / 公布值/预期/前值；没有标的行，整卡进详情；底部「数据来源：华尔街见闻」 | 近期事件表（最多 20 行，与卡片订阅的 limit 一致；前值/预期/实际），底部同样标注来源 |
 | 并购重组 | 6 个最近披露的事件：日期 / 交易标的 / 买方 / 进展 / 金额（上游万元→元，再缩写成亿/万）；没有标的行（并购标的未必上市），整卡进详情 | 近期事件表（最多 20 行，与卡片订阅的 limit 一致；含股票代码/买方/进展/金额） |
+| 数据中心 | **静态入口**（没有 dataset）：公告 / 研报 / 数据 / 资讯四个入口，每行都是原生按钮；没有标的行，整卡与入口都切到行情页（`market`） | 无（不注册详情，不走详情栈） |
 
 卡片只画 body（标题、状态点与整卡点击归首页的外框），行内动作标
 `[data-card-interactive]`，不会和外框的整卡打开抢事件；被截断的名称/原因带 `title`。
 数据由宿主的 dataset 面推进来（日历 60s，其余见上），**浏览器半不取数**；五态（loading /
-ready / empty / error + retry / static）都有可读文本，缺可选字段显示 `—`。日历不是东财的
+ready / empty / error + retry / static）都有可读文本，缺可选字段显示 `—`。数据中心没有
+dataset，所以它恒为 `static`，不画五态。日历不是东财的
 数据：卡片与详情底部固定显示「数据来源：华尔街见闻 / Source: Wallstreetcn」。
 样式全部在 `.dsh-invest-eastmoney-*` 命名空间里，`verify` 会检查 client 产物没有上游主机、
 没有核心/首页的运行期 import。

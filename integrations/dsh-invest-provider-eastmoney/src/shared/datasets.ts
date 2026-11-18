@@ -127,6 +127,23 @@ export const CALENDAR_DATASET = 'eastmoney:calendar';
 /** 并购重组（首页 `ma` 卡）。 */
 export const MA_DATASET = 'eastmoney:ma';
 
+/**
+ * 数据中心（首页第 7 张卡）。
+ *
+ * 它是**静态入口**卡：没有 dataset，卡片 body 只画公告/研报/数据/资讯四个入口，
+ * 整卡与入口都切到 {@link DATA_CENTER_PAGE_ID}。id 仍与首页 seed 对齐。
+ */
+export const DATA_CENTER_CARD = 'eastmoney:data-center';
+
+/**
+ * 数据中心卡打开的一级页。
+ *
+ * 目前注册的一级页里没有独立的数据中心页，行情页是唯一承载市场数据的页面：
+ * 它由 `dsh-invest-market` 注册（nav id `market`）。以后有了专用页只改这里 ——
+ * host 的 `target` 与客户端入口的 `openPage` 都读同一个常量。
+ */
+export const DATA_CENTER_PAGE_ID = 'market';
+
 /** 要闻头条。 */
 export const HEADLINES_DATASET = 'eastmoney:headlines';
 
