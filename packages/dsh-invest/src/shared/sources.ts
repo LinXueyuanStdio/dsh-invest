@@ -90,7 +90,7 @@ export interface PluginSourceInfo {
   readonly dynamicScreen?: boolean;
   /** 资产类别(动态分组展示用)。 */
   readonly assetClass?: 'crypto' | 'equity' | 'etf' | 'fund' | 'index' | 'bond'
-    | 'convertible' | 'future' | 'option' | 'fx' | 'macro';
+    | 'convertible' | 'future' | 'option' | 'fx' | 'macro' | 'prediction';
   /** 市场类型(动态分组展示用)。 */
   readonly marketType?: 'spot' | 'perp' | 'future' | 'option' | 'stock' | 'fx';
   /** 排序(小的在前);缺省按 label。 */

@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { marketKey, marketOfKey, parseInstrument, venueId } from '../../../src/shared/invest/identity.ts';
 
 describe('marketKey', () => {
-  it('现货/股票等只用 family', () => {
+  it('现货/股票/预测市场等只用 family', () => {
     expect(marketKey('spot')).toBe('spot');
     expect(marketKey('etf')).toBe('etf');
+    // 预测市场是事件合约:outcome 身份在 ticker 里,market 轴就是 `prediction`。
+    expect(marketKey('prediction')).toBe('prediction');
+    expect(marketOfKey('prediction')).toEqual({ family: 'prediction' });
   });
   it('永续带 margin 与 settle', () => {
     expect(marketKey('perp', { margin: 'linear', settle: 'USDT' })).toBe('linear-usdt');
@@ -90,13 +93,21 @@ describe('marketOfKey', () => {
 });
 
 describe('venueId / parseInstrument', () => {
-  it('trim 后校验小写 id 规则', () => {
+  it('trim 后校验小写 id 规则;`.` 是合法的命名空间分隔符', () => {
     expect(venueId(' sse ')).toBe('sse');
+    // 聚合器的 venue 用 `.` 分层(`ccxt.coinbase`);冒号会被符号本身用掉。
+    expect(venueId(' ccxt.coinbase ')).toBe('ccxt.coinbase');
     expect(() => venueId('SSE')).toThrow(/venue id/i);
     expect(() => venueId('  ')).toThrow(/venue id/i);
+    expect(() => venueId('ccxt:coinbase')).toThrow(/venue id/i);
   });
   it('只拆 venue 与 symbol，不猜 family', () => {
     expect(parseInstrument(' BINANCE:BTCUSDT ')).toEqual({ venue: 'binance', symbol: 'BTCUSDT' });
+    // 命名空间在 venue 段里,冒号仍然是 venue 与 ticker 的分界;ticker 里的冒号原样保留。
+    expect(parseInstrument('CCXT.COINBASE:BTC/USDT'))
+      .toEqual({ venue: 'ccxt.coinbase', symbol: 'BTC/USDT' });
+    expect(parseInstrument('ccxt.polymarket:SP500/USD:PUSD'))
+      .toEqual({ venue: 'ccxt.polymarket', symbol: 'SP500/USD:PUSD' });
     expect(parseInstrument('btcusdt')).toBeUndefined();
     expect(parseInstrument(':BTCUSDT')).toBeUndefined();
   });

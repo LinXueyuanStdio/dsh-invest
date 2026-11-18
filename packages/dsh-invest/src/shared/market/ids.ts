@@ -82,6 +82,7 @@ export const ASSET_CLASSES = [
   'fx',
   'crypto',
   'macro',
+  'prediction',
 ] as const;
 
 /** 品种类别。 */
