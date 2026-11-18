@@ -2,12 +2,16 @@
   "name": "dsh-invest-home",
   "description": "DSH 插件:投资首页(登录头像 / 搜索 / 消息 + 可注入的 tablist,左右滑动切换、粘滞与视差) | DSH plugin: an invest home page with an injectable tab strip, swipe paging, and a sticky parallax header.",
   "icon": "icon.svg",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
   "main": "lib/index.js",
   "exports": {
-    ".": "./lib/index.js",
+    ".": {
+      "types": "./lib/index.d.ts",
+      "import": "./lib/index.js",
+      "default": "./lib/index.js"
+    },
     "./client": "./lib/client.js",
     "./client/service": {
       "types": "./lib/client/service.d.ts",
@@ -31,6 +35,7 @@
   "files": [
     "lib/index.js",
     "lib/client.js",
+    "lib/**/*.d.ts",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
@@ -68,7 +73,8 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "build": "node scripts/build.mjs",
+    "build": "node scripts/build.mjs && node scripts/build-types.mjs",
+    "build:types": "node scripts/build-types.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.tests.json",
     "test": "vitest run",
     "test:watch": "vitest",
