@@ -22,12 +22,22 @@ import { copyFile, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promi
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveDshBin } from '../packages/dsh-invest/scripts/dsh-bin.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+/**
+ * 这次跑哪一个 dsh。默认 PATH 上的 `dsh`；`DSH_BIN` 可以指向桌面内置包或
+ * 源码 checkout，避免「本地 rc.3、e2e 却用 rc.2」这种版本错位。
+ */
+const DSH = resolveDshBin();
 const CORE_DIR = join(ROOT, 'packages', 'dsh-invest');
 const PROVIDER_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-tencent-finance');
 const BINANCE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-binance');
 const CCXT_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-ccxt');
+// 预测市场:Polymarket 的事件合约(只读)。目录按 24h 成交额取前几页,故事里
+// 用目录返回的第一行反查 ticker,所以不绑定某个具体事件。
+const POLYMARKET_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-polymarket');
 const FMP_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-fmp');
 const LONGBRIDGE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-longbridge');
 // 通用加密资讯/资料：和后端 provider 一起装，e2e 才能点到真实回退链。
@@ -132,10 +142,10 @@ async function pinnedPnpmDir(home) {
 /** 本机/CI 的 dsh 命令是否存在。 */
 function requireDsh() {
   try {
-    execFileSync('dsh', ['--version'], { stdio: 'ignore' });
+    return execFileSync(DSH, ['--version'], { encoding: 'utf8' }).trim();
   } catch {
     throw new Error(
-      'PATH 里找不到 `dsh`。请先 `npm i -g @deepseek-ai/dsh@next`（CI 的 e2e workflow 会装）。',
+      `找不到可执行的 dsh：${DSH}。用 DSH_BIN 指定路径，或先 \`npm i -g @deepseek-ai/dsh@next\`（CI 的 e2e workflow 会装）。`,
     );
   }
 }
@@ -180,7 +190,7 @@ function runOptional(command, args, options = {}) {
 
 /** 启动 dsh web 并解析带 token 的 URL。 */
 function startDsh({ home, workspace, pnpmDir }) {
-  const child = spawn('dsh', ['web', '--no-open', '--port', '0'], {
+  const child = spawn(DSH, ['web', '--no-open', '--port', '0'], {
     cwd: workspace,
     env: {
       ...process.env,
@@ -235,7 +245,8 @@ async function stopChild(child) {
 
 /** 主流程。 */
 async function main() {
-  requireDsh();
+  const dshVersion = requireDsh();
+  console.info(`[e2e] dsh: ${DSH} (${dshVersion})`);
   const home = await mkdtemp(join(tmpdir(), 'dsh-invest-e2e-home-'));
   /*
    * 脚本化模型：给「需要 agent」的故事一条不依赖真实凭据的路径。
@@ -319,57 +330,60 @@ async function main() {
       DSH_HOME: home,
       ...(pnpmDir === undefined ? {} : { PATH: `${pnpmDir}:${process.env.PATH ?? ''}` }),
     };
-    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-asset'], { env });
-    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-viben'], { env });
-    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-home'], { env });
-    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-watchlist'], { env });
-    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-tencent-finance'], { env });
-    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-binance'], { env });
-    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-ccxt'], { env });
-    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-fmp'], { env });
-    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-longbridge'], { env });
-    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-coindesk'], { env });
-    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-theblock'], { env });
-    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-coingecko'], { env });
-    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-eastmoney'], { env });
-    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-sse'], { env });
-    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-szse'], { env });
-    runOptional('dsh', ['plugin', '--profile', 'web', 'remove', 'dsh-invest'], { env });
-    run('dsh', ['plugin', '--profile', 'web', 'add', CORE_DIR], { env });
+    runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-asset'], { env });
+    runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-viben'], { env });
+    runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-home'], { env });
+    runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-watchlist'], { env });
+    runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-tencent-finance'], { env });
+    runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-binance'], { env });
+    runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-ccxt'], { env });
+    runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-polymarket'], { env });
+    runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-fmp'], { env });
+    runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-longbridge'], { env });
+    runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-coindesk'], { env });
+    runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-theblock'], { env });
+    runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-coingecko'], { env });
+    runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-eastmoney'], { env });
+    runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-sse'], { env });
+    runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-szse'], { env });
+    runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest'], { env });
+    run(DSH, ['plugin', '--profile', 'web', 'add', CORE_DIR], { env });
     // 数据源插件只有 host 半:它必须比图表/自选的 e2e 先装进同一个 profile,
     // 否则 /sources 里没有 tencent,故事里的 tencent:600519 只会得到一行失败。
-    run('dsh', ['plugin', '--profile', 'web', 'add', PROVIDER_DIR], { env });
+    run(DSH, ['plugin', '--profile', 'web', 'add', PROVIDER_DIR], { env });
     // Binance 也已经是应用插件:图表故事里的 BINANCE / 交易账户都靠它注册,
     // 不装的话核心只剩 coinbase / hyperliquid 两个内置源。
-    run('dsh', ['plugin', '--profile', 'web', 'add', BINANCE_DIR], { env });
+    run(DSH, ['plugin', '--profile', 'web', 'add', BINANCE_DIR], { env });
     // CCXT 插件:默认用 mock 模块(104 所本地可点),真实公网烟测用 DSH_E2E_REAL_CCXT=1。
-    run('dsh', ['plugin', '--profile', 'web', 'add', CCXT_DIR], { env });
+    run(DSH, ['plugin', '--profile', 'web', 'add', CCXT_DIR], { env });
+    // 预测市场:Polymarket 的公开 REST(Gamma + CLOB),不需要 Key。
+    run(DSH, ['plugin', '--profile', 'web', 'add', POLYMARKET_DIR], { env });
     // FMP 需要真实 Key(免费档即可):e2e/fmp 的故事走公网,没有 Key 会跳过。
     // Key 只经启动环境传给宿主,不写进 profile/设置文件。
-    run('dsh', ['plugin', '--profile', 'web', 'add', FMP_DIR], { env });
+    run(DSH, ['plugin', '--profile', 'web', 'add', FMP_DIR], { env });
     // 长桥:OAuth token 或 Legacy API Key 只经启动环境传给宿主,不写进 profile/设置文件。
-    run('dsh', ['plugin', '--profile', 'web', 'add', LONGBRIDGE_DIR], { env });
+    run(DSH, ['plugin', '--profile', 'web', 'add', LONGBRIDGE_DIR], { env });
     // 通用加密资讯/资料:CoinDesk/The Block 走 RSS，CoinGecko 走公共 API；无需 Key。
-    run('dsh', ['plugin', '--profile', 'web', 'add', COINDESK_DIR], { env });
-    run('dsh', ['plugin', '--profile', 'web', 'add', THEBLOCK_DIR], { env });
-    run('dsh', ['plugin', '--profile', 'web', 'add', COINGECKO_DIR], { env });
+    run(DSH, ['plugin', '--profile', 'web', 'add', COINDESK_DIR], { env });
+    run(DSH, ['plugin', '--profile', 'web', 'add', THEBLOCK_DIR], { env });
+    run(DSH, ['plugin', '--profile', 'web', 'add', COINGECKO_DIR], { env });
     // 场内 ETF 的三个源:目录来自交易所/东财的公开端点。
-    run('dsh', ['plugin', '--profile', 'web', 'add', EASTMONEY_DIR], { env });
-    run('dsh', ['plugin', '--profile', 'web', 'add', SSE_DIR], { env });
-    run('dsh', ['plugin', '--profile', 'web', 'add', SZSE_DIR], { env });
-    run('dsh', ['plugin', '--profile', 'web', 'add', PLUGIN_DIR], { env });
+    run(DSH, ['plugin', '--profile', 'web', 'add', EASTMONEY_DIR], { env });
+    run(DSH, ['plugin', '--profile', 'web', 'add', SSE_DIR], { env });
+    run(DSH, ['plugin', '--profile', 'web', 'add', SZSE_DIR], { env });
+    run(DSH, ['plugin', '--profile', 'web', 'add', PLUGIN_DIR], { env });
     // 资产页:只读核心的组合派生视图,不依赖任何数据源/凭据。
-    run('dsh', ['plugin', '--profile', 'web', 'add', ASSET_DIR], { env });
+    run(DSH, ['plugin', '--profile', 'web', 'add', ASSET_DIR], { env });
     // 首页:默认落点;本身没有数据,内容是下游注入的 tab。
-    run('dsh', ['plugin', '--profile', 'web', 'add', HOME_DIR], { env });
+    run(DSH, ['plugin', '--profile', 'web', 'add', HOME_DIR], { env });
     // Viben:注入登录协议与四个 tab;`baseUrl` 在下面的 profile patch 里指向替身。
-    run('dsh', ['plugin', '--profile', 'web', 'add', VIBEN_DIR], { env });
+    run(DSH, ['plugin', '--profile', 'web', 'add', VIBEN_DIR], { env });
     // 覆盖 workspace-controller 的默认 Documents 位置；patch 替换整行 config。
     const patchRows = [
       `- id: workspace-controller\n  config:\n    documentsDirectory: ${JSON.stringify(documents)}\n    documentsLookupTimeoutMs: 10000`,
       ...(process.env.DSH_E2E_VIBEN_BASE_URL === undefined || process.env.DSH_E2E_VIBEN_BASE_URL === ''
         ? []
-        : [`- id: dsh-invest-provider-viben\n  config:\n    baseUrl: ${JSON.stringify(process.env.DSH_E2E_VIBEN_BASE_URL)}`]),
+        : [`- id: dsh-invest-provider-viben\n  config:\n    baseUrl: ${JSON.stringify(process.env.DSH_E2E_VIBEN_BASE_URL)}\n    openBrowser: false`]),
     ];
     await writeFile(
       join(home, 'profiles', 'web', 'cordis.patch.yml'),

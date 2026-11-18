@@ -28,6 +28,10 @@ import { readFile, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveDshBin } from './dsh-bin.mjs';
+
+/** 本脚本要用的 dsh（`DSH_BIN` 可覆盖）。 */
+const DSH = resolveDshBin();
 
 /** profile 名(可用 DSH_PROFILE 覆盖)。 */
 const PROFILE = process.env.DSH_PROFILE ?? 'web';
@@ -40,6 +44,13 @@ const PROFILE_DIR = join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'profi
 
 const pkg = JSON.parse(await readFile(join(PACKAGE_DIR, 'package.json'), 'utf8'));
 
+try {
+  const version = execFileSync(DSH, ['--version'], { encoding: 'utf8' }).trim();
+  console.log(`[register] dsh: ${DSH} (${version})`);
+} catch {
+  console.warn(`[register] 找不到可执行的 dsh：${DSH}。用 DSH_BIN 指定路径，或先安装 @deepseek-ai/dsh。`);
+}
+
 /**
  * 跑一条 dsh 子命令。
  * @param args - 参数表。
@@ -48,7 +59,7 @@ const pkg = JSON.parse(await readFile(join(PACKAGE_DIR, 'package.json'), 'utf8')
  */
 function dsh(args, { quiet = false } = {}) {
   try {
-    execFileSync('dsh', args, { stdio: quiet ? 'ignore' : 'inherit' });
+    execFileSync(DSH, args, { stdio: quiet ? 'ignore' : 'inherit' });
     return 0;
   } catch (error) {
     return typeof error.status === 'number' ? error.status : undefined;

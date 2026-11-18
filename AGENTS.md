@@ -429,6 +429,12 @@ pnpm dev:register   # 把包目录 packages/dsh-invest 注册到 profile(默认 
 **host 半改动必须重启 dsh**(Node 模块不参与页面刷新);浏览器半刷新页面即可。
 `dev:watch` 每次重建后都会把这句话再说一遍 —— 因为这是唯一会触发重建的地方。
 
+**用哪个 `dsh`**:`dev:web` / `dev:register` / `pnpm e2e` 默认走 PATH 上的 `dsh`;
+`DSH_BIN=/path/to/dsh` 可指定桌面内置包或源码 checkout。三个脚本启动时都会打印
+解析到的路径与版本——本地与 e2e 版本不一致时,先看这一行(0.2.2-rc.3 才有
+`conversation.input`,0.2.0-rc.2 没有)。
+
+
 `desktop` profile 由 Electron 应用独占管理,命令行改不了:用应用内的「插件」页,
 填 **`packages/dsh-invest` 的绝对路径**。
 
