@@ -546,6 +546,80 @@ export const HOME_CSS = `
   font-size: 12px;
 }
 
+/*
+ * 详情栈:同一内容区换成详情。发现面留在 DOM 里(它的状态与焦点目标都要留着),
+ * 用 hidden 隐藏;类规则不能盖过 UA 的 [hidden] 显示,所以把 display 说清楚。
+ */
+.dsh-invest-home-discover-main[hidden] {
+  display: none;
+}
+
+.dsh-invest-home-detail {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 2px 0 8px;
+}
+
+.dsh-invest-home-detail-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dsh-invest-home-detail-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  min-height: 28px;
+  padding: 2px 8px;
+  border: 1px solid var(--home-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--home-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dsh-invest-home-detail-back:hover {
+  background: var(--home-hover);
+}
+
+.dsh-invest-home-detail-back:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--home-accent) 70%, transparent);
+  outline-offset: 1px;
+}
+
+.dsh-invest-home-detail-title {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--home-text);
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-home-detail-body {
+  min-width: 0;
+}
+
+@container (max-width: 359px) {
+  .dsh-invest-home-detail-head {
+    flex-wrap: wrap;
+  }
+
+  .dsh-invest-home-detail-title {
+    flex-basis: 100%;
+  }
+}
+
 .dsh-invest-home-account-body {
   display: flex;
   flex-direction: column;
@@ -884,6 +958,11 @@ export const HOME_CSS = `
   .dsh-invest-home-search-clear,
   .dsh-invest-home-account-action {
     min-height: 40px;
+  }
+
+  .dsh-invest-home-detail-back {
+    min-height: 40px;
+    padding-inline: 12px;
   }
 
   .dsh-invest-home-search-clear {

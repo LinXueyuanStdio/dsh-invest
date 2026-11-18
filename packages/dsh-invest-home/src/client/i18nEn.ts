@@ -84,4 +84,6 @@ export const DICT_EN = {
   'card.placeholder.hint': 'Install the {provider} data source plugin',
   'card.componentMissing': 'Card component not loaded',
   'card.componentMissingHint': 'The data source is registered, but this version has no card component.',
+
+  'detail.back': 'Back',
 } satisfies Record<DictKey, string>;

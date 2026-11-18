@@ -85,6 +85,8 @@ export const DICT_ZH = {
   'card.placeholder.hint': '需要安装 {provider} 数据源插件',
   'card.componentMissing': '卡片组件未加载',
   'card.componentMissingHint': '数据源已注册,但这个版本没有卡片组件。',
+
+  'detail.back': '返回',
 } as const;
 
 /** 中文键集合。 */
