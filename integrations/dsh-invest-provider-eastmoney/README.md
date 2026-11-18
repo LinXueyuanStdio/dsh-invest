@@ -7,8 +7,8 @@
 ```text
 图表:  EASTMONEY:510050      (或 EASTMONEY:sh510050)
 搜索:  场内 ETF 目录（约 1000 只，按 `type: etf` 归到 Vela 的 ETFs 页签）
-首页:  发现页五张卡（热门股票 / 热门板块 / 涨停聚焦 / 暗盘资金 / 财经日历）与五个详情
-       财经日历的数据来自华尔街见闻（见「dataset」一节），其余四张来自东财
+首页:  发现页六张卡（热门股票 / 热门板块 / 涨停聚焦 / 暗盘资金 / 财经日历 / 并购重组）
+       与六个详情。财经日历的数据来自华尔街见闻（见「dataset」一节），其余五张来自东财
 ```
 
 卸掉它，图表里就没有 `EASTMONEY`，ETF 搜索也少这一份目录 —— 不会留下一个
@@ -89,6 +89,7 @@ pnpm add dsh-invest-provider-eastmoney
 | `hotspots` | `{ industry, concept, unavailable }` | 行业/概念板块涨幅榜（`fs=m:90+t:2` / `t:3`，最多 20 行/组） |
 | `capital-flow` | `{ rows: [{ ticker, name, price, changePct, mainNet, mainPct }] }` | 主力净流入榜（`fid=f62` + `po=1`，一次 `clist`；`mainNet` 是 `f62` 元、`mainPct` 是 `f184` 百分数，首页「暗盘资金」卡） |
 | `calendar` | `{ rows: [{ date, time?, event, importance?, country?, previous?, forecast?, actual? }] }` | 财经日历（华尔街见闻 `macrodatas`，一次请求取北京时间今天起 7 天，返回前过滤已发布、升序；`importance` 1–4，时间统一北京时间，`previous/forecast/actual` 已拼上上游单位；60s；首页「财经日历」卡） |
+| `ma` | `{ rows: [{ date, code?, name, acquirer?, progress, amount?, industry? }] }` | 并购重组（东财数据中心 `RPTA_WEB_BGCZMX`，按披露日期降序取前 `limit` 条；`name` 是交易标的、`code` 是所属上市公司、`acquirer` 是买方、`amount` 是人民币元；60s；首页「并购重组」卡） |
 | `headlines` | `{ items: [{ id, title, time, summary, url? }] }` | 要闻头条（`newsapi` 的 column 101，60s） |
 | `flash` | 同上 | 7×24 快讯（column 102，60s） |
 | `trends` | `{ series: [{ id, previousClose, points: [{ time, price, averagePrice }] }], unavailable }` | 四个 A 股指数的分时与均价（`trends2` 的 `f58`，30s；缺一个指数进 `unavailable`） |
@@ -108,6 +109,10 @@ pnpm add dsh-invest-provider-eastmoney
   才换主机」的降级接缝留给以后加镜像（测试用注入的镜像钉住这条纪律）。
 - 单位口径：涨停池 `price` 上游是「元 × 1000」（已除），`changePct` 上游已是百分数（未除）；
   `turnover` / `inflow` / `mainNet` 单位元，`mainPct` 是百分数（`12.3` 即 12.3%）。
+  并购重组的 `name` 是**交易标的**（东财 `H_COMNAME`），`code` 是事件所属上市公司
+  （`SCODE`，可能缺席）；`amount` 是人民币元（`JYJE`），外币交易（币种不是人民币 /
+  CNY）不输出 `amount` —— 载荷没有币种字段，把港元数字标成元就是假数；上游给 0 也
+  按缺失处理。这份报表没有行业列，所以 `industry` 目前从不出现。
   日历的 `previous/forecast/actual` 是**展示文本**：上游独立的 `unit`（`%`、`亿日元`、`万人`）
   已拼在值后面，卡片画 `13.5%` 而不是 `13.5`；空单位不拼。
 - 排行/热点/资讯的失败是**部分失败**：能取到的榜单照常返回，失败的那张进 `unavailable`
@@ -121,8 +126,8 @@ pnpm add dsh-invest-provider-eastmoney
 
 ### 发现页卡片（浏览器半）
 
-浏览器半在首页的 `dsh-invest-home.cards` / `dsh-invest-home.card-details` 席位注册五张卡
-与五个详情，id 与上表的 `hot-stocks` / `hot-sectors` / `limit-up` / `capital-flow` / `calendar` 对齐：
+浏览器半在首页的 `dsh-invest-home.cards` / `dsh-invest-home.card-details` 席位注册六张卡
+与六个详情，id 与上表的 `hot-stocks` / `hot-sectors` / `limit-up` / `capital-flow` / `calendar` / `ma` 对齐：
 
 | 卡 | 卡片 body | 详情 |
 |---|---|---|
@@ -131,6 +136,7 @@ pnpm add dsh-invest-provider-eastmoney
 | 涨停聚焦 | 涨停数 + 5 行：名称 / 连板 / 首封 / 原因 | 完整涨停池（含价格/涨跌幅） |
 | 暗盘资金 | 6 行：名称+代码 / 涨跌幅 / 主力净流入 / 主力净占比；行点进标的，整卡进详情 | 完整列表 + 排名/代码/价格 |
 | 财经日历 | 6 个**即将发布**的事件：日期+时间 / 事件 / 重要度 / 地区 / 公布值/预期/前值；没有标的行，整卡进详情；底部「数据来源：华尔街见闻」 | 近期事件表（最多 20 行，与卡片订阅的 limit 一致；前值/预期/实际），底部同样标注来源 |
+| 并购重组 | 6 个最近披露的事件：日期 / 交易标的 / 买方 / 进展 / 金额（元→亿/万）；没有标的行（并购标的未必上市），整卡进详情 | 近期事件表（最多 20 行，与卡片订阅的 limit 一致；含股票代码/买方/进展/金额） |
 
 卡片只画 body（标题、状态点与整卡点击归首页的外框），行内动作标
 `[data-card-interactive]`，不会和外框的整卡打开抢事件；被截断的名称/原因带 `title`。

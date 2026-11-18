@@ -2,13 +2,14 @@
 
 ## 0.3.0 - 2026-11-18
 
-- 首页发现页：注册五张卡（热门股票 / 热门板块 / 涨停聚焦 / 暗盘资金 / 财经日历）与五个详情组件到
+- 首页发现页：注册六张卡（热门股票 / 热门板块 / 涨停聚焦 / 暗盘资金 / 财经日历 / 并购重组）与六个详情组件到
   `dsh-invest-home.cards` / `dsh-invest-home.card-details`，宿主元数据走
   `ctx.investHomeCards.register`。卡片只画 body（标题/状态点/整卡点击归首页外框），
   数据走 `dataset` 推送，五态分派与行内动作复用 `cards/common.tsx`；暗盘资金卡画
   6 行主力净流入榜，行点进标的、整卡进详情；财经日历卡画 6 个**即将发布**的事件（日期/时间、
   事件、重要度、地区、公布值/预期/前值，值已拼上上游单位），没有标的行，整卡进详情，
-  卡片与详情底部标注「数据来源：华尔街见闻」。
+  卡片与详情底部标注「数据来源：华尔街见闻」；并购重组卡画 6 个最近披露的事件（日期、
+  交易标的、买方、进展、金额），没有标的行（并购标的未必上市），整卡进详情。
 - 新增 `lake` 切面：场内基金**日线**进湖（市场类型 `etf`，`fqt=1` 前复权，只存已收线
   的 bar，整日口径日历）。此前 ETF 日线不进湖 —— 离线/重启后自选没有历史。
   周/月不进湖：那是上游聚合口径，与日线混存会出现两套数。
@@ -23,10 +24,14 @@
     forecast?, actual? }] }`（华尔街见闻 `macrodatas`，北京时间今天 00:00 起 7 天，返回前
     过滤已发布、升序；`previous/forecast/actual` 已拼上上游 `unit`，全天事件不出现 `time`；
     首页第五张卡；60s 轮询；卡片/详情标注数据来源）。上游**只有一个公开主机**，网络/5xx
-    的镜像重试只是留给以后加镜像的降级接缝，不是当前的双活保证。
+    的镜像重试只是留给以后加镜像的降级接缝，不是当前的双活保证；
+  - `eastmoney:ma` → `{ rows: [{ date, code?, name, acquirer?, progress, amount?, industry? }] }`
+    （东财数据中心 `RPTA_WEB_BGCZMX`，按披露日期降序；`name` 是交易标的、`code` 是事件所属
+    上市公司、`acquirer` 是买方；`amount` 只对人民币交易输出、单位元，外币不输出；
+    首页第六张卡；60s 轮询；`datacenter-web` 与旧域名 `datacenter` 互为网络/5xx 镜像）。
   - `eastmoney:headlines` / `eastmoney:flash` → `{ items: [{ id, title, time, summary, url? }] }`
     （`newsapi` 的 column 101/102，解 `var ajaxResult={…}`）。
-  轮询节奏：首页四个榜单 5s、财经日历 60s、涨跌家数/排行 30s、板块热点/资讯 60s；多张榜用 `Promise.allSettled`，
+  轮询节奏：首页榜单 5s、财经日历/并购重组 60s、涨跌家数/排行 30s、板块热点/资讯 60s；多张榜用 `Promise.allSettled`，
   缺一张只记 `unavailable`，全失败才抛 `upstream-error`。
 - 新增 `dataset` 面（`ctx.invest.provideDatasets`），首批三个榜单：
   - `eastmoney:hot-stocks` → `{ rows: [{ ticker, name, price, changePct, turnover }] }`（涨幅榜，一次 `clist`）；

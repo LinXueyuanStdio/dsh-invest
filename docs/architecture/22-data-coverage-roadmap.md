@@ -67,14 +67,14 @@ A 股侧的真实能力约等于「K 线 + 五档 + F10 + 个股新闻」，其�
 [宿主读路径](../../packages/dsh-invest/src/host/invest/datasets/)），
 **今天只有 home 的布局 dataset 在用**；`integrations/` 与 `apps/` 里
 `provideDataset` 的调用数**当时是 0**（`grep -rn "provideDataset" integrations/ apps/`）；
-2026-11-18 起东财注册了**五张**（`hot-stocks` / `hot-sectors` / `limit-up` /
-`capital-flow` / `calendar`，见 §8 批次 1 与 Batch 2），其余仍空。
+2026-11-18 起东财注册了**六张**（`hot-stocks` / `hot-sectors` / `limit-up` /
+`capital-flow` / `calendar` / `ma`，见 §8 批次 1 与 Batch 2），其余仍空。
 
 而首页已经预先写好了 **10 张卡的期望目录**
 （[catalog.ts](../../packages/dsh-invest-home/src/shared/catalog.ts#L19-L104)）：
 `viben:today`、`eastmoney:hot-stocks|hot-sectors|limit-up|capital-flow|ma|calendar|data-center`、
-`tencent:turnover|global`。其中 5 张已由东财交付；`viben:today` /
-`tencent:turnover` / `tencent:global` / `eastmoney:ma` 仍缺 dataset，
+`tencent:turnover|global`。其中 6 张已由东财交付；`viben:today` /
+`tencent:turnover` / `tencent:global` 仍缺 dataset，
 `eastmoney:data-center` 是无 dataset 的静态入口。
 
 > **这就是最短路径**：不加包、不改契约，把这些 dataset 的 `read()` 写出来。

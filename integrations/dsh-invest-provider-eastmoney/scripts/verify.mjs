@@ -34,6 +34,7 @@ const CLIENT_MARKERS = [
   'eastmoney:limit-up',
   'eastmoney:capital-flow',
   'eastmoney:calendar',
+  'eastmoney:ma',
 ];
 
 /** host 半必须真的带上的面:少一个就是「装上没数据」。 */
@@ -46,6 +47,8 @@ const HOST_MARKERS = [
   'getTopicZTPool',
   'api-one-wscn.awtmt.com',
   'macrodatas',
+  'datacenter-web.eastmoney.com',
+  'RPTA_WEB_BGCZMX',
 ];
 
 /** 浏览器半不该出现上游主机/HTTP 读取:卡片的数由宿主的 dataset 面推过来。 */
@@ -54,6 +57,8 @@ const CLIENT_FORBIDDEN = [
   'push2.eastmoney.com',
   'push2ex.eastmoney.com',
   'api-one-wscn.awtmt.com',
+  'datacenter-web.eastmoney.com',
+  'datacenter.eastmoney.com',
   'fetchJson',
 ];
 

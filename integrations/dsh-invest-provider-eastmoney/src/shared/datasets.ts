@@ -102,8 +102,9 @@ export interface LimitUpPayload {
 /*
  * ── 行情侧栏 / 9 工具用的横截面数据 ─────────────────────────────────────────
  *
- * 下面这些 id 里 `capital-flow` 与 `calendar` 在首页 seed（第四、第五张卡）；其余
- * 不在 seed 里，但和五张卡是同一个 `dataset` 面：一张表、一个轮询节奏、一个稳定的载荷形状。
+ * 下面这些 id 里 `capital-flow` / `calendar` / `ma` 在首页 seed（第四、第五、第六张卡）；
+ * 其余不在 seed 里，但和六张卡是同一个 `dataset` 面：一张表、一个轮询节奏、一个稳定的
+ * 载荷形状。
  * 参考插件的侧栏用 9 个私有 RPC 资源表达同一批数据
  * （见 docs/architecture/23-stock-market-migration.md）。
  */
@@ -122,6 +123,9 @@ export const CAPITAL_FLOW_DATASET = 'eastmoney:capital-flow';
 
 /** 财经日历（首页 `calendar` 卡）。 */
 export const CALENDAR_DATASET = 'eastmoney:calendar';
+
+/** 并购重组（首页 `ma` 卡）。 */
+export const MA_DATASET = 'eastmoney:ma';
 
 /** 要闻头条。 */
 export const HEADLINES_DATASET = 'eastmoney:headlines';
@@ -242,6 +246,40 @@ export interface CalendarRow {
  */
 export interface CalendarPayload {
   readonly rows: readonly CalendarRow[];
+}
+
+/**
+ * 并购重组事件的一行。
+ *
+ * `name` 是**交易标的**（东财 `H_COMNAME`），不是上市公司名；`code` 是事件所属的
+ * 上市公司（`SCODE`），可能缺席（标的不是上市公司时东财也不给代码）。`acquirer`
+ * 是东财列的买方（`S_COMNAME`），卖方不在载荷里 —— 卡片只需要「谁在买什么」。
+ *
+ * `amount` 是**人民币元**的原始数值（`JYJE`）：只有币种是人民币 / CNY 时才输出，
+ * 外币交易直接不输出 —— 载荷没有币种字段，把港元数字标成元就是假数。上游给 0 也按
+ * 缺失处理（0 元不是一桩交易）。`industry` 来自上游的行业列，但这份报表
+ * （`RPTA_WEB_BGCZMX`）没有该列，所以它目前从不出现；不用标的类型（`OBJTYPE`）顶替。
+ */
+export interface MaRow {
+  /** 披露日期 `YYYY-MM-DD`（`SCGGRQ`，缺失时退到最新公告日 `ANNOUNDATE`）。 */
+  readonly date: string;
+  /** 6 位上市公司代码；上游没有或不合法时不出现。 */
+  readonly code?: string;
+  /** 交易标的（`H_COMNAME`）。 */
+  readonly name: string;
+  /** 买方（`S_COMNAME`）；卖方的关联方常为空。 */
+  readonly acquirer?: string;
+  /** 最新进展（`JD`）。 */
+  readonly progress: string;
+  /** 交易金额（人民币元，`JYJE`）；外币或缺失时不出现。 */
+  readonly amount?: number;
+  /** 上游的行业列；这份报表没有，当前从不出现。 */
+  readonly industry?: string;
+}
+
+/** `eastmoney:ma` 的载荷。 */
+export interface MaPayload {
+  readonly rows: readonly MaRow[];
 }
 
 /** 一条财经资讯。 */

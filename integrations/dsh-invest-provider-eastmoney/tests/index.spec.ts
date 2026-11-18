@@ -1,4 +1,4 @@
-/** 入口：行情/详情走 manifest，五张发现页卡片走 dataset 与 `investHomeCards` 两个接缝。 */
+/** 入口：行情/详情走 manifest，六张发现页卡片走 dataset 与 `investHomeCards` 两个接缝。 */
 
 import { describe, expect, it } from 'vitest';
 import type { DatasetProvider, VenueManifest } from 'dsh-invest';
@@ -68,7 +68,7 @@ function start(services: Record<string, unknown> = {}) {
 }
 
 describe('apply', () => {
-  it('用两个动态注入注册行情、十一个榜单与五张卡片', () => {
+  it('用两个动态注入注册行情、十二个榜单与六张卡片', () => {
     const host = start();
     expect(host.injections.map((one) => one.deps)).toEqual([['invest'], ['investHomeCards']]);
 
@@ -90,12 +90,12 @@ describe('apply', () => {
     expect(host.datasets.map((one) => one.id)).toEqual([
       'eastmoney:hot-stocks', 'eastmoney:hot-sectors', 'eastmoney:limit-up',
       'eastmoney:breadth', 'eastmoney:movers', 'eastmoney:hotspots',
-      'eastmoney:capital-flow', 'eastmoney:calendar',
+      'eastmoney:capital-flow', 'eastmoney:calendar', 'eastmoney:ma',
       'eastmoney:headlines', 'eastmoney:flash', 'eastmoney:trends',
     ]);
     expect(host.cards.map((one) => one.id)).toEqual([
       'eastmoney:hot-stocks', 'eastmoney:hot-sectors', 'eastmoney:limit-up',
-      'eastmoney:capital-flow', 'eastmoney:calendar',
+      'eastmoney:capital-flow', 'eastmoney:calendar', 'eastmoney:ma',
     ]);
   });
 

@@ -41,6 +41,7 @@ import {
   HOTSPOTS_DATASET,
   HOTSPOT_GROUPS,
   LIMIT_UP_DATASET,
+  MA_DATASET,
   MOVERS_DATASET,
   MOVER_SECTIONS,
   TRENDS_DATASET,
@@ -59,6 +60,8 @@ import {
   type HotStocksPayload,
   type LimitUpPayload,
   type LimitUpRow,
+  type MaPayload,
+  type MaRow,
   type MarketBreadth,
   type MoverRow,
   type MoverSection,
@@ -747,6 +750,161 @@ function parseCalendar(
   };
 }
 
+/**
+ * 并购重组上游：东财数据中心的 `RPTA_WEB_BGCZMX`（`data.eastmoney.com/bgcz` 的列表页）。
+ *
+ * 它与 `clist` 榜单不同：这是**事件流**，按披露日期降序，一页就是「最近的 N 条」。
+ * `datacenter-web.eastmoney.com` 是页面用的主机，`datacenter.eastmoney.com` 是同一套
+ * API 的旧域名 —— 只当镜像用，网络/5xx 才换，429 不换（换主机也还是被限速）。
+ */
+const DATACENTER_PATH = '/api/data/v1/get';
+
+/** 并购重组列表的报表名（页面 `default.js` 里写死的值）。 */
+const MA_REPORT = 'RPTA_WEB_BGCZMX';
+
+/** 报表的公开令牌（页面 `default.js` 里写死）；与 `clist` 的 `ut` 不是同一个。 */
+const MA_TOKEN = '894050c76af8597a853f5b408b759f5d';
+
+/** 主机候选：主站在前，旧域名在后。 */
+const MA_HOSTS = [
+  'https://datacenter-web.eastmoney.com',
+  'https://datacenter.eastmoney.com',
+] as const;
+
+/** 并购重组缺省行数；首页 seed 的 `{ limit: 20 }` 与它一致。 */
+const DEFAULT_MA_LIMIT = 20;
+
+/**
+ * 并购重组的轮询节奏。披露事件一天只变几次，5s 轮询纯属浪费，也更容易触发东财风控；
+ * 60s 与日历/资讯同一档，高于核心的 5s 地板。
+ */
+const MA_MIN_INTERVAL_MS = 60_000;
+
+/**
+ * 披露日期：上游是 `YYYY-MM-DD 00:00:00`，只取日期部分。
+ * @param value - `SCGGRQ` / `ANNOUNDATE`。
+ * @returns `YYYY-MM-DD`；不是合法日期时 undefined。
+ */
+function maDateOf(value: unknown): string | undefined {
+  const text = textOf(value);
+  if (text === undefined) return undefined;
+  const date = text.slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : undefined;
+}
+
+/**
+ * 金额（人民币元）。
+ *
+ * 载荷没有币种字段，所以**只有人民币交易**才把 `JYJE` 写成 `amount`：港元/美元
+ * 的数字标成「元」就是假数。上游的币种列本身可能为空（国内交易常省略），此时沿用
+ * 页面「交易金额(元)」的口径按人民币处理。0 / 负数不是一桩已披露的交易，按缺失处理。
+ * @param row - 一行报表。
+ * @returns 元；外币、0 或缺失时 undefined。
+ */
+function maAmountOf(row: Record<string, unknown>): number | undefined {
+  const code = (textOf(row['TJEBZH']) ?? '').toUpperCase();
+  const name = textOf(row['BZNAME']);
+  const isCny = code === 'CNY' || name === '人民币' || (code === '' && name === undefined);
+  if (!isCny) return undefined;
+  const amount = numberOf(row['JYJE']);
+  return amount !== undefined && amount > 0 ? amount : undefined;
+}
+
+/**
+ * 按主机顺序读并购重组的一页；与 `getCalendar` 同一条退避纪律。
+ * @param port - 出站面。
+ * @param hosts - 主机候选。
+ * @param limit - 页大小（已夹到 1–100）。
+ * @param what - 诊断用的动作名。
+ * @returns 第一份可用的响应体。
+ */
+async function getMa(
+  port: EgressPort,
+  hosts: readonly string[],
+  limit: number,
+  what: string,
+): Promise<Record<string, unknown>> {
+  const query = `reportName=${MA_REPORT}&columns=ALL&source=WEB&token=${MA_TOKEN}`
+    + `&pageNumber=1&pageSize=${limit}&sortColumns=SCGGRQ&sortTypes=-1`;
+  let lastError: FeedError | undefined;
+  for (const host of hosts) {
+    try {
+      return await getJson(port, `${host}${DATACENTER_PATH}?${query}`, what);
+    } catch (error) {
+      if (!isMirrorRetryable(error)) throw error;
+      lastError = error instanceof FeedError
+        ? error
+        : new FeedError('upstream-error', `${what}请求失败。`, { transport: true });
+    }
+  }
+  throw lastError ?? new FeedError('upstream-error', `${what}没有可用主机。`);
+}
+
+/**
+ * 把并购重组报表映射成载荷：按披露日期降序（上游排序），坏行丢掉。
+ *
+ * 「空」与「结构变了」分开：`result.data: null` / `[]` 是空表；缺 `result`、
+ * `data` 不是数组、或 `count > 0` 却没有 `data`，都是结构错误 —— 返回空表会让卡片
+ * 永远停在 empty，比报错更难诊断。`success:false` / `code != 0` 同样是错误。
+ *
+ * 坏行的判据：缺披露日期（`SCGGRQ`，可退到 `ANNOUNDATE`）、缺交易标的或缺失最新
+ * 进展。可选列（代码/买方/金额）缺失就不出现，不用 0 或空串顶替。
+ * @param body - 响应根对象。
+ * @param limit - 最多返回多少行（已夹到 1–100）。
+ * @returns 稳定载荷。
+ */
+function parseMa(body: Record<string, unknown>, limit: number): MaPayload {
+  if (body['success'] === false) {
+    throw new FeedError('upstream-error', '东财并购重组返回 success:false，接口可能已变。');
+  }
+  const status = numberOf(body['code']);
+  if (status !== undefined && status !== 0) {
+    throw new FeedError('upstream-error', `东财并购重组返回 code=${status}，接口可能已变。`);
+  }
+  const result = body['result'];
+  if (result === undefined || result === null) {
+    throw new FeedError('upstream-error', '东财并购重组缺少 result，接口可能已变。');
+  }
+  if (typeof result !== 'object' || Array.isArray(result)) {
+    throw new FeedError('upstream-error', '东财并购重组的 result 不是对象，接口可能已变。');
+  }
+  const record = result as Record<string, unknown>;
+  if (!('data' in record)) {
+    const claimed = numberOf(record['count']);
+    if (claimed !== undefined && claimed > 0) {
+      throw new FeedError('upstream-error', `东财并购重组声称有 ${claimed} 条，但没有 data，接口可能已变。`);
+    }
+    return { rows: [] };
+  }
+  const raw = record['data'];
+  if (raw === null) return { rows: [] };
+  if (!Array.isArray(raw)) {
+    throw new FeedError('upstream-error', '东财并购重组的 data 不是数组，接口可能已变。');
+  }
+
+  const rows: MaRow[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) continue;
+    const row = item as Record<string, unknown>;
+    const date = maDateOf(row['SCGGRQ']) ?? maDateOf(row['ANNOUNDATE']);
+    const name = textOf(row['H_COMNAME']);
+    const progress = textOf(row['JD']);
+    if (date === undefined || name === undefined || progress === undefined) continue;
+    const code = tickerOf(row['SCODE']);
+    const acquirer = textOf(row['S_COMNAME']);
+    const amount = maAmountOf(row);
+    rows.push({
+      date,
+      name,
+      progress,
+      ...(code === undefined ? {} : { code }),
+      ...(acquirer === undefined ? {} : { acquirer }),
+      ...(amount === undefined ? {} : { amount }),
+    });
+  }
+  return { rows: rows.slice(0, limit) };
+}
+
 /** 把 `ulist` 的 `diff` 映射成涨跌家数；两个指数缺一个就报结构错误。 */
 function parseBreadth(body: Record<string, unknown>): MarketBreadth {
   const expected = new Set(['000001', '399001']);
@@ -952,15 +1110,22 @@ export interface DatasetOptions {
    * 这条纪律可测，而不是为测试在产物里留一条假镜像。
    */
   readonly calendarHosts?: readonly string[];
+  /**
+   * 并购重组的主机候选（主站在前、镜像在后）。
+   *
+   * 生产有 `datacenter-web` 与旧域名 `datacenter` 两台；注入口让测试用假主机钉住
+   * 「网络/5xx 才换、429 不换」这条纪律，不必真的打上游。
+   */
+  readonly maHosts?: readonly string[];
 }
 
 /**
- * 东财的横截面 dataset：首页五张卡（财经日历数据来源华尔街见闻）+ 行情侧栏/9 工具用的
+ * 东财的横截面 dataset：首页六张卡（财经日历数据来源华尔街见闻）+ 行情侧栏/9 工具用的
  * 涨跌家数、个股排行、板块热点、主力资金与资讯。
  *
  * 载荷形状见 `shared/datasets.ts`：卡片只认那几种形状，核心不认识字段。
- * @param options - 时钟（测试注入）。
- * @returns 十一个 read-only provider（注册顺序无含义）。
+ * @param options - 时钟与主机（测试注入）。
+ * @returns 十二个 read-only provider（注册顺序无含义）。
  */
 export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonly DatasetProvider[] {
   const now = options.now ?? Date.now;
@@ -1168,6 +1333,22 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     },
   };
 
+  const ma: DatasetProvider = {
+    ...baseOf(
+      MA_DATASET,
+      { zh: '并购重组', en: 'M&A and restructuring' },
+      { zh: '并购重组事件与最新进展（标的/买方/金额）', en: 'Merger and restructuring events with target, buyer and amount' },
+    ),
+    minIntervalMs: MA_MIN_INTERVAL_MS,
+    cacheTtlMs: MA_MIN_INTERVAL_MS,
+    params: { limit: { type: 'number', description: `1–${DATASET_LIMIT_MAX}，缺省 ${DEFAULT_MA_LIMIT}` } },
+    async read(ctx) {
+      const limit = limitOf(ctx.params, DEFAULT_MA_LIMIT);
+      const body = await getMa(ctx.port, options.maHosts ?? MA_HOSTS, limit, '东财并购重组');
+      return parseMa(body, limit);
+    },
+  };
+
   const newsOf = (id: string, column: 101 | 102, fallbackLimit: number, max: number, title: { zh: string; en: string }, description: { zh: string; en: string }): DatasetProvider => ({
     ...baseOf(id, title, description),
     minIntervalMs: NEWS_MIN_INTERVAL_MS,
@@ -1230,7 +1411,7 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
 
   return [
     hotStocks, hotSectors, limitUp, breadth, movers, hotspots,
-    capitalFlow, calendar, headlines, flash, trends,
+    capitalFlow, calendar, ma, headlines, flash, trends,
   ];
 }
 
@@ -1239,7 +1420,7 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
  *
  * 名字/说明/跨度与首页 seed（`dsh-invest-home` 的期望目录）一致：注册只补 seed 没有
  * 的东西（`target`），不一致会让默认布局里的卡与注册后的卡看起来是两张。
- * @returns 五张卡的 `HomeCardRegistration`。
+ * @returns 六张卡的 `HomeCardRegistration`。
  */
 export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
   return [
@@ -1281,6 +1462,14 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       description: { zh: '重要财经事件与数据发布', en: 'Key events and data releases' },
       defaultSpan: 2,
       dataset: { id: CALENDAR_DATASET, params: { limit: DEFAULT_CALENDAR_LIMIT } },
+      target: { kind: 'detail' },
+    },
+    {
+      id: MA_DATASET,
+      name: { zh: '并购重组', en: 'M&A and restructuring' },
+      description: { zh: '并购重组事件与进展', en: 'Merger and restructuring events' },
+      defaultSpan: 2,
+      dataset: { id: MA_DATASET, params: { limit: DEFAULT_MA_LIMIT } },
       target: { kind: 'detail' },
     },
   ];

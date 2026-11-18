@@ -84,6 +84,7 @@
 | `eastmoney:headlines` / `flash` | `dataset` | 要闻 / 7×24 快讯；60s 级轮询 |
 | `eastmoney:capital-flow` | `dataset` | 已交付：host dataset + 首页第 4 张卡 |
 | `eastmoney:calendar` | `dataset` | 已交付：host dataset + 首页第 5 张卡；上游是华尔街见闻的公开宏观日历（公布值/预期/前值），不是东财主机 |
+| `eastmoney:ma` | `dataset` | 已交付：host dataset + 首页第 6 张卡；上游是东财数据中心的并购重组报表 `RPTA_WEB_BGCZMX`（披露日期降序；交易标的/买方/进展/金额，金额只认人民币交易）；60s 轮询 |
 | `eastmoney:f10` / `events` / `research` / `money-flow` | `dataset` | 财务、股东、估值、公告、两融、大宗、龙虎榜、研报、评级、盈利预测、资金流；按 `section` / `action` 参数分组，不 1:1 建 |
 | `eastmoney:quotes` | `dataset` | 批量报价（`stock_quote` 的数据源） |
 

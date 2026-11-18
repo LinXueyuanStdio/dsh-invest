@@ -1,5 +1,5 @@
 /**
- * 五张东财卡片的界面文案(英文)。
+ * 六张东财卡片的界面文案(英文)。
  *
  * `satisfies Record<DictKey, string>` 是奇偶性的唯一守卫:中文加了 key 而这里没跟,
  * 或这里留了中文已经删掉的 key,typecheck 都会红。
@@ -54,9 +54,17 @@ export const DICT_EN = {
   'calendar.low': 'Low',
   'calendar.source': 'Source: Wallstreetcn',
 
+  'ma.date': 'Date',
+  'ma.name': 'Target',
+  'ma.code': 'Stock code',
+  'ma.acquirer': 'Buyer',
+  'ma.progress': 'Progress',
+  'ma.amount': 'Amount',
+
   'detail.stocks': 'All hot stocks',
   'detail.sectors': 'All hot sectors',
   'detail.limitUp': 'All limit-ups',
   'detail.capitalFlow': 'All main-fund inflows',
   'detail.calendar': 'Upcoming financial calendar',
+  'detail.ma': 'Recent M&A and restructuring',
 } satisfies Record<DictKey, string>;
