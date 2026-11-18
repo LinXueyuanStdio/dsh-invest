@@ -8,15 +8,21 @@
  */
 
 import type { ProviderConfigBackend } from '../../shared/provider-config.ts';
+import type { ProviderUsageCounts } from '../../shared/provider-status.ts';
 import type { VenueInfo } from '../../shared/invest/projection.ts';
 import type { ConfigRequest, ConfigResponse } from './provider-config-routes.ts';
 import { projectProviderStatus } from './provider-status.ts';
+import type { VenueHealthRecord } from './venue-health.ts';
 
 /** 路由依赖：都是「现在读一次」的函数，不在注册期抓值。 */
 export interface ProviderStatusDeps {
   venues(): readonly VenueInfo[];
   backends(): readonly ProviderConfigBackend[];
   revision(): number;
+  /** 图库/自选的引用计数；缺席时 `inUse` 全 0。 */
+  usage?(): Promise<ProviderUsageCounts>;
+  /** 按 venue 的最近成败；缺席时没有 `health` 段。 */
+  health?(): Readonly<Record<string, VenueHealthRecord>>;
 }
 
 /** 写 JSON。与 provider-config 保持同一组响应头。 */
@@ -49,10 +55,13 @@ export async function handleProviderStatusRoute(
     send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
     return true;
   }
+  const usage = deps.usage === undefined ? undefined : await deps.usage();
   send(res, 200, await projectProviderStatus({
     venues: deps.venues(),
     backends: deps.backends(),
     revision: deps.revision(),
+    ...(usage === undefined ? {} : { usage }),
+    ...(deps.health === undefined ? {} : { health: deps.health() }),
   }));
   return true;
 }

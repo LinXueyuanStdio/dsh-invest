@@ -1571,6 +1571,10 @@ export const DICT_ZH = {
   'providerPage.statusNotConfigured': '未配置',
   'providerPage.statusMissing': '未注册（可能已停用或尚未加载）',
   'providerPage.statusFailed': '读不到运行状态：{message}',
+  'providerPage.statusInUseCharts': '{count} 张图',
+  'providerPage.statusInUseWatchlist': '{count} 只自选',
+  'providerPage.statusLastError': '最近失败（{venue}）：{message}',
+  'providerPage.statusLastSuccess': '最近成功：{time}',
 } satisfies Record<string, string>;
 
 /** 字典的 key 联合。 */

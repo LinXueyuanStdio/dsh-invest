@@ -21,5 +21,7 @@ export const inject = ['invest'];
  * @param ctx - 宿主插件 context。
  */
 export function apply(ctx: InvestHostCtx): void {
-  ctx.effect(() => ctx.invest.provideVenues([cninfoManifest()]), 'cninfo:venues');
+  ctx.effect(() => ctx.invest.provideVenues(
+    [cninfoManifest()].map((manifest) => ({ ...manifest, plugin: name })),
+  ), 'cninfo:venues');
 }

@@ -55,5 +55,7 @@ export const inject = ['invest'];
  */
 export function apply(ctx: InvestHostCtx): void {
   // 注册随 provider 的 fiber 撤销；`provideVenues` 返回的 disposer 由它托管。
-  registerVenueEffect(ctx, 'sse:venues', () => ctx.invest.provideVenues(sseManifests()));
+  registerVenueEffect(ctx, 'sse:venues', () => ctx.invest.provideVenues(
+    sseManifests().map((manifest) => ({ ...manifest, plugin: name })),
+  ));
 }
