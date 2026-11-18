@@ -220,11 +220,11 @@ describe('DatasetHub', () => {
     expect(stop).toHaveBeenCalledTimes(1);
   });
 
-  it('refresh 等 5s 数据地板：1s 去抖只是下界，且要从上一次读取开始算', async () => {
+  it('refresh 等 provider 的地板：用户强制读也不能打穿最小间隔', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(0);
     const { reader, read, invalidate } = makeReader();
-    // 轮询下限 20s：5s 那一帧只可能来自 refresh，不可能是常规轮询。
+    // 轮询下限 20s：刷新必须等到 20s；5s 那一帧只可能是常规轮询偷偷打出来的。
     const hub = makeHub(provider({ minIntervalMs: 20_000 }), reader);
     const { frames, sink } = collector();
 
@@ -233,20 +233,25 @@ describe('DatasetHub', () => {
     expect(read).toHaveBeenCalledTimes(1);
 
     hub.refresh(sub.key);
-    hub.refresh(sub.key); // 去抖窗口内的第二次是用户手滑，不该多排一次
+    hub.refresh(sub.key); // 1s 去抖窗口内的第二次是用户手滑，不该多排一次
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(frames).toHaveLength(1); // 去抖到点，但数据地板还没到
+    expect(frames).toHaveLength(1); // 去抖到点，但 provider 地板是 20s
     expect(read).toHaveBeenCalledTimes(1);
     expect(invalidate).not.toHaveBeenCalled(); // 缓存也要等到真正要读时再失效
 
-    await vi.advanceTimersByTimeAsync(4_000); // t=5s：地板到点
+    await vi.advanceTimersByTimeAsync(4_000); // t=5s：仍然不能读
+    expect(frames).toHaveLength(1);
+    expect(read).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(15_000); // t=20s：刷新到点
     expect(frames).toHaveLength(2);
+    // 刷新已经取消了同刻到期的常规轮询：这一拍只有 1 次读取，不是 2 次。
     expect(read).toHaveBeenCalledTimes(2);
     expect(invalidate).toHaveBeenCalledWith('x:y');
 
-    // 地板窗口内再刷：要等到 5s 之后（本例 t=10s），不能立刻打上游。
+    // 再刷一次：地板从 20s 那次读取重新算（t=40s），19 999ms 内不许动上游。
     hub.refresh(sub.key);
-    await vi.advanceTimersByTimeAsync(4_999);
+    await vi.advanceTimersByTimeAsync(19_999);
     expect(read).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(1);
     expect(read).toHaveBeenCalledTimes(3);
