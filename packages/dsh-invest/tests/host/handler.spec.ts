@@ -686,6 +686,8 @@ describe('方法门与 404', () => {
       `PUT ${ROUTE_PREFIX}/onboarding`,
       `GET ${ROUTE_PREFIX}/provider-config`,
       `POST ${ROUTE_PREFIX}/provider-config/:id`,
+      `GET ${ROUTE_PREFIX}/datasets`,
+      `GET ${ROUTE_PREFIX}/datasets/:id`,
       `GET ${ROUTE_PREFIX}/watchlist`,
       `PUT ${ROUTE_PREFIX}/watchlist`,
       `GET ${ROUTE_PREFIX}/watchlist/quotes`,
@@ -787,8 +789,9 @@ describe('apply 的接线', () => {
     expect(routes).toHaveLength(1);
     expect(routes[0]?.kind).toBe('prefix');
     expect(routes[0]?.path).toBe(ROUTE_PREFIX);
-    // 交易动作、详情动作、设置动作、图表文档动作、回测动作各一条,加上最后那条清理链。
-    expect(cleanups).toHaveLength(10);
+    // 交易动作、详情动作、设置动作、图表文档动作、回测动作各一条,再加上 dataset hub/reader
+    // 与最后那条清理链。
+    expect(cleanups).toHaveLength(11);
   });
 
   test('把宿主动作注册表提供为 investActions,子插件注册的动作就在清单里', () => {
@@ -812,7 +815,7 @@ describe('apply 的接线', () => {
   test('storageDomain 缺席:不登记存储 effect,但 health 里说得出"服务还没到"', () => {
     const { ctx, routes, cleanups } = makeCtx();
     apply(ctx);
-    expect(cleanups).toHaveLength(10);
+    expect(cleanups).toHaveLength(11);
     const body = json(call(routes[0]!.handler, { url: '/health' }));
     expect(body.storage).toEqual({
       state: 'uninitialized',
@@ -839,8 +842,9 @@ describe('apply 的接线', () => {
       },
     });
     apply(ctx);
-    // 交易动作 + 详情动作 + 设置动作 + 图表文档动作 + 回测动作 + 路由 + 存储;顺序是 apply 里的注册顺序。
-    expect(cleanups).toHaveLength(11);
+    // 交易动作 + 详情动作 + 设置动作 + 图表文档动作 + 回测动作 + dataset hub/reader + 路由 + 存储;
+    // 顺序是 apply 里的注册顺序。
+    expect(cleanups).toHaveLength(12);
     // 打开是异步的(inject 回调是同步的,所以不等它 —— 等它会把激活链变成
     // 一个会 pending 的异步边界)。
     await new Promise((resolve) => { setTimeout(resolve, 0); });
@@ -861,7 +865,7 @@ describe('apply 的接线', () => {
     const { ctx, routes, cleanups } = makeCtx({ storageDomain: { open: 1 } });
     expect(() => apply(ctx)).not.toThrow();
     // 形状不符也算"服务在场"⇒ 回调跑了 ⇒ 存储 effect 登记了;打开会降级。
-    expect(cleanups).toHaveLength(11);
+    expect(cleanups).toHaveLength(12);
     await new Promise((resolve) => { setTimeout(resolve, 0); });
     const body = json(call(routes[0]!.handler, { url: '/health' }));
     expect(body.storage).toMatchObject({ state: 'unavailable' });
@@ -980,8 +984,9 @@ describe('apply 的接线', () => {
     };
     expect(() => apply(ctx as never)).not.toThrow();
     expect(routes).toHaveLength(1);
-    // 交易动作 + 详情动作 + 设置动作 + 图表文档动作 + 回测动作 + 路由清理链(存储那条线断了)。
-    expect(cleanups).toHaveLength(9);
+    // 交易动作 + 详情动作 + 设置动作 + 图表文档动作 + 回测动作 + dataset hub/reader
+    // + 路由清理链(存储那条线断了)。
+    expect(cleanups).toHaveLength(10);
   });
 
   test('skills 服务在场时 apply 注册交易 playbook', () => {
@@ -1003,8 +1008,8 @@ describe('apply 的接线', () => {
         if (typeof off === 'function') cleanups.push(off);
       },
     })).not.toThrow();
-    // 没有 HTTP 接缝，但 Hub / invest runtime 的 effect 仍在 apply 早期登记。
-    expect(cleanups).toHaveLength(2);
+    // 没有 HTTP 接缝，但 Hub / dataset hub / invest runtime 的 effect 仍在 apply 早期登记。
+    expect(cleanups).toHaveLength(3);
   });
 });
 
