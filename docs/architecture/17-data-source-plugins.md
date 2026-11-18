@@ -337,7 +337,7 @@ readonly credentials: 'none' | 'user-provided';
 | 4 | 端口是否按用途分裂（provider 只读 / 文件存储读写） | 待裁 | [U-28](./15-cache-and-architecture.md#u-28) |
 | 5 | HTTP 面的承载（`connection.fetch` + 前缀变更） | 待裁 | [U-07](./08-engineering.md#u-07) |
 | 6 | 第一个真实源 | **已落地两个**：`dsh-invest-provider-tencent-finance`（A 股/指数公开 K 线，`credentials: none`）与 `dsh-invest-provider-fmp`（美股 EOD，**需 API Key** —— 值走 §5.3 的 `credential-ref` + 每次操作解析） | [U-02](./01-scope.md#u-02) / [U-34](#u-34) |
-| 7 | **插件 venue 注册面** | `ctx.investSources.register({ …, venue })`：函数留 host 半，`/sources` 只投影 `{ id, timeframes, maxLimit }`；`createVenues` 合并、HostFeed 用注册表版本做缓存签名 | 2026-10-20 落地，见 `docs/superpowers/specs/2026-10-20-dsh-invest-provider-tencent-finance-design.md` |
+| 7 | **插件 venue 注册面** | `ctx.invest.provideVenues(manifest)`：catalog / history 切面随 manifest 注册，`/sources` 只投影 `{ id, timeframes, maxLimit }` | 2026-10-20 落地，见 `docs/superpowers/specs/2026-10-20-dsh-invest-provider-tencent-finance-design.md` |
 
 > **2026-10-20 的边界**：缺口 1 的「接线」只解决了**第三方 K 线 venue**这一半。
 > `host/providers/**` 那套 `ProviderPorts` / coverage 契约仍然没有被 `apply` import；

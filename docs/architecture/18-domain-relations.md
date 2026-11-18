@@ -164,8 +164,8 @@ host 在同一步生成该 Run 专用的纸面账户（id `paper:<runId>`），�
 
 今天仓库里这条关系是**分裂的**，本篇不假装它已经统一：
 
-- `host/feed/venues.ts` 是真正取数的地方（内置 venue）；
-- `ctx.investSources` 是展示用的目录元数据（[`shared/sources.ts`](../../packages/dsh-invest/src/shared/sources.ts)）；
+- `ctx.invest` 把 `manifest` 投影成展示用的目录元数据（`host/sources/project.ts` → `shared/sources.ts` 的 wire 形状）；
+- 取数经 `host/invest/router.ts`，`/data/:venue/*` 只是它的 unary 门面；
 - `host/providers/**` 与 `host/service/**` 有完整的能力声明与 as-of 缓存，但**还没接进 `apply`**。
 
 三者合一属于 [17](./17-data-source-plugins.md) 与 [05](./05-data.md) 的范围。本篇只钉死一条

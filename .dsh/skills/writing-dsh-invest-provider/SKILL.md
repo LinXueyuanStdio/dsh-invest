@@ -5,11 +5,11 @@ description: 'Use when adding, changing, or reviewing a dsh-invest provider plug
 
 # 写一个 dsh-invest provider
 
-核心是**微内核**：只认识 `VenueManifest` 和几张注册表。**一个上游源一个包**；数据源默认
-**只有 host 半**，图表通过 `/sources` 自动发现，不需要浏览器半。
+核心是**微内核**：只认识 `VenueManifest` 与 `ctx.invest` 服务面。**一个上游源一个包**；
+数据源默认**只有 host 半**，图表通过 `/sources` 自动发现，不需要浏览器半。
 
 这个技能是**协议地图 + 症状分诊 + 分类检查清单**，不是 API 参考。精确签名以
-`packages/dsh-invest/src/{shared,host}/**` 为准；文档 06/17 有旧名字（见 protocol §10）。
+`packages/dsh-invest/src/{shared,host}/**` 为准。
 
 ## 先读
 
@@ -25,8 +25,7 @@ description: 'Use when adding, changing, or reviewing a dsh-invest provider plug
 
 ## 五条硬约束
 
-1. **只通过 `ctx.invest.provideVenues` 注册**，包在 `ctx.effect` 里；旧的
-   `investSources`/`investExecutors`/`investExchanges`/`investLakeVenues` 已删除。
+1. **只通过 `ctx.invest.provideVenues` 注册**，包在 `ctx.effect` 里。
 2. **manifest 是契约，caps 是数据**：周期用契约写法、`pageSize` 是真实上限、
    `adjust`/`sections`/`markets` 不撒谎。
 3. **数据面四条**：每页是紧邻 `to` 的那一页；**空页是合法页，不是 502**；日线时间戳是

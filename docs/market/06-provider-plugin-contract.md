@@ -1,18 +1,18 @@
 # 06 · 独立 provider 插件的目标契约（当前未实现）
 
-> **状态：DRAFT / NOT IMPLEMENTED。**
+> **状态：DRAFT。**
 >
-> 现在核心没有 `ctx.investProviders`、`ctx.investFeed` 或任何第三方数据源注册
-> 服务；`createVenues` 只从 `BUILTIN_PROVIDERS`/`custom` 设置构造。
-> 本文定义“如果要做独立 provider 插件，应该长什么样”，用于：
+> 第三方数据源注册面是 `ctx.invest.provideVenues(manifest)`：catalog / history /
+> snapshot / lake / detail / execution 都是同一份 manifest 的切面。
+> 本文定义“如果要进一步扩展独立 provider 插件，应该长什么样”，用于：
 > ① 指导核心先补扩展点；② 让后续 agent 不要照着不存在的 API 写插件。
 >
 > 今天要交付一个新市场，可以走
 > [`02`](./02-host-feed-venue.md) + [`03`](./03-settings-and-client-wiring.md) 的路线 A，
-> 或走已经落地的**窄缝**路线 B：`ctx.investSources.register({ …, venue })`。
+> 或走已经落地的**窄缝**路线 B：`ctx.invest.provideVenues([{ id, markets, facets }])`。
 >
 > **2026-10-20 更新**：`integrations/dsh-invest-provider-tencent-finance` 已用这条窄缝落地
-> （host-only venue / `/sources` 投影 / `createVenues` 合并 / HostFeed 缓存签名）。
+> （host-only manifest / `/sources` 投影 / catalog + history 切面）。
 > 本文 §3 的 `kind` / `freshness` / `credentials` / `limits` / `coverage` 字段、
 > per-venue 启停与凭据面**仍然没有实现**。
 >

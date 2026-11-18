@@ -268,9 +268,9 @@ Vela 的扩展接缝由核心编译，插件只交描述符，**不需要** valu
 ## 6.6 · 标的详情数据面（manifest 的 `detail` 切面）
 
 Vela 的「标的详情」面板（`资讯 / 简况 / 盘口`）由核心自带，数据由 provider 通过
-**manifest 的 `detail` 切面**提供。没有独立的 `ctx.investDetails`，也没有
-`provideDetail`：详情和 catalog/history/snapshot 一样，随 venue 一次注册。
-纯资讯源用 **detail-only manifest**（`markets: []`），因为 detail caps 没有市场轴。
+**manifest 的 `detail` 切面**提供。详情和 catalog/history/snapshot 一样，随 venue
+一次注册。纯资讯源用 **detail-only manifest**（`markets: []`），因为 detail caps
+没有市场轴。
 
 ```ts
 import type { VenueManifest } from 'dsh-invest';

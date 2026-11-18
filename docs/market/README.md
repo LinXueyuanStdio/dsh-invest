@@ -67,16 +67,16 @@ tests + e2e                见 07
 现状比 [`06-provider-plugin-contract.md`](./06-provider-plugin-contract.md) 的草案少很多，
 但**取数已经能接**：
 
-1. 核心的 `ctx.investSources` 注册表接受一个 host-only 的 `venue`
-   （`request` / `parse` / 可选 `accepts`）；`/sources` 只把
-   `{ id, timeframes, maxLimit }` 投影给浏览器，函数不会过 wire。
-2. `createVenues(settings, pluginVenues)` 把插件 venue 合并在内置/自定义之后，
-   同 id 先到者胜出；`HostFeed` 对没有设置项的插件 venue 跟随全局代理，注册表版本
-   进缓存签名（晚注册也会在下次取数生效）。
+1. 核心的 `ctx.invest.provideVenues(manifest)` 接受一份 host-only 的
+   `VenueManifest`（catalog / history / lake / snapshot / detail / execution 切面）；
+   `/sources` 只把 `{ id, timeframes, maxLimit }` 投影给浏览器，函数不会过 wire。
+2. manifest 的 catalog / history 切面直接进 Router；同 id 二次注册会抛错，
+   `HostFeed` 对没有设置项的插件 venue 跟随全局代理。
 3. 图表页从 `/sources` 读周期表并注册 `TENCENT.HOST` 这类 provider；
    自选靠“按代码加入”/TradingView 导入加入 `tencent:600519`。
 4. 参考实现：`integrations/dsh-invest-provider-tencent-finance`（纯 REST）、
-   `integrations/dsh-invest-provider-binance`（四张注册表全用）、
+   `integrations/dsh-invest-provider-binance`（一份 manifest 用齐 catalog / history /
+   stream / lake / execution）、
    `integrations/dsh-invest-provider-ccxt`（SDK 型 `bars`/`symbols` 接缝）、
    `integrations/dsh-invest-provider-fmp`（**需要 API Key**：config 里的
    `apiKey`/`apiKeyEnv` + 每次请求 `ctx.credentials.resolve`）。
@@ -86,8 +86,6 @@ tests + e2e                见 07
 [architecture/17 §5.3](../architecture/17-data-source-plugins.md)）。
 所以路线 B 对**需要 API_KEY 的源**已经通了（`fmp` 是活样本），代价是凭据引用名与
 本地开关都得由插件自己的 `Config` 承载，而不是清单里的 `credentials` 字段。
-`ctx.investProviders` 这个**应用层派生视图**也还没做
-（注册面是拆开的：数据源 `investSources`、执行器 `investExecutors`）。
 
 ## 2. 文档地图
 
