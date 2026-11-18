@@ -7,6 +7,13 @@
 
 ### Added
 
+- **`profile` 改成合并式 section**：同一 section 的多个 provider 原本是回退链
+  （取第一个成功的），现在 `profile` 例外 —— 各 provider 的段落**拼接**成一份
+  文档（同 id 段落后者丢弃，warnings 全部保留），主来源仍取优先级最高的那个。
+  这样「东财 F10 + 巨潮互动问答」能同时出现在简况里，而不必为一类数据开一个新
+  section。`news` / `announcements` 是**流**（有时间序与游标）、`depth` 是**快照**，
+  都不合并。
+
 - **详情新增 `announcements` section（公告）**：`DETAIL_SECTIONS` 从三个变四个
   （`news` / `announcements` / `profile` / `depth`），`DetailProvider.announcements?`
   与 `DetailFacet.announcements?` 与 `news` 同形状（`NewsFeed`），但**各自一条
