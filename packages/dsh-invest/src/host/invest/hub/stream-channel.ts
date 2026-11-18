@@ -201,13 +201,26 @@ export function createHubStreamChannel(options: HubStreamChannelOptions): HubStr
       const bufferedAmount = (): number =>
         (socket as { readonly bufferedAmount?: number }).bufferedAmount ?? 0;
 
+      /**
+       * 已经有人负责 stop 的待定订阅。
+       *
+       * 句柄要等 promise 落定才知道，退订/关闭只能先把 stop 挂到 promise 上；dataset
+       * 的 ack 续体在账上找不到自己时也要就地停掉句柄。两个入口都可能停同一条，所以
+       * 用这个集合保证「只停一次」。
+       */
+      const stopping = new WeakSet<Promise<HubSubscription>>();
+
+      const stopWhenSettled = (pending: Promise<HubSubscription>): void => {
+        if (stopping.has(pending)) return;
+        stopping.add(pending);
+        void pending.then((subscription) => subscription.stop()).catch(() => {});
+      };
+
       const stopAll = (): void => {
         if (closed) return;
         closed = true;
         clients = Math.max(0, clients - 1);
-        for (const pending of subscriptions.values()) {
-          void pending.then((subscription) => subscription.stop()).catch(() => {});
-        }
+        for (const pending of subscriptions.values()) stopWhenSettled(pending);
         subscriptions.clear();
         datasetKeys.clear();
       };
@@ -265,7 +278,21 @@ export function createHubStreamChannel(options: HubStreamChannelOptions): HubStr
           send({ op: 'error', id: frame.id, code: datasetErrorOf(error), message: messageOf(error) });
           return;
         }
-        if (subscriptions.get(frame.id) !== pending) return;
+        if (subscriptions.get(frame.id) !== pending) {
+          /*
+           * 账上换人了（市场订阅用同名 id 覆盖了这一条）：这个句柄除了这里再没人
+           * 能停到。退订/关闭已经挂过 stop 的情况由 stopping 挡住，不能停两次。
+           */
+          if (!stopping.has(pending)) {
+            stopping.add(pending);
+            try {
+              handle.stop();
+            } catch (error) {
+              warn?.(`[hub] 停止 dataset 订阅失败:${messageOf(error)}`);
+            }
+          }
+          return;
+        }
         datasetKeys.set(frame.id, handle.key);
         acked = true;
         send({ op: 'subscribed', id: frame.id });
@@ -431,7 +458,7 @@ export function createHubStreamChannel(options: HubStreamChannelOptions): HubStr
           const pending = subscriptions.get(frame.id);
           subscriptions.delete(frame.id);
           datasetKeys.delete(frame.id);
-          void pending?.then((subscription) => subscription.stop()).catch(() => {});
+          if (pending !== undefined) stopWhenSettled(pending);
           send({ op: 'unsubscribed', id: frame.id });
           return;
         }
