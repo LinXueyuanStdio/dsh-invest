@@ -11,7 +11,8 @@
  * 3. **1→0 等宽限再停。** 页面切换/重连会先关后开，立刻停上游等于每翻一次页都
  *    重建连接。宽限期里上游继续跑，回来的 sink 直接复用。
  * 4. **refresh 遵守数据地板。** 用户点刷新是对**上游**的重试，不能因此打穿上游限速：
- *    强制读取至少等到上一次读取之后 5s（1s 去抖只是下界）。只有 push 源无操作 ——
+ *    强制读取至少等到上一次读取之后 provider 的地板（`datasetMinIntervalMs`，≥5s；
+ *    1s 去抖只是下界）。只有 push 源无操作 ——
  *    它们的数据本来就是活的，拿一次 stub `read` 覆盖反而会让数据倒退。
  *
  * `control: true` 的 provider 只有 `subscribe` 一条路（布局由它自己的写路径驱动）：
@@ -22,7 +23,6 @@
 
 import { describeError } from '../../../shared/errors.ts';
 import {
-  DATASET_FLOOR_MS,
   canonicalParams,
   datasetTopicKey,
   type DatasetEvent,
@@ -633,8 +633,10 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
   /**
    * 排一次用户刷新。
    *
-   * 强制读取不早于「上一次读取开始 + 5s」（数据地板），1s 去抖只是下界：手滑连点
+   * 强制读取不早于「上一次读取开始 + provider 的地板」（`source.floorMs`，已含
+   * `max(5s, provider.minIntervalMs)`），1s 去抖只是下界：手滑连点
    * 不该让刷新叠成多条在飞读取，但它也不能比常规轮询还频繁地打上游。
+   * 用户强制读不是绕开 provider 最小间隔的许可证。
    *
    * 刷新会先取消已排的轮询，读完由 {@link executeRefresh} 接回节奏 —— 否则刷新
    * 与常规轮询可能在同一毫秒各读一次，或者刷新被常规轮询抢先、白等一个地板。
@@ -649,7 +651,7 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
     const debounceAt = (source.lastRefreshAt ?? Number.NEGATIVE_INFINITY) + REFRESH_DEBOUNCE_MS;
     const floorAt = source.lastReadAt === undefined
       ? Number.NEGATIVE_INFINITY
-      : source.lastReadAt + DATASET_FLOOR_MS;
+      : source.lastReadAt + source.floorMs;
     const target = Math.max(debounceAt, floorAt);
     if (at >= target) {
       executeRefresh(source);
