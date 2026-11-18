@@ -31,7 +31,14 @@ export const DATASET_LIMIT_MAX = 100;
 /** 榜单的轮询下限；与核心 5s 地板一致。 */
 export const DATASET_MIN_INTERVAL_MS = 5000;
 
-/** 一条分钟点：`09:30` + 累计净买入（亿元）。 */
+/**
+ * 一条分钟点：`09:30` + 上游给的数值。
+ *
+ * ⚠️ **两条通道的口径没有核实**：2026-11-18 的实测里 `hgt` 围绕 0 小幅波动（像当日
+ * 净流入），`sgt` 从 364.81 起、整体在 365–400 之间（更像余额而不是当日流量）。
+ * 所以载荷只透传数值，不替它们起「当日净流入」或「累计余额」的名字 —— 那要拿官方
+ * 口径对一遍再说。在此之前，卡片只能按「同一通道的**相对变化**」用。
+ */
 export interface NorthboundPoint {
   readonly time: string;
   readonly value: number;
