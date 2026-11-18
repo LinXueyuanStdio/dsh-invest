@@ -88,12 +88,14 @@ async function clickInDialog(selector: string): Promise<void> {
 function render(options: {
   slots?: SlotsLike;
   registry?: ReturnType<typeof createInvestHomeRegistry>;
+  report?: (event: string, fields: Record<string, string | number | boolean>) => void;
 } = {}): Mounted {
   mounted = mount(createElement(HomePage, {
     slots: options.slots ?? makeSlots().slots,
     registry: options.registry ?? createInvestHomeRegistry(),
     localeSource: createLocaleSource(),
     locale: 'en',
+    ...(options.report === undefined ? {} : { report: options.report }),
   }));
   return mounted;
 }
@@ -375,5 +377,24 @@ describe('登录协议', () => {
     expect(close).not.toBeNull();
     await flush(() => { (close as HTMLElement).click(); });
     expect(dialog()).toBeNull();
+  });
+});
+
+describe('浏览器交互埋点', () => {
+  it('切 tab 上报 ui.home.tab;重复点当前 tab 不报', async () => {
+    const report = vi.fn();
+    const slots = makeSlots([{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }]);
+    const view = render({ slots: slots.slots, report });
+    await flush();
+
+    const tabs = view.queryAll('[role="tab"]');
+    expect(tabs).toHaveLength(2);
+    await flush(() => { (tabs[1] as HTMLElement).click(); });
+    expect(report).toHaveBeenCalledWith('ui.home.tab', { tab: 'b' });
+
+    // 同一个 tab 再点一次不是一次切换。
+    const again = view.queryAll('[role="tab"]')[1] as HTMLElement;
+    await flush(() => { again.click(); });
+    expect(report).toHaveBeenCalledTimes(1);
   });
 });

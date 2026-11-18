@@ -4,14 +4,13 @@
  * 上游是 `e2e/fixtures/mock-viben.mjs`(真实 HTTP,固定演示数据),所以断言可以
  * 落到具体文案上,但**不**绑定真实 Viben 部署的排序/计数。
  *
- * 行为轨迹:打开首页 → 看到「登录后查看关注」→ 切到「发现」→ 左右滑动切 tab →
- * 上下滚动看 tab 条粘住与头部视差 → 搜索过滤 → 消息空态 → 点左上角头像登录 →
- * 回到「关注」看到关注流。
+ * 行为轨迹:打开首页(默认发现)→ 切到「关注」看登录按钮 → 回到发现 → 左右滑动切 tab →
+ * 上下滚动看 tab 条粘住与头部视差 → 搜索过滤 → 消息空态 → 点左上角头像 →
+ * 浏览器 OAuth 登录 → 回到「关注」看到关注流。
  */
 
 import { expect, test } from '@playwright/test';
-import { DEMO_EMAIL, DEMO_PASSWORD } from '../fixtures/mock-viben.mjs';
-import { homeRoot, openHome } from './helpers.ts';
+import { openHome } from './helpers.ts';
 
 test.describe('US-1 首页', () => {
   test('头像 / 搜索 / 消息、四个 tab、滑动、粘滞视差、登录', async ({ page }, testInfo) => {
@@ -26,7 +25,7 @@ test.describe('US-1 首页', () => {
     await expect(root.getByRole('button', { name: /Messages|消息/ })).toBeVisible();
 
     /*
-     * 会话只活在 host 进程内存里,而 Playwright 的一次 retry **换浏览器、留宿主**。
+     * 会话落在 host 的本地缓存里,而 Playwright 的一次 retry **换浏览器、留宿主**。
      * 所以重试时可能已经是登录态;先把会话退掉,故事才从同一起点开始(顺带测了退出)。
      */
     if (await avatar.getAttribute('data-status') === 'authenticated') {
@@ -149,69 +148,53 @@ test.describe('US-1 首页', () => {
     await auth.getByRole('button', { name: /Close messages|关闭消息/ }).click();
     await expect(auth).toBeHidden();
 
-    // ── 登录:头像 → 弹窗 → 已登录 → 关注流出现 ─────────────────────
+    /** 浏览器 OAuth:点 GitHub → 弹窗走 mock 授权 → 回调完成后弹窗自己关。 */
+    const loginWithGithub = async (): Promise<void> => {
+      const popupPromise = page.waitForEvent('popup', { timeout: 10_000 }).catch(() => null);
+      await auth.getByRole('button', { name: /Continue with GitHub|使用 GitHub 登录/ }).click();
+      const popup = await popupPromise;
+      await expect(auth).toBeHidden({ timeout: 20_000 });
+      await expect(avatar).toHaveAttribute('data-status', 'authenticated', { timeout: 20_000 });
+      if (popup !== null && !popup.isClosed()) await popup.close().catch(() => undefined);
+    };
+
+    // ── 登录:头像 → OAuth 弹窗 → 已登录 → 关注流出现 ───────────────
     await avatar.click();
-    const email = auth.locator('input[name="email"]');
-    await expect(email).toBeVisible();
-    // 宿主的 Modal 按 data-modal-autofocus 决定初始焦点。
-    await expect(email).toBeFocused();
     await expect(auth).toHaveAccessibleName(/Viben account|Viben 账号/);
-    // 站点地址来自 /session,登录模式用它给出「忘记密码」入口。
-    await expect(auth.getByRole('link', { name: /忘记密码|Forgot password/ })).toBeVisible();
+    await expect(auth.getByRole('button', { name: /Continue with GitHub|使用 GitHub 登录/ })).toBeVisible();
+    await expect(auth.getByRole('button', { name: /Continue with Google|使用 Google 登录/ })).toBeVisible();
+    await expect(auth).toContainText(/Viben 完成|sign up on Viben/);
     // 宿主的弹窗有进入动画;等它落定再截,否则截到半透明的一帧。
     await page.waitForTimeout(400);
     await page.screenshot({ path: testInfo.outputPath('home-login.png') });
-    await email.fill(DEMO_EMAIL);
-    await auth.locator('input[name="password"]').fill(DEMO_PASSWORD);
-    await auth.locator('.dsh-invest-viben-auth button[type="submit"]').click();
+    await loginWithGithub();
     await expect(avatar).toHaveAttribute('aria-label', /兮尘/, { timeout: 20_000 });
-    await expect(auth).toBeHidden();
 
     await tabs.nth(0).click();
     await expect(activePanel).toContainText('[关注] 今天只做了一笔 BTC 的日内', { timeout: 20_000 });
     await page.waitForTimeout(350);
-
     await page.screenshot({ path: testInfo.outputPath('home-signed-in.png') });
 
-    // ── 注册:退出后在同一弹窗切换「注册」并创建账号(注册即登录)──────
+    // ── 退出:弹窗留在原地并换回「登录」;顺便看深色与 320 的授权面板 ──
     await avatar.click();
     await auth.getByRole('button', { name: /退出登录|Sign out/ }).click();
     await expect(avatar).toHaveAttribute('data-status', 'anonymous', { timeout: 20_000 });
 
-    // 退出后弹窗还开着,认证面板直接换成「登录」模式。
-    await auth.getByRole('button', { name: /^Sign up$|^注册$/ }).click();
-    await expect(auth).toContainText(/显示名称|Display name/);
-    const stamp = Date.now().toString(36);
-    await auth.locator('input[name="username"]').fill(`e2e_${stamp}`);
-    await auth.locator('input[name="displayName"]').fill('新注册用户');
-    await auth.locator('input[name="email"]').fill(`e2e_${stamp}@viben.test`);
-    await auth.locator('input[name="password"]').fill('Passw0rd!');
-    // 强度提示与条款说明都在注册模式里。
-    await expect(auth).toContainText(/强|Strong/);
-    await expect(auth).toContainText(/Terms of Service|服务条款/);
-    await page.screenshot({ path: testInfo.outputPath('home-register.png') });
+    await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', ''); });
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: testInfo.outputPath('home-login-dark.png') });
+    await page.evaluate(() => { document.body.removeAttribute('data-ds-dark-theme'); });
 
-    // 320×568:表单超过一屏时,主按钮必须仍然可见(吸底),不能藏在滚动区底部。
     await page.setViewportSize({ width: 320, height: 568 });
-    await page.waitForTimeout(500);
-    await expect(auth.locator('.dsh-invest-viben-auth button[type="submit"]')).toBeInViewport();
-    await page.screenshot({ path: testInfo.outputPath('home-register-320.png') });
+    await page.waitForTimeout(400);
+    await expect(auth.getByRole('button', { name: /Continue with GitHub|使用 GitHub 登录/ })).toBeInViewport();
+    await page.screenshot({ path: testInfo.outputPath('home-login-320.png') });
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.waitForTimeout(300);
 
-    // 深色主题下认证表单也读得清(模式、字段、强度、条款)。
-    await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', ''); });
-    await page.waitForTimeout(300);
-    await page.screenshot({ path: testInfo.outputPath('home-register-dark.png') });
-    await page.evaluate(() => { document.body.removeAttribute('data-ds-dark-theme'); });
-
-    await auth.locator('.dsh-invest-viben-auth button[type="submit"]').click();
-    await expect(avatar).toHaveAttribute('aria-label', /新注册用户/, { timeout: 20_000 });
-    await expect(avatar).toHaveAttribute('data-status', 'authenticated');
-    await expect(auth).toBeHidden();
-    await page.screenshot({ path: testInfo.outputPath('home-registered.png') });
-
-    // 注册出来的账号同样能看到关注流(上游给的是真会话)。
+    // 退出后重登:走同一条浏览器授权。
+    await loginWithGithub();
+    await expect(avatar).toHaveAttribute('aria-label', /兮尘/, { timeout: 20_000 });
     await tabs.nth(0).click();
     await expect(activePanel).toContainText('[关注] 今天只做了一笔 BTC 的日内', { timeout: 20_000 });
 

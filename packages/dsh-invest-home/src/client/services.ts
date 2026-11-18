@@ -45,3 +45,27 @@ export function navFaceOf(value: unknown): InvestNavFace | undefined {
   if (typeof nav['register'] !== 'function' || typeof nav['show'] !== 'function') return undefined;
   return value as InvestNavFace;
 }
+
+/**
+ * 浏览器侧行为上报口(`ctx.invest.report`)。
+ *
+ * 首页不 value-import 核心,所以上报必须经这个窄口;核心缺席时返回 undefined,
+ * 页面照常,只是不报。
+ * @param value - `ctx.invest` 原始值。
+ * @returns 上报函数,或 undefined。
+ */
+export function reportFaceOf(
+  value: unknown,
+): ((event: string, fields: Record<string, string | number | boolean>) => void) | undefined {
+  const face = asRecord(value);
+  if (face === null) return undefined;
+  const report = face['report'];
+  if (typeof report !== 'function') return undefined;
+  return (event, fields) => {
+    try {
+      (report as (event: string, fields: Record<string, string | number | boolean>) => void).call(value, event, fields);
+    } catch {
+      /* 上报失败不影响页面 */
+    }
+  };
+}

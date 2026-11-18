@@ -15,6 +15,9 @@ import { createServer } from 'node:http';
 export const DEMO_EMAIL = 'demo@viben.test';
 export const DEMO_PASSWORD = 'viben';
 
+/** 浏览器 OAuth 回调里带的 bearer(JWE 的替身)。 */
+const BEARER = 'mock-bearer';
+
 /** 一页动态。 */
 function feedItems(feedType) {
   const now = Date.now();
@@ -74,8 +77,9 @@ async function readJson(req) {
   }
 }
 
-/** 请求带没带我们的会话 cookie。 */
+/** 请求带没带我们的会话 cookie 或 bearer。 */
 function signedIn(req) {
+  if ((req.headers.authorization ?? '') === `Bearer ${BEARER}`) return true;
   return /(?:^|;\s*)session=mock-session/.test(req.headers.cookie ?? '');
 }
 
@@ -141,6 +145,35 @@ export async function startMockViben(options = {}) {
         send(res, 200, { success: true, userId: currentUser.id }, {
           'set-cookie': 'session=mock-session; Path=/; HttpOnly; SameSite=Lax',
         });
+        return;
+      }
+
+      /*
+       * 浏览器 OAuth 的替身:直接把 session(base64url JSON)送回 loopback。
+       * 真实 Viben 的桌面端回调也是这个形状。
+       */
+      if ((url.pathname === '/api/auth/github' || url.pathname === '/api/auth/google') && method === 'GET') {
+        const redirect = url.searchParams.get('redirect_uri');
+        if (!redirect) { send(res, 400, { error: 'redirect_uri required' }); return; }
+        if (currentUser === undefined) {
+          currentUser = {
+            id: 'u-mock',
+            username: 'demo',
+            userSlug: 'demo',
+            displayName: '兮尘',
+            avatarUrl: null,
+          };
+        }
+        const payload = Buffer.from(JSON.stringify({
+          user: currentUser,
+          accessToken: BEARER,
+          refreshToken: null,
+          expiresAt: Date.now() + 7 * 24 * 3_600_000,
+        })).toString('base64url');
+        const target = new URL(redirect);
+        target.searchParams.set('session', payload);
+        res.writeHead(302, { location: target.toString(), 'cache-control': 'no-store' });
+        res.end();
         return;
       }
 
