@@ -42,6 +42,7 @@ import type { ContractSpec, MarketFamily } from '../../shared/invest/identity.ts
 import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 import { parseDetailSymbol } from '../detail-model.ts';
 import { DETAIL_BARS, loadDetailBars } from '../detail-bars.ts';
+import { preloadDepthFor, visibleBarsBetween } from '../detail-preload.ts';
 import { createDetailChartStateApi, type DetailChartStateApi } from '../detail-chart-state.ts';
 import type { DetailChartPort } from '../instrument/types.ts';
 
@@ -422,6 +423,31 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
   let userTouched = false;
   let intervalMs = 86_400_000;
   try { intervalMs = timeframeToMs(options.timeframe); } catch { /* 非标准周期按日线兜底 */ }
+  const visibleBarsOf = (): number | undefined => {
+    try {
+      const range = chart.getVisibleRange();
+      if (range === null) return undefined;
+      const timeframe = chart.market.timeframe ?? options.timeframe;
+      return visibleBarsBetween(range.from, range.to, timeframeToMs(timeframe));
+    } catch {
+      return undefined;
+    }
+  };
+  /**
+   * 首屏/缩放到比已加载更宽时，把深度补到「可见根数 + 20%」。
+   * 这是深度扩展，不换标的；Vela 只从最老一根向前 backfill。
+   */
+  const ensurePreloadDepth = (): void => {
+    if (depthPending || depthDone) return;
+    const target = preloadDepthFor(visibleBarsOf());
+    if (target === undefined) return;
+    const next = Math.min(DETAIL_BARS_MAX, target);
+    if (next <= historyDepth) return;
+    depthPending = true;
+    const previous = historyDepth;
+    historyDepth = next;
+    void chart.setMarket({ bars: next }).catch(() => { historyDepth = previous; depthPending = false; });
+  };
   const onPointerDown = (): void => { userTouched = true; };
   container.addEventListener('pointerdown', onPointerDown, true);
   const offHistory = chart.on('history:complete', ({ reason, oldestTime: loadedOldest, barsLoaded }) => {
@@ -434,15 +460,22 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     if (!userTouched || depthPending || depthDone || oldestTime <= 0) return;
     if (from > oldestTime + Math.max(1, intervalMs * 0.25)) return;
     if (historyDepth >= DETAIL_BARS_MAX) { depthDone = true; return; }
-    const next = Math.min(DETAIL_BARS_MAX, historyDepth + DETAIL_BARS_STEP);
+    const visibleTarget = preloadDepthFor(visibleBarsOf());
+    const next = Math.min(
+      DETAIL_BARS_MAX,
+      Math.max(historyDepth + DETAIL_BARS_STEP, visibleTarget ?? 0),
+    );
     if (next <= historyDepth) { depthDone = true; return; }
     depthPending = true;
+    const previous = historyDepth;
     historyDepth = next;
-    void chart.setMarket({ bars: next }).catch(() => { depthPending = false; });
+    void chart.setMarket({ bars: next }).catch(() => { historyDepth = previous; depthPending = false; });
   };
   const offViewport = chart.on('viewport:changed', ({ from }) => { deepenIfNeeded(from); });
   // state 可能恢复了另一个市场/周期;详情页的当前标的才是权威。
   try { await chart.setMarket({ symbol: options.symbol, timeframe: options.timeframe }); } catch { /* provider 会报 */ }
+  // 首屏按实际可见根数补一次；`fitContent` 只显示 200 根时不会多取。
+  ensurePreloadDepth();
   // 初始 history:complete 在极快的数据源上可能早于监听器;用当前视口兜底。
   if (oldestTime === 0) {
     try { oldestTime = chart.getVisibleRange()?.from ?? 0; } catch { /* 旧图表没有该 API */ }
@@ -476,6 +509,8 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     depthPending = false;
     depthDone = false;
     try { intervalMs = timeframeToMs(timeframe); } catch { intervalMs = 86_400_000; }
+    // 切周期后 Vela 会重新 fit；按新周期的可见根数补深度。
+    setTimeout(() => { ensurePreloadDepth(); }, 0);
   });
   return {
     setTheme(theme) {
