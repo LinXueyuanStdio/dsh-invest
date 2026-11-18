@@ -1,8 +1,8 @@
 /**
  * 浏览器半入口:向 dsh-invest **首页**注入两样东西。
  *
- *  1. **登录协议**(`ctx.investHome.registerAccount`)—— 邮箱密码登录、登录态、
- *     退出与重试;首页只提供头像与账号面板外壳。
+ *  1. **登录协议**(`ctx.investHome.registerAccount`)—— 浏览器 OAuth(GitHub/Google)
+ *     登录、登录态、退出与重试;首页只提供头像与账号面板外壳。
  *  2. **四个 tab**(`dsh-invest-home.tabs` 席位)—— 关注 / 发现 / 推荐 / 热榜。
  *
  * 所有宿主服务都是动态注入:缺 `investHome` 只少登录与四个 tab,不会让插件 pending
@@ -69,9 +69,10 @@ function investHomeOf(value: unknown): InvestHomeRegistry | undefined {
   return value as InvestHomeRegistry;
 }
 
-/** 三个 tab 的静态描述（发现页由 home 内建，不在这里注册）。 */
+/** 四个 tab 的静态描述。 */
 const TAB_SPECS = [
   { id: 'following', order: 10, titleKey: 'tab.following', kind: 'following' },
+  { id: 'discover', order: 20, titleKey: 'tab.discover', kind: 'latest' },
   { id: 'recommended', order: 30, titleKey: 'tab.recommended', kind: 'recommended' },
   { id: 'hot', order: 40, titleKey: 'tab.hot', kind: 'hot' },
 ] as const;
@@ -101,8 +102,25 @@ export function apply(ctx: ClientCtx): void {
   const localeSource: LocaleSource = createLocaleSource();
   const api = createVibenApi();
   const warn = (message: string): void => { console.warn(`${LOG_PREFIX} ${message}`); };
+  /*
+   * 浏览器行为上报经核心的 `ctx.invest.report`(本包不 value-import 核心)。
+   * 核心缺席时 `report` 一直是 undefined,登录/退出照常工作。
+   */
+  let report: ((event: string, fields: Record<string, string | number | boolean>) => void) | undefined;
+  ctx.inject(['invest'], (injected) => {
+    const face = asRecord(injected.get('invest'));
+    if (face === null || typeof face['report'] !== 'function') return;
+    report = (event, fields) => {
+      try {
+        (face['report'] as (event: string, fields: Record<string, string | number | boolean>) => void).call(face, event, fields);
+      } catch {
+        /* 观测失败不影响登录 */
+      }
+    };
+    return () => { report = undefined; };
+  });
   // 登录协议只造一次:tab 面板要订阅它(关注流在登录后重取),注册面只是把它交给首页。
-  const account = createVibenAccount({ api, localeSource });
+  const account = createVibenAccount({ api, localeSource, report: (event, fields) => report?.(event, fields) });
   ctx.effect(() => () => account.dispose(), 'dsh-invest-provider-viben: account');
 
   // 语言:注册字典 + 把服务面交给面板。缺了走本地默认语言。
@@ -157,7 +175,7 @@ export function apply(ctx: ClientCtx): void {
   });
 
   /*
-   * 三个 tab。注册要在首页声明席位之后才生效,所以走 `slots.inject`:席位没声明时
+   * 四个 tab。注册要在首页声明席位之后才生效,所以走 `slots.inject`:席位没声明时
    * 它会等,声明之后自动跑;首页卸载时这里也跟着撤。
    */
   ctx.effect(() => slots.inject(HOME_TABS_SLOT, () => {
@@ -189,6 +207,13 @@ export function apply(ctx: ClientCtx): void {
       }
     };
   }), 'dsh-invest-provider-viben: home tabs');
+
+  /*
+   * 预取相邻 tab:发现是默认页,推荐/热榜是左右滑一下就到的地方。先让 host 的
+   * 本地缓存和浏览器短缓存热起来,切 tab 时就不用再等一轮网络。
+   */
+  const preloadTimer = setTimeout(() => { api.preload(); }, 0);
+  ctx.effect(() => () => clearTimeout(preloadTimer), 'dsh-invest-provider-viben: preload');
 }
 
 export type { InvestHomeAccountProtocol, InvestHomeTabProps };

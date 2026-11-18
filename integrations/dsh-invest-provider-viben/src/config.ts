@@ -5,8 +5,8 @@
  * (过期值降级为默认)。`.volatile()` 解析出来是 `Volatile` 引用,读当前值必须
  * `get()` —— 见 `currentValue`。
  *
- * 本包**不**存任何凭据:邮箱/密码只在一次登录请求里经过,会话 cookie 只活在本进程
- * 内存里(见 `host/session.ts`)。
+ * 本包**不**在配置里存凭据:OAuth bearer 由 host 的本地缓存单独保管(0600,
+ * 见 `host/session.ts`)。
  *
  * @module dsh-invest-provider-viben/config
  */
@@ -27,11 +27,14 @@ export function volatileField<S extends z>(field: S): S {
 /** 入口配置 schema。 */
 export const Config = z.object({
   baseUrl: volatileField(z.string().default(DEFAULT_BASE_URL).loose()),
+  /** 点登录后用 host 的默认浏览器打开授权页;远程/SSH 会自动跳过。 */
+  openBrowser: volatileField(z.boolean().default(true).loose()),
 });
 
 /** loader 行 `config:` 的形状(volatile 字段不是普通值)。 */
 export interface ConfigInput {
   readonly baseUrl?: unknown;
+  readonly openBrowser?: unknown;
 }
 
 /**
@@ -72,6 +75,7 @@ export function normalizeBaseUrl(raw: unknown): string {
 /** 解析后的配置。 */
 export interface VibenConfig {
   readonly baseUrl: string;
+  readonly openBrowser: boolean;
 }
 
 /**
@@ -80,5 +84,9 @@ export interface VibenConfig {
  * @returns 配置。
  */
 export function readConfig(config: ConfigInput | undefined): VibenConfig {
-  return { baseUrl: normalizeBaseUrl(currentValue(config?.baseUrl)) };
+  const openBrowser = currentValue(config?.openBrowser);
+  return {
+    baseUrl: normalizeBaseUrl(currentValue(config?.baseUrl)),
+    openBrowser: openBrowser !== false,
+  };
 }

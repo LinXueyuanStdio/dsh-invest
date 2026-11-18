@@ -34,11 +34,12 @@ describe('样式表', () => {
   });
 
 
-  it('触屏上限:输入 16px、触控目标 40px', () => {
+  it('触屏上限:按钮/链接/头像的触控目标 ≥40px', () => {
     const coarse = VIBEN_CSS.slice(VIBEN_CSS.indexOf('@media (pointer: coarse)'));
-    expect(coarse).toContain('font-size: 16px');
     expect(coarse).toContain('min-height: 40px');
     expect(coarse).toContain('width: 40px');
+    expect(coarse).toContain('.dsh-invest-viben-button.is-block');
+    expect(coarse).not.toContain('font-size: 16px');
   });
 
   it('主题令牌都带 fallback', () => {

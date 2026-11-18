@@ -15,6 +15,9 @@ export const ROUTES = {
   login: `${ROUTE_PREFIX}/login`,
   register: `${ROUTE_PREFIX}/register`,
   logout: `${ROUTE_PREFIX}/logout`,
+  oauthStart: `${ROUTE_PREFIX}/oauth/start`,
+  oauthPoll: `${ROUTE_PREFIX}/oauth/poll`,
+  oauthCancel: `${ROUTE_PREFIX}/oauth/cancel`,
   feed: `${ROUTE_PREFIX}/feed`,
   hot: `${ROUTE_PREFIX}/hot`,
 } as const;

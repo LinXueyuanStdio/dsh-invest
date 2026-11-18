@@ -12,6 +12,15 @@ export const DICT_EN = {
   'tab.recommended': 'For you',
   'tab.hot': 'Trending',
 
+  'auth.oauthHint': 'Sign in or sign up on Viben, then return here.',
+  'auth.continueWithGithub': 'Continue with GitHub',
+  'auth.continueWithGoogle': 'Continue with Google',
+  'auth.waiting': 'Waiting for the browser…',
+  'auth.openBrowser': 'Open the authorization page',
+  'auth.cancel': 'Cancel',
+  'auth.oauthFailed': 'Browser authorization did not complete. Try again.',
+  'auth.oauthExpired': 'Authorization expired. Start again.',
+
   'account.label': 'Viben account',
 
   'auth.mode.signIn': 'Sign in',

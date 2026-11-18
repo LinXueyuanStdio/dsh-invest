@@ -21,7 +21,7 @@
 
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
-    "types": [],
+    "types": ["node"],
 
     /*
      * 两个包对本包都只有**类型**依赖(核心的导航面、首页的 tab/登录契约),
