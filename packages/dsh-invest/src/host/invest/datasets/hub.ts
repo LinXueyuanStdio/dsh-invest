@@ -10,8 +10,9 @@
  *    这里不再算第二份。首帧立即给：卡片打开时不该先白等 5 秒。
  * 3. **1→0 等宽限再停。** 页面切换/重连会先关后开，立刻停上游等于每翻一次页都
  *    重建连接。宽限期里上游继续跑，回来的 sink 直接复用。
- * 4. **用户 refresh 能立刻拿到新数据。** 它绕开数据地板（否则「点刷新没反应」），
- *    但受 1s 去抖约束 —— 手滑连点不该变成连打上游。
+ * 4. **refresh 遵守数据地板。** 用户点刷新是对**上游**的重试，不能因此打穿上游限速：
+ *    强制读取至少等到上一次读取之后 5s（1s 去抖只是下界）。只有 push 源无操作 ——
+ *    它们的数据本来就是活的，拿一次 stub `read` 覆盖反而会让数据倒退。
  *
  * `control: true` 的 provider 只有 `subscribe` 一条路（布局由它自己的写路径驱动）：
  * 注册时立即 emit 当前快照，之后每次 emit 都放行；不轮询、不读缓存。
@@ -21,6 +22,7 @@
 
 import { describeError } from '../../../shared/errors.ts';
 import {
+  DATASET_FLOOR_MS,
   canonicalParams,
   datasetTopicKey,
   type DatasetEvent,
@@ -95,6 +97,13 @@ export interface DatasetHubStats {
   readonly sinks: number;
   /** 还没停的 source 数，含宽限期里的。 */
   readonly upstreams: number;
+  /**
+   * hub 记得的 key 数（活 source + 只剩 `last` 的 key）。
+   *
+   * `maxTopics` 约束的是它：只数活 source 的话，1→0 与 last 到期之间的 key 不会
+   * 出现在账上，上限就管不住「关掉又打开」刷出来的 topic。
+   */
+  readonly retained: number;
   /** pool 级累计：被最新的值合并掉的帧数。 */
   readonly coalesced: number;
   /** pool 级累计：sink 抛错/溢出丢弃的帧数。 */
@@ -126,9 +135,9 @@ export interface DatasetHub {
     workspace: string | undefined,
     sink: TopicSink<DatasetEvent>,
   ): Promise<DatasetHubSubscription>;
-  /** 用户重试：丢掉该 dataset 的读缓存并立刻重读一次（control 无操作）。 */
+  /** 用户重试：丢掉该 dataset 的读缓存，并在数据地板之后重读一次（control/push 无操作）。 */
   refresh(key: string): void;
-  /** provider 撤销：停掉该 dataset 的全部 source，并给 sink 发 `down`。 */
+  /** provider 撤销：停掉该 dataset 的全部 source（含只剩 last 的 key），并给 sink 发 `down`。 */
   drop(dataset: string): void;
   /** 当前统计。 */
   stats(): DatasetHubStats;
@@ -165,14 +174,38 @@ interface Source {
   cancelPoll?: () => void;
   cancelGrace?: () => void;
   cancelDeferred?: () => void;
+  cancelRefresh?: () => void;
   /** provider.subscribe 的句柄。 */
   upstream?: DatasetSubscription;
   /** 这轮连续失败已经 warn 过一次：坏上游不该每 5s 刷屏。 */
   failureReported: boolean;
-  /** 上一次由 refresh 触发的读取时刻（去抖用）。 */
+  /**
+   * 上一次读取**开始**的时刻；refresh 的 5s 地板从它算起。
+   *
+   * 用开始时刻而不是结束时刻：一次慢读不该让下一次读取紧贴在它结束之后。
+   * `undefined` = 还没读过，refresh 可以立即执行。
+   */
+  lastReadAt?: number;
+  /** 上一次由 refresh 触发的读取时刻（1s 去抖用）。 */
   lastRefreshAt?: number;
   /** 这个 source 是否占着一个轮询额度。 */
   polling: boolean;
+}
+
+/**
+ * hub 记得的一个 key。
+ *
+ * 有活 source 时 `retiredAt` 为空；source 停了之后 key 还要留着 —— pool 的 `last`
+ * 仍可能在 30s 内服务迟到者，而 `maxTopics` 必须把这段时间的 key 也算进去。
+ */
+interface KnownKey {
+  readonly key: string;
+  readonly dataset: string;
+  mode: SourceMode;
+  /** 变成“没有 source”的时刻；有活 source 时为 undefined。 */
+  retiredAt?: number;
+  /** 到期清理的定时器。 */
+  cancelPrune?: () => void;
 }
 
 /**
@@ -211,8 +244,36 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
 
   const pool: BroadcastPool = createBroadcastPool({ schedule: options.schedule, lastTtlMs });
   const sources = new Map<string, Source>();
+  /** key → 记得的 topic。活 source 与“只剩 last”的 key 都在这里，`maxTopics` 数它。 */
+  const known = new Map<string, KnownKey>();
   let pollers = 0;
   let disposed = false;
+
+  /** 忘掉一个 key（同时取消它的 last 到期清理）。 */
+  const forgetKey = (key: string): void => {
+    const record = known.get(key);
+    if (record === undefined) return;
+    record.cancelPrune?.();
+    known.delete(key);
+  };
+
+  /**
+   * 登记一个 key；如果是「只剩 last」的 key 又被订阅了，取消它的到期清理。
+   * @param key - topic 键。
+   * @param dataset - provider id。
+   * @param mode - 这个 key 的驱动方式。
+   */
+  const rememberKey = (key: string, dataset: string, mode: SourceMode): void => {
+    const existing = known.get(key);
+    if (existing === undefined) {
+      known.set(key, { key, dataset, mode });
+      return;
+    }
+    existing.mode = mode;
+    existing.retiredAt = undefined;
+    existing.cancelPrune?.();
+    existing.cancelPrune = undefined;
+  };
 
   /** topic 的投递语义：只要最后一帧，慢消费者只留一个待发位。 */
   const specOf = (key: string): TopicSpec => ({
@@ -316,6 +377,22 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
   };
 
   /**
+   * 排下一拍轮询（覆盖已排的那一拍）。
+   *
+   * 刷新会先取消轮询，读完再由它把节奏接回来 —— 否则刷新与常规轮询可能在同一
+   * 毫秒各读一次，或者刷新被常规轮询抢先、白等一个地板。
+   * @param source - poll 模式的 source。
+   */
+  const schedulePoll = (source: Source): void => {
+    if (source.closed || disposed || source.mode !== 'poll') return;
+    source.cancelPoll?.();
+    source.cancelPoll = options.schedule(() => {
+      source.cancelPoll = undefined;
+      void poll(source);
+    }, source.floorMs);
+  };
+
+  /**
    * 跑一次宿主读取并投递，然后排下一拍。
    *
    * 下一拍从**这一拍结束**算起（read 耗时不会让两帧挤在一起），并且只在 source
@@ -323,7 +400,8 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
    * @param source - poll 模式的 source。
    */
   const poll = async (source: Source): Promise<void> => {
-    if (source.closed || disposed) return;
+    if (source.closed || disposed || source.cancelRefresh !== undefined) return;
+    source.lastReadAt = nowOf();
     let result: DatasetReadResult;
     try {
       result = await options.reader.read(source.provider, source.params, {
@@ -334,17 +412,15 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
       // reader 的契约是「失败是返回值」；一个坏实现抛了也不能让轮询链断掉。
       if (!source.closed && !disposed) {
         warn(`dataset: '${source.dataset}' 的读路径抛错(${describeError(error)})`);
-        source.cancelPoll = options.schedule(() => { source.cancelPoll = undefined; void poll(source); }, source.floorMs);
+        if (source.cancelRefresh === undefined) schedulePoll(source);
       }
       return;
     }
     if (source.closed || disposed) return;
     acceptRead(source, result);
     if (source.closed || disposed) return;
-    source.cancelPoll = options.schedule(() => {
-      source.cancelPoll = undefined;
-      void poll(source);
-    }, source.floorMs);
+    // 刷新已经排队：节奏交给它，读完后由 executeRefresh 接回轮询。
+    if (source.cancelRefresh === undefined) schedulePoll(source);
   };
 
   /**
@@ -401,6 +477,8 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
     source.cancelGrace = undefined;
     source.cancelDeferred?.();
     source.cancelDeferred = undefined;
+    source.cancelRefresh?.();
+    source.cancelRefresh = undefined;
     source.pending = undefined;
     if (source.polling) {
       source.polling = false;
@@ -415,6 +493,21 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
     }
     source.upstream = undefined;
     if (sources.get(source.key) === source) sources.delete(source.key);
+    if (disposed) return;
+    /*
+     * source 停了，key 还要留一会儿：pool 的 `last` 仍可能在 30s 内服务迟到者。
+     * 这段时间它照样占 `maxTopics` 的名额（否则「关掉再打开」能无限刷 topic），
+     * 到点由这里清掉。
+     */
+    const record = known.get(source.key);
+    if (record === undefined || sources.has(source.key)) return;
+    record.retiredAt = nowOf();
+    record.cancelPrune?.();
+    record.cancelPrune = options.schedule(() => {
+      record.cancelPrune = undefined;
+      if (sources.has(record.key)) return;
+      known.delete(record.key);
+    }, lastTtlMs);
   };
 
   /**
@@ -452,18 +545,40 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
   };
 
   /**
-   * 给新 topic 腾位置：先停一个已经没人的 source（宽限期里的）。
+   * 给新 topic 腾位置。
    *
-   * 不腾的话，一次崩溃留下的 64 个空 source 会让接下来 5 秒内的每张新卡片都被
-   * 上限拒掉 —— 上限本该约束**活的**上游，不是约束还没到期的尸体。
-   * @param pollOnly - 只在有轮询额度的 source 里找。
+   * 优先停“宽限期里已经没人”的 source（连上游一起腾），再丢掉最老的、只剩 `last`
+   * 的 key —— 两条都走 `pool.drop`，让 pool 的 last 与账本一起消失。不腾的话，一次
+   * 崩溃留下的空 source/key 会让接下来 30 秒里的每张新卡片都被上限拒掉。
    * @returns 是否腾出了一个位置。
    */
-  const reclaimIdle = (pollOnly: boolean): boolean => {
+  const evictForTopic = (): boolean => {
     for (const source of sources.values()) {
       if (liveSinks(source.key) > 0) continue;
-      if (pollOnly && source.mode !== 'poll') continue;
       stopSource(source);
+      pool.drop([source.key]);
+      forgetKey(source.key);
+      return true;
+    }
+    let oldest: KnownKey | undefined;
+    for (const record of known.values()) {
+      // 还有 source 的在上一轮处理；这里只挑“只剩 last”的。
+      if (sources.has(record.key) || record.retiredAt === undefined) continue;
+      if (oldest === undefined || record.retiredAt < (oldest.retiredAt ?? 0)) oldest = record;
+    }
+    if (oldest === undefined) return false;
+    pool.drop([oldest.key]);
+    forgetKey(oldest.key);
+    return true;
+  };
+
+  /** 给轮询额度腾位置：只停已经没人的 poll source（只剩 last 的 key 不占额度）。 */
+  const evictIdlePoller = (): boolean => {
+    for (const source of sources.values()) {
+      if (source.mode !== 'poll' || liveSinks(source.key) > 0) continue;
+      stopSource(source);
+      pool.drop([source.key]);
+      forgetKey(source.key);
       return true;
     }
     return false;
@@ -481,6 +596,70 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
         release(source);
       },
     };
+  };
+
+  /** 真正执行一次 refresh 读取，读完后把轮询节奏接回来。 */
+  const executeRefresh = (source: Source): void => {
+    if (source.closed || disposed) return;
+    source.cancelPoll?.();
+    source.cancelPoll = undefined;
+    source.lastRefreshAt = nowOf();
+    source.lastReadAt = source.lastRefreshAt;
+    /*
+     * 先失效再读：reader 的负缓存（5s）会让「失败后立刻点重试」拿到同一条失败，
+     * 而用户点刷新要的正是重打一次上游。invalidate 按 dataset 清，所以同 dataset
+     * 其它参数的缓存也会被丢掉 —— 代价是那几张卡片下一拍重读一次，可以接受。
+     */
+    options.reader.invalidate(source.dataset);
+    void (async () => {
+      let result: DatasetReadResult;
+      try {
+        result = await options.reader.read(source.provider, source.params, {
+          signal: source.controller.signal,
+          ...(source.workspace === undefined ? {} : { workspace: source.workspace }),
+        });
+      } catch (error) {
+        if (!source.closed && !disposed) {
+          warn(`dataset: '${source.dataset}' 的刷新读取抛错(${describeError(error)})`);
+        }
+        schedulePoll(source);
+        return;
+      }
+      acceptRead(source, result);
+      schedulePoll(source);
+    })();
+  };
+
+  /**
+   * 排一次用户刷新。
+   *
+   * 强制读取不早于「上一次读取开始 + 5s」（数据地板），1s 去抖只是下界：手滑连点
+   * 不该让刷新叠成多条在飞读取，但它也不能比常规轮询还频繁地打上游。
+   *
+   * 刷新会先取消已排的轮询，读完由 {@link executeRefresh} 接回节奏 —— 否则刷新
+   * 与常规轮询可能在同一毫秒各读一次，或者刷新被常规轮询抢先、白等一个地板。
+   * @param source - poll 模式的 source。
+   */
+  const queueRefresh = (source: Source): void => {
+    if (source.closed || disposed || source.mode !== 'poll') return;
+    if (source.cancelRefresh !== undefined) return; // 已经排了，连点不再叠加
+    source.cancelPoll?.();
+    source.cancelPoll = undefined;
+    const at = nowOf();
+    const debounceAt = (source.lastRefreshAt ?? Number.NEGATIVE_INFINITY) + REFRESH_DEBOUNCE_MS;
+    const floorAt = source.lastReadAt === undefined
+      ? Number.NEGATIVE_INFINITY
+      : source.lastReadAt + DATASET_FLOOR_MS;
+    const target = Math.max(debounceAt, floorAt);
+    if (at >= target) {
+      executeRefresh(source);
+      return;
+    }
+    source.cancelRefresh = options.schedule(() => {
+      source.cancelRefresh = undefined;
+      // 等待期间可能又跑了一拍轮询：到期时重新算一次地板，别抢在它前面打上游。
+      queueRefresh(source);
+    }, target - at);
   };
 
   return {
@@ -513,12 +692,24 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
       const mode: SourceMode = provider.control === true
         ? 'control'
         : typeof provider.subscribe === 'function' ? 'push' : 'poll';
-      if (sources.size >= maxTopics && !reclaimIdle(false)) {
-        throw new FeedError('rate-limited', `dataset hub 的 topic 已达上限 ${maxTopics}`);
+      const record = known.get(key);
+      if (record === undefined) {
+        /*
+         * 上限约束「活 source + 只剩 last 的 key」。到顶先腾位置：停一条宽限期里
+         * 已经没人的 source，或丢掉最老的只剩 last 的 key；两条都腾不出来才拒。
+         */
+        while (known.size >= maxTopics && evictForTopic()) {
+          // 每轮腾一个；正常情况下一次就够。
+        }
+        if (known.size >= maxTopics) {
+          throw new FeedError('rate-limited', `dataset hub 的 topic 已达上限 ${maxTopics}`);
+        }
       }
-      if (mode === 'poll' && pollers >= maxPollers && !reclaimIdle(true)) {
+      if (mode === 'poll' && pollers >= maxPollers && !evictIdlePoller()) {
         throw new FeedError('rate-limited', `dataset hub 的轮询上游已达上限 ${maxPollers}`);
       }
+      // 新登记，或把「只剩 last」的 key 复活（取消它的到期清理）。
+      rememberKey(key, dataset, mode);
 
       const source: Source = {
         key,
@@ -545,6 +736,7 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
       } catch (error) {
         topicSub.stop();
         stopSource(source);
+        forgetKey(key);
         throw error;
       }
       syncSinks(source);
@@ -555,44 +747,28 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
       if (disposed) return;
       const source = sources.get(key);
       if (source === undefined || source.closed) return;
-      // control 的快照只由它自己的 emit 驱动：重读没有意义，还会让 revision 倒退。
-      if (source.mode === 'control') return;
-      const at = nowOf();
-      if (source.lastRefreshAt !== undefined && at - source.lastRefreshAt < REFRESH_DEBOUNCE_MS) return;
-      source.lastRefreshAt = at;
       /*
-       * 先失效再读：reader 的负缓存（5s）会让「失败后立刻点重试」拿到同一条失败，
-       * 而用户点刷新要的正是重打一次上游。invalidate 按 dataset 清，所以同 dataset
-       * 其它参数的缓存也会被丢掉 —— 代价是那几张卡片下一拍重读一次，可以接受。
+       * control 的快照由它自己的 emit 驱动；push 源的数据本来就是活的 —— 拿一次
+       * stub `read` 覆盖它只会让数据倒退。只有轮询源需要（也该）强制重读。
        */
-      options.reader.invalidate(source.dataset);
-      void (async () => {
-        let result: DatasetReadResult;
-        try {
-          result = await options.reader.read(source.provider, source.params, {
-            signal: source.controller.signal,
-            ...(source.workspace === undefined ? {} : { workspace: source.workspace }),
-          });
-        } catch (error) {
-          if (!source.closed && !disposed) {
-            warn(`dataset: '${source.dataset}' 的刷新读取抛错(${describeError(error)})`);
-          }
-          return;
-        }
-        // 刷新绕开数据地板（否则「点刷新没反应」），但仍走 acceptRead：stale 要说出来。
-        acceptRead(source, result);
-      })();
+      if (source.mode !== 'poll') return;
+      queueRefresh(source);
     },
 
     drop(dataset) {
-      const keys: string[] = [];
       for (const source of [...sources.values()]) {
-        if (source.dataset !== dataset) continue;
-        stopSource(source);
-        keys.push(source.key);
+        if (source.dataset === dataset) stopSource(source);
       }
-      // 顺序：先停上游，再摘 topic。反过来会让已撤销 provider 的一帧在 drop 之后
-      // 重新 publish 到 topic 上。
+      /*
+       * 只剩 last、已经没有 source 的 key 也要摘：provider 撤销后它们不该再给
+       * 迟到者回放旧帧。sinkless 的 `pool.drop` 不发 `down`（没人可发），安全。
+       */
+      const keys: string[] = [];
+      for (const record of [...known.values()]) {
+        if (record.dataset !== dataset) continue;
+        keys.push(record.key);
+        forgetKey(record.key);
+      }
       if (keys.length > 0) pool.drop(keys);
     },
 
@@ -603,6 +779,7 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
         topics: topics.length,
         sinks: topics.reduce((sum, one) => sum + one.sinks, 0),
         upstreams: [...sources.values()].filter((source) => !source.closed).length,
+        retained: known.size,
         coalesced: counters.coalesced,
         dropped: counters.dropped,
       };
@@ -612,6 +789,8 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
       if (disposed) return;
       disposed = true;
       for (const source of [...sources.values()]) stopSource(source);
+      for (const record of known.values()) record.cancelPrune?.();
+      known.clear();
       sources.clear();
       pool.dispose();
     },
