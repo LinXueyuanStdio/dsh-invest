@@ -1,12 +1,13 @@
-/** 入口：行情与详情都在同一份 manifest 里，走静态 invest 注入。 */
+/** 入口：行情与详情都在同一份 manifest 里，榜单走独立的 dataset 面。 */
 
 import { describe, expect, it } from 'vitest';
-import type { InvestHostCtx, VenueManifest } from 'dsh-invest';
+import type { DatasetProvider, InvestHostCtx, VenueManifest } from 'dsh-invest';
 import { apply, inject, name } from '../src/index.ts';
 
 describe('apply', () => {
-  it('向 invest 注册一份同时带 history 与 detail 的 eastmoney manifest', () => {
+  it('注册一份带 history/detail 的 manifest，外加四个榜单 dataset', () => {
     const manifests: VenueManifest[] = [];
+    const datasets: DatasetProvider[] = [];
     const disposers: Array<() => void> = [];
     const ctx = {
       effect(run: () => (() => void) | void) {
@@ -17,6 +18,10 @@ describe('apply', () => {
         provideVenues(batch: readonly VenueManifest[]) {
           manifests.push(...batch);
           return () => { manifests.splice(0, manifests.length); };
+        },
+        provideDatasets(batch: readonly DatasetProvider[]) {
+          datasets.push(...batch);
+          return () => { datasets.splice(0, datasets.length); };
         },
       },
     } as unknown as InvestHostCtx;
@@ -38,8 +43,13 @@ describe('apply', () => {
     expect(typeof detail.profile).toBe('function');
     expect(typeof detail.depth).toBe('function');
 
+    expect(datasets.map((one) => one.id).sort()).toEqual([
+      'eastmoney:capital-flow', 'eastmoney:hot-sectors', 'eastmoney:hot-stocks', 'eastmoney:limit-up',
+    ]);
+
     for (const dispose of disposers) dispose();
     expect(manifests).toEqual([]);
+    expect(datasets).toEqual([]);
   });
 
   it('详情切面的 accepts 认 CN 四家 venue,不认其它 venue', () => {
@@ -51,6 +61,7 @@ describe('apply', () => {
           manifests.push(...batch);
           return () => {};
         },
+        provideDatasets() { return () => {}; },
       },
     } as unknown as InvestHostCtx;
     apply(ctx);
@@ -78,6 +89,7 @@ describe('effect 失败回滚', () => {
       invest: {
         provideVenue: () => dispose,
         provideVenues: () => dispose,
+        provideDatasets: () => dispose,
       },
     };
     try {
