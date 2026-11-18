@@ -24,6 +24,7 @@ import { currentInvestService } from './invest/current.ts';
 import { buildOnboardingPrompt } from './onboarding-prompt.ts';
 import { prefillOnboardingSession, type OnboardingServices } from './onboarding-flow.ts';
 import { createOnboardingApi, type OnboardingApi, type OnboardingSnapshot } from './onboarding-api.ts';
+import { coachSeen, markCoachSeen, touchCoachActive } from './coach-storage.ts';
 import type { Translate } from './i18n.ts';
 import { OnboardingDialog } from './components/onboarding-dialog.tsx';
 
@@ -201,11 +202,43 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
     try { return globalThis.localStorage?.getItem(RESUME_KEY) === '1'; } catch { return false; }
   });
   const [showResume, setShowResume] = useState(false);
+  const [seenReceipt, setSeenReceipt] = useState<boolean>(() => coachSeen('receipt'));
+  const [receiptSymbol, setReceiptSymbol] = useState<string | undefined>(undefined);
   const autoOpened = useRef(false);
   const restartRef = useRef<() => void>(() => { /* 等下面装配 */ });
   const ready = useSyncExternalStore(subscribeOnboardingRuntime, onboardingRuntimeReady, onboardingRuntimeReady);
   useOnboardingRequest(() => { restartRef.current(); });
   useEffect(() => () => { dialogClaimed = false; }, []);
+  useEffect(() => { touchCoachActive(); }, []);
+
+  /* 完成回执：需要图上的标的；取不到就只说画像已存。 */
+  useEffect(() => {
+    if (seenReceipt || snapshot?.status !== 'started' || snapshot.profile === undefined) return undefined;
+    let live = true;
+    const headers: Record<string, string> = {};
+    if (props.workspace !== undefined) headers['x-dsh-invest-workspace'] = props.workspace;
+    void fetch('/dsh-invest/charts', { headers })
+      .then((response) => (response.ok ? response.json() : undefined))
+      .then((body: unknown) => {
+        if (!live || typeof body !== 'object' || body === null) return;
+        const record = body as Record<string, unknown>;
+        const active = record['active'];
+        const charts = Array.isArray(record['charts']) ? record['charts'] : [];
+        const chart = charts.find((one) => typeof one === 'object' && one !== null
+          && (one as Record<string, unknown>)['slug'] === active) as Record<string, unknown> | undefined;
+        if (typeof chart?.['symbol'] === 'string') setReceiptSymbol(chart['symbol']);
+      })
+      .catch(() => { /* 回执不需要因为一次读取失败就不出现 */ });
+    return () => { live = false; };
+  }, [seenReceipt, snapshot?.status, snapshot?.profile, props.workspace]);
+
+  const dismissReceipt = (): void => {
+    markCoachSeen('receipt');
+    setSeenReceipt(true);
+    setShowResume(false);
+    setResumeDismissed(true);
+    try { globalThis.localStorage?.setItem(RESUME_KEY, '1'); } catch { /* 忽略 */ }
+  };
 
   /* 「继续上手」：status=started、画像在、用户没关过，且当前没有弹窗。 */
   useEffect(() => {
@@ -410,7 +443,34 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
     : (runtime?.services.conversation === undefined ? t('onboarding.hint.legacy') : undefined);
 
   if (!open) {
-    if (!showResume || typeof document === 'undefined') return marker;
+    const showReceipt = !seenReceipt && snapshot.status === 'started' && snapshot.profile !== undefined;
+    if (!showReceipt && (!showResume || typeof document === 'undefined')) return marker;
+    if (showReceipt && typeof document !== 'undefined') {
+      const body = receiptSymbol === undefined
+        ? t('onboarding.receipt.bodyPlain')
+        : t('onboarding.receipt.body', { symbol: receiptSymbol });
+      return createElement(Fragment, null, marker, createPortal(
+        createElement('aside', {
+          className: 'dsh-invest-onboarding-resume',
+          role: 'status',
+          'aria-live': 'polite',
+          'data-kind': 'receipt',
+        },
+        createElement('strong', { className: 'dsh-invest-onboarding-resume-title' }, t('onboarding.receipt.title')),
+        createElement('p', { className: 'dsh-invest-onboarding-resume-body' }, body),
+        createElement('div', { className: 'dsh-invest-onboarding-resume-actions' },
+          createElement('button', {
+            type: 'button',
+            className: 'dsh-invest-onboarding-resume-dismiss',
+            onClick: dismissReceipt,
+          }, t('onboarding.resume.dismiss')),
+          createElement('button', {
+            type: 'button',
+            className: 'dsh-invest-onboarding-resume-continue',
+            onClick: () => { dismissReceipt(); currentInvestService()?.onboarding.request(); },
+          }, t('onboarding.receipt.continue')))),
+        document.body));
+    }
     return createElement(Fragment, null, marker, createPortal(
       createElement('aside', {
         className: 'dsh-invest-onboarding-resume',

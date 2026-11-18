@@ -16240,6 +16240,28 @@ const CSS = `
   margin-top: 8px;
 }
 
+.dsh-invest-strategy-empty-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 24px 12px;
+}
+
+.dsh-invest-strategy-empty-action {
+  padding: 6px 12px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.24));
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dsh-invest-strategy-empty-action:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.08));
+}
+
 `;
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */

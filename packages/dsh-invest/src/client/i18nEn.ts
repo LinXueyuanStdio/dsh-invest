@@ -1527,4 +1527,9 @@ export const DICT_EN = {
   'onboarding.profile.retry': 'Retry',
   'onboarding.profile.rerun': 'Reconfigure from profile',
   'onboarding.profile.complete': 'Let the guide fill gaps',
+  'onboarding.receipt.title': 'Setup complete',
+  'onboarding.receipt.body': 'Profile saved locally; {symbol} is on the chart. The watchlist and strategies can continue with the agent any time.',
+  'onboarding.receipt.bodyPlain': 'Profile saved locally. The watchlist and strategies can continue with the agent any time.',
+  'onboarding.receipt.continue': 'Keep improving',
+  'trading.strategies.emptyAction': 'Let the guide run my first paper strategy',
 } satisfies Record<DictKey, string>;
