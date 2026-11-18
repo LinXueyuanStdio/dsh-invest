@@ -139,9 +139,11 @@ export interface DatasetEvent {
  * @returns 规范化 JSON 字符串；不可接受时为 undefined。
  */
 export function canonicalParams(value: unknown): string | undefined {
-  if (!isPlainObject(value)) return undefined;
   let canonical: string | undefined;
   try {
+    // 根检查也必须在 try 里：被 revoke 的 Proxy 在 `getPrototypeOf` 就抛，
+    // 那与 own getter 抛错是同一类输入，不能一个折成 undefined、另一个漏给调用方。
+    if (!isPlainObject(value)) return undefined;
     canonical = canonicalize(value, 1);
   } catch {
     /*
@@ -170,33 +172,47 @@ export function datasetTopicKey(
   params: unknown,
 ): string {
   /*
-   * 非法参数由调用方先拒（bad-args）。这里给一个 `\u0001` 哨兵而不是 `{}`：
-   * 与 streamTopicKey 的 incomplete 段同一个理由 —— 坏身份不该悄悄与合法身份合并。
+   * 「没传参数」有三种写法（缺省 / null / {}）：topic 键是**合并身份**，它们必须是同一个
+   * 键，否则布局 dataset 会因为调用方写法不同各开一条上游。校验仍归 canonicalParams
+   * （它对 undefined/null 保持严格）。
+   *
+   * 有值但不是 JSON 对象时给 `\u0001` 哨兵而不是 `{}`：坏身份不该悄悄与合法身份合并
+   * （同 streamTopicKey 的 incomplete 段）。
    */
-  return [workspace ?? '', dataset, canonicalParams(params) ?? '\u0001invalid'].join('\u0000');
+  const normalized = params === undefined || params === null ? {} : params;
+  return [workspace ?? '', dataset, canonicalParams(normalized) ?? '\u0001invalid'].join('\u0000');
 }
-
-/** provider 错误码 → 客户端码表。名字相同的三种原样透传。 */
-const CLIENT_CODE_OF: Readonly<Record<string, DataErrorCode>> = {
-  'bad-args': 'bad-request',
-  cancelled: 'bad-request',
-  'not-covered': 'not-covered',
-  'rate-limited': 'rate-limited',
-  'upstream-error': 'upstream-error',
-};
 
 /**
  * 把 provider 抛出的异常折成客户端错误码。
  *
  * 刻意只读 `code` 字段而**不做 `instanceof`**：shared 层不能 import host 的
  * `FeedError`，而子插件本来也拿不到同一个类实例（不能 value-import 核心）。
+ *
+ * 用 `switch` 而不是 `map[code]` 查表：后者会走原型链，`__proto__` / `constructor` /
+ * `toString` 返回的是原型上的东西而不是错误码。未知（含原型键）一律 `upstream-error`。
+ * `code` 的 getter 本身也可能抛，同样折成未知。
  * @param error - provider 抛出的任何东西。
  * @returns 客户端码；未知异常按 `upstream-error`。
  */
 export function datasetErrorOf(error: unknown): DataErrorCode {
-  const code = providerCodeOf(error);
-  if (code === undefined) return 'upstream-error';
-  return CLIENT_CODE_OF[code] ?? 'upstream-error';
+  let code: string | undefined;
+  try {
+    code = providerCodeOf(error);
+  } catch {
+    return 'upstream-error';
+  }
+  switch (code) {
+    case 'bad-args':
+    case 'cancelled':
+      return 'bad-request';
+    case 'not-covered':
+    case 'rate-limited':
+    case 'upstream-error':
+      return code;
+    default:
+      return 'upstream-error';
+  }
 }
 
 /** 结构化读取 `error.code`；不是字符串就当没有。 */
