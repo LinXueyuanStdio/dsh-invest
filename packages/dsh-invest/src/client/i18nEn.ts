@@ -1506,4 +1506,10 @@ export const DICT_EN = {
   'onboarding.restartGroup': 'Getting started',
   'onboarding.restartHint': 'Pick names for your markets again and draw one chart.',
   'onboarding.error.services': 'This page cannot open a new session; paste the guide into a new conversation instead.',
+  'onboarding.workspace.none': 'No workspace selected yet',
+  'onboarding.fallback.title': 'The conversation opened, but the guide text did not land in the composer.',
+  'onboarding.fallback.hint': 'Copy the text below, paste it into the composer and send; or just click Done.',
+  'onboarding.fallback.copy': 'Copy the guide',
+  'onboarding.fallback.copied': 'Copied',
+  'onboarding.fallback.done': 'Done',
 } satisfies Record<DictKey, string>;

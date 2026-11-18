@@ -33,6 +33,8 @@ export interface OnboardingRuntime {
 }
 
 let runtime: OnboardingRuntime | undefined;
+/** 两个席位可能同时挂载，弹窗只允许一个实例自动弹。 */
+let dialogClaimed = false;
 const runtimeListeners = new Set<() => void>();
 
 /** 运行期依赖变化时通知（注入可能晚于组件挂载）。 */
@@ -145,6 +147,7 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
+  const [fallback, setFallback] = useState<{ prompt: string; copied: boolean } | undefined>(undefined);
   const [choice, setChoice] = useState<{ id?: string; path?: string }>({});
   const autoOpened = useRef(false);
   const ready = useSyncExternalStore(subscribeOnboardingRuntime, onboardingRuntimeReady, onboardingRuntimeReady);
@@ -152,6 +155,7 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
     setError(undefined);
     setOpen(true);
   });
+  useEffect(() => () => { dialogClaimed = false; }, []);
 
   useEffect(() => {
     if (!ready) return undefined;
@@ -161,11 +165,19 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
     void attached.api.read().then((next) => {
       if (!live) return;
       setSnapshot(next);
-      if (next.status === 'new' && !autoOpened.current) {
+      const requested = currentInvestService()?.onboarding.getSnapshot().open === true;
+      if ((next.status === 'new' || requested) && !autoOpened.current && !dialogClaimed) {
         autoOpened.current = true;
+        dialogClaimed = true;
         setOpen(true);
       }
-    }).catch(() => { /* 读不到按 new：不自动弹，等用户点重开 */ });
+    }).catch(() => {
+      /*
+       * 读不到按 `new`：弹窗仍可点重开，不能因为一次读取失败就把整个入口吞掉。
+       */
+      if (!live) return;
+      setSnapshot({ status: 'new', skill: 'unavailable' });
+    });
     return () => { live = false; };
   }, [ready]);
 
@@ -182,11 +194,39 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
   if (runtime === undefined || snapshot === undefined) return marker;
 
   const workspacePath = choice.path ?? props.workspace;
-  const workspaceLabel = workspacePath === undefined ? t('onboarding.workspace.skip') : baseName(workspacePath);
+  const workspaceLabel = workspacePath === undefined ? t('onboarding.workspace.none') : baseName(workspacePath);
+
+  /** 关弹窗并释放「已占用」标记（另一个席位可以再弹）。 */
+  const close = (): void => {
+    dialogClaimed = false;
+    setOpen(false);
+    setFallback(undefined);
+  };
 
   const dismiss = (): void => {
-    setOpen(false);
-    void runtime?.api.update({ status: 'dismissed' }).catch(() => { /* 写失败下次还会弹 */ });
+    void runtime?.api.update({ status: 'dismissed' })
+      .then(close)
+      .catch(() => { setError(t('onboarding.error.state')); });
+  };
+
+  /** 兜底：用户确认已经把引导内容处理好了。 */
+  const finishFallback = (): void => {
+    void runtime?.api.update({ status: 'started' })
+      .then(() => { setSnapshot({ status: 'started', skill: snapshot.skill }); close(); })
+      .catch(() => { setError(t('onboarding.error.state')); });
+  };
+
+  const copyFallback = (): void => {
+    const prompt = fallback?.prompt;
+    if (prompt === undefined) return;
+    void (async () => {
+      try {
+        await navigator.clipboard.writeText(prompt);
+        setFallback({ prompt, copied: true });
+      } catch {
+        setError(t('onboarding.error.prefill'));
+      }
+    })();
   };
 
   const start = (input: { markets: OnboardingMarket[]; goal: OnboardingGoal }): void => {
@@ -214,9 +254,14 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
       t,
     }).then((result) => {
       setBusy(false);
-      if (result.ok) {
-        setOpen(false);
+      if (result.ok && result.prefill === 'verified') {
         setSnapshot({ status: 'started', skill: snapshot.skill });
+        close();
+        return;
+      }
+      if (result.ok) {
+        // 会话开了但 prompt 没落框：不写 started，留在弹窗里给可复制的兜底。
+        setFallback({ prompt, copied: false });
         return;
       }
       setError(result.message);
@@ -253,6 +298,12 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
     onDismiss: dismiss,
     onPickWorkspace: pickWorkspace,
     onClose: dismiss,
+    ...(fallback === undefined ? {} : {
+      fallbackPrompt: fallback.prompt,
+      fallbackCopied: fallback.copied,
+      onCopyFallback: copyFallback,
+      onFinishFallback: finishFallback,
+    }),
   }));
 }
 

@@ -16134,6 +16134,35 @@ const CSS = `
   text-decoration: underline;
 }
 
+.dsh-invest-onboarding-fallback {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--dsw-alias-state-warn-primary, #c90);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  font-size: 12px;
+}
+
+.dsh-invest-onboarding-fallback-text {
+  width: 100%;
+  resize: vertical;
+  padding: 8px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.24));
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-base, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  line-height: 1.5;
+}
+
+.dsh-invest-onboarding-fallback-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
 `;
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */

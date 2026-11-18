@@ -39,6 +39,11 @@ export interface OnboardingDialogProps {
   readonly onDismiss: () => void;
   readonly onPickWorkspace: () => void;
   readonly onClose: () => void;
+  /** 会话打开了但 prompt 没落进输入框时的兜底内容。 */
+  readonly fallbackPrompt?: string;
+  readonly fallbackCopied?: boolean;
+  readonly onCopyFallback?: () => void;
+  readonly onFinishFallback?: () => void;
 }
 
 /** 市场 → 图标。 */
@@ -106,6 +111,29 @@ export function OnboardingDialog(props: OnboardingDialogProps): ReactElement {
       createElement('p', { className: 'dsh-invest-onboarding-art-caption' }, t('onboarding.art.caption'))),
     createElement('section', { className: 'dsh-invest-onboarding-main' },
       createElement('p', { className: 'dsh-invest-onboarding-promise' }, t('onboarding.promise')),
+      props.fallbackPrompt === undefined
+        ? null
+        : createElement('div', { className: 'dsh-invest-onboarding-fallback' },
+          createElement('strong', null, t('onboarding.fallback.title')),
+          createElement('p', { className: 'dsh-invest-onboarding-hint' }, t('onboarding.fallback.hint')),
+          createElement('textarea', {
+            className: 'dsh-invest-onboarding-fallback-text',
+            readOnly: true,
+            value: props.fallbackPrompt,
+            rows: 4,
+            'aria-label': t('onboarding.fallback.title'),
+          }),
+          createElement('div', { className: 'dsh-invest-onboarding-fallback-actions' },
+            createElement('button', {
+              type: 'button',
+              className: 'dsh-invest-onboarding-later',
+              onClick: props.onCopyFallback,
+            }, props.fallbackCopied === true ? t('onboarding.fallback.copied') : t('onboarding.fallback.copy')),
+            createElement('button', {
+              type: 'button',
+              className: 'dsh-invest-onboarding-start',
+              onClick: props.onFinishFallback,
+            }, t('onboarding.fallback.done')))),
       createElement('div', {
         className: 'dsh-invest-onboarding-group',
         role: 'group',

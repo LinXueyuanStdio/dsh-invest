@@ -36,11 +36,30 @@ function api(calls: string[], update: () => Promise<void> = async () => { calls.
 }
 
 describe('预填会话', () => {
-  it('没有显式工作区时不传 id（与宿主调度插件同一条路径），随后写状态', async () => {
+  it('顺序：initializeDefault → startSession(append) → 验证 → update', async () => {
     const calls: string[] = [];
-    const result = await prefillOnboardingSession({ services: services(calls), api: api(calls), prompt: 'P', t });
-    expect(result).toEqual({ ok: true });
-    expect(calls).toEqual(['start:undefined:replace', 'update']);
+    const result = await prefillOnboardingSession({
+      services: services(calls),
+      api: api(calls),
+      prompt: 'P',
+      t,
+      verifyPrefill: async () => { calls.push('verify'); return true; },
+    });
+    expect(result).toEqual({ ok: true, prefill: 'verified' });
+    expect(calls).toEqual(['initializeDefault', 'start:ws-default:append', 'verify', 'update']);
+  });
+
+  it('验证不到 prompt 时不写状态，返回 unverified（调用方保留弹窗兜底）', async () => {
+    const calls: string[] = [];
+    const result = await prefillOnboardingSession({
+      services: services(calls),
+      api: api(calls),
+      prompt: 'P',
+      t,
+      verifyPrefill: async () => false,
+    });
+    expect(result).toEqual({ ok: true, prefill: 'unverified' });
+    expect(calls).not.toContain('update');
   });
 
   it('workspacePath 命中已有工作区时直接用它的 id', async () => {
@@ -51,15 +70,16 @@ describe('预填会话', () => {
       prompt: 'P',
       workspacePath: '/w',
       t,
+      verifyPrefill: async () => true,
     });
-    expect(calls).toContain('start:ws-path:replace');
+    expect(calls).toContain('start:ws-path:append');
     expect(calls).not.toContain('initializeDefault');
   });
 
   it('显式 workspaceId 优先', async () => {
     const calls: string[] = [];
     await prefillOnboardingSession({ services: services(calls), api: api(calls), prompt: 'P', workspaceId: 'ws-x', t });
-    expect(calls).toContain('start:ws-x:replace');
+    expect(calls).toContain('start:ws-x:append');
   });
 
   it('startSession 抛错：返回 ok:false，不写状态', async () => {
@@ -69,6 +89,7 @@ describe('预填会话', () => {
       api: api(calls),
       prompt: 'P',
       t,
+      verifyPrefill: async () => true,
     });
     expect(result.ok).toBe(false);
     expect(calls).not.toContain('update');
@@ -81,6 +102,7 @@ describe('预填会话', () => {
       api: api(calls, async () => { throw new Error('disk'); }),
       prompt: 'P',
       t,
+      verifyPrefill: async () => true,
     });
     expect(result.ok).toBe(true);
     expect(calls.some((call) => call.startsWith('start:'))).toBe(true);
