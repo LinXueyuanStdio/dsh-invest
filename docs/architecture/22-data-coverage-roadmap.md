@@ -137,7 +137,9 @@ A 股侧的真实能力约等于「K 线 + 五档 + F10 + 个股新闻」，其�
 2. **非 UTF-8**：`response.text()` 一律按 UTF-8 解码。新浪 / 同花顺 / 腾讯
    `qt.gtimg.cn` 是 GBK —— **数值没问题，中文名必然是乱码**。腾讯 depth 的名字
    只能绕道 `fqkline` 拿，注释里就是这么写的。
-3. 凭据面**不是**阻塞：`credentialStore` / `credential-ref` 已经落地
+3. **GBK 页面**挡着同花顺一致预期、财联社快讯、新浪研报列表：出站口按 UTF-8 解码，
+   中文表头必乱。解法是一个按指定编码解码的选项（不动 JSON 路径），一个参数解锁三类源。
+4. 凭据面**不是**阻塞：`credentialStore` / `credential-ref` 已经落地
    （[17 §5.4](./17-data-source-plugins.md)），FMP 就是活样本。
 
 ### D 档 · 要扩身份模型（建议先不做）
@@ -157,7 +159,7 @@ A 股侧的真实能力约等于「K 线 + 五档 + F10 + 个股新闻」，其�
 |---|---|---|---|
 | **P0** | *不加包* | 东财 +若干 `dataset`；腾讯 +2 | 东财 clist/push2ex 都是 GET JSON；**串行 1 请求/秒要自己做**（`EgressPort` 只管单次出站） |
 | **P1** | `provider-cninfo`（✅ 公告已落） | **`announcements` section**（不是 `news`：同 section 多 provider 是回退链） | 巨潮 POST form；orgId 表缓存一次；PDF 只给链接 |
-| **P1** | `provider-ths` | profile「一致预期」+ `dataset` 热点题材、热榜 | GBK 页面 ⇒ 只取数值/代码（C 档 2） |
+| **P1** | `provider-ths`（✅ 热榜已落） | `dataset` 人气热榜 + 题材归因（UTF-8 JSON）；一致预期仍卡在 GBK 页面 | 见 C 档 2：要接 GBK 源得先给端口加编码参数 |
 | **P1** | `provider-sina-option` | catalog(合约) + history(合约 K 线) + `contract` | **唯一能用现有身份模型直接开的新品种** |
 | **P2** | `provider-cffex` / `shfe` | `dataset`(日行情/持仓排名) + 单合约 history | 主力连续卡在 D 档 |
 | **P2** | `provider-chinabond` / `stats` | `dataset`(曲线/PMI) | 社融 xls 卡在 C 档 1；PMI 是 HTML 文本可做 |
@@ -233,7 +235,7 @@ A 股侧的真实能力约等于「K 线 + 五档 + F10 + 个股新闻」，其�
 | 批次 | 内容 | 为什么排这里 |
 |---|---|---|
 | **1**（2026-11-18 **已完成**） | ① §7.1 修 920；② 东财 `dataset`（hot-stocks/hot-sectors/limit-up；`capital-flow` 仍缺）；③ §7.4 接通 `adjust` 管道 | 全部零契约改动、零新包；datasets 直接决定「发现页」有没有数据 |
-| **2**（进行中） | ✅ `provider-cninfo`（公告 → `announcements`；互动问答 → `profile` 合并）；✅ §7.3 日历生成脚本（2027 待官方公布后跑一次）；◻ `provider-ths`（一致预期 → `profile` 合并，与互动问答同一条路）；◻ §7.5 东财湖 | 每项都能独立发布；先后按「对现有界面的增益」 |
+| **2**（进行中） | ✅ `provider-cninfo`（公告 → `announcements`；互动问答 → `profile` 合并）；✅ §7.3 日历生成脚本（2027 待官方公布后跑一次）；✅ `provider-ths` 热榜 dataset（一致预期仍卡 GBK）；◻ §7.5 东财湖 | 每项都能独立发布；先后按「对现有界面的增益」 |
 | **3** | `provider-sina-option` → 期货 → 利率/宏观；同时评估 D 档 | 第一个新品种需要 `option` 身份的验收；D 档要看第 3 步的真实需求 |
 
 **批次 1 的 4 个 dataset 都遵循同一条**:一次 GET、串行限流 ≥1s、`read()` 返回
