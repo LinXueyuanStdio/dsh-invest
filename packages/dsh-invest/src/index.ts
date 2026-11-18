@@ -1353,14 +1353,21 @@ async function setActiveChart(
  * @param extras - 可选的 skill 可用性。
  * @returns 响应体。
  */
-function onboardingBody(
+async function onboardingBody(
   state: import('./shared/onboarding.ts').OnboardingState,
   extras: InvestHandlerExtras | undefined,
-): Record<string, unknown> {
+): Promise<Record<string, unknown>> {
+  let profile: unknown;
+  try {
+    profile = await extras?.onboarding?.()?.readProfile();
+  } catch {
+    profile = undefined;
+  }
   return {
     status: state.status,
     ...(state.answers === undefined ? {} : { answers: state.answers }),
     skill: extras?.skillAvailable?.() === true ? 'registered' : 'unavailable',
+    ...(profile === undefined ? {} : { profile }),
   };
 }
 
@@ -1372,7 +1379,7 @@ async function serveOnboarding(res: HttpResponseLike, extras: InvestHandlerExtra
     return;
   }
   try {
-    sendJson(res, 200, onboardingBody(await store.readOnboarding(), extras));
+    sendJson(res, 200, await onboardingBody(await store.readOnboarding(), extras));
   } catch (error) {
     sendJson(res, 500, { code: 'script-error', message: `读取引导状态失败:${describeError(error)}` });
   }
@@ -1406,7 +1413,7 @@ async function writeOnboarding(
       status,
       ...(answers === undefined ? {} : { answers }),
     });
-    sendJson(res, 200, onboardingBody(state, extras));
+    sendJson(res, 200, await onboardingBody(state, extras));
   } catch (error) {
     if (error instanceof TypeError) {
       sendJson(res, 400, { code: 'bad-args', message: error.message });

@@ -1509,6 +1509,9 @@ export const DICT_ZH = {
   'onboarding.fallback.copy': '复制引导内容',
   'onboarding.fallback.copied': '已复制',
   'onboarding.fallback.done': '完成',
+  'onboarding.skipQuestionnaire': '先随便看看，不答问卷',
+  'onboarding.hint.noSkill': '当前部署没有引导技能：会打开会话，并把引导内容放在可复制的位置。',
+  'onboarding.hint.legacy': '当前 DSH 版本不支持自动预填：会话打开后，引导内容会放在可复制的位置。',
 } satisfies Record<string, string>;
 
 /** 字典的 key 联合。 */

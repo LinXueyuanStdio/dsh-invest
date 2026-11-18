@@ -72,6 +72,25 @@ describe('GET /onboarding', () => {
     });
   });
 
+  it('有画像时 GET 一起带回（重新引导不再问问卷）', async () => {
+    const store = await tempStore();
+    await store.writeProfile({
+      version: 1,
+      updatedAt: '2026-11-18T00:00:00.000Z',
+      markets: ['cn'],
+      goal: 'research',
+      experience: 'some',
+    });
+    const handler = createInvestHandler(DEFAULT_PREFS, undefined, {
+      onboarding: () => store,
+      skillAvailable: () => true,
+    });
+    expect((await request(handler as Handler)).json).toMatchObject({
+      status: 'new',
+      profile: { markets: ['cn'], goal: 'research' },
+    });
+  });
+
   it('没有 store 时回 503', async () => {
     const handler = createInvestHandler(DEFAULT_PREFS, undefined);
     expect((await request(handler as Handler)).status).toBe(503);

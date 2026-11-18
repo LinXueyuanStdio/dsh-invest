@@ -1513,4 +1513,7 @@ export const DICT_EN = {
   'onboarding.fallback.copy': 'Copy the guide',
   'onboarding.fallback.copied': 'Copied',
   'onboarding.fallback.done': 'Done',
+  'onboarding.skipQuestionnaire': 'Just look around, skip the questions',
+  'onboarding.hint.noSkill': 'This deployment has no onboarding skill: a conversation opens and the guide is put where you can copy it.',
+  'onboarding.hint.legacy': 'This DSH version cannot prefill automatically: after the conversation opens, the guide is put where you can copy it.',
 } satisfies Record<DictKey, string>;
