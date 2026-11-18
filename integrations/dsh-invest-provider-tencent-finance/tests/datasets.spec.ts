@@ -358,7 +358,7 @@ describe('声明', () => {
     expect(spec?.description).toContain('30');
   });
 
-  it('首页卡片元数据与 seed 一致（id/跨度/dataset/target）', () => {
+  it('卡片元数据沿用 seed 的 id/跨度/target，dataset 可改指向', () => {
     const [turnover, global] = tencentCardRegistrations();
     expect(turnover).toEqual({
       id: TURNOVER_DATASET,

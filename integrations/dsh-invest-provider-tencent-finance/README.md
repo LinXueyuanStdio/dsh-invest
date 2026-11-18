@@ -105,6 +105,10 @@ pnpm add dsh-invest-provider-tencent-finance
       name: dsh-invest-provider-tencent-finance
 ```
 
+**「全球机会」卡还要求装上 `dsh-invest-provider-sina`**：这张卡的 dataset 是新浪的
+`sina:global`，本包只提供卡片组件与元数据、不代理数据。只装腾讯包时卡片会以
+`dataset-missing` 停在发现页占位；同时装上新浪包，它才是真卡。
+
 本包是**双半**插件：host 半注册行情与卡片元数据；浏览器半只画首页发现页的
 「成交趋势」「全球机会」两张卡与详情。React / ReactDOM / `dsh-invest-home` 都是
 可选的 peer 依赖，由宿主提供；缺了它们只会少这两张卡，K 线/目录/湖照常。

@@ -13,7 +13,6 @@
 
 import type { ReactElement } from 'react';
 import type {
-  HomeCardData,
   HomeCardDetailProps,
   HomeCardProps,
 } from 'dsh-invest-home/client/service';
