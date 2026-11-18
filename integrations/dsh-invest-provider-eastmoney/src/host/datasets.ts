@@ -795,9 +795,13 @@ function maDateOf(value: unknown): string | undefined {
 /**
  * 金额（人民币元）。
  *
- * 载荷没有币种字段，所以**只有人民币交易**才把 `JYJE` 写成 `amount`：港元/美元
- * 的数字标成「元」就是假数。上游的币种列本身可能为空（国内交易常省略），此时沿用
- * 页面「交易金额(元)」的口径按人民币处理。0 / 负数不是一桩已披露的交易，按缺失处理。
+ * `JYJE` 的单位是**万元**：页面 `bgcz/default.js` 的 `fieldfmt(value, { zoom: 4 })`
+ * 就是乘 10^4（表头写「交易金额(元)」）。所以这里乘成元再写进 `amount`，卡的亿/万
+ * 缩写与详情才和页面一致；直接透传会把每笔金额少算一万倍。
+ *
+ * 载荷没有币种字段，所以**只有人民币交易**才输出 `amount`：港元/美元的数字标成「元」
+ * 就是假数。上游的币种列本身可能为空（国内交易常省略），此时按人民币处理。
+ * 0 / 负数不是一桩已披露的交易，按缺失处理。
  * @param row - 一行报表。
  * @returns 元；外币、0 或缺失时 undefined。
  */
@@ -807,7 +811,7 @@ function maAmountOf(row: Record<string, unknown>): number | undefined {
   const isCny = code === 'CNY' || name === '人民币' || (code === '' && name === undefined);
   if (!isCny) return undefined;
   const amount = numberOf(row['JYJE']);
-  return amount !== undefined && amount > 0 ? amount : undefined;
+  return amount !== undefined && amount > 0 ? amount * 10_000 : undefined;
 }
 
 /**

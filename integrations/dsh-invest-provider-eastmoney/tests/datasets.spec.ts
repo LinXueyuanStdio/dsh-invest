@@ -856,7 +856,7 @@ const MA_FIXTURE = {
   version: '486f532ca8b75dc4f6c560d4c1c53cc7',
   result: {
     pages: 1,
-    count: 9,
+    count: 10,
     data: [
       {
         MXID: 'a',
@@ -864,7 +864,8 @@ const MA_FIXTURE = {
         S_COMNAME: '湘财股份有限公司',
         SCODE: '600095',
         SNAME: '湘财股份',
-        JYJE: 3.34e9,
+        // JYJE 的单位是万元：334000 万元 = 33.4 亿元。
+        JYJE: 334000,
         BZNAME: '人民币',
         TJEBZH: 'CNY',
         JD: '交易所中止审核',
@@ -872,6 +873,18 @@ const MA_FIXTURE = {
         SCGGRQ: '2026-11-19 00:00:00',
         ANNOUNDATE: '2026-11-19 00:00:00',
         MKT: 'sh',
+      },
+      {
+        // 页面 `us2-ma.png` 的真实一行：25900 万元 = 2.59 亿元。
+        MXID: 'j',
+        H_COMNAME: '某证券股权',
+        S_COMNAME: '买方丙',
+        SCODE: '600095',
+        JYJE: 25900,
+        BZNAME: '人民币',
+        TJEBZH: 'CNY',
+        JD: '实施中',
+        SCGGRQ: '2026-11-18 00:00:00',
       },
       {
         // 披露日期缺失时用最新公告日；买方/金额/代码都没有，不该编造。
@@ -943,7 +956,7 @@ function maRows(count: number): unknown[] {
 }
 
 describe('eastmoney:ma', () => {
-  it('把并购重组 fixture 解析成稳定载荷：日期/标的/代码/买方/进展/金额(元)', async () => {
+  it('把并购重组 fixture 解析成稳定载荷：日期/标的/代码/买方/进展/金额(万元→元)', async () => {
     const { port, urls, headers } = fakePort(() => ({ body: MA_FIXTURE }));
     const payload = await read(providerOf(MA_DATASET), { limit: 20 }, port);
     expect(payload).toEqual({
@@ -955,6 +968,14 @@ describe('eastmoney:ma', () => {
           acquirer: '湘财股份有限公司',
           progress: '交易所中止审核',
           amount: 3.34e9,
+        },
+        {
+          date: '2026-11-18',
+          code: '600095',
+          name: '某证券股权',
+          acquirer: '买方丙',
+          progress: '实施中',
+          amount: 259_000_000,
         },
         { date: '2026-11-18', name: '某标的资产', progress: '签署协议' },
         {
@@ -970,11 +991,14 @@ describe('eastmoney:ma', () => {
           name: '标的乙',
           acquirer: '买方乙',
           progress: '实施中',
-          amount: 5000,
+          amount: 5e7,
         },
         { date: '2026-11-16', name: '标的丙', progress: '实施中' },
       ],
     });
+    // 万元 × 10^4 的换算单独钉一次：25900 万元 = 2.59 亿元。
+    const rows = (payload as { rows: Array<{ amount?: number }> }).rows;
+    expect(rows[1]?.amount).toBe(259_000_000);
     const url = new URL(urls[0]!);
     expect(url.hostname).toBe('datacenter-web.eastmoney.com');
     expect(url.pathname).toBe('/api/data/v1/get');

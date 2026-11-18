@@ -157,12 +157,17 @@ test.describe('US-2 首页发现卡片', () => {
     await ma.scrollIntoViewIfNeeded();
     await page.waitForTimeout(500);
     await shot(page, testInfo, 'us2-ma');
-    const maReady = await ma.getAttribute('data-card-state') === 'ready';
+    /*
+     * 判据是**真画出了行**，不是 `data-card-state="ready"`：`{ rows: [] }` 也是 ready，
+     * 但卡片画的是「暂无数据」，此时再去要求详情有一行就会因为数据面失败 —— 而这条
+     * 故事不负责断言并购重组的上游有货。
+     */
+    const maHasRows = await ma.locator('[data-ma-index]').count() > 0;
     await ma.locator('.dsh-invest-home-card-title').click();
     const maDetail = root.locator('.dsh-invest-home-detail[data-card-id="eastmoney:ma"]');
     await expect(maDetail).toBeVisible({ timeout: 15_000 });
     await expect(maDetail.locator('[data-eastmoney-detail="ma"]')).toBeVisible();
-    if (maReady) {
+    if (maHasRows) {
       await expect(maDetail.locator('[data-ma-index]').first()).toBeVisible();
       await shot(page, testInfo, 'us2-ma-detail');
     }

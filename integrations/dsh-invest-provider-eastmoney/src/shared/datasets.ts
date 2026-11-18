@@ -255,9 +255,9 @@ export interface CalendarPayload {
  * 上市公司（`SCODE`），可能缺席（标的不是上市公司时东财也不给代码）。`acquirer`
  * 是东财列的买方（`S_COMNAME`），卖方不在载荷里 —— 卡片只需要「谁在买什么」。
  *
- * `amount` 是**人民币元**的原始数值（`JYJE`）：只有币种是人民币 / CNY 时才输出，
- * 外币交易直接不输出 —— 载荷没有币种字段，把港元数字标成元就是假数。上游给 0 也按
- * 缺失处理（0 元不是一桩交易）。`industry` 来自上游的行业列，但这份报表
+ * `amount` 是**人民币元**：上游 `JYJE` 是万元，host 已乘 10^4 换算。只有币种是人民币 /
+ * CNY 时才输出，外币交易直接不输出 —— 载荷没有币种字段，把港元数字标成元就是假数。
+ * 上游给 0 也按缺失处理（0 元不是一桩交易）。`industry` 来自上游的行业列，但这份报表
  * （`RPTA_WEB_BGCZMX`）没有该列，所以它目前从不出现；不用标的类型（`OBJTYPE`）顶替。
  */
 export interface MaRow {
@@ -271,7 +271,7 @@ export interface MaRow {
   readonly acquirer?: string;
   /** 最新进展（`JD`）。 */
   readonly progress: string;
-  /** 交易金额（人民币元，`JYJE`）；外币或缺失时不出现。 */
+  /** 交易金额（人民币元，已把上游 `JYJE` 的万元换算成元）；外币或缺失时不出现。 */
   readonly amount?: number;
   /** 上游的行业列；这份报表没有，当前从不出现。 */
   readonly industry?: string;

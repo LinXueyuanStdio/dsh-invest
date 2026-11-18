@@ -732,6 +732,25 @@ describe('并购重组卡', () => {
     expect(container.textContent).not.toContain('标的戊');
   });
 
+  it('金额已是人民币元：25900 万元那笔画 2.59亿 / 259.00M', () => {
+    const payload = {
+      rows: [{ date: '2026-11-18', name: '某证券股权', progress: '实施中', amount: 259_000_000 }],
+    } satisfies MaPayload;
+    const zh = mount(createElement(MaCard, props({
+      id: MA_ID,
+      card: cardView(MA_ID),
+      data: ready(payload),
+    })));
+    expect(zh.textContent).toContain('2.59亿');
+    const en = mount(createElement(MaCard, props({
+      id: MA_ID,
+      card: cardView(MA_ID),
+      locale: 'en',
+      data: ready(payload),
+    })));
+    expect(en.textContent).toContain('259.00M');
+  });
+
   it('没有标的行：点行落到整卡 open()，不触发 openInstrument', () => {
     const open = vi.fn();
     const openInstrument = vi.fn();
