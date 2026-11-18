@@ -208,28 +208,48 @@ describe('DatasetHub', () => {
     expect(frames).toHaveLength(2);
     expect(frames[1]?.data).toEqual({ n: 3 });
 
+    // push 源没有 refresh 这条路：拿一次 stub `read` 覆盖活数据只会让数据倒退。
+    hub.refresh(sub.key);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(read).not.toHaveBeenCalled();
+    expect(frames).toHaveLength(2);
+
     sub.stop();
     expect(stop).not.toHaveBeenCalled(); // 宽限期内不关上游
     hub.dispose();
     expect(stop).toHaveBeenCalledTimes(1);
   });
 
-  it('refresh 丢掉缓存再读一次并立刻推帧，1s 内重复的刷新不再打上游', async () => {
+  it('refresh 等 5s 数据地板：1s 去抖只是下界，且要从上一次读取开始算', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(0);
     const { reader, read, invalidate } = makeReader();
-    const hub = makeHub(provider(), reader);
+    // 轮询下限 20s：5s 那一帧只可能来自 refresh，不可能是常规轮询。
+    const hub = makeHub(provider({ minIntervalMs: 20_000 }), reader);
     const { frames, sink } = collector();
 
     const sub = await hub.subscribe('x:y', {}, undefined, sink);
     expect(frames).toHaveLength(1);
+    expect(read).toHaveBeenCalledTimes(1);
 
     hub.refresh(sub.key);
-    hub.refresh(sub.key); // 去抖窗口内的第二次是用户手滑，不该多打一次上游
+    hub.refresh(sub.key); // 去抖窗口内的第二次是用户手滑，不该多排一次
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(invalidate).toHaveBeenCalledWith('x:y');
+    expect(frames).toHaveLength(1); // 去抖到点，但数据地板还没到
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(invalidate).not.toHaveBeenCalled(); // 缓存也要等到真正要读时再失效
+
+    await vi.advanceTimersByTimeAsync(4_000); // t=5s：地板到点
+    expect(frames).toHaveLength(2);
     expect(read).toHaveBeenCalledTimes(2);
-    expect(frames.length).toBeGreaterThan(1);
+    expect(invalidate).toHaveBeenCalledWith('x:y');
+
+    // 地板窗口内再刷：要等到 5s 之后（本例 t=10s），不能立刻打上游。
+    hub.refresh(sub.key);
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(read).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(read).toHaveBeenCalledTimes(3);
 
     sub.stop();
     hub.dispose();
@@ -241,13 +261,29 @@ describe('DatasetHub', () => {
     const hub = makeHub(provider(), reader);
 
     const sub = await hub.subscribe('x:y', {}, undefined, { push: () => true, status: (state) => states.push(state) });
-    expect(hub.stats()).toMatchObject({ topics: 1, sinks: 1 });
+    expect(hub.stats()).toMatchObject({ topics: 1, sinks: 1, retained: 1 });
 
     hub.drop('x:y');
     expect(states).toContain('down');
-    expect(hub.stats()).toMatchObject({ topics: 0, sinks: 0, upstreams: 0 });
+    expect(hub.stats()).toMatchObject({ topics: 0, sinks: 0, upstreams: 0, retained: 0 });
 
     sub.stop(); // drop 之后句柄再 stop 一次必须是无害的
+    hub.dispose();
+  });
+
+  it('drop 连只剩 last、已经没有 source 的 key 一起摘掉', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const { reader } = makeReader();
+    const hub = makeHub(provider(), reader);
+
+    const sub = await hub.subscribe('x:y', {}, undefined, { push: () => true });
+    sub.stop();
+    await vi.advanceTimersByTimeAsync(5_000); // 宽限结束：source 停了，key 只剩 last
+    expect(hub.stats()).toMatchObject({ topics: 0, upstreams: 0, retained: 1 });
+
+    hub.drop('x:y');
+    expect(hub.stats().retained).toBe(0);
     hub.dispose();
   });
 
@@ -287,6 +323,56 @@ describe('DatasetHub', () => {
       code: 'rate-limited',
     });
 
+    hub.dispose();
+  });
+
+  it('上限把只剩 last 的 key 也算进去，并回收最老的那个腾位置', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const { reader } = makeReader();
+    const providers = new Map<string, DatasetProvider>([
+      ['x:a', provider({ id: 'x:a' })],
+      ['x:b', provider({ id: 'x:b' })],
+      ['x:c', provider({ id: 'x:c' })],
+    ]);
+    const hub = makeHub((id) => providers.get(id), reader, { maxTopics: 2 });
+
+    await hub.subscribe('x:a', {}, undefined, { push: () => true });
+    const b = await hub.subscribe('x:b', {}, undefined, { push: () => true });
+    expect(hub.stats().retained).toBe(2);
+
+    // 两个 key 都还有 sink：没有能回收的，新 key 被拒。
+    await expect(hub.subscribe('x:c', {}, undefined, { push: () => true })).rejects.toMatchObject({
+      code: 'rate-limited',
+    });
+
+    // b 退订、宽限结束：b 只剩 last，但**仍然**占着名额。
+    b.stop();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(hub.stats()).toMatchObject({ topics: 1, sinks: 1, upstreams: 1, retained: 2 });
+
+    // 再要 c：回收最老的只剩 last 的 key（b）后才放行。
+    await hub.subscribe('x:c', {}, undefined, { push: () => true });
+    expect(hub.stats()).toMatchObject({ topics: 2, sinks: 2, upstreams: 2, retained: 2 });
+
+    hub.dispose();
+  });
+
+  it('只剩 last 的 key 在 30s 的 last 保留期后从账上消失', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const { reader } = makeReader();
+    const hub = makeHub(provider(), reader);
+
+    const sub = await hub.subscribe('x:y', {}, undefined, { push: () => true });
+    sub.stop();
+    await vi.advanceTimersByTimeAsync(5_000); // source 停掉，key 进入 last 保留期
+    expect(hub.stats().retained).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(hub.stats().retained).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(hub.stats().retained).toBe(0);
     hub.dispose();
   });
 });
