@@ -94,6 +94,35 @@ function cardDataOf(frame: Frame | undefined): HomeCardData {
   };
 }
 
+/**
+ * 从 store 的上一帧折出**立刻可渲染**的视图。
+ *
+ * 新订阅者拿不到重放:store 只把之后的帧推给它。卡槽是首屏订阅、之后一直在,所以
+ * 感觉不到;详情栈是打开时才建 demand,若不先吃这一帧,详情会先闪「正在读取」,
+ * 安静的数据源上甚至会走到 10s 超时 —— 而卡片明明有数据。`peek` 是同步的缓存读,
+ * 不发请求、不算一条订阅。
+ * @param data - 浏览器数据面。
+ * @param dataset - 这条 demand 的 dataset;没有 dataset 的卡是 `static`。
+ * @returns 可立即用的视图;store 里没有这一帧时为 undefined。
+ */
+function seedOf(data: InvestDataApi, dataset: HomeCardDatasetRef | undefined): HomeCardData | undefined {
+  if (dataset === undefined) return { status: 'static' };
+  let event: unknown;
+  try {
+    event = data.peek(dataset.id, dataset.params ?? {});
+  } catch {
+    return undefined;
+  }
+  if (typeof event !== 'object' || event === null) return undefined;
+  const record = event as Readonly<Record<string, unknown>>;
+  if (!('data' in record)) return undefined;
+  return cardDataOf({
+    data: record['data'],
+    asOf: typeof record['asOf'] === 'number' && Number.isFinite(record['asOf']) ? record['asOf'] : Date.now(),
+    ...(record['stale'] === true ? { stale: true as const } : {}),
+  });
+}
+
 /** 把任意失败折成可读的 code/message。 */
 function asErrorDetail(error: unknown): { code: string; message: string } {
   if (typeof error === 'object' && error !== null) {
@@ -145,8 +174,19 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
   const localeRef = useRef(locale);
 
   const [state, setState] = useState<HomeCardData>(() =>
-    (dataset === undefined ? { status: 'static' } : { status: 'loading' }));
+    seedOf(data, dataset) ?? (dataset === undefined ? { status: 'static' } : { status: 'loading' }));
   const stateRef = useRef(state);
+  /*
+   * 换 dataset 时**在渲染期**重置(React 的「跟随 props 调整 state」模式):
+   * 用 effect 会先提交一帧旧状态,详情打开的第一帧就可能是「正在读取」。store 里
+   * 已有这一帧时直接渲染 ready/empty,没有才回 loading。
+   */
+  const [renderedKey, setRenderedKey] = useState(key);
+  if (renderedKey !== key) {
+    setRenderedKey(key);
+    setState(seedOf(data, dataset)
+      ?? (dataset === undefined ? { status: 'static' } : { status: 'loading' }));
+  }
 
   // 每个 commit 同步一次 ref。放在所有其它 effect 之前:订阅 effect 与 retry 在
   // 同一次 commit 里读到的都是刚提交的值,而不是尚未生效的下一次渲染。
@@ -177,11 +217,6 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
       // 旧 store / 替代实现没有 refresh:保持 loading,用户还能等下一帧。
     }
   }, []);
-
-  // dataset 换了才回到 loading;active 开关与文档可见性不该丢掉已知数据。
-  useEffect(() => {
-    setState(datasetRef.current === undefined ? { status: 'static' } : { status: 'loading' });
-  }, [key]);
 
   useEffect(() => {
     if (typeof document === 'undefined') return undefined;
@@ -246,8 +281,12 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
       // 判定会被防抖悄悄变成 10.3s。
       watchdog = setTimeout(() => { fail('no-frame', messageFor('no-frame', localeRef.current)); }, FRAME_TIMEOUT_MS);
     };
-    arm();
     armRef.current = arm;
+    /*
+     * 已经有数据(例如详情从 store 的上一帧 seed 出来)就不武装超时:安静的数据源
+     * 不该在 10s 后把一张有数据的详情翻成错误。retry 会显式重新武装。
+     */
+    if (stateRef.current.status !== 'ready' && stateRef.current.status !== 'empty') arm();
 
     debounce = setTimeout(() => {
       try {

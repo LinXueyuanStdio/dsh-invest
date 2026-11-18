@@ -94,6 +94,13 @@ export interface DiscoverSurfaceProps {
   readonly config?: HomeLayoutSnapshot;
   /** 单卡组件账本,按卡 id 取(只有默认面收)。 */
   readonly components?: ReadonlyMap<string, ComponentType<HomeCardProps>>;
+  /**
+   * 当前注册了详情组件的卡 id。
+   *
+   * `target.kind === 'detail'` 只是声明;默认容器据此决定标题是按钮还是 `<h3>`,
+   * 避免「标题可点但 openCardDetail 返回 false」。替换面可以忽略。
+   */
+  readonly detailIds?: ReadonlySet<string>;
   /** 布局写入口(只有默认面收):弹窗保存与拖拽排序共用同一条 PUT。 */
   readonly onSaveLayout?: (patch: HomeLayoutPatch) => Promise<HomeLayoutSnapshot>;
   /** 恢复默认(只有默认面收):`POST /reset`。 */
@@ -106,12 +113,14 @@ export interface DiscoverShellProps extends Omit<DiscoverSurfaceProps, 'config' 
   readonly slots?: SlotsLike;
 }
 
-/** 发现面出错时的本地回退。 */
+/** 发现面/详情出错时的本地回退。 */
 interface SurfaceBoundaryProps {
   /** 替换面出错时切回默认面;默认面自己出错时不给按钮(再点还是同一个面)。 */
   readonly onFallback?: () => void;
-  /** 自定义回退内容(默认面用占位)。 */
+  /** 自定义回退内容(默认面用占位,详情用「返回发现页」)。 */
   readonly fallback?: ReactNode;
+  /** 出错说明的前缀;缺省按发现面写。 */
+  readonly label?: string;
   readonly children?: ReactNode;
 }
 
@@ -138,7 +147,7 @@ class SurfaceBoundary extends Component<SurfaceBoundaryProps, SurfaceBoundarySta
     const detail = this.state.detail === undefined ? '' : `(${this.state.detail})`;
     return createElement('div', { className: 'dsh-invest-home-discover-error', role: 'alert' },
       createElement('p', { className: 'dsh-invest-home-discover-error-text' },
-        `发现面出错,已回退默认${detail}`),
+        `${this.props.label ?? '发现面出错,已回退默认'}${detail}`),
       this.props.fallback ?? null,
       this.props.onFallback === undefined
         ? null
@@ -277,8 +286,8 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const scrollTopRef = useRef(0);
   const openerRef = useRef<HTMLElement | null>(null);
-  const lastPoppedRef = useRef<string | undefined>(undefined);
-  const previousDepthRef = useRef(0);
+  /** 上一次提交的栈,用来在 pop 时知道弹掉的是哪一条(不在 updater 里写 ref)。 */
+  const previousStackRef = useRef<readonly string[]>([]);
 
   const detailId = stack.length === 0 ? undefined : stack[stack.length - 1];
   const detailCard = useMemo(
@@ -287,6 +296,8 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
   );
   const Detail = detailId === undefined ? undefined : details.get(detailId);
   const detailOpen = detailCard !== undefined && Detail !== undefined;
+  /** 给默认面判断「`target.kind === 'detail'` 的标题能不能点」。 */
+  const detailIds = useMemo(() => new Set(details.keys()), [details]);
 
   /*
    * 详情打开时发现面收到 `active: false`(卡的订阅释放),但详情要的同一份数据
@@ -304,8 +315,9 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
    * 打开一张卡的详情。
    *
    * 解析顺序是设计里定死的:① 有详情组件 → push;② 卡的 target 是 instrument →
-   * 核心的标的详情;③ 是 page → 一级导航页;④ 都没有 → 返回 false,调用方据此
-   * 不把标题画成按钮。详情栈第一优先,所以同一张卡注册了详情组件时不会再走 target。
+   * 核心的标的详情;③ 是 page → 一级导航页;④ 都没有 → 返回 false。标题能不能点
+   * 由调用方按 `detailIds` / target 判断,不靠「先点一下看看返回值」。详情组件
+   * 第一优先,所以同一张卡注册了详情组件时不会再走 target。
    */
   const openCardDetail = useCallback((cardId: string): boolean => {
     const card = layout.snapshot?.catalog.find((view) => view.id === cardId);
@@ -336,13 +348,9 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
     });
   }, [details, layout.snapshot]);
 
-  /** pop 栈顶;Esc 与返回按钮都走这里。 */
+  /** pop 栈顶;Esc 与返回按钮都走这里(updater 保持纯函数,StrictMode 会重放)。 */
   const closeDetail = useCallback((): void => {
-    setStack((current) => {
-      if (current.length === 0) return current;
-      lastPoppedRef.current = current[current.length - 1];
-      return current.slice(0, -1);
-    });
+    setStack((current) => (current.length === 0 ? current : current.slice(0, -1)));
   }, []);
 
   /*
@@ -351,15 +359,14 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
    * 一下旧位置。
    */
   useLayoutEffect(() => {
+    const previous = previousStackRef.current;
+    previousStackRef.current = stack;
     const root = scrollRootOf(surfaceRef.current);
-    const depth = stack.length;
-    const previous = previousDepthRef.current;
-    previousDepthRef.current = depth;
-    if (depth > previous) {
+    if (stack.length > previous.length) {
       if (root !== null) root.scrollTop = 0;
       return;
     }
-    if (depth >= previous) return;
+    if (stack.length >= previous.length) return;
     if (root !== null) root.scrollTop = scrollTopRef.current;
     const opener = openerRef.current;
     openerRef.current = null;
@@ -367,7 +374,8 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
       opener.focus();
       return;
     }
-    const popped = lastPoppedRef.current;
+    // 被弹掉的是 previous[stack.length](栈尾那一条)。
+    const popped = previous[stack.length];
     if (popped !== undefined) openerOf(surfaceRef.current, popped)?.focus();
   }, [stack]);
 
@@ -391,6 +399,7 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
     ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
     ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
     data,
+    detailIds,
     openCardDetail,
     openInstrument: props.openInstrument,
     openPage: props.openPage,
@@ -439,7 +448,17 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
     ...(detailOpen ? { hidden: true } : {}),
   }, surfaceNode),
   detailOpen && detailCard !== undefined && Detail !== undefined
-    ? createElement(DetailStack, {
+    ? createElement(SurfaceBoundary, {
+      // 换了一张详情就重开边界;同一个详情重试仍是同一次异常状态才有意义。
+      key: `detail:${detailCard.id}`,
+      label: '详情出错',
+      // 详情组件抛错时不能把整个投资 tab 带走:给一个明确的出口回卡片网格。
+      fallback: createElement('button', {
+        type: 'button',
+        className: 'dsh-invest-home-discover-error-action',
+        onClick: closeDetail,
+      }, '返回发现页'),
+    }, createElement(DetailStack, {
       card: detailCard,
       detail: Detail,
       data: detailData,
@@ -452,6 +471,6 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
       ...(props.locale === undefined ? {} : { locale: props.locale }),
       ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
       ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
-    })
+    }))
     : null);
 }

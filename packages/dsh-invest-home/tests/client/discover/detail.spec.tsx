@@ -12,13 +12,20 @@ import type { InvestDataApi } from 'dsh-invest/client/service';
 import type {
   HomeCardData,
   HomeCardDatasetRef,
+  HomeCardProps,
   HomeCardTarget,
   HomeCardView,
 } from '../../../src/shared/cards.ts';
 import type { HomeLayoutSnapshot } from '../../../src/host/registry.ts';
 import type { SlotsLike } from '../../../src/client/types.ts';
-import { HOME_CARD_DETAILS_SLOT, HOME_DISCOVER_SLOT } from '../../../src/client/constants.ts';
 import {
+  HOME_CARD_DETAILS_SLOT,
+  HOME_CARDS_SLOT,
+  HOME_DISCOVER_SLOT,
+} from '../../../src/client/constants.ts';
+import { DiscoverContainer } from '../../../src/client/discover/container.tsx';
+import {
+  DEFAULT_DISCOVER_SURFACE_PRIORITY,
   DiscoverShell,
   type DiscoverShellProps,
   type DiscoverSurfaceProps,
@@ -87,13 +94,19 @@ interface FakeData {
   readonly api: InvestDataApi;
   readonly subscribe: ReturnType<typeof vi.fn>;
   emit(dataset: string, event: { readonly data: unknown; readonly asOf: number; readonly stale?: true }): void;
+  /** 直接往 store 放一帧(模拟卡片此前已经收到数据),不通知订阅者。 */
+  seed(dataset: string, event: { readonly data: unknown; readonly asOf: number; readonly stale?: true }): void;
   /** 这个 dataset 现在还有几个订阅者(退订断言用)。 */
   sinks(dataset: string): number;
 }
 
-/** 一份只有推送的数据面替身:按 dataset 记录全部订阅者。 */
+/**
+ * 一份只有推送的数据面替身:按 dataset 记录全部订阅者,并模仿 store 保留「最后一帧」
+ * —— 新订阅者拿不到重放,只能靠 `peek` 补(详情打开时就是这条路径)。
+ */
 function makeData(): FakeData {
   const handlers = new Map<string, Set<Handler>>();
+  const last = new Map<string, { readonly data: unknown; readonly asOf: number; readonly stale?: true }>();
   const subscribe = vi.fn((
     dataset: string,
     _params: unknown,
@@ -110,12 +123,16 @@ function makeData(): FakeData {
     api: {
       subscribe: subscribe as unknown as InvestDataApi['subscribe'],
       refresh: vi.fn(),
-      peek: vi.fn(),
+      peek: vi.fn((dataset: string) => last.get(dataset)),
       status: () => 'live' as const,
     },
     subscribe,
     emit(dataset, event) {
+      last.set(dataset, event);
       for (const entry of [...(handlers.get(dataset) ?? [])]) entry.onData(event);
+    },
+    seed(dataset, event) {
+      last.set(dataset, event);
     },
     sinks: (dataset) => (handlers.get(dataset) ?? new Set<Handler>()).size,
   };
@@ -127,16 +144,22 @@ interface Seed {
   readonly component: unknown;
 }
 
-/** 只暴露详情账本与一个替换发现面的席位替身。 */
+/** 暴露详情账本、卡片账本与一个发现面的席位替身。 */
 function slotsOf(options: {
   readonly details?: readonly Seed[];
   readonly surface?: ComponentType<DiscoverSurfaceProps>;
+  readonly surfacePriority?: number;
+  readonly cards?: readonly Seed[];
 }): SlotsLike {
   const byName: Record<string, readonly Seed[]> = {
     [HOME_CARD_DETAILS_SLOT]: options.details ?? [],
+    [HOME_CARDS_SLOT]: options.cards ?? [],
     [HOME_DISCOVER_SLOT]: options.surface === undefined
       ? []
-      : [{ options: { id: 'test-surface', priority: 0 }, component: options.surface }],
+      : [{
+        options: { id: 'test-surface', priority: options.surfacePriority ?? 0 },
+        component: options.surface,
+      }],
   };
   return {
     inject(_name, fn) {
@@ -257,9 +280,12 @@ describe('DiscoverShell:详情栈', () => {
     expect(title).toBeDefined();
     await flush(() => { title?.click(); });
 
-    // 详情渲染、面收到 active:false、焦点进详情、内容区回到顶部。
+    // 详情渲染、面收到 active:false 且整块发现面被 hidden、焦点进详情、内容区回到顶部。
     expect(mounted.text()).toContain('热门股票详情');
-    expect(mounted.query('[data-card-id="eastmoney:hot-stocks"]')).not.toBeNull();
+    expect(mounted.query('.dsh-invest-home-discover')?.getAttribute('data-detail-open')).toBe('true');
+    const main = mounted.query('.dsh-invest-home-discover-main');
+    expect(main?.hasAttribute('hidden')).toBe(true);
+    expect(main?.querySelector('[data-card-id="eastmoney:hot-stocks"]')).not.toBeNull();
     expect(surfaceProbe.opened.at(-1)).toBe(true);
     expect(surfaceProbe.active.at(-1)).toBe(false);
     const back = buttonLabelled(mounted!, DICT_ZH['detail.back']);
@@ -273,8 +299,10 @@ describe('DiscoverShell:详情栈', () => {
     expect(received?.data.status).toBe('static');
     await flush(() => { received?.close(); });
 
-    // pop:详情消失、面恢复 active、焦点回到打开它的标题、滚动位置还原。
+    // pop:详情消失、发现面取消 hidden 并恢复 active、焦点回到打开它的标题、滚动位置还原。
     expect(mounted.text()).not.toContain('热门股票详情');
+    expect(mounted.query('.dsh-invest-home-discover')?.getAttribute('data-detail-open')).toBe('false');
+    expect(mounted.query('.dsh-invest-home-discover-main')?.hasAttribute('hidden')).toBe(false);
     expect(surfaceProbe.active.at(-1)).toBe(true);
     expect(document.activeElement).toBe(title);
     expect(root.scrollTop).toBe(240);
@@ -463,6 +491,62 @@ describe('DiscoverShell:详情栈', () => {
     expect(surfaceProbe.active.at(-1)).toBe(true);
     expect(mounted.query('[data-detail-open="true"]')).toBeNull();
   });
+
+  it('opens the detail already ready from the store cache (no timer, no emit)', async () => {
+    vi.useFakeTimers();
+    const data = makeData();
+    const card = cardOf({
+      target: { kind: 'detail' },
+      dataset: { id: 'eastmoney:hot-stocks', params: { limit: 20 } },
+    });
+    const detailProbe: DetailProbe = { props: [] };
+    // 卡片此前已经收到过一帧;store 保留它,但不会向新的订阅者重放。
+    data.seed('eastmoney:hot-stocks', { data: { rows: [1] }, asOf: 7 });
+    mounted = mountShell(baseProps(data.api, slotsOf({
+      surface: surfaceOf(card, { active: [], opened: [] }),
+      details: [detailSeed(detailOf('热门股票详情', detailProbe))],
+    })));
+    await emitLayout(data, snapshotOf(card));
+
+    await flush(() => { buttonNamed(mounted!, '热门股票')?.click(); });
+    // 打开的那一帧就是 ready:没有推进时钟,也没有 emit。
+    const received = detailProbe.props.at(-1);
+    expect(received?.data.status).toBe('ready');
+    if (received?.data.status === 'ready') {
+      expect(received.data.value).toEqual({ rows: [1] });
+      expect(received.data.asOf).toBe(7);
+    }
+    expect(data.subscribe.mock.calls.filter((call) => call[0] === 'eastmoney:hot-stocks')).toHaveLength(0);
+
+    // 安静的数据源:订阅随后建立,但不会在 10s 后把有数据的详情翻成错误。
+    await flush(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(data.subscribe.mock.calls.filter((call) => call[0] === 'eastmoney:hot-stocks').length).toBe(1);
+    expect(detailProbe.props.at(-1)?.data.status).toBe('ready');
+  });
+
+  it('contains a throwing detail behind a boundary with a way back', async () => {
+    // React 的错误边界会往 console.error 打一份;这里只静音预期噪声。
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const data = makeData();
+    const card = cardOf({ target: { kind: 'detail' } });
+    const surfaceProbe: SurfaceProbe = { active: [], opened: [] };
+    const Boom = (): ReactElement => { throw new Error('detail boom'); };
+    mounted = mountShell(baseProps(data.api, slotsOf({
+      surface: surfaceOf(card, surfaceProbe),
+      details: [detailSeed(Boom as unknown as ComponentType<HomeCardDetailProps>)],
+    })));
+    await emitLayout(data, snapshotOf(card));
+
+    await flush(() => { buttonNamed(mounted!, '热门股票')?.click(); });
+    // 第三方详情抛错不能把投资 tab 带走:边界给出说明与出口。
+    expect(mounted.text()).toContain('详情出错');
+    expect(mounted.text()).toContain('返回发现页');
+
+    await flush(() => { buttonNamed(mounted!, '返回发现页')?.click(); });
+    expect(mounted.text()).not.toContain('详情出错');
+    expect(surfaceProbe.active.at(-1)).toBe(true);
+    errorSpy.mockRestore();
+  });
 });
 
 describe('DetailStack', () => {
@@ -510,5 +594,72 @@ describe('DetailStack', () => {
       openPage: () => undefined,
     }));
     expect(mounted.text()).toBe('');
+  });
+});
+
+describe('DetailStack:本地化', () => {
+  it('keeps the detail heading Chinese for regional English locales (CardFrame rule)', () => {
+    const card = cardOf({ target: { kind: 'detail' } });
+    mounted = mount(createElement(DetailStack, {
+      card,
+      detail: detailOf('详情 body'),
+      data: { status: 'static' },
+      locale: 'en-US',
+      close: () => undefined,
+      openInstrument: () => undefined,
+      openPage: () => undefined,
+    }));
+
+    // 卡片标题由 CardFrame 画,规则只认 `en`;详情标题必须与它一致,不能各认一套。
+    expect(mounted.query('h2')?.textContent).toBe('热门股票');
+    expect(buttonLabelled(mounted!, DICT_ZH['detail.back'])).toBeDefined();
+  });
+});
+
+describe('DiscoverShell + DiscoverContainer:详情集成', () => {
+  /** 真卡 body:只需要可断言文本。 */
+  function CardBody(props: HomeCardProps): ReactElement {
+    return createElement('div', { 'data-card-body': props.id }, `状态:${props.data.status}`);
+  }
+
+  /** 把默认发现面换成真的容器(priority 1000,外壳会把 config/components 交给它)。 */
+  function containerSlots(card: HomeCardView, details: readonly Seed[]): SlotsLike {
+    return slotsOf({
+      surface: DiscoverContainer as unknown as ComponentType<DiscoverSurfaceProps>,
+      surfacePriority: DEFAULT_DISCOVER_SURFACE_PRIORITY,
+      cards: [{ options: { id: card.id, priority: 0 }, component: CardBody }],
+      details,
+    });
+  }
+
+  it('restores focus to the card title and scroll to the discover root', async () => {
+    const data = makeData();
+    const card = cardOf({ target: { kind: 'detail' } });
+    mounted = mountShell(baseProps(data.api, containerSlots(card, [detailSeed(detailOf('热门股票详情'))])));
+    await emitLayout(data, snapshotOf(card));
+
+    const root = mounted.query('.dsh-invest-home-root') as HTMLElement;
+    root.scrollTop = 180;
+    const title = buttonNamed(mounted, '热门股票');
+    expect(title).toBeDefined();
+    await flush(() => { title?.click(); });
+    expect(mounted.text()).toContain('热门股票详情');
+    expect(mounted.query('.dsh-invest-home-discover-main')?.hasAttribute('hidden')).toBe(true);
+    expect(document.activeElement).toBe(buttonLabelled(mounted!, DICT_ZH['detail.back']));
+
+    await pressEscape();
+    expect(mounted.text()).not.toContain('热门股票详情');
+    expect(document.activeElement).toBe(title);
+    expect(root.scrollTop).toBe(180);
+  });
+
+  it('renders a non-clickable title when a detail target has no detail component', async () => {
+    const data = makeData();
+    const card = cardOf({ target: { kind: 'detail' } });
+    mounted = mountShell(baseProps(data.api, containerSlots(card, [])));
+    await emitLayout(data, snapshotOf(card));
+
+    expect(buttonNamed(mounted, '热门股票')).toBeUndefined();
+    expect(mounted.query('h3.dsh-invest-home-card-title')?.textContent).toBe('热门股票');
   });
 });
