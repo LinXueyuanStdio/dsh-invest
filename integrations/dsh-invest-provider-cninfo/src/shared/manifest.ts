@@ -22,10 +22,12 @@ import { DETAIL_LABEL, PRIORITY, VENUE_DESCRIPTION, VENUE_ID } from './descripto
 export function cninfoDetailFacet(options: CninfoDetailOptions = {}): DetailFacet {
   const provider = cninfoDetailProvider(options);
   return {
-    caps: { sections: ['announcements'] },
+    // `profile` 在核心是**合并**语义：本源的问答段与东财 F10 会拼在同一份文档里。
+    caps: { sections: ['announcements', 'profile'] },
     priority: provider.priority ?? PRIORITY,
     accepts: (ref) => provider.accepts({ venue: ref.venue, ticker: ref.symbol }),
     announcements: (q, ports) => provider.announcements!(q, ports),
+    profile: (q, ports) => provider.profile!(q, ports),
   };
 }
 

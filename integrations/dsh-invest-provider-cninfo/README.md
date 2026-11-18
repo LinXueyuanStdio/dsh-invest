@@ -23,7 +23,7 @@ section 的多个 provider 是**回退链**而不是合并（`host/detail/servic
 | 面 | 内容 |
 |---|---|
 | venue | `cninfo`（`markets: []` 的 detail-only manifest） |
-| section | `announcements` |
+| section | `announcements`（公告）、`profile`（投资者互动问答） |
 | 覆盖 | 沪深京**个股**：`0/3/6/4/8/92` 段 |
 | 不覆盖 | ETF/基金（不在 orgId 映射表里）、指数、港股/美股、加密 |
 | 每页 | 缺省 20 条，上限 50；`nextCursor` 是页码 |
@@ -31,6 +31,16 @@ section 的多个 provider 是**回退链**而不是合并（`host/detail/servic
 条目字段：`id`（公告 id）、`title`、`source`（证券简称）、`publishedAt`、
 `url`（PDF 直链，`static.cninfo.com.cn`）、`kind: 'announcement'`、
 `summary`（公告类型，如「年度报告」）。
+
+## 简况里的投资者互动
+
+`profile` 在核心是**合并**语义（多个 provider 的段落拼成一份文档），所以本包
+贡献的「最新问答」表会**追加在东财 F10 之后**，不挤掉它。这也是本包 priority
+设成 120（东财是 100）的原因：主来源必须是 F10。
+
+互动易两步：`queryKeyboardInfo`（代码 → `secid`）+ `company/question`
+（问答列表）。没有问答时返回 `not-covered` —— 合并会跳过它，不会留下一张空表。
+沪市大多数公司没有互动易记录，表现就是简况里没有这一段（不是错误）。
 
 ## 两次请求
 

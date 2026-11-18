@@ -27,7 +27,7 @@ describe('apply', () => {
     expect(manifests[0]!.id).toBe('cninfo');
     expect(manifests[0]!.markets).toEqual([]);
     expect(Object.keys(manifests[0]!.facets)).toEqual(['detail']);
-    expect(manifests[0]!.facets.detail!.caps.sections).toEqual(['announcements']);
+    expect(manifests[0]!.facets.detail!.caps.sections).toEqual(['announcements', 'profile']);
 
     for (const dispose of disposers) dispose();
     expect(manifests).toEqual([]);

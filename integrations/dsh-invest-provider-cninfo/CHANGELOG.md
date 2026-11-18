@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0
+
+- 新增 `profile`：巨潮互动易的**投资者互动问答**（最新 6 条：日期 / 提问 / 回复）。
+  走核心 `profile` 的**合并**语义，追加在东财 F10 之后，不挤掉它；priority 120
+  （东财 100）保证主来源仍是 F10。
+- 两步请求：`queryKeyboardInfo`（代码 → secid）+ `company/question`（问答列表）；
+  该公司没有问答时返回 `not-covered`，合并会跳过它。
+
 ## 0.1.0
 
 - 首个版本：注册 detail-only venue `cninfo`，提供**公告** section
