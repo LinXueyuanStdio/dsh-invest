@@ -1,0 +1,47 @@
+import { describe, expect, it } from 'vitest';
+import { assertVenue, describeVenue } from 'dsh-invest/testing';
+import { createPolymarketDetail } from '../src/host/detail.ts';
+import { polymarketManifests } from '../src/shared/manifest.ts';
+
+describe('polymarket manifest', () => {
+  const [manifest] = polymarketManifests();
+
+  it('一份 manifest:预测市场 + 四个切面,没有 execution', () => {
+    expect(manifest!.id).toBe('polymarket');
+    expect(manifest!.assetClass).toBe('prediction');
+    expect(manifest!.marketType).toBe('spot');
+    expect(manifest!.markets[0]!.family).toBe('prediction');
+    expect(manifest!.facets.catalog).toBeDefined();
+    expect(manifest!.facets.history).toBeDefined();
+    expect(manifest!.facets.snapshot).toBeDefined();
+    expect(manifest!.facets.detail).toBeDefined();
+    // 只读:没有执行切面,界面上就不会出现点不动的下单按钮。
+    expect(manifest!.facets.execution).toBeUndefined();
+    expect(manifest!.facets.stream).toBeUndefined();
+  });
+
+  it('符号语法认 <marketId>[.<index>],不认别的', () => {
+    const grammar = manifest!.markets[0]!.symbols;
+    if (!('matches' in grammar)) throw new Error('polymarket 的符号语法应该是谓词');
+    expect(grammar.matches('559652')).toBe(true);
+    expect(grammar.matches('559652.2')).toBe(true);
+    expect(grammar.matches('btc')).toBe(false);
+  });
+
+  it('周期表与页宽就是实现兑现的那些', () => {
+    const caps = manifest!.facets.history!.caps;
+    expect(caps.timeframes).toEqual(['60m', '4h', '1d', '1w', '1M']);
+    expect(caps.adjust).toEqual(['none']);
+    expect(caps.pageSize).toBe(2000);
+    expect(caps.markets).toEqual(['prediction']);
+  });
+
+  it('通过核心的一致性套件(V1–V7)', () => {
+    expect(describeVenue(manifest!).length).toBeGreaterThan(0);
+    assertVenue(manifest!);
+  });
+
+  it('详情 provider 与 manifest 的 section 一致', () => {
+    expect(createPolymarketDetail().caps.sections).toEqual(manifest!.facets.detail!.caps.sections);
+  });
+});

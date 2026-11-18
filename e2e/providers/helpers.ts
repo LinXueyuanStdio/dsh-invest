@@ -20,10 +20,20 @@ export interface ProviderStory {
   readonly id: string;
   /** 故事标题里显示的人话。 */
   readonly name: string;
-  /** 选择器里输入的检索词。 */
-  readonly query: string;
-  /** 结果行的 `data-ticker`。 */
-  readonly ticker: string;
+  /** 选择器里输入的检索词;`discover` 的故事可以不写(用目录第一行反查)。 */
+  readonly query?: string;
+  /** 结果行的 `data-ticker`;`discover` 的故事可以不写。 */
+  readonly ticker?: string;
+  /**
+   * 目录会变的故事(预测市场的榜单每天都不一样):先读一次
+   * `/data/<venue>/symbols`,用第一行的 ticker 当检索词。
+   *
+   * 不写死某个标的,是因为写死的那个会随市场结算而消失,故事就变成一条
+   * 「昨天还过、今天挂了」的假红灯。
+   */
+  readonly discover?: 'first';
+  /** 关掉「一页 K 线必须多于 1 根」的断言(只有确实只有一根的源才该关)。 */
+  readonly assertBarCount?: false;
   /** 返回非空字符串就 skip(缺凭据这类环境前提)。 */
   readonly skip?: () => string | undefined;
   /**
@@ -41,6 +51,8 @@ export interface ProviderStory {
 interface CatalogProbe {
   readonly status: number;
   readonly count: number;
+  /** 第一行的 ticker(大盘目录也只需要一条来验证「点得中」)。 */
+  readonly first?: string;
 }
 
 /**
@@ -57,8 +69,13 @@ async function probeCatalog(page: Page, venue: string): Promise<CatalogProbe | u
     return await page.evaluate(async (id: string) => {
       const response = await fetch(`/dsh-invest/data/${encodeURIComponent(id)}/symbols`);
       const body = await response.json().catch(() => ({})) as { symbols?: unknown };
-      const symbols = Array.isArray(body.symbols) ? body.symbols : [];
-      return { status: response.status, count: symbols.length };
+      const rows = Array.isArray(body.symbols) ? body.symbols : [];
+      const first = rows.find((one: unknown) => typeof (one as { ticker?: unknown })?.ticker === 'string');
+      return {
+        status: response.status,
+        count: rows.length,
+        ...(first === undefined ? {} : { first: (first as { ticker: string }).ticker }),
+      };
     }, venue);
   } catch {
     return undefined;
@@ -109,6 +126,14 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
     return;
   }
 
+  // 目录会变的故事:用第一行反查检索词与 ticker(写死的标的会随市场结算消失)。
+  const first = story.discover === 'first' ? catalog.first : undefined;
+  const query = story.query ?? first;
+  const ticker = story.ticker ?? first;
+  if (query === undefined || ticker === undefined) {
+    throw new Error(`provider/${story.id} 的故事既没有写 query/ticker,目录里也没有第一行`);
+  }
+
   /*
    * 每条故事**建一张新图**再开始:新图的默认标的是 `BTCUSDT`,与上一条故事切到
    * 哪只无关(同一份工作区里,图会记住上次的标的)。不这么做,按名字找入口的第二
@@ -125,10 +150,10 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
 
   const input = page.locator('.vela-sp-input');
   await expect(input).toBeVisible({ timeout: 10_000 });
-  await input.fill(story.query);
+  await input.fill(query);
   await page.screenshot({ path: testInfo.outputPath(`02-search-${story.id}.png`), fullPage: true });
 
-  const row = page.locator(`.vela-sp-row[data-ticker="${story.ticker}"]`).first();
+  const row = page.locator(`.vela-sp-row[data-ticker="${ticker}"]`).first();
   await expect(row).toBeVisible({ timeout: 60_000 });
   await page.screenshot({ path: testInfo.outputPath(`03-hit-${story.id}.png`), fullPage: true });
 
@@ -157,7 +182,7 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
   if (bars.length === 0) {
     // eslint-disable-next-line no-console
     console.log(`[e2e] provider/${story.id} 点击后没有发出 bars 请求;最近的 /data/ 响应:`, responses.slice(-5));
-    throw new Error(`点中 ${story.name} 的 ${story.ticker} 之后没有发出 K 线请求（/router/history 或 /data/{${venues.join('|')}}/bars）`);
+    throw new Error(`点中 ${story.name} 的 ${ticker} 之后没有发出 K 线请求（/router/history 或 /data/{${venues.join('|')}}/bars）`);
   }
   if (!bars.some((one) => one.startsWith('200 '))) {
     const status = bars[bars.length - 1]?.slice(0, 3) ?? '—';
@@ -168,7 +193,33 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
   }
 
   // 顶栏标的换成了它。
-  await expect(page.getByRole('button', { name: story.ticker, exact: true }).first())
+  await expect(page.getByRole('button', { name: ticker, exact: true }).first())
     .toBeVisible({ timeout: 20_000 });
   await page.screenshot({ path: testInfo.outputPath(`04-chart-${story.id}.png`), fullPage: true });
+
+  /*
+   * 一页日线必须**多于 1 根**。
+   *
+   * 只断言 200 会放过「一页只回 1 根」—— 那正是回溯分页断掉的样子(2026-11-14
+   * 腾讯 688836 的日线只剩 1 根):图能画出来,往左拖却没有历史,而 HTTP 一直是 200。
+   */
+  if (story.assertBarCount !== false) {
+    const instrument = `${story.acceptBarsFrom?.[0] ?? story.id}:${ticker}`;
+    const probe = await page.evaluate(async (value: string) => {
+      const response = await fetch(`/dsh-invest/router/history?instrument=${encodeURIComponent(value)}&timeframe=1d&limit=100`);
+      // `/router/history` 的成功信封是 `{ ok: true, data: { bars, venue, … } }`。
+      const body = await response.json().catch(() => ({})) as { data?: { bars?: unknown } };
+      const bars = body.data?.bars;
+      return { status: response.status, bars: Array.isArray(bars) ? bars.length : -1 };
+    }, instrument);
+    if (probe.status !== 200) {
+      // 与上面 bars 那段同一取舍:上游取不到数不是界面的错,skip 并写明状态码。
+      // eslint-disable-next-line no-console
+      console.log(`[e2e] skip provider/${story.id}: 日线 HTTP ${probe.status}(${instrument})`);
+      test.skip(true, `${story.name} 的日线取数失败(HTTP ${probe.status}):多半是网络/上游,不是界面`);
+      return;
+    }
+    // 只断言 200 会放过「一页只回 1 根」—— 那正是回溯分页断掉的样子。
+    expect(probe.bars, `${instrument} 的日线少于 2 根`).toBeGreaterThan(1);
+  }
 }

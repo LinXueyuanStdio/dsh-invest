@@ -1,0 +1,200 @@
+/**
+ * 历史 K 线:概率序列 → 按窗口切片的点 → 桶内 OHLC。
+ *
+ * 上游的两个硬约束决定了这一层的形状:
+ *
+ *  1. `prices-history` 只接受 `startTs`/`endTs`,且跨度 **≤15 天**(超了回 400)。
+ *     所以任何一次读取都按 15 天切片;切片从 `to` 往**过去**走,先拿到紧邻 `to`
+ *     的那一段 —— 图表的回溯分页正是这么一页页往前接的。
+ *  2. 上游没有 K 线、也没有成交量,只有 `(t, p)` 的点。桶内 OHLC 由
+ *     `bucket.ts` 聚出来,`volume` 保持 `undefined`。
+ *
+ * 空页是合法页:上市前 / 还没成交的市场就是没有点。返回 `{ bars: [] }`(路由
+ * 200),不抛错、不放宽窗口去「反正取最新 N 根」。
+ *
+ * @module dsh-invest-provider-polymarket/host/history
+ */
+
+import type { Bar, EgressPort, HistoryFacet, HistoryQuery } from 'dsh-invest';
+import {
+  CLOB_BASE,
+  FIDELITY_MINUTES,
+  GAMMA_BASE,
+  HISTORY_MAX_WINDOWS,
+  HISTORY_PAGE_SIZE,
+  HISTORY_TIMEFRAMES,
+  HISTORY_WINDOW_CONCURRENCY,
+  MARKET_KEY,
+  PRICES_HISTORY_MAX_WINDOW_SECONDS,
+} from '../shared/descriptor.ts';
+import { barMsOf, barsOfPoints, pageOfBars } from './bucket.ts';
+import { classifyPolymarketError, errorOfStatus, messageOfBody, PolymarketError } from './errors.ts';
+import { parsePriceHistory, type PricePoint } from './parse.ts';
+import { parseTicker } from './symbol.ts';
+import { createTokenResolver, type TokenResolver } from './tokens.ts';
+import { pricesHistoryUrl } from './urls.ts';
+
+/** 一个上游请求窗口(秒)。 */
+interface Window {
+  readonly startSeconds: number;
+  readonly endSeconds: number;
+}
+
+/** 历史切面的构造参数。 */
+export interface HistoryOptions {
+  /** CLOB origin(测试/镜像可换)。 */
+  readonly base?: string;
+  /** Gamma origin(回查 token 用)。 */
+  readonly gammaBase?: string;
+  /** token 回查器;缺省自建一份(与目录共用的那份由 manifest 传进来)。 */
+  readonly resolver?: TokenResolver;
+  /** 时钟;测试注入固定值。 */
+  readonly now?: () => number;
+  /** 单次 fetch 的切片上限。 */
+  readonly maxWindows?: number;
+  /** 切片请求的并发上限。 */
+  readonly concurrency?: number;
+}
+
+/**
+ * 按 15 天上限把窗口切成若干片。
+ *
+ * 从 `to` 往过去走:这样即使 `maxWindows` 截断了更早的部分,拿到的也一定是
+ * 紧邻 `to` 的那一段(回溯分页需要的第一页)。
+ * @param from - 窗口起点(epoch 毫秒)。
+ * @param to - 窗口终点(epoch 毫秒)。
+ * @param maxWindows - 最多切几片。
+ * @returns 从新到旧的切片。
+ */
+export function planWindows(from: number, to: number, maxWindows = HISTORY_MAX_WINDOWS): Window[] {
+  const windows: Window[] = [];
+  // +1 秒:让落在 `to` 那一刻的点也在窗口里(clob 的参数按秒且闭区间)。
+  let endSeconds = Math.floor(to / 1000) + 1;
+  const startSecondsLimit = Math.floor(from / 1000);
+  const cap = Math.max(1, Math.floor(maxWindows));
+  while (windows.length < cap && endSeconds > startSecondsLimit) {
+    const startSeconds = Math.max(startSecondsLimit, endSeconds - PRICES_HISTORY_MAX_WINDOW_SECONDS);
+    windows.push({ startSeconds, endSeconds });
+    endSeconds = startSeconds;
+  }
+  return windows;
+}
+
+/**
+ * 受限并发地跑一组异步任务。
+ *
+ * 不用 `Promise.all` 一次打满:上游是公共端点,24 个切片同时发容易被限速;
+ * 顺序也不能丢(切片是有序的,合并时靠时间去重而不是靠数组位置)。
+ * @param items - 待处理项。
+ * @param limit - 并发上限。
+ * @param run - 每一项的处理函数。
+ * @returns 与输入同序的结果。
+ */
+async function mapLimited<T, R>(
+  items: readonly T[],
+  limit: number,
+  run: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(Math.max(1, limit), items.length) }, async () => {
+    for (;;) {
+      const index = next;
+      next += 1;
+      const item = items[index];
+      if (item === undefined) return;
+      results[index] = await run(item);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
+/**
+ * 读一段概率序列。
+ * @param port - 宿主唯一出站面。
+ * @param tokenId - CLOB token id。
+ * @param window - 15 天内的窗口。
+ * @param fidelity - 采样粒度(分钟)。
+ * @param base - CLOB origin。
+ * @returns 点(未排序)。
+ */
+async function readWindow(
+  port: EgressPort,
+  tokenId: string,
+  window: Window,
+  fidelity: number,
+  base: string,
+): Promise<PricePoint[]> {
+  const response = await port.fetchJson(
+    pricesHistoryUrl(tokenId, window.startSeconds, window.endSeconds, fidelity, base),
+  );
+  if (response.status !== 200) {
+    const message = messageOfBody(response.body);
+    const error = errorOfStatus(response.status, 'clob prices-history');
+    throw message === undefined ? error : new PolymarketError(error.code, `${error.message}:${message}`);
+  }
+  return parsePriceHistory(response.body);
+}
+
+/**
+ * 历史切面。
+ * @param options - origin、token 回查、时钟与并发。
+ * @returns `history` 切面。
+ */
+export function createPolymarketHistory(options: HistoryOptions = {}): HistoryFacet {
+  const base = options.base ?? CLOB_BASE;
+  const gammaBase = options.gammaBase ?? GAMMA_BASE;
+  const resolver = options.resolver ?? createTokenResolver({ base: gammaBase });
+  const now = options.now ?? (() => Date.now());
+  const maxWindows = options.maxWindows ?? HISTORY_MAX_WINDOWS;
+  const concurrency = options.concurrency ?? HISTORY_WINDOW_CONCURRENCY;
+
+  return {
+    caps: {
+      markets: [MARKET_KEY],
+      timeframes: [...HISTORY_TIMEFRAMES],
+      pageSize: HISTORY_PAGE_SIZE,
+      adjust: ['none'],
+      // manifest 的 `fetch` 路径不看 notCoveredStatus;404 在 classifyError 里映射。
+    },
+    async fetch(q: HistoryQuery, port) {
+      const parts = parseTicker(q.series.symbol);
+      if (parts === undefined) {
+        throw new PolymarketError(
+          'not-covered',
+          `${q.series.symbol} 不是 polymarket 标的(应为 <marketId> 或 <marketId>.<outcomeIndex>)`,
+        );
+      }
+      const timeframe = q.series.timeframe;
+      const barMs = barMsOf(timeframe);
+      const fidelity = FIDELITY_MINUTES[timeframe];
+      if (barMs === undefined || fidelity === undefined) {
+        throw new PolymarketError('not-covered', `polymarket 不提供周期 ${String(timeframe)}`);
+      }
+
+      const limit = Math.max(1, Math.floor(q.limit ?? 300));
+      const to = Number.isFinite(q.to) ? (q.to as number) : now();
+      const from = Number.isFinite(q.from) ? (q.from as number) : to - limit * barMs;
+      if (to < from) throw new PolymarketError('bad-args', `窗口起点晚于终点:${String(from)} > ${String(to)}`);
+
+      const resolved = await resolver.resolve(parts.marketId, parts.outcomeIndex, port);
+      if (resolved === undefined) {
+        throw new PolymarketError('not-covered', `polymarket 没有市场 ${parts.marketId} 的 outcome ${String(parts.outcomeIndex)}`);
+      }
+
+      const windows = planWindows(from, to, maxWindows);
+      const chunks = await mapLimited(windows, concurrency, (window) =>
+        readWindow(port, resolved.tokenId, window, fidelity, base));
+
+      // 切片边界可能共享同一秒:按时间去重,后到的覆盖先到的。
+      const points = new Map<number, PricePoint>();
+      for (const chunk of chunks) {
+        for (const point of chunk) points.set(point.time, point);
+      }
+      const bars: Bar[] = barsOfPoints([...points.values()], timeframe);
+      return { bars: pageOfBars(bars, from, to, limit) };
+    },
+    classifyError: classifyPolymarketError,
+  };
+}
