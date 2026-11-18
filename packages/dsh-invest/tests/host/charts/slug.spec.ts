@@ -18,7 +18,7 @@ import {
 
 describe('slugify', () => {
   test('symbol + timeframe 变成 kebab', () => {
-    expect(slugify('HYPERLIQUID.HOST:BTC 60')).toBe('hyperliquid-host-btc-60');
+    expect(slugify('HYPERLIQUID:BTC 60')).toBe('hyperliquid-host-btc-60');
   });
 
   test('没有可用字符时返回空串（调用方自己兜底）', () => {

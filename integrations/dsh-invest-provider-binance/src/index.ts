@@ -2,7 +2,7 @@
  * 宿主半入口:把 Binance 的七个面注册进 dsh-invest 的微内核。
  *
  * 核心不认识 `klines` / `exchangeInfo` / `PERPETUAL`,也不知道 HMAC 签名怎么拼;
- * 它只提供注册面。缺了这个包,图表里没有 `BINANCE.HOST`,交易账户页没有
+ * 它只提供注册面。缺了这个包,图表里没有 `BINANCE`,交易账户页没有
  * Binance 适配器,行情湖也没有 `binance:spot|usdm|coinm` 这几格,标的详情没有盘口。
  *
  * 本模块**不** value-import 核心,也不被核心 import —— 两侧只共享类型契约。

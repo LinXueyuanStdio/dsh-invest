@@ -20,7 +20,7 @@ export type DetailSection = (typeof DETAIL_SECTIONS)[number];
 
 /** 一次读取的参数。 */
 export interface DetailQuery {
-  /** 图表侧 venue，已去掉 `.HOST` 并小写（`tencent` / `binance` / `longbridge`）。 */
+  /** 图表侧 venue，小写（`tencent` / `binance` / `longbridge`）。 */
   readonly venue: string;
   /** 图表侧 ticker 原文（`600519` / `BTCUSDT` / `700.HK`）。 */
   readonly ticker: string;

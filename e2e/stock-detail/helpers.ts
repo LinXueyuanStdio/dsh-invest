@@ -65,7 +65,7 @@ export async function readChartState(page?: Page): Promise<{ symbol?: string; ac
   return {};
 }
 
-/** 用 chart API 把当前图切到完整 symbol（如 `TENCENT.HOST:600519`）；失败返回 false。 */
+/** 用 chart API 把当前图切到完整 symbol（如 `TENCENT:600519`）；失败返回 false。 */
 async function seedByApi(page: Page, symbol: string): Promise<boolean> {
   return page.evaluate(async (target: string) => {
     try {
@@ -110,7 +110,7 @@ export async function closeDetail(page: Page): Promise<void> {
 }
 
 /**
- * 打开图表并把当前标的设为完整 symbol（如 `SSE.HOST:510300`）。
+ * 打开图表并把当前标的设为完整 symbol（如 `SSE:510300`）。
  * 先走 API；没有 chart 或 API 拒绝时回退到 symbol picker。
  */
 export async function seedChartSymbol(page: Page, symbol: string): Promise<void> {
@@ -136,11 +136,11 @@ export async function seedChartSymbol(page: Page, symbol: string): Promise<void>
 }
 
 /**
- * 打开图表并把当前标的设为 TENCENT.HOST:<ticker>。
+ * 打开图表并把当前标的设为 TENCENT:<ticker>。
  * 先走 API；没有 chart 或 API 拒绝时回退到 symbol picker。
  */
 export async function seedTencentSymbol(page: Page, ticker = '600519'): Promise<void> {
-  await seedChartSymbol(page, `TENCENT.HOST:${ticker}`);
+  await seedChartSymbol(page, `TENCENT:${ticker}`);
 }
 
 /** 打开「标的详情」面板。 */

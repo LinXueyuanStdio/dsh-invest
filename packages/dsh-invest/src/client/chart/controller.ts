@@ -21,7 +21,7 @@ import type { IndicatorBar, IndicatorOutput } from '../../shared/indicator/engin
 
 /** 画布当前的状态快照。 */
 export interface ChartState {
-  /** 标的,例如 `BINANCE:BTCUSDT`(宿主适配器是 `BINANCE.HOST:BTCUSDT`)。 */
+  /** 标的,例如 `BINANCE:BTCUSDT`。 */
   symbol: string;
   /** 周期,例如 `60`。 */
   timeframe: string;
@@ -105,7 +105,7 @@ export interface ChartController {
    * 把设置里的数据源登记进图表的 provider 表。
    *
    * 幂等;已销毁时是空操作(设置请求可能比页面卸载晚一拍)。页面打开后设置才到、
-   * 或用户新加了一个自定义源时用它 —— 注册名是 `<id>.HOST`。
+   * 或用户新加了一个自定义源时用它 —— 注册名就是 venue id。
    */
   ensureProviders(providerIds: readonly string[]): void;
   /** 换周期。 */

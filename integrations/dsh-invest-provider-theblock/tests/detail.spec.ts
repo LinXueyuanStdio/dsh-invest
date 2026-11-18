@@ -53,7 +53,7 @@ describe('symbol', () => {
     expect(cryptoPairOf('btc/usdt')).toBe('BTCUSDT');
     expect(cryptoPairOf('BTC-USDT')).toBe('BTCUSDT');
     expect(cryptoPairOf('BINANCE:BTCUSDT')).toBe('BTCUSDT');
-    expect(cryptoPairOf('BINANCE.HOST:BTCUSDT')).toBe('BTCUSDT');
+    expect(cryptoPairOf('BINANCE:BTCUSDT')).toBe('BTCUSDT');
     expect(cryptoPairOf('BINANCE:BTC/USDT')).toBe('BTCUSDT');
     // ccxt 的永续写法带结算段;结算段不改变「这是哪只币」。
     expect(cryptoPairOf('BTC/USDT:USDT')).toBe('BTCUSDT');

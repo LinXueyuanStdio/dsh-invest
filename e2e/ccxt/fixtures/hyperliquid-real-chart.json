@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "revision": 7,
-  "symbol": "HYPERLIQUID.HOST:BTC",
+  "symbol": "HYPERLIQUID:BTC",
   "timeframe": "240",
   "view": {
     "from": 0,

@@ -35,7 +35,7 @@ const MARKET_TIMEZONES: Readonly<Record<string, string>> = {
 /**
  * 规整一个标的。
  *
- * 接受图表写法(`LONGBRIDGE.HOST:700.HK`)、带前缀的 `LONGBRIDGE:700.HK` 与裸
+ * 接受图表写法(`LONGBRIDGE:700.HK`)、带前缀的 `LONGBRIDGE:700.HK` 与裸
  * `700.HK`;统一大写。**不猜市场** —— 用户写 `700` 时补 `.HK` 看似方便,实际会
  * 把「写错了」变成「悄悄看错了另一只票」。
  * @param raw - 原始输入。

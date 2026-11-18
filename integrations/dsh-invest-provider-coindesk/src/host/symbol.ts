@@ -36,7 +36,7 @@ const QUOTE_SHAPE = /^[A-Z0-9]{2,10}$/;
 const A_SHARE_SHAPE = /^\d{6}$/;
 
 /**
- * 图表侧 venue 的前缀(可带 `.HOST`)。只在**不**破坏 ccxt 结算段的前提下剥。
+ * 图表侧 venue 的前缀。只在**不**破坏 ccxt 结算段的前提下剥。
  */
 const VENUE_PREFIX = /^[A-Za-z][A-Za-z0-9_.-]{0,31}:/;
 
@@ -50,7 +50,7 @@ export interface CryptoPair {
   readonly quote: string;
 }
 
-/** 从 `BINANCE:BTCUSDT` / `BINANCE.HOST:BTCUSDT` 里剥出交易对。 */
+/** 从 `BINANCE:BTCUSDT` / `BINANCE:BTCUSDT` 里剥出交易对。 */
 function stripVenuePrefix(ticker: string): string {
   const match = VENUE_PREFIX.exec(ticker);
   if (match === null) return ticker;

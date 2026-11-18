@@ -263,7 +263,7 @@ export const DICT_EN = {
   'prefs.proxy.testFailed': 'Proxy failed: {message}',
   'prefs.proxy.testInvalid': 'Enter an http(s) proxy URL before testing.',
   'prefs.proxy.overrideTitle': 'Sources that override the global proxy',
-  'prefs.data.intro': 'The checkboxes decide which built-in/custom sources are available; plugin sources are usable once installed and have no toggle. The endpoint travels with the symbol (e.g. BINANCE.HOST:BTCUSDT); saving settings never changes the chart symbol. Quotes are fetched and cached by the host; the last successful time appears in the chart status line.',
+  'prefs.data.intro': 'The checkboxes decide which built-in/custom sources are available; plugin sources are usable once installed and have no toggle. The endpoint travels with the symbol (e.g. BINANCE:BTCUSDT); saving settings never changes the chart symbol. Quotes are fetched and cached by the host; the last successful time appears in the chart status line.',
   'prefs.data.label': 'Label',
   'prefs.data.baseUrl': 'Endpoint (baseUrl)',
   'prefs.data.template': 'URL template',

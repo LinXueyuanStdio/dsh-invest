@@ -56,7 +56,7 @@ function definitions(face: InstrumentDetailFace): InvestAction[] {
       args: {
         type: 'object',
         properties: {
-          instrumentId: { type: 'string', description: 'venue:ticker 或 VENUE.HOST:TICKER' },
+          instrumentId: { type: 'string', description: 'venue:ticker' },
           template: { type: 'string', description: '显式模板 id（可选）' },
           tab: { type: 'string', description: '初始 tab id（可选）' },
           provider: { type: 'string', description: 'provider id（可选，裸 ticker 时帮助消歧）' },

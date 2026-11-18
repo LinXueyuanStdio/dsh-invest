@@ -67,7 +67,7 @@ async function currentSymbol(page: Page): Promise<string> {
 }
 
 /**
- * 把当前图表标的切成 `FMP.HOST:<ticker>`。
+ * 把当前图表标的切成 `FMP:<ticker>`。
  *
  * 优先走 chart API：FMP 免费订阅的目录只有活跃榜，用 symbol picker 搜 `AAPL`
  * 也可以，但会多一次目录请求、还可能因为名录当天没有它而失败。API 失败时才回退
@@ -92,7 +92,7 @@ async function seedFmpSymbol(page: Page, ticker: string): Promise<void> {
       const response = await fetch(`/dsh-invest/charts/${encodeURIComponent(slug)}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ patch: { symbol: `FMP.HOST:${target}` }, baseRevision: doc.revision }),
+        body: JSON.stringify({ patch: { symbol: `FMP:${target}` }, baseRevision: doc.revision }),
       });
       return response.ok;
     } catch {

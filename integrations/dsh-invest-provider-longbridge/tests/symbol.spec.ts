@@ -13,7 +13,7 @@ describe('长桥标的写法', () => {
     expect(normalizeLongbridgeSymbol('700.HK')).toBe('700.HK');
     expect(normalizeLongbridgeSymbol(' 700.hk ')).toBe('700.HK');
     expect(normalizeLongbridgeSymbol('LONGBRIDGE:700.HK')).toBe('700.HK');
-    expect(normalizeLongbridgeSymbol('LONGBRIDGE.HOST:AAPL.US')).toBe('AAPL.US');
+    expect(normalizeLongbridgeSymbol('LONGBRIDGE:AAPL.US')).toBe('AAPL.US');
     expect(normalizeLongbridgeSymbol('brk.b.us')).toBe('BRK.B.US');
   });
 

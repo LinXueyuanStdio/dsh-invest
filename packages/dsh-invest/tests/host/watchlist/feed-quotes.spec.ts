@@ -148,7 +148,7 @@ const scope = { kind: 'workspace' as const, workspace: '/tmp/w' };
 describe('instrumentId 解析', () => {
   it('venue:ticker / 图表写法;裸 ticker 不再猜 venue', () => {
     expect(parseInstrument('binance:BTCUSDT')).toEqual({ venue: 'binance', ticker: 'BTCUSDT' });
-    expect(parseInstrument('BINANCE.HOST:BTCUSDT')).toEqual({ venue: 'binance', ticker: 'BTCUSDT' });
+    expect(parseInstrument('BINANCE:BTCUSDT')).toEqual({ venue: 'binance', ticker: 'BTCUSDT' });
     expect(parseInstrument('coinbase:BTC-USD')).toEqual({ venue: 'coinbase', ticker: 'BTC-USD' });
     expect(parseInstrument('BTCUSDT')).toBeUndefined();
     expect(parseInstrument('   ')).toBeUndefined();

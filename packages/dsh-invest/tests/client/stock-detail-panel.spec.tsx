@@ -17,7 +17,7 @@ function fakeApi(): DetailApi {
   };
 }
 
-function fakeChart(symbol = 'TENCENT.HOST:600519'): StockDetailChart {
+function fakeChart(symbol = 'TENCENT:600519'): StockDetailChart {
   return {
     symbol,
     on: vi.fn(() => () => {}),
@@ -217,8 +217,8 @@ describe('mountStockDetailPanel', () => {
       expect(body.querySelector('[data-testid="new-dock"]')).not.toBeNull();
       act(() => { handle.onOpen(); });
       expect(controller.refresh).toHaveBeenCalled();
-      act(() => { handle.onChart(fakeChart('TENCENT.HOST:000001')); });
-      expect(controller.setTarget).toHaveBeenLastCalledWith({ instrumentId: 'TENCENT.HOST:000001' });
+      act(() => { handle.onChart(fakeChart('TENCENT:000001')); });
+      expect(controller.setTarget).toHaveBeenLastCalledWith({ instrumentId: 'TENCENT:000001' });
       act(() => { handle.destroy(); });
       expect(instance.dispose).toHaveBeenCalled();
       expect(panel.classList.contains('dsh-invest-stock-detail-panel')).toBe(false);
@@ -540,7 +540,7 @@ describe('Vela colors', () => {
     let up = '#111111';
     let down = '#222222';
     const chart: StockDetailChart = {
-      symbol: 'TENCENT.HOST:600519',
+      symbol: 'TENCENT:600519',
       on: (event, handler) => {
         if (event === 'theme:changed') onTheme = handler;
         return () => {};
@@ -567,7 +567,7 @@ describe('Vela colors', () => {
 
   test('读色失败时退回 Vela 默认，不崩', async () => {
     const chart: StockDetailChart = {
-      symbol: 'TENCENT.HOST:600519',
+      symbol: 'TENCENT:600519',
       on: () => () => {},
       renderer: {
         get: () => { throw new Error('unsupported'); },

@@ -1,7 +1,7 @@
 /**
  * 用户故事 LB-1：长桥港股/美股日线在真实 DSH 页面里画成一张图，设置里看得见插件源。
  *
- * 行为轨迹：打开图表 → 导入 `LONGBRIDGE.HOST:700.HK` / `D` 的布局 → 图表真的向
+ * 行为轨迹：打开图表 → 导入 `LONGBRIDGE:700.HK` / `D` 的布局 → 图表真的向
  * `/dsh-invest/data/longbridge/bars` 发请求并拿到 200 → 画出 K 线 → 打开设置 →
  *「金融数据」里看见插件源「长桥 港股/美股」。第二条用 `AAPL.US` 证明美股同一套
  * venue 也能取。
@@ -89,7 +89,7 @@ async function importAndDraw(page: Page, testInfo: TestInfo, story: Story): Prom
 
   const chart = page.locator('.dsh-invest-chart-root');
   await expect(chart).toBeVisible({ timeout: 20_000 });
-  // 标的段是 `PROVIDER.HOST:TICKER`;证明文档里的 symbol 真的被解析成了 longbridge venue。
+  // 标的段是 `PROVIDER:TICKER`;证明文档里的 symbol 真的被解析成了 longbridge venue。
   await expect(chart).toContainText(story.providerTicker, { timeout: 20_000 });
   await expect(chart).toContainText(story.ticker);
 

@@ -526,7 +526,7 @@ export function apply(ctx: ClientCtx): void {
                   onSelectInstrument: (instrumentId) => {
                     const [venue, ticker] = instrumentId.split(':');
                     if (ticker === undefined || ticker === '') return;
-                    api.onSelectSymbol(`${(venue ?? '').toUpperCase()}.HOST:${ticker.toUpperCase()}`);
+                    api.onSelectSymbol(`${(venue ?? '').toUpperCase()}:${ticker.toUpperCase()}`);
                   },
                 }));
               };

@@ -51,7 +51,7 @@ test.describe('US 标的详情 · 长桥 港股/美股', () => {
     }), 200, '700.HK');
     await mockDetail(page, 'news', envelope('news', { items: [] }), 200, '700.HK');
 
-    await seedChartSymbol(page, 'LONGBRIDGE.HOST:700.HK');
+    await seedChartSymbol(page, 'LONGBRIDGE:700.HK');
     await openDetail(page);
     await expect(page.locator('[data-testid="stock-detail-panel"]')).toHaveAttribute('data-venue', 'longbridge');
     await expect(page.locator('[data-testid="stock-detail-panel"]')).toHaveAttribute('data-ticker', '700.HK');
@@ -80,7 +80,7 @@ test.describe('US 标的详情 · 长桥 港股/美股', () => {
     }), 200, 'AAPL.US');
     await mockDetail(page, 'news', envelope('news', { items: [] }), 200, 'AAPL.US');
 
-    await seedChartSymbol(page, 'LONGBRIDGE.HOST:AAPL.US');
+    await seedChartSymbol(page, 'LONGBRIDGE:AAPL.US');
     await openDetail(page);
     await expect(page.locator('[data-testid="stock-detail-panel"]')).toHaveAttribute('data-venue', 'longbridge');
     await clickTab(page, 'profile');

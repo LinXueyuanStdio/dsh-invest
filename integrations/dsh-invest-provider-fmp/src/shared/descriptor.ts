@@ -2,7 +2,7 @@
  * FMP 源的身份与出厂参数。
  *
  * 这些字符串同时出现在三处:注册表 id、`/data/:venue/bars` 的 venue、
- * 图表标的 `FMP.HOST` 的前半段。只留一份字面量。
+ * 图表标的 `FMP` 的前半段。只留一份字面量。
  *
  * @module dsh-invest-provider-fmp/shared/descriptor
  */

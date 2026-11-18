@@ -2,7 +2,7 @@
  * 长桥接线的身份、协议常量与出厂参数。
  *
  * 字符串同时出现在四处:注册表 id、`/data/:venue/bars` 的 venue、图表标的
- * `LONGBRIDGE.HOST` 的前半段、交易账户的执行器 id。只留一份字面量。
+ * `LONGBRIDGE` 的前半段、交易账户的执行器 id。只留一份字面量。
  *
  * @module dsh-invest-provider-longbridge/shared/descriptor
  */
@@ -16,7 +16,7 @@ export const SOURCE_ID = 'longbridge';
 /** 交易所适配器 id(也是设置里 `exchange` 的取值)。 */
 export const EXCHANGE_ID = 'longbridge';
 
-/** 交易执行器 id(图表 provider 段去掉 `.HOST` 后按它匹配账户)。 */
+/** 交易执行器 id(按图表 provider 段匹配账户)。 */
 export const EXECUTOR_ID = 'longbridge';
 
 /**

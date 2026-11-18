@@ -259,7 +259,7 @@ export const DICT_ZH = {
   'prefs.proxy.testFailed': '代理不可用：{message}',
   'prefs.proxy.testInvalid': '请先填一个 http(s) 代理地址再测试。',
   'prefs.proxy.overrideTitle': '覆盖了全局代理的数据源',
-  'prefs.data.intro': '勾选决定哪些内置/自定义源可用;插件源装了就可用,没有开关。取数端点由标的自己携带(如 BINANCE.HOST:BTCUSDT),保存设置不会改变图表标的。行情由宿主统一请求并缓存,最近一次成功时间显示在图表状态行。',
+  'prefs.data.intro': '勾选决定哪些内置/自定义源可用;插件源装了就可用,没有开关。取数端点由标的自己携带(如 BINANCE:BTCUSDT),保存设置不会改变图表标的。行情由宿主统一请求并缓存,最近一次成功时间显示在图表状态行。',
   'prefs.data.label': '名称',
   'prefs.data.baseUrl': '接口地址(baseUrl)',
   'prefs.data.template': 'URL 模板',

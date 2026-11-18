@@ -6,7 +6,7 @@
  *  · `lake 切面` —— 日线历史采集驱动
  *
  * 本模块**不** value-import 核心,也不被核心 import —— 两侧只共享类型契约。
- * 核心不认识腾讯;缺了这个包,图表里就没有 `TENCENT.HOST`,湖里也没有
+ * 核心不认识腾讯;缺了这个包,图表里就没有 `TENCENT`,湖里也没有
  * `tencent/stock` 这一格。
  *
  * @module dsh-invest-provider-tencent-finance

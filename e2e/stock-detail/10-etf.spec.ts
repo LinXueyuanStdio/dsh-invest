@@ -1,7 +1,7 @@
 /**
  * US-10：场内 ETF 的「简况」是基金资料，不是公司 F10；「盘口」有五档。
  *
- * 标的用 `SSE.HOST:510300`：K 线走上交所端点（可达），详情由 `eastmoney:stock`
+ * 标的用 `SSE:510300`：K 线走上交所端点（可达），详情由 `eastmoney:stock`
  * 提供（它的 `accepts` 认 sse venue + ETF 代码）。详情响应用固定信封注入 ——
  * 东财 push2 在部分网络不可达（见包 README），但「面板能不能把基金资料/五档画出来」
  * 与那个端点今天通不通是两件事。
@@ -21,7 +21,7 @@ const TICKER = '510300';
 test.describe('US 标的详情 · ETF', () => {
   test('基金简况四段 + 五档盘口', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
-    await seedChartSymbol(page, `SSE.HOST:${TICKER}`);
+    await seedChartSymbol(page, `SSE:${TICKER}`);
 
     await mockDetail(page, 'news', envelope('news', { items: [] }), 200, TICKER);
     await mockDetail(page, 'profile', envelope('profile', {

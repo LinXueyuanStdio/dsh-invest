@@ -1,7 +1,7 @@
 /**
  * 用户故事 FMP-1：FMP 的 EOD 行情在真实 DSH 页面里画成一张图,目录也搜得到。
  *
- * 行为轨迹：打开图表 → 导入一张 `FMP.HOST:AAPL` / `1D` 的布局 → 图表真的向
+ * 行为轨迹：打开图表 → 导入一张 `FMP:AAPL` / `1D` 的布局 → 图表真的向
  * `/dsh-invest/data/fmp/bars` 发请求并拿到 200 → 画出 K 线 → 在 Vela 的搜索框里
  * 搜到真实目录里的一个代码 → 打开设置 →「金融数据」里看见插件源「FMP 美股」。
  *
@@ -37,7 +37,7 @@ const SLUG = 'fmp-eod-chart';
 test.skip((process.env.FMP_API_KEY ?? '') === '', 'set FMP_API_KEY to hit the real FMP endpoints');
 
 test.describe('FMP-1 EOD 图表', () => {
-  test('导入 FMP.HOST:AAPL 日线 → 真实 bars 200 → 画出 K 线 → 设置里看见插件', async ({ page }, testInfo) => {
+  test('导入 FMP:AAPL 日线 → 真实 bars 200 → 画出 K 线 → 设置里看见插件', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
     const responses: string[] = [];
     page.on('response', (response) => {
@@ -80,7 +80,7 @@ test.describe('FMP-1 EOD 图表', () => {
 
     const chart = page.locator('.dsh-invest-chart-root');
     await expect(chart).toBeVisible({ timeout: 20_000 });
-    // 标的段是 `PROVIDER.HOST:TICKER`;证明文档里的 symbol 真的被解析成了 fmp venue。
+    // 标的段是 `PROVIDER:TICKER`;证明文档里的 symbol 真的被解析成了 fmp venue。
     await expect(chart).toContainText('FMP', { timeout: 20_000 });
     await expect(chart).toContainText('AAPL');
 

@@ -7,7 +7,7 @@
  *  · `detail 切面`    —— 标的详情的简况 / 资讯(美股)
  *
  * 本模块**不** value-import 核心,也不被核心 import —— 两侧只共享类型契约。
- * 核心不认识 FMP;缺了这个包,图表里就没有 `FMP.HOST`,湖里也没有 `fmp/stock`,
+ * 核心不认识 FMP;缺了这个包,图表里就没有 `FMP`,湖里也没有 `fmp/stock`,
  * 详情面板的美股简况/资讯会显示 `not-covered`。
  *
  * 与其它 provider 的唯一差别是**需要 API Key**:配置里给一个明文 `apiKey`(逃生口)

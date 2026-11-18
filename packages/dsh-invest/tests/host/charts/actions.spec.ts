@@ -280,7 +280,7 @@ describe('chart.run_script', () => {
     });
   });
 
-  it('`.HOST:` 标的取同一个 venue(后缀只是路由标记)', async () => {
+  it('文档里的 venue 就是取数用的 venue', async () => {
     await store.commit({ symbol: 'TENCENT:600519' }, 0);
     const feed = fakeFeed();
     const { run } = harness({ feed });
@@ -440,10 +440,10 @@ describe('后台执行不需要页面', () => {
 });
 
 describe('symbolParts', () => {
-  it('认直连与宿主适配器两种写法', () => {
+  it('拆出 venue 与 ticker，保留 venue 里的点', () => {
     expect(symbolParts('BINANCE:BTCUSDT')).toEqual({ venue: 'binance', ticker: 'BTCUSDT' });
-    expect(symbolParts('BINANCE.HOST:BTCUSDT')).toEqual({ venue: 'binance', ticker: 'BTCUSDT' });
-    expect(symbolParts('binance.host:btcusdt')).toEqual({ venue: 'binance', ticker: 'btcusdt' });
+    expect(symbolParts('binance:btcusdt')).toEqual({ venue: 'binance', ticker: 'btcusdt' });
+    expect(symbolParts('ccxt.coinbase:BTC/USDT')).toEqual({ venue: 'ccxt.coinbase', ticker: 'BTC/USDT' });
   });
 
   it('没有冒号/空段都拒绝', () => {

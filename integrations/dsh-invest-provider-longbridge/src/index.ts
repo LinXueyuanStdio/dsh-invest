@@ -2,7 +2,7 @@
  * 宿主半入口:把长桥的四个面注册进 dsh-invest 的微内核。
  *
  * 核心不认识 `700.HK`、`x-api-signature` 或 `stock_info`;它只提供空的注册表。
- * 缺了这个包,图表里没有 `LONGBRIDGE.HOST`,交易账户页没有长桥连接,策略也
+ * 缺了这个包,图表里没有 `LONGBRIDGE`,交易账户页没有长桥连接,策略也
  * 找不到 `longbridge` 执行器,标的详情的三个 tab 全是 `not-covered`。
  *
  * 本模块**不** value-import 核心,也不被核心 import —— 两侧只共享类型契约。

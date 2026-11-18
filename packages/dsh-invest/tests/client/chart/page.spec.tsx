@@ -1162,7 +1162,7 @@ describe('插件 venue', () => {
     await settle();
 
     // 图里只有 BTCUSDT;腾讯没被用到,但它是「挑一只」型数据源 —— 不预注册的话,
-    // 用户除了手写 `TENCENT.HOST:600519` 就没有别的路能切到 A 股。
+    // 用户除了手写 `TENCENT:600519` 就没有别的路能切到 A 股。
     expect(providerIdsSeen.at(-1)).toContain('tencent');
     view.unmount();
   });

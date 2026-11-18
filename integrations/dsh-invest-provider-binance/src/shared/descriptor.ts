@@ -2,7 +2,7 @@
  * Binance 接线的身份与出厂参数。
  *
  * 字符串同时出现在三处:注册表 id、`/data/:venue/bars` 的 venue、图表标的
- * `BINANCE.HOST` 的 provider 段。只留一份字面量。
+ * `BINANCE` 的 provider 段。只留一份字面量。
  *
  * 合并身份之后只剩两个源 id:合并后的 `binance` 与独立上游的 `binance-testnet`。
  *

@@ -446,7 +446,7 @@ describe('workspace 文档', () => {
     expect(controller().options['drawings']).toBeUndefined();
     expect(controller().options['studies']).toBeUndefined();
     await flush(async () => {
-      (controller().options['onActiveCellChange'] as (symbol: string, timeframe: string) => void)('COINBASE.HOST:BTC-USD', '60');
+      (controller().options['onActiveCellChange'] as (symbol: string, timeframe: string) => void)('COINBASE:BTC-USD', '60');
       for (let index = 0; index < 10; index += 1) await Promise.resolve();
     });
     view.unmount();

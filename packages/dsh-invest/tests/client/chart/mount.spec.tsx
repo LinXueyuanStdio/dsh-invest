@@ -720,7 +720,7 @@ describe('providers', () => {
   it('lastAsOfOf 只读已存在的适配器:未知 id 是 undefined', () => {
     expect(lastAsOfOf('binance')).toBe(hostProviderFor('binance').lastAsOf());
     expect(lastAsOfOf('kraken')).toBeUndefined();
-    // 大小写不敏感:.HOST 标的里的写法由用户/文档决定。
+    // 大小写不敏感:标的里的写法由用户/文档决定。
     expect(lastAsOfOf('BINANCE')).toBe(lastAsOfOf('binance'));
   });
 
@@ -758,9 +758,9 @@ describe('getState', () => {
       ['ETHUSDT', { provider: 'binance', ticker: 'ETHUSDT' }, 'binance|ETHUSDT|60'],
       ['BINANCE:BTCUSDT', { provider: 'binance', ticker: 'BTCUSDT' }, 'binance|BTCUSDT|60'],
       [
-        'BINANCE.HOST:BTCUSDT',
-        { provider: 'binance.host', ticker: 'BTCUSDT' },
-        'binance.host|BTCUSDT|60',
+        'CCXT.COINBASE:BTC/USDT',
+        { provider: 'ccxt.coinbase', ticker: 'BTC/USDT' },
+        'ccxt.coinbase|BTC/USDT|60',
       ],
       // Vela 的 resolve **保留调用方拼写**（只有已知别名才归一化），所以这里不是 BTCUSDT。
       ['binance:btcusdt', { provider: 'binance', ticker: 'btcusdt' }, 'binance|btcusdt|60'],

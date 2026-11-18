@@ -20,7 +20,7 @@ describe('cryptoPairOf', () => {
     expect(cryptoPairOf('BTC/USDT')).toEqual({ symbol: 'BTCUSDT', base: 'BTC', quote: 'USDT' });
     expect(cryptoPairOf('BTC/USDT:USDT')).toEqual({ symbol: 'BTCUSDT', base: 'BTC', quote: 'USDT' });
     expect(cryptoPairOf('BINANCE:BTCUSDT')).toEqual({ symbol: 'BTCUSDT', base: 'BTC', quote: 'USDT' });
-    expect(cryptoPairOf('BINANCE.HOST:BTCUSDT')).toEqual({ symbol: 'BTCUSDT', base: 'BTC', quote: 'USDT' });
+    expect(cryptoPairOf('BINANCE:BTCUSDT')).toEqual({ symbol: 'BTCUSDT', base: 'BTC', quote: 'USDT' });
   });
 
   test('大小写不敏感,长报价后缀优先', () => {

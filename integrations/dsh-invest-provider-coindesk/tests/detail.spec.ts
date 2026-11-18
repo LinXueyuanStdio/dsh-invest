@@ -82,7 +82,7 @@ describe('provider 形状', () => {
 describe('accepts', () => {
   test('加密 venue 上的三种交易对写法都认', () => {
     const detail = provider();
-    for (const ticker of ['BTCUSDT', 'BTC/USDT', 'BTC/USDT:USDT', 'BINANCE:BTCUSDT', 'BINANCE.HOST:BTCUSDT']) {
+    for (const ticker of ['BTCUSDT', 'BTC/USDT', 'BTC/USDT:USDT', 'BINANCE:BTCUSDT', 'BINANCE:BTCUSDT']) {
       expect(detail.accepts({ venue: 'binance', ticker }), ticker).toBe(true);
     }
     expect(detail.accepts({ venue: 'gate', ticker: 'BTC/USDT' })).toBe(true);
