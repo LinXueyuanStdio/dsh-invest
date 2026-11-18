@@ -62,7 +62,9 @@ A 股侧的真实能力约等于「K 线 + 五档 + F10 + 个股新闻」，其�
 [宿主读路径](../../packages/dsh-invest/src/host/invest/datasets/)），
 **今天只有 home 的布局 dataset 在用**；`integrations/` 与 `apps/` 里
 `provideDataset` 的调用数**当时是 0**（`grep -rn "provideDataset" integrations/ apps/`）；
-2026-11-18 起东财注册了四个（§8 批次 1），其余仍空。
+2026-11-18 起东财注册了**三张**（`hot-stocks` / `hot-sectors` / `limit-up`，见 §8 批次 1），
+其余仍空；首页 seed 里的 `eastmoney:capital-flow` 还没有 provider（那张卡是
+`dataset-missing`）。
 
 而首页已经预先写好了 **10 张卡的期望目录**
 （[catalog.ts](../../packages/dsh-invest-home/src/shared/catalog.ts#L19-L104)）：
@@ -220,7 +222,7 @@ A 股侧的真实能力约等于「K 线 + 五档 + F10 + 个股新闻」，其�
 
 | 批次 | 内容 | 为什么排这里 |
 |---|---|---|
-| **1**（2026-11-18 **已完成**） | ① §7.1 修 920；② 东财 4 个 `dataset`（hot-stocks/hot-sectors/limit-up/capital-flow）；③ §7.4 接通 `adjust` 管道 | 全部零契约改动、零新包；datasets 直接决定「发现页」有没有数据 |
+| **1**（2026-11-18 **已完成**） | ① §7.1 修 920；② 东财 `dataset`（hot-stocks/hot-sectors/limit-up；`capital-flow` 仍缺）；③ §7.4 接通 `adjust` 管道 | 全部零契约改动、零新包；datasets 直接决定「发现页」有没有数据 |
 | **2**（进行中） | ✅ `provider-cninfo`（公告，新增 `announcements` section）；◻ 互动问答；◻ `provider-ths`（一致预期，同样要自己的 section 或走 `dataset`）；◻ §7.3 日历生成；◻ §7.5 东财湖 | 每项都能独立发布；先后按「对现有界面的增益」 |
 | **3** | `provider-sina-option` → 期货 → 利率/宏观；同时评估 D 档 | 第一个新品种需要 `option` 身份的验收；D 档要看第 3 步的真实需求 |
 
@@ -228,11 +230,11 @@ A 股侧的真实能力约等于「K 线 + 五档 + F10 + 个股新闻」，其�
 `{ items: [...] }`、`params` 只有 `limit`（`date` 只给涨停池）。**不编造**：
 上游空数组就是空数组，不用默认值填。
 
-> **落地记录**（2026-11-18）：`integrations/dsh-invest-provider-eastmoney/src/host/datasets.ts`
-> 四个 dataset + 共用串行闸（1.1s）；`limit-up` 的 `date` 缺省按北京时间取今天。
+> **落地记录**（2026-11-18，同日晚些时候被并行的重构改成当前形状）：
+> `src/shared/datasets.ts` 存 id/参数/载荷契约，`src/host/datasets.ts` 出数据，
+> 卡片元数据经 `ctx.investHomeCards` 注册。`limit-up` 的 `date` 缺省按北京时间取今天；
 > 东财 `data:null`（非交易日）折 `not-covered`、结构变化折 `upstream-error`、空池是空列表。
-> 用例：`tests/datasets.spec.ts`（14 条）。首页卡片容器仍归 `dsh-invest-home` 的客户端半，
-> 本批只交数据面 —— 卡片亮起来要等那个容器。
+> `capital-flow`（主力净流入榜）不在这一批里 —— 首页 seed 仍引用它，所以那张卡等一个 provider。
 
 ## 9 · 核实方法与边界（读本文前先读这一节）
 
