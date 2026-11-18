@@ -196,12 +196,17 @@ A 股侧的真实能力约等于「K 线 + 五档 + F10 + 个股新闻」，其�
 （[catalog.ts:112](../../integrations/dsh-invest-provider-tencent-finance/src/host/catalog.ts#L112) 只对 `GP-A` 去前缀），
 所以从搜索进不会错。这是**已记录的取舍**，不改语义；要改先改文档。
 
-### 7.3 休市日历是手写常量，只到 2026
+### 7.3 休市日历是手写常量，只到 2026（**已改成数据文件 + 生成脚本**）
 
 [`facets.ts:56`](../../integrations/dsh-invest-provider-tencent-finance/src/host/facets.ts#L56)
 的 `A_SHARE_HOLIDAYS` 硬编码到 2026-10。2027 年的安排通常要到当年 12 月才公布，
 所以**到期前必须有一次更新**，否则表现为「开市了但一条数据都没有」。深交所
-`monthList` 是 GET JSON，可以作为生成来源（`a-stock-data` §12.4）；属于批次 2。
+`monthList` 是 GET JSON，可以作为生成来源（`a-stock-data` §12.4）。
+
+**2026-11-18 落地**：常量搬到 `src/host/holidays.json`，`scripts/update-holidays.mjs <年份>`
+按官方月历生成（判据 `jybz`，只收工作日），`tests/holidays.spec.ts` 钉住形态与覆盖。
+**2027 尚未公布**（通常 12 月），所以那一年还没有数据 —— 官方一出就跑一次脚本，
+这是唯一还欠的动作。
 
 ### 7.4 复权:声明了却拿不到（**已修**）
 
@@ -228,7 +233,7 @@ A 股侧的真实能力约等于「K 线 + 五档 + F10 + 个股新闻」，其�
 | 批次 | 内容 | 为什么排这里 |
 |---|---|---|
 | **1**（2026-11-18 **已完成**） | ① §7.1 修 920；② 东财 `dataset`（hot-stocks/hot-sectors/limit-up；`capital-flow` 仍缺）；③ §7.4 接通 `adjust` 管道 | 全部零契约改动、零新包；datasets 直接决定「发现页」有没有数据 |
-| **2**（进行中） | ✅ `provider-cninfo`（公告 → `announcements`；互动问答 → `profile` 合并）；◻ `provider-ths`（一致预期 → `profile` 合并，与互动问答同一条路）；◻ §7.3 日历生成；◻ §7.5 东财湖 | 每项都能独立发布；先后按「对现有界面的增益」 |
+| **2**（进行中） | ✅ `provider-cninfo`（公告 → `announcements`；互动问答 → `profile` 合并）；✅ §7.3 日历生成脚本（2027 待官方公布后跑一次）；◻ `provider-ths`（一致预期 → `profile` 合并，与互动问答同一条路）；◻ §7.5 东财湖 | 每项都能独立发布；先后按「对现有界面的增益」 |
 | **3** | `provider-sina-option` → 期货 → 利率/宏观；同时评估 D 档 | 第一个新品种需要 `option` 身份的验收；D 档要看第 3 步的真实需求 |
 
 **批次 1 的 4 个 dataset 都遵循同一条**:一次 GET、串行限流 ≥1s、`read()` 返回
