@@ -51,11 +51,16 @@ A 股侧的真实能力约等于「K 线 + 五档 + F10 + 个股新闻」，其�
 | `dataset` | `(id, params) → JSON` + WS | **任何**横截面 / 按日期参数化的表 | 时间序列（不是不能装，是不该） |
 | `lake` | 逐标的回填 | 日线长期存档 | 全市场单日截面（一次一个标的） |
 
-> **2026-11-18 补一条硬约束**：`detail` 的 4 个 section 里，**一个 section 只有一个
-> provider 会赢**（`host/detail/service.ts` 按 priority 取第一个成功的）。所以「往
-> `profile` / `news` 加数据」在多源世界里不成立 —— 第二个源要么挤掉第一个，要么
-> 永远轮不到。要并存的独立品类必须**开自己的 section**（本轮就为公告开了
-> `announcements`）或走 `dataset`。这条推翻本文初稿里 A 档「往 profile 加段」的写法。
+> **2026-11-18 补一条硬约束**：`detail` 的 section 里，**除 `profile` 外**一个 section
+> 只有一个 provider 会赢（`host/detail/service.ts` 按 priority 取第一个成功的）。
+> `news` / `announcements` 是**流**（有时间序与游标）、`depth` 是**快照**，拼接都会
+> 让「下一页 / 当前盘口」失去意义，所以第二个源要么挤掉第一个，要么永远轮不到 ——
+> 要并存的品类必须**开自己的 section**（本轮为公告开了 `announcements`）或走 `dataset`。
+>
+> **`profile` 是例外**：它是文档形状（一串可独立渲染的段落），所以 2026-11-18 起改为
+> **合并**（段落拼接、同 id 后者丢弃、主来源取优先级最高者）。这条让「东财 F10 +
+> 巨潮互动问答 + 同花顺一致预期」能共存；本文初稿 A 档里「往 profile 加段」的写法
+> 对**文档类**数据因此重新成立。
 
 `dataset` 是 2026-11 新增的第七个面
 （[契约](../../packages/dsh-invest/src/shared/invest/dataset.ts)、
@@ -110,8 +115,8 @@ A 股侧的真实能力约等于「K 线 + 五档 + F10 + 个股新闻」，其�
 | 主力净流入榜 | `dataset` | 3/4 |
 | 财经日历（解禁/新股/事件） | `dataset` | 12/14 |
 | 大盘成交趋势、全球指数快照 | `dataset` | 1 |
-| 两融、大宗、解禁、增减持、回购、质押、调研、业绩预告 | ⚠️ **不能**「往上加一段」：同一 section 的多个 provider 是**回退链**（取第一个成功的），一个只有两融的源要么挤掉整份 F10、要么永远轮不到。要么进**新 section**，要么进 `dataset` | 3/4/14 |
-| 三表、估值历史、筹码分布、ETF 份额、ST、行业变迁、可转债条款 | 同上 | 4/6/15 |
+| 两融、大宗、解禁、增减持、回购、质押、调研、业绩预告 | ✅ 进 `profile`（**合并**语义：段落拼接，东财 F10 不会被挤掉） | 3/4/14 |
+| 三表、估值历史、筹码分布、ETF 份额、ST、行业变迁、可转债条款 | 同上（文档类都进 `profile`） | 4/6/15 |
 | 公告（`kind: 'announcement'`）、研报（`kind: 'research'`） | `detail.news` —— **`NewsItem.kind` 已经声明了这两个值，全仓库没有一处产生它** | 2/7 |
 | 期权合约清单 | `catalog` + `contract{strike,right,expiry}` | 9 |
 | 单合约期货 | `catalog` + `history`（`future` 家族 + 到期日） | 13 |
@@ -223,7 +228,7 @@ A 股侧的真实能力约等于「K 线 + 五档 + F10 + 个股新闻」，其�
 | 批次 | 内容 | 为什么排这里 |
 |---|---|---|
 | **1**（2026-11-18 **已完成**） | ① §7.1 修 920；② 东财 `dataset`（hot-stocks/hot-sectors/limit-up；`capital-flow` 仍缺）；③ §7.4 接通 `adjust` 管道 | 全部零契约改动、零新包；datasets 直接决定「发现页」有没有数据 |
-| **2**（进行中） | ✅ `provider-cninfo`（公告，新增 `announcements` section）；◻ 互动问答；◻ `provider-ths`（一致预期，同样要自己的 section 或走 `dataset`）；◻ §7.3 日历生成；◻ §7.5 东财湖 | 每项都能独立发布；先后按「对现有界面的增益」 |
+| **2**（进行中） | ✅ `provider-cninfo`（公告 → `announcements`；互动问答 → `profile` 合并）；◻ `provider-ths`（一致预期 → `profile` 合并，与互动问答同一条路）；◻ §7.3 日历生成；◻ §7.5 东财湖 | 每项都能独立发布；先后按「对现有界面的增益」 |
 | **3** | `provider-sina-option` → 期货 → 利率/宏观；同时评估 D 档 | 第一个新品种需要 `option` 身份的验收；D 档要看第 3 步的真实需求 |
 
 **批次 1 的 4 个 dataset 都遵循同一条**:一次 GET、串行限流 ≥1s、`read()` 返回
