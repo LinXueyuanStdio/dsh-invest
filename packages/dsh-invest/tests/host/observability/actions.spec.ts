@@ -83,6 +83,23 @@ describe('跟踪包装', () => {
     }]);
   });
 
+  it('把请求头里的 traceparent 带进事件字段;没有头时不出现该字段', async () => {
+    const { emit, events } = collector();
+    const handler = trackHttpActions(
+      async (_req, res) => { res.statusCode = 200; },
+      { prefix: '/dsh-invest', emit, now: () => 0 },
+    );
+    await handler({
+      method: 'POST',
+      url: '/dsh-invest/charts',
+      headers: { traceparent: `00-${'a'.repeat(32)}-${'b'.repeat(16)}-01` },
+    }, { statusCode: 0 });
+    expect(events[0]?.fields).toMatchObject({ traceparent: `00-${'a'.repeat(32)}-${'b'.repeat(16)}-01` });
+
+    await handler({ method: 'POST', url: '/dsh-invest/charts' }, { statusCode: 0 });
+    expect(events[1]?.fields).not.toHaveProperty('traceparent');
+  });
+
   it('不在白名单时照常执行、不发事件', async () => {
     const { emit, events } = collector();
     let ran = 0;
