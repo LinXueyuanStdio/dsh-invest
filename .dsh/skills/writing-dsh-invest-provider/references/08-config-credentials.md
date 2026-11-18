@@ -9,11 +9,11 @@
 
 | 路线 | 长什么样 | 用在哪 | 先例 |
 |---|---|---|---|
-| **DSH 插件配置**（`src/config.ts` + schemastery） | `export const Config = Schema.object({ apiKey: Schema.string().role('secret') })`，出现在宿主的插件管理页 | 部署方/单实例设置；用户自己装插件时填一次 | fmp / coingecko / viben |
-| **providerConfig**（`ctx.invest.provideProviderConfig`） | 一个后端对象，声明字段 + `read()`/`write()`，出现在投资设置页 | 一个包要出**多张**卡片（binance live/testnet、ccxt 每个所一张） | binance / ccxt / longbridge |
+| **DSH 插件配置**（`src/config.ts` + schemastery） | `export const Config = Schema.object({ apiKey: Schema.string().role('secret') })`，只出现在宿主插件的配置里 | 值必须在**注册期**就定下来（周期表、端点能力），或部署方级开关 | viben（以及 fmp 的 `intraday`） |
+| **providerConfig**（`ctx.invest.provideProviderConfig`） | 一个后端对象，声明字段 + `read()`/`write()`，出现在投资设置页与插件页的行页 | 要显示「已配置 / 掩码」、要按请求解析、要写进官方凭据域；一个包一张或多张卡片 | binance / ccxt / longbridge / fmp / coingecko |
 
-判断：**只有一张卡片、且是插件级开关** → 用 `Config`；**每个上游一张、要跟工作区/账户走** →
-用 `providerConfig`。
+判断：**值只影响注册期**（改完要重载插件才生效）→ 用 `Config`；**要在界面上看到状态、要即时生效**
+→ 用 `providerConfig`。两者可以并存：fmp 的 `apiKey` 走 providerConfig，`intraday` 留在 Config。
 
 ## 2 · providerConfig
 
@@ -41,12 +41,15 @@ ctx.effect(() => ctx.invest.provideProviderConfig({
 - 想要自定义面板而不是通用表单：浏览器半 `ctx.invest.providerConfigPanels.register({ id, component })`
   （`shared/provider-config.ts:96-108`）。它拿到的 props 与通用表单是**同一份视图**。
 
-⚠️ **两处坑**：
+⚠️ **三处坑**：
 
 1. `provideProviderConfig` 在「宿主没装配配置注册表」时**抛错**（其余 seam 成员是降级告警）。
    注册要 try/catch（`packages/dsh-invest/src/host/invest/runtime.ts:733-739`）。
 2. `ctx.invest.providerConfigs()` 返回的是**别人的实时后端**（带 `read`/`write`），
    不是脱敏投影。不要用它去读别人的密钥。
+3. **同一字段还有 Config 明文逃生口时，`write` 要拒绝并说明原因**，否则用户存下一把永远不生效的
+   Key。读也不要只读凭据域：`auth` 的三级来源里有启动环境，漏了它界面就会对「只导出了环境变量」
+   的部署谎报「未配置」。fmp / coingecko 的 `host/provider-config.ts` 是这套写法的先例。
 
 ## 3 · 密钥的三条路
 
