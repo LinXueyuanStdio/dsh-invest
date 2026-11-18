@@ -128,7 +128,8 @@ provider 侧还有第二道闸:白名单事件每分钟最多 **120** 条,超出
 链路上下文走 **W3C `traceparent`**:浏览器半只给发往 `/dsh-invest*` 的同源请求加头
 (`src/client/trace-context.ts`,不引 OTel、不碰宿主请求);provider 的 `requestSpan`
 从入站头取父上下文,出站 `fetch` 再把当前 span 的 `traceparent` 写回去。核心路由没有
-tracer,所以它的浏览器头暂时不参与组链(要补就是核心侧起一个窄 span,不属于「只 local」)。
+tracer,但 `user.action` 事件会带上入站 `traceparent`,provider 拿它当 span 的父上下文——
+所以核心的关键写操作也接在同一条链上。
 
 上报目的地按**地域/后端**建模(`arms-cn` / `overseas` / `otlp`),核心不读这些名字;
 海外待定就是「选了后端但没有端点」——只告警、不上报。加一个云是加一个 `endpoints` 条目,
