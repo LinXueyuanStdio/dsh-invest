@@ -1,11 +1,5 @@
 # Changelog
 
-## [Unreleased]
-
-### Changed
-
-- 发现 tab 由 `dsh-invest-home` 内建，viben 不再注册它（只保留关注 / 推荐 / 热榜）；默认 tab 仍提名 `discover`，指向 home 的内建发现页。
-
 ## [0.1.0] - 2026-11-16
 
 ### Added
