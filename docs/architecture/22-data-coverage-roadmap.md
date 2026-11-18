@@ -77,10 +77,11 @@ dataset 面。
 而首页已经预先写好了 **10 张卡的期望目录**
 （[catalog.ts](../../packages/dsh-invest-home/src/shared/catalog.ts#L19-L104)）：
 `viben:today`、`eastmoney:hot-stocks|hot-sectors|limit-up|capital-flow|ma|calendar|data-center`、
-`tencent:turnover|global`。其中 8 张已交付：东财 7 张（6 张带 dataset，
+`tencent:turnover|global`。其中 9 张已交付：东财 7 张（6 张带 dataset，
 `eastmoney:data-center` 是无 dataset 的静态入口卡，整卡与四个入口都切到行情页）+
-Viben 1 张（`viben:today`，社区动态流，卡片与详情都在 Viben 包里）；
-`tencent:turnover` / `tencent:global` 仍缺 dataset。
+Viben 1 张（`viben:today`，社区动态流，卡片与详情都在 Viben 包里）+
+腾讯 1 张（`tencent:turnover`，两市成交额逐日趋势，卡片与详情都在腾讯包里）；
+`tencent:global` 仍缺 dataset。
 
 > **这就是最短路径**：不加包、不改契约，把这些 dataset 的 `read()` 写出来。
 

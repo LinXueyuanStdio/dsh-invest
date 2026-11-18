@@ -2,14 +2,15 @@
 
 把**腾讯 A 股 / 指数公开行情**注册进核心 `dsh-invest` 的微内核。
 
-装上它，核心就多出四样东西：
+装上它，核心就多出五样东西：
 
 ```text
 图表:  TENCENT:600519       (或 TENCENT:sh600519)
 自选:  tencent:600519
 搜索:  A 股目录（约 5500 只，中文名 + 裸 6 位代码）
 行情湖: tencent / stock / trade / 1d
-侧栏:  tencent:index-quotes / tencent:turnover
+侧栏:  tencent:index-quotes
+首页:  发现页「成交趋势」卡（两市成交额趋势 + 详情）
 ```
 
 卸掉它，图表里就没有 `TENCENT`，自选里 `tencent:600519` 只会得到一条明确的
@@ -34,17 +35,37 @@
 | id | 载荷 | 取数 |
 |---|---|---|
 | `tencent:index-quotes` | `{ marketStatus, quotes: [{ id, ticker, price, previousClose, open, high, low, change, changePct, amount, marketTime }], unavailable }` | `qt.gtimg.cn` 一次取四个指数（上证/深成/创业板/科创综指）；5s |
-| `tencent:turnover` | `{ tradeDate, marketMinute, todayAmount, previousTradeDate, previousAmount, changePct, series: [{ date, amount }], unavailable }` | 当前累计来自快照，上一交易日同期来自 `day/query` 的分钟累计；10s |
+| `tencent:turnover` | `{ points: [{ date, amount }] }`（元；升序） | 近 N 个交易日两市成交额：沪 `sh000001` + 深 `sz399001` 的**日成交额**相加；60s |
 
 - `marketStatus` 是 `preopen | auction | trading | break | closed`，按上海墙钟与
   「行情日期是不是今天」判；节假日不在这里维护日历，直接折 `closed`。
-- 成交额**只在同一分钟**比较：`day/query` 的 5 天分钟序列里找两个市场共有的、
-  不晚于当前分钟的最近一格；找不到时 `previousAmount/changePct` 是 `null`，
-  `unavailable` 里写 `comparison`，不拿收盘额冒充同期。
-- `series` 是近 5 个交易日的当日总额（按日期升序），`limit` 夹到 1–5。
+- **成交趋势**走 `newfqkline/get` 的日线：`fqkline/get` 的行只有
+  `[date, open, close, high, low, volume]`，**没有成交额**；`newfqkline` 的行下标 8
+  是成交额，单位**万元**，host 乘 10^4 换成元。每次读固定两个请求（沪、深各一），
+  按交易日取交集再相加，升序返回最近 `limit` 个交易日。
+- `limit` 夹到 1–100、缺省 30（首页 seed 的 `{ limit: 30 }`）；内部多取 5 根再截断，
+  避免上游偶尔缺一根时少画一天。
+- 空 `day` 是 `{ points: [] }`（空态），缺 `day`/行里没有成交额/`code != 0` 折
+  `upstream-error`；HTTP 429 折 `rate-limited`。主备主机与日线 K 共用
+  `ifzq.gtimg.cn` / `web.ifzq.gtimg.cn`，429 不换主机。
+- 载荷另带 `tradeDate/todayAmount/previousAmount/changePct/series/unavailable` 等
+  **兼容字段**（由 `points` 派生，不额外请求）：已发布的行情页仍按旧形状读同一份
+  dataset。新消费方只读 `points`，不要再依赖这些字段。
 - 上游是 GBK；本包只读数值与 ASCII 时间，**载荷不带中文名**，标签由界面自己写。
 - 空/部分：一个指数坏行只进 `unavailable`；四个全坏才折 `upstream-error`。
-  成交额历史取不到时仍返回今日累计，另标 `unavailable: ['comparison','series']`。
+
+## 首页发现页「成交趋势」卡
+
+- host 半通过 `ctx.invest.provideDatasets` 注册 `tencent:turnover`，并通过
+  `ctx.investHomeCards.register` 注册同一 id 的卡片元数据（双语名/说明、跨度 2、
+  `target.kind = 'detail'`）；`investHomeCards` 晚到或缺席只少一张卡，不影响行情。
+- 浏览器半（`src/client/**`）只 `import type` 核心/首页，向
+  `dsh-invest-home.cards` / `dsh-invest-home.card-details` 注册组件。卡片 body：
+  最新成交额 + 日期 + 相对前一交易日的变化 + 30 根柱状走势；详情是放大图与逐日
+  列表（新在前）。五态（static/loading/ready/empty/error）各有可读文本，失败带重试。
+- 金额单位是元，卡片按语言缩写成亿/万或 B/M/K；图表是固定 `viewBox` 的 SVG，
+  不测布局、不依赖 ResizeObserver。
+- 样式全部在 `.dsh-invest-tencent-*` 命名空间下，主题令牌带 fallback。
 
 ## 安装
 
@@ -61,7 +82,9 @@ pnpm add dsh-invest-provider-tencent-finance
       name: dsh-invest-provider-tencent-finance
 ```
 
-本包只有 **host** 半：不带浏览器界面，不注册 tab，也不需要 React。
+本包是**双半**插件：host 半注册行情与卡片元数据；浏览器半只画首页发现页的
+「成交趋势」卡与详情。React / ReactDOM / `dsh-invest-home` 都是可选的 peer 依赖，
+由宿主提供；缺了它们只会少这一张卡，K 线/目录/湖照常。
 
 ## 契约
 

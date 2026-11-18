@@ -2,10 +2,21 @@
 
 ## Unreleased
 
-- 新增两个行情侧栏 dataset（`ctx.invest.provideDatasets`）：
+- **新增浏览器半：首页发现页「成交趋势」卡与详情。** host 半同时通过
+  `ctx.investHomeCards` 注册卡片元数据（跨度 2、`target: detail`）；卡片画近 30 个
+  交易日两市成交额的柱状走势 + 最新值/日期，详情是放大图与逐日列表。样式在
+  `.dsh-invest-tencent-*` 命名空间下，五态 + 重试 + 中英文案齐全。
+  新增 `dsh.client` / `exports["./client"]` / `lib/client.js` 与 React、ReactDOM、
+  `dsh-invest-home` 三个可选 peer；`scripts/verify.mjs` 同时核对两半产物。
+- **重做 `tencent:turnover` 载荷**：从「今日累计 / 上一交易日同一分钟 / 近 5 日」
+  改成近 N 个交易日的**逐日两市成交额** `{ points: [{ date, amount }] }`（元），
+  `limit` 1–100、缺省 30、60s。数据走 `newfqkline/get` 的日线（下标 8 是成交额，
+  单位万元），沪 `sh000001` + 深 `sz399001` 按日相加。旧字段
+  （`todayAmount`/`previousAmount`/`changePct`/`series`/`unavailable`…）保留为由
+  `points` 派生的兼容投影，行情页不需要改。空 `day` 是空载荷；缺成交额列、
+  缺 `day`、`code != 0` 折 `upstream-error`；429 折 `rate-limited`。
+- 新增行情侧栏 dataset（`ctx.invest.provideDatasets`）：
   - `tencent:index-quotes` → 4 个 A 股指数的最新快照 + `marketStatus`（5s）；
-  - `tencent:turnover` → 两市今日累计、上一交易日**同一分钟**的累计、近 5 日总额（10s）。
-  成交额历史取不到时保留今日累计并标 `unavailable`；不拿收盘额冒充同期。
 - **休市日改成数据文件 + 生成脚本**：`src/host/holidays.json`（年份 → 该年休市日）
   由 `scripts/update-holidays.mjs <年份>` 从深交所官方月历生成，`holidays.ts` 只做
   汇总。手写常量漏一天的失败是静默的（图开在没数据的交易日上）；现在新增年份是
