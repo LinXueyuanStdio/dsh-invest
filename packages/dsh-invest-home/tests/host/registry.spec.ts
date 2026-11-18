@@ -21,7 +21,7 @@ import {
   type LayoutDb,
   type LayoutDbSnapshot,
 } from '../../src/host/layout-db.ts';
-import { createHomeCardsService } from '../../src/host/registry.ts';
+import { createHomeCardsService, type HomeLayoutPatch } from '../../src/host/registry.ts';
 
 /** 两种语言同文的测试文案。 */
 function text(value: string): LocalizedText {
@@ -70,6 +70,7 @@ function fakeDb(options: {
   readonly revision?: number;
   readonly persisted?: boolean;
   readonly status?: 'ready' | 'unavailable';
+  readonly detail?: string;
   readonly defaults?: () => readonly LayoutRow[];
 } = {}): FakeDb {
   let state: LayoutDbSnapshot = {
@@ -77,6 +78,7 @@ function fakeDb(options: {
     persisted: options.persisted ?? false,
     status: options.status ?? 'ready',
     cards: [...(options.cards ?? [])],
+    ...(options.detail === undefined ? {} : { detail: options.detail }),
   };
   let writeCount = 0;
   const listeners = new Set<() => void>();
@@ -137,6 +139,7 @@ function makeService(options: {
   readonly revision?: number;
   readonly persisted?: boolean;
   readonly status?: 'ready' | 'unavailable';
+  readonly detail?: string;
   readonly datasets?: readonly DatasetInfo[];
   readonly warn?: (message: string) => void;
 } = {}): { service: ReturnType<typeof createHomeCardsService>; registry: HomeCardRegistry; fake: FakeDb } {
@@ -146,6 +149,7 @@ function makeService(options: {
     ...(options.revision === undefined ? {} : { revision: options.revision }),
     ...(options.persisted === undefined ? {} : { persisted: options.persisted }),
     ...(options.status === undefined ? {} : { status: options.status }),
+    ...(options.detail === undefined ? {} : { detail: options.detail }),
     defaults: () => registry.defaults(),
   });
   const service = createHomeCardsService({
@@ -208,10 +212,12 @@ describe('读路径', () => {
     expect(snapshot.catalog.map((one) => one.id)).toEqual(['a', 'b']);
   });
 
-  it('passes an unavailable db status through with the default rows', async () => {
-    const { service } = makeService({ status: 'unavailable' });
+  it('passes an unavailable db status and its reason through with the default rows', async () => {
+    const { service } = makeService({ status: 'unavailable', detail: 'file is not a database' });
     const snapshot = await service.readLayout();
     expect(snapshot.status).toBe('unavailable');
+    // 原因要上来:健康面(Spec §8.9)靠它说「坏在哪」,不能只剩一个 unavailable。
+    expect(snapshot.detail).toBe('file is not a database');
     expect(snapshot.cards.map((one) => one.id)).toEqual(['a', 'b']);
   });
 });
@@ -339,6 +345,64 @@ describe('写路径', () => {
     }
   });
 
+  it('a set with nothing to change returns the current snapshot without writing', async () => {
+    const { service, fake } = makeService({
+      cards: [
+        { id: 'a', enabled: true, span: 2 },
+        { id: 'b', enabled: true, span: 1 },
+      ],
+      revision: 4,
+      persisted: true,
+    });
+
+    const patches: readonly HomeLayoutPatch[] = [
+      {},
+      { baseRevision: 4 },
+      { cards: {} },
+      { cards: { a: {} } },
+      // 与当前值相同的补丁也是空写:显式写同一行不该产生新 revision。
+      { cards: { a: { enabled: true, span: 2 } } },
+    ];
+    for (const patch of patches) {
+      const snapshot = await service.setLayout(patch);
+      expect(snapshot.revision, JSON.stringify(patch)).toBe(4);
+      expect(snapshot.persisted).toBe(true);
+      expect(snapshot.status).toBe('ready');
+      expect(fake.writes(), JSON.stringify(patch)).toBe(0);
+      expect(fake.revision()).toBe(4);
+    }
+  });
+
+  it('a no-op set still honors baseRevision: a stale base is stale, never a silent success', async () => {
+    const { service, fake } = makeService({
+      cards: [
+        { id: 'a', enabled: true, span: 2 },
+        { id: 'b', enabled: true, span: 1 },
+      ],
+      revision: 4,
+      persisted: true,
+    });
+
+    await expect(service.setLayout({ baseRevision: 3, cards: {} }))
+      .rejects.toMatchObject({ code: 'stale-revision', revision: 4 });
+    expect(fake.writes()).toBe(0);
+    expect(fake.revision()).toBe(4);
+  });
+
+  it('an explicit order is a write even when it matches the current order', async () => {
+    const { service, fake } = makeService({
+      cards: [
+        { id: 'a', enabled: true, span: 2 },
+        { id: 'b', enabled: true, span: 1 },
+      ],
+      persisted: true,
+    });
+
+    const snapshot = await service.setLayout({ order: ['a', 'b'] });
+    expect(snapshot).toMatchObject({ revision: 1, persisted: true });
+    expect(fake.writes()).toBe(1);
+  });
+
   it('propagates stale-revision from the db instead of merging', async () => {
     const { service, fake } = makeService();
     await expect(service.setLayout({ baseRevision: 5, order: ['a', 'b'] }))
@@ -413,9 +477,9 @@ describe('订阅', () => {
     expect(healthy).toHaveBeenCalledTimes(1);
   });
 
-  it('exposes the probe features of the service', () => {
+  it('exposes the probe features of the service (Spec §6.2)', () => {
     const { service } = makeService();
-    expect(service.features).toEqual(expect.arrayContaining(['cards', 'layout']));
+    expect(service.features).toEqual(['cards', 'layout', 'actions', 'catalog']);
   });
 });
 

@@ -17,6 +17,8 @@
  *    `cards` 的键只认目录 id,给残留行打补丁是 `bad-args`。
  * 3. **冲突归 DB。** `baseRevision` 过期一律让 DB 的 `stale-revision` 原样上来,服务
  *    不重试、不合并不覆盖:那是「别的页面刚保存过」的唯一信号。
+ * 4. **空写不涨 revision。** 没给 `order` 且补丁一行都没改到(`{}`、`cards: {}`、只带
+ *    `baseRevision`)时返回当前快照;冲突检查照做,过期仍是 `stale-revision`。
  *
  * @module dsh-invest-home/host/registry
  */
@@ -24,7 +26,7 @@
 import type { DatasetInfo } from 'dsh-invest';
 import type { HomeCardRegistration, HomeCardView, LayoutRow } from '../shared/cards.ts';
 import type { HomeCardRegistry } from './catalog.ts';
-import type { LayoutDb, LayoutDbSnapshot } from './layout-db.ts';
+import { StaleLayoutRevisionError, type LayoutDb, type LayoutDbSnapshot } from './layout-db.ts';
 
 /** 一次布局读/写的结果:行是权威顺序,视图是 join 出来的渲染数据。 */
 export interface HomeLayoutSnapshot {
@@ -36,6 +38,8 @@ export interface HomeLayoutSnapshot {
   readonly cards: readonly LayoutRow[];
   /** 与 `cards` 顺序一致的视图;目录里没有的 id 跳过但占位。 */
   readonly catalog: readonly HomeCardView[];
+  /** 不可用的原因(只在 `status: 'unavailable'` 时出现;诊断用,不进界面文案)。 */
+  readonly detail?: string;
 }
 
 /** 一次布局修改。三项都可省略:没有 `order` 就保留当前顺序,没有 `cards` 就只改顺序。 */
@@ -86,12 +90,15 @@ export interface CreateHomeCardsServiceOptions {
 }
 
 /**
- * 服务的能力清单。
+ * 服务的能力清单(Spec §6.2)。
  *
- * `cards` = 目录投影与注册;`layout` = 读写/重置与一条控制 dataset。宿主据此决定要不要
- * 暴露布局动作与发现面,所以在旧版本上多一个可探测项就够了,不需要版本号。
+ * `cards` = 目录投影与注册;`layout` = 读写/重置;`actions` = `home.cards.*` 三条宿主动作;
+ * `catalog` = 期望目录 + joined 视图。宿主据此决定要不要暴露布局动作与发现面,所以在旧版本
+ * 上多一个可探测项就够了,不需要版本号。
+ *
+ * **只增不减**:消费方用 `includes()` 探测,删掉一项等于让旧界面静默降级。
  */
-const FEATURES: readonly string[] = Object.freeze(['cards', 'layout']);
+const FEATURES: readonly string[] = Object.freeze(['cards', 'layout', 'actions', 'catalog']);
 
 /** 请求参数不合法。路由/动作层按 `code` 折成 400 / `bad-args`。 */
 export class BadLayoutArgsError extends Error {
@@ -139,6 +146,15 @@ function withMissingCards(
     merged.push({ id: row.id, enabled: row.enabled, span: row.span });
   }
   return merged;
+}
+
+/** 两份行是否逐项相同(顺序、id、启停、跨度)。 */
+function sameRows(left: readonly LayoutRow[], right: readonly LayoutRow[]): boolean {
+  if (left.length !== right.length) return false;
+  return left.every((row, index) => {
+    const other = right[index];
+    return other !== undefined && row.id === other.id && row.enabled === other.enabled && row.span === other.span;
+  });
 }
 
 /**
@@ -271,6 +287,7 @@ export function createHomeCardsService(options: CreateHomeCardsServiceOptions): 
       status: base.status,
       cards: rows,
       catalog: registry.views(rows, datasets()),
+      ...(base.detail === undefined ? {} : { detail: base.detail }),
     };
   };
 
@@ -290,8 +307,23 @@ export function createHomeCardsService(options: CreateHomeCardsServiceOptions): 
       // 先把参数判死(非法写不碰库),再读当前行补齐目录行,最后交给 DB 做 CAS。
       assertBaseRevision(input.baseRevision);
       const defaults = registry.defaults();
-      const current = withMissingCards((await db.read()).cards, defaults);
+      const base = await db.read();
+      const current = withMissingCards(base.cards, defaults);
       const patch = applyPatch(current, defaults.map((row) => row.id), input);
+      /*
+       * 没有 `order`、补丁也没改到任何一行 = 空写。它不该涨 revision:那会让每个开着的
+       * 页面白重读一帧,也让并发的写者白拿一次 `stale-revision`。但**冲突检查仍要做**
+       * —— `baseRevision` 过期时「什么也没改」不能变成「静默成功」。
+       *
+       * 给了 `order` 就算一次显式排序命令(即使与当前顺序相同),照常写;这样「保存」
+       * 的语义不会被悄悄改成「可能什么都没发生」。
+       */
+      if (input.order === undefined && sameRows(current, patch)) {
+        if (input.baseRevision !== undefined && input.baseRevision !== base.revision) {
+          throw new StaleLayoutRevisionError(base.revision);
+        }
+        return snapshotOf(base);
+      }
       const written = await db.write({
         ...(input.baseRevision === undefined ? {} : { baseRevision: input.baseRevision }),
         cards: patch,

@@ -10,10 +10,16 @@
  *    存储不可用/未知写失败→503、超过 64 KiB→413。
  * 3. 响应一律 `application/json` + `no-store`,HEAD 不写 body —— 布局是活偏好,任何
  *    中间层缓存一份旧布局都会让「保存了没生效」变成玄学。
- * 4. `GET /layout` 只是诊断口(页面不调用),`GET /health` 报可用性。
+ * 4. `GET /layout` 只是诊断口(页面不调用);`GET /health` 按 Spec §8.9 报库路径、在不在、
+ *    revision、卡片数、控制 dataset,坏库是 200 + 原因而不是 503。
+ * 5. **前缀下必须答满**:载体不看返回值,谁都不写响应就是挂住连接 —— 未知路径回 404;
+ *    `false` 只留给前缀之外的路径(相对未知路径由 `src/index.ts` 的包装器兜底)。
  */
 
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { HomeCardView, LayoutRow } from '../../src/shared/cards.ts';
 import { StaleLayoutRevisionError } from '../../src/host/layout-db.ts';
 import {
@@ -22,7 +28,34 @@ import {
   type HomeLayoutSnapshot,
   type InvestHomeCardsService,
 } from '../../src/host/registry.ts';
-import { handleHomeRoute } from '../../src/host/routes.ts';
+import { handleHomeRoute, type HomeRouteDeps } from '../../src/host/routes.ts';
+
+/** 每个用例一个临时目录:健康面会真的 `existsSync` 布局库路径。 */
+let dir = '';
+/** 默认的库路径(用例想造「存在」时自己写这个文件)。 */
+function dbFile(): string {
+  return join(dir, 'home.sqlite');
+}
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'dsh-home-routes-'));
+});
+
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+/** 路由依赖:库路径 + 控制 dataset 状态,按用例覆盖。 */
+function depsOf(
+  fake: FakeService,
+  overrides: Partial<Pick<HomeRouteDeps, 'dbFile' | 'controlDataset'>> = {},
+): HomeRouteDeps {
+  return {
+    service: fake.service,
+    dbFile: overrides.dbFile ?? dbFile(),
+    controlDataset: overrides.controlDataset ?? true,
+  };
+}
 
 /** 两种语言同文的测试文案。 */
 function text(value: string): { zh: string; en: string } {
@@ -52,6 +85,8 @@ interface FakeService {
   readonly setCalls: HomeLayoutPatch[];
   readonly resetCalls: Array<number | undefined>;
   readonly errors: { read?: unknown; set?: unknown; reset?: unknown };
+  /** 让快照变成 `unavailable`(带原因),模拟坏库。 */
+  readonly mode: { unavailable?: string };
   /** 把下一份快照的 revision 换掉(模拟别的页面刚写过)。 */
   revision: number;
 }
@@ -63,17 +98,20 @@ function fakeService(): FakeService {
   const setCalls: HomeLayoutPatch[] = [];
   const resetCalls: Array<number | undefined> = [];
   const errors: FakeService['errors'] = {};
+  const mode: FakeService['mode'] = {};
 
   const snapshot = (): HomeLayoutSnapshot => ({
     revision,
     persisted,
-    status: 'ready',
+    status: mode.unavailable === undefined ? 'ready' : 'unavailable',
     cards: [...rows],
     catalog: rows.map((one, position) => view(one.id, position)),
+    ...(mode.unavailable === undefined ? {} : { detail: mode.unavailable }),
   });
 
   const fake: FakeService = {
     errors,
+    mode,
     setCalls,
     resetCalls,
     revision: 3,
@@ -192,7 +230,7 @@ function response(): FakeResponse {
 /** 发一条请求并解析 JSON 响应。 */
 async function call(
   req: FakeRequest,
-  deps: { service: InvestHomeCardsService },
+  deps: HomeRouteDeps,
 ): Promise<{ readonly status: number; readonly json: Record<string, unknown>; readonly res: FakeResponse }> {
   const res = response();
   const handled = await handleHomeRoute(req as never, res as never, deps);
@@ -207,7 +245,7 @@ describe('本机门', () => {
       for (const method of ['GET', 'PUT']) {
         const { status, json } = await call(
           request({ method, url: path, remoteAddress: '10.0.0.1' }),
-          { service: fake.service },
+          depsOf(fake),
         );
         expect(status).toBe(403);
         expect(json).toMatchObject({ ok: false, code: 'forbidden' });
@@ -217,41 +255,56 @@ describe('本机门', () => {
   });
 
   it('读不到 remoteAddress 时同样拒绝(不降级放行)', async () => {
-    const { status } = await call(request({ url: '/health', remoteAddress: null }), { service: fakeService().service });
+    const { status } = await call(request({ url: '/health', remoteAddress: null }), depsOf(fakeService()));
     expect(status).toBe(403);
   });
 
   it('本机四种写法都放行(IPv4 / IPv6 / 映射形式)', async () => {
     for (const address of ['127.0.0.1', '::1', '::ffff:127.0.0.1', '::ffff:7f00:1']) {
-      const { status } = await call(request({ url: '/health', remoteAddress: address }), { service: fakeService().service });
+      const { status } = await call(request({ url: '/health', remoteAddress: address }), depsOf(fakeService()));
       expect(status).toBe(200);
     }
   });
 });
 
 describe('GET /health', () => {
-  it('报插件名、能力与当前布局状态', async () => {
-    const fake = fakeService();
-    const { status, json, res } = await call(request({ url: '/health' }), { service: fake.service });
+  it('报 Spec §8.9 的四项:库路径、在不在、revision、卡片数、控制 dataset', async () => {
+    const path = dbFile();
+    const { status, json, res } = await call(request({ url: '/health' }), depsOf(fakeService(), { dbFile: path }));
     expect(status).toBe(200);
-    expect(json).toMatchObject({
+    expect(json).toEqual({
       ok: true,
-      data: {
-        name: 'dsh-invest-home',
-        features: ['cards', 'layout'],
-        revision: 3,
-        status: 'ready',
-        persisted: true,
-      },
+      data: { db: path, exists: false, revision: 3, cards: 2, controlDataset: true },
     });
     expect(res.headers['content-type']).toContain('application/json');
     expect(res.headers['cache-control']).toBe('no-store');
   });
 
-  it('读不出来时回 503 storage-unavailable,不假装健康', async () => {
+  it('库文件存在时 exists 为 true;控制 dataset 没注册时如实报 false', async () => {
+    const path = dbFile();
+    writeFileSync(path, 'x');
+    const { json } = await call(
+      request({ url: '/health' }),
+      depsOf(fakeService(), { dbFile: path, controlDataset: false }),
+    );
+    expect(json['data']).toMatchObject({ db: path, exists: true, controlDataset: false });
+  });
+
+  it('坏库是 200 + unavailable(原因),不是 503', async () => {
+    const fake = fakeService();
+    fake.mode.unavailable = 'file is not a database';
+    const { status, json } = await call(request({ url: '/health' }), depsOf(fake));
+    expect(status).toBe(200);
+    expect(json).toMatchObject({
+      ok: true,
+      data: { revision: 3, cards: 2, unavailable: 'file is not a database' },
+    });
+  });
+
+  it('读都读不了(库已释放)时回 503 storage-unavailable', async () => {
     const fake = fakeService();
     fake.errors.read = new Error('home layout: DB 已释放');
-    const { status, json } = await call(request({ url: '/health' }), { service: fake.service });
+    const { status, json } = await call(request({ url: '/health' }), depsOf(fake));
     expect(status).toBe(503);
     expect(json).toMatchObject({ ok: false, code: 'storage-unavailable' });
   });
@@ -260,7 +313,7 @@ describe('GET /health', () => {
 describe('GET /layout(诊断)', () => {
   it('回整份快照:布局行与 joined 目录都在', async () => {
     const fake = fakeService();
-    const { status, json } = await call(request({ url: '/layout' }), { service: fake.service });
+    const { status, json } = await call(request({ url: '/layout' }), depsOf(fake));
     expect(status).toBe(200);
     const data = json['data'] as Record<string, unknown>;
     expect(data).toMatchObject({ revision: 3, persisted: true, status: 'ready' });
@@ -270,9 +323,11 @@ describe('GET /layout(诊断)', () => {
 
   it('HEAD 只回头,不写 body', async () => {
     const res = response();
-    const handled = await handleHomeRoute(request({ method: 'HEAD', url: '/layout' }) as never, res as never, {
-      service: fakeService().service,
-    });
+    const handled = await handleHomeRoute(
+      request({ method: 'HEAD', url: '/layout' }) as never,
+      res as never,
+      depsOf(fakeService()),
+    );
     expect(handled).toBe(true);
     expect(res.statusCode).toBe(200);
     expect(res.body).toBe('');
@@ -283,7 +338,7 @@ describe('GET /layout(诊断)', () => {
     const fake = fakeService();
     const { status } = await call(
       request({ url: '/dsh-invest-home/layout?pretty=1' }),
-      { service: fake.service },
+      depsOf(fake),
     );
     expect(status).toBe(200);
   });
@@ -295,7 +350,7 @@ describe('PUT /layout', () => {
     const body = JSON.stringify({ baseRevision: 3, order: ['b', 'a'], cards: { a: { enabled: false, span: 2 } } });
     const { status, json } = await call(
       request({ method: 'PUT', url: '/layout', body }),
-      { service: fake.service },
+      depsOf(fake),
     );
     expect(status).toBe(200);
     expect(json).toMatchObject({ ok: true, data: { revision: 4, persisted: true } });
@@ -306,7 +361,7 @@ describe('PUT /layout', () => {
     const fake = fakeService();
     const { status, json } = await call(
       request({ method: 'PUT', url: '/layout', body: JSON.stringify({ baseRevision: 0, order: ['a', 'b'] }) }),
-      { service: fake.service },
+      depsOf(fake),
     );
     expect(status).toBe(409);
     expect(json).toMatchObject({ ok: false, code: 'stale-revision', revision: 3 });
@@ -328,7 +383,7 @@ describe('PUT /layout', () => {
     for (const body of bodies) {
       const { status, json } = await call(
         request({ method: 'PUT', url: '/layout', body }),
-        { service: fake.service },
+        depsOf(fake),
       );
       expect(status, body).toBe(400);
       expect(json).toMatchObject({ ok: false, code: 'bad-args' });
@@ -338,7 +393,7 @@ describe('PUT /layout', () => {
 
   it('请求体读不出来(连接没给流)回 400,不把「没收到」当「空补丁」', async () => {
     const fake = fakeService();
-    const { status } = await call(request({ method: 'PUT', url: '/layout' }), { service: fake.service });
+    const { status } = await call(request({ method: 'PUT', url: '/layout' }), depsOf(fake));
     expect(status).toBe(400);
     expect(fake.setCalls).toHaveLength(0);
   });
@@ -347,7 +402,7 @@ describe('PUT /layout', () => {
     const fake = fakeService();
     const { status, json } = await call(
       request({ method: 'PUT', url: '/layout', chunks: ['x'.repeat(64 * 1024 + 1)] }),
-      { service: fake.service },
+      depsOf(fake),
     );
     expect(status).toBe(413);
     expect(json).toMatchObject({ ok: false, code: 'payload-too-large' });
@@ -359,7 +414,7 @@ describe('PUT /layout', () => {
     fake.errors.set = new BadLayoutArgsError('order 不是当前目录的完整排列');
     const { status, json } = await call(
       request({ method: 'PUT', url: '/layout', body: JSON.stringify({ order: ['a'] }) }),
-      { service: fake.service },
+      depsOf(fake),
     );
     expect(status).toBe(400);
     expect(json).toMatchObject({ ok: false, code: 'bad-args' });
@@ -370,7 +425,7 @@ describe('PUT /layout', () => {
     fake.errors.set = new Error('SQLITE_FULL: database or disk is full');
     const { status, json } = await call(
       request({ method: 'PUT', url: '/layout', body: JSON.stringify({ order: ['a', 'b'] }) }),
-      { service: fake.service },
+      depsOf(fake),
     );
     expect(status).toBe(503);
     expect(json).toMatchObject({ ok: false, code: 'storage-unavailable' });
@@ -381,7 +436,7 @@ describe('POST reset', () => {
   it('两条路径都认:/reset 与 /layout/reset(Spec A.1 与计划的写法)', async () => {
     for (const url of ['/reset', '/layout/reset']) {
       const fake = fakeService();
-      const { status, json } = await call(request({ method: 'POST', url }), { service: fake.service });
+      const { status, json } = await call(request({ method: 'POST', url }), depsOf(fake));
       expect(status, url).toBe(200);
       expect(json).toMatchObject({ ok: true, data: { revision: 4, persisted: true } });
       expect(fake.resetCalls).toEqual([undefined]);
@@ -392,7 +447,7 @@ describe('POST reset', () => {
     const fake = fakeService();
     const { status } = await call(
       request({ method: 'POST', url: '/layout/reset', body: JSON.stringify({ baseRevision: 3 }) }),
-      { service: fake.service },
+      depsOf(fake),
     );
     expect(status).toBe(200);
     expect(fake.resetCalls).toEqual([3]);
@@ -400,7 +455,7 @@ describe('POST reset', () => {
     const stale = fakeService();
     const denied = await call(
       request({ method: 'POST', url: '/layout/reset', body: JSON.stringify({ baseRevision: 1 }) }),
-      { service: stale.service },
+      depsOf(stale),
     );
     expect(denied.status).toBe(409);
     expect(denied.json).toMatchObject({ ok: false, code: 'stale-revision', revision: 3 });
@@ -410,7 +465,7 @@ describe('POST reset', () => {
     const fake = fakeService();
     const { status } = await call(
       request({ method: 'POST', url: '/reset', body: JSON.stringify({ baseRevision: '3' }) }),
-      { service: fake.service },
+      depsOf(fake),
     );
     expect(status).toBe(400);
     expect(fake.resetCalls).toHaveLength(0);
@@ -419,27 +474,67 @@ describe('POST reset', () => {
   it('重置失败(打不开库)回 503', async () => {
     const fake = fakeService();
     fake.errors.reset = new Error('SQLITE_CANTOPEN');
-    const { status, json } = await call(request({ method: 'POST', url: '/reset' }), { service: fake.service });
+    const { status, json } = await call(request({ method: 'POST', url: '/reset' }), depsOf(fake));
     expect(status).toBe(503);
     expect(json).toMatchObject({ ok: false, code: 'storage-unavailable' });
   });
 });
 
-describe('方法与非本插件的路径', () => {
+describe('方法', () => {
   it('已知路径上的错方法回 405', async () => {
     for (const [method, url] of [['DELETE', '/layout'], ['GET', '/reset'], ['POST', '/health']] as const) {
-      const { status, json } = await call(request({ method, url }), { service: fakeService().service });
+      const { status, json } = await call(request({ method, url }), depsOf(fakeService()));
       expect(status, `${method} ${url}`).toBe(405);
       expect(json).toMatchObject({ ok: false, code: 'method-not-allowed' });
     }
   });
+});
 
-  it('别的路径一律不认领:返回 false 且不写响应', async () => {
+describe('前缀边界:必须答满', () => {
+  it('前缀下不认识的路径(含空前缀、尾斜杠、query)回 404 JSON', async () => {
+    for (const url of [
+      '/dsh-invest-home',
+      '/dsh-invest-home/',
+      '/dsh-invest-home/layout/',
+      '/dsh-invest-home/foo?x=1',
+    ]) {
+      const { status, json, res } = await call(request({ url }), depsOf(fakeService()));
+      expect(status, url).toBe(404);
+      expect(json, url).toMatchObject({ ok: false, code: 'not-found' });
+      expect(res.headers['cache-control'], url).toBe('no-store');
+      expect(res.headers['content-type'], url).toContain('application/json');
+    }
+  });
+
+  it('非本机访问前缀下的未知路径仍是 403:路径在不在也不告诉外人', async () => {
+    const { status } = await call(
+      request({ url: '/dsh-invest-home/foo', remoteAddress: '10.0.0.1' }),
+      depsOf(fakeService()),
+    );
+    expect(status).toBe(403);
+  });
+
+  it('HEAD 未知路径只回头,不写 body', async () => {
+    const res = response();
+    const handled = await handleHomeRoute(
+      request({ method: 'HEAD', url: '/dsh-invest-home/nope' }) as never,
+      res as never,
+      depsOf(fakeService()),
+    );
+    expect(handled).toBe(true);
+    expect(res.statusCode).toBe(404);
+    expect(res.body).toBe('');
+    expect(res.headers['cache-control']).toBe('no-store');
+  });
+
+  it('前缀之外的路径不认领:返回 false 且不写响应(交给宿主)', async () => {
     for (const url of ['/', '/cards', '/layout/extra', '/dsh-invest-home-other/health']) {
       const res = response();
-      const handled = await handleHomeRoute(request({ url }) as never, res as never, {
-        service: fakeService().service,
-      });
+      const handled = await handleHomeRoute(
+        request({ url }) as never,
+        res as never,
+        depsOf(fakeService()),
+      );
       expect(handled, url).toBe(false);
       expect(res.ended, url).toBe(0);
       expect(res.statusCode, url).toBe(0);

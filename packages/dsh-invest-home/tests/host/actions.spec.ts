@@ -247,6 +247,16 @@ describe('home.cards.set', () => {
     expect('baseRevision' in fake.setCalls[0]!).toBe(false);
   });
 
+  it('空补丁也照原样交给服务:去重与「不涨 revision」归服务层', async () => {
+    const empty = setup();
+    await empty.actions.get('home.cards.set')!.run({});
+    expect(empty.fake.setCalls).toEqual([{}]);
+
+    const withBase = setup();
+    await withBase.actions.get('home.cards.set')!.run({ baseRevision: 0, cards: {} });
+    expect(withBase.fake.setCalls).toEqual([{ baseRevision: 0, cards: {} }]);
+  });
+
   it('非法参数在碰服务之前被拒:bad-args', async () => {
     const { actions, fake } = setup();
     const set = actions.get('home.cards.set')!;
