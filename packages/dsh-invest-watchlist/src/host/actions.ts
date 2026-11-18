@@ -132,11 +132,11 @@ function stringsOf(value: unknown): string[] | undefined {
   return value as string[];
 }
 
-/** 取 `instrumentId` 的 venue 段(小写,去掉 `.host`);没有冒号时返回空串。 */
+/** 取 `instrumentId` 的 venue 段(小写);没有冒号时返回空串。 */
 function venueOfInstrument(instrumentId: string): string {
   const colon = instrumentId.indexOf(':');
   if (colon <= 0) return '';
-  return instrumentId.slice(0, colon).trim().toLowerCase().replace(/\.host$/, '');
+  return instrumentId.slice(0, colon).trim().toLowerCase();
 }
 
 /**
