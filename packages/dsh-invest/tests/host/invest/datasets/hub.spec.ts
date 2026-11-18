@@ -1,0 +1,273 @@
+/**
+ * dataset hub：一个 key 一条上游、N 个 sink。
+ *
+ * 每条用例钉一条真实故障：首帧被地板推迟（卡片白屏 5 秒）、同一张卡片被画两次却
+ * 各拉一次上游、带 `subscribe` 的源被当成轮询源、control 数据被压到 5s 一次、
+ * 一个挂死的上游挡住别的卡片、用户点刷新却没有新数据、provider 撤销后旧 topic
+ * 还在扇出、topic 上限被无限打开。
+ */
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { createDatasetHub, type DatasetHubOptions } from '../../../../src/host/invest/datasets/hub.ts';
+import type { DatasetReader, DatasetReadOptions, DatasetReadResult } from '../../../../src/host/invest/datasets/read.ts';
+import type { DatasetEvent, DatasetProvider } from '../../../../src/shared/invest/dataset.ts';
+import type { StreamState } from '../../../../src/shared/invest/stream.ts';
+
+/** 与生产装配同一条注入契约：定时器由调用方给，测试才能把宽限与地板钉死。 */
+const schedule = (fn: () => void, ms: number): (() => void) => {
+  const timer = setTimeout(fn, ms);
+  return () => clearTimeout(timer);
+};
+
+type ReadMock = Mock<(provider: DatasetProvider, params: unknown, options?: DatasetReadOptions) => Promise<DatasetReadResult>>;
+
+/** 假 reader：`read` 每次给一份新载荷，`invalidate` 只记调用（刷新用例要断言它）。 */
+function makeReader(): { reader: DatasetReader; read: ReadMock; invalidate: Mock<(id: string) => void> } {
+  let tick = 0;
+  const read = vi.fn<(provider: DatasetProvider, params: unknown, options?: DatasetReadOptions) => Promise<DatasetReadResult>>(
+    async () => ({ ok: true, data: { tick: (tick += 1) }, asOf: Date.now() }),
+  );
+  const invalidate = vi.fn<(id: string) => void>();
+  return {
+    read,
+    invalidate,
+    reader: {
+      read,
+      invalidate,
+      stats: () => ({ entries: 0, bytes: 0, inFlight: 0, failures: 0 }),
+      dispose: () => {},
+    },
+  };
+}
+
+/** 一个普通数据 provider；`control`/`subscribe`/下限都按用例补。 */
+function provider(overrides: Partial<DatasetProvider> = {}): DatasetProvider {
+  return {
+    id: 'x:y',
+    title: { zh: 'x', en: 'x' },
+    read: async () => ({}),
+    ...overrides,
+  };
+}
+
+function makeHub(
+  providerOf: DatasetHubOptions['providerOf'] | DatasetProvider,
+  reader: DatasetReader,
+  extra: Partial<DatasetHubOptions> = {},
+) {
+  const lookup = typeof providerOf === 'function' ? providerOf : () => providerOf;
+  return createDatasetHub({ providerOf: lookup, reader, schedule, ...extra });
+}
+
+/** 记录帧的 sink；`push` 返回 true 表示接住了（latest 的账本语义）。 */
+function collector() {
+  const frames: DatasetEvent[] = [];
+  return { frames, sink: { push: (frame: DatasetEvent) => { frames.push(frame); return true; } } };
+}
+
+afterEach(() => {
+  // 装过假钟的用例必须还原，否则后面的用例继承一个不走时的钟。
+  vi.useRealTimers();
+});
+
+describe('DatasetHub', () => {
+  it('首帧立即给出，之后遵守 5s 地板', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const { reader, read } = makeReader();
+    const hub = makeHub(provider(), reader);
+    const { frames, sink } = collector();
+
+    await hub.subscribe('x:y', {}, undefined, sink);
+    expect(frames).toHaveLength(1);
+    expect(frames[0]?.data).toEqual({ tick: 1 });
+
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(frames).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(frames).toHaveLength(2);
+    expect(frames[1]?.data).toEqual({ tick: 2 });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(hub.stats().upstreams).toBe(1);
+    hub.dispose();
+  });
+
+  it('同 key 共享一条上游；最后一个 sink 走后等 5s 宽限再停', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000);
+    const { reader, read } = makeReader();
+    const hub = makeHub(provider(), reader);
+    const first = collector();
+    const second = collector();
+
+    const a = await hub.subscribe('x:y', { limit: 20 }, undefined, first.sink);
+    const b = await hub.subscribe('x:y', { limit: 20 }, undefined, second.sink);
+    expect(b.key).toBe(a.key);
+    expect(read).toHaveBeenCalledTimes(1);
+    // 迟到者靠 topic 的 last 立刻拿到当前帧，不用等下一拍。
+    expect(second.frames).toHaveLength(1);
+    expect(hub.stats()).toMatchObject({ topics: 1, sinks: 2, upstreams: 1 });
+
+    a.stop();
+    b.stop();
+    expect(hub.stats().sinks).toBe(0);
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(hub.stats().upstreams).toBe(1); // 宽限期内上游还活着
+    await vi.advanceTimersByTimeAsync(1);
+    expect(hub.stats().upstreams).toBe(0);
+    expect(hub.stats().topics).toBe(0);
+    hub.dispose();
+  });
+
+  it('一个 key 的读取挂死时另一个 key 照常出首帧', async () => {
+    const slow = provider({ id: 'x:slow' });
+    const fast = provider({ id: 'x:fast' });
+    const readers: DatasetReader = {
+      read: ((one: DatasetProvider) => (one.id === 'x:slow' ? new Promise<never>(() => {}) : Promise.resolve({ ok: true, data: { id: one.id }, asOf: 1 }))) as DatasetReader['read'],
+      invalidate: () => {},
+      stats: () => ({ entries: 0, bytes: 0, inFlight: 0, failures: 0 }),
+      dispose: () => {},
+    };
+    const hub = makeHub((id) => (id === 'x:slow' ? slow : fast), readers);
+    const fastFrames = collector();
+
+    const slowSub = await hub.subscribe('x:slow', {}, undefined, { push: () => true });
+    await hub.subscribe('x:fast', {}, undefined, fastFrames.sink);
+    expect(fastFrames.frames).toHaveLength(1);
+    expect(fastFrames.frames[0]?.data).toEqual({ id: 'x:fast' });
+
+    slowSub.stop();
+    hub.dispose();
+  });
+
+  it('control 数据订阅即出快照，且不受地板限制', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const emit: Array<(data: unknown) => void> = [];
+    const control = provider({
+      id: 'home:layout',
+      control: true,
+      minIntervalMs: 0,
+      cacheTtlMs: 0,
+      read: async () => ({ revision: 0 }),
+      subscribe: (_ctx, next) => {
+        emit.push(next);
+        next({ revision: 1 });
+        return { stop: () => {} };
+      },
+    });
+    const { reader, read } = makeReader();
+    const hub = makeHub(control, reader);
+    const { frames, sink } = collector();
+
+    await hub.subscribe('home:layout', {}, undefined, sink);
+    expect(frames).toHaveLength(1);
+    expect(frames[0]?.data).toEqual({ revision: 1 });
+
+    emit[0]!({ revision: 2 });
+    emit[0]!({ revision: 3 });
+    expect(frames).toHaveLength(3);
+
+    // control 不轮询、不读缓存：reader 一次都不该被叫到。
+    expect(read).not.toHaveBeenCalled();
+    expect(hub.stats().upstreams).toBe(1);
+    hub.dispose();
+  });
+
+  it('带 subscribe 的数据源走推送，并按它自己的下限合并尾帧', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const emit: Array<(data: unknown) => void> = [];
+    const stop = vi.fn();
+    let seen: number | undefined;
+    const pushed = provider({
+      id: 'x:push',
+      minIntervalMs: 12_000,
+      subscribe: (ctx, next) => {
+        seen = ctx.minIntervalMs;
+        emit.push(next);
+        next({ n: 1 });
+        return { stop };
+      },
+    });
+    const { reader, read } = makeReader();
+    const hub = makeHub(pushed, reader);
+    const { frames, sink } = collector();
+
+    const sub = await hub.subscribe('x:push', {}, undefined, sink);
+    expect(frames).toHaveLength(1);
+    expect(seen).toBe(12_000); // 下限已按 provider 的声明取过
+    expect(read).not.toHaveBeenCalled(); // 有 subscribe 就不该再轮询
+
+    emit[0]!({ n: 2 }); // 还在 12s 地板里：只留最新一份，到点再发
+    emit[0]!({ n: 3 });
+    expect(frames).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(11_999);
+    expect(frames).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(frames).toHaveLength(2);
+    expect(frames[1]?.data).toEqual({ n: 3 });
+
+    sub.stop();
+    expect(stop).not.toHaveBeenCalled(); // 宽限期内不关上游
+    hub.dispose();
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('refresh 丢掉缓存再读一次并立刻推帧，1s 内重复的刷新不再打上游', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const { reader, read, invalidate } = makeReader();
+    const hub = makeHub(provider(), reader);
+    const { frames, sink } = collector();
+
+    const sub = await hub.subscribe('x:y', {}, undefined, sink);
+    expect(frames).toHaveLength(1);
+
+    hub.refresh(sub.key);
+    hub.refresh(sub.key); // 去抖窗口内的第二次是用户手滑，不该多打一次上游
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(invalidate).toHaveBeenCalledWith('x:y');
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(frames.length).toBeGreaterThan(1);
+
+    sub.stop();
+    hub.dispose();
+  });
+
+  it('drop 停掉该 dataset 的 topic 并给 sink 发 down', async () => {
+    const states: StreamState[] = [];
+    const { reader } = makeReader();
+    const hub = makeHub(provider(), reader);
+
+    const sub = await hub.subscribe('x:y', {}, undefined, { push: () => true, status: (state) => states.push(state) });
+    expect(hub.stats()).toMatchObject({ topics: 1, sinks: 1 });
+
+    hub.drop('x:y');
+    expect(states).toContain('down');
+    expect(hub.stats()).toMatchObject({ topics: 0, sinks: 0, upstreams: 0 });
+
+    sub.stop(); // drop 之后句柄再 stop 一次必须是无害的
+    hub.dispose();
+  });
+
+  it('topic 到达上限时拒绝新 key，但同 key 的老订阅照常复用', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const { reader } = makeReader();
+    const providers = new Map<string, DatasetProvider>([
+      ['x:a', provider({ id: 'x:a' })],
+      ['x:b', provider({ id: 'x:b' })],
+    ]);
+    const hub = makeHub((id) => providers.get(id), reader, { maxTopics: 1 });
+
+    const first = await hub.subscribe('x:a', {}, undefined, { push: () => true });
+    const again = await hub.subscribe('x:a', {}, undefined, { push: () => true });
+    expect(again.key).toBe(first.key);
+    await expect(hub.subscribe('x:b', {}, undefined, { push: () => true })).rejects.toMatchObject({
+      code: 'rate-limited',
+    });
+
+    hub.dispose();
+  });
+});
