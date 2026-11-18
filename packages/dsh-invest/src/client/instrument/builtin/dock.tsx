@@ -13,6 +13,7 @@ import { createPortal } from 'react-dom';
 import { parseDetailSymbol } from '../../detail-model.ts';
 import type { DetailSection } from '../../../shared/detail.ts';
 import type { InstrumentDetailTemplateProps } from '../types.ts';
+import { reportDetailTab } from '../telemetry.ts';
 
 /**
  * dock 模板。
@@ -33,14 +34,20 @@ export function DockLayout(props: InstrumentDetailTemplateProps): ReactNode {
       if (event.key === 'Home' || event.key === 'End') {
         event.preventDefault();
         const next = event.key === 'Home' ? state.tabs[0] : state.tabs.at(-1);
-        if (next !== undefined) ctx.setTab(next.id);
+        if (next !== undefined) {
+          reportDetailTab(state.target.instrumentId, state.tab, next.id);
+          ctx.setTab(next.id);
+        }
         return;
       }
       if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
       event.preventDefault();
       const delta = event.key === 'ArrowRight' ? 1 : -1;
       const next = state.tabs[(at + delta + state.tabs.length) % state.tabs.length];
-      if (next !== undefined) ctx.setTab(next.id);
+      if (next !== undefined) {
+        reportDetailTab(state.target.instrumentId, state.tab, next.id);
+        ctx.setTab(next.id);
+      }
     },
   }, state.tabs.map((tab) => {
     const compat = tab.id.startsWith('core:') ? tab.id.slice('core:'.length) : tab.id;
@@ -54,7 +61,10 @@ export function DockLayout(props: InstrumentDetailTemplateProps): ReactNode {
       'aria-selected': tab.id === state.tab ? 'true' : 'false',
       'aria-controls': `dsh-invest-instrument-panel-${tab.id}`,
       tabIndex: tab.id === state.tab ? 0 : -1,
-      onClick: () => { ctx.setTab(tab.id); },
+      onClick: () => {
+        reportDetailTab(state.target.instrumentId, state.tab, tab.id);
+        ctx.setTab(tab.id);
+      },
     }, ctx.tabTitle?.(tab.id) ?? tab.title);
   }));
   return createElement('section', {

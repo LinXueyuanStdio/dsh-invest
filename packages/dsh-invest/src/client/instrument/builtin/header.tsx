@@ -12,6 +12,7 @@ import { parseDetailSymbol } from '../../detail-model.ts';
 import { copy } from '../../detail-model.ts';
 import { marketIdentityOfKey } from '../../chart/venue-market.ts';
 import type { DetailContext, DetailHeaderParts } from '../types.ts';
+import { reportToHost } from '../../diagnostics.ts';
 
 /** 是否是合约类市场（永续/期货/期权）。 */
 function isContract(ctx: DetailContext): boolean {
@@ -50,6 +51,7 @@ export function CoreHeader(props: { readonly ctx: DetailContext; readonly parts:
       const dx = event.clientX - origin.x;
       const dy = event.clientY - origin.y;
       if (Math.abs(dx) < 44 || Math.abs(dx) <= Math.abs(dy)) return;
+      reportToHost('ui.instrument.pager', { direction: dx < 0 ? 'next' : 'prev', from: ctx.target.instrumentId });
       ctx.pager(dx < 0 ? 1 : -1);
     },
     onPointerCancel: () => { swipe.current = undefined; },

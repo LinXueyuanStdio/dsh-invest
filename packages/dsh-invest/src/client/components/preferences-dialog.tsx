@@ -30,6 +30,8 @@
 
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
+import { reportToHost } from '../diagnostics.ts';
+import { changedSettingFields } from '../../shared/settings-diff.ts';
 import {
   ChevronLeft,
   ChevronRight,
@@ -184,6 +186,23 @@ export function PreferencesDialog({
    * 由 CSS 决定画哪个;显式指定了分区就落在内容页,没指定就先看列表。
    */
   const [view, setView] = useState<View>(initialTab === undefined ? 'index' : 'panel');
+  useEffect(() => {
+    /* 条件渲染:挂载即「用户打开了设置」。只在打开时报一次,tab 切换不报。 */
+    reportToHost('ui.settings.open', { tab: initialTab ?? 'general' });
+  }, []);
+  /*
+   * 上一次成功保存的设置。用 ref 而不是 `settings` prop:自动保存会在父级刷新
+   * 之前连续发生,拿 prop 比会把同一项重复报成两次变更。
+   */
+  const savedSettingsRef = useRef<InvestSettings | undefined>(settings);
+  useEffect(() => {
+    if (settings !== undefined) savedSettingsRef.current = settings;
+  }, [settings]);
+  const reportSettingChanges = (before: InvestSettings, after: InvestSettings): void => {
+    for (const field of changedSettingFields(before, after)) {
+      reportToHost('ui.settings.change', { field });
+    }
+  };
   const [draft, setDraft] = useState<InvestSettings | undefined>(settings);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | undefined>(undefined);
@@ -297,6 +316,9 @@ export function PreferencesDialog({
     setSaveError(undefined);
     try {
       const saved = await onSave(next);
+      const before = savedSettingsRef.current;
+      if (before !== undefined) reportSettingChanges(before, saved);
+      savedSettingsRef.current = saved;
       setDraft(saved);
     } catch (failure) {
       setSaveError(t('prefs.saveFailed', { message: describeError(failure) }));
@@ -385,7 +407,10 @@ export function PreferencesDialog({
     setSaving(true);
     setSaveError(undefined);
     try {
-      await onSave(draft);
+      const saved = await onSave(draft);
+      const before = savedSettingsRef.current;
+      if (before !== undefined) reportSettingChanges(before, saved);
+      savedSettingsRef.current = saved;
       onClose();
     } catch (failure) {
       setSaveError(t('prefs.saveFailed', { message: describeError(failure) }));

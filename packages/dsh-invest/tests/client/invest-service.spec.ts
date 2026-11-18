@@ -8,11 +8,15 @@
  * - **显示哪个标的是派生值**(位置:改一个图,其它图跟不跟)。
  */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fakeDetailFace } from './helpers/detail-face.ts';
 import { instrumentId } from '../../src/shared/market/ids.ts';
 import { createElement } from 'react';
 import type { InvestDataApi } from '../../src/client/data-api.ts';
+
+vi.mock('../../src/client/diagnostics.ts', () => ({ reportToHost: vi.fn() }));
+import { reportToHost } from '../../src/client/diagnostics.ts';
+
 import {
   INVEST_FEATURES,
   INVEST_SERVICE_VERSION,
@@ -413,5 +417,13 @@ describe('数据集服务面(ctx.invest.data)', () => {
     expect(service.data).toBeUndefined();
     // 能力清单仍然宣告数据集(能力是核心提供的,与这一次装配有没有数据面无关)。
     expect(service.features).toContain('datasets');
+  });
+});
+
+describe('浏览器行为上报', () => {
+  it('report 把 UI 事件转给诊断桥(子插件不 value-import 核心)', () => {
+    const { service } = makeService();
+    service.report('ui.nav.switch', { to: 'chart' });
+    expect(reportToHost).toHaveBeenCalledWith('ui.nav.switch', { to: 'chart' });
   });
 });

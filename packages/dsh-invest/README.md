@@ -152,8 +152,10 @@ host 日志与结构化事件落在 `$DSH_HOME/invest/logs/host-<pid>.jsonl` 与
 `GET /telemetry?limit=N`（默认 200、上限 500）返回内存环里的最近记录与计数；
 `/health.observability` 只回答开关与路径。
 
-子插件通过 `ctx.investTelemetry`（`logger/event/snapshot/flush` 的冻结窄面）记事件，
+子插件通过 `ctx.investTelemetry`（`logger/event/subscribe/snapshot/flush` 的冻结窄面）记事件，
 日志本身直接用环境里的 `ctx.logger`——**不 value-import 核心的实现**。
+浏览器侧交互用 `ctx.invest.report(event, fields)`（经 `/client-log` 落到 `client.*`，
+只收低基数标量）；云上报的端点与开关属于 provider，核心不读。
 部署方开关 `logLevel` / `telemetry` / `otlpEndpoint` 是非 volatile 的 `Config`
 字段（不出现 Plugins 表单）；OTLP 默认关，没有 `ctx.otel` 时自动降级为本地。
 脱敏、保留与失败纪律见 [`docs/architecture/20-observability.md`](../../docs/architecture/20-observability.md)。

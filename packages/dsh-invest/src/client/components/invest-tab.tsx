@@ -31,6 +31,7 @@ import type { Translate } from '../i18n.ts';
 import type { InvestNavPageProps } from '../invest/nav.ts';
 import type { LocaleSource } from '../locale-source.ts';
 import { rememberSessionWorkspace, setRequestWorkspace, setSessionId, workspaceOfSession } from '../session.ts';
+import { reportToHost } from '../diagnostics.ts';
 import { getShell, type Shell } from '../shell.ts';
 import type {
   SessionSelectorLike,
@@ -327,7 +328,11 @@ function ShellBody({ shell, t, locale, sessionId, workspace, navigate }: ShellBo
           nav: shell.nav,
           active: snapshot.path,
           t,
-          onSelect: (id: string) => { go(id); },
+          // 点导航条才算用户行为:页面内的程序化跳转不经过这里。
+          onSelect: (id: string) => {
+            if (id !== snapshot.path) reportToHost('ui.nav.switch', { to: id });
+            go(id);
+          },
           children: content,
         }),
   );

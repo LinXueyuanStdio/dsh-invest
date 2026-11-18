@@ -19,6 +19,7 @@
 import { describeError } from '../../shared/errors.ts';
 import { createRegistry, type Registry } from '../../shared/registry.ts';
 import type { ProviderConfigPanelRegistry } from '../../shared/provider-config.ts';
+import { reportToHost } from '../diagnostics.ts';
 import { chartProviderRegistry } from '../chart/provider-registry.ts';
 import { chartContributionRegistry } from '../chart/contributions/registry.ts';
 import type { InvestDataApi } from '../data-api.ts';
@@ -373,6 +374,7 @@ export function createInvestWorkbenchService(
     watchlist,
     nav,
     onboarding,
+    report: (event, fields) => { reportToHost(event, fields ?? {}); },
     instrumentDetail: options.instrumentDetail,
     providerConfigPanels,
     charts: chartProviderRegistry,

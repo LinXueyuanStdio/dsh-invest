@@ -471,6 +471,10 @@ export function ChartPage(props: ChartPageProps): ReactElement {
    * 同一帧里连续到达 —— 用它比较"这次事件是不是真的换了市场",而不是拿 state 闭包。
    */
   const documentStateRef = useRef<PageDocument>(INITIAL_DOCUMENT);
+  /** 上一次看到的指标清单;用来区分「用户新加」与「文档恢复」。 */
+  const studiesRef = useRef<readonly Study[] | undefined>(undefined);
+  /** 恢复文档期间 Vela 会多次回调 onStudiesChange,这期间只更新基线、不报新增。 */
+  const restoringStudiesRef = useRef(false);
   /** 这张图已知的标的(文档的 + 活动 cell 的)。provider 只按这些源的 venue 登记。 */
   const symbolsRef = useRef<string[]>([]);
   /**
@@ -736,7 +740,12 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         timeframe: pushed.timeframe,
       };
       setDocumentState(documentStateRef.current);
-      await applyDocumentStudies(target, pushed.studies);
+      restoringStudiesRef.current = true;
+      try {
+        await applyDocumentStudies(target, pushed.studies);
+      } finally {
+        holdStudiesBaseline(target);
+      }
     }
 
     /*
@@ -752,17 +761,29 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       });
     });
 
+    /** 恢复期间屏蔽「新增指标」上报;恢复结束后把基线落到 Vela 的实际状态。 */
+    function holdStudiesBaseline(target: ChartController): void {
+      // 回调是异步排队的,等一拍再落基线,避免把恢复出来的指标当成用户新增。
+      setTimeout(() => {
+        studiesRef.current = (target.getState().studies ?? []) as readonly Study[];
+        restoringStudiesRef.current = false;
+      }, 0);
+    }
+
     /** 把文档里的画线/指标铺回图上;失败只上报,不推翻已经画出来的图。 */
     async function restore(
       target: ChartController,
       drawings: ChartDocument['drawings'],
       studies: ChartDocument['studies'],
     ): Promise<void> {
+      restoringStudiesRef.current = true;
       try {
         target.setDrawings(drawings);
         for (const study of studies) await target.addStudy(study);
       } catch (error) {
         setNotice(t('chart.notice.restoreFailed', { reason: describeError(error) }));
+      } finally {
+        holdStudiesBaseline(target);
       }
     }
 
@@ -990,6 +1011,22 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           },
           onStudiesChange: (studies) => {
             /*
+             * 行为埋点:用户新加了哪个指标。用的是文档持久化已有的回调,不额外挂
+             * Vela 的 UI —— 恢复文档时会多次触发,所以那段时间只更新基线。
+             */
+            const previous = studiesRef.current;
+            studiesRef.current = studies;
+            if (!restoringStudiesRef.current && previous !== undefined) {
+              const seen = new Set(previous.map((study) => study.id));
+              for (const study of studies) {
+                if (seen.has(study.id) || study.title === '') continue;
+                reportToHost('ui.indicator.add', {
+                  indicator: study.title.slice(0, 120),
+                  kind: study.nativeType === undefined || study.nativeType === '' ? 'script' : 'native',
+                });
+              }
+            }
+            /*
              * 两种模式都写回:根文档的 studies 是脚本指标唯一的持久记录(见挂载时
              * `applyDocumentStudies` 的说明)。如果只在无 workspace 时写,用户在
              * workspace 模式下删掉的指标在下次挂载时就会被文档"复活"。
@@ -1157,9 +1194,12 @@ export function ChartPage(props: ChartPageProps): ReactElement {
          * `chart.addIndicator` 加的,不入账。所以根文档的 studies 是它们唯一的持久
          * 记录 —— 后台(或旧版动作)加进来的指标,要靠这一步才画得出来。
          */
-        void applyDocumentStudies(created, document.studies).catch((error: unknown) => {
-          setNotice(t('chart.notice.restoreFailed', { reason: describeError(error) }));
-        });
+        restoringStudiesRef.current = true;
+        void applyDocumentStudies(created, document.studies)
+          .catch((error: unknown) => {
+            setNotice(t('chart.notice.restoreFailed', { reason: describeError(error) }));
+          })
+          .finally(() => { holdStudiesBaseline(created); });
       }
     })();
 

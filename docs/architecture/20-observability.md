@@ -81,6 +81,7 @@ OTLP 额外请求头走环境变量 `DSH_INVEST_OTLP_HEADERS`(JSON 对象),**不
 interface InvestTelemetryFace {
   logger(namespace?: string): InvestLogger      // 名字加 dsh-invest/ 前缀
   event(name: string, fields?: TelemetryFields, level?: LogLevel): void
+  subscribe(listener: (event: TelemetryEventRecord) => void): () => void
   snapshot(limit?: number): TelemetrySnapshot
   flush(): Promise<void>
 }
@@ -91,6 +92,51 @@ interface InvestTelemetryFace {
 - **子插件不 value-import 核心的 logger 实现**:日志直接用环境里的 `ctx.logger`,
   事件才消费这个服务。这是「子插件只 import type」铁律的延续。
 
+## 6.5 · 云上报归 provider,核心只落本地
+
+`subscribe` 存在的唯一理由是「事件流的去向由消费方决定」:核心不背端点、不背凭据、
+不背 OTel SDK 依赖,所以换一个云服务不需要动核心。
+
+| 信号 | 谁产生 | 谁送到云 |
+|---|---|---|
+| `user.action`(白名单写操作:建图/改名/删图/切图、存自选、存设置、跑回测/策略、Run 启停/暂停/恢复/急停) | 核心(`host/observability/actions.ts`) | provider 把事件流映射成 span |
+| `action.run` / `feed.request` | 核心 | 同上;`feed.request` 只送失败 |
+| `client.*` | 浏览器桥接 → 核心 | 同上,只送 `client.ws.*` / `client.chart.*` / `client.ui.*` / `client.error` |
+| `client.ui.*`(导航切换 / 首页 tab 切换 / 标的详情打开、详情内 tab、前后翻标的 / 图表换标的、指标新增（名称+原生或脚本）/ 自选逐只增删、点选、换组 / 设置打开与逐字段变更 / 子插件 `ctx.invest.report`) | 浏览器 → 核心 | 同上;只报点击，不报滚动/悬停 |
+| `client.error`(error 级日志升成的事件) | 核心 | 同上,消息只进 span 的 `exception` 事件 |
+| `/dsh-invest-viben/*`、出站 fetch | `dsh-invest-provider-viben` | 它自己的 span |
+
+指标新增(`ui.indicator.add`)用的是图表文档持久化已有的 `indicator:added` 回调,不另挂
+Vela 的 UI;**恢复文档期间只更新基线、不报新增**,否则每次打开图表都会把已保存的指标
+当成用户刚加的。设置变更(`ui.settings.change`)只报字段路径、不报值——代理地址、交易所
+连接这类值一旦进遥测就收不回来。
+
+**为什么不是每个端点都埋**:`user.action` 的白名单**只覆盖有产品含义的写操作**。
+GET 跟着轮询/刷新发生,图表文档的自动保存跟着每一次编辑发生,下单在
+`run.log` / `events.jsonl` 里已有权威记录 —— 这三类埋进去只会让日志量涨一个量级,
+信息量却不增。新增端点不会自动获得埋点,想埋就改白名单。
+
+provider 侧还有第二道闸:白名单事件每分钟最多 **120** 条,超出丢弃并在下个窗口
+告警一次。它是兜底,不是采样 —— 防的是「动作被写进循环」和「上游故障导致失败事件刷屏」。
+
+两个陷阱,写在实现里了:
+
+- **端点里就是凭据**(ARMS 的 `adapt_...`),所以 provider 的端点从 `.env` 构建期注入或
+  运行期环境变量读,永不进日志、不进 `Config`;
+- **span 属性绕过 `redactValue`**:出站只用 `url.path`,不记 `url.full`/query。
+
+链路上下文走 **W3C `traceparent`**:浏览器半只给发往 `/dsh-invest*` 的同源请求加头
+(`src/client/trace-context.ts`,不引 OTel、不碰宿主请求);provider 的 `requestSpan`
+从入站头取父上下文,出站 `fetch` 再把当前 span 的 `traceparent` 写回去。核心路由没有
+tracer,所以它的浏览器头暂时不参与组链(要补就是核心侧起一个窄 span,不属于「只 local」)。
+
+上报目的地按**地域/后端**建模(`arms-cn` / `overseas` / `otlp`),核心不读这些名字;
+海外待定就是「选了后端但没有端点」——只告警、不上报。加一个云是加一个 `endpoints` 条目,
+换协议才需要改 `createExporter`。
+
+参考实现:provider 侧遵循本节 §2 的「调用方拥有通道、批量上报、卸载 shutdown」形状,
+没有 second provider 时它就是唯一实现(`integrations/dsh-invest-provider-viben/src/host/telemetry.ts`)。
+
 ## 7 · 隐私与失败
 
 - 键名 `authorization|api[-_]?key|secret|token|password|passphrase|cookie` → `[redacted]`;
@@ -98,6 +144,8 @@ interface InvestTelemetryFace {
 - **永不记录**请求体、响应体、凭据值、`x-dsh-invest-token`。
 - 遥测属性只接受标量,且只放低基数事实(`action/venue/ok/code/ms/bytes`);
   **不放**标的代码、账户 id、金额。
+  **唯一例外**是 `client.ui.instrument.*`:标的代码(`venue:ticker`)就是「用户浏览了哪些
+  标的」的答案本身,只进这一类 UI 事件,不进 `action.run` / `feed.request` 的通用属性。
 - 文件不可写 → 只计数 `writeErrors`,内存环继续;OTLP 失败只计数,不打印 endpoint/headers。
 - logger 服务缺席/形状不符 → console 后备;`/health.observability.capture` 说 `unavailable`。
 - `writeClientLog` 是唯一的例外:它是 HTTP 请求的落盘动作,**失败会抛**(路由折成 500)

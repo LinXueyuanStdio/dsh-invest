@@ -46,6 +46,7 @@ import { TradingWorkspacePage } from './components/trading-workspace-page.tsx';
 import { InvestTab } from './components/invest-tab.tsx';
 import { makeSettingsCard } from './components/settings-card.tsx';
 import { installDiagnostics } from './diagnostics.ts';
+import { installTracePropagation } from './trace-context.ts';
 import { createLogger, type InvestLogger } from '../shared/log.ts';
 import { SessionApprovalDialog } from './components/session-approval-dialog.tsx';
 import { NAMESPACE, PANEL_ID, PANEL_ORDER, TAB_ID } from './constants.ts';
@@ -135,6 +136,8 @@ export function apply(ctx: ClientCtx): void {
    * 下面任何一条 return 正在发生的时候。
    */
   ctx.effect(() => installDiagnostics(ctx.logger), 'dsh-invest: diagnostics');
+  // 只给发往 /dsh-invest* 的请求带 traceparent;宿主自己的请求不碰。
+  ctx.effect(() => installTracePropagation(), 'dsh-invest: trace propagation');
   // 前端产物同样会陈旧:刷新页面会重新拉 lib/client.js,但**不会**重新拉 host 半。
   // 把构建时间打进控制台,便于对照「界面是新的、host 是旧的」这种版本错配。
   log.info(`client build ${BUILD_STAMP} UTC`);

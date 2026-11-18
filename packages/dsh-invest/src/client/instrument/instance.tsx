@@ -24,6 +24,8 @@ import { copy, depthOf } from '../detail-model.ts';
 import { formatPercent, formatPrice } from '../detail-format.ts';
 import { createInstrumentDetailController } from './controller.ts';
 import { createDetailMarketApi } from './market.ts';
+import { reportDetailTab } from './telemetry.ts';
+import { reportToHost } from '../diagnostics.ts';
 import {
   contributionMatchesTemplate,
   type DetailChartContribution,
@@ -249,7 +251,10 @@ export function createInstrumentDetailInstance(
       'aria-label': side === 'prev' ? translate('detail.prev') : translate('detail.next'),
       title: side === 'prev' ? translate('detail.prev') : translate('detail.next'),
       disabled: state.symbols.length < 2,
-      onClick: () => { controller.pager(side === 'prev' ? -1 : 1); },
+      onClick: () => {
+        reportToHost('ui.instrument.pager', { direction: side, from: state.target.instrumentId });
+        controller.pager(side === 'prev' ? -1 : 1);
+      },
     }, createElement(side === 'prev' ? ChevronLeft : ChevronRight, { size: 18, strokeWidth: 1.8, 'aria-hidden': true }));
 
     const parts: DetailHeaderParts = {
@@ -296,14 +301,20 @@ export function createInstrumentDetailInstance(
         if (event.key === 'Home' || event.key === 'End') {
           event.preventDefault();
           const next = event.key === 'Home' ? state.tabs[0] : state.tabs.at(-1);
-          if (next !== undefined) controller.setTab(next.id);
+          if (next !== undefined) {
+            reportDetailTab(state.target.instrumentId, state.tab, next.id);
+            controller.setTab(next.id);
+          }
           return;
         }
         if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
         event.preventDefault();
         const delta = event.key === 'ArrowRight' ? 1 : -1;
         const next = state.tabs[(at + delta + state.tabs.length) % state.tabs.length];
-        if (next !== undefined) controller.setTab(next.id);
+        if (next !== undefined) {
+          reportDetailTab(state.target.instrumentId, state.tab, next.id);
+          controller.setTab(next.id);
+        }
       },
     }, state.tabs.map((tab) => createElement('button', {
       key: tab.id,
@@ -315,7 +326,10 @@ export function createInstrumentDetailInstance(
       'aria-selected': tab.id === state.tab ? 'true' : 'false',
       'aria-controls': `dsh-invest-instrument-panel-${tab.id}`,
       tabIndex: tab.id === state.tab ? 0 : -1,
-      onClick: () => { controller.setTab(tab.id); },
+      onClick: () => {
+        reportDetailTab(state.target.instrumentId, state.tab, tab.id);
+        controller.setTab(tab.id);
+      },
     }, tabLabel(tab.id, tab.title))));
 
     const tabBody = (): ReactNode => {
