@@ -134,8 +134,8 @@ packages/
 ### 组合包：把已有包再装一遍，不是第五类插件
 
 `apps/dsh-invest-workbench` 是**唯一一个不含运行期代码的包**：它由 `cordis.patch.yml`
-（九行 `insert`，每行的 `name` 都是**别的包**）与 `dependencies` 组成，装它就等于把核心与
-八个数据源逐个装上。DSH 管这个叫 **bundle**，形状照 `references/deepseek-harness` 的
+（每个组件一行 `insert`，每行的 `name` 都是**别的包**）与 `dependencies` 组成，装它就等于把
+内核、首页、自选、资产、Pine 引擎与全部数据源逐个装上。DSH 管这个叫 **bundle**，形状照 `references/deepseek-harness` 的
 `packages/bundle/web-app`（依赖上百个包、零行胶水）与 `packages/experimental/plugin-market-bundle`。
 
 它不推翻上表，因为它不属于"核心 / 子插件 / 引擎 / 数据源"里的任何一类，而是**发布形态**：

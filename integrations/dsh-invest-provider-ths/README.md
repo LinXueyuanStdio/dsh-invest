@@ -7,6 +7,7 @@
 ```text
 dataset:  ths:hot-list     （排名 / 人气值 / 涨跌幅 / 排名变化 / 题材归因 / 概念标签）
 dataset:  ths:northbound   （沪股通 / 深股通分钟累计净买入）
+dataset:  ths:limit-up     （涨停池 + 封板率 / 炸板 / 跌停）
 ```
 
 卸掉它，依赖它的卡片显示 `dataset-missing`，其它界面不受影响。
@@ -71,6 +72,38 @@ dataset:  ths:northbound   （沪股通 / 深股通分钟累计净买入）
 深股通只回开盘后很短的一段（2026-11-18 实测 35 个点，沪股通 262 个）。消费者必须
 按各通道自己的点数画，**不能把两条末尾对齐**；两条都缺席（盘前/非交易日）是两个
 空序列，不是错误。
+
+## 涨停揭秘（`ths:limit-up`）
+
+`data.10jqka.com.cn/dataapi/limit_up/limit_up_pool`。载荷是**池子 + 情绪**：
+
+```json
+{
+  "date": "2026-11-18",
+  "tradeStatus": "已收盘",
+  "stats": {
+    "limitUp":   { "today": { "count": 40, "attempted": 64, "rate": 0.625, "opened": 24 }, "yesterday": { } },
+    "limitDown": { "today": { "count": 39, "attempted": 48, "rate": 0.8125, "opened": 9 } }
+  },
+  "items": [
+    { "ticker": "002463", "name": "沪电股份", "price": 80.19, "changePct": 10,
+      "boardType": "换手板", "streak": "首板", "reason": "PCB+高速交换机+回购增持",
+      "sealAmount": 62596314, "firstSealAt": "13:30:15", "lastSealAt": "14:50:09",
+      "breakTimes": 3, "resealed": true, "marketType": "HS" }
+  ]
+}
+```
+
+三个单位坑（都按上游原样保留，不做「顺手换算」）：
+
+| 字段 | 上游 | 这里的处理 |
+|---|---|---|
+| `firstSealAt` / `lastSealAt` | **秒**级时间戳字符串 | 转北京时间 `HH:MM:SS` |
+| `sealAmount` / `floatCap` | 元（`order_amount` / `currency_value`） | 原样，不折亿元 |
+| `stats.*.rate` | 0–1 的封板率 | 原样，**不乘 100** |
+
+`stats` 是判断情绪的唯一来源，所以**计数块缺失就折 `upstream-error`**，不返回半个池子；
+`info: []`（当日没有涨停）是合法的空 `items`。
 
 ## 参数
 
