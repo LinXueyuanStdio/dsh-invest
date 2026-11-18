@@ -11,7 +11,7 @@
  * @module dsh-invest-provider-tencent-finance/host/facets
  */
 
-import type { Bar, CatalogFacet, FeedBar, HistoryFacet, MarketDecl, SymbolRow } from 'dsh-invest';
+import type { Bar, CatalogFacet, FeedBar, HistoryCaps, HistoryFacet, MarketDecl, SymbolRow } from 'dsh-invest';
 import { DAILY_BASE_URL, MAX_LIMIT, MINUTE_BASE_URL } from '../shared/descriptor.ts';
 import { fetchWithHostFallback } from './kline-hosts.ts';
 import {
@@ -21,7 +21,7 @@ import {
   httpStatusError,
   venueSymbolOf,
 } from './catalog.ts';
-import { parseTencent, utcDateOfTime, type TencentMinute, type TencentPeriod } from './parse.ts';
+import { parseTencent, utcDateOfTime, type TencentAdjust, type TencentMinute, type TencentPeriod } from './parse.ts';
 import { tencentSymbolOf } from './symbol.ts';
 
 /** Vela 分钟数 → 腾讯的分钟周期。 */
@@ -153,13 +153,16 @@ export function tencentHistoryFacet(
   dailyBaseUrl: string = DAILY_BASE_URL,
   minuteBaseUrl: string = MINUTE_BASE_URL,
 ): HistoryFacet {
+  const caps: HistoryCaps = {
+    timeframes: ['1m', '5m', '15m', '30m', '60m', '1d', '1w', '1M'],
+    pageSize: MAX_LIMIT,
+    // `qfq` 放第一：核心按「有 none 就先取 none，否则取第 0 个」挑默认值
+    // （`host/invest/project.ts`），所以顺序决定图表默认画哪种价。
+    adjust: ['qfq', 'hfq'],
+    notCoveredStatus: [],
+  };
   return {
-    caps: {
-      timeframes: ['1m', '5m', '15m', '30m', '60m', '1d', '1w', '1M'],
-      pageSize: MAX_LIMIT,
-      adjust: ['qfq'],
-      notCoveredStatus: [],
-    },
+    caps,
     async fetch(q, port) {
       const symbol = tencentSymbolOf(q.series.symbol);
       if (symbol === undefined) throw new Error(`${q.series.symbol} 不是 A 股代码。`);
@@ -172,19 +175,34 @@ export function tencentHistoryFacet(
 
       const minute = MINUTE_PERIODS[timeframe];
       let response: { status: number; body: unknown };
+      // 分钟线没有复权参数（上游给的就是不复权价），所以只有日线分支换解析口径。
+      let parsed: FeedBar[];
       if (minute !== undefined) {
         response = await fetchWithHostFallback(port.fetchJson, minuteBaseUrl, 'minute',
           (host) => `${host}/appstock/app/kline/mkline?param=${symbol},${minute},,${limit}`);
+        if (response.status < 200 || response.status >= 300) {
+          throw httpStatusError(response.status, '腾讯 K 线');
+        }
+        parsed = parseTencent(response.body);
       } else {
         const period = DAILY_PERIODS[timeframe];
         if (period === undefined) throw new Error(`tencent 不支持周期 ${timeframe}。`);
+        // 复权方式由查询决定，缺省前复权（caps 的第 0 项）。
+        const asked = q.series.adjust ?? 'qfq';
+        if (!caps.adjust.includes(asked)) {
+          throw new Error(`tencent 不支持复权方式 ${asked}。`);
+        }
+        const adjust: TencentAdjust = asked;
+        // `none` 在腾讯 URL 里是**空串**，不是字符串 'none'。
+        const upstream = adjust === 'none' ? '' : adjust;
         response = await fetchWithHostFallback(port.fetchJson, dailyBaseUrl, 'daily',
-          (host) => `${host}/appstock/app/fqkline/get?param=${symbol},${period},${utcDateOfTime(from)},${utcDateOfTime(to)},${limit},qfq`);
+          (host) => `${host}/appstock/app/fqkline/get?param=${symbol},${period},${utcDateOfTime(from)},${utcDateOfTime(to)},${limit},${upstream}`);
+        if (response.status < 200 || response.status >= 300) {
+          throw httpStatusError(response.status, '腾讯 K 线');
+        }
+        parsed = parseTencent(response.body, adjust);
       }
-      if (response.status < 200 || response.status >= 300) {
-        throw httpStatusError(response.status, '腾讯 K 线');
-      }
-      const inside = parseTencent(response.body).filter((bar) => bar.time >= from && bar.time <= to);
+      const inside = parsed.filter((bar) => bar.time >= from && bar.time <= to);
       const sliced = inside.length > limit ? inside.slice(inside.length - limit) : inside;
       return { bars: sliced.map(toBar) };
     },

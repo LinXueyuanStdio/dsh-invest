@@ -26,6 +26,9 @@ export function tencentSymbolOf(raw: string): string | undefined {
   if (EXPLICIT.test(text)) return text;
   if (!BARE.test(text)) return undefined;
 
+  // 北交所 2024-10 起启用的 92xxxx 号段必须先判：裸 `9` 是沪市 B 股（900xxx），
+  // 把 920982 打成 `sh920982` 不会报错，只会静默拿到空行情。
+  if (text.startsWith('92')) return `bj${text}`;
   const first = text[0];
   if (first === '6' || first === '9') return `sh${text}`;
   if (first === '0' || first === '3') return `sz${text}`;

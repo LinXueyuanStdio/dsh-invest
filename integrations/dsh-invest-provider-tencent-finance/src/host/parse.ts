@@ -29,6 +29,24 @@ const PERIODS: readonly TencentPeriod[] = ['day', 'week', 'month'];
 /** 能识别的分钟周期。 */
 const MINUTES: readonly TencentMinute[] = ['m1', 'm5', 'm15', 'm30', 'm60'];
 
+/** 复权方式。`none` 对应上游的不复权 key（就是裸的 `day` / `week` / `month`）。 */
+export type TencentAdjust = 'qfq' | 'hfq' | 'none';
+
+/**
+ * 日线响应里可接受的数组 key，按优先级。
+ *
+ * **两类标的的 key 不同**：除过权的返回 `qfqday` / `hfqday`，从未除过权的（以及
+ * 指数）只返回裸的 `day` —— 那时复权价与原始价相同。只认复权 key 会把后一类
+ * 静默丢成空图。
+ * @param period - 日 / 周 / 月。
+ * @param adjust - 请求的复权方式。
+ * @returns 依次尝试的 key。
+ */
+function dailyKeys(period: TencentPeriod, adjust: TencentAdjust): readonly string[] {
+  if (adjust === 'none') return [period];
+  return [`${adjust}${period}`, period];
+}
+
 /**
  * 把上游的一个数字字段读成有限数。
  *
@@ -206,9 +224,14 @@ export function normalizeBars(bars: readonly FeedBar[]): FeedBar[] {
  * @param period - `day` / `week` / `month`。
  * @returns 升序、去重的 K 线。
  */
-export function parseDaily(payload: unknown, symbol: string, period: TencentPeriod): FeedBar[] {
+export function parseDaily(
+  payload: unknown,
+  symbol: string,
+  period: TencentPeriod,
+  adjust: TencentAdjust = 'qfq',
+): FeedBar[] {
   const { node } = nodeOfPayload(payload);
-  const rows = rowsOf(node, [`qfq${period}`, period], symbol, period);
+  const rows = rowsOf(node, dailyKeys(period, adjust), symbol, period);
   if (rows.length === 0) return emptyOrUnknown(node, symbol, period);
   return normalizeBars(rows.map((row, index) => {
     const where = `腾讯第 ${index} 行`;
@@ -263,11 +286,11 @@ export function parseMinute(payload: unknown, symbol: string, minute: TencentMin
  * @param payload - 任一腾讯 K 线响应。
  * @returns 升序、去重的 K 线。
  */
-export function parseTencent(payload: unknown): FeedBar[] {
+export function parseTencent(payload: unknown, adjust: TencentAdjust = 'qfq'): FeedBar[] {
   const { symbol, node } = nodeOfPayload(payload);
   for (const period of PERIODS) {
-    if (Array.isArray(node[`qfq${period}`]) || Array.isArray(node[period])) {
-      return parseDaily(payload, symbol, period);
+    if (dailyKeys(period, adjust).some((key) => Array.isArray(node[key]))) {
+      return parseDaily(payload, symbol, period, adjust);
     }
   }
   for (const minute of MINUTES) {

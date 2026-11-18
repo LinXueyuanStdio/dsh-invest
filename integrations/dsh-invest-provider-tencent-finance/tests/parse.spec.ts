@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { numberOf, parseDaily, parseMinute } from '../src/host/parse.ts';
+import { numberOf, parseDaily, parseMinute, parseTencent } from '../src/host/parse.ts';
 
 /** 一根日线:腾讯的顺序是 [date, open, close, high, low, volume],全字符串。 */
 function day(date: string, open = '10.00', close = '11.00', high = '12.00', low = '9.00', volume = '100'): string[] {
@@ -76,6 +76,20 @@ describe('parseDaily', () => {
     const month = parseDaily(envelope('sh600519', { qfqmonth: [day('2026-09-30')] }), 'sh600519', 'month');
     expect(week[0]?.time).toBe(Date.parse('2026-10-16T00:00:00Z'));
     expect(month[0]?.time).toBe(Date.parse('2026-09-30T00:00:00Z'));
+  });
+
+  it('复权 key 按请求选:同时有 qfqday 与 hfqday 时 hfq 不能读到 qfq 的价', () => {
+    const payload = envelope('sh600519', {
+      qfqday: [day('2026-10-20', '1.00', '1.10', '1.20', '0.90', '100')],
+      hfqday: [day('2026-10-20', '1000.00', '1100.00', '1200.00', '900.00', '100')],
+    });
+    expect(parseTencent(payload, 'qfq')[0]!.close).toBe(1.1);
+    expect(parseTencent(payload, 'hfq')[0]!.close).toBe(1100);
+  });
+
+  it('请求 hfq 但上游只给了裸 day(从未除权的标的)→ 退回 day,不报错', () => {
+    const payload = envelope('sh000001', { day: [day('2026-10-20')] });
+    expect(parseTencent(payload, 'hfq')).toHaveLength(1);
   });
 
   it('没有 qfq 前缀时退回 day / week / month(指数就是这样)', () => {
