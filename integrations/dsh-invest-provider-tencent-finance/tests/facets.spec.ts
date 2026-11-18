@@ -68,7 +68,10 @@ function hostStub(statusByHost: Readonly<Record<string, number>>, body: unknown 
 /** 调一次 history 切面，返回 Bar[]。 */
 async function fetchBars(
   fetchJson: FetchJson,
-  options: { symbol?: string; timeframe?: Timeframe; base?: string; from?: number; to?: number; limit?: number } = {},
+  options: {
+    symbol?: string; timeframe?: Timeframe; base?: string; from?: number; to?: number; limit?: number;
+    adjust?: 'qfq' | 'hfq' | 'none';
+  } = {},
 ) {
   const page = await tencentHistoryFacet(
     options.base ?? DAILY_BASE_URL,
@@ -79,7 +82,7 @@ async function fetchBars(
       family: 'stock',
       symbol: options.symbol ?? '600519',
       timeframe: options.timeframe ?? '1d',
-      adjust: 'qfq',
+      adjust: options.adjust ?? 'qfq',
     },
     from: options.from ?? WINDOW.from,
     to: options.to ?? WINDOW.to,
@@ -89,11 +92,12 @@ async function fetchBars(
 }
 
 describe('tencent facets', () => {
-  it('声明八档契约周期、320 根上限、qfq', () => {
+  it('声明八档契约周期、320 根上限、qfq 优先 hfq 次之', () => {
     const caps = tencentHistoryFacet().caps;
     expect(caps.timeframes).toEqual(['1m', '5m', '15m', '30m', '60m', '1d', '1w', '1M']);
     expect(caps.pageSize).toBe(320);
-    expect(caps.adjust).toEqual(['qfq']);
+    // 顺序即默认值：核心取「有 none 就 none，否则第 0 项」。
+    expect(caps.adjust).toEqual(['qfq', 'hfq']);
     expect(caps.notCoveredStatus).toEqual([]);
   });
 
@@ -120,6 +124,22 @@ describe('tencent facets', () => {
     expect(calls[0]).toBe(
       `${DAILY_BASE_URL}/appstock/app/fqkline/get?param=sh600519,day,2026-09-20,2026-10-21,40,qfq`,
     );
+  });
+
+  it('复权方式由查询决定：hfq 进 URL，缺省仍是 qfq', async () => {
+    const hfq = stub({ code: 0, data: { sh600519: { hfqday: [['2026-10-20', '1', '1', '1', '1', '1']] } } });
+    await fetchBars(hfq.fetchJson, { adjust: 'hfq' });
+    expect(hfq.calls[0]).toContain(',40,hfq');
+
+    const plain = stub(DAY_BODY);
+    await fetchBars(plain.fetchJson);
+    expect(plain.calls[0]).toContain(',40,qfq');
+  });
+
+  it('没声明过的复权方式显式拒绝，不发请求', async () => {
+    const { fetchJson, calls } = stub(DAY_BODY);
+    await expect(fetchBars(fetchJson, { adjust: 'none' })).rejects.toThrow(/不支持复权方式/);
+    expect(calls).toHaveLength(0);
   });
 
   it('日线被 WAF 挡成 501 时换备用主机,并记住能用的那台', async () => {

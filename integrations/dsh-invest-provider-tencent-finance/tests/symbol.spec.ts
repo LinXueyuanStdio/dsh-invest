@@ -16,9 +16,16 @@ describe('tencentSymbolOf', () => {
     ['002594', 'sz002594'],
     ['430047', 'bj430047'],
     ['830799', 'bj830799'],
+    ['920982', 'bj920982'],
     ['900901', 'sh900901'],
   ])('%s → %s', (raw, expected) => {
     expect(tencentSymbolOf(raw)).toBe(expected);
+  });
+
+  it('92 号段先于裸 9 判断:920982 是北交所,900901 仍是沪 B', () => {
+    expect(tencentSymbolOf('920982')).toBe('bj920982');
+    expect(tencentSymbolOf('920002')).toBe('bj920002');
+    expect(tencentSymbolOf('900901')).toBe('sh900901');
   });
 
   it('显式前缀优先:sh000001 是上证指数,不是平安银行', () => {
