@@ -82,7 +82,7 @@ function SectorsTable(props: {
       </div>
       {props.rows.map((row) => (
         <div key={row.code} className="dsh-invest-eastmoney-row dsh-invest-eastmoney-row-sectors" data-sector-code={row.code}>
-          <span className="dsh-invest-eastmoney-name">
+          <span className="dsh-invest-eastmoney-name" title={row.name}>
             {row.name}
             <span className="dsh-invest-eastmoney-ticker">{row.code}</span>
           </span>
@@ -90,7 +90,7 @@ function SectorsTable(props: {
           <span className="dsh-invest-eastmoney-num">
             {row.inflow === undefined ? DASH : formatSignedAmount(row.inflow, props.locale)}
           </span>
-          <span className="dsh-invest-eastmoney-reason">{row.leader ?? DASH}</span>
+          <span className="dsh-invest-eastmoney-reason" title={row.leader ?? DASH}>{row.leader ?? DASH}</span>
         </div>
       ))}
     </div>

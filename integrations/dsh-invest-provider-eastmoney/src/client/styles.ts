@@ -11,7 +11,7 @@
 
 const STYLE_ID = 'dsh-invest-provider-eastmoney-styles';
 
-/** 样式表正文;测试与构建都靠它核对类名覆盖面。 */
+/** 样式表正文;`tests/client/cards.spec.tsx` 的类名覆盖用例逐条核对渲染出的类。 */
 export const EASTMONEY_CSS = `
 .dsh-invest-eastmoney-card,
 .dsh-invest-eastmoney-detail {
@@ -77,8 +77,10 @@ export const EASTMONEY_CSS = `
   text-align: left;
 }
 
-.dsh-invest-eastmoney-row:hover {
-  background: var(--eastmoney-hover);
+@media (hover: hover) {
+  .dsh-invest-eastmoney-row:hover {
+    background: var(--eastmoney-hover);
+  }
 }
 
 .dsh-invest-eastmoney-row:focus-visible {
@@ -194,8 +196,10 @@ export const EASTMONEY_CSS = `
   cursor: pointer;
 }
 
-.dsh-invest-eastmoney-retry:hover {
-  background: var(--eastmoney-hover);
+@media (hover: hover) {
+  .dsh-invest-eastmoney-retry:hover {
+    background: var(--eastmoney-hover);
+  }
 }
 
 @container (max-width: 300px) {
