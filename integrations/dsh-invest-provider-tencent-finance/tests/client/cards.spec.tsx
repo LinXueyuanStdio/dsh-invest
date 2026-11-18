@@ -137,14 +137,16 @@ const CHANGE = (LATEST.amount - PREVIOUS.amount) / PREVIOUS.amount * 100;
 /* ── 卡片 ─────────────────────────────────────────────────────────── */
 
 describe('成交趋势卡', () => {
-  it('loading / static / empty 各有可断言的文本', () => {
+  it('loading / static / empty 各有可断言的文本；空态带一句下一步', () => {
     expect(mount(createElement(TurnoverCard, props())).textContent).toContain('加载中…');
-    expect(mount(createElement(TurnoverCard, props({ data: { status: 'static' } }))).textContent)
-      .toContain('暂无数据');
+    const staticCard = mount(createElement(TurnoverCard, props({ data: { status: 'static' } })));
+    expect(staticCard.textContent).toContain('暂无数据');
+    expect(staticCard.textContent).toContain('稍后自动刷新');
     expect(mount(createElement(TurnoverCard, props({ data: { status: 'empty' } }))).textContent)
       .toContain('暂无数据');
-    expect(mount(createElement(TurnoverCard, props({ data: ready({ points: [] }) }))).textContent)
-      .toContain('暂无数据');
+    const emptyPayload = mount(createElement(TurnoverCard, props({ data: ready({ points: [] }) })));
+    expect(emptyPayload.textContent).toContain('暂无数据');
+    expect(emptyPayload.textContent).toContain('稍后自动刷新');
     expect(mount(createElement(TurnoverCard, props({ data: ready({ series: [] }) }))).textContent)
       .toContain('暂无数据');
   });
@@ -152,6 +154,7 @@ describe('成交趋势卡', () => {
   it('ready：最新成交额/日期、较前一交易日的变化、30 根柱与说明', () => {
     const container = mount(createElement(TurnoverCard, props({ data: ready({ points: POINTS }) })));
     expect(container.querySelector('[data-tencent-card="turnover"]')).not.toBeNull();
+    expect(container.querySelector('.dsh-invest-tencent-latest-label')?.textContent).toBe('最新');
     expect(container.querySelector('.dsh-invest-tencent-amount')?.textContent)
       .toBe(formatAmount(LATEST.amount, 'zh'));
     expect(container.textContent).toContain(LATEST.date);
@@ -159,6 +162,8 @@ describe('成交趋势卡', () => {
     expect(container.querySelectorAll('[data-turnover-bar]')).toHaveLength(30);
     expect(container.querySelector('[data-turnover-chart]')?.getAttribute('data-turnover-chart')).toBe('card');
     expect(container.textContent).toContain('近 30 个交易日两市成交额（沪 + 深）');
+    // 日频口径：盘中最后一根是部分成交额，写出来而不是让用户误读同比。
+    expect(container.textContent).toContain('盘中最新一根为部分成交额');
     // 最后一根是「最新」，用高亮类。
     expect(container.querySelector('[data-turnover-bar="29"]')?.classList)
       .toContain('dsh-invest-tencent-bar-latest');
@@ -227,6 +232,7 @@ describe('成交趋势详情', () => {
     expect(container.textContent).toContain('日期');
     expect(container.textContent).toContain('成交额（元）');
     expect(container.textContent).toContain('较前日');
+    expect(container.textContent).toContain('盘中最新一根为部分成交额');
   });
 
   it('空载荷画空态；错误有重试', () => {

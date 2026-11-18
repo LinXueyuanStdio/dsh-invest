@@ -24,11 +24,13 @@ import { tencentManifests } from './shared/manifest.ts';
  * @param ctx - 宿主 context（只需要 effect）。
  * @param label - effect 的诊断名。
  * @param register - 真正的注册；返回值就是它的 disposer。
+ * @param log - 诊断出口；失败时先记一句再抛。
  */
 function registerVenueEffect(
   ctx: { effect(callback: () => (() => void) | void, label: string): unknown },
   label: string,
   register: () => (() => void) | undefined,
+  log?: LoggerLike,
 ): void {
   let dispose: (() => void) | undefined;
   try {
@@ -38,8 +40,46 @@ function registerVenueEffect(
     }, label);
   } catch (error) {
     if (typeof dispose === 'function') dispose();
+    log?.warn?.(`${label} 注册失败：${describeError(error)}`);
     throw error;
   }
+}
+
+/**
+ * 逐项注册卡片；一项失败不影响其余项，返回撤销全部成功项的 disposer。
+ *
+ * 卡片注册表按 id 去重、重复 id 会抛错；把整批当一次事务会让 Task 7 的第二张卡
+ * 被第一张的失败一起带走。所以逐项 try/catch，单项失败只记诊断。
+ * @param items - 待注册项。
+ * @param register - 单项注册；返回值是 disposer。
+ * @param log - 诊断出口。
+ * @param what - 诊断用的动作名。
+ * @returns 撤销函数。
+ */
+function registerEach<T>(
+  items: readonly T[],
+  register: (item: T) => (() => void) | undefined,
+  log: LoggerLike,
+  what: string,
+): () => void {
+  const disposers: Array<() => void> = [];
+  for (const item of items) {
+    try {
+      const dispose = register(item);
+      if (typeof dispose === 'function') disposers.push(dispose);
+    } catch (error) {
+      log.warn?.(`${what} 有一项注册失败：${describeError(error)}`);
+    }
+  }
+  return () => {
+    for (const dispose of [...disposers].reverse()) {
+      try {
+        dispose();
+      } catch {
+        // 已撤销（重挂/宿主先行清理）；清理链不能因此中断。
+      }
+    }
+  };
 }
 
 /** 插件名(宿主 loader 诊断用)。 */
@@ -61,6 +101,39 @@ export interface HostCtx {
     deps: readonly string[],
     fn: (injected: InjectedCtx) => (() => void) | void,
   ): { dispose?: () => void } | void;
+  /** cordis 内建日志服务；缺席时静默（本包不写 console）。 */
+  logger?: unknown;
+}
+
+/** 诊断出口（只用到 warn）。 */
+interface LoggerLike {
+  warn?(message: string): void;
+}
+
+/** 异常 → 一句可读文本（不 value-import 核心的 describeError）。 */
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * 探测宿主 logger 的形状（结构探测，不假定它是函数还是对象）。
+ *
+ * 没有 logger 时返回空的 warn：本包不写 `console`，日志是诊断而非行为。
+ * @param ctx - 宿主 context。
+ * @returns 只带 warn 的日志面。
+ */
+function loggerOf(ctx: HostCtx): LoggerLike {
+  const source = ctx.logger;
+  if (typeof source === 'function') {
+    try {
+      const named = (source as (namespace?: string) => unknown)(name);
+      if (typeof named === 'object' && named !== null) return named as LoggerLike;
+    } catch {
+      // 老宿主的 logger 形状不同：按「没有日志」处理，不改注册行为。
+    }
+  }
+  if (typeof source === 'object' && source !== null) return source as LoggerLike;
+  return { warn: () => {} };
 }
 
 /** `ctx.investHomeCards` 的最小面。 */
@@ -82,42 +155,47 @@ function homeCardsOf(value: unknown): HomeCardsLike | undefined {
  * @param ctx - 宿主插件 context。
  */
 export function apply(ctx: HostCtx): void {
+  const log = loggerOf(ctx);
+
   // 行情源：一份 manifest（catalog + history），注册随 provider fiber 撤销。
   registerVenueEffect(ctx, 'tencent:venues', () => ctx.invest.provideVenues(
     tencentManifests().map((manifest) => ({ ...manifest, plugin: name })),
-  ));
+  ), log);
 
   // 横截面数据与 venue 是两套身份（没有标的/周期轴），分两次注册；
   // 老宿主没有这个面时跳过，不影响 K 线。
   const provideDatasets = ctx.invest.provideDatasets;
   if (typeof provideDatasets === 'function') {
-    registerVenueEffect(ctx, 'tencent:datasets', () => provideDatasets.call(ctx.invest, tencentDatasets()));
+    registerVenueEffect(ctx, 'tencent:datasets', () => provideDatasets.call(ctx.invest, tencentDatasets()), log);
   }
 
   // 首页发现页的「成交趋势」卡：卡片服务由首页提供，比核心晚到也照样接上；
   // 缺席只少一张卡，不影响 K 线/目录/湖。
+  if (typeof ctx.inject !== 'function') {
+    log.warn?.('ctx.inject 不可用：成交趋势卡未注册（发现页保留占位）。');
+    return;
+  }
   try {
-    ctx.inject?.(['investHomeCards'], (injected) => {
+    ctx.inject(['investHomeCards'], (injected) => {
       const cards = homeCardsOf(injected.get('investHomeCards'));
-      if (cards === undefined) return;
+      if (cards === undefined) {
+        log.warn?.('investHomeCards 未就绪：成交趋势卡未注册（发现页保留占位）。');
+        return;
+      }
       try {
-        registerVenueEffect(ctx, 'tencent:cards', () => {
-          const disposers = tencentCardRegistrations().map((card) => cards.register(card));
-          return () => {
-            for (const dispose of [...disposers].reverse()) {
-              try {
-                dispose();
-              } catch {
-                // 已撤销（重挂/宿主先行清理）；清理链不能因此中断。
-              }
-            }
-          };
-        });
+        // 逐张注册：Task 7 的第二张卡不该被第一张的失败带走。
+        registerVenueEffect(ctx, 'tencent:cards', () => registerEach(
+          tencentCardRegistrations(),
+          (card) => cards.register(card),
+          log,
+          'tencent:cards',
+        ), log);
       } catch {
-        // 卡片注册失败只少一张卡，不影响行情。
+        // 诊断已在 registerVenueEffect 里记过；卡片注册失败只少一张卡，不影响行情。
       }
     });
-  } catch {
+  } catch (error) {
     // 老宿主没有动态注入：卡片停在内置占位，不影响行情。
+    log.warn?.(`investHomeCards 接线失败（成交趋势卡不注册）：${describeError(error)}`);
   }
 }

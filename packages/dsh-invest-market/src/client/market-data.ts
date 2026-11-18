@@ -70,14 +70,8 @@ export interface TurnoverDay {
 }
 
 export interface TurnoverPayload {
-  readonly tradeDate: string;
-  readonly marketMinute: string;
-  readonly todayAmount: number;
-  readonly previousTradeDate: string | null;
-  readonly previousAmount: number | null;
-  readonly changePct: number | null;
-  readonly series: readonly TurnoverDay[];
-  readonly unavailable: readonly ('comparison' | 'series')[];
+  /** 近 N 个交易日的两市成交额，按日期升序。 */
+  readonly points: readonly TurnoverDay[];
 }
 
 // ── eastmoney:breadth ──────────────────────────────────────────────────────

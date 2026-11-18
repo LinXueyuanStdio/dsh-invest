@@ -95,7 +95,7 @@ describe('apply', () => {
 
 
 describe('首页卡片', () => {
-  it('通过动态注入注册「成交趋势」卡的宿主元数据', () => {
+  it('通过动态注入注册「成交趋势」卡的宿主元数据；撤销回滚注册', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const registered: HomeCardRegistration[] = [];
     const disposers: Array<() => void> = [];
@@ -113,7 +113,15 @@ describe('首页卡片', () => {
         depsSeen.push([...deps]);
         callback({
           get: (service: string) => (service === 'investHomeCards'
-            ? { register(card: HomeCardRegistration) { registered.push(card); return () => {}; } }
+            ? {
+              register(card: HomeCardRegistration) {
+                registered.push(card);
+                return () => {
+                  const index = registered.indexOf(card);
+                  if (index >= 0) registered.splice(index, 1);
+                };
+              },
+            }
             : undefined),
         });
       },
@@ -130,6 +138,31 @@ describe('首页卡片', () => {
       target: { kind: 'detail' },
     }]);
     for (const dispose of disposers) dispose();
+    expect(registered).toEqual([]);
+  });
+
+  it('卡片注册失败只记诊断，apply 不抛；出站 logger 收到 warn', () => {
+    const warn = vi.fn();
+    const ctx = {
+      logger: { warn },
+      effect(callback: () => (() => void) | void) { callback(); },
+      invest: {
+        provideVenues: () => () => {},
+        provideDatasets: () => () => {},
+      },
+      inject(_deps: readonly string[], callback: (injected: { get(name: string): unknown }) => (() => void) | void) {
+        callback({
+          get: () => ({
+            register() {
+              throw new Error('duplicate card id');
+            },
+          }),
+        });
+      },
+    };
+    expect(() => apply(ctx as never)).not.toThrow();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('tencent:cards'));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('duplicate card id'));
   });
 
   it('没有注入面 / 卡片服务缺席时 apply 仍不抛', () => {

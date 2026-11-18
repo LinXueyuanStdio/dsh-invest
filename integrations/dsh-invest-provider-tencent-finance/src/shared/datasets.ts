@@ -29,7 +29,7 @@ export const QUOTE_URL = 'https://qt.gtimg.cn/q=';
 export const TURNOVER_PATH = '/appstock/app/newfqkline/get';
 
 /** 出站 UA（腾讯对没有 UA 的请求更容易风控）。 */
-export const USER_AGENT = 'dsh-invest-provider-tencent-finance/0.3 (+https://github.com/LinXueyuanStdio/dsh-invest)';
+export const USER_AGENT = 'dsh-invest-provider-tencent-finance/0.2.0 (+https://github.com/LinXueyuanStdio/dsh-invest)';
 
 /** 指数快照的轮询下限；交易时段参考插件是 5s。 */
 export const INDEX_QUOTES_MIN_INTERVAL_MS = 5000;
@@ -119,33 +119,13 @@ export interface TurnoverPoint {
 }
 
 /**
- * `tencent:turnover` 的载荷（首发契约：按日期升序的逐日成交额）。
+ * `tencent:turnover` 的载荷：按日期升序的逐日成交额。
  *
- * 其余字段是给**已发布的行情页**（`dsh-invest-market` 的脉搏区）保留的兼容投影：
- * 它按「今日累计 / 上一交易日 / 近 5 日」的旧形状读同一份 dataset，不能因为首页
- * 卡片改成逐日趋势就整块渲染失败。它们全部由 {@link TurnoverPayload.points}
- * 派生，不额外发请求；新消费方只读 `points`，不要再依赖这些字段。
- *
- * @deprecated 除 `points` 外的字段仅用于兼容 `dsh-invest-market`。
+ * 载荷只有这一个字段。消费方（首页卡片与 `dsh-invest-market` 的脉搏区）都直接从
+ * `points` 读「最新交易日 / 上一交易日」，不要为日频序列再造一组「今日累计 /
+ * 同一分钟」的字段 —— 那组字段在日频数据上没有意义，只会把全天总额标成盘中累计。
  */
 export interface TurnoverPayload {
   /** 近 N 个交易日的两市成交额，按日期升序。 */
   readonly points: readonly TurnoverPoint[];
-
-  /** @deprecated 用 `points.at(-1)?.date`。 */
-  readonly tradeDate: string;
-  /** @deprecated 日频数据没有分钟；兼容字段固定 `1500`（收盘）。 */
-  readonly marketMinute: string;
-  /** @deprecated 用 `points.at(-1)?.amount`。 */
-  readonly todayAmount: number;
-  /** @deprecated 用 `points.at(-2)?.date`。 */
-  readonly previousTradeDate: string | null;
-  /** @deprecated 用 `points.at(-2)?.amount`。 */
-  readonly previousAmount: number | null;
-  /** @deprecated 由最后两个 `points` 计算。 */
-  readonly changePct: number | null;
-  /** @deprecated 与 `points` 相同。 */
-  readonly series: readonly TurnoverPoint[];
-  /** @deprecated 空序列时是 `['comparison', 'series']`，否则 `[]`。 */
-  readonly unavailable: readonly ('comparison' | 'series')[];
 }

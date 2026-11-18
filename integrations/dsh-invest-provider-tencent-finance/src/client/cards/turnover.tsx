@@ -106,9 +106,16 @@ export function pointsOf(value: unknown): readonly TurnoverPoint[] | undefined {
   return parsed;
 }
 
-/** 一个没有行的状态行（loading / empty / static 共用排版）。 */
+/** 一个没有行的状态行（loading / empty / static 共用排版）；空态另给一句下一步。 */
 function stateBlock(t: Translate, key: 'state.loading' | 'state.empty'): ReactElement {
-  return <div className="dsh-invest-tencent-state" role="status">{t(key)}</div>;
+  return (
+    <div className="dsh-invest-tencent-state" role="status">
+      <span>{t(key)}</span>
+      {key === 'state.empty' ? (
+        <span className="dsh-invest-tencent-state-hint">{t('state.emptyHint')}</span>
+      ) : null}
+    </div>
+  );
 }
 
 /** 失败态：说明 + 重试；重试走同一条 dataset 订阅，不新开请求。 */
@@ -151,6 +158,16 @@ function CardBody(props: {
 /** 过期的旧值提示；不是错误，数据照画。 */
 function staleBlock(t: Translate, stale: boolean): ReactElement | null {
   return stale ? <div className="dsh-invest-tencent-stale" role="status">{t('state.stale')}</div> : null;
+}
+
+/**
+ * 日频数据的口径提示。
+ *
+ * 卡片与详情都拿「最后两根日线」算变化：收盘后是全天 vs 全天，盘中最后一根只是
+ * 当日累计到此刻，所以百分比会偏低。宁可把它写出来，也不要让用户以为这是同比。
+ */
+function caveatBlock(t: Translate): ReactElement {
+  return <p className="dsh-invest-tencent-caveat">{t('turnover.caveat')}</p>;
 }
 
 /**
@@ -212,6 +229,7 @@ function LatestBlock(props: {
   const change = changeOf(props.latest, props.previous);
   return (
     <div className={props.detail ? 'dsh-invest-tencent-latest is-detail' : 'dsh-invest-tencent-latest'}>
+      <span className="dsh-invest-tencent-latest-label">{t('turnover.latest')}</span>
       <span className="dsh-invest-tencent-amount">{formatAmount(props.latest.amount, props.locale)}</span>
       <span className="dsh-invest-tencent-date">{props.latest.date}</span>
       {change === null ? null : (
@@ -242,6 +260,7 @@ export function TurnoverCard(props: HomeCardProps): ReactElement {
               <LatestBlock latest={latest} previous={previous} locale={props.locale} detail={false} />
               <TurnoverChart points={points} locale={props.locale} large={false} />
               <p className="dsh-invest-tencent-caption">{t('turnover.caption', { count: points.length })}</p>
+              {caveatBlock(t)}
             </>
           );
         }}
@@ -274,6 +293,7 @@ export function TurnoverDetail(props: HomeCardDetailProps): ReactElement {
               {staleBlock(t, stale)}
               <LatestBlock latest={latest} previous={previous} locale={props.locale} detail />
               <TurnoverChart points={points} locale={props.locale} large />
+              {caveatBlock(t)}
               <div className="dsh-invest-tencent-table">
                 <div className="dsh-invest-tencent-row dsh-invest-tencent-row-head">
                   <span>{t('turnover.date')}</span>
