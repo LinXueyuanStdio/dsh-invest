@@ -1,0 +1,344 @@
+/**
+ * dataset store：N 张卡共用一条 WS 订阅的浏览器侧账本。
+ *
+ * 这些用例钉住的是**合并身份与生命周期**：同 key 只开一条订阅、最后一个 listener
+ * 离开后的宽限、宽限内的复用、页面隐藏时的暂停/恢复、断线保留旧值、refresh 的转发，
+ * 以及「store 没有读路径」这条结构约束。替身 stream 让每次订阅/停止/刷新都能数出来，
+ * 所以断言的是调用账，不是日志。
+ *
+ * @module tests/client/dataset-store
+ */
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createDatasetStore } from '../../src/client/dataset-store.ts';
+import type { DatasetStreamHandle, StreamStatus } from '../../src/client/data-stream.ts';
+import type { DatasetEvent } from '../../src/shared/invest/dataset.ts';
+import type { DataError } from '../../src/shared/market/result.ts';
+
+/** 一次 `subscribeDataset` 的账：参数与两个回调都留着，替身才能按句柄投递。 */
+interface SubscribeCall {
+  readonly dataset: string;
+  readonly params: unknown;
+  readonly onData: (event: DatasetEvent) => void;
+  readonly onError?: (error: DataError) => void;
+}
+
+/** dataset 句柄的替身：stop/refresh 是 mock，状态可手推。 */
+class FakeHandle implements DatasetStreamHandle {
+  readonly stop = vi.fn();
+  readonly refresh = vi.fn();
+  status: StreamStatus = 'retrying';
+  private readonly statusListeners = new Set<(status: StreamStatus) => void>();
+
+  onStatus(callback: (status: StreamStatus) => void): () => void {
+    this.statusListeners.add(callback);
+    // 与真句柄一致：注册时立即回一次当前值。
+    callback(this.status);
+    return () => { this.statusListeners.delete(callback); };
+  }
+
+  pushStatus(status: StreamStatus): void {
+    this.status = status;
+    for (const listener of [...this.statusListeners]) listener(status);
+  }
+}
+
+/**
+ * 一条替身 stream。
+ *
+ * `handles` / `calls` 按创建顺序对齐；`emit(index, …)` 只投给对应句柄，已 stop 的
+ * 句柄按真实现那样丢弃帧（否则「隐藏/宽限之后不再收数据」就没法断言）。
+ */
+function fakeStream() {
+  const handles: FakeHandle[] = [];
+  const calls: SubscribeCall[] = [];
+  const subscribeDataset = vi.fn((
+    dataset: string,
+    params: unknown,
+    onData: (event: DatasetEvent) => void,
+    onError?: (error: DataError) => void,
+  ): DatasetStreamHandle => {
+    calls.push({ dataset, params, onData, onError });
+    const handle = new FakeHandle();
+    handles.push(handle);
+    return handle;
+  });
+
+  const stream = {
+    subscribeDataset,
+    onStatus: vi.fn((callback: (connected: boolean) => void) => {
+      callback(stream.connected);
+      return () => {};
+    }),
+    connected: true,
+    status: 'live' as StreamStatus,
+    handles,
+    calls,
+    /** 投一帧给第 index 条订阅（已 stop 的句柄收不到）。 */
+    emit(index: number, event: DatasetEvent): void {
+      const call = calls[index];
+      const handle = handles[index];
+      if (call === undefined || handle === undefined || handle.stop.mock.calls.length > 0) return;
+      call.onData(event);
+    },
+    /** 投一次拒绝给第 index 条订阅。 */
+    emitError(index: number, error: DataError): void {
+      const call = calls[index];
+      const handle = handles[index];
+      if (call === undefined || handle === undefined || handle.stop.mock.calls.length > 0) return;
+      call.onError?.(error);
+    },
+    /** 推第 index 条订阅自己的状态。 */
+    emitStatus(index: number, status: StreamStatus): void {
+      handles[index]?.pushStatus(status);
+    },
+  };
+  return stream;
+}
+
+/** 一帧事件（载荷形状不重要，store 原样转发）。 */
+function eventOf(asOf: number): DatasetEvent {
+  return { data: { rows: [] }, asOf };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('dataset store', () => {
+  it('同一 key 只开一条订阅，最后一个 listener 离开 1s 后才 stop', async () => {
+    vi.useFakeTimers();
+    const stream = fakeStream();
+    const store = createDatasetStore({ stream });
+
+    const a = store.subscribe('x:y', { limit: 2 }, () => {});
+    const b = store.subscribe('x:y', { limit: 2 }, () => {});
+    expect(stream.subscribeDataset).toHaveBeenCalledTimes(1);
+    expect(stream.calls[0]!.params).toEqual({ limit: 2 });
+
+    a();
+    await vi.advanceTimersByTimeAsync(999);
+    // b 还在，宽限根本不该开始。
+    expect(stream.handles[0]!.stop).not.toHaveBeenCalled();
+
+    b();
+    await vi.advanceTimersByTimeAsync(999);
+    expect(stream.handles[0]!.stop).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(stream.handles[0]!.stop).toHaveBeenCalledTimes(1);
+
+    store.dispose();
+  });
+
+  it('缺省 / null / {} 归一到同一个 key，共用一条订阅', () => {
+    const stream = fakeStream();
+    const store = createDatasetStore({ stream });
+
+    const offs = [
+      store.subscribe('x:y', undefined, () => {}),
+      store.subscribe('x:y', null, () => {}),
+      store.subscribe('x:y', {}, () => {}),
+    ];
+    expect(stream.subscribeDataset).toHaveBeenCalledTimes(1);
+    expect(stream.calls[0]!.params).toEqual({});
+
+    for (const off of offs) off();
+    store.dispose();
+  });
+
+  it('宽限内重新订阅复用同一句柄，不重开也不停', async () => {
+    vi.useFakeTimers();
+    const stream = fakeStream();
+    const store = createDatasetStore({ stream });
+
+    const a = store.subscribe('x:y', {}, () => {});
+    a();
+    await vi.advanceTimersByTimeAsync(500);
+
+    const b = store.subscribe('x:y', {}, () => {});
+    expect(stream.subscribeDataset).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(stream.handles[0]!.stop).not.toHaveBeenCalled();
+
+    // 第二次离开才重新开始算宽限。
+    b();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(stream.handles[0]!.stop).toHaveBeenCalledTimes(1);
+
+    store.dispose();
+  });
+
+  it('断线保留最后一个事件，且结构上没有读/取数入口', async () => {
+    vi.useFakeTimers();
+    const stream = fakeStream();
+    const store = createDatasetStore({ stream });
+
+    const seen: DatasetEvent[] = [];
+    store.subscribe('x:y', {}, (event) => seen.push(event));
+    stream.emit(0, eventOf(1));
+    expect(seen).toEqual([eventOf(1)]);
+
+    stream.status = 'down';
+    expect(store.status()).toBe('down');
+    expect(store.peek('x:y', {})).toMatchObject({ data: { rows: [] }, asOf: 1 });
+
+    // 结构性约束：store 没有 HTTP 读写端口，也就不可能自己轮询。
+    expect('read' in store).toBe(false);
+    expect('fetch' in store).toBe(false);
+
+    // 断线之后既不重订、也不 refresh：旧值才是这段时间里唯一的数据来源。
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(stream.subscribeDataset).toHaveBeenCalledTimes(1);
+    expect(stream.handles[0]!.refresh).not.toHaveBeenCalled();
+
+    store.dispose();
+  });
+
+  it('页面隐藏时停掉所有句柄并保留需求，恢复时重订', () => {
+    const stream = fakeStream();
+    const store = createDatasetStore({ stream });
+
+    const off = store.subscribe('x:y', {}, () => {});
+    store.setPageVisible(false);
+    expect(stream.handles[0]!.stop).toHaveBeenCalledTimes(1);
+
+    store.setPageVisible(true);
+    expect(stream.subscribeDataset).toHaveBeenCalledTimes(2);
+    expect(stream.handles[1]!.stop).not.toHaveBeenCalled();
+
+    off();
+    store.dispose();
+  });
+
+  it('隐藏期间的新订阅只登记需求，不开句柄', () => {
+    const stream = fakeStream();
+    const store = createDatasetStore({ stream });
+
+    store.setPageVisible(false);
+    const off = store.subscribe('x:y', {}, () => {});
+    expect(stream.subscribeDataset).not.toHaveBeenCalled();
+
+    store.setPageVisible(true);
+    expect(stream.subscribeDataset).toHaveBeenCalledTimes(1);
+
+    off();
+    store.dispose();
+  });
+
+  it('refresh 只转给活跃句柄，且按完整 key 匹配', async () => {
+    vi.useFakeTimers();
+    const stream = fakeStream();
+    const store = createDatasetStore({ stream });
+
+    const off = store.subscribe('x:y', {}, () => {});
+    store.refresh('x:y', {});
+    expect(stream.handles[0]!.refresh).toHaveBeenCalledTimes(1);
+
+    // 参数不同就是另一份身份，不该借走这条句柄。
+    store.refresh('x:y', { limit: 2 });
+    store.refresh('x:z', {});
+    expect(stream.subscribeDataset).toHaveBeenCalledTimes(1);
+    expect(stream.handles[0]!.refresh).toHaveBeenCalledTimes(1);
+
+    // 宽限结束、句柄已停：refresh 安静地什么都不做。
+    off();
+    await vi.advanceTimersByTimeAsync(1_000);
+    store.refresh('x:y', {});
+    expect(stream.handles[0]!.refresh).toHaveBeenCalledTimes(1);
+
+    store.dispose();
+  });
+
+  it('status() 读页面连接，onStatus 转发这条订阅自己的状态', () => {
+    const stream = fakeStream();
+    stream.status = 'retrying';
+    const store = createDatasetStore({ stream });
+    expect(store.status()).toBe('retrying');
+
+    const statuses: StreamStatus[] = [];
+    store.subscribe('x:y', {}, () => {}, undefined, (status) => statuses.push(status));
+    // 句柄建立时立即回一次当前值。
+    expect(statuses).toEqual(['retrying']);
+
+    stream.emitStatus(0, 'live');
+    expect(statuses).toEqual(['retrying', 'live']);
+
+    // 页面级故障不进这张卡片的状态，反之亦然。
+    stream.status = 'down';
+    expect(store.status()).toBe('down');
+    expect(statuses).toEqual(['retrying', 'live']);
+
+    // 隐藏再恢复会换一条句柄，监听者跟着挂到新的那条上。
+    store.setPageVisible(false);
+    store.setPageVisible(true);
+    expect(statuses).toEqual(['retrying', 'live', 'retrying']);
+
+    store.dispose();
+  });
+
+  it('错误只交给提供了 onError 的订阅者', () => {
+    const stream = fakeStream();
+    const store = createDatasetStore({ stream });
+
+    const errors: DataError[] = [];
+    const a = store.subscribe('x:y', {}, () => {});
+    const b = store.subscribe('x:y', {}, () => {}, (error) => errors.push(error));
+
+    const failure: DataError = { code: 'upstream-error', message: 'x', retryable: true };
+    stream.emitError(0, failure);
+    expect(errors).toEqual([failure]);
+
+    a();
+    b();
+    store.dispose();
+  });
+
+  it('last 事件按 maxKeys 淘汰、按 lastTtlMs 过期', async () => {
+    vi.useFakeTimers();
+    const stream = fakeStream();
+    const store = createDatasetStore({ stream, maxKeys: 2, lastTtlMs: 1_000 });
+
+    store.subscribe('a:a', {}, () => {});
+    store.subscribe('b:b', {}, () => {});
+    store.subscribe('c:c', {}, () => {});
+    stream.emit(0, eventOf(1));
+    stream.emit(1, eventOf(2));
+    stream.emit(2, eventOf(3));
+
+    // 最早写进来的那份被淘汰，其余保留。
+    expect(store.peek('a:a', {})).toBeUndefined();
+    expect(store.peek('b:b', {})).toMatchObject({ asOf: 2 });
+    expect(store.peek('c:c', {})).toMatchObject({ asOf: 3 });
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(store.peek('c:c', {})).toBeUndefined();
+
+    store.dispose();
+  });
+
+  it('dispose 立刻停句柄、取消宽限，之后不再建订阅', async () => {
+    vi.useFakeTimers();
+    const stream = fakeStream();
+    const store = createDatasetStore({ stream });
+
+    const seen: DatasetEvent[] = [];
+    const off = store.subscribe('x:y', {}, (event) => seen.push(event));
+    off(); // 宽限计时中
+
+    store.dispose();
+    expect(stream.handles[0]!.stop).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(stream.handles[0]!.stop).toHaveBeenCalledTimes(1);
+    expect(store.peek('x:y', {})).toBeUndefined();
+
+    // 销毁后的需求不再建句柄，迟到的帧也不投递。
+    const late = store.subscribe('x:y', {}, (event) => seen.push(event));
+    expect(stream.subscribeDataset).toHaveBeenCalledTimes(1);
+    late();
+    stream.emit(0, eventOf(1));
+    expect(seen).toEqual([]);
+
+    store.dispose(); // 幂等
+    expect(stream.handles[0]!.stop).toHaveBeenCalledTimes(1);
+  });
+});
