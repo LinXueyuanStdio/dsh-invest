@@ -190,7 +190,9 @@ export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOption
     let registered: VenueHandle | undefined;
     try {
       ctx.effect(() => {
-        const handle = ctx.invest.provideVenue(ccxtManifests([source], undefined, credentialStore)[0]!);
+        const manifest = ccxtManifests([source], undefined, credentialStore)[0];
+        if (manifest === undefined) throw new Error('ccxt curated manifest 未生成');
+        const handle = ctx.invest.provideVenue({ ...manifest, plugin: PLUGIN_NAME });
         registered = handle;
         curated.set(source.id, handle);
         return handle;
@@ -243,7 +245,7 @@ export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOption
         let registered: VenueHandle | undefined;
         try {
           ctx.effect(() => {
-            registered = ctx.invest.provideVenue(manifest);
+            registered = ctx.invest.provideVenue({ ...manifest, plugin: PLUGIN_NAME });
             return registered;
           }, `ccxt:${manifest.id}`);
         } catch (error) {

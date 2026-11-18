@@ -123,6 +123,7 @@ import { createTradingRuntime, type TradingRuntime } from './host/trading/runtim
 import { createCredentialSeam, createSeamCredentialStore, type CredentialStoreOptions, type ProviderCredentials } from './host/trading/credentials.ts';
 import { createProviderConfigRegistry, type ProviderConfigRegistry } from './host/invest/provider-config.ts';
 import { handleProviderConfigRoute } from './host/invest/provider-config-routes.ts';
+import { handleProviderStatusRoute } from './host/invest/provider-status-routes.ts';
 import { createMarketWatch } from './host/trading/market-watch.ts';
 import { createWebSocketAgent, parseProxyUrl } from './host/feed/proxy.ts';
 import { createLiveBars, type LiveBars, type LiveBarEvent, type LiveSocket, type LiveTransport } from './host/feed/live.ts';
@@ -814,6 +815,11 @@ export interface InvestHandlerExtras {
   pluginSources?: () => readonly PluginSourceInfo[];
   /** provider 注册的配置（字段 + 后端实现）；缺席时 `/provider-config*` 回 503。 */
   providerConfigs?: ProviderConfigRegistry;
+  /**
+   * 当前注册的 venue 投影（带 `plugin` 归属）；`/provider-status` 与
+   * `/provider-config` 一起决定这张表能不能答。缺席时回 503。
+   */
+  venueInfos?: () => readonly import('./shared/invest/index.ts').VenueInfo[];
   /** M2 Router 的合并读模型;缺席时 `/router/*` 回 502 而不是落进旧分派。 */
   investDirectory?: InvestDirectory;
   /** Hub 的统计（`/router/hub`，给 health/诊断用）。 */
@@ -2155,6 +2161,18 @@ export function createInvestHandler(
       if (method === 'GET' || method === 'HEAD') return serveProfile(res, extras);
       if (method === 'PUT') return writeProfileRoute(req, res, extras, log);
       sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
+      return;
+    }
+    if (route === '/provider-status') {
+      if (extras?.providerConfigs === undefined || extras.venueInfos === undefined) {
+        sendError(res, route, 503, 'not-implemented', '这个部署没有接 provider 状态所需的注册面。');
+        return;
+      }
+      await handleProviderStatusRoute(req, res, route, method, {
+        venues: extras.venueInfos,
+        backends: () => extras.providerConfigs!.list(),
+        revision: () => extras.providerConfigs!.revision(),
+      });
       return;
     }
     if (route === '/provider-config' || route.startsWith('/provider-config/')) {
@@ -3729,6 +3747,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           updateCheck: (hints) => runtime.updateCheck(hints),
           pluginSources: () => sourceRegistry.list(),
           providerConfigs,
+          venueInfos: () => investRuntime.venues(),
           datasetRoutes: {
             datasets: () => investRuntime.datasets(),
             providerOf: (id) => investRuntime.datasetOf(id),

@@ -71,6 +71,8 @@ export interface VenueCaps {
 /** 一份 venue 的只读投影。 */
 export interface VenueInfo {
   readonly id: VenueId;
+  /** 注册它的 npm 包名；老插件可能没有。 */
+  readonly plugin?: string;
   readonly display: LocalizedText;
   readonly description?: LocalizedText;
   readonly markets: readonly MarketInfo[];
@@ -194,6 +196,7 @@ export function projectVenueInfo(manifest: VenueManifest): VenueInfo {
   };
   return cloneData({
     id: manifest.id,
+    ...(manifest.plugin === undefined ? {} : { plugin: manifest.plugin }),
     display: manifest.display,
     ...(manifest.description === undefined ? {} : { description: manifest.description }),
     markets,

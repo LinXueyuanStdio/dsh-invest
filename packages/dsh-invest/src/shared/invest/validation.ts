@@ -53,6 +53,14 @@ function checkLabel(manifest: VenueManifest): void {
   }
 }
 
+/** `plugin` 是可选归属：给了就必须是一个非空包名，空串不算「没给」。 */
+function checkPlugin(manifest: VenueManifest): void {
+  if (manifest.plugin === undefined) return;
+  if (typeof manifest.plugin !== 'string' || manifest.plugin.trim() === '') {
+    invalid(`venue ${manifest.id} 的 plugin 必须是非空包名`);
+  }
+}
+
 /** 切面键必须被本版本实现；未知键拒绝，不静默忽略。 */
 function checkFacetNames(manifest: VenueManifest): void {
   for (const name of Object.keys(manifest.facets)) {
@@ -97,6 +105,7 @@ export function validateManifest(
    */
   const normalized: VenueManifest = id === manifest.id ? manifest : { ...manifest, id };
   checkLabel(normalized);
+  checkPlugin(normalized);
   /*
    * 空 markets 只对「详情源」合法：RSS / 币种资料没有市场轴，硬塞一个假市场等于
    * 把「不知道」写成「知道」。反过来，带市场轴的切面没有市场声明就是自相矛盾。

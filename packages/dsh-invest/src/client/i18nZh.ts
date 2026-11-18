@@ -1565,6 +1565,12 @@ export const DICT_ZH = {
   'providerPage.configuredMasked': '已配置 · {masked}',
   'providerPage.notConfigured': '未配置',
   'providerPage.envFallback': '未配置；将从环境变量 {env} 读取',
+  'providerPage.statusVenues': '{count} 个行情源',
+  'providerPage.statusInUse': '{count} 张图在用',
+  'providerPage.statusConfigured': '已配置',
+  'providerPage.statusNotConfigured': '未配置',
+  'providerPage.statusMissing': '未注册（可能已停用或尚未加载）',
+  'providerPage.statusFailed': '读不到运行状态：{message}',
 } satisfies Record<string, string>;
 
 /** 字典的 key 联合。 */

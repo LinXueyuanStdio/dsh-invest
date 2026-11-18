@@ -48,6 +48,7 @@ export const acme: VenueManifest = {
 | `markets` | ✅ | 允许为空（**仅** detail-only 源） | `shared/invest/manifest.ts:367-374` |
 | `facets` | ✅ | 至少一个 | `validation.ts:167-169` |
 | `requiresApiKey` | | 宿主才会按工作区把凭据放进 `history.fetch` 的 `q.credentials` | `shared/invest/manifest.ts:354-355`；`host/feed/index.ts:1418-1427` |
+| `plugin` | | 提供它的 npm 包名（`dsh-invest-provider-acme`）。插件页的行页与 `/provider-status` 按它把 venue 归到包；**不带就没有归属**（不报错，但状态表与「被几张图使用」看不到这个源） | `shared/invest/manifest.ts:349-357`；`host/invest/provider-status.ts` |
 
 ## 3 · markets[]
 

@@ -1569,4 +1569,10 @@ export const DICT_EN = {
   'providerPage.configuredMasked': 'Configured · {masked}',
   'providerPage.notConfigured': 'Not configured',
   'providerPage.envFallback': 'Not configured; will read the {env} environment variable',
+  'providerPage.statusVenues': 'Market sources: {count}',
+  'providerPage.statusInUse': 'Charts using it: {count}',
+  'providerPage.statusConfigured': 'Configured',
+  'providerPage.statusNotConfigured': 'Not configured',
+  'providerPage.statusMissing': 'Not registered (disabled or not loaded yet)',
+  'providerPage.statusFailed': 'Could not read the runtime state: {message}',
 } satisfies Record<DictKey, string>;
