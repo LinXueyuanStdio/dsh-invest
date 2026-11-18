@@ -239,11 +239,12 @@ peer 会让**旧宿主整份 bundle 静默跳过**——代价远大于一条可
 | `dsh-invest` | `0.3.0` | `0.4.0` | 新公开面(dataset 契约、`ctx.invest.data`、`homeDir`、`features`) |
 | `dsh-invest-home` | `0.1.0` | `0.2.0` | 发现页(卡片/布局/详情栈/搜索) |
 | `dsh-invest-provider-eastmoney` | `0.2.0` | `0.3.0` | 首页三张卡 + 详情 + dataset/lake |
-| `dsh-invest-provider-viben` | `0.1.0` | `0.2.0` | 跟随首页 `0.2.0` 的 peer 下界 |
+| `dsh-invest-provider-viben` | `0.1.0` | `0.1.0` | 本版**不**升版本:唯一的行为变更(删旧 `discover` tab)延期,发布一个空 minor 没有意义 |
 
 子插件对核心/首页一律写 `workspace:^`(发布时替换成 `^<minor>`)。消费者升级到
-核心 `0.4.x` 时,首页需要 `>=0.2.0`;东财与 Viben 的 peer 也随之上移。**`0.3.x` 的
-子插件仍能装**,但它们拿不到新面(按 `features` / 形状再证降级)。
+核心 `0.4.x` 时,首页需要 `>=0.2.0`;东财的 peer 也随之上移。**`0.3.x` 的
+子插件仍能装**,但它们拿不到新面(按 `features` / 形状再证降级)。Viben 仍是
+`0.1.x`,它的登录/缓存改动会在自己的提交里再升版本。
 
 ### 9.2 新增的公开面
 

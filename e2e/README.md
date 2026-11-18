@@ -17,6 +17,8 @@ Playwright 在**真页面**上点出来的轨迹；组件行为与产物接线�
 | `detail` | [`stock-detail/`](./stock-detail/) | 标的详情的资讯/简况/盘口与状态 | 默认 `page.route` 注入；真实源 opt-in |
 | `stream` | [`stream/`](./stream/) | 合并推送：宿主只挂一条上游连接 | 公网；起本地 CONNECT 代理 |
 | `ccxt` | [`ccxt/`](./ccxt/) | CCXT 长尾所：图表、Key、下单、自选 | 默认 mock；真实公网 opt-in |
+| `home` | [`home/`](./home/) | 首页:发现页卡片网格/详情栈/自定义布局/搜索,以及 OAuth 登录 | 公网(东财;Viben 走 mock) |
+| `onboarding` | [`onboarding/`](./onboarding/) | 首次引导:首开弹窗、问卷、跳过与重开 | 无（只用本地引导状态） |
 | `providers` | [`providers/`](./providers/) | 每个 provider 一条「搜到 → 点中 → 画出 K 线」 | 公网；部分套件要凭据 |
 | `fmp` | [`fmp/`](./fmp/) | FMP 美股 EOD 与自选 | `FMP_API_KEY` |
 | `longbridge` | [`longbridge/`](./longbridge/) | 长桥行情与账户 | 长桥 token |

@@ -52,6 +52,8 @@ pnpm-workspace.yaml        workspace 成员声明(唯一事实源;根 package.js
 pnpm-lock.yaml             唯一的锁文件(npm 的 package-lock.json 已删)
 docs/architecture/         架构文档 —— **动手前先读 08-engineering 与对应主题篇**
                            (`D-xx` / `U-xx` 是跨篇锚点:裁定与待裁项就落在各自主题篇里)
+docs/home/                首页(发现页/卡片/布局)的设计规格 `arch.html` —— 卡片契约、
+                           布局权威、降级路径与验收清单都在这里
 AGENTS.md / COMPATIBILITY.md / CONTRIBUTING.md
                            仓库级文档,不进 npm 包
 packages/dsh-invest/       ★ 核心包(微内核;npm 包名仍是 dsh-invest)

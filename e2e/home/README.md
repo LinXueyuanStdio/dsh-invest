@@ -36,6 +36,6 @@ Viben 的登录与四个 tab 走 mock，不需要公网。
 - 自定义弹窗的**只读态**（布局同步不可用）同样需要注入失败，e2e 只覆盖可写路径。
 - 搜索只有在目录索引已经建好时才会出结果；刚启动的运行多半是
   `warming`/`empty`，所以故事接受这三种落定状态，命中时才顺带点开第一条。
-- 本目录**尚未**登记进 `.github/workflows/e2e.yml` 的 `SUITES`（`01-home` 落地时就
-  没登记，`02-discover` 沿用现状）。要进 CI 必须同时补 `SUITES` 与 `e2e/README.md`
-  的套件表；两个文件在 Task 22 时都有其它 agent 的未提交改动，因此留给它们的 owner。
+- 本目录已登记进 `.github/workflows/e2e.yml` 的 `SUITES`（id `home`）与
+  `e2e/README.md` 的套件表。CI 的 push/PR 默认集仍只跑 `watchlist`;手动 `all`
+  或 `home` 才会跑这里。
