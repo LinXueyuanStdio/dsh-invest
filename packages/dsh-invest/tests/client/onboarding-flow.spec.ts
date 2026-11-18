@@ -32,6 +32,7 @@ function api(calls: string[], update: () => Promise<void> = async () => { calls.
   return {
     async read() { return { status: 'new', skill: 'registered' }; },
     update: update as OnboardingApi['update'],
+    async writeProfile(profile) { calls.push('writeProfile'); return profile; },
   };
 }
 

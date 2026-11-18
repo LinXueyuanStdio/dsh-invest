@@ -65,6 +65,10 @@ describe('设置变更', () => {
       label: '主账户',
       createdAt: 1,
       updatedAt: 1,
+      proxy: { mode: 'global' as const, url: '' },
+      capabilities: [],
+      accountIds: [],
+      sourceIds: [],
     };
     expect(changedSettingFields(make(), make({ exchanges: [connection] }))).toEqual(['exchanges.changed']);
     expect(changedSettingFields(make({ exchanges: [connection] }), make())).toEqual(['exchanges.changed']);
