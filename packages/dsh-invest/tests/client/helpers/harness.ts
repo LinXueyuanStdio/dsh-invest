@@ -97,6 +97,22 @@ export class TestSlots implements SlotsLike {
   optionsOf(name: string): Record<string, unknown> | undefined {
     return (this.byName.get(name) ?? [])[0]?.options;
   }
+
+  /** 该席位某条注册的组件(按 keyed 席位的 key 取;配置卡片用)。 */
+  componentOfKey<T = unknown>(name: string, key: string): T | undefined {
+    return (this.byName.get(name) ?? []).find((entry) => entry.options['key'] === key)?.component as T | undefined;
+  }
+
+  /** 该席位某条注册的选项(按 key 取)。 */
+  optionsOfKey(name: string, key: string): Record<string, unknown> | undefined {
+    return (this.byName.get(name) ?? []).find((entry) => entry.options['key'] === key)?.options;
+  }
+
+  /** 该席位上全部 keyed 席位的 key(断言行页名单用)。 */
+  keysOf(name: string): string[] {
+    return (this.byName.get(name) ?? [])
+      .flatMap((entry) => typeof entry.options['key'] === 'string' ? [entry.options['key'] as string] : []);
+  }
 }
 
 /** 语言服务替身:真实的回退链与「重复注册抛错」语义。 */
