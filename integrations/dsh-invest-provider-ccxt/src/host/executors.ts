@@ -28,6 +28,7 @@ import type {
 import type { CcxtExchangeInfo } from './discovery.ts';
 import { canonicalMarketKeyOf } from './discovery.ts';
 import { ccxtExecutorModes, credentialFieldsOf, ccxtFetchOf, executorIdFor } from './exchange.ts';
+import { venueIdOfExchange } from '../shared/descriptor.ts';
 import { isDerivativeMarketType, loadCcxtExchange, type CcxtExchangeLike, type CcxtLoader } from './venue.ts';
 import { executionError } from './execution-error.ts';
 
@@ -460,8 +461,9 @@ export function createCcxtExecutorFactory(
   options: { readonly load?: CcxtLoader; readonly credentials?: ProviderCredentials } = {},
 ): ExecutorFactory {
   return {
+    // 执行器身份与行情身份是同一个 venue id(ccxt 命名空间),否则账户卡与图表对不上。
     id: executorIdFor(info.id, market, mode),
-    venue: info.id,
+    venue: venueIdOfExchange(info.id),
     create(scope: ExecutorScope): TradingExecutor {
       return createCcxtExecutor({
         info,

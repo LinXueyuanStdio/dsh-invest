@@ -24,6 +24,7 @@ import type {
   DetailResult,
 } from 'dsh-invest';
 import { CURATED_IDS } from '../shared/catalog.ts';
+import { exchangeIdOfVenue } from '../shared/descriptor.ts';
 import { coinbaseTicker, hyperliquidTicker } from './ticker.ts';
 import {
   createClientCache,
@@ -43,7 +44,7 @@ export interface CcxtDetailOptions {
    * 已发现的交易所 id(每次 `accepts` 重新采样)。
    *
    * 传函数而不是 `Set`:发现是异步的,调用方要能在这之后把长尾补进来。
-   * 缺省只认 curated 五个 —— 没接发现链的手工构造不会去猜长尾交易所。
+   * 缺省只认 curated 源 —— 没接发现链的手工构造不会去猜长尾交易所。
    */
   readonly exchanges?: () => Iterable<string>;
   /** 交易所加载器;缺省动态加载 ccxt。测试注入假客户端。 */
@@ -228,23 +229,25 @@ export function ccxtDetailProvider(options: CcxtDetailOptions = {}): DetailProvi
     label: { zh: 'CCXT 交易所', en: 'CCXT exchange' },
     priority: options.priority ?? 200,
     accepts: ({ venue, ticker }) => {
-      const exchange = venue.trim().toLowerCase();
-      if (exchange === '' || !isKnown(exchange)) return false;
-      return symbolOf(exchange, ticker) !== undefined;
+      const known = venue.trim().toLowerCase();
+      if (known === '' || !isKnown(known)) return false;
+      // 判定用 venue id(命名空间里的公共身份),取数用反解析出的交易所 id。
+      return symbolOf(exchangeIdOfVenue(known) ?? known, ticker) !== undefined;
     },
     async depth(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<DepthSnapshot>> {
-      const exchangeId = query.venue.trim().toLowerCase();
-      if (exchangeId === '' || !isKnown(exchangeId)) {
+      const venue = query.venue.trim().toLowerCase();
+      if (venue === '' || !isKnown(venue)) {
         return {
           ok: false,
           code: 'not-covered',
           message: messageOf(
             query.locale,
-            `CCXT 没有发现交易所 ${exchangeId || '(空)'}。`,
-            `CCXT has not discovered exchange ${exchangeId || '(empty)'}.`,
+            `CCXT 没有发现交易所 ${venue || '(空)'}。`,
+            `CCXT has not discovered exchange ${venue || '(empty)'}.`,
           ),
         };
       }
+      const exchangeId = exchangeIdOfVenue(venue) ?? venue;
       const symbol = symbolOf(exchangeId, query.ticker);
       if (symbol === undefined) {
         return {

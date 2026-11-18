@@ -3,7 +3,7 @@
  *
  * 分两步,因为 `ccxt` 是**可选、动态加载**的依赖:
  *
- * 1. **curated 五个**(Coinbase / Hyperliquid / OKX / Bybit / Kraken)同步注册。它们
+ * 1. **curated 源**(Coinbase / Hyperliquid / Polymarket 永续 / OKX / Bybit / Kraken)同步注册。它们
  *    各自有周期表、单页上限、ticker 映射或 WS 推送 —— 这些是手写过的协议知识。
  * 2. 其余交易所由 `discoverExchangeIds()` 在 `import('ccxt')` 成功后注册成长尾源。
  *    发现失败只告警:插件照常可用,只是没有长尾。
@@ -28,7 +28,7 @@ import { discoverExchanges, type ExchangeListLoader } from './host/discovery.ts'
 import { ccxtVenue } from './host/venue.ts';
 import type { CredentialStoreFactory } from './host/exchange.ts';
 import { ccxtLongTailManifests, ccxtManifests } from './shared/manifest.ts';
-import { PLUGIN_NAME, SOURCES, type CcxtSource } from './shared/descriptor.ts';
+import { exchangeIdOfVenue, PLUGIN_NAME, SOURCES, type CcxtSource } from './shared/descriptor.ts';
 import type { CtxLike } from './shared/context.ts';
 
 /** 本次 apply 的 logger;宿主没提供时退回 console 后备。 */
@@ -68,7 +68,7 @@ export interface CcxtApplyOptions {
 }
 
 /**
- * provider 配置的注册器：curated 五个同步注册，发现回来的长尾在之后补注册。
+ * provider 配置的注册器：curated 源同步注册，发现回来的长尾在之后补注册。
  *
  * 这几百个交易所的配置卡**不在界面里一次画出来**：宿主只投影「已配置」的，
  * 未配置的从一个可搜索的 provider 选择器里选；保存仍是环境变量语义，写进官方
@@ -182,7 +182,8 @@ export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOption
     ? (options) => ctx.invest.credentialStore(options)
     : undefined;
   const registerProviderConfig = registerProviderConfigs(ctx, warn);
-  for (const source of SOURCES) registerProviderConfig(source.id, source.label);
+  // 配置卡按**上游交易所**注册(环境变量名是 `COINBASE_API_KEY`),不是 venue id。
+  for (const source of SOURCES) registerProviderConfig(exchangeIdOfVenue(source.id) ?? source.id, source.label);
 
   const curated = new Map<string, VenueHandle>();
   for (const source of SOURCES) {
@@ -223,15 +224,15 @@ export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOption
       for (const info of infos) registerProviderConfig(info.id);
       const byId = new Map(infos.map((info) => [info.id, info]));
       // curated 的 execution 切面用真实发现信息补上（apiUrl/requiredCredentials 不再手写）。
-      for (const [id, handle] of curated) {
-        const info = byId.get(id);
+      for (const [venueId, handle] of curated) {
+        const info = byId.get(exchangeIdOfVenue(venueId) ?? venueId);
         if (info === undefined) continue;
-        const replacement = ccxtManifests(SOURCES.filter((source) => source.id === id), byId, credentialStore)[0];
+        const replacement = ccxtManifests(SOURCES.filter((source) => source.id === venueId), byId, credentialStore)[0];
         if (replacement === undefined) continue;
         try {
           handle.replace(replacement);
         } catch (error) {
-          warn(`${PLUGIN_NAME} curated 源 ${id} 的执行切面未注册:${describeError(error)}`);
+          warn(`${PLUGIN_NAME} curated 源 ${venueId} 的执行切面未注册:${describeError(error)}`);
         }
       }
       // 长尾按市场身份逐个过滤：settle 未知 / future / option 跳过，一个都不剩才整条不注册（见共享 manifest）。

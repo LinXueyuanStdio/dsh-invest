@@ -81,12 +81,31 @@ describe('ccxtDetailProvider / accepts', () => {
     expect(provider.accepts({ venue: 'mexc', ticker: 'BTC/USDT' })).toBe(false);
   });
 
-  it('缺省只认 curated 五个(发现结果由 apply 注入)', () => {
+  it('缺省只认 curated 源(命名空间里的 venue id)', () => {
     const provider = ccxtDetailProvider();
-    expect(provider.accepts({ venue: 'coinbase', ticker: 'BTC-USD' })).toBe(true);
-    expect(provider.accepts({ venue: 'hyperliquid', ticker: 'BTC' })).toBe(true);
-    expect(provider.accepts({ venue: 'okx', ticker: 'BTC/USDT' })).toBe(true);
-    expect(provider.accepts({ venue: 'gate', ticker: 'BTC/USDT' })).toBe(false);
+    expect(provider.accepts({ venue: 'ccxt.coinbase', ticker: 'BTC-USD' })).toBe(true);
+    expect(provider.accepts({ venue: 'ccxt.hyperliquid', ticker: 'BTC' })).toBe(true);
+    expect(provider.accepts({ venue: 'ccxt.okx', ticker: 'BTC/USDT' })).toBe(true);
+    expect(provider.accepts({ venue: 'ccxt.gate', ticker: 'BTC/USDT' })).toBe(false);
+    // 裸交易所 id 不是公共身份:预测市场的 venue `polymarket` 也不能落到 ccxt 上。
+    expect(provider.accepts({ venue: 'coinbase', ticker: 'BTC-USD' })).toBe(false);
+    expect(provider.accepts({ venue: 'polymarket', ticker: 'BTC/USD:PUSD' })).toBe(false);
+  });
+
+  it('venue 命名空间反解析成交易所 id 取数', async () => {
+    const seen: string[] = [];
+    const provider = ccxtDetailProvider({
+      exchanges: () => ['ccxt.polymarket'],
+      load: async (exchange) => {
+        seen.push(exchange);
+        return exchangeOf(async () => ({ ...BOOK, symbol: 'SP500/USD:PUSD' }));
+      },
+    });
+    expect(provider.accepts({ venue: 'ccxt.polymarket', ticker: 'SP500/USD:PUSD' })).toBe(true);
+    expect(provider.accepts({ venue: 'polymarket', ticker: 'BTC/USDT' })).toBe(false);
+    const result = await provider.depth!({ venue: 'ccxt.polymarket', ticker: 'SP500/USD:PUSD', locale: 'zh' }, ports());
+    expect(result.ok).toBe(true);
+    expect(seen).toEqual(['polymarket']);
   });
 
   it('只实现 depth,不伪造 news / profile', () => {

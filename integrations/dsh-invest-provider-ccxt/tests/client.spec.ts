@@ -50,7 +50,7 @@ describe('client apply', () => {
     const { ctx, charts } = host();
     apply(ctx);
     expect(charts.entries.map((entry) => entry.id)).toEqual([
-      'coinbase', 'hyperliquid', 'okx', 'bybit', 'kraken',
+      'ccxt.coinbase', 'ccxt.hyperliquid', 'ccxt.polymarket', 'ccxt.okx', 'ccxt.bybit', 'ccxt.kraken',
     ]);
     // 数据一律由宿主的 `/data/:venue/*` 提供:这里只声明周期。
     expect(charts.entries.every((entry) => entry.create === undefined)).toBe(true);

@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- **breaking:venue id 全部加上 ccxt 命名空间**。本包注册的每个 venue 现在都是
+  `ccxt.<上游交易所 id>`(`ccxt.coinbase` / `ccxt.okx` / `ccxt.polymarket` …),执行器 id
+  随之变成 `live:<venue>:<market>`。上游 id 只留在 provider 内部(加载 ccxt、拼请求、
+  凭据环境变量)。旧图表/自选里的 `COINBASE:…` 需要重选标的(插件尚未发布,不做迁移)。
+  这样同一平台的两个产品(预测市场 vs 永续)与两个插件服务同一交易所时,身份不会
+  取决于注册顺序。
+- 新增 curated 源 `ccxt.polymarket`:Polymarket 永续(`linear-pusd`)。ccxt 里的
+  `polymarket` 是永续站;预测市场由独立 provider 以 venue `polymarket` 注册。
+  分隔符用 `.` 而不是 `:`:`VENUE:TICKER` 的冒号已经被符号本身用掉(永续 ticker 是
+  `SP500/USD:PUSD`);核心的 venue id 规则因此允许 `.`。
 - 诊断改走宿主 context 的 `ctx.logger`（缺席时 console 后备）；不再直接写 console。
 
 ## 0.3.0 - 2026-11-16

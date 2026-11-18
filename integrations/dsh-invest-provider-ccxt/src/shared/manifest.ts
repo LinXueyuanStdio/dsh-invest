@@ -36,12 +36,19 @@ import type {
 import { ccxtDetailProvider } from '../host/detail.ts';
 import { createCcxtExecutorFactory } from '../host/executors.ts';
 import { ccxtCredentials, type CredentialStoreFactory } from '../host/exchange.ts';
-import { ccxtExecutorModes, createCcxtExchangeAdapter, credentialFieldsOf } from '../host/exchange.ts';
+import { ccxtExecutorModes, createCcxtExchangeAdapter, credentialFieldsOf, executorIdFor } from '../host/exchange.ts';
 import { createCcxtBarSource, encodeLakeSymbol, weightPerMinuteOf } from '../host/lake.ts';
 import { hyperliquidStream } from '../host/stream.ts';
 import { connectCcxtStream } from '../host/stream-driver.ts';
 import { ccxtVenue, classifyCcxtError } from '../host/venue.ts';
-import { DEFAULT_TIMEFRAMES, SOURCES, timeframesOf, type CcxtSource } from './descriptor.ts';
+import {
+  DEFAULT_TIMEFRAMES,
+  exchangeIdOfVenue,
+  SOURCES,
+  timeframesOf,
+  venueIdOfExchange,
+  type CcxtSource,
+} from './descriptor.ts';
 import type { CcxtExchangeInfo, CcxtExecutionHas } from '../host/discovery.ts';
 import { canonicalMarketKeyOf, resolvedMarketTypes } from '../host/discovery.ts';
 import { ccxtVelaTimeframes, NATIVE_VENUE_IDS } from './catalog.ts';
@@ -251,7 +258,8 @@ export function catalogOf(venue: Venue, markets: readonly MarketDecl[]): Catalog
 
 /** 只有 Hyperliquid 有可用的推送描述；其它 curated 源没有 WS。 */
 function streamOf(source: CcxtSource): StreamFacet | undefined {
-  if (source.id !== 'hyperliquid') return undefined;
+  // 判的是上游交易所(命名空间之外的 id),不是 venue id。
+  if (exchangeIdOfVenue(source.id) !== 'hyperliquid') return undefined;
   return {
     caps: {
       channels: ['bars'],
@@ -310,7 +318,7 @@ function manifestOf(
     display: { zh: source.label, en: source.label },
     description: { zh: source.description, en: source.description },
     assetClass: 'crypto',
-    // curated 的五个是手工维护的已知源，允许进全局 symbol search；长尾仍靠 dynamicScreen 过滤。
+    // curated 源是手工维护的已知源，允许进全局 symbol search；长尾仍靠 dynamicScreen 过滤。
     dynamicScreen: true,
     marketType: source.market === 'spot' ? 'spot' : 'perp',
     order: source.order,
@@ -328,7 +336,7 @@ function manifestOf(
 
 /**
  * curated 的 manifest（长尾不在此列）。
- * @param sources - 缺省为 `SOURCES`（五个 curated）。
+ * @param sources - 缺省为 `SOURCES`（curated 源）。
  * @returns 每个源一份 manifest。
  */
 export function ccxtManifests(
@@ -336,11 +344,16 @@ export function ccxtManifests(
   infos?: ReadonlyMap<string, CcxtExchangeInfo>,
   credentialStore?: CredentialStoreFactory,
 ): readonly VenueManifest[] {
-  return sources.map((source) => manifestOf(source, infos?.get(source.id), credentialStore));
+  return sources.map((source) => {
+    // sources 的 id 是命名空间里的 venue id;发现结果按上游交易所 id 建表。
+    const exchangeId = exchangeIdOfVenue(source.id) ?? source.id;
+    return manifestOf(source, infos?.get(exchangeId), credentialStore);
+  });
 }
 
 /** depth 详情切面：每个 venue 只认自己的 ticker，depth 由共享 provider 解析。 */
 function detailOf(venueId: string): DetailFacet {
+  // provider 自己按命名空间把 venue id 反解析成交易所 id。
   const provider = ccxtDetailProvider({ exchanges: () => [venueId] });
   return {
     caps: { sections: ['depth'] },
@@ -416,7 +429,7 @@ function executionOf(
     },
     credential: Array.isArray(info.requiredCredentials) ? credentialFieldsOf(info, 'live') : [],
     perMarket: true,
-    executorId: (mode, market) => `${mode}:ccxt:${info.id}:${market}`,
+    executorId: (mode, market) => executorIdFor(info.id, market, mode as never),
     createIn: (mode, market, scope) => createCcxtExecutorFactory(
       info,
       market,
@@ -438,6 +451,8 @@ function executionOf(
  */
 function lakeOf(info: CcxtExchangeInfo, markets: readonly MarketDecl[]): LakeFacet {
   const lakeMarketTypes = markets.map(marketKeyOf);
+  // 湖的身份也走命名空间:读写两侧必须都是 `ccxt.<exchange>`,否则读不回写出的事。
+  const venueId = venueIdOfExchange(info.id);
   return {
     caps: {
       markets: lakeMarketTypes,
@@ -446,11 +461,11 @@ function lakeOf(info: CcxtExchangeInfo, markets: readonly MarketDecl[]): LakeFac
     },
     // 长尾可能同时有 spot 与 perp，`Venue` 的市场轴表达不了；只在唯一市场时供热读。
     ...(lakeMarketTypes.length === 1
-      ? { map: { venue: info.id, marketType: lakeMarketTypes[0]!, ticker: encodeLakeSymbol } }
+      ? { map: { venue: venueId, marketType: lakeMarketTypes[0]!, ticker: encodeLakeSymbol } }
       : {}),
     create(port) {
       const bars = createCcxtBarSource({
-        id: info.id,
+        id: venueId,
         http: port.fetchJson as never,
         ...(info.rateLimitMs === undefined ? {} : { rateLimitMs: info.rateLimitMs }),
         marketTypes: lakeMarketTypes,
@@ -465,7 +480,12 @@ export function ccxtLongTailManifests(
   credentialStore?: CredentialStoreFactory,
 ): readonly VenueManifest[] {
   const manifests: VenueManifest[] = [];
-  const curated = new Set(SOURCES.map((source) => source.id));
+  // curated 已经认领的上游交易所 id:长尾同一个交易所不再注册第二份。
+  const curated = new Set(
+    SOURCES
+      .map((source) => exchangeIdOfVenue(source.id))
+      .filter((exchangeId): exchangeId is string => exchangeId !== undefined),
+  );
   const native = new Set(NATIVE_VENUE_IDS);
   for (const info of infos) {
     // curated 已有手写 manifest；发现结果里的同 id 不能再产一份（会撞 venue id）。
@@ -491,9 +511,11 @@ export function ccxtLongTailManifests(
       const resolution = RESOLUTION_OF[timeframe];
       return resolution === undefined ? [] : [resolution];
     });
-    const venue = ccxtVenue({ id: info.id, market: 'any', timeframes: vela, maxLimit: 1000 });
+    const venueId = venueIdOfExchange(info.id);
+    const venue = ccxtVenue({ id: venueId, market: 'any', timeframes: vela, maxLimit: 1000 });
     manifests.push({
-      id: info.id,
+      id: venueId,
+      // 展示名仍是上游交易所的名字:命名空间是身份,不是给人看的标题。
       display: { zh: info.id, en: info.id },
       description: { zh: `${info.id} public data (ccxt)`, en: `${info.id} public data (ccxt)` },
       assetClass: 'crypto',
@@ -502,7 +524,7 @@ export function ccxtLongTailManifests(
       markets,
       facets: {
         catalog: catalogOf(venue, markets),
-        detail: detailOf(info.id),
+        detail: detailOf(venueId),
         // 没有 OHLCV 的交易所只提供目录/详情，不伪造历史或湖能力。
         ...(info.hasFetchOHLCV
           ? {

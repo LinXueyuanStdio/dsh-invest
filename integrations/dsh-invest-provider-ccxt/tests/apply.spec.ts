@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { applyWith, name } from '../src/index.ts';
 import type { DetailProvider, ExchangeAdapter, ExecutorFactory, InvestHostCtx, LakeDriverFactory, VenueManifest } from 'dsh-invest';
 import { CURATED_IDS } from '../src/shared/catalog.ts';
+import { venueIdOfExchange } from '../src/shared/descriptor.ts';
+
+/** 上游交易所 id → 本插件的 venue id(`ccxt.<exchange>`)。 */
+const venue = venueIdOfExchange;
 import type { CtxLike, InjectedCtxLike } from '../src/shared/context.ts';
 
 interface Entry {
@@ -95,12 +99,12 @@ describe('applyWith', () => {
     // 同步阶段只有 curated manifest:发现还没回来。
     expect(manifests.map((entry) => entry.id)).toEqual([...CURATED_IDS]);
     await flush();
-    expect(manifests.map((entry) => entry.id)).toEqual(expect.arrayContaining(['gate', 'mexc']));
+    expect(manifests.map((entry) => entry.id)).toEqual(expect.arrayContaining([venue('gate'), venue('mexc')]));
     // 原生 Binance 覆盖的 id 不再由 ccxt 注册：注册顺序不能决定谁缺席。
     for (const native of ['binance', 'binanceusdm', 'binancecoinm']) {
       expect(manifests.map((entry) => entry.id)).not.toContain(native);
     }
-    const gate = manifests.find((entry) => entry.id === 'gate')!;
+    const gate = manifests.find((entry) => entry.id === venue('gate'))!;
     expect(gate.order).toBe(100);
   });
 
@@ -116,12 +120,12 @@ describe('applyWith', () => {
       loadExchanges: async () => ({ exchanges: ['gate', 'mexc', ...CURATED_IDS], gate: exchange(), mexc: exchange() }),
     });
     const detailOf = (id: string) => manifests.find((manifest) => manifest.id === id)?.facets.detail;
-    expect(detailOf('coinbase')?.accepts({ venue: 'coinbase', symbol: 'BTC-USD' })).toBe(true);
-    expect(detailOf('gate')).toBeUndefined();
+    expect(detailOf(venue('coinbase'))?.accepts({ venue: venue('coinbase'), symbol: 'BTC-USD' })).toBe(true);
+    expect(detailOf(venue('gate'))).toBeUndefined();
     await flush();
-    expect(detailOf('gate')?.accepts({ venue: 'gate', symbol: 'BTC/USDT' })).toBe(true);
-    expect(detailOf('mexc')?.accepts({ venue: 'mexc', symbol: 'ETH/USDT' })).toBe(true);
-    expect(detailOf('coinbase')?.accepts({ venue: 'tencent', symbol: '600519' })).toBe(false);
+    expect(detailOf(venue('gate'))?.accepts({ venue: venue('gate'), symbol: 'BTC/USDT' })).toBe(true);
+    expect(detailOf(venue('mexc'))?.accepts({ venue: venue('mexc'), symbol: 'ETH/USDT' })).toBe(true);
+    expect(detailOf(venue('coinbase'))?.accepts({ venue: 'tencent', symbol: '600519' })).toBe(false);
   });
 
   it('可表达的长尾走 manifest；不支持 OHLCV 的留在旧表且周期为空', async () => {
@@ -142,9 +146,9 @@ describe('applyWith', () => {
       }),
     });
     await flush();
-    expect(manifests.find((entry) => entry.id === 'gate')?.facets.history!.caps.timeframes)
+    expect(manifests.find((entry) => entry.id === venue('gate'))?.facets.history!.caps.timeframes)
       .toEqual(['1m', '60m', '1d']);
-    const noOhlcv = manifests.find((entry) => entry.id === 'no-ohlcv')!;
+    const noOhlcv = manifests.find((entry) => entry.id === venue('no-ohlcv'))!;
     expect(noOhlcv.facets.catalog).toBeDefined();
     expect(noOhlcv.facets.history).toBeUndefined();
   });
@@ -175,21 +179,27 @@ describe('applyWith', () => {
   });
 
   it('注册发生在 ctx.effect 里：单条失败只让那一条缺席', async () => {
-    const { ctx, manifests, effectLabels } = host({ failIds: ['okx', 'gate'] });
+    const { ctx, manifests, effectLabels } = host({ failIds: [venue('okx'), venue('gate')] });
     applyWith(ctx, { loadExchanges: async () => ({ exchanges: ['gate', 'mexc'] }) });
-    // curated：okx 被拒，其余四条仍在；每条都尝试过自己的 effect。
-    expect(manifests.map((entry) => entry.id)).toEqual(['coinbase', 'hyperliquid', 'bybit', 'kraken']);
+    // curated：okx 被拒，其余五条仍在；每条都尝试过自己的 effect。
+    expect(manifests.map((entry) => entry.id)).toEqual([
+      venue('coinbase'), venue('hyperliquid'), venue('polymarket'), venue('bybit'), venue('kraken'),
+    ]);
     await flush();
-    expect(manifests.map((entry) => entry.id)).toEqual(['coinbase', 'hyperliquid', 'bybit', 'kraken', 'mexc']);
-    expect(effectLabels).toEqual(expect.arrayContaining(['ccxt:okx', 'ccxt:coinbase', 'ccxt:discovery', 'ccxt:gate']));
+    expect(manifests.map((entry) => entry.id)).toEqual([
+      venue('coinbase'), venue('hyperliquid'), venue('polymarket'), venue('bybit'), venue('kraken'), venue('mexc'),
+    ]);
+    expect(effectLabels).toEqual(expect.arrayContaining([
+      `ccxt:${venue('okx')}`, `ccxt:${venue('coinbase')}`, 'ccxt:discovery', `ccxt:${venue('gate')}`,
+    ]));
   });
 
   it('长尾逐条隔离：一条被拒不影响同批其它源', async () => {
-    const { ctx, manifests } = host({ failIds: ['gate'] });
+    const { ctx, manifests } = host({ failIds: [venue('gate')] });
     applyWith(ctx, { loadExchanges: async () => ({ exchanges: ['gate', 'mexc'] }) });
     await flush();
-    expect(manifests.map((entry) => entry.id)).toEqual(expect.arrayContaining(['mexc']));
-    expect(manifests.some((entry) => entry.id === 'gate')).toBe(false);
+    expect(manifests.map((entry) => entry.id)).toEqual(expect.arrayContaining([venue('mexc')]));
+    expect(manifests.some((entry) => entry.id === venue('gate'))).toBe(false);
   });
 
   it('有 OHLCV 的交易所获得 lake 切面;无 OHLCV 的没有', async () => {
@@ -213,14 +223,14 @@ describe('applyWith', () => {
       }),
     });
     await flush();
-    const gate = manifests.find((manifest) => manifest.id === 'gate')!;
+    const gate = manifests.find((manifest) => manifest.id === venue('gate'))!;
     const created = gate.facets.lake!.create({ fetchJson: async () => ({ status: 200, body: {} }) });
     const driver = Array.isArray(created) ? created[0]! : created;
-    expect(driver.id).toBe('gate');
+    expect(driver.id).toBe(venue('gate'));
     // settle 未知的 linear/inverse 不注册,湖驱动也就不再声明它们。
     expect(driver.marketTypes).toEqual(['spot']);
     expect(gate.facets.lake!.caps.markets).toEqual(['spot']);
-    expect(manifests.find((manifest) => manifest.id === 'no-ohlcv')?.facets.lake).toBeUndefined();
+    expect(manifests.find((manifest) => manifest.id === venue('no-ohlcv'))?.facets.lake).toBeUndefined();
   });
 
   it('发现后为每个交易所注册适配器(含不支持的行情能力者)', async () => {
@@ -253,14 +263,14 @@ describe('applyWith', () => {
     });
     await flush();
     // gate 已迁到 execution facet；只有无 OHLCV 的旧长尾还直注册。
-    const gate = manifests.find((manifest) => manifest.id === 'gate')!.facets.execution!;
+    const gate = manifests.find((manifest) => manifest.id === venue('gate'))!.facets.execution!;
     expect(gate.adapter?.id).toBe('gate');
     expect(gate.adapter?.modes).toEqual(['live', 'testnet']);
-    expect(gate.adapter?.executorIds).toEqual(['live:ccxt:gate:spot', 'testnet:ccxt:gate:spot']);
+    expect(gate.adapter?.executorIds).toEqual([`live:${venue('gate')}:spot`, `testnet:${venue('gate')}:spot`]);
     expect(gate.adapter?.credentialFields.map((field) => field.key)).toEqual(['apiKey', 'secret']);
     // methods 是「执行器实现」∩「ccxt has」,不再写死 8 个。
     expect(gate.caps.methods).toEqual(['createOrder', 'cancelOrder', 'fetchBalance', 'fetchPositions']);
-    expect(manifests.find((manifest) => manifest.id === 'no-ohlcv')?.facets.execution).toBeUndefined();
+    expect(manifests.find((manifest) => manifest.id === venue('no-ohlcv'))?.facets.execution).toBeUndefined();
   });
 
   it('execution methods 随 has 变化;全 false 时不注册 execution', async () => {
@@ -288,11 +298,11 @@ describe('applyWith', () => {
       }),
     });
     await flush();
-    const partial = manifests.find((manifest) => manifest.id === 'partial')!.facets.execution!;
+    const partial = manifests.find((manifest) => manifest.id === venue('partial'))!.facets.execution!;
     // 'emulated' 与 true 一样保留;false 的不进 caps.methods。
     // fetchOrders 虽然是 'emulated',但本执行器没有实现历史委托,不能进 caps。
     expect(partial.caps.methods).toEqual(['createOrder', 'cancelOrder', 'fetchBalance']);
-    const dataOnly = manifests.find((manifest) => manifest.id === 'no-methods')!;
+    const dataOnly = manifests.find((manifest) => manifest.id === venue('no-methods'))!;
     // 行情照旧,只是没有交易切面。
     expect(dataOnly.facets.catalog).toBeDefined();
     expect(dataOnly.facets.execution).toBeUndefined();
@@ -319,7 +329,7 @@ describe('applyWith', () => {
       }),
     });
     await flush();
-    const capsOf = (id: string) => manifests.find((manifest) => manifest.id === id)?.facets.execution?.caps.markets;
+    const capsOf = (id: string) => manifests.find((manifest) => manifest.id === venue(id))?.facets.execution?.caps.markets;
     expect(capsOf('both')).toEqual(['inverse-usdt', 'linear-usdt', 'spot']);
     expect(capsOf('inverse-only')).toEqual(['inverse-usd']);
     expect(capsOf('spot-only')).toEqual(['spot']);
@@ -348,8 +358,8 @@ describe('applyWith', () => {
     });
     await flush();
     // 一个可表达的市场都不剩:整条不注册。
-    expect(manifests.some((manifest) => manifest.id === 'no-settle')).toBe(false);
-    const mixed = manifests.find((manifest) => manifest.id === 'mixed')!;
+    expect(manifests.some((manifest) => manifest.id === venue('no-settle'))).toBe(false);
+    const mixed = manifests.find((manifest) => manifest.id === venue('mixed'))!;
     expect(mixed.markets.map((market) => market.family)).toEqual(['spot']);
     expect(mixed.facets.execution!.caps.markets).toEqual(['spot']);
   });
@@ -368,7 +378,7 @@ describe('applyWith', () => {
       }),
     });
     await flush();
-    const gate = manifests.find((manifest) => manifest.id === 'gate')!;
+    const gate = manifests.find((manifest) => manifest.id === venue('gate'))!;
     const created = gate.facets.lake!.create({ fetchJson: async () => ({ status: 200, body: {} }) });
     const driver = Array.isArray(created) ? created[0]! : created;
     expect(gate.facets.execution!.caps.markets).toEqual(['inverse-usdt', 'linear-usdt', 'spot']);
@@ -382,7 +392,7 @@ describe('applyWith', () => {
     applyWith(ctx, { loadExchanges: async () => ({ exchanges: ['gate'] }) });
     await flush();
     // 第二次的同 id manifest 会被运行时拒绝，但不会影响已有条目。
-    expect(manifests.some((manifest) => manifest.id === 'gate')).toBe(true);
+    expect(manifests.some((manifest) => manifest.id === venue('gate'))).toBe(true);
   });
 });
 
@@ -391,7 +401,7 @@ describe('curated 的执行切面', () => {
     const { ctx, manifests } = host();
     applyWith(ctx, { loadExchanges: async () => { throw new Error('ccxt 未安装'); } });
     await flush();
-    const okx = manifests.find((manifest) => manifest.id === 'okx')!;
+    const okx = manifests.find((manifest) => manifest.id === venue('okx'))!;
     expect(okx.facets.history).toBeDefined();
     expect(okx.facets.execution).toBeUndefined();
   });
@@ -418,10 +428,10 @@ describe('curated 发现结果', () => {
       }),
     });
     await flush();
-    expect(manifests.filter((manifest) => manifest.id === 'okx')).toHaveLength(1);
-    const okx = manifests.find((manifest) => manifest.id === 'okx')!.facets.execution!;
+    expect(manifests.filter((manifest) => manifest.id === venue('okx'))).toHaveLength(1);
+    const okx = manifests.find((manifest) => manifest.id === venue('okx'))!.facets.execution!;
     expect(okx.adapter?.id).toBe('okx');
-    expect(okx.adapter?.executorIds).toEqual(['live:ccxt:okx:spot', 'testnet:ccxt:okx:spot']);
+    expect(okx.adapter?.executorIds).toEqual([`live:${venue('okx')}:spot`, `testnet:${venue('okx')}:spot`]);
     expect(okx.caps.modes).toEqual(['live', 'testnet']);
     expect(okx.caps.methods).toEqual(['createOrder', 'cancelOrder', 'fetchBalance']);
   });

@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { projectVenue } from '../../../packages/dsh-invest/src/host/invest/project.ts';
 import { catalogOf, ccxtLongTailManifests, ccxtManifests, ccxtMarketDecl, ccxtSymbolGrammar } from '../src/shared/manifest.ts';
-import { SOURCES } from '../src/shared/descriptor.ts';
+import { exchangeIdOfVenue, SOURCES, venueIdOfExchange } from '../src/shared/descriptor.ts';
+
+/** 上游交易所 id → 本插件的 venue id。 */
+const venue = venueIdOfExchange;
 
 /** 长尾 manifest 的假发现结果;`has` 只声明这里测得到的那几个方法。 */
 function infoOf(id: string, marketTypes: readonly string[], has: Record<string, boolean> = {}) {
@@ -47,19 +50,45 @@ describe('ccxtMarketDecl', () => {
 });
 
 describe('ccxtManifests', () => {
-  it('五条 curated：id 与市场身份（都有显式 market，不受 settle 规则影响）', () => {
+  it('六条 curated：venue id 在 ccxt 命名空间里，市场身份显式声明', () => {
     const manifests = ccxtManifests();
-    expect(manifests.map((one) => one.id)).toEqual(['coinbase', 'hyperliquid', 'okx', 'bybit', 'kraken']);
+    expect(manifests.map((one) => one.id)).toEqual([
+      'ccxt.coinbase', 'ccxt.hyperliquid', 'ccxt.polymarket', 'ccxt.okx', 'ccxt.bybit', 'ccxt.kraken',
+    ]);
     expect(manifests.map((one) => keyOf(one.markets[0]!))).toEqual([
-      'spot', 'linear-usdc', 'spot', 'spot', 'spot',
+      'spot', 'linear-usdc', 'linear-pusd', 'spot', 'spot', 'spot',
     ]);
     expect(manifests[1]!.markets[0]).toMatchObject({
       family: 'perp', contract: { margin: 'linear', settle: 'USDC' },
     });
   });
 
+  it('Polymarket 永续在命名空间里,与预测市场的 venue `polymarket` 井水不犯河水', () => {
+    const source = SOURCES.find((one) => one.id === 'ccxt.polymarket')!;
+    expect(exchangeIdOfVenue(source.id)).toBe('polymarket');
+    // 命名空间规则是双向的:裸 `polymarket` 不属于 ccxt 的 id 空间。
+    expect(exchangeIdOfVenue('polymarket')).toBeUndefined();
+    const manifest = ccxtManifests([source])[0]!;
+    expect(manifest.id).toBe('ccxt.polymarket');
+    expect(manifest.markets[0]).toMatchObject({
+      family: 'perp', contract: { margin: 'linear', settle: 'PUSD' },
+    });
+    expect(manifest.facets.history).toBeDefined();
+    expect(manifest.facets.catalog).toBeDefined();
+    expect(manifest.facets.detail).toBeDefined();
+  });
+
+  it('Polymarket 永续的符号语法只认 PUSD 后缀的永续', () => {
+    const grammar = ccxtSymbolGrammar('linear-pusd');
+    if (!('matches' in grammar)) throw new Error('永续的符号语法应该是谓词');
+    expect(grammar.matches('SP500/USD:PUSD')).toBe(true);
+    expect(grammar.matches('BTC/USD:PUSD')).toBe(true);
+    expect(grammar.matches('BTC/USDT:USDT')).toBe(false);
+    expect(grammar.matches('BTC/USD')).toBe(false);
+  });
+
   it('未发现时 curated 用保守周期表（kraken 不含 6h/8h/12h）', () => {
-    const kraken = ccxtManifests().find((one) => one.id === 'kraken')!;
+    const kraken = ccxtManifests().find((one) => one.id === venue('kraken'))!;
     const caps = kraken.facets.history!.caps.timeframes;
     expect(caps).toEqual(['1m', '5m', '15m', '30m', '60m', '4h', '1d', '1w', '1M']);
     for (const unsupported of ['2h', '6h', '8h', '12h']) {
@@ -68,7 +97,7 @@ describe('ccxtManifests', () => {
   });
 
   it('Coinbase 的 360（6h）进入 caps，不被静默丢掉', () => {
-    const coinbase = ccxtManifests().find((one) => one.id === 'coinbase')!;
+    const coinbase = ccxtManifests().find((one) => one.id === venue('coinbase'))!;
     expect(coinbase.facets.history!.caps.timeframes).toContain('6h');
     expect(coinbase.facets.history!.caps.timeframes).toEqual(['1m', '5m', '15m', '60m', '6h', '1d']);
   });
@@ -109,11 +138,11 @@ describe('ccxtManifests', () => {
       rateLimitMs: 0,
       apiUrl: 'https://okx.test/api',
     };
-    const source = SOURCES.find((one) => one.id === 'okx')!;
+    const source = SOURCES.find((one) => one.id === venue('okx'))!;
     const manifest = ccxtManifests([source], new Map([['okx', okxInfo as never]]))[0]!;
     const execution = manifest.facets.execution!;
     expect(execution.caps.markets).toEqual(['spot']);
-    expect(execution.adapter!.executorIds).toEqual(['live:ccxt:okx:spot']);
+    expect(execution.adapter!.executorIds).toEqual([`live:${venue('okx')}:spot`]);
 
     const cards = execution.adapter!.cards({
       connectionId: 'conn', label: 'OKX', mode: 'live',
@@ -127,16 +156,16 @@ describe('ccxtManifests', () => {
 
   it('只有 Hyperliquid 有 stream；connKey 按 symbol + timeframe 分开', () => {
     const manifests = ccxtManifests();
-    const hyper = manifests.find((one) => one.id === 'hyperliquid')!;
+    const hyper = manifests.find((one) => one.id === venue('hyperliquid'))!;
     expect(hyper.facets.stream).toBeDefined();
-    expect(manifests.filter((one) => one.id !== 'hyperliquid').every((one) => one.facets.stream === undefined)).toBe(true);
+    expect(manifests.filter((one) => one.id !== venue('hyperliquid')).every((one) => one.facets.stream === undefined)).toBe(true);
     const spec = (timeframe: '1m' | '1d') => ({
       key: 'x',
-      series: { venue: 'hyperliquid', family: 'perp' as const, symbol: 'BTC/USDC:USDC', timeframe },
+      series: { venue: venue('hyperliquid'), family: 'perp' as const, symbol: 'BTC/USDC:USDC', timeframe },
       channel: 'bars' as const,
     });
-    expect(hyper.facets.stream!.caps.connKey(spec('1m'))).toBe('hyperliquid#BTC/USDC:USDC#1');
-    expect(hyper.facets.stream!.caps.connKey(spec('1d'))).toBe('hyperliquid#BTC/USDC:USDC#D');
+    expect(hyper.facets.stream!.caps.connKey(spec('1m'))).toBe(`${venue('hyperliquid')}#BTC/USDC:USDC#1`);
+    expect(hyper.facets.stream!.caps.connKey(spec('1d'))).toBe(`${venue('hyperliquid')}#BTC/USDC:USDC#D`);
     // 驱动没有上游退订帧：不能对 Hub 说「可以退订」。
     expect(hyper.facets.stream!.caps.unwatch).toBe(false);
   });
@@ -159,7 +188,7 @@ describe('ccxtManifests', () => {
       ['bybit', infoWith('bybit', ['1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '12h', '1d', '1w', '1M'])],
     ]);
     const manifests = ccxtManifests(undefined, infos as never);
-    const timeframesOf = (id: string) => manifests.find((one) => one.id === id)!
+    const timeframesOf = (id: string) => manifests.find((one) => one.id === venue(id))!
       .facets.history!.caps.timeframes;
 
     expect(timeframesOf('kraken')).toEqual(['1m', '5m', '15m', '30m', '60m', '4h', '1d', '1w']);
@@ -199,7 +228,7 @@ describe('ccxtSymbolGrammar', () => {
 describe('ccxtLongTailManifests', () => {
   it('缺 settle 的 linear 不产出 linear-usdt；同 venue 的 spot 保留', () => {
     const manifests = ccxtLongTailManifests([infoOf('gate', ['spot', 'linear', 'inverse'])] as never);
-    expect(manifests.map((one) => one.id)).toEqual(['gate']);
+    expect(manifests.map((one) => one.id)).toEqual([venue('gate')]);
     expect(manifests[0]!.markets.map(keyOf)).toEqual(['spot']);
     expect(manifests[0]!.facets.lake!.caps).toMatchObject({ markets: ['spot'], kinds: ['trade'] });
   });
@@ -208,7 +237,7 @@ describe('ccxtLongTailManifests', () => {
     const manifests = ccxtLongTailManifests([
       infoOf('mixed', ['spot', 'linear-usdt', 'inverse', 'future-usdt', 'option-usdt'], { createOrder: true }),
     ] as never);
-    expect(manifests.map((one) => one.id)).toEqual(['mixed']);
+    expect(manifests.map((one) => one.id)).toEqual([venue('mixed')]);
     expect(manifests[0]!.markets.map(keyOf)).toEqual(['linear-usdt', 'spot']);
     // 湖驱动只服务已声明的市场,不再把粗 `inverse` / future / option 塞回去。
     expect(manifests[0]!.facets.lake!.caps.markets).toEqual(['linear-usdt', 'spot']);
@@ -221,7 +250,7 @@ describe('ccxtLongTailManifests', () => {
       infoOf('nosettle', ['linear-unknown', 'inverse-unknown']),
       infoOf('has-spot', ['spot']),
     ] as never);
-    expect(manifests.map((one) => one.id)).toEqual(['has-spot']);
+    expect(manifests.map((one) => one.id)).toEqual([venue('has-spot')]);
   });
 
   it('execution methods 是「执行器实现了」与 ccxt has 的交集', () => {

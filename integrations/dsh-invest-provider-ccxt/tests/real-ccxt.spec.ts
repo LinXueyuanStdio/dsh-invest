@@ -15,6 +15,7 @@ import { ccxtExecutorMarkets, createCcxtExecutorFactory } from '../src/host/exec
 import { createCcxtBarSource } from '../src/host/lake.ts';
 import { ccxtVenue } from '../src/host/venue.ts';
 import { CURATED_IDS } from '../src/shared/catalog.ts';
+import { exchangeIdOfVenue, venueIdOfExchange } from '../src/shared/descriptor.ts';
 
 const http = async () => ({ status: 200, body: {} });
 
@@ -31,7 +32,13 @@ describe('真实 ccxt 104 所矩阵', () => {
     expect(infos).toHaveLength(104);
     const ids = infos.map((info) => info.id);
     expect(new Set(ids).size).toBe(104);
-    for (const curated of CURATED_IDS) expect(ids).toContain(curated);
+    // curated 的公共身份是命名空间里的 venue id(`ccxt.<exchange>`),发现清单里
+    // 出现的仍是上游交易所 id —— 用同一个反解析函数对回去。
+    for (const curated of CURATED_IDS) {
+      const exchangeId = exchangeIdOfVenue(curated);
+      expect(exchangeId, curated).toBeDefined();
+      expect(ids, curated).toContain(exchangeId);
+    }
 
     for (const info of infos) {
       expect(info.id).toMatch(/^[a-z0-9]+$/);
@@ -103,23 +110,24 @@ describe('真实 ccxt 104 所矩阵', () => {
     for (const info of infos) {
       const modes = ccxtExecutorModes(info);
       const adapter = createCcxtExchangeAdapter(info);
+      const venueId = venueIdOfExchange(info.id);
       expect(adapter.id).toBe(info.id);
       expect(adapter.executorIds).toEqual(
         info.marketTypes.flatMap((marketType) => {
           const market = canonicalMarketKeyOf(marketType);
-          return market === undefined ? [] : modes.map((mode) => `${mode}:ccxt:${info.id}:${market}`);
+          return market === undefined ? [] : modes.map((mode) => `${mode}:${venueId}:${market}`);
         }),
       );
       adapters += 1;
 
-      const venue = ccxtVenue({ id: info.id, market: 'any' });
-      expect(venue.id).toBe(info.id);
+      const venue = ccxtVenue({ id: venueId, market: 'any' });
+      expect(venue.id).toBe(venueId);
       expect(venue.timeframes.length).toBeGreaterThan(0);
 
       const lakeMarkets = info.marketTypes.flatMap((marketType) => canonicalMarketKeyOf(marketType) ?? []);
       if (info.hasFetchOHLCV && lakeMarkets.length > 0) {
         const driver = createCcxtBarSource({
-          id: info.id,
+          id: venueId,
           http,
           rateLimitMs: info.rateLimitMs,
           marketTypes: lakeMarkets,
@@ -134,8 +142,8 @@ describe('真实 ccxt 104 所矩阵', () => {
         expect(market).toMatch(MARKET_TYPE_PATTERN);
         for (const mode of modes) {
           const factory = createCcxtExecutorFactory(info, market, mode);
-          expect(factory.id).toBe(`${mode}:ccxt:${info.id}:${market}`);
-          expect(factory.venue).toBe(info.id);
+          expect(factory.id).toBe(`${mode}:${venueId}:${market}`);
+          expect(factory.venue).toBe(venueId);
           expect(factory.id.endsWith(':perp')).toBe(false);
           factories += 1;
         }

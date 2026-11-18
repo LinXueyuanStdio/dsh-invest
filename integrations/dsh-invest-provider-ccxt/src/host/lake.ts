@@ -20,6 +20,7 @@ import type {
   InstrumentFile,
   VenueErrorKind,
 } from 'dsh-invest';
+import { exchangeIdOfVenue } from '../shared/descriptor.ts';
 import { bar, instrumentFileOf, TF_MS, type Bar, type Timeframe } from './lake-types.ts';
 import {
   createClientCache,
@@ -160,7 +161,10 @@ function toBar(row: readonly unknown[]): Bar | undefined {
 
 /** 造一个湖驱动。 */
 export interface CcxtBarSourceOptions {
-  /** venue id(同时是 ccxt 交易所 id)。 */
+  /**
+   * venue id(驱动的身份,ccxt 命名空间里的 `ccxt.<exchange>`;执行器派生源例外)。
+   * 加载 ccxt 时用反解析出的交易所 id,不是这个字符串。
+   */
   readonly id: string;
   /** 核心的出站面(注册时由湖运行时给出)。 */
   readonly http: FetchJson;
@@ -195,7 +199,8 @@ export function createCcxtBarSource(options: CcxtBarSourceOptions): BarSource {
    * 就会把第一个工作区的代理钉死。用同一份按端口隔离的缓存,长度退化成 1 也无妨。
    */
   const clients = createClientCache(load);
-  const clientOf = (): Promise<CcxtExchangeLike> => clients(options.http, options.id);
+  const exchangeId = exchangeIdOfVenue(options.id) ?? options.id;
+  const clientOf = (): Promise<CcxtExchangeLike> => clients(options.http, exchangeId);
 
   return {
     id: options.id,

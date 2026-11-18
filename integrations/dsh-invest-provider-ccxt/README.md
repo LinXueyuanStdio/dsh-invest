@@ -10,21 +10,31 @@ CCXT 是有状态客户端(自己维护 markets、分页、节流),所以本包�
 
 ## 默认源
 
-| venue | 市场 | 说明 |
-| --- | --- | --- |
-| `coinbase` | 现货 | Coinbase USD 公开 K 线(原核心自带,现由 ccxt 提供) |
-| `hyperliquid` | 永续 | Hyperliquid 永续公开 K 线 + WS 推送(原核心自带) |
-| `okx` | 现货 | OKX 公开 K 线 |
-| `bybit` | 现货 | Bybit 公开 K 线 |
-| `kraken` | 现货 | Kraken 公开 K 线 |
+| venue | 上游交易所 | 市场 | 说明 |
+| --- | --- | --- | --- |
+| `ccxt.coinbase` | `coinbase` | 现货 | Coinbase USD 公开 K 线(原核心自带,现由 ccxt 提供) |
+| `ccxt.hyperliquid` | `hyperliquid` | 永续 | Hyperliquid 永续公开 K 线 + WS 推送(原核心自带) |
+| `ccxt.polymarket` | `polymarket` | 永续 | Polymarket 永续(`api.perpetuals.polymarket.com`)。**ccxt 里的 `polymarket` 是永续站**;预测市场由独立 provider 注册为 venue `polymarket` |
+| `ccxt.okx` | `okx` | 现货 | OKX 公开 K 线 |
+| `ccxt.bybit` | `bybit` | 现货 | Bybit 公开 K 线 |
+| `ccxt.kraken` | `kraken` | 现货 | Kraken 公开 K 线 |
+
+**venue id 一律是 `ccxt.<上游交易所 id>`**,分隔符是 `.`(不是 `:`):`VENUE:TICKER`
+里的冒号已经被符号本身用掉(永续 ticker 是 `SP500/USD:PUSD`)。ccxt 是聚合器,它镜像的是上游的 id 空间;
+venue id 是本插件的公共身份(图表标的的 provider 段、湖目录、执行器 id、自选条目),
+必须由接入方拥有 —— 否则同一平台的两个产品(预测市场 vs 永续)与两个插件服务同一
+交易所时,「谁注册成功」会变成加载顺序的函数。上游 id 只在 provider 内部用于加载
+ccxt、拼请求与凭据环境变量(`COINBASE_API_KEY` 这类名字**不**带前缀)。
 
 加一个交易所 = 在 `src/shared/descriptor.ts` 多一条记录;核心不用动。
 
 ### 覆盖范围:ccxt 的全部交易所
 
-`ccxt.exchanges`(4.5.90 是 104 个)在插件启动后**运行时发现**:curated 五个先同步
-注册,其余 99 个在动态 `import('ccxt')` 成功后逐个注册为长尾源(`market: 'any'`,
-标的表按 ccxt 的市场类型过滤,`type` 由每个市场自己决定)。
+`ccxt.exchanges`(4.5.90 是 104 个)在插件启动后**运行时发现**:curated 六个先同步
+注册,其余 98 个在动态 `import('ccxt')` 成功后逐个注册为长尾源(`market: 'any'`,
+标的表按 ccxt 的市场类型过滤,`type` 由每个市场自己决定)。它们的 venue id 同样是
+`ccxt.<上游 id>`;执行器 id 是 `live:<venue>:<market>`(如 `live:ccxt.coinbase:spot`),
+与图表标的的 provider 段同一个身份。
 
 - **跳过原生插件已覆盖的 id**:`binance` / `binanceusdm` / `binancecoinm` 不再由 ccxt
   注册(原生 `dsh-invest-provider-binance` 覆盖同一批市场)。这是**确定性的跳过**,
@@ -56,7 +66,7 @@ CCXT 是有状态客户端(自己维护 markets、分页、节流),所以本包�
   `snapshot` 现货走 `fetchBalance`+`fetchTicker`、永续走 `fetchPositions`,
   `funding` 走 `fetchFundingRate`,`reconcile`/`probe` 走 `fetchBalance`。
   与 adapter 的 `executorIds` 用同一个拼法,账户卡指得到执行器。
-- **长尾是尽力而为**:curated 五个有请求/解析测试,其余只保证「能注册、取数失败时
+- **长尾是尽力而为**:curated 六个有请求/解析测试,其余只保证「能注册、取数失败时
   给可读错误」。需要 API Key 的交易所会报凭据缺失,这是预期结果。
 - **E2E(真实 DSH 页面点击+截图)**:`e2e/ccxt/` 的 mock 故事覆盖 ccxt 图表、
   交易所 Key 探针/卡片、账户与下单;`scripts/network-smoke.mjs` 对全部
@@ -77,7 +87,7 @@ provider:数据一律走宿主的 `/data/:venue/*`(前端不取数、不直连�
 
 - **只提供 `depth`**：调用 ccxt unified `fetchOrderBook` 取五档。加密没有统一的
   公司 F10 / 公告形状，所以 `news` / `profile` 不实现 —— 面板显示空态，不伪造资料。
-- **认得谁**：图表 venue 就是 ccxt 交易所 id；curated 五个在 `apply` 时同步可用，
+- **认得谁**：图表 venue 就是 venue id(`ccxt.<上游 id>`)；curated 六个在 `apply` 时同步可用，
   其余长尾交易所要等运行时发现完成。还没发现的 venue 保持 `not-covered`，不猜。
 - **符号**：长尾交易所的 ticker 本来就是 ccxt unified symbol（`BTC/USDT`）；
   Coinbase / Hyperliquid 的旧写法（`BTC-USD` / `BTC`）会先映射成 unified symbol。
@@ -101,7 +111,7 @@ pnpm add dsh-invest-provider-ccxt ccxt
 ```
 
 `ccxt` 是**可选 peer**(`peerDependencies.ccxt` + `peerDependenciesMeta.ccxt.optional`):
-本包不静态 import 它,所以没装时插件照常加载,curated 五个也照常注册;但第一次
+本包不静态 import 它,所以没装时插件照常加载,curated 六个也照常注册;但第一次
 取数会得到一条可读的失败说明(「ccxt 没有交易所 X(是否已安装 ccxt?)」),而不是
 整条启动链挂掉。**要真正取到 K 线/标的/盘口,必须装 ccxt** —— 显式写进 peer 就是
 让新用户在安装时看到这条关系,而不是等到图表报错才发现。

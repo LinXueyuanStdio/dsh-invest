@@ -57,6 +57,43 @@ describe('ccxtVenue', () => {
     ]);
   });
 
+
+  it('venue id 带 ccxt 命名空间时,加载用反解析出的交易所 id', async () => {
+    const seen: string[] = [];
+    const venue = ccxtVenue({
+      id: 'ccxt.polymarket',
+      market: 'linear-pusd',
+      load: async (exchange) => {
+        seen.push(exchange);
+        return fakeExchange({
+          markets: {
+            'SP500/USD:PUSD': {
+              symbol: 'SP500/USD:PUSD', base: 'SP500', quote: 'USD', settle: 'PUSD',
+              spot: false, contract: true, swap: true, linear: true,
+            },
+          },
+        });
+      },
+    });
+    expect(venue.id).toBe('ccxt.polymarket');
+    expect(venue.provider).toBe('ccxt.polymarket');
+    const rows = await venue.symbols!({ fetchJson: async () => ({ status: 200, body: {} }) });
+    expect(rows.map((row) => row.ticker)).toEqual(['SP500/USD:PUSD']);
+    // 命名空间是公共身份,加载仍然用上游交易所 id。
+    expect(seen).toEqual(['polymarket']);
+  });
+
+  it('派生源(不在命名空间里)用显式 exchange 加载', async () => {
+    const seen: string[] = [];
+    const venue = ccxtVenue({
+      id: 'okx_spot_conn1',
+      exchange: 'okx',
+      market: 'spot',
+      load: async (exchange) => { seen.push(exchange); return fakeExchange(); },
+    });
+    await venue.symbols!({ fetchJson: async () => ({ status: 200, body: {} }) });
+    expect(seen).toEqual(['okx']);
+  });
   it('支持的周期之外抛错(调用方回退别的源)', async () => {
     const venue = ccxtVenue({ id: 'okx', load: async () => fakeExchange() });
     await expect(venue.bars!(
