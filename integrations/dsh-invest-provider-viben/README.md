@@ -6,7 +6,7 @@
 
 1. **登录协议**（`ctx.investHome.registerAccount`）——打开系统浏览器走 Viben 的
    **GitHub/Google OAuth**（登录与注册都在 Viben 完成），等 loopback 回调；登录态、退出与重试；
-2. **四个 tab**（`dsh-invest-home.tabs` 席位）——**关注 / 发现 / 推荐 / 热榜**；
+2. **三个 tab**（`dsh-invest-home.tabs` 席位）——**关注 / 推荐 / 热榜**；发现页由首页内建；
 3. **「今天炒什么」卡**（`viben:today` dataset + `dsh-invest-home.cards` /
    `dsh-invest-home.card-details` 席位）——6–8 条社区动态（标题 / 作者 / 点赞热度 /
    6 位 A 股代码 chip），详情是同一份数据的完整列表；整卡点击进详情，代码 chip 进
@@ -78,9 +78,9 @@ pnpm --filter dsh-invest-provider-viben run check:all
   打开授权页（`open` / `xdg-open` / `cmd /c start`），浏览器半只轮询；host 打不开
   （SSH、无桌面、`openBrowser: false`）时，浏览器半先开弹窗，再退化为**同标签页**
   自动跳转，回调页会回到当前 DSH 地址。
-- 四个 tab 的面板都在第一次可见时取数；浏览器侧另有一套 15s 短缓存与并发去重，
-  插件启动时还会 `preload()` 发现 / 推荐 / 热榜。
-- 宿主在启动 250ms 后后台预热本地缓存（发现 / 推荐 / 热榜；有会话时加关注流），
+- 三个 tab 的面板都在第一次可见时取数；浏览器侧另有一套 15s 短缓存与并发去重，
+  插件启动时还会 `preload()` 推荐 / 热榜并预热发现流缓存。
+- 宿主在启动 250ms 后后台预热本地缓存（发现流 / 推荐 / 热榜；有会话时加关注流），
   打开首页不等远程。
 - 搜索词由首页传入，在已加载的条目上过滤（`body` / 作者 / 话题）。
 - 关注流未登录时给「登录」按钮（经首页的 `onSignIn` 打开账号弹窗），不再把用户指回头像。

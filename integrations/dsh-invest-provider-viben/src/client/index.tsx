@@ -1,11 +1,13 @@
 /**
- * 浏览器半入口:向 dsh-invest **首页**注入两样东西。
+ * 浏览器半入口:向 dsh-invest **首页**注入三样东西。
  *
  *  1. **登录协议**(`ctx.investHome.registerAccount`)—— 浏览器 OAuth(GitHub/Google)
  *     登录、登录态、退出与重试;首页只提供头像与账号面板外壳。
- *  2. **四个 tab**(`dsh-invest-home.tabs` 席位)—— 关注 / 发现 / 推荐 / 热榜。
+ *  2. **三个 tab**(`dsh-invest-home.tabs` 席位)—— 关注 / 推荐 / 热榜(发现页内建)。
+ *  3. **卡片与详情**(`dsh-invest-home.cards` / `dsh-invest-home.card-details`)——
+ *     「今天炒什么」(dataset `viben:today`)。
  *
- * 所有宿主服务都是动态注入:缺 `investHome` 只少登录与四个 tab,不会让插件 pending
+ * 所有宿主服务都是动态注入:缺 `investHome` 只少登录与三个 tab,不会让插件 pending
  * 挡住整条客户端启动链。静态 `inject` 只有 `slots`(外壳核心服务)。
  *
  * @module dsh-invest-provider-viben/client
@@ -187,10 +189,9 @@ function injectSlot<P>(
   }, label);
 }
 
-/** 四个 tab 的静态描述。 */
+/** 三个 tab 的静态描述(发现页由 home 内建,不在这里注册)。 */
 const TAB_SPECS = [
   { id: 'following', order: 10, titleKey: 'tab.following', kind: 'following' },
-  { id: 'discover', order: 20, titleKey: 'tab.discover', kind: 'latest' },
   { id: 'recommended', order: 30, titleKey: 'tab.recommended', kind: 'recommended' },
   { id: 'hot', order: 40, titleKey: 'tab.hot', kind: 'hot' },
 ] as const;
@@ -293,7 +294,7 @@ export function apply(ctx: ClientCtx): void {
   });
 
   /*
-   * 四个 tab。注册要在首页声明席位之后才生效,所以走 `slots.inject`:席位没声明时
+   * 三个 tab。注册要在首页声明席位之后才生效,所以走 `slots.inject`:席位没声明时
    * 它会等,声明之后自动跑;首页卸载时这里也跟着撤。
    */
   ctx.effect(() => slots.inject(HOME_TABS_SLOT, () => {

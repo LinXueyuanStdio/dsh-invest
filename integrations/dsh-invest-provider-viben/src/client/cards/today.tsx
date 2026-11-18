@@ -18,7 +18,7 @@ import type {
   HomeCardDetailProps,
   HomeCardProps,
 } from 'dsh-invest-home/client/service';
-import type { TodayRow } from '../../shared/datasets.ts';
+import { TODAY_DEFAULT_LIMIT, type TodayRow } from '../../shared/datasets.ts';
 import { DICT_EN } from '../i18nEn.ts';
 import { DICT_ZH, type DictKey } from '../i18nZh.ts';
 import { timeAgo } from '../time.ts';
@@ -26,8 +26,8 @@ import { timeAgo } from '../time.ts';
 /** 卡片最多画 8 条(6–8 条即可读完);再多留给详情。 */
 const CARD_ROWS = 8;
 
-/** 详情最多画 100 条(与 dataset 的 limit 上限一致)。 */
-const DETAIL_ROWS = 100;
+/** 详情最多画 20 条:即卡片声明的 dataset 缺省 `limit`,数据面不会给得更多。 */
+const DETAIL_ROWS = TODAY_DEFAULT_LIMIT;
 
 /** 一条动态最多画 3 个代码 chip;再多会把一行挤成两行。 */
 const MAX_TICKERS = 3;
@@ -173,7 +173,7 @@ function TopicRow(props: {
 }): ReactElement {
   const { row, index, locale, detail } = props;
   const t = translator(locale);
-  const time = row.createdAt === undefined ? '' : timeAgo(row.createdAt, locale);
+  const time = row.createdAt === undefined ? '' : timeAgo(row.createdAt, locale ?? 'zh');
   const tickers = (row.tickers ?? []).slice(0, MAX_TICKERS);
   return (
     <li className="dsh-invest-viben-today-row" data-viben-index={index}>

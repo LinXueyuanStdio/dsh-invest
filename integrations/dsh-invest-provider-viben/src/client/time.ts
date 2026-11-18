@@ -10,7 +10,7 @@ type RelativeUnit = 'second' | 'minute' | 'hour' | 'day' | 'month' | 'year';
 /**
  * 相对现在的时间。
  * @param iso - ISO 时间串。
- * @param locale - 当前语言(缺省 en)。
+ * @param locale - 当前语言(缺省中文,与卡片/面板正文的缺省一致)。
  * @param now - 现在(测试注入)。
  * @returns 例如「3 小时前」;解析失败时空串。
  */
@@ -38,7 +38,7 @@ export function timeAgo(iso: string, locale?: string, now: number = Date.now()):
     unit = 'minute';
   }
   try {
-    return new Intl.RelativeTimeFormat(locale ?? 'en', { numeric: 'auto' }).format(value, unit);
+    return new Intl.RelativeTimeFormat(locale ?? 'zh', { numeric: 'auto' }).format(value, unit);
   } catch {
     return new Date(at).toLocaleDateString();
   }
