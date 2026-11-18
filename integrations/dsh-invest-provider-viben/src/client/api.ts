@@ -14,6 +14,9 @@ import type {
   VibenFeedKind,
   VibenFeedPayload,
   VibenHotPayload,
+  VibenOAuthProvider,
+  VibenOAuthStartPayload,
+  VibenOAuthStatusPayload,
   VibenRegisterInput,
   VibenSessionPayload,
 } from '../shared/wire.ts';
@@ -26,11 +29,19 @@ export type ApiResult<T> =
 /** 客户端面。 */
 export interface VibenApi {
   session(): Promise<ApiResult<VibenSessionPayload>>;
+  /** 旧的邮箱登录路径(host 保留;浏览器面板已改用浏览器 OAuth)。 */
   login(email: string, password: string): Promise<ApiResult<VibenSessionPayload>>;
   register(input: VibenRegisterInput): Promise<ApiResult<VibenSessionPayload>>;
+  oauthStart(provider: VibenOAuthProvider, returnUrl?: string): Promise<ApiResult<VibenOAuthStartPayload>>;
+  oauthStatus(state: string): Promise<ApiResult<VibenOAuthStatusPayload>>;
+  oauthCancel(state: string): Promise<ApiResult<unknown>>;
   logout(): Promise<ApiResult<VibenSessionPayload>>;
-  feed(kind: VibenFeedKind, options?: { cursor?: string; limit?: number }): Promise<ApiResult<VibenFeedPayload>>;
+  feed(kind: VibenFeedKind, options?: { cursor?: string; limit?: number; refresh?: boolean }): Promise<ApiResult<VibenFeedPayload>>;
   hot(): Promise<ApiResult<VibenHotPayload>>;
+  /** 预取首页默认打开的几路数据(失败不影响任何界面状态)。 */
+  preload(): void;
+  /** 清掉浏览器侧的短缓存(登录/退出后必须调,别把上一个账号的数据给下一个人)。 */
+  invalidate(): void;
 }
 
 /** 把未知值收窄成普通对象(数组不算)。 */
@@ -42,6 +53,9 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 
 /** 一次请求的超时:卡住的请求必须变成「可重试的失败」,不能永远转圈。 */
 const CLIENT_TIMEOUT_MS = 12_000;
+
+/** 浏览器侧短缓存:宿主已经有 60s 的本地缓存,这里只负责把同一帧里的重复请求并掉。 */
+const MEMO_MS = 15_000;
 
 /** 一次响应的内部形状。 */
 interface Envelope {
@@ -114,6 +128,32 @@ export function createVibenApi(options: {
   const fetcher = options.fetcher ?? (globalThis.fetch as typeof fetch);
   const base = options.basePath ?? '';
   const url = (path: string): string => `${base}${path}`;
+  const memo = new Map<string, { at: number; result: ApiResult<unknown> }>();
+  /** 同一 key 的并发请求只发一次:预取与面板首屏可能同时到。 */
+  const inflight = new Map<string, Promise<ApiResult<unknown>>>();
+
+  const cached = async <T>(key: string, load: () => Promise<ApiResult<T>>, refresh = false): Promise<ApiResult<T>> => {
+    const hit = memo.get(key);
+    if (!refresh && hit !== undefined && Date.now() - hit.at <= MEMO_MS) {
+      return hit.result as ApiResult<T>;
+    }
+    if (!refresh) {
+      const pending = inflight.get(key);
+      if (pending !== undefined) return pending as Promise<ApiResult<T>>;
+    }
+    const promise = load().then((result) => {
+      inflight.delete(key);
+      if (result.ok) memo.set(key, { at: Date.now(), result: result as ApiResult<unknown> });
+      else memo.delete(key);
+      return result as ApiResult<unknown>;
+    }, (error: unknown) => {
+      inflight.delete(key);
+      memo.delete(key);
+      throw error;
+    });
+    inflight.set(key, promise);
+    return promise as Promise<ApiResult<T>>;
+  };
 
   const get = <T>(path: string): Promise<ApiResult<T>> =>
     call(fetcher, url(path), { method: 'GET' }).then(resultOf<T>);
@@ -145,6 +185,21 @@ export function createVibenApi(options: {
       await post<unknown>(ROUTES.register, input),
       (record) => typeof record['status'] === 'string',
     ),
+    oauthStart: async (provider, returnUrl) => shape<VibenOAuthStartPayload>(
+      await post<unknown>(ROUTES.oauthStart, {
+        provider,
+        ...(returnUrl === undefined ? {} : { returnUrl }),
+      }),
+      (record) => typeof record['url'] === 'string'
+        && typeof record['tabUrl'] === 'string'
+        && typeof record['state'] === 'string'
+        && typeof record['opened'] === 'boolean',
+    ),
+    oauthStatus: async (state) => shape<VibenOAuthStatusPayload>(
+      await get<unknown>(`${ROUTES.oauthPoll}?${new URLSearchParams({ state }).toString()}`),
+      (record) => typeof record['status'] === 'string',
+    ),
+    oauthCancel: (state) => post<unknown>(ROUTES.oauthCancel, { state }),
     logout: () => post<VibenSessionPayload>(ROUTES.logout, {}),
     feed: async (kind, feedOptions = {}) => {
       const params = new URLSearchParams({
@@ -152,14 +207,30 @@ export function createVibenApi(options: {
         limit: String(feedOptions.limit ?? DEFAULT_PAGE_SIZE),
       });
       if (feedOptions.cursor !== undefined && feedOptions.cursor !== '') params.set('cursor', feedOptions.cursor);
-      return shape<VibenFeedPayload>(
+      const key = `feed:${params.toString()}`;
+      return cached(key, async () => shape<VibenFeedPayload>(
         await get<unknown>(`${ROUTES.feed}?${params.toString()}`),
         (record) => Array.isArray(record['items']),
-      );
+      ), feedOptions.refresh === true);
     },
-    hot: async () => shape<VibenHotPayload>(
+    hot: async () => cached('hot', async () => shape<VibenHotPayload>(
       await get<unknown>(ROUTES.hot),
       (record) => Array.isArray(record['items']) && typeof record['source'] === 'string',
-    ),
+    )),
+    preload() {
+      /*
+       * 首页默认打开发现;推荐/热榜/关注是相邻页。预取只填缓存,不 setState,
+       * 任何失败都留给对应面板在激活时给可重试的错误。
+       */
+      void this.session().then((session) => {
+        void this.feed('latest');
+        void this.feed('recommended');
+        void this.hot();
+        if (session.ok && session.value.status === 'authenticated') void this.feed('following');
+      }).catch(() => undefined);
+    },
+    invalidate() {
+      memo.clear();
+    },
   };
 }

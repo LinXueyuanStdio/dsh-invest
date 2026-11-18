@@ -8,6 +8,7 @@
  */
 
 import { DEFAULT_BASE_URL, REQUEST_TIMEOUT_MS } from '../shared/descriptor.ts';
+import type { HostSessionAuth } from './session.ts';
 import type {
   VibenFeedItem,
   VibenFeedKind,
@@ -37,6 +38,7 @@ export type Result<T> =
 
 /** 上游客户端。 */
 export interface VibenClient {
+  /** 旧的邮箱登录路径(host 路由保留;浏览器半已改用 OAuth)。 */
   signIn(email: string, password: string): Promise<Result<{ cookie: string; user: VibenUser }>>;
   signUp(input: {
     email: string;
@@ -44,15 +46,15 @@ export interface VibenClient {
     displayName: string;
     password: string;
   }): Promise<Result<{ cookie: string; user: VibenUser }>>;
-  fetchUser(cookie: string): Promise<Result<VibenUser | undefined>>;
-  logout(cookie: string | undefined): Promise<void>;
+  fetchUser(auth: HostSessionAuth): Promise<Result<VibenUser | undefined>>;
+  logout(auth: HostSessionAuth): Promise<void>;
   fetchFeed(input: {
     kind: VibenFeedKind;
     limit: number;
     cursor?: string;
-    cookie?: string;
+    auth?: HostSessionAuth;
   }): Promise<Result<VibenFeedPayload>>;
-  fetchHot(): Promise<Result<VibenHotPayload>>;
+  fetchHot(auth?: HostSessionAuth): Promise<Result<VibenHotPayload>>;
 }
 
 /** 把未知值收窄成普通对象(数组不算)。 */
@@ -83,13 +85,7 @@ function absolute(baseUrl: string, path: unknown): string {
   }
 }
 
-/**
- * 从 `set-cookie` 里取出 session cookie。
- *
- * 只认名字里带 session 的那一个;多个 cookie 时取第一个。
- * @param setCookies - `set-cookie` 头(可能多条)。
- * @returns `Cookie` 头的值,取不到时 undefined。
- */
+/** 从 `set-cookie` 里取出 session cookie(旧登录路径)。 */
 export function sessionCookieOf(setCookies: readonly string[]): string | undefined {
   for (const raw of setCookies) {
     const match = /(?:^|[,;]\s*)([A-Za-z0-9_-]*session[A-Za-z0-9_-]*)=([^;,]+)/i.exec(raw);
@@ -98,6 +94,14 @@ export function sessionCookieOf(setCookies: readonly string[]): string | undefin
     }
   }
   return undefined;
+}
+
+/** 把会话凭据转成上游请求头。 */
+export function authHeaders(auth: HostSessionAuth | undefined): Record<string, string> {
+  if (auth === undefined) return {};
+  return auth.kind === 'bearer'
+    ? { authorization: `Bearer ${auth.token}` }
+    : { cookie: auth.cookie };
 }
 
 /** 发一个带超时的 JSON 请求。 */
@@ -286,32 +290,11 @@ export function createVibenClient(options: {
     return requestJson(fetcher, url, init);
   };
 
-  const jsonHeaders = { 'content-type': 'application/json' };
-
-  /**
-   * 登录/注册成功后的共同收尾:收 cookie、问一次用户。
-   *
-   * 没有 cookie 就不算成功 —— 上游 2xx 也可能是「创建了账号但没给会话」,
-   * 那时必须让用户再登录一次,而不是假装已登录。
-   */
-  const establish = async (response: JsonResponse): Promise<Result<{ cookie: string; user: VibenUser }>> => {
-    const cookie = sessionCookieOf(response.setCookies);
-    if (cookie === undefined) {
-      return { ok: false, code: 'no-session-cookie', status: response.status };
-    }
-    const user = await fetchUser(cookie);
-    if (!user.ok) return user;
-    if (user.value === undefined) {
-      return { ok: false, code: 'no-session-user', status: response.status };
-    }
-    return { ok: true, value: { cookie, user: user.value } };
-  };
-
   /** 读当前登录用户;多处共用,所以先定义再挂进返回对象。 */
-  const fetchUser = async (cookie: string): Promise<Result<VibenUser | undefined>> => {
+  const fetchUser = async (auth: HostSessionAuth): Promise<Result<VibenUser | undefined>> => {
     const response = await call(`${options.baseUrl()}/api/auth/info`, {
       method: 'GET',
-      headers: { cookie },
+      headers: authHeaders(auth),
     });
     if (response.error !== undefined) {
       return { ok: false, code: 'network', status: 0, message: response.error };
@@ -323,12 +306,30 @@ export function createVibenClient(options: {
     return { ok: true, value: user };
   };
 
+  /**
+   * 登录/注册成功后的共同收尾:收 cookie、问一次用户。
+   *
+   * 没有 cookie 就不算成功 —— 上游 2xx 也可能是「创建了账号但没给会话」。
+   */
+  const establish = async (response: JsonResponse): Promise<Result<{ cookie: string; user: VibenUser }>> => {
+    const cookie = sessionCookieOf(response.setCookies);
+    if (cookie === undefined) {
+      return { ok: false, code: 'no-session-cookie', status: response.status };
+    }
+    const user = await fetchUser({ kind: 'cookie', cookie });
+    if (!user.ok) return user;
+    if (user.value === undefined) {
+      return { ok: false, code: 'no-session-user', status: response.status };
+    }
+    return { ok: true, value: { cookie, user: user.value } };
+  };
+
   return {
     async signIn(email, password) {
       const base = options.baseUrl();
       const response = await call(`${base}/api/auth/login`, {
         method: 'POST',
-        headers: jsonHeaders,
+        headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ email, password }),
       });
       if (response.error !== undefined) {
@@ -348,7 +349,7 @@ export function createVibenClient(options: {
       const base = options.baseUrl();
       const response = await call(`${base}/api/auth/register`, {
         method: 'POST',
-        headers: jsonHeaders,
+        headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           email: input.email,
           username: input.username,
@@ -380,14 +381,14 @@ export function createVibenClient(options: {
 
     fetchUser,
 
-    async logout(cookie) {
+    async logout(auth) {
+      // bearer 会话由上游 OAuth 发放,没有对应的注销端点;本地清掉即可。
+      if (auth.kind !== 'cookie') return;
       try {
-        if (cookie !== undefined) {
-          await call(`${options.baseUrl()}/api/auth/logout`, {
-            method: 'POST',
-            headers: { cookie },
-          });
-        }
+        await call(`${options.baseUrl()}/api/auth/logout`, {
+          method: 'POST',
+          headers: authHeaders(auth),
+        });
       } catch {
         /* 退出是尽力而为:本地的会话无论如何都要清掉 */
       }
@@ -401,7 +402,7 @@ export function createVibenClient(options: {
       if (input.cursor !== undefined && input.cursor !== '') params.set('cursor', input.cursor);
       const response = await call(`${options.baseUrl()}/api/moments/feed?${params.toString()}`, {
         method: 'GET',
-        headers: input.cookie === undefined ? {} : { cookie: input.cookie },
+        headers: authHeaders(input.auth),
       });
       if (response.error !== undefined) {
         return { ok: false, code: 'network', status: 0, message: response.error };
@@ -413,11 +414,11 @@ export function createVibenClient(options: {
       return { ok: true, value: normalizeFeed(response.body, options.baseUrl() || DEFAULT_BASE_URL, input.kind) };
     },
 
-    async fetchHot() {
+    async fetchHot(auth) {
       const base = options.baseUrl();
       const ranking = await call(`${base}/api/rankings/published_page?time_window=7d&limit=20`, {
         method: 'GET',
-        headers: {},
+        headers: authHeaders(auth),
       });
       // 排名接口可能还是空的(快照没生成),那就退回热门搜索词。
       const ranked = normalizeHotRanking(ranking.body, base);

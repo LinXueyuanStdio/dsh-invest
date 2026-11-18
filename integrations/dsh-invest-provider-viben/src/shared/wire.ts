@@ -28,12 +28,35 @@ export interface VibenSessionPayload {
    * 不在这里放人话:host 不知道界面当前语言,翻译归浏览器半。
    */
   readonly code?: string;
-  /**
-   * 站点根地址(配置里的 `baseUrl`)。
-   *
-   * 登录/注册面板用它拼服务条款、隐私政策的链接;缺省时只显示纯文本。
-   */
+  /** Viben 站点根地址(配置里的 `baseUrl`);面板拼外链时用,不参与认证。 */
   readonly siteUrl?: string;
+}
+
+/** 浏览器 OAuth 提供方。 */
+export type VibenOAuthProvider = 'github' | 'google';
+
+/** `POST /oauth/start` 的响应。 */
+export interface VibenOAuthStartPayload {
+  /** 在系统浏览器里打开的 Viben 授权地址(回调后关弹窗)。 */
+  readonly url: string;
+  /** 弹窗被拦截时用的同标签页地址(回调后自动回到 DSH)。 */
+  readonly tabUrl: string;
+  /** host 是否已经用系统默认浏览器打开了授权页。 */
+  readonly opened: boolean;
+  /** 轮询用的不透明 state。 */
+  readonly state: string;
+  /** 过期时刻(毫秒)。 */
+  readonly expiresAt: number;
+}
+
+/** OAuth 轮询状态。 */
+export type VibenOAuthStatus = 'pending' | 'done' | 'error' | 'expired';
+
+/** `GET /oauth/poll` 的响应。 */
+export interface VibenOAuthStatusPayload {
+  readonly status: VibenOAuthStatus;
+  /** `error` / `expired` 的机器码,文案由浏览器半折。 */
+  readonly code?: string;
 }
 
 /** 注册输入(host 先做形状校验,再原样交给上游)。 */
@@ -82,6 +105,10 @@ export interface VibenFeedPayload {
   readonly hasMore: boolean;
   /** 上游把「关注」降级成别的流时说明是哪个。 */
   readonly fallback?: VibenFeedKind;
+  /** 这份数据写入本地缓存的时刻(毫秒)。 */
+  readonly cachedAt?: number;
+  /** true 表示上游这次失败,返回的是缓存里的旧数据。 */
+  readonly stale?: boolean;
 }
 
 /** 热榜的一条。 */
@@ -97,6 +124,10 @@ export interface VibenHotPayload {
   /** 排名快照优先;没有快照时退回热门搜索词。 */
   readonly source: 'ranking' | 'hot-search';
   readonly items: readonly VibenHotItem[];
+  /** 这份数据写入本地缓存的时刻(毫秒)。 */
+  readonly cachedAt?: number;
+  /** true 表示上游这次失败,返回的是缓存里的旧数据。 */
+  readonly stale?: boolean;
 }
 
 /** 错误响应(客户端据此给可断言的文案)。 */

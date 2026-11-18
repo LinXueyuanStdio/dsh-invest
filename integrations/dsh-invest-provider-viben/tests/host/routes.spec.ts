@@ -2,7 +2,11 @@
  * 登录代理与只读路由:本机门、登录、会话、动态规范化、热榜退路。
  */
 
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { createVibenCache } from '../../src/host/cache.ts';
 import { normalizeBaseUrl, readConfig } from '../../src/config.ts';
 import { handleVibenRoute, type VibenRequestLike, type VibenResponseLike } from '../../src/host/routes.ts';
 import { createSessionStore } from '../../src/host/session.ts';
@@ -84,7 +88,7 @@ function makeFetcher(routes: Record<string, (url: URL) => Response>) {
 function deps(fetcher: (input: string | URL | Request, init?: RequestInit) => Promise<Response>) {
   const session = createSessionStore();
   const client = createVibenClient({ baseUrl: () => 'http://viben.test', fetcher });
-  return { config: () => ({ baseUrl: 'http://viben.test' }), session, client };
+  return { config: () => ({ baseUrl: 'http://viben.test', openBrowser: true }), session, client };
 }
 
 describe('边界', () => {
@@ -132,12 +136,12 @@ describe('登录与会话', () => {
       status: 'authenticated',
       user: { id: 'u1', name: '兮尘', handle: 'xichen', avatarUrl: 'https://v.test/a.png' },
     });
-    expect(shared.session.get()?.cookie).toBe('session=abc123');
+    expect(shared.session.get()?.auth).toEqual({ kind: 'cookie', cookie: 'session=abc123' });
 
     ({ res, captured } = response());
     await handleVibenRoute(get(`${ROUTE_PREFIX}/session`), res, shared);
     expect(captured.body).toMatchObject({ status: 'authenticated', user: { id: 'u1' } });
-    // 第二次 /session 只问 /api/auth/info,不重新登录。
+    // /session 是纯本地读取:打开首页不再等上游。
     expect(calls.filter((one) => one.startsWith('/api/auth/login'))).toHaveLength(1);
   });
 
@@ -195,19 +199,20 @@ describe('登录与会话', () => {
     expect(calls.some((one) => one.startsWith('/api/auth/logout'))).toBe(true);
   });
 
-  it('/session 读不出来时回 unavailable + 机器码', async () => {
+  it('feed 401 会清掉已经过期的会话', async () => {
     const { fetcher } = makeFetcher({
       '/api/auth/login': () => upstream({ success: true }, { setCookie: 'session=abc; Path=/' }),
-      '/api/auth/info': () => upstream({ error: 'boom' }, { status: 500 }),
+      '/api/auth/info': () => upstream({ user: { id: 'u1', displayName: 'A' } }),
+      '/api/moments/feed?feed_type=latest&limit=20': () => upstream({ error: 'Unauthorized' }, { status: 401 }),
     });
     const shared = deps(fetcher);
     const { res } = response();
     await handleVibenRoute(post(`${ROUTE_PREFIX}/login`, { email: 'a@b.c', password: 'pw' }), res, shared);
-    // 登录时 /info 也 500,所以没有登录成功;手工放一个会话进去,模拟「上次登录后上游坏了」。
-    shared.session.set({ cookie: 'session=abc', user: { id: 'u1', name: 'A' } });
-    const session = response();
-    await handleVibenRoute(get(`${ROUTE_PREFIX}/session`), session.res, shared);
-    expect(session.captured.body).toMatchObject({ status: 'unavailable', code: 'session-unreadable' });
+    expect(shared.session.get()).toBeDefined();
+    const feed = response();
+    await handleVibenRoute(get(`${ROUTE_PREFIX}/feed?feed=latest&limit=20`), feed.res, shared);
+    expect(feed.captured.status).toBe(401);
+    expect(shared.session.get()).toBeUndefined();
   });
 });
 
@@ -231,7 +236,7 @@ describe('注册', () => {
       user: { id: 'u-new', name: '新用户', handle: 'newbie' },
       siteUrl: 'http://viben.test',
     });
-    expect(shared.session.get()?.cookie).toBe('session=fresh');
+    expect(shared.session.get()?.auth).toEqual({ kind: 'cookie', cookie: 'session=fresh' });
     expect(calls.some((one) => one.startsWith('/api/auth/register'))).toBe(true);
   });
 
@@ -359,7 +364,7 @@ describe('动态与热榜', () => {
     });
     const { res, captured } = response();
     await handleVibenRoute(get(`${ROUTE_PREFIX}/hot`), res, deps(fetcher));
-    expect(captured.body).toEqual({
+    expect(captured.body).toMatchObject({
       source: 'ranking',
       items: [{ rank: 1, title: '冠军页', subtitle: '一句话', href: 'http://viben.test/u/p?tab=read' }],
     });
@@ -372,7 +377,7 @@ describe('动态与热榜', () => {
     });
     const { res, captured } = response();
     await handleVibenRoute(get(`${ROUTE_PREFIX}/hot`), res, deps(fetcher));
-    expect(captured.body).toEqual({
+    expect(captured.body).toMatchObject({
       source: 'hot-search',
       items: [{ rank: 1, title: 'agent', subtitle: '12', href: 'http://viben.test/search?q=agent' }],
     });
@@ -396,5 +401,43 @@ describe('规范化与配置', () => {
     expect(normalizeBaseUrl('nonsense')).toBe('https://viben.linxueyuan.online');
     expect(normalizeBaseUrl(undefined)).toBe('https://viben.linxueyuan.online');
     expect(readConfig({ baseUrl: ' https://v.test/ ' }).baseUrl).toBe('https://v.test');
+  });
+});
+
+describe('本地缓存', () => {
+  it('feed 在 TTL 内直接回缓存,不再打上游', async () => {
+    let calls = 0;
+    const fetcher = async (): Promise<Response> => {
+      calls += 1;
+      return upstream({ items: [], has_more: false });
+    };
+    const dir = mkdtempSync(join(tmpdir(), 'viben-routes-'));
+    const cache = createVibenCache({ file: join(dir, 'viben.sqlite') });
+    expect(cache).toBeDefined();
+    const shared = { ...deps(fetcher), cache };
+    const first = response();
+    await handleVibenRoute(get(`${ROUTE_PREFIX}/feed?feed=latest&limit=20`), first.res, shared);
+    expect(calls).toBe(1);
+    expect(first.captured.body).toMatchObject({ cachedAt: expect.any(Number), stale: false });
+    const second = response();
+    await handleVibenRoute(get(`${ROUTE_PREFIX}/feed?feed=latest&limit=20`), second.res, shared);
+    expect(calls).toBe(1);
+    expect(second.captured.body).toMatchObject({ stale: false });
+    cache?.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('上游失败时回退到新鲜窗口外的旧缓存,并标 stale', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'viben-routes-'));
+    const cache = createVibenCache({ file: join(dir, 'viben.sqlite') });
+    cache?.writeHttp('feed:latest:20::u=anon', { feed: 'latest', items: [], hasMore: false }, Date.now() - 120_000);
+    const fetcher = async (): Promise<Response> => { throw new Error('down'); };
+    const shared = { ...deps(fetcher), cache };
+    const { res, captured } = response();
+    await handleVibenRoute(get(`${ROUTE_PREFIX}/feed?feed=latest&limit=20`), res, shared);
+    expect(captured.status).toBe(200);
+    expect(captured.body).toMatchObject({ stale: true, feed: 'latest' });
+    cache?.close();
+    rmSync(dir, { recursive: true, force: true });
   });
 });

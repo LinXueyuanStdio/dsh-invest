@@ -1,11 +1,5 @@
 # Changelog
 
-## [Unreleased]
-
-### Changed
-
-- 发现 tab 由 `dsh-invest-home` 内建，viben 不再注册它（只保留关注 / 推荐 / 热榜）；默认 tab 仍提名 `discover`，指向 home 的内建发现页。
-
 ## [0.1.0] - 2026-11-16
 
 ### Added
@@ -19,6 +13,17 @@
 
 ### Changed
 
+- **登录改成浏览器 OAuth**:点击 GitHub/Google 打开系统浏览器,Viben 完成登录/注册后
+  把 JWE session 回调到 `127.0.0.1:<port>/oauth`；浏览器面板不再收集邮箱密码。
+- **登录自动打开授权页**:host 用系统默认浏览器打开(`open`/`xdg-open`/`cmd start`),
+  可用 `openBrowser: false` 关闭；SSH/远程或打不开时，浏览器半自动退化为弹窗/同标签页
+  (`tabUrl` + `returnUrl`，回调后自动回到 DSH)。
+- **修正自定义域下的 `invalid_state`**:授权前先预检回调域；如果 Viben 的
+  `NEXT_PUBLIC_APP_URL` 指向 `*.vercel.app` 而 `baseUrl` 是自定义域，就把浏览器改到
+  回调域发起授权，`oauth_state` cookie 与回调同域。
+- **本地缓存**:`$DSH_HOME/invest/cache/viben.sqlite` 存 bearer 会话与 feed/hot 响应
+  (60s 新鲜、失败回退 24h，登录后的 key 带用户 id)；host 启动后台预热，浏览器启动
+  `preload()`，并发请求去重。
 - **默认 tab = 发现**：注册时提名 `discover`，匿名首屏先给内容。
 - **未登录的关注流就地给登录按钮**；加载态改成骨架卡；空态/错误态统一 radius 10、
   字重 500；卡片边框与业务蓝换成宿主 token；认证弹窗主按钮吸底。

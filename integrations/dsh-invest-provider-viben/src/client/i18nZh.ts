@@ -10,6 +10,15 @@ export const DICT_ZH = {
   'tab.recommended': '推荐',
   'tab.hot': '热榜',
 
+  'auth.oauthHint': '登录和注册都在 Viben 完成,回来后会直接进入。',
+  'auth.continueWithGithub': '使用 GitHub 登录',
+  'auth.continueWithGoogle': '使用 Google 登录',
+  'auth.waiting': '等待浏览器完成授权…',
+  'auth.openBrowser': '打开授权页',
+  'auth.cancel': '取消',
+  'auth.oauthFailed': '浏览器授权没有完成,请重试。',
+  'auth.oauthExpired': '授权已过期,请重新发起登录。',
+
   'account.label': 'Viben 账号',
 
   'auth.mode.signIn': '登录',
