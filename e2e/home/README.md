@@ -1,0 +1,41 @@
+# home —— 首页用户故事
+
+首页是投资 tab 的默认落点（`home`，`order: 0`）。这套故事覆盖「首页壳 + 内建发现页」：
+头像/搜索/消息、可注入 tablist、滑页/粘滞/视差、发现页卡片网格与详情栈、自定义布局。
+
+上游是 `e2e/fixtures/mock-viben.mjs`（真实 HTTP，固定演示数据；`scripts/e2e.mjs` 把
+Viben 的 `baseUrl` 指过去）与东财的公开端点。所以断言可以落到可读文案与形状，但
+**不**绑定真实 Viben 部署的排序/计数，也不绑定某一刻的行情数字。
+
+| 故事 | 用户轨迹 | 关键断言 | 截图（`testInfo.outputPath`） |
+|---|---|---|---|
+| `01-home` | 打开首页 → 切关注看登录 → 滑动切 tab → 滚动看粘滞/视差 → 搜索 → 消息 → 浏览器 OAuth 登录/退出 | 4 个 tab；匿名首屏先给内容；tab 条粘在顶部且头部淡出；搜索结果与登录态；深色/320 仍可读 | `home-top.png`、`home-scrolled.png`、`home-search.png`、`home-messages.png`、`home-login.png`、`home-signed-in.png`、`home-login-dark.png`、`home-login-320.png`、`home-dark.png`、`home-narrow.png` |
+| `02-discover` | 进入「发现」→ 看 3 张真卡与 7 个非真卡位置 → 点卡片进详情 → Esc 返回 → 自定义首页关一张卡/下移 → 保存 → 刷新 → 恢复默认 → 搜索浮层 → 全部关掉看空态 → 深色/390 窄屏 | 3 张东财卡 `data-available="true"` 且至少一张真的取到数据；6 个占位 + 1 个「组件未加载」；masonry 是 grid 且末尾是「自定义首页」；保存后网格立刻变、刷新后仍在；搜索落到 ready/empty/warming 之一；空态有出路；窄屏单列不横向溢出 | `us2-discover.png`、`us2-detail.png`、`us2-customize.png`、`us2-search.png`、`us2-empty.png`、`us2-dark.png`、`us2-narrow.png` |
+
+## 跑
+
+```bash
+# 第一次/改过 src：先构建（会重建所有包的 lib/）
+DSH_E2E_PATH=e2e/home pnpm run e2e
+
+# 已构建过，只重跑
+DSH_E2E_PATH=e2e/home/02-discover.spec.ts pnpm run e2e:run
+
+# 只跑一条标题
+DSH_E2E_GREP='US-2' pnpm run e2e:run
+```
+
+**需要公网**（东财的排行榜/涨停池）。没有网络时真卡会落到 `data-card-state="error"`，
+`02-discover` 会在「三张真卡至少一张取到数据」处失败 —— 那是数据面的失败，不是布局的。
+Viben 的登录与四个 tab 走 mock，不需要公网。
+
+## 已知边界
+
+- 卡片五态里的 `loading` / `error` / `stale` **不**在 e2e 里造（要上游时序或失败注入）：
+  五态分派在首页与东财的 vitest 里，e2e 只证明真页面上用户看得到什么。
+- 自定义弹窗的**只读态**（布局同步不可用）同样需要注入失败，e2e 只覆盖可写路径。
+- 搜索只有在目录索引已经建好时才会出结果；刚启动的运行多半是
+  `warming`/`empty`，所以故事接受这三种落定状态，命中时才顺带点开第一条。
+- 本目录**尚未**登记进 `.github/workflows/e2e.yml` 的 `SUITES`（`01-home` 落地时就
+  没登记，`02-discover` 沿用现状）。要进 CI 必须同时补 `SUITES` 与 `e2e/README.md`
+  的套件表；两个文件在 Task 22 时都有其它 agent 的未提交改动，因此留给它们的 owner。
