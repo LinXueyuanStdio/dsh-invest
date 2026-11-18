@@ -1,6 +1,7 @@
 {
   "meta": {
     "title": "Invest",
-    "description": "An investment-lifecycle workbench in the right sidebar: discovery, research and trading, each with its artifacts and its common mistakes."
+    "description": "The core of the invest workbench: the invest page, chart library, window manager and the data-source service surface, usually installed with dsh-invest-workbench. Turning this plugin off removes the invest page and every source with it.",
+    "detail": "docs/DETAIL.md"
   }
 }

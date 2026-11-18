@@ -108,6 +108,13 @@ function renderSeat(ctx: TestCtx, slot: string): ReturnType<typeof mount> | unde
   return mount(createElement(component));
 }
 
+/** 把某个 keyed 席位上的组件挂进 jsdom。 */
+function renderSeatKey(ctx: TestCtx, slot: string, key: string): ReturnType<typeof mount> | undefined {
+  const component = ctx.slots.componentOfKey<() => ReactElement>(slot, key);
+  if (component === undefined) return undefined;
+  return mount(createElement(component));
+}
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -136,8 +143,8 @@ describe('服务到达时序', () => {
      * + Connection 的 WS 载体(桌面端 origin/认证;缺席时退回同源 URL)。
      * 这些都必须是**可选**依赖:一个都没有时界面照常起得来。
      */
-    // 侧栏、语言、设置、窗口层、左栏、引导基础面、引导草稿面。
-    expect(ctx.pendingCount()).toBe(8);
+    // 侧栏、语言、设置、窗口层、左栏、引导基础面、引导草稿面,以及插件页的 layout 座位。
+    expect(ctx.pendingCount()).toBe(9);
   });
 
   test('ctx.inject 不可用时直接返回,不抛错(只是没有 tab)', () => {
@@ -369,7 +376,7 @@ describe('设置卡片', () => {
     ctx.provide('sidebarRightTabs', makeTabs());
     const forms = new TestConfigForms();
     ctx.provide('configForms', forms);
-    expect(ctx.slots.countOf('plugins.bundle.config')).toBe(0);
+    expect(ctx.slots.optionsOfKey('plugins.bundle.config', NAMESPACE)).toBeUndefined();
   });
 
   test('命名空间被服务后卡片注册在 plugins.bundle.config 上', () => {
@@ -379,8 +386,9 @@ describe('设置卡片', () => {
     const forms = new TestConfigForms();
     ctx.provide('configForms', forms);
     forms.serve(NAMESPACE);
-    expect(ctx.slots.countOf('plugins.bundle.config')).toBe(1);
-    expect(ctx.slots.optionsOf('plugins.bundle.config')?.key).toBe(NAMESPACE);
+    expect(ctx.slots.optionsOfKey('plugins.bundle.config', NAMESPACE)).toEqual(
+      expect.objectContaining({ name: 'plugins.bundle.config', key: NAMESPACE }),
+    );
   });
 
   test('宿主停止服务后卡片被撤掉', () => {
@@ -390,9 +398,9 @@ describe('设置卡片', () => {
     const forms = new TestConfigForms();
     ctx.provide('configForms', forms);
     forms.serve(NAMESPACE);
-    expect(ctx.slots.countOf('plugins.bundle.config')).toBe(1);
+    expect(ctx.slots.optionsOfKey('plugins.bundle.config', NAMESPACE)).toBeDefined();
     forms.unserve(NAMESPACE);
-    expect(ctx.slots.countOf('plugins.bundle.config')).toBe(0);
+    expect(ctx.slots.optionsOfKey('plugins.bundle.config', NAMESPACE)).toBeUndefined();
   });
 
   test('卡片渲染出行为下拉与左栏固定开关,并能把选择写回宿主', async () => {
@@ -404,7 +412,7 @@ describe('设置卡片', () => {
     forms.serve(NAMESPACE);
     forms.get(NAMESPACE).accept({});
 
-    const view = renderSeat(ctx, 'plugins.bundle.config');
+    const view = renderSeatKey(ctx, 'plugins.bundle.config', NAMESPACE);
     expect(view?.text()).toContain(DICT_EN['settings.groupBehavior']);
     // 枚举偏好是宿主原语的下拉(Menu + Button),不再是浏览器原生 select。
     expect(view?.queryAll('select')).toHaveLength(0);
@@ -454,7 +462,7 @@ describe('设置卡片', () => {
     forms.serve(NAMESPACE);
     // 不调用 accept:scope 停在 loading。
 
-    const view = renderSeat(ctx, 'plugins.bundle.config');
+    const view = renderSeatKey(ctx, 'plugins.bundle.config', NAMESPACE);
     expect(view?.text()).toContain(DICT_EN['settings.loading']);
     // 值行整块不出现 —— 没有下拉、也没有开关,没有任何"当前设置"的暗示。
     expect(view?.queryAll('[aria-haspopup="menu"]')).toHaveLength(0);
@@ -472,7 +480,7 @@ describe('设置卡片', () => {
     ctx.provide('configForms', forms);
     forms.serve(NAMESPACE);
 
-    const view = renderSeat(ctx, 'plugins.bundle.config');
+    const view = renderSeatKey(ctx, 'plugins.bundle.config', NAMESPACE);
     expect(view?.queryAll('[aria-haspopup="menu"]')).toHaveLength(0);
 
     await flush(() => { forms.get(NAMESPACE).accept({ panelSwitch: 'ask' }); });
@@ -492,7 +500,7 @@ describe('设置卡片', () => {
     forms.serve(NAMESPACE);
     forms.get(NAMESPACE).accept({}, 'ready', false);
 
-    const view = renderSeat(ctx, 'plugins.bundle.config');
+    const view = renderSeatKey(ctx, 'plugins.bundle.config', NAMESPACE);
     expect((view?.query('[aria-haspopup="menu"]') as HTMLButtonElement | null)?.disabled).toBe(true);
     expect(view?.queryAll('[role="switch"]').every((one) => (one as HTMLButtonElement).disabled)).toBe(true);
     expect(view?.text()).toContain(DICT_EN['settings.unavailable']);
@@ -508,7 +516,7 @@ describe('设置卡片', () => {
     forms.serve(NAMESPACE);
     forms.get(NAMESPACE).accept(undefined, 'unavailable', false);
 
-    const view = renderSeat(ctx, 'plugins.bundle.config');
+    const view = renderSeatKey(ctx, 'plugins.bundle.config', NAMESPACE);
     // 组件返回 null ⇒ 容器是空的。
     expect(view?.text()).toBe('');
     view?.unmount();
@@ -519,7 +527,7 @@ describe('设置卡片', () => {
     apply(ctx);
     ctx.provide('sidebarRightTabs', makeTabs());
     expect(() => ctx.provide('configForms', { get: 'nope' })).not.toThrow();
-    expect(ctx.slots.countOf('plugins.bundle.config')).toBe(0);
+    expect(ctx.slots.optionsOfKey('plugins.bundle.config', NAMESPACE)).toBeUndefined();
   });
 });
 

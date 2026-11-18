@@ -16,7 +16,7 @@
  * @module dsh-invest/client/components/provider-settings
  */
 
-import { createElement, useEffect, useState, type ReactElement } from 'react';
+import { createElement, Fragment, useEffect, useState, type ReactElement } from 'react';
 import { ChevronDown, ChevronRight, Plug, RefreshCw, Search } from 'lucide-react';
 import { describeError } from '../../shared/errors.ts';
 import { resolveText, type LocalizedText } from '../../shared/locale.ts';
@@ -198,6 +198,106 @@ function ProviderForm({ view, t, draft, onField, onSave, busy, notice, custom, t
 }
 
 /**
+ * 从界面草稿折出**要写回的值**。
+ *
+ * 只有一条规则值得单独成函数:secret 留空表示「不改」,绝不能把空串当成
+ * 「删掉密钥」——两个页面(提供商配置页与插件页的行页)必须用同一条规则。
+ * @param view - 这份草稿对应的 provider。
+ * @param draft - 界面上的草稿值。
+ * @returns 要交给 `write` 的值。
+ */
+export function draftValuesForSave(
+  view: ProviderConfigView,
+  draft: Record<string, DraftValue>,
+): Record<string, DraftValue> {
+  const values: Record<string, DraftValue> = {};
+  for (const field of view.fields) {
+    const value = draft[field.key];
+    if (value === undefined) continue;
+    if (field.kind === 'secret' && String(value).trim() === '') continue;
+    values[field.key] = value;
+  }
+  return values;
+}
+
+/** 单个 provider 的编辑面入参。 */
+export interface ProviderConfigEditorProps {
+  readonly view: ProviderConfigView;
+  readonly api: ProviderConfigApi;
+  readonly t: Translate;
+  /** 测试 id 前缀(行页与设置页各自唯一)。 */
+  readonly testIdPrefix: string;
+  /** 该 provider 注册的自定义面板;缺省只画通用表单。 */
+  readonly panels?: readonly ProviderConfigPanel[];
+  /** 保存成功后的新视图;调用方据此刷新自己的列表。 */
+  readonly onSaved?: (view: ProviderConfigView) => void;
+}
+
+/**
+ * 一个 provider 的编辑面:说明 + 字段 + 保存。
+ *
+ * 提供商配置页与插件页的行页共用这一份 —— 同一套字段、同一条 secret 规则、
+ * 同一份脱敏视图(`ProviderConfigView` 里本来就没有 secret 值)。
+ * @param props - 见 {@link ProviderConfigEditorProps}。
+ * @returns 编辑面节点。
+ */
+export function ProviderConfigEditor({ view, api, t, testIdPrefix, panels, onSaved }: ProviderConfigEditorProps): ReactElement {
+  const [draft, setDraft] = useState<Record<string, DraftValue>>(() => initialDraftOf(view));
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | undefined>(undefined);
+  const panel = panels?.find((candidate) => candidate.id === view.id);
+  const custom = panel === undefined
+    ? null
+    : createElement(panel.component as unknown as (props: Record<string, unknown>) => ReactElement, {
+      view,
+      save: async (values: Readonly<Record<string, DraftValue>>) => {
+        const next = await api.write(view.id, values);
+        onSaved?.(next);
+        return next;
+      },
+      reload: () => { setNotice(undefined); },
+    });
+
+  const save = async (): Promise<void> => {
+    setBusy(true);
+    setNotice(undefined);
+    try {
+      const next = await api.write(view.id, draftValuesForSave(view, draft));
+      const cleared = { ...draft };
+      for (const field of view.fields) {
+        if (field.kind === 'secret') cleared[field.key] = '';
+      }
+      setDraft(cleared);
+      setNotice(t('prefs.providers.saved'));
+      onSaved?.(next);
+    } catch (error) {
+      setNotice(t('prefs.providers.saveFailed', { message: describeError(error) }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return createElement(Fragment, null,
+    view.description === undefined
+      ? null
+      : createElement('p', { className: 'dsh-invest-provider-config-desc' }, textOf(view.description, t)),
+    view.writable
+      ? null
+      : createElement('p', { className: 'dsh-invest-settings-note', role: 'status' }, t('providerPage.readonly')),
+    createElement(ProviderForm, {
+      view,
+      t,
+      draft,
+      onField: (key, value) => { setDraft((current) => ({ ...current, [key]: value })); },
+      onSave: () => { void save(); },
+      busy,
+      ...(notice === undefined ? {} : { notice }),
+      custom,
+      testIdPrefix,
+    }));
+}
+
+/**
  * 提供商配置页。
  * @param props - 见 {@link ProviderSettingsProps}。
  * @returns 设置页内容；没有 HTTP 面时明确说明。
@@ -287,14 +387,7 @@ export function ProviderSettings({ t, api, panels }: ProviderSettingsProps): Rea
 
   const save = async (view: ProviderConfigView): Promise<void> => {
     const draft = draftOf(view);
-    const values: Record<string, DraftValue> = {};
-    for (const field of view.fields) {
-      const value = draft[field.key];
-      if (value === undefined) continue;
-      // secret 留空 = 不改；不要把空串当成「删掉密钥」。
-      if (field.kind === 'secret' && String(value).trim() === '') continue;
-      values[field.key] = value;
-    }
+    const values = draftValuesForSave(view, draft);
     setBusy((current) => ({ ...current, [view.id]: true }));
     setNotice((current) => ({ ...current, [view.id]: '' }));
     try {

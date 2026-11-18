@@ -777,6 +777,14 @@ const CSS = `
   font-size: 12.5px;
 }
 
+/* 统计值:等宽数字,免得「16 条 / 9 条」在行尾跳来跳去。 */
+.dsh-invest-settings-value {
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* 下拉的触发按钮:文字在前、箭头在后;宽度跟着当前取值走,不抢标签那一列。 */
 .dsh-invest-settings-menu {
   display: inline-flex;
