@@ -1,36 +1,81 @@
 /**
- * 东财 dataset 面：榜单的 URL、映射、单位与失败语义。
+ * 东财三个发现页 dataset 与宿主卡片元数据。
  *
- * 这一层不碰网络：`EgressPort.fetchJson` 是替身，上游 JSON 是 fixture。
- * 最贵的错误是**单位**（涨停池的价格是「元×1000」，涨跌幅已经是百分数）与
- * **把空列表当故障 / 把故障当空列表**。
+ * 这一层不碰网络：`EgressPort.fetchJson` 是替身，上游 JSON 是 fixture。最贵的错误是
+ * **把「上游没有」当成故障**（空表要能画「今天没有」）、**把 429 当成普通失败**
+ * （会污染卡片错误态且丢掉退避语义），以及**卡片元数据与首页 seed 对不上**（卡片会
+ * 一直停在 `dataset-missing`）。
+ *
  * @module tests/datasets
  */
 
 import { describe, expect, it } from 'vitest';
 import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
-import { eastmoneyDatasets } from '../src/host/datasets.ts';
+import type { HomeCardRegistration } from 'dsh-invest-home';
+import {
+  eastmoneyCardRegistrations,
+  eastmoneyDatasetProviders,
+} from '../src/host/datasets.ts';
+import {
+  HOT_SECTORS_DATASET,
+  HOT_STOCKS_DATASET,
+  LIMIT_UP_DATASET,
+} from '../src/shared/datasets.ts';
+import { apply } from '../src/index.ts';
 
-/** 一个 clist 响应。 */
-function clist(rows: unknown[], total = rows.length): unknown {
-  return { rc: 0, data: { total, diff: rows } };
-}
+/** `push2 clist` 的涨幅榜响应（字段名是上游的压缩名）。 */
+const HOT_STOCKS_FIXTURE = {
+  rc: 0,
+  rt: 6,
+  svr: 181669953,
+  data: {
+    total: 2,
+    diff: [
+      { f2: 1500, f3: 1.2, f6: 1e9, f12: '600519', f14: '贵州茅台' },
+      { f2: 12.34, f3: -0.5, f6: 2.5e8, f12: '000001', f14: '平安银行' },
+    ],
+  },
+} as const;
 
-/** 一个涨停池响应。 */
-function zt(pool: unknown[]): unknown {
-  return { rc: 0, data: { pool } };
-}
+/** `push2 clist` 的行业板块响应；第二行刻意没有领涨股。 */
+const HOT_SECTORS_FIXTURE = {
+  rc: 0,
+  data: {
+    total: 2,
+    diff: [
+      { f3: 2.4, f12: 'BK0475', f14: '银行', f128: '招商银行' },
+      { f3: -0.8, f12: 'BK0473', f14: '证券' },
+    ],
+  },
+} as const;
 
-/** 记下 URL 的出站面；`handler` 决定每次返回什么。 */
-function stub(handler: (url: string) => { status?: number; body: unknown } = (url) => (
-  url.includes('getTopicZTPool') ? { body: zt([]) } : { body: clist([]) }
-)): { port: EgressPort; calls: string[] } {
-  const calls: string[] = [];
+/** `push2ex getTopicZTPool` 的涨停池响应；`p` 是「元×1000」。 */
+const LIMIT_UP_FIXTURE = {
+  rc: 0,
+  data: {
+    tc: 42,
+    qdate: 20261117,
+    pool: [
+      { c: '600519', n: '贵州茅台', p: 1500000, zdp: 10, lbc: 3 },
+      { c: '000001', n: '平安银行', p: 12340, zdp: 10.02 },
+    ],
+  },
+} as const;
+
+/**
+ * 一个记下 URL 的出站替身。
+ * @param handler - 每次请求的响应（缺省 200 + 空 body）。
+ * @returns 端口与请求过的 URL（测试断言查询参数）。
+ */
+function fakePort(
+  handler: (url: string) => { status?: number; body?: unknown } = () => ({}),
+): { port: EgressPort; urls: string[] } {
+  const urls: string[] = [];
   return {
-    calls,
+    urls,
     port: {
       async fetchJson(url: string) {
-        calls.push(url);
+        urls.push(url);
         const { status = 200, body } = handler(url);
         return { status, body };
       },
@@ -38,231 +83,264 @@ function stub(handler: (url: string) => { status?: number; body: unknown } = (ur
   };
 }
 
-/** 读一个 dataset。 */
-function read(provider: DatasetProvider, params: Record<string, unknown>, port: EgressPort) {
-  const ctx: DatasetReadContext = {
-    params,
-    port,
-    signal: new AbortController().signal,
-  };
+/** 读一个 provider。 */
+function read(
+  provider: DatasetProvider,
+  params: Record<string, unknown>,
+  port: EgressPort,
+): Promise<unknown> {
+  const ctx: DatasetReadContext = { params, port, signal: new AbortController().signal };
   return provider.read(ctx);
 }
 
-/** 按 id 取 provider（四个一起造）。 */
-function providerOf(id: string, options: Parameters<typeof eastmoneyDatasets>[0] = {}): DatasetProvider {
-  const found = eastmoneyDatasets(options).find((one) => one.id === id);
-  if (found === undefined) throw new Error(`没有 ${id}`);
+/** 按 id 取 provider。 */
+function providerOf(id: string, options?: { now?: () => number }): DatasetProvider {
+  const found = eastmoneyDatasetProviders(options).find((one) => one.id === id);
+  if (found === undefined) throw new Error(`没有 dataset ${id}`);
   return found;
 }
 
 describe('dataset 声明', () => {
-  it('四个 id 都是 <plugin>:<local>，且标题双语', () => {
-    const all = eastmoneyDatasets();
-    expect(all.map((one) => one.id)).toEqual([
-      'eastmoney:hot-stocks',
-      'eastmoney:hot-sectors',
-      'eastmoney:limit-up',
-      'eastmoney:capital-flow',
-    ]);
-    for (const one of all) {
-      expect(one.id).toMatch(/^[a-z0-9][a-z0-9._-]*:[a-z0-9][a-z0-9._-]*$/);
-      expect(one.title.zh.length).toBeGreaterThan(0);
-      expect(one.title.en.length).toBeGreaterThan(0);
-      // 榜单没有控制面语义，不能被当成布局类 dataset（那会把 5s 地板关掉）。
-      expect(one.control).toBeUndefined();
+  it('恰好三个 read-only provider：5s / 5s，没有 subscribe 与 control', () => {
+    const all = eastmoneyDatasetProviders();
+    expect(all.map((one) => one.id)).toEqual([HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET]);
+    for (const provider of all) {
+      expect(provider.minIntervalMs).toBe(5000);
+      expect(provider.cacheTtlMs).toBe(5000);
+      expect(provider.subscribe).toBeUndefined();
+      expect(provider.control).toBeUndefined();
+      expect(provider.title.zh.length).toBeGreaterThan(0);
+      expect(provider.title.en.length).toBeGreaterThan(0);
     }
   });
 });
 
 describe('eastmoney:hot-stocks', () => {
-  it('按涨幅取前 N，并映射代码/名称/价/涨跌幅/换手/成交额', async () => {
-    const { port, calls } = stub(() => ({
-      body: clist([
-        { f12: '600519', f14: '贵州茅台', f2: 1500.5, f3: 2.31, f6: 1234567890, f8: 0.42 },
-        { f12: '000001', f14: '平安银行', f2: 11.2, f3: 1.05, f6: 9.9e8, f8: 1.1 },
-      ]),
-    }));
-    const payload = await read(providerOf('eastmoney:hot-stocks'), { limit: 2 }, port) as {
-      items: Array<Record<string, unknown>>;
-    };
-    expect(payload.items).toHaveLength(2);
-    expect(payload.items[0]).toEqual({
-      ticker: '600519',
-      name: '贵州茅台',
-      price: 1500.5,
-      changePct: 2.31,
-      turnoverRate: 0.42,
-      amount: 1234567890,
+  it('把涨幅榜 fixture 解析成稳定载荷', async () => {
+    const { port, urls } = fakePort(() => ({ body: HOT_STOCKS_FIXTURE }));
+    const payload = await read(providerOf(HOT_STOCKS_DATASET), { limit: 2 }, port);
+    expect(payload).toEqual({
+      rows: [
+        { ticker: '600519', name: '贵州茅台', price: 1500, changePct: 1.2, turnover: 1e9 },
+        { ticker: '000001', name: '平安银行', price: 12.34, changePct: -0.5, turnover: 2.5e8 },
+      ],
     });
-    const url = decodeURIComponent(calls[0]!);
-    expect(url).toContain('/api/qt/clist/get');
-    expect(url).toContain('pz=2');
-    expect(url).toContain('fid=f3');
-    expect(url).toContain('fs=m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23,m:0+t:81+s:2048');
-    expect(url).toContain('fields=f2,f3,f6,f8,f12,f14');
+    const url = new URL(urls[0]!);
+    expect(url.pathname).toBe('/api/qt/clist/get');
+    expect(url.searchParams.get('pz')).toBe('2');
+    expect(url.searchParams.get('fid')).toBe('f3');
+    expect(url.searchParams.get('fields')).toContain('f2');
+    expect(url.searchParams.get('fields')).toContain('f14');
   });
 
-  it('缺代码或名称的行丢掉，其余保持上游顺序', async () => {
-    const { port } = stub(() => ({
-      body: clist([
-        { f12: '600519', f14: '贵州茅台', f2: 1, f3: 1 },
-        { f12: '--', f14: '坏行', f2: 1, f3: 1 },
-        { f12: '000001', f14: '', f2: 1, f3: 1 },
-        { f12: '300750', f14: '宁德时代', f2: 2, f3: 2 },
-      ]),
-    }));
-    const payload = await read(providerOf('eastmoney:hot-stocks'), {}, port) as {
-      items: Array<{ ticker: string }>;
+  it('缺代码/名称/价格/涨跌幅/成交额的行丢掉，其余保持上游顺序', async () => {
+    const body = {
+      rc: 0,
+      data: {
+        diff: [
+          { f2: 1, f3: 1, f6: 1, f12: '600519', f14: '贵州茅台' },
+          { f2: 1, f3: 1, f6: 1, f12: '--', f14: '坏代码' },
+          { f2: 1, f3: 1, f6: 1, f12: '000001', f14: '' },
+          { f2: null, f3: 1, f6: 1, f12: '300750', f14: '没有价格' },
+          { f2: 2, f3: 2, f6: 2, f12: '002594', f14: '比亚迪' },
+        ],
+      },
     };
-    expect(payload.items.map((one) => one.ticker)).toEqual(['600519', '300750']);
+    const { port } = fakePort(() => ({ body }));
+    const payload = await read(providerOf(HOT_STOCKS_DATASET), {}, port) as { rows: Array<{ ticker: string }> };
+    expect(payload.rows.map((one) => one.ticker)).toEqual(['600519', '002594']);
   });
 
-  it('limit 越界直接 bad-args，不发请求', async () => {
-    const { port, calls } = stub();
-    await expect(read(providerOf('eastmoney:hot-stocks'), { limit: 0 }, port)).rejects.toMatchObject({ code: 'bad-args' });
-    await expect(read(providerOf('eastmoney:hot-stocks'), { limit: 101 }, port)).rejects.toMatchObject({ code: 'bad-args' });
-    await expect(read(providerOf('eastmoney:hot-stocks'), { limit: 1.5 }, port)).rejects.toMatchObject({ code: 'bad-args' });
-    expect(calls).toHaveLength(0);
+  it('limit 被夹到 1–100，缺省 20', async () => {
+    const { port, urls } = fakePort(() => ({ body: { rc: 0, data: { diff: [] } } }));
+    await read(providerOf(HOT_STOCKS_DATASET), { limit: 0 }, port);
+    await read(providerOf(HOT_STOCKS_DATASET), { limit: 500 }, port);
+    await read(providerOf(HOT_STOCKS_DATASET), { limit: 'x' }, port);
+    const sizes = urls.map((one) => new URL(one).searchParams.get('pz'));
+    expect(sizes).toEqual(['1', '100', '20']);
   });
 });
 
 describe('eastmoney:hot-sectors', () => {
-  it('映射板块涨跌、涨跌家数、领涨股', async () => {
-    const { port, calls } = stub(() => ({
-      body: clist([{ f12: 'BK0475', f14: '银行', f3: 1.2, f104: 30, f105: 2, f128: '招商银行', f136: 3.4, f6: 5e9 }]),
-    }));
-    const payload = await read(providerOf('eastmoney:hot-sectors'), { limit: 12 }, port) as {
-      items: Array<Record<string, unknown>>;
-    };
-    expect(payload.items[0]).toEqual({
-      code: 'BK0475',
-      name: '银行',
-      changePct: 1.2,
-      upCount: 30,
-      downCount: 2,
-      leader: '招商银行',
-      leaderChangePct: 3.4,
-      amount: 5e9,
+  it('把行业板块 fixture 解析成稳定载荷（leader 可缺）', async () => {
+    const { port, urls } = fakePort(() => ({ body: HOT_SECTORS_FIXTURE }));
+    const payload = await read(providerOf(HOT_SECTORS_DATASET), { limit: 2 }, port);
+    expect(payload).toEqual({
+      rows: [
+        { code: 'BK0475', name: '银行', changePct: 2.4, leader: '招商银行' },
+        { code: 'BK0473', name: '证券', changePct: -0.8 },
+      ],
     });
-    expect(decodeURIComponent(calls[0]!)).toContain('fs=m:90+t:2');
+    const url = new URL(urls[0]!);
+    expect(urls[0]).toContain('fs=m:90+t:2');
+    expect(url.searchParams.get('pz')).toBe('2');
   });
 });
 
 describe('eastmoney:limit-up', () => {
-  const row = {
-    c: '600519', n: '贵州茅台', p: 1500500, zdp: 10.01, lbc: 2, zbc: 1,
-    fbt: 92500, lbt: 145959, fund: 123456789, hybk: '酿酒行业', amount: 9.9e8, ltsz: 1.8e12, hs: 0.31,
-    zttj: { days: 5, ct: 3 },
-  };
-
-  it('价格是元×1000（要除），涨跌幅已是百分数（不除），封板时间补零', async () => {
-    const { port, calls } = stub(() => ({ body: zt([row]) }));
-    const payload = await read(providerOf('eastmoney:limit-up'), { limit: 20, date: '2026-11-17' }, port) as {
-      date: string;
-      items: Array<Record<string, unknown>>;
-    };
-    expect(payload.date).toBe('2026-11-17');
-    expect(payload.items[0]).toMatchObject({
-      ticker: '600519',
-      name: '贵州茅台',
-      price: 1500.5,
-      changePct: 10.01,
-      limitDays: 2,
-      stat: '5天3板',
-      firstSeal: '09:25:00',
-      lastSeal: '14:59:59',
-      sealFund: 123456789,
-      breakTimes: 1,
-      industry: '酿酒行业',
+  it('把涨停池 fixture 解析成稳定载荷：价格除 1000、streak 可缺、count 是池总数', async () => {
+    const { port, urls } = fakePort(() => ({ body: LIMIT_UP_FIXTURE }));
+    const payload = await read(providerOf(LIMIT_UP_DATASET), { limit: 2, date: '2026-11-17' }, port);
+    expect(payload).toEqual({
+      count: 42,
+      rows: [
+        { ticker: '600519', name: '贵州茅台', price: 1500, changePct: 10, streak: 3 },
+        { ticker: '000001', name: '平安银行', price: 12.34, changePct: 10.02 },
+      ],
     });
-    const url = decodeURIComponent(calls[0]!);
-    expect(url).toContain('getTopicZTPool');
-    expect(url).toContain('date=20261117');
-    expect(url).toContain('pagesize=20');
+    const url = new URL(urls[0]!);
+    expect(url.pathname).toBe('/getTopicZTPool');
+    expect(url.searchParams.get('pagesize')).toBe('2');
+    expect(url.searchParams.get('date')).toBe('20261117');
   });
 
-  it('date 缺省是北京时间今天（UTC+8）', async () => {
+  it('date 缺省是北京时间今天', async () => {
     // 2026-11-17T16:30:00Z = 北京时间 11-18 00:30。
     const now = Date.parse('2026-11-17T16:30:00Z');
-    const { port, calls } = stub(() => ({ body: zt([]) }));
-    const payload = await read(providerOf('eastmoney:limit-up', { now: () => now }), {}, port) as { date: string };
-    expect(payload.date).toBe('2026-11-18');
-    expect(calls[0]).toContain('date=20261118');
+    const { port, urls } = fakePort(() => ({ body: { rc: 0, data: { tc: 0, pool: [] } } }));
+    await read(providerOf(LIMIT_UP_DATASET, { now: () => now }), {}, port);
+    expect(new URL(urls[0]!).searchParams.get('date')).toBe('20261118');
   });
 
-  it('date 写法不对 → bad-args', async () => {
-    const { port, calls } = stub();
-    await expect(read(providerOf('eastmoney:limit-up'), { date: '2026/11/17' }, port))
-      .rejects.toMatchObject({ code: 'bad-args' });
-    expect(calls).toHaveLength(0);
-  });
-
-  it('空池是空列表（交易日但没有涨停），不是错误', async () => {
-    const { port } = stub(() => ({ body: zt([]) }));
-    const payload = await read(providerOf('eastmoney:limit-up'), {}, port) as { items: unknown[] };
-    expect(payload.items).toEqual([]);
-  });
-
-  it('data:null（非交易日）→ not-covered，不是空表', async () => {
-    const { port } = stub(() => ({ body: { rc: 0, data: null } }));
-    await expect(read(providerOf('eastmoney:limit-up'), {}, port)).rejects.toMatchObject({ code: 'not-covered' });
+  it('没有池数据时是空载荷，不是错误', async () => {
+    for (const body of [
+      { rc: 0, data: { tc: 0, pool: [] } },
+      { rc: 0, data: null },
+    ]) {
+      const { port } = fakePort(() => ({ body }));
+      await expect(read(providerOf(LIMIT_UP_DATASET), {}, port)).resolves.toEqual({ count: 0, rows: [] });
+    }
   });
 });
 
-describe('eastmoney:capital-flow', () => {
-  it('主力净额与净占比来自 f62/f184，按净额排序', async () => {
-    const { port, calls } = stub(() => ({
-      body: clist([{ f12: '601318', f14: '中国平安', f2: 48.2, f3: -0.5, f62: -1.2e8, f184: -3.1 }]),
-    }));
-    const payload = await read(providerOf('eastmoney:capital-flow'), { limit: 5 }, port) as {
-      items: Array<Record<string, unknown>>;
-    };
-    expect(payload.items[0]).toEqual({
-      ticker: '601318',
-      name: '中国平安',
-      price: 48.2,
-      changePct: -0.5,
-      mainNet: -1.2e8,
-      mainPct: -3.1,
-    });
-    const url = decodeURIComponent(calls[0]!);
-    expect(url).toContain('fid=f62');
-    expect(url).toContain('fields=f2,f3,f12,f14,f62,f184');
+describe('失败语义', () => {
+  it('HTTP 429 折成 rate-limited（且 classifyError 认得）', async () => {
+    const { port } = fakePort(() => ({ status: 429, body: null }));
+    const provider = providerOf(HOT_STOCKS_DATASET);
+    let caught: unknown;
+    try {
+      await read(provider, {}, port);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toMatchObject({ name: 'FeedError', code: 'rate-limited' });
+    expect(provider.classifyError?.(caught)).toBe('rate-limited');
+  });
+
+  it('clist 空 diff 是空载荷', async () => {
+    const { port } = fakePort(() => ({ body: { rc: 0, data: { total: 0, diff: [] } } }));
+    await expect(read(providerOf(HOT_STOCKS_DATASET), {}, port)).resolves.toEqual({ rows: [] });
+    await expect(read(providerOf(HOT_SECTORS_DATASET), {}, port)).resolves.toEqual({ rows: [] });
+  });
+
+  it('结构不对是 upstream-error，不返回空表', async () => {
+    const { port } = fakePort(() => ({ body: { rc: 0, data: { diff: 42 } } }));
+    await expect(read(providerOf(HOT_STOCKS_DATASET), {}, port)).rejects.toMatchObject({ code: 'upstream-error' });
   });
 });
 
-describe('失败语义与限流', () => {
-  it('diff 不是数组 → upstream-error（不返回空表）', async () => {
-    const { port } = stub(() => ({ body: { rc: 0, data: { total: 0, diff: 42 } } }));
-    await expect(read(providerOf('eastmoney:hot-stocks'), {}, port)).rejects.toMatchObject({ code: 'upstream-error' });
+describe('宿主卡片元数据', () => {
+  it('三张卡的 id / 跨度 / dataset / target 与首页 seed 对齐', () => {
+    const cards = eastmoneyCardRegistrations();
+    expect(cards.map((one) => one.id)).toEqual([HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET]);
+    expect(cards.map((one) => one.defaultSpan)).toEqual([2, 1, 1]);
+    expect(cards.map((one) => one.dataset?.id)).toEqual([HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET]);
+    for (const card of cards) {
+      expect(card.name.zh.length).toBeGreaterThan(0);
+      expect(card.name.en.length).toBeGreaterThan(0);
+      expect(card.description.zh.length).toBeGreaterThan(0);
+      expect(card.description.en.length).toBeGreaterThan(0);
+      expect(card.target).toEqual({ kind: 'detail' });
+    }
   });
+});
 
-  it('HTTP 429 → upstream-error，且换主机重试', async () => {
-    let first = true;
-    const { port, calls } = stub(() => {
-      if (first) {
-        first = false;
-        return { status: 429, body: null };
-      }
-      return { body: clist([{ f12: '600519', f14: '贵州茅台', f2: 1, f3: 1 }]) };
-    });
-    const payload = await read(providerOf('eastmoney:hot-stocks'), {}, port) as { items: unknown[] };
-    expect(payload.items).toHaveLength(1);
-    expect(calls).toHaveLength(2);
-    expect(new URL(calls[0]!).host).not.toBe(new URL(calls[1]!).host);
-  });
+describe('apply 接线', () => {
+  /** 宿主接缝的替身集合。 */
+  interface FakeHost {
+    readonly injections: Array<{ deps: readonly string[]; cleanup: (() => void) | undefined }>;
+    readonly effects: Array<() => void>;
+    readonly warnings: string[];
+    readonly datasets: string[];
+    readonly registered: string[];
+    readonly venues: string[];
+  }
 
-  it('四个 dataset 共用一条串行闸：第二次读至少等一个间隔', async () => {
-    let clock = 0;
-    const waits: number[] = [];
-    const options = {
-      now: () => clock,
-      sleep: async (ms: number) => { waits.push(ms); clock += ms; },
-      minIntervalMs: 1000,
+  /**
+   * 跑一次 apply；注入回调里给 `services` 里登记的服务。
+   * @param services - 服务名 → 值；缺席即 undefined（降级路径）。
+   * @returns 记账结果。
+   */
+  function fakeHost(services: Record<string, unknown>): FakeHost {
+    const injections: Array<{ deps: readonly string[]; cleanup: (() => void) | undefined }> = [];
+    const effects: Array<() => void> = [];
+    const warnings: string[] = [];
+    const datasets: string[] = [];
+    const registered: string[] = [];
+    const venues: string[] = [];
+
+    const invest = {
+      provideVenues(batch: readonly { id: string }[]) {
+        venues.push(...batch.map((one) => one.id));
+        return () => { venues.length = 0; };
+      },
+      provideDatasets(batch: readonly DatasetProvider[]) {
+        datasets.push(...batch.map((one) => one.id));
+        return () => { datasets.length = 0; };
+      },
     };
-    const { port } = stub(() => ({ body: clist([]) }));
-    const [hot, flow] = eastmoneyDatasets(options) as [DatasetProvider, DatasetProvider];
-    await Promise.all([read(hot, {}, port), read(flow, {}, port)]);
-    expect(waits).toEqual([1000]);
+    const homeCards = {
+      register(card: HomeCardRegistration) {
+        registered.push(card.id);
+        return () => {
+          const index = registered.indexOf(card.id);
+          if (index >= 0) registered.splice(index, 1);
+        };
+      },
+    };
+    const resolved = { invest, investHomeCards: homeCards, ...services };
+
+    const ctx = {
+      effect(run: () => (() => void) | void) {
+        const dispose = run();
+        effects.push(typeof dispose === 'function' ? dispose : () => {});
+      },
+      inject(
+        deps: readonly string[],
+        run: (injected: { get(name: string): unknown }) => (() => void) | void,
+      ) {
+        const cleanup = run({ get: (name: string) => resolved[name as keyof typeof resolved] });
+        injections.push({ deps, cleanup: typeof cleanup === 'function' ? cleanup : undefined });
+        return { dispose() {} };
+      },
+      logger: { warn: (message: string) => { warnings.push(message); } },
+    };
+
+    apply(ctx as never);
+    return { injections, effects, warnings, datasets, registered, venues };
+  }
+
+  it('invest 到位时注册 venue 与三个 dataset；investHomeCards 到位时注册三张卡', () => {
+    const host = fakeHost({});
+    expect(host.injections.map((one) => one.deps)).toEqual([['invest'], ['investHomeCards']]);
+    expect(host.venues).toEqual(['eastmoney']);
+    expect(host.datasets).toEqual([HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET]);
+    expect(host.registered).toEqual([HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET]);
+  });
+
+  it('服务缺席时降级并告警，不抛', () => {
+    const host = fakeHost({ invest: undefined, investHomeCards: undefined });
+    expect(host.warnings.length).toBeGreaterThan(0);
+    expect(host.datasets).toEqual([]);
+    expect(host.registered).toEqual([]);
+  });
+
+  it('disposer 撤销全部注册', () => {
+    const host = fakeHost({});
+    expect(host.registered).toHaveLength(3);
+    for (const dispose of [...host.effects].reverse()) dispose();
+    for (const injection of host.injections) injection.cleanup?.();
+    expect(host.registered).toEqual([]);
+    expect(host.datasets).toEqual([]);
   });
 });

@@ -32,7 +32,8 @@
      */
     "paths": {
       "dsh-invest": ["../../packages/dsh-invest/src/index.ts"],
-      "dsh-invest/testing": ["../../packages/dsh-invest/src/testing.ts"]
+      "dsh-invest/testing": ["../../packages/dsh-invest/src/testing.ts"],
+      "dsh-invest-home": ["../../packages/dsh-invest-home/src/index.ts"]
     }
   },
   "include": ["src/**/*.ts"]

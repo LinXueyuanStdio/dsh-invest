@@ -1,29 +1,115 @@
 /**
- * 宿主半入口:把东方财富的场内 ETF 行情注册进核心的微内核。
+ * 宿主半入口：把东方财富的场内 ETF 行情注册进核心的微内核。
  *
- * 两个面:
- *  · `ctx.invest.provideVenues` —— 公开 K 线 venue(图表 / 自选 / 标的目录)与它的
- *    详情切面(A 股个股新闻/F10、场内 ETF 基金资料/盘口);
- *  · `ctx.invest.provideDatasets` —— 发现页卡片要的横截面榜单(涨幅/板块/涨停/资金流)。
+ * 三个面，全部**动态注入**（缺一个只少一项能力，不让插件 pending）：
+ *  · `ctx.invest.provideVenues` —— 公开 K 线 venue（图表 / 自选 / 标的目录）与它的
+ *    详情切面（A 股个股新闻/F10、场内 ETF 基金资料/盘口）；
+ *  · `ctx.invest.provideDatasets` —— 发现页卡片要的三张横截面榜单；
+ *  · `ctx.investHomeCards.register` —— 这三张卡的宿主元数据（名字/跨度/目标）。
  *
- * 本模块**不** value-import 核心,也不被核心 import —— 两侧只共享类型契约。
- * 核心不认识东财;缺了这个包,图表里就没有 `EASTMONEY`。
+ * 本模块**不** value-import 核心，也不被核心 import —— 两侧只共享类型契约。
+ * 核心不认识东财；缺了这个包，图表里就没有 `EASTMONEY`、发现页那三张卡就停在占位。
  *
  * @module dsh-invest-provider-eastmoney
  */
 
-import type { InvestHostCtx } from 'dsh-invest';
-import { eastmoneyDatasets } from './host/datasets.ts';
+import type { DatasetProvider, VenueManifest } from 'dsh-invest';
+import type { HomeCardRegistration } from 'dsh-invest-home';
+import {
+  eastmoneyCardRegistrations,
+  eastmoneyDatasetProviders,
+} from './host/datasets.ts';
 import { eastmoneyManifests } from './shared/manifest.ts';
+
+/** 插件名（宿主 loader 诊断用）。 */
+export const name = 'dsh-invest-provider-eastmoney';
+
+/** 注入回调拿到的窄面：cordis 的 `ctx.inject(deps, cb)` 只给 `get`。 */
+interface InjectedCtx {
+  get(name: string): unknown;
+}
+
+/** 宿主半的 ctx 最小切面（三个服务接缝都可缺席）。 */
+export interface HostCtx {
+  effect(fn: () => (() => void) | void, label?: string): unknown;
+  /** 动态注入：依赖到位才执行回调，依赖缺席不会让插件 pending。 */
+  inject?(
+    deps: readonly string[],
+    fn: (injected: InjectedCtx) => (() => void) | void,
+  ): { dispose?: () => void } | void;
+  /** cordis 内建日志服务；缺席时静默（本包不写 console）。 */
+  logger?: unknown;
+}
+
+/** 诊断出口（只用到 warn）。 */
+interface LoggerLike {
+  warn?(message: string): void;
+}
+
+/** `ctx.invest` 的最小面；两个 provide 都只要函数。 */
+interface InvestLike {
+  provideVenues(batch: readonly VenueManifest[]): (() => void) | void;
+  provideDatasets(batch: readonly DatasetProvider[]): (() => void) | void;
+}
+
+/** `ctx.investHomeCards` 的最小面。 */
+interface HomeCardsLike {
+  register(card: HomeCardRegistration): () => void;
+}
+
+/** 异常 → 一句可读文本（不 value-import 核心的 describeError）。 */
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * 探测宿主 logger 的形状（结构探测，不假定它是函数还是对象）。
+ *
+ * 没有 logger 时返回空的 warn：本包不写 `console`，日志是诊断而非行为。
+ * @param ctx - 宿主 context。
+ * @returns 只带 warn 的日志面。
+ */
+function loggerOf(ctx: HostCtx): LoggerLike {
+  const source = ctx.logger;
+  if (typeof source === 'function') {
+    try {
+      const named = (source as (namespace?: string) => unknown)(name);
+      if (typeof named === 'object' && named !== null) return named as LoggerLike;
+    } catch {
+      // 老宿主的 logger 形状不同：按「没有日志」处理，不改注册行为。
+    }
+  }
+  if (typeof source === 'object' && source !== null) return source as LoggerLike;
+  return { warn: () => {} };
+}
+
+/** 收窄 `ctx.invest`；两个 provide 缺一个就当没有这个服务。 */
+function investOf(value: unknown): InvestLike | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const record = value as { provideVenues?: unknown; provideDatasets?: unknown };
+  if (typeof record.provideVenues !== 'function' || typeof record.provideDatasets !== 'function') {
+    return undefined;
+  }
+  return value as InvestLike;
+}
+
+/** 收窄 `ctx.investHomeCards`。 */
+function homeCardsOf(value: unknown): HomeCardsLike | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const record = value as { register?: unknown };
+  return typeof record.register === 'function' ? value as HomeCardsLike : undefined;
+}
 
 /**
  * 在 `ctx.effect` 里注册；effect 在回调之后抛错时显式撤销，避免注册活过插件生命周期。
  * @param ctx - 宿主 context（只需要 effect）。
+ * @param log - 诊断出口。
  * @param label - effect 的诊断名。
  * @param register - 真正的注册；返回值就是它的 disposer。
  */
-function registerVenueEffect(
-  ctx: { effect(callback: () => (() => void) | void, label: string): unknown },
+function registerEffect(
+  ctx: HostCtx,
+  log: LoggerLike,
   label: string,
   register: () => (() => void) | undefined,
 ): void {
@@ -35,23 +121,94 @@ function registerVenueEffect(
     }, label);
   } catch (error) {
     if (typeof dispose === 'function') dispose();
-    throw error;
+    log.warn?.(`${label} 注册失败：${describeError(error)}`);
   }
 }
 
-/** 插件名(宿主 loader 诊断用)。 */
-export const name = 'dsh-invest-provider-eastmoney';
-
-/** 行情与详情都在同一份 manifest 里；不再有跨 venue 的 `provideDetail`。 */
-export const inject = ['invest'];
+/**
+ * 逐项注册；一项失败不影响其余项，返回撤销全部成功项的 disposer。
+ *
+ * 卡片注册按 id 幂等检查（重挂/HMR 会撞 id），所以这里刻意不把整批当一次事务。
+ * @param items - 待注册项。
+ * @param register - 单项注册；返回值是 disposer。
+ * @param log - 诊断出口。
+ * @param what - 诊断用的动作名。
+ * @returns 撤销函数。
+ */
+function registerEach<T>(
+  items: readonly T[],
+  register: (item: T) => (() => void) | undefined,
+  log: LoggerLike,
+  what: string,
+): () => void {
+  const disposers: Array<() => void> = [];
+  for (const item of items) {
+    try {
+      const dispose = register(item);
+      if (typeof dispose === 'function') disposers.push(dispose);
+    } catch (error) {
+      log.warn?.(`${what} 有一项注册失败：${describeError(error)}`);
+    }
+  }
+  return () => {
+    for (const dispose of disposers.reverse()) {
+      try {
+        dispose();
+      } catch {
+        // 已撤销（重挂/宿主先行清理）；清理链不能因此中断。
+      }
+    }
+  };
+}
 
 /**
  * 插件入口。
  * @param ctx - 宿主插件 context。
  */
-export function apply(ctx: InvestHostCtx): void {
-  registerVenueEffect(ctx, 'eastmoney:venues', () => ctx.invest.provideVenues(eastmoneyManifests()));
-  // dataset 与 venue 是两套身份（没有 symbol/周期轴），所以分两次注册；
-  // 各自随 provider fiber 撤销，缺一个不影响另一个。
-  registerVenueEffect(ctx, 'eastmoney:datasets', () => ctx.invest.provideDatasets(eastmoneyDatasets()));
+export function apply(ctx: HostCtx): void {
+  const log = loggerOf(ctx);
+  if (typeof ctx.inject !== 'function') {
+    log.warn?.('ctx.inject 不可用：venue / dataset / 卡片都未注册（首页显示占位）。');
+    return;
+  }
+
+  try {
+    ctx.inject(['invest'], (injected) => {
+      const invest = investOf(injected.get('invest'));
+      if (invest === undefined) {
+        log.warn?.('invest 未就绪：venue 与 dataset 未注册（首页三张卡会显示缺少数据源）。');
+        return;
+      }
+      registerEffect(ctx, log, 'eastmoney:venues', () => {
+        const dispose = invest.provideVenues(eastmoneyManifests());
+        return typeof dispose === 'function' ? dispose : () => {};
+      });
+      // dataset 与 venue 是两套身份（没有 symbol/周期轴），所以分两次注册；
+      // 各自随 provider fiber 撤销，缺一个不影响另一个。
+      registerEffect(ctx, log, 'eastmoney:datasets', () => {
+        const dispose = invest.provideDatasets(eastmoneyDatasetProviders());
+        return typeof dispose === 'function' ? dispose : () => {};
+      });
+    });
+  } catch (error) {
+    log.warn?.(`invest 接线失败（行情与榜单不注册）：${describeError(error)}`);
+  }
+
+  try {
+    ctx.inject(['investHomeCards'], (injected) => {
+      const cards = homeCardsOf(injected.get('investHomeCards'));
+      if (cards === undefined) {
+        log.warn?.('investHomeCards 未就绪：三张东财卡片未注册（发现页保留占位）。');
+        return;
+      }
+      registerEffect(ctx, log, 'eastmoney:cards', () => registerEach(
+        eastmoneyCardRegistrations(),
+        (card) => cards.register(card),
+        log,
+        'eastmoney:cards',
+      ));
+    });
+  } catch (error) {
+    log.warn?.(`investHomeCards 接线失败（卡片不注册）：${describeError(error)}`);
+  }
 }
