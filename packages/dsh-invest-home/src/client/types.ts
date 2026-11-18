@@ -13,6 +13,7 @@
 import type { InvestNavRegistry } from 'dsh-invest/client/service';
 import type { HomeLayoutPatch, HomeLayoutSnapshot } from '../host/registry.ts';
 import type { InvestHomeRegistry as InvestHomeAccountRegistry } from './account.ts';
+import type { InvestHomeSearchProvider } from './discover/search.ts';
 
 export type {
   InvestNavEntry,
@@ -86,20 +87,17 @@ export interface ClientCtx {
 }
 
 /**
- * 一个发现/搜索结果的来源(Task 17 的搜索浮层按 `order` 取第一个可用的)。
+ * 搜索协议的入口重述。
  *
- * 结果形状由 Task 17 定义:这里只声明协议,避免首页现在就长出一份结果模型。
+ * 形状的真源在 `discover/search.ts`(与运行时注册表同住);这里只把它接进
+ * `ctx.investHome` 的类型面,避免再抄一份接近的结果模型。
  */
-export interface InvestHomeSearchProvider {
-  /** 稳定 id(诊断用;重复注册会被拒绝)。 */
-  readonly id: string;
-  /** 小的先赢;平手保持注册顺序。 */
-  readonly order?: number;
-  /** 提供方名字(空态/诊断)。写成函数才会跟随语言。 */
-  label(): string;
-  /** 查询;必须响应 `AbortSignal`。 */
-  search(query: string, signal: AbortSignal): Promise<readonly unknown[]>;
-}
+export type {
+  HomeSearchResult,
+  InvestHomeSearchHub,
+  InvestHomeSearchProvider,
+  SearchUnavailableCode,
+} from './discover/search.ts';
 
 /**
  * `ctx.investHome` 的完整服务面。

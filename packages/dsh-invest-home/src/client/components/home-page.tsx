@@ -25,13 +25,11 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type ChangeEvent,
-  type FormEvent,
   type ReactElement,
   type UIEvent as ReactUIEvent,
 } from 'react';
-import { Bell, Search, X } from 'lucide-react';
-import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Bell, Search } from 'lucide-react';
+import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import {
   readAccountSnapshot,
   subscribeAccount,
@@ -40,6 +38,8 @@ import {
   type InvestHomeRegistry,
 } from '../account.ts';
 import { HOME_TABS_SLOT } from '../constants.ts';
+import type { InvestHomeSearchHub } from '../discover/search.ts';
+import { SearchOverlay } from '../discover/search-overlay.tsx';
 import { translateWith, type LocaleSource, type Translate } from '../i18n.ts';
 import { applyScroll, scrollTopOf } from '../scroll.ts';
 import { readTabs, useSlotEntries } from '../slots.ts';
@@ -49,7 +49,7 @@ import { AccountDialog } from './account-dialog.tsx';
 import { Pager } from './pager.tsx';
 import { TabStrip } from './tab-strip.tsx';
 
-/** 首页 props(导航页宿主给的环境 + 两个注入面)。 */
+/** 首页 props(导航页宿主给的环境 + 三个注入面)。 */
 export interface HomePageProps {
   readonly slots?: SlotsLike;
   readonly registry: InvestHomeRegistry;
@@ -57,12 +57,14 @@ export interface HomePageProps {
   readonly locale?: string;
   readonly sessionId?: string;
   readonly workspace?: string;
+  /** 搜索来源注册表;缺席时头部搜索浮层说「搜索暂不可用」。 */
+  readonly searchHub?: InvestHomeSearchHub;
   /** 请求重新打开引导（核心的 `ctx.invest.onboarding`）；缺席时不画入口。 */
   readonly onRestartGuide?: () => void;
 }
 
-/** 当前展开的行内面板(同时只开一个)。 */
-type Disclosure = 'account' | 'search' | 'messages' | null;
+/** 当前展开的行内面板(同时只开一个)。搜索是独立的模态浮层,不占这一行。 */
+type Disclosure = 'account' | 'messages' | null;
 
 /** 两份快照是否是同一个值(用于 `useSyncExternalStore` 的引用稳定)。 */
 function sameSnapshot(a: InvestHomeAccountSnapshot, b: InvestHomeAccountSnapshot): boolean {
@@ -99,20 +101,14 @@ function useAccountSnapshot(protocol: InvestHomeAccountProtocol | undefined): In
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
-/** 触屏设备不自动聚焦输入框(否则会弹键盘)。 */
-function coarsePointer(): boolean {
-  try {
-    return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      && window.matchMedia('(pointer: coarse)').matches;
-  } catch {
-    return false;
-  }
-}
-
 /** 一个行内展开区的无障碍 id(由 useId 派生,同页多份也不撞)。 */
 function domId(base: string, part: string): string {
   return `${base}-${part}`;
 }
+
+/** 没有搜索来源注册表时的空订阅/空快照(让 hooks 无条件调用)。 */
+const NO_SEARCH_SUBSCRIBE = (): (() => void) => () => undefined;
+const NO_SEARCH_PROVIDER = (): undefined => undefined;
 
 /**
  * 首页。
@@ -123,7 +119,6 @@ export function HomePage(props: HomePageProps): ReactElement {
   const { registry } = props;
   const t: Translate = (key, params) => translateWith(props.localeSource, key, params);
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const searchRef = useRef<HTMLInputElement | null>(null);
   const base = useId().replace(/:/g, '');
 
   const entries = useSlotEntries(props.slots, HOME_TABS_SLOT);
@@ -131,10 +126,16 @@ export function HomePage(props: HomePageProps): ReactElement {
   const protocol = useSyncExternalStore(registry.subscribe, registry.account, registry.account);
   const defaultTabId = useSyncExternalStore(registry.subscribe, registry.defaultTab, registry.defaultTab);
   const snapshot = useAccountSnapshot(protocol);
+  // 来源可能迟到(viben 在首页之后挂载),所以订阅注册表而不是只取一次。
+  const provider = useSyncExternalStore(
+    props.searchHub?.subscribe ?? NO_SEARCH_SUBSCRIBE,
+    props.searchHub?.active ?? NO_SEARCH_PROVIDER,
+    props.searchHub?.active ?? NO_SEARCH_PROVIDER,
+  );
 
   const [activeId, setActiveId] = useState<string | null>(null);
   const [disclosure, setDisclosure] = useState<Disclosure>(null);
-  const [search, setSearch] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
 
   /*
    * 初始落点:提供方提名的 id(例如「发现」)> 注册顺序第一项。用户点过之后
@@ -178,22 +179,6 @@ export function HomePage(props: HomePageProps): ReactElement {
     if (node !== null) applyScroll(node, scrollTopOf(node));
   }, []);
 
-  // 桌面端打开搜索时把焦点放进去;触屏不抢焦点(会弹键盘)。
-  useEffect(() => {
-    if (disclosure !== 'search' || coarsePointer()) return;
-    searchRef.current?.focus();
-  }, [disclosure]);
-
-  // 搜索是导航行的一种状态,所以 Esc 必须能退回去(它没有自己的 Modal 层)。
-  useEffect(() => {
-    if (disclosure !== 'search') return undefined;
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setDisclosure(null);
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => { document.removeEventListener('keydown', onKeyDown); };
-  }, [disclosure]);
-
   const onScroll = useCallback((event: ReactUIEvent<HTMLDivElement>): void => {
     applyScroll(event.currentTarget, scrollTopOf(event.currentTarget));
   }, []);
@@ -207,63 +192,40 @@ export function HomePage(props: HomePageProps): ReactElement {
     'data-scrolled': 'false',
   },
   createElement('header', { className: 'dsh-invest-home-hero' },
-    disclosure === 'search'
-      /*
-       * 搜索**原地替换**导航行,不插进文档流:插进去会把 sticky tab 条整条推下去。
-       * 行高由 hero 的固定高度保证,所以开关搜索时下面的内容不动。
-       */
-      ? createElement('form', {
-        className: 'dsh-invest-home-search-row',
-        onSubmit: (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); },
-      },
-      createElement('input', {
-        ref: searchRef,
-        // 不用 type=search:Chrome 会在输入框里再画一个原生清除键,和右边我们自己的
-        // 清除键并排变成两个叉。语义靠 aria-label 表达。
-        type: 'text',
-        enterKeyHint: 'search',
-        className: 'dsh-invest-home-search',
-        value: search,
-        placeholder: t('search.placeholder'),
-        'aria-label': t('search.placeholder'),
-        onChange: (event: ChangeEvent<HTMLInputElement>) => { setSearch(event.target.value); },
+    createElement('div', { className: 'dsh-invest-home-hero-inner' },
+      createElement(AccountAvatar, {
+        snapshot,
+        hasProvider: protocol !== undefined,
+        open: disclosure === 'account',
+        onToggle: () => { toggle('account'); },
+        t,
       }),
-      search === ''
-        ? null
-        : createElement('button', {
-          type: 'button',
-          className: 'dsh-invest-home-icon',
-          'aria-label': t('search.clear'),
-          onClick: () => { setSearch(''); },
-        }, createElement(X, { size: 15, 'aria-hidden': true })),
-      createElement(Button, {
-        variant: 'ghost',
-        size: 'sm',
-        className: 'dsh-invest-home-search-cancel',
-        onClick: () => { setDisclosure(null); },
-      }, t('search.cancel')))
-      : createElement('div', { className: 'dsh-invest-home-hero-inner' },
-        createElement(AccountAvatar, {
-          snapshot,
-          hasProvider: protocol !== undefined,
-          open: disclosure === 'account',
-          onToggle: () => { toggle('account'); },
-          t,
-        }),
-        createElement('div', { className: 'dsh-invest-home-hero-spacer' }),
-        createElement('button', {
-          type: 'button',
-          className: 'dsh-invest-home-icon',
-          'aria-label': t('search.open'),
-          onClick: () => { toggle('search'); },
-        }, createElement(Search, { size: 17, strokeWidth: 1.75, 'aria-hidden': true })),
-        createElement('button', {
-          type: 'button',
-          className: 'dsh-invest-home-icon',
-          'aria-label': t('messages.open'),
-          'aria-expanded': disclosure === 'messages',
-          onClick: () => { toggle('messages'); },
-        }, createElement(Bell, { size: 17, strokeWidth: 1.75, 'aria-hidden': true })))),
+      createElement('div', { className: 'dsh-invest-home-hero-spacer' }),
+      createElement('button', {
+        type: 'button',
+        className: 'dsh-invest-home-icon',
+        'aria-label': t('search.open'),
+        'aria-expanded': searchOpen,
+        onClick: () => { setSearchOpen(true); },
+      }, createElement(Search, { size: 17, strokeWidth: 1.75, 'aria-hidden': true })),
+      createElement('button', {
+        type: 'button',
+        className: 'dsh-invest-home-icon',
+        'aria-label': t('messages.open'),
+        'aria-expanded': disclosure === 'messages',
+        onClick: () => { toggle('messages'); },
+      }, createElement(Bell, { size: 17, strokeWidth: 1.75, 'aria-hidden': true })))),
+
+  /*
+   * 搜索是模态浮层(portal 到 body),不再原地替换导航行,也不再改 tab 的 search
+   * prop —— 结果跨全部来源,而不是过滤当前 tab 已加载的内容。
+   */
+  createElement(SearchOverlay, {
+    open: searchOpen,
+    onClose: () => { setSearchOpen(false); },
+    t,
+    ...(provider === undefined ? {} : { provider }),
+  }),
 
   disclosure === 'account'
     ? createElement(AccountDialog, {
@@ -321,7 +283,8 @@ export function HomePage(props: HomePageProps): ReactElement {
       active: tab.id === activeTab?.id,
       ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
       ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
-      search,
+      // 兼容旧契约:tab 仍收到 search,但首页不再往这里传非空词(搜索走浮层)。
+      search: '',
       onSignIn: () => { setDisclosure('account'); },
     }))))
     : createElement('div', { className: 'dsh-invest-home-empty' },

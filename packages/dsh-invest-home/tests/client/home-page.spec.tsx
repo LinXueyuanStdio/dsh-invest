@@ -113,15 +113,6 @@ async function press(node: Element | null, key: string): Promise<void> {
   });
 }
 
-/** 输入框赋值(React 的 onChange 走原生 setter + input 事件)。 */
-async function type(input: HTMLInputElement, value: string): Promise<void> {
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-  await flush(() => {
-    setter?.call(input, value);
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-  });
-}
-
 describe('空态与注入', () => {
   it('没有任何 tab 时说清楚「还没有内容来源」并给出下一步', async () => {
     const view = render();
@@ -239,21 +230,16 @@ describe('切页', () => {
     }));
     await flush();
     expect(mounted.text()).toContain('active=true');
+    expect(mounted.text()).toContain('search=;');
     expect(mounted.text()).toContain('locale=zh');
   });
 });
 
 describe('搜索与消息', () => {
-  it('搜索词传给当前 tab', async () => {
+  it('搜索不再把词传给 tab:tab 的 search 永远是空串(兼容旧契约)', async () => {
     const host = makeSlots([{ id: 'a', label: 'Alpha' }]);
     const view = render({ slots: host.slots });
     await flush();
-    await click(view, '[aria-label="Search"]');
-    const input = view.query('.dsh-invest-home-search') as HTMLInputElement | null;
-    expect(input).not.toBeNull();
-    await type(input!, 'btc');
-    expect(view.text()).toContain('search=btc');
-    await click(view, '[aria-label="Clear search"]');
     expect(view.text()).toContain('search=;');
   });
 
@@ -267,15 +253,18 @@ describe('搜索与消息', () => {
     expect(view.query('.dsh-invest-home-stick')?.getBoundingClientRect().top ?? 0).toBe(before);
   });
 
-  it('搜索原地替换导航行,Cancel 关掉后回到导航行', async () => {
+  it('搜索按钮打开模态浮层,导航行留在原地(不再原地替换)', async () => {
     const view = render();
     await flush();
     await click(view, '[aria-label="Search"]');
-    expect(view.query('.dsh-invest-home-search')).not.toBeNull();
-    expect(view.query('[aria-label="Messages"]')).toBeNull();
-    await click(view, '.dsh-invest-home-search-cancel');
-    expect(view.query('.dsh-invest-home-search')).toBeNull();
+    expect(dialog()).not.toBeNull();
+    // 导航行没有被搜索框替换:消息按钮还在。
     expect(view.query('[aria-label="Messages"]')).not.toBeNull();
+    expect(view.query('.dsh-invest-home-search-row')).toBeNull();
+    // 没有搜索来源时说清楚不可用,而不是转圈。
+    expect(dialogText()).toContain(DICT_EN['search.unavailable']);
+    await clickInDialog('button[aria-label="' + DICT_EN['search.close'] + '"]');
+    expect(dialog()).toBeNull();
   });
 });
 
