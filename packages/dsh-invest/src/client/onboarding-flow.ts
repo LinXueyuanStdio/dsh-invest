@@ -24,7 +24,31 @@ export interface OnboardingServices {
       prompt?: string;
       whenDraftExists?: 'append' | 'replace' | 'keep';
     }): void;
+    /** 只建/复用空白会话、不导航（新版宿主才有）。 */
+    connectWorkspace?(workspaceId: string): Promise<string>;
+    /** 把主列切到某个会话（新版宿主才有）。 */
+    openSession?(target: string): void;
     pickDirectory?(): Promise<string | null>;
+  };
+  /**
+   * 可观察的草稿初始化面。0.2.2-rc.3 的 `conversation` 根服务带 `input`；
+   * 0.2.0-rc.2 没有，所以整组可选。
+   */
+  readonly conversation?: {
+    readonly input: {
+      requestDraftInitialization(
+        binding: unknown,
+        options: { prompt: string; whenDraftExists: 'append' },
+      ): 'applied' | 'preserved' | 'blocked';
+    };
+  };
+  /** 会话引用面（与 `conversation` 配套）。 */
+  readonly sessions?: {
+    retain(id: string, options: { source: string }): {
+      ready: Promise<unknown>;
+      binding: unknown;
+      release(): void;
+    };
   };
   readonly workspaces: {
     readonly list: {
@@ -100,8 +124,64 @@ export async function prefillOnboardingSession(
   }
   if (workspaceId === undefined) return { ok: false, message: t('onboarding.error.workspace') };
 
+  /*
+   * 新版宿主（>=0.2.2-rc.3）有 `conversation.input`：先建会话、retain 出 binding、
+   * 把 prompt 初始化进草稿，再导航。结果是 `applied/preserved/blocked`，可判断。
+   */
+  const { uiWorkspace, conversation, sessions } = input.services;
+  if (conversation !== undefined && sessions !== undefined && uiWorkspace.connectWorkspace !== undefined
+    && uiWorkspace.openSession !== undefined) {
+    let sessionId: string;
+    try {
+      sessionId = await uiWorkspace.connectWorkspace(workspaceId);
+    } catch {
+      return { ok: false, message: t('onboarding.error.connect') };
+    }
+    const reference = sessions.retain(sessionId, { source: 'dshInvestOnboarding' });
+    let released = false;
+    const release = (): void => {
+      if (released) return;
+      released = true;
+      try { reference.release(); } catch { /* 释放失败不盖住原因 */ }
+    };
+    try {
+      await reference.ready;
+    } catch {
+      release();
+      return { ok: false, message: t('onboarding.error.connect') };
+    }
+    let prepared: 'applied' | 'preserved' | 'blocked';
+    try {
+      prepared = conversation.input.requestDraftInitialization(reference.binding, {
+        prompt: input.prompt,
+        whenDraftExists: 'append',
+      });
+    } catch {
+      release();
+      return { ok: false, message: t('onboarding.error.prefill') };
+    }
+    if (prepared !== 'applied') {
+      release();
+      return { ok: true, prefill: 'unverified' };
+    }
+    uiWorkspace.openSession(sessionId);
+    release();
+    try {
+      await input.api.update({
+        status: 'started',
+        ...(input.answers === undefined ? {} : { answers: input.answers }),
+      });
+    } catch {
+      return { ok: true, prefill: 'verified' };
+    }
+    return { ok: true, prefill: 'verified' };
+  }
+
+  /*
+   * 旧版宿主（0.2.0-rc.2）没有草稿初始化面：退回 `startSession`，再从输入框确认。
+   */
   try {
-    input.services.uiWorkspace.startSession(workspaceId, {
+    uiWorkspace.startSession(workspaceId, {
       prompt: input.prompt,
       whenDraftExists: 'append',
     });

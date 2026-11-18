@@ -108,3 +108,61 @@ describe('预填会话', () => {
     expect(calls.some((call) => call.startsWith('start:'))).toBe(true);
   });
 });
+
+
+function modernServices(calls: string[], prepared: 'applied' | 'preserved' | 'blocked' = 'applied'): OnboardingServices {
+  const base = services(calls);
+  return {
+    ...base,
+    uiWorkspace: {
+      ...base.uiWorkspace,
+      async connectWorkspace(workspaceId) { calls.push(`connect:${workspaceId}`); return 's1'; },
+      openSession(id) { calls.push(`open:${id}`); },
+    },
+    sessions: {
+      retain(id, options) {
+        calls.push(`retain:${id}:${options.source}`);
+        return { ready: Promise.resolve(), binding: { id }, release() { calls.push('release'); } };
+      },
+    },
+    conversation: {
+      input: {
+        requestDraftInitialization(_binding, options) {
+          calls.push(`prepare:${options.whenDraftExists}`);
+          return prepared;
+        },
+      },
+    },
+  };
+}
+
+describe('新版宿主：可观察的草稿初始化', () => {
+  it('connect → retain → prepare(append) → open → release → update', async () => {
+    const calls: string[] = [];
+    const result = await prefillOnboardingSession({ services: modernServices(calls), api: api(calls), prompt: 'P', t });
+    expect(result).toEqual({ ok: true, prefill: 'verified' });
+    expect(calls).toEqual([
+      'initializeDefault',
+      'connect:ws-default',
+      'retain:s1:dshInvestOnboarding',
+      'prepare:append',
+      'open:s1',
+      'release',
+      'update',
+    ]);
+  });
+
+  it('blocked：不 open、不 update，返回 unverified', async () => {
+    const calls: string[] = [];
+    const result = await prefillOnboardingSession({
+      services: modernServices(calls, 'blocked'),
+      api: api(calls),
+      prompt: 'P',
+      t,
+    });
+    expect(result).toEqual({ ok: true, prefill: 'unverified' });
+    expect(calls).toContain('release');
+    expect(calls.some((call) => call.startsWith('open:'))).toBe(false);
+    expect(calls).not.toContain('update');
+  });
+});
