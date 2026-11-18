@@ -27,8 +27,9 @@
     的镜像重试只是留给以后加镜像的降级接缝，不是当前的双活保证；
   - `eastmoney:ma` → `{ rows: [{ date, code?, name, acquirer?, progress, amount?, industry? }] }`
     （东财数据中心 `RPTA_WEB_BGCZMX`，按披露日期降序；`name` 是交易标的、`code` 是事件所属
-    上市公司、`acquirer` 是买方；`amount` 只对人民币交易输出、单位元，外币不输出；
-    首页第六张卡；60s 轮询；`datacenter-web` 与旧域名 `datacenter` 互为网络/5xx 镜像）。
+    上市公司、`acquirer` 是买方；`amount` 只对人民币交易输出，上游 `JYJE` 是万元、host 已
+    乘 10^4 换算成元，外币不输出；首页第六张卡；60s 轮询；`datacenter-web` 与旧域名
+    `datacenter` 互为网络/5xx 镜像 —— 两台都在东财 WAF 后面，是 failover，不是独立双源）。
   - `eastmoney:headlines` / `eastmoney:flash` → `{ items: [{ id, title, time, summary, url? }] }`
     （`newsapi` 的 column 101/102，解 `var ajaxResult={…}`）。
   轮询节奏：首页榜单 5s、财经日历/并购重组 60s、涨跌家数/排行 30s、板块热点/资讯 60s；多张榜用 `Promise.allSettled`，
