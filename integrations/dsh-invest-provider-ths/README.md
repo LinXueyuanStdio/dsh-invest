@@ -2,10 +2,11 @@
 
 把**同花顺人气热榜**（含题材归因）注册进核心 `dsh-invest` 的发现页数据面。
 
-装上它，宿主多出一个可订阅的 dataset：
+装上它，宿主多出两个可订阅的 dataset：
 
 ```text
-dataset:  ths:hot-list   （排名 / 人气值 / 涨跌幅 / 排名变化 / 题材归因 / 概念标签）
+dataset:  ths:hot-list     （排名 / 人气值 / 涨跌幅 / 排名变化 / 题材归因 / 概念标签）
+dataset:  ths:northbound   （沪股通 / 深股通分钟累计净买入）
 ```
 
 卸掉它，依赖它的卡片显示 `dataset-missing`，其它界面不受影响。
@@ -46,6 +47,26 @@ dataset:  ths:hot-list   （排名 / 人气值 / 涨跌幅 / 排名变化 / 题�
 | `concepts` | `tag.concept_tag` | 概念标签（可能为空） |
 | `tag` | `tag.popularity_tag` | 连板/热度标签（如「3天2板」「持续上榜」） |
 | `market` | `market` | 17 → `sh`，33 → `sz`，其它值不猜 |
+
+## 北向资金（`ths:northbound`）
+
+`data.hexin.cn/market/hsgtApi/method/dayChart/`，返回 `time` / `hgt` / `sgt` 三条数组。
+载荷按**通道**组织，每条自带点数：
+
+```json
+{
+  "slots": 262,
+  "channels": {
+    "hgt": { "points": [{ "time": "09:30", "value": 1.45 }], "partial": false },
+    "sgt": { "points": [{ "time": "09:30", "value": 364.81 }], "partial": true }
+  }
+}
+```
+
+⚠️ **`partial: true` 是上游的覆盖率，不是我们的取舍**：2024-08 收紧盘中披露后，
+深股通只回开盘后很短的一段（2026-11-18 实测 35 个点，沪股通 262 个）。消费者必须
+按各通道自己的点数画，**不能把两条末尾对齐**；两条都缺席（盘前/非交易日）是两个
+空序列，不是错误。
 
 ## 参数
 
