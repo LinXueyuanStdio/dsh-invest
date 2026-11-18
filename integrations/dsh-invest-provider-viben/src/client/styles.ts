@@ -469,7 +469,8 @@ export const VIBEN_CSS = `
   white-space: nowrap;
 }
 
-.dsh-invest-viben-today-heat::before {
+/* 分隔点只出现在第二项起的 meta 子项前:只有 heat 没有 author 时不该有前导的「·」。 */
+.dsh-invest-viben-today-meta > * + *::before {
   content: '·';
   margin-right: 6px;
 }

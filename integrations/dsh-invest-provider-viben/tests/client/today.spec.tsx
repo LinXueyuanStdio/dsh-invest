@@ -232,6 +232,15 @@ describe('今天炒什么卡片', () => {
     })));
     expect(empty.text()).toContain('No community posts yet today');
   });
+
+  it('语言缺省时正文与相对时间都落中文,不出现英文时间', () => {
+    const view = render(createElement(TodayCard, props({
+      locale: undefined,
+      data: ready({ rows: [row(1, { heat: 3 })] }),
+    })));
+    expect(view.text()).toContain('3 赞');
+    expect(view.text()).toContain('小时前');
+  });
 });
 
 describe('今天炒什么详情', () => {
@@ -242,6 +251,12 @@ describe('今天炒什么详情', () => {
     expect(view.text()).toContain('社区热议');
     expect(view.text()).toContain('复盘:仓位降到 2 成。');
     expect(view.queryAll('a[href^="https://viben.test/moment/"]')).toHaveLength(12);
+  });
+
+  it('详情最多画 20 行(卡片 dataset 的缺省 limit)', () => {
+    const payload: TodayPayload = { rows: Array.from({ length: 25 }, (_, index) => row(index + 1)) };
+    const view = render(createElement(TodayDetail, detailProps({ data: ready(payload) })));
+    expect(view.queryAll('[data-viben-index]')).toHaveLength(20);
   });
 
   it('详情的代码 chip 也开标的详情;关闭/失败态有可断言文本', () => {
