@@ -157,8 +157,6 @@ interface Source {
   readonly mode: SourceMode;
   /** 已取过下限的间隔（control 恒为 0）。 */
   readonly floorMs: number;
-  /** hub 自己数的 sink 数：1→0 才知道何时起宽限。 */
-  refs: number;
   closed: boolean;
   /** 最后一次 publish 的时刻；数据 emit 的地板从它算起。 */
   lastPublishAt: number;
@@ -226,8 +224,28 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
   });
 
   /**
+   * 这个 topic 现在还有几个 sink。
+   *
+   * 不自己镜像一份引用计数：sink 的 `push` 抛错时 pool 会**在内部**把 entry 摘掉
+   * （并计入 dropped），hub 拿不到回调。自己数就会在那一刻开始漂移 —— 之后既不会
+   * 到 1→0 起宽限，上限腾位置时也会跳过一条其实已经没人的上游。pool 的账本才是
+   * 唯一真源。
+   * @param key - topic 键。
+   * @returns sink 数。
+   */
+  const liveSinks = (key: string): number => {
+    for (const topic of pool.stats()) {
+      if (topic.key === key) return topic.sinks;
+    }
+    return 0;
+  };
+
+  /**
    * 真正的投递。source 已经停了就不再写 `last`：provider 撤销后迟到的 emit 不该
    * 让一个已删除的 topic 重新长出来。
+   *
+   * 投完顺手对一次 sink 账：一次抛错的扇出会让 pool 摘掉最后的 sink，而那一刻
+   * 没有任何回调通知 hub —— 这是 1→0 唯一会漏掉的路径。
    * @param source - 产生这一帧的 source。
    * @param event - 帧。
    */
@@ -235,6 +253,7 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
     if (source.closed || disposed) return;
     source.lastPublishAt = nowOf();
     pool.publish(source.key, event);
+    if (!source.closed && !disposed && liveSinks(source.key) === 0) armGrace(source);
   };
 
   /** 把待发的尾帧投出去。 */
@@ -398,20 +417,38 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
     if (sources.get(source.key) === source) sources.delete(source.key);
   };
 
-  /** 一个 sink 离开：1→0 时起宽限。 */
-  const release = (source: Source): void => {
-    if (source.closed) return;
-    source.refs = Math.max(0, source.refs - 1);
-    if (source.refs > 0) return;
-    if (graceMs === 0) {
-      stopSource(source);
-      return;
-    }
-    source.cancelGrace ??= options.schedule(() => {
+  /**
+   * 没人要了：等宽限再停。
+   *
+   * 宽限是给「先关后开」的：页面切换、断线重连都会先 stop 再 subscribe，立刻停
+   * 上游等于每翻一次页都重建连接。
+   * @param source - source。
+   */
+  const armGrace = (source: Source): void => {
+    if (source.closed || source.cancelGrace !== undefined) return;
+    if (liveSinks(source.key) > 0) return;
+    source.cancelGrace = options.schedule(() => {
       source.cancelGrace = undefined;
-      if (source.refs > 0 || source.closed) return;
+      if (source.closed || liveSinks(source.key) > 0) return;
       stopSource(source);
     }, graceMs);
+  };
+
+  /** 按 pool 里的真实 sink 数对齐宽限状态（有人就取消关停，没人就起宽限）。 */
+  const syncSinks = (source: Source): void => {
+    if (source.closed) return;
+    if (liveSinks(source.key) === 0) {
+      armGrace(source);
+      return;
+    }
+    source.cancelGrace?.();
+    source.cancelGrace = undefined;
+  };
+
+  /** 一个 sink 离开：它可能就是最后一个。 */
+  const release = (source: Source): void => {
+    if (source.closed) return;
+    syncSinks(source);
   };
 
   /**
@@ -424,7 +461,7 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
    */
   const reclaimIdle = (pollOnly: boolean): boolean => {
     for (const source of sources.values()) {
-      if (source.refs > 0) continue;
+      if (liveSinks(source.key) > 0) continue;
       if (pollOnly && source.mode !== 'poll') continue;
       stopSource(source);
       return true;
@@ -432,7 +469,7 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
     return false;
   };
 
-  /** 把 source 挂到 topic 上并返回句柄（`refs` 由调用方在此之前加好）。 */
+  /** 把 source 挂到 topic 上并返回句柄。 */
   const handleOf = (source: Source, topicSub: { stop(): void }): DatasetHubSubscription => {
     let active = true;
     return {
@@ -466,8 +503,9 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
         // 宽限期内回来的 sink：复用上游，并取消关停。
         existing.cancelGrace?.();
         existing.cancelGrace = undefined;
-        existing.refs += 1;
         const topicSub = pool.subscribe(specOf(key), sink);
+        // 迟到者可能靠 `last` 回放就拿到了帧；回放抛错会被 pool 当场摘掉。
+        syncSinks(existing);
         return handleOf(existing, topicSub);
       }
 
@@ -491,7 +529,6 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
         controller: new AbortController(),
         mode,
         floorMs,
-        refs: 1,
         closed: false,
         lastPublishAt: Number.NEGATIVE_INFINITY,
         failureReported: false,
@@ -510,6 +547,7 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
         stopSource(source);
         throw error;
       }
+      syncSinks(source);
       return handleOf(source, topicSub);
     },
 
