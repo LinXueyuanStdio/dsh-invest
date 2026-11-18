@@ -698,5 +698,8 @@ describe('宿主卡片元数据', () => {
     // 榜单按 f3 排序，不是「人气」；说明必须与取数口径一致。
     expect(cards[0]?.description.zh).toContain('涨跌幅');
     expect(cards[0]?.description.zh).not.toContain('人气');
+    expect(cards[3]?.dataset?.params).toEqual({ limit: 20 });
+    expect(cards[3]?.name).toEqual({ zh: '暗盘资金', en: 'Capital flow' });
+    expect(cards[3]?.description).toEqual({ zh: '主力资金流向与净流入', en: 'Main-fund flows and net inflows' });
   });
 });
